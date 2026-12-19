@@ -60,6 +60,28 @@ try:
             problems.append(f'{cls}: not in the UIA tree')
         elif element['type'] == 'Custom':
             problems.append(f'{cls}: control type Custom')
+    # the caption or text set in the program comes back as the name or the value
+    setfile = os.path.splitext(exe)[0] + '.set'
+    for line in open(setfile, encoding='utf-8-sig').read().splitlines():
+        cls = line.split('=')[0]
+        element = by_id.get(cls[1:])
+        if element and 'Sample' not in (element.get('name'), element.get('value')):
+            problems.append(f"{cls}: the {line.split('=')[1]} Sample is not its name or value ({element.get('name')!r}, {element.get('value')!r})")
+    # a value written through the Value pattern is read back
+    uia = os.path.join(root, 'tools', 'uia', 'uia.ps1')
+    def step(what):
+        subprocess.run(['powershell', '-NoProfile', '-File', uia, '-Hwnd', str(hwnd), '-Out', out, '-Do', what],
+                       check=True, timeout=120)
+        return json.load(open(out, encoding='utf-8-sig'))['steps'][0]
+    for cls in ('TEdit', 'TMemo'):
+        if cls in names:
+            continue
+        if not step(f'set:{cls[1:]}=written').get('ok'):
+            problems.append(f'{cls}: the Value pattern refused a value')
+        else:
+            got = step(f'get:{cls[1:]}').get('element', {}).get('value')
+            if (got or '').strip() != 'written':
+                problems.append(f'{cls}: set through the Value pattern, read back {got!r}')
     for line in problems:
         print('FAIL ' + line)
     print(f'{len(wanted) - len(names) - len(problems)} of {len(wanted) - len(names)} controls describe themselves')

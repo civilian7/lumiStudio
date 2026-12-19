@@ -19,6 +19,9 @@ for f in root.rglob('*.pas'):
         start = m.end()
         end = text.find('\n  end;', start)
         body = text[start:end if end > 0 else start + 200000]
+        following = re.search(r'^\s*T\w+\s*=\s*(?:class|record|interface)\b', body, re.M)
+        if following:
+            body = body[:following.start()]
         classes.setdefault(name, (unit, [p.strip().split('.')[-1] for p in parents.split(',')], body))
 
 def ancestors(name, seen=None):
@@ -72,17 +75,26 @@ if '--gen' in sys.argv:
     target = pathlib.Path(sys.argv[sys.argv.index('--gen') + 1])
     units = sorted({classes[n][0] for n in visual} - {'Vcl.Base.Controls', 'Vcl.Base.Forms'})
     lines = ['// Made by tools\\uia\\audit_uia.py --gen: one of each registered visual control on a form.',
-             'program UiaAudit;', '', '{$APPTYPE GUI}', '', 'uses', '  SysUtils, Classes, Vcl.Base.Controls, Vcl.Base.Forms,',
+             'program UiaAudit;', '', '{$APPTYPE GUI}', '', 'uses', '  SysUtils, Classes, System.TypInfo, Vcl.Base.Controls, Vcl.Base.Forms,',
              '  ' + ',\n  '.join(units) + ';', '', 'type', '  TControlClass = class of TControl;', '',
              'var', '  Form: TForm;', '  Log: TStringList;', '  Index: Integer;', '',
              'procedure Add(AClass: TControlClass);', 'begin', '  try',
              '    var Control := AClass.Create(Form);', "    Control.Name := Copy(AClass.ClassName, 2, 100);",
              '    Control.Parent := Form;', '    Control.SetBounds(8 + (Index mod 4) * 220, 8 + (Index div 4) * 70, 200, 60);',
              '    Inc(Index);', '  except', "    on E: Exception do Log.Add(AClass.ClassName + ': ' + E.Message);", '  end;', 'end;', '',
+             'procedure SetSample;', 'var', '  Done: TStringList;', '  I: Integer;', '  Info: PPropInfo;', 'begin',
+             '  Done := TStringList.Create;', '  for I := 0 to Form.ComponentCount - 1 do', '  begin',
+             "    for var Prop in ['Caption', 'Text'] do", '    begin', '      Info := GetPropInfo(Form.Components[I], Prop);',
+             '      if (Info <> nil) and (Info^.PropType^.Kind in [tkString, tkLString, tkUString, tkWString]) then',
+             '      begin', "        SetStrProp(Form.Components[I], Info, 'Sample');",
+             "        Done.Add(Form.Components[I].ClassName + '=' + Prop);", '        Break;', '      end;', '    end;', '  end;',
+             "  Done.SaveToFile(ChangeFileExt(ParamStr(0), '.set'));", 'end;', '',
              'begin', '  Log := TStringList.Create;', '  Application.Initialize;',
              '  Application.CreateForm(TForm, Form);', "  Form.Caption := 'UiaAudit';", '  Form.SetBounds(0, 0, 940, 1400);']
     for n in visual:
         lines.append(f'  Add({n});')
+    # what the audit reads back: the caption or text each control that publishes one says
+    lines.append('  SetSample;')
     lines += ['  Log.SaveToFile(ChangeFileExt(ParamStr(0), \'.log\'));', '  Application.Run;', 'end.', '']
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text('\n'.join(lines), encoding='utf-8')

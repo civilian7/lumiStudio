@@ -2895,7 +2895,9 @@ end;
 
 function TSlider.UIAName: string;
 begin
-  Result := Hint;
+  Result := Caption;
+  if Result = '' then
+    Result := Hint;
   if Result = '' then
   begin
     Result := Name;

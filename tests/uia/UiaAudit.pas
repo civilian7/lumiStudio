@@ -4,7 +4,7 @@ program UiaAudit;
 {$APPTYPE GUI}
 
 uses
-  SysUtils, Classes, Vcl.Base.Controls, Vcl.Base.Forms,
+  SysUtils, Classes, System.TypInfo, Vcl.Base.Controls, Vcl.Base.Forms,
   Vcl.Bar,
   Vcl.BarContainer,
   Vcl.Base.StdCtrls,
@@ -80,6 +80,29 @@ begin
   except
     on E: Exception do Log.Add(AClass.ClassName + ': ' + E.Message);
   end;
+end;
+
+procedure SetSample;
+var
+  Done: TStringList;
+  I: Integer;
+  Info: PPropInfo;
+begin
+  Done := TStringList.Create;
+  for I := 0 to Form.ComponentCount - 1 do
+  begin
+    for var Prop in ['Caption', 'Text'] do
+    begin
+      Info := GetPropInfo(Form.Components[I], Prop);
+      if (Info <> nil) and (Info^.PropType^.Kind in [tkString, tkLString, tkUString, tkWString]) then
+      begin
+        SetStrProp(Form.Components[I], Info, 'Sample');
+        Done.Add(Form.Components[I].ClassName + '=' + Prop);
+        Break;
+      end;
+    end;
+  end;
+  Done.SaveToFile(ChangeFileExt(ParamStr(0), '.set'));
 end;
 
 begin
@@ -172,6 +195,7 @@ begin
   Add(TValueListEditor);
   Add(TWebView);
   Add(TWorkbench);
+  SetSample;
   Log.SaveToFile(ChangeFileExt(ParamStr(0), '.log'));
   Application.Run;
 end.
