@@ -88,7 +88,7 @@ implementation
 uses
   System.IOUtils, System.Math, System.TypInfo, Vcl.Base.Dialogs, Vcl.InputDialog, Vcl.Commands, Vcl.Styles, Vcl.IdeServices,
   Vcl.Clipbrd, System.JsonDataObjects, Vcl.TabStyleRenderer, Vcl.RadioGroup, Vcl.Buttons, Vcl.Samples.Spin, Vcl.Labels, System.Lang, Vcl.Themes, Vcl.TreeView, Vcl.Memo,
-  Vcl.ListBox, Vcl.PageControl, Vcl.Panel, Vcl.Bevel, Vcl.ComboBox, Vcl.Edit, Vcl.CheckControls, Vcl.TextEditor.FindDialog, Vcl.Controls, Vcl.Dock.Types,
+  Vcl.ListBox, Vcl.PageControl, Vcl.Panel, Vcl.Bevel, Vcl.ComboBox, Vcl.Edit, Vcl.ButtonEdit, Vcl.CheckControls, Vcl.TextEditor.FindDialog, Vcl.Controls, Vcl.Dock.Types,
   Vcl.Inspector, Vcl.Inspector.Types, Vcl.Inspector.Manual, Vcl.Inspector.Rtti, Vcl.TextEditor.KeyCommands, Vcl.Direct2D, Insight.Syntax, Insight.Inspections,
   System.Consts, Vcl.Consts.Graphics, Vcl.Consts.Controls, Vcl.Consts.Controls.Widgets,
   Vcl.Consts.Controls.Grid, Vcl.Consts.Inspector, IdeShell, IdeStrings, IdeToolPalette, IdeMenus, IdeTypes, IdeRun,
@@ -529,7 +529,7 @@ type
   { Project Options > Application: the icon's browse button, the manifest's file box only for a custom one }
   TApplicationPage = class(TComponent)
   public
-    Icon, ManifestFile, Host: TEdit;
+    Icon, ManifestFile, Host: TCustomEdit;
     ManifestKind: TComboBox;
     Window: HWND;
     procedure BrowseIcon(Sender: TObject);
@@ -2117,22 +2117,29 @@ begin
         Caption.Caption := ACaption;
         Caption.SetBounds(16, RowTop(ARow) + 4, LabelWidth, RowStep);
       end;
-    var EditRow := function(APage: TPanel; const ACaption, AText: string; ARow: Integer; ABrowse: TNotifyEvent): TEdit
+    var EditRow := function(APage: TPanel; const ACaption, AText: string; ARow: Integer; ABrowse: TNotifyEvent): TCustomEdit
       begin
         RowLabel(APage, ACaption, ARow);
-        Result := TEdit.Create(Dialog);
-        Result.Parent := APage;
-        Result.Text := AText;
-        Result.SetBounds(FieldLeft, RowTop(ARow), FieldWidth, RowHeight);
         if Assigned(ABrowse) then
         begin
-          Result.Width := FieldWidth - 40;
-          var Browse := TButton.Create(Dialog);
-          Browse.Parent := APage;
-          Browse.Caption := '...';
-          Browse.SetBounds(FieldLeft + FieldWidth - 34, RowTop(ARow), 34, RowHeight);
+          { the browse button inside the box }
+          var Browsing := TButtonEdit.Create(Dialog);
+          Browsing.Parent := APage;
+          Browsing.Text := AText;
+          var Browse := Browsing.Buttons.Add('folder-open', bpRight);
+          Browse.Hint := SRes(@SBrowseButton);
+          Browse.AccessibleName := SRes(@SBrowseButton);
+          Browse.AutomationId := 'Browse';
           Browse.OnClick := ABrowse;
+          Result := Browsing;
+        end
+        else
+        begin
+          Result := TEdit.Create(Dialog);
+          Result.Parent := APage;
+          Result.Text := AText;
         end;
+        Result.SetBounds(FieldLeft, RowTop(ARow), FieldWidth, RowHeight);
       end;
     var ComboRow := function(APage: TPanel; const ACaption: string; ARow: Integer; const AItems: TArray<string>): TComboBox
       begin
@@ -2195,12 +2202,12 @@ begin
     var Captions := [SRes(@SProjectMain), SRes(@SProjectPaths), SRes(@SProjectScopes)];
     var Values := [Shell.ProjectArea.ReadProjectSetting(AFolder, 'main'), Shell.ProjectArea.ReadProjectSetting(AFolder, 'paths'),
       Shell.ProjectArea.ReadProjectSetting(AFolder, 'unitScopes')];
-    var Edits: TArray<TEdit> := nil;
+    var Edits: TArray<TCustomEdit> := nil;
     for var Index := 0 to High(Captions) do
     begin
       { the defaults: no main file (a new project's is its own) - the row not shown }
       var Row := if Defaults then Index - 1 else Index;
-      var Edit: TEdit;
+      var Edit: TCustomEdit;
       if Row >= 0 then
         Edit := EditRow(Holder.Pages[0], Captions[Index], Values[Index], Row, nil)
       else

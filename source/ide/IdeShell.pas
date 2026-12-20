@@ -10,7 +10,7 @@ uses
   System.SysUtils, System.Classes, System.UITypes, System.RegularExpressions, Winapi.Windows, Winapi.Messages,
   Win32.Storage.FileSystem, Win32.UI.WindowsAndMessaging, Win32.Graphics.Gdi, Vcl.WinForms, Vcl.WinControls, Vcl.Base.Graphics,
   Vcl.Base.Forms, Vcl.Base.StdCtrls, Vcl.Base.ExtCtrls, Vcl.Designer, Vcl.Timers, System.JsonDataObjects, Vcl.TreeView, Vcl.Memo, Vcl.ListBox, Vcl.ListView,
-  Vcl.PageControl, Vcl.Dock.Panel, Vcl.Dock.Host, Vcl.Dock.Splitter, Vcl.Splitter, Vcl.Panel, Vcl.ComboBox, Vcl.Edit, Vcl.Labels, Insight.Outline, Vcl.Tabs,
+  Vcl.PageControl, Vcl.Dock.Panel, Vcl.Dock.Host, Vcl.Dock.Splitter, Vcl.Splitter, Vcl.Panel, Vcl.ComboBox, Vcl.Edit, Vcl.ButtonEdit, Vcl.Labels, Insight.Outline, Vcl.Tabs,
   Vcl.Inspector, Vcl.Inspector.Editors, Vcl.Inspector.Types, Vcl.Bar, Vcl.Terminal, Vcl.TextEditor.CodeEditor,
   Vcl.TextEditor.SharedEditors, Vcl.TextEditor.StickyScroll, Vcl.TextEditor.Types, Vcl.TextEditor.Utils, Vcl.StatusBar, Vcl.ImageBox,
   LumiPe, LumiAbi, Vcl.RadioGroup, Vcl.ActionTargets, Vcl.CheckControls, Insight.Docs, Insight.XmlDoc, Insight.Diagram, Vcl.Mermaid, IdeModelViewer,
@@ -746,7 +746,7 @@ type
       have AText (ACaseSensitive or not), into the Search Results panel; the count }
     function FindInFiles(const AText, AMasks, AFolder: string; ACaseSensitive: Boolean; ARegex: Boolean = False;
       ASkipComments: Boolean = False; ASkipStrings: Boolean = False; AWholeWord: Boolean = False;
-      AFollowIgnore: Boolean = True): Integer;
+      AFollowIgnore: Boolean = True; ASubfolders: Boolean = True): Integer;
     { an earlier Find in Files' results (SearchRuns' index) in Search Results again }
     procedure ShowSearchRun(AIndex: Integer);
     { the menu item's action for one of them (made here: a loop's closures would share its variable) }
@@ -782,7 +782,7 @@ type
     procedure PendingApplyClick(ASender: TObject);
     procedure PendingNodeDblClick(ANode: TTreeNode);
     { the files under AFolder matching AMasks, compiler output left out }
-    function SearchFiles(const AMasks, AFolder: string): TArray<string>;
+    function SearchFiles(const AMasks, AFolder: string; ASubfolders: Boolean = True): TArray<string>;
     { the bookmarks panel filled again and brought forward; the count }
     function ShowBookmarks: Integer;
     { the bookmarks list filled again (the panel left where it is); the count }
@@ -1177,6 +1177,9 @@ function ConstParameterList(const AHeader: string): string;
 function IsTypeOrDescendant(const AContext: TCodeContext; const ATypeName, AOwner: string): Boolean;
 function ChainBefore(const ALine: string; AStop: Integer): string;
 function ToolButtonHandler(const AAction: TProc): TNotifyEvent;
+{ a box with its browse button inside it, at its right end (the folder icon; Delphi's '...' beside the box): AAction on
+  a click. Every dialog's path box is one }
+function NewBrowseEdit(AOwner: TComponent; AParent: TWinControl; const AText: string; const AAction: TProc): TButtonEdit;
 function IsActionCommand(const AId: string): Boolean;
 { an IDE event (Vcl.Events) with its data as name, value pairs: EmitEvent('module.saved', ['path', FileName]) }
 procedure EmitEvent(const AName: string; const APairs: array of const);
@@ -2379,6 +2382,18 @@ begin
   var Holder := TToolButtonHolder.Create(Application);
   Holder.Action := AAction;
   Result := Holder.Click;
+end;
+
+function NewBrowseEdit(AOwner: TComponent; AParent: TWinControl; const AText: string; const AAction: TProc): TButtonEdit;
+begin
+  Result := TButtonEdit.Create(AOwner);
+  Result.Parent := AParent;
+  Result.Text := AText;
+  var Browse := Result.Buttons.Add('folder-open', bpRight);
+  Browse.Hint := SRes(@SBrowseButton);
+  Browse.AccessibleName := SRes(@SBrowseButton);
+  Browse.AutomationId := 'Browse';
+  Browse.OnClick := ToolButtonHandler(AAction);
 end;
 
 function ToolListChangeHandler(AList: TListBox; const AShow: TProc<Integer>): TListBoxItemEvent;
@@ -7242,7 +7257,6 @@ const
   RowStep = 40;
   CheckStep = 28;
   NumberWidth = 120;
-  BrowseWidth = 34;
 begin
   var Items: TArray<TControl> := nil;
   for var Index := 0 to AArea.ControlCount - 1 do
@@ -7260,10 +7274,6 @@ begin
     begin
       Result := ((AControl is TCustomEdit) or (AControl is TCustomComboBox)) and not (AControl is TCustomMemo);
     end;
-  var IsBrowse := function(AControl: TControl): Boolean
-    begin
-      Result := (AControl is TButton) and (TButton(AControl).Caption = '...');
-    end;
   var IsName := function(AIndex: Integer): Boolean
     begin
       Result := (Items[AIndex] is TCustomLabel) and (AIndex < High(Items)) and IsField(Items[AIndex + 1]);
@@ -7278,7 +7288,7 @@ begin
   { the buttons in a run: all as wide as the widest caption }
   var ButtonWidth := 84;
   for var Item in Items do
-    if (Item is TButton) and not IsBrowse(Item) then
+    if Item is TButton then
       ButtonWidth := Max(ButtonWidth, TButton(Item).PreferredWidth);
 
   var Top := ATop;
@@ -7300,12 +7310,6 @@ begin
       var Field := Items[Index + 1];
       Item.SetBounds(ALeft, Top + 4, LabelWidth - 8, 20);
       var Wide := if Field is TSpinEdit then Min(NumberWidth, FieldWidth) else FieldWidth;
-      if (Index + 2 <= High(Items)) and IsBrowse(Items[Index + 2]) then
-      begin
-        Items[Index + 2].SetBounds(FieldLeft + FieldWidth - BrowseWidth, Top, BrowseWidth, RowHeight);
-        Wide := FieldWidth - BrowseWidth - 6;
-        Inc(Index);
-      end;
       Field.SetBounds(FieldLeft, Top, Wide, RowHeight);
       Inc(Top, RowStep);
       Inc(Index, 2);
@@ -8304,7 +8308,7 @@ begin
   FormDesigner.RemakeDesign(Design, After);
 end;
 
-function TIdeShell.SearchFiles(const AMasks, AFolder: string): TArray<string>;
+function TIdeShell.SearchFiles(const AMasks, AFolder: string; ASubfolders: Boolean): TArray<string>;
 begin
   Result := nil;
   if not DirectoryExists(AFolder) then
@@ -8313,7 +8317,8 @@ begin
   var Excluded := ProjectArea.ExcludedFiles(AFolder);
 
   for var Mask in AMasks.Split([';'], TStringSplitOptions.ExcludeEmpty) do
-    for var FileName in TDirectory.GetFiles(AFolder, Trim(Mask), TSearchOption.soAllDirectories) do
+    for var FileName in TDirectory.GetFiles(AFolder, Trim(Mask), if ASubfolders then TSearchOption.soAllDirectories
+      else TSearchOption.soTopDirectoryOnly) do
     begin
       { compiler output is not searched: an out or lib folder below AFolder (the path above it does not
         count - a project may itself sit in some out folder) }
@@ -8658,7 +8663,7 @@ begin
 end;
 
 function TIdeShell.FindInFiles(const AText, AMasks, AFolder: string; ACaseSensitive: Boolean; ARegex: Boolean;
-  ASkipComments: Boolean; ASkipStrings: Boolean; AWholeWord: Boolean; AFollowIgnore: Boolean): Integer;
+  ASkipComments: Boolean; ASkipStrings: Boolean; AWholeWord: Boolean; AFollowIgnore: Boolean; ASubfolders: Boolean): Integer;
 var
   Masked: TDictionary<string, TArray<string>>;
 
@@ -8734,7 +8739,7 @@ begin
   Masked := TDictionary<string, TArray<string>>.Create;
   try
     if not TRipGrep.Available then
-      for var FileName in SearchFiles(AMasks, AFolder) do
+      for var FileName in SearchFiles(AMasks, AFolder, ASubfolders) do
         SearchText(FileName, UnitText(FileName))
     else
     begin
@@ -8759,6 +8764,9 @@ begin
         Options.WholeWord := AWholeWord;
         Options.Globs := AMasks;
         Options.NoIgnore := not AFollowIgnore;
+        { the folder's own files only: one level }
+        if not ASubfolders then
+          Options.MaxDepth := 1;
         { the lines come on the engine's threads, one at a time: only collected there }
         var Count := TRipGrep.Search(Options,
           function(const AHit: TRipGrepHit): Boolean
@@ -8800,6 +8808,7 @@ begin
         end;
         for var Buffer in Buffers do
           if Buffer.Key.StartsWith(LowerCase(IncludeTrailingPathDelimiter(ExpandFileName(AFolder)))) and
+            (ASubfolders or SameText(ExtractFilePath(Buffer.Key), LowerCase(IncludeTrailingPathDelimiter(ExpandFileName(AFolder))))) and
             Searchable(Buffer.Key, Excluded) and MatchesAnyMask(ExtractFileName(Buffer.Key), AMasks) then
             SearchText(BufferPaths[Buffer.Key], Buffer.Value.Text);
       finally
@@ -8894,6 +8903,33 @@ begin
     var Masks := TEdit.Create(Dialog);
     Masks.Parent := Dialog;
     Masks.Text := '*.pas;*.fpr;*.dpr;*.form';
+    { where (Delphi's Search in directories): the file explorer's folder or the project's to start with, the folders
+      searched before in its list, '...' picks one }
+    var FolderLabel := TLabel.Create(Dialog);
+    FolderLabel.Parent := Dialog;
+    FolderLabel.Caption := SRes(@SFindFolder);
+    var Start := if FindInFilesFolder <> '' then FindInFilesFolder else FFolder;
+    { a full path (a project opened by a relative one); no project: empty, not the current folder }
+    if Start <> '' then
+      Start := ExpandFileName(Start);
+    var Folder: TButtonEdit := nil;
+    Folder := NewBrowseEdit(Dialog, Dialog, Start, procedure
+      begin
+        var FolderDialog := Vcl.Base.Dialogs.TFileOpenDialog.Create(nil);
+        try
+          FolderDialog.Options := [fdoPickFolders];
+          if DirectoryExists(Folder.Text) then
+            FolderDialog.InitialDir := Folder.Text;
+          if FolderDialog.Execute(Dialog.Handle) then
+            Folder.Text := FolderDialog.FileName;
+        finally
+          FolderDialog.Free;
+        end;
+      end);
+    var Subfolders := TCheckBox.Create(Dialog);
+    Subfolders.Parent := Dialog;
+    Subfolders.Caption := SRes(@SFindSubfolders);
+    Subfolders.Checked := True;
     var CaseSensitive := TCheckBox.Create(Dialog);
     CaseSensitive.Parent := Dialog;
     CaseSensitive.Caption := SRes(@SFindCase);
@@ -8923,15 +8959,21 @@ begin
     Replacement.Parent := Dialog;
     Dialog.ActiveControl := Text;
     DialogButtons(Dialog);
-    ArrangeDialog(Dialog, []);
+    { the medium width, as high as its rows (the options more than the medium height holds) }
+    Dialog.ClientHeight := ArrangeRows(Dialog, 16, 16, Dialog.ClientWidth - 32, 0, []) + 16 + 44;
     if Dialog.ShowModal <> mrOk then
       Exit;
+    var Where := ExcludeTrailingPathDelimiter(Trim(Folder.Text));
+    if not DirectoryExists(Where) then
+    begin
+      Vcl.Base.Dialogs.ShowMessageBox(Format(SRes(@SFindNoFolder), [Where]));
+      Exit;
+    end;
     if Replacing.Checked then
-      ReplaceInFiles(Text.Text, Replacement.Text, Masks.Text, if FindInFilesFolder <> '' then FindInFilesFolder else FFolder,
-        CaseSensitive.Checked, Regex.Checked)
+      ReplaceInFiles(Text.Text, Replacement.Text, Masks.Text, Where, CaseSensitive.Checked, Regex.Checked)
     else
-      FindInFiles(Text.Text, Masks.Text, if FindInFilesFolder <> '' then FindInFilesFolder else FFolder, CaseSensitive.Checked,
-        Regex.Checked, SkipComments.Checked, SkipStrings.Checked, WholeWord.Checked, FollowIgnore.Checked);
+      FindInFiles(Text.Text, Masks.Text, Where, CaseSensitive.Checked, Regex.Checked, SkipComments.Checked,
+        SkipStrings.Checked, WholeWord.Checked, FollowIgnore.Checked, Subfolders.Checked);
   finally
     Dialog.Free;
   end;

@@ -87,6 +87,32 @@ def windows():
 
 
 def capture(hwnd, name):
+    # LUMI_SHOT_PRINT=1: the window as it paints itself (PrintWindow), whatever is over it on the screen - for the
+    # layout; a screen copy otherwise (what the user sees: PrintWindow makes it paint now, which can hide a bug)
+    if os.environ.get('LUMI_SHOT_PRINT') == '1':
+        from PIL import Image
+        gdi32 = ctypes.windll.gdi32
+        r = wintypes.RECT()
+        user32.GetWindowRect(hwnd, ctypes.byref(r))
+        w, ht = r.right - r.left, r.bottom - r.top
+        dc = user32.GetDC(hwnd)
+        mem = gdi32.CreateCompatibleDC(dc)
+        bmp = gdi32.CreateCompatibleBitmap(dc, w, ht)
+        gdi32.SelectObject(mem, bmp)
+        user32.PrintWindow(hwnd, mem, 2)
+        buf = ctypes.create_string_buffer(w * ht * 4)
+
+        class BIH(ctypes.Structure):
+            _fields_ = [('a', wintypes.DWORD), ('w', ctypes.c_long), ('h', ctypes.c_long), ('p', wintypes.WORD),
+                        ('b', wintypes.WORD), ('c', wintypes.DWORD), ('s', wintypes.DWORD), ('x', ctypes.c_long),
+                        ('y', ctypes.c_long), ('u', wintypes.DWORD), ('i', wintypes.DWORD)]
+        bi = BIH(ctypes.sizeof(BIH), w, -ht, 1, 32, 0, 0, 0, 0, 0, 0)
+        gdi32.GetDIBits(mem, bmp, 0, ht, buf, ctypes.byref(bi), 0)
+        Image.frombuffer('RGBA', (w, ht), buf, 'raw', 'BGRA', 0, 1).convert('RGB').save(str(outdir / (name + '.png')))
+        gdi32.DeleteObject(bmp)
+        gdi32.DeleteDC(mem)
+        user32.ReleaseDC(hwnd, dc)
+        return
     rect = wintypes.RECT()
     user32.GetWindowRect(hwnd, ctypes.byref(rect))
     subprocess.run(['powershell', '-NoProfile', '-Command',

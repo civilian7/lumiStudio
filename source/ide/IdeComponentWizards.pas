@@ -43,6 +43,7 @@ uses
   Vcl.WinControls,
   Vcl.Labels,
   Vcl.Edit,
+  Vcl.ButtonEdit,
   Vcl.ComboBox,
   Vcl.Buttons,
   Vcl.ListBox,
@@ -95,14 +96,6 @@ begin
     Result.Items.Add(Item);
 end;
 
-{ a '...' button after a box (ArrangeRows puts it at the box's right end): AAction on a click }
-function AddBrowse(ADialog: TWinForm; const AAction: TProc): TButton;
-begin
-  Result := TButton.Create(ADialog);
-  Result.Parent := ADialog;
-  Result.Caption := '...';
-  Result.OnClick := ToolButtonHandler(AAction);
-end;
 
 function PickFolder(AOwner: TWinForm; const AStart: string): string;
 begin
@@ -215,8 +208,8 @@ begin
     Page.Text := 'Samples';
     AddLabel(Dialog, SRes(@SPromptUnitFile));
     var Folder := if Shell.FFolder <> '' then Shell.FFolder else TPath.GetDocumentsPath;
-    var UnitBox := AddEdit(Dialog, TPath.Combine(Folder, 'MyComponent.pas'));
-    AddBrowse(Dialog, procedure
+    var UnitBox: TButtonEdit := nil;
+    UnitBox := NewBrowseEdit(Dialog, Dialog, TPath.Combine(Folder, 'MyComponent.pas'), procedure
       begin
         var Chosen := PickFile(Dialog, 'Pascal (*.pas)|*.pas', True, ExtractFileDir(UnitBox.Text));
         if Chosen <> '' then
@@ -278,15 +271,15 @@ begin
   var Dialog := Shell.ModalDialog(PlainCaption(SRes(@SCmdComponentInstall)), dsMedium);
   try
     AddLabel(Dialog, SRes(@SPromptUnitFile));
-    var UnitBox := AddEdit(Dialog, '');
-    if Assigned(Shell.ActiveEditor) and SameText(ExtractFileExt(Shell.ActiveEditor.FileName), '.pas') then
-      UnitBox.Text := Shell.ActiveEditor.FileName;
-    AddBrowse(Dialog, procedure
+    var UnitBox: TButtonEdit := nil;
+    UnitBox := NewBrowseEdit(Dialog, Dialog, '', procedure
       begin
         var Chosen := PickFile(Dialog, 'Pascal (*.pas)|*.pas', False, ExtractFileDir(UnitBox.Text));
         if Chosen <> '' then
           UnitBox.Text := Chosen;
       end);
+    if Assigned(Shell.ActiveEditor) and SameText(ExtractFileExt(Shell.ActiveEditor.FileName), '.pas') then
+      UnitBox.Text := Shell.ActiveEditor.FileName;
     AddLabel(Dialog, SRes(@SPromptPackage));
     var Packages := GroupPackages(Shell);
     var Package := AddPackageCombo(Dialog, Packages, False);
@@ -372,8 +365,8 @@ begin
         List.SelectedIndex := 0;
       end);
     AddLabel(Dialog, SRes(@SPromptUnitFolder));
-    var FolderBox := AddEdit(Dialog, if Shell.FFolder <> '' then Shell.FFolder else TPath.GetDocumentsPath);
-    AddBrowse(Dialog, procedure
+    var FolderBox: TButtonEdit := nil;
+    FolderBox := NewBrowseEdit(Dialog, Dialog, if Shell.FFolder <> '' then Shell.FFolder else TPath.GetDocumentsPath, procedure
       begin
         var Chosen := PickFolder(Dialog, FolderBox.Text);
         if Chosen <> '' then

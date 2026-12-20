@@ -4710,8 +4710,11 @@ function TAccessibleBridge.WantsHosted(AControl: TControl): Boolean;
 var
   Found: IAccessibleControl;
 begin
+  { the container patterns, or elements inside it (a box's own buttons: TButtonEdit) - the platform's own element
+    knows neither }
   Result := Accessible(AControl, Found) and
-    (Found.UIAPatterns * [upSelection, upSelectionItem, upGrid, upExpandCollapse, upRangeValue, upScroll] <> []);
+    ((Found.UIAPatterns * [upSelection, upSelectionItem, upGrid, upExpandCollapse, upRangeValue, upScroll] <> []) or
+     (Length(Found.UIAElements) > 0));
 end;
 
 function TAccessibleBridge.CreateHosted(AControl: TControl): IInterface;

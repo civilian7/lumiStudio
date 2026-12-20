@@ -42,7 +42,12 @@ DIALOGS = [
     ('about', 'help.about', {}),
 ] + [('options%d' % page, 'ide.optionsPage', {'page': page}) for page in range(23)]
 
+# the dialogs with a path box: its browse button must be there, inside the box
+BROWSING = {'findInFiles', 'newComponent', 'installComponent', 'runParameters'}
+
 bindir = Path(sys.argv[1])
+# python uia_dialogs.py <bin> [name,name,...]: those dialogs only
+wanted = sys.argv[2].split(',') if len(sys.argv) > 2 else None
 root = bindir.parent
 work = root / 'out' / 'uiadialogs'
 out = root / 'out' / 'uia_dialog.json'
@@ -104,6 +109,8 @@ try:
     main = [h for h, t in windows().items() if t.startswith('lumiStudio')][0]
     base = len(tree(main))
     for name, command, args in DIALOGS:
+        if wanted and name not in wanted:
+            continue
         threading.Thread(target=lambda c=command, a=args: call(c, a, timeout=300), daemon=True).start()
         dialog = None
         for _ in range(40):
@@ -124,11 +131,19 @@ try:
             continue
         unnamed = [e for e in shown if not e.get('id')]
         custom = [e for e in shown if e.get('type') == 'Custom']
-        ok = len(shown) > 1 and not unnamed and len(custom) * 4 <= len(shown)
-        print('%s %s: %d elements, %d without id, %d Custom%s' % ('ok  ' if ok else 'FAIL', name, len(shown),
-              len(unnamed), len(custom), '' if dialog else ' (inside the window)'))
+        # a path box's browse button is inside the box (TButtonEdit's own button, id Browse), not a '...' button beside it
+        browse_inside = [e for e in shown if e.get('id') == 'Browse']
+        browse_beside = [e for e in shown if e.get('type') == 'Button' and e.get('name') in ('...', '....')]
+        ok = len(shown) > 1 and not unnamed and len(custom) * 4 <= len(shown) and not browse_beside and \
+            (name not in BROWSING or browse_inside)
+        print('%s %s: %d elements, %d without id, %d Custom, %d browse inside, %d beside%s' % ('ok  ' if ok else 'FAIL',
+              name, len(shown), len(unnamed), len(custom), len(browse_inside), len(browse_beside),
+              '' if dialog else ' (inside the window)'))
         if not ok:
             print('     ', [(e.get('type'), e.get('class'), e.get('name')) for e in shown[:3]])
+            print('      without id:', [(e.get('type'), e.get('class'), e.get('name')) for e in unnamed[:5]])
+            print('      edits:', [(e.get('type'), e.get('class'), e.get('id'), e.get('name')) for e in shown
+                                   if e.get('type') in ('Edit', 'Button') or 'Edit' in (e.get('class') or '')][:12])
         failures += 0 if ok else 1
         if dialog:
             user32.PostMessageW(dialog, 0x0010, 0, 0)

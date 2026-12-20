@@ -6985,13 +6985,17 @@ begin
       TFile.WriteAllText(TPath.Combine(IgnoreFolder, '.gitignore'), 'Ignored.pas' + #10, TEncoding.UTF8);
       TFile.WriteAllText(TPath.Combine(IgnoreFolder, 'Kept.pas'), 'Needle := NeedleCount;' + #10 + 'Needles' + #10, TEncoding.UTF8);
       TFile.WriteAllText(TPath.Combine(IgnoreFolder, 'Ignored.pas'), 'Needle' + #10, TEncoding.UTF8);
+      ForceDirectories(TPath.Combine(IgnoreFolder, 'sub'));
+      TFile.WriteAllText(TPath.Combine(IgnoreFolder, 'sub\Deep.pas'), 'Needle' + #10, TEncoding.UTF8);
       var IgnoredPlain := Shell.FindInFiles('Needle', '*.pas', IgnoreFolder, False);
       var IgnoredWords := Shell.FindInFiles('Needle', '*.pas', IgnoreFolder, False, False, False, False, True);
       var WordColumn := if Length(Shell.FoundAt) > 0 then Shell.FoundAt[0].Column else 0;
       var IgnoredOff := Shell.FindInFiles('Needle', '*.pas', IgnoreFolder, False, False, False, False, False, False);
+      var Shallow := Shell.FindInFiles('Needle', '*.pas', IgnoreFolder, False, False, False, False, False, True, False);
       TDirectory.Delete(IgnoreFolder, True);
-      Check('find in files: the engine, whole words, .gitignore', (IgnoredPlain = 2) and (IgnoredWords = 1) and (WordColumn = 1) and
-        (IgnoredOff = 3), Format('%d %d %d %d', [IgnoredPlain, IgnoredWords, WordColumn, IgnoredOff]));
+      Check('find in files: the engine, whole words, .gitignore, subfolders', (IgnoredPlain = 3) and (IgnoredWords = 2) and
+        (WordColumn = 1) and (IgnoredOff = 4) and (Shallow = 2),
+        Format('%d %d %d %d %d', [IgnoredPlain, IgnoredWords, WordColumn, IgnoredOff, Shallow]));
     end;
     { a bookmark set in the open unit shows in the panel }
     { the unit is open already: no tab switch (the design stays the active page) }

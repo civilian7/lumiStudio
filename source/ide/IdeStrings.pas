@@ -761,6 +761,10 @@ resourcestring
   SFindSkipStrings = '문자열 제외';
   SFindWholeWord = '낱말 단위(&W)';
   SFindFollowIgnore = '.gitignore 따르기';
+  SFindFolder = '폴더(&D)';
+  SFindSubfolders = '하위 폴더 포함(&U)';
+  SFindNoFolder = '폴더가 없습니다: %s';
+  SBrowseButton = '찾아보기';
   SFindEngineFailed = '파일에서 찾기 실패: %s';
   SFindStoppedAt = '결과가 %d건이 되어 찾기를 멈췄습니다';
   SSearchEarlier = '이전 검색 결과';
@@ -929,7 +933,7 @@ begin
 end;
 
 const
-  IdeStringItems: array[0..893] of TResStringItem = (
+  IdeStringItems: array[0..897] of TResStringItem = (
     (Res: @SShellCaption; Name: 'SShellCaption'),
     (Res: @SModuleFindNone; Name: 'SModuleFindNone'),
     (Res: @SArrangeComponents; Name: 'SArrangeComponents'),
@@ -1676,6 +1680,10 @@ const
     (Res: @SFindSkipStrings; Name: 'SFindSkipStrings'),
     (Res: @SFindWholeWord; Name: 'SFindWholeWord'),
     (Res: @SFindFollowIgnore; Name: 'SFindFollowIgnore'),
+    (Res: @SFindFolder; Name: 'SFindFolder'),
+    (Res: @SFindSubfolders; Name: 'SFindSubfolders'),
+    (Res: @SFindNoFolder; Name: 'SFindNoFolder'),
+    (Res: @SBrowseButton; Name: 'SBrowseButton'),
     (Res: @SFindEngineFailed; Name: 'SFindEngineFailed'),
     (Res: @SFindStoppedAt; Name: 'SFindStoppedAt'),
     (Res: @SSearchEarlier; Name: 'SSearchEarlier'),
