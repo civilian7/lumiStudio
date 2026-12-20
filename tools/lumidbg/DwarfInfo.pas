@@ -96,6 +96,8 @@ type
     function Spelled(const AName: string): string;
     function TypeIndex(AEntry: Integer): Integer;
     function Resolved(AType: Integer): Integer;
+    function HasMethods(AStructure: Integer): Boolean;
+    function EntryWithMethods(AStructure: Integer): Integer;
     function LocationOf(const ALocation: TBytes; const ARegisters: TRegisters; out AAddress: UInt64): Boolean;
     function ReadUnsigned(AAddress: UInt64; ASize: Integer; out AValue: UInt64): Boolean;
     function ReadText(AAddress: UInt64; ACharSize: Integer; ALength: Int64): string;
@@ -1049,12 +1051,43 @@ begin
     end;
 end;
 
+function TDebugInfo.HasMethods(AStructure: Integer): Boolean;
+begin
+  Result := False;
+
+  var Child := FEntries[AStructure].FirstChild;
+  while Child >= 0 do
+  begin
+    if FEntries[Child].Tag = TagSubprogram then
+      Exit(True);
+
+    Child := FEntries[Child].NextSibling;
+  end;
+end;
+
+function TDebugInfo.EntryWithMethods(AStructure: Integer): Integer;
+begin
+  // a unit writes the methods of a type of another unit only when it names the type itself; the fields are in
+  // every entry, the methods in the entry of the unit that declares the type or of one that names it
+  Result := AStructure;
+  if HasMethods(AStructure) or (FEntries[AStructure].Name = '') then
+    Exit;
+
+  for var Index := 0 to FEntries.Count - 1 do
+    if (Index <> AStructure) and (FEntries[Index].Tag = FEntries[AStructure].Tag) and
+      SameText(FEntries[Index].Name, FEntries[AStructure].Name) and HasMethods(Index) then
+      Exit(Index);
+end;
+
 function TDebugInfo.MethodOf(AClass: Integer; const AName: string; AObject: UInt64; out AAddress: UInt64): Integer;
 begin
   Result := -1;
   AAddress := 0;
   if AClass < 0 then
     Exit;
+
+  AClass := EntryWithMethods(AClass);
+
   var Child := FEntries[AClass].FirstChild;
   while Child >= 0 do
   begin
