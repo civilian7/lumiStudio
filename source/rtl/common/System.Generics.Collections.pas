@@ -180,6 +180,18 @@ type
 
   { the Classes type, as in Delphi }
   TCollectionNotification = Classes.TCollectionNotification;
+
+const
+  { its values too: an alias of another unit's enumeration brings the type
+    without them, and a unit that uses this one alone writes cnAdded }
+  cnAdding = Classes.cnAdding;
+  cnAdded = Classes.cnAdded;
+  cnExtracting = Classes.cnExtracting;
+  cnExtracted = Classes.cnExtracted;
+  cnDeleting = Classes.cnDeleting;
+  cnRemoved = Classes.cnRemoved;
+
+type
   TCollectionNotifyEvent<T> = procedure(ASender: TObject; const AItem: T; AAction: TCollectionNotification)
     of object;
 
