@@ -43,7 +43,7 @@ begin
   ABitmap.AlphaFormat := afDefined;
   ABitmap.SetSize(ASource.Width, ASource.Height);
 
-  LInfo := ASource.&Lock;
+  LInfo := ASource.Lock;
   try
     LBytesPerPixel := 4;
 

@@ -144,7 +144,7 @@ end;
 function TIdeMessages.DiagnosticExplanation(const ADiagnostic: TDiagnostic): string;
 begin
   Result := '';
-  var Found := TRegEx.Create('\((\d{4,5})\)').&Match(ADiagnostic.Message);
+  var Found := TRegEx.Create('\((\d{4,5})\)').Match(ADiagnostic.Message);
   if Found.Success then
     Result := MessageExplanation(Found.Groups[1].Value);
 end;

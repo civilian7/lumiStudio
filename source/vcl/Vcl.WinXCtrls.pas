@@ -999,7 +999,7 @@ begin
     { 1) 히스토리 — 최근 사용 순이라 가장 먼저 보여 준다. }
     if FHistoryId <> '' then
     begin
-      for var LText in TSearchHistory.Instance.&Match(FHistoryId, LPrefix, FMaxSuggestions) do
+      for var LText in TSearchHistory.Instance.Match(FHistoryId, LPrefix, FMaxSuggestions) do
       begin
         if LSeen.IndexOf(LText) < 0 then
         begin
@@ -1279,7 +1279,7 @@ begin
     Exit;
   end;
 
-  var LItems := TSearchHistory.Instance.&Match(FHistoryId, '', FMaxSuggestions);
+  var LItems := TSearchHistory.Instance.Match(FHistoryId, '', FMaxSuggestions);
   if Length(LItems) = 0 then
   begin
     HideSuggest;

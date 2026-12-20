@@ -1146,7 +1146,7 @@ begin
     TCrypt.PasswordVerify(FPasswordHash, APlain);
 end;
 
-function TIdleLock.&Lock: Boolean;
+function TIdleLock.Lock: Boolean;
 begin
   Result := False;
 

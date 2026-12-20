@@ -965,7 +965,7 @@ function THttpRouter.IsMatch(const ARequest: IHttpRequest): Boolean;
     FRegExLock.Enter;
     try
       FMethodRegEx.Subject := ARequest.Method;
-      Result := FMethodRegEx.&Match;
+      Result := FMethodRegEx.Match;
     finally
       FRegExLock.Leave;
     end;
@@ -1028,7 +1028,7 @@ begin
   FRegExLock.Enter;
   try
     FPathRegEx.Subject := ARequest.Path;
-    Result := FPathRegEx.&Match;
+    Result := FPathRegEx.Match;
     if not Result or (FPathRegEx.GroupCount <= 0) then Exit;
 
     // Path의 매개변수를 파싱하여 Request.Params에 저장

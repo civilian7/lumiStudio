@@ -1136,7 +1136,7 @@ end;
 function ReplaceFormClassText(const AText, AName: string; ANewClass: TClass; out ADropped: TArray<string>): string;
 begin
   ADropped := nil;
-  var Header := TRegEx.&Match(AText, '^([ \t]*)' + AName + '[ \t]*:[ \t]*([A-Za-z_][\w.]*)[ \t]*\{',
+  var Header := TRegEx.Match(AText, '^([ \t]*)' + AName + '[ \t]*:[ \t]*([A-Za-z_][\w.]*)[ \t]*\{',
     [roIgnoreCase, roMultiLine]);
   if not Header.Success then
     raise Exception.CreateFmt('%s is not in the form text', [AName]);
@@ -1208,7 +1208,7 @@ begin
     var ClassEnd := if MethodAt < Lines.Count then MethodAt else Lines.Count - 1;
     for var Index := ClassLine + 1 to ClassEnd do
     begin
-      var Field := TRegEx.&Match(Lines[Index], '^(\s*)([\w\s,]+?)\s*:\s*([A-Za-z_][\w.]*)\s*;(.*)$');
+      var Field := TRegEx.Match(Lines[Index], '^(\s*)([\w\s,]+?)\s*:\s*([A-Za-z_][\w.]*)\s*;(.*)$');
       if not Field.Success then
         Continue;
       var Names := Field.Groups[2].Value.Split([','], TStringSplitOptions.ExcludeEmpty);

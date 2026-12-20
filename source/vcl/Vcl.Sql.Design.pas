@@ -1291,7 +1291,7 @@ begin
   var Body := AXml;
   if Local <> '' then
   begin
-    var Found := TRegEx.&Match(AXml, '<(select|insert|update|delete)\b[^>]*\bid\s*=\s*"' + TRegEx.Escape(Local) +
+    var Found := TRegEx.Match(AXml, '<(select|insert|update|delete)\b[^>]*\bid\s*=\s*"' + TRegEx.Escape(Local) +
       '"[^>]*>(.*?)</\1>', [roIgnoreCase, roSingleLine]);
     if not Found.Success then
       Exit;

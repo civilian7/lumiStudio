@@ -467,7 +467,7 @@ begin
       if not LRule.RegExValid then
         Continue;
 
-      var LMatch := LRe.&Match(AText);
+      var LMatch := LRe.Match(AText);
       { zero-width 매치(예: ^, \b, a*)는 NextMatch 가 같은 위치를 반복해 무한루프가 될 수 있다.
         가능한 매치 위치 수 상한(2N+4)으로 반복을 제한한다. }
       var LGuard := 2 * Length(AText) + 4;

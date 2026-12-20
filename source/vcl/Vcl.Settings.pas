@@ -1030,7 +1030,7 @@ begin
   var Credential: CREDENTIALW;
   { FillChar: a Default() copy of a record this size calls FPC_MOVE, which the rtl package does not export }
   FillChar(Credential, SizeOf(Credential), 0);
-  Credential.&Type := CRED_TYPE_GENERIC;
+  Credential.Type := CRED_TYPE_GENERIC;
   Credential.TargetName := PWideChar(Target);
   Credential.UserName := PWideChar(UserName);
   Credential.CredentialBlobSize := Length(Secret) * 2;

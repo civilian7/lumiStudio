@@ -482,7 +482,7 @@ begin
   var Heading := TRegEx.Create('^\s*(class\s+)?procedure\s+(\w+)\.(\w+)', [roIgnoreCase]);
   for var Line := Min(AEditor.TextPosition.Line, AEditor.Lines.Count - 1) downto 0 do
   begin
-    var Found := Heading.&Match(AEditor.Lines[Line]);
+    var Found := Heading.Match(AEditor.Lines[Line]);
     if Found.Success then
     begin
       var ClassName_ := Found.Groups[2].Value;

@@ -66,7 +66,7 @@ begin
   Status := '';
   try
     LRegex := TRegEx.Create(FPattern, FOptions);
-    LMatch := LRegex.&Match(ALines.Text);
+    LMatch := LRegex.Match(ALines.Text);
 
     while LMatch.Success do
     begin

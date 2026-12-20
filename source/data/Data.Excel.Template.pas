@@ -145,7 +145,7 @@ begin
   LResult := TStringBuilder.Create;
   try
     LLastEnd := 1;
-    LMatch := LRegex.&Match(AText);
+    LMatch := LRegex.Match(AText);
     while LMatch.Success do
     begin
       if LMatch.Index > LLastEnd then
@@ -243,7 +243,7 @@ begin
             if Pos('{', LCellText) = 0 then
               Continue;
 
-            LMatch := LRegex.&Match(LCellText);
+            LMatch := LRegex.Match(LCellText);
             while LMatch.Success do
             begin
               LSet.AddOrSetValue(LMatch.Groups[1].Value, True);

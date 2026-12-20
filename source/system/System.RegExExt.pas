@@ -616,7 +616,7 @@ begin
   FRegEx.StartPos := AStartPos;
   LCount := 0;
   SetLength(FList, 0);
-  LResult := FRegEx.&Match;
+  LResult := FRegEx.Match;
   while LResult do
   begin
     if (LCount mod 100 = 0) then
@@ -763,7 +763,7 @@ begin
   LRegEx.Subject := AInput;
   LRegEx.StartPos := AStartPos;
   LRegEx.Options := AOptions;
-  Result := LRegEx.&Match;
+  Result := LRegEx.Match;
 end;
 
 class function TRegExExt.IsMatch(const AInput, APattern: string;
@@ -782,7 +782,7 @@ begin
   Result := IsMatch(AInput, APattern, 1);
 end;
 
-class function TRegExExt.&Match(const AInput, APattern: string;
+class function TRegExExt.Match(const AInput, APattern: string;
   const AOptions: TRegExOptions; const AStartPos: Integer): TMatch;
 var
   LRegEx: IRegEx;
@@ -792,7 +792,7 @@ begin
   LRegEx.Subject := AInput;
   LRegEx.StartPos := AStartPos;
   LRegEx.Options := AOptions;
-  LSuccess := LRegEx.&Match;
+  LSuccess := LRegEx.Match;
   if LSuccess then
     Result := TMatch.Create(LRegEx, LRegEx.Subject,
       LRegEx.MatchedOffset, LRegEx.MatchedLength, LSuccess)
@@ -800,23 +800,23 @@ begin
     Result := TMatch.Create(LRegEx, LRegEx.Subject, 0, 0, LSuccess);
 end;
 
-class function TRegExExt.&Match(const AInput, APattern: string;
+class function TRegExExt.Match(const AInput, APattern: string;
   const AOptions: TRegExOptions): TMatch;
 begin
   Result := &Match(AInput, APattern, AOptions, 1);
 end;
 
-class function TRegExExt.&Match(const AInput, APattern: string; const AStartPos: Integer): TMatch;
+class function TRegExExt.Match(const AInput, APattern: string; const AStartPos: Integer): TMatch;
 begin
   Result := &Match(AInput, APattern, [roIgnoreCase], AStartPos);
 end;
 
-class function TRegExExt.&Match(const AInput, APattern: string): TMatch;
+class function TRegExExt.Match(const AInput, APattern: string): TMatch;
 begin
   Result := &Match(AInput, APattern, 1);
 end;
 
-function TRegExExt.&Match: Boolean;
+function TRegExExt.Match: Boolean;
 begin
   FRegEx.Start := FStartPos;
   Result := FRegEx.MatchAgain; // MatchAgain 이라야 StartPos 를 처리함

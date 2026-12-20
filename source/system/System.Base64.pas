@@ -1607,7 +1607,7 @@ begin
     Exit;
   end;
 
-  TParallel.&For(0, LChunks - 1,
+  TParallel.For(0, LChunks - 1,
     procedure(I: Integer)
     var
       LStart: NativeInt;
@@ -1694,7 +1694,7 @@ begin
   LDst := PByte(Result);
   LChunks := AWorkers;
 
-  TParallel.&For(0, LChunks - 1,
+  TParallel.For(0, LChunks - 1,
     procedure(I: Integer)
     var
       LStart: NativeInt;

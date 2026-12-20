@@ -157,7 +157,7 @@ begin
   begin
     var Text := ALines[Line0].TrimRight([#13]);
     var Trimmed := Trim(Text);
-    var Found := TRegEx.&Match(Text, ObjectLine);
+    var Found := TRegEx.Match(Text, ObjectLine);
     if Found.Success then
     begin
       var Item := Default(TFormObject);
@@ -182,7 +182,7 @@ begin
     end
     else
     begin
-      Found := TRegEx.&Match(Text, PropertyLine);
+      Found := TRegEx.Match(Text, PropertyLine);
       if Found.Success and (Length(Blocks) > 0) then
       begin
         { the object the property is of: the innermost open one }

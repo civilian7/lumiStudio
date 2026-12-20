@@ -234,7 +234,7 @@ end;
 function OracleMajorFromBanner(const ABanner: string): Integer;
 begin
   Result := 0;
-  var LMatch := TRegEx.&Match(ABanner, '\b(?:Release|Version)\s+(\d+)\.', [roIgnoreCase]);
+  var LMatch := TRegEx.Match(ABanner, '\b(?:Release|Version)\s+(\d+)\.', [roIgnoreCase]);
   if LMatch.Success then
   begin
     Result := StrToIntDef(LMatch.Groups[1].Value, 0);

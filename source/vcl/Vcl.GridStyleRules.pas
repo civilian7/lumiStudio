@@ -453,7 +453,7 @@ function TGridStyleRules.Add(AOperator: TGridCondOp; AFontColor: TColor;
   ABackColor: TColor): TGridStyleRule;
 begin
   Result := Add;
-  Result.&Operator := AOperator;
+  Result.Operator := AOperator;
   Result.FontColor := AFontColor;
   Result.BackColor := ABackColor;
 end;

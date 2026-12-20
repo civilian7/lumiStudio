@@ -983,7 +983,7 @@ begin
   end;
 end;
 
-procedure TCanvas.&Lock;
+procedure TCanvas.Lock;
 begin
 end;
 

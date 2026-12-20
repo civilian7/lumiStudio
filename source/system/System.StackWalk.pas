@@ -199,7 +199,7 @@ begin
     Exit;
   end;
 
-  if (LInfo.State <> MEM_COMMIT) or (LInfo.&Type <> MEM_IMAGE) then
+  if (LInfo.State <> MEM_COMMIT) or (LInfo.Type <> MEM_IMAGE) then
   begin
     Exit;
   end;

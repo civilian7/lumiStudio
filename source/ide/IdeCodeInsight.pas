@@ -1594,7 +1594,7 @@ begin
     end
     else if (Tag = 'see') or (Tag = 'paramref') or (Tag = 'typeparamref') or (Tag = 'seealso') then
     begin
-      var Named := TRegEx.&Match(Attributes, '(?:cref|name)\s*=\s*"([^"]*)"');
+      var Named := TRegEx.Match(Attributes, '(?:cref|name)\s*=\s*"([^"]*)"');
       if Named.Success then
         Result := Result + HighlightedCode(AEditor, Named.Groups[1].Value);
     end

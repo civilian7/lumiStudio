@@ -275,7 +275,7 @@ end;
 
 procedure TStaticModule.Install(const AServer: IHttpServer);
 begin
-  AServer.&Static(FUrlPath, FLocalDir);
+  AServer.Static(FUrlPath, FLocalDir);
 end;
 
 { THttpModules }

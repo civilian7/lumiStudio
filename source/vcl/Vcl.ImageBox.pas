@@ -491,7 +491,7 @@ begin
   end;
 
   AImg.ConvertTo(pfBGRA8);
-  var LLock := AImg.&Lock;
+  var LLock := AImg.Lock;
   try
     AW := LLock.Width;
     AH := LLock.Height;

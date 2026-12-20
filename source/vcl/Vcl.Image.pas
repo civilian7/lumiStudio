@@ -837,7 +837,7 @@ begin
   end;
 end;
 
-function TImageData.&Lock: TLockInfo;
+function TImageData.Lock: TLockInfo;
 begin
   CheckNotEmpty;
   FLocked := True;

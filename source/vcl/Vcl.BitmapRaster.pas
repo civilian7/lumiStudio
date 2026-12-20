@@ -135,7 +135,7 @@ begin
 
   { 주의: 여기가 이 유닛이 존재하는 이유다 — 이 한 줄만은 D2D 로 옮길 수 없다.
     유닛 머리 주석 참조. }
-  ABitmap.Canvas.&Lock;
+  ABitmap.Canvas.Lock;
   try
     if (AGraphic.Width = ABitmap.Width) and (AGraphic.Height = ABitmap.Height) then
     begin

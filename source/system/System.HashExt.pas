@@ -308,7 +308,7 @@ begin
   // 클로저 캡처를 위해 var 블록 지역으로 복사(동일 배열 참조 — 스레드는 disjoint 인덱스만 기록)
   var LFiles := AFileNames;
   var LRes := Result;
-  TParallel.&For(0, LCount - 1,
+  TParallel.For(0, LCount - 1,
     procedure(I: Integer)
     begin
       LRes[I] := HashFile(LFiles[I]);

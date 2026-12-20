@@ -578,7 +578,7 @@ begin
 
   for var LIndex := 0 to Lines.Count - 1 do
   begin
-    var LMatch := TRegEx.&Match(Lines[LIndex], '^\s*--\s*@([A-Za-z]+)\b\s*(.*?)\s*$');
+    var LMatch := TRegEx.Match(Lines[LIndex], '^\s*--\s*@([A-Za-z]+)\b\s*(.*?)\s*$');
     if not LMatch.Success then
     begin
       Continue;
@@ -837,7 +837,7 @@ begin
   // -- @section "이름" — 다음 @section 앞(없으면 문서 끝)까지 접는다. 접힘 표시는 섹션 이름.
   for var LIndex := 0 to Lines.Count - 1 do
   begin
-    var LSection := TRegEx.&Match(Lines[LIndex], '^\s*--\s*@section\b\s*(.*?)\s*$', [roIgnoreCase]);
+    var LSection := TRegEx.Match(Lines[LIndex], '^\s*--\s*@section\b\s*(.*?)\s*$', [roIgnoreCase]);
     if not LSection.Success then
     begin
       Continue;
@@ -874,7 +874,7 @@ begin
   // -- @block 이름 … -- @endblock(없으면 다음 @block 앞·문서 끝) 폴딩 — 접힘 표시는 블록 이름.
   for var LIndex := 0 to Lines.Count - 1 do
   begin
-    var LBlock := TRegEx.&Match(Lines[LIndex], '^\s*--\s*@block\b\s*(.*?)\s*$', [roIgnoreCase]);
+    var LBlock := TRegEx.Match(Lines[LIndex], '^\s*--\s*@block\b\s*(.*?)\s*$', [roIgnoreCase]);
     if not LBlock.Success then
     begin
       Continue;

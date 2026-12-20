@@ -656,7 +656,7 @@ begin
     Inc(FPos);
 end;
 
-function TExprEvaluator.&Match(const S: string): Boolean;
+function TExprEvaluator.Match(const S: string): Boolean;
 begin
   SkipWS;
   if (FPos + Length(S) - 1 <= Length(FSrc)) and (Copy(FSrc, FPos, Length(S)) = S) then

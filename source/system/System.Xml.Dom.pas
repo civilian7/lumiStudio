@@ -2467,7 +2467,7 @@ begin
     Exit;
   end;
 
-  LMatch := TRegEx.&Match(Copy(LHead, 1, LEnd), 'encoding\s*=\s*["'']([A-Za-z0-9._:-]+)["'']');
+  LMatch := TRegEx.Match(Copy(LHead, 1, LEnd), 'encoding\s*=\s*["'']([A-Za-z0-9._:-]+)["'']');
   if not LMatch.Success or SameText(LMatch.Groups[1].Value, 'UTF-8') then
   begin
     Exit;

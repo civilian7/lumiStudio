@@ -27590,8 +27590,8 @@ end;
 
 procedure TCustomTextEditor.LockUndo;
 begin
-  FUndoList.&Lock;
-  FRedoList.&Lock;
+  FUndoList.Lock;
+  FRedoList.Lock;
 end;
 
 procedure TCustomTextEditor.Notification(AComponent: TComponent; AOperation: TOperation);

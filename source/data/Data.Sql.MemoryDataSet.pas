@@ -7753,7 +7753,7 @@ begin
   //   (마지막 반복의) 캡처를 공유해 같은 구간을 동시에 정렬하는 레이스로 이어졌다(2회 정렬 결과가
   //   달라지는 비결정성 실증 — Sort_Parallel_Deterministic 최초 실패로 발견). TParallel.&For 의
   //   파라미터 전달 방식은 위 병렬 키 추출과 동일 패턴이며 이 문제가 원천적으로 발생하지 않는다.
-  TParallel.&For(0, AChunkCount - 1,
+  TParallel.For(0, AChunkCount - 1,
     procedure(C: Integer)
     begin
       var LFrom := LChunkStart[C];
@@ -7841,7 +7841,7 @@ begin
   SetLength(LKeyTable, LCount * LKeyCount);
   if LUseParallel then
   begin
-    TParallel.&For(0, LCount - 1,
+    TParallel.For(0, LCount - 1,
       procedure(I: Integer)
       begin
         for var K := 0 to LKeyCount - 1 do

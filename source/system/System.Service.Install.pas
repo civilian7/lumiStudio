@@ -505,7 +505,7 @@ begin
 
         for var I := 0 to High(AOptions.RestartDelaysMs) do
         begin
-          LActions[I].&Type := SC_ACTION_RESTART;
+          LActions[I].Type := SC_ACTION_RESTART;
           LActions[I].Delay := AOptions.RestartDelaysMs[I];
         end;
 

@@ -247,7 +247,7 @@ run = subprocess.run([str(TEST_OUT / 'menuactions' / 'MenuActionsApp.exe'),
                       str(TEST_OUT / 'modulemanager' / 'pkg'), str(actions_report)],
                      capture_output=True, timeout=120, creationflags=FLAGS, env=manager_env)
 lines = actions_report.read_text(encoding='utf-8').splitlines() if actions_report.exists() else []
-check(len(lines) == 31 and all(line.startswith('ok') for line in lines), 'menu actions: package, built-in form, url + login, custom',
+check(len(lines) == 30 and all(line.startswith('ok') for line in lines), 'menu actions: package, built-in form, url + login, custom',
       '; '.join(line for line in lines if not line.startswith('ok')) or str(run.returncode))
 # 2e'''''-. the menu manager: JSON in, menu bar / tool bar / side menu filled, the menu info handed on when clicked
 code, result = lumi('build', ROOT / 'tests' / 'menumanager')

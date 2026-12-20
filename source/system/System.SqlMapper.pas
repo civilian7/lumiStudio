@@ -45,7 +45,7 @@ end;
 // The sample value after a parameter comment: a string, a number, a word (NULL, true) or a parenthesised list.
 function SampleLength(const ASql: string; AFrom: Integer): Integer;
 begin
-  var Sample := TRegEx.&Match(Copy(ASql, AFrom, MaxInt),
+  var Sample := TRegEx.Match(Copy(ASql, AFrom, MaxInt),
     '^(?:''(?:[^'']|'''')*''|-?\d+(?:\.\d+)?|\([^)]*\)|[A-Za-z_]\w*)');
   if Sample.Success then
     Result := Sample.Length
@@ -89,7 +89,7 @@ begin
         end
         else if Text.StartsWith('%for ') then
         begin
-          var ForHead := TRegEx.&Match(Trim(Copy(Text, 6, MaxInt)), '^(\w+)\s*:\s*(\w+)$');
+          var ForHead := TRegEx.Match(Trim(Copy(Text, 6, MaxInt)), '^(\w+)\s*:\s*(\w+)$');
           if not ForHead.Success then
             raise Exception.Create(AId + ': /*%for item : collection */ expected, found /*' + Text + '*/');
           Body := Body + '<foreach collection="' + ForHead.Groups[2].Value + '" item="' + ForHead.Groups[1].Value +
@@ -112,7 +112,7 @@ begin
         end
         else
         begin
-          var Param := TRegEx.&Match(Text, '^(\w+)(?:\s*:\s*(\w+))?$');
+          var Param := TRegEx.Match(Text, '^(\w+)(?:\s*:\s*(\w+))?$');
           if Param.Success then
           begin
             Body := Body + '#{' + Param.Groups[1].Value;
@@ -136,7 +136,7 @@ begin
       raise Exception.Create(AId + ': /*%' + Open[High(Open)] + ' */ is not closed with /*%end*/');
 
     var Kind := 'select';
-    var First := TRegEx.&Match(Sql, '^(?:\s|--[^\n]*\n|/\*.*?\*/)*(\w+)', [roSingleLine]);
+    var First := TRegEx.Match(Sql, '^(?:\s|--[^\n]*\n|/\*.*?\*/)*(\w+)', [roSingleLine]);
     if First.Success then
     begin
       var Word := LowerCase(First.Groups[1].Value);

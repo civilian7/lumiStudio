@@ -80,7 +80,7 @@ var
 begin
   Result := AValue;
   // "2026년 4월 29일" → "2026-04-29" {lint:keep}
-  LMatch := TRegEx.&Match(AValue, '(\d{4})\D+(\d{1,2})\D+(\d{1,2})');
+  LMatch := TRegEx.Match(AValue, '(\d{4})\D+(\d{1,2})\D+(\d{1,2})');
   if LMatch.Success then
   begin
     Y := StrToIntDef(LMatch.Groups[1].Value, 0);

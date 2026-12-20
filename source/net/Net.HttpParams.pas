@@ -2625,7 +2625,7 @@ function THttpMultiPartFormData.Decode(const ABuf: Pointer; ALen: Integer): TFor
 
       AFormField.FContentType := LFieldHeader['Content-Type'];
 
-      LMatch := TRegExExt.&Match(LContentDisposition, '\bname="(.*?)"(?=;|$)', [TRegExOption.roIgnoreCase]);
+      LMatch := TRegExExt.Match(LContentDisposition, '\bname="(.*?)"(?=;|$)', [TRegExOption.roIgnoreCase]);
       if LMatch.Success then
         AFormField.FName := LMatch.Groups[1].Value;
 
@@ -2639,7 +2639,7 @@ function THttpMultiPartFormData.Decode(const ABuf: Pointer; ALen: Integer): TFor
       //   Content-Disposition: form-data; name="test_text"
       if (AFormField.FContentType <> '') then
       begin
-        LMatch := TRegExExt.&Match(LContentDisposition, '\bfilename="(.*?)"(?=;|$)', [TRegExOption.roIgnoreCase]);
+        LMatch := TRegExExt.Match(LContentDisposition, '\bfilename="(.*?)"(?=;|$)', [TRegExOption.roIgnoreCase]);
         // filename 속성이 있는 헤더:
         //   Content-Disposition: form-data; name="content"; filename="test.json"
         //   Content-Type: application/json

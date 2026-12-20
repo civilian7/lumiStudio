@@ -19608,25 +19608,25 @@ begin
 
     { grtCondition — 기존 값기반 처리 (무회귀) }
     { 빈값/비빈값 연산자는 수치 변환 없이 즉시 처리 }
-    if LRule.&Operator = gcoIsEmpty then
+    if LRule.Operator = gcoIsEmpty then
     begin
       if LTestVal <> '' then
         Continue;
     end
     else
-    if LRule.&Operator = gcoNotEmpty then
+    if LRule.Operator = gcoNotEmpty then
     begin
       if LTestVal = '' then
         Continue;
     end
     else
-    if LRule.&Operator = gcoContains then
+    if LRule.Operator = gcoContains then
     begin
       if not System.StrUtils.ContainsText(LTestVal, LRule.Value1) then
         Continue;
     end
     else
-    if LRule.&Operator = gcoStartsWith then
+    if LRule.Operator = gcoStartsWith then
     begin
       if not System.StrUtils.StartsText(LRule.Value1, LTestVal) then
         Continue;
@@ -19636,7 +19636,7 @@ begin
       { 수치 비교 가능하면 수치로, 아니면 문자열 대소문자 무시 비교 }
       LIsNum := TryStrToFloat(LTestVal, LNum) and TryStrToFloat(LRule.Value1, LNum1);
 
-      case LRule.&Operator of
+      case LRule.Operator of
         gcoEqual:
           if LIsNum then
           begin

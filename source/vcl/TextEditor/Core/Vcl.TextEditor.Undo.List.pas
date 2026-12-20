@@ -193,7 +193,7 @@ begin
   Result := FItems.Count;
 end;
 
-procedure TTextEditorUndoList.&Lock;
+procedure TTextEditorUndoList.Lock;
 begin
   Inc(FLockCount);
 end;

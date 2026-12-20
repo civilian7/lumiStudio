@@ -8349,7 +8349,7 @@ begin
     var Options: TRegExOptions := [];
     if not ACaseSensitive then
       Options := [roIgnoreCase];
-    var Found := TRegEx.&Match(ALine, AText, Options);
+    var Found := TRegEx.Match(ALine, AText, Options);
     Result := if Found.Success then Found.Index else 0;
   end
   else if ACaseSensitive then
@@ -14477,7 +14477,7 @@ begin
   var LineText := if Caret.Line < Editor.Lines.Count then Editor.Lines[Caret.Line] else '';
   var Name := '';
   { an include directive's file }
-  var Include := TRegEx.&Match(LineText, '\{\$(I|INCLUDE)\s+([^}]+)\}', [roIgnoreCase]);
+  var Include := TRegEx.Match(LineText, '\{\$(I|INCLUDE)\s+([^}]+)\}', [roIgnoreCase]);
   if Include.Success then
     Name := Trim(Include.Groups[2].Value).DeQuotedString('''');
   { else the (dotted) name at the caret: a unit }

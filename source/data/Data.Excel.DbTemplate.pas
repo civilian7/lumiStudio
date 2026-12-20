@@ -700,7 +700,7 @@ type
     Idx: Integer;
   end;
 
-function TDbCatalog.&Match(const AQuery: string;
+function TDbCatalog.Match(const AQuery: string;
   AMaxResults: Integer): TArray<TDbTemplate>;
 var
   LScores: TList<TScorePair>;

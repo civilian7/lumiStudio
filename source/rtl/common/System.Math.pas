@@ -2933,10 +2933,6 @@ function ScaleByPowerOfTwo(AValue: Double; AScale: Int64): Double;
       Result:=AValue*PowerOfTwo(-1022)*PowerOfTwo(Integer(Max(AScale+1022,Int64(-1022))));
   end;
 
-{ the toolchain's -O3 peephole turns Dekker's split into garbage (subsd %xmm10,%xmm10: bh = 0, IntPower(1.0045,
-  360) 3 ulps off) - docs\compiler-backlog.md; off for the double-double code until it is fixed }
-{$push}
-{$optimization nopeephole}
 
 { the product a*b as hi+lo exactly (Dekker; no FMA needed) }
 procedure TwoProduct(a, b: Double; out hi, lo: Double); inline;
@@ -2983,7 +2979,6 @@ procedure MultiplyDDFma(ahi, alo, bhi, blo: Double; out rhi, rlo: Double); inlin
   end;
 {$pop}
 {$fputype sse64}
-{$optimization nopeephole}
 
 { base^magnitude as value*2^AScale: double-double squaring with Dekker's products, kept inside 2^+-400 (the
   power of two goes to AScale), then rounded; a negative exponent takes the reciprocal with its residual, so the
@@ -3053,7 +3048,6 @@ procedure PowerDDSplit(base: Double; magnitude: cardinal; negative: Boolean; out
     else
       value:=rhi+rlo;
   end;
-{$pop}
 
 { the same with FMA (one instruction for the product's low half): Haswell and later. The high half is the plain
   rounded product and the low half gathers the errors, not renormalized (it stays within a few ulps of the
@@ -6606,8 +6600,6 @@ end;
   all its digits (rounding 1+r costs n*eps relative to the result and leaves (q^n-1)/(q-1) only a few digits for
   small rates); Dekker's products whatever the CPU, so every machine gets the same bits. False past the split's
   range or for a negative NPeriods }
-{$push}
-{$optimization nopeephole}
 function CompoundDD(ARate: Double; NPeriods: Integer; out AHigh, ALow: Double): Boolean;
 var
   LBaseHigh, LBaseLow, LCarry: Double;
@@ -6631,7 +6623,6 @@ begin
     end;
   Result:=(AHigh-AHigh=0) and (abs(AHigh)<1e300) and (abs(AHigh)>1e-290);
 end;
-{$pop}
 
 { the same with FMA for the products' low halves: exact either way, so the same bits, faster }
 {$push}
@@ -6893,8 +6884,6 @@ end;
 { the flows' value at ARate in double-double: Horner's rule in 1/(1+ARate), with 1+ARate kept exact (two doubles)
   - in plain doubles the rounding of 1+r alone moves the root by eps*(1+r)/r relative, 20 ulps at 5%, and the
   discount factors add one rounding a period }
-{$push}
-{$optimization nopeephole}
 function CashFlowsValueDD(ARate: Double; const CashFlows: array of Double; AOnePeriodLater: Boolean = False): Double;
 var
   LBaseHigh, LBaseLow, LCarry, LFactorHigh, LFactorLow, LProduct, LProductLow, LHigh, LLow, LSum, LBack: Double;
@@ -6924,7 +6913,6 @@ begin
     MultiplyDD(LHigh,LLow,LFactorHigh,LFactorLow,LHigh,LLow);
   Result:=LHigh+LLow;
 end;
-{$pop}
 
 {$push}
 {$fputype avx2}

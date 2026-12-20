@@ -298,7 +298,7 @@ begin
   end;
 end;
 
-function TSearchHistory.&Match(const AId, APrefix: string; AMax: Integer): TArray<string>;
+function TSearchHistory.Match(const AId, APrefix: string; AMax: Integer): TArray<string>;
 begin
   Result := nil;
 

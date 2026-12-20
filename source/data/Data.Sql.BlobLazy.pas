@@ -67,7 +67,7 @@ var
 begin
   Result := False;
   ATableName := '';
-  LMatch := TRegEx.&Match(ASQL, SINGLE_TABLE_SELECT_PATTERN, [roIgnoreCase, roSingleLine]);
+  LMatch := TRegEx.Match(ASQL, SINGLE_TABLE_SELECT_PATTERN, [roIgnoreCase, roSingleLine]);
   if not LMatch.Success then
     Exit;
 
@@ -96,7 +96,7 @@ begin
     Exit(ASQL);
   end;
 
-  var LFrom := TRegEx.&Match(ASQL, '\s+FROM\s+', [roIgnoreCase]);
+  var LFrom := TRegEx.Match(ASQL, '\s+FROM\s+', [roIgnoreCase]);
   if not LFrom.Success then
   begin
     Exit(ASQL);

@@ -2141,7 +2141,7 @@ end;
 function ExtractMapperStatementIds(const AXml: string): TArray<string>;
 begin
   var LNamespace := '';
-  var LMapperMatch := TRegEx.&Match(AXml, '<mapper\b[^>]*\bnamespace\s*=\s*"([^"]*)"',
+  var LMapperMatch := TRegEx.Match(AXml, '<mapper\b[^>]*\bnamespace\s*=\s*"([^"]*)"',
     [roIgnoreCase, roSingleLine]);
   var LHasMapper := TRegEx.IsMatch(AXml, '<mapper\b', [roIgnoreCase]);
   if LMapperMatch.Success then
@@ -4723,8 +4723,8 @@ begin
       Databases.Add('');
       for var Tag in TRegEx.Matches(AXml, '<(?:select|insert|update|delete)\b[^>]*>', [roIgnoreCase]) do
       begin
-        var Id := TRegEx.&Match(Tag.Value, '\bid\s*=\s*"([^"]*)"');
-        var Database := TRegEx.&Match(Tag.Value, '\bdatabaseId\s*=\s*"([^"]*)"');
+        var Id := TRegEx.Match(Tag.Value, '\bid\s*=\s*"([^"]*)"');
+        var Database := TRegEx.Match(Tag.Value, '\bdatabaseId\s*=\s*"([^"]*)"');
         var Key := '';
         if Id.Success then
           Key := Id.Groups[1].Value;

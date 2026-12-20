@@ -59,7 +59,7 @@ const
 // The javaType written on the first #{Name,..} of the mapper text ('' when it names none).
 function JavaTypeOf(const AXml, AName: string): string;
 begin
-  var Found := TRegEx.&Match(AXml, '#\{\s*' + TRegEx.Escape(AName) + '\s*,[^}]*?javaType\s*=\s*(\w+)',
+  var Found := TRegEx.Match(AXml, '#\{\s*' + TRegEx.Escape(AName) + '\s*,[^}]*?javaType\s*=\s*(\w+)',
     [roIgnoreCase]);
   if Found.Success then
     Result := Found.Groups[1].Value
@@ -74,10 +74,10 @@ begin
   var Tags := TRegEx.Matches(AXml, '<foreach\b[^>]*>', [roIgnoreCase]);
   for var Found in Tags do
   begin
-    var Collection := TRegEx.&Match(Found.Value, '\bcollection\s*=\s*"([^"]*)"');
+    var Collection := TRegEx.Match(Found.Value, '\bcollection\s*=\s*"([^"]*)"');
     if Collection.Success and (Collection.Groups[1].Value = AName) then
     begin
-      var Item := TRegEx.&Match(Found.Value, '\bitem\s*=\s*"([^"]*)"');
+      var Item := TRegEx.Match(Found.Value, '\bitem\s*=\s*"([^"]*)"');
       if Item.Success then
         Exit(Item.Groups[1].Value);
       Exit('item');
@@ -125,15 +125,15 @@ begin
   var Maps := TRegEx.Matches(AXml, '<resultMap\b[^>]*>(.*?)</resultMap>', [roIgnoreCase, roSingleLine]);
   for var Map in Maps do
   begin
-    var Head := TRegEx.&Match(Map.Value, '<resultMap\b[^>]*>', [roIgnoreCase]).Value;
-    var MapId := TRegEx.&Match(Head, '\bid\s*=\s*"([^"]*)"');
+    var Head := TRegEx.Match(Map.Value, '<resultMap\b[^>]*>', [roIgnoreCase]).Value;
+    var MapId := TRegEx.Match(Head, '\bid\s*=\s*"([^"]*)"');
     if not MapId.Success or (MapId.Groups[1].Value <> AMapId) then
       Continue;
     for var Item in TRegEx.Matches(Map.Value, '<(?:id|result)\b[^>]*>', [roIgnoreCase]) do
     begin
-      var Column := TRegEx.&Match(Item.Value, '\bcolumn\s*=\s*"([^"]*)"');
-      var Prop := TRegEx.&Match(Item.Value, '\bproperty\s*=\s*"([^"]*)"');
-      var JavaType := TRegEx.&Match(Item.Value, '\bjavaType\s*=\s*"([^"]*)"');
+      var Column := TRegEx.Match(Item.Value, '\bcolumn\s*=\s*"([^"]*)"');
+      var Prop := TRegEx.Match(Item.Value, '\bproperty\s*=\s*"([^"]*)"');
+      var JavaType := TRegEx.Match(Item.Value, '\bjavaType\s*=\s*"([^"]*)"');
       if not Column.Success then
         Continue;
       var Entry: TRowColumn;
@@ -163,8 +163,8 @@ begin
     LocalId := Copy(LocalId, LastDelimiter('.', LocalId) + 1, MaxInt);
   for var Tag in TRegEx.Matches(AXml, '<(?:select|insert|update|delete)\b[^>]*>', [roIgnoreCase]) do
   begin
-    var Id := TRegEx.&Match(Tag.Value, '\bid\s*=\s*"([^"]*)"');
-    var Map := TRegEx.&Match(Tag.Value, '\bresultMap\s*=\s*"([^"]*)"');
+    var Id := TRegEx.Match(Tag.Value, '\bid\s*=\s*"([^"]*)"');
+    var Map := TRegEx.Match(Tag.Value, '\bresultMap\s*=\s*"([^"]*)"');
     if Id.Success and (Id.Groups[1].Value = LocalId) and Map.Success then
       Exit(Map.Groups[1].Value);
   end;
@@ -172,7 +172,7 @@ end;
 
 function SuggestMapperUnitName(const AXml: string): string;
 begin
-  var Namespace := TRegEx.&Match(AXml, '<mapper\b[^>]*\bnamespace\s*=\s*"([^"]*)"', [roIgnoreCase]);
+  var Namespace := TRegEx.Match(AXml, '<mapper\b[^>]*\bnamespace\s*=\s*"([^"]*)"', [roIgnoreCase]);
   Result := '';
   if Namespace.Success then
     Result := PascalName(Namespace.Groups[1].Value);

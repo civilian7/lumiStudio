@@ -481,7 +481,7 @@ begin
 
   // 주의: <c>TParallel.&For</c> 를 쓰는 이유는 <b>인덱스를 파라미터로 받기 때문</b>이다.
   //   <c>TTask.Run</c> 을 반복문에서 쓰면 인덱스를 클로저에 넘길 방법이 마땅치 않다.
-  TParallel.&For(0, ACount - 2,
+  TParallel.For(0, ACount - 2,
     procedure(AIndex: Integer)
     begin
       try
