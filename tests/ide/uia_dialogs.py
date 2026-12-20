@@ -7,13 +7,41 @@ from ctypes import wintypes
 from pathlib import Path
 
 user32 = ctypes.windll.user32
-DIALOGS = [('find', 'search.find', {}), ('options', 'tools.options', {}), ('editorOptions', 'tools.editorOptions', {}),
-           ('debuggerOptions', 'tools.debuggerOptions', {}), ('formatterOptions', 'tools.formatterOptions', {}),
-           ('configureTools', 'tools.configureTools', {}), ('installPackages', 'component.installPackages', {}),
-           ('newComponent', 'component.new', {}), ('information', 'project.information', {}),
-           ('findInFiles', 'search.findInFiles', {}), ('find', 'search.find', {}), ('replace', 'search.replace', {}),
-           ('runParameters', 'run.parameters', {}), ('about', 'help.about', {})] + \
-          [('options%d' % page, 'ide.optionsPage', {'page': page}) for page in (0, 3, 7, 12, 20)]
+# the same list tests\\ide\\dialog_shots.py opens: name, command, its arguments
+DIALOGS = [
+    ('options', 'tools.options', {}),
+    ('editorOptions', 'tools.editorOptions', {}),
+    ('debuggerOptions', 'tools.debuggerOptions', {}),
+    ('formatterOptions', 'tools.formatterOptions', {}),
+    ('importDelphi', 'tools.importDelphiSettings', {}),
+    ('configureTools', 'tools.configureTools', {}),
+    ('repository', 'tools.repository', {}),
+    ('templateLibraries', 'tools.templateLibraries', {}),
+    ('installPackages', 'component.installPackages', {}),
+    ('packageEditor', 'component.packageEditor', {}),
+    ('newComponent', 'component.new', {}),
+    ('installComponent', 'component.install', {}),
+    ('importComponent', 'component.import', {}),
+    ('newCustomize', 'file.new.customize', {}),
+    ('favorite', 'file.openFavorite.properties', {}),
+    ('toolbarsCustomize', 'view.toolbars.customize', {}),
+    ('desktopsSetDebug', 'view.desktops.setDebug', {}),
+    ('desktopsStartup', 'view.desktops.startup', {}),
+    ('desktopsDelete', 'view.desktops.delete', {}),
+    ('dependencies', 'project.dependencies', {}),
+    ('resources', 'project.resources', {}),
+    ('information', 'project.information', {}),
+    ('findInFiles', 'search.findInFiles', {}),
+    ('find', 'search.find', {}),
+    ('replace', 'search.replace', {}),
+    ('cleanUses', 'refactor.cleanUses', {}),
+    ('rename', 'refactor.rename', {}),
+    ('declareVariable', 'refactor.declareVariable', {}),
+    ('extractStrings', 'refactor.extractAllStrings', {}),
+    ('runParameters', 'run.parameters', {}),
+    ('about', 'help.about', {}),
+] + [('options%d' % page, 'ide.optionsPage', {'page': page}) for page in range(23)]
+
 bindir = Path(sys.argv[1])
 root = bindir.parent
 work = root / 'out' / 'uiadialogs'
@@ -88,6 +116,12 @@ try:
         time.sleep(1.5)
         elements = tree(target)
         shown = elements if dialog else elements[base:] if len(elements) > base else elements
+        if shown and shown[0].get('class') == '#32770':
+            # the system's own message box (a command that has nothing to work on says so): Windows' controls, not ours
+            print('skip %s: a system message box' % name)
+            user32.PostMessageW(dialog, 0x0010, 0, 0)
+            time.sleep(1.2)
+            continue
         unnamed = [e for e in shown if not e.get('id')]
         custom = [e for e in shown if e.get('type') == 'Custom']
         ok = len(shown) > 1 and not unnamed and len(custom) * 4 <= len(shown)

@@ -86,3 +86,23 @@ Check 'TreeView: a node keeps its identity when another opens above it' {
   $ids = @($nodes | ForEach-Object { $_.Current.AutomationId })
   if ($ids -notcontains 'Node_0') { return "ids: $ids" }
 }
+Check 'Grid: SelectionItem selects a cell, the Grid knows it' {
+  $gridElement = Find 'Grid'
+  $g = $gridElement.GetCurrentPattern([System.Windows.Automation.GridPattern]::Pattern)
+  $cell = $g.GetItem(1, 1)
+  if (-not $cell) { return 'no cell at 1,1' }
+  $cell.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select(); Start-Sleep -Milliseconds 300
+  $again = (Find 'Grid').GetCurrentPattern([System.Windows.Automation.GridPattern]::Pattern).GetItem(1, 1)
+  if (-not $again.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected) { return 'the cell is not selected' }
+  $kept = (Find 'Grid').GetCurrentPattern([System.Windows.Automation.SelectionPattern]::Pattern).Current.GetSelection()
+  if ($kept.Count -lt 1) { 'the Selection pattern lists nothing' }
+}
+Check 'Grid: a cell takes a value through the Value pattern' {
+  $cell = (Find 'Grid').GetCurrentPattern([System.Windows.Automation.GridPattern]::Pattern).GetItem(2, 1)
+  if (-not $cell) { return 'no cell at 2,1' }
+  $v = $cell.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)
+  if ($v.Current.IsReadOnly) { return 'the cell is read-only' }
+  $v.SetValue('typed'); Start-Sleep -Milliseconds 300
+  $back = (Find 'Grid').GetCurrentPattern([System.Windows.Automation.GridPattern]::Pattern).GetItem(2, 1).GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value
+  if ($back -ne 'typed') { "read back '$back'" }
+}
