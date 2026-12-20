@@ -767,10 +767,14 @@ resourcestring
   SFindFolder = '폴더(&D)';
   SFindSubfolders = '하위 폴더 포함(&U)';
   SFindNoFolder = '폴더가 없습니다: %s';
+  SFindSummary = '"%s" — %d건, %d개 파일';
   SBrowseButton = '찾아보기';
   SFindEngineFailed = '파일에서 찾기 실패: %s';
   SFindStoppedAt = '결과가 %d건이 되어 찾기를 멈췄습니다';
   SSearchEarlier = '이전 검색 결과';
+  SSearchPrevious = '이전 결과';
+  SSearchNext = '다음 결과';
+  SSearchRerun = '다시 검색';
   SSearchShowEarlier = '이전 검색 결과 보기';
   SExceptionNoticeTitle = '디버거 예외 알림';
   SExceptionNoticeText = '프로젝트 %s 에서 예외 클래스 %s 가 발생했습니다.' + sLineBreak + '메시지: ''%s''';
@@ -936,7 +940,7 @@ begin
 end;
 
 const
-  IdeStringItems: array[0..900] of TResStringItem = (
+  IdeStringItems: array[0..904] of TResStringItem = (
     (Res: @SShellCaption; Name: 'SShellCaption'),
     (Res: @SModuleFindNone; Name: 'SModuleFindNone'),
     (Res: @SArrangeComponents; Name: 'SArrangeComponents'),
@@ -1689,10 +1693,14 @@ const
     (Res: @SFindFolder; Name: 'SFindFolder'),
     (Res: @SFindSubfolders; Name: 'SFindSubfolders'),
     (Res: @SFindNoFolder; Name: 'SFindNoFolder'),
+    (Res: @SFindSummary; Name: 'SFindSummary'),
     (Res: @SBrowseButton; Name: 'SBrowseButton'),
     (Res: @SFindEngineFailed; Name: 'SFindEngineFailed'),
     (Res: @SFindStoppedAt; Name: 'SFindStoppedAt'),
     (Res: @SSearchEarlier; Name: 'SSearchEarlier'),
+    (Res: @SSearchPrevious; Name: 'SSearchPrevious'),
+    (Res: @SSearchNext; Name: 'SSearchNext'),
+    (Res: @SSearchRerun; Name: 'SSearchRerun'),
     (Res: @SSearchShowEarlier; Name: 'SSearchShowEarlier'),
     (Res: @SExceptionNoticeTitle; Name: 'SExceptionNoticeTitle'),
     (Res: @SExceptionNoticeText; Name: 'SExceptionNoticeText'),

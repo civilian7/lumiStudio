@@ -6962,8 +6962,53 @@ begin
       (Pos('.text-2xl {', SCUtilityStyleSheetCss) > 0), IntToHex(Utility.Bg, 6) + ' ' + IntToStr(Utility.Radius));
     { Find in Files: the form class's name in the project's units }
     var FoundCount := Shell.FindInFiles('TForm1', '*.pas', ExtractFilePath(MainFile), False);
-    Check('find in files', (FoundCount >= 2) and (Pos('Unit1.pas(', Shell.SearchResults.Items[0].Caption) > 0),
-      IntToStr(FoundCount) + ' ' + (if Shell.SearchResults.Items.Count > 0 then Shell.SearchResults.Items[0].Caption else ''));
+    var FirstMatch := '';
+    for var Row := 0 to Shell.SearchResults.Items.Count - 1 do
+      if not Shell.SearchResults.Items[Row].IsGroupHeader then
+      begin
+        FirstMatch := Shell.SearchResults.Items[Row].Caption;
+        Break;
+      end;
+    Check('find in files', (FoundCount >= 2) and (Pos('Unit1.pas(', FirstMatch) > 0), IntToStr(FoundCount) + ' ' + FirstMatch);
+    { the rows: the summary, a heading for each file, then its matches; each match row is one of the results, with
+      the text it matched kept to mark; a heading is none }
+    var Headings := 0;
+    var Matches := 0;
+    var RowsMapped := Shell.SearchResults.Items.Count = Length(Shell.ResultRows);
+    var Marked := True;
+    for var Row := 0 to Shell.SearchResults.Items.Count - 1 do
+      if Shell.SearchResults.Items[Row].IsGroupHeader then
+      begin
+        Inc(Headings);
+        if Shell.ResultFoundIndex(Row) <> -1 then
+          RowsMapped := False;
+      end
+      else
+      begin
+        Inc(Matches);
+        var FoundIndex := Shell.ResultFoundIndex(Row);
+        if (FoundIndex < 0) or (FoundIndex > High(Shell.FoundAt)) or
+          (Pos(LowerCase(Shell.FoundNeedles[FoundIndex]), LowerCase(Shell.FoundAt[FoundIndex].Message)) = 0) then
+          Marked := False;
+      end;
+    Check('find in files: summary, a heading for each file', (Matches = FoundCount) and RowsMapped and Marked and
+      (Headings >= 2) and (Length(Shell.FoundNeedles) = FoundCount) and Shell.SearchResults.Items[0].IsGroupHeader and
+      (Pos('TForm1', Shell.SearchResults.Items[0].Caption) > 0),
+      Format('matches %d of %d, headings %d, mapped %s, marked %s', [Matches, FoundCount, Headings, BoolToStr(RowsMapped, True),
+      BoolToStr(Marked, True)]));
+    { the panel's tool bar: Next goes to the first match (past the headings), Previous round to the last, the same
+      search again gives the same rows and no second entry in the earlier searches }
+    var StepRuns := Length(Shell.SearchRuns);
+    Shell.SearchStep(1);
+    var NextRow := Shell.SearchResults.SelectedIndex;
+    Shell.SearchStep(-1);
+    var PreviousRow := Shell.SearchResults.SelectedIndex;
+    Shell.SearchRerun;
+    Check('search results tool bar: next, previous, again', (Shell.SearchTools.Items.Count >= 9) and
+      (NextRow >= 0) and (Shell.ResultFoundIndex(NextRow) = 0) and (PreviousRow > NextRow) and
+      (Shell.ResultFoundIndex(PreviousRow) = FoundCount - 1) and (Length(Shell.FoundAt) = FoundCount) and
+      (Length(Shell.SearchRuns) = StepRuns) and (Shell.ShownRun = 0),
+      Format('next %d previous %d runs %d/%d', [NextRow, PreviousRow, StepRuns, Length(Shell.SearchRuns)]));
     { GExperts' Grep: comments and strings left out; the earlier searches shown again }
     var GrepFolder := TPath.Combine(RunDir, 'lumi-grep-' + IntToStr(GetCurrentProcessId));
     ForceDirectories(GrepFolder);

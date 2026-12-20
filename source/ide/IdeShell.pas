@@ -9,7 +9,7 @@ interface
 uses
   System.SysUtils, System.Classes, System.UITypes, System.RegularExpressions, Winapi.Windows, Winapi.Messages,
   Win32.Storage.FileSystem, Win32.UI.WindowsAndMessaging, Win32.Graphics.Gdi, Vcl.WinForms, Vcl.WinControls, Vcl.Base.Graphics,
-  Vcl.Base.Forms, Vcl.Base.StdCtrls, Vcl.Base.ExtCtrls, Vcl.Designer, Vcl.Timers, System.JsonDataObjects, Vcl.TreeView, Vcl.Memo, Vcl.ListBox, Vcl.ListView,
+  Vcl.Base.Forms, Vcl.Base.StdCtrls, Vcl.Base.ExtCtrls, Vcl.Designer, Vcl.Timers, System.JsonDataObjects, Vcl.TreeView, Vcl.Memo, Vcl.ListBox, Vcl.Direct2D, Vcl.ListView,
   Vcl.PageControl, Vcl.Dock.Panel, Vcl.Dock.Host, Vcl.Dock.Splitter, Vcl.Splitter, Vcl.Panel, Vcl.ComboBox, Vcl.Edit, Vcl.ButtonEdit, Vcl.Labels, Insight.Outline, Vcl.Tabs,
   Vcl.Inspector, Vcl.Inspector.Editors, Vcl.Inspector.Types, Vcl.Bar, Vcl.Terminal, Vcl.TextEditor.CodeEditor,
   Vcl.TextEditor.SharedEditors, Vcl.TextEditor.StickyScroll, Vcl.TextEditor.Types, Vcl.TextEditor.Utils, Vcl.StatusBar, Vcl.ImageBox,
@@ -252,8 +252,11 @@ type
   { one Find in Files: what was looked for and what was found, to show again }
   TSearchRun = record
     Text, Masks, Folder: string;
+    { how it was asked, to run it again }
+    CaseSensitive, Regex, SkipComments, SkipStrings, WholeWord, FollowIgnore, Subfolders: Boolean;
     Found: TArray<TDiagnostic>;
-    Shown: TArray<string>;
+    { the matched text of each (what is marked in its line) }
+    Needles: TArray<string>;
   end;
 
   TIdeShell = class(Vcl.WinForms.TWinForm)
@@ -432,6 +435,13 @@ type
     PendingTree: TTreeView;
     PendingEdits: TArray<TPendingEdit>;
     FoundAt: TArray<TDiagnostic>;
+    { Find in Files' results: the matched text of each FoundAt (marked in its row), and what each row of Search
+      Results is - a FoundAt index, -1 for a file's heading and the summary. No rows: one row to a FoundAt }
+    FoundNeedles: TArray<string>;
+    ResultRows: TArray<Integer>;
+    { the Search Results panel's own tool bar (its buttons), and the run (SearchRuns' index) its rows are }
+    SearchTools: TToolBar;
+    ShownRun: Integer;
     { Diagnostic Tools: the running program's memory, CPU, counters and events }
     DiagTools: TDiagTools;
     { Heap Snapshots: the running program's allocations, compared }
@@ -488,7 +498,7 @@ type
     { the caption bar and its buttons }
     TitleBar: TIdeTitleBar;
     TitleDesktop, TitleSearch, TitleNotices, TitleLanguage, TitleTheme: TIdeTitleTool;
-    NoticePopup, DesktopPopup: TPopupMenu;
+    NoticePopup, DesktopPopup, SearchPopup: TPopupMenu;
     { what the IDE told (a build's, the tests' end), the newest last: 'hh:nn  text'; how many are not seen yet }
     Notices: TArray<string>;
     UnreadNotices: Integer;
@@ -749,6 +759,26 @@ type
       AFollowIgnore: Boolean = True; ASubfolders: Boolean = True): Integer;
     { an earlier Find in Files' results (SearchRuns' index) in Search Results again }
     procedure ShowSearchRun(AIndex: Integer);
+    { Search Results emptied, for the next results (what each row is forgotten) }
+    procedure ClearSearchResults;
+    { FoundAt and FoundNeedles as Find in Files' rows: a summary, then a heading for each file with its matches }
+    procedure FillFindResults(const AText, AFolder: string);
+    { the Search Results tool bar: its buttons, and which of them can act now }
+    procedure BuildSearchTools(AParent: TWinControl);
+    procedure SearchToolUpdate(ASender: TObject);
+    { the next (ADirection 1) or the previous (-1) match, opened }
+    procedure SearchStep(ADirection: Integer);
+    procedure SearchRerun;
+    procedure SearchEarlierMenu;
+    procedure SearchClear;
+    { the list's lines (not a file's heading) as text, to the clipboard / into a file }
+    procedure ListCopyAll(AList: TListBox);
+    procedure ListSaveLines(AList: TListBox);
+    { the FoundAt index of a row of Search Results, -1 for a heading }
+    function ResultFoundIndex(ARow: Integer): Integer;
+    { a match's row: its line number, the line with the matched text marked }
+    procedure SearchResultDraw(ASender: TObject; ACanvas: TD2DCanvas; AIndex: Integer; const ARect: TRect;
+      ASelected, AHover: Boolean; var AHandled: Boolean);
     { the menu item's action for one of them (made here: a loop's closures would share its variable) }
     function SearchRunHandler(AIndex: Integer): TMenuClickEvent;
     { the same files with AText (or the pattern) replaced: open ones in their editors (to save or undo),
@@ -1268,7 +1298,7 @@ uses
   System.IOUtils, System.Math, System.TypInfo, System.Masks, System.Generics.Collections, Win32.System.Threading, Win32.System.Memory,
   Win32.UI.Shell, Win32.System.Ole, Vcl.Base.Dialogs, Vcl.Commands, Vcl.Styles, Vcl.IdeServices, Vcl.Clipbrd, Vcl.FormFile, Vcl.CommandServer, Vcl.Events,
   Vcl.TabStyleRenderer, Vcl.Controls, Vcl.Dock.Types, Vcl.Buttons, Vcl.Samples.Spin, Insight.Lexer, Vcl.Inspector.Rtti, System.Lang,
-  Vcl.Themes, Vcl.Direct2D, Vcl.InputDialog, System.Consts, Vcl.Consts.Graphics, Vcl.Consts.Controls,
+  Vcl.Themes, Vcl.Color, Vcl.InputDialog, System.Consts, Vcl.Consts.Graphics, Vcl.Consts.Controls,
   Vcl.Consts.Controls.Widgets, Vcl.Consts.Controls.Grid, Vcl.Consts.Inspector, Vcl.Inspector.Dialogs, Vcl.ActionList, Insight.Format,
   Vcl.MarkdownViewer, Vcl.LogViewer, System.Process, Vcl.Svg, Vcl.Glyphs,
   System.Async, System.Hash, Net.HttpClient, Net.HttpRequest, Vcl.Shell.DragFiles, Vcl.TextEditor.KeyCommands, Insight.Syntax, Insight.Inspections, Vcl.TextEditor.CodeFolding.Ranges, IdeStrings,
@@ -1822,7 +1852,14 @@ begin
   NewPanel('terminal', Terminal, BottomDock);
   SearchResults := TListBox.Create(Self);
   SearchResults.OnDblClickItem := SearchResultDblClick;
-  NewPanel('search', SearchResults, BottomDock);
+  SearchResults.OnDrawItem := SearchResultDraw;
+  { the tool bar over the list: both in a panel of their own }
+  var SearchBox := TPanel.Create(Self);
+  SearchBox.Name := 'SearchBox';
+  BuildSearchTools(SearchBox);
+  SearchResults.Parent := SearchBox;
+  SearchResults.Align := alClient;
+  NewPanel('search', SearchBox, BottomDock);
   Bookmarks := TListBox.Create(Self);
   Bookmarks.OnDblClickItem := BookmarkDblClick;
   NewPanel('bookmarks', Bookmarks, BottomDock);
@@ -8667,7 +8704,7 @@ function TIdeShell.FindInFiles(const AText, AMasks, AFolder: string; ACaseSensit
 var
   Masked: TDictionary<string, TArray<string>>;
 
-  procedure Add(const AFileName: string; ALine, AColumn: Integer; const ALineText: string);
+  procedure Add(const AFileName: string; ALine, AColumn: Integer; const ALineText, ANeedle: string);
   begin
     var Found := Default(TDiagnostic);
     Found.FileName := AFileName;
@@ -8675,6 +8712,7 @@ var
     Found.Column := AColumn;
     Found.Message := Trim(ALineText);
     FoundAt := FoundAt + [Found];
+    FoundNeedles := FoundNeedles + [ANeedle];
   end;
 
   { the lines of a file with its comments or strings blanked (the Pascal files, those options on); nil: as it is }
@@ -8710,7 +8748,16 @@ var
       end;
       var At := FoundIn(Searched, Pattern, ACaseSensitive, AsRegex);
       if At > 0 then
-        Add(AFileName, LineIndex + 1, At, Line);
+      begin
+        { a pattern: what it matched is what is marked }
+        var Needle := AText;
+        if AsRegex then
+          if ACaseSensitive then
+            Needle := TRegEx.Match(Searched, Pattern).Value
+          else
+            Needle := TRegEx.Match(Searched, Pattern, [roIgnoreCase]).Value;
+        Add(AFileName, LineIndex + 1, At, Line, Needle);
+      end;
     end;
   end;
 
@@ -8733,7 +8780,8 @@ var
 begin
   FoundAt := nil;
   FoundComponents := nil;
-  SearchResults.Items.Clear;
+  FoundNeedles := nil;
+  ClearSearchResults;
   if (AText = '') or not DirectoryExists(AFolder) then
     Exit(0);
   Masked := TDictionary<string, TArray<string>>.Create;
@@ -8804,7 +8852,7 @@ begin
                 Continue;
             end;
           end;
-          Add(Hit.Path, Hit.LineNumber, Column, Hit.Line);
+          Add(Hit.Path, Hit.LineNumber, Column, Hit.Line, Copy(Hit.Line, Hit.MatchStart, Hit.MatchEnd - Hit.MatchStart));
         end;
         for var Buffer in Buffers do
           if Buffer.Key.StartsWith(LowerCase(IncludeTrailingPathDelimiter(ExpandFileName(AFolder)))) and
@@ -8820,9 +8868,7 @@ begin
   finally
     Masked.Free;
   end;
-  for var Found in FoundAt do
-    SearchResults.Items.Add(Format('%s(%d): %s', [ExtractRelativePath(IncludeTrailingPathDelimiter(AFolder), Found.FileName),
-      Found.Line, Found.Message]));
+  FillFindResults(AText, AFolder);
   Result := Length(FoundAt);
 
   { kept to show again (the newest first, ten of them) }
@@ -8830,11 +8876,30 @@ begin
   Run.Text := AText;
   Run.Masks := AMasks;
   Run.Folder := AFolder;
+  Run.CaseSensitive := ACaseSensitive;
+  Run.Regex := ARegex;
+  Run.SkipComments := ASkipComments;
+  Run.SkipStrings := ASkipStrings;
+  Run.WholeWord := AWholeWord;
+  Run.FollowIgnore := AFollowIgnore;
+  Run.Subfolders := ASubfolders;
   Run.Found := FoundAt;
-  Run.Shown := nil;
-  for var Index := 0 to SearchResults.Items.Count - 1 do
-    Run.Shown := Run.Shown + [SearchResults.Items[Index].Caption];
-  SearchRuns := [Run] + Copy(SearchRuns, 0, 9);
+  Run.Needles := FoundNeedles;
+  { the same search asked again replaces the earlier one, not a second entry. The same: its text, where it looked
+    and how it was asked - one that leaves comments out is another search than the one that reads them }
+  var Kept: TArray<TSearchRun> := nil;
+  for var Earlier in SearchRuns do
+  begin
+    var SameSearch := SameText(Earlier.Text, Run.Text) and SameText(Earlier.Masks, Run.Masks) and
+      SameText(Earlier.Folder, Run.Folder) and (Earlier.CaseSensitive = Run.CaseSensitive) and (Earlier.Regex = Run.Regex) and
+      (Earlier.SkipComments = Run.SkipComments) and (Earlier.SkipStrings = Run.SkipStrings) and
+      (Earlier.WholeWord = Run.WholeWord) and (Earlier.FollowIgnore = Run.FollowIgnore) and
+      (Earlier.Subfolders = Run.Subfolders);
+    if not SameSearch then
+      Kept := Kept + [Earlier];
+  end;
+  SearchRuns := [Run] + Copy(Kept, 0, 9);
+  ShownRun := 0;
 
   ShowBottomPanel('search');
 end;
@@ -8852,15 +8917,219 @@ begin
   if (AIndex < 0) or (AIndex > High(SearchRuns)) then
     Exit;
   FoundAt := SearchRuns[AIndex].Found;
+  FoundNeedles := SearchRuns[AIndex].Needles;
+  ShownRun := AIndex;
   FoundComponents := nil;
-  SearchResults.Items.Clear;
-  for var Shown in SearchRuns[AIndex].Shown do
-    SearchResults.Items.Add(Shown);
+  FillFindResults(SearchRuns[AIndex].Text, SearchRuns[AIndex].Folder);
   ShowBottomPanel('search');
+end;
+
+procedure TIdeShell.BuildSearchTools(AParent: TWinControl);
+
+  function Tool(const AIcon, AHint: string; ATag: Integer; AAction: TProc): TToolItem;
+  begin
+    Result := SearchTools.AddButton(AIcon, AAction);
+    Result.Hint := AHint;
+    Result.Tag := ATag;
+    Result.OnUpdate := SearchToolUpdate;
+  end;
+
+begin
+  SearchTools := TToolBar.Create(Self);
+  SearchTools.Name := 'SearchTools';
+  SearchTools.Parent := AParent;
+  SearchTools.Align := alTop;
+  SearchTools.Height := MulDiv(30, CurrentPPI, 96);
+  SearchTools.ShowHint := True;
+  Tool('arrow-up', SRes(@SSearchPrevious), 1, procedure begin SearchStep(-1); end);
+  Tool('arrow-down', SRes(@SSearchNext), 2, procedure begin SearchStep(1); end);
+  SearchTools.AddSeparator;
+  Tool('refresh', SRes(@SSearchRerun), 3, procedure begin SearchRerun; end);
+  Tool('history', SRes(@SSearchEarlier), 4, procedure begin SearchEarlierMenu; end);
+  SearchTools.AddSeparator;
+  Tool('copy', SRes(@SMenuCopyAll), 5, procedure begin ListCopyAll(SearchResults); end);
+  Tool('file-save', SRes(@SMenuSaveList), 6, procedure begin ListSaveLines(SearchResults); end);
+  Tool('trash', SRes(@SMenuClearList), 7, procedure begin SearchClear; end);
+end;
+
+procedure TIdeShell.SearchToolUpdate(ASender: TObject);
+begin
+  var Item := TToolItem(ASender);
+  case Item.Tag of
+    1, 2: Item.Enabled := Length(FoundAt) > 0;
+    { only Find in Files' own rows can be asked again: its parameters are kept }
+    3: Item.Enabled := (Length(ResultRows) > 0) and (ShownRun >= 0) and (ShownRun <= High(SearchRuns));
+    4: Item.Enabled := Length(SearchRuns) > 0;
+  else
+    Item.Enabled := SearchResults.Items.Count > 0;
+  end;
+end;
+
+procedure TIdeShell.SearchStep(ADirection: Integer);
+begin
+  var Count := SearchResults.Items.Count;
+  if (Count = 0) or (Length(FoundAt) = 0) then
+    Exit;
+  { from the selected row (none: before the first, or after the last), round the end, past the headings }
+  var Row := SearchResults.SelectedIndex;
+  if Row < 0 then
+    Row := if ADirection > 0 then -1 else Count;
+  for var Tried := 1 to Count do
+  begin
+    Row := (Row + ADirection + Count) mod Count;
+    if ResultFoundIndex(Row) >= 0 then
+    begin
+      SearchResults.SelectedIndex := Row;
+      SearchResultDblClick(SearchResults, Row);
+      Exit;
+    end;
+  end;
+end;
+
+procedure TIdeShell.SearchRerun;
+begin
+  if (ShownRun < 0) or (ShownRun > High(SearchRuns)) then
+    Exit;
+  var Run := SearchRuns[ShownRun];
+  FindInFiles(Run.Text, Run.Masks, Run.Folder, Run.CaseSensitive, Run.Regex, Run.SkipComments, Run.SkipStrings,
+    Run.WholeWord, Run.FollowIgnore, Run.Subfolders);
+end;
+
+procedure TIdeShell.SearchEarlierMenu;
+begin
+  FreeAndNil(SearchPopup);
+  SearchPopup := TPopupMenu.Create(Self);
+  for var RunIndex := 0 to High(SearchRuns) do
+  begin
+    var Item := SearchPopup.AddItem(Format('%s  (%d)', [SearchRuns[RunIndex].Text, Length(SearchRuns[RunIndex].Found)]),
+      SearchRunHandler(RunIndex));
+    Item.Checked := RunIndex = ShownRun;
+  end;
+  var At := SearchTools.ClientToScreen(Point(0, Round(SearchTools.Height)));
+  SearchPopup.Popup(At.X, At.Y);
+end;
+
+procedure TIdeShell.SearchClear;
+begin
+  FoundAt := nil;
+  FoundComponents := nil;
+  ClearSearchResults;
+end;
+
+procedure TIdeShell.ListCopyAll(AList: TListBox);
+begin
+  var Lines: TArray<string> := nil;
+  for var Index := 0 to AList.Items.Count - 1 do
+    if not AList.Items[Index].IsGroupHeader then
+      Lines := Lines + [AList.Items[Index].Caption];
+  Vcl.Clipbrd.Clipboard.AsText := string.Join(sLineBreak, Lines);
+end;
+
+procedure TIdeShell.ListSaveLines(AList: TListBox);
+begin
+  var SaveDialog := Vcl.Base.Dialogs.TFileSaveDialog.Create(nil);
+  try
+    SaveDialog.DefaultExt := 'txt';
+    SaveDialog.Filter := 'Text (*.txt)|*.txt';
+    if not SaveDialog.Execute(Handle) then
+      Exit;
+    var Lines: TArray<string> := nil;
+    for var Index := 0 to AList.Items.Count - 1 do
+      if not AList.Items[Index].IsGroupHeader then
+        Lines := Lines + [AList.Items[Index].Caption];
+    TFile.WriteAllText(SaveDialog.FileName, string.Join(sLineBreak, Lines) + sLineBreak, TEncoding.UTF8);
+  finally
+    SaveDialog.Free;
+  end;
+end;
+
+procedure TIdeShell.ClearSearchResults;
+begin
+  ResultRows := nil;
+  FoundNeedles := nil;
+  SearchResults.Items.Clear;
+end;
+
+function TIdeShell.ResultFoundIndex(ARow: Integer): Integer;
+begin
+  Result := ARow;
+  if Length(ResultRows) > 0 then
+    if (ARow >= 0) and (ARow <= High(ResultRows)) then
+      Result := ResultRows[ARow]
+    else
+      Result := -1;
+end;
+
+procedure TIdeShell.FillFindResults(const AText, AFolder: string);
+begin
+  ResultRows := nil;
+  SearchResults.Items.Clear;
+  var Root := IncludeTrailingPathDelimiter(AFolder);
+  var Files := 0;
+  for var Index := 0 to High(FoundAt) do
+    if (Index = 0) or not SameText(FoundAt[Index].FileName, FoundAt[Index - 1].FileName) then
+      Inc(Files);
+  { the summary, then each file: its name and how many, its matches below }
+  var Rows: TArray<Integer> := [-1];
+  SearchResults.Items.BeginUpdate;
+  try
+    { a heading is a thin divider's height unless it says its own }
+    SearchResults.AddGroupHeader(SRes(@SFindSummary, [AText, Length(FoundAt), Files])).Height := 26;
+    var Index := 0;
+    while Index <= High(FoundAt) do
+    begin
+      var Last := Index;
+      while (Last < High(FoundAt)) and SameText(FoundAt[Last + 1].FileName, FoundAt[Index].FileName) do
+        Inc(Last);
+      var Relative := ExtractRelativePath(Root, FoundAt[Index].FileName);
+      SearchResults.AddGroupHeader(Format('%s  (%d)', [Relative, Last - Index + 1])).Height := 26;
+      Rows := Rows + [-1];
+      for var Hit := Index to Last do
+      begin
+        SearchResults.Items.Add(Format('%s(%d): %s', [Relative, FoundAt[Hit].Line, FoundAt[Hit].Message]));
+        Rows := Rows + [Hit];
+      end;
+      Index := Last + 1;
+    end;
+  finally
+    SearchResults.Items.EndUpdate;
+  end;
+  ResultRows := Rows;
+end;
+
+procedure TIdeShell.SearchResultDraw(ASender: TObject; ACanvas: TD2DCanvas; AIndex: Integer; const ARect: TRect;
+  ASelected, AHover: Boolean; var AHandled: Boolean);
+begin
+  var Found := ResultFoundIndex(AIndex);
+  if (Found < 0) or (Found > High(FoundAt)) or (Length(FoundNeedles) <> Length(FoundAt)) then
+    Exit;
+  AHandled := True;
+  var Scale := SearchResults.CurrentPPI / 96;
+  if ASelected then
+  begin
+    if SearchResults.Focused then
+      ACanvas.FillRect(ARect, Theme('accent'), 0.5)
+    else
+      ACanvas.FillRect(ARect, Theme('accent'), 0.22);
+  end
+  else if AHover then
+    ACanvas.FillRect(ARect, Theme('accent'), 0.12);
+  ACanvas.SetFont(SearchResults.Font.Name, SearchResults.Font.Size, False);
+  { the line number in a column of its own, right aligned, under the file's heading }
+  var NumberRight := ARect.Left + Round(64 * Scale);
+  ACanvas.DrawTextRect(Rect(ARect.Left + Round(16 * Scale), ARect.Top, NumberRight, ARect.Bottom),
+    IntToStr(FoundAt[Found].Line), taRightJustify, Theme('text.secondary'), 1.0, 0);
+  var TextRect := Rect(NumberRight + Round(10 * Scale), ARect.Top, ARect.Right - Round(6 * Scale), ARect.Bottom);
+  var Accent: TColor := Theme('accent');
+  var MarkBackground := Accent.Blend(Theme('bg'), 0.55);
+  ACanvas.DrawTextRectHighlight(TextRect, FoundAt[Found].Message, taLeftJustify, Theme('text'), FoundNeedles[Found],
+    Theme('text'), MarkBackground, 1.0, 0);
 end;
 
 procedure TIdeShell.SearchResultDblClick(ASender: TObject; AIndex: Integer);
 begin
+  { a row of Search Results to the result it shows (a heading shows none) }
+  AIndex := ResultFoundIndex(AIndex);
   if (AIndex < 0) or (AIndex > High(FoundAt)) then
     Exit;
   RecordPlace;
@@ -8984,7 +9253,7 @@ begin
   Result := 0;
   FoundAt := nil;
   FoundComponents := nil;
-  SearchResults.Items.Clear;
+  ClearSearchResults;
   var Spell := Diagnostics.Spell;
   if not Spell.Available then
   begin
@@ -9067,7 +9336,7 @@ function TIdeShell.StructuralFind(const APattern: string; const AFiles: TArray<s
 begin
   FoundAt := nil;
   FoundComponents := nil;
-  SearchResults.Items.Clear;
+  ClearSearchResults;
   var Pattern: TStructPattern := nil;
   try
     Pattern := TStructPattern.Create(APattern);
@@ -9322,7 +9591,7 @@ begin
   Result := nil;
   FoundAt := nil;
   FoundComponents := nil;
-  SearchResults.Items.Clear;
+  ClearSearchResults;
   var IsClass: TFormClassTest := function(const AClass, AWanted: string): Boolean
     begin
       var Found := FormClassNamed(AClass);
@@ -10073,10 +10342,7 @@ begin
         end).Enabled := List.SelectedIndex >= 0;
       APopup.AddItem(SRes(@SMenuCopyAll), procedure(ASender: TObject)
         begin
-          var Lines: TArray<string> := nil;
-          for var Index := 0 to List.Items.Count - 1 do
-            Lines := Lines + [List.Items[Index].Caption];
-          Vcl.Clipbrd.Clipboard.AsText := string.Join(sLineBreak, Lines);
+          ListCopyAll(List);
         end).Enabled := List.Items.Count > 0;
       { Search Results: the earlier Find in Files, shown again }
       if (List = SearchResults) and (Length(SearchRuns) > 0) then
@@ -10092,24 +10358,15 @@ begin
         { Save Messages (d7studio's): the lines into a text file }
         APopup.AddItem(SRes(@SMenuSaveList), procedure(ASender: TObject)
           begin
-            var SaveDialog := Vcl.Base.Dialogs.TFileSaveDialog.Create(nil);
-            try
-              SaveDialog.DefaultExt := 'txt';
-              SaveDialog.Filter := 'Text (*.txt)|*.txt';
-              if not SaveDialog.Execute(Handle) then
-                Exit;
-              var Lines: TArray<string> := nil;
-              for var Index := 0 to List.Items.Count - 1 do
-                Lines := Lines + [List.Items[Index].Caption];
-              TFile.WriteAllText(SaveDialog.FileName, string.Join(sLineBreak, Lines) + sLineBreak, TEncoding.UTF8);
-            finally
-              SaveDialog.Free;
-            end;
+            ListSaveLines(List);
           end).Enabled := List.Items.Count > 0;
         APopup.AddSeparator;
         APopup.AddItem(SRes(@SMenuClearList), procedure(ASender: TObject)
           begin
-            List.Items.Clear;
+            if List = SearchResults then
+              SearchClear
+            else
+              List.Items.Clear;
           end).Enabled := List.Items.Count > 0;
       end;
     end);
