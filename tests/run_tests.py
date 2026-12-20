@@ -184,6 +184,7 @@ for native_dir, native_exe, native_name in [('rtl/hash', 'HashCheck.exe', 'hash'
                                             ('rtl/json', 'JsonCheck.exe', 'json'),
                                             ('rtl/threading', 'ThreadingCheck.exe', 'threading'),
                                             ('rtl/inifiles', 'IniCheck.exe', 'inifiles'),
+                                            ('rtl/timezones', 'TimeZoneCheck.exe', 'timezones'),
                                             ('rtl/xlsx/engine', 'XlsxEngineCheck.exe', 'xlsx engine'),
                                             ('rtl/xlsx/xlreport', 'XlReportCheck.exe', 'xlsx report')]:
     native_root = ROOT / 'tests' / native_dir

@@ -1,0 +1,24 @@
+package rtlwinx;
+
+{ The Windows-only part of the runtime above rtl (docs\design\rtl-layering.md): Delphi's units that are Windows API
+  over the rtl's classes - the registry, COM, the shell's interfaces, WinRT. rtlwin, below rtl, holds only what needs
+  no rtl unit; rtl stays the same source on every system (lumi lib checks it: LUMI0022), so these cannot be in
+  either. Another system has no package of this kind. Run-only. }
+{$RUNONLY}
+{$I package.inc}
+
+requires
+  rtlwin,
+  rtl;
+
+contains
+  System.Win.Registry,
+  System.Win.RegistryExt,
+  System.Win.ComConst,
+  Winapi.ActiveX,
+  System.Win.ComObj,
+  Winapi.ShlObj,
+  System.Win.WinRT,
+  Winapi.Security.Credentials;
+
+end.

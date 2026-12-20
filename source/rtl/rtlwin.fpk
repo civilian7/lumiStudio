@@ -20,7 +20,7 @@ contains
   System.Internal.WinRtl,
   Winapi.Windows,
   { Delphi's Winapi.* names over the Win32.* bindings: here, not in the package of the first user (they
-    use only Win32.*; Winapi.ActiveX, Winapi.ShlObj over it and Winapi.Security.Credentials use rtl units and stay above) }
+    use only Win32.*; Winapi.ActiveX, Winapi.ShlObj over it and Winapi.Security.Credentials use rtl units: rtlwinx) }
   Winapi.AccCtrl,
   Winapi.AclAPI,
   Winapi.CommCtrl,

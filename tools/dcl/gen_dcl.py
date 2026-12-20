@@ -6,7 +6,7 @@ below this writes
   source\ide\IdePaletteOrder.inc        the palette's order within a page (Delphi's), whatever order the
                                         packages load in
 lumi lib builds every source\vcl\dcl*.fpk; the IDE and lumidesign load every dcl*.fpl beside the run-time ones.
-A run-time package with no component (rtl, rtlwin, testing, vcleditorsql) has none. Each dcl*.fpk names its version
+A run-time package with no component (rtl, rtlwin, rtlwinx, testing, vcleditorsql) has none. Each dcl*.fpk names its version
 resource, dcl<package>.rc (tools\pkginfo\gen_pkginfo.py).
 
   python tools\dcl\gen_dcl.py

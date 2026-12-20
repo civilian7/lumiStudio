@@ -36,4 +36,3 @@ System.SysUtils
 System.ThreadPoolExt
 System.TimerQueue
 System.Utils
-System.Win.Registry

@@ -1,0 +1,127 @@
+program TimeZoneCheck;
+
+{ System.DateUtilsExt's TTimeZoneExt reads the time zones Windows knows without TRegistry (System.Win.Registry is in
+  rtlwinx, above rtl, where DateUtilsExt is): its ids, lookups and names must be what the registry holds, read here
+  through TRegistry. Plus the offsets of two zones. One line a check, "ok <name>" or "FAIL <name>: <why>"; the exit
+  code is 1 when one failed.
+
+  Built from the library (lib\win64): run "lumi build" in this folder. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  System.SysUtils,
+  System.Classes,
+  System.DateUtils,
+  System.DateUtilsExt,
+  System.Win.Registry,
+  Winapi.Windows;
+{$ENDREGION}
+
+const
+  ZonesKey = 'SOFTWARE\Microsoft\Windows NT\CurrentVersion\Time Zones';
+
+var
+  Failed: Integer;
+  Passed: Integer;
+
+procedure Check(const AName: string; ACondition: Boolean; const ADetail: string = '');
+begin
+  if ACondition then
+  begin
+    Inc(Passed);
+    Writeln('ok ', AName);
+  end
+  else
+  begin
+    Inc(Failed);
+    Writeln('FAIL ', AName, ': ', ADetail);
+  end;
+end;
+
+{ the zones' key names under ZonesKey, sorted }
+function RegistryZoneIds: TStringList;
+begin
+  Result := TStringList.Create;
+  Result.Sorted := True;
+  var Registry := TRegistry.Create(KEY_READ);
+  try
+    Registry.RootKey := HKEY_LOCAL_MACHINE;
+    if Registry.OpenKeyReadOnly(ZonesKey) then
+      Registry.GetKeyNames(Result);
+  finally
+    Registry.Free;
+  end;
+end;
+
+procedure CheckIds;
+begin
+  var Expected := RegistryZoneIds;
+  try
+    var Ids := TTimeZoneExt.GetSystemTimeZoneIds;
+    Check('ids: as many as the registry has', (Length(Ids) = Expected.Count) and (Length(Ids) > 100),
+      Format('%d, registry %d', [Length(Ids), Expected.Count]));
+    var Missing := '';
+    for var ZoneId in Ids do
+      if Expected.IndexOf(ZoneId) < 0 then
+        Missing := Missing + ZoneId + '; ';
+    Check('ids: each one a registry key', Missing = '', Missing);
+    var Sorted := True;
+    for var I := 1 to High(Ids) do
+      Sorted := Sorted and (CompareText(Ids[I - 1], Ids[I]) <= 0);
+    Check('ids: sorted', Sorted);
+  finally
+    Expected.Free;
+  end;
+end;
+
+procedure CheckLookups;
+begin
+  var Zone: TTimeZoneExt;
+  Check('find: Korea Standard Time', TTimeZoneExt.TryFindById('Korea Standard Time', Zone));
+  Check('find: an unknown id fails', not TTimeZoneExt.TryFindById('No Such Time Zone', Zone));
+  Check('find: an empty id fails', not TTimeZoneExt.TryFindById('', Zone));
+  Check('find: UTC', TTimeZoneExt.Utc.Names.Id = 'UTC', TTimeZoneExt.Utc.Names.Id);
+  var LocalId := TTimeZoneExt.Local.Names.Id;
+  Check('find: the local zone is a known one', TTimeZoneExt.TryFindById(LocalId, Zone), LocalId);
+end;
+
+procedure CheckNames;
+begin
+  for var ZoneId in ['Korea Standard Time', 'Eastern Standard Time', 'UTC'] do
+  begin
+    var Names := TTimeZoneExt.FindById(ZoneId).Names;
+    var Registry := TRegistry.Create(KEY_READ);
+    try
+      Registry.RootKey := HKEY_LOCAL_MACHINE;
+      Registry.OpenKeyReadOnly(ZonesKey + '\' + ZoneId);
+      Check('names: ' + ZoneId + ' display', (Names.DisplayName <> '') and
+        (Names.DisplayName = Registry.ReadString('Display')), Names.DisplayName);
+      Check('names: ' + ZoneId + ' standard', (Names.StandardName <> '') and
+        (Names.StandardName = Registry.ReadString('Std')), Names.StandardName);
+      Check('names: ' + ZoneId + ' daylight', Names.DaylightName = Registry.ReadString('Dlt'), Names.DaylightName);
+    finally
+      Registry.Free;
+    end;
+  end;
+end;
+
+procedure CheckOffsets;
+begin
+  var Seoul := TTimeZoneExt.FindById('Korea Standard Time');
+  Check('offset: Seoul +9:00', Seoul.GetUtcOffsetMinutes(EncodeDateTime(2025, 7, 1, 12, 0, 0, 0)) = 540);
+  var NewYork := TTimeZoneExt.FindById('Eastern Standard Time');
+  Check('offset: New York in January -5:00', NewYork.GetUtcOffsetMinutes(EncodeDateTime(2025, 1, 15, 12, 0, 0, 0)) = -300);
+  Check('offset: New York in July -4:00', NewYork.GetUtcOffsetMinutes(EncodeDateTime(2025, 7, 15, 12, 0, 0, 0)) = -240);
+end;
+
+begin
+  CheckIds;
+  CheckLookups;
+  CheckNames;
+  CheckOffsets;
+  Writeln(Passed, ' passed, ', Failed, ' failed');
+  if Failed > 0 then
+    ExitCode := 1;
+end.

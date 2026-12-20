@@ -64,8 +64,9 @@ const
     application's too); designide the form designer (a design host's, an application's with a designer);
     dbsql the database components (TDatabase, TQuery, TTable over the drivers' native libraries); dbrest the REST data
     components (TRestConnection, TRestDataSet over net); compress the codecs
-    and archives (lumicompress.dll); ripgrep searching many files (lumiripgrep.dll) }
-  PlatformPackages: array[0..26] of string = ('rtlwin', 'rtl', 'dbrtl', 'dbsql', 'compress', 'ripgrep', 'net', 'dbrest', 'vcl', 'vclctrls', 'vclgrid', 'vcldb', 'vcleditor',
+    and archives (lumicompress.dll); ripgrep searching many files (lumiripgrep.dll); rtlwinx the Windows-only units
+    over rtl (registry, COM, shell interfaces, WinRT) }
+  PlatformPackages: array[0..27] of string = ('rtlwin', 'rtl', 'rtlwinx', 'dbrtl', 'dbsql', 'compress', 'ripgrep', 'net', 'dbrest', 'vcl', 'vclctrls', 'vclgrid', 'vcldb', 'vcleditor',
     'vcleditorcode', 'vcleditordiff', 'vcleditorsql', 'vcleditormd', 'vcleditordb', 'vcllottie', 'vclwebview', 'vclterminal', 'vclmermaid', 'vclscript', 'vclchart', 'vclx', 'designide',
     'testing');
 
@@ -1885,7 +1886,7 @@ begin
   { and the RTL's units: a unit no longer built must not stay to be found }
   ClearDir(LibDir + 'rtl\');
   ClearDir(RedistDir);
-  Say('  lib: rtlwin, rtl, dbrtl, dbsql, compress, ripgrep, net, dbrest, vcl, vclctrls, vclgrid, vcldb, vcleditor*, vcllottie, vclwebview, vclterminal, vclmermaid, vclscript, vclchart, vclx, designide, testing -> ' + LibDir);
+  Say('  lib: rtlwin, rtl, rtlwinx, dbrtl, dbsql, compress, ripgrep, net, dbrest, vcl, vclctrls, vclgrid, vcldb, vcleditor*, vcllottie, vclwebview, vclterminal, vclmermaid, vclscript, vclchart, vclx, designide, testing -> ' + LibDir);
   { first the RTL's units (source\rtl) with the Windows API bindings (source\rtl\win32) they call through winrtl }
   Result := BuildRtl;
   if not Result then
@@ -1919,6 +1920,15 @@ begin
   if Result then
     Result := Compile(RtlDir + '\rtl.fpk', ['-WB110000000', '-Xg', '@' + NetDir + '\net.cfg'],
       LibDir, LibDir, [LibDir, NetDir, PlatformDir + 'source\system', RtlDir], False);
+  { the Windows-only units over rtl (registry, COM, the shell's interfaces): built with the RTL above, but for the
+    platform's own beside them (source\system), first, as rtl.fpk's }
+  if Result then
+    for U in PackageUnits(RtlDir + '\rtlwinx.fpk') do
+      if Result and FileExists(PlatformDir + 'source\system\' + U + '.pas') then
+        Result := Compile(PlatformDir + 'source\system\' + U + '.pas', ['@' + NetDir + '\net.cfg'], LibDir, LibDir,
+          [NetDir, PlatformDir + 'source\system', RtlDir, LibDir], False);
+  if Result then
+    Result := Compile(RtlDir + '\rtlwinx.fpk', ['-WB114000000', '-Xg'], LibDir, LibDir, [LibDir, RtlDir], False);
   { the database runtime (Delphi's dbrtl): the Data.* units of source\rtl\data, built with the RTL above }
   { (the platform's own units beside dbrtl.fpk, Data.JsonDataSet: built first as the rtl.fpk's are, with SC's
     naming of the RTL - net.cfg - a unit first built inside the package's compile ends in an internal error) }

@@ -137,7 +137,6 @@ contains
   Vcl.Validator,
   Vcl.VolumeControl,
   Vcl.WaveProgressBar,
-  Vcl.WinXCtrls,
-  Winapi.ShlObj;
+  Vcl.WinXCtrls;
 
 end.

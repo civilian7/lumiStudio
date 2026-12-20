@@ -4,4 +4,4 @@
     CorePackageConflicts): two copies of a unit in one process.
   - a commit that changes their sources needs the IDE's self-test run after the change, with nothing failing
     (tools\githooks\check_core_tests.py reads this list). }
-IdeCorePackages: array[0..6] of string = ('rtlwin', 'rtl', 'vcl', 'vclctrls', 'vcleditor', 'vcleditorcode', 'designide');
+IdeCorePackages: array[0..7] of string = ('rtlwin', 'rtl', 'rtlwinx', 'vcl', 'vclctrls', 'vcleditor', 'vcleditorcode', 'designide');

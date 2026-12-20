@@ -15,7 +15,6 @@ contains
   System.Consts,
   System.Consts.Core,
   System.FileAssoc,
-  System.Win.RegistryExt,
   Vcl.AppEvnts,
   Vcl.BarContainer,
   Vcl.BarCustomize,

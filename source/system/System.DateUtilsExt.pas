@@ -602,7 +602,6 @@ implementation
 uses
   System.Classes,
   System.Math,
-  System.Win.Registry,
   System.Lang;
 {$ENDREGION}
 
@@ -1917,6 +1916,23 @@ const
   TZ_SEP = '\';
   TZ_UTC_ID  = 'UTC';
 
+{ 시간대 키(TZ_REG_KEY\AId)의 문자열 값; 키나 값이 없으면 ''.
+  주의: TRegistry(System.Win.Registry)는 rtl 위의 rtlwinx 에 있어 rtl 유닛인 여기서는 못 쓴다. }
+function ReadTimeZoneValue(const AId, AValueName: string): string;
+begin
+  Result := '';
+  var KeyName := TZ_REG_KEY + TZ_SEP + AId;
+  var Size: Cardinal := 0;
+  if RegGetValueW(HKEY_LOCAL_MACHINE, PChar(KeyName), PChar(AValueName), RRF_RT_REG_SZ, nil, nil, @Size) <> ERROR_SUCCESS then
+    Exit;
+  if Size <= SizeOf(Char) then
+    Exit;
+  SetLength(Result, Size div SizeOf(Char));
+  if RegGetValueW(HKEY_LOCAL_MACHINE, PChar(KeyName), PChar(AValueName), RRF_RT_REG_SZ, nil, PChar(Result), @Size) <> ERROR_SUCCESS then
+    Exit('');
+  SetLength(Result, StrLen(PChar(Result)));
+end;
+
 class function TTimeZoneExt.TryFindById(const AId: string; out AZone: TTimeZoneExt): Boolean;
 begin
   Result := False;
@@ -1925,18 +1941,12 @@ begin
     Exit;
   end;
 
-  var LReg := TRegistry.Create(KEY_READ);
-  try
-    LReg.RootKey := HKEY_LOCAL_MACHINE;
-    if not LReg.OpenKeyReadOnly(TZ_REG_KEY + TZ_SEP +AId) then
-    begin
-      Exit;
-    end;
-
-    LReg.CloseKey;
-  finally
-    LReg.Free;
+  var Key: HKEY;
+  if RegOpenKeyExW(HKEY_LOCAL_MACHINE, PChar(TZ_REG_KEY + TZ_SEP + AId), 0, KEY_READ, Key) <> ERROR_SUCCESS then
+  begin
+    Exit;
   end;
+  RegCloseKey(Key);
 
   AZone.FId := AId;
   Result := True;
@@ -1978,16 +1988,13 @@ begin
   try
     LList.Sorted := True;
 
-    var LReg := TRegistry.Create(KEY_READ);
-    try
-      LReg.RootKey := HKEY_LOCAL_MACHINE;
-      if LReg.OpenKeyReadOnly(TZ_REG_KEY) then
-      begin
-        LReg.GetKeyNames(LList);
-        LReg.CloseKey;
-      end;
-    finally
-      LReg.Free;
+    { 윈도우가 TZ_REG_KEY 아래 키를 하나씩 돌려준다(ERROR_NO_MORE_ITEMS 에서 끝) }
+    var Zone: TDynamicTimeZoneInformation;
+    var ZoneIndex: Cardinal := 0;
+    while EnumDynamicTimeZoneInformation(ZoneIndex, Zone) = ERROR_SUCCESS do
+    begin
+      LList.Add(Zone.TimeZoneKeyName);
+      Inc(ZoneIndex);
     end;
 
     Result := LList.ToStringArray;
@@ -2000,25 +2007,9 @@ function TTimeZoneExt.Names: TTimeZoneNames;
 begin
   Result := Default(TTimeZoneNames);
   Result.Id := FId;
-
-  var LReg := TRegistry.Create(KEY_READ);
-  try
-    LReg.RootKey := HKEY_LOCAL_MACHINE;
-    if not LReg.OpenKeyReadOnly(TZ_REG_KEY + TZ_SEP +FId) then
-    begin
-      Exit;
-    end;
-
-    try
-      Result.DisplayName := LReg.ReadString('Display');
-      Result.StandardName := LReg.ReadString('Std');
-      Result.DaylightName := LReg.ReadString('Dlt');
-    finally
-      LReg.CloseKey;
-    end;
-  finally
-    LReg.Free;
-  end;
+  Result.DisplayName := ReadTimeZoneValue(FId, 'Display');
+  Result.StandardName := ReadTimeZoneValue(FId, 'Std');
+  Result.DaylightName := ReadTimeZoneValue(FId, 'Dlt');
 end;
 
 { 그 해에 적용되는 규칙을 윈도우에서 받아 온다.

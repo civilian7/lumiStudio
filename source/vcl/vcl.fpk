@@ -12,13 +12,13 @@ package vcl;
 requires
   rtlwin,
   rtl,
+  rtlwinx,
   dbrtl,
   net;
 
 contains
   Ide.ToolsApi,
   Vcl.UiThread,
-  System.Win.ComObj,
   Vcl.ActionList,
   Vcl.ActnList,
   Vcl.AnimEngine,
@@ -71,7 +71,6 @@ contains
   Vcl.UIAProvider,
   Vcl.UIAutomation,
   Vcl.UITypes,
-  Vcl.Wic,
-  Winapi.ActiveX;
+  Vcl.Wic;
 
 end.
