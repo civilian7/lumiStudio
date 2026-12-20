@@ -576,6 +576,7 @@ type
     ///   라벨만 색이 다른 네모로 뜬다.</remarks>
     function  PaintedBgColor: TColor; override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
+    procedure PaintBarD2D(ACanvas: TD2DCanvas);
     procedure MouseMove(AShift: TShiftState; AX, AY: Integer); override;
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
@@ -1689,6 +1690,17 @@ begin
 end;
 
 procedure TCustomBar.DoPaintD2D(ACanvas: TD2DCanvas);
+begin
+  // a flat look keeps the items' shades square, except where the sheet gives the items a radius (ToolBar::item)
+  var LSquare := SCBeginStyledCorners(ResolvedPartStyle('item', ssNormal).Radius);
+  try
+    PaintBarD2D(ACanvas);
+  finally
+    SCEndStyledCorners(LSquare);
+  end;
+end;
+
+procedure TCustomBar.PaintBarD2D(ACanvas: TD2DCanvas);
 begin
   { 주의: <b>글자를 재는 폰트와 그리는 폰트가 같아야 한다.</b> 여기서 폰트를 세우지 않으면
     캔버스가 만들어질 때의 기본값(system.font 9pt)으로 재고 그린다 — 컨트롤 Font 가 그보다

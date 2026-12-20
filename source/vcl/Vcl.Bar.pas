@@ -3648,12 +3648,17 @@ begin
   SCResolveColor(LItemStyle.Fg, LFg, LFg);
 
   { 식별 색상(드롭다운) 배경 — 세그먼트 배경보다 먼저 옅게 }
+  { the shade's corners: the sheet's ToolBar::item border-radius, else 3px }
+  var LItemRadius := 3;
+  if LItemStyle.Radius >= 0 then
+    LItemRadius := LItemStyle.Radius;
+  LItemRadius := MulDiv(LItemRadius, ItemPPI, 96);
   if (FItemType = tisDropdown) and (FColor <> clNone) then
-    AD2D.FillRoundRect(Bounds, MulDiv(3, ItemPPI, 96), FColor, 0.25);
+    AD2D.FillRoundRect(Bounds, LItemRadius, FColor, 0.25);
 
   { 상태 배경 }
   if LBg <> clNone then
-    AD2D.FillRoundRect(Bounds, MulDiv(3, ItemPPI, 96), LBg, LOp);
+    AD2D.FillRoundRect(Bounds, LItemRadius, LBg, LOp);
 
   LRect := Bounds;
 
@@ -3688,7 +3693,7 @@ begin
   if LDesignBlank then
   begin
     { 디자인 중 아이콘 없는 항목: 자리가 보이게 옅은 판을 깔고 캡션을 보인다 }
-    AD2D.FillRoundRect(Bounds, MulDiv(3, ItemPPI, 96), LFg, 0.12);
+    AD2D.FillRoundRect(Bounds, LItemRadius, LFg, 0.12);
     LStyle := dsTextOnly;
   end;
   var LShowIcon := (LStyle <> dsTextOnly) and (GetDisplayIcon <> '');

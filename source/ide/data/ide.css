@@ -12,6 +12,10 @@
 Button, SpeedButton, IconButton {
   border-radius: 6px;
 }
+/* the shades of the tool bar's and the menu bar's items, and of the caption bar's buttons, as round */
+ToolBar::item, MenuBar::item {
+  border-radius: 6px;
+}
 
 /* Input boxes round: edits and everything built on them (combo box, spin edit, mask edit, search box), the memo, the
    date picker. Only these - a control that does not name a radius keeps the flat look (radius.md 0). To go back to flat
@@ -28,6 +32,7 @@ TitleBarButton.title-tool {
   padding: 8px;
   font-size: 12px;
   color: var(--text);
+  border-radius: 6px;
   /* the shade fades in and out as the window's buttons' */
   transition: background-color 120ms;
 }
