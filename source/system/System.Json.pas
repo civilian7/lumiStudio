@@ -1468,10 +1468,6 @@ var
 threadvar
   JsonThreadAutoConvertDoubleStringFormatSettings: PFormatSettings;
 
-function TzSpecificLocalTimeToSystemTime(lpTimeZoneInformation: PTimeZoneInformation;
-  var lpLocalTime, lpUniversalTime: TSystemTime): BOOL; stdcall;
-  external kernel32 name 'TzSpecificLocalTimeToSystemTime';
-
 type
   PDynArrayRec = ^TDynArrayRec;
   TDynArrayRec = record
@@ -1879,33 +1875,76 @@ begin
     raise EJsonParserException.CreateResFmt(@RsInvalidHexNumber, [P^], Reader.FLineNum, Reader.GetLineColumn, Reader.GetPosition);
 end;
 
+{ Local and UTC time by the current time zone with the rules of the date's own year (the Ex functions:
+  without them a 2005 date in New York got today's DST start, an hour off). A date the system time
+  functions cannot take (before 1601) uses the zone's standard bias. }
+const
+  FirstSystemTimeDate = -109205.0; // 1601-01-01
+
+{ TDateTime keeps a time before 1899-12-30 as a negative day minus the time (-1.25 is 1899-12-29 06:00),
+  so time is added on a linear count of days and turned back }
+function DateTimeToLinear(Value: TDateTime): Double;
+begin
+  if Value >= 0 then
+    Result := Value
+  else
+    Result := Int(Value) + Abs(Frac(Value));
+end;
+
+function LinearToDateTime(Value: Double): TDateTime;
+var
+  Day: Double;
+begin
+  Day := Floor(Value);
+  if Day >= 0 then
+    Result := Value
+  else
+    Result := Day - (Value - Day);
+end;
+
+function CurrentTimeZone(out Zone: TDynamicTimeZoneInformation): Boolean;
+begin
+  Zone := Default(TDynamicTimeZoneInformation);
+  Result := GetDynamicTimeZoneInformation(Zone) <> TIME_ZONE_ID_INVALID;
+end;
+
 function UtcDateTimeToLocalDateTime(UtcDateTime: TDateTime): TDateTime;
 var
+  Zone: TDynamicTimeZoneInformation;
   UtcTime, LocalTime: TSystemTime;
 begin
-  DateTimeToSystemTime(UtcDateTime, UtcTime);
-  if SystemTimeToTzSpecificLocalTime(nil, UtcTime, LocalTime) then
-    Result := SystemTimeToDateTime(LocalTime)
-  else
-    Result := UtcDateTime;
+  if not CurrentTimeZone(Zone) then
+    Exit(UtcDateTime);
+  if UtcDateTime >= FirstSystemTimeDate + 1 then
+  begin
+    DateTimeToSystemTime(UtcDateTime, UtcTime);
+    if SystemTimeToTzSpecificLocalTimeEx(@Zone, UtcTime, LocalTime) then
+      Exit(SystemTimeToDateTime(LocalTime));
+  end;
+  Result := LinearToDateTime(DateTimeToLinear(UtcDateTime) - Zone.Bias / MinsPerDay);
 end;
 
 function LocalDateTimeToUtcDateTime(DateTime: TDateTime): TDateTime;
 var
+  Zone: TDynamicTimeZoneInformation;
   UtcTime, LocalTime: TSystemTime;
 begin
-  DateTimeToSystemTime(DateTime, LocalTime);
-  if TzSpecificLocalTimeToSystemTime(nil, LocalTime, UtcTime) then
-    Result := SystemTimeToDateTime(UtcTime)
-  else
-    Result := DateTime;
+  if not CurrentTimeZone(Zone) then
+    Exit(DateTime);
+  if DateTime >= FirstSystemTimeDate + 1 then
+  begin
+    DateTimeToSystemTime(DateTime, LocalTime);
+    if TzSpecificLocalTimeToSystemTimeEx(@Zone, LocalTime, UtcTime) then
+      Exit(SystemTimeToDateTime(UtcTime));
+  end;
+  Result := LinearToDateTime(DateTimeToLinear(DateTime) + Zone.Bias / MinsPerDay);
 end;
 
+{ local time with its offset: "2025-03-01T10:00:00+09:00", "Z" where the offset is 0 }
 function DateTimeToISO8601(Value: TDateTime): string;
 var
-  LocalTime, UtcTime: TSystemTime;
-  Offset: TDateTime;
-  Hour, Min, Sec, MSec: Word;
+  LocalTime: TSystemTime;
+  OffsetMinutes: Int64;
 begin
   DateTimeToSystemTime(Value, LocalTime);
   if LocalTime.wMilliseconds = 0 then
@@ -1917,17 +1956,12 @@ begin
       [LocalTime.wYear, LocalTime.wMonth, LocalTime.wDay,
        LocalTime.wHour, LocalTime.wMinute, LocalTime.wSecond, LocalTime.wMilliseconds]);
 
-  Offset := 0;
-  if TzSpecificLocalTimeToSystemTime(nil, LocalTime, UtcTime) then
-  begin
-    Offset := Value - SystemTimeToDateTime(UtcTime);
-    DecodeTime(Offset, Hour, Min, Sec, MSec);
-  end;
-  if Offset < 0 then
-    Result := Format('%s-%.2d:%.2d', [Result, Hour, Min])
+  OffsetMinutes := Round((DateTimeToLinear(Value) - DateTimeToLinear(LocalDateTimeToUtcDateTime(Value))) * MinsPerDay);
+  if OffsetMinutes < 0 then
+    Result := Format('%s-%.2d:%.2d', [Result, -OffsetMinutes div 60, -OffsetMinutes mod 60])
   else
-  if Offset > 0 then
-    Result := Format('%s+%.2d:%.2d', [Result, Hour, Min])
+  if OffsetMinutes > 0 then
+    Result := Format('%s+%.2d:%.2d', [Result, OffsetMinutes div 60, OffsetMinutes mod 60])
   else
     Result := Result + 'Z';
 end;
@@ -1945,6 +1979,16 @@ begin
     Dec(MaxLen);
   end;
   Value := V;
+end;
+
+{ 1 to MaxLen digits at P (exactly MaxLen when MinLen = MaxLen); False when there are fewer }
+function ReadDateTimeDigits(var P: PChar; out Value: Integer; MinLen, MaxLen: Integer): Boolean;
+var
+  Start: PChar;
+begin
+  Start := P;
+  P := ParseDateTimePart(P, Value, MaxLen);
+  Result := P - Start >= MinLen;
 end;
 
 function ParseSecFractionPart(P: PChar; var MSec: Integer): PChar;
@@ -3826,124 +3870,143 @@ begin
 end;
 
 class function TJsonBaseObject.DateTimeToJSON(const Value: TDateTime; UseUtcTime: Boolean): string;
-var
-  LocalTime, UtcTime: TSystemTime;
 begin
   if UseUtcTime then
-  begin
-    DateTimeToSystemTime(Value, LocalTime);
-    if not TzSpecificLocalTimeToSystemTime(nil, LocalTime, UtcTime) then
-      UtcTime := LocalTime;
-    if UtcTime.wMilliseconds = 0 then
-      Result := Format('%.4d-%.2d-%.2dT%.2d:%.2d:%.2dZ',
-        [UtcTime.wYear, UtcTime.wMonth, UtcTime.wDay,
-         UtcTime.wHour, UtcTime.wMinute, UtcTime.wSecond])
-    else
-      Result := Format('%.4d-%.2d-%.2dT%.2d:%.2d:%.2d.%.3dZ',
-        [UtcTime.wYear, UtcTime.wMonth, UtcTime.wDay,
-         UtcTime.wHour, UtcTime.wMinute, UtcTime.wSecond, UtcTime.wMilliseconds]);
-  end
+    Result := UtcDateTimeToJSON(LocalDateTimeToUtcDateTime(Value))
   else
     Result := DateTimeToISO8601(Value);
 end;
 
 class function TJsonBaseObject.JSONToDateTime(const Value: string; ConvertToLocalTime: Boolean): TDateTime;
+// "2015-02-01T16:08:19.202Z": a 4-digit year, the other fields 1 or 2 digits, seconds and fraction
+//   optional, then "Z", "+09:00", "+0900", "+09" or nothing, which is UTC as in Delphi's ISO8601ToDate.
+//   A date alone ("2015-02-01") is that local day and is not converted (System.DateUtils.ISO8601ToDate
+//   takes it as UTC midnight): birthdays and due dates must not move with the time zone.
+// "/Date(1422806899202)/", "/Date(-86400000+0100)/": .NET, milliseconds since 1970 in UTC (the offset
+//   only describes the source).
+// Anything else - text after the value, a field out of range, a negative year - is 0.
 var
   P: PChar;
   MSecsSince1970: Int64;
+  Negative: Boolean;
+  Digits: Integer;
   Year, Month, Day, Hour, Min, Sec, MSec: Integer;
-  OffsetHour, OffsetMin: Integer;
-  Sign: Double;
+  OffsetHour, OffsetMin, OffsetSign: Integer;
+  DatePart: TDateTime;
 begin
   Result := 0;
   if Value = '' then
     Exit;
 
   P := PChar(Value);
-  if (P^ = '/') and (StrLComp('Date(', P + 1, 5) = 0) then  // .NET: milliseconds since 1970-01-01
+  if (P^ = '/') and (StrLComp('Date(', P + 1, 5) = 0) then
   begin
     Inc(P, 6);
+    Negative := P^ = '-';
+    if Negative then
+      Inc(P);
     MSecsSince1970 := 0;
-    while (P^ <> #0) and (P^ in ['0'..'9']) do
+    Digits := 0;
+    while P^ in ['0'..'9'] do
     begin
+      if Digits = 15 then
+        Exit; // beyond TDateTime
       MSecsSince1970 := MSecsSince1970 * 10 + (Ord(P^) - Ord('0'));
+      Inc(Digits);
       Inc(P);
     end;
-    if (P^ = '+') or (P^ = '-') then // timezone information
+    if Digits = 0 then
+      Exit;
+    if Negative then
+      MSecsSince1970 := -MSecsSince1970;
+    if (P^ = '+') or (P^ = '-') then // the source's offset
     begin
       Inc(P);
-      while (P^ <> #0) and (P^ in ['0'..'9']) do
+      while P^ in ['0'..'9'] do
         Inc(P);
     end;
-    if (P[0] = ')') and (P[1] = '/') and (P[2] = #0) then
-    begin
-      Result := UnixDateDelta + (MSecsSince1970 / MSecsPerDay);
-      if ConvertToLocalTime then
-        Result := UtcDateTimeToLocalDateTime(Result);
-    end
-    else
-      Result := 0; // invalid format
-  end
-  else
+    if (P[0] <> ')') or (P[1] <> '/') or (P[2] <> #0) then
+      Exit;
+    Result := LinearToDateTime(UnixDateDelta + (MSecsSince1970 / MSecsPerDay));
+    if ConvertToLocalTime then
+      Result := UtcDateTimeToLocalDateTime(Result);
+    Exit;
+  end;
+
+  if not ReadDateTimeDigits(P, Year, 4, 4) or (P^ <> '-') then
+    Exit;
+  Inc(P);
+  if not ReadDateTimeDigits(P, Month, 1, 2) or (P^ <> '-') then
+    Exit;
+  Inc(P);
+  if not ReadDateTimeDigits(P, Day, 1, 2) or not TryEncodeDate(Year, Month, Day, DatePart) then
+    Exit;
+  if P^ = #0 then
+    Exit(DatePart);
+  if not (P^ in ['T', 't', ' ']) then
+    Exit;
+  Inc(P);
+
+  Sec := 0;
+  MSec := 0;
+  if not ReadDateTimeDigits(P, Hour, 1, 2) or (P^ <> ':') then
+    Exit;
+  Inc(P);
+  if not ReadDateTimeDigits(P, Min, 1, 2) then
+    Exit;
+  if P^ = ':' then
   begin
-    // "2015-02-01T16:08:19.202Z"
-    if P^ = '-' then // negative year
-      Inc(P);
-    P := ParseDateTimePart(P, Year, 4);
-    if P^ <> '-' then
-      Exit; // invalid format
-    P := ParseDateTimePart(P + 1, Month, 2);
-    if P^ <> '-' then
-      Exit; // invalid format
-    P := ParseDateTimePart(P + 1, Day, 2);
-
-    Result := EncodeDate(Year, Month, Day);
-
-    if P^ = 'T' then
+    Inc(P);
+    if not ReadDateTimeDigits(P, Sec, 1, 2) then
+      Exit;
+    if P^ = '.' then
     begin
-      Hour := 0;
-      Min := 0;
-      Sec := 0;
-      MSec := 0;
-
-      P := ParseDateTimePart(P + 1, Hour, 2);
-      if P^ <> ':' then
-        Exit; // invalid format
-      P := ParseDateTimePart(P + 1, Min, 2);
-      if P^ = ':' then
-      begin
-        P := ParseDateTimePart(P + 1, Sec, 2);
-        if P^ = '.' then
-          P := ParseSecFractionPart(P + 1, MSec); // limit to milliseconds
-      end;
-      Result := Result + EncodeTime(Hour, Min, Sec, MSec);
-      if (P^ <> 'Z') and (P^ <> #0) then
-      begin
-        if (P^ = '+') or (P^ = '-') then
-        begin
-          if P^ = '+' then
-            Sign := -1 //  +0100 means that the time is 1 hour later than UTC
-          else
-            Sign := 1;
-
-          P := ParseDateTimePart(P + 1, OffsetHour, 2);
-          if P^ = ':' then
-            Inc(P);
-          ParseDateTimePart(P, OffsetMin, 2);
-
-          Result := Result + (EncodeTime(OffsetHour, OffsetMin, 0, 0) * Sign);
-        end
-        else
-        begin
-          Result := 0; // invalid format
-          Exit;
-        end;
-      end;
-
-      if ConvertToLocalTime then
-        Result := UtcDateTimeToLocalDateTime(Result);
+      Inc(P);
+      if not (P^ in ['0'..'9']) then
+        Exit;
+      P := ParseSecFractionPart(P, MSec); // limit to milliseconds
     end;
   end;
+  // 24:00:00 is the end of the day; a leap second (60) runs into the next minute
+  if (Min > 59) or (Sec > 60) or (Hour > 24) or ((Hour = 24) and ((Min <> 0) or (Sec <> 0) or (MSec <> 0))) then
+    Exit;
+
+  OffsetSign := 0;
+  OffsetHour := 0;
+  OffsetMin := 0;
+  case P^ of
+    'Z', 'z':
+      Inc(P);
+    '+', '-':
+      begin
+        if P^ = '+' then
+          OffsetSign := -1 // +01:00 is an hour later than UTC
+        else
+          OffsetSign := 1;
+        Inc(P);
+        if not ReadDateTimeDigits(P, OffsetHour, 2, 2) then
+          Exit;
+        if P^ = ':' then
+        begin
+          Inc(P);
+          if not ReadDateTimeDigits(P, OffsetMin, 2, 2) then
+            Exit;
+        end
+        else
+        if P^ in ['0'..'9'] then
+          if not ReadDateTimeDigits(P, OffsetMin, 2, 2) then
+            Exit;
+        if (OffsetHour > 23) or (OffsetMin > 59) then
+          Exit;
+      end;
+  end;
+  if P^ <> #0 then
+    Exit;
+
+  Result := LinearToDateTime(DateTimeToLinear(DatePart) + ((Int64(Hour) * 3600 + Min * 60 + Sec) * 1000 + MSec) / MSecsPerDay
+    + OffsetSign * (OffsetHour * 60 + OffsetMin) / MinsPerDay);
+  if ConvertToLocalTime then
+    Result := UtcDateTimeToLocalDateTime(Result);
 end;
 
 class procedure TJsonBaseObject.StrToJSONStr(const AppendMethod: TWriterAppendMethod; const S: string);

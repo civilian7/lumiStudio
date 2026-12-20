@@ -257,6 +257,75 @@ begin
   end;
 end;
 
+{ the parser's results that do not depend on the machine's time zone (read as UTC) }
+procedure CheckDateParsing;
+const
+  Stamp = 'yyyy-mm-dd hh:nn:ss.zzz';
+
+  function Utc(const AText: string): string;
+  begin
+    var Value := TJsonBaseObject.JSONToDateTime(AText, False);
+    if Value = 0 then
+      Result := 'invalid'
+    else
+      Result := FormatDateTime(Stamp, Value);
+  end;
+
+  procedure Expect(const AText, AExpected: string);
+  begin
+    var Actual := Utc(AText);
+    Check('date "' + AText + '"', Actual = AExpected, Actual);
+  end;
+
+begin
+  Expect('2025-03-01T10:00:00Z', '2025-03-01 10:00:00.000');
+  Expect('2025-03-01T10:00:00', '2025-03-01 10:00:00.000');
+  Expect('2025-03-01T10:00:00.5Z', '2025-03-01 10:00:00.500');
+  Expect('2025-03-01T10:00:00.12345Z', '2025-03-01 10:00:00.123');
+  Expect('2025-03-01T10:00Z', '2025-03-01 10:00:00.000');
+  Expect('2025-03-01T10:00:00+09:00', '2025-03-01 01:00:00.000');
+  Expect('2025-03-01T10:00:00+0930', '2025-03-01 00:30:00.000');
+  Expect('2025-03-01T10:00:00-05', '2025-03-01 15:00:00.000');
+  Expect('2025-03-01 10:00:00Z', '2025-03-01 10:00:00.000');
+  Expect('2016-12-31T23:59:60Z', '2017-01-01 00:00:00.000');
+  Expect('2025-03-01T24:00:00Z', '2025-03-02 00:00:00.000');
+  Expect('1800-01-01T10:00:00Z', '1800-01-01 10:00:00.000');
+  Expect('1800-01-01T01:00:00+02:00', '1799-12-31 23:00:00.000');
+  Expect('/Date(86400000)/', '1970-01-02 00:00:00.000');
+  Expect('/Date(-86400000)/', '1969-12-31 00:00:00.000');
+  Expect('/Date(-86400000+0100)/', '1969-12-31 00:00:00.000');
+  Expect('2025-03-01T10:00:00Zjunk', 'invalid');
+  Expect('2025-03-01T10', 'invalid');
+  Expect('2025-03-01T10:00:00+25:00', 'invalid');
+  Expect('2025-03-01T10:00:00+9', 'invalid');
+  Expect('2025-13-01', 'invalid');
+  Expect('2025-02-30', 'invalid');
+  Expect('-0001-01-01', 'invalid');
+  Expect('25-03-01', 'invalid');
+  Expect('2025-03-01T10:61', 'invalid');
+  Expect('/Date(12)x/', 'invalid');
+  Expect('not a date', 'invalid');
+  // a date alone is that local day, converted or not
+  Check('date alone stays the local day', SameDateTime(TJsonBaseObject.JSONToDateTime('2025-03-01'), EncodeDate(2025, 3, 1)));
+end;
+
+{ local -> JSON -> local in the machine's time zone, both forms, also before 1899 and before 1601 }
+procedure CheckDateRoundTrips;
+begin
+  for var Moment in [EncodeDateTime(2025, 7, 1, 9, 30, 0, 250), EncodeDateTime(2005, 3, 20, 12, 0, 0, 0),
+    EncodeDateTime(1800, 1, 1, 6, 0, 0, 0), EncodeDateTime(1500, 6, 1, 18, 0, 0, 0)] do
+  begin
+    var AsUtc := TJsonBaseObject.DateTimeToJSON(Moment, True);
+    var AsLocal := TJsonBaseObject.DateTimeToJSON(Moment, False);
+    Check('round trip through UTC ' + AsUtc, SameDateTime(TJsonBaseObject.JSONToDateTime(AsUtc), Moment),
+      DateTimeToStr(TJsonBaseObject.JSONToDateTime(AsUtc)));
+    Check('round trip with offset ' + AsLocal, SameDateTime(TJsonBaseObject.JSONToDateTime(AsLocal), Moment),
+      DateTimeToStr(TJsonBaseObject.JSONToDateTime(AsLocal)));
+    Check('same instant both ways ' + AsUtc + ' ' + AsLocal, SameDateTime(TJsonBaseObject.JSONToDateTime(AsUtc, False),
+      TJsonBaseObject.JSONToDateTime(AsLocal, False)));
+  end;
+end;
+
 procedure CheckLarge;
 begin
   var Root := TJsonArray.Create;
@@ -320,6 +389,8 @@ begin
   CheckErrors;
   CheckOperations;
   CheckDateTime;
+  CheckDateParsing;
+  CheckDateRoundTrips;
   CheckLarge;
   CheckStreamAndFile;
   Writeln(Passed, ' passed, ', Failed, ' failed');
