@@ -315,6 +315,14 @@ function SCBlendColor(AFrom, ATo: TColor; AT: Single): TColor;
 /// </summary>
 function SCControlRadius(AStyleRadius, APPI: Integer): Integer;
 
+/// <summary>
+///   In a flat look (radius.md 0: GD2DSquareCorners) a control whose own style gives a border-radius is still drawn
+///   round: its author asked for it. Call before painting with the style's Radius (negative: none given), and
+///   <see cref="SCEndStyledCorners"/> with the result after.
+/// </summary>
+function SCBeginStyledCorners(AStyleRadius: Integer): Boolean;
+procedure SCEndStyledCorners(ASavedSquareCorners: Boolean);
+
 type
   /// <summary>컨트롤 높이 단계.</summary>
   TControlSize = (
@@ -2186,6 +2194,18 @@ begin
   end;
 
   Result := MulDiv(LLogical, APPI, 96);
+end;
+
+function SCBeginStyledCorners(AStyleRadius: Integer): Boolean;
+begin
+  Result := GD2DSquareCorners;
+  if AStyleRadius > 0 then
+    GD2DSquareCorners := False;
+end;
+
+procedure SCEndStyledCorners(ASavedSquareCorners: Boolean);
+begin
+  GD2DSquareCorners := ASavedSquareCorners;
 end;
 
 function SCControlHeight(AKind: TControlSize; APPI: Integer): Integer;

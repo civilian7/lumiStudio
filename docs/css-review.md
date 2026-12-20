@@ -43,7 +43,7 @@ selector. `:root` rules are not rules either; the font of `:root` goes by `AppRo
 
 ## Still open
 
-- The IDE sets `--sc-radius-*: 0` and `GD2DSquareCorners`: the look is flat by decision, so `border-radius` has no effect there.
+- The IDE sets `--sc-radius-*: 0` and `GD2DSquareCorners`: the look is flat by default. A control whose own style names a `border-radius` is still drawn round (`SCBeginStyledCorners`): the edit family, the memo and the date picker do; the other controls (buttons, check boxes, grids) still ignore it there.
 - The button's `text-align` and underline are read but not drawn (the icon and text share one layout).
 - Item colors of the inspector, the kanban cards, gantt bars, org chart nodes, card view cards are still the theme tokens (`--sc-*`) only.
 - The toast, terminal, markdown viewer and tree panel were not changed (the terminal has its own palette).

@@ -1,10 +1,17 @@
 /* lumiStudio's own look (read at start from data\ide.css).
-   Flat: no rounded corners anywhere - the SC controls' corner radii (--sc-radius-*) are 0
-   (the user: one look for the whole IDE, not some flat and some rounded). */
+   Flat by default: the SC controls' corner radii (--sc-radius-*) are 0, and a control that names no border-radius
+   is drawn with square corners. The input boxes below name one, so they are round. */
 :root {
   --sc-radius-sm: 0;
   --sc-radius-md: 0;
   --sc-radius-lg: 0;
+}
+
+/* Input boxes round: edits and everything built on them (combo box, spin edit, mask edit, search box), the memo, the
+   date picker. Only these - a control that does not name a radius keeps the flat look (radius.md 0). To go back to flat
+   everywhere, delete this rule (the git tag ide-flat-look is the look before it). */
+CustomEdit, Memo, DateTimePicker {
+  border-radius: 6px;
 }
 
 /* the caption bar's buttons (lumiStudio's TIdeTitleTool): flat, a shade under the mouse; the command search a box.

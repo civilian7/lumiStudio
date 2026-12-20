@@ -220,6 +220,7 @@ type
     procedure CMMouseEnter(var AMessage: TMessage); message CM_MOUSEENTER;
     procedure CMMouseLeave(var AMessage: TMessage); message CM_MOUSELEAVE;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
+    procedure PaintPickerD2D(ACanvas: TD2DCanvas);
     procedure Resize; override;
     function  WantKeyDlgCode: Word; override;
   public
@@ -1612,6 +1613,17 @@ begin
 end;
 
 procedure TDateTimePicker.DoPaintD2D(ACanvas: TD2DCanvas);
+begin
+  // a flat look keeps its corners square, except where this picker's own style asks for round ones
+  var LSquare := SCBeginStyledCorners(ResolvedStyle(ssNormal).Radius);
+  try
+    PaintPickerD2D(ACanvas);
+  finally
+    SCEndStyledCorners(LSquare);
+  end;
+end;
+
+procedure TDateTimePicker.PaintPickerD2D(ACanvas: TD2DCanvas);
 var
   LRadius:      Integer;
   LBW:          Integer;

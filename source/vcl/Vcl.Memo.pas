@@ -262,6 +262,7 @@ type
     /// <summary>스크롤바 영역 — 텍스트 패딩과 무관하게 테두리 안쪽 가장자리에 배치.</summary>
     function  ScrollBarBoundsRect: TRect; override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
+    procedure PaintMemoD2D(ACanvas: TD2DCanvas);
     procedure Resize; override;
     procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); override;
     procedure CreateParams(var AParams: TCreateParams); override;
@@ -2352,6 +2353,17 @@ end;
 
 procedure TCustomMemo.DoPaintD2D(ACanvas: TD2DCanvas);
 begin
+  // a flat look keeps its corners square, except where this memo's own style asks for round ones
+  var LSquare := SCBeginStyledCorners(ResolvedStyle(ssNormal).Radius);
+  try
+    PaintMemoD2D(ACanvas);
+  finally
+    SCEndStyledCorners(LSquare);
+  end;
+end;
+
+procedure TCustomMemo.PaintMemoD2D(ACanvas: TD2DCanvas);
+begin
   { 상태 산정 — 비활성 > 포커스 > 일반 }
   var LState := ssNormal;
   if not Enabled then
@@ -2388,7 +2400,7 @@ begin
       <b>표시 여부만</b> 본다. }
   if Border.Visible then
   begin
-    var LRadius := SCControlRadius(-1, CurrentPPI);
+    var LRadius := SCControlRadius(ResolvedStyle(ssNormal).Radius, CurrentPPI);
     if LRadius > 0 then
     begin
       D2D.DrawRoundRectOutline(ClientRect, LRadius, LBorderColor, 1.0, 1.0);

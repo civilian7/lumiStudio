@@ -442,6 +442,7 @@ type
     procedure DoEnter; override;
     procedure DoExit; override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
+    procedure PaintEditD2D(ACanvas: TD2DCanvas);
     /// <summary>현재 <see cref="ImeMode"/> 를 창에 적용한다(포커스 진입·레이아웃 변경 시).</summary>
     procedure CommitVisibleComposition;
     procedure ApplyImeMode;
@@ -2332,6 +2333,18 @@ begin
 end;
 
 procedure TCustomEdit.DoPaintD2D(ACanvas: TD2DCanvas);
+begin
+  // a flat look keeps its corners square, except where this edit's own style (a border-radius in a style sheet) asks for
+  // round ones
+  var LSquare := SCBeginStyledCorners(ResolvedStyle(ssNormal).Radius);
+  try
+    PaintEditD2D(ACanvas);
+  finally
+    SCEndStyledCorners(LSquare);
+  end;
+end;
+
+procedure TCustomEdit.PaintEditD2D(ACanvas: TD2DCanvas);
 begin
   { 상태 산정 — 비활성 > 포커스 > 일반 }
   var LState := ssNormal;
