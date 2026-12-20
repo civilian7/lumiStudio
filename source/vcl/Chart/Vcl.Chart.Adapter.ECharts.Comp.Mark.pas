@@ -6,7 +6,7 @@ interface
 {$REGION 'uses'}
 uses
   Vcl.Canvas,
-  System.JsonDataObjects,
+  System.Json,
   Vcl.Chart.Core.Types,
   Vcl.Chart.Core.Figure;
 {$ENDREGION}

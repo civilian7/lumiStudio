@@ -81,7 +81,7 @@ uses
   System.Classes,
   System.IOUtils,
   System.DateUtils,
-  System.JsonDataObjects;
+  System.Json;
 
 resourcestring
   SApiSecretInFile = '%s: «%s» 에 비밀이 그대로 적혀 있습니다 — environments.private.json 이나 env:이름 을 쓰십시오.';

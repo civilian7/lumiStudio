@@ -11,7 +11,7 @@ uses
   System.Classes,
   System.Generics.Collections,
   Data.Sql.Provider,
-  System.JsonDataObjects,
+  System.Json,
   System.Utils,
   Data.Sql.SchemaCache,
   Data.Sql.Oracle.Api,

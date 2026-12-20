@@ -169,7 +169,7 @@ uses
   Winapi.ShellAPI,
   System.CommandLine,
   System.Global,
-  System.JsonDataObjects,
+  System.Json,
   System.JsonHelpers,
   System.Log,
   Vcl.Themes,

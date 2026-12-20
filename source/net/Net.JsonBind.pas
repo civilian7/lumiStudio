@@ -27,7 +27,7 @@ uses
   System.SysUtils,
   System.Classes,
 
-  System.JsonDataObjects,
+  System.Json,
   System.JsonMapper,
   Net.HttpServer.Base;
 {$ENDREGION}

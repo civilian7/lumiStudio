@@ -105,7 +105,7 @@ uses
   System.Generics.Collections,
   System.Math,
   Winapi.Winsock2,
-  System.JsonDataObjects,
+  System.Json,
   System.Ipc.Pipe;
 {$ENDREGION}
 

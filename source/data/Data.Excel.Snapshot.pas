@@ -65,7 +65,7 @@ uses
   Winapi.ShlObj,
   Winapi.Windows,
   System.Global,
-  System.JsonDataObjects;
+  System.Json;
 {$ENDREGION}
 
 const

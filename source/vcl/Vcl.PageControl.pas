@@ -1595,7 +1595,7 @@ implementation
 {$REGION 'uses'}
 uses
   System.IOUtils,
-  System.JsonDataObjects,
+  System.Json,
   System.JsonHelpers,
   Vcl.BitmapRaster,   { SCFillBitmap32 — GDI 없이 DIB 단색 채우기 }
   Vcl.ButtonRender,   { SCDrawDropChevronAt — 드롭다운 꺾쇠 공용 글리프 }

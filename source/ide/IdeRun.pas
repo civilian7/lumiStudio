@@ -73,7 +73,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.IOUtils, Win32.System.Threading, System.JsonDataObjects, System.Lang, System.Process, IdeShell, IdeStrings, LumiProjectFile;
+  System.IOUtils, Win32.System.Threading, System.Json, System.Lang, System.Process, IdeShell, IdeStrings, LumiProjectFile;
 {$ENDREGION}
 
 type

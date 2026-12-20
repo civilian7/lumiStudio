@@ -21,7 +21,7 @@ BY_HAND = {
     'UI.Icons': 'Vcl.Icons', 'UI.Reg': 'Vcl.Reg', 'SCDbCtrls': 'Vcl.DataControls',
     # source\net (the rtl package)
     'SCBase64': 'System.Base64', 'SCDllLoader': 'System.DllLoader', 'SCEncoding': 'System.EncodingDetect',
-    'SCJson': 'System.JsonDataObjects', 'SCJsonMapper': 'System.JsonMapper', 'SCLog': 'System.Log',
+    'SCJson': 'System.Json', 'SCJsonMapper': 'System.JsonMapper', 'SCLog': 'System.Log',
     'SCUtils': 'System.Utils', 'SCHttp.Api': 'Net.Http.Api', 'SCHttp.Client': 'Net.Http.Fluent',
     'SCHttpServer.Api': 'Net.HttpServer.Api', 'SCHttpServer': 'Net.HttpServer',
 }

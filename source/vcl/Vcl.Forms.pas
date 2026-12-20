@@ -893,7 +893,7 @@ uses
   Vcl.Bar.Popup,
   System.CommonStrings,
   System.Global,
-  System.JsonDataObjects,
+  System.Json,
   System.Log,
   Vcl.PopupControl,
   System.Settings,

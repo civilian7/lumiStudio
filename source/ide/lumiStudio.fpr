@@ -16,7 +16,7 @@ uses
   System.SysUtils, System.Classes, System.IOUtils, System.UITypes, Winapi.Windows,
   Win32.UI.WindowsAndMessaging, Vcl.WinForms, Vcl.WinControls, Vcl.Commands, Vcl.Styles, Vcl.Base.Graphics, Vcl.Base.Forms, Vcl.Base.StdCtrls,
   Vcl.Base.ExtCtrls, Vcl.Grids, Vcl.FormFile, Vcl.Designer, Vcl.Timers, Vcl.CommandServer, Vcl.IdeServices, Vcl.Clipbrd,
-  Vcl.Controls, System.JsonDataObjects, Vcl.Buttons, Vcl.Labels, Vcl.HintWindow, Vcl.Inspector.Editors, Vcl.Inspector.Rtti, System.Lang, Vcl.Bar, Vcl.ActionList, Vcl.Terminal,
+  Vcl.Controls, System.Json, Vcl.Buttons, Vcl.Labels, Vcl.HintWindow, Vcl.Inspector.Editors, Vcl.Inspector.Rtti, System.Lang, Vcl.Bar, Vcl.ActionList, Vcl.Terminal,
   Vcl.TextEditor.CodeEditor, Vcl.TextEditor.StickyScroll, Vcl.TextEditor.Types, Vcl.TextEditor.KeyCommands, Vcl.Direct2D, Vcl.StatusBar,
   Vcl.Bar.Popup, Vcl.Mermaid, LumiPe,
   { SC's own screen text in the current language: the packages' resourcestring

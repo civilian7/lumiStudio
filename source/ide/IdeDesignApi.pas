@@ -30,7 +30,7 @@ implementation
 {$REGION 'uses'}
 uses
   System.TypInfo, System.Variants, System.Math, System.IOUtils, System.StrUtils, System.Generics.Collections, System.Generics.Defaults,
-  Vcl.Base.Controls, Vcl.Designer, System.JsonDataObjects, Vcl.Commands, Vcl.Events, Vcl.IdeServices, Vcl.PageControl, System.Lang,
+  Vcl.Base.Controls, Vcl.Designer, System.Json, Vcl.Commands, Vcl.Events, Vcl.IdeServices, Vcl.PageControl, System.Lang,
   IdeTypes, IdeStrings, IdeShell, IdeFormDesigner;
 {$ENDREGION}
 

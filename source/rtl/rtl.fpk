@@ -10,7 +10,7 @@ package rtl;
                source\rtl\fpc, calling Windows through rtlwin); Rtti and the
                generic collections, which reach into System's internals and so
                must not be linked into another package.
-    JSON       the platform's JSON (System.JsonDataObjects, with JsonObjectOf and
+    JSON       the platform's JSON (System.Json, with JsonObjectOf and
                the like, and System.JsonMapper): no native library.
     XML        System.Xml over its own engine (System.Xml.Dom): no native library.
     Language   System.Lang: the screen text's translations (.lang files, SLang,
@@ -22,7 +22,7 @@ package rtl;
   the RTL's).
 
   mORMot is not part of the client platform: it stays for Linux servers.
-  fpjson and fphttpclient are not part of it either: use System.JsonDataObjects and
+  fpjson and fphttpclient are not part of it either: use System.Json and
   Net.HttpRequest (net package). }
 {$RUNONLY}
 {$I package.inc}
@@ -56,7 +56,7 @@ contains
   { the platform's JSON and what it and the net package stand on }
   System.EncodingDetect,
   System.Lang,
-  System.JsonDataObjects,
+  System.Json,
   System.JsonMapper,
   System.Utils,
   System.Log,

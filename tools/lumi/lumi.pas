@@ -35,7 +35,7 @@
 {$R lumi.res}
 
 uses
-  Windows, Winsock2, SysUtils, Classes, Win32.UI.Shell, Win32.Foundation, System.JsonDataObjects, LumiUses, LumiPe, LumiDproj, LumiRun, LumiAbi, LumiProjectFile, System.SqlMapper;
+  Windows, Winsock2, SysUtils, Classes, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe, LumiDproj, LumiRun, LumiAbi, LumiProjectFile, System.SqlMapper;
 
 type
   TDiag = record

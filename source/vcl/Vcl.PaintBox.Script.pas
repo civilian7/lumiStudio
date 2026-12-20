@@ -100,7 +100,7 @@ implementation
 {$REGION 'uses'}
 uses
   System.Lang,
-  System.JsonDataObjects,
+  System.Json,
   System.JsonHelpers,
   System.Log,
   System.Script.QuickJS.Api,

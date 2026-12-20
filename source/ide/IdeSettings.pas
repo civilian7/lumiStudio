@@ -87,7 +87,7 @@ implementation
 {$REGION 'uses'}
 uses
   System.IOUtils, System.Math, System.TypInfo, Vcl.Base.Dialogs, Vcl.InputDialog, Vcl.Commands, Vcl.Styles, Vcl.IdeServices,
-  Vcl.Clipbrd, System.JsonDataObjects, Vcl.TabStyleRenderer, Vcl.RadioGroup, Vcl.Buttons, Vcl.Samples.Spin, Vcl.Labels, System.Lang, Vcl.Themes, Vcl.TreeView, Vcl.Memo,
+  Vcl.Clipbrd, System.Json, Vcl.TabStyleRenderer, Vcl.RadioGroup, Vcl.Buttons, Vcl.Samples.Spin, Vcl.Labels, System.Lang, Vcl.Themes, Vcl.TreeView, Vcl.Memo,
   Vcl.ListBox, Vcl.PageControl, Vcl.Panel, Vcl.Bevel, Vcl.ComboBox, Vcl.Edit, Vcl.ButtonEdit, Vcl.CheckControls, Vcl.TextEditor.FindDialog, Vcl.Controls, Vcl.Dock.Types,
   Vcl.Inspector, Vcl.Inspector.Types, Vcl.Inspector.Manual, Vcl.Inspector.Rtti, Vcl.TextEditor.KeyCommands, Vcl.Direct2D, Insight.Syntax, Insight.Inspections,
   System.Consts, Vcl.Consts.Graphics, Vcl.Consts.Controls, Vcl.Consts.Controls.Widgets,

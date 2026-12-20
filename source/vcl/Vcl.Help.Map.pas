@@ -85,7 +85,7 @@ uses
   System.Actions,
   Vcl.ActnList,
   Vcl.Menus,
-  System.JsonDataObjects,
+  System.Json,
   System.JsonHelpers,
   Vcl.Bar,
   Vcl.UIAProvider;

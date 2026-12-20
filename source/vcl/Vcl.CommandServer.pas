@@ -69,7 +69,7 @@ function CommandInstanceFile(const AKind: string): string;
 implementation
 
 uses
-  Win32.Foundation, Win32.Storage.FileSystem, Win32.System.Threading, Win32.System.Console, Variants, System.JsonDataObjects, Net.HttpServer.Base, Net.HttpServer, Net.HttpMiddleware, Vcl.Commands,
+  Win32.Foundation, Win32.Storage.FileSystem, Win32.System.Threading, Win32.System.Console, Variants, System.Json, Net.HttpServer.Base, Net.HttpServer, Net.HttpMiddleware, Vcl.Commands,
   Vcl.Events, Vcl.Jobs, System.Math;
 
 type

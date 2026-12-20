@@ -1,7 +1,7 @@
 program NetJson;
 
 { SC's JSON and the network stack on the platform - what replaces mORMot in client programs:
-  - System.JsonDataObjects: parse, read, build, write back (Korean text, numbers, nesting, escapes);
+  - System.Json: parse, read, build, write back (Korean text, numbers, nesting, escapes);
   - Net.HttpServer on 127.0.0.1 with GET and POST routes;
   - Net.HttpRequest calling them: the status, the body, JSON both ways;
   - Net.WebSocketServer and Net.WebSocketClient: a text message there and back.
@@ -9,7 +9,7 @@ program NetJson;
 {$APPTYPE CONSOLE}
 
 uses
-  SysUtils, Classes, SyncObjs, Winapi.Windows, System.JsonDataObjects, Net.HttpServer.Base, Net.HttpServer,
+  SysUtils, Classes, SyncObjs, Winapi.Windows, System.Json, Net.HttpServer.Base, Net.HttpServer,
   Net.HttpMiddleware, Net.HttpRequest, Net.WebSocketParser, Net.WebSocketServer, Net.WebSocketClient;
 
 var

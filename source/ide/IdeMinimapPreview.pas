@@ -55,7 +55,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.Math, Vcl.Base.Forms, Vcl.Commands, System.JsonDataObjects, Vcl.TextEditor.Types, IdeShell;
+  System.Math, Vcl.Base.Forms, Vcl.Commands, System.Json, Vcl.TextEditor.Types, IdeShell;
 {$ENDREGION}
 
 procedure TMinimapPreviewWindow.CreateParams(var AParams: TCreateParams);

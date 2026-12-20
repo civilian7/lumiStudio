@@ -164,7 +164,7 @@ implementation
 {$REGION 'uses'}
 uses
   System.AnsiStrings,
-  System.JsonDataObjects,
+  System.Json,
   System.JsonHelpers,
   System.Lang;
 {$ENDREGION}

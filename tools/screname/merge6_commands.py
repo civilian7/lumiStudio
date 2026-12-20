@@ -151,8 +151,8 @@ old_cls = re.search(r'  TCommandText = reference to function: string;\n  TComman
 assert old_cls, 'registry class'
 t = t.replace(old_cls.group(0), '  TCommandText = reference to function: string;\n  TCommand = class;\n  TCustomCommandManager = class;\n\n'
               + freed + update + async_ + klass + base, 1)
-t = t.replace('uses\n  SysUtils, Classes, Variants, System.JsonDataObjects;\n', '''uses
-  SysUtils, Classes, Variants, System.Generics.Collections, System.JsonDataObjects,
+t = t.replace('uses\n  SysUtils, Classes, Variants, System.Json;\n', '''uses
+  SysUtils, Classes, Variants, System.Generics.Collections, System.Json,
   System.Async,       { ICancellationToken · IAliveToken · TAsync.Run — 오래 걸리는 명령 }
   System.Value,       { IValue — 파라미터 있는 명령 }
   Vcl.ControlEvents;  { TNotifyProc — 호출자를 받는 실행 본문 }

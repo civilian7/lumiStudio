@@ -6,7 +6,7 @@ interface
 uses
   System.SysUtils,
   System.Generics.Collections,
-  System.JsonDataObjects,
+  System.Json,
   System.JsonHelpers,
   Data.DB,
   Data.Excel.XLReport.Types;
@@ -426,7 +426,7 @@ begin
   FDataSets.Clear;
 end;
 
-{ 주의: 값을 만들어 돌려주지 않고 받는 객체에 쓴다 — System.JsonDataObjects 은 홑값을 객체로 들고 있지 않다.
+{ 주의: 값을 만들어 돌려주지 않고 받는 객체에 쓴다 — System.Json 은 홑값을 객체로 들고 있지 않다.
   null 은 키를 만들지 않는 것으로 갈음한다(읽는 쪽이 없는 키를 빈 값으로 본다). }
 class procedure TXLReportData.FieldToJson(AField: TField; const AObj: TJsonObject;
   const AKey: string);

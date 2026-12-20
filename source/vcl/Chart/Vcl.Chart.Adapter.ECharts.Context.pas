@@ -6,7 +6,7 @@ interface
 uses
   System.SysUtils,
   System.Generics.Collections,
-  System.JsonDataObjects,
+  System.Json,
   Vcl.Chart.Core.Figure,
   Vcl.Chart.Core.Trace,
   Vcl.Chart.Adapter.ECharts.Data;

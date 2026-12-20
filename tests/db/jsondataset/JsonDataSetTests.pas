@@ -11,7 +11,7 @@ uses
   fpcunit,
   testregistry,
   TestChk,
-  System.JsonDataObjects,
+  System.Json,
   Data.JsonDataSet;
 {$ENDREGION}
 

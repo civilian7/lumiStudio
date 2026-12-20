@@ -33,7 +33,7 @@ interface
 uses
   System.SysUtils,
   System.Classes,
-  System.JsonDataObjects,
+  System.Json,
   System.Ipc.Pipe,
   System.Ipc.JsonRpc,
   System.Service;

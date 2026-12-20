@@ -23,7 +23,7 @@ interface
 uses
   System.SysUtils,
   System.Classes,
-  System.JsonDataObjects,
+  System.Json,
   System.JsonHelpers,
   System.DateUtils,
   System.NetEncoding,
@@ -190,7 +190,7 @@ begin
   end;
 end;
 
-{ 주의: RTL 의 "is TJSONNumber" 대응 — System.JsonDataObjects 은 정수·롱·실수를 따로 센다.
+{ 주의: RTL 의 "is TJSONNumber" 대응 — System.Json 은 정수·롱·실수를 따로 센다.
   L[] 는 문자열 "123" 도 숫자로 받아 주므로, 형식이 틀린 토큰을 거르려면
   타입을 <b>엄격히</b> 봐야 한다. }
 function IsJsonNumber(const AObj: TJsonObject; const AKey: string): Boolean;
@@ -205,7 +205,7 @@ begin
   LNow := DateTimeToUnix(Now, False);
 
   // exp: 만료(leeway 만큼 관대)
-  // 주의: "is TJSONNumber" 대응 — System.JsonDataObjects 은 정수·롱·실수를 따로 센다. 문자열 "123" 을
+  // 주의: "is TJSONNumber" 대응 — System.Json 은 정수·롱·실수를 따로 센다. 문자열 "123" 을
   //   숫자로 받아 주면 형식이 틀린 토큰이 통과하므로 타입을 엄격히 본다.
   if not IsJsonNumber(AClaims, 'exp') then
   begin

@@ -26,7 +26,7 @@ uses
   Vcl.Canvas,
   Vcl.Direct2D,
   Vcl.ImgList,
-  System.JsonDataObjects,
+  System.Json,
   Vcl.ScrollBarRenderer,
   Vcl.ScrollControl,
   Vcl.WinXCtrls,
@@ -907,14 +907,14 @@ type
     /// </summary>
     /// <param name="AJson">파싱할 JSON 문자열.</param>
     /// <exception cref="ENavViewError">최상위 JSON 이 객체가 아니면 발생.</exception>
-    /// <exception cref="Exception">JSON 파싱에 실패하면 System.JsonDataObjects 이 던지는 예외가 그대로 전파된다.</exception>
+    /// <exception cref="Exception">JSON 파싱에 실패하면 System.Json 이 던지는 예외가 그대로 전파된다.</exception>
     procedure LoadFromJSON(const AJson: string); overload;
     /// <summary>스트림에서 JSON 을 읽어 <see cref="LoadFromJSON"/>(string) 과 동일하게 처리한다(UTF-8,
     ///   BOM 유무 자동 판별). 원자적 교체·<see cref="Rebuild"/>·오류 처리 등 나머지 동작은 문자열
     ///   오버로드와 같다.</summary>
     /// <param name="AStream">JSON 을 읽을 스트림. 스트림의 수명은 호출자가 관리한다.</param>
     /// <exception cref="ENavViewError">최상위 JSON 이 객체가 아니면 발생.</exception>
-    /// <exception cref="Exception">JSON 파싱에 실패하면 System.JsonDataObjects 이 던지는 예외가 그대로 전파된다.</exception>
+    /// <exception cref="Exception">JSON 파싱에 실패하면 System.Json 이 던지는 예외가 그대로 전파된다.</exception>
     procedure LoadFromJSON(const AStream: TStream); overload;
     /// <summary>이미 파싱된 <see cref="TJsonObject"/> 를 그대로 사용해 <see cref="LoadFromJSON"/>(string)
     ///   과 동일하게 처리한다. 전달한 객체의 수명은 호출자가 관리하며(이 메서드는 Free 하지 않는다),
@@ -2662,7 +2662,7 @@ end;
 
 function TNavView.SaveLayout: string;
 begin
-  { 주의: JSON 은 이 유닛이 이미 쓰는 System.JsonDataObjects 으로 다룬다 — System.JSON 을 함께 uses 하면
+  { 주의: JSON 은 이 유닛이 이미 쓰는 System.Json 으로 다룬다 — System.JSON 을 함께 uses 하면
     TJsonObject 라는 <b>같은 이름</b>이 둘이 되어 나중에 적은 쪽이 앞의 것을 가린다. }
   var LRoot := TJsonObject.Create;
   try

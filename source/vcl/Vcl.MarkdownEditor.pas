@@ -3,7 +3,7 @@
 {******************************************************************************
   TMarkdownEditor — 편집 중 마크업이 보이지 않는 마크다운 WYSIWYG 편집기.
   내부에 TWebView 를 호스팅해 TipTap(ProseMirror) 기반 웹 번들(Vcl.MarkdownEditor.res 의
-  MDEDITOR_BUNDLE)을 띄운다. 델파이 ↔ JS 는 한 줄 JSON(design §8) — System.JsonDataObjects 으로 만들고 읽는다.
+  MDEDITOR_BUNDLE)을 띄운다. 델파이 ↔ JS 는 한 줄 JSON(design §8) — System.Json 으로 만들고 읽는다.
 ******************************************************************************}
 
 interface
@@ -347,7 +347,7 @@ type
     /// <param name="AWhat">로그에 남길 메시지 설명(예: <c>changed(본문 길이=12)</c>).</param>
     /// <remarks>주의: 필드 자체가 <b>없으면</b> 낡은 번들로 보고 <b>받아들인다</b> —
     ///   <see cref="HandleWebMessage"/> 의 설명 참조. <c>TJsonObject</c> 를 인자로 받지 않고
-    ///   값으로 푸는 것은 <c>System.JsonDataObjects</c> 을 <c>interface</c> 의 <c>uses</c> 로 끌어올리지
+    ///   값으로 푸는 것은 <c>System.Json</c> 을 <c>interface</c> 의 <c>uses</c> 로 끌어올리지
     ///   않기 위해서다.</remarks>
     function  IsCurrentDoc(AHasToken: Boolean; AToken: Integer; const AWhat: string): Boolean;
     /// <summary>BundleDir 우선, 없으면 리소스 zip 을 서빙하고 같은 URL 로 탐색한다(설계 §7).</summary>
@@ -1338,7 +1338,7 @@ uses
   Winapi.Windows,
   Vcl.Clipbrd,
   Vcl.WinControls,
-  System.JsonDataObjects,
+  System.Json,
   System.JsonHelpers,
   System.Log,
   Vcl.Style,
@@ -2204,7 +2204,7 @@ begin
       { 주의: <b>지금 보고 있는 자리</b> — 소비자가 소스 화면으로 돌아갈 때 그 자리를 잇는 데 쓴다.
         페이지가 <b>스크롤할 때마다</b> 민다(까닭은 <see cref="ActiveHeadingText"/>).
         주의: <c>PathObj</c> 로 꺼낸다: <c>O['heading']</c> 은 없으면 <b>만들어 붙이므로</b>
-        「없음」이 「빈 객체」가 되어 오류 처리가 사라진다(System.JsonDataObjects 의 함정).
+        「없음」이 「빈 객체」가 되어 오류 처리가 사라진다(System.Json 의 함정).
         주의: 없으면 비운다 — 첫 제목보다 위를 보고 있다는 뜻이고, 옛 값을 남기면 그 자리로
         잘못 옮긴다. 그때는 비율만 남는다. }
       var LHead := LObj.PathObj('heading');
@@ -3013,7 +3013,7 @@ begin
   try
     LMsg.S['type'] := 'scrollTo';
 
-    { 주의: <c>O['heading']</c> 는 <b>없으면 만들어 붙인다</b> — 제목이 있을 때만 만진다(System.JsonDataObjects 함정). }
+    { 주의: <c>O['heading']</c> 는 <b>없으면 만들어 붙인다</b> — 제목이 있을 때만 만진다(System.Json 함정). }
     if AHeadingText <> '' then
     begin
       var LHead := LMsg.O['heading'];
@@ -3056,7 +3056,7 @@ begin
     { 주의: 코드 블록 구문 색 — <b>준 것만</b> 싣는다(published 의 SyntaxKeywordColor 설명 참조).
       하나도 주지 않았으면 <c>syntax</c> 자체를 만들지 않아 페이지가 제 기본값을 그대로 쓴다.
       주의: <c>O['syntax']</c> 는 읽기처럼 보이지만 <b>없으면 만들어 붙인다</b> — 그래서 넣을
-      것이 있을 때만 만진다(System.JsonDataObjects 의 함정). }
+      것이 있을 때만 만진다(System.Json 의 함정). }
     if HasSyntaxColors then
     begin
       var LSyn := LMsg.O['syntax'];

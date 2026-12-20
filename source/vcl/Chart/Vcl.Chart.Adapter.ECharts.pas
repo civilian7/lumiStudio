@@ -10,7 +10,7 @@ interface
 
 {$REGION 'uses'}
 uses
-  System.JsonDataObjects,
+  System.Json,
   Vcl.Chart.Core.Figure;
 {$ENDREGION}
 
@@ -2130,7 +2130,7 @@ begin
     begin
       var LFeat := JObjOrNil(LTbObj, 'feature');
       var LTools: TArray<string> := nil;
-      { 주의: System.JsonDataObjects 의 객체 열거는 <b>이름 색인</b>이다 — TJSONPair 열거자가 없다. }
+      { 주의: System.Json 의 객체 열거는 <b>이름 색인</b>이다 — TJSONPair 열거자가 없다. }
       for var K := 0 to LFeat.Count - 1 do
       begin
         LTools := LTools + [LFeat.Names[K]];

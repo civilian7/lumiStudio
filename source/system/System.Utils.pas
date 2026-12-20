@@ -10,7 +10,7 @@ uses
   System.SysUtils,
   System.Classes,
   Winapi.Windows,
-  System.JsonDataObjects;
+  System.Json;
 {$ENDREGION}
 
 resourcestring

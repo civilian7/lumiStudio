@@ -88,7 +88,7 @@ implementation
 {$REGION 'uses'}
 uses
   System.IOUtils, System.UITypes, System.Math, System.StrUtils, Win32.UI.Shell, Vcl.Clipbrd, Vcl.IdeServices, Vcl.Memo, Vcl.Buttons, System.Lang, IdeShell,
-  System.Win.Registry, Vcl.Bevel, Vcl.Labels, Vcl.ListBox, System.JsonDataObjects, IdeSplash, IdeStrings, IdeMenus;
+  System.Win.Registry, Vcl.Bevel, Vcl.Labels, Vcl.ListBox, System.Json, IdeSplash, IdeStrings, IdeMenus;
 {$ENDREGION}
 
 type

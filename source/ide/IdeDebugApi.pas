@@ -28,7 +28,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.Math, System.DateUtils, System.JsonDataObjects, Vcl.Commands, System.Lang, IdeTypes, IdeStrings, IdeMenus,
+  System.Math, System.DateUtils, System.Json, Vcl.Commands, System.Lang, IdeTypes, IdeStrings, IdeMenus,
   IdeDebugger, IdeShell;
 {$ENDREGION}
 

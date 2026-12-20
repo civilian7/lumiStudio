@@ -5,7 +5,7 @@ interface
 
 uses
   System.SysUtils,
-  System.JsonDataObjects,
+  System.Json,
   System.JsonHelpers;
 {$ENDREGION}
 
@@ -23,7 +23,7 @@ implementation
 // ---------------------------------------------------------------------------
 // Monarch 의 문자열 배열 키(keywords/typeKeywords/operators 등) 하나를
 // TTextEditor KeyList 항목으로 변환해 AList 에 덧붙인다. 키가 없거나 빈 배열이면 아무것도 안 한다.
-//   주의: 만들어 돌려주지 않고 받는 배열에 쓴다 — System.JsonDataObjects 은 부모가 자식을 소유하므로
+//   주의: 만들어 돌려주지 않고 받는 배열에 쓴다 — System.Json 은 부모가 자식을 소유하므로
 //     따로 만들어 붙이면 소유가 둘로 갈린다.
 procedure AddWordEntry(const AMonarch: TJsonObject; const AList: TJsonArray;
   const AKey, AType, AElement: string);
@@ -76,7 +76,7 @@ begin
   end;
 
   try
-    { 주의: 위에서 아래로 만든다 — System.JsonDataObjects 은 O[]/A[] 를 부르면 부모가 자식을 만들어 소유하므로,
+    { 주의: 위에서 아래로 만든다 — System.Json 은 O[]/A[] 를 부르면 부모가 자식을 만들어 소유하므로,
       따로 만들어 붙이던 순서가 뒤집힌다. 덕분에 실패 경로에서 풀 것이 루트 하나다. }
     var LRoot := TJsonObject.Create;
     try

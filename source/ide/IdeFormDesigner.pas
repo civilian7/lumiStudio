@@ -276,7 +276,7 @@ implementation
 {$REGION 'uses'}
 uses
   System.IOUtils, System.StrUtils, System.UITypes, System.TypInfo, System.Async, Vcl.Styles, Vcl.Base.ExtCtrls, Vcl.IdeServices, Vcl.Buttons, System.Lang,
-  Vcl.Commands, Vcl.ComboBox, System.RegularExpressions, System.JsonDataObjects, IdeShell, IdeStrings,
+  Vcl.Commands, Vcl.ComboBox, System.RegularExpressions, System.Json, IdeShell, IdeStrings,
   IdeMenus, IdeDesignApi, IdeFormSearch, Vcl.Controls, Vcl.BarBase;
 {$ENDREGION}
 

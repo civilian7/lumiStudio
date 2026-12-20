@@ -111,7 +111,7 @@ uses
   Winapi.D2D1,
   Vcl.Direct2D,   { TD2DCanvas.DWriteFactory — 글자 폭을 그리기와 같은 DirectWrite 로 잰다 }
   System.DllLoader,
-  System.JsonDataObjects,
+  System.Json,
   System.Lang;
 {$ENDREGION}
 

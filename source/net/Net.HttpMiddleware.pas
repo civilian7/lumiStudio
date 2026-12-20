@@ -35,7 +35,7 @@ uses
   System.Hash.Crypto,
   System.Hash.IO,
   System.Diagnostics,
-  System.JsonDataObjects,
+  System.Json,
   System.JsonHelpers,
   System.Generics.Collections,
 
@@ -1804,7 +1804,7 @@ begin
   LStr := GetBodyString(ARequest);
   if (LStr = '') then Exit(False);
 
-  { 주의: System.JsonDataObjects 은 파싱 실패에 예외를 던진다 — 요청 본문이라 깨진 것이 정상 경로다. }
+  { 주의: System.Json 은 파싱 실패에 예외를 던진다 — 요청 본문이라 깨진 것이 정상 경로다. }
   try
     AJson := TJsonBaseObject.Parse(LStr);
   except

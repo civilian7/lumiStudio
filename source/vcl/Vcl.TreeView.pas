@@ -1181,7 +1181,7 @@ implementation
 uses
   System.Math,
   System.IOUtils,
-  System.JsonDataObjects,     // JSON 저장/불러오기 — vendored JsonDataObjects 래퍼
+  System.Json,     // JSON 저장/불러오기 — vendored JsonDataObjects 래퍼
   System.Lang,     // SLangDef — 헤더 버튼 힌트
   Vcl.Style,
   Vcl.UIAutomation,   { UIA_SelectionItem_ElementSelectedEventId }
@@ -3233,7 +3233,7 @@ procedure TCustomTreeView.LoadFromJson(const AJson: string);
 var
   LValue: TJsonBaseObject;
 begin
-  // System.JsonDataObjects 은 파싱 실패 시 EJsonException 을 던진다 — 트리 도메인 예외로 감싼다.
+  // System.Json 은 파싱 실패 시 EJsonException 을 던진다 — 트리 도메인 예외로 감싼다.
   try
     LValue := TJsonBaseObject.Parse(AJson);
   except

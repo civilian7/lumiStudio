@@ -249,7 +249,7 @@ uses
   System.Math,
   System.StrUtils,
   Vcl.GridChangeTracker,
-  System.JsonDataObjects,
+  System.Json,
   System.Lang,
   System.Log;
 {$ENDREGION}

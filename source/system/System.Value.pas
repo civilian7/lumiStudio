@@ -10,7 +10,7 @@ uses
   System.TypInfo,
   System.Generics.Collections,
   System.DictionaryExt,
-  System.JsonDataObjects;
+  System.Json;
 {$ENDREGION}
 
 type

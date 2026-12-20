@@ -7,7 +7,7 @@ program CommandsApp;
 {$APPTYPE CONSOLE}
 
 uses
-  SysUtils, Variants, System.JsonDataObjects, Vcl.Commands;
+  SysUtils, Variants, System.Json, Vcl.Commands;
 
 var
   Failed, Changes: Integer;

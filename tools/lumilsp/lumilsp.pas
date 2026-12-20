@@ -14,7 +14,7 @@ program lumilsp;
 {$R lumilsp.res}
 
 uses
-  Windows, SysUtils, Classes, System.JsonDataObjects, LumiUses, LumiRun, LumiProjectFile;
+  Windows, SysUtils, Classes, System.Json, LumiUses, LumiRun, LumiProjectFile;
 
 var
   StdIn, StdOut: THandleStream;

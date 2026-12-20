@@ -117,7 +117,7 @@ uses
   System.Math,
   Winapi.Windows,
   Winapi.WinSpool,   { PrintWindow }
-  System.JsonDataObjects,
+  System.Json,
   System.JsonHelpers,
   Vcl.Themes,
   Vcl.Color;

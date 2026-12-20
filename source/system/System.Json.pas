@@ -22,118 +22,30 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 *****************************************************************************)
 
-  {$mode DelphiUnicode}
+unit System.Json;
 
-unit System.JsonDataObjects;
+{ JSON documents: TJsonObject and TJsonArray, reading and writing UTF-8 and UTF-16 text, files and
+  streams, JSON paths, Variant and RTTI conversion.
 
-{--------------------------------------------------------------------------------------------------}
-{ Detect Compiler/RTL features                                                                     }
-{--------------------------------------------------------------------------------------------------}
-  {$DEFINE SUPPORTS_UTF8STRING}
-
-{--------------------------------------------------------------------------------------------------}
-{ Optional features                                                                                }
-{--------------------------------------------------------------------------------------------------}
-
-{$IFDEF SUPPORTS_UTF8STRING}
-  // Enables internal UTF8 values for values set via UTF8[], ValueUTF8 or loaded by the UTF8-Parser.
-  // Alle keys remain UnicodeStrings. The UTF8 values will automatically by converted to
-  // UnicodeStrings if accessed by anything other than UTF8[] or ValueUTF8. The internal UTF8 value
-  // is then replaced by the UnicodeString. The JSON-Writer (UTF8 and UTF16) also converts all
-  // internal UTF8 values to UnicodeString.
-  // So this only helps to save memory if the JSON is loaded, accessed via UTF8[] or ValueUTF8 and
-  // never written.
-  {.$DEFINE USE_UTF8STRING_VALUES}
-{$ENDIF SUPPORTS_UTF8STRING}
-
-// If defined, then a number value that would be read as a float because it doesn't fit into an
-// Int64 or UInt64, will be stored as text and converted to the target datatype on every access.
-// This keeps the number intact, but increases memory usage und decreases the performance.
-{.$DEFINE KEEP_BIGDECIMAL_PRECISION}
-
-// Sanity checks all array index accesses and raises an EListError exception.
-{$DEFINE CHECK_ARRAY_INDEX}
-
-// If defined the JSON parser is more strict to what is allowed and what not.
-{$DEFINE STRICT_JSON_PARSER}
-
-// JSON allows the slash to be escaped. This is only necessary if you plan to put the JSON string
-// into a <script>-Tag because then "</" can't be used and must be escaped to "<\/". This switch
-// enables the special handling for "</" but makes the parser slightly slower.
-{.$DEFINE ESCAPE_SLASH_AFTER_LESSTHAN}
-
-// When parsing a JSON string the property names are interned to reduce the memory foot print. This
-// slightly slows down the parser but saves a lot of memory if the JSON string contains repeating
-// pair names. The interning uses a hashset to store the strings.
-{$DEFINE USE_STRINGINTERN_FOR_NAMES}
-
-// Use an optimized NewInstance implementation. It skips the initialization of the interface table.
-// and seals the TJsonArray and TJsonObject classes because it isn't safe to derive from them.
-{$DEFINE USE_FAST_NEWINSTANCE}
-
-// Optimizes the following pattern:
-//   O['Name'][MyPropStr]
-//   O['Name']['MyProp'].
-// where the second O['Name'] is handled very fast by caching the pointer to the 'Name' string literal.
-{$DEFINE USE_LAST_NAME_STRING_LITERAL_CACHE}
-
-// When parsing the JSON string, the UStrAsg calls are skipped for internal strings what eliminates
-// the CPU locks for those string assignments.
-{$DEFINE USE_FAST_STRASG_FOR_INTERNAL_STRINGS}
-
-
-{$IFDEF MSWINDOWS}
-  // When adding JSON object properties with string literals, the string literals are stored directly
-  // in the "Name" field instead of using UStrAsg what creates a new heap string. This improves the
-  // performance because no string is copied and it slighly reduces the memory usage.
-  // The string literals are only used if they are in the main instance or the DLL that contains the
-  // JsonDataObjects unit. Other string literals are copied using UStrAsg because unloading the DLL
-  // that holds them would cause access violations.
-  // This has no effect when parsing JSON strings because then there are no string literals.
-  {$DEFINE USE_NAME_STRING_LITERAL}
-
-  // Reading a large file >64 MB from a network drive in Windows 2003 Server or older can lead to
-  // an INSUFFICIENT RESOURCES error. By enabling this switch, large files are read in 20 MB blocks.
-  {$DEFINE WORKAROUND_NETWORK_FILE_INSUFFICIENT_RESOURCES}
-
-  // If defined, the TzSpecificLocalTimeToSystemTime is imported with GetProcAddress and if it is
-  // not available (Windows 2000) an alternative implementation is used.
-  {$DEFINE SUPPORT_WINDOWS2000}
-
-{$ENDIF MSWINDOWS}
-
-  // Not supported features in FPC
-  {$UNDEF USE_NAME_STRING_LITERAL}
+  From Andreas Hausladen's JsonDataObjects (MIT, above), cut down to this platform: Win64 and one
+  compiler. The upstream options are fixed - a strict parser, interned property names, checked array
+  indexes, the fast NewInstance, the cached name literal, no internal UTF-8 values, numbers that do
+  not fit Int64/UInt64 read as Double - and the code for the other choices is gone. }
 
 interface
 
+{$REGION 'uses'}
 uses
-  {$IFDEF HAS_UNIT_SCOPE}
-  System.SysUtils, System.Classes;
-  {$ELSE}
-  SysUtils, Classes;
-  {$ENDIF HAS_UNIT_SCOPE}
-
-// 주의: 업스트림(JsonDataObjects)에서 들여오며 유닛을 System.JsonDataObjects 으로 개명했는데, 여기 있던
-//   `{$HPPEMIT '#pragma link "Jsondataobjects"'}` 는 <b>옛 이름 그대로 남아 있었다</b>.
-//   델파이는 HPPEMIT 을 .hpp 생성에만 쓰므로 영영 모르고, C++ 로 링크할 때가 되어서야
-//   `ld.lld: Could not locate the file 'Jsondataobjects.o'` 로 드러난다(실측).
-//   이 유닛은 FBCore 에 담겨 .bpi/.lib 로 링크되므로 수동 link 지시가 필요 없다 — 지웠다.
+  System.SysUtils,
+  System.Classes;
+{$ENDREGION}
 
 type
   TJsonBaseObject = class;
   TJsonObject = class;
   TJsonArray = class;
 
-  {$IFDEF NEXTGEN}
-  // Mobile compilers have PAnsiChar but it is hidden and then published under a new name. This alias
-  // allows us to remove some IFDEFs.
-  PAnsiChar = MarshaledAString;
-  {$ENDIF NEXTGEN}
-
-  {$IF not declared(PFormatSettings)}
   PFormatSettings = ^TFormatSettings;
-  {$IFEND}
 
   EJsonException = class(Exception);
   EJsonCastException = class(EJsonException);
@@ -271,12 +183,6 @@ type
   TJsonDataType = (
     jdtNone, jdtString, jdtInt, jdtLong, jdtULong, jdtFloat, jdtDateTime, jdtUtcDateTime, jdtBool,
     jdtArray, jdtObject
-    {$IFDEF KEEP_BIGDECIMAL_PRECISION}
-    , jdtBigDecimal // used only internally Types[] returns it as jdtFloat
-    {$ENDIF KEEP_BIGDECIMAL_PRECISION}
-    {$IFDEF USE_UTF8STRING_VALUES}
-    , jdtUTF8String // used only internally Types[] returns it as jdtString
-    {$ENDIF USE_UTF8STRING_VALUES}
   );
 
   TJsonRootDataType = (jrdtInvalid, jrdtObject, jrdtArray, jrdtPrimitiveValue);
@@ -288,10 +194,7 @@ type
     TJsonDataValueRec = record
       case TJsonDataType of
         jdtNone: (P: PChar);     // helps when debugging
-        {$IFDEF USE_UTF8STRING_VALUES}
-        jdtUTF8String: (UTF8: PAnsiChar); // only for debugging, "S: Pointer" is used in the code
-        {$ENDIF USE_UTF8STRING_VALUES}
-        jdtString{$IFDEF KEEP_BIGDECIMAL_PRECISION}, jdtBigDecimal{$ENDIF}:
+        jdtString:
           (S: Pointer); // We manage the string ourself. Delphi doesn't allow "string" in a
                         // variant record and if we have no string, we don't need to clean
                         // it up, anyway.
@@ -308,9 +211,7 @@ type
     FValue: TJsonDataValueRec;
     FTyp: TJsonDataType;
     function GetValue: string;
-    {$IFDEF SUPPORTS_UTF8STRING}
     function GetValueUTF8: UTF8String;
-    {$ENDIF SUPPORTS_UTF8STRING}
     function GetIntValue: Integer;
     function GetLongValue: Int64;
     function GetULongValue: UInt64;
@@ -323,12 +224,7 @@ type
     function GetVariantValue: Variant;
 
     procedure SetValue(const AValue: string);
-    {$IFDEF SUPPORTS_UTF8STRING}
     procedure SetValueUTF8(const AValue: UTF8String);
-    {$ENDIF SUPPORTS_UTF8STRING}
-    {$IFDEF KEEP_BIGDECIMAL_PRECISION}
-    procedure SetBigDecimalValue(const AValue: string);
-    {$ENDIF KEEP_BIGDECIMAL_PRECISION}
     procedure SetIntValue(const AValue: Integer);
     procedure SetLongValue(const AValue: Int64);
     procedure SetULongValue(const AValue: UInt64);
@@ -345,14 +241,6 @@ type
     procedure InternToJSON(var Writer: TJsonOutputWriter);
     procedure InternSetValue(const AValue: string); // skips the call to Clear()
     procedure InternSetValueTransfer(var AValue: string); // skips the call to Clear() and transfers the string without going through UStrAsg+UStrClr
-    {$IFDEF KEEP_BIGDECIMAL_PRECISION}
-    procedure InternSetValueTransferBigDecimal(var AValue: string); // skips the call to Clear() and transfers the string without going through UStrAsg+UStrClr
-    {$ENDIF KEEP_BIGDECIMAL_PRECISION}
-    {$IFDEF USE_UTF8STRING_VALUES}
-    procedure InternSetValueUTF8(const AValue: UTF8String); // skips the call to Clear()
-    procedure InternSetValueUTF8Transfer(P: PAnsiChar; Len: Integer); // skips the call to Clear() and transfers the string without going through UStrAsg+UStrClr
-    procedure ConvertUTF8ToStringType;
-    {$ENDIF USE_UTF8STRING_VALUES}
     procedure InternSetArrayValue(const AValue: TJsonArray); // skips the call to Clear()
     procedure InternSetObjectValue(const AValue: TJsonObject); // skips the call to Clear()
     procedure Clear;
@@ -363,9 +251,7 @@ type
 
     property Typ: TJsonDataType read GetTyp;
     property Value: string read GetValue write SetValue;
-    {$IFDEF SUPPORTS_UTF8STRING}
     property ValueUTF8: UTF8String read GetValueUTF8 write SetValueUTF8;
-    {$ENDIF SUPPORTS_UTF8STRING}
     property IntValue: Integer read GetIntValue write SetIntValue;
     property LongValue: Int64 read GetLongValue write SetLongValue;
     property ULongValue: UInt64 read GetULongValue write SetULongValue;
@@ -382,12 +268,10 @@ type
   // slightly slower than using the direct indexed properties.
   TJsonDataValueHelper = record
   private type
-     TInternSkipClearType = (iscNone, IValue, iscObj{$IFDEF USE_UTF8STRING_VALUES}, iscValueUTF8{$ENDIF});
+     TInternSkipClearType = (iscNone, IValue, iscObj);
   private
     function GetValue: string; inline;
-    {$IFDEF SUPPORTS_UTF8STRING}
     function GetValueUTF8: UTF8String; inline;
-    {$ENDIF SUPPORTS_UTF8STRING}
     function GetIntValue: Integer; inline;
     function GetLongValue: Int64; inline;
     function GetULongValue: UInt64; //inline;  no implicit operator due to conflict with Int64
@@ -400,9 +284,7 @@ type
     function GetVariantValue: Variant; inline;
 
     procedure SetValue(const Value: string);
-    {$IFDEF SUPPORTS_UTF8STRING}
     procedure SetValueUTF8(const Value: UTF8String);
-    {$ENDIF SUPPORTS_UTF8STRING}
     procedure SetIntValue(const Value: Integer);
     procedure SetLongValue(const Value: Int64);
     procedure SetULongValue(const Value: UInt64);
@@ -418,9 +300,7 @@ type
     function GetArrayCount: Integer; inline;
 
     function GetObjectString(const Name: string): string; inline;
-    {$IFDEF SUPPORTS_UTF8STRING}
     function GetObjectUTF8String(const Name: string): UTF8String; inline;
-    {$ENDIF SUPPORTS_UTF8STRING}
     function GetObjectInt(const Name: string): Integer; inline;
     function GetObjectLong(const Name: string): Int64; inline;
     function GetObjectULong(const Name: string): UInt64; inline;
@@ -432,9 +312,7 @@ type
     function GetObj(const Name: string): TJsonDataValueHelper; inline; // work around C++Builder Windows.h::GetObject macro
     function GetObjectVariant(const Name: string): Variant; inline;
     procedure SetObjectString(const Name, Value: string); inline;
-    {$IFDEF SUPPORTS_UTF8STRING}
     procedure SetObjectUTF8String(const Name: string; const Value: UTF8String); inline;
-    {$ENDIF SUPPORTS_UTF8STRING}
     procedure SetObjectInt(const Name: string; const Value: Integer); inline;
     procedure SetObjectLong(const Name: string; const Value: Int64); inline;
     procedure SetObjectULong(const Name: string; const Value: UInt64); inline;
@@ -452,17 +330,12 @@ type
     function GetTyp: TJsonDataType;
     procedure ResolveName;
     procedure InternClear(SkipClear: TInternSkipClearType);
-    {$IFDEF USE_UTF8STRING_VALUES}
-    procedure ConvertUTF8ToStringType;
-    {$ENDIF USE_UTF8STRING_VALUES}
     class procedure SetInternValue(Item: PJsonDataValue; const Value: TJsonDataValueHelper); static;
   public
     class operator Implicit(const Value: string): TJsonDataValueHelper; overload;
     class operator Implicit(const Value: TJsonDataValueHelper): string; overload;
-    {$IFDEF SUPPORTS_UTF8STRING}
     class operator Implicit(const Value: UTF8String): TJsonDataValueHelper; overload;
     class operator Implicit(const Value: TJsonDataValueHelper): UTF8String; overload;
-    {$ENDIF SUPPORTS_UTF8STRING}
     class operator Implicit(const Value: Integer): TJsonDataValueHelper; overload;
     class operator Implicit(const Value: TJsonDataValueHelper): Integer; overload;
     class operator Implicit(const Value: Int64): TJsonDataValueHelper; overload;
@@ -487,9 +360,7 @@ type
 
     property Typ: TJsonDataType read GetTyp;
     property Value: string read GetValue write SetValue;
-    {$IFDEF SUPPORTS_UTF8STRING}
     property ValueUTF8: UTF8String read GetValueUTF8 write SetValueUTF8;
-    {$ENDIF SUPPORTS_UTF8STRING}
     property IntValue: Integer read GetIntValue write SetIntValue;
     property LongValue: Int64 read GetLongValue write SetLongValue;
     property ULongValue: UInt64 read GetULongValue write SetULongValue;
@@ -507,9 +378,7 @@ type
     property Items[Index: Integer]: TJsonDataValueHelper read GetArrayItem;
 
     property S[const Name: string]: string read GetObjectString write SetObjectString;        // returns '' if property doesn't exist, auto type-cast except for array/object
-    {$IFDEF SUPPORTS_UTF8STRING}
     property UTF8[const Name: string]: UTF8String read GetObjectUTF8String write SetObjectUTF8String; // returns '' if property doesn't exist, auto type-cast except for array/object
-    {$ENDIF SUPPORTS_UTF8STRING}
     property I[const Name: string]: Integer read GetObjectInt write SetObjectInt;             // returns 0 if property doesn't exist, auto type-cast except for array/object
     property L[const Name: string]: Int64 read GetObjectLong write SetObjectLong;             // returns 0 if property doesn't exist, auto type-cast except for array/object
     property U[const Name: string]: UInt64 read GetObjectULong write SetObjectULong;          // returns 0 if property doesn't exist, auto type-cast except for array/object
@@ -530,12 +399,6 @@ type
       FName: string;
       FNameResolver: TJsonObject;
       FValue: string; // must be managed by Delphi otherwise we have a memory leak
-      {$IFDEF USE_UTF8STRING_VALUES}
-      FValueUTF8: UTF8String; // must be managed by Delphi otherwise we have a memory leak
-      {$ENDIF USE_UTF8STRING_VALUES}
-      {$IFDEF AUTOREFCOUNT}
-      FObj: TJsonBaseObject;
-      {$ENDIF AUTOREFCOUNT}
       case FTyp: TJsonDataType of
         jdtInt: (FIntValue: Integer);
         jdtLong: (FLongValue: Int64);
@@ -543,11 +406,9 @@ type
         jdtFloat: (FFloatValue: Double);
         jdtDateTime, jdtUtcDateTime: (FDateTimeValue: TDateTime);
         jdtBool: (FBoolValue: Boolean);
-        {$IFNDEF AUTOREFCOUNT}
         jdtObject: (FObj: TJsonBaseObject); // used for both Array and Object
         //jdtArray: (FArrayValue: TJsonArray);
         //jdtObject: (FObjectValue: TJsonObject);
-        {$ENDIF AUTOREFCOUNT}
     end;
   end;
 
@@ -562,34 +423,20 @@ type
     class procedure UtcDateTimeToJSONStr(const AppendMethod: TWriterAppendMethod; const Value: TDateTime); static;
     class procedure InternInitAndAssignItem(Dest, Source: PJsonDataValue); static;
 
-    {$IFDEF USE_FAST_AUTOREFCOUNT}
-    function ARCObjRelease: Integer; inline;
-    function ARCObjAddRef: Integer; inline;
-    {$ENDIF USE_FAST_AUTOREFCOUNT}
   protected
     procedure InternToJSON(var Writer: TJsonOutputWriter); virtual; abstract;
   public
     const DataTypeNames: array[TJsonDataType] of string = (
       'null', 'String', 'Integer', 'Long', 'ULong', 'Float', 'DateTime', 'UTC-DateTime', 'Bool', 'Array', 'Object'
-      {$IFDEF KEEP_BIGDECIMAL_PRECISION}
-      , 'BigDecimal'
-      {$ENDIF KEEP_BIGDECIMAL_PRECISION}
-      {$IFDEF USE_UTF8STRING_VALUES}
-      , 'UTF8-String'
-      {$ENDIF USE_UTF8STRING_VALUES}
     );
 
-    {$IFDEF USE_FAST_NEWINSTANCE}
-    class function NewInstance: TObject {$IFDEF AUTOREFCOUNT} unsafe {$ENDIF}; override;
-    {$ENDIF USE_FAST_NEWINSTANCE}
+    class function NewInstance: TObject ; override;
 
     // ParseXxx returns nil if the JSON string is empty or consists only of white chars.
     // If the JSON string starts with a "[" then the returned object is a TJsonArray otherwise
     // it is a TJsonObject.
     class function ParseUtf8(S: PAnsiChar; Len: Integer = -1; AProgress: PJsonReaderProgressRec = nil): TJsonBaseObject; overload; static; inline;
-    {$IFDEF SUPPORTS_UTF8STRING}
     class function ParseUtf8(const S: UTF8String; AProgress: PJsonReaderProgressRec = nil): TJsonBaseObject; overload; static; inline;
-    {$ENDIF SUPPORTS_UTF8STRING}
     class function ParseUtf8Bytes(S: PByte; Len: Integer = -1; AProgress: PJsonReaderProgressRec = nil): TJsonBaseObject; static;
     class function Parse(S: PWideChar; Len: Integer = -1; AProgress: PJsonReaderProgressRec = nil): TJsonBaseObject; overload; static;
     class function Parse(const S: string; AProgress: PJsonReaderProgressRec = nil): TJsonBaseObject; overload; static; inline;
@@ -609,9 +456,7 @@ type
 
     // FromXxxJSON() raises an EJsonParserException if you try to parse an array JSON string into a
     // TJsonObject or a object JSON string into a TJsonArray.
-    {$IFDEF SUPPORTS_UTF8STRING}
     procedure FromUtf8JSON(const S: UTF8String; AProgress: PJsonReaderProgressRec = nil); overload; inline;
-    {$ENDIF SUPPORTS_UTF8STRING}
     procedure FromUtf8JSON(S: PAnsiChar; Len: Integer = -1; AProgress: PJsonReaderProgressRec = nil); overload; inline;
     procedure FromUtf8JSON(S: PByte; Len: Integer = -1; AProgress: PJsonReaderProgressRec = nil); overload;
     procedure FromJSON(const S: UnicodeString; AProgress: PJsonReaderProgressRec = nil); overload;
@@ -619,10 +464,8 @@ type
 
     function ToJSON(Compact: Boolean = True): string; overload; inline;
     function ToJSON(const Config: TJsonSerializationConfig; Compact: Boolean = True): string; overload;
-    {$IFDEF SUPPORTS_UTF8STRING}
     function ToUtf8JSON(Compact: Boolean = True): UTF8String; overload; inline;
     function ToUtf8JSON(const Config: TJsonSerializationConfig; Compact: Boolean = True): UTF8String; overload;
-    {$ENDIF SUPPORTS_UTF8STRING}
     procedure ToUtf8JSON(var Bytes: TBytes; Compact: Boolean = True); overload; inline;
     procedure ToUtf8JSON(var Bytes: TBytes; const Config: TJsonSerializationConfig; Compact: Boolean = True); overload;
     // ToString() returns a compact JSON string
@@ -670,20 +513,14 @@ type
   end;
 
   // TJsonArray holds a JSON array and manages the array elements.
-  TJsonArray = class {$IFDEF USE_FAST_NEWINSTANCE}sealed{$ENDIF}(TJsonBaseObject)
+  TJsonArray = class sealed(TJsonBaseObject)
   private
     FItems: PJsonDataValueArray;
     FCapacity: Integer;
     FCount: Integer;
 
-    {$IFDEF KEEP_BIGDECIMAL_PRECISION}
-    //procedure AddBigDecimal(const AValue: string);
-    {$ENDIF KEEP_BIGDECIMAL_PRECISION}
-
     function GetString(Index: Integer): string; inline;
-    {$IFDEF SUPPORTS_UTF8STRING}
     function GetUTF8String(Index: Integer): UTF8String; inline;
-    {$ENDIF SUPPORTS_UTF8STRING}
     function GetInt(Index: Integer): Integer; inline;
     function GetLong(Index: Integer): Int64; inline;
     function GetULong(Index: Integer): UInt64; inline;
@@ -696,9 +533,7 @@ type
     function GetVariant(Index: Integer): Variant; inline;
 
     procedure SetString(Index: Integer; const Value: string); inline;
-    {$IFDEF SUPPORTS_UTF8STRING}
     procedure SetUTF8String(Index: Integer; const Value: UTF8String); inline;
-    {$ENDIF SUPPORTS_UTF8STRING}
     procedure SetInt(Index: Integer; const Value: Integer); inline;
     procedure SetLong(Index: Integer; const Value: Int64); inline;
     procedure SetULong(Index: Integer; const Value: UInt64); inline;
@@ -718,7 +553,6 @@ type
     procedure SetValue(Index: Integer; const Value: TJsonDataValueHelper);
     function AddItem: PJsonDataValue;
     function InsertItem(Index: Integer): PJsonDataValue;
-
 
     procedure Grow;
     procedure InternApplyCapacity; inline;
@@ -748,10 +582,8 @@ type
     function GetDataType: TJsonRootDataType; override;
 
     procedure Add(const AValue: string); overload;
-    {$IFDEF SUPPORTS_UTF8STRING}
     procedure Add(const AValue: UTF8String); overload;
     procedure AddUtf8(const AValue: PAnsiChar; ALen: Integer);
-    {$ENDIF SUPPORTS_UTF8STRING}
     procedure Add(const AValue: Integer); overload;
     procedure Add(const AValue: Int64); overload;
     procedure Add(const AValue: UInt64); overload;
@@ -767,9 +599,7 @@ type
     procedure AddObject(const Value: TJsonObject); overload; inline; // makes it easier to add "null"
 
     procedure Insert(Index: Integer; const AValue: string); overload;
-    {$IFDEF SUPPORTS_UTF8STRING}
     procedure Insert(Index: Integer; const AValue: UTF8String); overload;
-    {$ENDIF SUPPORTS_UTF8STRING}
     procedure Insert(Index: Integer; const AValue: Integer); overload;
     procedure Insert(Index: Integer; const AValue: Int64); overload;
     procedure Insert(Index: Integer; const AValue: UInt64); overload;
@@ -793,9 +623,7 @@ type
 
     // Short names
     property S[Index: Integer]: string read GetString write SetString;
-    {$IFDEF SUPPORTS_UTF8STRING}
     property UTF8[Index: Integer]: UTF8String read GetUTF8String write SetUTF8String;
-    {$ENDIF SUPPORTS_UTF8STRING}
     property I[Index: Integer]: Integer read GetInt write SetInt;
     property L[Index: Integer]: Int64 read GetLong write SetLong;
     property U[Index: Integer]: UInt64 read GetULong write SetULong;
@@ -830,7 +658,7 @@ type
   end;
 
   // TJsonObject holds a JSON object and manages the JSON object properties
-  TJsonObject = class {$IFDEF USE_FAST_NEWINSTANCE}sealed{$ENDIF}(TJsonBaseObject)
+  TJsonObject = class sealed(TJsonBaseObject)
   private type
     PJsonStringArray = ^TJsonStringArray;
     TJsonStringArray = array[0..MaxInt div SizeOf(string) - 1] of string;
@@ -845,18 +673,14 @@ type
     FFirstUnsortedNameIndex: Integer;
     // FItems·FNames·FSortedNames 는 한 블록 안의 세 구역이다(InternApplyCapacity). 블록이 지금 몇 칸짜리인가.
     FBlockCapacity: Integer;
-    {$IFDEF USE_LAST_NAME_STRING_LITERAL_CACHE}
     FLastValueItem: PJsonDataValue;
     procedure UpdateLastValueItem(const Name: string; Item: PJsonDataValue);
-    {$ENDIF USE_LAST_NAME_STRING_LITERAL_CACHE}
     procedure SortUnsortedNamesLocked;
     function FindItem(const Name: string; var Item: PJsonDataValue): Boolean;
     function RequireItem(const Name: string): PJsonDataValue;
 
     function GetString(const Name: string): string;
-    {$IFDEF SUPPORTS_UTF8STRING}
     function GetUTF8String(const Name: string): UTF8String;
-    {$ENDIF SUPPORTS_UTF8STRING}
     function GetBool(const Name: string): Boolean;
     function GetInt(const Name: string): Integer;
     function GetLong(const Name: string): Int64;
@@ -868,9 +692,7 @@ type
     function GetArray(const Name: string): TJsonArray;
 
     procedure SetString(const Name, Value: string);
-    {$IFDEF SUPPORTS_UTF8STRING}
     procedure SetUTF8String(const Name: string; const Value: UTF8String);
-    {$ENDIF SUPPORTS_UTF8STRING}
     procedure SetBool(const Name: string; const Value: Boolean);
     procedure SetInt(const Name: string; const Value: Integer);
     procedure SetLong(const Name: string; const Value: Int64);
@@ -890,9 +712,6 @@ type
 
     { Used from the reader, never every use them outside the reader, they may crash your strings }
     procedure InternAdd(var AName: string; const AValue: string); overload;
-    {$IFDEF USE_UTF8STRING_VALUES}
-    procedure InternAdd(var AName: string; const AValue: UTF8String); overload;
-    {$ENDIF USE_UTF8STRING_VALUES}
     procedure InternAdd(var AName: string; const AValue: Integer); overload;
     procedure InternAdd(var AName: string; const AValue: Int64); overload;
     //procedure InternAdd(var AName: string; const AValue: UInt64); overload;
@@ -965,9 +784,7 @@ type
 
     // Short names
     property S[const Name: string]: string read GetString write SetString;        // returns '' if property doesn't exist, auto type-cast except for array/object
-    {$IFDEF SUPPORTS_UTF8STRING}
     property UTF8[const Name: string]: UTF8String read GetUTF8String write SetUTF8String; // returns '' if property doesn't exist, auto type-cast except for array/object
-    {$ENDIF SUPPORTS_UTF8STRING}
     property I[const Name: string]: Integer read GetInt write SetInt;             // returns 0 if property doesn't exist, auto type-cast except for array/object
     property L[const Name: string]: Int64 read GetLong write SetLong;             // returns 0 if property doesn't exist, auto type-cast except for array/object
     property U[const Name: string]: UInt64 read GetULong write SetULong;          // returns 0 if property doesn't exist, auto type-cast except for array/object
@@ -1107,7 +924,6 @@ type
     /// </summary>
     function AddElement(Data: PArrayData): PItemData; virtual; abstract;
 
-
     /// <summary>
     /// <c>SetNullValue</c> sets the primitive value to null.
     /// <param name="Data">JSON primitive</param>
@@ -1151,26 +967,6 @@ type
     /// </summary>
     procedure SetBoolValue(Data: PItemData; const Value: Boolean); virtual; abstract;
 
-    {$IFDEF USE_UTF8STRING_VALUES}
-    /// <summary>
-    /// <c>SetUtf8Value</c> sets the primitive value to the UTF8-String. The default implementation converts the
-    /// UTF8-String to string and calls <c>SetStrValue</c>
-    /// <param name="Data">JSON primitive</param>
-    /// <param name="P">Pointer to the first UTF8-Char. The buffer doesn't include a #0.</param>
-    /// <param name="Len">Number of bytes of the UTF8-String.</param>
-    /// </summary>
-    procedure SetUtf8Value(Data: PItemData; P: PAnsiChar; Len: Integer); virtual;
-    {$ENDIF USE_UTF8STRING_VALUES}
-    {$IFDEF KEEP_BIGDECIMAL_PRECISION}
-    /// <summary>
-    /// <c>SetBigDecimalValue</c> sets the primitive value to the the big decimal. The default implementation
-    /// converts the string to a Double and calls <c>SetFloatValue</c>
-    /// <param name="Data">JSON primitive</param>
-    /// <param name="Value">Value. It uses the "var" modifier so that an implementation can
-    /// "steal" the string without copying or incrementing the string reference counter.</param>
-    /// </summary>
-    procedure SetBigDecimalValue(Data: PItemData; var Value: string); virtual;
-    {$ENDIF KEEP_BIGDECIMAL_PRECISION}
   public
     constructor Create(Progress: PJsonReaderProgressRec = nil);
     destructor Destroy; override;
@@ -1185,7 +981,6 @@ type
     /// value of -1, the method counts the UTF8 characters until it finds a #0 in the string.</param>
     /// </summary>
     procedure ParseUtf8(S: PAnsiChar; Len: Integer = -1); overload; inline;
-    {$IFDEF SUPPORTS_UTF8STRING}
     /// <summary>
     /// <c>ParseUtf8</c> parses the given JSON UTF8-String.<br/>
     /// The function calls <c>Cleanup</c> and then one of the <c>CreateRootXxx</c> methods to create the JSON element.
@@ -1194,7 +989,6 @@ type
     /// <param name="S">UTF8-String</param>
     /// </summary>
     procedure ParseUtf8(const S: UTF8String); overload; inline;
-    {$ENDIF SUPPORTS_UTF8STRING}
     /// <summary>
     /// <c>ParseUtf8Bytes</c> parses the given JSON UTF8-String.<br/>
     /// The function calls <c>Cleanup</c> and then one of the <c>CreateRootXxx</c> methods to create the JSON element.
@@ -1270,9 +1064,7 @@ type
     /// <param name="Len">Number of UTF8 characters in the JSON string (excluding a terminating #0). With the default
     /// value of -1, the method counts the UTF8 characters until it finds a #0 in the string.</param>
     /// </summary>
-    {$IFDEF SUPPORTS_UTF8STRING}
     procedure FillFromUtf8JSON(RootData: Pointer; RootDataType: TJsonRootDataType; const S: UTF8String); overload; inline;
-    {$ENDIF SUPPORTS_UTF8STRING}
     procedure FillFromUtf8JSON(RootData: Pointer; RootDataType: TJsonRootDataType; S: PAnsiChar; Len: Integer = -1); overload; inline;
     procedure FillFromUtf8JSON(RootData: Pointer; RootDataType: TJsonRootDataType; S: PByte; Len: Integer = -1); overload;
     procedure FillFromJSON(RootData: Pointer; RootDataType: TJsonRootDataType; const S: UnicodeString); overload;
@@ -1343,7 +1135,6 @@ function IsValidJSONObject(const JSONString: string): Boolean;
 /// </summary>
 function IsValidJSONArray(const JSONString: string): Boolean;
 
-
 { building and reading documents in one call (were the platform's Net.Json over this unit, user 2026-12-07: one JSON unit) }
 function JsonObjectOf(const APairs: array of const): TJsonObject;
 function JsonArrayOf(const AItems: array of const): TJsonArray;
@@ -1355,31 +1146,14 @@ function JsonValueText(const AValue: Variant): string;
 
 implementation
 
+{$REGION 'uses'}
 uses
-  {$IFDEF HAS_UNIT_SCOPE}
-    {$IFDEF MSWINDOWS}
   Winapi.Windows,
-    {$ELSE}
-  System.DateUtils,
-    {$ENDIF MSWINDOWS}
-  System.Variants, System.RTLConsts, System.TypInfo, System.Math, System.SysConst;
-
-  {$ELSE}
-
-    {$IFDEF MSWINDOWS}
-  Windows,
-    {$ELSE}
-  DateUtils,
-    {$ENDIF MSWINDOWS}
-  Variants, TypInfo, Math, SysConst;
-  {$ENDIF HAS_UNIT_SCOPE}
-
-{$IF SizeOf(LongWord) <> 4}
-// Make LongWord on all platforms a UInt32.
-type
-  LongWord = UInt32;
-  PLongWord = ^LongWord;
-{$IFEND}
+  System.Variants,
+  System.TypInfo,
+  System.Math,
+  System.SysConst;
+{$ENDREGION}
 
 resourcestring
   RsUnsupportedFileEncoding = 'File encoding is not supported';
@@ -1395,11 +1169,6 @@ resourcestring
   RsJsonPathIndexError = 'JSON path index out of bounds (%d) "%s"';
   RsVarTypeNotSupported = 'VarType %d is not supported';
   RsJsonNestingTooDeep = 'JSON nesting depth exceeds the maximum of %d levels';
-  {$IFDEF USE_FAST_STRASG_FOR_INTERNAL_STRINGS}
-    {$IFDEF DEBUG}
-  //RsInternAsgStringUsageError = 'InternAsgString was called on a string literal';
-    {$ENDIF DEBUG}
-  {$ENDIF USE_FAST_STRASG_FOR_INTERNAL_STRINGS}
 
 const
   // 신뢰할 수 없는 입력(세션/플러그인/AI/MCP)이 깊게 중첩된 JSON으로
@@ -1414,9 +1183,6 @@ type
     jtkLBrace, jtkRBrace, jtkLBracket, jtkRBracket, jtkComma, jtkColon,
     jtkIdent,
     jtkValue{ only for error message}, jtkString, jtkInt, jtkLong, jtkULong, jtkFloat,
-    {$IFDEF KEEP_BIGDECIMAL_PRECISION}
-    jtkBigDecimal, // the number is stored as a string
-    {$ENDIF KEEP_BIGDECIMAL_PRECISION}
     jtkTrue, jtkFalse, jtkNull
   );
 
@@ -1426,9 +1192,6 @@ const
     '"{"', '"}"', '"["', '"]"', '","', '":"',
     'identifier',
     'value', 'value', 'value', 'value', 'value', 'value',
-    {$IFDEF KEEP_BIGDECIMAL_PRECISION}
-    'value',
-    {$ENDIF KEEP_BIGDECIMAL_PRECISION}
     'value', 'value', 'value'
   );
 
@@ -1442,10 +1205,6 @@ const
     1/1E10, 1/1E11, 1/1E12, 1/1E13, 1/1E14, 1/1E15, 1/1E16, 1/1E17, 1/1E18
   );
 
-  {$IFDEF CPUX86}
-  Single2ToThePowerOf64: Single = 1.84467440737096E+19; // used for UInt64->Double conversion
-  {$ENDIF CPUX86}
-
   // XE7 broke string literal collapsing
 var
   sTrue: string = 'true';
@@ -1454,37 +1213,16 @@ const
   sNull = 'null';
   sQuoteChar = '"';
 
-  {$IF not declared(varObject)}
   varObject = $0049;
-  {$IFEND}
 
 type
-  {$IFDEF CPUX86}
-  TInt64HiLo = record
-    Lo, Hi: Integer;
-  end;
-  {$ENDIF CPUX86}
 
   PStrRec = ^TStrRec;
-  { the RTL's string header (TUnicodeRec, rtl/inc/ustrings.inc): FPC 3.2 pads
-    to a SizeInt reference count; later FPC packs a Longint count into the
-    padding on 64-bit (16 bytes, not 24) }
+  { the RTL's string header (TUnicodeRec): a Longint reference count in the padding on 64-bit (16 bytes) }
   TStrRec = record
     CodePage: TSystemCodePage;
     EkenSize: Word;
-    {$if not defined(VER3_2)}
-    {$ifdef CPU64}
     RefCnt: Longint;
-    {$else}
-    RefCnt: SizeInt;
-    {$endif CPU64}
-    {$else}
-    {$ifdef CPU64}
-    { align fields }
-  	Dummy: DWORD;
-    {$endif CPU64}
-    RefCnt: SizeInt;
-    {$endif}
     Length: SizeInt;
   end;
 
@@ -1498,7 +1236,6 @@ type
     function GetCharsEx(Bytes: PByte; ByteCount: Integer; Chars: PChar; CharCount: Integer): Integer; inline;
   end;
 
-  {$IFDEF USE_STRINGINTERN_FOR_NAMES}
   TStringIntern = record
   private type
     TJsonStringEntry = record
@@ -1529,13 +1266,8 @@ type
     // 입력 버퍼의 이름 그대로 찾는다: 이미 있는 이름이면 문자열을 새로 만들지 않는다
     procedure InternChars(P: PWideChar; Len: Integer; var Name: string);
   end;
-  {$ENDIF USE_STRINGINTERN_FOR_NAMES}
 
   TJsonToken = record
-  {$IFDEF USE_UTF8STRING_VALUES}
-  public
-    procedure RequireUnicodeString;
-  {$ENDIF USE_UTF8STRING_VALUES}
   public
     Kind: TJsonTokenKind;
     S: string; // jtkIdent/jtkString/BigDecimal
@@ -1544,9 +1276,6 @@ type
       1: (L: Int64);
       2: (U: UInt64);
       3: (F: Double);
-      {$IFDEF USE_UTF8STRING_VALUES}
-      4: (UTF8: PAnsiChar; UTF8Len: Integer);
-      {$ENDIF USE_UTF8STRING_VALUES}
   end;
 
   /// <summary>
@@ -1587,12 +1316,6 @@ type
     procedure SetULongValue(Data: PItemData; const Value: UInt64); override;
     procedure SetFloatValue(Data: PItemData; const Value: Double); override;
     procedure SetBoolValue(Data: PItemData; const Value: Boolean); override;
-    {$IFDEF USE_UTF8STRING_VALUES}
-    procedure SetUtf8Value(Data: PItemData; P: PAnsiChar; Len: Integer); override;
-    {$ENDIF USE_UTF8STRING_VALUES}
-    {$IFDEF KEEP_BIGDECIMAL_PRECISION}
-    procedure SetBigDecimalValue(Data: PItemData; var Value: string); override;
-    {$ENDIF KEEP_BIGDECIMAL_PRECISION}
   public
     function AcquireRootObject: TJsonBaseObject;
   end;
@@ -1632,21 +1355,13 @@ type
     procedure SetULongValue(Data: PItemData; const Value: UInt64); override;
     procedure SetFloatValue(Data: PItemData; const Value: Double); override;
     procedure SetBoolValue(Data: PItemData; const Value: Boolean); override;
-    {$IFDEF USE_UTF8STRING_VALUES}
-    procedure SetUtf8Value(Data: PItemData; P: PAnsiChar; Len: Integer); override;
-    {$ENDIF USE_UTF8STRING_VALUES}
-    {$IFDEF KEEP_BIGDECIMAL_PRECISION}
-    procedure SetBigDecimalValue(Data: PItemData; var Value: string); override;
-    {$ENDIF KEEP_BIGDECIMAL_PRECISION}
   public
     property DataType: TJsonRootDataType read FRootDataType;
   end;
 
   TJsonReader = class(TObject)
   private
-    {$IFDEF USE_STRINGINTERN_FOR_NAMES}
     FIdents: TStringIntern;
-    {$ENDIF USE_STRINGINTERN_FOR_NAMES}
     FPropName: string;
     // 다음 토큰이 객체의 이름 자리다('{' 나 객체 안 ',' 를 받을 때 세움): 문자열 리더가 이름을 인턴 표에서
     //   바로 찾아 FLook.S 에 넣고 FLookInterned 를 세운다
@@ -1683,10 +1398,8 @@ type
     class procedure JSONUtf8StrToStr(P, EndP: PByte; FirstEscapeIndex: Integer; var S: string;
       const Reader: TJsonReader); static;
   public
-    {$IFDEF USE_FAST_NEWINSTANCE}
-    class function NewInstance: TObject {$IFDEF AUTOREFCOUNT} unsafe {$ENDIF}; override;
+    class function NewInstance: TObject ; override;
     procedure FreeInstance; override;
-    {$ENDIF USE_FAST_NEWINSTANCE}
 
     constructor Create(AStart: Pointer; ASize: NativeInt; AParser: TJsonAbstractParser;
       AProgress: PJsonReaderProgressRec);
@@ -1703,9 +1416,9 @@ type
     function Next: Boolean; override; final;
     // ARM optimization: Next() already has EndP in a local variable so don't use the slow indirect
     // access to FTextEnd.
-    procedure LexString(P: PByte{$IFDEF CPUARM}; EndP: PByte{$ENDIF});
-    procedure LexNumber(P: PByte{$IFDEF CPUARM}; EndP: PByte{$ENDIF});
-    procedure LexIdent(P: PByte{$IFDEF CPUARM}; EndP: PByte{$ENDIF});
+    procedure LexString(P: PByte);
+    procedure LexNumber(P: PByte);
+    procedure LexIdent(P: PByte);
   public
     constructor Create(S: PByte; Len: NativeInt; AParser: TJsonAbstractParser; AProgress: PJsonReaderProgressRec);
   end;
@@ -1719,16 +1432,15 @@ type
     function Next: Boolean; override; final;
     // ARM optimization: Next() already has EndP in a local variable so don't use the slow indirect
     // access to FTextEnd.
-    procedure LexString(P: PChar{$IFDEF CPUARM}; EndP: PChar{$ENDIF});
-    procedure LexNumber(P: PChar{$IFDEF CPUARM}; EndP: PChar{$ENDIF});
-    procedure LexIdent(P: PChar{$IFDEF CPUARM}; EndP: PChar{$ENDIF});
+    procedure LexString(P: PChar);
+    procedure LexNumber(P: PChar);
+    procedure LexIdent(P: PChar);
   public
     constructor Create(S: PChar; Len: Integer; AParser: TJsonAbstractParser; AProgress: PJsonReaderProgressRec);
   end;
 
   TMemoryStreamAccess = class(TMemoryStream);
 
-  {$IFDEF SUPPORTS_UTF8STRING}
   TJsonUTF8StringStream = class(TMemoryStream)
   private
     FDataString: UTF8String;
@@ -1738,7 +1450,6 @@ type
     constructor Create;
     property DataString: UTF8String read FDataString;
   end;
-  {$ENDIF SUPPORTS_UTF8STRING}
 
   TJsonBytesStream = class(TMemoryStream)
   private
@@ -1752,72 +1463,14 @@ type
 
 var
   JSONStorageFormatSettings: TFormatSettings;
-  {$IFDEF USE_NAME_STRING_LITERAL}
-  JsonMemInfoInitialized: Boolean = False;
-  JsonMemInfoBlockStart: PByte = nil;
-  JsonMemInfoBlockEnd: PByte = nil;
-  JsonMemInfoMainBlockStart: PByte = nil;
-  JsonMemInfoMainBlockEnd: PByte = nil;
-  {$ENDIF USE_NAME_STRING_LITERAL}
   JsonGlobalAutoConvertDoubleStringFormatSettings: PFormatSettings = nil;
 
 threadvar
   JsonThreadAutoConvertDoubleStringFormatSettings: PFormatSettings;
 
-
-{$IFDEF MSWINDOWS}
-
-  {$IFDEF SUPPORT_WINDOWS2000}
-var
-  TzSpecificLocalTimeToSystemTime: function(lpTimeZoneInformation: PTimeZoneInformation;
-    var lpLocalTime, lpUniversalTime: TSystemTime): BOOL; stdcall;
-
-function TzSpecificLocalTimeToSystemTimeWin2000(lpTimeZoneInformation: PTimeZoneInformation;
-  var lpLocalTime, lpUniversalTime: TSystemTime): BOOL; stdcall;
-var
-  TimeZoneInfo: TTimeZoneInformation;
-begin
-  if lpTimeZoneInformation <> nil then
-    TimeZoneInfo := lpTimeZoneInformation^
-  else
-    GetTimeZoneInformation(TimeZoneInfo);
-
-  // Reverse the bias so that SystemTimeToTzSpecificLocalTime becomes TzSpecificLocalTimeToSystemTime
-  TimeZoneInfo.Bias := -TimeZoneInfo.Bias;
-  TimeZoneInfo.StandardBias := -TimeZoneInfo.StandardBias;
-  TimeZoneInfo.DaylightBias := -TimeZoneInfo.DaylightBias;
-
-  Result := SystemTimeToTzSpecificLocalTime(@TimeZoneInfo, lpLocalTime, lpUniversalTime);
-end;
-  {$ELSE}
 function TzSpecificLocalTimeToSystemTime(lpTimeZoneInformation: PTimeZoneInformation;
   var lpLocalTime, lpUniversalTime: TSystemTime): BOOL; stdcall;
   external kernel32 name 'TzSpecificLocalTimeToSystemTime';
-  {$ENDIF SUPPORT_WINDOWS2000}
-
-{$ENDIF MSWINDOWS}
-
-{$IFDEF USE_NAME_STRING_LITERAL}
-procedure InitializeJsonMemInfo;
-var
-  MemInfo: TMemoryBasicInformation;
-begin
-  JsonMemInfoInitialized := True;
-  if VirtualQuery(PByte(HInstance + $1000), MemInfo, SizeOf(MemInfo)) = SizeOf(MemInfo) then
-  begin
-    JsonMemInfoBlockStart := MemInfo.AllocationBase;
-    JsonMemInfoBlockEnd := JsonMemInfoBlockStart + MemInfo.RegionSize;
-  end;
-  if HInstance <> MainInstance then
-  begin
-    if VirtualQuery(PByte(MainInstance + $1000), MemInfo, SizeOf(MemInfo)) = SizeOf(MemInfo) then
-    begin
-      JsonMemInfoMainBlockStart := MemInfo.AllocationBase;
-      JsonMemInfoMainBlockEnd := JsonMemInfoMainBlockStart + MemInfo.RegionSize;
-    end;
-  end;
-end;
-{$ENDIF USE_NAME_STRING_LITERAL}
 
 type
   PDynArrayRec = ^TDynArrayRec;
@@ -1897,17 +1550,12 @@ end;
 procedure ListError(Msg: PResStringRec; Data: Integer);
 begin
   raise EStringListError.CreateFmt(LoadResString(Msg), [Data])
-        {$IFDEF HAS_RETURN_ADDRESS} at ReturnAddress{$ENDIF};
+        ;
 end;
 
 procedure ErrorNoMappingForUnicodeCharacter;
 begin
-  {$IF not declared(SNoMappingForUnicodeCharacter)}
   RaiseLastOSError;
-  {$ELSE}
-  raise EEncodingError.CreateRes(@SNoMappingForUnicodeCharacter)
-        {$IFDEF HAS_RETURN_ADDRESS} at ReturnAddress{$ENDIF};
-  {$IFEND}
 end;
 
 procedure ErrorUnsupportedVariantType(VarType: TVarType);
@@ -1919,47 +1567,12 @@ function MapJsonDataType(ATyp: TJsonDataType): TJsonDataType; inline;
 begin
   Result := ATyp;
   // Change the internal types to external types
-  {$IFDEF USE_UTF8STRING_VALUES}
-  if Result = jdtUTF8String then
-    Result := jdtString;
-  {$ENDIF USE_UTF8STRING_VALUES}
-  {$IFDEF KEEP_BIGDECIMAL_PRECISION}
-  if Result = jdtBigDecimal then
-    Result := jdtFloat;
-  {$ENDIF KEEP_BIGDECIMAL_PRECISION}
 end;
-
-
-{$IFDEF USE_NAME_STRING_LITERAL}
-procedure AsgString(var Dest: string; const Source: string);
-begin
-  if (Pointer(Source) <> nil) and (PStrRec(@PByte(Source)[-SizeOf(TStrRec)]).RefCnt = -1) and // string literal
-     (((PByte(Source) < JsonMemInfoBlockEnd) and (PByte(Source) >= JsonMemInfoBlockStart)) or
-      ((PByte(Source) < JsonMemInfoMainBlockEnd) and (PByte(Source) >= JsonMemInfoMainBlockStart))) then
-  begin
-    // Save memory by just using the string literal but only if it is in the EXE's or this DLL's
-    // code segment. Otherwise the memory could be released by a FreeLibrary call without us knowning.
-    Pointer(Dest) := Pointer(Source);
-  end
-  else
-    Dest := Source;
-end;
-{$ENDIF USE_NAME_STRING_LITERAL}
-
-{$IFDEF USE_FAST_STRASG_FOR_INTERNAL_STRINGS}
-  {$IFDEF DEBUG}
-//procedure InternAsgStringUsageError;
-//begin
-//  raise EJsonException.CreateRes(@RsInternAsgStringUsageError);
-//end;
-  {$ENDIF DEBUG}
-{$ENDIF USE_FAST_STRASG_FOR_INTERNAL_STRINGS}
 
 procedure AnsiLowerCamelCaseString(var S: string);
 begin
   S := AnsiLowerCase(PChar(S)^) + Copy(S, 2);
 end;
-
 
 function SetJsonGlobalAutoConvertDoubleStringFormatSettings(GlobalFormatSettings: PFormatSettings): PFormatSettings;
 begin
@@ -2008,42 +1621,6 @@ begin
 
 end;
 
-{$IF not declared(TryStrToUInt64)}
-function TryStrToUInt64(const S: string; out Value: UInt64): Boolean;
-var
-  P, EndP: PChar;
-  V: UInt64;
-  Digit: Integer;
-begin
-  // No support for hexadecimal strings
-
-  P := PChar(S);
-  EndP := P + Length(S);
-  // skip spaces
-  while (P < EndP) and (P^ = ' ') do
-    Inc(P);
-  if P^ = '-' then
-    Result := False // UInt64 cannot be negative
-  else
-  begin
-    V := 0;
-    while P < EndP do
-    begin
-      Digit := Integer(Ord(P^)) - Ord('0');
-      if (Cardinal(Digit) >= 10) or (V > High(UInt64) div 10) then
-        Break;
-      //V := V * 10 + Digit;
-      V := (V shl 3) + (V shl 1) + Digit;
-      Inc(P);
-    end;
-
-    Result := P = EndP;
-    if Result then
-      Value := V;
-  end;
-end;
-{$IFEND}
-
 { ---- JSON 숫자 글자 -> Double (올바른 반올림) ---- }
 
 type
@@ -2061,39 +1638,15 @@ const
     1E0, 1E1, 1E2, 1E3, 1E4, 1E5, 1E6, 1E7, 1E8, 1E9, 1E10, 1E11, 1E12, 1E13, 1E14, 1E15,
     1E16, 1E17, 1E18, 1E19, 1E20, 1E21, 1E22);
 
-{$IFDEF CPUX86}
-procedure JsonLoadFpuCW(ACW: Word);
-asm
-  push eax
-  fnclex
-  fldcw [esp]
-  pop eax
-end;
-{$ENDIF CPUX86}
-
 /// 가수(2^53 이하)에 10^AExp10(-22..22)을 곱한다. 둘 다 Double 로 정확하므로 연산 한 번이 곧 올바른 반올림이다.
-function JsonScaleExact(AMant: UInt64; AExp10: Integer): Double;{$IFNDEF CPUX86} inline;{$ENDIF}
-{$IFDEF CPUX86}
-var
-  LCW: Word;
-{$ENDIF CPUX86}
+function JsonScaleExact(AMant: UInt64; AExp10: Integer): Double; inline;
 begin
-  {$IFDEF CPUX86}
-  // 주의: x87 은 기본이 확장 정밀도라, 곱한 결과를 64비트 가수로 한 번 반올림하고 Double 로 저장하며
-  //   또 반올림한다 — 드물게 마지막 비트가 달라진다. 연산하는 동안만 정밀도를 53비트로 낮춘다.
-  //   RTL 의 Set8087CW 는 전역 Default8087CW 까지 바꾸므로 쓰지 않는다.
-  LCW := Get8087CW;
-  JsonLoadFpuCW((LCW and $FCFF) or $0200);
-  {$ENDIF CPUX86}
   Result := Int64(AMant);
   if AExp10 > 0 then
     Result := Result * JsonExactPower10[AExp10]
   else
   if AExp10 < 0 then
     Result := Result / JsonExactPower10[-AExp10];
-  {$IFDEF CPUX86}
-  JsonLoadFpuCW(LCW);
-  {$ENDIF CPUX86}
 end;
 
 function JsonSlowTextToDouble(P: PByte; Len: Integer): Double;
@@ -2327,7 +1880,6 @@ begin
 end;
 
 function UtcDateTimeToLocalDateTime(UtcDateTime: TDateTime): TDateTime;
-{$IFDEF MSWINDOWS}
 var
   UtcTime, LocalTime: TSystemTime;
 begin
@@ -2337,14 +1889,8 @@ begin
   else
     Result := UtcDateTime;
 end;
-{$ELSE}
-begin
-  Result := TTimeZone.Local.ToLocalTime(UtcDateTime);
-end;
-{$ENDIF MSWINDOWS}
 
 function LocalDateTimeToUtcDateTime(DateTime: TDateTime): TDateTime;
-{$IFDEF MSWINDOWS}
 var
   UtcTime, LocalTime: TSystemTime;
 begin
@@ -2354,14 +1900,8 @@ begin
   else
     Result := DateTime;
 end;
-{$ELSE}
-begin
-  Result := TTimeZone.Local.ToUniversalTime(DateTime);
-end;
-{$ENDIF MSWINDOWS}
 
 function DateTimeToISO8601(Value: TDateTime): string;
-{$IFDEF MSWINDOWS}
 var
   LocalTime, UtcTime: TSystemTime;
   Offset: TDateTime;
@@ -2391,29 +1931,6 @@ begin
   else
     Result := Result + 'Z';
 end;
-{$ELSE}
-var
-  Offset: TDateTime;
-  Year, Month, Day, Hour, Minute, Second, Milliseconds: Word;
-begin
-  DecodeDate(Value, Year, Month, Day);
-  DecodeTime(Value, Hour, Minute, Second, MilliSeconds);
-  if MilliSeconds = 0 then
-    Result := Format('%.4d-%.2d-%.2dT%.2d:%.2d:%.2d', [Year, Month, Day, Hour, Minute, Second])
-  else
-    Result := Format('%.4d-%.2d-%.2dT%.2d:%.2d:%.2d.%.3d', [Year, Month, Day, Hour, Minute, Second, Milliseconds]);
-
-  Offset := Value - TTimeZone.Local.ToUniversalTime(Value);
-  DecodeTime(Offset, Hour, Minute, Second, MilliSeconds);
-  if Offset < 0 then
-    Result := Format('%s-%.2d:%.2d', [Result, Hour, Minute])
-  else
-  if Offset > 0 then
-    Result := Format('%s+%.2d:%.2d', [Result, Hour, Minute])
-  else
-    Result := Result + 'Z';
-end;
-{$ENDIF MSWINDOWS}
 
 function ParseDateTimePart(P: PChar; var Value: Integer; MaxLen: Integer): PChar;
 var
@@ -2475,16 +1992,6 @@ begin
     Result := jdtNone;
   end;
 end;
-
-{$IFDEF NEXTGEN}
-function Utf8StrLen(P: PByte): Integer;
-begin
-  Result := 0;
-  if P <> nil then
-    while P[Result] <> 0 do
-      Inc(Result);
-end;
-{$ENDIF NEXTGEN}
 
 /// UTF-8 을 UTF-16 으로 푼다 — ASCII 와 2·3바이트 문자(한글 포함)만 직접 푼다.
 /// 4바이트 문자나 규격에 어긋난 바이트를 만나면 그 자리에서 멈춘다(나머지는 호출자가 RTL 에 맡긴다).
@@ -2586,7 +2093,6 @@ begin
     S := '';
 end;
 
-{$IFDEF SUPPORTS_UTF8STRING}
 procedure ConvertUTF8ToString(var S: string; const Value: UTF8String);
 begin
   S := UTF8ToString(Value);
@@ -2596,7 +2102,6 @@ procedure ConvertStringToUTF8(var S: UTF8String; const Value: string);
 begin
   S := UTF8Encode(Value);
 end;
-{$ENDIF SUPPORTS_UTF8STRING}
 
 procedure AppendString(var S: string; P: PChar; Len: Integer);
 var
@@ -2633,30 +2138,6 @@ begin
     SetLength(S, OldLen + LAscii);
 end;
 
-{$IFDEF KEEP_BIGDECIMAL_PRECISION}
-procedure BigDecimalToString(var Result: string; const AValue: string);
-var
-  Ps: Integer;
-  FS: PFormatSettings;
-begin
-  Result := AValue;
-  // BigDecimal has a '.' as Decimal separator. But if we want to convert it to a string, we
-  // need to follow the rules as if we would do a ConvertFloatToStr(value).
-  FS := GetConvertFormatSettings;
-  if FS.DecimalSeparator <> '.' then
-  begin
-    Ps := Pos('.', AValue);
-    if Ps > 0 then
-      Result[Ps] := FS.DecimalSeparator;
-  end;
-end;
-
-function BigDecimalToFloat(const AValue: string): Double; inline;
-begin
-  Result := StrToFloat(AValue, JSONStorageFormatSettings); // force '.' decimal separator
-end;
-{$ENDIF KEEP_BIGDECIMAL_PRECISION}
-
 { TJsonSerializationConfig }
 
 procedure TJsonSerializationConfig.InitDefaults;
@@ -2684,14 +2165,6 @@ begin
 end;
 
 { TJsonToken }
-
-{$IFDEF USE_UTF8STRING_VALUES}
-procedure TJsonToken.RequireUnicodeString;
-begin
-  if (Kind = jtkString) and (UTF8 <> nil) {and (S = '')} then
-    SetStringUtf8(S, PByte(UTF8), UTF8Len);
-end;
-{$ENDIF USE_UTF8STRING_VALUES}
 
 { TJsonReaderHandler }
 
@@ -2745,13 +2218,6 @@ begin
   PJsonDataValue(Data).InternSetObjectValue(nil);
 end;
 
-{$IFDEF USE_UTF8STRING_VALUES}
-procedure TJsonObjectParser.SetUtf8Value(Data: PItemData; P: PAnsiChar; Len: Integer);
-begin
-  PJsonDataValue(Data).InternSetValueUTF8Transfer(P, Len);
-end;
-{$ENDIF USE_UTF8STRING_VALUES}
-
 procedure TJsonObjectParser.SetStrValue(Data: PItemData; var Value: string);
 begin
   PJsonDataValue(Data).InternSetValueTransfer(Value);
@@ -2781,13 +2247,6 @@ procedure TJsonObjectParser.SetBoolValue(Data: PItemData; const Value: Boolean);
 begin
   PJsonDataValue(Data).BoolValue := Value;
 end;
-
-{$IFDEF KEEP_BIGDECIMAL_PRECISION}
-procedure TJsonObjectParser.SetBigDecimalValue(Data: PItemData; var Value: string);
-begin
-  PJsonDataValue(Data).InternSetValueTransferBigDecimal(Value);
-end;
-{$ENDIF KEEP_BIGDECIMAL_PRECISION}
 
 { TJsonValidateParser }
 
@@ -2863,12 +2322,6 @@ procedure TJsonValidateParser.SetNullValue(Data: PItemData);
 begin
 end;
 
-{$IFDEF USE_UTF8STRING_VALUES}
-procedure TJsonValidateParser.SetUtf8Value(Data: PItemData; P: PAnsiChar; Len: Integer);
-begin
-end;
-{$ENDIF USE_UTF8STRING_VALUES}
-
 procedure TJsonValidateParser.SetStrValue(Data: PItemData; var Value: string);
 begin
   //Value := '';
@@ -2894,23 +2347,12 @@ procedure TJsonValidateParser.SetBoolValue(Data: PItemData; const Value: Boolean
 begin
 end;
 
-{$IFDEF KEEP_BIGDECIMAL_PRECISION}
-procedure TJsonValidateParser.SetBigDecimalValue(Data: PItemData; var Value: string);
-begin
-  //Value := '';
-end;
-{$ENDIF KEEP_BIGDECIMAL_PRECISION}
-
 { TJsonReader }
 
-{$IFDEF USE_FAST_NEWINSTANCE}
 class function TJsonReader.NewInstance: TObject;
 begin
   GetMem(Pointer(Result), InstanceSize);
   PPointer(Result)^ := Self;
-  {$IFDEF AUTOREFCOUNT}
-  TJsonReader(Result).FRefCount := 1;
-  {$ENDIF AUTOREFCOUNT}
 end;
 
 procedure TJsonReader.FreeInstance;
@@ -2918,24 +2360,15 @@ begin
   // We have no WeakRef => faster cleanup
   FreeMem(Pointer(Self));
 end;
-{$ENDIF ~USE_FAST_NEWINSTANCE}
 
 constructor TJsonReader.Create(AStart: Pointer; ASize: NativeInt; AParser: TJsonAbstractParser;
   AProgress: PJsonReaderProgressRec);
 begin
   //inherited Create;
-  {$IFDEF USE_FAST_NEWINSTANCE}
   Pointer(FPropName) := nil;
   Pointer(FLook.S) := nil;
-  {$ENDIF USE_FAST_NEWINSTANCE}
-  {$IFDEF USE_UTF8STRING_VALUES}
-  FLook.UTF8 := nil;
-  FLook.UTF8Len := 0;
-  {$ENDIF USE_UTF8STRING_VALUES}
 
-  {$IFDEF USE_STRINGINTERN_FOR_NAMES}
   FIdents.Init;
-  {$ENDIF USE_STRINGINTERN_FOR_NAMES}
 
   FStart := AStart;
   FLineNum := 1; // base 1
@@ -2952,13 +2385,9 @@ end;
 
 destructor TJsonReader.Destroy;
 begin
-  {$IFDEF USE_FAST_NEWINSTANCE}
   FPropName := '';
   FLook.S := '';
-  {$ENDIF USE_FAST_NEWINSTANCE}
-  {$IFDEF USE_STRINGINTERN_FOR_NAMES}
   FIdents.Done;
-  {$ENDIF USE_STRINGINTERN_FOR_NAMES}
 
   if (FLook.Kind = jtkEof) and (FProgress <> nil) and Assigned(FProgress.Progress) then
     FProgress.Progress(FProgress.Data, 100, FSize, FSize);
@@ -3066,9 +2495,7 @@ begin
             Inc(P, 3);
           end;
       else
-        {$IFDEF STRICT_JSON_PARSER}
         InvalidStringCharacterError(Reader);
-        {$ENDIF STRICT_JSON_PARSER}
         Break;
       end;
       Inc(P);
@@ -3146,9 +2573,7 @@ begin
             Inc(P, 3);
           end;
       else
-        {$IFDEF STRICT_JSON_PARSER}
         InvalidStringCharacterError(Reader);
-        {$ENDIF STRICT_JSON_PARSER}
         Break;
       end;
       Inc(P);
@@ -3212,9 +2637,7 @@ begin
         ParseItemValue(RootData);
       end;
   end;
-  {$IFDEF STRICT_JSON_PARSER}
   Accept(jtkEof);
-  {$ENDIF STRICT_JSON_PARSER}
 end;
 
 procedure TJsonReader.ParseObjectBody(const Data: TJsonAbstractParser.PObjectData);
@@ -3244,17 +2667,8 @@ end;
 procedure TJsonReader.ParseObjectProperty(const Data: TJsonAbstractParser.PObjectData);
 // Property ::= String ":" ObjectPropertyValue
 begin
-  {$IFDEF STRICT_JSON_PARSER}
   if FLook.Kind = jtkString then
-  {$ELSE}
-  if FLook.Kind >= jtkIdent then // correct JSON would be "tkString" only
-  {$ENDIF STRICT_JSON_PARSER}
   begin
-    {$IFDEF USE_UTF8STRING_VALUES}
-    if FLook.UTF8 <> nil then
-      FLook.RequireUnicodeString; // If we use the UTF8-Parser we must convert the PropName to a UnicodeString
-    {$ENDIF USE_UTF8STRING_VALUES}
-    {$IFDEF USE_STRINGINTERN_FOR_NAMES}
     if FLookInterned then
     begin
       // 리더가 이미 인턴 표의 문자열을 넣어 두었다: 그대로 옮긴다
@@ -3265,12 +2679,6 @@ begin
     end
     else
       FIdents.Intern(FLook.S, FPropName);
-    {$ELSE}
-    FPropName := '';
-    // transfer the string without going through UStrAsg and UStrClr
-    Pointer(FPropName) := Pointer(FLook.S);
-    Pointer(FLook.S) := nil;
-    {$ENDIF USE_STRINGINTERN_FOR_NAMES}
     Next;
   end
   else
@@ -3300,12 +2708,6 @@ begin
       end;
 
     jtkNull,
-    {$IFNDEF STRICT_JSON_PARSER}
-    jtkIdent,
-    {$ENDIF ~STRICT_JSON_PARSER}
-    {$IFDEF KEEP_BIGDECIMAL_PRECISION}
-    jtkBigDecimal,
-    {$ENDIF KEEP_BIGDECIMAL_PRECISION}
     jtkString, jtkInt, jtkLong, jtkULong, jtkFloat, jtkTrue, jtkFalse:
       begin
         ParseItemValue(FParser.AddProperty(Data, FPropName));
@@ -3323,23 +2725,10 @@ begin
     jtkNull:
       FParser.SetNullValue(Data);
 
-    {$IFNDEF STRICT_JSON_PARSER}
-    jtkIdent,
-    {$ENDIF ~STRICT_JSON_PARSER}
     jtkString:
       begin
-        {$IFDEF USE_UTF8STRING_VALUES}
-        if FLook.UTF8 <> nil then
-          FParser.SetUtf8Value(Data, FLook.UTF8, FLook.UTF8Len)
-        else
-        {$ENDIF USE_UTF8STRING_VALUES}
           FParser.SetStrValue(Data, FLook.S);
       end;
-
-    {$IFDEF KEEP_BIGDECIMAL_PRECISION}
-    jtkBigDecimal:
-      FParser.SetBigDecimalValue(Data, FLook.S);
-    {$ENDIF KEEP_BIGDECIMAL_PRECISION}
 
     jtkInt:
       FParser.SetIntValue(Data, FLook.I);
@@ -3405,12 +2794,6 @@ begin
       end;
 
     jtkNull,
-    {$IFNDEF STRICT_JSON_PARSER}
-    jtkIdent,
-    {$ENDIF ~STRICT_JSON_PARSER}
-    {$IFDEF KEEP_BIGDECIMAL_PRECISION}
-    jtkBigDecimal,
-    {$ENDIF KEEP_BIGDECIMAL_PRECISION}
     jtkString, jtkInt, jtkLong, jtkULong, jtkFloat, jtkTrue, jtkFalse:
       begin
         ParseItemValue(FParser.AddElement(Data));
@@ -3446,23 +2829,11 @@ begin
 end;
 
 procedure TJsonDataValue.Clear;
-{$IFDEF USE_FAST_AUTOREFCOUNT}
-var
-  P: Pointer;
-{$ENDIF USE_FAST_AUTOREFCOUNT}
 begin
   // All types must clear their value because if a value changes the type we need a zero-ed value
   case FTyp of
     jdtString:
       string(FValue.S) := '';
-    {$IFDEF USE_UTF8STRING_VALUES}
-    jdtUTF8String:
-      UTF8String(FValue.S) := '';
-    {$ENDIF USE_UTF8STRING_VALUES}
-    {$IFDEF KEEP_BIGDECIMAL_PRECISION}
-    jdtBigDecimal:
-      string(FValue.S) := '';
-    {$ENDIF KEEP_BIGDECIMAL_PRECISION}
     jdtInt:
       FValue.I := 0;
     jdtLong:
@@ -3478,19 +2849,8 @@ begin
     jdtArray,
     jdtObject:
       begin
-        {$IFDEF USE_FAST_AUTOREFCOUNT}
-        P := FValue.O;
-        if P <> nil then
-        begin
-          FValue.O := nil;
-          TJsonBaseObject(P).ARCObjRelease;
-        end;
-        {$ELSE}
-          {$IFNDEF AUTOREFCOUNT}
         TJsonBaseObject(FValue.O).Free;
-          {$ENDIF ~AUTOREFCOUNT}
         TJsonBaseObject(FValue.O) := nil;
-        {$ENDIF USE_FAST_AUTOREFCOUNT}
       end;
   end;
   FTyp := jdtNone;
@@ -3532,14 +2892,7 @@ begin
     if LTyp <> jdtNone then
       Clear;
     FTyp := jdtArray;
-    {$IFDEF USE_FAST_AUTOREFCOUNT}
-    // Assert(FValue.A = nil);
-    if AValue <> nil then
-      AValue.ARCObjAddRef;
-    FValue.A := Pointer(AValue);
-    {$ELSE}
     TJsonArray(FValue.A) := AValue;
-    {$ENDIF USE_FAST_AUTOREFCOUNT}
   end;
 end;
 
@@ -3567,14 +2920,7 @@ begin
     if LTyp <> jdtNone then
       Clear;
     FTyp := jdtObject;
-    {$IFDEF USE_FAST_AUTOREFCOUNT}
-    // Assert(FValue.O = nil);
-    if AValue <> nil then
-      AValue.ARCObjAddRef;
-    FValue.O := Pointer(AValue);
-    {$ELSE}
     TJsonObject(FValue.O) := AValue;
-    {$ENDIF USE_FAST_AUTOREFCOUNT}
   end;
 end;
 
@@ -3585,14 +2931,6 @@ begin
       Result := Unassigned;
     jdtString:
       Result := string(FValue.S);
-    {$IFDEF USE_UTF8STRING_VALUES}
-    jdtUTF8String:
-      Result := UTF8String(FValue.S);
-    {$ENDIF USE_UTF8STRING_VALUES}
-    {$IFDEF KEEP_BIGDECIMAL_PRECISION}
-    jdtBigDecimal:
-      Result := GetFloatValue;
-    {$ENDIF KEEP_BIGDECIMAL_PRECISION}
     jdtInt:
       Result := FValue.I;
     jdtLong:
@@ -3655,27 +2993,13 @@ end;
 procedure TJsonDataValue.InternSetArrayValue(const AValue: TJsonArray);
 begin
   FTyp := jdtArray;
-  {$IFDEF USE_FAST_AUTOREFCOUNT}
-  // Assert(FValue.A = nil);
-  if AValue <> nil then
-    Inc(AValue.FRefCount); // AValue.ARCObjAddRef;   no other thread knows about this object right now
-  FValue.A := Pointer(AValue);
-  {$ELSE}
   TJsonArray(FValue.A) := AValue;
-  {$ENDIF USE_FAST_AUTOREFCOUNT}
 end;
 
 procedure TJsonDataValue.InternSetObjectValue(const AValue: TJsonObject);
 begin
   FTyp := jdtObject;
-  {$IFDEF USE_FAST_AUTOREFCOUNT}
-  // Assert(FValue.O = nil);
-  if AValue <> nil then
-    Inc(AValue.FRefCount); // AValue.ARCObjAddRef;   no other thread knows about this object right now
-  FValue.O := Pointer(AValue);
-  {$ELSE}
   TJsonObject(FValue.O) := AValue;
-  {$ENDIF USE_FAST_AUTOREFCOUNT}
 end;
 
 function TJsonDataValue.GetValue: string;
@@ -3685,17 +3009,6 @@ begin
       Result := '';
     jdtString:
       Result := string(FValue.S);
-    {$IFDEF USE_UTF8STRING_VALUES}
-    jdtUTF8String:
-      begin
-        ConvertUTF8ToStringType; // switch the value to a jdtString
-        Result := string(FValue.S);
-      end;
-    {$ENDIF USE_UTF8STRING_VALUES}
-    {$IFDEF KEEP_BIGDECIMAL_PRECISION}
-    jdtBigDecimal:
-      BigDecimalToString(Result, string(FValue.S));
-    {$ENDIF KEEP_BIGDECIMAL_PRECISION}
     jdtInt:
       Result := IntToStr(FValue.I);
     jdtLong:
@@ -3753,45 +3066,6 @@ begin
   Pointer(AValue) := nil;
 end;
 
-{$IFDEF KEEP_BIGDECIMAL_PRECISION}
-procedure TJsonDataValue.InternSetValueTransferBigDecimal(var AValue: string);
-begin
-  InternSetValueTransfer(AValue);
-  FTyp := jdtBigDecimal;
-end;
-{$ENDIF KEEP_BIGDECIMAL_PRECISION}
-
-{$IFDEF SUPPORTS_UTF8STRING}
-
-  {$IFDEF USE_UTF8STRING_VALUES}
-procedure TJsonDataValue.ConvertUTF8ToStringType;
-var
-  S: string;
-begin
-  S := UTF8ToString(UTF8String(FValue.S));
-  UTF8String(FValue.S) := '';
-
-  FValue.S := Pointer(S);
-  Pointer(S) := nil;
-  FTyp := jdtString; // now we have a UnicodeString in the value
-end;
-
-procedure TJsonDataValue.InternSetValueUTF8(const AValue: UTF8string);
-begin
-  FTyp := jdtUTF8String;
-  UTF8String(FValue.S) := AValue;
-end;
-
-procedure TJsonDataValue.InternSetValueUTF8Transfer(P: PAnsiChar; Len: Integer);
-begin
-  FTyp := jdtUTF8String;
-  if Len > 0 then
-    SetString(UTF8String(FValue.S), P, Len)
-  else
-    FValue.S := nil;
-end;
-  {$ENDIF USE_UTF8STRING_VALUES}
-
 function TJsonDataValue.GetValueUTF8: UTF8String;
 
   procedure SlowConvert(var S: UTF8String);
@@ -3803,10 +3077,6 @@ begin
   case FTyp of
     jdtString:
       ConvertStringToUTF8(Result, string(FValue.S));
-    {$IFDEF USE_UTF8STRING_VALUES}
-    jdtUTF8String:
-      Result := UTF8String(FValue.S);
-    {$ENDIF USE_UTF8STRING_VALUES}
     jdtNone:
       Result := '';
   else
@@ -3815,41 +3085,9 @@ begin
 end;
 
 procedure TJsonDataValue.SetValueUTF8(const AValue: UTF8String);
-{$IFDEF USE_UTF8STRING_VALUES}
-var
-  LTyp: TJsonDataType;
-{$ENDIF USE_UTF8STRING_VALUES}
 begin
-  {$IFDEF USE_UTF8STRING_VALUES}
-  LTyp := FTyp;
-  if (LTyp <> jdtUTF8String) or (AValue <> UTF8String(FValue.S)) then
-  begin
-    if LTyp <> jdtNone then
-      Clear;
-    FTyp := jdtUTF8String;
-    UTF8String(FValue.S) := AValue;
-  end;
-  {$ELSE}
   SetValue(UTF8ToString(AValue));
-  {$ENDIF USE_UTF8STRING_VALUES}
 end;
-{$ENDIF SUPPORTS_UTF8STRING}
-
-{$IFDEF KEEP_BIGDECIMAL_PRECISION}
-procedure TJsonDataValue.SetBigDecimalValue(const AValue: string);
-var
-  LTyp: TJsonDataType;
-begin
-  LTyp := FTyp;
-  if (LTyp <> jdtBigDecimal) or (AValue <> string(FValue.S)) then
-  begin
-    if LTyp <> jdtNone then
-      Clear;
-    FTyp := jdtBigDecimal;
-    string(FValue.S) := AValue;
-  end;
-end;
-{$ENDIF KEEP_BIGDECIMAL_PRECISION}
 
 function TJsonDataValue.GetIntValue: Integer;
 begin
@@ -3859,18 +3097,6 @@ begin
     jdtString:
       if not TryStrToInt(string(FValue.S), Result) then
         Result := Trunc(ConvertStrToFloat(string(FValue.S)));
-    {$IFDEF USE_UTF8STRING_VALUES}
-    jdtUTF8String:
-      begin
-        ConvertUTF8ToStringType;
-        if not TryStrToInt(string(FValue.S), Result) then
-          Result := Trunc(ConvertStrToFloat(string(FValue.S)));
-      end;
-    {$ENDIF USE_UTF8STRING_VALUES}
-    {$IFDEF KEEP_BIGDECIMAL_PRECISION}
-    jdtBigDecimal:
-      Result := Trunc(GetFloatValue);
-    {$ENDIF KEEP_BIGDECIMAL_PRECISION}
     jdtInt:
       Result := FValue.I;
     jdtLong:
@@ -3917,18 +3143,6 @@ begin
     jdtString:
       if not TryStrToInt64(string(FValue.S), Result) then
         Result := Trunc(ConvertStrToFloat(string(FValue.S)));
-    {$IFDEF USE_UTF8STRING_VALUES}
-    jdtUTF8String:
-      begin
-        ConvertUTF8ToStringType;
-        if not TryStrToInt64(string(FValue.S), Result) then
-          Result := Trunc(ConvertStrToFloat(string(FValue.S)));
-      end;
-    {$ENDIF USE_UTF8STRING_VALUES}
-    {$IFDEF KEEP_BIGDECIMAL_PRECISION}
-    jdtBigDecimal:
-      Result := Trunc(GetFloatValue);
-    {$ENDIF KEEP_BIGDECIMAL_PRECISION}
     jdtInt:
       Result := FValue.I;
     jdtLong:
@@ -3975,18 +3189,6 @@ begin
     jdtString:
       if not TryStrToUInt64(string(FValue.S), Result) then
         Result := Trunc(ConvertStrToFloat(string(FValue.S)));
-    {$IFDEF USE_UTF8STRING_VALUES}
-    jdtUTF8String:
-      begin
-        ConvertUTF8ToStringType;
-        if not TryStrToUInt64(string(FValue.S), Result) then
-          Result := Trunc(ConvertStrToFloat(string(FValue.S)));
-      end;
-    {$ENDIF USE_UTF8STRING_VALUES}
-    {$IFDEF KEEP_BIGDECIMAL_PRECISION}
-    jdtBigDecimal:
-      Result := Trunc(GetFloatValue);
-    {$ENDIF KEEP_BIGDECIMAL_PRECISION}
     jdtInt:
       Result := FValue.I;
     jdtLong:
@@ -4032,30 +3234,12 @@ begin
       Result := 0;
     jdtString:
       Result := ConvertStrToFloat(string(FValue.S));
-    {$IFDEF USE_UTF8STRING_VALUES}
-    jdtUTF8String:
-      begin
-        ConvertUTF8ToStringType;
-        Result := ConvertStrToFloat(string(FValue.S));
-      end;
-    {$ENDIF USE_UTF8STRING_VALUES}
-    {$IFDEF KEEP_BIGDECIMAL_PRECISION}
-    jdtBigDecimal:
-      Result := BigDecimalToFloat(string(FValue.S));
-    {$ENDIF KEEP_BIGDECIMAL_PRECISION}
     jdtInt:
       Result := FValue.I;
     jdtLong:
       Result := FValue.L;
     jdtULong:
-      {$IFDEF CPUX86} // faster and works around an x86 on ARM Prism Emulation bug
-      if TInt64HiLo(FValue.U).Hi and $80000000 = 0 then
-        Result := FValue.I
-      else
-        Result := FValue.I + Single2ToThePowerOf64;
-      {$ELSE}
       Result := FValue.U;
-      {$ENDIF CPUX86}
     jdtFloat:
       Result := FValue.F;
     jdtDateTime, jdtUtcDateTime:
@@ -4095,30 +3279,12 @@ begin
       Result := 0;
     jdtString:
       Result := TJsonBaseObject.JSONToDateTime(string(FValue.S));
-    {$IFDEF USE_UTF8STRING_VALUES}
-    jdtUTF8String:
-      begin
-        ConvertUTF8ToStringType;
-        Result := TJsonBaseObject.JSONToDateTime(string(FValue.S));
-      end;
-    {$ENDIF USE_UTF8STRING_VALUES}
-    {$IFDEF KEEP_BIGDECIMAL_PRECISION}
-    jdtBigDecimal:
-      Result := GetFloatValue;
-    {$ENDIF KEEP_BIGDECIMAL_PRECISION}
     jdtInt:
       Result := FValue.I;
     jdtLong:
       Result := FValue.L;
     jdtULong:
-      {$IFDEF CPUX86} // faster and works around an x86 on ARM Prism Emulation bug
-      if TInt64HiLo(FValue.U).Hi and $80000000 = 0 then
-        Result := FValue.I
-      else
-        Result := FValue.I + Single2ToThePowerOf64;
-      {$ELSE}
       Result := FValue.U;
-      {$ENDIF CPUX86}
     jdtFloat:
       Result := FValue.F;
     jdtDateTime:
@@ -4160,30 +3326,12 @@ begin
       Result := 0;
     jdtString:
       Result := TJsonBaseObject.JSONToDateTime(string(FValue.S), False);
-    {$IFDEF USE_UTF8STRING_VALUES}
-    jdtUTF8String:
-      begin
-        ConvertUTF8ToStringType;
-        Result := TJsonBaseObject.JSONToDateTime(string(FValue.S), False);
-      end;
-    {$ENDIF USE_UTF8STRING_VALUES}
-    {$IFDEF KEEP_BIGDECIMAL_PRECISION}
-    jdtBigDecimal:
-      Result := GetFloatValue;
-    {$ENDIF KEEP_BIGDECIMAL_PRECISION}
     jdtInt:
       Result := FValue.I;
     jdtLong:
       Result := FValue.L;
     jdtULong:
-      {$IFDEF CPUX86} // faster and works around an x86 on ARM Prism Emulation bug
-      if TInt64HiLo(FValue.U).Hi and $80000000 = 0 then
-        Result := FValue.I
-      else
-        Result := FValue.I + Single2ToThePowerOf64;
-      {$ELSE}
       Result := FValue.U;
-      {$ENDIF CPUX86}
     jdtFloat:
       Result := FValue.F;
     jdtDateTime:
@@ -4225,14 +3373,6 @@ begin
       Result := False;
     jdtString:
       Result := string(FValue.S) = 'true';
-    {$IFDEF USE_UTF8STRING_VALUES}
-    jdtUTF8String:
-      Result := UTF8String(FValue.S) = 'true';
-    {$ENDIF USE_UTF8STRING_VALUES}
-    {$IFDEF KEEP_BIGDECIMAL_PRECISION}
-    jdtBigDecimal:
-      Result := string(FValue.S) <> '0';
-    {$ENDIF KEEP_BIGDECIMAL_PRECISION}
     jdtInt:
       Result := FValue.I <> 0;
     jdtLong:
@@ -4607,17 +3747,6 @@ begin
       Writer.AppendValue(sNull);
     jdtString:
       TJsonBaseObject.StrToJSONStr(Writer.AppendStrValue, string(FValue.S));
-    {$IFDEF USE_UTF8STRING_VALUES}
-    jdtUTF8String:
-      begin
-        ConvertUTF8ToStringType;
-        TJsonBaseObject.StrToJSONStr(Writer.AppendStrValue, string(FValue.S));
-      end;
-    {$ENDIF USE_UTF8STRING_VALUES}
-    {$IFDEF KEEP_BIGDECIMAL_PRECISION}
-    jdtBigDecimal:
-      Writer.AppendValue(string(FValue.S));
-    {$ENDIF KEEP_BIGDECIMAL_PRECISION}
     jdtInt:
       begin
         BufEnd := @PChar(@Buffer[0])[Length(Buffer)]; // extra typecast to work around a compiler bug (fixed in XE3)
@@ -4662,31 +3791,11 @@ end;
 
 { TJsonBaseObject }
 
-{$IFDEF USE_FAST_NEWINSTANCE}
 class function TJsonBaseObject.NewInstance: TObject;
 begin
   Result := AllocMem(InstanceSize); // zeroes the new memory
   PPointer(Result)^ := Self; // VMT
-  {$IFDEF AUTOREFCOUNT}
-  TJsonBaseObject(Result).FRefCount := 1;
-  {$ENDIF AUTOREFCOUNT}
 end;
-{$ENDIF ~USE_FAST_NEWINSTANCE}
-
-{$IFDEF USE_FAST_AUTOREFCOUNT}
-function TJsonBaseObject.ARCObjRelease: Integer;
-begin
-  // Use a static call instead of the virtual method call
-  Result := inherited __ObjRelease;
-end;
-
-function TJsonBaseObject.ARCObjAddRef: Integer;
-begin
-  // Inline __ObjAddRef to skip the virtual method call
-  Result := AtomicIncrement(FRefCount);
-  //Result := inherited __ObjAddRef;
-end;
-{$ENDIF USE_FAST_AUTOREFCOUNT}
 
 class function TJsonBaseObject.UtcDateTimeToJSON(const UtcDateTime: TDateTime): string;
 var
@@ -4717,7 +3826,6 @@ begin
 end;
 
 class function TJsonBaseObject.DateTimeToJSON(const Value: TDateTime; UseUtcTime: Boolean): string;
-{$IFDEF MSWINDOWS}
 var
   LocalTime, UtcTime: TSystemTime;
 begin
@@ -4738,14 +3846,6 @@ begin
   else
     Result := DateTimeToISO8601(Value);
 end;
-{$ELSE}
-begin
-  if UseUtcTime then
-    Result := UtcDateTimeToJSON(TTimeZone.Local.ToUniversalTime(Value))
-  else
-    Result := DateTimeToISO8601(Value);
-end;
-{$ENDIF MSWINDOWS}
 
 class function TJsonBaseObject.JSONToDateTime(const Value: string; ConvertToLocalTime: Boolean): TDateTime;
 var
@@ -4858,14 +3958,14 @@ begin
     // find the first char that must be escaped
     F := P;
 //    DCC64 generates "bt mem,reg" code
-//    while (P < EndP) and not (P^ in [#0..#31, '\', '"' {$IFDEF ESCAPE_SLASH_AFTER_LESSTHAN}, '/'{$ENDIF}]) do
+//    while (P < EndP) and not (P^ in [#0..#31, '\', '"' ]) do
 //      Inc(P);
 
     if PJsonOutputWriter(TMethod(AppendMethod).Data).FConfig.EscapeAllNonASCIIChars then
     begin
       while P < EndP do
         case Ord(P^) of
-          0..31, Ord('\'), Ord('"') {$IFDEF ESCAPE_SLASH_AFTER_LESSTHAN}, Ord('/'){$ENDIF}, $0080..$FFFF: Break;
+          0..31, Ord('\'), Ord('"') , $0080..$FFFF: Break;
         else
           Inc(P);
         end;
@@ -4874,7 +3974,7 @@ begin
     begin
       while P < EndP do
         case P^ of
-          #0..#31, '\', '"' {$IFDEF ESCAPE_SLASH_AFTER_LESSTHAN}, '/'{$ENDIF}: Break;
+          #0..#31, '\', '"' : Break;
         else
           Inc(P);
         end;
@@ -4916,14 +4016,8 @@ const
 var
   Buf: TJsonOutputWriter.TJsonStringBuilder;
   Ch: Char;
-  {$IFDEF ESCAPE_SLASH_AFTER_LESSTHAN}
-  StartP: PChar;
-  {$ENDIF ESCAPE_SLASH_AFTER_LESSTHAN}
   EscapeAllNonASCIIChars: Boolean;
 begin
-  {$IFDEF ESCAPE_SLASH_AFTER_LESSTHAN}
-  StartP := F;
-  {$ENDIF ESCAPE_SLASH_AFTER_LESSTHAN}
 
   EscapeAllNonASCIIChars := PJsonOutputWriter(TMethod(AppendMethod).Data).FConfig.EscapeAllNonASCIIChars;
 
@@ -4948,15 +4042,6 @@ begin
           #13: Buf.Append('\r', 2);
           '\': Buf.Append('\\', 2);
           '"': Buf.Append('\"', 2);
-          {$IFDEF ESCAPE_SLASH_AFTER_LESSTHAN}
-          '/':
-            begin
-              if (P > StartP) and (P[-1] = '<') then // escape '/' only if we have '</' to support HTML <script>-Tag
-                Buf.Append('\/', 2)
-              else
-                Buf.Append('/', 1);
-            end;
-          {$ENDIF ESCAPE_SLASH_AFTER_LESSTHAN}
         end;
         if (Ord(Ch) >= $0080) and EscapeAllNonASCIIChars then
         begin
@@ -4971,7 +4056,7 @@ begin
         begin
           while P < EndP do
             case Ord(P^) of
-              0..31, Ord('\'), Ord('"') {$IFDEF ESCAPE_SLASH_AFTER_LESSTHAN}, Ord('/'){$ENDIF}, $80..$FFFF: Break;
+              0..31, Ord('\'), Ord('"') , $80..$FFFF: Break;
             else
               Inc(P);
             end;
@@ -4979,11 +4064,11 @@ begin
         else
         begin
   //        DCC64 generates "bt mem,reg" code
-  //        while (P < EndP) and not (P^ in [#0..#31, '\', '"' {$IFDEF ESCAPE_SLASH_AFTER_LESSTHAN}, '/'{$ENDIF}]) do
+  //        while (P < EndP) and not (P^ in [#0..#31, '\', '"' ]) do
   //          Inc(P);
           while P < EndP do
             case P^ of
-              #0..#31, '\', '"' {$IFDEF ESCAPE_SLASH_AFTER_LESSTHAN}, '/'{$ENDIF}: Break;
+              #0..#31, '\', '"' : Break;
             else
               Inc(P);
             end;
@@ -5003,12 +4088,10 @@ begin
   Result := ParseUtf8Bytes(PByte(S), Len, AProgress);
 end;
 
-{$IFDEF SUPPORTS_UTF8STRING}
 class function TJsonBaseObject.ParseUtf8(const S: UTF8String; AProgress: PJsonReaderProgressRec): TJsonBaseObject;
 begin
   Result := ParseUtf8Bytes(PByte(S), Length(S), AProgress);
 end;
-{$ENDIF SUPPORTS_UTF8STRING}
 
 class function TJsonBaseObject.ParseUtf8Bytes(S: PByte; Len: Integer; AProgress: PJsonReaderProgressRec): TJsonBaseObject;
 var
@@ -5099,12 +4182,10 @@ begin
   end;
 end;
 
-{$IFDEF SUPPORTS_UTF8STRING}
 procedure TJsonBaseObject.FromUtf8JSON(const S: UTF8String; AProgress: PJsonReaderProgressRec);
 begin
   FromUtf8JSON(PAnsiChar(Pointer(S)), Length(S), AProgress);
 end;
-{$ENDIF SUPPORTS_UTF8STRING}
 
 procedure TJsonBaseObject.FromUtf8JSON(S: PAnsiChar; Len: Integer; AProgress: PJsonReaderProgressRec);
 begin
@@ -5251,7 +4332,6 @@ begin
   end;
 end;
 
-{$IFDEF SUPPORTS_UTF8STRING}
 function TJsonBaseObject.ToUtf8JSON(Compact: Boolean): UTF8String;
 begin
   Result := ToUtf8JSON(JsonSerializationConfig, Compact);
@@ -5273,7 +4353,6 @@ begin
   if Length(Result) <> Size then
     SetLength(Result, Size);
 end;
-{$ENDIF SUPPORTS_UTF8STRING}
 
 procedure TJsonBaseObject.ToUtf8JSON(var Bytes: TBytes; Compact: Boolean);
 begin
@@ -5312,20 +4391,6 @@ begin
         Dest.FValue.P := nil;
         string(Dest.FValue.S) := string(Source.FValue.S);
       end;
-    {$IFDEF USE_UTF8STRING_VALUES}
-    jdtUTF8String:
-      begin
-        Dest.FValue.P := nil;
-        UTF8String(Dest.FValue.S) := UTF8String(Source.FValue.S);
-      end;
-    {$ENDIF USE_UTF8STRING_VALUES}
-    {$IFDEF KEEP_BIGDECIMAL_PRECISION}
-    jdtBigDecimal:
-      begin
-        Dest.FValue.P := nil;
-        string(Dest.FValue.S) := string(Source.FValue.S);
-      end;
-    {$ENDIF KEEP_BIGDECIMAL_PRECISION}
     jdtInt:
       Dest.FValue.I := Source.FValue.I;
     jdtLong:
@@ -5340,43 +4405,23 @@ begin
       Dest.FValue.B := Source.FValue.B;
     jdtArray:
       begin
-        {$IFDEF AUTOREFCOUNT}
-        Dest.FValue.A := nil;
-        {$ENDIF AUTOREFCOUNT}
         if Source.FValue.A <> nil then
         begin
-          {$IFDEF USE_FAST_AUTOREFCOUNT}
-          Dest.FValue.A := TJsonArray.Create;
-          TJsonArray(Dest.FValue.A).ARCObjAddRef;
-          {$ELSE}
           TJsonArray(Dest.FValue.A) := TJsonArray.Create;
-          {$ENDIF USE_FAST_AUTOREFCOUNT}
           TJsonArray(Dest.FValue.A).Assign(TJsonArray(Source.FValue.A));
         end
-        {$IFNDEF AUTOREFCOUNT}
         else
           Dest.FValue.A := nil;
-        {$ENDIF ~AUTOREFCOUNT}
       end;
     jdtObject:
       begin
-        {$IFDEF AUTOREFCOUNT}
-        Dest.FValue.O := nil;
-        {$ENDIF AUTOREFCOUNT}
         if Source.FValue.O <> nil then
         begin
-          {$IFDEF USE_FAST_AUTOREFCOUNT}
-          Dest.FValue.O := TJsonObject.Create;
-          TJsonObject(Dest.FValue.O).ARCObjAddRef;
-          {$ELSE}
           TJsonObject(Dest.FValue.O) := TJsonObject.Create;
-          {$ENDIF USE_FAST_AUTOREFCOUNT}
           TJsonObject(Dest.FValue.O).Assign(TJsonObject(Source.FValue.O));
         end
-        {$IFNDEF AUTOREFCOUNT}
         else
           Dest.FValue.O := nil;
-        {$ENDIF ~AUTOREFCOUNT}
       end;
   end;
 end;
@@ -5385,7 +4430,7 @@ procedure TJsonDataValue.TypeCastError(ExpectedType: TJsonDataType);
 begin
   raise EJsonCastException.CreateResFmt(@RsTypeCastError,
     [TJsonBaseObject.DataTypeNames[FTyp], TJsonBaseObject.DataTypeNames[ExpectedType]])
-    {$IFDEF HAS_RETURN_ADDRESS} at ReturnAddress{$ENDIF};
+    ;
 end;
 
 procedure TJsonDataValue.Assign(AValue: PJsonDataValue);
@@ -5603,122 +4648,94 @@ end;
 
 function TJsonArray.GetArray(Index: Integer): TJsonArray;
 begin
-  {$IFDEF CHECK_ARRAY_INDEX}
   if Cardinal(Index) >= Cardinal(FCount) then
     RaiseListError(Index);
-  {$ENDIF CHECK_ARRAY_INDEX}
   Result := FItems[Index].ArrayValue;
 end;
 
 function TJsonArray.GetBool(Index: Integer): Boolean;
 begin
-  {$IFDEF CHECK_ARRAY_INDEX}
   if Cardinal(Index) >= Cardinal(FCount) then
     RaiseListError(Index);
-  {$ENDIF CHECK_ARRAY_INDEX}
   Result := FItems[Index].BoolValue;
 end;
 
 function TJsonArray.GetObj(Index: Integer): TJsonObject;
 begin
-  {$IFDEF CHECK_ARRAY_INDEX}
   if Cardinal(Index) >= Cardinal(FCount) then
     RaiseListError(Index);
-  {$ENDIF CHECK_ARRAY_INDEX}
   Result := FItems[Index].ObjectValue;
 end;
 
 function TJsonArray.GetVariant(Index: Integer): Variant;
 begin
-  {$IFDEF CHECK_ARRAY_INDEX}
   if Cardinal(Index) >= Cardinal(FCount) then
     RaiseListError(Index);
-  {$ENDIF CHECK_ARRAY_INDEX}
   Result := FItems[Index].VariantValue;
 end;
 
 function TJsonArray.GetInt(Index: Integer): Integer;
 begin
-  {$IFDEF CHECK_ARRAY_INDEX}
   if Cardinal(Index) >= Cardinal(FCount) then
     RaiseListError(Index);
-  {$ENDIF CHECK_ARRAY_INDEX}
   Result := FItems[Index].IntValue;
 end;
 
 function TJsonArray.GetLong(Index: Integer): Int64;
 begin
-  {$IFDEF CHECK_ARRAY_INDEX}
   if Cardinal(Index) >= Cardinal(FCount) then
     RaiseListError(Index);
-  {$ENDIF CHECK_ARRAY_INDEX}
   Result := FItems[Index].LongValue;
 end;
 
 function TJsonArray.GetULong(Index: Integer): UInt64;
 begin
-  {$IFDEF CHECK_ARRAY_INDEX}
   if Cardinal(Index) >= Cardinal(FCount) then
     RaiseListError(Index);
-  {$ENDIF CHECK_ARRAY_INDEX}
   Result := FItems[Index].ULongValue;
 end;
 
 function TJsonArray.GetFloat(Index: Integer): Double;
 begin
-  {$IFDEF CHECK_ARRAY_INDEX}
   if Cardinal(Index) >= Cardinal(FCount) then
     RaiseListError(Index);
-  {$ENDIF CHECK_ARRAY_INDEX}
   Result := FItems[Index].FloatValue;
 end;
 
 function TJsonArray.GetDateTime(Index: Integer): TDateTime;
 begin
-  {$IFDEF CHECK_ARRAY_INDEX}
   if Cardinal(Index) >= Cardinal(FCount) then
     RaiseListError(Index);
-  {$ENDIF CHECK_ARRAY_INDEX}
   Result := FItems[Index].DateTimeValue;
 end;
 
 function TJsonArray.GetUtcDateTime(Index: Integer): TDateTime;
 begin
-  {$IFDEF CHECK_ARRAY_INDEX}
   if Cardinal(Index) >= Cardinal(FCount) then
     RaiseListError(Index);
-  {$ENDIF CHECK_ARRAY_INDEX}
   Result := FItems[Index].UtcDateTimeValue;
 end;
 
 function TJsonArray.GetItem(Index: Integer): PJsonDataValue;
 begin
-  {$IFDEF CHECK_ARRAY_INDEX}
   if Cardinal(Index) >= Cardinal(FCount) then
     RaiseListError(Index);
-  {$ENDIF CHECK_ARRAY_INDEX}
   Result := @FItems[Index];
 end;
 
 function TJsonArray.GetString(Index: Integer): string;
 begin
-  {$IFDEF CHECK_ARRAY_INDEX}
   if Cardinal(Index) >= Cardinal(FCount) then
     RaiseListError(Index);
-  {$ENDIF CHECK_ARRAY_INDEX}
   Result := FItems[Index].Value;
 end;
 
-{$IFDEF SUPPORTS_UTF8STRING}
 function TJsonArray.GetUTF8String(Index: Integer): UTF8String;
 begin
-  {$IFDEF CHECK_ARRAY_INDEX}
   if Cardinal(Index) >= Cardinal(FCount) then
     RaiseListError(Index);
-  {$ENDIF CHECK_ARRAY_INDEX}
   Result := FItems[Index].ValueUTF8;
 end;
-{$ENDIF SUPPORTS_UTF8STRING}
 
 procedure TJsonArray.Add(const AValue: TJsonObject);
 var
@@ -5743,16 +4760,6 @@ begin
   Data := AddItem;
   Data.BoolValue := AValue;
 end;
-
-{$IFDEF KEEP_BIGDECIMAL_PRECISION}
-{procedure TJsonArray.AddBigDecimal(const AValue: string);
-var
-  Data: PJsonDataValue;
-begin
-  Data := AddItem;
-  Data.SetBigDecimalValue(AValue);
-end;}
-{$ENDIF KEEP_BIGDECIMAL_PRECISION}
 
 procedure TJsonArray.Add(const AValue: Integer);
 var
@@ -5810,7 +4817,6 @@ begin
   Data.Value := AValue;
 end;
 
-{$IFDEF SUPPORTS_UTF8STRING}
 procedure TJsonArray.Add(const AValue: UTF8String);
 var
   Data: PJsonDataValue;
@@ -5821,20 +4827,11 @@ end;
 
 procedure TJsonArray.AddUtf8(const AValue: PAnsiChar; ALen: Integer);
 var
-  {$IFDEF USE_UTF8STRING_VALUES}
-  S: UTF8String;
-  {$ELSE}
   S: string;
-  {$ENDIF USE_UTF8STRING_VALUES}
 begin
-  {$IFDEF USE_UTF8STRING_VALUES}
-  System.SetString(S, AValue, ALen);
-  {$ELSE}
   SetStringUtf8(S, PByte(AValue), ALen);
-  {$ENDIF USE_UTF8STRING_VALUES}
   Add(S);
 end;
-{$ENDIF SUPPORTS_UTF8STRING}
 
 procedure TJsonArray.Add(const AValue: Variant);
 var
@@ -5847,27 +4844,13 @@ end;
 
 function TJsonArray.AddArray: TJsonArray;
 begin
-  {$IFDEF USE_FAST_AUTOREFCOUNT}
-  if Result <> nil then
-    Result.ARCObjRelease;
-  Pointer(Result) := TJsonArray.Create;
-  Result.ARCObjAddRef;
-  {$ELSE}
   Result := TJsonArray.Create;
-  {$ENDIF USE_FAST_AUTOREFCOUNT}
   Add(Result);
 end;
 
 function TJsonArray.AddObject: TJsonObject;
 begin
-  {$IFDEF USE_FAST_AUTOREFCOUNT}
-  if Result <> nil then
-    Result.ARCObjRelease;
-  Pointer(Result) := TJsonObject.Create;
-  Result.ARCObjAddRef;
-  {$ELSE}
   Result := TJsonObject.Create;
-  {$ENDIF USE_FAST_AUTOREFCOUNT}
   Add(Result);
 end;
 
@@ -5956,7 +4939,6 @@ begin
   Data.Value := AValue;
 end;
 
-{$IFDEF SUPPORTS_UTF8STRING}
 procedure TJsonArray.Insert(Index: Integer; const AValue: UTF8String);
 var
   Data: PJsonDataValue;
@@ -5964,7 +4946,6 @@ begin
   Data := InsertItem(Index);
   Data.ValueUTF8 := AValue;
 end;
-{$ENDIF SUPPORTS_UTF8STRING}
 
 procedure TJsonArray.Insert(Index: Integer; const AValue: Variant);
 var
@@ -5978,39 +4959,29 @@ end;
 function TJsonArray.InsertArray(Index: Integer): TJsonArray;
 begin
   Result := TJsonArray.Create;
-  {$IFDEF AUTOREFCOUNT}
-  Insert(Index, Result);
-  {$ELSE}
   try
     Insert(Index, Result);
   except
     Result.Free;
     raise;
   end;
-  {$ENDIF AUTOREFCOUNT}
 end;
 
 function TJsonArray.InsertObject(Index: Integer): TJsonObject;
 begin
   Result := TJsonObject.Create;
-  {$IFDEF AUTOREFCOUNT}
-  Insert(Index, Result);
-  {$ELSE}
   try
     Insert(Index, Result);
   except
     Result.Free;
     raise;
   end;
-  {$ENDIF AUTOREFCOUNT}
 end;
 
 procedure TJsonArray.InsertObject(Index: Integer; const Value: TJsonObject);
 begin
-  {$IFDEF CHECK_ARRAY_INDEX}
   if Cardinal(Index) >= Cardinal(FCount) then
     RaiseListError(Index);
-  {$ENDIF CHECK_ARRAY_INDEX}
   Insert(Index, Value);
 end;
 
@@ -6021,157 +4992,121 @@ end;
 
 function TJsonArray.IsNull(Index: Integer): Boolean;
 begin
-  {$IFDEF CHECK_ARRAY_INDEX}
   if Cardinal(Index) >= Cardinal(FCount) then
     RaiseListError(Index);
-  {$ENDIF CHECK_ARRAY_INDEX}
   Result := FItems[Index].IsNull
 end;
 
 procedure TJsonArray.SetString(Index: Integer; const Value: string);
 begin
-  {$IFDEF CHECK_ARRAY_INDEX}
   if Cardinal(Index) >= Cardinal(FCount) then
     RaiseListError(Index);
-  {$ENDIF CHECK_ARRAY_INDEX}
   FItems[Index].Value := Value;
 end;
 
-{$IFDEF SUPPORTS_UTF8STRING}
 procedure TJsonArray.SetUTF8String(Index: Integer; const Value: UTF8String);
 begin
-  {$IFDEF CHECK_ARRAY_INDEX}
   if Cardinal(Index) >= Cardinal(FCount) then
     RaiseListError(Index);
-  {$ENDIF CHECK_ARRAY_INDEX}
   FItems[Index].ValueUTF8 := Value;
 end;
-{$ENDIF SUPPORTS_UTF8STRING}
 
 procedure TJsonArray.SetInt(Index: Integer; const Value: Integer);
 begin
-  {$IFDEF CHECK_ARRAY_INDEX}
   if Cardinal(Index) >= Cardinal(FCount) then
     RaiseListError(Index);
-  {$ENDIF CHECK_ARRAY_INDEX}
   FItems[Index].IntValue := Value;
 end;
 
 procedure TJsonArray.SetLong(Index: Integer; const Value: Int64);
 begin
-  {$IFDEF CHECK_ARRAY_INDEX}
   if Cardinal(Index) >= Cardinal(FCount) then
     RaiseListError(Index);
-  {$ENDIF CHECK_ARRAY_INDEX}
   FItems[Index].LongValue := Value;
 end;
 
 procedure TJsonArray.SetULong(Index: Integer; const Value: UInt64);
 begin
-  {$IFDEF CHECK_ARRAY_INDEX}
   if Cardinal(Index) >= Cardinal(FCount) then
     RaiseListError(Index);
-  {$ENDIF CHECK_ARRAY_INDEX}
   FItems[Index].ULongValue := Value;
 end;
 
 procedure TJsonArray.SetFloat(Index: Integer; const Value: Double);
 begin
-  {$IFDEF CHECK_ARRAY_INDEX}
   if Cardinal(Index) >= Cardinal(FCount) then
     RaiseListError(Index);
-  {$ENDIF CHECK_ARRAY_INDEX}
   FItems[Index].FloatValue := Value;
 end;
 
 procedure TJsonArray.SetDateTime(Index: Integer; const Value: TDateTime);
 begin
-  {$IFDEF CHECK_ARRAY_INDEX}
   if Cardinal(Index) >= Cardinal(FCount) then
     RaiseListError(Index);
-  {$ENDIF CHECK_ARRAY_INDEX}
   FItems[Index].DateTimeValue := Value;
 end;
 
 procedure TJsonArray.SetUtcDateTime(Index: Integer; const Value: TDateTime);
 begin
-  {$IFDEF CHECK_ARRAY_INDEX}
   if Cardinal(Index) >= Cardinal(FCount) then
     RaiseListError(Index);
-  {$ENDIF CHECK_ARRAY_INDEX}
   FItems[Index].UtcDateTimeValue := Value;
 end;
 
 procedure TJsonArray.SetBool(Index: Integer; const Value: Boolean);
 begin
-  {$IFDEF CHECK_ARRAY_INDEX}
   if Cardinal(Index) >= Cardinal(FCount) then
     RaiseListError(Index);
-  {$ENDIF CHECK_ARRAY_INDEX}
   FItems[Index].BoolValue := Value;
 end;
 
 procedure TJsonArray.SetArray(Index: Integer; const Value: TJsonArray);
 begin
-  {$IFDEF CHECK_ARRAY_INDEX}
   if Cardinal(Index) >= Cardinal(FCount) then
     RaiseListError(Index);
-  {$ENDIF CHECK_ARRAY_INDEX}
   FItems[Index].ArrayValue := Value;
 end;
 
 procedure TJsonArray.SetObject(Index: Integer; const Value: TJsonObject);
 begin
-  {$IFDEF CHECK_ARRAY_INDEX}
   if Cardinal(Index) >= Cardinal(FCount) then
     RaiseListError(Index);
-  {$ENDIF CHECK_ARRAY_INDEX}
   FItems[Index].ObjectValue := Value;
 end;
 
 procedure TJsonArray.SetVariant(Index: Integer; const Value: Variant);
 begin
-  {$IFDEF CHECK_ARRAY_INDEX}
   if Cardinal(Index) >= Cardinal(FCount) then
     RaiseListError(Index);
-  {$ENDIF CHECK_ARRAY_INDEX}
   FItems[Index].VariantValue := Value;
 end;
 
 function TJsonArray.GetType(Index: Integer): TJsonDataType;
 begin
-  {$IFDEF CHECK_ARRAY_INDEX}
   if Cardinal(Index) >= Cardinal(FCount) then
     RaiseListError(Index);
-  {$ENDIF CHECK_ARRAY_INDEX}
   Result := MapJsonDataType(FItems[Index].Typ);
 end;
 
 function TJsonArray.GetTypeEx(Index: Integer): TJsonDataType;
 begin
-  {$IFDEF CHECK_ARRAY_INDEX}
   if Cardinal(Index) >= Cardinal(FCount) then
     RaiseListError(Index);
-  {$ENDIF CHECK_ARRAY_INDEX}
   Result := FItems[Index].Typ;
 end;
 
 function TJsonArray.GetValue(Index: Integer): TJsonDataValueHelper;
 begin
-  {$IFDEF CHECK_ARRAY_INDEX}
   if Cardinal(Index) >= Cardinal(FCount) then
     RaiseListError(Index);
-  {$ENDIF CHECK_ARRAY_INDEX}
   Result.FData.FIntern := @FItems[Index];
   Result.FData.FTyp := jdtNone;
 end;
 
 procedure TJsonArray.SetValue(Index: Integer; const Value: TJsonDataValueHelper);
 begin
-  {$IFDEF CHECK_ARRAY_INDEX}
   if Cardinal(Index) >= Cardinal(FCount) then
     RaiseListError(Index);
-  {$ENDIF CHECK_ARRAY_INDEX}
   TJsonDataValueHelper.SetInternValue(@FItems[Index], Value);
 end;
 
@@ -6287,7 +5222,6 @@ begin
   //inherited Destroy;
 end;
 
-{$IFDEF USE_LAST_NAME_STRING_LITERAL_CACHE}
 procedure TJsonObject.UpdateLastValueItem(const Name: string; Item: PJsonDataValue);
 begin
   // 주의: 캐시는 <b>필드 하나</b>다. 항목과 이름 포인터를 두 필드에 따로 적으면, 같은 객체를 읽는
@@ -6298,7 +5232,6 @@ begin
   else
     FLastValueItem := nil;
 end;
-{$ENDIF USE_LAST_NAME_STRING_LITERAL_CACHE}
 
 procedure TJsonObject.Grow;
 var
@@ -6325,9 +5258,7 @@ var
   OldCap, NewCap, Keep: Integer;
   Base: PByte;
 begin
-  {$IFDEF USE_LAST_NAME_STRING_LITERAL_CACHE}
   FLastValueItem := nil;
-  {$ENDIF USE_LAST_NAME_STRING_LITERAL_CACHE}
 
   // 주의: 값·이름·정렬 색인을 <b>한 블록</b>에 [값들][이름들][색인들] 순서로 둔다. 셋을 따로 할당하면
   //   객체 하나에 할당이 셋, 늘릴 때마다 재할당이 셋이다 — 객체가 수십만 개인 문서에서는 그것이
@@ -6399,9 +5330,7 @@ procedure TJsonObject.Reset;
 var
   I: Integer;
 begin
-  {$IFDEF USE_LAST_NAME_STRING_LITERAL_CACHE}
   FLastValueItem := nil;
-  {$ENDIF USE_LAST_NAME_STRING_LITERAL_CACHE}
   for I := 0 to FCount - 1 do
   begin
     FNames[I] := '';
@@ -6415,9 +5344,7 @@ procedure TJsonObject.Clear;
 var
   I: Integer;
 begin
-  {$IFDEF USE_LAST_NAME_STRING_LITERAL_CACHE}
   FLastValueItem := nil;
-  {$ENDIF USE_LAST_NAME_STRING_LITERAL_CACHE}
   for I := 0 to FCount - 1 do
   begin
     FNames[I] := '';
@@ -6561,7 +5488,6 @@ begin
       end;
     until I > J;
 
-
     if L < J then
     begin
       // Use the recursion only for the smaller part to reduce the recursion depth in
@@ -6658,11 +5584,7 @@ begin
   Result := @FItems[FCount];
   P := @FNames[FCount];
   Pointer(P^) := nil; // initialize the string
-  {$IFDEF USE_NAME_STRING_LITERAL}
-  AsgString(P^, Name);
-  {$ELSE}
   P^ := Name;
-  {$ENDIF USE_NAME_STRING_LITERAL}
   if FFirstUnsortedNameIndex = -1 then
     FFirstUnsortedNameIndex := FCount;
   Inc(FCount);
@@ -6700,9 +5622,7 @@ begin
   begin
     Result := TJsonArray.Create;
     AddItem(Name).ArrayValue := Result;
-    {$IFDEF USE_LAST_NAME_STRING_LITERAL_CACHE}
     UpdateLastValueItem(Name, Item);
-    {$ENDIF USE_LAST_NAME_STRING_LITERAL_CACHE}
   end;
 end;
 
@@ -6786,9 +5706,7 @@ begin
   begin
     Result := TJsonObject.Create;
     AddItem(Name).ObjectValue := Result;
-    {$IFDEF USE_LAST_NAME_STRING_LITERAL_CACHE}
     UpdateLastValueItem(Name, Item);
-    {$ENDIF USE_LAST_NAME_STRING_LITERAL_CACHE}
   end;
 end;
 
@@ -6802,7 +5720,6 @@ begin
     Result := '';
 end;
 
-{$IFDEF SUPPORTS_UTF8STRING}
 function TJsonObject.GetUTF8String(const Name: string): UTF8String;
 var
   Item: PJsonDataValue;
@@ -6812,7 +5729,6 @@ begin
   else
     Result := '';
 end;
-{$ENDIF SUPPORTS_UTF8STRING}
 
 procedure TJsonObject.SetArray(const Name: string; const Value: TJsonArray);
 begin
@@ -6864,12 +5780,10 @@ begin
   RequireItem(Name).Value := Value;
 end;
 
-{$IFDEF SUPPORTS_UTF8STRING}
 procedure TJsonObject.SetUTF8String(const Name: string; const Value: UTF8String);
 begin
   RequireItem(Name).ValueUTF8 := Value;
 end;
-{$ENDIF SUPPORTS_UTF8STRING}
 
 function TJsonObject.GetType(const Name: string): TJsonDataType;
 var
@@ -6892,16 +5806,10 @@ begin
 end;
 
 function TJsonObject.Contains(const Name: string): Boolean;
-{$IFDEF USE_LAST_NAME_STRING_LITERAL_CACHE}
 var
   Item: PJsonDataValue;
-{$ENDIF USE_LAST_NAME_STRING_LITERAL_CACHE}
 begin
-  {$IFDEF USE_LAST_NAME_STRING_LITERAL_CACHE}
   Result := FindItem(Name, Item);
-  {$ELSE}
-  Result := IndexOf(Name) <> -1;
-  {$ENDIF USE_LAST_NAME_STRING_LITERAL_CACHE}
 end;
 
 function TJsonObject.IndexOfPChar(S: PChar; Len: Integer): Integer;
@@ -6935,7 +5843,7 @@ begin
   begin
     Inc(LSpin);
     if LSpin and $3F = 0 then
-      {$IFDEF MSWINDOWS}SwitchToThread{$ELSE}TThread.Yield{$ENDIF};
+      SwitchToThread;
   end;
   try
     if FFirstUnsortedNameIndex <> -1 then
@@ -6985,11 +5893,8 @@ end;
 function TJsonObject.FindItem(const Name: string; var Item: PJsonDataValue): Boolean;
 var
   Idx: Integer;
-  {$IFDEF USE_LAST_NAME_STRING_LITERAL_CACHE}
   LCached: PJsonDataValue;
-  {$ENDIF USE_LAST_NAME_STRING_LITERAL_CACHE}
 begin
-  {$IFDEF USE_LAST_NAME_STRING_LITERAL_CACHE}
   { 마지막으로 찾은 항목이 같은 이름이면 목록을 뒤지지 않는다. 캐시를 한 번만 읽고, 그 자리의 이름이
     찾는 이름과 같은지 대조한다 — 다른 스레드가 방금 바꿔 놓았어도 틀린 항목을 돌려주지 않는다. }
   LCached := FLastValueItem;
@@ -7009,16 +5914,13 @@ begin
     Result := True;
   end
   else
-  {$ENDIF USE_LAST_NAME_STRING_LITERAL_CACHE}
   begin
     Idx := IndexOf(Name);
     Result := Idx <> -1;
     if Result then
     begin
       Item := @FItems[Idx];
-      {$IFDEF USE_LAST_NAME_STRING_LITERAL_CACHE}
       UpdateLastValueItem(Name, Item);
-      {$ENDIF USE_LAST_NAME_STRING_LITERAL_CACHE}
     end
     else
       Item := nil;
@@ -7030,9 +5932,7 @@ begin
   if not FindItem(Name, Result) then
   begin
     Result := AddItem(Name);
-    {$IFDEF USE_LAST_NAME_STRING_LITERAL_CACHE}
     UpdateLastValueItem(Name, Result);
-    {$ENDIF USE_LAST_NAME_STRING_LITERAL_CACHE}
   end;
 end;
 
@@ -7074,13 +5974,11 @@ begin
   if (Index < 0) or (Index >= FCount) then
     ListError(@SListIndexError, Index);
 
-  {$IFDEF USE_LAST_NAME_STRING_LITERAL_CACHE}
   if @FItems[Index] = FLastValueItem then
   begin
     FLastValueItem := nil;
     //FLastValueItemNamePtr := nil;
   end;
-  {$ENDIF USE_LAST_NAME_STRING_LITERAL_CACHE}
   // Adjust all NameIndex values after the found name and remove the element
   SortCount := FFirstUnsortedNameIndex;
   if SortCount = -1 then
@@ -7198,39 +6096,15 @@ begin
   Data.InternSetValue(AValue);
 end;
 
-{$IFDEF USE_UTF8STRING_VALUES}
-procedure TJsonObject.InternAdd(var AName: string; const AValue: UTF8String);
-var
-  Data: PJsonDataValue;
-begin
-  Data := InternAddItem(AName);
-  Data.InternSetValueUTF8(AValue);
-end;
-{$ENDIF USE_UTF8STRING_VALUES}
-
 function TJsonObject.InternAddArray(var AName: string): TJsonArray;
 begin
-  {$IFDEF USE_FAST_AUTOREFCOUNT}
-  if Result <> nil then
-    Result.ARCObjRelease;
-  Pointer(Result) := TJsonArray.Create;
-  Inc(Result.FRefCount); //Result.ARCObjAddRef;
-  {$ELSE}
   Result := TJsonArray.Create;
-  {$ENDIF USE_FAST_AUTOREFCOUNT}
   InternAdd(AName, Result);
 end;
 
 function TJsonObject.InternAddObject(var AName: string): TJsonObject;
 begin
-  {$IFDEF USE_FAST_AUTOREFCOUNT}
-  if Result <> nil then
-    Result.ARCObjRelease;
-  Pointer(Result) := TJsonObject.Create;
-  Inc(Result.FRefCount); //Result.ARCObjAddRef;
-  {$ELSE}
   Result := TJsonObject.Create;
-  {$ENDIF USE_FAST_AUTOREFCOUNT}
   InternAdd(AName, Result);
 end;
 
@@ -7330,9 +6204,6 @@ var
   PropList: PPropList;
   PropType: PTypeInfo;
   PropName: string;
-  {$IFDEF USE_UTF8STRING_VALUES}
-  A: RawByteString;
-  {$ENDIF USE_UTF8STRING_VALUES}
   V: Variant;
   D: Double;
   Ch: Char;
@@ -7394,18 +6265,7 @@ begin
             tkInt64:
               InternAdd(PropName, GetInt64Prop(AObject, PropList[Index]));
 
-            {$IFDEF USE_UTF8STRING_VALUES}
-            tkLString:
-              begin
-                A := GetStrProp(AObject, PropList[Index]);
-                if StringCodePage(A) = CP_UTF8 then
-                  InternAdd(PropName, UTF8String(A))
-                else
-                  InternAdd(PropName, UnicodeString(A));
-              end;
-            {$ELSE}
             tkLString,
-            {$ENDIF USE_UTF8STRING_VALUES}
             tkString, tkWString, tkUString:
               InternAdd(PropName, GetUnicodeStrProp(AObject, PropList[Index]));
 
@@ -7480,11 +6340,7 @@ begin
     for I := 0 to ASource.Count - 1 do
     begin
       Pointer(FNames[I]) := nil;
-      {$IFDEF USE_NAME_STRING_LITERAL}
-      AsgString(FNames[I], ASource.FNames[I]);
-      {$ELSE}
       FNames[I] := ASource.FNames[I];
-      {$ENDIF USE_NAME_STRING_LITERAL}
       FSortedNames[I] := ASource.FSortedNames[I];
       FFirstUnsortedNameIndex := ASource.FFirstUnsortedNameIndex;
       InternInitAndAssignItem(@FItems[I], @ASource.FItems[I]);
@@ -7696,7 +6552,6 @@ end;
 
 { TStringIntern }
 
-{$IFDEF USE_STRINGINTERN_FOR_NAMES}
 procedure TStringIntern.Init;
 begin
   FCount := 0;
@@ -7724,9 +6579,7 @@ procedure TStringIntern.Intern(var S: string; var PropName: string);
 var
   Index: Integer;
   Hash: Integer;
-  {$IFDEF USE_FAST_STRASG_FOR_INTERNAL_STRINGS}
   Source: Pointer;
-  {$ENDIF USE_FAST_STRASG_FOR_INTERNAL_STRINGS}
 begin
   if PropName <> '' then
     PropName := ''; // guarantee that Pointer(FPropName) = nil because InternTransfer steals FLook.S and overwrites FPropName
@@ -7736,21 +6589,13 @@ begin
     Index := Find(Hash, S);
     if Index <> -1 then
     begin
-      {$IFDEF USE_FAST_STRASG_FOR_INTERNAL_STRINGS}
       Source := Pointer(FStrings[Index].Name);
       if Source <> nil then
       begin
-        {$IFDEF DEBUG}
-        //if PStrRec(@PByte(Source)[-SizeOf(TStrRec)]).RefCnt = -1 then
-        //  InternAsgStringUsageError;
-        {$ENDIF DEBUG}
         Pointer(PropName) := Source;
         // We are parsing JSON, no other thread knowns about the string => skip the CPU lock
         Inc(PStrRec(@PByte(Source)[-SizeOf(TStrRec)]).RefCnt);
       end;
-      {$ELSE}
-      PropName := FStrings[Index].Name;
-      {$ENDIF USE_FAST_STRASG_FOR_INTERNAL_STRINGS}
       S := '';
     end
     else
@@ -7917,7 +6762,6 @@ begin
     end;
   end;
 end;
-{$ENDIF USE_STRINGINTERN_FOR_NAMES}
 
 { TJsonOutputWriter }
 
@@ -8327,18 +7171,18 @@ EndReached:
         end;
       Ord('"'): // String
         begin
-          LexString(P{$IFDEF CPUARM}, EndP{$ENDIF});
+          LexString(P);
           if FProgress <> nil then
             CheckProgress(FText);
         end;
       Ord('-'), Ord('0')..Ord('9'), Ord('.'): // Number
         begin
-          LexNumber(P{$IFDEF CPUARM}, EndP{$ENDIF});
+          LexNumber(P);
           if FProgress <> nil then
             CheckProgress(FText);
         end
     else
-      LexIdent(P{$IFDEF CPUARM}, EndP{$ENDIF}); // Ident/Bool/NULL
+      LexIdent(P); // Ident/Bool/NULL
       if FProgress <> nil then
         CheckProgress(FText);
     end;
@@ -8352,19 +7196,15 @@ EndReached:
   end;
 end;
 
-procedure TUtf8JsonReader.LexString(P: PByte{$IFDEF CPUARM}; EndP: PByte{$ENDIF});
+procedure TUtf8JsonReader.LexString(P: PByte);
 var
-  {$IFNDEF CPUARM}
   EndP: PByte;
-  {$ENDIF ~CPUARM}
   EscapeSequences: PByte;
   Ch: Byte;
   Idx: Integer;
 begin
   Inc(P); // skip initiating '"'
-  {$IFNDEF CPUARM}
   EndP := FTextEnd;
-  {$ENDIF ~CPUARM}
   EscapeSequences := nil;
   Ch := 0;
   Idx := P - EndP;
@@ -8395,21 +7235,11 @@ begin
   EndP := @EndP[Idx];
   if EscapeSequences = nil then
   begin
-    {$IFDEF USE_UTF8STRING_VALUES}
-    FLook.S := '';
-    FLook.UTF8 := PAnsiChar(P);
-    FLook.UTF8Len := EndP - P;
-    {$ELSE}
     SetStringUtf8(FLook.S, P, EndP - P);
-    {$ENDIF USE_UTF8STRING_VALUES}
   end
   else
   begin
     // We can't use the text buffer if there are escape charaters in the string
-    {$IFDEF USE_UTF8STRING_VALUES}
-    FLook.UTF8 := nil;
-    FLook.UTF8Len := 0;
-    {$ENDIF USE_UTF8STRING_VALUES}
     TUtf8JsonReader.JSONUtf8StrToStr(P, EndP, EscapeSequences - P, FLook.S, Self);
   end;
 
@@ -8422,98 +7252,6 @@ begin
     TJsonReader.InvalidStringCharacterError(Self);
 end;
 
-{$IFDEF ASMSUPPORT}
-  {$IFDEF CPUX64}
-function ParseUInt64Utf8(P, EndP: PByte): UInt64;
-// RCX = P
-// RDX = EndP
-asm
-  cmp rcx, rdx
-  jge @@LeaveFail
-
-  mov r8, rdx
-  sub rcx, r8
-  // r8+rcx = EndP + NegOffset = P => NegOffset can be incremented and checked for zero
-
-  movzx rax, BYTE PTR [r8+rcx]
-  sub al, '0'
-  add rcx, 1
-  jz @@Leave
-
-@@Loop:
-  add rax, rax
-  // rax = 2*Result
-  lea rax, [rax+rax*4]
-  // rax = (2*Result)*4 + (2*Result) = 10*Result
-
-  movzx rdx, BYTE PTR [r8+rcx]
-  sub dl, '0'
-  add rax, rdx
-
-  add rcx, 1
-  jnz @@Loop
-
-@@Leave:
-  ret
-@@LeaveFail:
-  xor rax, rax
-end;
-  {$ENDIF CPUX64}
-  {$IFDEF CPUX86}
-function ParseUInt64Utf8(P, EndP: PByte): UInt64;
-asm
-  cmp eax, edx
-  jge @@LeaveFail
-
-  push esi
-  push edi
-  push ebx
-
-  mov esi, edx
-  mov edi, eax
-  sub edi, edx
-  // esi+edi = EndP + NegOffset = P => NegOffset can be incremented and checked for zero
-
-  xor edx, edx
-  movzx eax, BYTE PTR [esi+edi]
-  sub al, '0'
-  add edi, 1
-  jz @@PopLeave
-
-@@Loop:
-  add eax, eax
-  adc edx, edx
-  // eax:edx = 2*Result
-  mov ebx, eax
-  mov ecx, edx
-  // ebx:ecx = 2*Result
-  shld edx, eax, 2
-  shl eax, 2
-  // eax:edx = (2*Result)*4
-  add eax, ebx
-  adc edx, ecx
-  // eax:edx = (2*Result)*4 + (2*Result) = 10*Result
-
-  movzx ecx, BYTE PTR [esi+edi]
-  sub cl, '0'
-  add eax, ecx
-  adc edx, 0
-
-  add edi, 1
-  jnz @@Loop
-
-@@PopLeave:
-  pop ebx
-  pop edi
-  pop esi
-@@Leave:
-  ret
-@@LeaveFail:
-  xor eax, eax
-  xor edx, edx
-end;
-  {$ENDIF CPUX86}
-{$ELSE}
 function ParseUInt64Utf8(P, EndP: PByte): UInt64;
 begin
   if P = EndP then
@@ -8529,31 +7267,24 @@ begin
     end;
   end;
 end;
-{$ENDIF ASMSUPPORT}
 
-procedure TUtf8JsonReader.LexNumber(P: PByte{$IFDEF CPUARM}; EndP: PByte{$ENDIF});
+procedure TUtf8JsonReader.LexNumber(P: PByte);
 // 주의: 한 번 훑으면서 값까지 낸다. 예전에는 렉서가 글자를 훑어 문법을 본 뒤 변환기가 같은 글자를
 //   처음부터 다시 훑었다. 정수부·소수부를 지나가며 가수(유효 숫자 19자리까지)와 십진 지수를 함께 쌓고,
 //   끝에서 한 번에 Double 로 바꾼다 — 가수와 십의 거듭제곱이 둘 다 정확하면 곱셈·나눗셈 한 번이 곧
 //   올바른 반올림이다. 그 범위를 벗어난 숫자만 글자를 통째로 느린 변환기에 넘긴다.
 var
   F, NumberStart: PByte;
-  {$IFNDEF CPUARM}
   EndP: PByte;
-  {$ENDIF ~CPUARM}
   Ch: Byte;
   Digit: Cardinal;
   IntValue: Integer;
   Neg, NegE, Exact, Slow: Boolean;
   DigitCount, SigDigits, Exp10, ExpVal: Integer;
   Mant: UInt64;
-  {$IFNDEF KEEP_BIGDECIMAL_PRECISION}
   Value: Double;
-  {$ENDIF ~KEEP_BIGDECIMAL_PRECISION}
 begin
-  {$IFNDEF CPUARM}
   EndP := FTextEnd;
-  {$ENDIF ~CPUARM}
   Neg := False;
   NumberStart := P;
 
@@ -8738,11 +7469,6 @@ begin
     end;
   end;
 
-  {$IFDEF KEEP_BIGDECIMAL_PRECISION}
-  // if we need a Double then we make it a BigDecimal "String" to keep the exact value from the JSON
-  SetStringUtf8(FLook.S, NumberStart, P - NumberStart);
-  FLook.Kind := jtkBigDecimal;
-  {$ELSE}
   if Slow then
     Value := JsonSlowTextToDouble(NumberStart, P - NumberStart)
   else
@@ -8764,35 +7490,23 @@ begin
 
   FLook.F := Value;
   FLook.Kind := jtkFloat;
-  {$ENDIF KEEP_BIGDECIMAL_PRECISION}
 
   FText := P;
 end;
 
-procedure TUtf8JsonReader.LexIdent(P: PByte{$IFDEF CPUARM}; EndP: PByte{$ENDIF});
+procedure TUtf8JsonReader.LexIdent(P: PByte);
 const
-  {$IFDEF BIGENDIAN}
-  // Big Endian
-  NullStr = LongWord((Ord('n') shl 24) or (Ord('u') shl 16) or (Ord('l') shl 8) or Ord('l'));
-  TrueStr = LongWord((Ord('t') shl 24) or (Ord('r') shl 16) or (Ord('u') shl 8) or Ord('e'));
-  FalseStr = LongWord((Ord('a') shl 24) or (Ord('l') shl 16) or (Ord('s') shl 8) or Ord('e'));
-  {$ELSE}
   // Little Endian
   NullStr = LongWord(Ord('n') or (Ord('u') shl 8) or (Ord('l') shl 16) or (Ord('l') shl 24));
   TrueStr = LongWord(Ord('t') or (Ord('r') shl 8) or (Ord('u') shl 16) or (Ord('e') shl 24));
   FalseStr = LongWord(Ord('a') or (Ord('l') shl 8) or (Ord('s') shl 16) or (Ord('e') shl 24));
-  {$ENDIF BIGENDIAN}
 var
   F: PByte;
-  {$IFNDEF CPUARM}
   EndP: PByte;
-  {$ENDIF ~CPUARM}
   L: LongWord;
 begin
   F := P;
-  {$IFNDEF CPUARM}
   EndP := FTextEnd;
-  {$ENDIF ~CPUARM}
   case P^ of
     Ord('A')..Ord('Z'), Ord('a')..Ord('z'), Ord('_'), Ord('$'):
       begin
@@ -8827,13 +7541,7 @@ begin
           FLook.Kind := jtkFalse
         else
         begin
-          {$IFDEF USE_UTF8STRING_VALUES}
-          FLook.UTF8 := PAnsiChar(F);
-          FLook.UTF8Len := P - F;
-          FLook.S := '';
-          {$ELSE}
           SetStringUtf8(FLook.S, F, P - F);
-          {$ENDIF USE_UTF8STRING_VALUES}
           FLook.Kind := jtkIdent;
         end;
       end;
@@ -8918,18 +7626,18 @@ begin
         end;
       '"': // String
         begin
-          LexString(P{$IFDEF CPUARM}, EndP{$ENDIF});
+          LexString(P);
           if FProgress <> nil then
             CheckProgress(FText);
         end;
       '-', '0'..'9', '.': // Number
         begin
-          LexNumber(P{$IFDEF CPUARM}, EndP{$ENDIF});
+          LexNumber(P);
           if FProgress <> nil then
             CheckProgress(FText);
         end
     else
-      LexIdent(P{$IFDEF CPUARM}, EndP{$ENDIF}); // Ident/Bool/NULL
+      LexIdent(P); // Ident/Bool/NULL
       if FProgress <> nil then
         CheckProgress(FText);
     end;
@@ -8945,19 +7653,15 @@ begin
   end;
 end;
 
-procedure TStringJsonReader.LexString(P: PChar{$IFDEF CPUARM}; EndP: PChar{$ENDIF});
+procedure TStringJsonReader.LexString(P: PChar);
 var
-  {$IFNDEF CPUARM}
   EndP: PChar;
-  {$ENDIF ~CPUARM}
   EscapeSequences: PChar;
   Ch: Char;
   Idx: Integer;
 begin
   Inc(P); // skip initiating '"'
-  {$IFNDEF CPUARM}
   EndP := FTextEnd;
-  {$ENDIF ~CPUARM}
   EscapeSequences := nil;
   Ch := #0;
   Idx := P - EndP;
@@ -8988,14 +7692,12 @@ begin
   EndP := @EndP[Idx];
   if EscapeSequences = nil then
   begin
-    {$IFDEF USE_STRINGINTERN_FOR_NAMES}
     if FNameNext then
     begin
       FIdents.InternChars(P, EndP - P, FLook.S);
       FLookInterned := True;
     end
     else
-    {$ENDIF USE_STRINGINTERN_FOR_NAMES}
       SetString(FLook.S, P, EndP - P);
   end
   else
@@ -9003,10 +7705,6 @@ begin
 
   if Ch = '"' then
     Inc(EndP);
-  {$IFDEF USE_UTF8STRING_VALUES}
-  FLook.UTF8 := nil;
-  FLook.UTF8Len := 0;
-  {$ENDIF USE_UTF8STRING_VALUES}
   FLook.Kind := jtkString;
   FText := EndP;
 
@@ -9014,98 +7712,6 @@ begin
     TJsonReader.InvalidStringCharacterError(Self);
 end;
 
-{$IFDEF ASMSUPPORT}
-  {$IFDEF CPUX64}
-function ParseUInt64(P, EndP: PWideChar): UInt64;
-// RCX = P
-// RDX = EndP
-asm
-  cmp rcx, rdx
-  jge @@LeaveFail
-
-  mov r8, rdx
-  sub rcx, r8
-  // r8+rcx = EndP + NegOffset = P => NegOffset can be incremented and checked for zero
-
-  movzx rax, WORD PTR [r8+rcx]
-  sub ax, '0'
-  add rcx, 2
-  jz @@Leave
-
-@@Loop:
-  add rax, rax
-  // rax = 2*Result
-  lea rax, [rax+rax*4]
-  // rax = (2*Result)*4 + (2*Result) = 10*Result
-
-  movzx rdx, WORD PTR [r8+rcx]
-  sub dx, '0'
-  add rax, rdx
-
-  add rcx, 2
-  jnz @@Loop
-
-@@Leave:
-  ret
-@@LeaveFail:
-  xor rax, rax
-end;
-  {$ENDIF CPUX64}
-  {$IFDEF CPUX86}
-function ParseUInt64(P, EndP: PWideChar): UInt64;
-asm
-  cmp eax, edx
-  jge @@LeaveFail
-
-  push esi
-  push edi
-  push ebx
-
-  mov esi, edx
-  mov edi, eax
-  sub edi, edx
-  // esi+edi = EndP + NegOffset = P => NegOffset can be incremented and checked for zero
-
-  xor edx, edx
-  movzx eax, WORD PTR [esi+edi]
-  sub ax, '0'
-  add edi, 2
-  jz @@PopLeave
-
-@@Loop:
-  add eax, eax
-  adc edx, edx
-  // eax:edx = 2*Result
-  mov ebx, eax
-  mov ecx, edx
-  // ebx:ecx = 2*Result
-  shld edx, eax, 2
-  shl eax, 2
-  // eax:edx = (2*Result)*4
-  add eax, ebx
-  adc edx, ecx
-  // eax:edx = (2*Result)*4 + (2*Result) = 10*Result
-
-  movzx ecx, WORD PTR [esi+edi]
-  sub cx, '0'
-  add eax, ecx
-  adc edx, 0
-
-  add edi, 2
-  jnz @@Loop
-
-@@PopLeave:
-  pop ebx
-  pop edi
-  pop esi
-@@Leave:
-  ret
-@@LeaveFail:
-  xor eax, eax
-  xor edx, edx
-end;
-  {$ENDIF CPUX86}
-{$ELSE}
 function ParseUInt64(P, EndP: PWideChar): UInt64;
 begin
   if P = EndP then
@@ -9121,31 +7727,24 @@ begin
     end;
   end;
 end;
-{$ENDIF ASMSUPPORT}
 
-procedure TStringJsonReader.LexNumber(P: PChar{$IFDEF CPUARM}; EndP: PChar{$ENDIF});
+procedure TStringJsonReader.LexNumber(P: PChar);
 // 주의: 한 번 훑으면서 값까지 낸다. 예전에는 렉서가 글자를 훑어 문법을 본 뒤 변환기가 같은 글자를
 //   처음부터 다시 훑었다. 정수부·소수부를 지나가며 가수(유효 숫자 19자리까지)와 십진 지수를 함께 쌓고,
 //   끝에서 한 번에 Double 로 바꾼다 — 가수와 십의 거듭제곱이 둘 다 정확하면 곱셈·나눗셈 한 번이 곧
 //   올바른 반올림이다. 그 범위를 벗어난 숫자만 글자를 통째로 느린 변환기에 넘긴다.
 var
   F, NumberStart: PChar;
-  {$IFNDEF CPUARM}
   EndP: PChar;
-  {$ENDIF ~CPUARM}
   Ch: Char;
   Digit: Cardinal;
   IntValue: Integer;
   Neg, NegE, Exact, Slow: Boolean;
   DigitCount, SigDigits, Exp10, ExpVal: Integer;
   Mant: UInt64;
-  {$IFNDEF KEEP_BIGDECIMAL_PRECISION}
   Value: Double;
-  {$ENDIF ~KEEP_BIGDECIMAL_PRECISION}
 begin
-  {$IFNDEF CPUARM}
   EndP := FTextEnd;
-  {$ENDIF ~CPUARM}
   Neg := False;
   NumberStart := P;
 
@@ -9330,11 +7929,6 @@ begin
     end;
   end;
 
-  {$IFDEF KEEP_BIGDECIMAL_PRECISION}
-  // if we need a Double then we make it a BigDecimal "String" to keep the exact value from the JSON
-  SetString(FLook.S, NumberStart, P - NumberStart);
-  FLook.Kind := jtkBigDecimal;
-  {$ELSE}
   if Slow then
     Value := JsonNumberToDoubleW(NumberStart, P)
   else
@@ -9356,22 +7950,12 @@ begin
 
   FLook.F := Value;
   FLook.Kind := jtkFloat;
-  {$ENDIF KEEP_BIGDECIMAL_PRECISION}
 
   FText := P;
 end;
 
-procedure TStringJsonReader.LexIdent(P: PChar{$IFDEF CPUARM}; EndP: PChar{$ENDIF});
+procedure TStringJsonReader.LexIdent(P: PChar);
 const
-  {$IFDEF BIGENDIAN}
-  // Big Endian
-  NullStr1 = LongWord((Ord('n') shl 16) or Ord('u'));
-  NullStr2 = LongWord((Ord('l') shl 16) or Ord('l'));
-  TrueStr1 = LongWord((Ord('t') shl 16) or Ord('r'));
-  TrueStr2 = LongWord((Ord('u') shl 16) or Ord('e'));
-  FalseStr1 = LongWord((Ord('a') shl 16) or Ord('l'));
-  FalseStr2 = LongWord((Ord('s') shl 16) or Ord('e'));
-  {$ELSE}
   // Little Endian
   NullStr1 = LongWord(Ord('n') or (Ord('u') shl 16));
   NullStr2 = LongWord(Ord('l') or (Ord('l') shl 16));
@@ -9379,18 +7963,13 @@ const
   TrueStr2 = LongWord(Ord('u') or (Ord('e') shl 16));
   FalseStr1 = LongWord(Ord('a') or (Ord('l') shl 16));
   FalseStr2 = LongWord(Ord('s') or (Ord('e') shl 16));
-  {$ENDIF BIGENDIAN}
 var
   F: PChar;
-  {$IFNDEF CPUARM}
   EndP: PChar;
-  {$ENDIF ~CPUARM}
   L: LongWord;
 begin
   F := P;
-  {$IFNDEF CPUARM}
   EndP := FTextEnd;
-  {$ENDIF ~CPUARM}
   case P^ of
     'A'..'Z', 'a'..'z', '_', '$':
       begin
@@ -9452,12 +8031,10 @@ end;
 
 class procedure TJsonAbstractParser.GetStreamBytes(Stream: TStream; var Encoding: TEncoding; Utf8WithoutBOM: Boolean;
   var StreamInfo: TStreamInfo);
-{$IFDEF WORKAROUND_NETWORK_FILE_INSUFFICIENT_RESOURCES}
 const
   MaxBufSize = 20 * 1024 * 1024;
 var
   ReadCount, ReadBufSize: NativeInt;
-{$ENDIF WORKAROUND_NETWORK_FILE_INSUFFICIENT_RESOURCES}
 var
   Position: Int64;
   Size: NativeInt;
@@ -9488,7 +8065,6 @@ begin
         GetMem(StreamInfo.AllocationBase, Size + 1);
         PByte(StreamInfo.AllocationBase)[Size] := 0;
         Bytes := StreamInfo.AllocationBase;
-        {$IFDEF WORKAROUND_NETWORK_FILE_INSUFFICIENT_RESOURCES}
         if (Stream is THandleStream) and (Size > MaxBufSize) then
         begin
           ReadCount := Size;
@@ -9503,7 +8079,6 @@ begin
           end;
         end
         else
-        {$ENDIF WORKAROUND_NETWORK_FILE_INSUFFICIENT_RESOURCES}
           Stream.ReadBuffer(StreamInfo.AllocationBase^, Size);
       end;
     end;
@@ -9573,12 +8148,10 @@ begin
   ParseUtf8Bytes(PByte(S), Len);
 end;
 
-{$IFDEF SUPPORTS_UTF8STRING}
 procedure TJsonAbstractParser.ParseUtf8(const S: UTF8String);
 begin
   ParseUtf8Bytes(PByte(S), Length(S));
 end;
-{$ENDIF SUPPORTS_UTF8STRING}
 
 procedure TJsonAbstractParser.ParseUtf8Bytes(S: PByte; Len: Integer);
 var
@@ -9594,11 +8167,7 @@ begin
 
   if Len < 0 then
   begin
-    {$IFDEF NEXTGEN}
-    Len := Utf8StrLen(S);
-    {$ELSE}
     Len := StrLen(PAnsiChar(S));
-    {$ENDIF NEXTGEN}
   end;
   P := S;
   L := Len;
@@ -9750,13 +8319,11 @@ begin
   end;
 end;
 
-{$IFDEF SUPPORTS_UTF8STRING}
 procedure TJsonAbstractParser.FillFromUtf8JSON(RootData: Pointer; RootDataType: TJsonRootDataType; const S: UTF8String);
 begin
   FillFromUtf8JSON(RootData, RootDataType, PAnsiChar(Pointer(S)), Length(S));
 end;
 
-{$ENDIF SUPPORTS_UTF8STRING}
 procedure TJsonAbstractParser.FillFromUtf8JSON(RootData: Pointer; RootDataType: TJsonRootDataType; S: PAnsiChar; Len: Integer);
 begin
   FillFromUtf8JSON(RootData, RootDataType, PByte(S), Len);
@@ -9771,11 +8338,7 @@ begin
 
   if Len < 0 then
   begin
-    {$IFDEF NEXTGEN}
-    Len := Utf8StrLen(S);
-    {$ELSE}
     Len := StrLen(PAnsiChar(S));
-    {$ENDIF NEXTGEN}
   end;
   Reader := TUtf8JsonReader.Create(S, Len, Self, FProgress);
   try
@@ -9842,23 +8405,6 @@ begin
   end;
 end;
 
-{$IFDEF USE_UTF8STRING_VALUES}
-procedure TJsonAbstractParser.SetUtf8Value(Data: PItemData; P: PAnsiChar; Len: Integer);
-var
-  S: string;
-begin
-  SetStringUtf8(S, PByte(P), Len);
-  SetStrValue(Data, S);
-end;
-{$ENDIF USE_UTF8STRING_VALUES}
-
-{$IFDEF KEEP_BIGDECIMAL_PRECISION}
-procedure TJsonAbstractParser.SetBigDecimalValue(Data: PItemData; var Value: string);
-begin
-  SetFloatValue(Data, BigDecimalToFloat(Value));
-end;
-{$ENDIF KEEP_BIGDECIMAL_PRECISION}
-
 { TJsonObjectParser }
 
 function TJsonObjectParser.CreateRootObject: PObjectData;
@@ -9882,11 +8428,7 @@ end;
 
 procedure TJsonObjectParser.Cleanup;
 begin
-  {$IFDEF AUTOREFCOUNT}
-  FRootObject := nil;
-  {$ELSE}
   FreeAndNil(FRootObject);
-  {$ENDIF AUTOREFCOUNT}
 end;
 
 function TJsonObjectParser.AcquireRootObject: TJsonBaseObject;
@@ -9912,14 +8454,6 @@ begin
     case Value.FData.FTyp of
       jdtString:
         Result := Value.FData.FValue;
-      {$IFDEF USE_UTF8STRING_VALUES}
-      jdtUTF8String:
-        ConvertUTF8ToString(Result, Value.FData.FValueUTF8);
-      {$ENDIF USE_UTF8STRING_VALUES}
-      {$IFDEF KEEP_BIGDECIMAL_PRECISION}
-      jdtBigDecimal:
-        BigDecimalToString(Result, Value.FData.FValue);
-      {$ENDIF KEEP_BIGDECIMAL_PRECISION}
       jdtInt:
         Result := IntToStr(Value.FData.FIntValue);
       jdtLong:
@@ -9942,28 +8476,11 @@ begin
     end;
 end;
 
-{$IFDEF SUPPORTS_UTF8STRING}
-
-  {$IFDEF USE_UTF8STRING_VALUES}
-procedure TJsonDataValueHelper.ConvertUTF8ToStringType;
-begin
-  FData.FTyp := jdtString;
-  ConvertUTF8ToString(FData.FValue, FData.FValueUTF8);
-  FData.FValueUTF8 := '';
-end;
-  {$ENDIF USE_UTF8STRING_VALUES}
-
 class operator TJsonDataValueHelper.Implicit(const Value: UTF8String): TJsonDataValueHelper;
 begin
-  {$IFDEF USE_UTF8STRING_VALUES}
-  Result.InternClear(iscValueUTF8);
-  Result.FData.FTyp := jdtUTF8String;
-  Result.FData.FValueUTF8 := Value;
-  {$ELSE}
   Result.InternClear(IValue);
   Result.FData.FTyp := jdtString;
   Result.FData.FValue := UTF8ToString(Value);
-  {$ENDIF USE_UTF8STRING_VALUES}
 end;
 
 class operator TJsonDataValueHelper.Implicit(const Value: TJsonDataValueHelper): UTF8String;
@@ -9980,17 +8497,12 @@ begin
     case Value.FData.FTyp of
       jdtString:
         ConvertStringToUTF8(Result, Value.FData.FValue);
-      {$IFDEF USE_UTF8STRING_VALUES}
-      jdtUTF8String:
-        Result := Value.FData.FValueUTF8;
-      {$ENDIF USE_UTF8STRING_VALUES}
       jdtNone:
         Result := '';
     else
       SlowConvert(Result);
     end;
 end;
-{$ENDIF SUPPORTS_UTF8STRING}
 
 class operator TJsonDataValueHelper.Implicit(const Value: Integer): TJsonDataValueHelper;
 begin
@@ -10007,17 +8519,6 @@ begin
     case Value.FData.FTyp of
       jdtString:
         Result := StrToIntDef(Value.FData.FValue, 0);
-      {$IFDEF USE_UTF8STRING_VALUES}
-      jdtUTF8String:
-        begin
-          Value.ConvertUTF8ToStringType;
-          Result := StrToIntDef(Value.FData.FValue, 0);
-        end;
-      {$ENDIF USE_UTF8STRING_VALUES}
-      {$IFDEF KEEP_BIGDECIMAL_PRECISION}
-      jdtBigDecimal:
-        Result := Trunc(Value.GetFloatValue);
-      {$ENDIF KEEP_BIGDECIMAL_PRECISION}
       jdtInt:
         Result := Value.FData.FIntValue;
       jdtLong:
@@ -10050,17 +8551,6 @@ begin
     case Value.FData.FTyp of
       jdtString:
         Result := StrToInt64Def(Value.FData.FValue, 0);
-      {$IFDEF USE_UTF8STRING_VALUES}
-      jdtUTF8String:
-        begin
-          Value.ConvertUTF8ToStringType;
-          Result := StrToInt64Def(Value.FData.FValue, 0);
-        end;
-      {$ENDIF USE_UTF8STRING_VALUES}
-      {$IFDEF KEEP_BIGDECIMAL_PRECISION}
-      jdtBigDecimal:
-        Result := Trunc(Value.GetFloatValue);
-      {$ENDIF KEEP_BIGDECIMAL_PRECISION}
       jdtInt:
         Result := Value.FData.FIntValue;
       jdtLong:
@@ -10093,17 +8583,8 @@ end;
 //    case Value.FData.FTyp of
 //      jdtString:
 //        Result := StrToInt64Def(Value.FData.FValue, 0);
-//      {$IFDEF USE_UTF8STRING_VALUES}
-//      jdtUTF8String:
-//        begin
-//          ConvertUTF8ToStringType;
-//          Result := StrToInt64Def(Value.FData.FValue, 0);
-//        end;
-//      {$ENDIF USE_UTF8STRING_VALUES}
-//      {$IFDEF KEEP_BIGDECIMAL_PRECISION}
-//      jdtBigDecimal:
-//        Result := Trunc(Value.GetFloatValue);
-//      {$ENDIF KEEP_BIGDECIMAL_PRECISION}
+//
+//
 //      jdtInt:
 //        Result := Value.FData.FIntValue;
 //      jdtLong:
@@ -10136,30 +8617,12 @@ begin
     case Value.FData.FTyp of
       jdtString:
         Result := ConvertStrToFloat(Value.FData.FValue);
-      {$IFDEF USE_UTF8STRING_VALUES}
-      jdtUTF8String:
-        begin
-          Value.ConvertUTF8ToStringType;
-          Result := ConvertStrToFloat(Value.FData.FValue);
-        end;
-      {$ENDIF USE_UTF8STRING_VALUES}
-      {$IFDEF KEEP_BIGDECIMAL_PRECISION}
-      jdtBigDecimal:
-        Result := BigDecimalToFloat(Value.FData.FValue);
-      {$ENDIF KEEP_BIGDECIMAL_PRECISION}
       jdtInt:
         Result := Value.FData.FIntValue;
       jdtLong:
         Result := Value.FData.FLongValue;
       jdtULong:
-        {$IFDEF CPUX86} // faster and works around an x86 on ARM Prism Emulation bug
-        if TInt64HiLo(Value.FData.FULongValue).Hi and $80000000 = 0 then
-          Result := Value.FData.FLongValue
-        else
-          Result := Value.FData.FLongValue + Single2ToThePowerOf64;
-        {$ELSE}
         Result := Value.FData.FULongValue;
-        {$ENDIF CPUX86}
       jdtFloat:
         Result := Value.FData.FFloatValue;
       jdtDateTime, jdtUtcDateTime:
@@ -10170,7 +8633,6 @@ begin
       Result := 0;
     end;
 end;
-
 
 class operator TJsonDataValueHelper.Implicit(const Value: TDateTime): TJsonDataValueHelper;
 begin
@@ -10187,30 +8649,12 @@ begin
     case Value.FData.FTyp of
       jdtString:
         Result := TJsonBaseObject.JSONToDateTime(Value.FData.FValue);
-      {$IFDEF USE_UTF8STRING_VALUES}
-      jdtUTF8String:
-        begin
-          Value.ConvertUTF8ToStringType;
-          Result := TJsonBaseObject.JSONToDateTime(Value.FData.FValue);
-        end;
-      {$ENDIF USE_UTF8STRING_VALUES}
-      {$IFDEF KEEP_BIGDECIMAL_PRECISION}
-      jdtBigDecimal:
-        Result := Value.GetFloatValue;
-      {$ENDIF KEEP_BIGDECIMAL_PRECISION}
       jdtInt:
         Result := Value.FData.FIntValue;
       jdtLong:
         Result := Value.FData.FLongValue;
       jdtULong:
-        {$IFDEF CPUX86} // faster and works around an x86 on ARM Prism Emulation bug
-        if TInt64HiLo(Value.FData.FULongValue).Hi and $80000000 = 0 then
-          Result := Value.FData.FLongValue
-        else
-          Result := Value.FData.FLongValue + Single2ToThePowerOf64;
-        {$ELSE}
         Result := Value.FData.FULongValue;
-        {$ENDIF CPUX86}
       jdtFloat:
         Result := Value.FData.FFloatValue;
       jdtDateTime:
@@ -10239,14 +8683,6 @@ begin
     case Value.FData.FTyp of
       jdtString:
         Result := Value.FData.FValue = 'true';
-      {$IFDEF USE_UTF8STRING_VALUES}
-      jdtUTF8String:
-        Result := Value.FData.FValueUTF8 = 'true';
-      {$ENDIF USE_UTF8STRING_VALUES}
-      {$IFDEF KEEP_BIGDECIMAL_PRECISION}
-      jdtBigDecimal:
-        Result := Value.FData.FValue <> '0';
-      {$ENDIF KEEP_BIGDECIMAL_PRECISION}
       jdtInt:
         Result := Value.FData.FIntValue <> 0;
       jdtLong:
@@ -10327,14 +8763,6 @@ begin
         Result := Unassigned;
       jdtString:
         Result := Value.FData.FValue;
-      {$IFDEF USE_UTF8STRING_VALUES}
-      jdtUTF8String:
-        Result := Value.FData.FValueUTF8;
-      {$ENDIF USE_UTF8STRING_VALUES}
-      {$IFDEF KEEP_BIGDECIMAL_PRECISION}
-      jdtBigDecimal:
-        Result := Value.GetFloatValue;
-      {$ENDIF KEEP_BIGDECIMAL_PRECISION}
       jdtInt:
         Result := Value.FData.FIntValue;
       jdtLong:
@@ -10387,10 +8815,8 @@ begin
         Result.FData.FDateTimeValue := Value;
       jdtBool:
         Result.FData.FBoolValue := Value;
-      {$IFNDEF AUTOREFCOUNT}
       jdtObject:
         Result.FData.FObj := nil;
-      {$ENDIF ~AUTOREFCOUNT}
     end;
     Result.FData.FTyp := LTyp;
   end;
@@ -10401,12 +8827,10 @@ begin
   Result := Self;
 end;
 
-{$IFDEF SUPPORTS_UTF8STRING}
 function TJsonDataValueHelper.GetValueUTF8: UTF8String;
 begin
   Result := Self;
 end;
-{$ENDIF SUPPORTS_UTF8STRING}
 
 procedure TJsonDataValueHelper.SetValue(const Value: string);
 begin
@@ -10417,7 +8841,6 @@ begin
     Self := Value;
 end;
 
-{$IFDEF SUPPORTS_UTF8STRING}
 procedure TJsonDataValueHelper.SetValueUTF8(const Value: UTF8String);
 begin
   ResolveName;
@@ -10426,7 +8849,6 @@ begin
   else
     Self := Value;
 end;
-{$ENDIF SUPPORTS_UTF8STRING}
 
 function TJsonDataValueHelper.GetIntValue: Integer;
 begin
@@ -10466,17 +8888,6 @@ begin
     case FData.FTyp of
       jdtString:
         Result := StrToInt64Def(FData.FValue, 0);
-      {$IFDEF USE_UTF8STRING_VALUES}
-      jdtUTF8String:
-        begin
-          ConvertUTF8ToStringType;
-          Result := StrToInt64Def(FData.FValue, 0);
-        end;
-      {$ENDIF USE_UTF8STRING_VALUES}
-      {$IFDEF KEEP_BIGDECIMAL_PRECISION}
-      jdtBigDecimal:
-        Result := Trunc(GetFloatValue);
-      {$ENDIF KEEP_BIGDECIMAL_PRECISION}
       jdtInt:
         Result := FData.FIntValue;
       jdtLong:
@@ -10545,30 +8956,12 @@ begin
     case FData.FTyp of
       jdtString:
         Result := TJsonBaseObject.JSONToDateTime(FData.FValue, False);
-      {$IFDEF USE_UTF8STRING_VALUES}
-      jdtUTF8String:
-        begin
-          ConvertUTF8ToStringType;
-          Result := TJsonBaseObject.JSONToDateTime(FData.FValue, False);
-        end;
-      {$ENDIF USE_UTF8STRING_VALUES}
-      {$IFDEF KEEP_BIGDECIMAL_PRECISION}
-      jdtBigDecimal:
-        Result := GetFloatValue;
-      {$ENDIF KEEP_BIGDECIMAL_PRECISION}
       jdtInt:
         Result := FData.FIntValue;
       jdtLong:
         Result := FData.FLongValue;
       jdtULong:
-        {$IFDEF CPUX86} // faster and works around an x86 on ARM Prism Emulation bug
-        if TInt64HiLo(FData.FULongValue).Hi and $80000000 = 0 then
-          Result := FData.FLongValue
-        else
-          Result := FData.FLongValue + Single2ToThePowerOf64;
-        {$ELSE}
         Result := FData.FULongValue;
-        {$ENDIF CPUX86}
       jdtFloat:
         Result := FData.FFloatValue;
       jdtDateTime:
@@ -10657,14 +9050,6 @@ begin
     Result := FData.FIntern.Typ
   else
     Result := FData.FTyp;
-  {$IFDEF USE_UTF8STRING_VALUES}
-  if Result = jdtUTF8String then
-    Result := jdtString;
-  {$ENDIF USE_UTF8STRING_VALUES}
-  {$IFDEF KEEP_BIGDECIMAL_PRECISION}
-  if Result = jdtBigDecimal then
-    Result := jdtFloat;
-  {$ENDIF KEEP_BIGDECIMAL_PRECISION}
 end;
 
 function TJsonDataValueHelper.IsNull: Boolean;
@@ -10695,14 +9080,6 @@ begin
     case Value.FData.FTyp of
       jdtString:
         Item.Value := Value.FData.FValue;
-      {$IFDEF USE_UTF8STRING_VALUES}
-      jdtUTF8String:
-        Item.ValueUTF8 := Value.FData.FValueUTF8;
-      {$ENDIF USE_UTF8STRING_VALUES}
-      {$IFDEF KEEP_BIGDECIMAL_PRECISION}
-      jdtBigDecimal:
-        Item.SetBigDecimalValue(Value.FData.FValue);
-      {$ENDIF KEEP_BIGDECIMAL_PRECISION}
       jdtInt:
         Item.IntValue := Value.FData.FIntValue;
       jdtLong:
@@ -10752,14 +9129,6 @@ begin
   FData.FIntern := nil;
   if (SkipClear <> IValue) and (FData.FValue <> '') then
     FData.FValue := '';
-  {$IFDEF USE_UTF8STRING_VALUES}
-  if (SkipClear <> iscValueUTF8) and (FData.FValueUTF8 <> '') then
-    FData.FValueUTF8 := '';
-  {$ENDIF USE_UTF8STRING_VALUES}
-  {$IFDEF AUTOREFCOUNT}
-  if (SkipClear <> iscObj) and (FData.FObj <> nil) then
-    FData.FObj := nil;
-  {$ENDIF AUTOREFCOUNT}
 end;
 
 function TJsonDataValueHelper.GetObjectString(const Name: string): string;
@@ -10767,12 +9136,10 @@ begin
   Result := ObjectValue.S[Name];
 end;
 
-{$IFDEF SUPPORTS_UTF8STRING}
 function TJsonDataValueHelper.GetObjectUTF8String(const Name: string): UTF8String;
 begin
   Result := ObjectValue.UTF8[Name];
 end;
-{$ENDIF SUPPORTS_UTF8STRING}
 
 function TJsonDataValueHelper.GetObjectInt(const Name: string): Integer;
 begin
@@ -10829,12 +9196,10 @@ begin
   ObjectValue.S[Name] := Value;
 end;
 
-{$IFDEF SUPPORTS_UTF8STRING}
 procedure TJsonDataValueHelper.SetObjectUTF8String(const Name: string; const Value: UTF8String);
 begin
   ObjectValue.UTF8[Name] := Value;
 end;
-{$ENDIF SUPPORTS_UTF8STRING}
 
 procedure TJsonDataValueHelper.SetObjectInt(const Name: string; const Value: Integer);
 begin
@@ -11023,18 +9388,6 @@ begin
   C := C * 2;
   if MinLen < 256 then // begin with a 256 char buffer
     MinLen := 256;
-  {$IFNDEF CPUX64}
-  if C > 256 * 1024 * 1024 then
-  begin
-    // Memory fragmentation can become a problem, so allocate only the amount of memory that
-    // is needed
-    C := FCapacity;
-    C := C + (C div 3);
-    if C < MinLen then
-      C := MinLen;
-  end
-  else
-  {$ENDIF ~CPUX64}
   if C < MinLen then
     C := MinLen;
   FCapacity := C;
@@ -11212,7 +9565,6 @@ end;
 
 { TJsonUTF8StringStream }
 
-{$IFDEF SUPPORTS_UTF8STRING}
 constructor TJsonUTF8StringStream.Create;
 begin
   inherited Create;
@@ -11232,15 +9584,6 @@ begin
     else
     begin
       L := Length(FDataString) * 2;
-      {$IFNDEF CPUX64}
-      if L > 256 * 1024 * 1024 then
-      begin
-        // Memory fragmentation can become a problem, so allocate only the amount of memory that
-        // is needed
-        L := NewCapacity;
-      end
-      else
-      {$ENDIF ~CPUX64}
       if L < NewCapacity then
         L := NewCapacity;
       NewCapacity := L;
@@ -11249,7 +9592,6 @@ begin
   end;
   Result := Pointer(FDataString);
 end;
-{$ENDIF SUPPORTS_UTF8STRING}
 
 { TJsonBytesStream }
 
@@ -11272,15 +9614,6 @@ begin
     else
     begin
       L := Length(FBytes) * 2;
-      {$IFNDEF CPUX64}
-      if L > 256 * 1024 * 1024 then
-      begin
-        // Memory fragmentation can become a problem, so allocate only the amount of memory that
-        // is needed
-        L := NewCapacity;
-      end
-      else
-      {$ENDIF ~CPUX64}
       if L < NewCapacity then
         L := NewCapacity;
       NewCapacity := L;
@@ -11348,7 +9681,6 @@ begin
 end;
 
 { JsonObjectOf, JsonArrayOf, ParseJsonObject/Array, JsonValueText }
-
 
 { a Variant into a document by its kind (the library does not know FPC's Unicode string variant) }
 procedure SetVariant(AObject: TJsonObject; const AName: string; const AValue: Variant);
@@ -11545,16 +9877,6 @@ begin
 end;
 
 initialization
-  {$IFDEF USE_NAME_STRING_LITERAL}
-  InitializeJsonMemInfo;
-  {$ENDIF USE_NAME_STRING_LITERAL}
-  {$IFDEF MSWINDOWS}
-    {$IFDEF SUPPORT_WINDOWS2000}
-  TzSpecificLocalTimeToSystemTime := GetProcAddress(GetModuleHandle(kernel32), PAnsiChar('TzSpecificLocalTimeToSystemTime'));
-  if not Assigned(TzSpecificLocalTimeToSystemTime) then
-    TzSpecificLocalTimeToSystemTime := TzSpecificLocalTimeToSystemTimeWin2000;
-    {$ENDIF SUPPORT_WINDOWS2000}
-  {$ENDIF MSWINDOWS}
   // Make sTrue and sFalse a mutable string (RefCount<>-1) so that UStrAsg doesn't create
   // a new string everytime it is invoked.
   UniqueString(sTrue);

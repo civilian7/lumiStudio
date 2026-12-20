@@ -2,13 +2,13 @@
 {                                                                              }
 {       Delphi network library                                                          }
 {                                                                              }
-{       단순 HTML 서비스용 템플릿 엔진(Mustache 서브셋, 데이터=System.JsonDataObjects)           }
+{       단순 HTML 서비스용 템플릿 엔진(Mustache 서브셋, 데이터=System.Json)           }
 {                                                                              }
 {******************************************************************************}
 unit Net.HtmlTemplate;
 
 (*
-  Mustache 스타일 서브셋 템플릿 엔진. 데이터 컨텍스트는 System.JsonDataObjects TJsonObject.
+  Mustache 스타일 서브셋 템플릿 엔진. 데이터 컨텍스트는 System.Json TJsonObject.
 
   문법:
     {{name}}          변수(HTML 이스케이프)
@@ -48,7 +48,7 @@ uses
   System.RegularExpressions,
   System.Generics.Collections,
 
-  System.JsonDataObjects,
+  System.Json,
   Net.HttpServer.Base;
 {$ENDREGION}
 
@@ -79,7 +79,7 @@ type
     function Nodes: THtmlTemplateProgram;
   end;
 
-  /// <summary>Mustache 서브셋 HTML 템플릿 엔진(데이터=System.JsonDataObjects TJsonObject).</summary>
+  /// <summary>Mustache 서브셋 HTML 템플릿 엔진(데이터=System.Json TJsonObject).</summary>
   THtmlTemplate = class
   private
     FLock: TCriticalSection;

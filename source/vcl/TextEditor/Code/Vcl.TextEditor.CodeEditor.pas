@@ -1149,7 +1149,7 @@ uses
   Vcl.WinForms,        { Screen.Fonts — 글꼴이 깔려 있나 }
   Vcl.Color,          { SCBlendColor — 변경 표시 띠 색을 누그러뜨린다 }
   System.Global,         { TGlobal.GetFullPath — data\editor\… }
-  System.JsonDataObjects,
+  System.Json,
   System.JsonHelpers,
   System.Lang,
   System.Log,

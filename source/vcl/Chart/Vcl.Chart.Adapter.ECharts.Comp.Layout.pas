@@ -6,7 +6,7 @@ interface
 
 {$REGION 'uses'}
 uses
-  System.JsonDataObjects,
+  System.Json,
   Vcl.Chart.Core.Figure;
 {$ENDREGION}
 

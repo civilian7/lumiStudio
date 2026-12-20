@@ -40,7 +40,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.JsonDataObjects, System.FileAssoc, Vcl.Commands, Vcl.Events, Vcl.IdeServices, IdeShell, IdeOptions, IdeSettings, IdeHelp,
+  System.Json, System.FileAssoc, Vcl.Commands, Vcl.Events, Vcl.IdeServices, IdeShell, IdeOptions, IdeSettings, IdeHelp,
   IdeMenus;
 {$ENDREGION}
 

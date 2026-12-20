@@ -47,7 +47,7 @@ uses
   Vcl.Dock.DragGhost,
   Vcl.Dock.Float,
   Vcl.Dock.AutoHide,
-  System.JsonDataObjects,   { 다중 호스트 레이아웃 직렬화 }
+  System.Json,   { 다중 호스트 레이아웃 직렬화 }
   System.Log;
 {$ENDREGION}
 

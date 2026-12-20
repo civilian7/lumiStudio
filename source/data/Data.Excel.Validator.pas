@@ -12,7 +12,7 @@ uses
   System.Classes,
   System.Generics.Collections,
   System.RegularExpressions,
-  System.JsonDataObjects;
+  System.Json;
 {$ENDREGION}
 
 type

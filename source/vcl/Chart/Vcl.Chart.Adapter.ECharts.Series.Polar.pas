@@ -13,7 +13,7 @@ uses
   Vcl.Canvas,
   System.SysUtils,
   System.Math,
-  System.JsonDataObjects,
+  System.Json,
   Vcl.Chart.Core.Types,
   Vcl.Chart.Core.Trace,
   Vcl.Chart.Core.Color,

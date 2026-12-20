@@ -154,7 +154,7 @@ implementation
 {$REGION 'uses'}
 uses
   System.Global,
-  System.JsonDataObjects,
+  System.Json,
   System.Lang,
   System.Log,
   System.Utils;

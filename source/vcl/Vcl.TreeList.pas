@@ -671,7 +671,7 @@ uses
   System.StrUtils,
   System.Generics.Defaults,
   Vcl.Container,
-  System.JsonDataObjects,     // JSON 저장/불러오기
+  System.Json,     // JSON 저장/불러오기
   System.Lang,
   System.Log,
   Vcl.Svg;

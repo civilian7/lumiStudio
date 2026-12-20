@@ -247,7 +247,7 @@ procedure WriteFileAtomic(const AFileName, AText: string);
 implementation
 
 uses
-  Variants, Vcl.Rtti, Vcl.CommandLine, System.JsonDataObjects,
+  Variants, Vcl.Rtti, Vcl.CommandLine, System.Json,
   Win32.Foundation, Win32.UI.Shell, Win32.System.Com, Win32.Storage.FileSystem, Win32.Security.Credentials;
 
 constructor PersistentAttribute.Create(const AName: string; AVersion: Integer);

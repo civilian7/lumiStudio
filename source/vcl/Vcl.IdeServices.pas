@@ -74,7 +74,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  Win32.Foundation, Win32.System.LibraryLoader, Variants, System.JsonDataObjects, Vcl.Commands, Vcl.Events, Vcl.IdeServices.Api;
+  Win32.Foundation, Win32.System.LibraryLoader, Variants, System.Json, Vcl.Commands, Vcl.Events, Vcl.IdeServices.Api;
 {$ENDREGION}
 
 var

@@ -47,7 +47,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  Winapi.Windows, System.Math, System.DateUtils, System.JsonDataObjects;
+  Winapi.Windows, System.Math, System.DateUtils, System.Json;
 {$ENDREGION}
 
 const

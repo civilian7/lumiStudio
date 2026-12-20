@@ -49,7 +49,7 @@ for driver, new in (('SQLite3', 'SQLite'), ('PostgreSQL', 'PostgreSQL'), ('MySQL
 # SC's core units: the platform has them (source\system)
 CORE_UNITS = {
     'SCBase64': 'System.Base64', 'SCDllLoader': 'System.DllLoader', 'SCEncoding': 'System.EncodingDetect',
-    'SCJson': 'System.JsonDataObjects', 'SCJsonMapper': 'System.JsonMapper', 'SCLog': 'System.Log',
+    'SCJson': 'System.Json', 'SCJsonMapper': 'System.JsonMapper', 'SCLog': 'System.Log',
     'SCUtils': 'System.Utils', 'SCDictionary': 'System.DictionaryExt', 'SCValue': 'System.Value',
     'SCGlobal': 'System.Global', 'SCCompactStore': 'System.CompactStore', 'SCSettings': 'System.Settings',
     'SCSyncObjs': 'System.SyncObjsExt', 'SCLang': 'System.Lang', 'SCEventBus': 'System.EventBus',

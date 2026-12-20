@@ -29,7 +29,7 @@ uses
   System.SyncObjs,
   Data.DB,
   Data.FmtBcd,   // TBcd — TSortCell/TPreparedKey(정렬/Locate 사전추출 캐시) 필드 시그니처에 필요
-  System.JsonDataObjects,      // TJsonObject — BuildJsonDatasetBody/ApplyJsonDatasetBody 시그니처에 필요(Phase 3 T2)
+  System.Json,      // TJsonObject — BuildJsonDatasetBody/ApplyJsonDatasetBody 시그니처에 필요(Phase 3 T2)
   System.Xml.Api;   // HXmlNode — LoadXmlDatasetNode(중첩 XML 재귀 파서) 시그니처에 필요(Phase 3 T2)
 {$ENDREGION}
 
@@ -1214,7 +1214,7 @@ type
     ///   변경 이력(델타)은 포함되지 않는다 — 전체 행 + 델타가 필요하면
     ///   <see cref="SaveToStream"/>의 SCMD v4 브리프케이스를 사용한다. 표현:
     ///   <c>{"schema":[{"name","type","size"}...],"rows":[{"field":value,...}...]}</c>
-    ///   (NULL 셀은 JSON <c>null</c>, BLOB 은 Base64 문자열). <c>System.JsonDataObjects</c>(vendored
+    ///   (NULL 셀은 JSON <c>null</c>, BLOB 은 Base64 문자열). <c>System.Json</c>(vendored
     ///   JsonDataObjects)로 직접 빌드해 UTF-8 로 기록한다.
     /// </summary>
     /// <param name="AStream">기록 대상 스트림. 현재 위치부터 이어서 쓴다.</param>
@@ -1228,7 +1228,7 @@ type
     procedure SaveToJSON(const AFileName: string);
 
     /// <summary>
-    ///   <see cref="SaveToJSONStream"/> 이 만든 JSON 스냅샷을 <c>System.JsonDataObjects</c>으로 파싱해 복원한다.
+    ///   <see cref="SaveToJSONStream"/> 이 만든 JSON 스냅샷을 <c>System.Json</c>으로 파싱해 복원한다.
     ///   적재 전 <c>Close</c>/<c>Clear</c> 하며, 적재 후에는 열지 않은 상태로 둔다(호출 측이
     ///   필요 시 <c>Open</c>). 델타(변경 이력)는 포함하지 않으므로 복원된 모든 행은
     ///   <c>susUnmodified</c> 상태다.
@@ -1812,7 +1812,7 @@ uses
   System.Base64,
   System.Lang;
   // Data.FmtBcd 는 interface uses 로 이동(TSortCell/TPreparedKey 필드 시그니처에 TBcd 필요)
-  // System.JsonDataObjects/System.Xml.Api 는 interface uses 로 이동(TJsonObject/HXmlNode 가 각각 BuildJsonDatasetBody/
+  // System.Json/System.Xml.Api 는 interface uses 로 이동(TJsonObject/HXmlNode 가 각각 BuildJsonDatasetBody/
   //   LoadXmlDatasetNode 시그니처에 등장 — Phase 3 T2)
 {$ENDREGION}
 
@@ -9399,7 +9399,7 @@ end;
 
 // JSON 행 오브젝트에 셀 1개를 필드명 키로 기록한다. NULL 은 O[]:=nil 로 명시 기록해 JSON null 로
 //   직렬화한다(TJsonObject.IsNull 은 미설정/명시 null 을 동일하게 취급하므로 로더는 구분할 필요가
-//   없다). Currency 는 브리프 지시대로 F(Double) 로 직접 저장 — System.JsonDataObjects 자체 라운드트립 실수
+//   없다). Currency 는 브리프 지시대로 F(Double) 로 직접 저장 — System.Json 자체 라운드트립 실수
 //   포맷(짧은 왕복 표현)이라 로케일/정밀도 문제가 없다.
 procedure SetJsonCellValue(ARowObj: TJsonObject; const AName: string; ATypeClass: TTypeClass; const AValue: Variant);
 begin
@@ -9419,7 +9419,7 @@ begin
     tcCurrency:
       ARowObj.F[AName] := Double(Currency(VarAsType(AValue, varCurrency)));
     tcDateTime:
-      // ISO8601 텍스트 고정 — System.JsonDataObjects 기본 UseUtcTime=True 의 로컬→UTC 변환(타임존 의존)을 피하고
+      // ISO8601 텍스트 고정 — System.Json 기본 UseUtcTime=True 의 로컬→UTC 변환(타임존 의존)을 피하고
       //   XML 경로(DateToISO8601/ISO8601ToDate)와 동일한 방식으로 왕복시킨다.
       ARowObj.S[AName] := DateToISO8601(VarToDateTime(AValue));
     tcBoolean:
@@ -10575,7 +10575,7 @@ begin
   end;
 end;
 
-{ 디자인타임 데이터 한 칸 — System.JsonDataObjects 배열에 덧붙인다(주의: System.JSON 은 이 유닛의 SCJson.TJsonObject 와 이름이 겹친다). }
+{ 디자인타임 데이터 한 칸 — System.Json 배열에 덧붙인다(주의: System.JSON 은 이 유닛의 SCJson.TJsonObject 와 이름이 겹친다). }
 procedure DesignCellAdd(AField: TField; ARow: TJsonArray);
 begin
   if AField.IsNull then

@@ -29,7 +29,7 @@ interface
 {$REGION 'uses'}
 uses
   System.SysUtils,
-  System.JsonDataObjects,
+  System.Json,
 
   Net.HttpServer.Base,
   Net.HttpServer;

@@ -376,7 +376,7 @@ uses
   System.IOUtils,
   System.Generics.Collections,
   System.UITypes,
-  System.JsonDataObjects,          { 프로젝트 표준 JSON — RTL 판은 한글을 \uXXXX 로 부풀린다 }
+  System.Json,          { 프로젝트 표준 JSON — RTL 판은 한글을 \uXXXX 로 부풀린다 }
   System.JsonHelpers,   { TJsonHelper — TryParseObj·PathArr·SafeStr 은 여기 있다 }
   System.Lang;
 {$ENDREGION}

@@ -1,6 +1,6 @@
 program JsonCheck;
 
-{ System.JsonDataObjects: parsing, writing, escapes, numbers at their limits, Unicode, errors, object and array
+{ System.Json: parsing, writing, escapes, numbers at their limits, Unicode, errors, object and array
   operations, round trips. One line a check, "ok <name>" or "FAIL <name>: <why>"; the exit code is 1 when one failed.
 
   Built from the library (lib\win64): run "lumi build" in this folder. }
@@ -13,7 +13,7 @@ uses
   System.Classes,
   System.Math,
   System.DateUtils,
-  System.JsonDataObjects;
+  System.Json;
 {$ENDREGION}
 
 var

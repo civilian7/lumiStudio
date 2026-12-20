@@ -34,7 +34,7 @@ uses
   System.Classes,
   System.Types,
   System.Generics.Collections,
-  System.JsonDataObjects,
+  System.Json,
   Vcl.Dock.Types;
 {$ENDREGION}
 
@@ -152,7 +152,7 @@ type
     /// <summary>분할 노드의 자식들에게 축 길이를 배분한다(px→%→fr, 잔차는 마지막 가시 자식).</summary>
     procedure DistributeChildren(ANode: TDockNode; const ARect: TRect);
     function  LeafAtNode(ANode: TDockNode; const APoint: TPoint): TDockNode;
-    /// <summary>노드를 대상 JSON 객체에 기록한다(배열이 자식 객체를 소유하는 System.JsonDataObjects 모델에 맞춰
+    /// <summary>노드를 대상 JSON 객체에 기록한다(배열이 자식 객체를 소유하는 System.Json 모델에 맞춰
     ///   새 객체를 만들어 반환하지 않고 주어진 객체를 채운다).</summary>
     procedure WriteNode(ANode: TDockNode; ATarget: TJsonObject; APPI: Integer);
     function  ReadNode(ASource: TJsonObject; APPI: Integer): TDockNode;
@@ -1289,7 +1289,7 @@ procedure TDockLayout.LoadFromString(const AText: string; APPI: Integer);
 var
   LValue: TJsonBaseObject;
 begin
-  // System.JsonDataObjects 은 파싱 실패 시 EJsonParserException 을 던진다 — 도킹 도메인 예외로 감싼다.
+  // System.Json 은 파싱 실패 시 EJsonParserException 을 던진다 — 도킹 도메인 예외로 감싼다.
   try
     LValue := TJsonBaseObject.Parse(AText);
   except
@@ -1310,7 +1310,7 @@ begin
       raise EDockError.Create(SRes(@SLayoutJsonRootNotObject));
     end;
 
-    // 주의: 형이 어긋난 값(children 이 배열이 아니라 객체인 것 같은)은 System.JsonDataObjects 의 캐스트 예외로 나온다 — 문서대로
+    // 주의: 형이 어긋난 값(children 이 배열이 아니라 객체인 것 같은)은 System.Json 의 캐스트 예외로 나온다 — 문서대로
     //   도킹 예외로 바꿔야 EDockError 만 잡는 호출자가 죽지 않는다.
     try
       FromJson(TJsonObject(LValue), APPI);

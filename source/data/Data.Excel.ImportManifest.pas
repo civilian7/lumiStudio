@@ -12,7 +12,7 @@ uses
   System.SysUtils,
   System.Classes,
   System.Generics.Collections,
-  System.JsonDataObjects,
+  System.Json,
   Data.Excel.SchemaInferrer;
 {$ENDREGION}
 

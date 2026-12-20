@@ -27,7 +27,7 @@ interface
 uses
   System.SysUtils,
   System.Classes,
-  System.JsonDataObjects,
+  System.Json,
   System.JsonHelpers,
   System.NetEncoding,
   System.Hash,

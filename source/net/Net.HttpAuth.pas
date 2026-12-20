@@ -36,7 +36,7 @@ uses
   System.SysUtils,
   System.Classes,
   System.DateUtils,
-  System.JsonDataObjects,
+  System.Json,
   System.JsonHelpers,
   System.Hash.Crypto,
   System.Hash.IO,

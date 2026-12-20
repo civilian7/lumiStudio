@@ -7,7 +7,7 @@ interface
 
 {$REGION 'uses'}
 uses
-  System.JsonDataObjects,
+  System.Json,
   Vcl.Chart.Core.Figure;
 {$ENDREGION}
 
@@ -483,7 +483,7 @@ class function TChartJson.FromJson(const AJson: string): TChartFigure;
 begin
   Result := TChartFigure.Create;
 
-  { 주의: <b>바깥에서 온 문자열이라 실패가 정상 경로다.</b> System.JsonDataObjects 의 Parse 는 깨진 JSON 에
+  { 주의: <b>바깥에서 온 문자열이라 실패가 정상 경로다.</b> System.Json 의 Parse 는 깨진 JSON 에
     EJsonException 을 던지므로 그대로 쓰면 「관용 파싱(미지원은 무시)」이라는 이 함수의
     계약이 깨져 사용자에게 오류 창이 뜬다. TryParseObj 는 nil 을 준다 —
     루트가 객체가 아닌 경우(배열·스칼라)도 nil 이라 따로 타입을 검사하지 않는다. }
@@ -565,7 +565,7 @@ begin
     except
       { 주의: <b>이 except 가 결함을 통째로 숨긴다.</b> 파싱 중 어떤 예외가 나도 「빈 figure」가
         되어 나가므로, 접근 위반이 나도 <b>화면에는 빈 차트만</b> 보이고 오류는 어디에도
-        남지 않는다. 실제로 System.JsonDataObjects 전환 때 표본 두 개가 그렇게 조용히 죽어 있었고,
+        남지 않는다. 실제로 System.Json 전환 때 표본 두 개가 그렇게 조용히 죽어 있었고,
         황금 기준선이 아니었으면 못 찾았다.
         원인을 볼 때는 <c>-DCP_JSON_DEBUG_RAISE</c> 로 빌드해 예외를 그대로 올린다. }
       {$IFDEF CP_JSON_DEBUG_RAISE}
@@ -586,7 +586,7 @@ class function TChartJson.ToJson(AFigure: TChartFigure): string;
 begin
   var LRoot := TJsonObject.Create;
   try
-    { 주의: <b>System.JsonDataObjects 은 부모가 만들어 준다.</b> RTL 처럼 「따로 만들어 AddPair 로 붙이는」
+    { 주의: <b>System.Json 은 부모가 만들어 준다.</b> RTL 처럼 「따로 만들어 AddPair 로 붙이는」
       구조가 아니라 <c>A[]</c>·<c>O[]</c>·<c>AddObject</c> 가 그 자리에 만들어 돌려주고
       <b>부모가 소유</b>한다 — 돌려받은 것을 Free 하면 이중 해제다. }
     var LData := LRoot.A['data'];

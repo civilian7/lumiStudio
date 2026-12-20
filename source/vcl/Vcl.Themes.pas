@@ -719,7 +719,7 @@ uses
   Vcl.Color,
   System.EncodingDetect,
   System.Global,
-  System.JsonDataObjects,
+  System.Json,
   System.Lang,
   Vcl.Palette,
   System.Settings,

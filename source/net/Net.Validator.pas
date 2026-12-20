@@ -143,7 +143,7 @@ type
 implementation
 
 uses
-  System.JsonDataObjects,
+  System.Json,
   Net.HttpServer.Base;
 
 {$REGION 'attribute constructors'}

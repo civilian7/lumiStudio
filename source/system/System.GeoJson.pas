@@ -130,7 +130,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.JsonDataObjects,
+  System.Json,
   System.JsonHelpers,
   System.Math;
 {$ENDREGION}

@@ -25,7 +25,7 @@ uses
   Vcl.Direct2D,
   Vcl.ScrollControl,
   Vcl.UIAProvider,
-  System.JsonDataObjects,
+  System.Json,
   Vcl.Color;
 {$ENDREGION}
 

@@ -490,7 +490,7 @@ uses
   System.StrUtils,
   Vcl.WinForms,
   Vcl.Graphics,
-  System.JsonDataObjects,
+  System.Json,
   System.JsonHelpers,
   System.Lang,
   System.Log,

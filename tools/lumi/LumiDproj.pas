@@ -19,7 +19,7 @@ unit LumiDproj;
 interface
 
 uses
-  SysUtils, Classes, LumiXml, System.JsonDataObjects;
+  SysUtils, Classes, LumiXml, System.Json;
 
 { the .dproj's settings as .lumiproj text; AWarnings: what was not carried over (macros, other configurations) }
 function DprojToLumiJson(const ADproj: string; out AWarnings: TStringArray): string;

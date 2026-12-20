@@ -50,7 +50,7 @@ implementation
 {$REGION 'uses'}
 uses
   System.TypInfo,
-  System.JsonDataObjects,
+  System.Json,
   System.JsonMapper;
 {$ENDREGION}
 

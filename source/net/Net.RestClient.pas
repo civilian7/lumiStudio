@@ -19,7 +19,7 @@ interface
 uses
   System.SysUtils,
 
-  System.JsonDataObjects,
+  System.Json,
   Net.HttpClient,
   Net.HttpRequest;
 {$ENDREGION}

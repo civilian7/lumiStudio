@@ -6,7 +6,7 @@ interface
 uses
   System.SysUtils,
   Data.DB,
-  System.JsonDataObjects,
+  System.Json,
   Data.JsonDataSet;
 {$ENDREGION}
 

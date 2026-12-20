@@ -15,7 +15,7 @@ interface
 uses
   System.SysUtils,
   System.Classes,
-  System.JsonDataObjects,
+  System.Json,
   Net.HttpRequest,
   Net.RestClient;
 {$ENDREGION}

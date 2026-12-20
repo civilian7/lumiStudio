@@ -7,7 +7,7 @@ interface
 {$REGION 'uses'}
 uses
   Vcl.Canvas,
-  System.JsonDataObjects,
+  System.Json,
   System.Generics.Collections,
   Vcl.Chart.Core.Types,
   Vcl.Chart.Core.Trace,
@@ -886,7 +886,7 @@ begin
       var LObj := LSrc.Values[I].ObjectValue;
       if Length(Result.Header) = 0 then
       begin
-        { 주의: System.JsonDataObjects 의 객체 열거는 <b>이름 색인</b>이다(RTL 의 TJSONPair 열거자가 없다).
+        { 주의: System.Json 의 객체 열거는 <b>이름 색인</b>이다(RTL 의 TJSONPair 열거자가 없다).
           Names[] 는 넣은 차례를 지키므로 헤더가 원본 순서대로 나온다. }
         SetLength(Result.Header, LObj.Count);
         for var K := 0 to LObj.Count - 1 do

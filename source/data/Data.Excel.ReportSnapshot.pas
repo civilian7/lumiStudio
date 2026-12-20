@@ -12,7 +12,7 @@ uses
   System.Classes,
   System.Generics.Collections,
   System.Zip,
-  System.JsonDataObjects,
+  System.Json,
   Data.Excel.ReportTemplate,
   Data.Excel.ReportRenderer;
 {$ENDREGION}

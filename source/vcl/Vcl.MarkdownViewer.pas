@@ -3,7 +3,7 @@
 {******************************************************************************
   TMarkdownViewer — 마크다운 <b>렌더 전용</b> 뷰어.
   내부에 TWebView 를 호스팅해 markdown-it 기반 웹 번들(Vcl.MarkdownViewer.res 의
-  MDVIEW_BUNDLE)을 띄운다. 호스트 ↔ JS 는 한 줄 JSON — System.JsonDataObjects 으로 만들고 읽는다.
+  MDVIEW_BUNDLE)을 띄운다. 호스트 ↔ JS 는 한 줄 JSON — System.Json 으로 만들고 읽는다.
 
   주의: <b>편집 API 가 없는 것이 이 컨트롤의 정의다.</b> ApplyFormat·Undo·TableCommand·
     InsertImage 는 물론 <b>ReadOnly 조차 없다</b> — 끌 수 있는 자물쇠는 언젠가 꺼진다.
@@ -594,7 +594,7 @@ uses
   System.Math,      { Max — 오류 화면의 자리 계산 }
   Winapi.Windows,   { RT_RCDATA · GetRValue }
   Vcl.Color,
-  System.JsonDataObjects,
+  System.Json,
   System.JsonHelpers,
   System.Log,
   Vcl.Themes,
@@ -700,7 +700,7 @@ end;
     이미 낡은 값이다. 쌓아 두면 그 낡은 값이 새 값을 <b>덮는다</b>.
 
   주의: <b>메서드가 아니라 유닛 함수</b>인 까닭: 인자 형이 <c>TJsonObject</c> 라 메서드로 두면
-    <c>System.JsonDataObjects</c> 을 <b>interface</b> uses 에 올려야 한다. 그러면 이 유닛을 쓰는 모든 곳이
+    <c>System.Json</c> 을 <b>interface</b> uses 에 올려야 한다. 그러면 이 유닛을 쓰는 모든 곳이
     그것을 함께 들이고, <c>System.Value</c> 와 같이 쓰는 유닛에서 <c>IValue</c> 가 가려진다
     (C:\works\CLAUDE.md 의 실측). 구현부에만 두는 편이 값이 싸다. }
 procedure PostJson(AWebView: TWebView; AMsg: TJsonObject; AReady: Boolean);

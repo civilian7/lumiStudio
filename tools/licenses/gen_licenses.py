@@ -55,7 +55,7 @@ FIXED = [
     ('Unicode Character Database (case pairs)', '5.1 (System.RegularExpressionsCore)', 'Unicode-3.0', 'rtl.fpl',
      'unicode.txt', 'https://www.unicode.org/license.txt',
      (MOON / 'doc' / 'LICENSING.md', r'UNICODE LICENSE V3', r'authorization of the copyright holder')),
-    ('JsonDataObjects', 'System.JsonDataObjects', 'MIT', 'rtl.fpl', 'jsondataobjects.txt',
+    ('JsonDataObjects', 'System.Json', 'MIT', 'rtl.fpl', 'jsondataobjects.txt',
      'https://github.com/ahausladen/JsonDataObjects', LUMIMD / 'jsondataobjects.txt'),
     ('Delphi-Cross-Socket (WiNDDRiVER)', 'Net.* (source\\net)', 'LGPL-3.0', 'net.fpl', 'delphi-cross-socket-LGPL-3.0.txt',
      'https://github.com/winddriver/Delphi-Cross-Socket', Path(__file__).resolve().parent / 'upstream' / 'Delphi-Cross-Socket-LICENSE.txt'),

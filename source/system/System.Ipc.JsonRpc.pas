@@ -38,7 +38,7 @@ uses
   System.SysUtils,
   System.SyncObjs,
   System.Generics.Collections,
-  System.JsonDataObjects;
+  System.Json;
 {$ENDREGION}
 
 const
@@ -185,7 +185,7 @@ type
 ///   <para>주의: <b>응답의 <c>id</c> 는 REQUIRED 다</b>(§5). 그래서 <c>ASrc</c> 가 nil 이거나
 ///   <c>id</c> 키가 없거나 돌려줄 수 없는 형(객체·배열)이면 <b><c>"id":null</c></b> 을
 ///   넣는다 — 넣지 않으면 표준 클라이언트가 상관을 못 맞춰 그 응답을 버린다.</para>
-///   <para>주의: <c>System.JsonDataObjects</c> 에서 <c>null</c> 을 쓰는 길은 <c>O['id'] := nil</c> 이다
+///   <para>주의: <c>System.Json</c> 에서 <c>null</c> 을 쓰는 길은 <c>O['id'] := nil</c> 이다
 ///   (내부적으로 jdtObject + nil 이고 직렬화가 <c>null</c> 을 낸다 — 실측 확인).</para>
 /// </remarks>
 procedure SCJsonRpcCopyId(const ASrc, ADest: TJsonObject);
@@ -234,7 +234,7 @@ end;
 procedure SCJsonRpcCopyId(const ASrc, ADest: TJsonObject);
 begin
   // 주의: Contains 로 가른다 — Types 로는 「키 없음」과 「null」이 갈리지 않는 것처럼 보인다.
-  //   (System.JsonDataObjects 은 파싱한 null 을 jdtObject+nil 로 담고, 없는 키는 jdtNone 이다.)
+  //   (System.Json 은 파싱한 null 을 jdtObject+nil 로 담고, 없는 키는 jdtNone 이다.)
   if not Assigned(ASrc) or not ASrc.Contains('id') then
   begin
     ADest.O['id'] := nil;

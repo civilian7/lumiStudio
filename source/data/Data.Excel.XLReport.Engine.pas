@@ -32,7 +32,7 @@ uses
   System.Classes,
   System.Generics.Collections,
   Data.DB,
-  System.JsonDataObjects,
+  System.Json,
   Data.Excel.XLReport.Types;
 {$ENDREGION}
 

@@ -217,7 +217,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.JsonDataObjects,
+  System.Json,
   System.Log,
   Data.Sql.QueryResult;
 {$ENDREGION}

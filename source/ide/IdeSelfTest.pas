@@ -22,7 +22,7 @@ uses
   System.SysUtils, System.Classes, System.IOUtils, System.Math, System.TypInfo, System.StrUtils, System.UITypes, System.Async,
   Winapi.Windows, Winapi.Imm, Winapi.ActiveX, Winapi.ShellAPI, Win32.System.Threading, Win32.UI.WindowsAndMessaging, Winapi.Messages, Vcl.WinForms, Vcl.WinControls,
   Vcl.Commands, Vcl.Styles, Vcl.Base.Graphics, Vcl.Base.Forms, Vcl.Base.StdCtrls, Vcl.Base.ExtCtrls, Vcl.FormFile, Vcl.FormFile.Design, Vcl.Designer, Vcl.Timers, Vcl.CommandServer,
-  System.JsonDataObjects, Net.HttpClient, Net.ApiClient.Model, Vcl.Shell.DragFiles, Vcl.MarkdownViewer, Vcl.TreeView, Vcl.ListBox, Vcl.PageControl, Vcl.Dock.TabControl, Vcl.Dock.Panel, Vcl.Dock.Splitter, Vcl.Dock.Host, Vcl.Dock.Types, Vcl.Dock.AutoHide, Vcl.Edit, Vcl.Buttons, Vcl.Labels, Vcl.HintWindow,
+  System.Json, Net.HttpClient, Net.ApiClient.Model, Vcl.Shell.DragFiles, Vcl.MarkdownViewer, Vcl.TreeView, Vcl.ListBox, Vcl.PageControl, Vcl.Dock.TabControl, Vcl.Dock.Panel, Vcl.Dock.Splitter, Vcl.Dock.Host, Vcl.Dock.Types, Vcl.Dock.AutoHide, Vcl.Edit, Vcl.Buttons, Vcl.Labels, Vcl.HintWindow,
   IdeModelViewer, Insight.Format, Insight.Metrics, Insight.Outline, Insight.Flow, Vcl.Inspector, Vcl.Inspector.Types, Vcl.Inspector.Editors, Vcl.Inspector.Dialogs, System.Lang, Vcl.Themes, Vcl.Bar, Vcl.ToolButton, Vcl.ActionList, Vcl.DataControls, Vcl.MemTable, Vcl.TextEditor.CodeEditor, Vcl.TextEditor.DiffViewer,
   Vcl.TextEditor.StickyScroll, Vcl.TextEditor.Types, Vcl.TextEditor.Utils, Vcl.TextEditor.KeyCommands,
   Vcl.TextEditor.SQL, Vcl.TextEditor.SQL.Editor, Vcl.InputDialog, Vcl.Bar.Popup,
@@ -7905,13 +7905,13 @@ begin
       var HasHint := Shell.CodeInsight.ParameterHint(CompletionEditor, HintSignature, HintMarked, HintArgument);
       Check('parameter hint', HasHint and (HintArgument = 2) and
         (HintMarked = 'Paint(AShape: TObject; **const AColor, AWidth: Integer**)'), HintMarked);
-      { find unit: TJsonObject is the library's System.JsonDataObjects; added to the implementation's uses once }
+      { find unit: TJsonObject is the library's System.Json; added to the implementation's uses once }
       CompletionEditor.Text := 'unit Shapes;' + sLineBreak + 'interface' + sLineBreak + 'uses' + sLineBreak + '  SysUtils;' + sLineBreak +
         'implementation' + sLineBreak + 'uses' + sLineBreak + '  Classes;' + sLineBreak + 'end.';
       var JsonUnits := string.Join(',', Shell.CodeInsight.UnitsDeclaring(CompletionEditor, 'TJsonObject'));
-      var AddedOnce := Shell.AddUsesUnit(CompletionEditor, 'System.JsonDataObjects');
-      var AddedTwice := Shell.AddUsesUnit(CompletionEditor, 'System.JsonDataObjects');
-      { completion: TJsonArray chosen (one unit, System.JsonDataObjects - used now) adds nothing more; a member after a dot never }
+      var AddedOnce := Shell.AddUsesUnit(CompletionEditor, 'System.Json');
+      var AddedTwice := Shell.AddUsesUnit(CompletionEditor, 'System.Json');
+      { completion: TJsonArray chosen (one unit, System.Json - used now) adds nothing more; a member after a dot never }
       CompletionEditor.Text := CompletionEditor.Text.Replace('end.', 'procedure P;' + sLineBreak + 'begin' + sLineBreak + '  TJsonArray' +
         sLineBreak + 'end;' + sLineBreak + 'end.');
       CompletionEditor.TextPosition := GetPosition(Length('  TJsonArray') + 1, 10);
@@ -7919,10 +7919,10 @@ begin
       CompletionEditor.Lines[10] := '  TButton';
       CompletionEditor.TextPosition := GetPosition(Length('  TButton') + 1, 10);
       var ButtonUnit := Shell.CodeInsight.CompletionUsesUnit(CompletionEditor, 'TButton');
-      Check('completion adds the unit', (ButtonUnit = 'Vcl.Buttons') and CompletionEditor.Text.Contains('  Classes,' + sLineBreak + '  System.JsonDataObjects,' + sLineBreak + '  Vcl.Buttons;'),
+      Check('completion adds the unit', (ButtonUnit = 'Vcl.Buttons') and CompletionEditor.Text.Contains('  Classes,' + sLineBreak + '  System.Json,' + sLineBreak + '  Vcl.Buttons;'),
         ButtonUnit + ' / ' + string.Join(',', Shell.CodeInsight.UnitsDeclaring(CompletionEditor, 'TButton')));
-      Check('find unit', JsonUnits.Contains('System.JsonDataObjects') and AddedOnce and not AddedTwice and (AutoAdded = '') and
-        (CompletionEditor.Lines[6] = '  Classes,') and CompletionEditor.Lines[7].StartsWith('  System.JsonDataObjects') and
+      Check('find unit', JsonUnits.Contains('System.Json') and AddedOnce and not AddedTwice and (AutoAdded = '') and
+        (CompletionEditor.Lines[6] = '  Classes,') and CompletionEditor.Lines[7].StartsWith('  System.Json') and
         (CompletionEditor.Lines[3] = '  SysUtils;'), JsonUnits + ' / ' + CompletionEditor.Lines[6] + ' / ' + CompletionEditor.Lines[7]);
       { declaration tip over Radius (the find-declaration text again) }
       CompletionEditor.Text := 'unit Shapes;' + sLineBreak + 'interface' + sLineBreak + 'type' + sLineBreak +

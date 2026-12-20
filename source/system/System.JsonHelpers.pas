@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   System.JsonDataObjects 사용 보조 헬퍼. 반복되는 패턴을 한 줄로 줄인다.
+///   System.Json 사용 보조 헬퍼. 반복되는 패턴을 한 줄로 줄인다.
 ///     - 파싱 + try/finally Free → TryParseObj / TryParseArr (문자열·바이트), HoldObj / HoldArr
 ///     - JSON 파일 입출력 → LoadObjectFromFile / SaveObjectToFile (atomic)
 ///     - 깊은 경로 → PathS / PathI / PathI64 / PathF / PathB / PathDate / PathObj / PathArr / PathExists
@@ -18,7 +18,7 @@ uses
   System.SysUtils,
   System.Classes,
   System.TypInfo,
-  System.JsonDataObjects;
+  System.Json;
 {$ENDREGION}
 
 type
@@ -47,7 +47,7 @@ type
   end;
 
   /// <summary>
-  ///   System.JsonDataObjects 사용 보조 클래스 헬퍼들.
+  ///   System.Json 사용 보조 클래스 헬퍼들.
   /// </summary>
   TJsonHelper = class
   private
@@ -157,7 +157,7 @@ type
     ///   배열 요소 하나를 다른 배열로 <b>타입을 보존해</b> 옮깁니다.
     /// </summary>
     /// <remarks>
-    ///   주의: RTL 의 <c>Items[I].Clone</c> 자리에 쓴다 — System.JsonDataObjects 은 홑값을 객체로 들고 있지
+    ///   주의: RTL 의 <c>Items[I].Clone</c> 자리에 쓴다 — System.Json 은 홑값을 객체로 들고 있지
     ///   않아 <b>Clone 할 대상이 없다</b>. 갈래를 보고 알맞은 <c>Add</c> 오버로드를 부른다.
     ///   객체·배열만 복제(Clone)하고 나머지는 값으로 옮긴다.
     /// </remarks>
@@ -439,7 +439,7 @@ begin
 end;
 
 resourcestring
-  // 상류 System.JsonDataObjects 의 RsTypeCastError 와 동일 메시지(해당 resourcestring 은 구현부 private).
+  // 상류 System.Json 의 RsTypeCastError 와 동일 메시지(해당 resourcestring 은 구현부 private).
   RsTypeCastError = 'Cannot cast %s into %s';
 
 function JO(const AData: string): TJsonObject;
@@ -879,7 +879,7 @@ type
   );
 
 /// <summary>
-///   System.JsonDataObjects 의 형변환 게터(<c>Value</c>·<c>IntValue</c>·<c>LongValue</c>·<c>FloatValue</c>·<c>BoolValue</c>)가 이 항목을
+///   System.Json 의 형변환 게터(<c>Value</c>·<c>IntValue</c>·<c>LongValue</c>·<c>FloatValue</c>·<c>BoolValue</c>)가 이 항목을
 ///   <c>EJsonCastException</c>·<c>EConvertError</c> 없이 읽어 내는지 미리 판정한다. 항목이 nil 이면 False.
 /// </summary>
 /// <remarks>

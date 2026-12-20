@@ -19,7 +19,7 @@ uses
   System.SysUtils,
   System.Classes,
   System.Generics.Collections,
-  System.JsonDataObjects,    // 주의: System.Value 앞 — System.JsonDataObjects 의 열거값 IValue 가 IValue 를 가리지 않게(뒤에 온 유닛이 이긴다)
+  System.Json,    // 주의: System.Value 앞 — System.Json 의 열거값 IValue 가 IValue 를 가리지 않게(뒤에 온 유닛이 이긴다)
   System.Value,
   System.EventBus,
   System.JsonMapper;

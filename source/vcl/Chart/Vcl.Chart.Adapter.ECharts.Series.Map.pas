@@ -12,7 +12,7 @@ implementation
 {$REGION 'uses'}
 uses
   System.Math,
-  System.JsonDataObjects,
+  System.Json,
   Vcl.Chart.Core.Json,
   Vcl.Chart.Adapter.ECharts.Data,
   Vcl.Chart.Adapter.ECharts.Context,

@@ -13,7 +13,7 @@ interface
 uses
   System.SysUtils,
   System.Generics.Collections,
-  System.JsonDataObjects;
+  System.Json;
 
 const
   /// <summary>파일 형식 표지.</summary>

@@ -125,7 +125,7 @@ implementation
 {$REGION 'uses'}
 uses
   System.Generics.Defaults,
-  System.JsonDataObjects,
+  System.Json,
   System.Lang;
 {$ENDREGION}
 
@@ -548,7 +548,7 @@ begin
     end;
 
     { 사람이 읽는 자료라 들여쓴다 — 공휴일 이름은 현재 UI 언어(SRes)를 따르고, 비 ASCII
-      문자는 System.JsonDataObjects 기본값(EscapeAllNonASCIIChars=False)대로 이스케이프하지 않는다. }
+      문자는 System.Json 기본값(EscapeAllNonASCIIChars=False)대로 이스케이프하지 않는다. }
     Result := LRoot.ToJSON(False);
   finally
     LRoot.Free;

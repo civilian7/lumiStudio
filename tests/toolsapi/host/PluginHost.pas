@@ -8,7 +8,7 @@ program PluginHost;
 {$APPTYPE CONSOLE}
 
 uses
-  SysUtils, Classes, System.JsonDataObjects, Vcl.Commands, Vcl.Events, Vcl.IdeServices;
+  SysUtils, Classes, System.Json, Vcl.Commands, Vcl.Events, Vcl.IdeServices;
 
 var
   Failed: Integer;

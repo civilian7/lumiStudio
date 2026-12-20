@@ -4,7 +4,7 @@ interface
 
 uses
   System.Classes, System.SysUtils, Vcl.TextEditor, Vcl.TextEditor.CodeFolding.Regions, Vcl.TextEditor.Highlighter, Vcl.TextEditor.Highlighter.Attributes,
-  Vcl.TextEditor.Highlighter.Colors, Vcl.TextEditor.Highlighter.Rules, System.JsonDataObjects, Vcl.TextEditor.JsonHelper, Vcl.TextEditor.SkipRegions;
+  Vcl.TextEditor.Highlighter.Colors, Vcl.TextEditor.Highlighter.Rules, System.Json, Vcl.TextEditor.JsonHelper, Vcl.TextEditor.SkipRegions;
 
 type
   TTextEditorHighlighterImportJSON = class(TObject)

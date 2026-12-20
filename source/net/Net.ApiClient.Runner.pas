@@ -137,7 +137,7 @@ uses
   System.NetEncoding,
   System.Diagnostics,
   Net.HttpParams,
-  System.JsonDataObjects;
+  System.Json;
 
 resourcestring
   SApiTokenFailed = '토큰을 받지 못했습니다(%d): %s';

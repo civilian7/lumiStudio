@@ -31,7 +31,7 @@ uses
   Winapi.Windows,
   Winapi.Messages,   { TMessage · CM_MOUSELEAVE — 밴드 헤더를 떠날 때 호버를 지운다 }
   Vcl.WinControls,
-  System.JsonDataObjects,
+  System.Json,
   System.JsonHelpers,
   System.Generics.Collections,
   Vcl.Glyphs,

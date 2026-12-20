@@ -12,7 +12,7 @@ implementation
 uses
   Vcl.Canvas,
   System.SysUtils,
-  System.JsonDataObjects,
+  System.Json,
   Vcl.Chart.Core.Types,
   Vcl.Chart.Core.Trace,
   Vcl.Chart.Core.Figure,

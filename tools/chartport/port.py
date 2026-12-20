@@ -34,7 +34,7 @@ OTHER_UNITS = {
     'SCDialogService': 'Vcl.DialogService', 'SCDialogFooter': 'Vcl.DialogFooter', 'SCComboBox': 'Vcl.ComboBox',
     'SCColorButton': 'Vcl.ColorButton', 'SCCheckControls': 'Vcl.CheckControls', 'SCButtons': 'Vcl.Buttons',
     'SCQuickJS.API': 'System.Script.QuickJS.Api', 'SCThorVG': 'Vcl.ThorVG',
-    'SCJson': 'System.JsonDataObjects', 'SCJsonHelpers': 'System.JsonHelpers', 'SCLog': 'System.Log',
+    'SCJson': 'System.Json', 'SCJsonHelpers': 'System.JsonHelpers', 'SCLog': 'System.Log',
     'SCLang': 'System.Lang',
     'SCHash.Crypto': 'System.Hash.Crypto', 'SCHash.IO': 'System.Hash.IO',
 }

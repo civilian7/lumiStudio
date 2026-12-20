@@ -6,7 +6,7 @@ interface
 uses
   System.SysUtils,
   System.Generics.Collections,
-  System.JsonDataObjects,
+  System.Json,
   Vcl.Chart.Adapter.ECharts.Context,
   Vcl.Chart.Adapter.ECharts.Data;
 {$ENDREGION}

@@ -28,7 +28,7 @@ uses
   System.SysUtils,
   System.DateUtils,
   System.JsonHelpers,
-  System.JsonDataObjects,
+  System.Json,
   Data.DB,
   Data.FmtBcd,
   Data.Rest.Schema;

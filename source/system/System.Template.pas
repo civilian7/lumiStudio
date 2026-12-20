@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   Mustache 계열 HTML 템플릿 엔진. 데이터는 System.JsonDataObjects 의 <c>TJsonObject</c> 다.
+///   Mustache 계열 HTML 템플릿 엔진. 데이터는 System.Json 의 <c>TJsonObject</c> 다.
 /// </summary>
 /// <remarks>
 ///   <para>
@@ -50,7 +50,7 @@ uses
   System.Classes,
   System.SyncObjs,
   System.Generics.Collections,
-  System.JsonDataObjects;
+  System.Json;
 {$ENDREGION}
 
 resourcestring
@@ -92,7 +92,7 @@ type
   /// <summary>컴파일된 템플릿(최상위 노드 목록, 노드를 소유한다).</summary>
   TTemplateProgram = TObjectList<TTemplateNode>;
 
-  /// <summary>Mustache 계열 HTML 템플릿 엔진(데이터 = System.JsonDataObjects <c>TJsonObject</c>).</summary>
+  /// <summary>Mustache 계열 HTML 템플릿 엔진(데이터 = System.Json <c>TJsonObject</c>).</summary>
   TTemplate = class
   private
     { 이름 → 컴파일한 프로그램. 주의: 값을 소유하지만 사전이 해제하게 두지 않는다 — 다른 스레드가 렌더 중인 프로그램을

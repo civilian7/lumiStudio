@@ -12,7 +12,7 @@ uses
   System.SyncObjs,
   System.Generics.Collections,
   Data.Sql.Provider,
-  System.JsonDataObjects,
+  System.Json,
   Data.Sql.SchemaCache,
   Data.Sql.MySQL.Api,
   Data.Sql.MySQL.Types;

@@ -11,7 +11,7 @@ implementation
 uses
   System.SysUtils,
   System.Math,
-  System.JsonDataObjects,
+  System.Json,
   Vcl.Chart.Core.Trace,
   Vcl.Chart.Core.Figure,
   Vcl.Chart.Adapter.ECharts.Data,

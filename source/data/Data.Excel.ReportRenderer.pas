@@ -66,7 +66,7 @@ uses
   System.StrUtils,
   System.Math,
   System.Generics.Defaults,
-  System.JsonDataObjects,
+  System.Json,
   System.Log;
 {$ENDREGION}
 

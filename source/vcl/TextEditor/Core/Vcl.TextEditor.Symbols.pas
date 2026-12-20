@@ -117,8 +117,8 @@ implementation
 uses
   System.StrUtils,
   System.IOUtils,
-  System.JsonDataObjects,          { 프로젝트 표준 JSON — RTL 판은 한글을 \uXXXX 로 부풀린다 }
-  System.JsonHelpers;   { TJsonHelper — TryParseObj·PathArr·SafeStr 은 여기 있다(System.JsonDataObjects 이 아니다) }
+  System.Json,          { 프로젝트 표준 JSON — RTL 판은 한글을 \uXXXX 로 부풀린다 }
+  System.JsonHelpers;   { TJsonHelper — TryParseObj·PathArr·SafeStr 은 여기 있다(System.Json 이 아니다) }
 {$ENDREGION}
 
 const

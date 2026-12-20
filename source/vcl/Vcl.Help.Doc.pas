@@ -187,7 +187,7 @@ uses
   System.Generics.Defaults,
   System.IOUtils,
   Vcl.WinControls,
-  System.JsonDataObjects,
+  System.Json,
   System.JsonHelpers,
   System.Log,
   Vcl.Help,

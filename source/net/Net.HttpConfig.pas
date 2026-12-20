@@ -56,7 +56,7 @@ uses
   System.SysUtils,
   System.Classes,
   System.IOUtils,
-  System.JsonDataObjects,
+  System.Json,
   System.JsonHelpers,
   System.Generics.Collections,
 

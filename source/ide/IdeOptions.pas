@@ -164,7 +164,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.SysUtils, System.Math, System.JsonDataObjects, IdeToolPalette;
+  System.SysUtils, System.Math, System.Json, IdeToolPalette;
 {$ENDREGION}
 
 function TIdeOptions.FormatOptions: TFormatOptions;

@@ -16,7 +16,7 @@ uses
   System.Math,
   System.Generics.Collections,
   System.Generics.Defaults,
-  System.JsonDataObjects,
+  System.Json,
   Vcl.Chart.Core.Types,
   Vcl.Chart.Core.Trace,
   Vcl.Chart.Core.Figure,

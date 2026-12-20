@@ -31,7 +31,7 @@
 {$R lumidbg.res}
 
 uses
-  Windows, SysUtils, Classes, Math, SyncObjs, Generics.Collections, System.JsonDataObjects, DwarfLines, DwarfInfo;
+  Windows, SysUtils, Classes, Math, SyncObjs, Generics.Collections, System.Json, DwarfLines, DwarfInfo;
 
 { kernel32's, not in the Windows unit }
 function QueryFullProcessImageNameW(hProcess: THandle; dwFlags: DWORD; lpExeName: PWideChar;

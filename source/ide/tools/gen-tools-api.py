@@ -579,7 +579,7 @@ def write_services_impl(services):
            'interface', '', "{$REGION 'uses'}", 'uses', '  Ide.ToolsApi;', '{$ENDREGION}', '',
            '{ the services the IDE hands its plugins (one for the process) }',
            'function NewIdeServices: IIdeServices;', '', 'implementation', '',
-           "{$REGION 'uses'}", 'uses', '  System.SysUtils, System.JsonDataObjects, Vcl.Commands, Vcl.IdeServices;', '{$ENDREGION}', '',
+           "{$REGION 'uses'}", 'uses', '  System.SysUtils, System.Json, Vcl.Commands, Vcl.IdeServices;', '{$ENDREGION}', '',
            'type']
     for item, entries in objs:
         out += ['  T%s = class(TInterfacedObject, %s)' % (item['name'][1:], item['name']), '  private',

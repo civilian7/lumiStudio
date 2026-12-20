@@ -29,7 +29,7 @@ CORE_UNITS = {
     'SCDateUtils': 'System.DateUtilsExt', 'SCDictionary': 'System.DictionaryExt',
     'SCHash.Base': 'System.Hash.Base', 'SCHash.Crypto': 'System.Hash.Crypto', 'SCHash.IO': 'System.Hash.IO',
     'SCHash.NonCrypto.CRC': 'System.Hash.NonCrypto.CRC',
-    'SCIOUtils': 'System.IOUtilsExt', 'SCJson': 'System.JsonDataObjects', 'SCJsonHelpers': 'System.JsonHelpers',
+    'SCIOUtils': 'System.IOUtilsExt', 'SCJson': 'System.Json', 'SCJsonHelpers': 'System.JsonHelpers',
     'SCJsonMapper': 'System.JsonMapper', 'SCLog': 'System.Log', 'SCRegEx': 'System.RegExExt',
     'SCSyncObjs': 'System.SyncObjsExt', 'SCTimerQueue': 'System.TimerQueue', 'SCUtils': 'System.Utils',
     'SCProcess': 'System.Process', 'SCXml.Dom': 'System.Xml.Dom', 'SCXml.Api': 'System.Xml.Api',

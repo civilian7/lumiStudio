@@ -19,7 +19,7 @@ uses
   System.Classes,
   System.Generics.Collections,
   Data.DB,
-  System.JsonDataObjects,
+  System.Json,
   System.Async,
   Data.JsonDataSet,
   Data.Rest.Connection,

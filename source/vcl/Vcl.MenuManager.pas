@@ -55,7 +55,7 @@ uses
   System.SysUtils,
   System.Classes,
   System.Generics.Collections,
-  System.JsonDataObjects;
+  System.Json;
 {$ENDREGION}
 
 resourcestring

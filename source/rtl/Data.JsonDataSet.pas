@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   TJsonDataSet — System.JsonDataObjects DOM(TJsonArray)을 값 복사 없이 TDataSet 커서로 노출하는 어댑터.
+///   TJsonDataSet — System.Json DOM(TJsonArray)을 값 복사 없이 TDataSet 커서로 노출하는 어댑터.
 ///   저장소는 부착된 TJsonArray 자체(각 항목 TJsonObject)이며, 셀 읽기는 GetFieldData 시점에
 ///   JSON typed 접근자로 직결된다(추가 메모리 = FView 인덱스 + 스키마뿐).
 ///   편집은 DOM write-through(Edit/Insert/Append/Delete) — Post 시점에 대상 TJsonObject 에
@@ -19,7 +19,7 @@
 ///   개입한 뒤에는 이전에 보관한 북마크를 재검증(재획득) 없이 재사용하지 않아야 한다.
 ///
 ///   주의: 계약 타입(REST 서비스 계약 §3): decimal=ftFMTBCD/ftBCD(JSON 숫자, <b>유효 숫자 15자리까지</b> 정확 —
-///   System.JsonDataObjects 의 숫자가 Double 이라서다. 넘으면 Post 가 EDatabaseError), text·json=ftWideMemo(문자열),
+///   System.Json 의 숫자가 Double 이라서다. 넘으면 Post 가 EDatabaseError), text·json=ftWideMemo(문자열),
 ///   bytes=ftBlob(base64 문자열), date='yyyy-mm-dd', time='hh:nn:ss', datetime='yyyy-mm-ddThh:nn:ss.zzzZ'.
 ///   주의: datetime 필드의 값은 <b>UTC</b> 다 — 읽을 때 'Z' 문자열을 그대로 두고, 쓸 때도 변환 없이 'Z' 를 붙인다.
 ///   (쓰기만 로컬로 간주해 바꿔 쓰면 편집할 때마다 시차만큼 밀린다.)
@@ -33,7 +33,7 @@ uses
   System.Classes,
   System.Generics.Collections,
   Data.DB,
-  System.JsonDataObjects;
+  System.Json;
 {$ENDREGION}
 
 resourcestring
@@ -489,7 +489,7 @@ const
   CRecBufSize = SizeOf(TRecBufLayout);
   CInferMinStrSize = 20;    // 추론 문자열 필드 최소 Size
   CInferMaxStrSize = 1000;  // 추론 문자열 필드 상한 Size
-  // 주의: System.JsonDataObjects 은 실수를 유효 숫자 15자리로 쓴다(DoubleToText) — 그 안이면 Double 을 거쳐도 글자가 그대로 돌아온다.
+  // 주의: System.Json 은 실수를 유효 숫자 15자리로 쓴다(DoubleToText) — 그 안이면 Double 을 거쳐도 글자가 그대로 돌아온다.
   CMaxExactDecimalDigits = 15;
 
 // 필드 타입 → 비교/추출 클래스 판별 헬퍼(정수 계열 여부)
@@ -1594,7 +1594,7 @@ begin
       Continue;
     end;
 
-    // Values[] 대입은 타입을 그대로 옮기고 배열·오브젝트는 복제한다(System.JsonDataObjects Assign).
+    // Values[] 대입은 타입을 그대로 옮기고 배열·오브젝트는 복제한다(System.Json Assign).
     LObj.Values[LName] := ASrc.Values[LName];
   end;
 

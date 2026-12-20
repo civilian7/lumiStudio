@@ -153,7 +153,7 @@ uses
   System.Generics.Collections,
   System.Generics.Defaults,
 
-  System.JsonDataObjects,
+  System.Json,
   System.LogContext;
 {$ENDREGION}
 
@@ -596,7 +596,7 @@ begin
   // 주의: <b>필드 매핑은 이 한 곳에만 둔다</b>(설계 §4.4). 나중에 OTLP 로 옮길 때 이 표만 본다.
   //   OTel Logs Data Model 을 짧은 키로: Timestamp→ts · SeverityText→lvl · Body→msg ·
   //   TraceId→trace_id · SpanId→span_id.
-  // 주의: <b>System.JsonDataObjects 을 쓴다.</b> RTL System.JSON 은 비ASCII 를 전부 \uXXXX 로 바꿔 한글 한
+  // 주의: <b>System.Json 을 쓴다.</b> RTL System.JSON 은 비ASCII 를 전부 \uXXXX 로 바꿔 한글 한
   //   글자가 여섯 자가 된다 — 파일이 부풀고 사람이 못 읽는다.
   var LDoc := TJsonObject.Create;
   try

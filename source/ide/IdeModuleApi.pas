@@ -85,7 +85,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.Math, Vcl.WinControls, Vcl.Events, System.Lang, System.JsonDataObjects, Vcl.TextEditor.Types, Vcl.TextEditor.Utils,
+  System.Math, Vcl.WinControls, Vcl.Events, System.Lang, System.Json, Vcl.TextEditor.Types, Vcl.TextEditor.Utils,
   Vcl.TextEditor.Keymaps, Vcl.PageControl, Vcl.Clipbrd, System.IOUtils, System.UITypes, Vcl.Base.Dialogs, Vcl.Panel,
   Vcl.Buttons, Vcl.Base.Controls, Vcl.TextEditor.Diff, Vcl.TextEditor.DiffViewer,
   Insight.Lexer, Insight.Outline, System.Types, System.Character, System.Generics.Collections, System.Generics.Defaults, Vcl.TreeView, Vcl.Edit, Vcl.Labels,

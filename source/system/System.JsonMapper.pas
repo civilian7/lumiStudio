@@ -2,13 +2,13 @@
 {                                                                              }
 {       SC core library                                                        }
 {                                                                              }
-{       JSON 자동 매핑(RTTI ↔ System.JsonDataObjects) — 레코드/클래스 ↔ TJsonObject            }
+{       JSON 자동 매핑(RTTI ↔ System.Json) — 레코드/클래스 ↔ TJsonObject            }
 {                                                                              }
 {******************************************************************************}
 unit System.JsonMapper;
 
 (*
-  RTTI 기반 제네릭 JSON 매퍼. System.JsonDataObjects(TJsonObject) 과 레코드/클래스를 자동 매핑한다.
+  RTTI 기반 제네릭 JSON 매퍼. System.Json(TJsonObject) 과 레코드/클래스를 자동 매핑한다.
 
   매핑 규칙:
     - 필드(TRttiField) 기준(레코드/클래스 공통, 기본 RTTI 가시성으로 접근 가능).
@@ -35,7 +35,7 @@ uses
   System.TypInfo,
   System.DateUtils,
 
-  System.JsonDataObjects;
+  System.Json;
 {$ENDREGION}
 
 resourcestring
@@ -72,7 +72,7 @@ type
   EJsonMap = class(Exception);
 
   /// <summary>
-  ///   RTTI 기반 JSON 자동 매퍼(데이터=System.JsonDataObjects TJsonObject).
+  ///   RTTI 기반 JSON 자동 매퍼(데이터=System.Json TJsonObject).
   /// </summary>
   TJsonMapper = class
   strict private

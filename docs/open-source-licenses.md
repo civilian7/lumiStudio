@@ -7,7 +7,7 @@ lumiStudio 에 들어 있는 오픈소스와 그 라이선스입니다. 라이�
 | [MoonCompiler](https://github.com/civilian7/MoonCompiler) (컴파일러) | toolchain | GPL-2.0-or-later | toolchain\bin\*.exe | toolchain\share\doc\mooncompiler\COMPILER-GPL-2.0.txt |
 | [Free Pascal Run-Time Library](https://www.freepascal.org) | MoonCompiler toolchain | LGPL-2.1 with the static linking exception | lumiStudio.exe, *.fpl | fpc-rtl.txt |
 | [Free Pascal Run-Time Library (LGPL text)](https://www.freepascal.org) |  | LGPL-2.1 | lumiStudio.exe, *.fpl | fpc-rtl-lgpl.txt |
-| [JsonDataObjects](https://github.com/ahausladen/JsonDataObjects) | System.JsonDataObjects | MIT | rtl.fpl | jsondataobjects.txt |
+| [JsonDataObjects](https://github.com/ahausladen/JsonDataObjects) | System.Json | MIT | rtl.fpl | jsondataobjects.txt |
 | [Delphi-Cross-Socket (WiNDDRiVER)](https://github.com/winddriver/Delphi-Cross-Socket) | Net.* (source\net) | LGPL-3.0 | net.fpl | delphi-cross-socket-LGPL-3.0.txt |
 | [TTextEditor](https://github.com/TextEditorPro/TTextEditor) | fork (Vcl.TextEditor.*) | MIT | vcleditor*.fpl | texteditor.txt |
 | [HashLib4Pascal](https://github.com/Xor-el/HashLib4Pascal) | 465c0c7 (System.Hash.*) | MIT | rtl.fpl | hashlib4pascal.txt |

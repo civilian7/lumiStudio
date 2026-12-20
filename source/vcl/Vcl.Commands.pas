@@ -24,7 +24,7 @@ unit Vcl.Commands;
 interface
 
 uses
-  SysUtils, Classes, Variants, System.Generics.Collections, System.JsonDataObjects,
+  SysUtils, Classes, Variants, System.Generics.Collections, System.Json,
   System.Async,       { ICancellationToken · IAliveToken · TAsync.Run — 오래 걸리는 명령 }
   System.Value;       { IValue — 파라미터 있는 명령 }
 

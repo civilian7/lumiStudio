@@ -45,7 +45,7 @@ implementation
 {$REGION 'uses'}
 uses
   System.TypInfo,
-  System.JsonDataObjects,
+  System.Json,
   System.Variants;
 {$ENDREGION}
 

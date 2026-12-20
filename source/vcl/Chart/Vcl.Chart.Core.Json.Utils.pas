@@ -1,7 +1,7 @@
 ﻿/// <summary>범용 JSON DOM 추출 헬퍼 — 배열/객체 키를 숫자·문자열·2D 배열로 관용 변환.
 /// 코어(Core.Json)와 어댑터가 공용. 비정형 입력은 nil/NaN 으로 방어(파싱 중단 금지).</summary>
 /// <remarks>
-///   주의: <b>읽기가 키를 만들어서는 안 된다.</b> System.JsonDataObjects 의 <c>O['k']</c>·<c>A['k']</c> 는
+///   주의: <b>읽기가 키를 만들어서는 안 된다.</b> System.Json 의 <c>O['k']</c>·<c>A['k']</c> 는
 ///   <b>없으면 만들어 붙인다</b> — 읽기처럼 생겼는데 부작용이 있다. 그대로 쓰면
 ///   「없음」이 「빈 객체」가 되어 <b>호출부의 오류 처리가 통째로 사라진다</b>.
 ///   그래서 <c>JObjOrNil</c>·<c>JArrOrNil</c> 은 <c>Types[]</c> 로 먼저 갈라 확인된
@@ -21,11 +21,11 @@ interface
 
 {$REGION 'uses'}
 uses
-  System.JsonDataObjects;
+  System.Json;
 {$ENDREGION}
 
 const
-  /// <summary>System.JsonDataObjects 이 「숫자」로 가르는 갈래 전부.</summary>
+  /// <summary>System.Json 이 「숫자」로 가르는 갈래 전부.</summary>
   /// <remarks>
   ///   주의: <b>넷을 다 적어야 한다.</b> RTL 시절의 <c>is TJSONNumber</c> 하나가 여기서는
   ///   정수·롱·언사인드롱·실수로 갈린다 — <c>jdtFloat</c> 만 보면 <b>정수로 파싱된
@@ -47,7 +47,7 @@ function JArrOrNil(AObj: TJsonObject; const APath: string): TJsonArray;
 function JObjOrNil(AObj: TJsonObject; const APath: string): TJsonObject;
 /// <summary>값이 <b>진짜 객체</b>인가 — JSON <c>null</c> 은 False.</summary>
 /// <remarks>
-///   주의: <b>System.JsonDataObjects 은 <c>null</c> 을 「ObjectValue 가 nil 인 jdtObject」로 저장한다</b>
+///   주의: <b>System.Json 은 <c>null</c> 을 「ObjectValue 가 nil 인 jdtObject」로 저장한다</b>
 ///   (<c>SetNullValue → InternSetObjectValue(nil)</c>). 그래서 <c>Typ = jdtObject</c> 는
 ///   <b>null 에도 참</b>이고, 이어서 <c>.ObjectValue.Values[…]</c> 를 부르면 <b>접근 위반</b>이다.
 ///
@@ -118,7 +118,7 @@ end;
 
 /// <summary>점 표기 경로를 마지막 마디의 <b>부모 객체 + 키</b>로 푼다. 없으면 False.</summary>
 /// <remarks>
-///   주의: System.JsonDataObjects 의 <c>Path[]</c> 를 쓰지 않는 까닭: 그것은 <b>중간 객체를 만들어 붙인다</b>
+///   주의: System.Json 의 <c>Path[]</c> 를 쓰지 않는 까닭: 그것은 <b>중간 객체를 만들어 붙인다</b>
 ///   (SCJson.pas 의 "auto create object"). 읽기가 DOM 을 바꾸면 뒤이은 <c>Types[]</c>
 ///   판정이 달라진다. 여기서는 한 마디씩 걸어 내려가 <b>아무것도 만들지 않는다</b>.
 /// </remarks>
@@ -207,7 +207,7 @@ begin
   begin
     if LV <> LV then   // NaN → null
     begin
-      { 주의: System.JsonDataObjects 에는 AddNull 이 없다 — Null 배리언트가 그 자리를 한다. }
+      { 주의: System.Json 에는 AddNull 이 없다 — Null 배리언트가 그 자리를 한다. }
       Result.Add(Variant(Null));
     end
     else

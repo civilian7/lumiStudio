@@ -11,7 +11,7 @@ uses
   System.Classes,
   System.SyncObjs,
   System.Generics.Collections,
-  System.JsonDataObjects,
+  System.Json,
 
   Data.Sql.SQLite.Api,
   Data.Sql.SQLite.Types;

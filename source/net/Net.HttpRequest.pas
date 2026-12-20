@@ -22,7 +22,7 @@ uses
   System.Classes,
   System.SyncObjs,
 
-  System.JsonDataObjects,
+  System.Json,
   Net.HttpParams,
   Net.HttpClient,
   Net.HttpSse;

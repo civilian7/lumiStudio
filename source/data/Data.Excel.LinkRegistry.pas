@@ -168,7 +168,7 @@ uses
   System.Log,
   Data.Sql.SQLite.Query,
   Data.Sql.QueryResult,
-  System.JsonDataObjects;
+  System.Json;
 {$ENDREGION}
 
 { ---- 헬퍼 ---- }
