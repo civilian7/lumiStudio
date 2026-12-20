@@ -57,6 +57,8 @@ try:
     for cls, want in [('TMenuBar', 'MenuBar'), ('TToolBar', 'ToolBar'), ('TStatusBar', 'StatusBar'), ('TTreeView', 'Tree'),
                       ('TEdit', 'Edit'), ('TComboBox', 'ComboBox'), ('TPageControl', 'Tab')]:
         check(want in classes.get(cls, set()), f'{cls} is a {want} ({sorted(classes.get(cls, []))})')
+    unnamed = [e for e in elements if not e.get('id')]
+    check(not unnamed, f'every element has an id ({len(unnamed)} without: {[e.get("type") for e in unnamed][:5]})')
     for inner in ('TreeItem', 'TabItem'):
         named = [e for e in elements if e.get('type') == inner and e.get('name')]
         check(len(named) > 0, f'{inner}: {len(named)} inner elements with a name')

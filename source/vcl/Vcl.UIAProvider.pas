@@ -722,6 +722,9 @@ type
     /// <param name="ARoot">부모 루트 프로바이더(인터페이스로 보유해 수명 유지).</param>
     /// <param name="AElement">셀 메타데이터 스냅샷(값복사).</param>
     constructor Create(ARoot: TUIAProvider; const AElement: TUIAElement);
+    /// <summary>상태(선택·체크·펼침)를 읽기 전에 부른다 — 이 요소의 값복사가 동작 뒤에도 옛 값이면 클라이언트가
+    ///   같은 요소를 다시 읽어 바뀌지 않았다고 본다. 컨트롤의 지금 스냅숏에서 같은 Id 로 다시 가져온다.</summary>
+    procedure RefreshElement;
     // IRawElementProviderSimple
     /// <summary>루트와 같이 서버 측 프로바이더이며 COM 스레딩을 쓴다고 광고한다.</summary>
     function get_ProviderOptions(out pRetVal: ProviderOptions): HRESULT; stdcall;
@@ -3894,15 +3897,15 @@ begin
     UIA_ValueValuePropertyId:
       pRetVal := FElement.Value;
     UIA_AutomationIdPropertyId:
-      // 요소가 자기 AutomationId 를 제공할 때만 보고한다(그래픽 자식 등). 빈 값이면 VT_EMPTY —
-      // 이 필드를 채우지 않는 기존 producer(그리드 셀 등)는 종전대로 미보고된다(무회귀).
+      // 요소가 자기 AutomationId 를 제공하면 그것을, 아니면 컨트롤 안의 자리(Item_3)를 쓴다 — 클라이언트가
+      // 이름 없는 항목도 찾을 수 있게. 자리는 항목이 바뀌지 않는 동안 안정이다.
       if FElement.AutomationId <> '' then
       begin
         pRetVal := FElement.AutomationId;
       end
       else
       begin
-        pRetVal := Unassigned;
+        pRetVal := 'Item_' + IntToStr(FElement.Id + 1);
       end;
     UIA_IsEnabledPropertyId:
       // 항목 실제 활성화 상태 반영(모든 producer 가 Enabled 를 명시 설정).
@@ -4203,12 +4206,28 @@ begin
   Result := HRESULT(UIA_E_INVALIDOPERATION);
 end;
 
+procedure TUIAFragment.RefreshElement;
+var
+  LElements: TUIAElements;
+  I: Integer;
+begin
+  LElements := FRoot.SnapshotElements;
+  for I := 0 to High(LElements) do
+    if LElements[I].Id = FElement.Id then
+    begin
+      FElement := LElements[I];
+      Break;
+    end;
+end;
+
 function TUIAFragment.get_IsSelected(out pRetVal: BOOL): HRESULT; stdcall;
 begin
   if not FRoot.IsControlValid then
   begin
     Exit(HRESULT(UIA_E_ELEMENTNOTAVAILABLE));
   end;
+
+  RefreshElement;
 
   pRetVal := FElement.Selected;
   Result := S_OK;
@@ -4316,6 +4335,8 @@ begin
     Exit(HRESULT(UIA_E_ELEMENTNOTAVAILABLE));
   end;
 
+  RefreshElement;
+
   // FElement 는 값복사 스냅샷 → VCL 접근 없이 안전.
   if not FElement.Expandable then
   begin
@@ -4352,6 +4373,8 @@ begin
   begin
     Exit(HRESULT(UIA_E_ELEMENTNOTAVAILABLE));
   end;
+
+  RefreshElement;
 
   // FElement 는 값복사 스냅샷 → VCL 접근 없이 안전.
   if FElement.Checked then

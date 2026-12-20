@@ -198,6 +198,11 @@ run = subprocess.run([sys.executable, '-I', str(ROOT / 'tests' / 'db' / 'mysql_p
                      timeout=120, creationflags=FLAGS)
 plugin_line = run.stdout.decode('utf-8', 'replace').strip()
 check(run.returncode == 0, 'mysql: authentication plugins beside libmariadb.dll', plugin_line)
+# 2e'''. UI Automation: every pattern a control advertises is implemented (tools/uia/check_patterns.py)
+run = subprocess.run([sys.executable, '-I', '-X', 'utf8', str(ROOT / 'tools' / 'uia' / 'check_patterns.py')],
+                     capture_output=True, timeout=120, creationflags=FLAGS)
+check(run.returncode == 0, 'uia: advertised patterns are implemented',
+      run.stdout.decode('utf-8', 'replace').strip())
 # 2e''. form file syntax: every value kind loads, malformed text gives its code
 code, result = lumi('build', ROOT / 'tests' / 'formfile')
 check(code == 0 and result.get('ok') and not result.get('diagnostics'), 'form file: test form builds and checks clean',

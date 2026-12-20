@@ -82,6 +82,16 @@ if '--gen' in sys.argv:
              '    var Control := AClass.Create(Form);', "    Control.Name := Copy(AClass.ClassName, 2, 100);",
              '    Control.Parent := Form;', '    Control.SetBounds(8 + (Index mod 4) * 220, 8 + (Index div 4) * 70, 200, 60);',
              '    Inc(Index);', '  except', "    on E: Exception do Log.Add(AClass.ClassName + ': ' + E.Message);", '  end;', 'end;', '',
+             'type', '  THandlers = class', '    procedure Click(Sender: TObject);', '  end;', '',
+             'procedure THandlers.Click(Sender: TObject);', 'begin',
+             "  SetStrProp(Sender, GetPropInfo(Sender, 'Caption'), 'Clicked');", 'end;', '',
+             'var', '  Handlers: THandlers;', '',
+             'procedure SetData;', 'var', '  Node: TTreeNode;', 'begin',
+             "  TButton(Form.FindComponent('Button')).OnClick := Handlers.Click;",
+             "  for var Text in ['one', 'two', 'three'] do TListItem(TListBox(Form.FindComponent('ListBox')).Items.Add).Caption := Text;",
+             "  Node := TTreeNode(TTreeView(Form.FindComponent('TreeView')).RootNodes.Add);", "  Node.Text := 'parent';",
+             "  Node.AddChild('child');",
+             "  TSlider(Form.FindComponent('Slider')).Max := 100;", 'end;', '',
              'procedure SetSample;', 'var', '  Done: TStringList;', '  I: Integer;', '  Info: PPropInfo;', 'begin',
              '  Done := TStringList.Create;', '  for I := 0 to Form.ComponentCount - 1 do', '  begin',
              "    for var Prop in ['Caption', 'Text'] do", '    begin', '      Info := GetPropInfo(Form.Components[I], Prop);',
@@ -95,6 +105,8 @@ if '--gen' in sys.argv:
         lines.append(f'  Add({n});')
     # what the audit reads back: the caption or text each control that publishes one says
     lines.append('  SetSample;')
+    lines.append('  Handlers := THandlers.Create;')
+    lines.append('  SetData;')
     lines += ['  Log.SaveToFile(ChangeFileExt(ParamStr(0), \'.log\'));', '  Application.Run;', 'end.', '']
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text('\n'.join(lines), encoding='utf-8')

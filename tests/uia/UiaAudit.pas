@@ -82,6 +82,31 @@ begin
   end;
 end;
 
+type
+  THandlers = class
+    procedure Click(Sender: TObject);
+  end;
+
+procedure THandlers.Click(Sender: TObject);
+begin
+  SetStrProp(Sender, GetPropInfo(Sender, 'Caption'), 'Clicked');
+end;
+
+var
+  Handlers: THandlers;
+
+procedure SetData;
+var
+  Node: TTreeNode;
+begin
+  TButton(Form.FindComponent('Button')).OnClick := Handlers.Click;
+  for var Text in ['one', 'two', 'three'] do TListItem(TListBox(Form.FindComponent('ListBox')).Items.Add).Caption := Text;
+  Node := TTreeNode(TTreeView(Form.FindComponent('TreeView')).RootNodes.Add);
+  Node.Text := 'parent';
+  Node.AddChild('child');
+  TSlider(Form.FindComponent('Slider')).Max := 100;
+end;
+
 procedure SetSample;
 var
   Done: TStringList;
@@ -196,6 +221,8 @@ begin
   Add(TWebView);
   Add(TWorkbench);
   SetSample;
+  Handlers := THandlers.Create;
+  SetData;
   Log.SaveToFile(ChangeFileExt(ParamStr(0), '.log'));
   Application.Run;
 end.

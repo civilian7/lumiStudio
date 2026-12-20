@@ -82,6 +82,13 @@ try:
             got = step(f'get:{cls[1:]}').get('element', {}).get('value')
             if (got or '').strip() != 'written':
                 problems.append(f'{cls}: set through the Value pattern, read back {got!r}')
+    # the patterns at work (tests\\uia\\patterns.ps1)
+    shown = subprocess.run(['powershell', '-NoProfile', '-File', os.path.join(root, 'tests', 'uia', 'patterns.ps1'),
+                            '-Hwnd', str(hwnd)], capture_output=True, text=True, timeout=300).stdout.splitlines()
+    for line in shown:
+        print(line)
+        if line.startswith('FAIL'):
+            problems.append(line[5:])
     for line in problems:
         print('FAIL ' + line)
     print(f'{len(wanted) - len(names) - len(problems)} of {len(wanted) - len(names)} controls describe themselves')

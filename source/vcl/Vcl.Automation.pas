@@ -372,6 +372,33 @@ begin
   Result := S_OK;
 end;
 
+{ The id a client finds the control by: its name; a control made in code has none, so its class and its place among
+  the same class's siblings (Button_2): stable while the layout is. }
+function ElementId(AControl: TControl): string;
+var
+  I, Place: Integer;
+  Parent: TControl;
+begin
+  Result := AControl.Name;
+  if Result <> '' then
+    Exit;
+  Result := string(AControl.ClassName);
+  if (Result <> '') and (Result[1] = 'T') then
+    Delete(Result, 1, 1);
+  Parent := AControl.Parent;
+  if Parent = nil then
+    Exit;
+  Place := 0;
+  for I := 0 to Parent.ChildCount - 1 do
+  begin
+    if Parent.Children[I] = AControl then
+      Break;
+    if Parent.Children[I].ClassType = AControl.ClassType then
+      Inc(Place);
+  end;
+  Result := Result + '_' + IntToStr(Place + 1);
+end;
+
 function TElement.GetPropertyValue(propertyId: UIA_PROPERTY_ID; out pRetVal: VARIANT_): HRESULT; stdcall;
 var
   C: TControl;
@@ -384,7 +411,7 @@ begin
     case propertyId of
       UIA_ControlTypePropertyId: VarInt(pRetVal, ElementControlType(C));
       UIA_NamePropertyId: if ElementName(C) <> '' then VarStr(pRetVal, ElementName(C));
-      UIA_AutomationIdPropertyId: if C.Name <> '' then VarStr(pRetVal, C.Name);
+      UIA_AutomationIdPropertyId: VarStr(pRetVal, ElementId(C));
       UIA_ClassNamePropertyId: VarStr(pRetVal, string(C.ClassName));
       UIA_FrameworkIdPropertyId: VarStr(pRetVal, FrameworkName);
       UIA_HelpTextPropertyId: if C.Hint <> '' then VarStr(pRetVal, C.Hint);
