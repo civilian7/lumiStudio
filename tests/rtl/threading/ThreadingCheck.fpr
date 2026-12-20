@@ -1,0 +1,317 @@
+program ThreadingCheck;
+
+{ System.Threading and System.SyncObjs: tasks, futures, parallel loops, exceptions carried to the waiter,
+  cancellation, events, locks and counters under contention. One line a check, "ok <name>" or
+  "FAIL <name>: <why>"; the exit code is 1 when one failed.
+
+  Built from the library (lib\win64): run "lumi build" in this folder. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  System.SysUtils,
+  System.Classes,
+  System.SyncObjs,
+  System.Threading;
+{$ENDREGION}
+
+var
+  Failed: Integer;
+  Passed: Integer;
+
+procedure Check(const AName: string; ACondition: Boolean; const ADetail: string = '');
+begin
+  if ACondition then
+  begin
+    Inc(Passed);
+    Writeln('ok ', AName);
+  end
+  else
+  begin
+    Inc(Failed);
+    Writeln('FAIL ', AName, ': ', ADetail);
+  end;
+end;
+
+procedure CheckTaskRun;
+begin
+  var Value := 0;
+  var Task := TTask.Run(
+    procedure
+    begin
+      Sleep(20);
+      TInterlocked.Exchange(Value, 7);
+    end);
+  Check('task runs and waits', Task.Wait(5000) and (Value = 7) and (Task.Status = TTaskStatus.Completed),
+    IntToStr(Value));
+end;
+
+procedure CheckFuture;
+begin
+  var Future := TTask.Future<Integer>(
+    function: Integer
+    begin
+      Sleep(10);
+      Result := 6 * 7;
+    end);
+  Check('future value', Future.Value = 42, IntToStr(Future.Value));
+end;
+
+procedure CheckWaitForAll;
+begin
+  var Counter := 0;
+  var Tasks: TArray<ITask>;
+  SetLength(Tasks, 16);
+  for var I := 0 to High(Tasks) do
+    Tasks[I] := TTask.Run(
+      procedure
+      begin
+        for var J := 1 to 1000 do
+          TInterlocked.Increment(Counter);
+      end);
+  Check('wait for all', TTask.WaitForAll(Tasks, 10000) and (Counter = 16000), IntToStr(Counter));
+  var Index := TTask.WaitForAny([TTask.Run(procedure begin Sleep(2000); end), TTask.Run(procedure begin end)]);
+  Check('wait for any returns the finished one', Index = 1, IntToStr(Index));
+end;
+
+procedure CheckParallelFor;
+begin
+  var Total: Int64 := 0;
+  var Seen: TArray<Integer>;
+  SetLength(Seen, 10000);
+  var Outcome := TParallel.&For(0, 9999,
+    procedure(AIndex: Integer)
+    begin
+      TInterlocked.Add(Total, AIndex);
+      TInterlocked.Increment(Seen[AIndex]);
+    end);
+  var Once := True;
+  for var I := 0 to High(Seen) do
+    if Seen[I] <> 1 then
+      Once := False;
+  Check('parallel for: every index once', Outcome.Completed and Once and (Total = Int64(9999) * 10000 div 2), IntToStr(Total));
+  var Stopped := TParallel.&For(0, 1000000,
+    procedure(AIndex: Integer; AState: TParallel.TLoopState)
+    begin
+      if AIndex = 100 then
+        AState.Break;
+    end);
+  Check('parallel for: break stops the loop', not Stopped.Completed);
+end;
+
+procedure CheckTaskException;
+begin
+  var Task := TTask.Run(
+    procedure
+    begin
+      raise EArgumentException.Create('from the task');
+    end);
+  var Message := '';
+  try
+    Task.Wait(5000);
+  except
+    on E: EAggregateException do
+      if E.Count > 0 then
+        Message := E.InnerExceptions[0].ClassName + ': ' + E.InnerExceptions[0].Message;
+  end;
+  Check('task exception reaches the waiter', Message = 'EArgumentException: from the task', Message);
+  Check('task status after exception', Task.Status = TTaskStatus.Exception);
+  var Future := TTask.Future<Integer>(
+    function: Integer
+    begin
+      raise EConvertError.Create('no value');
+    end);
+  Message := '';
+  try
+    Message := IntToStr(Future.Value);
+  except
+    on E: EAggregateException do
+      if E.Count > 0 then
+        Message := E.InnerExceptions[0].Message;
+  end;
+  Check('future exception reaches the reader', Message = 'no value', Message);
+end;
+
+procedure CheckCancel;
+begin
+  var Started := TEvent.Create(nil, True, False, '');
+  try
+    var Task := TTask.Run(
+      procedure
+      begin
+        Started.SetEvent;
+        while True do
+        begin
+          TTask.CurrentTask.CheckCanceled;
+          Sleep(5);
+        end;
+      end);
+    Started.WaitFor(5000);
+    Task.Cancel;
+    var Raised := False;
+    try
+      Task.Wait(5000);
+    except
+      on EOperationCancelled do
+        Raised := True;
+      on EAggregateException do
+        Raised := True;
+    end;
+    { a running task stopped by CheckCanceled ends with its EOperationCancelled: status Exception, as in
+      Delphi 13.2 (Canceled is for a task cancelled before it ran) }
+    Check('cancel stops a running task', Raised and (Task.Status in [TTaskStatus.Canceled, TTaskStatus.Exception]),
+      IntToStr(Ord(Task.Status)));
+    var NotStarted := TTask.Create(procedure begin end);
+    NotStarted.Cancel;
+    Check('cancel before start', NotStarted.Status = TTaskStatus.Canceled, IntToStr(Ord(NotStarted.Status)));
+  finally
+    Started.Free;
+  end;
+end;
+
+procedure CheckEvents;
+begin
+  var Event := TEvent.Create(nil, True, False, '');
+  try
+    Check('event times out when not set', Event.WaitFor(20) = wrTimeout);
+    TThread.CreateAnonymousThread(
+      procedure
+      begin
+        Sleep(20);
+        Event.SetEvent;
+      end).Start;
+    Check('event signalled by another thread', Event.WaitFor(5000) = wrSignaled);
+  finally
+    Event.Free;
+  end;
+  var Countdown := TCountdownEvent.Create(8);
+  try
+    for var I := 1 to 8 do
+      TThread.CreateAnonymousThread(
+        procedure
+        begin
+          Countdown.Signal;
+        end).Start;
+    Check('countdown reaches zero', Countdown.WaitFor(5000) = wrSignaled);
+  finally
+    Countdown.Free;
+  end;
+  var Light := TLightweightEvent.Create;
+  try
+    TTask.Run(procedure begin Sleep(10); Light.SetEvent; end);
+    Check('lightweight event', Light.WaitFor(5000) = wrSignaled);
+  finally
+    Light.Free;
+  end;
+end;
+
+procedure CheckLocks;
+begin
+  var Section := TCriticalSection.Create;
+  try
+    var Plain := 0;
+    var Tasks: TArray<ITask>;
+    SetLength(Tasks, 8);
+    for var I := 0 to High(Tasks) do
+      Tasks[I] := TTask.Run(
+        procedure
+        begin
+          for var J := 1 to 20000 do
+          begin
+            Section.Enter;
+            try
+              Plain := Plain + 1;
+            finally
+              Section.Leave;
+            end;
+          end;
+        end);
+    TTask.WaitForAll(Tasks);
+    Check('critical section under contention', Plain = 160000, IntToStr(Plain));
+  finally
+    Section.Free;
+  end;
+  var Guarded := TObject.Create;
+  try
+    var Count := 0;
+    var Tasks2: TArray<ITask>;
+    SetLength(Tasks2, 8);
+    for var I := 0 to High(Tasks2) do
+      Tasks2[I] := TTask.Run(
+        procedure
+        begin
+          for var J := 1 to 20000 do
+          begin
+            TMonitor.Enter(Guarded);
+            try
+              Count := Count + 1;
+            finally
+              TMonitor.Exit(Guarded);
+            end;
+          end;
+        end);
+    TTask.WaitForAll(Tasks2);
+    Check('monitor under contention', Count = 160000, IntToStr(Count));
+  finally
+    Guarded.Free;
+  end;
+  var Semaphore := TSemaphore.Create(nil, 2, 2, '');
+  try
+    var Inside := 0;
+    var Most := 0;
+    var Tasks3: TArray<ITask>;
+    SetLength(Tasks3, 6);
+    for var I := 0 to High(Tasks3) do
+      Tasks3[I] := TTask.Run(
+        procedure
+        begin
+          Semaphore.WaitFor(INFINITE);
+          try
+            var Current := TInterlocked.Increment(Inside);
+            if Current > Most then
+              TInterlocked.Exchange(Most, Current);
+            Sleep(20);
+            TInterlocked.Decrement(Inside);
+          finally
+            Semaphore.Release;
+          end;
+        end);
+    TTask.WaitForAll(Tasks3);
+    Check('semaphore admits two at a time', (Most >= 1) and (Most <= 2), IntToStr(Most));
+  finally
+    Semaphore.Free;
+  end;
+end;
+
+procedure CheckQueueToMainThread;
+begin
+  var Done := False;
+  TThread.CreateAnonymousThread(
+    procedure
+    begin
+      TThread.Queue(nil, procedure begin Done := True; end);
+    end).Start;
+  var Waited := 0;
+  while not Done and (Waited < 5000) do
+  begin
+    CheckSynchronize(10);
+    Inc(Waited, 10);
+  end;
+  Check('queue runs on the main thread', Done);
+end;
+
+begin
+  CheckTaskRun;
+  CheckFuture;
+  CheckWaitForAll;
+  CheckParallelFor;
+  CheckTaskException;
+  CheckCancel;
+  CheckEvents;
+  CheckLocks;
+  CheckQueueToMainThread;
+  Writeln(Passed, ' passed, ', Failed, ' failed');
+  if Failed > 0 then
+    ExitCode := 1;
+end.

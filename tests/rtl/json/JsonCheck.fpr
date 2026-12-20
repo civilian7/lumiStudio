@@ -1,0 +1,328 @@
+program JsonCheck;
+
+{ System.JsonDataObjects: parsing, writing, escapes, numbers at their limits, Unicode, errors, object and array
+  operations, round trips. One line a check, "ok <name>" or "FAIL <name>: <why>"; the exit code is 1 when one failed.
+
+  Built from the library (lib\win64): run "lumi build" in this folder. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  System.SysUtils,
+  System.Classes,
+  System.Math,
+  System.DateUtils,
+  System.JsonDataObjects;
+{$ENDREGION}
+
+var
+  Failed: Integer;
+  Passed: Integer;
+
+procedure Check(const AName: string; ACondition: Boolean; const ADetail: string = '');
+begin
+  if ACondition then
+  begin
+    Inc(Passed);
+    Writeln('ok ', AName);
+  end
+  else
+  begin
+    Inc(Failed);
+    Writeln('FAIL ', AName, ': ', ADetail);
+  end;
+end;
+
+function ParseObject(const AText: string): TJsonObject;
+begin
+  Result := TJsonObject.Parse(AText) as TJsonObject;
+end;
+
+function Raises(const AText: string): Boolean;
+begin
+  Result := False;
+  try
+    TJsonBaseObject.Parse(AText).Free;
+  except
+    on EJsonParserException do
+      Result := True;
+  end;
+end;
+
+procedure CheckParseTypes;
+begin
+  var Json := ParseObject('{"s":"text","i":42,"l":9223372036854775807,"f":2.5,"b":true,"n":null,' +
+    '"a":[1,"two",false,null,{"x":1}],"o":{"inner":"v"}}');
+  try
+    Check('parse string', Json.S['s'] = 'text', Json.S['s']);
+    Check('parse integer', Json.I['i'] = 42, IntToStr(Json.I['i']));
+    Check('parse int64 max', Json.L['l'] = High(Int64), IntToStr(Json.L['l']));
+    Check('parse float', Json.F['f'] = 2.5, FloatToStr(Json.F['f']));
+    Check('parse true', Json.B['b']);
+    Check('parse null', Json.IsNull('n') and Json.Contains('n'));
+    Check('parse array', (Json.A['a'].Count = 5) and (Json.A['a'].I[0] = 1) and (Json.A['a'].S[1] = 'two') and
+      not Json.A['a'].B[2] and (Json.A['a'].O[4].I['x'] = 1), IntToStr(Json.A['a'].Count));
+    Check('parse nested object', Json.O['o'].S['inner'] = 'v');
+    Check('missing name reads empty', (Json.S['missing'] = '') and (Json.I['missing'] = 0) and not Json.Contains('missing'));
+    Check('object count', Json.Count = 8, IntToStr(Json.Count));
+  finally
+    Json.Free;
+  end;
+end;
+
+procedure CheckWriting;
+begin
+  var Json := TJsonObject.Create;
+  try
+    Json.S['name'] := 'lumi';
+    Json.I['count'] := 3;
+    Json.B['on'] := False;
+    Json.A['list'].Add(1);
+    Json.A['list'].Add('x');
+    Json.O['child'].S['k'] := 'v';
+    Json.O['nothing'] := nil;
+    var Text := Json.ToJSON;
+    Check('write compact', Text = '{"name":"lumi","count":3,"on":false,"list":[1,"x"],"child":{"k":"v"},"nothing":null}', Text);
+    var Pretty := Json.ToJSON(False);
+    Check('write pretty has lines', Pos(#10, Pretty) > 0, Pretty);
+    var Again := ParseObject(Pretty);
+    try
+      Check('pretty reads back the same', Again.ToJSON = Text, Again.ToJSON);
+    finally
+      Again.Free;
+    end;
+  finally
+    Json.Free;
+  end;
+end;
+
+procedure CheckEscapes;
+begin
+  var Json := ParseObject('{"e":"q\"b\\s\/n\nt\tr\rf\fb\bu\u00e9\ud83d\ude00z"}');
+  try
+    var Value := Json.S['e'];
+    Check('unescape', Value = 'q"b\s/n'#10't'#9'r'#13'f'#12'b'#8'u'#$E9#$D83D#$DE00'z', Value);
+    var Back := ParseObject(Json.ToJSON);
+    try
+      Check('escape round trip', Back.S['e'] = Value, Json.ToJSON);
+    finally
+      Back.Free;
+    end;
+    Check('control characters escaped', Pos(#10, Json.ToJSON) = 0, Json.ToJSON);
+  finally
+    Json.Free;
+  end;
+  var Control := TJsonObject.Create;
+  try
+    Control.S['c'] := #1#31;
+    var Text := Control.ToJSON;
+    Check('low control as \u', (Pos('\u0001', LowerCase(Text)) > 0) and (Pos('\u001f', LowerCase(Text)) > 0), Text);
+  finally
+    Control.Free;
+  end;
+end;
+
+procedure CheckUnicode;
+begin
+  var Json := TJsonObject.Create;
+  try
+    Json.S['한글'] := '가나다 😀';
+    var Utf8 := Json.ToUtf8JSON;
+    var Back := TJsonBaseObject.ParseUtf8(Utf8) as TJsonObject;
+    try
+      Check('korean name and value through UTF-8', Back.S['한글'] = '가나다 😀', Back.ToJSON);
+    finally
+      Back.Free;
+    end;
+    var Bytes := TEncoding.UTF8.GetBytes('{"k":"값"}');
+    var FromBytes := TJsonBaseObject.Parse(Bytes) as TJsonObject;
+    try
+      Check('parse UTF-8 bytes', FromBytes.S['k'] = '값', FromBytes.S['k']);
+    finally
+      FromBytes.Free;
+    end;
+  finally
+    Json.Free;
+  end;
+end;
+
+procedure CheckNumbers;
+begin
+  var Json := ParseObject('{"min":-9223372036854775808,"umax":18446744073709551615,"neg0":-0,"big":1e300,' +
+    '"tiny":5e-324,"pi":3.14159265358979323846264338327950288,"tenth":0.1,"exp":1.5E+3,"frac":-0.000123}');
+  try
+    Check('int64 min', Json.L['min'] = Low(Int64), IntToStr(Json.L['min']));
+    Check('uint64 max', Json.U['umax'] = High(UInt64), UIntToStr(Json.U['umax']));
+    Check('negative zero', Json.F['neg0'] = 0, FloatToStr(Json.F['neg0']));
+    Check('1e300', Json.F['big'] = 1e300, FloatToStr(Json.F['big']));
+    Check('smallest subnormal', Json.F['tiny'] = 5e-324, FloatToStr(Json.F['tiny']));
+    Check('long digits round correctly', Json.F['pi'] = 3.141592653589793, FloatToStr(Json.F['pi']));
+    Check('0.1 exactly as Double', Json.F['tenth'] = 0.1);
+    Check('exponent form', Json.F['exp'] = 1500, FloatToStr(Json.F['exp']));
+    Check('negative fraction', Json.F['frac'] = -0.000123, FloatToStr(Json.F['frac']));
+  finally
+    Json.Free;
+  end;
+  { the written text reads back the same value }
+  var Values: TArray<Double> := [0.1, 1 / 3, 1e-10, 123456789.125, -2.5e-300, 1.7976931348623157e308];
+  var Ok := True;
+  var Detail := '';
+  for var Value in Values do
+  begin
+    var Json2 := TJsonObject.Create;
+    try
+      Json2.F['v'] := Value;
+      var Back := ParseObject(Json2.ToJSON);
+      try
+        if Back.F['v'] <> Value then
+        begin
+          Ok := False;
+          Detail := Detail + Json2.ToJSON + ' ';
+        end;
+      finally
+        Back.Free;
+      end;
+    finally
+      Json2.Free;
+    end;
+  end;
+  Check('float write round trip', Ok, Detail);
+end;
+
+procedure CheckErrors;
+begin
+  Check('error: truncated object', Raises('{"a":1'));
+  Check('error: missing value', Raises('{"a":}'));
+  Check('error: bad literal', Raises('{"a":tru}'));
+  Check('error: unterminated string', Raises('{"a":"x}'));
+  Check('error: bad escape', Raises('{"a":"\x"}'));
+  Check('error: garbage after value', Raises('{"a":1} x'));
+  var Message := '';
+  try
+    TJsonBaseObject.Parse('{'#10'"a":1,'#10'"b":}').Free;
+  except
+    on E: EJsonParserException do
+      Message := E.Message + ' line ' + IntToStr(E.LineNum);
+  end;
+  Check('error names the line', Pos('line 3', Message) > 0, Message);
+end;
+
+procedure CheckOperations;
+begin
+  var Json := ParseObject('{"a":1,"b":2,"c":{"d":[1,2,3]}}');
+  try
+    var Copy := Json.Clone;
+    try
+      Json.Remove('a');
+      Check('remove', not Json.Contains('a') and (Json.Count = 2));
+      Check('clone is independent', Copy.Contains('a') and (Copy.Count = 3));
+      Check('clone deep', Copy.O['c'].A['d'].Count = 3);
+      Json.O['c'].A['d'].Delete(0);
+      Check('clone deep independent', (Copy.O['c'].A['d'].Count = 3) and (Json.O['c'].A['d'].Count = 2));
+    finally
+      Copy.Free;
+    end;
+    Check('index of', Json.IndexOf('c') = 1, IntToStr(Json.IndexOf('c')));
+    var Extracted := Json.ExtractObject('c');
+    try
+      Check('extract', not Json.Contains('c') and (Extracted.A['d'].I[0] = 2));
+    finally
+      Extracted.Free;
+    end;
+    Json.O['x'].O['y'].S['z'] := 'deep';
+    Check('auto-created path', Json.O['x'].O['y'].S['z'] = 'deep');
+    Json.Clear;
+    Check('clear', Json.Count = 0);
+  finally
+    Json.Free;
+  end;
+end;
+
+procedure CheckDateTime;
+begin
+  var Json := TJsonObject.Create;
+  try
+    var Moment := EncodeDateTime(2026, 12, 21, 13, 45, 30, 250);
+    Json.D['when'] := Moment;
+    var Back := ParseObject(Json.ToJSON);
+    try
+      Check('date time round trip', SameDateTime(Back.D['when'], Moment), Json.ToJSON + ' ' + DateTimeToStr(Back.D['when']));
+      Check('date time written as ISO 8601', Pos('2026-12-21T', Json.ToJSON) > 0, Json.ToJSON);
+    finally
+      Back.Free;
+    end;
+  finally
+    Json.Free;
+  end;
+end;
+
+procedure CheckLarge;
+begin
+  var Root := TJsonArray.Create;
+  try
+    for var I := 0 to 99999 do
+    begin
+      var Item := Root.AddObject;
+      Item.I['id'] := I;
+      Item.S['name'] := 'item ' + IntToStr(I);
+    end;
+    var Text := Root.ToJSON;
+    var Back := TJsonBaseObject.Parse(Text) as TJsonArray;
+    try
+      Check('100000 objects round trip', (Back.Count = 100000) and (Back.O[99999].S['name'] = 'item 99999') and
+        (Back.ToJSON = Text), IntToStr(Back.Count));
+    finally
+      Back.Free;
+    end;
+  finally
+    Root.Free;
+  end;
+end;
+
+procedure CheckStreamAndFile;
+begin
+  var Json := ParseObject('{"k":"파일","n":[1,2]}');
+  try
+    var Path := ExtractFilePath(ParamStr(0)) + 'json_check.json';
+    Json.SaveToFile(Path, False);
+    var Back := TJsonBaseObject.ParseFromFile(Path) as TJsonObject;
+    try
+      Check('file round trip', Back.ToJSON = Json.ToJSON, Back.ToJSON);
+    finally
+      Back.Free;
+    end;
+    DeleteFile(Path);
+    var Stream := TMemoryStream.Create;
+    try
+      Json.SaveToStream(Stream);
+      Stream.Position := 0;
+      var FromStream := TJsonBaseObject.ParseFromStream(Stream) as TJsonObject;
+      try
+        Check('stream round trip', FromStream.ToJSON = Json.ToJSON, FromStream.ToJSON);
+      finally
+        FromStream.Free;
+      end;
+    finally
+      Stream.Free;
+    end;
+  finally
+    Json.Free;
+  end;
+end;
+
+begin
+  CheckParseTypes;
+  CheckWriting;
+  CheckEscapes;
+  CheckUnicode;
+  CheckNumbers;
+  CheckErrors;
+  CheckOperations;
+  CheckDateTime;
+  CheckLarge;
+  CheckStreamAndFile;
+  Writeln(Passed, ' passed, ', Failed, ' failed');
+  if Failed > 0 then
+    ExitCode := 1;
+end.
