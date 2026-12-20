@@ -238,6 +238,9 @@ type
     { Draw over (BringToFront) or under (SendToBack) the parent's other children. }
     procedure BringToFront;
     procedure SendToBack;
+    { grows the control by AHeight at its top: its unaligned children move down with it, so their place against its
+      bottom (and its anchors' baseline) stays - a title bar put above a form's laid-out content }
+    procedure GrowAtTop(AHeight: Single);
     { Mouse input goes to this control until released (also while the
       pointer is outside it); set while a button is down, released on the last up. }
     property MouseCapture: Boolean read GetMouseCapture write SetMouseCapture;
@@ -929,6 +932,17 @@ end;
 function NonNegative(AValue: Single): Single;
 begin
   Result := if AValue < 0 then 0 else AValue;
+end;
+
+procedure TControl.GrowAtTop(AHeight: Single);
+begin
+  for var I := 0 to FChildren.Count - 1 do
+    if TControl(FChildren[I]).FAlign = alNone then
+      TControl(FChildren[I]).FTop := TControl(FChildren[I]).FTop + AHeight;
+  FHeight := FHeight + AHeight;
+  { the anchors measure from the last layout: the content moved with the growth, not against it }
+  if FLaidOut then
+    FLaidOutHeight := FLaidOutHeight + AHeight;
 end;
 
 procedure TControl.LayoutChildren;

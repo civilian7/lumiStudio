@@ -86,6 +86,18 @@ type
     procedure SetCaption(const AValue: string);
     procedure CreateHandle;
   protected
+    { a dialog draws its own title bar, as the main window does (Windows' caption is lower and its height is the
+      system's, the same for every window): a top-level dialog frame (bsDialog). A form that draws a caption of its
+      own another way says False }
+    function WantsDialogTitleBar: Boolean; virtual;
+  public
+    { a dialog's own title bar (WantsDialogTitleBar), once, before it is first shown: the main window's (CSS
+      TitleBar), the close button only. The form grows by the bar's height so its content keeps the room it was laid
+      out in - called at showing, not when the window is made: a dialog may make its window before it sets its size
+      (TDialog), and that size would leave the bar out. Show and ShowModal call it; a ShowModal that places the window
+      first calls it before that }
+    procedure EnsureDialogTitleBar;
+  protected
     function WndProc(AMsg: Cardinal; AWParam: WPARAM; ALParam: LPARAM; out AHandled: Boolean): LRESULT; override;
     procedure Paint(ACanvas: TCanvas); override;
     procedure DoCreate; virtual;
@@ -1160,6 +1172,7 @@ procedure TForm.Show;
 var
   H: Single;
 begin
+  EnsureDialogTitleBar;
   { the title bar's height is CSS: the height of TitleBar }
   if Assigned(TitleBar) then
   begin
@@ -1558,6 +1571,7 @@ begin
   var Host := ModalHost;
   if Assigned(Host) then
     Exit(ShowModalInside(Host));
+  EnsureDialogTitleBar;
   HandleNeeded;
   var ActiveBefore := GetActiveWindow;
   Windows.Form := FHandle;
@@ -1677,7 +1691,7 @@ begin
           P := Point(GET_X_LPARAM(ALParam), GET_Y_LPARAM(ALParam));
           ScreenToClient(FHandle, P);
           { the resize band along the top, which has no frame of its own }
-          if not IsZoomed(FHandle) and (P.Y < FrameThickness) then
+          if not IsZoomed(FHandle) and (FBorderStyle in [bsSizeable, bsSizeToolWin]) and (P.Y < FrameThickness) then
             Exit(HTTOP);
           TB := TitleBar;
           X := P.X / Scale;
@@ -1826,6 +1840,35 @@ begin
     if Children[I] is TTitleBar then
       Exit(TTitleBar(Children[I]));
   Result := nil;
+end;
+
+function TForm.WantsDialogTitleBar: Boolean;
+begin
+  Result := (FBorderStyle = bsDialog) and (FParentWindow = 0);
+end;
+
+procedure TForm.EnsureDialogTitleBar;
+begin
+  if Assigned(TitleBar) or not WantsDialogTitleBar then
+    Exit;
+  var Bar := TTitleBar.Create(Self);
+  Bar.Parent := Self;
+  { first among the aligned children: above anything else at the top }
+  Bar.SendToBack;
+  { a dialog is neither minimized nor maximized }
+  Bar.Button(cbMinimize).Visible := False;
+  Bar.Button(cbMaximize).Visible := False;
+  var BarHeight := Bar.ComputedStyle.Height;
+  if BarHeight <= 0 then
+    BarHeight := Bar.Height;
+  Bar.Height := BarHeight;
+  GrowAtTop(BarHeight);
+  { a window already made: its top becomes client area (WM_NCCALCSIZE with a title bar), and it grows by the bar }
+  if FHandle <> 0 then
+  begin
+    SetWindowPos(FHandle, 0, 0, 0, 0, 0, SWP_FRAMECHANGED or SWP_NOMOVE or SWP_NOSIZE or SWP_NOZORDER or SWP_NOACTIVATE);
+    BoundsChanged(False, True);
+  end;
 end;
 
 { resize frame plus padding, in device pixels at the window's DPI }
@@ -1999,6 +2042,9 @@ begin
   X := Width;
   for K := High(K) downto Low(K) do
   begin
+    { a hidden one (a dialog's minimize and maximize) takes no room }
+    if not FButtons[K].Visible then
+      Continue;
     X := X - FButtons[K].Width;
     FButtons[K].SetBounds(X, 0, FButtons[K].Width, Height);
   end;

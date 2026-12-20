@@ -724,6 +724,8 @@ begin
   { a small dialog inside the active window: no window of its own to make or place }
   if Assigned(ModalHost) then
     Exit(inherited ShowModal);
+  { the bar first: the place is worked out from the size with it }
+  EnsureDialogTitleBar;
   HandleNeeded;
   PlaceOnShow;
   Result := inherited ShowModal;

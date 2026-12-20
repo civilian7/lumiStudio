@@ -614,6 +614,8 @@ type
     procedure WMNCHitTest(var AMessage: TWMNCHitTest); message WM_NCHITTEST;
     procedure WMSize(var AMessage: TWMSize); message WM_SIZE;
   protected
+    { its caption bar is its own (TCaptionBar): no dialog title bar on top of it }
+    function WantsDialogTitleBar: Boolean; override;
     procedure BuildFramelessUI(AResizeBorder: Integer);
     procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); override;
     procedure CreateWnd; override;
@@ -710,6 +712,7 @@ type
     procedure WMSetCursor(var AMessage: TWMSetCursor); message WM_SETCURSOR;
     procedure WMStartUp(var AMessage: TMessage); message SC_WM_STARTUP;
   protected
+    function WantsDialogTitleBar: Boolean; override;
     /// <summary>창이 보인 뒤 주인 창을 <b>바로 아래</b>로 끌어올립니다.</summary>
     /// <remarks>
     ///   주의: <c>PopupParent</c> 만으로는 부족하다 — 그것은 「누구 위에 서는가」를 정할 뿐,
@@ -2744,6 +2747,17 @@ begin
   ApplyDwmTheme;
 end;
 
+function TFramelessForm.WantsDialogTitleBar: Boolean;
+begin
+  Result := False;
+end;
+
+function TDialog.WantsDialogTitleBar: Boolean;
+begin
+  { 언제나 대화상자다 — 테두리 값과 상관없이(창 안에 띄우면 이 길을 타지 않는다) }
+  Result := ParentWindow = 0;
+end;
+
 procedure TFramelessForm.BuildFramelessUI(AResizeBorder: Integer);
 begin
   if FPanelMain <> nil then
@@ -3494,6 +3508,8 @@ begin
   PopupParent := ResolveHostForm;
   // 이제부터는 지정된 값이다 — 다음 ShowModal 은 같은 주인을 쓴다.
   FAutoPopupParent := nil;
+  // 제 제목 줄을 먼저 — 가운데 자리는 그것까지 더한 크기로 잰다.
+  EnsureDialogTitleBar;
   AlignToHostDpi;
   CenterOnHostForm;
 
