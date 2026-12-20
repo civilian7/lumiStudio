@@ -314,7 +314,6 @@ type
       FCheckWaitTime : Integer;
       FIdle: Boolean;
       FWorkQueue: TWorkStealingQueueThreadPoolWorkItem;
-      FWorkException : Exception;
       procedure AdjustWaitTime;
       procedure WrapExecute(var aItem: IThreadPoolWorkItem);
     protected
@@ -966,6 +965,29 @@ implementation
 
 uses system.diagnostics;
 
+{ An exception that escaped a callback no caller waits for (a completion event, a bare work item):
+  shown by the application's handler on the main thread, as an unhandled exception would be, or
+  dropped when there is none (a console program without one). AObject is the acquired exception,
+  freed here }
+procedure ReportCallbackException(AObject: TObject);
+begin
+  if not (AObject is Exception) or not Assigned(ApplicationShowException) then
+  begin
+    AObject.Free;
+    Exit;
+  end;
+  TThread.Queue(nil,
+    procedure
+    begin
+      try
+        if Assigned(ApplicationShowException) then
+          ApplicationShowException(Exception(AObject));
+      finally
+        AObject.Free;
+      end;
+    end);
+end;
+
 Resourcestring
   SWorkerThreadName = 'Worker Thread - %s #%d ThreadPool - %p';
   SAggregateException = 'Aggregate exception';
@@ -1402,14 +1424,8 @@ end;
 procedure TWorkStealingQueue THREADING_PARAMS.Lock;
 begin
   {$IFDEF USE_THREADLOG}ThreadLog('TWorkStealingQueue.Lock','Enter %d',[PtrInt(Self)]);{$ENDIF USE_THREADLOG}
-  try
-    FLock.Enter;
-  except
-    on E : Exception do
-	  begin
-      {$IFDEF USE_THREADLOG}ThreadLog('TWorkStealingQueue.Lock','%d Exception: %s %s',[PtrInt(Self),E.ClassName,E.Message]);{$ENDIF USE_THREADLOG}
-	  end;
-  end;
+  { a failed Enter propagates: swallowed, the caller went on to change the queue without the lock }
+  FLock.Enter;
   {$IFDEF USE_THREADLOG}ThreadLog('TWorkStealingQueue.Lock','Leave %d',[PtrInt(Self)]);{$ENDIF USE_THREADLOG}
 end;
 
@@ -2334,11 +2350,12 @@ end;
 procedure TThreadPool.TQueueWorkerThread.ExecuteWorkItem(var aItem: IThreadPoolWorkItem);
 
 begin
+  { a task keeps its own exception (TTask.Wait raises it); anything else that escapes a work item
+    is not the worker's to keep: the exception object is freed when the handler ends }
   try
     aItem.ExecuteWork;
   except
-    On E : Exception do
-      FWorkException:=E;
+    ReportCallbackException(TObject(AcquireExceptionObject));
   end;
   aItem:=nil;
 end;
@@ -2905,7 +2922,9 @@ begin
           // Execute immediatly
           Proc(Self);
         except
-          // What to do with an exception ??
+          { a completion callback that raises must not look like success: the exception goes to
+            the application's handler on the main thread (ReportCallbackException) }
+          ReportCallbackException(TObject(AcquireExceptionObject));
         end;
       end;
   until (FCompletedEventCount=0);

@@ -2047,10 +2047,12 @@ end;
 { ---- JSON 숫자 글자 -> Double (올바른 반올림) ---- }
 
 type
-  TJsonStrToD = function(AText: PAnsiChar; AEnd: PPAnsiChar): Double; cdecl;
+  TJsonStrToDL = function(AText: PAnsiChar; AEnd: PPAnsiChar; ALocale: Pointer): Double; cdecl;
+  TJsonCreateLocale = function(ACategory: Integer; ALocale: PAnsiChar): Pointer; cdecl;
 
 var
-  GJsonStrToD: TJsonStrToD = nil;
+  GJsonStrToDL: TJsonStrToDL = nil;
+  GJsonCLocale: Pointer = nil;     // "C" 로케일: 소수점은 늘 '.'
   GJsonStrToDState: Integer = 0;   // 0=아직 안 찾음, 1=있음, 2=없음
 
 const
@@ -2100,18 +2102,34 @@ var
   LHeap: AnsiString;
   LText: PAnsiChar;
   LModule: HMODULE;
+  LState: Integer;
+  LStrToDL: TJsonStrToDL;
+  LCreateLocale: TJsonCreateLocale;
 begin
   if GJsonStrToDState = 0 then
   begin
     // 주의: UCRT 의 strtod 는 올바르게 반올림한다(RTL 의 TextToFloat 은 64비트에서 그렇지 않다).
     //   Windows 10 부터 기본으로 있다. 없으면 RTL 로 물러난다.
+    //   strtod 는 현재 C 로케일을 따라 어느 DLL 이 setlocale(LC_ALL, "") 을 부르면 소수점이 ',' 가
+    //   될 수 있다: 만든 "C" 로케일을 넘기는 _strtod_l 을 쓴다.
+    //   여러 스레드가 동시에 와도 같은 값을 쓸 뿐이다(로케일 하나가 남을 수 있음). 상태는 마지막에 쓴다.
+    LState := 2;
     LModule := LoadLibrary('ucrtbase.dll');
     if LModule <> 0 then
-      @GJsonStrToD := GetProcAddress(LModule, 'strtod');
-    if Assigned(GJsonStrToD) then
-      GJsonStrToDState := 1
-    else
-      GJsonStrToDState := 2;
+    begin
+      LStrToDL := TJsonStrToDL(GetProcAddress(LModule, '_strtod_l'));
+      LCreateLocale := TJsonCreateLocale(GetProcAddress(LModule, '_create_locale'));
+      if Assigned(LStrToDL) and Assigned(LCreateLocale) then
+      begin
+        GJsonCLocale := LCreateLocale(0 { LC_ALL }, 'C');
+        if GJsonCLocale <> nil then
+        begin
+          GJsonStrToDL := LStrToDL;
+          LState := 1;
+        end;
+      end;
+    end;
+    GJsonStrToDState := LState;
   end;
 
   if Len < SizeOf(LStack) then
@@ -2127,7 +2145,7 @@ begin
   end;
 
   if GJsonStrToDState = 1 then
-    Result := GJsonStrToD(LText, nil)
+    Result := GJsonStrToDL(LText, nil, GJsonCLocale)
   else
     Result := StrToFloatDef(string(AnsiString(LText)), 0, JSONStorageFormatSettings);
 end;
@@ -3292,6 +3310,9 @@ begin
       begin
         ParseItemValue(FParser.AddProperty(Data, FPropName));
       end;
+  else
+    // 값 자리에 다른 토큰('}' ',' ':' 끝): 배열처럼 오류. 없으면 {"a":} 가 {} 로 읽혔다
+    Accept(jtkValue);
   end;
 end;
 
@@ -8844,8 +8865,23 @@ var
 begin
   P := FText;
   EndP := FTextEnd;
+  // 줄 바꿈은 세며 건너뛴다(TUtf8JsonReader.Next 와 같이): 세지 않으면 오류의 줄·칸이 늘 첫 줄 기준이었다
   while (P < EndP) and (P^ <= #32) do
+  begin
+    if P^ = #10 then
+    begin
+      Inc(FLineNum);
+      FLineStart := P + 1;
+    end
+    else if P^ = #13 then
+    begin
+      Inc(FLineNum);
+      if (P + 1 < EndP) and (P[1] = #10) then
+        Inc(P);
+      FLineStart := P + 1;
+    end;
     Inc(P);
+  end;
 
   if P < EndP then
   begin

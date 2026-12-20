@@ -1580,12 +1580,6 @@ type
 
 
 function CopyFile(const SrcFilename, DestFilename: string; Flags: TCopyFileFlags; ExceptionOnError: Boolean): boolean;
-var
-  SrcHandle: THandle;
-  DestHandle: THandle;
-  Buffer: array[1..4096] of byte;
-  ReadCount, WriteCount, TryCount: LongInt;
-  WriteTime: TFileTime;
 begin
   Result:=False;
   if SameFileIdentity(SrcFilename,DestFilename) then
@@ -1594,77 +1588,18 @@ begin
       raise EInOutError.Create('Source and destination refer to the same file');
     Exit;
     end;
-  // check overwrite
-  if (not (TCopyFileFlag.cffOverwriteFile in Flags)) and FileExists(DestFileName) then
-    begin
-    If ExceptionOnError then
-      raise EInOutError.CreateFmt(SErrFileExists,[DestFileName]);
-    Exit;
-    end;
   // check directory
   if (TCopyFileFlag.cffCreateDestDirectory in Flags)
      and (not DirectoryExists(ExtractFilePath(DestFileName)))
      and (not ForceDirectories(ExtractFilePath(DestFileName))) then
     exit;
-  TryCount:=0;
-  While TryCount <> 3 Do Begin
-    SrcHandle:=FileOpen(SrcFilename, fmOpenRead or fmShareDenyWrite);
-    if THandle(SrcHandle)=feInvalidHandle then Begin
-      Inc(TryCount);
-      Sleep(10);
-    End
-    Else Begin
-      TryCount:=0;
-      Break;
-    End;
-  End;
-  If TryCount > 0 Then
-  begin
-    if ExceptionOnError then
-      raise EFOpenError.CreateFmt({SFOpenError}'Unable to open file "%s"', [SrcFilename])
-    else
-      exit;
-  end;
-  try
-    DestHandle:=FileCreate(DestFileName);
-    if (THandle(DestHandle)=feInvalidHandle) then
-    begin
-      if ExceptionOnError then
-        raise EFCreateError.CreateFmt({SFCreateError}'Unable to create file "%s"',[DestFileName])
-      else
-        Exit;
-    end;
-    try
-      repeat
-        ReadCount:=FileRead(SrcHandle,Buffer[1],High(Buffer));
-        If ReadCount<0 then
-          begin
-          If ExceptionOnError then
-            raise EReadError.CreateFmt('Unable to read file "%s"',[SrcFilename]);
-          Exit;
-          end;
-        If ReadCount=0 then Break;
-        WriteCount:=FileWrite(DestHandle,Buffer[1],ReadCount);
-        if WriteCount<ReadCount then
-        begin
-          if ExceptionOnError then
-            raise EWriteError.CreateFmt({SFCreateError}'Unable to write to file "%s"',[DestFileName])
-          else
-            Exit;
-        end;
-      until false;
-      if TCopyFileFlag.cffPreserveTime in Flags then
-        begin
-        if GetFileTime(SrcHandle,nil,nil,@WriteTime) then
-          SetFileTime(DestHandle,nil,nil,@WriteTime);
-        end;
-    finally
-      FileClose(DestHandle);
-    end;
-    Result:=True;
-  finally
-    FileClose(SrcHandle);
-  end;
+  { the system copy: attributes, alternate streams and the modification time come along, and a copy
+    that fails part way leaves no partial destination behind (as Delphi's TFile.Copy). Without
+    overwrite the existence check is the copy's own (bFailIfExists), not a separate earlier test }
+  Result:=CopyFileW(PWideChar(UnicodeString(SrcFilename)), PWideChar(UnicodeString(DestFilename)),
+    not (TCopyFileFlag.cffOverwriteFile in Flags));
+  if not Result and ExceptionOnError then
+    raise EInOutError.CreateFmt('Unable to copy "%s" to "%s": %s', [SrcFilename, DestFilename, SysErrorMessage(GetLastError)]);
 end;
 
 
@@ -1911,13 +1846,13 @@ end;
 
 class procedure TFile.Move(SourceFileName, DestFileName: string);
 begin
+  { one system call: a rename on the same volume, otherwise copy and delete done by the system,
+    which removes the copy again when it cannot delete the source. An existing destination fails
+    the call (no MOVEFILE_REPLACE_EXISTING), as in Delphi }
   if FileExists(DestFileName) then
     raise EInOutError.CreateFmt(SerrFileExists, [DestFileName]);
-  if RenameFile(SourceFileName, DestFileName) then
-    Exit;
-  Copy(SourceFileName, DestFileName);
-  if FileExists(DestFileName) and FileExists(SourceFileName) then
-    Delete(SourceFileName);
+  if not MoveFileExW(PWideChar(UnicodeString(SourceFileName)), PWideChar(UnicodeString(DestFileName)), MOVEFILE_COPY_ALLOWED) then
+    raise EInOutError.CreateFmt('Unable to move "%s" to "%s": %s', [SourceFileName, DestFileName, SysErrorMessage(GetLastError)]);
 end;
 
 class function TFile.Open(const aPath: string; const aMode: TFileMode
@@ -1988,7 +1923,13 @@ begin
     if not Exists(aPath) then
       raise EInoutError.CreateFmt(SErrFileNotFound, [aPath]);
     Result:=TFileStream.Create(aPath,fMode);
-    Result.Size:=0;
+    try
+      Result.Size:=0;
+    except
+      { a stream opened without write access cannot be truncated: not left open }
+      Result.Free;
+      raise;
+    end;
     end;
   TFileMode.fmAppend:
     begin

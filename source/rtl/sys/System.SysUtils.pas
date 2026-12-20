@@ -13951,8 +13951,8 @@ begin
             Inc(ResultLength);
             Value[ResultLength]:=UnicodeChar(Args[ArgIndex].VWideChar);
             end;
-          { the compiler passes a string constant as vtAnsiString and a character constant as vtChar (Delphi:
-            vtUnicodeString, vtWideChar) - docs\compiler-backlog.md }
+          { vtAnsiString: an AnsiString argument (a string literal goes as vtUnicodeString where the default
+            string is UnicodeString). vtChar: an AnsiChar, or a character literal (Delphi: vtWideChar) }
           vtAnsiString:
             if not AppendAscii(PAnsiChar(Args[ArgIndex].VAnsiString),Length(AnsiString(Args[ArgIndex].VAnsiString))) then
               begin
@@ -13960,11 +13960,13 @@ begin
               AppendPart;
               end;
           vtChar:
-            if not AppendAscii(@Args[ArgIndex].VChar,1) then
-              begin
-              Part:=UnicodeString(AnsiString(Args[ArgIndex].VChar));
-              AppendPart;
-              end;
+            begin
+            { by its ordinal value, as Delphi: through the system code page an AnsiChar #128..#255 became '?'
+              (code page 949: a lone lead byte) }
+            EnsureCapacity(1);
+            Inc(ResultLength);
+            Value[ResultLength]:=UnicodeChar(Ord(Args[ArgIndex].VChar));
+            end;
           vtPChar:
             if (Args[ArgIndex].VPChar<>nil) and
                not AppendAscii(Args[ArgIndex].VPChar,StrLen(Args[ArgIndex].VPChar)) then
@@ -17401,7 +17403,7 @@ begin
     case Args[i].VType of
       vtInteger:      Result[i]:=IntToStr(Args[i].VInteger);
       vtBoolean:      Result[i]:=BoolToStr(Args[i].VBoolean);
-      vtChar:         Result[i] := Args[i].VChar;
+      vtChar:         Result[i] := UTF8String(WideChar(Ord(Args[i].VChar)));  { by its ordinal, as Format }
       vtExtended:     Result[i]:= FloatToStr(Args[i].VExtended^);
       vtString:       Result[i] := Args[i].VString^;
       vtPointer:      Result[i] := '0x'+HexStr(PtrInt(Args[i].VPointer),SizeOF(PtrInt));

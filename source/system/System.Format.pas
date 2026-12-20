@@ -448,7 +448,7 @@ begin
     vtAnsiString:    Result := string(AnsiString(V.VAnsiString));
     vtUnicodeString: Result := string(V.VUnicodeString);
     vtWideString:    Result := string(WideString(V.VWideString));
-    vtChar:          Result := string(V.VChar);
+    vtChar:          Result := Char(Ord(V.VChar));  { by its ordinal value, as Delphi's Format }
     vtWideChar:      Result := V.VWideChar;
     vtPChar:         Result := string(AnsiString(V.VPChar));
     vtPWideChar:     Result := string(V.VPWideChar);

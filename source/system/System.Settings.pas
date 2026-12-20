@@ -10,6 +10,7 @@ interface
 uses
   System.SysUtils,
   System.Math,
+  System.Classes,
   System.IOUtils,
   System.Generics.Collections,
   Winapi.Windows,
@@ -217,24 +218,44 @@ begin
     Exit;  { 첫 실행 — 기본값 유지 }
   end;
 
-  try
-    FYaml.LoadFromFile(FFilePath);
-    FLoaded := True;
-  except
-    on E: Exception do
-    begin
-      { 손상 복구: .corrupted_yyyymmddhhnnss 로 백업 후 기본값으로 계속 부팅.
-        로그에 기록하여 사용자가 나중에 수동 검토 가능. }
-      var LBackup := FFilePath + '.corrupted_' + FormatDateTime('yyyymmddhhnnss', Now);
-      try
-        TFile.Move(FFilePath, LBackup);
-        ODS('[Settings] corrupt file moved: %s -> %s (%s)', [FFilePath, LBackup, E.Message]);
-      except
-        on E2: Exception do
-          ODS('[Settings] cannot move corrupt: %s', [E2.Message]);
-      end;
-      FYaml.Clear;
+  { 파일을 읽지 못한 것(잠금·권한: 백신 검사, 백업 도구, 다른 인스턴스)은 손상이 아니다.
+    잠깐 잠긴 경우를 위해 몇 번 다시 읽고, 끝내 못 읽으면 기본값으로 계속하되 FLoaded 를
+    False 로 두어 Save 가 사용자의 파일을 기본값으로 덮어쓰지 못하게 한다 }
+  for var Attempt := 1 to 5 do
+  begin
+    try
+      FYaml.LoadFromFile(FFilePath);
       FLoaded := True;
+      Exit;
+    except
+      on E: Exception do
+      begin
+        if (E is EStreamError) or (E is EInOutError) or (E is EOSError) then
+        begin
+          if Attempt < 5 then
+          begin
+            Sleep(100 * Attempt);
+            Continue;
+          end;
+          ODS('[Settings] cannot read %s (%s), defaults used, the file is left as it is', [FFilePath, E.Message]);
+          FYaml.Clear;
+          Exit;
+        end;
+
+        { 읽었지만 해석하지 못함: 손상. .corrupted_yyyymmddhhnnss 로 옮기고 기본값으로 계속.
+          옮기지 못하면 원본이 그대로 있으므로 저장하지 않는다(FLoaded = False) }
+        var LBackup := FFilePath + '.corrupted_' + FormatDateTime('yyyymmddhhnnss', Now);
+        FYaml.Clear;
+        try
+          TFile.Move(FFilePath, LBackup);
+          ODS('[Settings] corrupt file moved: %s -> %s (%s)', [FFilePath, LBackup, E.Message]);
+          FLoaded := True;
+        except
+          on E2: Exception do
+            ODS('[Settings] cannot move corrupt file %s (%s), not saving over it', [FFilePath, E2.Message]);
+        end;
+        Exit;
+      end;
     end;
   end;
 end;

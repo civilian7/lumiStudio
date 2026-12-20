@@ -2099,8 +2099,8 @@ begin
       Result.Cancelled := True;
     end;
 
-    Result.StdOut := Copy(LOutBytes.Bytes, 0, Integer(LOutBytes.Size));
-    Result.StdErr := Copy(LErrBytes.Bytes, 0, Integer(LErrBytes.Size));
+    Result.StdOut := Copy(LOutBytes.Bytes, 0, NativeInt(LOutBytes.Size));
+    Result.StdErr := Copy(LErrBytes.Bytes, 0, NativeInt(LErrBytes.Size));
   finally
     // 드레인 중 예외로 빠져나가면 자식이 아직 살아 있을 수 있다.
     if (not LKilled) and (WaitForSingleObject(LSpawn.Process, 0) <> WAIT_OBJECT_0) then

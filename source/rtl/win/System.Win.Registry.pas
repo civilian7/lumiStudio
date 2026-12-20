@@ -1325,7 +1325,7 @@ begin
      if ReadDataSize > 0 then
      begin
        // Windows returns the data with or without trailing zero's, so just strip all trailing null characters
-        while (Data[ReadDataSize] = #0) do Dec(ReadDataSize);
+        while (ReadDataSize > 0) and (Data[ReadDataSize] = #0) do Dec(ReadDataSize);
        SetLength(Data, ReadDataSize);
        //writeln('Data=',dbgs(data));
        //Data := UnicodeStringReplace(Data, #0, AList.LineBreak, [rfReplaceAll]);
