@@ -1,5 +1,5 @@
 r"""The IDE's events from outside (ToolsAPI v2, stage 0): no keyboard or mouse - only the command server.
-Starts a lumiStudio (its bin) on a copy of samples\customers in out\eventsapi, then
+Starts a lumiStudio (its bin) on a copy of ..\samples\customers in out\eventsapi, then
 - over its pipe: ide/subscribe {events: ["module.*"]}, a file opened (over HTTP), the module.opened notification
   read from the pipe;
 - over HTTP: ide/events {since, events, timeout} waits for the next module.closed (the file closed meanwhile from
@@ -23,7 +23,7 @@ bindir = Path(sys.argv[1])
 root = bindir.parent
 work = root / 'out' / 'eventsapi'
 shutil.rmtree(work, ignore_errors=True)
-shutil.copytree(root / 'samples' / 'customers', work, ignore=shutil.ignore_patterns('out'))
+shutil.copytree(root.parent / 'samples' / 'customers', work, ignore=shutil.ignore_patterns('out'))
 env = dict(os.environ)
 env['PATH'] = str(bindir) + ';' + env['PATH']
 proc = subprocess.Popen([str(bindir / 'lumiStudio.exe')], cwd=str(root), env=env)

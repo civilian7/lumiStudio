@@ -241,5 +241,5 @@ if __name__ == '__main__':
         if not ok:
             failures.append(name)
 
-    run_all(check, Path(__file__).resolve().parent / 'out' / 'AppTest.exe')
+    run_all(check, Path(__file__).resolve().parents[2] / 'out' / 'tests' / 'app' / 'AppTest.exe')
     print(f'APP_TESTS {"OK" if not failures else "FAIL"} failures={len(failures)}')

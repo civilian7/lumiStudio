@@ -1,4 +1,4 @@
-"""Type into the Object Inspector with the real keyboard and mouse: a copy of samples\\customers opened, a component
+"""Type into the Object Inspector with the real keyboard and mouse: a copy of ..\\samples\\customers opened, a component
 selected, its Hint value clicked, letters typed, Backspace, Home + Del, Ctrl+A and new text, Enter; then Korean
 through the IME (2-beolsik keys). The IDE's settings are its own (LOCALAPPDATA under out), the user's untouched.
   python -I type_inspector.py <bin folder> <out folder>
@@ -13,7 +13,7 @@ root = os.path.dirname(bindir)
 os.makedirs(outdir, exist_ok=True)
 project = os.path.join(outdir, 'customers')
 shutil.rmtree(project, ignore_errors=True)
-shutil.copytree(os.path.join(root, 'samples', 'customers'), project, ignore=shutil.ignore_patterns('out'))
+shutil.copytree(os.path.join(os.path.dirname(root), 'samples', 'customers'), project, ignore=shutil.ignore_patterns('out'))
 env = dict(os.environ)
 env['PATH'] = bindir + ';' + env['PATH']
 env['LOCALAPPDATA'] = os.path.join(outdir, 'appdata')

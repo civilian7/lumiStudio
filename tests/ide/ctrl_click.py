@@ -1,6 +1,6 @@
 r"""Ctrl+click with the real mouse and keyboard: Ctrl held over a name in the editor underlines it (the window's
 part around it captured to a png, before and with Ctrl), the click goes to its declaration. Starts a lumiStudio (its
-bin) on a copy of samples\customers in out\ctrlclick. Before each input: the IDE's window is the foreground one and
+bin) on a copy of ..\samples\customers in out\ctrlclick. Before each input: the IDE's window is the foreground one and
 the point is the IDE's, else it stops.
 
   python ctrl_click.py <bin folder>"""
@@ -22,7 +22,7 @@ bindir = Path(sys.argv[1])
 root = bindir.parent
 work = root / 'out' / 'ctrlclick'
 shutil.rmtree(work, ignore_errors=True)
-shutil.copytree(root / 'samples' / 'customers', work, ignore=shutil.ignore_patterns('out'))
+shutil.copytree(root.parent / 'samples' / 'customers', work, ignore=shutil.ignore_patterns('out'))
 env = dict(os.environ)
 env['PATH'] = str(bindir) + ';' + env['PATH']
 proc = subprocess.Popen([str(bindir / 'lumiStudio.exe')], cwd=str(root), env=env)

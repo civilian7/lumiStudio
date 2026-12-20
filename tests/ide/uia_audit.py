@@ -6,7 +6,7 @@ import ctypes, json, os, subprocess, sys, time
 from ctypes import wintypes
 root = sys.argv[1]
 bindir = os.path.join(root, 'bin')
-exe = os.path.join(root, 'tests', 'uia', 'out', 'UiaAudit.exe')
+exe = os.path.join(root, 'out', 'tests', 'uia', 'UiaAudit.exe')
 log = os.path.splitext(exe)[0] + '.log'
 out = os.path.join(root, 'out', 'uia_audit.json')
 user32 = ctypes.windll.user32

@@ -1,5 +1,5 @@
-r"""The open API's stage 9 (ToolsAPI v2): the example plugins in samples\plugins built and loaded into a lumiStudio,
-each doing what its comment says, each gone with its plugin; then the MCP example (samples\mcp) run on an IDE of
+r"""The open API's stage 9 (ToolsAPI v2): the example plugins in ..\samples\plugins built and loaded into a lumiStudio,
+each doing what its comment says, each gone with its plugin; then the MCP example (..\samples\mcp) run on an IDE of
 its own. The IDE runs with its own settings (LOCALAPPDATA in out\examplesapi\appdata).
 
 - TodoPanel: todo.scan fills its panel with the TODO lines of the file in front;
@@ -40,7 +40,7 @@ plugins = {}
 for name in ('TodoPanel', 'WordCheck', 'ClassWizard'):
     build = subprocess.run([str(FPC), '@' + str(root / 'platform.cfg'), '-Fu' + str(root / 'source' / 'vcl'),
                             '-Fu' + str(root / 'source' / 'ToolsAPI'), '-FE' + str(work), '-FU' + str(work),
-                            str(root / 'samples' / 'plugins' / name / (name + '.pas'))], capture_output=True, timeout=600)
+                            str(root.parent / 'samples' / 'plugins' / name / (name + '.pas'))], capture_output=True, timeout=600)
     plugins[name] = work / (name + '.dll')
     if build.returncode != 0 or not plugins[name].exists():
         print(build.stdout.decode('utf-8', 'replace')[-1500:])
@@ -124,7 +124,7 @@ try:
 finally:
     proc.kill()
 
-example = subprocess.run([sys.executable, '-I', str(root / 'samples' / 'mcp' / 'open_fix_build_debug.py'), '--start',
+example = subprocess.run([sys.executable, '-I', str(root.parent / 'samples' / 'mcp' / 'open_fix_build_debug.py'), '--start',
                           str(bindir), '--work', str(work / 'mcp')], capture_output=True, timeout=900)
 output = example.stdout.decode('utf-8', 'replace')
 print(output.strip())

@@ -32,7 +32,7 @@ type
     HelpView: TMarkdownViewer;
     constructor Create(AShell: Vcl.WinForms.TWinForm);
     { Help > Help (F1): the name under the caret in the help panel - its declaration, its comment, where it is;
-      else the platform's documents to choose from (docs\*.md); False when there was nothing to show }
+      else the platform's help documents to choose from (help\*.md); False when there was nothing to show }
     function ShowHelp: Boolean;
     { Help > About (Delphi's): the program's icon with Acknowledgements and Version Info at the left; the name, version and
       build, the packages loaded, Windows' version and memory at the right }
@@ -606,13 +606,13 @@ begin
       Exit(True);
     end;
   end;
-  { the platform's documents: from the IDE's folder up }
+  { the platform's help documents (help\*.md): from the IDE's folder up }
   var Root := ExtractFilePath(ParamStr(0));
-  while (Length(Root) > 3) and not DirectoryExists(Root + 'docs') do
+  while (Length(Root) > 3) and not DirectoryExists(Root + 'help') do
     Root := ExtractFilePath(ExcludeTrailingPathDelimiter(Root));
-  if not DirectoryExists(Root + 'docs') then
+  if not DirectoryExists(Root + 'help') then
     Exit;
-  var Documents := TDirectory.GetFiles(Root + 'docs', '*.md');
+  var Documents := TDirectory.GetFiles(Root + 'help', '*.md');
   var Names: TArray<string> := nil;
   for var Document in Documents do
     Names := Names + [ExtractFileName(Document)];

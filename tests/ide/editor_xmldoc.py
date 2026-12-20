@@ -1,5 +1,5 @@
 r"""XML doc comments with real keys and the open API (user 2026-12-07: generate and edit XML doc comments). On a copy
-of samples\customers:
+of ..\samples\customers:
   - "///" typed on an empty line over "procedure RetrieveClick(Sender: TObject);": the frame (summary, Sender);
     the summary typed into it;
   - Ctrl+Alt+D in AddClick's body: the frame over AddClick's declaration in the class; the summary typed, Tab, the
@@ -17,7 +17,7 @@ root = os.path.dirname(bindir)
 os.makedirs(outdir, exist_ok=True)
 project = os.path.join(outdir, 'customers')
 shutil.rmtree(project, ignore_errors=True)
-shutil.copytree(os.path.join(root, 'samples', 'customers'), project, ignore=shutil.ignore_patterns('out'))
+shutil.copytree(os.path.join(os.path.dirname(root), 'samples', 'customers'), project, ignore=shutil.ignore_patterns('out'))
 unit = os.path.join(project, 'CustomerForm.pas')
 env = dict(os.environ)
 env['PATH'] = bindir + ';' + env['PATH']

@@ -1,5 +1,5 @@
 r"""Long jobs from outside (ToolsAPI v2, stage 0): no keyboard or mouse - only the command server (HTTP).
-Starts a lumiStudio (its bin) on a copy of samples\customers in out\jobsapi, then
+Starts a lumiStudio (its bin) on a copy of ..\samples\customers in out\jobsapi, then
 - ide.build {wait: false} gives a job at once; ide/job/wait waits for it: finished, ok, its diagnostics;
 - a second build, cancelled once its first job.progress is seen: finished, cancelled;
 - ide/jobs lists both; ide/job/cancel of a finished job says it was not.
@@ -18,7 +18,7 @@ bindir = Path(sys.argv[1])
 root = bindir.parent
 work = root / 'out' / 'jobsapi'
 shutil.rmtree(work, ignore_errors=True)
-shutil.copytree(root / 'samples' / 'customers', work, ignore=shutil.ignore_patterns('out'))
+shutil.copytree(root.parent / 'samples' / 'customers', work, ignore=shutil.ignore_patterns('out'))
 env = dict(os.environ)
 env['PATH'] = str(bindir) + ';' + env['PATH']
 proc = subprocess.Popen([str(bindir / 'lumiStudio.exe')], cwd=str(root), env=env)

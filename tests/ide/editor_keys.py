@@ -1,6 +1,6 @@
 r"""The code editor with real keys and the real mouse (user 2026-12-07: no caret; Shift+Ctrl+Up/Down turned on the
 block mode instead of going between a method's declaration and its body; Ctrl+Enter and Ctrl+click on a uses unit
-opened nothing). A copy of samples\customers, the IDE's settings its own (LOCALAPPDATA under out). Before every key
+opened nothing). A copy of ..\samples\customers, the IDE's settings its own (LOCALAPPDATA under out). Before every key
 and click: the IDE in front and the window under the pointer the IDE's, else stop.
   python -I editor_keys.py <bin folder> <out folder>"""
 import ctypes, json, os, shutil, subprocess, sys, time
@@ -13,7 +13,7 @@ root = os.path.dirname(bindir)
 os.makedirs(outdir, exist_ok=True)
 project = os.path.join(outdir, 'customers')
 shutil.rmtree(project, ignore_errors=True)
-shutil.copytree(os.path.join(root, 'samples', 'customers'), project, ignore=shutil.ignore_patterns('out'))
+shutil.copytree(os.path.join(os.path.dirname(root), 'samples', 'customers'), project, ignore=shutil.ignore_patterns('out'))
 unit = os.path.join(project, 'CustomerForm.pas')
 env = dict(os.environ)
 env['PATH'] = bindir + ';' + env['PATH']

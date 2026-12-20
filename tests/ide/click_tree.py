@@ -1,5 +1,5 @@
 r"""Click project tree rows with the real mouse: the selection must show at once, with the pointer still on the row
-(user: it showed only after the mouse moved away). A copy of samples\customers, the IDE's settings its own
+(user: it showed only after the mouse moved away). A copy of ..\samples\customers, the IDE's settings its own
 (LOCALAPPDATA under out). Before every click: the IDE in front and the window under the pointer the IDE's, else stop.
   python -I click_tree.py <bin folder> <out folder>
 Prints each row's selection read back (project.nodeRect) and saves a png of the window right after each click."""
@@ -12,7 +12,7 @@ root = os.path.dirname(bindir)
 os.makedirs(outdir, exist_ok=True)
 project = os.path.join(outdir, 'customers')
 shutil.rmtree(project, ignore_errors=True)
-shutil.copytree(os.path.join(root, 'samples', 'customers'), project, ignore=shutil.ignore_patterns('out'))
+shutil.copytree(os.path.join(os.path.dirname(root), 'samples', 'customers'), project, ignore=shutil.ignore_patterns('out'))
 env = dict(os.environ)
 env['PATH'] = bindir + ';' + env['PATH']
 env['LOCALAPPDATA'] = os.path.join(outdir, 'appdata')

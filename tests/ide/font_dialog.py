@@ -1,4 +1,4 @@
-"""Open the Object Inspector's Font dialog with the real mouse and pick from its lists: a copy of samples\\customers
+"""Open the Object Inspector's Font dialog with the real mouse and pick from its lists: a copy of ..\\samples\\customers
 opened, a component selected, its Font row's '...' clicked, a name, a style and a size clicked in the dialog, OK
 clicked; prints what the dialog's lists chose (a png after each click) and the form's Font after.
 The IDE's settings are its own (LOCALAPPDATA under out), the user's untouched.
@@ -16,7 +16,7 @@ root = os.path.dirname(bindir)
 os.makedirs(outdir, exist_ok=True)
 project = os.path.join(outdir, 'customers')
 shutil.rmtree(project, ignore_errors=True)
-shutil.copytree(os.path.join(root, 'samples', 'customers'), project, ignore=shutil.ignore_patterns('out', 'Unit1.pas'))
+shutil.copytree(os.path.join(os.path.dirname(root), 'samples', 'customers'), project, ignore=shutil.ignore_patterns('out', 'Unit1.pas'))
 env = dict(os.environ)
 env['PATH'] = bindir + ';' + env['PATH']
 env['LOCALAPPDATA'] = os.path.join(outdir, 'appdata')

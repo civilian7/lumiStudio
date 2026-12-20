@@ -23,6 +23,12 @@ uses
 var
   Failures: Integer = 0;
 
+{ this test's own folder (its sources and data): the program is built under the platform's out\tests\<folder> }
+function SourceFolder: string;
+begin
+  Result := ExtractFilePath(ParamStr(0)).Replace('\out\tests\', '\tests\', [rfIgnoreCase]);
+end;
+
 procedure Check(ACondition: Boolean; const AName: string);
 begin
   if ACondition then
@@ -255,7 +261,7 @@ const
 procedure CheckMapperGen(const AFile: string);
 begin
   var Generated := GenerateMapperUnit(TypedXml, 'TypedMapper');
-  var Committed := TPath.Combine(TPath.GetDirectoryName(ParamStr(0)), '..\TypedMapper.pas');
+  var Committed := TPath.Combine(SourceFolder, 'TypedMapper.pas');
   if GetEnvironmentVariable('MAPPERGEN_WRITE') <> '' then
     TFile.WriteAllText(Committed, Generated, TEncoding.UTF8);
   var OnDisk := '';
@@ -305,7 +311,7 @@ end;
 { 2-way SQL: the .sql files of tests\dbsql\sql\shop as the mapper XML, which the engine then runs }
 procedure CheckSqlMapper;
 begin
-  var Folder := TPath.Combine(TPath.GetDirectoryName(ParamStr(0)), '..\sql\shop');
+  var Folder := TPath.Combine(SourceFolder, 'sql\shop');
   var Xml := SqlFolderToMapperXml(Folder);
   var Mapper := TMyBatis.Create;
   var Params := TMyBatisParams.Create;
@@ -329,7 +335,7 @@ begin
       'sql mapper: a for directive is a foreach, the semicolon is gone: ' + Sql);
     Check(Pos('#{id,javaType=Long}', Xml) > 0, 'sql mapper: :Type is the javaType');
     // the build made shop.mapper.xml beside the folder (.lumiproj sqlMappers), the registry loads it
-    TMyBatisRegistry.Instance.LoadFolder(TPath.Combine(TPath.GetDirectoryName(ParamStr(0)), '..\sql'));
+    TMyBatisRegistry.Instance.LoadFolder(TPath.Combine(SourceFolder, 'sql'));
     Check(TMyBatisRegistry.Instance.HasStatement('shop.add'), 'sql mapper: the mapper XML made by the build loads in the registry');
     TMyBatisRegistry.Instance.Clear;
   finally

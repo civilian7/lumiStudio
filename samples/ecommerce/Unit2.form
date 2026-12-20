@@ -1,7 +1,0 @@
-﻿format 1
-
-form Form2: TForm2 {
-  Caption = "Form2"
-  Width = 640
-  Height = 480
-}

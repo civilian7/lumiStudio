@@ -1,7 +1,7 @@
 """Platform MVP tests. Run: python -I tests/run_tests.py
 
 1. customers sample: `lumi test` (build, form check, REST server, self-test) - only with LUMI_TEST_CUSTOMERS=1 (known failures:
-   docs/known-issues.md)
+   help/known-issues.md)
 2. negative projects: the build fails with the expected codes at the expected lines
 3. language server: an LSP session publishes the same diagnostics
 4. generated Windows bindings (source/rtl/win32): structure sizes equal MSVC's
@@ -49,10 +49,10 @@ def codes_at(result):
 
 
 # 1. sample (not in the default run: its checks of the look of the buttons and the grid's editing do not pass since the
-#    controls were merged, see docs/known-issues.md)
+#    controls were merged, see help/known-issues.md)
 RUN_CUSTOMERS = os.environ.get('LUMI_TEST_CUSTOMERS') == '1'
 if RUN_CUSTOMERS:
-    code, result = lumi('test', ROOT / 'samples' / 'customers')
+    code, result = lumi('test', ROOT.parent / 'samples' / 'customers')
     checks = result.get('checks', [])
     check(code == 0 and result.get('ok'), 'customers: lumi test', f'{sum(c["pass"] for c in checks)}/{len(checks)} self-test checks')
 
@@ -106,7 +106,7 @@ import shutil, tempfile
 # 2b'. a package's forms: lumi build checks them too (lumidesign packagecheck loads the package - a package
 #      does not run), its forms registered by the package itself; a mistake is a build error at its line
 code, result = lumi('build', ROOT / 'tests' / 'package-forms')
-schema = ROOT / 'tests' / 'package-forms' / 'out' / 'formschema.json'
+schema = TEST_OUT / 'package-forms' / 'formschema.json'
 check(code == 0 and result.get('ok') and not result.get('diagnostics') and schema.exists() and
       'TOrderForm' in schema.read_text(encoding='utf-8'), 'package forms: checked, the build passes',
       str(result.get('diagnostics', [])))
@@ -151,7 +151,7 @@ code, result = lumi('build', ROOT / 'tests' / 'bundle')
 check(code == 0 and result.get('ok') and not result.get('diagnostics'),
       'bundle: uses Lumi and project-wide uses build clean (no unused-unit warning)',
       str([d['message'] for d in result.get('diagnostics', [])]))
-run = subprocess.run([str(ROOT / 'tests' / 'bundle' / 'out' / 'BundleApp.exe')], capture_output=True, timeout=60,
+run = subprocess.run([str(TEST_OUT / 'bundle' / 'BundleApp.exe')], capture_output=True, timeout=60,
                      creationflags=FLAGS)
 check(run.stdout.decode().strip() == 'ok TDataWindow 1 TForm', 'bundle: re-exported names and qualified names work',
       run.stdout.decode().strip())
@@ -161,7 +161,7 @@ code, result = lumi('build', ROOT / 'tests' / 'dbsql')
 check(code == 0 and result.get('ok'), 'dbsql: the SQLite test builds',
       str([d['message'] for d in result.get('diagnostics', [])]))
 db_env = dict(os.environ, PATH=str(ROOT / 'third_party' / 'win64') + os.pathsep + os.environ.get('PATH', ''))
-run = subprocess.run([str(ROOT / 'tests' / 'dbsql' / 'out' / 'DbSqlTest.exe')], capture_output=True, timeout=120,
+run = subprocess.run([str(TEST_OUT / 'dbsql' / 'DbSqlTest.exe')], capture_output=True, timeout=120,
                      creationflags=FLAGS, env=db_env)
 db_lines = run.stdout.decode('utf-8', 'replace').splitlines()
 check(run.returncode == 0 and len(db_lines) >= 22 and all(line.startswith('ok ') for line in db_lines),
@@ -187,7 +187,7 @@ for native_dir, native_exe, native_name in [('rtl/hash', 'HashCheck.exe', 'hash'
     code, result = lumi('build', native_root)
     check(code == 0 and result.get('ok'), native_name + ': the test builds',
           '' if code == 0 and result.get('ok') else str([d['message'] for d in result.get('diagnostics', [])]))
-    run = subprocess.run([str(native_root / 'out' / native_exe)], capture_output=True, timeout=300,
+    run = subprocess.run([str(TEST_OUT / native_dir / native_exe)], capture_output=True, timeout=300,
                          creationflags=FLAGS, cwd=str(native_root))
     native_lines = run.stdout.decode('utf-8', 'replace').splitlines()
     native_ok = [line for line in native_lines if line.startswith('ok ')]
@@ -208,7 +208,7 @@ check(run.returncode == 0, 'uia: advertised patterns are implemented',
 code, result = lumi('build', ROOT / 'tests' / 'formfile')
 check(code == 0 and result.get('ok') and not result.get('diagnostics'), 'form file: test form builds and checks clean',
       str([d['message'] for d in result.get('diagnostics', [])]))
-run = subprocess.run([str(ROOT / 'tests' / 'formfile' / 'out' / 'FormFileApp.exe')], capture_output=True, timeout=60,
+run = subprocess.run([str(TEST_OUT / 'formfile' / 'FormFileApp.exe')], capture_output=True, timeout=60,
                      creationflags=FLAGS)
 lines = run.stdout.decode('utf-8', 'replace').splitlines()
 check(len(lines) == 29 and all(line.startswith('ok') for line in lines), 'form file: every value kind and diagnostic',
@@ -216,8 +216,8 @@ check(len(lines) == 29 and all(line.startswith('ok') for line in lines), 'form f
 # 2e''''. a frameless form's size from its form file is its content's size (the caption bar is added on top)
 code, result = lumi('build', ROOT / 'tests' / 'framelesssize')
 check(code == 0 and result.get('ok'), 'frameless size: test builds', str(result.get('diagnostics', ''))[:300])
-frameless_report = ROOT / 'tests' / 'framelesssize' / 'out' / 'report.txt'
-run = subprocess.run([str(ROOT / 'tests' / 'framelesssize' / 'out' / 'FramelessSizeApp.exe'), str(frameless_report)],
+frameless_report = TEST_OUT / 'framelesssize' / 'report.txt'
+run = subprocess.run([str(TEST_OUT / 'framelesssize' / 'FramelessSizeApp.exe'), str(frameless_report)],
                      capture_output=True, timeout=60, creationflags=FLAGS)
 lines = frameless_report.read_text(encoding='utf-8').splitlines() if frameless_report.exists() else []
 check(len(lines) == 3 and all(line.startswith('ok') for line in lines), 'frameless size: caption bar added to the file size',
@@ -228,11 +228,11 @@ code, result = lumi('build', ROOT / 'tests' / 'modulemanager' / 'pkg')
 check(code == 0 and result.get('ok'), 'form manager: the business package builds', str(result.get('diagnostics', ''))[:300])
 code, result = lumi('build', ROOT / 'tests' / 'modulemanager')
 check(code == 0 and result.get('ok'), 'form manager: the host builds (runtime packages)', str(result.get('diagnostics', ''))[:300])
-manager_report = ROOT / 'tests' / 'modulemanager' / 'out' / 'report.txt'
+manager_report = TEST_OUT / 'modulemanager' / 'report.txt'
 manager_report.unlink(missing_ok=True)
 manager_env = dict(os.environ, PATH=str(ROOT / 'bin') + os.pathsep + os.environ.get('PATH', ''))
-run = subprocess.run([str(ROOT / 'tests' / 'modulemanager' / 'out' / 'ModuleManagerApp.exe'),
-                      str(ROOT / 'tests' / 'modulemanager' / 'pkg' / 'out'), str(manager_report)],
+run = subprocess.run([str(TEST_OUT / 'modulemanager' / 'ModuleManagerApp.exe'),
+                      str(TEST_OUT / 'modulemanager' / 'pkg'), str(manager_report)],
                      capture_output=True, timeout=90, creationflags=FLAGS, env=manager_env)
 lines = manager_report.read_text(encoding='utf-8').splitlines() if manager_report.exists() else []
 check(len(lines) == 16 and all(line.startswith('ok') for line in lines), 'form manager: .fpl, unload at zero forms, before-load hook',
@@ -241,10 +241,10 @@ check(len(lines) == 16 and all(line.startswith('ok') for line in lines), 'form m
 #            handler), a custom handler. Needs the form manager's test package, built above.
 code, result = lumi('build', ROOT / 'tests' / 'menuactions')
 check(code == 0 and result.get('ok'), 'menu actions: the host builds (runtime packages)', str(result.get('diagnostics', ''))[:300])
-actions_report = ROOT / 'tests' / 'menuactions' / 'out' / 'report.txt'
+actions_report = TEST_OUT / 'menuactions' / 'report.txt'
 actions_report.unlink(missing_ok=True)
-run = subprocess.run([str(ROOT / 'tests' / 'menuactions' / 'out' / 'MenuActionsApp.exe'),
-                      str(ROOT / 'tests' / 'modulemanager' / 'pkg' / 'out'), str(actions_report)],
+run = subprocess.run([str(TEST_OUT / 'menuactions' / 'MenuActionsApp.exe'),
+                      str(TEST_OUT / 'modulemanager' / 'pkg'), str(actions_report)],
                      capture_output=True, timeout=120, creationflags=FLAGS, env=manager_env)
 lines = actions_report.read_text(encoding='utf-8').splitlines() if actions_report.exists() else []
 check(len(lines) == 31 and all(line.startswith('ok') for line in lines), 'menu actions: package, built-in form, url + login, custom',
@@ -252,14 +252,14 @@ check(len(lines) == 31 and all(line.startswith('ok') for line in lines), 'menu a
 # 2e'''''-. the menu manager: JSON in, menu bar / tool bar / side menu filled, the menu info handed on when clicked
 code, result = lumi('build', ROOT / 'tests' / 'menumanager')
 check(code == 0 and result.get('ok'), 'menu manager: test builds', str(result.get('diagnostics', ''))[:300])
-menu_report = ROOT / 'tests' / 'menumanager' / 'out' / 'report.txt'
-run = subprocess.run([str(ROOT / 'tests' / 'menumanager' / 'out' / 'MenuManagerApp.exe'), str(menu_report)],
+menu_report = TEST_OUT / 'menumanager' / 'report.txt'
+run = subprocess.run([str(TEST_OUT / 'menumanager' / 'MenuManagerApp.exe'), str(menu_report)],
                      capture_output=True, timeout=60, creationflags=FLAGS)
 lines = menu_report.read_text(encoding='utf-8').splitlines() if menu_report.exists() else []
 check(len(lines) == 32 and all(line.startswith('ok') for line in lines), 'menu manager: JSON, bars, click info',
       '; '.join(line for line in lines if not line.startswith('ok')) or str(run.returncode))
 # 2e'''''. completion in form files: the language server reads out\formschema.json (written by the form check)
-check((ROOT / 'tests' / 'formfile' / 'out' / 'formschema.json').exists(), 'form schema: written by the form check', '')
+check((TEST_OUT / 'formfile' / 'formschema.json').exists(), 'form schema: written by the form check', '')
 completion_server = subprocess.Popen([str(LSP)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, creationflags=FLAGS)
 def completion_send(message):
     body = json.dumps(message).encode('utf-8')
@@ -327,7 +327,7 @@ completion_send({'jsonrpc': '2.0', 'method': 'exit'})
 completion_server.wait(timeout=10)
 # 2e''''''. styles from code: :checked / :selected, custom properties read by code, the style listener
 code, result = lumi('build', ROOT / 'tests' / 'styles')
-run = subprocess.run([str(ROOT / 'tests' / 'styles' / 'out' / 'StylesApp.exe')], capture_output=True, timeout=60, creationflags=FLAGS)
+run = subprocess.run([str(TEST_OUT / 'styles' / 'StylesApp.exe')], capture_output=True, timeout=60, creationflags=FLAGS)
 style_lines = run.stdout.decode('utf-8', 'replace').splitlines()
 check(code == 0 and run.returncode == 0 and len(style_lines) == 20 and all(line.startswith('ok') for line in style_lines),
       'styles: states, variables and the listener', '; '.join(line for line in style_lines if not line.startswith('ok')) or str(len(style_lines)))
@@ -335,7 +335,7 @@ check(code == 0 and run.returncode == 0 and len(style_lines) == 20 and all(line.
 code, result = lumi('build', ROOT / 'tests' / 'designer')
 check(code == 0 and result.get('ok') and not result.get('diagnostics'), 'designer: builds', str([d['message'] for d in result.get('diagnostics', [])]))
 designer_report = Path(tempfile.mkdtemp(prefix='designer-', dir=TEST_OUT)) / 'report.txt'
-run = subprocess.run([str(ROOT / 'tests' / 'designer' / 'out' / 'DesignerApp.exe'), str(designer_report)], timeout=120, creationflags=FLAGS)
+run = subprocess.run([str(TEST_OUT / 'designer' / 'DesignerApp.exe'), str(designer_report)], timeout=120, creationflags=FLAGS)
 designer_lines = designer_report.read_text(encoding='utf-8-sig').splitlines() if designer_report.exists() else []
 check(run.returncode == 0 and len(designer_lines) == 33 and all(line.startswith('ok') for line in designer_lines),
       'designer: editing a form, saving it', '; '.join(l for l in designer_lines if not l.startswith('ok')) or 'exit %d, %d lines' % (run.returncode, len(designer_lines)))
@@ -358,7 +358,7 @@ check(run.returncode == 0 and 'Grid1: TGrid;' in unit_text and 'Vcl.Grid' in uni
       'field fix: --fix adds the unit, then the field (LUMI1012 carries it), the build passes', run.stdout.decode('utf-8', 'replace')[-300:])
 # commands: register, run with JSON, results, titles, shortcuts, owners, the list
 code, result = lumi('build', ROOT / 'tests' / 'commands')
-run = subprocess.run([str(ROOT / 'tests' / 'commands' / 'out' / 'CommandsApp.exe')], capture_output=True, timeout=60, creationflags=FLAGS)
+run = subprocess.run([str(TEST_OUT / 'commands' / 'CommandsApp.exe')], capture_output=True, timeout=60, creationflags=FLAGS)
 command_lines = run.stdout.decode('utf-8', 'replace').splitlines()
 check(code == 0 and run.returncode == 0 and len(command_lines) == 17 and all(l.startswith('ok') for l in command_lines),
       'commands: the registry', '; '.join(l for l in command_lines if not l.startswith('ok')) or str(len(command_lines)))
@@ -366,7 +366,7 @@ check(code == 0 and run.returncode == 0 and len(command_lines) == 17 and all(l.s
 import time
 import urllib.request
 code, result = lumi('build', ROOT / 'tests' / 'commandserver')
-server = subprocess.Popen([str(ROOT / 'tests' / 'commandserver' / 'out' / 'CommandServerApp.exe'), '--stdio'],
+server = subprocess.Popen([str(TEST_OUT / 'commandserver' / 'CommandServerApp.exe'), '--stdio'],
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=FLAGS)
 instance_file = Path(os.environ['LOCALAPPDATA']) / 'Lumi' / 'test' / f'{server.pid}.json'
 for _ in range(100):
@@ -407,7 +407,7 @@ build = subprocess.run([str(Path(os.environ.get('LUMI_TOOLCHAIN') or ROOT.parent
                         f'-FE{plugin_out}', f'-FU{plugin_out}', str(ROOT / 'tests' / 'toolsapi' / 'plugin' / 'HelloPlugin.pas')],
                        capture_output=True, timeout=600, creationflags=FLAGS)
 code, result = lumi('build', ROOT / 'tests' / 'toolsapi' / 'host')
-run = subprocess.run([str(ROOT / 'tests' / 'toolsapi' / 'host' / 'out' / 'PluginHost.exe'), str(plugin_out / 'HelloPlugin.dll')],
+run = subprocess.run([str(TEST_OUT / 'toolsapi' / 'host' / 'PluginHost.exe'), str(plugin_out / 'HelloPlugin.dll')],
                      capture_output=True, timeout=60, creationflags=FLAGS)
 plugin_lines = run.stdout.decode('utf-8', 'replace').splitlines()
 check(build.returncode == 0 and code == 0 and run.returncode == 0 and len(plugin_lines) == 15 and all(l.startswith('ok') for l in plugin_lines),
@@ -418,7 +418,7 @@ check(code == 0 and result.get('ok') and not result.get('diagnostics'), 'image: 
       str([d['message'] for d in result.get('diagnostics', [])]))
 import tempfile
 image_report = Path(tempfile.mkdtemp(prefix='image-', dir=TEST_OUT)) / 'report.txt'
-run = subprocess.run([str(ROOT / 'tests' / 'image' / 'out' / 'ImageApp.exe'), str(image_report)], timeout=120, creationflags=FLAGS)
+run = subprocess.run([str(TEST_OUT / 'image' / 'ImageApp.exe'), str(image_report)], timeout=120, creationflags=FLAGS)
 image_lines = image_report.read_text(encoding='utf-8-sig').splitlines() if image_report.exists() else []
 check(run.returncode == 0 and len(image_lines) == 6 and all(line.startswith('ok') for line in image_lines),
       'image: the picture is painted fitted and stretched', '; '.join(image_lines) or 'exit %d' % run.returncode)
@@ -433,7 +433,7 @@ expected_form = (ROOT / 'tests' / 'dfm2form' / 'Sample.expected.form').read_text
 check(run.returncode == 0 and converted == expected_form, 'dfm2form: the expected form text',
       run.stderr.decode('utf-8', 'replace').strip())
 check((convert_out / 'Sample.Grid.Data.bin').read_bytes() == bytes([10, 11, 12]), 'dfm2form: binary data to a file', '')
-run = subprocess.run([str(ROOT / 'tests' / 'formfile' / 'out' / 'FormFileApp.exe'), '--syntax', str(convert_out / 'Sample.form')],
+run = subprocess.run([str(TEST_OUT / 'formfile' / 'FormFileApp.exe'), '--syntax', str(convert_out / 'Sample.form')],
                      capture_output=True, timeout=60, creationflags=FLAGS)
 check(run.returncode == 0, 'dfm2form: the parser takes the output', run.stdout.decode('utf-8', 'replace').strip())
 # 2f. application services: folders, settings, command line, window state,
@@ -443,7 +443,7 @@ check(code == 0 and result.get('ok') and not result.get('diagnostics'), 'app ser
       str([d['message'] for d in result.get('diagnostics', [])]))
 sys.path.insert(0, str(ROOT / 'tests' / 'app'))
 import app_services
-app_services.run_all(check, ROOT / 'tests' / 'app' / 'out' / 'AppTest.exe')
+app_services.run_all(check, TEST_OUT / 'app' / 'AppTest.exe')
 
 # 3. language server
 def frame(obj):
@@ -566,11 +566,11 @@ server.wait(timeout=10)
 code, result = lumi('build', ROOT / 'tests' / 'insight')
 check(code == 0, 'insight: builds', str(result)[:200])
 if code == 0:
-    run = subprocess.run([str(ROOT / 'tests' / 'insight' / 'out' / 'InsightTest.exe')], capture_output=True, text=True,
+    run = subprocess.run([str(TEST_OUT / 'insight' / 'InsightTest.exe')], capture_output=True, text=True,
                          encoding='utf-8', timeout=120, creationflags=FLAGS)
     bad = [line for line in run.stdout.splitlines() if not line.startswith('ok')]
     check(run.returncode == 0 and not bad, 'insight: lexer and outline', '; '.join(bad) or run.stderr[:200])
-    run = subprocess.run([str(ROOT / 'tests' / 'insight' / 'out' / 'InsightTest.exe'), '--scan', str(ROOT / 'source')],
+    run = subprocess.run([str(TEST_OUT / 'insight' / 'InsightTest.exe'), '--scan', str(ROOT / 'source')],
                          capture_output=True, text=True, encoding='utf-8', timeout=300, creationflags=FLAGS)
     summary = [line for line in run.stdout.splitlines() if line.startswith('scan:')]
     check(run.returncode == 0 and summary, 'insight: every platform source parsed', summary[0] if summary else run.stderr[:200])
@@ -589,7 +589,7 @@ if code == 0:
 code, result = lumi('build', ROOT / 'tests' / 'lineinfo')
 check(code == 0, 'line info: builds', str(result)[:200])
 if code == 0:
-    exe = ROOT / 'tests' / 'lineinfo' / 'out' / 'LineInfo.exe'
+    exe = TEST_OUT / 'lineinfo' / 'LineInfo.exe'
     with_dbg = subprocess.run([str(exe)], capture_output=True, text=True, timeout=60, creationflags=FLAGS).stdout
     dbg = ROOT / 'bin' / 'rtl.dbg'
     aside = dbg.with_suffix('.dbg.off')
@@ -634,7 +634,7 @@ check('TSTRINGLIST	Classes' in index_text and 'TDICTIONARY	Generics.Collections'
 code, result = lumi('build', ROOT / 'tests' / 'resources')
 check(code == 0 and not result.get('diagnostics'), 'resources: build', str(result)[:300])
 if code == 0:
-    said = subprocess.run([str(ROOT / 'tests' / 'resources' / 'out' / 'ResourceApp.exe')], capture_output=True, text=True,
+    said = subprocess.run([str(TEST_OUT / 'resources' / 'ResourceApp.exe')], capture_output=True, text=True,
                           timeout=60, creationflags=FLAGS).stdout
     check('hello from a resource' in said, 'resources: read back by name', said)
 

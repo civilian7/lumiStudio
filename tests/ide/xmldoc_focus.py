@@ -1,6 +1,6 @@
 r"""Edit > XML Documentation Comment with the real keyboard (Ctrl+Alt+D) and the menu: the frame is written over the
 declaration and what is typed next goes into its summary (the editor kept the focus). Starts a lumiStudio (its bin)
-on a copy of samples\customers in out\xmldocfocus. Before each input: the IDE's window is the foreground one and the
+on a copy of ..\samples\customers in out\xmldocfocus. Before each input: the IDE's window is the foreground one and the
 point is the IDE's, else it stops.
 
   python xmldoc_focus.py <bin folder>"""
@@ -20,7 +20,7 @@ bindir = Path(sys.argv[1])
 root = bindir.parent
 work = root / 'out' / 'xmldocfocus'
 shutil.rmtree(work, ignore_errors=True)
-shutil.copytree(root / 'samples' / 'customers', work, ignore=shutil.ignore_patterns('out', 'Unit1.pas'))
+shutil.copytree(root.parent / 'samples' / 'customers', work, ignore=shutil.ignore_patterns('out', 'Unit1.pas'))
 env = dict(os.environ)
 env['PATH'] = str(bindir) + ';' + env['PATH']
 proc = subprocess.Popen([str(bindir / 'lumiStudio.exe')], cwd=str(root), env=env)

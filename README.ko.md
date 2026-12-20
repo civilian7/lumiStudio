@@ -97,17 +97,17 @@ Free Pascal 기반의 델파이 호환 컴파일러인 [MoonCompiler](https://gi
 .\build-tools.ps1                 lumi, 언어 서버, 플랫폼 라이브러리, 디자인 호스트를 빌드
 .\bin\lumi.exe lib                소스를 고친 뒤 플랫폼 패키지를 다시 빌드
 .\build-studio.ps1                lumiStudio 를 빌드하고 실행
-.\bin\lumi.exe run samples\notepad
+.\bin\lumi.exe run ..\samples\notepad
 python -I tests\run_tests.py      회귀 테스트 실행
 ```
 
-인자 없이 `lumi` 를 실행하면 명령 목록이 나옵니다. 명령줄, 빌드 구조, 패키지, 스타일, 제목 표시줄, 자동화, 앱 서비스는 [docs/platform-reference.md](docs/platform-reference.md)(영어)에 있고 폼 파일 문법은 [docs/form-syntax.md](docs/form-syntax.md) 에 있습니다.
+인자 없이 `lumi` 를 실행하면 명령 목록이 나옵니다. 명령줄, 빌드 구조, 패키지, 스타일, 제목 표시줄, 자동화, 앱 서비스는 [docs/platform-reference.md](help/platform-reference.md)(영어)에 있고 폼 파일 문법은 [docs/form-syntax.md](docs/form-syntax.md) 에 있습니다.
 
 ## 문서
 
-- [플랫폼 참조](docs/platform-reference.md)(영어)
-- [설계 문서](docs/design)
-- [알려진 문제](docs/known-issues.md)(영어)
+- [플랫폼 참조](help/platform-reference.md)(영어)
+- [설계 문서](../docs/design)
+- [알려진 문제](help/known-issues.md)(영어)
 - [오픈소스 라이선스](docs/open-source-licenses.md)
 - [감사의 말](docs/acknowledgements.md)
 

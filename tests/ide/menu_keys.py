@@ -165,7 +165,7 @@ def main():
             break
     time.sleep(5)
     # a unit open: the menus enabled as when editing (with no file open the Edit menu is off and Right skips it)
-    call('ide.openFile', {'path': str(root / 'samples' / 'customers' / 'CustomerSelfTest.pas')})
+    call('ide.openFile', {'path': str(root.parent / 'samples' / 'customers' / 'CustomerSelfTest.pas')})
     time.sleep(2)
     bring_to_front()
     ide = main_window()

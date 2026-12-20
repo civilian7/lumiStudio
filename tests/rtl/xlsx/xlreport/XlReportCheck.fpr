@@ -47,6 +47,12 @@ var
   TempFolder: string;
   Temps: TStringList;
 
+{ this test's own folder (its sources and data): the program is built under the platform's out\tests\<folder> }
+function SourceFolder: string;
+begin
+  Result := ExtractFilePath(ParamStr(0)).Replace('\out\tests\', '\tests\', [rfIgnoreCase]);
+end;
+
 procedure Check(ACondition: Boolean; const AName: string; const ADetail: string = '');
 begin
   if ACondition then
@@ -854,9 +860,8 @@ end;
 // SC 의 샘플 서식(엑셀이 만든 xlsx — 셀 서식·조건부 서식·데이터 유효성·틀 고정·인쇄 설정)을 그 JSON 으로 채운다.
 procedure SampleSalesReport;
 begin
-  var LFolder := ExtractFilePath(ParamStr(0));
-  var LTemplate := TPath.Combine(LFolder, '..\sales-report.xlsx');
-  var LJson := TPath.Combine(LFolder, '..\sales-report.json');
+  var LTemplate := TPath.Combine(SourceFolder, 'sales-report.xlsx');
+  var LJson := TPath.Combine(SourceFolder, 'sales-report.json');
   var LOut := TempXlsx('sample');
   TXLReport.GenerateFromFile(LTemplate, LJson, LOut);
   var LBook := TXlsxBook.Open(LOut);

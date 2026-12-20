@@ -1,5 +1,5 @@
 """Alt+F12 with the real keyboard on a form: to its text and back (user: the way back did nothing).
-Starts a lumiStudio (its bin) on a copy of samples\\customers in out\\formtext, opens CustomerForm.form, presses
+Starts a lumiStudio (its bin) on a copy of ..\\samples\\customers in out\\formtext, opens CustomerForm.form, presses
 Alt+F12, reads the IDE's state over its command server (the focused control), presses Alt+F12 again, reads it again.
 Before each key: the IDE's window is the foreground one, else it stops (a key must not reach another program).
 
@@ -20,7 +20,7 @@ bindir = Path(sys.argv[1])
 root = bindir.parent
 work = root / 'out' / 'formtext'
 shutil.rmtree(work, ignore_errors=True)
-shutil.copytree(root / 'samples' / 'customers', work, ignore=shutil.ignore_patterns('out'))
+shutil.copytree(root.parent / 'samples' / 'customers', work, ignore=shutil.ignore_patterns('out'))
 env = dict(os.environ)
 env['PATH'] = str(bindir) + ';' + env['PATH']
 proc = subprocess.Popen([str(bindir / 'lumiStudio.exe')], cwd=str(root), env=env)

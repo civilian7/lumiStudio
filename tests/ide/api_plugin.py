@@ -35,7 +35,7 @@ if build.returncode != 0 or not plugin.exists():
 target = work / 'objects.txt'
 target.write_text('first line\n', encoding='utf-8')
 for name in ('Unit1.pas', 'Unit1.form'):
-    shutil.copy(root / 'samples' / 'Project1' / name, work / name)
+    shutil.copy(root.parent / 'samples' / 'Project1-platform' / name, work / name)
 form = work / 'Unit1.pas'
 hello = work / 'greeting.hello'
 hello.write_text('hello there\nthis is bad\n', encoding='utf-8')

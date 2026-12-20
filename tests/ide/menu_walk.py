@@ -1,7 +1,7 @@
 r"""Walk lumiStudio's main menus with the real keyboard: every enabled command, one at a time, as a user picks it -
 F10, arrows to its menu and item, Enter. For each: the command that ran (the action.executed event; it must be the
 one picked), the windows it opened (a dialog: captured, then closed with Esc), what the IDE logged, and a capture of
-the screen. Works on a copy of samples\customers in out\menuwalk\work, one of its units open.
+the screen. Works on a copy of ..\samples\customers in out\menuwalk\work, one of its units open.
 
   python menu_walk.py <bin folder> [menu ...] [--only command,...] [--skip command,...]
 
@@ -63,7 +63,7 @@ outdir = root / 'out' / 'menuwalk'
 work = outdir / 'work'
 shutil.rmtree(outdir, ignore_errors=True)
 outdir.mkdir(parents=True)
-shutil.copytree(root / 'samples' / 'customers', work, ignore=shutil.ignore_patterns('out'))
+shutil.copytree(root.parent / 'samples' / 'customers', work, ignore=shutil.ignore_patterns('out'))
 
 env = dict(os.environ)
 env['PATH'] = str(bindir) + ';' + env['PATH']

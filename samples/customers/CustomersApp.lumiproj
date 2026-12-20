@@ -1,5 +1,0 @@
-{
-  "main": "CustomersApp.pas",
-  "paths": ["."],
-  "testServer": "../customers-server/CustomersServer.pas"
-}

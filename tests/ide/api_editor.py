@@ -1,5 +1,5 @@
 r"""The open API's stage 1 from outside (ToolsAPI v2): modules, the editor, messages - no keyboard or mouse,
-only the command server (HTTP). Starts a lumiStudio (its bin) on a copy of samples\customers in out\editorapi:
+only the command server (HTTP). Starts a lumiStudio (its bin) on a copy of ..\samples\customers in out\editorapi:
 
 - module.list after a file is opened; the editor's caret, a range's text, insert and replace (one undo step each:
   edit.undo brings the text back), the selection; editor.changed and editor.caretMoved as events;
@@ -20,7 +20,7 @@ bindir = Path(sys.argv[1])
 root = bindir.parent
 work = root / 'out' / 'editorapi'
 shutil.rmtree(work, ignore_errors=True)
-shutil.copytree(root / 'samples' / 'customers', work, ignore=shutil.ignore_patterns('out'))
+shutil.copytree(root.parent / 'samples' / 'customers', work, ignore=shutil.ignore_patterns('out'))
 env = dict(os.environ)
 env['PATH'] = str(bindir) + ';' + env['PATH']
 proc = subprocess.Popen([str(bindir / 'lumiStudio.exe')], cwd=str(root), env=env)

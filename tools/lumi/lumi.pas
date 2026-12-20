@@ -71,7 +71,7 @@ const
 
 var
   PackageSuffix: string;
-  PlatformDir, ToolchainDir, ProjectDir, OutDir, DcuDir, LibDir, RedistDir, RuntimeDir: string;
+  PlatformDir, ToolchainDir, ProjectDir, BuildDir, OutDir, DcuDir, LibDir, RedistDir, RuntimeDir: string;
   Diags: array of TDiag;
   Checks: TJsonArray;
   JsonOut, FixMode: Boolean;
@@ -2737,8 +2737,8 @@ var
   S: TStringList;
 begin
   { in the project's out\ whatever its outputDir: the schema beside it is what lumilsp reads (out\formschema.json) }
-  ForceDirectories(ProjectDir + 'out');
-  Report := ProjectDir + 'out\formcheck.json';
+  ForceDirectories(BuildDir);
+  Report := BuildDir + 'formcheck.json';
   DeleteFile(Report);
   if AIsPackage then
     RunTool(ExtractFilePath(ParamStr(0)) + 'lumidesign.exe', ['packagecheck', OutputExe, Report], OutDir, Output)
@@ -4102,7 +4102,7 @@ end;
 
 { lumi form schema [Class ...] | check File.form ... [--json] | fmt File.form ... [--write | --check]:
   the form files without a program built or run - the design host (bin\lumidesign) loads the design packages
-  and answers (docs/form-syntax.md) }
+  and answers (help/form-syntax.md) }
 procedure FormCommand;
 var
   Output: string;
@@ -4375,7 +4375,13 @@ begin
     for a distribution). bin first on the path of every program lumi starts }
   SetEnvironmentVariable('PATH', PChar(RuntimeDir + ';' + GetEnvironmentVariable('PATH')));
   ApplyEnvironmentOverrides;
-  OutDir := ProjectDir + 'out\';
+  { what a build makes: out\ in the project's folder. A project of the platform's own tests builds under the
+    platform's out\tests\<its folder> instead, so that tests\ holds sources only }
+  BuildDir := ProjectDir + 'out\';
+  var TestsDir := PlatformDir + 'tests\';
+  if (Length(ProjectDir) > Length(TestsDir)) and SameText(Copy(ProjectDir, 1, Length(TestsDir)), TestsDir) then
+    BuildDir := PlatformDir + 'out\tests\' + Copy(ProjectDir, Length(TestsDir) + 1, MaxInt);
+  OutDir := BuildDir;
   DcuDir := OutDir + 'dcu\';
   if Command = 'import' then
   begin
@@ -4478,7 +4484,7 @@ begin
     { units with line information apart: a debug build (coverage, the debugger) never takes a release build's
       units, which have none }
     if ProjectDebugInfo then
-      DcuDir := ProjectDir + 'out\dcu-debug\';
+      DcuDir := BuildDir + 'dcu-debug\';
     if Rebuild then
       ClearDir(DcuDir);
 

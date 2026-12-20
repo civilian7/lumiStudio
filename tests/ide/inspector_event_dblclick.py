@@ -1,5 +1,5 @@
 r"""Double-click an event's value in the Object Inspector with the real mouse (user 2026-12-07: no method was made).
-A copy of samples\customers, the IDE's settings its own (LOCALAPPDATA under out). Before every click: the IDE in
+A copy of ..\samples\customers, the IDE's settings its own (LOCALAPPDATA under out). Before every click: the IDE in
 front and the window under the pointer the IDE's, else stop.
   python -I inspector_event_dblclick.py <bin folder> <out folder>
 Passes when the button's OnMouseEnter gets a handler: in the form text and a method in the unit."""
@@ -13,7 +13,7 @@ root = os.path.dirname(bindir)
 os.makedirs(outdir, exist_ok=True)
 project = os.path.join(outdir, 'customers')
 shutil.rmtree(project, ignore_errors=True)
-shutil.copytree(os.path.join(root, 'samples', 'customers'), project, ignore=shutil.ignore_patterns('out'))
+shutil.copytree(os.path.join(os.path.dirname(root), 'samples', 'customers'), project, ignore=shutil.ignore_patterns('out'))
 unit = os.path.join(project, 'CustomerForm.pas')
 env = dict(os.environ)
 env['PATH'] = bindir + ';' + env['PATH']

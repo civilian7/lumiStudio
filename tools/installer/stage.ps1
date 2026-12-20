@@ -4,7 +4,8 @@
 #   lib\win64   compiled platform units (applications are built against these, never the sources)
 #   redist\win64 the run-time and design-time packages
 #   toolchain\  the compiler (MoonCompiler's toolchain) with the units it links
-#   samples\    the samples as committed (not the working copy: nothing half-edited goes out)
+#   samples\    the samples of the workspace folder beside this repository (..\samples), without their build output
+#   help\       the documents Help > Contents lists
 #   docs\       licenses; the README files and LICENSE sit at the top
 #
 #   .\tools\installer\stage.ps1 [-Out <folder>] [-Toolchain <MoonCompiler toolchain dir>] [-UpdateLock]
@@ -86,12 +87,20 @@ foreach ($File in @('profile.txt')) {
   if (Test-Path (Join-Path $Toolchain $File)) { Copy-Item (Join-Path $Toolchain $File) (Join-Path $Out "toolchain\$File") }
 }
 
-# what is committed, from git: the samples a user opens first, the license texts, the README files
+# what is committed, from git: the help documents, the license texts, the README files
 $Archive = Join-Path $Out '_git.tar'
-& git -C $Root archive --format=tar -o $Archive HEAD samples/notepad samples/customers samples/customers-server samples/datamodule samples/mcp samples/plugins docs/licenses docs/open-source-licenses.md docs/open-source-licenses.en.md README.md README.ko.md LICENSE platform.cfg
+& git -C $Root archive --format=tar -o $Archive HEAD help docs/licenses docs/open-source-licenses.md docs/open-source-licenses.en.md README.md README.ko.md LICENSE platform.cfg
 if ($LASTEXITCODE -ne 0) { throw 'git archive failed' }
 & "$env:SystemRoot\System32\tar.exe" -xf $Archive -C $Out
 Remove-Item $Archive
+
+# the samples a user opens first: they live beside the repository, so the working copy goes out, without build output
+$Samples = Join-Path (Split-Path $Root -Parent) 'samples'
+foreach ($Sample in @('notepad', 'customers', 'customers-server', 'datamodule', 'mcp', 'plugins')) {
+  if (-not (Test-Path (Join-Path $Samples $Sample))) { throw "sample not found: $Sample in $Samples" }
+  & robocopy (Join-Path $Samples $Sample) (Join-Path $Out "samples\$Sample") /E /XD out /NFL /NDL /NJH /NJS | Out-Null
+  if ($LASTEXITCODE -ge 8) { throw "copying the sample $Sample failed" }
+}
 
 $Size = (Get-ChildItem $Out -Recurse -File | Measure-Object Length -Sum).Sum
 'staged {0:N0} MB in {1}' -f ($Size / 1MB), $Out

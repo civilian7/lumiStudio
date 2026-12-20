@@ -745,7 +745,7 @@ begin
   { LUMI_SHOT=classes: the sample project's classes, to look at }
   if GetEnvironmentVariable('LUMI_SHOT') = 'classes' then
   begin
-    Shell.OpenFolder(ExpandFileName(ExtractFilePath(ParamStr(0)) + '..\samples\modelflow'));
+    Shell.OpenFolder(ExpandFileName(ExtractFilePath(ParamStr(0)) + '..\..\samples\modelflow'));
     Viewer.Scope := msProject;
     ExecuteCommand('view.modelView');
     Pump;
@@ -757,7 +757,7 @@ begin
     Shell.SaveScreenshot(ExtractFilePath(ExpandFileName(ParamStr(1))) + 'classes.bmp');
   end;
   { a group of two projects: the classes of both, and the units view with the projects and what they need }
-  var SamplesFolder := ExpandFileName(ExtractFilePath(ParamStr(0)) + '..\samples\');
+  var SamplesFolder := ExpandFileName(ExtractFilePath(ParamStr(0)) + '..\..\samples\');
   Shell.OpenFolder(SamplesFolder + 'modelflow');
   Shell.ProjectArea.GroupProjects := [ExcludeTrailingPathDelimiter(SamplesFolder + 'modelflow'),
     ExcludeTrailingPathDelimiter(SamplesFolder + 'notepad')];

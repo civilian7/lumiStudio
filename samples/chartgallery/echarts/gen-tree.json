@@ -1,1 +1,0 @@
-{"title":{"text":"조직도(인원, 명) — 트리"},"series":[{"type":"tree","data":[{"name":"본사","children":[{"name":"개발","children":[{"name":"프론트","value":12},{"name":"백엔드","value":18},{"name":"데이터","value":7}]},{"name":"영업","children":[{"name":"국내","value":24},{"name":"해외","value":9}]},{"name":"지원","children":[{"name":"인사","value":6},{"name":"재무","value":8}]}]}],"layout":"orthogonal"}]}

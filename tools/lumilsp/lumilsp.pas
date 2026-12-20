@@ -352,7 +352,14 @@ begin
   var Dir := ProjectDirOf(ADocPath);
   if Dir = '' then
     Exit;
-  var SchemaFile := IncludeTrailingPathDelimiter(Dir) + 'out\formschema.json';
+  { where lumi builds: out\ in the project's folder; for a project of the platform's own tests the platform's
+    out\tests\<its folder> (lumi.pas, BuildDir) }
+  var BuildDir := IncludeTrailingPathDelimiter(Dir) + 'out\';
+  var TestsDir := ExpandFileName(ExtractFilePath(ParamStr(0)) + '..\tests\');
+  var ProjectDir := IncludeTrailingPathDelimiter(ExpandFileName(Dir));
+  if (Length(ProjectDir) > Length(TestsDir)) and SameText(Copy(ProjectDir, 1, Length(TestsDir)), TestsDir) then
+    BuildDir := ExpandFileName(ExtractFilePath(ParamStr(0)) + '..\out\tests\') + Copy(ProjectDir, Length(TestsDir) + 1, MaxInt);
+  var SchemaFile := BuildDir + 'formschema.json';
   if not FileExists(SchemaFile) then
     Exit;
   var Lines := TStringList.Create;

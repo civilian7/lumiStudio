@@ -1,6 +1,6 @@
 # Known issues
 
-## The customers sample's self-test (`samples/customers`, `lumi test`)
+## The customers sample's self-test (`..\samples\customers`, beside this repository, `lumi test`)
 
 `python -I tests/run_tests.py` does not run it (set `LUMI_TEST_CUSTOMERS=1` to include it). 49 of its 59 checks pass; these
 fail since the controls of the platform and of SC were merged into one set (`Vcl.*`):

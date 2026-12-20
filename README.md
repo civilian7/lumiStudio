@@ -97,17 +97,17 @@ You need the [MoonCompiler](https://github.com/civilian7/MoonCompiler) toolchain
 .\build-tools.ps1                 builds lumi, the language server, the platform library and the design host
 .\bin\lumi.exe lib                rebuilds the platform packages after you change the sources
 .\build-studio.ps1                builds and starts lumiStudio
-.\bin\lumi.exe run samples\notepad
+.\bin\lumi.exe run ..\samples\notepad
 python -I tests\run_tests.py      runs the regression suite
 ```
 
-Run `lumi` without arguments for the list of commands. The reference for the command line, the build layout, packages, styles, the title bar, automation and application services is in [docs/platform-reference.md](docs/platform-reference.md). The form file syntax is in [docs/form-syntax.md](docs/form-syntax.md).
+Run `lumi` without arguments for the list of commands. The reference for the command line, the build layout, packages, styles, the title bar, automation and application services is in [docs/platform-reference.md](help/platform-reference.md). The form file syntax is in [docs/form-syntax.md](docs/form-syntax.md).
 
 ## Documentation
 
-- [Platform reference](docs/platform-reference.md)
-- [Design notes](docs/design)
-- [Known issues](docs/known-issues.md)
+- [Platform reference](help/platform-reference.md)
+- [Design notes](../docs/design)
+- [Known issues](help/known-issues.md)
 - [Open source licenses](docs/open-source-licenses.en.md)
 - [Acknowledgements](docs/acknowledgements.en.md)
 

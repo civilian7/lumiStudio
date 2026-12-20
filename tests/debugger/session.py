@@ -5,7 +5,7 @@ import json, subprocess, sys, threading, queue
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-EXE = ROOT / 'tests' / 'debugger' / 'out' / 'Debuggee.exe'
+EXE = ROOT / 'out' / 'tests' / 'debugger' / 'Debuggee.exe'
 failures = 0
 
 

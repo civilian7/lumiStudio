@@ -1,7 +1,7 @@
 r"""Project Options as one window, with the real mouse and keyboard: a new build configuration (named 77 - digits, so
 the IME's language does not matter) made the active one in Configuration Manager, then the target switched to the new projects' defaults - what
 was typed is written to the project's .lumiproj and the window comes back as Default Options, closed with Esc (the
-defaults not changed). Works on a copy of samples\customers in out\optionstarget\work.
+defaults not changed). Works on a copy of ..\samples\customers in out\optionstarget\work.
 
   python project_options_target.py <bin folder>
 
@@ -28,7 +28,7 @@ outdir = root / 'out' / 'optionstarget'
 work = outdir / 'work'
 shutil.rmtree(outdir, ignore_errors=True)
 outdir.mkdir(parents=True)
-shutil.copytree(root / 'samples' / 'customers', work, ignore=shutil.ignore_patterns('out'))
+shutil.copytree(root.parent / 'samples' / 'customers', work, ignore=shutil.ignore_patterns('out'))
 env = dict(os.environ)
 env['PATH'] = str(bindir) + ';' + env['PATH']
 proc = subprocess.Popen([str(bindir / 'lumiStudio.exe')], cwd=str(root), env=env)

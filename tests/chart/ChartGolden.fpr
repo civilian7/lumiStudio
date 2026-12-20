@@ -7,7 +7,7 @@
 ///   <c>FromJson</c> 을 부르는 것은 전부 Plotly 스키마이고, <c>ChartTests.dpr</c> 은
 ///   어댑터 유닛을 링크조차 하지 않는다 — 어댑터 4,000줄은 컴파일 말고는 아무도 안 본다.
 ///
-///   주의: <b>표본이 곧 시험이다.</b> <c>samples\chartgallery\echarts</c>(갤러리 데모의 표본) 에 365개(12.6MB, 한글 44개)가
+///   주의: <b>표본이 곧 시험이다.</b> <c>..\samples\chartgallery\echarts</c>(갤러리 데모의 표본) 에 365개(12.6MB, 한글 44개)가
 ///   있다(SC 의 demo\samples\echarts 에서 가져옴). 이것을 통과시켜 얻은 figure 가 변환 전후로 같으면, 1,000 지점을 고쳐도
 ///   의미가 안 변했다는 뜻이다. 리포트 디자이너의 <c>menutree.expected.txt</c> 와 같은 수법.
 ///
@@ -18,7 +18,7 @@
 ///   물건이 아니다 — 해시가 게이트이고, 다르다고 나오면 그때 <c>--full</c> 로 양쪽을
 ///   찍어 눈으로 본다. 어느 표본이 달라졌는지는 해시만으로 바로 나온다.
 ///
-///   사용(tests\chart\run_golden.ps1 이 빌드하고 --from=samples\chartgallery 로 대조한다):
+///   사용(tests\chart\run_golden.ps1 이 빌드하고 --from=..\samples\chartgallery 로 대조한다):
 ///     ChartGolden.exe golden.txt              표본별 해시를 적는다
 ///     ChartGolden.exe golden.txt --verify     해시를 대조한다(다르면 exit 1)
 ///     ChartGolden.exe dump.txt --full         전체 덤프를 찍는다(diff 용, 커밋 금지)
@@ -83,7 +83,7 @@ begin
   Result := False;
 end;
 
-{ --from=<dir>: the folder SAMPLE_DIRS are relative to (samples\chartgallery, as run_golden.ps1 gives it); without it, the
+{ --from=<dir>: the folder SAMPLE_DIRS are relative to (..\samples\chartgallery, as run_golden.ps1 gives it); without it, the
   exe's }
 function SamplesBase: string;
 begin

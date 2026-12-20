@@ -16,7 +16,7 @@ $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = New-Object System.Text.UTF8Encoding($false)
 $Root = Resolve-Path (Join-Path $PSScriptRoot '..')
 $Lumi = Join-Path $Root 'bin\lumi.exe'
-$Project = Join-Path $Root 'samples\customers'
+$Project = Join-Path $Root '..\samples\customers'
 New-Item -ItemType Directory -Force $Out | Out-Null
 $failures = 0
 for ($n = 1; $n -le $Runs; $n++) {

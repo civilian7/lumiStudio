@@ -1,5 +1,5 @@
 r"""The open API's stage 7 from outside (ToolsAPI v2): the form designer - no keyboard or mouse, only the command
-server (HTTP). Starts a lumiStudio (its bin) on a copy of samples\Project1 in out\designapi, then:
+server (HTTP). Starts a lumiStudio (its bin) on a copy of ..\samples\Project1-platform in out\designapi, then:
 
 - form.open, form.components;
 - form.add (into a panel, named), form.setBounds, form.getProperty, form.properties;

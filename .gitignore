@@ -31,7 +31,6 @@ __pycache__/
 *.swp
 Thumbs.db
 # the e-commerce sample's database: a copy, too big for the repository
-samples/ecommerce/data/*.db*
 
 # made at each build from the 2-way .sql folders (.lumiproj sqlMappers)
 *.mapper.xml

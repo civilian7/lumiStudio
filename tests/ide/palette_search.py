@@ -1,4 +1,4 @@
-r"""Type into the tool palette with the real keyboard: shown (view.toolPalette) over a copy of samples\customers,
+r"""Type into the tool palette with the real keyboard: shown (view.toolPalette) over a copy of ..\samples\customers,
 letters typed go to its search box and the list follows (a png after each). The IDE's settings are its own.
   python -I palette_search.py <bin folder> <out folder> [--click=x,y]   (x,y: the search box in the window)"""
 import ctypes, json, os, shutil, subprocess, sys, time
@@ -12,7 +12,7 @@ root = os.path.dirname(bindir)
 os.makedirs(outdir, exist_ok=True)
 project = os.path.join(outdir, 'customers')
 shutil.rmtree(project, ignore_errors=True)
-shutil.copytree(os.path.join(root, 'samples', 'customers'), project, ignore=shutil.ignore_patterns('out', 'Unit1.pas'))
+shutil.copytree(os.path.join(os.path.dirname(root), 'samples', 'customers'), project, ignore=shutil.ignore_patterns('out', 'Unit1.pas'))
 env = dict(os.environ)
 env['PATH'] = bindir + ';' + env['PATH']
 env['LOCALAPPDATA'] = os.path.join(outdir, 'appdata')

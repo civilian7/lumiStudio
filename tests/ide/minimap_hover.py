@@ -1,6 +1,6 @@
 r"""The minimap preview with the real mouse: the cursor moved (no click) onto an editor's minimap shows the
 preview without taking the IDE out of the front, moved off it hides it. Starts a lumiStudio (its bin) on a copy of
-samples\customers in out\minimaphover. Before each move: the IDE's window is the foreground one, else it stops.
+..\samples\customers in out\minimaphover. Before each move: the IDE's window is the foreground one, else it stops.
 
   python minimap_hover.py <bin folder>"""
 import ctypes
@@ -19,7 +19,7 @@ bindir = Path(sys.argv[1])
 root = bindir.parent
 work = root / 'out' / 'minimaphover'
 shutil.rmtree(work, ignore_errors=True)
-shutil.copytree(root / 'samples' / 'customers', work, ignore=shutil.ignore_patterns('out'))
+shutil.copytree(root.parent / 'samples' / 'customers', work, ignore=shutil.ignore_patterns('out'))
 env = dict(os.environ)
 env['PATH'] = str(bindir) + ';' + env['PATH']
 proc = subprocess.Popen([str(bindir / 'lumiStudio.exe')], cwd=str(root), env=env)
