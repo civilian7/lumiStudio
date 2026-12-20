@@ -1,0 +1,27 @@
+[package]
+name = "lumiripgrep"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib"]
+
+# 주의: ripgrep 그 자체가 아니라 <b>ripgrep 을 이루는 크레이트</b>를 쓴다. rg.exe 를 함께 배포해
+#   프로세스로 모는 길도 있었지만(사용자와 상의 2026-09-12), 「파일에서 찾기」는 결과를
+#   찾는 대로 목록에 채워야 하고 그 모양은 콜백이 있는 DLL 쪽이 훨씬 깔끔하다.
+[dependencies]
+grep-matcher = "0.1"
+grep-regex = "0.1"
+grep-searcher = "0.1"
+ignore = "0.4"
+globset = "0.4"
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[profile.release]
+# 배포 크기 우선(2026-10-13). 주의: "z" 로 내리지 않는다 — 검색은 속도가 기능이라 "s" 가 상한이다.
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true

@@ -64,8 +64,8 @@ const
     application's too); designide the form designer (a design host's, an application's with a designer);
     dbsql the database components (TDatabase, TQuery, TTable over the drivers' native libraries); dbrest the REST data
     components (TRestConnection, TRestDataSet over net); compress the codecs
-    and archives (lumicompress.dll) }
-  PlatformPackages: array[0..25] of string = ('rtlwin', 'rtl', 'dbrtl', 'dbsql', 'compress', 'net', 'dbrest', 'vcl', 'vclctrls', 'vclgrid', 'vcldb', 'vcleditor',
+    and archives (lumicompress.dll); ripgrep searching many files (lumiripgrep.dll) }
+  PlatformPackages: array[0..26] of string = ('rtlwin', 'rtl', 'dbrtl', 'dbsql', 'compress', 'ripgrep', 'net', 'dbrest', 'vcl', 'vclctrls', 'vclgrid', 'vcldb', 'vcleditor',
     'vcleditorcode', 'vcleditordiff', 'vcleditorsql', 'vcleditormd', 'vcleditordb', 'vcllottie', 'vclwebview', 'vclterminal', 'vclmermaid', 'vclscript', 'vclchart', 'vclx', 'designide',
     'testing');
 
@@ -1770,7 +1770,7 @@ begin
   { and the RTL's units: a unit no longer built must not stay to be found }
   ClearDir(LibDir + 'rtl\');
   ClearDir(RedistDir);
-  Say('  lib: rtlwin, rtl, dbrtl, dbsql, compress, net, dbrest, vcl, vclctrls, vclgrid, vcldb, vcleditor*, vcllottie, vclwebview, vclterminal, vclmermaid, vclscript, vclchart, vclx, designide, testing -> ' + LibDir);
+  Say('  lib: rtlwin, rtl, dbrtl, dbsql, compress, ripgrep, net, dbrest, vcl, vclctrls, vclgrid, vcldb, vcleditor*, vcllottie, vclwebview, vclterminal, vclmermaid, vclscript, vclchart, vclx, designide, testing -> ' + LibDir);
   { first the RTL's units (source\rtl) with the Windows API bindings (source\rtl\win32) they call through winrtl }
   Result := BuildRtl;
   if not Result then
@@ -1847,6 +1847,13 @@ begin
       [LibDir, PlatformDir + 'source\system', RtlDir], False);
   if Result then
     Result := Compile(RtlDir + '\compress.fpk', ['-WB11E000000', '-Xg'], LibDir, LibDir,
+      [LibDir, PlatformDir + 'source\system', RtlDir], False);
+  { searching many files (System.RipGrep over lumiripgrep.dll): its unit, then its package }
+  if Result then
+    Result := Compile(PlatformDir + 'source\system\System.RipGrep.pas', [], LibDir, LibDir,
+      [LibDir, PlatformDir + 'source\system', RtlDir], False);
+  if Result then
+    Result := Compile(RtlDir + '\ripgrep.fpk', ['-WB11F000000', '-Xg'], LibDir, LibDir,
       [LibDir, PlatformDir + 'source\system', RtlDir], False);
   { the network (source\net: sockets, TLS, HTTP, WebSocket - SC's), out of the rtl and over compress: its units in
     one run (a driver unit naming them all, as dbsql's: compiled one by one, a unit compiled again as a main file
@@ -1968,7 +1975,7 @@ begin
       PackageUnits(PlatformDir + 'source\vcl\vcleditordiff.fpk') + PackageUnits(PlatformDir + 'source\vcl\vcleditorsql.fpk') +
       PackageUnits(PlatformDir + 'source\vcl\vcleditormd.fpk') + PackageUnits(PlatformDir + 'source\vcl\vcleditordb.fpk') +
       PackageUnits(PlatformDir + 'source\data\dbsql.fpk') + PackageUnits(PlatformDir + 'source\data\dbrest.fpk') +
-      PackageUnits(PlatformDir + 'source\rtl\compress.fpk') + NetUnits do
+      PackageUnits(PlatformDir + 'source\rtl\compress.fpk') + PackageUnits(PlatformDir + 'source\rtl\ripgrep.fpk') + NetUnits do
       for var ScDir in ScDirs do
         if FileExists(ScDir + '\' + ScUnit + '.pas') then
         begin

@@ -1,0 +1,164 @@
+program RipGrepCheck;
+
+{ System.RipGrep (the package ripgrep) over lumiripgrep.dll: a folder of files made here searched - a UTF-8 file with
+  Hangul (the match's place in characters, not bytes), a CP949 file with no BOM (read in code page 949), a file
+  .gitignore leaves out, a binary file left out, the file-name globs, whole words, a regular expression and a bad one,
+  the result limit and the cancel flag. One line a check, "ok <name>" or "FAIL <name>: <why>"; the exit code is 1 when
+  one failed.
+
+  Built from the library (lib\win64): "lumi build" in this folder. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  System.SysUtils,
+  System.Classes,
+  System.IOUtils,
+  System.Generics.Collections,
+  System.RipGrep;
+{$ENDREGION}
+
+var
+  Failures: Integer;
+  Folder: string;
+
+procedure Check(const AName: string; ACondition: Boolean; const AWhy: string = '');
+begin
+  if ACondition then
+    Writeln('ok ', AName)
+  else
+  begin
+    Writeln('FAIL ', AName, ': ', AWhy);
+    Inc(Failures);
+  end;
+end;
+
+procedure WriteBytes(const AName: string; const ABytes: TBytes);
+begin
+  TFile.WriteAllBytes(TPath.Combine(Folder, AName), ABytes);
+end;
+
+// the lines found for these options, as "file:line:start-end:text"
+function Found(const AOptions: TRipGrepOptions; out ACount: Int64): TArray<string>;
+begin
+  var Lines := TList<string>.Create;
+  try
+    ACount := TRipGrep.Search(AOptions,
+      function(const AHit: TRipGrepHit): Boolean
+      begin
+        Lines.Add(Format('%s:%d:%d-%d:%s', [ExtractFileName(AHit.Path), AHit.LineNumber, AHit.MatchStart,
+          AHit.MatchEnd, AHit.Line]));
+        Result := True;
+      end);
+    Lines.Sort;
+    Result := Lines.ToArray;
+  finally
+    Lines.Free;
+  end;
+end;
+
+function Options(const APattern, AGlobs: string): TRipGrepOptions;
+begin
+  Result := TRipGrepOptions.Default;
+  Result.Root := Folder;
+  Result.Pattern := APattern;
+  Result.Globs := AGlobs;
+end;
+
+function Joined(const ALines: TArray<string>): string;
+begin
+  Result := string.Join(' | ', ALines);
+end;
+
+begin
+  Check('the DLL is there', TRipGrep.Available, 'lumiripgrep.dll not loaded');
+  if not TRipGrep.Available then
+    Halt(1);
+  Check('its version', TRipGrep.Version.Contains('ripgrep'), TRipGrep.Version);
+
+  Folder := TPath.Combine(TPath.GetTempPath, 'lumi-ripgrep-check');
+  if TDirectory.Exists(Folder) then
+    TDirectory.Delete(Folder, True);
+  TDirectory.CreateDirectory(TPath.Combine(Folder, 'sub'));
+  // a git repository's root, so .gitignore counts
+  TDirectory.CreateDirectory(TPath.Combine(Folder, '.git'));
+  TFile.WriteAllText(TPath.Combine(Folder, '.gitignore'), 'ignored.pas' + sLineBreak, TEncoding.UTF8);
+  TFile.WriteAllText(TPath.Combine(Folder, 'Hangul.pas'),
+    'unit Hangul;' + #13#10 + '// 주문 합계 OrderTotal' + #13#10 + 'var OrderTotalTax: Integer;' + #13#10,
+    TEncoding.UTF8);
+  // CP949 with no BOM: "고객 Customer"
+  WriteBytes('Legacy.pas', TEncoding.GetEncoding(949).GetBytes('// 고객 Customer' + #13#10));
+  TFile.WriteAllText(TPath.Combine(Folder, 'ignored.pas'), 'OrderTotal in an ignored file' + #13#10, TEncoding.UTF8);
+  TFile.WriteAllText(TPath.Combine(Folder, 'sub', 'Notes.txt'), 'OrderTotal in a text file' + #13#10, TEncoding.UTF8);
+  WriteBytes('Data.bin', TBytes.Create(Ord('O'), Ord('r'), Ord('d'), Ord('e'), Ord('r'), 0, 1, 2, Ord('T')));
+
+  var Count: Int64;
+  var Lines := Found(Options('OrderTotal', '*.pas'), Count);
+  Check('globs, .gitignore: two lines in Hangul.pas only', (Count = 2) and (Length(Lines) = 2) and
+    Lines[0].StartsWith('Hangul.pas:2:') and Lines[1].StartsWith('Hangul.pas:3:'), Joined(Lines));
+  // "// 주문 합계 OrderTotal": OrderTotal starts at character 10 (bytes 16), ends before 20
+  Check('the place in characters, not UTF-8 bytes', (Length(Lines) > 0) and Lines[0].StartsWith('Hangul.pas:2:10-20:'),
+    Joined(Lines));
+
+  Lines := Found(Options('OrderTotal', ''), Count);
+  Check('no globs: the text file too, not the binary or the ignored one', (Count = 3) and
+    (Joined(Lines).Contains('Notes.txt')) and not Joined(Lines).Contains('ignored') and
+    not Joined(Lines).Contains('Data.bin'), Joined(Lines));
+
+  var NoIgnore := Options('OrderTotal', '*.pas');
+  NoIgnore.NoIgnore := True;
+  Lines := Found(NoIgnore, Count);
+  Check('NoIgnore: the ignored file searched', Joined(Lines).Contains('ignored.pas'), Joined(Lines));
+
+  Lines := Found(Options('고객', '*.pas'), Count);
+  Check('a CP949 file read in its code page', (Count = 1) and (Length(Lines) = 1) and
+    Lines[0].StartsWith('Legacy.pas:1:4-6:') and Lines[0].EndsWith('// 고객 Customer'), Joined(Lines));
+
+  var Word := Options('OrderTotal', '*.pas');
+  Word.WholeWord := True;
+  Lines := Found(Word, Count);
+  Check('whole words: not OrderTotalTax', (Count = 1) and (Length(Lines) = 1) and Lines[0].StartsWith('Hangul.pas:2:'),
+    Joined(Lines));
+
+  var Cased := Options('ordertotal', '*.pas');
+  Lines := Found(Cased, Count);
+  Check('case ignored by default', Count = 2, Joined(Lines));
+  Cased.CaseSensitive := True;
+  Lines := Found(Cased, Count);
+  Check('case sensitive', Count = 0, Joined(Lines));
+
+  var Regex := Options('Order\w+Tax', '*.pas');
+  Regex.UseRegex := True;
+  Lines := Found(Regex, Count);
+  Check('a regular expression', (Count = 1) and (Length(Lines) = 1) and Lines[0].Contains(':3:5-18:'), Joined(Lines));
+  var Literal := Options('Order\w+Tax', '*.pas');
+  Lines := Found(Literal, Count);
+  Check('not a regular expression: the text as it is', Count = 0, Joined(Lines));
+  var Bad := Options('Order(', '*.pas');
+  Bad.UseRegex := True;
+  Lines := Found(Bad, Count);
+  Check('a bad regular expression: -2 and its error', (Count = -2) and (TRipGrep.LastError <> ''),
+    IntToStr(Count) + ' ' + TRipGrep.LastError);
+
+  var Limited := Options('OrderTotal', '');
+  Limited.MaxResults := 1;
+  Lines := Found(Limited, Count);
+  Check('the limit', (Count = 1) and (Length(Lines) = 1), Joined(Lines));
+
+  var Flag: Integer := 1;
+  var Cancelled := Options('OrderTotal', '');
+  Cancelled.CancelFlag := @Flag;
+  Lines := Found(Cancelled, Count);
+  Check('the cancel flag set: nothing searched', Count = 0, Joined(Lines));
+
+  Lines := Found(Options('OrderTotal', ''), Count);
+  var Missing := Options('OrderTotal', '');
+  Missing.Root := TPath.Combine(Folder, 'no-such-folder');
+  Lines := Found(Missing, Count);
+  Check('no such folder: -3', Count = -3, IntToStr(Count));
+
+  TDirectory.Delete(Folder, True);
+  if Failures > 0 then
+    ExitCode := 1;
+end.

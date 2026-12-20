@@ -115,7 +115,7 @@ if ($Packages) {
   # (FPC_THREADVAR_RELOCATE undefined - docs\compiler-backlog.md)
   # every platform package whose units the IDE uses: a unit linked into the program instead has its registry twice - a
   # design package registers in the .fpl's copy, the IDE reads its own (vclx's property editors)
-  $steps += @{ What = 'program'; Args = @(if ($Hints) { '-vh' }) + @('-gw', '-Xg', '-gl', '-FPrtlwin', '-FPrtl', '-FPdbrtl', '-FPnet', '-FPvcl', '-FPvclctrls', '-FPvclgrid', '-FPvcldb', '-FPvcleditor', '-FPvcleditorcode', '-FPvcleditordiff', '-FPvcleditorsql', '-FPvcleditormd', '-FPvcleditordb', '-FPvclwebview', '-FPvclterminal', '-FPvclmermaid', '-FPvclx', '-FPdesignide') + ($studioPackages | ForEach-Object { "-FP$($_.Name)" }) + @($Program) }
+  $steps += @{ What = 'program'; Args = @(if ($Hints) { '-vh' }) + @('-gw', '-Xg', '-gl', '-FPrtlwin', '-FPrtl', '-FPdbrtl', '-FPripgrep', '-FPnet', '-FPvcl', '-FPvclctrls', '-FPvclgrid', '-FPvcldb', '-FPvcleditor', '-FPvcleditorcode', '-FPvcleditordiff', '-FPvcleditorsql', '-FPvcleditormd', '-FPvcleditordb', '-FPvclwebview', '-FPvclterminal', '-FPvclmermaid', '-FPvclx', '-FPdesignide') + ($studioPackages | ForEach-Object { "-FP$($_.Name)" }) + @($Program) }
   $log = @()
   foreach ($step in $steps) {
     $stepStarted = Get-Date

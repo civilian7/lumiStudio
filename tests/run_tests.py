@@ -180,6 +180,7 @@ check(code == 0 and '<mapper namespace="shop">' in sql_text and '<foreach collec
 for native_dir, native_exe, native_name in [('rtl/hash', 'HashCheck.exe', 'hash'),
                                             ('rtl/crypt', 'CryptCheck.exe', 'crypt'),
                                             ('rtl/compress', 'CompressCheck.exe', 'compress'),
+                                            ('rtl/ripgrep', 'RipGrepCheck.exe', 'ripgrep'),
                                             ('rtl/xlsx/engine', 'XlsxEngineCheck.exe', 'xlsx engine'),
                                             ('rtl/xlsx/xlreport', 'XlReportCheck.exe', 'xlsx report')]:
     native_root = ROOT / 'tests' / native_dir

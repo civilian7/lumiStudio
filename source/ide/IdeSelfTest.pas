@@ -28,7 +28,7 @@ uses
   Vcl.TextEditor.SQL, Vcl.TextEditor.SQL.Editor, Vcl.InputDialog, Vcl.Bar.Popup,
   Vcl.PopupControl, Insight.Syntax, Insight.Inspections, Insight.Docs, Insight.XmlDoc, LumiPe, LumiAbi, Vcl.Mermaid, Insight.Diagram,
   Vcl.Image, Vcl.Image.Types, Vcl.Memo, Vcl.StatusBar, Vcl.Grid, Vcl.Splitter, Vcl.ValEdit, Vcl.ComboBox,
-  Vcl.Panel, Vcl.ListView, Vcl.RadioGroup, Vcl.TabControl, Vcl.CheckControls,
+  Vcl.Panel, Vcl.ListView, Vcl.RadioGroup, Vcl.TabControl, Vcl.CheckControls, System.RipGrep,
   { SC's own screen text in the current language: the packages' resourcestring
     registrations (a package build links them; a static program names them) }
   System.Consts.Core, IdeToolPalette, IdeDesignArea, IdeStrings, IdeMenus, IdeDelphiSettings, IdeTypes, IdeOptions, IdeRun,
@@ -6977,6 +6977,22 @@ begin
       (GrepCodeOnly = 2) and (GrepCodeLines = '1,5,') and GrepHistory.Contains('"count":2') and
       (Length(Shell.FoundAt) = 5) and GrepAgain.Contains('"text":"Needle"'),
       Format('%d %d %d [%s] ', [GrepAll, GrepCode, GrepCodeOnly, GrepCodeLines]) + GrepHistory.Substring(0, 200));
+    { the engine (lumiripgrep.dll): whole words, .gitignore followed (a git folder) or not }
+    if TRipGrep.Available then
+    begin
+      var IgnoreFolder := TPath.Combine(RunDir, 'lumi-grep-ignore-' + IntToStr(GetCurrentProcessId));
+      ForceDirectories(TPath.Combine(IgnoreFolder, '.git'));
+      TFile.WriteAllText(TPath.Combine(IgnoreFolder, '.gitignore'), 'Ignored.pas' + #10, TEncoding.UTF8);
+      TFile.WriteAllText(TPath.Combine(IgnoreFolder, 'Kept.pas'), 'Needle := NeedleCount;' + #10 + 'Needles' + #10, TEncoding.UTF8);
+      TFile.WriteAllText(TPath.Combine(IgnoreFolder, 'Ignored.pas'), 'Needle' + #10, TEncoding.UTF8);
+      var IgnoredPlain := Shell.FindInFiles('Needle', '*.pas', IgnoreFolder, False);
+      var IgnoredWords := Shell.FindInFiles('Needle', '*.pas', IgnoreFolder, False, False, False, False, True);
+      var WordColumn := if Length(Shell.FoundAt) > 0 then Shell.FoundAt[0].Column else 0;
+      var IgnoredOff := Shell.FindInFiles('Needle', '*.pas', IgnoreFolder, False, False, False, False, False, False);
+      TDirectory.Delete(IgnoreFolder, True);
+      Check('find in files: the engine, whole words, .gitignore', (IgnoredPlain = 2) and (IgnoredWords = 1) and (WordColumn = 1) and
+        (IgnoredOff = 3), Format('%d %d %d %d', [IgnoredPlain, IgnoredWords, WordColumn, IgnoredOff]));
+    end;
     { a bookmark set in the open unit shows in the panel }
     { the unit is open already: no tab switch (the design stays the active page) }
     var MarkEditor := Shell.EditorForFile(MainFile);

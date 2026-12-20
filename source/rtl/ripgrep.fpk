@@ -1,0 +1,16 @@
+package ripgrep;
+
+{ Searching many files at once (System.RipGrep) over lumiripgrep.dll (SC's sc_ripgrep: ripgrep's crates, prebuilt - third_party\README.md).
+  A package of its own, as every native library's is: an application that requires it ships that library, one that
+  does not ships none. }
+{$RUNONLY}
+{$I package.inc}
+
+requires
+  rtlwin,
+  rtl;
+
+contains
+  System.RipGrep;
+
+end.

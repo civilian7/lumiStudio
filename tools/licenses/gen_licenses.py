@@ -8,7 +8,7 @@ What it reads
   * FIXED below: the native libraries in third_party\win64 (C/C++) and the code built into the IDE from source -
     each row points at the original license (a file, or the license block of a source file's header).
   * The Rust crates in a Rust DLL: `cargo metadata --format-version 1 --filter-platform x86_64-pc-windows-msvc`
-    of its crate (run it in a copy of the crate), given as --crates <dll>=<json>: lumimermaid.dll
+    of its crate (run it in a copy of the crate), given as --crates <dll>=<json> (--merge: the other DLLs' rows kept): lumimermaid.dll
     (LUMI_MERMAID_SOURCE), lumishell.dll (LUMI_RATASHELL_SOURCE). Only the
     normal dependencies reachable from it, no build or dev ones, no proc-macros (they do not reach the DLL).
     Without --crates the crates' part of the last run (licenses\rust-crates.json) is kept.
@@ -39,6 +39,13 @@ NATIVE = ROOT / 'third_party' / 'src'   # lumiwebview's and lumiquickjs's source
 
 # (name, version, license, where it is, file under docs\licenses, homepage, original: a path, or (path, first line
 #  regex, last line regex) for the license block of a source file)
+# what ships with its license text where it is installed (the text not copied into docs\licenses): (name, its words in
+#  each language, version, license, where it is, where the text is, homepage) - the table's first rows
+SHIPPED = [
+    ('MoonCompiler', {'ko': '컴파일러', 'en': 'the compiler'}, 'toolchain', 'GPL-2.0-or-later', 'toolchain\\bin\\*.exe',
+     'toolchain\\share\\doc\\mooncompiler\\COMPILER-GPL-2.0.txt', 'https://github.com/civilian7/MoonCompiler'),
+]
+
 FIXED = [
     # --- the IDE and the platform's packages: built from source ---
     ('Free Pascal Run-Time Library', 'MoonCompiler toolchain', 'LGPL-2.1 with the static linking exception',
@@ -118,11 +125,11 @@ UNKNOWN = []
 HEADINGS = {
     'ko': ('# 오픈소스 라이선스', 'lumiStudio 에 들어 있는 오픈소스와 그 라이선스입니다. 라이선스 전문은 이 문서와 같은 licenses 폴더에 있습니다.',
            '| 이름 | 판 | 라이선스 | 들어 있는 곳 | 전문 |', '## Rust 크레이트',
-           'Rust 로 만든 DLL(lumimermaid.dll, lumishell.dll)에 들어간 크레이트입니다. 전문은 rust-crates.txt 에 크레이트별로 모았습니다.',
+           'Rust 로 만든 DLL(lumimermaid.dll, lumishell.dll, lumiripgrep.dll)에 들어간 크레이트입니다. 전문은 rust-crates.txt 에 크레이트별로 모았습니다.',
            '| 크레이트 | 판 | 라이선스 | 들어 있는 곳 |', '## 확인 필요', '출처나 라이선스 전문을 아직 찾지 못한 것입니다.'),
     'en': ('# Open Source Licenses', 'The open-source software in lumiStudio and its licenses. The full texts are beside this document, in the licenses folder.',
            '| Name | Version | License | Where | Text |', '## Rust crates',
-           'The crates in the DLLs made in Rust (lumimermaid.dll, lumishell.dll). Their texts are in rust-crates.txt, crate by crate.',
+           'The crates in the DLLs made in Rust (lumimermaid.dll, lumishell.dll, lumiripgrep.dll). Their texts are in rust-crates.txt, crate by crate.',
            '| Crate | Version | License | Where |', '## To check', 'Not yet found: the origin or the license text.'),
 }
 
@@ -175,6 +182,8 @@ def crate_texts(package):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--crates', nargs='*', default=[])
+    # the crates of the last run kept, the DLLs given added to them (one DLL's metadata at a time)
+    parser.add_argument('--merge', action='store_true')
     args = parser.parse_args()
 
     OUT.mkdir(parents=True, exist_ok=True)
@@ -182,7 +191,12 @@ def main():
     for name, version, license_, where, file, home, original in FIXED:
         path = original[0] if isinstance(original, tuple) else original
         if not path.exists():
-            missing.append((name, where))
+            # the copy made from it on a machine that had it stays (one DLL's crates added here must not take the
+            # other texts away); none yet: to check
+            if (OUT / file).exists():
+                written.add(file)
+            else:
+                missing.append((name, where))
             continue
         text = read_original(original)
         target = OUT / file
@@ -194,6 +208,19 @@ def main():
     crate_rows_file = OUT / 'rust-crates.json'
     if args.crates:
         found = {}   # (name, version) -> [license, has text, [dlls], texts]
+        if args.merge and crate_rows_file.exists():
+            given = {pair.split('=', 1)[0] for pair in args.crates}
+            old_texts = {}
+            old_blocks = (OUT / 'rust-crates.txt').read_text(encoding='utf-8') if (OUT / 'rust-crates.txt').exists() else ''
+            for block in re.split(r'(?m)^(?====== )', old_blocks):
+                head = re.match(r'===== (\S+) (\S+) \(.*?\) =====\n\n', block)
+                if head:
+                    old_texts[(head.group(1), head.group(2))] = [block[head.end():].rstrip('\n')]
+            for name, version, license_, has_text, dlls in json.loads(crate_rows_file.read_text(encoding='utf-8')):
+                # a DLL given again: its old rows replaced by its new metadata
+                kept = [dll for dll in dlls.split(', ') if dll and dll not in given]
+                if kept:
+                    found[(name, version)] = [license_, has_text, kept, old_texts.get((name, version), [])]
         for pair in args.crates:
             dll, json_path = pair.split('=', 1)
             metadata = json.loads(Path(json_path).read_text(encoding='utf-8'))
@@ -223,6 +250,8 @@ def main():
     for code, suffix in (('ko', ''), ('en', '.en')):
         title, intro, head, crates_title, crates_intro, crates_head, check_title, check_intro = HEADINGS[code]
         lines = [title, '', intro, '', head, '|---|---|---|---|---|']
+        for name, words, version, license_, where, file, home in SHIPPED:
+            lines.append(f'| [{name}]({home}) ({words[code]}) | {version} | {license_} | {where} | {file} |')
         for name, version, license_, where, file, home, original in FIXED:
             if file in written:
                 lines.append(f'| [{name}]({home}) | {version} | {license_} | {where} | {file} |')

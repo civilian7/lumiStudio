@@ -759,6 +759,10 @@ resourcestring
   SDialogClose = '닫기';
   SFindSkipComments = '주석 제외';
   SFindSkipStrings = '문자열 제외';
+  SFindWholeWord = '낱말 단위(&W)';
+  SFindFollowIgnore = '.gitignore 따르기';
+  SFindEngineFailed = '파일에서 찾기 실패: %s';
+  SFindStoppedAt = '결과가 %d건이 되어 찾기를 멈췄습니다';
   SSearchEarlier = '이전 검색 결과';
   SSearchShowEarlier = '이전 검색 결과 보기';
   SExceptionNoticeTitle = '디버거 예외 알림';
@@ -925,7 +929,7 @@ begin
 end;
 
 const
-  IdeStringItems: array[0..889] of TResStringItem = (
+  IdeStringItems: array[0..893] of TResStringItem = (
     (Res: @SShellCaption; Name: 'SShellCaption'),
     (Res: @SModuleFindNone; Name: 'SModuleFindNone'),
     (Res: @SArrangeComponents; Name: 'SArrangeComponents'),
@@ -1670,6 +1674,10 @@ const
     (Res: @SDialogClose; Name: 'SDialogClose'),
     (Res: @SFindSkipComments; Name: 'SFindSkipComments'),
     (Res: @SFindSkipStrings; Name: 'SFindSkipStrings'),
+    (Res: @SFindWholeWord; Name: 'SFindWholeWord'),
+    (Res: @SFindFollowIgnore; Name: 'SFindFollowIgnore'),
+    (Res: @SFindEngineFailed; Name: 'SFindEngineFailed'),
+    (Res: @SFindStoppedAt; Name: 'SFindStoppedAt'),
     (Res: @SSearchEarlier; Name: 'SSearchEarlier'),
     (Res: @SSearchShowEarlier; Name: 'SSearchShowEarlier'),
     (Res: @SExceptionNoticeTitle; Name: 'SExceptionNoticeTitle'),

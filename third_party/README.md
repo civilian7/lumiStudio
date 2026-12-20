@@ -8,6 +8,7 @@ programs run from while they are developed). An application ships one only if a 
 | win64\lumishell.dll | Vcl.Shell (the terminal: TTerminal; alacritty_terminal) | vclterminal | the SC checkout, LIB\dll (sc_shell.dll) |
 | win64\lumiwebview.dll | Vcl.Edge (TWebView: Edge WebView2, its loader linked in) - the Markdown viewer (the IDE's preview, Help, update notes) | vclwebview | third_party\src\webview (from SC's sc_webview), built by build.ps1 |
 | win64\lumicompress.dll | System.Compress (zstd, brotli, lz4, lzma/xz, zlib/gzip/deflate; archives: 7z, zip, tar, tar.gz/zst/xz - libarchive) | compress | third_party\src\compress (from SC's sc_compress), built by build.ps1 |
+| win64\lumiripgrep.dll | System.RipGrep (Find in Files: ripgrep's grep-searcher, grep-regex, ignore) | ripgrep | third_party\src\ripgrep (from SC's sc_ripgrep), built by its build.ps1 |
 | win64\lumiquickjs.dll | System.Script.QuickJS.* (TScriptPaintBox; quickjs-ng 0.18.0 - without its std/os modules: js_std_*, js_init_module_std/os are not in it) | vclscript | third_party\src\quickjs (from SC's sc_quickjs), built by build.ps1 |
 | win64\lumimermaid.dll | Vcl.Mermaid (View > Model View: class diagram, unit graph; merman) | vclmermaid | the SC checkout, LIB\dll |
 | win64\lumithorvg.dll | Vcl.ThorVG (Lottie animations: TLottieViewer, TLottieButton) | vcllottie | the SC checkout, LIB\dll |
@@ -62,4 +63,17 @@ SHA-256). Nothing is fetched. quickjs needs Visual Studio's "C++ Clang tools for
 ```powershell
 powershell -ExecutionPolicy Bypass -File third_party\src\build.ps1
 powershell -ExecutionPolicy Bypass -File third_party\src\build.ps1 -Only quickjs
+```
+
+## ripgrep
+
+third_party\src\ripgrep is lumiripgrep.dll's source: SC's sc_ripgrep (dll\ripgrep), its exports kept (sc_ripgrep_*), with
+one change - the file-name conditions filter the files the walk keeps, after .gitignore, instead of being ripgrep
+overrides (an override wins over .gitignore: *.pas found the .pas files in an ignored out folder too). Cargo.lock
+fixes the crates; they come from crates.io, or the local cargo cache (--offline first). Needs Rust
+(x86_64-pc-windows-msvc) and Visual Studio's linker. The crates' licenses: docs\licenses\rust-crates.txt
+(tools\licenses\gen_licenses.py --merge --crates lumiripgrep.dll=<cargo metadata json>).
+
+```powershell
+powershell -ExecutionPolicy Bypass -File third_party\src\ripgrep\build.ps1
 ```

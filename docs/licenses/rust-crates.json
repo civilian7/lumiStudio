@@ -32,7 +32,7 @@
   "1.1.5",
   "Unlicense OR MIT",
   true,
-  "lumimermaid.dll"
+  "lumimermaid.dll, lumiripgrep.dll"
  ],
  [
   "alacritty_terminal",
@@ -140,6 +140,13 @@
   "lumimermaid.dll"
  ],
  [
+  "bstr",
+  "1.13.1",
+  "MIT OR Apache-2.0",
+  true,
+  "lumiripgrep.dll"
+ ],
+ [
   "bytemuck",
   "1.25.2",
   "Zlib OR Apache-2.0 OR MIT",
@@ -158,7 +165,7 @@
   "1.0.4",
   "MIT OR Apache-2.0",
   true,
-  "lumishell.dll"
+  "lumishell.dll, lumiripgrep.dll"
  ],
  [
   "cfg-if",
@@ -193,7 +200,7 @@
   "1.0.0",
   "MIT/Apache-2.0",
   true,
-  "lumimermaid.dll"
+  "lumimermaid.dll, lumiripgrep.dll"
  ],
  [
   "core_maths",
@@ -224,11 +231,32 @@
   "lumishell.dll"
  ],
  [
+  "crossbeam-deque",
+  "0.8.8",
+  "MIT OR Apache-2.0",
+  true,
+  "lumiripgrep.dll"
+ ],
+ [
+  "crossbeam-epoch",
+  "0.9.21",
+  "MIT OR Apache-2.0",
+  true,
+  "lumiripgrep.dll"
+ ],
+ [
   "crossbeam-utils",
   "0.8.21",
   "MIT OR Apache-2.0",
   true,
   "lumishell.dll"
+ ],
+ [
+  "crossbeam-utils",
+  "0.8.23",
+  "MIT OR Apache-2.0",
+  true,
+  "lumiripgrep.dll"
  ],
  [
   "crypto-common",
@@ -309,10 +337,24 @@
  ],
  [
   "encoding_rs",
+  "0.8.41",
+  "(Apache-2.0 OR MIT) AND BSD-3-Clause",
+  true,
+  "lumiripgrep.dll"
+ ],
+ [
+  "encoding_rs",
   "0.8.42",
   "(Apache-2.0 OR MIT) AND BSD-3-Clause",
   true,
   "lumimermaid.dll"
+ ],
+ [
+  "encoding_rs_io",
+  "0.1.8",
+  "MIT OR Apache-2.0",
+  true,
+  "lumiripgrep.dll"
  ],
  [
   "equivalent",
@@ -399,11 +441,39 @@
   "lumimermaid.dll"
  ],
  [
+  "globset",
+  "0.4.20",
+  "Unlicense OR MIT",
+  true,
+  "lumiripgrep.dll"
+ ],
+ [
   "granit-parser",
   "1.0.0",
   "MIT OR Apache-2.0",
   true,
   "lumimermaid.dll"
+ ],
+ [
+  "grep-matcher",
+  "0.1.9",
+  "Unlicense OR MIT",
+  true,
+  "lumiripgrep.dll"
+ ],
+ [
+  "grep-regex",
+  "0.1.14",
+  "Unlicense OR MIT",
+  true,
+  "lumiripgrep.dll"
+ ],
+ [
+  "grep-searcher",
+  "0.1.17",
+  "Unlicense OR MIT",
+  true,
+  "lumiripgrep.dll"
  ],
  [
   "hashbrown",
@@ -497,6 +567,13 @@
   "lumimermaid.dll"
  ],
  [
+  "ignore",
+  "0.4.33",
+  "Unlicense OR MIT",
+  true,
+  "lumiripgrep.dll"
+ ],
+ [
   "image-webp",
   "0.2.4",
   "MIT OR Apache-2.0",
@@ -522,7 +599,7 @@
   "1.0.18",
   "MIT OR Apache-2.0",
   true,
-  "lumimermaid.dll"
+  "lumimermaid.dll, lumiripgrep.dll"
  ],
  [
   "json5",
@@ -585,7 +662,7 @@
   "0.4.34",
   "MIT OR Apache-2.0",
   true,
-  "lumimermaid.dll"
+  "lumimermaid.dll, lumiripgrep.dll"
  ],
  [
   "lol_html",
@@ -613,14 +690,14 @@
   "2.8.3",
   "Unlicense OR MIT",
   true,
-  "lumimermaid.dll"
+  "lumimermaid.dll, lumiripgrep.dll"
  ],
  [
   "memmap2",
   "0.9.11",
   "MIT OR Apache-2.0",
   true,
-  "lumimermaid.dll"
+  "lumimermaid.dll, lumiripgrep.dll"
  ],
  [
   "merman",
@@ -712,6 +789,13 @@
   "MIT OR Apache-2.0",
   true,
   "lumishell.dll"
+ ],
+ [
+  "multiversion",
+  "0.9.0",
+  "MIT OR Apache-2.0",
+  true,
+  "lumiripgrep.dll"
  ],
  [
   "new_debug_unreachable",
@@ -970,7 +1054,7 @@
   "1.13.1",
   "MIT OR Apache-2.0",
   true,
-  "lumimermaid.dll"
+  "lumimermaid.dll, lumiripgrep.dll"
  ],
  [
   "regex-automata",
@@ -984,7 +1068,7 @@
   "0.4.18",
   "MIT OR Apache-2.0",
   true,
-  "lumimermaid.dll"
+  "lumimermaid.dll, lumiripgrep.dll"
  ],
  [
   "regex-lite",
@@ -1005,7 +1089,7 @@
   "0.8.11",
   "MIT OR Apache-2.0",
   true,
-  "lumimermaid.dll"
+  "lumimermaid.dll, lumiripgrep.dll"
  ],
  [
   "resvg",
@@ -1075,14 +1159,14 @@
   "1.0.6",
   "Unlicense/MIT",
   true,
-  "lumimermaid.dll"
+  "lumimermaid.dll, lumiripgrep.dll"
  ],
  [
   "scopeguard",
   "1.2.0",
   "MIT OR Apache-2.0",
   true,
-  "lumimermaid.dll, lumishell.dll"
+  "lumimermaid.dll, lumishell.dll, lumiripgrep.dll"
  ],
  [
   "selectors",
@@ -1103,7 +1187,7 @@
   "1.0.229",
   "MIT OR Apache-2.0",
   true,
-  "lumimermaid.dll"
+  "lumimermaid.dll, lumiripgrep.dll"
  ],
  [
   "serde-saphyr",
@@ -1124,7 +1208,14 @@
   "1.0.229",
   "MIT OR Apache-2.0",
   true,
-  "lumimermaid.dll"
+  "lumimermaid.dll, lumiripgrep.dll"
+ ],
+ [
+  "serde_json",
+  "1.0.151",
+  "MIT OR Apache-2.0",
+  true,
+  "lumiripgrep.dll"
  ],
  [
   "serde_json",
@@ -1159,7 +1250,7 @@
   "0.1.5",
   "MIT OR Apache-2.0",
   true,
-  "lumimermaid.dll"
+  "lumimermaid.dll, lumiripgrep.dll"
  ],
  [
   "simplecss",
@@ -1418,7 +1509,7 @@
   "2.5.0",
   "Unlicense/MIT",
   true,
-  "lumimermaid.dll"
+  "lumimermaid.dll, lumiripgrep.dll"
  ],
  [
   "weezl",
@@ -1432,7 +1523,7 @@
   "0.1.11",
   "Unlicense OR MIT",
   true,
-  "lumimermaid.dll"
+  "lumimermaid.dll, lumiripgrep.dll"
  ],
  [
   "windows",
@@ -1460,7 +1551,7 @@
   "0.2.1",
   "MIT OR Apache-2.0",
   true,
-  "lumimermaid.dll, lumishell.dll"
+  "lumimermaid.dll, lumishell.dll, lumiripgrep.dll"
  ],
  [
   "windows-result",
@@ -1488,7 +1579,7 @@
   "0.61.2",
   "MIT OR Apache-2.0",
   true,
-  "lumimermaid.dll, lumishell.dll"
+  "lumimermaid.dll, lumishell.dll, lumiripgrep.dll"
  ],
  [
   "windows-targets",
@@ -1572,7 +1663,7 @@
   "1.0.23",
   "MIT",
   true,
-  "lumimermaid.dll"
+  "lumimermaid.dll, lumiripgrep.dll"
  ],
  [
   "zune-core",

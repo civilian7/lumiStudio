@@ -745,7 +745,8 @@ type
     { Delphi's Find in Files: the lines of the files under AFolder that match AMasks (';'-separated) and
       have AText (ACaseSensitive or not), into the Search Results panel; the count }
     function FindInFiles(const AText, AMasks, AFolder: string; ACaseSensitive: Boolean; ARegex: Boolean = False;
-      ASkipComments: Boolean = False; ASkipStrings: Boolean = False): Integer;
+      ASkipComments: Boolean = False; ASkipStrings: Boolean = False; AWholeWord: Boolean = False;
+      AFollowIgnore: Boolean = True): Integer;
     { an earlier Find in Files' results (SearchRuns' index) in Search Results again }
     procedure ShowSearchRun(AIndex: Integer);
     { the menu item's action for one of them (made here: a loop's closures would share its variable) }
@@ -1268,7 +1269,7 @@ uses
   Vcl.Consts.Controls.Widgets, Vcl.Consts.Controls.Grid, Vcl.Consts.Inspector, Vcl.Inspector.Dialogs, Vcl.ActionList, Insight.Format,
   Vcl.MarkdownViewer, Vcl.LogViewer, System.Process, Vcl.Svg, Vcl.Glyphs,
   System.Async, System.Hash, Net.HttpClient, Net.HttpRequest, Vcl.Shell.DragFiles, Vcl.TextEditor.KeyCommands, Insight.Syntax, Insight.Inspections, Vcl.TextEditor.CodeFolding.Ranges, IdeStrings,
-  IdeDesignArea, LumiProjectFile, Vcl.Bevel, IdeToolPaths;
+  IdeDesignArea, LumiProjectFile, Vcl.Bevel, IdeToolPaths, System.Generics.Defaults, System.RipGrep;
 {$ENDREGION}
 
 type
@@ -8649,40 +8650,170 @@ begin
   Result := Masked;
 end;
 
+function IsPascalFile(const AFileName: string): Boolean;
+begin
+  var Extension := LowerCase(ExtractFileExt(AFileName));
+  Result := (Extension = '.pas') or (Extension = '.fpr') or (Extension = '.dpr') or (Extension = '.fpk') or
+    (Extension = '.dpk') or (Extension = '.inc');
+end;
+
 function TIdeShell.FindInFiles(const AText, AMasks, AFolder: string; ACaseSensitive: Boolean; ARegex: Boolean;
-  ASkipComments: Boolean; ASkipStrings: Boolean): Integer;
+  ASkipComments: Boolean; ASkipStrings: Boolean; AWholeWord: Boolean; AFollowIgnore: Boolean): Integer;
+var
+  Masked: TDictionary<string, TArray<string>>;
+
+  procedure Add(const AFileName: string; ALine, AColumn: Integer; const ALineText: string);
+  begin
+    var Found := Default(TDiagnostic);
+    Found.FileName := AFileName;
+    Found.Line := ALine;
+    Found.Column := AColumn;
+    Found.Message := Trim(ALineText);
+    FoundAt := FoundAt + [Found];
+  end;
+
+  { the lines of a file with its comments or strings blanked (the Pascal files, those options on); nil: as it is }
+  function MaskedLines(const AFileName: string): TArray<string>;
+  begin
+    Result := nil;
+    if not (ASkipComments or ASkipStrings) or not IsPascalFile(AFileName) then
+      Exit;
+    if not Masked.TryGetValue(AFileName, Result) then
+    begin
+      Result := MaskPascal(UnitText(AFileName), ASkipComments, ASkipStrings).Split([#10]);
+      Masked.Add(AFileName, Result);
+    end;
+  end;
+
+  { one text searched line by line here (an editor's unsaved text; every file without the engine) }
+  procedure SearchText(const AFileName, AText_: string);
+  begin
+    var Lines := AText_.Split([#10]);
+    var SearchedLines := MaskedLines(AFileName);
+    for var LineIndex := 0 to High(Lines) do
+    begin
+      var Line := Lines[LineIndex].TrimRight([#13]);
+      var Searched := Line;
+      if LineIndex <= High(SearchedLines) then
+        Searched := SearchedLines[LineIndex].TrimRight([#13]);
+      var Pattern := AText;
+      var AsRegex := ARegex;
+      if AWholeWord then
+      begin
+        Pattern := '\b' + (if ARegex then '(?:' + AText + ')' else TRegEx.Escape(AText)) + '\b';
+        AsRegex := True;
+      end;
+      var At := FoundIn(Searched, Pattern, ACaseSensitive, AsRegex);
+      if At > 0 then
+        Add(AFileName, LineIndex + 1, At, Line);
+    end;
+  end;
+
+  { the file name matches one of AMasks (';'-separated; none: every file) }
+  function MatchesAnyMask(const AName, AMaskList: string): Boolean;
+  begin
+    Result := Trim(AMaskList) = '';
+    for var Mask in AMaskList.Split([';'], TStringSplitOptions.ExcludeEmpty) do
+      if MatchesMask(AName, Trim(Mask)) then
+        Exit(True);
+  end;
+
+  { compiler output (an out or lib folder below AFolder) and the files taken out of the project are not searched }
+  function Searchable(const AFileName: string; const AExcluded: TArray<string>): Boolean;
+  begin
+    var Below := '\' + ExtractRelativePath(IncludeTrailingPathDelimiter(AFolder), AFileName);
+    Result := (Pos('\out\', Below) = 0) and (Pos('\lib\', Below) = 0) and not IsListed(ExpandFileName(AFileName), AExcluded);
+  end;
+
 begin
   FoundAt := nil;
   FoundComponents := nil;
   SearchResults.Items.Clear;
   if (AText = '') or not DirectoryExists(AFolder) then
     Exit(0);
-  for var FileName in SearchFiles(AMasks, AFolder) do
+  Masked := TDictionary<string, TArray<string>>.Create;
+  try
+    if not TRipGrep.Available then
+      for var FileName in SearchFiles(AMasks, AFolder) do
+        SearchText(FileName, UnitText(FileName))
+    else
     begin
-      var Text := UnitText(FileName);
-      var Extension := LowerCase(ExtractFileExt(FileName));
-      var IsPascal := (Extension = '.pas') or (Extension = '.fpr') or (Extension = '.dpr') or (Extension = '.fpk') or (Extension = '.dpk') or (Extension = '.inc');
-      { the comments or strings skipped: searched in the text with them blanked, the line shown as it is }
-      var Searched := if IsPascal and (ASkipComments or ASkipStrings) then MaskPascal(Text, ASkipComments, ASkipStrings)
-        else Text;
-      var Lines := Text.Split([#10]);
-      var SearchedLines := Searched.Split([#10]);
-      for var LineIndex := 0 to High(Lines) do
-      begin
-        var Line := Lines[LineIndex].TrimRight([#13]);
-        var At := FoundIn(SearchedLines[LineIndex].TrimRight([#13]), AText, ACaseSensitive, ARegex);
-        if At = 0 then
-          Continue;
-        var Found := Default(TDiagnostic);
-        Found.FileName := FileName;
-        Found.Line := LineIndex + 1;
-        Found.Column := At;
-        Found.Message := Trim(Line);
-        FoundAt := FoundAt + [Found];
-        SearchResults.Items.Add(Format('%s(%d): %s', [ExtractRelativePath(IncludeTrailingPathDelimiter(AFolder), FileName),
-          LineIndex + 1, Trim(Line)]));
+      var Excluded := ProjectArea.ExcludedFiles(AFolder);
+      { an editor's unsaved text is what is searched, not its file: those files here, the engine's lines of them dropped }
+      var Buffers := TDictionary<string, TCodeEditor>.Create;
+      var BufferPaths := TDictionary<string, string>.Create;
+      var Hits := TList<TRipGrepHit>.Create;
+      try
+        for var Index := 0 to Tabs.PageCount - 1 do
+          if (Tabs.Pages[Index].Hint <> '') and (Tabs.Pages[Index].ControlCount > 0) and
+            (Tabs.Pages[Index].Controls[0] is TCodeEditor) and TCodeEditor(Tabs.Pages[Index].Controls[0]).Modified then
+          begin
+            Buffers.AddOrSetValue(LowerCase(ExpandFileName(Tabs.Pages[Index].Hint)), TCodeEditor(Tabs.Pages[Index].Controls[0]));
+            BufferPaths.AddOrSetValue(LowerCase(ExpandFileName(Tabs.Pages[Index].Hint)), ExpandFileName(Tabs.Pages[Index].Hint));
+          end;
+        var Options := TRipGrepOptions.Default;
+        Options.Root := ExcludeTrailingPathDelimiter(AFolder);
+        Options.Pattern := AText;
+        Options.CaseSensitive := ACaseSensitive;
+        Options.UseRegex := ARegex;
+        Options.WholeWord := AWholeWord;
+        Options.Globs := AMasks;
+        Options.NoIgnore := not AFollowIgnore;
+        { the lines come on the engine's threads, one at a time: only collected there }
+        var Count := TRipGrep.Search(Options,
+          function(const AHit: TRipGrepHit): Boolean
+          begin
+            Hits.Add(AHit);
+            Result := True;
+          end);
+        if Count < 0 then
+          Log(SRes(@SFindEngineFailed, [TRipGrep.LastError]), okError)
+        else if Count >= Options.MaxResults then
+          Log(SRes(@SFindStoppedAt, [Options.MaxResults]), okWarning);
+        { the engine's threads finish in any order: by file, then by line }
+        Hits.Sort(TComparer<TRipGrepHit>.Construct(
+          function(const ALeft, ARight: TRipGrepHit): Integer
+          begin
+            Result := CompareText(ALeft.Path, ARight.Path);
+            if Result = 0 then
+              Result := ALeft.LineNumber - ARight.LineNumber;
+          end));
+        for var Hit in Hits do
+        begin
+          if Buffers.ContainsKey(LowerCase(Hit.Path)) or not Searchable(Hit.Path, Excluded) then
+            Continue;
+          var Column := Hit.MatchStart;
+          var SearchedLines := MaskedLines(Hit.Path);
+          if (SearchedLines <> nil) and (Hit.LineNumber <= Length(SearchedLines)) then
+          begin
+            { the match in a comment or a string: blanked there - another on the line may be outside one }
+            var Searched := SearchedLines[Hit.LineNumber - 1].TrimRight([#13]);
+            if Copy(Searched, Hit.MatchStart, Hit.MatchEnd - Hit.MatchStart) <>
+              Copy(Hit.Line, Hit.MatchStart, Hit.MatchEnd - Hit.MatchStart) then
+            begin
+              Column := FoundIn(Searched, AText, ACaseSensitive, ARegex);
+              if Column = 0 then
+                Continue;
+            end;
+          end;
+          Add(Hit.Path, Hit.LineNumber, Column, Hit.Line);
+        end;
+        for var Buffer in Buffers do
+          if Buffer.Key.StartsWith(LowerCase(IncludeTrailingPathDelimiter(ExpandFileName(AFolder)))) and
+            Searchable(Buffer.Key, Excluded) and MatchesAnyMask(ExtractFileName(Buffer.Key), AMasks) then
+            SearchText(BufferPaths[Buffer.Key], Buffer.Value.Text);
+      finally
+        Hits.Free;
+        BufferPaths.Free;
+        Buffers.Free;
       end;
     end;
+  finally
+    Masked.Free;
+  end;
+  for var Found in FoundAt do
+    SearchResults.Items.Add(Format('%s(%d): %s', [ExtractRelativePath(IncludeTrailingPathDelimiter(AFolder), Found.FileName),
+      Found.Line, Found.Message]));
   Result := Length(FoundAt);
 
   { kept to show again (the newest first, ten of them) }
@@ -8776,6 +8907,15 @@ begin
     var SkipStrings := TCheckBox.Create(Dialog);
     SkipStrings.Parent := Dialog;
     SkipStrings.Caption := SRes(@SFindSkipStrings);
+    var WholeWord := TCheckBox.Create(Dialog);
+    WholeWord.Parent := Dialog;
+    WholeWord.Caption := SRes(@SFindWholeWord);
+    { the files .gitignore leaves out are not searched (the engine's walk); off: every file }
+    var FollowIgnore := TCheckBox.Create(Dialog);
+    FollowIgnore.Parent := Dialog;
+    FollowIgnore.Caption := SRes(@SFindFollowIgnore);
+    FollowIgnore.Checked := True;
+    FollowIgnore.Visible := TRipGrep.Available;
     var Replacing := TCheckBox.Create(Dialog);
     Replacing.Parent := Dialog;
     Replacing.Caption := SRes(@SFindReplaceWith);
@@ -8791,7 +8931,7 @@ begin
         CaseSensitive.Checked, Regex.Checked)
     else
       FindInFiles(Text.Text, Masks.Text, if FindInFilesFolder <> '' then FindInFilesFolder else FFolder, CaseSensitive.Checked,
-        Regex.Checked, SkipComments.Checked, SkipStrings.Checked);
+        Regex.Checked, SkipComments.Checked, SkipStrings.Checked, WholeWord.Checked, FollowIgnore.Checked);
   finally
     Dialog.Free;
   end;

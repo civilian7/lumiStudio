@@ -34,7 +34,7 @@ The open-source software in lumiStudio and its licenses. The full texts are besi
 
 ## Rust crates
 
-The crates in the DLLs made in Rust (lumimermaid.dll, lumishell.dll). Their texts are in rust-crates.txt, crate by crate.
+The crates in the DLLs made in Rust (lumimermaid.dll, lumishell.dll, lumiripgrep.dll). Their texts are in rust-crates.txt, crate by crate.
 
 | Crate | Version | License | Where |
 |---|---|---|---|
@@ -42,7 +42,7 @@ The crates in the DLLs made in Rust (lumimermaid.dll, lumishell.dll). Their text
 | ab_glyph_rasterizer | 0.1.10 | Apache-2.0 | lumimermaid.dll |
 | adler2 | 2.0.1 | 0BSD OR MIT OR Apache-2.0 | lumimermaid.dll |
 | aho-corasick | 1.1.4 | Unlicense OR MIT | lumishell.dll |
-| aho-corasick | 1.1.5 | Unlicense OR MIT | lumimermaid.dll |
+| aho-corasick | 1.1.5 | Unlicense OR MIT | lumimermaid.dll, lumiripgrep.dll |
 | alacritty_terminal | 0.25.1 | Apache-2.0 | lumishell.dll |
 | allocator-api2 | 0.2.21 | MIT OR Apache-2.0 | lumimermaid.dll |
 | approx | 0.5.1 | Apache-2.0 | lumimermaid.dll |
@@ -58,19 +58,23 @@ The crates in the DLLs made in Rust (lumimermaid.dll, lumishell.dll). Their text
 | bitflags | 2.11.1 | MIT OR Apache-2.0 | lumishell.dll |
 | bitflags | 2.13.2 | MIT OR Apache-2.0 | lumimermaid.dll |
 | block-buffer | 0.12.1 | MIT OR Apache-2.0 | lumimermaid.dll |
+| bstr | 1.13.1 | MIT OR Apache-2.0 | lumiripgrep.dll |
 | bytemuck | 1.25.2 | Zlib OR Apache-2.0 OR MIT | lumimermaid.dll |
 | byteorder-lite | 0.1.0 | Unlicense OR MIT | lumimermaid.dll |
-| cfg-if | 1.0.4 | MIT OR Apache-2.0 | lumishell.dll |
+| cfg-if | 1.0.4 | MIT OR Apache-2.0 | lumishell.dll, lumiripgrep.dll |
 | cfg-if | 1.0.5 | MIT OR Apache-2.0 | lumimermaid.dll |
 | color_quant | 1.1.0 | MIT | lumimermaid.dll |
 | concurrent-queue | 2.5.0 | Apache-2.0 OR MIT | lumishell.dll |
 | const-oid | 0.10.2 | Apache-2.0 OR MIT | lumimermaid.dll |
-| core_detect | 1.0.0 | MIT/Apache-2.0 | lumimermaid.dll |
+| core_detect | 1.0.0 | MIT/Apache-2.0 | lumimermaid.dll, lumiripgrep.dll |
 | core_maths | 0.1.1 | MIT | lumimermaid.dll |
 | cpufeatures | 0.3.1 | MIT OR Apache-2.0 | lumimermaid.dll |
 | crc32fast | 1.5.2 | MIT OR Apache-2.0 | lumimermaid.dll |
 | crossbeam-channel | 0.5.15 | MIT OR Apache-2.0 | lumishell.dll |
+| crossbeam-deque | 0.8.8 | MIT OR Apache-2.0 | lumiripgrep.dll |
+| crossbeam-epoch | 0.9.21 | MIT OR Apache-2.0 | lumiripgrep.dll |
 | crossbeam-utils | 0.8.21 | MIT OR Apache-2.0 | lumishell.dll |
+| crossbeam-utils | 0.8.23 | MIT OR Apache-2.0 | lumiripgrep.dll |
 | crypto-common | 0.2.2 | MIT OR Apache-2.0 | lumimermaid.dll |
 | cssparser | 0.36.0 | MPL-2.0 | lumimermaid.dll |
 | cssparser | 0.38.0 | MPL-2.0 | lumimermaid.dll |
@@ -82,7 +86,9 @@ The crates in the DLLs made in Rust (lumimermaid.dll, lumishell.dll). Their text
 | dtoa-short | 0.3.5 | MPL-2.0 | lumimermaid.dll |
 | dugong | 0.8.0 | MIT OR Apache-2.0 | lumimermaid.dll |
 | dugong-graphlib | 0.8.0 | MIT OR Apache-2.0 | lumimermaid.dll |
+| encoding_rs | 0.8.41 | (Apache-2.0 OR MIT) AND BSD-3-Clause | lumiripgrep.dll |
 | encoding_rs | 0.8.42 | (Apache-2.0 OR MIT) AND BSD-3-Clause | lumimermaid.dll |
+| encoding_rs_io | 0.1.8 | MIT OR Apache-2.0 | lumiripgrep.dll |
 | equivalent | 1.0.2 | Apache-2.0 OR MIT | lumimermaid.dll |
 | euclid | 0.22.14 | MIT OR Apache-2.0 | lumimermaid.dll |
 | fancy-regex | 0.14.0 | MIT | lumimermaid.dll |
@@ -95,7 +101,11 @@ The crates in the DLLs made in Rust (lumimermaid.dll, lumishell.dll). Their text
 | form_urlencoded | 1.2.2 | MIT OR Apache-2.0 | lumimermaid.dll |
 | futures-io | 0.3.32 | MIT OR Apache-2.0 | lumishell.dll |
 | gif | 0.14.2 | MIT OR Apache-2.0 | lumimermaid.dll |
+| globset | 0.4.20 | Unlicense OR MIT | lumiripgrep.dll |
 | granit-parser | 1.0.0 | MIT OR Apache-2.0 | lumimermaid.dll |
+| grep-matcher | 0.1.9 | Unlicense OR MIT | lumiripgrep.dll |
+| grep-regex | 0.1.14 | Unlicense OR MIT | lumiripgrep.dll |
+| grep-searcher | 0.1.17 | Unlicense OR MIT | lumiripgrep.dll |
 | hashbrown | 0.17.1 | MIT OR Apache-2.0 | lumimermaid.dll |
 | home | 0.5.12 | MIT OR Apache-2.0 | lumishell.dll |
 | htmlize | 1.1.0 | MIT OR Apache-2.0 | lumimermaid.dll |
@@ -109,10 +119,11 @@ The crates in the DLLs made in Rust (lumimermaid.dll, lumishell.dll). Their text
 | icu_provider | 2.3.1 | Unicode-3.0 | lumimermaid.dll |
 | idna | 1.1.0 | MIT OR Apache-2.0 | lumimermaid.dll |
 | idna_adapter | 1.2.2 | Apache-2.0 OR MIT | lumimermaid.dll |
+| ignore | 0.4.33 | Unlicense OR MIT | lumiripgrep.dll |
 | image-webp | 0.2.4 | MIT OR Apache-2.0 | lumimermaid.dll |
 | imagesize | 0.14.0 | MIT | lumimermaid.dll |
 | indexmap | 2.14.2 | Apache-2.0 OR MIT | lumimermaid.dll |
-| itoa | 1.0.18 | MIT OR Apache-2.0 | lumimermaid.dll |
+| itoa | 1.0.18 | MIT OR Apache-2.0 | lumimermaid.dll, lumiripgrep.dll |
 | json5 | 1.3.1 | MIT | lumimermaid.dll |
 | kurbo | 0.13.1 | Apache-2.0 OR MIT | lumimermaid.dll |
 | lalrpop-util | 0.23.1 | Apache-2.0 OR MIT | lumimermaid.dll |
@@ -121,12 +132,12 @@ The crates in the DLLs made in Rust (lumimermaid.dll, lumishell.dll). Their text
 | litemap | 0.8.3 | Unicode-3.0 | lumimermaid.dll |
 | lock_api | 0.4.14 | MIT OR Apache-2.0 | lumishell.dll |
 | log | 0.4.29 | MIT OR Apache-2.0 | lumishell.dll |
-| log | 0.4.34 | MIT OR Apache-2.0 | lumimermaid.dll |
+| log | 0.4.34 | MIT OR Apache-2.0 | lumimermaid.dll, lumiripgrep.dll |
 | lol_html | 3.0.1 | BSD-3-Clause | lumimermaid.dll |
 | manatee | 0.8.0 | MIT OR Apache-2.0 | lumimermaid.dll |
 | memchr | 2.8.0 | Unlicense OR MIT | lumishell.dll |
-| memchr | 2.8.3 | Unlicense OR MIT | lumimermaid.dll |
-| memmap2 | 0.9.11 | MIT OR Apache-2.0 | lumimermaid.dll |
+| memchr | 2.8.3 | Unlicense OR MIT | lumimermaid.dll, lumiripgrep.dll |
+| memmap2 | 0.9.11 | MIT OR Apache-2.0 | lumimermaid.dll, lumiripgrep.dll |
 | merman | 0.8.0 | MIT OR Apache-2.0 | lumimermaid.dll |
 | merman-analysis | 0.8.0 | MIT OR Apache-2.0 | lumimermaid.dll |
 | merman-ascii | 0.8.0 | MIT OR Apache-2.0 | lumimermaid.dll |
@@ -140,6 +151,7 @@ The crates in the DLLs made in Rust (lumimermaid.dll, lumishell.dll). Their text
 | miniz_oxide | 0.8.9 | MIT OR Zlib OR Apache-2.0 | lumimermaid.dll |
 | miniz_oxide | 0.9.1 | MIT OR Zlib OR Apache-2.0 | lumimermaid.dll |
 | miow | 0.6.1 | MIT OR Apache-2.0 | lumishell.dll |
+| multiversion | 0.9.0 | MIT OR Apache-2.0 | lumiripgrep.dll |
 | new_debug_unreachable | 1.0.6 | MIT | lumimermaid.dll |
 | nohash-hasher | 0.2.0 | Apache-2.0 OR MIT | lumimermaid.dll |
 | num-traits | 0.2.19 | MIT OR Apache-2.0 | lumimermaid.dll |
@@ -176,12 +188,12 @@ The crates in the DLLs made in Rust (lumimermaid.dll, lumishell.dll). Their text
 | ratex-svg | 0.1.14 | MIT | lumimermaid.dll |
 | ratex-types | 0.1.14 | MIT | lumimermaid.dll |
 | ratex-unicode-font | 0.1.14 | MIT | lumimermaid.dll |
-| regex | 1.13.1 | MIT OR Apache-2.0 | lumimermaid.dll |
+| regex | 1.13.1 | MIT OR Apache-2.0 | lumimermaid.dll, lumiripgrep.dll |
 | regex-automata | 0.4.14 | MIT OR Apache-2.0 | lumishell.dll |
-| regex-automata | 0.4.18 | MIT OR Apache-2.0 | lumimermaid.dll |
+| regex-automata | 0.4.18 | MIT OR Apache-2.0 | lumimermaid.dll, lumiripgrep.dll |
 | regex-lite | 0.1.9 | MIT OR Apache-2.0 | lumimermaid.dll |
 | regex-syntax | 0.8.10 | MIT OR Apache-2.0 | lumishell.dll |
-| regex-syntax | 0.8.11 | MIT OR Apache-2.0 | lumimermaid.dll |
+| regex-syntax | 0.8.11 | MIT OR Apache-2.0 | lumimermaid.dll, lumiripgrep.dll |
 | resvg | 0.47.0 | Apache-2.0 OR MIT | lumimermaid.dll |
 | rgb | 0.8.53 | MIT | lumimermaid.dll |
 | roughr-merman | 0.12.3 | MIT | lumimermaid.dll |
@@ -191,19 +203,20 @@ The crates in the DLLs made in Rust (lumimermaid.dll, lumishell.dll). Their text
 | rustc-hash | 2.1.3 | Apache-2.0 OR MIT | lumimermaid.dll |
 | rustybuzz | 0.20.1 | MIT | lumimermaid.dll |
 | ryu-js | 1.0.3 | Apache-2.0 OR BSL-1.0 | lumimermaid.dll |
-| same-file | 1.0.6 | Unlicense/MIT | lumimermaid.dll |
-| scopeguard | 1.2.0 | MIT OR Apache-2.0 | lumimermaid.dll, lumishell.dll |
+| same-file | 1.0.6 | Unlicense/MIT | lumimermaid.dll, lumiripgrep.dll |
+| scopeguard | 1.2.0 | MIT OR Apache-2.0 | lumimermaid.dll, lumishell.dll, lumiripgrep.dll |
 | selectors | 0.37.0 | MPL-2.0 | lumimermaid.dll |
 | serde | 1.0.228 | MIT OR Apache-2.0 | lumishell.dll |
-| serde | 1.0.229 | MIT OR Apache-2.0 | lumimermaid.dll |
+| serde | 1.0.229 | MIT OR Apache-2.0 | lumimermaid.dll, lumiripgrep.dll |
 | serde-saphyr | 1.0.0 | MIT OR Apache-2.0 | lumimermaid.dll |
 | serde_core | 1.0.228 | MIT OR Apache-2.0 | lumishell.dll |
-| serde_core | 1.0.229 | MIT OR Apache-2.0 | lumimermaid.dll |
+| serde_core | 1.0.229 | MIT OR Apache-2.0 | lumimermaid.dll, lumiripgrep.dll |
+| serde_json | 1.0.151 | MIT OR Apache-2.0 | lumiripgrep.dll |
 | serde_json | 1.0.154 | MIT OR Apache-2.0 | lumimermaid.dll |
 | servo_arc | 0.4.3 | MIT OR Apache-2.0 | lumimermaid.dll |
 | sha2 | 0.11.0 | MIT OR Apache-2.0 | lumimermaid.dll |
 | simd-adler32 | 0.3.10 | MIT | lumimermaid.dll |
-| simdutf8 | 0.1.5 | MIT OR Apache-2.0 | lumimermaid.dll |
+| simdutf8 | 0.1.5 | MIT OR Apache-2.0 | lumimermaid.dll, lumiripgrep.dll |
 | simplecss | 0.2.2 | Apache-2.0 OR MIT | lumimermaid.dll |
 | siphasher | 1.0.4 | MIT OR Apache-2.0 | lumimermaid.dll |
 | slotmap | 1.1.1 | Zlib | lumimermaid.dll |
@@ -240,17 +253,17 @@ The crates in the DLLs made in Rust (lumimermaid.dll, lumishell.dll). Their text
 | usvg | 0.47.0 | Apache-2.0 OR MIT | lumimermaid.dll |
 | utf8_iter | 1.0.4 | Apache-2.0 OR MIT | lumimermaid.dll |
 | vte | 0.15.0 | Apache-2.0 OR MIT | lumishell.dll |
-| walkdir | 2.5.0 | Unlicense/MIT | lumimermaid.dll |
+| walkdir | 2.5.0 | Unlicense/MIT | lumimermaid.dll, lumiripgrep.dll |
 | weezl | 0.1.12 | MIT OR Apache-2.0 | lumimermaid.dll |
-| winapi-util | 0.1.11 | Unlicense OR MIT | lumimermaid.dll |
+| winapi-util | 0.1.11 | Unlicense OR MIT | lumimermaid.dll, lumiripgrep.dll |
 | windows | 0.59.0 | MIT OR Apache-2.0 | lumishell.dll |
 | windows-core | 0.59.0 | MIT OR Apache-2.0 | lumishell.dll |
 | windows-link | 0.1.3 | MIT OR Apache-2.0 | lumishell.dll |
-| windows-link | 0.2.1 | MIT OR Apache-2.0 | lumimermaid.dll, lumishell.dll |
+| windows-link | 0.2.1 | MIT OR Apache-2.0 | lumimermaid.dll, lumishell.dll, lumiripgrep.dll |
 | windows-result | 0.3.4 | MIT OR Apache-2.0 | lumishell.dll |
 | windows-strings | 0.3.1 | MIT OR Apache-2.0 | lumishell.dll |
 | windows-sys | 0.59.0 | MIT OR Apache-2.0 | lumishell.dll |
-| windows-sys | 0.61.2 | MIT OR Apache-2.0 | lumimermaid.dll, lumishell.dll |
+| windows-sys | 0.61.2 | MIT OR Apache-2.0 | lumimermaid.dll, lumishell.dll, lumiripgrep.dll |
 | windows-targets | 0.52.6 | MIT OR Apache-2.0 | lumishell.dll |
 | windows-targets | 0.53.5 | MIT OR Apache-2.0 | lumishell.dll |
 | windows_x86_64_msvc | 0.52.6 | MIT OR Apache-2.0 | lumishell.dll |
@@ -262,6 +275,6 @@ The crates in the DLLs made in Rust (lumimermaid.dll, lumishell.dll). Their text
 | zerotrie | 0.2.5 | Unicode-3.0 | lumimermaid.dll |
 | zerovec | 0.11.8 | Unicode-3.0 | lumimermaid.dll |
 | zlib-rs | 0.6.8 | Zlib | lumimermaid.dll |
-| zmij | 1.0.23 | MIT | lumimermaid.dll |
+| zmij | 1.0.23 | MIT | lumimermaid.dll, lumiripgrep.dll |
 | zune-core | 0.5.3 | MIT OR Apache-2.0 OR Zlib | lumimermaid.dll |
 | zune-jpeg | 0.5.15 | MIT OR Apache-2.0 OR Zlib | lumimermaid.dll |
