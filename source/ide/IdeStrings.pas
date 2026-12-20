@@ -170,6 +170,9 @@ resourcestring
   SPromptLanguageCode = '언어 코드(en, ja, zh-CN ...):';
   SPromptAncestor = '상위 형식';
   SImportLibraries = '등록된 형식 라이브러리';
+  SImportColumnName = '이름';
+  SImportColumnVersion = '버전';
+  SImportColumnFile = '파일';
   SImportAddLibrary = '추가(&A)...';
   SImportFind = '찾기';
   SPromptUnitFolder = '유닛 폴더';
@@ -933,7 +936,7 @@ begin
 end;
 
 const
-  IdeStringItems: array[0..897] of TResStringItem = (
+  IdeStringItems: array[0..900] of TResStringItem = (
     (Res: @SShellCaption; Name: 'SShellCaption'),
     (Res: @SModuleFindNone; Name: 'SModuleFindNone'),
     (Res: @SArrangeComponents; Name: 'SArrangeComponents'),
@@ -1090,6 +1093,9 @@ const
     (Res: @SPromptLanguageCode; Name: 'SPromptLanguageCode'),
     (Res: @SPromptAncestor; Name: 'SPromptAncestor'),
     (Res: @SImportLibraries; Name: 'SImportLibraries'),
+    (Res: @SImportColumnName; Name: 'SImportColumnName'),
+    (Res: @SImportColumnVersion; Name: 'SImportColumnVersion'),
+    (Res: @SImportColumnFile; Name: 'SImportColumnFile'),
     (Res: @SImportAddLibrary; Name: 'SImportAddLibrary'),
     (Res: @SImportFind; Name: 'SImportFind'),
     (Res: @SPromptUnitFolder; Name: 'SPromptUnitFolder'),

@@ -1271,6 +1271,14 @@ begin
       var LBottom := LTop + LRowH;
       var LViewH := ClientHeight - GetHeaderHeight;
 
+      { 주의: <b>아직 자리를 못 잡았으면(높이가 머리글보다 작다) 건드리지 않는다.</b> 만들고 바로 고른 첫 항목이
+        음수 보기 높이로 재어져 「아래에 있다」가 되고, 그만큼 내려 둔 채로 대화상자가 떴다 — 첫 줄이 머리글 밑에
+        반쯤 가려졌다(컴포넌트 가져오기 목록). }
+      if LViewH <= 0 then
+      begin
+        Exit;
+      end;
+
       if LTop < ScrollTop then
       begin
         ScrollTop := LTop;
@@ -1286,7 +1294,7 @@ begin
       var LColCount := GetCellColCount;
       var LCellH := GetCellHeight;
 
-      if (LColCount <= 0) or (LCellH <= 0) then
+      if (LColCount <= 0) or (LCellH <= 0) or (ClientHeight <= 0) then
       begin
         Exit;
       end;

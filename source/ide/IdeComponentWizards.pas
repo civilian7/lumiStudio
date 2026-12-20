@@ -47,6 +47,7 @@ uses
   Vcl.ComboBox,
   Vcl.Buttons,
   Vcl.ListBox,
+  Vcl.ListView,
   LumiProjectFile,
   IdeTypeLibImport,
   IdeShell,
@@ -325,22 +326,32 @@ begin
     AddLabel(Dialog, SRes(@SImportFind));
     var Find := AddEdit(Dialog, '');
     AddLabel(Dialog, SRes(@SImportLibraries));
-    var List := TListBox.Create(Dialog);
+    { name, version and file in columns (Delphi's Import Component list); a header click sorts }
+    var List := TListView.Create(Dialog);
     List.Parent := Dialog;
-    { the list's entries: Libraries' indexes, those Find's text is in (name or file) }
-    var Shown: TArray<Integer> := nil;
+    List.ViewStyle := lvsReport;
+    List.Columns.Add(SRes(@SImportColumnName), 300);
+    List.Columns.Add(SRes(@SImportColumnVersion), 64);
+    List.Columns.Add(SRes(@SImportColumnFile), 640);
+    { a row's Libraries index in its Data: the order changes when a header sorts }
     var Fill := procedure
       begin
-        List.Items.Clear;
-        Shown := nil;
-        var Text := LowerCase(Find.Text.Trim);
-        for var Index := 0 to High(Libraries) do
-          if (Text = '') or LowerCase(Libraries[Index].Name).Contains(Text) or
-            LowerCase(Libraries[Index].Path).Contains(Text) then
-          begin
-            List.Items.Add(Libraries[Index].Name + '  ' + Libraries[Index].Version + '  -  ' + Libraries[Index].Path);
-            Shown := Shown + [Index];
-          end;
+        List.BeginUpdate;
+        try
+          List.Items.Clear;
+          var Text := LowerCase(Find.Text.Trim);
+          for var Index := 0 to High(Libraries) do
+            if (Text = '') or LowerCase(Libraries[Index].Name).Contains(Text) or
+              LowerCase(Libraries[Index].Path).Contains(Text) then
+            begin
+              var Row := List.Items.Add(Libraries[Index].Name);
+              Row.SubItems.Add(Libraries[Index].Version);
+              Row.SubItems.Add(Libraries[Index].Path);
+              Row.Data := TObject(Pointer(NativeInt(Index)));
+            end;
+        finally
+          List.EndUpdate;
+        end;
         if List.Items.Count > 0 then
           List.SelectedIndex := 0;
       end;
@@ -379,10 +390,9 @@ begin
     Shell.ArrangeDialog(Dialog, []);
     if Dialog.ShowModal <> mrOk then
       Exit;
-    var Selected := List.SelectedIndex;
-    if (Selected < 0) or (Selected > High(Shown)) then
+    if List.Selected = nil then
       Exit;
-    var Library_ := Libraries[Shown[Selected]];
+    var Library_ := Libraries[NativeInt(Pointer(List.Selected.Data))];
     var UnitFile: string;
     try
       CoInitialize(nil);
