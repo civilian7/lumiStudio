@@ -265,6 +265,7 @@ type
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure Notification(AComponent: TComponent; Operation: TOperation); override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
+    procedure PaintButtonD2D(ACanvas: TD2DCanvas);
     procedure ThemeChanged; override;
   public
     /// <summary>글자 기준선(위에서 px) — 플랫폼 디자이너가 글자 줄을 맞출 때 쓴다. 캡션은 세로 가운데 한 줄이다.</summary>
@@ -425,6 +426,7 @@ type
     procedure DoClick; override;
     function  GetPressed: Boolean; override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
+    procedure PaintSpeedButtonD2D(ACanvas: TD2DCanvas);
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
@@ -743,6 +745,7 @@ type
     procedure ActionChange(Sender: TObject; CheckDefaults: Boolean); override;
     function  ButtonCaption: string; override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
+    procedure PaintIconButtonD2D(ACanvas: TD2DCanvas);
   public
     constructor Create(AOwner: TComponent); override;
 
@@ -1339,6 +1342,18 @@ begin
 end;
 
 procedure TCustomSpeedButton.DoPaintD2D(ACanvas: TD2DCanvas);
+begin
+  // a flat look keeps its corners square, except where this button's own radius (the property, or a style sheet's
+  // border-radius) asks for round ones
+  var LSquare := SCBeginStyledCorners(ResolvedStyle(ssNormal).Radius);
+  try
+    PaintSpeedButtonD2D(ACanvas);
+  finally
+    SCEndStyledCorners(LSquare);
+  end;
+end;
+
+procedure TCustomSpeedButton.PaintSpeedButtonD2D(ACanvas: TD2DCanvas);
 var
   LBg, LFg: TColor;
   LX: Integer;
@@ -2357,6 +2372,18 @@ begin
 end;
 
 procedure TIconButton.DoPaintD2D(ACanvas: TD2DCanvas);
+begin
+  // a flat look keeps its corners square, except where this button's own radius (the property, or a style sheet's
+  // border-radius) asks for round ones
+  var LSquare := SCBeginStyledCorners(ResolvedStyle(ssNormal).Radius);
+  try
+    PaintIconButtonD2D(ACanvas);
+  finally
+    SCEndStyledCorners(LSquare);
+  end;
+end;
+
+procedure TIconButton.PaintIconButtonD2D(ACanvas: TD2DCanvas);
 var
   LBg, LFg: TColor;
   LTextLeft, LTextTop: Integer;
@@ -4664,6 +4691,18 @@ begin
 end;
 
 procedure TCustomButton.DoPaintD2D(ACanvas: TD2DCanvas);
+begin
+  // a flat look keeps its corners square, except where this button's own radius (the property, or a style sheet's
+  // border-radius) asks for round ones
+  var LSquare := SCBeginStyledCorners(if FRadius >= 0 then FRadius else ResolvedStyle(ssNormal).Radius);
+  try
+    PaintButtonD2D(ACanvas);
+  finally
+    SCEndStyledCorners(LSquare);
+  end;
+end;
+
+procedure TCustomButton.PaintButtonD2D(ACanvas: TD2DCanvas);
 begin
   { 주의: <b>둥근 모서리 <u>바깥</u>을 먼저 부모색으로 지운다.</b>
     이 컨트롤은 윈도우드 + csOpaque 라 VCL 이 배경을 지워 주지 않고, 부모는

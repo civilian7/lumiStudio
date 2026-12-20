@@ -7,6 +7,12 @@
   --sc-radius-lg: 0;
 }
 
+/* Buttons round too (the dialogs' buttons, the speed and icon buttons): a button that sets its own Radius or has a rule
+   of its own below keeps that. */
+Button, SpeedButton, IconButton {
+  border-radius: 6px;
+}
+
 /* Input boxes round: edits and everything built on them (combo box, spin edit, mask edit, search box), the memo, the
    date picker. Only these - a control that does not name a radius keeps the flat look (radius.md 0). To go back to flat
    everywhere, delete this rule (the git tag ide-flat-look is the look before it). */
