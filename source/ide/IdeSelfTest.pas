@@ -1311,37 +1311,42 @@ begin
       way off) - the frame's flicker is the WM_NCACTIVATE guard's }
     Check('menu opens', MenuOpened and not MenuInside and not HasActivePopup,
       'opened=' + BoolToStr(MenuOpened, True) + ' inside=' + BoolToStr(MenuInside, True));
-    { a small dialog inside the IDE window (a dimmed window behind it, no window of its own), Esc cancels it and
-      Enter takes its default button; a large one gets a window of its own (out: dialog.bmp) }
-    var DialogInside := False;
-    Vcl.Base.Forms.Queue(procedure
-      begin
-        DialogInside := Assigned(Vcl.Base.Controls.TWinControl(Shell).ModalScope);
-        Shell.SaveScreenshot(ExtractFilePath(ExpandFileName(ParamStr(1))) + 'dialog.bmp');
-        SendMessage(Shell.Handle, WM_KEYDOWN, VK_ESCAPE, 0);
-      end);
-    var DialogAnswer := 'typed';
-    var Cancelled := not SCInputQuery('Dialog inside', 'A name:', DialogAnswer);
-    var EnterFocus := '';
-    Vcl.Base.Forms.Queue(procedure
-      begin
-        var FocusedNow := Vcl.Base.Controls.TWinControl(Shell).FocusedControl;
-        if Assigned(FocusedNow) then
-          EnterFocus := FocusedNow.ClassName + ' ' + FocusedNow.Name;
-        SendMessage(Shell.Handle, WM_KEYDOWN, VK_RETURN, 0);
-      end);
-    var Accepted := SCInputQuery('Dialog inside', 'A name:', DialogAnswer);
+    { every dialog in a window of its own, small or large (2026-12-20: its size decided nothing); one that asks for it
+      (ModalInside = miInside) inside the IDE window - a dimmed window behind it, Esc cancels it and Enter takes its
+      default button (out: dialog.bmp) }
     var LargeDialog := Shell.ModalDialog('Large', dsLarge);
     var SmallDialog := Shell.ModalDialog('Small', dsSmall);
     var LargeInWindow := not Assigned(LargeDialog.ModalHost);
-    var SmallInside := Assigned(SmallDialog.ModalHost);
+    var SmallInWindow := not Assigned(SmallDialog.ModalHost);
     LargeDialog.Free;
     SmallDialog.Free;
-    Check('small dialog inside the window', DialogInside and Cancelled and Accepted and LargeInWindow and SmallInside and
-      not Assigned(Vcl.Base.Controls.TWinControl(Shell).ModalScope),
-      Format('inside=%s esc=%s enter=%s large in a window=%s small inside=%s', [BoolToStr(DialogInside, True),
-        BoolToStr(Cancelled, True), BoolToStr(Accepted, True), BoolToStr(LargeInWindow, True), BoolToStr(SmallInside, True)]) +
-        ' focus at enter: ' + EnterFocus);
+    var InsideDialog := Shell.ModalDialog('Inside', dsSmall);
+    var DialogInside := False;
+    var Cancelled := False;
+    var Accepted := False;
+    try
+      InsideDialog.ModalInside := miInside;
+      var InsideText := Vcl.Edit.TEdit.Create(InsideDialog);
+      InsideText.Parent := InsideDialog;
+      InsideDialog.ActiveControl := InsideText;
+      Shell.DialogButtons(InsideDialog);
+      Shell.ArrangeDialog(InsideDialog, []);
+      Vcl.Base.Forms.Queue(procedure
+        begin
+          DialogInside := Assigned(Vcl.Base.Controls.TWinControl(Shell).ModalScope);
+          Shell.SaveScreenshot(ExtractFilePath(ExpandFileName(ParamStr(1))) + 'dialog.bmp');
+          SendMessage(Shell.Handle, WM_KEYDOWN, VK_ESCAPE, 0);
+        end);
+      Cancelled := InsideDialog.ShowModal = mrCancel;
+      Vcl.Base.Forms.Queue(procedure begin SendMessage(Shell.Handle, WM_KEYDOWN, VK_RETURN, 0); end);
+      Accepted := InsideDialog.ShowModal = mrOk;
+    finally
+      InsideDialog.Free;
+    end;
+    Check('dialogs in a window, one asked inside the window', LargeInWindow and SmallInWindow and DialogInside and
+      Cancelled and Accepted and not Assigned(Vcl.Base.Controls.TWinControl(Shell).ModalScope),
+      Format('large in a window=%s small in a window=%s inside=%s esc=%s enter=%s', [BoolToStr(LargeInWindow, True),
+        BoolToStr(SmallInWindow, True), BoolToStr(DialogInside, True), BoolToStr(Cancelled, True), BoolToStr(Accepted, True)]));
     { a hint inside the IDE window: on its overlay layer, no window of its own (out: hint.bmp) }
     var HintWindow := THintWindow.Create(nil);
     try

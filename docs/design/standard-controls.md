@@ -138,7 +138,7 @@ SC 클래스는 847개이고, 그중 84개가 델파이 VCL 에 같은 이름이
 | 메뉴(TPopupWindow) | 됨 — 연 쪽 창 안, 폼에 맞춤, 자체 검사 'menu inside the window' |
 | 드롭다운(TPopupControl: 콤보·날짜·색) | 됨 — Opener 의 창 안, 자체 검사 'drop-down inside the window' |
 | 폼 디자이너(자식 창 두 겹 → 탭 페이지의 컨트롤 + 창 없는 폼, 디자이너 메시지 전달, 확대 변환) | 됨 — IDE 에 자식 창 없음 |
-| 대화상자 | 됨 — 사용자 결정: 작은 것(대화상자 테두리, 480×320 이하, SC TDialog 포함)은 창 안 모달(덮개·제목 줄·끌기·×), 큰 것은 별도 창. TForm.ModalInside 로 폼마다 바꿈. Enter·Esc 는 VCL 처럼 폼 → 포커스 컨트롤 → 자식들(CM_DIALOGKEY) |
+| 대화상자 | 됨 — 사용자 결정(2026-12-20, 앞선 결정을 바꿈): 모두 별도 창(델파이처럼). 크기로 갈리던 창 안 모달(480×320 이하)은 같은 종류가 두 모양으로 보여 걷음. 창 안 모달(덮개·제목 줄·끌기·×)은 TForm.ModalInside = miInside 로 청한 폼만. Enter·Esc 는 VCL 처럼 폼 → 포커스 컨트롤 → 자식들(CM_DIALOGKEY) |
 | 메시지 전용 창 걷기(SetTimer(Handle)·PostMessage(Handle) → UI.Timers·Queue) | 남음 |
 | 고DPI(125%·150%)에서 오버레이 자리·크기 | 확인 못 함(이 기계 96 DPI) |
 

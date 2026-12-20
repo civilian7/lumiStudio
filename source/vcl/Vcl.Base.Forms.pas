@@ -13,13 +13,9 @@ uses
   SysUtils, Classes, Types, Generics.Collections, Win32.Foundation, Win32.UI.WindowsAndMessaging, Vcl.Styles, Vcl.Base.Graphics, Vcl.Base.Controls,
   Vcl.Settings, System.Async, Vcl.UiThread;
 
-const
-  { the largest dialog ShowModal shows inside the window by itself (ModalInside = miAuto), in the form's units }
-  SmallDialogWidth = 480;
-  SmallDialogHeight = 320;
-
 type
-  TModalInside = (miAuto, miInside, miWindow);
+  { where ShowModal shows a form: a window of its own (the default, Delphi's), or inside the active window }
+  TModalInside = (miWindow, miInside);
   TTitleBar = class;
   TCaptionButton = class;
 
@@ -138,10 +134,10 @@ type
       (or Close) takes it off. }
     function ShowInside(AHost: TWinControl; ALeft, ATop: Single): Boolean;
     function ShownInside: Boolean;
-    { Where ShowModal shows it: miAuto - a small dialog (BorderStyle bsDialog, at most SmallDialogWidth x
-      SmallDialogHeight) inside the active window, as a web app's or GPUI's (no window of its own: nothing to lose
-      behind other windows, no activation moving), a larger one or another form in a window of its own (a settings
-      dialog the user moves beside the IDE); miInside, miWindow - always that. }
+    { Where ShowModal shows it: miWindow (the default) - a window of its own, every dialog alike (its size decided
+      nothing: a dialog of 480 x 320 or less used to open inside the window, one a little larger in a window - two
+      looks for the same kind of thing, 2026-12-20); miInside - inside the active window, a dimmed window behind it,
+      when there is room (the form asks for it). }
     property ModalInside: TModalInside read FModalInside write FModalInside;
     { the window ShowModal would show it inside (ModalInside, its size, the active window's room), or nil }
     function ModalHost: TWinControl;
@@ -1472,10 +1468,7 @@ end;
 function TForm.ModalHost: TWinControl;
 begin
   Result := nil;
-  if (FHandle <> 0) or (FModalInside = miWindow) then
-    Exit;
-  if (FModalInside = miAuto) and ((FBorderStyle <> bsDialog) or (Width > SmallDialogWidth) or
-    (Height > SmallDialogHeight)) then
+  if (FHandle <> 0) or (FModalInside <> miInside) then
     Exit;
   var Host: TWinControl := FormOfWindow(GetActiveWindow);
   if not Assigned(Host) and Assigned(Application) then

@@ -74,6 +74,16 @@ type
     constructor Create(AOwner: TComponent); override;
   end;
 
+type
+  { draws ShowMessageBox's box: the result the button's IDxxx, or -1 (it cannot: Windows' box then) }
+  TMessageBoxHandler = function(const AText: string; AKind: TMessageKind; AButtons: TMessageButtons;
+    const ACaption: string): Integer;
+
+var
+  { the platform's own box, themed (Vcl.TaskDialog sets it when it is linked); nil: Windows' MessageBoxW - its look
+    and no dark mode, the one box that did not follow the theme }
+  MessageBoxHandler: TMessageBoxHandler = nil;
+
 { a message box; the result is the button's IDxxx (IDCANCEL when closed) }
 function ShowMessageBox(const AText: string; AKind: TMessageKind = mkInformation;
   AButtons: TMessageButtons = [mbnOk]; const ACaption: string = ''): Integer;
@@ -93,6 +103,12 @@ const
 function ShowMessageBox(const AText: string; AKind: TMessageKind; AButtons: TMessageButtons;
   const ACaption: string): Integer;
 begin
+  if Assigned(MessageBoxHandler) then
+  begin
+    Result := MessageBoxHandler(AText, AKind, AButtons, ACaption);
+    if Result >= 0 then
+      Exit;
+  end;
   { MessageBoxW has fixed button sets: the smallest that holds the ones asked }
   var Style: Cardinal :=
     if [mbnAbort, mbnRetry, mbnIgnore] * AButtons = [mbnAbort, mbnRetry, mbnIgnore] then MB_ABORTRETRYIGNORE

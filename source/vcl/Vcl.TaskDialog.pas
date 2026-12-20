@@ -490,6 +490,7 @@ uses
   System.Math,
   System.SysUtils,
   Winapi.Windows,
+  Vcl.Base.Dialogs,
   Vcl.ButtonTypes,
   Vcl.Canvas,
   System.Global,
@@ -1946,8 +1947,62 @@ end;
 
 {$ENDREGION}
 
+{ ShowMessageBox(Vcl.Base.Dialogs — MessageDlg·ShowMessage 도 그리로 간다)의 상자를 이 창으로. 테마·다크 모드를
+  따르지 않던 마지막 창이 Windows 의 MessageBoxW 였다. 결과는 그쪽 약속대로 IDxxx(값이 mrXxx 와 같다).
+  주의: <b>기본 단추는 첫 단추</b>(예·확인) — MessageBoxW 가 그랬고, 부르는 쪽이 그것을 믿고 썼다(「저장할까요?」에
+    Enter 는 저장). 이 창의 「말 없으면 부정 쪽」 규칙을 여기서 적용하면 그 자리들이 말없이 뒤집힌다.
+  주의: 중단·무시 단추와 메인 스레드 밖의 호출은 이 창이 받지 못한다 — -1 로 MessageBoxW 에 돌려준다. }
+function ThemedMessageBox(const AText: string; AKind: TMessageKind; AButtons: TMessageButtons;
+  const ACaption: string): Integer;
+begin
+  Result := -1;
+  if ([mbnAbort, mbnIgnore] * AButtons <> []) or (GetCurrentThreadId <> MainThreadID) or not Assigned(Application) or
+    Application.Terminated then
+    Exit;
+  var LButtons: TTaskDialogButtons := [];
+  if mbnOk in AButtons then
+    Include(LButtons, tdbOK);
+  if mbnYes in AButtons then
+    Include(LButtons, tdbYes);
+  if mbnNo in AButtons then
+    Include(LButtons, tdbNo);
+  if mbnRetry in AButtons then
+    Include(LButtons, tdbRetry);
+  if mbnCancel in AButtons then
+    Include(LButtons, tdbCancel);
+  if LButtons = [] then
+    LButtons := [tdbOK];
+  var LIcon := case AKind of
+    mkInformation: tdiInfo;
+    mkWarning: tdiWarning;
+    mkError: tdiError;
+    mkConfirmation: tdiQuestion;
+    else tdiNone;
+  var LDefault: TTaskDialogButtons := [];
+  if tdbYes in LButtons then
+    LDefault := [tdbYes]
+  else if tdbOK in LButtons then
+    LDefault := [tdbOK]
+  else if tdbRetry in LButtons then
+    LDefault := [tdbRetry];
+  var LResult := TCustomTaskDialog.Show(AText, '', LIcon, LButtons, 0, ACaption, nil, LDefault);
+  Result := case LResult of
+    mrOk: IDOK;
+    mrYes: IDYES;
+    mrNo: IDNO;
+    mrRetry: IDRETRY;
+    mrCancel: IDCANCEL;
+    { closed (x, Esc): a box with only OK answers OK, as Windows' }
+    else if LButtons = [tdbOK] then IDOK else IDCANCEL;
+end;
+
 initialization
   { 폼 파일에서 클래스 이름으로 찾도록(GetClass) 등록한다 - Vcl.Labels 의 주석 참고. }
   RegisterClasses([TTaskDialog]);
+  MessageBoxHandler := ThemedMessageBox;
+
+finalization
+  if @MessageBoxHandler = @ThemedMessageBox then
+    MessageBoxHandler := nil;
 
 end.

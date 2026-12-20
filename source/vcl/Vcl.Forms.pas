@@ -3471,11 +3471,9 @@ end;
 
 function TDialog.ShowModal: Integer;
 begin
-  { 작은 대화상자는 지금 활성 창 <b>안에</b> 띄운다(플랫폼 규칙: Vcl.Base.Forms.TForm.ModalHost — 대화상자이고
-    SmallDialogWidth×SmallDialogHeight 이하). 그때는 제 창이 없으니 주인 창·배율·가운데 맞추기(아래)를 하지
-    않는다 — 그것들은 창을 먼저 만들어 버린다. 이 클래스는 언제나 대화상자라 테두리 값과 상관없이 대화상자로 본다. }
-  if ModalInside = miAuto then
-    BorderStyle := bsDialog;
+  { ModalInside = miInside 로 청한 대화상자만 지금 활성 창 <b>안에</b> 띄운다(Vcl.Base.Forms.TForm.ModalHost —
+    기본은 제 창). 그때는 제 창이 없으니 주인 창·배율·가운데 맞추기(아래)를 하지 않는다 — 그것들은 창을 먼저
+    만들어 버린다. }
   if Assigned(ModalHost) then
   begin
     ReleaseCapture;

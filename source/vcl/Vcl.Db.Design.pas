@@ -319,7 +319,6 @@ begin
   Height := ScaleValue(460);
   BorderStyle := bsDialog;
   Position := poScreenCenter;
-  ModalInside := miWindow;
 
   FList := TListView.Create(Self);
   FList.Parent := Self;
@@ -470,7 +469,6 @@ begin
   Height := ScaleValue(520);
   BorderStyle := bsDialog;
   Position := poScreenCenter;
-  ModalInside := miWindow;
 
   var TemplateLabel := TLabel.Create(Self);
   TemplateLabel.Parent := Self;

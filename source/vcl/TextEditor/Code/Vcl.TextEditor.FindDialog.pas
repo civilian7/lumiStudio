@@ -136,6 +136,7 @@ implementation
 {$REGION 'uses'}
 uses
   System.SysUtils,
+  System.Math,
   System.UITypes,
   Winapi.Windows,   { MulDiv — 96DPI 논리값을 지금 배율로 }
   Vcl.Themes,
@@ -200,99 +201,8 @@ begin
   var LGap := ScaleValue(GAP);
   var LRow := ScaleValue(ROW_H);
   var LLabelW := ScaleValue(LABEL_W);
-  var LRight := ContentPanel.ClientWidth;
 
-  var LY := 0;
-
-  { ── 찾을 말 ── }
-  var LLabel := TLabel.Create(Self);
-  LLabel.Parent := ContentPanel;
-  LLabel.SetBounds(0, LY + ScaleValue(4), LLabelW, LRow);
-  LLabel.Caption := SRes(@STextEditorFindDialogLabelCaption);
-
-  FEditFind := TEdit.Create(Self);
-  FEditFind.Parent := ContentPanel;
-  FEditFind.SetBounds(LLabelW, LY, LRight - LLabelW, LRow);
-  FEditFind.TextHint := SRes(@STextEditorFindDialogEditFindTextHint);
-
-  Inc(LY, LRow + LGap);
-
-  { ── 바꿀 말 ── }
-  FLblReplace := TLabel.Create(Self);
-  FLblReplace.Parent := ContentPanel;
-  FLblReplace.SetBounds(0, LY + ScaleValue(4), LLabelW, LRow);
-  FLblReplace.Caption := SRes(@STextEditorFindDialogLblReplaceCaption);
-
-  FEditReplace := TEdit.Create(Self);
-  FEditReplace.Parent := ContentPanel;
-  FEditReplace.SetBounds(LLabelW, LY, LRight - LLabelW, LRow);
-
-  { 주의: 찾기 전용이면 <b>감추고 자리도 거둔다</b> — 보이지 않는 빈 줄이 남으면 창이 이유 없이 크다. }
-  FLblReplace.Visible := FMode = sfmReplace;
-  FEditReplace.Visible := FMode = sfmReplace;
-
-  if FMode = sfmReplace then
-  begin
-    Inc(LY, LRow + LGap);
-  end;
-
-  { ── 옵션 두 줄 ── }
-  var LHalf := (LRight - LGap) div 2;
-
-  FChkCase := TCheckBox.Create(Self);
-  FChkCase.Parent := ContentPanel;
-  FChkCase.SetBounds(0, LY, LHalf, LRow);
-  FChkCase.Caption := SRes(@STextEditorFindDialogChkCaseCaption);
-
-  FChkWholeWords := TCheckBox.Create(Self);
-  FChkWholeWords.Parent := ContentPanel;
-  FChkWholeWords.SetBounds(LHalf + LGap, LY, LHalf, LRow);
-  FChkWholeWords.Caption := SRes(@STextEditorFindDialogChkWholeWordsCaption);
-
-  Inc(LY, LRow);
-
-  FChkWrap := TCheckBox.Create(Self);
-  FChkWrap.Parent := ContentPanel;
-  FChkWrap.SetBounds(0, LY, LHalf, LRow);
-  FChkWrap.Caption := SRes(@STextEditorFindDialogChkWrapCaption);
-
-  FChkSelection := TCheckBox.Create(Self);
-  FChkSelection.Parent := ContentPanel;
-  FChkSelection.SetBounds(LHalf + LGap, LY, LHalf, LRow);
-  FChkSelection.Caption := SRes(@STextEditorFindDialogChkSelectionCaption);
-
-  Inc(LY, LRow + LGap);
-
-  { ── 찾는 방식 ── }
-  var LLabel2 := TLabel.Create(Self);
-  LLabel2.Parent := ContentPanel;
-  LLabel2.SetBounds(0, LY + ScaleValue(4), LLabelW, LRow);
-  LLabel2.Caption := SRes(@STextEditorFindDialogLabel2Caption);
-
-  FCmbEngine := TComboBox.Create(Self);
-  FCmbEngine.Parent := ContentPanel;
-  FCmbEngine.SetBounds(LLabelW, LY, LHalf, LRow);
-  FCmbEngine.Style := cbsDropDownList;
-  FCmbEngine.Items.Add(SRes(@STextEditorFindDialogModePlainText));
-  FCmbEngine.Items.Add(SRes(@STextEditorFindDialogModeUnescape));
-  FCmbEngine.Items.Add(SRes(@STextEditorFindDialogModeRegex));
-  FCmbEngine.Items.Add(SRes(@STextEditorFindDialogModeWildcard));
-  FCmbEngine.ItemIndex := 0;
-
-  Inc(LY, LRow + LGap);
-
-  { ── 상태 한 줄 ── }
-  FLblStatus := TLabel.Create(Self);
-  FLblStatus.Parent := ContentPanel;
-  FLblStatus.SetBounds(0, LY, LRight, LRow);
-  FLblStatus.AutoSize := False;
-  FLblStatus.Caption := '';
-
-  Inc(LY, LRow);
-
-  ContentPanel.Height := LY;
-
-  { ── 단추 ──
+  { ── 단추 ── 먼저 만든다: 단추 줄이 들어갈 폭이 창 폭을 정한다.
     주의: <b>푸터를 쓰되 기본 단추는 「닫기」 하나다.</b> 찾기 창의 단추는 <b>창을 닫지 않는</b>
       것들이라(다음·바꾸기) <c>dbOK</c> 의 자리가 아니다 — 그것들은 왼쪽 보조 단추로 간다. }
   var LFooter := TDialogFooter.Create(Self, [dbClose]);
@@ -306,6 +216,120 @@ begin
     FBtnReplace := LFooter.AddLeftButton(SRes(@STextEditorFindDialogBtnReplace), ReplaceClick);
     FBtnReplaceAll := LFooter.AddLeftButton(SRes(@STextEditorFindDialogBtnReplaceAll), ReplaceAllClick);
   end;
+
+  { 주의: <b>단추가 다 들어가는 폭</b>. 푸터는 한 줄의 단추를 모두 같은 폭(가장 넓은 글자)으로 세우고, 넘치면 폭을 줄여
+    글자를 자른다 — 바꾸기 창의 여섯 단추가 420 에 들어가지 않아 겹치고 「닫기」가 창 밖으로 나갔다. }
+  var LButtonW := ScaleValue(88);
+  var LButtonCount := 0;
+  for var I := 0 to LFooter.ControlCount - 1 do
+  begin
+    if (LFooter.Controls[I] is TButton) and LFooter.Controls[I].Visible then
+    begin
+      Inc(LButtonCount);
+      LButtonW := Max(LButtonW, TButton(LFooter.Controls[I]).PreferredWidth);
+    end;
+  end;
+  var LPad := ScaleValue(ContentPadding);
+  Width := Max(ScaleValue(DLG_W), LButtonCount * LButtonW + (LButtonCount - 1) * ScaleValue(10) +
+    2 * (LPad + ContentPanel.Margins.Left) + (Width - ClientWidth));
+
+  { 주의: <b>본문은 패널의 안쪽 여백 안에</b>. 좌표로 놓는 컨트롤에는 패널의 Padding 이 닿지 않는다 — 0 에 놓으면
+    라벨이 테두리에 붙고 칸이 창 끝까지 나가며, 푸터가 「본문이 시작하는 자리」로 칸의 왼쪽 끝(라벨 뒤)을 재어
+    단추 줄이 그만큼 안으로 밀렸다. }
+  var LLeft := LPad;
+  var LRight := ContentPanel.ClientWidth - LPad;
+  var LWide := LRight - LLeft;
+  var LY := LPad;
+
+  { ── 찾을 말 ── }
+  var LLabel := TLabel.Create(Self);
+  LLabel.Parent := ContentPanel;
+  LLabel.SetBounds(LLeft, LY + ScaleValue(4), LLabelW, LRow);
+  LLabel.Caption := SRes(@STextEditorFindDialogLabelCaption);
+
+  FEditFind := TEdit.Create(Self);
+  FEditFind.Parent := ContentPanel;
+  FEditFind.SetBounds(LLeft + LLabelW, LY, LWide - LLabelW, LRow);
+  FEditFind.TextHint := SRes(@STextEditorFindDialogEditFindTextHint);
+
+  Inc(LY, LRow + LGap);
+
+  { ── 바꿀 말 ── }
+  FLblReplace := TLabel.Create(Self);
+  FLblReplace.Parent := ContentPanel;
+  FLblReplace.SetBounds(LLeft, LY + ScaleValue(4), LLabelW, LRow);
+  FLblReplace.Caption := SRes(@STextEditorFindDialogLblReplaceCaption);
+
+  FEditReplace := TEdit.Create(Self);
+  FEditReplace.Parent := ContentPanel;
+  FEditReplace.SetBounds(LLeft + LLabelW, LY, LWide - LLabelW, LRow);
+
+  { 주의: 찾기 전용이면 <b>감추고 자리도 거둔다</b> — 보이지 않는 빈 줄이 남으면 창이 이유 없이 크다. }
+  FLblReplace.Visible := FMode = sfmReplace;
+  FEditReplace.Visible := FMode = sfmReplace;
+
+  if FMode = sfmReplace then
+  begin
+    Inc(LY, LRow + LGap);
+  end;
+
+  { ── 옵션 두 줄 ── }
+  var LHalf := (LWide - LGap) div 2;
+
+  FChkCase := TCheckBox.Create(Self);
+  FChkCase.Parent := ContentPanel;
+  FChkCase.SetBounds(LLeft, LY, LHalf, LRow);
+  FChkCase.Caption := SRes(@STextEditorFindDialogChkCaseCaption);
+
+  FChkWholeWords := TCheckBox.Create(Self);
+  FChkWholeWords.Parent := ContentPanel;
+  FChkWholeWords.SetBounds(LLeft + LHalf + LGap, LY, LHalf, LRow);
+  FChkWholeWords.Caption := SRes(@STextEditorFindDialogChkWholeWordsCaption);
+
+  Inc(LY, LRow);
+
+  FChkWrap := TCheckBox.Create(Self);
+  FChkWrap.Parent := ContentPanel;
+  FChkWrap.SetBounds(LLeft, LY, LHalf, LRow);
+  FChkWrap.Caption := SRes(@STextEditorFindDialogChkWrapCaption);
+
+  FChkSelection := TCheckBox.Create(Self);
+  FChkSelection.Parent := ContentPanel;
+  FChkSelection.SetBounds(LLeft + LHalf + LGap, LY, LHalf, LRow);
+  FChkSelection.Caption := SRes(@STextEditorFindDialogChkSelectionCaption);
+
+  Inc(LY, LRow + LGap);
+
+  { ── 찾는 방식 ── }
+  var LLabel2 := TLabel.Create(Self);
+  LLabel2.Parent := ContentPanel;
+  LLabel2.SetBounds(LLeft, LY + ScaleValue(4), LLabelW, LRow);
+  LLabel2.Caption := SRes(@STextEditorFindDialogLabel2Caption);
+
+  FCmbEngine := TComboBox.Create(Self);
+  FCmbEngine.Parent := ContentPanel;
+  FCmbEngine.SetBounds(LLeft + LLabelW, LY, LHalf, LRow);
+  FCmbEngine.Style := cbsDropDownList;
+  FCmbEngine.Items.Add(SRes(@STextEditorFindDialogModePlainText));
+  FCmbEngine.Items.Add(SRes(@STextEditorFindDialogModeUnescape));
+  FCmbEngine.Items.Add(SRes(@STextEditorFindDialogModeRegex));
+  FCmbEngine.Items.Add(SRes(@STextEditorFindDialogModeWildcard));
+  FCmbEngine.ItemIndex := 0;
+
+  Inc(LY, LRow + LGap);
+
+  { ── 상태 한 줄 ── }
+  FLblStatus := TLabel.Create(Self);
+  FLblStatus.Parent := ContentPanel;
+  FLblStatus.SetBounds(LLeft, LY, LWide, LRow);
+  FLblStatus.AutoSize := False;
+  FLblStatus.Caption := '';
+
+  Inc(LY, LRow);
+
+  { 주의: <b>창 높이를 본문에 맞춘다</b> — 본문 판은 alClient 라 제 높이를 정하지 못한다. 그대로 두면 창이 처음
+    크기대로 남아 옵션 아래가 비었다. }
+  ClientHeight := LY + LPad + LFooter.Height + ContentPanel.Margins.Bottom;
 
   PushToControls;
 end;

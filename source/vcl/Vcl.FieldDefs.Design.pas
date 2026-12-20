@@ -127,7 +127,6 @@ begin
   Height := ScaleValue(560);
   BorderStyle := bsDialog;
   Position := poScreenCenter;
-  ModalInside := miWindow;
 
   { the working copy: the definitions as they are }
   for var I := 0 to FDataSet.FieldDefs.Count - 1 do

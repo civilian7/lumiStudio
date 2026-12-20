@@ -909,7 +909,6 @@ begin
   Height := ScaleValue(396);
   BorderStyle := bsDialog;
   Position := poScreenCenter;
-  ModalInside := miWindow;
 
   var Pages := TPageControl.Create(Self);
   Pages.Parent := Self;
