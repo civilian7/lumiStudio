@@ -6,6 +6,8 @@ unit of no required package: read from the names bin's .fpl exports). When the c
 package file or the list, it needs, in this order after the newest of those changes:
   bin\\<package>.fpl and bin\\lumiStudio.exe built (build-tools.ps1, build-studio.ps1 -Packages),
   then the self-test run (bin\\lumiStudio.exe out\\pkgrun\\screen.bmp) with nothing failing.
+A commit that changes only the run-time library's packages (BUILD_ONLY: nothing of the screen is in them, their
+own tests are the RTL's) needs them and the IDE built, not the self-test.
 
   git config core.hooksPath tools/githooks      (once per clone)
 """
@@ -20,6 +22,7 @@ BIN = ROOT / 'bin'
 RESULT = ROOT / 'out' / 'pkgrun' / 'screen.bmp.txt'
 CORE_LIST = ROOT / 'source' / 'ide' / 'IdeCorePackages.inc'
 UNIT_TABLES = ('INIT$_$', 'FINALIZE$_$', 'THREADVARLIST$_$', 'RESSTRLIST$_$')
+BUILD_ONLY = {'rtlwin', 'rtl'}
 UNIT_NAME = re.compile(r'^[A-Z_][A-Z0-9_]*(\.[A-Z_][A-Z0-9_]*)*$')
 
 
@@ -117,7 +120,9 @@ def main():
             problems.append(f'{target.relative_to(ROOT)} is older than the change: build-tools.ps1, then '
                             'build-studio.ps1 -Packages')
     stamp = max((target.stat().st_mtime for target in built if target.exists()), default=0)
-    if not RESULT.exists() or RESULT.stat().st_mtime < max(newest, stamp):
+    if all(package in BUILD_ONLY for _, package in changed):
+        pass
+    elif not RESULT.exists() or RESULT.stat().st_mtime < max(newest, stamp):
         problems.append('no self-test since the build: bin\\lumiStudio.exe out\\pkgrun\\screen.bmp')
     else:
         lines = RESULT.read_text(encoding='utf-8', errors='replace').splitlines()
