@@ -37,6 +37,9 @@ function WritePackageAbi(const AFpl: string; const AAbi: TPackageAbi): Boolean;
 { the packages AFpl was built against, each compared with the one in ADirs (the first found): '' when they all
   match, or when AFpl has no stamp; otherwise what does not ("vcl" or "vcl (not found)"), ', ' between them }
 function MismatchedPackages(const AFpl: string; const ADirs: array of string): string;
+{ the units the unit of the ppu APpu uses, its interface's and its implementation's (what the compiler saw, after
+  conditional compilation, with the units a used unit passes on); nil when it cannot be read }
+function PpuUsedUnits(const APpu: string): TArray<string>;
 
 implementation
 
@@ -209,6 +212,69 @@ begin
       Problem := Abi.Names[Index];
     if Problem <> '' then
       Result := Result + (if Result <> '' then ', ' else '') + Problem;
+  end;
+end;
+
+{ the ppu (MoonCompiler's entfile.pas, ppu.pas, fppu.pas): a 40-byte header, then entries - a size (4 bytes), an id
+  (1: main, 2: sub) and a number (1 byte), the body. A main entry numbered ibloadunit (3) lists used units: each a
+  short string and three checksums (12 bytes); there is one for the interface and one for the implementation. The
+  symbol tables' entries (between ibstartdefs/ibenddefs, ibstartsyms/ibendsyms) are numbered on their own. }
+function PpuUsedUnits(const APpu: string): TArray<string>;
+const
+  HeaderSize = 40;
+  MainEntry = 1;
+  LoadUnit = 3;
+  StartDefs = 248;
+  EndDefs = 249;
+  StartSyms = 250;
+  EndSyms = 251;
+  EndOfFile = 255;
+begin
+  Result := nil;
+  if not FileExists(APpu) then
+    Exit;
+  var Data: TBytes;
+  var Stream := TFileStream.Create(APpu, fmOpenRead or fmShareDenyWrite);
+  try
+    SetLength(Data, Stream.Size);
+    if (Length(Data) < HeaderSize) or (Stream.Read(Data[0], Length(Data)) <> Length(Data)) then
+      Exit;
+  finally
+    Stream.Free;
+  end;
+
+  var Position := HeaderSize;
+  var Depth := 0;
+  while Position + 6 <= Length(Data) do
+  begin
+    var Size := PInteger(@Data[Position])^;
+    var Kind := Data[Position + 4];
+    var Number := Data[Position + 5];
+    var Body := Position + 6;
+    Position := Body + Size;
+    if (Size < 0) or (Position > Length(Data)) then
+      Exit(nil);
+    if Kind <> MainEntry then
+      Continue;
+    case Number of
+      StartDefs, StartSyms:
+        Inc(Depth);
+      EndDefs, EndSyms:
+        Dec(Depth);
+      EndOfFile:
+        Break;
+      LoadUnit:
+        if Depth = 0 then
+        begin
+          var Cursor := Body;
+          while Cursor < Position do
+          begin
+            var NameLength := Data[Cursor];
+            Result := Result + [TEncoding.ANSI.GetString(Data, Cursor + 1, NameLength)];
+            Inc(Cursor, 1 + NameLength + 12);
+          end;
+        end;
+    end;
   end;
 end;
 

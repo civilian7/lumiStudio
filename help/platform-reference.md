@@ -211,6 +211,13 @@ refuse to start it (0xC0000139).
 `lumi lib` also checks that no unit is in two of the platform's packages
 (`LUMI0021`): a package that uses a unit of a package it does not require gets
 a copy of it, and a process loading both would have two.
+It checks as well that the `rtl` package's units do not use the system's API
+(`LUMI0022`): of `rtlwin`, below it, they see only `System`, `objpas` and the
+shared types, not `Win32.*`, `Winapi.*` or `System.Internal.WinRtl`, so `rtl`
+can stay the same source on another system. The units that still do are listed
+in `source\rtl\rtl-os-users.txt`; the list only shrinks, and a unit on it that
+no longer uses the API is an error too. What a unit uses is read from its ppu,
+after conditional compilation.
 
 ## Uses clauses
 

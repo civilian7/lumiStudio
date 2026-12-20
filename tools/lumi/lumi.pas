@@ -1552,6 +1552,92 @@ begin
   end;
 end;
 
+{ the rtl package is the same source on every system (docs\design\rtl-layering.md): of rtlwin, below it, its units
+  use only the base - System and the types shared with the system's API -, not the system's API (Win32.*, Winapi.*,
+  System.Internal.WinRtl). The units that still do are listed in source\rtl\rtl-os-users.txt, until each goes
+  through an abstraction; the list only shrinks: a unit not in it that uses the API, and a unit in it that no
+  longer does, are errors. What a unit uses comes from its ppu (after conditional compilation). }
+function CheckRtlLayer: Boolean;
+
+  { where lumi lib puts a platform unit's ppu, spelled as on disk (a package exports its units' names in capitals) }
+  function FindPpu(const AUnitName: string): string;
+  begin
+    Result := '';
+    for var Dir in [LibDir, LibDir + 'rtl\', LibDir + 'base\'] do
+    begin
+      var Found: TSearchRec;
+      if FindFirst(Dir + AUnitName + '.ppu', faAnyFile, Found) = 0 then
+      begin
+        Result := Dir + Found.Name;
+        FindClose(Found);
+        Exit;
+      end;
+    end;
+  end;
+
+const
+  { System, the mode unit every unit uses, the leak report and the types shared with the system's API }
+  BaseUnits: array[0..3] of string = ('System', 'objpas', 'System.Internal.LeakTrack', 'System.Internal.SharedTypes');
+begin
+  Result := True;
+  var ListFile := PlatformDir + 'source\rtl\rtl-os-users.txt';
+  var Allowed := autofree TStringList.Create;
+  Allowed.CaseSensitive := False;
+  var Lines := autofree TStringList.Create;
+  if FileExists(ListFile) then
+    Lines.LoadFromFile(ListFile, TEncoding.UTF8);
+  for var Line in Lines do
+    if (Trim(Line) <> '') and not Trim(Line).StartsWith('#') then
+      Allowed.Add(Trim(Line));
+
+  var SystemUnits := autofree PackageUnitNames(RedistDir + FplName('rtlwin'));
+  SystemUnits.CaseSensitive := False;
+  for var UnitName in BaseUnits do
+  begin
+    var Index := SystemUnits.IndexOf(UnitName);
+    if Index >= 0 then
+      SystemUnits.Delete(Index);
+  end;
+  SystemUnits.Sorted := True;
+
+  var Units := autofree PackageUnitNames(RedistDir + FplName('rtl'));
+  Units.CaseSensitive := False;
+  for var ExportedName in Units do
+  begin
+    var Ppu := FindPpu(ExportedName);
+    if Ppu = '' then
+    begin
+      AddDiag(ListFile, 0, 0, 'error', 'LUMI0022', Format('the rtl unit %s has no ppu to check', [ExportedName]));
+      Result := False;
+      Continue;
+    end;
+    var UnitName := ChangeFileExt(ExtractFileName(Ppu), '');
+    var Used := '';
+    for var UsedUnit in PpuUsedUnits(Ppu) do
+      if SystemUnits.IndexOf(UsedUnit) >= 0 then
+        Used := Used + (if Used <> '' then ', ' else '') + UsedUnit;
+    var Listed := Allowed.IndexOf(UnitName) >= 0;
+    if (Used <> '') and not Listed then
+    begin
+      AddDiag(ListFile, 0, 0, 'error', 'LUMI0022', Format('the rtl unit %s uses the system''s API (%s): rtl is the ' +
+        'same on every system; go through an abstraction, or move the unit to a system''s package', [UnitName, Used]));
+      Result := False;
+    end
+    else if (Used = '') and Listed then
+    begin
+      AddDiag(ListFile, 0, 0, 'error', 'LUMI0022',
+        Format('the rtl unit %s no longer uses the system''s API: take it off the list', [UnitName]));
+      Result := False;
+    end;
+  end;
+  for var UnitName in Allowed do
+    if Units.IndexOf(UnitName) < 0 then
+    begin
+      AddDiag(ListFile, 0, 0, 'error', 'LUMI0022', Format('%s is not an rtl unit: take it off the list', [UnitName]));
+      Result := False;
+    end;
+end;
+
 { the platform's packages stamped with their binary interface (LumiAbi): each one's from its units' ppus, then
   each one's with the ones of the packages it requires }
 function StampPlatformPackages(const APackages: array of string): Boolean;
@@ -2043,6 +2129,8 @@ begin
     if not CheckPackageImports(RedistDir + FplName(P), RedistDir) then
       Result := False;
   if not CheckDuplicateUnits(All) then
+    Result := False;
+  if not CheckRtlLayer then
     Result := False;
   { bin is what programs run on while they are developed (lumi, lumiStudio and lumidbg put it first on the
     path of what they start): the packages with their debug information, and the native libraries }
