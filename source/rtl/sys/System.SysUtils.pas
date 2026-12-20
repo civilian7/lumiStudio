@@ -12781,17 +12781,22 @@ begin
     begin
       While (I>0) and (S[I]<>' ') do
         Dec(I);
-      If I>0 then
+      If I=0 then
+        Exit(TryStrToTime(s,Value,Formatsettings));
+      { the date ends at a space before the time; the time can start with its AM/PM ("2025-03-01 오후 2:05:00",
+        Korean Windows: "tt h:mm:ss"), so a space further left is tried when the date does not read }
+      While I>0 do
         begin
-          if not TryStrToDate(Copy(S,1,I-1),dtdate,Formatsettings) then
-            exit;
-          if not TryStrToTime(Copy(S,i+1, Length(S)-i),dttime,Formatsettings) then
-            exit;
-          Value:=ComposeDateTime(dtdate,dttime);
-          result:=true;
-        end
-      else
-         result:=TryStrToTime(s,Value,Formatsettings);
+          if TryStrToDate(Copy(S,1,I-1),dtdate,Formatsettings) and
+             TryStrToTime(Copy(S,I+1,Length(S)-I),dttime,Formatsettings) then
+            begin
+              Value:=ComposeDateTime(dtdate,dttime);
+              Exit(True);
+            end;
+          Dec(I);
+          While (I>0) and (S[I]<>' ') do
+            Dec(I);
+        end;
     end
   else
     result:=TryStrToDate(s,Value,Formatsettings);
@@ -18806,11 +18811,20 @@ begin
         HF:='hh';
       ShortTimeFormat := HF+':nn';
       LongTimeFormat := HF + ':nn:ss';
-      { 12-hour system support }
+      { 12-hour clock: AMPM where the locale puts its marker (LOCALE_ITIMEMARKPOSN, 1 before the time:
+        Korean "오후 2:05:00"), as Delphi; always after made Korean times read "2:05:00 오후" }
       if GetLocaleInt(LID, LOCALE_ITIME, 1) = 0 then
       begin
-        LongTimeFormat := LongTimeFormat + ' AMPM';
-        ShortTimeFormat := ShortTimeFormat + ' AMPM';
+        if GetLocaleInt(LID, $1005 { LOCALE_ITIMEMARKPOSN }, 0) = 1 then
+        begin
+          LongTimeFormat := 'AMPM ' + LongTimeFormat;
+          ShortTimeFormat := 'AMPM ' + ShortTimeFormat;
+        end
+        else
+        begin
+          LongTimeFormat := LongTimeFormat + ' AMPM';
+          ShortTimeFormat := ShortTimeFormat + ' AMPM';
+        end;
       end;
 
       { Currency stuff }

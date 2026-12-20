@@ -138,8 +138,6 @@ contains
   Vcl.VolumeControl,
   Vcl.WaveProgressBar,
   Vcl.WinXCtrls,
-  Winapi.Imm,
-  Winapi.ShlObj,
-  Winapi.WinSpool;
+  Winapi.ShlObj;
 
 end.

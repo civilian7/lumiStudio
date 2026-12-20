@@ -68,7 +68,6 @@ contains
   Vcl.ShellLogin.Caption,
   Vcl.TableSizePicker,
   Vcl.Tabs,
-  Vcl.Workbench,
-  Winapi.DwmApi;
+  Vcl.Workbench;
 
 end.

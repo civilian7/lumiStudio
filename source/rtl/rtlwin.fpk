@@ -18,6 +18,37 @@ contains
   System.Internal.SharedTypes,
   {$I win32\win32.inc},
   System.Internal.WinRtl,
-  Winapi.Windows;
+  Winapi.Windows,
+  { Delphi's Winapi.* names over the Win32.* bindings: here, not in the package of the first user (they
+    use only Win32.*; Winapi.ActiveX, Winapi.ShlObj over it and Winapi.Security.Credentials use rtl units and stay above) }
+  Winapi.AccCtrl,
+  Winapi.AclAPI,
+  Winapi.CommCtrl,
+  Winapi.CommDlg,
+  Winapi.CommonTypes,
+  Winapi.D2D1,
+  Winapi.D3DCommon,
+  Winapi.DXGI,
+  Winapi.DataRT,
+  Winapi.DwmApi,
+  Winapi.DxgiFormat,
+  Winapi.DxgiType,
+  Winapi.Imm,
+  Winapi.IpHlpApi,
+  Winapi.IpRtrMib,
+  Winapi.IpTypes,
+  Winapi.MMSystem,
+  Winapi.Messages,
+  Winapi.MultiMon,
+  Winapi.PsAPI,
+  Winapi.ShellAPI,
+  Winapi.TlHelp32,
+  Winapi.UI.Notifications,
+  Winapi.UxTheme,
+  Winapi.WinRT,
+  Winapi.WinSpool,
+  Winapi.WinSvc,
+  Winapi.Wincodec,
+  Winapi.Winsock2;
 
 end.

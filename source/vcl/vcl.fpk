@@ -72,11 +72,6 @@ contains
   Vcl.UIAutomation,
   Vcl.UITypes,
   Vcl.Wic,
-  Winapi.ActiveX,
-  Winapi.D2D1,
-  Winapi.DXGI,
-  Winapi.DxgiFormat,
-  Winapi.Messages,
-  Winapi.Wincodec;
+  Winapi.ActiveX;
 
 end.

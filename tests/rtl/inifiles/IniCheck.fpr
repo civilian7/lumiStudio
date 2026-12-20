@@ -1,0 +1,90 @@
+program IniCheck;
+
+{ System.IniFiles and the locale's date and time formats: an INI file in UTF-8 keeps any character and
+  reads back without naming its encoding; Korean Windows puts AM/PM before the time ("오후 2:05:00"),
+  and such a date time reads back. One line a check, "ok <name>" or "FAIL <name>: <why>"; the exit code
+  is 1 when one failed.
+
+  Built from the library (lib\win64): run "lumi build" in this folder. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  System.SysUtils,
+  System.Classes,
+  System.DateUtils,
+  System.IOUtils,
+  System.IniFiles;
+{$ENDREGION}
+
+var
+  Failed: Integer;
+  Passed: Integer;
+
+procedure Check(const AName: string; ACondition: Boolean; const ADetail: string = '');
+begin
+  if ACondition then
+  begin
+    Inc(Passed);
+    Writeln('ok ', AName);
+  end
+  else
+  begin
+    Inc(Failed);
+    Writeln('FAIL ', AName, ': ', ADetail);
+  end;
+end;
+
+procedure CheckUtf8File;
+begin
+  var Path := TPath.Combine(TPath.GetTempPath, 'lumi-inicheck-' + TGUID.NewGuid.ToString + '.ini');
+  try
+    var Ini := TIniFile.Create(Path, TEncoding.UTF8);
+    try
+      Ini.WriteString('s', 'name', '한글 😀 丙');
+      Ini.WriteFloat('s', 'ratio', 1.5);
+    finally
+      Ini.Free;
+    end;
+    var Bytes := TFile.ReadAllBytes(Path);
+    Check('UTF-8 file starts with a BOM', (Length(Bytes) > 3) and (Bytes[0] = $EF) and (Bytes[1] = $BB) and (Bytes[2] = $BF));
+    Ini := TIniFile.Create(Path);
+    try
+      Check('UTF-8 file reads back without naming the encoding', Ini.ReadString('s', 'name', '?') = '한글 😀 丙',
+        Ini.ReadString('s', 'name', '?'));
+      Check('float reads back', Ini.ReadFloat('s', 'ratio', 0) = 1.5);
+    finally
+      Ini.Free;
+    end;
+  finally
+    DeleteFile(Path);
+  end;
+end;
+
+procedure CheckKoreanTimeFormat;
+begin
+  var Korean: TFormatSettings;
+  GetLocaleFormatSettings($0412, Korean);
+  Check('Korean time format has AM/PM first', Korean.LongTimeFormat.StartsWith('AMPM '), Korean.LongTimeFormat);
+  var Moment := EncodeDate(2025, 3, 1) + EncodeTime(14, 5, 0, 0);
+  var Text := DateTimeToStr(Moment, Korean);
+  Check('Korean date time written', Text.Contains(Korean.TimePMString + ' 2:05:00'), Text);
+  var Back: TDateTime;
+  Check('Korean date time reads back', TryStrToDateTime(Text, Back, Korean) and SameDateTime(Back, Moment), Text);
+  Check('AM/PM after the time still reads', TryStrToDateTime('2025-03-01 2:05:00 ' + Korean.TimePMString, Back, Korean)
+    and SameDateTime(Back, Moment));
+  var English: TFormatSettings;
+  GetLocaleFormatSettings($0409, English);
+  Check('English time format has AM/PM last', English.LongTimeFormat.EndsWith(' AMPM'), English.LongTimeFormat);
+  Text := DateTimeToStr(Moment, English);
+  Check('English date time reads back', TryStrToDateTime(Text, Back, English) and SameDateTime(Back, Moment), Text);
+end;
+
+begin
+  CheckUtf8File;
+  CheckKoreanTimeFormat;
+  Writeln(Passed, ' passed, ', Failed, ' failed');
+  if Failed > 0 then
+    ExitCode := 1;
+end.

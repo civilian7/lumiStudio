@@ -1433,55 +1433,84 @@ begin
   Result := Length(Missing) = 0;
 end;
 
+{ the names in a package source's clause (AClause: 'contains' or 'requires'), in their order: the source
+  without its comments and strings (a comment may run over lines and hold commas; an include directive is
+  not followed), from the clause's word to its ';', the first word of each item ("X in 'x.pas'") }
+function PackageClause(const ADpk, AClause: string): TStringArray;
+begin
+  Result := nil;
+  var Source := autofree TStringList.Create;
+  Source.LoadFromFile(ADpk);
+  var Text := Source.Text;
+  var Clean := autofree TStringBuilder.Create(Length(Text));
+  var I := 1;
+  while I <= Length(Text) do
+  begin
+    if Text[I] = '{' then
+    begin
+      while (I <= Length(Text)) and (Text[I] <> '}') do
+        Inc(I);
+      Clean.Append(' ');
+    end
+    else if (Text[I] = '(') and (I < Length(Text)) and (Text[I + 1] = '*') then
+    begin
+      Inc(I, 2);
+      while (I < Length(Text)) and not ((Text[I] = '*') and (Text[I + 1] = ')')) do
+        Inc(I);
+      Inc(I);
+      Clean.Append(' ');
+    end
+    else if (Text[I] = '/') and (I < Length(Text)) and (Text[I + 1] = '/') then
+    begin
+      while (I <= Length(Text)) and not CharInSet(Text[I], [#10, #13]) do
+        Inc(I);
+      Clean.Append(' ');
+      Continue;
+    end
+    else if Text[I] = #39 then
+    begin
+      Inc(I);
+      while (I <= Length(Text)) and (Text[I] <> #39) do
+        Inc(I);
+      Clean.Append(' ');
+    end
+    else
+      Clean.Append(Text[I]);
+    Inc(I);
+  end;
+
+  var Words := Clean.ToString.Split([' ', #9, #10, #13], TStringSplitOptions.ExcludeEmpty);
+  var Start := -1;
+  for var K := 0 to High(Words) do
+    if SameText(Words[K], AClause) then
+    begin
+      Start := K + 1;
+      Break;
+    end;
+  if Start < 0 then
+    Exit;
+  var Clause := string.Join(' ', Words, Start, Length(Words) - Start);
+  var Stop := Clause.IndexOf(';');
+  if Stop >= 0 then
+    Clause := Clause.Substring(0, Stop);
+  for var Item in Clause.Split([','], TStringSplitOptions.ExcludeEmpty) do
+  begin
+    var Parts := Trim(Item).Split([' '], TStringSplitOptions.ExcludeEmpty);
+    if Length(Parts) > 0 then
+      Result := Result + [Parts[0]];
+  end;
+end;
+
 { The units a package (.fpk) contains, in its order. }
 function PackageUnits(const ADpk: string): TStringArray;
 begin
-  Result := nil;
-  var Contains := False;
-  var Lines := TStringList.Create;
-  try
-    Lines.LoadFromFile(ADpk);
-    for var Line in Lines do
-    begin
-      var Entry := Trim(Line);
-      if SameText(Entry, 'contains') then
-        Contains := True
-      else if Contains and (Entry <> '') and not Entry.StartsWith('{') and not Entry.StartsWith('//') then
-      begin
-        Result := Result + [Entry.TrimRight([',', ';']).Split([' '])[0]];
-        if Entry.EndsWith(';') then
-          Break;
-      end;
-    end;
-  finally
-    Lines.Free;
-  end;
+  Result := PackageClause(ADpk, 'contains');
 end;
 
 { a package source's required packages }
 function PackageRequires(const ADpk: string): TStringArray;
 begin
-  Result := nil;
-  var Requires := False;
-  var Lines := TStringList.Create;
-  try
-    Lines.LoadFromFile(ADpk);
-    for var Line in Lines do
-    begin
-      var Entry := Trim(Line);
-      if SameText(Entry, 'requires') then
-        Requires := True
-      else if Requires and (Entry <> '') and not Entry.StartsWith('{') and not Entry.StartsWith('//') then
-      begin
-        for var Name in Entry.TrimRight([';']).Split([','], TStringSplitOptions.ExcludeEmpty) do
-          Result := Result + [Trim(Name)];
-        if Entry.EndsWith(';') then
-          Break;
-      end;
-    end;
-  finally
-    Lines.Free;
-  end;
+  Result := PackageClause(ADpk, 'requires');
 end;
 
 { the source of a package of the platform's (source\rtl, vcl, testing) }

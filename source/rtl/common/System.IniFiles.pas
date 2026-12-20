@@ -1003,7 +1003,9 @@ begin
     // read the ini file values
     slLines.LoadFromStream(FStream, FEncoding);
     FillSectionList(slLines);
-    FWriteBOM := Assigned(FEncoding) and ((FEncoding.CodePage=CP_UTF16) or (FEncoding.CodePage=CP_UTF16BE)); // write BOM for UTF16 by default
+    // a new file starts with its encoding's preamble, as Delphi's TMemIniFile: TEncoding.UTF8 writes a BOM
+    // (without it the file reads back as the ANSI code page when no encoding is given), UTF-16 too
+    FWriteBOM := Assigned(FEncoding) and (Length(FEncoding.GetPreamble) > 0);
   finally
     slLines.Free;
   end;
@@ -1149,7 +1151,7 @@ procedure TIniFile.SetEncoding(const aEncoding: TEncoding);
 begin
   if FEncoding = aEncoding then Exit;
   inherited SetEncoding(aEncoding);
-  if Assigned(FEncoding) and ((FEncoding.CodePage=CP_UTF16) or (FEncoding.CodePage=CP_UTF16BE)) then
+  if Assigned(FEncoding) and (Length(FEncoding.GetPreamble) > 0) then
     FWriteBOM := True;
   MaybeUpdateFile;
 end;
@@ -1428,7 +1430,9 @@ begin
     end;
   end else
   begin
-    FWriteBOM := Assigned(FEncoding) and ((FEncoding.CodePage=CP_UTF16) or (FEncoding.CodePage=CP_UTF16BE)); // write BOM for UTF16 by default
+    // a new file starts with its encoding's preamble, as Delphi's TMemIniFile: TEncoding.UTF8 writes a BOM
+    // (without it the file reads back as the ANSI code page when no encoding is given), UTF-16 too
+    FWriteBOM := Assigned(FEncoding) and (Length(FEncoding.GetPreamble) > 0);
   end;
 end;
 
