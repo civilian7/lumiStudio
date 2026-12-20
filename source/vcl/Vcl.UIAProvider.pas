@@ -4165,6 +4165,8 @@ begin
     Exit(HRESULT(UIA_E_ELEMENTNOTAVAILABLE));
   end;
 
+  RefreshElement;  // the id is the place now, not the one the element was handed out with
+
   FRoot.SelectElement(FElement.Id);
   Result := S_OK;
 end;
@@ -4212,8 +4214,10 @@ var
   I: Integer;
 begin
   LElements := FRoot.SnapshotElements;
+  // by its own id when it has one (a tree's node: the display index moves when another opens above it), else by place
   for I := 0 to High(LElements) do
-    if LElements[I].Id = FElement.Id then
+    if ((FElement.AutomationId <> '') and (LElements[I].AutomationId = FElement.AutomationId)) or
+       ((FElement.AutomationId = '') and (LElements[I].Id = FElement.Id)) then
     begin
       FElement := LElements[I];
       Break;
@@ -4301,6 +4305,8 @@ begin
     Exit(HRESULT(UIA_E_ELEMENTNOTAVAILABLE));
   end;
 
+  RefreshElement;  // the id is the place now, not the one the element was handed out with
+
   // 항목 활성화를 루트 경유로 위임(메인 스레드 마샬링).
   FRoot.InvokeElement(FElement.Id);
   Result := S_OK;
@@ -4313,6 +4319,8 @@ begin
     Exit(HRESULT(UIA_E_ELEMENTNOTAVAILABLE));
   end;
 
+  RefreshElement;  // the id is the place now, not the one the element was handed out with
+
   FRoot.ExpandElement(FElement.Id, True);
   Result := S_OK;
 end;
@@ -4323,6 +4331,8 @@ begin
   begin
     Exit(HRESULT(UIA_E_ELEMENTNOTAVAILABLE));
   end;
+
+  RefreshElement;  // the id is the place now, not the one the element was handed out with
 
   FRoot.ExpandElement(FElement.Id, False);
   Result := S_OK;
@@ -4361,6 +4371,8 @@ begin
   begin
     Exit(HRESULT(UIA_E_ELEMENTNOTAVAILABLE));
   end;
+
+  RefreshElement;  // the id is the place now, not the one the element was handed out with
 
   // 항목 체크 전환을 루트 경유로 위임(메인 스레드 마샬링).
   FRoot.ToggleElement(FElement.Id);

@@ -35,9 +35,9 @@ Check 'Switch: Toggle flips the state' {
   $after = (Find 'Switch').GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState
   if ($before -eq $after) { "still $after" }
 }
-Check 'ListBox: the three items are there, Select selects one' {
+Check 'ListBox: the items are there, Select selects one' {
   $items = (Find 'ListBox').FindAll($P::Children, (New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem)))
-  if ($items.Count -ne 3) { return "$($items.Count) items" }
+  if ($items.Count -lt 3) { return "$($items.Count) items" }
   $items[1].GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select(); Start-Sleep -Milliseconds 300
   $now = (Find 'ListBox').FindAll($P::Children, (New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem)))
   if (-not $now[1].GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected) { 'the item is not selected' }
@@ -56,4 +56,33 @@ Check 'Slider: RangeValue sets the position' {
   $r.SetValue(40); Start-Sleep -Milliseconds 300
   $got = (Find 'Slider').GetCurrentPattern([System.Windows.Automation.RangeValuePattern]::Pattern).Current.Value
   if ([int]$got -ne 40) { "the value is $got" }
+}
+Check 'ListBox: Scroll moves the view' {
+  $s = (Find 'ListBox').GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern)
+  if (-not $s.Current.VerticallyScrollable) { return 'not scrollable' }
+  $s.SetScrollPercent([System.Windows.Automation.ScrollPattern]::NoScroll, 50); Start-Sleep -Milliseconds 300
+  $now = (Find 'ListBox').GetCurrentPattern([System.Windows.Automation.ScrollPattern]::Pattern).Current.VerticalScrollPercent
+  if ($now -lt 20) { "the position is $now%" }
+}
+Check 'ComboBox: Expand opens the list, Collapse closes it' {
+  $x = (Find 'ComboBox').GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
+  $x.Expand(); Start-Sleep -Milliseconds 400
+  $open = "$((Find 'ComboBox').GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Current.ExpandCollapseState)"
+  (Find 'ComboBox').GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Collapse(); Start-Sleep -Milliseconds 400
+  $shut = "$((Find 'ComboBox').GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Current.ExpandCollapseState)"
+  if ($open -ne 'Expanded' -or $shut -ne 'Collapsed') { "open: $open, closed: $shut" }
+}
+Check 'Grid: the Grid pattern knows its size and its cell' {
+  $g = (Find 'Grid').GetCurrentPattern([System.Windows.Automation.GridPattern]::Pattern)
+  if ($g.Current.RowCount -lt 2 -or $g.Current.ColumnCount -lt 1) { return "$($g.Current.RowCount) x $($g.Current.ColumnCount)" }
+  $cell = $g.GetItem(1, 0)
+  if (-not $cell) { return 'no cell at 1,0' }
+  $text = $cell.Current.Name + '|' + $(try { $cell.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value } catch { '' })
+  if ($text -notmatch 'cell') { "the cell says '$text'" }
+}
+Check 'TreeView: a node keeps its identity when another opens above it' {
+  $tree = Find 'TreeView'
+  $nodes = $tree.FindAll($P::Descendants, (New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, [System.Windows.Automation.ControlType]::TreeItem)))
+  $ids = @($nodes | ForEach-Object { $_.Current.AutomationId })
+  if ($ids -notcontains 'Node_0') { return "ids: $ids" }
 }

@@ -1295,6 +1295,14 @@ procedure TCustomForm.WMGetObject(var AMessage: TMessage);
 begin
   // 소멸 중 가드·루트 판별·프로바이더 생성은 전부 TUIAHost 안에 있다.
   // 폼은 컨트롤 루트가 아니라 TUIAFormProvider 를 쓰므로 클래스를 명시한다.
+  { 창 없는 컨트롤을 올린 폼(찾기·바꾸기 같은 대화상자)은 플랫폼의 UIA 트리(Vcl.Automation)가 먼저 답한다 — 이 폼의
+    창에는 자식 창이 없어, OS 기본 프로바이더에 맡기면 창 하나만 보인다. }
+  var LResult: NativeInt := 0;
+  if Assigned(AutomationGetObject) and AutomationGetObject(Self, AMessage.WParam, AMessage.LParam, LResult) then
+  begin
+    AMessage.Result := LResult;
+  end
+  else
   if not FUIAHost.HandleGetObject(Self, AMessage, TUIAFormProvider) then
   begin
     inherited;

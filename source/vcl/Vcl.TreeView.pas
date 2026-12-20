@@ -5146,6 +5146,16 @@ begin
       LElement.Id := I;
       LElement.Role := urTreeItem;
       LElement.Name := LNode.Text;
+      // the node's way down from the root (Node_0_1: the second child of the first node): the same node keeps it
+      // when another is opened above it and the display index (Id) moves on
+      var LWay := '';
+      var LWalker := LNode;
+      while LWalker <> nil do
+      begin
+        LWay := '_' + IntToStr(LWalker.Index) + LWay;
+        LWalker := LWalker.Parent;
+      end;
+      LElement.AutomationId := 'Node' + LWay;
       LElement.Value := LNode.SubText;
       LElement.Level := LNode.Depth;
       LElement.Expandable := IsExpandable(LNode);

@@ -105,6 +105,12 @@ begin
   Node.Text := 'parent';
   Node.AddChild('child');
   TSlider(Form.FindComponent('Slider')).Max := 100;
+  for var K := 4 to 40 do TListItem(TListBox(Form.FindComponent('ListBox')).Items.Add).Caption := 'row ' + IntToStr(K);
+  for var Text in ['red', 'green', 'blue'] do TComboBox(Form.FindComponent('ComboBox')).Items.Add(Text);
+  TGrid(Form.FindComponent('Grid')).Columns.AddColumn('first');
+  TGrid(Form.FindComponent('Grid')).Columns.AddColumn('second');
+  TGrid(Form.FindComponent('Grid')).RowCount := 3;
+  TGrid(Form.FindComponent('Grid')).Cells[0, 1] := 'cell';
 end;
 
 procedure SetSample;
