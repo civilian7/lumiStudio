@@ -12,7 +12,10 @@
   # every unit compiled again: the output folder emptied first (otherwise only what changed, and what depends on it)
   [switch]$Clean,
   # build lumiStudio without launching it
-  [switch]$NoLaunch
+  [switch]$NoLaunch,
+  # the IDE's own code without optimization (-O-), to step through it in a debugger; otherwise -O3, as the
+  # platform's packages (lumi lib) are. Switching rebuilds every unit (the stamp below)
+  [switch]$Unoptimized
 )
 # Build lumiStudio (codename hanyang) - or another program on the SC components - statically:
 # the compiler profile source\vcl\vcl.cfg (the Vcl.* aliases), the platform's sources
@@ -57,7 +60,8 @@ if ($Studio) {
 # -Packages, under another profile - the folder is emptied then (and with -Clean)
 $PpcFile = Get-Item (Join-Path $Toolchain 'bin\x86_64-win64\ppcx64.exe')
 $stampFile = Join-Path $Out 'build.stamp'
-$stamp = "$($PpcFile.FullName) $($PpcFile.Length) $($PpcFile.LastWriteTimeUtc.Ticks) packages=$Packages " +
+$optimization = if ($Unoptimized) { '-O-' } else { '-O3' }
+$stamp = "$($PpcFile.FullName) $($PpcFile.Length) $($PpcFile.LastWriteTimeUtc.Ticks) packages=$Packages $optimization " +
   ((Get-Content (Join-Path $Root 'source\vcl\vcl.cfg')) -join ' ')
 if ((Test-Path $Out) -and ($Clean -or -not (Test-Path $stampFile) -or ((Get-Content $stampFile -Raw).Trim() -ne $stamp))) {
   Remove-Item $Out -Recurse -Force
@@ -77,7 +81,7 @@ if ([IO.Path]::GetFileNameWithoutExtension($Program) -eq 'lumiStudio') {
   if (-not (Test-Path $defaultStyle)) { Copy-Item (Join-Path $Root 'source\ide\res\default-app.css') $defaultStyle }
 }
 $paths = $dirs | ForEach-Object { "-Fu$_"; "-Fi$_" }
-$profile = Get-Content (Join-Path $Root 'source\vcl\vcl.cfg') | Where-Object { $_ -and -not $_.StartsWith('#') }
+$profile = @(Get-Content (Join-Path $Root 'source\vcl\vcl.cfg') | Where-Object { $_ -and -not $_.StartsWith('#') }) + @($optimization)
 if ($Packages) {
   # The platform's packages come from their ppus in lib\win64 (lumi lib): their sources stay off the path,
   # or the SC profile's options would recompile them here and the packages would not match.

@@ -1,0 +1,4 @@
+{
+  "main": "Bench.dpr",
+  "optimization": 3
+}
