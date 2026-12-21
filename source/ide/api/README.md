@@ -274,9 +274,10 @@ Arguments: `name: type`, `?` when optional.
 | `file.compare` | Compare: two files (left old, right new; an open file's text is its editor's), or with right none the file on disk against its editor (none: the one in front) | left: string?, right: string?, show: boolean? | left: string?, right: string?, changes: integer?, added: integer?, removed: integer?, diff: string?, cancelled: boolean? |
 | `file.compareWith` | Compare With: a file (chosen in a dialog, or right) as the old side against the one in front | right: string?, show: boolean? | left: string?, right: string?, changes: integer?, added: integer?, removed: integer?, diff: string?, cancelled: boolean? |
 | `file.exit` | Exit |  |  |
-| `file.new.consoleApp` | Console Application |  |  |
+| `file.new.consoleApp` | Console Application (the New Project dialog, its template chosen) |  |  |
 | `file.new.customize` | Customize |  |  |
 | `file.new.dataModule` | Data Module |  |  |
+| `file.new.document` | New Document: a Markdown document of the project's, its kind and name asked |  |  |
 | `file.new.form` | Form |  |  |
 | `file.new.frame` | Frame |  |  |
 | `file.new.item.1` |  |  |  |
@@ -300,11 +301,12 @@ Arguments: `name: type`, `?` when optional.
 | `file.new.item.8` |  |  |  |
 | `file.new.item.9` |  |  |  |
 | `file.new.other` | Other |  |  |
-| `file.new.package` | Package |  |  |
+| `file.new.package` | Package (the New Project dialog, its template chosen) |  |  |
+| `file.new.project` | New Project: the templates, the project's name and details, its folder |  |  |
 | `file.new.testCase` | Test Case |  |  |
 | `file.new.testProject` | Test Project |  |  |
 | `file.new.unit` | Unit |  |  |
-| `file.new.vclApp` | Windows VCL Application |  |  |
+| `file.new.vclApp` | Windows VCL Application (the New Project dialog, its template chosen) |  |  |
 | `file.open` | Open |  |  |
 | `file.openFavorite.properties` | Properties |  |  |
 | `file.openFromVersionControl` | Open From Version Control |  |  |
@@ -553,6 +555,7 @@ Arguments: `name: type`, `?` when optional.
 | `project.clearUnitCache` | Clear Unit Cache |  |  |
 | `project.compile` | Compile |  |  |
 | `project.compileAll` | Compile All Projects |  |  |
+| `project.create` | Create a project from a template, no dialog: its folder made with the template's layout and opened | template: string?, name: string?, folder: string?, title: string?, description: string?, company: string?, version: string?, addToGroup: boolean? | folder: string? |
 | `project.defaultOptions` | Project Options for the new projects' defaults (the window's target); no menu item |  |  |
 | `project.dependencies` | Dependencies |  |  |
 | `project.deployment` | Deployment: lumi package - out\dist, signed when the project signs, and the Inno Setup installer |  |  |
@@ -574,6 +577,7 @@ Arguments: `name: type`, `?` when optional.
 | `project.peInfo` | PE Information: the DLLs a program or package imports (each found where Windows looks, or not) and the names it exports; written to the messages unless log is false. Result {file, imports:[{module, found, path, names}], missing, exports} | file: string?, log: boolean? |  |
 | `project.remove` | Remove from Project |  |  |
 | `project.resources` | Resources and Images |  |  |
+| `project.saveAsTemplate` | Make Project Template: the open project's files copied into a template of the user's (settings folder\projects), its name made $(Name) |  |  |
 | `project.setConfiguration` | Set the build configuration | name: string |  |
 | `project.setOption` | Set a project option (a .lumiproj key); with configuration, that configuration's own value - the project's value or null makes it inherit again | key: string, value: string, configuration: string? |  |
 | `project.syntaxCheck` | Syntax Check |  |  |

@@ -42,6 +42,7 @@ type
     ProfiledProgram: string;
     Running: TStartedProgram;
     LastRunExitCode: Integer;
+    MinimizedForRun: Boolean;
     constructor Create(AShell: Vcl.WinForms.TWinForm);
     procedure RunProgram;
     { Run > Attach to Process: the programs this user runs (but the IDE), the one chosen under the debugger }
@@ -58,6 +59,10 @@ type
     function RunEnvironment: TArray<string>;
     procedure ResetProgram;
     procedure WatchProgram;
+    { Options > Compiling and Running > Minimize on run: the IDE minimized when the program (run or debugged)
+      starts, put back when it ends - only when it was minimized for it }
+    procedure ProgramStarted;
+    procedure ProgramEnded;
     procedure StopLeakReport;
     { the program under lumidbg profile (its arguments after it): the routines it spent its time in, at its end }
     procedure ProfileProgram(const AProgram: string; const AArguments: TArray<string>);
@@ -499,6 +504,26 @@ begin
   LastRunExitCode := -1;
   Shell.Log(SRes(@SLogRun, [ExtractFileName(Shell.LastOutput)]));
   EmitEvent('run.started', ['program', Shell.LastOutput, 'pid', Integer(Running.ProcessID)]);
+  ProgramStarted;
+end;
+
+procedure TIdeRun.ProgramStarted;
+begin
+  if Shell.Options.MinimizeOnRun and not Vcl.Base.Forms.Application.Unattended and not IsIconic(Shell.Handle) then
+  begin
+    ShowWindow(Shell.Handle, SW_MINIMIZE);
+    MinimizedForRun := True;
+  end;
+end;
+
+procedure TIdeRun.ProgramEnded;
+begin
+  if MinimizedForRun then
+  begin
+    MinimizedForRun := False;
+    if IsIconic(Shell.Handle) then
+      ShowWindow(Shell.Handle, SW_RESTORE);
+  end;
 end;
 
 procedure TIdeRun.ResetProgram;
@@ -520,6 +545,7 @@ begin
       if LastRunExitCode = 0 then okInfo else okError);
     EmitEvent('run.ended', ['program', Shell.LastOutput, 'exitCode', LastRunExitCode]);
     FreeAndNil(Running);
+    ProgramEnded;
     Shell.ShowLeaks;
   end;
 end;

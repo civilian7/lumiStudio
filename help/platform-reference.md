@@ -265,6 +265,7 @@ after conditional compilation.
 | Component names are unique | `LUMI1007` |
 | Form file syntax | `LUMI1008` |
 | The file describes the class it is registered for | `LUMI1009` |
+| A link or image in a project document names a file that is there (a warning) | `LUMI0050` |
 
 Form files are checked when the application is built, not when a form opens.
 
@@ -321,6 +322,21 @@ samples/customers/
   CustomerForm.form  layout, REST data set, bindings (UTF-8 text)
   CustomerSelfTest.pas  headless self-test driven through real window messages
 ```
+
+File > New > Project makes a project from a template: its name, title,
+description, company and version are asked, and its folder is made in the
+default project folder (Tools > Options > IDE Environment; Documents\lumiStudio\Projects
+when none is set). A template is a folder with a `template.json`:
+`bin\data\projects\<id>`, or the same in the settings folder's `projects\`
+to add one or replace the IDE's. The built-in ones add `README.md`,
+`.gitignore` and `docs\`; `lumi ide call project.create template=vclApp name=Shop`
+does the same without the dialog.
+
+A project's documents are its Markdown files: `*.md` beside the project file and
+everything under `docs\`, or what `"docs": ["...", ...]` in `.lumiproj` lists (files,
+folders, patterns). The project manager shows them under Documents; every build
+reads their links and images and warns of the ones whose file is missing
+(`LUMI0050`). Web addresses and code are not checked.
 
 ## Building blocks
 

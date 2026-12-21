@@ -88,7 +88,7 @@ uses
   Vcl.Clipbrd, System.Json, Vcl.TabStyleRenderer, Vcl.RadioGroup, Vcl.Buttons, Vcl.Samples.Spin, Vcl.Labels, System.Lang, Vcl.Themes, Vcl.TreeView, Vcl.Memo, Vcl.FontComboBox,
   Vcl.ListBox, Vcl.PageControl, Vcl.Panel, Vcl.Bevel, Vcl.ComboBox, Vcl.Edit, Vcl.ButtonEdit, Vcl.CheckControls, Vcl.TextEditor.FindDialog, Vcl.Controls, Vcl.Dock.Types,
   Vcl.Inspector, Vcl.Inspector.Types, Vcl.Inspector.Manual, Vcl.Inspector.Rtti, Vcl.TextEditor.KeyCommands, Vcl.Direct2D, Insight.Syntax, Insight.Inspections,
-  IdeShell, IdeStrings, IdeToolPalette, IdeMenus, IdeTypes, IdeRun,
+  System.Generics.Collections, System.Generics.Defaults, Vcl.Glyphs, Vcl.Divider, Vcl.ListView, Win32.System.Environment, IdeShell, IdeStrings, IdeToolPalette, IdeMenus, IdeTypes, IdeRun,
   IdeOptions, LumiProjectFile, Vcl.Designer;
 {$ENDREGION}
 
@@ -389,11 +389,97 @@ begin
 end;
 
 type
+  { Tools > Options' tree: Delphi's search box filters it by a page's title and by the words on the page (its
+    labels, check boxes, groups) }
+  TOptionsTree = class(TTreeView)
+  public
+    Words: TDictionary<TTreeNode, string>;
+    constructor Create(AOwner: TComponent); override;
+    destructor Destroy; override;
+  protected
+    function MatchesFilter(ANode: TTreeNode; const AFilter: string): Boolean; override;
+  end;
+
+  { a node of Tools > Options' tree (Delphi's: IDE, Language, User Interface, Debugger, Third Party): its depth,
+    title and page (-1 a category: its first page shown) }
+  TOptionsNode = record
+    Depth: Integer;
+    Title: PResStringRec;
+    Page: Integer;
+  end;
+
+constructor TOptionsTree.Create(AOwner: TComponent);
+begin
+  inherited Create(AOwner);
+  Words := TDictionary<TTreeNode, string>.Create;
+end;
+
+destructor TOptionsTree.Destroy;
+begin
+  Words.Free;
+  inherited;
+end;
+
+function TOptionsTree.MatchesFilter(ANode: TTreeNode; const AFilter: string): Boolean;
+begin
+  var Found := '';
+  Result := inherited MatchesFilter(ANode, AFilter) or (Words.TryGetValue(ANode, Found) and Found.Contains(AFilter));
+end;
+
+{ a section title of an options page (Delphi's: the title, a line after it to the right) - the platform's divider
+  with its caption on the left; ArrangeRows places it }
+function NewOptionsSection(AParent: TWinControl; const ACaption: string): TDivider;
+begin
+  Result := TDivider.Create(AParent.Owner);
+  Result.Parent := AParent;
+  Result.Caption := PlainCaption(ACaption);
+  Result.CaptionAlign := dcaLeft;
+  Result.Font.Size := 12;
+  Result.Height := 28;
+end;
+
+{ a section title where ArrangeRows does not place it: its caption's start at ALeft, as wide as AWidth }
+procedure PlaceOptionsSection(ASection: TDivider; ALeft, ATop, AWidth: Integer);
+begin
+  { the divider writes its caption 8 pixels in (no line before it) }
+  ASection.SetBounds(ALeft - 8, ATop, AWidth + 8, 28);
+end;
+
+{ the words on a page, lower case: what the search box finds it by }
+function PageWords(AControl: TWinControl): string;
+begin
+  Result := '';
+  for var I := 0 to AControl.ControlCount - 1 do
+  begin
+    var Child := AControl.Controls[I];
+    if Child is TCustomLabel then
+      Result := Result + ' ' + TCustomLabel(Child).Caption
+    else if Child is TDivider then
+      Result := Result + ' ' + TDivider(Child).Caption
+    else if Child is TCustomCheckBox then
+      Result := Result + ' ' + TCustomCheckBox(Child).Caption
+    else if Child is TRadioGroup then
+    begin
+      Result := Result + ' ' + TRadioGroup(Child).Caption;
+      for var J := 0 to TRadioGroup(Child).Items.Count - 1 do
+        Result := Result + ' ' + TRadioGroup(Child).Items[J].Caption;
+    end;
+    if Child is TWinControl then
+      Result := Result + PageWords(TWinControl(Child));
+  end;
+  Result := PlainCaption(Result).ToLower;
+end;
+
+type
   { the options dialog: a page per tree node }
   TOptionsPages = class(TComponent)
   public
     Tree: TTreeView;
     Pages: TArray<TPanel>;
+    { Tools > Options (Delphi's): the node's title over its page; a category's "select an option on the left" }
+    Heading, SelectLeft: TLabel;
+    { a page shown for a node (Editor > Language's languages share one page: the node says which) }
+    OnShown: TProc<TTreeNode>;
     procedure TreeSelected(Sender: TObject);
     { the tree's OnNodeSelected (a click, the arrow keys: OnSelectionChange is a multi-select tree's only) }
     procedure NodeSelected(ANode: TTreeNode);
@@ -574,6 +660,41 @@ begin
     Result := IntToStr(ALanguage);
 end;
 
+{ the IDE's environment (Delphi's System Variables), by name }
+function SystemEnvironment: TArray<TPair<string, string>>;
+begin
+  Result := nil;
+  var Block := Win32.System.Environment.GetEnvironmentStringsW;
+  if Block = nil then
+    Exit;
+  try
+    var Entry: PWideChar := PWideChar(Block);
+    while Entry^ <> #0 do
+    begin
+      var Line: string := Entry;
+      Inc(Entry, Length(Line) + 1);
+      { the drive variables (=C:=C:\...) are not the user's }
+      var At := Pos('=', Line);
+      if At > 1 then
+        Result := Result + [TPair<string, string>.Create(Copy(Line, 1, At - 1), Copy(Line, At + 1, MaxInt))];
+    end;
+  finally
+    Win32.System.Environment.FreeEnvironmentStringsW(Block);
+  end;
+  TArray.Sort<TPair<string, string>>(Result, TComparer<TPair<string, string>>.Construct(
+    function(const A, B: TPair<string, string>): Integer
+    begin
+      Result := CompareText(A.Key, B.Key);
+    end));
+end;
+
+function OptionsNode(ADepth: Integer; ATitle: PResStringRec; APage: Integer): TOptionsNode;
+begin
+  Result.Depth := ADepth;
+  Result.Title := ATitle;
+  Result.Page := APage;
+end;
+
 procedure TOptionsPages.NodeSelected(ANode: TTreeNode);
 begin
   TreeSelected(Tree);
@@ -582,8 +703,26 @@ end;
 procedure TOptionsPages.TreeSelected(Sender: TObject);
 begin
   var Node := Tree.SelectedNode;
+  { Tools > Options (Delphi's): a category shows its title and "select an option on the left" }
+  if Assigned(Heading) then
+  begin
+    Heading.Caption := if Assigned(Node) then Node.Text else '';
+    SelectLeft.Visible := Assigned(Node) and (Node.Hint = '');
+  end
+  { Project Options: a category's first page }
+  else if Assigned(Node) and (Node.Hint = '') and (Node.Children.Count > 0) then
+  begin
+    var First := Node.Children[0];
+    while (First.Hint = '') and (First.Children.Count > 0) do
+      First := First.Children[0];
+    Node.Expanded := True;
+    Tree.SelectNode(First);
+    Exit;
+  end;
   for var Index := 0 to High(Pages) do
     Pages[Index].Visible := Assigned(Node) and (Node.Hint = IntToStr(Index));
+  if Assigned(OnShown) and Assigned(Node) then
+    OnShown(Node);
 end;
 
 type
@@ -594,7 +733,7 @@ type
     Indent, BlankLines: TSpinEdit;
     CommaSpace, AssignSpace: TCheckBox;
     Keywords: TRadioGroup;
-    Preview: TMemo;
+    Preview: TCodeEditor;
     Profile: TComboBox;
     Window: HWND;
     function Chosen: TFormatOptions;
@@ -1125,6 +1264,8 @@ begin
   Shell.Inspector.ShowGridLines := Shell.Options.InspectorGridLines;
   Shell.Inspector.ShowGutter := Shell.Options.InspectorGutter;
   Shell.Inspector.ShowItemHint := Shell.Options.InspectorHints;
+  Shell.Inspector.ShowSearch := Shell.Options.InspectorSearch;
+  Shell.Inspector.BoldNonDefault := Shell.Options.InspectorBold;
   { the IDE's font: the panels' (the file tree's as it started) }
   if Shell.DefaultUIFont = '' then
   begin
@@ -1193,27 +1334,153 @@ begin
     { Project Options' layout: the pages in a tree, a line, the page; each page's rows arranged before it shows }
     var Holder := TOptionsPages.Create(Dialog);
     Shell.DialogButtons(Dialog);
-    var Work := SideBody(Dialog, 180, Holder.Tree);
-    var Wide := Dialog.ClientWidth - Holder.Tree.Width - 2 - 32;
+    { Delphi's buttons: Save, Cancel, Help }
+    var Bar: TWinControl := nil;
+    for var I := 0 to Dialog.ComponentCount - 1 do
+      if (Dialog.Components[I] is TButton) and (TButton(Dialog.Components[I]).ModalResult = mrOk) then
+      begin
+        TButton(Dialog.Components[I]).Caption := SRes(@SOptionsSave);
+        Bar := TButton(Dialog.Components[I]).Parent;
+      end;
+    for var I := 0 to Bar.ControlCount - 1 do
+      Bar.Controls[I].Left := Bar.Controls[I].Left - 92;
+    var HelpButton := TButton.Create(Dialog);
+    HelpButton.Parent := Bar;
+    HelpButton.Caption := SRes(@SOptionsHelp);
+    HelpButton.SetBounds(Dialog.ClientWidth - 96, 8, 84, 28);
+    HelpButton.OnClick := ToolButtonHandler(procedure begin Vcl.Commands.ExecuteCommand('help.contents'); end);
+    { Delphi's layout: the search box in the title bar, the tree on the left, a line, the page under its title }
+    var Body := TPanel.Create(Dialog);
+    Body.Parent := Dialog;
+    Body.Align := alClient;
+    var Side := TPanel.Create(Dialog);
+    Side.Parent := Body;
+    Side.Align := alLeft;
+    Side.Width := 220;
+    Dialog.EnsureDialogTitleBar;
+    var Search := TEdit.Create(Dialog);
+    Search.TextHint := SRes(@SOptionsSearchHint);
+    if Assigned(Dialog.TitleBar) then
+    begin
+      var CloseWidth := if Assigned(Dialog.TitleBar.Button(cbClose)) then Round(Dialog.TitleBar.Button(cbClose).Width) else 46;
+      Search.Parent := Dialog.TitleBar;
+      Search.SetBounds(Dialog.ClientWidth - CloseWidth - 12 - 180, Max((Round(Dialog.TitleBar.Height) - 24) div 2, 2), 180, 24);
+    end
+    else
+    begin
+      Search.Parent := Side;
+      Search.Align := alTop;
+    end;
+    var OptionsTree := TOptionsTree.Create(Dialog);
+    OptionsTree.Parent := Side;
+    OptionsTree.Align := alClient;
+    OptionsTree.DefaultLeafIcon := '';
+    OptionsTree.ExpandGlyphKind := egkChevron;
+    Holder.Tree := OptionsTree;
+    var Line := TBevel.Create(Dialog);
+    Line.Parent := Body;
+    Line.Shape := bkRightLine;
+    Line.Align := alLeft;
+    Line.Width := 2;
+    Line.Left := Side.Width;
+    var PageSide := TPanel.Create(Dialog);
+    PageSide.Parent := Body;
+    PageSide.Align := alClient;
+    var HeadingRow := TPanel.Create(Dialog);
+    HeadingRow.Parent := PageSide;
+    HeadingRow.Align := alTop;
+    HeadingRow.Height := 52;
+    Holder.Heading := TLabel.Create(Dialog);
+    Holder.Heading.Parent := HeadingRow;
+    Holder.Heading.AutoSize := False;
+    Holder.Heading.Font.Size := 18;
+    Holder.Heading.SetBounds(16, 8, 600, 40);
+    var Work := TPanel.Create(Dialog);
+    Work.Parent := PageSide;
+    Work.Align := alClient;
+    Holder.SelectLeft := TLabel.Create(Dialog);
+    Holder.SelectLeft.Parent := Work;
+    Holder.SelectLeft.Caption := SRes(@SOptionsSelectLeft);
+    Holder.SelectLeft.Font.Color := clGrayText;
+    Holder.SelectLeft.SetBounds(16, 0, 600, 20);
+    Holder.SelectLeft.Visible := False;
+    var Wide := Dialog.ClientWidth - Side.Width - 2 - 32;
     var Titles := OptionsPageTitles;
     for var Index := 0 to High(Titles) do
     begin
-      var Node := TTreeNode(Holder.Tree.RootNodes.Add);
-      Node.Text := Titles[Index];
-      Node.Hint := IntToStr(Index);
       var Page := TPanel.Create(Dialog);
       Page.Parent := Work;
       Page.Align := alClient;
-      Page.Visible := Index = 0;
+      Page.Visible := False;
       Holder.Pages := Holder.Pages + [Page];
     end;
+    { Delphi's tree: IDE, Language, User Interface, Debugger (Third Party: the plugins' pages, below) }
+    var Layout: TArray<TOptionsNode> := [
+      OptionsNode(0, @SOptionsCatIde, 13),
+        OptionsNode(1, @SOptionsDefaultFolders, 23),
+        OptionsNode(1, @SOptionsCompiling, 6),
+        OptionsNode(1, @SOptionsEnvironment, 7),
+        OptionsNode(1, @SOptionsFileAssociationPage, 24),
+        OptionsNode(1, @SOptionsDesktopLayout, 25),
+        OptionsNode(1, @SOptionsWelcomePage, 26),
+        OptionsNode(1, @SOptionsSaving, 10),
+      OptionsNode(0, @SOptionsCatUserInterface, -1),
+        OptionsNode(1, @SOptionsInspector, 9),
+        OptionsNode(1, @SOptionsReopenMenu, 27),
+        OptionsNode(1, @SInsightTitle, 19),
+        OptionsNode(1, @SOptionsDesigner, 0),
+        OptionsNode(1, @SOptionsTheme, 3),
+        OptionsNode(1, @SOptionsDisplayLanguage, 1),
+      OptionsNode(0, @SOptionsEditor, 2),
+        OptionsNode(1, @SOptionsDisplay, 11),
+        OptionsNode(1, @SOptionsStatusBar, 17),
+        OptionsNode(1, @SOptionsZenMode, 18),
+        OptionsNode(1, @SOptionsLineEndings, 14),
+        OptionsNode(1, @SOptionsSearch, 16),
+        OptionsNode(1, @SOptionsKeyMappings, 12),
+        OptionsNode(1, @SOptionsCatLanguage, -1),
+      OptionsNode(0, @SOptionsCatLanguage, -1),
+        OptionsNode(1, @SOptionsCatPascal, -1),
+          OptionsNode(2, @SOptionsFormatter, 4),
+          OptionsNode(2, @SOptionsCodeInsight, 8),
+      OptionsNode(0, @SOptionsDebugger, 5),
+        OptionsNode(1, @SOptionsVisualizers, 21),
+        OptionsNode(1, @SOptionsEventLog, 20),
+        OptionsNode(1, @SOptionsSymbolTables, 22)];
+    var Parents: TArray<TTreeNode> := [nil, nil, nil, nil];
+    var EditorLanguages: TTreeNode := nil;
+    for var Entry in Layout do
+    begin
+      var Node: TTreeNode;
+      if Entry.Depth = 0 then
+        Node := TTreeNode(Holder.Tree.RootNodes.Add)
+      else
+        Node := Parents[Entry.Depth - 1].AddChild('');
+      Node.Text := SRes(Entry.Title);
+      Node.Hint := if Entry.Page >= 0 then IntToStr(Entry.Page) else '';
+      Parents[Entry.Depth] := Node;
+      if (Entry.Depth = 1) and (Entry.Page < 0) and (Parents[0].Hint = '2') then
+        EditorLanguages := Node;
+    end;
+    { Delphi's Editor > Language: a node per language (its tab options, one page for all) }
+    for var I := 0 to High(SourceLanguages) do
+    begin
+      var LanguageNode := EditorLanguages.AddChild(SourceLanguages[I]);
+      LanguageNode.Hint := '15';
+      LanguageNode.Tag := I;
+    end;
+    var ThirdParty: TTreeNode := nil;
     { the plugins' pages: a label and a box per field, written back on OK }
     var PluginBoxes: TArray<TControl> := nil;
     var PluginKeys: TArray<string> := nil;
     for var PluginPage in PluginOptionPages do
     begin
-      var Node := TTreeNode(Holder.Tree.RootNodes.Add);
-      Node.Text := PluginPage.Title;
+      if ThirdParty = nil then
+      begin
+        ThirdParty := TTreeNode(Holder.Tree.RootNodes.Add);
+        ThirdParty.Text := SRes(@SOptionsCatThirdParty);
+      end;
+      var Node := ThirdParty.AddChild(PluginPage.Title);
       Node.Hint := IntToStr(Length(Holder.Pages));
       var Page := TPanel.Create(Dialog);
       Page.Parent := Work;
@@ -1472,12 +1739,16 @@ begin
     PreviewLabel.Parent := FormatPage;
     PreviewLabel.Caption := SRes(@SFormatPreview);
     PreviewLabel.SetBounds(280, 12, 140, 20);
-    Formatter.Preview := TMemo.Create(Dialog);
+    { the source as the editor shows it: Pascal's colours, the editor's font }
+    Formatter.Preview := TCodeEditor.Create(Dialog);
     Formatter.Preview.Parent := FormatPage;
+    var PreviewLanguage := HighlighterFor('Preview.pas');
+    if PreviewLanguage <> '' then
+      Formatter.Preview.SetLanguage(PreviewLanguage);
+    ApplyEditorOptions(Formatter.Preview, 'Preview.pas');
+    Formatter.Preview.MinimapVisible := False;
     Formatter.Preview.ReadOnly := True;
-    Formatter.Preview.Font.Name := 'Consolas';
     Formatter.Preview.SetBounds(280, 34, 280, 300);
-    Formatter.Preview.Anchors := [akLeft, akTop, akRight, akBottom];
     Formatter.Indent.OnChange := Formatter.Changed;
     Formatter.BlankLines.OnChange := Formatter.Changed;
     Formatter.CommaSpace.OnClick := Formatter.Changed;
@@ -1527,25 +1798,188 @@ begin
     ChildrenBox.Checked := Shell.Options.DebugChildren;
     ChildrenBox.SetBounds(16, 282, 400, 24);
     { Compiling and Running: the Compiling window, closed by itself after a success }
+    NewOptionsSection(Holder.Pages[6], SRes(@SOptionsSectionCompiling));
     var ProgressBox := TCheckBox.Create(Dialog);
     ProgressBox.Parent := Holder.Pages[6];
     ProgressBox.Caption := SRes(@SOptionsShowBuildProgress);
     ProgressBox.Checked := Shell.Options.ShowBuildProgress;
-    ProgressBox.SetBounds(16, 12, 400, 24);
+    ProgressBox.SetBounds(16, 0, 400, 24);
     var CloseBox := TCheckBox.Create(Dialog);
     CloseBox.Parent := Holder.Pages[6];
     CloseBox.Caption := SRes(@SBuildCloseOnSuccess);
     CloseBox.Checked := Shell.Options.CloseOnSuccess;
-    CloseBox.SetBounds(36, 40, 400, 24);
-    { Environment Variables: the user overrides, NAME=value a line }
-    var OverridesLabel := TLabel.Create(Dialog);
-    OverridesLabel.Parent := Holder.Pages[7];
-    OverridesLabel.Caption := SRes(@SOptionsUserOverrides);
-    OverridesLabel.SetBounds(16, 12, 300, 20);
-    var OverridesBox := TMemo.Create(Dialog);
-    OverridesBox.Parent := Holder.Pages[7];
-    OverridesBox.SetBounds(16, 34, 520, 300);
-    OverridesBox.Text := Shell.Options.EnvironmentOverrides.Replace(#10, sLineBreak);
+    CloseBox.SetBounds(16, 0, 400, 24);
+    var CommandLineBox := TCheckBox.Create(Dialog);
+    CommandLineBox.Parent := Holder.Pages[6];
+    CommandLineBox.Caption := SRes(@SOptionsShowCommandLine);
+    CommandLineBox.Checked := Shell.Options.ShowCommandLine;
+    CommandLineBox.SetBounds(16, 0, 400, 24);
+    NewOptionsSection(Holder.Pages[6], SRes(@SOptionsSectionRunning));
+    var MinimizeBox := TCheckBox.Create(Dialog);
+    MinimizeBox.Parent := Holder.Pages[6];
+    MinimizeBox.Caption := SRes(@SOptionsMinimizeOnRun);
+    MinimizeBox.Checked := Shell.Options.MinimizeOnRun;
+    MinimizeBox.SetBounds(16, 0, 400, 24);
+    { Environment Variables (Delphi's): the system's variables (the IDE's own environment) in a list; the user's
+      overrides (what a program run from the IDE gets) under it - one added from the system variable chosen, a new
+      one, edited (a double click too), deleted }
+    var EnvArea := TPanel.Create(Dialog);
+    EnvArea.Parent := Holder.Pages[7];
+    EnvArea.Align := alClient;
+    var SystemSection := NewOptionsSection(EnvArea, SRes(@SOptionsSectionSystemVariables));
+    var SystemList := TListView.Create(Dialog);
+    SystemList.Parent := EnvArea;
+    SystemList.ViewStyle := lvsReport;
+    SystemList.Columns.Add(SRes(@SEnvColumnVariable), 180);
+    SystemList.Columns.Add(SRes(@SEnvColumnValue), 600);
+    for var Pair in SystemEnvironment do
+    begin
+      var Row := SystemList.Items.Add(Pair.Key);
+      Row.SubItems.Add(Pair.Value);
+    end;
+    var OverridesSection := NewOptionsSection(EnvArea, SRes(@SOptionsUserOverrides));
+    var AddOverride := TButton.Create(Dialog);
+    AddOverride.Parent := EnvArea;
+    AddOverride.Caption := SRes(@SEnvAddOverride);
+    var NewOverride := TButton.Create(Dialog);
+    NewOverride.Parent := EnvArea;
+    NewOverride.Caption := SRes(@SEnvNew);
+    var EditOverride := TButton.Create(Dialog);
+    EditOverride.Parent := EnvArea;
+    EditOverride.Caption := SRes(@SEnvEdit);
+    var DeleteOverride := TButton.Create(Dialog);
+    DeleteOverride.Parent := EnvArea;
+    DeleteOverride.Caption := SRes(@SEnvDelete);
+    var OverridesList := TListView.Create(Dialog);
+    OverridesList.Parent := EnvArea;
+    OverridesList.ViewStyle := lvsReport;
+    OverridesList.Columns.Add(SRes(@SEnvColumnVariable), 180);
+    OverridesList.Columns.Add(SRes(@SEnvColumnValue), 600);
+    for var Assignment in Shell.Options.EnvironmentOverrides.Split([#13, #10], TStringSplitOptions.ExcludeEmpty) do
+      if Pos('=', Assignment) > 1 then
+      begin
+        var Row := OverridesList.Items.Add(Trim(Copy(Assignment, 1, Pos('=', Assignment) - 1)));
+        Row.SubItems.Add(Copy(Assignment, Pos('=', Assignment) + 1, MaxInt));
+      end;
+    var EnvButtons := procedure
+      begin
+        AddOverride.Enabled := SystemList.SelectedIndex >= 0;
+        EditOverride.Enabled := OverridesList.SelectedIndex >= 0;
+        DeleteOverride.Enabled := OverridesList.SelectedIndex >= 0;
+      end;
+    { a variable's name and value asked (Delphi's New User Variable): false when cancelled }
+    var AskVariable := function(const ACaption: string; var AName, AValue: string): Boolean
+      begin
+        Result := False;
+        var Ask := Shell.ModalDialog(ACaption, dsSmall);
+        try
+          var NameLabel := TLabel.Create(Ask);
+          NameLabel.Parent := Ask;
+          NameLabel.Caption := SRes(@SEnvName);
+          var NameBox := TEdit.Create(Ask);
+          NameBox.Parent := Ask;
+          NameBox.Text := AName;
+          NameLabel.FocusControl := NameBox;
+          var ValueLabel := TLabel.Create(Ask);
+          ValueLabel.Parent := Ask;
+          ValueLabel.Caption := SRes(@SEnvValue);
+          var ValueBox := TEdit.Create(Ask);
+          ValueBox.Parent := Ask;
+          ValueBox.Text := AValue;
+          ValueLabel.FocusControl := ValueBox;
+          Shell.DialogButtons(Ask);
+          Shell.ArrangeDialog(Ask, []);
+          Ask.ActiveControl := if AName = '' then NameBox else ValueBox;
+          if (Ask.ShowModal <> mrOk) or (Trim(NameBox.Text) = '') or (Pos('=', Trim(NameBox.Text)) > 0) then
+            Exit;
+          AName := Trim(NameBox.Text);
+          AValue := ValueBox.Text;
+          Result := True;
+        finally
+          Ask.Free;
+        end;
+      end;
+    { a variable put in the overrides: its row replaced when it is there, else added }
+    var PutOverride := procedure(const AName, AValue: string)
+      begin
+        var At := -1;
+        for var I := 0 to OverridesList.Items.Count - 1 do
+          if SameText(OverridesList.Items[I].Caption, AName) then
+            At := I;
+        if At < 0 then
+        begin
+          var Row := OverridesList.Items.Add(AName);
+          Row.SubItems.Add(AValue);
+          At := OverridesList.Items.Count - 1;
+        end
+        else
+        begin
+          OverridesList.Items[At].Caption := AName;
+          OverridesList.Items[At].SubItems[0] := AValue;
+        end;
+        OverridesList.SelectedIndex := At;
+        EnvButtons();
+      end;
+    AddOverride.OnClick := ToolButtonHandler(procedure
+      begin
+        var At := SystemList.SelectedIndex;
+        if At < 0 then
+          Exit;
+        var Name := SystemList.Items[At].Caption;
+        var Value := SystemList.Items[At].SubItems[0];
+        if AskVariable(SRes(@SEnvEditTitle), Name, Value) then
+          PutOverride(Name, Value);
+      end);
+    NewOverride.OnClick := ToolButtonHandler(procedure
+      begin
+        var Name := '';
+        var Value := '';
+        if AskVariable(SRes(@SEnvNewTitle), Name, Value) then
+          PutOverride(Name, Value);
+      end);
+    var EditChosen := procedure
+      begin
+        var At := OverridesList.SelectedIndex;
+        if At < 0 then
+          Exit;
+        var Name := OverridesList.Items[At].Caption;
+        var Value := OverridesList.Items[At].SubItems[0];
+        if AskVariable(SRes(@SEnvEditTitle), Name, Value) then
+        begin
+          OverridesList.Items.Delete(At);
+          PutOverride(Name, Value);
+        end;
+      end;
+    EditOverride.OnClick := ToolButtonHandler(EditChosen);
+    OverridesList.OnDblClick := ToolButtonHandler(EditChosen);
+    DeleteOverride.OnClick := ToolButtonHandler(procedure
+      begin
+        if OverridesList.SelectedIndex >= 0 then
+          OverridesList.Items.Delete(OverridesList.SelectedIndex);
+        EnvButtons();
+      end);
+    SystemList.OnSelect := ToolButtonHandler(EnvButtons);
+    OverridesList.OnSelect := ToolButtonHandler(EnvButtons);
+    EnvButtons();
+    { Delphi's places: the system's list on top, the overrides' buttons and list under their heading }
+    var EnvLayout := procedure
+      begin
+        var Width := EnvArea.ClientWidth - 32;
+        var Height := EnvArea.ClientHeight;
+        var ListHeight := Max((Height - 4 - 34 - 16 - 34 - 36 - 36 - 12) div 2, 80);
+        { Delphi's: the system's section, the overrides' section indented under it }
+        PlaceOptionsSection(SystemSection, 16, 4, Width);
+        SystemList.SetBounds(16, 38, Width, ListHeight);
+        var Y := 38 + ListHeight + 16;
+        var Indent := 48;
+        PlaceOptionsSection(OverridesSection, Indent, Y, 16 + Width - Indent);
+        AddOverride.SetBounds(Indent, Y + 34, 200, 28);
+        NewOverride.SetBounds(Indent, Y + 70, 110, 28);
+        EditOverride.SetBounds(Indent + 118, Y + 70, 110, 28);
+        DeleteOverride.SetBounds(Indent + 236, Y + 70, 110, 28);
+        OverridesList.SetBounds(Indent, Y + 106, 16 + Width - Indent, Max(Height - (Y + 106) - 12, 60));
+      end;
+    EnvArea.OnResize := ToolButtonHandler(EnvLayout);
     { Code Insight: completion (on, its delay), the parameter hint }
     var DelayLabel := TLabel.Create(Dialog);
     DelayLabel.Parent := Holder.Pages[8];
@@ -1562,37 +1996,46 @@ begin
     HintsBox.Caption := SRes(@SOptionsAutoParameterHints);
     HintsBox.Checked := Shell.Options.AutoParameterHints;
     HintsBox.SetBounds(16, 80, 300, 24);
-    { Object Inspector }
+    { Object Inspector (Delphi's Options section; its order) }
+    NewOptionsSection(Holder.Pages[9], SRes(@SOptionsSectionOptions));
     var InspectorBoxes: TArray<TCheckBox> := nil;
-    var InspectorTitles := [SRes(@SOptionsInspectorInstances), SRes(@SOptionsInspectorStatusBar),
-      SRes(@SOptionsInspectorGridLines), SRes(@SOptionsInspectorGutter), SRes(@SOptionsInspectorHints)];
-    var InspectorValues := [Shell.Options.InspectorInstances, Shell.Options.InspectorStatusBar, Shell.Options.InspectorGridLines,
-      Shell.Options.InspectorGutter, Shell.Options.InspectorHints];
+    var InspectorTitles := [SRes(@SOptionsInspectorInstances), SRes(@SOptionsInspectorSearch),
+      SRes(@SOptionsInspectorStatusBar), SRes(@SOptionsInspectorGridLines), SRes(@SOptionsInspectorBold),
+      SRes(@SOptionsInspectorGutter), SRes(@SOptionsInspectorHints)];
+    var InspectorValues := [Shell.Options.InspectorInstances, Shell.Options.InspectorSearch, Shell.Options.InspectorStatusBar,
+      Shell.Options.InspectorGridLines, Shell.Options.InspectorBold, Shell.Options.InspectorGutter, Shell.Options.InspectorHints];
     for var BoxIndex := 0 to High(InspectorTitles) do
     begin
       var Box := TCheckBox.Create(Dialog);
       Box.Parent := Holder.Pages[9];
       Box.Caption := InspectorTitles[BoxIndex];
       Box.Checked := InspectorValues[BoxIndex];
-      Box.SetBounds(16, 12 + BoxIndex * 28, 400, 24);
       InspectorBoxes := InspectorBoxes + [Box];
     end;
-    { Autorecover }
+    { Saving and Recovering (Delphi's): Autorecover, then Autosave }
+    NewOptionsSection(Holder.Pages[10], SRes(@SOptionsAutoRecover));
     var RecoverBox := TCheckBox.Create(Dialog);
     RecoverBox.Parent := Holder.Pages[10];
     RecoverBox.Caption := SRes(@SOptionsAutoRecoverEnabled);
     RecoverBox.Checked := Shell.Options.AutoRecover;
-    RecoverBox.SetBounds(16, 16, 400, 24);
     var MinutesLabel := TLabel.Create(Dialog);
     MinutesLabel.Parent := Holder.Pages[10];
     MinutesLabel.Caption := SRes(@SOptionsAutoRecoverMinutes);
-    MinutesLabel.SetBounds(16, 52, 200, 20);
     var MinutesBox := TSpinEdit.Create(Dialog);
     MinutesBox.Parent := Holder.Pages[10];
     MinutesBox.Min := 1;
     MinutesBox.Max := 120;
     MinutesBox.Value := Shell.Options.AutoRecoverMinutes;
-    MinutesBox.SetBounds(16, 74, 120, 28);
+    MinutesLabel.FocusControl := MinutesBox;
+    NewOptionsSection(Holder.Pages[10], SRes(@SOptionsSectionAutosave));
+    var ProjectDesktopBox := TCheckBox.Create(Dialog);
+    ProjectDesktopBox.Parent := Holder.Pages[10];
+    ProjectDesktopBox.Caption := SRes(@SOptionsProjectDesktop);
+    ProjectDesktopBox.Checked := Shell.Options.ProjectDesktop;
+    var ReopenLastBox := TCheckBox.Create(Dialog);
+    ReopenLastBox.Parent := Holder.Pages[10];
+    ReopenLastBox.Caption := SRes(@SOptionsReopenLastProject);
+    ReopenLastBox.Checked := Shell.Options.ReopenLastProject;
     { Editor Display }
     var DisplayBoxes: TArray<TCheckBox> := nil;
     var DisplayTitles := [SRes(@SOptionsTabsToSpaces), SRes(@SOptionsSmartTabs), SRes(@SOptionsPastEndOfLine),
@@ -1640,51 +2083,165 @@ begin
       16, 220);
     KeymapChoice.Parent := Holder.Pages[12];
     KeymapChoice.ItemIndex := if Shell.Options.Keymap = 'visualStudio' then 1 else 0;
-    { IDE Environment }
+    { Welcome Page (Delphi's) }
     var WelcomeBox := TCheckBox.Create(Dialog);
-    WelcomeBox.Parent := Holder.Pages[13];
+    WelcomeBox.Parent := Holder.Pages[26];
     WelcomeBox.Caption := SRes(@SOptionsWelcomeAtStart);
     WelcomeBox.Checked := Shell.Options.WelcomeAtStart;
-    WelcomeBox.SetBounds(16, 16, 270, 24);
+    var WelcomeCloseBox := TCheckBox.Create(Dialog);
+    WelcomeCloseBox.Parent := Holder.Pages[26];
+    WelcomeCloseBox.Caption := SRes(@SOptionsWelcomeCloseOnNew);
+    WelcomeCloseBox.Checked := Shell.Options.WelcomeCloseOnNew;
     var UpdatesBox := TCheckBox.Create(Dialog);
     UpdatesBox.Parent := Holder.Pages[13];
     UpdatesBox.Caption := SRes(@SOptionsAutoCheckUpdates);
     UpdatesBox.Checked := Shell.Options.AutoCheckUpdates;
-    UpdatesBox.SetBounds(300, 16, 300, 24);
-    var ProjectDesktopBox := TCheckBox.Create(Dialog);
-    ProjectDesktopBox.Parent := Holder.Pages[13];
-    ProjectDesktopBox.Caption := SRes(@SOptionsProjectDesktop);
-    ProjectDesktopBox.Checked := Shell.Options.ProjectDesktop;
-    ProjectDesktopBox.SetBounds(16, 112, 440, 24);
+    { Desktop and Layout (Delphi's Desktop section): the saved desktop the IDE starts with, the one a debug session is in
+      (View > Desktops' Set Startup Desktop and Set Debug Desktop) }
+    NewOptionsSection(Holder.Pages[25], SRes(@SOptionsSectionDesktop));
+    var SavedDesktops := Shell.Desktops.SavedDesktops;
+    var StartupLabel := TLabel.Create(Dialog);
+    StartupLabel.Parent := Holder.Pages[25];
+    StartupLabel.Caption := SRes(@SOptionsStartupDesktop);
+    var StartupBox := TComboBox.Create(Dialog);
+    StartupBox.Parent := Holder.Pages[25];
+    StartupBox.Items.Add(SRes(@SDesktopLastSession));
+    for var Name in SavedDesktops do
+      StartupBox.Items.Add(Name);
+    StartupBox.ItemIndex := Max(0, StartupBox.Items.IndexOf(Shell.Options.StartupDesktop));
+    StartupLabel.FocusControl := StartupBox;
+    var DebugLabel := TLabel.Create(Dialog);
+    DebugLabel.Parent := Holder.Pages[25];
+    DebugLabel.Caption := SRes(@SOptionsDebugDesktop);
+    var DebugBox := TComboBox.Create(Dialog);
+    DebugBox.Parent := Holder.Pages[25];
+    DebugBox.Items.Add(SRes(@SDesktopNone));
+    for var Name in SavedDesktops do
+      DebugBox.Items.Add(Name);
+    DebugBox.ItemIndex := Max(0, DebugBox.Items.IndexOf(Shell.Options.DebugDesktop));
+    DebugLabel.FocusControl := DebugBox;
     { Delphi's File Association: each main file type, opened by this lumiStudio from Explorer - the registry's state,
       not a stored option (another program may have taken a type since) }
-    var AssociationLabel := TLabel.Create(Dialog);
-    AssociationLabel.Parent := Holder.Pages[13];
-    AssociationLabel.Caption := SRes(@SOptionsFileAssociation);
-    AssociationLabel.SetBounds(16, 148, 520, 20);
+    NewOptionsSection(Holder.Pages[24], SRes(@SOptionsSectionFileTypes));
     var AssociationSpecs := FileAssociations;
     var AssociatedBefore: TArray<Boolean> := nil;
-    var AssociationBoxes: TArray<TCheckBox> := nil;
+    var AssociationList := TListView.Create(Dialog);
+    AssociationList.Parent := Holder.Pages[24];
+    AssociationList.ViewStyle := lvsReport;
+    AssociationList.ShowCheckBoxes := True;
+    AssociationList.Columns.Add(SRes(@SAssocColumnName), 140);
+    AssociationList.Columns.Add(SRes(@SAssocColumnDescription), 320);
+    AssociationList.Height := 200;
     for var Index := 0 to High(AssociationSpecs) do
     begin
-      var Box := TCheckBox.Create(Dialog);
-      Box.Parent := Holder.Pages[13];
-      Box.Caption := AssociationSpecs[Index].Extension + '  ' + AssociationSpecs[Index].TypeName;
+      var Row := AssociationList.Items.Add(AssociationSpecs[Index].Extension);
+      Row.SubItems.Add(AssociationSpecs[Index].TypeName);
       AssociatedBefore := AssociatedBefore + [TFileAssoc.IsRegistered(AssociationSpecs[Index])];
-      Box.Checked := AssociatedBefore[Index];
-      Box.SetBounds(28 + (Index mod 2) * 260, 172 + (Index div 2) * 26, 250, 24);
-      AssociationBoxes := AssociationBoxes + [Box];
+      Row.Checked := AssociatedBefore[Index];
     end;
+    var CheckAll := procedure(AChecked: Boolean)
+      begin
+        for var I := 0 to AssociationList.Items.Count - 1 do
+          AssociationList.Items[I].Checked := AChecked;
+        AssociationList.Invalidate;
+      end;
+    var SelectAllButton := TButton.Create(Dialog);
+    SelectAllButton.Parent := Holder.Pages[24];
+    SelectAllButton.Caption := SRes(@SOptionsSelectAll);
+    SelectAllButton.OnClick := ToolButtonHandler(procedure begin CheckAll(True); end);
+    var DeselectAllButton := TButton.Create(Dialog);
+    DeselectAllButton.Parent := Holder.Pages[24];
+    DeselectAllButton.Caption := SRes(@SOptionsDeselectAll);
+    DeselectAllButton.OnClick := ToolButtonHandler(procedure begin CheckAll(False); end);
+    { Delphi's Default Project directory: where File > New puts a project (empty: Documents\lumiStudio\Projects) }
+    var ProjectsLabel := TLabel.Create(Dialog);
+    ProjectsLabel.Parent := Holder.Pages[23];
+    ProjectsLabel.Caption := SRes(@SOptionsProjectsFolder);
+    var ProjectsBox: TButtonEdit := nil;
+    ProjectsBox := NewBrowseEdit(Dialog, Holder.Pages[23], Shell.NewProjects.DefaultFolder, procedure
+      begin
+        var FolderDialog := Vcl.Base.Dialogs.TFileOpenDialog.Create(nil);
+        try
+          FolderDialog.Options := [fdoPickFolders];
+          if FolderDialog.Execute(Dialog.Handle) then
+            ProjectsBox.Text := FolderDialog.FileName;
+        finally
+          FolderDialog.Free;
+        end;
+      end);
+    ProjectsLabel.FocusControl := ProjectsBox;
+    { Reopen Menu (Delphi's): the capacity, projects' and files'; the items File > Reopen lists, deleted here }
+    NewOptionsSection(Holder.Pages[27], SRes(@SOptionsSectionCapacity));
     var RecentLabel := TLabel.Create(Dialog);
-    RecentLabel.Parent := Holder.Pages[13];
-    RecentLabel.Caption := SRes(@SOptionsRecentCount);
-    RecentLabel.SetBounds(16, 52, 300, 20);
+    RecentLabel.Parent := Holder.Pages[27];
+    RecentLabel.Caption := SRes(@SOptionsRecentProjects);
     var RecentBox := TSpinEdit.Create(Dialog);
-    RecentBox.Parent := Holder.Pages[13];
+    RecentBox.Parent := Holder.Pages[27];
     RecentBox.Min := 1;
     RecentBox.Max := 30;
     RecentBox.Value := Shell.Options.RecentCount;
-    RecentBox.SetBounds(16, 74, 120, 28);
+    RecentLabel.FocusControl := RecentBox;
+    var RecentFilesLabel := TLabel.Create(Dialog);
+    RecentFilesLabel.Parent := Holder.Pages[27];
+    RecentFilesLabel.Caption := SRes(@SOptionsRecentFiles);
+    var RecentFilesBox := TSpinEdit.Create(Dialog);
+    RecentFilesBox.Parent := Holder.Pages[27];
+    RecentFilesBox.Min := 1;
+    RecentFilesBox.Max := 30;
+    RecentFilesBox.Value := Shell.Options.RecentFileCount;
+    RecentFilesLabel.FocusControl := RecentFilesBox;
+    NewOptionsSection(Holder.Pages[27], SRes(@SOptionsSectionReopenItems));
+    var ReopenList := TListView.Create(Dialog);
+    ReopenList.Parent := Holder.Pages[27];
+    ReopenList.ViewStyle := lvsReport;
+    ReopenList.Columns.Add(SRes(@SOptionsReopenColumnPath), 380);
+    ReopenList.Columns.Add(SRes(@SOptionsReopenColumnKind), 90);
+    ReopenList.Height := 160;
+    { the lists as written (a folder not there now too); the kind column tells a project (or group) from a file }
+    var ReadList := procedure(const AListFile: string; AKind: Integer)
+      begin
+        if not FileExists(AListFile) then
+          Exit;
+        for var Line in TFile.ReadAllLines(AListFile, TEncoding.UTF8) do
+          if Trim(Line) <> '' then
+          begin
+            var Row := ReopenList.Items.Add(Trim(Line));
+            Row.SubItems.Add(if AKind = 0 then SRes(@SOptionsReopenProject) else SRes(@SOptionsReopenFile));
+          end;
+      end;
+    ReadList(Shell.RecentFile, 0);
+    ReadList(Shell.RecentFilesFile, 1);
+    var ReopenChanged := False;
+    var DeleteMissingButton := TButton.Create(Dialog);
+    DeleteMissingButton.Parent := Holder.Pages[27];
+    DeleteMissingButton.Caption := SRes(@SOptionsReopenDeleteMissing);
+    DeleteMissingButton.OnClick := ToolButtonHandler(procedure
+      begin
+        for var I := ReopenList.Items.Count - 1 downto 0 do
+          if not DirectoryExists(ReopenList.Items[I].Caption) and not FileExists(ReopenList.Items[I].Caption) then
+          begin
+            ReopenList.Items.Delete(I);
+            ReopenChanged := True;
+          end;
+      end);
+    var DeleteReopenButton := TButton.Create(Dialog);
+    DeleteReopenButton.Parent := Holder.Pages[27];
+    DeleteReopenButton.Caption := SRes(@SEnvDelete);
+    DeleteReopenButton.OnClick := ToolButtonHandler(procedure
+      begin
+        if ReopenList.SelectedIndex < 0 then
+          Exit;
+        ReopenList.Items.Delete(ReopenList.SelectedIndex);
+        ReopenChanged := True;
+      end);
+    var ClearReopenButton := TButton.Create(Dialog);
+    ClearReopenButton.Parent := Holder.Pages[27];
+    ClearReopenButton.Caption := SRes(@SOptionsReopenClear);
+    ClearReopenButton.OnClick := ToolButtonHandler(procedure
+      begin
+        ReopenList.ClearItems;
+        ReopenChanged := True;
+      end);
     { Line Endings }
     var EndingLabel := TLabel.Create(Dialog);
     EndingLabel.Parent := Holder.Pages[14];
@@ -1869,39 +2426,109 @@ begin
         LanguageTabBox.Value := LanguageWidths[LanguageShown];
         TabCharBox.Checked := LanguageTabChars[LanguageShown];
       end);
+    { the language is the tree's node now: the box only keeps the choice }
+    LanguageLabel.Visible := False;
+    LanguageBox.Visible := False;
+    Holder.OnShown := procedure(ANode: TTreeNode)
+      begin
+        if ANode.Hint <> '15' then
+          Exit;
+        LanguageBox.ItemIndex := ANode.Tag;
+        LanguageBox.OnChange(LanguageBox);
+      end;
     { every page's rows; the formatter's preview on the right of its page }
-    var FormatterWide := 260;
-    var Names := 0;
-    for var Page in Holder.Pages do
-      if Page <> FormatPage then
-        Names := Max(Names, NamesWidth(Page));
+    { a page's height: under the title bar and the page's title, over the buttons }
+    var PageHeight := Dialog.ClientHeight - 44 - HeadingRow.Height -
+      (if Assigned(Dialog.TitleBar) then Round(Dialog.TitleBar.Height) else 0);
     for var Page in Holder.Pages do
       if Page = FormatPage then
-        ArrangeRows(Page, 16, 12, FormatterWide, 0, [PreviewLabel, Formatter.Preview])
+      begin
+        { the preview on top, as wide as the page; the settings under it in two columns (the rows on the left;
+          the keywords, the profile and its buttons on the right) }
+        { the rows on the left, the keywords on the right; the profile and its buttons in a row under both }
+        var RightWide := 150;
+        var Half := Wide - 16 - RightWide;
+        var RightLeft := 16 + Half + 16;
+        var RightSide: TArray<TControl> := [PreviewLabel, Formatter.Preview, Formatter.Keywords, ProfileLabel,
+          Formatter.Profile, ImportButton, ExportButton];
+        var LeftHeight := ArrangeRows(Page, 16, 0, Half, 0, RightSide);
+        var Columns := Max(LeftHeight, Formatter.Keywords.PreferredHeight);
+        var ProfileTop := PageHeight - 16 - 24;
+        var Lower := ProfileTop - 12 - Columns;
+        ArrangeRows(Page, 16, Lower, Half, 0, RightSide);
+        PreviewLabel.SetBounds(16, 4, Wide, 20);
+        Formatter.Preview.SetBounds(16, 26, Wide, Lower - 12 - 26);
+        Formatter.Keywords.SetBounds(RightLeft, Lower, RightWide, Formatter.Keywords.PreferredHeight);
+        var ButtonWidth := Max(ImportButton.PreferredWidth, ExportButton.PreferredWidth);
+        ExportButton.SetBounds(16 + Wide - ButtonWidth, ProfileTop, ButtonWidth, 24);
+        ImportButton.SetBounds(ExportButton.Left - 8 - ButtonWidth, ProfileTop, ButtonWidth, 24);
+        ProfileLabel.SetBounds(16, ProfileTop + 2, 60, 20);
+        Formatter.Profile.SetBounds(16 + 64, ProfileTop, ImportButton.Left - 16 - 16 - 64, 24);
+      end
       else
-        ArrangeRows(Page, 16, 12, Wide, Dialog.ClientHeight - 44 - 16, [], Names);
-    PreviewLabel.SetBounds(16 + FormatterWide + 16, 12, Wide - FormatterWide - 16, 20);
-    Formatter.Preview.SetBounds(16 + FormatterWide + 16, 36, Wide - FormatterWide - 16,
-      Dialog.ClientHeight - 44 - 36 - 16);
+      begin
+        { each page its own names' column (Delphi's: the box right after its name), a choice box not wider than
+          its choices need }
+        ArrangeRows(Page, 16, 4, Wide, PageHeight - 16, []);
+        for var I := 0 to Page.ControlCount - 1 do
+          if (Page.Controls[I] is TCustomComboBox) and (Page.Controls[I].Width > 280) then
+            Page.Controls[I].Width := 280;
+      end;
     Holder.Tree.OnNodeSelected := Holder.NodeSelected;
-    { the page shown has its node chosen in the tree (the first one too) }
-    if (APage = 0) and (Holder.Tree.RootNodes.Count > 0) then
-      Holder.Tree.SelectNode(TTreeNode(Holder.Tree.RootNodes[0]));
-    if (APage > 0) and (APage < Holder.Tree.RootNodes.Count) then
+    { every node's page's words, for the search box }
+    var AllNodes: TArray<TTreeNode> := nil;
+    var Gather: TProc<TTreeNode> := nil;
+    Gather := procedure(ANode: TTreeNode)
+      begin
+        AllNodes := AllNodes + [ANode];
+        for var I := 0 to ANode.Children.Count - 1 do
+          Gather(ANode.Children[I]);
+      end;
+    for var I := 0 to Holder.Tree.RootNodes.Count - 1 do
+      Gather(TTreeNode(Holder.Tree.RootNodes[I]));
+    for var Node in AllNodes do
     begin
-      Holder.Tree.SelectNode(TTreeNode(Holder.Tree.RootNodes[APage]));
-      Holder.TreeSelected(nil);
+      var Page := StrToIntDef(Node.Hint, -1);
+      if (Page >= 0) and (Page <= High(Holder.Pages)) then
+        OptionsTree.Words.AddOrSetValue(Node, PageWords(Holder.Pages[Page]));
     end;
+    { Delphi's: the branch of the page shown open, the others closed (a search opens them all) }
+    { Delphi's: the tree has the focus, the search box (in the title bar) shows its hint until clicked }
+    Dialog.ActiveControl := OptionsTree;
+    Search.OnChange := ToolButtonHandler(procedure
+      begin
+        OptionsTree.FilterText := Trim(Search.Text);
+        OptionsTree.FullExpand;
+      end);
+    { the page asked for has its node chosen (and its branch open) }
+    for var Node in AllNodes do
+      if Node.Hint = IntToStr(APage) then
+      begin
+        Node.Expanded := True;
+        var Above := Node.Parent;
+        while Assigned(Above) do
+        begin
+          Above.Expanded := True;
+          Above := Above.Parent;
+        end;
+        Holder.Tree.SelectNode(Node);
+        Holder.TreeSelected(nil);
+        Break;
+      end;
     if Dialog.ShowModal <> mrOk then
       Exit;
     Shell.Options.NotifyExceptions := NotifyBox.Checked;
     Shell.Options.DebugChildren := ChildrenBox.Checked;
     Shell.Options.ShowBuildProgress := ProgressBox.Checked;
+    Shell.Options.ShowCommandLine := CommandLineBox.Checked;
+    Shell.Options.MinimizeOnRun := MinimizeBox.Checked;
     Shell.Options.InspectorInstances := InspectorBoxes[0].Checked;
-    Shell.Options.InspectorStatusBar := InspectorBoxes[1].Checked;
-    Shell.Options.InspectorGridLines := InspectorBoxes[2].Checked;
-    Shell.Options.InspectorGutter := InspectorBoxes[3].Checked;
-    Shell.Options.InspectorHints := InspectorBoxes[4].Checked;
+    Shell.Options.InspectorSearch := InspectorBoxes[1].Checked;
+    Shell.Options.InspectorStatusBar := InspectorBoxes[2].Checked;
+    Shell.Options.InspectorGridLines := InspectorBoxes[3].Checked;
+    Shell.Options.InspectorBold := InspectorBoxes[4].Checked;
+    Shell.Options.InspectorGutter := InspectorBoxes[5].Checked;
+    Shell.Options.InspectorHints := InspectorBoxes[6].Checked;
     Shell.Options.AutoRecover := RecoverBox.Checked;
     Shell.Options.AutoRecoverMinutes := Round(MinutesBox.Value);
     Shell.Options.EditorTabsToSpaces := DisplayBoxes[0].Checked;
@@ -1919,13 +2546,37 @@ begin
     Shell.Options.WelcomeAtStart := WelcomeBox.Checked;
     Shell.Options.AutoCheckUpdates := UpdatesBox.Checked;
     Shell.Options.ProjectDesktop := ProjectDesktopBox.Checked;
+    Shell.Options.ReopenLastProject := ReopenLastBox.Checked;
+    Shell.Options.WelcomeCloseOnNew := WelcomeCloseBox.Checked;
+    Shell.Options.StartupDesktop := if StartupBox.ItemIndex > 0 then StartupBox.Items[StartupBox.ItemIndex] else '';
+    Shell.Options.DebugDesktop := if DebugBox.ItemIndex > 0 then DebugBox.Items[DebugBox.ItemIndex] else '';
     { the registry touched only when the box changed, never in a test run }
     if not Vcl.Base.Forms.Application.Unattended then
       for var Index := 0 to High(AssociationSpecs) do
-        if (AssociationBoxes[Index].Checked <> AssociatedBefore[Index]) and
-          not TFileAssoc.Apply(AssociationSpecs[Index], AssociationBoxes[Index].Checked) then
+        if (AssociationList.Items[Index].Checked <> AssociatedBefore[Index]) and
+          not TFileAssoc.Apply(AssociationSpecs[Index], AssociationList.Items[Index].Checked) then
           Shell.Log(SRes(@SLogFileAssociationFailed));
     Shell.Options.RecentCount := Round(RecentBox.Value);
+    Shell.Options.RecentFileCount := Round(RecentFilesBox.Value);
+    { the Reopen lists as left (a test run leaves the user's alone) }
+    if ReopenChanged and not Vcl.Base.Forms.Application.Unattended then
+    begin
+      var Projects: TArray<string> := nil;
+      var Files: TArray<string> := nil;
+      for var I := 0 to ReopenList.Items.Count - 1 do
+        if ReopenList.Items[I].SubItems[0] = SRes(@SOptionsReopenProject) then
+          Projects := Projects + [ReopenList.Items[I].Caption]
+        else
+          Files := Files + [ReopenList.Items[I].Caption];
+      ForceDirectories(ExtractFilePath(Shell.RecentFile));
+      TFile.WriteAllLines(Shell.RecentFile, Projects, TEncoding.UTF8);
+      TFile.WriteAllLines(Shell.RecentFilesFile, Files, TEncoding.UTF8);
+    end;
+    { the default one kept as none (it follows Documents) }
+    Shell.Options.ProjectsFolder := Trim(ProjectsBox.Text);
+    if SameText(ExcludeTrailingPathDelimiter(Shell.Options.ProjectsFolder),
+      TPath.Combine(TPath.GetDocumentsPath, 'lumiStudio\Projects')) then
+      Shell.Options.ProjectsFolder := '';
     Shell.Options.NewLineEnding := if EndingBox.ItemIndex = 1 then 'lf' else 'crlf';
     Shell.Options.UnifyLineEndings := UnifyBox.Checked;
     { a language its own when it was set before or was changed now }
@@ -1986,7 +2637,10 @@ begin
       ApplyKeymap(WantedKeymap);
     end;
     Shell.Options.CloseOnSuccess := CloseBox.Checked;
-    Shell.Options.EnvironmentOverrides := string.Join(#10, OverridesBox.Text.Split([#13, #10], TStringSplitOptions.ExcludeEmpty));
+    var Overrides: TArray<string> := nil;
+    for var I := 0 to OverridesList.Items.Count - 1 do
+      Overrides := Overrides + [OverridesList.Items[I].Caption + '=' + OverridesList.Items[I].SubItems[0]];
+    Shell.Options.EnvironmentOverrides := string.Join(#10, Overrides);
     Shell.Options.CompletionDelay := Round(DelayBox.Value);
     Shell.Options.AutoParameterHints := HintsBox.Checked;
     Shell.Options.IgnoredExceptions := string.Join(';', IgnoredBox.Text.Split([';', ',', ' ', #13, #10],
@@ -2871,7 +3525,9 @@ begin
     SRes(@SOptionsCodeInsight), SRes(@SOptionsInspector), SRes(@SOptionsAutoRecover), SRes(@SOptionsEditorDisplay),
     SRes(@SOptionsKeyMappings), SRes(@SOptionsIdeEnvironment), SRes(@SOptionsLineEndings), SRes(@SOptionsSourceOptions),
     SRes(@SOptionsSearch), SRes(@SOptionsStatusBar), SRes(@SOptionsZenMode), SRes(@SInsightTitle),
-    SRes(@SOptionsEventLog), SRes(@SOptionsVisualizers), SRes(@SOptionsSymbolTables)];
+    SRes(@SOptionsEventLog), SRes(@SOptionsVisualizers), SRes(@SOptionsSymbolTables), SRes(@SOptionsDefaultFolders),
+    SRes(@SOptionsFileAssociationPage), SRes(@SOptionsDesktopLayout), SRes(@SOptionsWelcomePage),
+    SRes(@SOptionsReopenMenu)];
 end;
 
 function FileAssociations: TArray<TFileAssocSpec>;

@@ -150,6 +150,10 @@ type
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
+    /// <summary>항목이 모두 들어가는 높이 — 제목 띠, 줄들, 그리고 <b>위와 같은 아래 여백</b>.</summary>
+    /// <remarks>주의: 항목은 제목 띠 바로 아래부터 고정 줄 높이로 그린다 — 높이를 바깥에서 따로
+    ///   어림하면(예: 항목 수 × 26) 아래만 남아 위아래 여백이 달라진다. 배치하는 쪽은 이 값을 쓴다.</remarks>
+    function PreferredHeight: Integer;
 
 
     /// <summary><c>AddControl&lt;T&gt;</c> 가 넘긴 글자를 <b>자체 캡션</b>에 넣습니다.</summary>
@@ -609,6 +613,16 @@ begin
   Invalidate;
 end;
 {$ENDREGION}
+
+function TCustomItemGroup.PreferredHeight: Integer;
+begin
+  var LBand := CaptionBandHeight;
+  var LRows := (FItems.Count + Max(1, FColumns) - 1) div Max(1, FColumns);
+  { 위 여백: 테두리 윗선에서 첫 줄까지(제목 띠 중 선 아래 부분) — 아래에도 같은 만큼 }
+  var LFrame := TGroupTitleRenderer.FrameRect(D2D, Rect(0, 0, Max(Width, 100), 1000), TitleParams);
+  var LGap := Max(LBand - LFrame.Top, MulDiv(C_CAP_PAD, CurrentPPI, 96));
+  Result := LBand + LRows * MulDiv(C_ITEM_H, CurrentPPI, 96) + LGap;
+end;
 
 function TCustomItemGroup.IndexAt(AX, AY: Integer): Integer;
 var

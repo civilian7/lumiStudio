@@ -16,6 +16,7 @@ uses
 resourcestring
   SCmdFile = '파일(&F)';
   SCmdFileNew = '새로 만들기(&N)';
+  SCmdFileNewProject = '프로젝트(&J)...';
   SCmdFileNewVclApp = 'VCL 폼 애플리케이션(&V)';
   SCmdFileNewConsoleApp = '콘솔 애플리케이션(&L)';
   SCmdFileNewPackage = '패키지(&P)';
@@ -23,6 +24,7 @@ resourcestring
   SCmdFileNewForm = '폼(&F)';
   SCmdFileNewFrame = '프레임(&R)';
   SCmdFileNewDataModule = '데이터 모듈(&D)';
+  SCmdFileNewDocument = '문서(&M)...';
   SCmdFileNewOther = '기타(&O)...';
   SCmdFileNewCustomize = '사용자 지정(&C)...';
   SCmdFileOpen = '열기(&O)...';
@@ -105,7 +107,7 @@ resourcestring
   SCmdSearchFindReferences = '참조 찾기(&R)';
   SCmdSearchFindLocalReferences = '지역 참조 찾기(&L)';
   SCmdSearchCallHierarchy = '호출 계층(&H)';
-  SCmdSearchTypeHierarchy = '형 계층(&T)';
+  SCmdSearchTypeHierarchy = '타입 계층(&T)';
   SCmdView = '보기(&V)';
   SCmdViewProjects = '프로젝트(&P)';
   SCmdViewObjectInspector = '객체 인스펙터(&O)';
@@ -236,6 +238,7 @@ resourcestring
   SCmdProjectInstallerCustom = '덧붙이기 편집(&A)';
   SCmdProjectInstallerCheck = '검사(&C)';
   SCmdProjectAddToRepository = '저장소에 추가(&E)...';
+  SCmdProjectSaveAsTemplate = '프로젝트 템플릿 만들기(&K)...';
   SCmdProjectOptions = '옵션(&O)...';
   SCmdRun = '실행(&R)';
   SCmdRunRun = '실행(&R)';
@@ -338,9 +341,11 @@ type
   end;
 
 const
-  MenuEntries: array[0..359] of TMenuEntry = (
+  MenuEntries: array[0..363] of TMenuEntry = (
     (Level: 0; Id: 'file'; Title: @SCmdFile; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
     (Level: 1; Id: 'file.new'; Title: @SCmdFileNew; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
+    (Level: 2; Id: 'file.new.project'; Title: @SCmdFileNewProject; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
+    (Level: 2; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 2; Id: 'file.new.vclApp'; Title: @SCmdFileNewVclApp; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 2; Id: 'file.new.consoleApp'; Title: @SCmdFileNewConsoleApp; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 2; Id: 'file.new.package'; Title: @SCmdFileNewPackage; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
@@ -348,6 +353,7 @@ const
     (Level: 2; Id: 'file.new.form'; Title: @SCmdFileNewForm; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 2; Id: 'file.new.frame'; Title: @SCmdFileNewFrame; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 2; Id: 'file.new.dataModule'; Title: @SCmdFileNewDataModule; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
+    (Level: 2; Id: 'file.new.document'; Title: @SCmdFileNewDocument; Shortcut: ''; IsMenu: False; When: 'project'; Hidden: False),
     (Level: 2; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 2; Id: 'file.new.other'; Title: @SCmdFileNewOther; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 2; Id: 'file.new.customize'; Title: @SCmdFileNewCustomize; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
@@ -604,6 +610,7 @@ const
     (Level: 2; Id: 'project.installer.custom'; Title: @SCmdProjectInstallerCustom; Shortcut: ''; IsMenu: False; When: 'project'; Hidden: False),
     (Level: 2; Id: 'project.installer.check'; Title: @SCmdProjectInstallerCheck; Shortcut: ''; IsMenu: False; When: 'project'; Hidden: False),
     (Level: 1; Id: 'project.addToRepository'; Title: @SCmdProjectAddToRepository; Shortcut: ''; IsMenu: False; When: 'project'; Hidden: False),
+    (Level: 1; Id: 'project.saveAsTemplate'; Title: @SCmdProjectSaveAsTemplate; Shortcut: ''; IsMenu: False; When: 'project'; Hidden: False),
     (Level: 1; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'project.options'; Title: @SCmdProjectOptions; Shortcut: 'Shift+Ctrl+F11'; IsMenu: False; When: 'project'; Hidden: False),
     (Level: 0; Id: 'run'; Title: @SCmdRun; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
@@ -742,7 +749,9 @@ const
     (Bar: 'align'; Id: 'designer.align.spaceAcross'; Icon: 'align-distribute'),
     (Bar: 'align'; Id: 'designer.align.spaceDown'; Icon: 'align-distribute'));
 
-  MenuIcons: array[0..211] of TMenuIcon = (
+  MenuIcons: array[0..214] of TMenuIcon = (
+    (Id: 'file.new.project'; Icon: 'folder-new'),
+    (Id: 'file.new.document'; Icon: 'file-new'),
     (Id: 'file.new.vclApp'; Icon: 'layout'),
     (Id: 'file.new.consoleApp'; Icon: 'terminal'),
     (Id: 'file.new.package'; Icon: 'plugin'),
@@ -907,6 +916,7 @@ const
     (Id: 'project.languages.update'; Icon: 'update'),
     (Id: 'project.deployment'; Icon: 'export'),
     (Id: 'project.addToRepository'; Icon: 'add'),
+    (Id: 'project.saveAsTemplate'; Icon: 'file-save'),
     (Id: 'project.options'; Icon: 'settings'),
     (Id: 'run.runTests'; Icon: 'check'),
     (Id: 'run.debugTests'; Icon: 'bug'),
@@ -1160,9 +1170,10 @@ begin
 end;
 
 const
-  IdeMenuItems: array[0..297] of TResStringItem = (
+  IdeMenuItems: array[0..300] of TResStringItem = (
     (Res: @SCmdFile; Name: 'SCmdFile'),
     (Res: @SCmdFileNew; Name: 'SCmdFileNew'),
+    (Res: @SCmdFileNewProject; Name: 'SCmdFileNewProject'),
     (Res: @SCmdFileNewVclApp; Name: 'SCmdFileNewVclApp'),
     (Res: @SCmdFileNewConsoleApp; Name: 'SCmdFileNewConsoleApp'),
     (Res: @SCmdFileNewPackage; Name: 'SCmdFileNewPackage'),
@@ -1170,6 +1181,7 @@ const
     (Res: @SCmdFileNewForm; Name: 'SCmdFileNewForm'),
     (Res: @SCmdFileNewFrame; Name: 'SCmdFileNewFrame'),
     (Res: @SCmdFileNewDataModule; Name: 'SCmdFileNewDataModule'),
+    (Res: @SCmdFileNewDocument; Name: 'SCmdFileNewDocument'),
     (Res: @SCmdFileNewOther; Name: 'SCmdFileNewOther'),
     (Res: @SCmdFileNewCustomize; Name: 'SCmdFileNewCustomize'),
     (Res: @SCmdFileOpen; Name: 'SCmdFileOpen'),
@@ -1383,6 +1395,7 @@ const
     (Res: @SCmdProjectInstallerCustom; Name: 'SCmdProjectInstallerCustom'),
     (Res: @SCmdProjectInstallerCheck; Name: 'SCmdProjectInstallerCheck'),
     (Res: @SCmdProjectAddToRepository; Name: 'SCmdProjectAddToRepository'),
+    (Res: @SCmdProjectSaveAsTemplate; Name: 'SCmdProjectSaveAsTemplate'),
     (Res: @SCmdProjectOptions; Name: 'SCmdProjectOptions'),
     (Res: @SCmdRun; Name: 'SCmdRun'),
     (Res: @SCmdRunRun; Name: 'SCmdRunRun'),

@@ -399,6 +399,8 @@ type
     procedure OptionsPage(APage: Integer); safecall;
     procedure PeInfo(const AFile: WideString; ALog: WordBool); safecall;
     procedure NodeRect(const AName: WideString); safecall;
+    function CreateProject(const ATemplate, AName, AFolder, ATitle, ADescription, ACompany, AVersion: WideString;
+      AAddToGroup: WordBool): WideString; safecall;
   end;
 
   TRefactorServices = class(TInterfacedObject, IRefactorServices)
@@ -4912,6 +4914,34 @@ begin
   finally
     Args.Free;
   end;
+end;
+
+function TProjectServices.CreateProject(const ATemplate, AName, AFolder, ATitle, ADescription, ACompany,
+  AVersion: WideString; AAddToGroup: WordBool): WideString;
+begin
+  var Args := TJsonObject.Create;
+  var Answer := '';
+  try
+    if ATemplate <> '' then
+      Args.S['template'] := string(ATemplate);
+    if AName <> '' then
+      Args.S['name'] := string(AName);
+    if AFolder <> '' then
+      Args.S['folder'] := string(AFolder);
+    if ATitle <> '' then
+      Args.S['title'] := string(ATitle);
+    if ADescription <> '' then
+      Args.S['description'] := string(ADescription);
+    if ACompany <> '' then
+      Args.S['company'] := string(ACompany);
+    if AVersion <> '' then
+      Args.S['version'] := string(AVersion);
+    Args.B['addToGroup'] := AAddToGroup;
+    Answer := ExecuteCommand('project.create', Args.ToJSON(True));
+  finally
+    Args.Free;
+  end;
+  Result := WideString(Answer);
 end;
 
 function TRefactorServices.Kinds: WideString;

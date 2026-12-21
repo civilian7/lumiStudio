@@ -28,7 +28,7 @@ type
 
 const
   { sorted by id }
-  Methods: array[0..637] of TApiMethod = (
+  Methods: array[0..641] of TApiMethod = (
     (Id: 'action.setEnabled'; Schema: '{"type":"object","properties":{"command":{"type":"string"},"enabled":{"type":"boolean"}},"required":' +
       '["command","enabled"]}'),
     (Id: 'action.setShortcut'; Schema: '{"type":"object","properties":{"command":{"type":"string"},"shortcut":{"type":"string","description"' +
@@ -390,6 +390,7 @@ const
     (Id: 'file.new.consoleApp'; Schema: ''),
     (Id: 'file.new.customize'; Schema: ''),
     (Id: 'file.new.dataModule'; Schema: ''),
+    (Id: 'file.new.document'; Schema: ''),
     (Id: 'file.new.form'; Schema: ''),
     (Id: 'file.new.frame'; Schema: ''),
     (Id: 'file.new.item.1'; Schema: ''),
@@ -414,6 +415,7 @@ const
     (Id: 'file.new.item.9'; Schema: ''),
     (Id: 'file.new.other'; Schema: ''),
     (Id: 'file.new.package'; Schema: ''),
+    (Id: 'file.new.project'; Schema: ''),
     (Id: 'file.new.testCase'; Schema: ''),
     (Id: 'file.new.testProject'; Schema: ''),
     (Id: 'file.new.unit'; Schema: ''),
@@ -658,6 +660,14 @@ const
     (Id: 'project.clearUnitCache'; Schema: ''),
     (Id: 'project.compile'; Schema: ''),
     (Id: 'project.compileAll'; Schema: ''),
+    (Id: 'project.create'; Schema: '{"type":"object","properties":{"template":{"type":"string","description":"the template''s id (data\\p' +
+      'rojects\\<id>): vclApp (default), consoleApp, package, testProject, or a user''s"},"name":{"type":"st' +
+      'ring","description":"the project''s name (an identifier); default Project<n>"},"folder":{"type":"stri' +
+      'ng","description":"where the project''s folder goes; default the default project folder"},"title":{"t' +
+      'ype":"string","description":"the application''s title"},"description":{"type":"string","description":' +
+      '"a sentence about it"},"company":{"type":"string","description":"the company (version information)"}' +
+      ',"version":{"type":"string","description":"the version; default 1.0.0"},"addToGroup":{"type":"boolea' +
+      'n","description":"true: added to the open project group"}}}'),
     (Id: 'project.defaultOptions'; Schema: ''),
     (Id: 'project.dependencies'; Schema: ''),
     (Id: 'project.deployment'; Schema: ''),
@@ -684,6 +694,7 @@ const
       'ages"}}}'),
     (Id: 'project.remove'; Schema: ''),
     (Id: 'project.resources'; Schema: ''),
+    (Id: 'project.saveAsTemplate'; Schema: ''),
     (Id: 'project.setConfiguration'; Schema: '{"type":"object","properties":{"name":{"type":"string","description":"Debug, Release or one of the p' +
       'roject''s"}},"required":["name"]}'),
     (Id: 'project.setOption'; Schema: '{"type":"object","properties":{"key":{"type":"string"},"value":{"type":"string","description":"the v' +

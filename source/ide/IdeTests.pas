@@ -32,6 +32,8 @@ type
       test a public method of its first class - or a routine of its interface - SetUp making the object), put into
       the test program's uses; the new unit's file }
     function NewTestProjectIn(const AParent, ATested: string): string;
+    { a test project's files in AFolder (made), named AName, ATested's units on its path ('' none) }
+    procedure WriteTestProject(const AFolder, AName, ATested: string);
     function NewTestCase(const AUnitFile, ATestFolder: string): string;
     function BuildTestProgram(const AFolder: string; out AProgram: string; ADebug: Boolean = False): Boolean;
     function TestProgramLines(const AProgram: string; const AArgs: TArray<string>): TArray<string>;
@@ -111,14 +113,20 @@ begin
     Inc(Number);
   var Name := 'TestProject' + IntToStr(Number);
   Result := TPath.Combine(AParent, Name);
-  ForceDirectories(Result);
+  WriteTestProject(Result, Name, ATested);
+end;
+
+procedure TIdeTests.WriteTestProject(const AFolder, AName, ATested: string);
+begin
+  ForceDirectories(AFolder);
+  var Name := AName;
   var Paths := '"."';
   if ATested <> '' then
-    Paths := Paths + ', ' + JsonQuote(ExcludeTrailingPathDelimiter(ExtractRelativePath(IncludeTrailingPathDelimiter(Result),
+    Paths := Paths + ', ' + JsonQuote(ExcludeTrailingPathDelimiter(ExtractRelativePath(IncludeTrailingPathDelimiter(AFolder),
       IncludeTrailingPathDelimiter(ATested))));
-  TFile.WriteAllText(NewProjectFileOf(Result, Name), '{ "main": "' + Name + ProgramFileExtension + '", "paths": [' + Paths + '] }' + sLineBreak,
+  TFile.WriteAllText(NewProjectFileOf(AFolder, Name), '{ "main": "' + Name + ProgramFileExtension + '", "paths": [' + Paths + '] }' + sLineBreak,
     TEncoding.UTF8);
-  TFile.WriteAllText(TPath.Combine(Result, Name + ProgramFileExtension), 'program ' + Name + ';' + sLineBreak + sLineBreak + '{$APPTYPE CONSOLE}' +
+  TFile.WriteAllText(TPath.Combine(AFolder, Name + ProgramFileExtension), 'program ' + Name + ';' + sLineBreak + sLineBreak + '{$APPTYPE CONSOLE}' +
     sLineBreak + sLineBreak + 'uses' + sLineBreak + '  LumiTests;' + sLineBreak + sLineBreak + 'begin' + sLineBreak + '  RunTests;' +
     sLineBreak + 'end.' + sLineBreak, TEncoding.UTF8);
 end;

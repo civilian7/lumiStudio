@@ -1,0 +1,25 @@
+# Project templates
+
+File > New > Project lists the IDE's project types (VCL application, console
+application, package, test project), then the templates: each folder here with a
+`template.json`, and the same in the settings folder's `projects\` (one of the
+same id takes the place of this folder's). Project > Make Project Template
+writes one there from the open project.
+
+```json
+{
+  "title": { "ko": "주문 관리", "en": "Order management" },
+  "description": { "ko": "...", "en": "..." },
+  "icon": "project-app",
+  "order": 1,
+  "generator": "vclApp",
+  "folders": ["docs", "res"],
+  "files": { "README.md": "README.md", "src/$(Name)Data.pas": "Data.pas" }
+}
+```
+
+- `generator`: the sources the IDE writes first (`vclApp`, `consoleApp`, `package`,
+  `testProject`); none: the files only, `main` naming the program's file.
+- `files`: target in the project's folder, source in the template's folder. Names
+  and text take `$(Name)` `$(Title)` `$(Description)` `$(Company)` `$(Version)`
+  `$(Year)` `$(Date)`.

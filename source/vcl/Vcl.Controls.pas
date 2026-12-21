@@ -3803,13 +3803,36 @@ end;
 type
   TD2DPaintHook = procedure(ACanvas: TD2DCanvas) of object;
 
+{ 코드 주소를 점프 스텁 너머의 실제 함수로 — 다른 패키지(.fpl)의 클래스 VMT 에는 가져온 메서드가
+  <b>가져오기 스텁</b>(jmp [rip+disp32])의 주소로 들어 있다. 이 패키지 안의 <c>@TGraphicControl.DoPaintD2D</c>
+  는 실제 함수 주소라, 그대로 비교하면 「재정의하지 않았음」을 못 알아본다(vclx 의 TDivider·TLine·TRuler 가
+  DoPaint 대신 빈 DoPaintD2D 로 가서 아무것도 그리지 않던 원인). }
+function RealCodeAddress(ACode: Pointer): Pointer;
+begin
+  Result := ACode;
+  for var I := 1 to 4 do
+  begin
+    if Result = nil then
+      Exit;
+    var LBytes := PByte(Result);
+    if (LBytes[0] = $FF) and (LBytes[1] = $25) then
+      { jmp qword ptr [rip + disp32]: the address in the slot after the instruction }
+      Result := PPointer(LBytes + 6 + PInteger(LBytes + 2)^)^
+    else if LBytes[0] = $E9 then
+      { jmp rel32 }
+      Result := LBytes + 5 + PInteger(LBytes + 1)^
+    else
+      Exit;
+  end;
+end;
+
 procedure TCustomControl.Paint;
 begin
   { 주의: <b>DoPaintD2D 를 재정의한 컨트롤에서만</b> 프레임을 연다. 안 그러면 Paint 를 직접 재정의하고
     맨 앞에서 inherited 를 부르는 기존 컨트롤이 빈 프레임을 한 번 내보내 깜빡인다. }
   var LHook: TD2DPaintHook := DoPaintD2D;
 
-  if TMethod(LHook).Code = @TCustomControl.DoPaintD2D then
+  if RealCodeAddress(TMethod(LHook).Code) = RealCodeAddress(@TCustomControl.DoPaintD2D) then
   begin
     inherited;
 
@@ -6020,7 +6043,7 @@ begin
   { 주의: DoPaintD2D 를 재정의하지 않은 컨트롤은 DoPaint(스스로 열고 닫는 약속)로 간다. }
   var LHook: TD2DPaintHook := DoPaintD2D;
 
-  if TMethod(LHook).Code = @TGraphicControl.DoPaintD2D then
+  if RealCodeAddress(TMethod(LHook).Code) = RealCodeAddress(@TGraphicControl.DoPaintD2D) then
   begin
     DoPaint;
 

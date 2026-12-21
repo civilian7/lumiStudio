@@ -351,6 +351,57 @@
     },
     "project.buildAllConfigurations": {
       "description": "Build every build configuration of the project in turn (the active one restored); no menu item"
+    },
+    "project.create": {
+      "description": "Create a project from a template, no dialog: its folder made with the template's layout and opened",
+      "args": {
+        "type": "object",
+        "properties": {
+          "template": {
+            "type": "string",
+            "description": "the template's id (data\\projects\\<id>): vclApp (default), consoleApp, package, testProject, or a user's"
+          },
+          "name": {
+            "type": "string",
+            "description": "the project's name (an identifier); default Project<n>"
+          },
+          "folder": {
+            "type": "string",
+            "description": "where the project's folder goes; default the default project folder"
+          },
+          "title": {
+            "type": "string",
+            "description": "the application's title"
+          },
+          "description": {
+            "type": "string",
+            "description": "a sentence about it"
+          },
+          "company": {
+            "type": "string",
+            "description": "the company (version information)"
+          },
+          "version": {
+            "type": "string",
+            "description": "the version; default 1.0.0"
+          },
+          "addToGroup": {
+            "type": "boolean",
+            "description": "true: added to the open project group"
+          }
+        }
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "folder": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "project.saveAsTemplate": {
+      "description": "Make Project Template: the open project's files copied into a template of the user's (settings folder\\projects), its name made $(Name)"
     }
   },
   "events": {
@@ -441,6 +492,10 @@
       [
         "NodeRect",
         "project.nodeRect"
+      ],
+      [
+        "CreateProject",
+        "project.create"
       ]
     ]
   }

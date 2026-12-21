@@ -35,7 +35,7 @@
 {$R lumi.res}
 
 uses
-  Windows, Winsock2, SysUtils, Classes, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe, LumiDproj, LumiRun, LumiAbi, LumiProjectFile, System.SqlMapper, LumiDeploy, LumiInstaller;
+  Windows, Winsock2, SysUtils, Classes, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe, LumiDproj, LumiRun, LumiAbi, LumiProjectFile, System.SqlMapper, LumiDeploy, LumiInstaller, LumiDocs;
 
 type
   TDiag = record
@@ -4475,6 +4475,18 @@ end;
 
 { .lumiproj "sqlMappers": ["sql\\shop", ..]: the 2-way .sql folders of the project made into the mapper XML beside
   them (sql\\shop.mapper.xml) at each build, written only when it changes (System.SqlMapper) }
+// the project's documents (.lumiproj "docs", else its *.md and docs\): each link or image whose file is not there,
+// a warning at its place (LUMI0050). Read on every build, an up-to-date one too: documents are not the build's input.
+procedure CheckDocumentLinks;
+begin
+  var Specs: TArray<string> := nil;
+  for var Spec in JStrings(Project, 'docs') do
+    Specs := Specs + [Spec];
+  for var Document in ProjectDocuments(ExcludeTrailingPathDelimiter(ProjectDir), Specs) do
+    for var Broken in BrokenLinks(ExcludeTrailingPathDelimiter(ProjectDir), Document) do
+      AddDiag(Broken.FileName, Broken.Line, Broken.Column, 'warning', 'LUMI0050', 'link to a missing file: ' + Broken.Target);
+end;
+
 procedure ConvertSqlMappers;
 begin
   if Project.Types['sqlMappers'] <> jdtArray then
@@ -4944,6 +4956,8 @@ begin
       Phase('done');
     end;
 
+    { after the build: its rounds start with no diagnostics }
+    CheckDocumentLinks;
     if Ok and (Command = 'run') then
       RunTool(OutputExe, [], OutDir, ToolOutput);
     if Ok and (ErrorCount = 0) and (Command = 'package') then

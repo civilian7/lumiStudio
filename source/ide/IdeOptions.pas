@@ -48,6 +48,10 @@ type
     DebugDesktop: string;
     { Tools > Options > Compiling and Running: the Compiling window (off: the build runs without it) }
     ShowBuildProgress: Boolean;
+    { Tools > Options > Compiling and Running (Delphi's): the compiler's command line in the messages; the IDE
+      minimized while the program it started runs }
+    ShowCommandLine: Boolean;
+    MinimizeOnRun: Boolean;
     { Tools > Options > Environment Variables (Delphi's user overrides): NAME=value lines, given to the programs
       run and debugged }
     EnvironmentOverrides: string;
@@ -56,6 +60,8 @@ type
     AutoParameterHints: Boolean;
     { Tools > Options > Object Inspector (Delphi's): the instance list, the status bar, the grid, the gutter, hints }
     InspectorInstances, InspectorStatusBar, InspectorGridLines, InspectorGutter, InspectorHints: Boolean;
+    { Delphi's Show filter box, Bold non default values }
+    InspectorSearch, InspectorBold: Boolean;
     { Tools > Options > Autorecover (Delphi's): unsaved edits kept every AutoRecoverMinutes, offered back after a
       start that followed no normal close }
     AutoRecover: Boolean;
@@ -69,12 +75,21 @@ type
     EditorMinimap, EditorMinimapLarge, EditorWordWrap, EditorStickyScroll, EditorParameterNames, EditorCodeLens: Boolean;
     { Tools > Options > IDE Environment (Delphi's): the Welcome Page at startup, the Reopen menu's length }
     WelcomeAtStart: Boolean;
+    { Delphi's Close Welcome screen when opening a new project: File > New's project closes the Welcome Page }
+    WelcomeCloseOnNew: Boolean;
+    { Delphi's Reopen last opened project when starting: the last session (its project, its files) opened again }
+    ReopenLastProject: Boolean;
     { Help > Check for Updates by itself: at startup, at most once a day; when it last asked GitHub (yyyy-mm-dd hh:nn:ss) }
     AutoCheckUpdates: Boolean;
     LastUpdateCheck: string;
+    { Delphi's Default Project directory: where File > New puts a project ('': Documents\lumiStudio\Projects); the
+      company the last new project was made for (the New Project dialog's) }
+    ProjectsFolder: string;
+    NewProjectCompany: string;
     { Delphi's autosave of the project desktop: the views' layout kept with the project, put back when it opens }
     ProjectDesktop: Boolean;
-    RecentCount: Integer;
+    { Delphi's Reopen Menu capacity: the projects' and the files' }
+    RecentCount, RecentFileCount: Integer;
     { Tools > Options > Line Endings (Delphi's): the files the IDE makes ('crlf', 'lf'); a file whose lines end in
       different ways made the same (its most common one) when it is opened }
     NewLineEnding: string;
@@ -158,13 +173,15 @@ type
     function FormatOptions: TFormatOptions;
     function ToJson: string;
     class function FromJson(const AJson: string): TIdeOptions; static;
+    { AFile's WindowPlace, read before anything else is (the splash goes where the window will) ('' none) }
+    class function LastWindowPlace(const AFile: string): string; static;
   end;
 
 implementation
 
 {$REGION 'uses'}
 uses
-  System.SysUtils, System.Math, System.Json, IdeToolPalette;
+  System.SysUtils, System.Math, System.Json, System.IOUtils, IdeToolPalette;
 {$ENDREGION}
 
 function TIdeOptions.FormatOptions: TFormatOptions;
@@ -208,6 +225,10 @@ begin
   Result.CompletionDelay := 300;
   Result.AutoParameterHints := True;
   Result.InspectorInstances := True;
+  Result.InspectorSearch := True;
+  Result.InspectorBold := True;
+  Result.ReopenLastProject := True;
+  Result.RecentFileCount := 15;
   Result.AutoRecover := True;
   Result.EditorTabsToSpaces := True;
   Result.EditorRightMargin := True;
@@ -252,16 +273,17 @@ begin
     'showNonVisual', ShowNonVisual, 'linkMode', LinkMode, 'designTabFirst', DesignTabFirst, 'designStyleSheet', DesignStyleSheet, 'paletteSort', PaletteSort, 'paletteUsage', PaletteUsage, 'paletteRecent', PaletteRecent, 'paletteFavorites', PaletteFavorites, 'paletteHidden', PaletteHidden, 'keymap', Keymap, 'packages', Packages,
     'hiddenTools', HiddenTools, 'toolCaptions', ToolCaptions, 'editorFont', EditorFont, 'editorFontSize', EditorFontSize, 'uiFont', UIFont, 'uiFontSize', UIFontSize, 'bottomFullWidth', BottomFullWidth, 'leftTabs', LeftTabs, 'rightTabs', RightTabs, 'bottomTabs', BottomTabs, 'filesPinned', FilesPinned, 'disabledPackages', DisabledPackages, 'filesSourceOnly', FilesSourceOnly, 'filesBuildOutput', FilesBuildOutput, 'filesHidden', FilesHidden, 'filesFollow', FilesFollow, 'tabWidth', TabWidth,
     'autoCompletion', AutoCompletion, 'fadeUnused', FadeUnused, 'spelling', Spelling, 'spellLanguages', SpellLanguages, 'inspections', Inspections, 'disabledInspections', DisabledInspections, 'structPatterns', StructPatterns, 'formatIndent', FormatIndent, 'formatBlankLines', FormatBlankLines, 'formatCommaSpace', FormatCommaSpace, 'formatAssignSpace', FormatAssignSpace, 'formatKeywords', FormatKeywords, 'formatOnSave', FormatOnSave, 'notifyExceptions', NotifyExceptions, 'debugChildren', DebugChildren, 'ignoredExceptions', IgnoredExceptions, 'theme', Theme, 'language', Language, 'windowPlace', WindowPlace, 'startupDesktop', StartupDesktop, 'debugDesktop', DebugDesktop,
-    'favoriteProjects', FavoriteProjects, 'showBuildProgress', ShowBuildProgress, 'environmentOverrides',
+    'favoriteProjects', FavoriteProjects, 'showBuildProgress', ShowBuildProgress, 'showCommandLine', ShowCommandLine,
+    'minimizeOnRun', MinimizeOnRun, 'environmentOverrides',
     EnvironmentOverrides, 'completionDelay', CompletionDelay, 'autoParameterHints', AutoParameterHints,
     'inspectorInstances', InspectorInstances, 'inspectorStatusBar', InspectorStatusBar, 'inspectorGridLines',
-    InspectorGridLines, 'inspectorGutter', InspectorGutter, 'inspectorHints', InspectorHints, 'autoRecover', AutoRecover,
+    InspectorGridLines, 'inspectorGutter', InspectorGutter, 'inspectorHints', InspectorHints, 'inspectorSearch', InspectorSearch, 'inspectorBold', InspectorBold, 'autoRecover', AutoRecover,
     'autoRecoverMinutes', AutoRecoverMinutes, 'editorTabsToSpaces', EditorTabsToSpaces, 'editorSmartTabs', EditorSmartTabs,
     'editorPastEndOfLine', EditorPastEndOfLine, 'editorRightMargin', EditorRightMargin, 'editorRightMarginColumn',
     EditorRightMarginColumn, 'editorActiveLine', EditorActiveLine, 'editorMinimap', EditorMinimap, 'editorMinimapLarge',
     EditorMinimapLarge, 'editorWordWrap', EditorWordWrap, 'editorStickyScroll', EditorStickyScroll, 'editorParameterNames',
-    EditorParameterNames, 'editorCodeLens', EditorCodeLens, 'welcomeAtStart', WelcomeAtStart, 'autoCheckUpdates', AutoCheckUpdates, 'lastUpdateCheck', LastUpdateCheck, 'projectDesktop', ProjectDesktop, 'recentCount',
-    RecentCount, 'newLineEnding', NewLineEnding, 'unifyLineEndings', UnifyLineEndings, 'languageTabs', LanguageTabs,
+    EditorParameterNames, 'editorCodeLens', EditorCodeLens, 'welcomeAtStart', WelcomeAtStart, 'autoCheckUpdates', AutoCheckUpdates, 'lastUpdateCheck', LastUpdateCheck, 'projectsFolder', ProjectsFolder, 'newProjectCompany', NewProjectCompany, 'projectDesktop', ProjectDesktop, 'recentCount',
+    RecentCount, 'recentFileCount', RecentFileCount, 'welcomeCloseOnNew', WelcomeCloseOnNew, 'reopenLastProject', ReopenLastProject, 'newLineEnding', NewLineEnding, 'unifyLineEndings', UnifyLineEndings, 'languageTabs', LanguageTabs,
     'searchCase', SearchCase, 'searchWholeWords', SearchWholeWords, 'searchWrap', SearchWrap, 'searchHighlight',
     SearchHighlight, 'hiddenStatusParts', HiddenStatusParts, 'zenHideMenu', ZenHideMenu, 'zenHideTools', ZenHideTools,
     'zenHideStatus', ZenHideStatus, 'zenMaximize', ZenMaximize, 'hiddenInsight', HiddenInsight, 'insightRecentFirst',
@@ -270,6 +292,22 @@ begin
     SymbolPath, 'pluginSettings', PluginSettings]);
   try
     Result := Doc.ToJSON(False);
+  finally
+    Doc.Free;
+  end;
+end;
+
+class function TIdeOptions.LastWindowPlace(const AFile: string): string;
+begin
+  Result := '';
+  if not FileExists(AFile) then
+    Exit;
+  var Doc := ParseJsonObject(TFile.ReadAllText(AFile, TEncoding.UTF8));
+  if Doc = nil then
+    Exit;
+  try
+    if Doc.Types['windowPlace'] = jdtString then
+      Result := Doc.S['windowPlace'];
   finally
     Doc.Free;
   end;
@@ -354,6 +392,10 @@ begin
       Result.AutoCompletion := Doc.B['autoCompletion'];
     if Doc.Contains('showBuildProgress') then
       Result.ShowBuildProgress := Doc.B['showBuildProgress'];
+    if Doc.Contains('showCommandLine') then
+      Result.ShowCommandLine := Doc.B['showCommandLine'];
+    if Doc.Contains('minimizeOnRun') then
+      Result.MinimizeOnRun := Doc.B['minimizeOnRun'];
     if Doc.Contains('environmentOverrides') then
       Result.EnvironmentOverrides := Doc.S['environmentOverrides'];
     if Doc.Contains('completionDelay') then
@@ -388,10 +430,20 @@ begin
       Result.AutoCheckUpdates := Doc.B['autoCheckUpdates'];
     if Doc.Contains('lastUpdateCheck') then
       Result.LastUpdateCheck := Doc.S['lastUpdateCheck'];
+    if Doc.Contains('projectsFolder') then
+      Result.ProjectsFolder := Doc.S['projectsFolder'];
+    if Doc.Contains('newProjectCompany') then
+      Result.NewProjectCompany := Doc.S['newProjectCompany'];
     if Doc.Contains('projectDesktop') then
       Result.ProjectDesktop := Doc.B['projectDesktop'];
     if Doc.Contains('recentCount') then
       Result.RecentCount := EnsureRange(Doc.I['recentCount'], 1, 30);
+    if Doc.Contains('recentFileCount') then
+      Result.RecentFileCount := EnsureRange(Doc.I['recentFileCount'], 1, 30);
+    if Doc.Contains('welcomeCloseOnNew') then
+      Result.WelcomeCloseOnNew := Doc.B['welcomeCloseOnNew'];
+    if Doc.Contains('reopenLastProject') then
+      Result.ReopenLastProject := Doc.B['reopenLastProject'];
     if Doc.Contains('newLineEnding') then
       Result.NewLineEnding := if SameText(Doc.S['newLineEnding'], 'lf') then 'lf' else 'crlf';
     if Doc.Contains('unifyLineEndings') then
@@ -446,6 +498,10 @@ begin
       Result.InspectorGutter := Doc.B['inspectorGutter'];
     if Doc.Contains('inspectorHints') then
       Result.InspectorHints := Doc.B['inspectorHints'];
+    if Doc.Contains('inspectorSearch') then
+      Result.InspectorSearch := Doc.B['inspectorSearch'];
+    if Doc.Contains('inspectorBold') then
+      Result.InspectorBold := Doc.B['inspectorBold'];
     if Doc.Contains('fadeUnused') then
       Result.FadeUnused := Doc.B['fadeUnused'];
     if Doc.Contains('spelling') then

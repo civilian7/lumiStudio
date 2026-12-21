@@ -1810,6 +1810,14 @@ begin
     바뀌거나 아예 사라진다. 편집기만 옛 자리에 남으면 엉뚱한 노드를 고치는 것처럼 보인다. }
   EndNodeEdit(False);
 
+  { 주의: 선택은 행 번호(FSelectedIndex)로 들고 있다 — 목록이 다시 만들어지면 <b>같은 노드</b>를
+    다시 가리키게 한다. 그러지 않으면 위쪽 가지가 펼쳐지거나 접힌 뒤 선택이 엉뚱한 노드로 옮겨 간다
+    (옵션 창: 편집기를 고른 뒤 다른 가지를 펼치면 「언어」가 선택됨). }
+  var LKeep: TTreeNode := nil;
+  var LOld := GetDisplayNodes;
+  if (FSelectedIndex >= 0) and (FSelectedIndex < LOld.Count) then
+    LKeep := LOld[FSelectedIndex];
+
   FFlatNodes.Clear;
   for var I := 0 to FRootNodes.Count - 1 do
     BuildFlatListRecursive(FRootNodes[I]);
@@ -1820,6 +1828,15 @@ begin
   if FFilterText <> '' then
   begin
     ApplyFilter;
+  end;
+
+  if Assigned(LKeep) then
+  begin
+    var LNew := GetDisplayNodes;
+    { 사라진 노드(지워졌을 수 있다 — 포인터만 비교하고 따라가지 않는다)면 예전대로 행 번호를 둔다 }
+    var LAt := LNew.IndexOf(LKeep);
+    if LAt >= 0 then
+      FSelectedIndex := LAt;
   end;
 
   UpdateStatusText;

@@ -744,6 +744,9 @@ type
     procedure PeInfo(const AFile: WideString; ALog: WordBool); safecall;
     { project.nodeRect: Project tree row }
     procedure NodeRect(const AName: WideString); safecall;
+    { project.create: Create a project from a template, no dialog: its folder made with the template's layout and opened }
+    function CreateProject(const ATemplate, AName, AFolder, ATitle, ADescription, ACompany, AVersion: WideString;
+      AAddToGroup: WordBool): WideString; safecall;
   end;
 
   IRefactorServices = interface

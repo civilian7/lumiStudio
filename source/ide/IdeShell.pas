@@ -15,7 +15,7 @@ uses
   Vcl.TextEditor.SharedEditors, Vcl.TextEditor.StickyScroll, Vcl.TextEditor.Types, Vcl.TextEditor.Utils, Vcl.StatusBar, Vcl.ImageBox,
   LumiPe, LumiAbi, Vcl.RadioGroup, Vcl.ActionTargets, Vcl.CheckControls, Insight.Docs, Insight.XmlDoc, Insight.Diagram, Vcl.Mermaid, IdeModelViewer,
   IdeFormSearch, IdeStructSearch, IdeSpell, IdeDiagTools, IdeHeapSnapshots, IdeToolPalette, IdeSplash, IdeFormPositioner, IdeMenus, IdeDelphiSettings, IdeTypes, IdeOptions,
-  IdeCommands, IdeDebugger, IdeProgramLog, IdeElevation, IdeTests, IdeGit, IdeDesktops, IdeMessages, IdeHelp, IdeRefactor, IdeCodeInsight, IdeXmlDoc,
+  IdeCommands, IdeDebugger, IdeProgramLog, IdeElevation, IdeTests, IdeNewProject, IdeGit, IdeDesktops, IdeMessages, IdeHelp, IdeRefactor, IdeCodeInsight, IdeXmlDoc,
   IdeDiagnostics, IdeSettings, IdeProject, IdeRun, IdeFormDesigner, IdeStartPage, IdeApiClient, IdeMacros, IdePackageEditor, IdeComponentWizards, IdeMinimapPreview,
   IdeModuleApi, IdeProjectApi, IdeDebugApi, IdeAreaApi, IdeUiApi, IdeInsightApi, IdeExtensionApi, IdeDesignApi;
 {$ENDREGION}
@@ -164,6 +164,8 @@ const
   ProjectNodeConfiguration = 2;
   ProjectNodePlatforms = 3;
   ProjectNodePlatform = 4;
+  { a project's Documents node and its folders: DocFolders[Tag - ProjectNodeDocFolder] }
+  ProjectNodeDocFolder = 1000;
 
 type
   { a package's REGPROCS export: its units' Register procedures (Delphi's install step runs them) }
@@ -307,6 +309,12 @@ type
     Git: TIdeGit;
     { the project's tests (DUnitX-like test projects): the Test Insight panel, running and debugging them, code coverage }
     Testing: TIdeTests;
+    { File > New > Project (the project templates, the new project's details, the default project folder) and
+      File > New > Document }
+    NewProjects: TIdeNewProject;
+    { the project manager's document folders (a Documents node's, its folders'): a node's Tag is
+      ProjectNodeDocFolder + its index }
+    DocFolders: TArray<string>;
     { the debugger (lumidbg) and its windows: breakpoints, call stack, locals, watches, threads, modules, CPU, the event log }
     Debugging: TIdeDebugger;
     { the program's System.Log entries (TLogRelay), the Program Log panel }
@@ -665,8 +673,12 @@ type
     { File > New > Windows VCL Application, Project > Add New Project (Delphi's): a new project folder beside the
       open one (asked for when none is open) - its project file, its program and a first form; in the group with the
       open project, then the active one }
-    procedure NewVclApplication;
-    function NewConsoleApplication: string;
+    { a new project's files in AFolder (made), named AName: the program's file (File > New > Project, IdeNewProject) }
+    function WriteVclApplication(const AFolder, AName: string): string;
+    function WriteConsoleApplication(const AFolder, AName: string): string;
+    function WritePackage(const AFolder, AName: string): string;
+    { a VCL application's main form, the project open }
+    procedure AddMainForm(const AProgram: string);
     { Search > Go to Implementation: the declaration of the name at the caret, then its body when it has one }
     procedure GoToImplementation;
     { File > Open Favorite: the favorite projects, made as the menu opens; Properties: add the open one, remove }
@@ -686,6 +698,8 @@ type
     procedure FillProjectTree;
     { the project tree's selected project folder ('' none) }
     function SelectedProjectFolder: string;
+    { the folder of the document or document folder chosen in the project manager ('' none) }
+    function SelectedDocFolder: string;
     { the File > New commands the IDE does (New Items lists them) }
     function NewItemIds: TArray<string>;
     { the memory leak report of a program the IDE runs: the RTL's (leaktrack) when LUMI_LEAKS names a file - set
@@ -1220,6 +1234,8 @@ function ConstParameterList(const AHeader: string): string;
 function IsTypeOrDescendant(const AContext: TCodeContext; const ATypeName, AOwner: string): Boolean;
 function ChainBefore(const ALine: string; AStop: Integer): string;
 function ToolButtonHandler(const AAction: TProc): TNotifyEvent;
+{ a list's OnSelect: AShow with the item chosen }
+function ToolListChangeHandler(AList: TListBox; const AShow: TProc<Integer>): TListBoxItemEvent;
 { a box with its browse button inside it, at its right end (the folder icon; Delphi's '...' beside the box): AAction on
   a click. Every dialog's path box is one }
 function NewBrowseEdit(AOwner: TComponent; AParent: TWinControl; const AText: string; const AAction: TProc): TButtonEdit;
@@ -1308,13 +1324,15 @@ implementation
 uses
   { first: its names (TStyleSheet ...) do not hide Vcl.Styles' }
   Vcl.Style,
+  { first too: its doHorizontal does not hide the docking's }
+  Vcl.Divider,
   System.IOUtils, System.Math, System.TypInfo, System.Masks, System.Generics.Collections, Win32.System.Threading, Win32.System.Memory,
   Win32.UI.Shell, Win32.System.Ole, Vcl.Base.Dialogs, Vcl.Commands, Vcl.Styles, Vcl.IdeServices, Vcl.Clipbrd, Vcl.FormFile, Vcl.CommandServer, Vcl.Events,
   Vcl.TabStyleRenderer, Vcl.Controls, Vcl.Dock.Types, Vcl.Buttons, Vcl.Samples.Spin, Insight.Lexer, Vcl.Inspector.Rtti, System.Lang,
   Vcl.Themes, Vcl.Color, Vcl.InputDialog, Vcl.Inspector.Dialogs, Vcl.ActionList, Insight.Format,
   Vcl.MarkdownViewer, Vcl.LogViewer, System.Process, Vcl.Svg, Vcl.Glyphs, Vcl.FormFile.Design,
   System.Async, System.Hash, Net.HttpClient, Net.HttpRequest, Vcl.Shell.DragFiles, Vcl.TextEditor.KeyCommands, Insight.Syntax, Insight.Inspections, Vcl.TextEditor.CodeFolding.Ranges, IdeStrings,
-  IdeDesignArea, LumiProjectFile, LumiInstaller, Vcl.Bevel, IdeToolPaths, System.Generics.Defaults, System.RipGrep;
+  IdeDesignArea, LumiProjectFile, LumiInstaller, LumiDocs, Vcl.Bevel, IdeToolPaths, System.Generics.Defaults, System.RipGrep;
 {$ENDREGION}
 
 type
@@ -1637,6 +1655,7 @@ begin
   Desktops := TIdeDesktops.Create(Self);
   Git := TIdeGit.Create(Self);
   Testing := TIdeTests.Create(Self);
+  NewProjects := TIdeNewProject.Create(Self);
   Debugging := TIdeDebugger.Create(Self);
   ProgramLog := TIdeProgramLog.Create(Self);
   SetBounds(40, 40, 1100, 700);
@@ -2890,12 +2909,34 @@ begin
   RegisterCommand('file.new.testProject', function: string begin Result := SRes(@SNewTestProject); end,
     procedure(ACall: TCommandCall)
     begin
-      if FFolder = '' then
-        Exit;
-      var Folder := Testing.NewTestProjectIn(ExtractFileDir(FFolder), FFolder);
-      ProjectArea.AddProjectToGroup(Folder);
-      OpenFile(TPath.Combine(Folder, ExtractFileName(Folder) + ProgramFileExtension));
+      NewProjects.NewProjectDialog('testProject', True);
     end, 'file', '', '', '', Self);
+  { a project made from a template, no dialog (File > New > Project's): template (its id), name, folder (where the
+    project's folder goes; '' the default project folder), title, description, company, version, addToGroup }
+  RegisterCommand('project.create', function: string begin Result := 'Create a project from a template'; end,
+    procedure(ACall: TCommandCall)
+    begin
+      var Template: TProjectTemplate;
+      if not NewProjects.FindTemplate(ACall.ArgText('template', 'vclApp'), Template) then
+        raise Exception.Create('no such template: ' + ACall.ArgText('template', 'vclApp'));
+      var Details := Default(TNewProjectDetails);
+      Details.Location := ACall.ArgText('folder');
+      if Details.Location = '' then
+        Details.Location := NewProjects.DefaultFolder;
+      Details.Name := ACall.ArgText('name');
+      if Details.Name = '' then
+        Details.Name := NewProjects.FreeName(Details.Location, 'Project');
+      Details.Title := ACall.ArgText('title', Details.Name);
+      Details.Description := ACall.ArgText('description');
+      Details.Company := ACall.ArgText('company');
+      Details.Version := ACall.ArgText('version', '1.0.0');
+      Details.AddToGroup := ACall.ArgText('addToGroup', 'false') = 'true';
+      var Why := NewProjects.Problem(Details);
+      if Why <> '' then
+        raise Exception.Create(Why);
+      var Folder := NewProjects.CreateProject(Template, Details);
+      ACall.ResultDoc := JsonObjectOf(['folder', Folder]);
+    end, 'project', '', '', '', Self);
   RegisterCommand('file.new.testCase', function: string begin Result := SRes(@SNewTestCase); end,
     procedure(ACall: TCommandCall)
     begin
@@ -4431,31 +4472,7 @@ begin
   Router.Route('help.contents', procedure begin HelpArea.ShowHelp; end);
 
   { File > New > Package: beside the open project, in its group (Delphi adds it to the project group) }
-  Router.Route('file.new.package', procedure
-    begin
-      var Parent := '';
-      if FFolder <> '' then
-        Parent := ExtractFileDir(FFolder)
-      else
-      begin
-        var FolderDialog := Vcl.Base.Dialogs.TFileOpenDialog.Create(nil);
-        try
-          FolderDialog.Options := [fdoPickFolders];
-          if FolderDialog.Execute(Handle) then
-            Parent := FolderDialog.FileName;
-        finally
-          FolderDialog.Free;
-        end;
-      end;
-      if Parent = '' then
-        Exit;
-      var Folder := NewPackageIn(Parent);
-      if FFolder = '' then
-        OpenFolder(Folder)
-      else
-        ProjectArea.AddProjectToGroup(Folder);
-      OpenFile(TPath.Combine(Folder, ExtractFileName(Folder) + PackageFileExtension));
-    end);
+  Router.Route('file.new.package', procedure begin NewProjects.NewProjectDialog('package', False); end);
 
   Router.Route('component.packageEditor', procedure begin PackageEditor.ShowEditor; end);
 
@@ -4826,14 +4843,20 @@ begin
   Router.Route('file.saveAs', procedure begin SaveActiveAs; end);
   Router.Route('file.new.unit', procedure begin NewUnit; end);
   Router.Route('file.new.form', procedure begin FormDesigner.NewForm; end);
-  Router.Route(['file.new.vclApp', 'project.addNewProject'], procedure(const AId: string) begin NewVclApplication; end);
-  Router.Route('file.new.consoleApp', procedure begin NewConsoleApplication; end);
+  { File > New's projects: the New Project dialog, the template chosen first }
+  Router.Route('file.new.project', procedure begin NewProjects.NewProjectDialog('', False); end);
+  Router.Route('file.new.vclApp', procedure begin NewProjects.NewProjectDialog('vclApp', False); end);
+  Router.Route('file.new.consoleApp', procedure begin NewProjects.NewProjectDialog('consoleApp', False); end);
   Router.Route('project.clean', procedure begin ProjectArea.CleanProject(False); end);
   Router.Route('project.clearUnitCache', procedure begin ProjectArea.CleanProject(True); end);
   Router.Route('search.goToDefinition', procedure begin CodeInsight.GoToDeclaration; end);
   Router.Route('search.goToImplementation', procedure begin GoToImplementation; end);
   Router.Route('view.desktops.startup', procedure begin Desktops.StartupDesktopDialog; end);
   Router.Route('view.desktops.setDebug', procedure begin Desktops.DebugDesktopDialog; end);
+  Router.Route('file.new.document', procedure begin NewProjects.NewDocument(SelectedDocFolder); end);
+  Router.Route('project.saveAsTemplate', procedure begin NewProjects.SaveAsTemplate; end);
+  { Delphi's Add New Project: the New Project dialog, the project added to the group }
+  Router.Route('project.addNewProject', procedure begin NewProjects.NewProjectDialog('', True); end);
 
   { Delphi 7's Component List (d7studio's): the palette's components by name, the chosen one put on the form }
   Router.Route('view.componentList', procedure
@@ -6529,7 +6552,7 @@ begin
   var FullName := ExpandFileName(AFileName);
   var List: TArray<string> := [FullName];
   for var FileName in RecentLines(RecentFilesFile) do
-    if not SameText(FileName, FullName) and (Length(List) < Max(1, Options.RecentCount)) then
+    if not SameText(FileName, FullName) and (Length(List) < Max(1, Options.RecentFileCount)) then
       List := List + [FileName];
   ForceDirectories(ExtractFilePath(RecentFilesFile));
   TFile.WriteAllLines(RecentFilesFile, List, TEncoding.UTF8);
@@ -6539,7 +6562,7 @@ function TIdeShell.RecentFiles: TArray<string>;
 begin
   Result := nil;
   for var FileName in RecentLines(RecentFilesFile) do
-    if FileExists(FileName) and (Length(Result) < Max(1, Options.RecentCount)) then
+    if FileExists(FileName) and (Length(Result) < Max(1, Options.RecentFileCount)) then
       Result := Result + [FileName];
 end;
 
@@ -6638,6 +6661,8 @@ begin
     Result := 'project-style'
   else if Extension = '.iss' then
     Result := 'project-installer'
+  else if Extension = '.md' then
+    Result := 'project-document'
   else
     Result := 'file';
 end;
@@ -6716,6 +6741,43 @@ procedure TIdeShell.FillProjectTree;
         Add(ANode, FileName);
     for var FileName in Others do
       Add(ANode, FileName);
+
+    { the project's documents (LumiDocs: .lumiproj "docs", else its *.md and docs\), under their folders }
+    var Documents := ProjectDocuments(AFolder, ProjectArea.ReadProjectSetting(AFolder, 'docs').Split([';'], TStringSplitOptions.ExcludeEmpty));
+    if Length(Documents) = 0 then
+      Exit;
+    var DocNode := ANode.AddChild(SRes(@SProjectDocumentsNode));
+    DocNode.IconName := 'project-documents';
+    DocNode.Tag := ProjectNodeDocFolder + Length(DocFolders);
+    DocFolders := DocFolders + [ExcludeTrailingPathDelimiter(AFolder)];
+    var Root := IncludeTrailingPathDelimiter(ExpandFileName(AFolder));
+    for var Document in Documents do
+    begin
+      var Parent := DocNode;
+      var Relative := Document;
+      if SameText(Copy(Document, 1, Length(Root)), Root) then
+        Relative := Copy(Document, Length(Root) + 1, MaxInt);
+      var Parts := Relative.Split(['\']);
+      var Path := ExcludeTrailingPathDelimiter(Root);
+      for var I := 0 to High(Parts) - 1 do
+      begin
+        Path := Path + '\' + Parts[I];
+        var Found: TTreeNode := nil;
+        for var J := 0 to Parent.Children.Count - 1 do
+          if (Parent.Children[J].Tag >= ProjectNodeDocFolder) and SameText(Parent.Children[J].Text, Parts[I]) then
+            Found := Parent.Children[J];
+        if Found = nil then
+        begin
+          Found := Parent.AddChild(Parts[I]);
+          Found.IconName := 'folder';
+          Found.Tag := ProjectNodeDocFolder + Length(DocFolders);
+          DocFolders := DocFolders + [Path];
+          Found.Expanded := False;
+        end;
+        Parent := Found;
+      end;
+      Add(Parent, Document);
+    end;
   end;
 
   { Delphi's first two nodes of a project: its build configurations (the active one bold, a double click makes one
@@ -6756,6 +6818,7 @@ procedure TIdeShell.FillProjectTree;
 
 begin
   Tree.RootNodes.Clear;
+  DocFolders := nil;
   if ProjectArea.GroupFile = '' then
   begin
     if FFolder = '' then
@@ -6785,6 +6848,18 @@ begin
     ProjectNode.Expanded := Active;
   end;
   GroupNode.Expanded := True;
+end;
+
+function TIdeShell.SelectedDocFolder: string;
+begin
+  Result := '';
+  var Node := Tree.SelectedNode;
+  if Node = nil then
+    Exit;
+  if (Node.Tag >= ProjectNodeDocFolder) and (Node.Tag - ProjectNodeDocFolder <= High(DocFolders)) then
+    Exit(DocFolders[Node.Tag - ProjectNodeDocFolder]);
+  if SameText(ExtractFileExt(Node.Hint), '.md') and FileExists(Node.Hint) then
+    Exit(ExtractFileDir(Node.Hint));
 end;
 
 function TIdeShell.SelectedProjectFolder: string;
@@ -6839,6 +6914,7 @@ begin
   FormDesigner.Designs := nil;
   Debugging.Free;
   Testing.Free;
+  NewProjects.Free;
   Git.Free;
   Desktops.Free;
   MessageArea.Free;
@@ -7375,8 +7451,9 @@ end;
 function ArrangeRows(AArea: TWinControl; ALeft, ATop, AWide, ABottom: Integer; const AKeep: array of TControl;
   ANameWidth: Integer = 0): Integer;
 const
-  RowHeight = 28;
-  RowStep = 40;
+  { Delphi's boxes (an edit 23, a combo box 26 at 96 dpi): not the platform's touch-sized 32 }
+  RowHeight = 24;
+  RowStep = 34;
   CheckStep = 28;
   NumberWidth = 120;
 begin
@@ -7422,15 +7499,26 @@ begin
   begin
     var Item := Items[Index];
     if not (Item is TCustomLabel) and not (Item is TCustomCheckBox) and not (Item is TButton) and not (Item is TRadioGroup) and
-      not IsField(Item) then
+      not IsField(Item) and not (Item is TDivider) then
     begin
       Grown := Item;
       GrownAt := Index;
     end;
+    { a section's title (Delphi's options pages: the title, a line after it to the right): the divider writes its
+      caption 8 pixels in, so it starts 8 before the rows }
+    if Item is TDivider then
+    begin
+      if Top > ATop then
+        Inc(Top, 8);
+      Item.SetBounds(ALeft - 8, Top, AWide + 8, 28);
+      Inc(Top, 34);
+      Inc(Index);
+      Continue;
+    end;
     if IsName(Index) then
     begin
       var Field := Items[Index + 1];
-      Item.SetBounds(ALeft, Top + 4, LabelWidth - 8, 20);
+      Item.SetBounds(ALeft, Top + 2, LabelWidth - 8, 20);
       var Wide := if Field is TSpinEdit then Min(NumberWidth, FieldWidth) else FieldWidth;
       Field.SetBounds(FieldLeft, Top, Wide, RowHeight);
       Inc(Top, RowStep);
@@ -7475,7 +7563,8 @@ begin
     end
     else if Item is TRadioGroup then
     begin
-      Item.SetBounds(ALeft, Top, AWide, 36 + TRadioGroup(Item).Items.Count * 26);
+      { its own height (the rows and a margin below as above) }
+      Item.SetBounds(ALeft, Top, AWide, TRadioGroup(Item).PreferredHeight);
       Inc(Top, Item.Height + 12);
     end
     else if Item is TButton then
@@ -10487,7 +10576,7 @@ end;
 
 procedure TIdeShell.SetListPanelMenus;
 begin
-  SetTreePanelMenu('project', Tree, TreeNodeDblClick, ['project.group.add', 'project.group.activate', '-',
+  SetTreePanelMenu('project', Tree, TreeNodeDblClick, ['project.addNewProject', 'file.new.document', 'project.group.add', 'project.group.activate', '-',
     'project.add', 'project.remove', '-', 'project.compileAll', 'project.buildAll', '-', 'project.compile',
     'project.build', 'project.syntaxCheck', 'project.buildAllConfigurations', '-', 'project.viewSource', 'project.options', '-',
     'file.saveAll']);
@@ -13245,80 +13334,49 @@ end;
 
 { File > New > Console Application (Delphi's): a new project beside the open one - a console program that
   reports an exception it lets out }
-function TIdeShell.NewConsoleApplication: string;
+function TIdeShell.WriteConsoleApplication(const AFolder, AName: string): string;
 begin
-  Result := '';
-  var Parent := ProjectArea.NewProjectParent;
-  if Parent = '' then
-    Exit;
-  var Number := 1;
-  while DirectoryExists(TPath.Combine(Parent, 'Project' + IntToStr(Number))) do
-    Inc(Number);
-  var Name := 'Project' + IntToStr(Number);
-  var Folder := TPath.Combine(Parent, Name);
-  ForceDirectories(Folder);
-  TFile.WriteAllText(NewProjectFileOf(Folder, Name), ProjectArea.NewProjectSettings(Name + ProgramFileExtension) + sLineBreak, TEncoding.UTF8);
-  ProjectArea.AddDefaultIcon(Folder, Name);
-  Result := TPath.Combine(Folder, Name + ProgramFileExtension);
+  var Name := AName;
+  ForceDirectories(AFolder);
+  TFile.WriteAllText(NewProjectFileOf(AFolder, Name), ProjectArea.NewProjectSettings(Name + ProgramFileExtension) + sLineBreak, TEncoding.UTF8);
+  ProjectArea.AddDefaultIcon(AFolder, Name);
+  Result := TPath.Combine(AFolder, Name + ProgramFileExtension);
   WriteSourceFile(Result,
     'program ' + Name + ';' + sLineBreak + sLineBreak + '{$APPTYPE CONSOLE}' + sLineBreak + sLineBreak +
     'uses' + sLineBreak + '  SysUtils;' + sLineBreak + sLineBreak +
     'begin' + sLineBreak + '  try' + sLineBreak + sLineBreak + '  except' + sLineBreak + '    on E: Exception do' + sLineBreak +
     '      Writeln(E.ClassName, '': '', E.Message);' + sLineBreak + '  end;' + sLineBreak + 'end.' + sLineBreak);
-  if FFolder <> '' then
-    ProjectArea.AddProjectToGroup(Folder);
-  OpenFolder(Folder);
-  OpenFile(Result);
 end;
 
-procedure TIdeShell.NewVclApplication;
+function TIdeShell.WriteVclApplication(const AFolder, AName: string): string;
 begin
-  var Parent := '';
-  if FFolder <> '' then
-    Parent := ExtractFileDir(ExcludeTrailingPathDelimiter(FFolder))
-  else
-  begin
-    var FolderDialog := Vcl.Base.Dialogs.TFileOpenDialog.Create(nil);
-    try
-      FolderDialog.Options := [fdoPickFolders];
-      if FolderDialog.Execute(Handle) then
-        Parent := FolderDialog.FileName;
-    finally
-      FolderDialog.Free;
-    end;
-  end;
-  if Parent = '' then
-    Exit;
-  var Number := 1;
-  while DirectoryExists(TPath.Combine(Parent, 'Project' + IntToStr(Number))) do
-    Inc(Number);
-  var Name := 'Project' + IntToStr(Number);
-  var Folder := TPath.Combine(Parent, Name);
-  ForceDirectories(Folder);
-  TFile.WriteAllText(NewProjectFileOf(Folder, Name), ProjectArea.NewProjectSettings(Name + ProgramFileExtension) + sLineBreak, TEncoding.UTF8);
-  ProjectArea.AddDefaultIcon(Folder, Name);
-  ProjectArea.AddDefaultStyle(Folder);
+  var Name := AName;
+  ForceDirectories(AFolder);
+  TFile.WriteAllText(NewProjectFileOf(AFolder, Name), ProjectArea.NewProjectSettings(Name + ProgramFileExtension) + sLineBreak, TEncoding.UTF8);
+  ProjectArea.AddDefaultIcon(AFolder, Name);
   { the application's look: app.css, built into the program and given to every form }
-  WriteSourceFile(TPath.Combine(Folder, Name + ProgramFileExtension),
+  ProjectArea.AddDefaultStyle(AFolder);
+  Result := TPath.Combine(AFolder, Name + ProgramFileExtension);
+  WriteSourceFile(Result,
     'program ' + Name + ';' + sLineBreak + sLineBreak + '{$APPTYPE GUI}' + sLineBreak + sLineBreak +
     'uses' + sLineBreak + '  Vcl.Styles, Vcl.Base.Forms;' + sLineBreak + sLineBreak +
     '{$embedstr AppStyle ''app.css''}' + sLineBreak + sLineBreak +
     'begin' + sLineBreak + '  Application.Initialize;' + sLineBreak + '  RegisterAppStyle(AppStyle, ''app.css'');' + sLineBreak +
     '  Application.Run;' + sLineBreak + 'end.' + sLineBreak);
-  if FFolder <> '' then
-    ProjectArea.AddProjectToGroup(Folder);
-  OpenFolder(Folder);
-  { its first form (in the program's uses), made the main one }
+end;
+
+procedure TIdeShell.AddMainForm(const AProgram: string);
+begin
+  { the program's first form (in its uses: the open project's), made the main one }
   var MainForm := FormDesigner.NewForm;
-  var Program_ := TPath.Combine(Folder, Name + ProgramFileExtension);
-  var Text := TFile.ReadAllText(Program_, TEncoding.UTF8);
+  var Text := TFile.ReadAllText(AProgram, TEncoding.UTF8);
   Text := Text.Replace('  Application.Run;', '  Application.CreateForm(T' + MainForm + ', ' + MainForm + ');' + sLineBreak +
     '  Application.Run;');
-  TFile.WriteAllText(Program_, Text, TEncoding.UTF8);
+  TFile.WriteAllText(AProgram, Text, TEncoding.UTF8);
   for var Index := 0 to Tabs.PageCount - 1 do
-    if SameText(Tabs.Pages[Index].Hint, Program_) and (Tabs.Pages[Index].ControlCount > 0) and
+    if SameText(Tabs.Pages[Index].Hint, AProgram) and (Tabs.Pages[Index].ControlCount > 0) and
       (Tabs.Pages[Index].Controls[0] is TCodeEditor) then
-      TCodeEditor(Tabs.Pages[Index].Controls[0]).LoadFromFile(Program_);
+      TCodeEditor(Tabs.Pages[Index].Controls[0]).LoadFromFile(AProgram);
 end;
 
 procedure TIdeShell.GoToImplementation;
@@ -14513,9 +14571,16 @@ begin
     Inc(Number);
   var Name := 'Package' + IntToStr(Number);
   Result := TPath.Combine(AParent, Name);
-  ForceDirectories(Result);
-  TFile.WriteAllText(NewProjectFileOf(Result, Name), '{ "main": "' + Name + '.fpk" }' + sLineBreak, TEncoding.UTF8);
-  TFile.WriteAllText(TPath.Combine(Result, Name + PackageFileExtension), 'package ' + Name + ';' + sLineBreak + sLineBreak + '{$I package.inc}' +
+  WritePackage(Result, Name);
+end;
+
+function TIdeShell.WritePackage(const AFolder, AName: string): string;
+begin
+  var Name := AName;
+  ForceDirectories(AFolder);
+  TFile.WriteAllText(NewProjectFileOf(AFolder, Name), '{ "main": "' + Name + '.fpk" }' + sLineBreak, TEncoding.UTF8);
+  Result := TPath.Combine(AFolder, Name + PackageFileExtension);
+  TFile.WriteAllText(Result, 'package ' + Name + ';' + sLineBreak + sLineBreak + '{$I package.inc}' +
     sLineBreak + sLineBreak + 'requires' + sLineBreak + '  rtl,' + sLineBreak + '  rtlwin,' + sLineBreak + '  vcl;' + sLineBreak +
     sLineBreak + 'end.' + sLineBreak, TEncoding.UTF8);
 end;
@@ -17438,6 +17503,11 @@ begin
   { an installer script: a box and the arrow into it }
   TSvgIconRegistry.Add('project-installer',
     'M4 10l8-4 8 4v9l-8 3-8-3z M4 10l8 3 8-3 M12 13v9 M12 2v6 M9.5 5.5L12 8l2.5-2.5', 24, 24, SC_SVG_ICON_STROKE);
+  { a Markdown document (a page with M), the Documents node and its folders (a book) }
+  TSvgIconRegistry.Add('project-document',
+    'M6 3h8l4 4v14H6z M14 3v4h4 M8.5 17v-6l2 3 2-3v6 M15.5 11v6 M14 15.5l1.5 1.5 1.5-1.5', 24, 24, SC_SVG_ICON_STROKE);
+  TSvgIconRegistry.Add('project-documents',
+    'M4 5a2 2 0 0 1 2-2h13v15H6a2 2 0 0 0-2 2z M4 20a2 2 0 0 0 2 2h13v-4 M8 7h7 M8 10h5', 24, 24, SC_SVG_ICON_STROKE);
 end;
 
 initialization

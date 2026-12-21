@@ -61,7 +61,35 @@ type
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
   end;
 
+{ where the IDE's main window will open: AWindowPlace is the options' windowPlace ("left,top,right,bottom,maximized",
+  the normal place); maximized, its monitor's work area; none, or off every monitor (one unplugged since), the
+  primary monitor's work area }
+function MainWindowArea(const AWindowPlace: string): TRect;
+
 implementation
+
+function MainWindowArea(const AWindowPlace: string): TRect;
+begin
+  var Info: MONITORINFO;
+  Info.cbSize := SizeOf(Info);
+  var Primary: TPoint := Point(0, 0);
+  GetMonitorInfo(MonitorFromPoint(Primary, MONITOR_DEFAULTTOPRIMARY), @Info);
+  Result := Info.rcWork;
+  var Parts := AWindowPlace.Split([',']);
+  if Length(Parts) <> 5 then
+    Exit;
+  var Place := Rect(StrToIntDef(Parts[0], 0), StrToIntDef(Parts[1], 0), StrToIntDef(Parts[2], 0), StrToIntDef(Parts[3], 0));
+  var Monitor := MonitorFromRect(@Place, MONITOR_DEFAULTTONULL);
+  if (Place.Width < 200) or (Place.Height < 150) or (Monitor = 0) then
+    Exit;
+  if Parts[4] = '1' then
+  begin
+    if GetMonitorInfo(Monitor, @Info) then
+      Result := Info.rcWork;
+  end
+  else
+    Result := Place;
+end;
 
 const
   { the field: deep blue-grey, lighter toward the bottom; the codename in blue }

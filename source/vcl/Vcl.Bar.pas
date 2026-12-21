@@ -4484,6 +4484,14 @@ begin
       Exit(True);
     end;
 
+    { 주의: OnPopup 으로 펼칠 때 채우는 하위 메뉴(다시 열기·즐겨찾기 열기)는 지금 자식으로 판정하지 않는다 —
+      지금 자식은 자리표시(「(목록 없음)」, 회색)일 뿐이라 부모가 회색이 되고, 회색이면 펼쳐지지 않으니
+      OnPopup 이 한 번도 불리지 않아 영영 채워지지 않았다. }
+    if Assigned(FOnPopup) then
+    begin
+      Exit(True);
+    end;
+
     for var LChild in FItems do
     begin
       if (not LChild.IsSeparator) and LChild.GetEnabled then

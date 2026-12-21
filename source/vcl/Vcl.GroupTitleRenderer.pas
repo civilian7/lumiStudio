@@ -138,7 +138,8 @@ implementation
 {$REGION 'uses'}
 uses
   System.SysUtils,
-  Vcl.Canvas;
+  Vcl.Canvas,
+  Vcl.Themes;
 {$ENDREGION}
 
 {$REGION 'TGroupTitleStyleHelper'}
@@ -223,7 +224,8 @@ begin
     Exit;
   end;
 
-  AD2D.DrawRect(LRect, AParams.BorderColor, 1.0, ABorderWidth);
+  { 다른 입력 컨트롤(에디트·콤보)과 같은 모서리 반경 — 테마 metric(radius.md) }
+  AD2D.DrawRoundRectOutline(LRect, SCControlRadius(-1, AParams.PPI), AParams.BorderColor, 1.0, ABorderWidth);
 end;
 
 class procedure TGroupTitleRenderer.PaintTitle(AD2D: TD2DCanvas; const ABounds: TRect;

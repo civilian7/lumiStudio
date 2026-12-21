@@ -1615,6 +1615,16 @@ begin
   EmitEvent('build.starting', ['project', Shell.FFolder, 'command', ACommand]);
   var Report := '';
   var Folder := Shell.FFolder;
+  { Delphi's Show command line: what the compiler is started with }
+  if Shell.Options.ShowCommandLine then
+  begin
+    var Shown := '"' + Lumi + '"';
+    for var Argument in CommandArguments(ACommand, Folder) + ['--json'] do
+      Shown := Shown + ' ' + (if Argument.Contains(' ') then '"' + Argument + '"' else Argument);
+    if Shell.BuildForDebugging then
+      Shown := Shown + ' --debug';
+    Shell.Log(Shown);
+  end;
   if Vcl.Base.Forms.Application.Unattended or not Shell.Options.ShowBuildProgress then
     RunToEnd(Lumi, if Shell.BuildForDebugging then CommandArguments(ACommand, Folder) + ['--json', '--debug'] else
       CommandArguments(ACommand, Folder) + ['--json'], Report)

@@ -19,6 +19,8 @@ from pathlib import Path
 MENU = r"""
 file|파일(&F)|&File|
   file.new|새로 만들기(&N)|&New|
+    file.new.project|프로젝트(&J)...|Pro&ject...|
+    -
     file.new.vclApp|VCL 폼 애플리케이션(&V)|Windows &VCL Application|
     file.new.consoleApp|콘솔 애플리케이션(&L)|Conso&le Application|
     file.new.package|패키지(&P)|&Package|
@@ -26,6 +28,7 @@ file|파일(&F)|&File|
     file.new.form|폼(&F)|&Form|
     file.new.frame|프레임(&R)|F&rame|
     file.new.dataModule|데이터 모듈(&D)|&Data Module|
+    file.new.document|문서(&M)...|Docu&ment...||project
     -
     file.new.other|기타(&O)...|&Other...|
     file.new.customize|사용자 지정(&C)...|&Customize...|
@@ -128,7 +131,7 @@ search|검색(&S)|&Search|
     search.findLocalReferences|지역 참조 찾기(&L)|Find &Local References|Shift+Ctrl+Alt+Enter|code
     -
     search.callHierarchy|호출 계층(&H)|Call &Hierarchy|Shift+Ctrl+Alt+H|code
-    search.typeHierarchy|형 계층(&T)|&Type Hierarchy||code
+    search.typeHierarchy|타입 계층(&T)|&Type Hierarchy||code
 view|보기(&V)|&View|
   view.projects|프로젝트(&P)|&Projects|Ctrl+Alt+F11
   view.objectInspector|객체 인스펙터(&O)|&Object Inspector|F11
@@ -282,6 +285,7 @@ project|프로젝트(&P)|&Project|
     project.installer.custom|덧붙이기 편집(&A)|Edit &Additions||project
     project.installer.check|검사(&C)|&Check||project
   project.addToRepository|저장소에 추가(&E)...|Add to R&epository...||project
+  project.saveAsTemplate|프로젝트 템플릿 만들기(&K)...|Ma&ke Project Template...||project
   -
   project.options|옵션(&O)...|&Options...|Shift+Ctrl+F11|project
 run|실행(&R)|&Run|
@@ -423,7 +427,7 @@ align|designer.align.lefts:align-left|designer.align.centers:align-center-h|desi
 
 # the icons beside the menu items (a name of Vcl.Svg's registry; main() checks each): the tool bars' own buttons keep theirs
 MENU_ICONS = {
-    'file.new.vclApp': 'layout', 'file.new.consoleApp': 'terminal', 'file.new.package': 'plugin', 'file.new.unit': 'file-new',
+    'file.new.project': 'folder-new', 'file.new.document': 'file-new', 'file.new.vclApp': 'layout', 'file.new.consoleApp': 'terminal', 'file.new.package': 'plugin', 'file.new.unit': 'file-new',
     'file.new.form': 'file-template', 'file.new.frame': 'rect', 'file.new.dataModule': 'database', 'file.new.other': 'file-new',
     'file.new.customize': 'settings', 'file.openFromVersionControl': 'commit', 'file.openFavorite.properties': 'settings',
     'file.save': 'file-save', 'file.saveAs': 'file-saveas', 'file.saveProjectAs': 'file-saveas', 'file.saveAll': 'save-all',
@@ -472,7 +476,7 @@ MENU_ICONS = {
     'project.clean': 'eraser', 'project.information': 'info', 'project.peInfo': 'info', 'project.formatSources': 'format',
     'project.checkSpelling': 'check', 'project.clearUnitCache': 'trash', 'project.archive': 'export',
     'project.resources': 'image', 'project.languages.add': 'add', 'project.languages.remove': 'trash',
-    'project.languages.update': 'update', 'project.deployment': 'export', 'project.addToRepository': 'add',
+    'project.languages.update': 'update', 'project.deployment': 'export', 'project.addToRepository': 'add', 'project.saveAsTemplate': 'file-save',
     'project.options': 'settings',
     'run.runTests': 'check', 'run.debugTests': 'bug', 'run.profile': 'chart', 'run.attach': 'link', 'run.detach': 'close',
     'run.traceToNextLine': 'arrow-down', 'run.toCursor': 'cursor', 'run.untilReturn': 'arrow-up',

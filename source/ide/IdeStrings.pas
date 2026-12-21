@@ -65,7 +65,7 @@ resourcestring
   SInspectDestroy = 'Destroy 직접 호출';
   SInspectBoolean = 'Boolean 을 True/False 와 비교';
   SInspectEmpty = '빈 문장';
-  SInspectRaiseCast = '형 변환을 raise';
+  SInspectRaiseCast = '타입 변환을 raise';
   SInspectSelf = '자기 자신에 대입';
   SInspectFormat = 'Format 인자 수';
   SInspectResult = 'Result 를 정하지 않는 함수';
@@ -122,6 +122,90 @@ resourcestring
   SPackagesNoSource = '패키지 소스(.fpk)를 찾지 못했습니다: %s';
   SLogPackageInstaller = '설치 파일: %s';
   SLogPackageSigned = '서명한 파일: %d개';
+  SOptionsProjectsFolder = '기본 프로젝트 폴더';
+  SNewProjectCaption = '새 프로젝트';
+  SOptionsSectionAutosave = '자동 저장';
+  SOptionsReopenLastProject = '시작할 때 마지막 프로젝트 다시 열기(&R)';
+  SOptionsSectionDesktop = '데스크톱';
+  SOptionsStartupDesktop = '시작(&S)';
+  SOptionsDebugDesktop = '디버그(&D)';
+  SOptionsWelcomeCloseOnNew = '새 프로젝트를 열면 시작 페이지 닫기(&C)';
+  SOptionsSectionCapacity = '용량';
+  SOptionsRecentProjects = '프로젝트 수(&P)';
+  SOptionsRecentFiles = '파일 수(&F)';
+  SOptionsSectionReopenItems = '다시 열기 항목';
+  SOptionsReopenColumnPath = '경로';
+  SOptionsReopenColumnKind = '종류';
+  SOptionsReopenProject = '프로젝트';
+  SOptionsReopenFile = '파일';
+  SOptionsReopenDeleteMissing = '없는 파일 삭제(&N)';
+  SOptionsReopenClear = '지우기(&C)';
+  SOptionsSectionFileTypes = '파일 형식(&T)';
+  SOptionsSelectAll = '모두 선택(&A)';
+  SOptionsDeselectAll = '모두 선택 해제(&L)';
+  SAssocColumnName = '이름';
+  SAssocColumnDescription = '설명';
+  SOptionsSectionOptions = '옵션';
+  SOptionsInspectorSearch = '필터 상자 보이기(&F)';
+  SOptionsInspectorBold = '기본값이 아닌 값 굵게(&O)';
+  SOptionsDefaultFolders = '기본 폴더';
+  SOptionsFileAssociationPage = '파일 연결';
+  SOptionsDesktopLayout = '데스크톱과 레이아웃';
+  SOptionsWelcomePage = '시작 페이지';
+  SOptionsReopenMenu = '다시 열기 메뉴';
+  SOptionsSelectLeft = '왼쪽에서 옵션을 선택하십시오.';
+  SOptionsSectionCompiling = '컴파일';
+  SOptionsSectionRunning = '실행';
+  SOptionsShowCommandLine = '명령줄 표시(&S)';
+  SOptionsMinimizeOnRun = '실행할 때 최소화(&M)';
+  SOptionsSectionSystemVariables = '시스템 변수(&S)';
+  SOptionsSystemVariables = '시스템 변수';
+  SEnvColumnVariable = '변수';
+  SEnvColumnValue = '값';
+  SEnvAddOverride = '시스템 재정의 추가(&A)';
+  SEnvNew = '새로 만들기(&N)...';
+  SEnvEdit = '편집(&E)...';
+  SEnvDelete = '삭제(&D)';
+  SEnvNewTitle = '새 사용자 변수';
+  SEnvEditTitle = '사용자 변수 편집';
+  SEnvName = '변수 이름(&N)';
+  SEnvValue = '변수 값(&V)';
+  SOptionsCatIde = 'IDE';
+  SOptionsCatPascal = 'Pascal';
+  SOptionsCatLanguage = '언어';
+  SOptionsCatUserInterface = '사용자 인터페이스';
+  SOptionsCatThirdParty = '타사';
+  SOptionsSaving = '저장과 복구';
+  SOptionsDisplayLanguage = '표시 언어';
+  SOptionsDisplay = '표시';
+  SOptionsSearchHint = '검색';
+  SOptionsSave = '저장';
+  SOptionsHelp = '도움말';
+  STemplateReplaceAsk = '같은 이름의 템플릿이 있습니다. 바꿀까요?' + sLineBreak + '%s';
+  SLogTemplateSaved = '템플릿으로 저장했습니다: %s';
+  SNewProjectKinds = '프로젝트 종류';
+  SNewProjectUserTemplates = '템플릿';
+  SProjectKindVclApp = '폼 하나로 시작하는 Windows 데스크톱 프로그램. app.css 스타일과 아이콘이 함께 들어갑니다.';
+  SProjectKindConsoleApp = '창 없이 명령줄에서 도는 프로그램.';
+  SProjectKindPackage = '프로그램과 IDE 가 함께 쓰는 런타임·디자인타임 패키지(.fpl).';
+  SProjectKindTestProject = 'LumiTests 로 단위 시험을 돌리는 콘솔 프로그램. 그룹에 넣으면 활성 프로젝트의 유닛을 경로에 넣습니다.';
+  SNewProjectName = '이름(&N)';
+  SNewProjectTitle = '제목(&T)';
+  SNewProjectDescription = '설명(&D)';
+  SNewProjectCompany = '회사(&C)';
+  SNewProjectVersion = '버전(&V)';
+  SNewProjectLocation = '위치(&L)';
+  SNewProjectAddToGroup = '프로젝트 그룹에 추가(&G)';
+  SNewProjectFolder = '만들 폴더: %s';
+  SNewProjectBadName = '프로젝트 이름은 식별자여야 합니다: %s';
+  SNewProjectExists = '이미 있는 폴더입니다: %s';
+  SProjectDocumentsNode = '문서';
+  SNewDocumentName = '파일 이름';
+  SNewDocumentExists = '이미 있는 파일입니다: %s';
+  SDocTemplateBlank = '빈 문서';
+  SDocTemplateReadme = 'README';
+  SDocTemplateChangelog = '변경 기록';
+  SDocTemplateDesign = '설계 메모';
   SPromptFileName = '이름';
   SDeclarationNotFound = '선언을 찾지 못했습니다';
   SParameterHint = '매개변수 힌트';
@@ -282,7 +366,7 @@ resourcestring
   SPromptVariableName = '변수 이름';
   SSafeDeleteUsed = '%s 은(는) %d곳에서 쓰여 지우지 않았습니다(처음: %s)';
   SSafeDeleted = '%s 을(를) 지웠습니다';
-  SIntroduceFieldNoType = '%s 의 형을 알 수 없어 필드를 만들지 않았습니다';
+  SIntroduceFieldNoType = '%s 의 타입을 알 수 없어 필드를 만들지 않았습니다';
   SMoveMemberOverride = '%s 은(는) override 라 상위 클래스로 올릴 수 없습니다';
   SMoveMemberNoTarget = '%s 을(를) 옮길 클래스가 이 유닛에 없습니다';
   SPromptParameters = '매개변수';
@@ -417,7 +501,7 @@ resourcestring
   SMenuFoldCurrent = '현재 블록 접기(&C)';
   SMenuUnfoldCurrent = '현재 블록 펼치기(&U)';
   SMenuFoldMethods = '메서드 접기(&M)';
-  SMenuFoldTypes = '형 접기(&T)';
+  SMenuFoldTypes = '타입 접기(&T)';
   SMenuFoldRegions = '영역 접기(&R)';
   SEditJoinLines = '줄 합치기';
   SEditSortLines = '줄 정렬';
@@ -522,7 +606,6 @@ resourcestring
   SOptionsIdeEnvironment = 'IDE 환경';
   SOptionsWelcomeAtStart = '시작할 때 시작 페이지 열기';
   SOptionsAutoCheckUpdates = '시작할 때 업데이트 확인';
-  SOptionsRecentCount = '다시 열기 목록 개수';
   SProjectOptionsFor = '프로젝트 옵션 - %s';
   SProjectPageGeneral = '일반';
   SProjectPageCompiler = '컴파일러';
@@ -628,7 +711,7 @@ resourcestring
   SProjectMessageOff = '끔';
   SProjectMessageError = '오류';
   SProjectWarningsAsErrors = '오류로 볼 메시지 번호';
-  SProjectWritableConstants = '쓰기 가능한 형 상수';
+  SProjectWritableConstants = '쓰기 가능한 타입 상수';
   SProjectImageBase = '이미지 베이스(16진수)';
   SProjectAppType = '응용 프로그램 형식';
   SProjectAppTypeSource = '소스의 $APPTYPE';
@@ -814,7 +897,7 @@ resourcestring
   SOptionsCompiling = '컴파일과 실행';
   SOptionsShowBuildProgress = '컴파일 진행 창 보이기';
   SOptionsEnvironment = '환경 변수';
-  SOptionsUserOverrides = '사용자 재정의';
+  SOptionsUserOverrides = '사용자 시스템 재정의(&U)';
   SOptionsCodeInsight = '코드 인사이트';
   SOptionsCompletionDelay = '자동 완성 지연(ms)';
   SOptionsAutoParameterHints = '매개변수 힌트 자동으로';
@@ -869,7 +952,7 @@ resourcestring
   SStatusInsert = '삽입';
   SStatusOverwrite = '겹쳐 쓰기';
   SStructureUses = '사용 유닛';
-  SStructureTypes = '형';
+  SStructureTypes = '타입';
   SStructureRoutines = '프로시저';
   SLogRun = '실행: %s';
   SLogRunEnded = '%s 끝남 (종료 코드 %d)';
@@ -921,7 +1004,6 @@ resourcestring
   SProjectConfigurationsNode = '빌드 구성';
   SProjectPlatformsNode = '대상 플랫폼';
   SProjectPlatformWin64 = 'Windows 64비트';
-  SOptionsFileAssociation = '탐색기에서 lumiStudio 로 열 파일(&E)';
   SFileTypeProject = 'lumiStudio 프로젝트';
   SFileTypeGroup = 'lumiStudio 프로젝트 그룹';
   SFileTypeProgram = '프로그램 소스';
@@ -949,7 +1031,31 @@ begin
 end;
 
 const
-  IdeStringItems: array[0..913] of TResStringItem = (
+  IdeStringItems: array[0..995] of TResStringItem = (
+    (Res: @SOptionsSectionAutosave; Name: 'SOptionsSectionAutosave'),
+    (Res: @SOptionsReopenLastProject; Name: 'SOptionsReopenLastProject'),
+    (Res: @SOptionsSectionDesktop; Name: 'SOptionsSectionDesktop'),
+    (Res: @SOptionsStartupDesktop; Name: 'SOptionsStartupDesktop'),
+    (Res: @SOptionsDebugDesktop; Name: 'SOptionsDebugDesktop'),
+    (Res: @SOptionsWelcomeCloseOnNew; Name: 'SOptionsWelcomeCloseOnNew'),
+    (Res: @SOptionsSectionCapacity; Name: 'SOptionsSectionCapacity'),
+    (Res: @SOptionsRecentProjects; Name: 'SOptionsRecentProjects'),
+    (Res: @SOptionsRecentFiles; Name: 'SOptionsRecentFiles'),
+    (Res: @SOptionsSectionReopenItems; Name: 'SOptionsSectionReopenItems'),
+    (Res: @SOptionsReopenColumnPath; Name: 'SOptionsReopenColumnPath'),
+    (Res: @SOptionsReopenColumnKind; Name: 'SOptionsReopenColumnKind'),
+    (Res: @SOptionsReopenProject; Name: 'SOptionsReopenProject'),
+    (Res: @SOptionsReopenFile; Name: 'SOptionsReopenFile'),
+    (Res: @SOptionsReopenDeleteMissing; Name: 'SOptionsReopenDeleteMissing'),
+    (Res: @SOptionsReopenClear; Name: 'SOptionsReopenClear'),
+    (Res: @SOptionsSectionFileTypes; Name: 'SOptionsSectionFileTypes'),
+    (Res: @SOptionsSelectAll; Name: 'SOptionsSelectAll'),
+    (Res: @SOptionsDeselectAll; Name: 'SOptionsDeselectAll'),
+    (Res: @SAssocColumnName; Name: 'SAssocColumnName'),
+    (Res: @SAssocColumnDescription; Name: 'SAssocColumnDescription'),
+    (Res: @SOptionsSectionOptions; Name: 'SOptionsSectionOptions'),
+    (Res: @SOptionsInspectorSearch; Name: 'SOptionsInspectorSearch'),
+    (Res: @SOptionsInspectorBold; Name: 'SOptionsInspectorBold'),
     (Res: @SShellCaption; Name: 'SShellCaption'),
     (Res: @SModuleFindNone; Name: 'SModuleFindNone'),
     (Res: @SArrangeComponents; Name: 'SArrangeComponents'),
@@ -1058,6 +1164,66 @@ const
     (Res: @SPackagesNoSource; Name: 'SPackagesNoSource'),
     (Res: @SLogPackageInstaller; Name: 'SLogPackageInstaller'),
     (Res: @SLogPackageSigned; Name: 'SLogPackageSigned'),
+    (Res: @SOptionsProjectsFolder; Name: 'SOptionsProjectsFolder'),
+    (Res: @SNewProjectCaption; Name: 'SNewProjectCaption'),
+    (Res: @SOptionsDefaultFolders; Name: 'SOptionsDefaultFolders'),
+    (Res: @SOptionsFileAssociationPage; Name: 'SOptionsFileAssociationPage'),
+    (Res: @SOptionsDesktopLayout; Name: 'SOptionsDesktopLayout'),
+    (Res: @SOptionsWelcomePage; Name: 'SOptionsWelcomePage'),
+    (Res: @SOptionsReopenMenu; Name: 'SOptionsReopenMenu'),
+    (Res: @SOptionsSelectLeft; Name: 'SOptionsSelectLeft'),
+    (Res: @SOptionsSectionCompiling; Name: 'SOptionsSectionCompiling'),
+    (Res: @SOptionsSectionRunning; Name: 'SOptionsSectionRunning'),
+    (Res: @SOptionsShowCommandLine; Name: 'SOptionsShowCommandLine'),
+    (Res: @SOptionsMinimizeOnRun; Name: 'SOptionsMinimizeOnRun'),
+    (Res: @SOptionsSectionSystemVariables; Name: 'SOptionsSectionSystemVariables'),
+    (Res: @SOptionsSystemVariables; Name: 'SOptionsSystemVariables'),
+    (Res: @SEnvColumnVariable; Name: 'SEnvColumnVariable'),
+    (Res: @SEnvColumnValue; Name: 'SEnvColumnValue'),
+    (Res: @SEnvAddOverride; Name: 'SEnvAddOverride'),
+    (Res: @SEnvNew; Name: 'SEnvNew'),
+    (Res: @SEnvEdit; Name: 'SEnvEdit'),
+    (Res: @SEnvDelete; Name: 'SEnvDelete'),
+    (Res: @SEnvNewTitle; Name: 'SEnvNewTitle'),
+    (Res: @SEnvEditTitle; Name: 'SEnvEditTitle'),
+    (Res: @SEnvName; Name: 'SEnvName'),
+    (Res: @SEnvValue; Name: 'SEnvValue'),
+    (Res: @SOptionsCatIde; Name: 'SOptionsCatIde'),
+    (Res: @SOptionsCatPascal; Name: 'SOptionsCatPascal'),
+    (Res: @SOptionsCatLanguage; Name: 'SOptionsCatLanguage'),
+    (Res: @SOptionsCatUserInterface; Name: 'SOptionsCatUserInterface'),
+    (Res: @SOptionsCatThirdParty; Name: 'SOptionsCatThirdParty'),
+    (Res: @SOptionsSaving; Name: 'SOptionsSaving'),
+    (Res: @SOptionsDisplayLanguage; Name: 'SOptionsDisplayLanguage'),
+    (Res: @SOptionsDisplay; Name: 'SOptionsDisplay'),
+    (Res: @SOptionsSearchHint; Name: 'SOptionsSearchHint'),
+    (Res: @SOptionsSave; Name: 'SOptionsSave'),
+    (Res: @SOptionsHelp; Name: 'SOptionsHelp'),
+    (Res: @STemplateReplaceAsk; Name: 'STemplateReplaceAsk'),
+    (Res: @SLogTemplateSaved; Name: 'SLogTemplateSaved'),
+    (Res: @SNewProjectKinds; Name: 'SNewProjectKinds'),
+    (Res: @SNewProjectUserTemplates; Name: 'SNewProjectUserTemplates'),
+    (Res: @SProjectKindVclApp; Name: 'SProjectKindVclApp'),
+    (Res: @SProjectKindConsoleApp; Name: 'SProjectKindConsoleApp'),
+    (Res: @SProjectKindPackage; Name: 'SProjectKindPackage'),
+    (Res: @SProjectKindTestProject; Name: 'SProjectKindTestProject'),
+    (Res: @SNewProjectName; Name: 'SNewProjectName'),
+    (Res: @SNewProjectTitle; Name: 'SNewProjectTitle'),
+    (Res: @SNewProjectDescription; Name: 'SNewProjectDescription'),
+    (Res: @SNewProjectCompany; Name: 'SNewProjectCompany'),
+    (Res: @SNewProjectVersion; Name: 'SNewProjectVersion'),
+    (Res: @SNewProjectLocation; Name: 'SNewProjectLocation'),
+    (Res: @SNewProjectAddToGroup; Name: 'SNewProjectAddToGroup'),
+    (Res: @SNewProjectFolder; Name: 'SNewProjectFolder'),
+    (Res: @SNewProjectBadName; Name: 'SNewProjectBadName'),
+    (Res: @SNewProjectExists; Name: 'SNewProjectExists'),
+    (Res: @SProjectDocumentsNode; Name: 'SProjectDocumentsNode'),
+    (Res: @SNewDocumentName; Name: 'SNewDocumentName'),
+    (Res: @SNewDocumentExists; Name: 'SNewDocumentExists'),
+    (Res: @SDocTemplateBlank; Name: 'SDocTemplateBlank'),
+    (Res: @SDocTemplateReadme; Name: 'SDocTemplateReadme'),
+    (Res: @SDocTemplateChangelog; Name: 'SDocTemplateChangelog'),
+    (Res: @SDocTemplateDesign; Name: 'SDocTemplateDesign'),
     (Res: @SPromptFileName; Name: 'SPromptFileName'),
     (Res: @SDeclarationNotFound; Name: 'SDeclarationNotFound'),
     (Res: @SParameterHint; Name: 'SParameterHint'),
@@ -1458,7 +1624,6 @@ const
     (Res: @SOptionsIdeEnvironment; Name: 'SOptionsIdeEnvironment'),
     (Res: @SOptionsWelcomeAtStart; Name: 'SOptionsWelcomeAtStart'),
     (Res: @SOptionsAutoCheckUpdates; Name: 'SOptionsAutoCheckUpdates'),
-    (Res: @SOptionsRecentCount; Name: 'SOptionsRecentCount'),
     (Res: @SProjectOptionsFor; Name: 'SProjectOptionsFor'),
     (Res: @SProjectPageGeneral; Name: 'SProjectPageGeneral'),
     (Res: @SProjectPageCompiler; Name: 'SProjectPageCompiler'),
@@ -1856,7 +2021,6 @@ const
     (Res: @SProjectConfigurationsNode; Name: 'SProjectConfigurationsNode'),
     (Res: @SProjectPlatformsNode; Name: 'SProjectPlatformsNode'),
     (Res: @SProjectPlatformWin64; Name: 'SProjectPlatformWin64'),
-    (Res: @SOptionsFileAssociation; Name: 'SOptionsFileAssociation'),
     (Res: @SFileTypeProject; Name: 'SFileTypeProject'),
     (Res: @SFileTypeGroup; Name: 'SFileTypeGroup'),
     (Res: @SFileTypeProgram; Name: 'SFileTypeProgram'),

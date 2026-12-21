@@ -4893,7 +4893,7 @@ begin
       if Entry.Kind = ikComponent then
         ComponentsLeft := True;
     Shell.Options := KeptInsight;
-    Check('ide insight options', PageListed and not ComponentsLeft and (Length(Shell.Settings.OptionsPageTitles) = 23),
+    Check('ide insight options', PageListed and not ComponentsLeft and (Length(Shell.Settings.OptionsPageTitles) = 28),
       BoolToStr(PageListed, True) + ' ' + BoolToStr(ComponentsLeft, True));
     { a plugin's page in Tools > Options (options.addPage): its node after the IDE's, a box per field, the value typed
       kept as its setting on OK }
@@ -4919,8 +4919,8 @@ begin
                     var Nodes := TTreeView(Control).RootNodes;
                     PluginPageSeen := PluginPageSeen + IntToStr(Nodes.Count) + ':' + TTreeNode(Nodes[Nodes.Count - 1]).Text + ' ';
                   end
-                  { the page shown: the plugin's, its text box given a value }
-                  else if (Control is TEdit) and AParent.Visible then
+                  { the page shown: the plugin's, its text box given a value (not the title bar's search box) }
+                  else if (Control is TEdit) and AParent.Visible and (TObject(AParent) <> TObject(Window.TitleBar)) then
                   begin
                     TEdit(Control).Text := 'typed';
                     PluginPageSeen := PluginPageSeen + 'edit ';
@@ -4933,10 +4933,11 @@ begin
             Window.ModalResult := mrOk;
           end;
       end);
-    ExecuteCommand('ide.optionsPage', '{"page":23}');
+    { the plugin's page after the IDE's 28, under Third Party (the tree's last root) }
+    ExecuteCommand('ide.optionsPage', '{"page":28}');
     var PluginSettingKept := Shell.Settings.PluginSetting('selfTest', 'name');
     ExecuteCommand('options.removePage', '{"id":"selfTest"}');
-    Check('options: a plugin''s page', (PluginPageSeen = '24:Self Test edit ') and (PluginSettingKept = 'typed'),
+    Check('options: a plugin''s page', (PluginPageSeen = '6:' + PlainCaption(SRes(@SOptionsCatThirdParty)) + ' edit ') and (PluginSettingKept = 'typed'),
       PluginPageSeen + '| ' + PluginSettingKept);
     { Options > Event Log: a kind left out not logged, the length kept; Symbol Tables: lumidbg's environment }
     var KeptDebugOptions := Shell.Options;

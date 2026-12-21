@@ -19,7 +19,7 @@ uses
   Vcl.Controls, System.Json, Vcl.Buttons, Vcl.Labels, Vcl.HintWindow, Vcl.Inspector.Editors, Vcl.Inspector.Rtti, System.Lang, Vcl.Bar, Vcl.ActionList, Vcl.Terminal,
   Vcl.TextEditor.CodeEditor, Vcl.TextEditor.StickyScroll, Vcl.TextEditor.Types, Vcl.TextEditor.KeyCommands, Vcl.Direct2D, Vcl.StatusBar,
   Vcl.Bar.Popup, Vcl.Mermaid, LumiPe,
-  IdeSplash, IdeStrings, IdeApiDefs, IdeMenus, IdeShell, IdeSelfTest, LumiProjectFile;
+  IdeSplash, IdeOptions, IdeStrings, IdeApiDefs, IdeMenus, IdeShell, IdeSelfTest, LumiProjectFile;
 {$ENDREGION}
 
 var
@@ -48,8 +48,12 @@ begin
     SplashWindow := Vcl.WinForms.TWinForm.CreateNew(nil);
     SplashWindow.BorderStyle := bsNone;
     SplashWindow.FormStyle := fsStayOnTop;
-    SplashWindow.Position := poScreenCenter;
+    SplashWindow.Position := poDesigned;
     SplashWindow.SetBounds(0, 0, 560, 320);
+    { in the middle of where the IDE's window will open (the last session's place), not of the screen }
+    var Area := MainWindowArea(TIdeOptions.LastWindowPlace(ExtractFilePath(Shell.RecentFile) + 'options.json'));
+    SplashWindow.SetBounds((Area.Left + Area.Right - SplashWindow.Width) div 2,
+      (Area.Top + Area.Bottom - SplashWindow.Height) div 2, SplashWindow.Width, SplashWindow.Height);
     Splash := TIdeSplash.Create(SplashWindow);
     Splash.Parent := SplashWindow;
     Splash.Align := alClient;
@@ -93,7 +97,7 @@ begin
       Args := Args + [ParamStr(Index)];
     LineFile := Shell.OpenCommandLine(Args);
   end
-  else if not Shell.RestoreSession and HasProjectFile(GetCurrentDir) then
+  else if not (Shell.Options.ReopenLastProject and Shell.RestoreSession) and HasProjectFile(GetCurrentDir) then
     { nothing to put back (a first start): only a folder that is a project opens; any other folder stays closed and the
       Welcome Page is all there is }
     Shell.OpenFolder(GetCurrentDir);

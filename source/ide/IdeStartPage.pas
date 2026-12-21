@@ -21,6 +21,8 @@ type
     constructor Create(AShell: Vcl.WinForms.TWinForm);
     { Delphi's Welcome Page: a tab of links - new, open, the recent projects }
     procedure ShowWelcome;
+    { the Welcome Page's tab closed, when it is open (Delphi's Close Welcome screen when opening a new project) }
+    procedure CloseWelcome;
     procedure FillWelcome;
     procedure WelcomeItem(ASender: TObject; const AItem: TIdeWelcomeItem);
     { the welcome page is a file the user changes (not closed like Delphi's): welcome.json }
@@ -192,6 +194,14 @@ begin
   Shell.Tabs.ActivePage := WelcomeTab;
   Shell.FormDesigner.PlaceDesigns;
   Shell.UpdateChrome;
+end;
+
+procedure TIdeStartPage.CloseWelcome;
+begin
+  if not Assigned(WelcomeTab) then
+    Exit;
+  Shell.Tabs.ActivePage := WelcomeTab;
+  Shell.CloseActive;
 end;
 
 procedure TIdeStartPage.WelcomeItem(ASender: TObject; const AItem: TIdeWelcomeItem);

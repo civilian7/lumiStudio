@@ -3519,6 +3519,9 @@ begin
       end;
 
       D2D.SetFont(Font.Name, LDescSize);
+      { 주의: 설명의 높이는 <br> 로만 센다(DescLineCount) — 렌더러가 폭에 맞춰 더 접은 줄은
+        그 항목 아래로 넘쳐 다음 항목 위에 겹쳤다. 항목의 설명 칸 안으로 자른다. }
+      D2D.PushClip(LDescRect);
       try
         var LRich := SCRichTextRenderer;
         if LRich <> nil then
@@ -3527,6 +3530,7 @@ begin
             SCRichTextStyle(LDescFg, Font.Name, LDescSize, SLang('system.font.mono')));
         end;
       finally
+        D2D.PopClip;
         D2D.SetFont(Font.Name, Font.Size);
       end;
     end;

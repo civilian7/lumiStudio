@@ -535,7 +535,10 @@ begin
       PublishEvent(Published, Event.ToJSON(True));
     { the program under the debugger: Diagnostic Tools watches it }
     if (Kind = 'started') and Event.Contains('process') then
+    begin
       Shell.DiagTools.Attach(Event.I['process'], Shell.LastOutput);
+      Shell.Runner.ProgramStarted;
+    end;
     { the event log: its time and what it said (stack and value answers are the panels') }
     { the kind's messages (Options > Event Log): breakpoints, the process, threads, modules, the output }
     var Category := if (Kind = 'breakpoint') or (Kind = 'stopped') or (Kind = 'where') or (Kind = 'log') then 'breakpoints'
@@ -790,6 +793,7 @@ begin
     else if Kind = 'exited' then
     begin
       PublishEvent('debug.ended', Event.ToJSON(True));
+      Shell.Runner.ProgramEnded;
       DebugPaused := False;
       ExecutionFile := '';
       CallStack.Items.Clear;

@@ -84,8 +84,8 @@ try:
     time.sleep(4)
     result('ide.openFolder', {'path': str(seed)})
 
-    # File > New > Application
-    result('file.new.vclApp')
+    # File > New > Project's VCL application (project.create: its dialog's work, no dialog)
+    result('project.create', {'template': 'vclApp', 'name': 'Project1', 'folder': str(walk)})
     time.sleep(2)
     project = walk / 'Project1'
     info = result('project.info')

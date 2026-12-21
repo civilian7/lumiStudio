@@ -148,6 +148,7 @@ type
     FShowHeader: Boolean;
     FShowItemHint: Boolean;
     FShowPages: Boolean;
+    FBoldNonDefault: Boolean;
     FShowCommandBar: Boolean;
     FShowSearch: Boolean;
     FShowStatusBar: Boolean;
@@ -229,6 +230,7 @@ type
     procedure SetShowHeader(AValue: Boolean);
     procedure SetShowItemHint(AValue: Boolean);
     procedure SetShowPages(AValue: Boolean);
+    procedure SetBoldNonDefault(AValue: Boolean);
     procedure SetShowSearch(AValue: Boolean);
     procedure SetSortByCategory(AValue: Boolean);
     procedure SetSource(const AValue: IInspectorSource);
@@ -512,6 +514,10 @@ type
     /// </summary>
     property ShowItemHint: Boolean read FShowItemHint write SetShowItemHint default False;
     /// <summary>
+    ///   True 면 기본값과 다른 값을 굵게 그립니다(델파이 옵션의 "Bold non default values"). 기본 True.
+    /// </summary>
+    property BoldNonDefault: Boolean read FBoldNonDefault write SetBoldNonDefault default True;
+    /// <summary>
     ///   True 면 클라이언트 최상단에 Properties/Events 2분할 탭바를 표시하고, 가시 행을
     ///   ActivePage 에 속한 항목(iikEvent ↔ Events, 그 외 ↔ Properties)으로 제한합니다.
     /// </summary>
@@ -640,6 +646,7 @@ type
     property ShowHeader;
     property ShowHint;
     property ShowItemHint;
+    property BoldNonDefault;
     property ShowPages;
     property ShowCommandBar;
     property ShowSearch;
@@ -775,6 +782,7 @@ begin
   FItemHeight := ITEM_HEIGHT_96;
   FObjectVisibility := mvPublic;
   FShowGridLines := True;
+  FBoldNonDefault := True;
   FShowGutter := True;
   FShowGutterEdge := True;
   FShowHeader := True;
@@ -2071,7 +2079,18 @@ end;
 
 function TCustomObjectInspector.IsItemValueBold(AItem: TInspectorItem): Boolean;
 begin
-  Result := Assigned(FSource) and Assigned(AItem) and (not FSource.IsDefaultValue(AItem));
+  Result := FBoldNonDefault and Assigned(FSource) and Assigned(AItem) and (not FSource.IsDefaultValue(AItem));
+end;
+
+procedure TCustomObjectInspector.SetBoldNonDefault(AValue: Boolean);
+begin
+  if FBoldNonDefault = AValue then
+  begin
+    Exit;
+  end;
+
+  FBoldNonDefault := AValue;
+  Invalidate;
 end;
 
 function TCustomObjectInspector.ItemAtPos(AY: Integer): TInspectorItem;

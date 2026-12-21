@@ -11,7 +11,7 @@
       "description": "Exit"
     },
     "file.new.consoleApp": {
-      "description": "Console Application"
+      "description": "Console Application (the New Project dialog, its template chosen)"
     },
     "file.new.customize": {
       "description": "Customize"
@@ -89,7 +89,7 @@
       "description": "Other"
     },
     "file.new.package": {
-      "description": "Package"
+      "description": "Package (the New Project dialog, its template chosen)"
     },
     "file.new.testCase": {
       "description": "Test Case"
@@ -101,7 +101,7 @@
       "description": "Unit"
     },
     "file.new.vclApp": {
-      "description": "Windows VCL Application"
+      "description": "Windows VCL Application (the New Project dialog, its template chosen)"
     },
     "file.open": {
       "description": "Open"
@@ -228,6 +228,12 @@
           }
         }
       }
+    },
+    "file.new.project": {
+      "description": "New Project: the templates, the project's name and details, its folder"
+    },
+    "file.new.document": {
+      "description": "New Document: a Markdown document of the project's, its kind and name asked"
     }
   },
   "interface": {
