@@ -1,0 +1,123 @@
+﻿program Base64Compare;
+
+{ System.NetEncoding's Base64 (TNetEncoding.Base64, Base64String, Base64URL, TBase64Encoding) one line a case; the output
+  must equal Base64Compare.expected, Delphi 13.2's output of this program (dcc64, 2026-12-21): line length and separators,
+  what decoding skips, padding, partial input, streams. run_netencoding.py builds and compares it. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  System.SysUtils,
+  System.Classes,
+  System.NetEncoding;
+{$ENDREGION}
+
+function Hex(const ABytes: TBytes): string;
+begin
+  Result := '';
+  for var I := 0 to High(ABytes) do
+    Result := Result + IntToHex(ABytes[I], 2);
+end;
+
+function Visible(const S: string): string;
+begin
+  Result := S.Replace(#13, '\r').Replace(#10, '\n');
+end;
+
+function Bytes(ALength: Integer): TBytes;
+begin
+  SetLength(Result, ALength);
+  for var I := 0 to ALength - 1 do
+    Result[I] := Byte(I * 37 + 11);
+end;
+
+procedure Line(const AName, AValue: string);
+begin
+  Writeln(AName, ' = ', AValue);
+end;
+
+procedure TryDecode(const AName: string; AEncoding: TNetEncoding; const AText: string);
+begin
+  try
+    Line(AName, Hex(AEncoding.DecodeStringToBytes(AText)));
+  except
+    on E: Exception do
+      Line(AName, 'raises ' + E.ClassName);
+  end;
+end;
+
+begin
+  for var Size in [0, 1, 2, 3, 4, 5, 56, 57, 58, 59, 60, 114, 200] do
+  begin
+    var Data := Bytes(Size);
+    Line('Base64.Encode(' + Size.ToString + ')', Visible(TNetEncoding.Base64.EncodeBytesToString(Data)));
+    Line('Base64String.Encode(' + Size.ToString + ')', TNetEncoding.Base64String.EncodeBytesToString(Data));
+    Line('Base64URL.Encode(' + Size.ToString + ')', TNetEncoding.Base64URL.EncodeBytesToString(Data));
+    Line('Base64.Decode(Encode(' + Size.ToString + '))',
+      BoolToStr(Hex(TNetEncoding.Base64.DecodeStringToBytes(TNetEncoding.Base64.EncodeBytesToString(Data))) = Hex(Data), True));
+    Line('Base64URL.Decode(Encode(' + Size.ToString + '))',
+      BoolToStr(Hex(TNetEncoding.Base64URL.DecodeStringToBytes(TNetEncoding.Base64URL.EncodeBytesToString(Data))) = Hex(Data), True));
+  end;
+
+  Line('Base64.Encode(string)', TNetEncoding.Base64.Encode('한글 😀 abc'));
+  Line('Base64.Decode(string)', Hex(TEncoding.UTF8.GetBytes(TNetEncoding.Base64.Decode('7ZWc6riAIPCfmIAgYWJj'))));
+  Line('Base64String.Encode(string)', TNetEncoding.Base64String.Encode('한글 😀 abc'));
+  Line('Base64URL.Encode(string)', TNetEncoding.Base64URL.Encode('한글 😀 abc??>>'));
+
+  TryDecode('decode: no padding', TNetEncoding.Base64, 'YWJjZA');
+  TryDecode('decode: one pad of two', TNetEncoding.Base64, 'YWJjZA=');
+  TryDecode('decode: CRLF inside', TNetEncoding.Base64, 'YWJj'#13#10'ZGVm');
+  TryDecode('decode: spaces inside', TNetEncoding.Base64, 'YW Jj ZG Vm');
+  TryDecode('decode: junk inside', TNetEncoding.Base64, 'YW*Jj!ZG@Vm');
+  TryDecode('decode: data after padding', TNetEncoding.Base64, 'YQ==YQ==');
+  TryDecode('decode: URL alphabet with Base64', TNetEncoding.Base64, '-_-_');
+  TryDecode('decode: standard alphabet with URL', TNetEncoding.Base64URL, '+/+/');
+  TryDecode('decode: URL with padding', TNetEncoding.Base64URL, 'YWJjZA==');
+  TryDecode('decode: URL without padding', TNetEncoding.Base64URL, 'YWJjZA');
+  TryDecode('decode: empty', TNetEncoding.Base64, '');
+  TryDecode('decode: single char', TNetEncoding.Base64, 'Y');
+  TryDecode('decode: only padding', TNetEncoding.Base64, '====');
+
+  var Custom := TBase64Encoding.Create(10, '|');
+  try
+    Line('Create(10, |).Encode(30)', Custom.EncodeBytesToString(Bytes(30)));
+    Line('Create(10, |).Decode', Hex(Custom.DecodeStringToBytes(Custom.EncodeBytesToString(Bytes(30)))));
+  finally
+    Custom.Free;
+  end;
+
+  for var PerLine in [0, 1, 3, 4, 5, -4] do
+  begin
+    var Odd := TBase64Encoding.Create(PerLine, '#');
+    try
+      Line('Create(' + PerLine.ToString + ', #).Encode(20)', Odd.EncodeBytesToString(Bytes(20)));
+    finally
+      Odd.Free;
+    end;
+  end;
+  Line('Base64.Encode(bytes 5)', TEncoding.ASCII.GetString(TNetEncoding.Base64.Encode(Bytes(5))));
+  Line('Base64.Decode(bytes)', Hex(TNetEncoding.Base64.Decode(TEncoding.ASCII.GetBytes('Y W'#13#10'Jj ZA'))));
+  Line('Base64URL.Decode(junk)', Hex(TNetEncoding.Base64URL.DecodeStringToBytes('YW-J_j*ZA')));
+
+  { streams }
+  var Input := TBytesStream.Create(Bytes(100));
+  var Output := TBytesStream.Create;
+  try
+    var Count := TNetEncoding.Base64.Encode(Input, Output);
+    Line('Encode(stream) count', Count.ToString);
+    Line('Encode(stream)', Visible(TEncoding.ASCII.GetString(Output.Bytes, 0, Output.Size)));
+    Output.Position := 0;
+    var Back := TBytesStream.Create;
+    try
+      var BackCount := TNetEncoding.Base64.Decode(Output, Back);
+      Line('Decode(stream) count', BackCount.ToString);
+      Line('Decode(stream)', BoolToStr(Hex(Copy(Back.Bytes, 0, Back.Size)) = Hex(Bytes(100)), True));
+    finally
+      Back.Free;
+    end;
+  finally
+    Input.Free;
+    Output.Free;
+  end;
+end.

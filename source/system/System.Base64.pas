@@ -40,12 +40,14 @@ type
     class var FSimdAvailable: Boolean;
 
     class constructor Create;
-    /// <summary>SIMD(AVX2>SSSE3)+스칼라 디스패치로 ASize 바이트를 ADst 에 인코딩.</summary>
+  public
+    /// <summary>SIMD(AVX2>SSSE3)+스칼라 디스패치로 ASize 바이트를 ADst 에 인코딩. ADst 에는 인코딩 길이만큼
+    /// 정확히 쓴다(System.NetEncoding 이 줄마다 부른다).</summary>
     class procedure EncodeInto(ASrc: PByte; ASize: NativeInt; ADst: PByte; AUrlSafe, APadding: Boolean); static;
-    /// <summary>ADst 에 디코딩하고 출력 바이트 수 반환. AReserveTail=true 면 마지막 32문자를
+    /// <summary>ADst 에 디코딩하고 출력 바이트 수 반환. 주의: SIMD 가 출력 끝 너머 최대 16바이트를 쓰므로
+    /// ADst 에 그만큼 여유를 둔다. AReserveTail=true 면 마지막 32문자를
     /// 스칼라로 처리해 SIMD 오버런이 청크 경계를 침범하지 않게 한다(멀티스레드 안전).</summary>
     class function DecodeInto(ASrc: PByte; ACount: NativeInt; ADst: PByte; AReserveTail: Boolean): NativeInt; static;
-  public
     /// <summary>Base64 ASCII 바이트 배열을 디코딩한다. 공백/개행은 무시(MIME)한다.</summary>
     /// <param name="AAscii">Base64 문자(ASCII) 바이트</param>
     /// <returns>디코딩된 원본 바이트</returns>

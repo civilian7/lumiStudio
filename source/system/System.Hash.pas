@@ -14,14 +14,22 @@
  **********************************************************************}
 unit System.Hash;
 
-{$mode objfpc}
-{$modeswitch advancedrecords}
-{$macro on}
+{ Delphi's System.Hash, from FPC's (above). On the platform (2026-12-21) its MD5, SHA-1 and SHA-2 run on the platform's
+  System.Hash.Crypto.* - FPC's engines (System.Internal.MD5/SHA1/SHA256/SHA512) were a second implementation, and
+  slower (SHA-256 9 times, SHA-512 twice, MD5 a seventh). Built with the platform's units (source\system, in the rtl
+  package), no longer with FPC's RTL. }
 
 interface
 
+{$REGION 'uses'}
 uses
-  Classes, SysUtils, System.Internal.MD5, System.Internal.SHA1, System.Internal.FNVHash, System.Internal.SHA256, System.Internal.SHA512;
+  System.SysUtils,
+  System.Classes,
+  System.Internal.FNVHash,
+  System.Hash.Crypto.MD5,
+  System.Hash.Crypto.SHA1,
+  System.Hash.Crypto.SHA2;
+{$ENDREGION}
 
 const
   HashReadBufferSize = 4096; // Use 4k buffer.
@@ -44,7 +52,7 @@ type
 
   THashMD5 = record
   Private
-    _MD5 : TMD5Context;
+    _MD5 : TMD5Value;
     _Digest : TMD5Digest;
     _DidFinal : Boolean;
   public
@@ -75,7 +83,7 @@ type
 
   THashSHA1 = record
   private
-    _SHA1 : TSHA1Context;
+    _SHA1 : TSHA1;
     _Digest : TSHA1Digest;
     _DidFinal : Boolean;
   public
@@ -135,13 +143,15 @@ type
     procedure DoFinal;
   private
     FDidFinal : Boolean;
+    { the digest, once final (GetHashSize bytes of it) }
+    FDigest : array[0..63] of Byte;
     case FHashVersion: TSHA2Version of
       Sha224 : (_S224 : TSHA224);
       Sha256 : (_S256 : TSHA256);
       Sha384 : (_S384 : TSHA384);
-      Sha512,
-      Sha512_224,
-      Sha512_256 : (_S512 : TSHA512);
+      Sha512 : (_S512 : TSHA512);
+      Sha512_224 : (_S512_224 : TSHA512_224);
+      Sha512_256 : (_S512_256 : TSHA512_256);
   end;
 
   { THashBobJenkins }
@@ -206,8 +216,12 @@ const
 
 implementation
 
-Uses
-  Types, SysConst, System.Internal.Generics.Hashes;
+{$REGION 'uses'}
+uses
+  System.Types,
+  System.SysConst,
+  System.Internal.Generics.Hashes;
+{$ENDREGION}
 
 Resourcestring
   SErrDigestSizeMustBe4 = 'Digest size must be 4, got %d instead.';
@@ -438,7 +452,7 @@ end;
 
 procedure THashMD5.Reset;
 begin
-  MD5Init(_MD5);
+  _MD5.Init;
   FillChar(_Digest, sizeof(TMD5Digest), 0);
   _DidFinal:=False;
 end;
@@ -447,7 +461,7 @@ procedure THashMD5.Update(var aData; aLength: Cardinal);
 begin
   if _DidFinal then
     raise EHashException.Create(SHashCanNotUpdateMD5);
-  MD5Update(_MD5,aData,aLength);
+  _MD5.Update(aData,aLength);
 end;
 
 procedure THashMD5.Update(const aData: TBytes; aLength: Cardinal);
@@ -459,7 +473,7 @@ begin
   if aLength>Cardinal(Length(aData)) then
     raise EArgumentOutOfRangeException.Create('Hash input length exceeds the byte array');
   if aLength<>0 then
-    MD5Update(_MD5,aData[0],aLength);
+    _MD5.Update(aData[0],aLength);
 end;
 
 procedure THashMD5.Update(const aData: UnicodeString);
@@ -473,7 +487,7 @@ begin
   if not _DidFinal then
     begin
     _DidFinal:=True;
-    MD5Final(_MD5,_Digest);
+    _Digest:=_MD5.Final;
     end;
   SetLength(Result,Length(_Digest));
   Move(_Digest,Result[0],Length(_Digest));
@@ -493,7 +507,7 @@ end;
 
 procedure THashSHA1.Reset;
 begin
-  SHA1Init(_SHA1);
+  _SHA1.Init;
   FillChar(_Digest, sizeof(TSHA1Digest), 0);
   _DidFinal:=False;
 end;
@@ -508,7 +522,7 @@ procedure THashSHA1.Update(var aData; aLength: Cardinal);
 begin
   if _DidFinal then
     raise EHashException.Create(SHashCanNotUpdateSHA1);
-  SHA1Update(_SHA1,aData,aLength);
+  _SHA1.Update(aData,aLength);
 end;
 
 procedure THashSHA1.Update(const aData: TBytes; aLength: Cardinal);
@@ -520,7 +534,7 @@ begin
   if aLength>Cardinal(Length(aData)) then
     raise EArgumentOutOfRangeException.Create('Hash input length exceeds the byte array');
   if aLength<>0 then
-    SHA1Update(_SHA1,aData[0],aLength);
+    _SHA1.Update(aData[0],aLength);
 end;
 
 procedure THashSHA1.Update(const aData: UnicodeString);
@@ -676,7 +690,7 @@ begin
   if not _DidFinal then
     begin
     _DidFinal:=True;
-    SHA1Final(_SHA1,_Digest);
+    _Digest:=_SHA1.Final;
     end;
   SetLength(Result,Length(_Digest));
   Move(_Digest,Result[0],Length(_Digest));
@@ -814,34 +828,16 @@ begin
 end;
 
 procedure THashSHA2.Reset;
-const
-  SeedSHA512_224: array[0..7] of QWord = (
-    QWord($8C3D37C819544DA2),QWord($73E1996689DCD4D6),
-    QWord($1DFAB7AE32FF9C82),QWord($679DD514582F9FCF),
-    QWord($0F6D2B697BD44DA8),QWord($77E36F7304C48942),
-    QWord($3F9D85A86A1D36C8),QWord($1112E6AD91D692A1));
-  SeedSHA512_256: array[0..7] of QWord = (
-    QWord($22312194FC2BF72C),QWord($9F555FA3C84C64C2),
-    QWord($2393B86B6F53B151),QWord($963877195940EABD),
-    QWord($96283EE2A88EFFE3),QWord($BE5E1E2553863992),
-    QWord($2B0199FC2C85B8AA),QWord($0EB72DDC81C52CA2));
 begin
   case FHashVersion of
     Sha224 : _S224.Init;
     Sha256 : _S256.Init;
     Sha384 : _S384.Init;
     Sha512 : _S512.Init;
-    Sha512_224 :
-      begin
-      _S512.Base.Init(False);
-      Move(SeedSHA512_224,_S512.Base.Context,SizeOf(SeedSHA512_224));
-      end;
-    Sha512_256 :
-      begin
-      _S512.Base.Init(False);
-      Move(SeedSHA512_256,_S512.Base.Context,SizeOf(SeedSHA512_256));
-      end;
+    Sha512_224 : _S512_224.Init;
+    Sha512_256 : _S512_256.Init;
   end;
+  FillChar(FDigest,SizeOf(FDigest),0);
   FDidFinal:=False;
 end;
 
@@ -854,11 +850,15 @@ procedure THashSHA2.Update(const aData: PByte; aLength: Cardinal);
 begin
   if FDidFinal then
     raise EHashException.Create(SHashCanNotUpdateSHA2);
+  if aLength=0 then
+    Exit;
   case FHashVersion of
-    Sha224 : _S224.Update(aData,aLength);
-    Sha256 : _S256.Update(aData,aLength);
-    Sha384 : _S384.Update(aData,aLength);
-    Sha512,Sha512_224,Sha512_256 : _S512.Update(aData,aLength);
+    Sha224 : _S224.Update(aData^,aLength);
+    Sha256 : _S256.Update(aData^,aLength);
+    Sha384 : _S384.Update(aData^,aLength);
+    Sha512 : _S512.Update(aData^,aLength);
+    Sha512_224 : _S512_224.Update(aData^,aLength);
+    Sha512_256 : _S512_256.Update(aData^,aLength);
   end;
 end;
 
@@ -884,31 +884,47 @@ end;
 procedure THashSHA2.DoFinal;
 begin
   case FHashVersion of
-    Sha224 : _S224.Final;
-    Sha256 : _S256.Final;
-    Sha384 : _S384.Final;
-    Sha512,Sha512_224,Sha512_256 : _S512.Final;
+    Sha224 :
+      begin
+      var Digest := _S224.Final;
+      Move(Digest,FDigest,SizeOf(Digest));
+      end;
+    Sha256 :
+      begin
+      var Digest := _S256.Final;
+      Move(Digest,FDigest,SizeOf(Digest));
+      end;
+    Sha384 :
+      begin
+      var Digest := _S384.Final;
+      Move(Digest,FDigest,SizeOf(Digest));
+      end;
+    Sha512 :
+      begin
+      var Digest := _S512.Final;
+      Move(Digest,FDigest,SizeOf(Digest));
+      end;
+    Sha512_224 :
+      begin
+      var Digest := _S512_224.Final;
+      Move(Digest,FDigest,SizeOf(Digest));
+      end;
+    Sha512_256 :
+      begin
+      var Digest := _S512_256.Final;
+      Move(Digest,FDigest,SizeOf(Digest));
+      end;
   end;
   FDidFinal:=True;
 end;
 
 function THashSHA2.GetDigest: TBytes;
-Var
-  P : PByte;
-  L : Integer;
 begin
   if Not FDidFinal then
     DoFinal;
-  // These should normally all be the same...
-  case FHashVersion of
-    Sha224 : P:=@_S224.Digest;
-    Sha256 : P:=@_S256.Digest;
-    Sha384 : P:=@_S384.Digest;
-    Sha512,Sha512_224,Sha512_256 : P:=@_S512.Digest;
-  end;
-  L:=GetHashSize;
-  SetLength(Result,L);
-  Move(P^,Result[0],L);
+  Result:=nil;
+  SetLength(Result,GetHashSize);
+  Move(FDigest,Result[0],GetHashSize);
 end;
 
 function THashSHA2.GetBlockSize: Integer;

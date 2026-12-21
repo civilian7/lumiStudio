@@ -1,5 +1,4 @@
 # the RTL units lumi lib builds (with what they use: sharedtypes, winrtl ...)
-System.Internal.Base64
 System.Character
 System.Classes
 System.Win.ComConst
@@ -17,8 +16,6 @@ Data.FmtBcd
 System.Internal.FNVHash
 System.Internal.HashUtils
 System.Internal.Monitor
-System.Internal.SHA256
-System.Internal.SHA512
 System.Internal.ThreadPool
 fpwinmonitor
 System.Internal.Generics.Hashes
@@ -31,12 +28,10 @@ System.IniFiles
 lnfodwrf
 System.MaskUtils
 System.Math
-System.Internal.MD5
 System.Internal.Pcre2
 System.Win.Registry
 System.RTLConsts
 System.Rtti
-System.Internal.SHA1
 System.Internal.SortBase
 System.Internal.StreamEx
 System.Internal.Strings
@@ -46,10 +41,8 @@ System.SysConst
 System.Actions
 System.AnsiStrings
 System.Diagnostics
-System.Hash
 System.IOUtils
 System.Masks
-System.NetEncoding
 System.RegularExpressions
 System.RegularExpressionsConsts
 System.RegularExpressionsCore

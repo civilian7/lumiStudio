@@ -13,7 +13,7 @@ the platform's own sources: they no longer follow FPC.
   (System.Classes, Math, StrUtils, IOUtils, Generics.*, RegularExpressions ...), `win` (Winapi.* over the `win32`
   bindings, System.Win.*), `data` (Data.DB, FmtBcd, Data.MemDS).
 - Every unit carries a namespace: Delphi's name where Delphi has the unit (System.IOUtils), `System.Internal.*` for
-  the implementation units only the RTL uses (System.Internal.SHA1, System.Internal.SharedTypes,
+  the implementation units only the RTL uses (System.Internal.FNVHash, System.Internal.SharedTypes,
   System.Internal.WinRtl ...). Two keep the names the compiler adds by itself: `fpwinmonitor` (every program, the
   TMonitor implementation) and `lnfodwrf` (line information, -gl).
 - A unit is one file: the include files one place included were put into it (`tools\unifdef\inline-includes.py`).

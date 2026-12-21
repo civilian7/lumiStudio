@@ -14,14 +14,24 @@
 
  **********************************************************************}
 
-{$mode objfpc}
-{$H+}
+{ Delphi's System.NetEncoding, from FPC's (above). On the platform (2026-12-21) Base64 runs on the platform's
+  System.Base64 (SIMD) instead of FPC's stream classes (System.Internal.Base64, a second implementation, 7 to 76 times
+  slower), and does what Delphi 13.2's does: lines of CharsPerLine rounded down to a multiple of 4 (at least 4), a
+  separator after every full group of three bytes that ends a line (none after the padded last group), and decoding
+  skips what is not in the encoding's alphabet ('=' too: data after padding is read; the URL encoding does not take
+  '+' and '/', the others not '-' and '_'). The RawByteString overloads (FPC's; not Delphi's) take and give the bytes
+  as they are. Built with the platform's units (source\system, in the rtl package), no longer with FPC's RTL. }
 
 unit System.NetEncoding;
 
 interface
 
-uses Sysutils, Classes, Types, System.Internal.Base64;
+{$REGION 'uses'}
+uses
+  System.SysUtils,
+  System.Classes,
+  System.Types;
+{$ENDREGION}
 
 type
   // Not used here
@@ -103,8 +113,12 @@ type
     FCharsPerline: Integer;
     FLineSeparator: UnicodeString;
     FPadEnd: Boolean;
-    function CreateDecoder(const aInput: TStream) : TBase64DecodingStream; virtual;
-    function CreateEncoder(const aOutput: TStream) : TBase64EncodingStream; virtual;
+    { the URL alphabet ('-' and '_' for '+' and '/') }
+    FUrlSafe: Boolean;
+    { the encoded bytes of ASize bytes at AData, lines and padding as this encoding has them }
+    function EncodeData(AData: PByte; ASize: NativeInt): TBytes;
+    { the bytes ACount characters at AText stand for, what is not of the alphabet skipped }
+    function DecodeData(AText: PByte; ACount: NativeInt): TBytes;
   protected
     Function DoDecode(const aInput, aOutput: TStream): Integer; overload; override;
     Function DoEncode(const aInput, aOutput: TStream): Integer; overload; override;
@@ -130,8 +144,6 @@ type
 
   TBase64URLEncoding = class(TBase64Encoding)
     constructor Create; override;
-    function CreateDecoder(const aInput: TStream) : TBase64DecodingStream; override;
-    function CreateEncoder(const aOutput: TStream) : TBase64EncodingStream; override;
   end;
 
   { TBase64StringEncoding }
@@ -181,7 +193,13 @@ type
 
 implementation
 
-uses RTLConsts, System.Internal.HttpProtocol, System.Internal.HtmlDefs;
+{$REGION 'uses'}
+uses
+  System.RTLConsts,
+  System.Base64,
+  System.Internal.HttpProtocol,
+  System.Internal.HtmlDefs;
+{$ENDREGION}
 
 {$macro on}
 {$define HTMLSPAN_ENCODE:=HTMLSpanEncodeRaw}
@@ -207,166 +225,228 @@ uses RTLConsts, System.Internal.HttpProtocol, System.Internal.HtmlDefs;
 
 { TCustomBase64Encoding }
 
-function TCustomBase64Encoding.CreateDecoder(const aInput: TStream) : TBase64DecodingStream;
+const
+  { what System.Base64's SIMD decoder may write past its output's end }
+  DecodeSlack = 16;
 
+type
+  { a byte of the text: the alphabet's character it is, or one to skip }
+  TBase64Alphabet = array[Byte] of Boolean;
+
+var
+  StandardAlphabet, UrlAlphabet: TBase64Alphabet;
+
+procedure FillAlphabets;
 begin
-  Result:=TBase64DecodingStream.Create(aInput,bdmMIME);
+  for var Character := Ord('A') to Ord('Z') do
+  begin
+    StandardAlphabet[Character] := True;
+    UrlAlphabet[Character] := True;
+  end;
+  for var Character := Ord('a') to Ord('z') do
+  begin
+    StandardAlphabet[Character] := True;
+    UrlAlphabet[Character] := True;
+  end;
+  for var Character := Ord('0') to Ord('9') do
+  begin
+    StandardAlphabet[Character] := True;
+    UrlAlphabet[Character] := True;
+  end;
+  StandardAlphabet[Ord('+')] := True;
+  StandardAlphabet[Ord('/')] := True;
+  UrlAlphabet[Ord('-')] := True;
+  UrlAlphabet[Ord('_')] := True;
 end;
 
-
-function TCustomBase64Encoding.CreateEncoder(const aOutput: TStream) : TBase64EncodingStream;
-
+function TCustomBase64Encoding.EncodeData(AData: PByte; ASize: NativeInt): TBytes;
 begin
-  Result:=TBase64EncodingStream.Create(aOutput,FCharsPerline,FLineSeparator,FPadEnd);
+  Result := nil;
+  if ASize <= 0 then
+    Exit;
+  var Groups := ASize div 3;
+  var Rest := ASize mod 3;
+  var Tail := 0;
+  if Rest > 0 then
+    if FPadEnd then
+      Tail := 4
+    else
+      Tail := Rest + 1;
+  var Encoded := Groups * 4 + Tail;
+
+  { a line: CharsPerLine rounded down to whole groups, at least one; a separator after each full group that ends one }
+  var LineLength: NativeInt := 0;
+  if FCharsPerline > 0 then
+  begin
+    LineLength := (FCharsPerline div 4) * 4;
+    if LineLength < 4 then
+      LineLength := 4;
+  end;
+  if (LineLength = 0) or (Groups * 4 < LineLength) then
+  begin
+    SetLength(Result, Encoded);
+    TBase64.EncodeInto(AData, ASize, PByte(Result), FUrlSafe, FPadEnd);
+    Exit;
+  end;
+
+  var Separator := TEncoding.UTF8.GetBytes(FLineSeparator);
+  var Separators := (Groups * 4) div LineLength;
+  SetLength(Result, Encoded + Separators * Length(Separator));
+  var BytesPerLine := (LineLength div 4) * 3;
+  var Source := AData;
+  var Target := PByte(Result);
+  for var I := 1 to Separators do
+  begin
+    TBase64.EncodeInto(Source, BytesPerLine, Target, FUrlSafe, FPadEnd);
+    Inc(Source, BytesPerLine);
+    Inc(Target, LineLength);
+    if Length(Separator) > 0 then
+    begin
+      Move(Separator[0], Target^, Length(Separator));
+      Inc(Target, Length(Separator));
+    end;
+  end;
+  var Left := ASize - NativeInt(Separators) * BytesPerLine;
+  if Left > 0 then
+    TBase64.EncodeInto(Source, Left, Target, FUrlSafe, FPadEnd);
 end;
 
+function TCustomBase64Encoding.DecodeData(AText: PByte; ACount: NativeInt): TBytes;
+begin
+  Result := nil;
+  if ACount <= 0 then
+    Exit;
+  var Alphabet: ^TBase64Alphabet;
+  var OtherFirst, OtherSecond: Byte;
+  if FUrlSafe then
+  begin
+    Alphabet := @UrlAlphabet;
+    OtherFirst := Ord('+');
+    OtherSecond := Ord('/');
+  end
+  else
+  begin
+    Alphabet := @StandardAlphabet;
+    OtherFirst := Ord('-');
+    OtherSecond := Ord('_');
+  end;
+
+  { most text is clean: System.Base64 reads it as Delphi would (it skips white space and takes the padding at the end)
+    when the other alphabet's two characters are not in it - it takes both alphabets. What it refuses (other
+    characters, padding before the end, a last character alone) goes the slow way below. }
+  if (IndexByte(AText^, ACount, OtherFirst) < 0) and (IndexByte(AText^, ACount, OtherSecond) < 0) then
+  begin
+    SetLength(Result, (ACount div 4) * 3 + 2 + DecodeSlack);
+    try
+      SetLength(Result, TBase64.DecodeInto(AText, ACount, PByte(Result), False));
+      Exit;
+    except
+      on EBase64Error do
+        Result := nil;
+    end;
+  end;
+
+  { the alphabet's characters only; when there is nothing to skip, the text as it is }
+  var Clean: TBytes := nil;
+  var Text := AText;
+  var Count: NativeInt := 0;
+  for var I := 0 to ACount - 1 do
+    if not Alphabet^[AText[I]] then
+    begin
+      SetLength(Clean, ACount);
+      if I > 0 then
+        Move(AText^, Clean[0], I);
+      Count := I;
+      for var J := I + 1 to ACount - 1 do
+        if Alphabet^[AText[J]] then
+        begin
+          Clean[Count] := AText[J];
+          Inc(Count);
+        end;
+      Text := PByte(Clean);
+      Break;
+    end
+    else
+      Count := I + 1;
+
+  { a last character alone makes no byte }
+  if Count mod 4 = 1 then
+    Dec(Count);
+  if Count = 0 then
+    Exit;
+  SetLength(Result, (Count div 4) * 3 + 2 + DecodeSlack);
+  var Written := TBase64.DecodeInto(Text, Count, PByte(Result), False);
+  SetLength(Result, Written);
+end;
 
 function TCustomBase64Encoding.DoDecode(const aInput, aOutput: TStream): Integer;
-
-Var
-  S : TBase64DecodingStream;
-  P,Sz : Int64;
-  Buffer: array[0..4095] of Byte;
-  Count: Integer;
-
 begin
-  { the decoder wraps the source at its CURRENT position - the measured
-    DCC64 contract transforms the remaining bytes; a negative, at-end or
-    past-end position returns 0 without touching the output }
-  Result:=0;
-  P:=aInput.Position;
-  Sz:=aInput.Size;
-  if (P<0) or (P>=Sz) then
-    exit;
-  S:=CreateDecoder(aInput);
-  try
-    repeat
-      Count:=S.Read(Buffer,SizeOf(Buffer));
-      if Count=0 then
-        break;
-      aOutput.WriteBuffer(Buffer,Count);
-      Inc(Result,Count);
-    until False;
-  finally
-    S.Free;
-  end;
+  { the remaining bytes from the source's current position (Delphi's); a negative, at-end or past-end position
+    gives 0 and leaves the output alone }
+  Result := 0;
+  var Position := aInput.Position;
+  var Size := aInput.Size;
+  if (Position < 0) or (Position >= Size) then
+    Exit;
+  var Text: TBytes;
+  SetLength(Text, Size - Position);
+  aInput.ReadBuffer(Text[0], Length(Text));
+  var Data := DecodeData(PByte(Text), Length(Text));
+  if Length(Data) > 0 then
+    aOutput.WriteBuffer(Data[0], Length(Data));
+  Result := Length(Data);
 end;
 
 function TCustomBase64Encoding.DoDecode(const aInput: array of Byte): TBytes;
-var
-  Instream  : TBytesStream;
-  Outstream : TBytesStream;
 begin
-  if Length(aInput)=0 then
+  if Length(aInput) = 0 then
     Exit(nil);
-  Instream:=TBytesStream.Create;
-  try
-    Instream.WriteBuffer(aInput[0], Length(aInput));
-    Instream.Position:=0;
-    Outstream:=TBytesStream.Create;
-    try
-      DoDecode(Instream,Outstream);
-      Result:=Outstream.Bytes;
-      SetLength(Result,Outstream.Size);
-    finally
-      Outstream.Free;
-    end;
-  finally
-    Instream.Free;
-  end;
+  Result := DecodeData(@aInput[0], Length(aInput));
 end;
 
 function TCustomBase64Encoding.DoEncode(const aInput, aOutput: TStream): Integer;
-Var
-  S : TBase64EncodingStream;
-  P,Sz,OutStart : Int64;
-
 begin
-  { encode the REMAINING bytes from the current position and report the
-    OUTPUT count - the measured DCC64 contract (the old CopyFrom(aInput,0)
-    rewound the source and returned the input count); a negative, at-end
-    or past-end position returns 0 without touching the output }
-  Result:=0;
-  P:=aInput.Position;
-  Sz:=aInput.Size;
-  if (P<0) or (P>=Sz) then
-    exit;
-  OutStart:=aOutput.Position;
-  S:=CreateEncoder(aOutput); //,FCharsPerline,FLineSeparator,FPadEnd);
-  try
-    S.CopyFrom(aInput,Sz-P);
-  finally
-    S.Free;
-  end;
-  Result:=aOutput.Position-OutStart;
+  { the remaining bytes from the source's current position, and the count written (Delphi's) }
+  Result := 0;
+  var Position := aInput.Position;
+  var Size := aInput.Size;
+  if (Position < 0) or (Position >= Size) then
+    Exit;
+  var Data: TBytes;
+  SetLength(Data, Size - Position);
+  aInput.ReadBuffer(Data[0], Length(Data));
+  var Text := EncodeData(PByte(Data), Length(Data));
+  if Length(Text) > 0 then
+    aOutput.WriteBuffer(Text[0], Length(Text));
+  Result := Length(Text);
 end;
 
 function TCustomBase64Encoding.DoEncode(const aInput: array of Byte): TBytes;
-var
-  Outstream : TBytesStream;
-  Encoder   : TBase64EncodingStream;
 begin
-  if Length(aInput)=0 then
+  if Length(aInput) = 0 then
     Exit(nil);
-  Outstream:=TBytesStream.Create;
-  try
-    Encoder:=CreateEncoder(outstream);
-    try
-      Encoder.Write(aInput[0],Length(aInput));
-    finally
-      Encoder.Free;
-    end;
-    Result:=Outstream.Bytes;
-    SetLength(Result,Outstream.Size);
-  finally
-    Outstream.free;
-  end;
+  Result := EncodeData(@aInput[0], Length(aInput));
 end;
 
 function TCustomBase64Encoding.DoDecode(const aInput: RawByteString): RawByteString;
-var
-  Source, Dest: TBytesStream;
 begin
-  Result:='';
-  if aInput='' then
+  Result := '';
+  if aInput = '' then
     Exit;
-  Source:=TBytesStream.Create;
-  try
-    Source.WriteBuffer(aInput[1],Length(aInput));
-    Source.Position:=0;
-    Dest:=TBytesStream.Create;
-    try
-      DoDecode(Source,Dest);
-      SetLength(Result,Dest.Size);
-      if Dest.Size>0 then
-        Move(Dest.Bytes[0],Result[1],Dest.Size);
-    finally
-      Dest.Free;
-    end;
-  finally
-    Source.Free;
-  end;
+  var Data := DecodeData(PByte(aInput), Length(aInput));
+  SetLength(Result, Length(Data));
+  if Length(Data) > 0 then
+    Move(Data[0], Result[1], Length(Data));
 end;
 
 function TCustomBase64Encoding.DoEncode(const aInput: RawByteString): RawByteString;
-var
-  Outstream : TStringStream;
-  Encoder   : TBase64EncodingStream;
 begin
-  if Length(aInput)=0 then
-    Exit('');
-  Outstream:=TStringStream.Create('');
-  try
-    Encoder:=CreateEncoder(outstream);
-    try
-      Encoder.Write(aInput[1],Length(aInput));
-    finally
-      Encoder.Free;
-    end;
-    Result:=Outstream.DataString;
-  finally
-    Outstream.free;
-  end;
+  Result := '';
+  if aInput = '' then
+    Exit;
+  var Text := EncodeData(PByte(aInput), Length(aInput));
+  SetLength(Result, Length(Text));
+  Move(Text[0], Result[1], Length(Text));
 end;
 
 { TBase64Encoding }
@@ -379,9 +459,9 @@ end;
 constructor TBase64Encoding.Create(CharsPerLine: Integer; LineSeparator: UnicodeString);
 begin
   inherited Create;
-  FCharsPerline:=CharsPerLine;
-  FLineSeparator:=LineSeparator;
-  FPadEnd:=True;
+  FCharsPerline := CharsPerLine;
+  FLineSeparator := LineSeparator;
+  FPadEnd := True;
 end;
 
 constructor TBase64Encoding.Create(CharsPerLine: Integer; LineSeparator: RawByteString);
@@ -398,19 +478,11 @@ end;
 
 constructor TBase64URLEncoding.Create;
 begin
-  inherited Create(0,UnicodeString(''));
-  FPadEnd:=False;
+  inherited Create(0, UnicodeString(''));
+  FPadEnd := False;
+  FUrlSafe := True;
 end;
 
-function TBase64URLEncoding.CreateDecoder(const aInput: TStream): TBase64DecodingStream;
-begin
-  Result:=TBase64URLDecodingStream.Create(aInput,bdmMIME);
-end;
-
-function TBase64URLEncoding.CreateEncoder(const aOutput: TStream): TBase64EncodingStream;
-begin
-  Result:=TBase64URLEncodingStream.Create(aOutput,FCharsPerline,FLineSeparator,FPadEnd);
-end;
 
 { TBase64StringEncoding }
 
@@ -651,6 +723,7 @@ begin
   { Decode straight to raw bytes via the RawByteString DoDecode (DecodeStringBase64). 
     No UTF8Decode/codepage round-trip, so arbitrary binary payloads survive intact. }
   R:=DoDecode(aInput);
+  Result:=nil;
   SetLength(Result, Length(R));
   if Length(R)>0 then
     Move(R[1], Result[0], Length(R));
@@ -1092,6 +1165,9 @@ begin
     end;
   SetLength(Result,OutPos-1);
 end;
+
+initialization
+  FillAlphabets;
 
 end.
 

@@ -33,7 +33,8 @@ def run_one(name):
     folder = os.path.join(OUT, name)
     os.makedirs(folder, exist_ok=True)
     built = subprocess.run([PPC, '-n', '@' + os.path.join(ROOT, 'lib', 'win64', 'static.cfg'), '@' + os.path.join(ROOT, 'platform.cfg'),
-                            '-O3', '-vq', '-FE' + folder, '-FU' + folder, '-Fu' + HERE, source],
+                            # the rtl package's units (System.NetEncoding, System.Hash ...: source\system) are in lib\win64
+                            '-O3', '-vq', '-FE' + folder, '-FU' + folder, '-Fu' + os.path.join(ROOT, 'lib', 'win64'), '-Fu' + HERE, source],
                            capture_output=True, text=True, errors='replace', cwd=ROOT)
     exe = os.path.join(folder, name + '.exe')
     if built.returncode or not os.path.exists(exe):

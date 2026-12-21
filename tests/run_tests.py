@@ -203,6 +203,7 @@ for native_dir, native_exe, native_name in [('rtl/hash', 'HashCheck.exe', 'hash'
 #       semantic checks taken from MoonCompiler's RTL-test) and the LumiTests projects of the JSON and REST datasets
 for script, name, marker in [('rtl/math/run_math.py', 'math', 'MATH SUITE OK'), ('rtl/xml/run_xml.py', 'xml', 'XML OK'),
                              ('rtl/helpers/run_helpers.py', 'helpers', 'HELPER COMPARE OK'),
+                             ('rtl/netencoding/run_netencoding.py', 'netencoding', 'NETENCODING COMPARE OK'),
                              ('rtl/semantic/run.py', 'rtl semantic', 'RTL SEMANTIC OK')]:
     run = subprocess.run([sys.executable, '-I', str(ROOT / 'tests' / script)], capture_output=True, timeout=900,
                          creationflags=FLAGS)

@@ -1,0 +1,97 @@
+Base64.Encode(0) = 
+Base64String.Encode(0) = 
+Base64URL.Encode(0) = 
+Base64.Decode(Encode(0)) = True
+Base64URL.Decode(Encode(0)) = True
+Base64.Encode(1) = Cw==
+Base64String.Encode(1) = Cw==
+Base64URL.Encode(1) = Cw
+Base64.Decode(Encode(1)) = True
+Base64URL.Decode(Encode(1)) = True
+Base64.Encode(2) = CzA=
+Base64String.Encode(2) = CzA=
+Base64URL.Encode(2) = CzA
+Base64.Decode(Encode(2)) = True
+Base64URL.Decode(Encode(2)) = True
+Base64.Encode(3) = CzBV
+Base64String.Encode(3) = CzBV
+Base64URL.Encode(3) = CzBV
+Base64.Decode(Encode(3)) = True
+Base64URL.Decode(Encode(3)) = True
+Base64.Encode(4) = CzBVeg==
+Base64String.Encode(4) = CzBVeg==
+Base64URL.Encode(4) = CzBVeg
+Base64.Decode(Encode(4)) = True
+Base64URL.Decode(Encode(4)) = True
+Base64.Encode(5) = CzBVep8=
+Base64String.Encode(5) = CzBVep8=
+Base64URL.Encode(5) = CzBVep8
+Base64.Decode(Encode(5)) = True
+Base64URL.Decode(Encode(5)) = True
+Base64.Encode(56) = CzBVep/E6Q4zWH2ix+wRNluApcrvFDleg6jN8hc8YYar0PUaP2SJrtP4HUJnjLHW+yBFao+02f4=
+Base64String.Encode(56) = CzBVep/E6Q4zWH2ix+wRNluApcrvFDleg6jN8hc8YYar0PUaP2SJrtP4HUJnjLHW+yBFao+02f4=
+Base64URL.Encode(56) = CzBVep_E6Q4zWH2ix-wRNluApcrvFDleg6jN8hc8YYar0PUaP2SJrtP4HUJnjLHW-yBFao-02f4
+Base64.Decode(Encode(56)) = True
+Base64URL.Decode(Encode(56)) = True
+Base64.Encode(57) = CzBVep/E6Q4zWH2ix+wRNluApcrvFDleg6jN8hc8YYar0PUaP2SJrtP4HUJnjLHW+yBFao+02f4j\r\n
+Base64String.Encode(57) = CzBVep/E6Q4zWH2ix+wRNluApcrvFDleg6jN8hc8YYar0PUaP2SJrtP4HUJnjLHW+yBFao+02f4j
+Base64URL.Encode(57) = CzBVep_E6Q4zWH2ix-wRNluApcrvFDleg6jN8hc8YYar0PUaP2SJrtP4HUJnjLHW-yBFao-02f4j
+Base64.Decode(Encode(57)) = True
+Base64URL.Decode(Encode(57)) = True
+Base64.Encode(58) = CzBVep/E6Q4zWH2ix+wRNluApcrvFDleg6jN8hc8YYar0PUaP2SJrtP4HUJnjLHW+yBFao+02f4j\r\nSA==
+Base64String.Encode(58) = CzBVep/E6Q4zWH2ix+wRNluApcrvFDleg6jN8hc8YYar0PUaP2SJrtP4HUJnjLHW+yBFao+02f4jSA==
+Base64URL.Encode(58) = CzBVep_E6Q4zWH2ix-wRNluApcrvFDleg6jN8hc8YYar0PUaP2SJrtP4HUJnjLHW-yBFao-02f4jSA
+Base64.Decode(Encode(58)) = True
+Base64URL.Decode(Encode(58)) = True
+Base64.Encode(59) = CzBVep/E6Q4zWH2ix+wRNluApcrvFDleg6jN8hc8YYar0PUaP2SJrtP4HUJnjLHW+yBFao+02f4j\r\nSG0=
+Base64String.Encode(59) = CzBVep/E6Q4zWH2ix+wRNluApcrvFDleg6jN8hc8YYar0PUaP2SJrtP4HUJnjLHW+yBFao+02f4jSG0=
+Base64URL.Encode(59) = CzBVep_E6Q4zWH2ix-wRNluApcrvFDleg6jN8hc8YYar0PUaP2SJrtP4HUJnjLHW-yBFao-02f4jSG0
+Base64.Decode(Encode(59)) = True
+Base64URL.Decode(Encode(59)) = True
+Base64.Encode(60) = CzBVep/E6Q4zWH2ix+wRNluApcrvFDleg6jN8hc8YYar0PUaP2SJrtP4HUJnjLHW+yBFao+02f4j\r\nSG2S
+Base64String.Encode(60) = CzBVep/E6Q4zWH2ix+wRNluApcrvFDleg6jN8hc8YYar0PUaP2SJrtP4HUJnjLHW+yBFao+02f4jSG2S
+Base64URL.Encode(60) = CzBVep_E6Q4zWH2ix-wRNluApcrvFDleg6jN8hc8YYar0PUaP2SJrtP4HUJnjLHW-yBFao-02f4jSG2S
+Base64.Decode(Encode(60)) = True
+Base64URL.Decode(Encode(60)) = True
+Base64.Encode(114) = CzBVep/E6Q4zWH2ix+wRNluApcrvFDleg6jN8hc8YYar0PUaP2SJrtP4HUJnjLHW+yBFao+02f4j\r\nSG2St9wBJktwlbrfBClOc5i94gcsUXabwOUKL1R5nsPoDTJXfKHG6xA1Wn+kye4TOF2Cp8zxFjtg\r\n
+Base64String.Encode(114) = CzBVep/E6Q4zWH2ix+wRNluApcrvFDleg6jN8hc8YYar0PUaP2SJrtP4HUJnjLHW+yBFao+02f4jSG2St9wBJktwlbrfBClOc5i94gcsUXabwOUKL1R5nsPoDTJXfKHG6xA1Wn+kye4TOF2Cp8zxFjtg
+Base64URL.Encode(114) = CzBVep_E6Q4zWH2ix-wRNluApcrvFDleg6jN8hc8YYar0PUaP2SJrtP4HUJnjLHW-yBFao-02f4jSG2St9wBJktwlbrfBClOc5i94gcsUXabwOUKL1R5nsPoDTJXfKHG6xA1Wn-kye4TOF2Cp8zxFjtg
+Base64.Decode(Encode(114)) = True
+Base64URL.Decode(Encode(114)) = True
+Base64.Encode(200) = CzBVep/E6Q4zWH2ix+wRNluApcrvFDleg6jN8hc8YYar0PUaP2SJrtP4HUJnjLHW+yBFao+02f4j\r\nSG2St9wBJktwlbrfBClOc5i94gcsUXabwOUKL1R5nsPoDTJXfKHG6xA1Wn+kye4TOF2Cp8zxFjtg\r\nharP9Bk+Y4it0vccQWaLsNX6H0RpjrPY/SJHbJG22wAlSm+Uud4DKE1yl7zhBitQdZq/5AkuU3id\r\nwucMMVZ7oMXqDzRZfqPI7RI3XIGmy/AVOl+Eqc4=
+Base64String.Encode(200) = CzBVep/E6Q4zWH2ix+wRNluApcrvFDleg6jN8hc8YYar0PUaP2SJrtP4HUJnjLHW+yBFao+02f4jSG2St9wBJktwlbrfBClOc5i94gcsUXabwOUKL1R5nsPoDTJXfKHG6xA1Wn+kye4TOF2Cp8zxFjtgharP9Bk+Y4it0vccQWaLsNX6H0RpjrPY/SJHbJG22wAlSm+Uud4DKE1yl7zhBitQdZq/5AkuU3idwucMMVZ7oMXqDzRZfqPI7RI3XIGmy/AVOl+Eqc4=
+Base64URL.Encode(200) = CzBVep_E6Q4zWH2ix-wRNluApcrvFDleg6jN8hc8YYar0PUaP2SJrtP4HUJnjLHW-yBFao-02f4jSG2St9wBJktwlbrfBClOc5i94gcsUXabwOUKL1R5nsPoDTJXfKHG6xA1Wn-kye4TOF2Cp8zxFjtgharP9Bk-Y4it0vccQWaLsNX6H0RpjrPY_SJHbJG22wAlSm-Uud4DKE1yl7zhBitQdZq_5AkuU3idwucMMVZ7oMXqDzRZfqPI7RI3XIGmy_AVOl-Eqc4
+Base64.Decode(Encode(200)) = True
+Base64URL.Decode(Encode(200)) = True
+Base64.Encode(string) = 7ZWc6riAIPCfmIAgYWJj
+Base64.Decode(string) = ED959CEAB88020F09F988020616263
+Base64String.Encode(string) = 7ZWc6riAIPCfmIAgYWJj
+Base64URL.Encode(string) = 7ZWc6riAIPCfmIAgYWJjPz8-Pg
+decode: no padding = 61626364
+decode: one pad of two = 61626364
+decode: CRLF inside = 616263646566
+decode: spaces inside = 616263646566
+decode: junk inside = 616263646566
+decode: data after padding = 610610
+decode: URL alphabet with Base64 = 
+decode: standard alphabet with URL = 
+decode: URL with padding = 61626364
+decode: URL without padding = 61626364
+decode: empty = 
+decode: single char = 
+decode: only padding = 
+Create(10, |).Encode(30) = CzBVep/E|6Q4zWH2i|x+wRNluA|pcrvFDle|g6jN8hc8|
+Create(10, |).Decode = 0B30557A9FC4E90E33587DA2C7EC11365B80A5CAEF14395E83A8CDF2173C
+Create(0, #).Encode(20) = CzBVep/E6Q4zWH2ix+wRNluApco=
+Create(1, #).Encode(20) = CzBV#ep/E#6Q4z#WH2i#x+wR#NluA#pco=
+Create(3, #).Encode(20) = CzBV#ep/E#6Q4z#WH2i#x+wR#NluA#pco=
+Create(4, #).Encode(20) = CzBV#ep/E#6Q4z#WH2i#x+wR#NluA#pco=
+Create(5, #).Encode(20) = CzBV#ep/E#6Q4z#WH2i#x+wR#NluA#pco=
+Create(-4, #).Encode(20) = CzBVep/E6Q4zWH2ix+wRNluApco=
+Base64.Encode(bytes 5) = CzBVep8=
+Base64.Decode(bytes) = 61626364
+Base64URL.Decode(junk) = 616F89FE3640
+Encode(stream) count = 138
+Encode(stream) = CzBVep/E6Q4zWH2ix+wRNluApcrvFDleg6jN8hc8YYar0PUaP2SJrtP4HUJnjLHW+yBFao+02f4j\r\nSG2St9wBJktwlbrfBClOc5i94gcsUXabwOUKL1R5nsPoDTJXfKHG6xA1Wg==
+Decode(stream) count = 100
+Decode(stream) = True

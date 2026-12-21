@@ -18,7 +18,8 @@ uses
   TestHash.BLAKE,
   TestHash.CRC,
   TestHash.NonCrypto,
-  TestHash.Crypto;
+  TestHash.Crypto,
+  TestHash.RtlApi;
 {$ENDREGION}
 
 begin
@@ -29,5 +30,6 @@ begin
   TestHash.CRC.RunTests;
   TestHash.NonCrypto.RunTests;
   TestHash.Crypto.RunTests;
+  TestHash.RtlApi.RunTests;
   FinishTests;
 end.

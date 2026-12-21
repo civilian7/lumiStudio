@@ -79,7 +79,10 @@ procedure MD5TransformBlocks(AState: PCardinal; ABlock: PByte; ABlocks: NativeIn
 {$IF Defined(CPUX64)}
 asm
   // Win64: RCX=AState, RDX=ABlock, R8=ABlocks
-  // a=r8d b=r10d c=r11d d=ebx tmp=eax msg=rsi cnt=r9 state=rcx
+  // a=r8d b=r10d c=r11d d=ebx tmp=eax,edx msg=rsi cnt=r9 state=rcx
+  // each step adds its constant (immediate) and message word first: they do not wait for the previous step, so
+  // they run beside the round function, which does (the 64 steps were written by a script from MD5's
+  // definition: K[i] = floor(abs(sin(i + 1)) * 2^32), the shifts and the message order)
   push rbx
   push rsi
   test r8, r8
@@ -92,141 +95,74 @@ asm
   mov  r11d, [rcx+8]
   mov  ebx,  [rcx+12]
 
-  // ── Round 1: F = D xor (B and (C xor D)) ──
-  mov eax,r11d; xor eax,ebx;  and eax,r10d; xor eax,ebx
-  add r8d,eax;  add r8d,[rsi];     add r8d,dword ptr [MD5_K];     rol r8d,7;  add r8d,r10d
-  mov eax,r10d; xor eax,r11d; and eax,r8d;  xor eax,r11d
-  add ebx,eax;  add ebx,[rsi+4];   add ebx,dword ptr [MD5_K+4];   rol ebx,12; add ebx,r8d
-  mov eax,r8d;  xor eax,r10d; and eax,ebx;  xor eax,r10d
-  add r11d,eax; add r11d,[rsi+8];  add r11d,dword ptr [MD5_K+8];  rol r11d,17; add r11d,ebx
-  mov eax,ebx;  xor eax,r8d;  and eax,r11d; xor eax,r8d
-  add r10d,eax; add r10d,[rsi+12]; add r10d,dword ptr [MD5_K+12]; rol r10d,22; add r10d,r11d
-  mov eax,r11d; xor eax,ebx;  and eax,r10d; xor eax,ebx
-  add r8d,eax;  add r8d,[rsi+16];  add r8d,dword ptr [MD5_K+16];  rol r8d,7;  add r8d,r10d
-  mov eax,r10d; xor eax,r11d; and eax,r8d;  xor eax,r11d
-  add ebx,eax;  add ebx,[rsi+20];  add ebx,dword ptr [MD5_K+20];  rol ebx,12; add ebx,r8d
-  mov eax,r8d;  xor eax,r10d; and eax,ebx;  xor eax,r10d
-  add r11d,eax; add r11d,[rsi+24]; add r11d,dword ptr [MD5_K+24]; rol r11d,17; add r11d,ebx
-  mov eax,ebx;  xor eax,r8d;  and eax,r11d; xor eax,r8d
-  add r10d,eax; add r10d,[rsi+28]; add r10d,dword ptr [MD5_K+28]; rol r10d,22; add r10d,r11d
-  mov eax,r11d; xor eax,ebx;  and eax,r10d; xor eax,ebx
-  add r8d,eax;  add r8d,[rsi+32];  add r8d,dword ptr [MD5_K+32];  rol r8d,7;  add r8d,r10d
-  mov eax,r10d; xor eax,r11d; and eax,r8d;  xor eax,r11d
-  add ebx,eax;  add ebx,[rsi+36];  add ebx,dword ptr [MD5_K+36];  rol ebx,12; add ebx,r8d
-  mov eax,r8d;  xor eax,r10d; and eax,ebx;  xor eax,r10d
-  add r11d,eax; add r11d,[rsi+40]; add r11d,dword ptr [MD5_K+40]; rol r11d,17; add r11d,ebx
-  mov eax,ebx;  xor eax,r8d;  and eax,r11d; xor eax,r8d
-  add r10d,eax; add r10d,[rsi+44]; add r10d,dword ptr [MD5_K+44]; rol r10d,22; add r10d,r11d
-  mov eax,r11d; xor eax,ebx;  and eax,r10d; xor eax,ebx
-  add r8d,eax;  add r8d,[rsi+48];  add r8d,dword ptr [MD5_K+48];  rol r8d,7;  add r8d,r10d
-  mov eax,r10d; xor eax,r11d; and eax,r8d;  xor eax,r11d
-  add ebx,eax;  add ebx,[rsi+52];  add ebx,dword ptr [MD5_K+52];  rol ebx,12; add ebx,r8d
-  mov eax,r8d;  xor eax,r10d; and eax,ebx;  xor eax,r10d
-  add r11d,eax; add r11d,[rsi+56]; add r11d,dword ptr [MD5_K+56]; rol r11d,17; add r11d,ebx
-  mov eax,ebx;  xor eax,r8d;  and eax,r11d; xor eax,r8d
-  add r10d,eax; add r10d,[rsi+60]; add r10d,dword ptr [MD5_K+60]; rol r10d,22; add r10d,r11d
-
-  // ── Round 2: F = C xor (D and (B xor C)) ──
-  mov eax,r10d; xor eax,r11d; and eax,ebx;  xor eax,r11d
-  add r8d,eax;  add r8d,[rsi+4];   add r8d,dword ptr [MD5_K+64];  rol r8d,5;  add r8d,r10d
-  mov eax,r8d;  xor eax,r10d; and eax,r11d; xor eax,r10d
-  add ebx,eax;  add ebx,[rsi+24];  add ebx,dword ptr [MD5_K+68];  rol ebx,9;  add ebx,r8d
-  mov eax,ebx;  xor eax,r8d;  and eax,r10d; xor eax,r8d
-  add r11d,eax; add r11d,[rsi+44]; add r11d,dword ptr [MD5_K+72]; rol r11d,14; add r11d,ebx
-  mov eax,r11d; xor eax,ebx;  and eax,r8d;  xor eax,ebx
-  add r10d,eax; add r10d,[rsi];     add r10d,dword ptr [MD5_K+76]; rol r10d,20; add r10d,r11d
-  mov eax,r10d; xor eax,r11d; and eax,ebx;  xor eax,r11d
-  add r8d,eax;  add r8d,[rsi+20];  add r8d,dword ptr [MD5_K+80];  rol r8d,5;  add r8d,r10d
-  mov eax,r8d;  xor eax,r10d; and eax,r11d; xor eax,r10d
-  add ebx,eax;  add ebx,[rsi+40];  add ebx,dword ptr [MD5_K+84];  rol ebx,9;  add ebx,r8d
-  mov eax,ebx;  xor eax,r8d;  and eax,r10d; xor eax,r8d
-  add r11d,eax; add r11d,[rsi+60]; add r11d,dword ptr [MD5_K+88]; rol r11d,14; add r11d,ebx
-  mov eax,r11d; xor eax,ebx;  and eax,r8d;  xor eax,ebx
-  add r10d,eax; add r10d,[rsi+16]; add r10d,dword ptr [MD5_K+92]; rol r10d,20; add r10d,r11d
-  mov eax,r10d; xor eax,r11d; and eax,ebx;  xor eax,r11d
-  add r8d,eax;  add r8d,[rsi+36];  add r8d,dword ptr [MD5_K+96];  rol r8d,5;  add r8d,r10d
-  mov eax,r8d;  xor eax,r10d; and eax,r11d; xor eax,r10d
-  add ebx,eax;  add ebx,[rsi+56];  add ebx,dword ptr [MD5_K+100]; rol ebx,9;  add ebx,r8d
-  mov eax,ebx;  xor eax,r8d;  and eax,r10d; xor eax,r8d
-  add r11d,eax; add r11d,[rsi+12]; add r11d,dword ptr [MD5_K+104]; rol r11d,14; add r11d,ebx
-  mov eax,r11d; xor eax,ebx;  and eax,r8d;  xor eax,ebx
-  add r10d,eax; add r10d,[rsi+32]; add r10d,dword ptr [MD5_K+108]; rol r10d,20; add r10d,r11d
-  mov eax,r10d; xor eax,r11d; and eax,ebx;  xor eax,r11d
-  add r8d,eax;  add r8d,[rsi+52];  add r8d,dword ptr [MD5_K+112]; rol r8d,5;  add r8d,r10d
-  mov eax,r8d;  xor eax,r10d; and eax,r11d; xor eax,r10d
-  add ebx,eax;  add ebx,[rsi+8];   add ebx,dword ptr [MD5_K+116]; rol ebx,9;  add ebx,r8d
-  mov eax,ebx;  xor eax,r8d;  and eax,r10d; xor eax,r8d
-  add r11d,eax; add r11d,[rsi+28]; add r11d,dword ptr [MD5_K+120]; rol r11d,14; add r11d,ebx
-  mov eax,r11d; xor eax,ebx;  and eax,r8d;  xor eax,ebx
-  add r10d,eax; add r10d,[rsi+48]; add r10d,dword ptr [MD5_K+124]; rol r10d,20; add r10d,r11d
-
-  // ── Round 3: F = B xor C xor D ──
-  mov eax,r10d; xor eax,r11d; xor eax,ebx
-  add r8d,eax;  add r8d,[rsi+20];  add r8d,dword ptr [MD5_K+128]; rol r8d,4;  add r8d,r10d
-  mov eax,r8d;  xor eax,r10d; xor eax,r11d
-  add ebx,eax;  add ebx,[rsi+32];  add ebx,dword ptr [MD5_K+132]; rol ebx,11; add ebx,r8d
-  mov eax,ebx;  xor eax,r8d;  xor eax,r10d
-  add r11d,eax; add r11d,[rsi+44]; add r11d,dword ptr [MD5_K+136]; rol r11d,16; add r11d,ebx
-  mov eax,r11d; xor eax,ebx;  xor eax,r8d
-  add r10d,eax; add r10d,[rsi+56]; add r10d,dword ptr [MD5_K+140]; rol r10d,23; add r10d,r11d
-  mov eax,r10d; xor eax,r11d; xor eax,ebx
-  add r8d,eax;  add r8d,[rsi+4];   add r8d,dword ptr [MD5_K+144]; rol r8d,4;  add r8d,r10d
-  mov eax,r8d;  xor eax,r10d; xor eax,r11d
-  add ebx,eax;  add ebx,[rsi+16];  add ebx,dword ptr [MD5_K+148]; rol ebx,11; add ebx,r8d
-  mov eax,ebx;  xor eax,r8d;  xor eax,r10d
-  add r11d,eax; add r11d,[rsi+28]; add r11d,dword ptr [MD5_K+152]; rol r11d,16; add r11d,ebx
-  mov eax,r11d; xor eax,ebx;  xor eax,r8d
-  add r10d,eax; add r10d,[rsi+40]; add r10d,dword ptr [MD5_K+156]; rol r10d,23; add r10d,r11d
-  mov eax,r10d; xor eax,r11d; xor eax,ebx
-  add r8d,eax;  add r8d,[rsi+52];  add r8d,dword ptr [MD5_K+160]; rol r8d,4;  add r8d,r10d
-  mov eax,r8d;  xor eax,r10d; xor eax,r11d
-  add ebx,eax;  add ebx,[rsi];     add ebx,dword ptr [MD5_K+164]; rol ebx,11; add ebx,r8d
-  mov eax,ebx;  xor eax,r8d;  xor eax,r10d
-  add r11d,eax; add r11d,[rsi+12]; add r11d,dword ptr [MD5_K+168]; rol r11d,16; add r11d,ebx
-  mov eax,r11d; xor eax,ebx;  xor eax,r8d
-  add r10d,eax; add r10d,[rsi+24]; add r10d,dword ptr [MD5_K+172]; rol r10d,23; add r10d,r11d
-  mov eax,r10d; xor eax,r11d; xor eax,ebx
-  add r8d,eax;  add r8d,[rsi+36];  add r8d,dword ptr [MD5_K+176]; rol r8d,4;  add r8d,r10d
-  mov eax,r8d;  xor eax,r10d; xor eax,r11d
-  add ebx,eax;  add ebx,[rsi+48];  add ebx,dword ptr [MD5_K+180]; rol ebx,11; add ebx,r8d
-  mov eax,ebx;  xor eax,r8d;  xor eax,r10d
-  add r11d,eax; add r11d,[rsi+60]; add r11d,dword ptr [MD5_K+184]; rol r11d,16; add r11d,ebx
-  mov eax,r11d; xor eax,ebx;  xor eax,r8d
-  add r10d,eax; add r10d,[rsi+8];  add r10d,dword ptr [MD5_K+188]; rol r10d,23; add r10d,r11d
-
-  // ── Round 4: F = C xor (B or (not D)) ──
-  mov eax,ebx;  not eax; or eax,r10d; xor eax,r11d
-  add r8d,eax;  add r8d,[rsi];     add r8d,dword ptr [MD5_K+192]; rol r8d,6;  add r8d,r10d
-  mov eax,r11d; not eax; or eax,r8d;  xor eax,r10d
-  add ebx,eax;  add ebx,[rsi+28];  add ebx,dword ptr [MD5_K+196]; rol ebx,10; add ebx,r8d
-  mov eax,r10d; not eax; or eax,ebx;  xor eax,r8d
-  add r11d,eax; add r11d,[rsi+56]; add r11d,dword ptr [MD5_K+200]; rol r11d,15; add r11d,ebx
-  mov eax,r8d;  not eax; or eax,r11d; xor eax,ebx
-  add r10d,eax; add r10d,[rsi+20]; add r10d,dword ptr [MD5_K+204]; rol r10d,21; add r10d,r11d
-  mov eax,ebx;  not eax; or eax,r10d; xor eax,r11d
-  add r8d,eax;  add r8d,[rsi+48];  add r8d,dword ptr [MD5_K+208]; rol r8d,6;  add r8d,r10d
-  mov eax,r11d; not eax; or eax,r8d;  xor eax,r10d
-  add ebx,eax;  add ebx,[rsi+12];  add ebx,dword ptr [MD5_K+212]; rol ebx,10; add ebx,r8d
-  mov eax,r10d; not eax; or eax,ebx;  xor eax,r8d
-  add r11d,eax; add r11d,[rsi+40]; add r11d,dword ptr [MD5_K+216]; rol r11d,15; add r11d,ebx
-  mov eax,r8d;  not eax; or eax,r11d; xor eax,ebx
-  add r10d,eax; add r10d,[rsi+4];  add r10d,dword ptr [MD5_K+220]; rol r10d,21; add r10d,r11d
-  mov eax,ebx;  not eax; or eax,r10d; xor eax,r11d
-  add r8d,eax;  add r8d,[rsi+32];  add r8d,dword ptr [MD5_K+224]; rol r8d,6;  add r8d,r10d
-  mov eax,r11d; not eax; or eax,r8d;  xor eax,r10d
-  add ebx,eax;  add ebx,[rsi+60];  add ebx,dword ptr [MD5_K+228]; rol ebx,10; add ebx,r8d
-  mov eax,r10d; not eax; or eax,ebx;  xor eax,r8d
-  add r11d,eax; add r11d,[rsi+24]; add r11d,dword ptr [MD5_K+232]; rol r11d,15; add r11d,ebx
-  mov eax,r8d;  not eax; or eax,r11d; xor eax,ebx
-  add r10d,eax; add r10d,[rsi+52]; add r10d,dword ptr [MD5_K+236]; rol r10d,21; add r10d,r11d
-  mov eax,ebx;  not eax; or eax,r10d; xor eax,r11d
-  add r8d,eax;  add r8d,[rsi+16];  add r8d,dword ptr [MD5_K+240]; rol r8d,6;  add r8d,r10d
-  mov eax,r11d; not eax; or eax,r8d;  xor eax,r10d
-  add ebx,eax;  add ebx,[rsi+44];  add ebx,dword ptr [MD5_K+244]; rol ebx,10; add ebx,r8d
-  mov eax,r10d; not eax; or eax,ebx;  xor eax,r8d
-  add r11d,eax; add r11d,[rsi+8];  add r11d,dword ptr [MD5_K+248]; rol r11d,15; add r11d,ebx
-  mov eax,r8d;  not eax; or eax,r11d; xor eax,ebx
-  add r10d,eax; add r10d,[rsi+36]; add r10d,dword ptr [MD5_K+252]; rol r10d,21; add r10d,r11d
+  // -- Round 1: F = D xor (B and (C xor D)) --
+  add r8d,$d76aa478; add r8d,[rsi]; mov eax,r11d; xor eax,ebx; and eax,r10d; xor eax,ebx; add r8d,eax; rol r8d,7; add r8d,r10d
+  add ebx,$e8c7b756; add ebx,[rsi+4]; mov eax,r10d; xor eax,r11d; and eax,r8d; xor eax,r11d; add ebx,eax; rol ebx,12; add ebx,r8d
+  add r11d,$242070db; add r11d,[rsi+8]; mov eax,r8d; xor eax,r10d; and eax,ebx; xor eax,r10d; add r11d,eax; rol r11d,17; add r11d,ebx
+  add r10d,$c1bdceee; add r10d,[rsi+12]; mov eax,ebx; xor eax,r8d; and eax,r11d; xor eax,r8d; add r10d,eax; rol r10d,22; add r10d,r11d
+  add r8d,$f57c0faf; add r8d,[rsi+16]; mov eax,r11d; xor eax,ebx; and eax,r10d; xor eax,ebx; add r8d,eax; rol r8d,7; add r8d,r10d
+  add ebx,$4787c62a; add ebx,[rsi+20]; mov eax,r10d; xor eax,r11d; and eax,r8d; xor eax,r11d; add ebx,eax; rol ebx,12; add ebx,r8d
+  add r11d,$a8304613; add r11d,[rsi+24]; mov eax,r8d; xor eax,r10d; and eax,ebx; xor eax,r10d; add r11d,eax; rol r11d,17; add r11d,ebx
+  add r10d,$fd469501; add r10d,[rsi+28]; mov eax,ebx; xor eax,r8d; and eax,r11d; xor eax,r8d; add r10d,eax; rol r10d,22; add r10d,r11d
+  add r8d,$698098d8; add r8d,[rsi+32]; mov eax,r11d; xor eax,ebx; and eax,r10d; xor eax,ebx; add r8d,eax; rol r8d,7; add r8d,r10d
+  add ebx,$8b44f7af; add ebx,[rsi+36]; mov eax,r10d; xor eax,r11d; and eax,r8d; xor eax,r11d; add ebx,eax; rol ebx,12; add ebx,r8d
+  add r11d,$ffff5bb1; add r11d,[rsi+40]; mov eax,r8d; xor eax,r10d; and eax,ebx; xor eax,r10d; add r11d,eax; rol r11d,17; add r11d,ebx
+  add r10d,$895cd7be; add r10d,[rsi+44]; mov eax,ebx; xor eax,r8d; and eax,r11d; xor eax,r8d; add r10d,eax; rol r10d,22; add r10d,r11d
+  add r8d,$6b901122; add r8d,[rsi+48]; mov eax,r11d; xor eax,ebx; and eax,r10d; xor eax,ebx; add r8d,eax; rol r8d,7; add r8d,r10d
+  add ebx,$fd987193; add ebx,[rsi+52]; mov eax,r10d; xor eax,r11d; and eax,r8d; xor eax,r11d; add ebx,eax; rol ebx,12; add ebx,r8d
+  add r11d,$a679438e; add r11d,[rsi+56]; mov eax,r8d; xor eax,r10d; and eax,ebx; xor eax,r10d; add r11d,eax; rol r11d,17; add r11d,ebx
+  add r10d,$49b40821; add r10d,[rsi+60]; mov eax,ebx; xor eax,r8d; and eax,r11d; xor eax,r8d; add r10d,eax; rol r10d,22; add r10d,r11d
+  // -- Round 2: G = (B and D) + (C and not D), disjoint bits --
+  add r8d,$f61e2562; add r8d,[rsi+4]; mov eax,ebx; not eax; and eax,r11d; mov edx,ebx; and edx,r10d; add r8d,eax; add r8d,edx; rol r8d,5; add r8d,r10d
+  add ebx,$c040b340; add ebx,[rsi+24]; mov eax,r11d; not eax; and eax,r10d; mov edx,r11d; and edx,r8d; add ebx,eax; add ebx,edx; rol ebx,9; add ebx,r8d
+  add r11d,$265e5a51; add r11d,[rsi+44]; mov eax,r10d; not eax; and eax,r8d; mov edx,r10d; and edx,ebx; add r11d,eax; add r11d,edx; rol r11d,14; add r11d,ebx
+  add r10d,$e9b6c7aa; add r10d,[rsi]; mov eax,r8d; not eax; and eax,ebx; mov edx,r8d; and edx,r11d; add r10d,eax; add r10d,edx; rol r10d,20; add r10d,r11d
+  add r8d,$d62f105d; add r8d,[rsi+20]; mov eax,ebx; not eax; and eax,r11d; mov edx,ebx; and edx,r10d; add r8d,eax; add r8d,edx; rol r8d,5; add r8d,r10d
+  add ebx,$02441453; add ebx,[rsi+40]; mov eax,r11d; not eax; and eax,r10d; mov edx,r11d; and edx,r8d; add ebx,eax; add ebx,edx; rol ebx,9; add ebx,r8d
+  add r11d,$d8a1e681; add r11d,[rsi+60]; mov eax,r10d; not eax; and eax,r8d; mov edx,r10d; and edx,ebx; add r11d,eax; add r11d,edx; rol r11d,14; add r11d,ebx
+  add r10d,$e7d3fbc8; add r10d,[rsi+16]; mov eax,r8d; not eax; and eax,ebx; mov edx,r8d; and edx,r11d; add r10d,eax; add r10d,edx; rol r10d,20; add r10d,r11d
+  add r8d,$21e1cde6; add r8d,[rsi+36]; mov eax,ebx; not eax; and eax,r11d; mov edx,ebx; and edx,r10d; add r8d,eax; add r8d,edx; rol r8d,5; add r8d,r10d
+  add ebx,$c33707d6; add ebx,[rsi+56]; mov eax,r11d; not eax; and eax,r10d; mov edx,r11d; and edx,r8d; add ebx,eax; add ebx,edx; rol ebx,9; add ebx,r8d
+  add r11d,$f4d50d87; add r11d,[rsi+12]; mov eax,r10d; not eax; and eax,r8d; mov edx,r10d; and edx,ebx; add r11d,eax; add r11d,edx; rol r11d,14; add r11d,ebx
+  add r10d,$455a14ed; add r10d,[rsi+32]; mov eax,r8d; not eax; and eax,ebx; mov edx,r8d; and edx,r11d; add r10d,eax; add r10d,edx; rol r10d,20; add r10d,r11d
+  add r8d,$a9e3e905; add r8d,[rsi+52]; mov eax,ebx; not eax; and eax,r11d; mov edx,ebx; and edx,r10d; add r8d,eax; add r8d,edx; rol r8d,5; add r8d,r10d
+  add ebx,$fcefa3f8; add ebx,[rsi+8]; mov eax,r11d; not eax; and eax,r10d; mov edx,r11d; and edx,r8d; add ebx,eax; add ebx,edx; rol ebx,9; add ebx,r8d
+  add r11d,$676f02d9; add r11d,[rsi+28]; mov eax,r10d; not eax; and eax,r8d; mov edx,r10d; and edx,ebx; add r11d,eax; add r11d,edx; rol r11d,14; add r11d,ebx
+  add r10d,$8d2a4c8a; add r10d,[rsi+48]; mov eax,r8d; not eax; and eax,ebx; mov edx,r8d; and edx,r11d; add r10d,eax; add r10d,edx; rol r10d,20; add r10d,r11d
+  // -- Round 3: H = B xor C xor D --
+  add r8d,$fffa3942; add r8d,[rsi+20]; mov eax,r11d; xor eax,ebx; xor eax,r10d; add r8d,eax; rol r8d,4; add r8d,r10d
+  add ebx,$8771f681; add ebx,[rsi+32]; mov eax,r10d; xor eax,r11d; xor eax,r8d; add ebx,eax; rol ebx,11; add ebx,r8d
+  add r11d,$6d9d6122; add r11d,[rsi+44]; mov eax,r8d; xor eax,r10d; xor eax,ebx; add r11d,eax; rol r11d,16; add r11d,ebx
+  add r10d,$fde5380c; add r10d,[rsi+56]; mov eax,ebx; xor eax,r8d; xor eax,r11d; add r10d,eax; rol r10d,23; add r10d,r11d
+  add r8d,$a4beea44; add r8d,[rsi+4]; mov eax,r11d; xor eax,ebx; xor eax,r10d; add r8d,eax; rol r8d,4; add r8d,r10d
+  add ebx,$4bdecfa9; add ebx,[rsi+16]; mov eax,r10d; xor eax,r11d; xor eax,r8d; add ebx,eax; rol ebx,11; add ebx,r8d
+  add r11d,$f6bb4b60; add r11d,[rsi+28]; mov eax,r8d; xor eax,r10d; xor eax,ebx; add r11d,eax; rol r11d,16; add r11d,ebx
+  add r10d,$bebfbc70; add r10d,[rsi+40]; mov eax,ebx; xor eax,r8d; xor eax,r11d; add r10d,eax; rol r10d,23; add r10d,r11d
+  add r8d,$289b7ec6; add r8d,[rsi+52]; mov eax,r11d; xor eax,ebx; xor eax,r10d; add r8d,eax; rol r8d,4; add r8d,r10d
+  add ebx,$eaa127fa; add ebx,[rsi]; mov eax,r10d; xor eax,r11d; xor eax,r8d; add ebx,eax; rol ebx,11; add ebx,r8d
+  add r11d,$d4ef3085; add r11d,[rsi+12]; mov eax,r8d; xor eax,r10d; xor eax,ebx; add r11d,eax; rol r11d,16; add r11d,ebx
+  add r10d,$04881d05; add r10d,[rsi+24]; mov eax,ebx; xor eax,r8d; xor eax,r11d; add r10d,eax; rol r10d,23; add r10d,r11d
+  add r8d,$d9d4d039; add r8d,[rsi+36]; mov eax,r11d; xor eax,ebx; xor eax,r10d; add r8d,eax; rol r8d,4; add r8d,r10d
+  add ebx,$e6db99e5; add ebx,[rsi+48]; mov eax,r10d; xor eax,r11d; xor eax,r8d; add ebx,eax; rol ebx,11; add ebx,r8d
+  add r11d,$1fa27cf8; add r11d,[rsi+60]; mov eax,r8d; xor eax,r10d; xor eax,ebx; add r11d,eax; rol r11d,16; add r11d,ebx
+  add r10d,$c4ac5665; add r10d,[rsi+8]; mov eax,ebx; xor eax,r8d; xor eax,r11d; add r10d,eax; rol r10d,23; add r10d,r11d
+  // -- Round 4: I = C xor (B or not D) --
+  add r8d,$f4292244; add r8d,[rsi]; mov eax,ebx; not eax; or eax,r10d; xor eax,r11d; add r8d,eax; rol r8d,6; add r8d,r10d
+  add ebx,$432aff97; add ebx,[rsi+28]; mov eax,r11d; not eax; or eax,r8d; xor eax,r10d; add ebx,eax; rol ebx,10; add ebx,r8d
+  add r11d,$ab9423a7; add r11d,[rsi+56]; mov eax,r10d; not eax; or eax,ebx; xor eax,r8d; add r11d,eax; rol r11d,15; add r11d,ebx
+  add r10d,$fc93a039; add r10d,[rsi+20]; mov eax,r8d; not eax; or eax,r11d; xor eax,ebx; add r10d,eax; rol r10d,21; add r10d,r11d
+  add r8d,$655b59c3; add r8d,[rsi+48]; mov eax,ebx; not eax; or eax,r10d; xor eax,r11d; add r8d,eax; rol r8d,6; add r8d,r10d
+  add ebx,$8f0ccc92; add ebx,[rsi+12]; mov eax,r11d; not eax; or eax,r8d; xor eax,r10d; add ebx,eax; rol ebx,10; add ebx,r8d
+  add r11d,$ffeff47d; add r11d,[rsi+40]; mov eax,r10d; not eax; or eax,ebx; xor eax,r8d; add r11d,eax; rol r11d,15; add r11d,ebx
+  add r10d,$85845dd1; add r10d,[rsi+4]; mov eax,r8d; not eax; or eax,r11d; xor eax,ebx; add r10d,eax; rol r10d,21; add r10d,r11d
+  add r8d,$6fa87e4f; add r8d,[rsi+32]; mov eax,ebx; not eax; or eax,r10d; xor eax,r11d; add r8d,eax; rol r8d,6; add r8d,r10d
+  add ebx,$fe2ce6e0; add ebx,[rsi+60]; mov eax,r11d; not eax; or eax,r8d; xor eax,r10d; add ebx,eax; rol ebx,10; add ebx,r8d
+  add r11d,$a3014314; add r11d,[rsi+24]; mov eax,r10d; not eax; or eax,ebx; xor eax,r8d; add r11d,eax; rol r11d,15; add r11d,ebx
+  add r10d,$4e0811a1; add r10d,[rsi+52]; mov eax,r8d; not eax; or eax,r11d; xor eax,ebx; add r10d,eax; rol r10d,21; add r10d,r11d
+  add r8d,$f7537e82; add r8d,[rsi+16]; mov eax,ebx; not eax; or eax,r10d; xor eax,r11d; add r8d,eax; rol r8d,6; add r8d,r10d
+  add ebx,$bd3af235; add ebx,[rsi+44]; mov eax,r11d; not eax; or eax,r8d; xor eax,r10d; add ebx,eax; rol ebx,10; add ebx,r8d
+  add r11d,$2ad7d2bb; add r11d,[rsi+8]; mov eax,r10d; not eax; or eax,ebx; xor eax,r8d; add r11d,eax; rol r11d,15; add r11d,ebx
+  add r10d,$eb86d391; add r10d,[rsi+36]; mov eax,r8d; not eax; or eax,r11d; xor eax,ebx; add r10d,eax; rol r10d,21; add r10d,r11d
 
   add [rcx],    r8d
   add [rcx+4],  r10d

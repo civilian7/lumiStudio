@@ -124,7 +124,7 @@ begin
 
   LStream := TFileStream.Create(AFilePath, fmOpenRead or fmShareDenyNone);
   try
-    LHash := THashSHA2.Create(SHA256);
+    LHash := THashSHA2.Create(THashSHA2.TSHA2Version.SHA256);
     SetLength(LBuf, 64 * 1024);
     repeat
       LRead := LStream.Read(LBuf[0], Length(LBuf));
