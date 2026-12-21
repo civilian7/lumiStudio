@@ -16,10 +16,6 @@
  **********************************************************************}
 unit Data.DB;
 
-{$mode objfpc}
-
-{$h+}
-
 interface
 
 uses Classes,SysUtils,Variants,FmtBCD,MaskUtils,System.Generics.Collections;
@@ -1960,7 +1956,7 @@ type
     procedure FreeBookmark(ABookmark: TBookmark); virtual;
     function GetBookmark: TBookmark; virtual;
     function GetCurrentRecord(Buffer: TRecordBuffer): Boolean; virtual;
-    procedure GetDetailDataSets(List: specialize TList<TDataSet>); virtual;
+    procedure GetDetailDataSets(List: TList<TDataSet>); virtual;
     procedure GetFieldList(List: TList; const FieldNames: string);
     procedure GetFieldNames(List: TStrings);
     procedure GotoBookmark(const ABookmark: TBookmark);
@@ -4595,7 +4591,7 @@ begin
 {$endif}
     DoBeforeDelete;
     DoBeforeScroll;
-    If Not TryDoing(@InternalDelete,OnDeleteError) then exit;
+    If Not TryDoing(InternalDelete,OnDeleteError) then exit;
 {$ifdef dsdebug}
     writeln ('Delete: Internaldelete succeeded');
 {$endif}
@@ -4746,7 +4742,7 @@ begin
     Exit;
     end;
   DoBeforeEdit;
-  If Not TryDoing(@InternalEdit,OnEditError) then exit;
+  If Not TryDoing(InternalEdit,OnEditError) then exit;
   GetCalcFields(ActiveBuffer);
   SetState(dsEdit);
   DataEvent(deRecordChange,0);
@@ -4870,7 +4866,7 @@ begin
 end;
 
 { Delphi: the datasets linked to this one as details (master-detail through a TDetailDataLink). }
-procedure TDataSet.GetDetailDataSets(List: specialize TList<TDataSet>);
+procedure TDataSet.GetDetailDataSets(List: TList<TDataSet>);
 var
   SourceIndex, LinkIndex: Integer;
   Source: TDataSource;
@@ -5120,7 +5116,7 @@ begin
     writeln ('Post: checking required fields');
 {$endif}
     DoBeforePost;
-    If Not TryDoing(@InternalPost,OnPostError) then exit;
+    If Not TryDoing(InternalPost,OnPostError) then exit;
     cursorposchanged;
 {$ifdef dsdebug}
     writeln ('Post: Internalpost succeeded');

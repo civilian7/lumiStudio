@@ -1,7 +1,5 @@
 unit Data.SqlTimSt;
 
-{$mode unleashed}
-
 { Delphi's Data.SqlTimSt:
   TSQLTimeStamp (Delphi's layout; Fractions are milliseconds) and the two
   conversions SC uses. }

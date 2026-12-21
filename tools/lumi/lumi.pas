@@ -1932,13 +1932,21 @@ begin
   { the database runtime (Delphi's dbrtl): the Data.* units of source\rtl\data, built with the RTL above }
   { (the platform's own units beside dbrtl.fpk, Data.JsonDataSet: built first as the rtl.fpk's are, with SC's
     naming of the RTL - net.cfg - a unit first built inside the package's compile ends in an internal error) }
+  { (source\rtl\data's units - Data.DB, FmtBcd ... - are not in the RTL's own build (units.txt): they are built here,
+    in the platform's mode as every platform source, with no $mode of their own) }
+  if Result then
+  begin
+    CheckModes([RtlDir, RtlDir + '\data']);
+    Result := ErrorCount = 0;
+  end;
   if Result then
     for U in PackageUnits(RtlDir + '\dbrtl.fpk') do
       if Result and FileExists(RtlDir + '\' + U + '.pas') then
         Result := Compile(RtlDir + '\' + U + '.pas', ['@' + NetDir + '\net.cfg'], LibDir, LibDir,
-          [NetDir, PlatformDir + 'source\system', RtlDir, LibDir], False);
+          [NetDir, PlatformDir + 'source\system', RtlDir, RtlDir + '\data', LibDir], False);
   if Result then
-    Result := Compile(RtlDir + '\dbrtl.fpk', ['-WB118000000', '-Xg'], LibDir, LibDir, [LibDir, RtlDir], False);
+    Result := Compile(RtlDir + '\dbrtl.fpk', ['-WB118000000', '-Xg'], LibDir, LibDir, [LibDir, RtlDir, RtlDir + '\data'],
+      False);
   { the database components (source\data's Data.Sql.*, SC's): their units in one run (a driver unit naming them all),
     then the package - a unit compiled again as a main file would leave the ones built on it out of date }
   if Result then

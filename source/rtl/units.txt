@@ -7,11 +7,8 @@ System.Contnrs
 System.Internal.Cpu
 System.Internal.CTypes
 System.DateUtils
-Data.DB
-Data.DBConsts
 System.Internal.ExeInfo
 System.Internal.Fgl
-Data.FmtBcd
 System.Internal.FNVHash
 System.Internal.HashUtils
 System.Internal.Monitor
@@ -64,4 +61,3 @@ System.Generics.Collections
 System.Generics.Concurrent
 System.WideStrUtils
 System.Win.WinRT
-Data.SqlTimSt

@@ -46,9 +46,6 @@
 // Dont use s+ (Stack checking on) because it crashes libraries, see bug 21208
 {$r+,q+,s-}
 
-{$mode objfpc}
-{$h-}
-
 {$inline on}
 
 {$macro on}
@@ -3669,99 +3666,99 @@ writeln;
                      BCD2 : tBCD ) z : Boolean; Inline;
 
     begin
-      z := BCDCompare ( BCD1, BCD2 ) = 0;
+      Result := BCDCompare ( BCD1, BCD2 ) = 0;
      end;
 
   operator < ( const BCD1,
                      BCD2 : tBCD ) z : Boolean; Inline;
 
     begin
-      z := BCDCompare ( BCD1, BCD2 ) < 0;
+      Result := BCDCompare ( BCD1, BCD2 ) < 0;
      end;
 
   operator > ( const BCD1,
                      BCD2 : tBCD ) z : Boolean; Inline;
 
     begin
-      z := BCDCompare ( BCD1, BCD2 ) > 0;
+      Result := BCDCompare ( BCD1, BCD2 ) > 0;
      end;
 
   operator <= ( const BCD1,
                       BCD2 : tBCD ) z : Boolean; Inline;
 
     begin
-      z := BCDCompare ( BCD1, BCD2 ) <= 0;
+      Result := BCDCompare ( BCD1, BCD2 ) <= 0;
      end;
 
   operator >= ( const BCD1,
                       BCD2 : tBCD ) z : Boolean; Inline;
 
     begin
-      z := BCDCompare ( BCD1, BCD2 ) >= 0;
+      Result := BCDCompare ( BCD1, BCD2 ) >= 0;
      end;
 
 (* ########################            not allowed: why?
   operator + ( const BCD : tBCD ) z : tBCD; Inline;
 
     begin
-      z := bcd;
+      Result := bcd;
      end;
 ##################################################### *)
 
   operator - ( const BCD : tBCD ) z : tBCD; Inline;
 
     begin
-      z := BCD;
-      BCDNegate ( z );
+      Result := BCD;
+      BCDNegate ( Result );
      end;
 
   operator + ( const BCD1,
                      BCD2 : tBCD ) z : tBCD; Inline;
 
     begin
-      BCDAdd ( BCD1, BCD2, z );
+      BCDAdd ( BCD1, BCD2, Result );
      end;
 
   operator + ( const BCD : tBCD;
                const i : myInttype ) z : tBCD; Inline;
 
     begin
-      BCDAdd ( BCD, i, z );
+      BCDAdd ( BCD, i, Result );
      end;
 
   operator + ( const i : myInttype;
                const BCD : tBCD ) z : tBCD; Inline;
 
     begin
-      BCDAdd ( i, BCD, z );
+      BCDAdd ( i, BCD, Result );
      end;
 
   operator + ( const BCD : tBCD;
                const r : myRealtype ) z : tBCD; Inline;
 
     begin
-      BCDAdd ( BCD, DoubleToBCD ( r ), z );
+      BCDAdd ( BCD, DoubleToBCD ( r ), Result );
      end;
 
   operator + ( const r : myRealtype;
                const BCD : tBCD ) z : tBCD; Inline;
 
     begin
-      BCDAdd ( DoubleToBCD ( r ), BCD, z );
+      BCDAdd ( DoubleToBCD ( r ), BCD, Result );
      end;
 
   operator + ( const BCD : tBCD;
                const c : currency ) z : tBCD; Inline;
 
     begin
-      BCDAdd ( BCD, CurrToBCD ( c ), z );
+      BCDAdd ( BCD, CurrToBCD ( c ), Result );
      end;
 
   operator + ( const c : currency;
                const BCD : tBCD ) z : tBCD; Inline;
 
     begin
-      BCDAdd ( CurrToBCD ( c ), BCD, z );
+      BCDAdd ( CurrToBCD ( c ), BCD, Result );
      end;
 
 {$ifdef comproutines}
@@ -3769,14 +3766,14 @@ writeln;
                const c : Comp ) z : tBCD; Inline;
 
     begin
-      BCDAdd ( BCD, CompToBCD ( c ), z );
+      BCDAdd ( BCD, CompToBCD ( c ), Result );
      end;
 
   operator + ( const c : Comp;
                const BCD : tBCD ) z : tBCD; Inline;
 
     begin
-      BCDAdd ( CompToBCD ( c ), BCD, z );
+      BCDAdd ( CompToBCD ( c ), BCD, Result );
      end;
 {$endif}
 
@@ -3784,64 +3781,64 @@ writeln;
                const s : FmtBCDStringtype ) z : tBCD; Inline;
 
     begin
-      BCDAdd ( BCD, StrToBCD ( s ), z );
+      BCDAdd ( BCD, StrToBCD ( s ), Result );
      end;
 
   operator + ( const s : FmtBCDStringtype;
                const BCD : tBCD ) z : tBCD; Inline;
 
     begin
-      BCDAdd ( StrToBCD ( s ), BCD, z );
+      BCDAdd ( StrToBCD ( s ), BCD, Result );
      end;
 
   operator - ( const BCD1,
                      BCD2 : tBCD ) z : tBCD; Inline;
 
     begin
-      BCDSubtract ( BCD1, BCD2, z );
+      BCDSubtract ( BCD1, BCD2, Result );
      end;
 
   operator - ( const BCD : tBCD;
                const i : myInttype ) z : tBCD; Inline;
 
     begin
-      BCDSubtract ( BCD, i, z );
+      BCDSubtract ( BCD, i, Result );
      end;
 
   operator - ( const i : myInttype;
                const BCD : tBCD ) z : tBCD; Inline;
 
     begin
-      BCDSubtract ( BCD, i, z );
-      BCDNegate ( z );
+      BCDSubtract ( BCD, i, Result );
+      BCDNegate ( Result );
      end;
 
   operator - ( const BCD : tBCD;
                const r : myRealtype ) z : tBCD; Inline;
 
     begin
-      BCDSubtract ( BCD, DoubleToBCD ( r ), z );
+      BCDSubtract ( BCD, DoubleToBCD ( r ), Result );
      end;
 
   operator - ( const r : myRealtype;
                const BCD : tBCD ) z : tBCD; Inline;
 
     begin
-      BCDSubtract ( DoubleToBCD ( r ), BCD, z );
+      BCDSubtract ( DoubleToBCD ( r ), BCD, Result );
      end;
 
   operator - ( const BCD : tBCD;
                const c : currency ) z : tBCD; Inline;
 
     begin
-      BCDSubtract ( BCD, CurrToBCD ( c ), z );
+      BCDSubtract ( BCD, CurrToBCD ( c ), Result );
      end;
 
   operator - ( const c : currency;
                const BCD : tBCD ) z : tBCD; Inline;
 
     begin
-      BCDSubtract ( CurrToBCD ( c ), BCD, z );
+      BCDSubtract ( CurrToBCD ( c ), BCD, Result );
      end;
 
 {$ifdef comproutines}
@@ -3849,14 +3846,14 @@ writeln;
                const c : Comp ) z : tBCD; Inline;
 
     begin
-      BCDSubtract ( BCD, CompToBCD ( c ), z );
+      BCDSubtract ( BCD, CompToBCD ( c ), Result );
      end;
 
   operator - ( const c : Comp;
                const BCD : tBCD ) z : tBCD; Inline;
 
     begin
-      BCDSubtract ( CompToBCD ( c ), BCD, z );
+      BCDSubtract ( CompToBCD ( c ), BCD, Result );
      end;
 {$endif}
 
@@ -3864,63 +3861,63 @@ writeln;
                const s : FmtBCDStringtype ) z : tBCD; Inline;
 
     begin
-      BCDSubtract ( BCD, StrToBCD ( s ), z );
+      BCDSubtract ( BCD, StrToBCD ( s ), Result );
      end;
 
   operator - ( const s : FmtBCDStringtype;
                const BCD : tBCD ) z : tBCD; Inline;
 
     begin
-      BCDSubtract ( StrToBCD ( s ), BCD, z );
+      BCDSubtract ( StrToBCD ( s ), BCD, Result );
      end;
 
   operator * ( const BCD1,
                      BCD2 : tBCD ) z : tBCD; Inline;
 
     begin
-      BCDMultiply ( BCD1, BCD2, z );
+      BCDMultiply ( BCD1, BCD2, Result );
      end;
 
   operator * ( const BCD : tBCD;
                const i : myInttype ) z : tBCD; Inline;
 
     begin
-      BCDMultiply ( BCD, i, z );
+      BCDMultiply ( BCD, i, Result );
      end;
 
   operator * ( const i : myInttype;
                const BCD : tBCD ) z : tBCD; Inline;
 
     begin
-      BCDMultiply ( BCD, i, z );
+      BCDMultiply ( BCD, i, Result );
      end;
 
   operator * ( const BCD : tBCD;
                const r : myRealtype ) z : tBCD; Inline;
 
     begin
-      BCDMultiply ( BCD, DoubleToBCD ( r ), z );
+      BCDMultiply ( BCD, DoubleToBCD ( r ), Result );
      end;
 
   operator * ( const r : myRealtype;
                const BCD : tBCD ) z : tBCD; Inline;
 
     begin
-      BCDMultiply ( DoubleToBCD ( r ), BCD, z );
+      BCDMultiply ( DoubleToBCD ( r ), BCD, Result );
      end;
 
   operator * ( const BCD : tBCD;
                const c : currency ) z : tBCD; Inline;
 
     begin
-      BCDMultiply ( BCD, CurrToBCD ( c ), z );
+      BCDMultiply ( BCD, CurrToBCD ( c ), Result );
      end;
 
   operator * ( const c : currency;
                const BCD : tBCD ) z : tBCD; Inline;
 
     begin
-      BCDMultiply ( CurrToBCD ( c ), BCD, z );
+      BCDMultiply ( CurrToBCD ( c ), BCD, Result );
      end;
 
 {$ifdef comproutines}
@@ -3928,14 +3925,14 @@ writeln;
                const c : Comp ) z : tBCD; Inline;
 
     begin
-      BCDMultiply ( BCD, CompToBCD ( c ), z );
+      BCDMultiply ( BCD, CompToBCD ( c ), Result );
      end;
 
   operator * ( const c : Comp;
                const BCD : tBCD ) z : tBCD; Inline;
 
     begin
-      BCDMultiply ( CompToBCD ( c ), BCD, z );
+      BCDMultiply ( CompToBCD ( c ), BCD, Result );
      end;
 {$endif}
 
@@ -3943,63 +3940,63 @@ writeln;
                const s : FmtBCDStringtype ) z : tBCD; Inline;
 
     begin
-      BCDMultiply ( BCD, StrToBCD ( s ), z );
+      BCDMultiply ( BCD, StrToBCD ( s ), Result );
      end;
 
   operator * ( const s : FmtBCDStringtype;
                const BCD : tBCD ) z : tBCD; Inline;
 
     begin
-      BCDMultiply ( StrToBCD ( s ), BCD, z );
+      BCDMultiply ( StrToBCD ( s ), BCD, Result );
      end;
 
   operator / ( const BCD1,
                      BCD2 : tBCD ) z : tBCD; Inline;
 
     begin
-      BCDDivide ( BCD1, BCD2, z );
+      BCDDivide ( BCD1, BCD2, Result );
      end;
 
   operator / ( const BCD : tBCD;
                const i : myInttype ) z : tBCD; Inline;
 
     begin
-      BCDDivide ( BCD, i, z );
+      BCDDivide ( BCD, i, Result );
      end;
 
   operator / ( const i : myInttype;
                const BCD : tBCD ) z : tBCD; Inline;
 
     begin
-      BCDDivide ( IntegerToBCD ( i ), BCD, z );
+      BCDDivide ( IntegerToBCD ( i ), BCD, Result );
      end;
 
   operator / ( const BCD : tBCD;
                const r : myRealtype ) z : tBCD; Inline;
 
     begin
-      BCDDivide ( BCD, DoubleToBCD ( r ), z );
+      BCDDivide ( BCD, DoubleToBCD ( r ), Result );
      end;
 
   operator / ( const r : myRealtype;
                const BCD : tBCD ) z : tBCD; Inline;
 
     begin
-      BCDDivide ( DoubleToBCD ( r ), BCD, z );
+      BCDDivide ( DoubleToBCD ( r ), BCD, Result );
      end;
 
   operator / ( const BCD : tBCD;
                const c : currency ) z : tBCD; Inline;
 
     begin
-      BCDDivide ( BCD, CurrToBCD ( c ), z );
+      BCDDivide ( BCD, CurrToBCD ( c ), Result );
      end;
 
   operator / ( const c : currency;
                const BCD : tBCD ) z : tBCD; Inline;
 
     begin
-      BCDDivide ( CurrToBCD ( c ), BCD, z );
+      BCDDivide ( CurrToBCD ( c ), BCD, Result );
      end;
 
 {$ifdef comproutines}
@@ -4007,14 +4004,14 @@ writeln;
                const c : Comp ) z : tBCD; Inline;
 
     begin
-      BCDDivide ( BCD, CompToBCD ( c ), z );
+      BCDDivide ( BCD, CompToBCD ( c ), Result );
      end;
 
   operator / ( const c : Comp;
                const BCD : tBCD ) z : tBCD; Inline;
 
     begin
-      BCDDivide ( CompToBCD ( c ), BCD, z );
+      BCDDivide ( CompToBCD ( c ), BCD, Result );
      end;
 {$endif}
 
@@ -4022,164 +4019,164 @@ writeln;
                const s : FmtBCDStringtype ) z : tBCD; Inline;
 
     begin
-      BCDDivide ( BCD, StrToBCD ( s ), z );
+      BCDDivide ( BCD, StrToBCD ( s ), Result );
      end;
 
   operator / ( const s : FmtBCDStringtype;
                const BCD : tBCD ) z : tBCD; Inline;
 
     begin
-      BCDDivide ( StrToBCD ( s ), BCD, z );
+      BCDDivide ( StrToBCD ( s ), BCD, Result );
      end;
 
   operator := ( const i : Byte ) z : tBCD; Inline;
 
     begin
-      z := IntegerToBCD ( myInttype ( i ) );
+      Result := IntegerToBCD ( myInttype ( i ) );
      end;
 
   operator := ( const BCD : tBCD ) z : Byte; Inline;
 
     begin
-      z := BCDToInteger ( BCD );
+      Result := BCDToInteger ( BCD );
      end;
 
   operator := ( const i : Word ) z : tBCD; Inline;
 
     begin
-      z := IntegerToBCD ( myInttype ( i ) );
+      Result := IntegerToBCD ( myInttype ( i ) );
      end;
 
   operator := ( const BCD : tBCD ) z : Word; Inline;
 
     begin
-      z := BCDToInteger ( BCD );
+      Result := BCDToInteger ( BCD );
      end;
 
   operator := ( const i : longword ) z : tBCD; Inline;
 
     begin
-      z := IntegerToBCD ( myInttype ( i ) );
+      Result := IntegerToBCD ( myInttype ( i ) );
      end;
 
   operator := ( const BCD : tBCD ) z : longword; Inline;
 
     begin
-      z := BCDToInteger ( BCD );
+      Result := BCDToInteger ( BCD );
      end;
 
 {$if declared ( qword ) }
   operator := ( const i : qword ) z : tBCD; Inline;
 
     begin
-      z := IntegerToBCD ( myInttype ( i ) );
+      Result := IntegerToBCD ( myInttype ( i ) );
      end;
 
   operator := ( const BCD : tBCD ) z : qword; Inline;
 
     begin
-      z := BCDToInteger ( BCD );
+      Result := BCDToInteger ( BCD );
      end;
 {$endif}
 
   operator := ( const i : ShortInt ) z : tBCD; Inline;
 
     begin
-      z := IntegerToBCD ( myInttype ( i ) );
+      Result := IntegerToBCD ( myInttype ( i ) );
      end;
 
   operator := ( const BCD : tBCD ) z : ShortInt; Inline;
 
     begin
-      z := BCDToInteger ( BCD );
+      Result := BCDToInteger ( BCD );
      end;
 
   operator := ( const i : smallint ) z : tBCD; Inline;
 
     begin
-      z := IntegerToBCD ( myInttype ( i ) );
+      Result := IntegerToBCD ( myInttype ( i ) );
      end;
 
   operator := ( const BCD : tBCD ) z : smallint; Inline;
 
     begin
-      z := BCDToInteger ( BCD );
+      Result := BCDToInteger ( BCD );
      end;
 
   operator := ( const i : LongInt ) z : tBCD; Inline;
 
     begin
-      z := IntegerToBCD ( myInttype ( i ) );
+      Result := IntegerToBCD ( myInttype ( i ) );
      end;
 
   operator := ( const BCD : tBCD ) z : LongInt; Inline;
 
     begin
-      z := BCDToInteger ( BCD );
+      Result := BCDToInteger ( BCD );
      end;
 
 {$if declared ( int64 ) }
   operator := ( const i : int64 ) z : tBCD; Inline;
 
     begin
-      z := IntegerToBCD ( myInttype ( i ) );
+      Result := IntegerToBCD ( myInttype ( i ) );
      end;
 
   operator := ( const BCD : tBCD ) z : int64; Inline;
 
     begin
-      z := BCDToInteger ( BCD );
+      Result := BCDToInteger ( BCD );
      end;
 {$endif}
 
   operator := ( const r : Single ) z : tBCD; Inline;
 
     begin
-      z := DoubleToBCD ( myRealtype ( r ) );
+      Result := DoubleToBCD ( myRealtype ( r ) );
      end;
 
   operator := ( const BCD : tBCD ) z : Single; Inline;
 
     begin
-      z := BCDToDouble ( BCD );
+      Result := BCDToDouble ( BCD );
      end;
 
   operator := ( const r : Double ) z : tBCD; Inline;
 
     begin
-      z := DoubleToBCD ( myRealtype ( r ) );
+      Result := DoubleToBCD ( myRealtype ( r ) );
      end;
 
   operator := ( const BCD : tBCD ) z : Double; Inline;
 
     begin
-      z := BCDToDouble ( BCD );
+      Result := BCDToDouble ( BCD );
      end;
 
 {$if sizeof ( extended ) <> sizeof ( double )}
   operator := ( const r : Extended ) z : tBCD; Inline;
 
     begin
-      z := DoubleToBCD ( {myRealtype (} r {)} );
+      Result := DoubleToBCD ( {myRealtype (} r {)} );
      end;
 
   operator := ( const BCD : tBCD ) z : Extended; Inline;
 
     begin
-      z := BCDToDouble ( BCD );
+      Result := BCDToDouble ( BCD );
      end;
 {$endif}
 
   operator := ( const c : currency ) z : tBCD; Inline;
 
     begin
-      CurrToBCD ( c, z );
+      CurrToBCD ( c, Result );
      end;
 
   operator := ( const BCD : tBCD ) z : currency; Inline;
 
     begin
-      BCDToCurr ( BCD, z );
+      BCDToCurr ( BCD, Result );
      end;
 
 {$ifdef comproutines}
@@ -4193,7 +4190,7 @@ writeln;
       cc : int64 absolute c;
 
     begin
-      z := IntegerToBCD ( cc );
+      Result := IntegerToBCD ( cc );
      end;
 
 { $define version1}          { only one of these may be defined! }
@@ -4220,7 +4217,7 @@ writeln;
 
     begin
       zz := BCDToInteger ( BCD );
-      z := zzz;
+      Result := zzz;
      end;
 {$endif}
 
@@ -4236,7 +4233,7 @@ writeln;
 
     begin
       zz.i := BCDToInteger ( BCD );
-      z := zz.c;
+      Result := zz.c;
      end;
 {$endif}
 
@@ -4244,13 +4241,13 @@ writeln;
   operator := ( const c : Comp ) z : tBCD; Inline;
 
     begin
-      z := CompToBCD ( c );
+      Result := CompToBCD ( c );
      end;
 
   operator := ( const BCD : tBCD ) z : Comp; Inline;
 
     begin
-      z := BCDToComp ( BCD );
+      Result := BCDToComp ( BCD );
      end;
 {$endif}
 
@@ -4259,25 +4256,25 @@ writeln;
   operator := ( const s : string ) z : tBCD; Inline;
 
     begin
-      z := StrToBCD ( s );
+      Result := StrToBCD ( s );
      end;
 
   operator := ( const BCD : tBCD ) z : string; Inline;
 
     begin
-      z := BCDToStr ( BCD );
+      Result := BCDToStr ( BCD );
      end;
 
   operator := ( const s : AnsiString ) z : tBCD; Inline;
 
     begin
-      z := StrToBCD ( s );
+      Result := StrToBCD ( s );
      end;
 
   operator := ( const BCD : tBCD ) z : AnsiString; Inline;
 
     begin
-      z := BCDToStr ( BCD );
+      Result := BCDToStr ( BCD );
      end;
 
 {$endif}
