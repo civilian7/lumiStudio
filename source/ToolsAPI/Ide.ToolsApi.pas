@@ -742,6 +742,8 @@ type
     procedure OptionsPage(APage: Integer); safecall;
     { project.peInfo: PE Information: the DLLs a program or package imports (each found where Windows looks, or not) and the names it exports; written to the messages unless log is false. Result (file, imports:[(module, found, path, names)], missing, exports) }
     procedure PeInfo(const AFile: WideString; ALog: WordBool); safecall;
+    { project.runtimeModules: The packages (.fpl) and libraries a program needs to run, theirs after them: each found beside the program, in lumi's bin or in Windows, or not. Result (file, modules:[(module, kind (package, native, windows), found, path, onDemand (loaded when used), missingNames (names its importers want that the package does not export), neededBy)], problems) }
+    procedure RuntimeModules(const AFile: WideString); safecall;
     { project.nodeRect: Project tree row }
     procedure NodeRect(const AName: WideString); safecall;
     { project.create: Create a project from a template, no dialog: its folder made with the template's layout and opened }

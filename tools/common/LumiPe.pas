@@ -15,8 +15,19 @@ type
   end;
   TPeImports = array of TPeImport;
 
+  { what a PE file's headers say: the code, the data (initialized and not), the debug information kept in the file
+    and the stack reserved for the main thread, in bytes }
+  TPeSizes = record
+    Code, Data, Debug, Stack: Int64;
+  end;
+
+{ AFileName's sizes, its headers only read; False when it is not a 64-bit PE file or cannot be read }
+function ReadPeSizes(const AFileName: string; out ASizes: TPeSizes): Boolean;
 { by-name imports (ordinal imports are left out) }
 function ReadImports(const AFileName: string): TPeImports;
+{ the modules it imports, each once: ordinal imports' too; ADelayed the ones it loads at the first call (the delay
+  import directory) }
+function ReadImportModules(const AFileName: string; out ADelayed: TStringArray): TStringArray;
 function ReadExports(const AFileName: string): TStringList;
 { Imports of AFileName from packages (*.fpl) that the package in APackageDir
   does not export: "module: name". }
@@ -88,6 +99,77 @@ begin
     Result.Sections[Index].VirtualAddress := Result.U32(Entry + 12);
     Result.Sections[Index].Size := if VirtualSize > RawSize then VirtualSize else RawSize;
     Result.Sections[Index].RawOffset := Result.U32(Entry + 20);
+  end;
+end;
+
+function ReadPeSizes(const AFileName: string; out ASizes: TPeSizes): Boolean;
+const
+  HeaderBytes = 8192;
+  { IMAGE_SCN_MEM_DISCARDABLE, IMAGE_SCN_MEM_READ alone: the debug sections (.reloc is discardable too) }
+  Discardable = $02000000;
+begin
+  Result := False;
+  ASizes := Default(TPeSizes);
+  var Image := Default(TPeImage);
+  try
+    var Stream := autofree TFileStream.Create(AFileName, fmOpenRead or fmShareDenyNone);
+    if Stream.Size < 1024 then
+      Exit;
+    SetLength(Image.Bytes, if Stream.Size < HeaderBytes then Stream.Size else HeaderBytes);
+    Stream.ReadBuffer(Image.Bytes[0], Length(Image.Bytes));
+  except
+    { being written, or gone: no sizes }
+    on E: EStreamError do
+      Exit;
+  end;
+  var Header := Int64(Image.U32($3C));
+  if (Image.U16(0) <> $5A4D) or (Header + 24 + 112 > Length(Image.Bytes)) or (Image.U32(Header) <> $4550) or
+    (Image.U16(Header + 24) <> $20B) then
+    Exit;
+  var Optional := Header + 24;
+  ASizes.Code := Image.U32(Optional + 4);
+  ASizes.Data := Int64(Image.U32(Optional + 8)) + Image.U32(Optional + 12);
+  ASizes.Stack := Image.U64(Optional + 72);
+  for var Index := 0 to Image.U16(Header + 6) - 1 do
+  begin
+    var Entry := Optional + Image.U16(Header + 20) + Index * 40;
+    if Entry + 40 > Length(Image.Bytes) then
+      Break;
+    if (Image.U32(Entry + 36) and Discardable <> 0) and (Image.Text(Entry) <> '.reloc') then
+      ASizes.Debug := ASizes.Debug + Image.U32(Entry + 16);
+  end;
+  Result := True;
+end;
+
+function ReadImportModules(const AFileName: string; out ADelayed: TStringArray): TStringArray;
+const
+  { the data directories and the size of their entries }
+  ImportDirectory = 1;
+  DelayDirectory = 13;
+begin
+  Result := nil;
+  ADelayed := nil;
+  var Image := LoadImage(AFileName);
+  var Address := Image.U32(Image.DataDirectory + ImportDirectory * 8);
+  if Address <> 0 then
+  begin
+    var Descriptor := Image.Offset(Address);
+    while (Descriptor >= 0) and (Image.U32(Descriptor + 12) <> 0) do
+    begin
+      Result += [Image.Text(Image.Offset(Image.U32(Descriptor + 12)))];
+      Descriptor += 20;
+    end;
+  end;
+  Address := Image.U32(Image.DataDirectory + DelayDirectory * 8);
+  if Address <> 0 then
+  begin
+    var Descriptor := Image.Offset(Address);
+    { attributes 1: relative addresses, as every 64-bit linker writes them }
+    while (Descriptor >= 0) and (Image.U32(Descriptor) = 1) and (Image.U32(Descriptor + 4) <> 0) do
+    begin
+      ADelayed += [Image.Text(Image.Offset(Image.U32(Descriptor + 4)))];
+      Descriptor += 32;
+    end;
   end;
 end;
 

@@ -124,6 +124,78 @@ resourcestring
   SLogPackageSigned = '서명한 파일: %d개';
   SOptionsProjectsFolder = '기본 프로젝트 폴더';
   SNewProjectCaption = '새 프로젝트';
+  SExtractInterfaceNoCounting = '%s 의 상위 클래스 %s 은(는) TInterfacedObject 를 이어받지 않습니다. QueryInterface, _AddRef, _Release 가 필요합니다';
+  SRefactorNeedsSelection = '%s: 코드를 먼저 선택하십시오';
+  SRefactorNeedsLiteral = '%s: 캐럿이 문자열 위에 있지 않습니다';
+  SRefactorNeedsClass = '%s: 캐럿이 클래스 안에 있지 않습니다';
+  SRefactorNeedsRoutine = '%s: 캐럿이 루틴 이름 위에 있지 않습니다';
+  SRefactorNeedsName = '%s: 캐럿이 이름 위에 있지 않습니다';
+  SRefactorNotHere = '%s: 이 자리에는 적용할 수 없습니다';
+  SRefactorBadName = '쓸 수 없는 이름입니다: %s';
+  SMoveMemberNeeds = '%s 을(를) 옮기지 않았습니다. %s 에 없는 멤버를 씁니다: %s';
+  SMoveMemberUsed = '%s 을(를) 옮기지 않았습니다. %s 에서 씁니다: %s';
+  SMoveMemberOverload = '%s 은(는) 오버로드되어 있어 옮기지 않았습니다';
+  SExtractSuperclassStays = '%s 에 남은 멤버: %s';
+  SUnitAlreadyUsed = '%s 은(는) 이미 uses 에 있습니다';
+  SNoUnitToUse = '더 추가할 프로젝트 유닛이 없습니다';
+  STargetUnitNotFound = '대상 유닛을 찾지 못했습니다: %s';
+  SBuildStepCompile = '컴파일';
+  SBuildStepLink = '링크';
+  SBuildLinking = '링크 중: %s';
+  SRuntimeModule = '모듈';
+  SRuntimeStatus = '상태';
+  SRuntimeSize = '크기';
+  SRuntimePlace = '위치';
+  SRuntimeNeededBy = '필요로 하는 모듈';
+  SRuntimeKindNative = '외부 DLL';
+  SRuntimeFound = '있음';
+  SRuntimeNotFound = '찾지 못함';
+  SRuntimeOnDemand = '있음(사용할 때 로드)';
+  SRuntimeMismatch = '버전 불일치(%d)';
+  SRuntimeShowWindows = 'Windows 시스템 DLL 표시';
+  SRuntimeWithPackages = '런타임 패키지로 빌드';
+  SRuntimeStatic = '패키지 없이 빌드';
+  SRuntimeSummary = '%s · 패키지 %d개, 외부 DLL %d개, %s · 문제 %d개';
+  SInfoSectionProject = '프로젝트';
+  SInfoSectionSource = '소스';
+  SInfoSectionProgram = '빌드 결과';
+  SInfoFolder = '폴더';
+  SInfoKind = '종류';
+  SInfoKindGui = '창 프로그램';
+  SInfoKindConsole = '콘솔 프로그램';
+  SInfoKindLibrary = '라이브러리(DLL)';
+  SInfoKindPackage = '패키지';
+  SInfoVersion = '버전';
+  SInfoConfiguration = '빌드 구성';
+  SInfoForms = '폼';
+  SInfoNotBuilt = '빌드하지 않음';
+  SInfoOutdated = '성공, 이후 소스가 바뀜';
+  SInfoMessages = '경고 / 힌트';
+  SInfoBuiltAt = '빌드 시각';
+  SInfoCodeSize = '코드 크기';
+  SInfoDataSize = '데이터 크기';
+  SInfoDebugSize = '디버그 정보';
+  SInfoStackSize = '스택 크기';
+  SInfoPackages = '사용 패키지';
+  SInfoNoPackages = '없음(실행 파일에 포함)';
+  SOptionsSectionAllLanguages = '모든 언어';
+  SOptionsAutoIndent = '자동 들여쓰기(&A)';
+  SOptionsGroupUndo = '그룹 실행 취소(&G)';
+  SOptionsUndoAfterSave = '저장 뒤 실행 취소(&V)';
+  SOptionsBracePairs = '괄호 짝 강조(&B)';
+  SOptionsKeepTrailingBlanks = '줄 끝 공백 유지(&K)';
+  SOptionsShowSpaces = '공백·탭 문자 보이기(&P)';
+  SOptionsSectionErrorInsight = '오류 인사이트';
+  SOptionsSectionFont = '글꼴';
+  SOptionsSectionGrid = '격자 옵션';
+  SOptionsSectionIdeFont = 'IDE 글꼴';
+  SOptionsCustomizeUIFont = 'IDE 글꼴 직접 지정(&C)';
+  SOptionsSectionGeneral = '일반';
+  SOptionsSectionMessages = '메시지';
+  SOptionsSectionVisualizers = '등록된 시각화기(&R)';
+  SOptionsAddException = '추가(&A)...';
+  SOptionsRemoveException = '제거(&R)';
+  SOptionsExceptionType = '예외 타입';
   SOptionsSectionAutosave = '자동 저장';
   SOptionsReopenLastProject = '시작할 때 마지막 프로젝트 다시 열기(&R)';
   SOptionsSectionDesktop = '데스크톱';
@@ -327,7 +399,7 @@ resourcestring
   SOptionsFormatter = '서식기';
   SOptionsDebugger = '디버거';
   SOptionsNotifyExceptions = '언어 예외 알림(&N)';
-  SOptionsIgnoredExceptions = '무시할 예외 형식(&I)';
+  SOptionsIgnoredExceptions = '무시할 예외 타입(&I)';
   SDebugLanguageException = '%s 예외: %s';
   SDebugExceptionIgnored = '예외를 무시하고 계속합니다: %s';
   SFormatIndent = '들여쓰기 칸 수';
@@ -395,7 +467,6 @@ resourcestring
   SPackageEditorAddUnit = '유닛 추가(&A)...';
   SPackageEditorAddRequires = '필요 패키지 추가(&R)...';
   SPackageEditorNone = '열린 패키지(.fpk)가 없습니다.';
-  SPromptPackageName = '패키지 이름';
   SQuickFix = '빠른 수정(&Q)';
   SQuickFixUses = 'uses 에 %s 넣기';
   SPanelErrorCounts = ' (오류 %d, 경고 %d)';
@@ -418,7 +489,6 @@ resourcestring
   SDockBottom = '아래에 도킹(&B)';
   SDockFloat = '떠 있게(&F)';
   SDockAutoHide = '자동 숨김(&H)';
-  SDockClose = '닫기(&C)';
   SDocking = '도킹(&K)';
   SPaletteSort = '정렬(&S)';
   SVerbLoadPicture = '그림 불러오기...';
@@ -1031,7 +1101,79 @@ begin
 end;
 
 const
-  IdeStringItems: array[0..995] of TResStringItem = (
+  IdeStringItems: array[0..1065] of TResStringItem = (
+    (Res: @SExtractInterfaceNoCounting; Name: 'SExtractInterfaceNoCounting'),
+    (Res: @SRefactorNeedsSelection; Name: 'SRefactorNeedsSelection'),
+    (Res: @SRefactorNeedsLiteral; Name: 'SRefactorNeedsLiteral'),
+    (Res: @SRefactorNeedsClass; Name: 'SRefactorNeedsClass'),
+    (Res: @SRefactorNeedsRoutine; Name: 'SRefactorNeedsRoutine'),
+    (Res: @SRefactorNeedsName; Name: 'SRefactorNeedsName'),
+    (Res: @SRefactorNotHere; Name: 'SRefactorNotHere'),
+    (Res: @SRefactorBadName; Name: 'SRefactorBadName'),
+    (Res: @SMoveMemberNeeds; Name: 'SMoveMemberNeeds'),
+    (Res: @SMoveMemberUsed; Name: 'SMoveMemberUsed'),
+    (Res: @SMoveMemberOverload; Name: 'SMoveMemberOverload'),
+    (Res: @SExtractSuperclassStays; Name: 'SExtractSuperclassStays'),
+    (Res: @SUnitAlreadyUsed; Name: 'SUnitAlreadyUsed'),
+    (Res: @SNoUnitToUse; Name: 'SNoUnitToUse'),
+    (Res: @STargetUnitNotFound; Name: 'STargetUnitNotFound'),
+    (Res: @SBuildStepCompile; Name: 'SBuildStepCompile'),
+    (Res: @SBuildStepLink; Name: 'SBuildStepLink'),
+    (Res: @SBuildLinking; Name: 'SBuildLinking'),
+    (Res: @SRuntimeModule; Name: 'SRuntimeModule'),
+    (Res: @SRuntimeStatus; Name: 'SRuntimeStatus'),
+    (Res: @SRuntimeSize; Name: 'SRuntimeSize'),
+    (Res: @SRuntimePlace; Name: 'SRuntimePlace'),
+    (Res: @SRuntimeNeededBy; Name: 'SRuntimeNeededBy'),
+    (Res: @SRuntimeKindNative; Name: 'SRuntimeKindNative'),
+    (Res: @SRuntimeFound; Name: 'SRuntimeFound'),
+    (Res: @SRuntimeNotFound; Name: 'SRuntimeNotFound'),
+    (Res: @SRuntimeOnDemand; Name: 'SRuntimeOnDemand'),
+    (Res: @SRuntimeMismatch; Name: 'SRuntimeMismatch'),
+    (Res: @SRuntimeShowWindows; Name: 'SRuntimeShowWindows'),
+    (Res: @SRuntimeWithPackages; Name: 'SRuntimeWithPackages'),
+    (Res: @SRuntimeStatic; Name: 'SRuntimeStatic'),
+    (Res: @SRuntimeSummary; Name: 'SRuntimeSummary'),
+    (Res: @SInfoSectionProject; Name: 'SInfoSectionProject'),
+    (Res: @SInfoSectionSource; Name: 'SInfoSectionSource'),
+    (Res: @SInfoSectionProgram; Name: 'SInfoSectionProgram'),
+    (Res: @SInfoFolder; Name: 'SInfoFolder'),
+    (Res: @SInfoKind; Name: 'SInfoKind'),
+    (Res: @SInfoKindGui; Name: 'SInfoKindGui'),
+    (Res: @SInfoKindConsole; Name: 'SInfoKindConsole'),
+    (Res: @SInfoKindLibrary; Name: 'SInfoKindLibrary'),
+    (Res: @SInfoKindPackage; Name: 'SInfoKindPackage'),
+    (Res: @SInfoVersion; Name: 'SInfoVersion'),
+    (Res: @SInfoConfiguration; Name: 'SInfoConfiguration'),
+    (Res: @SInfoForms; Name: 'SInfoForms'),
+    (Res: @SInfoNotBuilt; Name: 'SInfoNotBuilt'),
+    (Res: @SInfoOutdated; Name: 'SInfoOutdated'),
+    (Res: @SInfoMessages; Name: 'SInfoMessages'),
+    (Res: @SInfoBuiltAt; Name: 'SInfoBuiltAt'),
+    (Res: @SInfoCodeSize; Name: 'SInfoCodeSize'),
+    (Res: @SInfoDataSize; Name: 'SInfoDataSize'),
+    (Res: @SInfoDebugSize; Name: 'SInfoDebugSize'),
+    (Res: @SInfoStackSize; Name: 'SInfoStackSize'),
+    (Res: @SInfoPackages; Name: 'SInfoPackages'),
+    (Res: @SInfoNoPackages; Name: 'SInfoNoPackages'),
+    (Res: @SOptionsSectionAllLanguages; Name: 'SOptionsSectionAllLanguages'),
+    (Res: @SOptionsAutoIndent; Name: 'SOptionsAutoIndent'),
+    (Res: @SOptionsGroupUndo; Name: 'SOptionsGroupUndo'),
+    (Res: @SOptionsUndoAfterSave; Name: 'SOptionsUndoAfterSave'),
+    (Res: @SOptionsBracePairs; Name: 'SOptionsBracePairs'),
+    (Res: @SOptionsKeepTrailingBlanks; Name: 'SOptionsKeepTrailingBlanks'),
+    (Res: @SOptionsShowSpaces; Name: 'SOptionsShowSpaces'),
+    (Res: @SOptionsSectionErrorInsight; Name: 'SOptionsSectionErrorInsight'),
+    (Res: @SOptionsSectionFont; Name: 'SOptionsSectionFont'),
+    (Res: @SOptionsSectionGrid; Name: 'SOptionsSectionGrid'),
+    (Res: @SOptionsSectionIdeFont; Name: 'SOptionsSectionIdeFont'),
+    (Res: @SOptionsCustomizeUIFont; Name: 'SOptionsCustomizeUIFont'),
+    (Res: @SOptionsSectionGeneral; Name: 'SOptionsSectionGeneral'),
+    (Res: @SOptionsSectionMessages; Name: 'SOptionsSectionMessages'),
+    (Res: @SOptionsSectionVisualizers; Name: 'SOptionsSectionVisualizers'),
+    (Res: @SOptionsAddException; Name: 'SOptionsAddException'),
+    (Res: @SOptionsRemoveException; Name: 'SOptionsRemoveException'),
+    (Res: @SOptionsExceptionType; Name: 'SOptionsExceptionType'),
     (Res: @SOptionsSectionAutosave; Name: 'SOptionsSectionAutosave'),
     (Res: @SOptionsReopenLastProject; Name: 'SOptionsReopenLastProject'),
     (Res: @SOptionsSectionDesktop; Name: 'SOptionsSectionDesktop'),
@@ -1413,7 +1555,6 @@ const
     (Res: @SPackageEditorAddUnit; Name: 'SPackageEditorAddUnit'),
     (Res: @SPackageEditorAddRequires; Name: 'SPackageEditorAddRequires'),
     (Res: @SPackageEditorNone; Name: 'SPackageEditorNone'),
-    (Res: @SPromptPackageName; Name: 'SPromptPackageName'),
     (Res: @SQuickFix; Name: 'SQuickFix'),
     (Res: @SQuickFixUses; Name: 'SQuickFixUses'),
     (Res: @SPanelErrorCounts; Name: 'SPanelErrorCounts'),
@@ -1436,7 +1577,6 @@ const
     (Res: @SDockBottom; Name: 'SDockBottom'),
     (Res: @SDockFloat; Name: 'SDockFloat'),
     (Res: @SDockAutoHide; Name: 'SDockAutoHide'),
-    (Res: @SDockClose; Name: 'SDockClose'),
     (Res: @SDocking; Name: 'SDocking'),
     (Res: @SPaletteSort; Name: 'SPaletteSort'),
     (Res: @SVerbLoadPicture; Name: 'SVerbLoadPicture'),

@@ -97,7 +97,7 @@ begin
   Branching.AddItem(SRes(@SGitNewBranch), procedure(ASender: TObject)
     begin
       var Name := '';
-      if SCInputQuery(PlainCaption(SRes(@SGitNewBranch)), SRes(@SGitBranchName), Name) then
+      if SCInputQuery(DialogCaption(SRes(@SGitNewBranch)), SRes(@SGitBranchName), Name) then
         GitSwitch(Name, True);
     end);
   APopup.AddItem(SRes(@SGitPull), procedure(ASender: TObject) begin GitPullPush(False); end);

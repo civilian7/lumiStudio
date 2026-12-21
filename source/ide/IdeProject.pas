@@ -7,7 +7,7 @@ interface
 {$REGION 'uses'}
 uses
   System.SysUtils, System.Classes, Winapi.Windows, Vcl.WinForms, Vcl.WinControls, Vcl.Base.Forms, Vcl.TreeView, Vcl.Bar,
-  Vcl.TextEditor.CodeEditor, Vcl.TextEditor.StickyScroll, Vcl.TextEditor.Types, Vcl.TextEditor.Utils, LumiPe,
+  Vcl.TextEditor.CodeEditor, Vcl.TextEditor.StickyScroll, Vcl.TextEditor.Types, Vcl.TextEditor.Utils, LumiPe, LumiDeploy,
   IdeTypes;
 {$ENDREGION}
 
@@ -21,7 +21,12 @@ type
       last build was cancelled }
     BuildJob: Integer;
     RunningWatch: TComponent;
+    { LastSuccessfulBuild's record as last read: the menus ask for it often, and it can be a megabyte }
+    RecordRead, RecordOutput: string;
+    RecordWarnings, RecordHints: Integer;
     BuildCancelled: Boolean;
+    { the project (its folder, no '\' at its end) Shell.LastBuildOk and LastOutput tell of }
+    LastBuildFolder: string;
     { the project group (Delphi's .groupproj): a .lumigroup file listing project folders (relative to it); '' none }
     GroupFile: string;
     { Delphi's Project Dependencies: project TAB a project it needs, built before it (the group file's) }
@@ -108,6 +113,11 @@ type
     function AddFilesToProject(const AFiles: TArray<string>): Integer;
     { Project > Remove from Project for a file: kept on disk, listed in the project file's "exclude" - the project
       manager, the searches and Code Insight leave it out -, a unit (its form with it) out of the program's uses }
+    function CanRemoveFile(const AFileName: string): Boolean;
+    { the project's own installer script: .lumiproj package.script, else installer.iss (there or not yet) }
+    function OwnInstallerScript: string;
+    { installer.custom.iss goes into the installer: added to the generated script, or included by the project's own }
+    function UsesCustomInstallerScript: Boolean;
     function RemoveFileFromProject(const AFileName: string): Boolean;
     { the files taken out of AFolder's project, full names (.lumiproj "exclude": names relative to the folder) }
     function ExcludedFiles(const AFolder: string): TArray<string>;
@@ -121,8 +131,19 @@ type
     function ReadProjectApplication(const AFolder: string): TProjectApplication;
     procedure WriteProjectApplication(const AFolder: string; const AApplication: TProjectApplication);
     procedure WriteCompilerOptions(const AFolder, ADefines: string; AOptimize, ADebugInfo: Boolean);
-    { Delphi's Project | Information: the project's source lines and units, the last build's state and
-      program size; as name/value lines (for the dialog and for tests) }
+    { the last build that succeeded, from the record lumi build leaves (out\dcu\uptodate.json): its output, its
+      warnings and hints - known after a restart too; False without one, or when its output is gone }
+    function LastSuccessfulBuild(out AOutput: string; out AWarnings, AHints: Integer): Boolean;
+    { the open project's program (library, package) on disk: the last successful build's, else what this session built;
+      '' when there is none - never another project's, as Shell.LastOutput may be }
+    function ProjectOutput: string;
+    { the packages and libraries a program needs to run (LumiDeploy, with the project's package.loads), and Project >
+      Runtime Dependencies: those of the project's program in a list }
+    function RuntimeModules(const AProgram: string): TArray<TRuntimeModule>;
+    procedure RuntimeDependenciesDialog;
+    { Delphi's Project | Information: the project, its source, the last build's state and what it made (its PE
+      headers' sizes, the packages it imports); as name=value lines under their sections' titles (lines without
+      '='), for the dialog and for tests }
     function ProjectInformation: TArray<string>;
     procedure ProjectInformationDialog;
     function ReadResources(const AFolder: string): TArray<TProjectResource>;
@@ -151,8 +172,8 @@ implementation
 {$REGION 'uses'}
 uses
   System.IOUtils, System.Math, System.UITypes, System.Generics.Collections, Vcl.Base.Dialogs, Vcl.Timers, Vcl.Buttons, Vcl.Labels,
-  System.Lang, System.Json, Vcl.ListBox, Vcl.InputDialog, Vcl.Commands, Vcl.PageControl, Vcl.Panel, Vcl.CheckControls, Vcl.RangeControls, Vcl.Jobs, System.Process, IdeShell, IdeStrings,
-  IdeMenus, LumiProjectFile, IdeToolPaths, LumiDeploy;
+  System.Lang, System.Json, Vcl.ListBox, Vcl.InputDialog, Vcl.Commands, Vcl.PageControl, Vcl.Panel, Vcl.CheckControls, Vcl.RangeControls, Vcl.Jobs, Vcl.Divider, System.Process, IdeShell, IdeStrings,
+  IdeMenus, LumiProjectFile, IdeToolPaths, Vcl.ListView, LumiInstaller, IdeBuildView;
 {$ENDREGION}
 
 type
@@ -162,10 +183,9 @@ type
   public
     Shell: TIdeShell;
     Dialog: Vcl.WinForms.TWinForm;
-    StateLabel, UnitsLabel, LinesLabel, HintsLabel, WarningsLabel, ErrorsLabel, TimeLabel: TLabel;
+    View: TBuildView;
     Button: TButton;
-    { how far: the units compiled against the project's own (its .pas files and the program) }
-    Progress: TProgressBar;
+    { the project's own units (its .pas files and the program): how far the build is }
     ExpectedUnits: Integer;
     Timer: Vcl.Timers.TTimer;
     Incoming: TThreadList;
@@ -225,11 +245,21 @@ end;
 
 procedure TBuildWatch.Take2(const ALine: string);
 begin
-  if ALine.StartsWith('Compiling ') then
+  if ALine.StartsWith('Linking ') then
+  begin
+    View.Phase := bpLink;
+    View.Percent := 95;
+    View.StateText := Format(SRes(@SBuildLinking), [ExtractFileName(Trim(Copy(ALine, 9, MaxInt)))]);
+  end
+  { "Compiling resource X" is no unit }
+  else if ALine.StartsWith('Compiling ') and not ALine.StartsWith('Compiling resource ') then
   begin
     Inc(UnitCount);
     var UnitName := ExtractFileName(Trim(Copy(ALine, 11, MaxInt)));
-    StateLabel.Caption := Format(SRes(@SBuildCurrent), [UnitName]);
+    View.Phase := bpCompile;
+    { below the end: linking and the forms' check follow the last unit }
+    View.Percent := Min(90, (UnitCount * 90) div System.Math.Max(1, ExpectedUnits));
+    View.StateText := Format(SRes(@SBuildCurrent), [UnitName]);
     if Shell.ProjectArea.BuildJob <> 0 then
       JobProgress(Shell.ProjectArea.BuildJob, UnitCount, ExpectedUnits, UnitName);
     EmitEvent('build.progress', ['unit', UnitName, 'done', UnitCount, 'total', ExpectedUnits]);
@@ -246,16 +276,13 @@ end;
 
 procedure TBuildWatch.ShowCounts;
 begin
-  { the values only: their names stand beside them }
-  UnitsLabel.Caption := IntToStr(UnitCount);
-  LinesLabel.Caption := if TotalLines = '' then '-' else FormatFloat('#,##0', StrToIntDef(TotalLines, 0));
-  TimeLabel.Caption := FormatFloat('0.0', (Now - Started) * SecsPerDay) + 's';
-  HintsLabel.Caption := IntToStr(HintCount);
-  WarningsLabel.Caption := IntToStr(WarningCount);
-  ErrorsLabel.Caption := IntToStr(ErrorCount);
-  { below the end until the build is over (linking, the forms' check follow the last unit) }
-  if Assigned(Progress) and not Finished then
-    Progress.Position := Min(95, (UnitCount * 100) div System.Math.Max(1, ExpectedUnits));
+  View.Units := UnitCount;
+  View.TotalLines := if TotalLines = '' then '' else FormatFloat('#,##0', StrToIntDef(TotalLines, 0));
+  View.Elapsed := FormatFloat('0.0', (Now - Started) * SecsPerDay) + 's';
+  View.Hints := HintCount;
+  View.Warnings := WarningCount;
+  View.Errors := ErrorCount;
+  View.Invalidate;
 end;
 
 procedure TBuildWatch.Tick(Sender: TObject);
@@ -296,11 +323,13 @@ begin
         else Inc(HintCount);
       ShowCounts;
     end;
-    StateLabel.Caption := if Cancelled then SRes(@SBuildCancelled) else if Ok then SRes(@SBuildDone) else
+    View.Phase := if Cancelled then bpCancelled else if Ok then bpDone else bpFailed;
+    View.StateText := if Cancelled then SRes(@SBuildCancelled) else if Ok then SRes(@SBuildDone) else
       Format(SRes(@SBuildFailedCount), [ErrorCount]);
+    Dialog.Caption := if Cancelled then SRes(@SBuildCancelled) else if Ok then SRes(@SBuildDone) else SRes(@SBuildFailed);
     Button.Caption := SRes(@SDialogOk);
     if Ok and not Cancelled then
-      Progress.Position := 100;
+      View.Percent := 100;
     { errors close it too, as in Delphi: the error list and the first error's line say the rest, and nothing
       waits on a window (a build an agent started over MCP, the next command) }
     if Cancelled or not Ok or Shell.Options.CloseOnSuccess then
@@ -422,12 +451,43 @@ begin
   end;
 end;
 
+function TIdeProject.OwnInstallerScript: string;
+begin
+  Result := TPath.Combine(Shell.FFolder, OwnScriptName);
+  var ProjectFile := ProjectFileFor(Shell.FFolder);
+  if not FileExists(ProjectFile) then
+    Exit;
+  var Doc := ParseJsonObject(TFile.ReadAllText(ProjectFile, TEncoding.UTF8));
+  if Doc = nil then
+    Exit;
+  try
+    if (Doc.Types['package'] = jdtObject) and Doc.O['package'].Contains('script') and
+      (Doc.O['package'].S['script'] <> '') then
+      Result := ExpandFileName(TPath.Combine(Shell.FFolder, Doc.O['package'].S['script']));
+  finally
+    Doc.Free;
+  end;
+end;
+
+function TIdeProject.UsesCustomInstallerScript: Boolean;
+begin
+  var Script := OwnInstallerScript;
+  Result := not FileExists(Script) or
+    TFile.ReadAllText(Script, TEncoding.UTF8).Contains(CustomScriptName + '"');
+end;
+
+function TIdeProject.CanRemoveFile(const AFileName: string): Boolean;
+begin
+  Result := (AFileName <> '') and FileExists(AFileName) and HasProjectFile(ExtractFileDir(ExpandFileName(AFileName))) and
+    not IsProjectFileName(AFileName) and not SameText(AFileName, GroupFile);
+end;
+
 function TIdeProject.RemoveFileFromProject(const AFileName: string): Boolean;
 begin
   Result := False;
   var FileName := ExpandFileName(AFileName);
   var Folder := ExtractFileDir(FileName);
-  if not FileExists(FileName) or not HasProjectFile(Folder) or IsProjectFileName(FileName) then
+  if not CanRemoveFile(FileName) then
     Exit;
 
   { a unit's form goes with it }
@@ -1545,42 +1605,374 @@ begin
   end;
 end;
 
+function TIdeProject.LastSuccessfulBuild(out AOutput: string; out AWarnings, AHints: Integer): Boolean;
+begin
+  Result := False;
+  AOutput := '';
+  AWarnings := 0;
+  AHints := 0;
+  { a debug build keeps its units, and its record, apart: the later of the two }
+  var RecordFile := '';
+  for var Units in ['dcu', 'dcu-debug'] do
+  begin
+    var FileName := TPath.Combine(Shell.FFolder, 'out\' + Units + '\uptodate.json');
+    if FileExists(FileName) and
+      ((RecordFile = '') or (TFile.GetLastWriteTime(FileName) > TFile.GetLastWriteTime(RecordFile))) then
+      RecordFile := FileName;
+  end;
+  if RecordFile = '' then
+    Exit;
+  var Stamp := RecordFile + '|' + DateTimeToStr(TFile.GetLastWriteTime(RecordFile)) + '|' + IntToStr(TFile.GetSize(RecordFile));
+  if Stamp = RecordRead then
+  begin
+    AOutput := RecordOutput;
+    AWarnings := RecordWarnings;
+    AHints := RecordHints;
+    Exit(FileExists(AOutput));
+  end;
+
+  { lumi may be writing it now (a build here or on the command line): no record until it is done, and lumi is not
+    kept from it }
+  var Text := '';
+  try
+    var Source := TFileStream.Create(RecordFile, fmOpenRead or fmShareDenyNone);
+    try
+      var Bytes: TBytes := nil;
+      SetLength(Bytes, Source.Size);
+      if Length(Bytes) > 0 then
+        Source.ReadBuffer(Bytes[0], Length(Bytes));
+      Text := TEncoding.UTF8.GetString(Bytes);
+    finally
+      Source.Free;
+    end;
+  except
+    on EStreamError do
+      Exit;
+  end;
+  var Doc := ParseJsonObject(Text);
+  if Doc = nil then
+    Exit;
+  try
+    { "output": the file, then '|' and its stamp }
+    AOutput := Doc.S['output'].Split(['|'])[0];
+    var List := Doc.A['diagnostics'];
+    for var I := 0 to List.Count - 1 do
+      if SameText(List.O[I].S['severity'], 'warning') then
+        Inc(AWarnings)
+      else if SameText(List.O[I].S['severity'], 'hint') or SameText(List.O[I].S['severity'], 'note') then
+        Inc(AHints);
+  finally
+    Doc.Free;
+  end;
+  if AOutput <> '' then
+  begin
+    RecordRead := Stamp;
+    RecordOutput := AOutput;
+    RecordWarnings := AWarnings;
+    RecordHints := AHints;
+  end;
+  Result := (AOutput <> '') and FileExists(AOutput);
+end;
+
+function TIdeProject.ProjectOutput: string;
+begin
+  var Warnings, Hints: Integer;
+  if LastSuccessfulBuild(Result, Warnings, Hints) then
+    Exit;
+  { a syntax check takes the record away, not the program }
+  Result := if SameText(LastBuildFolder, ExcludeTrailingPathDelimiter(Shell.FFolder)) and FileExists(Shell.LastOutput) then
+    Shell.LastOutput else '';
+end;
+
 function TIdeProject.ProjectInformation: TArray<string>;
 begin
-  var Units := Shell.SearchFiles('*.pas;*.fpr;*.dpr', Shell.FFolder);
+  Result := nil;
+  var Lines: TArray<string> := nil;
+  var Add := procedure(const AName, AValue: string)
+    begin
+      Lines := Lines + [AName + '=' + AValue];
+    end;
+  var Bytes := function(ASize: Int64): string
+    begin
+      Result := FormatFloat('#,##0', ASize) + ' bytes';
+      if ASize >= 1024 * 1024 then
+        Result := FormatFloat('0.0', ASize / (1024 * 1024)) + ' MB (' + Result + ')'
+      else if ASize >= 1024 then
+        Result := FormatFloat('0.0', ASize / 1024) + ' KB (' + Result + ')';
+    end;
+  var Folder := ExcludeTrailingPathDelimiter(Shell.FFolder);
+
+  Lines := Lines + [SRes(@SInfoSectionProject)];
+  Add(SRes(@SInfoFolder), Folder);
+  var MainFile := ProjectMainFile;
+  var MainText := LowerCase(if MainFile = '' then '' else Shell.UnitText(MainFile));
+  var AppType := ReadProjectDetails(Shell.FFolder, ActiveConfiguration(Shell.FFolder)).AppType;
+  var Kind := if (AppType = 'console') or ((AppType = '') and MainText.Replace(' ', '').Contains('{$apptypeconsole}')) then
+    SRes(@SInfoKindConsole) else SRes(@SInfoKindGui);
+  for var Line in MainText.Split([#10]) do
+    if Trim(Line).StartsWith('library ') then
+    begin
+      Kind := SRes(@SInfoKindLibrary);
+      Break;
+    end
+    else if Trim(Line).StartsWith('package ') then
+    begin
+      Kind := SRes(@SInfoKindPackage);
+      Break;
+    end;
+  Add(SRes(@SInfoKind), Kind);
+  var Application_ := ReadProjectApplication(Shell.FFolder);
+  if Application_.VersionIncluded and (Application_.Version <> '') then
+    Add(SRes(@SInfoVersion), Application_.Version);
+  { none chosen yet: Debug, as the project tree shows it }
+  var Configuration := ActiveConfiguration(Shell.FFolder);
+  Add(SRes(@SInfoConfiguration), if Configuration = '' then 'Debug' else Configuration);
+
+  Lines := Lines + [SRes(@SInfoSectionSource)];
+  var Units := Shell.SearchFiles('*.pas;*.fpr;*.dpr;*.fpk', Shell.FFolder);
+  var Forms := Shell.SearchFiles('*.form', Shell.FFolder);
   var LineCount := 0;
   for var FileName in Units do
-    Inc(LineCount, Length(Shell.UnitText(FileName).Split([#10])));
-  var State := if Shell.LastOutput = '' then '-' else if Shell.LastBuildOk then SRes(@SInfoSucceeded) else SRes(@SInfoFailed);
-  var Size := '-';
-  if (Shell.LastOutput <> '') and FileExists(Shell.LastOutput) then
-    Size := FormatFloat('#,##0', TFile.GetSize(Shell.LastOutput)) + ' bytes';
-  Result := [SRes(@SInfoUnits) + '=' + IntToStr(Length(Units)), SRes(@SInfoLines) + '=' + FormatFloat('#,##0', LineCount),
-    SRes(@SInfoState) + '=' + State, SRes(@SInfoFileSize) + '=' + Size,
-    SRes(@SInfoOutput) + '=' + (if Shell.LastOutput = '' then '-' else Shell.LastOutput)];
+  begin
+    var Text := Shell.UnitText(FileName);
+    { a last line's end is not one line more }
+    if Text <> '' then
+      Inc(LineCount, Length(Text.Split([#10])) - (if Text.EndsWith(#10) then 1 else 0));
+  end;
+  Add(SRes(@SInfoUnits), IntToStr(Length(Units)));
+  Add(SRes(@SInfoForms), IntToStr(Length(Forms)));
+  Add(SRes(@SInfoLines), FormatFloat('#,##0', LineCount));
+
+  Lines := Lines + [SRes(@SInfoSectionProgram)];
+  var Output := '';
+  var Warnings := 0;
+  var Hints := 0;
+  var Recorded := LastSuccessfulBuild(Output, Warnings, Hints);
+  if not Recorded then
+    Output := ProjectOutput;
+  { this session's own build of this project: it knows of a failure }
+  var OwnBuild := SameText(LastBuildFolder, Folder);
+  var State := SRes(@SInfoNotBuilt);
+  if OwnBuild and not Shell.LastBuildOk then
+    State := SRes(@SInfoFailed)
+  else if Output <> '' then
+  begin
+    State := SRes(@SInfoSucceeded);
+    var Built := TFile.GetLastWriteTime(Output);
+    for var FileName in Units + Forms do
+      if TFile.GetLastWriteTime(FileName) > Built then
+        State := SRes(@SInfoOutdated);
+  end;
+  Add(SRes(@SInfoState), State);
+  if Output <> '' then
+  begin
+    if Recorded then
+      Add(SRes(@SInfoMessages), Format('%d / %d', [Warnings, Hints]));
+    Add(SRes(@SInfoBuiltAt), FormatDateTime('yyyy-mm-dd hh:nn:ss', TFile.GetLastWriteTime(Output)));
+    Add(SRes(@SInfoOutput), if Output.StartsWith(Folder + '\', True) then Copy(Output, Length(Folder) + 2, MaxInt) else Output);
+    Add(SRes(@SInfoFileSize), Bytes(TFile.GetSize(Output)));
+    var Sizes: TPeSizes;
+    if ReadPeSizes(Output, Sizes) then
+    begin
+      Add(SRes(@SInfoCodeSize), Bytes(Sizes.Code));
+      Add(SRes(@SInfoDataSize), Bytes(Sizes.Data));
+      if Sizes.Debug > 0 then
+        Add(SRes(@SInfoDebugSize), Bytes(Sizes.Debug));
+      { a library runs on its program's stack }
+      if SameText(ExtractFileExt(Output), '.exe') then
+        Add(SRes(@SInfoStackSize), Bytes(Sizes.Stack));
+      var Packages: TArray<string> := nil;
+      for var Import in ReadImports(Output) do
+        if SameText(ExtractFileExt(Import.Module), '.fpl') and not IsListed(Import.Module, Packages) then
+          Packages := Packages + [Import.Module];
+      Add(SRes(@SInfoPackages), if Packages = nil then SRes(@SInfoNoPackages) else string.Join(', ', Packages));
+    end;
+  end;
+  Result := Lines;
 end;
 
 procedure TIdeProject.ProjectInformationDialog;
+const
+  NameWidth = 130;
+  RowStep = 24;
 begin
   if Shell.FFolder = '' then
     Exit;
   var Lines := ProjectInformation;
-  var Dialog := Shell.ModalDialog(PlainCaption(SRes(@SCmdProjectInformation)) + ' - ' +
-    ExtractFileName(ExcludeTrailingPathDelimiter(Shell.FFolder)), dsMedium);
+  var Dialog := Shell.ModalDialog(PlainCaption(SRes(@SCmdProjectInformation)) + ' - ' + ProjectNameOf(Shell.FFolder), dsMedium);
   try
-    for var Index := 0 to High(Lines) do
+    { the page area, as the Options dialog's }
+    var Body := TPanel.Create(Dialog);
+    Body.Parent := Dialog;
+    Body.Align := alClient;
+    var Wide := Dialog.ClientWidth - 32;
+    var Top := 12;
+    for var Line in Lines do
     begin
-      var At := Pos('=', Lines[Index]);
+      var At := Pos('=', Line);
+      { a line without a value: a section's title }
+      if At = 0 then
+      begin
+        if Top > 12 then
+          Inc(Top, 8);
+        var Section := TDivider.Create(Dialog);
+        Section.Parent := Body;
+        Section.Caption := Line;
+        Section.CaptionAlign := dcaLeft;
+        Section.Font.Size := 12;
+        Section.SetBounds(8, Top, Wide + 8, 28);
+        Inc(Top, 32);
+        Continue;
+      end;
       var Name := TLabel.Create(Dialog);
-      Name.Parent := Dialog;
-      Name.Caption := Copy(Lines[Index], 1, At - 1);
-      Name.SetBounds(16, 16 + Index * 26, 140, 20);
-      var Value := TLabel.Create(Dialog);
-      Value.Parent := Dialog;
-      Value.Caption := Copy(Lines[Index], At + 1, MaxInt);
-      Value.SetBounds(160, 16 + Index * 26, 340, 20);
+      Name.Parent := Body;
+      Name.Caption := Copy(Line, 1, At - 1);
+      Name.SetBounds(16, Top, NameWidth, 20);
+      { a long value (the packages) in lines of its own, cut between its items }
+      var Rest := Copy(Line, At + 1, MaxInt);
+      repeat
+        var Part := Rest;
+        var Cut := 0;
+        if Length(Rest) > 56 then
+          Cut := Copy(Rest, 1, 56).LastIndexOf(', ') + 1;
+        if Cut > 0 then
+          Part := Copy(Rest, 1, Cut);
+        Rest := if Cut > 0 then Trim(Copy(Rest, Cut + 1, MaxInt)) else '';
+        var Value := TLabel.Create(Dialog);
+        Value.Parent := Body;
+        Value.Caption := Part;
+        Value.SetBounds(16 + NameWidth, Top, Wide - NameWidth, 20);
+        Inc(Top, if Rest <> '' then 20 else RowStep);
+      until Rest = '';
     end;
-    Shell.DialogButtons(Dialog);
+    var Bar := Shell.DialogBar(Dialog);
+    var CloseButton := TButton.Create(Dialog);
+    CloseButton.Parent := Bar;
+    CloseButton.Caption := SRes(@SDialogClose);
+    CloseButton.ModalResult := mrOk;
+    CloseButton.Default := True;
+    CloseButton.Cancel := True;
+    CloseButton.SetBounds(Dialog.ClientWidth - 96, 8, 84, 28);
+    Dialog.ClientHeight := Top + 12 + 44;
+    Dialog.ShowModal;
+  finally
+    Dialog.Free;
+  end;
+end;
+
+function TIdeProject.RuntimeModules(const AProgram: string): TArray<TRuntimeModule>;
+begin
+  { the modules the project says it loads by name: .lumiproj package.loads }
+  var Loaded: TArray<string> := nil;
+  var ProjectFile := ProjectFileFor(Shell.FFolder);
+  if FileExists(ProjectFile) then
+  begin
+    var Doc := ParseJsonObject(TFile.ReadAllText(ProjectFile, TEncoding.UTF8));
+    if Assigned(Doc) then
+    try
+      if (Doc.Types['package'] = jdtObject) and (Doc.O['package'].Types['loads'] = jdtArray) then
+      begin
+        var List := Doc.O['package'].A['loads'];
+        for var Index := 0 to List.Count - 1 do
+          Loaded := Loaded + [List.S[Index]];
+      end;
+    finally
+      Doc.Free;
+    end;
+  end;
+  Result := LumiDeploy.RuntimeModules(AProgram, ExtractFilePath(LumiExePath), Loaded);
+end;
+
+procedure TIdeProject.RuntimeDependenciesDialog;
+const
+  Side = 12;
+begin
+  var ProgramFile := ProjectOutput;
+  if ProgramFile = '' then
+    Exit;
+  var Modules := RuntimeModules(ProgramFile);
+  var SizeText := function(ASize: Int64): string
+    begin
+      Result := if ASize >= 1024 * 1024 then FormatFloat('0.0', ASize / (1024 * 1024)) + ' MB'
+        else FormatFloat('#,##0', (ASize + 1023) div 1024) + ' KB';
+    end;
+
+  var PackageCount := 0;
+  var NativeCount := 0;
+  var ProblemCount := 0;
+  var Total := TFile.GetSize(ProgramFile);
+  for var Module in Modules do
+  begin
+    if Module.Kind = rmPackage then
+      Inc(PackageCount)
+    else if Module.Kind = rmNative then
+      Inc(NativeCount);
+    if not Module.Found or (Module.MissingNames > 0) then
+      Inc(ProblemCount);
+    if Module.Found and (Module.Kind <> rmWindows) then
+      Total := Total + TFile.GetSize(Module.FileName);
+  end;
+
+  var Dialog := Shell.ModalDialog(PlainCaption(SRes(@SCmdProjectRuntimeDependencies)).Replace('...', '') + ' - ' + ExtractFileName(ProgramFile), dsLarge);
+  try
+    var Body := TPanel.Create(Dialog);
+    Body.Parent := Dialog;
+    Body.Align := alClient;
+    var Summary := TLabel.Create(Dialog);
+    Summary.Parent := Body;
+    Summary.Caption := SRes(@SRuntimeSummary, [SRes(if PackageCount > 0 then @SRuntimeWithPackages else @SRuntimeStatic),
+      PackageCount, NativeCount, SizeText(Total), ProblemCount]);
+    Summary.SetBounds(Side, Side, Dialog.ClientWidth - 2 * Side, 20);
+    var List := TListView.Create(Dialog);
+    List.Parent := Body;
+    List.ViewStyle := lvsReport;
+    List.Columns.Add(SRes(@SRuntimeModule), 170);
+    List.Columns.Add(SRes(@SInfoKind), 80);
+    List.Columns.Add(SRes(@SRuntimeStatus), 150);
+    List.Columns.Add(SRes(@SRuntimeSize), 70);
+    List.Columns.Add(SRes(@SRuntimeNeededBy), 220);
+    List.Columns.Add(SRes(@SRuntimePlace), 360);
+    List.SetBounds(Side, 40, Dialog.ClientWidth - 2 * Side, Dialog.ClientHeight - 44 - 40 - 36);
+
+    { the problems first, then the packages, the libraries and Windows' own }
+    var Fill := procedure(AWindows: Boolean)
+      begin
+        List.Items.Clear;
+        for var Pass := 0 to 3 do
+          for var Module in Modules do
+          begin
+            var Problem := not Module.Found or (Module.MissingNames > 0);
+            if Pass <> (if Problem then 0 else Ord(Module.Kind) + 1) then
+              Continue;
+            if (Pass = 3) and not AWindows then
+              Continue;
+            var Row := List.Items.Add(Module.Name);
+            Row.SubItems.Add(if Module.Kind = rmPackage then SRes(@SInfoKindPackage)
+              else if Module.Kind = rmNative then SRes(@SRuntimeKindNative) else 'Windows');
+            Row.SubItems.Add(if not Module.Found then SRes(@SRuntimeNotFound)
+              else if Module.MissingNames > 0 then SRes(@SRuntimeMismatch, [Module.MissingNames])
+              else if Module.OnDemand then SRes(@SRuntimeOnDemand) else SRes(@SRuntimeFound));
+            Row.SubItems.Add(if Module.FileName = '' then '' else SizeText(TFile.GetSize(Module.FileName)));
+            Row.SubItems.Add(string.Join(', ', Module.NeededBy));
+            Row.SubItems.Add(ExtractFileDir(Module.FileName));
+          end;
+      end;
+    Fill(False);
+
+    var ShowWindows := TCheckBox.Create(Dialog);
+    ShowWindows.Parent := Body;
+    ShowWindows.Caption := SRes(@SRuntimeShowWindows);
+    ShowWindows.SetBounds(Side, Dialog.ClientHeight - 44 - 30, 320, 24);
+    ShowWindows.OnClick := ToolButtonHandler(procedure begin Fill(ShowWindows.Checked); end);
+
+    var Bar := Shell.DialogBar(Dialog);
+    var CloseButton := TButton.Create(Dialog);
+    CloseButton.Parent := Bar;
+    CloseButton.Caption := SRes(@SDialogClose);
+    CloseButton.ModalResult := mrOk;
+    CloseButton.Default := True;
+    CloseButton.Cancel := True;
+    CloseButton.SetBounds(Dialog.ClientWidth - 96, 8, 84, 28);
     Dialog.ShowModal;
   finally
     Dialog.Free;
@@ -1637,48 +2029,10 @@ begin
     try
       Watch.Shell := Shell;
       Watch.Dialog := Dialog;
+      { between Small and Medium: Small is tight for the ring, the steps and the counts }
+      Dialog.ClientWidth := 500;
       var Wide := Dialog.ClientWidth - 32;
-      var NewLabel := function(ALeft, ATop, AWidth: Integer; ARight: Boolean): TLabel
-        begin
-          Result := TLabel.Create(Dialog);
-          Result.Parent := Dialog;
-          Result.AutoSize := False;
-          if ARight then
-            Result.Alignment := taRightJustify;
-          Result.SetBounds(ALeft, ATop, AWidth, 20);
-        end;
-      { the project, then what the compiler is doing in larger type }
-      NewLabel(16, 16, Wide, False).Caption := SRes(@SBuildProject) + ': ' +
-        ExtractFileName(ExcludeTrailingPathDelimiter(Folder));
-      Watch.StateLabel := NewLabel(16, 42, Wide, False);
-      Watch.StateLabel.Height := 26;
-      Watch.StateLabel.Font.Size := 12;
-      Watch.StateLabel.Font.Style := [TFontStyle.fsBold];
-      Watch.StateLabel.Caption := SRes(@SBuildCompiling) + '...';
-      Watch.Progress := TProgressBar.Create(Dialog);
-      Watch.Progress.Parent := Dialog;
-      Watch.Progress.ShowText := True;
-      Watch.Progress.SetBounds(16, 76, Wide, 20);
       Watch.ExpectedUnits := Length(Shell.SearchFiles('*.pas;*.fpr;*.dpr', Folder)) + 1;
-      { two columns of name and number: units, lines, time | hints, warnings, errors }
-      var Names := [SRes(@SBuildUnits), SRes(@SBuildLines), SRes(@SBuildElapsed), SRes(@SBuildHints),
-        SRes(@SBuildWarnings), SRes(@SBuildErrors)];
-      var Values: TArray<TLabel> := nil;
-      var ColumnWidth := (Wide - 16) div 2;
-      for var Index := 0 to 5 do
-      begin
-        var Left := 16 + (Index div 3) * (ColumnWidth + 16);
-        var Top := 112 + (Index mod 3) * 24;
-        NewLabel(Left, Top, ColumnWidth div 2, False).Caption := Names[Index];
-        Values := Values + [NewLabel(Left + ColumnWidth div 2, Top, ColumnWidth - ColumnWidth div 2, True)];
-      end;
-      Watch.UnitsLabel := Values[0];
-      Watch.LinesLabel := Values[1];
-      Watch.TimeLabel := Values[2];
-      Watch.HintsLabel := Values[3];
-      Watch.WarningsLabel := Values[4];
-      Watch.ErrorsLabel := Values[5];
-      Watch.ShowCounts;
       { the button row: the option at the left, the button at the right }
       var Bar := Shell.DialogBar(Dialog);
       var CloseOnSuccess := TCheckBox.Create(Dialog);
@@ -1691,8 +2045,15 @@ begin
       Watch.Button.Parent := Bar;
       Watch.Button.Caption := SRes(@SDialogCancel);
       Watch.Button.SetBounds(Dialog.ClientWidth - 96, 8, 84, 28);
-      { a Small dialog: as high as the counts and the bar }
-      Dialog.ClientHeight := 112 + 3 * 24 + 16 + Bar.Height;
+      { as high as the view and the bar }
+      Dialog.ClientHeight := 272 + Bar.Height;
+      Watch.View := TBuildView.Create(Dialog);
+      Watch.View.Parent := Dialog;
+      Watch.View.Align := alClient;
+      Watch.View.ProjectName := ExtractFileName(ExcludeTrailingPathDelimiter(Folder));
+      Watch.View.StateText := SRes(@SBuildCompiling) + '...';
+      Watch.View.Links := ACommand <> 'check';
+      Watch.ShowCounts;
       Watch.Button.OnClick := Watch.ButtonClick;
       Dialog.ActiveControl := Watch.Button;
       Watch.Timer := Vcl.Timers.TTimer.Create(Dialog);
@@ -1814,6 +2175,7 @@ begin
   Shell.FDiagnostics := [];
   Shell.MessageArea.Errors.Items.Clear;
   Shell.LastBuildOk := False;
+  LastBuildFolder := ExcludeTrailingPathDelimiter(Shell.FFolder);
   var Start := Pos('{', Report);
   if Start = 0 then
   begin

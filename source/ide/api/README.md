@@ -577,6 +577,8 @@ Arguments: `name: type`, `?` when optional.
 | `project.peInfo` | PE Information: the DLLs a program or package imports (each found where Windows looks, or not) and the names it exports; written to the messages unless log is false. Result {file, imports:[{module, found, path, names}], missing, exports} | file: string?, log: boolean? |  |
 | `project.remove` | Remove from Project |  |  |
 | `project.resources` | Resources and Images |  |  |
+| `project.runtimeDependencies` | Runtime Dependencies: the dialog (project.runtimeModules is its data) |  |  |
+| `project.runtimeModules` | The packages (.fpl) and libraries a program needs to run, theirs after them: each found beside the program, in lumi's bin or in Windows, or not. Result {file, modules:[{module, kind (package, native, windows), found, path, onDemand (loaded when used), missingNames (names its importers want that the package does not export), neededBy}], problems} | file: string? |  |
 | `project.saveAsTemplate` | Make Project Template: the open project's files copied into a template of the user's (settings folder\projects), its name made $(Name) |  |  |
 | `project.setConfiguration` | Set the build configuration | name: string |  |
 | `project.setOption` | Set a project option (a .lumiproj key); with configuration, that configuration's own value - the project's value or null makes it inherit again | key: string, value: string, configuration: string? |  |

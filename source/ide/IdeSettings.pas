@@ -1196,6 +1196,20 @@ begin
   AEditor.RightMargin.Position := Shell.Options.EditorRightMarginColumn;
   AEditor.RightMargin.Visible := Shell.Options.EditorRightMargin;
   AEditor.ActiveLine.Visible := Shell.Options.EditorActiveLine;
+  var EditorOptions := AEditor.Options - [eoAutoIndent, eoTrimTrailingSpaces];
+  if Shell.Options.EditorAutoIndent then
+    Include(EditorOptions, eoAutoIndent);
+  if not Shell.Options.EditorKeepTrailingBlanks then
+    Include(EditorOptions, eoTrimTrailingSpaces);
+  AEditor.Options := EditorOptions;
+  var UndoOptions: TTextEditorUndoOptions := [];
+  if Shell.Options.EditorGroupUndo then
+    Include(UndoOptions, uoGroupUndo);
+  if Shell.Options.EditorUndoAfterSave then
+    Include(UndoOptions, uoUndoAfterSave);
+  AEditor.Undo.Options := UndoOptions;
+  AEditor.MatchingPairs.Active := Shell.Options.EditorBracePairs;
+  AEditor.SpecialChars.Visible := Shell.Options.EditorShowSpaces;
 end;
 
 procedure TIdeSettings.ApplyDockOptions;
@@ -1538,129 +1552,103 @@ begin
         Fields.Free;
       end;
     end;
-    { Form Designer: the grid and the snap lines }
-    var GridLabel := TLabel.Create(Dialog);
-    GridLabel.Parent := Holder.Pages[0];
-    GridLabel.Caption := SRes(@SOptionsGridSize);
-    GridLabel.SetBounds(16, 16, 200, 20);
-    var Grid := TSpinEdit.Create(Dialog);
-    Grid.Parent := Holder.Pages[0];
-    Grid.Min := 2;
-    Grid.Max := 32;
-    Grid.Value := Shell.Options.GridSize;
-    Grid.SetBounds(16, 38, 120, 28);
-    var ShowGrid := TCheckBox.Create(Dialog);
-    ShowGrid.Parent := Holder.Pages[0];
-    ShowGrid.Caption := SRes(@SOptionsShowGrid);
-    ShowGrid.Checked := Shell.Options.ShowGrid;
-    ShowGrid.SetBounds(16, 78, 300, 24);
-    var ShowNavigator := TCheckBox.Create(Dialog);
-    ShowNavigator.Parent := Holder.Pages[0];
-    ShowNavigator.Caption := SRes(@SOptionsShowDesignNavigator);
-    ShowNavigator.Checked := Shell.Options.ShowDesignNavigator;
-    ShowNavigator.SetBounds(330, 78, 294, 24);
-    var Snap := TCheckBox.Create(Dialog);
-    Snap.Parent := Holder.Pages[0];
-    Snap.Caption := SRes(@SOptionsSnapLines);
-    Snap.Checked := Shell.Options.SnapLines;
-    Snap.SetBounds(16, 106, 300, 24);
+    { Form Designer (Delphi's sections: Options, Grid options) }
+    NewOptionsSection(Holder.Pages[0], SRes(@SOptionsSectionOptions));
     var NonVisualBox := TCheckBox.Create(Dialog);
     NonVisualBox.Parent := Holder.Pages[0];
     NonVisualBox.Caption := SRes(@SOptionsShowNonVisual);
     NonVisualBox.Checked := Shell.Options.ShowNonVisual;
-    NonVisualBox.SetBounds(16, 134, 300, 24);
+    var ShowNavigator := TCheckBox.Create(Dialog);
+    ShowNavigator.Parent := Holder.Pages[0];
+    ShowNavigator.Caption := SRes(@SOptionsShowDesignNavigator);
+    ShowNavigator.Checked := Shell.Options.ShowDesignNavigator;
+    var DesignFirstBox := TCheckBox.Create(Dialog);
+    DesignFirstBox.Parent := Holder.Pages[0];
+    DesignFirstBox.Caption := SRes(@SOptionsDesignTabFirst);
+    DesignFirstBox.Checked := Shell.Options.DesignTabFirst;
     var LinksLabel := TLabel.Create(Dialog);
     LinksLabel.Parent := Holder.Pages[0];
     LinksLabel.Caption := SRes(@SOptionsLinkMode);
-    LinksLabel.SetBounds(330, 138, 100, 20);
     var LinksBox := TComboBox.Create(Dialog);
     LinksBox.Parent := Holder.Pages[0];
     LinksBox.Items.Add(SRes(@SLinkModeNone));
     LinksBox.Items.Add(SRes(@SLinkModeAlways));
     LinksBox.Items.Add(SRes(@SLinkModeSelected));
     LinksBox.ItemIndex := Shell.Options.LinkMode;
-    LinksBox.SetBounds(434, 134, 190, 28);
-    var DesignFirstBox := TCheckBox.Create(Dialog);
-    DesignFirstBox.Parent := Holder.Pages[0];
-    DesignFirstBox.Caption := SRes(@SOptionsDesignTabFirst);
-    DesignFirstBox.Checked := Shell.Options.DesignTabFirst;
-    DesignFirstBox.SetBounds(330, 106, 240, 24);
     var DesignSheetLabel := TLabel.Create(Dialog);
     DesignSheetLabel.Parent := Holder.Pages[0];
     DesignSheetLabel.Caption := SRes(@SOptionsDesignStyleSheet);
-    DesignSheetLabel.SetBounds(16, 172, 300, 20);
     var DesignSheetBox := TEdit.Create(Dialog);
     DesignSheetBox.Parent := Holder.Pages[0];
     DesignSheetBox.Text := Shell.Options.DesignStyleSheet;
-    DesignSheetBox.SetBounds(16, 194, 460, 28);
+    NewOptionsSection(Holder.Pages[0], SRes(@SOptionsSectionGrid));
+    var ShowGrid := TCheckBox.Create(Dialog);
+    ShowGrid.Parent := Holder.Pages[0];
+    ShowGrid.Caption := SRes(@SOptionsShowGrid);
+    ShowGrid.Checked := Shell.Options.ShowGrid;
+    var Snap := TCheckBox.Create(Dialog);
+    Snap.Parent := Holder.Pages[0];
+    Snap.Caption := SRes(@SOptionsSnapLines);
+    Snap.Checked := Shell.Options.SnapLines;
+    var GridLabel := TLabel.Create(Dialog);
+    GridLabel.Parent := Holder.Pages[0];
+    GridLabel.Caption := SRes(@SOptionsGridSize);
+    var Grid := TSpinEdit.Create(Dialog);
+    Grid.Parent := Holder.Pages[0];
+    Grid.Min := 2;
+    Grid.Max := 32;
+    Grid.Value := Shell.Options.GridSize;
     { Language }
     var Language := RadioGroupOf(Dialog, SRes(@SOptionsLanguage), ['한국어', 'English'], 16, 220);
     Language.Parent := Holder.Pages[1];
     Language.ItemIndex := if CurrentLangCode = 'en' then 1 else 0;
-    { Editor: its font and size, the tab width, completion after a dot }
-    var FontLabel := TLabel.Create(Dialog);
-    FontLabel.Parent := Holder.Pages[2];
-    FontLabel.Caption := SRes(@SOptionsEditorFont);
-    FontLabel.SetBounds(16, 16, 200, 20);
-    { the installed fonts, each drawn in itself; the size list shows the chosen one }
-    var FontBox := TFontComboBox.Create(Dialog);
-    FontBox.Parent := Holder.Pages[2];
-    FontBox.SelectedFont := Shell.Options.EditorFont;
-    FontBox.SetBounds(16, 38, 220, 28);
-    var SizeLabel := TLabel.Create(Dialog);
-    SizeLabel.Parent := Holder.Pages[2];
-    SizeLabel.Caption := SRes(@SOptionsEditorFontSize);
-    SizeLabel.SetBounds(250, 16, 100, 20);
-    var SizeBox := TFontSizeComboBox.Create(Dialog);
-    SizeBox.Parent := Holder.Pages[2];
-    SizeBox.SelectedSize := Shell.Options.EditorFontSize;
-    SizeBox.SetBounds(250, 38, 100, 28);
-    FontBox.SizeComboBox := SizeBox;
+    { Editor (Delphi's Editor page): the editing's own in two columns; a file of no language's tabs; Error Insight }
+    var EditColumns := TOptionColumns.Create(Dialog);
+    EditColumns.Parent := Holder.Pages[2];
+    var GroupUndoBox := EditColumns.Add(SRes(@SOptionsGroupUndo), Shell.Options.EditorGroupUndo);
+    var PastEndBox := EditColumns.Add(SRes(@SOptionsPastEndOfLine), Shell.Options.EditorPastEndOfLine);
+    var BracePairsBox := EditColumns.Add(SRes(@SOptionsBracePairs), Shell.Options.EditorBracePairs);
+    var UndoAfterSaveBox := EditColumns.Add(SRes(@SOptionsUndoAfterSave), Shell.Options.EditorUndoAfterSave);
+    var TabsToSpacesBox := EditColumns.Add(SRes(@SOptionsTabsToSpaces), Shell.Options.EditorTabsToSpaces);
     var TabLabel := TLabel.Create(Dialog);
     TabLabel.Parent := Holder.Pages[2];
     TabLabel.Caption := SRes(@SOptionsTabWidth);
-    TabLabel.SetBounds(16, 78, 200, 20);
     var TabBox := TSpinEdit.Create(Dialog);
     TabBox.Parent := Holder.Pages[2];
     TabBox.Min := 1;
     TabBox.Max := 16;
     TabBox.Value := Shell.Options.TabWidth;
-    TabBox.SetBounds(16, 100, 100, 28);
     var AutoBox := TCheckBox.Create(Dialog);
     AutoBox.Parent := Holder.Pages[8];
     AutoBox.Caption := SRes(@SOptionsAutoCompletion);
     AutoBox.Checked := Shell.Options.AutoCompletion;
     AutoBox.SetBounds(16, 12, 300, 24);
+    NewOptionsSection(Holder.Pages[2], SRes(@SOptionsSectionErrorInsight));
     var FadeBox := TCheckBox.Create(Dialog);
     FadeBox.Parent := Holder.Pages[2];
     FadeBox.Caption := SRes(@SOptionsFadeUnused);
     FadeBox.Checked := Shell.Options.FadeUnused;
-    FadeBox.SetBounds(16, 172, 300, 24);
     var SpellBox := TCheckBox.Create(Dialog);
     SpellBox.Parent := Holder.Pages[2];
     SpellBox.Caption := SRes(@SOptionsSpelling);
     SpellBox.Checked := Shell.Options.Spelling;
-    SpellBox.SetBounds(370, 16, 180, 24);
     var SpellLabel := TLabel.Create(Dialog);
     SpellLabel.Parent := Holder.Pages[2];
     SpellLabel.Caption := SRes(@SOptionsSpellLanguages);
-    SpellLabel.SetBounds(370, 48, 180, 20);
     var SpellLanguagesBox := TEdit.Create(Dialog);
     SpellLanguagesBox.Parent := Holder.Pages[2];
     SpellLanguagesBox.Text := Shell.Options.SpellLanguages;
-    SpellLanguagesBox.SetBounds(370, 70, 180, 28);
     var InspectBox := TCheckBox.Create(Dialog);
     InspectBox.Parent := Holder.Pages[2];
     InspectBox.Caption := SRes(@SOptionsInspections);
     InspectBox.Checked := Shell.Options.Inspections;
-    InspectBox.SetBounds(16, 200, 300, 24);
     { the inspections each on or off }
     var InspectionKinds: TArray<string> := ['with', 'except', 'finallyExit', 'destroy', 'boolean', 'empty', 'raiseCast', 'self', 'format', 'result', 'inherited'];
     var InspectionTitles: TArray<string> := [SRes(@SInspectWith), SRes(@SInspectExcept), SRes(@SInspectFinallyExit), SRes(@SInspectDestroy), SRes(@SInspectBoolean), SRes(@SInspectEmpty), SRes(@SInspectRaiseCast), SRes(@SInspectSelf), SRes(@SInspectFormat), SRes(@SInspectResult), SRes(@SInspectInherited)];
     var KindList := TListBox.Create(Dialog);
     KindList.Parent := Holder.Pages[2];
     KindList.ShowCheckBoxes := True;
-    KindList.SetBounds(36, 228, 300, 150);
+    KindList.Height := 150;
     for var KindIndex := 0 to High(InspectionKinds) do
     begin
       KindList.Items.Add(InspectionTitles[KindIndex]);
@@ -1670,28 +1658,35 @@ begin
     var ThemeChoice := RadioGroupOf(Dialog, SRes(@SOptionsTheme), ['Light', 'Dark'], 16, 220);
     ThemeChoice.Parent := Holder.Pages[3];
     ThemeChoice.ItemIndex := if Shell.Options.Theme = 'dark' then 1 else 0;
-    { the IDE's font (empty: the default) }
+    { the IDE's font (Delphi's IDE Font section): the default's shown, greyed, until it is customized }
+    NewOptionsSection(Holder.Pages[3], SRes(@SOptionsSectionIdeFont));
+    var CustomFontBox := TCheckBox.Create(Dialog);
+    CustomFontBox.Parent := Holder.Pages[3];
+    CustomFontBox.Caption := SRes(@SOptionsCustomizeUIFont);
+    CustomFontBox.Checked := Shell.Options.UIFont <> '';
     var UIFontLabel := TLabel.Create(Dialog);
     UIFontLabel.Parent := Holder.Pages[3];
     UIFontLabel.Caption := SRes(@SOptionsUIFont);
-    UIFontLabel.SetBounds(252, 16, 200, 20);
     var UIFontBox := TFontComboBox.Create(Dialog);
     UIFontBox.Parent := Holder.Pages[3];
-    UIFontBox.SelectedFont := Shell.Options.UIFont;
-    UIFontBox.SetBounds(252, 38, 200, 28);
+    { the default: the panels' own, else the theme's (a control's font left empty is drawn in it) }
+    var DefaultFont := if Shell.DefaultUIFont <> '' then Shell.DefaultUIFont else ThemeMetricStr('font.family', 'Segoe UI');
+    var DefaultSize := if Shell.DefaultUIFontSize > 0 then Shell.DefaultUIFontSize else ThemeMetric('font.size', 9);
+    UIFontBox.SelectedFont := if Shell.Options.UIFont <> '' then Shell.Options.UIFont else DefaultFont;
     var UISizeLabel := TLabel.Create(Dialog);
     UISizeLabel.Parent := Holder.Pages[3];
     UISizeLabel.Caption := SRes(@SOptionsUIFontSize);
-    UISizeLabel.SetBounds(252, 74, 100, 20);
-    { empty, as the font: the default }
     var UISizeBox := TFontSizeComboBox.Create(Dialog);
     UISizeBox.Parent := Holder.Pages[3];
-    if Shell.Options.UIFontSize > 0 then
-      UISizeBox.SelectedSize := Shell.Options.UIFontSize
-    else
-      UISizeBox.Text := '';
-    UISizeBox.SetBounds(252, 96, 100, 28);
+    UISizeBox.SelectedSize := if Shell.Options.UIFontSize > 0 then Shell.Options.UIFontSize else DefaultSize;
     UIFontBox.SizeComboBox := UISizeBox;
+    var UIFontEnable := procedure
+      begin
+        for var Control: TControl in [UIFontLabel, UIFontBox, UISizeLabel, UISizeBox] do
+          Control.Enabled := CustomFontBox.Checked;
+      end;
+    UIFontEnable();
+    CustomFontBox.OnClick := ToolButtonHandler(UIFontEnable);
     { Formatter: Insight.Format's options, the sample formatted with them as they change }
     var Formatter := TFormatPage.Create(Dialog);
     var FormatPage := Holder.Pages[4];
@@ -1777,26 +1772,53 @@ begin
     ExportButton.SetBounds(144, 308, 122, 28);
     ExportButton.OnClick := Formatter.ExportClick;
     Formatter.Changed(nil);
-    { Debugger: Delphi's Language Exceptions - notify on them, the types to ignore (one a line) }
+    { Debugger (Delphi's General, then its Language Exceptions: notify on them, the types to ignore) }
     var DebuggerPage := Holder.Pages[5];
-    var NotifyBox := TCheckBox.Create(Dialog);
-    NotifyBox.Parent := DebuggerPage;
-    NotifyBox.Caption := SRes(@SOptionsNotifyExceptions);
-    NotifyBox.Checked := Shell.Options.NotifyExceptions;
-    NotifyBox.SetBounds(16, 12, 400, 24);
-    var IgnoredLabel := TLabel.Create(Dialog);
-    IgnoredLabel.Parent := DebuggerPage;
-    IgnoredLabel.Caption := SRes(@SOptionsIgnoredExceptions);
-    IgnoredLabel.SetBounds(16, 48, 300, 20);
-    var IgnoredBox := TMemo.Create(Dialog);
-    IgnoredBox.Parent := DebuggerPage;
-    IgnoredBox.SetBounds(16, 70, 300, 200);
-    IgnoredBox.Text := string.Join(sLineBreak, Shell.Options.IgnoredExceptions.Split([';'], TStringSplitOptions.ExcludeEmpty));
+    NewOptionsSection(DebuggerPage, SRes(@SOptionsSectionGeneral));
     var ChildrenBox := TCheckBox.Create(Dialog);
     ChildrenBox.Parent := DebuggerPage;
     ChildrenBox.Caption := SRes(@SOptionsDebugChildren);
     ChildrenBox.Checked := Shell.Options.DebugChildren;
-    ChildrenBox.SetBounds(16, 282, 400, 24);
+    var NotifyBox := TCheckBox.Create(Dialog);
+    NotifyBox.Parent := DebuggerPage;
+    NotifyBox.Caption := SRes(@SOptionsNotifyExceptions);
+    NotifyBox.Checked := Shell.Options.NotifyExceptions;
+    NewOptionsSection(DebuggerPage, SRes(@SOptionsIgnoredExceptions));
+    var IgnoredList := TListBox.Create(Dialog);
+    IgnoredList.Parent := DebuggerPage;
+    IgnoredList.Height := 150;
+    for var Ignored in Shell.Options.IgnoredExceptions.Split([';'], TStringSplitOptions.ExcludeEmpty) do
+      IgnoredList.Items.Add(Ignored);
+    var AddIgnoredButton := TButton.Create(Dialog);
+    AddIgnoredButton.Parent := DebuggerPage;
+    AddIgnoredButton.Caption := SRes(@SOptionsAddException);
+    var RemoveIgnoredButton := TButton.Create(Dialog);
+    RemoveIgnoredButton.Parent := DebuggerPage;
+    RemoveIgnoredButton.Caption := SRes(@SOptionsRemoveException);
+    AddIgnoredButton.OnClick := ToolButtonHandler(procedure
+      begin
+        var Name := '';
+        if not SCInputQuery(DialogCaption(SRes(@SOptionsAddException)).Replace('...', ''), SRes(@SOptionsExceptionType), Name) then
+          Exit;
+        Name := Trim(Name);
+        if Name = '' then
+          Exit;
+        var Found := -1;
+        for var I := 0 to IgnoredList.Items.Count - 1 do
+          if SameText(IgnoredList.Items[I].Caption, Name) then
+            Found := I;
+        if Found < 0 then
+          Found := IgnoredList.Items.Add(Name).Index;
+        IgnoredList.SelectedIndex := Found;
+      end);
+    RemoveIgnoredButton.OnClick := ToolButtonHandler(procedure
+      begin
+        var Chosen := IgnoredList.SelectedIndex;
+        if Chosen < 0 then
+          Exit;
+        IgnoredList.Items.Delete(Chosen);
+        IgnoredList.SelectedIndex := Min(Chosen, IgnoredList.Items.Count - 1);
+      end);
     { Compiling and Running: the Compiling window, closed by itself after a success }
     NewOptionsSection(Holder.Pages[6], SRes(@SOptionsSectionCompiling));
     var ProgressBox := TCheckBox.Create(Dialog);
@@ -2036,32 +2058,11 @@ begin
     ReopenLastBox.Parent := Holder.Pages[10];
     ReopenLastBox.Caption := SRes(@SOptionsReopenLastProject);
     ReopenLastBox.Checked := Shell.Options.ReopenLastProject;
-    { Editor Display }
-    var DisplayBoxes: TArray<TCheckBox> := nil;
-    var DisplayTitles := [SRes(@SOptionsTabsToSpaces), SRes(@SOptionsSmartTabs), SRes(@SOptionsPastEndOfLine),
-      SRes(@SOptionsActiveLine), SRes(@SOptionsRightMargin)];
-    var DisplayValues := [Shell.Options.EditorTabsToSpaces, Shell.Options.EditorSmartTabs, Shell.Options.EditorPastEndOfLine,
-      Shell.Options.EditorActiveLine, Shell.Options.EditorRightMargin];
-    for var BoxIndex := 0 to High(DisplayTitles) do
-    begin
-      var Box := TCheckBox.Create(Dialog);
-      Box.Parent := Holder.Pages[11];
-      Box.Caption := DisplayTitles[BoxIndex];
-      Box.Checked := DisplayValues[BoxIndex];
-      Box.SetBounds(16, 12 + BoxIndex * 28, 400, 24);
-      DisplayBoxes := DisplayBoxes + [Box];
-    end;
-    var MarginLabel := TLabel.Create(Dialog);
-    MarginLabel.Parent := Holder.Pages[11];
-    MarginLabel.Caption := SRes(@SOptionsRightMarginColumn);
-    MarginLabel.SetBounds(16, 160, 200, 20);
-    var MarginBox := TSpinEdit.Create(Dialog);
-    MarginBox.Parent := Holder.Pages[11];
-    MarginBox.Min := 20;
-    MarginBox.Max := 400;
-    MarginBox.Value := Shell.Options.EditorRightMarginColumn;
-    MarginBox.SetBounds(16, 182, 120, 28);
-    { View > Editor's toggles (the menu's captions): two columns under the margin }
+    { Display (Delphi's): the right margin and View > Editor's toggles (the menu's captions) in two columns, the
+      margin's column; the font, a sample in it }
+    var DisplayColumns := TOptionColumns.Create(Dialog);
+    DisplayColumns.Parent := Holder.Pages[11];
+    var RightMarginBox := DisplayColumns.Add(SRes(@SOptionsRightMargin), Shell.Options.EditorRightMargin);
     var ViewIds: TArray<string> := ['view.wordWrap', 'view.minimap', 'view.minimapLarge', 'view.stickyScroll',
       'view.parameterNames', 'view.codeLens'];
     var ViewValues := [Shell.Options.EditorWordWrap, Shell.Options.EditorMinimap, Shell.Options.EditorMinimapLarge,
@@ -2069,14 +2070,54 @@ begin
     var ViewBoxes: TArray<TCheckBox> := nil;
     for var ViewIndex := 0 to High(ViewIds) do
     begin
-      var Box := TCheckBox.Create(Dialog);
-      Box.Parent := Holder.Pages[11];
       var Command := FindCommand(ViewIds[ViewIndex]);
-      Box.Caption := if Assigned(Command) then PlainCaption(Command.Caption) else ViewIds[ViewIndex];
-      Box.Checked := ViewValues[ViewIndex];
-      Box.SetBounds(16 + (ViewIndex mod 2) * 240, 226 + (ViewIndex div 2) * 28, 230, 24);
-      ViewBoxes := ViewBoxes + [Box];
+      ViewBoxes := ViewBoxes + [DisplayColumns.Add(if Assigned(Command) then PlainCaption(Command.Caption) else
+        ViewIds[ViewIndex], ViewValues[ViewIndex])];
     end;
+    var MarginLabel := TLabel.Create(Dialog);
+    MarginLabel.Parent := Holder.Pages[11];
+    MarginLabel.Caption := SRes(@SOptionsRightMarginColumn);
+    var MarginBox := TSpinEdit.Create(Dialog);
+    MarginBox.Parent := Holder.Pages[11];
+    MarginBox.Min := 20;
+    MarginBox.Max := 400;
+    MarginBox.Value := Shell.Options.EditorRightMarginColumn;
+    NewOptionsSection(Holder.Pages[11], SRes(@SOptionsSectionFont));
+    var FontLabel := TLabel.Create(Dialog);
+    FontLabel.Parent := Holder.Pages[11];
+    FontLabel.Caption := SRes(@SOptionsEditorFont);
+    { the installed fonts, each drawn in itself; the size list shows the chosen one }
+    var FontBox := TFontComboBox.Create(Dialog);
+    FontBox.Parent := Holder.Pages[11];
+    FontBox.SelectedFont := Shell.Options.EditorFont;
+    var SizeLabel := TLabel.Create(Dialog);
+    SizeLabel.Parent := Holder.Pages[11];
+    SizeLabel.Caption := SRes(@SOptionsEditorFontSize);
+    var SizeBox := TFontSizeComboBox.Create(Dialog);
+    SizeBox.Parent := Holder.Pages[11];
+    SizeBox.SelectedSize := Shell.Options.EditorFontSize;
+    FontBox.SizeComboBox := SizeBox;
+    var FontSample := TCodeEditor.Create(Dialog);
+    FontSample.Parent := Holder.Pages[11];
+    var SampleLanguage := HighlighterFor('Sample.pas');
+    if SampleLanguage <> '' then
+      FontSample.SetLanguage(SampleLanguage);
+    ApplyEditorOptions(FontSample, 'Sample.pas');
+    FontSample.MinimapVisible := False;
+    FontSample.Text := 'procedure TForm1.Button1Click(Sender: TObject);' + sLineBreak + 'var' + sLineBreak +
+      '  Count: Integer;' + sLineBreak + 'begin' + sLineBreak + '  Count := 12 + Length(''lumi'');' + sLineBreak +
+      '  Caption := ''Count: '' + IntToStr(Count);' + sLineBreak + 'end;';
+    FontSample.ReadOnly := True;
+    FontSample.Height := 120;
+    var SampleFont := procedure
+      begin
+        if Trim(FontBox.SelectedFont) <> '' then
+          FontSample.Fonts.Text.Name := Trim(FontBox.SelectedFont);
+        if SizeBox.SelectedSize > 0 then
+          FontSample.Fonts.Text.Size := EnsureRange(Round(SizeBox.SelectedSize), 6, 48);
+      end;
+    FontBox.OnChange := ToolButtonHandler(SampleFont);
+    SizeBox.OnChange := ToolButtonHandler(SampleFont);
     { Key Mappings (Delphi's: one keymap chosen; the menu's Tools > Keymap the same) }
     var KeymapChoice := RadioGroupOf(Dialog, SRes(@SOptionsKeyMappings),
       [PlainCaption(FindCommand('tools.keymap.default').Caption), PlainCaption(FindCommand('tools.keymap.visualStudio').Caption)],
@@ -2278,25 +2319,29 @@ begin
     var LanguageLabel := TLabel.Create(Dialog);
     LanguageLabel.Parent := Holder.Pages[15];
     LanguageLabel.Caption := SRes(@SOptionsLanguage);
-    LanguageLabel.SetBounds(16, 16, 200, 20);
     var LanguageBox := TComboBox.Create(Dialog);
     LanguageBox.Parent := Holder.Pages[15];
     for var SourceLanguage in SourceLanguages do
       LanguageBox.Items.Add(SourceLanguage);
-    LanguageBox.SetBounds(16, 38, 200, 28);
+    var TabCharBox := TCheckBox.Create(Dialog);
+    TabCharBox.Parent := Holder.Pages[15];
+    TabCharBox.Caption := SRes(@SOptionsUseTabCharacter);
     var LanguageTabLabel := TLabel.Create(Dialog);
     LanguageTabLabel.Parent := Holder.Pages[15];
     LanguageTabLabel.Caption := SRes(@SOptionsTabWidth);
-    LanguageTabLabel.SetBounds(16, 80, 200, 20);
     var LanguageTabBox := TSpinEdit.Create(Dialog);
     LanguageTabBox.Parent := Holder.Pages[15];
     LanguageTabBox.Min := 1;
     LanguageTabBox.Max := 16;
-    LanguageTabBox.SetBounds(16, 102, 120, 28);
-    var TabCharBox := TCheckBox.Create(Dialog);
-    TabCharBox.Parent := Holder.Pages[15];
-    TabCharBox.Caption := SRes(@SOptionsUseTabCharacter);
-    TabCharBox.SetBounds(16, 144, 300, 24);
+    { Delphi's Source Options keeps these a language's own; here they are the editor's, for every language }
+    NewOptionsSection(Holder.Pages[15], SRes(@SOptionsSectionAllLanguages));
+    var SourceColumns := TOptionColumns.Create(Dialog);
+    SourceColumns.Parent := Holder.Pages[15];
+    var AutoIndentBox := SourceColumns.Add(SRes(@SOptionsAutoIndent), Shell.Options.EditorAutoIndent);
+    var SmartTabsBox := SourceColumns.Add(SRes(@SOptionsSmartTabs), Shell.Options.EditorSmartTabs);
+    var KeepBlanksBox := SourceColumns.Add(SRes(@SOptionsKeepTrailingBlanks), Shell.Options.EditorKeepTrailingBlanks);
+    var ShowSpacesBox := SourceColumns.Add(SRes(@SOptionsShowSpaces), Shell.Options.EditorShowSpaces);
+    var ActiveLineBox := SourceColumns.Add(SRes(@SOptionsActiveLine), Shell.Options.EditorActiveLine);
     var LanguageShown := 0;
     LanguageBox.ItemIndex := 0;
     LanguageTabBox.Value := LanguageWidths[0];
@@ -2308,6 +2353,9 @@ begin
     var SearchValues := [Shell.Options.SearchCase, Shell.Options.SearchWholeWords, Shell.Options.SearchWrap, Shell.Options.SearchHighlight];
     for var Index := 0 to High(SearchCaptions) do
     begin
+      { Delphi's Editor section: the wrap and the matches shown }
+      if Index = 2 then
+        NewOptionsSection(Holder.Pages[16], SRes(@SOptionsEditor));
       var Box := TCheckBox.Create(Dialog);
       Box.Parent := Holder.Pages[16];
       Box.Caption := SearchCaptions[Index];
@@ -2362,7 +2410,8 @@ begin
     RecentFirstBox.Caption := SRes(@SOptionsInsightRecentFirst);
     RecentFirstBox.Checked := Shell.Options.InsightRecentFirst;
     RecentFirstBox.SetBounds(16, 16 + Length(InsightKinds) * 32 + 12, 400, 24);
-    { Event Log }
+    { Event Log (Delphi's General, its Messages) }
+    NewOptionsSection(Holder.Pages[20], SRes(@SOptionsSectionGeneral));
     var ClearOnRunBox := TCheckBox.Create(Dialog);
     ClearOnRunBox.Parent := Holder.Pages[20];
     ClearOnRunBox.Caption := SRes(@SOptionsEventClearOnRun);
@@ -2386,6 +2435,7 @@ begin
     var EventKinds: TArray<string> := ['breakpoints', 'process', 'thread', 'module', 'output'];
     var EventCaptions := [SRes(@SOptionsEventBreakpoints), SRes(@SOptionsEventProcess), SRes(@SOptionsEventThread),
       SRes(@SOptionsEventModule), SRes(@SOptionsEventOutput)];
+    NewOptionsSection(Holder.Pages[20], SRes(@SOptionsSectionMessages));
     var EventBoxes: TArray<TCheckBox> := nil;
     for var Index := 0 to High(EventKinds) do
     begin
@@ -2396,7 +2446,8 @@ begin
       Box.SetBounds(16, 148 + Index * 30, 400, 24);
       EventBoxes := EventBoxes + [Box];
     end;
-    { Visualizers }
+    { Visualizers (Delphi's Registered Visualizers) }
+    NewOptionsSection(Holder.Pages[21], SRes(@SOptionsSectionVisualizers));
     var VisualizerBox := TCheckBox.Create(Dialog);
     VisualizerBox.Parent := Holder.Pages[21];
     VisualizerBox.Caption := PlainCaption(SRes(@SStringsVisualizer)).Replace('...', '');
@@ -2531,11 +2582,17 @@ begin
     Shell.Options.InspectorHints := InspectorBoxes[6].Checked;
     Shell.Options.AutoRecover := RecoverBox.Checked;
     Shell.Options.AutoRecoverMinutes := Round(MinutesBox.Value);
-    Shell.Options.EditorTabsToSpaces := DisplayBoxes[0].Checked;
-    Shell.Options.EditorSmartTabs := DisplayBoxes[1].Checked;
-    Shell.Options.EditorPastEndOfLine := DisplayBoxes[2].Checked;
-    Shell.Options.EditorActiveLine := DisplayBoxes[3].Checked;
-    Shell.Options.EditorRightMargin := DisplayBoxes[4].Checked;
+    Shell.Options.EditorTabsToSpaces := TabsToSpacesBox.Checked;
+    Shell.Options.EditorSmartTabs := SmartTabsBox.Checked;
+    Shell.Options.EditorPastEndOfLine := PastEndBox.Checked;
+    Shell.Options.EditorActiveLine := ActiveLineBox.Checked;
+    Shell.Options.EditorRightMargin := RightMarginBox.Checked;
+    Shell.Options.EditorGroupUndo := GroupUndoBox.Checked;
+    Shell.Options.EditorUndoAfterSave := UndoAfterSaveBox.Checked;
+    Shell.Options.EditorBracePairs := BracePairsBox.Checked;
+    Shell.Options.EditorAutoIndent := AutoIndentBox.Checked;
+    Shell.Options.EditorKeepTrailingBlanks := KeepBlanksBox.Checked;
+    Shell.Options.EditorShowSpaces := ShowSpacesBox.Checked;
     Shell.Options.EditorRightMarginColumn := Round(MarginBox.Value);
     Shell.Options.EditorWordWrap := ViewBoxes[0].Checked;
     Shell.Options.EditorMinimap := ViewBoxes[1].Checked;
@@ -2643,8 +2700,10 @@ begin
     Shell.Options.EnvironmentOverrides := string.Join(#10, Overrides);
     Shell.Options.CompletionDelay := Round(DelayBox.Value);
     Shell.Options.AutoParameterHints := HintsBox.Checked;
-    Shell.Options.IgnoredExceptions := string.Join(';', IgnoredBox.Text.Split([';', ',', ' ', #13, #10],
-      TStringSplitOptions.ExcludeEmpty));
+    var IgnoredNames: TArray<string> := nil;
+    for var I := 0 to IgnoredList.Items.Count - 1 do
+      IgnoredNames := IgnoredNames + [IgnoredList.Items[I].Caption];
+    Shell.Options.IgnoredExceptions := string.Join(';', IgnoredNames);
     Shell.Options.FormatIndent := Round(Formatter.Indent.Value);
     Shell.Options.FormatBlankLines := Round(Formatter.BlankLines.Value);
     Shell.Options.FormatCommaSpace := Formatter.CommaSpace.Checked;
@@ -2652,8 +2711,8 @@ begin
     Shell.Options.FormatKeywords := case Formatter.Keywords.ItemIndex of 1: 'lower'; 2: 'upper'; else '';
     Shell.Options.FormatOnSave := SaveFormatBox.Checked;
     Shell.Options.Theme := if ThemeChoice.ItemIndex = 1 then 'dark' else 'light';
-    Shell.Options.UIFont := Trim(UIFontBox.SelectedFont);
-    Shell.Options.UIFontSize := EnsureRange(Round(UISizeBox.SelectedSize), 0, 24);
+    Shell.Options.UIFont := if CustomFontBox.Checked then Trim(UIFontBox.SelectedFont) else '';
+    Shell.Options.UIFontSize := if CustomFontBox.Checked then EnsureRange(Round(UISizeBox.SelectedSize), 0, 24) else 0;
     if Trim(FontBox.SelectedFont) <> '' then
       Shell.Options.EditorFont := Trim(FontBox.SelectedFont);
     { a size typed that is not one: the one before }
@@ -3190,7 +3249,7 @@ begin
     var AskName := function(const ACaption, AStart: string): string
       begin
         var Name := AStart;
-        if not SCInputQuery(PlainCaption(ACaption), SRes(@SConfigName), Name) then
+        if not SCInputQuery(DialogCaption(ACaption), SRes(@SConfigName), Name) then
           Exit('');
         Name := Trim(Name);
         Result := Name;

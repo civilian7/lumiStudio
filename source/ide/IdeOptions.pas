@@ -70,6 +70,10 @@ type
       tab, the cursor past a line's end, the right margin and its column, the current line's highlight }
     EditorTabsToSpaces, EditorSmartTabs, EditorPastEndOfLine, EditorRightMargin, EditorActiveLine: Boolean;
     EditorRightMarginColumn: Integer;
+    { Tools > Options > Editor (Delphi's Editor page and Source Options): the auto indent, undo grouped and kept after
+      a save, the brace pairs' highlight, the blanks at a line's end kept, the spaces and tabs shown }
+    EditorAutoIndent, EditorGroupUndo, EditorUndoAfterSave, EditorBracePairs, EditorKeepTrailingBlanks: Boolean;
+    EditorShowSpaces: Boolean;
     { View > Editor's toggles, kept (Tools > Options > Editor Display shows them too): the minimap, its large form,
       word wrap, sticky scroll, the parameter names' hints, the code lens }
     EditorMinimap, EditorMinimapLarge, EditorWordWrap, EditorStickyScroll, EditorParameterNames, EditorCodeLens: Boolean;
@@ -234,6 +238,11 @@ begin
   Result.EditorRightMargin := True;
   Result.EditorRightMarginColumn := 80;
   Result.EditorActiveLine := True;
+  Result.EditorAutoIndent := True;
+  Result.EditorGroupUndo := True;
+  Result.EditorUndoAfterSave := True;
+  Result.EditorBracePairs := True;
+  Result.EditorKeepTrailingBlanks := True;
   Result.WelcomeAtStart := True;
   Result.AutoCheckUpdates := True;
   Result.ProjectDesktop := True;
@@ -280,7 +289,9 @@ begin
     InspectorGridLines, 'inspectorGutter', InspectorGutter, 'inspectorHints', InspectorHints, 'inspectorSearch', InspectorSearch, 'inspectorBold', InspectorBold, 'autoRecover', AutoRecover,
     'autoRecoverMinutes', AutoRecoverMinutes, 'editorTabsToSpaces', EditorTabsToSpaces, 'editorSmartTabs', EditorSmartTabs,
     'editorPastEndOfLine', EditorPastEndOfLine, 'editorRightMargin', EditorRightMargin, 'editorRightMarginColumn',
-    EditorRightMarginColumn, 'editorActiveLine', EditorActiveLine, 'editorMinimap', EditorMinimap, 'editorMinimapLarge',
+    EditorRightMarginColumn, 'editorActiveLine', EditorActiveLine, 'editorAutoIndent', EditorAutoIndent, 'editorGroupUndo', EditorGroupUndo,
+    'editorUndoAfterSave', EditorUndoAfterSave, 'editorBracePairs', EditorBracePairs, 'editorKeepTrailingBlanks',
+    EditorKeepTrailingBlanks, 'editorShowSpaces', EditorShowSpaces, 'editorMinimap', EditorMinimap, 'editorMinimapLarge',
     EditorMinimapLarge, 'editorWordWrap', EditorWordWrap, 'editorStickyScroll', EditorStickyScroll, 'editorParameterNames',
     EditorParameterNames, 'editorCodeLens', EditorCodeLens, 'welcomeAtStart', WelcomeAtStart, 'autoCheckUpdates', AutoCheckUpdates, 'lastUpdateCheck', LastUpdateCheck, 'projectsFolder', ProjectsFolder, 'newProjectCompany', NewProjectCompany, 'projectDesktop', ProjectDesktop, 'recentCount',
     RecentCount, 'recentFileCount', RecentFileCount, 'welcomeCloseOnNew', WelcomeCloseOnNew, 'reopenLastProject', ReopenLastProject, 'newLineEnding', NewLineEnding, 'unifyLineEndings', UnifyLineEndings, 'languageTabs', LanguageTabs,
@@ -418,6 +429,17 @@ begin
       Result.EditorRightMarginColumn := EnsureRange(Doc.I['editorRightMarginColumn'], 20, 400);
     if Doc.Contains('editorActiveLine') then
       Result.EditorActiveLine := Doc.B['editorActiveLine'];
+    if Doc.Contains('editorAutoIndent') then
+      Result.EditorAutoIndent := Doc.B['editorAutoIndent'];
+    if Doc.Contains('editorGroupUndo') then
+      Result.EditorGroupUndo := Doc.B['editorGroupUndo'];
+    if Doc.Contains('editorUndoAfterSave') then
+      Result.EditorUndoAfterSave := Doc.B['editorUndoAfterSave'];
+    if Doc.Contains('editorBracePairs') then
+      Result.EditorBracePairs := Doc.B['editorBracePairs'];
+    if Doc.Contains('editorKeepTrailingBlanks') then
+      Result.EditorKeepTrailingBlanks := Doc.B['editorKeepTrailingBlanks'];
+    Result.EditorShowSpaces := Doc.Contains('editorShowSpaces') and Doc.B['editorShowSpaces'];
     Result.EditorMinimap := Doc.Contains('editorMinimap') and Doc.B['editorMinimap'];
     Result.EditorMinimapLarge := Doc.Contains('editorMinimapLarge') and Doc.B['editorMinimapLarge'];
     Result.EditorWordWrap := Doc.Contains('editorWordWrap') and Doc.B['editorWordWrap'];

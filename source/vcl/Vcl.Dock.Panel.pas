@@ -865,6 +865,11 @@ begin
   // 누른 곳과 뗀 곳이 같을 때만 실행한다(버튼 밖으로 끌어내면 취소 — 표준 버튼 관례).
   if (LWasPressed <> dphNone) and (LWasPressed = HitTest(AX, AY)) then
   begin
+    { 닫기·핀·재도킹은 판을 커서 밑에서 치운다 — CM_MOUSELEAVE 가 오지 않아, 다시 열었을 때 단추의
+      호버 색과 툴팁이 남아 있었다. 치우기 전에 여기서 푼다. }
+    FHot := dphNone;
+    UpdateButtonHint;
+
     case LWasPressed of
       dphClose:
         begin

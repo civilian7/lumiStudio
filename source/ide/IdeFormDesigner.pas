@@ -201,6 +201,8 @@ type
     { a file saved in an editor: a style sheet (app.css, the design sheet) restyles the open designs }
     procedure FileSaved(const AFileName: string);
     procedure ToggleFormUnit;
+    { the design's selected component in the inspector (the form itself when none is) }
+    procedure InspectSelection(ADesign: TDesign);
     { the tab's form shown as text (Alt+F12) and in front of its code: the design side, as Delphi's }
     function FormTextShowing: Boolean;
     procedure SaveDesign(ADesign: TDesign);
@@ -1539,8 +1541,7 @@ begin
   Shell.RefreshStructure;
   PlaceDesigns;
   { Delphi's: the form opened is in the inspector at once (its selection - the form itself when none) }
-  var Inspected := Result.Designer.ComponentOf(Result.Designer.Selected);
-  Shell.Inspector.Component := if Assigned(Inspected) then Inspected else Result.Surface;
+  InspectSelection(Result);
   Shell.FillInstances;
   Shell.Log(SRes(@SLogOpen, [ExtractFileName(AFileName)]));
   { errors in the form: what could not be read is not in the design, and saving the design would drop it from the
@@ -2065,6 +2066,12 @@ begin
   Result := Assigned(Design) and Assigned(Design.TextEditor) and Design.TextEditor.Visible;
 end;
 
+procedure TIdeFormDesigner.InspectSelection(ADesign: TDesign);
+begin
+  var Selected := ADesign.Designer.ComponentOf(ADesign.Designer.Selected);
+  Shell.Inspector.Component := if Assigned(Selected) then Selected else ADesign.Surface;
+end;
+
 procedure TIdeFormDesigner.ToggleFormUnit;
 begin
   { the tab's design: in front or behind its code, on the same tab }
@@ -2101,13 +2108,14 @@ begin
     if Design.Showing then
     begin
       LastDesign := Design;
-      Shell.Inspector.Component := Design.Designer.ComponentOf(Design.Designer.Selected);
+      InspectSelection(Design);
+      Shell.FillInstances;
       Shell.RefreshStructure;
     end
     else
     begin
       { Delphi's: the code of a form - the inspector keeps the form's selection }
-      Shell.Inspector.Component := Design.Designer.ComponentOf(Design.Designer.Selected);
+      InspectSelection(Design);
       Shell.StructureSignature := '';
       Shell.RefreshCodeStructure;
       if Assigned(Shell.ActiveEditor) and Shell.ActiveEditor.CanFocus then

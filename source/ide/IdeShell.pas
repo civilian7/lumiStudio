@@ -357,9 +357,10 @@ type
       const ACommands: TArray<string> = nil);
     procedure SetListPanelMenus;
     { a tree panel's menu: Open (AOpen with the selected node) and Copy Path when its nodes are files, then the
-      commands ACommands (the project manager's: d7studio's ProjPopup) }
+      commands ACommands (the project manager's: d7studio's ProjPopup). AFilesOnly: Open for the rows that are
+      files, grey on the others }
     procedure SetTreePanelMenu(const AId: string; ATree: TTreeView; AOpen: TTreeNodeEvent;
-      const ACommands: TArray<string> = nil);
+      const ACommands: TArray<string> = nil; AFilesOnly: Boolean = True);
     function PanelById(const AId: string): TDockPanel;
     procedure ViewTabChange(Sender: TObject; ANewIndex: Integer; var AAllow: Boolean);
     { the recent projects (folders), the last opened first: %LOCALAPPDATA%\Lumi\lumiStudio\recent.txt }
@@ -582,6 +583,8 @@ type
     function ContextOf(AEditor: TCodeEditor): TCodeContext;
     function ContextOfFile(const AFileName: string): TCodeContext;
     function TypeNameIn(const AContext: TCodeContext; const AName: string; ALine: Integer): string;
+    { an expression's type, as far as its first name, a literal or a comparison tells it; '' not known }
+    function ValueTypeIn(const AContext: TCodeContext; const AValue: string; ALine: Integer): string;
     function MemberOfIn(const AContext: TCodeContext; const ATypeName, AName: string): TOutlineNode;
     function ChainTypeIn(const AContext: TCodeContext; const AChain: string; ALine: Integer): string;
     { a type's member named AName (its ancestors too), or nil }
@@ -593,7 +596,9 @@ type
     function WithoutUsesUnits(const AText: string; const AUnits: TArray<string>): string;
     { AUnit into the editor's uses: the implementation's when there is one, else the interface's (a
       program's); a clause made when there is none; False when it was there already }
-    function AddUsesUnit(AEditor: TCodeEditor; const AUnit: string): Boolean;
+    { AUnit in the uses clause: the implementation's when there is one; AAtCaret: the clause of the part the caret is in
+      (the implementation's is made when it has none). False: already used }
+    function AddUsesUnit(AEditor: TCodeEditor; const AUnit: string; AAtCaret: Boolean = False): Boolean;
     { Delphi's Open File at Cursor (Ctrl+Enter): the unit named at the caret (a uses clause's, dotted names too) or
       the file of an include directive - beside the file, in the project, in the platform's sources; the file
       opened, '' when not found }
@@ -698,6 +703,12 @@ type
     procedure FillProjectTree;
     { the project tree's selected project folder ('' none) }
     function SelectedProjectFolder: string;
+    { what Save All would save: an editor, a form or the API client's collections changed }
+    function AnyModified: Boolean;
+    { what Activate and Remove from Project can do with a row of the project tree: a configuration or a project of
+      the group that is not the active one; a project, or a file listed in one }
+    function CanActivateNode(ANode: TTreeNode): Boolean;
+    function CanRemoveNode(ANode: TTreeNode): Boolean;
     { the folder of the document or document folder chosen in the project manager ('' none) }
     function SelectedDocFolder: string;
     { the File > New commands the IDE does (New Items lists them) }
@@ -887,6 +898,9 @@ type
     function MainStatusMenu: TPopupMenu;
     procedure StatusContextPopup(Sender: TObject; MousePos: TPoint; var Handled: Boolean);
     procedure TabMenuPopup(Sender: TObject);
+    { the file of the tab the menu was opened on ('' none on disk), and it compared }
+    function TabMenuFile: string;
+    procedure CompareTabFile(const ACommand: string);
     { the open editors get the View menu's minimap and word wrap }
     procedure ApplyEditorView;
     { View > Editor's toggles as they are now: shown, and kept in the options }
@@ -1071,6 +1085,9 @@ type
     procedure WatchProjectFiles;
     { a dock panel shown wherever it is (closed or hidden: back), and in front }
     procedure ShowDockPanel(const AId: string);
+    procedure ShowHost(AHost: TDockHost);
+    { a View menu's panel: shown, the focus in it (Delphi's) }
+    procedure ViewPanel(const AId: string);
     procedure EditorTokenColor(const ASender: TObject; const AText: string; const ALine: Integer; const AChar: Integer;
       var AForegroundColor: System.UITypes.TColor; var ABackgroundColor: System.UITypes.TColor; var AStyles: TFontStyles;
       var AUnderline: TTextEditorUnderline; var AUnderlineColor: System.UITypes.TColor);
@@ -1081,7 +1098,7 @@ type
     { the editor menu shown last (freed with the next) }
     EditorPopup: TPopupMenu;
     { the tab menu's Pages >, filled as it opens }
-    TabPagesItem: TMenuItem;
+    TabPagesItem, TabCompareItem, TabCompareWithItem: TMenuItem;
     { View > Minimap / Word Wrap: every editor's }
     EditorsMinimap, EditorsWordWrap: Boolean;
     { View > Large Minimap: the minimap wider, its characters twice the size }
@@ -1204,6 +1221,17 @@ function FormValueText(const ALine: string): string;
 function SameDetails(const A, B: TProjectDetails): Boolean;
 function RadioGroupOf(ADialog: Vcl.WinForms.TWinForm; const ACaption: string; const AItems: array of string;
   ALeft, AWidth: Integer): TRadioGroup;
+type
+  { Delphi's options pages' check boxes in two columns (its grid panels): the boxes in their order down the left
+    column, then down the right; as high as its rows (ArrangeRows keeps that height) }
+  TOptionColumns = class(TPanel)
+  protected
+    procedure Resize; override;
+  public
+    constructor Create(AOwner: TComponent); override;
+    function Add(const ACaption: string; AChecked: Boolean): TCheckBox;
+    procedure Arrange;
+  end;
 { every dialog's layout (Delphi's, IdeSettings' Project Options first): AArea's controls in their order from ATop, AWide
   wide - a name on the left and its box on the right (every box as wide and as high, a number's narrower, a '...'
   button at its right end); a box of several lines (a memo, a list) under its name as wide as the area; check boxes,
@@ -1328,7 +1356,7 @@ uses
   Vcl.Divider,
   System.IOUtils, System.Math, System.TypInfo, System.Masks, System.Generics.Collections, Win32.System.Threading, Win32.System.Memory,
   Win32.UI.Shell, Win32.System.Ole, Vcl.Base.Dialogs, Vcl.Commands, Vcl.Styles, Vcl.IdeServices, Vcl.Clipbrd, Vcl.FormFile, Vcl.CommandServer, Vcl.Events,
-  Vcl.TabStyleRenderer, Vcl.Controls, Vcl.Dock.Types, Vcl.Buttons, Vcl.Samples.Spin, Insight.Lexer, Vcl.Inspector.Rtti, System.Lang,
+  Vcl.TabStyleRenderer, Vcl.TextEditor.Diff, Vcl.Controls, Vcl.Dock.Types, Vcl.Buttons, Vcl.Samples.Spin, Insight.Lexer, Vcl.Inspector.Rtti, System.Lang,
   Vcl.Themes, Vcl.Color, Vcl.InputDialog, Vcl.Inspector.Dialogs, Vcl.ActionList, Insight.Format,
   Vcl.MarkdownViewer, Vcl.LogViewer, System.Process, Vcl.Svg, Vcl.Glyphs, Vcl.FormFile.Design,
   System.Async, System.Hash, Net.HttpClient, Net.HttpRequest, Vcl.Shell.DragFiles, Vcl.TextEditor.KeyCommands, Insight.Syntax, Insight.Inspections, Vcl.TextEditor.CodeFolding.Ranges, IdeStrings,
@@ -1344,6 +1372,8 @@ type
     Debug, Paused, ProgramRunning: Boolean;
     { the project's files looked for only when a condition asks (a folder listing) }
     ProjectKnown, Project: Boolean;
+    { its program on disk: likewise (the build's record read) }
+    BuiltKnown, Built: Boolean;
   end;
 
 var
@@ -1452,6 +1482,8 @@ begin
   FillingInstances := True;
   try
     Instances.Items.Clear;
+    Instances.ItemIndex := -1;
+    Instances.Text := '';
     InstanceNames := nil;
     var Design := FormDesigner.ActiveDesign;
     if Design = nil then
@@ -1475,6 +1507,9 @@ begin
     for var I := 0 to High(InstanceNames) do
       if Assigned(Selected) and SameText(InstanceNames[I], Selected.Name) then
         Chosen := I;
+    { nothing selected: the form itself is what the inspector shows }
+    if (Chosen < 0) and (Design.Designer.SelectionCount = 0) then
+      Chosen := 0;
     Instances.ItemIndex := Chosen;
   finally
     FillingInstances := False;
@@ -1683,6 +1718,8 @@ begin
   for var Entry in MenuEntries do
     if Entry.When <> '' then
       GCommandWhen.AddOrSetValue(Entry.Id, Entry.When);
+  { in the project manager's menu, not in the main one }
+  GCommandWhen.AddOrSetValue('project.buildAllConfigurations', 'idle');
   SetCommandContext(
     function(AId: string): Boolean
     begin
@@ -1812,7 +1849,11 @@ begin
   Tabs.ShowTabListButton := True;
   Tabs.OnBeforeTabClose := TabBeforeClose;
   Tabs.OnTabChange := EditorTabChanged;
-  { the tab menu (d7studio's TabPopup): its own close items, then Pages > - the open files, the shown one checked }
+  { the tab menu (d7studio's TabPopup): its own close items, the tab's file compared (Tools > Compare Files: there the
+    one in front), then Pages > - the open files, the shown one checked }
+  Tabs.TabMenu.AddSeparator;
+  TabCompareItem := Tabs.TabMenu.AddItem('', procedure(ASender: TObject) begin CompareTabFile('file.compare'); end);
+  TabCompareWithItem := Tabs.TabMenu.AddItem('', procedure(ASender: TObject) begin CompareTabFile('file.compareWith'); end);
   Tabs.TabMenu.AddSeparator;
   TabPagesItem := Tabs.TabMenu.AddSubmenu(SRes(@SMenuPages));
   Tabs.TabMenu.OnPopup := TabMenuPopup;
@@ -2059,6 +2100,8 @@ begin
   Debugging.EventLog := TListBox.Create(Self);
   NewPanel('events', Debugging.EventLog, BottomDock);
   ProgramLog.Viewer := TLogViewer.Create(Self);
+  { the program's entries only (its pipe's), not the IDE's own }
+  ProgramLog.Viewer.UnsubscribeFromLog;
   NewPanel('programLog', ProgramLog.Viewer, BottomDock);
   { a program run from here connected: said, and its log in front }
   ProgramLog.OnConnected := procedure(AApp: string; AProcessId: Integer)
@@ -2842,7 +2885,7 @@ begin
     procedure(ACall: TCommandCall)
     begin
       var Text := ACall.ArgText('text', '');
-      if (Text = '') and not SCInputQuery(PlainCaption(SRes(@SMenuAddToDo)), SRes(@SPromptToDo), Text) then
+      if (Text = '') and not SCInputQuery(DialogCaption(SRes(@SMenuAddToDo)), SRes(@SPromptToDo), Text) then
         Exit;
       AddToDo(Text);
     end, 'editor', '', '', '', Self);
@@ -3627,6 +3670,27 @@ begin
     Result := Assigned(Design) or (Assigned(Code) and not Code.ReadOnly)
   else if AWhen = 'project' then
     Result := Project
+  else if AWhen = 'built' then
+  begin
+    if not GContextShot.BuiltKnown then
+    begin
+      GContextShot.Built := (FFolder <> '') and (ProjectArea.ProjectOutput <> '');
+      GContextShot.BuiltKnown := True;
+    end;
+    Result := GContextShot.Built;
+  end
+  else if AWhen = 'anyModified' then
+    Result := AnyModified
+  else if AWhen = 'activatable' then
+    Result := CanActivateNode(Tree.SelectedNode)
+  else if AWhen = 'removable' then
+    Result := CanRemoveNode(Tree.SelectedNode)
+  else if AWhen = 'package' then
+    Result := PackageEditor.PackageFile <> ''
+  else if AWhen = 'customInstaller' then
+    Result := (FFolder <> '') and ProjectArea.UsesCustomInstallerScript
+  else if AWhen = 'gitProject' then
+    Result := (FFolder <> '') and (Git.GitRoot <> '')
   else if AWhen = 'group' then
     Result := ProjectArea.GroupFile <> ''
   else if AWhen = 'idle' then
@@ -3907,7 +3971,11 @@ begin
         begin
           Item.AddSeparator;
           for var Number := 0 to Min(High(Saved), 19) do
-            Item.AddItem(Saved[Number], MenuClickOf('view.desktops.item.' + IntToStr(Number + 1)), '');
+          begin
+            var SavedItem := Item.AddItem(Saved[Number], MenuClickOf('view.desktops.item.' + IntToStr(Number + 1)), '');
+            SavedItem.Name := 'view.desktops.item.' + IntToStr(Number + 1);
+            SavedItem.Checked := SameText(Saved[Number], Desktops.Current);
+          end;
         end;
       end;
   { the repository items chosen in File > New > Customize, at the New menu's end (Delphi's) }
@@ -4047,6 +4115,7 @@ begin
   end;
   Settings.SaveOptions;
   BuildToolBar;
+  CheckViewItems;
 end;
 
 { Delphi's Customize: every button with a check box (checked: shown) }
@@ -4067,7 +4136,10 @@ begin
     begin
       var Tool := ToolEntries[Index];
       var Command := FindCommand(Tool.Id);
-      var Title := if Assigned(Command) then Command.Caption else Tool.Id;
+      var Title := if Assigned(Command) then DialogCaption(Command.Caption) else Tool.Id;
+      { File > New's items: 'Form' alone is View > Forms' too }
+      if Tool.Id.StartsWith('file.new.') then
+        Title := PlainCaption(SRes(@SCmdFileNew)) + ' - ' + Title;
       List.Items.Add(Title).Checked := Pos(',' + LowerCase(Tool.Id) + ',', Hidden) = 0;
     end;
     DialogButtons(Dialog);
@@ -4237,11 +4309,11 @@ begin
 
   { the project's program file (the project file's main) }
   { Delphi's New Items (File > New > Other): the kinds of new item the IDE makes, to pick from }
-  Router.Route('view.debug.diagnosticTools', procedure begin ShowDockPanel('diagnostics'); end);
-  Router.Route('view.debug.heapSnapshots', procedure begin ShowDockPanel('heapSnapshots'); end);
+  Router.Route('view.debug.diagnosticTools', procedure begin ViewPanel('diagnostics'); end);
+  Router.Route('view.debug.heapSnapshots', procedure begin ViewPanel('heapSnapshots'); end);
   Router.Route('view.debug.cpu', procedure
     begin
-      ShowBottomPanel('cpu');
+      ViewPanel('cpu');
       if Debugging.DebugPaused then
         Debugging.DebugSend('{"cmd":"cpu"}');
     end);
@@ -4303,8 +4375,8 @@ begin
 
   Router.Route('project.group.activate', procedure
     begin
-      if SelectedProjectFolder <> '' then
-        OpenFolder(SelectedProjectFolder);
+      if CanActivateNode(Tree.SelectedNode) then
+        TreeNodeDblClick(Tree.SelectedNode);
     end);
 
   { Remove from Project: a chosen file out of its project (kept on disk, user 2026-12-10), a chosen project out of
@@ -4312,7 +4384,9 @@ begin
   Router.Route('project.remove', procedure
     begin
       var Node := Tree.SelectedNode;
-      if Assigned(Node) and FileExists(Node.Hint) and not SameText(Node.Hint, ProjectArea.GroupFile) then
+      if not CanRemoveNode(Node) then
+        Exit;
+      if Assigned(Node) and FileExists(Node.Hint) then
       begin
         ProjectArea.RemoveFileFromProject(Node.Hint);
         Exit;
@@ -4394,13 +4468,27 @@ begin
       var Editor := ActiveEditor;
       if (Editor = nil) or (Tabs.ActivePage = nil) then
         Exit;
+      { the project's units this one does not use yet }
+      var Used: TArray<string>;
+      var Outline := ParseOutline(Editor.Text);
+      try
+        Used := Outline.UsedUnits;
+      finally
+        Outline.Free;
+      end;
       var Units: TArray<string> := nil;
       for var UnitFile in ProjectArea.ProjectUnits do
-        if not SameText(UnitFile, Tabs.ActivePage.Hint) then
+        if not SameText(UnitFile, Tabs.ActivePage.Hint) and
+          not IsListed(ChangeFileExt(ExtractFileName(UnitFile), ''), Used) then
           Units := Units + [ChangeFileExt(ExtractFileName(UnitFile), '')];
+      if Units = nil then
+      begin
+        Log(SRes(@SNoUnitToUse));
+        Exit;
+      end;
       var Chosen := ChooseFrom(PlainCaption(SRes(@SCmdRefactorUseUnit)), Units);
-      if (Chosen >= 0) and (Chosen <= High(Units)) then
-        AddUsesUnit(Editor, Units[Chosen]);
+      if (Chosen >= 0) and (Chosen <= High(Units)) and AddUsesUnit(Editor, Units[Chosen], True) then
+        Log(SRes(@SUnitAdded, [Units[Chosen]]));
     end);
 
   { the next editor tab (Delphi's Next Window), and the list of them (Window List, Alt+0) }
@@ -4432,7 +4520,7 @@ begin
   Router.Route('search.findError', procedure
   begin
     var Address := '';
-    if SCInputQuery(PlainCaption(SRes(@SCmdSearchFindError)), SRes(@SPromptErrorAddress), Address) and (Trim(Address) <> '') and
+    if SCInputQuery(DialogCaption(SRes(@SCmdSearchFindError)), SRes(@SPromptErrorAddress), Address) and (Trim(Address) <> '') and
       not FindErrorAt(Address) then
       Log(Format(SRes(@SFindErrorNotFound), [Trim(Address)]));
   end);
@@ -4450,7 +4538,7 @@ begin
   begin
     { Delphi's module load breakpoint: the program stops when that module is loaded }
     var Module := '';
-    if SCInputQuery(PlainCaption(SRes(@SCmdRunAddBreakpointModule)), SRes(@SPromptModuleName), Module) and (Trim(Module) <> '') then
+    if SCInputQuery(DialogCaption(SRes(@SCmdRunAddBreakpointModule)), SRes(@SPromptModuleName), Module) and (Trim(Module) <> '') then
       Debugging.SetModuleBreakpoint(Module, True);
   end);
 
@@ -4462,7 +4550,7 @@ begin
   begin
     { Delphi's data breakpoint: a variable's writes stop the program (paused: its address is known) }
     var Expression := ExpressionAtCaret;
-    if Debugging.DebugPaused and SCInputQuery(PlainCaption(SRes(@SCmdRunAddBreakpointData)), SRes(@SPromptExpression), Expression) and
+    if Debugging.DebugPaused and SCInputQuery(DialogCaption(SRes(@SCmdRunAddBreakpointData)), SRes(@SPromptExpression), Expression) and
       (Trim(Expression) <> '') then
       Debugging.DebugWatch(Trim(Expression));
   end);
@@ -4510,6 +4598,7 @@ begin
     deploys the same: the program, its run-time packages, its files) }
   { Project > Deployment: lumi package - the program with what it runs on in out\dist, signed when the project
     signs, and its Inno Setup installer (docs\design\project-lifecycle.md 10); the installer shown in Explorer }
+  Router.Route('project.runtimeDependencies', procedure begin ProjectArea.RuntimeDependenciesDialog; end);
   Router.Route('project.deployment', procedure
     begin
       SaveAll;
@@ -4521,7 +4610,7 @@ begin
   { the project's own installer.iss (lumi package --eject makes it of the generated script once), opened }
   Router.Route('project.installer.edit', procedure
     begin
-      var Script := IncludeTrailingPathDelimiter(FFolder) + OwnScriptName;
+      var Script := ProjectArea.OwnInstallerScript;
       if not FileExists(Script) then
       begin
         var Output := '';
@@ -4529,6 +4618,7 @@ begin
         if not FileExists(Script) then
         begin
           Log(Trim(Output), okError);
+          ShowBottomPanel('output');
           Exit;
         end;
         FillProjectTree;
@@ -4558,7 +4648,7 @@ begin
   Router.Route('project.languages.add', procedure
     begin
       var Code := '';
-      if SCInputQuery(PlainCaption(SRes(@SCmdProjectLanguagesAdd)), SRes(@SPromptLanguageCode), Code) and ProjectArea.AddProjectLanguage(Code) then
+      if SCInputQuery(DialogCaption(SRes(@SCmdProjectLanguagesAdd)), SRes(@SPromptLanguageCode), Code) and ProjectArea.AddProjectLanguage(Code) then
         OpenFile(ProjectArea.ProjectLanguageFile(Trim(Code)));
     end);
 
@@ -4588,8 +4678,8 @@ begin
   Router.Route('tools.apiClient.new', procedure begin ApiClient.NewCollection; end);
   Router.Route('tools.apiClient.open', procedure begin ApiClient.OpenCollection; end);
   Router.Route('tools.apiClient.importCurl', procedure begin ApiClient.ImportCurl; end);
-  Router.Route('view.dataExplorer', procedure begin RefreshDataExplorer; ShowDockPanel('dataExplorer'); end);
-  Router.Route('view.testExplorer', procedure begin ShowDockPanel('tests'); if Length(Testing.TestsFound) = 0 then Testing.RefreshTests; end);
+  Router.Route('view.dataExplorer', procedure begin RefreshDataExplorer; ViewPanel('dataExplorer'); end);
+  Router.Route('view.testExplorer', procedure begin ViewPanel('tests'); if Length(Testing.TestsFound) = 0 then Testing.RefreshTests; end);
   Router.Route('run.profile', procedure begin Runner.ProfileRun; end);
   Router.Route('run.runTests', procedure begin ShowDockPanel('tests'); SaveAll; Testing.RunTests(''); end);
   Router.Route('run.debugTests', procedure begin ShowDockPanel('tests'); Testing.DebugTest(''); end);
@@ -4599,7 +4689,7 @@ begin
   Router.Route('file.openFromVersionControl', procedure
     begin
       var Url := '';
-      if not SCInputQuery(PlainCaption(SRes(@SCmdFileOpenFromVersionControl)), SRes(@SPromptCloneUrl), Url) or (Trim(Url) = '') then
+      if not SCInputQuery(DialogCaption(SRes(@SCmdFileOpenFromVersionControl)), SRes(@SPromptCloneUrl), Url) or (Trim(Url) = '') then
         Exit;
       var FolderDialog := Vcl.Base.Dialogs.TFileOpenDialog.Create(nil);
       var Parent := '';
@@ -4649,12 +4739,12 @@ begin
   Router.Route('refactor.extractMethod', procedure begin Refactoring.ExtractMethodCommand; end);
   Router.Route('refactor.extractResourceString', procedure begin Refactoring.ExtractResourceStringCommand; end);
   Router.Route('refactor.extractConstant', procedure begin Refactoring.ExtractConstantCommand; end);
-  Router.Route('refactor.encapsulateField', procedure begin Refactoring.EncapsulateField(ActiveEditor); end);
-  Router.Route('refactor.convertToFormat', procedure begin Refactoring.ConvertToFormat(ActiveEditor); end);
-  Router.Route('refactor.constParameters', procedure begin Refactoring.ConstParameters(ActiveEditor); end);
+  Router.Route('refactor.encapsulateField', procedure begin Refactoring.Settle(Refactoring.EncapsulateField(ActiveEditor), ''); end);
+  Router.Route('refactor.convertToFormat', procedure begin Refactoring.Settle(Refactoring.ConvertToFormat(ActiveEditor), ''); end);
+  Router.Route('refactor.constParameters', procedure begin Refactoring.Settle(Refactoring.ConstParameters(ActiveEditor), ''); end);
   Router.Route('refactor.cleanUses', procedure begin Refactoring.CleanUsesCommand; end);
-  Router.Route('refactor.completeCase', procedure begin Refactoring.CompleteCase(ActiveEditor); end);
-  Router.Route('refactor.removeWith', procedure begin Refactoring.RemoveWith(ActiveEditor); end);
+  Router.Route('refactor.completeCase', procedure begin Refactoring.Settle(Refactoring.CompleteCase(ActiveEditor), ''); end);
+  Router.Route('refactor.removeWith', procedure begin Refactoring.Settle(Refactoring.RemoveWith(ActiveEditor), ''); end);
 
   { Sync Edit: the editor's own (the same names in the selection edited together); the menu turns it on and off }
   Router.Route('refactor.syncEdit', procedure
@@ -4666,28 +4756,32 @@ begin
   Router.Route('refactor.renameUnit', procedure
     begin
       if (Tabs.ActivePage = nil) or not SameText(ExtractFileExt(Tabs.ActivePage.Hint), '.pas') then
+      begin
+        Refactoring.Settle(False, '');
         Exit;
+      end;
       var UnitFile := Tabs.ActivePage.Hint;
       var NewName := ChangeFileExt(ExtractFileName(UnitFile), '');
-      if SCInputQuery(PlainCaption(SRes(@SCmdRefactorRenameUnit)), SRes(@SPromptUnitName), NewName) then
-        Refactoring.RenameUnit(UnitFile, Trim(NewName));
+      if SCInputQuery(DialogCaption(SRes(@SCmdRefactorRenameUnit)), SRes(@SPromptUnitName), NewName) then
+        if Trim(NewName) <> ChangeFileExt(ExtractFileName(UnitFile), '') then
+          Refactoring.Settle(Refactoring.RenameUnit(UnitFile, Trim(NewName)) <> '', '');
     end);
 
   Router.Route('refactor.introduceVariable', procedure
   begin
     var Name := 'Value';
     if Assigned(ActiveEditor) and ActiveEditor.SelectionAvailable and
-      SCInputQuery(PlainCaption(SRes(@SCmdRefactorIntroduceVariable)), SRes(@SPromptVariableName), Name) then
-      Refactoring.IntroduceVariable(ActiveEditor, Trim(Name));
+      SCInputQuery(DialogCaption(SRes(@SCmdRefactorIntroduceVariable)), SRes(@SPromptVariableName), Name) then
+      Refactoring.Settle(Refactoring.GoodName(Trim(Name)) and Refactoring.IntroduceVariable(ActiveEditor, Trim(Name)), '');
   end);
 
-  Router.Route('refactor.inlineVariable', procedure begin Refactoring.InlineVariable(ActiveEditor); end);
+  Router.Route('refactor.inlineVariable', procedure begin Refactoring.Settle(Refactoring.InlineVariable(ActiveEditor), ''); end);
 
   Router.Route('refactor.extractInterface', procedure
   begin
     var Name := 'IExtracted';
-    if Assigned(ActiveEditor) and SCInputQuery(PlainCaption(SRes(@SCmdRefactorExtractInterface)), SRes(@SPromptInterfaceName), Name) then
-      Refactoring.ExtractInterface(ActiveEditor, Trim(Name));
+    if Assigned(ActiveEditor) and SCInputQuery(DialogCaption(SRes(@SCmdRefactorExtractInterface)), SRes(@SPromptInterfaceName), Name) then
+      Refactoring.Settle(Refactoring.GoodName(Trim(Name)) and Refactoring.ExtractInterface(ActiveEditor, Trim(Name)), '');
   end);
 
   Router.Route('refactor.changeParams', procedure begin Refactoring.ChangeParamsCommand; end);
@@ -4714,8 +4808,7 @@ begin
   Router.Route('view.classExplorer', procedure
   begin
     RefreshClassExplorer;
-    if Assigned(HostOfPanel('classes')) then
-      HostOfPanel('classes').Docking.ShowPanel('classes');
+    ViewPanel('classes');
   end);
 
   Router.Route('view.toolbars.standard', procedure begin ToggleHiddenTool('bar:standard'); end);
@@ -4724,6 +4817,7 @@ begin
       Options.ToolCaptions := not Options.ToolCaptions;
       Settings.SaveOptions;
       BuildToolBar;
+      CheckViewItems;
     end);
   Router.Route('view.toolbars.view', procedure begin ToggleHiddenTool('bar:view'); end);
   Router.Route('view.toolbars.debug', procedure begin ToggleHiddenTool('bar:debug'); end);
@@ -4731,21 +4825,21 @@ begin
   { Delphi's Desktop bar: the layouts (default, debug) and saving one }
   Router.Route('view.toolbars.desktop', procedure begin ToggleHiddenTool('bar:desktop'); end);
   Router.Route('view.toolbars.customize', procedure begin CustomizeToolBar; end);
-  Router.Route('view.projects', procedure begin ShowDockPanel('project'); end);
+  Router.Route('view.projects', procedure begin ViewPanel('project'); end);
   Router.Route('view.zenMode', procedure begin Desktops.ToggleZen; end);
-  Router.Route('view.fileExplorer', procedure begin RefreshFileExplorer; ShowDockPanel('files'); end);
-  Router.Route('view.codeMetrics', procedure begin CodeInsight.RefreshMetrics; ShowBottomPanel('metrics'); end);
-  Router.Route('view.unitDependencies', procedure begin ProjectArea.RefreshDependencies; ShowDockPanel('dependencies'); end);
-  Router.Route('view.objectInspector', procedure begin ShowDockPanel('inspector'); end);
-  Router.Route('view.structure', procedure begin ShowDockPanel('structure'); end);
-  Router.Route('view.toolPalette', procedure begin ShowDockPanel('palette'); end);
-  Router.Route('view.debug.eventLog', procedure begin ShowBottomPanel('events'); end);
-  Router.Route('view.debug.programLog', procedure begin ShowBottomPanel('programLog'); end);
-  Router.Route('view.debug.threads', procedure begin ShowBottomPanel('threads'); end);
-  Router.Route('view.debug.modules', procedure begin ShowBottomPanel('modules'); end);
-  Router.Route('view.debug.memoryLeaks', procedure begin ShowBottomPanel('leaks'); end);
-  Router.Route('view.gitHistory', procedure begin Git.RefreshGitHistory; ShowBottomPanel('gitHistory'); end);
-  Router.Route('view.toDoList', procedure begin RefreshToDo; ShowBottomPanel('todo'); end);
+  Router.Route('view.fileExplorer', procedure begin RefreshFileExplorer; ViewPanel('files'); end);
+  Router.Route('view.codeMetrics', procedure begin CodeInsight.RefreshMetrics; ViewPanel('metrics'); end);
+  Router.Route('view.unitDependencies', procedure begin ProjectArea.RefreshDependencies; ViewPanel('dependencies'); end);
+  Router.Route('view.objectInspector', procedure begin ViewPanel('inspector'); end);
+  Router.Route('view.structure', procedure begin ViewPanel('structure'); end);
+  Router.Route('view.toolPalette', procedure begin ViewPanel('palette'); end);
+  Router.Route('view.debug.eventLog', procedure begin ViewPanel('events'); end);
+  Router.Route('view.debug.programLog', procedure begin ViewPanel('programLog'); end);
+  Router.Route('view.debug.threads', procedure begin ViewPanel('threads'); end);
+  Router.Route('view.debug.modules', procedure begin ViewPanel('modules'); end);
+  Router.Route('view.debug.memoryLeaks', procedure begin ViewPanel('leaks'); end);
+  Router.Route('view.gitHistory', procedure begin Git.RefreshGitHistory; ViewPanel('gitHistory'); end);
+  Router.Route('view.toDoList', procedure begin RefreshToDo; ViewPanel('todo'); end);
   Router.Route('view.desktops.default', procedure
     begin
       Desktops.ApplyDesktop(Desktops.DefaultDesktop);
@@ -4755,24 +4849,26 @@ begin
   Router.Route('view.desktops.inspector', procedure
     begin
       Desktops.ApplyDesktop(Desktops.InspectorDesktop);
-      Desktops.SetCurrent('');
-      TitleDesktop.Caption := PlainCaption(SRes(@SCmdViewDesktopsInspector));
+      Desktops.SetBuiltIn('view.desktops.inspector');
     end);
   Router.Route('view.desktops.debug', procedure
   begin
-    { the debug desktop (Set Debug Desktop's, else the one named Debug), else the debugger's panels shown }
+    { the debug desktop (Set Debug Desktop's, else the one named Debug), else the default layout, the
+      debugger's panels in front }
     if not Desktops.LoadDesktop(if Options.DebugDesktop <> '' then Options.DebugDesktop else 'Debug') then
     begin
+      Desktops.ApplyDesktop(Desktops.DefaultDesktop);
       ShowBottomPanel('watches');
       ShowBottomPanel('locals');
       ShowBottomPanel('callstack');
+      Desktops.SetBuiltIn('view.desktops.debug');
     end;
   end);
 
   Router.Route('view.desktops.save', procedure
   begin
     var Name := 'Debug';
-    if SCInputQuery(PlainCaption(SRes(@SCmdViewDesktopsSave)), SRes(@SPromptDesktopName), Name) then
+    if SCInputQuery(DialogCaption(SRes(@SCmdViewDesktopsSave)), SRes(@SPromptDesktopName), Name) then
     begin
       Desktops.SaveDesktop(Name);
       BuildMenu;
@@ -4784,22 +4880,22 @@ begin
   Router.Route('refactor.extractSuperclass', procedure
   begin
     var Name := 'TBase';
-    if Assigned(ActiveEditor) and SCInputQuery(PlainCaption(SRes(@SCmdRefactorExtractSuperclass)), SRes(@SPromptClassName), Name) then
-      Refactoring.ExtractSuperclass(ActiveEditor, Trim(Name));
+    if Assigned(ActiveEditor) and SCInputQuery(DialogCaption(SRes(@SCmdRefactorExtractSuperclass)), SRes(@SPromptClassName), Name) then
+      Refactoring.Settle(Refactoring.GoodName(Trim(Name)) and Refactoring.ExtractSuperclass(ActiveEditor, Trim(Name)), '');
   end);
 
-  Router.Route('refactor.pullMembersUp', procedure begin Refactoring.MoveMember(ActiveEditor, True); end);
-  Router.Route('refactor.pushMembersDown', procedure begin Refactoring.MoveMember(ActiveEditor, False); end);
+  Router.Route('refactor.pullMembersUp', procedure begin Refactoring.Settle(Refactoring.MoveMember(ActiveEditor, True), ''); end);
+  Router.Route('refactor.pushMembersDown', procedure begin Refactoring.Settle(Refactoring.MoveMember(ActiveEditor, False), ''); end);
 
   Router.Route('refactor.introduceField', procedure
   begin
     var Name := 'FValue';
     if Assigned(ActiveEditor) and ActiveEditor.SelectionAvailable and
-      SCInputQuery(PlainCaption(SRes(@SCmdRefactorIntroduceField)), SRes(@SPromptVariableName), Name) then
-      Refactoring.IntroduceField(ActiveEditor, Trim(Name));
+      SCInputQuery(DialogCaption(SRes(@SCmdRefactorIntroduceField)), SRes(@SPromptVariableName), Name) then
+      Refactoring.Settle(Refactoring.GoodName(Trim(Name)) and Refactoring.IntroduceField(ActiveEditor, Trim(Name)), '');
   end);
 
-  Router.Route('refactor.safeDelete', procedure begin Refactoring.SafeDelete(ActiveEditor); end);
+  Router.Route('refactor.safeDelete', procedure begin Refactoring.Settle(Refactoring.SafeDelete(ActiveEditor), ''); end);
   Router.Route('edit.flipChildren.all', procedure begin if Assigned(FormDesigner.ActiveDesign) then FormDesigner.ActiveDesign.Designer.FlipChildren(True); end);
   Router.Route('edit.flipChildren.selected', procedure begin if Assigned(FormDesigner.ActiveDesign) then FormDesigner.ActiveDesign.Designer.FlipChildren(False); end);
   Router.Route('edit.lockControls', procedure begin if Assigned(FormDesigner.ActiveDesign) then FormDesigner.ActiveDesign.Designer.Locked := not FormDesigner.ActiveDesign.Designer.Locked; end);
@@ -4911,7 +5007,7 @@ begin
       if not FileExists(FormFile) then
         Exit;
       var Title := ChangeFileExt(ExtractFileName(FormFile), '');
-      if SCInputQuery(PlainCaption(SRes(@SCmdProjectAddToRepository)), SRes(@SPromptRepositoryTitle), Title) then
+      if SCInputQuery(DialogCaption(SRes(@SCmdProjectAddToRepository)), SRes(@SPromptRepositoryTitle), Title) then
         AddToRepository(FormFile, Title);
     end);
 
@@ -4922,10 +5018,10 @@ begin
 
   Router.Route('component.createTemplate', procedure begin ComponentWizards.CreateTemplate; end);
 
-  Router.Route('view.debug.callStack', procedure begin ShowBottomPanel('callstack'); end);
-  Router.Route('view.debug.localVariables', procedure begin ShowBottomPanel('locals'); end);
-  Router.Route('view.debug.watches', procedure begin ShowBottomPanel('watches'); end);
-  Router.Route('view.debug.breakpoints', procedure begin ShowBottomPanel('breakpoints'); end);
+  Router.Route('view.debug.callStack', procedure begin ViewPanel('callstack'); end);
+  Router.Route('view.debug.localVariables', procedure begin ViewPanel('locals'); end);
+  Router.Route('view.debug.watches', procedure begin ViewPanel('watches'); end);
+  Router.Route('view.debug.breakpoints', procedure begin ViewPanel('breakpoints'); end);
   Router.Route('run.toCursor', procedure begin RunToCursor; end);
 
   Router.Route('run.untilReturn', procedure
@@ -4957,7 +5053,7 @@ begin
   Router.Route('run.addWatch', procedure
   begin
     var Expression := ExpressionAtCaret;
-    if SCInputQuery(PlainCaption(SRes(@SCmdRunAddWatch)), SRes(@SPromptExpression), Expression) then
+    if SCInputQuery(DialogCaption(SRes(@SCmdRunAddWatch)), SRes(@SPromptExpression), Expression) then
       Debugging.AddWatch(Expression);
   end);
 
@@ -4965,7 +5061,7 @@ begin
   begin
     { Delphi's Inspect: the expression at the caret asked, then the Debug Inspector on it }
     var Expression := ExpressionAtCaret;
-    if SCInputQuery(PlainCaption(SRes(@SCmdRunInspect)), SRes(@SPromptExpression), Expression) then
+    if SCInputQuery(DialogCaption(SRes(@SCmdRunInspect)), SRes(@SPromptExpression), Expression) then
       Debugging.ShowInspector(Expression);
   end);
 
@@ -4973,7 +5069,7 @@ begin
   begin
     { Delphi's Evaluate: the answer in the messages }
     var Expression := ExpressionAtCaret;
-    if SCInputQuery(PlainCaption(SRes(@SCmdRunEvaluate)), SRes(@SPromptExpression), Expression) and Debugging.DebugPaused then
+    if SCInputQuery(DialogCaption(SRes(@SCmdRunEvaluate)), SRes(@SPromptExpression), Expression) and Debugging.DebugPaused then
     begin
       var Assignment := Pos(':=', Expression);
       if Assignment > 0 then
@@ -4984,17 +5080,17 @@ begin
     end;
   end);
 
-  Router.Route('view.bookmarks', procedure begin ShowBookmarks; end);
+  Router.Route('view.bookmarks', procedure begin ShowBookmarks; ViewPanel('bookmarks'); end);
   Router.Route('view.macroLibrary', procedure
     begin
       MacroLibrary.Refresh;
-      ShowBottomPanel('macros');
+      ViewPanel('macros');
     end);
-  Router.Route('view.findResults', procedure begin ShowBottomPanel('search'); end);
+  Router.Route('view.findResults', procedure begin ViewPanel('search'); end);
 
   { Delphi's Messages: the build's messages when there are some, else the output }
-  Router.Route('view.messages', procedure begin if Length(FDiagnostics) > 0 then ShowBottomPanel('errors') else ShowBottomPanel('output'); end);
-  Router.Route('view.terminal', procedure begin ShowTerminal; end);
+  Router.Route('view.messages', procedure begin if Length(FDiagnostics) > 0 then ViewPanel('errors') else ViewPanel('output'); end);
+  Router.Route('view.terminal', procedure begin ShowTerminal; ViewPanel('terminal'); end);
   Router.Route('view.zoomIn', procedure begin ZoomActive(1); end);
   Router.Route('view.zoomOut', procedure begin ZoomActive(-1); end);
   Router.Route('view.zoomReset', procedure begin ZoomActive(0); end);
@@ -5118,21 +5214,28 @@ function TIdeShell.ActionFor(const AId: string): TCommandAction;
 begin
   Result := Router.ActionFor(AId);
 
-  { a refactoring that changes the editor's text: its preview first (not rename - it has its own -, nor the ones
-    that touch files or only switch a mode) }
-  if Assigned(Result) and AId.StartsWith('refactor.') and not ((AId = 'refactor.rename') or (AId = 'refactor.renameUnit') or
-    (AId = 'refactor.syncEdit') or (AId = 'refactor.move') or (AId = 'refactor.useUnit')) then
-  begin
-    var Inner := Result;
-    Result := procedure
-      begin
-        var Editor := ActiveEditor;
-        var Before := if Assigned(Editor) then Editor.Text else '';
-        Inner();
-        if Assigned(Editor) and (Editor = ActiveEditor) and (Editor.Text <> Before) then
-          Refactoring.ConfirmRefactoring(Editor, Before);
-      end;
-  end;
+  { a refactoring: what it needs is looked at first; one that changes the editor's text shows its preview (not rename -
+    it has its own -, nor the ones that touch files or only switch a mode) }
+  if not Assigned(Result) or not AId.StartsWith('refactor.') then
+    Exit;
+  var Previewed := not ((AId = 'refactor.rename') or (AId = 'refactor.renameUnit') or (AId = 'refactor.syncEdit') or
+    (AId = 'refactor.move') or (AId = 'refactor.useUnit'));
+  var Inner := Result;
+  Result := procedure
+    begin
+      { its title in the language of now }
+      var Title := AId;
+      for var Entry in MenuEntries do
+        if Entry.Id = AId then
+          Title := DialogCaption(SRes(Entry.Title));
+      if not Refactoring.CanStart(AId, Title) then
+        Exit;
+      var Editor := ActiveEditor;
+      var Before := if Assigned(Editor) then Editor.Text else '';
+      Inner();
+      if Previewed and Assigned(Editor) and (Editor = ActiveEditor) and (Editor.Text <> Before) then
+        Refactoring.ConfirmRefactoring(Editor, Before);
+    end;
 end;
 
 function TIdeShell.ChangedLines(const ABefore, AAfter: string): TArray<string>;
@@ -5140,20 +5243,19 @@ begin
   Result := nil;
   var Old := ABefore.Replace(#13#10, #10).Split([#10]);
   var New := AAfter.Replace(#13#10, #10).Split([#10]);
-  var Head := 0;
-  while (Head < Length(Old)) and (Head < Length(New)) and (Old[Head] = New[Head]) do
-    Inc(Head);
-  var OldTail := High(Old);
-  var NewTail := High(New);
-  while (OldTail >= Head) and (NewTail >= Head) and (Old[OldTail] = New[NewTail]) do
-  begin
-    Dec(OldTail);
-    Dec(NewTail);
-  end;
-  for var Index := Head to OldTail do
-    Result := Result + [Format('%5d - %s', [Index + 1, Old[Index]])];
-  for var Index := Head to NewTail do
-    Result := Result + [Format('%5d + %s', [Index + 1, New[Index]])];
+  { each place that differs: its lines that go, then the ones that come }
+  var Coming: TArray<string> := nil;
+  for var Edit in MyersDiff(Old, New) do
+    case Edit.Kind of
+      sekDelete: Result := Result + [Format('%5d - %s', [Edit.AIndex + 1, Old[Edit.AIndex]])];
+      sekInsert: Coming := Coming + [Format('%5d + %s', [Edit.BIndex + 1, New[Edit.BIndex]])];
+      sekEqual:
+        begin
+          Result := Result + Coming;
+          Coming := nil;
+        end;
+    end;
+  Result := Result + Coming;
 end;
 
 procedure TIdeShell.ApplicationMessage(var Msg: Win32.UI.WindowsAndMessaging.MSG; var Handled: Boolean);
@@ -5611,11 +5713,50 @@ begin
   end;
 end;
 
+procedure TIdeShell.ShowHost(AHost: TDockHost);
+begin
+  { hidden: Zen mode, or the bottom one with no project open }
+  if AHost.Visible then
+    Exit;
+  AHost.Visible := True;
+  if AHost = BottomDock then
+    BottomDock.Top := EditorArea.ClientHeight;
+end;
+
+{ the focus to AControl, else to its first child that takes it }
+function FocusInside(AControl: TControl): Boolean;
+begin
+  Result := False;
+  if not (AControl is TWinControl) or not AControl.Visible then
+    Exit;
+  var Host := TWinControl(AControl);
+  if Host.TabStop and Host.CanFocus then
+  begin
+    Host.SetFocus;
+    Exit(True);
+  end;
+  for var Index := 0 to Host.ControlCount - 1 do
+    if FocusInside(Host.Controls[Index]) then
+      Exit(True);
+end;
+
+procedure TIdeShell.ViewPanel(const AId: string);
+begin
+  ShowDockPanel(AId);
+  var Host := HostOfPanel(AId);
+  { the inspector: its rows, not the object list over them }
+  if AId = 'inspector' then
+    FocusInside(Inspector)
+  else if Assigned(Host) then
+    FocusInside(Host.Docking.FindPanel(AId).Content);
+end;
+
 procedure TIdeShell.ShowDockPanel(const AId: string);
 begin
   var Host := HostOfPanel(AId);
   if Assigned(Host) then
   begin
+    ShowHost(Host);
     Host.Docking.SetCollapsed(AId, False);
     Host.Docking.ShowPanel(AId);
   end;
@@ -5925,7 +6066,7 @@ begin
   if Folder = '' then
     Exit;
   var Name := '';
-  if not SCInputQuery(PlainCaption(SRes(if AFolder then @SFilesNewFolder else @SFilesNewFile)), SRes(@SPromptFileName), Name) or
+  if not SCInputQuery(DialogCaption(SRes(if AFolder then @SFilesNewFolder else @SFilesNewFile)), SRes(@SPromptFileName), Name) or
     (Trim(Name) = '') then
     Exit;
   var Target := TPath.Combine(Folder, Trim(Name));
@@ -5950,13 +6091,13 @@ begin
   if SameText(ExtractFileExt(Path), '.pas') then
   begin
     var NewUnit := ChangeFileExt(ExtractFileName(Path), '');
-    if SCInputQuery(PlainCaption(SRes(@SCmdRefactorRenameUnit)), SRes(@SPromptUnitName), NewUnit) and (Trim(NewUnit) <> '') then
+    if SCInputQuery(DialogCaption(SRes(@SCmdRefactorRenameUnit)), SRes(@SPromptUnitName), NewUnit) and (Trim(NewUnit) <> '') then
       Refactoring.RenameUnit(Path, Trim(NewUnit));
     RefreshFileExplorer;
     Exit;
   end;
   var NewName := ExtractFileName(ExcludeTrailingPathDelimiter(Path));
-  if not SCInputQuery(PlainCaption(SRes(@SFilesRename)), SRes(@SPromptFileName), NewName) or (Trim(NewName) = '') then
+  if not SCInputQuery(DialogCaption(SRes(@SFilesRename)), SRes(@SPromptFileName), NewName) or (Trim(NewName) = '') then
     Exit;
   var Target := TPath.Combine(ExtractFileDir(ExcludeTrailingPathDelimiter(Path)), Trim(NewName));
   if FileExists(Target) or DirectoryExists(Target) then
@@ -6582,12 +6723,12 @@ end;
 
 procedure TIdeShell.ShowBottomPanel(const AId: string);
 begin
-  if not BottomDock.Visible then
-  begin
-    BottomDock.Visible := True;
-    BottomDock.Top := EditorArea.ClientHeight;
-  end;
-  BottomDock.Docking.ShowPanel(AId);
+  { the dock it is in now: the user may have moved it }
+  var Host := HostOfPanel(AId);
+  if Host = nil then
+    Exit;
+  ShowHost(Host);
+  Host.Docking.ShowPanel(AId);
 end;
 
 { the splash says the next step and is painted before the step runs }
@@ -6753,6 +6894,8 @@ procedure TIdeShell.FillProjectTree;
     var Root := IncludeTrailingPathDelimiter(ExpandFileName(AFolder));
     for var Document in Documents do
     begin
+      if IsListed(ExpandFileName(Document), Excluded) then
+        Continue;
       var Parent := DocNode;
       var Relative := Document;
       if SameText(Copy(Document, 1, Length(Root)), Root) then
@@ -6825,6 +6968,7 @@ begin
       Exit;
     var Root := TTreeNode(Tree.RootNodes.Add);
     Root.Text := ProjectNameOf(FFolder);
+    Root.Hint := FFolder;
     Root.IconName := ProjectIconOf(FFolder);
     AddProjectSettings(Root, FFolder);
     AddSources(Root, FFolder);
@@ -6860,6 +7004,36 @@ begin
     Exit(DocFolders[Node.Tag - ProjectNodeDocFolder]);
   if SameText(ExtractFileExt(Node.Hint), '.md') and FileExists(Node.Hint) then
     Exit(ExtractFileDir(Node.Hint));
+end;
+
+function TIdeShell.AnyModified: Boolean;
+begin
+  for var Index := 0 to Tabs.PageCount - 1 do
+    if (Tabs.Pages[Index].ControlCount > 0) and (Tabs.Pages[Index].Controls[0] is TCodeEditor) and
+      TCodeEditor(Tabs.Pages[Index].Controls[0]).Modified then
+      Exit(True);
+  for var Open in FormDesigner.Designs do
+    if Open.Modified then
+      Exit(True);
+  Result := ApiClient.Modified;
+end;
+
+function TIdeShell.CanActivateNode(ANode: TTreeNode): Boolean;
+begin
+  if ANode = nil then
+    Exit(False);
+  { the active configuration is the bold one }
+  if ANode.Tag = ProjectNodeConfiguration then
+    Exit(not ANode.Bold);
+  Result := (ProjectArea.GroupFile <> '') and DirectoryExists(ANode.Hint) and
+    not SameText(ExcludeTrailingPathDelimiter(ANode.Hint), ExcludeTrailingPathDelimiter(FFolder));
+end;
+
+function TIdeShell.CanRemoveNode(ANode: TTreeNode): Boolean;
+begin
+  if ANode = nil then
+    Exit(FFolder <> '');
+  Result := DirectoryExists(ANode.Hint) or ProjectArea.CanRemoveFile(ANode.Hint);
 end;
 
 function TIdeShell.SelectedProjectFolder: string;
@@ -7499,7 +7673,7 @@ begin
   begin
     var Item := Items[Index];
     if not (Item is TCustomLabel) and not (Item is TCustomCheckBox) and not (Item is TButton) and not (Item is TRadioGroup) and
-      not IsField(Item) and not (Item is TDivider) then
+      not IsField(Item) and not (Item is TDivider) and not (Item is TOptionColumns) then
     begin
       Grown := Item;
       GrownAt := Index;
@@ -7601,6 +7775,40 @@ begin
     Inc(Bottom, Extra);
   end;
   Result := Bottom;
+end;
+
+constructor TOptionColumns.Create(AOwner: TComponent);
+begin
+  inherited Create(AOwner);
+  Caption := '';
+end;
+
+function TOptionColumns.Add(const ACaption: string; AChecked: Boolean): TCheckBox;
+begin
+  Result := TCheckBox.Create(Owner);
+  Result.Parent := Self;
+  Result.Caption := ACaption;
+  Result.Checked := AChecked;
+  Arrange;
+end;
+
+procedure TOptionColumns.Resize;
+begin
+  inherited;
+  Arrange;
+end;
+
+procedure TOptionColumns.Arrange;
+const
+  CheckStep = 28;
+begin
+  var Rows := (ControlCount + 1) div 2;
+  var Half := ClientWidth div 2;
+  for var I := 0 to ControlCount - 1 do
+    Controls[I].SetBounds((I div Rows) * Half, (I mod Rows) * CheckStep, Half - 8, 24);
+  var Wanted := Max(Rows * CheckStep - 4, 0);
+  if Height <> Wanted then
+    Height := Wanted;
 end;
 
 function SideBody(ADialog: Vcl.WinForms.TWinForm; ATreeWidth: Integer; out ATree: TTreeView): TPanel;
@@ -8108,9 +8316,32 @@ end;
 procedure TIdeShell.CheckViewItems;
 begin
   var Ids: TArray<string> := ['view.wordWrap', 'view.minimap', 'view.minimapLarge', 'view.stickyScroll',
-    'view.parameterNames', 'view.codeLens'];
+    'view.parameterNames', 'view.codeLens', 'view.zenMode', 'view.toolbars.captions'];
   var States: TArray<Boolean> := [EditorsWordWrap, EditorsMinimap, EditorsMinimapLarge, EditorsStickyScroll,
-    Assigned(CodeInsight) and CodeInsight.EditorsParameterNames, Assigned(CodeInsight) and CodeInsight.EditorsCodeLens];
+    Assigned(CodeInsight) and CodeInsight.EditorsParameterNames, Assigned(CodeInsight) and CodeInsight.EditorsCodeLens,
+    Assigned(Desktops) and Desktops.ZenOn, Options.ToolCaptions];
+  { the tool bars shown }
+  for var Bar in ['standard', 'view', 'debug', 'desktop'] do
+  begin
+    Ids := Ids + ['view.toolbars.' + Bar];
+    States := States + [Pos(',bar:' + Bar + ',', ',' + LowerCase(Options.HiddenTools) + ',') = 0];
+  end;
+  { the layout in use }
+  if Assigned(Desktops) then
+    for var Layout in ['default', 'debug', 'inspector'] do
+    begin
+      Ids := Ids + ['view.desktops.' + Layout];
+      States := States + [(Desktops.Current = '') and (Desktops.BuiltIn = 'view.desktops.' + Layout)];
+    end;
+  if Assigned(Desktops) then
+  begin
+    var Saved := Desktops.SavedDesktops;
+    for var Index := 0 to Min(High(Saved), 19) do
+    begin
+      Ids := Ids + ['view.desktops.item.' + IntToStr(Index + 1)];
+      States := States + [SameText(Saved[Index], Desktops.Current)];
+    end;
+  end;
   for var Index := 0 to High(Ids) do
     if Assigned(FindCommand(Ids[Index])) then
       FindCommand(Ids[Index]).Checked := States[Index];
@@ -8147,8 +8378,27 @@ begin
     end;
 end;
 
+function TIdeShell.TabMenuFile: string;
+begin
+  var Index := Tabs.ContextTabIndex;
+  Result := if (Index >= 0) and (Index < Tabs.PageCount) then Tabs.Pages[Index].Hint else '';
+  if not FileExists(Result) then
+    Result := '';
+end;
+
+procedure TIdeShell.CompareTabFile(const ACommand: string);
+begin
+  var FileName := TabMenuFile;
+  if FileName <> '' then
+    ExecuteCommand(ACommand, '{"left":' + JsonValueText(FileName) + '}');
+end;
+
 procedure TIdeShell.TabMenuPopup(Sender: TObject);
 begin
+  TabCompareItem.Caption := FindCommand('file.compare').Caption;
+  TabCompareItem.Enabled := (TabMenuFile <> '') and Assigned(EditorForFile(TabMenuFile));
+  TabCompareWithItem.Caption := FindCommand('file.compareWith').Caption;
+  TabCompareWithItem.Enabled := TabMenuFile <> '';
   TabPagesItem.Items.Clear;
   for var PageIndex := 0 to Tabs.PageCount - 1 do
   begin
@@ -8317,7 +8567,7 @@ begin
   { its buttons' colours too (the variables they use) }
   TitleBar.Style := 'background-color: ' + Back + '; color: ' + Fore + '; --face: ' + Back + '; --text: ' + Fore +
     '; --border: ' + Css(Vcl.Themes.Theme('border'));
-  TitleDesktop.Caption := if Assigned(Desktops) and (Desktops.Current <> '') then Desktops.Current else PlainCaption(SRes(@SCmdViewDesktopsDefault));
+  TitleDesktop.Caption := if Assigned(Desktops) then Desktops.CurrentTitle else PlainCaption(SRes(@SCmdViewDesktopsDefault));
   TitleSearch.Caption := SRes(@STitleSearch) + '   Ctrl+.';
   TitleSearch.Hint := PlainCaption(SRes(@SInsightTitle)) + ' (Ctrl+.)';
   TitleNotices.Hint := SRes(@SNotices);
@@ -8391,7 +8641,7 @@ begin
   end;
   if Length(Desktops.SavedDesktops) > 0 then
     DesktopPopup.AddSeparator;
-  AddCommandItems(DesktopPopup, ['view.desktops.default', 'view.desktops.debug', '-', 'view.desktops.save',
+  AddCommandItems(DesktopPopup, ['view.desktops.default', 'view.desktops.debug', 'view.desktops.inspector', '-', 'view.desktops.save',
     'view.desktops.delete', '-', 'view.desktops.startup', 'view.desktops.setDebug']);
   var At := TitleDesktop.ClientToScreen(Point(0, Round(TitleDesktop.Height)));
   DesktopPopup.Popup(At.X, At.Y);
@@ -10426,7 +10676,7 @@ type
     Shell: TIdeShell;
     PanelId: string;
     Target: TDockHost;
-    Kind: Integer;   { 0 dock to Target, 1 float, 2 auto hide, 3 close }
+    Kind: Integer;   { 0 dock to Target, 1 float, 2 auto hide }
     At: TPoint;
     procedure Click(Sender: TObject);
   end;
@@ -10440,7 +10690,6 @@ begin
     0: Shell.MoveDockPanel(PanelId, Target);
     1: Host.Docking.FloatPanel(PanelId, Rect(At.X, At.Y, At.X + 320, At.Y + 420));
     2: Host.Docking.AutoHide(PanelId);
-    3: Host.Docking.UndockPanel(PanelId);
   end;
 end;
 
@@ -10547,11 +10796,12 @@ begin
 end;
 
 procedure TIdeShell.SetTreePanelMenu(const AId: string; ATree: TTreeView; AOpen: TTreeNodeEvent;
-  const ACommands: TArray<string>);
+  const ACommands: TArray<string>; AFilesOnly: Boolean);
 begin
   var Tree := ATree;
   var Open := AOpen;
   var Commands := ACommands;
+  var FilesOnly := AFilesOnly;
   SetPanelMenu(AId, procedure(APopup: TPopupMenu)
     begin
       var Node := Tree.SelectedNode;
@@ -10560,7 +10810,7 @@ begin
           begin
             if Assigned(Tree.SelectedNode) then
               Open(Tree.SelectedNode);
-          end).Enabled := Assigned(Node);
+          end).Enabled := Assigned(Node) and (not FilesOnly or FileExists(Node.Hint));
       APopup.AddItem(SRes(@SMenuCopyPath), procedure(ASender: TObject)
         begin
           if Assigned(Tree.SelectedNode) then
@@ -10668,7 +10918,7 @@ begin
   { the structure view (Delphi's Object TreeView on a form: the selection is the designer's) - its edit commands too }
   SetTreePanelMenu('structure', Structure, GoToStructureNode, ['refactor.rename', 'editor.findDeclaration',
     'editor.completeClass', '-', 'edit.cut', 'edit.copy', 'edit.paste', 'edit.delete', '-', 'edit.bringToFront',
-    'edit.sendToBack']);
+    'edit.sendToBack'], False);
   { the Object Inspector (d7studio's InspPopup): Arrange > by Category / by Name, Revert to Inherited, Expand,
     Collapse (the selected row), Options }
   SetPanelMenu('inspector', procedure(APopup: TPopupMenu)
@@ -10838,7 +11088,7 @@ begin
             Text := Trim(Copy(Text, 5, MaxInt));
           if Text.StartsWith(':') then
             Text := Trim(Copy(Text, 2, MaxInt));
-          if SCInputQuery(PlainCaption(SRes(@SMenuEditItem)), SRes(@SPromptToDo), Text) and (Trim(Text) <> '') then
+          if SCInputQuery(DialogCaption(SRes(@SMenuEditItem)), SRes(@SPromptToDo), Text) and (Trim(Text) <> '') then
             ChangeToDo(Index, Text);
         end).Enabled := At >= 0;
       APopup.AddItem(SRes(@SMenuDeleteItem), procedure(ASender: TObject)
@@ -10859,7 +11109,7 @@ begin
       APopup.AddItem(SRes(@SEventAddComment), procedure(ASender: TObject)
         begin
           var Comment := '';
-          if SCInputQuery(PlainCaption(SRes(@SEventAddComment)), SRes(@SPromptEventComment), Comment) then
+          if SCInputQuery(DialogCaption(SRes(@SEventAddComment)), SRes(@SPromptEventComment), Comment) then
             MessageArea.AddEventComment(Comment);
         end);
       APopup.AddSeparator;
@@ -10974,7 +11224,7 @@ begin
       APopup.AddItem(SRes(@SWatchMoveToGroup), procedure(ASender: TObject)
         begin
           var Group := Debugging.WatchGroups.Values[Chosen];
-          if SCInputQuery(PlainCaption(SRes(@SWatchMoveToGroup)), SRes(@SPromptWatchGroup), Group) then
+          if SCInputQuery(DialogCaption(SRes(@SWatchMoveToGroup)), SRes(@SPromptWatchGroup), Group) then
             Debugging.MoveWatchToGroup(Chosen, if SameText(Trim(Group), SRes(@SWatchGroupDefault)) then '' else Group);
         end).Enabled := Chosen <> '';
       { Break When Changed: a data breakpoint on it (the program paused: its address known) }
@@ -11113,12 +11363,12 @@ begin
   UiApi.AddContextItems(Popup, APanel.PanelId, Chosen);
   if Popup.Items.Count > 0 then
     Popup.AddSeparator;
-  { then the docking items, the same on every panel: Docking > (the other sides, Float), Auto Hide, Close }
+  { then the docking items, the same on every panel: Docking > (the other sides, Float), Auto Hide. No Close:
+    under the panel's own items it reads as closing what they are about (the caption's button closes the panel) }
   var Docking := Popup.AddSubmenu(SRes(@SDocking));
   var Targets: TArray<TDockHost> := [LeftDock, RightDock, BottomDock];
-  var Titles := [SRes(@SDockLeft), SRes(@SDockRight), SRes(@SDockBottom), SRes(@SDockFloat), SRes(@SDockAutoHide),
-    SRes(@SDockClose)];
-  for var Index := 0 to 5 do
+  var Titles := [SRes(@SDockLeft), SRes(@SDockRight), SRes(@SDockBottom), SRes(@SDockFloat), SRes(@SDockAutoHide)];
+  for var Index := 0 to 4 do
   begin
     if (Index < 3) and (Targets[Index] = Host) then
       Continue;
@@ -11135,7 +11385,7 @@ begin
         Docking.AddSeparator;
       Docking.AddItem(Titles[Index], Holder.Click);
     end
-    else if Index = 4 then
+    else
     begin
       { Delphi's Dock Bottom (Full Width), and the tabs' side, before Auto Hide }
       var FullWidth := Docking.AddItem(SRes(@SDockBottomFullWidth), procedure(ASender: TObject)
@@ -11156,11 +11406,6 @@ begin
         Item.RadioItem := True;
         Item.Checked := (Current = Side) or ((Current = '') and (Side = 'top'));
       end;
-      Popup.AddItem(Titles[Index], Holder.Click);
-    end
-    else
-    begin
-      Popup.AddSeparator;
       Popup.AddItem(Titles[Index], Holder.Click);
     end;
   end;
@@ -11852,7 +12097,7 @@ begin
         if Index < 0 then
           Exit;
         var Name := Items[Index];
-        if not SCInputQuery(PlainCaption(SRes(@SFilesRename)), SRes(@SRenameNewName), Name) then
+        if not SCInputQuery(DialogCaption(SRes(@SFilesRename)), SRes(@SRenameNewName), Name) then
           Exit;
         Name := Trim(Name);
         { a folder's name, not one the list has already }
@@ -12925,6 +13170,7 @@ begin
   { Delphi's: a unit's code has nothing to inspect (the editor is the IDE's own control) }
   if FormDesigner.DesignOnPage(Page) = nil then
     Inspector.Component := nil;
+  FillInstances;
   Log(SRes(@SLogOpen, [ExtractFileName(AFileName)]));
 end;
 
@@ -13065,8 +13311,8 @@ begin
     if FormDesigner.LastDesign = Design then
       FormDesigner.LastDesign := nil;
     Design.Free;
-  end
-  ;
+    FillInstances;
+  end;
   if Assigned(Editor) and (Inspector.Component = Editor) then
     Inspector.Component := nil;
   if Page = StartPage.WelcomeTab then
@@ -13439,6 +13685,8 @@ begin
   FormDesigner.OpenDesign(Folder + UnitName + '.form');
 end;
 
+function MemberType(AMember: TOutlineNode): string; forward;
+
 function TIdeShell.TypeNameIn(const AContext: TCodeContext; const AName: string; ALine: Integer): string;
 begin
   Result := '';
@@ -13450,48 +13698,51 @@ begin
     if Assigned(Outline.FindType(AName)) then
       Exit(AName);
   var Current := Known[0];
-  { a parameter of the routine around the line, or an inline var before the line in it }
+  { a parameter or local of the routine around the line, declared before it (the nearest); a program's main block has
+    its own }
   var Around: TOutlineNode := nil;
+  var MainFrom := 1;
   for var Index := 0 to Current.Root.Count - 1 do
   begin
     var Node := Current.Root[Index];
-    if (Node.Kind = okRoutine) and (Node.Line <= ALine) and (Node.EndLine >= ALine) then
+    if Node.Kind <> okRoutine then
+      Continue;
+    if (Node.Line <= ALine) and (Node.EndLine >= ALine) then
       Around := Node;
+    MainFrom := Max(MainFrom, Node.EndLine + 1);
   end;
+  var Locals: TArray<TLocalDeclaration> := nil;
   if Assigned(Around) then
+    Locals := RoutineLocals(AContext.Lines, Around.Line, Around.EndLine)
+  else if (Current.UnitKind <> 'unit') and (ALine >= MainFrom) then
   begin
-    { (const AName: T; B, C: U) }
-    for var Part in Around.Detail.Replace('(', ';').Replace(')', ';').Split([';']) do
-    begin
-      var Colon := Pos(':', Part);
-      if Colon = 0 then
-        Continue;
-      for var Name in Copy(Part, 1, Colon - 1).Split([',', ' ']) do
-        if SameText(Trim(Name), AName) then
-          Exit(Trim(Copy(Part, Colon + 1, MaxInt).Split(['='])[0]));
-    end;
-    { var AName: T / var AName := T.Create / var AName := T(...) in the lines of the routine before ALine }
-    for var LineIndex := Around.Line to Min(ALine, Length(AContext.Lines)) - 1 do
-    begin
-      var Code := Trim(AContext.Lines[LineIndex]);
-      if not SameText(Copy(Code, 1, 4), 'var ') then
-        Continue;
-      var Rest := Trim(Copy(Code, 5, MaxInt));
-      if not SameText(Copy(Rest, 1, Length(AName)), AName) then
-        Continue;
-      Rest := Trim(Copy(Rest, Length(AName) + 1, MaxInt));
-      if Rest.StartsWith(':=') then
-      begin
-        { := T.Create(...) / := T(...) }
-        var Value := Trim(Copy(Rest, 3, MaxInt));
-        var Stop := 1;
-        while (Stop <= Length(Value)) and CharInSet(Value[Stop], ['A'..'Z', 'a'..'z', '0'..'9', '_']) do
-          Inc(Stop);
-        Exit(Copy(Value, 1, Stop - 1));
-      end;
-      if Rest.StartsWith(':') then
-        Exit(Trim(Copy(Rest, 2, MaxInt).Split([';', '='])[0]));
-    end;
+    { no heading to read: an empty one before it }
+    Locals := RoutineLocals([';'] + Copy(AContext.Lines, MainFrom - 1, MaxInt), 1, MaxInt - 1);
+    for var Index := 0 to High(Locals) do
+      Locals[Index].Line := Locals[Index].Line + MainFrom - 2;
+  end;
+  for var Index := High(Locals) downto 0 do
+  begin
+    var Local := Locals[Index];
+    if (Local.Line > ALine) or not SameText(Local.Name, AName) then
+      Continue;
+    if Local.TypeText <> '' then
+      Exit(Local.TypeText);
+    var Rest := Trim(Copy(AContext.Lines[Local.Line - 1], Local.Column + Length(Local.Name), MaxInt));
+    { its own declaration's line: nothing before it tells more }
+    if not Rest.StartsWith(':=') then
+      Exit;
+    { the value's: a chain's (the lines before this one), a literal's; := T.Create(...) / := T(...) of a type not known }
+    var Value := Trim(Copy(Rest, 3, MaxInt)).TrimRight([';', ' ']);
+    Result := ValueTypeIn(AContext, Value, Local.Line - 1);
+    if Result <> '' then
+      Exit;
+    var Stop := 1;
+    while (Stop <= Length(Value)) and CharInSet(Value[Stop], ['A'..'Z', 'a'..'z', '0'..'9', '_']) do
+      Inc(Stop);
+    if (Stop <= Length(Value)) and CharInSet(Value[Stop], ['(', '.', '<']) and CharInSet(Value[1], ['T', 't']) then
+      Result := Copy(Value, 1, Stop - 1);
+    Exit;
   end;
   { a unit variable or constant, a field or property of a type of the unit (Self's members) }
   for var Outline in Known do
@@ -13501,6 +13752,9 @@ begin
       var Node := Outline.Root[Index];
       if (Node.Kind in [okVar, okConst]) and SameText(Node.Name, AName) and (Node.Detail <> '') then
         Exit(Node.Detail);
+      { a function: its result }
+      if (Node.Kind = okRoutine) and SameText(Node.Name, AName) and ((Outline = Current) or not Node.InImplementation) then
+        Exit(MemberType(Node));
     end;
     if Outline <> Current then
       Continue;
@@ -13544,7 +13798,7 @@ begin
     Exit;
   if AMember.Kind in [okField, okProperty, okConst] then
     Exit(Trim(AMember.Detail));
-  if AMember.Kind = okMethod then
+  if AMember.Kind in [okMethod, okRoutine] then
   begin
     var Detail := AMember.Detail;
     var Close := Detail.LastIndexOf(')');
@@ -13770,7 +14024,7 @@ begin
   end;
 end;
 
-function TIdeShell.AddUsesUnit(AEditor: TCodeEditor; const AUnit: string): Boolean;
+function TIdeShell.AddUsesUnit(AEditor: TCodeEditor; const AUnit: string; AAtCaret: Boolean): Boolean;
 begin
   Result := False;
   var Outline := ParseOutline(AEditor.Text);
@@ -13785,6 +14039,19 @@ begin
         if (Clause = nil) or Outline.Root[Index].InImplementation then
           Clause := Outline.Root[Index];
     var Caret := AEditor.TextPosition;
+    var InInterface := False;
+    if AAtCaret and (Outline.UnitKind = 'unit') then
+    begin
+      var ImplementationLine := MaxInt;
+      for var Index := 0 to AEditor.Lines.Count - 1 do
+        if SameText(Trim(AEditor.Lines[Index]), 'implementation') then
+          ImplementationLine := Min(ImplementationLine, Index);
+      InInterface := Caret.Line < ImplementationLine;
+      Clause := nil;
+      for var Index := 0 to Outline.Root.Count - 1 do
+        if (Outline.Root[Index].Kind = okUses) and (Outline.Root[Index].InImplementation <> InInterface) then
+          Clause := Outline.Root[Index];
+    end;
     if Assigned(Clause) and (Clause.Count > 0) then
     begin
       { after the clause's last unit (its name's end), before the ; }
@@ -13798,8 +14065,12 @@ begin
         if InAt > 0 then
           After := InAt + Length(Last.Detail);
       end;
-      { on a line of its own, indented as the last one }
-      InsertText(AEditor, GetPosition(After, Last.Line - 1), ',' + sLineBreak + StringOfChar(' ', Max(Last.Column - 1, 2)) + AUnit);
+      { as the clause is laid out: beside the last one when that has others on its line (and it fits), else on a line
+        of its own, indented as that line }
+      var Beside := (Trim(Copy(LineText, 1, Last.Column - 1)) <> '');
+      var Indent := if Beside then Max(Length(LineText) - Length(TrimLeft(LineText)), 2) else Max(Last.Column - 1, 2);
+      InsertText(AEditor, GetPosition(After, Last.Line - 1), if Beside and (Length(LineText) + Length(AUnit) + 2 <= 120) then ', ' + AUnit
+        else ',' + sLineBreak + StringOfChar(' ', Indent) + AUnit);
       AEditor.TextPosition := Caret;
     end
     else
@@ -13807,7 +14078,7 @@ begin
       { no clause: one after "implementation" (a unit) or after the program's first line }
       var InsertAfter := 0;
       for var Index := 0 to AEditor.Lines.Count - 1 do
-        if SameText(Trim(AEditor.Lines[Index]), 'implementation') then
+        if SameText(Trim(AEditor.Lines[Index]), if InInterface then 'interface' else 'implementation') and (InsertAfter = 0) then
           InsertAfter := Index;
       if (InsertAfter = 0) and (Outline.UnitKind <> 'unit') then
         InsertAfter := Outline.Root.Line - 1;
@@ -13903,29 +14174,48 @@ begin
     var Value := Trim(Copy(Rest, 3, MaxInt)).TrimRight([';', ' ']);
     if Value = '' then
       Continue;
-    if Value.StartsWith('''') or Value.StartsWith('$''') then
-      Exit('string');
-    if SameText(Value, 'True') or SameText(Value, 'False') then
-      Exit('Boolean');
-    var Number: Int64;
-    if TryStrToInt64(Value, Number) then
-      Exit('Integer');
-    var Real: Double;
-    if TryStrToFloat(Value, Real, TFormatSettings.Invariant) then
-      Exit('Double');
-    { T.Create(...) }
-    var Dot := Pos('.', Value);
-    if (Dot > 1) and SameText(Copy(Value, Dot + 1, 6), 'Create') then
-      Exit(Copy(Value, 1, Dot - 1));
-    { a name or a chain: its type }
-    var Chain := Value;
-    var Stop := 1;
-    while (Stop <= Length(Chain)) and CharInSet(Chain[Stop], ['A'..'Z', 'a'..'z', '0'..'9', '_', '.', '(', ')', '[', ']']) do
-      Inc(Stop);
-    Chain := Copy(Chain, 1, Stop - 1);
-    if Chain <> '' then
-      Exit(ChainTypeOf(AEditor, Chain, LineIndex + 1));
+    Exit(ValueTypeIn(ContextOf(AEditor), Value, LineIndex + 1));
   end;
+end;
+
+function TIdeShell.ValueTypeIn(const AContext: TCodeContext; const AValue: string; ALine: Integer): string;
+begin
+  Result := '';
+  { its operators, outside brackets: a comparison, a real division }
+  var Depth := 0;
+  var Divided := False;
+  var Tokens := Tokenize(AValue);
+  for var Token in Tokens do
+    if Token.IsWord('(') or Token.IsWord('[') then
+      Inc(Depth)
+    else if Token.IsWord(')') or Token.IsWord(']') then
+      Dec(Depth)
+    else if Depth = 0 then
+    begin
+      if Token.IsWord('=') or Token.IsWord('<>') or Token.IsWord('<=') or Token.IsWord('>=') or Token.IsWord('in') or Token.IsWord('is') then
+        Exit('Boolean');
+      if Token.IsWord('/') then
+        Divided := True;
+    end;
+  if Divided then
+    Exit('Double');
+
+  if AValue.StartsWith('''') or AValue.StartsWith('$''') then
+    Exit('string');
+  if SameText(AValue, 'True') or SameText(AValue, 'False') then
+    Exit('Boolean');
+  if (Length(Tokens) > 0) and (Tokens[0].Kind = tkNumber) then
+    Exit(if Tokens[0].Text.Contains('.') then 'Double' else 'Integer');
+  { T.Create(...) }
+  var Dot := Pos('.', AValue);
+  if (Dot > 1) and SameText(Copy(AValue, Dot + 1, 6), 'Create') then
+    Exit(Copy(AValue, 1, Dot - 1));
+  { a name or a chain: its type }
+  var Stop := 1;
+  while (Stop <= Length(AValue)) and CharInSet(AValue[Stop], ['A'..'Z', 'a'..'z', '0'..'9', '_', '.', '(', ')', '[', ']']) do
+    Inc(Stop);
+  if Stop > 1 then
+    Result := ChainTypeIn(AContext, Copy(AValue, 1, Stop - 1), ALine);
 end;
 
 function TIdeShell.SurroundWith(AEditor: TCodeEditor; const AKind: string): Boolean;
@@ -14597,33 +14887,12 @@ begin
   Result := False;
   if not FileExists(APackageFile) then
     Exit;
-  var Text := TFile.ReadAllText(APackageFile, TEncoding.UTF8);
+  var Text := PackageEditor.PackageText(APackageFile);
   var UnitName := ChangeFileExt(ExtractFileName(AUnitFile), '');
-  var Entry := UnitName;
-  var Lower := LowerCase(Text);
-  var Contains := Pos('contains', Lower);
-  if Contains > 0 then
-  begin
-    var Close := Pos(';', Text, Contains);
-    if Close = 0 then
+  for var Entry in PackageEntries(Text, PackageContains) do
+    if SameText(PackageEntryName(Entry), UnitName) then
       Exit;
-    for var Part in Copy(Text, Contains + 8, Close - Contains - 8).Split([',']) do
-      if SameText(Trim(Part).Split([' '])[0], UnitName) then
-        Exit;
-    Insert(',' + sLineBreak + '  ' + Entry, Text, Close);
-  end
-  else
-  begin
-    { no contains yet: before the closing end. }
-    var Final := Lower.LastIndexOf('end.');
-    if Final < 0 then
-      Exit;
-    Insert('contains' + sLineBreak + '  ' + Entry + ';' + sLineBreak + sLineBreak, Text, Final + 1);
-  end;
-  var Open := EditorForFile(APackageFile);
-  if Assigned(Open) then
-    Open.Text := Text;
-  TFile.WriteAllText(APackageFile, Text, TEncoding.UTF8);
+  PackageEditor.WritePackage(APackageFile, WithPackageEntry(Text, PackageContains, UnitName));
   { a unit from another folder: that folder on the package project's unit path (.lumiproj "paths" - a package's
     contains takes names only) }
   var PackageDir := ExtractFilePath(ExpandFileName(APackageFile));
@@ -16271,6 +16540,7 @@ begin
     { a menu's title as the window's: without its "..." (the menu's "a window opens") }
     Choice.Dialog.Caption := if ACaption.EndsWith('...') then Copy(ACaption, 1, Length(ACaption) - 3) else ACaption;
     Choice.Dialog.Position := poOwnerFormCenter;
+    Choice.Dialog.BorderIcons := [biSystemMenu];
     Choice.Dialog.SetBounds(0, 0, 360, 420);
     Choice.Dialog.KeyPreview := True;
     Choice.Dialog.OnKeyDown := Choice.DialogKeyDown;
@@ -17097,7 +17367,7 @@ begin
   if Editor = nil then
     Exit;
   var Answer := IntToStr(Editor.TextPosition.Line + 1);
-  if SCInputQuery(PlainCaption(SRes(@SCmdSearchGoToLine)), SRes(@SPromptLineNumber), Answer) then
+  if SCInputQuery(DialogCaption(SRes(@SCmdSearchGoToLine)), SRes(@SPromptLineNumber), Answer) then
   begin
     var LineNumber := StrToIntDef(Trim(Answer), 0);
     if (LineNumber >= 1) and (LineNumber <= Editor.Lines.Count) then

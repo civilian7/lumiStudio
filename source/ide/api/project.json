@@ -203,6 +203,21 @@
         }
       }
     },
+    "project.runtimeDependencies": {
+      "description": "Runtime Dependencies: the dialog (project.runtimeModules is its data)"
+    },
+    "project.runtimeModules": {
+      "description": "The packages (.fpl) and libraries a program needs to run, theirs after them: each found beside the program, in lumi's bin or in Windows, or not. Result {file, modules:[{module, kind (package, native, windows), found, path, onDemand (loaded when used), missingNames (names its importers want that the package does not export), neededBy}], problems}",
+      "args": {
+        "type": "object",
+        "properties": {
+          "file": {
+            "type": "string",
+            "description": "the .exe, .dll or .fpl (none: the project's program)"
+          }
+        }
+      }
+    },
     "project.remove": {
       "description": "Remove from Project"
     },
@@ -488,6 +503,10 @@
       [
         "PeInfo",
         "project.peInfo"
+      ],
+      [
+        "RuntimeModules",
+        "project.runtimeModules"
       ],
       [
         "NodeRect",

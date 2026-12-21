@@ -90,6 +90,20 @@ type
     procedure DeclareCommand(AField: Boolean);
     { Delphi's refactoring preview: the changed lines shown, OK keeps the change, Cancel takes it back }
     function ConfirmRefactoring(AEditor: TCodeEditor; const ABefore: string): Boolean;
+    { what a refactoring's command needs at the caret (a selection, a string, a class, a routine's name): False when it
+      is not there, and why is told }
+    function CanStart(const AId, ATitle: string): Boolean;
+    { a refactoring that did nothing says so, when it has not told why itself }
+    procedure Settle(ADone: Boolean; const AId: string);
+    { a name asked for: False (and told) when it cannot be one }
+    function GoodName(const AName: string): Boolean;
+  private
+    FTitle: string;
+    FTold: Boolean;
+    procedure Tell(const AText: string);
+    function DoIntroduceField(AEditor: TCodeEditor; const AName: string): Boolean;
+    function DoExtractSuperclass(AEditor: TCodeEditor; const AName: string): Boolean;
+    function MoveMemberAt(AEditor: TCodeEditor; AUp, AChecked: Boolean): Boolean;
   end;
 
 
@@ -104,7 +118,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.IOUtils, System.Math, System.UITypes, Vcl.ListBox, Vcl.Edit, Vcl.Labels, Insight.Lexer, Insight.Outline, Insight.Interfaces, System.Lang,
+  System.IOUtils, System.Math, System.UITypes, System.RegularExpressions, Vcl.ListBox, Vcl.Edit, Vcl.Labels, Insight.Lexer, Insight.Outline, Insight.Interfaces, System.Lang,
   Vcl.InputDialog, IdeShell, IdeStrings, IdeMenus;
 {$ENDREGION}
 
@@ -123,6 +137,79 @@ constructor TIdeRefactor.Create(AShell: Vcl.WinForms.TWinForm);
 begin
   inherited Create;
   ShellForm := AShell;
+end;
+
+procedure TIdeRefactor.Tell(const AText: string);
+begin
+  FTold := True;
+  Shell.Log(AText);
+end;
+
+procedure TIdeRefactor.Settle(ADone: Boolean; const AId: string);
+begin
+  if not ADone and not FTold then
+    Tell(SRes(@SRefactorNotHere, [FTitle]));
+end;
+
+function TIdeRefactor.GoodName(const AName: string): Boolean;
+begin
+  Result := IsValidIdent(AName);
+  if not Result then
+    Tell(SRes(@SRefactorBadName, [AName]));
+end;
+
+function TIdeRefactor.CanStart(const AId, ATitle: string): Boolean;
+begin
+  Result := True;
+  FTold := False;
+  FTitle := ATitle;
+  var Editor := Shell.ActiveEditor;
+  if Editor = nil then
+    Exit;
+
+  var Missing: PResStringRec := nil;
+  var Start, Stop: Integer;
+  if (AId = 'refactor.extractMethod') or (AId = 'refactor.introduceVariable') or (AId = 'refactor.introduceField') or
+    (AId = 'refactor.convertToFormat') or ((AId = 'refactor.syncEdit') and not Editor.SyncEdit.Visible) then
+  begin
+    if not Editor.SelectionAvailable then
+      Missing := @SRefactorNeedsSelection;
+  end
+  else if (AId = 'refactor.extractConstant') or (AId = 'refactor.extractResourceString') then
+  begin
+    if not ((AId = 'refactor.extractConstant') and Editor.SelectionAvailable) and
+      (Shell.StringLiteralAt(Editor, Start, Stop) = '') then
+      Missing := @SRefactorNeedsLiteral;
+  end
+  else if (AId = 'refactor.extractInterface') or (AId = 'refactor.extractSuperclass') then
+  begin
+    var Outline := ParseOutline(Editor.Text);
+    try
+      if Shell.ClassAtCaret(Editor, Outline) = nil then
+        Missing := @SRefactorNeedsClass;
+    finally
+      Outline.Free;
+    end;
+  end
+  else if (AId = 'refactor.changeParams') or (AId = 'refactor.move') or (AId = 'refactor.safeDelete') then
+  begin
+    var DeclFile: string;
+    var DeclLine, DeclColumn: Integer;
+    var Node: TOutlineNode;
+    if not Shell.CodeInsight.DeclarationAt(Editor, Editor.TextPosition, DeclFile, DeclLine, DeclColumn, Node) or (Node = nil) or
+      not (Node.Kind in [okRoutine, okMethod]) then
+      Missing := @SRefactorNeedsRoutine;
+  end
+  else if (AId = 'refactor.rename') or (AId = 'refactor.declareVariable') or (AId = 'refactor.declareField') or
+    (AId = 'refactor.inlineVariable') or (AId = 'refactor.findUnit') then
+  begin
+    if not IsValidIdent(Editor.WordAtTextPosition(Editor.TextPosition)) then
+      Missing := @SRefactorNeedsName;
+  end;
+
+  Result := Missing = nil;
+  if not Result then
+    Tell(SRes(Missing, [ATitle]));
 end;
 
 function TIdeRefactor.ConfirmRefactoring(AEditor: TCodeEditor; const ABefore: string): Boolean;
@@ -174,10 +261,13 @@ begin
   for var Index := WithLine downto 0 do
   begin
     var Code := Lines[Index];
-    var At := Pos(LowerCase(Subject) + ':', LowerCase(Code.Replace(' :', ':')));
-    if At > 0 then
+    Code := Code.Replace(' :', ':');
+    var At := Pos(LowerCase(Subject) + ':', LowerCase(Code));
+    { "Subject:", not the end of a longer name nor the ":=" of an assignment }
+    if (At > 0) and (Copy(Code, At + Length(Subject), 2) <> ':=') and
+      ((At = 1) or not CharInSet(Code[At - 1], ['A'..'Z', 'a'..'z', '0'..'9', '_', '.'])) then
     begin
-      var Rest := TrimLeft(Copy(Code.Replace(' :', ':'), At + Length(Subject) + 1, MaxInt));
+      var Rest := TrimLeft(Copy(Code, At + Length(Subject) + 1, MaxInt));
       var Stop := 1;
       while (Stop <= Length(Rest)) and CharInSet(Rest[Stop], ['A'..'Z', 'a'..'z', '0'..'9', '_']) do
         Inc(Stop);
@@ -402,7 +492,7 @@ begin
   var Unused := Shell.CodeInsight.UnusedUnits(Editor);
   if Length(Unused) = 0 then
   begin
-    Shell.Log(PlainCaption(SRes(@SCmdRefactorCleanUses)).Replace('...', '') + ': 0');
+    Tell(DialogCaption(SRes(@SCmdRefactorCleanUses)) + ': 0');
     Exit;
   end;
   { Delphi's: the ones to take out, each with a box (all checked) }
@@ -428,6 +518,74 @@ begin
 end;
 
 { is the line in the declaration of one of AOwners (but AOwner, which is checked by its file) in this unit's outline }
+{ the last line of the routine's or field's declaration that starts on AFirst (its parameters may go over lines) }
+function DeclarationEnd(const ALines: TArray<string>; AFirst: Integer): Integer;
+begin
+  var Depth := 0;
+  for var Index := AFirst to Min(AFirst + 60, High(ALines)) do
+    for var Token in Tokenize(ALines[Index]) do
+      if Token.IsWord('(') or Token.IsWord('[') then
+        Inc(Depth)
+      else if Token.IsWord(')') or Token.IsWord(']') then
+        Dec(Depth)
+      else if Token.IsWord(';') and (Depth = 0) then
+        Exit(Index);
+  Result := AFirst;
+end;
+
+{ the members of AClass (fields, methods, properties) the bodies of its method AMethod name, itself left out }
+function MembersUsedBy(AOutline: TOutline; AClass: TOutlineNode; const ALines: TArray<string>; const AMethod: string): TArray<string>;
+begin
+  Result := nil;
+  for var Index := 0 to AOutline.Root.Count - 1 do
+  begin
+    var Body := AOutline.Root[Index];
+    if (Body.Kind <> okRoutine) or not SameText(Body.Name, AClass.Name + '.' + AMethod) then
+      Continue;
+    { its parameters and variables hide the members of their name }
+    var HeadingEnd := DeclarationEnd(ALines, Body.Line - 1);
+    var Hidden := ' ';
+    for var Token in Tokenize(string.Join(#10, Copy(ALines, Body.Line - 1, HeadingEnd - Body.Line + 2))) do
+      if Token.Kind = tkIdentifier then
+        Hidden := Hidden + LowerCase(Token.Text) + ' ';
+    var Tokens := Tokenize(string.Join(#10, Copy(ALines, HeadingEnd + 1, Body.EndLine - HeadingEnd - 1)));
+    for var At := 0 to High(Tokens) - 1 do
+      if (Tokens[At].Kind = tkIdentifier) and ((Tokens[At + 1].Text = ':') or ((At > 0) and Tokens[At - 1].IsWord('var'))) then
+        Hidden := Hidden + LowerCase(Tokens[At].Text) + ' ';
+
+    for var At := 0 to High(Tokens) do
+    begin
+      if Tokens[At].Kind <> tkIdentifier then
+        Continue;
+      var OfSelf := (At > 1) and (Tokens[At - 1].Text = '.') and Tokens[At - 2].IsWord('Self');
+      if not OfSelf and (((At > 0) and (Tokens[At - 1].Text = '.')) or Hidden.Contains(' ' + LowerCase(Tokens[At].Text) + ' ')) then
+        Continue;
+      if SameText(Tokens[At].Text, AMethod) then
+        Continue;
+      for var Child := 0 to AClass.Count - 1 do
+        if (AClass[Child].Kind in [okField, okMethod, okProperty]) and SameText(AClass[Child].Name, Tokens[At].Text) then
+        begin
+          var Listed := False;
+          for var Known in Result do
+            if SameText(Known, Tokens[At].Text) then
+              Listed := True;
+          if not Listed then
+            Result := Result + [AClass[Child].Name];
+          Break;
+        end;
+    end;
+  end;
+end;
+
+{ how many methods of AClass have this name (overloads) }
+function MethodsNamed(AClass: TOutlineNode; const AName: string): Integer;
+begin
+  Result := 0;
+  for var Index := 0 to AClass.Count - 1 do
+    if (AClass[Index].Kind = okMethod) and SameText(AClass[Index].Name, AName) then
+      Inc(Result);
+end;
+
 function InOwnerDeclaration(AOwn: TOutline; const AOwners: TArray<TOutlineNode>; AOwner: TOutlineNode; ALine: Integer): Boolean;
 begin
   Result := False;
@@ -436,6 +594,63 @@ begin
       if (Each <> AOwner) and SameText(Each.Name, TypeNode.Name) and (Each.Kind = TypeNode.Kind) and
         (ALine >= TypeNode.Line) and (ALine <= TypeNode.EndLine) then
         Exit(True);
+end;
+
+type
+  { the tokens a "with X do" covers, and the type X has }
+  TWithScope = record
+    First, Last: Integer;
+    TypeName: string;
+  end;
+
+{ the with statements of ATokens (AContext's text) }
+function WithScopes(AShell: TIdeShell; const AContext: TCodeContext; const ATokens: TArray<TToken>): TArray<TWithScope>;
+begin
+  Result := nil;
+  for var Index := 0 to High(ATokens) do
+  begin
+    if not ATokens[Index].IsWord('with') then
+      Continue;
+    { its subjects: X, Y.Z do }
+    var Subjects: TArray<string> := [''];
+    var At := Index + 1;
+    var Depth := 0;
+    while (At < High(ATokens)) and not ATokens[At].IsWord('do') do
+    begin
+      if ATokens[At].IsWord('(') or ATokens[At].IsWord('[') then
+        Inc(Depth)
+      else if ATokens[At].IsWord(')') or ATokens[At].IsWord(']') then
+        Dec(Depth);
+      if ATokens[At].IsWord(',') and (Depth = 0) then
+        Subjects := Subjects + ['']
+      else
+        Subjects[High(Subjects)] := Subjects[High(Subjects)] + ATokens[At].Text;
+      Inc(At);
+    end;
+
+    { its statement: to the ";" (or the end of the block it is in), over the blocks inside }
+    var Scope: TWithScope;
+    Scope.First := At + 1;
+    var Blocks := 0;
+    Inc(At);
+    while At < High(ATokens) do
+    begin
+      if ATokens[At].IsWord('begin') or ATokens[At].IsWord('case') or ATokens[At].IsWord('try') or ATokens[At].IsWord('repeat') then
+        Inc(Blocks)
+      else if ATokens[At].IsWord('end') or ATokens[At].IsWord('until') then
+        Dec(Blocks);
+      if (Blocks < 0) or ((Blocks = 0) and ATokens[At].IsWord(';')) then
+        Break;
+      Inc(At);
+    end;
+    Scope.Last := At;
+    for var Subject in Subjects do
+    begin
+      Scope.TypeName := AShell.ValueTypeIn(AContext, Subject, ATokens[Index].Line);
+      if Scope.TypeName <> '' then
+        Result := Result + [Scope];
+    end;
+  end;
 end;
 
 function TIdeRefactor.RenameSpots(AEditor: TCodeEditor; const APosition: TTextEditorTextPosition; out AOldName: string;
@@ -539,6 +754,9 @@ begin
     var Context := Shell.ContextOfFile(FileName);
     var Own := Context.Known[0];
     var Tokens := Tokenize(string.Join(#10, Context.Lines));
+    { looked for at the first bare use }
+    var Scopes: TArray<TWithScope> := nil;
+    var ScopesKnown := False;
     for var Index := 0 to High(Tokens) do
     begin
       var Token := Tokens[Index];
@@ -569,6 +787,14 @@ begin
         Take := OwnedBy(Context, Shell.ChainTypeIn(Context, Chain, Token.Line));
       end
       else
+      begin
+        { bare, inside a "with" over one }
+        if not ScopesKnown then
+          Scopes := WithScopes(Shell, Context, Tokens);
+        ScopesKnown := True;
+        for var Scope in Scopes do
+          if (Scope.First <= Index) and (Index <= Scope.Last) and OwnedBy(Context, Scope.TypeName) then
+            Take := True;
         { bare, inside a method of the class or a descendant }
         for var Routine := 0 to Own.Root.Count - 1 do
         begin
@@ -577,6 +803,7 @@ begin
             OwnedBy(Context, Copy(Body.Name, 1, LastDelimiter('.', Body.Name) - 1)) then
             Take := True;
         end;
+      end;
       if not Take then
         Continue;
       var Spot: TRenameSpot;
@@ -599,7 +826,7 @@ begin
   var Spots := RenameSpots(Editor, Editor.TextPosition, OldName, FormHandler);
   if Length(Spots) = 0 then
   begin
-    Shell.Log(SRes(@SDeclarationNotFound));
+    Tell(SRes(@SDeclarationNotFound));
     Exit;
   end;
   if Vcl.Base.Forms.Application.Unattended then
@@ -622,12 +849,13 @@ begin
     for var SpotIndex := 0 to List.Items.Count - 1 do
       List.Items[SpotIndex].Checked := True;
     Dialog.ActiveControl := NewName;
+    NewName.SelectAll;
     Shell.DialogButtons(Dialog);
     Shell.ArrangeDialog(Dialog, []);
     if Dialog.ShowModal <> mrOk then
       Exit;
     var Wanted := Trim(NewName.Text);
-    if not IsValidIdent(Wanted) or SameText(Wanted, OldName) and (Wanted = OldName) then
+    if (Wanted = OldName) or not GoodName(Wanted) then
       Exit;
     var Chosen: TArray<TRenameSpot> := nil;
     for var SpotIndex := 0 to High(Spots) do
@@ -839,7 +1067,7 @@ begin
           var Token := Used[Index];
           if Token.IsWord('Exit') or Token.IsWord('Result') then
           begin
-            Shell.Log(SRes(@SExtractMethodExit));
+            Tell(SRes(@SExtractMethodExit));
             Exit;
           end;
           if (Token.Kind <> tkIdentifier) or (Known.IndexOfName(Token.Text) < 0) then
@@ -1163,8 +1391,8 @@ begin
     end;
   if Name = '' then
     Name := 'Value';
-  if SCInputQuery(PlainCaption(SRes(@SCmdRefactorExtractConstant)), SRes(@SPromptConstantName), Name) then
-    ExtractResourceString(Editor, Trim(Name), 'const');
+  if SCInputQuery(DialogCaption(SRes(@SCmdRefactorExtractConstant)), SRes(@SPromptConstantName), Name) and GoodName(Trim(Name)) then
+    Settle(ExtractResourceString(Editor, Trim(Name), 'const'), '');
 end;
 
 function ResourceNameOf(const ALiteral: string): string;
@@ -1245,8 +1473,8 @@ begin
   if Literal = '' then
     Exit;
   var Name := ResourceNameOf(Literal);
-  if SCInputQuery(PlainCaption(SRes(@SCmdRefactorExtractResourceString)), SRes(@SPromptResourceName), Name) then
-    ExtractResourceString(Editor, Trim(Name));
+  if SCInputQuery(DialogCaption(SRes(@SCmdRefactorExtractResourceString)), SRes(@SPromptResourceName), Name) and GoodName(Trim(Name)) then
+    Settle(ExtractResourceString(Editor, Trim(Name)), '');
 end;
 
 function TIdeRefactor.IntroduceVariable(AEditor: TCodeEditor; const AName: string): Boolean;
@@ -1298,6 +1526,9 @@ begin
       var Code := Trim(Lines[LineIndex]);
       if SameText(Copy(Code, 1, 4 + Length(Name)), 'var ' + Name) and Trim(Copy(Code, 5 + Length(Name), MaxInt)).StartsWith(':=') then
       begin
+        { one that goes on to the next line is not taken }
+        if not TRegEx.Replace(Code, '//.*$', '').TrimRight.EndsWith(';') then
+          Exit;
         Declaration := LineIndex;
         Expression := Trim(Copy(Code, Pos(':=', Code) + 2, MaxInt)).TrimRight([';', ' ']);
       end;
@@ -1358,6 +1589,21 @@ begin
     var Extracted := Insight.Interfaces.ExtractInterface(AEditor.Text, ClassNode.Name, AName, GUIDToString(Guid), []);
     if Extracted = '' then
       Exit;
+    { an ancestor of the project that counts no references: the class will not compile yet }
+    var Root := ClassNode;
+    while Pos('(', Root.Detail) > 0 do
+    begin
+      var Next: TOutlineNode := nil;
+      for var Known in Shell.CodeInsight.KnownOutlines(AEditor) do
+        if Next = nil then
+          Next := Known.FindType(Trim(Copy(Root.Detail, Pos('(', Root.Detail) + 1, MaxInt).Split([',', ')', '<'])[0]));
+      if (Next = nil) or (Next = Root) or SameText(Next.Name, ClassNode.Name) then
+        Break;
+      Root := Next;
+    end;
+    if (Root <> ClassNode) and not SameText(Root.Name, ClassNode.Name) and (Pos('(', Root.Detail) = 0) and
+      not SameText(Root.Name, 'TInterfacedObject') and not SameText(Root.Name, 'TComponent') then
+      Tell(SRes(@SExtractInterfaceNoCounting, [ClassNode.Name, Root.Name]));
     ReplaceEditorText(AEditor, Extracted);
     Result := True;
   finally
@@ -1366,6 +1612,12 @@ begin
 end;
 
 function TIdeRefactor.MoveMember(AEditor: TCodeEditor; AUp: Boolean): Boolean;
+begin
+  Result := MoveMemberAt(AEditor, AUp, False);
+end;
+
+{ AChecked: the caller has seen to what the member uses (Extract Superclass: that goes up too) }
+function TIdeRefactor.MoveMemberAt(AEditor: TCodeEditor; AUp, AChecked: Boolean): Boolean;
 const
   VisibilityWords: array[TVisibility] of string = ('', 'private', 'strict private', 'protected', 'strict protected', 'public',
     'published');
@@ -1379,17 +1631,24 @@ begin
     var Source := Shell.ClassAtCaret(AEditor, Outline);
     if Source = nil then
       Exit;
-    { the method whose declaration the caret is on }
+    { the method (or field) whose declaration the caret is on }
     var Member: TOutlineNode := nil;
     for var Index := 0 to Source.Count - 1 do
-      if (Source[Index].Kind = okMethod) and (Source[Index].Line = AEditor.TextPosition.Line + 1) then
+      if (Source[Index].Kind in [okMethod, okField]) and (Source[Index].Line <= AEditor.TextPosition.Line + 1) and
+        (DeclarationEnd(Lines, Source[Index].Line - 1) >= AEditor.TextPosition.Line) then
         Member := Source[Index];
     if Member = nil then
       Exit;
-    var Declaration := Lines[Member.Line - 1];
+    var DeclarationLast := DeclarationEnd(Lines, Member.Line - 1);
+    var Declaration := string.Join(#10, Copy(Lines, Member.Line - 1, DeclarationLast - Member.Line + 2));
+    if (Member.Kind = okMethod) and (MethodsNamed(Source, Member.Name) > 1) then
+    begin
+      Tell(SRes(@SMoveMemberOverload, [Member.Name]));
+      Exit;
+    end;
     if AUp and (Pos('override', LowerCase(Declaration)) > 0) then
     begin
-      Shell.Log(SRes(@SMoveMemberOverride, [Member.Name]));
+      Tell(SRes(@SMoveMemberOverride, [Member.Name]));
       Exit;
     end;
     { the target: the ancestor (class(TBase...)), or the one subclass in this unit }
@@ -1421,35 +1680,64 @@ begin
     end;
     if (Target = nil) or (Target.Kind <> okClass) then
     begin
-      Shell.Log(SRes(@SMoveMemberNoTarget, [Member.Name]));
+      Tell(SRes(@SMoveMemberNoTarget, [Member.Name]));
       Exit;
+    end;
+    { a result that would not compile: the ancestor without what the method uses, the class without what its others use }
+    if not AChecked then
+    begin
+      var Lacking: TArray<string> := nil;
+      if AUp then
+      begin
+        var Context := Shell.ContextOf(AEditor);
+        for var Name in MembersUsedBy(Outline, Source, Lines, Member.Name) do
+          if Shell.MemberOfIn(Context, Target.Name, Name) = nil then
+            Lacking := Lacking + [Name];
+      end
+      else
+        for var Index := 0 to Source.Count - 1 do
+          if (Source[Index].Kind = okMethod) and not SameText(Source[Index].Name, Member.Name) then
+            for var Name in MembersUsedBy(Outline, Source, Lines, Source[Index].Name) do
+              if SameText(Name, Member.Name) then
+                Lacking := Lacking + [Source[Index].Name];
+      if Lacking <> nil then
+      begin
+        Tell(SRes(if AUp then @SMoveMemberNeeds else @SMoveMemberUsed,
+          [Member.Name, if AUp then Target.Name else Source.Name, string.Join(', ', Lacking)]));
+        Exit;
+      end;
     end;
     var TargetLine := Target.Line - 1;
     var TargetIndent := Copy(Lines[TargetLine], 1, Length(Lines[TargetLine]) - Length(TrimLeft(Lines[TargetLine])));
     { where in the target: the end of its section of the same visibility, else a new section before its end }
     var Word := VisibilityWords[Member.Visibility];
     if Word = '' then
-      Word := 'public';
+      Word := 'public'
+    { strict private above would be out of the class's own reach }
+    else if AUp and (Member.Visibility = vStrictPrivate) then
+      Word := 'strict protected';
     var SectionAt := -1;
     for var LineIndex := TargetLine + 1 to Target.EndLine - 2 do
       if SameText(Trim(Lines[LineIndex]), Word) then
         SectionAt := LineIndex;
     var Added: TArray<string>;
     var InsertAt: Integer;
-    var Moved := TargetIndent + '  ' + TrimLeft(Declaration);
+    var Moved: TArray<string> := Copy(Lines, Member.Line - 1, DeclarationLast - Member.Line + 2);
+    Moved[0] := TargetIndent + '  ' + TrimLeft(Moved[0]);
     if SectionAt >= 0 then
     begin
       InsertAt := SectionAt + 1;
-      while (InsertAt < Target.EndLine - 1) and not SameText(Trim(Lines[InsertAt]), 'private') and
+      { a field goes first: none may follow a method }
+      while (Member.Kind <> okField) and (InsertAt < Target.EndLine - 1) and not SameText(Trim(Lines[InsertAt]), 'private') and
         not SameText(Trim(Lines[InsertAt]), 'protected') and not SameText(Trim(Lines[InsertAt]), 'public') and
         not SameText(Trim(Lines[InsertAt]), 'published') and not Trim(Lines[InsertAt]).StartsWith('strict') do
         Inc(InsertAt);
-      Added := [Moved];
+      Added := Moved;
     end
     else
     begin
       InsertAt := Target.EndLine - 1;
-      Added := [TargetIndent + Word, Moved];
+      Added := [TargetIndent + Word] + Moved;
     end;
     { the body's heading: TSource.Name -> TTarget.Name }
     for var Index := 0 to Outline.Root.Count - 1 do
@@ -1468,11 +1756,11 @@ begin
     if InsertAt > From then
     begin
       Insert(Added, Lines, InsertAt);
-      System.Delete(Lines, From, 1);
+      System.Delete(Lines, From, Length(Moved));
     end
     else
     begin
-      System.Delete(Lines, From, 1);
+      System.Delete(Lines, From, Length(Moved));
       Insert(Added, Lines, InsertAt);
     end;
     ReplaceEditorText(AEditor, string.Join(sLineBreak, Lines));
@@ -1482,19 +1770,107 @@ begin
   end;
 end;
 
+{ Extract Superclass's choice: the class's public methods (not the overrides, constructors, overloads) with the
+  fields and methods of its own they use (AGoing, the fields first); the public methods that use what cannot go -
+  an override, a property - stay (AStaying) }
+procedure MembersGoingUp(AOutline: TOutline; AClass: TOutlineNode; const ALines: TArray<string>;
+  out AGoing, AStaying: TArray<string>);
+
+  function Movable(AMember: TOutlineNode): Boolean;
+  begin
+    if AMember.Kind = okField then
+      Exit(True);
+    var Declaration := LowerCase(string.Join(' ', Copy(ALines, AMember.Line - 1, DeclarationEnd(ALines, AMember.Line - 1) - AMember.Line + 2)));
+    Result := (AMember.Kind = okMethod) and not AMember.IsClassMember and not Declaration.Contains('override') and
+      not Trim(Declaration).StartsWith('constructor') and not Trim(Declaration).StartsWith('destructor') and
+      (MethodsNamed(AClass, AMember.Name) = 1);
+  end;
+
+begin
+  AGoing := nil;
+  AStaying := nil;
+  var Stuck := TStringList.Create;
+  var Wanted := TStringList.Create;
+  try
+    Stuck.CaseSensitive := False;
+    Wanted.CaseSensitive := False;
+    for var Index := 0 to AClass.Count - 1 do
+      if (AClass[Index].Kind in [okField, okMethod, okProperty]) and not Movable(AClass[Index]) then
+        Stuck.Add(AClass[Index].Name);
+    { what uses a stuck one is stuck }
+    var Grew := True;
+    while Grew do
+    begin
+      Grew := False;
+      for var Index := 0 to AClass.Count - 1 do
+        if (AClass[Index].Kind = okMethod) and (Stuck.IndexOf(AClass[Index].Name) < 0) then
+          for var Used in MembersUsedBy(AOutline, AClass, ALines, AClass[Index].Name) do
+            if Stuck.IndexOf(Used) >= 0 then
+            begin
+              Stuck.Add(AClass[Index].Name);
+              Grew := True;
+              Break;
+            end;
+    end;
+
+    for var Index := 0 to AClass.Count - 1 do
+      if (AClass[Index].Kind = okMethod) and (AClass[Index].Visibility in [vNone, vPublic]) then
+        if Stuck.IndexOf(AClass[Index].Name) < 0 then
+          Wanted.Add(AClass[Index].Name)
+        else if Movable(AClass[Index]) then
+          AStaying := AStaying + [AClass[Index].Name];
+    { and what they use, and that uses }
+    var At := 0;
+    while At < Wanted.Count do
+    begin
+      for var Used in MembersUsedBy(AOutline, AClass, ALines, Wanted[At]) do
+        if Wanted.IndexOf(Used) < 0 then
+          Wanted.Add(Used);
+      Inc(At);
+    end;
+    { the fields from the last (each goes above the ones before) }
+    for var Index := AClass.Count - 1 downto 0 do
+      if (AClass[Index].Kind = okField) and (Wanted.IndexOf(AClass[Index].Name) >= 0) then
+        AGoing := AGoing + [AClass[Index].Name];
+    for var Index := 0 to AClass.Count - 1 do
+      if (AClass[Index].Kind = okMethod) and (Wanted.IndexOf(AClass[Index].Name) >= 0) then
+        AGoing := AGoing + [AClass[Index].Name];
+  finally
+    Stuck.Free;
+    Wanted.Free;
+  end;
+end;
+
 function TIdeRefactor.ExtractSuperclass(AEditor: TCodeEditor; const AName: string): Boolean;
+begin
+  if AEditor = nil then
+    Exit(False);
+  { its several changes undone as one }
+  AEditor.BeginUndoBlock;
+  try
+    Result := DoExtractSuperclass(AEditor, AName);
+  finally
+    AEditor.EndUndoBlock;
+  end;
+end;
+
+function TIdeRefactor.DoExtractSuperclass(AEditor: TCodeEditor; const AName: string): Boolean;
 begin
   Result := False;
   if (AEditor = nil) or not IsValidIdent(AName) then
     Exit;
   var Lines := AEditor.Text.Replace(#13#10, #10).Split([#10]);
   var ClassName := '';
+  { what goes up: the fields first (none may follow a method), then the methods }
+  var Going: TArray<string> := nil;
+  var Staying: TArray<string> := nil;
   var Outline := ParseOutline(string.Join(#10, Lines));
   try
     var ClassNode := Shell.ClassAtCaret(AEditor, Outline);
     if (ClassNode = nil) or Assigned(Outline.FindType(AName)) then
       Exit;
     ClassName := ClassNode.Name;
+    MembersGoingUp(Outline, ClassNode, Lines, Going, Staying);
     var ClassLine := ClassNode.Line - 1;
     var Indent := Copy(Lines[ClassLine], 1, Length(Lines[ClassLine]) - Length(TrimLeft(Lines[ClassLine])));
     { its ancestor goes to the new class; the class's own heading names the new one }
@@ -1504,7 +1880,18 @@ begin
     var Close := Pos(')', Heading);
     if (Open > 0) and (Close > Open) then
     begin
-      Ancestor := Copy(Heading, Open, Close - Open + 1);
+      { the interfaces stay with the class (some of their methods may) }
+      Close := Open + 1;
+      var Depth := 0;
+      while (Close < Length(Heading)) and ((Depth > 0) or not CharInSet(Heading[Close], [',', ')'])) do
+      begin
+        if Heading[Close] = '<' then
+          Inc(Depth)
+        else if Heading[Close] = '>' then
+          Dec(Depth);
+        Inc(Close);
+      end;
+      Ancestor := Copy(Heading, Open, Close - Open) + ')';
       Lines[ClassLine] := Copy(Heading, 1, Open - 1) + '(' + AName + Copy(Heading, Close, MaxInt);
     end
     else
@@ -1517,34 +1904,27 @@ begin
     Outline.Free;
   end;
   ReplaceEditorText(AEditor, string.Join(sLineBreak, Lines));
-  { the public methods, one by one (the lines move each time) }
-  var Moved := True;
-  while Moved do
+  { one by one (the lines move each time) }
+  for var Name in Going do
   begin
-    Moved := False;
-    var Text := AEditor.Text.Replace(#13#10, #10);
-    var Again := ParseOutline(Text);
+    var Again := ParseOutline(AEditor.Text.Replace(#13#10, #10));
     try
       var Node := Again.FindType(ClassName);
       if Node = nil then
         Break;
-      var Each := Text.Split([#10]);
       for var Index := 0 to Node.Count - 1 do
-      begin
-        var Member := Node[Index];
-        if (Member.Kind = okMethod) and (Member.Visibility in [vNone, vPublic]) and not Member.IsClassMember and
-          (Pos('override', LowerCase(Each[Member.Line - 1])) = 0) and not Trim(Each[Member.Line - 1]).StartsWith('constructor') and
-          not Trim(Each[Member.Line - 1]).StartsWith('destructor') then
+        if (Node[Index].Kind in [okField, okMethod]) and SameText(Node[Index].Name, Name) then
         begin
-          AEditor.TextPosition := GetPosition(1, Member.Line - 1);
-          Moved := MoveMember(AEditor, True);
+          AEditor.TextPosition := GetPosition(1, Node[Index].Line - 1);
+          MoveMemberAt(AEditor, True, True);
           Break;
         end;
-      end;
     finally
       Again.Free;
     end;
   end;
+  if Staying <> nil then
+    Tell(SRes(@SExtractSuperclassStays, [ClassName, string.Join(', ', Staying)]));
   Result := True;
 end;
 
@@ -1570,7 +1950,7 @@ begin
         Known := True;
     if not Known and (NewDefaults[Index] = '') then
     begin
-      Shell.Log(SRes(@SChangeParamsNoDefault, [NewNames[Index]]));
+      Tell(SRes(@SChangeParamsNoDefault, [NewNames[Index]]));
       Exit;
     end;
   end;
@@ -1657,6 +2037,20 @@ begin
       SourceFile := Shell.Tabs.Pages[Index].Hint;
   if not SameText(ExpandFileName(DeclFile), ExpandFileName(SourceFile)) or SameText(ExpandFileName(ATargetFile), ExpandFileName(SourceFile)) then
     Exit;
+  { where it goes: the declaration before the target's implementation, the body before its initialization or end }
+  var TargetText := Shell.UnitText(ATargetFile).Replace(#13#10, #10).Split([#10]);
+  var ImplementationAt := -1;
+  var EndAt := -1;
+  for var Index := 0 to High(TargetText) do
+  begin
+    var Code := LowerCase(Trim(TargetText[Index]));
+    if (Code = 'implementation') and (ImplementationAt < 0) then
+      ImplementationAt := Index
+    else if ((Code = 'initialization') or (Code = 'finalization') or (Code = 'end.')) and (EndAt < 0) and (ImplementationAt >= 0) then
+      EndAt := Index;
+  end;
+  if (ImplementationAt < 0) or (EndAt < 0) then
+    Exit;
   var Lines := AEditor.Text.Replace(#13#10, #10).Split([#10]);
   var Outline := ParseOutline(string.Join(#10, Lines));
   var Body: TOutlineNode := nil;
@@ -1673,7 +2067,7 @@ begin
       Dec(From);
     var Till := Min(Body.EndLine - 1, High(Lines));
     var BodyLines := Copy(Lines, From, Till - From + 1);
-    var Heading := Trim(Lines[Body.Line - 1]);
+    var Heading := string.Join(sLineBreak, Copy(Lines, Body.Line - 1, DeclarationEnd(Lines, Body.Line - 1) - Body.Line + 2)).Trim;
     if (Till + 1 <= High(Lines)) and (Trim(Lines[Till + 1]) = '') then
       Inc(Till);
     { the uses left in this unit: spots here other than the declaration and the heading }
@@ -1701,23 +2095,10 @@ begin
       if At > From then
         Dec(At, Till - From + 1);
       if (At >= 0) and (At <= High(Lines)) then
-        System.Delete(Lines, At, 1);
+        System.Delete(Lines, At, DeclarationEnd(Lines, At) - At + 1);
     end;
     ReplaceEditorText(AEditor, string.Join(sLineBreak, Lines));
-    { into the target: the declaration before its implementation, the body before its initialization or end }
-    var TargetText := Shell.UnitText(ATargetFile).Replace(#13#10, #10).Split([#10]);
-    var ImplementationAt := -1;
-    var EndAt := -1;
-    for var Index := 0 to High(TargetText) do
-    begin
-      var Code := LowerCase(Trim(TargetText[Index]));
-      if (Code = 'implementation') and (ImplementationAt < 0) then
-        ImplementationAt := Index
-      else if ((Code = 'initialization') or (Code = 'finalization') or (Code = 'end.')) and (EndAt < 0) and (ImplementationAt >= 0) then
-        EndAt := Index;
-    end;
-    if (ImplementationAt < 0) or (EndAt < 0) then
-      Exit;
+    { into the target }
     Insert(BodyLines + [''], TargetText, EndAt);
     Insert([Heading, ''], TargetText, ImplementationAt);
     var TargetOutput := string.Join(sLineBreak, TargetText);
@@ -1729,7 +2110,7 @@ begin
     if StillUsedHere then
       Shell.AddUsesUnit(AEditor, ChangeFileExt(ExtractFileName(ATargetFile), ''));
     if Elsewhere <> nil then
-      Shell.Log(SRes(@SMoveRoutineElsewhere, [OldName, string.Join(', ', Elsewhere), ChangeFileExt(ExtractFileName(ATargetFile), '')]));
+      Tell(SRes(@SMoveRoutineElsewhere, [OldName, string.Join(', ', Elsewhere), ChangeFileExt(ExtractFileName(ATargetFile), '')]));
     Result := True;
   finally
     Outline.Free;
@@ -1742,14 +2123,17 @@ begin
   if Editor = nil then
     Exit;
   var Target := '';
-  if SCInputQuery(PlainCaption(SRes(@SCmdRefactorMove)), SRes(@SPromptTargetUnit), Target) then
+  if SCInputQuery(DialogCaption(SRes(@SCmdRefactorMove)), SRes(@SPromptTargetUnit), Target) then
   begin
     var TargetFile := Trim(Target);
     if not TargetFile.EndsWith('.pas', True) then
       TargetFile := TargetFile + '.pas';
     if not FileExists(TargetFile) then
       TargetFile := IncludeTrailingPathDelimiter(Shell.FFolder) + ExtractFileName(TargetFile);
-    MoveRoutine(Editor, TargetFile);
+    if FileExists(TargetFile) then
+      Settle(MoveRoutine(Editor, TargetFile), '')
+    else
+      Tell(SRes(@STargetUnitNotFound, [Trim(Target)]));
   end;
 end;
 
@@ -1759,11 +2143,24 @@ begin
   if Editor = nil then
     Exit;
   var Params := Shell.RoutineParamsAt(Editor);
-  if SCInputQuery(PlainCaption(SRes(@SCmdRefactorChangeParams)), SRes(@SPromptParameters), Params) then
-    ChangeParams(Editor, Params);
+  if SCInputQuery(DialogCaption(SRes(@SCmdRefactorChangeParams)), SRes(@SPromptParameters), Params) then
+    Settle(ChangeParams(Editor, Params), '');
 end;
 
 function TIdeRefactor.IntroduceField(AEditor: TCodeEditor; const AName: string): Boolean;
+begin
+  if AEditor = nil then
+    Exit(False);
+  { its several changes undone as one }
+  AEditor.BeginUndoBlock;
+  try
+    Result := DoIntroduceField(AEditor, AName);
+  finally
+    AEditor.EndUndoBlock;
+  end;
+end;
+
+function TIdeRefactor.DoIntroduceField(AEditor: TCodeEditor; const AName: string): Boolean;
 begin
   Result := False;
   if (AEditor = nil) or not AEditor.SelectionAvailable or not IsValidIdent(AName) then
@@ -1788,7 +2185,7 @@ begin
   if (TypeName = '') or not DeclareField(AEditor, AName, TypeName) then
   begin
     ReplaceEditorText(AEditor, Before);
-    Shell.Log(SRes(@SIntroduceFieldNoType, [Expression]));
+    Tell(SRes(@SIntroduceFieldNoType, [Expression]));
     Exit;
   end;
   Result := True;
@@ -1835,7 +2232,7 @@ begin
       end;
     if Uses_ > 0 then
     begin
-      Shell.Log(SRes(@SSafeDeleteUsed, [OldName, Uses_, First]));
+      Tell(SRes(@SSafeDeleteUsed, [OldName, Uses_, First]));
       Exit;
     end;
     { the body (a comment right above it and one blank line after it too), then the declaration's line }
@@ -1852,7 +2249,7 @@ begin
       if At > From then
         Dec(At, Till - From + 1);
       if (At >= 0) and (At <= High(Lines)) then
-        Delete(Lines, At, 1);
+        Delete(Lines, At, DeclarationEnd(Lines, At) - At + 1);
     end;
     var NewText := string.Join(sLineBreak, Lines);
     var Open := Shell.EditorForFile(DeclFile);
@@ -1860,7 +2257,7 @@ begin
       ReplaceEditorText(Open, NewText)
     else
       TFile.WriteAllText(DeclFile, NewText, TEncoding.UTF8);
-    Shell.Log(SRes(@SSafeDeleted, [OldName]));
+    Tell(SRes(@SSafeDeleted, [OldName]));
     Result := True;
   finally
     Outline.Free;
@@ -1873,8 +2270,8 @@ begin
   if (Editor = nil) or not Editor.SelectionAvailable then
     Exit;
   var Name := 'NewMethod';
-  if SCInputQuery(PlainCaption(SRes(@SCmdRefactorExtractMethod)), SRes(@SPromptMethodName), Name) then
-    ExtractMethod(Editor, Trim(Name));
+  if SCInputQuery(DialogCaption(SRes(@SCmdRefactorExtractMethod)), SRes(@SPromptMethodName), Name) and GoodName(Trim(Name)) then
+    Settle(ExtractMethod(Editor, Trim(Name)), '');
 end;
 
 procedure TIdeRefactor.DeclareCommand(AField: Boolean);
@@ -1908,6 +2305,7 @@ begin
       TypeEdit.Parent := Dialog;
       TypeEdit.Text := TypeName;
       Dialog.ActiveControl := TypeEdit;
+      TypeEdit.SelectAll;
       Shell.DialogButtons(Dialog);
       Shell.ArrangeDialog(Dialog, []);
       if Dialog.ShowModal <> mrOk then
@@ -1917,10 +2315,7 @@ begin
       Dialog.Free;
     end;
   end;
-  if AField then
-    DeclareField(Editor, Name, TypeName)
-  else
-    DeclareVariable(Editor, Name, TypeName);
+  Settle(if AField then DeclareField(Editor, Name, TypeName) else DeclareVariable(Editor, Name, TypeName), '');
 end;
 
 procedure TIdeRefactor.FindUnitCommand;
@@ -1941,14 +2336,15 @@ begin
   var Units := Shell.CodeInsight.UnitsDeclaring(Editor, Name);
   if Length(Units) = 0 then
   begin
-    Shell.Log(SRes(@SDeclarationNotFound));
+    Tell(SRes(@SDeclarationNotFound));
     Exit;
   end;
   var Chosen := 0;
   if Length(Units) > 1 then
     Chosen := Shell.ChooseFrom(PlainCaption(SRes(@SCmdRefactorFindUnit)), Units);
-  if (Chosen >= 0) and (Chosen <= High(Units)) and Shell.AddUsesUnit(Editor, Units[Chosen]) then
-    Shell.Log(SRes(@SUnitAdded, [Units[Chosen]]));
+  if (Chosen < 0) or (Chosen > High(Units)) then
+    Exit;
+  Tell(SRes(if Shell.AddUsesUnit(Editor, Units[Chosen], True) then @SUnitAdded else @SUnitAlreadyUsed, [Units[Chosen]]));
 end;
 
 end.

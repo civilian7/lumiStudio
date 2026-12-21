@@ -24,6 +24,10 @@ function PackageEntryName(const AEntry: string): string;
   contains for requires, before the final end. for contains) }
 function WithPackageEntries(const AText, ASection: string; const AEntries: TArray<string>): string;
 
+{ the text with one entry added at the section's end, or taken out: the rest, comments too, stays as written }
+function WithPackageEntry(const AText, ASection, AEntry: string): string;
+function WithoutPackageEntry(const AText, ASection, AName: string): string;
+
 type
   TIdePackageEditor = class
   public
@@ -32,8 +36,13 @@ type
     constructor Create(AShell: Vcl.WinForms.TWinForm);
     { the active project's package, else the open editor's .fpk; '' none }
     function PackageFile: string;
+    { the file's text; its open editor's when that has changes not yet saved }
+    function PackageText(const AFileName: string): string;
     { the file's new text written (and given to its open editor) }
     procedure WritePackage(const AFileName, AText: string);
+    { what AFileName may require and does not yet: the platform's packages, those installed in the IDE and the open
+      group's }
+    function PackagesToRequire(const AFileName: string): TArray<string>;
     { a required package added (once) }
     function AddRequires(const AFileName, AName: string): Boolean;
     { an entry (by name) taken out of the section }
@@ -47,8 +56,8 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.IOUtils, System.Math, Vcl.WinControls, Vcl.Base.Forms, Vcl.Commands, Vcl.Base.Dialogs, System.Json, System.Lang, Vcl.Panel, Vcl.Buttons, Vcl.ListBox,
-  Vcl.InputDialog, Vcl.TextEditor.CodeEditor, IdeShell, IdeStrings, IdeMenus, LumiProjectFile;
+  System.IOUtils, System.Math, Vcl.WinControls, Vcl.Base.Forms, Vcl.Commands, Vcl.Base.Dialogs, System.Json, System.Lang, Vcl.Panel, Vcl.Labels, Vcl.PageControl, Vcl.Buttons, Vcl.ListBox,
+  Vcl.TextEditor.CodeEditor, IdeShell, IdeStrings, IdeMenus, LumiProjectFile;
 {$ENDREGION}
 
 type
@@ -211,6 +220,83 @@ begin
     Insert(Section + sLineBreak + sLineBreak, Result, Before);
 end;
 
+function WithPackageEntry(const AText, ASection, AEntry: string): string;
+begin
+  if Length(PackageEntries(AText, ASection)) = 0 then
+    Exit(WithPackageEntries(AText, ASection, [AEntry]));
+  Result := AText;
+  var Close: Integer;
+  FindSection(Result, ASection, Close);
+  Insert(',' + sLineBreak + '  ' + AEntry, Result, Close);
+end;
+
+function WithoutPackageEntry(const AText, ASection, AName: string): string;
+begin
+  Result := AText;
+  var Close: Integer;
+  var Index := FindSection(Result, ASection, Close);
+  if Index = 0 then
+    Exit;
+  Index := Index + Length(ASection);
+
+  { the entry's first character, the comma before it and the one after (0: none) }
+  var First := 0;
+  var CommaBefore := 0;
+  var Found := False;
+  var CommaAfter := 0;
+  while Index <= Close do
+  begin
+    var Skipped := SkipCommentOrString(Result, Index);
+    if (Skipped >= Index) and (Result[Index] <> '''') then
+    begin
+      Index := Skipped + 1;
+      Continue;
+    end;
+    if CharInSet(Result[Index], [',', ';']) then
+    begin
+      if (First > 0) and SameText(PackageEntryName(Trim(WithoutComments(Copy(Result, First, Index - First))
+        .Replace(#13, ' ').Replace(#10, ' ').Replace(#9, ' '))), AName) then
+      begin
+        Found := True;
+        if Result[Index] = ',' then
+          CommaAfter := Index;
+        Break;
+      end;
+      CommaBefore := Index;
+      First := 0;
+    end
+    else if (First = 0) and (Result[Index] > ' ') then
+      First := Index;
+    Index := Math.Max(Index, Skipped) + 1;
+  end;
+  if not Found then
+    Exit;
+
+  if CommaAfter > 0 then
+  begin
+    { up to the next entry: what follows on its line, its own comment, goes with it }
+    var Last := CommaAfter;
+    while (Last < Length(Result)) and CharInSet(Result[Last + 1], [' ', #9]) do
+      Inc(Last);
+    if Copy(Result, Last + 1, 2) = '//' then
+      Last := SkipCommentOrString(Result, Last + 1);
+    while (Last < Length(Result)) and CharInSet(Result[Last + 1], [' ', #9, #13, #10]) do
+      Inc(Last);
+    Delete(Result, First, Last - First + 1);
+  end
+  else if CommaBefore > 0 then
+  begin
+    { the last one: the comma before it too }
+    Delete(Result, First, Close - First);
+    if Trim(Copy(Result, CommaBefore + 1, First - CommaBefore - 1)) = '' then
+      Delete(Result, CommaBefore, First - CommaBefore)
+    else
+      Delete(Result, CommaBefore, 1);
+  end
+  else
+    Result := WithPackageEntries(Result, ASection, nil);
+end;
+
 constructor TIdePackageEditor.Create(AShell: Vcl.WinForms.TWinForm);
 begin
   inherited Create;
@@ -227,12 +313,52 @@ begin
     Result := Shell.Tabs.ActivePage.Hint;
 end;
 
+function TIdePackageEditor.PackageText(const AFileName: string): string;
+begin
+  var Open := Shell.EditorForFile(AFileName);
+  if Assigned(Open) and (Open.Parent is TPageTabSheet) and TPageTabSheet(Open.Parent).Modified then
+    Exit(Open.Text);
+  Result := TFile.ReadAllText(AFileName, TEncoding.UTF8);
+end;
+
 procedure TIdePackageEditor.WritePackage(const AFileName, AText: string);
 begin
   var Open := Shell.EditorForFile(AFileName);
   if Assigned(Open) then
     Open.Text := AText;
   TFile.WriteAllText(AFileName, AText, TEncoding.UTF8);
+  if Assigned(Open) and (Open.Parent is TPageTabSheet) then
+    TPageTabSheet(Open.Parent).Modified := False;
+end;
+
+function TIdePackageEditor.PackagesToRequire(const AFileName: string): TArray<string>;
+begin
+  var Names := TStringList.Create;
+  try
+    Names.Sorted := True;
+    Names.Duplicates := dupIgnore;
+    for var Package in TDirectory.GetFiles(ExtractFileDir(ParamStr(0)), '*.fpl') do
+      Names.Add(ChangeFileExt(ExtractFileName(Package), ''));
+    for var Installed in Shell.InstalledPackages do
+      Names.Add(ChangeFileExt(ExtractFileName(Installed.FileName), ''));
+    for var Project in Shell.ProjectArea.GroupProjects do
+      if DirectoryExists(Project) then
+        for var Package in TDirectory.GetFiles(Project, '*.fpk') do
+          Names.Add(ChangeFileExt(ExtractFileName(Package), ''));
+
+    var Taken := [ChangeFileExt(ExtractFileName(AFileName), '')];
+    for var Entry in PackageEntries(PackageText(AFileName), PackageRequires) do
+      Taken := Taken + [PackageEntryName(Entry)];
+    for var Name in Taken do
+    begin
+      var Index := Names.IndexOf(Name);
+      if Index >= 0 then
+        Names.Delete(Index);
+    end;
+    Result := Names.ToStringArray;
+  finally
+    Names.Free;
+  end;
 end;
 
 function TIdePackageEditor.AddRequires(const AFileName, AName: string): Boolean;
@@ -241,13 +367,12 @@ begin
   if not Result then
     Exit;
 
-  var Text := TFile.ReadAllText(AFileName, TEncoding.UTF8);
-  var Entries := PackageEntries(Text, PackageRequires);
-  for var Entry in Entries do
+  var Text := PackageText(AFileName);
+  for var Entry in PackageEntries(Text, PackageRequires) do
     if SameText(PackageEntryName(Entry), AName) then
       Exit;
 
-  WritePackage(AFileName, WithPackageEntries(Text, PackageRequires, Entries + [AName]));
+  WritePackage(AFileName, WithPackageEntry(Text, PackageRequires, AName));
 end;
 
 function TIdePackageEditor.Remove(const AFileName, ASection, AName: string): Boolean;
@@ -256,16 +381,29 @@ begin
   if not FileExists(AFileName) then
     Exit;
 
-  var Text := TFile.ReadAllText(AFileName, TEncoding.UTF8);
-  var Kept: TArray<string> := nil;
-  for var Entry in PackageEntries(Text, ASection) do
-    if SameText(PackageEntryName(Entry), AName) then
-      Result := True
-    else
-      Kept := Kept + [Entry];
-
+  var Text := PackageText(AFileName);
+  var Changed := WithoutPackageEntry(Text, ASection, AName);
+  Result := Changed <> Text;
   if Result then
-    WritePackage(AFileName, WithPackageEntries(Text, ASection, Kept));
+    WritePackage(AFileName, Changed);
+end;
+
+type
+  TPackageSelection = class(TComponent)
+  public
+    Lists: TArray<TListBox>;
+    RemoveButton: TButton;
+    procedure Select(ASender: TObject; AIndex: Integer);
+  end;
+
+procedure TPackageSelection.Select(ASender: TObject; AIndex: Integer);
+begin
+  if AIndex < 0 then
+    Exit;
+  for var List in Lists do
+    if List <> ASender then
+      List.SelectedIndex := -1;
+  RemoveButton.Enabled := True;
 end;
 
 procedure TIdePackageEditor.ShowEditor(const AFileName: string);
@@ -279,32 +417,33 @@ begin
 
   var Dialog := Shell.ModalDialog(PlainCaption(SRes(@SCmdComponentPackageEditor)).TrimRight(['.']) + ' - ' + ExtractFileName(FileName), dsLarge);
   try
-    var ContainsLabel := TPanel.Create(Dialog);
+    var ContainsLabel := TLabel.Create(Dialog);
     ContainsLabel.Parent := Dialog;
     ContainsLabel.Caption := PackageContains;
     var ContainsList := TListBox.Create(Dialog);
     ContainsList.Parent := Dialog;
 
-    var RequiresLabel := TPanel.Create(Dialog);
+    var RequiresLabel := TLabel.Create(Dialog);
     RequiresLabel.Parent := Dialog;
     RequiresLabel.Caption := PackageRequires;
     var RequiresList := TListBox.Create(Dialog);
     RequiresList.Parent := Dialog;
 
+    var Buttons: TArray<TButton> := nil;
     var Fill: TProc := procedure
       begin
-        var Text := TFile.ReadAllText(FileName, TEncoding.UTF8);
+        var Text := PackageText(FileName);
         ContainsList.Items.Clear;
         for var Entry in PackageEntries(Text, PackageContains) do
           ContainsList.Items.Add(Entry);
         RequiresList.Items.Clear;
         for var Entry in PackageEntries(Text, PackageRequires) do
           RequiresList.Items.Add(Entry);
+        if Assigned(Buttons) then
+          Buttons[2].Enabled := False;
       end;
-    Fill();
 
     { the buttons down the right side (a gap before the project's), all as wide as the widest caption }
-    var Buttons: TArray<TButton> := nil;
     var AddButton: TFunc<PResStringRec, TProc, TButton> := function(ATitle: PResStringRec; AAction: TProc): TButton
       begin
         Result := TButton.Create(Dialog);
@@ -328,12 +467,13 @@ begin
       end);
     AddButton(@SPackageEditorAddRequires, procedure
       begin
-        var Name := '';
-        if SCInputQuery(PlainCaption(SRes(@SPackageEditorAddRequires)), SRes(@SPromptPackageName), Name) then
-          AddRequires(FileName, Trim(Name));
+        var Names := PackagesToRequire(FileName);
+        var Chosen := Shell.ChooseFrom(PlainCaption(SRes(@SPackageEditorAddRequires)), Names);
+        if Chosen >= 0 then
+          AddRequires(FileName, Names[Chosen]);
         Fill();
       end);
-    AddButton(@SToolRemove, procedure
+    var RemoveButton := AddButton(@SToolRemove, procedure
       begin
         if ContainsList.SelectedIndex >= 0 then
           Remove(FileName, PackageContains, PackageEntryName(ContainsList.Items[ContainsList.SelectedIndex].Caption))
@@ -341,12 +481,27 @@ begin
           Remove(FileName, PackageRequires, PackageEntryName(RequiresList.Items[RequiresList.SelectedIndex].Caption));
         Fill();
       end);
+    { one selection over the two lists: what Remove takes out }
+    var Selection := TPackageSelection.Create(Dialog);
+    Selection.Lists := [ContainsList, RequiresList];
+    Selection.RemoveButton := RemoveButton;
+    ContainsList.OnSelect := Selection.Select;
+    RequiresList.OnSelect := Selection.Select;
 
     AddButton(@SCmdProjectCompile, procedure begin ExecuteCommand('project.compile'); end);
     AddButton(@SCmdComponentInstallPackages, procedure begin ExecuteCommand('component.installPackages'); end);
     AddButton(@SCmdProjectOptions, procedure begin ExecuteCommand('project.options'); end);
 
-    Shell.DialogButtons(Dialog);
+    Fill();
+
+    { every change is written at once: nothing to confirm or cancel }
+    var CloseButton := TButton.Create(Dialog);
+    CloseButton.Parent := Shell.DialogBar(Dialog);
+    CloseButton.Caption := SRes(@SDialogClose);
+    CloseButton.ModalResult := mrOk;
+    CloseButton.Default := True;
+    CloseButton.Cancel := True;
+    CloseButton.SetBounds(Dialog.ClientWidth - 96, 8, 84, 28);
     var ButtonWidth := 104;
     for var Button in Buttons do
       ButtonWidth := Max(ButtonWidth, Button.PreferredWidth);
@@ -389,10 +544,11 @@ begin
     procedure(ACall: TCommandCall)
     begin
       var FileName := ACall.ArgText('path', PackageFile);
-      var Ok := if SameText(ACall.ArgText('section', PackageContains), PackageRequires) then
-        AddRequires(FileName, ACall.ArgText('name'))
-      else
-        Shell.AddUnitToPackage(FileName, ACall.ArgText('name'));
+      var IsUnit := not SameText(ACall.ArgText('section', PackageContains), PackageRequires);
+      if IsUnit and not FileExists(ACall.ArgText('name')) then
+        raise Exception.Create('no such file: ' + ACall.ArgText('name'));
+      var Ok := if IsUnit then Shell.AddUnitToPackage(FileName, ACall.ArgText('name')) else
+        AddRequires(FileName, ACall.ArgText('name'));
       ACall.ResultDoc := JsonObjectOf(['ok', Ok]);
     end, 'project', '', '',
     '''

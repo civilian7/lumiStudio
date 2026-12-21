@@ -82,6 +82,8 @@ begin
   Shell.Settings.LoadOptions;
   Shell.LoadExternalTools;
   Shell.BuildMenu;
+  { the bars and buttons hidden, the captions: the options' }
+  Shell.BuildToolBar;
   { the startup desktop chosen (View > Desktops), else the last session's }
   StartupStep(SRes(@SSplashDesktop));
   if (Shell.Options.StartupDesktop = '') or not Shell.Desktops.LoadDesktop(Shell.Options.StartupDesktop) then

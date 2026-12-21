@@ -1029,8 +1029,10 @@ begin
   ExStyle := WINDOW_EX_STYLE(Params.ExStyle);
   if Assigned(Application) and Application.Unattended then
     ExStyle := ExStyle or WS_EX_NOACTIVATE;
-  { the size asked for: a popup window gets WM_SIZE while it is created, with
-    the creation's 100 x 100, which would overwrite it }
+  { the size and place asked for: the window gets WM_SIZE and WM_MOVE while it is created, with the creation's
+    100 x 100 and Windows' own place, which would overwrite them }
+  var WantedLeft := Left;
+  var WantedTop := Top;
   var WantedWidth := Width;
   var WantedHeight := Height;
   FHandle := CreateWindowExW(ExStyle, FormWindowClass, PWideChar(UnicodeString(FCaption)),
@@ -1059,8 +1061,8 @@ begin
   SetWindowPos(FHandle, 0, 0, 0, R.Right - R.Left, R.Bottom - R.Top, SWP_NOMOVE or SWP_NOZORDER or SWP_NOACTIVATE);
   { a place set before the window existed (a popup at the item it opens from):
     Left and Top are screen pixels, as a VCL form's; 0, 0 leaves it to Windows }
-  if (Left <> 0) or (Top <> 0) then
-    SetWindowPos(FHandle, 0, Round(Left), Round(Top), 0, 0, SWP_NOSIZE or SWP_NOZORDER or SWP_NOACTIVATE)
+  if (WantedLeft <> 0) or (WantedTop <> 0) then
+    SetWindowPos(FHandle, 0, Round(WantedLeft), Round(WantedTop), 0, 0, SWP_NOSIZE or SWP_NOZORDER or SWP_NOACTIVATE)
   { the start position the form asks for (a top-level window) }
   else if (FParentWindow = 0) and (FStartPosition = spDesigned) then
     SetWindowPos(FHandle, 0, FDesignedLeft, FDesignedTop, 0, 0, SWP_NOSIZE or SWP_NOZORDER or SWP_NOACTIVATE)

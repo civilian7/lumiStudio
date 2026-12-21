@@ -28,7 +28,7 @@ type
 
 const
   { sorted by id }
-  Methods: array[0..641] of TApiMethod = (
+  Methods: array[0..643] of TApiMethod = (
     (Id: 'action.setEnabled'; Schema: '{"type":"object","properties":{"command":{"type":"string"},"enabled":{"type":"boolean"}},"required":' +
       '["command","enabled"]}'),
     (Id: 'action.setShortcut'; Schema: '{"type":"object","properties":{"command":{"type":"string"},"shortcut":{"type":"string","description"' +
@@ -694,6 +694,9 @@ const
       'ages"}}}'),
     (Id: 'project.remove'; Schema: ''),
     (Id: 'project.resources'; Schema: ''),
+    (Id: 'project.runtimeDependencies'; Schema: ''),
+    (Id: 'project.runtimeModules'; Schema: '{"type":"object","properties":{"file":{"type":"string","description":"the .exe, .dll or .fpl (none: ' +
+      'the project''s program)"}}}'),
     (Id: 'project.saveAsTemplate'; Schema: ''),
     (Id: 'project.setConfiguration'; Schema: '{"type":"object","properties":{"name":{"type":"string","description":"Debug, Release or one of the p' +
       'roject''s"}},"required":["name"]}'),

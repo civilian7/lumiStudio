@@ -1375,8 +1375,19 @@ begin
       한 항목의 값이 바뀐 것으로 알리면(<c>False</c>) 다시 그리기만 하고
       <c>FFlatNodes</c> 는 그대로라, <b>코드로 <c>Expanded := True</c> 를 해도 자식이
       나타나지 않는다</b>(마우스로 토글하는 길은 BuildFlatList 를 직접 불러 가려져 있었다).
-      TTreeNodes.Update 가 AItem=nil 을 「구조가 바뀜」으로 읽어 목록을 다시 만든다. }
+      TTreeNodes.Update 가 AItem=nil 을 「구조가 바뀜」으로 읽어 목록을 다시 만든다.
+      주의: <b>자식 노드는 그 길로 목록이 만들어지지 않는다</b> — 자식 컬렉션의 Update 는 지워진 것이
+      있을 때만 다시 만든다(늘기만 한 경우를 거르려고). 그래서 여기서 직접 다시 만든다. }
     Changed(True);
+
+    if (Collection.Owner is TTreeNode) and HasChildren then
+    begin
+      var LTree := TreeView;
+      if Assigned(LTree) then
+      begin
+        LTree.RebuildFlatFromCollection;
+      end;
+    end;
   end;
 end;
 

@@ -276,7 +276,7 @@ begin
   if AEditor = nil then
     Exit;
   if AFix.StartsWith('uses:') then
-    Shell.AddUsesUnit(AEditor, Copy(AFix, 6, MaxInt))
+    Shell.AddUsesUnit(AEditor, Copy(AFix, 6, MaxInt), True)
   else if AFix = 'var' then
     Shell.Refactoring.DeclareCommand(False)
   else if AFix = 'field' then

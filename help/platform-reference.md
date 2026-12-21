@@ -287,12 +287,15 @@ makes its installer with Inno Setup: `out\installer\<name>-setup-<version>.exe`.
   1. the `package` keys above;
   2. `installer.custom.iss` beside the project file, added at the end of the
      generated script (registry, file types, `[Code]`): Project > Installer
-     Script > Edit Additions;
+     Script > Edit Custom Script;
   3. `installer.iss`, the project's own: `lumi package --eject` (Project >
-     Installer Script > Eject and Edit) makes it of the generated script once,
+     Installer Script > Edit Script) makes it of the generated script once,
      and from then on it is compiled as it is. The build passes
      `AppVersion`, `DistDir`, `OutputDir` and, when signing, `SignTool` as
      defines.
+  Project > Runtime Dependencies lists what the built program needs: its
+  packages and external DLLs, theirs after them, and what is missing or of
+  another build.
   `--check` compiles the script without an installer (its errors at their lines).
 - **Signing** (only with a `sign` section): `"certificate"` - a thumbprint in
   the user's store, or `"auto"`; or `"file"` - a `.pfx`, its password in

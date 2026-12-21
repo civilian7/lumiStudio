@@ -3601,6 +3601,10 @@ begin
 end;
 procedure TDialog.CenterOnHostForm;
 begin
+  { 창끼리 잰다 - Left/Top 은 화면 픽셀이지만 Width/Height 는 배율 전의 클라이언트 크기라 섞으면 어긋난다. }
+  HandleNeeded;
+  var LWindow: TRect;
+  GetWindowRect(Handle, LWindow);
   var LHost := ResolveHostForm;
   if (not Assigned(LHost)) or (not LHost.HandleAllocated) then
   begin
@@ -3615,15 +3619,17 @@ begin
     if Assigned(LMon) then
     begin
       var LWork := LMon.WorkareaRect;
-      Left := LWork.Left + System.Math.Max(0, (LWork.Width - Width) div 2);
-      Top := LWork.Top + System.Math.Max(0, (LWork.Height - Height) div 2);
+      Left := LWork.Left + System.Math.Max(0, (LWork.Width - LWindow.Width) div 2);
+      Top := LWork.Top + System.Math.Max(0, (LWork.Height - LWindow.Height) div 2);
     end;
 
     Exit;
   end;
 
-  var LLeft := LHost.Left + (LHost.Width - Width) div 2;
-  var LTop := LHost.Top + (LHost.Height - Height) div 2;
+  var LHostWindow: TRect;
+  GetWindowRect(LHost.Handle, LHostWindow);
+  var LLeft := LHostWindow.Left + (LHostWindow.Width - LWindow.Width) div 2;
+  var LTop := LHostWindow.Top + (LHostWindow.Height - LWindow.Height) div 2;
 
   { 주의: 주인 창이 화면 가장자리에 걸쳐 있으면 대화상자가 화면 밖으로 나간다 —
     <b>그 창이 놓인</b> 모니터의 작업 영역 안으로 되돌린다. }
@@ -3631,8 +3637,8 @@ begin
   if Assigned(LMon) then
   begin
     var LWork := LMon.WorkareaRect;
-    Left := EnsureRange(LLeft, LWork.Left, System.Math.Max(LWork.Left, LWork.Right - Width));
-    Top := EnsureRange(LTop, LWork.Top, System.Math.Max(LWork.Top, LWork.Bottom - Height));
+    Left := EnsureRange(LLeft, LWork.Left, System.Math.Max(LWork.Left, LWork.Right - LWindow.Width));
+    Top := EnsureRange(LTop, LWork.Top, System.Math.Max(LWork.Top, LWork.Bottom - LWindow.Height));
     Exit;
   end;
 

@@ -4098,9 +4098,16 @@ begin
     Exit(False);
   end;
   OutputExe := ChangeFileExt(ExtractFileName(JStr(Project, 'main')), '.exe');
+  { the script is the project's source from here on: its files by their place beside it (Inno reads them so), not
+    where the project is on this computer }
+  var Info := PackageInfo;
+  if Info.CustomInclude <> '' then
+    Info.CustomInclude := ExtractRelativePath(ProjectDir, Info.CustomInclude);
+  if Info.IconFile <> '' then
+    Info.IconFile := ExtractRelativePath(ProjectDir, Info.IconFile);
   with TStringList.Create do
   try
-    Text := InstallerScript(PackageInfo, True);
+    Text := InstallerScript(Info, True);
     WriteBOM := True;
     SaveToFile(Target, TEncoding.UTF8);
   finally

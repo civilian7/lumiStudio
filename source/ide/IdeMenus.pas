@@ -40,8 +40,6 @@ resourcestring
   SCmdFileSaveAll = '모두 저장(&L)';
   SCmdFileClose = '닫기(&C)';
   SCmdFileCloseAll = '모두 닫기(&Y)';
-  SCmdFileCompare = '디스크 파일과 비교(&K)';
-  SCmdFileCompareWith = '다른 파일과 비교(&W)...';
   SCmdFilePrint = '인쇄(&P)...';
   SCmdFileExit = '끝내기(&X)';
   SCmdEdit = '편집(&E)';
@@ -188,13 +186,13 @@ resourcestring
   SCmdEditorExtractAllStrings = '모든 문자열 추출(&A)...';
   SCmdRefactorSignature = '시그니처(&G)';
   SCmdRefactorChangeParams = '매개변수 변경(&P)...';
-  SCmdRefactorConstParameters = 'const 매개변수(&A)';
-  SCmdRefactorEncapsulateField = '필드 캡슐화(&E)';
+  SCmdRefactorConstParameters = 'const 매개변수(&A)...';
+  SCmdRefactorEncapsulateField = '필드 캡슐화(&E)...';
   SCmdRefactorSafeDelete = '안전 삭제(&D)...';
   SCmdRefactorConvert = '코드 변환(&C)';
-  SCmdRefactorConvertToFormat = 'Format 으로 바꾸기(&M)';
-  SCmdRefactorCompleteCase = 'Case 완성(&C)';
-  SCmdRefactorRemoveWith = 'With 제거(&W)';
+  SCmdRefactorConvertToFormat = 'Format 으로 바꾸기(&M)...';
+  SCmdRefactorCompleteCase = 'Case 완성(&C)...';
+  SCmdRefactorRemoveWith = 'With 제거(&W)...';
   SCmdRefactorSyncEdit = '동기 편집(&Y)';
   SCmdRefactorHierarchy = '클래스 계층(&H)';
   SCmdRefactorPullMembersUp = '멤버를 위로 올리기(&U)...';
@@ -222,6 +220,7 @@ resourcestring
   SCmdProjectClean = '정리(&N)';
   SCmdProjectInformation = '정보(&I)';
   SCmdProjectPeInfo = 'PE 정보(&P)';
+  SCmdProjectRuntimeDependencies = '런타임 종속성(&U)...';
   SCmdProjectMaintenance = '유지 관리(&M)';
   SCmdProjectFormatSources = '소스 서식 정리(&F)';
   SCmdProjectCheckSpelling = '맞춤법 검사(&K)';
@@ -234,9 +233,9 @@ resourcestring
   SCmdProjectLanguagesUpdate = '언어 파일 갱신(&U)';
   SCmdProjectDeployment = '배포(&D)';
   SCmdProjectInstaller = '설치 스크립트(&T)';
-  SCmdProjectInstallerEdit = '꺼내서 편집(&E)';
-  SCmdProjectInstallerCustom = '덧붙이기 편집(&A)';
-  SCmdProjectInstallerCheck = '검사(&C)';
+  SCmdProjectInstallerEdit = '스크립트 편집(&E)';
+  SCmdProjectInstallerCustom = '사용자 지정 스크립트 편집(&U)';
+  SCmdProjectInstallerCheck = '구문 검사(&S)';
   SCmdProjectAddToRepository = '저장소에 추가(&E)...';
   SCmdProjectSaveAsTemplate = '프로젝트 템플릿 만들기(&K)...';
   SCmdProjectOptions = '옵션(&O)...';
@@ -277,6 +276,9 @@ resourcestring
   SCmdToolsPackageManager = '패키지 관리자(&G)...';
   SCmdToolsRepository = '저장소(&Y)...';
   SCmdToolsTemplateLibraries = '템플릿 라이브러리(&T)...';
+  SCmdToolsCompareFiles = '파일 비교(&F)';
+  SCmdFileCompare = '디스크 파일과 비교(&K)';
+  SCmdFileCompareWith = '다른 파일과 비교(&W)...';
   SCmdToolsApiClient = 'API 클라이언트(&I)';
   SCmdToolsApiClientShow = '열기(&S)';
   SCmdToolsApiClientNew = '새 컬렉션(&N)';
@@ -341,7 +343,7 @@ type
   end;
 
 const
-  MenuEntries: array[0..363] of TMenuEntry = (
+  MenuEntries: array[0..364] of TMenuEntry = (
     (Level: 0; Id: 'file'; Title: @SCmdFile; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
     (Level: 1; Id: 'file.new'; Title: @SCmdFileNew; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
     (Level: 2; Id: 'file.new.project'; Title: @SCmdFileNewProject; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
@@ -368,13 +370,10 @@ const
     (Level: 1; Id: 'file.save'; Title: @SCmdFileSave; Shortcut: 'Ctrl+S'; IsMenu: False; When: 'modified'; Hidden: False),
     (Level: 1; Id: 'file.saveAs'; Title: @SCmdFileSaveAs; Shortcut: ''; IsMenu: False; When: 'file'; Hidden: False),
     (Level: 1; Id: 'file.saveProjectAs'; Title: @SCmdFileSaveProjectAs; Shortcut: ''; IsMenu: False; When: 'project'; Hidden: False),
-    (Level: 1; Id: 'file.saveAll'; Title: @SCmdFileSaveAll; Shortcut: 'Shift+Ctrl+S'; IsMenu: False; When: 'pages'; Hidden: False),
+    (Level: 1; Id: 'file.saveAll'; Title: @SCmdFileSaveAll; Shortcut: 'Shift+Ctrl+S'; IsMenu: False; When: 'anyModified'; Hidden: False),
     (Level: 1; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'file.close'; Title: @SCmdFileClose; Shortcut: ''; IsMenu: False; When: 'pages'; Hidden: False),
     (Level: 1; Id: 'file.closeAll'; Title: @SCmdFileCloseAll; Shortcut: ''; IsMenu: False; When: 'pagesOrProject'; Hidden: False),
-    (Level: 1; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
-    (Level: 1; Id: 'file.compare'; Title: @SCmdFileCompare; Shortcut: ''; IsMenu: False; When: 'code'; Hidden: False),
-    (Level: 1; Id: 'file.compareWith'; Title: @SCmdFileCompareWith; Shortcut: ''; IsMenu: False; When: 'file'; Hidden: False),
     (Level: 1; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'file.print'; Title: @SCmdFilePrint; Shortcut: ''; IsMenu: False; When: 'file'; Hidden: False),
     (Level: 1; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
@@ -469,7 +468,7 @@ const
     (Level: 2; Id: 'view.classExplorer'; Title: @SCmdViewClassExplorer; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 2; Id: 'view.fileExplorer'; Title: @SCmdViewFileExplorer; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 2; Id: 'view.modelView'; Title: @SCmdViewModelView; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
-    (Level: 2; Id: 'view.flowchart'; Title: @SCmdViewFlowchart; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
+    (Level: 2; Id: 'view.flowchart'; Title: @SCmdViewFlowchart; Shortcut: ''; IsMenu: False; When: 'code'; Hidden: False),
     (Level: 2; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 2; Id: 'view.unitDependencies'; Title: @SCmdViewUnitDependencies; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 2; Id: 'view.codeMetrics'; Title: @SCmdViewCodeMetrics; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
@@ -571,7 +570,7 @@ const
     (Level: 1; Id: 'refactor.useUnit'; Title: @SCmdRefactorUseUnit; Shortcut: 'Alt+F11'; IsMenu: False; When: 'code'; Hidden: False),
     (Level: 0; Id: 'project'; Title: @SCmdProject; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
     (Level: 1; Id: 'project.add'; Title: @SCmdProjectAdd; Shortcut: 'Shift+F11'; IsMenu: False; When: 'project'; Hidden: False),
-    (Level: 1; Id: 'project.remove'; Title: @SCmdProjectRemove; Shortcut: ''; IsMenu: False; When: 'project'; Hidden: False),
+    (Level: 1; Id: 'project.remove'; Title: @SCmdProjectRemove; Shortcut: ''; IsMenu: False; When: 'removable'; Hidden: False),
     (Level: 1; Id: 'project.viewSource'; Title: @SCmdProjectViewSource; Shortcut: ''; IsMenu: False; When: 'project'; Hidden: False),
     (Level: 1; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'project.groupMenu'; Title: @SCmdProjectGroupMenu; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
@@ -579,8 +578,8 @@ const
     (Level: 2; Id: 'project.group.add'; Title: @SCmdProjectGroupAdd; Shortcut: ''; IsMenu: False; When: 'project'; Hidden: False),
     (Level: 2; Id: 'project.group.open'; Title: @SCmdProjectGroupOpen; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 2; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
-    (Level: 2; Id: 'project.group.activate'; Title: @SCmdProjectGroupActivate; Shortcut: ''; IsMenu: False; When: 'group'; Hidden: False),
-    (Level: 2; Id: 'project.dependencies'; Title: @SCmdProjectDependencies; Shortcut: ''; IsMenu: False; When: 'project'; Hidden: False),
+    (Level: 2; Id: 'project.group.activate'; Title: @SCmdProjectGroupActivate; Shortcut: ''; IsMenu: False; When: 'activatable'; Hidden: False),
+    (Level: 2; Id: 'project.dependencies'; Title: @SCmdProjectDependencies; Shortcut: ''; IsMenu: False; When: 'group'; Hidden: False),
     (Level: 2; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 2; Id: 'project.compileAll'; Title: @SCmdProjectCompileAll; Shortcut: ''; IsMenu: False; When: 'groupIdle'; Hidden: False),
     (Level: 2; Id: 'project.buildAll'; Title: @SCmdProjectBuildAll; Shortcut: ''; IsMenu: False; When: 'groupIdle'; Hidden: False),
@@ -591,13 +590,14 @@ const
     (Level: 1; Id: 'project.clean'; Title: @SCmdProjectClean; Shortcut: ''; IsMenu: False; When: 'idle'; Hidden: False),
     (Level: 1; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'project.information'; Title: @SCmdProjectInformation; Shortcut: ''; IsMenu: False; When: 'project'; Hidden: False),
-    (Level: 1; Id: 'project.peInfo'; Title: @SCmdProjectPeInfo; Shortcut: ''; IsMenu: False; When: 'project'; Hidden: False),
+    (Level: 1; Id: 'project.peInfo'; Title: @SCmdProjectPeInfo; Shortcut: ''; IsMenu: False; When: 'built'; Hidden: False),
+    (Level: 1; Id: 'project.runtimeDependencies'; Title: @SCmdProjectRuntimeDependencies; Shortcut: ''; IsMenu: False; When: 'built'; Hidden: False),
     (Level: 1; Id: 'project.maintenance'; Title: @SCmdProjectMaintenance; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
     (Level: 2; Id: 'project.formatSources'; Title: @SCmdProjectFormatSources; Shortcut: ''; IsMenu: False; When: 'project'; Hidden: False),
     (Level: 2; Id: 'project.checkSpelling'; Title: @SCmdProjectCheckSpelling; Shortcut: ''; IsMenu: False; When: 'project'; Hidden: False),
     (Level: 2; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 2; Id: 'project.clearUnitCache'; Title: @SCmdProjectClearUnitCache; Shortcut: ''; IsMenu: False; When: 'project'; Hidden: False),
-    (Level: 2; Id: 'project.archive'; Title: @SCmdProjectArchive; Shortcut: ''; IsMenu: False; When: 'project'; Hidden: False),
+    (Level: 2; Id: 'project.archive'; Title: @SCmdProjectArchive; Shortcut: ''; IsMenu: False; When: 'gitProject'; Hidden: False),
     (Level: 1; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'project.resources'; Title: @SCmdProjectResources; Shortcut: ''; IsMenu: False; When: 'project'; Hidden: False),
     (Level: 1; Id: 'project.languages'; Title: @SCmdProjectLanguages; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
@@ -607,7 +607,7 @@ const
     (Level: 1; Id: 'project.deployment'; Title: @SCmdProjectDeployment; Shortcut: ''; IsMenu: False; When: 'project'; Hidden: False),
     (Level: 1; Id: 'project.installer'; Title: @SCmdProjectInstaller; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
     (Level: 2; Id: 'project.installer.edit'; Title: @SCmdProjectInstallerEdit; Shortcut: ''; IsMenu: False; When: 'project'; Hidden: False),
-    (Level: 2; Id: 'project.installer.custom'; Title: @SCmdProjectInstallerCustom; Shortcut: ''; IsMenu: False; When: 'project'; Hidden: False),
+    (Level: 2; Id: 'project.installer.custom'; Title: @SCmdProjectInstallerCustom; Shortcut: ''; IsMenu: False; When: 'customInstaller'; Hidden: False),
     (Level: 2; Id: 'project.installer.check'; Title: @SCmdProjectInstallerCheck; Shortcut: ''; IsMenu: False; When: 'project'; Hidden: False),
     (Level: 1; Id: 'project.addToRepository'; Title: @SCmdProjectAddToRepository; Shortcut: ''; IsMenu: False; When: 'project'; Hidden: False),
     (Level: 1; Id: 'project.saveAsTemplate'; Title: @SCmdProjectSaveAsTemplate; Shortcut: ''; IsMenu: False; When: 'project'; Hidden: False),
@@ -651,7 +651,7 @@ const
     (Level: 1; Id: 'component.createTemplate'; Title: @SCmdComponentCreateTemplate; Shortcut: ''; IsMenu: False; When: 'designSelection'; Hidden: False),
     (Level: 1; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'component.installPackages'; Title: @SCmdComponentInstallPackages; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
-    (Level: 1; Id: 'component.packageEditor'; Title: @SCmdComponentPackageEditor; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
+    (Level: 1; Id: 'component.packageEditor'; Title: @SCmdComponentPackageEditor; Shortcut: ''; IsMenu: False; When: 'package'; Hidden: False),
     (Level: 0; Id: 'tools'; Title: @SCmdTools; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
     (Level: 1; Id: 'tools.options'; Title: @SCmdToolsOptions; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
@@ -659,6 +659,9 @@ const
     (Level: 1; Id: 'tools.repository'; Title: @SCmdToolsRepository; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'tools.templateLibraries'; Title: @SCmdToolsTemplateLibraries; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
+    (Level: 1; Id: 'tools.compareFiles'; Title: @SCmdToolsCompareFiles; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
+    (Level: 2; Id: 'file.compare'; Title: @SCmdFileCompare; Shortcut: ''; IsMenu: False; When: 'code'; Hidden: False),
+    (Level: 2; Id: 'file.compareWith'; Title: @SCmdFileCompareWith; Shortcut: ''; IsMenu: False; When: 'file'; Hidden: False),
     (Level: 1; Id: 'tools.apiClient'; Title: @SCmdToolsApiClient; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
     (Level: 2; Id: 'tools.apiClient.show'; Title: @SCmdToolsApiClientShow; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 2; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
@@ -749,7 +752,7 @@ const
     (Bar: 'align'; Id: 'designer.align.spaceAcross'; Icon: 'align-distribute'),
     (Bar: 'align'; Id: 'designer.align.spaceDown'; Icon: 'align-distribute'));
 
-  MenuIcons: array[0..214] of TMenuIcon = (
+  MenuIcons: array[0..215] of TMenuIcon = (
     (Id: 'file.new.project'; Icon: 'folder-new'),
     (Id: 'file.new.document'; Icon: 'file-new'),
     (Id: 'file.new.vclApp'; Icon: 'layout'),
@@ -906,6 +909,7 @@ const
     (Id: 'project.clean'; Icon: 'eraser'),
     (Id: 'project.information'; Icon: 'info'),
     (Id: 'project.peInfo'; Icon: 'info'),
+    (Id: 'project.runtimeDependencies'; Icon: 'flowchart'),
     (Id: 'project.formatSources'; Icon: 'format'),
     (Id: 'project.checkSpelling'; Icon: 'check'),
     (Id: 'project.clearUnitCache'; Icon: 'trash'),
@@ -994,6 +998,8 @@ procedure RefreshIdeMenu(AMenu: TMenuItem);
 procedure RefreshIdeToolBar(ABar: TToolBar);
 { A menu caption without its access key: 'Open...' for '&Open...', '열기...' for '열기(&O)...' }
 function PlainCaption(const ACaption: string): string;
+{ a dialog's title from its menu item's caption: the access key and the '...' left out }
+function DialogCaption(const ACaption: string): string;
 
 implementation
 
@@ -1005,6 +1011,11 @@ begin
     Delete(Result, At, 4)
   else
     Result := Result.Replace('&', '');
+end;
+
+function DialogCaption(const ACaption: string): string;
+begin
+  Result := PlainCaption(ACaption).TrimRight(['.']).TrimRight;
 end;
 
 { The closures are made in functions of their own: one made in a loop body
@@ -1170,7 +1181,7 @@ begin
 end;
 
 const
-  IdeMenuItems: array[0..300] of TResStringItem = (
+  IdeMenuItems: array[0..302] of TResStringItem = (
     (Res: @SCmdFile; Name: 'SCmdFile'),
     (Res: @SCmdFileNew; Name: 'SCmdFileNew'),
     (Res: @SCmdFileNewProject; Name: 'SCmdFileNewProject'),
@@ -1197,8 +1208,6 @@ const
     (Res: @SCmdFileSaveAll; Name: 'SCmdFileSaveAll'),
     (Res: @SCmdFileClose; Name: 'SCmdFileClose'),
     (Res: @SCmdFileCloseAll; Name: 'SCmdFileCloseAll'),
-    (Res: @SCmdFileCompare; Name: 'SCmdFileCompare'),
-    (Res: @SCmdFileCompareWith; Name: 'SCmdFileCompareWith'),
     (Res: @SCmdFilePrint; Name: 'SCmdFilePrint'),
     (Res: @SCmdFileExit; Name: 'SCmdFileExit'),
     (Res: @SCmdEdit; Name: 'SCmdEdit'),
@@ -1379,6 +1388,7 @@ const
     (Res: @SCmdProjectClean; Name: 'SCmdProjectClean'),
     (Res: @SCmdProjectInformation; Name: 'SCmdProjectInformation'),
     (Res: @SCmdProjectPeInfo; Name: 'SCmdProjectPeInfo'),
+    (Res: @SCmdProjectRuntimeDependencies; Name: 'SCmdProjectRuntimeDependencies'),
     (Res: @SCmdProjectMaintenance; Name: 'SCmdProjectMaintenance'),
     (Res: @SCmdProjectFormatSources; Name: 'SCmdProjectFormatSources'),
     (Res: @SCmdProjectCheckSpelling; Name: 'SCmdProjectCheckSpelling'),
@@ -1434,6 +1444,9 @@ const
     (Res: @SCmdToolsPackageManager; Name: 'SCmdToolsPackageManager'),
     (Res: @SCmdToolsRepository; Name: 'SCmdToolsRepository'),
     (Res: @SCmdToolsTemplateLibraries; Name: 'SCmdToolsTemplateLibraries'),
+    (Res: @SCmdToolsCompareFiles; Name: 'SCmdToolsCompareFiles'),
+    (Res: @SCmdFileCompare; Name: 'SCmdFileCompare'),
+    (Res: @SCmdFileCompareWith; Name: 'SCmdFileCompareWith'),
     (Res: @SCmdToolsApiClient; Name: 'SCmdToolsApiClient'),
     (Res: @SCmdToolsApiClientShow; Name: 'SCmdToolsApiClientShow'),
     (Res: @SCmdToolsApiClientNew; Name: 'SCmdToolsApiClientNew'),

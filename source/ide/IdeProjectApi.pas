@@ -28,7 +28,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.IOUtils, System.Json, Winapi.Windows, Vcl.Commands, System.Lang, LumiPe, IdeTypes, IdeStrings, IdeShell, LumiProjectFile;
+  System.IOUtils, System.Json, Winapi.Windows, Vcl.Commands, System.Lang, LumiPe, LumiDeploy, IdeTypes, IdeStrings, IdeShell, LumiProjectFile;
 {$ENDREGION}
 
 type
@@ -96,6 +96,8 @@ begin
       var Sources := TJsonArray.Create;
       for var Source in Shell.SearchFiles('*.pas;*.fpr;*.dpr;*.form', Folder) do
         Sources.Add(Source);
+      { the last build may have been another project's }
+      var OwnBuild := SameText(Shell.ProjectArea.LastBuildFolder, ExcludeTrailingPathDelimiter(Folder));
       var Projects := TJsonArray.Create;
       for var Project in Shell.ProjectArea.GroupProjects do
         Projects.Add(Project);
@@ -104,7 +106,7 @@ begin
         Configurations.Add(Configuration);
       ACall.ResultDoc := JsonObjectOf(['folder', Folder, 'name', ExtractFileName(ExcludeTrailingPathDelimiter(Folder)),
         'configuration', Shell.ProjectArea.ActiveConfiguration(Folder), 'configurations', Configurations,
-        'output', Shell.LastOutput, 'lastBuildOk', Shell.LastBuildOk, 'files', Sources, 'group',
+        'output', if OwnBuild then Shell.LastOutput else '', 'lastBuildOk', OwnBuild and Shell.LastBuildOk, 'files', Sources, 'group',
         Shell.ProjectArea.GroupFile, 'groupProjects', Projects]);
     end, 'project', '', '', '', Shell);
   RegisterCommand('project.addFile', function: string begin Result := 'Add a file to the project'; end,
@@ -244,7 +246,7 @@ begin
   RegisterCommand('project.peInfo', function: string begin Result := SRes(@SProjectPeInfo); end,
     procedure(ACall: TCommandCall)
     begin
-      var FileName := ACall.ArgText('file', Shell.LastOutput);
+      var FileName := ACall.ArgText('file', Shell.ProjectArea.ProjectOutput);
       if FileName = '' then
         raise Exception.Create('no file: build the project first, or name one');
       if not FileExists(FileName) then
@@ -301,6 +303,7 @@ begin
           Shell.Log(SRes(@SPeInfoHeader, [ExtractFileName(FileName), Modules.Count, ExportNames.Count]));
           for var Line in Lines do
             Shell.Log(Line);
+          Shell.ShowBottomPanel('output');
         end;
         ACall.ResultDoc := JsonObjectOf(['file', FileName, 'imports', Imports, 'missing', Missing, 'exports', ExportList]);
       finally
@@ -309,6 +312,32 @@ begin
         Modules.Free;
         ExportNames.Free;
       end;
+    end, 'project', '', '', '', Shell);
+
+  { Project > Runtime Dependencies as data }
+  RegisterCommand('project.runtimeModules', function: string begin Result := 'The modules the program needs'; end,
+    procedure(ACall: TCommandCall)
+    begin
+      var FileName := ACall.ArgText('file', Shell.ProjectArea.ProjectOutput);
+      if FileName = '' then
+        raise Exception.Create('no file: build the project first, or name one');
+      if not FileExists(FileName) then
+        raise Exception.CreateFmt('no file %s', [FileName]);
+      var List := TJsonArray.Create;
+      var Problems := TJsonArray.Create;
+      for var Module in Shell.ProjectArea.RuntimeModules(FileName) do
+      begin
+        var NeededBy := TJsonArray.Create;
+        for var By in Module.NeededBy do
+          NeededBy.Add(By);
+        List.Add(JsonObjectOf(['module', Module.Name,
+          'kind', if Module.Kind = rmPackage then 'package' else if Module.Kind = rmNative then 'native' else 'windows',
+          'found', Module.Found, 'path', Module.FileName, 'onDemand', Module.OnDemand,
+          'missingNames', Module.MissingNames, 'neededBy', NeededBy]));
+        if not Module.Found or (Module.MissingNames > 0) then
+          Problems.Add(Module.Name);
+      end;
+      ACall.ResultDoc := JsonObjectOf(['file', FileName, 'modules', List, 'problems', Problems]);
     end, 'project', '', '', '', Shell);
 
   { CnPack's Project Backup, kept to what git tracks (no build output, no secrets git ignores): the files as they

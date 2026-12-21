@@ -398,6 +398,7 @@ type
     procedure Archive(const AFile: WideString); safecall;
     procedure OptionsPage(APage: Integer); safecall;
     procedure PeInfo(const AFile: WideString; ALog: WordBool); safecall;
+    procedure RuntimeModules(const AFile: WideString); safecall;
     procedure NodeRect(const AName: WideString); safecall;
     function CreateProject(const ATemplate, AName, AFolder, ATitle, ADescription, ACompany, AVersion: WideString;
       AAddToGroup: WordBool): WideString; safecall;
@@ -4899,6 +4900,19 @@ begin
       Args.S['file'] := string(AFile);
     Args.B['log'] := ALog;
     Answer := ExecuteCommand('project.peInfo', Args.ToJSON(True));
+  finally
+    Args.Free;
+  end;
+end;
+
+procedure TProjectServices.RuntimeModules(const AFile: WideString);
+begin
+  var Args := TJsonObject.Create;
+  var Answer := '';
+  try
+    if AFile <> '' then
+      Args.S['file'] := string(AFile);
+    Answer := ExecuteCommand('project.runtimeModules', Args.ToJSON(True));
   finally
     Args.Free;
   end;

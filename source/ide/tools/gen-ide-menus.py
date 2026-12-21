@@ -43,13 +43,10 @@ file|파일(&F)|&File|
   file.save|저장(&S)|&Save|Ctrl+S|modified
   file.saveAs|다른 이름으로 저장(&A)...|Save &As...||file
   file.saveProjectAs|프로젝트를 다른 이름으로 저장(&E)...|Sav&e Project As...||project
-  file.saveAll|모두 저장(&L)|Save A&ll|Shift+Ctrl+S|pages
+  file.saveAll|모두 저장(&L)|Save A&ll|Shift+Ctrl+S|anyModified
   -
   file.close|닫기(&C)|&Close||pages
   file.closeAll|모두 닫기(&Y)|Close All||pagesOrProject
-  -
-  file.compare|디스크 파일과 비교(&K)|Compare with Dis&k||code
-  file.compareWith|다른 파일과 비교(&W)...|Compare &With...||file
   -
   file.print|인쇄(&P)...|&Print...||file
   -
@@ -144,7 +141,7 @@ view|보기(&V)|&View|
     view.classExplorer|클래스 탐색기(&C)|&Class Explorer|
     view.fileExplorer|파일 탐색기(&I)|F&ile Explorer|
     view.modelView|모델 뷰|Model View|
-    view.flowchart|순서도|Flowchart|
+    view.flowchart|순서도|Flowchart||code
     -
     view.unitDependencies|유닛 의존(&U)|&Unit Dependencies|
     view.codeMetrics|코드 지표(&M)|Code &Metrics|
@@ -223,15 +220,15 @@ refactor|리팩터링(&O)|Refact&or|
     editor.extractAllStrings|모든 문자열 추출(&A)...|Extract &All Strings...||writable
   refactor.signature|시그니처(&G)|Si&gnature|
     refactor.changeParams|매개변수 변경(&P)...|Change &Params...||writable
-    refactor.constParameters|const 매개변수(&A)|Const Par&ameters||writable
+    refactor.constParameters|const 매개변수(&A)...|Const Par&ameters...||writable
     -
-    refactor.encapsulateField|필드 캡슐화(&E)|Encapsulate Fi&eld||writable
+    refactor.encapsulateField|필드 캡슐화(&E)...|Encapsulate Fi&eld...||writable
     -
     refactor.safeDelete|안전 삭제(&D)...|Safe &Delete...||writable
   refactor.convert|코드 변환(&C)|&Convert Code|
-    refactor.convertToFormat|Format 으로 바꾸기(&M)|Convert to For&mat||writable
-    refactor.completeCase|Case 완성(&C)|Complete &Case||writable
-    refactor.removeWith|With 제거(&W)|Remove &With||writable
+    refactor.convertToFormat|Format 으로 바꾸기(&M)...|Convert to For&mat...||writable
+    refactor.completeCase|Case 완성(&C)...|Complete &Case...||writable
+    refactor.removeWith|With 제거(&W)...|Remove &With...||writable
     -
     refactor.syncEdit|동기 편집(&Y)|S&ync Edit|Shift+Ctrl+J|writable
   refactor.hierarchy|클래스 계층(&H)|Class &Hierarchy|
@@ -246,7 +243,7 @@ refactor|리팩터링(&O)|Refact&or|
   refactor.useUnit|유닛 사용(&E)...|Us&e Unit...|Alt+F11|code
 project|프로젝트(&P)|&Project|
   project.add|프로젝트에 추가(&A)...|&Add to Project...|Shift+F11|project
-  project.remove|프로젝트에서 제거(&R)...|&Remove from Project...||project
+  project.remove|프로젝트에서 제거(&R)...|&Remove from Project...||removable
   project.viewSource|소스 보기(&V)|&View Source||project
   -
   project.groupMenu|프로젝트 그룹(&J)|Pro&ject Group|
@@ -254,8 +251,8 @@ project|프로젝트(&P)|&Project|
     project.group.add|기존 프로젝트 추가(&X)...|Add E&xisting Project...||project
     project.group.open|프로젝트 그룹 열기(&O)...|&Open Project Group...|
     -
-    project.group.activate|활성화(&T)|Ac&tivate||group
-    project.dependencies|종속성(&E)...|D&ependencies...||project
+    project.group.activate|활성화(&T)|Ac&tivate||activatable
+    project.dependencies|종속성(&E)...|D&ependencies...||group
     -
     project.compileAll|모든 프로젝트 컴파일(&M)|Co&mpile All Projects||groupIdle
     project.buildAll|모든 프로젝트 빌드(&U)|B&uild All Projects||groupIdle
@@ -266,13 +263,14 @@ project|프로젝트(&P)|&Project|
   project.clean|정리(&N)|Clea&n||idle
   -
   project.information|정보(&I)|&Information||project
-  project.peInfo|PE 정보(&P)|&PE Information||project
+  project.peInfo|PE 정보(&P)|&PE Information||built
+  project.runtimeDependencies|런타임 종속성(&U)...|R&untime Dependencies...||built
   project.maintenance|유지 관리(&M)|&Maintenance|
     project.formatSources|소스 서식 정리(&F)|&Format Project Sources||project
     project.checkSpelling|맞춤법 검사(&K)|Chec&k Spelling||project
     -
     project.clearUnitCache|유닛 캐시 지우기(&H)|Clear Unit Cac&he||project
-    project.archive|압축 백업(&Z)|Archive Project (&Z)||project
+    project.archive|압축 백업(&Z)|Archive Project (&Z)||gitProject
   -
   project.resources|리소스와 이미지(&G)...|Resources and Ima&ges...||project
   project.languages|언어(&L)|&Languages|
@@ -281,9 +279,9 @@ project|프로젝트(&P)|&Project|
     project.languages.update|언어 파일 갱신(&U)|&Update Language Files||project
   project.deployment|배포(&D)|&Deployment||project
   project.installer|설치 스크립트(&T)|Ins&taller Script|
-    project.installer.edit|꺼내서 편집(&E)|&Eject and Edit||project
-    project.installer.custom|덧붙이기 편집(&A)|Edit &Additions||project
-    project.installer.check|검사(&C)|&Check||project
+    project.installer.edit|스크립트 편집(&E)|&Edit Script||project
+    project.installer.custom|사용자 지정 스크립트 편집(&U)|Edit C&ustom Script||customInstaller
+    project.installer.check|구문 검사(&S)|Check &Syntax||project
   project.addToRepository|저장소에 추가(&E)...|Add to R&epository...||project
   project.saveAsTemplate|프로젝트 템플릿 만들기(&K)...|Ma&ke Project Template...||project
   -
@@ -326,7 +324,7 @@ component|컴포넌트(&C)|&Component|
   component.createTemplate|컴포넌트 템플릿 만들기(&T)...|Create Component &Template...||designSelection
   -
   component.installPackages|패키지 설치(&P)...|Install &Packages...|
-  component.packageEditor|패키지 편집기(&E)...|Package &Editor...|
+  component.packageEditor|패키지 편집기(&E)...|Package &Editor...||package
 tools|도구(&T)|&Tools|
   tools.options|옵션(&O)...|&Options...|
   -
@@ -334,6 +332,9 @@ tools|도구(&T)|&Tools|
   tools.repository|저장소(&Y)...|Repositor&y...|
   tools.templateLibraries|템플릿 라이브러리(&T)...|&Template Libraries...|
   -
+  tools.compareFiles|파일 비교(&F)|Compare &Files|
+    file.compare|디스크 파일과 비교(&K)|Compare with Dis&k||code
+    file.compareWith|다른 파일과 비교(&W)...|Compare &With...||file
   tools.apiClient|API 클라이언트(&I)|AP&I Client|
     tools.apiClient.show|열기(&S)|&Show|
     -
@@ -407,6 +408,13 @@ CONDITIONS = {
     'project': 'a project open',
     'group': 'a project group open',
     'idle': 'a project open, nothing running (no debugging, no program)',
+    'built': 'the project has a program on disk',
+    'anyModified': 'a file, a form or an API collection changed',
+    'activatable': 'a project of the group or a configuration chosen in the project tree, not the active one',
+    'removable': 'a project or a file of one chosen in the project tree, or nothing chosen there',
+    'package': 'the project, or the file in front, is a package (.fpk)',
+    'customInstaller': 'a project open whose installer takes installer.custom.iss',
+    'gitProject': 'a project open, in a git repository',
     'groupIdle': 'a project group open, nothing running',
     'runnable': 'a project open and nothing running, or the debugger paused (continue)',
     'notDebugging': 'no debugging',
@@ -473,7 +481,7 @@ MENU_ICONS = {
     'project.viewSource': 'code', 'project.addNewProject': 'folder-new', 'project.group.add': 'add', 'project.group.open': 'folder-open',
     'project.group.activate': 'check', 'project.dependencies': 'flowchart', 'project.compileAll': 'play-all',
     'project.buildAll': 'play-all', 'project.compile': 'play', 'project.build': 'play', 'project.syntaxCheck': 'check',
-    'project.clean': 'eraser', 'project.information': 'info', 'project.peInfo': 'info', 'project.formatSources': 'format',
+    'project.clean': 'eraser', 'project.information': 'info', 'project.peInfo': 'info', 'project.runtimeDependencies': 'flowchart', 'project.formatSources': 'format',
     'project.checkSpelling': 'check', 'project.clearUnitCache': 'trash', 'project.archive': 'export',
     'project.resources': 'image', 'project.languages.add': 'add', 'project.languages.remove': 'trash',
     'project.languages.update': 'update', 'project.deployment': 'export', 'project.addToRepository': 'add', 'project.saveAsTemplate': 'file-save',
@@ -568,6 +576,8 @@ procedure RefreshIdeMenu(AMenu: TMenuItem);
 procedure RefreshIdeToolBar(ABar: TToolBar);
 { A menu caption without its access key: 'Open...' for '&Open...', '열기...' for '열기(&O)...' }
 function PlainCaption(const ACaption: string): string;
+{ a dialog's title from its menu item's caption: the access key and the '...' left out }
+function DialogCaption(const ACaption: string): string;
 
 implementation
 
@@ -579,6 +589,11 @@ begin
     Delete(Result, At, 4)
   else
     Result := Result.Replace('&', '');
+end;
+
+function DialogCaption(const ACaption: string): string;
+begin
+  Result := PlainCaption(ACaption).TrimRight(['.']).TrimRight;
 end;
 
 { The closures are made in functions of their own: one made in a loop body

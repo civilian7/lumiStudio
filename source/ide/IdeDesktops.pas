@@ -20,6 +20,8 @@ type
     DefaultDesktop: string;
     { on while View > Zen Mode is: the chrome kept, to show again }
     ZenOn: Boolean;
+    { the layout in use when it is no saved desktop: its command }
+    BuiltIn: string;
     ZenKept: TArray<Boolean>;
     ZenKeptState: TWindowState;
     { the project's breakpoints and watches being read back: not written meanwhile }
@@ -43,6 +45,10 @@ type
     procedure SaveDesktop(const AName: string);
     function LoadDesktop(const AName: string): Boolean;
     procedure SetCurrent(const AName: string);
+    { a layout of the IDE's own (its command: view.desktops.debug, .inspector) in use }
+    procedure SetBuiltIn(const ACommand: string);
+    { the title bar's text: the saved desktop's name, else the layout's }
+    function CurrentTitle: string;
     { View > Desktops > Set Startup Desktop }
     procedure StartupDesktopDialog;
     { Delphi's Set Debug Desktop: which saved desktop a debug session is in (and Debug Layout puts back); <None>:
@@ -263,7 +269,25 @@ end;
 procedure TIdeDesktops.SetCurrent(const AName: string);
 begin
   Current := Trim(AName);
+  BuiltIn := if Current = '' then 'view.desktops.default' else '';
   Shell.UpdateTitleBar;
+  Shell.CheckViewItems;
+end;
+
+procedure TIdeDesktops.SetBuiltIn(const ACommand: string);
+begin
+  Current := '';
+  BuiltIn := ACommand;
+  Shell.UpdateTitleBar;
+  Shell.CheckViewItems;
+end;
+
+function TIdeDesktops.CurrentTitle: string;
+begin
+  Result := if Current <> '' then Current
+    else if BuiltIn = 'view.desktops.inspector' then PlainCaption(SRes(@SCmdViewDesktopsInspector))
+    else if BuiltIn = 'view.desktops.debug' then PlainCaption(SRes(@SCmdViewDesktopsDebug))
+    else PlainCaption(SRes(@SCmdViewDesktopsDefault));
 end;
 
 function TIdeDesktops.DesktopJson: string;
@@ -523,6 +547,7 @@ begin
       Shell.WindowState := ZenKeptState;
     Shell.UpdateChrome;
   end;
+  Shell.CheckViewItems;
   Shell.FormDesigner.PlaceDesigns;
   if Assigned(Shell.ActiveEditor) and Shell.ActiveEditor.CanFocus then
     Shell.ActiveEditor.SetFocus;

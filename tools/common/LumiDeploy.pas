@@ -19,6 +19,27 @@ const
   (loaded when needed, libssl-3-x64.dll), and ALoaded's (the modules it loads while it runs, by name) }
 function DeploymentFiles(const AProgram, ABin: string; const ALoaded: TArray<string> = nil): TArray<string>;
 
+type
+  TRuntimeModuleKind = (rmPackage, rmNative, rmWindows);
+
+  { a module a program needs to run }
+  TRuntimeModule = record
+    Name: string;
+    { where it was found ('' nowhere; a Windows API set has no file) }
+    FileName: string;
+    Kind: TRuntimeModuleKind;
+    Found: Boolean;
+    { loaded when it is used, not as the program starts: named in the code, delay-loaded, or in ALoaded }
+    OnDemand: Boolean;
+    { names its importers want that this package does not export: built from other sources (0xC0000139 at the start) }
+    MissingNames: Integer;
+    NeededBy: TArray<string>;
+  end;
+
+{ the packages and libraries a program runs on, theirs after them, looked for beside the program, in ABin, then in
+  Windows - the ones not found too (DeploymentFiles has only files). Windows' own are listed, not followed }
+function RuntimeModules(const AProgram, ABin: string; const ALoaded: TArray<string> = nil): TArray<TRuntimeModule>;
+
 { where a deployed file goes under a folder: the program's folder keeps its layout, bin's modules go beside the
   program }
 function DeploymentTarget(const AProgram, AFileName, AFolder: string): string;
@@ -158,6 +179,129 @@ begin
   finally
     Seen.Free;
   end;
+end;
+
+function RuntimeModules(const AProgram, ABin: string; const ALoaded: TArray<string>): TArray<TRuntimeModule>;
+begin
+  var Modules: TArray<TRuntimeModule> := nil;
+  if not FileExists(AProgram) then
+    Exit(nil);
+  var OwnFolder := ExtractFilePath(ExpandFileName(AProgram));
+  var Bin := IncludeTrailingPathDelimiter(ABin);
+  var Windows := IncludeTrailingPathDelimiter(GetEnvironmentVariable('SystemRoot')) + 'System32\';
+  var Queue: TArray<string> := [ExpandFileName(AProgram)];
+  { who loads what as it starts: 'importer|module' }
+  var AtStart: TArray<string> := nil;
+
+  { the module's place in Modules: added, and followed, the first time }
+  var Need := function(const AName, ABy: string; AOnDemand: Boolean): Integer
+    begin
+      if not AOnDemand then
+        AtStart := AtStart + [LowerCase(ABy + '|' + AName)];
+      for var Index := 0 to High(Modules) do
+        if SameText(Modules[Index].Name, AName) then
+        begin
+          for var By in Modules[Index].NeededBy do
+            if SameText(By, ABy) then
+              Exit(Index);
+          Modules[Index].NeededBy := Modules[Index].NeededBy + [ABy];
+          Exit(Index);
+        end;
+
+      var Module := Default(TRuntimeModule);
+      Module.Name := AName;
+      Module.OnDemand := True;
+      Module.NeededBy := [ABy];
+      Module.Kind := if SameText(ExtractFileExt(AName), '.fpl') then rmPackage else rmNative;
+      if SameText(Copy(AName, 1, 7), 'api-ms-') or SameText(Copy(AName, 1, 7), 'ext-ms-') then
+      begin
+        Module.Kind := rmWindows;
+        Module.Found := True;
+      end
+      else if FileExists(OwnFolder + AName) then
+        Module.FileName := OwnFolder + AName
+      else if FileExists(Bin + AName) then
+        Module.FileName := Bin + AName
+      else if FileExists(Windows + AName) then
+      begin
+        Module.Kind := rmWindows;
+        Module.FileName := Windows + AName;
+      end;
+      if Module.FileName <> '' then
+      begin
+        Module.Found := True;
+        if Module.Kind <> rmWindows then
+          Queue := Queue + [Module.FileName];
+      end;
+      Modules := Modules + [Module];
+      Result := High(Modules);
+    end;
+
+  for var Loaded in ALoaded do
+    Need(ExtractFileName(Loaded), ExtractFileName(AProgram), True);
+  var Natives := FilesIn(Bin, '*.dll') + FilesIn(OwnFolder, '*.dll');
+  var Exported := TStringList.Create(True);
+  try
+    while Length(Queue) > 0 do
+    begin
+      var FileName := Queue[0];
+      Delete(Queue, 0, 1);
+      var By := ExtractFileName(FileName);
+      var Delayed: TStringArray;
+      for var Name in ReadImportModules(FileName, Delayed) do
+        Need(Name, By, False);
+      for var Name in Delayed do
+        Need(Name, By, True);
+
+      { what it wants of each package, against what the package has }
+      for var Import in ReadImports(FileName) do
+      begin
+        if not SameText(ExtractFileExt(Import.Module), '.fpl') then
+          Continue;
+        var Index := 0;
+        while not SameText(Modules[Index].Name, Import.Module) do
+          Inc(Index);
+        if not Modules[Index].Found then
+          Continue;
+        var At := Exported.IndexOf(LowerCase(Import.Module));
+        if At < 0 then
+        begin
+          var Names := ReadExports(Modules[Index].FileName);
+          Names.CaseSensitive := True;
+          Names.Sorted := True;
+          At := Exported.AddObject(LowerCase(Import.Module), Names);
+        end;
+        if TStringList(Exported.Objects[At]).IndexOf(Import.Name) < 0 then
+          Inc(Modules[Index].MissingNames);
+      end;
+
+      { a library named in its code: loaded when needed }
+      var Content := FileBytesText(FileName);
+      for var Native in Natives do
+        if not SameText(ExtractFileName(Native), By) and (Pos(LowerCase(ExtractFileName(Native)), Content) > 0) then
+          Need(ExtractFileName(Native), By, True);
+    end;
+  finally
+    Exported.Free;
+  end;
+
+  { loaded as the program starts: what it imports, and theirs - not what only a library loaded later imports }
+  var Starting: TArray<string> := [LowerCase(ExtractFileName(AProgram))];
+  while Length(Starting) > 0 do
+  begin
+    var By := Starting[0];
+    Delete(Starting, 0, 1);
+    for var Index := 0 to High(Modules) do
+      if Modules[Index].OnDemand then
+        for var Pair in AtStart do
+          if Pair = By + '|' + LowerCase(Modules[Index].Name) then
+          begin
+            Modules[Index].OnDemand := False;
+            Starting := Starting + [LowerCase(Modules[Index].Name)];
+            Break;
+          end;
+  end;
+  Result := Modules;
 end;
 
 function DeploymentTarget(const AProgram, AFileName, AFolder: string): string;

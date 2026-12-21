@@ -2201,7 +2201,7 @@ begin
   for var Used in Own.UsedUnits do
     if SameText(Used, Units[0]) then
       Exit;
-  if Shell.AddUsesUnit(AEditor, Units[0]) then
+  if Shell.AddUsesUnit(AEditor, Units[0], True) then
     Result := Units[0];
 end;
 

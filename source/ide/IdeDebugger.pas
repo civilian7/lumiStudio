@@ -36,6 +36,8 @@ type
     ElevationWanted: Boolean;
     { the layout before the debug desktop was put on ('' when it was not) }
     DesktopBeforeDebug: string;
+    { its name (a saved desktop's) or its command (the IDE's own layout) }
+    NameBeforeDebug, BuiltInBeforeDebug: string;
     DebugEvents: TThreadList;
     DebugTimer: Vcl.Timers.TTimer;
     DebugBreakpoints: TStringList;
@@ -434,6 +436,8 @@ begin
     Exit;
 
   var Before := Shell.Desktops.DesktopText;
+  NameBeforeDebug := Shell.Desktops.Current;
+  BuiltInBeforeDebug := Shell.Desktops.BuiltIn;
   if Shell.Desktops.LoadDesktop(Shell.Options.DebugDesktop) then
     DesktopBeforeDebug := Before;
 end;
@@ -445,6 +449,10 @@ begin
 
   Shell.Desktops.ApplyDesktop(DesktopBeforeDebug);
   DesktopBeforeDebug := '';
+  if NameBeforeDebug <> '' then
+    Shell.Desktops.SetCurrent(NameBeforeDebug)
+  else
+    Shell.Desktops.SetBuiltIn(BuiltInBeforeDebug);
 end;
 
 procedure TIdeDebugger.DebugAttach;
@@ -1114,7 +1122,7 @@ begin
   if (AIndex < 0) or (AIndex >= WatchExpressions.Count) then
     Exit;
   var Expression := WatchExpressions[AIndex];
-  if not SCInputQuery(PlainCaption(SRes(@SCmdRunAddWatch)), SRes(@SPromptExpression), Expression) then
+  if not SCInputQuery(DialogCaption(SRes(@SCmdRunAddWatch)), SRes(@SPromptExpression), Expression) then
     Exit;
   if Trim(Expression) = '' then
     WatchExpressions.Delete(AIndex)

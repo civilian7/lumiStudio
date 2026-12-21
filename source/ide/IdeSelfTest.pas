@@ -832,6 +832,88 @@ begin
   Check('tab order: by position', Trim(SortedNames) = 'Piece2 Piece0 Piece1 Piece3', SortedNames);
 end;
 
+{ the refactorings' results that must still compile: what a moved member needs, the types taken from an expression,
+  the whole of a declaration over several lines, one undo step }
+procedure TestRefactorings(AEditor: TCodeEditor);
+const
+  Source =
+    'unit Shapes;'#13#10'interface'#13#10'uses SysUtils, Classes;'#13#10'type'#13#10 +
+    '  TPart = class'#13#10'  public'#13#10'    Left: Integer;'#13#10'  end;'#13#10 +
+    '  TShape = class'#13#10'  public'#13#10'  end;'#13#10 +
+    '  TBox = class(TShape)'#13#10'  private'#13#10'    FWidth: Integer;'#13#10'    FHeight: Integer;'#13#10'    FTitle: string;'#13#10 +
+    '  public'#13#10'    procedure Grow(AStep: Integer);'#13#10'    procedure Lone(A: Integer;'#13#10'      B: Integer);'#13#10 +
+    '  end;'#13#10'implementation'#13#10 +
+    'procedure TBox.Grow(AStep: Integer);'#13#10'var'#13#10'  Part: TPart;'#13#10'begin'#13#10'  Part := TPart.Create;'#13#10 +
+    '  var Extra := AStep + 1;'#13#10'  FWidth := FHeight + Extra * 2;'#13#10'  with Part do'#13#10'    Left := 3;'#13#10 +
+    '  Part.Left := 4;'#13#10'end;'#13#10 +
+    'procedure TBox.Lone(A: Integer;'#13#10'  B: Integer);'#13#10'begin'#13#10'end;'#13#10'end.';
+begin
+  var Kept := AEditor.Text;
+  var CaretAt := procedure(const AText: string)
+    begin
+      var Lines := Source.Replace(#13#10, #10).Split([#10]);
+      for var Index := 0 to High(Lines) do
+        if Lines[Index].Contains(AText) then
+        begin
+          AEditor.TextPosition := GetPosition(Pos(AText, Lines[Index]), Index);
+          Exit;
+        end;
+    end;
+  var Start := procedure(const AText: string)
+    begin
+      AEditor.Text := Source;
+      CaretAt(AText);
+    end;
+  try
+    Start('procedure Grow');
+    Check('pull up keeps what the ancestor lacks', not Shell.Refactoring.MoveMember(AEditor, True) and (AEditor.Text.Trim = Source), '');
+
+    Start('procedure Lone');
+    var Pulled := Shell.Refactoring.MoveMember(AEditor, True);
+    Check('pull up a declaration over lines', Pulled and AEditor.Text.Contains('  public'#13#10'    procedure Lone(A: Integer;'#13#10 +
+      '      B: Integer);'#13#10'  end;'#13#10'  TBox') and AEditor.Text.Contains('procedure TShape.Lone('), AEditor.Text.Replace(#13#10, ' | '));
+
+    Start('TBox = class');
+    var Extracted := Shell.Refactoring.ExtractSuperclass(AEditor, 'TBase');
+    var ExtractedText := AEditor.Text;
+    AEditor.DoUndo;
+    Check('extract superclass takes the fields used', Extracted and ExtractedText.Contains('  private'#13#10'    FWidth: Integer;'#13#10 +
+      '    FHeight: Integer;'#13#10'  end;') and ExtractedText.Contains('  TBox = class(TBase)'#13#10'  private'#13#10'    FTitle: string;'),
+      ExtractedText.Replace(#13#10, ' | '));
+    Check('extract superclass is one undo step', AEditor.Text.Trim = Source, AEditor.Text.Replace(#13#10, ' | '));
+
+    AEditor.Text := Source;
+    var ExpressionLine := 28;
+    AEditor.SelectionStartPosition := GetPosition(23, ExpressionLine);
+    AEditor.SelectionEndPosition := GetPosition(32, ExpressionLine);
+    var Field := Shell.Refactoring.IntroduceField(AEditor, 'FExtra');
+    Check('introduce field through an inline var', Field and AEditor.Text.Contains('    FExtra: Integer;'), AEditor.Text.Replace(#13#10, ' | '));
+
+    Start('with Part');
+    var Unwithed := Shell.Refactoring.RemoveWith(AEditor);
+    Check('remove with beside an assignment', Unwithed and AEditor.Text.Contains('    Part.Left := 3;'), AEditor.Text.Replace(#13#10, ' | '));
+
+    Start('Left: Integer');
+    var OldName: string;
+    var FormHandler: Boolean;
+    var Places := '';
+    for var Spot in Shell.Refactoring.RenameSpots(AEditor, AEditor.TextPosition, OldName, FormHandler) do
+      if SameText(ExtractFileName(Spot.FileName), 'Shapes.pas') then
+        Places := Places + IntToStr(Spot.Line) + ' ';
+    Check('rename through a local and a with', Places = '7 31 32 ', Places);
+
+    Start('procedure Grow');
+    var InInterface := Shell.AddUsesUnit(AEditor, 'Math', True);
+    var InterfaceText := AEditor.Text;
+    Start('Part := TPart');
+    var InImplementation := Shell.AddUsesUnit(AEditor, 'Math', True);
+    Check('use unit where the caret is', InInterface and InterfaceText.Contains('uses SysUtils, Classes, Math;') and InImplementation and
+      AEditor.Text.Contains('implementation'#13#10#13#10'uses'#13#10'  Math;'), InterfaceText.Replace(#13#10, ' | '));
+  finally
+    AEditor.Text := Kept;
+  end;
+end;
+
 { the editor's checks by name (LUMI_SELFTEST_ONLY=xmlDocKeys,commentTips): a change's own checks, alone }
 function RunEditorTest(const AName: string; AEditor: TCodeEditor): Boolean;
 begin
@@ -856,6 +938,8 @@ begin
     TestFlowchart
   else if SameText(AName, 'modelTab') then
     TestModelTab(AEditor)
+  else if SameText(AName, 'refactorings') then
+    TestRefactorings(AEditor)
   else
     Result := False;
 end;
@@ -2823,6 +2907,12 @@ begin
     var RemovedOk := Shell.PackageEditor.Remove(EditedPackage, PackageRequires, 'rtl') and
       (Length(IdePackageEditor.PackageEntries(TFile.ReadAllText(EditedPackage), PackageRequires)) = 0) and
       (Pos('rtl', TFile.ReadAllText(EditedPackage)) = 0);
+    { a comment that names a section is not that section; an entry goes with its own comment, the others' stay }
+    var CommentedPackage := 'package P;'#10'{ it contains, and requires; }'#10'contains'#10'  A, // a'#10'  B, // b'#10'  C;'#10'end.';
+    RemovedOk := RemovedOk and
+      (WithPackageEntry(CommentedPackage, PackageContains, 'D') = CommentedPackage.Replace('C;', 'C,' + sLineBreak + '  D;')) and
+      (WithoutPackageEntry(CommentedPackage, PackageContains, 'B') = CommentedPackage.Replace('B, // b'#10'  ', '')) and
+      (WithoutPackageEntry(CommentedPackage, PackageContains, 'X') = CommentedPackage);
     { the editor's window on the package open in a tab: its two lists filled, closed again }
     { the IDE's events: a listener on module.* sees the package opened and closed; ide/events (the command server)
       gives them after a number, filtered }
@@ -5558,14 +5648,25 @@ begin
     Shell.Options.EditorRightMargin := True;
     Shell.Options.EditorRightMarginColumn := 100;
     Shell.Options.EditorActiveLine := False;
+    { the Editor page's and the languages' common ones (their defaults on: off; off: on) }
+    Shell.Options.EditorAutoIndent := False;
+    Shell.Options.EditorGroupUndo := False;
+    Shell.Options.EditorUndoAfterSave := False;
+    Shell.Options.EditorBracePairs := False;
+    Shell.Options.EditorKeepTrailingBlanks := False;
+    Shell.Options.EditorShowSpaces := True;
     Shell.Settings.ApplyEditorOptions(MenuEditor);
     var DisplayTaken := not (toTabsToSpaces in MenuEditor.Tabs.Options) and (toPreviousLineIndent in MenuEditor.Tabs.Options) and
       (soPastEndOfLine in MenuEditor.Scroll.Options) and MenuEditor.RightMargin.Visible and
-      (MenuEditor.RightMargin.Position = 100) and not MenuEditor.ActiveLine.Visible;
+      (MenuEditor.RightMargin.Position = 100) and not MenuEditor.ActiveLine.Visible and
+      not (eoAutoIndent in MenuEditor.Options) and (eoTrimTrailingSpaces in MenuEditor.Options) and
+      (MenuEditor.Undo.Options = []) and not MenuEditor.MatchingPairs.Active and MenuEditor.SpecialChars.Visible;
     Shell.Options := KeptDisplay;
     Shell.Settings.ApplyEditorOptions(MenuEditor);
     var DisplayBack := (toTabsToSpaces in MenuEditor.Tabs.Options) and (MenuEditor.RightMargin.Position = 80) and
-      MenuEditor.ActiveLine.Visible;
+      MenuEditor.ActiveLine.Visible and (eoAutoIndent in MenuEditor.Options) and
+      not (eoTrimTrailingSpaces in MenuEditor.Options) and (MenuEditor.Undo.Options = [uoGroupUndo, uoUndoAfterSave]) and
+      MenuEditor.MatchingPairs.Active and not MenuEditor.SpecialChars.Visible;
     Check('options: editor display', DisplayTaken and DisplayBack, BoolToStr(DisplayTaken, True) + ' ' +
       BoolToStr(DisplayBack, True));
     { Autorecover: the unsaved edit kept, the text back, put back from the kept text }
@@ -5850,6 +5951,14 @@ begin
     Check('deployment', IdeNeeds.Contains('rtl.fpl') and IdeNeeds.Contains('vcl.fpl') and IdeNeeds.Contains('vclx.fpl') and
       IdeNeeds.Contains('net.fpl') and IdeNeeds.Contains('libssl-3-x64.dll') and
       not IdeNeeds.Contains('lumihttp') and not IdeNeeds.Contains('kernel32'), IdeNeeds);
+    { Project > Runtime Dependencies of the IDE itself: its packages found and of one build, the library its HTTP client
+      loads when used, Windows' own told apart }
+    var RuntimeSeen := '';
+    for var Module in Shell.ProjectArea.RuntimeModules(ParamStr(0)) do
+      RuntimeSeen := RuntimeSeen + Format('%s:%d%s%s ', [LowerCase(Module.Name), Ord(Module.Kind),
+        if Module.OnDemand then 'd' else '', if not Module.Found or (Module.MissingNames > 0) then '!' else '']);
+    Check('runtime dependencies', RuntimeSeen.Contains('vcl.fpl:0 ') and RuntimeSeen.Contains('kernel32.dll:2 ') and
+      RuntimeSeen.Contains('libssl-3-x64.dll:1d ') and not RuntimeSeen.Contains('!'), RuntimeSeen);
     { View > Data Explorer: a REST data set put into a form file of the project - its URL (the connection's base
       and its select path; the connection after it) and its fields in the tree }
     var DataForm := TPath.Combine(Shell.FFolder, 'DataCheck.form');
@@ -6615,10 +6724,10 @@ begin
       (Shell.Debugging.DebugBreakpoints.Count = BreakpointsBefore) and (Shell.Debugging.BreakpointList.Items.Count = BreakpointsBefore),
       Format('%d, listed %d, then %d', [BreakpointsBefore, ListedWithIt, Shell.Debugging.BreakpointList.Items.Count]));
     Check('panel menus: own items, then docking', (Length(PanelMenuSeen) = 4) and
-      (PanelMenuSeen[2] = 'terminal|' + SRes(@SMenuCopyItem) + '|' + SRes(@SDockClose)) and
-      (PanelMenuSeen[3] = 'changes|' + SRes(@SMenuShowDiff) + '|' + SRes(@SDockClose)) and
-      (PanelMenuSeen[0] = 'palette|' + SRes(@SMenuAddToForm) + '|' + SRes(@SDockClose)) and
-      (PanelMenuSeen[1] = 'errors|' + SRes(@SQuickFix) + '|' + SRes(@SDockClose)), string.Join('; ', PanelMenuSeen));
+      (PanelMenuSeen[2] = 'terminal|' + SRes(@SMenuCopyItem) + '|' + SRes(@SDockAutoHide)) and
+      (PanelMenuSeen[3] = 'changes|' + SRes(@SMenuShowDiff) + '|' + SRes(@SDockAutoHide)) and
+      (PanelMenuSeen[0] = 'palette|' + SRes(@SMenuAddToForm) + '|' + SRes(@SDockAutoHide)) and
+      (PanelMenuSeen[1] = 'errors|' + SRes(@SQuickFix) + '|' + SRes(@SDockAutoHide)), string.Join('; ', PanelMenuSeen));
     { the inspector's double click on a listed value: the next one (Align: alNone -> alTop) }
     Shell.Inspector.Component := Placed;
     var PlacedBounds := RectF(Vcl.Base.Controls.TControl(Placed).Left, Vcl.Base.Controls.TControl(Placed).Top,
@@ -7939,6 +8048,7 @@ begin
       var Tip := Shell.CodeInsight.DeclarationTip(CompletionEditor, GetPosition(9, 11));
       Check('declaration tip', Tip.StartsWith('property TCircle.Radius: Integer') and Tip.Contains('Shapes.pas (5)'), Tip);
       TestCommentTips(CompletionEditor);
+      TestRefactorings(CompletionEditor);
       CompletionEditor.Text := SavedShapes;
     end;
     { the navigation bar: the unit's types, the caret's method chosen }
