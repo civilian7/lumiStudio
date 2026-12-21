@@ -11,6 +11,8 @@ package net;
 requires
   rtlwin,
   rtl,
+  { System.TimerQueue (the sockets' and the server's timers) }
+  rtlwinx,
   compress;
 
 contains

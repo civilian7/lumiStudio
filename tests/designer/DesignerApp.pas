@@ -313,9 +313,6 @@ begin
   Check((GridDot <> BetweenDots) and (BetweenDots = $F3F3F3), 'grid: Delphi''s dots',
     '#' + IntToHex(GridDot, 6) + ' / #' + IntToHex(BetweenDots, 6));
 
-  Form.Designer := nil;
-  Designer.Free;
-
   { an IDE opens the form without its class: a plain TForm, the base form's text first }
   var Plain := TForm.Create(nil);
   var Designed := TDesignedForm.Create(Plain, DesignFormDefTextForTest, 'DesignForm.form', [BaseDesignDefTextForTest]);
@@ -420,6 +417,10 @@ begin
     Format('verbs %d columns %d/%d fields %d first %s second title %s', [GridEditor.GetVerbCount, MadeColumns, MadeAgain,
     Table.FieldCount, FirstField, FirstTitle]));
   GridEditor.Free;
+  { the form's designer goes only now: the data source checks above work on its form (it was freed before them, and
+    the data set then took a freed object for its owner - it held as long as the memory was not given out again) }
+  Form.Designer := nil;
+  Designer.Free;
   Check((PlainChange = '[Bounds = (16, 16, 34, 15) -> Bounds = (20, 16, 34, 15)]') and
     PlainDesigner.IsInherited(Plain.FindComponent('OkButton')) and LabelDeleted,
     'design load: the designer edits it, one line', PlainChange);

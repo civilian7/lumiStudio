@@ -32,7 +32,7 @@
 --------------------------------------------------------------------------------
   aeDedicated (기본): 작업마다 전용 OS 스레드. 장기/블로킹 작업에 안전.
       → 네트워크/디스크 IO, Sleep/대기, 외부 DLL 호출, 수백 ms+ 작업.
-  aePooled: System.ThreadPoolExt(Windows TP) 재사용. 짧고 잦은 CPU 작업에 고속(스레드 생성비 절감).
+  aePooled: 델파이의 TThreadPool.Default 재사용. 짧고 잦은 CPU 작업에 고속(스레드 생성비 절감).
       → 계산/파싱/변환 등 수 ms 내 CPU 작업, 고빈도 호출.
       ⚠️ 풀 스레드에서 블로킹(네트워크/Sleep) 금지 — 풀 고갈로 전체 정체.
   판단 한 줄: "이 작업이 수 ms 안에 CPU 로만 끝나는가?" 예→aePooled, 아니오→aeDedicated.
@@ -146,7 +146,7 @@ type
   /// <summary>
   ///   백그라운드 실행 정책.
   ///     aeDedicated = 작업마다 전용 OS 스레드(장기/블로킹 IO 안전, 기본).
-  ///     aePooled    = System.ThreadPoolExt(Windows TP) 재사용(짧고 잦은 CPU 작업 고속, 블로킹 금지).
+  ///     aePooled    = TThreadPool.Default 재사용(짧고 잦은 CPU 작업 고속, 블로킹 금지).
   /// </summary>
   TAsyncExec = (aeDedicated, aePooled);
 
@@ -251,7 +251,7 @@ type
     /// </summary>
     function  OnSuccess(const AProc: TProc<T>): IAsyncTask<T>;
     /// <summary>
-    ///   System.ThreadPoolExt(풀)에서 실행(짧은 CPU 작업용). 기본은 전용 스레드.
+    ///   TThreadPool.Default(풀)에서 실행(짧은 CPU 작업용). 기본은 전용 스레드.
     /// </summary>
     function  Pooled: IAsyncTask<T>;
     /// <summary>
@@ -291,7 +291,7 @@ type
     function  OnFinally(const AProc: TProc): IAsyncTask<T>;
     /// <summary>취소되지 않은 작업이 성공하면 메인 스레드에서 그 결과를 받을 콜백을 등록한다.</summary>
     function  OnSuccess(const AProc: TProc<T>): IAsyncTask<T>;
-    /// <summary>작업을 <c>TThreadPoolExt</c> 에서 실행하도록 설정한다.</summary>
+    /// <summary>작업을 <c>TThreadPool.Default</c> 에서 실행하도록 설정한다.</summary>
     function  Pooled: IAsyncTask<T>;
     /// <summary>성공·오류·취소 콜백 실행 전에 파괴 중이거나 디자인 중인지 확인할 컴포넌트를 지정한다.</summary>
     function  Target(AComp: TComponent): IAsyncTask<T>;
@@ -437,12 +437,11 @@ implementation
 
 {$REGION 'uses'}
 uses
-  Winapi.Windows,
   System.SyncObjs,
+  System.Threading,
   System.Global,
   System.Lang,
   System.Log,
-  System.ThreadPoolExt,
   System.Utils;
 {$ENDREGION}
 
@@ -907,8 +906,10 @@ end;
 
 class procedure TAsync.RunOnBackground(AExec: TAsyncExec; const AProc: TProc);
 begin
+  { 주의: 풀은 델파이의 TThreadPool.Default 다(전에는 Windows 스레드 풀을 감싼 System.ThreadPoolExt — rtl 은
+    OS 무관이라 2026-12-21 바꿨다). 작업에서 새어 나온 예외는 풀이 거둔다(ReportCallbackException). }
   if AExec = aePooled then
-    TThreadPoolExt.QueueWork(AProc)
+    TThreadPool.Default.QueueWorkItem(AProc)
   else
     TThread.CreateAnonymousThread(AProc).Start;
 end;

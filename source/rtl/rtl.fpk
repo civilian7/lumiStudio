@@ -85,7 +85,6 @@ contains
   System.StackWalk,
   System.SymbolResolver,
   System.SyncObjsExt,
-  System.ThreadPoolExt,
   System.Value,
   System.Yaml,
   System.Zip,
@@ -123,7 +122,6 @@ contains
   System.IOUtilsExt,
   System.Random,
   System.RegExExt,
-  System.Router,
-  System.TimerQueue;
+  System.Router;
 
 end.

@@ -1,7 +1,8 @@
 package rtlwinx;
 
 { The Windows-only part of the runtime above rtl (docs\design\rtl-layering.md): Delphi's units that are Windows API
-  over the rtl's classes - the registry, COM, the shell's interfaces, WinRT. rtlwin, below rtl, holds only what needs
+  over the rtl's classes - the registry, COM, the shell's interfaces, WinRT - and the platform's wrappers of Windows
+  services (the system thread pool, timer queues). rtlwin, below rtl, holds only what needs
   no rtl unit; rtl stays the same source on every system (lumi lib checks it: LUMI0022), so these cannot be in
   either. Another system has no package of this kind. Run-only. }
 {$RUNONLY}
@@ -19,6 +20,8 @@ contains
   System.Win.ComObj,
   Winapi.ShlObj,
   System.Win.WinRT,
-  Winapi.Security.Credentials;
+  Winapi.Security.Credentials,
+  System.ThreadPoolExt,
+  System.TimerQueue;
 
 end.

@@ -13,7 +13,8 @@ uses
   System.SysUtils,
   System.Classes,
   System.SyncObjs,
-  System.Threading;
+  System.Threading,
+  System.Async;
 {$ENDREGION}
 
 var
@@ -301,6 +302,74 @@ begin
   Check('queue runs on the main thread', Done);
 end;
 
+{ runs the main thread's queue until AFlag is set or 5 s pass }
+function WaitOnMainThread(var AFlag: Boolean): Boolean;
+begin
+  var Waited := 0;
+  while not AFlag and (Waited < 5000) do
+  begin
+    CheckSynchronize(10);
+    Inc(Waited, 10);
+  end;
+  Result := AFlag;
+end;
+
+{ System.Async's pooled work (aePooled, WhenAll, ParallelFor) runs on System.Threading's pool since 2026-12-21
+  (it was the Windows thread pool, System.ThreadPoolExt: rtl is the same on every system) }
+procedure CheckAsyncPooled;
+begin
+  var MainThread := TThread.CurrentThread.ThreadID;
+  var WorkThread: TThreadID := MainThread;
+  var DoneOnMain := False;
+  var Done := False;
+  TAsync.Run(
+    procedure
+    begin
+      WorkThread := TThread.CurrentThread.ThreadID;
+    end,
+    procedure
+    begin
+      DoneOnMain := TThread.CurrentThread.ThreadID = MainThread;
+      Done := True;
+    end, nil, aePooled);
+  Check('async: pooled work runs off the main thread, done on it',
+    WaitOnMainThread(Done) and DoneOnMain and (WorkThread <> MainThread));
+
+  var ErrorMessage := '';
+  var ErrorDone := False;
+  TAsync.Run(
+    procedure
+    begin
+      raise EInvalidOpException.Create('on purpose');
+    end, nil,
+    procedure(AError: Exception)
+    begin
+      ErrorMessage := AError.Message;
+      ErrorDone := True;
+    end, aePooled);
+  Check('async: a pooled error reaches OnError', WaitOnMainThread(ErrorDone) and (ErrorMessage = 'on purpose'),
+    ErrorMessage);
+
+  var Counter := 0;
+  var AllDone := False;
+  TAsync.WhenAll([
+    procedure begin TInterlocked.Add(Counter, 1); end,
+    procedure begin TInterlocked.Add(Counter, 10); end,
+    procedure begin TInterlocked.Add(Counter, 100); end],
+    procedure begin AllDone := True; end);
+  Check('async: when all', WaitOnMainThread(AllDone) and (Counter = 111), IntToStr(Counter));
+
+  var Total := 0;
+  var LoopDone := False;
+  TAsync.ParallelFor(1, 1000,
+    procedure(I: Integer)
+    begin
+      TInterlocked.Add(Total, I);
+    end,
+    procedure begin LoopDone := True; end);
+  Check('async: parallel for', WaitOnMainThread(LoopDone) and (Total = 500500), IntToStr(Total));
+end;
+
 begin
   CheckTaskRun;
   CheckFuture;
@@ -311,6 +380,7 @@ begin
   CheckEvents;
   CheckLocks;
   CheckQueueToMainThread;
+  CheckAsyncPooled;
   Writeln(Passed, ' passed, ', Failed, ' failed');
   if Failed > 0 then
     ExitCode := 1;

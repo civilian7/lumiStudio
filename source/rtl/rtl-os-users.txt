@@ -1,7 +1,6 @@
 # The rtl units that still use the system's API (Win32.*, Winapi.*, System.Internal.WinRtl).
 # lumi lib checks it (LUMI0022): rtl is the same source on every system, so no unit may be added; take a unit off
 # when it goes through an abstraction (docs\design\rtl-layering.md). One unit per line.
-System.Async
 System.AtomicFile
 System.Classes
 System.CommandLine
@@ -33,6 +32,4 @@ System.SymbolResolver
 System.SyncObjs
 System.SyncObjsExt
 System.SysUtils
-System.ThreadPoolExt
-System.TimerQueue
 System.Utils
