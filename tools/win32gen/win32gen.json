@@ -54,6 +54,10 @@
     "MulDiv",
     // Delphi's Winapi.Windows (FPC's ComObj asks for the local computer's name)
     "GetComputerNameW", "MAX_COMPUTERNAME_LENGTH",
+    // Delphi's Winapi.Windows: the signed-in user's name (the idle lock shows it)
+    "GetUserNameW",
+    // Delphi's Winapi.Windows: the battery and the power source (System.SysInfo)
+    "GetSystemPowerStatus",
     // Delphi's Winapi.Windows: GetDriveType's results (System.IOUtils)
     "DRIVE_UNKNOWN", "DRIVE_NO_ROOT_DIR", "DRIVE_REMOVABLE", "DRIVE_FIXED", "DRIVE_REMOTE", "DRIVE_CDROM", "DRIVE_RAMDISK",
     "Windows.Win32.System.SystemInformation",
@@ -94,6 +98,7 @@
   "delphiSkipScan": [ "source/rtl/sys", "source/rtl/common", "source/rtl/win/System.Internal.SharedTypes.pas", "source/rtl/data",
     "source/vcl", "source/system", "source/net", "source/data", "source/dbrtl",
     "source/ide/controls" ],
+  "delphiSkipScanExclude": [ "source/net/Net.Winsock2.pas" ],
   "delphiKeep": [ "PSecurityAttributes", "TSecurityAttributes" ],
   // Delphi's names from C structure tags, which no rule gives: stem -> structure (T and P names)
   "delphiNames": { "DeviceModeW": "DEVMODEW", "DeviceMode": "DEVMODEW" },

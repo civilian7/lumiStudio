@@ -10,7 +10,7 @@ requires
   rtlwin,
   rtl,
   dbrtl,
-  net;
+  nethttp;
 
 contains
   Data.Rest.Connection,

@@ -10657,7 +10657,66 @@ end;
 {$ENDREGION}
 
 
+var
+  Direct2DResStrings: array[0..54] of TResStringItem;
+
 initialization
+  Direct2DResStrings[0].Res := @SBitmapCanvasSizeInvalid; Direct2DResStrings[0].Name := 'SBitmapCanvasSizeInvalid';
+  Direct2DResStrings[1].Res := @SWicFactoryCreateFailed; Direct2DResStrings[1].Name := 'SWicFactoryCreateFailed';
+  Direct2DResStrings[2].Res := @SWicBitmapCreateFailed; Direct2DResStrings[2].Name := 'SWicBitmapCreateFailed';
+  Direct2DResStrings[3].Res := @SPngSaveFailedNoWicBitmap; Direct2DResStrings[3].Name := 'SPngSaveFailedNoWicBitmap';
+  Direct2DResStrings[4].Res := @SPngStreamCreateFailed; Direct2DResStrings[4].Name := 'SPngStreamCreateFailed';
+  Direct2DResStrings[5].Res := @SPngEncoderCreateFailed; Direct2DResStrings[5].Name := 'SPngEncoderCreateFailed';
+  Direct2DResStrings[6].Res := @SPngFrameCreateFailed; Direct2DResStrings[6].Name := 'SPngFrameCreateFailed';
+  Direct2DResStrings[7].Res := @SPngWriteFailed; Direct2DResStrings[7].Name := 'SPngWriteFailed';
+  Direct2DResStrings[8].Res := @SPngSaveFailedReplaceStep; Direct2DResStrings[8].Name := 'SPngSaveFailedReplaceStep';
+  Direct2DResStrings[9].Res := @SPngEncodeFailed; Direct2DResStrings[9].Name := 'SPngEncodeFailed';
+  Direct2DResStrings[10].Res := @SPngStreamNil; Direct2DResStrings[10].Name := 'SPngStreamNil';
+  Direct2DResStrings[11].Res := @SD2DBitmapCreateWicRenderTargetFailed; Direct2DResStrings[11].Name := 'SD2DBitmapCreateWicRenderTargetFailed';
+  Direct2DResStrings[12].Res := @SD2DHwndCreateRenderTargetFailed; Direct2DResStrings[12].Name := 'SD2DHwndCreateRenderTargetFailed';
+  Direct2DResStrings[13].Res := @SD2DHwndForeignDcIgnored; Direct2DResStrings[13].Name := 'SD2DHwndForeignDcIgnored';
+  Direct2DResStrings[14].Res := @SDirect2DEndDrawFailedFormat; Direct2DResStrings[14].Name := 'SDirect2DEndDrawFailedFormat';
+  Direct2DResStrings[15].Res := @SDirect2DBeginOffscreenNested; Direct2DResStrings[15].Name := 'SDirect2DBeginOffscreenNested';
+  Direct2DResStrings[16].Res := @SDirect2DCreateCompatibleRenderTargetFailed; Direct2DResStrings[16].Name := 'SDirect2DCreateCompatibleRenderTargetFailed';
+  Direct2DResStrings[17].Res := @SDirect2DEndOffscreenEndDrawFailedFormat; Direct2DResStrings[17].Name := 'SDirect2DEndOffscreenEndDrawFailedFormat';
+  Direct2DResStrings[18].Res := @SDirect2DEndOffscreenFailedFormat; Direct2DResStrings[18].Name := 'SDirect2DEndOffscreenFailedFormat';
+  Direct2DResStrings[19].Res := @SDirect2DBitmapToBufferQIFailed; Direct2DResStrings[19].Name := 'SDirect2DBitmapToBufferQIFailed';
+  Direct2DResStrings[20].Res := @SDirect2DBitmapToBufferCreateBitmapFailed; Direct2DResStrings[20].Name := 'SDirect2DBitmapToBufferCreateBitmapFailed';
+  Direct2DResStrings[21].Res := @SDirect2DBitmapToBufferCopyFailed; Direct2DResStrings[21].Name := 'SDirect2DBitmapToBufferCopyFailed';
+  Direct2DResStrings[22].Res := @SDirect2DBitmapToBufferMapFailed; Direct2DResStrings[22].Name := 'SDirect2DBitmapToBufferMapFailed';
+  Direct2DResStrings[23].Res := @SDirect2DCreateStrokeStyleFailed; Direct2DResStrings[23].Name := 'SDirect2DCreateStrokeStyleFailed';
+  Direct2DResStrings[24].Res := @SDirect2DBindDCOffscreenOpenIgnored; Direct2DResStrings[24].Name := 'SDirect2DBindDCOffscreenOpenIgnored';
+  Direct2DResStrings[25].Res := @SDirect2DBeginDrawOffscreenOpenIgnored; Direct2DResStrings[25].Name := 'SDirect2DBeginDrawOffscreenOpenIgnored';
+  Direct2DResStrings[26].Res := @SDirect2DEndDrawOffscreenOpenIgnored; Direct2DResStrings[26].Name := 'SDirect2DEndDrawOffscreenOpenIgnored';
+  Direct2DResStrings[27].Res := @SDirect2DEndDrawUnreleasedTransformFormat; Direct2DResStrings[27].Name := 'SDirect2DEndDrawUnreleasedTransformFormat';
+  Direct2DResStrings[28].Res := @SDirect2DMakeStopCollectionTooFewStops; Direct2DResStrings[28].Name := 'SDirect2DMakeStopCollectionTooFewStops';
+  Direct2DResStrings[29].Res := @SDirect2DCreateGradientStopCollectionFailed; Direct2DResStrings[29].Name := 'SDirect2DCreateGradientStopCollectionFailed';
+  Direct2DResStrings[30].Res := @SDirect2DCreateLinearGradientBrushFailed; Direct2DResStrings[30].Name := 'SDirect2DCreateLinearGradientBrushFailed';
+  Direct2DResStrings[31].Res := @SDirect2DCreateRadialGradientBrushFailed; Direct2DResStrings[31].Name := 'SDirect2DCreateRadialGradientBrushFailed';
+  Direct2DResStrings[32].Res := @SDirect2DNoDWriteFactoryFontMetricsZero; Direct2DResStrings[32].Name := 'SDirect2DNoDWriteFactoryFontMetricsZero';
+  Direct2DResStrings[33].Res := @SDirect2DSystemFontCollectionFailedFontMetricsZero; Direct2DResStrings[33].Name := 'SDirect2DSystemFontCollectionFailedFontMetricsZero';
+  Direct2DResStrings[34].Res := @SDirect2DFontFamilyNotFoundFallbackFormat; Direct2DResStrings[34].Name := 'SDirect2DFontFamilyNotFoundFallbackFormat';
+  Direct2DResStrings[35].Res := @SDirect2DFontFamilyLookupFailedFormat; Direct2DResStrings[35].Name := 'SDirect2DFontFamilyLookupFailedFormat';
+  Direct2DResStrings[36].Res := @SDirect2DNoMatchingFontFormat; Direct2DResStrings[36].Name := 'SDirect2DNoMatchingFontFormat';
+  Direct2DResStrings[37].Res := @SDirect2DCreateFontFaceFailedFormat; Direct2DResStrings[37].Name := 'SDirect2DCreateFontFaceFailedFormat';
+  Direct2DResStrings[38].Res := @SDirect2DCreateTextFormatFailedForHitTest; Direct2DResStrings[38].Name := 'SDirect2DCreateTextFormatFailedForHitTest';
+  Direct2DResStrings[39].Res := @SDirect2DCreateTextLayoutFailedFormat; Direct2DResStrings[39].Name := 'SDirect2DCreateTextLayoutFailedFormat';
+  Direct2DResStrings[40].Res := @SDirect2DHitTestPointFailedFormat; Direct2DResStrings[40].Name := 'SDirect2DHitTestPointFailedFormat';
+  Direct2DResStrings[41].Res := @SDirect2DHitTestTextPositionFailedFormat; Direct2DResStrings[41].Name := 'SDirect2DHitTestTextPositionFailedFormat';
+  Direct2DResStrings[42].Res := @SDirect2DHitTestTextRangeProbeFailedFormat; Direct2DResStrings[42].Name := 'SDirect2DHitTestTextRangeProbeFailedFormat';
+  Direct2DResStrings[43].Res := @SDirect2DHitTestTextRangeFailedFormat; Direct2DResStrings[43].Name := 'SDirect2DHitTestTextRangeFailedFormat';
+  Direct2DResStrings[44].Res := @SDirect2DCreateRoundedRectGeometryFailedFallback; Direct2DResStrings[44].Name := 'SDirect2DCreateRoundedRectGeometryFailedFallback';
+  Direct2DResStrings[45].Res := @SDirect2DCreateLayerFailedSkip; Direct2DResStrings[45].Name := 'SDirect2DCreateLayerFailedSkip';
+  Direct2DResStrings[46].Res := @SDirect2DOpenImageFileFailedFormat; Direct2DResStrings[46].Name := 'SDirect2DOpenImageFileFailedFormat';
+  Direct2DResStrings[47].Res := @SDirect2DStreamSeekFailedFormat; Direct2DResStrings[47].Name := 'SDirect2DStreamSeekFailedFormat';
+  Direct2DResStrings[48].Res := @SDirect2DResourceNotFoundFormat; Direct2DResStrings[48].Name := 'SDirect2DResourceNotFoundFormat';
+  Direct2DResStrings[49].Res := @SDirect2DFillRectBitmapCreateBrushFailed; Direct2DResStrings[49].Name := 'SDirect2DFillRectBitmapCreateBrushFailed';
+  Direct2DResStrings[50].Res := @SDirect2DFillRectBitmapTiledCreateBrushFailed; Direct2DResStrings[50].Name := 'SDirect2DFillRectBitmapTiledCreateBrushFailed';
+  Direct2DResStrings[51].Res := @SDirect2DBuildShadowBitmapEndDrawFailedFormat; Direct2DResStrings[51].Name := 'SDirect2DBuildShadowBitmapEndDrawFailedFormat';
+  Direct2DResStrings[52].Res := @SDirect2DShadowBitmapBakeFailedFormat; Direct2DResStrings[52].Name := 'SDirect2DShadowBitmapBakeFailedFormat';
+  Direct2DResStrings[53].Res := @SDirect2DTextLayoutCreateFormatFailedFormat; Direct2DResStrings[53].Name := 'SDirect2DTextLayoutCreateFormatFailedFormat';
+  Direct2DResStrings[54].Res := @SDirect2DTextLayoutCreateLayoutFailed; Direct2DResStrings[54].Name := 'SDirect2DTextLayoutCreateLayoutFailed';
+  SCRegisterResStrings('Vcl.Direct2D', Direct2DResStrings);
   { Vcl.Direct2D }
 
   InitializeCriticalSection(GMeasureLock);
@@ -10676,6 +10735,6 @@ finalization
     (종료는 초기화의 역순이다) 이 시점에 남은 캔버스는 없다. }
   TD2DCanvas.GDWriteFactory := nil;
   TD2DCanvas.GD2DFactory := nil;
-
+  SCUnregisterResStrings(Direct2DResStrings);
 
 end.

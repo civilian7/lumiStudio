@@ -9,7 +9,7 @@ package idectrls;
 requires
   rtl,
   rtlwin,
-  net,
+  netapiclient,
   vcl,
   vclctrls,
   vcleditorcode,

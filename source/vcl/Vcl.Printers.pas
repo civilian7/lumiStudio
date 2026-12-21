@@ -2066,7 +2066,17 @@ begin
 end;
 
 
+var
+  PrintersResStrings: array[0..5] of TResStringItem;
+
 initialization
+  PrintersResStrings[0].Res := @SPrintPageRenderFailedBeginDrawRejected; PrintersResStrings[0].Name := 'SPrintPageRenderFailedBeginDrawRejected';
+  PrintersResStrings[1].Res := @SPrintNoPermissionProviderUnverified; PrintersResStrings[1].Name := 'SPrintNoPermissionProviderUnverified';
+  PrintersResStrings[2].Res := @SPrintPermissionDeniedFormat; PrintersResStrings[2].Name := 'SPrintPermissionDeniedFormat';
+  PrintersResStrings[3].Res := @SPrintPermissionQueryFailedFormat; PrintersResStrings[3].Name := 'SPrintPermissionQueryFailedFormat';
+  PrintersResStrings[4].Res := @SPrintPolicyWatermarkSetFormat; PrintersResStrings[4].Name := 'SPrintPolicyWatermarkSetFormat';
+  PrintersResStrings[5].Res := @SPrintPolicyWatermarkOverridesJobFormat; PrintersResStrings[5].Name := 'SPrintPolicyWatermarkOverridesJobFormat';
+  SCRegisterResStrings('Vcl.Printers', PrintersResStrings);
   { Vcl.Printers }
 
   // 이 모듈(BPL)의 지연 임포트도 DLL 폴백을 받게 한다 — 훅 자리는 모듈마다 따로다(System.DllLoader.InstallFallbackAt).
@@ -2085,6 +2095,6 @@ finalization
   { Vcl.Printers }
 
   FreeAndNil(ThePrinter);
-
+  SCUnregisterResStrings(PrintersResStrings);
 
 end.

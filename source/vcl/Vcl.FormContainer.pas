@@ -368,4 +368,17 @@ begin
 end;
 {$ENDREGION}
 
+var
+  FormContainerResStrings: array[0..3] of TResStringItem;
+
+initialization
+  FormContainerResStrings[0].Res := @SClassNameEmpty; FormContainerResStrings[0].Name := 'SClassNameEmpty';
+  FormContainerResStrings[1].Res := @SClassNotRegistered; FormContainerResStrings[1].Name := 'SClassNotRegistered';
+  FormContainerResStrings[2].Res := @SNotDescendantOf; FormContainerResStrings[2].Name := 'SNotDescendantOf';
+  FormContainerResStrings[3].Res := @SNotFormOrFrame; FormContainerResStrings[3].Name := 'SNotFormOrFrame';
+  SCRegisterResStrings('Vcl.FormContainer', FormContainerResStrings);
+
+finalization
+  SCUnregisterResStrings(FormContainerResStrings);
+
 end.

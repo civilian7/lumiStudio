@@ -619,4 +619,17 @@ begin
   Result := akImage;
 end;
 
+var
+  CaptionResStrings: array[0..3] of TResStringItem;
+
+initialization
+  CaptionResStrings[0].Res := @SLoginCaptionSignInItem; CaptionResStrings[0].Name := 'SLoginCaptionSignInItem';
+  CaptionResStrings[1].Res := @SLoginCaptionManageButton; CaptionResStrings[1].Name := 'SLoginCaptionManageButton';
+  CaptionResStrings[2].Res := @SLoginCaptionLogoutButton; CaptionResStrings[2].Name := 'SLoginCaptionLogoutButton';
+  CaptionResStrings[3].Res := @SLoginCaptionAccountKeyFormat; CaptionResStrings[3].Name := 'SLoginCaptionAccountKeyFormat';
+  SCRegisterResStrings('Vcl.ShellLogin.Caption', CaptionResStrings);
+
+finalization
+  SCUnregisterResStrings(CaptionResStrings);
+
 end.

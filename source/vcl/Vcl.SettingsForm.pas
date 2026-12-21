@@ -1195,7 +1195,7 @@ begin
       LBox.Parent := AParent;
       LBox.Caption := LField.Caption;
       LBox.TitleStyle := gtsDivider;
-      LBox.ContentPadding.All := 0;
+      LBox.ContentPadding.SetBounds(0, 0, 0, 0);
       LBox.SetBounds(LCols.Left, LPanelY, LCols.Width, Sc(CGroupTextH));
 
       { 주의: <b>첫 줄은 캡션 <u>아래</u>에서 시작한다.</b> <c>AdjustClientRect</c> 는 <b>정렬된</b>

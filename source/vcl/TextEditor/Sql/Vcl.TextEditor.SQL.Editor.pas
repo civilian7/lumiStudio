@@ -277,7 +277,8 @@ uses
   Vcl.TextEditor.SQL.MySQL,
   Vcl.TextEditor.SQL.PostgreSQL,
   Vcl.TextEditor.SQL.SQLServer,
-  Vcl.TextEditor.SQL.Oracle;
+  Vcl.TextEditor.SQL.Oracle,
+  System.Lang;
 {$ENDREGION}
 
 const
@@ -2525,5 +2526,17 @@ begin
   TLog.Instance.Log('completion ctx=%d word=%s qual=%s items=%d head=%s',
     [Ord(LContext.Place), LContext.CurrentWord, LContext.Qualifier, AParams.Items.Count, LHead], llDebug, 'SQL');
 end;
+
+var
+  EditorResStrings: array[0..2] of TResStringItem;
+
+initialization
+  EditorResStrings[0].Res := @STextEditorSQLEditorUsageLoadFailed; EditorResStrings[0].Name := 'STextEditorSQLEditorUsageLoadFailed';
+  EditorResStrings[1].Res := @STextEditorSQLEditorInsertCountMismatch; EditorResStrings[1].Name := 'STextEditorSQLEditorInsertCountMismatch';
+  EditorResStrings[2].Res := @STextEditorSQLEditorUnavailable; EditorResStrings[2].Name := 'STextEditorSQLEditorUnavailable';
+  SCRegisterResStrings('Vcl.TextEditor.SQL.Editor', EditorResStrings);
+
+finalization
+  SCUnregisterResStrings(EditorResStrings);
 
 end.

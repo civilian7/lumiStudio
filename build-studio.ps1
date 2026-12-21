@@ -4,7 +4,7 @@
   # where the units and the program go (lumiStudio: lib\win64\studio, then bin\lumiStudio.exe)
   [string]$Out,
   # lumiStudio on run-time packages: the IDE's own controls (idectrls, source\ide\controls) built
-  # first, the program on them and the platform's (lumi lib: rtlwin, rtl, rtlwinx, dbrtl, vcl, vclctrls, vclgrid, vcldb, vcleditor*, vclx,
+  # first, the program on them and the platform's (lumi lib: rtlwin, rtl, rtlwinx, dbrtl, vcl, vclctrls, vclgrid, vcldb, the feature packages, vcleditor*, vclx, vclinspector, vclapp,
   # which applications link too); bin gets the .fpl files
   [switch]$Packages,
   # the program's hints shown too (with -Packages): a unit of its uses not used (5023) ...
@@ -119,7 +119,7 @@ if ($Packages) {
   # (FPC_THREADVAR_RELOCATE undefined - docs\compiler-backlog.md)
   # every platform package whose units the IDE uses: a unit linked into the program instead has its registry twice - a
   # design package registers in the .fpl's copy, the IDE reads its own (vclx's property editors)
-  $steps += @{ What = 'program'; Args = @(if ($Hints) { '-vh' }) + @('-gw', '-Xg', '-gl', '-FPrtlwin', '-FPrtl', '-FPrtlwinx', '-FPdbrtl', '-FPripgrep', '-FPnet', '-FPvcl', '-FPvclctrls', '-FPvclgrid', '-FPvcldb', '-FPvcleditor', '-FPvcleditorcode', '-FPvcleditordiff', '-FPvcleditorsql', '-FPvcleditormd', '-FPvcleditordb', '-FPvclwebview', '-FPvclterminal', '-FPvclmermaid', '-FPvclx', '-FPdesignide') + ($studioPackages | ForEach-Object { "-FP$($_.Name)" }) + @($Program) }
+  $steps += @{ What = 'program'; Args = @(if ($Hints) { '-vh' }) + @('-gw', '-Xg', '-gl', '-FPrtlwin', '-FPrtl', '-FPrtlwinx', '-FPdbrtl', '-FPripgrep', '-FPnet', '-FPnettls', '-FPnethttp', '-FPnetserver', '-FPnetapiclient', '-FPvcl', '-FPvclctrls', '-FPvclgrid', '-FPvcldb', '-FPvcleditor', '-FPvcleditorcode', '-FPvcleditordiff', '-FPvcleditorsql', '-FPvcleditormd', '-FPvcleditordb', '-FPvclwebview', '-FPvclterminal', '-FPvclmermaid', '-FPvclboards', '-FPvcldock', '-FPvclx', '-FPvclinspector', '-FPvclapp', '-FPdesignide') + ($studioPackages | ForEach-Object { "-FP$($_.Name)" }) + @($Program) }
   $log = @()
   foreach ($step in $steps) {
     $stepStarted = Get-Date

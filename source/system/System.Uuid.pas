@@ -8,12 +8,11 @@ interface
 
 {$REGION 'uses'}
 uses
-  System.SysUtils,
-  Winapi.Windows;
+  System.SysUtils;
 {$ENDREGION}
 
 resourcestring
-  SUuidSecureRandomFailed = 'UUID 보안 난수 생성 실패(BCryptGenRandom)';
+  SUuidSecureRandomFailed = 'UUID 보안 난수 생성 실패(CreateGUID)';
 
 type
   /// <summary>
@@ -47,25 +46,22 @@ uses
   System.Lang;
 {$ENDREGION}
 
-{$REGION 'CNG (bcrypt.dll) 바인딩'}
-const
-  bcrypt = 'bcrypt.dll';
-  BCRYPT_USE_SYSTEM_PREFERRED_RNG = $00000002;
-
-function BCryptGenRandom(hAlgorithm: THandle; pbBuffer: PByte; cbBuffer, dwFlags: ULONG): Integer; stdcall; external bcrypt;
-
-// CSPRNG 으로 ALen 바이트의 보안 난수를 LBuf 에 채운다. 실패 시 예외.
-procedure SecureRandomBytes(var ABuf: array of Byte; ALen: Integer);
+{$REGION 'random bits'}
+{ 8 random bytes from a version-4 GUID (the OS's secure generator: CoCreateGuid, /dev/urandom), the bits of D1, D2
+  and D4[2..3] - none of the version or variant bits }
+procedure SecureRandomBytes(out ABuf: array of Byte);
 begin
-  if ALen <= 0 then
-  begin
-    Exit;
-  end;
-
-  if BCryptGenRandom(0, @ABuf[0], ALen, BCRYPT_USE_SYSTEM_PREFERRED_RNG) <> 0 then
-  begin
+  var Random: TGUID;
+  if CreateGUID(Random) <> 0 then
     raise Exception.Create(SRes(@SUuidSecureRandomFailed));
-  end;
+  ABuf[0] := Byte(Random.D1 shr 24);
+  ABuf[1] := Byte(Random.D1 shr 16);
+  ABuf[2] := Byte(Random.D1 shr 8);
+  ABuf[3] := Byte(Random.D1);
+  ABuf[4] := Byte(Random.D2 shr 8);
+  ABuf[5] := Byte(Random.D2);
+  ABuf[6] := Random.D4[2];
+  ABuf[7] := Random.D4[3];
 end;
 {$ENDREGION}
 
@@ -73,24 +69,19 @@ end;
 
 class constructor TUuid.Create;
 begin
-  InitializeCriticalSection(FLock);
+  InitCriticalSection(FLock);
   FLastMs := 0;
   FCounter := 0;
 end;
 
 class destructor TUuid.Destroy;
 begin
-  DeleteCriticalSection(FLock);
+  DoneCriticalSection(FLock);
 end;
 
 class function TUuid.CurrentUnixMs: UInt64;
-var
-  LFt: TFileTime;
-  LLi: UInt64;
 begin
-  GetSystemTimeAsFileTime(LFt);   // 100ns 단위, 1601-01-01 UTC 기준
-  LLi := (UInt64(LFt.dwHighDateTime) shl 32) or LFt.dwLowDateTime;
-  Result := (LLi - UInt64(116444736000000000)) div 10000;   // → Unix ms(UTC)
+  Result := Round((NowUTC - UnixDateDelta) * MSecsPerDay);   // Unix ms (UTC)
 end;
 
 class function TUuid.NewV7: TGUID;
@@ -128,7 +119,7 @@ begin
     LB[5] := Byte(LMs);
     // rand_b 영역(LB[8..15], 8바이트)을 CSPRNG 으로 채운 뒤 variant 비트만 덮어쓴다
     var LRand: array[0..7] of Byte;
-    SecureRandomBytes(LRand, Length(LRand));
+    SecureRandomBytes(LRand);
 
     LB[6] := $70 or Byte((LRandA shr 8) and $0F);   // version 7 + rand_a 상위
     LB[7] := Byte(LRandA);                           // rand_a 하위

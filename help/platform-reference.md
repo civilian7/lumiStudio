@@ -154,7 +154,7 @@ form's caption), `CaptionButton` with `.minimize` `.maximize` `.close` and
 ## Application services
 
 `TApplication` gives every application the same answers to the same
-questions (`Vcl.Settings`, `Vcl.CommandLine`, `Vcl.Base.Forms`):
+questions (`System.Settings`, `System.CommandLine`, `Vcl.Base.Forms`):
 
 ```pascal
 [Persistent('settings', 2)]               // settings.json, version 2

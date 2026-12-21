@@ -870,4 +870,32 @@ end;
 
 {$ENDREGION}
 
+var
+  PluginsResStrings: array[0..18] of TResStringItem;
+
+initialization
+  PluginsResStrings[0].Res := @STextEditorPluginsStatusOk; PluginsResStrings[0].Name := 'STextEditorPluginsStatusOk';
+  PluginsResStrings[1].Res := @STextEditorPluginsStatusNotMine; PluginsResStrings[1].Name := 'STextEditorPluginsStatusNotMine';
+  PluginsResStrings[2].Res := @STextEditorPluginsStatusBadInput; PluginsResStrings[2].Name := 'STextEditorPluginsStatusBadInput';
+  PluginsResStrings[3].Res := @STextEditorPluginsStatusFailed; PluginsResStrings[3].Name := 'STextEditorPluginsStatusFailed';
+  PluginsResStrings[4].Res := @STextEditorPluginsStatusNoMemory; PluginsResStrings[4].Name := 'STextEditorPluginsStatusNoMemory';
+  PluginsResStrings[5].Res := @STextEditorPluginsStatusUnknownFormat; PluginsResStrings[5].Name := 'STextEditorPluginsStatusUnknownFormat';
+  PluginsResStrings[6].Res := @STextEditorPluginsNilInfo; PluginsResStrings[6].Name := 'STextEditorPluginsNilInfo';
+  PluginsResStrings[7].Res := @STextEditorPluginsNoId; PluginsResStrings[7].Name := 'STextEditorPluginsNoId';
+  PluginsResStrings[8].Res := @STextEditorPluginsMissingFunctions; PluginsResStrings[8].Name := 'STextEditorPluginsMissingFunctions';
+  PluginsResStrings[9].Res := @STextEditorPluginsShutdownFailed; PluginsResStrings[9].Name := 'STextEditorPluginsShutdownFailed';
+  PluginsResStrings[10].Res := @STextEditorPluginsFreeBufferFailed; PluginsResStrings[10].Name := 'STextEditorPluginsFreeBufferFailed';
+  PluginsResStrings[11].Res := @STextEditorPluginsRegistered; PluginsResStrings[11].Name := 'STextEditorPluginsRegistered';
+  PluginsResStrings[12].Res := @STextEditorPluginsLoadFailed; PluginsResStrings[12].Name := 'STextEditorPluginsLoadFailed';
+  PluginsResStrings[13].Res := @STextEditorPluginsNotAPlugin; PluginsResStrings[13].Name := 'STextEditorPluginsNotAPlugin';
+  PluginsResStrings[14].Res := @STextEditorPluginsAbiMismatch; PluginsResStrings[14].Name := 'STextEditorPluginsAbiMismatch';
+  PluginsResStrings[15].Res := @STextEditorPluginsInfoFuncMissing; PluginsResStrings[15].Name := 'STextEditorPluginsInfoFuncMissing';
+  PluginsResStrings[16].Res := @STextEditorPluginsInitFailed; PluginsResStrings[16].Name := 'STextEditorPluginsInitFailed';
+  PluginsResStrings[17].Res := @STextEditorPluginsLoadException; PluginsResStrings[17].Name := 'STextEditorPluginsLoadException';
+  PluginsResStrings[18].Res := @STextEditorPluginsTransformFailed; PluginsResStrings[18].Name := 'STextEditorPluginsTransformFailed';
+  SCRegisterResStrings('Vcl.TextEditor.Plugins', PluginsResStrings);
+
+finalization
+  SCUnregisterResStrings(PluginsResStrings);
+
 end.

@@ -17,33 +17,33 @@ uses
   System.Lang,
   Vcl.FormFile,
   Vcl.FormFile.Design,
-  Vcl.PaintBox.Script;
+  Vcl.Script;
 {$ENDREGION}
 
 resourcestring
-  SScriptPaintBoxDescription = '자바스크립트가 만든 도형 목록을 그립니다.';
+  SFormScriptDescription = '폼과 폼의 컨트롤을 자바스크립트로 다룹니다.';
 
 var
   Descriptions: array[0..0] of TResStringItem;
 
-{$embedstr PaintBoxIcon 'icons\PaintBox.svg'}
+{$embedstr ScriptIcon 'icons\Script.svg'}
 
 procedure Register;
 begin
-  RegisterComponents('Additional', [Vcl.PaintBox.Script.TScriptPaintBox]);
+  RegisterComponents('System', [Vcl.Script.TFormScript]);
 
-  RegisterFormClassIcon(Vcl.PaintBox.Script.TScriptPaintBox, DecodeEmbedded(PaintBoxIcon));
+  RegisterFormClassIcon(Vcl.Script.TFormScript, DecodeEmbedded(ScriptIcon));
 
-  RegisterComponentDescription(Vcl.PaintBox.Script.TScriptPaintBox, @SScriptPaintBoxDescription);
+  RegisterComponentDescription(Vcl.Script.TFormScript, @SFormScriptDescription);
 end;
 
 initialization
-  Descriptions[0].Res := @SScriptPaintBoxDescription; Descriptions[0].Name := 'SScriptPaintBoxDescription';
+  Descriptions[0].Res := @SFormScriptDescription; Descriptions[0].Name := 'SFormScriptDescription';
   SCRegisterResStrings('Vcl.ScriptReg', Descriptions);
 
 finalization
   { the strings live in this package: off the registries before it is unloaded }
-  UnregisterComponentDescription(Vcl.PaintBox.Script.TScriptPaintBox);
+  UnregisterComponentDescription(Vcl.Script.TFormScript);
   SCUnregisterResStrings(Descriptions);
 
 end.

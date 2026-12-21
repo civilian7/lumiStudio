@@ -29,9 +29,7 @@ uses
   Vcl.PopupControl, Insight.Syntax, Insight.Inspections, Insight.Docs, Insight.XmlDoc, LumiPe, LumiAbi, Vcl.Mermaid, Insight.Diagram,
   Vcl.Image, Vcl.Image.Types, Vcl.Memo, Vcl.StatusBar, Vcl.Grid, Vcl.Splitter, Vcl.ValEdit, Vcl.ComboBox,
   Vcl.Panel, Vcl.ListView, Vcl.RadioGroup, Vcl.TabControl, Vcl.CheckControls, System.RipGrep,
-  { SC's own screen text in the current language: the packages' resourcestring
-    registrations (a package build links them; a static program names them) }
-  System.Consts.Core, IdeToolPalette, IdeDesignArea, IdeStrings, IdeMenus, IdeDelphiSettings, IdeTypes, IdeOptions, IdeRun,
+  IdeToolPalette, IdeDesignArea, IdeStrings, IdeMenus, IdeDelphiSettings, IdeTypes, IdeOptions, IdeRun,
   Vcl.Events, IdePackageEditor, IdeApiDefs, IdeFormSearch, IdeStructSearch, IdeSpell, IdeHeapSnapshots, IdeFormDesigner, System.Log, System.Log.Relay, System.ExceptionReport, System.Process,
   System.Inspector.Attributes, Vcl.Inspector.Rtti, IdeElevation, IdeHelp, LumiProjectFile, System.FileAssoc, IdeSettings, IdeToolPaths;
 {$ENDREGION}
@@ -1017,8 +1015,8 @@ begin
     var PaletteFolded := string.Join(',', Shell.Palette.VisibleNames);
     Shell.Palette.FoldPage('Standard', False);
     Check('tool palette', PaletteAll.StartsWith('[Standard],TMenuBar,TPopupMenu,TLabel,TEdit,TMemo,TButton') and (Pos('<path', FormClassIcon(Vcl.Buttons.TButton)) > 0) and
-      PaletteFiltered.StartsWith('TEdit') and (PaletteMasked = 'TCheckBox,TListBox,TComboBox,TGroupBox,TScrollBox,TPaintBox,TSearchBox,TDbListBox,TDbComboBox,TDbCheckBox,' +
-        'TScriptPaintBox,TShellTreeComboBox') and
+      PaletteFiltered.StartsWith('TEdit') and (PaletteMasked = 'TCheckBox,TListBox,TComboBox,TGroupBox,TScrollBox,TPaintBox,TSearchBox,TShellTreeComboBox,TDbListBox,' +
+        'TDbComboBox,TDbCheckBox') and
       not PaletteFolded.Contains('TLabel') and PaletteFolded.StartsWith('[Standard],[Additional]'),
       PaletteAll + ' | ' + PaletteFiltered + ' | ' + PaletteMasked + ' | ' + PaletteFolded);
     Check('VCL component base classes',

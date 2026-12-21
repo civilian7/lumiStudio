@@ -1,0 +1,16 @@
+program FormScriptTest;
+
+{ Vcl.Script (vclscript): TFormScript runs JavaScript over its form - the form and its components by name, their
+  properties, methods and events. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  FormScriptTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.

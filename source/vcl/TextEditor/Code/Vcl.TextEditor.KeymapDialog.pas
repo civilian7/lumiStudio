@@ -131,4 +131,14 @@ end;
 
 {$ENDREGION}
 
+var
+  KeymapDialogResStrings: array[0..0] of TResStringItem;
+
+initialization
+  KeymapDialogResStrings[0].Res := @SKmTitle; KeymapDialogResStrings[0].Name := 'SKmTitle';
+  SCRegisterResStrings('Vcl.TextEditor.KeymapDialog', KeymapDialogResStrings);
+
+finalization
+  SCUnregisterResStrings(KeymapDialogResStrings);
+
 end.

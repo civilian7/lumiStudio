@@ -2201,8 +2201,24 @@ begin
   Result := akPane;
 end;
 
+var
+  WorkbenchResStrings: array[0..8] of TResStringItem;
+
 initialization
+  WorkbenchResStrings[0].Res := @SWorkbenchCmdHideAll; WorkbenchResStrings[0].Name := 'SWorkbenchCmdHideAll';
+  WorkbenchResStrings[1].Res := @SWorkbenchCmdLayoutLock; WorkbenchResStrings[1].Name := 'SWorkbenchCmdLayoutLock';
+  WorkbenchResStrings[2].Res := @SWorkbenchCmdLayoutReset; WorkbenchResStrings[2].Name := 'SWorkbenchCmdLayoutReset';
+  WorkbenchResStrings[3].Res := @SWorkbenchPanelIdEmpty; WorkbenchResStrings[3].Name := 'SWorkbenchPanelIdEmpty';
+  WorkbenchResStrings[4].Res := @SWorkbenchPanelIdDuplicate; WorkbenchResStrings[4].Name := 'SWorkbenchPanelIdDuplicate';
+  WorkbenchResStrings[5].Res := @SWorkbenchPanelIdUnknown; WorkbenchResStrings[5].Name := 'SWorkbenchPanelIdUnknown';
+  WorkbenchResStrings[6].Res := @SWorkbenchCommandNameTaken; WorkbenchResStrings[6].Name := 'SWorkbenchCommandNameTaken';
+  WorkbenchResStrings[7].Res := @SWorkbenchLayoutLoadFailed; WorkbenchResStrings[7].Name := 'SWorkbenchLayoutLoadFailed';
+  WorkbenchResStrings[8].Res := @SWorkbenchPanelRegistered; WorkbenchResStrings[8].Name := 'SWorkbenchPanelRegistered';
+  SCRegisterResStrings('Vcl.Workbench', WorkbenchResStrings);
   // 폼 필드가 없는 판(코드로 읽는 .dfm 조각)도 읽을 때 클래스를 찾게 둔다.
   RegisterClass(TWorkbenchPanel);
+
+finalization
+  SCUnregisterResStrings(WorkbenchResStrings);
 
 end.

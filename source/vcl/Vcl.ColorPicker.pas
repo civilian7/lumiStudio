@@ -1348,4 +1348,16 @@ end;
 
 {$ENDREGION}
 
+var
+  ColorPickerResStrings: array[0..2] of TResStringItem;
+
+initialization
+  ColorPickerResStrings[0].Res := @SColorPickerUIAHueSaturationName; ColorPickerResStrings[0].Name := 'SColorPickerUIAHueSaturationName';
+  ColorPickerResStrings[1].Res := @SColorPickerUIAHueSaturationValueFormat; ColorPickerResStrings[1].Name := 'SColorPickerUIAHueSaturationValueFormat';
+  ColorPickerResStrings[2].Res := @SColorPickerUIABrightnessName; ColorPickerResStrings[2].Name := 'SColorPickerUIABrightnessName';
+  SCRegisterResStrings('Vcl.ColorPicker', ColorPickerResStrings);
+
+finalization
+  SCUnregisterResStrings(ColorPickerResStrings);
+
 end.

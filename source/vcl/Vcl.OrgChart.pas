@@ -253,7 +253,8 @@ implementation
 {$REGION 'uses'}
 uses
   System.SysUtils,
-  Vcl.Themes;
+  Vcl.Themes,
+  Vcl.Style;
 {$ENDREGION}
 
 {$REGION 'TOrgNode'}

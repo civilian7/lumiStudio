@@ -1,0 +1,41 @@
+package dataexcel;
+
+{ Excel and a database (Data.Excel.*, SC's): a workbook's sheets analysed and their schema inferred, imported
+  into a table, linked to one and kept in step both ways, merged, validated, transformed; a report rendered over
+  a template, snapshots and their differences; XLReport (a data set into a template workbook). Over dbsql and
+  dataexport. Run-only. }
+{$RUNONLY}
+{$I package.inc}
+
+requires
+  rtlwin,
+  rtl,
+  dbrtl,
+  dbsql,
+  dataexport;
+
+contains
+  Data.Excel.Analyzer,
+  Data.Excel.DbSchemaExtractor,
+  Data.Excel.DbTemplate,
+  Data.Excel.Differ,
+  Data.Excel.ImportManifest,
+  Data.Excel.ImportRunner,
+  Data.Excel.LinkRegistry,
+  Data.Excel.LinkRunner,
+  Data.Excel.Merge,
+  Data.Excel.ReportRenderer,
+  Data.Excel.ReportSnapshot,
+  Data.Excel.ReportTemplate,
+  Data.Excel.SchemaInferrer,
+  Data.Excel.Snapshot,
+  Data.Excel.SyncRunner,
+  Data.Excel.Template,
+  Data.Excel.Transform,
+  Data.Excel.TwoWayRunner,
+  Data.Excel.Validator,
+  Data.Excel.XLReport.Types,
+  Data.Excel.XLReport.Engine,
+  Data.Excel.XLReport;
+
+end.

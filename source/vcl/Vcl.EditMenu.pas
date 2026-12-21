@@ -122,4 +122,19 @@ begin
   end;
 end;
 
+var
+  EditMenuResStrings: array[0..5] of TResStringItem;
+
+initialization
+  EditMenuResStrings[0].Res := @SEditMenuUndo; EditMenuResStrings[0].Name := 'SEditMenuUndo';
+  EditMenuResStrings[1].Res := @SEditMenuCut; EditMenuResStrings[1].Name := 'SEditMenuCut';
+  EditMenuResStrings[2].Res := @SEditMenuCopy; EditMenuResStrings[2].Name := 'SEditMenuCopy';
+  EditMenuResStrings[3].Res := @SEditMenuPaste; EditMenuResStrings[3].Name := 'SEditMenuPaste';
+  EditMenuResStrings[4].Res := @SEditMenuDelete; EditMenuResStrings[4].Name := 'SEditMenuDelete';
+  EditMenuResStrings[5].Res := @SEditMenuSelectAll; EditMenuResStrings[5].Name := 'SEditMenuSelectAll';
+  SCRegisterResStrings('Vcl.EditMenu', EditMenuResStrings);
+
+finalization
+  SCUnregisterResStrings(EditMenuResStrings);
+
 end.

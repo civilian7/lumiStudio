@@ -341,7 +341,8 @@ uses
   System.DateUtils,
   System.IOUtils,
   System.NetEncoding,
-  Data.Excel.XLReport.Engine;
+  Data.Excel.XLReport.Engine,
+  System.Lang;
 
 type
   /// <summary>TXLReportData 를 엔진의 값 자리로 — 날짜·그림, 데이터셋, JSON 순으로 찾는다.</summary>
@@ -756,5 +757,15 @@ begin
 end;
 
 {$ENDREGION}
+
+var
+  XLReportResStrings: array[0..0] of TResStringItem;
+
+initialization
+  XLReportResStrings[0].Res := @SXLRJsonParse; XLReportResStrings[0].Name := 'SXLRJsonParse';
+  SCRegisterResStrings('Data.Excel.XLReport', XLReportResStrings);
+
+finalization
+  SCUnregisterResStrings(XLReportResStrings);
 
 end.

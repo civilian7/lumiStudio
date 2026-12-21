@@ -1,0 +1,42 @@
+package netserver;
+
+{ The servers: HTTP (routing, middleware, modules and controllers, authentication and JWT, guards, access
+  log, configuration, templates, SNI, the PROXY protocol) and WebSocket (modules, controllers). Run-only. }
+{$RUNONLY}
+{$I package.inc}
+
+requires
+  rtlwin,
+  rtl,
+  rtlwinx,
+  net,
+  nettls,
+  nethttp;
+
+contains
+  Net.Server,
+  Net.ProxyProtocol,
+  Net.HttpServer.Base,
+  Net.HttpServer,
+  Net.HttpRouterDirUtils,
+  Net.HttpRouter,
+  Net.HttpMiddleware,
+  Net.HttpGuard,
+  Net.JwtRSA,
+  Net.JwtAlg,
+  Net.JwtES256,
+  Net.HttpAuth,
+  Net.HttpModule,
+  Net.HttpAccessLog,
+  Net.HttpConfig,
+  Net.HttpController,
+  Net.HttpExceptionLogger,
+  Net.JsonBind,
+  Net.Validator,
+  Net.SniVhost,
+  Net.WebSocketApi,
+  Net.WebSocketServer,
+  Net.WebSocketModule,
+  Net.WebSocketController;
+
+end.

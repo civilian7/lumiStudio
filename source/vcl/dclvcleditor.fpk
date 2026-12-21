@@ -10,6 +10,7 @@ package dclvcleditor;
 requires
   rtlwin,
   rtl,
+  rtlwinx,
   vcl,
   vclctrls,
   vcleditor,

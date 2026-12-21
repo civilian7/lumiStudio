@@ -1,0 +1,30 @@
+package dataexport;
+
+{ Exporting rows - a grid's, a query's, an array's - to CSV, Excel (xlsx), HTML, JSON, Markdown, SQL and XML,
+  through one manager (Data.Export.*); the xlsx engine under it (Data.Excel.Xlsx.*, reading and writing a workbook)
+  and the xlsx import. No database, no screen: the grids require it, and so can a service. Run-only. }
+{$RUNONLY}
+{$I package.inc}
+
+requires
+  rtlwin,
+  rtl;
+
+contains
+  Data.Export.Types,
+  Data.Export.Base,
+  Data.Export.Source,
+  Data.Export.Manager,
+  Data.Export.Csv,
+  Data.Export.Html,
+  Data.Export.Json,
+  Data.Export.Markdown,
+  Data.Export.Sql,
+  Data.Export.Xml,
+  Data.Excel.Xlsx.Xml,
+  Data.Excel.Xlsx.Book,
+  Data.Excel.Xlsx.Api,
+  Data.Export.Xlsx,
+  Data.Excel.Import.Xlsx;
+
+end.

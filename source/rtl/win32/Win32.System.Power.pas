@@ -15,6 +15,7 @@ uses
 {$PACKRECORDS C}
 
 type
+  PSYSTEM_POWER_STATUS = ^SYSTEM_POWER_STATUS;
   PPOWERBROADCAST_SETTING = ^POWERBROADCAST_SETTING;
   POWERBROADCAST_SETTING = record
     PowerSetting: TGUID;
@@ -35,7 +36,16 @@ type
     DefaultAlert1: Cardinal;
     DefaultAlert2: Cardinal;
   end;
+  SYSTEM_POWER_STATUS = record
+    ACLineStatus: Byte;
+    BatteryFlag: Byte;
+    BatteryLifePercent: Byte;
+    SystemStatusFlag: Byte;
+    BatteryLifeTime: Cardinal;
+    BatteryFullLifeTime: Cardinal;
+  end;
 
+function GetSystemPowerStatus(out lpSystemPowerStatus: SYSTEM_POWER_STATUS): BOOL; overload; stdcall; external 'kernel32.dll' name 'GetSystemPowerStatus';
 
 implementation
 

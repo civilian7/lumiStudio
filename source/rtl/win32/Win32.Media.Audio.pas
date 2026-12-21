@@ -1890,7 +1890,7 @@ const
   AudioSessionStateActive = AudioSessionState(1);
   AudioSessionStateExpired = AudioSessionState(2);
   Muted = AudioStateMonitorSoundLevel(0);
-  Low = AudioStateMonitorSoundLevel(1);
+  _Low = AudioStateMonitorSoundLevel(1);
   Full = AudioStateMonitorSoundLevel(2);
   Unknown_Connector = ConnectorType(0);
   Physical_Internal = ConnectorType(1);

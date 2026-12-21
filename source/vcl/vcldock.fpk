@@ -1,0 +1,30 @@
+package vcldock;
+
+{ Docking: dock hosts and panels, the layout and its manager, floating and auto-hide; the tool bar container. }
+
+{$I package.inc}
+
+requires
+  rtlwin,
+  rtl,
+  vcl,
+  vclctrls;
+
+contains
+  Vcl.Dock.Types,
+  Vcl.Dock.Layout,
+  Vcl.Dock.Manager,
+  Vcl.Dock.Panel,
+  Vcl.Dock.Site,
+  Vcl.Dock.Host,
+  Vcl.Dock.Splitter,
+  Vcl.Dock.TabControl,
+  Vcl.Dock.Guides,
+  Vcl.Dock.Float,
+  Vcl.Dock.AutoHide,
+  Vcl.Dock.DragGhost,
+  Vcl.BarContainer,
+  Vcl.BarCustomize,
+  Vcl.FormContainer;
+
+end.

@@ -830,4 +830,27 @@ begin
 end;
 {$ENDREGION}
 
+var
+  CryptResStrings: array[0..13] of TResStringItem;
+
+initialization
+  CryptResStrings[0].Res := @SNtStatusFailed; CryptResStrings[0].Name := 'SNtStatusFailed';
+  CryptResStrings[1].Res := @SAes256KeyMustBe32Bytes; CryptResStrings[1].Name := 'SAes256KeyMustBe32Bytes';
+  CryptResStrings[2].Res := @SAesGcmNonceMustBe12Bytes; CryptResStrings[2].Name := 'SAesGcmNonceMustBe12Bytes';
+  CryptResStrings[3].Res := @SDecryptFailedWrongPasswordOrTampered; CryptResStrings[3].Name := 'SDecryptFailedWrongPasswordOrTampered';
+  CryptResStrings[4].Res := @SInvalidCiphertextHeaderNotSCC1; CryptResStrings[4].Name := 'SInvalidCiphertextHeaderNotSCC1';
+  CryptResStrings[5].Res := @SAesGcmTagMustBe16Bytes; CryptResStrings[5].Name := 'SAesGcmTagMustBe16Bytes';
+  CryptResStrings[6].Res := @SHexDecodeOddLength; CryptResStrings[6].Name := 'SHexDecodeOddLength';
+  CryptResStrings[7].Res := @SHexDecodeInvalidChar; CryptResStrings[7].Name := 'SHexDecodeInvalidChar';
+  CryptResStrings[8].Res := @SDpapiProtectFailed; CryptResStrings[8].Name := 'SDpapiProtectFailed';
+  CryptResStrings[9].Res := @SDpapiUnprotectFailed; CryptResStrings[9].Name := 'SDpapiUnprotectFailed';
+  CryptResStrings[10].Res := @SEd25519PrivateKeyMustBe64Bytes; CryptResStrings[10].Name := 'SEd25519PrivateKeyMustBe64Bytes';
+  CryptResStrings[11].Res := @SSecretboxKeyNonceSizeRequired; CryptResStrings[11].Name := 'SSecretboxKeyNonceSizeRequired';
+  CryptResStrings[12].Res := @SArgumentError; CryptResStrings[12].Name := 'SArgumentError';
+  CryptResStrings[13].Res := @SSecretboxDecryptFailedAuthFailed; CryptResStrings[13].Name := 'SSecretboxDecryptFailedAuthFailed';
+  SCRegisterResStrings('System.Crypt', CryptResStrings);
+
+finalization
+  SCUnregisterResStrings(CryptResStrings);
+
 end.

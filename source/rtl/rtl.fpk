@@ -33,13 +33,10 @@ requires
 contains
   System.SysUtils,
   System.AnsiStrings,
-  { line information (-gl): a stack's addresses as file and line for the error window }
   System.Internal.ExeInfo,
   lnfodwrf,
   System.Classes,
   System.Types,
-  { TColor, TCursor ...: named here, not left to whichever unit of a package uses it first (it went with
-    System.CrashReport to rtlwinx, 2026-12-21, and idectrls still looked for it in rtl) }
   System.UITypes,
   System.MaskUtils,
   System.TypInfo,
@@ -57,11 +54,12 @@ contains
   System.Contnrs,
   System.WideStrUtils,
   System.Variants,
-  { the platform's JSON and what it and the net package stand on }
   System.EncodingDetect,
   System.AppInfo,
   System.TypInfoExt,
   System.Lang,
+  System.Pivot.Types,
+  System.Pivot.Engine,
   System.Json,
   System.JsonMapper,
   System.Utils,
@@ -74,7 +72,6 @@ contains
   System.Xml.Dom,
   System.Xml.Api,
   System.Xml,
-  { the platform's services (SC's): no screen, no system of their own in what they offer, no library of ours }
   System.Async,
   System.AtomicFile,
   System.CommonStrings,
@@ -114,6 +111,26 @@ contains
   System.IOUtilsExt,
   System.Random,
   System.RegExExt,
-  System.Router;
+  System.Router,
+  System.Csv,
+  System.EmailAddress,
+  System.Embeddable,
+  System.Hangul,
+  System.Holiday,
+  System.Lunar,
+  System.ValidationRules,
+  System.Voice,
+  System.DataBinding,
+  System.Buffer,
+  System.SmartPtr,
+  System.Cache,
+  System.ObjectPool,
+  System.Enumerable,
+  System.EnumHelper,
+  System.Format,
+  System.StringsExt,
+  System.Uuid,
+  System.Manifest,
+  System.Template;
 
 end.

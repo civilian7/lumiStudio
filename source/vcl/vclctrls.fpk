@@ -8,18 +8,11 @@ package vclctrls;
 requires
   rtlwin,
   rtl,
+  rtlwinx,
+  nethttp,
   vcl;
 
 contains
-  System.Csv,
-  System.EmailAddress,
-  System.Embeddable,
-  System.Hangul,
-  System.Holiday,
-  System.Link,
-  System.Lunar,
-  System.ValidationRules,
-  System.Voice,
   Vcl.ActionTargets,
   Vcl.Animate,
   Vcl.BalloonTip,
@@ -137,6 +130,17 @@ contains
   Vcl.Validator,
   Vcl.VolumeControl,
   Vcl.WaveProgressBar,
-  Vcl.WinXCtrls;
+  Vcl.WinXCtrls,
+  Vcl.DualListBox,
+  Vcl.CheckGroup,
+  Vcl.DropDownButton,
+  Vcl.LineCombos,
+  Vcl.BrushComboBox,
+  Vcl.Gauge,
+  Vcl.ScrollText,
+  Vcl.ContentPanel,
+  Vcl.Shell.ShellCtrls,
+  Vcl.Shell.DragFiles,
+  Vcl.WicImageView;
 
 end.

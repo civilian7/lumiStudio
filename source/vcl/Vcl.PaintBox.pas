@@ -368,8 +368,17 @@ end;
 
 {$ENDREGION}
 
+var
+  PaintBoxResStrings: array[0..1] of TResStringItem;
+
 initialization
+  PaintBoxResStrings[0].Res := @SPaintBoxOffscreenRenderFailed; PaintBoxResStrings[0].Name := 'SPaintBoxOffscreenRenderFailed';
+  PaintBoxResStrings[1].Res := @SPaintBoxPixelReadFailed; PaintBoxResStrings[1].Name := 'SPaintBoxPixelReadFailed';
+  SCRegisterResStrings('Vcl.PaintBox', PaintBoxResStrings);
   { 폼 파일에서 클래스 이름으로 찾도록(GetClass) 등록한다 - Vcl.Labels 의 주석 참고. }
   RegisterClasses([TPaintBox]);
+
+finalization
+  SCUnregisterResStrings(PaintBoxResStrings);
 
 end.

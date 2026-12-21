@@ -1,0 +1,50 @@
+package vclapp;
+
+{ An application's frame: the main form and workbench, modules, navigation, the ribbon and backstage, sign-in,
+  the idle lock, the exception dialog, settings, help, the log viewer and the command server (over the net package). }
+
+{$I package.inc}
+
+requires
+  rtlwin,
+  rtl,
+  rtlwinx,
+  nethttp,
+  netserver,
+  vcl,
+  vclctrls,
+  vcldock,
+  vclx;
+
+contains
+  Vcl.CommandServer,
+  Vcl.MainForm,
+  Vcl.Workbench,
+  Vcl.ModuleManager,
+  Vcl.ModuleResidents,
+  Vcl.NavView,
+  Vcl.Ribbon,
+  Vcl.Backstage,
+  Vcl.AppBar,
+  Vcl.ShellLogin,
+  Vcl.ShellLogin.Caption,
+  Vcl.IdleLock,
+  Vcl.ExceptionDialog,
+  Vcl.SettingsForm,
+  Vcl.SettingsModel,
+  Vcl.Help,
+  Vcl.Help.Doc,
+  Vcl.Help.Map,
+  Vcl.Manual,
+  Vcl.MenuActions,
+  Vcl.MenuBinder,
+  Vcl.ThemeViewer,
+  Vcl.KeymapEditor,
+  Vcl.CommandList,
+  Vcl.CommandView,
+  Vcl.Downloader,
+  Vcl.DownloadDialog,
+  Vcl.LogViewer,
+  Vcl.LogHighlighter;
+
+end.

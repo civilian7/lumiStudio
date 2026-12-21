@@ -1,0 +1,15 @@
+program QuickJSBridgeTest;
+
+{ System.Script.QuickJS.Bridge: Delphi classes and objects in QuickJS through RTTI (vclscript, lumiquickjs.dll). }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  BridgeTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.

@@ -7,10 +7,7 @@ interface
 {$REGION 'uses'}
 uses
   System.SysUtils, System.Classes, Winapi.Windows, Vcl.WinForms, Vcl.WinControls, Vcl.Base.Forms, Vcl.ListBox,
-  Vcl.Panel, Vcl.Bar, Vcl.TextEditor.CodeEditor, Vcl.TextEditor.StickyScroll, Vcl.TextEditor.Types, Vcl.TextEditor.Utils, LumiPe,
-  { SC's own screen text in the current language: the packages' resourcestring
-    registrations (a package build links them; a static program names them) }
-  System.Consts.Core;
+  Vcl.Panel, Vcl.Bar, Vcl.TextEditor.CodeEditor, Vcl.TextEditor.StickyScroll, Vcl.TextEditor.Types, Vcl.TextEditor.Utils, LumiPe;
 {$ENDREGION}
 
 type

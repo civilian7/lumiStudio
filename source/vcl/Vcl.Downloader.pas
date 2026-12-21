@@ -252,11 +252,20 @@ begin
 end;
 {$ENDREGION}
 
+var
+  DownloaderResStrings: array[0..3] of TResStringItem;
+
 initialization
+  DownloaderResStrings[0].Res := @SDownloadDirCreateFailed; DownloaderResStrings[0].Name := 'SDownloadDirCreateFailed';
+  DownloaderResStrings[1].Res := @SDownloadFailed; DownloaderResStrings[1].Name := 'SDownloadFailed';
+  DownloaderResStrings[2].Res := @SDownloadSha256Mismatch; DownloaderResStrings[2].Name := 'SDownloadSha256Mismatch';
+  DownloaderResStrings[3].Res := @SDownloadReplaceFailed; DownloaderResStrings[3].Name := 'SDownloadReplaceFailed';
+  SCRegisterResStrings('Vcl.Downloader', DownloaderResStrings);
   GClientLock := TObject.Create;
 
 finalization
   GClient := nil;
   GClientLock.Free;
+  SCUnregisterResStrings(DownloaderResStrings);
 
 end.

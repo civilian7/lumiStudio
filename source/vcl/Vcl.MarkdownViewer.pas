@@ -656,7 +656,7 @@ begin
   Result := nil;
 
   try
-    var LStream := TResourceStream.Create(HInstance, MDVIEW_RESOURCE, RT_RCDATA);
+    var LStream := TResourceStream.Create(FindClassHInstance(TMarkdownViewer), MDVIEW_RESOURCE, RT_RCDATA);
     try
       SetLength(Result, LStream.Size);
 
@@ -1250,7 +1250,7 @@ begin
   if LUrl = MDVIEW_ARCHIVE_URL then
   begin
     try
-      var LStream := TResourceStream.Create(HInstance, MDVIEW_RESOURCE, RT_RCDATA);
+      var LStream := TResourceStream.Create(FindClassHInstance(TMarkdownViewer), MDVIEW_RESOURCE, RT_RCDATA);
       try
         var LBytes: TBytes;
         SetLength(LBytes, LStream.Size);
@@ -1984,8 +1984,7 @@ end;
 
 {$REGION 'resource strings'}
 
-{ not in a package (the IDE and the programs that use it link it in), so it registers its own strings
-  instead of vclx's Vcl.Consts.Controls.Widgets }
+{ its strings, registered here as every unit does }
 var
   GResStrings: array[0..23] of TResStringItem;
 

@@ -10,8 +10,10 @@ package dclvclgrid;
 requires
   rtlwin,
   rtl,
+  rtlwinx,
   vcl,
   vclctrls,
+  dataexport,
   vclgrid,
   designide;
 

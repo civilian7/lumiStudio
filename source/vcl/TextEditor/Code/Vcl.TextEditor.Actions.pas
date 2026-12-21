@@ -204,4 +204,19 @@ begin
 end;
 {$ENDREGION}
 
+var
+  ActionsResStrings: array[0..5] of TResStringItem;
+
+initialization
+  ActionsResStrings[0].Res := @SEdAct_Cut; ActionsResStrings[0].Name := 'SEdAct_Cut';
+  ActionsResStrings[1].Res := @SEdAct_Copy; ActionsResStrings[1].Name := 'SEdAct_Copy';
+  ActionsResStrings[2].Res := @SEdAct_Paste; ActionsResStrings[2].Name := 'SEdAct_Paste';
+  ActionsResStrings[3].Res := @SEdAct_Undo; ActionsResStrings[3].Name := 'SEdAct_Undo';
+  ActionsResStrings[4].Res := @SEdAct_Redo; ActionsResStrings[4].Name := 'SEdAct_Redo';
+  ActionsResStrings[5].Res := @SEdAct_SelectAll; ActionsResStrings[5].Name := 'SEdAct_SelectAll';
+  SCRegisterResStrings('Vcl.TextEditor.Actions', ActionsResStrings);
+
+finalization
+  SCUnregisterResStrings(ActionsResStrings);
+
 end.

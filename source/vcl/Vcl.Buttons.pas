@@ -78,6 +78,9 @@ type
     property Hot: Boolean read FHot;
     property Pressed: Boolean read GetPressed;
   public
+    /// <summary>Presses the button as the mouse or the keyboard does (Delphi's TButton.Click): its action, its
+    /// command and modal result where it has them, OnClick. Nothing while it is disabled.</summary>
+    procedure Click; override;
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
@@ -152,6 +155,9 @@ type
     property Hot: Boolean read FHot;
     property Pressed: Boolean read FPressed;
   public
+    /// <summary>Presses the button as the mouse or the keyboard does (Delphi's TButton.Click): its action, its
+    /// command and modal result where it has them, OnClick. Nothing while it is disabled.</summary>
+    procedure Click; override;
     constructor Create(AOwner: TComponent); override;
 
     /// <summary>단추류의 제자리는 <c>Caption</c> 이다.</summary>
@@ -3952,6 +3958,12 @@ begin
   inherited;
 end;
 
+procedure TFlatButton.Click;
+begin
+  if Enabled then
+    DoClick;
+end;
+
 procedure TFlatButton.DoClick;
 begin
   { 연결된 액션이 있으면 그것을 실행한다(SCDispatchClick 참조). }
@@ -4148,6 +4160,12 @@ begin
   FPressed := False;
   ChangeVisualState(ButtonState);
   Invalidate;
+end;
+
+procedure TButtonControl.Click;
+begin
+  if Enabled then
+    DoClick;
 end;
 
 procedure TButtonControl.DoClick;
@@ -5033,7 +5051,27 @@ end;
 
 {$ENDREGION}
 
+var
+  ButtonsResStrings: array[0..15] of TResStringItem;
+
 initialization
+  ButtonsResStrings[0].Res := @SButtonKindOkDefault; ButtonsResStrings[0].Name := 'SButtonKindOkDefault';
+  ButtonsResStrings[1].Res := @SButtonKindCancelDefault; ButtonsResStrings[1].Name := 'SButtonKindCancelDefault';
+  ButtonsResStrings[2].Res := @SButtonKindYesDefault; ButtonsResStrings[2].Name := 'SButtonKindYesDefault';
+  ButtonsResStrings[3].Res := @SButtonKindNoDefault; ButtonsResStrings[3].Name := 'SButtonKindNoDefault';
+  ButtonsResStrings[4].Res := @SButtonKindCloseDefault; ButtonsResStrings[4].Name := 'SButtonKindCloseDefault';
+  ButtonsResStrings[5].Res := @SButtonKindSaveDefault; ButtonsResStrings[5].Name := 'SButtonKindSaveDefault';
+  ButtonsResStrings[6].Res := @SButtonKindDeleteDefault; ButtonsResStrings[6].Name := 'SButtonKindDeleteDefault';
+  ButtonsResStrings[7].Res := @SButtonKindAddDefault; ButtonsResStrings[7].Name := 'SButtonKindAddDefault';
+  ButtonsResStrings[8].Res := @SButtonKindEditDefault; ButtonsResStrings[8].Name := 'SButtonKindEditDefault';
+  ButtonsResStrings[9].Res := @SButtonKindApplyDefault; ButtonsResStrings[9].Name := 'SButtonKindApplyDefault';
+  ButtonsResStrings[10].Res := @SButtonKindRefreshDefault; ButtonsResStrings[10].Name := 'SButtonKindRefreshDefault';
+  ButtonsResStrings[11].Res := @SButtonKindExportDefault; ButtonsResStrings[11].Name := 'SButtonKindExportDefault';
+  ButtonsResStrings[12].Res := @SButtonKindSearchDefault; ButtonsResStrings[12].Name := 'SButtonKindSearchDefault';
+  ButtonsResStrings[13].Res := @SButtonKindCopyDefault; ButtonsResStrings[13].Name := 'SButtonKindCopyDefault';
+  ButtonsResStrings[14].Res := @SButtonKindSettingsDefault; ButtonsResStrings[14].Name := 'SButtonKindSettingsDefault';
+  ButtonsResStrings[15].Res := @SButtonKindHelpDefault; ButtonsResStrings[15].Name := 'SButtonKindHelpDefault';
+  SCRegisterResStrings('Vcl.Buttons', ButtonsResStrings);
   { 주의: 필드 없이 <c>.dfm</c> 에만 있는 단추를 되살리려면 등록이 필요하다 —
     <c>TReader</c> 는 폼의 published 필드 타입으로 먼저 찾고, 없으면
     <c>GetClass</c> 로 간다(등록 안 돼 있으면 <c>EClassNotFound</c>).
@@ -5045,5 +5083,6 @@ initialization
 
 finalization
   FreeAndNil(GButtonValidator);
+  SCUnregisterResStrings(ButtonsResStrings);
 
 end.

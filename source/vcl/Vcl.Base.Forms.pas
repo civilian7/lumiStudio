@@ -457,7 +457,7 @@ type
     property Secrets: TSecrets read GetSecrets;
 
     { --- command line --- }
-    { Fill AOptions from the command line (Vcl.CommandLine: GNU syntax,
+    { Fill AOptions from the command line (System.CommandLine: GNU syntax,
       options declared as published properties with attributes). False when
       the application should end: --help was asked for (the help is printed,
       exit code 0) or the command line is wrong (the errors and a hint are
@@ -554,7 +554,7 @@ procedure RegisterPopupOpenQuery(AQuery: TPopupOpenQuery);
 implementation
 
 uses
-  Win32.UI.Shell, Win32.Security, Win32.System.DataExchange, Win32.Graphics.Dwm, Win32.System.Console, Win32.Storage.FileSystem, Vcl.CommandLine,
+  Win32.UI.Shell, Win32.Security, Win32.System.DataExchange, Win32.Graphics.Dwm, Win32.System.Console, Win32.Storage.FileSystem, System.CommandLine,
   Win32.UI.HiDpi, Win32.UI.Input, Win32.UI.Input.KeyboardAndMouse, Win32.UI.Accessibility, Win32.System.Com, Win32.System.Threading, Win32.Graphics.Gdi, Win32.Storage.Xps, Win32.System.LibraryLoader, Win32.System.Registry, Win32.Macros, Vcl.FormFile, Vcl.ActionList,
   Vcl.Automation,  { linked with every form: answers UI Automation clients }
   Win32.UI.Controls, Win32.System.Diagnostics.Debug, Vcl.Clipbrd, System.ExceptionReport;
@@ -3312,7 +3312,7 @@ end;
 { runs of the application that are tools, not the application }
 function ToolRun: Boolean;
 begin
-  for var Arg in CommandLineArgs do
+  for var Arg in TCommandLine.ProcessArgs do
     if (Arg = '--formcheck') or (Arg = '--selftest') then
       Exit(True);
   Result := False;
@@ -3376,7 +3376,7 @@ begin
   if Running = 0 then
     Exit;
   var Message := UnicodeString(GetCurrentDir);
-  for var Arg in CommandLineArgs do
+  for var Arg in TCommandLine.ProcessArgs do
     Message += #0 + UnicodeString(Arg);
   { the running copy may take the foreground: the user started us }
   ProcessId := 0;
@@ -3416,7 +3416,7 @@ begin
     Exit(True);
   var Errors := autofree TStringList.Create;
   var ProgramName := ExtractFileName(ParamStr(0));
-  case ParseOptions(AOptions, CommandLineArgs, Errors) of
+  case ParseOptions(AOptions, TCommandLine.ProcessArgs, Errors) of
     poOk:
       Exit(True);
     poHelp:
@@ -3483,7 +3483,7 @@ end;
   in the same file, its result is the exit code. }
 function TApplication.RunElevatedRequest: Boolean;
 begin
-  var Args := CommandLineArgs;
+  var Args := TCommandLine.ProcessArgs;
   Result := (Length(Args) >= 2) and (Args[0] = '--lumi-elevated');
   if not Result then
     Exit;

@@ -10,8 +10,7 @@ package dclvcl;
 requires
   rtlwin,
   rtl,
-  dbrtl,
-  net,
+  rtlwinx,
   vcl,
   designide;
 

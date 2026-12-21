@@ -61,6 +61,8 @@ PACKAGES = [
                    ('Vcl.Bar', 'TToolBar', 'ToolBar'), ('Vcl.ToolButton', 'TToolButton', 'ToolButton')]),
         ('Windows 10', [('Vcl.WinXCtrls', 'TSwitch', 'Switch'), ('Vcl.WinXCtrls', 'TSearchBox', 'SearchBox')]),
         ('Dialogs', [('Vcl.PrintDialog', 'TPrintDialog', 'PrintDialog'), ('Vcl.TaskDialog', 'TTaskDialog', 'TaskDialog')]),
+        ('Samples', [('Vcl.Shell.ShellCtrls', 'TShellTreeView', 'TreeView'), ('Vcl.Shell.ShellCtrls', 'TShellListView', 'ListView'),
+                     ('Vcl.Shell.ShellCtrls', 'TShellTreeComboBox', 'ComboBox')]),
     ]),
     ('vclgrid', 'source/vcl/vclgrid.fpk', 'Vcl.GridReg', [
         # Delphi's StringGrid place
@@ -83,6 +85,27 @@ PACKAGES = [
                            ('Vcl.DataControls', 'TDbMonthCalendar', 'MonthCalendar'), ('Vcl.DataControls', 'TDbSwitch', 'Switch'),
                            ('Vcl.DataControls', 'TDbSlider', 'Slider'), ('Vcl.DataControls', 'TDbRating', 'Rating'),
                            ('Vcl.DataControls', 'TDbColorButton', 'Button'), ('Vcl.DataWindow', 'TDataWindow', 'Grid')]),
+    ]),
+    # the pivot grid and its field list; the link that feeds it a dataset with the data controls
+    ('vclpivot', 'source/vcl/vclpivot.fpk', 'Vcl.PivotReg', [
+        ('Pivot', [('Vcl.PivotGrid', 'TPivotGrid', 'Grid'), ('Vcl.PivotFieldList', 'TPivotFieldList', 'ListBox')]),
+        ('Data Controls', [('Vcl.DbPivotLink', 'TDbPivotLink', 'DataSource')]),
+    ]),
+    ('vclbarcode', 'source/vcl/vclbarcode.fpk', 'Vcl.BarcodeReg', [
+        ('Additional', [('Vcl.Barcode', 'TBarcode', 'Image')]),
+        ('Data Controls', [('Vcl.DbBarcode', 'TDbBarcode', 'Image')]),
+    ]),
+    ('vclboards', 'source/vcl/vclboards.fpk', 'Vcl.BoardsReg', [
+        ('Boards', [('Vcl.Gantt', 'TGantt', 'Grid'), ('Vcl.Kanban', 'TKanban', 'ListView'),
+                    ('Vcl.Scheduler', 'TScheduler', 'MonthCalendar'), ('Vcl.OrgChart', 'TOrgChart', 'TreeView'),
+                    ('Vcl.GraphView', 'TGraphView', 'PaintBox')]),
+        ('Data Controls', [('Vcl.DbBoardCtrls', 'TDbGantt', 'Grid'), ('Vcl.DbBoardCtrls', 'TDbKanban', 'ListView'),
+                           ('Vcl.DbBoardCtrls', 'TDbScheduler', 'MonthCalendar'),
+                           ('Vcl.DbBoardCtrls', 'TDbOrgChart', 'TreeView'), ('Vcl.DbBoardCtrls', 'TDbTreeView', 'TreeView')]),
+    ]),
+    ('vcldock', 'source/vcl/vcldock.fpk', 'Vcl.DockReg', [
+        ('Docking', [('Vcl.Dock.Host', 'TDockHost', 'Panel'), ('Vcl.Dock.Panel', 'TDockPanel', 'Panel'),
+                     ('Vcl.BarContainer', 'TBarContainer', 'ToolBar')]),
     ]),
     ('vcleditor', 'source/vcl/vcleditor.fpk', 'Vcl.TextEditorReg', [
         ('Text Editor', [('Vcl.TextEditor', 'TTextEditor', 'Memo'),
@@ -110,20 +133,22 @@ PACKAGES = [
         ('System', [('Vcl.Terminal', 'TTerminal', None)]),
     ]),
     ('vclscript', 'source/vcl/vclscript.fpk', 'Vcl.ScriptReg', [
-        ('Additional', [('Vcl.PaintBox.Script', 'TScriptPaintBox', 'PaintBox')]),
+        ('System', [('Vcl.Script', 'TFormScript', 'Script')]),
     ]),
     # vclmermaid (TMermaid) has no component: the package is for programs that draw diagrams
     ('vclchart', 'source/vcl/vclchart.fpk', 'Vcl.ChartReg', [
         ('Chart', [('Vcl.Chart', 'TChart', 'Chart'), ('Vcl.MapView', 'TMapView', 'MapView')]),
     ]),
     ('vclx', 'source/vcl/vclx.fpk', 'Vcl.ExtraReg', [
-        ('Additional', [('Vcl.Tabs', 'TTabSet', 'TabControl'), ('Vcl.TableSizePicker', 'TTableSizePicker', 'Grid'), ('Vcl.Inspector', 'TObjectInspector', 'ValueListEditor')]),
-        ('Windows 10', [('Vcl.NavView', 'TNavView', 'TreeView')]),
+        ('Additional', [('Vcl.Tabs', 'TTabSet', 'TabControl'), ('Vcl.TableSizePicker', 'TTableSizePicker', 'Grid')]),
         ('ActiveX', [('Vcl.OleControl', 'TOleControl', 'Panel')]),
-        ('Docking', [('Vcl.Dock.Host', 'TDockHost', 'Panel'), ('Vcl.Dock.Panel', 'TDockPanel', 'Panel'),
-                     ('Vcl.BarContainer', 'TBarContainer', 'ToolBar'), ('Vcl.Workbench', 'TWorkbench', 'Panel')]),
-        ('Samples', [('Vcl.Shell.ShellCtrls', 'TShellTreeView', 'TreeView'), ('Vcl.Shell.ShellCtrls', 'TShellListView', 'ListView'),
-                     ('Vcl.Shell.ShellCtrls', 'TShellTreeComboBox', 'ComboBox')]),
+    ]),
+    ('vclinspector', 'source/vcl/vclinspector.fpk', 'Vcl.InspectorReg', [
+        ('Additional', [('Vcl.Inspector', 'TObjectInspector', 'ValueListEditor')]),
+    ]),
+    ('vclapp', 'source/vcl/vclapp.fpk', 'Vcl.AppReg', [
+        ('Windows 10', [('Vcl.NavView', 'TNavView', 'TreeView')]),
+        ('Docking', [('Vcl.Workbench', 'TWorkbench', 'Panel')]),
     ]),
 ]
 
@@ -249,7 +274,7 @@ DESCRIPTIONS = {
     # vclwebview
     'TWebView': ('웹 페이지를 보여 줍니다(Edge WebView2).', 'Shows web pages (Edge WebView2).'),
     # vclscript
-    'TScriptPaintBox': ('자바스크립트가 만든 도형 목록을 그립니다.', 'Draws the shapes a JavaScript script returns.'),
+    'TFormScript': ('폼과 폼의 컨트롤을 자바스크립트로 다룹니다.', 'Runs JavaScript over its form and the form\'s controls.'),
     # vclchart
     'TChart': ('차트입니다. 선, 막대, 원, 분포, 계층, 지도, 금융, 3D 등을 Plotly JSON 이나 코드로 그립니다.',
                'A chart: lines, bars, pies, distributions, hierarchies, maps, finance, 3D and more, from Plotly JSON or code.'),
@@ -271,6 +296,31 @@ DESCRIPTIONS = {
     'TShellTreeView': ('파일 시스템의 폴더를 트리로 보여 줍니다.', "Shows the file system's folders as a tree."),
     'TShellListView': ('폴더 안의 파일을 목록으로 보여 줍니다.', "Shows a folder's files as a list."),
     'TShellTreeComboBox': ('폴더를 고르는 펼침 상자입니다.', 'A drop-down for choosing a folder.'),
+    # vclpivot
+    'TPivotGrid': ('피벗 표입니다. 행, 열, 값 영역에 필드를 놓아 집계합니다.',
+                   'A pivot table: fields placed on the row, column and value areas are aggregated.'),
+    'TPivotFieldList': ('피벗 표의 필드 목록입니다. 필드를 끌어 행, 열, 값 영역에 놓습니다.',
+                        "A pivot table's field list: drag fields onto the row, column and value areas."),
+    'TDbPivotLink': ('데이터셋을 피벗 표에 잇습니다. 데이터셋이 바뀌면 피벗을 다시 계산합니다.',
+                     'Connects a dataset to a pivot table; when the dataset changes the pivot is computed again.'),
+    # vclbarcode
+    'TBarcode': ('1차원, 2차원 바코드(QR 코드 포함)를 그립니다.', 'Draws a linear or 2D barcode (QR codes too).'),
+    'TDbBarcode': ('필드 값을 바코드로 보여 줍니다.', "Shows a field's value as a barcode."),
+    # vclboards
+    'TGantt': ('작업과 기간을 막대로 보여 주는 간트 차트입니다.', 'A Gantt chart: tasks and their periods as bars.'),
+    'TKanban': ('열마다 카드를 늘어놓는 칸반 보드입니다. 카드를 끌어 옮깁니다.',
+                'A Kanban board: cards in columns, dragged from one to another.'),
+    'TScheduler': ('일, 주, 월 단위로 일정을 보여 주고 고칩니다.', 'Shows and edits appointments by day, week or month.'),
+    'TOrgChart': ('조직도처럼 계층을 상자와 선으로 그립니다.', 'Draws a hierarchy as boxes and lines, as an org chart.'),
+    'TGraphView': ('노드와 연결선으로 된 그래프를 배치해 그립니다.', 'Lays out and draws a graph of nodes and edges.'),
+    'TDbGantt': ('데이터셋의 레코드를 간트 차트의 작업으로 보여 줍니다.', "Shows a dataset's records as a Gantt chart's tasks."),
+    'TDbKanban': ('데이터셋의 레코드를 칸반 카드로 보여 줍니다. 카드를 옮기면 상태 필드에 씁니다.',
+                  "Shows a dataset's records as Kanban cards; moving a card writes its status field."),
+    'TDbScheduler': ('데이터셋의 레코드를 일정으로 보여 줍니다.', "Shows a dataset's records as appointments."),
+    'TDbOrgChart': ('데이터셋의 레코드를 부모 키로 이어 조직도로 그립니다.',
+                    "Draws a dataset's records as an org chart, linked by their parent key."),
+    'TDbTreeView': ('데이터셋의 레코드를 부모 키로 이어 트리로 보여 줍니다.',
+                    "Shows a dataset's records as a tree, linked by their parent key."),
 }
 
 GENERATED = 'Generated by tools\\dcl\\gen_dcl.py from its table: change the table, not this file.'
@@ -331,8 +381,8 @@ EDITORS = {
     'vclchart': [('Vcl.Chart.Design', 'TChartComponentEditor', 'Vcl.Chart', 'TChart'),
                  ('Vcl.Designer.Editors', 'TMarkersEditor', 'Vcl.MapView', 'TMapView')],
     'vclx': [('Vcl.Designer.Editors', 'TListItemsEditor', 'Vcl.Tabs', 'TTabSet'),
-             ('Vcl.Designer.Editors', 'TNavItemsEditor', 'Vcl.NavView', 'TNavView'),
              ('Vcl.OleControl.Design', 'TOleControlEditor', 'Vcl.OleControl', 'TOleControl')],
+    'vclapp': [('Vcl.Designer.Editors', 'TNavItemsEditor', 'Vcl.NavView', 'TNavView')],
 }
 
 # properties and events a class does not need in the Object Inspector (RegisterPropertyHidden): the ancestors publish
@@ -354,7 +404,10 @@ PROPERTY_EDITORS = {
 # Vcl.Db.Design (the screen wizard and field list verbs of every data set) is dclvcldb's
 EDITOR_REQUIRES = {'vcldb': ['dclvclgrid'],
                    'dbrest': ['vclx', 'vcldb', 'dclvcldb'],
-                   'dbsql': ['vclctrls', 'vclgrid', 'vcleditorsql', 'vclx', 'vcldb', 'dclvcldb']}
+                   'dbsql': ['vclctrls', 'vclgrid', 'vcleditorsql', 'vclx', 'vclinspector', 'vcldb', 'dclvcldb']}
+
+# design units a package's editors use that are no editor themselves (Vcl.MemTable.Design's field definitions editor)
+DESIGN_UNITS = {'vcldb': ['Vcl.FieldDefs.Design']}
 
 # classes a form file names that are not on the palette (Delphi's RegisterClasses): made by another component's editor
 CLASSES = {'vclctrls': [('Vcl.PageControl', 'TPageTabSheet')]}
@@ -453,7 +506,7 @@ for package, dpk, unit, pages in PACKAGES:
                  f'{{$R dcl{package}.rc}}', '', 'requires']
     dpk_lines += [f'  {r}' + (';' if i == len(requires) - 1 else ',') for i, r in enumerate(requires)]
     # Vcl.Designer.Editors is designide's: not this package's
-    contained = list(dict.fromkeys([e[0] for e in editors + property_editors if e[0] != 'Vcl.Designer.Editors'])) + [unit]
+    contained = list(dict.fromkeys(DESIGN_UNITS.get(package, []) + [e[0] for e in editors + property_editors if e[0] != 'Vcl.Designer.Editors'])) + [unit]
     dpk_lines += ['', 'contains'] + [f'  {u}' + (';' if i == len(contained) - 1 else ',') for i, u in enumerate(contained)]
     dpk_lines += ['', 'end.', '']
     write(VCL / f'dcl{package}.fpk', '\n'.join(dpk_lines))

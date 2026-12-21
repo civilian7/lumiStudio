@@ -10,7 +10,8 @@ requires
   rtlwin,
   vcl,
   designide,
-  vclx;
+  vclx,
+  vclinspector;
 
 contains
   CheckLamp;

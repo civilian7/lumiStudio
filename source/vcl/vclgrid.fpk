@@ -1,27 +1,19 @@
 package vclgrid;
 
 { The grid (Vcl.Grid) and the tree list, with what only they use: editors, filters and the filter builder,
-  selection, change tracking, undo, style rules, export (CSV, Excel ...). }
+  selection, change tracking, undo, style rules; the export menu over dataexport. }
 
 {$I package.inc}
 
 requires
   rtlwin,
   rtl,
+  rtlwinx,
   vcl,
-  vclctrls;
+  vclctrls,
+  dataexport;
 
 contains
-  Data.Excel.Import.Xlsx,
-  Data.Excel.Xlsx.Xml,
-  Data.Excel.Xlsx.Book,
-  Data.Excel.Xlsx.Api,
-  Data.Export.Base,
-  Data.Export.Csv,
-  Data.Export.Manager,
-  Data.Export.Types,
-  Data.Export.Xlsx,
-  System.DataBinding,
   Vcl.BandGrid,
   Vcl.Grid,
   Vcl.GridBlobViewer,
@@ -35,6 +27,11 @@ contains
   Vcl.GridUndo,
   Vcl.TreeList,
   Vcl.VerticalGrid,
-  Vcl.WicImageView;
+  Vcl.GridBox,
+  Vcl.GridActions,
+  Vcl.GridEditorAdapters,
+  Vcl.GridToolBar,
+  Vcl.GridCommands,
+  Vcl.FilterEditor;
 
 end.

@@ -8,6 +8,7 @@ package vcleditor;
 requires
   rtlwin,
   rtl,
+  rtlwinx,
   vcl,
   vclctrls;
 
@@ -100,6 +101,7 @@ contains
   Vcl.TextEditor.UnknownChars,
   Vcl.TextEditor.Utils,
   Vcl.TextEditor.WordWrap,
-  Vcl.TextEditor.WrapRows;
+  Vcl.TextEditor.WrapRows,
+  Vcl.TextEditor.SpellCheck;
 
 end.

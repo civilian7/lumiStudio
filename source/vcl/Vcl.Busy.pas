@@ -372,7 +372,7 @@ begin
       Exit(False);
     end;
 
-    var LWait := MsgWaitForMultipleObjects(1, LHandle, False, DWORD(LDeadline - LNow),
+    var LWait := MsgWaitForMultipleObjects(1, @LHandle, False, DWORD(LDeadline - LNow),
       QS_PAINT or QS_TIMER or QS_POSTMESSAGE or QS_SENDMESSAGE);
 
     if LWait = WAIT_OBJECT_0 then

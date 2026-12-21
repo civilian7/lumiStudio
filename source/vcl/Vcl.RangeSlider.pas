@@ -1573,4 +1573,15 @@ end;
 
 {$ENDREGION}
 
+var
+  RangeSliderResStrings: array[0..1] of TResStringItem;
+
+initialization
+  RangeSliderResStrings[0].Res := @SRangeSliderLowName; RangeSliderResStrings[0].Name := 'SRangeSliderLowName';
+  RangeSliderResStrings[1].Res := @SRangeSliderHighName; RangeSliderResStrings[1].Name := 'SRangeSliderHighName';
+  SCRegisterResStrings('Vcl.RangeSlider', RangeSliderResStrings);
+
+finalization
+  SCUnregisterResStrings(RangeSliderResStrings);
+
 end.

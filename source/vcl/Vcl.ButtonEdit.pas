@@ -2132,4 +2132,14 @@ begin
 end;
 {$ENDREGION}
 
+var
+  ButtonEditResStrings: array[0..0] of TResStringItem;
+
+initialization
+  ButtonEditResStrings[0].Res := @SButtonEditPasswordSyncAssumptionViolated; ButtonEditResStrings[0].Name := 'SButtonEditPasswordSyncAssumptionViolated';
+  SCRegisterResStrings('Vcl.ButtonEdit', ButtonEditResStrings);
+
+finalization
+  SCUnregisterResStrings(ButtonEditResStrings);
+
 end.

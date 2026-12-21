@@ -8,11 +8,14 @@ package vclwebview;
 requires
   rtlwin,
   rtl,
+  rtlwinx,
   vcl,
   vclctrls;
 
 contains
   Vcl.Edge,
-  Vcl.MenuWebAction;
+  Vcl.MenuWebAction,
+  Vcl.MarkdownViewer,
+  Vcl.MarkdownEditor;
 
 end.

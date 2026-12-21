@@ -1,19 +1,18 @@
 package vclscript;
 
-{ JavaScript (QuickJS through lumiquickjs.dll: System.Script.QuickJS.Api) and TScriptPaintBox, which draws the
-  shapes a script returns: their own package - an application that requires it ships that library, one that does
-  not ships none. }
+{ A form's components in JavaScript (TFormScript: the form and each component by its name, their properties,
+  methods and events), over script (QuickJS through lumiquickjs.dll, nothing visual: System.Script.QuickJS.*). }
 
 {$I package.inc}
 
 requires
   rtlwin,
   rtl,
+  script,
   vcl,
   vclctrls;
 
 contains
-  System.Script.QuickJS.Api,
-  Vcl.PaintBox.Script;
+  Vcl.Script;
 
 end.

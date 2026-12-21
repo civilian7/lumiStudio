@@ -6590,7 +6590,16 @@ begin
 end;
 {$ENDREGION}
 
+var
+  ControlsResStrings: array[0..4] of TResStringItem;
+
 initialization
+  ControlsResStrings[0].Res := @SBaseDesign_Front; ControlsResStrings[0].Name := 'SBaseDesign_Front';
+  ControlsResStrings[1].Res := @SBaseDesign_Back; ControlsResStrings[1].Name := 'SBaseDesign_Back';
+  ControlsResStrings[2].Res := @SBaseDesign_Delete; ControlsResStrings[2].Name := 'SBaseDesign_Delete';
+  ControlsResStrings[3].Res := @SBaseDesign_Edit; ControlsResStrings[3].Name := 'SBaseDesign_Edit';
+  ControlsResStrings[4].Res := @SBaseDisplayTextNotAcceptedFormat; ControlsResStrings[4].Name := 'SBaseDisplayTextNotAcceptedFormat';
+  SCRegisterResStrings('Vcl.Controls', ControlsResStrings);
   { 주의: Vcl.AnimEngine(core, FBCore)은 vcl370 을 non-delay 로 끌고 들어오지 않으려고 TControl 을
     직접 참조하지 않는다 — 프레임 끝 무효화는 GSCAnimInvalidateProc 훅을 통해서만 일어난다.
     이 유닛(Vcl.Controls)이 그 기본 구현을 등록한다. 등록 위치로 Vcl.Controls 를 고른 근거:
@@ -6618,5 +6627,6 @@ finalization
   { 주의: 훅을 건 채로 끝나지 않게 한다 — 남기면 이미 사라진 객체의 메서드가
     Application.OnMessage 에 걸린 채로 남는다. }
   FreeAndNil(GWheelDelivery);
+  SCUnregisterResStrings(ControlsResStrings);
 
 end.

@@ -20,10 +20,10 @@ uses
   Vcl.Controls,
   Vcl.Buttons,
   Vcl.ListBox,
-  SCPivotEngine,
+  System.Pivot.Engine,
   Vcl.PivotGrid,
   System.Async,          { IAliveToken — 예약한 콜백의 UAF 가드 }
-  SCPivotTypes,
+  System.Pivot.Types,
   Vcl.WinXCtrls,
   Vcl.UIAProvider;
 {$ENDREGION}
@@ -715,7 +715,7 @@ begin
 
   MoveFieldBefore(AField, LBefore);
 
-  { 주의: 영역 안에서 순서만 바꿔도 pukCube 다(pukLayout 이면 안 된다) — SCPivotEngine.
+  { 주의: 영역 안에서 순서만 바꿔도 pukCube 다(pukLayout 이면 안 된다) — System.Pivot.Engine.
     RebuildCube(수정 금지 유닛)가 leaf 마다 캡처하는 FRowLeafValues/FColLeafValues
     배열의 원소 순서는 "큐브를 만들 때의 필드 순서"이고, RebuildLayout 은 그 배열을
     "현재" 필드 순서로 레벨 인덱스 삼아 읽는다. 순서만 바꾸고 레이아웃만 다시 하면

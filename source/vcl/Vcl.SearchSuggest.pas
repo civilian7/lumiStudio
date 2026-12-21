@@ -703,4 +703,14 @@ begin
 end;
 {$ENDREGION}
 
+var
+  SearchSuggestResStrings: array[0..0] of TResStringItem;
+
+initialization
+  SearchSuggestResStrings[0].Res := @SSearchSuggestPopupShowDebugFormat; SearchSuggestResStrings[0].Name := 'SSearchSuggestPopupShowDebugFormat';
+  SCRegisterResStrings('Vcl.SearchSuggest', SearchSuggestResStrings);
+
+finalization
+  SCUnregisterResStrings(SearchSuggestResStrings);
+
 end.

@@ -469,4 +469,15 @@ end;
 
 {$ENDREGION}
 
+var
+  FindResStrings: array[0..1] of TResStringItem;
+
+initialization
+  FindResStrings[0].Res := @STextEditorFindNotFoundFormat; FindResStrings[0].Name := 'STextEditorFindNotFoundFormat';
+  FindResStrings[1].Res := @STextEditorFindReplacedCountFormat; FindResStrings[1].Name := 'STextEditorFindReplacedCountFormat';
+  SCRegisterResStrings('Vcl.TextEditor.Find', FindResStrings);
+
+finalization
+  SCUnregisterResStrings(FindResStrings);
+
 end.

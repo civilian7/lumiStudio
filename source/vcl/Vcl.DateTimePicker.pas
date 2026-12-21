@@ -2184,8 +2184,21 @@ end;
 
 {$ENDREGION}
 
+var
+  DateTimePickerResStrings: array[0..5] of TResStringItem;
+
 initialization
+  DateTimePickerResStrings[0].Res := @SDateTimePickerSegYear; DateTimePickerResStrings[0].Name := 'SDateTimePickerSegYear';
+  DateTimePickerResStrings[1].Res := @SDateTimePickerSegMonth; DateTimePickerResStrings[1].Name := 'SDateTimePickerSegMonth';
+  DateTimePickerResStrings[2].Res := @SDateTimePickerSegDay; DateTimePickerResStrings[2].Name := 'SDateTimePickerSegDay';
+  DateTimePickerResStrings[3].Res := @SDateTimePickerSegHour; DateTimePickerResStrings[3].Name := 'SDateTimePickerSegHour';
+  DateTimePickerResStrings[4].Res := @SDateTimePickerSegMinute; DateTimePickerResStrings[4].Name := 'SDateTimePickerSegMinute';
+  DateTimePickerResStrings[5].Res := @SDateTimePickerSegSecond; DateTimePickerResStrings[5].Name := 'SDateTimePickerSegSecond';
+  SCRegisterResStrings('Vcl.DateTimePicker', DateTimePickerResStrings);
   { 폼 파일에서 클래스 이름으로 찾도록(GetClass) 등록한다 - Vcl.Labels 의 주석 참고. }
   RegisterClasses([TDateTimePicker]);
+
+finalization
+  SCUnregisterResStrings(DateTimePickerResStrings);
 
 end.

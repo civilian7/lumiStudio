@@ -918,4 +918,23 @@ end;
 
 {$ENDREGION}
 
+var
+  ImageResStrings: array[0..9] of TResStringItem;
+
+initialization
+  ImageResStrings[0].Res := @SImageCreateBlankUnknownFormat; ImageResStrings[0].Name := 'SImageCreateBlankUnknownFormat';
+  ImageResStrings[1].Res := @SImageFromPixelsUnknownFormat; ImageResStrings[1].Name := 'SImageFromPixelsUnknownFormat';
+  ImageResStrings[2].Res := @SImageNoWic; ImageResStrings[2].Name := 'SImageNoWic';
+  ImageResStrings[3].Res := @SImageDecodeFailed; ImageResStrings[3].Name := 'SImageDecodeFailed';
+  ImageResStrings[4].Res := @SImageEncodeFailed; ImageResStrings[4].Name := 'SImageEncodeFailed';
+  ImageResStrings[5].Res := @SImageFormatNotSupported; ImageResStrings[5].Name := 'SImageFormatNotSupported';
+  ImageResStrings[6].Res := @SImageEmpty; ImageResStrings[6].Name := 'SImageEmpty';
+  ImageResStrings[7].Res := @SImageLocked; ImageResStrings[7].Name := 'SImageLocked';
+  ImageResStrings[8].Res := @SImageBadSize; ImageResStrings[8].Name := 'SImageBadSize';
+  ImageResStrings[9].Res := @SImageBadRect; ImageResStrings[9].Name := 'SImageBadRect';
+  SCRegisterResStrings('Vcl.Image', ImageResStrings);
+
+finalization
+  SCUnregisterResStrings(ImageResStrings);
+
 end.

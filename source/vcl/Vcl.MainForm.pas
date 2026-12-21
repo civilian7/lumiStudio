@@ -942,4 +942,16 @@ begin
 end;
 {$ENDREGION}
 
+var
+  MainFormResStrings: array[0..2] of TResStringItem;
+
+initialization
+  MainFormResStrings[0].Res := @SMainFormSettingsButtonHint; MainFormResStrings[0].Name := 'SMainFormSettingsButtonHint';
+  MainFormResStrings[1].Res := @SMainFormHelpButton; MainFormResStrings[1].Name := 'SMainFormHelpButton';
+  MainFormResStrings[2].Res := @SMainFormHelpButtonDesc; MainFormResStrings[2].Name := 'SMainFormHelpButtonDesc';
+  SCRegisterResStrings('Vcl.MainForm', MainFormResStrings);
+
+finalization
+  SCUnregisterResStrings(MainFormResStrings);
+
 end.

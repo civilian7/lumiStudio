@@ -943,4 +943,17 @@ begin
   Result := akDataGrid;
 end;
 
+var
+  SymbolDialogResStrings: array[0..3] of TResStringItem;
+
+initialization
+  SymbolDialogResStrings[0].Res := @STextEditorSymbolDialogCaption; SymbolDialogResStrings[0].Name := 'STextEditorSymbolDialogCaption';
+  SymbolDialogResStrings[1].Res := @STextEditorSymbolDialogBasketPlaceholder; SymbolDialogResStrings[1].Name := 'STextEditorSymbolDialogBasketPlaceholder';
+  SymbolDialogResStrings[2].Res := @STextEditorSymbolDialogAllTabFormat; SymbolDialogResStrings[2].Name := 'STextEditorSymbolDialogAllTabFormat';
+  SymbolDialogResStrings[3].Res := @STextEditorSymbolDialogRecentTab; SymbolDialogResStrings[3].Name := 'STextEditorSymbolDialogRecentTab';
+  SCRegisterResStrings('Vcl.TextEditor.SymbolDialog', SymbolDialogResStrings);
+
+finalization
+  SCUnregisterResStrings(SymbolDialogResStrings);
+
 end.

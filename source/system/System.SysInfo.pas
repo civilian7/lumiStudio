@@ -417,6 +417,7 @@ uses
   Winapi.IpTypes,
   Winapi.IpHlpApi,
   Winapi.WinSpool,
+  Win32.NetworkManagement.Ndis,
   System.Win.RegistryExt;
 {$ENDREGION}
 
@@ -1493,9 +1494,9 @@ var
   LSerial: DWORD;
   LMaxLen: DWORD;
   LFlags: DWORD;
-  LFree: Int64;
-  LTotal: Int64;
-  LTotalFree: Int64;
+  LFree: UInt64;
+  LTotal: UInt64;
+  LTotalFree: UInt64;
 begin
   Result := nil;
 
@@ -1524,7 +1525,7 @@ begin
     FillChar(LVolName, SizeOf(LVolName), 0);
     FillChar(LFsName, SizeOf(LFsName), 0);
     LSerial := 0;
-    if GetVolumeInformation(PChar(LRoot), LVolName, MAX_PATH, @LSerial, LMaxLen,
+    if GetVolumeInformation(PChar(LRoot), LVolName, MAX_PATH, LSerial, LMaxLen,
       LFlags, LFsName, MAX_PATH) then
     begin
       LItem.VolumeName := ArrToStr(LVolName, MAX_PATH);
@@ -1533,7 +1534,7 @@ begin
       LItem.IsReady := True;
     end;
 
-    if GetDiskFreeSpaceEx(PChar(LRoot), LFree, LTotal, @LTotalFree) then
+    if GetDiskFreeSpaceEx(PChar(LRoot), LFree, LTotal, LTotalFree) then
     begin
       LItem.FreeBytes := LFree;
       LItem.TotalBytes := LTotal;
@@ -2061,7 +2062,7 @@ begin
     Result.KernelNonPagedBytes := UInt64(LPi.KernelNonpaged) * LPi.PageSize;
   end;
 
-  if not GetSystemTimes(LIdle, LKernel, LUser) then
+  if not GetSystemTimes(@LIdle, @LKernel, @LUser) then
   begin
     Exit;
   end;

@@ -10,6 +10,7 @@ package dcldbsql;
 requires
   rtlwin,
   rtl,
+  rtlwinx,
   dbrtl,
   dbsql,
   vcl,
@@ -18,6 +19,7 @@ requires
   vclgrid,
   vcleditorsql,
   vclx,
+  vclinspector,
   vcldb,
   dclvcldb;
 

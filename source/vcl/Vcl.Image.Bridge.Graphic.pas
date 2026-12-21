@@ -35,7 +35,6 @@ type
     function  GetEmpty: Boolean; override;
     function  GetHeight: Integer; override;
     function  GetWidth: Integer; override;
-    function  GetTransparent: Boolean; override;
     procedure SetHeight(Value: Integer); override;
     procedure SetWidth(Value: Integer); override;
   public
@@ -150,12 +149,6 @@ end;
 procedure TImageGraphic.SetHeight(Value: Integer);
 begin
   // 동일
-end;
-
-function TImageGraphic.GetTransparent: Boolean;
-begin
-  Result := (FImage <> nil) and
-    (FImage.PixelFormat in [pfRGBA8, pfBGRA8, pfGrayA8]);
 end;
 
 procedure TImageGraphic.Assign(Source: TPersistent);

@@ -1,0 +1,19 @@
+package script;
+
+{ JavaScript (QuickJS-ng through lumiquickjs.dll): the engine's API (System.Script.QuickJS.Api), Delphi classes and
+  objects in a script through RTTI (Bridge) and events (Events). Nothing visual, so a server or a console program
+  can run scripts. A package of its own, as every native library's is: an application that requires it ships that
+  library, one that does not ships none. vclscript (TScriptPaintBox) is over it. }
+{$RUNONLY}
+{$I package.inc}
+
+requires
+  rtlwin,
+  rtl;
+
+contains
+  System.Script.QuickJS.Api,
+  System.Script.QuickJS.Events,
+  System.Script.QuickJS.Bridge;
+
+end.

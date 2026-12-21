@@ -46,11 +46,11 @@ uses
   Vcl.TreeView,
   Vcl.ListView,
   Vcl.StatusBar,
-  Vcl.StdActns,
   Vcl.ToolButton,
   Vcl.WinXCtrls,
   Vcl.PrintDialog,
   Vcl.TaskDialog,
+  Vcl.Shell.ShellCtrls,
   Vcl.Std.Design,
   Vcl.Designer.Editors,
   Vcl.ItemGroup;
@@ -96,9 +96,12 @@ resourcestring
   SSearchBoxDescription = '검색어 입력 칸입니다.';
   SPrintDialogDescription = '인쇄 대화상자입니다.';
   STaskDialogDescription = '제목, 설명, 단추, 확인란을 갖춘 작업 대화상자입니다.';
+  SShellTreeViewDescription = '파일 시스템의 폴더를 트리로 보여 줍니다.';
+  SShellListViewDescription = '폴더 안의 파일을 목록으로 보여 줍니다.';
+  SShellTreeComboBoxDescription = '폴더를 고르는 펼침 상자입니다.';
 
 var
-  Descriptions: array[0..38] of TResStringItem;
+  Descriptions: array[0..41] of TResStringItem;
 
 {$embedstr MenuBarIcon 'icons\MenuBar.svg'}
 {$embedstr PopupMenuIcon 'icons\PopupMenu.svg'}
@@ -142,16 +145,12 @@ var
 
 procedure Register;
 begin
-  // Actions are not palette components; a form file still names them, so the designer must find the classes.
-  RegisterClasses([Vcl.StdActns.TScrollHomeAction, Vcl.StdActns.TScrollEndAction, Vcl.StdActns.TScrollPageUpAction,
-    Vcl.StdActns.TScrollPageDownAction, Vcl.StdActns.TEditAction, Vcl.StdActns.TViewAction, Vcl.StdActns.TNavigateAction,
-    Vcl.StdActns.TFindAction, Vcl.StdActns.TMediaAction, Vcl.StdActns.TExportAction, Vcl.StdActns.TContentAction,
-    Vcl.StdActns.TPrintAction]);
   RegisterComponents('Standard', [Vcl.Bar.TMenuBar, Vcl.Bar.TPopupMenu, Vcl.Edit.TEdit, Vcl.Memo.TMemo, Vcl.Buttons.TButton, Vcl.CheckControls.TCheckBox, Vcl.CheckControls.TRadioButton, Vcl.ListBox.TListBox, Vcl.ComboBox.TComboBox, Vcl.RangeControls.TScrollBar, Vcl.CheckControls.TGroupBox, Vcl.RadioGroup.TRadioGroup]);
   RegisterComponents('Additional', [Vcl.Buttons.TSpeedButton, Vcl.Mask.TMaskEdit, Vcl.Shape.TShape, Vcl.Bevel.TBevel, Vcl.ScrollBox.TScrollBox, Vcl.Splitter.TSplitter, Vcl.FlowPanel.TFlowPanel, Vcl.GridPanel.TGridPanel, Vcl.ValEdit.TValueListEditor, Vcl.Samples.Spin.TSpinEdit, Vcl.PaintBox.TPaintBox]);
   RegisterComponents('Win32', [Vcl.TabControl.TTabControl, Vcl.PageControl.TPageControl, Vcl.RangeControls.TSlider, Vcl.RangeControls.TProgressBar, Vcl.UpDown.TUpDown, Vcl.DateTimePicker.TDateTimePicker, Vcl.MonthCalendar.TMonthCalendar, Vcl.TreeView.TTreeView, Vcl.ListView.TListView, Vcl.StatusBar.TStatusBar, Vcl.Bar.TToolBar, Vcl.ToolButton.TToolButton]);
   RegisterComponents('Windows 10', [Vcl.WinXCtrls.TSwitch, Vcl.WinXCtrls.TSearchBox]);
   RegisterComponents('Dialogs', [Vcl.PrintDialog.TPrintDialog, Vcl.TaskDialog.TTaskDialog]);
+  RegisterComponents('Samples', [Vcl.Shell.ShellCtrls.TShellTreeView, Vcl.Shell.ShellCtrls.TShellListView, Vcl.Shell.ShellCtrls.TShellTreeComboBox]);
 
   RegisterFormClassIcon(Vcl.Bar.TMenuBar, DecodeEmbedded(MenuBarIcon));
   RegisterFormClassIcon(Vcl.Bar.TPopupMenu, DecodeEmbedded(PopupMenuIcon));
@@ -192,6 +191,9 @@ begin
   RegisterFormClassIcon(Vcl.WinXCtrls.TSearchBox, DecodeEmbedded(SearchBoxIcon));
   RegisterFormClassIcon(Vcl.PrintDialog.TPrintDialog, DecodeEmbedded(PrintDialogIcon));
   RegisterFormClassIcon(Vcl.TaskDialog.TTaskDialog, DecodeEmbedded(TaskDialogIcon));
+  RegisterFormClassIcon(Vcl.Shell.ShellCtrls.TShellTreeView, DecodeEmbedded(TreeViewIcon));
+  RegisterFormClassIcon(Vcl.Shell.ShellCtrls.TShellListView, DecodeEmbedded(ListViewIcon));
+  RegisterFormClassIcon(Vcl.Shell.ShellCtrls.TShellTreeComboBox, DecodeEmbedded(ComboBoxIcon));
 
   RegisterClasses([Vcl.PageControl.TPageTabSheet]);
 
@@ -271,6 +273,9 @@ begin
   RegisterComponentDescription(Vcl.WinXCtrls.TSearchBox, @SSearchBoxDescription);
   RegisterComponentDescription(Vcl.PrintDialog.TPrintDialog, @SPrintDialogDescription);
   RegisterComponentDescription(Vcl.TaskDialog.TTaskDialog, @STaskDialogDescription);
+  RegisterComponentDescription(Vcl.Shell.ShellCtrls.TShellTreeView, @SShellTreeViewDescription);
+  RegisterComponentDescription(Vcl.Shell.ShellCtrls.TShellListView, @SShellListViewDescription);
+  RegisterComponentDescription(Vcl.Shell.ShellCtrls.TShellTreeComboBox, @SShellTreeComboBoxDescription);
 end;
 
 initialization
@@ -313,6 +318,9 @@ initialization
   Descriptions[36].Res := @SSearchBoxDescription; Descriptions[36].Name := 'SSearchBoxDescription';
   Descriptions[37].Res := @SPrintDialogDescription; Descriptions[37].Name := 'SPrintDialogDescription';
   Descriptions[38].Res := @STaskDialogDescription; Descriptions[38].Name := 'STaskDialogDescription';
+  Descriptions[39].Res := @SShellTreeViewDescription; Descriptions[39].Name := 'SShellTreeViewDescription';
+  Descriptions[40].Res := @SShellListViewDescription; Descriptions[40].Name := 'SShellListViewDescription';
+  Descriptions[41].Res := @SShellTreeComboBoxDescription; Descriptions[41].Name := 'SShellTreeComboBoxDescription';
   SCRegisterResStrings('Vcl.ControlsReg', Descriptions);
 
 finalization
@@ -356,6 +364,9 @@ finalization
   UnregisterComponentDescription(Vcl.WinXCtrls.TSearchBox);
   UnregisterComponentDescription(Vcl.PrintDialog.TPrintDialog);
   UnregisterComponentDescription(Vcl.TaskDialog.TTaskDialog);
+  UnregisterComponentDescription(Vcl.Shell.ShellCtrls.TShellTreeView);
+  UnregisterComponentDescription(Vcl.Shell.ShellCtrls.TShellListView);
+  UnregisterComponentDescription(Vcl.Shell.ShellCtrls.TShellTreeComboBox);
   SCUnregisterResStrings(Descriptions);
 
 end.

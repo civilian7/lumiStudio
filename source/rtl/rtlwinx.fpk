@@ -35,8 +35,13 @@ contains
   System.ExceptionReport,
   System.ExceptionReport.Enable,
   System.Crypt,
-  { the application's settings and values (Application.Config, LoadSettings), on the Credential Manager and
-    an atomic file replace }
-  System.Settings;
+  System.Settings,
+  System.UserConsent,
+  System.WinCred,
+  System.Link,
+  System.FileAssoc,
+  System.ContextRegistry,
+  System.Resilience,
+  System.SysInfo;
 
 end.

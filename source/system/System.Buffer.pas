@@ -10,7 +10,6 @@ interface
 {$REGION 'uses'}
 uses
   System.SysUtils,
-  Winapi.Windows,
   System.ArrayUtils;
 {$ENDREGION}
 
@@ -542,7 +541,7 @@ constructor TByteArrayPool.Create;
 begin
   inherited Create;
 
-  InitializeCriticalSection(FLock);
+  InitCriticalSection(FLock);
   SetLength(FBuckets, CMaxPow - CMinPow + 1);
   SetLength(FBucketCount, CMaxPow - CMinPow + 1);
   for var I := 0 to System.Length(FBuckets) - 1 do
@@ -551,7 +550,7 @@ end;
 
 destructor TByteArrayPool.Destroy;
 begin
-  DeleteCriticalSection(FLock);
+  DoneCriticalSection(FLock);
   inherited;
 end;
 
@@ -565,7 +564,7 @@ begin
   if FShared = nil then
   begin
     var LNew := TByteArrayPool.Create;
-    if InterlockedCompareExchangePointer(Pointer(FShared), Pointer(LNew), nil) <> nil then
+    if AtomicCmpExchange(Pointer(FShared), Pointer(LNew), nil) <> nil then
       LNew.Free;   // 경쟁에서 진 스레드: 자기 인스턴스 폐기(누수 방지)
   end;
 

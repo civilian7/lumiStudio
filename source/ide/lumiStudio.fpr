@@ -19,10 +19,7 @@ uses
   Vcl.Controls, System.Json, Vcl.Buttons, Vcl.Labels, Vcl.HintWindow, Vcl.Inspector.Editors, Vcl.Inspector.Rtti, System.Lang, Vcl.Bar, Vcl.ActionList, Vcl.Terminal,
   Vcl.TextEditor.CodeEditor, Vcl.TextEditor.StickyScroll, Vcl.TextEditor.Types, Vcl.TextEditor.KeyCommands, Vcl.Direct2D, Vcl.StatusBar,
   Vcl.Bar.Popup, Vcl.Mermaid, LumiPe,
-  { SC's own screen text in the current language: the packages' resourcestring
-    registrations (a package build links them; a static program names them) }
-  System.Consts.Core, System.Consts, Vcl.Consts.Graphics, Vcl.Consts.Controls, Vcl.Consts.Controls.Widgets,
-  Vcl.Consts.Controls.Grid, Vcl.Consts.Inspector, IdeSplash, IdeStrings, IdeApiDefs, IdeMenus, IdeShell, IdeSelfTest, LumiProjectFile;
+  IdeSplash, IdeStrings, IdeApiDefs, IdeMenus, IdeShell, IdeSelfTest, LumiProjectFile;
 {$ENDREGION}
 
 var

@@ -57,7 +57,7 @@ FIXED = [
      (MOON / 'doc' / 'LICENSING.md', r'UNICODE LICENSE V3', r'authorization of the copyright holder')),
     ('JsonDataObjects', 'System.Json', 'MIT', 'rtl.fpl', 'jsondataobjects.txt',
      'https://github.com/ahausladen/JsonDataObjects', LUMIMD / 'jsondataobjects.txt'),
-    ('Delphi-Cross-Socket (WiNDDRiVER)', 'Net.* (source\\net)', 'LGPL-3.0', 'net.fpl', 'delphi-cross-socket-LGPL-3.0.txt',
+    ('Delphi-Cross-Socket (WiNDDRiVER)', 'Net.* (source\\net)', 'LGPL-3.0', 'net.fpl, nettls.fpl, nethttp.fpl, netserver.fpl, netapiclient.fpl', 'delphi-cross-socket-LGPL-3.0.txt',
      'https://github.com/winddriver/Delphi-Cross-Socket', Path(__file__).resolve().parent / 'upstream' / 'Delphi-Cross-Socket-LICENSE.txt'),
     ('TTextEditor', 'fork (Vcl.TextEditor.*)', 'MIT', 'vcleditor*.fpl', 'texteditor.txt',
      'https://github.com/TextEditorPro/TTextEditor', LUMIMD / 'texteditor.txt'),
@@ -83,6 +83,11 @@ FIXED = [
     # --- lumiquickjs.dll ---
     ('QuickJS-ng', '0.18.0', 'MIT', 'lumiquickjs.dll', 'quickjs.txt', 'https://github.com/quickjs-ng/quickjs',
      NATIVE / 'quickjs' / 'LICENSE'),
+    # --- lumibarcode.dll (third_party\src\barcode; zint's backend only - its frontends are GPL and not taken) ---
+    ('Zint (backend)', '2.16.0', 'BSD-3-Clause', 'lumibarcode.dll', 'zint.txt', 'https://github.com/zint/zint',
+     NATIVE / 'barcode' / 'LICENSE'),
+    ('zxing-cpp (readers)', '2.3.0', 'Apache-2.0', 'lumibarcode.dll', 'zxing-cpp.txt', 'https://github.com/zxing-cpp/zxing-cpp',
+     NATIVE / 'barcode' / 'zxing-cpp' / 'LICENSE'),
     # --- lumithorvg.dll ---
     ('ThorVG', '1.0.7', 'MIT', 'lumithorvg.dll', 'thorvg.txt', 'https://www.thorvg.org', LUMIMD / 'thorvg.txt'),
     ('RapidJSON (in ThorVG\'s Lottie loader)', 'ThorVG 1.0.7', 'MIT', 'lumithorvg.dll', 'rapidjson.txt',
@@ -106,7 +111,7 @@ FIXED = [
      'mecab.txt', 'https://github.com/Pusnow/mecab-ko-msvc', DB / 'sqlite3' / 'mecab' / 'BSD'),
     ('libpq (PostgreSQL)', '18.4', 'PostgreSQL', 'libpq.dll', 'libpq.txt', 'https://www.postgresql.org',
      DB / 'pgsql' / 'LICENSE-libpq.txt'),
-    ('OpenSSL', '3.6.5', 'Apache-2.0', 'libssl-3-x64.dll, libcrypto-3-x64.dll (net.fpl, libpq.dll)', 'openssl.txt',
+    ('OpenSSL', '3.6.5', 'Apache-2.0', 'libssl-3-x64.dll, libcrypto-3-x64.dll (nettls.fpl, libpq.dll)', 'openssl.txt',
      'https://www.openssl.org', DB / 'pgsql' / 'LICENSE-openssl.txt'),
     ('MariaDB Connector/C', '3.4.11', 'LGPL-2.1',
      'libmariadb.dll, caching_sha2_password.dll',

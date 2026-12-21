@@ -449,9 +449,18 @@ end;
 
 {$ENDREGION}
 
+var
+  AnimateResStrings: array[0..3] of TResStringItem;
+
 initialization
+  AnimateResStrings[0].Res := @SAnimPropIntNotFound; AnimateResStrings[0].Name := 'SAnimPropIntNotFound';
+  AnimateResStrings[1].Res := @SAnimPropByteNotFound; AnimateResStrings[1].Name := 'SAnimPropByteNotFound';
+  AnimateResStrings[2].Res := @SAnimPropColorNotFound; AnimateResStrings[2].Name := 'SAnimPropColorNotFound';
+  AnimateResStrings[3].Res := @SAnimPropFloatNotFound; AnimateResStrings[3].Name := 'SAnimPropFloatNotFound';
+  SCRegisterResStrings('Vcl.Animate', AnimateResStrings);
 
 finalization
   FreeAndNil(GActive);
+  SCUnregisterResStrings(AnimateResStrings);
 
 end.

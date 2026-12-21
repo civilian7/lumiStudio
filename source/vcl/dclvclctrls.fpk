@@ -10,6 +10,8 @@ package dclvclctrls;
 requires
   rtlwin,
   rtl,
+  rtlwinx,
+  nethttp,
   vcl,
   vclctrls,
   designide;

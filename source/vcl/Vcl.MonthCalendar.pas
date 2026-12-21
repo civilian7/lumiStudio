@@ -2892,8 +2892,29 @@ begin
 end;
 {$ENDREGION}
 
+var
+  MonthCalendarResStrings: array[0..13] of TResStringItem;
+
 initialization
+  MonthCalendarResStrings[0].Res := @SMonthCalendarInfoCaptionFormat; MonthCalendarResStrings[0].Name := 'SMonthCalendarInfoCaptionFormat';
+  MonthCalendarResStrings[1].Res := @SMonthCalendarYearMonthTitleFormat; MonthCalendarResStrings[1].Name := 'SMonthCalendarYearMonthTitleFormat';
+  MonthCalendarResStrings[2].Res := @SMonthCalendarYearTitleFormat; MonthCalendarResStrings[2].Name := 'SMonthCalendarYearTitleFormat';
+  MonthCalendarResStrings[3].Res := @SMonthCalendarMonthCellFormat; MonthCalendarResStrings[3].Name := 'SMonthCalendarMonthCellFormat';
+  MonthCalendarResStrings[4].Res := @SMonthCalendarLunarMonthFormat; MonthCalendarResStrings[4].Name := 'SMonthCalendarLunarMonthFormat';
+  MonthCalendarResStrings[5].Res := @SMonthCalendarLunarLeapMonthFormat; MonthCalendarResStrings[5].Name := 'SMonthCalendarLunarLeapMonthFormat';
+  MonthCalendarResStrings[6].Res := @SMonthCalendarTodaySuffix; MonthCalendarResStrings[6].Name := 'SMonthCalendarTodaySuffix';
+  MonthCalendarResStrings[7].Res := @SMonthCalendarWeekDaySun; MonthCalendarResStrings[7].Name := 'SMonthCalendarWeekDaySun';
+  MonthCalendarResStrings[8].Res := @SMonthCalendarWeekDayMon; MonthCalendarResStrings[8].Name := 'SMonthCalendarWeekDayMon';
+  MonthCalendarResStrings[9].Res := @SMonthCalendarWeekDayTue; MonthCalendarResStrings[9].Name := 'SMonthCalendarWeekDayTue';
+  MonthCalendarResStrings[10].Res := @SMonthCalendarWeekDayWed; MonthCalendarResStrings[10].Name := 'SMonthCalendarWeekDayWed';
+  MonthCalendarResStrings[11].Res := @SMonthCalendarWeekDayThu; MonthCalendarResStrings[11].Name := 'SMonthCalendarWeekDayThu';
+  MonthCalendarResStrings[12].Res := @SMonthCalendarWeekDayFri; MonthCalendarResStrings[12].Name := 'SMonthCalendarWeekDayFri';
+  MonthCalendarResStrings[13].Res := @SMonthCalendarWeekDaySat; MonthCalendarResStrings[13].Name := 'SMonthCalendarWeekDaySat';
+  SCRegisterResStrings('Vcl.MonthCalendar', MonthCalendarResStrings);
   { 폼 파일에서 클래스 이름으로 찾도록(GetClass) 등록한다 - Vcl.Labels 의 주석 참고. }
   RegisterClasses([TMonthCalendar]);
+
+finalization
+  SCUnregisterResStrings(MonthCalendarResStrings);
 
 end.

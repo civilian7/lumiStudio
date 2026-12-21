@@ -30,7 +30,7 @@ uses export
   Vcl.Grid,
   Vcl.FormFile,
   System.Settings,
-  Vcl.CommandLine,
+  System.CommandLine,
   Vcl.DataWindow;
 
 implementation

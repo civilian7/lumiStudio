@@ -898,4 +898,16 @@ begin
   end;
 end;
 
+var
+  TableSizePickerResStrings: array[0..2] of TResStringItem;
+
+initialization
+  TableSizePickerResStrings[0].Res := @STableSizePickerTitle; TableSizePickerResStrings[0].Name := 'STableSizePickerTitle';
+  TableSizePickerResStrings[1].Res := @STableSizePickerSizeFormat; TableSizePickerResStrings[1].Name := 'STableSizePickerSizeFormat';
+  TableSizePickerResStrings[2].Res := @STableSizePickerUIAName; TableSizePickerResStrings[2].Name := 'STableSizePickerUIAName';
+  SCRegisterResStrings('Vcl.TableSizePicker', TableSizePickerResStrings);
+
+finalization
+  SCUnregisterResStrings(TableSizePickerResStrings);
+
 end.

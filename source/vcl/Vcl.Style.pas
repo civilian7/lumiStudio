@@ -2568,7 +2568,36 @@ end;
 
 {$ENDREGION}
 
+var
+  StyleResStrings: array[0..24] of TResStringItem;
+
 initialization
+  StyleResStrings[0].Res := @SStylePartAlphaUnsupportedFormat; StyleResStrings[0].Name := 'SStylePartAlphaUnsupportedFormat';
+  StyleResStrings[1].Res := @SStyleUnknownBackgroundFormat; StyleResStrings[1].Name := 'SStyleUnknownBackgroundFormat';
+  StyleResStrings[2].Res := @SStyleUnknownColorFormat; StyleResStrings[2].Name := 'SStyleUnknownColorFormat';
+  StyleResStrings[3].Res := @SStyleUnknownBorderColorFormat; StyleResStrings[3].Name := 'SStyleUnknownBorderColorFormat';
+  StyleResStrings[4].Res := @SStyleUnknownBorderWidthFormat; StyleResStrings[4].Name := 'SStyleUnknownBorderWidthFormat';
+  StyleResStrings[5].Res := @SStyleUnknownBorderRadiusFormat; StyleResStrings[5].Name := 'SStyleUnknownBorderRadiusFormat';
+  StyleResStrings[6].Res := @SStyleUnknownFontSizeFormat; StyleResStrings[6].Name := 'SStyleUnknownFontSizeFormat';
+  StyleResStrings[7].Res := @SStyleUnsupportedFontWeightFormat; StyleResStrings[7].Name := 'SStyleUnsupportedFontWeightFormat';
+  StyleResStrings[8].Res := @SStyleUnsupportedFontStyleFormat; StyleResStrings[8].Name := 'SStyleUnsupportedFontStyleFormat';
+  StyleResStrings[9].Res := @SStylePaddingNotRenderedYet; StyleResStrings[9].Name := 'SStylePaddingNotRenderedYet';
+  StyleResStrings[10].Res := @SStyleUnknownPaddingFormat; StyleResStrings[10].Name := 'SStyleUnknownPaddingFormat';
+  StyleResStrings[11].Res := @SStyleUnknownPaddingLeftFormat; StyleResStrings[11].Name := 'SStyleUnknownPaddingLeftFormat';
+  StyleResStrings[12].Res := @SStyleUnknownPaddingTopFormat; StyleResStrings[12].Name := 'SStyleUnknownPaddingTopFormat';
+  StyleResStrings[13].Res := @SStyleUnknownPaddingRightFormat; StyleResStrings[13].Name := 'SStyleUnknownPaddingRightFormat';
+  StyleResStrings[14].Res := @SStyleUnknownPaddingBottomFormat; StyleResStrings[14].Name := 'SStyleUnknownPaddingBottomFormat';
+  StyleResStrings[15].Res := @SStyleUnknownPropertyFormat; StyleResStrings[15].Name := 'SStyleUnknownPropertyFormat';
+  StyleResStrings[16].Res := @SStyleCompoundSelectorUnsupportedFormat; StyleResStrings[16].Name := 'SStyleCompoundSelectorUnsupportedFormat';
+  StyleResStrings[17].Res := @SStyleCombinatorSelectorUnsupportedFormat; StyleResStrings[17].Name := 'SStyleCombinatorSelectorUnsupportedFormat';
+  StyleResStrings[18].Res := @SStyleEmptyPartNameFormat; StyleResStrings[18].Name := 'SStyleEmptyPartNameFormat';
+  StyleResStrings[19].Res := @SStyleDuplicatePartSeparatorFormat; StyleResStrings[19].Name := 'SStyleDuplicatePartSeparatorFormat';
+  StyleResStrings[20].Res := @SStyleInvalidPartNameFormat; StyleResStrings[20].Name := 'SStyleInvalidPartNameFormat';
+  StyleResStrings[21].Res := @SStyleUnknownStateFormat; StyleResStrings[21].Name := 'SStyleUnknownStateFormat';
+  StyleResStrings[22].Res := @SStyleInvalidTypeNameFormat; StyleResStrings[22].Name := 'SStyleInvalidTypeNameFormat';
+  StyleResStrings[23].Res := @SStyleInvalidClassNameFormat; StyleResStrings[23].Name := 'SStyleInvalidClassNameFormat';
+  StyleResStrings[24].Res := @SStyleUnregisteredPresetFormat; StyleResStrings[24].Name := 'SStyleUnregisteredPresetFormat';
+  SCRegisterResStrings('Vcl.Style', StyleResStrings);
   { 주의: 테마가 지목한 모양 프리셋을 적용하는 훅을 꽂는다.
     `Vcl.Style` 이 `Vcl.Themes` 을 uses 하므로 반대 방향 호출은 순환이다 — 그래서 테마는 신호만
     보내고 실제 적용은 여기서 한다(후기 바인딩). 이 유닛이 링크되지 않은 앱에서는 훅이 nil 이라
@@ -2588,5 +2617,6 @@ initialization
 
 finalization
   SCThemeStylePresetApplier := nil;
+  SCUnregisterResStrings(StyleResStrings);
 
 end.

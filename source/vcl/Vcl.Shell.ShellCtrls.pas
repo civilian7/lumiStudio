@@ -2818,7 +2818,12 @@ end;
 {$ENDREGION}
 
 
+var
+  ShellCtrlsResStrings: array[0..0] of TResStringItem;
+
 initialization
+  ShellCtrlsResStrings[0].Res := @SShellCoreEnumFailedFormat; ShellCtrlsResStrings[0].Name := 'SShellCoreEnumFailedFormat';
+  SCRegisterResStrings('Vcl.Shell.ShellCtrls', ShellCtrlsResStrings);
   { Vcl.Shell.ShellCtrls }
 
   { 형식 이름 캐시는 처음 쓸 때 만든다(ShellTypeNameOf). 여기서는 할 일이 없지만
@@ -2833,6 +2838,6 @@ finalization
 
   FreeAndNil(GTypeNameCache);
   FreeAndNil(GTypeNameLock);
-
+  SCUnregisterResStrings(ShellCtrlsResStrings);
 
 end.

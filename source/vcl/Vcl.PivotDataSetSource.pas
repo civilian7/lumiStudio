@@ -10,7 +10,7 @@ uses
   System.Variants,
   System.Generics.Collections,
   Data.DB,
-  SCPivotTypes;
+  System.Pivot.Types;
 {$ENDREGION}
 
 { 주의: interface 절에 둬야 한다 — gen-resstrings.ps1 은 interface 의 resourcestring 만
@@ -258,5 +258,16 @@ begin
   Result := FRows.Count;
 end;
 {$ENDREGION}
+
+var
+  PivotDataSetSourceResStrings: array[0..1] of TResStringItem;
+
+initialization
+  PivotDataSetSourceResStrings[0].Res := @SPivotSourceNoDataSet; PivotDataSetSourceResStrings[0].Name := 'SPivotSourceNoDataSet';
+  PivotDataSetSourceResStrings[1].Res := @SPivotSourceClosed; PivotDataSetSourceResStrings[1].Name := 'SPivotSourceClosed';
+  SCRegisterResStrings('Vcl.PivotDataSetSource', PivotDataSetSourceResStrings);
+
+finalization
+  SCUnregisterResStrings(PivotDataSetSourceResStrings);
 
 end.

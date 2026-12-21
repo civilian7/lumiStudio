@@ -3286,7 +3286,6 @@ type
   TMENUEX_TEMPLATE_ITEM = MENUEX_TEMPLATE_ITEM;
   TMENUEXTEMPLATEITEM = MENUEX_TEMPLATE_ITEM;
   TMENUGETOBJECTINFO = MENUGETOBJECTINFO;
-  TMENUINFO = MENUINFO;
   TMENUITEMINFOA = MENUITEMINFOA;
   MENUITEMINFO = MENUITEMINFOW;
   TMENUITEMINFO = MENUITEMINFOW;
@@ -6035,6 +6034,8 @@ type
   TSYSTEMPOOLZEROINGINFORMATION = SYSTEM_POOL_ZEROING_INFORMATION;
   TSYSTEM_POWER_SOURCE_STATE = SYSTEM_POWER_SOURCE_STATE;
   TSYSTEMPOWERSOURCESTATE = SYSTEM_POWER_SOURCE_STATE;
+  TSYSTEM_POWER_STATUS = SYSTEM_POWER_STATUS;
+  TSYSTEMPOWERSTATUS = SYSTEM_POWER_STATUS;
   TSYSTEM_PROCESSOR_CYCLE_TIME_INFORMATION = SYSTEM_PROCESSOR_CYCLE_TIME_INFORMATION;
   TSYSTEMPROCESSORCYCLETIMEINFORMATION = SYSTEM_PROCESSOR_CYCLE_TIME_INFORMATION;
   TSYSTEM_PROCESS_TRUST_LABEL_ACE = SYSTEM_PROCESS_TRUST_LABEL_ACE;
@@ -6221,7 +6222,6 @@ type
   TTCP_INFO_v2 = TCP_INFO_v2;
   TTCPINFOv2 = TCP_INFO_v2;
   TTCP_INITIAL_RTO_PARAMETERS = TCP_INITIAL_RTO_PARAMETERS;
-  TTCPINITIALRTOPARAMETERS = TCP_INITIAL_RTO_PARAMETERS;
   TTCP_OPT_FASTOPEN = TCP_OPT_FASTOPEN;
   TTCPOPTFASTOPEN = TCP_OPT_FASTOPEN;
   TTCP_OPT_MSS = TCP_OPT_MSS;
@@ -12234,7 +12234,6 @@ type
   PSOCKET_SECURITY_QUERY_TEMPLATE_IPSEC2 = ^SOCKET_SECURITY_QUERY_TEMPLATE_IPSEC2;
   PSOCKETSECURITYQUERYTEMPLATEIPSEC2 = ^SOCKET_SECURITY_QUERY_TEMPLATE_IPSEC2;
   PSOCKETSECURITYSETTINGS = ^SOCKET_SECURITY_SETTINGS;
-  PSOCKET_SECURITY_SETTINGS_IPSEC = ^SOCKET_SECURITY_SETTINGS_IPSEC;
   PSOCKETSECURITYSETTINGSIPSEC = ^SOCKET_SECURITY_SETTINGS_IPSEC;
   PSOCKNOTIFYREGISTRATION = ^SOCK_NOTIFY_REGISTRATION;
   PSOFTKBDDATA = ^SOFTKBDDATA;
@@ -12354,6 +12353,8 @@ type
   PSYSTEMPOOLZEROINGINFORMATION = ^SYSTEM_POOL_ZEROING_INFORMATION;
   PSYSTEM_POWER_SOURCE_STATE = ^SYSTEM_POWER_SOURCE_STATE;
   PSYSTEMPOWERSOURCESTATE = ^SYSTEM_POWER_SOURCE_STATE;
+  PSYSTEM_POWER_STATUS = ^SYSTEM_POWER_STATUS;
+  PSYSTEMPOWERSTATUS = ^SYSTEM_POWER_STATUS;
   PSYSTEMPROCESSORCYCLETIMEINFORMATION = ^SYSTEM_PROCESSOR_CYCLE_TIME_INFORMATION;
   PSYSTEM_PROCESS_TRUST_LABEL_ACE = ^SYSTEM_PROCESS_TRUST_LABEL_ACE;
   PSYSTEMPROCESSTRUSTLABELACE = ^SYSTEM_PROCESS_TRUST_LABEL_ACE;
@@ -19525,6 +19526,8 @@ function GetNamedPipeServerProcessId(Pipe: HANDLE; out ServerProcessId: Cardinal
 function GetNamedPipeServerProcessId(Pipe: HANDLE; ServerProcessId: PCardinal): BOOL; overload; stdcall; external 'kernel32.dll' name 'GetNamedPipeServerProcessId';
 function GetNamedPipeServerSessionId(Pipe: HANDLE; out ServerSessionId: Cardinal): BOOL; overload; stdcall; external 'kernel32.dll' name 'GetNamedPipeServerSessionId';
 function GetNamedPipeServerSessionId(Pipe: HANDLE; ServerSessionId: PCardinal): BOOL; overload; stdcall; external 'kernel32.dll' name 'GetNamedPipeServerSessionId';
+function GetSystemPowerStatus(out lpSystemPowerStatus: SYSTEM_POWER_STATUS): BOOL; overload; stdcall; external 'kernel32.dll' name 'GetSystemPowerStatus';
+function GetSystemPowerStatus(lpSystemPowerStatus: PSYSTEM_POWER_STATUS): BOOL; overload; stdcall; external 'kernel32.dll' name 'GetSystemPowerStatus';
 function EnumProcesses(lpidProcess: PCardinal; cb: Cardinal; out lpcbNeeded: Cardinal): BOOL; overload; stdcall; external 'psapi.dll' name 'EnumProcesses';
 function EnumProcesses(lpidProcess: PCardinal; cb: Cardinal; lpcbNeeded: PCardinal): BOOL; overload; stdcall; external 'psapi.dll' name 'EnumProcesses';
 function EnumProcessModules(hProcess: HANDLE; lphModule: PHMODULE; cb: Cardinal; out lpcbNeeded: Cardinal): BOOL; overload; stdcall; external 'psapi.dll' name 'EnumProcessModules';
@@ -22360,6 +22363,10 @@ function GetComputerNameW(lpBuffer: PWSTR; nSize: PCardinal): BOOL; overload; st
 function GetComputerNameW(lpBuffer: PWSTR; var nSize: Cardinal): BOOL; overload; stdcall; external 'kernel32.dll' name 'GetComputerNameW';
 function GetComputerName(lpBuffer: PWSTR; nSize: PCardinal): BOOL; overload; stdcall; external 'kernel32.dll' name 'GetComputerNameW';
 function GetComputerName(lpBuffer: PWSTR; var nSize: Cardinal): BOOL; overload; stdcall; external 'kernel32.dll' name 'GetComputerNameW';
+function GetUserNameW(lpBuffer: PWSTR; pcbBuffer: PCardinal): BOOL; overload; stdcall; external 'advapi32.dll' name 'GetUserNameW';
+function GetUserNameW(lpBuffer: PWSTR; var pcbBuffer: Cardinal): BOOL; overload; stdcall; external 'advapi32.dll' name 'GetUserNameW';
+function GetUserName(lpBuffer: PWSTR; pcbBuffer: PCardinal): BOOL; overload; stdcall; external 'advapi32.dll' name 'GetUserNameW';
+function GetUserName(lpBuffer: PWSTR; var pcbBuffer: Cardinal): BOOL; overload; stdcall; external 'advapi32.dll' name 'GetUserNameW';
 function GetRoleText(lRole: Cardinal; lpszRole: PWSTR; cchRoleMax: Cardinal): Cardinal; overload; stdcall; external 'oleacc.dll' name 'GetRoleTextW';
 function GetStateText(lStateBit: Cardinal; lpszState: PWSTR; cchState: Cardinal): Cardinal; overload; stdcall; external 'oleacc.dll' name 'GetStateTextW';
 function CreateStdAccessibleProxy(aHwnd: HWND; pClassName: PWSTR; idObject: Integer; constref riid: TGUID; out ppvObject): HRESULT; overload; stdcall; external 'oleacc.dll' name 'CreateStdAccessibleProxyW';

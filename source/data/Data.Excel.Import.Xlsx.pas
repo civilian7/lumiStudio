@@ -326,4 +326,18 @@ begin
 end;
 {$ENDREGION}
 
+var
+  XlsxResStrings: array[0..4] of TResStringItem;
+
+initialization
+  XlsxResStrings[0].Res := @SXlsxOpenFailed; XlsxResStrings[0].Name := 'SXlsxOpenFailed';
+  XlsxResStrings[1].Res := @SXlsxOpenFailedReason; XlsxResStrings[1].Name := 'SXlsxOpenFailedReason';
+  XlsxResStrings[2].Res := @SXlsxFileNotFound; XlsxResStrings[2].Name := 'SXlsxFileNotFound';
+  XlsxResStrings[3].Res := @SXlsxSheetNotFound; XlsxResStrings[3].Name := 'SXlsxSheetNotFound';
+  XlsxResStrings[4].Res := @SXlsxTooManyCells; XlsxResStrings[4].Name := 'SXlsxTooManyCells';
+  SCRegisterResStrings('Data.Excel.Import.Xlsx', XlsxResStrings);
+
+finalization
+  SCUnregisterResStrings(XlsxResStrings);
+
 end.

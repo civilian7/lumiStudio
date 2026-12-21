@@ -2204,7 +2204,12 @@ end;
 
 {$ENDREGION}
 
+var
+  LabelsResStrings: array[0..0] of TResStringItem;
+
 initialization
+  LabelsResStrings[0].Res := @SLabelsHelpKindInternalFormat; LabelsResStrings[0].Name := 'SLabelsHelpKindInternalFormat';
+  SCRegisterResStrings('Vcl.Labels', LabelsResStrings);
   { 주의: <b>필드 없는 라벨을 <c>.dfm</c> 에서 되살리려면 등록이 필요하다.</b>
     <c>TReader</c> 는 컴포넌트 클래스를 두 갈래로 찾는다:
       ① 폼의 <b>published 필드 타입</b>(<c>lblTitle: TLabel</c>) — 이름표가 필요 없다
@@ -2219,5 +2224,8 @@ initialization
     주의: <c>RegisterComponents</c>(디자인타임 팔레트 등록)는 <c>RegisterClass</c> 를 부르지
     않는다 — 팔레트에 있다고 <c>GetClass</c> 로 찾히지 않는다. }
   RegisterClasses([TLabel, TLinkLabel, THelpLabel]);
+
+finalization
+  SCUnregisterResStrings(LabelsResStrings);
 
 end.

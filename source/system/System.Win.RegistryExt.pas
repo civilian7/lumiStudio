@@ -1108,4 +1108,14 @@ begin
 end;
 {$ENDREGION}
 
+var
+  RegistryExtResStrings: array[0..0] of TResStringItem;
+
+initialization
+  RegistryExtResStrings[0].Res := @SRegistryLastErrorFormat; RegistryExtResStrings[0].Name := 'SRegistryLastErrorFormat';
+  SCRegisterResStrings('System.Win.RegistryExt', RegistryExtResStrings);
+
+finalization
+  SCUnregisterResStrings(RegistryExtResStrings);
+
 end.

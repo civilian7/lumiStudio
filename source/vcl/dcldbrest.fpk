@@ -11,7 +11,7 @@ requires
   rtlwin,
   rtl,
   dbrtl,
-  net,
+  nethttp,
   dbrest,
   vcl,
   designide,

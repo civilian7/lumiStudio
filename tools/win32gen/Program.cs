@@ -204,6 +204,9 @@ sealed class Config
     /// Folders (or files) of the RTL and the platform whose T/P type names the Delphi unit must not hide
     /// (Types.TPointF, Vcl.Graphics.TBitmap, Vcl.Forms.TMonitor): scanned at each run.
     public List<string> DelphiSkipScan { get; set; } = new();
+    /// Files in those folders that do not count: a binding of the same Windows API written by hand (Net.Winsock2,
+    /// SC's Winsock) declares the same names, and a unit using both takes the one it names last.
+    public List<string> DelphiSkipScanExclude { get; set; } = new();
     /// Delphi's names made even when a scanned unit declares them too (SyncObjs' PSecurityAttributes = Pointer:
     /// Delphi's Winapi.Windows has it, and a pointer passes to either).
     public List<string> DelphiKeep { get; set; } = new();
@@ -355,6 +358,10 @@ sealed class Gen
     // an SDK name that would hide a System routine in a unit that uses the bindings (the access right DELETE
     // and Delete(S, I, N)): renamed with an underscore, as FPC's windows unit has it (_DELETE)
     static readonly HashSet<string> RoutineClashes = new(StringComparer.OrdinalIgnoreCase) { "DELETE" };
+    // a constant (an enum's value) that would hide a System intrinsic: AudioStateMonitorSoundLevel's Low and
+    // Low(A). Fields keep the name: they are reached through their record.
+    static readonly HashSet<string> ConstClashes = new(StringComparer.OrdinalIgnoreCase) { "Low", "High" };
+    static string ConstIdent(string n) => ConstClashes.Contains(n) ? "_" + n : Ident(n);
     static string Ident(string n) => RoutineClashes.Contains(n) ? "_" + n : Reserved.Contains(n) ? "&" + n : n;
 
     string UnitOf(string ns) => C.UnitPrefix + "." + (ns.StartsWith("Windows.Win32.") ? ns.Substring(14) : ns);
@@ -1022,7 +1029,7 @@ sealed class Gen
                         if (fnNames.Contains(unit + "|" + fn)) { report.AppendLine($"renamed enum member {fn} -> {fn}_ (a function has the same name)"); fn += "_"; }
                         if (!Claim(u, fn, "enum member")) continue;
                         var v = R.GetConstant(f.GetDefaultValue());
-                        members.Add($"  {Ident(fn)} = {name}({Literal(v, baseType)});");
+                        members.Add($"  {ConstIdent(fn)} = {name}({Literal(v, baseType)});");
                     }
                     u.Aliases.Add((name, $"  {Ident(name)} = {baseType};", new()));
                     u.Consts.AddRange(members);
@@ -1403,7 +1410,7 @@ sealed class Gen
                 continue;
             }
             if (text == null) { u.Skipped++; report.AppendLine($"constant not representable: {name} ({pasType})"); continue; }
-            if (Claim(u, name, "constant")) u.Consts.Add($"  {Ident(name)} = {text};");
+            if (Claim(u, name, "constant")) u.Consts.Add($"  {ConstIdent(name)} = {text};");
         }
     }
 
@@ -1462,7 +1469,8 @@ sealed class Gen
             {
                 var ext = Path.GetExtension(file).ToLowerInvariant();
                 if (ext is not (".pas" or ".pp" or ".inc") || Path.GetFullPath(file).StartsWith(outFull, StringComparison.OrdinalIgnoreCase)
-                    || file.Contains("wininc")) continue;
+                    || file.Contains("wininc")
+                    || C.DelphiSkipScanExclude.Any(x => Path.GetFullPath(Path.Combine(C.Root, x)).Equals(Path.GetFullPath(file), StringComparison.OrdinalIgnoreCase))) continue;
                 foreach (Match m in Regex.Matches(File.ReadAllText(file), @"(?m)^\s*([TP][A-Za-z0-9_]*)\s*=(?!=)"))
                     taken.Add(m.Groups[1].Value);
             }

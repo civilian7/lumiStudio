@@ -118,4 +118,14 @@ begin
   LFmt.WriteStream(ASource, AStream, AOptions);
 end;
 
+var
+  ManagerResStrings: array[0..0] of TResStringItem;
+
+initialization
+  ManagerResStrings[0].Res := @SExportUnsupportedFormat; ManagerResStrings[0].Name := 'SExportUnsupportedFormat';
+  SCRegisterResStrings('Data.Export.Manager', ManagerResStrings);
+
+finalization
+  SCUnregisterResStrings(ManagerResStrings);
+
 end.

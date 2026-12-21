@@ -1,0 +1,25 @@
+package vclpivot;
+
+{ The pivot grid, its field list and value dialog, the data-set source and the link that feeds it a
+  dataset (TDbPivotLink); the engine is the rtl's (System.Pivot.*). The data-aware part is here, not in a package of
+  its own: a business application has vcldb anyway. }
+
+{$I package.inc}
+
+requires
+  rtlwin,
+  rtl,
+  dbrtl,
+  vcl,
+  vclctrls,
+  vclgrid,
+  vcldb;
+
+contains
+  Vcl.PivotDataSetSource,
+  Vcl.PivotFieldList,
+  Vcl.PivotGrid,
+  Vcl.PivotValueDlg,
+  Vcl.DbPivotLink;
+
+end.

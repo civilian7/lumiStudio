@@ -10,7 +10,9 @@ package dclvcldb;
 requires
   rtlwin,
   rtl,
+  rtlwinx,
   dbrtl,
+  nethttp,
   vcl,
   vclctrls,
   vclgrid,
@@ -19,6 +21,7 @@ requires
   dclvclgrid;
 
 contains
+  Vcl.FieldDefs.Design,
   Vcl.Db.Design,
   Vcl.MemTable.Design,
   Vcl.DbGrid.Design,

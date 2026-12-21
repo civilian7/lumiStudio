@@ -4,4 +4,4 @@ The units in this folder derive from [Delphi-Cross-Socket](https://github.com/wi
 
 ## Static linking
 
-An application that links `net.fpl` as a runtime package meets the LGPL by that alone. An application built without runtime packages (`runtimePackages: false`) that uses `Net.*` links this code statically. LGPL-3.0 has no static-linking exception, so you must then let users relink the application with a modified version of these units, for example by shipping the object files or the application's sources.
+An application that links the network packages (`net.fpl`, `nettls.fpl`, `nethttp.fpl`, `netserver.fpl`, `netapiclient.fpl`) as runtime packages meets the LGPL by that alone. An application built without runtime packages (`runtimePackages: false`) that uses `Net.*` links this code statically. LGPL-3.0 has no static-linking exception, so you must then let users relink the application with a modified version of these units, for example by shipping the object files or the application's sources.

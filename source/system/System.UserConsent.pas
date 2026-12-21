@@ -167,7 +167,7 @@ begin
   while not AIsDone do
   begin
     // 최대 100ms 대기(입력/콜백) 후 대기 중인 메시지를 모두 디스패치한다.
-    MsgWaitForMultipleObjectsEx(0, LDummy, 100, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+    MsgWaitForMultipleObjectsEx(0, @LDummy, 100, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
     while PeekMessage(LMsg, 0, 0, 0, PM_REMOVE) do
     begin
       { 주의: 앱 종료 요청은 삼키지 않는다 — 다시 넣어 두고 기다림을 끝낸다. 꺼내서 버리면 확인 창이 떠 있는 사이 앱을

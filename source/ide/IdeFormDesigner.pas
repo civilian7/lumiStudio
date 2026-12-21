@@ -8,9 +8,7 @@ interface
 uses
   System.SysUtils, System.Classes, Winapi.Windows, Vcl.Panel, Vcl.Edit, Vcl.Labels, Vcl.WinForms, Vcl.WinControls, Vcl.Base.Forms, Vcl.FormFile, Vcl.FormFile.Design, Vcl.Designer,
   Vcl.PageControl, Vcl.ListBox, Vcl.Bar, Vcl.Style, Vcl.Themes, Vcl.TextEditor.CodeEditor, Vcl.TextEditor.StickyScroll, Vcl.TextEditor.Types, Vcl.TextEditor.Utils, LumiPe,
-  { SC's own screen text in the current language: the packages' resourcestring
-    registrations (a package build links them; a static program names them) }
-  System.Consts.Core, IdeDesignArea, IdeToolPalette, IdeQuickEdit;
+  IdeDesignArea, IdeToolPalette, IdeQuickEdit;
 {$ENDREGION}
 
 type

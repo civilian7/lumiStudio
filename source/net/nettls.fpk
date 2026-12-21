@@ -1,0 +1,23 @@
+package nettls;
+
+{ TLS over OpenSSL (libssl-3-x64.dll, libcrypto-3-x64.dll from third_party\win64, loaded at the first TLS
+  connection): the bindings, the TLS socket, a demo certificate. A package of its own as it has native
+  libraries (an application that requires it ships them). Run-only. }
+{$RUNONLY}
+{$I package.inc}
+
+requires
+  rtlwin,
+  rtl,
+  rtlwinx,
+  net;
+
+contains
+  Net.OpenSSL,
+  Net.OpenSSL.Crypto,
+  Net.SslSocket.Base,
+  Net.SslSocket.OpenSSL,
+  Net.SslSocket,
+  Net.SslDemoCert;
+
+end.

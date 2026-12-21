@@ -8,7 +8,7 @@ lumiStudio 에 들어 있는 오픈소스와 그 라이선스입니다. 라이�
 | [Free Pascal Run-Time Library](https://www.freepascal.org) | MoonCompiler toolchain | LGPL-2.1 with the static linking exception | lumiStudio.exe, *.fpl | fpc-rtl.txt |
 | [Free Pascal Run-Time Library (LGPL text)](https://www.freepascal.org) |  | LGPL-2.1 | lumiStudio.exe, *.fpl | fpc-rtl-lgpl.txt |
 | [JsonDataObjects](https://github.com/ahausladen/JsonDataObjects) | System.Json | MIT | rtl.fpl | jsondataobjects.txt |
-| [Delphi-Cross-Socket (WiNDDRiVER)](https://github.com/winddriver/Delphi-Cross-Socket) | Net.* (source\net) | LGPL-3.0 | net.fpl | delphi-cross-socket-LGPL-3.0.txt |
+| [Delphi-Cross-Socket (WiNDDRiVER)](https://github.com/winddriver/Delphi-Cross-Socket) | Net.* (source\net) | LGPL-3.0 | net.fpl, nettls.fpl, nethttp.fpl, netserver.fpl, netapiclient.fpl | delphi-cross-socket-LGPL-3.0.txt |
 | [TTextEditor](https://github.com/TextEditorPro/TTextEditor) | fork (Vcl.TextEditor.*) | MIT | vcleditor*.fpl | texteditor.txt |
 | [HashLib4Pascal](https://github.com/Xor-el/HashLib4Pascal) | 465c0c7 (System.Hash.*) | MIT | rtl.fpl | hashlib4pascal.txt |
 | [brotli](https://github.com/google/brotli) | 1.1.0 | MIT | lumicompress.dll | brotli.txt |
@@ -29,7 +29,7 @@ lumiStudio 에 들어 있는 오픈소스와 그 라이선스입니다. 라이�
 | [sqlite-vec](https://github.com/asg017/sqlite-vec) | 0.1.9 | MIT OR Apache-2.0 (MIT) | lumisqlite.dll | sqlite-vec.txt |
 | [MeCab (mecab-ko-msvc)](https://github.com/Pusnow/mecab-ko-msvc) | mecab-ko-msvc | GPL OR LGPL-2.1 OR BSD-3-Clause (BSD-3-Clause) | lumisqlite.dll | mecab.txt |
 | [libpq (PostgreSQL)](https://www.postgresql.org) | 18.4 | PostgreSQL | libpq.dll | libpq.txt |
-| [OpenSSL](https://www.openssl.org) | 3.6.5 | Apache-2.0 | libssl-3-x64.dll, libcrypto-3-x64.dll (net.fpl, libpq.dll) | openssl.txt |
+| [OpenSSL](https://www.openssl.org) | 3.6.5 | Apache-2.0 | libssl-3-x64.dll, libcrypto-3-x64.dll (nettls.fpl, libpq.dll) | openssl.txt |
 | [MariaDB Connector/C](https://github.com/mariadb-corporation/mariadb-connector-c) | 3.4.11 | LGPL-2.1 | libmariadb.dll, caching_sha2_password.dll | mariadb-connector-c.txt |
 
 ## Rust 크레이트

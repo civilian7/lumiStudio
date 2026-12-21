@@ -1,0 +1,22 @@
+package vclxweb;
+
+{ What draws with web pages (vclwebview) on top of the rest of the components (vclx) and the data-aware controls
+  (vcldb): the help popup on WebView2 and the data-aware Markdown editor. Its own package, so that vclx does not
+  bring Edge WebView2 (lumiwebview.dll) to every application. }
+
+{$I package.inc}
+
+requires
+  rtlwin,
+  rtl,
+  dbrtl,
+  vcl,
+  vcldb,
+  vclwebview,
+  vclapp;
+
+contains
+  Vcl.Help.WebViewer,
+  Vcl.DbMarkdownEditor;
+
+end.

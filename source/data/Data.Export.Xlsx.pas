@@ -242,7 +242,18 @@ begin
   end;
 end;
 
+var
+  XlsxResStrings: array[0..3] of TResStringItem;
+
 initialization
+  XlsxResStrings[0].Res := @SXlsxWorkbookCreateFailed; XlsxResStrings[0].Name := 'SXlsxWorkbookCreateFailed';
+  XlsxResStrings[1].Res := @SXlsxSheetOpenFailed; XlsxResStrings[1].Name := 'SXlsxSheetOpenFailed';
+  XlsxResStrings[2].Res := @SXlsxSaveFailed; XlsxResStrings[2].Name := 'SXlsxSaveFailed';
+  XlsxResStrings[3].Res := @SXlsxCellWriteFailed; XlsxResStrings[3].Name := 'SXlsxCellWriteFailed';
+  SCRegisterResStrings('Data.Export.Xlsx', XlsxResStrings);
   TDataExport.RegisterFormat(TXlsxExportFormat.Create);
+
+finalization
+  SCUnregisterResStrings(XlsxResStrings);
 
 end.

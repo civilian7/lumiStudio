@@ -232,7 +232,8 @@ uses
   System.IOUtils,
   System.Math,
   Winapi.Windows,
-  Data.Excel.Xlsx.Xml;
+  Data.Excel.Xlsx.Xml,
+  System.Lang;
 {$ENDREGION}
 
 const
@@ -2611,7 +2612,22 @@ begin
 end;
 {$ENDREGION}
 
+var
+  BookResStrings: array[0..7] of TResStringItem;
+
 initialization
+  BookResStrings[0].Res := @SXlsxPartMissing; BookResStrings[0].Name := 'SXlsxPartMissing';
+  BookResStrings[1].Res := @SXlsxNotWorksheet; BookResStrings[1].Name := 'SXlsxNotWorksheet';
+  BookResStrings[2].Res := @SXlsxSheetNameInvalid; BookResStrings[2].Name := 'SXlsxSheetNameInvalid';
+  BookResStrings[3].Res := @SXlsxSheetNameTaken; BookResStrings[3].Name := 'SXlsxSheetNameTaken';
+  BookResStrings[4].Res := @SXlsxSheetMissing; BookResStrings[4].Name := 'SXlsxSheetMissing';
+  BookResStrings[5].Res := @SXlsxLastSheet; BookResStrings[5].Name := 'SXlsxLastSheet';
+  BookResStrings[6].Res := @SXlsxStructureReadOnly; BookResStrings[6].Name := 'SXlsxStructureReadOnly';
+  BookResStrings[7].Res := @SXlsxBadCellRef; BookResStrings[7].Name := 'SXlsxBadCellRef';
+  SCRegisterResStrings('Data.Excel.Xlsx.Book', BookResStrings);
   InitPow10;
+
+finalization
+  SCUnregisterResStrings(BookResStrings);
 
 end.

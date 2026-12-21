@@ -1,0 +1,25 @@
+package vclboards;
+
+{ Boards: the Gantt chart, Kanban, the scheduler, the org chart and the graph view with its layout, and
+  their data-aware versions with TDbTreeView (Vcl.DbBoardCtrls). }
+
+{$I package.inc}
+
+requires
+  rtlwin,
+  rtl,
+  dbrtl,
+  vcl,
+  vclctrls,
+  vcldb;
+
+contains
+  Vcl.Gantt,
+  Vcl.Kanban,
+  Vcl.Scheduler,
+  Vcl.OrgChart,
+  Vcl.GraphView,
+  Vcl.GraphLayout,
+  Vcl.DbBoardCtrls;
+
+end.

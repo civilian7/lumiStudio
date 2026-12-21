@@ -488,4 +488,14 @@ begin
   Result := FSections.ToArray;
 end;
 
+var
+  SettingsModelResStrings: array[0..0] of TResStringItem;
+
+initialization
+  SettingsModelResStrings[0].Res := @SSettingsBuilderSectionRequiredBeforeField; SettingsModelResStrings[0].Name := 'SSettingsBuilderSectionRequiredBeforeField';
+  SCRegisterResStrings('Vcl.SettingsModel', SettingsModelResStrings);
+
+finalization
+  SCUnregisterResStrings(SettingsModelResStrings);
+
 end.

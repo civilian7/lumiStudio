@@ -994,7 +994,8 @@ uses
   Vcl.Canvas,
   Vcl.TitleBarCtrls,    { 병합형 폼이 QAT 를 얹는 캡션 호스트 버튼 }
   Vcl.CommandManager,
-  Vcl.Svg;
+  Vcl.Svg,
+  Vcl.Style;
 {$ENDREGION}
 
 

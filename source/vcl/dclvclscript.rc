@@ -10,7 +10,7 @@ BEGIN
   BEGIN
     BLOCK "041204B0"
     BEGIN
-      VALUE "FileDescription", "자바스크립트 실행(QuickJS)과 스크립트로 그리는 페인트 박스"
+      VALUE "FileDescription", "폼과 컨트롤을 자바스크립트로 다루기"
       VALUE "FileVersion", "0.3.1"
       VALUE "InternalName", "dclvclscript"
       VALUE "ProductName", "lumiStudio"
@@ -18,7 +18,7 @@ BEGIN
     END
     BLOCK "040904B0"
     BEGIN
-      VALUE "FileDescription", "JavaScript (QuickJS) and the paint box a script draws"
+      VALUE "FileDescription", "A form and its controls in JavaScript"
       VALUE "FileVersion", "0.3.1"
       VALUE "InternalName", "dclvclscript"
       VALUE "ProductName", "lumiStudio"

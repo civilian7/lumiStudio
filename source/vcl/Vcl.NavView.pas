@@ -5549,4 +5549,17 @@ begin
 end;
 {$ENDREGION}
 
+var
+  NavViewResStrings: array[0..3] of TResStringItem;
+
+initialization
+  NavViewResStrings[0].Res := @SNavViewLoadFromJsonRootNotObject; NavViewResStrings[0].Name := 'SNavViewLoadFromJsonRootNotObject';
+  NavViewResStrings[1].Res := @SNavViewLayoutJsonReadFailedFormat; NavViewResStrings[1].Name := 'SNavViewLayoutJsonReadFailedFormat';
+  NavViewResStrings[2].Res := @SNavViewExpandCaption; NavViewResStrings[2].Name := 'SNavViewExpandCaption';
+  NavViewResStrings[3].Res := @SNavViewCollapseCaption; NavViewResStrings[3].Name := 'SNavViewCollapseCaption';
+  SCRegisterResStrings('Vcl.NavView', NavViewResStrings);
+
+finalization
+  SCUnregisterResStrings(NavViewResStrings);
+
 end.

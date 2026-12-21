@@ -12,7 +12,7 @@ program AppTest;
 
 uses
   SysUtils, Classes, Types, TypInfo, Win32.UI.WindowsAndMessaging,
-  System.AppInfo, System.Settings, Vcl.CommandLine, Vcl.Base.Forms,
+  System.AppInfo, System.Settings, System.CommandLine, Vcl.Base.Forms,
   { after Vcl.Base.Forms: its finalization comes first }
   ExitOrderProbe;
 
@@ -305,7 +305,7 @@ begin
   Put('mode', GetEnumName(TypeInfo(TTestMode), Ord(Options.Mode)));
   Put('includes', string.Join('|', Options.Includes.ToStringArray));
   Put('commands', string.Join('|', Options.Commands.ToStringArray));
-  Put('split', string.Join('|', SplitCommandLine('a "b c" d\"e "f\\" g\\h')));
+  Put('split', string.Join('|', TCommandLine.SplitArgs('a "b c" d\"e "f\\" g\\h')));
 end;
 
 function NormalBounds(AForm: TForm): TRect;

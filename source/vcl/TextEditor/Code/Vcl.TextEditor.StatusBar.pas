@@ -281,7 +281,8 @@ uses
   Vcl.WinForms,
   Vcl.Style,
   Vcl.Svg,
-  Vcl.Themes;
+  Vcl.Themes,
+  System.Lang;
 {$ENDREGION}
 
 const
@@ -1248,5 +1249,23 @@ begin
   // 펼침 개념이 없다.
 end;
 {$ENDREGION}
+
+var
+  StatusBarResStrings: array[0..8] of TResStringItem;
+
+initialization
+  StatusBarResStrings[0].Res := @SSCEditorStatusCaret; StatusBarResStrings[0].Name := 'SSCEditorStatusCaret';
+  StatusBarResStrings[1].Res := @SSCEditorStatusSelection; StatusBarResStrings[1].Name := 'SSCEditorStatusSelection';
+  StatusBarResStrings[2].Res := @SSCEditorStatusInsert; StatusBarResStrings[2].Name := 'SSCEditorStatusInsert';
+  StatusBarResStrings[3].Res := @SSCEditorStatusOverwrite; StatusBarResStrings[3].Name := 'SSCEditorStatusOverwrite';
+  StatusBarResStrings[4].Res := @SSCEditorStatusModified; StatusBarResStrings[4].Name := 'SSCEditorStatusModified';
+  StatusBarResStrings[5].Res := @SSCEditorStatusMacro; StatusBarResStrings[5].Name := 'SSCEditorStatusMacro';
+  StatusBarResStrings[6].Res := @SSCEditorStatusMacroRecording; StatusBarResStrings[6].Name := 'SSCEditorStatusMacroRecording';
+  StatusBarResStrings[7].Res := @SSCEditorStatusMacroPlaying; StatusBarResStrings[7].Name := 'SSCEditorStatusMacroPlaying';
+  StatusBarResStrings[8].Res := @SSCEditorStatusMacroPaused; StatusBarResStrings[8].Name := 'SSCEditorStatusMacroPaused';
+  SCRegisterResStrings('Vcl.TextEditor.StatusBar', StatusBarResStrings);
+
+finalization
+  SCUnregisterResStrings(StatusBarResStrings);
 
 end.

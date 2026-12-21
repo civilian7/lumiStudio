@@ -276,4 +276,21 @@ end;
 
 {$ENDREGION}
 
+var
+  ShellLoginResStrings: array[0..7] of TResStringItem;
+
+initialization
+  ShellLoginResStrings[0].Res := @SLoginDialogTitle; ShellLoginResStrings[0].Name := 'SLoginDialogTitle';
+  ShellLoginResStrings[1].Res := @SLoginDialogUserId; ShellLoginResStrings[1].Name := 'SLoginDialogUserId';
+  ShellLoginResStrings[2].Res := @SLoginDialogPassword; ShellLoginResStrings[2].Name := 'SLoginDialogPassword';
+  ShellLoginResStrings[3].Res := @SLoginDialogUserIdEmpty; ShellLoginResStrings[3].Name := 'SLoginDialogUserIdEmpty';
+  ShellLoginResStrings[4].Res := @SLoginDialogPasswordEmpty; ShellLoginResStrings[4].Name := 'SLoginDialogPasswordEmpty';
+  ShellLoginResStrings[5].Res := @SLoginDialogRejected; ShellLoginResStrings[5].Name := 'SLoginDialogRejected';
+  ShellLoginResStrings[6].Res := @SLoginAuthenticateMissing; ShellLoginResStrings[6].Name := 'SLoginAuthenticateMissing';
+  ShellLoginResStrings[7].Res := @SLoginDialogClassMissing; ShellLoginResStrings[7].Name := 'SLoginDialogClassMissing';
+  SCRegisterResStrings('Vcl.ShellLogin', ShellLoginResStrings);
+
+finalization
+  SCUnregisterResStrings(ShellLoginResStrings);
+
 end.

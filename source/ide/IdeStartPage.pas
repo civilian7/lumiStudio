@@ -8,9 +8,7 @@ interface
 uses
   System.SysUtils, System.Classes, Vcl.WinForms, Vcl.WinControls, Vcl.Base.Forms, Vcl.PageControl, Vcl.TextEditor.CodeEditor,
   Vcl.TextEditor.StickyScroll, Vcl.TextEditor.Types, LumiPe,
-  { SC's own screen text in the current language: the packages' resourcestring
-    registrations (a package build links them; a static program names them) }
-  System.Consts.Core, IdeWelcomePage;
+  IdeWelcomePage;
 {$ENDREGION}
 
 type

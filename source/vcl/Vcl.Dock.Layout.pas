@@ -1349,4 +1349,25 @@ end;
 
 {$ENDREGION}
 
+var
+  LayoutResStrings: array[0..11] of TResStringItem;
+
+initialization
+  LayoutResStrings[0].Res := @SDockChildNodeNil; LayoutResStrings[0].Name := 'SDockChildNodeNil';
+  LayoutResStrings[1].Res := @SDockRootAlreadySplit; LayoutResStrings[1].Name := 'SDockRootAlreadySplit';
+  LayoutResStrings[2].Res := @SDockAnchorNodeNil; LayoutResStrings[2].Name := 'SDockAnchorNodeNil';
+  LayoutResStrings[3].Res := @SDockAnchorMustBeLeaf; LayoutResStrings[3].Name := 'SDockAnchorMustBeLeaf';
+  LayoutResStrings[4].Res := @SDockEdgeAreaRequired; LayoutResStrings[4].Name := 'SDockEdgeAreaRequired';
+  LayoutResStrings[5].Res := @SLayoutJsonNodeEmpty; LayoutResStrings[5].Name := 'SLayoutJsonNodeEmpty';
+  LayoutResStrings[6].Res := @SLayoutSplitNodeNoChildren; LayoutResStrings[6].Name := 'SLayoutSplitNodeNoChildren';
+  LayoutResStrings[7].Res := @SLayoutJsonEmpty; LayoutResStrings[7].Name := 'SLayoutJsonEmpty';
+  LayoutResStrings[8].Res := @SLayoutJsonNoRoot; LayoutResStrings[8].Name := 'SLayoutJsonNoRoot';
+  LayoutResStrings[9].Res := @SLayoutJsonParseFailed; LayoutResStrings[9].Name := 'SLayoutJsonParseFailed';
+  LayoutResStrings[10].Res := @SLayoutJsonParseFailedGeneric; LayoutResStrings[10].Name := 'SLayoutJsonParseFailedGeneric';
+  LayoutResStrings[11].Res := @SLayoutJsonRootNotObject; LayoutResStrings[11].Name := 'SLayoutJsonRootNotObject';
+  SCRegisterResStrings('Vcl.Dock.Layout', LayoutResStrings);
+
+finalization
+  SCUnregisterResStrings(LayoutResStrings);
+
 end.

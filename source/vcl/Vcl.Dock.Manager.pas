@@ -4195,4 +4195,17 @@ end;
 
 {$ENDREGION}
 
+var
+  ManagerResStrings: array[0..3] of TResStringItem;
+
+initialization
+  ManagerResStrings[0].Res := @SDockHostNil; ManagerResStrings[0].Name := 'SDockHostNil';
+  ManagerResStrings[1].Res := @SDockPanelIdEmpty; ManagerResStrings[1].Name := 'SDockPanelIdEmpty';
+  ManagerResStrings[2].Res := @SDockAnchorPanelNotFound; ManagerResStrings[2].Name := 'SDockAnchorPanelNotFound';
+  ManagerResStrings[3].Res := @SDockLayoutsParseFailed; ManagerResStrings[3].Name := 'SDockLayoutsParseFailed';
+  SCRegisterResStrings('Vcl.Dock.Manager', ManagerResStrings);
+
+finalization
+  SCUnregisterResStrings(ManagerResStrings);
+
 end.

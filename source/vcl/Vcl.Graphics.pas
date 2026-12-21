@@ -265,6 +265,10 @@ type
     function GetEmpty: Boolean; virtual;
     procedure Draw(ACanvas: TCanvas; const ARect: TRect); virtual; abstract;
   public
+    { Delphi's: virtual, so that a class reference (TPicture's registered formats) makes the graphic it names }
+    constructor Create; virtual;
+    { Delphi's: whether the stream (at its position, which is kept) holds this class's format; the base says no }
+    class function CanLoadFromStream(AStream: TStream): Boolean; virtual;
     procedure LoadFromStream(AStream: TStream); virtual; abstract;
     procedure SaveToStream(AStream: TStream); virtual; abstract;
     procedure LoadFromFile(const AFileName: string); virtual;
@@ -307,7 +311,7 @@ type
     procedure SetHeight(AValue: Integer); override;
     procedure Draw(ACanvas: TCanvas; const ARect: TRect); override;
   public
-    constructor Create; overload; virtual;
+    constructor Create; overload; override;
     constructor Create(AWidth, AHeight: Integer); overload;
     destructor Destroy; override;
     procedure Assign(Source: TPersistent); override;
@@ -1135,6 +1139,16 @@ end;
 
 { ---- TGraphic ---- }
 
+constructor TGraphic.Create;
+begin
+  inherited Create;
+end;
+
+class function TGraphic.CanLoadFromStream(AStream: TStream): Boolean;
+begin
+  Result := False;
+end;
+
 procedure TGraphic.Changed(Sender: TObject);
 begin
   if Assigned(FOnChange) then
@@ -1717,6 +1731,23 @@ end;
 { a stream holds a bitmap here (Delphi reads the class from a .dfm's header) }
 procedure TPicture.LoadFromStream(AStream: TStream);
 begin
+  { Delphi's: the registered class that says it reads the stream; a bitmap otherwise }
+  for var Format in FileFormats do
+    if Format.GraphicClass.CanLoadFromStream(AStream) then
+    begin
+      var NewGraphic := Format.GraphicClass.Create;
+      try
+        NewGraphic.LoadFromStream(AStream);
+      except
+        NewGraphic.Free;
+        raise;
+      end;
+      FGraphic.Free;
+      FGraphic := NewGraphic;
+      FGraphic.OnChange := GraphicChanged;
+      GraphicChanged(Self);
+      Exit;
+    end;
   GetBitmap.LoadFromStream(AStream);
 end;
 

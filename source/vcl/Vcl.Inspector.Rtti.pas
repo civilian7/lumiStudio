@@ -962,7 +962,16 @@ begin
 end;
 {$ENDREGION}
 
+var
+  RttiResStrings: array[0..1] of TResStringItem;
+
+initialization
+  RttiResStrings[0].Res := @SInspectorValueUnreadable; RttiResStrings[0].Name := 'SInspectorValueUnreadable';
+  RttiResStrings[1].Res := @SInspectorValueNone; RttiResStrings[1].Name := 'SInspectorValueNone';
+  SCRegisterResStrings('Vcl.Inspector.Rtti', RttiResStrings);
+
 finalization
   GPropertyCategories.Free;
+  SCUnregisterResStrings(RttiResStrings);
 
 end.

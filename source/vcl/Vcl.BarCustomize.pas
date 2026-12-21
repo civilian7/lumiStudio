@@ -506,4 +506,19 @@ end;
 
 {$ENDREGION}
 
+var
+  BarCustomizeResStrings: array[0..5] of TResStringItem;
+
+initialization
+  BarCustomizeResStrings[0].Res := @SBarCustomizeTitle; BarCustomizeResStrings[0].Name := 'SBarCustomizeTitle';
+  BarCustomizeResStrings[1].Res := @SBarCustomizeResetToDefaultCaption; BarCustomizeResStrings[1].Name := 'SBarCustomizeResetToDefaultCaption';
+  BarCustomizeResStrings[2].Res := @SBarCustomizeLeftCapCaption; BarCustomizeResStrings[2].Name := 'SBarCustomizeLeftCapCaption';
+  BarCustomizeResStrings[3].Res := @SBarCustomizeUpButtonHint; BarCustomizeResStrings[3].Name := 'SBarCustomizeUpButtonHint';
+  BarCustomizeResStrings[4].Res := @SBarCustomizeDownButtonHint; BarCustomizeResStrings[4].Name := 'SBarCustomizeDownButtonHint';
+  BarCustomizeResStrings[5].Res := @SBarCustomizeRightCapCaption; BarCustomizeResStrings[5].Name := 'SBarCustomizeRightCapCaption';
+  SCRegisterResStrings('Vcl.BarCustomize', BarCustomizeResStrings);
+
+finalization
+  SCUnregisterResStrings(BarCustomizeResStrings);
+
 end.

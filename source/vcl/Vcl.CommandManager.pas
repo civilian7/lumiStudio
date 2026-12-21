@@ -1387,4 +1387,17 @@ end;
 
 {$ENDREGION}
 
+var
+  CommandManagerResStrings: array[0..3] of TResStringItem;
+
+initialization
+  CommandManagerResStrings[0].Res := @SCommandUnregisteredCommandFormat; CommandManagerResStrings[0].Name := 'SCommandUnregisteredCommandFormat';
+  CommandManagerResStrings[1].Res := @SCommandAddDuplicateIgnoredFormat; CommandManagerResStrings[1].Name := 'SCommandAddDuplicateIgnoredFormat';
+  CommandManagerResStrings[2].Res := @SCommandShortcutConflictFormat; CommandManagerResStrings[2].Name := 'SCommandShortcutConflictFormat';
+  CommandManagerResStrings[3].Res := @SCommandSecondaryShortcutUnresolvedFormat; CommandManagerResStrings[3].Name := 'SCommandSecondaryShortcutUnresolvedFormat';
+  SCRegisterResStrings('Vcl.CommandManager', CommandManagerResStrings);
+
+finalization
+  SCUnregisterResStrings(CommandManagerResStrings);
+
 end.

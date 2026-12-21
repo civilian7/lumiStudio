@@ -10,7 +10,7 @@ interface
 uses
   System.SysUtils,
   System.Generics.Collections,
-  Winapi.Windows,
+  System.Classes,
   System.SmartPtr;
 {$ENDREGION}
 
@@ -121,7 +121,7 @@ begin
   if ACapacity < 0 then
     raise ECacheError.Create(SRes(@SCacheCapacityMustBeNonNegative));
 
-  InitializeCriticalSection(FLock);
+  InitCriticalSection(FLock);
   FMap := TDictionary<K, TNode>.Create;
   FHead := nil;
   FTail := nil;
@@ -133,14 +133,14 @@ destructor TCache<K, V>.Destroy;
 begin
   Clear;
   FMap.Free;
-  DeleteCriticalSection(FLock);
+  DoneCriticalSection(FLock);
 
   inherited;
 end;
 
 function TCache<K, V>.IsExpired(ANode: TNode): Boolean;
 begin
-  Result := (ANode.ExpiryTick <> 0) and (GetTickCount64 >= ANode.ExpiryTick);
+  Result := (ANode.ExpiryTick <> 0) and (TThread.GetTickCount64 >= ANode.ExpiryTick);
 end;
 
 procedure TCache<K, V>.Unlink(ANode: TNode);
@@ -211,7 +211,7 @@ var
   LExpiry: UInt64;
 begin
   if ATtlMs > 0 then
-    LExpiry := GetTickCount64 + ATtlMs
+    LExpiry := TThread.GetTickCount64 + ATtlMs
   else
     LExpiry := 0;
 

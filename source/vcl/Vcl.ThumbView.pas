@@ -3466,4 +3466,15 @@ begin
 end;
 {$ENDREGION}
 
+var
+  ThumbViewResStrings: array[0..1] of TResStringItem;
+
+initialization
+  ThumbViewResStrings[0].Res := @SThumbViewDecodeFailedFormat; ThumbViewResStrings[0].Name := 'SThumbViewDecodeFailedFormat';
+  ThumbViewResStrings[1].Res := @SThumbViewDirScanFailedFormat; ThumbViewResStrings[1].Name := 'SThumbViewDirScanFailedFormat';
+  SCRegisterResStrings('Vcl.ThumbView', ThumbViewResStrings);
+
+finalization
+  SCUnregisterResStrings(ThumbViewResStrings);
+
 end.

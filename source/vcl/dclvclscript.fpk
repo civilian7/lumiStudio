@@ -10,6 +10,7 @@ package dclvclscript;
 requires
   rtlwin,
   rtl,
+  script,
   vcl,
   vclctrls,
   vclscript,

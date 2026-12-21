@@ -605,4 +605,14 @@ begin
   end;
 end;
 
+var
+  FontDialogResStrings: array[0..0] of TResStringItem;
+
+initialization
+  FontDialogResStrings[0].Res := @SFontDialogPreviewText; FontDialogResStrings[0].Name := 'SFontDialogPreviewText';
+  SCRegisterResStrings('Vcl.FontDialog', FontDialogResStrings);
+
+finalization
+  SCUnregisterResStrings(FontDialogResStrings);
+
 end.

@@ -1,6 +1,6 @@
 ﻿/// <summary>
 ///   DB 연동 컨트롤 — 증감·스크롤바, 글꼴·선·무늬 콤보, 색 팔레트, 체크·라디오 묶음, 드롭다운 단추, 좌우 목록,
-///   검색 상자, 폴더 고르기, 이름/값 표와 표시 전용(게이지·바코드·흐르는 글자).
+///   검색 상자, 폴더 고르기, 이름/값 표와 표시 전용(게이지·흐르는 글자; 바코드는 Vcl.DbBarcode).
 /// </summary>
 /// <remarks>
 ///   <c>Vcl.DataControls</c>·<c>Vcl.DbValueCtrls</c> 와 같은 계약이다: <c>DataSource</c>·<c>DataField</c> 로 데이터셋에 잇거나
@@ -39,7 +39,6 @@ uses
   Vcl.TreeView,
   Vcl.ValEdit,
   Vcl.Gauge,
-  Vcl.Barcode,
   Vcl.ScrollText,
   System.DataBinding,
   Vcl.DbFieldLink;
@@ -864,38 +863,6 @@ type
   /// <summary>게이지. 숫자 필드의 값을 <c>Value</c> 로 <b>보여 주기만</b> 한다. 필드가 NULL 이면 <c>Minimum</c> 을 가리킨다.</summary>
   [ComponentPlatforms(pfidWindows)]
   TDbGauge = class(TGauge)
-  strict private
-    FLink: TDbFieldLink;
-    procedure DataChange(ASender: TObject);
-    function  GetDataField: string;
-    function  GetDataSource: TDataSource;
-    function  GetField: TField;
-    procedure SetDataField(const AValue: string);
-    procedure SetDataSource(AValue: TDataSource);
-  protected
-    procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
-  public
-    /// <summary>컨트롤을 만들고 데이터 연결을 준비한다.</summary>
-    /// <param name="AOwner">소유자.</param>
-    constructor Create(AOwner: TComponent); override;
-
-    /// <summary>데이터셋이 아닌 소스(JSON·XML 등)에 잇는다. 붙인 직후 값을 한 번 읽어 온다.</summary>
-    /// <param name="ABinding">필드 하나를 가리키는 바인딩.</param>
-    procedure BindTo(const ABinding: IFieldBinding);
-
-    /// <summary>연결된 필드. 연결되지 않았으면 nil.</summary>
-    property Field: TField read GetField;
-  published
-    /// <summary>보여 줄 필드 이름.</summary>
-    property DataField: string read GetDataField write SetDataField;
-    /// <summary>이을 데이터 소스.</summary>
-    property DataSource: TDataSource read GetDataSource write SetDataSource;
-  end;
-
-  /// <summary>바코드. 필드 값을 <c>Data</c> 로 인코딩해 <b>보여 주기만</b> 한다. 필드가 NULL 이면 <c>Data</c> 를 비운다.</summary>
-  /// <remarks>규격에 맞지 않는 값은 예외가 아니라 조상의 <c>ErrorText</c> 로 드러난다.</remarks>
-  [ComponentPlatforms(pfidWindows)]
-  TDbBarcode = class(TBarcode)
   strict private
     FLink: TDbFieldLink;
     procedure DataChange(ASender: TObject);
@@ -3532,68 +3499,6 @@ end;
 
 {$ENDREGION}
 
-{$REGION 'TDbBarcode'}
-
-constructor TDbBarcode.Create(AOwner: TComponent);
-begin
-  inherited;
-
-  FLink.Setup(Self, DataChange, nil);
-end;
-
-procedure TDbBarcode.BindTo(const ABinding: IFieldBinding);
-begin
-  FLink.SetExternalBinding(ABinding);
-
-  // 붙인 직후 한 번은 직접 읽어 온다 — 관측자는 그 뒤의 변화만 알린다.
-  DataChange(Self);
-end;
-
-procedure TDbBarcode.DataChange(ASender: TObject);
-begin
-  if FLink.Binding.IsBound and not FLink.Binding.IsNull then
-  begin
-    Data := FLink.Binding.GetText;
-  end
-  else
-  begin
-    Data := '';
-  end;
-end;
-
-function TDbBarcode.GetDataField: string;
-begin
-  Result := FLink.DataField;
-end;
-
-function TDbBarcode.GetDataSource: TDataSource;
-begin
-  Result := FLink.DataSource;
-end;
-
-function TDbBarcode.GetField: TField;
-begin
-  Result := FLink.Field;
-end;
-
-procedure TDbBarcode.Notification(AComponent: TComponent; AOperation: TOperation);
-begin
-  inherited;
-
-  FLink.Notify(AComponent, AOperation);
-end;
-
-procedure TDbBarcode.SetDataField(const AValue: string);
-begin
-  FLink.DataField := AValue;
-end;
-
-procedure TDbBarcode.SetDataSource(AValue: TDataSource);
-begin
-  FLink.DataSource := AValue;
-end;
-
-{$ENDREGION}
 
 {$REGION 'TDbScrollText'}
 

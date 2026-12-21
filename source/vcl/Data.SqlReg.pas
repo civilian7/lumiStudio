@@ -49,7 +49,6 @@ begin
   RegisterComponentEditor(Data.Sql.Components.TDatabase, Vcl.Designer.Editors.TDatabaseEditor);
 
   RegisterPropertyEditor(TypeInfo(string), Data.Sql.Components.TMapper, 'StatementId', Vcl.Sql.Design.TStatementIdEditor);
-  RegisterPropertyEditor(TypeInfo(System.Classes.TStrings), Data.Sql.Components.TMapper, 'Xml', Vcl.Sql.Design.TMapperXmlEditor);
 
   RegisterComponentDescription(Data.Sql.Components.TTable, @STableDescription);
   RegisterComponentDescription(Data.Sql.Components.TQuery, @SQueryDescription);

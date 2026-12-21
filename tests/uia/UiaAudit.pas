@@ -38,7 +38,6 @@ uses
   Vcl.OleControl,
   Vcl.PageControl,
   Vcl.PaintBox,
-  Vcl.PaintBox.Script,
   Vcl.Panel,
   Vcl.RadioGroup,
   Vcl.RangeControls,
@@ -200,7 +199,6 @@ begin
   Add(TProgressBar);
   Add(TRadioButton);
   Add(TRadioGroup);
-  Add(TScriptPaintBox);
   Add(TScrollBar);
   Add(TScrollBox);
   Add(TSearchBox);

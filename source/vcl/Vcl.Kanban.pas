@@ -1032,7 +1032,8 @@ uses
   System.Generics.Collections,   { TList<TUIAElement> — UIA 요소를 모을 때만 쓴다 }
   Vcl.Animate,       { TAnimate.Run/Stop — 전역 엔진이 굴린다(컨트롤마다 타이머를 두지 않는다) }
   Vcl.Themes,
-  Vcl.ControlEvents;
+  Vcl.ControlEvents,
+  Vcl.Style;
 {$ENDREGION}
 
 type

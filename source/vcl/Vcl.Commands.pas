@@ -1050,7 +1050,13 @@ begin
   end;
 end;
 
+var
+  CommandsResStrings: array[0..1] of TResStringItem;
+
 initialization
+  CommandsResStrings[0].Res := @SCommandAsyncOnDisposedFailedFormat; CommandsResStrings[0].Name := 'SCommandAsyncOnDisposedFailedFormat';
+  CommandsResStrings[1].Res := @SCommandExecuteFailedFormat; CommandsResStrings[1].Name := 'SCommandExecuteFailedFormat';
+  SCRegisterResStrings('Vcl.Commands', CommandsResStrings);
   GCommands := TStringList.Create;
   GCommands.Sorted := True;
   GCommands.CaseSensitive := False;
@@ -1059,5 +1065,6 @@ finalization
   for var Index := 0 to GCommands.Count - 1 do
     GCommands.Objects[Index].Free;
   GCommands.Free;
+  SCUnregisterResStrings(CommandsResStrings);
 
 end.

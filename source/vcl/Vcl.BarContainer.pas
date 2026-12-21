@@ -1982,4 +1982,14 @@ end;
 
 {$ENDREGION}
 
+var
+  BarContainerResStrings: array[0..0] of TResStringItem;
+
+initialization
+  BarContainerResStrings[0].Res := @SBarContainerToolbarNoNameExcludedFormat; BarContainerResStrings[0].Name := 'SBarContainerToolbarNoNameExcludedFormat';
+  SCRegisterResStrings('Vcl.BarContainer', BarContainerResStrings);
+
+finalization
+  SCUnregisterResStrings(BarContainerResStrings);
+
 end.

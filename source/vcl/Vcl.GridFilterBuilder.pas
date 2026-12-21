@@ -1146,4 +1146,16 @@ begin
   end;
 end;
 
+var
+  GridFilterBuilderResStrings: array[0..2] of TResStringItem;
+
+initialization
+  GridFilterBuilderResStrings[0].Res := @SGridFilterBuilderTreeNotObject; GridFilterBuilderResStrings[0].Name := 'SGridFilterBuilderTreeNotObject';
+  GridFilterBuilderResStrings[1].Res := @SGridFilterBuilderTreeNoKind; GridFilterBuilderResStrings[1].Name := 'SGridFilterBuilderTreeNoKind';
+  GridFilterBuilderResStrings[2].Res := @SGridFilterBuilderTreeParseFailedFormat; GridFilterBuilderResStrings[2].Name := 'SGridFilterBuilderTreeParseFailedFormat';
+  SCRegisterResStrings('Vcl.GridFilterBuilder', GridFilterBuilderResStrings);
+
+finalization
+  SCUnregisterResStrings(GridFilterBuilderResStrings);
+
 end.

@@ -1,0 +1,20 @@
+package netapiclient;
+
+{ The API client tool's engine (Tools > API Client; SmartWorks' apiclient): requests and their
+  collections, environments, the runner, curl import and export, history. Run-only. }
+{$RUNONLY}
+{$I package.inc}
+
+requires
+  rtlwin,
+  rtl,
+  nethttp;
+
+contains
+  Net.ApiClient.Model,
+  Net.ApiClient.Env,
+  Net.ApiClient.Runner,
+  Net.ApiClient.Curl,
+  Net.ApiClient.History;
+
+end.

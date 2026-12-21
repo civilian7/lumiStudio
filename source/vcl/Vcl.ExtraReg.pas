@@ -20,14 +20,7 @@ uses
   Vcl.Designer,
   Vcl.Tabs,
   Vcl.TableSizePicker,
-  Vcl.Inspector,
-  Vcl.NavView,
   Vcl.OleControl,
-  Vcl.Dock.Host,
-  Vcl.Dock.Panel,
-  Vcl.BarContainer,
-  Vcl.Workbench,
-  Vcl.Shell.ShellCtrls,
   Vcl.Designer.Editors,
   Vcl.OleControl.Design;
 {$ENDREGION}
@@ -35,97 +28,43 @@ uses
 resourcestring
   STabSetDescription = '탭 줄입니다. 도구 모음이나 상태 표시줄에도 넣을 수 있습니다.';
   STableSizePickerDescription = '격자 위를 지나가며 표의 행과 열 수를 고릅니다.';
-  SObjectInspectorDescription = '객체의 속성을 보여 주고 고칩니다.';
-  SNavViewDescription = '섹션 접기, 배지, 검색을 갖춘 옆 탐색 메뉴입니다.';
   SOleControlDescription = 'ActiveX 컨트롤(.ocx)을 폼에 올립니다. ClassId 에 클래스 ID 나 ProgID 를 적습니다.';
-  SDockHostDescription = '도킹 패널이 붙는 자리입니다.';
-  SDockPanelDescription = '붙였다 뗐다 할 수 있는 도킹 패널입니다.';
-  SBarContainerDescription = '여러 도구 모음을 행으로 배치하고 넘치면 다음 행으로 넘깁니다.';
-  SWorkbenchDescription = '왼쪽, 오른쪽, 아래 도킹 자리와 가운데 문서 영역을 갖춘 앱 셸입니다.';
-  SShellTreeViewDescription = '파일 시스템의 폴더를 트리로 보여 줍니다.';
-  SShellListViewDescription = '폴더 안의 파일을 목록으로 보여 줍니다.';
-  SShellTreeComboBoxDescription = '폴더를 고르는 펼침 상자입니다.';
 
 var
-  Descriptions: array[0..11] of TResStringItem;
+  Descriptions: array[0..2] of TResStringItem;
 
 {$embedstr TabControlIcon 'icons\TabControl.svg'}
 {$embedstr GridIcon 'icons\Grid.svg'}
-{$embedstr ValueListEditorIcon 'icons\ValueListEditor.svg'}
-{$embedstr TreeViewIcon 'icons\TreeView.svg'}
 {$embedstr PanelIcon 'icons\Panel.svg'}
-{$embedstr ToolBarIcon 'icons\ToolBar.svg'}
-{$embedstr ListViewIcon 'icons\ListView.svg'}
-{$embedstr ComboBoxIcon 'icons\ComboBox.svg'}
 
 procedure Register;
 begin
-  RegisterComponents('Additional', [Vcl.Tabs.TTabSet, Vcl.TableSizePicker.TTableSizePicker, Vcl.Inspector.TObjectInspector]);
-  RegisterComponents('Windows 10', [Vcl.NavView.TNavView]);
+  RegisterComponents('Additional', [Vcl.Tabs.TTabSet, Vcl.TableSizePicker.TTableSizePicker]);
   RegisterComponents('ActiveX', [Vcl.OleControl.TOleControl]);
-  RegisterComponents('Docking', [Vcl.Dock.Host.TDockHost, Vcl.Dock.Panel.TDockPanel, Vcl.BarContainer.TBarContainer, Vcl.Workbench.TWorkbench]);
-  RegisterComponents('Samples', [Vcl.Shell.ShellCtrls.TShellTreeView, Vcl.Shell.ShellCtrls.TShellListView, Vcl.Shell.ShellCtrls.TShellTreeComboBox]);
 
   RegisterFormClassIcon(Vcl.Tabs.TTabSet, DecodeEmbedded(TabControlIcon));
   RegisterFormClassIcon(Vcl.TableSizePicker.TTableSizePicker, DecodeEmbedded(GridIcon));
-  RegisterFormClassIcon(Vcl.Inspector.TObjectInspector, DecodeEmbedded(ValueListEditorIcon));
-  RegisterFormClassIcon(Vcl.NavView.TNavView, DecodeEmbedded(TreeViewIcon));
   RegisterFormClassIcon(Vcl.OleControl.TOleControl, DecodeEmbedded(PanelIcon));
-  RegisterFormClassIcon(Vcl.Dock.Host.TDockHost, DecodeEmbedded(PanelIcon));
-  RegisterFormClassIcon(Vcl.Dock.Panel.TDockPanel, DecodeEmbedded(PanelIcon));
-  RegisterFormClassIcon(Vcl.BarContainer.TBarContainer, DecodeEmbedded(ToolBarIcon));
-  RegisterFormClassIcon(Vcl.Workbench.TWorkbench, DecodeEmbedded(PanelIcon));
-  RegisterFormClassIcon(Vcl.Shell.ShellCtrls.TShellTreeView, DecodeEmbedded(TreeViewIcon));
-  RegisterFormClassIcon(Vcl.Shell.ShellCtrls.TShellListView, DecodeEmbedded(ListViewIcon));
-  RegisterFormClassIcon(Vcl.Shell.ShellCtrls.TShellTreeComboBox, DecodeEmbedded(ComboBoxIcon));
 
   RegisterComponentEditor(Vcl.Tabs.TTabSet, Vcl.Designer.Editors.TListItemsEditor);
-  RegisterComponentEditor(Vcl.NavView.TNavView, Vcl.Designer.Editors.TNavItemsEditor);
   RegisterComponentEditor(Vcl.OleControl.TOleControl, Vcl.OleControl.Design.TOleControlEditor);
 
   RegisterComponentDescription(Vcl.Tabs.TTabSet, @STabSetDescription);
   RegisterComponentDescription(Vcl.TableSizePicker.TTableSizePicker, @STableSizePickerDescription);
-  RegisterComponentDescription(Vcl.Inspector.TObjectInspector, @SObjectInspectorDescription);
-  RegisterComponentDescription(Vcl.NavView.TNavView, @SNavViewDescription);
   RegisterComponentDescription(Vcl.OleControl.TOleControl, @SOleControlDescription);
-  RegisterComponentDescription(Vcl.Dock.Host.TDockHost, @SDockHostDescription);
-  RegisterComponentDescription(Vcl.Dock.Panel.TDockPanel, @SDockPanelDescription);
-  RegisterComponentDescription(Vcl.BarContainer.TBarContainer, @SBarContainerDescription);
-  RegisterComponentDescription(Vcl.Workbench.TWorkbench, @SWorkbenchDescription);
-  RegisterComponentDescription(Vcl.Shell.ShellCtrls.TShellTreeView, @SShellTreeViewDescription);
-  RegisterComponentDescription(Vcl.Shell.ShellCtrls.TShellListView, @SShellListViewDescription);
-  RegisterComponentDescription(Vcl.Shell.ShellCtrls.TShellTreeComboBox, @SShellTreeComboBoxDescription);
 end;
 
 initialization
   Descriptions[0].Res := @STabSetDescription; Descriptions[0].Name := 'STabSetDescription';
   Descriptions[1].Res := @STableSizePickerDescription; Descriptions[1].Name := 'STableSizePickerDescription';
-  Descriptions[2].Res := @SObjectInspectorDescription; Descriptions[2].Name := 'SObjectInspectorDescription';
-  Descriptions[3].Res := @SNavViewDescription; Descriptions[3].Name := 'SNavViewDescription';
-  Descriptions[4].Res := @SOleControlDescription; Descriptions[4].Name := 'SOleControlDescription';
-  Descriptions[5].Res := @SDockHostDescription; Descriptions[5].Name := 'SDockHostDescription';
-  Descriptions[6].Res := @SDockPanelDescription; Descriptions[6].Name := 'SDockPanelDescription';
-  Descriptions[7].Res := @SBarContainerDescription; Descriptions[7].Name := 'SBarContainerDescription';
-  Descriptions[8].Res := @SWorkbenchDescription; Descriptions[8].Name := 'SWorkbenchDescription';
-  Descriptions[9].Res := @SShellTreeViewDescription; Descriptions[9].Name := 'SShellTreeViewDescription';
-  Descriptions[10].Res := @SShellListViewDescription; Descriptions[10].Name := 'SShellListViewDescription';
-  Descriptions[11].Res := @SShellTreeComboBoxDescription; Descriptions[11].Name := 'SShellTreeComboBoxDescription';
+  Descriptions[2].Res := @SOleControlDescription; Descriptions[2].Name := 'SOleControlDescription';
   SCRegisterResStrings('Vcl.ExtraReg', Descriptions);
 
 finalization
   { the strings live in this package: off the registries before it is unloaded }
   UnregisterComponentDescription(Vcl.Tabs.TTabSet);
   UnregisterComponentDescription(Vcl.TableSizePicker.TTableSizePicker);
-  UnregisterComponentDescription(Vcl.Inspector.TObjectInspector);
-  UnregisterComponentDescription(Vcl.NavView.TNavView);
   UnregisterComponentDescription(Vcl.OleControl.TOleControl);
-  UnregisterComponentDescription(Vcl.Dock.Host.TDockHost);
-  UnregisterComponentDescription(Vcl.Dock.Panel.TDockPanel);
-  UnregisterComponentDescription(Vcl.BarContainer.TBarContainer);
-  UnregisterComponentDescription(Vcl.Workbench.TWorkbench);
-  UnregisterComponentDescription(Vcl.Shell.ShellCtrls.TShellTreeView);
-  UnregisterComponentDescription(Vcl.Shell.ShellCtrls.TShellListView);
-  UnregisterComponentDescription(Vcl.Shell.ShellCtrls.TShellTreeComboBox);
   SCUnregisterResStrings(Descriptions);
 
 end.

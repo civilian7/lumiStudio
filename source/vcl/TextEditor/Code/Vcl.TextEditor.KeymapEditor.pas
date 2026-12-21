@@ -594,4 +594,21 @@ end;
 
 {$ENDREGION}
 
+var
+  KeymapEditorResStrings: array[0..7] of TResStringItem;
+
+initialization
+  KeymapEditorResStrings[0].Res := @SKmColCmd; KeymapEditorResStrings[0].Name := 'SKmColCmd';
+  KeymapEditorResStrings[1].Res := @SKmColKeys; KeymapEditorResStrings[1].Name := 'SKmColKeys';
+  KeymapEditorResStrings[2].Res := @SKmUserMark; KeymapEditorResStrings[2].Name := 'SKmUserMark';
+  KeymapEditorResStrings[3].Res := @SKmUserKeys; KeymapEditorResStrings[3].Name := 'SKmUserKeys';
+  KeymapEditorResStrings[4].Res := @SKmPrompt; KeymapEditorResStrings[4].Name := 'SKmPrompt';
+  KeymapEditorResStrings[5].Res := @SKmClear; KeymapEditorResStrings[5].Name := 'SKmClear';
+  KeymapEditorResStrings[6].Res := @SKmReset; KeymapEditorResStrings[6].Name := 'SKmReset';
+  KeymapEditorResStrings[7].Res := @SKmConflict; KeymapEditorResStrings[7].Name := 'SKmConflict';
+  SCRegisterResStrings('Vcl.TextEditor.KeymapEditor', KeymapEditorResStrings);
+
+finalization
+  SCUnregisterResStrings(KeymapEditorResStrings);
+
 end.

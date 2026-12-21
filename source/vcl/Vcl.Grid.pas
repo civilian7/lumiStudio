@@ -25672,7 +25672,24 @@ begin
 end;
 {$ENDREGION}
 
+var
+  GridResStrings: array[0..12] of TResStringItem;
+
 initialization
+  GridResStrings[0].Res := @SGridImageFilter; GridResStrings[0].Name := 'SGridImageFilter';
+  GridResStrings[1].Res := @SGridFilterRebuildFormat; GridResStrings[1].Name := 'SGridFilterRebuildFormat';
+  GridResStrings[2].Res := @SGridFilterTreeRootNotGroup; GridResStrings[2].Name := 'SGridFilterTreeRootNotGroup';
+  GridResStrings[3].Res := @SGridLookupKeyFieldNotFoundFormat; GridResStrings[3].Name := 'SGridLookupKeyFieldNotFoundFormat';
+  GridResStrings[4].Res := @SGridLookupDisplayFieldFallbackFormat; GridResStrings[4].Name := 'SGridLookupDisplayFieldFallbackFormat';
+  GridResStrings[5].Res := @SGridLookupListTruncatedFormat; GridResStrings[5].Name := 'SGridLookupListTruncatedFormat';
+  GridResStrings[6].Res := @SGridLookupListEmptyFormat; GridResStrings[6].Name := 'SGridLookupListEmptyFormat';
+  GridResStrings[7].Res := @SGridLookupListStoppedFormat; GridResStrings[7].Name := 'SGridLookupListStoppedFormat';
+  GridResStrings[8].Res := @SGridPasteCellsChangedFormat; GridResStrings[8].Name := 'SGridPasteCellsChangedFormat';
+  GridResStrings[9].Res := @SGridFilterCommitFormat; GridResStrings[9].Name := 'SGridFilterCommitFormat';
+  GridResStrings[10].Res := @SGridFilterInputFormat; GridResStrings[10].Name := 'SGridFilterInputFormat';
+  GridResStrings[11].Res := @SGridColorCountMismatch; GridResStrings[11].Name := 'SGridColorCountMismatch';
+  GridResStrings[12].Res := @SGridPasteOverflowDroppedFormat; GridResStrings[12].Name := 'SGridPasteOverflowDroppedFormat';
+  SCRegisterResStrings('Vcl.Grid', GridResStrings);
   { 폼 파일에서 클래스 이름으로 찾도록(GetClass) 등록한다 - Vcl.Labels 의 주석 참고. }
   RegisterClasses([TGrid]);
   { TGridColors 를 TColor 배열로 훑는 코드(SetColors/InitThemeColors)가 성립하는지
@@ -25681,5 +25698,7 @@ initialization
   Assert(SizeOf(TGridColors) = SC_GRID_COLOR_COUNT * SizeOf(TColor),
     SRes(@SGridColorCountMismatch));
 
+finalization
+  SCUnregisterResStrings(GridResStrings);
 
 end.

@@ -2513,7 +2513,7 @@ begin
     end;
 
     try
-      var LStream := TResourceStream.Create(HInstance, MDEDITOR_RESOURCE, RT_RCDATA);
+      var LStream := TResourceStream.Create(FindClassHInstance(TMarkdownEditor), MDEDITOR_RESOURCE, RT_RCDATA);
       try
         var LBytes: TBytes;
         SetLength(LBytes, LStream.Size);

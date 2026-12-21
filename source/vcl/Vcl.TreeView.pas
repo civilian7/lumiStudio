@@ -5441,8 +5441,20 @@ begin
 end;
 {$ENDREGION}
 
+var
+  TreeViewResStrings: array[0..4] of TResStringItem;
+
 initialization
+  TreeViewResStrings[0].Res := @STreeViewJsonNodeEmpty; TreeViewResStrings[0].Name := 'STreeViewJsonNodeEmpty';
+  TreeViewResStrings[1].Res := @STreeViewJsonParseFailed; TreeViewResStrings[1].Name := 'STreeViewJsonParseFailed';
+  TreeViewResStrings[2].Res := @STreeViewJsonParseFailedGeneric; TreeViewResStrings[2].Name := 'STreeViewJsonParseFailedGeneric';
+  TreeViewResStrings[3].Res := @STreeViewJsonRootNotArray; TreeViewResStrings[3].Name := 'STreeViewJsonRootNotArray';
+  TreeViewResStrings[4].Res := @STreeViewJsonFileNotFound; TreeViewResStrings[4].Name := 'STreeViewJsonFileNotFound';
+  SCRegisterResStrings('Vcl.TreeView', TreeViewResStrings);
   { 폼 파일에서 클래스 이름으로 찾도록(GetClass) 등록한다 - Vcl.Labels 의 주석 참고. }
   RegisterClasses([TTreeView]);
+
+finalization
+  SCUnregisterResStrings(TreeViewResStrings);
 
 end.

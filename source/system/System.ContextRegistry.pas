@@ -140,7 +140,9 @@ begin
     raise EContextError.Create(SRes(@SContextRegistry_01));
   end;
   LData := GetTypeData(LInfo);
-  if not (ifHasGuid in LData^.IntfFlags) then
+  { a zero GUID identifies nothing: every interface declared without one would share it (the compiler marks such an
+    interface ifHasGuid with a zero GUID - docs\compiler-backlog.md) }
+  if not (ifHasGuid in LData^.IntfFlags) or IsEqualGUID(LData^.GUID, Default(TGUID)) then
   begin
     raise EContextError.CreateFmt(SRes(@SContextRegistry_02),
       [string(LInfo^.Name)]);

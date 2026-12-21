@@ -1903,4 +1903,14 @@ end;
 
 {$ENDREGION}
 
+var
+  BarBaseResStrings: array[0..0] of TResStringItem;
+
+initialization
+  BarBaseResStrings[0].Res := @SBarBaseCommandNotFoundClickIgnoredFormat; BarBaseResStrings[0].Name := 'SBarBaseCommandNotFoundClickIgnoredFormat';
+  SCRegisterResStrings('Vcl.BarBase', BarBaseResStrings);
+
+finalization
+  SCUnregisterResStrings(BarBaseResStrings);
+
 end.

@@ -1127,4 +1127,17 @@ end;
 
 {$ENDREGION}
 
+var
+  DialogFooterResStrings: array[0..3] of TResStringItem;
+
+initialization
+  DialogFooterResStrings[0].Res := @SDialogFooterBtnNo; DialogFooterResStrings[0].Name := 'SDialogFooterBtnNo';
+  DialogFooterResStrings[1].Res := @SDialogFooterBtnTest; DialogFooterResStrings[1].Name := 'SDialogFooterBtnTest';
+  DialogFooterResStrings[2].Res := @SDialogFooterBtnApply; DialogFooterResStrings[2].Name := 'SDialogFooterBtnApply';
+  DialogFooterResStrings[3].Res := @SDialogFooterBtnSave; DialogFooterResStrings[3].Name := 'SDialogFooterBtnSave';
+  SCRegisterResStrings('Vcl.DialogFooter', DialogFooterResStrings);
+
+finalization
+  SCUnregisterResStrings(DialogFooterResStrings);
+
 end.

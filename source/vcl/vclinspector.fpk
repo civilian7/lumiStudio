@@ -1,0 +1,22 @@
+package vclinspector;
+
+{ The object inspector, its property editors and dialogs. }
+
+{$I package.inc}
+
+requires
+  rtlwin,
+  rtl,
+  vcl,
+  vclctrls,
+  vclx;
+
+contains
+  Vcl.Inspector.Types,
+  Vcl.Inspector.Rtti,
+  Vcl.Inspector,
+  Vcl.Inspector.Editors,
+  Vcl.Inspector.Dialogs,
+  Vcl.Inspector.Manual;
+
+end.

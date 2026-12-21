@@ -633,10 +633,21 @@ begin
 end;
 {$ENDREGION}
 
+var
+  ManualResStrings: array[0..5] of TResStringItem;
+
 initialization
+  ManualResStrings[0].Res := @SManualAnchorMapReadFailedFormat; ManualResStrings[0].Name := 'SManualAnchorMapReadFailedFormat';
+  ManualResStrings[1].Res := @SManualViewerLaunchFailedFormat; ManualResStrings[1].Name := 'SManualViewerLaunchFailedFormat';
+  ManualResStrings[2].Res := @SManualNotInstalledFormat; ManualResStrings[2].Name := 'SManualNotInstalledFormat';
+  ManualResStrings[3].Res := @SManualNoViewerOpenBrowser; ManualResStrings[3].Name := 'SManualNoViewerOpenBrowser';
+  ManualResStrings[4].Res := @SManualOpenFormat; ManualResStrings[4].Name := 'SManualOpenFormat';
+  ManualResStrings[5].Res := @SManualFindFormat; ManualResStrings[5].Name := 'SManualFindFormat';
+  SCRegisterResStrings('Vcl.Manual', ManualResStrings);
   { 비어 있지만 지울 수 없다 — 델파이는 initialization 없는 finalization 을 거부한다. }
 
 finalization
   FreeAndNil(GFormAnchors);
+  SCUnregisterResStrings(ManualResStrings);
 
 end.

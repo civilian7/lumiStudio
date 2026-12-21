@@ -6033,4 +6033,60 @@ begin
 end;
 {$ENDREGION}
 
+var
+  DiffViewerResStrings: array[0..46] of TResStringItem;
+
+initialization
+  DiffViewerResStrings[0].Res := @STextEditorDiffApplyAll; DiffViewerResStrings[0].Name := 'STextEditorDiffApplyAll';
+  DiffViewerResStrings[1].Res := @STextEditorDiffApplyAllHint; DiffViewerResStrings[1].Name := 'STextEditorDiffApplyAllHint';
+  DiffViewerResStrings[2].Res := @STextEditorDiffApplyToLeftHint; DiffViewerResStrings[2].Name := 'STextEditorDiffApplyToLeftHint';
+  DiffViewerResStrings[3].Res := @STextEditorDiffApplyToRightHint; DiffViewerResStrings[3].Name := 'STextEditorDiffApplyToRightHint';
+  DiffViewerResStrings[4].Res := @STextEditorDiffCopyAllToLeft; DiffViewerResStrings[4].Name := 'STextEditorDiffCopyAllToLeft';
+  DiffViewerResStrings[5].Res := @STextEditorDiffCopyAllToRight; DiffViewerResStrings[5].Name := 'STextEditorDiffCopyAllToRight';
+  DiffViewerResStrings[6].Res := @STextEditorDiffCopyLeftText; DiffViewerResStrings[6].Name := 'STextEditorDiffCopyLeftText';
+  DiffViewerResStrings[7].Res := @STextEditorDiffCopyRightText; DiffViewerResStrings[7].Name := 'STextEditorDiffCopyRightText';
+  DiffViewerResStrings[8].Res := @STextEditorDiffCopyToLeft; DiffViewerResStrings[8].Name := 'STextEditorDiffCopyToLeft';
+  DiffViewerResStrings[9].Res := @STextEditorDiffCopyToLeftHint; DiffViewerResStrings[9].Name := 'STextEditorDiffCopyToLeftHint';
+  DiffViewerResStrings[10].Res := @STextEditorDiffCopyToRight; DiffViewerResStrings[10].Name := 'STextEditorDiffCopyToRight';
+  DiffViewerResStrings[11].Res := @STextEditorDiffCopyToRightHint; DiffViewerResStrings[11].Name := 'STextEditorDiffCopyToRightHint';
+  DiffViewerResStrings[12].Res := @STextEditorDiffExpandAbove; DiffViewerResStrings[12].Name := 'STextEditorDiffExpandAbove';
+  DiffViewerResStrings[13].Res := @STextEditorDiffExpandAll; DiffViewerResStrings[13].Name := 'STextEditorDiffExpandAll';
+  DiffViewerResStrings[14].Res := @STextEditorDiffExpandBelow; DiffViewerResStrings[14].Name := 'STextEditorDiffExpandBelow';
+  DiffViewerResStrings[15].Res := @STextEditorDiffGotoMoved; DiffViewerResStrings[15].Name := 'STextEditorDiffGotoMoved';
+  DiffViewerResStrings[16].Res := @STextEditorDiffGotoMovedHint; DiffViewerResStrings[16].Name := 'STextEditorDiffGotoMovedHint';
+  DiffViewerResStrings[17].Res := @STextEditorDiffHideUnchanged; DiffViewerResStrings[17].Name := 'STextEditorDiffHideUnchanged';
+  DiffViewerResStrings[18].Res := @STextEditorDiffHideUnchangedHint; DiffViewerResStrings[18].Name := 'STextEditorDiffHideUnchangedHint';
+  DiffViewerResStrings[19].Res := @STextEditorDiffIgnore; DiffViewerResStrings[19].Name := 'STextEditorDiffIgnore';
+  DiffViewerResStrings[20].Res := @STextEditorDiffIgnoreActive; DiffViewerResStrings[20].Name := 'STextEditorDiffIgnoreActive';
+  DiffViewerResStrings[21].Res := @STextEditorDiffIgnoreBlankLines; DiffViewerResStrings[21].Name := 'STextEditorDiffIgnoreBlankLines';
+  DiffViewerResStrings[22].Res := @STextEditorDiffIgnoreBlankLinesHint; DiffViewerResStrings[22].Name := 'STextEditorDiffIgnoreBlankLinesHint';
+  DiffViewerResStrings[23].Res := @STextEditorDiffIgnoreCase; DiffViewerResStrings[23].Name := 'STextEditorDiffIgnoreCase';
+  DiffViewerResStrings[24].Res := @STextEditorDiffIgnoreCaseHint; DiffViewerResStrings[24].Name := 'STextEditorDiffIgnoreCaseHint';
+  DiffViewerResStrings[25].Res := @STextEditorDiffIgnoreHint; DiffViewerResStrings[25].Name := 'STextEditorDiffIgnoreHint';
+  DiffViewerResStrings[26].Res := @STextEditorDiffIgnoreTrailingWhitespace; DiffViewerResStrings[26].Name := 'STextEditorDiffIgnoreTrailingWhitespace';
+  DiffViewerResStrings[27].Res := @STextEditorDiffIgnoreTrailingWhitespaceHint; DiffViewerResStrings[27].Name := 'STextEditorDiffIgnoreTrailingWhitespaceHint';
+  DiffViewerResStrings[28].Res := @STextEditorDiffIgnoreWhitespace; DiffViewerResStrings[28].Name := 'STextEditorDiffIgnoreWhitespace';
+  DiffViewerResStrings[29].Res := @STextEditorDiffIgnoreWhitespaceHint; DiffViewerResStrings[29].Name := 'STextEditorDiffIgnoreWhitespaceHint';
+  DiffViewerResStrings[30].Res := @STextEditorDiffNextChange; DiffViewerResStrings[30].Name := 'STextEditorDiffNextChange';
+  DiffViewerResStrings[31].Res := @STextEditorDiffNextChangeHint; DiffViewerResStrings[31].Name := 'STextEditorDiffNextChangeHint';
+  DiffViewerResStrings[32].Res := @STextEditorDiffNoDifference; DiffViewerResStrings[32].Name := 'STextEditorDiffNoDifference';
+  DiffViewerResStrings[33].Res := @STextEditorDiffPrevChange; DiffViewerResStrings[33].Name := 'STextEditorDiffPrevChange';
+  DiffViewerResStrings[34].Res := @STextEditorDiffPrevChangeHint; DiffViewerResStrings[34].Name := 'STextEditorDiffPrevChangeHint';
+  DiffViewerResStrings[35].Res := @STextEditorDiffSummary; DiffViewerResStrings[35].Name := 'STextEditorDiffSummary';
+  DiffViewerResStrings[36].Res := @STextEditorDiffSummaryMoved; DiffViewerResStrings[36].Name := 'STextEditorDiffSummaryMoved';
+  DiffViewerResStrings[37].Res := @STextEditorDiffUIAAdded; DiffViewerResStrings[37].Name := 'STextEditorDiffUIAAdded';
+  DiffViewerResStrings[38].Res := @STextEditorDiffUIACurrent; DiffViewerResStrings[38].Name := 'STextEditorDiffUIACurrent';
+  DiffViewerResStrings[39].Res := @STextEditorDiffUIAHunk; DiffViewerResStrings[39].Name := 'STextEditorDiffUIAHunk';
+  DiffViewerResStrings[40].Res := @STextEditorDiffUIALine; DiffViewerResStrings[40].Name := 'STextEditorDiffUIALine';
+  DiffViewerResStrings[41].Res := @STextEditorDiffUIALineRange; DiffViewerResStrings[41].Name := 'STextEditorDiffUIALineRange';
+  DiffViewerResStrings[42].Res := @STextEditorDiffUIAModified; DiffViewerResStrings[42].Name := 'STextEditorDiffUIAModified';
+  DiffViewerResStrings[43].Res := @STextEditorDiffUIANoLines; DiffViewerResStrings[43].Name := 'STextEditorDiffUIANoLines';
+  DiffViewerResStrings[44].Res := @STextEditorDiffUIARemoved; DiffViewerResStrings[44].Name := 'STextEditorDiffUIARemoved';
+  DiffViewerResStrings[45].Res := @STextEditorDiffUIASummary; DiffViewerResStrings[45].Name := 'STextEditorDiffUIASummary';
+  DiffViewerResStrings[46].Res := @STextEditorDiffUnchangedLines; DiffViewerResStrings[46].Name := 'STextEditorDiffUnchangedLines';
+  SCRegisterResStrings('Vcl.TextEditor.DiffViewer', DiffViewerResStrings);
+
+finalization
+  SCUnregisterResStrings(DiffViewerResStrings);
+
 end.

@@ -4179,4 +4179,17 @@ begin
 end;
 {$ENDREGION}
 
+var
+  InspectorResStrings: array[0..3] of TResStringItem;
+
+initialization
+  InspectorResStrings[0].Res := @SInspectorTabProperties; InspectorResStrings[0].Name := 'SInspectorTabProperties';
+  InspectorResStrings[1].Res := @SInspectorTabEvents; InspectorResStrings[1].Name := 'SInspectorTabEvents';
+  InspectorResStrings[2].Res := @SInspectorHeaderPropText; InspectorResStrings[2].Name := 'SInspectorHeaderPropText';
+  InspectorResStrings[3].Res := @SInspectorHeaderValueText; InspectorResStrings[3].Name := 'SInspectorHeaderValueText';
+  SCRegisterResStrings('Vcl.Inspector', InspectorResStrings);
+
+finalization
+  SCUnregisterResStrings(InspectorResStrings);
+
 end.

@@ -10,9 +10,9 @@ package dclvclx;
 requires
   rtlwin,
   rtl,
+  rtlwinx,
   vcl,
   vclctrls,
-  vclgrid,
   vclx,
   designide;
 

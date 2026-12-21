@@ -10,7 +10,7 @@ BEGIN
   BEGIN
     BLOCK "041204B0"
     BEGIN
-      VALUE "FileDescription", "도킹, 인스펙터, 보기, 대화상자 등 나머지 컴포넌트"
+      VALUE "FileDescription", "탭 줄, 표 크기 고르기, ActiveX 호스트 등 나머지 컴포넌트"
       VALUE "FileVersion", "0.3.1"
       VALUE "InternalName", "dclvclx"
       VALUE "ProductName", "lumiStudio"
@@ -18,7 +18,7 @@ BEGIN
     END
     BLOCK "040904B0"
     BEGIN
-      VALUE "FileDescription", "Docking, the inspector, viewers, dialogs and the other components"
+      VALUE "FileDescription", "Tab sets, the table size picker, the ActiveX host and the other components"
       VALUE "FileVersion", "0.3.1"
       VALUE "InternalName", "dclvclx"
       VALUE "ProductName", "lumiStudio"

@@ -1384,4 +1384,25 @@ begin
 end;
 {$ENDREGION}
 
+var
+  DialogsResStrings: array[0..11] of TResStringItem;
+
+initialization
+  DialogsResStrings[0].Res := @SInspectorStringsTitle; DialogsResStrings[0].Name := 'SInspectorStringsTitle';
+  DialogsResStrings[1].Res := @SInspectorGraphicTitle; DialogsResStrings[1].Name := 'SInspectorGraphicTitle';
+  DialogsResStrings[2].Res := @SInspectorGraphicLoad; DialogsResStrings[2].Name := 'SInspectorGraphicLoad';
+  DialogsResStrings[3].Res := @SInspectorGraphicSave; DialogsResStrings[3].Name := 'SInspectorGraphicSave';
+  DialogsResStrings[4].Res := @SInspectorGraphicClear; DialogsResStrings[4].Name := 'SInspectorGraphicClear';
+  DialogsResStrings[5].Res := @SInspectorCollectionTitle; DialogsResStrings[5].Name := 'SInspectorCollectionTitle';
+  DialogsResStrings[6].Res := @SInspectorCollectionAdd; DialogsResStrings[6].Name := 'SInspectorCollectionAdd';
+  DialogsResStrings[7].Res := @SInspectorCollectionDelete; DialogsResStrings[7].Name := 'SInspectorCollectionDelete';
+  DialogsResStrings[8].Res := @SInspectorCollectionUp; DialogsResStrings[8].Name := 'SInspectorCollectionUp';
+  DialogsResStrings[9].Res := @SInspectorCollectionDown; DialogsResStrings[9].Name := 'SInspectorCollectionDown';
+  DialogsResStrings[10].Res := @SInspectorTreeTitle; DialogsResStrings[10].Name := 'SInspectorTreeTitle';
+  DialogsResStrings[11].Res := @SInspectorTreeAddChild; DialogsResStrings[11].Name := 'SInspectorTreeAddChild';
+  SCRegisterResStrings('Vcl.Inspector.Dialogs', DialogsResStrings);
+
+finalization
+  SCUnregisterResStrings(DialogsResStrings);
+
 end.

@@ -3003,4 +3003,18 @@ begin
 end;
 {$ENDREGION}
 
+var
+  TreeListResStrings: array[0..4] of TResStringItem;
+
+initialization
+  TreeListResStrings[0].Res := @STreeListJsonNodeEmpty; TreeListResStrings[0].Name := 'STreeListJsonNodeEmpty';
+  TreeListResStrings[1].Res := @STreeListJsonParseFailed; TreeListResStrings[1].Name := 'STreeListJsonParseFailed';
+  TreeListResStrings[2].Res := @STreeListJsonParseFailedGeneric; TreeListResStrings[2].Name := 'STreeListJsonParseFailedGeneric';
+  TreeListResStrings[3].Res := @STreeListJsonRootNotArray; TreeListResStrings[3].Name := 'STreeListJsonRootNotArray';
+  TreeListResStrings[4].Res := @STreeListJsonFileNotFound; TreeListResStrings[4].Name := 'STreeListJsonFileNotFound';
+  SCRegisterResStrings('Vcl.TreeList', TreeListResStrings);
+
+finalization
+  SCUnregisterResStrings(TreeListResStrings);
+
 end.

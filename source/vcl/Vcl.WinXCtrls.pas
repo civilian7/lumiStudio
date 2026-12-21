@@ -3345,7 +3345,13 @@ begin
 end;
 
 
+var
+  WinXCtrlsResStrings: array[0..1] of TResStringItem;
+
 initialization
+  WinXCtrlsResStrings[0].Res := @SSearchBoxAutoCompleteDebugFormat; WinXCtrlsResStrings[0].Name := 'SSearchBoxAutoCompleteDebugFormat';
+  WinXCtrlsResStrings[1].Res := @SSearchBoxAutoCompleteShowFailedFormat; WinXCtrlsResStrings[1].Name := 'SSearchBoxAutoCompleteShowFailedFormat';
+  SCRegisterResStrings('Vcl.WinXCtrls', WinXCtrlsResStrings);
   { Vcl.WinXCtrls }
 
   { 폼 파일에서 클래스 이름으로 찾도록(GetClass) 등록한다 - Vcl.Labels 의 주석 참고. }
@@ -3356,5 +3362,7 @@ initialization
   { 폼 파일에서 클래스 이름으로 찾도록(GetClass) 등록한다 - Vcl.Labels 의 주석 참고. }
   RegisterClasses([TSwitch]);
 
+finalization
+  SCUnregisterResStrings(WinXCtrlsResStrings);
 
 end.

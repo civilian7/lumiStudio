@@ -4453,4 +4453,20 @@ begin
 end;
 {$ENDREGION}
 
+var
+  CodeEditorResStrings: array[0..6] of TResStringItem;
+
+initialization
+  CodeEditorResStrings[0].Res := @STextEditorCodeEditorIncludedHighlighterNotFound; CodeEditorResStrings[0].Name := 'STextEditorCodeEditorIncludedHighlighterNotFound';
+  CodeEditorResStrings[1].Res := @STextEditorCodeEditorHighlighterNotFound; CodeEditorResStrings[1].Name := 'STextEditorCodeEditorHighlighterNotFound';
+  CodeEditorResStrings[2].Res := @STextEditorCodeEditorFontNotMonospaceFormat; CodeEditorResStrings[2].Name := 'STextEditorCodeEditorFontNotMonospaceFormat';
+  CodeEditorResStrings[3].Res := @STextEditorCodeEditorHighlighterFileMissing; CodeEditorResStrings[3].Name := 'STextEditorCodeEditorHighlighterFileMissing';
+  CodeEditorResStrings[4].Res := @STextEditorCodeEditorHighlighterReadFailed; CodeEditorResStrings[4].Name := 'STextEditorCodeEditorHighlighterReadFailed';
+  CodeEditorResStrings[5].Res := @STextEditorCodeEditorMarkerMessagesForLine; CodeEditorResStrings[5].Name := 'STextEditorCodeEditorMarkerMessagesForLine';
+  CodeEditorResStrings[6].Res := @SQuickFixHint; CodeEditorResStrings[6].Name := 'SQuickFixHint';
+  SCRegisterResStrings('Vcl.TextEditor.CodeEditor', CodeEditorResStrings);
+
+finalization
+  SCUnregisterResStrings(CodeEditorResStrings);
+
 end.

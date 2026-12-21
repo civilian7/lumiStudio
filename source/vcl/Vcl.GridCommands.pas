@@ -1027,4 +1027,47 @@ end;
 
 {$ENDREGION}
 
+var
+  GridCommandsResStrings: array[0..33] of TResStringItem;
+
+initialization
+  GridCommandsResStrings[0].Res := @SGridCmdFind; GridCommandsResStrings[0].Name := 'SGridCmdFind';
+  GridCommandsResStrings[1].Res := @SGridCmdFilterRow; GridCommandsResStrings[1].Name := 'SGridCmdFilterRow';
+  GridCommandsResStrings[2].Res := @SGridCmdFilterPanel; GridCommandsResStrings[2].Name := 'SGridCmdFilterPanel';
+  GridCommandsResStrings[3].Res := @SGridCmdFooter; GridCommandsResStrings[3].Name := 'SGridCmdFooter';
+  GridCommandsResStrings[4].Res := @SGridCmdClearFilter; GridCommandsResStrings[4].Name := 'SGridCmdClearFilter';
+  GridCommandsResStrings[5].Res := @SGridCmdCopy; GridCommandsResStrings[5].Name := 'SGridCmdCopy';
+  GridCommandsResStrings[6].Res := @SGridCmdPaste; GridCommandsResStrings[6].Name := 'SGridCmdPaste';
+  GridCommandsResStrings[7].Res := @SGridCmdUndo; GridCommandsResStrings[7].Name := 'SGridCmdUndo';
+  GridCommandsResStrings[8].Res := @SGridCmdRedo; GridCommandsResStrings[8].Name := 'SGridCmdRedo';
+  GridCommandsResStrings[9].Res := @SGridCmdAddRow; GridCommandsResStrings[9].Name := 'SGridCmdAddRow';
+  GridCommandsResStrings[10].Res := @SGridCmdDeleteRow; GridCommandsResStrings[10].Name := 'SGridCmdDeleteRow';
+  GridCommandsResStrings[11].Res := @SGridCmdSelectAll; GridCommandsResStrings[11].Name := 'SGridCmdSelectAll';
+  GridCommandsResStrings[12].Res := @SGridCmdRefresh; GridCommandsResStrings[12].Name := 'SGridCmdRefresh';
+  GridCommandsResStrings[13].Res := @SGridCmdExpandAll; GridCommandsResStrings[13].Name := 'SGridCmdExpandAll';
+  GridCommandsResStrings[14].Res := @SGridCmdCollapseAll; GridCommandsResStrings[14].Name := 'SGridCmdCollapseAll';
+  GridCommandsResStrings[15].Res := @SGridCmdClearGroup; GridCommandsResStrings[15].Name := 'SGridCmdClearGroup';
+  GridCommandsResStrings[16].Res := @SGridCmdSaveLayout; GridCommandsResStrings[16].Name := 'SGridCmdSaveLayout';
+  GridCommandsResStrings[17].Res := @SGridCmdLoadLayout; GridCommandsResStrings[17].Name := 'SGridCmdLoadLayout';
+  GridCommandsResStrings[18].Res := @SGridCmdAutoFit; GridCommandsResStrings[18].Name := 'SGridCmdAutoFit';
+  GridCommandsResStrings[19].Res := @SGridCmdExportCsv; GridCommandsResStrings[19].Name := 'SGridCmdExportCsv';
+  GridCommandsResStrings[20].Res := @SGridCmdExportHtml; GridCommandsResStrings[20].Name := 'SGridCmdExportHtml';
+  GridCommandsResStrings[21].Res := @SGridCmdExportXlsx; GridCommandsResStrings[21].Name := 'SGridCmdExportXlsx';
+  GridCommandsResStrings[22].Res := @SGridCmdPrint; GridCommandsResStrings[22].Name := 'SGridCmdPrint';
+  GridCommandsResStrings[23].Res := @SGridCmdImportXlsx; GridCommandsResStrings[23].Name := 'SGridCmdImportXlsx';
+  GridCommandsResStrings[24].Res := @SGridCmdMoveRowUp; GridCommandsResStrings[24].Name := 'SGridCmdMoveRowUp';
+  GridCommandsResStrings[25].Res := @SGridCmdMoveRowDown; GridCommandsResStrings[25].Name := 'SGridCmdMoveRowDown';
+  GridCommandsResStrings[26].Res := @SGridCmdMoveRowFirst; GridCommandsResStrings[26].Name := 'SGridCmdMoveRowFirst';
+  GridCommandsResStrings[27].Res := @SGridCmdMoveRowLast; GridCommandsResStrings[27].Name := 'SGridCmdMoveRowLast';
+  GridCommandsResStrings[28].Res := @SGridCmdExportGroup; GridCommandsResStrings[28].Name := 'SGridCmdExportGroup';
+  GridCommandsResStrings[29].Res := @SGridExportFilterCsv; GridCommandsResStrings[29].Name := 'SGridExportFilterCsv';
+  GridCommandsResStrings[30].Res := @SGridExportFilterHtml; GridCommandsResStrings[30].Name := 'SGridExportFilterHtml';
+  GridCommandsResStrings[31].Res := @SGridExportFilterXlsx; GridCommandsResStrings[31].Name := 'SGridExportFilterXlsx';
+  GridCommandsResStrings[32].Res := @SGridImportConfirm; GridCommandsResStrings[32].Name := 'SGridImportConfirm';
+  GridCommandsResStrings[33].Res := @SGridLayoutFilter; GridCommandsResStrings[33].Name := 'SGridLayoutFilter';
+  SCRegisterResStrings('Vcl.GridCommands', GridCommandsResStrings);
+
+finalization
+  SCUnregisterResStrings(GridCommandsResStrings);
+
 end.

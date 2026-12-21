@@ -59,16 +59,49 @@ const
   { testing: unit tests (fpcunit and the platform's runner) - only a test program loads it }
   { vcl, vclctrls: the components an application's forms are made of; vcleditor* the text editor by what it does
     (an application's too); vcllottie Lottie (lumithorvg.dll); vclwebview web pages (lumiwebview.dll); vclterminal the terminal (lumishell.dll); vclmermaid
-    diagrams (lumimermaid.dll); vclscript JavaScript (lumiquickjs.dll); vclchart charts (no JavaScript: ECharts'
-    custom series and functionPlot are not drawn); vclx docking, the inspector, viewers (an
-    application's too); designide the form designer (a design host's, an application's with a designer);
+    diagrams (lumimermaid.dll); vclscript the paint box a script draws (over script); vclchart charts (no JavaScript: ECharts'
+    custom series and functionPlot are not drawn); vclx the remaining widgets, vclpivot, vclbarcode,
+    vclboards, vcldock, vclinspector, vclapp (an application's frame) by feature; designide the form designer (a design host's, an application's with a designer);
     dbsql the database components (TDatabase, TQuery, TTable over the drivers' native libraries); dbrest the REST data
-    components (TRestConnection, TRestDataSet over net); compress the codecs
-    and archives (lumicompress.dll); ripgrep searching many files (lumiripgrep.dll); rtlwinx the Windows-only units
+    components (TRestConnection, TRestDataSet over net); dataexport exporting rows and the xlsx engine;
+    dataexcel Excel and a database (import, link, sync, XLReport); compress the codecs
+    and archives (lumicompress.dll); ripgrep searching many files (lumiripgrep.dll); script JavaScript without the screen (lumiquickjs.dll); net the sockets, nettls TLS (OpenSSL), nethttp the
+    clients (TCP, HTTP, REST, WebSocket), netserver the HTTP and WebSocket servers, netapiclient the API client tool's; rtlwinx the Windows-only units
     over rtl (registry, COM, shell interfaces, WinRT) }
-  PlatformPackages: array[0..27] of string = ('rtlwin', 'rtl', 'rtlwinx', 'dbrtl', 'dbsql', 'compress', 'ripgrep', 'net', 'dbrest', 'vcl', 'vclctrls', 'vclgrid', 'vcldb', 'vcleditor',
-    'vcleditorcode', 'vcleditordiff', 'vcleditorsql', 'vcleditormd', 'vcleditordb', 'vcllottie', 'vclwebview', 'vclterminal', 'vclmermaid', 'vclscript', 'vclchart', 'vclx', 'designide',
-    'testing');
+  PlatformPackages: array[0..41] of string = ('rtlwin', 'rtl', 'rtlwinx', 'dbrtl', 'dbsql', 'dataexport', 'dataexcel', 'compress', 'ripgrep', 'script', 'net', 'nettls', 'nethttp', 'netserver', 'netapiclient', 'dbrest', 'vcl', 'vclctrls', 'vclgrid', 'vcldb',
+    'vclpivot', 'vclbarcode', 'vclboards', 'vcldock', 'vcleditor',
+    'vcleditorcode', 'vcleditordiff', 'vcleditorsql', 'vcleditormd', 'vcleditordb', 'vcllottie', 'vclwebview', 'vclterminal', 'vclmermaid', 'vclscript', 'vclchart', 'vclx',
+    'vclinspector', 'vclapp', 'vclxweb', 'designide', 'testing');
+
+type
+  TControlPackage = record
+    Name, Base: string;
+  end;
+
+const
+  { the network by what it does, in build order: the sockets; TLS over OpenSSL; the clients (TCP, HTTP, REST,
+    WebSocket); the servers; the API client tool's engine }
+  NetPackages: array[0..4] of TControlPackage = ((Name: 'net'; Base: '11C000000'), (Name: 'nettls'; Base: '11B000000'),
+    (Name: 'nethttp'; Base: '141000000'), (Name: 'netserver'; Base: '142000000'), (Name: 'netapiclient'; Base: '143000000'));
+
+  { the visual library's packages (source\vcl\<name>.fpk), in the order lumi lib builds them (each after what it
+    requires), with their base addresses: vcl the base; vclctrls the standard controls; then a package a feature -
+    the grid, pivot, barcode (lumibarcode.dll), boards, docking, the text editor by what it does, Lottie, web pages,
+    the terminal, Mermaid, JavaScript, the chart -, the data-aware ones in vcldb, or with their feature's; vclx the
+    other widgets; the inspector; vclapp an application's frame; vclxweb what draws with web pages over those;
+    designide the form designer }
+  ControlPackages: array[0..24] of TControlPackage = ((Name: 'vcl'; Base: '120000000'),
+    (Name: 'vclctrls'; Base: '148000000'), (Name: 'vclgrid'; Base: '170000000'), (Name: 'vcldb'; Base: '130000000'),
+    (Name: 'vclpivot'; Base: '161000000'), (Name: 'vclbarcode'; Base: '162000000'),
+    (Name: 'vclboards'; Base: '164000000'), (Name: 'vcldock'; Base: '166000000'),
+    (Name: 'vcleditor'; Base: '158000000'), (Name: 'vcleditorcode'; Base: '15A000000'),
+    (Name: 'vcleditordiff'; Base: '15B000000'), (Name: 'vcleditorsql'; Base: '15C000000'),
+    (Name: 'vcleditormd'; Base: '15D000000'), (Name: 'vcleditordb'; Base: '15E000000'),
+    (Name: 'vcllottie'; Base: '14C000000'), (Name: 'vclwebview'; Base: '14E000000'),
+    (Name: 'vclterminal'; Base: '154000000'), (Name: 'vclmermaid'; Base: '155000000'),
+    (Name: 'vclscript'; Base: '156000000'), (Name: 'vclchart'; Base: '160000000'), (Name: 'vclx'; Base: '150000000'),
+    (Name: 'vclinspector'; Base: '167000000'), (Name: 'vclapp'; Base: '168000000'),
+    (Name: 'vclxweb'; Base: '15F000000'), (Name: 'designide'; Base: '178000000'));
 
 var
   PackageSuffix: string;
@@ -1743,26 +1776,11 @@ begin
   end;
 end;
 
-{ The visual library an application links: vcl (the base, with the IDE's ToolsAPI), vclctrls, vclgrid, vcldb (the data-aware
-  controls, Vcl.DataWindow, Lumi), the text editor's and Lottie (source\vcl\*.fpk; tools\splitsc\layers.py lays them
-  out), built with the
-  library's profile (source\vcl\vcl.cfg) as build-studio builds the IDE's: the contained units in one compiler run,
-  then each package (separate runs rebuild a shared unit after another was compiled against it -
-  docs\compiler-backlog.md). }
+{ The visual library (ControlPackages), built with the library's profile (source\vcl\vcl.cfg) as build-studio builds
+  the IDE's: the contained units in one compiler run, then each package (separate runs rebuild a shared unit after
+  another was compiled against it - docs\compiler-backlog.md). }
 function BuildControls: Boolean;
-type
-  TEditorPackage = record
-    Name, Base: string;
-  end;
-const
-  EditorPackages: array[0..5] of TEditorPackage = ((Name: 'vcleditor'; Base: '158000000'),
-    (Name: 'vcleditorcode'; Base: '15A000000'), (Name: 'vcleditordiff'; Base: '15B000000'),
-    (Name: 'vcleditorsql'; Base: '15C000000'), (Name: 'vcleditormd'; Base: '15D000000'),
-    (Name: 'vcleditordb'; Base: '15E000000'));
 begin
-  var EditorUnits: TStringArray := nil;
-  for var Editor in EditorPackages do
-    EditorUnits := EditorUnits + PackageUnits(PlatformDir + 'source\vcl\' + Editor.Name + '.fpk');
   { line tables only, in a file of its own (as rtl.cfg for the RTL): the error window's file and line. Full DWARF
     does not link a package holding a threadvar (docs\compiler-backlog.md, FPC_THREADVAR_RELOCATE) }
   var Profile: TStringArray := ['@' + PlatformDir + 'source\net\net.cfg', '-gw3', '-goDWARFLINETABLESONLY', '-Xg'];
@@ -1781,13 +1799,9 @@ begin
   var Paths: TStringArray := [LibDir, PlatformDir + 'tools\common'] + SourceTree(PlatformDir + 'source\vcl') +
     [PlatformDir + 'source\system', PlatformDir + 'source\data', PlatformDir + 'source\net',
     PlatformDir + 'source\ToolsAPI'];
-  var Contained: TStringArray := PackageUnits(PlatformDir + 'source\vcl\vcl.fpk') +
-    PackageUnits(PlatformDir + 'source\vcl\vclctrls.fpk') + PackageUnits(PlatformDir + 'source\vcl\vclgrid.fpk') +
-    PackageUnits(PlatformDir + 'source\vcl\vcldb.fpk') + PackageUnits(PlatformDir + 'source\vcl\vcllottie.fpk') +
-    PackageUnits(PlatformDir + 'source\vcl\vclwebview.fpk') + PackageUnits(PlatformDir + 'source\vcl\vclterminal.fpk') +
-    PackageUnits(PlatformDir + 'source\vcl\vclmermaid.fpk') + PackageUnits(PlatformDir + 'source\vcl\vclscript.fpk') +
-    PackageUnits(PlatformDir + 'source\vcl\vclchart.fpk') +
-    PackageUnits(PlatformDir + 'source\vcl\vclx.fpk') + PackageUnits(PlatformDir + 'source\vcl\designide.fpk') + EditorUnits;
+  var Contained: TStringArray := nil;
+  for var Package in ControlPackages do
+    Contained := Contained + PackageUnits(PlatformDir + 'source\vcl\' + Package.Name + '.fpk');
   var Driver := LibDir + 'controls_all.pas';
   with TStringList.Create do
   try
@@ -1808,54 +1822,40 @@ begin
   end;
 
   Result := Compile(Driver, Profile, LibDir, LibDir, Paths, False);
-  if Result then
-    Result := Compile(PlatformDir + 'source\vcl\vcl.fpk', ['-WB120000000'] + Profile, LibDir, LibDir, Paths, False);
-  if Result then
-    Result := Compile(PlatformDir + 'source\vcl\vclctrls.fpk', ['-WB148000000'] + Profile, LibDir, LibDir, Paths,
-      False);
-  { the grid and the tree list, with what only they use (filters, change tracking, export ...) }
-  if Result then
-    Result := Compile(PlatformDir + 'source\vcl\vclgrid.fpk', ['-WB170000000'] + Profile, LibDir, LibDir, Paths, False);
-  { the data-aware controls (Delphi's vcldb) }
-  if Result then
-    Result := Compile(PlatformDir + 'source\vcl\vcldb.fpk', ['-WB130000000'] + Profile, LibDir, LibDir, Paths, False);
-  { the text editor by what it does (source\vcl\TextEditor\Core, Code, Diff, Sql, Markdown, Db): an application requires
-    what it uses }
-  for var Editor in EditorPackages do
+  for var Package in ControlPackages do
     if Result then
-      Result := Compile(PlatformDir + 'source\vcl\' + Editor.Name + '.fpk', ['-WB' + Editor.Base] + Profile, LibDir,
+      Result := Compile(PlatformDir + 'source\vcl\' + Package.Name + '.fpk', ['-WB' + Package.Base] + Profile, LibDir,
         LibDir, Paths, False);
-  { Lottie on its own (a native library of its own, lumithorvg.dll): only an application that uses it requires it }
+  DeleteFile(Driver);
+end;
+
+{ A package of the platform's own units (dbsql, net, dbrest, dataexport, dataexcel): its units in one run, through a
+  driver unit naming them all, then the package. Compiled one by one, a unit compiled again as a main file leaves the
+  ones built on it out of date (internal error 2026032615). }
+function BuildPackage(const AFpk, ABase: string; const AOptions, APaths: TStringArray): Boolean;
+begin
+  var Name := ChangeFileExt(ExtractFileName(AFpk), '');
+  var Driver := LibDir + Name + '_all.pas';
+  with TStringList.Create do
+  try
+    Add('unit ' + Name + '_all;');
+    Add('');
+    Add('interface');
+    Add('');
+    Add('uses');
+    Add('  ' + string.Join(','#13#10'  ', PackageUnits(AFpk)) + ';');
+    Add('');
+    Add('implementation');
+    Add('');
+    Add('end.');
+    WriteBOM := False;
+    SaveToFile(Driver, TEncoding.UTF8);
+  finally
+    Free;
+  end;
+  Result := Compile(Driver, AOptions, LibDir, LibDir, APaths, False);
   if Result then
-    Result := Compile(PlatformDir + 'source\vcl\vcllottie.fpk', ['-WB14C000000'] + Profile, LibDir, LibDir, Paths,
-      False);
-  { web pages on their own (Edge WebView2 through lumiwebview.dll): only an application that uses them requires it }
-  if Result then
-    Result := Compile(PlatformDir + 'source\vcl\vclwebview.fpk', ['-WB14E000000'] + Profile, LibDir, LibDir, Paths,
-      False);
-  { the terminal (lumishell.dll), Mermaid diagrams (lumimermaid.dll), JavaScript (lumiquickjs.dll): each on its own,
-    as each has a native library of its own - only an application that uses one requires it }
-  if Result then
-    Result := Compile(PlatformDir + 'source\vcl\vclterminal.fpk', ['-WB154000000'] + Profile, LibDir, LibDir, Paths,
-      False);
-  if Result then
-    Result := Compile(PlatformDir + 'source\vcl\vclmermaid.fpk', ['-WB155000000'] + Profile, LibDir, LibDir, Paths,
-      False);
-  if Result then
-    Result := Compile(PlatformDir + 'source\vcl\vclscript.fpk', ['-WB156000000'] + Profile, LibDir, LibDir, Paths,
-      False);
-  { the chart (no native library), and its JavaScript series on vclscript: only an application that draws charts
-    requires them }
-  if Result then
-    Result := Compile(PlatformDir + 'source\vcl\vclchart.fpk', ['-WB160000000'] + Profile, LibDir, LibDir, Paths,
-      False);
-  { the rest of the components (docking, the inspector, viewers, dialogs ...): the IDE's and an application's }
-  if Result then
-    Result := Compile(PlatformDir + 'source\vcl\vclx.fpk', ['-WB150000000'] + Profile, LibDir, LibDir, Paths, False);
-  { the form designer (Delphi's designide): a design host's - the IDE, lumidesign - and every design package's }
-  if Result then
-    Result := Compile(PlatformDir + 'source\vcl\designide.fpk', ['-WB178000000'] + Profile, LibDir, LibDir, Paths,
-      False);
+    Result := Compile(AFpk, ['-WB' + ABase, '-Xg'] + AOptions, LibDir, LibDir, APaths, False);
   DeleteFile(Driver);
 end;
 
@@ -1886,7 +1886,7 @@ begin
   { and the RTL's units: a unit no longer built must not stay to be found }
   ClearDir(LibDir + 'rtl\');
   ClearDir(RedistDir);
-  Say('  lib: rtlwin, rtl, rtlwinx, dbrtl, dbsql, compress, ripgrep, net, dbrest, vcl, vclctrls, vclgrid, vcldb, vcleditor*, vcllottie, vclwebview, vclterminal, vclmermaid, vclscript, vclchart, vclx, designide, testing -> ' + LibDir);
+  Say('  lib: rtlwin, rtl, rtlwinx, dbrtl, dbsql, dataexport, dataexcel, compress, ripgrep, script, net, nettls, nethttp, netserver, netapiclient, dbrest, vcl, vclctrls, vclgrid, vcldb, vcleditor*, vcllottie, vclwebview, vclterminal, vclmermaid, vclscript, vclchart, vclx, designide, testing -> ' + LibDir);
   { first the RTL's units (source\rtl) with the Windows API bindings (source\rtl\win32) they call through winrtl }
   Result := BuildRtl;
   if not Result then
@@ -1947,33 +1947,15 @@ begin
   if Result then
     Result := Compile(RtlDir + '\dbrtl.fpk', ['-WB118000000', '-Xg'], LibDir, LibDir, [LibDir, RtlDir, RtlDir + '\data'],
       False);
-  { the database components (source\data's Data.Sql.*, SC's): their units in one run (a driver unit naming them all),
-    then the package - a unit compiled again as a main file would leave the ones built on it out of date }
+  { the database components (source\data's Data.Sql.*, SC's) }
   if Result then
-  begin
-    var SqlDriver := LibDir + 'dbsql_all.pas';
-    with TStringList.Create do
-    try
-      Add('unit dbsql_all;');
-      Add('');
-      Add('interface');
-      Add('');
-      Add('uses');
-      Add('  ' + string.Join(','#13#10'  ', PackageUnits(DataDir + '\dbsql.fpk')) + ';');
-      Add('');
-      Add('implementation');
-      Add('');
-      Add('end.');
-      WriteBOM := False;
-      SaveToFile(SqlDriver, TEncoding.UTF8);
-    finally
-      Free;
-    end;
-    Result := Compile(SqlDriver, ['@' + NetDir + '\net.cfg'], LibDir, LibDir, [LibDir, DataDir], False);
-    if Result then
-      Result := Compile(DataDir + '\dbsql.fpk', ['-WB13C000000', '-Xg', '@' + NetDir + '\net.cfg'], LibDir, LibDir,
-        [LibDir, DataDir], False);
-  end;
+    Result := BuildPackage(DataDir + '\dbsql.fpk', '13C000000', ['@' + NetDir + '\net.cfg'], [LibDir, DataDir]);
+  { exporting rows (Data.Export.*) and the xlsx engine: over rtl alone - the grids require it }
+  if Result then
+    Result := BuildPackage(DataDir + '\dataexport.fpk', '11A000000', ['@' + NetDir + '\net.cfg'], [LibDir, DataDir]);
+  { Excel and a database (Data.Excel.*, SC's): over dbsql and dataexport }
+  if Result then
+    Result := BuildPackage(DataDir + '\dataexcel.fpk', '140000000', ['@' + NetDir + '\net.cfg'], [LibDir, DataDir]);
   { compression and archives (System.Compress over lumicompress.dll): its unit, then its package }
   if Result then
     Result := Compile(PlatformDir + 'source\system\System.Compress.pas', [], LibDir, LibDir,
@@ -1988,62 +1970,18 @@ begin
   if Result then
     Result := Compile(RtlDir + '\ripgrep.fpk', ['-WB11F000000', '-Xg'], LibDir, LibDir,
       [LibDir, PlatformDir + 'source\system', RtlDir], False);
-  { the network (source\net: sockets, TLS, HTTP, WebSocket - SC's), out of the rtl and over compress: its units in
-    one run (a driver unit naming them all, as dbsql's: compiled one by one, a unit compiled again as a main file
-    leaves the ones built on it out of date - internal error 2026032615), then the package }
+  { JavaScript without the screen (System.Script.QuickJS.* over lumiquickjs.dll): vclscript is over it }
   if Result then
-  begin
-    var NetDriver := LibDir + 'net_all.pas';
-    with TStringList.Create do
-    try
-      Add('unit net_all;');
-      Add('');
-      Add('interface');
-      Add('');
-      Add('uses');
-      Add('  ' + string.Join(','#13#10'  ', PackageUnits(NetDir + '\net.fpk')) + ';');
-      Add('');
-      Add('implementation');
-      Add('');
-      Add('end.');
-      WriteBOM := False;
-      SaveToFile(NetDriver, TEncoding.UTF8);
-    finally
-      Free;
-    end;
-    Result := Compile(NetDriver, ['@' + NetDir + '\net.cfg'], LibDir, LibDir,
-      [LibDir, NetDir, PlatformDir + 'source\system', RtlDir], False);
+    Result := BuildPackage(RtlDir + '\script.fpk', '144000000', [], [LibDir, PlatformDir + 'source\system', RtlDir]);
+  { the network (source\net, SC's), out of the rtl, by what it does: the sockets; TLS (OpenSSL); the clients
+    (TCP, HTTP, WebSocket) over compress; the servers; the API client tool's engine }
+  for var NetPackage in NetPackages do
     if Result then
-      Result := Compile(NetDir + '\net.fpk', ['-WB11C000000', '-Xg', '@' + NetDir + '\net.cfg'], LibDir, LibDir,
-        [LibDir, NetDir, PlatformDir + 'source\system', RtlDir], False);
-  end;
-  { the REST data components (source\data's Data.Rest.*): over net and dbrtl, their units in one run as dbsql's, then the
-    package }
+      Result := BuildPackage(NetDir + '\' + NetPackage.Name + '.fpk', NetPackage.Base, ['@' + NetDir + '\net.cfg'],
+        [LibDir, NetDir, PlatformDir + 'source\system', RtlDir]);
+  { the REST data components (source\data's Data.Rest.*): over net and dbrtl }
   if Result then
-  begin
-    var RestDriver := LibDir + 'dbrest_all.pas';
-    with TStringList.Create do
-    try
-      Add('unit dbrest_all;');
-      Add('');
-      Add('interface');
-      Add('');
-      Add('uses');
-      Add('  ' + string.Join(','#13#10'  ', PackageUnits(DataDir + '\dbrest.fpk')) + ';');
-      Add('');
-      Add('implementation');
-      Add('');
-      Add('end.');
-      WriteBOM := False;
-      SaveToFile(RestDriver, TEncoding.UTF8);
-    finally
-      Free;
-    end;
-    Result := Compile(RestDriver, ['@' + NetDir + '\net.cfg'], LibDir, LibDir, [LibDir, DataDir, NetDir], False);
-    if Result then
-      Result := Compile(DataDir + '\dbrest.fpk', ['-WB11D000000', '-Xg', '@' + NetDir + '\net.cfg'], LibDir, LibDir,
-        [LibDir, DataDir, NetDir], False);
-  end;
+    Result := BuildPackage(DataDir + '\dbrest.fpk', '11D000000', ['@' + NetDir + '\net.cfg'], [LibDir, DataDir, NetDir]);
   { the visual library: ui (the base), data, controls }
   if Result then
     Result := BuildControls;
@@ -2089,7 +2027,7 @@ begin
   try
     IndexDir(PlatformDir + 'source\ToolsAPI', '', Index);
     IndexDir(PlatformDir + 'source\rtl\win32', '', Index);
-    { the units of the packages an application links: vcl, data and vclctrls (Lumi with them), the rtl's Net.*
+    { the units of the packages an application links: the visual library's (but the designer's), data, the rtl's Net.*
       (source\vcl, data, net and system hold the IDE's units too: by package, not by folder) }
     var ScDirs := SourceTree(PlatformDir + 'source\vcl') + [PlatformDir + 'source\data', PlatformDir + 'source\net',
       PlatformDir + 'source\system'];
@@ -2098,17 +2036,17 @@ begin
       if FileExists(PlatformDir + 'source\net\' + RtlUnit + '.pas') or
         FileExists(PlatformDir + 'source\system\' + RtlUnit + '.pas') then
         NetUnits := NetUnits + [RtlUnit];
-    for var ScUnit in PackageUnits(PlatformDir + 'source\vcl\vcl.fpk') + PackageUnits(PlatformDir + 'source\vcl\vcldb.fpk') +
-      PackageUnits(PlatformDir + 'source\vcl\vclgrid.fpk') +
-      PackageUnits(PlatformDir + 'source\vcl\vclctrls.fpk') + PackageUnits(PlatformDir + 'source\vcl\vcllottie.fpk') +
-      PackageUnits(PlatformDir + 'source\vcl\vclwebview.fpk') + PackageUnits(PlatformDir + 'source\vcl\vclterminal.fpk') +
-      PackageUnits(PlatformDir + 'source\vcl\vclmermaid.fpk') + PackageUnits(PlatformDir + 'source\vcl\vclscript.fpk') +
-      PackageUnits(PlatformDir + 'source\vcl\vclchart.fpk') +
-      PackageUnits(PlatformDir + 'source\vcl\vcleditor.fpk') + PackageUnits(PlatformDir + 'source\vcl\vcleditorcode.fpk') +
-      PackageUnits(PlatformDir + 'source\vcl\vcleditordiff.fpk') + PackageUnits(PlatformDir + 'source\vcl\vcleditorsql.fpk') +
-      PackageUnits(PlatformDir + 'source\vcl\vcleditormd.fpk') + PackageUnits(PlatformDir + 'source\vcl\vcleditordb.fpk') +
+    var ControlUnits: TStringArray := nil;
+    for var Package in ControlPackages do
+      if Package.Name <> 'designide' then
+        ControlUnits := ControlUnits + PackageUnits(PlatformDir + 'source\vcl\' + Package.Name + '.fpk');
+    for var ScUnit in ControlUnits +
       PackageUnits(PlatformDir + 'source\data\dbsql.fpk') + PackageUnits(PlatformDir + 'source\data\dbrest.fpk') +
-      PackageUnits(PlatformDir + 'source\rtl\compress.fpk') + PackageUnits(PlatformDir + 'source\rtl\ripgrep.fpk') + NetUnits do
+      PackageUnits(PlatformDir + 'source\data\dataexport.fpk') + PackageUnits(PlatformDir + 'source\data\dataexcel.fpk') +
+      PackageUnits(PlatformDir + 'source\net\net.fpk') + PackageUnits(PlatformDir + 'source\net\nettls.fpk') +
+      PackageUnits(PlatformDir + 'source\net\nethttp.fpk') + PackageUnits(PlatformDir + 'source\net\netserver.fpk') +
+      PackageUnits(PlatformDir + 'source\rtl\compress.fpk') + PackageUnits(PlatformDir + 'source\rtl\ripgrep.fpk') +
+      PackageUnits(PlatformDir + 'source\rtl\script.fpk') + NetUnits do
       for var ScDir in ScDirs do
         if FileExists(ScDir + '\' + ScUnit + '.pas') then
         begin

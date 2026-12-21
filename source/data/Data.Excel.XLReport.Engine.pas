@@ -127,7 +127,8 @@ uses
   System.NetEncoding,
   Winapi.Windows,
   Data.Excel.Xlsx.Xml,
-  Data.Excel.Xlsx.Book;
+  Data.Excel.Xlsx.Book,
+  System.Lang;
 {$ENDREGION}
 
 const
@@ -5136,5 +5137,19 @@ begin
 end;
 
 {$ENDREGION}
+
+var
+  EngineResStrings: array[0..4] of TResStringItem;
+
+initialization
+  EngineResStrings[0].Res := @SXLRTemplateOpen; EngineResStrings[0].Name := 'SXLRTemplateOpen';
+  EngineResStrings[1].Res := @SXLRBandUnclosed; EngineResStrings[1].Name := 'SXLRBandUnclosed';
+  EngineResStrings[2].Res := @SXLRBandMismatch; EngineResStrings[2].Name := 'SXLRBandMismatch';
+  EngineResStrings[3].Res := @SXLRTooManyRows; EngineResStrings[3].Name := 'SXLRTooManyRows';
+  EngineResStrings[4].Res := @SXLRSaveFailed; EngineResStrings[4].Name := 'SXLRSaveFailed';
+  SCRegisterResStrings('Data.Excel.XLReport.Engine', EngineResStrings);
+
+finalization
+  SCUnregisterResStrings(EngineResStrings);
 
 end.

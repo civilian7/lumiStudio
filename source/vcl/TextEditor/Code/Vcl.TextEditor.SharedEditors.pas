@@ -575,4 +575,17 @@ end;
 
 {$ENDREGION}
 
+var
+  SharedEditorsResStrings: array[0..3] of TResStringItem;
+
+initialization
+  SharedEditorsResStrings[0].Res := @STextEditorSharedNoView; SharedEditorsResStrings[0].Name := 'STextEditorSharedNoView';
+  SharedEditorsResStrings[1].Res := @STextEditorSharedNoPrimary; SharedEditorsResStrings[1].Name := 'STextEditorSharedNoPrimary';
+  SharedEditorsResStrings[2].Res := @STextEditorSharedPrimaryAsView; SharedEditorsResStrings[2].Name := 'STextEditorSharedPrimaryAsView';
+  SharedEditorsResStrings[3].Res := @STextEditorSharedViewAsPrimary; SharedEditorsResStrings[3].Name := 'STextEditorSharedViewAsPrimary';
+  SCRegisterResStrings('Vcl.TextEditor.SharedEditors', SharedEditorsResStrings);
+
+finalization
+  SCUnregisterResStrings(SharedEditorsResStrings);
+
 end.

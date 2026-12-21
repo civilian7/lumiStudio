@@ -19,7 +19,7 @@ uses
   Vcl.Forms,
   Vcl.Labels,
   Vcl.Panel,
-  SCPivotTypes;
+  System.Pivot.Types;
 {$ENDREGION}
 
 type

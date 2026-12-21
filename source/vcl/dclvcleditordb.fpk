@@ -10,6 +10,7 @@ package dclvcleditordb;
 requires
   rtlwin,
   rtl,
+  dbrtl,
   vcl,
   vcldb,
   vcleditor,

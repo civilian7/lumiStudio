@@ -3593,6 +3593,7 @@ GetSystemMetrics	api/winuser/nf-winuser-getsystemmetrics
 GetSystemMetricsForDpi	api/winuser/nf-winuser-getsystemmetricsfordpi
 GetSystemPaletteEntries	api/wingdi/nf-wingdi-getsystempaletteentries
 GetSystemPaletteUse	api/wingdi/nf-wingdi-getsystempaletteuse
+GetSystemPowerStatus	api/winbase/nf-winbase-getsystempowerstatus
 GetSystemPreferredUILanguages	api/winnls/nf-winnls-getsystempreferreduilanguages
 GetSystemTime	api/sysinfoapi/nf-sysinfoapi-getsystemtime
 GetSystemTimeAdjustment	api/sysinfoapi/nf-sysinfoapi-getsystemtimeadjustment
@@ -3741,6 +3742,8 @@ GetUserDefaultLangID	api/winnls/nf-winnls-getuserdefaultlangid
 GetUserDefaultLocaleName	api/winnls/nf-winnls-getuserdefaultlocalename
 GetUserDefaultUILanguage	api/winnls/nf-winnls-getuserdefaultuilanguage
 GetUserGeoID	api/winnls/nf-winnls-getusergeoid
+GetUserName	api/winbase/nf-winbase-getusernamew
+GetUserNameW	api/winbase/nf-winbase-getusernamew
 GetUserObjectSecurity	api/winuser/nf-winuser-getuserobjectsecurity
 GetUserPreferredUILanguages	api/winnls/nf-winnls-getuserpreferreduilanguages
 GetUserProfileDirectory	api/userenv/nf-userenv-getuserprofiledirectoryw
@@ -8550,6 +8553,7 @@ SYSTEM_INFO	api/sysinfoapi/ns-sysinfoapi-system_info
 SYSTEM_LOGICAL_PROCESSOR_INFORMATION	api/winnt/ns-winnt-system_logical_processor_information
 SYSTEM_LOGICAL_PROCESSOR_INFORMATION_EX	api/winnt/ns-winnt-system_logical_processor_information_ex
 SYSTEM_MANDATORY_LABEL_ACE	api/winnt/ns-winnt-system_mandatory_label_ace
+SYSTEM_POWER_STATUS	api/winbase/ns-winbase-system_power_status
 SYSTEM_RESOURCE_ATTRIBUTE_ACE	api/winnt/ns-winnt-system_resource_attribute_ace
 SYSTEM_SCOPED_POLICY_ID_ACE	api/winnt/ns-winnt-system_scoped_policy_id_ace
 SafeArrayAccessData	api/oleauto/nf-oleauto-safearrayaccessdata

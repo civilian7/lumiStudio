@@ -1151,4 +1151,17 @@ end;
 
 {$ENDREGION}
 
+var
+  AnimEngineResStrings: array[0..3] of TResStringItem;
+
+initialization
+  AnimEngineResStrings[0].Res := @SAnimEngineMainThreadOnlyAssert; AnimEngineResStrings[0].Name := 'SAnimEngineMainThreadOnlyAssert';
+  AnimEngineResStrings[1].Res := @SAnimEngineFinishException; AnimEngineResStrings[1].Name := 'SAnimEngineFinishException';
+  AnimEngineResStrings[2].Res := @SAnimEngineStepException; AnimEngineResStrings[2].Name := 'SAnimEngineStepException';
+  AnimEngineResStrings[3].Res := @SAnimEngineInvalidateHookMissing; AnimEngineResStrings[3].Name := 'SAnimEngineInvalidateHookMissing';
+  SCRegisterResStrings('Vcl.AnimEngine', AnimEngineResStrings);
+
+finalization
+  SCUnregisterResStrings(AnimEngineResStrings);
+
 end.

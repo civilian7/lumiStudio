@@ -1231,10 +1231,18 @@ begin
 end;
 {$ENDREGION}
 
+var
+  ModuleManagerResStrings: array[0..2] of TResStringItem;
+
 initialization
+  ModuleManagerResStrings[0].Res := @SModulePackageNotFound; ModuleManagerResStrings[0].Name := 'SModulePackageNotFound';
+  ModuleManagerResStrings[1].Res := @SFormClassNotFound; ModuleManagerResStrings[1].Name := 'SFormClassNotFound';
+  ModuleManagerResStrings[2].Res := @SScreenIdNotRegistered; ModuleManagerResStrings[2].Name := 'SScreenIdNotRegistered';
+  SCRegisterResStrings('Vcl.ModuleManager', ModuleManagerResStrings);
   GFreeOnClose := TFreeOnClose.Create;
 
 finalization
   FreeAndNil(GFreeOnClose);
+  SCUnregisterResStrings(ModuleManagerResStrings);
 
 end.

@@ -3716,12 +3716,21 @@ begin
   Result := TFramelessForm(AForm).FResizeBorder;
 end;
 
+var
+  FormsResStrings: array[0..3] of TResStringItem;
+
 initialization
+  FormsResStrings[0].Res := @SFormAccMoreItemsFormat; FormsResStrings[0].Name := 'SFormAccMoreItemsFormat';
+  FormsResStrings[1].Res := @SFormAccValueNo; FormsResStrings[1].Name := 'SFormAccValueNo';
+  FormsResStrings[2].Res := @SFormAccValueEmpty; FormsResStrings[2].Name := 'SFormAccValueEmpty';
+  FormsResStrings[3].Res := @SFormCaptionButtonsUnsupportedFormat; FormsResStrings[3].Name := 'SFormCaptionButtonsUnsupportedFormat';
+  SCRegisterResStrings('Vcl.Forms', FormsResStrings);
   { 주의: Vcl.Controls 는 Vcl.Forms 을 알 수 없다(반대 방향 의존). 프레임리스 폼 쪽에서 자기 밴드 폭을
     등록해 준다 — SCUIASetPlainTextFunc 와 같은 방식이다. }
   SCSetFramelessBandFunc(FramelessResizeBand);
 
 finalization
   SCSetFramelessBandFunc(nil);
+  SCUnregisterResStrings(FormsResStrings);
 
 end.

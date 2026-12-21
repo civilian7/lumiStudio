@@ -5292,7 +5292,7 @@ end;
 
 {$REGION 'resource strings'}
 
-{ in vclwebview, a package of its own: it registers its strings itself (Vcl.Consts.Controls.Widgets is vclx's) }
+{ its strings, registered here as every unit does }
 var
   GResStrings: array[0..13] of TResStringItem;
 

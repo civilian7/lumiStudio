@@ -12,9 +12,7 @@ package vcl;
 requires
   rtlwin,
   rtl,
-  rtlwinx,
-  dbrtl,
-  net;
+  rtlwinx;
 
 contains
   Ide.ToolsApi,
@@ -34,9 +32,7 @@ contains
   Vcl.Canvas,
   Vcl.Clipbrd,
   Vcl.Color,
-  Vcl.CommandLine,
   Vcl.Commands,
-  Vcl.CommandServer,
   Vcl.Container,
   Vcl.Controls,
   Vcl.ControlEvents,

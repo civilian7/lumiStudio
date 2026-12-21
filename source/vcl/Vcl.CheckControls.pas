@@ -83,6 +83,9 @@ type
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
     procedure ThemeChanged; override;
   public
+    /// <summary>OnClick without changing the state, as Delphi's check box and radio button do (a press, which
+    /// toggles, is the mouse's and the keyboard's).</summary>
+    procedure Click; override;
     /// <summary>글자 기준선(위에서 px) — 플랫폼 디자이너가 글자 줄을 맞출 때 쓴다. 캡션은 세로 가운데 한 줄이다.</summary>
     function TextBaseline: Single; override;
     constructor Create(AOwner: TComponent); override;
@@ -228,6 +231,9 @@ type
     function  WantKeyDlgCode: Word; override;
     procedure ThemeChanged; override;
   public
+    /// <summary>OnClick without changing the state, as Delphi's check box and radio button do (a press, which
+    /// toggles, is the mouse's and the keyboard's).</summary>
+    procedure Click; override;
     /// <summary>글자 기준선(위에서 px) — 플랫폼 디자이너가 글자 줄을 맞출 때 쓴다. 캡션은 세로 가운데 한 줄이다.</summary>
     function TextBaseline: Single; override;
     constructor Create(AOwner: TComponent); override;
@@ -922,6 +928,12 @@ begin
   Result := AError = '';
 end;
 
+procedure TCustomCheckBox.Click;
+begin
+  if Enabled then
+    SCDispatchClick(Self, OnClick);
+end;
+
 procedure TCustomCheckBox.DoClick;
 begin
   ToggleState;
@@ -1319,6 +1331,12 @@ begin
         MulDiv(FFocusBorder.Width, FCurrentPPI, 96), LFbR, FCurrentPPI, True, 0.85);
     end;
   end;
+end;
+
+procedure TRadioButton.Click;
+begin
+  if Enabled then
+    SCDispatchClick(Self, OnClick);
 end;
 
 procedure TRadioButton.DoClick;

@@ -3102,12 +3102,19 @@ begin
 end;
 {$ENDREGION}
 
+var
+  StatusBarResStrings: array[0..1] of TResStringItem;
+
 initialization
+  StatusBarResStrings[0].Res := @SStatusBarZoomResetToFormat; StatusBarResStrings[0].Name := 'SStatusBarZoomResetToFormat';
+  StatusBarResStrings[1].Res := @SStatusBarZoomResetTo100; StatusBarResStrings[1].Name := 'SStatusBarZoomResetTo100';
+  SCRegisterResStrings('Vcl.StatusBar', StatusBarResStrings);
   { 폼 파일에서 클래스 이름으로 찾도록(GetClass) 등록한다 - Vcl.Labels 의 주석 참고. }
   RegisterClasses([TStatusBar]);
 
 finalization
   FreeAndNil(GHintBars);
   FreeAndNil(GHintRouter);
+  SCUnregisterResStrings(StatusBarResStrings);
 
 end.

@@ -8879,7 +8879,12 @@ begin
 end;
 {$ENDREGION}
 
+var
+  BarResStrings: array[0..0] of TResStringItem;
+
 initialization
+  BarResStrings[0].Res := @SBarCommandNotFoundMenuItemSkippedFormat; BarResStrings[0].Name := 'SBarCommandNotFoundMenuItemSkippedFormat';
+  SCRegisterResStrings('Vcl.Bar', BarResStrings);
   { 폼 파일에서 클래스 이름으로 찾도록(GetClass) 등록한다 - Vcl.Labels 의 주석 참고. }
   RegisterClasses([TToolBar, TMenuBar, TPopupMenu]);
 
@@ -8894,5 +8899,6 @@ finalization
   FreeAndNil(GMenuKeyPopups);
   FreeAndNil(GIdleBars);
   FreeAndNil(GIdleHook);
+  SCUnregisterResStrings(BarResStrings);
 
 end.

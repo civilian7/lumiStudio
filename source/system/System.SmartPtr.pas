@@ -12,7 +12,7 @@ interface
 {$REGION 'uses'}
 uses
   System.SysUtils,
-  Winapi.Windows;
+  System.Classes;
 {$ENDREGION}
 
 type
@@ -315,26 +315,26 @@ function TLazy<T>.GetValue: T;
 begin
   while True do
   begin
-    if InterlockedCompareExchange(FState, 1, 0) = 0 then
+    if AtomicCmpExchange(FState, 1, 0) = 0 then
     begin
-      // 승자: factory 1회 실행 후 완료 표시(InterlockedExchange 가 store 가시성 보장)
+      // 승자: factory 1회 실행 후 완료 표시(AtomicExchange 가 store 가시성 보장)
       try
         FValue := FFactory();
       except
         // 팩토리 예외: 상태를 0 으로 되돌려 이후/대기 스레드가 재시도할 수 있게 하고 재발생.
         // (0 으로 두지 않으면 FState=1 로 고정돼 모든 호출이 영구 스핀한다)
-        InterlockedExchange(FState, 0);
+        AtomicExchange(FState, 0);
         raise;
       end;
 
       FFactory := nil;                 // 팩토리 클로저+캡처 변수 해제(초기화 후 불요; 패자는 FValue 만 읽음)
-      InterlockedExchange(FState, 2);
+      AtomicExchange(FState, 2);
       Break;
     end
     else
     begin
       // 패자: 완료(2) 대기. 승자가 실패해 0 으로 되돌리면 재경쟁한다.
-      var LState := InterlockedCompareExchange(FState, 2, 2);
+      var LState := AtomicCmpExchange(FState, 2, 2);
       if LState = 2 then
       begin
         Break;
@@ -345,17 +345,17 @@ begin
         Continue;   // 승자 실패 → 다시 승자 경쟁 시도
       end;
 
-      SwitchToThread;
+      TThread.Yield;
     end;
   end;
 
-  // Win64: LOCK CMPXCHG 는 전체 메모리 펜스 → FValue 읽기 전 순서 보장
+  // AtomicCmpExchange 는 전체 메모리 펜스 → FValue 읽기 전 순서 보장
   Result := FValue;
 end;
 
 function TLazy<T>.HasValue: Boolean;
 begin
-  Result := InterlockedCompareExchange(FState, 2, 2) = 2;
+  Result := AtomicCmpExchange(FState, 2, 2) = 2;
 end;
 {$ENDREGION}
 

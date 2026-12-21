@@ -262,7 +262,8 @@ uses
   System.SysUtils,
   System.DateUtils,
   System.Math,
-  Vcl.Themes;
+  Vcl.Themes,
+  Vcl.Style;
 {$ENDREGION}
 
 const

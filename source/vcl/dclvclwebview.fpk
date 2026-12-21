@@ -10,6 +10,7 @@ package dclvclwebview;
 requires
   rtlwin,
   rtl,
+  rtlwinx,
   vcl,
   vclctrls,
   vclwebview,

@@ -99,6 +99,9 @@ function XmlDecodeOoxml(const AText: string): string;
 
 implementation
 
+uses
+  System.Lang;
+
 function IsSpace(AByte: Byte): Boolean; inline;
 begin
   Result := (AByte = $20) or (AByte = $09) or (AByte = $0A) or (AByte = $0D);
@@ -786,5 +789,15 @@ begin
 
   Fail('end of element');
 end;
+
+var
+  XmlResStrings: array[0..0] of TResStringItem;
+
+initialization
+  XmlResStrings[0].Res := @SXmlBroken; XmlResStrings[0].Name := 'SXmlBroken';
+  SCRegisterResStrings('Data.Excel.Xlsx.Xml', XmlResStrings);
+
+finalization
+  SCUnregisterResStrings(XmlResStrings);
 
 end.

@@ -2447,4 +2447,20 @@ begin
   Result := akDecoration;
 end;
 
+var
+  ImageBoxResStrings: array[0..6] of TResStringItem;
+
+initialization
+  ImageBoxResStrings[0].Res := @SImageBoxReencodeFailedFormat; ImageBoxResStrings[0].Name := 'SImageBoxReencodeFailedFormat';
+  ImageBoxResStrings[1].Res := @SImageBoxFilter; ImageBoxResStrings[1].Name := 'SImageBoxFilter';
+  ImageBoxResStrings[2].Res := @SImageBoxUrlLoadHttpFailedFormat; ImageBoxResStrings[2].Name := 'SImageBoxUrlLoadHttpFailedFormat';
+  ImageBoxResStrings[3].Res := @SImageBoxUrlLoadEmptyBodyFormat; ImageBoxResStrings[3].Name := 'SImageBoxUrlLoadEmptyBodyFormat';
+  ImageBoxResStrings[4].Res := @SImageBoxUrlLoadFailedFormat; ImageBoxResStrings[4].Name := 'SImageBoxUrlLoadFailedFormat';
+  ImageBoxResStrings[5].Res := @SImageBoxClipboardCopyFailedFormat; ImageBoxResStrings[5].Name := 'SImageBoxClipboardCopyFailedFormat';
+  ImageBoxResStrings[6].Res := @SImageBoxClipboardPasteFailedFormat; ImageBoxResStrings[6].Name := 'SImageBoxClipboardPasteFailedFormat';
+  SCRegisterResStrings('Vcl.ImageBox', ImageBoxResStrings);
+
+finalization
+  SCUnregisterResStrings(ImageBoxResStrings);
+
 end.

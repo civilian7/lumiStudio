@@ -8,7 +8,9 @@ package vcldb;
 requires
   rtlwin,
   rtl,
+  rtlwinx,
   dbrtl,
+  nethttp,
   vcl,
   vclctrls,
   vclgrid;
@@ -29,9 +31,7 @@ contains
   Vcl.DbNavigator,
   Vcl.DbValueCtrls,
   Vcl.MemTable,
-  Data.Excel.XLReport.Types,
-  Data.Excel.XLReport.Engine,
-  Data.Excel.XLReport,
-  Vcl.GridDataBinder;
+  Vcl.GridDataBinder,
+  Vcl.DbMoreCtrls;
 
 end.

@@ -494,4 +494,33 @@ end;
 
 {$ENDREGION}
 
+var
+  FindDialogResStrings: array[0..19] of TResStringItem;
+
+initialization
+  FindDialogResStrings[0].Res := @STextEditorFindDialogCaption; FindDialogResStrings[0].Name := 'STextEditorFindDialogCaption';
+  FindDialogResStrings[1].Res := @STextEditorFindDialogTabFind; FindDialogResStrings[1].Name := 'STextEditorFindDialogTabFind';
+  FindDialogResStrings[2].Res := @STextEditorFindDialogLabelCaption; FindDialogResStrings[2].Name := 'STextEditorFindDialogLabelCaption';
+  FindDialogResStrings[3].Res := @STextEditorFindDialogEditFindTextHint; FindDialogResStrings[3].Name := 'STextEditorFindDialogEditFindTextHint';
+  FindDialogResStrings[4].Res := @STextEditorFindDialogLblReplaceCaption; FindDialogResStrings[4].Name := 'STextEditorFindDialogLblReplaceCaption';
+  FindDialogResStrings[5].Res := @STextEditorFindDialogChkCaseCaption; FindDialogResStrings[5].Name := 'STextEditorFindDialogChkCaseCaption';
+  FindDialogResStrings[6].Res := @STextEditorFindDialogChkWholeWordsCaption; FindDialogResStrings[6].Name := 'STextEditorFindDialogChkWholeWordsCaption';
+  FindDialogResStrings[7].Res := @STextEditorFindDialogChkWrapCaption; FindDialogResStrings[7].Name := 'STextEditorFindDialogChkWrapCaption';
+  FindDialogResStrings[8].Res := @STextEditorFindDialogChkSelectionCaption; FindDialogResStrings[8].Name := 'STextEditorFindDialogChkSelectionCaption';
+  FindDialogResStrings[9].Res := @STextEditorFindDialogLabel2Caption; FindDialogResStrings[9].Name := 'STextEditorFindDialogLabel2Caption';
+  FindDialogResStrings[10].Res := @STextEditorFindDialogModePlainText; FindDialogResStrings[10].Name := 'STextEditorFindDialogModePlainText';
+  FindDialogResStrings[11].Res := @STextEditorFindDialogModeUnescape; FindDialogResStrings[11].Name := 'STextEditorFindDialogModeUnescape';
+  FindDialogResStrings[12].Res := @STextEditorFindDialogModeRegex; FindDialogResStrings[12].Name := 'STextEditorFindDialogModeRegex';
+  FindDialogResStrings[13].Res := @STextEditorFindDialogModeWildcard; FindDialogResStrings[13].Name := 'STextEditorFindDialogModeWildcard';
+  FindDialogResStrings[14].Res := @STextEditorFindDialogBtnNext; FindDialogResStrings[14].Name := 'STextEditorFindDialogBtnNext';
+  FindDialogResStrings[15].Res := @STextEditorFindDialogBtnPrevious; FindDialogResStrings[15].Name := 'STextEditorFindDialogBtnPrevious';
+  FindDialogResStrings[16].Res := @STextEditorFindDialogBtnCount; FindDialogResStrings[16].Name := 'STextEditorFindDialogBtnCount';
+  FindDialogResStrings[17].Res := @STextEditorFindDialogBtnReplace; FindDialogResStrings[17].Name := 'STextEditorFindDialogBtnReplace';
+  FindDialogResStrings[18].Res := @STextEditorFindDialogBtnReplaceAll; FindDialogResStrings[18].Name := 'STextEditorFindDialogBtnReplaceAll';
+  FindDialogResStrings[19].Res := @STextEditorFindDialogMatchCountFormat; FindDialogResStrings[19].Name := 'STextEditorFindDialogMatchCountFormat';
+  SCRegisterResStrings('Vcl.TextEditor.FindDialog', FindDialogResStrings);
+
+finalization
+  SCUnregisterResStrings(FindDialogResStrings);
+
 end.

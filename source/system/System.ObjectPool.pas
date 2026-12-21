@@ -11,8 +11,7 @@ interface
 
 {$REGION 'uses'}
 uses
-  System.SysUtils,
-  Winapi.Windows;
+  System.SysUtils;
 {$ENDREGION}
 
 resourcestring
@@ -176,13 +175,13 @@ begin
   FReset := AReset;
   FOnDestroy := AOnDestroy;
   FMaxSize := AMaxSize;
-  InitializeCriticalSection(FLock);
+  InitCriticalSection(FLock);
 end;
 
 destructor TObjectPool<T>.Destroy;
 begin
   Clear;
-  DeleteCriticalSection(FLock);
+  DoneCriticalSection(FLock);
 
   inherited;
 end;

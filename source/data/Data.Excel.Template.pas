@@ -371,4 +371,14 @@ end;
 
 {$ENDREGION}
 
+var
+  TemplateResStrings: array[0..0] of TResStringItem;
+
+initialization
+  TemplateResStrings[0].Res := @SExcelTemplateFileNotFound; TemplateResStrings[0].Name := 'SExcelTemplateFileNotFound';
+  SCRegisterResStrings('Data.Excel.Template', TemplateResStrings);
+
+finalization
+  SCUnregisterResStrings(TemplateResStrings);
+
 end.

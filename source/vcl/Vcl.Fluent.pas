@@ -341,7 +341,9 @@ end;
 
 function TFluent<T>.Add<C>(const AName: string): TFluent<C>;
 begin
-  Result := TUI.Add<C>(TFluentCore.AsParent(FControl), AName);
+  { what TUI.Add<C> does, written out: called from here, a generic method of a generic record, the compiler read its
+    TWinControl argument as TControl (docs\compiler-backlog.md) }
+  Result.FControl := C(TFluentCore.CreateChild(TControlClass(C), TFluentCore.AsParent(FControl), AName));
 end;
 
 function TFluent<T>.Add<C>(const AConfigure: TProc<C>): TFluent<T>;
@@ -351,10 +353,10 @@ end;
 
 function TFluent<T>.Add<C>(const AName: string; const AConfigure: TProc<C>): TFluent<T>;
 begin
-  var LChild := TUI.Add<C>(TFluentCore.AsParent(FControl), AName);
+  var LChild: C := C(TFluentCore.CreateChild(TControlClass(C), TFluentCore.AsParent(FControl), AName));
   if Assigned(AConfigure) then
   begin
-    AConfigure(LChild.Control);
+    AConfigure(LChild);
   end;
 
   Result := Self;

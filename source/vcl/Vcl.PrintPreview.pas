@@ -1906,4 +1906,16 @@ begin
   end;
 end;
 
+var
+  PrintPreviewResStrings: array[0..2] of TResStringItem;
+
+initialization
+  PrintPreviewResStrings[0].Res := @SPrintPreviewExpandHookFailedFormat; PrintPreviewResStrings[0].Name := 'SPrintPreviewExpandHookFailedFormat';
+  PrintPreviewResStrings[1].Res := @SPrintPreviewPageViewDescriptionFormat; PrintPreviewResStrings[1].Name := 'SPrintPreviewPageViewDescriptionFormat';
+  PrintPreviewResStrings[2].Res := @SPrintPreviewThumbViewDescriptionFormat; PrintPreviewResStrings[2].Name := 'SPrintPreviewThumbViewDescriptionFormat';
+  SCRegisterResStrings('Vcl.PrintPreview', PrintPreviewResStrings);
+
+finalization
+  SCUnregisterResStrings(PrintPreviewResStrings);
+
 end.

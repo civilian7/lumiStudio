@@ -643,10 +643,16 @@ end;
 
 {$ENDREGION}
 
+var
+  CsvResStrings: array[0..0] of TResStringItem;
+
 initialization
+  CsvResStrings[0].Res := @SCsvColumnNotFound; CsvResStrings[0].Name := 'SCsvColumnNotFound';
+  SCRegisterResStrings('System.Csv', CsvResStrings);
   GUtf8NoBom := TUTF8NoBomEncoding.Create;
 
 finalization
   FreeAndNil(GUtf8NoBom);
+  SCUnregisterResStrings(CsvResStrings);
 
 end.

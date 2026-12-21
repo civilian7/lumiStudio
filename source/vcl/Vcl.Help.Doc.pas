@@ -498,4 +498,22 @@ begin
     end;
 end;
 
+var
+  DocResStrings: array[0..8] of TResStringItem;
+
+initialization
+  DocResStrings[0].Res := @SC_HELP_SEE_CAPTION; DocResStrings[0].Name := 'SC_HELP_SEE_CAPTION';
+  DocResStrings[1].Res := @SHelpDocReadFailedFormat; DocResStrings[1].Name := 'SHelpDocReadFailedFormat';
+  DocResStrings[2].Res := @SHelpDocNoEntriesFormat; DocResStrings[2].Name := 'SHelpDocNoEntriesFormat';
+  DocResStrings[3].Res := @SHelpDocEntryNotObjectFormat; DocResStrings[3].Name := 'SHelpDocEntryNotObjectFormat';
+  DocResStrings[4].Res := @SHelpDocEntryTextNotStringFormat; DocResStrings[4].Name := 'SHelpDocEntryTextNotStringFormat';
+  DocResStrings[5].Res := @SHelpDocEntrySeeNotStringFormat; DocResStrings[5].Name := 'SHelpDocEntrySeeNotStringFormat';
+  DocResStrings[6].Res := @SHelpDocEntryUpdatedNotStringFormat; DocResStrings[6].Name := 'SHelpDocEntryUpdatedNotStringFormat';
+  DocResStrings[7].Res := @SHelpDocEntryUnknownStateFormat; DocResStrings[7].Name := 'SHelpDocEntryUnknownStateFormat';
+  DocResStrings[8].Res := @SHelpDocEntryUnknownSourceFormat; DocResStrings[8].Name := 'SHelpDocEntryUnknownSourceFormat';
+  SCRegisterResStrings('Vcl.Help.Doc', DocResStrings);
+
+finalization
+  SCUnregisterResStrings(DocResStrings);
+
 end.

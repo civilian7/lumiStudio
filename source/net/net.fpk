@@ -1,88 +1,35 @@
 package net;
 
-{ The platform's network stack (source\net, SC's socket units: tools\netport\port.py): sockets over IOCP, TLS
-  over OpenSSL (libssl-3-x64.dll, libcrypto-3-x64.dll, loaded at the first TLS connection), the HTTP client and
-  server, WebSocket. No library of ours: the HTTP client and server are Pascal (2026-12-11; they were
-  lumihttp.dll and lumihttpserver.dll). Out of the rtl package below it: the RTL loads no native library (user
-  2026-12-07). Run-only: what a program or a package with a network requires. }
+{ The platform's sockets (source\net, SC's socket units: tools\netport\port.py): Winsock over IOCP, IP
+  addresses and access lists, UDP, raw sockets, DNS records, the network interfaces. No native library.
+  Over it, by what they do: nettls (TLS over OpenSSL), nethttp (the TCP, HTTP and WebSocket clients), netserver
+  (the HTTP and WebSocket servers), netapiclient (the API client tool's engine). Run-only. }
 {$RUNONLY}
 {$I package.inc}
 
 requires
   rtlwin,
   rtl,
-  { System.TimerQueue (the sockets' and the server's timers) }
-  rtlwinx,
-  compress;
+  rtlwinx;
 
 contains
-  Net.Acl,
-  Net.DnsTypes,
-  Net.Endian,
-  Net.IpUtils,
-  Net.LineClient,
-  Net.Logger,
-  Net.Metrics,
-  Net.NetworkInterfaces,
-  Net.OpenSSL,
-  Net.OpenSSL.Crypto,
-  Net.ProxyProtocol,
-  Net.RawSocket,
-  Net.SendQueue,
-  Net.Server,
-  Net.SniVhost,
-  Net.Socket,
-  Net.Socket.Base,
-  Net.Socket.Iocp,
-  Net.SocketAPI,
-  Net.SslDemoCert,
-  Net.SslSocket,
-  Net.SslSocket.Base,
-  Net.SslSocket.OpenSSL,
-  Net.TcpClient,
-  Net.TextDecode,
-  Net.Trace,
-  Net.UdpSocket,
   Net.Winsock2,
   Net.Wship6,
-  Net.HtmlTemplate,
-  Net.HttpAccessLog,
-  Net.HttpAuth,
-  Net.HttpClient,
-  Net.HttpCompress,
-  Net.HttpConfig,
-  Net.HttpController,
-  Net.HttpExceptionLogger,
-  Net.HttpGuard,
-  Net.HttpMiddleware,
-  Net.HttpModule,
-  Net.HttpParams,
-  Net.HttpParser,
-  Net.HttpRequest,
-  Net.HttpRouter,
-  Net.HttpRouterDirUtils,
-  Net.HttpServer,
-  Net.HttpServer.Base,
-  Net.HttpSse,
-  Net.HttpUploader,
-  Net.HttpUtils,
-  Net.JsonBind,
-  Net.JwtAlg,
-  Net.JwtES256,
-  Net.JwtRSA,
-  Net.Ntlm,
-  Net.RestClient,
-  Net.ApiClient.Model,
-  Net.ApiClient.Env,
-  Net.ApiClient.Curl,
-  Net.ApiClient.Runner,
-  Net.ApiClient.History,
-  Net.Validator,
-  Net.WebSocketApi,
-  Net.WebSocketClient,
-  Net.WebSocketController,
-  Net.WebSocketModule,
-  Net.WebSocketParser,
-  Net.WebSocketServer;
+  Net.SocketAPI,
+  Net.Endian,
+  Net.TextDecode,
+  Net.IpUtils,
+  Net.Acl,
+  Net.SendQueue,
+  Net.Metrics,
+  Net.Trace,
+  Net.Socket.Base,
+  Net.Socket.Iocp,
+  Net.Socket,
+  Net.DnsTypes,
+  Net.RawSocket,
+  Net.UdpSocket,
+  Net.NetworkInterfaces,
+  Net.Logger;
 
 end.

@@ -69,4 +69,39 @@ resourcestring
 
 implementation
 
+uses
+  System.Lang;
+
+var
+  LanguageResStrings: array[0..22] of TResStringItem;
+
+initialization
+  LanguageResStrings[0].Res := @STextEditorCannotOpenClipboard; LanguageResStrings[0].Name := 'STextEditorCannotOpenClipboard';
+  LanguageResStrings[1].Res := @STextEditorHighlighterLoadFromFile; LanguageResStrings[1].Name := 'STextEditorHighlighterLoadFromFile';
+  LanguageResStrings[2].Res := @STextEditorOutOfResources; LanguageResStrings[2].Name := 'STextEditorOutOfResources';
+  LanguageResStrings[3].Res := @STextEditorRightMarginPosition; LanguageResStrings[3].Name := 'STextEditorRightMarginPosition';
+  LanguageResStrings[4].Res := @STextEditorScrollInfo; LanguageResStrings[4].Name := 'STextEditorScrollInfo';
+  LanguageResStrings[5].Res := @STextEditorScrollInfoTopLine; LanguageResStrings[5].Name := 'STextEditorScrollInfoTopLine';
+  LanguageResStrings[6].Res := @STextEditorSearchEngineNotAssigned; LanguageResStrings[6].Name := 'STextEditorSearchEngineNotAssigned';
+  LanguageResStrings[7].Res := @STextEditorSearchMatchNotFound; LanguageResStrings[7].Name := 'STextEditorSearchMatchNotFound';
+  LanguageResStrings[8].Res := @STextEditorSearchStringNotFound; LanguageResStrings[8].Name := 'STextEditorSearchStringNotFound';
+  LanguageResStrings[9].Res := @STextEditorThemeLoadFromFile; LanguageResStrings[9].Name := 'STextEditorThemeLoadFromFile';
+  LanguageResStrings[10].Res := @STextEditorThemeSaveToFile; LanguageResStrings[10].Name := 'STextEditorThemeSaveToFile';
+  LanguageResStrings[11].Res := @STextEditorKeyword; LanguageResStrings[11].Name := 'STextEditorKeyword';
+  LanguageResStrings[12].Res := @STextEditorSnippet; LanguageResStrings[12].Name := 'STextEditorSnippet';
+  LanguageResStrings[13].Res := @STextEditorText; LanguageResStrings[13].Name := 'STextEditorText';
+  LanguageResStrings[14].Res := @STextEditorCompletionProposalSnippetItemUnnamed; LanguageResStrings[14].Name := 'STextEditorCompletionProposalSnippetItemUnnamed';
+  LanguageResStrings[15].Res := @STextEditorHighlightLineItemUnnamed; LanguageResStrings[15].Name := 'STextEditorHighlightLineItemUnnamed';
+  LanguageResStrings[16].Res := @STextEditorDuplicateShortcut; LanguageResStrings[16].Name := 'STextEditorDuplicateShortcut';
+  LanguageResStrings[17].Res := @STextEditorCannotPause; LanguageResStrings[17].Name := 'STextEditorCannotPause';
+  LanguageResStrings[18].Res := @STextEditorCannotPlay; LanguageResStrings[18].Name := 'STextEditorCannotPlay';
+  LanguageResStrings[19].Res := @STextEditorCannotRecord; LanguageResStrings[19].Name := 'STextEditorCannotRecord';
+  LanguageResStrings[20].Res := @STextEditorCannotResume; LanguageResStrings[20].Name := 'STextEditorCannotResume';
+  LanguageResStrings[21].Res := @STextEditorMacroNameUnnamed; LanguageResStrings[21].Name := 'STextEditorMacroNameUnnamed';
+  LanguageResStrings[22].Res := @STextEditorShortcutAlreadyExists; LanguageResStrings[22].Name := 'STextEditorShortcutAlreadyExists';
+  SCRegisterResStrings('Vcl.TextEditor.Language', LanguageResStrings);
+
+finalization
+  SCUnregisterResStrings(LanguageResStrings);
+
 end.
