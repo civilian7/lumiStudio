@@ -27,7 +27,6 @@ contains
   Data.Sql.UpsertBuilder,
   Data.Sql.ModifySql,
   Data.Sql.BlobLazy,
-  Data.Sql.MemoryDataSet,
   Data.Sql.MyBatis,
   Data.Sql.SQLite.Api,
   Data.Sql.SQLite.Types,

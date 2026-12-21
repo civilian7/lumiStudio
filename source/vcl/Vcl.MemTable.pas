@@ -3,8 +3,9 @@
 ///   설계 때 넣은 데이터가 그대로 저장되고, 열면(Active) 그 행으로 채워진다.
 /// </summary>
 /// <remarks>
-///   행은 한 줄에 한 레코드, 필드 정의 순서의 CSV 다(<c>"김, 철수",30</c>). 빈 칸은 Null. 바탕은 FPC memds 의
-///   TMemDataset — 이진 스트림 대신 글자로 두는 까닭은 폼 파일이 글자라서(차이 보기·AI 가 읽고 고치기).
+///   행은 한 줄에 한 레코드, 필드 정의 순서의 CSV 다(<c>"김, 철수",30</c>). 빈 칸은 Null. 바탕은 플랫폼의 메모리
+///   데이터셋(Data.MemoryDataSet, TQuery 와 같은 엔진) — 이진 스트림 대신 글자로 두는 까닭은 폼 파일이 글자라서
+///   (차이 보기·AI 가 읽고 고치기). 필드 정의는 FieldDefs 로 두고 열 때 데이터셋의 스키마가 된다.
 ///   지금 데이터를 Rows 로 되쓰려면 <see cref="TMemTable.StoreRows"/>.
 /// </remarks>
 unit Vcl.MemTable;
@@ -16,28 +17,62 @@ uses
   System.Classes,
   System.SysUtils,
   Data.DB,
-  Data.MemDS;
+  Data.MemoryDataSet;
 {$ENDREGION}
 
 type
   /// <summary>필드 정의와 행을 폼 파일에 글자로 담는 메모리 테이블.</summary>
-  TMemTable = class(TMemDataset)
+  TMemTable = class(TCustomMemoryDataSet)
   private
     FRows: TStrings;
     FFilling: Boolean;
     procedure SetRows(AValue: TStrings);
     procedure RowsChanged(ASender: TObject);
     procedure FillFromRows;
+    { the schema FieldDefs give (definitions of no usable type left out), and whether it is the one there }
+    function SchemaOfFieldDefs: TArray<TMemoryFieldDef>;
+    function SchemaIsCurrent(const ADefs: TArray<TMemoryFieldDef>): Boolean;
   protected
     procedure DoAfterOpen; override;
+    { FieldDefs are the definitions (the form file's, the field definitions editor's, code's): never rebuilt from
+      the schema while they have any; the table opens on them, made again when they changed (Delphi's and FPC's
+      memory tables: Active makes the table from the definitions) }
+    procedure InternalInitFieldDefs; override;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
+    /// <summary>FieldDefs 로 테이블을 만든다(빈 행). 열 때 정의가 바뀌었으면 저절로 다시 만들므로 부르지 않아도 된다.</summary>
+    procedure CreateTable;
     /// <summary>지금 데이터를 Rows 로 되쓴다(필드 정의 순서의 CSV 줄).</summary>
     procedure StoreRows;
   published
     /// <summary>행 — 한 줄에 한 레코드, 필드 정의 순서의 CSV. 열려 있을 때 바꾸면 데이터를 다시 채운다.</summary>
     property Rows: TStrings read FRows write SetRows;
+    { what the form file and the inspector had on it before (FPC's TMemDataset published them) }
+    property Active;
+    property FieldDefs;
+    property Filtered;
+    property BeforeOpen;
+    property AfterOpen;
+    property BeforeClose;
+    property AfterClose;
+    property BeforeInsert;
+    property AfterInsert;
+    property BeforeEdit;
+    property AfterEdit;
+    property BeforePost;
+    property AfterPost;
+    property BeforeCancel;
+    property AfterCancel;
+    property BeforeDelete;
+    property AfterDelete;
+    property BeforeScroll;
+    property AfterScroll;
+    property OnDeleteError;
+    property OnEditError;
+    property OnNewRecord;
+    property OnPostError;
+    property OnFilterRecord;
   end;
 
 implementation
@@ -74,7 +109,7 @@ begin
   begin
     Exit;
   end;
-  Clear(False);
+  Clear;
   FillFromRows;
   First;
 end;
@@ -86,6 +121,63 @@ begin
   begin
     FillFromRows;
     First;
+  end;
+  inherited;
+end;
+
+function TMemTable.SchemaOfFieldDefs: TArray<TMemoryFieldDef>;
+begin
+  Result := nil;
+  for var I := 0 to FieldDefs.Count - 1 do
+  begin
+    var Def := FieldDefs[I];
+    if (Def.Name = '') or not (Def.DataType in [ftString, ftWideString, ftFixedChar, ftFixedWideChar, ftMemo,
+      ftWideMemo, ftSmallint, ftInteger, ftWord, ftLargeint, ftLongWord, ftShortint, ftByte, ftBoolean, ftFloat,
+      ftSingle, ftExtended, ftCurrency, ftBCD, ftFMTBcd, ftDate, ftTime, ftDateTime, ftTimeStamp, ftBlob,
+      ftGraphic, ftBytes, ftVarBytes, ftGuid, ftAutoInc]) then
+      Continue;
+    var DataType := Def.DataType;
+    var Size := Def.Size;
+    NormalizeFieldDefType(DataType, Size);
+    { a string of no length: Delphi's default for a string field }
+    if (DataType in [ftWideString, ftFixedWideChar]) and (Size <= 0) then
+      Size := 20;
+    var Made := TMemoryFieldDef.Make(Def.Name, DataType, Size);
+    Made.Description := Def.Description;
+    Result := Result + [Made];
+  end;
+end;
+
+function TMemTable.SchemaIsCurrent(const ADefs: TArray<TMemoryFieldDef>): Boolean;
+begin
+  var Current := SchemaDefs;
+  if Length(Current) <> Length(ADefs) then
+    Exit(False);
+  for var I := 0 to High(ADefs) do
+  begin
+    var DataType := Current[I].DataType;
+    var Size := Current[I].Size;
+    NormalizeFieldDefType(DataType, Size);
+    if not SameText(Current[I].Name, ADefs[I].Name) or (DataType <> ADefs[I].DataType) or (Size <> ADefs[I].Size) then
+      Exit(False);
+  end;
+  Result := True;
+end;
+
+procedure TMemTable.CreateTable;
+begin
+  SetSchema(SchemaOfFieldDefs);
+end;
+
+procedure TMemTable.InternalInitFieldDefs;
+begin
+  { FieldDefs first: the schema follows them (the same definitions keep the rows, changed ones make the table
+    again); then FieldDefs are the schema's, the field types the table keeps (a string is a wide string) }
+  if FieldDefs.Count > 0 then
+  begin
+    var Defs := SchemaOfFieldDefs;
+    if not SchemaIsCurrent(Defs) then
+      SetSchema(Defs);
   end;
   inherited;
 end;

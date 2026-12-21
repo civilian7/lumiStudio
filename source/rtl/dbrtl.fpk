@@ -1,7 +1,7 @@
 package dbrtl;
 
 { The database runtime, as Delphi's dbrtl: the dataset (TDataSet, TField ...), its messages, TBcd and
-  TSQLTimeStamp, and an in-memory dataset (Data.MemDS' TMemDataset, the palette's Data Access): source\rtl\data,
+  TSQLTimeStamp, and the in-memory dataset (Data.MemoryDataSet's TMemoryDataSet, under TQuery and the palette's TMemTable): source\rtl\data,
   built with the RTL. Run-only: what a program or a package with data-aware code requires. }
 {$RUNONLY}
 {$I package.inc}
@@ -13,8 +13,7 @@ contains
   Data.DB,
   Data.DBConsts,
   Data.FmtBcd,
-  System.MaskUtils,
-  Data.MemDS,
+  Data.MemoryDataSet,
   Data.JsonDataSet,
   Data.SqlTimSt;
 

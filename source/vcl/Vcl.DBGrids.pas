@@ -385,7 +385,7 @@ implementation
 uses
   { TDataSetCursor — 룩업 소스로 데이터셋을 감싸는 커서. }
   Vcl.DataSetBinding,
-  Data.MemDS,
+  Data.MemoryDataSet,
   Vcl.Glyphs,
   // cgsChecked — 노드 체크 상태 판정(TCheckGlyphState)
   System.Lang,
@@ -511,7 +511,7 @@ end;
 
 
 { ---- SCDbGrid ---- }
-   // TMemDataset - registered with the grid (the form file's Data Access)
+   // TMemoryDataSet - registered with the grid (the form file's Data Access)
 {$ENDREGION}
 
 {$REGION 'TDbGrid'}
@@ -2136,7 +2136,7 @@ initialization
 
   { the form file finds them by name (the palette's Data Controls page; the data source and the in-memory dataset
     they are bound to: Data Access) }
-  RegisterClasses([TDataSource, TMemDataset, TDbGrid]);
+  RegisterClasses([TDataSource, TMemoryDataSet, TDbGrid]);
 
 
 end.

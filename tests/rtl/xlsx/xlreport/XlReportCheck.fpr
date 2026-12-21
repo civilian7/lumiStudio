@@ -21,7 +21,7 @@ uses
   System.NetEncoding,
   Data.DB,
   System.Json,
-  Data.Sql.MemoryDataSet,
+  Data.MemoryDataSet,
   Data.Excel.Xlsx.Book,
   Data.Excel.XLReport.Types,
   Data.Excel.XLReport;

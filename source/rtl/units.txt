@@ -9,7 +9,6 @@ System.Internal.CTypes
 System.DateUtils
 Data.DB
 Data.DBConsts
-Data.MemDS
 System.Internal.ExeInfo
 System.Internal.Fgl
 Data.FmtBcd

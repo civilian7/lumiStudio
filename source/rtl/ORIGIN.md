@@ -11,7 +11,7 @@ the platform's own sources: they no longer follow FPC.
 
 - Laid out as Delphi's RTL: `sys` (System.SysUtils, Types, TypInfo, Variants, Character ...), `common`
   (System.Classes, Math, StrUtils, IOUtils, Generics.*, RegularExpressions ...), `win` (Winapi.* over the `win32`
-  bindings, System.Win.*), `data` (Data.DB, FmtBcd, Data.MemDS).
+  bindings, System.Win.*), `data` (Data.DB, FmtBcd; FPC's Data.MemDS gave way to the platform's Data.MemoryDataSet).
 - Every unit carries a namespace: Delphi's name where Delphi has the unit (System.IOUtils), `System.Internal.*` for
   the implementation units only the RTL uses (System.Internal.FNVHash, System.Internal.SharedTypes,
   System.Internal.WinRtl ...). Two keep the names the compiler adds by itself: `fpwinmonitor` (every program, the

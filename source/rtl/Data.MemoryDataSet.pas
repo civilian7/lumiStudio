@@ -1,5 +1,5 @@
 ﻿{*******************************************************************************
-  Data.Sql.MemoryDataSet — TCustomMemoryDataSet / TMemoryDataSet
+  Data.MemoryDataSet — TCustomMemoryDataSet / TMemoryDataSet
 
   계층:
     TCustomMemoryDataSet (variant 행 기반 양방향 베이스)
@@ -13,7 +13,7 @@
     - Bookmark = Int64 raw row index
     - Visible 매핑(FVisible) 으로 Sort/Filter/Delete 표현
 *******************************************************************************}
-unit Data.Sql.MemoryDataSet;
+unit Data.MemoryDataSet;
 
 interface
 
@@ -437,7 +437,7 @@ type
     loData,
     /// <summary>대상의 기존 행을 비우지 않고 뒤에 이어 붙인다. 없으면 적재 전 기존 데이터를 비운다.</summary>
     loAppend,
-    /// <summary>Data.Sql.MemoryDataSet 이 지원하지 않는 소스 필드 타입을 건너뛴다. 없으면 예외가 발생한다.</summary>
+    /// <summary>Data.MemoryDataSet 이 지원하지 않는 소스 필드 타입을 건너뛴다. 없으면 예외가 발생한다.</summary>
     loSkipUnsupported
   );
   /// <summary><see cref="TLoadOption"/> 의 집합.</summary>
@@ -1306,7 +1306,7 @@ type
     ///   <c>loAppend</c>가 꺼져 있으면(기본값) 적재 전 대상의 기존 행을 모두 비운다. 켜져 있으면
     ///   기존 행 뒤에 소스 행을 이어 붙인다.
     ///
-    ///   소스 필드 타입 중 Data.Sql.MemoryDataSet 이 지원하지 않는 타입을 만나면 기본적으로 예외가
+    ///   소스 필드 타입 중 Data.MemoryDataSet 이 지원하지 않는 타입을 만나면 기본적으로 예외가
     ///   발생한다 — <c>loSkipUnsupported</c>를 주면 해당 필드를 조용히 건너뛴다.
     ///
     ///   중요: 진입 시 대상의 <c>LogChanges</c>를 일시적으로 끄는데, 이 스위치의 setter는
@@ -1974,7 +1974,7 @@ type
   end;
 
   /// <summary>
-  ///   TDataSet.Filter 문자열 평가기 (Data.Sql.MemoryDataSet 전용).
+  ///   TDataSet.Filter 문자열 평가기 (Data.MemoryDataSet 전용).
   ///   지원 문법: 비교(= &lt;&gt; &lt; &lt;= &gt; &gt;=), [NOT] LIKE('%','_' 와일드카드),
   ///   IS [NOT] NULL, AND/OR/NOT, 괄호, 필드명(bare 또는 [대괄호]),
   ///   리터럴 = '문자열'('' 이스케이프) / 숫자 / TRUE / FALSE / NULL.
@@ -2171,7 +2171,7 @@ begin
   end;
 end;
 
-// LoadFromDataSet 전용: 소스 TDataSet 필드타입 → Data.Sql.MemoryDataSet 지원 타입 축약. 미지원은 ftUnknown.
+// LoadFromDataSet 전용: 소스 TDataSet 필드타입 → Data.MemoryDataSet 지원 타입 축약. 미지원은 ftUnknown.
 //   v5 부터 ftFmtBcd/ftBCD/ftTimeStamp/ftBytes/ftVarBytes 는 SchemaTypeClass 가 직접 지원하므로
 //   더 이상 축약하지 않고 네이티브 타입 그대로 보존한다.
 function MapSourceFieldType(AType: TFieldType): TFieldType;

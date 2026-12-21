@@ -41,6 +41,7 @@ contains
   { TColor, TCursor ...: named here, not left to whichever unit of a package uses it first (it went with
     System.CrashReport to rtlwinx, 2026-12-21, and idectrls still looked for it in rtl) }
   System.UITypes,
+  System.MaskUtils,
   System.TypInfo,
   System.Rtti,
   System.Internal.Generics.Strings,

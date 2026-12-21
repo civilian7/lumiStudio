@@ -32,7 +32,7 @@ uses
   Data.Sql.Manager,
   Data.Sql.Connection.Pool,
   Data.Sql.QueryResult,
-  Data.Sql.MemoryDataSet,
+  Data.MemoryDataSet,
   Data.Sql.MyBatis;
 {$ENDREGION}
 
