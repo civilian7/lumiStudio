@@ -3,16 +3,21 @@ unit System.Global;
 { Values the whole program shares by name, and word of their changes to everyone who asked.
 
     TGlobal.Values['CurrentUser'] := 'kim';
-    var Id := TGlobal.Subscribe('CurrentUser',
+
+    // a consumer subscribes once and hears every change, the name with it
+    var Id := TGlobal.Subscribe(
       procedure(const AName: string; const AValue: Variant)
       begin
-        StatusBar.Text := VarToStr(AValue);
+        if SameText(AName, 'CurrentUser') then
+          StatusBar.Text := VarToStr(AValue)
+        else if SameText(AName, 'Theme') then
+          ApplyTheme(VarToStr(AValue));
       end, True);              // True: on the main thread, wherever it was set
     ...
     TGlobal.Unsubscribe(Id);   // before the consumer goes
 
-  Names are compared without case; consumers are told the name as it was first set. Setting a value that equals the one there tells no one; Remove tells with Null.
-  A subscription to '' hears every name. Consumers are told on the thread that set the value, after the value is in
+  Names are compared without case; consumers are told the name as it was first set. Setting a value that equals
+  the one there tells no one; Remove tells with Null. Consumers are told on the thread that set the value, after the value is in
   place and outside the lock (a consumer may read or set values), in the order they subscribed; one that raises
   does not keep the others from being told, and the first exception is raised again afterwards. Asked with
   AOnMainThread, a consumer is told on the main thread (queued when it was set on another), and not at all once it
@@ -40,8 +45,6 @@ type
     type
       TSubscription = record
         Id: Integer;
-        { lower case; '' every name }
-        Name: string;
         Handler: TGlobalChangeEvent;
         OnMainThread: Boolean;
       end;
@@ -69,9 +72,8 @@ type
     class procedure Remove(const AName: string); static;
     { the names there are, as they were first set }
     class function Names: TArray<string>; static;
-    { AHandler is told of every change of AName ('' every name); the result is for Unsubscribe }
-    class function Subscribe(const AName: string; const AHandler: TGlobalChangeEvent;
-      AOnMainThread: Boolean = False): Integer; static;
+    { AHandler is told of every change, with the value's name; the result is for Unsubscribe }
+    class function Subscribe(const AHandler: TGlobalChangeEvent; AOnMainThread: Boolean = False): Integer; static;
     class procedure Unsubscribe(AId: Integer); static;
   end;
 
@@ -175,13 +177,11 @@ begin
   end;
 end;
 
-class function TGlobal.Subscribe(const AName: string; const AHandler: TGlobalChangeEvent;
-  AOnMainThread: Boolean): Integer;
+class function TGlobal.Subscribe(const AHandler: TGlobalChangeEvent; AOnMainThread: Boolean): Integer;
 begin
   if not Assigned(AHandler) then
     raise EArgumentNilException.Create('TGlobal.Subscribe: no handler');
   var Subscription: TSubscription;
-  Subscription.Name := LowerCase(AName);
   Subscription.Handler := AHandler;
   Subscription.OnMainThread := AOnMainThread;
   FLock.Enter;
@@ -239,13 +239,10 @@ end;
 
 class procedure TGlobal.Notify(const AName: string; const AValue: Variant);
 begin
-  var Key := LowerCase(AName);
   var Listeners: TArray<TSubscription> := nil;
   FLock.Enter;
   try
-    for var Subscription in FSubscriptions do
-      if (Subscription.Name = '') or (Subscription.Name = Key) then
-        Listeners := Listeners + [Subscription];
+    Listeners := FSubscriptions.ToArray;
   finally
     FLock.Leave;
   end;

@@ -19,7 +19,7 @@ type
   TGlobalTests = class(TTestCase)
   private
     FIds: TArray<Integer>;
-    function Watch(const AName: string; ALog: TStrings; AOnMainThread: Boolean = False): Integer;
+    function Watch(ALog: TStrings; AOnMainThread: Boolean = False): Integer;
   protected
     procedure TearDown; override;
   published
@@ -27,7 +27,7 @@ type
     procedure Values_Missing_IsNull;
     procedure Remove_TellsWithNull;
     procedure Change_ToldToEveryConsumer;
-    procedure Subscribe_Empty_HearsEveryName;
+    procedure OneSubscription_HearsEveryName;
     procedure SameValue_TellsNoOne;
     procedure Unsubscribe_StopsTelling;
     procedure Raising_Consumer_OthersStillTold;
@@ -68,9 +68,9 @@ begin
     end;
 end;
 
-function TGlobalTests.Watch(const AName: string; ALog: TStrings; AOnMainThread: Boolean): Integer;
+function TGlobalTests.Watch(ALog: TStrings; AOnMainThread: Boolean): Integer;
 begin
-  Result := TGlobal.Subscribe(AName,
+  Result := TGlobal.Subscribe(
     procedure(const AChanged: string; const AValue: Variant)
     begin
       TMonitor.Enter(ALog);
@@ -116,7 +116,7 @@ procedure TGlobalTests.Remove_TellsWithNull;
 begin
   var Log := autofree TStringList.Create;
   TGlobal.Values['Theme'] := 'dark';
-  Watch('theme', Log);
+  Watch(Log);
   TGlobal.Remove('THEME');
   TGlobal.Remove('theme');
   Chk.AreEqual('Theme=null', Log.Text.Trim, 'told once, with Null');
@@ -127,21 +127,18 @@ procedure TGlobalTests.Change_ToldToEveryConsumer;
 begin
   var First := autofree TStringList.Create;
   var Second := autofree TStringList.Create;
-  var Third := autofree TStringList.Create;
-  Watch('user', First);
-  Watch('USER', Second);
-  Watch('other', Third);
+  Watch(First);
+  Watch(Second);
   TGlobal.Values['User'] := 'kim';
   TGlobal.Values['User'] := 'lee';
   Chk.AreEqual('User=kim|User=lee', string.Join('|', First.ToStringArray), 'first');
   Chk.AreEqual('User=kim|User=lee', string.Join('|', Second.ToStringArray), 'second');
-  Chk.AreEqual(0, Third.Count, 'another name');
 end;
 
-procedure TGlobalTests.Subscribe_Empty_HearsEveryName;
+procedure TGlobalTests.OneSubscription_HearsEveryName;
 begin
   var Log := autofree TStringList.Create;
-  Watch('', Log);
+  Watch(Log);
   TGlobal.Values['a'] := 1;
   TGlobal.Values['b'] := 'x';
   Chk.AreEqual('a=1|b=x', string.Join('|', Log.ToStringArray), 'both');
@@ -150,7 +147,7 @@ end;
 procedure TGlobalTests.SameValue_TellsNoOne;
 begin
   var Log := autofree TStringList.Create;
-  Watch('n', Log);
+  Watch(Log);
   TGlobal.Values['n'] := 5;
   TGlobal.Values['n'] := 5;
   TGlobal.Values['n'] := '5';   { another kind: a change }
@@ -160,7 +157,7 @@ end;
 procedure TGlobalTests.Unsubscribe_StopsTelling;
 begin
   var Log := autofree TStringList.Create;
-  var Id := Watch('n', Log);
+  var Id := Watch(Log);
   TGlobal.Values['n'] := 1;
   TGlobal.Unsubscribe(Id);
   TGlobal.Values['n'] := 2;
@@ -170,12 +167,12 @@ end;
 procedure TGlobalTests.Raising_Consumer_OthersStillTold;
 begin
   var Log := autofree TStringList.Create;
-  FIds := FIds + [TGlobal.Subscribe('n',
+  FIds := FIds + [TGlobal.Subscribe(
     procedure(const AName: string; const AValue: Variant)
     begin
       raise EInvalidOpException.Create('consumer failed');
     end)];
-  Watch('n', Log);
+  Watch(Log);
   var Raised := '';
   try
     TGlobal.Values['n'] := 1;
@@ -191,20 +188,21 @@ end;
 procedure TGlobalTests.Consumer_MaySetValues;
 begin
   var Log := autofree TStringList.Create;
-  FIds := FIds + [TGlobal.Subscribe('celsius',
+  FIds := FIds + [TGlobal.Subscribe(
     procedure(const AName: string; const AValue: Variant)
     begin
-      TGlobal.Values['fahrenheit'] := Integer(AValue) * 9 div 5 + 32;
+      if SameText(AName, 'celsius') then
+        TGlobal.Values['fahrenheit'] := Integer(AValue) * 9 div 5 + 32;
     end)];
-  Watch('fahrenheit', Log);
+  Watch(Log);
   TGlobal.Values['celsius'] := 100;
-  Chk.AreEqual('fahrenheit=212', Log.Text.Trim, 'set from a consumer, told on');
+  Chk.AreEqual('fahrenheit=212|celsius=100', string.Join('|', Log.ToStringArray), 'set from a consumer, told on');
 end;
 
 procedure TGlobalTests.OnMainThread_FromWorker_QueuedToMain;
 begin
   var Threads := autofree TStringList.Create;
-  FIds := FIds + [TGlobal.Subscribe('job',
+  FIds := FIds + [TGlobal.Subscribe(
     procedure(const AName: string; const AValue: Variant)
     begin
       Threads.Add(BoolToStr(TThread.CurrentThread.ThreadID = MainThreadID, 'main', 'worker'));
@@ -219,7 +217,7 @@ end;
 procedure TGlobalTests.OnMainThread_Unsubscribed_NotTold;
 begin
   var Log := autofree TStringList.Create;
-  var Id := Watch('job', Log, True);
+  var Id := Watch(Log, True);
   { waited for without TThread.WaitFor: on the main thread it runs what is queued }
   SetFromWorker('job', 'done');
   TGlobal.Unsubscribe(Id);
@@ -233,7 +231,7 @@ const
   PerThread = 500;
 begin
   var Log := autofree TStringList.Create;
-  Watch('', Log);
+  Watch(Log);
   var Workers: array[0..ThreadCount - 1] of TThread;
   for var I := 0 to ThreadCount - 1 do
   begin
