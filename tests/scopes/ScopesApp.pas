@@ -1,14 +1,14 @@
 program ScopesApp;
 
 { .lumiproj "unitScopes": ["Vcl", "Data"] - short unit names resolve to the
-  platform's (Forms is Vcl.WinForms, DataWindow is Vcl.DataWindow). }
+  platform's (Forms is Vcl.WinForms, DB is Data.DB). }
 
 uses
-  Forms, StdCtrls, Styles, DataWindow;
+  Forms, StdCtrls, Styles, DB;
 
 var
   B: TImage;
-  D: TDataWindow;
+  D: TDataSource;
 begin
   B := nil;
   D := nil;

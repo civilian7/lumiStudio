@@ -20,7 +20,7 @@ DESCRIPTIONS = {
     'dbrest': ('REST 백엔드 연결과 데이터셋', 'REST backend connections and datasets'),
     'vclctrls': ('표준 컨트롤: 단추, 편집 상자, 목록, 트리, 페이지', 'Standard controls: buttons, edits, lists, trees, pages'),
     'vclgrid': ('그리드와 트리 목록', 'The grid and the tree list'),
-    'vcldb': ('데이터 연결 컨트롤과 데이터 윈도우', 'Data-aware controls and the data window'),
+    'vcldb': ('데이터 연결 컨트롤', 'Data-aware controls'),
     'vcleditor': ('텍스트 편집기', 'The text editor'),
     'vcleditorcode': ('코드 편집기', 'The code editor'),
     'vcleditordiff': ('텍스트 비교 보기', 'The diff viewer'),

@@ -13,7 +13,7 @@ form BadForm: TBadForm {
   }
   Nope: TNothing {
   }
-  Grid: TGrid {
+  Grid: TDbGrid {
     DataSource = NoSuchData
     Width = "wide"
   }

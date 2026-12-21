@@ -199,9 +199,11 @@ type
     ///   URL(http/https)에서 이미지를 받아 불러옵니다. 동기(블로킹) 호출이므로 응답이 올 때까지
     ///   현재 스레드가 멈춥니다 — UI 스레드에서 대용량 이미지·느린 네트워크에 사용할 때 주의하세요.
     /// </summary>
+    /// <remarks>받기는 System.UrlFetch 에 등록된 함수가 한다: 프로그램의 uses 에 Net.UrlFetch(nethttp) 를 넣는다.
+    ///   없으면 그 사실을 Warn 으로 남기고 False.</remarks>
     /// <param name="AUrl">이미지 URL(http/https)</param>
     /// <param name="ATimeoutMs">연결/전송/수신 타임아웃(밀리초). 기본 10000</param>
-    /// <returns>수신·로드 성공 시 True. 실패(예외/비2xx/빈 바디) 시 Warn 로깅 후 False</returns>
+    /// <returns>수신·로드 성공 시 True. 실패(받을 수단 없음/예외/비2xx/빈 바디) 시 Warn 로깅 후 False</returns>
     function  LoadFromURL(const AUrl: string; ATimeoutMs: Integer = 10000): Boolean;
     /// <summary>원본 바이트를 그대로 파일에 저장(형식 유지). 빈 데이터면 무동작.</summary>
     procedure SaveToFile(const AFileName: string);
@@ -431,7 +433,6 @@ type
 resourcestring
   SImageBoxReencodeFailedFormat = '편집 결과 재인코딩 실패 — 저장용 원본 바이트를 비웁니다 (%s: %s)';
   SImageBoxFilter = '이미지 파일|*.png;*.jpg;*.jpeg;*.gif;*.bmp;*.webp;*.avif;*.tif;*.tiff;*.svg|모든 파일|*.*';
-  SImageBoxUrlLoadHttpFailedFormat = 'URL 이미지 로드 실패: %s (HTTP %d)';
   SImageBoxUrlLoadEmptyBodyFormat = 'URL 이미지 로드 실패: %s (응답 본문이 비어 있음)';
   SImageBoxUrlLoadFailedFormat = 'URL 이미지 로드 실패: %s (%s: %s)';
   SImageBoxClipboardCopyFailedFormat = '클립보드 복사 실패 (%s: %s)';
@@ -448,8 +449,7 @@ uses
   Vcl.Dialogs,
   Vcl.Image,
   Vcl.Image.Types,
-  Net.HttpClient,
-  Net.HttpRequest,
+  System.UrlFetch,
   System.Log,
   Vcl.Style,
   System.Utils;
@@ -1458,17 +1458,8 @@ function TImageBox.LoadFromURL(const AUrl: string; ATimeoutMs: Integer): Boolean
 begin
   Result := False;
   try
-    { 그림 하나: 그 시간 제한을 가진 클라이언트(IO 스레드 하나)로 받고 버린다 }
-    var LClient: IHttpClient := THttpClient.Create(1);
-    LClient.TimeoutMs := ATimeoutMs;
-    var LResp := THttpRequest.New('GET', AUrl, LClient).Send;
-    if not LResp.IsSuccess then
-    begin
-      TLog.Instance.Warn(SRes(@SImageBoxUrlLoadHttpFailedFormat, [AUrl, LResp.StatusCode]), 'ImageBox');
-      Exit;
-    end;
-
-    var LBytes := LResp.BodyBytes;
+    { 네트워크 층을 모른다: 등록된 받기 함수(Net.UrlFetch)가 받는다. 비2xx 는 그 함수가 예외로 알린다. }
+    var LBytes := TUrlFetch.Get(AUrl, ATimeoutMs);
     if Length(LBytes) = 0 then
     begin
       TLog.Instance.Warn(SRes(@SImageBoxUrlLoadEmptyBodyFormat, [AUrl]), 'ImageBox');
@@ -2448,16 +2439,15 @@ begin
 end;
 
 var
-  ImageBoxResStrings: array[0..6] of TResStringItem;
+  ImageBoxResStrings: array[0..5] of TResStringItem;
 
 initialization
   ImageBoxResStrings[0].Res := @SImageBoxReencodeFailedFormat; ImageBoxResStrings[0].Name := 'SImageBoxReencodeFailedFormat';
   ImageBoxResStrings[1].Res := @SImageBoxFilter; ImageBoxResStrings[1].Name := 'SImageBoxFilter';
-  ImageBoxResStrings[2].Res := @SImageBoxUrlLoadHttpFailedFormat; ImageBoxResStrings[2].Name := 'SImageBoxUrlLoadHttpFailedFormat';
-  ImageBoxResStrings[3].Res := @SImageBoxUrlLoadEmptyBodyFormat; ImageBoxResStrings[3].Name := 'SImageBoxUrlLoadEmptyBodyFormat';
-  ImageBoxResStrings[4].Res := @SImageBoxUrlLoadFailedFormat; ImageBoxResStrings[4].Name := 'SImageBoxUrlLoadFailedFormat';
-  ImageBoxResStrings[5].Res := @SImageBoxClipboardCopyFailedFormat; ImageBoxResStrings[5].Name := 'SImageBoxClipboardCopyFailedFormat';
-  ImageBoxResStrings[6].Res := @SImageBoxClipboardPasteFailedFormat; ImageBoxResStrings[6].Name := 'SImageBoxClipboardPasteFailedFormat';
+  ImageBoxResStrings[2].Res := @SImageBoxUrlLoadEmptyBodyFormat; ImageBoxResStrings[2].Name := 'SImageBoxUrlLoadEmptyBodyFormat';
+  ImageBoxResStrings[3].Res := @SImageBoxUrlLoadFailedFormat; ImageBoxResStrings[3].Name := 'SImageBoxUrlLoadFailedFormat';
+  ImageBoxResStrings[4].Res := @SImageBoxClipboardCopyFailedFormat; ImageBoxResStrings[4].Name := 'SImageBoxClipboardCopyFailedFormat';
+  ImageBoxResStrings[5].Res := @SImageBoxClipboardPasteFailedFormat; ImageBoxResStrings[5].Name := 'SImageBoxClipboardPasteFailedFormat';
   SCRegisterResStrings('Vcl.ImageBox', ImageBoxResStrings);
 
 finalization

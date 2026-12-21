@@ -79,7 +79,7 @@ type
       comment's text; '' none (the completion list's description column) }
     function DeclarationSummary(AOutline: TOutline; ANode: TOutlineNode): string;
     { ATypeName in AStart's outlines, else in the units they use and those use (breadth first): the platform's
-      classes too (TDataWindow and its ancestors); nil when not found }
+      classes too (TDbGrid and its ancestors); nil when not found }
     function FindTypeDeep(const ATypeName: string; const AStart: TArray<TOutline>; out AIn: TOutline): TOutlineNode;
     { Delphi's Find Declaration (Alt+Up): the declaration of the name at the caret - a type, routine,
       variable, constant, or X.Member through X's type and its ancestors; the unit's file and the place

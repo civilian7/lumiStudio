@@ -168,25 +168,25 @@ try:
     blinked = [box for box in boxes if box]
     results.append(('the caret blinks', bool(blinked), 'clicked line 9', blinked))
 
-    # Shift+Ctrl+Down on a method's declaration: to its body (RetrieveClick: declared on line 26, body on 57)
-    click(*at(26, 20))
+    # Shift+Ctrl+Down on a method's declaration: to its body (RetrieveClick: declared on line 28, body on 60)
+    click(*at(28, 20))
     before = caret()
     keys(0x11, 0x10, 0x28)
     after = caret()
-    results.append(('Shift+Ctrl+Down to the body', after[1] == 57 or after[1] == 58, before, after))
+    results.append(('Shift+Ctrl+Down to the body', after[1] == 60 or after[1] == 61, before, after))
     keys(0x11, 0x10, 0x26)
     back = caret()
-    results.append(('Shift+Ctrl+Up back to the declaration', back[1] == 26, after, back))
+    results.append(('Shift+Ctrl+Up back to the declaration', back[1] == 28, after, back))
     print('selection', call('editor.selection'))
 
-    # Ctrl+click on a uses unit (line 10: Vcl.DataWindow), before anything opened it
+    # Ctrl+click on a uses unit (line 10: Data.DB), before anything opened it
     call('editor.setCaret', 'path=' + unit, 'line=1', 'column=1')
     time.sleep(0.5)
     before = caret()
     click(*at(10, 8), ctrl=True)
     time.sleep(1)
     after = caret()
-    results.append(('Ctrl+click opens the unit', after[0].lower() == 'vcl.datawindow.pas', before, after))
+    results.append(('Ctrl+click opens the unit', after[0].lower() == 'data.db.pas', before, after))
     # Ctrl+Enter on it, the unit Ctrl+click opened closed first
     print('close', call('file.close'))
     time.sleep(0.8)
@@ -197,7 +197,7 @@ try:
     before = caret()
     keys(0x11, 0x0D)
     after = caret()
-    results.append(('Ctrl+Enter opens the unit', after[0].lower() == 'vcl.datawindow.pas', before, after))
+    results.append(('Ctrl+Enter opens the unit', after[0].lower() == 'data.db.pas', before, after))
 
 except NotInFront as e:
     print('STOPPED:', e)

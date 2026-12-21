@@ -24,7 +24,6 @@ uses
   Vcl.Clipbrd,
   Vcl.Dialogs,
   System.IOUtils,
-  Vcl.Grids,
   Vcl.Controls,
   Vcl.Canvas,
   Vcl.ComboBox,
@@ -1481,11 +1480,8 @@ type
   ///   나옵니다.</para>
   ///   <para>대량으로 채울 때는 <see cref="BeginUpdate"/>/<see cref="EndUpdate"/> 로 감싸십시오.</para>
   /// </remarks>
-  TCustomGrid = class(TCustomControl, IPrintable, IGridEditorHost, IEditTarget, IUndoTarget, IExportTarget,
-    IGridSourceListener)
+  TCustomGrid = class(TCustomControl, IPrintable, IGridEditorHost, IEditTarget, IUndoTarget, IExportTarget)
   private
-    { DataSource: a data window (Vcl.Grids.TGridSource) the cells are read from and written to (virtual mode) }
-    FGridSource: TGridSource;
     { IPrintable — PreparePrint 가 계산해 두면 PrintPage 가 페이지마다 다시 쓴다. }
     FPrintLayoutF: TGridPrintLayoutF;
     FPrintTitle: string;
@@ -2342,10 +2338,6 @@ type
     function  ForwardImeToEditor(var AMessage: TMessage): Boolean;
     procedure SettleEditorComposition(const AEditor: IGridInplaceEditor; AAccept: Boolean);
   protected
-    procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
-    { IGridSourceListener: the source's columns and rows again }
-    procedure GridSourceChanged;
-    procedure SetGridSource(AValue: TGridSource);
     procedure CancelPointerTracking; override;
     /// <summary>디자인 중 열 머리글 → 그 열.</summary>
     function  DesignItemAt(AX, AY: Integer): TPersistent; override;
@@ -4327,8 +4319,6 @@ type
     function  UIAExpanded: Boolean;
     procedure UIAExpandSelf(const AExpand: Boolean);
   published
-    { a data window: its columns and rows shown, the edits written back }
-    property DataSource: TGridSource read FGridSource write SetGridSource;
     property Align;
     property AlternateRowInterval;
     property AutoFitMaxWidth;
@@ -5835,7 +5825,6 @@ end;
 
 destructor TCustomGrid.Destroy;
 begin
-  SetGridSource(nil);
   TCrashReport.Breadcrumb('Grid.Destroy begin rows=' + IntToStr(FRows.Count));
   FOnScrollEnd := nil;
   FreeAndNil(FGrouping);
@@ -11233,55 +11222,6 @@ begin
   FOnGetRowPreview(Self, LDataRow, Result);
 end;
 
-procedure TCustomGrid.SetGridSource(AValue: TGridSource);
-begin
-  if FGridSource = AValue then
-    Exit;
-  if Assigned(FGridSource) then
-  begin
-    FGridSource.RemoveListener(Self);
-    FGridSource.RemoveFreeNotification(Self);
-  end;
-  FGridSource := AValue;
-  if Assigned(FGridSource) then
-  begin
-    FGridSource.AddListener(Self);
-    FGridSource.FreeNotification(Self);
-    DataMode := gdmVirtual;
-    GridSourceChanged;
-  end;
-end;
-
-procedure TCustomGrid.Notification(AComponent: TComponent; AOperation: TOperation);
-begin
-  inherited Notification(AComponent, AOperation);
-  if (AOperation = opRemove) and (AComponent = FGridSource) then
-    FGridSource := nil;
-end;
-
-{ the source's columns (when they are not the grid's already) and its rows }
-procedure TCustomGrid.GridSourceChanged;
-begin
-  if FGridSource = nil then
-    Exit;
-  if FColumns.Count <> FGridSource.ColCount then
-  begin
-    FColumns.BeginUpdate;
-    try
-      FColumns.Clear;
-      for var Index := 0 to FGridSource.ColCount - 1 do
-      begin
-        var Column := FColumns.AddColumn(FGridSource.ColTitle(Index), Round(FGridSource.ColWidth(Index)));
-        Column.ReadOnly := FGridSource.ColReadOnly(Index);
-      end;
-    finally
-      FColumns.EndUpdate;
-    end;
-  end;
-  RowCount := FGridSource.RowCount;
-  Invalidate;
-end;
-
 function TCustomGrid.GetCell(ACol, ARow: Integer): string;
 var
   LRow: TRowData;
@@ -11292,12 +11232,7 @@ begin
   begin
     { ARow < 0 (MapRow 이 매핑 불가로 -1 반환)이면 콜백에 음수 행을 넘기지 않는다 — 사용자 코드의
       음수 배열 인덱스 방지. }
-    if (ARow >= 0) and Assigned(FGridSource) then
-    begin
-      if (ARow < FGridSource.RowCount) and (ACol >= 0) and (ACol < FGridSource.ColCount) then
-        Result := FGridSource.Cell(ARow, ACol);
-    end
-    else if (ARow >= 0) and Assigned(FOnGetCellText) then
+    if (ARow >= 0) and Assigned(FOnGetCellText) then
       FOnGetCellText(Self, ACol, ARow, Result);
     Exit;
   end;
@@ -13861,7 +13796,7 @@ begin
     Exit;
   end;
 
-  LPt := ScreenToClient(Mouse.CursorPos);
+  LPt := DblClickPos;
 
   { 헤더 컬럼 경계 더블클릭 → 자동 너비 조정 }
   if (goColResize in FOptions) and (LPt.Y < FixedRowsTop) then
@@ -21992,12 +21927,7 @@ begin
   if FDataMode = gdmVirtual then
   begin
     { ARow < 0 (MapRow=-1)이면 콜백에 음수 행을 넘기지 않는다(사용자 코드 음수 인덱스 방지). }
-    if (ARow >= 0) and Assigned(FGridSource) then
-    begin
-      if (ARow < FGridSource.RowCount) and (ACol >= 0) and (ACol < FGridSource.ColCount) then
-        FGridSource.SetCell(ARow, ACol, AValue);
-    end
-    else if (ARow >= 0) and Assigned(FOnSetCellText) then
+    if (ARow >= 0) and Assigned(FOnSetCellText) then
       FOnSetCellText(Self, ACol, ARow, AValue);
     Exit;
   end;

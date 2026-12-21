@@ -216,6 +216,10 @@ type
     { What the style sheets say for this control, or for its part APart
       (Grid::header). UI thread (painting). }
     function ComputedStyle(const APart: string = ''): TStyle;
+    { What the application's and the form's sheets and the control's own Style say of it (or of its part APart) in
+      the states AStates, and which properties they set (AAuthored) - the default sheet left out. For a control that
+      draws with another style system: those properties go over that system's. UI thread. }
+    function AuthoredStyle(const APart: string; AStates: TStyleStates; out AAuthored: TStyleProps): TStyle;
     { ---- UI Automation: what the control is and does, for Vcl.Automation.
       Called from any thread (UIA calls come from its own threads): read
       thread-safe properties only. The actions run on the UI thread. }
@@ -1286,6 +1290,29 @@ begin
   if BlendTransition(Result, Now) then
     { the next frame }
     Changed;
+end;
+
+function TControl.AuthoredStyle(const APart: string; AStates: TStyleStates; out AAuthored: TStyleProps): TStyle;
+var
+  Chain: array of TStyleNode;
+  C: TControl;
+  I, N: Integer;
+begin
+  { root (the form) first }
+  N := 0;
+  C := Self;
+  while Assigned(C) do begin Inc(N); C := C.FParent; end;
+  SetLength(Chain, N);
+  C := Self;
+  for I := N - 1 downto 0 do
+  begin
+    Chain[I] := StyleNodeOf(C);
+    C := C.FParent;
+  end;
+  Chain[N - 1].States := AStates;
+  C := Self;
+  while Assigned(C.FParent) do C := C.FParent;
+  Result := Vcl.Styles.ComputeAuthoredStyle(Chain, APart, C.ClassType, AAuthored);
 end;
 
 function TControl.CascadedStyle(const APart: string): TStyle;

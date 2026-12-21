@@ -68,7 +68,7 @@ type
     { File > Save Project As: the project's files (not its build output, lib, .git) copied into AFolder, which
       is opened then; '' or why not }
     function SaveProjectAs(const AFolder: string): string;
-    { the data windows declared in the project's forms (Name: TDataWindow with its Url and Columns) }
+    { the REST data sets declared in the project's forms (Name: TRestDataSet, its URL and fields) }
     function ProjectDataSources: TArray<TDataSource>;
     { Project > Deployment: what a built program needs beside it - its folder's files (not the compiler's
       units), the packages it imports (and theirs) and the native libraries they load, from the IDE's bin }
@@ -150,7 +150,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.IOUtils, System.Math, System.UITypes, Vcl.Base.Dialogs, Vcl.Timers, Vcl.Buttons, Vcl.Labels,
+  System.IOUtils, System.Math, System.UITypes, System.Generics.Collections, Vcl.Base.Dialogs, Vcl.Timers, Vcl.Buttons, Vcl.Labels,
   System.Lang, System.Json, Vcl.ListBox, Vcl.InputDialog, Vcl.Commands, Vcl.PageControl, Vcl.Panel, Vcl.CheckControls, Vcl.RangeControls, Vcl.Jobs, System.Process, IdeShell, IdeStrings,
   IdeMenus, LumiProjectFile, IdeToolPaths;
 {$ENDREGION}
@@ -1954,29 +1954,78 @@ begin
     except
       Continue;
     end;
-    var Index := 0;
-    while Index <= High(Lines) do
-    begin
-      var Text := Trim(Lines[Index]);
-      { Customers: TDataWindow {  - its values to the closing brace }
-      if Text.EndsWith('{') and Text.Contains(': TDataWindow') then
+    { a form's connections' base URLs by name, and its data sets with the connection they name; the URL is put
+      together once the whole form is read (a connection may come after the data set) }
+    var BaseUrls := TDictionary<string, string>.Create;
+    var Connections: TArray<string> := nil;
+    var Found: TArray<TDataSource> := nil;
+    try
+      var Index := 0;
+      while Index <= High(Lines) do
       begin
+        var Text := Trim(Lines[Index]);
+        var Kind := '';
+        if Text.EndsWith('{') and Text.Contains(': TRestConnection') then
+          Kind := 'connection'
+        else if Text.EndsWith('{') and Text.Contains(': TRestDataSet') then
+          Kind := 'dataset';
+        if Kind = '' then
+        begin
+          Inc(Index);
+          Continue;
+        end;
+        var Name := Trim(Copy(Text, 1, Pos(':', Text) - 1));
         var Source := Default(TDataSource);
         Source.FileName := FileName;
-        Source.Name := Trim(Copy(Text, 1, Pos(':', Text) - 1));
+        Source.Name := Name;
+        var Connection := '';
+        var Section := '';
+        { its block: properties at depth 1; SelectEndpoint's and FieldDefs' items deeper }
+        var Depth := 1;
         Inc(Index);
-        while (Index <= High(Lines)) and (Trim(Lines[Index]) <> '}') do
+        while (Index <= High(Lines)) and (Depth > 0) do
         begin
           var Value := Trim(Lines[Index]);
-          if Value.StartsWith('Url ') or Value.StartsWith('Url=') then
+          if Depth = 1 then
+          begin
+            if Value.StartsWith('BaseUrl ') or Value.StartsWith('BaseUrl=') then
+              BaseUrls.AddOrSetValue(Name, FormValueText(Value))
+            else if Value.StartsWith('Connection ') or Value.StartsWith('Connection=') then
+              Connection := Trim(Copy(Value, Pos('=', Value) + 1, MaxInt))
+            else if Value.StartsWith('SelectEndpoint ') then
+              Section := 'select'
+            else if Value.StartsWith('FieldDefs ') then
+              Section := 'fields'
+            else if Value.Contains('=') then
+              Section := '';
+          end
+          else if (Section = 'select') and Value.StartsWith('Path ') then
             Source.Url := FormValueText(Value)
-          else if Value.StartsWith('Columns ') or Value.StartsWith('Columns=') then
-            Source.Columns := FormValueText(Value);
+          else if (Section = 'fields') and Value.StartsWith('Name ') then
+            Source.Fields := Source.Fields + [FormValueText(Value)];
+          // a line opens and closes blocks: an opening brace or bracket counts, a closing one uncounts (no strings here hold one)
+          for var Ch in Value do
+            if CharInSet(Ch, ['{', '[']) then
+              Inc(Depth)
+            else if CharInSet(Ch, ['}', ']']) then
+              Dec(Depth);
           Inc(Index);
         end;
-        Result := Result + [Source];
+        if Kind = 'dataset' then
+        begin
+          Found := Found + [Source];
+          Connections := Connections + [Connection];
+        end;
       end;
-      Inc(Index);
+      for var I := 0 to High(Found) do
+      begin
+        var Base := '';
+        if BaseUrls.TryGetValue(Connections[I], Base) and (Base <> '') then
+          Found[I].Url := Base.TrimRight(['/']) + '/' + Found[I].Url.TrimLeft(['/']);
+        Result := Result + [Found[I]];
+      end;
+    finally
+      BaseUrls.Free;
     end;
   end;
 end;

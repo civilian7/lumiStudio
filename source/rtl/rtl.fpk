@@ -131,6 +131,7 @@ contains
   System.StringsExt,
   System.Uuid,
   System.Manifest,
-  System.Template;
+  System.Template,
+  System.UrlFetch;
 
 end.

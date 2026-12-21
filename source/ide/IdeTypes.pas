@@ -11,9 +11,11 @@ uses
 {$ENDREGION}
 
 type
-  { a data window of the project's forms (View > Data Explorer): its form file, name, resource and columns }
+  { a REST data set of the project's forms (View > Data Explorer): its form file, name, the URL it opens (its
+    connection's BaseUrl and its SelectEndpoint's path) and its FieldDefs' names }
   TDataSource = record
-    FileName, Name, Url, Columns: string;
+    FileName, Name, Url: string;
+    Fields: TArray<string>;
   end;
 
   { a resource string of the project's units (Project > Languages): the unit, its name and the text compiled in }

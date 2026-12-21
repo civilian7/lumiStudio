@@ -2,7 +2,7 @@ unit Lumi;
 
 { The platform in one name: `uses Lumi;` (or .lumiproj "uses": ["Lumi"],
   which gives it to every unit of a project) brings forms, controls, styles,
-  settings, the command line and data windows. The units stay reachable by
+  settings, the command line and the data-aware grid. The units stay reachable by
   their own names (Vcl.Base.Forms.TForm) and can be used one by one as well.
 
   Internal units (Vcl.Automation, System.TypInfoExt, the Windows API) are not passed on:
@@ -16,7 +16,6 @@ uses export
   Vcl.Base.Controls,
   Vcl.Base.Forms,
   Vcl.Base.StdCtrls,
-  Vcl.Grids,
   { the standard controls (SC's, the controls package): Label, Edit, Memo, Button, CheckBox, RadioButton,
     GroupBox, Panel, ListBox, ComboBox, Grid }
   Vcl.Labels,
@@ -31,7 +30,8 @@ uses export
   Vcl.FormFile,
   System.Settings,
   System.CommandLine,
-  Vcl.DataWindow;
+  Data.DB,
+  Vcl.DBGrids;
 
 implementation
 

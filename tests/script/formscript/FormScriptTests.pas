@@ -8,6 +8,8 @@ uses
   System.SysUtils,
   System.Classes,
   System.Rtti,
+  System.UITypes,
+  Vcl.Base.Controls,
   fpcunit,
   testregistry,
   TestChk,
@@ -48,6 +50,7 @@ type
     procedure FreedComponent_RefusesWithoutCrash;
     procedure Run_StartsAnew;
     procedure Click_AsDelphi;
+    procedure MouseClick_OnClickOnce;
   end;
 
 implementation
@@ -214,6 +217,35 @@ begin
   Check.Click;
   Chk.AreEqual(2, FClicks, 'the check box''s OnClick');
   Chk.IsFalse(Check.Checked, 'Click does not toggle');
+end;
+
+type
+  { the form's way in to a control's mouse entries (protected) }
+  TMouseEntry = class(Vcl.Base.Controls.TControl);
+
+{ the left button down and up at (5, 5), as the form passes them on }
+procedure MouseClick(AControl: Vcl.Base.Controls.TControl);
+begin
+  TMouseEntry(AControl).MouseButtonDown(mbLeft, 5, 5, []);
+  TMouseEntry(AControl).MouseButtonUp(mbLeft, 5, 5, []);
+end;
+
+{ a mouse click (left button down and up inside) fires OnClick once - the button clicks in its own MouseUp, the
+  surface must not click it again - and toggles a check box once }
+procedure TFormScriptTests.MouseClick_OnClickOnce;
+begin
+  FButton.OnClick := ButtonClicked;
+  FButton.SetBounds(10, 10, 80, 28);
+  MouseClick(FButton);
+  Chk.AreEqual(1, FClicks, 'the button');
+
+  var Check := TCheckBox.Create(FForm);
+  Check.Parent := FForm;
+  Check.SetBounds(10, 50, 120, 24);
+  Check.OnClick := ButtonClicked;
+  MouseClick(Check);
+  Chk.AreEqual(2, FClicks, 'the check box');
+  Chk.IsTrue(Check.Checked, 'one toggle');
 end;
 
 initialization

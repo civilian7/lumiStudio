@@ -68,6 +68,9 @@
     FOnStartDrag: TStartDragEvent;
     FPaintTarget: ID2D1RenderTarget;
     FMouseDownInside: Boolean;
+    { the place of the double-click DblClick answers, while it runs }
+    FDblClickAt: TPoint;
+    FDblClickKnown: Boolean;
     FInAlign: Boolean;
     FOnClick: TNotifyEvent;
     FOnDblClick: TNotifyEvent;
@@ -214,6 +217,10 @@
 {$ENDIF}
     procedure Click; virtual;
     procedure DblClick; virtual;
+    { where the double-click DblClick answers was, in client pixels: the message's own place (the cursor may have
+      moved since, and posted input - a test, UI Automation - has no cursor there at all); the cursor's place for a
+      DblClick called from code }
+    function DblClickPos: TPoint;
     procedure DoEnter; virtual;
     procedure DoExit; virtual;
     function DoMouseWheel(Shift: TShiftState; WheelDelta: Integer; MousePos: TPoint): Boolean; virtual;
@@ -639,8 +646,23 @@ end;
 
 procedure SC_SURFACE_CLASS.DoubleClick(X, Y: Single);
 begin
-  if csDoubleClicks in FControlStyle then
+  if not (csDoubleClicks in FControlStyle) then
+    Exit;
+  FDblClickAt := Point(Round(X), Round(Y));
+  FDblClickKnown := True;
+  try
     DblClick;
+  finally
+    FDblClickKnown := False;
+  end;
+end;
+
+function SC_SURFACE_CLASS.DblClickPos: TPoint;
+begin
+  if FDblClickKnown then
+    Result := FDblClickAt
+  else
+    Result := ScreenToClient(Mouse.CursorPos);
 end;
 
 procedure SC_SURFACE_CLASS.KeyChar(AChar: WideChar);

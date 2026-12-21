@@ -1,6 +1,6 @@
 r"""Code completion with real keys (user 2026-12-07: implement the editor's completion; accepting with Enter hung,
-an item made with Default had snippet 0). On a copy of ..\samples\customers: "Customers." lists TDataWindow's members,
-"Ret" + Ctrl+Space then Enter writes "Customers.Retrieve". The IDE in front before every key, else stop.
+an item made with Default had snippet 0). On a copy of ..\samples\customers: "Customers." lists TRestDataSet's members,
+"OpenA" + Ctrl+Space then Enter writes "Customers.OpenAsync". The IDE in front before every key, else stop.
   python -I editor_complete.py <bin folder> <out folder>"""
 import ctypes, json, os, shutil, subprocess, sys, time
 from ctypes import wintypes
@@ -174,8 +174,8 @@ try:
     r = wintypes.RECT()
     user32.GetWindowRect(hwnd, ctypes.byref(r))
     click((r.left + r.right) // 2, r.top + 260)
-    # the end of line 60 (RetrieveClick's "Customers.Retrieve;"), a new line, then "Customers."
-    call('editor.setCaret', 'path=' + unit, 'line=60', 'column=200')
+    # the end of line 64 (RetrieveClick's "Customers.OpenAsync;"), a new line, then "Customers."
+    call('editor.setCaret', 'path=' + unit, 'line=64', 'column=200')
     time.sleep(0.5)
     print('caret', caret(), 'popups before', popups())
     keys(0x0D)
@@ -184,7 +184,7 @@ try:
     print('after "Customers." popups', popups())
     shot('complete_dot')
     keys(0x1B)
-    type_text('Ret')
+    type_text('OpenA')
     keys(0x11, 0x20)
     time.sleep(1.5)
     print('after Ctrl+Space popups', popups())
@@ -205,9 +205,9 @@ try:
         print('pid', proc.pid); time.sleep(float(os.environ['HOLD']))
     text = call('editor.text', 'path=' + unit)
     lines = (text.get('text', '') if isinstance(text, dict) else str(text)).splitlines()
-    got = lines[60] if len(lines) > 60 else ''
-    print('line 61:', repr(got))
-    print('ok' if got.strip() == 'Customers.Retrieve' else 'FAIL')
+    got = lines[64] if len(lines) > 64 else ''
+    print('line 65:', repr(got))
+    print('ok' if got.strip() == 'Customers.OpenAsync' else 'FAIL')
 except NotInFront as e:
     print('STOPPED:', e)
 finally:

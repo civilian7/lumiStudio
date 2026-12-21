@@ -5849,11 +5849,17 @@ begin
     Check('deployment', IdeNeeds.Contains('rtl.fpl') and IdeNeeds.Contains('vcl.fpl') and IdeNeeds.Contains('vclx.fpl') and
       IdeNeeds.Contains('net.fpl') and IdeNeeds.Contains('libssl-3-x64.dll') and
       not IdeNeeds.Contains('lumihttp') and not IdeNeeds.Contains('kernel32'), IdeNeeds);
-    { View > Data Explorer: a data window put into a form file of the project - its resource and columns in the tree }
+    { View > Data Explorer: a REST data set put into a form file of the project - its URL (the connection's base
+      and its select path; the connection after it) and its fields in the tree }
     var DataForm := TPath.Combine(Shell.FFolder, 'DataCheck.form');
     TFile.WriteAllText(DataForm, 'format 1' + sLineBreak + sLineBreak + 'form DataCheck: TForm {' + sLineBreak +
-      '  Customers: TDataWindow {' + sLineBreak + '    Url = "http://127.0.0.1:1/customers"' + sLineBreak +
-      '    Columns = "id:번호:60:ro; name:이름:150"' + sLineBreak + '  }' + sLineBreak + '}' + sLineBreak, TEncoding.UTF8);
+      '  Customers: TRestDataSet {' + sLineBreak + '    Connection = Backend' + sLineBreak +
+      '    SelectEndpoint = {' + sLineBreak + '      Path = "/customers"' + sLineBreak + '    }' + sLineBreak +
+      '    FieldDefs = [' + sLineBreak + '      {' + sLineBreak + '        Name = "id"' + sLineBreak +
+      '        DataType = ftInteger' + sLineBreak + '      }' + sLineBreak + '      {' + sLineBreak +
+      '        Name = "name"' + sLineBreak + '        DataType = ftString' + sLineBreak + '      }' + sLineBreak +
+      '    ]' + sLineBreak + '  }' + sLineBreak + '  Backend: TRestConnection {' + sLineBreak +
+      '    BaseUrl = "http://127.0.0.1:1/"' + sLineBreak + '  }' + sLineBreak + '}' + sLineBreak, TEncoding.UTF8);
     ExecuteCommand('view.dataExplorer');
     var DataNodes := '';
     for var Index := 0 to Shell.DataTree.RootNodes.Count - 1 do
@@ -5865,8 +5871,8 @@ begin
     end;
     SysUtils.DeleteFile(DataForm);
     Shell.ShowDockPanel('project');
-    Check('data explorer', DataNodes.Contains('DataCheck.Customers[http://127.0.0.1:1/customers]') and DataNodes.Contains('id  번호') and
-      DataNodes.Contains('name  이름'), DataNodes);
+    Check('data explorer', DataNodes.Contains('DataCheck.Customers[http://127.0.0.1:1/customers]') and DataNodes.Contains(' id') and
+      DataNodes.Contains(' name'), DataNodes);
     { View > Model View: a tab with the viewer; the project's classes (Shapes' TShape and its heirs) and units as the
       model it draws }
     var Viewer := Shell.ModelViewer;

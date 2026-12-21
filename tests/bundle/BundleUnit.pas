@@ -12,9 +12,9 @@ function Describe: string;
 begin
   var Button := autofree TButton.Create(nil);
   Button.Caption := 'ok';
-  var Window := autofree TDataWindow.Create(nil);
+  var Grid := autofree TDbGrid.Create(nil);
   var Red := CssColor('red');
-  Result := $'{Button.Caption} {Window.ClassName} {Ord(Red.A > 0)}';
+  Result := $'{Button.Caption} {Grid.ClassName} {Ord(Red.A > 0)}';
 end;
 
 end.

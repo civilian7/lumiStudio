@@ -2262,7 +2262,7 @@ procedure TCustomStatusBar.DblClick;
 begin
   inherited;
 
-  var LPt := ScreenToClient(Mouse.CursorPos);
+  var LPt := DblClickPos;
   var LItem := FindItemAt(LPt.X, LPt.Y);
 
   if LItem is TStatusPanel then

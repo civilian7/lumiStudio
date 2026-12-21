@@ -42,7 +42,7 @@ GROUPS = {
     'Vcl.Mask': ['SCMaskEdit', 'SCRegexMask'],
     'Vcl.Samples.Spin': ['SCSpinEdit'],
     'Vcl.ButtonGroup': ['SCButtonGroup'],
-    'Vcl.Grids': ['Vcl.Grids', 'Vcl.Grid', 'Vcl.GridSelection', 'Vcl.GridUndo', 'Vcl.GridStyleRules', 'Vcl.GroupTitleRenderer'],
+    'Vcl.Grids': ['Vcl.Grid', 'Vcl.GridSelection', 'Vcl.GridUndo', 'Vcl.GridStyleRules', 'Vcl.GroupTitleRenderer'],
     'Vcl.ValEdit': ['SCValueListEditor'],
     'Vcl.DBCtrls': ['Vcl.DBCtrls', 'Vcl.DataControls', 'Vcl.DbExtraCtrls', 'Vcl.DbMoreCtrls', 'Vcl.DbValueCtrls', 'Vcl.DbListCtrls',
                     'Vcl.DbLookupCombo', 'Vcl.DbNavigator', 'Vcl.DbFieldControls', 'Vcl.DbFieldLink', 'Vcl.DbMapping',

@@ -1,0 +1,16 @@
+program CssBridgeTest;
+
+{ Vcl.StyleBridge: the application's CSS (#name, a form's sheet, a control's own Style) over the style the SC controls
+  draw with. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  CssBridgeTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.

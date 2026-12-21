@@ -590,7 +590,7 @@ begin
     Names := '';
     for R in Registered do
       Names := Names + R.Page + '/' + R.ComponentClass.ClassName + ' ';
-    Check((FindRegistered('TButton') <> nil) and (FindRegistered('TDataWindow') <> nil),
+    Check((FindRegistered('TButton') <> nil) and (FindRegistered('TDbGrid') <> nil),
       '  Register called through REGPROCS', Trim(Names));
     ButtonClass := FindRegistered('TButton');
     Check((ButtonClass <> nil) and (ButtonClass = TButton), '  registered class is the host''s TButton (one ui)');

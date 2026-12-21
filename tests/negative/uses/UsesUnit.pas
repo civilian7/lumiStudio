@@ -1,13 +1,13 @@
 unit UsesUnit;
 
 { A unit that forgets a uses entry (TEdit: Vcl.Edit) and keeps one it does
-  not need (Win32.Foundation; Vcl.Grids is not reported: it has an
-  initialization section). }
+  not need (Win32.Foundation; a unit with an initialization section would
+  not be reported). }
 
 interface
 
 uses
-  Classes, Vcl.Grids, Win32.Foundation;
+  Classes, Win32.Foundation;
 
 procedure MakeEdit;
 

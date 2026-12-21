@@ -23,7 +23,6 @@ uses
   Vcl.DbNavigator,
   Vcl.DataControls,
   Vcl.DbLookupCombo,
-  Vcl.DataWindow,
   Vcl.Db.Design,
   Vcl.MemTable.Design,
   Vcl.DbGrid.Design,
@@ -53,10 +52,9 @@ resourcestring
   SDbSliderDescription = '필드 값을 슬라이더로 고릅니다.';
   SDbRatingDescription = '필드 값을 별점으로 보여 주고 고릅니다.';
   SDbColorButtonDescription = '필드에 연결한 색 고르기 단추입니다.';
-  SDataWindowDescription = 'REST 자원의 행을 가져와 편집하고, 바뀐 행만 저장합니다.';
 
 var
-  Descriptions: array[0..22] of TResStringItem;
+  Descriptions: array[0..21] of TResStringItem;
 
 {$embedstr MemDataSetIcon 'icons\MemDataSet.svg'}
 {$embedstr GridIcon 'icons\Grid.svg'}
@@ -81,7 +79,7 @@ var
 procedure Register;
 begin
   RegisterComponents('Data Access', [Vcl.MemTable.TMemTable]);
-  RegisterComponents('Data Controls', [Vcl.DBGrids.TDbGrid, Vcl.DbNavigator.TDbNavigator, Vcl.DataControls.TDbText, Vcl.DataControls.TDbEdit, Vcl.DataControls.TDbMemo, Vcl.DataControls.TDbImage, Vcl.DataControls.TDbListBox, Vcl.DataControls.TDbComboBox, Vcl.DataControls.TDbCheckBox, Vcl.DataControls.TDbRadioGroup, Vcl.DbLookupCombo.TDbLookupCombo, Vcl.DataControls.TDbMaskEdit, Vcl.DataControls.TDbButtonEdit, Vcl.DataControls.TDbComboEdit, Vcl.DataControls.TDbSpinEdit, Vcl.DataControls.TDbDateTimePicker, Vcl.DataControls.TDbMonthCalendar, Vcl.DataControls.TDbSwitch, Vcl.DataControls.TDbSlider, Vcl.DataControls.TDbRating, Vcl.DataControls.TDbColorButton, Vcl.DataWindow.TDataWindow]);
+  RegisterComponents('Data Controls', [Vcl.DBGrids.TDbGrid, Vcl.DbNavigator.TDbNavigator, Vcl.DataControls.TDbText, Vcl.DataControls.TDbEdit, Vcl.DataControls.TDbMemo, Vcl.DataControls.TDbImage, Vcl.DataControls.TDbListBox, Vcl.DataControls.TDbComboBox, Vcl.DataControls.TDbCheckBox, Vcl.DataControls.TDbRadioGroup, Vcl.DbLookupCombo.TDbLookupCombo, Vcl.DataControls.TDbMaskEdit, Vcl.DataControls.TDbButtonEdit, Vcl.DataControls.TDbComboEdit, Vcl.DataControls.TDbSpinEdit, Vcl.DataControls.TDbDateTimePicker, Vcl.DataControls.TDbMonthCalendar, Vcl.DataControls.TDbSwitch, Vcl.DataControls.TDbSlider, Vcl.DataControls.TDbRating, Vcl.DataControls.TDbColorButton]);
 
   RegisterFormClassIcon(Vcl.MemTable.TMemTable, DecodeEmbedded(MemDataSetIcon));
   RegisterFormClassIcon(Vcl.DBGrids.TDbGrid, DecodeEmbedded(GridIcon));
@@ -105,7 +103,6 @@ begin
   RegisterFormClassIcon(Vcl.DataControls.TDbSlider, DecodeEmbedded(SliderIcon));
   RegisterFormClassIcon(Vcl.DataControls.TDbRating, DecodeEmbedded(RatingIcon));
   RegisterFormClassIcon(Vcl.DataControls.TDbColorButton, DecodeEmbedded(ButtonIcon));
-  RegisterFormClassIcon(Vcl.DataWindow.TDataWindow, DecodeEmbedded(GridIcon));
 
   RegisterComponentEditor(Data.DB.TDataSource, Vcl.Db.Design.TDataSourceEditor);
   RegisterComponentEditor(Vcl.MemTable.TMemTable, Vcl.MemTable.Design.TMemTableEditor);
@@ -133,7 +130,6 @@ begin
   RegisterComponentDescription(Vcl.DataControls.TDbSlider, @SDbSliderDescription);
   RegisterComponentDescription(Vcl.DataControls.TDbRating, @SDbRatingDescription);
   RegisterComponentDescription(Vcl.DataControls.TDbColorButton, @SDbColorButtonDescription);
-  RegisterComponentDescription(Vcl.DataWindow.TDataWindow, @SDataWindowDescription);
 end;
 
 initialization
@@ -159,7 +155,6 @@ initialization
   Descriptions[19].Res := @SDbSliderDescription; Descriptions[19].Name := 'SDbSliderDescription';
   Descriptions[20].Res := @SDbRatingDescription; Descriptions[20].Name := 'SDbRatingDescription';
   Descriptions[21].Res := @SDbColorButtonDescription; Descriptions[21].Name := 'SDbColorButtonDescription';
-  Descriptions[22].Res := @SDataWindowDescription; Descriptions[22].Name := 'SDataWindowDescription';
   SCRegisterResStrings('Vcl.DBReg', Descriptions);
 
 finalization
@@ -186,7 +181,6 @@ finalization
   UnregisterComponentDescription(Vcl.DataControls.TDbSlider);
   UnregisterComponentDescription(Vcl.DataControls.TDbRating);
   UnregisterComponentDescription(Vcl.DataControls.TDbColorButton);
-  UnregisterComponentDescription(Vcl.DataWindow.TDataWindow);
   SCUnregisterResStrings(Descriptions);
 
 end.

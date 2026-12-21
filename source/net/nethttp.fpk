@@ -28,6 +28,7 @@ contains
   Net.HttpUploader,
   Net.Ntlm,
   Net.WebSocketParser,
-  Net.WebSocketClient;
+  Net.WebSocketClient,
+  Net.UrlFetch;
 
 end.

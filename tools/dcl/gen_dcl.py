@@ -84,7 +84,7 @@ PACKAGES = [
                            ('Vcl.DataControls', 'TDbDateTimePicker', 'DateTimePicker'),
                            ('Vcl.DataControls', 'TDbMonthCalendar', 'MonthCalendar'), ('Vcl.DataControls', 'TDbSwitch', 'Switch'),
                            ('Vcl.DataControls', 'TDbSlider', 'Slider'), ('Vcl.DataControls', 'TDbRating', 'Rating'),
-                           ('Vcl.DataControls', 'TDbColorButton', 'Button'), ('Vcl.DataWindow', 'TDataWindow', 'Grid')]),
+                           ('Vcl.DataControls', 'TDbColorButton', 'Button')]),
     ]),
     # the pivot grid and its field list; the link that feeds it a dataset with the data controls
     ('vclpivot', 'source/vcl/vclpivot.fpk', 'Vcl.PivotReg', [
@@ -257,8 +257,6 @@ DESCRIPTIONS = {
     'TDbSlider': ('필드 값을 슬라이더로 고릅니다.', "Chooses a field's value with a slider."),
     'TDbRating': ('필드 값을 별점으로 보여 주고 고릅니다.', "Shows and chooses a field's value as a star rating."),
     'TDbColorButton': ('필드에 연결한 색 고르기 단추입니다.', 'A color picker button bound to a field.'),
-    'TDataWindow': ('REST 자원의 행을 가져와 편집하고, 바뀐 행만 저장합니다.',
-                    "Retrieves a REST resource's rows, edits them and saves only the changed ones."),
     # vcleditor*
     'TTextEditor': ('구문 강조, 접기, 미니맵을 갖춘 텍스트 편집기입니다.', 'A text editor: syntax highlighting, folding, a minimap.'),
     'TTextEditorMacroRecorder': ('텍스트 편집기의 키 입력을 기록하고 재생합니다.', "Records and plays back a text editor's keystrokes."),

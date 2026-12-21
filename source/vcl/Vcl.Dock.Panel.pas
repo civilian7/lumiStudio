@@ -888,8 +888,8 @@ procedure TDockPanel.DblClick;
 begin
   inherited;
 
-  // 캡션 본문 더블클릭만 처리한다(버튼 위 더블클릭은 무시). 커서 위치로 캡션 히트를 판정한다.
-  var LPoint := ScreenToClient(Mouse.CursorPos);
+  // 캡션 본문 더블클릭만 처리한다(버튼 위 더블클릭은 무시). 더블클릭한 자리로 캡션 히트를 판정한다.
+  var LPoint := DblClickPos;
   if HitTest(LPoint.X, LPoint.Y) = dphCaption then
   begin
     DoCaptionDblClick;

@@ -61,6 +61,12 @@ type
     TransitionColor, TransitionBackground, TransitionBorder: Single;
   end;
 
+  { the properties of a TStyle, for which of them the application said something (ComputeAuthoredStyle) }
+  TStyleProp = (spColor, spBackground, spBorderColor, spBorderWidth, spBorderRadius, spPadding, spFontFamily,
+    spFontSize, spFontWeight, spTextAlign);
+  TStyleProps = set of TStyleProp;
+  PStyleProps = ^TStyleProps;
+
   { what a selector sees of one element }
   TStyleNode = record
     Types: TStringArray;     // own class first, then its ancestors (no T)
@@ -87,6 +93,11 @@ procedure SetAppStyleText(const AText, AFileName: string);
 { The computed style of AChain's last element (or of its part APart).
   AFormClass selects the form sheets. }
 function ComputeStyle(const AChain: array of TStyleNode; const APart: string; AFormClass: TClass): TStyle;
+{ The same, and AAuthored: the properties that the application's sheets, the form's sheets or the element's own Style
+  declare for the element (or its part) itself - not the default sheet, not what is inherited. For a control that
+  draws with another library's style system: it takes these over its own. }
+function ComputeAuthoredStyle(const AChain: array of TStyleNode; const APart: string; AFormClass: TClass;
+  out AAuthored: TStyleProps): TStyle;
 
 { Bumped whenever a sheet changes: cached styles older than this are stale. }
 function StyleGeneration: Integer;
@@ -1626,8 +1637,38 @@ type
 
 { The cascade for one element (or part): declarations of matching rules,
   ordered by level, specificity, order; inline style last. }
+{ the properties a declaration sets: applied to a style of marks, what changed (a shorthand sets several) }
+function DeclaredProps(const AName, AValue: string): TStyleProps;
+begin
+  Result := [];
+  if AName = 'text-align' then
+    Exit([spTextAlign]);
+  var Mark := Default(TStyle);
+  Mark.Color.A := -1;
+  Mark.Background.A := -1;
+  Mark.BorderColor.A := -1;
+  Mark.BorderWidth := -1;
+  Mark.BorderRadius := -1;
+  Mark.Padding := -1;
+  Mark.FontSize := -1;
+  Mark.FontWeight := -1;
+  Mark.FontFamily := #0;
+  var Probe := Mark;
+  if not Apply(Probe, AName, AValue) then
+    Exit;
+  if Probe.Color.A <> Mark.Color.A then Include(Result, spColor);
+  if Probe.Background.A <> Mark.Background.A then Include(Result, spBackground);
+  if Probe.BorderColor.A <> Mark.BorderColor.A then Include(Result, spBorderColor);
+  if Probe.BorderWidth <> Mark.BorderWidth then Include(Result, spBorderWidth);
+  if Probe.BorderRadius <> Mark.BorderRadius then Include(Result, spBorderRadius);
+  if Probe.Padding <> Mark.Padding then Include(Result, spPadding);
+  if Probe.FontSize <> Mark.FontSize then Include(Result, spFontSize);
+  if Probe.FontWeight <> Mark.FontWeight then Include(Result, spFontWeight);
+  if Probe.FontFamily <> Mark.FontFamily then Include(Result, spFontFamily);
+end;
+
 procedure Cascade(var S: TStyle; const AChain: array of TStyleNode; ALast: Integer; const APart: string;
-  AFormClass: TClass);
+  AFormClass: TClass; AAuthored: PStyleProps = nil);
 var
   M: array of TMatched;
   Order: Integer;
@@ -1716,7 +1757,8 @@ begin
       PushStr(S.Vars, X.Decl.Name + '=' + X.Decl.Value);
   for X in M do
     if (Copy(X.Decl.Name, 1, 2) <> '--') and ResolveVars(X.Decl.Value, S.Vars, V, Missing) then
-      Apply(S, X.Decl.Name, V);
+      if Apply(S, X.Decl.Name, V) and Assigned(AAuthored) and (X.Level >= 1) then
+        AAuthored^ := AAuthored^ + DeclaredProps(X.Decl.Name, V);
 end;
 
 function ComputeStyle(const AChain: array of TStyleNode; const APart: string; AFormClass: TClass): TStyle;
@@ -1736,6 +1778,35 @@ begin
     begin
       Result := Inherit(Result);
       Cascade(Result, AChain, High(AChain), APart, AFormClass);
+    end;
+  finally
+    LeaveCriticalSection(GLock);
+  end;
+end;
+
+function ComputeAuthoredStyle(const AChain: array of TStyleNode; const APart: string; AFormClass: TClass;
+  out AAuthored: TStyleProps): TStyle;
+var
+  I: Integer;
+begin
+  AAuthored := [];
+  EnterCriticalSection(GLock);
+  try
+    Result := InitialStyle;
+    for I := 0 to High(AChain) do
+    begin
+      if I > 0 then
+        Result := Inherit(Result);
+      { what is said of the element itself: its own step (the part's, when it is a part) }
+      if (I = High(AChain)) and (APart = '') then
+        Cascade(Result, AChain, I, '', AFormClass, @AAuthored)
+      else
+        Cascade(Result, AChain, I, '', AFormClass);
+    end;
+    if APart <> '' then
+    begin
+      Result := Inherit(Result);
+      Cascade(Result, AChain, High(AChain), APart, AFormClass, @AAuthored);
     end;
   finally
     LeaveCriticalSection(GLock);

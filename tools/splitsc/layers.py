@@ -34,25 +34,25 @@ EDITOR_FOLDERS = {'vcleditor': 'Core', 'vcleditorcode': 'Code', 'vcleditordiff':
 # the grid (Vcl.Grid, the tree list) and what only it uses - filters, change tracking, undo, export to CSV, Excel
 # and the rest (2026-12-06: a fifth of vclctrls' exports): above vclctrls, an application without a grid leaves it
 GRID_ROOTS = ['Vcl.Grid', 'Vcl.TreeList', 'Vcl.GridFilterBuilderDlg']
-# the data-aware controls and the data window (Delphi's vcldb, 2026-12-06): above vclctrls, what they need beyond it
+# the data-aware controls (Delphi's vcldb, 2026-12-06; the data window was removed 2026-12-21): above vclctrls, what they need beyond it
 # with them - an application without data sets does not link them
 # (in no package yet: Vcl.DbBoardCtrls uses the pivot grid, whose engine - SCPivotEngine - is not ported yet;
 # Vcl.DbMoreCtrls the barcode, whose Vcl.Barcode.Engine, Options and Types are not either; Vcl.DbMarkdownEditor
 # the markdown editor, on the WebView2 viewer - Vcl.Edge, the IDE's)
 DB_ROOTS = ['Vcl.DataControls', 'Vcl.DataSetBinding', 'Vcl.DBCtrls', 'Vcl.DbFieldLink', 'Vcl.DBGrids', 'Vcl.DbLookupCombo',
             'Vcl.DbMapping', 'Vcl.DbNavigator', 'Vcl.DbExtraCtrls', 'Vcl.DbFieldControls',
-            'Vcl.DbListCtrls', 'Vcl.DbValueCtrls', 'Vcl.DataWindow']
+            'Vcl.DbListCtrls', 'Vcl.DbValueCtrls']
 LIMIT = 58000
 # what the simplest controls are, and what an application's palette holds
 BASE_ROOTS = ['Vcl.Labels', 'Vcl.Panel',
               # what the platform's ui package held: forms, the windowless controls, styles, the IDE's open API
               'System.Lang', 'Vcl.Styles', 'Vcl.Rtti', 'Vcl.CommandLine', 'Vcl.Settings', 'Vcl.FormFile', 'Vcl.FormFile.Check', 'Vcl.Base.Graphics',
               'Vcl.Base.Controls', 'Vcl.Timers', 'Vcl.Clipbrd', 'Vcl.Base.Dialogs', 'Vcl.Base.Forms', 'Vcl.Automation', 'Vcl.Base.StdCtrls',
-              'Vcl.Base.ExtCtrls', 'Vcl.Grids', 'Vcl.Commands', 'Vcl.Events', 'Vcl.Jobs', 'Vcl.CommandServer',
+              'Vcl.Base.ExtCtrls', 'Vcl.Commands', 'Vcl.Events', 'Vcl.Jobs', 'Vcl.CommandServer',
               'Ide.ToolsApi', 'Vcl.IdeServices', 'Vcl.IdeServices.Api']
 CONTROL_ROOTS = ['Vcl.Buttons', 'Vcl.Edit', 'Vcl.Memo', 'Vcl.ListBox', 'Vcl.ComboBox', 'Vcl.CheckControls', 'Vcl.RadioGroup',
                  'Vcl.PageControl', 'Vcl.TreeView', 'Vcl.Samples.Spin', 'Vcl.StatusBar', 'Vcl.ScrollBox', 'Vcl.Mask',
-                 'Vcl.DateTimePicker', 'Vcl.ImageBox', 'Vcl.Grids',
+                 'Vcl.DateTimePicker', 'Vcl.ImageBox',
                  # the rest of Delphi's palette pages (Additional, Win32, Windows 10, Dialogs)
                  'Vcl.Splitter', 'Vcl.ListView', 'Vcl.Shape', 'Vcl.Bevel', 'Vcl.UpDown', 'Vcl.TabControl', 'Vcl.FlowPanel',
                  'Vcl.GridPanel', 'Vcl.ValEdit', 'Vcl.WinXCtrls', 'Vcl.PaintBox', 'Vcl.TrayIcon', 'Vcl.RangeControls',
@@ -74,8 +74,8 @@ HEAD = {
   vcl: the controls an application's forms are made of (see vcl.fpk). }""",
     'vclgrid': """{ The grid (Vcl.Grid) and the tree list, with what only they use: editors, filters and the filter builder,
   selection, change tracking, undo, style rules, export (CSV, Excel ...). }""",
-    'vcldb': """{ The data-aware controls (edits, grids, lookups, navigator, boards ...) and the data window over REST
-  (Vcl.DataWindow), with Lumi, the platform in one name: Delphi's vcldb. }""",
+    'vcldb': """{ The data-aware controls (edits, grids, lookups, navigator, boards ...), with Lumi, the platform in one name:
+  Delphi's vcldb. }""",
     'vcleditordb': """{ The text editor bound to a data set field (TextEditor\\Db: TDBTextEditor). }""",
     'vclx': """{ The rest of the components (see vcl.fpk): docking, the inspector, viewers, dialogs ... - the IDE's and an application's. }""",
     'vcleditor': """{ The text editor's core (source\\vcl\\TextEditor\\Core): the control - lines, caret, painting,

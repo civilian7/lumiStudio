@@ -481,7 +481,7 @@ type
     AssistantStarted: Boolean;
     { View > Model View: the viewer's tab (IdeModelViewer) }
     ModelViewer: TIdeModelViewer;
-    { View > Data Explorer: the project's data windows (their REST resources); a resource's rows below }
+    { View > Data Explorer: the project's REST data sets (their URLs and fields); a resource's rows below }
     DataPanel: TPanel;
     DataTree: TTreeView;
     { Memory Leaks: the last run's report (the program and its file) }
@@ -14361,15 +14361,8 @@ begin
     Node.Hint := Source.Url;
     var UrlNode := Node.AddChild(Source.Url);
     UrlNode.Hint := Source.Url;
-    { field:title:width[:ro] }
-    for var Column in Source.Columns.Split([';'], TStringSplitOptions.ExcludeEmpty) do
-    begin
-      var Parts := Trim(Column).Split([':']);
-      if Length(Parts) = 0 then
-        Continue;
-      var ColumnNode := Node.AddChild(Parts[0] + (if Length(Parts) > 1 then '  ' + Parts[1] else ''));
-      ColumnNode.Hint := Source.Url;
-    end;
+    for var Field in Source.Fields do
+      Node.AddChild(Field).Hint := Source.Url;
   end;
 end;
 

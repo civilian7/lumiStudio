@@ -414,6 +414,8 @@ type
       Paint 에서 여러 번 부르면 그 비용이 반복된다. 무효화는 스탬프(테마 세대·앱 시트
       세대·폼 스코프 시트·스코프 세대·StyleClass) 비교로 판정 — CachedResolvedStyle 참조. }
     FStyleCache: TDictionary<string, TResolvedStyle>;
+    { Vcl.StyleBridge.AuthoredStyleGeneration of the cached styles: the application's CSS goes over them }
+    FStyleCacheCssGen: Integer;
     FStyleCacheThemeGen: Integer;
     FStyleCacheSheetGen: Integer;
     FStyleCacheScopeSheet: TStyleSheet;
@@ -1539,6 +1541,8 @@ type
       같은 무효화 규칙(CachedResolvedStyle 참조). 이 클래스엔 ResolvedPartStyle 이 없어
       부분(part) 구획은 필요 없다. }
     FStyleCache: TDictionary<TControlStyleState, TResolvedStyle>;
+    { Vcl.StyleBridge.AuthoredStyleGeneration of the cached styles: the application's CSS goes over them }
+    FStyleCacheCssGen: Integer;
     FStyleCacheThemeGen: Integer;
     FStyleCacheSheetGen: Integer;
     FStyleCacheScopeSheet: TStyleSheet;
@@ -2369,6 +2373,7 @@ uses
   Vcl.Color,      { TColorHelper.AdjustBrightness — SCDrawKbdShortcut 이 캡 배경을 뽑는다 }
   System.CrashReport,    { TD2DHwndCanvas — SCUseHwndRenderTarget 가 켜지면 창 렌더타깃 }
   System.AppInfo,
+  Vcl.StyleBridge,   { OverlayAuthoredStyle — 앱 CSS 를 SC 해석 위에 }
   Vcl.HtmlText,   { HtmlTextToPlain — 아래 initialization 이 UIA 태그 제거기로 등록한다 }
   System.Lang,
   Vcl.UIAutomation;   { UIA_*PropertyId — 변경 통지에 쓰는 속성 Id }
@@ -4877,6 +4882,11 @@ begin
   var LScopeGen: Integer;
 
   EnsureStyleCacheFresh(LScopeSheet, LScopeGen);
+  if FStyleCacheCssGen <> AuthoredStyleGeneration then
+  begin
+    FStyleCache.Clear;
+    FStyleCacheCssGen := AuthoredStyleGeneration;
+  end;
 
   var LKey := IntToStr(Ord(AState)) + '|' + APart;
 
@@ -4895,6 +4905,8 @@ begin
   begin
     Result := TStyleManager.Instance.Resolve(ClassType, FStyleClass, AState, nil, 0, APart);
   end;
+  { what the application's CSS says of this control (#name, its form's sheet, its own Style) goes over the theme }
+  OverlayAuthoredStyle(Self, APart, AState, Result);
 
   FStyleCache.Add(LKey, Result);
   SCApplyNoTheme(Result, FUseTheme, Color, Font.Color);
@@ -5758,7 +5770,7 @@ begin
   // 무효화 판정 — TCustomControl.CachedResolvedStyle 과 동일한 스탬프 비교(그쪽 주석 참조).
   if (FStyleCacheThemeGen <> LThemeGen) or (FStyleCacheSheetGen <> LSheetGen) or
      (FStyleCacheScopeSheet <> LScopeSheet) or (FStyleCacheScopeGen <> LScopeGen) or
-     (FStyleCacheStyleClass <> FStyleClass) then
+     (FStyleCacheStyleClass <> FStyleClass) or (FStyleCacheCssGen <> AuthoredStyleGeneration) then
   begin
     FStyleCache.Clear;
     FStyleCacheThemeGen := LThemeGen;
@@ -5766,6 +5778,7 @@ begin
     FStyleCacheScopeSheet := LScopeSheet;
     FStyleCacheScopeGen := LScopeGen;
     FStyleCacheStyleClass := FStyleClass;
+    FStyleCacheCssGen := AuthoredStyleGeneration;
   end;
 
   if FStyleCache.TryGetValue(AState, Result) then
@@ -5782,6 +5795,8 @@ begin
   begin
     Result := TStyleManager.Instance.Resolve(ClassType, FStyleClass, AState);
   end;
+  { what the application's CSS says of this control (#name, its form's sheet, its own Style) goes over the theme }
+  OverlayAuthoredStyle(Self, '', AState, Result);
 
   FStyleCache.Add(AState, Result);
   SCApplyNoTheme(Result, FUseTheme, Color, Font.Color);

@@ -1437,7 +1437,7 @@ procedure TThumbView.DblClick;
 begin
   inherited;
 
-  var LPt := ScreenToClient(Mouse.CursorPos);
+  var LPt := DblClickPos;
   var LIndex := ItemAtPos(LPt.X, LPt.Y);
   if LIndex >= 0 then
   begin

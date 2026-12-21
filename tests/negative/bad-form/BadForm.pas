@@ -3,13 +3,13 @@ unit BadForm;
 interface
 
 uses
-  Classes, Vcl.Styles, Vcl.Base.Controls, Vcl.Base.Forms, Vcl.Base.StdCtrls, Vcl.Buttons, Vcl.Grid, Vcl.Grids, Vcl.FormFile, Vcl.DataWindow;
+  Classes, Vcl.Styles, Vcl.Base.Controls, Vcl.Base.Forms, Vcl.Base.StdCtrls, Vcl.Buttons, Vcl.Grid, Vcl.FormFile, Vcl.DBGrids;
 
 type
   TBadForm = class(TForm)
   published
     Ok, Cancel: TButton;
-    Grid: TGrid;
+    Grid: TDbGrid;
     { no component of this name in BadForm.form: LUMI1012 }
     Orphan: TButton;
     procedure OkClick(Sender: TObject);

@@ -1,7 +1,6 @@
 """Platform MVP tests. Run: python -I tests/run_tests.py
 
-1. customers sample: `lumi test` (build, form check, REST server, self-test) - only with LUMI_TEST_CUSTOMERS=1 (known failures:
-   help/known-issues.md)
+1. customers sample: `lumi test` (build, form check, REST server, self-test) - only with LUMI_TEST_CUSTOMERS=1
 2. negative projects: the build fails with the expected codes at the expected lines
 3. language server: an LSP session publishes the same diagnostics
 4. generated Windows bindings (source/rtl/win32): structure sizes equal MSVC's
@@ -48,8 +47,7 @@ def codes_at(result):
     return {(Path(d['file']).name, d['line'], d['code']) for d in result.get('diagnostics', [])}
 
 
-# 1. sample (not in the default run: its checks of the look of the buttons and the grid's editing do not pass since the
-#    controls were merged, see help/known-issues.md)
+# 1. sample (not in the default run: it starts a REST server and drives a window; LUMI_TEST_CUSTOMERS=1 runs it)
 RUN_CUSTOMERS = os.environ.get('LUMI_TEST_CUSTOMERS') == '1'
 if RUN_CUSTOMERS:
     code, result = lumi('test', ROOT.parent / 'samples' / 'customers')
@@ -140,9 +138,9 @@ check(run.returncode == 0 and fixed.get('ok') and 'Vcl.Edit' in uses_clause and 
       'uses: lumi build --fix adds the missing unit and removes the unused one', str(fixed.get('applied')))
 shutil.rmtree(work, ignore_errors=True)
 
-# 2e. unit scopes: "unitScopes": ["Vcl", "Data"] lets uses say Forms, Window
+# 2e. unit scopes: "unitScopes": ["Vcl", "Data"] lets uses say Forms, DB
 code, result = lumi('build', ROOT / 'tests' / 'scopes')
-check(code == 0 and result.get('ok'), 'unit scopes: uses Forms, StdCtrls, Styles, DataWindow',
+check(code == 0 and result.get('ok'), 'unit scopes: uses Forms, StdCtrls, Styles, DB',
       str([d['message'] for d in result.get('diagnostics', [])]))
 
 # 2e'. one name for the platform: unit Lumi re-exports it ("uses export"),
@@ -153,7 +151,7 @@ check(code == 0 and result.get('ok') and not result.get('diagnostics'),
       str([d['message'] for d in result.get('diagnostics', [])]))
 run = subprocess.run([str(TEST_OUT / 'bundle' / 'BundleApp.exe')], capture_output=True, timeout=60,
                      creationflags=FLAGS)
-check(run.stdout.decode().strip() == 'ok TDataWindow 1 TForm', 'bundle: re-exported names and qualified names work',
+check(run.stdout.decode().strip() == 'ok TDbGrid 1 TForm', 'bundle: re-exported names and qualified names work',
       run.stdout.decode().strip())
 # 2e'''. the database components (package dbsql): TDatabase, TQuery, TTable on SQLite (no server), the driver
 #       DLLs from third_party\win64
@@ -209,7 +207,8 @@ for script, name, marker in [('rtl/math/run_math.py', 'math', 'MATH SUITE OK'), 
                          creationflags=FLAGS)
     script_out = run.stdout.decode('utf-8', 'replace')
     check(run.returncode == 0 and marker in script_out, name + ': ' + marker, script_out[-600:])
-for project in ['db/jsondataset', 'db/restdataset', 'rtl/global', 'rtl/maskutils', 'rtl/utilities', 'script/quickjsbridge', 'script/formscript']:
+for project in ['db/jsondataset', 'db/restdataset', 'rtl/global', 'rtl/maskutils', 'rtl/utilities', 'script/quickjsbridge', 'script/formscript',
+                'vcl/cssbridge']:
     run = subprocess.run([str(ROOT / 'bin' / 'lumi.exe'), 'tests', str(ROOT / 'tests' / project)], capture_output=True,
                          timeout=600, creationflags=FLAGS)
     tests_out = run.stdout.decode('utf-8', 'replace')

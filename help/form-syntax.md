@@ -26,13 +26,24 @@ form OrderForm: TOrderForm extends TBaseEditForm {
     Caption = "주문 저장"
   }
 
-  Grid: TGrid {
+  Grid: TDbGrid {
     Align = alClient
-    DataSource = Orders
+    DataSource = OrderSource
   }
 
-  Orders: TDataWindow {
-    Url = "http://127.0.0.1:8080/orders"
+  Backend: TRestConnection {
+    BaseUrl = "http://127.0.0.1:8080"
+  }
+
+  Orders: TRestDataSet {
+    Connection = Backend
+    SelectEndpoint = {
+      Path = "/orders"
+    }
+  }
+
+  OrderSource: TDataSource {
+    DataSet = Orders
   }
 
   Notice: TLabel {

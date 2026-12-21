@@ -3771,7 +3771,9 @@ begin
 
   // 자식을 담지 않는 리프 컨트롤 — csAcceptsControls 를 빼 컨테이너 취급(WS_EX_CONTROLPARENT)을 막는다.
   // csOpaque 는 베이스가 이미 설정한다(윈도우드 전환 후 배경은 Paint 가 전담).
-  ControlStyle := ControlStyle - [csAcceptsControls];
+  { csClickEvents out: MouseUp and KeyUp click it their own way (DoClick); the surface's click after a mouse up would
+    send OnClick a second time - as Delphi's buttons, which click by BN_CLICKED }
+  ControlStyle := ControlStyle - [csAcceptsControls, csClickEvents];
   { 주의: <b>TabStop 기본은 True 다</b> — 이 클래스의 파생은 전부 <b>팔레트에 오른 일반 버튼</b>
     (SpeedButton·IconButton·ImageButton·MenuButton·SplitButton)이라 False 로 두면 다섯 종이
     통째로 <b>탭 순회에서 빠진다</b>. 게다가 이들은 UIA 로 upInvoke 를 광고하므로, 보조기술은
@@ -4106,6 +4108,9 @@ constructor TButtonControl.Create(AOwner: TComponent);
 begin
   inherited;
 
+  { csClickEvents out: MouseUp and KeyUp click it their own way (DoClick: a check box toggles there); the surface's
+    click after a mouse up would send OnClick a second time - as Delphi's buttons, which click by BN_CLICKED }
+  ControlStyle := ControlStyle - [csClickEvents];
   TabStop := True;
 end;
 

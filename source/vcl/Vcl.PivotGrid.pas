@@ -924,7 +924,7 @@ end;
 
 procedure TPivotGrid.DblClick;
 begin
-  var LPt := ScreenToClient(Mouse.CursorPos);
+  var LPt := DblClickPos;
 
   if HitTestRowHeaderBoundary(LPt.X, LPt.Y) then
   begin
