@@ -888,11 +888,12 @@ begin
       FOnOpenDone(Self, '');
     Exit;
   end;
-  { the guard says whether this open still wants its answer: cancelled, or the data set gone }
-  var Guard := TRestOpenGuard.Create;
-  FOpenGuard := Guard;
+  { the guard says whether this open still wants its answer: cancelled, or the data set gone. Held by the
+    interface, in the work as well: CancelOpen lets go of the data set's reference, and an answer still on its
+    way must read a guard that is there (a class reference kept no count: it read freed memory) }
+  var Mine: IRestOpenGuard := TRestOpenGuard.Create;
+  FOpenGuard := Mine;
   FOpening := True;
-  var Mine := Guard;
   { async/await: the work runs on its own thread (Run), the fetch is awaited there, the answer is posted to the
     main thread }
   TAsync.Run(

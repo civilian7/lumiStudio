@@ -16,6 +16,7 @@ uses
   System.SysUtils,
   System.Classes,
   System.UITypes,
+  System.MaskUtils,
   Vcl.Edit;
 {$ENDREGION}
 
@@ -110,27 +111,6 @@ type
 
 
 type
-  /// <summary>마스크 슬롯 종류. 입력 슬롯(필수/선택)과 리터럴을 구분한다.</summary>
-  TMaskKind = (
-    mkLiteral,      // 고정 리터럴 문자
-    mkDigitReq,     // 0 — 필수 숫자
-    mkDigitOpt,     // 9 — 선택 숫자
-    mkDigitSign,    // # — 숫자/공백/부호
-    mkAlphaReq,     // L — 필수 영문
-    mkAlphaOpt,     // l — 선택 영문
-    mkAlnumReq,     // A — 필수 영숫자
-    mkAlnumOpt,     // a — 선택 영숫자
-    mkAnyReq,       // C — 필수 임의문자
-    mkAnyOpt        // c — 선택 임의문자
-  );
-
-  /// <summary>마스크의 한 자리(슬롯) 정보.</summary>
-  TMaskSlot = record
-    FKind: TMaskKind;
-    FLiteral: Char;     // mkLiteral 일 때 표시 문자
-    FRequired: Boolean; // 입력 슬롯이고 필수면 True
-  end;
-
   /// <summary>마스크 종류 — 표준(VCL TMaskEdit 표기) 또는 정규식.</summary>
   TMaskEditKind = (
     /// <summary>VCL TMaskEdit 와 같은 슬롯 표기(0 9 L A …) — 자리가 고정된 입력.</summary>
@@ -151,8 +131,8 @@ type
     FMaskKind: TMaskEditKind;
     FRegex: TRegexMask;
     FRegexError: string;
-    FBlankChar: Char;                 // 채움문자(빈 입력슬롯 표시), 기본 '_'
-    FSlots: TArray<TMaskSlot>;
+    { the standard mask, read by System.MaskUtils (positions, blank, case) }
+    FMask: TEditMaskPattern;
     procedure SetMaskKind(AValue: TMaskEditKind);
     function  GetEditText: string;
     /// <summary>구분자 입력으로 현재 숫자 그룹을 오른쪽 정렬 마감하고 다음 그룹으로 이동.</summary>
@@ -163,7 +143,6 @@ type
     function  IsInputSlot(AIndex: Integer): Boolean;
     function  NextInputSlot(AFrom: Integer): Integer;
     function  PrevInputSlot(AFrom: Integer): Integer;
-    function  ValidateForSlot(AChar: Char; AKind: TMaskKind): Boolean;
     procedure BuildTemplate;
     procedure SetEditMask(const AValue: string);
   protected
@@ -1008,15 +987,12 @@ resourcestring
   SMaskRegexIncomplete = '형식이 맞지 않습니다.';
   SMaskRegexInvalid = '마스크 식이 잘못됐습니다 (%s)';
 
-const
-  DEFAULT_BLANK_CHAR = '_';
-
 {$REGION 'TMaskEdit'}
 constructor TCustomMaskEdit.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
 
-  FBlankChar := DEFAULT_BLANK_CHAR;
+  FMask := TEditMaskPattern.Parse('');
 end;
 
 destructor TCustomMaskEdit.Destroy;
@@ -1037,7 +1013,7 @@ begin
   { 같은 식을 새 종류로 다시 해석한다. 표준의 자리 틀(___-____)은 정규식에 뜻이 없어 비운다. }
   var LMask := FEditMask;
   FEditMask := '';
-  FSlots := nil;
+  FMask := TEditMaskPattern.Parse('');
   if AValue = mekRegex then
   begin
     Text := '';
@@ -1098,7 +1074,7 @@ begin
   begin
     FreeAndNil(FRegex);
     FRegexError := '';
-    FSlots := nil;
+    FMask := TEditMaskPattern.Parse('');
     if AValue <> '' then
     begin
       try
@@ -1115,140 +1091,14 @@ begin
     Exit;
   end;
 
-  // ; 3필드(마스크;리터럴저장여부;채움문자) — YAGNI: 채움문자(3번째)만 파싱.
-  var LMaskPart := AValue;
-  FBlankChar := DEFAULT_BLANK_CHAR;
-  var LSemi := Pos(';', AValue);
-  if LSemi > 0 then
-  begin
-    LMaskPart := Copy(AValue, 1, LSemi - 1);
-    // 2번째 ; 뒤가 채움문자
-    var LRest := Copy(AValue, LSemi + 1, MaxInt);
-    var LSemi2 := Pos(';', LRest);
-    if LSemi2 > 0 then
-    begin
-      var LFill := Copy(LRest, LSemi2 + 1, MaxInt);
-      if LFill <> '' then
-      begin
-        FBlankChar := LFill[1];
-      end;
-    end;
-  end;
-
-  // 마스크를 슬롯 배열로 파싱
-  var LList := TList<TMaskSlot>.Create;
-  try
-    var I := 1;
-    while I <= Length(LMaskPart) do
-    begin
-      var LCh := LMaskPart[I];
-      var LSlot: TMaskSlot;
-      LSlot.FLiteral := #0;
-      LSlot.FRequired := False;
-
-      if LCh = '\' then
-      begin
-        // 다음 문자 리터럴 이스케이프
-        Inc(I);
-        if I <= Length(LMaskPart) then
-        begin
-          LSlot.FKind := mkLiteral;
-          LSlot.FLiteral := LMaskPart[I];
-          LList.Add(LSlot);
-        end;
-
-        Inc(I);
-        Continue;
-      end;
-
-      case LCh of
-        '0':
-          begin
-            LSlot.FKind := mkDigitReq;
-            LSlot.FRequired := True;
-          end;
-        '9':
-          begin
-            LSlot.FKind := mkDigitOpt;
-          end;
-        '#':
-          begin
-            LSlot.FKind := mkDigitSign;
-          end;
-        'L':
-          begin
-            LSlot.FKind := mkAlphaReq;
-            LSlot.FRequired := True;
-          end;
-        'l':
-          begin
-            LSlot.FKind := mkAlphaOpt;
-          end;
-        'A':
-          begin
-            LSlot.FKind := mkAlnumReq;
-            LSlot.FRequired := True;
-          end;
-        'a':
-          begin
-            LSlot.FKind := mkAlnumOpt;
-          end;
-        'C':
-          begin
-            LSlot.FKind := mkAnyReq;
-            LSlot.FRequired := True;
-          end;
-        'c':
-          begin
-            LSlot.FKind := mkAnyOpt;
-          end;
-      else
-        begin
-          LSlot.FKind := mkLiteral;
-          LSlot.FLiteral := LCh;
-        end;
-      end;
-
-      LList.Add(LSlot);
-      Inc(I);
-    end;
-
-    FSlots := LList.ToArray;
-  finally
-    LList.Free;
-  end;
-
+  FMask := TEditMaskPattern.Parse(AValue);
   BuildTemplate;
 end;
 
 procedure TCustomMaskEdit.BuildTemplate;
 begin
-  var LSb := TStringBuilder.Create;
-  try
-    for var I := 0 to High(FSlots) do
-    begin
-      if FSlots[I].FKind = mkLiteral then
-      begin
-        LSb.Append(FSlots[I].FLiteral);
-      end
-      else
-      begin
-        LSb.Append(FBlankChar);
-      end;
-    end;
-
-    // 베이스 SetText 를 우회 — 마스크 없으면 빈 문자열, 있으면 템플릿
-    if Length(FSlots) = 0 then
-    begin
-      Text := '';
-    end
-    else
-    begin
-      Text := LSb.ToString;
-    end;
-  finally
-    LSb.Free;
-  end;
+  // 베이스 SetText 를 우회 — 마스크 없으면 빈 문자열, 있으면 템플릿
+  Text := FMask.Template(FMask.Blank);
 
   // 캐럿을 첫 입력 슬롯으로
   var LFirst := NextInputSlot(0);
@@ -1262,25 +1112,25 @@ end;
 
 function TCustomMaskEdit.IsInputSlot(AIndex: Integer): Boolean;
 begin
-  Result := (AIndex >= 0) and (AIndex <= High(FSlots)) and (FSlots[AIndex].FKind <> mkLiteral);
+  Result := (AIndex >= 0) and (AIndex <= High(FMask.Slots)) and (FMask.Slots[AIndex].Kind <> mskLiteral);
 end;
 
 function TCustomMaskEdit.NextInputSlot(AFrom: Integer): Integer;
 begin
   // 범위 가드: 음수 또는 배열 초과 시 안전 반환
-  if (AFrom < 0) or (AFrom > High(FSlots)) then
+  if (AFrom < 0) or (AFrom > High(FMask.Slots)) then
   begin
     Result := -1;
     Exit;
   end;
 
   var I := AFrom;
-  while (I <= High(FSlots)) and (FSlots[I].FKind = mkLiteral) do
+  while (I <= High(FMask.Slots)) and (FMask.Slots[I].Kind = mskLiteral) do
   begin
     Inc(I);
   end;
 
-  if I <= High(FSlots) then
+  if I <= High(FMask.Slots) then
   begin
     Result := I;
   end
@@ -1292,7 +1142,7 @@ end;
 
 function TCustomMaskEdit.PrevInputSlot(AFrom: Integer): Integer;
 begin
-  // 범위 가드: 배열 초과 시 High(FSlots) 로 클램프, 음수는 즉시 -1 반환
+  // 범위 가드: 배열 초과 시 High(FMask.Slots) 로 클램프, 음수는 즉시 -1 반환
   if AFrom < 0 then
   begin
     Result := -1;
@@ -1300,51 +1150,17 @@ begin
   end;
 
   var I := AFrom;
-  if I > High(FSlots) then
+  if I > High(FMask.Slots) then
   begin
-    I := High(FSlots);
+    I := High(FMask.Slots);
   end;
 
-  while (I >= 0) and (FSlots[I].FKind = mkLiteral) do
+  while (I >= 0) and (FMask.Slots[I].Kind = mskLiteral) do
   begin
     Dec(I);
   end;
 
   Result := I;   // -1 이면 없음
-end;
-
-function TCustomMaskEdit.ValidateForSlot(AChar: Char; AKind: TMaskKind): Boolean;
-begin
-  case AKind of
-    mkDigitReq,
-    mkDigitOpt:
-      begin
-        Result := (AChar >= '0') and (AChar <= '9');
-      end;
-    mkDigitSign:
-      begin
-        Result := ((AChar >= '0') and (AChar <= '9')) or (AChar = ' ') or (AChar = '+') or (AChar = '-');
-      end;
-    mkAlphaReq,
-    mkAlphaOpt:
-      begin
-        Result := AChar.IsLetter;
-      end;
-    mkAlnumReq,
-    mkAlnumOpt:
-      begin
-        Result := AChar.IsLetterOrDigit;
-      end;
-    mkAnyReq,
-    mkAnyOpt:
-      begin
-        Result := AChar >= ' ';
-      end;
-  else
-    begin
-      Result := False;
-    end;
-  end;
 end;
 
 // APos 는 베이스의 캐럿 위치가 아니라 슬롯 인덱스(0-based)로 재해석한다.
@@ -1364,7 +1180,7 @@ begin
     Exit;
   end;
 
-  Result := ValidateForSlot(AChar, FSlots[APos].FKind);
+  Result := FMask.Accept(APos, AChar);
 end;
 
 procedure TCustomMaskEdit.KeyDown(var Key: Word; Shift: TShiftState);
@@ -1442,7 +1258,7 @@ begin
           if (LSlot >= 0) and (LSlot < Length(LFull)) then
           begin
             PushUndo(1);
-            LFull[LSlot + 1] := FBlankChar;
+            LFull[LSlot + 1] := FMask.Blank;
             FText := LFull;
             DoChange;
             Invalidate;
@@ -1491,8 +1307,8 @@ end;
 
 function TCustomMaskEdit.IsDigitSlot(AIndex: Integer): Boolean;
 begin
-  Result := (AIndex >= 0) and (AIndex <= High(FSlots)) and
-    (FSlots[AIndex].FKind in [mkDigitReq, mkDigitOpt]);
+  Result := (AIndex >= 0) and (AIndex <= High(FMask.Slots)) and
+    (FMask.Slots[AIndex].Kind = mskDigit);
 end;
 
 { 구분자 입력으로 현재 숫자 그룹을 마감한다. 지금까지 친 숫자를 그룹 <b>오른쪽에 맞추고</b>
@@ -1513,8 +1329,8 @@ begin
 
   { 그룹 바로 뒤 슬롯이 이 구분자인 리터럴이어야 한다 — 아니면 평범한 문자 입력으로 넘긴다. }
   var LSepIdx := LTo + 1;
-  if (LSepIdx > High(FSlots)) or (FSlots[LSepIdx].FKind <> mkLiteral) or
-     (FSlots[LSepIdx].FLiteral <> ASep) then
+  if (LSepIdx > High(FMask.Slots)) or (FMask.Slots[LSepIdx].Kind <> mskLiteral) or
+     (FMask.Slots[LSepIdx].Literal <> ASep) then
   begin
     Exit;
   end;
@@ -1607,11 +1423,11 @@ begin
   var LTo := SelHi;
   var LFull := Text;
   var LAny := False;
-  for var I := LFrom to Min(LTo - 1, Min(High(FSlots), Length(LFull) - 1)) do
+  for var I := LFrom to Min(LTo - 1, Min(High(FMask.Slots), Length(LFull) - 1)) do
   begin
-    if (FSlots[I].FKind <> mkLiteral) and (LFull[I + 1] <> FBlankChar) then
+    if (FMask.Slots[I].Kind <> mskLiteral) and (LFull[I + 1] <> FMask.Blank) then
     begin
-      LFull[I + 1] := FBlankChar;
+      LFull[I + 1] := FMask.Blank;
       LAny := True;
     end;
   end;
@@ -1648,7 +1464,7 @@ begin
   end;
 
   PushUndo(1);
-  LFull[LPrev + 1] := FBlankChar;
+  LFull[LPrev + 1] := FMask.Blank;
   FText := LFull;
   FCaret := LPrev;
   EnsureCaretVisible;
@@ -1733,7 +1549,7 @@ begin
   { 주의: 지우기 단추·잘라내기·메뉴의 삭제는 조상의 길로 글자를 <b>줄여</b> 버린다. 글자가 틀보다 짧으면 아래의
     칸 덮어쓰기가 범위를 벗어나 아무 글자도 받지 못한다 — 한 번 지우면 그 칸은 다시 입력할 수 없다.
     틀을 다시 깔고 처음 칸부터 받는다. }
-  if Length(Text) < Length(FSlots) then
+  if Length(Text) < Length(FMask.Slots) then
   begin
     BuildTemplate;
   end;
@@ -1745,11 +1561,11 @@ begin
   begin
     var LBlanked := Text;
     var LAnyBlanked := False;
-    for var I := LSelFrom to Min(LSelFrom + LSelCount - 1, Min(High(FSlots), Length(LBlanked) - 1)) do
+    for var I := LSelFrom to Min(LSelFrom + LSelCount - 1, Min(High(FMask.Slots), Length(LBlanked) - 1)) do
     begin
-      if (FSlots[I].FKind <> mkLiteral) and (LBlanked[I + 1] <> FBlankChar) then
+      if (FMask.Slots[I].Kind <> mskLiteral) and (LBlanked[I + 1] <> FMask.Blank) then
       begin
-        LBlanked[I + 1] := FBlankChar;
+        LBlanked[I + 1] := FMask.Blank;
         LAnyBlanked := True;
       end;
     end;
@@ -1827,17 +1643,9 @@ begin
     Exit;
   end;
 
-  for var I := 0 to High(FSlots) do
+  if FMask.MissingRequired(Text) >= 0 then
   begin
-    if (FSlots[I].FKind <> mkLiteral) and FSlots[I].FRequired then
-    begin
-      // 해당 슬롯이 아직 채움문자면 필수 미충족
-      if (I + 1 <= Length(Text)) and (Text[I + 1] = FBlankChar) then
-      begin
-        ShowRequiredWarning;
-        Exit;
-      end;
-    end;
+    ShowRequiredWarning;
   end;
 end;
 
@@ -1855,32 +1663,7 @@ begin
     Exit;
   end;
 
-  var LSb := TStringBuilder.Create;
-  try
-    var LFull := Text;
-    for var I := 0 to High(FSlots) do
-    begin
-      if FSlots[I].FKind = mkLiteral then
-      begin
-        Continue;
-      end;
-
-      if I + 1 > Length(LFull) then
-      begin
-        Continue;
-      end;
-
-      var LCh := LFull[I + 1];
-      if LCh <> FBlankChar then
-      begin
-        LSb.Append(LCh);
-      end;
-    end;
-
-    Result := LSb.ToString;
-  finally
-    LSb.Free;
-  end;
+  Result := FMask.InputOf(Text);
 end;
 {$ENDREGION}
 

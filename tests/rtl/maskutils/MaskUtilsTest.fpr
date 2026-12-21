@@ -1,0 +1,15 @@
+program MaskUtilsTest;
+
+{ System.MaskUtils: Delphi's edit-mask notation, one engine for the mask edit, the grid and TField.EditMask. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  MaskUtilsTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.

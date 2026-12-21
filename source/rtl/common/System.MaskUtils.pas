@@ -1,843 +1,407 @@
-{
- ***************************************************************************
-                    maskutils.pas:    Author: Bart Broersma
- ***************************************************************************}
-
-{
- *****************************************************************************
- *                                                                           *
- *  This file is part of the Free Component Library (FCL)                    *
- *                                                                           *
- *  See the file COPYING.FPC, included in this distribution,                 *
- *  for details about the copyright.                                         *
- *                                                                           *
- *  This program is distributed in the hope that it will be useful,          *
- *  but WITHOUT ANY WARRANTY; without even the implied warranty of           *
- *  MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.                     *
- *                                                                           *
- *****************************************************************************
-}
-
-
+/// <summary>
+///   Edit masks, Delphi's notation: the one engine behind TMaskEdit, the grid's masked cells and TField.EditMask.
+/// </summary>
+/// <remarks>
+///   A mask has up to three fields split by ';': the mask, whether the literals are kept with the value ('0' = not
+///   kept, anything else or nothing = kept) and the blank shown in an empty input position (default '_').
+///   <para>Input positions: 0 digit, 9 optional digit, # optional digit or sign, L letter, l optional letter, A letter
+///   or digit, a optional letter or digit, C any character, c optional any character.</para>
+///   <para>Directives (no position): ! optional characters as leading blanks (the value fills from the right), &gt;
+///   upper case until &lt;, &lt; lower case until &gt;, &lt;&gt; neither; \ makes the next character a literal.</para>
+///   <para>Literals: : and / are the time and date separators of the format settings, _ is a space, any other
+///   character is itself.</para>
+/// </remarks>
 unit System.MaskUtils;
 
-{$mode objfpc}{$H+}
-{.$define debug_maskutils}
+{$mode unleashed}
 
 interface
 
+{$REGION 'uses'}
 uses
-  SysUtils;
+  System.SysUtils;
+{$ENDREGION}
 
-
-function FormatMaskText(const EditMask: string; const AValue: string): string;
-function FormatMaskInput(const EditMask: string): string;
-function MaskDoFormatText(const EditMask: string; const AValue: string; ASpaceChar: Char): string;
-
+const
+  mDirReverse = '!';
+  mDirUpperCase = '>';
+  mDirLowerCase = '<';
+  mDirLiteral = '\';
+  mMskAlpha = 'L';
+  mMskAlphaOpt = 'l';
+  mMskAlphaNum = 'A';
+  mMskAlphaNumOpt = 'a';
+  mMskAscii = 'C';
+  mMskAsciiOpt = 'c';
+  mMskNumeric = '0';
+  mMskNumericOpt = '9';
+  mMskNumSymOpt = '#';
+  mMskTimeSeparator = ':';
+  mMskDateSeparator = '/';
+  mMskSpace = '_';
+  MaskFieldSeparator = ';';
+  MaskNoSave = '0';
+  DefaultBlank = '_';
 
 type
   TEditMask = type string;
-  TMaskeditTrimType = (metTrimLeft, metTrimRight);
+  TMaskedText = type string;
 
-  { Type for mask (internal) }
-  tMaskedType = (Char_Start,
-                 Char_Number,
-                 Char_NumberFixed,
-                 Char_NumberPlusMin,
-                 Char_Letter,
-                 Char_LetterFixed,
-                 Char_LetterUpCase,
-                 Char_LetterDownCase,
-                 Char_LetterFixedUpCase,
-                 Char_LetterFixedDownCase,
-                 Char_AlphaNum,
-                 Char_AlphaNumFixed,
-                 Char_AlphaNumUpCase,
-                 Char_AlphaNumDownCase,
-                 Char_AlphaNumFixedUpCase,
-                 Char_AlphaNumFixedDownCase,
-                 Char_All,
-                 Char_AllFixed,
-                 Char_AllUpCase,
-                 Char_AllDownCase,
-                 Char_AllFixedUpCase,
-                 Char_AllFixedDownCase,
-                 Char_HourSeparator,
-                 Char_DateSeparator,
-                 Char_Stop);
+  /// <summary>What an input position takes.</summary>
+  TMaskSlotKind = (
+    mskLiteral,
+    mskDigit,
+    mskDigitOrSign,
+    mskLetter,
+    mskLetterOrDigit,
+    mskAny
+  );
 
+  /// <summary>The case a position turns a letter into (the &gt; and &lt; directives).</summary>
+  TMaskCase = (mcsAsTyped, mcsUpper, mcsLower);
 
-{ TMaskUtils }
-
-type
-  TMaskUtils = class(TObject)
-  private
-    FRealMask: String;
-    FMask: String;  // internal representation of the mask
-    FValue: String;
-    FMaskLength: Integer;
-    FMaskSave: Boolean;
-    FSpaceChar: Char;
-    FTrimType: TMaskeditTrimType;
-    procedure AddToMask(Ch: Char);
-    function  MaskToChar(AValue: tMaskedType) : Char;
-    function  CharToMask(Ch: Char) : tMaskedType;
-
-    function  CharMatchesMask(const Ch: Char; const Position: Integer): Boolean;
-    function  ClearChar(Position : Integer) : Char;
-    procedure SetMask(AValue: String);
-    function GetInputMask: String;
-    function GetTextWithoutMask(AValue: String) : String;
-    function GetTextWithoutSpaceChar(AValue: String) : String;
-    function  IsLiteral(Ch: Char): Boolean;
-    function  IsMaskChar(Ch : Char) : Boolean;
-    procedure SetValue(AValue: String);
-    function  TextIsValid(const AValue: String): Boolean;
-  protected
-    function ApplyMaskToText(AValue: String): String;
-  public
-    function ValidateInput : String;
-    function TryValidateInput(out ValidatedString: String): Boolean;
-    property Mask : String read FRealMask write SetMask;
-    property Value : String read FValue write SetValue;
-    property InputMask : String read GetInputMask;
+  /// <summary>One position of the text a mask makes: a literal or an input position.</summary>
+  TMaskSlot = record
+    Kind: TMaskSlotKind;
+    /// <summary>The literal's character (mskLiteral).</summary>
+    Literal: Char;
+    /// <summary>An input position that must be filled (0 L A C).</summary>
+    Required: Boolean;
+    CharCase: TMaskCase;
   end;
 
+  /// <summary>A mask read once: its positions, its blank and how its value is kept.</summary>
+  TEditMaskPattern = record
+    Slots: TArray<TMaskSlot>;
+    /// <summary>The literals are kept with the value (the second field is not '0').</summary>
+    SaveLiterals: Boolean;
+    /// <summary>What an empty input position shows (the third field).</summary>
+    Blank: Char;
+    /// <summary>The ! directive: a shorter value fills the input positions from the right.</summary>
+    Reverse: Boolean;
+
+    /// <summary>Reads a mask. An empty mask has no positions.</summary>
+    class function Parse(const AEditMask: string): TEditMaskPattern; static;
+    function IsEmpty: Boolean;
+    /// <summary>Whether ASlot (0-based) is an input position.</summary>
+    function IsInput(ASlot: Integer): Boolean;
+    /// <summary>Whether AChar may go in input position ASlot; AChar comes back in the position's case.</summary>
+    function Accept(ASlot: Integer; var AChar: Char): Boolean;
+    /// <summary>The empty text: the literals, ABlank in every input position.</summary>
+    function Template(ABlank: Char): string;
+    /// <summary>
+    ///   AValue laid out on the mask, ABlank in the input positions it leaves empty. With the literals kept, AValue
+    ///   carries them (they are matched where they stand); without, AValue is the input characters alone.
+    /// </summary>
+    function Format(const AValue: string; ABlank: Char): string;
+    /// <summary>The characters typed in AText: its input positions that are not Blank.</summary>
+    function InputOf(const AText: string): string;
+    /// <summary>The first required input position AText leaves Blank (0-based), or -1.</summary>
+    function MissingRequired(const AText: string): Integer;
+  end;
+
+/// <summary>AValue laid out on the mask, empty input positions as spaces (Delphi's FormatMaskText).</summary>
+function FormatMaskText(const AEditMask: string; const AValue: string): string;
+/// <summary>AValue laid out on the mask, empty input positions as ABlank.</summary>
+function MaskDoFormatText(const AEditMask: string; const AValue: string; ABlank: Char): string;
+/// <summary>Whether the mask keeps its literals with the value (its second field is not '0').</summary>
+function MaskGetMaskSave(const AEditMask: string): Boolean;
+/// <summary>The mask's blank: its third field, or '_'.</summary>
+function MaskGetMaskBlank(const AEditMask: string): Char;
+/// <summary>Where the mask's first field ends: the 1-based index of the first ';' not escaped, or -1.</summary>
+function MaskGetFldSeparator(const AEditMask: string): Integer;
 
 implementation
 
-resourcestring
-  exValidationFailed = 'TMaskUtils.ValidateInput failed.';
+{$REGION 'uses'}
+uses
+  System.Character;
+{$ENDREGION}
 
-const
-  { Mask Type }
-  cMask_SpecialChar   = '\'; // after this you can set an arbitrary char
-  cMask_UpperCase     = '>'; // after this the chars is in upper case
-  cMask_LowerCase     = '<'; // after this the chars is in lower case
-  cMask_Letter        = 'l'; // only a letter but not necessary
-  cMask_LetterFixed   = 'L'; // only a letter
-  cMask_AlphaNum      = 'a'; // an alphanumeric char (['A'..'Z','a..'z','0'..'9']) but not necessary
-  cMask_AlphaNumFixed = 'A'; // an alphanumeric char
-  cMask_AllChars      = 'c'; // any Utf8 char but not necessary
-  cMask_AllCharsFixed = 'C'; // any Utf8 char #32 - #255
-  cMask_Number        = '9'; // only a number but not necessary
-  cMask_NumberFixed   = '0'; // only a number
-  cMask_NumberPlusMin = '#'; // only a number or + or -, but not necessary
-  cMask_HourSeparator = ':'; // automatically put the hour separator char
-  cMask_DateSeparator = '/'; // automatically but the date separator char
-{ cMask_SpaceOnly     = '_'; // automatically put a space          //not Delphi compatible        }
-  cMask_NoLeadingBlanks = '!'; //Trim leading blanks, otherwise trim trailing blanks from the data
-
-  {Delphi compatibility: user can change these at runtime}
-  DefaultBlank: Char = '_';
-  MaskFieldSeparator: Char = ';';
-  MaskNoSave: Char = '0';
-
-
-
-
-
-procedure SplitEditMask(AEditMask: String; out AMaskPart: String; out AMaskSave: Boolean; out ASpaceChar: Char);
-{
-  Retrieve the separate fields for a given EditMask:
-  Given an AEditMask of '999.999;0;_'  it will return
-  - AMaskPart = '999.999'
-  - AMaskSave = False
-  - ASpaceChar = '_'
-}
+function MaskGetFldSeparator(const AEditMask: string): Integer;
 begin
-  {
-    First see if AEditMask is multifield and if we can extract a value for
-    AMaskSave and/or ASpaceChar
-    If so, extract and remove from AMask (so we know that the remaining part of
-    AMask _IS_ the mask to be set)
-
-    A value for SpaceChar is only valid if also a value for MaskSave is specified
-    (as by Delphi specifications), so Mask must be at least 4 characters
-    These must be the last 2 or 4 characters of EditMask (and there must not be
-    an escape character in front!)
-  }
-  //Assume no SpaceChar and no MaskSave is defined in new mask, so first set it to DefaultBlank and True
-  ASpaceChar := DefaultBlank;
-  AMaskSave := True;
-  //MaskFieldseparator, MaskNoSave, SpaceChar and cMask_SpecialChar are defined as Char (=AnsiChar)
-  //so in this case we can use Length (instead of Utf8length) and iterate single chars in the string
-  if (Length(AEditMask) >= 4) and (AEditMask[Length(AEditMask)-1] = MaskFieldSeparator) and
-     (AEditMask[Length(AEditMask)-3] = MaskFieldSeparator) and
-     (AEditMask[Length(AEditMask)-2] <> cMask_SpecialChar) and
-     //Length = 4 is OK (AEditMask = ";1;_" for example), but if Length > 4 there must be no escape character in front
-     ((Length(AEditMask) = 4) or ((Length(AEditMask) > 4) and (AEditMask[Length(AEditMask)-4] <> cMask_SpecialChar))) then
+  var I := 1;
+  while I <= Length(AEditMask) do
   begin
-    ASpaceChar := AEditMask[Length(AEditMask)];
-    AMaskSave := (AEditMask[Length(AEditMask)-2] <> MaskNosave);
-    System.Delete(AEditMask,Length(AEditMask)-3,4);
+    if AEditMask[I] = mDirLiteral then
+      Inc(I)
+    else if AEditMask[I] = MaskFieldSeparator then
+      Exit(I);
+    Inc(I);
+  end;
+  Result := -1;
+end;
+
+{ the second and third fields: after the first separator, split by the next ';' }
+procedure SplitFields(const AEditMask: string; out AMask, ASave, ABlank: string; out AHasSave, AHasBlank: Boolean);
+begin
+  AMask := AEditMask;
+  ASave := '';
+  ABlank := '';
+  AHasSave := False;
+  AHasBlank := False;
+  var Separator := MaskGetFldSeparator(AEditMask);
+  if Separator < 0 then
+    Exit;
+  AMask := Copy(AEditMask, 1, Separator - 1);
+  var Rest := Copy(AEditMask, Separator + 1, MaxInt);
+  AHasSave := True;
+  var Next := Pos(MaskFieldSeparator, Rest);
+  if Next > 0 then
+  begin
+    ASave := Copy(Rest, 1, Next - 1);
+    ABlank := Copy(Rest, Next + 1, MaxInt);
+    AHasBlank := True;
   end
-  //If not both FMaskSave and FSPaceChar are specified, then see if only FMaskSave is specified
-  else if (Length(AEditMask) >= 2) and (AEditMask[Length(AEditMask)-1] = MaskFieldSeparator) and
-          //Length = 2 is OK, but if Length > 2 there must be no escape character in front
-          ((Length(AEditMask) = 2) or ((Length(AEditMask) > 2) and (AEditMask[Length(AEditMask)-2] <> cMask_SpecialChar))) then
-  begin
-    AMaskSave := (AEditMask[Length(AEditMask)] <> MaskNoSave);
-    //Remove this bit from Mask
-    System.Delete(AEditMask,Length(AEditMask)-1,2);
-  end;
-  //Whatever is left of AEditMask at this point is the MaskPart
-  AMaskPart := AEditMask;
-end;
-
-
-
-
-function FormatMaskText(const EditMask: string; const AValue: string): string;
-var
-  Mu: TMaskUtils;
-begin
-  Mu := TMaskUtils.Create;
-  try
-    Mu.Mask := EditMask;
-    Mu.Value := AValue;
-    Result := Mu.ApplyMaskToText(AValue);
-    Result := Mu.GetTextWithoutSpaceChar(Result);
-  finally
-    Mu.Free;
-  end;
-end;
-
-function FormatMaskInput(const EditMask: string): string;
-var
-  Mu : TMaskUtils;
-begin
-  Result := '';
-  Mu := TMaskUtils.Create;
-  try
-    Mu.Mask := EditMask;
-    Result := Mu.InputMask;
-  finally
-    Mu.Free;
-  end;
-end;
-
-{
-  Format Value string using EditMask, dont use 2d and 3d fields of EditMask,
-  set own SpaceChar and MaskSave = True ('1')
-}
-function MaskDoFormatText(const EditMask: string; const AValue: string; ASpaceChar: Char): string;
-var
-  Mu : TMaskUtils;
-  AMaskPart: String;
-  OldMaskSave: Boolean;
-  OldSpaceChar: Char;
-begin
-  Result := '';
-  SplitEditMask(EditMask, AMaskPart, OldMaskSave, OldSpaceChar);
-  Mu := TMaskUtils.Create;
-  try
-    Mu.Mask := AMaskPart + ';1;'+ASpaceChar;
-    Mu.Value := AValue;
-    Result := Mu.ValidateInput;
-  finally
-    Mu.Free;
-  end;
-end;
-
-{ TMaskUtils }
-
-procedure TMaskUtils.AddToMask(Ch: Char);
-begin
-  FMask := FMask + Ch;
-  FMaskLength := Length(FMask);
-end;
-
-function TMaskUtils.MaskToChar(AValue: tMaskedType): Char;
-begin
-  Result := Char(Ord(AValue));
-end;
-
-function TMaskUtils.CharToMask(Ch: Char): tMaskedType;
-begin
-  Result := Char_Start;
-  if (Ord(Ch) > Ord(Char_Start)) and
-     (Ord(Ch) < Ord(Char_Stop) )
-     then
-       Result := tMaskedType(Ord(Ch));
-end;
-
-function TMaskUtils.CharMatchesMask(const Ch: Char; const Position: Integer): Boolean;
-var
-  Current: tMaskedType;
-  Ok: Boolean;
-begin
-  Result := False;
-  if (Position < 1) or (Position > FMaskLength) then Exit;
-  Current := CharToMask(FMask[Position]);
-  case Current Of
-    Char_Number              : OK := (Ch in ['0'..'9',#32]);
-    Char_NumberFixed         : OK := (Ch in ['0'..'9']);
-    Char_NumberPlusMin       : OK := (Ch in ['0'..'9','+','-',#32]);
-    Char_Letter              : OK := (Ch in ['a'..'z', 'A'..'Z',#32]);
-    Char_LetterFixed         : OK := (Ch in ['a'..'z', 'A'..'Z']);
-    Char_LetterUpCase        : OK := (Ch in ['A'..'Z',#32]);
-    Char_LetterDownCase      : OK := (Ch in ['a'..'z',#32]);
-    Char_LetterFixedUpCase   : OK := (Ch in ['A'..'Z']);
-    Char_LetterFixedDownCase : OK := (Ch in ['a'..'z']);
-    Char_AlphaNum            : OK := (Ch in ['a'..'z', 'A'..'Z', '0'..'9',#32]);
-    Char_AlphaNumFixed       : OK := (Ch in ['a'..'z', 'A'..'Z', '0'..'9']);
-    Char_AlphaNumUpCase      : OK := (Ch in ['A'..'Z', '0'..'9',#32]);
-    Char_AlphaNumDownCase    : OK := (Ch in ['a'..'z', '0'..'9',#32]);
-    Char_AlphaNumFixedUpCase : OK := (Ch in ['A'..'Z', '0'..'9']);
-    Char_AlphaNumFixedDowncase:OK := (Ch in ['a'..'z', '0'..'9']);
-    Char_All                 : OK := True; //Ch in [#32..#126]; //True;
-    Char_AllFixed            : OK := True; //Ch in [#32..#126]; //True;
-    Char_AllUpCase           : OK := True; //Ch in [#32..#126]; // (Utf8UpperCase(Ch) = Ch);             ???????
-    Char_AllDownCase         : OK := True; //Ch in [#32..#126]; // (Utf8LowerCase(Ch) = Ch);             ???????
-    Char_AllFixedUpCase      : OK := True; //Ch in [#32..#126]; // (Utf8UpperCase(Ch) = Ch);             ???????
-    Char_AllFixedDownCase    : OK := True; //Ch in [#32..#126]; // (Utf8LowerCase(Ch) = Ch);             ???????
-   {Char_Space               : OK := (Length(Ch) = 1) and (Ch in [' ', '_']);  //not Delphi compatible, see notes above}
-    Char_HourSeparator       : OK := (Ch = DefaultFormatSettings.TimeSeparator);
-    Char_DateSeparator       : OK := (Ch = DefaultFormatSettings.DateSeparator);
-    else//it's a literal
-    begin
-      OK := (Ch = FMask[Position]);
-    end;
-  end;//case
-  //DebugLn('Position = ',DbgS(Position),' Current = ',MaskCharToChar[Current],' Ch = "',Ch,'" Ok = ',DbgS(Ok));
-  Result := Ok;
-end;
-
-// Clear (virtually) a single char in position Position
-function TMaskUtils.ClearChar(Position: Integer): Char;
-begin
-  //For Delphi compatibility, only literals remain, all others will be blanked
-  case CharToMask(FMask[Position]) Of
-    Char_Number,
-    Char_NumberFixed,
-    Char_NumberPlusMin,
-    Char_Letter,
-    Char_LetterFixed,
-    Char_LetterUpCase,
-    Char_LetterDownCase,
-    Char_LetterFixedUpCase,
-    Char_LetterFixedDownCase,
-    Char_AlphaNum,
-    Char_AlphaNumFixed,
-    Char_AlphaNumUpCase,
-    Char_AlphaNumDownCase,
-    Char_AlphaNumFixedUpcase,
-    Char_AlphaNuMFixedDownCase,
-    Char_All,
-    Char_AllFixed,
-    Char_AllUpCase,
-    Char_AllDownCase,
-    Char_AllFixedUpCase,
-    Char_AllFixedDownCase: Result := FSpaceChar;
-    Char_HourSeparator: Result := DefaultFormatSettings.TimeSeparator;
-    Char_DateSeparator: Result := DefaultFormatSettings.DateSeparator;
   else
-    Result := FMask[Position];
-  end;
+    ASave := Rest;
 end;
 
-
-procedure TMaskUtils.SetMask(AValue: String);
-Var
-  S, AMaskPart : String;
-  I            : Integer;
-  InUp, InDown : Boolean;
-  Special      : Boolean;
-  Ch           : Char;
+function MaskGetMaskSave(const AEditMask: string): Boolean;
 begin
-  if FRealMask <> AValue then
+  var Mask, Save, Blank: string;
+  var HasSave, HasBlank: Boolean;
+  SplitFields(AEditMask, Mask, Save, Blank, HasSave, HasBlank);
+  Result := not (HasSave and (Save <> '') and (Save[1] = MaskNoSave));
+end;
+
+function MaskGetMaskBlank(const AEditMask: string): Char;
+begin
+  var Mask, Save, Blank: string;
+  var HasSave, HasBlank: Boolean;
+  SplitFields(AEditMask, Mask, Save, Blank, HasSave, HasBlank);
+  if HasBlank and (Blank <> '') then
+    Result := Blank[1]
+  else
+    Result := DefaultBlank;
+end;
+
+class function TEditMaskPattern.Parse(const AEditMask: string): TEditMaskPattern;
+begin
+  Result.Slots := nil;
+  Result.SaveLiterals := MaskGetMaskSave(AEditMask);
+  Result.Blank := MaskGetMaskBlank(AEditMask);
+  Result.Reverse := False;
+
+  var Mask, Save, Blank: string;
+  var HasSave, HasBlank: Boolean;
+  SplitFields(AEditMask, Mask, Save, Blank, HasSave, HasBlank);
+
+  var CharCase := mcsAsTyped;
+  var I := 1;
+  while I <= Length(Mask) do
   begin
-    FRealMask := AValue;
-    FMask := '';
-    SplitEditMask(FRealMask, AMaskPart, FMaskSave, FSpaceChar);
-
-    // Construct Actual Internal Mask
-    // init
-    FTrimType := metTrimRight;
-    // Init: No UpCase, No LowerCase, No Special Char
-    InUp      := False;
-    InDown    := False;
-    Special   := False;
-    S         := AMaskPart;
-    for I := 1 to Length(S) do
-    begin
-      Ch := S[I];
-      // Must insert a special char
-      if Special then
-      begin
-        AddToMask(Ch);
-        Special := False;
-      end
-      else
-      begin
-        // Check the char to insert
-
-        case Ch Of
-             cMask_SpecialChar: Special := True;
-             cMask_UpperCase: begin
-               if (I > 1) and (S[I-1] = cMask_LowerCase) then
-               begin// encountered <>, so no case checking after this
-                 InUp := False;
-                 InDown := False
-               end else
-               begin
-                 InUp    := True;
-                 InDown := False;
-               end;
-             end;
-
-             cMask_LowerCase: begin
-                InDown  := True;
-                InUp := False;
-                // <> is catched by next cMask_Uppercase
-             end;
-
-             cMask_Letter: begin
-                if InUp
-                then
-                  AddToMask(MaskToChar(Char_LetterUpCase))
-                else
-                  if InDown
-                  then
-                    AddToMask(MaskToChar(Char_LetterDownCase))
-                  else
-                    AddToMask(MaskToChar(Char_Letter))
-             end;
-
-             cMask_LetterFixed: begin
-                if InUp
-                then
-                  AddToMask(MaskToChar(Char_LetterFixedUpCase))
-                else
-                  if InDown
-                  then
-                    AddToMask(MaskToChar(Char_LetterFixedDownCase))
-                  else
-                    AddToMask(MaskToChar(Char_LetterFixed))
-             end;
-
-             cMask_AlphaNum: begin
-                 if InUp
-                 then
-                   AddToMask(MaskToChar(Char_AlphaNumUpcase))
-                 else
-                   if InDown
-                   then
-                     AddToMask(MaskToChar(Char_AlphaNumDownCase))
-                   else
-                     AddToMask(MaskToChar(Char_AlphaNum))
-             end;
-
-             cMask_AlphaNumFixed: begin
-                 if InUp
-                 then
-                   AddToMask(MaskToChar(Char_AlphaNumFixedUpcase))
-                 else
-                   if InDown
-                   then
-                     AddToMask(MaskToChar(Char_AlphaNumFixedDownCase))
-                   else
-                     AddToMask(MaskToChar(Char_AlphaNumFixed))
-             end;
-
-             cMask_AllChars: begin
-                if InUp
-                then
-                  AddToMask(MaskToChar(Char_AllUpCase))
-                else
-                  if InDown
-                  then
-                    AddToMask(MaskToChar(Char_AllDownCase))
-                  else
-                    AddToMask(MaskToChar(Char_All))
-             end;
-
-             cMask_AllCharsFixed: begin
-                if InUp
-                then
-                  AddToMask(MaskToChar(Char_AllFixedUpCase))
-                else
-                  if InDown
-                  then
-                    AddToMask(MaskToChar(Char_AllFixedDownCase))
-                  else
-                    AddToMask(MaskToChar(Char_AllFixed))
-             end;
-
-             cMask_Number: AddToMask(MaskToChar(Char_Number));
-
-             cMask_NumberFixed: AddToMask(MaskToChar(Char_NumberFixed));
-
-             cMask_NumberPlusMin: AddToMask(MaskToChar(Char_NumberPlusMin));
-
-             cMask_HourSeparator: AddToMask(MaskToChar(Char_HourSeparator));
-
-             cMask_DateSeparator: AddToMask(MaskToChar(Char_DateSeparator));
-
-             cMask_NoLeadingBlanks:
-             begin
-               FTrimType := metTrimLeft;
-             end;
-
-             else
-             begin
-               //It's a MaskLiteral
-               AddToMask(Ch);
-             end;
+    var Ch := Mask[I];
+    Inc(I);
+    var Slot: TMaskSlot;
+    Slot.Kind := mskLiteral;
+    Slot.Literal := #0;
+    Slot.Required := False;
+    Slot.CharCase := CharCase;
+    case Ch of
+      mDirReverse:
+        begin
+          Result.Reverse := True;
+          Continue;
         end;
-      end;
+      mDirUpperCase:
+        begin
+          CharCase := mcsUpper;
+          Continue;
+        end;
+      mDirLowerCase:
+        begin
+          { <> turns both off }
+          if (I <= Length(Mask)) and (Mask[I] = mDirUpperCase) then
+          begin
+            Inc(I);
+            CharCase := mcsAsTyped;
+          end
+          else
+            CharCase := mcsLower;
+          Continue;
+        end;
+      mDirLiteral:
+        begin
+          if I > Length(Mask) then
+            Break;
+          Slot.Literal := Mask[I];
+          Inc(I);
+        end;
+      mMskNumeric:
+        begin
+          Slot.Kind := mskDigit;
+          Slot.Required := True;
+        end;
+      mMskNumericOpt:
+        Slot.Kind := mskDigit;
+      mMskNumSymOpt:
+        Slot.Kind := mskDigitOrSign;
+      mMskAlpha:
+        begin
+          Slot.Kind := mskLetter;
+          Slot.Required := True;
+        end;
+      mMskAlphaOpt:
+        Slot.Kind := mskLetter;
+      mMskAlphaNum:
+        begin
+          Slot.Kind := mskLetterOrDigit;
+          Slot.Required := True;
+        end;
+      mMskAlphaNumOpt:
+        Slot.Kind := mskLetterOrDigit;
+      mMskAscii:
+        begin
+          Slot.Kind := mskAny;
+          Slot.Required := True;
+        end;
+      mMskAsciiOpt:
+        Slot.Kind := mskAny;
+      mMskTimeSeparator:
+        Slot.Literal := FormatSettings.TimeSeparator;
+      mMskDateSeparator:
+        Slot.Literal := FormatSettings.DateSeparator;
+      mMskSpace:
+        Slot.Literal := ' ';
+    else
+      Slot.Literal := Ch;
     end;
+    Result.Slots := Result.Slots + [Slot];
   end;
 end;
 
-
-function TMaskUtils.GetInputMask: String;
-var
-  i: Integer;
+function TEditMaskPattern.IsEmpty: Boolean;
 begin
-  Result := '';
-  for i := 1 to length(FMask) do
-  begin
-    case CharToMask(FMask[i]) of
-      Char_Number,
-      Char_NumberFixed,
-      Char_NumberPlusMin,
-      Char_Letter,
-      Char_LetterFixed,
-      Char_LetterUpCase,
-      Char_LetterDownCase,
-      Char_LetterFixedUpCase,
-      Char_LetterFixedDownCase,
-      Char_AlphaNum,
-      Char_AlphaNumFixed,
-      Char_AlphaNumUpCase,
-      Char_AlphaNumDownCase,
-      Char_AlphaNumFixedUpCase,
-      Char_AlphaNumFixedDownCase,
-      Char_All,
-      Char_AllFixed,
-      Char_AllUpCase,
-      Char_AllDownCase,
-      Char_AllFixedUpCase,
-      Char_AllFixedDownCase: Result := Result + #32;
-      Char_HourSeparator: Result := Result + DefaultFormatSettings.TimeSeparator;
-      Char_DateSeparator: Result := Result + DefaultFormatSettings.DateSeparator;
-      else Result := Result + FMask[i];   //it's a literal
-    end;
-  end;
+  Result := Length(Slots) = 0;
 end;
 
-function TMaskUtils.GetTextWithoutMask(AValue: String): String;
-{
-  Replace al FSPaceChars with #32
-  If FMaskSave = False then do trimming of spaces and remove all maskliterals
-}
-var
-  S: String;
-  i: Integer;
-Begin
-  S := StringReplace(AValue, FSpaceChar, #32, [rfReplaceAll]);
-  //FSpaceChar can be used as a literal in the mask, so put it back
-  for i := 1 to FMaskLength do
-  begin
-    if IsLiteral(FMask[i]) and (FMask[i] = FSpaceChar) then
-    begin
-      S[i] := FSpaceChar;
-    end;
-  end;
-  if not FMaskSave then
-  begin
-    for i := 1 to FMaskLength do
-    begin
-      if IsLiteral(FMask[i]) then S[i] := #1;
-    end;
-    S := StringReplace(S, #1, '', [rfReplaceAll]);
-    //Trimming only occurs if FMaskSave = False
-    case FTrimType of
-      metTrimLeft : S := TrimLeft(S);
-      metTrimRight: S := TrimRight(S);
-    end;//case
-  end;
-  Result := S;
-End;
-
-
-function TMaskUtils.GetTextWithoutSpaceChar(AValue: String): String;
-var
-  i: Integer;
+function TEditMaskPattern.IsInput(ASlot: Integer): Boolean;
 begin
-  Result := StringReplace(AValue, FSpaceChar, #32, [rfReplaceAll]);
-  //FSpaceChar can be used as a literal in the mask, so put it back
-  for i := 1 to FMaskLength do
-  begin
-    if IsLiteral(FMask[i]) and (FMask[i] = FSpaceChar) then
-    begin
-      Result[i] := FSpaceChar;
-    end;
-  end;
+  Result := (ASlot >= 0) and (ASlot <= High(Slots)) and (Slots[ASlot].Kind <> mskLiteral);
 end;
 
-function TMaskUtils.IsLiteral(Ch: Char): Boolean;
+function TEditMaskPattern.Accept(ASlot: Integer; var AChar: Char): Boolean;
 begin
-  Result := (not IsMaskChar(Ch)) or
-    (IsMaskChar(Ch) and (CharToMask(Ch) in [Char_HourSeparator, Char_DateSeparator]))
-end;
-
-function TMaskUtils.IsMaskChar(Ch: Char): Boolean;
-begin
-  Result := (CharToMask(Ch) <> Char_Start);
-end;
-
-procedure TMaskUtils.SetValue(AValue: String);
-begin
-  if FValue = AValue then Exit;
-  FValue := AValue;
-end;
-
-function TMaskUtils.TextIsValid(const AValue: String): Boolean;
-var
-  i: Integer;
-begin
-  Result := False;
-  if (Length(AValue) <> FMaskLength) then
-  begin
-    {$ifdef debug_maskutils}
-    writeln('Length(AValue) = ',Length(AValue),' FMaskLength = ',FMaskLength);
-    {$endif}
-    Exit; //Actually should never happen??
-  end;
-  for i := 1 to FMaskLength do
-  begin
-    if not CharMatchesMask(AValue[i], i) then
-    begin
-      {$ifdef debug_maskutils}
-      writeln('Fail: CharMatchesMask(',AValue[i],',',i,')  [',AValue,']');
-      {$endif}
-      Exit;
-    end;
-  end;
-  Result := True;
-end;
-
-function TMaskUtils.ApplyMaskToText(AValue: String): String;
-{ This tries to mimic Delphi behaviour (D3):
-  - if mask contains no literals text is set, if necessary padded with blanks,
-    LTR or RTL depending on FTrimType
-  - if mask contains literals then we search for matching literals in text and
-    process each "segment" between matching maskliterals, trimming or padding
-    LTR or RTL depending on FTrimType, until there is no more matching maskliteral
-    Some examples to clarify:
-    EditMask        Text to be set    Result
-    99              1                 1_
-    !99             1                 _1
-    cc-cc           1-2               1_-2_
-    !cc-cc          1-2               _1-_2
-    cc-cc@cc        1-2@3             1_-2_@3_
-                    12@3              12-__@__
-    cc-cc@cc        123-456@789       12-45@78
-    !cc-cc@cc       123-456@789       23-56@89
-    This feature seems to be invented for easy use of dates:
-
-    99/99/00        23/1/2009         23/1_/20  <- if your locale DateSeparator = '/'
-    !99/99/00       23/1/2009         23/_1/09  <- if your locale DateSeparator = '/'
-
-  - The resulting text will always have length = FMaskLength
-  - The text that is set, does not need to validate
-}
-//Helper functions
-  Function FindNextMaskLiteral(const StartAt: Integer; out FoundAt: Integer; out ALiteral: Char): Boolean;
-  var i: Integer;
-  begin
+  if not IsInput(ASlot) then
+    Exit(False);
+  case Slots[ASlot].Kind of
+    mskDigit:
+      Result := (AChar >= '0') and (AChar <= '9');
+    mskDigitOrSign:
+      Result := ((AChar >= '0') and (AChar <= '9')) or (AChar = ' ') or (AChar = '+') or (AChar = '-');
+    mskLetter:
+      Result := AChar.IsLetter;
+    mskLetterOrDigit:
+      Result := AChar.IsLetterOrDigit;
+    mskAny:
+      Result := AChar >= ' ';
+  else
     Result := False;
-    for i := StartAt to FMaskLength do
-    begin
-      if IsLiteral(FMask[i]) then
-      begin
-        FoundAt := i;
-        ALiteral := ClearChar(i);
-        Result := True;
-        Exit;
-      end;
-    end;
   end;
-  Function FindMatchingLiteral(const Value: String; const ALiteral: Char; out FoundAt: Integer): Boolean;
-  begin
-    FoundAt := Pos(ALiteral, Value);
-    Result := (FoundAt > 0);
-  end;
-
-Var
-  S                   : String;
-  I, J                : Integer;
-  mPrevLit, mNextLit  : Integer; //Position of Previous and Next literal in FMask
-  vNextLit            : Integer; //Position of next matching literal in AValue
-  HasNextLiteral,
-  HasMatchingLiteral,
-  Stop                : Boolean;
-  Literal             : Char;
-  Sub                 : String;
-begin
-  //First setup a "blank" string that contains all literals in the mask
-  S := '';
-  for I := 1 To FMaskLength do  S := S + ClearChar(I);
-
-  if FMaskSave then
-  begin
-    mPrevLit := 0;
-    Stop := False;
-    HasNextLiteral := FindNextMaskLiteral(mPrevLit+1, mNextLit, Literal);
-    //if FMask starts with a literal, then the first CodePoint of AValue must be that literal
-    if HasNextLiteral and (mNextLit = 1) and (AValue[1] <> Literal) then Stop := True;
-    //debugln('HasNextLiteral = ',dbgs(hasnextliteral),', Stop = ',dbgs(stop));
-    While not Stop do
-    begin
-      if HasNextLiteral then
-      begin
-        HasMatchingLiteral := FindMatchingLiteral(AValue, Literal, vNextLit);
-        //debugln('mPrevLit = ',dbgs(mprevlit),' mNextLit = ',dbgs(mnextlit));
-        //debugln('HasMatchingLiteral = ',dbgs(hasmatchingliteral));
-        if HasMatchingLiteral then
-        begin
-          //debugln('vNextLit = ',dbgs(vnextlit));
-          Sub := Copy(AValue, 1, vNextLit - 1); //Copy up to, but not including matching literal
-          Delete(AValue, 1, vNextLit); //Remove this bit from AValue (including matching literal)
-          if (Length(AValue) = 0) then Stop := True;
-          //debugln('Sub = "',Sub,'", Value = "',AValue,'"');
-        end
-        else
-        begin//HasMatchingLiteral = False
-          Stop := True;
-          Sub := AValue;
-          AValue := '';
-          //debugln('Sub = "',Sub,'", Value = "',AValue,'"');
-        end;
-        //fill S between vPrevLit + 1 and vNextLit - 1, LTR or RTL depending on FTrimType
-        if (FTrimType = metTrimRight) then
-        begin
-          j := 1;
-          for i := (mPrevLit + 1) to (mNextLit - 1) do
-          begin
-            if (J > Length(Sub)) then Break;
-            if (Sub[j] = #32) then S[i] := FSpaceChar else S[i] := Sub[j];
-            Inc(j);
-          end;
-        end
-        else
-        begin//FTrimType = metTrimLeft
-          j := Length(Sub);
-          for i := (mNextLit - 1) downto (mPrevLit + 1) do
-          begin
-            if (j < 1) then Break;
-            if (Sub[j] = #32) then S[i] := FSpaceChar else S[i] :=  Sub[j];
-            Dec(j);
-          end;
-        end;
-        //debugln('S = ',S);
-      end
-      else
-      begin//HasNextLiteral = False
-        //debugln('No more MaskLiterals at this point');
-        //debugln('mPrevLit = ',dbgs(mprevlit));
-        Stop := True;
-        Sub := AValue;
-        AValue := '';
-        //debugln('Sub = "',Sub,'", Value = "',AValue,'"');
-        //fill S from vPrevLit + 1 until end of FMask, LTR or RTL depending on FTrimType
-        if (FTrimType = metTrimRight) then
-        begin
-          j := 1;
-          for i := (mPrevLit + 1) to FMaskLength do
-          begin
-            //debugln('  i = ',dbgs(i),'  j = ',dbgs(j));
-            if (j > Length(Sub)) then Break;
-            if (Sub[j] = #32) then S[i] := FSpaceChar else S[i] := Sub[j];
-            //debugln('  Sub[j] = "',Sub[j],'" -> S = ',S);
-            Inc(j);
-          end;
-        end
-        else
-        begin//FTrimType = metTrimLeft
-          j := Length(Sub);
-          for i := FMaskLength downto (mPrevLit + 1) do
-          begin
-            //debugln('  i = ',dbgs(i),'  j = ',dbgs(j));
-            if (j < 1) then Break;
-            if (Sub[j] = #32) then S[i] := FSpaceChar else S[i] := Sub[j];
-            //debugln('  Sub[j] = "',Sub[j],'" -> S = ',S);
-            Dec(j);
-          end;
-        end;
-        //debugln('S = ',S);
-      end;
-      //debugln('Stop = ',dbgs(stop));
-      if not Stop then
-      begin
-        mPrevLit := mNextLit;
-        HasNextLiteral := FindNextMaskLiteral(mPrevLit + 1, mNextLit, Literal);
-      end;
-    end;//while not Stop
-  end//FMaskSave = True
-  else
-  begin//FMaskSave = False
-    if AValue<>'' then
-    begin
-      if FTrimType = metTrimRight then
-      begin
-        //fill text from left to rigth, skipping MaskLiterals
-        j := 1;
-        for i := 1 to FMaskLength do
-        begin
-          if not IsLiteral(FMask[i]) then
-          begin
-            if (AValue[j] = #32) then S[i]:= FSpaceChar else S[i] := AValue[j];
-            Inc(j);
-            if j > Length(AValue) then Break;
-          end;
-        end;
-      end
-      else
-      begin
-        //fill text from right to left, skipping MaskLiterals
-        j := Length(AValue);
-        for i := FMaskLength downto 1 do
-        begin
-          if not IsLiteral(FMask[i]) then
-          begin
-            if (AValue[j] = #32) then S[i] := FSpaceChar else S[i] := AValue[j];
-            Dec(j);
-            if j < 1 then Break;
-          end;
-        end;
-      end;
-    end;
-  end;//FMaskSave = False
-  Result := S;
-end;
-
-function TMaskUtils.ValidateInput: String;
-begin
-  if not TryValidateInput(Result) then
-    raise Exception.Create(exValidationFailed);
-end;
-
-function TMaskUtils.TryValidateInput(out ValidatedString: String): Boolean;
-var
-  SMaskApplied, SMaskRemoved: String;
-  _MaskSave: Boolean;
-begin
-  _MaskSave := FMaskSave;
-  //Note: applying the mask and then removing it is not reciprocal!
-  SMaskApplied := ApplyMaskToText(Value);
-  FMaskSave := True;
-  SMaskRemoved := GetTextWithoutMask(SMaskApplied);
-  FMaskSave := _MaskSave;
-  Result := TextIsValid(SMaskRemoved);
   if Result then
-    ValidatedString := GetTextWithoutSpaceChar(SMaskApplied);
+    case Slots[ASlot].CharCase of
+      mcsUpper:
+        AChar := AChar.ToUpper;
+      mcsLower:
+        AChar := AChar.ToLower;
+    end;
 end;
 
+function TEditMaskPattern.Template(ABlank: Char): string;
+begin
+  SetLength(Result, Length(Slots));
+  for var I := 0 to High(Slots) do
+    if Slots[I].Kind = mskLiteral then
+      Result[I + 1] := Slots[I].Literal
+    else
+      Result[I + 1] := ABlank;
+end;
 
+function TEditMaskPattern.Format(const AValue: string; ABlank: Char): string;
+begin
+  Result := Template(ABlank);
+  if SaveLiterals then
+  begin
+    { the value carries the literals: walk both, a literal of the value matched where the mask has it }
+    var V := 1;
+    for var I := 0 to High(Slots) do
+    begin
+      if V > Length(AValue) then
+        Break;
+      if Slots[I].Kind = mskLiteral then
+      begin
+        if AValue[V] = Slots[I].Literal then
+          Inc(V);
+        Continue;
+      end;
+      var Ch := AValue[V];
+      Inc(V);
+      if (Ch <> Blank) and Accept(I, Ch) then
+        Result[I + 1] := Ch;
+    end;
+    Exit;
+  end;
+
+  { the input characters alone, in the input positions; ! leaves the first ones empty when the value is shorter }
+  var Inputs := 0;
+  for var I := 0 to High(Slots) do
+    if Slots[I].Kind <> mskLiteral then
+      Inc(Inputs);
+  var Skip := 0;
+  if Reverse and (Length(AValue) < Inputs) then
+    Skip := Inputs - Length(AValue);
+  var V := 1;
+  for var I := 0 to High(Slots) do
+  begin
+    if Slots[I].Kind = mskLiteral then
+      Continue;
+    if Skip > 0 then
+    begin
+      Dec(Skip);
+      Continue;
+    end;
+    if V > Length(AValue) then
+      Break;
+    var Ch := AValue[V];
+    Inc(V);
+    if (Ch <> Blank) and Accept(I, Ch) then
+      Result[I + 1] := Ch;
+  end;
+end;
+
+function TEditMaskPattern.InputOf(const AText: string): string;
+begin
+  var Builder := TStringBuilder.Create;
+  try
+    for var I := 0 to High(Slots) do
+      if (I < Length(AText)) and (Slots[I].Kind <> mskLiteral) and (AText[I + 1] <> Blank) then
+        Builder.Append(AText[I + 1]);
+    Result := Builder.ToString;
+  finally
+    Builder.Free;
+  end;
+end;
+
+function TEditMaskPattern.MissingRequired(const AText: string): Integer;
+begin
+  for var I := 0 to High(Slots) do
+    if (Slots[I].Kind <> mskLiteral) and Slots[I].Required and ((I >= Length(AText)) or (AText[I + 1] = Blank)) then
+      Exit(I);
+  Result := -1;
+end;
+
+function MaskDoFormatText(const AEditMask: string; const AValue: string; ABlank: Char): string;
+begin
+  var Pattern := TEditMaskPattern.Parse(AEditMask);
+  if Pattern.IsEmpty then
+    Exit(AValue);
+  Result := Pattern.Format(AValue, ABlank);
+end;
+
+function FormatMaskText(const AEditMask: string; const AValue: string): string;
+begin
+  Result := MaskDoFormatText(AEditMask, AValue, ' ');
+end;
 
 end.
-
