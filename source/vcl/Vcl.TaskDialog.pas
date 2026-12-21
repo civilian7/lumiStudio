@@ -1287,7 +1287,7 @@ begin
 
       tdbNo:
         begin
-          LCaption := SLangDef('common.no', '아니오(&N)');
+          LCaption := SLangDef('common.no', '아니요(&N)');
           LResult := mrNo;
         end;
 
@@ -1604,6 +1604,9 @@ begin
   if Assigned(FLblContent) then
   begin
     var LH := MeasureText(FContent, LWidth, CFONT_CONTENT, False, FCurrentPPI);
+    { alone and lower than the icon beside it: at the icon's middle }
+    if (FIconName <> '') and not Assigned(FLblInstruction) then
+      LY := Max(LY, Sc(CPAD) - BodyOuterPad + (Sc(CICON) - LH) div 2);
     FLblContent.SetBounds(LLeft, LY, LWidth, LH);
     LY := LY + LH + Sc(CGAP);
     LBottom := LY - Sc(CGAP);
@@ -1967,7 +1970,8 @@ begin
     LDefault := [tdbOK]
   else if tdbRetry in LButtons then
     LDefault := [tdbRetry];
-  var LResult := TCustomTaskDialog.Show(AText, '', LIcon, LButtons, 0, ACaption, nil, LDefault);
+  { the text is the content, in the interface's size: a message box has no headline (the instruction's large one) }
+  var LResult := TCustomTaskDialog.Show('', AText, LIcon, LButtons, 0, ACaption, nil, LDefault);
   Result := case LResult of
     mrOk: IDOK;
     mrYes: IDYES;

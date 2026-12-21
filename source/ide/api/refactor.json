@@ -145,6 +145,10 @@
               }
             }
           },
+          "conflict": {
+            "type": "string",
+            "description": "what newName already is where the name would take it; empty: free"
+          },
           "changed": {
             "type": "integer"
           }

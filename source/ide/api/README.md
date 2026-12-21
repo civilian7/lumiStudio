@@ -623,7 +623,7 @@ Arguments: `name: type`, `?` when optional.
 | `refactor.pushMembersDown` | Push Members Down |  |  |
 | `refactor.removeWith` | Remove With |  |  |
 | `refactor.rename` | Rename |  |  |
-| `refactor.renameAt` | Rename the name at a place, across the project (or only see where) | path: string?, line: integer?, column: integer?, newName: string, preview: boolean? | oldName: string?, places: array?, changed: integer? |
+| `refactor.renameAt` | Rename the name at a place, across the project (or only see where) | path: string?, line: integer?, column: integer?, newName: string, preview: boolean? | oldName: string?, places: array?, conflict: string?, changed: integer? |
 | `refactor.renameUnit` | Rename Unit |  |  |
 | `refactor.run` | Run a refactoring at a place or on a range (or only see what it changes) | kind: string, path: string?, line: integer?, column: integer?, endLine: integer?, endColumn: integer?, name: string?, type: string?, parameters: string?, preview: boolean? | done: boolean?, applied: boolean?, changes: array?, text: string? |
 | `refactor.safeDelete` | Safe Delete |  |  |

@@ -3334,8 +3334,7 @@ begin
               if Gone < 1 then
                 Exit;
               var Name := State.Names[Gone];
-              if MessageBoxW(Manager.Handle, PWideChar(UnicodeString(SRes(@SConfigAskDelete, [Name]))),
-                PWideChar(UnicodeString(SRes(@SShellCaption))), MB_YESNO or MB_ICONQUESTION) <> IDYES then
+              if ShowMessageBox(SRes(@SConfigAskDelete, [Name]), mkConfirmation, [mbnYes, mbnNo]) <> IDYES then
                 Exit;
               Delete(State.Names, Gone, 1);
               Delete(State.Values, Gone, 1);

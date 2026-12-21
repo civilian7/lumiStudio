@@ -96,6 +96,12 @@ type
   TEditorSplitBoxDropEvent = procedure(ASender: TObject; ADirection: TEditorSplitDirection;
     APosition: Integer) of object;
 
+  { sync edit: a name of the block and where it is first }
+  TSyncEditName = record
+    Text: string;
+    Position: TTextEditorTextPosition;
+  end;
+
   TCustomTextEditor = class abstract(TCustomControl, IPrintable)
   strict private type
     TTextEditorCaretHelper = record
@@ -946,6 +952,10 @@ type
     procedure SplitTextIntoWords(const AItems: TTextEditorCompletionProposalItems; const AAddDescription: Boolean = False);
     procedure SwapInt(var ALeft: Integer; var ARight: Integer); inline;
     procedure SyncEditChanged(ASender: TObject);
+    function SyncEditNames: TArray<TSyncEditName>;
+    procedure SyncEditActivate(const AName: TSyncEditName);
+    function SyncEditNext(ABackward: Boolean): Boolean;
+    function SyncEditClick(const APosition: TTextEditorTextPosition): Boolean;
     procedure TabsChanged(ASender: TObject);
     procedure UndoRedoAdded(ASender: TObject);
     procedure UnknownCharsChanged(ASender: TObject);
@@ -9951,6 +9961,10 @@ begin
   end;
 
   FSyncEdit.EditWidth := FSyncEdit.EditEndPosition.Char - FSyncEdit.EditBeginPosition.Char;
+  { the block's end stays on its text }
+  if FSyncEdit.BlockSelected then
+    FSyncEdit.BlockEndPosition := GetPosition(FLines[FSyncEdit.BlockEndPosition.Line].Length - FSyncEdit.BlockTail,
+      FSyncEdit.BlockEndPosition.Line);
   TextPosition := LTextPosition;
 
   // SC: 줄 바꿈 — 행 수가 바뀌었을 수 있다(EndUpdate 밖에서 부르는 경로는 막대를 다시 맞추지 않는다).
@@ -13501,6 +13515,115 @@ begin
   FLines.UnknownCharsVisible := FUnknownChars.Visible;
 end;
 
+{ the names (not reserved words, comments, strings) that come more than once in the sync edit's block, each where it is
+  first, in that order }
+function TCustomTextEditor.SyncEditNames: TArray<TSyncEditName>;
+begin
+  Result := nil;
+  var Counts: TArray<Integer> := nil;
+  var First := FSyncEdit.BlockBeginPosition;
+  var Last := FSyncEdit.BlockEndPosition;
+  for var LineIndex := First.Line to Min(Last.Line, FLines.Count - 1) do
+  begin
+    var LineText := FLines[LineIndex];
+    var StopAt := if LineIndex = Last.Line then Min(Last.Char - 1, LineText.Length) else LineText.Length;
+    var At := if LineIndex = First.Line then First.Char else 1;
+    while At <= StopAt do
+    begin
+      if IsWordBreakChar(LineText[At]) then
+      begin
+        Inc(At);
+        Continue;
+      end;
+      var Start := At;
+      while (At <= StopAt) and not IsWordBreakChar(LineText[At]) do
+        Inc(At);
+      if CharInSet(LineText[Start], ['0'..'9', '$', '#']) then
+        Continue;
+
+      var Name: TSyncEditName;
+      Name.Text := Copy(LineText, Start, At - Start);
+      Name.Position := GetPosition(Start, LineIndex);
+      var Token: string;
+      var TokenType: TTextEditorRangeType;
+      var TokenStart: Integer;
+      var Attribute: TTextEditorHighlighterAttribute;
+      if GetHighlighterAttributeAtRowColumn(Name.Position, Token, TokenType, TokenStart, Attribute) and
+        (TokenType in [ttReservedWord, ttBlockComment, ttLineComment, ttString, ttDirective]) then
+        Continue;
+
+      var Known := -1;
+      for var Index := 0 to High(Result) do
+        if (if seCaseSensitive in FSyncEdit.Options then Result[Index].Text = Name.Text else SameText(Result[Index].Text, Name.Text)) then
+          Known := Index;
+      if Known >= 0 then
+        Inc(Counts[Known])
+      else
+      begin
+        Result := Result + [Name];
+        Counts := Counts + [1];
+      end;
+    end;
+  end;
+
+  for var Index := High(Result) downto 0 do
+    if Counts[Index] < 2 then
+      Delete(Result, Index, 1);
+end;
+
+{ the block's edit goes to AName }
+procedure TCustomTextEditor.SyncEditActivate(const AName: TSyncEditName);
+begin
+  { ending the edit of the name before forgets the block }
+  FSyncEdit.Visible := False;
+  FSyncEdit.BlockSelected := True;
+  TextPosition := AName.Position;
+  SelectionStartPosition := AName.Position;
+  SelectionEndPosition := GetPosition(AName.Position.Char + AName.Text.Length, AName.Position.Line);
+  FSyncEdit.Visible := True;
+  Invalidate;
+end;
+
+{ Tab, Shift+Tab: the block's next name, the one before }
+function TCustomTextEditor.SyncEditNext(ABackward: Boolean): Boolean;
+begin
+  var Names := SyncEditNames;
+  Result := Length(Names) > 0;
+  if not Result then
+    Exit;
+  var LineText := FLines[FSyncEdit.EditBeginPosition.Line];
+  var Current := Copy(LineText, FSyncEdit.EditBeginPosition.Char, FSyncEdit.EditEndPosition.Char - FSyncEdit.EditBeginPosition.Char);
+  var At := if ABackward then 0 else -1;
+  for var Index := 0 to High(Names) do
+    if SameText(Names[Index].Text, Current) then
+      At := Index;
+  SyncEditActivate(Names[(At + (if ABackward then -1 else 1) + Length(Names)) mod Length(Names)]);
+end;
+
+{ a click on a name of the block: that one is edited, from where it was clicked }
+function TCustomTextEditor.SyncEditClick(const APosition: TTextEditorTextPosition): Boolean;
+begin
+  Result := False;
+  if not FSyncEdit.BlockSelected or not FSyncEdit.IsTextPositionInBlock(APosition) then
+    Exit;
+  var LineText := FLines[APosition.Line];
+  var Start := APosition.Char;
+  while (Start > 1) and (Start - 1 <= LineText.Length) and not IsWordBreakChar(LineText[Start - 1]) do
+    Dec(Start);
+  var Stop := Start;
+  while (Stop <= LineText.Length) and not IsWordBreakChar(LineText[Stop]) do
+    Inc(Stop);
+  for var Name in SyncEditNames do
+    if SameText(Name.Text, Copy(LineText, Start, Stop - Start)) then
+    begin
+      var Clicked := Name;
+      Clicked.Text := Copy(LineText, Start, Stop - Start);
+      Clicked.Position := GetPosition(Start, APosition.Line);
+      SyncEditActivate(Clicked);
+      Exit(True);
+    end;
+end;
+
 procedure TCustomTextEditor.SyncEditChanged(ASender: TObject); //FI:O804 Method parameter is declared but never used
 var
   LTextPosition: TTextEditorTextPosition;
@@ -13515,6 +13638,23 @@ begin
 
     LSelectionAvailable := GetSelectionAvailable;
     LIsWordSelected := IsWordSelected;
+
+    { a block selected: its first name that comes again is edited, in the block only; none: nothing to edit }
+    if LSelectionAvailable and not LIsWordSelected then
+    begin
+      FSyncEdit.BlockBeginPosition := SelectionStartPosition;
+      FSyncEdit.BlockEndPosition := SelectionEndPosition;
+      FSyncEdit.BlockTail := FLines[FSyncEdit.BlockEndPosition.Line].Length - FSyncEdit.BlockEndPosition.Char;
+      var LNames := SyncEditNames;
+      FSyncEdit.BlockSelected := Length(LNames) > 0;
+      if FSyncEdit.BlockSelected then
+      begin
+        TextPosition := LNames[0].Position;
+        SelectionStartPosition := LNames[0].Position;
+        SelectionEndPosition := GetPosition(LNames[0].Position.Char + LNames[0].Text.Length, LNames[0].Position.Line);
+        LIsWordSelected := True;
+      end;
+    end;
 
     if LSelectionAvailable and LIsWordSelected then
     begin
@@ -13542,17 +13682,6 @@ begin
         else
           Inc(LIndex);
       end;
-    end
-    else
-    if LSelectionAvailable and not LIsWordSelected then
-    begin
-      FSyncEdit.BlockSelected := True;
-      FSyncEdit.BlockBeginPosition := SelectionStartPosition;
-      FSyncEdit.BlockEndPosition := SelectionEndPosition;
-      FSyncEdit.Abort;
-
-      FPosition.SelectionStart := TextPosition;
-      FPosition.SelectionEnd := FPosition.SelectionStart;
     end
     else
       FSyncEdit.Abort;
@@ -16844,6 +16973,14 @@ begin
       Exit;
     end;
 
+    if FSyncEdit.Visible and FSyncEdit.BlockSelected and (AKey = VK_TAB) and (AShift - [ssShift] = []) then
+    begin
+      SyncEditNext(ssShift in AShift);
+      Include(FState.Flags, sfIgnoreNextChar);
+      AKey := 0;
+      Exit;
+    end;
+
     ShortCutToKey(FSyncEdit.ShortCut, LShortCutKey, LShortCutShift);
 
     if (AShift = LShortCutShift) and (AKey = LShortCutKey) then
@@ -17808,6 +17945,8 @@ begin
         SelectionStartPosition := TextPosition;
         Exit;
       end
+      else if SyncEditClick(LTextPosition) then
+        Exit
       else
         FSyncEdit.Visible := False;
   end;

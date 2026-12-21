@@ -13,6 +13,7 @@ type
     FBlockBeginPosition: TTextEditorTextPosition;
     FBlockEndPosition: TTextEditorTextPosition;
     FBlockSelected: Boolean;
+    FBlockTail: Integer;
     FEditBeginPosition: TTextEditorTextPosition;
     FEditEndPosition: TTextEditorTextPosition;
     FEditWidth: Integer;
@@ -39,6 +40,8 @@ type
     property BlockBeginPosition: TTextEditorTextPosition read FBlockBeginPosition write FBlockBeginPosition;
     property BlockEndPosition: TTextEditorTextPosition read FBlockEndPosition write FBlockEndPosition;
     property BlockSelected: Boolean read FBlockSelected write FBlockSelected default False;
+    { from the block's end to its last line's }
+    property BlockTail: Integer read FBlockTail write FBlockTail;
     property EditBeginPosition: TTextEditorTextPosition read FEditBeginPosition write FEditBeginPosition;
     property EditEndPosition: TTextEditorTextPosition read FEditEndPosition write FEditEndPosition;
     property EditWidth: Integer read FEditWidth write FEditWidth;

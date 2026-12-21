@@ -259,7 +259,7 @@ resourcestring
   { System.CommonStrings 에 없는 낱말(맞춤법이 달라 그쪽과 못 합칠 것 포함)만 여기 둔다.
     주의: SDialogFooterBtnNo — System.CommonStrings.SCommonNo 는 '아니요' 로 맞춤법이 달라 그대로
     합치면 한국어 화면이 바뀐다(불변 규칙 위반). }
-  SDialogFooterBtnNo = '아니오(&N)';
+  SDialogFooterBtnNo = '아니요(&N)';
   SDialogFooterBtnTest = '연결 테스트(&T)';
   { 주의: <c>SRes(@SCommonApply) + '(&A)'</c> 처럼 실행 중에 이어 붙이면, 번역문(영어 "Apply")
     뒤에 한국어식 괄호 단축키가 그대로 남아 "Apply(A)" 가 된다 — 단축키 표기 관례는

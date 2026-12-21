@@ -6,12 +6,40 @@ interface
 
 {$REGION 'uses'}
 uses
-  System.SysUtils, System.Classes, System.Generics.Collections, Winapi.Windows, Vcl.WinForms, Vcl.WinControls, Vcl.Base.Forms, Vcl.TreeView, Vcl.HintWindow,
+  System.SysUtils, System.Classes, System.Generics.Collections, Winapi.Windows, Vcl.WinForms, Vcl.WinControls, Vcl.Base.Forms, Vcl.TreeView, Vcl.ListBox, Vcl.Direct2D, Vcl.HintWindow, System.Types, System.UITypes,
   Insight.Outline, Insight.Interfaces, Vcl.TextEditor.CodeEditor, Vcl.TextEditor.StickyScroll, Vcl.TextEditor.Types, Vcl.TextEditor.Utils, LumiPe,
   IdeTypes;
 {$ENDREGION}
 
 type
+  { a piece of code in one colour: from AStart (1), ALength characters }
+  TCodeRun = record
+    Start, Length: Integer;
+    Color: System.UITypes.TColor;
+    Bold: Boolean;
+  end;
+
+  { what a code list's rows have before the code: a changed line ("   12 - "), a place ("Unit1.pas(12): "), nothing }
+  TCodeRowKind = (crCode, crChange, crPlace);
+
+  { the rows of a dialog's list or tree drawn as Pascal, in the editor's colours and font (owned by the dialog) }
+  TCodeRows = class(TComponent)
+  private
+    FEditor: TCodeEditor;
+    FKind: TCodeRowKind;
+    FShell: Vcl.WinForms.TWinForm;
+    FRuns: TDictionary<string, TArray<TCodeRun>>;
+    procedure DrawRow(ACanvas: TD2DCanvas; const ARect: TRect; const AText, AFontName: string; AFontSize: Integer);
+    procedure ItemText(ASender: TObject; ACanvas: TD2DCanvas; AIndex: Integer; const ARect: TRect;
+      ASelected, AHover: Boolean; var AHandled: Boolean);
+    procedure NodeText(ANode: TTreeNode; ACanvas: TD2DCanvas; const ARect: TRect; var ADone: Boolean);
+  public
+    constructor Create(AOwner: TComponent; AShell: Vcl.WinForms.TWinForm; AEditor: TCodeEditor; AKind: TCodeRowKind); reintroduce;
+    destructor Destroy; override;
+    procedure Attach(AList: TListBox); overload;
+    procedure Attach(ATree: TTreeView); overload;
+  end;
+
   TIdeCodeInsight = class
   private
     { the line (from 1) of the body of the routine or method ANode declares in AFileName's unit; 0 none }
@@ -165,6 +193,8 @@ type
     procedure ExportMetrics;
     { the kind of a name in this editor's unit and the units it knows: 't', 'r', 'f' or #0 }
     function NameKind(AEditor: TCodeEditor; const AName: string): Char;
+    { ACode's pieces in the editor's colours, in order; nothing left out }
+    function CodeRuns(AEditor: TCodeEditor; const ACode: string): TArray<TCodeRun>;
     { a parameter or local of the routine around this line (0-based) }
     function IsLocalName(AEditor: TCodeEditor; ALine: Integer; const AName: string): Boolean;
     { the routines that call AName and those that call them, or (ACallees) the ones it calls and they call }
@@ -177,7 +207,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.Math, System.IOUtils, System.RegularExpressions, System.UITypes, Vcl.Color, Insight.Format, Vcl.Base.Dialogs, Insight.XmlDoc, Insight.Docs, Vcl.FormFile, Insight.Lexer, Insight.Metrics, System.Lang, Vcl.Bar, IdeShell,
+  System.Math, System.IOUtils, System.RegularExpressions, Vcl.Color, Vcl.Themes, Insight.Format, Vcl.Base.Dialogs, Insight.XmlDoc, Insight.Docs, Vcl.FormFile, Insight.Lexer, Insight.Metrics, System.Lang, Vcl.Bar, IdeShell,
   IdeStrings, IdeMenus, IdeInsightApi, LumiProjectFile, IdeToolPaths;
 {$ENDREGION}
 
@@ -1507,22 +1537,37 @@ begin
   Result := IsReservedWord(AWord) or Directives.Contains('|' + LowerCase(AWord) + '|');
 end;
 
-function TIdeCodeInsight.HighlightedCode(AEditor: TCodeEditor; const ACode: string): string;
+function TIdeCodeInsight.CodeRuns(AEditor: TCodeEditor; const ACode: string): TArray<TCodeRun>;
 begin
-  Result := '';
+  Result := nil;
   var Colors := AEditor.Colors;
-  var Tokens := Tokenize(ACode);
+  var Runs: TArray<TCodeRun> := nil;
+  var Add := procedure(AStart, AStop: Integer; AColor: System.UITypes.TColor; ABold: Boolean)
+    begin
+      if AStop <= AStart then
+        Exit;
+      var Run: TCodeRun;
+      Run.Start := AStart;
+      Run.Length := AStop - AStart;
+      Run.Color := AColor;
+      Run.Bold := ABold;
+      Runs := Runs + [Run];
+    end;
+  { what is between the tokens: spaces, a comment }
+  var AddBetween := procedure(AStart, AStop: Integer)
+    begin
+      Add(AStart, AStop, if Trim(Copy(ACode, AStart, AStop - AStart)) <> '' then Colors.EditorCommentForeground
+        else Colors.EditorForeground, False);
+    end;
+
   var At := 1;
-  for var Token in Tokens do
+  for var Token in Tokenize(ACode) do
   begin
     if Token.Kind = tkEnd then
       Break;
 
-    { what is between the tokens (spaces, a comment) as it is }
     var Start := Token.Offset + 1;
-    if Start > At then
-      Result := Result + HintEscape(Copy(ACode, At, Start - At));
-    var Text := Copy(ACode, Start, Length(Token.Text));
+    AddBetween(At, Start);
     At := Start + Length(Token.Text);
 
     var Color := Colors.EditorForeground;
@@ -1549,14 +1594,118 @@ begin
       tkDirective:
         Color := Colors.EditorDirectiveForeground;
     end;
+    Add(Start, At, Color, Bold);
+  end;
+  AddBetween(At, Length(ACode) + 1);
+  Result := Runs;
+end;
 
-    var Piece := '<span style="color:' + HintColor(Color) + '">' + HintEscape(Text) + '</span>';
-    Result := Result + (if Bold then '<b>' + Piece + '</b>' else Piece);
+function TIdeCodeInsight.HighlightedCode(AEditor: TCodeEditor; const ACode: string): string;
+begin
+  Result := '';
+  for var Run in CodeRuns(AEditor, ACode) do
+  begin
+    var Text := Copy(ACode, Run.Start, Run.Length);
+    if Trim(Text) = '' then
+    begin
+      Result := Result + HintEscape(Text);
+      Continue;
+    end;
+    var Piece := '<span style="color:' + HintColor(Run.Color) + '">' + HintEscape(Text) + '</span>';
+    Result := Result + (if Run.Bold then '<b>' + Piece + '</b>' else Piece);
+  end;
+  Result := '<code>' + Result + '</code>';
+end;
+
+{ ---- TCodeRows ---- }
+
+constructor TCodeRows.Create(AOwner: TComponent; AShell: Vcl.WinForms.TWinForm; AEditor: TCodeEditor; AKind: TCodeRowKind);
+begin
+  inherited Create(AOwner);
+  FShell := AShell;
+  FEditor := AEditor;
+  FKind := AKind;
+  FRuns := TDictionary<string, TArray<TCodeRun>>.Create;
+end;
+
+destructor TCodeRows.Destroy;
+begin
+  FRuns.Free;
+  inherited Destroy;
+end;
+
+procedure TCodeRows.Attach(AList: TListBox);
+begin
+  AList.OnDrawItemText := ItemText;
+end;
+
+procedure TCodeRows.Attach(ATree: TTreeView);
+begin
+  ATree.OnDrawNodeText := NodeText;
+end;
+
+procedure TCodeRows.ItemText(ASender: TObject; ACanvas: TD2DCanvas; AIndex: Integer; const ARect: TRect;
+  ASelected, AHover: Boolean; var AHandled: Boolean);
+begin
+  var List := TListBox(ASender);
+  DrawRow(ACanvas, ARect, List.Items[AIndex].Caption, List.Font.Name, List.Font.Size);
+  AHandled := True;
+end;
+
+procedure TCodeRows.NodeText(ANode: TTreeNode; ACanvas: TD2DCanvas; const ARect: TRect; var ADone: Boolean);
+begin
+  DrawRow(ACanvas, ARect, ANode.Text, SLang('system.font'), 9);
+  ADone := True;
+end;
+
+procedure TCodeRows.DrawRow(ACanvas: TD2DCanvas; const ARect: TRect; const AText, AFontName: string; AFontSize: Integer);
+begin
+  { what comes before the code }
+  var Before := case FKind of
+    crChange: 8;
+    crPlace: Max(Pos('): ', AText) + 2, 0);
+    else 0;
+  var Code := Copy(AText, Before + 1, MaxInt);
+  var Runs: TArray<TCodeRun>;
+  if not FRuns.TryGetValue(Code, Runs) then
+  begin
+    Runs := TIdeShell(FShell).CodeInsight.CodeRuns(FEditor, Code);
+    FRuns.Add(Code, Runs);
   end;
 
-  if At <= Length(ACode) then
-    Result := Result + HintEscape(Copy(ACode, At, MaxInt));
-  Result := '<code>' + Result + '</code>';
+  { a line that goes, one that comes }
+  if FKind = crChange then
+    ACanvas.FillRect(ARect, Theme(if Copy(AText, 7, 1) = '-' then 'status.danger' else 'status.success'), 0.12);
+  ACanvas.PushClip(ARect);
+  try
+    var CodeFont := if TIdeShell(FShell).Options.EditorFont <> '' then TIdeShell(FShell).Options.EditorFont else 'Consolas';
+    var Left := ARect.Left;
+    if FKind = crPlace then
+    begin
+      ACanvas.DrawTextRect(Rect(Left, ARect.Top, ARect.Right, ARect.Bottom), Copy(AText, 1, Before), taLeftJustify,
+        Theme('text.secondary'), 1.0, 0, False);
+      Inc(Left, ACanvas.TextWidth(Copy(AText, 1, Before)));
+    end;
+    ACanvas.SetFont(CodeFont, AFontSize);
+    if FKind = crChange then
+    begin
+      ACanvas.DrawTextRect(Rect(Left, ARect.Top, ARect.Right, ARect.Bottom), Copy(AText, 1, Before), taLeftJustify,
+        Theme('text.secondary'), 1.0, 0, False);
+      Inc(Left, Round(ACanvas.TextPrefixWidth(AText, Before)));
+    end;
+    for var Run in Runs do
+    begin
+      ACanvas.SetFont(CodeFont, AFontSize);
+      var X := Left + Round(ACanvas.TextPrefixWidth(Code, Run.Start - 1));
+      if Run.Bold then
+        ACanvas.SetFont(CodeFont, AFontSize, True);
+      ACanvas.DrawTextRect(Rect(X, ARect.Top, Max(X, ARect.Right), ARect.Bottom), Copy(Code, Run.Start, Run.Length), taLeftJustify,
+        Run.Color, 1.0, 0, False);
+    end;
+  finally
+    ACanvas.PopClip;
+    ACanvas.SetFont(AFontName, AFontSize);
+  end;
 end;
 
 function TIdeCodeInsight.XmlDocMarkup(AEditor: TCodeEditor; const AXml: string): string;

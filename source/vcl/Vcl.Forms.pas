@@ -875,7 +875,7 @@ var
 
 resourcestring
   SFormAccMoreItemsFormat = ' 외 %d개';
-  SFormAccValueNo = '아니오';
+  SFormAccValueNo = '아니요';
   SFormAccValueEmpty = '비어 있음';
   SFormCaptionButtonsUnsupportedFormat = 'TForm(%s) 은 OS 캡션이라 CaptionButtons 를 표시할 수 없습니다 — TFramelessForm/TMainForm 을 조상으로 쓰십시오.';
 

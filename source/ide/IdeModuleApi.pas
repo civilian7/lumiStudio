@@ -89,7 +89,7 @@ uses
   Vcl.TextEditor.Keymaps, Vcl.PageControl, Vcl.Clipbrd, System.IOUtils, System.UITypes, Vcl.Base.Dialogs, Vcl.Panel,
   Vcl.Buttons, Vcl.Base.Controls, Vcl.TextEditor.Diff, Vcl.TextEditor.DiffViewer,
   Insight.Lexer, Insight.Outline, System.Types, System.Character, System.Generics.Collections, System.Generics.Defaults, Vcl.TreeView, Vcl.Edit, Vcl.Labels,
-  IdeRefactor,
+  IdeRefactor, IdeCodeInsight,
   IdeTypes, IdeStrings, IdeShell;
 {$ENDREGION}
 
@@ -1666,6 +1666,7 @@ begin
     var List := TTreeView.Create(Dialog);
     List.Parent := Dialog;
     List.ShowCheckBoxes := True;
+    TCodeRows.Create(Dialog, Shell, Editor, crCode).Attach(List);
     Holder.List := List;
     for var Index := 0 to High(Found) do
       List.RootNodes.Add(Holder.Caption(Index)).Checked := True;

@@ -902,6 +902,42 @@ begin
         Places := Places + IntToStr(Spot.Line) + ' ';
     Check('rename through a local and a with', Places = '7 31 32 ', Places);
 
+    { a new name taken: a member, an ancestor's, a local where it is used bare; a free one }
+    Start('FHeight: Integer');
+    var Taken := '';
+    var Spots := Shell.Refactoring.RenameSpots(AEditor, AEditor.TextPosition, OldName, FormHandler);
+    for var NewName in ['FTitle', 'Extra', 'AStep', 'fheight', 'FDepth'] do
+      Taken := Taken + Shell.Refactoring.RenameConflict(AEditor, AEditor.TextPosition, Spots, OldName, NewName) + '|';
+    Start('TPart = class');
+    Spots := Shell.Refactoring.RenameSpots(AEditor, AEditor.TextPosition, OldName, FormHandler);
+    Taken := Taken + Shell.Refactoring.RenameConflict(AEditor, AEditor.TextPosition, Spots, OldName, 'TShape');
+    Check('rename to a name in use', Taken = 'TBox.FTitle|Shapes.pas(28) Extra|Shapes.pas(23) AStep|||Shapes.pas(9) TShape', Taken);
+
+    { sync edit over a block: its first repeated name, Tab to the next, only in the block, one undo step a name }
+    AEditor.Text := Source;
+    AEditor.SelectionStartPosition := GetPosition(1, 26);
+    AEditor.SelectionEndPosition := GetPosition(Length('  Part := TPart.Create;') + 1, 26);
+    Shell.Refactoring.SyncEdit(AEditor, True);
+    Check('sync edit: a block without a repeated name', not AEditor.SyncEdit.Visible, AEditor.SelectedText);
+    AEditor.Text := Source;
+    AEditor.SelectionStartPosition := GetPosition(1, 26);
+    AEditor.SelectionEndPosition := GetPosition(Length('  Part.Left := 4;') + 1, 31);
+    Shell.Refactoring.SyncEdit(AEditor, True);
+    var SyncNames := AEditor.SelectedText;
+    for var Letter in 'Item' do
+      AEditor.Perform(WM_CHAR, Ord(Letter), 0);
+    { as Windows sends it: the key, then its character }
+    AEditor.Perform(WM_KEYDOWN, vkTab, 0);
+    AEditor.Perform(WM_CHAR, 9, 0);
+    SyncNames := SyncNames + ' ' + AEditor.SelectedText;
+    for var Letter in 'More' do
+      AEditor.Perform(WM_CHAR, Ord(Letter), 0);
+    AEditor.Perform(WM_KEYDOWN, vkEscape, 0);
+    Check('sync edit: a block, name after name', (SyncNames = 'Part Extra') and not AEditor.SyncEdit.Visible and
+      AEditor.Text.Contains('  Part: TPart;') and AEditor.Text.Contains('  Item := TPart.Create;'#13#10'  var More := AStep + 1;'#13#10 +
+      '  FWidth := FHeight + More * 2;'#13#10'  with Item do') and AEditor.Text.Contains('  Item.Left := 4;'),
+      SyncNames + ' ' + AEditor.Text.Replace(#13#10, ' | '));
+
     Start('procedure Grow');
     var InInterface := Shell.AddUsesUnit(AEditor, 'Math', True);
     var InterfaceText := AEditor.Text;

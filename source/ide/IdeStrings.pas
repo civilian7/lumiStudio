@@ -124,6 +124,7 @@ resourcestring
   SLogPackageSigned = '서명한 파일: %d개';
   SOptionsProjectsFolder = '기본 프로젝트 폴더';
   SNewProjectCaption = '새 프로젝트';
+  SRenameConflict = '%s 은(는) 이미 쓰이고 있습니다: %s. 그래도 바꾸시겠습니까?';
   SExtractInterfaceNoCounting = '%s 의 상위 클래스 %s 은(는) TInterfacedObject 를 이어받지 않습니다. QueryInterface, _AddRef, _Release 가 필요합니다';
   SRefactorNeedsSelection = '%s: 코드를 먼저 선택하십시오';
   SRefactorNeedsLiteral = '%s: 캐럿이 문자열 위에 있지 않습니다';
@@ -1101,7 +1102,8 @@ begin
 end;
 
 const
-  IdeStringItems: array[0..1065] of TResStringItem = (
+  IdeStringItems: array[0..1066] of TResStringItem = (
+    (Res: @SRenameConflict; Name: 'SRenameConflict'),
     (Res: @SExtractInterfaceNoCounting; Name: 'SExtractInterfaceNoCounting'),
     (Res: @SRefactorNeedsSelection; Name: 'SRefactorNeedsSelection'),
     (Res: @SRefactorNeedsLiteral; Name: 'SRefactorNeedsLiteral'),

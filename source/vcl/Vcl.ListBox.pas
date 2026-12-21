@@ -404,6 +404,7 @@ type
     FOnDeleting: TListBoxAllowEvent;
     FOnItemMoved: TListBoxItemEvent;
     FOnDrawItem: TListDrawItemEvent;
+    FOnDrawItemText: TListDrawItemEvent;
     FOnSelect: TListBoxItemEvent;
     procedure SetIconSize(AValue: Integer);
     procedure SetItemHeight(AValue: Integer);
@@ -1054,6 +1055,11 @@ type
     ///   을 <c>.dfm</c> 에 걸어 두던 폼을 그대로 옮길 수 있어야 한다.
     /// </remarks>
     property OnDrawItem: TListDrawItemEvent read FOnDrawItem write FOnDrawItem;
+    /// <summary>
+    ///   항목의 <b>글자만</b> 직접 그릴 때 지정합니다 — 배경·체크 상자·아이콘은 목록이 그립니다.
+    ///   <c>ARect</c> 는 글자가 놓일 자리이고, <c>AHandled := True</c> 면 기본 글자를 그리지 않습니다.
+    /// </summary>
+    property OnDrawItemText: TListDrawItemEvent read FOnDrawItemText write FOnDrawItemText;
     /// <summary>
     ///   삭제 직전 발생. <c>AAllow := False</c> 로 취소할 수 있습니다.
     /// </summary>
@@ -3496,9 +3502,18 @@ begin
     { 주의: 제목과 설명의 왼쪽을 같은 값으로 맞춘다 — DrawTextRect 는 기본 여백 4 를 안쪽으로
       더하는데 HTML 렌더러(DrawSpans)는 rect 왼쪽에서 바로 시작한다. 그대로 두면 설명만
       4px 왼쪽으로 튀어나온다. 여백을 <b>명시</b>하고 설명 rect 를 그만큼 들여 쓴다. }
-    D2D.DrawTextRect(
-      Rect(LTextLeft, LY, LContentRight - LTextRPad, LY + LTitleH),
-      LItem.Caption, taLeftJustify, LTextColor, LAlpha, LTextInset);
+    var LTextDrawn := False;
+    if Assigned(FOnDrawItemText) then
+    begin
+      FOnDrawItemText(Self, D2D, I, Rect(LTextLeft + LTextInset, LY, LContentRight - LTextRPad, LY + LTitleH),
+        I = FSelectedIndex, I = FHoverIndex, LTextDrawn);
+    end;
+    if not LTextDrawn then
+    begin
+      D2D.DrawTextRect(
+        Rect(LTextLeft, LY, LContentRight - LTextRPad, LY + LTitleH),
+        LItem.Caption, taLeftJustify, LTextColor, LAlpha, LTextInset);
+    end;
 
     if LItem.FontName <> '' then
     begin

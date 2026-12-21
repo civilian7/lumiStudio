@@ -260,6 +260,8 @@ type
   /// </remarks>
   TTreeNodeCanDropEvent = procedure(ADragNode, ANewParent: TTreeNode;
     AIndex: Integer; var AAllow: Boolean) of object;
+  { a node's text drawn by the owner in ARect; ADone: the tree does not draw it }
+  TTreeNodeDrawTextEvent = procedure(ANode: TTreeNode; ACanvas: TD2DCanvas; const ARect: TRect; var ADone: Boolean) of object;
   TTreeSearchEvent = procedure(Sender: TObject; const AText: string) of object;
 
   /// <summary>
@@ -267,6 +269,7 @@ type
   /// </summary>
   TCustomTreeView = class(TScrollControl, IAccessibleControl, IPrintable, IEditTarget, IViewTarget)
   private
+    FOnDrawNodeText: TTreeNodeDrawTextEvent;
     FAnimateCollapse: Boolean;      // 노드 펼침/접힘 시 reveal 애니메이션 사용 여부(기본 True)
     FAnimBlockH: Integer;           // 애니 대상 자식 블록의 전체 높이(콘텐츠 좌표, device px)
     FAnimBlockTop: Integer;         // 애니 대상 자식 블록의 시작 Y(콘텐츠 좌표, device px)
@@ -914,6 +917,8 @@ type
     function  UIAExpanded: Boolean; virtual;
     procedure UIAExpandSelf(const AExpand: Boolean); virtual;
   public
+    { the nodes' text drawn by the owner (coloured code); the rest stays the tree's }
+    property OnDrawNodeText: TTreeNodeDrawTextEvent read FOnDrawNodeText write FOnDrawNodeText;
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
@@ -4632,8 +4637,12 @@ begin
       ANode.FTextTruncated := AD2D.TextWidth(ANode.Text) > LTextRight - LX;
     end;
 
-    AD2D.DrawTextRect(Rect(LX, AY, LTextRight, AY + AH), ANode.Text, taLeftJustify,
-      LTextColor, 1.0, 0, True);
+    var LTextDrawn := False;
+    if Assigned(FOnDrawNodeText) then
+      FOnDrawNodeText(ANode, AD2D, Rect(LX, AY, LTextRight, AY + AH), LTextDrawn);
+    if not LTextDrawn then
+      AD2D.DrawTextRect(Rect(LX, AY, LTextRight, AY + AH), ANode.Text, taLeftJustify,
+        LTextColor, 1.0, 0, True);
 
     if ANode.Bold then
     begin

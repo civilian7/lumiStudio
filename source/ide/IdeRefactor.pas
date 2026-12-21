@@ -31,6 +31,10 @@ type
       AOldName the name; AFormHandler: a method some form names as an event handler }
     function RenameSpots(AEditor: TCodeEditor; const APosition: TTextEditorTextPosition; out AOldName: string;
       out AFormHandler: Boolean): TArray<TRenameSpot>;
+    { what ANewName already is where the name at APosition would take it ('' free): a member of its class, an ancestor
+      or a descendant, a name of the units it is in, a local or a member that would hide it at one of ASpots }
+    function RenameConflict(AEditor: TCodeEditor; const APosition: TTextEditorTextPosition; const ASpots: TArray<TRenameSpot>;
+      const AOldName, ANewName: string): string;
     procedure RenameCommand;
     { Delphi's Declare Variable (Shift+Ctrl+V), in the dialect's way: "Name := ..." on the caret's line becomes
       an inline "var Name := ..." (its type inferred); otherwise "var Name: AType;" above the line. True when done }
@@ -88,6 +92,8 @@ type
     function MoveRoutine(AEditor: TCodeEditor; const ATargetFile: string): Boolean;
     procedure MoveRoutineCommand;
     procedure DeclareCommand(AField: Boolean);
+    { Sync Edit turned on or off in AEditor (APascal: names the same in any case); False: nothing there to edit }
+    function SyncEdit(AEditor: TCodeEditor; APascal: Boolean): Boolean;
     { Delphi's refactoring preview: the changed lines shown, OK keeps the change, Cancel takes it back }
     function ConfirmRefactoring(AEditor: TCodeEditor; const ABefore: string): Boolean;
     { what a refactoring's command needs at the caret (a selection, a string, a class, a routine's name): False when it
@@ -119,7 +125,7 @@ implementation
 {$REGION 'uses'}
 uses
   System.IOUtils, System.Math, System.UITypes, System.RegularExpressions, Vcl.ListBox, Vcl.Edit, Vcl.Labels, Insight.Lexer, Insight.Outline, Insight.Interfaces, System.Lang,
-  Vcl.InputDialog, IdeShell, IdeStrings, IdeMenus;
+  Vcl.InputDialog, Vcl.Base.Dialogs, IdeCodeInsight, IdeShell, IdeStrings, IdeMenus;
 {$ENDREGION}
 
 type
@@ -222,7 +228,7 @@ begin
   try
     var Changes := TListBox.Create(Dialog);
     Changes.Parent := Dialog;
-    Changes.Font.Name := 'Consolas';
+    TCodeRows.Create(Dialog, Shell, AEditor, crChange).Attach(Changes);
     for var Line in Shell.ChangedLines(ABefore, AEditor.Text) do
       Changes.Items.Add(Line);
     Shell.DialogButtons(Dialog);
@@ -816,6 +822,86 @@ begin
   end;
 end;
 
+function TIdeRefactor.RenameConflict(AEditor: TCodeEditor; const APosition: TTextEditorTextPosition;
+  const ASpots: TArray<TRenameSpot>; const AOldName, ANewName: string): string;
+begin
+  Result := '';
+  { only its case changes }
+  if SameText(AOldName, ANewName) then
+    Exit;
+  var DeclFile: string;
+  var DeclLine, DeclColumn: Integer;
+  var Node: TOutlineNode;
+  if not Shell.CodeInsight.DeclarationAt(AEditor, APosition, DeclFile, DeclLine, DeclColumn, Node) or (Node = nil) then
+    Exit;
+
+  var IsMember := (Node.Kind in [okField, okMethod, okProperty, okConst]) and Assigned(Node.Parent) and
+    (Node.Parent.Kind in [okClass, okRecord, okInterface]);
+  if IsMember then
+  begin
+    { in the class or an ancestor, then in a descendant }
+    var Context := Shell.ContextOfFile(DeclFile);
+    var Taken := Shell.MemberOfIn(Context, Node.Parent.Name, ANewName);
+    if Assigned(Taken) then
+      Exit(Taken.Parent.Name + '.' + Taken.Name);
+    for var Outline in Context.Known do
+      for var Candidate in Outline.Types do
+        if (Candidate.Kind in [okClass, okInterface]) and IsTypeOrDescendant(Context, Candidate.Name, Node.Parent.Name) then
+          for var Index := 0 to Candidate.Count - 1 do
+            if SameText(Candidate[Index].Name, ANewName) then
+              Exit(Candidate.Name + '.' + Candidate[Index].Name);
+  end;
+
+  var Context: TCodeContext;
+  var ContextFile := '';
+  for var Spot in ASpots do
+  begin
+    if not SameText(ContextFile, Spot.FileName) then
+    begin
+      ContextFile := Spot.FileName;
+      Context := Shell.ContextOfFile(Spot.FileName);
+      { a global one: the names of each unit that has it }
+      if not IsMember then
+      begin
+        var Declared := Context.Known[0].FindType(ANewName);
+        for var Index := 0 to Context.Known[0].Root.Count - 1 do
+          if (Declared = nil) and (Context.Known[0].Root[Index].Kind <> okUses) and
+            SameText(Context.Known[0].Root[Index].Name, ANewName) then
+            Declared := Context.Known[0].Root[Index];
+        if Assigned(Declared) then
+          Exit(Format('%s(%d) %s', [ExtractFileName(Spot.FileName), Declared.Line, Declared.Name]));
+      end;
+    end;
+    { after a dot nothing hides it }
+    var LineText := Context.Lines[Spot.Line - 1];
+    if Copy(LineText, 1, Spot.Column - 1).TrimRight.EndsWith('.') then
+      Continue;
+    for var Index := 0 to Context.Known[0].Root.Count - 1 do
+    begin
+      var Body := Context.Known[0].Root[Index];
+      if (Body.Kind <> okRoutine) or (Body.Line >= Spot.Line) or (Body.EndLine < Spot.Line) then
+        Continue;
+      for var Local in RoutineLocals(Context.Lines, Body.Line, Body.EndLine) do
+        if SameText(Local.Name, ANewName) then
+          Exit(Format('%s(%d) %s', [ExtractFileName(Spot.FileName), Local.Line, Local.Name]));
+      if not IsMember and (Pos('.', Body.Name) > 0) then
+      begin
+        var Hiding := Shell.MemberOfIn(Context, Copy(Body.Name, 1, LastDelimiter('.', Body.Name) - 1), ANewName);
+        if Assigned(Hiding) then
+          Exit(Hiding.Parent.Name + '.' + Hiding.Name);
+      end;
+    end;
+  end;
+end;
+
+function TIdeRefactor.SyncEdit(AEditor: TCodeEditor; APascal: Boolean): Boolean;
+begin
+  var Ending := AEditor.SyncEdit.Visible;
+  AEditor.SyncEdit.SetOption(seCaseSensitive, not APascal);
+  AEditor.SyncEdit.Visible := not Ending;
+  Result := Ending or AEditor.SyncEdit.Visible;
+end;
+
 procedure TIdeRefactor.RenameCommand;
 begin
   var Editor := Shell.ActiveEditor;
@@ -844,6 +930,7 @@ begin
     var List := TListBox.Create(Dialog);
     List.Parent := Dialog;
     List.ShowCheckBoxes := True;
+    TCodeRows.Create(Dialog, Shell, Editor, crPlace).Attach(List);
     for var Spot in Spots do
       List.Items.Add(Format('%s(%d): %s', [ExtractFileName(Spot.FileName), Spot.Line, Spot.Text]));
     for var SpotIndex := 0 to List.Items.Count - 1 do
@@ -852,11 +939,18 @@ begin
     NewName.SelectAll;
     Shell.DialogButtons(Dialog);
     Shell.ArrangeDialog(Dialog, []);
-    if Dialog.ShowModal <> mrOk then
-      Exit;
-    var Wanted := Trim(NewName.Text);
-    if (Wanted = OldName) or not GoodName(Wanted) then
-      Exit;
+    var Wanted: string;
+    { a name taken already: asked, No goes back to the dialog }
+    repeat
+      if Dialog.ShowModal <> mrOk then
+        Exit;
+      Wanted := Trim(NewName.Text);
+      if (Wanted = OldName) or not GoodName(Wanted) then
+        Exit;
+      var Conflict := RenameConflict(Editor, Editor.TextPosition, Spots, OldName, Wanted);
+      if (Conflict = '') or (ShowMessageBox(SRes(@SRenameConflict, [Wanted, Conflict]), mkWarning, [mbnYes, mbnNo]) = IDYES) then
+        Break;
+    until False;
     var Chosen: TArray<TRenameSpot> := nil;
     for var SpotIndex := 0 to High(Spots) do
       if (SpotIndex >= List.Items.Count) or List.Items[SpotIndex].Checked then

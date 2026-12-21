@@ -119,6 +119,7 @@ IdeStrings.SOptionsSectionRunning=Running
 IdeStrings.SOptionsShowCommandLine=&Show command line
 IdeStrings.SOptionsMinimizeOnRun=&Minimize on run
 IdeStrings.SOptionsSectionSystemVariables=&System Variables
+IdeStrings.SRenameConflict=%s is already used: %s. Rename anyway?
 IdeStrings.SExtractInterfaceNoCounting=%s descends from %s, which is not a TInterfacedObject: QueryInterface, _AddRef and _Release are needed
 IdeStrings.SRefactorNeedsSelection=%s: select the code first
 IdeStrings.SRefactorNeedsLiteral=%s: the caret is not on a string

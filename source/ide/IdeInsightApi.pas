@@ -512,10 +512,11 @@ begin
       var Places := TJsonArray.Create;
       for var Spot in Spots do
         Places.Add(JsonObjectOf(['file', Spot.FileName, 'line', Spot.Line, 'column', Spot.Column, 'text', Spot.Text]));
+      var Conflict := Shell.Refactoring.RenameConflict(Editor, PlaceArg(Editor, ACall), Spots, OldName, NewName);
       var Changed := 0;
       if ACall.ArgText('preview', 'false') <> 'true' then
         Changed := Shell.ApplyRename(Spots, OldName, NewName, FormHandler);
-      ACall.ResultDoc := JsonObjectOf(['oldName', OldName, 'places', Places, 'changed', Changed]);
+      ACall.ResultDoc := JsonObjectOf(['oldName', OldName, 'places', Places, 'conflict', Conflict, 'changed', Changed]);
     end, 'refactor', '', '', '', Shell);
   RegisterCommand('refactor.run', function: string begin Result := 'Run a refactoring at a place'; end,
     procedure(ACall: TCommandCall)

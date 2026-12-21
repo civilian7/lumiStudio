@@ -1124,7 +1124,7 @@ resourcestring
   SButtonKindOkDefault = '확인(&O)';
   SButtonKindCancelDefault = '취소(&C)';
   SButtonKindYesDefault = '예';
-  SButtonKindNoDefault = '아니오';
+  SButtonKindNoDefault = '아니요';
   SButtonKindCloseDefault = '닫기';
   SButtonKindSaveDefault = '저장';
   SButtonKindDeleteDefault = '삭제';

@@ -201,8 +201,7 @@ begin
   var Name := SRes(@SApiClientTab);
   if View.FileName <> '' then
     Name := ExtractFileName(View.FileName);
-  case MessageBoxW(Shell.Handle, PWideChar(UnicodeString(SRes(@SAskSave, [Name]))),
-    PWideChar(UnicodeString(SRes(@SShellCaption))), MB_YESNOCANCEL or MB_ICONQUESTION) of
+  case ShowMessageBox(SRes(@SAskSave, [Name]), mkConfirmation, [mbnYes, mbnNo, mbnCancel]) of
     IDYES:
       begin
         Save;

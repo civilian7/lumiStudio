@@ -4657,8 +4657,7 @@ begin
       var Codes := ProjectArea.ProjectLanguageCodes;
       var Chosen := ChooseFrom(PlainCaption(SRes(@SCmdProjectLanguagesRemove)), Codes);
       if (Chosen >= 0) and (Chosen <= High(Codes)) and
-        (MessageBoxW(Handle, PWideChar(UnicodeString(PlainCaption(SRes(@SCmdProjectLanguagesRemove)) + ' ' + Codes[Chosen])),
-          PWideChar(UnicodeString(SRes(@SShellCaption))), MB_YESNO or MB_ICONQUESTION) = IDYES) then
+        (ShowMessageBox(PlainCaption(SRes(@SCmdProjectLanguagesRemove)) + ' ' + Codes[Chosen], mkConfirmation, [mbnYes, mbnNo]) = IDYES) then
         ProjectArea.RemoveProjectLanguage(Codes[Chosen]);
     end);
 
@@ -4749,8 +4748,9 @@ begin
   { Sync Edit: the editor's own (the same names in the selection edited together); the menu turns it on and off }
   Router.Route('refactor.syncEdit', procedure
     begin
-      if Assigned(ActiveEditor) then
-        ActiveEditor.SyncEdit.Visible := not ActiveEditor.SyncEdit.Visible;
+      if ActiveEditor <> nil then
+        Refactoring.Settle(Refactoring.SyncEdit(ActiveEditor, (Tabs.ActivePage <> nil) and
+          IsListed(ExtractFileExt(Tabs.ActivePage.Hint), ['.pas', '.fpr', '.fpk', '.dpr', '.dpk', '.inc'])), '');
     end);
 
   Router.Route('refactor.renameUnit', procedure
@@ -10337,8 +10337,7 @@ begin
   var Root := ParseJsonObject(Text);
   var Count := if Assigned(Root) then Root.A['files'].Count else 0;
   Root.Free;
-  if (Count > 0) and (MessageBoxW(Handle, PWideChar(UnicodeString(SRes(@SAskRecover, [Count]))),
-    PWideChar(UnicodeString(SRes(@SShellCaption))), MB_YESNO or MB_ICONQUESTION) = IDYES) then
+  if (Count > 0) and (ShowMessageBox(SRes(@SAskRecover, [Count]), mkConfirmation, [mbnYes, mbnNo]) = IDYES) then
     RestoreRecovery(Text);
   RemoveRecovery;
 end;
@@ -12116,8 +12115,7 @@ begin
         var Index := RowItem(Row);
         if Index < 0 then
           Exit;
-        if MessageBoxW(Dialog.Handle, PWideChar(UnicodeString(SRes(@SRepositoryAskDelete, [Items[Index]]))),
-          PWideChar(UnicodeString(SRes(@SShellCaption))), MB_YESNO or MB_ICONQUESTION) <> IDYES then
+        if ShowMessageBox(SRes(@SRepositoryAskDelete, [Items[Index]]), mkConfirmation, [mbnYes, mbnNo]) <> IDYES then
           Exit;
         Items[Index] := '';
         List.Items.Delete(Row);
@@ -12578,8 +12576,7 @@ begin
     var Names := '';
     for var Design in Using do
       Names := Names + ExtractFileName(Design.FileName) + sLineBreak;
-    if MessageBoxW(Handle, PWideChar(UnicodeString(SRes(@SPackageCloseForms, [ExtractFileName(AFileName), Names]))),
-      PWideChar(UnicodeString(SRes(@SShellCaption))), MB_YESNO or MB_ICONQUESTION) <> IDYES then
+    if ShowMessageBox(SRes(@SPackageCloseForms, [ExtractFileName(AFileName), Names]), mkConfirmation, [mbnYes, mbnNo]) <> IDYES then
       Exit;
     for var Design in Using do
     begin
@@ -13268,8 +13265,7 @@ begin
   var Changed := (Assigned(Design) and Design.Modified) or (Assigned(Editor) and Editor.Modified);
   if not Changed then
     Exit;
-  case MessageBoxW(Handle, PWideChar(UnicodeString(SRes(@SAskSave, [ExtractFileName(APage.Hint)]))),
-    PWideChar(UnicodeString(SRes(@SShellCaption))), MB_YESNOCANCEL or MB_ICONQUESTION) of
+  case ShowMessageBox(SRes(@SAskSave, [ExtractFileName(APage.Hint)]), mkConfirmation, [mbnYes, mbnNo, mbnCancel]) of
     IDYES: SavePage(APage);
     IDNO: ;
   else
