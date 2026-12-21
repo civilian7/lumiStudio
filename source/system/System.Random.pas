@@ -33,7 +33,7 @@ type
     /// </summary>
     class function Create(ASeed: UInt64): TRandom; static;
     /// <summary>
-    ///   시각+성능카운터+스레드ID 로 자동 시드.
+    ///   시스템 난수 생성기로 자동 시드(없으면 시각+스레드 ID).
     /// </summary>
     class function CreateAutoSeed: TRandom; static;
 
@@ -78,7 +78,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  Winapi.Windows,
+  System.Internal.OsApi,
   System.Lang;
 {$ENDREGION}
 
@@ -111,13 +111,11 @@ end;
 
 class function TRandom.CreateAutoSeed: TRandom;
 var
-  LPc: Int64;
   LSeed: UInt64;
 begin
-  if not QueryPerformanceCounter(LPc) then
-    LPc := Int64(GetTickCount64);
-
-  LSeed := UInt64(LPc) xor (UInt64(GetTickCount64) shl 21) xor (UInt64(GetCurrentThreadId) shl 40);
+  { the system's random generator; without it the time, the thread and where the stack is }
+  if OsRandomBytes(@LSeed, SizeOf(LSeed)) <> 0 then
+    LSeed := UInt64(GetTickCount64) xor (UInt64(GetCurrentThreadId) shl 40) xor (UInt64(NativeUInt(@LSeed)) shl 13);
   Result.Seed(LSeed);
 end;
 

@@ -35,7 +35,7 @@
 {$R lumi.res}
 
 uses
-  Windows, Winsock2, SysUtils, Classes, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe, LumiDproj, LumiRun, LumiAbi, LumiProjectFile, System.SqlMapper;
+  Windows, Winsock2, SysUtils, Classes, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe, LumiDproj, LumiRun, LumiAbi, LumiProjectFile, System.SqlMapper, LumiDeploy, LumiInstaller;
 
 type
   TDiag = record
@@ -66,9 +66,10 @@ const
     components (TRestConnection, TRestDataSet over net); dataexport exporting rows and the xlsx engine;
     dataexcel Excel and a database (import, link, sync, XLReport); compress the codecs
     and archives (lumicompress.dll); ripgrep searching many files (lumiripgrep.dll); script JavaScript without the screen (lumiquickjs.dll); net the sockets, nettls TLS (OpenSSL), nethttp the
-    clients (TCP, HTTP, REST, WebSocket), netserver the HTTP and WebSocket servers, netapiclient the API client tool's; rtlwinx the Windows-only units
+    clients (TCP, HTTP, REST, WebSocket), netserver the HTTP and WebSocket servers, netapiclient the API client tool's, scriptnet a script's WebSocket
+    (over script and nethttp); rtlwinx the Windows-only units
     over rtl (registry, COM, shell interfaces, WinRT) }
-  PlatformPackages: array[0..41] of string = ('rtlwin', 'rtl', 'rtlwinx', 'dbrtl', 'dbsql', 'dataexport', 'dataexcel', 'compress', 'ripgrep', 'script', 'net', 'nettls', 'nethttp', 'netserver', 'netapiclient', 'dbrest', 'vcl', 'vclctrls', 'vclgrid', 'vcldb',
+  PlatformPackages: array[0..42] of string = ('rtlwin', 'rtl', 'rtlwinx', 'dbrtl', 'dbsql', 'dataexport', 'dataexcel', 'compress', 'ripgrep', 'script', 'net', 'nettls', 'nethttp', 'netserver', 'netapiclient', 'scriptnet', 'dbrest', 'vcl', 'vclctrls', 'vclgrid', 'vcldb',
     'vclpivot', 'vclbarcode', 'vclboards', 'vcldock', 'vcleditor',
     'vcleditorcode', 'vcleditordiff', 'vcleditorsql', 'vcleditormd', 'vcleditordb', 'vcllottie', 'vclwebview', 'vclterminal', 'vclmermaid', 'vclscript', 'vclchart', 'vclx',
     'vclinspector', 'vclapp', 'vclxweb', 'designide', 'testing');
@@ -81,8 +82,9 @@ type
 const
   { the network by what it does, in build order: the sockets; TLS over OpenSSL; the clients (TCP, HTTP, REST,
     WebSocket); the servers; the API client tool's engine }
-  NetPackages: array[0..4] of TControlPackage = ((Name: 'net'; Base: '11C000000'), (Name: 'nettls'; Base: '11B000000'),
-    (Name: 'nethttp'; Base: '141000000'), (Name: 'netserver'; Base: '142000000'), (Name: 'netapiclient'; Base: '143000000'));
+  NetPackages: array[0..5] of TControlPackage = ((Name: 'net'; Base: '11C000000'), (Name: 'nettls'; Base: '11B000000'),
+    (Name: 'nethttp'; Base: '141000000'), (Name: 'netserver'; Base: '142000000'), (Name: 'netapiclient'; Base: '143000000'),
+    (Name: 'scriptnet'; Base: '145000000'));
 
   { the visual library's packages (source\vcl\<name>.fpk), in the order lumi lib builds them (each after what it
     requires), with their base addresses: vcl the base; vclctrls the standard controls; then a package a feature -
@@ -1610,8 +1612,10 @@ function CheckRtlLayer: Boolean;
   end;
 
 const
-  { System, the mode unit every unit uses, the leak report and the types shared with the system's API }
-  BaseUnits: array[0..3] of string = ('System', 'objpas', 'System.Internal.LeakTrack', 'System.Internal.SharedTypes');
+  { System, the mode unit every unit uses, the leak report, the types shared with the system's API and the system's
+    services in terms the same on every system (another system's bottom package has a unit of that name) }
+  BaseUnits: array[0..4] of string = ('System', 'objpas', 'System.Internal.LeakTrack', 'System.Internal.SharedTypes',
+    'System.Internal.OsApi');
 begin
   Result := True;
   var ListFile := PlatformDir + 'source\rtl\rtl-os-users.txt';
@@ -1886,7 +1890,7 @@ begin
   { and the RTL's units: a unit no longer built must not stay to be found }
   ClearDir(LibDir + 'rtl\');
   ClearDir(RedistDir);
-  Say('  lib: rtlwin, rtl, rtlwinx, dbrtl, dbsql, dataexport, dataexcel, compress, ripgrep, script, net, nettls, nethttp, netserver, netapiclient, dbrest, vcl, vclctrls, vclgrid, vcldb, vcleditor*, vcllottie, vclwebview, vclterminal, vclmermaid, vclscript, vclchart, vclx, designide, testing -> ' + LibDir);
+  Say('  lib: rtlwin, rtl, rtlwinx, dbrtl, dbsql, dataexport, dataexcel, compress, ripgrep, script, net, nettls, nethttp, netserver, netapiclient, scriptnet, dbrest, vcl, vclctrls, vclgrid, vcldb, vcleditor*, vcllottie, vclwebview, vclterminal, vclmermaid, vclscript, vclchart, vclx, designide, testing -> ' + LibDir);
   { first the RTL's units (source\rtl) with the Windows API bindings (source\rtl\win32) they call through winrtl }
   Result := BuildRtl;
   if not Result then
@@ -1949,7 +1953,9 @@ begin
       False);
   { the database components (source\data's Data.Sql.*, SC's) }
   if Result then
-    Result := BuildPackage(DataDir + '\dbsql.fpk', '13C000000', ['@' + NetDir + '\net.cfg'], [LibDir, DataDir]);
+    { System.SqlMapper is in source\system: the lumi tool compiles it in as well ("sqlMappers") }
+    Result := BuildPackage(DataDir + '\dbsql.fpk', '13C000000', ['@' + NetDir + '\net.cfg'],
+      [LibDir, DataDir, PlatformDir + 'source\system']);
   { exporting rows (Data.Export.*) and the xlsx engine: over rtl alone - the grids require it }
   if Result then
     Result := BuildPackage(DataDir + '\dataexport.fpk', '11A000000', ['@' + NetDir + '\net.cfg'], [LibDir, DataDir]);
@@ -1974,7 +1980,7 @@ begin
   if Result then
     Result := BuildPackage(RtlDir + '\script.fpk', '144000000', [], [LibDir, PlatformDir + 'source\system', RtlDir]);
   { the network (source\net, SC's), out of the rtl, by what it does: the sockets; TLS (OpenSSL); the clients
-    (TCP, HTTP, WebSocket) over compress; the servers; the API client tool's engine }
+    (TCP, HTTP, WebSocket) over compress; the servers; the API client tool's engine; a script's WebSocket }
   for var NetPackage in NetPackages do
     if Result then
       Result := BuildPackage(NetDir + '\' + NetPackage.Name + '.fpk', NetPackage.Base, ['@' + NetDir + '\net.cfg'],
@@ -3974,6 +3980,334 @@ begin
   end;
 end;
 
+// ---- lumi package: the program and what it runs on in out\dist, signed when the project signs, and its Inno Setup
+// installer in out\installer (docs\design\project-lifecycle.md 10) ----
+//
+// "package": { "name", "id", "publisher", "url", "startMenu" (true), "desktopIcon" (false), "perMachine" (false),
+// "languages" (["ko", "en"]), "files" (more files into dist, as the project folder lays them out),
+// "exclude" (dist's files left out), "loads" (modules the program loads by name), "script" (the
+// project's own .iss; installer.iss when it is there) }
+// "sign":    { "certificate": a thumbprint in the user's store, or "auto" (signtool's choice); or "file": a .pfx
+// (its password in LUMI_SIGN_PASSWORD); "timestamp" (an RFC 3161 server) }
+
+var
+  PackageDist, PackageScript, PackageInstaller: string;
+  PackageSigned: Integer;
+  { lumi package --eject: the generated script made the project's own; --check: the script compiled, no installer }
+  PackageEject, PackageCheck: Boolean;
+
+{ a file name against a pattern of * and ? (case ignored) }
+function NameMatches(const AName, APattern: string): Boolean;
+
+  function MatchesFrom(ANameAt, APatternAt: Integer): Boolean;
+  begin
+    while APatternAt <= Length(APattern) do
+    begin
+      if APattern[APatternAt] = '*' then
+      begin
+        for var From := ANameAt to Length(AName) + 1 do
+          if MatchesFrom(From, APatternAt + 1) then
+            Exit(True);
+        Exit(False);
+      end;
+      if ANameAt > Length(AName) then
+        Exit(False);
+      if (APattern[APatternAt] <> '?') and (UpCase(APattern[APatternAt]) <> UpCase(AName[ANameAt])) then
+        Exit(False);
+      Inc(ANameAt);
+      Inc(APatternAt);
+    end;
+    Result := ANameAt > Length(AName);
+  end;
+
+begin
+  Result := MatchesFrom(1, 1);
+end;
+
+function PackageSection: TJsonObject;
+begin
+  Result := if Project.Types['package'] = jdtObject then Project.O['package'] else nil;
+end;
+
+function SignSection: TJsonObject;
+begin
+  Result := if Project.Types['sign'] = jdtObject then Project.O['sign'] else nil;
+end;
+
+function PackageVersion: string;
+begin
+  Result := '';
+  if Project.Types['versionInfo'] = jdtObject then
+    Result := JStr(Project.O['versionInfo'], 'version');
+  if Result = '' then
+    Result := '1.0.0';
+end;
+
+function PackageInfo: TInstallerInfo;
+begin
+  var Section := PackageSection;
+  var Strings: TJsonObject := nil;
+  if (Project.Types['versionInfo'] = jdtObject) and (Project.O['versionInfo'].Types['strings'] = jdtObject) then
+    Strings := Project.O['versionInfo'].O['strings'];
+  var Pick := function(const AKey, AString, AFallback: string): string
+    begin
+      Result := if Assigned(Section) then JStr(Section, AKey) else '';
+      if (Result = '') and Assigned(Strings) and (AString <> '') then
+        Result := JStr(Strings, AString);
+      if Result = '' then
+        Result := AFallback;
+    end;
+  Result := Default(TInstallerInfo);
+  var ProjectName := ProjectNameOf(ProjectDir);
+  Result.AppName := Pick('name', 'ProductName', if JStr(Project, 'title') <> '' then JStr(Project, 'title') else ProjectName);
+  Result.Publisher := Pick('publisher', 'CompanyName', '');
+  Result.Url := Pick('url', '', '');
+  Result.AppId := Pick('id', '', if Result.Publisher <> '' then Result.Publisher + '.' + ProjectName else 'lumi.' + ProjectName);
+  Result.ExeName := ExtractFileName(OutputExe);
+  Result.OutputBase := ProjectName;
+  var Icon := JStr(Project, 'icon');
+  if (Icon <> '') and SameText(ExtractFileExt(Icon), '.ico') then
+    Result.IconFile := ExpandFileName(ProjectDir + Icon);
+  Result.StartMenu := not Assigned(Section) or JFlag(Section, 'startMenu', True);
+  Result.DesktopIcon := Assigned(Section) and JFlag(Section, 'desktopIcon', False);
+  Result.PerMachine := Assigned(Section) and JFlag(Section, 'perMachine', False);
+  Result.Languages := if Assigned(Section) and (Length(JStrings(Section, 'languages')) > 0) then
+    TArray<string>(JStrings(Section, 'languages')) else ['ko', 'en'];
+  if FileExists(ProjectDir + CustomScriptName) then
+    Result.CustomInclude := ProjectDir + CustomScriptName;
+end;
+
+{ the project's own script ('' none: the generated one) }
+function OwnPackageScript: string;
+begin
+  Result := '';
+  var Section := PackageSection;
+  if Assigned(Section) and (JStr(Section, 'script') <> '') then
+    Exit(ExpandFileName(ProjectDir + JStr(Section, 'script')));
+  if FileExists(ProjectDir + OwnScriptName) then
+    Result := ProjectDir + OwnScriptName;
+end;
+
+{ lumi package --eject: installer.iss of the generated script (once: an own script is never overwritten) }
+function EjectPackageScript: Boolean;
+begin
+  var Target := ProjectDir + OwnScriptName;
+  if FileExists(Target) then
+  begin
+    AddDiag(Target, 0, 0, 'error', 'LUMI0040', OwnScriptName + ' is there already: it is the project''s, not made again');
+    Exit(False);
+  end;
+  OutputExe := ChangeFileExt(ExtractFileName(JStr(Project, 'main')), '.exe');
+  with TStringList.Create do
+  try
+    Text := InstallerScript(PackageInfo, True);
+    WriteBOM := True;
+    SaveToFile(Target, TEncoding.UTF8);
+  finally
+    Free;
+  end;
+  Say('  ' + Target);
+  PackageScript := Target;
+  Result := True;
+end;
+
+{ a file Authenticode-signed already (someone else's library): not signed again }
+function IsSigned(const ASignTool, AFileName: string): Boolean;
+begin
+  var Output: string;
+  Result := RunTool(ASignTool, ['verify', '/pa', '/q', AFileName], '', Output) = 0;
+end;
+
+{ signtool's arguments for the project's certificate, before the file; nil and a diagnostic when it cannot sign }
+function SignArguments(ASection: TJsonObject): TArray<string>;
+begin
+  var Stamp := JStr(ASection, 'timestamp');
+  if Stamp = '' then
+    Stamp := 'http://timestamp.digicert.com';
+  Result := ['sign', '/fd', 'sha256', '/tr', Stamp, '/td', 'sha256'];
+  var Certificate := JStr(ASection, 'certificate');
+  var CertificateFile := JStr(ASection, 'file');
+  if SameText(Certificate, 'auto') then
+    Result := Result + ['/a']
+  else if Certificate <> '' then
+    Result := Result + ['/sha1', Certificate.Replace(' ', '', [rfReplaceAll])]
+  else if CertificateFile <> '' then
+  begin
+    Result := Result + ['/f', ExpandFileName(ProjectDir + CertificateFile)];
+    if GetEnvironmentVariable('LUMI_SIGN_PASSWORD') <> '' then
+      Result := Result + ['/p', GetEnvironmentVariable('LUMI_SIGN_PASSWORD')];
+  end
+  else
+  begin
+    AddDiag(ProjectFileFor(ProjectDir), 0, 0, 'error', 'LUMI0041', '"sign" names no certificate ("certificate" or "file")');
+    Result := nil;
+  end;
+end;
+
+function SignDist(const ASignTool: string; const AArguments: TArray<string>): Boolean;
+begin
+  Result := True;
+  for var FileName in FilesUnder(PackageDist) do
+  begin
+    var Extension := LowerCase(ExtractFileExt(FileName));
+    if not ((Extension = '.exe') or (Extension = '.dll') or (Extension = '.fpl')) or IsSigned(ASignTool, FileName) then
+      Continue;
+    var Output: string;
+    if RunTool(ASignTool, AArguments + [FileName], '', Output) <> 0 then
+    begin
+      AddDiag(FileName, 0, 0, 'error', 'LUMI0041', 'not signed: ' + Trim(Output));
+      Exit(False);
+    end;
+    Inc(PackageSigned);
+  end;
+end;
+
+{ the dist folder: the program with what it runs on, the project's more files, its exclusions gone }
+function GatherDist: Boolean;
+begin
+  Result := False;
+  var Section := PackageSection;
+  PackageDist := BuildDir + 'dist\';
+  var Loads := if Assigned(Section) then TArray<string>(JStrings(Section, 'loads')) else nil;
+  var Files := DeploymentFiles(OutputExe, ExtractFilePath(ParamStr(0)), Loads);
+  if Length(Files) = 0 then
+  begin
+    AddDiag(OutputExe, 0, 0, 'error', 'LUMI0040', 'no program to package: ' + OutputExe);
+    Exit;
+  end;
+  DeployFiles(OutputExe, Files, PackageDist, True);
+  if Assigned(Section) then
+  begin
+    { more files, by the project folder's layout: "files": ["data\*.json", "README.md"] }
+    for var Pattern in JStrings(Section, 'files') do
+    begin
+      var Folder := ExtractFilePath(ExpandFileName(ProjectDir + Pattern));
+      var Mask := ExtractFileName(Pattern);
+      var Matched := False;
+      for var FileName in FilesUnder(Folder) do
+        if (ExtractFilePath(FileName) = Folder) and NameMatches(ExtractFileName(FileName), Mask) then
+        begin
+          var Target := PackageDist + Copy(FileName, Length(ProjectDir) + 1, MaxInt);
+          ForceDirectories(ExtractFilePath(Target));
+          CopyFile(PChar(FileName), PChar(Target), False);
+          Matched := True;
+        end;
+      if not Matched then
+        AddDiag(ProjectFileFor(ProjectDir), 0, 0, 'warning', 'LUMI0040', '"files": nothing matches ' + Pattern);
+    end;
+    { left out: a pattern against the path under dist (or its name) }
+    for var Pattern in JStrings(Section, 'exclude') do
+      for var FileName in FilesUnder(PackageDist) do
+      begin
+        var Relative := Copy(FileName, Length(PackageDist) + 1, MaxInt);
+        if NameMatches(Relative, Pattern.Replace('/', '\', [rfReplaceAll])) or
+          NameMatches(ExtractFileName(FileName), Pattern) then
+          DeleteFile(FileName);
+      end;
+  end;
+  Say('  dist ' + PackageDist + ' (' + IntToStr(Length(FilesUnder(PackageDist))) + ' files)');
+  Result := True;
+end;
+
+function MakePackage: Boolean;
+begin
+  Result := False;
+  PackageSigned := 0;
+  if not SameText(ExtractFileExt(OutputExe), '.exe') then
+  begin
+    AddDiag(ProjectFileFor(ProjectDir), 0, 0, 'error', 'LUMI0040', 'a program is packaged, not ' + ExtractFileName(OutputExe));
+    Exit;
+  end;
+  if not GatherDist then
+    Exit;
+  { signed: the dist's own files first, then the installer and its uninstaller (ISCC's SignTool) }
+  var Sign := SignSection;
+  var SignTool := '';
+  var SignArgs: TArray<string> := nil;
+  if Assigned(Sign) and not PackageCheck then
+  begin
+    SignTool := FindSignTool;
+    if SignTool = '' then
+    begin
+      AddDiag(ProjectFileFor(ProjectDir), 0, 0, 'error', 'LUMI0041', 'signtool.exe not found (Windows SDK; or LUMI_SIGNTOOL)');
+      Exit;
+    end;
+    SignArgs := SignArguments(Sign);
+    if (Length(SignArgs) = 0) or not SignDist(SignTool, SignArgs) then
+      Exit;
+    Say('  signed ' + IntToStr(PackageSigned) + ' files');
+  end
+  else if not Assigned(Sign) then
+    Say('  not signed (no "sign" in the project)');
+  { the script: the project's own, else made now (out\installer\<project>.iss) }
+  var Iscc := FindIscc(ExtractFilePath(ParamStr(0)));
+  if Iscc = '' then
+  begin
+    AddDiag(ProjectFileFor(ProjectDir), 0, 0, 'error', 'LUMI0040',
+      'Inno Setup''s ISCC.exe not found (lumiStudio''s tools\innosetup, LUMI_ISCC, or an installed Inno Setup 6)');
+    Exit;
+  end;
+  var OutputFolder := BuildDir + 'installer\';
+  ForceDirectories(OutputFolder);
+  PackageScript := OwnPackageScript;
+  if PackageScript = '' then
+  begin
+    PackageScript := OutputFolder + ProjectNameOf(ProjectDir) + '.iss';
+    with TStringList.Create do
+    try
+      Text := InstallerScript(PackageInfo, False);
+      WriteBOM := True;
+      SaveToFile(PackageScript, TEncoding.UTF8);
+    finally
+      Free;
+    end;
+  end
+  else if not FileExists(PackageScript) then
+  begin
+    AddDiag(ProjectFileFor(ProjectDir), 0, 0, 'error', 'LUMI0040', 'installer script not found: ' + PackageScript);
+    Exit;
+  end;
+  var Args: TArray<string> := ['/Q', '/DAppVersion=' + PackageVersion, '/DDistDir=' + ExcludeTrailingPathDelimiter(PackageDist),
+    '/DOutputDir=' + ExcludeTrailingPathDelimiter(OutputFolder)];
+  if PackageCheck then
+    Args := Args + ['/O-']
+  else if Length(SignArgs) > 0 then
+  begin
+    { $q a quote, $f the file (quoted by Inno) }
+    var Command := '$q' + SignTool + '$q';
+    for var Part in SignArgs do
+      Command := Command + ' ' + (if Pos(' ', Part) > 0 then '$q' + Part + '$q' else Part);
+    Args := Args + ['/DSignTool=' + SignToolName, '/S' + SignToolName + '=' + Command + ' $f'];
+  end;
+  var Started := Now;
+  var Output: string;
+  var Code := RunTool(Iscc, Args + [PackageScript], ProjectDir, Output);
+  for var Message in IsccMessages(Output, PackageScript) do
+    AddDiag(Message.FileName, Message.Line, 0, Message.Severity, 'LUMI0042', Message.Text);
+  if Code <> 0 then
+  begin
+    if ErrorCount = 0 then
+      AddDiag(PackageScript, 0, 0, 'error', 'LUMI0042', 'Inno Setup failed: ' + Trim(Output));
+    Exit;
+  end;
+  if PackageCheck then
+  begin
+    Say('  script ' + PackageScript + ': ok');
+    Exit(True);
+  end;
+  { the installer it wrote: the newest .exe there }
+  var Newest := 0.0;
+  for var FileName in FilesUnder(OutputFolder) do
+    if SameText(ExtractFileExt(FileName), '.exe') and (FileDateToDateTime(FileAge(FileName)) >= Newest) and
+      (FileDateToDateTime(FileAge(FileName)) >= Started - 1 / 86400) then
+    begin
+      Newest := FileDateToDateTime(FileAge(FileName));
+      PackageInstaller := FileName;
+    end;
+  Say('  installer ' + PackageInstaller);
+  Result := True;
+end;
+
 procedure Report(const ACommand: string; AOk: Boolean);
 var
   O: TJsonObject;
@@ -3986,6 +4320,9 @@ begin
   begin
     O := JsonObjectOf(['ok', AOk, 'command', ACommand, 'output', OutputExe]);
     try
+      if ACommand = 'package' then
+        O.O['package'] := JsonObjectOf(['dist', PackageDist, 'script', PackageScript, 'installer', PackageInstaller,
+          'signed', PackageSigned]);
       A := O.A['diagnostics'];
       for D in Diags do
       begin
@@ -4248,7 +4585,7 @@ begin
       end
       else if Method = 'initialize' then
         Write(Output, '{"jsonrpc":"2.0","id":' + Id + ',"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},' +
-          '"serverInfo":{"name":"lumi","version":"0.3.1"}}}' + #10)
+          '"serverInfo":{"name":"lumi","version":"0.4.0"}}}' + #10)
       else if Method = 'ping' then
         Write(Output, '{"jsonrpc":"2.0","id":' + Id + ',"result":{}}' + #10)
       else if Method = 'tools/list' then
@@ -4425,6 +4762,8 @@ begin
     else if Arg = '--progress' then ProgressMode := True
     else if Arg = '--debug' then DebugBuild := True
     else if Arg.StartsWith('--config=') then ConfigName := Copy(Arg, Length('--config=') + 1, MaxInt)
+    else if Arg = '--eject' then PackageEject := True
+    else if Arg = '--check' then PackageCheck := True
     { a project file: its folder (Explorer and the IDE hand one over) }
     else if IsProjectFileName(Arg) and FileExists(Arg) then
       ProjectDir := ExtractFilePath(ExpandFileName(Arg))
@@ -4542,15 +4881,23 @@ begin
     if Ok and (ErrorCount = 0) then Halt(0) else Halt(1);
   end;
   if (Command = '') or not ((Command = 'build') or (Command = 'check') or (Command = 'run') or (Command = 'test') or
-    (Command = 'tests')) then
+    (Command = 'tests') or (Command = 'package')) then
   begin
     WriteLn('usage: lumi lib | lumi build|rebuild|check|run|test [project dir] [--json] [--fix] [--format=msbuild|github|delphi] | ' +
       'lumi tests [test project dir] [--coverage] [--junit=file] [--cobertura=file] | lumi ide commands|call ... | ' +
-      'lumi form schema|check|fmt ... | lumi sqlmapper <folder> [out.xml]');
+      'lumi form schema|check|fmt ... | lumi sqlmapper <folder> [out.xml] | ' +
+      'lumi package [project dir] [--config=name] [--check] [--eject]');
     Halt(2);
   end;
   try
     LoadProject;
+    { lumi package --eject: the script only, nothing built }
+    if (Command = 'package') and PackageEject then
+    begin
+      Ok := EjectPackageScript;
+      Report(Command, Ok and (ErrorCount = 0));
+      if Ok and (ErrorCount = 0) then Halt(0) else Halt(1);
+    end;
     ConvertSqlMappers;
     if DebugBuild then
       ProjectDebugInfo := True;
@@ -4599,6 +4946,8 @@ begin
 
     if Ok and (Command = 'run') then
       RunTool(OutputExe, [], OutDir, ToolOutput);
+    if Ok and (ErrorCount = 0) and (Command = 'package') then
+      Ok := MakePackage;
   except
     on E: Exception do
     begin

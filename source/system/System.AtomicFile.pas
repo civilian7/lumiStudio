@@ -52,7 +52,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  Winapi.Windows,
+  System.Internal.OsApi,
   System.Log,
   System.Lang;
 {$ENDREGION}
@@ -82,15 +82,7 @@ end;
   시에도 내용이 보장되도록 한다. }
 procedure FlushTempFile(const APath: string);
 begin
-  var LHandle := CreateFileW(PWideChar(APath), GENERIC_READ or GENERIC_WRITE, FILE_SHARE_READ, nil, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, 0);
-  if LHandle = INVALID_HANDLE_VALUE then
-    Exit;
-
-  try
-    FlushFileBuffers(LHandle);
-  finally
-    CloseHandle(LHandle);
-  end;
+  OsFlushFile(APath);
 end;
 
 { rename 실패 시 temp 정리. 삭제 실패는 치명적이지 않으나 누수 추적을 위해 로깅. }
@@ -122,23 +114,14 @@ const
     400
   );
 begin
-  { 주의: 대상이 이미 있으면 ReplaceFile 로 바꿔 끼운다 — MoveFileEx 는 임시 파일(상속 ACL)을 그대로 앉혀, 대상의 명시 ACL·
-    소유자·대체 데이터 스트림이 사라졌다(ProgramData 설정에 준 「Users: 수정」 권한이 첫 저장 뒤 없어졌다).
-    바꿔 끼우지 못하면(다른 볼륨 등) 아래 MoveFileEx 로 넘어간다. }
-  if FileExists(APath) and
-     ReplaceFileW(PWideChar(APath), PWideChar(ATmp), nil, REPLACEFILE_IGNORE_MERGE_ERRORS, nil, nil) then
-  begin
-    Exit;
-  end;
-
+  { 주의: 대상이 이미 있으면 그 보안 설정·소유자·대체 데이터 스트림을 지키며 바꿔 끼운다(OsReplaceFile) — 임시 파일을
+    그대로 앉히면 ProgramData 설정에 준 「Users: 수정」 권한이 첫 저장 뒤 없어졌다. }
   var LAttempt := 0;
+  var LErr: Cardinal;
 
-  while not MoveFileExW(PWideChar(ATmp), PWideChar(APath), MOVEFILE_REPLACE_EXISTING or MOVEFILE_WRITE_THROUGH) do
+  while not OsReplaceFile(ATmp, APath, LErr) do
   begin
-    var LErr := GetLastError;
-    var LTransient := (LErr = ERROR_ACCESS_DENIED) or (LErr = ERROR_SHARING_VIOLATION) or (LErr = ERROR_LOCK_VIOLATION);
-
-    if not LTransient or (LAttempt > High(RETRY_DELAYS_MS)) then
+    if not OsIsBusyError(LErr) or (LAttempt > High(RETRY_DELAYS_MS)) then
     begin
       CleanupTempFile(ATmp);
 
@@ -230,7 +213,7 @@ begin
     raise;
   end;
 
-  { MoveFileEx 가 단일 트랜잭션으로 처리 (NTFS). 실패해도 기존 파일은 손상되지 않는다. }
+  { 한 번에 바꿔 끼운다(NTFS 는 단일 트랜잭션). 실패해도 기존 파일은 손상되지 않는다. }
   ReplaceTarget(LTmp, APath);
 end;
 

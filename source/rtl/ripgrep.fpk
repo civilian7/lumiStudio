@@ -8,7 +8,9 @@ package ripgrep;
 
 requires
   rtlwin,
-  rtl;
+  rtl,
+  { System.DllLoader: the native library found by the process's bits }
+  rtlwinx;
 
 contains
   System.RipGrep;

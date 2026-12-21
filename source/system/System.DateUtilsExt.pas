@@ -23,11 +23,8 @@ uses
   System.SysUtils,
   System.Types,
   System.TimeSpan,
-  System.DateUtils
-  {$IFDEF MSWINDOWS}
-  , Winapi.Windows   // TSystemTime · TFileTime (TDateTimeHelper.Create 오버로드)
-  {$ENDIF}
-  ;
+  System.DateUtils,
+  System.Internal.SharedTypes;   // TFileTime (TDateTimeHelper.Create 오버로드)
 {$ENDREGION}
 
 resourcestring
@@ -87,10 +84,8 @@ type
       AMillisecond: Word): TDateTime; overload; static; inline;
     class function Create(const AStr: string): TDateTime; overload; static; inline;
 
-    {$IFDEF MSWINDOWS}
     class function Create(const ASysTime: TSystemTime): TDateTime; overload; static; inline;
     class function Create(const AFileTime: TFileTime): TDateTime; overload; static; inline;
-    {$ENDIF}
 
     /// <summary>날짜, 공백으로 구분한 날짜와 시각, 시간대가 붙은 ISO 8601 형식 또는 <c>/Date(...)/</c> 형식을 읽습니다.</summary>
     /// <param name="AConvertToLocal"><c>T</c> 와 시간대가 붙은 입력을 로컬 시각으로 바꿀지 지정합니다.</param>
@@ -525,11 +520,11 @@ type
   /// <remarks>
   ///   <para>
   ///     RTL 의 <c>TTimeZone</c> 은 <c>Local</c> 하나뿐이라 다른 지역 시각을 다룰 수 없습니다.
-  ///     이 타입은 윈도우가 아는 <b>모든 시간대</b>(이 장비 기준 141개)를 ID 로 찾아 씁니다.
+  ///     이 타입은 시스템이 아는 <b>모든 시간대</b>(Windows 이 장비 기준 141개)를 ID 로 찾아 씁니다.
   ///   </para>
   ///   <para>
-  ///     주의: DST 규칙 판정은 <b>직접 계산하지 않고</b> 윈도우에 맡깁니다
-  ///     (<c>GetTimeZoneInformationForYear</c> · <c>SystemTimeToTzSpecificLocalTime</c>).
+  ///     주의: DST 규칙 판정은 <b>직접 계산하지 않고</b> 시스템에 맡깁니다
+  ///     (<c>System.Internal.OsApi</c>; Windows 는 <c>GetTimeZoneInformationForYear</c> · <c>SystemTimeToTzSpecificLocalTime</c>).
   ///     연도별 과거 규칙까지 OS 가 알고 있으므로, 규칙을 손으로 옮기면 틀릴 일만 늘어납니다.
   ///   </para>
   /// </remarks>
@@ -537,7 +532,6 @@ type
   strict private
     FId: string;
 
-    function  YearInfo(AYear: Word): TTimeZoneInformation;
   public
     /// <summary>ID 로 시간대를 얻습니다.</summary>
     /// <param name="AId">레지스트리 키 이름(예: <c>'Korea Standard Time'</c>).</param>
@@ -602,6 +596,7 @@ implementation
 uses
   System.Classes,
   System.Math,
+  System.Internal.OsApi,
   System.Lang;
 {$ENDREGION}
 
@@ -1393,7 +1388,6 @@ begin
   TryStrToDateTime(AStr, Result);
 end;
 
-{$IFDEF MSWINDOWS}
 class function TDateTimeHelper.Create(const ASysTime: TSystemTime): TDateTime;
 begin
   Result := Create(
@@ -1408,15 +1402,15 @@ begin
 end;
 
 class function TDateTimeHelper.Create(const AFileTime: TFileTime): TDateTime;
-var
-  LSysTime: TSystemTime;
+const
+  { 100 ns ticks per day, and the days from 1601-01-01 (FILETIME's start) to TDateTime's 1899-12-30 }
+  TICKS_PER_DAY = 864000000000;
+  FILETIME_DAYS = 109205;
 begin
-  if FileTimeToSystemTime(AFileTime, LSysTime) then
-    Result := Create(LSysTime)
-  else
-    Result := 0;
+  { a FILETIME is UTC: the local time of it, as Create(TSystemTime) gives }
+  var LTicks := (UInt64(AFileTime.dwHighDateTime) shl 32) or AFileTime.dwLowDateTime;
+  Result := TDateTime(LTicks / TICKS_PER_DAY - FILETIME_DAYS).ToLocalTime;
 end;
-{$ENDIF}
 
 procedure InitDefaultFormatSettings;
 var
@@ -1912,44 +1906,16 @@ end;
 {$REGION 'TTimeZoneExt'}
 
 const
-  TZ_REG_KEY = 'SOFTWARE\Microsoft\Windows NT\CurrentVersion\Time Zones';
-  TZ_SEP = '\';
   TZ_UTC_ID  = 'UTC';
 
-{ 시간대 키(TZ_REG_KEY\AId)의 문자열 값; 키나 값이 없으면 ''.
-  주의: TRegistry(System.Win.Registry)는 rtl 위의 rtlwinx 에 있어 rtl 유닛인 여기서는 못 쓴다. }
-function ReadTimeZoneValue(const AId, AValueName: string): string;
-begin
-  Result := '';
-  var KeyName := TZ_REG_KEY + TZ_SEP + AId;
-  var Size: Cardinal := 0;
-  if RegGetValueW(HKEY_LOCAL_MACHINE, PChar(KeyName), PChar(AValueName), RRF_RT_REG_SZ, nil, nil, @Size) <> ERROR_SUCCESS then
-    Exit;
-  if Size <= SizeOf(Char) then
-    Exit;
-  SetLength(Result, Size div SizeOf(Char));
-  if RegGetValueW(HKEY_LOCAL_MACHINE, PChar(KeyName), PChar(AValueName), RRF_RT_REG_SZ, nil, PChar(Result), @Size) <> ERROR_SUCCESS then
-    Exit('');
-  SetLength(Result, StrLen(PChar(Result)));
-end;
+{ the system's time zones (System.Internal.OsApi: the registry's on Windows; the system finds a year's own rules,
+  dynamic DST included - why they are not read here) }
 
 class function TTimeZoneExt.TryFindById(const AId: string; out AZone: TTimeZoneExt): Boolean;
 begin
-  Result := False;
-  if AId = '' then
-  begin
-    Exit;
-  end;
-
-  var Key: HKEY;
-  if RegOpenKeyExW(HKEY_LOCAL_MACHINE, PChar(TZ_REG_KEY + TZ_SEP + AId), 0, KEY_READ, Key) <> ERROR_SUCCESS then
-  begin
-    Exit;
-  end;
-  RegCloseKey(Key);
-
-  AZone.FId := AId;
-  Result := True;
+  Result := OsZoneExists(AId);
+  if Result then
+    AZone.FId := AId;
 end;
 
 class function TTimeZoneExt.FindById(const AId: string): TTimeZoneExt;
@@ -1961,18 +1927,13 @@ begin
 end;
 
 class function TTimeZoneExt.Local: TTimeZoneExt;
-var
-  LDyn: TDynamicTimeZoneInformation;
 begin
-  { 주의: 로컬 시간대의 <b>키 이름</b>을 얻어야 다른 시간대와 같은 경로로 다룰 수 있다.
-    GetTimeZoneInformation 은 표시 이름만 주므로 Dynamic 판을 쓴다. }
-  FillChar(LDyn, SizeOf(LDyn), 0);
-  if GetDynamicTimeZoneInformation(LDyn) = TIME_ZONE_ID_INVALID then
+  { 주의: 로컬 시간대의 <b>id</b> 를 얻어야 다른 시간대와 같은 경로로 다룰 수 있다. }
+  Result.FId := OsLocalZoneId;
+  if Result.FId = '' then
   begin
     raise EDateError.Create(SRes(@SLocalTimeZoneReadFailed));
   end;
-
-  Result.FId := LDyn.TimeZoneKeyName;
 end;
 
 class function TTimeZoneExt.Utc: TTimeZoneExt;
@@ -1987,16 +1948,8 @@ begin
   LList := TStringList.Create;
   try
     LList.Sorted := True;
-
-    { 윈도우가 TZ_REG_KEY 아래 키를 하나씩 돌려준다(ERROR_NO_MORE_ITEMS 에서 끝) }
-    var Zone: TDynamicTimeZoneInformation;
-    var ZoneIndex: Cardinal := 0;
-    while EnumDynamicTimeZoneInformation(ZoneIndex, Zone) = ERROR_SUCCESS do
-    begin
-      LList.Add(Zone.TimeZoneKeyName);
-      Inc(ZoneIndex);
-    end;
-
+    for var LId in OsZoneIds do
+      LList.Add(LId);
     Result := LList.ToStringArray;
   finally
     LList.Free;
@@ -2007,33 +1960,19 @@ function TTimeZoneExt.Names: TTimeZoneNames;
 begin
   Result := Default(TTimeZoneNames);
   Result.Id := FId;
-  Result.DisplayName := ReadTimeZoneValue(FId, 'Display');
-  Result.StandardName := ReadTimeZoneValue(FId, 'Std');
-  Result.DaylightName := ReadTimeZoneValue(FId, 'Dlt');
-end;
-
-{ 그 해에 적용되는 규칙을 윈도우에서 받아 온다.
-
-  주의: TimeZoneKeyName 만 채워 넘기면 윈도우가 <b>동적 DST(연도별 과거 규칙)</b>까지 찾아
-    그 해의 TZI 를 돌려준다. 규칙을 직접 해석하지 않는 이유가 이것이다. }
-function TTimeZoneExt.YearInfo(AYear: Word): TTimeZoneInformation;
-var
-  LDyn: TDynamicTimeZoneInformation;
-begin
-  FillChar(LDyn, SizeOf(LDyn), 0);
-  StrPLCopy(LDyn.TimeZoneKeyName, FId, Length(LDyn.TimeZoneKeyName) - 1);
-
-  FillChar(Result, SizeOf(Result), 0);
-  if not GetTimeZoneInformationForYear(AYear, @LDyn, Result) then
-  begin
-    raise EDateError.Create(SRes(@STimeZoneRuleReadFailed, [FId, AYear]));
-  end;
+  Result.DisplayName := OsZoneName(FId, oznDisplay);
+  Result.StandardName := OsZoneName(FId, oznStandard);
+  Result.DaylightName := OsZoneName(FId, oznDaylight);
 end;
 
 function TTimeZoneExt.SupportsDaylightSavingTime(AYear: Word): Boolean;
+var
+  LStandard: Integer;
 begin
-  { StandardDate.wMonth 가 0 이면 그 해에 전환이 없다(윈도우 규약). }
-  Result := YearInfo(AYear).StandardDate.wMonth <> 0;
+  if not OsZoneYear(FId, AYear, LStandard, Result) then
+  begin
+    raise EDateError.Create(SRes(@STimeZoneRuleReadFailed, [FId, AYear]));
+  end;
 end;
 
 function TTimeZoneExt.ToLocalTime(const AUtc: TDateTime): TDateTime;
@@ -2042,9 +1981,7 @@ var
   LLocalSys: TSystemTime;
 begin
   DateTimeToSystemTime(AUtc, LUtcSys);
-  var LInfo := YearInfo(LUtcSys.wYear);
-
-  if not SystemTimeToTzSpecificLocalTime(@LInfo, LUtcSys, LLocalSys) then
+  if not OsZoneUtcToLocal(FId, LUtcSys, LLocalSys) then
   begin
     raise EDateError.Create(SRes(@SUtcToLocalConversionFailed, [FId]));
   end;
@@ -2058,9 +1995,7 @@ var
   LUtcSys: TSystemTime;
 begin
   DateTimeToSystemTime(ALocal, LLocalSys);
-  var LInfo := YearInfo(LLocalSys.wYear);
-
-  if not TzSpecificLocalTimeToSystemTime(@LInfo, LLocalSys, LUtcSys) then
+  if not OsZoneLocalToUtc(FId, LLocalSys, LUtcSys) then
   begin
     raise EDateError.Create(SRes(@SLocalToUtcConversionFailed, [FId]));
   end;
@@ -2070,7 +2005,7 @@ end;
 
 function TTimeZoneExt.GetUtcOffsetMinutes(const ALocal: TDateTime): Integer;
 begin
-  { 벽시계 → UTC 로 옮겨 차이를 잰다. 규칙 해석을 윈도우에 맡기는 김에 오프셋도 그렇게 얻는다. }
+  { 벽시계 → UTC 로 옮겨 차이를 잰다. 규칙 해석을 시스템에 맡기는 김에 오프셋도 그렇게 얻는다. }
   Result := Round(MinuteSpan(ALocal, ToUniversalTime(ALocal)));
 
   { MinuteSpan 은 부호가 없다 — 방향을 되살린다. }
@@ -2083,17 +2018,22 @@ end;
 function TTimeZoneExt.IsDaylightSavingTime(const ALocal: TDateTime): Boolean;
 var
   LSys: TSystemTime;
+  LStandard: Integer;
+  LHasDaylight: Boolean;
 begin
   DateTimeToSystemTime(ALocal, LSys);
-  var LInfo := YearInfo(LSys.wYear);
+  if not OsZoneYear(FId, LSys.wYear, LStandard, LHasDaylight) then
+  begin
+    raise EDateError.Create(SRes(@STimeZoneRuleReadFailed, [FId, LSys.wYear]));
+  end;
 
-  if LInfo.StandardDate.wMonth = 0 then
+  if not LHasDaylight then
   begin
     Exit(False);   // 그 해에 전환 없음
   end;
 
   { 표준 오프셋과 지금 오프셋을 비교한다 — 다르면 일광 절약 시간이다. }
-  Result := GetUtcOffsetMinutes(ALocal) <> -(LInfo.Bias + LInfo.StandardBias);
+  Result := GetUtcOffsetMinutes(ALocal) <> LStandard;
 end;
 
 function TTimeZoneExt.ToDateTimeOffset(const ALocal: TDateTime): TDateTimeOffset;

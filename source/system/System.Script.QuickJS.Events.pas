@@ -37,11 +37,18 @@ type
   end;
 
   /// <summary>
+  ///   What a host does around a call of a JS function set on an event: ACall makes the call (a time limit set
+  ///   before it and taken off after, for one).
+  /// </summary>
+  TEventCallRunner = reference to procedure(const ACall: TProc);
+
+  /// <summary>
   ///   JS 함수 → Delphi 이벤트 바인딩 매니저
   /// </summary>
   TQuickJSEventManager = class
   private
     class var FBindings: TObjectDictionary<TObject, TObjectList<TEventBinding>>;
+    class var FRunners: TDictionary<PJSContext, TEventCallRunner>;
 
     class procedure EventCallback(AUserData: Pointer;  const AArgs: TArray<TValue>; out AResult: TValue);
   public
@@ -93,6 +100,16 @@ type
     /// </summary>
     /// <param name="ACtx">해제 예정인 QuickJS 컨텍스트 핸들.</param>
     class procedure ForgetContext(ACtx: PJSContext);
+
+    /// <summary>
+    ///   The host's runner for the event calls into ACtx (nil: none, the calls are made as they are). ForgetContext
+    ///   takes it off with the context's bindings.
+    /// </summary>
+    /// <remarks>
+    ///   Note: an event's function runs whenever the control fires it, outside the host's own Run or Eval: without a
+    ///   runner nothing limits its time, and a loop that does not end hangs the program.
+    /// </remarks>
+    class procedure SetCallRunner(ACtx: PJSContext; const ARunner: TEventCallRunner);
 
     /// <summary>바인딩 사전을 만든다. 키 비교는 객체 포인터 값으로 한다.</summary>
     class procedure Initialize;
@@ -275,10 +292,20 @@ begin
         LBuilt := I + 1;
       end;
 
-      if Length(LJSArgs) > 0 then
-        LCallResult := JS_Call(LBinding.FCtx, LBinding.FJSFunc, LBinding.FJSThis, Length(LJSArgs), @LJSArgs[0])
+      var LInvoke: TProc :=
+        procedure
+        begin
+          if Length(LJSArgs) > 0 then
+            LCallResult := JS_Call(LBinding.FCtx, LBinding.FJSFunc, LBinding.FJSThis, Length(LJSArgs), @LJSArgs[0])
+          else
+            LCallResult := JS_Call(LBinding.FCtx, LBinding.FJSFunc, LBinding.FJSThis, 0, nil);
+        end;
+      { the host's runner around the call (its time limit), when the context has one }
+      var LRunner: TEventCallRunner := nil;
+      if (FRunners <> nil) and FRunners.TryGetValue(LBinding.FCtx, LRunner) and Assigned(LRunner) then
+        LRunner(LInvoke)
       else
-        LCallResult := JS_Call(LBinding.FCtx, LBinding.FJSFunc, LBinding.FJSThis, 0, nil);
+        LInvoke();
 
       if JS_IsException_(LCallResult) then
       begin
@@ -344,6 +371,20 @@ begin
   end;
 
   FreeAndNil(FBindings);
+  FreeAndNil(FRunners);
+end;
+
+class procedure TQuickJSEventManager.SetCallRunner(ACtx: PJSContext; const ARunner: TEventCallRunner);
+begin
+  if not Assigned(ARunner) then
+  begin
+    if FRunners <> nil then
+      FRunners.Remove(ACtx);
+    Exit;
+  end;
+  if FRunners = nil then
+    FRunners := TDictionary<PJSContext, TEventCallRunner>.Create;
+  FRunners.AddOrSetValue(ACtx, ARunner);
 end;
 
 class procedure TQuickJSEventManager.MarkBindings(rt: PJSRuntime; AInstance: TObject; AMarkFunc: Pointer);
@@ -408,6 +449,8 @@ var
   LDeadInstances: TArray<TObject>;
   LDeadCount: Integer;
 begin
+  if FRunners <> nil then
+    FRunners.Remove(ACtx);
   if FBindings = nil then
     Exit;
 

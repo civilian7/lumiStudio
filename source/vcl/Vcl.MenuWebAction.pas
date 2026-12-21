@@ -92,6 +92,7 @@ implementation
 uses
   System.Lang,
   System.Utils,
+  System.ShellExecute,
   Vcl.WinForms,
   Vcl.Forms,
   Vcl.WinControls,

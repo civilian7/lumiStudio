@@ -1,0 +1,15 @@
+program HintTest;
+
+{ The tooltip of a program on the base package alone (vcl): the themed window with simple HTML. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  HintTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.

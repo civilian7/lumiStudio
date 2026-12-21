@@ -13,8 +13,7 @@ uses
   Classes,
   System.IOUtils,
   SyncObjs,
-  Win32.Globalization,
-  Win32.UI.WindowsAndMessaging,
+  System.Internal.OsApi,
   Math,
   Generics.Collections,
   Generics.Defaults;
@@ -331,14 +330,7 @@ procedure TLang.ApplyBuiltinDefaults;
 begin
   { UI 글꼴은 OS 가 이미 정해 두었다 — 한국어 Windows 면 맑은 고딕, 영어면 Segoe UI.
     번역 파일에 적어 두는 것보다 이쪽이 정확하다. }
-  var LFont := '';
-  var LMetrics: NONCLIENTMETRICSW;
-  FillChar(LMetrics, SizeOf(LMetrics), 0);
-  LMetrics.cbSize := SizeOf(LMetrics);
-  if SystemParametersInfoW(SPI_GETNONCLIENTMETRICS, SizeOf(LMetrics), @LMetrics, 0) then
-  begin
-    LFont := LMetrics.lfMessageFont.lfFaceName;
-  end;
+  var LFont: string := OsMessageFontName;
 
   if LFont = '' then
   begin
@@ -1062,8 +1054,9 @@ begin
   end;
 
   { 주의: 표시 언어(UI 언어)를 본다 — 지역 형식(날짜·숫자)이 한국이어도 화면을 영어로 쓰는 사람이 있다.
-    주 언어 번호는 LANGID 의 아래 10비트다(PRIMARYLANGID). $12 = LANG_KOREAN. }
-  if (GetUserDefaultUILanguage and $3FF) = $12 then
+    이름의 첫 마디가 언어다('ko-KR'; 'kok-IN' 은 콘칸어). }
+  var LLanguage := OsDisplayLanguage + '-';
+  if SameText(Copy(LLanguage, 1, Pos('-', LLanguage) - 1), 'ko') then
   begin
     Result := 'ko';
   end

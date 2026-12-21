@@ -44,6 +44,10 @@ NATIVE = ROOT / 'third_party' / 'src'   # lumiwebview's and lumiquickjs's source
 SHIPPED = [
     ('MoonCompiler', {'ko': '컴파일러', 'en': 'the compiler'}, 'toolchain', 'GPL-2.0-or-later', 'toolchain\\bin\\*.exe',
      'toolchain\\share\\doc\\mooncompiler\\COMPILER-GPL-2.0.txt', 'https://github.com/civilian7/MoonCompiler'),
+    # lumi package's installer compiler (tools\installer\innosetup.lock); its makers ask a commercial user to buy a
+    # license (https://jrsoftware.org/isorder.php), its license does not require it
+    ('Inno Setup', {'ko': '설치 프로그램 컴파일러', 'en': 'the installer compiler'}, '6.7.3', 'Inno Setup License',
+     'tools\\innosetup\\*', 'tools\\innosetup\\license.txt', 'https://jrsoftware.org/isinfo.php'),
 ]
 
 FIXED = [

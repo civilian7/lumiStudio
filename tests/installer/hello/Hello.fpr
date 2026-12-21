@@ -1,0 +1,7 @@
+program Hello;
+
+{$APPTYPE CONSOLE}
+
+begin
+  WriteLn('hello');
+end.

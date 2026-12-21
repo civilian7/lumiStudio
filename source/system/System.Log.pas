@@ -326,7 +326,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  Winapi.Windows,
+  System.Internal.OsApi,
   System.DateUtils,
   System.IOUtils,
   System.NetEncoding,
@@ -335,12 +335,16 @@ uses
   System.Lang;
 {$ENDREGION}
 
+const
+  { what OsOpenAppend returns for a file it could not open }
+  INVALID_HANDLE = THandle(-1);
+
 {$REGION 'Standalone'}
 procedure ODS(ALevel: TLogLevel; const AFmt: string; const AArgs: array of const);
 begin
   {$IFDEF DEBUG}
   if ALevel >= ODSLevel then
-    OutputDebugString(PChar(ALevel.ToString + Format(AFmt, AArgs)));
+    OsDebugOutput(ALevel.ToString + Format(AFmt, AArgs));
   {$ENDIF}
 end;
 
@@ -383,7 +387,7 @@ begin
   inherited Create;
 
   FLock := TCriticalSection.Create;
-  FHandle := INVALID_HANDLE_VALUE;
+  FHandle := INVALID_HANDLE;
   FLogDir := ALogDir;
   FHasDir := ALogDir <> '';
   FRetentionDays := ARetentionDays;
@@ -490,10 +494,10 @@ end;
 
 procedure TLogFileHandler.CloseLocked;
 begin
-  if FHandle <> INVALID_HANDLE_VALUE then
+  if FHandle <> INVALID_HANDLE then
   begin
-    CloseHandle(FHandle);
-    FHandle := INVALID_HANDLE_VALUE;
+    FileClose(FHandle);
+    FHandle := INVALID_HANDLE;
   end;
 end;
 
@@ -501,8 +505,8 @@ procedure TLogFileHandler.Flush;
 begin
   FLock.Enter;
   try
-    if FHandle <> INVALID_HANDLE_VALUE then
-      FlushFileBuffers(FHandle);
+    if FHandle <> INVALID_HANDLE then
+      OsFlushHandle(FHandle);
   finally
     FLock.Leave;
   end;
@@ -539,20 +543,20 @@ begin
   FCurrentDate := ADate;
 
   var LFileName := TPath.Combine(FLogDir, FormatDateTime('yyyymmdd', ADate) + '.log');
+  var LEmpty := False;
   try
     if not TDirectory.Exists(FLogDir) then
       TDirectory.CreateDirectory(FLogDir);
 
-    // 주의: 쓰기 권한을 「붙여 쓰기」로만 연다. 그러면 OS 가 쓰기마다 파일 끝을 찾아 붙이므로,
+    // 주의: 「붙여 쓰기」로 연다(OsOpenAppend). 그러면 OS 가 쓰기마다 파일 끝을 찾아 붙이므로,
     //   같은 파일에 쓰는 다른 프로세스와 줄이 겹치지 않는다(위치를 제 손에 든 핸들은 서로를 덮어쓴다).
     //   읽기·쓰기 공유를 허용한다 — 앱이 도는 동안에도 다른 프로세스가 오늘 로그를 읽을 수 있어야 한다.
-    FHandle := CreateFile(PChar(LFileName), FILE_APPEND_DATA, FILE_SHARE_READ or FILE_SHARE_WRITE, nil,
-      OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, 0);
+    FHandle := OsOpenAppend(LFileName, LEmpty);
   except
-    FHandle := INVALID_HANDLE_VALUE;
+    FHandle := INVALID_HANDLE;
   end;
 
-  if FHandle = INVALID_HANDLE_VALUE then
+  if FHandle = INVALID_HANDLE then
   begin
     FFailedDate := ADate;
   end
@@ -560,10 +564,8 @@ begin
   begin
     FFailedDate := 0;
 
-    var LSize: Int64;
-    var LWritten: DWORD;
-    if GetFileSizeEx(FHandle, LSize) and (LSize = 0) then
-      WriteFile(FHandle, UTF8_BOM, SizeOf(UTF8_BOM), LWritten, nil);
+    if LEmpty then
+      FileWrite(FHandle, UTF8_BOM, SizeOf(UTF8_BOM));
   end;
 
   StartPurgeLocked;
@@ -678,7 +680,7 @@ begin
     LBuf := @LHeap[0];
   end;
 
-  var LBytes := WideCharToMultiByte(CP_UTF8, 0, PChar(LLine), Length(LLine), PAnsiChar(LBuf), LMax, nil, nil);
+  var LBytes := Integer(UnicodeToUtf8Buffer(PAnsiChar(LBuf), LMax, PUnicodeChar(LLine), Length(LLine)));
   if LBytes <= 0 then
     Exit;
 
@@ -689,7 +691,7 @@ begin
     if FLogDir = '' then
       Exit;
 
-    if FHandle = INVALID_HANDLE_VALUE then
+    if FHandle = INVALID_HANDLE then
     begin
       if FFailedDate = LDate then
         Exit;
@@ -701,11 +703,10 @@ begin
     if LDate > FCurrentDate then
       OpenLocked(LDate);
 
-    if FHandle <> INVALID_HANDLE_VALUE then
+    if FHandle <> INVALID_HANDLE then
     begin
       // 쓰기 실패는 삼킨다 — 로그가 앱을 죽이면 안 된다.
-      var LWritten: DWORD;
-      WriteFile(FHandle, LBuf^, LBytes, LWritten, nil);
+      FileWrite(FHandle, LBuf^, LBytes);
     end;
   finally
     FLock.Leave;
@@ -901,7 +902,7 @@ begin
     LMySeq := FDispatchSeq;
     var LDispatch: TLogDispatch;
     LDispatch.Seq := LMySeq;
-    LDispatch.ThreadId := GetCurrentThreadId;
+    LDispatch.ThreadId := System.GetCurrentThreadId;
     FActiveDispatch.Add(LDispatch);
   finally
     FLock.Leave;
@@ -1198,7 +1199,7 @@ begin
   { 배리어 이하 순번의 '타 스레드' 디스패치가 아직 활성인지(FLock 보호). 자기 스레드 항목은 제외 —
     콜백 안에서의 Unsubscribe(재진입) 시 자기 자신을 기다리는 데드락 방지. }
   Result := False;
-  var LSelf := GetCurrentThreadId;
+  var LSelf := System.GetCurrentThreadId;
   FLock.Enter;
   try
     for var LItem in FActiveDispatch do

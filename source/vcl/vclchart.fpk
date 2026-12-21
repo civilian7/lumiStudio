@@ -103,6 +103,8 @@ contains
   Vcl.Chart.Traces.Wordcloud,
   Vcl.Chart.Traces.OHLC,
   Vcl.Chart.Traces.ParCats,
+  { the GeoJSON reader (the map's regions, the chart's geo shapes): only the charts use it }
+  System.GeoJson,
   Vcl.Chart.Core.GeoJson,
   Vcl.Chart.Style.Css,
   Vcl.Chart.Traces.All,

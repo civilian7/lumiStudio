@@ -5947,7 +5947,9 @@ begin
       (FindCommand('run.run').Shortcut = 'F9') and (CommandForShortcut('F9').Name = 'run.run'),
       VsRun + ' / ' + FindCommand('run.run').Shortcut);
     { Check for Updates: a release tag against the IDE's version }
-    Check('version compare', VersionNewer('v0.4.0', IdeVersion) and not VersionNewer('v0.1.0', '0.1.0') and
+    { a tag a major version on is newer, the IDE's own is not (whatever IdeVersion is now) }
+    Check('version compare', VersionNewer('v99.0.0', IdeVersion) and not VersionNewer('v' + IdeVersion, IdeVersion) and
+      not VersionNewer('v0.1.0', '0.1.0') and
       VersionNewer('v0.10.0', '0.9.1') and not VersionNewer('v0.9.9', '0.10.0'), IdeVersion);
     { New Items: the new kinds the IDE makes }
     var NewIds := string.Join(',', Shell.NewItemIds);

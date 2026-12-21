@@ -1,0 +1,15 @@
+program ScriptWebSocketTest;
+
+{ A script's WebSocket (package scriptnet) against the platform's WebSocket server (lumiquickjs.dll). }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  WebSocketTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.

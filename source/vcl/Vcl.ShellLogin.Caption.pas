@@ -166,7 +166,7 @@ uses
   Vcl.Panel,
   Vcl.PopupControl,
   Vcl.Themes,
-  System.Utils,           { SCShellExecute }
+  System.ShellExecute,
   System.Lang,
   Vcl.ControlEvents;
 {$ENDREGION}

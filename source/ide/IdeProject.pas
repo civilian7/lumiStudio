@@ -152,7 +152,7 @@ implementation
 uses
   System.IOUtils, System.Math, System.UITypes, System.Generics.Collections, Vcl.Base.Dialogs, Vcl.Timers, Vcl.Buttons, Vcl.Labels,
   System.Lang, System.Json, Vcl.ListBox, Vcl.InputDialog, Vcl.Commands, Vcl.PageControl, Vcl.Panel, Vcl.CheckControls, Vcl.RangeControls, Vcl.Jobs, System.Process, IdeShell, IdeStrings,
-  IdeMenus, LumiProjectFile, IdeToolPaths;
+  IdeMenus, LumiProjectFile, IdeToolPaths, LumiDeploy;
 {$ENDREGION}
 
 type
@@ -532,7 +532,9 @@ begin
   Result := nil;
   if FileExists(Shell.RecentFile) then
     for var Line in TFile.ReadAllLines(Shell.RecentFile, TEncoding.UTF8) do
-      if (Trim(Line) <> '') and DirectoryExists(Trim(Line)) and (Length(Result) < Max(1, Shell.Options.RecentCount)) then
+      { a project's folder, or a group file }
+      if (Trim(Line) <> '') and (DirectoryExists(Trim(Line)) or FileExists(Trim(Line))) and
+        (Length(Result) < Max(1, Shell.Options.RecentCount)) then
         Result := Result + [Trim(Line)];
 end;
 
@@ -1597,6 +1599,15 @@ begin
   end;
 end;
 
+{ lumi's arguments for a build command and its options ('package --check'): the command, the project, the options }
+function CommandArguments(const ACommand, AFolder: string): TArray<string>;
+begin
+  var Parts := ACommand.Split([' '], TStringSplitOptions.ExcludeEmpty);
+  Result := [Parts[0], AFolder];
+  for var I := 1 to High(Parts) do
+    Result := Result + [Parts[I]];
+end;
+
 procedure TIdeProject.BuildProjectNow(const ACommand: string);
 begin
   var Lumi := LumiExePath;
@@ -1605,7 +1616,8 @@ begin
   var Report := '';
   var Folder := Shell.FFolder;
   if Vcl.Base.Forms.Application.Unattended or not Shell.Options.ShowBuildProgress then
-    RunToEnd(Lumi, if Shell.BuildForDebugging then [ACommand, Folder, '--json', '--debug'] else [ACommand, Folder, '--json'], Report)
+    RunToEnd(Lumi, if Shell.BuildForDebugging then CommandArguments(ACommand, Folder) + ['--json', '--debug'] else
+      CommandArguments(ACommand, Folder) + ['--json'], Report)
   else
   begin
     { Delphi's Compiling window: the build runs beside it, telling each unit (lumi --progress) }
@@ -1683,7 +1695,7 @@ begin
           var Collected := TStringBuilder.Create;
           try
             try
-              var Arguments: TArray<string> := [ACommand, Folder, '--json', '--progress'];
+              var Arguments: TArray<string> := CommandArguments(ACommand, Folder) + ['--json', '--progress'];
               if Shell.BuildForDebugging then
                 Arguments := Arguments + ['--debug'];
               var Options := TProcOptions.Create;
@@ -1802,6 +1814,17 @@ begin
   try
     Shell.LastBuildOk := Root.B['ok'];
     Shell.LastOutput := Root.S['output'];
+    { lumi package's: the installer made, the script it compiled, the files it signed }
+    Shell.LastInstaller := '';
+    if Root.Types['package'] = jdtObject then
+    begin
+      var Made := Root.O['package'];
+      Shell.LastInstaller := Made.S['installer'];
+      if Made.S['installer'] <> '' then
+        Shell.Log(SRes(@SLogPackageInstaller, [Made.S['installer']]));
+      if Made.I['signed'] > 0 then
+        Shell.Log(SRes(@SLogPackageSigned, [Made.I['signed']]));
+    end;
     { the build events' commands and output (Delphi's Messages: Output) }
     if Root.Types['buildEvents'] = jdtArray then
       for var Index := 0 to Root.A['buildEvents'].Count - 1 do
@@ -2032,67 +2055,8 @@ end;
 
 function TIdeProject.DeploymentFiles(const AProgram: string; const ALoaded: TArray<string>): TArray<string>;
 begin
-  Result := nil;
-  if not FileExists(AProgram) then
-    Exit;
-  { the platform's bin (lumi's: the packages and native libraries programs run on) }
-  var Lumi := LumiExePath;
-  var Bin := ExtractFilePath(Lumi);
-  var Seen := TStringList.Create;
-  try
-    Seen.CaseSensitive := False;
-    { the program's own folder: itself, its forms and data (out\dcu is the compiler's) }
-    var OwnFolder := ExtractFilePath(ExpandFileName(AProgram));
-    for var FileName in TDirectory.GetFiles(OwnFolder, '*', TSearchOption.soAllDirectories) do
-      if not Copy(FileName, Length(OwnFolder) + 1, MaxInt).StartsWith('dcu\', True) and
-        not SameText(ExtractFileExt(FileName), '.dbg') then
-      begin
-        Seen.Add(ExtractFileName(FileName));
-        Result := Result + [FileName];
-      end;
-    { the modules it imports from bin, theirs after them; a native library a module names in its code
-      (loaded when needed, libssl-3-x64.dll) }
-    var Natives := TDirectory.GetFiles(Bin, '*.dll');
-    { the program and the modules beside it (a package of its own folder imports from bin too), and the ones it
-      loads while it runs }
-    var Queue: TArray<string> := [AProgram];
-    for var FileName in Result do
-      if (SameText(ExtractFileExt(FileName), '.fpl') or SameText(ExtractFileExt(FileName), '.dll')) and
-        SameText(ExtractFilePath(FileName), OwnFolder) then
-        Queue := Queue + [FileName];
-    for var Loaded in ALoaded do
-    begin
-      var Name := ExtractFileName(Loaded);
-      if (Seen.IndexOf(Name) < 0) and FileExists(Bin + Name) then
-      begin
-        Seen.Add(Name);
-        Result := Result + [Bin + Name];
-        Queue := Queue + [Bin + Name];
-      end;
-    end;
-    while Length(Queue) > 0 do
-    begin
-      var Module := Queue[0];
-      Delete(Queue, 0, 1);
-      var Wanted: TArray<string> := nil;
-      for var Import in ReadImports(Module) do
-        Wanted := Wanted + [Import.Module];
-      var Bytes := TFile.ReadAllBytes(Module);
-      var Content := LowerCase(TEncoding.ANSI.GetString(Bytes)) + LowerCase(TEncoding.Unicode.GetString(Bytes));
-      for var Native in Natives do
-        if Pos(LowerCase(ExtractFileName(Native)), Content) > 0 then
-          Wanted := Wanted + [ExtractFileName(Native)];
-      for var Name in Wanted do
-        if (Seen.IndexOf(Name) < 0) and FileExists(Bin + Name) then
-        begin
-          Seen.Add(Name);
-          Result := Result + [Bin + Name];
-          Queue := Queue + [Bin + Name];
-        end;
-    end;
-  finally
-    Seen.Free;
-  end;
+  { lumi package's dist is the same (tools\common\LumiDeploy): the platform's bin is lumi's }
+  Result := LumiDeploy.DeploymentFiles(AProgram, ExtractFilePath(LumiExePath), ALoaded);
 end;
 
 function TIdeProject.ProjectResourceStrings: TArray<TProjectResString>;

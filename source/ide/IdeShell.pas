@@ -1,4 +1,4 @@
-﻿unit IdeShell;
+unit IdeShell;
 
 { lumiStudio's shell: the main window (TIdeShell) and what it is made of - moved out of lumiStudio.fpr,
   which keeps the start and the self-check }
@@ -151,7 +151,7 @@ type
 const
   { the IDE's version (SemVer, from 0.1.0 - the user's decision 2026-12-02): About shows it, Check for Updates
     compares it with the latest GitHub release's tag (vX.Y.Z) }
-  IdeVersion = '0.3.1';
+  IdeVersion = '0.4.0';
   { the project's home (About links it) }
   IdeHomeUrl = 'https://github.com/civilian7/lumiStudio';
   { where its releases are }
@@ -180,6 +180,8 @@ type
   TInstalledPackage = record
     FileName: string;
     Handle: HMODULE;
+    { the components its Register procedures registered (Component > Install Packages' Components) }
+    Components: TArray<TClass>;
   end;
   { an installed package unloaded for its project's build, and the designs that used it (TakeOutProjectPackages) }
   TTakenPackage = record
@@ -355,6 +357,10 @@ type
     { the recent projects (folders), the last opened first: %LOCALAPPDATA%\Lumi\lumiStudio\recent.txt }
     function RecentFile: string;
     procedure AddRecent(const AFolder: string);
+    { File > Reopen's files (Delphi's: below the projects), newest first; the files there now }
+    procedure AddRecentFile(const AFileName: string);
+    function RecentFiles: TArray<string>;
+    function RecentFilesFile: string;
     { the last session (%LOCALAPPDATA%\Lumi\lumiStudio\session.txt): the folder, then the open files,
       the one in front marked with '>' }
     procedure SaveSession;
@@ -525,6 +531,8 @@ type
     LastBuildOk: Boolean;
     { the last build's program, the one running (F9) and how it ended }
     LastOutput: string;
+    { the installer lumi package made last ('' none) }
+    LastInstaller: string;
     { Alt+G: the line number asked, the caret there }
     procedure GoToLineAsked;
     function ChooseFrom(const ACaption: string; const AItems: TArray<string>): Integer; overload;
@@ -648,6 +656,7 @@ type
     procedure ShellCloseQuery(ASender: TObject; var ACanClose: Boolean);
     function CloseActive: Boolean;
     procedure CloseAll;
+    function CloseAllPages: Boolean;
     procedure SaveActiveAs;
     procedure NewUnit;
     { File > New > Data Module: a TDataModule unit and its .form file, opened in the designer (non-visual
@@ -957,8 +966,10 @@ type
       designs that use them taken out, unsaved changes kept - and loaded again after, those designs back }
     function TakeOutProjectPackages: TArray<TTakenPackage>;
     procedure BringBackPackages(const ATaken: TArray<TTakenPackage>);
-    { Component > Install Packages (Delphi's): the packages with their check boxes, Add..., Remove, Show in Folder }
+    { Component > Install Packages (Delphi's): the design packages with their check boxes, Add..., Remove, Edit, Components }
     procedure InstallPackagesDialog;
+    { Install Packages' Components: what a package registered, by palette page }
+    procedure PackageComponentsDialog(const AFileName, ATitle: string);
     { the list as the dialog leaves it: the checked loaded, the others unloaded and remembered as off; the failures' text }
     function ApplyPackageList(const AFiles: TArray<string>; const AEnabled: TArray<Boolean>): string;
     { the installed packages into the options (kept for the next start) }
@@ -966,6 +977,10 @@ type
     { the platform's design packages: every dcl*.fpl in the folder vcl.fpl was loaded from, their Register
       procedures run (the palette's components, icons and descriptions); a statically linked IDE has none }
     procedure LoadPlatformDesignPackages;
+    { the platform's design packages on disk (dcl*.fpl beside vcl.fpl), by name, loaded or not }
+    function PlatformDesignFiles: TArray<string>;
+    { one of them loaded now and its components registered; '' or why not }
+    function LoadPlatformDesignPackage(const AFileName: string): string;
     { Project > Add to Repository (Delphi's Object Repository): a form's unit and .form file copied to
       RepositoryFolder\<title>; False when there is no such unit }
     function AddToRepository(const AFormFile, ATitle: string): Boolean;
@@ -1242,10 +1257,10 @@ function EncodingName(AEncoding: TEncoding): string;
 
 const
   { the editor's highlighters by extension (a name in Highlighters, without .json) }
-  HighlighterKinds: array[0..26] of array[0..1] of string = (
+  HighlighterKinds: array[0..27] of array[0..1] of string = (
     ('.pas', 'Object Pascal'), ('.fpr', 'Object Pascal'), ('.fpk', 'Object Pascal'), ('.dpr', 'Object Pascal'),
     ('.dpk', 'Object Pascal'), ('.inc', 'Object Pascal'),
-    ('.lpr', 'Object Pascal'), ('.pp', 'Object Pascal'), ('.dfm', 'Delphi Form Module'), ('.css', 'CSS'),
+    ('.lpr', 'Object Pascal'), ('.pp', 'Object Pascal'), ('.dfm', 'Delphi Form Module'), ('.css', 'CSS'), ('.iss', 'Inno Setup'),
     ('.json', 'JSON'), ('.md', 'Markdown'), ('.diff', 'Diff'), ('.patch', 'Diff'), ('.xml', 'XML'),
     ('.dproj', 'XML'), ('.html', 'HTML with Scripts'), ('.htm', 'HTML with Scripts'), ('.ini', 'INI'),
     ('.bat', 'Batch'), ('.cmd', 'Batch'), ('.ps1', 'PowerShell'), ('.py', 'Python'), ('.js', 'JavaScript'),
@@ -1297,9 +1312,9 @@ uses
   Win32.UI.Shell, Win32.System.Ole, Vcl.Base.Dialogs, Vcl.Commands, Vcl.Styles, Vcl.IdeServices, Vcl.Clipbrd, Vcl.FormFile, Vcl.CommandServer, Vcl.Events,
   Vcl.TabStyleRenderer, Vcl.Controls, Vcl.Dock.Types, Vcl.Buttons, Vcl.Samples.Spin, Insight.Lexer, Vcl.Inspector.Rtti, System.Lang,
   Vcl.Themes, Vcl.Color, Vcl.InputDialog, Vcl.Inspector.Dialogs, Vcl.ActionList, Insight.Format,
-  Vcl.MarkdownViewer, Vcl.LogViewer, System.Process, Vcl.Svg, Vcl.Glyphs,
+  Vcl.MarkdownViewer, Vcl.LogViewer, System.Process, Vcl.Svg, Vcl.Glyphs, Vcl.FormFile.Design,
   System.Async, System.Hash, Net.HttpClient, Net.HttpRequest, Vcl.Shell.DragFiles, Vcl.TextEditor.KeyCommands, Insight.Syntax, Insight.Inspections, Vcl.TextEditor.CodeFolding.Ranges, IdeStrings,
-  IdeDesignArea, LumiProjectFile, Vcl.Bevel, IdeToolPaths, System.Generics.Defaults, System.RipGrep;
+  IdeDesignArea, LumiProjectFile, LumiInstaller, Vcl.Bevel, IdeToolPaths, System.Generics.Defaults, System.RipGrep;
 {$ENDREGION}
 
 type
@@ -3413,7 +3428,7 @@ begin
   RegisterCommand('editor.completeClass', function: string begin Result := SRes(@SCompleteClass); end,
     procedure(ACall: TCommandCall) begin if Assigned(ActiveEditor) then CodeInsight.CompleteClass(ActiveEditor); end, 'editor', 'Shift+Ctrl+C', '', '', Self);
   RegisterCommand('editor.findSymbol', function: string begin Result := PlainCaption(SRes(@SCmdSearchFindSymbol)); end,
-    procedure(ACall: TCommandCall) begin CodeInsight.FindSymbolCommand; end, 'editor', 'Ctrl+T', '', '', Self);
+    procedure(ACall: TCommandCall) begin CodeInsight.FindSymbolCommand; end, 'editor', '', '', '', Self);
   RegisterCommand('editor.back', function: string begin Result := SRes(@SNavigateBack); end,
     procedure(ACall: TCommandCall) begin NavigateHistory(-1); end, 'editor', 'Alt+Left', '', '', Self);
   RegisterCommand('editor.forward', function: string begin Result := SRes(@SNavigateForward); end,
@@ -3541,6 +3556,8 @@ begin
 
   if AWhen = 'pages' then
     Result := Assigned(Tabs.ActivePage)
+  else if AWhen = 'pagesOrProject' then
+    Result := Assigned(Tabs.ActivePage) or (FFolder <> '')
   else if AWhen = 'file' then
     Result := Assigned(Design) or Assigned(Code)
   else if AWhen = 'modified' then
@@ -4474,34 +4491,51 @@ begin
 
   { Project > Deployment: built, then what it needs copied into a folder chosen (Delphi's Deployment Manager
     deploys the same: the program, its run-time packages, its files) }
+  { Project > Deployment: lumi package - the program with what it runs on in out\dist, signed when the project
+    signs, and its Inno Setup installer (docs\design\project-lifecycle.md 10); the installer shown in Explorer }
   Router.Route('project.deployment', procedure
     begin
       SaveAll;
-      ProjectArea.BuildProject;
-      if not LastBuildOk or (LastOutput = '') then
-        Exit;
-      var Needed := ProjectArea.DeploymentFiles(LastOutput);
-      var FolderDialog := Vcl.Base.Dialogs.TFileOpenDialog.Create(nil);
-      var Target := '';
-      try
-        FolderDialog.Options := [fdoPickFolders];
-        if FolderDialog.Execute(Handle) then
-          Target := IncludeTrailingPathDelimiter(FolderDialog.FileName);
-      finally
-        FolderDialog.Free;
-      end;
-      if Target = '' then
-        Exit;
-      var OwnFolder := ExtractFilePath(ExpandFileName(LastOutput));
-      for var FileName in Needed do
+      ProjectArea.BuildProject('package');
+      if LastBuildOk and (LastInstaller <> '') and FileExists(LastInstaller) and not Vcl.Base.Forms.Application.Unattended then
+        Win32.UI.Shell.ShellExecuteW(0, 'open', 'explorer.exe', PWideChar(UnicodeString('/select,"' + LastInstaller + '"')),
+          nil, SW_SHOWNORMAL);
+    end);
+  { the project's own installer.iss (lumi package --eject makes it of the generated script once), opened }
+  Router.Route('project.installer.edit', procedure
+    begin
+      var Script := IncludeTrailingPathDelimiter(FFolder) + OwnScriptName;
+      if not FileExists(Script) then
       begin
-        { the program's folder keeps its layout; the IDE's modules go beside the program }
-        var Relative := if SameText(Copy(FileName, 1, Length(OwnFolder)), OwnFolder) then Copy(FileName, Length(OwnFolder) + 1, MaxInt)
-          else ExtractFileName(FileName);
-        ForceDirectories(ExtractFilePath(Target + Relative));
-        TFile.Copy(FileName, Target + Relative, True);
-        Log(Target + Relative);
+        var Output := '';
+        RunToEnd(LumiExePath, ['package', FFolder, '--eject'], Output);
+        if not FileExists(Script) then
+        begin
+          Log(Trim(Output), okError);
+          Exit;
+        end;
+        FillProjectTree;
       end;
+      OpenFile(Script);
+    end);
+  { installer.custom.iss: added to the generated script - what it does not know (registry, file types, [Code]) }
+  Router.Route('project.installer.custom', procedure
+    begin
+      var Script := IncludeTrailingPathDelimiter(FFolder) + CustomScriptName;
+      if not FileExists(Script) then
+      begin
+        TFile.WriteAllText(Script, '; ' + CustomScriptName + ': added at the end of the installer script lumi package' +
+          sLineBreak + '; makes (Inno Setup: https://jrsoftware.org/ishelp/).' + sLineBreak + sLineBreak +
+          '[Registry]' + sLineBreak + sLineBreak + '[Code]' + sLineBreak, TEncoding.UTF8);
+        FillProjectTree;
+      end;
+      OpenFile(Script);
+    end);
+  { the script compiled without an installer: its errors in Messages, at their lines }
+  Router.Route('project.installer.check', procedure
+    begin
+      SaveAll;
+      ProjectArea.BuildProject('package --check');
     end);
 
   Router.Route('project.languages.add', procedure
@@ -5261,16 +5295,26 @@ begin
     Exit;
   Item.Items.Clear;
   var Recent := ProjectArea.RecentProjects;
-  if Length(Recent) = 0 then
+  var Files := RecentFiles;
+  if (Length(Recent) = 0) and (Length(Files) = 0) then
   begin
     Item.AddItem(SRes(@SCmdFileReopenEmpty), nil).Enabled := False;
     Exit;
   end;
+  { Delphi's: the projects, a line, the files }
   for var Folder in Recent do
     Item.AddItem(Folder, ClickWith(Folder, procedure(AFolder: string)
       begin
-        if DirectoryExists(AFolder) then
+        if DirectoryExists(AFolder) or FileExists(AFolder) then
           OpenFolder(AFolder);
+      end));
+  if (Length(Recent) > 0) and (Length(Files) > 0) then
+    Item.AddSeparator;
+  for var FileName in Files do
+    Item.AddItem(FileName, ClickWith(FileName, procedure(AFileName: string)
+      begin
+        if FileExists(AFileName) then
+          OpenFile(AFileName);
       end));
 end;
 
@@ -6447,17 +6491,56 @@ begin
   Result := True;
 end;
 
+{ a recent list's lines as written (blank ones left out) }
+function RecentLines(const AListFile: string): TArray<string>;
+begin
+  Result := nil;
+  if FileExists(AListFile) then
+    for var Line in TFile.ReadAllLines(AListFile, TEncoding.UTF8) do
+      if Trim(Line) <> '' then
+        Result := Result + [Trim(Line)];
+end;
+
 procedure TIdeShell.AddRecent(const AFolder: string);
 begin
   { a test run leaves the user's list alone }
   if Vcl.Base.Forms.Application.Unattended then
     Exit;
+  { the entries kept as they are written, a folder not there now too (a drive not connected): the menu leaves it out,
+    the list does not lose it }
   var List: TArray<string> := [AFolder];
-  for var Folder in ProjectArea.RecentProjects do
+  for var Folder in RecentLines(RecentFile) do
     if not SameText(Folder, AFolder) and (Length(List) < Max(1, Options.RecentCount)) then
       List := List + [Folder];
   ForceDirectories(ExtractFilePath(RecentFile));
   TFile.WriteAllLines(RecentFile, List, TEncoding.UTF8);
+end;
+
+function TIdeShell.RecentFilesFile: string;
+begin
+  Result := ExtractFilePath(RecentFile) + 'recentfiles.txt';
+end;
+
+procedure TIdeShell.AddRecentFile(const AFileName: string);
+begin
+  { a test run and a desktop read back (its files open again) leave the list alone }
+  if Vcl.Base.Forms.Application.Unattended or Desktops.LoadingDesktop or not FileExists(AFileName) then
+    Exit;
+  var FullName := ExpandFileName(AFileName);
+  var List: TArray<string> := [FullName];
+  for var FileName in RecentLines(RecentFilesFile) do
+    if not SameText(FileName, FullName) and (Length(List) < Max(1, Options.RecentCount)) then
+      List := List + [FileName];
+  ForceDirectories(ExtractFilePath(RecentFilesFile));
+  TFile.WriteAllLines(RecentFilesFile, List, TEncoding.UTF8);
+end;
+
+function TIdeShell.RecentFiles: TArray<string>;
+begin
+  Result := nil;
+  for var FileName in RecentLines(RecentFilesFile) do
+    if FileExists(FileName) and (Length(Result) < Max(1, Options.RecentCount)) then
+      Result := Result + [FileName];
 end;
 
 procedure TIdeShell.UpdateChrome;
@@ -6504,6 +6587,7 @@ begin
   { a project file (the command line, Explorer, File > Open Project): its folder; a group file: the group }
   if SameText(ExtractFileExt(AFolder), '.lumigroup') and FileExists(AFolder) then
   begin
+    AddRecent(ExpandFileName(AFolder));
     ProjectArea.OpenGroup(AFolder);
     Exit;
   end;
@@ -6526,9 +6610,11 @@ end;
 
 procedure TIdeShell.CloseProject;
 begin
-  CloseAll;
+  { the desktop as it is (its open files), before they close }
   if FFolder <> '' then
     Desktops.SaveProjectDesktop;
+  if not CloseAllPages then
+    Exit;
   FFolder := '';
   FillProjectTree;
   UpdateChrome;
@@ -6550,6 +6636,8 @@ begin
     Result := 'project-include'
   else if Extension = '.css' then
     Result := 'project-style'
+  else if Extension = '.iss' then
+    Result := 'project-installer'
   else
     Result := 'file';
 end;
@@ -6599,7 +6687,7 @@ procedure TIdeShell.FillProjectTree;
       else if Extension = '.form' then
         Forms := Forms + [FileName]
       { .lumiproj is the project itself (Delphi's .dproj is not listed either) }
-      else if (Extension = '.inc') or (Extension = '.css') then
+      else if (Extension = '.inc') or (Extension = '.css') or (Extension = '.iss') then
         Others := Others + [FileName];
     end;
     var Add := function(AParent: TTreeNode; const AFileName: string): TTreeNode
@@ -11909,27 +11997,39 @@ begin
 end;
 
 { a Register procedure's RegisterComponents: onto the palette's list, on that page }
+var
+  { what the Register procedures running now registered (RunRegisterProcs) }
+  GRegistered: TArray<TClass>;
+
 procedure IdeRegisterComponents(const APage: string; AComponentClasses: array of TComponentClass);
 begin
   for var ComponentClass in AComponentClasses do
+  begin
     { the page's text may live in the package: copied }
     RegisterFormClasses([TPersistentClass(ComponentClass)], Copy(APage, 1, MaxInt));
+    GRegistered := GRegistered + [TClass(ComponentClass)];
+  end;
 end;
 
-{ a design package's Register procedures (its REGPROCS table), RegisterComponents onto the palette }
-procedure RunRegisterProcs(AHandle: HMODULE);
+{ a design package's Register procedures (its REGPROCS table), RegisterComponents onto the palette; the classes they
+  registered }
+function RunRegisterProcs(AHandle: HMODULE): TArray<TClass>;
 begin
+  Result := nil;
   var Table := PRegProcs(GetProcAddress(AHandle, 'REGPROCS'));
   if not Assigned(Table) then
     Exit;
   var Before := Classes.RegisterComponentsProc;
   Classes.RegisterComponentsProc := IdeRegisterComponents;
+  GRegistered := nil;
   try
     for var Index := 1 to Table^.Count do
       if Assigned(Table^.Procs[Index].Proc) then
         Table^.Procs[Index].Proc();
   finally
     Classes.RegisterComponentsProc := Before;
+    Result := GRegistered;
+    GRegistered := nil;
   end;
 end;
 
@@ -12008,42 +12108,61 @@ begin
     on E: Exception do
       Exit(E.Message);
   end;
-  RunRegisterProcs(Package.Handle);
+  Package.Components := RunRegisterProcs(Package.Handle);
   InstalledPackages := InstalledPackages + [Package];
   FormDesigner.FillPalette;
 end;
 
-procedure TIdeShell.LoadPlatformDesignPackages;
+{ a file in a ';' list of files (Options.DisabledPackages) }
+function PackageListed(const AList, AFileName: string): Boolean;
 begin
+  Result := False;
+  for var Listed in AList.Split([';']) do
+    if SameText(Listed, AFileName) then
+      Exit(True);
+end;
+
+function TIdeShell.PlatformDesignFiles: TArray<string>;
+begin
+  Result := nil;
   var Vcl := GetModuleHandle('vcl.fpl');
   if Vcl = 0 then
     Exit;
-  var Folder := ExtractFilePath(GetModuleName(Vcl));
   var Names := TStringList.Create;
   try
     Names.Sorted := True;
-    for var FileName in TDirectory.GetFiles(Folder, 'dcl*.fpl') do
+    for var FileName in TDirectory.GetFiles(ExtractFilePath(GetModuleName(Vcl)), 'dcl*.fpl') do
       Names.Add(FileName);
-    for var FileName in Names do
-    begin
-      var Package := Default(TInstalledPackage);
-      Package.FileName := FileName;
-      StartupStep(Format(SRes(@SSplashPackage), [ExtractFileName(FileName)]));
-      try
-        Package.Handle := LoadPackage(FileName);
-      except
-        { one that does not load (built against other packages): the others still do; the palette lacks its
-          components }
-        on E: Exception do
-          Continue;
-      end;
-      StartupStep(Format(SRes(@SSplashRegister), [ExtractFileName(FileName)]));
-      RunRegisterProcs(Package.Handle);
-      PlatformDesignPackages := PlatformDesignPackages + [Package];
-    end;
+    Result := Names.ToStringArray;
   finally
     Names.Free;
   end;
+end;
+
+function TIdeShell.LoadPlatformDesignPackage(const AFileName: string): string;
+begin
+  Result := '';
+  var Package := Default(TInstalledPackage);
+  Package.FileName := AFileName;
+  StartupStep(Format(SRes(@SSplashPackage), [ExtractFileName(AFileName)]));
+  try
+    Package.Handle := LoadPackage(AFileName);
+  except
+    on E: Exception do
+      Exit(E.Message);
+  end;
+  StartupStep(Format(SRes(@SSplashRegister), [ExtractFileName(AFileName)]));
+  Package.Components := RunRegisterProcs(Package.Handle);
+  PlatformDesignPackages := PlatformDesignPackages + [Package];
+end;
+
+procedure TIdeShell.LoadPlatformDesignPackages;
+begin
+  for var FileName in PlatformDesignFiles do
+    { one turned off in Component > Install Packages: not loaded; one that does not load (built against other
+      packages): the others still do, the palette lacks its components }
+    if not PackageListed(Options.DisabledPackages, FileName) then
+      LoadPlatformDesignPackage(FileName);
 end;
 
 { the module a class's code is in }
@@ -12175,27 +12294,74 @@ begin
 end;
 
 procedure TIdeShell.InstallPackagesDialog;
+type
+  TPackageRow = record
+    FileName: string;
+    Platform_: Boolean;
+  end;
 begin
-  var Dialog := ModalDialog(PlainCaption(SRes(@SCmdComponentInstallPackages)), dsMedium);
+  var Dialog := ModalDialog(PlainCaption(SRes(@SCmdComponentInstallPackages)), dsLarge);
   try
-    var Paths: TArray<string> := nil;
+    { Delphi's: Design packages - every one, the platform's (dcl*.fpl beside vcl.fpl, loaded at the start) and the
+      ones added, by what each is (its version resource; its name when it has none), checked: loaded; the chosen
+      one's file under the list; Add..., Remove, Edit, Components }
+    var Platform_ := PlatformDesignFiles;
+    var PlatformList := string.Join(';', Platform_);
+    var Rows: TArray<TPackageRow> := nil;
+    var Heading := TLabel.Create(Dialog);
+    Heading.Parent := Dialog;
+    Heading.Caption := SRes(@SPackagesDesign);
     var List := TListBox.Create(Dialog);
     List.Parent := Dialog;
     List.ShowCheckBoxes := True;
-    var AddRow: TProc<string, Boolean> := procedure(AFile: string; AChecked: Boolean)
+    Heading.FocusControl := List;
+    var PathLabel := TLabel.Create(Dialog);
+    PathLabel.Parent := Dialog;
+    PathLabel.Caption := ' ';
+    var LoadedNow := function(AFile: string): Boolean
       begin
-        Paths := Paths + [AFile];
-        List.Items.Add(ExtractFileName(AFile) + '   ' + ExtractFileDir(AFile));
-        List.Items[List.Items.Count - 1].Checked := AChecked;
+        Result := False;
+        for var Package in PlatformDesignPackages do
+          Result := Result or SameText(Package.FileName, AFile);
       end;
+    var RowTitle := function(AFile: string): string
+      begin
+        Result := IdeHelp.PackageInfo(AFile).Description;
+        if Result = '' then
+          Result := ChangeFileExt(ExtractFileName(AFile), '');
+      end;
+    { a row where its title sorts it }
+    var AddRow: TProc<string, Boolean, Boolean> := procedure(AFile: string; AChecked, APlatform: Boolean)
+      begin
+        var Title := RowTitle(AFile);
+        var At := 0;
+        while (At < List.Items.Count) and (AnsiCompareText(List.Items[At].Caption, Title) <= 0) do
+          Inc(At);
+        var Row := Default(TPackageRow);
+        Row.FileName := AFile;
+        Row.Platform_ := APlatform;
+        Insert(Row, Rows, At);
+        var Item := Vcl.ListBox.TListItem(List.Items.Insert(At));
+        Item.Caption := Title;
+        Item.Checked := AChecked;
+        Item.OnSelect := ToolButtonHandler(procedure begin PathLabel.Caption := AFile; end);
+      end;
+    for var FileName in Platform_ do
+      AddRow(FileName, LoadedNow(FileName), True);
     for var Installed in InstalledPackages do
-      AddRow(Installed.FileName, True);
+      AddRow(Installed.FileName, True, False);
     for var Off in Options.DisabledPackages.Split([';']) do
-      if Off <> '' then
-        AddRow(Off, False);
+      if (Off <> '') and not PackageListed(PlatformList, Off) then
+        AddRow(Off, False, False);
+    var Chosen := function: Integer
+      begin
+        Result := List.SelectedIndex;
+        if Result > High(Rows) then
+          Result := -1;
+      end;
     var Add := TButton.Create(Dialog);
     Add.Parent := Dialog;
-    Add.Caption := SRes(@SToolAdd);
+    Add.Caption := SRes(@SPackagesAdd);
     Add.OnClick := ToolButtonHandler(procedure
       begin
         var FileDialog := Vcl.Base.Dialogs.TFileOpenDialog.Create(nil);
@@ -12203,45 +12369,162 @@ begin
           FileDialog.Filter := 'lumi packages (*.fpl)|*.fpl';
           if FileDialog.Execute(Handle) then
           begin
-            for var Known in Paths do
-              if SameText(Known, FileDialog.FileName) then
+            for var Row in Rows do
+              if SameText(Row.FileName, FileDialog.FileName) then
                 Exit;
-            AddRow(FileDialog.FileName, True);
+            AddRow(FileDialog.FileName, True, False);
           end;
         finally
           FileDialog.Free;
         end;
       end);
+    { the platform's are turned off (their check box), not removed }
     var Remove := TButton.Create(Dialog);
     Remove.Parent := Dialog;
-    Remove.Caption := SRes(@SToolRemove);
+    Remove.Caption := SRes(@SPackagesRemove);
     Remove.OnClick := ToolButtonHandler(procedure
       begin
-        var At := List.SelectedIndex;
-        if (At < 0) or (At > High(Paths)) then
+        var At := Chosen();
+        if (At < 0) or Rows[At].Platform_ then
           Exit;
-        Delete(Paths, At, 1);
+        Delete(Rows, At, 1);
         List.Items.Delete(At);
+        PathLabel.Caption := ' ';
       end);
-    var ShowIt := TButton.Create(Dialog);
-    ShowIt.Parent := Dialog;
-    ShowIt.Caption := PlainCaption(SRes(@SPackagesShowInFolder));
-    ShowIt.OnClick := ToolButtonHandler(procedure
+    { Edit: the package's source (.fpk beside it, else under the platform's source folder) in the editor, the dialog
+      closed as by OK }
+    var SourceOf := function(AFile: string): string
       begin
-        var At := List.SelectedIndex;
-        if (At >= 0) and (At <= High(Paths)) then
-          ShellExecuteW(0, 'open', 'explorer.exe', PWideChar(UnicodeString('/select,"' + Paths[At] + '"')), nil, SW_SHOWNORMAL);
+        Result := ChangeFileExt(AFile, '.fpk');
+        if not FileExists(Result) then
+          Result := PackageSourceFile(AFile, ExtractFileName(Result));
+        if not FileExists(Result) then
+          Result := '';
+      end;
+    var EditSource := '';
+    var EditIt := TButton.Create(Dialog);
+    EditIt.Parent := Dialog;
+    EditIt.Caption := SRes(@SPackagesEdit);
+    EditIt.OnClick := ToolButtonHandler(procedure
+      begin
+        var At := Chosen();
+        if At < 0 then
+          Exit;
+        EditSource := SourceOf(Rows[At].FileName);
+        if EditSource = '' then
+          Vcl.Base.Dialogs.ShowMessageBox(Format(SRes(@SPackagesNoSource), [ExtractFileName(Rows[At].FileName)]))
+        else
+          Dialog.ModalResult := mrOk;
+      end);
+    { Components: what the package registered (its Register procedures), by palette page }
+    var ComponentsIt := TButton.Create(Dialog);
+    ComponentsIt.Parent := Dialog;
+    ComponentsIt.Caption := SRes(@SPackagesComponents);
+    ComponentsIt.OnClick := ToolButtonHandler(procedure
+      begin
+        var At := Chosen();
+        if At < 0 then
+          Exit;
+        PackageComponentsDialog(Rows[At].FileName, List.Items[At].Caption);
       end);
     DialogButtons(Dialog);
     ArrangeDialog(Dialog, []);
+    if List.Items.Count > 0 then
+    begin
+      List.SelectedIndex := 0;
+      PathLabel.Caption := Rows[0].FileName;
+    end;
     if Dialog.ShowModal <> mrOk then
       Exit;
+    var Paths: TArray<string> := nil;
     var Enabled: TArray<Boolean> := nil;
-    for var Index := 0 to High(Paths) do
-      Enabled := Enabled + [List.Items[Index].Checked];
+    var PlatformWanted := '';
+    for var Index := 0 to High(Rows) do
+      if Rows[Index].Platform_ then
+      begin
+        if List.Items[Index].Checked then
+          PlatformWanted := PlatformWanted + ';' + Rows[Index].FileName;
+      end
+      else
+      begin
+        Paths := Paths + [Rows[Index].FileName];
+        Enabled := Enabled + [List.Items[Index].Checked];
+      end;
     var Failures := ApplyPackageList(Paths, Enabled);
+    { the platform's: turned on, loaded now; turned off, not loaded from the next start (a form being designed may
+      have their components, and they register into the IDE's own lists: not unloaded while it runs) }
+    var PlatformOff: TArray<string> := nil;
+    for var FileName in Platform_ do
+    begin
+      var Wanted := PackageListed(PlatformWanted, FileName);
+      if not Wanted then
+        PlatformOff := PlatformOff + [FileName];
+      if Wanted and not LoadedNow(FileName) then
+      begin
+        var Failure := LoadPlatformDesignPackage(FileName);
+        if Failure <> '' then
+          Failures := Failures + ExtractFileName(FileName) + ': ' + Failure + sLineBreak;
+        FormDesigner.FillPalette;
+      end
+      else if not Wanted and LoadedNow(FileName) then
+        Failures := Failures + Format(SRes(@SPackagesNextStart), [ExtractFileName(FileName)]) + sLineBreak;
+    end;
+    if Length(PlatformOff) > 0 then
+    begin
+      Options.DisabledPackages := string.Join(';', TArray<string>([Options.DisabledPackages]) + PlatformOff).Trim([';']);
+      Settings.SaveOptions;
+    end;
     if Failures <> '' then
       Vcl.Base.Dialogs.ShowMessageBox(Failures.TrimRight);
+    { Delphi's Edit: the package's source, and the package editor on it }
+    if EditSource <> '' then
+    begin
+      OpenFile(EditSource);
+      PackageEditor.ShowEditor(EditSource);
+    end;
+  finally
+    Dialog.Free;
+  end;
+end;
+
+procedure TIdeShell.PackageComponentsDialog(const AFileName, ATitle: string);
+begin
+  var Classes_: TArray<TClass> := nil;
+  for var Package in PlatformDesignPackages + InstalledPackages do
+    if SameText(Package.FileName, AFileName) then
+      Classes_ := Package.Components;
+  var Dialog := ModalDialog(Format(SRes(@SPackagesComponentsOf), [ATitle]), dsMedium);
+  try
+    { each with its palette icon, its palette page and what it is for (the palette's tooltip), by name }
+    var List := TListBox.Create(Dialog);
+    List.Parent := Dialog;
+    var Names := TStringList.Create;
+    try
+      Names.Sorted := True;
+      for var ComponentClass in Classes_ do
+        Names.AddObject(ComponentClass.ClassName, TObject(ComponentClass));
+      for var Index := 0 to Names.Count - 1 do
+      begin
+        var ComponentClass := TClass(Names.Objects[Index]);
+        var Item := List.Items.Add(ComponentClass.ClassName + '   ' + FormClassCategory(ComponentClass));
+        var Svg := FormClassIcon(ComponentClass);
+        if Svg <> '' then
+        begin
+          var IconName := 'component:' + ComponentClass.ClassName;
+          if not TSvgIconRegistry.Contains(IconName) then
+            TSvgIconRegistry.AddSvg(IconName, Svg);
+          Item.IconName := IconName;
+        end;
+        { the description is drawn as HTML: its text escaped }
+        Item.Description := ComponentDescription(ComponentClass).Replace('&', '&amp;').Replace('<', '&lt;')
+          .Replace('>', '&gt;');
+      end;
+    finally
+      Names.Free;
+    end;
+    DialogButtons(Dialog);
+    ArrangeDialog(Dialog, []);
+    Dialog.ShowModal;
   finally
     Dialog.Free;
   end;
@@ -12444,6 +12727,7 @@ end;
 
 function TIdeShell.OpenFile(const AFileName: string): TCodeEditor;
 begin
+  AddRecentFile(AFileName);
   { a form file opens in the designer }
   if SameText(ExtractFileExt(AFileName), '.form') then
   begin
@@ -12733,17 +13017,32 @@ begin
     Structure.RootNodes.Clear;
 end;
 
-procedure TIdeShell.CloseAll;
+{ File > Close All (Delphi's): every tab, the pinned ones and the welcome page too, then the project; False when a
+  tab stayed (its changes not given up) }
+function TIdeShell.CloseAllPages: Boolean;
 begin
   for var Index := Tabs.PageCount - 1 downto 0 do
   begin
+    if Index >= Tabs.PageCount then
+      Continue;
     var Page := Tabs.Pages[Index];
-    if (Page.Pinned and (Page <> StartPage.WelcomeTab)) or not TPageTabAccess(Page).CanClose then
+    if not TPageTabAccess(Page).CanClose then
       Continue;
     Tabs.ActivePage := Page;
+    if Page.Pinned then
+      Tabs.PinTab(Tabs.IndexOfTab(Page), False);
     if not CloseActive then
-      Exit;
+      Exit(False);
   end;
+  Result := True;
+end;
+
+procedure TIdeShell.CloseAll;
+begin
+  if FFolder <> '' then
+    CloseProject
+  else
+    CloseAllPages;
 end;
 
 procedure TIdeShell.SaveActiveAs;
@@ -17136,6 +17435,9 @@ begin
   TSvgIconRegistry.Add('project-style',
     'M14 3H5v18h14V8z M14 3v5h5 M10 11c-1.5 0-1.5 1-1.5 2s-.5 1.25-1.25 1.25c.75 0 1.25.25 1.25 1.25s0 2 1.5 2'
     + ' M14 11c1.5 0 1.5 1 1.5 2s.5 1.25 1.25 1.25c-.75 0-1.25.25-1.25 1.25s0 2-1.5 2', 24, 24, SC_SVG_ICON_STROKE);
+  { an installer script: a box and the arrow into it }
+  TSvgIconRegistry.Add('project-installer',
+    'M4 10l8-4 8 4v9l-8 3-8-3z M4 10l8 3 8-3 M12 13v9 M12 2v6 M9.5 5.5L12 8l2.5-2.5', 24, 24, SC_SVG_ICON_STROKE);
 end;
 
 initialization

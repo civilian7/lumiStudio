@@ -690,6 +690,7 @@ uses
   System.Generics.Defaults,
   System.Log,
   System.Utils,
+  System.ShellExecute,
   System.Lang,
   Vcl.Controls,
   System.StrUtils;
@@ -1433,7 +1434,7 @@ end;
 function SCShellExecuteItem(const APath: string): Boolean;
 begin
   // 빈 대상·가상 폴더 방어와 「32 이하는 오류」 판정은 전부 SCShellExecute 안에 있다.
-  Result := System.Utils.SCShellExecute(APath);
+  Result := System.ShellExecute.SCShellExecute(APath);
 end;
 
 function SCShowShellContextMenu(AOwner: HWND; const APath: string; AX, AY: Integer): Boolean;

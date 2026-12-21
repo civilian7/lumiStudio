@@ -43,7 +43,7 @@ file|파일(&F)|&File|
   file.saveAll|모두 저장(&L)|Save A&ll|Shift+Ctrl+S|pages
   -
   file.close|닫기(&C)|&Close||pages
-  file.closeAll|모두 닫기(&Y)|Close All||pages
+  file.closeAll|모두 닫기(&Y)|Close All||pagesOrProject
   -
   file.compare|디스크 파일과 비교(&K)|Compare with Dis&k||code
   file.compareWith|다른 파일과 비교(&W)...|Compare &With...||file
@@ -277,6 +277,10 @@ project|프로젝트(&P)|&Project|
     project.languages.remove|제거(&R)...|&Remove...||project
     project.languages.update|언어 파일 갱신(&U)|&Update Language Files||project
   project.deployment|배포(&D)|&Deployment||project
+  project.installer|설치 스크립트(&T)|Ins&taller Script|
+    project.installer.edit|꺼내서 편집(&E)|&Eject and Edit||project
+    project.installer.custom|덧붙이기 편집(&A)|Edit &Additions||project
+    project.installer.check|검사(&C)|&Check||project
   project.addToRepository|저장소에 추가(&E)...|Add to R&epository...||project
   -
   project.options|옵션(&O)...|&Options...|Shift+Ctrl+F11|project
@@ -383,6 +387,7 @@ run.parameters|매개변수...|Parameters...||project
 # the contexts a command can need (the when column); the shell answers each (TIdeShell.ContextOf)
 CONDITIONS = {
     'pages': 'a tab open',
+    'pagesOrProject': 'a tab or a project open',
     'file': 'a unit or a form in front',
     'modified': 'the file in front changed',
     'code': 'a code editor in front (not its form)',

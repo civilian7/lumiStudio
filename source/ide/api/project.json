@@ -135,7 +135,16 @@
       "description": "Dependencies"
     },
     "project.deployment": {
-      "description": "Deployment"
+      "description": "Deployment: lumi package - out\\dist, signed when the project signs, and the Inno Setup installer"
+    },
+    "project.installer.check": {
+      "description": "Installer Script > Check: the script compiled without an installer, its errors in Messages"
+    },
+    "project.installer.custom": {
+      "description": "Installer Script > Edit Additions: installer.custom.iss, added at the end of the generated script"
+    },
+    "project.installer.edit": {
+      "description": "Installer Script > Eject and Edit: installer.iss made of the generated script once, then compiled as it is"
     },
     "project.formatSources": {
       "description": "Format Project Sources"

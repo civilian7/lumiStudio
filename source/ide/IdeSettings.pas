@@ -85,7 +85,7 @@ implementation
 {$REGION 'uses'}
 uses
   System.IOUtils, System.Math, System.TypInfo, Vcl.Base.Dialogs, Vcl.InputDialog, Vcl.Commands, Vcl.Styles, Vcl.IdeServices,
-  Vcl.Clipbrd, System.Json, Vcl.TabStyleRenderer, Vcl.RadioGroup, Vcl.Buttons, Vcl.Samples.Spin, Vcl.Labels, System.Lang, Vcl.Themes, Vcl.TreeView, Vcl.Memo,
+  Vcl.Clipbrd, System.Json, Vcl.TabStyleRenderer, Vcl.RadioGroup, Vcl.Buttons, Vcl.Samples.Spin, Vcl.Labels, System.Lang, Vcl.Themes, Vcl.TreeView, Vcl.Memo, Vcl.FontComboBox,
   Vcl.ListBox, Vcl.PageControl, Vcl.Panel, Vcl.Bevel, Vcl.ComboBox, Vcl.Edit, Vcl.ButtonEdit, Vcl.CheckControls, Vcl.TextEditor.FindDialog, Vcl.Controls, Vcl.Dock.Types,
   Vcl.Inspector, Vcl.Inspector.Types, Vcl.Inspector.Manual, Vcl.Inspector.Rtti, Vcl.TextEditor.KeyCommands, Vcl.Direct2D, Insight.Syntax, Insight.Inspections,
   IdeShell, IdeStrings, IdeToolPalette, IdeMenus, IdeTypes, IdeRun,
@@ -969,8 +969,69 @@ begin
   end;
 end;
 
+{ the editor's keys as Delphi's (its default keymap): the text editor's own defaults are a general editor's, some on
+  keys Delphi gives the IDE (Ctrl+F2 Program Reset, Alt+arrows Back/Forward/Find Declaration, Ctrl+Enter Open File at
+  Cursor) }
+procedure ApplyDelphiEditorKeys(AEditor: TCodeEditor);
+const
+  VK_OEM_4 = $DB; { [ }
+  VK_OEM_6 = $DD; { ] }
+begin
+  var Keys := AEditor.KeyCommands;
+  var Unbind := procedure(AKey: Word; AShift: TShiftState)
+    begin
+      var Found := Keys.FindKeyCode(AKey, AShift);
+      while Found >= 0 do
+      begin
+        Keys.Delete(Found);
+        Found := Keys.FindKeyCode(AKey, AShift);
+      end;
+    end;
+  var Bind := procedure(ACommand: TTextEditorCommand; AShift: TShiftState; AKey: Word; ASecond: Word)
+    begin
+      { again on each options change: the key once }
+      if ASecond = 0 then
+        Unbind(AKey, AShift);
+      Keys.Add(ACommand, AShift, AKey);
+      if ASecond <> 0 then
+        Keys.Items[Keys.Count - 1].SecondaryKey := ASecond;
+    end;
+  { Delphi has no F2 keys in the editor; Ctrl+F2 is Program Reset }
+  Unbind(VK_F2, [ssCtrl]);
+  Unbind(VK_F2, []);
+  Unbind(VK_F2, [ssShift]);
+  { Ctrl+M is not Delphi's matching pair: Alt+[ and Alt+] are }
+  Unbind(Ord('M'), [ssCtrl]);
+  Bind(TKeyCommands.GoToMatchingPair, [ssAlt], VK_OEM_4, 0);
+  Bind(TKeyCommands.GoToMatchingPair, [ssAlt], VK_OEM_6, 0);
+  { the column selection on Shift+Alt+arrows (Alt+Left/Right/Up are the IDE's Back, Forward, Find Declaration) }
+  for var Arrow in [VK_LEFT, VK_RIGHT, VK_UP, VK_DOWN] do
+  begin
+    var Found := Keys.FindKeyCode(Arrow, [ssAlt]);
+    if Found >= 0 then
+    begin
+      var Command := Keys.Items[Found].Command;
+      Unbind(Arrow, [ssAlt]);
+      Unbind(Arrow, [ssShift, ssAlt]);
+      Bind(Command, [ssShift, ssAlt], Arrow, 0);
+    end;
+  end;
+  { Ctrl+Enter is Open File at Cursor; a new line is Ctrl+N (Delphi's), Ctrl+T deletes the word (Delphi's) }
+  Unbind(VK_RETURN, [ssCtrl]);
+  Unbind(Ord('N'), [ssCtrl]);
+  Bind(TKeyCommands.InsertLine, [ssCtrl], Ord('N'), 0);
+  Unbind(Ord('T'), [ssCtrl]);
+  Bind(TKeyCommands.DeleteWord, [ssCtrl], Ord('T'), 0);
+  { the block indent as Ctrl+K I / Ctrl+K U too }
+  if Keys.FindKeyCodes(Ord('K'), [ssCtrl], Ord('I'), []) < 0 then
+    Bind(TKeyCommands.BlockIndent, [ssCtrl], Ord('K'), Ord('I'));
+  if Keys.FindKeyCodes(Ord('K'), [ssCtrl], Ord('U'), []) < 0 then
+    Bind(TKeyCommands.BlockUnindent, [ssCtrl], Ord('K'), Ord('U'));
+end;
+
 procedure TIdeSettings.ApplyEditorOptions(AEditor: TCodeEditor; const AFileName: string);
 begin
+  ApplyDelphiEditorKeys(AEditor);
   AEditor.Fonts.Text.Name := Shell.Options.EditorFont;
   AEditor.Fonts.Text.Size := Shell.Options.EditorFontSize;
   AEditor.Tabs.Width := Shell.Options.TabWidth;
@@ -1274,20 +1335,20 @@ begin
     FontLabel.Parent := Holder.Pages[2];
     FontLabel.Caption := SRes(@SOptionsEditorFont);
     FontLabel.SetBounds(16, 16, 200, 20);
-    var FontBox := TEdit.Create(Dialog);
+    { the installed fonts, each drawn in itself; the size list shows the chosen one }
+    var FontBox := TFontComboBox.Create(Dialog);
     FontBox.Parent := Holder.Pages[2];
-    FontBox.Text := Shell.Options.EditorFont;
+    FontBox.SelectedFont := Shell.Options.EditorFont;
     FontBox.SetBounds(16, 38, 220, 28);
     var SizeLabel := TLabel.Create(Dialog);
     SizeLabel.Parent := Holder.Pages[2];
     SizeLabel.Caption := SRes(@SOptionsEditorFontSize);
     SizeLabel.SetBounds(250, 16, 100, 20);
-    var SizeBox := TSpinEdit.Create(Dialog);
+    var SizeBox := TFontSizeComboBox.Create(Dialog);
     SizeBox.Parent := Holder.Pages[2];
-    SizeBox.Min := 6;
-    SizeBox.Max := 48;
-    SizeBox.Value := Shell.Options.EditorFontSize;
+    SizeBox.SelectedSize := Shell.Options.EditorFontSize;
     SizeBox.SetBounds(250, 38, 100, 28);
+    FontBox.SizeComboBox := SizeBox;
     var TabLabel := TLabel.Create(Dialog);
     TabLabel.Parent := Holder.Pages[2];
     TabLabel.Caption := SRes(@SOptionsTabWidth);
@@ -1347,20 +1408,23 @@ begin
     UIFontLabel.Parent := Holder.Pages[3];
     UIFontLabel.Caption := SRes(@SOptionsUIFont);
     UIFontLabel.SetBounds(252, 16, 200, 20);
-    var UIFontBox := TEdit.Create(Dialog);
+    var UIFontBox := TFontComboBox.Create(Dialog);
     UIFontBox.Parent := Holder.Pages[3];
-    UIFontBox.Text := Shell.Options.UIFont;
+    UIFontBox.SelectedFont := Shell.Options.UIFont;
     UIFontBox.SetBounds(252, 38, 200, 28);
     var UISizeLabel := TLabel.Create(Dialog);
     UISizeLabel.Parent := Holder.Pages[3];
     UISizeLabel.Caption := SRes(@SOptionsUIFontSize);
     UISizeLabel.SetBounds(252, 74, 100, 20);
-    var UISizeBox := TSpinEdit.Create(Dialog);
+    { empty, as the font: the default }
+    var UISizeBox := TFontSizeComboBox.Create(Dialog);
     UISizeBox.Parent := Holder.Pages[3];
-    UISizeBox.Min := 0;
-    UISizeBox.Max := 24;
-    UISizeBox.Value := Shell.Options.UIFontSize;
+    if Shell.Options.UIFontSize > 0 then
+      UISizeBox.SelectedSize := Shell.Options.UIFontSize
+    else
+      UISizeBox.Text := '';
     UISizeBox.SetBounds(252, 96, 100, 28);
+    UIFontBox.SizeComboBox := UISizeBox;
     { Formatter: Insight.Format's options, the sample formatted with them as they change }
     var Formatter := TFormatPage.Create(Dialog);
     var FormatPage := Holder.Pages[4];
@@ -1934,11 +1998,13 @@ begin
     Shell.Options.FormatKeywords := case Formatter.Keywords.ItemIndex of 1: 'lower'; 2: 'upper'; else '';
     Shell.Options.FormatOnSave := SaveFormatBox.Checked;
     Shell.Options.Theme := if ThemeChoice.ItemIndex = 1 then 'dark' else 'light';
-    Shell.Options.UIFont := Trim(UIFontBox.Text);
-    Shell.Options.UIFontSize := Round(UISizeBox.Value);
-    if Trim(FontBox.Text) <> '' then
-      Shell.Options.EditorFont := Trim(FontBox.Text);
-    Shell.Options.EditorFontSize := Round(SizeBox.Value);
+    Shell.Options.UIFont := Trim(UIFontBox.SelectedFont);
+    Shell.Options.UIFontSize := EnsureRange(Round(UISizeBox.SelectedSize), 0, 24);
+    if Trim(FontBox.SelectedFont) <> '' then
+      Shell.Options.EditorFont := Trim(FontBox.SelectedFont);
+    { a size typed that is not one: the one before }
+    if SizeBox.SelectedSize > 0 then
+      Shell.Options.EditorFontSize := EnsureRange(Round(SizeBox.SelectedSize), 6, 48);
     Shell.Options.TabWidth := Round(TabBox.Value);
     Shell.Options.AutoCompletion := AutoBox.Checked;
     Shell.Options.FadeUnused := FadeBox.Checked;

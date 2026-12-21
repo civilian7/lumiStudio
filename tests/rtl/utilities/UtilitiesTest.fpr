@@ -2,7 +2,8 @@ program UtilitiesTest;
 
 { The rtl's utility units brought back into the packages (2026-12-21): buffers, smart pointers, the cache, the object
   pool, collection queries, enumerations, formatting, string algorithms, UUIDv7, manifests, templates, the context
-  registry, resilience policies, system information, getting a URL through a registered function. }
+  registry, resilience policies, system information, getting a URL through a registered function, the units over
+  the system's services (System.Internal.OsApi). }
 
 {$APPTYPE CONSOLE}
 
@@ -23,7 +24,8 @@ uses
   ContextRegistryTests,
   ResilienceTests,
   SysInfoTests,
-  UrlFetchTests;
+  UrlFetchTests,
+  OsLayerTests;
 {$ENDREGION}
 
 begin

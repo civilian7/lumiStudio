@@ -36,18 +36,18 @@ interface
 uses
   System.SysUtils,
   System.Classes,
-  System.SyncObjs,
-  Winapi.Windows;
+  System.SyncObjs;
 {$ENDREGION}
 
 type
   /// <summary>동기화 자료형의 잘못된 사용(락 복사 등)에 발생합니다.</summary>
   ELockError = class(Exception);
 
-  { [platform] Windows' slim reader/writer lock itself - what the RTL's TLightweightMREW is on Win64. A
+  { [platform] the system's slim reader/writer lock itself (System.Internal.OsApi; an SRWLOCK on Windows, what the
+    RTL's TLightweightMREW is on Win64). A
     lock in a run-time package must not need TLightweightMREW's Initialize operator: the compiler does
     not import a management operator it calls implicitly from another package (docs\compiler-backlog.md).
-    Zero is the unlocked state (SRWLOCK_INIT): a class field or a zeroed record is ready. }
+    Zero is the unlocked state: a class field or a zeroed record is ready. }
   TSlimLock = record
     Value: Pointer;
     procedure BeginRead; inline;
@@ -92,8 +92,8 @@ type
   end;
 
   /// <summary>
-  ///   Delphi System.SyncObjs 의 TConditionVariableCS 대역(FPC 에는 없다). Windows 조건 변수
-  ///   (SleepConditionVariableCS) 를 TRTLCriticalSection(= CRITICAL_SECTION) 과 함께 쓴다.
+  ///   Delphi System.SyncObjs 의 TConditionVariableCS 대역(FPC 에는 없다). 시스템 조건 변수
+  ///   (System.Internal.OsApi, Windows 는 SleepConditionVariableCS) 를 TRTLCriticalSection 과 함께 쓴다.
   /// </summary>
   TConditionVariableCS = class
   strict private
@@ -226,77 +226,67 @@ implementation
 
 {$REGION 'uses'}
 uses
+  System.Internal.OsApi,
   System.Lang;
-
-procedure AcquireSRWLockShared(var ALock: Pointer); stdcall; external 'kernel32.dll';
-procedure ReleaseSRWLockShared(var ALock: Pointer); stdcall; external 'kernel32.dll';
-function TryAcquireSRWLockShared(var ALock: Pointer): ByteBool; stdcall; external 'kernel32.dll';
-procedure AcquireSRWLockExclusive(var ALock: Pointer); stdcall; external 'kernel32.dll';
-procedure ReleaseSRWLockExclusive(var ALock: Pointer); stdcall; external 'kernel32.dll';
-function TryAcquireSRWLockExclusive(var ALock: Pointer): ByteBool; stdcall; external 'kernel32.dll';
 
 procedure TSlimLock.BeginRead;
 begin
-  AcquireSRWLockShared(Value);
+  OsSlimLockShared(Value);
 end;
 
 procedure TSlimLock.EndRead;
 begin
-  ReleaseSRWLockShared(Value);
+  OsSlimUnlockShared(Value);
 end;
 
 function TSlimLock.TryBeginRead: Boolean;
 begin
-  Result := TryAcquireSRWLockShared(Value);
+  Result := OsSlimTryLockShared(Value);
 end;
 
 procedure TSlimLock.BeginWrite;
 begin
-  AcquireSRWLockExclusive(Value);
+  OsSlimLockExclusive(Value);
 end;
 
 procedure TSlimLock.EndWrite;
 begin
-  ReleaseSRWLockExclusive(Value);
+  OsSlimUnlockExclusive(Value);
 end;
 
 function TSlimLock.TryBeginWrite: Boolean;
 begin
-  Result := TryAcquireSRWLockExclusive(Value);
+  Result := OsSlimTryLockExclusive(Value);
 end;
 {$ENDREGION}
 
 {$REGION 'TConditionVariableCS'}
-procedure InitializeConditionVariable(AVariable: PPointer); stdcall; external 'kernel32.dll';
-function SleepConditionVariableCS(AVariable: PPointer; ACriticalSection: PRTLCriticalSection;
-  AMilliseconds: DWORD): BOOL; stdcall; external 'kernel32.dll';
-procedure WakeConditionVariable(AVariable: PPointer); stdcall; external 'kernel32.dll';
-procedure WakeAllConditionVariable(AVariable: PPointer); stdcall; external 'kernel32.dll';
-
 constructor TConditionVariableCS.Create;
 begin
   inherited Create;
-  InitializeConditionVariable(@FVariable);
+  OsConditionInit(FVariable);
 end;
 
 function TConditionVariableCS.WaitFor(var ACriticalSection: TRTLCriticalSection; ATimeout: Cardinal): TWaitResult;
 begin
-  if SleepConditionVariableCS(@FVariable, @ACriticalSection, ATimeout) then
-    Result := wrSignaled
-  else if GetLastError = ERROR_TIMEOUT then
-    Result := wrTimeout
+  case OsConditionWait(FVariable, ACriticalSection, ATimeout) of
+    oweSignaled:
+      Result := wrSignaled;
+    oweTimeout:
+      Result := wrTimeout;
   else
     Result := wrError;
+  end;
 end;
 
 procedure TConditionVariableCS.Release;
 begin
-  WakeConditionVariable(@FVariable);
+  OsConditionWake(FVariable);
 end;
 
 procedure TConditionVariableCS.ReleaseAll;
 begin
-  WakeAllConditionVariable(@FVariable);
+  OsConditionWakeAll(FVariable);
 end;
 {$ENDREGION}
 
@@ -321,21 +311,21 @@ end;
 procedure TLock.Enter;
 begin
   {$IFDEF DEBUG}
-  Assert(FOwner <> Winapi.Windows.GetCurrentThreadId,
+  Assert(FOwner <> System.GetCurrentThreadId,
     SRes(@SSyncObjsLockReentrantAssert));
   {$ENDIF}
 
   FLock.BeginWrite;
 
   {$IFDEF DEBUG}
-  FOwner := Winapi.Windows.GetCurrentThreadId;
+  FOwner := System.GetCurrentThreadId;
   {$ENDIF}
 end;
 
 procedure TLock.Leave;
 begin
   {$IFDEF DEBUG}
-  Assert(FOwner = Winapi.Windows.GetCurrentThreadId,
+  Assert(FOwner = System.GetCurrentThreadId,
     SRes(@SSyncObjsLockNotOwnedAssert));
   FOwner := 0;
   {$ENDIF}
@@ -350,7 +340,7 @@ begin
   {$IFDEF DEBUG}
   if Result then
   begin
-    FOwner := Winapi.Windows.GetCurrentThreadId;
+    FOwner := System.GetCurrentThreadId;
   end;
   {$ENDIF}
 end;
@@ -360,7 +350,7 @@ begin
   {$IFDEF DEBUG}
   { 배타 보유 중 공유 획득도 자기 자신에 데드락한다. 공유 보유자는 추적하지 않으므로
     공유→공유 재귀는 여기서 못 잡는다(그것도 안전하지 않다 — 타입 remarks 참조). }
-  Assert(FOwner <> Winapi.Windows.GetCurrentThreadId,
+  Assert(FOwner <> System.GetCurrentThreadId,
     SRes(@SSyncObjsLockReadWhileExclusiveAssert));
   {$ENDIF}
 

@@ -603,7 +603,8 @@ uses
   Vcl.Panel,
   System.Log,
   System.Lang,
-  System.Utils;
+  System.Utils,
+  System.ShellExecute;
 {$ENDREGION}
 
 {$REGION 'TFormWheelHook'}
@@ -1164,7 +1165,7 @@ begin
         var LUri := HyperlinkUri(LHl);
         if IsSafeHyperlink(LUri) then
         begin
-          System.Utils.SCShellExecute(LUri);
+          System.ShellExecute.SCShellExecute(LUri);
           Exit;
         end;
       end;

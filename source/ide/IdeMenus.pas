@@ -231,6 +231,10 @@ resourcestring
   SCmdProjectLanguagesRemove = '제거(&R)...';
   SCmdProjectLanguagesUpdate = '언어 파일 갱신(&U)';
   SCmdProjectDeployment = '배포(&D)';
+  SCmdProjectInstaller = '설치 스크립트(&T)';
+  SCmdProjectInstallerEdit = '꺼내서 편집(&E)';
+  SCmdProjectInstallerCustom = '덧붙이기 편집(&A)';
+  SCmdProjectInstallerCheck = '검사(&C)';
   SCmdProjectAddToRepository = '저장소에 추가(&E)...';
   SCmdProjectOptions = '옵션(&O)...';
   SCmdRun = '실행(&R)';
@@ -334,7 +338,7 @@ type
   end;
 
 const
-  MenuEntries: array[0..355] of TMenuEntry = (
+  MenuEntries: array[0..359] of TMenuEntry = (
     (Level: 0; Id: 'file'; Title: @SCmdFile; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
     (Level: 1; Id: 'file.new'; Title: @SCmdFileNew; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
     (Level: 2; Id: 'file.new.vclApp'; Title: @SCmdFileNewVclApp; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
@@ -361,7 +365,7 @@ const
     (Level: 1; Id: 'file.saveAll'; Title: @SCmdFileSaveAll; Shortcut: 'Shift+Ctrl+S'; IsMenu: False; When: 'pages'; Hidden: False),
     (Level: 1; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'file.close'; Title: @SCmdFileClose; Shortcut: ''; IsMenu: False; When: 'pages'; Hidden: False),
-    (Level: 1; Id: 'file.closeAll'; Title: @SCmdFileCloseAll; Shortcut: ''; IsMenu: False; When: 'pages'; Hidden: False),
+    (Level: 1; Id: 'file.closeAll'; Title: @SCmdFileCloseAll; Shortcut: ''; IsMenu: False; When: 'pagesOrProject'; Hidden: False),
     (Level: 1; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'file.compare'; Title: @SCmdFileCompare; Shortcut: ''; IsMenu: False; When: 'code'; Hidden: False),
     (Level: 1; Id: 'file.compareWith'; Title: @SCmdFileCompareWith; Shortcut: ''; IsMenu: False; When: 'file'; Hidden: False),
@@ -595,6 +599,10 @@ const
     (Level: 2; Id: 'project.languages.remove'; Title: @SCmdProjectLanguagesRemove; Shortcut: ''; IsMenu: False; When: 'project'; Hidden: False),
     (Level: 2; Id: 'project.languages.update'; Title: @SCmdProjectLanguagesUpdate; Shortcut: ''; IsMenu: False; When: 'project'; Hidden: False),
     (Level: 1; Id: 'project.deployment'; Title: @SCmdProjectDeployment; Shortcut: ''; IsMenu: False; When: 'project'; Hidden: False),
+    (Level: 1; Id: 'project.installer'; Title: @SCmdProjectInstaller; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
+    (Level: 2; Id: 'project.installer.edit'; Title: @SCmdProjectInstallerEdit; Shortcut: ''; IsMenu: False; When: 'project'; Hidden: False),
+    (Level: 2; Id: 'project.installer.custom'; Title: @SCmdProjectInstallerCustom; Shortcut: ''; IsMenu: False; When: 'project'; Hidden: False),
+    (Level: 2; Id: 'project.installer.check'; Title: @SCmdProjectInstallerCheck; Shortcut: ''; IsMenu: False; When: 'project'; Hidden: False),
     (Level: 1; Id: 'project.addToRepository'; Title: @SCmdProjectAddToRepository; Shortcut: ''; IsMenu: False; When: 'project'; Hidden: False),
     (Level: 1; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'project.options'; Title: @SCmdProjectOptions; Shortcut: 'Shift+Ctrl+F11'; IsMenu: False; When: 'project'; Hidden: False),
@@ -1152,7 +1160,7 @@ begin
 end;
 
 const
-  IdeMenuItems: array[0..293] of TResStringItem = (
+  IdeMenuItems: array[0..297] of TResStringItem = (
     (Res: @SCmdFile; Name: 'SCmdFile'),
     (Res: @SCmdFileNew; Name: 'SCmdFileNew'),
     (Res: @SCmdFileNewVclApp; Name: 'SCmdFileNewVclApp'),
@@ -1370,6 +1378,10 @@ const
     (Res: @SCmdProjectLanguagesRemove; Name: 'SCmdProjectLanguagesRemove'),
     (Res: @SCmdProjectLanguagesUpdate; Name: 'SCmdProjectLanguagesUpdate'),
     (Res: @SCmdProjectDeployment; Name: 'SCmdProjectDeployment'),
+    (Res: @SCmdProjectInstaller; Name: 'SCmdProjectInstaller'),
+    (Res: @SCmdProjectInstallerEdit; Name: 'SCmdProjectInstallerEdit'),
+    (Res: @SCmdProjectInstallerCustom; Name: 'SCmdProjectInstallerCustom'),
+    (Res: @SCmdProjectInstallerCheck; Name: 'SCmdProjectInstallerCheck'),
     (Res: @SCmdProjectAddToRepository; Name: 'SCmdProjectAddToRepository'),
     (Res: @SCmdProjectOptions; Name: 'SCmdProjectOptions'),
     (Res: @SCmdRun; Name: 'SCmdRun'),

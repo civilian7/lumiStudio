@@ -22,6 +22,8 @@ bin\lumi lib                        platform sources -> lib\win64 (.ppu/.o/.fcp)
 bin\lumi build <project> [--json] [--fix]   mode check, compile, form check (--fix: apply uses fixes)
 bin\lumi check <project> [--json]   the same as build (diagnostics only)
 bin\lumi run   <project>            build and start the application
+bin\lumi package <project> [--config=name] [--check] [--eject]
+                                   build, gather out\dist, sign, make the Inno Setup installer (Installers below)
 bin\lumi test  <project> [--json]   build the app and its test server, run the self-test
 bin\lumi tests <test project> [--coverage] [--junit=file] [--cobertura=file]
                                    build and run the unit tests (LumiTests); exit 3 when a test fails
@@ -265,6 +267,49 @@ after conditional compilation.
 | The file describes the class it is registered for | `LUMI1009` |
 
 Form files are checked when the application is built, not when a form opens.
+
+## Installers
+
+`lumi package` (the IDE's Project > Deployment) builds the program, gathers
+what it runs on into `out\dist`, signs it when the project says how, and
+makes its installer with Inno Setup: `out\installer\<name>-setup-<version>.exe`.
+
+- **dist**: the program's folder (its forms and data, not `dcu\` or `.dbg`),
+  the packages and libraries it imports from `bin`, theirs after them, and a
+  native library its code names. `package.files` adds more (`"data\*.json"`),
+  `package.exclude` leaves some out, `package.loads` names modules it loads by
+  name.
+- **The script**: made from the project file - `title`, `icon` (an `.ico`),
+  `versionInfo` (`version`, `CompanyName`), and `package`'s `name`, `id`,
+  `publisher`, `url`, `startMenu`, `desktopIcon`, `perMachine`, `languages`.
+  Three ways to change it, the generated one the default:
+  1. the `package` keys above;
+  2. `installer.custom.iss` beside the project file, added at the end of the
+     generated script (registry, file types, `[Code]`): Project > Installer
+     Script > Edit Additions;
+  3. `installer.iss`, the project's own: `lumi package --eject` (Project >
+     Installer Script > Eject and Edit) makes it of the generated script once,
+     and from then on it is compiled as it is. The build passes
+     `AppVersion`, `DistDir`, `OutputDir` and, when signing, `SignTool` as
+     defines.
+  `--check` compiles the script without an installer (its errors at their lines).
+- **Signing** (only with a `sign` section): `"certificate"` - a thumbprint in
+  the user's store, or `"auto"`; or `"file"` - a `.pfx`, its password in
+  `LUMI_SIGN_PASSWORD`; `"timestamp"` - an RFC 3161 server. signtool comes from
+  the newest Windows SDK (or `LUMI_SIGNTOOL`). The dist's unsigned `.exe`, `.dll`
+  and `.fpl` are signed, then the installer and its uninstaller. Secrets are
+  never in the project file.
+- **Inno Setup** comes with lumiStudio (`tools\innosetup`); `LUMI_ISCC` or an
+  installed Inno Setup 6 is used otherwise. Its license allows commercial use;
+  its makers ask commercial users to buy a license
+  (https://jrsoftware.org/isorder.php).
+
+```json
+{ "main": "Hello.fpr", "title": "Hello", "icon": "hello.ico",
+  "versionInfo": { "version": "1.2.0", "strings": { "CompanyName": "Example" } },
+  "package": { "files": ["readme.txt"], "desktopIcon": true },
+  "sign": { "certificate": "auto", "timestamp": "http://timestamp.digicert.com" } }
+```
 
 ## A project
 

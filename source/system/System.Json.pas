@@ -1148,7 +1148,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  Winapi.Windows,
+  System.Internal.OsApi,
   System.Variants,
   System.TypInfo,
   System.Math,
@@ -1619,15 +1619,6 @@ end;
 
 { ---- JSON 숫자 글자 -> Double (올바른 반올림) ---- }
 
-type
-  TJsonStrToDL = function(AText: PAnsiChar; AEnd: PPAnsiChar; ALocale: Pointer): Double; cdecl;
-  TJsonCreateLocale = function(ACategory: Integer; ALocale: PAnsiChar): Pointer; cdecl;
-
-var
-  GJsonStrToDL: TJsonStrToDL = nil;
-  GJsonCLocale: Pointer = nil;     // "C" 로케일: 소수점은 늘 '.'
-  GJsonStrToDState: Integer = 0;   // 0=아직 안 찾음, 1=있음, 2=없음
-
 const
   // 10^0 .. 10^22 — Double 로 정확히 표현되는 십의 거듭제곱 전부.
   JsonExactPower10: array[0..22] of Double = (
@@ -1650,37 +1641,9 @@ var
   LStack: array[0..127] of AnsiChar;
   LHeap: AnsiString;
   LText: PAnsiChar;
-  LModule: HMODULE;
-  LState: Integer;
-  LStrToDL: TJsonStrToDL;
-  LCreateLocale: TJsonCreateLocale;
 begin
-  if GJsonStrToDState = 0 then
-  begin
-    // 주의: UCRT 의 strtod 는 올바르게 반올림한다(RTL 의 TextToFloat 은 64비트에서 그렇지 않다).
-    //   Windows 10 부터 기본으로 있다. 없으면 RTL 로 물러난다.
-    //   strtod 는 현재 C 로케일을 따라 어느 DLL 이 setlocale(LC_ALL, "") 을 부르면 소수점이 ',' 가
-    //   될 수 있다: 만든 "C" 로케일을 넘기는 _strtod_l 을 쓴다.
-    //   여러 스레드가 동시에 와도 같은 값을 쓸 뿐이다(로케일 하나가 남을 수 있음). 상태는 마지막에 쓴다.
-    LState := 2;
-    LModule := LoadLibrary('ucrtbase.dll');
-    if LModule <> 0 then
-    begin
-      LStrToDL := TJsonStrToDL(GetProcAddress(LModule, '_strtod_l'));
-      LCreateLocale := TJsonCreateLocale(GetProcAddress(LModule, '_create_locale'));
-      if Assigned(LStrToDL) and Assigned(LCreateLocale) then
-      begin
-        GJsonCLocale := LCreateLocale(0 { LC_ALL }, 'C');
-        if GJsonCLocale <> nil then
-        begin
-          GJsonStrToDL := LStrToDL;
-          LState := 1;
-        end;
-      end;
-    end;
-    GJsonStrToDState := LState;
-  end;
-
+  // 주의: C 라이브러리의 strtod 는 올바르게 반올림한다(RTL 의 TextToFloat 은 64비트에서 그렇지 않다) — OsTextToDouble.
+  //   없으면 RTL 로 물러난다.
   if Len < SizeOf(LStack) then
   begin
     Move(P^, LStack[0], Len);
@@ -1693,9 +1656,7 @@ begin
     LText := PAnsiChar(LHeap);
   end;
 
-  if GJsonStrToDState = 1 then
-    Result := GJsonStrToDL(LText, nil, GJsonCLocale)
-  else
+  if not OsTextToDouble(LText, Result) then
     Result := StrToFloatDef(string(AnsiString(LText)), 0, JSONStorageFormatSettings);
 end;
 
@@ -1875,9 +1836,9 @@ begin
     raise EJsonParserException.CreateResFmt(@RsInvalidHexNumber, [P^], Reader.FLineNum, Reader.GetLineColumn, Reader.GetPosition);
 end;
 
-{ Local and UTC time by the current time zone with the rules of the date's own year (the Ex functions:
-  without them a 2005 date in New York got today's DST start, an hour off). A date the system time
-  functions cannot take (before 1601) uses the zone's standard bias. }
+{ Local and UTC time by the current time zone with the rules of the date's own year (OsUtcToLocal: without
+  them a 2005 date in New York got today's DST start, an hour off). A date the system time functions cannot
+  take (before 1601) uses the zone's standard offset. }
 const
   FirstSystemTimeDate = -109205.0; // 1601-01-01
 
@@ -1902,42 +1863,36 @@ begin
     Result := Day - (Value - Day);
 end;
 
-function CurrentTimeZone(out Zone: TDynamicTimeZoneInformation): Boolean;
-begin
-  Zone := Default(TDynamicTimeZoneInformation);
-  Result := GetDynamicTimeZoneInformation(Zone) <> TIME_ZONE_ID_INVALID;
-end;
-
 function UtcDateTimeToLocalDateTime(UtcDateTime: TDateTime): TDateTime;
 var
-  Zone: TDynamicTimeZoneInformation;
+  StandardOffset: Integer;
   UtcTime, LocalTime: TSystemTime;
 begin
-  if not CurrentTimeZone(Zone) then
+  if not OsLocalStandardOffset(StandardOffset) then
     Exit(UtcDateTime);
   if UtcDateTime >= FirstSystemTimeDate + 1 then
   begin
     DateTimeToSystemTime(UtcDateTime, UtcTime);
-    if SystemTimeToTzSpecificLocalTimeEx(@Zone, UtcTime, LocalTime) then
+    if OsUtcToLocal(UtcTime, LocalTime) then
       Exit(SystemTimeToDateTime(LocalTime));
   end;
-  Result := LinearToDateTime(DateTimeToLinear(UtcDateTime) - Zone.Bias / MinsPerDay);
+  Result := LinearToDateTime(DateTimeToLinear(UtcDateTime) + StandardOffset / MinsPerDay);
 end;
 
 function LocalDateTimeToUtcDateTime(DateTime: TDateTime): TDateTime;
 var
-  Zone: TDynamicTimeZoneInformation;
+  StandardOffset: Integer;
   UtcTime, LocalTime: TSystemTime;
 begin
-  if not CurrentTimeZone(Zone) then
+  if not OsLocalStandardOffset(StandardOffset) then
     Exit(DateTime);
   if DateTime >= FirstSystemTimeDate + 1 then
   begin
     DateTimeToSystemTime(DateTime, LocalTime);
-    if TzSpecificLocalTimeToSystemTimeEx(@Zone, LocalTime, UtcTime) then
+    if OsLocalToUtc(LocalTime, UtcTime) then
       Exit(SystemTimeToDateTime(UtcTime));
   end;
-  Result := LinearToDateTime(DateTimeToLinear(DateTime) + Zone.Bias / MinsPerDay);
+  Result := LinearToDateTime(DateTimeToLinear(DateTime) - StandardOffset / MinsPerDay);
 end;
 
 { local time with its offset: "2025-03-01T10:00:00+09:00", "Z" where the offset is 0 }
@@ -3455,20 +3410,12 @@ begin
   end;
 end;
 
-type
-  TJsonEcvtS = function(ABuffer: PAnsiChar; ASize: NativeUInt; AValue: Double; ACount: Integer;
-    var ADec: Integer; var ASign: Integer): Integer; cdecl;
-
-var
-  GJsonEcvtS: TJsonEcvtS = nil;
-  GJsonEcvtSState: Integer = 0;   // 0=아직 안 찾음, 1=있음, 2=없음
-
 /// AValue 를 ADigits 자리로 정확히 반올림한 글자로 쓴다(UCRT). 쓴 글자 수를 돌려주고, 못 쓰면 0.
 function JsonExactDoubleToText(Buffer: PChar; AValue: Double; ADigits: Integer): Integer;
 var
   LDigits: array[0..31] of AnsiChar;
-  LDec, LSign, LCount, LExp, I: Integer;
-  LModule: HMODULE;
+  LDec, LCount, LExp, I: Integer;
+  LNegative: Boolean;
   P: PChar;
 
   procedure Put(ACh: Char);
@@ -3480,21 +3427,7 @@ var
 begin
   Result := 0;
 
-  if GJsonEcvtSState = 0 then
-  begin
-    LModule := LoadLibrary('ucrtbase.dll');
-    if LModule <> 0 then
-      @GJsonEcvtS := GetProcAddress(LModule, '_ecvt_s');
-    if Assigned(GJsonEcvtS) then
-      GJsonEcvtSState := 1
-    else
-      GJsonEcvtSState := 2;
-  end;
-
-  if GJsonEcvtSState <> 1 then
-    Exit;
-
-  if GJsonEcvtS(@LDigits[0], SizeOf(LDigits), AValue, ADigits, LDec, LSign) <> 0 then
+  if not OsDoubleDigits(AValue, ADigits, @LDigits[0], SizeOf(LDigits), LDec, LNegative) then
     Exit;
 
   // 뒤쪽 0 을 걷어 낸다(적어도 한 자리는 남긴다).
@@ -3503,7 +3436,7 @@ begin
     Dec(LCount);
 
   P := Buffer;
-  if LSign <> 0 then
+  if LNegative then
     Put('-');
 
   LExp := LDec - 1;   // d.ddd × 10^LExp
@@ -5906,7 +5839,7 @@ begin
   begin
     Inc(LSpin);
     if LSpin and $3F = 0 then
-      SwitchToThread;
+      ThreadSwitch;
   end;
   try
     if FFirstUnsortedNameIndex <> -1 then

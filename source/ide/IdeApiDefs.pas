@@ -28,7 +28,7 @@ type
 
 const
   { sorted by id }
-  Methods: array[0..634] of TApiMethod = (
+  Methods: array[0..637] of TApiMethod = (
     (Id: 'action.setEnabled'; Schema: '{"type":"object","properties":{"command":{"type":"string"},"enabled":{"type":"boolean"}},"required":' +
       '["command","enabled"]}'),
     (Id: 'action.setShortcut'; Schema: '{"type":"object","properties":{"command":{"type":"string"},"shortcut":{"type":"string","description"' +
@@ -667,6 +667,9 @@ const
     (Id: 'project.group.open'; Schema: ''),
     (Id: 'project.info'; Schema: ''),
     (Id: 'project.information'; Schema: ''),
+    (Id: 'project.installer.check'; Schema: ''),
+    (Id: 'project.installer.custom'; Schema: ''),
+    (Id: 'project.installer.edit'; Schema: ''),
     (Id: 'project.languages.add'; Schema: ''),
     (Id: 'project.languages.remove'; Schema: ''),
     (Id: 'project.languages.update'; Schema: ''),

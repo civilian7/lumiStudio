@@ -9,18 +9,12 @@ interface
 uses
   System.SysUtils,
   System.Classes,
-  Winapi.Windows,
   System.Json;
 {$ENDREGION}
 
 resourcestring
   SRandomStrCharSetEmpty = 'RandomStr: 문자 집합(ABaseChars)이 비어 있습니다';
   SRandomStrRngFailed = 'RandomStr: 보안 난수를 얻지 못했습니다(상태 0x%.8x)';
-  SShellExecOK = '열었습니다';
-  SShellExecEmptyTarget = '열 대상이 비어 있습니다';
-  SShellExecVirtualFolder = '가상 폴더는 경로가 아니라 열 수 없습니다';
-  SShellExecFailed = '셸이 열지 못했습니다';
-  SUtilsShellExecuteCodeFormat = '%s(코드 %d)';
 
 /// <summary>조건 선택. 타입 제한이 없다.</summary>
 /// <remarks>
@@ -219,7 +213,7 @@ function IsTextData(const AData: TBytes): Boolean;
 function JsQuote(const AText: string): string; inline;
 
 /// <summary>
-///   OutputDebugString 래퍼. PChar 변환 없이 문자열을 직접 전달합니다.
+///   디버거로 보내는 한 줄(Windows 는 OutputDebugString). 릴리스 빌드에서는 아무 일도 하지 않습니다.
 /// </summary>
 /// <param name="AMsg">
 ///   디버그 메시지
@@ -227,7 +221,7 @@ function JsQuote(const AText: string): string; inline;
 procedure ODS(const AMsg: string); overload;
 
 /// <summary>
-///   OutputDebugString 래퍼 (Format 버전).
+///   <see cref="ODS"/> 의 Format 판.
 /// </summary>
 /// <param name="AFmt">
 ///   포맷 문자열
@@ -236,77 +230,6 @@ procedure ODS(const AMsg: string); overload;
 ///   포맷 인자
 /// </param>
 procedure ODS(const AFmt: string; const AArgs: array of const); overload;
-
-type
-  /// <summary>셸 「열기」 요청의 결과 구분.</summary>
-  TShellExecuteStatus = (
-    sesOK,
-    sesEmptyTarget,
-    sesVirtualFolder,
-    sesFailed
-  );
-
-  /// <summary><c>TShellExecuteStatus</c> 를 사람이 읽을 문구로 바꿉니다.</summary>
-  TShellExecuteStatusHelper = record helper for TShellExecuteStatus
-    /// <summary>상태를 설명하는 한 줄 문구를 반환합니다.</summary>
-    /// <returns>UI·로그에 그대로 실을 수 있는 문장.</returns>
-    function ToString: string;
-  end;
-
-  /// <summary>
-  ///   <c>SCShellExecute</c> 의 상세 결과. 성공 여부뿐 아니라 <b>왜 실패했는지</b>와
-  ///   셸이 돌려준 원시 코드를 함께 담습니다.
-  /// </summary>
-  TShellExecuteResult = record
-    /// <summary>결과 구분.</summary>
-    Status: TShellExecuteStatus;
-    /// <summary>
-    ///   <c>ShellExecute</c> 가 돌려준 원시 값. 셸을 부르기도 전에 걸러진 경우(빈 대상·가상 폴더)는 0.
-    /// </summary>
-    Code: NativeUInt;
-    /// <summary>성공 여부(<c>Status = sesOK</c>).</summary>
-    function IsOK: Boolean;
-    /// <summary>실패 사유 문구. 셸이 실패한 경우 원시 코드를 덧붙입니다.</summary>
-    function ToString: string;
-  end;
-
-/// <summary>
-///   문서·URL·실행 파일을 셸에 넘겨 연결된 프로그램으로 엽니다.
-///   저장소 전체의 「열기」는 이 함수 하나를 거칩니다 — 동작을 바꿀 일이 생기면 여기만 고칩니다.
-/// </summary>
-/// <param name="ATarget">열 대상(파일 경로·URL·<c>mailto:</c> 등). 빈 문자열이면 아무 일도 하지 않고 False.</param>
-/// <param name="AParams">대상이 실행 파일일 때 넘길 인자. 빈 문자열이면 넘기지 않습니다.</param>
-/// <param name="ADirectory">작업 디렉터리. 빈 문자열이면 셸이 정합니다.</param>
-/// <param name="AVerb">동사. 기본은 <c>'open'</c>. 빈 문자열이면 <b>대상의 기본 동사</b>를 씁니다.</param>
-/// <param name="AShowCmd">창 표시 방식(<c>SW_*</c>).</param>
-/// <param name="AOwner">오류 상자의 소유 창. 0 이면 바탕 화면.</param>
-/// <returns>열기에 성공했으면 True.</returns>
-/// <remarks>
-///   <para>주의: <b>가상 폴더(<c>::{GUID}</c>)는 경로가 아니므로 조용히 실패시킵니다.</b>
-///   「내 PC」같은 셸 항목을 그대로 넘기면 셸이 엉뚱한 이름의 파일을 찾다 오류 상자를 띄운다.</para>
-///
-///   <para>주의: <b><c>ShellExecute</c> 는 32 이하를 오류 코드로 돌려준다</b>(레거시 규약 —
-///   성공하면 32 를 넘는 인스턴스 핸들이다). 그 판정이 호출부마다 흩어져 있었고
-///   더러는 아예 없었다. 이제 여기 한 곳에만 있다.</para>
-/// </remarks>
-function SCShellExecute(const ATarget: string; const AParams: string = '';
-  const ADirectory: string = ''; const AVerb: string = 'open';
-  AShowCmd: Integer = SW_SHOWNORMAL; AOwner: HWND = 0): Boolean; overload;
-
-/// <summary>
-///   <c>SCShellExecute</c> 와 같되 <b>실패 사유</b>를 함께 돌려줍니다.
-/// </summary>
-/// <param name="ATarget">열 대상(파일 경로·URL 등).</param>
-/// <param name="AResult">결과 구분과 셸 원시 코드.</param>
-/// <param name="AParams">대상이 실행 파일일 때 넘길 인자.</param>
-/// <param name="ADirectory">작업 디렉터리.</param>
-/// <param name="AVerb">동사. 빈 문자열이면 기본 동사.</param>
-/// <param name="AShowCmd">창 표시 방식(<c>SW_*</c>).</param>
-/// <param name="AOwner">오류 상자의 소유 창.</param>
-/// <returns>열기에 성공했으면 True.</returns>
-function SCShellExecute(const ATarget: string; out AResult: TShellExecuteResult;
-  const AParams: string = ''; const ADirectory: string = ''; const AVerb: string = 'open';
-  AShowCmd: Integer = SW_SHOWNORMAL; AOwner: HWND = 0): Boolean; overload;
 
 /// <summary>
 ///   SQL 텍스트를 HTML로 변환합니다. 키워드를 굵게 표시합니다.
@@ -375,7 +298,7 @@ type
     class function GetGUID: string; static;
     /// <summary>
     ///   지정한 문자 집합에서 ASize 길이의 임의 문자열을 생성합니다.
-    ///   난수는 OS CSPRNG(BCryptGenRandom)에서 취득하며,
+    ///   난수는 OS CSPRNG(System.Internal.OsApi, Windows 는 BCryptGenRandom)에서 취득하며,
     ///   편향 없는 거부 표본추출(rejection sampling)로 문자 인덱스를 선택합니다.
     ///   따라서 토큰/비밀번호/식별자 등 보안 용도에 사용해도 안전합니다.
     /// </summary>
@@ -424,12 +347,15 @@ implementation
 uses
   System.Math,
   System.Character,
-  Winapi.ShellAPI,
+  System.Internal.OsApi,
   System.Log,
   System.Lang;
 {$ENDREGION}
 
 function SCWheelNotches(var ARem: Integer; AWheelDelta: Integer): Integer;
+const
+  { one notch of a mouse wheel (Windows' WHEEL_DELTA) }
+  WHEEL_DELTA = 120;
 begin
   if (ARem <> 0) and ((ARem > 0) <> (AWheelDelta > 0)) then
   begin
@@ -689,28 +615,11 @@ end;
 
 function GetAppVersion: string;
 begin
-  Result := '0.0.0.0';
-
-  var LDummy: DWORD := 0;
-  var LSize := GetFileVersionInfoSize(PChar(ParamStr(0)), LDummy);
-  if LSize = 0 then
-    Exit;
-
-  var LData: TBytes;
-  SetLength(LData, LSize);
-  if not GetFileVersionInfo(PChar(ParamStr(0)), 0, LSize, @LData[0]) then
-    Exit;
-
-  { LInfo 역참조 전에 길이 검증 — 손상/스트립된 버전 리소스에서 VerQueryValue 가
-    True 를 반환하면서도 LLen 이 구조체보다 작으면 경계 밖 읽기가 된다. }
-  var LInfo: PVSFixedFileInfo;
-  var LLen: UINT;
-  if VerQueryValue(@LData[0], '\', Pointer(LInfo), LLen) and (LInfo <> nil) and (LLen >= SizeOf(TVSFixedFileInfo)) then
-    Result := Format('%d.%d.%d.%d',
-      [HiWord(LInfo.dwFileVersionMS),
-       LoWord(LInfo.dwFileVersionMS),
-       HiWord(LInfo.dwFileVersionLS),
-       LoWord(LInfo.dwFileVersionLS)]);
+  var LMajor, LMinor, LRelease, LBuild: Word;
+  if OsFileVersion(ParamStr(0), LMajor, LMinor, LRelease, LBuild) then
+    Result := Format('%d.%d.%d.%d', [LMajor, LMinor, LRelease, LBuild])
+  else
+    Result := '0.0.0.0';
 end;
 
 function IsImageType(const AType: string): Boolean;
@@ -751,10 +660,10 @@ end;
 
 procedure ODS(const AMsg: string);
 begin
-  { ODS 는 개발용 추적 — 릴리즈에서는 전체 no-op. OutputDebugString 뿐 아니라
+  { ODS 는 개발용 추적 — 릴리즈에서는 전체 no-op. 디버거 출력뿐 아니라
     TLog.Debug 라우팅·ExtractTag 파싱까지 통째로 DEBUG 가드해 릴리즈 오버헤드를 0 으로. }
   {$IFDEF DEBUG}
-  OutputDebugString(PChar(AMsg));
+  OsDebugOutput(AMsg);
   var LTag, LBody: string;
   ExtractTag(AMsg, LTag, LBody);
   try
@@ -772,103 +681,6 @@ begin
   {$IFDEF DEBUG}
   ODS(Format(AFmt, AArgs));
   {$ENDIF}
-end;
-
-function TShellExecuteStatusHelper.ToString: string;
-begin
-  case Self of
-    sesOK:
-      begin
-        Result := SShellExecOK;
-      end;
-    sesEmptyTarget:
-      begin
-        Result := SShellExecEmptyTarget;
-      end;
-    sesVirtualFolder:
-      begin
-        Result := SShellExecVirtualFolder;
-      end;
-  else
-    begin
-      Result := SShellExecFailed;
-    end;
-  end;
-end;
-
-function TShellExecuteResult.IsOK: Boolean;
-begin
-  Result := Status = sesOK;
-end;
-
-function TShellExecuteResult.ToString: string;
-begin
-  Result := Status.ToString;
-  if Status = sesFailed then
-  begin
-    Result := Format(SUtilsShellExecuteCodeFormat, [Result, Code]);
-  end;
-end;
-
-function SCShellExecute(const ATarget: string; const AParams: string;
-  const ADirectory: string; const AVerb: string;
-  AShowCmd: Integer; AOwner: HWND): Boolean;
-var
-  LResult: TShellExecuteResult;
-begin
-  Result := SCShellExecute(ATarget, LResult, AParams, ADirectory, AVerb, AShowCmd, AOwner);
-end;
-
-function SCShellExecute(const ATarget: string; out AResult: TShellExecuteResult;
-  const AParams: string; const ADirectory: string; const AVerb: string;
-  AShowCmd: Integer; AOwner: HWND): Boolean;
-
-  // 빈 문자열은 nil 로 넘긴다 — 셸은 «없음»과 «빈 문자열»을 같게 다루지 않는다.
-  function PCharOrNil(const AValue: string): PChar;
-  begin
-    if AValue = '' then
-    begin
-      Result := nil;
-    end
-    else
-    begin
-      Result := PChar(AValue);
-    end;
-  end;
-
-begin
-  AResult.Code := 0;
-
-  if ATarget = '' then
-  begin
-    AResult.Status := sesEmptyTarget;
-    Result := False;
-    Exit;
-  end;
-
-  // 주의: 가상 폴더(::{GUID})는 경로가 아니므로 ShellExecute 로 열 수 없다 — 조용히 실패시킨다.
-  //   그대로 넘기면 셸이 그 이름의 파일을 찾다 오류 상자를 띄운다.
-  if ATarget.StartsWith('::') then
-  begin
-    AResult.Status := sesVirtualFolder;
-    Result := False;
-    Exit;
-  end;
-
-  AResult.Code := Winapi.ShellAPI.ShellExecute(AOwner, PCharOrNil(AVerb), PChar(ATarget),
-    PCharOrNil(AParams), PCharOrNil(ADirectory), AShowCmd);
-
-  { 주의: 32 이하는 오류 코드다(ShellExecute 의 레거시 규약). 이 판정은 여기에만 둔다. }
-  Result := AResult.Code > 32;
-
-  if Result then
-  begin
-    AResult.Status := sesOK;
-  end
-  else
-  begin
-    AResult.Status := sesFailed;
-  end;
 end;
 
 function SqlToHtml(const ASQL: string): string;
@@ -1145,19 +957,14 @@ begin
     LGuid.D4[4], LGuid.D4[5], LGuid.D4[6], LGuid.D4[7]]);
 end;
 
-function BCryptGenRandom(hAlgorithm: THandle; pbBuffer: PByte; cbBuffer, dwFlags: Cardinal): Integer; stdcall;
-  external 'bcrypt.dll';
-
 // 주의: System.Crypt.TCrypt.RandomBytes 와 같은 OS CSPRNG 를 직접 부른다. 난수 한 줄 때문에 System.Crypt 를 물면
 //   System.Utils 를 쓰는 모든 앱에 암호 유닛(해시·Base64·libsodium 로더)이 따라온다.
 function SecureRandomBytes(ALen: Integer): TBytes;
-const
-  BCRYPT_USE_SYSTEM_PREFERRED_RNG = $00000002;
 begin
   SetLength(Result, ALen);
   if ALen > 0 then
   begin
-    var LStatus := BCryptGenRandom(0, @Result[0], Cardinal(ALen), BCRYPT_USE_SYSTEM_PREFERRED_RNG);
+    var LStatus := OsRandomBytes(@Result[0], Cardinal(ALen));
     if LStatus <> 0 then
     begin
       raise EOSError.Create(Format(SRandomStrRngFailed, [LStatus]));
@@ -1518,16 +1325,11 @@ end;
 
 { the messages in the current language (an rtl unit: registered here, not by a package's Consts unit) }
 var
-  UtilsResStrings: array[0..6] of TResStringItem;
+  UtilsResStrings: array[0..1] of TResStringItem;
 
 initialization
   UtilsResStrings[0].Res := @SRandomStrCharSetEmpty; UtilsResStrings[0].Name := 'SRandomStrCharSetEmpty';
   UtilsResStrings[1].Res := @SRandomStrRngFailed; UtilsResStrings[1].Name := 'SRandomStrRngFailed';
-  UtilsResStrings[2].Res := @SShellExecOK; UtilsResStrings[2].Name := 'SShellExecOK';
-  UtilsResStrings[3].Res := @SShellExecEmptyTarget; UtilsResStrings[3].Name := 'SShellExecEmptyTarget';
-  UtilsResStrings[4].Res := @SShellExecVirtualFolder; UtilsResStrings[4].Name := 'SShellExecVirtualFolder';
-  UtilsResStrings[5].Res := @SShellExecFailed; UtilsResStrings[5].Name := 'SShellExecFailed';
-  UtilsResStrings[6].Res := @SUtilsShellExecuteCodeFormat; UtilsResStrings[6].Name := 'SUtilsShellExecuteCodeFormat';
   SCRegisterResStrings('System.Utils', UtilsResStrings);
 
 finalization

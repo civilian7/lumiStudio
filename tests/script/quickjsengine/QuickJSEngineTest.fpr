@@ -1,0 +1,15 @@
+program QuickJSEngineTest;
+
+{ The script package's engine, console, timers, web polyfills and debugger (lumiquickjs.dll). }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  EngineTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.

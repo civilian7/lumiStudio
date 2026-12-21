@@ -12,6 +12,7 @@ System.Internal.Fgl
 System.Internal.FNVHash
 System.Internal.HashUtils
 System.Internal.Monitor
+System.Internal.OsApi
 System.Internal.ThreadPool
 fpwinmonitor
 System.Internal.Generics.Hashes

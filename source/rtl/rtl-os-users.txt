@@ -1,23 +1,13 @@
-# The rtl units that still use the system's API (Win32.*, Winapi.*, System.Internal.WinRtl).
+# The rtl units that still use the system's API (Win32.*, Winapi.*, System.Internal.WinRtl) - the language run time;
+# the platform's own units ask System.Internal.OsApi instead.
 # lumi lib checks it (LUMI0022): rtl is the same source on every system, so no unit may be added; take a unit off
 # when it goes through an abstraction (docs\design\rtl-layering.md). One unit per line.
-System.AtomicFile
 System.Classes
 System.DateUtils
-System.DateUtilsExt
 System.Diagnostics
-System.DllLoader
 System.Internal.ExeInfo
 System.Internal.WinDirs
 System.IOUtils
-System.IOUtilsExt
-System.Json
-System.JsonHelpers
-System.Lang
-System.Log
-System.Random
 System.Rtti
 System.SyncObjs
-System.SyncObjsExt
 System.SysUtils
-System.Utils

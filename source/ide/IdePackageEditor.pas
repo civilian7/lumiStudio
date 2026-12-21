@@ -38,7 +38,8 @@ type
     function AddRequires(const AFileName, AName: string): Boolean;
     { an entry (by name) taken out of the section }
     function Remove(const AFileName, ASection, AName: string): Boolean;
-    procedure ShowEditor;
+    { AFileName: that package ('' the active project's, else the open editor's .fpk) }
+    procedure ShowEditor(const AFileName: string = '');
     procedure RegisterCommands;
   end;
 
@@ -267,9 +268,9 @@ begin
     WritePackage(AFileName, WithPackageEntries(Text, ASection, Kept));
 end;
 
-procedure TIdePackageEditor.ShowEditor;
+procedure TIdePackageEditor.ShowEditor(const AFileName: string);
 begin
-  var FileName := PackageFile;
+  var FileName := if AFileName <> '' then AFileName else PackageFile;
   if FileName = '' then
   begin
     Vcl.Base.Dialogs.ShowMessageBox(SRes(@SPackageEditorNone));

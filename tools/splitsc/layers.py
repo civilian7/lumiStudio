@@ -49,7 +49,9 @@ BASE_ROOTS = ['Vcl.Labels', 'Vcl.Panel',
               'System.Lang', 'Vcl.Styles', 'Vcl.Rtti', 'Vcl.CommandLine', 'Vcl.Settings', 'Vcl.FormFile', 'Vcl.FormFile.Check', 'Vcl.Base.Graphics',
               'Vcl.Base.Controls', 'Vcl.Timers', 'Vcl.Clipbrd', 'Vcl.Base.Dialogs', 'Vcl.Base.Forms', 'Vcl.Automation', 'Vcl.Base.StdCtrls',
               'Vcl.Base.ExtCtrls', 'Vcl.Commands', 'Vcl.Events', 'Vcl.Jobs', 'Vcl.CommandServer',
-              'Ide.ToolsApi', 'Vcl.IdeServices', 'Vcl.IdeServices.Api']
+              'Ide.ToolsApi', 'Vcl.IdeServices', 'Vcl.IdeServices.Api',
+              # every form's tooltip, with simple HTML (2026-12-21: was vclctrls', so an application on vcl alone had plain ones)
+              'Vcl.HintWindow']
 CONTROL_ROOTS = ['Vcl.Buttons', 'Vcl.Edit', 'Vcl.Memo', 'Vcl.ListBox', 'Vcl.ComboBox', 'Vcl.CheckControls', 'Vcl.RadioGroup',
                  'Vcl.PageControl', 'Vcl.TreeView', 'Vcl.Samples.Spin', 'Vcl.StatusBar', 'Vcl.ScrollBox', 'Vcl.Mask',
                  'Vcl.DateTimePicker', 'Vcl.ImageBox',

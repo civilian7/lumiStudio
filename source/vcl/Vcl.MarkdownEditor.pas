@@ -1344,6 +1344,7 @@ uses
   Vcl.Style,
   Vcl.Themes,
   System.Utils,
+  System.ShellExecute,
   Vcl.Color;         { SCShellExecute — 링크를 바깥 브라우저로 넘긴다 }
 {$ENDREGION}
 
@@ -1900,7 +1901,7 @@ begin
     Exit;
   end;
 
-  System.Utils.SCShellExecute(LUrl);
+  System.ShellExecute.SCShellExecute(LUrl);
 end;
 
 procedure TMarkdownEditor.DoOutlineClosed;

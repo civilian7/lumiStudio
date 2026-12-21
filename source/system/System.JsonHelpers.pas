@@ -97,7 +97,7 @@ type
     class function LoadArrayFromFile(const APath: string): TJsonArray; static;
 
     /// <summary>
-    ///   JSON 객체를 atomic 으로 저장 (temp + MoveFileEx).
+    ///   JSON 객체를 atomic 으로 저장 (temp 후 한 번에 바꿔 끼우기).
     ///   System.AtomicFile 기반 — 쓰기 도중 크래시 시 기존 파일 보존.
     /// </summary>
     class procedure SaveObjectToFile(AObj: TJsonObject; const APath: string; AIndent: Boolean = True); static;
@@ -348,7 +348,7 @@ implementation
 uses
   System.IOUtils,
   System.DateUtils,
-  Winapi.Windows;
+  System.Internal.OsApi;
 {$ENDREGION}
 
 // 주의: ExtractFilePath 는 '/' 를 구분자로 보지 않아 'docs/ui.json' 에서 '' 를 주고, ForceDirectories('') 는
@@ -710,11 +710,9 @@ begin
   LTmp := APath + '.tmp';
   try
     AObj.SaveToFile(LTmp, not AIndent);  { AIndent → Compact=False }
-    if not Winapi.Windows.MoveFileExW(PWideChar(LTmp), PWideChar(APath),
-      Winapi.Windows.MOVEFILE_REPLACE_EXISTING or
-      Winapi.Windows.MOVEFILE_WRITE_THROUGH) then
+    var LErr: Cardinal;
+    if not OsReplaceFile(LTmp, APath, LErr) then
     begin
-      var LErr := Winapi.Windows.GetLastError;
       try
         TFile.Delete(LTmp);
       except
@@ -745,11 +743,9 @@ begin
   var LTmp := APath + '.tmp';
   try
     AArr.SaveToFile(LTmp, not AIndent);
-    if not Winapi.Windows.MoveFileExW(PWideChar(LTmp), PWideChar(APath),
-      Winapi.Windows.MOVEFILE_REPLACE_EXISTING or
-      Winapi.Windows.MOVEFILE_WRITE_THROUGH) then
+    var LErr: Cardinal;
+    if not OsReplaceFile(LTmp, APath, LErr) then
     begin
-      var LErr := Winapi.Windows.GetLastError;
       try
         TFile.Delete(LTmp);
       except

@@ -8,7 +8,7 @@ uses
   RtlConsts,
   Masks,
   System.IOUtils,
-  Winapi.Windows,
+  System.Internal.OsApi,
 
   System.DateUtilsExt,
   System.Utils;
@@ -19,8 +19,6 @@ type
 
   /// <summary>파일을 열거나 복사하고 파일 크기와 시각 정보를 조회하거나 설정하는 기능을 제공한다.</summary>
   TFileUtils = class
-  private
-    class function ConvertDateTimeToFileTime(const ADateTime: TDateTime): TFileTime; static;
   public
     /// <summary>파일을 새로 만들거나 기존 내용을 비우고 버퍼링 스트림을 반환한다.</summary>
     /// <remarks>새 파일에 필요한 상위 디렉터리를 함께 만든다.</remarks>
@@ -246,20 +244,19 @@ implementation
 
 { TFileUtils }
 
-class function TFileUtils.ConvertDateTimeToFileTime(const ADateTime: TDateTime): TFileTime;
+{ the local time ALocal in UTC, by the rules of its date; unchanged where the system cannot convert it.
+  주의: 받는 값은 현지 시각이다(GetDateTimeInfo 가 현지 시각을 돌려준다) — 파일 시각은 UTC 라 바꿔서 쓴다. 그대로 쓰면
+  SetLastWriteTime(p, GetLastWriteTime(q)) 가 시차(한국 9시간)만큼 밀렸다. }
+function LocalToUtc(const ALocal: TDateTime): TDateTime;
 var
   LLocal: TSystemTime;
   LUtc: TSystemTime;
 begin
-  { 주의: 받는 값은 현지 시각이다(GetDateTimeInfo 가 현지 시각을 돌려준다) — 파일 시각은 UTC 라 바꿔서 쓴다. 그대로 쓰면
-    SetLastWriteTime(p, GetLastWriteTime(q)) 가 시차(한국 9시간)만큼 밀렸다. }
-  DateTimeToSystemTime(ADateTime, LLocal);
-  if not TzSpecificLocalTimeToSystemTime(nil, LLocal, LUtc) then
-  begin
-    LUtc := LLocal;
-  end;
-
-  SystemTimeToFileTime(LUtc, Result);
+  DateTimeToSystemTime(ALocal, LLocal);
+  if OsLocalToUtc(LLocal, LUtc) then
+    Result := SystemTimeToDateTime(LUtc)
+  else
+    Result := ALocal;
 end;
 
 class function TFileUtils.Copy(const ASrcFileName,
@@ -375,10 +372,9 @@ begin
   if (LDstDirName <> '') then
     TDirectoryUtils.CreateDirectory(LDstDirName);
 
-  // 대상 삭제 후 rename(실패 시 데이터 소실) 대신 단일 트랜잭션 MoveFileEx —
-  // REPLACE_EXISTING 로 덮어쓰고, COPY_ALLOWED 로 볼륨 간 이동도 허용
-  Result := MoveFileEx(PChar(ASrcFileName), PChar(ADstFileName),
-    MOVEFILE_REPLACE_EXISTING or MOVEFILE_COPY_ALLOWED);
+  // 대상 삭제 후 rename(실패 시 데이터 소실) 대신 한 번에 — 대상을 덮어쓰고 볼륨 간 이동도 허용
+  var LError: Cardinal;
+  Result := OsMoveFile(ASrcFileName, ADstFileName, True, LError);
 end;
 
 class function TFileUtils.OpenCreate(const AFileName: string): TFileStream;
@@ -455,70 +451,23 @@ end;
 
 class function TFileUtils.SetDateTimeInfo(const APath: string;
   const ACreationTime, ALastAccessTime, ALastWriteTime: PDateTime): Boolean;
-var
-  LFileHnd: THandle;
-  LFileAttr: Cardinal;
-  LFileCreationTime: PFileTime;
-  LFileLastAccessTime: PFileTime;
-  LFileLastWriteTime: PFileTime;
 begin
-  Result := False;
-
-  // establish what date-times must be set to the directory
-  LFileHnd := 0;
-  LFileCreationTime := nil;
-  LFileLastAccessTime := nil;
-  LFileLastWriteTime := nil;
-
+  { 받는 값은 현지 시각이다 — 그 날짜의 규칙으로 UTC 로 바꿔 쓴다(LocalToUtc). 파일·폴더 모두 System.IOUtils 가 쓴다. }
   try
-    try
-      if Assigned(ACreationTime) then
-      begin
-        New(LFileCreationTime);
-        LFileCreationTime^ := ConvertDateTimeToFileTime(ACreationTime^);
-      end;
-      if Assigned(ALastAccessTime) then
-      begin
-        New(LFileLastAccessTime);
-        LFileLastAccessTime^ := ConvertDateTimeToFileTime(ALastAccessTime^);
-      end;
-      if Assigned(ALastWriteTime) then
-      begin
-        New(LFileLastWriteTime);
-        LFileLastWriteTime^ := ConvertDateTimeToFileTime(ALastWriteTime^);
-      end;
-
-      // determine if APath points to a directory or a file
-      SetLastError(ERROR_SUCCESS);
-      {$WARN SYMBOL_PLATFORM OFF}
-      LFileAttr := FileGetAttr(APath);
-      {$WARN SYMBOL_PLATFORM ON}
-      if LFileAttr and SysUtils.faDirectory <> 0 then
-        LFileAttr := FILE_FLAG_BACKUP_SEMANTICS
-      else
-        LFileAttr := FILE_ATTRIBUTE_NORMAL;
-
-      // set the new date-times to the directory or file
-      // 시각만 바꾸므로 속성 쓰기 권한이면 된다 — 읽기로 열어 둔 핸들이 있어도 막히지 않게 모두 나눠 쓴다.
-      LFileHnd := CreateFileW(PChar(APath), FILE_WRITE_ATTRIBUTES,
-        FILE_SHARE_READ or FILE_SHARE_WRITE or FILE_SHARE_DELETE, nil, OPEN_EXISTING, LFileAttr, 0);
-
-      if LFileHnd <> INVALID_HANDLE_VALUE then
-        Result := SetFileTime(LFileHnd, LFileCreationTime, LFileLastAccessTime, LFileLastWriteTime);
-    except
-      on E: EConvertError do
-        raise EArgumentOutOfRangeException.Create(E.Message); {?}
-    end;
-  finally
-    CloseHandle(LFileHnd);
-    SetLastError(ERROR_SUCCESS);
-
-    if Assigned(LFileCreationTime) then
-      Dispose(LFileCreationTime);
-    if Assigned(LFileLastAccessTime) then
-      Dispose(LFileLastAccessTime);
-    if Assigned(LFileLastWriteTime) then
-      Dispose(LFileLastWriteTime);
+    if Assigned(ACreationTime) then
+      TFile.SetCreationTimeUtc(APath, LocalToUtc(ACreationTime^));
+    if Assigned(ALastAccessTime) then
+      TFile.SetLastAccessTimeUtc(APath, LocalToUtc(ALastAccessTime^));
+    if Assigned(ALastWriteTime) then
+      TFile.SetLastWriteTimeUtc(APath, LocalToUtc(ALastWriteTime^));
+    Result := True;
+  except
+    on E: EConvertError do
+      raise EArgumentOutOfRangeException.Create(E.Message);
+    on E: EArgumentOutOfRangeException do
+      raise;
+    on E: Exception do
+      Result := False;
   end;
 end;
 

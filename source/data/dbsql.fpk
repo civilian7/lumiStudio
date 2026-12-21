@@ -63,6 +63,8 @@ contains
   Data.Sql.SQLServer.Dialect,
   Data.Sql.SQLServer.Provider,
   Data.Sql.Components,
-  Data.Sql.MapperGen;
+  Data.Sql.MapperGen,
+  { the 2-way .sql files to mapper XML (lumi build's "sqlMappers" uses it too, compiled into the tool) }
+  System.SqlMapper;
 
 end.

@@ -18,7 +18,8 @@ uses
   Vcl.Buttons,
   Vcl.Labels,
   Vcl.CheckControls,
-  Vcl.Script;
+  Vcl.Script,
+  System.Script.QuickJS.Events;
 {$ENDREGION}
 
 type
@@ -46,6 +47,7 @@ type
     procedure Call_GlobalFunction;
     procedure Error_RaisesOrGoesToOnError;
     procedure TimeLimit_StopsEndlessLoop;
+    procedure TimeLimit_StopsEndlessEvent;
     procedure Console_GoesToOnLog;
     procedure FreedComponent_RefusesWithoutCrash;
     procedure Run_StartsAnew;
@@ -166,6 +168,29 @@ begin
       FScript.Eval('while (true) {}');
     end, EFormScriptError);
   Chk.IsTrue(TThread.GetTickCount64 - Started < 3000, 'stopped near the limit');
+  Chk.AreEqual('2', FScript.Eval('1 + 1'), 'and the script goes on afterwards');
+end;
+
+{ a function set on an event runs when the control fires it, outside Eval: it has its own time limit }
+procedure TFormScriptTests.TimeLimit_StopsEndlessEvent;
+begin
+  FScript.TimeLimit := 200;
+  FScript.Eval('btnSave.OnClick = function () { while (true) {} }');
+  var Reported := '';
+  var Saved := TQuickJSEventManager.OnEventError;
+  TQuickJSEventManager.OnEventError :=
+    procedure(AText: string)
+    begin
+      Reported := AText;
+    end;
+  try
+    var Started := TThread.GetTickCount64;
+    FButton.Click;
+    Chk.IsTrue(TThread.GetTickCount64 - Started < 3000, 'stopped near the limit');
+    Chk.IsTrue(Reported <> '', 'the stop is reported to the host');
+  finally
+    TQuickJSEventManager.OnEventError := Saved;
+  end;
   Chk.AreEqual('2', FScript.Eval('1 + 1'), 'and the script goes on afterwards');
 end;
 

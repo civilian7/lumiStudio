@@ -23,7 +23,8 @@
 ///   name. A component that goes while the script lives is let go of: a script that still reaches for it gets an
 ///   error, not a crash.</para>
 ///   <para>Note: it runs on the main thread, as the form does. <see cref="TFormScript.TimeLimit"/> stops Run, Eval and
-///   Call, so a loop that does not end there does not hang the program; a function set on an event is not limited.</para>
+///   Call, and each call of a function the script set on an event, so a loop that does not end does not hang the
+///   program; an event fired inside Run, Eval or Call has what is left of that one's time.</para>
 /// </remarks>
 unit Vcl.Script;
 
@@ -122,7 +123,8 @@ uses
   System.UITypes,
   System.Lang,
   Vcl.Dialogs,
-  System.Script.QuickJS.Bridge;
+  System.Script.QuickJS.Bridge,
+  System.Script.QuickJS.Events;
 {$ENDREGION}
 
 resourcestring
@@ -146,8 +148,7 @@ const
     '    error: function () { host.log("error: " + line(arguments)); } };' +
     '})();';
 
-{ the runtime's interrupt check: past the deadline (0: none set, as while an event of the script's runs outside Run,
-  Eval and Call) the script stops with an exception }
+{ the runtime's interrupt check: past the deadline (0: none set, TimeLimit 0) the script stops with an exception }
 function DeadlineHandler(ACtx: PJSContext; AOpaque: Pointer): Integer; cdecl;
 begin
   var Deadline := PUInt64(AOpaque)^;
@@ -258,6 +259,21 @@ begin
     FRuntime := nil;
     raise EFormScriptError.Create(SRes(@SFormScriptContextFailed));
   end;
+
+  { an event's function runs when the control fires it, outside Run, Eval and Call: its own deadline, unless one runs }
+  var Script := Self;
+  TQuickJSEventManager.SetCallRunner(FContext,
+    procedure(const ACall: TProc)
+    begin
+      var Outer := Script.FDeadline;
+      if (Outer = 0) and (Script.FTimeLimit > 0) then
+        Script.FDeadline := TThread.GetTickCount64 + Script.FTimeLimit;
+      try
+        ACall();
+      finally
+        Script.FDeadline := Outer;
+      end;
+    end);
 
   Expose('host', FHost);
   if Owner <> nil then

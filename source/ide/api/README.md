@@ -555,13 +555,16 @@ Arguments: `name: type`, `?` when optional.
 | `project.compileAll` | Compile All Projects |  |  |
 | `project.defaultOptions` | Project Options for the new projects' defaults (the window's target); no menu item |  |  |
 | `project.dependencies` | Dependencies |  |  |
-| `project.deployment` | Deployment |  |  |
+| `project.deployment` | Deployment: lumi package - out\dist, signed when the project signs, and the Inno Setup installer |  |  |
 | `project.formatSources` | Format Project Sources |  |  |
 | `project.group.activate` | Activate |  |  |
 | `project.group.add` | Add Existing Project |  |  |
 | `project.group.open` | Open Project Group |  |  |
 | `project.info` | The project |  | folder: string?, name: string?, configuration: string?, configurations: array?, output: string?, lastBuildOk: boolean?, files: array?, group: string?, groupProjects: array? |
 | `project.information` | Information |  |  |
+| `project.installer.check` | Installer Script > Check: the script compiled without an installer, its errors in Messages |  |  |
+| `project.installer.custom` | Installer Script > Edit Additions: installer.custom.iss, added at the end of the generated script |  |  |
+| `project.installer.edit` | Installer Script > Eject and Edit: installer.iss made of the generated script once, then compiled as it is |  |  |
 | `project.languages.add` | Add |  |  |
 | `project.languages.remove` | Remove |  |  |
 | `project.languages.update` | Update Language Files |  |  |

@@ -632,7 +632,8 @@ uses
   Vcl.RichText,        { 조각 렌더 계약 — FBHtml 이 있으면 litehtml, 없으면 경량 span }
   Vcl.Style,
   Vcl.Themes,
-  System.Utils;
+  System.Utils,
+  System.ShellExecute;
 {$ENDREGION}
 
 /// <summary>창 없이 GDI 글자 높이를 잰다(화면 DC) — 창이 생긴 뒤 Canvas.TextHeight 와 같은 값.</summary>
@@ -1956,7 +1957,7 @@ begin
 
   if (FURL <> '') and SCIsSafeLinkTarget(FURL) then
   begin
-    System.Utils.SCShellExecute(FURL);
+    System.ShellExecute.SCShellExecute(FURL);
   end;
 end;
 
@@ -2171,7 +2172,7 @@ begin
       begin
         if LTarget <> '' then
         begin
-          System.Utils.SCShellExecute(LTarget);
+          System.ShellExecute.SCShellExecute(LTarget);
         end;
       end;
     hkExternalBrowser:
@@ -2185,11 +2186,11 @@ begin
           읽힐 수 있다. }
         if FBrowser <> '' then
         begin
-          System.Utils.SCShellExecute(FBrowser, '"' + LTarget.Replace('"', '%22') + '"');
+          System.ShellExecute.SCShellExecute(FBrowser, '"' + LTarget.Replace('"', '%22') + '"');
         end
         else
         begin
-          System.Utils.SCShellExecute(LTarget);
+          System.ShellExecute.SCShellExecute(LTarget);
         end;
       end;
     hkInternal:

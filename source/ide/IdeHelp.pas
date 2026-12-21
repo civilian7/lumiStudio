@@ -80,6 +80,10 @@ function HelpTopicFor(const AWord: string): THelpTopic;
   DocumentationAttribute); none in the table: a search for it on Microsoft Learn }
 function Win32HelpUrl(const AName: string): string;
 
+{ a package's file name, its version and what it is, from its version resource (tools\pkginfo\gen_pkginfo.py) in
+  the IDE's language (else the first it has); empty when it has none }
+function PackageInfo(const AFileName: string): TLoadedPackage;
+
 implementation
 
 {$REGION 'uses'}
@@ -105,8 +109,6 @@ begin
   ShellForm := AShell;
 end;
 
-{ a package's file name, its version and what it is, from its version resource (tools\pkginfo\gen_pkginfo.py) in
-  the IDE's language (else the first it has); empty when it has none }
 function PackageInfo(const AFileName: string): TLoadedPackage;
 begin
   Result.Name := ExtractFileName(AFileName);

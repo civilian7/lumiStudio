@@ -385,6 +385,10 @@ procedure RegisterPopupOpenQuery(AQuery: Vcl.Base.Forms.TPopupOpenQuery);
 implementation
 
 uses
+  Win32.UI.WindowsAndMessaging,
+  { the tooltip window (themed, simple HTML) registers itself as HintWindowClass: a unit of a package starts only
+    when something uses it }
+  Vcl.HintWindow,
   { SC's theme follows the platform's style sheets (linked with every SC form program) }
   Vcl.Themes;
 
@@ -1324,13 +1328,17 @@ begin
   AppMainFormOnTaskBar := AValue;
 end;
 
-{ the deepest control at a screen point on the active form, or nil }
+{ the deepest control at a screen point on the active form, or nil; nil too where another window covers the form
+  there (an open menu, a popup, a dialog): what is under that window is not under the pointer }
 function ControlAtScreen(const APoint: TPoint; out ALocal: TPoint): Vcl.Base.Controls.TControl; overload;
 begin
   Result := nil;
   ALocal := Point(0, 0);
   var Form := Screen.ActiveForm;
-  if not Assigned(Form) then
+  if not Assigned(Form) or not Form.HandleAllocated then
+    Exit;
+  var Under := WindowFromPoint(APoint);
+  if (Under = 0) or (GetAncestor(Under, GA_ROOT) <> GetAncestor(Form.Handle, GA_ROOT)) then
     Exit;
   var Local := Form.ScreenToClient(APoint);
   var Control: Vcl.Base.Controls.TControl := Form;

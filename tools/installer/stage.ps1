@@ -4,11 +4,13 @@
 #   lib\win64   compiled platform units (applications are built against these, never the sources)
 #   redist\win64 the run-time and design-time packages
 #   toolchain\  the compiler (MoonCompiler's toolchain) with the units it links
+#   tools\innosetup  the Inno Setup compiler lumi package makes installers with (innosetup.lock's files)
 #   samples\    the samples of the workspace folder beside this repository (..\samples), without their build output
 #   help\       the documents Help > Contents lists
 #   docs\       licenses; the README files and LICENSE sit at the top
 #
 #   .\tools\installer\stage.ps1 [-Out <folder>] [-Toolchain <MoonCompiler toolchain dir>] [-UpdateLock]
+#     [-InnoSetup <Inno Setup 6 folder>] [-UpdateInnoLock]
 #
 # The compiler is the one toolchain.lock names (repository, branch, commit): the MoonCompiler checkout beside the platform's
 # must be at that commit with nothing uncommitted, or nothing is staged. -UpdateLock writes the checkout's commit into
@@ -16,7 +18,9 @@
 param(
   [string]$Out,
   [string]$Toolchain,
-  [switch]$UpdateLock
+  [switch]$UpdateLock,
+  [string]$InnoSetup,
+  [switch]$UpdateInnoLock
 )
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path (Split-Path $PSScriptRoot)
@@ -93,6 +97,37 @@ $Archive = Join-Path $Out '_git.tar'
 if ($LASTEXITCODE -ne 0) { throw 'git archive failed' }
 & "$env:SystemRoot\System32\tar.exe" -xf $Archive -C $Out
 Remove-Item $Archive
+
+# Inno Setup's compiler, for lumi package (docs\design\project-lifecycle.md 10): the files innosetup.lock names, from the
+# build PC's Inno Setup, each as the lock's hash says (another version stops the staging; -UpdateInnoLock takes this
+# PC's). Its license lets it travel with its notice (license.txt goes with it).
+if (-not $InnoSetup) {
+  $InnoSetup = @("$env:LOCALAPPDATA\Programs\Inno Setup 6", "${env:ProgramFiles(x86)}\Inno Setup 6", "$env:ProgramFiles\Inno Setup 6") |
+    Where-Object { Test-Path (Join-Path $_ 'ISCC.exe') } | Select-Object -First 1
+}
+if (-not $InnoSetup) { throw 'Inno Setup 6 not found: install it, or pass -InnoSetup' }
+$InnoLock = Join-Path $PSScriptRoot 'innosetup.lock'
+$InnoLines = Get-Content $InnoLock
+if ($UpdateInnoLock) {
+  $Version = (Get-Item (Join-Path $InnoSetup 'ISCC.exe')).VersionInfo.ProductVersion
+  $InnoLines = $InnoLines | ForEach-Object {
+    if ($_ -match '^version=') { "version=$Version" }
+    elseif ($_ -match '^([^#=][^=]*)=([0-9a-f]{64})$') { "$($Matches[1])=$((Get-FileHash (Join-Path $InnoSetup $Matches[1]) -Algorithm SHA256).Hash.ToLower())" }
+    else { $_ }
+  }
+  $InnoLines | Set-Content $InnoLock -Encoding ASCII
+}
+foreach ($Line in $InnoLines) {
+  if ($Line -notmatch '^([^#=][^=]*)=([0-9a-f]{64})$') { continue }
+  $From = Join-Path $InnoSetup $Matches[1]
+  if (-not (Test-Path $From)) { throw "Inno Setup has no $($Matches[1]) (innosetup.lock): another version? -UpdateInnoLock" }
+  if ((Get-FileHash $From -Algorithm SHA256).Hash.ToLower() -ne $Matches[2]) {
+    throw "Inno Setup's $($Matches[1]) is not innosetup.lock's: another version? -UpdateInnoLock"
+  }
+  $To = Join-Path $Out "tools\innosetup\$($Matches[1])"
+  New-Item -ItemType Directory (Split-Path $To) -Force | Out-Null
+  Copy-Item $From $To
+}
 
 # the samples a user opens first: they live beside the repository, so the working copy goes out, without build output
 $Samples = Join-Path (Split-Path $Root -Parent) 'samples'

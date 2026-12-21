@@ -1,0 +1,15 @@
+program FontComboTest;
+
+{ TFontComboBox and TFontSizeComboBox: the installed fonts, picked; the sizes, typed. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  FontComboTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.

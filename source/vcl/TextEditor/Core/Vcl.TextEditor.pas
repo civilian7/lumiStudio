@@ -2262,7 +2262,7 @@ uses
   Winapi.Imm, Winapi.ShellAPI, Vcl.Ime, System.Character, System.Generics.Defaults, System.RegularExpressions, System.Types, Vcl.Clipbrd,
   Vcl.ImgList, Vcl.Menus, Vcl.ToolWin, Vcl.Bar, Vcl.TextEditor.Encoding, Vcl.TextEditor.Export.HTML, Vcl.TextEditor.Highlighter.Rules, Vcl.TextEditor.Language,
   Vcl.TextEditor.LeftMargin.Border, Vcl.TextEditor.LeftMargin.LineNumbers, Vcl.TextEditor.Search.Map, Vcl.TextEditor.Search.Normal,
-  Vcl.TextEditor.Search.RegularExpressions, Vcl.TextEditor.Search.WildCard, Vcl.TextEditor.Undo.Item, System.Utils,
+  Vcl.TextEditor.Search.RegularExpressions, Vcl.TextEditor.Search.WildCard, Vcl.TextEditor.Undo.Item, System.Utils, System.ShellExecute,
   Vcl.Themes,         { [SC] 분할 상자 색 — 클래스의 Theme 프로퍼티와 이름이 같아 Vcl.Themes.Theme 로 부른다 }
   Vcl.PrintPreview   { TPrintPreviewForm — 미리보기·인쇄·PDF 내보내기를 다 갖고 있다 }
 {$IFDEF ALPHASKINS}
@@ -11249,7 +11249,7 @@ end;
 procedure TCustomTextEditor.OpenLink(const AURI: string);
 begin
   // 동사를 빈 문자열로 — 대상의 기본 동사를 쓴다(예전 nil 인자와 같다).
-  System.Utils.SCShellExecute(AURI, '', '', '');
+  System.ShellExecute.SCShellExecute(AURI, '', '', '');
 end;
 
 procedure TCustomTextEditor.ValidateMultiCarets;

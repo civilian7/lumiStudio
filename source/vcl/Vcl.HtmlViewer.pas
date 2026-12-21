@@ -288,6 +288,7 @@ uses
   System.Lang,
   Vcl.Style,
   System.Utils,
+  System.ShellExecute,
   Vcl.ControlEvents;
 {$ENDREGION}
 
@@ -397,7 +398,7 @@ begin
   // 주의: 기본 프로그램에 맡긴다 — 어느 브라우저를 쓸지는 컴포넌트가 정할 일이 아니다.
   //   실패해도 <b>조용히 넘어간다</b>: 링크 하나가 안 열리는 것과 문서를 읽던 흐름이
   //   오류 상자로 끊기는 것 중 뒤가 더 나쁘다.
-  System.Utils.SCShellExecute(AHref);
+  System.ShellExecute.SCShellExecute(AHref);
 end;
 
 procedure THtmlViewer.MouseDown(AButton: TMouseButton; AShift: TShiftState;

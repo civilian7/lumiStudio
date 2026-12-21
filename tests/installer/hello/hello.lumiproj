@@ -1,0 +1,6 @@
+{
+  "main": "Hello.fpr",
+  "title": "Lumi Hello",
+  "versionInfo": { "version": "1.2.3", "strings": { "CompanyName": "Lumi Tests" } },
+  "package": { "files": ["readme.txt"], "desktopIcon": true }
+}

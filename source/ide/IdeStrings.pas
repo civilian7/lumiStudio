@@ -111,8 +111,17 @@ resourcestring
   SFilesPin = '폴더 고정(&P)...';
   SFilesUnpin = '고정 풀기(&U)';
   SFilesFollow = '편집기 따라가기(&W)';
-  SPackagesShowInFolder = '폴더에서 보기(&S)';
   SPackagesInUse = '디자인 중인 폼이 쓰고 있어 내리지 못했습니다: %s';
+  SPackagesNextStart = '다음에 IDE 를 시작할 때부터 싣지 않습니다: %s';
+  SPackagesDesign = '디자인 패키지(&D)';
+  SPackagesAdd = '추가(&A)...';
+  SPackagesRemove = '제거(&R)';
+  SPackagesEdit = '편집(&E)';
+  SPackagesComponents = '컴포넌트(&C)';
+  SPackagesComponentsOf = '%s 컴포넌트';
+  SPackagesNoSource = '패키지 소스(.fpk)를 찾지 못했습니다: %s';
+  SLogPackageInstaller = '설치 파일: %s';
+  SLogPackageSigned = '서명한 파일: %d개';
   SPromptFileName = '이름';
   SDeclarationNotFound = '선언을 찾지 못했습니다';
   SParameterHint = '매개변수 힌트';
@@ -940,7 +949,7 @@ begin
 end;
 
 const
-  IdeStringItems: array[0..904] of TResStringItem = (
+  IdeStringItems: array[0..913] of TResStringItem = (
     (Res: @SShellCaption; Name: 'SShellCaption'),
     (Res: @SModuleFindNone; Name: 'SModuleFindNone'),
     (Res: @SArrangeComponents; Name: 'SArrangeComponents'),
@@ -1038,8 +1047,17 @@ const
     (Res: @SFilesPin; Name: 'SFilesPin'),
     (Res: @SFilesUnpin; Name: 'SFilesUnpin'),
     (Res: @SFilesFollow; Name: 'SFilesFollow'),
-    (Res: @SPackagesShowInFolder; Name: 'SPackagesShowInFolder'),
     (Res: @SPackagesInUse; Name: 'SPackagesInUse'),
+    (Res: @SPackagesNextStart; Name: 'SPackagesNextStart'),
+    (Res: @SPackagesDesign; Name: 'SPackagesDesign'),
+    (Res: @SPackagesAdd; Name: 'SPackagesAdd'),
+    (Res: @SPackagesRemove; Name: 'SPackagesRemove'),
+    (Res: @SPackagesEdit; Name: 'SPackagesEdit'),
+    (Res: @SPackagesComponents; Name: 'SPackagesComponents'),
+    (Res: @SPackagesComponentsOf; Name: 'SPackagesComponentsOf'),
+    (Res: @SPackagesNoSource; Name: 'SPackagesNoSource'),
+    (Res: @SLogPackageInstaller; Name: 'SLogPackageInstaller'),
+    (Res: @SLogPackageSigned; Name: 'SLogPackageSigned'),
     (Res: @SPromptFileName; Name: 'SPromptFileName'),
     (Res: @SDeclarationNotFound; Name: 'SDeclarationNotFound'),
     (Res: @SParameterHint; Name: 'SParameterHint'),

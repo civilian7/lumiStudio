@@ -98,8 +98,11 @@ type
     ///   "지우기"가 의미 있는 동작이 아닙니다 — 기본을 끕니다.
     /// </summary>
     property ShowClearButton default False;
-    /// <summary>입력 방식. 기본 <c>cbsDropDown</c> — 목록에 없는 글꼴 이름도 칠 수 있다.</summary>
-    property Style default cbsDropDown;
+    /// <summary>입력 방식. 기본 <c>cbsDropDownList</c> — 이 컴퓨터에 깔린 글꼴 중에서 고른다(글자를 누르면 그
+    /// 글자로 시작하는 글꼴로 건너뛴다). 깔리지 않은 글꼴 이름도 받으려면 <c>cbsDropDown</c>.</summary>
+    /// <remarks>주의: 고르기 전용이어도 프로그램이 넣는 이름(<c>SelectedFont</c>·<c>LoadFrom</c>)은 목록에 없어도 그대로
+    /// 보인다 — 다른 컴퓨터에서 저장한 설정의 글꼴이 사라지지 않는다.</remarks>
+    property Style default cbsDropDownList;
 
     /// <summary>사용자가 글꼴을 확정(드롭다운 선택 또는 입력 후 포커스 이동)했을 때 발생합니다.</summary>
     property OnFontChange: TFontNameEvent read FOnFontChange write FOnFontChange;
@@ -176,9 +179,9 @@ constructor TFontComboBox.Create(AOwner: TComponent);
 begin
   inherited;
 
-  AutoFilter := True;   // 타이핑 시 필터(화살표 오픈은 전체표시 — TComboBox.FFilterOnShow)
-  { 주의: 합쳐진 콤보의 기본은 <b>고르기 전용</b>이다 — 여기는 직접 입력을 받아야 하므로 명시한다. }
-  Style := cbsDropDown;
+  AutoFilter := True;   // cbsDropDown 으로 바꿨을 때 타이핑 시 필터(화살표 오픈은 전체표시 — TComboBox.FFilterOnShow)
+  { 글꼴 이름은 깔린 것 중에서 고른다: 콤보의 기본(고르기 전용) 그대로 }
+  Style := cbsDropDownList;
   ShowClearButton := False;   // published default 와 일치
   RefreshFonts;
   FLastNotifiedFont := SelectedFont;
@@ -305,6 +308,8 @@ procedure TFontComboBox.SetSelectedFont(const AValue: string);
 begin
   Text := AValue;
   FLastNotifiedFont := AValue;   // 프로그램적 설정은 이벤트 미발생 + 기준값 갱신
+  { 이벤트는 없어도 짝지은 크기 목록은 따라간다(도구 막대가 커서 자리의 글꼴을 넣을 때) }
+  SyncSizeComboPreview;
 end;
 
 procedure TFontSizeComboBox.SetPreviewFontName(const AValue: string);
