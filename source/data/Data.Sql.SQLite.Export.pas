@@ -44,7 +44,7 @@ uses
   System.Lang,
   System.IOUtils,
   Winapi.Windows,
-  System.Global,
+  System.AppInfo,
   System.Log,
   System.Utils;
 {$ENDREGION}
@@ -416,7 +416,7 @@ begin
     LWriter := TStreamWriter.Create(LTempFile, False);
     try
       // 머리말은 주석일 뿐이라 읽는 쪽이 없다 — 한 앱 이름(DataChat) 대신 만든 앱의 이름을 적는다.
-      LWriter.WriteLine('-- ' + TGlobal.Path.AppName + ' SQL Dump');
+      LWriter.WriteLine('-- ' + TAppInfo.Title + ' SQL Dump');
       LWriter.WriteLine('-- Generated: ' + FormatDateTime('yyyy-mm-dd hh:nn:ss', Now));
       LWriter.WriteLine('PRAGMA foreign_keys=OFF;');
       LWriter.WriteLine('BEGIN TRANSACTION;');

@@ -164,7 +164,7 @@ implementation
 uses
   System.Hash,
   System.DateUtils,
-  System.Global,
+  System.AppInfo,
   System.Log,
   Data.Sql.SQLite.Query,
   Data.Sql.QueryResult,
@@ -195,7 +195,7 @@ var
   LPath: string;
 begin
   inherited;
-  LDir := TGlobal.GetFullPath('userdata', 'db');
+  LDir := TPath.Combine(TAppInfo.Paths.Data, 'db');
   ForceDirectories(LDir);
   LPath := TPath.Combine(LDir, 'excel-links.db');
 

@@ -157,7 +157,7 @@ uses
   System.IOUtils,
   System.StrUtils,
   System.Generics.Defaults,
-  System.Global,
+  System.AppInfo,
   System.Log,
   System.Utils;
 {$ENDREGION}
@@ -341,7 +341,7 @@ begin
   LList := TList<TDbTemplate>.Create;
   try
     { 1) 시스템 카탈로그 (data/db-templates.json) }
-    LPath := TGlobal.GetFullPath('data', 'db-templates.json');
+    LPath := TPath.Combine(TAppInfo.Paths.Resources, 'db-templates.json');
     if TFile.Exists(LPath) then
     begin
       try
@@ -431,7 +431,7 @@ end;
 
 function TDbCatalog.UserDir: string;
 begin
-  Result := TGlobal.GetFullPath('userdata', 'db-templates');
+  Result := TPath.Combine(TAppInfo.Paths.Data, 'db-templates');
 end;
 
 function TDbCatalog.SaveUserTemplate(const ATemplate: TDbTemplate): Boolean;

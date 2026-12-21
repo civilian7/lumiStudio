@@ -1015,6 +1015,13 @@ begin
   end;
 end;
 
+{ a command's user shortcut in the application's settings: keybindings.<name>, the name's dots as '/' (a dot is a
+  group there: 'view' and 'view.zoom' would collide) }
+function KeybindingName(const ACommand: string): string;
+begin
+  Result := 'keybindings.' + ACommand.Replace('.', '/');
+end;
+
 function TCommandManager.SetUserShortcut(const AName, AShortcut: string): Boolean;
 begin
   Result := False;
@@ -1025,13 +1032,12 @@ begin
     Exit;
   end;
 
-  var LSettings := System.Settings.TSettings.Instance;
+  var LSettings := TAppConfig.Default;
 
   if AShortcut = '' then
   begin
     { 재정의 해제 — 빈 값을 적어 두면 ApplyKeymap 의 custom 경로가 건너뛴다. }
-    LSettings.SetStr('keybindings', AName, '');
-    LSettings.Save;
+    LSettings.WriteString(KeybindingName(AName), '');
 
     { 기본 키맵의 값으로 되돌린다.
       주의: 키맵에 없는 명령은 등록할 때 받은 키로 돌아간다 — 키맵 없이 Add('file.save', 'Ctrl+S') 로 쓰는 앱에서
@@ -1047,8 +1053,7 @@ begin
   end
   else
   begin
-    LSettings.SetStr('keybindings', AName, AShortcut);
-    LSettings.Save;
+    LSettings.WriteString(KeybindingName(AName), AShortcut);
 
     LCmd.Shortcut := AShortcut;
   end;
@@ -1062,14 +1067,7 @@ end;
 
 procedure TCommandManager.ResetUserShortcuts(const AKeymapName: string);
 begin
-  var LSettings := System.Settings.TSettings.Instance;
-
-  for var LPair in FItems do
-  begin
-    LSettings.SetStr('keybindings', LPair.Key, '');
-  end;
-
-  LSettings.Save;
+  TAppConfig.Default.Delete('keybindings');
 
   var LName := AKeymapName;
   if LName = '' then
@@ -1082,7 +1080,7 @@ end;
 
 function TCommandManager.IsUserShortcut(const AName: string): Boolean;
 begin
-  Result := System.Settings.TSettings.Instance.GetStr('keybindings', AName, '') <> '';
+  Result := TAppConfig.Default.ReadString(KeybindingName(AName), '') <> '';
 end;
 
 function TCommandManager.RegisterSecondary(const AName: string): Integer;
@@ -1204,7 +1202,7 @@ begin
     { keybindings 섹션에서 사용자 정의 덮어쓰기 }
     for var LPair in FItems do
     begin
-      var LCustom := System.Settings.TSettings.Instance.GetStr('keybindings', LPair.Key, '');
+      var LCustom := TAppConfig.Default.ReadString(KeybindingName(LPair.Key), '');
       if LCustom <> '' then
         ApplyEntry(LPair.Key, LCustom);
     end;

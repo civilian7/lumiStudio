@@ -394,7 +394,7 @@ type
     procedure ReleaseHold(const AKey: string);
     /// <summary>싱글톤이 있으면 그것, 없으면 nil(만들지 않는다 — 종료 중 점유 토큰이 쓴다).</summary>
     class function InstanceIfAny: TFormManager; static;
-    /// <summary>패키지 파일을 찾을 디렉터리. 기본은 System.Global Path['module'] → 없으면 실행 경로.</summary>
+    /// <summary>패키지 파일을 찾을 디렉터리. 기본은 실행 파일의 폴더(TAppInfo.Paths.ExeDir).</summary>
     property ModulePath: string read FModulePath write FModulePath;
     /// <summary>패키지 파일의 확장자. 기본 <c>.fpl</c>. 점이 없으면 붙인다. <see cref="ModulePath"/> 규칙으로 파일을 찾을 때만 쓴다.</summary>
     property PackageExtension: string read FPackageExtension write SetPackageExtension;
@@ -428,7 +428,7 @@ uses
   System.Generics.Defaults,
   System.Math,
   Vcl.ExtCtrls,
-  System.Global,
+  System.AppInfo,
   System.Lang,
   Vcl.ModuleResidents;
 {$ENDREGION}
@@ -625,9 +625,7 @@ begin
   FKeepAlive := 0;   // 기본 0: 유휴·미고정 패키지 전부 언로드(하위 호환)
   FIdleUnloadMs := 0;
 
-  FModulePath := TGlobal.Path['module'];
-  if FModulePath = '' then
-    FModulePath := TGlobal.ApplicationPath;
+  FModulePath := TAppInfo.Paths.ExeDir;
 end;
 
 destructor TFormManager.Destroy;

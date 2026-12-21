@@ -1,1 +1,1 @@
-{ "main": "AppTest.pas" }
+{ "main": "AppTest.pas", "title": "AppTest 제목" }

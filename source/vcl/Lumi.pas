@@ -5,7 +5,7 @@ unit Lumi;
   settings, the command line and data windows. The units stay reachable by
   their own names (Vcl.Base.Forms.TForm) and can be used one by one as well.
 
-  Internal units (Vcl.Automation, Vcl.Rtti, the Windows API) are not passed on:
+  Internal units (Vcl.Automation, System.TypInfoExt, the Windows API) are not passed on:
   name them when you need them. }
 
 interface
@@ -29,7 +29,7 @@ uses export
   Vcl.ComboBox,
   Vcl.Grid,
   Vcl.FormFile,
-  Vcl.Settings,
+  System.Settings,
   Vcl.CommandLine,
   Vcl.DataWindow;
 

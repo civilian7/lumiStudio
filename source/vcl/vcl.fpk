@@ -60,8 +60,6 @@ contains
   Vcl.PixelBuffer,
   Vcl.PropertyTypes,
   Vcl.RichText,
-  Vcl.Rtti,
-  Vcl.Settings,
   Vcl.Style,
   Vcl.StyleDefaults,
   Vcl.Styles,

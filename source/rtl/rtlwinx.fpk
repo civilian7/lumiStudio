@@ -34,6 +34,9 @@ contains
   System.CrashReport,
   System.ExceptionReport,
   System.ExceptionReport.Enable,
-  System.Crypt;
+  System.Crypt,
+  { the application's settings and values (Application.Config, LoadSettings), on the Credential Manager and
+    an atomic file replace }
+  System.Settings;
 
 end.

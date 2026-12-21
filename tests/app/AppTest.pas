@@ -12,7 +12,7 @@ program AppTest;
 
 uses
   SysUtils, Classes, Types, TypInfo, Win32.UI.WindowsAndMessaging,
-  Vcl.Settings, Vcl.CommandLine, Vcl.Base.Forms,
+  System.AppInfo, System.Settings, Vcl.CommandLine, Vcl.Base.Forms,
   { after Vcl.Base.Forms: its finalization comes first }
   ExitOrderProbe;
 
@@ -139,6 +139,34 @@ begin
   Put('root', Paths.Root);
   Put('appid', Application.AppUserModelID);
   Put('elevated', Text(Application.IsElevated));
+end;
+
+{ System.AppInfo is what Application shows: the same identity and folders for code below the screen }
+procedure TestAppInfo;
+begin
+  Put('same', Text((TAppInfo.Paths = Application.Paths) and (TAppInfo.Title = Application.Title)
+    and (TAppInfo.Company = Application.Company)));
+  Put('resources', TAppInfo.Paths.Resources);
+  Put('portable', Text(TAppInfo.Paths.Portable));
+  Put('config', TAppInfo.Paths.Config);
+  { the title the build put in (app.lumiproj "title"), through SysUtils.LoadStr }
+  Put('resource-title', LoadStr(TAppInfo.TitleResource));
+  { a new name: the folders follow it }
+  TAppInfo.Title := 'Renamed';
+  Put('renamed', TAppInfo.Paths.Config);
+  { once settings live in those folders, Application refuses a new name (only in a test folder: the user's
+    own AppData is never written) }
+  if TAppInfo.Paths.Root <> '' then
+  begin
+    Application.Config.WriteString('Probe', 'x');
+    try
+      Application.Title := 'Again';
+      Put('refused', 'False');
+    except
+      on EInvalidOperation do
+        Put('refused', 'True');
+    end;
+  end;
 end;
 
 { Application.Config: values by name without a class; 'write' stores, 'read' (another run) finds them }
@@ -378,6 +406,8 @@ begin
     end
     else if Command = 'paths' then
       TestPaths
+    else if Command = 'appinfo' then
+      TestAppInfo
     else if Command.StartsWith('config-object') then
       TestConfigObject(Command)
     else if Command.StartsWith('config-') then

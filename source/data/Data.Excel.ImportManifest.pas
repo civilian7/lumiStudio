@@ -101,7 +101,7 @@ uses
   System.Hash.IO,
   System.IOUtils,
   System.DateUtils,
-  System.Global;
+  System.AppInfo;
 {$ENDREGION}
 
 {$REGION 'TExcelImportManifest'}
@@ -120,7 +120,7 @@ begin
   inherited;
 
   FEntries := TList<TManifestEntry>.Create;
-  FFilePath := TGlobal.GetFullPath('config', 'excel_imports.json');
+  FFilePath := TPath.Combine(TAppInfo.Paths.Config, 'excel_imports.json');
   FLoaded := False;
 end;
 

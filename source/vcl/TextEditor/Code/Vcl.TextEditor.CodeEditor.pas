@@ -767,7 +767,7 @@ type
     /// </remarks>
     /// <remarks>
     ///   주의: <b>고정폭인지 <u>여기서</u> 검사한다.</b> 파생 셋이 각자
-    ///   <c>TSettings 'editor.fontFamily'</c> 를 읽고 <c>Cascadia Code</c>→<c>Consolas</c>
+    ///   <c>TAppConfig.Default 'editor.fontFamily'</c> 를 읽고 <c>Cascadia Code</c>→<c>Consolas</c>
     ///   폴백을 적고 있었는데, 셋 다 「깔려 있나」만 보고 <b>고정폭인지는 보지 않았다</b> —
     ///   설정에 <c>Segoe UI</c> 가 적히면 그대로 물렸고, 그러면 긴 줄의 40~50%가 가로
     ///   스크롤로도 닿지 않는다(실측 2026-09-15 · <see cref="FixedPitchFont"/>).
@@ -1148,7 +1148,7 @@ uses
   System.Math,      { Max · Min — 마지막 편집 자리를 문서 범위 안으로 가둔다 }
   Vcl.WinForms,        { Screen.Fonts — 글꼴이 깔려 있나 }
   Vcl.Color,          { SCBlendColor — 변경 표시 띠 색을 누그러뜨린다 }
-  System.Global,         { TGlobal.GetFullPath — data\editor\… }
+  System.AppInfo,        { TAppInfo.Paths.Resources — data\editor\… }
   System.Json,
   System.JsonHelpers,
   System.Lang,
@@ -2591,7 +2591,7 @@ begin
 
   if LSize <= 0 then
   begin
-    var LPx := TSettings.Instance.GetInt('editor', 'fontSize', 14);
+    var LPx := TAppConfig.Default.ReadInteger('editor.fontSize', 14);
 
     if (LPx < 6) or (LPx > 48) then
     begin
@@ -2601,7 +2601,7 @@ begin
     LSize := Max(6, (LPx * 3) div 4);   { px -> pt }
   end;
 
-  var LWanted := TSettings.Instance.GetStr('editor', 'fontFamily', '');
+  var LWanted := TAppConfig.Default.ReadString('editor.fontFamily', '');
 
   if (LWanted = '') or (Screen.Fonts.IndexOf(LWanted) < 0) then
   begin
@@ -2637,7 +2637,7 @@ begin
     Exit;
   end;
 
-  var LPath := TPath.Combine(TGlobal.GetFullPath('data', 'editor', 'highlighters'),
+  var LPath := TPath.Combine(TPath.Combine(TAppInfo.Paths.Resources, 'editor', 'highlighters'),
     AName + '.json');
 
   if not TFile.Exists(LPath) then
@@ -2664,7 +2664,7 @@ begin
       LColor := 'dark.json';
     end;
 
-    var LColorPath := TPath.Combine(TGlobal.GetFullPath('data', 'editor', 'colors'), LColor);
+    var LColorPath := TPath.Combine(TPath.Combine(TAppInfo.Paths.Resources, 'editor', 'colors'), LColor);
 
     if TFile.Exists(LColorPath) then
     begin

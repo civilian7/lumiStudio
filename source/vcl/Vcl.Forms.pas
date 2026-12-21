@@ -892,11 +892,11 @@ uses
   System.TypInfo,   { GetTypeData(TypeInfo(T)) — AddControl<T> 가 T 의 클래스를 얻는다 }
   Vcl.Bar.Popup,
   System.CommonStrings,
-  System.Global,
   System.Json,
   System.Log,
   Vcl.PopupControl,
   System.Settings,
+  System.AppInfo,
   Vcl.ThemeSelector,
   System.Utils;
 {$ENDREGION}
@@ -1480,44 +1480,16 @@ procedure TCustomForm.LoadWindowPosition;
   end;
 
 var
-  LSet: TSettings;
-  LKeyPrefix: string;
+  LState: TWindowState;
   LL, LT, LW, LH: Integer;
-  LHasSaved: Boolean;
 begin
   if FPositionKey = '' then
   begin
     Exit;
   end;
 
-  { 주의: 설정은 <b>스스로 읽히지 않는다</b>. TSettings.Instance 는 지연 로드가 없어,
-    아무도 InitSettings 를 부르지 않으면 FLoaded 가 False 로 남고 Save 가 조용히
-    거절된다(저장소 전체에서 부르는 곳이 한 군데도 없었다). 여기서 보장한다 —
-    이미 읽혔으면 아무 일도 하지 않는다. }
-  TSettings.InitSettings;
-
-  LSet := TSettings.Instance;
-  { 섹션을 'windows.<key>' 로 사용 — System.Yaml 저장 시 키에 '.' 포함되면 스킵되므로
-    서브섹션으로 분리. 구 형식(section='windows', key='<key>.left') 자동 마이그레이션. }
-  LKeyPrefix := 'windows.' + FPositionKey;
-  LW := LSet.GetInt(LKeyPrefix, 'width', 0);
-  if LW = 0 then
-  begin
-    { legacy 마이그레이션 }
-    LW := LSet.GetInt('windows', FPositionKey + '.width', 0);
-    if LW > 0 then
-    begin
-      LSet.SetInt(LKeyPrefix, 'width',  LW);
-      LSet.SetInt(LKeyPrefix, 'left',   LSet.GetInt('windows', FPositionKey + '.left', 100));
-      LSet.SetInt(LKeyPrefix, 'top',    LSet.GetInt('windows', FPositionKey + '.top', 100));
-      LSet.SetInt(LKeyPrefix, 'height', LSet.GetInt('windows', FPositionKey + '.height', 800));
-      LSet.SetBool(LKeyPrefix, 'maximized',
-        LSet.GetBool('windows', FPositionKey + '.maximized', False));
-    end;
-  end;
-  LHasSaved := LW > 0;
-
-  if not LHasSaved then
+  { 창 자리는 설정 파일이 아니라 창 상태(TAppInfo.Paths.Data\state.json, TForm.RememberState 와 같은 곳)에 둔다. }
+  if not ReadWindowState(TAppInfo.Paths, FPositionKey, LState) then
   begin
     LW := 1200; LH := 800; LL := 100; LT := 100;
     ClampToMonitor(LL, LT, LW, LH);
@@ -1526,9 +1498,10 @@ begin
     Exit;
   end;
 
-  LL := LSet.GetInt(LKeyPrefix, 'left', 100);
-  LT := LSet.GetInt(LKeyPrefix, 'top', 100);
-  LH := LSet.GetInt(LKeyPrefix, 'height', 800);
+  LL := LState.Left;
+  LT := LState.Top;
+  LW := LState.Width;
+  LH := LState.Height;
   if LW < 200 then
   begin
     LW := 200;
@@ -1542,14 +1515,12 @@ begin
   ClampToMonitor(LL, LT, LW, LH);
   Position := poDesigned;
   Left := LL; Top := LT; Width := LW; Height := LH;
-  if LSet.GetBool(LKeyPrefix, 'maximized', False) then
+  if LState.Maximized then
     WindowState := wsMaximized;
 end;
 
 procedure TCustomForm.SaveWindowPosition;
 var
-  LSet: TSettings;
-  LKeyPrefix: string;
   LPlacement: TWindowPlacement;
   LNormalLeft, LNormalTop, LNormalWidth, LNormalHeight: Integer;
 begin
@@ -1592,22 +1563,14 @@ begin
     end;
   end;
 
-  { 주의: 먼저 읽어 둔다 — 안 읽은 채로 쓰면 Save 가 거절하고(FLoaded 가 False),
-    거절하지 않는다 해도 파일의 <b>다른 섹션이 통째로 날아간다</b>. }
-  TSettings.InitSettings;
-
-  LSet := TSettings.Instance;
-  LKeyPrefix := 'windows.' + FPositionKey;  { 서브섹션 사용 — '.' 이 있는 키는 저장 시 스킵됨 }
-  LSet.SetInt(LKeyPrefix, 'left', LNormalLeft);
-  LSet.SetInt(LKeyPrefix, 'top', LNormalTop);
-  LSet.SetInt(LKeyPrefix, 'width', LNormalWidth);
-  LSet.SetInt(LKeyPrefix, 'height', LNormalHeight);
-  LSet.SetBool(LKeyPrefix, 'maximized', WindowState = wsMaximized);
-
-  { 주의: SetInt 은 <b>더럽다고 표시만</b> 한다. FlushIfDirty 를 부르는 종료 경로가
-    저장소에 하나도 없어, 지금까지 창 위치는 <b>한 번도 파일에 닿은 적이 없다</b> —
-    코드는 다 있고 로그도 안 남아 되는 줄로 보였다. 창이 닫히는 지금 바로 쓴다. }
-  LSet.FlushIfDirty;
+  var LState := Default(TWindowState);
+  LState.Left := LNormalLeft;
+  LState.Top := LNormalTop;
+  LState.Width := LNormalWidth;
+  LState.Height := LNormalHeight;
+  LState.Dpi := CurrentPPI;
+  LState.Maximized := WindowState = wsMaximized;
+  WriteWindowState(TAppInfo.Paths, FPositionKey, LState);
 end;
 
 procedure TCustomForm.InitializeNewForm;
@@ -2633,7 +2596,7 @@ begin
     SetTheme(ttDark);
   ODS('[Theme] After SetTheme: IsDark=%s', [BoolToStr(IsDarkTheme, True)]);
 
-  TSettings.Instance.SetStr('app', 'theme', System.StrUtils.IfThen(IsDarkTheme, 'dark', 'light'));
+  TAppConfig.Default.WriteString('app.theme', System.StrUtils.IfThen(IsDarkTheme, 'dark', 'light'));
 end;
 
 procedure TCustomForm.HostButtonClick(Sender: TObject; AItem: TCaptionButtonItem);

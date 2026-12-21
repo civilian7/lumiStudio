@@ -30,7 +30,7 @@ uses
   System.Math,
   System.Generics.Collections,
   Winapi.Windows,
-  System.CrashHooks;   // GCrashLogDirProc·GCrashAutoModeProc — 로그 경로·헤드리스 판정 콜백
+  System.AppInfo;      // TAppInfo.Paths.Logs — 리포트를 적는 곳
 {$ENDREGION}
 
 type
@@ -656,7 +656,7 @@ begin
   lstrcpynW(@LInfo.wzApplicationName[0], PWideChar(LAppName), 128);
   lstrcpynW(@LInfo.wzApplicationPath[0], PWideChar(LAppPath), MAX_PATH);
   { 주의: 이름은 <b>실행파일 이름</b>에서 딴다 — 고정 이름을 쓰면 어느 앱이 죽어도 같은 앱으로
-    보고된다. TGlobal.Path.AppName 을
+    보고된다. TAppInfo.Title 을
     쓰지 않는 까닭은 크래시 경로라서다 — 종료 중이면 그 싱글턴이 이미 사라졌을 수 있다.
     DataChat.exe 는 옛 동의 키(DataChatCrashReport)를 그대로 얻는다. }
   var LBaseName := ChangeFileExt(LAppName, '');
@@ -1753,9 +1753,7 @@ begin
   try
     ForceDirectories(FLogDir);
 
-    var LDir := '';
-    if Assigned(GCrashLogDirProc) then
-      LDir := GCrashLogDirProc();
+    var LDir := FLogDir;
     if LDir = '' then
       LDir := ExtractFilePath(ParamStr(0));
     { 주의: 파일명이 초 단위라 같은 초에 두 번 쓰면 Rewrite 가 앞의 리포트를 덮어써 유실된다.
@@ -3819,8 +3817,8 @@ begin
     Exit;
   end;
 
-  { 셧다운 중 또는 자동화 모드에서는 다이얼로그 표시하지 않음 }
-  if FShuttingDown or (Assigned(GCrashAutoModeProc) and GCrashAutoModeProc()) then
+  { 셧다운 중에는 다이얼로그 표시하지 않음 }
+  if FShuttingDown then
     Exit;
 
   LStack := StackTraceOf(E);
@@ -4303,8 +4301,7 @@ begin
     Exit;
 
   FStartTick := GetTickCount64;
-  if Assigned(GCrashLogDirProc) then
-    FLogDir := GCrashLogDirProc();
+  FLogDir := TAppInfo.Paths.Logs;
   if FLogDir = '' then
     FLogDir := ExtractFilePath(ParamStr(0));
 

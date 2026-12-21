@@ -10279,6 +10279,18 @@ begin
   end;
 end;
 
+type
+  { where Enter moves after an edit (the application's setting grid.editEnterAction: 0, 1, 2) }
+  TEditEnterAction = (eaNone, eaRight, eaDown);
+
+function GridEditEnterAction: TEditEnterAction;
+begin
+  var Value := TAppConfig.Default.ReadInteger('grid.editEnterAction', Ord(eaDown));
+  { a damaged file's number out of range: the default }
+  Result := if (Value >= Ord(Low(TEditEnterAction))) and (Value <= Ord(High(TEditEnterAction))) then
+    TEditEnterAction(Value) else eaDown;
+end;
+
 procedure TCustomGrid.EditorKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
 begin
   { 주의: 팝업이 열려 있으면 Enter·Esc 는 그 목록의 것이다. Key 를 건드리지 않고 넘겨
@@ -10302,7 +10314,7 @@ begin
       end;
 
       { 설정에 따른 커서 이동 }
-      case TSettings.Instance.GridEditEnterAction of
+      case GridEditEnterAction of
         eaRight:
         begin
           var LNextCol := DisplayedColFrom(FCol, 1);

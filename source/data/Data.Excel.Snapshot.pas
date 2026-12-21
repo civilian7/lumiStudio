@@ -62,9 +62,8 @@ uses
   System.Types,
   System.DateUtils,
   System.Generics.Defaults,
-  Winapi.ShlObj,
   Winapi.Windows,
-  System.Global,
+  System.AppInfo,
   System.Json;
 {$ENDREGION}
 
@@ -88,18 +87,10 @@ begin
 end;
 
 function TExcelSnapshotMgr.SnapshotsDir: string;
-var
-  LBuf: array[0..MAX_PATH] of WideChar;
 begin
+  { 주의: 앱마다 제 폴더(TAppInfo.Paths.Data) — 한 앱의 이름을 박으면 어느 앱이든 그 폴더에 섞인다. }
   if FRoot = '' then
-  begin
-    if SHGetFolderPath(0, CSIDL_LOCAL_APPDATA, 0, 0, @LBuf[0]) = S_OK then
-      { 주의: 앱 이름은 TGlobal.Path.AppName 에서 딴다 — 한 앱의 이름을 박으면 어느 앱이든
-        그 폴더에 섞인다. }
-      FRoot := IncludeTrailingPathDelimiter(LBuf) + TGlobal.Path.AppName + '\userdata\excel-snapshots'
-    else
-      FRoot := IncludeTrailingPathDelimiter(GetCurrentDir) + 'excel-snapshots';
-  end;
+    FRoot := TPath.Combine(TAppInfo.Paths.Data, 'excel-snapshots');
   Result := FRoot;
   ForceDirectories(Result);
 end;

@@ -99,7 +99,7 @@ function PlatformOptionArity(const AName: string): Integer;
 implementation
 
 uses
-  Variants, Vcl.Rtti, Win32.Foundation, Win32.UI.Shell, Win32.System.Environment;
+  Variants, System.TypInfoExt, Win32.Foundation, Win32.UI.Shell, Win32.System.Environment;
 
 var
   { numbers on the command line are written with a dot, whatever the locale }

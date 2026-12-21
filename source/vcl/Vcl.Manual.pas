@@ -168,7 +168,7 @@ uses
   Winapi.Messages,
   Winapi.ShellAPI,
   System.CommandLine,
-  System.Global,
+  System.AppInfo,
   System.Json,
   System.JsonHelpers,
   System.Log,
@@ -461,7 +461,7 @@ begin
     Exit(FBaseDir);
   end;
 
-  Result := TPath.Combine(TGlobal.Path['data'], 'manual');
+  Result := TPath.Combine(TAppInfo.Paths.Resources, 'manual');
 end;
 
 class function TManual.GetLang: string;

@@ -132,7 +132,6 @@ type
   ///   <para>결과 값 — 공용 버튼은 <c>mrOk</c>/<c>mrYes</c>/<c>mrNo</c>/<c>mrCancel</c>/
   ///   <c>mrRetry</c>/<c>mrClose</c>, 커스텀 버튼은 <c>SC_TD_CUSTOM_BASE + 인덱스</c>,
   ///   커맨드 링크는 <c>SC_TD_LINK_BASE + 인덱스</c> 다.</para>
-  ///   <para><c>TGlobal.AutoMode</c> 에서는 화면을 띄우지 않고 기본 버튼 값을 즉시 돌려준다.</para>
   /// </remarks>
   TCustomTaskDialog = class(TDialog)
   private
@@ -453,7 +452,6 @@ procedure SCSetTaskDialogIconResolver(const AResolver: TTaskDialogIconResolver);
 /// <param name="AInstruction">본문 위에 큰 글씨로 표시할 주 지시문. 비우면 본문만 나온다.</param>
 /// <param name="ACaption">창 제목. 비우면 <c>Application.Title</c> 을 쓴다.</param>
 /// <returns>결과가 <c>mrYes</c> 이면 <c>True</c>.</returns>
-/// <remarks>주의: <c>TGlobal.AutoMode</c> 에서는 창을 띄우지 않고 <c>True</c> 를 돌려준다.</remarks>
 function SCConfirm(const AText: string; const AInstruction: string = '';
   const ACaption: string = ''; AHost: TControl = nil): Boolean;
 
@@ -493,7 +491,7 @@ uses
   Vcl.Base.Dialogs,
   Vcl.ButtonTypes,
   Vcl.Canvas,
-  System.Global,
+  System.AppInfo,
   System.Lang,
   Vcl.Style,
   Vcl.Svg,
@@ -1458,22 +1456,6 @@ end;
 
 function TCustomTaskDialog.Execute: Integer;
 begin
-  { 자동화 모드 — 화면 없이 기본 버튼 값을 돌려준다(무인 실행에서 멈추지 않게). }
-  if TGlobal.AutoMode then
-  begin
-    if tdbYes in FButtons then
-    begin
-      Exit(mrYes);
-    end;
-
-    if tdbOK in FButtons then
-    begin
-      Exit(mrOk);
-    end;
-
-    Exit(mrCancel);
-  end;
-
   { 주의: 요청한 너비가 표준보다 크면 그것을(최대 CDLG_MAX_W) — 좁게는 하지 않는다. }
   var LDlgW := CDLG_W;
 

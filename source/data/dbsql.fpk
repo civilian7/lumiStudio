@@ -10,6 +10,7 @@ package dbsql;
 requires
   rtlwin,
   rtl,
+  rtlwinx,
   dbrtl;
 
 contains

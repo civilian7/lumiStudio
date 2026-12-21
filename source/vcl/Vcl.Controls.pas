@@ -2368,7 +2368,7 @@ uses
   Winapi.D2D1,   { TD2D1Matrix3x2F — 공유 프레임의 원점 변환 }
   Vcl.Color,      { TColorHelper.AdjustBrightness — SCDrawKbdShortcut 이 캡 배경을 뽑는다 }
   System.CrashReport,    { TD2DHwndCanvas — SCUseHwndRenderTarget 가 켜지면 창 렌더타깃 }
-  System.Global,
+  System.AppInfo,
   Vcl.HtmlText,   { HtmlTextToPlain — 아래 initialization 이 UIA 태그 제거기로 등록한다 }
   System.Lang,
   Vcl.UIAutomation;   { UIA_*PropertyId — 변경 통지에 쓰는 속성 Id }
@@ -3687,7 +3687,7 @@ begin
     GWheelDelivery.Detach;
   end;
 
-  if TGlobal.ShuttingDown then
+  if TAppInfo.ShuttingDown then
     TCrashReport.Breadcrumb(ClassName + '.Destroy begin');
 
   FStyleCache.Free;

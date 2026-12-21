@@ -1272,7 +1272,9 @@ end;
 
 class function TPath.GetHomePath: string;
 begin
-  Result:=SysUtils.GetUserDir;
+  { Delphi's on Windows: the user's roaming application data (%APPDATA%) - it was the profile folder (GetUserDir)
+    before 2026-12-21, so a folder made under it landed in C:\Users\<name> itself }
+  Result:=GetWindowsSpecialDir(CSIDL_APPDATA, False);
 end;
 
 

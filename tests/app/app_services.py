@@ -60,6 +60,36 @@ def run_all(check, exe: Path):
               and lines.get('data') == os.path.join(os.environ['LOCALAPPDATA'], 'Lumi Tests', 'AppTest'),
               'app: folders from the known folders (Company\\Title)', lines.get('config', ''))
 
+        # System.AppInfo: Application's identity and folders for code below the screen
+        code, v, text = run('appinfo')
+        exe_dir_plain = exe.resolve().parent
+        check(code == 0 and v.get('same') == 'True' and v.get('resources') == str(exe_dir_plain / 'data')
+              and v.get('portable') == 'False' and v.get('resource-title') == 'AppTest 제목'
+              and v.get('renamed') == str(root / 'config') and v.get('refused') == 'True',
+              'app: TAppInfo is Application\'s identity, title resource through LoadStr, renaming refused after settings',
+              f'{v} {text}')
+        proc = subprocess.run([str(exe), 'appinfo', '-o', str(result_file)], env=plain_env, capture_output=True,
+                              timeout=60, creationflags=FLAGS)
+        lines = dict(l.partition('=')[::2] for l in result_file.read_text(encoding='utf-8-sig').splitlines())
+        check(proc.returncode == 0 and lines.get('renamed') == os.path.join(appdata, 'Lumi Tests', 'Renamed')
+              and 'refused' not in lines,
+              'app: the folders follow a new Title', str(lines))
+        marker = exe_dir_plain / 'portable'
+        portable_root = exe_dir_plain / 'userdata'
+        marker.write_text('', encoding='utf-8')
+        try:
+            proc = subprocess.run([str(exe), 'appinfo', '-o', str(result_file)], env=plain_env, capture_output=True,
+                                  timeout=60, creationflags=FLAGS)
+            lines = dict(l.partition('=')[::2] for l in result_file.read_text(encoding='utf-8-sig').splitlines())
+        finally:
+            marker.unlink()
+            shutil.rmtree(portable_root, ignore_errors=True)
+        check(proc.returncode == 0 and lines.get('portable') == 'True'
+              and lines.get('config') == str(portable_root / 'config')
+              and lines.get('resources') == str(exe_dir_plain / 'data'),
+              'app: a "portable" file keeps the writable folders in userdata beside the executable, apart from data',
+              str(lines))
+
         # the application's own values and the executable's names
         code, v, _ = run('config-write')
         config_file = root / 'config' / 'config.json'

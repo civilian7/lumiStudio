@@ -264,12 +264,12 @@ begin
 
   var LKey := 'lastWarn.' + LowerCase(ADialect);
 
-  // TSettings 는 내부 락이 없어 워커 스레드 동시 접근 시 손상될 수 있다.
+  // TAppConfig 는 스스로 잠그지만, 읽고 판단하고 쓰는 한 묶음이 끼어들지 않게
   // 본 유닛 전용 임계영역으로 설정 읽기/쓰기를 직렬화한다.
   FLock.Enter;
   try
     // 30일 1회 throttle — settings.dialect.lastWarn.&lt;dialect&gt; 에 마지막 경고 ISO8601 저장.
-    var LLastIso := TSettings.Instance.GetStr('dialect', LKey, '');
+    var LLastIso := TAppConfig.Default.ReadString('dialect.' + LKey, '');
     if LLastIso <> '' then
     begin
       try
@@ -291,8 +291,7 @@ begin
 
     // 30일 throttle 기록은 부가 기능 — 저장 실패가 본 기능(연결)을 깨뜨려선 안 된다.
     try
-      TSettings.Instance.SetStr('dialect', LKey, DateToISO8601(Now, False));
-      TSettings.Instance.Save;
+      TAppConfig.Default.WriteString('dialect.' + LKey, DateToISO8601(Now, False));
     except
       on E: Exception do
       begin

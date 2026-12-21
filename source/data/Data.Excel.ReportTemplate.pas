@@ -187,7 +187,7 @@ implementation
 uses
   System.IOUtils,
   System.StrUtils,
-  System.Global,
+  System.AppInfo,
   System.Log;
 {$ENDREGION}
 
@@ -219,7 +219,7 @@ end;
 
 function TReportCatalog.UserDir: string;
 begin
-  Result := TGlobal.GetFullPath('userdata', 'reports');
+  Result := TPath.Combine(TAppInfo.Paths.Data, 'reports');
 end;
 
 function TReportCatalog.ParseField(AObj: TJsonObject): TReportField;
@@ -444,7 +444,7 @@ begin
   LList := TList<TReportTemplate>.Create;
   try
     { 시스템 카탈로그 }
-    LPath := TGlobal.GetFullPath('data', 'report-templates.json');
+    LPath := TPath.Combine(TAppInfo.Paths.Resources, 'report-templates.json');
     if TFile.Exists(LPath) then
     begin
       try

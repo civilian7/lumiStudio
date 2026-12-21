@@ -6344,7 +6344,7 @@ begin
     LHint := ToolItemHint(TToolItem(LItem));
 
     { 간단히 보기 — <hr> 이후 상세 설명을 잘라 제목 + 단축키만 표시 }
-    if SameText(TSettings.Instance.GetStr('general', 'tooltipMode', 'detailed'),
+    if SameText(TAppConfig.Default.ReadString('general.tooltipMode', 'detailed'),
        'simple') then
     begin
       LHrPos := Pos('<hr>', LHint);

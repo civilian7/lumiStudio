@@ -1,0 +1,15 @@
+program GlobalTest;
+
+{ System.Global: values shared by name, changes told to every consumer. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  GlobalTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.

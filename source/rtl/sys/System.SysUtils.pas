@@ -9213,11 +9213,37 @@ begin
   result:=StrToQWordDef(S,Default);
 end;
 
-{   LoadStr returns the string resource Ident.   }
+{   LoadStr returns the string resource Ident (Delphi's; it returned '' before 2026-12-21). A string table holds
+    16 strings a block: block Ident div 16 + 1, each string its length in UTF-16 units and then its units.
+    Through System's resource functions, the same on every system.   }
 
 function LoadStr(Ident: integer): string;
+var
+  Info: TFPResourceHandle;
+  Data: TFPResourceHGLOBAL;
+  Entry: PWord;
+  Skip: Integer;
 begin
   result:='';
+  if Ident<0 then
+    exit;
+  { System's, by name: the Win32 headers' FindResourceW (PWSTR) is in scope too; type 6 is RT_STRING }
+  Info:=System.FindResource(System.HInstance,PAnsiChar(PtrUInt(Ident shr 4+1)),PAnsiChar(PtrUInt(6)));
+  if Info=0 then
+    exit;
+  Data:=System.LoadResource(System.HInstance,Info);
+  if Data=0 then
+    exit;
+  try
+    Entry:=System.LockResource(Data);
+    if Entry=nil then
+      exit;
+    for Skip:=1 to Ident and 15 do
+      Inc(Entry,Entry^+1);
+    SetString(result,PWideChar(Entry+1),Entry^);
+  finally
+    System.FreeResource(Data);
+  end;
 end;
 
 {   FmtLoadStr returns the string resource Ident and formats it accordingly   }

@@ -1476,7 +1476,7 @@ end;
 
 function FmtKeyword(const AKeyword: string): string;
 begin
-  var LCase := TSettings.Instance.GetStr('formatter', 'keywordCase', 'upper');
+  var LCase := TAppConfig.Default.ReadString('formatter.keywordCase', 'upper');
   if LCase = 'lower' then
     Result := AKeyword.ToLower
   else

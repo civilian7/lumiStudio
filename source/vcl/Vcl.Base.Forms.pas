@@ -11,7 +11,7 @@ interface
 
 uses
   SysUtils, Classes, Types, Generics.Collections, Win32.Foundation, Win32.UI.WindowsAndMessaging, Vcl.Styles, Vcl.Base.Graphics, Vcl.Base.Controls,
-  Vcl.Settings, System.Async, Vcl.UiThread;
+  System.Settings, System.AppInfo, System.Async, Vcl.UiThread;
 
 type
   { where ShowModal shows a form: a window of its own (the default, Delphi's), or inside the active window }
@@ -353,11 +353,9 @@ type
     FUnattended: Boolean;
     FIgnoredInput: Integer;
     FInitialized: Boolean;
-    FTitle, FCompany, FAppId: string;
-    FPaths: TAppPaths;
+    FAppId: string;
     FSettingsStores: TObjectList<TSettingsStore>;
     FSecrets: TSecrets;
-    FConfig: TAppConfig;
     FMaxInstances: Integer;
     FInstanceMutex: HANDLE;
     FInstanceWindow: HWND;
@@ -370,6 +368,7 @@ type
     procedure SetUnattended(AValue: Boolean);
     function GetTitle: string;
     procedure SetTitle(const AValue: string);
+    function GetCompany: string;
     procedure SetCompany(const AValue: string);
     function GetAppId: string;
     procedure SetAppId(const AValue: string);
@@ -430,7 +429,7 @@ type
     { the application's name (default: the executable's) and its publisher;
       they name its folders (Paths) }
     property Title: string read GetTitle write SetTitle;
-    property Company: string read FCompany write SetCompany;
+    property Company: string read GetCompany write SetCompany;
     { Windows' identity of the application (taskbar grouping, notifications):
       default Company.Title without spaces }
     property AppUserModelID: string read GetAppId write SetAppId;
@@ -444,7 +443,7 @@ type
       Config.WriteString('Server.Url', ...). Saved at once in Paths.Config\config.json (see TAppConfig). }
     property Config: TAppConfig read GetConfig;
     { Settings are any object: its published properties, read and written
-      by RTTI ([Persistent('key')], [Transient], [Secret]; see Vcl.Settings).
+      by RTTI ([Persistent('key')], [Transient], [Secret]; see System.Settings).
       LoadSettings reads the layers into ATarget (its current values are the
       defaults) and keeps watching the user's file; SaveSettings writes what
       the user changed. The application does not own ATarget. }
@@ -501,7 +500,7 @@ type
 
 const
   { the string resource of the program's title (lumi build makes it from .lumiproj "title"; TApplication.Title) }
-  ApplicationTitleString = 64000;
+  ApplicationTitleString = TAppInfo.TitleResource;
   WM_UI_CALL = WM_APP + 2;
   { TThread.Synchronize / Queue and the unleashed `sync` statement need the
     main thread to call CheckSynchronize; this message wakes it up. }
@@ -2636,30 +2635,84 @@ var
   GErrorFramesText: UnicodeString;
   GErrorFramesBox: HWND;
   GErrorFramesFont: HFONT;
-  { the dialog's outer height after the box's room was added (0: not added): the room is added once }
-  GErrorGrownHeight: Integer;
 
-{ the call stack's box below the task dialog's own content: the window made taller by its height }
+const
+  { the empty lines the content ends with: the room the call stack's box takes, above the buttons }
+  ErrorFramesLines = 12;
+
+{ a line of the dialog's text at ADpi, a little under the real one (Segoe UI's is about 4/3 of its size): the box
+  never reaches the text above it }
+function ErrorLineHeight(ADpi: Cardinal): Integer;
+begin
+  Result := 16 * Integer(ADpi) div 96;
+  var Metrics := Default(NONCLIENTMETRICSW);
+  Metrics.cbSize := SizeOf(Metrics);
+  if SystemParametersInfoForDpi(Cardinal(SPI_GETNONCLIENTMETRICS), SizeOf(Metrics), @Metrics, 0, ADpi) then
+    Result := Abs(Metrics.lfMessageFont.lfHeight) * 5 div 4;
+end;
+
+{ the top of the task dialog's buttons in AHost's client coordinates, -1 when not found. They are no windows (the
+  dialog draws them; on Windows 11 on the content's own background), so the dialog is drawn once and its right half
+  read from the bottom up: the first rows with anything on them are the buttons, the empty row above them their top }
+function ErrorButtonStripTop(AHost: HWND; const AClient: TRect): Integer;
+begin
+  Result := -1;
+  var Width := AClient.Right - AClient.Left;
+  var Height := AClient.Bottom - AClient.Top;
+  if (Width <= 0) or (Height <= 0) then
+    Exit;
+  var ScreenDC := GetDC(0);
+  var MemDC := CreateCompatibleDC(ScreenDC);
+  var Bitmap := CreateCompatibleBitmap(ScreenDC, Width, Height);
+  var OldBitmap := SelectObject(MemDC, HGDIOBJ(Bitmap));
+  try
+    { PW_CLIENTONLY or PW_RENDERFULLCONTENT }
+    if not PrintWindow(AHost, MemDC, PRINT_WINDOW_FLAGS(3)) then
+      Exit;
+    var Background := GetPixel(MemDC, 4, Height - 2);
+    var InButtons := False;
+    for var Y := Height - 3 downto 0 do
+    begin
+      var Empty := True;
+      for var X := Width div 2 to Width - 3 do
+        if GetPixel(MemDC, X, Y) <> Background then
+        begin
+          Empty := False;
+          Break;
+        end;
+      if not Empty then
+        InButtons := True
+      else if InButtons then
+        Exit(Y + 1);
+    end;
+  finally
+    SelectObject(MemDC, OldBitmap);
+    DeleteObject(HGDIOBJ(Bitmap));
+    DeleteDC(MemDC);
+    ReleaseDC(0, ScreenDC);
+  end;
+end;
+
+{ the call stack's box in the room the content's empty lines leave, just above the buttons: the buttons stay at the
+  bottom (user) }
 procedure PlaceErrorFramesBox(ADialog: HWND);
 begin
   var Dpi := GetDpiForWindow(ADialog);
   if Dpi = 0 then
     Dpi := 96;
   var Margin := 12 * Integer(Dpi) div 96;
-  var BoxHeight := 220 * Integer(Dpi) div 96;
-  var Outer: TRect;
-  GetWindowRect(ADialog, Outer);
-  var Height := Outer.Bottom - Outer.Top;
-  { the room under the dialog's own content: added once }
-  if Height <> GErrorGrownHeight then
-  begin
-    Height := Height + BoxHeight + Margin;
-    SetWindowPos(ADialog, 0, 0, 0, Outer.Right - Outer.Left, Height, SWP_NOMOVE or SWP_NOZORDER or SWP_NOACTIVATE);
-    GErrorGrownHeight := Height;
-  end;
+  { the box is the content's child (the task dialog draws its text there): above the text's background }
+  var Host := FindWindowExW(ADialog, 0, 'DirectUIHWND', nil);
+  if Host = 0 then
+    Host := ADialog;
   var Client: TRect;
-  GetClientRect(ADialog, Client);
-  Client.Bottom := Client.Bottom - BoxHeight - Margin;
+  GetClientRect(Host, Client);
+  var Bottom := Client.Bottom - Margin;
+  var StripTop := ErrorButtonStripTop(Host, Client);
+  if StripTop > 0 then
+    Bottom := StripTop - Margin;
+  var BoxHeight := ErrorFramesLines * ErrorLineHeight(Dpi) - Margin;
+  Client.Bottom := Bottom - BoxHeight;
   if GErrorFramesBox = 0 then
   begin
     { a list, a row per frame: file, line, routine (user: the call stack in a list view - in one text the columns
@@ -2667,7 +2720,7 @@ begin
     GErrorFramesBox := CreateWindowExW(WS_EX_CLIENTEDGE, WC_LISTVIEWW, nil,
       WINDOW_STYLE(Cardinal(WS_CHILD) or Cardinal(WS_VISIBLE) or Cardinal(WS_TABSTOP) or LVS_REPORT or
       LVS_SHOWSELALWAYS or LVS_NOSORTHEADER), Margin, Client.Bottom, Client.Right - 2 * Margin, BoxHeight,
-      ADialog, 0, HInstance, nil);
+      Host, 0, HInstance, nil);
     SendMessageW(GErrorFramesBox, LVM_SETEXTENDEDLISTVIEWSTYLE, 0, LVS_EX_FULLROWSELECT or LVS_EX_DOUBLEBUFFER);
     var Metrics := Default(NONCLIENTMETRICSW);
     Metrics.cbSize := SizeOf(Metrics);
@@ -2761,14 +2814,14 @@ function ErrorDialogCallback(AHwnd: HWND; AMsg: Cardinal; AWParam: WPARAM; ALPar
 begin
   Result := S_OK;
   { the call stack's box: there while the details are open (the dialog sizes itself again on the toggle) }
-  if AMsg = Cardinal(TDN_CREATED) then
+  { placed at the first tick, once the dialog has been drawn: the box goes above the buttons it draws (at
+    TDN_CREATED nothing is drawn yet) }
+  if (AMsg = Cardinal(TDN_TIMER)) and (GErrorFramesBox = 0) then
   begin
-    GErrorGrownHeight := 0;
     PlaceErrorFramesBox(AHwnd);
   end
   else if AMsg = Cardinal(TDN_DESTROYED) then
   begin
-    GErrorGrownHeight := 0;
     GErrorFramesBox := 0;
     if GErrorFramesFont <> 0 then
       DeleteObject(GErrorFramesFont);
@@ -2829,11 +2882,10 @@ begin
     var Kind := if E is Exception then string(E.ClassName) + ': ' + Exception(E).Message else string(E.ClassName);
     GErrorReportText := Cause + sLineBreak + Where + sLineBreak + sLineBreak + Kind + sLineBreak +
       Frames.Text + sLineBreak + ParamStr(0) + sLineBreak + DateTimeToStr(Now);
-    { kept too: %LOCALAPPDATA%\Lumi\<program>\errors.log, the newest at the end (the last 200 KB) - what a
-      user can send, what the window showed }
+    { kept too: errors.log in the application's logs folder (TAppInfo.Paths.Logs), the newest at the end (the last
+      200 KB) - what a user can send, what the window showed }
     try
-      var LogFolder := IncludeTrailingPathDelimiter(GetEnvironmentVariable('LOCALAPPDATA')) + 'Lumi' + PathDelim +
-        ChangeFileExt(ExtractFileName(ParamStr(0)), '') + PathDelim;
+      var LogFolder := IncludeTrailingPathDelimiter(TAppInfo.Paths.Logs);
       ForceDirectories(LogFolder);
       var Log := TStringList.Create;
       try
@@ -2886,14 +2938,14 @@ begin
     var WideCause := UnicodeString(Cause);
     { where, then the exception; its call stack in the box below, always there - no Details toggle (user: toggled
       over and over the window went wrong; the call stack has to be seen anyway) }
-    var WideWhere := UnicodeString(Where + #10 + Kind);
+    var WideWhere := UnicodeString(Where + #10 + Kind + StringOfChar(#10, ErrorFramesLines) + #$00A0);  { a last character: trailing empty lines are not dropped }
     GErrorFramesText := UnicodeString(Frames.Text.TrimRight);
     GErrorFramesBox := 0;
     var Config := Default(TASKDIALOGCONFIG);
     Config.cbSize := SizeOf(Config);
     Config.hwndParent := GetActiveWindow;
     { the call stack shown at once (the user: when such an error comes, the call stack has to be seen) }
-    Config.dwFlags := TDF_ALLOW_DIALOG_CANCELLATION or TDF_SIZE_TO_CONTENT;
+    Config.dwFlags := TDF_ALLOW_DIALOG_CANCELLATION or TDF_SIZE_TO_CONTENT or TDF_CALLBACK_TIMER;
     Config.pszWindowTitle := PWideChar(WideTitle);
     { wide enough for the call stack's three columns, no more (dialog units, about 1.75 pixels each at 100%; user:
       400 was needlessly wide) }
@@ -3086,9 +3138,7 @@ end;
 destructor TApplication.Destroy;
 begin
   FSettingsStores.Free;
-  FreeAndNil(FConfig);
   FreeAndNil(FSecrets);
-  FreeAndNil(FPaths);
   FreeAndNil(FTasks);
   if FInstanceWindow <> 0 then
     DestroyWindow(FInstanceWindow);
@@ -3113,44 +3163,37 @@ end;
 
 procedure TApplication.CheckIdentityFree;
 begin
-  if Assigned(FSettingsStores) or Assigned(FPaths) then
-    raise EInvalidOperation.Create('Application: set Title and Company before Paths and Settings are used');
+  if Assigned(FSettingsStores) or TAppConfig.HasDefault then
+    raise EInvalidOperation.Create('Application: set Title and Company before settings are used');
 end;
 
 function TApplication.GetTitle: string;
 begin
-  { not set: the title the build put in (.lumiproj "title": the string 64000, Delphi's Project Options >
-    Application > Title), else the program's name }
-  if FTitle = '' then
-  begin
-    var Buffer: PWideChar := nil;
-    var Length_ := LoadStringW(HInstance, ApplicationTitleString, PWideChar(@Buffer), 0);
-    if (Length_ > 0) and Assigned(Buffer) then
-      SetString(FTitle, Buffer, Length_);
-  end;
-  if FTitle = '' then
-    FTitle := ChangeFileExt(ExtractFileName(ParamStr(0)), '');
-  Result := FTitle;
+  Result := TAppInfo.Title;
 end;
 
 procedure TApplication.SetTitle(const AValue: string);
 begin
   CheckIdentityFree;
-  FTitle := AValue;
+  TAppInfo.Title := AValue;
+end;
+
+function TApplication.GetCompany: string;
+begin
+  Result := TAppInfo.Company;
 end;
 
 procedure TApplication.SetCompany(const AValue: string);
 begin
   CheckIdentityFree;
-  FCompany := AValue;
+  TAppInfo.Company := AValue;
 end;
-
 function TApplication.GetAppId: string;
 begin
   if FAppId <> '' then
     Exit(FAppId);
-  if Plain(FCompany, False) <> '' then
-    Result := Plain(FCompany, False) + '.' + Plain(Title, False)
+  if Plain(Company, False) <> '' then
+    Result := Plain(Company, False) + '.' + Plain(Title, False)
   else
     Result := Plain(Title, False);
 end;
@@ -3162,9 +3205,7 @@ end;
 
 function TApplication.GetPaths: TAppPaths;
 begin
-  if not Assigned(FPaths) then
-    FPaths := TAppPaths.Create(FCompany, Title);
-  Result := FPaths;
+  Result := TAppInfo.Paths;
 end;
 
 function TApplication.GetExeName: string;
@@ -3187,9 +3228,7 @@ end;
 
 function TApplication.GetConfig: TAppConfig;
 begin
-  if not Assigned(FConfig) then
-    FConfig := TAppConfig.Create(Paths.Config + '\config.json');
-  Result := FConfig;
+  Result := TAppConfig.Default;
 end;
 
 function TApplication.GetSecrets: TSecrets;

@@ -322,7 +322,7 @@ type
     ///   워커 람다가 캡처한 VCL 컴포넌트가 아직 유효한지 판정.
     ///     - nil이면 False
     ///     - csDestroying 진행 중이면 False
-    ///     - TGlobal.ShuttingDown이면 False
+    ///     - TAppInfo.ShuttingDown이면 False
     ///   람다 안에서 `if not TAsync.Alive(LTab) then Exit;` 관례로 사용.
     /// </summary>
     class function Alive(AComp: TComponent): Boolean; static;
@@ -439,7 +439,7 @@ implementation
 uses
   System.SyncObjs,
   System.Threading,
-  System.Global,
+  System.AppInfo,
   System.Lang,
   System.Log,
   System.Utils;
@@ -835,7 +835,7 @@ end;
 
 class function TAsync.Alive(AComp: TComponent): Boolean;
 begin
-  Result := (not TGlobal.ShuttingDown)
+  Result := (not TAppInfo.ShuttingDown)
             and (AComp <> nil)
             and (not (csDestroying in AComp.ComponentState))
             and (not (csDesigning in AComp.ComponentState));
@@ -892,7 +892,7 @@ begin
   TThread.ForceQueue(nil,
     procedure
     begin
-      if TGlobal.ShuttingDown then
+      if TAppInfo.ShuttingDown then
         Exit;
 
       try
@@ -967,7 +967,7 @@ begin
       TThread.Queue(nil,
         procedure
         begin
-          if TGlobal.ShuttingDown then
+          if TAppInfo.ShuttingDown then
           begin
             LError.Free;
             Exit;
@@ -1248,7 +1248,7 @@ begin
     TThread.Synchronize(nil,
       procedure
       begin
-        if TGlobal.ShuttingDown then
+        if TAppInfo.ShuttingDown then
           Exit;
 
         try

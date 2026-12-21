@@ -1835,7 +1835,7 @@ begin
   var LText := '';
   if FSettingsSection <> '' then
   begin
-    LText := TSettings.Instance.GetStr(FSettingsSection, SC_WB_SETTINGS_KEY);
+    LText := TAppConfig.Default.ReadString(FSettingsSection + '.' + SC_WB_SETTINGS_KEY, '');
   end;
 
   if LText = '' then
@@ -1947,7 +1947,7 @@ begin
     end;
 
     LRoot.S['dock'] := TDockManager.SaveLayouts(GetManagers);
-    TSettings.Instance.SetStr(FSettingsSection, SC_WB_SETTINGS_KEY, LRoot.ToJSON);
+    TAppConfig.Default.WriteString(FSettingsSection + '.' + SC_WB_SETTINGS_KEY, LRoot.ToJSON);
   finally
     LRoot.Free;
   end;

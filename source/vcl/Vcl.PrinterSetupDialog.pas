@@ -94,31 +94,31 @@ uses
 
 class function TPrinterSetupDefaults.Load: TPrinterSetupResult;
 var
-  LS: TSettings;
+  LS: TAppConfig;
   LD, LC: Integer;
 begin
   Result := Default(TPrinterSetupResult);
-  LS := TSettings.Instance;
-  Result.PrinterName := LS.GetStr('printer', 'name', '');
-  Result.PaperSize := LS.GetStr('printer', 'paperSize', 'A4');
-  if SameText(LS.GetStr('printer', 'orientation', 'portrait'), 'landscape') then
+  LS := TAppConfig.Default;
+  Result.PrinterName := LS.ReadString('printer.name', '');
+  Result.PaperSize := LS.ReadString('printer.paperSize', 'A4');
+  if SameText(LS.ReadString('printer.orientation', 'portrait'), 'landscape') then
     Result.Orientation := poLandscape
   else
     Result.Orientation := poPortrait;
-  Result.Copies := LS.GetInt('printer', 'copies', 1);
+  Result.Copies := LS.ReadInteger('printer.copies', 1);
   if Result.Copies < 1 then
   begin
     Result.Copies := 1;
   end;
 
   Result.Range := prAll;
-  LD := LS.GetInt('printer', 'duplex', 0);
+  LD := LS.ReadInteger('printer.duplex', 0);
   if (LD >= 0) and (LD <= 2) then
   begin
     Result.Duplex := TPrinterDuplex(LD);
   end;
 
-  LC := LS.GetInt('printer', 'color', 0);
+  LC := LS.ReadInteger('printer.color', 0);
   if (LC >= 0) and (LC <= 2) then
   begin
     Result.Color := TPrinterColor(LC);
@@ -128,18 +128,18 @@ end;
 
 class procedure TPrinterSetupDefaults.Save(const AResult: TPrinterSetupResult);
 var
-  LS: TSettings;
+  LS: TAppConfig;
 begin
-  LS := TSettings.Instance;
-  LS.SetStr('printer', 'name', AResult.PrinterName);
-  LS.SetStr('printer', 'paperSize', AResult.PaperSize);
+  LS := TAppConfig.Default;
+  LS.WriteString('printer.name', AResult.PrinterName);
+  LS.WriteString('printer.paperSize', AResult.PaperSize);
   if AResult.Orientation = poLandscape then
-    LS.SetStr('printer', 'orientation', 'landscape')
+    LS.WriteString('printer.orientation', 'landscape')
   else
-    LS.SetStr('printer', 'orientation', 'portrait');
-  LS.SetInt('printer', 'copies', AResult.Copies);
-  LS.SetInt('printer', 'duplex', Ord(AResult.Duplex));
-  LS.SetInt('printer', 'color', Ord(AResult.Color));
+    LS.WriteString('printer.orientation', 'portrait');
+  LS.WriteInteger('printer.copies', AResult.Copies);
+  LS.WriteInteger('printer.duplex', Ord(AResult.Duplex));
+  LS.WriteInteger('printer.color', Ord(AResult.Color));
 end;
 
 { TPrinterSetupDialog }

@@ -718,7 +718,7 @@ uses
   System.Generics.Defaults,
   Vcl.Color,
   System.EncodingDetect,
-  System.Global,
+  System.AppInfo,
   System.Json,
   System.Lang,
   Vcl.Palette,
@@ -1482,12 +1482,12 @@ begin
   LoadBuiltinThemes;
 
   ScanDirectory(
-    TGlobal.GetFullPath('data', 'themes'));
+    TPath.Combine(TAppInfo.Paths.Resources, 'themes'));
 
   { 기본은 Light — 델파이로 새 앱을 만들면 폼이 Light 이므로, 아무 설정도 하지 않은
     상태에서 SC 컨트롤만 검게 뜨지 않도록 한다. Dark 나 커스텀 테마는 설정 또는
     SetTheme/UseTheme 로 명시 선택한다. }
-  LName := TSettings.Instance.GetStr('app', 'theme', 'light');
+  LName := TAppConfig.Default.ReadString('app.theme', 'light');
 
   { 'dark'/'light' 는 대소문자 무관하게 내장 테마로, 그 외 이름은 등록된 테마
     (data/themes 의 JSON, 코어 팔레트 테마 등)에서 그대로 찾는다.

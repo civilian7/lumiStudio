@@ -565,12 +565,12 @@ end;
 
 function TMainForm.ReadLayoutSize(const AKey: string; ADefault96: Integer): Integer;
 begin
-  Result := Sc(TSettings.Instance.GetInt('layout', AKey, ADefault96));
+  Result := Sc(TAppConfig.Default.ReadInteger('layout.' + AKey, ADefault96));
 end;
 
 procedure TMainForm.WriteLayoutSize(const AKey: string; APhysical: Integer);
 begin
-  TSettings.Instance.SetInt('layout', AKey, MulDiv(APhysical, 96, CurrentPPI));
+  TAppConfig.Default.WriteInteger('layout.' + AKey, MulDiv(APhysical, 96, CurrentPPI));
 end;
 
 function TMainForm.CreateStatusBar: TStatusBar;
@@ -851,7 +851,7 @@ begin
   if not FSkipSidebarLayout then
   begin
     Result.Width := ReadLayoutSize(AWidthKey, ADefaultWidth);
-    Result.Visible := TSettings.Instance.GetBool('layout', AVisibleKey, ADefaultVisible);
+    Result.Visible := TAppConfig.Default.ReadBool('layout.' + AVisibleKey, ADefaultVisible);
   end
   else
   begin
@@ -897,7 +897,7 @@ begin
   { 주의: <b>96dpi 논리값으로 되돌려 적는다</b> — 읽는 쪽이 <c>Sc</c> 로 올리므로 여기서
     내리지 않으면 배율이 100%가 아닌 화면에서 <b>켤 때마다 폭이 불어난다</b>. }
   WriteLayoutSize(AWidthKey, APanel.Width);
-  TSettings.Instance.SetBool('layout', AVisibleKey, APanel.Visible);
+  TAppConfig.Default.WriteBool('layout.' + AVisibleKey, APanel.Visible);
 end;
 
 procedure TMainForm.BuildSidebar;

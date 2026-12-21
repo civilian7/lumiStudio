@@ -7,7 +7,6 @@ System.DateUtils
 System.DateUtilsExt
 System.Diagnostics
 System.DllLoader
-System.EventBus
 System.Internal.ExeInfo
 System.Internal.WinDirs
 System.IOUtils
@@ -18,8 +17,6 @@ System.Lang
 System.Log
 System.Random
 System.Rtti
-System.Settings
-System.ShellContext
 System.SyncObjs
 System.SyncObjsExt
 System.SysUtils

@@ -10,7 +10,7 @@
 ///   - TLinkManager : 링커블 전역 레지스트리. Execute(특정 대상) / Broadcast(전체·그룹)
 ///   - TLinkDispatcher : Command -> 핸들러 맵. 링커블이 내부에 보유하고 Execute 위임
 ///
-/// EventBus([[System.EventBus]]) 가 타입 기반 pub/sub 인 것과 달리, Link 는 이름으로 지정한
+/// 타입 기반 pub/sub 과 달리, Link 는 이름으로 지정한
 /// 대상에게 요청을 보내고 응답을 돌려받는 1:1 요청/응답 + 그룹 브로드캐스트 모델입니다.
 /// </remarks>
 unit System.Link;

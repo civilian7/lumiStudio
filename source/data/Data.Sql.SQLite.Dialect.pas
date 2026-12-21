@@ -94,7 +94,7 @@ end;
 function TSQLiteDialect.QuoteIdentifier(const AName: string): string;
 begin
   // sql.quoteStyle: none, bracket, ansi (기본: ansi — SQLite 표준 큰따옴표 이스케이프)
-  var LStyle := TSettings.Instance.GetStr('sql', 'quoteStyle', 'ansi');
+  var LStyle := TAppConfig.Default.ReadString('sql.quoteStyle', 'ansi');
 
   if SameText(LStyle, 'none') then
   begin
