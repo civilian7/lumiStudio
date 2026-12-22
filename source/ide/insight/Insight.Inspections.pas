@@ -1,8 +1,8 @@
 unit Insight.Inspections;
 
-{ Code inspections (Tools > Options > Editor: Code inspections): code that compiles but is likely wrong or unclear,
-  from the text alone, as it is typed - the editor marks it as a warning (amber), the Error List lists it, not
-  counted as an error. In the bodies of routines, the main block and initialization/finalization:
+{ Code inspections: code that compiles but is likely wrong or unclear, from the text alone. The editor marks it as it
+  is typed (Tools > Options > Editor: Code inspections), lumi lint, build and check report it (LUMI4001..). In the
+  bodies of routines, the main block and initialization/finalization:
 
     with          a with statement (what its names qualify is not plain)
     except        an empty except block (the exception is lost)
@@ -10,11 +10,23 @@ unit Insight.Inspections;
     destroy       Destroy called (Free checks nil)
     boolean       a Boolean compared with True or False
     self          a name assigned to itself
-    empty         an empty statement after then, do or else
+    empty         an empty statement after then, do or else (not while .. do ; - it waits)
     raiseCast     raise of a typecast (EError(X)) instead of a new exception (.Create)
     format        Format's arguments not those of its format (a literal one)
     result        a function that never sets its Result
     inherited     a destructor Destroy or a Loaded without inherited
+    loopCapture   an anonymous method kept from a loop uses a variable of the loop: all of them see its last value
+    sameCondition a condition of an else if that an if before it had
+    sameBranches  then and else are the same
+    notRaised     an exception created, not raised
+    raiseAgain    raise E in on E: ... (raise alone keeps where it came from)
+    unguarded     a lock (Enter, Lock, Acquire ...) whose release is not in a finally
+    freedUse      an object used after its Free
+    unreachable   a statement after Exit, Break, Continue or raise
+    ignore        a "lumi:ignore" that ignores nothing
+
+  A comment "// lumi:ignore LUMI4012 why" (codes or kinds, commas between) on the line, or alone on the line above,
+  leaves them out.
 
   Only what is sure from the text; the compiler stays the judge. Conditional compilation: as one build sees it. }
 
@@ -30,9 +42,29 @@ type
     Kind, Message: string;
   end;
 
+  { a kind: its code (lumi's diagnostics); Style: unclear rather than wrong - lumi build and check leave it out }
+  TInspectionKind = record
+    Kind, Code: string;
+    Style: Boolean;
+  end;
+
 function CodeInspections(const AText: string): TArray<TInspection>;
+{ the kinds, by code }
+function InspectionKinds: TArray<TInspectionKind>;
+{ the kind a name means: its own, or its code; '' for neither }
+function InspectionKindOf(const AName: string): string;
+{ a kind's code }
+function InspectionCode(const AKind: string): string;
 
 implementation
+
+const
+  KindNames: array[0..19] of string = ('ignore', 'with', 'except', 'finallyExit', 'destroy', 'boolean', 'self', 'empty',
+    'raiseCast', 'format', 'result', 'inherited', 'loopCapture', 'sameCondition', 'sameBranches', 'notRaised', 'raiseAgain',
+    'unguarded', 'freedUse', 'unreachable');
+  FirstCode = 4000;
+  StyleKinds = '|with|destroy|boolean|';
+  IgnoreMark = 'lumi:ignore';
 
 type
   TInspector = class
@@ -50,10 +82,30 @@ type
     function IsTypeStart(AIndex: Integer): Boolean;
     function Routine(AIndex: Integer): Integer;
     procedure Body(AFirst, ALast: Integer);
+    function WaitsAt(ADo: Integer): Boolean;
     procedure CheckFormat(AIndex: Integer);
+    { the statements as a tree. An index of -1: not understood, what is around it is not looked at }
+    function SameTokens(AFirst, ALast, BFirst, BLast: Integer): Boolean;
+    function HasDirective(AFirst, ALast: Integer): Boolean;
+    function WordAhead(AIndex, ALast: Integer; const AWord: string): Integer;
+    function SimpleEnd(AIndex, ALast: Integer): Integer;
+    function Statement(AIndex, ALast: Integer): Integer;
+    function StatementList(AFirst, ALast: Integer): Integer;
+    function IfStatement(AIndex, ALast: Integer): Integer;
+    procedure TryStatement(AIndex, AEnd: Integer);
+    procedure CaseStatement(AIndex, AEnd: Integer);
+    procedure SimpleStatement(AFirst, ALast: Integer);
+    function AnonymousBegin(AIndex, ALast: Integer): Integer;
+    function NameEnd(AIndex, ALast: Integer): Integer;
+    procedure CheckLoop(ALoop, AFirst, ALast: Integer);
+    function KeepsMethod(AMethod, AFirst: Integer; const ALocals: string): Boolean;
+    procedure CheckGuard(AStarts, AEnds: TArray<Integer>; AAt: Integer);
+    procedure CheckFreed(AStarts, AEnds: TArray<Integer>; AAt: Integer);
   public
     constructor Create(const AText: string);
     procedure Run;
+    { leaves out what "lumi:ignore" comments name }
+    procedure Ignore;
     property Found: TArray<TInspection> read FFound;
   end;
 
@@ -61,10 +113,16 @@ constructor TInspector.Create(const AText: string);
 begin
   inherited Create;
   FText := AText;
-  FTokens := nil;
-  for var Token in ActiveBranches(Tokenize(AText)) do
+  var Active := ActiveBranches(Tokenize(AText));
+  var Count := 0;
+  SetLength(FTokens, Length(Active));
+  for var Token in Active do
     if Token.Kind <> tkDirective then
-      FTokens := FTokens + [Token];
+    begin
+      FTokens[Count] := Token;
+      Inc(Count);
+    end;
+  SetLength(FTokens, Count);
 end;
 
 function TInspector.At(AIndex: Integer): TToken;
@@ -223,6 +281,7 @@ begin
       Name := At(Index).Text;
     Inc(Index);
   end;
+  var NameAfter := Index;
   var External := False;
   var Header := HeaderEnd(AIndex);
   for var Scan := AIndex to Header - 1 do
@@ -256,10 +315,14 @@ begin
         Body(Index + 1, Last - 1);
         var Sets := False;
         var Inherits := False;
+        { set by a nested routine, or a variable absolute Result }
+        for var Scan := Header to Index do
+          Sets := Sets or Word(Scan, 'result');
         for var Scan := Index + 1 to Last - 1 do
         begin
           if Word(Scan, 'result') or Word(Scan, 'raise') or (Word(Scan, 'exit') and Word(Scan + 1, '(')) or
-            (Word(Scan, Name) and Word(Scan + 1, ':=')) or Word(Scan, 'asm') then
+            (Word(Scan, Name) and (Word(Scan + 1, ':=') or Word(Scan + 1, '.') or Word(Scan + 1, '['))) or
+            Word(Scan, 'asm') then
             Sets := True;
           if Word(Scan, 'inherited') then
             Inherits := True;
@@ -269,7 +332,7 @@ begin
           if not Sets then
             Add(AIndex, 'result', Format('function %s never sets its Result', [Name]));
         end
-        else if ((Kind = 'destructor') and SameText(Name, 'Destroy')) or ((Kind = 'procedure') and SameText(Name, 'Loaded')) then
+        else if ((Kind = 'destructor') and SameText(Name, 'Destroy')) or ((Kind = 'procedure') and SameText(Name, 'Loaded') and Word(NameAfter, ';')) then
         begin
           if not Inherits then
             Add(AIndex, 'inherited', Format('%s without inherited', [Name]));
@@ -360,6 +423,21 @@ begin
     Add(AIndex, 'format', Format('Format: %d arguments for %d in its format', [Elements, Wanted]));
 end;
 
+{ "while Condition do ;" waits for it: meant, but not when a block follows }
+function TInspector.WaitsAt(ADo: Integer): Boolean;
+begin
+  if not Word(ADo, 'do') or Word(ADo + 2, 'begin') then
+    Exit(False);
+  var Index := ADo - 1;
+  while (Index > 0) and not Word(Index, ';') and not Word(Index, 'for') and not Word(Index, 'with') and not Word(Index, 'on') do
+  begin
+    if Word(Index, 'while') then
+      Exit(True);
+    Dec(Index);
+  end;
+  Result := False;
+end;
+
 { the statements' checks, AFirst..ALast (a block's inside) }
 procedure TInspector.Body(AFirst, ALast: Integer);
 type
@@ -415,7 +493,8 @@ begin
     else if (Token.IsWord('true') or Token.IsWord('false')) and (Word(Index + 1, '=') or Word(Index + 1, '<>')) and
       not Word(Index - 1, ':') then
       Add(Index, 'boolean', Format('a Boolean compared with %s', [Token.Text]))
-    else if (Token.IsWord('then') or Token.IsWord('do') or Token.IsWord('else')) and Word(Index + 1, ';') then
+    else if (Token.IsWord('then') or Token.IsWord('do') or Token.IsWord('else')) and Word(Index + 1, ';') and
+      not WaitsAt(Index) then
       Add(Index + 1, 'empty', Format('empty statement after %s', [Token.Lower]))
     else if Token.IsWord('raise') and (At(Index + 1).Kind = tkIdentifier) and Word(Index + 2, '(') then
     begin
@@ -466,6 +545,660 @@ begin
     end;
     Inc(Index);
   end;
+  StatementList(AFirst, ALast);
+end;
+
+{ ---- the statements ---- }
+
+function TInspector.SameTokens(AFirst, ALast, BFirst, BLast: Integer): Boolean;
+begin
+  if (ALast - AFirst) <> (BLast - BFirst) then
+    Exit(False);
+  for var I := 0 to ALast - AFirst do
+  begin
+    var Left := At(AFirst + I);
+    var Right := At(BFirst + I);
+    if Left.Kind <> Right.Kind then
+      Exit(False);
+    if (if Left.Kind = tkIdentifier then not SameText(Left.Text, Right.Text) else Left.Text <> Right.Text) then
+      Exit(False);
+  end;
+  Result := True;
+end;
+
+{ a compiler directive between: another build may see other code there }
+function TInspector.HasDirective(AFirst, ALast: Integer): Boolean;
+begin
+  var Between := Copy(FText, At(AFirst).Offset + 1, At(ALast).Offset - At(AFirst).Offset);
+  Result := Between.Contains('{$') or Between.Contains('(*$');
+end;
+
+{ AWord (then, do, of) of the statement whose condition starts at AIndex }
+function TInspector.WordAhead(AIndex, ALast: Integer; const AWord: string): Integer;
+begin
+  var Depth := 0;
+  var Ifs := 0;
+  var Index := AIndex;
+  while Index <= ALast do
+  begin
+    var Token := At(Index);
+    if Token.IsWord('(') or Token.IsWord('[') then
+      Inc(Depth)
+    else if Token.IsWord(')') or Token.IsWord(']') then
+      Dec(Depth)
+    else if OpensBlock(Index) then
+      Index := MatchingEnd(Index)
+    else if (Depth = 0) and Token.IsWord(';') then
+      Exit(-1)
+    else if (Depth = 0) and Token.IsWord('if') then
+      Inc(Ifs)
+    else if (Depth = 0) and Token.IsWord(AWord) and not Word(Index - 1, '.') then
+      Exit(if Ifs = 0 then Index else -1);
+    Inc(Index);
+  end;
+  Result := -1;
+end;
+
+{ the last token of a statement without statements of its own (an anonymous method's apart) }
+function TInspector.SimpleEnd(AIndex, ALast: Integer): Integer;
+begin
+  var Depth := 0;
+  var Ifs := 0;
+  var Index := AIndex;
+  while Index <= ALast do
+  begin
+    var Token := At(Index);
+    if Token.IsWord('(') or Token.IsWord('[') then
+      Inc(Depth)
+    else if Token.IsWord(')') or Token.IsWord(']') then
+      Dec(Depth)
+    else if OpensBlock(Index) then
+      Index := MatchingEnd(Index)
+    { try, case and match as expressions }
+    else if (Token.IsWord('try') or Token.IsWord('case') or Token.IsWord('match')) and not Word(Index - 1, '.') then
+      Exit(-1)
+    else if Depth = 0 then
+    begin
+      if Token.IsWord('if') then
+        Inc(Ifs)
+      else if Token.IsWord('else') and (Ifs > 0) then
+        Dec(Ifs)
+      else if Token.IsWord(';') or Token.IsWord('else') or
+        ((Token.IsWord('end') or Token.IsWord('until') or Token.IsWord('except') or Token.IsWord('finally')) and
+        not Word(Index - 1, '.')) then
+        Exit(Index - 1);
+    end;
+    Inc(Index);
+  end;
+  Result := ALast;
+end;
+
+{ past a name, dotted: the token after it }
+function TInspector.NameEnd(AIndex, ALast: Integer): Integer;
+begin
+  Result := AIndex;
+  while (Result <= ALast) and (At(Result).Kind = tkIdentifier) do
+  begin
+    Inc(Result);
+    if not Word(Result, '.') then
+      Break;
+    Inc(Result);
+  end;
+end;
+
+{ the begin of the anonymous method at AIndex (procedure, function), -1 when it is none }
+function TInspector.AnonymousBegin(AIndex, ALast: Integer): Integer;
+begin
+  if not (Word(AIndex, 'procedure') or Word(AIndex, 'function')) or Word(AIndex - 1, ':') or Word(AIndex - 1, '=') or
+    Word(AIndex - 1, 'to') or Word(AIndex - 1, '.') then
+    Exit(-1);
+  for var Index := AIndex + 1 to ALast do
+    if Word(Index, 'begin') then
+      Exit(Index);
+  Result := -1;
+end;
+
+{ the statement at AIndex: its last token }
+function TInspector.Statement(AIndex, ALast: Integer): Integer;
+begin
+  var Token := At(AIndex);
+  if AIndex > ALast then
+    Exit(-1);
+  if (Token.Kind = tkIdentifier) and Word(AIndex + 1, ':') then
+    Exit(Statement(AIndex + 2, ALast));
+  if Token.IsWord('if') then
+    Exit(IfStatement(AIndex, ALast));
+  if Token.IsWord('begin') or Token.IsWord('asm') or Token.IsWord('try') or Token.IsWord('case') or Token.IsWord('match') then
+  begin
+    if not OpensBlock(AIndex) then
+      Exit(-1);
+    Result := MatchingEnd(AIndex);
+    if Token.IsWord('begin') then
+      StatementList(AIndex + 1, Result - 1)
+    else if Token.IsWord('try') then
+      TryStatement(AIndex, Result)
+    else if Token.IsWord('case') then
+      CaseStatement(AIndex, Result);
+    Exit;
+  end;
+  if Token.IsWord('repeat') then
+  begin
+    var Last := StatementList(AIndex + 1, ALast);
+    if (Last < 0) or not Word(Last, 'until') then
+      Exit(-1);
+    CheckLoop(AIndex, AIndex + 1, Last - 1);
+    Exit(SimpleEnd(Last + 1, ALast));
+  end;
+  if Token.IsWord('for') or Token.IsWord('while') or Token.IsWord('with') then
+  begin
+    var DoAt := WordAhead(AIndex + 1, ALast, 'do');
+    if DoAt < 0 then
+      Exit(-1);
+    { "do ;" }
+    if Word(DoAt + 1, ';') then
+      Exit(DoAt);
+    Result := Statement(DoAt + 1, ALast);
+    if (Result > 0) and not Token.IsWord('with') then
+      CheckLoop(AIndex, DoAt + 1, Result);
+    Exit;
+  end;
+  Result := SimpleEnd(AIndex, ALast);
+  if Result >= AIndex then
+    SimpleStatement(AIndex, Result);
+end;
+
+{ statements up to ALast, or the until that ends them: where that is, -1 when one was not understood }
+function TInspector.StatementList(AFirst, ALast: Integer): Integer;
+begin
+  var Starts: TArray<Integer> := nil;
+  var Ends: TArray<Integer> := nil;
+  var Index := AFirst;
+  while Index <= ALast do
+  begin
+    if Word(Index, ';') then
+    begin
+      Inc(Index);
+      Continue;
+    end;
+    if Word(Index, 'until') then
+      Break;
+    var Last := Statement(Index, ALast);
+    if Last < Index then
+    begin
+      Index := -1;
+      Break;
+    end;
+    Starts := Starts + [Index];
+    Ends := Ends + [Last];
+    Index := Last + 1;
+    if (Index <= ALast) and not Word(Index, ';') and not Word(Index, 'until') then
+    begin
+      Index := -1;
+      Break;
+    end;
+  end;
+  for var I := 0 to High(Starts) do
+  begin
+    if (I < High(Starts)) and (Word(Starts[I], 'exit') or Word(Starts[I], 'raise') or Word(Starts[I], 'break') or
+      Word(Starts[I], 'continue')) and not Word(Starts[I] + 1, '.') and not Word(Starts[I] + 1, ':=') and
+      not Word(Starts[I + 1] + 1, ':') and not HasDirective(Starts[I], Starts[I + 1]) then
+      Add(Starts[I + 1], 'unreachable', Format('never runs: after the %s of line %d', [At(Starts[I]).Lower, At(Starts[I]).Line]));
+    CheckGuard(Starts, Ends, I);
+    CheckFreed(Starts, Ends, I);
+  end;
+  Result := Index;
+end;
+
+{ if .. then .. else if .. else }
+function TInspector.IfStatement(AIndex, ALast: Integer): Integer;
+begin
+  var Firsts: TArray<Integer> := nil;
+  var Lasts: TArray<Integer> := nil;
+  var Index := AIndex;
+  while True do
+  begin
+    var ThenAt := WordAhead(Index + 1, ALast, 'then');
+    if ThenAt < 0 then
+      Exit(-1);
+    for var I := 0 to High(Firsts) do
+      if (ThenAt - Index > 2) and SameTokens(Firsts[I], Lasts[I], Index + 1, ThenAt - 1) and not HasDirective(AIndex, ThenAt) then
+      begin
+        Add(Index, 'sameCondition', Format('the condition of line %d again: this branch never runs', [At(Firsts[I]).Line]));
+        Break;
+      end;
+    Firsts := Firsts + [Index + 1];
+    Lasts := Lasts + [ThenAt - 1];
+    var ThenEnd := ThenAt;
+    if not Word(ThenAt + 1, ';') and not Word(ThenAt + 1, 'else') then
+      ThenEnd := Statement(ThenAt + 1, ALast);
+    if ThenEnd < 0 then
+      Exit(-1);
+    if (ThenEnd + 1 > ALast) or not Word(ThenEnd + 1, 'else') then
+      Exit(ThenEnd);
+    var ElseAt := ThenEnd + 1;
+    if Word(ElseAt + 1, 'if') then
+    begin
+      Index := ElseAt + 1;
+      Continue;
+    end;
+    if (ElseAt = ALast) or Word(ElseAt + 1, ';') then
+      Exit(ElseAt);
+    Result := Statement(ElseAt + 1, ALast);
+    { begin end twice: comments, perhaps }
+    if (Result > 0) and (ThenEnd > ThenAt) and SameTokens(ThenAt + 1, ThenEnd, ElseAt + 1, Result) and
+      not (Word(ThenAt + 1, 'begin') and Word(ThenAt + 2, 'end')) and not HasDirective(ThenAt, Result + 1) then
+      Add(Index, 'sameBranches', 'then and else are the same');
+    Exit;
+  end;
+end;
+
+{ try .. except/finally .. end }
+procedure TInspector.TryStatement(AIndex, AEnd: Integer);
+begin
+  var Middle := AIndex + 1;
+  while (Middle < AEnd) and not ((Word(Middle, 'except') or Word(Middle, 'finally')) and not Word(Middle - 1, '.')) do
+    if OpensBlock(Middle) then
+      Middle := MatchingEnd(Middle) + 1
+    else
+      Inc(Middle);
+  StatementList(AIndex + 1, Middle - 1);
+  if Middle >= AEnd then
+    Exit;
+  if not Word(Middle + 1, 'on') then
+  begin
+    StatementList(Middle + 1, AEnd - 1);
+    Exit;
+  end;
+  var Index := Middle + 1;
+  while Index < AEnd do
+  begin
+    if Word(Index, ';') then
+    begin
+      Inc(Index);
+      Continue;
+    end;
+    if Word(Index, 'else') then
+    begin
+      StatementList(Index + 1, AEnd - 1);
+      Exit;
+    end;
+    var DoAt := if Word(Index, 'on') then WordAhead(Index + 1, AEnd - 1, 'do') else -1;
+    if DoAt < 0 then
+      Exit;
+    if Word(DoAt + 1, ';') or Word(DoAt + 1, 'end') or Word(DoAt + 1, 'else') then
+    begin
+      Index := DoAt + 1;
+      Continue;
+    end;
+    var Last := Statement(DoAt + 1, AEnd - 1);
+    if Last < 0 then
+      Exit;
+    if Word(Index + 2, ':') then
+      for var Scan := DoAt + 1 to Last do
+        if Word(Scan, 'raise') and Word(Scan + 1, At(Index + 1).Text) and
+          (Word(Scan + 2, ';') or Word(Scan + 2, 'end') or Word(Scan + 2, 'else')) then
+          Add(Scan, 'raiseAgain', Format('raise %s frees it and raises it as new: raise alone', [At(Index + 1).Text]));
+    Index := Last + 1;
+  end;
+end;
+
+{ case .. of labels: statement; .. else .. end }
+procedure TInspector.CaseStatement(AIndex, AEnd: Integer);
+begin
+  var Index := WordAhead(AIndex + 1, AEnd - 1, 'of');
+  if Index < 0 then
+    Exit;
+  Inc(Index);
+  while Index < AEnd do
+  begin
+    if Word(Index, ';') then
+    begin
+      Inc(Index);
+      Continue;
+    end;
+    if Word(Index, 'else') then
+    begin
+      StatementList(Index + 1, AEnd - 1);
+      Exit;
+    end;
+    var Depth := 0;
+    while (Index < AEnd) and not ((Depth = 0) and Word(Index, ':')) do
+    begin
+      if Word(Index, '(') or Word(Index, '[') then
+        Inc(Depth)
+      else if Word(Index, ')') or Word(Index, ']') then
+        Dec(Depth)
+      else if Word(Index, ';') or Word(Index, 'begin') then
+        Exit;
+      Inc(Index);
+    end;
+    Inc(Index);
+    if (Index >= AEnd) or Word(Index, ';') then
+      Continue;
+    Index := Statement(Index, AEnd - 1);
+    if Index < 0 then
+      Exit;
+    Inc(Index);
+  end;
+end;
+
+procedure TInspector.SimpleStatement(AFirst, ALast: Integer);
+begin
+  { EName.Create(...) alone }
+  var Name := At(AFirst).Text;
+  if (At(AFirst).Kind = tkIdentifier) and (Length(Name) > 2) and (Name[1] = 'E') and CharInSet(Name[2], ['A'..'Z']) and
+    Word(AFirst + 1, '.') and At(AFirst + 2).Lower.StartsWith('create') then
+  begin
+    var Close := AFirst + 3;
+    if Word(Close, '(') then
+    begin
+      var Depth := 0;
+      while Close <= ALast do
+      begin
+        if Word(Close, '(') then
+          Inc(Depth)
+        else if Word(Close, ')') then
+        begin
+          Dec(Depth);
+          if Depth = 0 then
+            Break;
+        end;
+        Inc(Close);
+      end;
+      Inc(Close);
+    end;
+    if Close > ALast then
+      Add(AFirst, 'notRaised', Format('%s created, not raised', [Name]));
+  end;
+  { the bodies of its anonymous methods }
+  var Index := AFirst;
+  while Index <= ALast do
+  begin
+    var Start := AnonymousBegin(Index, ALast);
+    if Start > 0 then
+    begin
+      var Last := MatchingEnd(Start);
+      StatementList(Start + 1, Last - 1);
+      Index := Last;
+    end;
+    Inc(Index);
+  end;
+end;
+
+{ the anonymous method at AMethod outlives the pass of the loop whose body begins at AFirst: it is assigned, put in an
+  array, or handed to a routine that keeps what it gets (Add..., Queue ...). ALocals: the loop's variables, |a|b| }
+function TInspector.KeepsMethod(AMethod, AFirst: Integer; const ALocals: string): Boolean;
+begin
+  var Depth := 0;
+  var Index := AMethod - 1;
+  while Index >= AFirst do
+  begin
+    var Token := At(Index);
+    if Token.IsWord(')') or Token.IsWord(']') then
+      Inc(Depth)
+    else if Token.IsWord('[') then
+      Dec(Depth, Ord(Depth > 0))
+    else if Token.IsWord('(') then
+    begin
+      if Depth = 0 then
+      begin
+        var Callee := '|' + At(Index - 1).Lower + '|';
+        if At(Index - 1).Kind <> tkIdentifier then
+          Exit(False);
+        if '|queue|forcequeue|createanonymousthread|run|start|post|enqueue|'.Contains(Callee) then
+          Exit(True);
+        for var Prefix in ['add', 'insert', 'append', 'push', 'register', 'subscribe'] do
+          if At(Index - 1).Lower.StartsWith(Prefix) then
+            Exit(True);
+        Exit(False);
+      end;
+      Dec(Depth);
+    end
+    else if (Depth = 0) and Token.IsWord(':=') then
+    begin
+      { what it is assigned to: a variable of the loop's own ends with the pass }
+      var Target := Index - 1;
+      while (Target > AFirst) and ((At(Target).Kind = tkIdentifier) or Word(Target, '.')) and
+        not Word(Target, 'begin') and not Word(Target, 'then') and not Word(Target, 'do') and not Word(Target, 'else') do
+        Dec(Target);
+      var Statement := Target;
+      if not Word(Statement, 'var') and (At(Statement).Kind <> tkIdentifier) then
+        Inc(Statement);
+      while Word(Statement, 'begin') or Word(Statement, 'then') or Word(Statement, 'do') or Word(Statement, 'else') do
+        Inc(Statement);
+      { "var X: T := ", "X[I] := " and the like: not sure }
+      Exit((At(Statement).Kind = tkIdentifier) and not Word(Statement, 'var') and not Word(Target, ':') and
+        not Word(Target, ']') and (Word(Statement + 1, '.') or not ALocals.Contains('|' + At(Statement).Lower + '|')));
+    end
+    else if (Depth = 0) and (Token.IsWord(';') or Token.IsWord('begin') or Token.IsWord('then') or Token.IsWord('do')) then
+      Exit(False);
+    Dec(Index);
+  end;
+  Result := False;
+end;
+
+{ a loop (at ALoop: for, while, repeat) and its body: anonymous methods kept from it that use its variables. An inline
+  variable is one for the whole routine, not one for each pass (Delphi's too) }
+procedure TInspector.CheckLoop(ALoop, AFirst, ALast: Integer);
+begin
+  var Locals := '|';
+  if Word(ALoop, 'for') then
+    Locals := Locals + (if Word(ALoop + 1, 'var') then At(ALoop + 2).Lower else At(ALoop + 1).Lower) + '|';
+  var Index := AFirst;
+  while Index <= ALast do
+  begin
+    var Start := AnonymousBegin(Index, ALast);
+    if Start < 0 then
+    begin
+      if Word(Index, 'var') and (At(Index + 1).Kind = tkIdentifier) then
+      begin
+        Inc(Index);
+        while At(Index).Kind = tkIdentifier do
+        begin
+          Locals := Locals + At(Index).Lower + '|';
+          if not Word(Index + 1, ',') then
+            Break;
+          Inc(Index, 2);
+        end;
+      end;
+      Inc(Index);
+      Continue;
+    end;
+    var Last := MatchingEnd(Start);
+    { its own names hide the loop's }
+    var Own := '|';
+    for var Scan := Index + 1 to Last do
+      if (At(Scan).Kind = tkIdentifier) and (Word(Scan + 1, ':') or Word(Scan + 1, ',') or Word(Scan - 1, 'var')) and
+        ((Scan < Start) or Word(Scan - 1, 'var')) then
+        Own := Own + At(Scan).Lower + '|';
+    var Used := '';
+    for var Scan := Start + 1 to Last - 1 do
+      if (At(Scan).Kind = tkIdentifier) and not Word(Scan - 1, '.') and Locals.Contains('|' + At(Scan).Lower + '|') and
+        not Own.Contains('|' + At(Scan).Lower + '|') then
+      begin
+        Used := At(Scan).Text;
+        Break;
+      end;
+    if (Used <> '') and KeepsMethod(Index, AFirst, Locals) then
+    begin
+      { the loop ends with it: Add(...); ... Exit }
+      var Ends := False;
+      var After := Last + 1;
+      while (After <= ALast) and not Word(After, 'end') do
+        if OpensBlock(After) then
+          After := MatchingEnd(After) + 1
+        else
+        begin
+          if Word(After - 1, ';') and (Word(After, 'exit') or Word(After, 'break') or Word(After, 'raise')) then
+            Ends := True;
+          Inc(After);
+        end;
+      var Known := False;
+      for var Found in FFound do
+        if (Found.Kind = 'loopCapture') and (Found.Line = At(Index).Line) and (Found.Column = At(Index).Column) then
+          Known := True;
+      if not Known and not Ends then
+        Add(Index, 'loopCapture', Format('kept from a loop, it uses %s, one variable for all passes: every one sees the last value ' +
+          '(make it in a routine that takes the value)', [Used]));
+    end;
+    Index := Last + 1;
+  end;
+end;
+
+{ statement AAt opens a lock and a statement after it, in the same list, releases it: what is between may raise }
+procedure TInspector.CheckGuard(AStarts, AEnds: TArray<Integer>; AAt: Integer);
+const
+  Openers: array[0..5] of string = ('enter', 'lock', 'acquire', 'beginread', 'beginwrite', 'entercriticalsection');
+  Closers: array[0..5] of string = ('leave', 'unlock', 'release', 'endread', 'endwrite', 'leavecriticalsection');
+begin
+  var First := AStarts[AAt];
+  var After := NameEnd(First, AEnds[AAt]);
+  if (After = First) or ((After <= AEnds[AAt]) and not (Word(After, '(') and Word(AEnds[AAt], ')'))) then
+    Exit;
+  var Closer := '';
+  for var I := 0 to High(Openers) do
+    if Word(After - 1, Openers[I]) then
+      Closer := Closers[I];
+  if (Closer = 'leave') and (At(First).IsWord('TMonitor') or Word(After - 3, 'TMonitor')) then
+    Closer := 'exit';
+  { a routine of the class's own (Lock;) may be anything }
+  if (Closer = '') or ((After - 1 = First) and (Closer <> 'leavecriticalsection')) then
+    Exit;
+  var Risky := False;
+  for var I := AAt + 1 to High(AStarts) do
+  begin
+    var Start := AStarts[I];
+    if Word(Start, 'try') or Word(Start, 'defer') then
+      Exit;
+    var Last := NameEnd(Start, AEnds[I]);
+    if (Last > Start) and Word(Last - 1, Closer) and (Last - Start = After - First) and
+      SameTokens(First, After - 2, Start, Last - 2) and SameTokens(After, AEnds[AAt], Last, AEnds[I]) then
+    begin
+      if Risky and not HasDirective(First, Start) then
+        Add(After - 1, 'unguarded', Format('%s, and %s not in a finally: what is between may raise', [At(After - 1).Text, At(Last - 1).Text]));
+      Exit;
+    end;
+    { plain assignments do not raise }
+    var Calls := not Word(Last, ':=');
+    for var Scan := Start to AEnds[I] do
+      Calls := Calls or Word(Scan, '(');
+    Risky := Risky or Calls;
+  end;
+end;
+
+{ statement AAt is Name.Free: Name used after it, in the same list }
+procedure TInspector.CheckFreed(AStarts, AEnds: TArray<Integer>; AAt: Integer);
+begin
+  var First := AStarts[AAt];
+  var After := NameEnd(First, AEnds[AAt]);
+  if (After <= AEnds[AAt]) or (After - First < 3) or not Word(After - 1, 'free') or
+    Word(First, 'inherited') or Word(First, 'result') then
+    Exit;
+  var Name := After - 3;
+  for var I := AAt + 1 to High(AStarts) do
+  begin
+    if Word(AStarts[I], 'exit') and Word(AStarts[I] + 1, ';') then
+      Exit;
+    var Assigned := False;
+    for var Scan := AStarts[I] to AEnds[I] do
+    begin
+      if Word(Scan - 1, '.') or not SameTokens(First, Name, Scan, Scan + Name - First) then
+        Continue;
+      var Next := Scan + Name - First + 1;
+      if Word(Next, ':=') then
+      begin
+        Assigned := True;
+        Continue;
+      end;
+      if Word(Next, '.') and not HasDirective(First, Next) then
+        Add(Scan, 'freedUse', Format('%s used after its Free (line %d)', [At(Scan + Name - First).Text, At(First).Line]));
+      { a use, or handed to a routine that may set it, or a new declaration }
+      Exit;
+    end;
+    if Assigned then
+      Exit;
+  end;
+end;
+
+{ "// lumi:ignore LUMI4012, with why": the findings of its line, or of the next line with code when it is alone }
+procedure TInspector.Ignore;
+begin
+  if Pos(IgnoreMark, FText) = 0 then
+    Exit;
+  var Lines := FText.Replace(#13, '').Split([#10]);
+  var Tokens := Tokenize(FText);
+  var Kept := FFound;
+  for var I := 0 to High(Lines) do
+  begin
+    var Line := Lines[I];
+    var Mark := Pos(IgnoreMark, Line);
+    var Comment := if Mark > 0 then Pos('//', Line) else 0;
+    if (Comment = 0) or (Comment > Mark) or (Trim(Copy(Line, Comment + 2, Mark - Comment - 2)) <> '') then
+      Continue;
+    { in a string (Tokenize gives no comments): not a comment }
+    var Inside := False;
+    var FirstOnLine := False;
+    var LastColumn := 0;
+    var Next := MaxInt;
+    for var Token in Tokens do
+    begin
+      var LastLine := Token.Line;
+      if Token.Kind = tkString then
+        for var Ch in Token.Text do
+          if Ch = #10 then
+            Inc(LastLine);
+      if (Token.Line = I + 1) and (Token.Column <= Mark) then
+      begin
+        FirstOnLine := True;
+        LastColumn := Token.Column + Length(Token.Text) - 1;
+        if Token.Column + Length(Token.Text) > Mark then
+          Inside := True;
+      end;
+      if (Token.Line < I + 1) and (LastLine >= I + 1) then
+        Inside := True;
+      if (Token.Line > I + 1) and (Token.Line < Next) and (Token.Kind <> tkEnd) then
+        Next := Token.Line;
+    end;
+    { nor in the text of another comment }
+    if Inside or (Trim(Copy(Line, LastColumn + 1, Comment - LastColumn - 1)) <> '') then
+      Continue;
+    var Target := if FirstOnLine then I + 1 else Next;
+    { the names, up to the first word that is none }
+    var Names := '|';
+    for var Item in Copy(Line, Mark + Length(IgnoreMark), MaxInt).Split([' ', ',', #9]) do
+    begin
+      if Item = '' then
+        Continue;
+      var Kind := InspectionKindOf(Item);
+      if Kind = '' then
+        Break;
+      Names := Names + Kind + '|';
+    end;
+    var Ignored := False;
+    var Rest: TArray<TInspection> := nil;
+    for var Found in Kept do
+      if (Found.Line = Target) and Names.Contains('|' + Found.Kind + '|') then
+        Ignored := True
+      else
+        Rest := Rest + [Found];
+    Kept := Rest;
+    if Ignored then
+      Continue;
+    { code another build sees (IFDEF): nothing is known of it }
+    var Active := False;
+    for var Token in FTokens do
+      if Token.Line = Target then
+        Active := True;
+    if not Active then
+      Continue;
+    var Item: TInspection;
+    Item.Line := I + 1;
+    Item.Column := Comment;
+    Item.Kind := 'ignore';
+    Item.Message := if Names = '|' then 'lumi:ignore without a code (lumi:ignore LUMI4012 why)' else 'lumi:ignore: nothing to ignore here';
+    Kept := Kept + [Item];
+  end;
+  FFound := Kept;
 end;
 
 procedure TInspector.Run;
@@ -516,10 +1249,38 @@ begin
   var Inspector := TInspector.Create(AText);
   try
     Inspector.Run;
+    Inspector.Ignore;
     Result := Inspector.Found;
   finally
     Inspector.Free;
   end;
+end;
+
+function InspectionKinds: TArray<TInspectionKind>;
+begin
+  SetLength(Result, Length(KindNames));
+  for var I := 0 to High(KindNames) do
+  begin
+    Result[I].Kind := KindNames[I];
+    Result[I].Code := 'LUMI' + IntToStr(FirstCode + I);
+    Result[I].Style := StyleKinds.Contains('|' + KindNames[I] + '|');
+  end;
+end;
+
+function InspectionKindOf(const AName: string): string;
+begin
+  Result := '';
+  for var Known in InspectionKinds do
+    if SameText(AName, Known.Kind) or SameText(AName, Known.Code) then
+      Exit(Known.Kind);
+end;
+
+function InspectionCode(const AKind: string): string;
+begin
+  Result := '';
+  for var Known in InspectionKinds do
+    if SameText(AKind, Known.Kind) then
+      Exit(Known.Code);
 end;
 
 end.

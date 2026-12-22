@@ -153,10 +153,7 @@ begin
   LLabel.Parent := Self;
   LLabel.Left := Sc(MARGIN);
   LLabel.Top := LY;
-  if FMode = pmChange then
-    LLabel.Caption := SLangDef('encrypt.password', '암호')
-  else
-    LLabel.Caption := SLangDef('encrypt.password', '암호');
+  LLabel.Caption := SLangDef('encrypt.password', '암호');
 
   Inc(LY, Sc(LABEL_HEIGHT));
 

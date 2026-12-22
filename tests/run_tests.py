@@ -199,14 +199,14 @@ for native_dir, native_exe, native_name in [('rtl/hash', 'HashCheck.exe', 'hash'
           '%s: %d checks' % (native_name, len(native_ok)), '\n'.join(native_bad) or str(run.returncode))
 # 2e'''-c. the RTL checks with their own runners (System.Math accuracy and properties at -O1 and -O3,
 #       System.Xml against SC's cases, the string/number/char helpers against Delphi's output, the RTL
-#       semantic checks taken from MoonCompiler's RTL-test), the user's manual (lumi manual) and the LumiTests
+#       semantic checks taken from MoonCompiler's RTL-test), the user's manual (lumi manual), lumi lint and the LumiTests
 #       projects of the JSON and REST datasets
 for script, name, marker in [('rtl/math/run_math.py', 'math', 'MATH SUITE OK'), ('rtl/xml/run_xml.py', 'xml', 'XML OK'),
                              ('rtl/helpers/run_helpers.py', 'helpers', 'HELPER COMPARE OK'),
                              ('rtl/netencoding/run_netencoding.py', 'netencoding', 'NETENCODING COMPARE OK'),
                              ('rtl/semantic/run.py', 'rtl semantic', 'RTL SEMANTIC OK'),
                              ('githooks/run_report_check.py', 'commit check', 'REPORT CHECK OK'),
-                             ('run_manual.py', 'manual', 'MANUAL OK')]:
+                             ('run_manual.py', 'manual', 'MANUAL OK'), ('run_lint.py', 'lint', 'LINT OK')]:
     run = subprocess.run([sys.executable, '-I', str(ROOT / 'tests' / script)], capture_output=True, timeout=900,
                          creationflags=FLAGS)
     script_out = run.stdout.decode('utf-8', 'replace')

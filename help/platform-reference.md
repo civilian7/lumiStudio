@@ -21,6 +21,7 @@ dotnet run -c Release --project tools\win32gen   regenerate src\win32 (see tools
 bin\lumi lib                        platform sources -> lib\win64 (.ppu/.o/.fcp) and redist\win64 (.fpl)
 bin\lumi build <project> [--json] [--fix]   mode check, compile, form check (--fix: apply uses fixes)
 bin\lumi check <project> [--json]   the same as build (diagnostics only)
+bin\lumi lint <project|folder|file> [--json]   code that compiles but is likely wrong (nothing is built)
 bin\lumi run   <project>            build and start the application
 bin\lumi package <project> [--config=name] [--check] [--eject]
                                    build, gather out\dist, sign, make the Inno Setup installer (Installers below)
@@ -281,6 +282,39 @@ after conditional compilation.
 | The manual's texts, lock and word files can be read (an error; a form file left out of the manual: a warning) | `LUMI0065` |
 
 Form files are checked when the application is built, not when a form opens.
+
+## Code inspections
+
+`lumi lint` reports code that compiles but is likely wrong, from the text alone; the IDE's editor marks the same
+as it is typed. `lumi build` and `lumi check` report them too (as warnings, once the code compiles), without the
+ones marked *style*.
+
+| Inspection | Kind | Diagnostic |
+|---|---|---|
+| A `// lumi:ignore` that ignores nothing | `ignore` | `LUMI4000` |
+| A `with` statement (*style*) | `with` | `LUMI4001` |
+| An empty `except` block without a comment saying why | `except` | `LUMI4002` |
+| `Exit` in a `finally` block | `finallyExit` | `LUMI4003` |
+| `Destroy` called instead of `Free` (*style*) | `destroy` | `LUMI4004` |
+| A Boolean compared with `True` or `False` (*style*) | `boolean` | `LUMI4005` |
+| A name assigned to itself | `self` | `LUMI4006` |
+| An empty statement after `then`, `do` or `else` (not `while ... do ;`, which waits) | `empty` | `LUMI4007` |
+| `raise` of a typecast, `EError(X)` | `raiseCast` | `LUMI4008` |
+| `Format` with more or fewer arguments than its text has places | `format` | `LUMI4009` |
+| A function that never sets its `Result` | `result` | `LUMI4010` |
+| `Destroy` or `Loaded` without `inherited` | `inherited` | `LUMI4011` |
+| An anonymous method kept from a loop (`Add`, `Queue`, assigned) that uses a variable of the loop: there is one for all passes, inline ones too, so each sees the last value | `loopCapture` | `LUMI4012` |
+| An `else if` with a condition an `if` before it had | `sameCondition` | `LUMI4013` |
+| The same code in `then` and `else` | `sameBranches` | `LUMI4014` |
+| An exception created and not raised | `notRaised` | `LUMI4015` |
+| `raise E` in `on E: ...`: `raise` alone raises it again | `raiseAgain` | `LUMI4016` |
+| A lock (`Enter`, `Lock`, `Acquire` ...) released without `finally` | `unguarded` | `LUMI4017` |
+| An object used after its `Free` | `freedUse` | `LUMI4018` |
+| A statement after `Exit`, `Break`, `Continue` or `raise` | `unreachable` | `LUMI4019` |
+
+`// lumi:ignore LUMI4012 why` on the line, or alone on the line above, leaves a finding out. For a project, by code or
+kind: `.lumiproj` `"lint": {"disable": ["empty"], "enable": ["with"], "errors": ["LUMI4015"]}` - never reported,
+reported by a build although style, an error that fails the build.
 
 ## Installers
 

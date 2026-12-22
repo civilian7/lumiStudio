@@ -8,6 +8,7 @@
                                 into lib\win64, packages (.fpl) into redist\win64
     lumi build [dir] [--json]    mode check, compile, form check
     lumi check [dir] [--json]    mode check and form check only
+    lumi lint  [dir|file] [--json] code that compiles but is likely wrong (LUMI4001.., nothing is built)
     lumi run   [dir]             build, then start the application
     lumi test  [dir] [--json]    build app and test server, run the self-test
     lumi import X.dproj [--force] a Delphi project's settings into X.lumiproj beside it
@@ -38,7 +39,7 @@
 {$R lumi.res}
 
 uses
-  Windows, Winsock2, SysUtils, Classes, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe, LumiDproj, LumiRun, LumiAbi, LumiProjectFile, System.SqlMapper, LumiDeploy, LumiInstaller, LumiDocs, LumiManual, LumiManualShot;
+  Windows, Winsock2, SysUtils, Classes, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe, LumiDproj, LumiRun, LumiAbi, LumiProjectFile, System.SqlMapper, LumiDeploy, LumiInstaller, LumiDocs, LumiManual, LumiManualShot, LumiLint, Insight.Inspections;
 
 type
   TDiag = record
@@ -4566,6 +4567,102 @@ begin
   AddManualDiagnostics(CheckManual(Facts, Texts, ManualOptions));
 end;
 
+{ ---- lumi lint: code inspections (Insight.Inspections, .lumiproj "lint") ---- }
+
+procedure LintFile(const AFileName: string; const ARules: TLintRules; AStyle: Boolean);
+begin
+  var Text := TStringList.Create;
+  try
+    Text.LoadFromFile(AFileName, TEncoding.UTF8);
+    for var Found in CodeInspections(Text.Text) do
+      if ARules.Reports(Found.Kind, AStyle) then
+        AddDiag(AFileName, Found.Line, Found.Column, if ARules.IsError(Found.Kind) then 'error' else 'warning',
+          InspectionCode(Found.Kind), Format('%s (%s)', [Found.Message, Found.Kind]));
+  finally
+    Text.Free;
+  end;
+end;
+
+{ the Pascal files of AFolder, its subfolders' too with ADeep (not what a build or a tool makes) }
+procedure FindSources(const AFolder: string; ADeep: Boolean; AFound: TStringList);
+begin
+  var Search: TSearchRec;
+  if FindFirst(IncludeTrailingPathDelimiter(AFolder) + '*', faAnyFile, Search) <> 0 then
+    Exit;
+  try
+    repeat
+      var Name := IncludeTrailingPathDelimiter(AFolder) + Search.Name;
+      if (Search.Attr and faDirectory) <> 0 then
+      begin
+        if ADeep and not Search.Name.StartsWith('.') and not SameText(Search.Name, 'out') then
+          FindSources(Name, True, AFound);
+      end
+      else if ('|.pas|.fpr|.dpr|.lpr|.fpk|.dpk|.pp|').Contains('|' + LowerCase(ExtractFileExt(Name)) + '|') then
+        AFound.Add(Name);
+    until FindNext(Search) <> 0;
+  finally
+    FindClose(Search);
+  end;
+end;
+
+{ the project's own sources: its folder's, its paths' (not the platform's), and the ones its program names (in '...') }
+procedure LintProject(AStyle: Boolean);
+begin
+  var Rules := LintRulesOf(Project);
+  for var Name in Rules.Unknown do
+    AddDiag(ProjectFileOf(ProjectDir), 0, 0, 'warning', 'LUMI0012', Format('"lint": no such inspection: %s', [Name]));
+  var Files := TStringList.Create;
+  try
+    Files.Sorted := True;
+    Files.Duplicates := dupIgnore;
+    Files.CaseSensitive := False;
+    var PlatformSources := PlatformDir + 'source\';
+    for var Folder in ProjectPaths do
+      if SameText(Folder, ProjectDir) or
+        not SameText(Copy(IncludeTrailingPathDelimiter(Folder), 1, Length(PlatformSources)), PlatformSources) then
+        FindSources(ExpandFileName(Folder), False, Files);
+    var Main := ProjectDir + JStr(Project, 'main');
+    if FileExists(Main) then
+      for var Name in NamedInFiles(Main) do
+        if FileExists(Name) then
+          Files.Add(Name);
+    for var Name in Files do
+      LintFile(Name, Rules, AStyle);
+  finally
+    Files.Free;
+  end;
+end;
+
+{ lumi lint [project folder | folder | file]: without a project, every Pascal file below the folder }
+function LintCommand: Boolean;
+begin
+  Result := True;
+  var Target := ExcludeTrailingPathDelimiter(ProjectDir);
+  if FileExists(Target) then
+    LintFile(Target, LintRulesIn(ExtractFilePath(Target)), True)
+  else if not DirectoryExists(Target) then
+    raise Exception.Create('no such file or folder: ' + Target)
+  else if HasProjectFile(Target) then
+  begin
+    LoadProject;
+    { asked for by name: shown though the project hides its build's warnings }
+    ProjectHideWarnings := False;
+    LintProject(True);
+  end
+  else
+  begin
+    var Files := TStringList.Create;
+    try
+      FindSources(Target, True, Files);
+      Files.Sort;
+      for var Name in Files do
+        LintFile(Name, Default(TLintRules), True);
+    finally
+      Files.Free;
+    end;
+  end;
+end;
+
 { the manual made, and lumi's answer about it }
 procedure MakeManual(const AOptions: TManualOptions; const AFacts: TManualFacts; const ATexts: TManualTexts);
 begin
@@ -5243,10 +5340,25 @@ begin
     Report(Command, Ok and (ErrorCount = 0));
     if Ok and (ErrorCount = 0) then Halt(0) else Halt(1);
   end;
+  if Command = 'lint' then
+  begin
+    try
+      Ok := LintCommand;
+    except
+      on E: Exception do
+      begin
+        AddDiag(ProjectDir, 0, 0, 'error', 'LUMI0000', E.Message);
+        Ok := False;
+      end;
+    end;
+    Report(Command, Ok and (ErrorCount = 0));
+    if Ok and (ErrorCount = 0) then Halt(0) else Halt(1);
+  end;
   if (Command = '') or not ((Command = 'build') or (Command = 'check') or (Command = 'run') or (Command = 'test') or
     (Command = 'tests') or (Command = 'package')) then
   begin
     WriteLn('usage: lumi lib | lumi build|rebuild|check|run|test [project dir] [--json] [--fix] [--format=msbuild|github|delphi] | ' +
+      'lumi lint [project dir|dir|file] [--json] | ' +
       'lumi tests [test project dir] [--coverage] [--junit=file] [--cobertura=file] | lumi ide commands|call ... | ' +
       'lumi form schema|check|fmt ... | lumi manual [facts|check|set|accept|rename|page] ... | lumi sqlmapper <folder> [out.xml] | ' +
       'lumi package [project dir] [--config=name] [--check] [--eject]');
@@ -5309,7 +5421,10 @@ begin
 
     { after the build: its rounds start with no diagnostics }
     CheckDocuments;
-    if Ok and (Command = 'run') then
+    { code that does not compile is not looked at: half a statement looks like many things }
+    if Ok and (ErrorCount = 0) then
+      LintProject(False);
+    if Ok and (ErrorCount = 0) and (Command = 'run') then
       RunTool(OutputExe, [], OutDir, ToolOutput);
     if Ok and (ErrorCount = 0) and (Command = 'package') then
     begin

@@ -2836,7 +2836,7 @@ begin
         if not Button.IsEmpty then
         begin
           var Shot := ExtractFilePath(ExpandFileName(ParamStr(1))) + 'propedit-' + ProbeProperty + '.bmp';
-          Vcl.Base.Forms.Queue(procedure
+          Vcl.Base.Forms.Queue(procedure // lumi:ignore LUMI4012 it runs before the loop goes on
             begin
               var Window: Vcl.Base.Controls.TControl := Vcl.Base.Controls.TWinControl(Shell).FocusedControl;
               if DesignWindowOf(CollectionTarget) is TInspectorCollectionDialog then
@@ -6509,6 +6509,12 @@ begin
   if Assigned(FixKeptPage) then
     Shell.Tabs.ActivePage := FixKeptPage;
   SysUtils.DeleteFile(FixFile);
+  { a closed file's marks leave the Error List }
+  var ClosedRows := 0;
+  for var Row in Shell.MessageArea.ErrorRows do
+    if SameText(Row.FileName, FixFile) then
+      Inc(ClosedRows);
+  Check('inspections: a closed file leaves the error list', ClosedRows = 0, ClosedRows.ToString);
   { the compiler's errors' quick fixes: ; then do put after the code before, a mistyped name to the near one, a
     method without its body completed }
   var CompilerFixFile := ExtractFilePath(MainFile) + 'CompilerFixes.pas';

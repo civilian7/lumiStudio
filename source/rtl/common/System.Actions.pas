@@ -1453,7 +1453,7 @@ begin
   if (Idx>=0) and (Idx<_ShortCuts.Count) then
     Result:=PtrToSh(_ShortCuts.Items[Idx])
   else
-    EListError.CreateFmt(SErrIndexOutOfBounds,[Idx, 0, RegisteredShortCutCount-1]);
+    raise EListError.CreateFmt(SErrIndexOutOfBounds,[Idx, 0, RegisteredShortCutCount-1]);
 end;
 
 

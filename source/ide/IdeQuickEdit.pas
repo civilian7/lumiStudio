@@ -32,6 +32,7 @@ type
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
     constructor CreateQuickEdit(AOwner: TComponent);
+    destructor Destroy; override;
     { shows AComponent of ADesigner's form; nil: nothing }
     procedure Bind(ADesigner: TFormDesigner; AComponent: TComponent);
     { the height its rows and buttons take }
@@ -62,6 +63,15 @@ begin
   KeyPreview := True;
   OnKeyDown := KeyPressed;
   OnClose := WindowClose;
+end;
+
+destructor TQuickEditWindow.Destroy;
+begin
+  if Assigned(FTarget) then
+    FTarget.RemoveFreeNotification(Self);
+  FTarget := nil;
+  FreeAndNil(FVerbButtons);
+  inherited;
 end;
 
 procedure TQuickEditWindow.InitializeNewForm;

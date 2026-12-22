@@ -70,6 +70,14 @@ resourcestring
   SInspectFormat = 'Format 인자 수';
   SInspectResult = 'Result 를 정하지 않는 함수';
   SInspectInherited = 'inherited 없는 재정의';
+  SInspectLoopCapture = '반복문의 변수를 쓰는 익명 함수';
+  SInspectSameCondition = 'else if 에서 되풀이한 조건';
+  SInspectSameBranches = 'then 과 else 가 같음';
+  SInspectNotRaised = '만들고 raise 하지 않은 예외';
+  SInspectRaiseAgain = '예외를 다시 일으킬 때 raise E';
+  SInspectUnguarded = 'finally 없이 푸는 잠금';
+  SInspectFreedUse = 'Free 한 뒤에 쓰는 객체';
+  SInspectUnreachable = '실행되지 않는 문장';
   SFilesNewFile = '새 파일(&N)...';
   SFilesNewFolder = '새 폴더(&F)...';
   SFilesRename = '이름 바꾸기(&M)...';
@@ -1188,7 +1196,7 @@ begin
 end;
 
 const
-  IdeStringItems: array[0..1152] of TResStringItem = (
+  IdeStringItems: array[0..1160] of TResStringItem = (
     (Res: @SRepositoryPlace; Name: 'SRepositoryPlace'),
     (Res: @SRepositoryShipped; Name: 'SRepositoryShipped'),
     (Res: @SRepositoryOwn; Name: 'SRepositoryOwn'),
@@ -1425,6 +1433,14 @@ const
     (Res: @SInspectFormat; Name: 'SInspectFormat'),
     (Res: @SInspectResult; Name: 'SInspectResult'),
     (Res: @SInspectInherited; Name: 'SInspectInherited'),
+    (Res: @SInspectLoopCapture; Name: 'SInspectLoopCapture'),
+    (Res: @SInspectSameCondition; Name: 'SInspectSameCondition'),
+    (Res: @SInspectSameBranches; Name: 'SInspectSameBranches'),
+    (Res: @SInspectNotRaised; Name: 'SInspectNotRaised'),
+    (Res: @SInspectRaiseAgain; Name: 'SInspectRaiseAgain'),
+    (Res: @SInspectUnguarded; Name: 'SInspectUnguarded'),
+    (Res: @SInspectFreedUse; Name: 'SInspectFreedUse'),
+    (Res: @SInspectUnreachable; Name: 'SInspectUnreachable'),
     (Res: @SFilesNewFile; Name: 'SFilesNewFile'),
     (Res: @SFilesNewFolder; Name: 'SFilesNewFolder'),
     (Res: @SFilesRename; Name: 'SFilesRename'),

@@ -815,10 +815,6 @@ begin
     end
     else if Kind = 'module' then
       ModuleList.Items.Add(Event.S['base'] + '   ' + Event.S['path'])
-    else if Kind = 'ready' then
-    begin
-      { a new run: the lists start empty (its main thread and image come before) }
-    end
     else if Kind = 'output' then
       Shell.Log(TrimRight(Event.S['text']))
     else if Kind = 'exception' then

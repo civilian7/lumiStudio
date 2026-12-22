@@ -16,6 +16,7 @@ interface
 {$REGION 'uses'}
 uses
   Vcl.ItemAction,
+  Vcl.ControlEvents,
   Vcl.ActnList,
   System.Classes,
   System.Types,
@@ -663,6 +664,10 @@ type
     /// <param name="AItem">활성화할 아이템. <c>nil</c> 이거나 비활성이면 아무 일도 없다.</param>
     procedure ActivateItem(AItem: TRibbonItem);
     procedure ExecuteItem(AItem: TRibbonItem);
+    { a menu item's handler for one item. Made in a routine, not in the loop that fills the menu: the loop's variables,
+      inline ones too, are one for all its passes }
+    function ExecuteHandler(AItem: TRibbonItem; AChoiceIndex: Integer = -1): TNotifyProc;
+    function ToggleHandler(AItem: TRibbonItem): TNotifyProc;
     function  GalleryCellAt(AItem: TRibbonItem; AX: Integer): Integer;
     /// <summary>
     ///   갤러리 오른쪽 단추 띠(▲▼⌄)가 차지하는 영역. 갤러리가 아니면 빈 사각형.
@@ -3427,17 +3432,7 @@ begin
   try
     for var I := 0 to AItem.Choices.Count - 1 do
     begin
-      { 주의: 클로저가 캡처할 값은 var 블록 지역 변수로 — 반복 변수를 그대로 캡처하면
-        모든 항목이 마지막 값을 가리킨다. }
-      var LCapturedItem: TRibbonItem := AItem;
-      var LCapturedIdx: Integer := I;
-
-      var LMi := LMenu.AddItem(AItem.Choices[I],
-        procedure(Sender: TObject)
-        begin
-          LCapturedItem.ChoiceIndex := LCapturedIdx;
-          ExecuteItem(LCapturedItem);
-        end);
+      var LMi := LMenu.AddItem(AItem.Choices[I], ExecuteHandler(AItem, I));
 
       if Assigned(LMi) then
       begin
@@ -3844,6 +3839,26 @@ begin
   Invalidate;
 end;
 
+function TRibbon.ExecuteHandler(AItem: TRibbonItem; AChoiceIndex: Integer): TNotifyProc;
+begin
+  Result := procedure(ASender: TObject)
+    begin
+      if AChoiceIndex >= 0 then
+        AItem.ChoiceIndex := AChoiceIndex;
+      ExecuteItem(AItem);
+    end;
+end;
+
+function TRibbon.ToggleHandler(AItem: TRibbonItem): TNotifyProc;
+begin
+  Result := procedure(ASender: TObject)
+    begin
+      AItem.Visible := not AItem.Visible;
+      InvalidateLayout;
+      Invalidate;
+    end;
+end;
+
 procedure TRibbon.ShowQuickAccessMenu;
 begin
   { Office 의 '빠른 실행 도구 모음 사용자 지정' — 올려 둔 명령을 켜고 끄고,
@@ -3853,9 +3868,6 @@ begin
     for var I := 0 to FQuickAccess.Count - 1 do
     begin
       var LQ := FQuickAccess[I];
-
-      { 주의: 클로저가 캡처할 참조는 var 블록 지역 변수로. }
-      var LCaptured: TRibbonItem := LQ;
 
       var LName := LQ.DisplayCaption;
 
@@ -3869,13 +3881,7 @@ begin
         LName := Format('명령 %d', [I + 1]);
       end;
 
-      var LMi := LMenu.AddItem(LName,
-        procedure(Sender: TObject)
-        begin
-          LCaptured.Visible := not LCaptured.Visible;
-          InvalidateLayout;
-          Invalidate;
-        end);
+      var LMi := LMenu.AddItem(LName, ToggleHandler(LQ));
 
       if Assigned(LMi) then
       begin
@@ -4001,16 +4007,7 @@ begin
         Continue;
       end;
 
-      { 주의: 클로저가 캡처할 참조는 var 블록 지역 변수로 — 반복 변수를 그대로 캡처하면
-        모든 항목이 마지막 아이템을 가리킨다. }
-      var LCaptured: TRibbonItem := LItem;
-
-      var LMi := LMenu.AddItem(LItem.DisplayCaption,
-        procedure(Sender: TObject)
-        begin
-          ExecuteItem(LCaptured);
-        end,
-        '', LItem.DisplayIcon);
+      var LMi := LMenu.AddItem(LItem.DisplayCaption, ExecuteHandler(LItem), '', LItem.DisplayIcon);
 
       if not Assigned(LMi) then
       begin

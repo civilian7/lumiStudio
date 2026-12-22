@@ -1,0 +1,11 @@
+program LintApp;
+
+{$APPTYPE CONSOLE}
+
+uses
+  LintBad, LintGood;
+
+begin
+  RunBad;
+  RunGood;
+end.

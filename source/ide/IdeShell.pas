@@ -1502,6 +1502,7 @@ begin
   begin
     if (AIndex >= 0) and (AIndex < Tabs.PageCount) then
       EmitEvent('module.closed', ['path', Tabs.Pages[AIndex].Hint]);
+      Diagnostics.FileClosed(Tabs.Pages[AIndex].Hint);
     Exit;
   end;
   AAllow := False;

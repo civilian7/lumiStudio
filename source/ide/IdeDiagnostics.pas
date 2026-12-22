@@ -53,6 +53,8 @@ type
     procedure ShowDiagnostics;
     { an editor's text through the quick syntax check (a Pascal source); its marks shown }
     procedure QuickCheck(AEditor: TCodeEditor; const AFileName: string);
+    { its quick marks go with it: the Error List has the open files' }
+    procedure FileClosed(const AFileName: string);
     procedure InsightTick(Sender: TObject);
     function InsightShadow: string;
     { Alt+Enter: what can be done for the name at the caret - "uses:<Unit>" for each unit that declares it,
@@ -75,7 +77,7 @@ implementation
 {$REGION 'uses'}
 uses
   System.Math, System.IOUtils, System.TypInfo, Win32.UI.WindowsAndMessaging, Win32.System.Threading,
-  Vcl.Commands, Vcl.Styles, Vcl.IdeServices, Vcl.Clipbrd, System.Lang, Insight.Syntax, Insight.Inspections, Insight.Outline,
+  Vcl.Commands, Vcl.Styles, Vcl.IdeServices, Vcl.Clipbrd, System.Lang, Insight.Syntax, Insight.Inspections, LumiLint, Insight.Outline,
   Vcl.Bar, Vcl.Controls, Vcl.Dock.Types, Vcl.Buttons, Vcl.Labels, Vcl.Inspector.Rtti, Vcl.Themes, Vcl.TextEditor.KeyCommands, Vcl.Direct2D,
   IdeShell, IdeStrings, IdeMenus, IdeInsightApi, LumiProjectFile, IdeToolPaths;
 {$ENDREGION}
@@ -360,19 +362,23 @@ begin
     end;
   if Shell.Options.Inspections and ((Extension = '.pas') or (Extension = '.fpr') or (Extension = '.dpr') or (Extension = '.fpk') or (Extension = '.dpk') or (Extension = '.pp') or
     (Extension = '.lpr')) then
+  begin
+    { the project's own choice (.lumiproj "lint") over the options }
+    var Rules := LintRulesIn(Shell.FFolder);
     for var Inspection in CodeInspections(AEditor.Text) do
     begin
-      if Shell.Options.DisabledInspections.Contains(',' + Inspection.Kind + ',') then
+      if Shell.Options.DisabledInspections.Contains(',' + Inspection.Kind + ',') or not Rules.Reports(Inspection.Kind, True) then
         Continue;
       var Diagnostic: TDiagnostic;
       Diagnostic.FileName := AFileName;
       Diagnostic.Line := Inspection.Line;
       Diagnostic.Column := Inspection.Column;
-      Diagnostic.Severity := 'warning';
-      Diagnostic.Message := Inspection.Message;
+      Diagnostic.Severity := if Rules.IsError(Inspection.Kind) then 'error' else 'warning';
+      Diagnostic.Message := Format('%s (%s)', [Inspection.Message, InspectionCode(Inspection.Kind)]);
       Diagnostic.Code := Inspection.Kind;
       Kept := Kept + [Diagnostic];
     end;
+  end;
   { a class behind its interfaces, an interface its classes are behind }
   Kept := Kept + Shell.CodeInsight.InterfaceDiagnostics(AEditor, AFileName);
   { the plugins' providers for the file (ICodeInsightProvider) }
@@ -382,12 +388,27 @@ begin
   Shell.MessageArea.RefillErrors;
 end;
 
+procedure TIdeDiagnostics.FileClosed(const AFileName: string);
+begin
+  var Kept: TArray<TDiagnostic> := nil;
+  for var Diagnostic in QuickDiagnostics do
+    if not SameText(Diagnostic.FileName, AFileName) then
+      Kept := Kept + [Diagnostic];
+  if Length(Kept) = Length(QuickDiagnostics) then
+    Exit;
+  QuickDiagnostics := Kept;
+  Shell.MessageArea.RefillErrors;
+end;
+
 procedure TIdeDiagnostics.ShowDiagnostics;
 begin
   { the check's files where they are, then the quick marks on lines it has not marked }
   var ADiagnostics: TArray<TDiagnostic> := nil;
   for var Diagnostic in CheckedDiagnostics do
   begin
+    { lumi's inspections (LUMI40..): an open file's are QuickDiagnostics, as the text is now }
+    if Diagnostic.Code.StartsWith('LUMI40') then
+      Continue;
     var Mapped := Diagnostic;
     if (CheckedFrom <> '') and SameText(Copy(Mapped.FileName, 1, Length(CheckedFrom)), CheckedFrom) then
       Mapped.FileName := CheckedTo + Copy(Mapped.FileName, Length(CheckedFrom) + 1, MaxInt);
