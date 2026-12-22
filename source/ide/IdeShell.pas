@@ -247,8 +247,8 @@ type
     procedure Paint(ACanvas: Vcl.Base.Graphics.TCanvas); override;
   public
     Glyph: string;
-    { the bar's height (the desktop box, as the window's buttons) }
-    FullHeight: Boolean;
+    { a box with a border (the desktop, the search): further from its neighbour than the plain buttons }
+    Boxed: Boolean;
   end;
 
   { the inspector's rows and in-place editing (protected in SC): the open API's inspector.valueRect, the self-test }
@@ -8824,12 +8824,8 @@ begin
   begin
     var Tool := Tools[Index];
     X := X - Tool.Width;
-    { the desktop box as tall as the window's buttons, the others centred }
-    if (Tool is TIdeTitleTool) and TIdeTitleTool(Tool).FullHeight then
-      Tool.SetBounds(X, 0, Tool.Width, Height)
-    else
-      Tool.SetBounds(X, Round((Height - Tool.Height) / 2), Tool.Width, Tool.Height);
-    X := X - 2;
+    Tool.SetBounds(X, Round((Height - Tool.Height) / 2), Tool.Width, Tool.Height);
+    X := X - (if (Tool is TIdeTitleTool) and TIdeTitleTool(Tool).Boxed then 8 else 2);
   end;
 end;
 
@@ -8896,13 +8892,14 @@ begin
   { Delphi's desktop box before the search: the layout's name, its menu on a click }
   TitleDesktop := ToolButton(170, #$E70D, DesktopsClick);
   TitleDesktop.Name := 'TitleDesktop';
-  TitleDesktop.StyleClass := 'title-tool title-desktop';
-  TitleDesktop.FullHeight := True;
+  TitleDesktop.StyleClass := 'title-tool title-box';
+  TitleDesktop.Boxed := True;
   { IDE Insight (Ctrl+.) as a search box }
   { Segoe Fluent Icons: ChevronDown, Search, Ringer, (the theme's in UpdateTitleBar) }
   TitleSearch := ToolButton(200, #$E721, TitleSearchClick);
   TitleSearch.Name := 'TitleSearch';
-  TitleSearch.StyleClass := 'title-tool title-search';
+  TitleSearch.StyleClass := 'title-tool title-box';
+  TitleSearch.Boxed := True;
   TitleNotices := ToolButton(32, #$EA8F, NoticesClick);
   TitleNotices.Name := 'TitleNotices';
   TitleLanguage := ToolButton(32, '', LanguageToggleClick);

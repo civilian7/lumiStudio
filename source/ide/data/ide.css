@@ -24,7 +24,8 @@ CustomEdit, Memo, DateTimePicker {
   border-radius: 6px;
 }
 
-/* the caption bar's buttons (lumiStudio's TIdeTitleTool): flat, a shade under the mouse; the command search a box.
+/* the caption bar's buttons (lumiStudio's TIdeTitleTool): flat, a shade under the mouse; the desktop and the
+   command search boxes.
    Their colours: the bar's variables (--text, --border), set from the IDE's theme */
 TitleBarButton.title-tool {
   background-color: transparent;
@@ -36,12 +37,9 @@ TitleBarButton.title-tool {
   /* the shade fades in and out as the window's buttons' */
   transition: background-color 120ms;
 }
-/* the desktop box: as the window's buttons - as tall, their shades */
-TitleBarButton.title-desktop:hover { background-color: light-dark(rgb(0 0 0 / 6%), rgb(255 255 255 / 8%)); }
-TitleBarButton.title-desktop:active { background-color: light-dark(rgb(0 0 0 / 12%), rgb(255 255 255 / 14%)); }
 TitleBarButton.title-tool:hover { background-color: rgb(128 128 128 / 18%); }
 TitleBarButton.title-tool:active { background-color: rgb(128 128 128 / 30%); }
-TitleBarButton.title-search {
+TitleBarButton.title-box {
   border-width: 1px;
   border-color: var(--border);
 }
