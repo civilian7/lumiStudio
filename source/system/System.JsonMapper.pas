@@ -198,8 +198,8 @@ begin
     else
       AObj.F[AKey] := AValue.AsExtended;
   tkEnumeration:
-    if (AValue.TypeInfo = TypeInfo(Boolean)) then
-      AObj.B[AKey] := AValue.AsBoolean
+    if (AValue.TypeInfo^.Kind = tkBool) then
+      AObj.B[AKey] := AValue.AsOrdinal <> 0
     else
       AObj.S[AKey] := GetEnumName(AValue.TypeInfo, AValue.AsOrdinal);
   tkString, tkUString, tkLString, tkWString, tkChar, tkWChar:
@@ -231,8 +231,8 @@ begin
     else
       AArr.Add(AValue.AsExtended);
   tkEnumeration:
-    if (AValue.TypeInfo = TypeInfo(Boolean)) then
-      AArr.Add(AValue.AsBoolean)
+    if (AValue.TypeInfo^.Kind = tkBool) then
+      AArr.Add(AValue.AsOrdinal <> 0)
     else
       AArr.Add(GetEnumName(AValue.TypeInfo, AValue.AsOrdinal));
   tkString, tkUString, tkLString, tkWString, tkChar, tkWChar:
@@ -305,10 +305,10 @@ begin
     end
     else
       Result := TValue.From<Double>(AVal.FloatValue);
+  { (a type's own kind: tkBool for Boolean, ByteBool..; TValue.Kind says tkEnumeration, as Delphi) }
+  tkBool:
+    Result := TValue.FromOrdinal(ATypeInfo, Ord(AVal.BoolValue));
   tkEnumeration:
-    if (ATypeInfo = TypeInfo(Boolean)) then
-      Result := TValue.FromOrdinal(ATypeInfo, Ord(AVal.BoolValue))
-    else
     begin
       LOrd := GetEnumValue(ATypeInfo, AVal.Value);
       if (LOrd < 0) then

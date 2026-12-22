@@ -6142,6 +6142,9 @@ begin
               tkEnumeration:
                 SetOrdProp(AObject, PropList[Index], Item.IntValue);
 
+              tkBool:
+                SetOrdProp(AObject, PropList[Index], Ord(Item.BoolValue));
+
               tkFloat:
                 begin
                   PropType := PropList[Index].PropType;
@@ -6239,14 +6242,10 @@ begin
               InternAdd(PropName, GetOrdProp(AObject, PropList[Index]));
 
             tkEnumeration:
-              begin
-                PropType := PropList[Index].PropType;
-                if (PropType = TypeInfo(Boolean)) or (PropType = TypeInfo(ByteBool)) or
-                   (PropType = TypeInfo(WordBool)) or (PropType = TypeInfo(LongBool)) then
-                  InternAdd(PropName, GetOrdProp(AObject, PropList[Index]) <> 0)
-                else
-                  InternAdd(PropName, GetOrdProp(AObject, PropList[Index]));
-              end;
+              InternAdd(PropName, GetOrdProp(AObject, PropList[Index]));
+
+            tkBool:
+              InternAdd(PropName, GetOrdProp(AObject, PropList[Index]) <> 0);
 
             tkFloat:
               begin

@@ -35,6 +35,8 @@ uses
   Vcl.GridStyleRules,
   Vcl.Labels,
   Vcl.Edit,
+  Vcl.OtpInput,
+  Vcl.UIAProvider,
   Vcl.Memo,
   Vcl.ListBox,
   Vcl.ListView,
@@ -103,6 +105,10 @@ type
     procedure Grid_SelectedCell_KeepsItsFontStyle;
     { the focused row's frame inside the grid's border, whichever edges it has (2026-12-23: the left one was covered) }
     procedure Grid_FocusFrame_InsideTheBorder;
+    { Abort says nothing, another exception is told (2026-12-23: the error window for both) }
+    procedure Application_AbortIsSilent;
+    { a masked PIN is not given to UI Automation (2026-12-23) }
+    procedure OtpInput_MaskedValueStaysHidden;
     { neither the program nor SetWindowPos makes the window smaller or larger (2026-12-22: only data) }
     procedure Form_KeepsItsConstraints;
     { a white band on a dialog (2026-12-22) }
@@ -583,6 +589,58 @@ begin
     if TFile.Exists(Picture) then
       TFile.Delete(Picture);
   end;
+end;
+
+type
+  TExceptionCounter = class
+    Told: string;
+    procedure Tell(ASender: TObject; AException: Exception);
+  end;
+
+procedure TExceptionCounter.Tell(ASender: TObject; AException: Exception);
+begin
+  Told := Told + AException.ClassName + ' ';
+end;
+
+procedure TControlsTests.OtpInput_MaskedValueStaysHidden;
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    var Pin := TOtpInput.Create(Host);
+    Pin.Parent := Host;
+    Pin.Digits := 4;
+    Pin.Text := '1234';
+    Chk.AreEqual('1234', (Pin as IAccessibleControl).UIAValue, 'shown');
+    Pin.PasswordChar := '*';
+    Chk.AreEqual('****', (Pin as IAccessibleControl).UIAValue, 'masked');
+    Chk.AreEqual('1234', Pin.Text, 'the program''s own');
+  finally
+    Host.Free;
+  end;
+end;
+
+procedure TControlsTests.Application_AbortIsSilent;
+begin
+  var Counter := autofree TExceptionCounter.Create;
+  var Kept := Application.OnException;
+  Application.OnException := Counter.Tell;
+  try
+    try
+      Abort;
+    except
+      on E: Exception do
+        Application.HandleException(E);
+    end;
+    try
+      raise EConvertError.Create('told');
+    except
+      on E: Exception do
+        Application.HandleException(E);
+    end;
+  finally
+    Application.OnException := Kept;
+  end;
+  Chk.AreEqual('EConvertError ', Counter.Told);
 end;
 
 procedure TControlsTests.Grid_FocusFrame_InsideTheBorder;

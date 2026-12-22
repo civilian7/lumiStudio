@@ -25,7 +25,8 @@ uses
   ResilienceTests,
   SysInfoTests,
   UrlFetchTests,
-  OsLayerTests;
+  OsLayerTests,
+  JsonBoolTests;
 {$ENDREGION}
 
 begin

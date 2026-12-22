@@ -1018,7 +1018,8 @@ end;
 
 function TOtpInput.UIAValue: string;
 begin
-  Result := FText;
+  // 가린 값(PIN)은 다른 프로그램에도 내주지 않는다 — TCustomEdit 와 같은 규칙.
+  Result := if FPasswordChar <> #0 then StringOfChar(FPasswordChar, Length(FText)) else FText;
 end;
 
 procedure TOtpInput.UpdatePreferredSize;

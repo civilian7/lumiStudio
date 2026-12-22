@@ -4179,6 +4179,7 @@ Vcl.ControlsReg.SGridPanelDescription=A panel that lays its controls out in rows
 Vcl.ControlsReg.SValueListEditorDescription=Edits name=value pairs in a grid.
 Vcl.ControlsReg.SSpinEditDescription=A number box with up and down buttons.
 Vcl.ControlsReg.SPaintBoxDescription=An area its OnPaint draws.
+Vcl.ControlsReg.SOtpInputDescription=A box for each digit of a code or a PIN; OnComplete runs when all are filled.
 Vcl.ControlsReg.STabControlDescription=A row of tabs over one content area.
 Vcl.ControlsReg.SPageControlDescription=Tabs, each with a page of its own.
 Vcl.ControlsReg.SSliderDescription=A slider: drag to choose a value.

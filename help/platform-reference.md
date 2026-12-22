@@ -33,8 +33,10 @@ bin\lumi manual <project> [--lang=ko] [--form=TForm]
                                    --no-shots: no pictures of the forms);
                                    also manual facts|check|set|accept|rename|page
 bin\lumi test  <project> [--json]   build the app and its test server, run the self-test
-bin\lumi tests <test project> [--coverage] [--junit=file] [--cobertura=file]
-                                   build and run the unit tests (LumiTests); exit 3 when a test fails
+bin\lumi tests <test project> [--timeout=seconds] [--coverage] [--junit=file] [--cobertura=file]
+                                   build and run the unit tests (LumiTests); exit 3 when a test fails. A test that
+                                   says nothing for 120 seconds (--timeout, or "testTimeout" in .lumiproj; 0: no
+                                   limit) is stopped and an error, in the IDE's Test Explorer too
                                    (--format=msbuild|github|delphi for the messages, on every command)
 bin\lumilsp                         language server (LSP over stdio): the same diagnostics in an editor
 bin\lumidesign palette [--json]     design host: load the design-time packages, list the registered components

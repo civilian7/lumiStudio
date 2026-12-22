@@ -3123,6 +3123,9 @@ var
   Module: HMODULE;
   ModName: array[0..260] of WideChar;
 begin
+  { Abort: the silent end of what was going on, nobody's error (Delphi) }
+  if E is EAbort then
+    Exit;
   { where it happened, so that a tool can map it to a symbol }
   ModName[0] := #0;
   if GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS or GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, PWideChar(ExceptAddr), Module) then

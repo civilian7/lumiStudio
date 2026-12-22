@@ -40,7 +40,7 @@
 {$R lumi.res}
 
 uses
-  Windows, Winsock2, SysUtils, Classes, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe, LumiDproj, LumiRun, LumiAbi, LumiProjectFile, System.SqlMapper, LumiDeploy, LumiInstaller, LumiDocs, LumiManual, LumiManualShot, LumiLint, LumiFormat, Insight.Inspections, Insight.Format;
+  Windows, Winsock2, SysUtils, Classes, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe, LumiDproj, LumiRun, LumiAbi, LumiProjectFile, System.SqlMapper, LumiDeploy, LumiInstaller, LumiDocs, LumiManual, LumiManualShot, LumiLint, LumiFormat, LumiTestRun, Insight.Inspections, Insight.Format;
 
 type
   TDiag = record
@@ -138,6 +138,8 @@ var
   { "NAME<TAB>Unit" lines, sorted: which unit declares a name }
   Symbols: TStringList;
   Applied: TStringList;
+  { lumi tests --timeout, in seconds (-1: the project's) }
+  TestTimeout: Integer = -1;
   { .lumiproj "unitScopes": uses Vcl.Base.Forms as Forms (-FN) }
   UnitScopes: TStringArray;
   { .lumiproj "uses": units every unit of the project uses (--project-uses) }
@@ -3789,7 +3791,8 @@ end;
 
   lumi tests [test project dir] [--coverage] [--junit=file] [--cobertura=file] [--format=...] [--json]
   The test project's program (uses LumiTests) built and run; each failed test a message at its line; --coverage runs
-  it under lumidbg cover (the project's folder and its search paths measured). Exit code: 0 passed, 1 the build
+  it under lumidbg cover (the project's folder and its search paths measured). A test that says nothing for
+  --timeout seconds (else the project's "testTimeout", else 120; 0: no limit) is stopped and an error. Exit code: 0 passed, 1 the build
   failed, 3 a test failed. }
 function UnitTests: Boolean;
 var
@@ -3798,7 +3801,9 @@ begin
   Result := Build;
   if not Result then
     Exit;
-  var Lines: TArray<string> := nil;
+  var Timeout := if TestTimeout >= 0 then TestTimeout else TestTimeoutOf(ProjectDir);
+  var Stopped := False;
+  var ExitedWith := 0;
   var Covered: TArray<TJsonObject> := nil;
   if CoverageMode then
   begin
@@ -3810,7 +3815,7 @@ begin
         Folders := Folders + [Folder];
     end;
     Say('  tests under lumidbg cover');
-    RunTool(RuntimeDir + 'lumidbg.exe', ['cover', string.Join(';', Folders), OutputExe], ProjectDir, Output);
+    RunLimited(RuntimeDir + 'lumidbg.exe', ['cover', string.Join(';', Folders), OutputExe], ProjectDir, Timeout, Output, Stopped);
     var Ran := '';
     for var Line in Output.Split([#10]) do
     begin
@@ -3825,18 +3830,21 @@ begin
       else if Event.S['event'] = 'coverage' then
         Covered := Covered + [Event]
       else
+      begin
+        if Event.S['event'] = 'exited' then
+          ExitedWith := Event.I['code'];
         Event.Free;
+      end;
     end;
     Output := Ran;
   end
   else
   begin
     Say('  tests');
-    RunTool(OutputExe, [], ProjectDir, Output);
+    ExitedWith := RunLimited(OutputExe, [], ProjectDir, Timeout, Output, Stopped);
   end;
-  for var Line in Output.Split([#10]) do
-    if Trim(Line).StartsWith('{') then
-      Lines := Lines + [Trim(Line)];
+  var Lines := TestEvents(Output, ExitedWith, Stopped, Timeout);
+  var Unfinished := '';
   { the results: a message each failed test, JUnit's XML by class }
   var Run := 0;
   var Failed := 0;
@@ -3851,6 +3859,8 @@ begin
       if Event = nil then
         Continue;
       try
+        if Event.S['event'] = 'done' then
+          Unfinished := Event.S['message'];
         if Event.S['event'] <> 'test' then
           Continue;
         Inc(Run);
@@ -3903,9 +3913,11 @@ begin
       end;
     end;
     Say(Format('  tests: %d run, %d failed, %d errors, %d ignored', [Run, Failed, Errors, Skipped]));
-    if Run = 0 then
+    if Unfinished <> '' then
+      AddDiag(OutputExe, 0, 0, 'error', 'LUMI0012', 'the tests did not run to their end: ' + Unfinished)
+    else if Run = 0 then
       AddDiag(OutputExe, 0, 0, 'error', 'LUMI0012', 'no tests ran (is this a test project? its program uses LumiTests)');
-    TestsFailed := (Failed + Errors > 0) or (Run = 0);
+    TestsFailed := (Failed + Errors > 0) or (Run = 0) or (Unfinished <> '');
     if JUnitFile <> '' then
     begin
       var Xml := TStringBuilder.Create;
@@ -5278,6 +5290,15 @@ begin
       CoverageMode := True;
       DebugBuild := True;
     end
+    else if Arg.StartsWith('--timeout=') then
+    begin
+      TestTimeout := StrToIntDef(Copy(Arg, Length('--timeout=') + 1, MaxInt), -1);
+      if TestTimeout < 0 then
+      begin
+        WriteLn('--timeout: a number of seconds (0: no limit)');
+        Halt(2);
+      end;
+    end
     else if Arg.StartsWith('--junit=') then JUnitFile := Copy(Arg, Length('--junit=') + 1, MaxInt)
     else if Arg.StartsWith('--cobertura=') then CoberturaFile := Copy(Arg, Length('--cobertura=') + 1, MaxInt)
     else if Arg.StartsWith('--format=') then MessageFormat := LowerCase(Copy(Arg, Length('--format=') + 1, MaxInt))
@@ -5435,7 +5456,7 @@ begin
   begin
     WriteLn('usage: lumi lib | lumi build|rebuild|check|run|test [project dir] [--json] [--fix] [--format=msbuild|github|delphi] | ' +
       'lumi lint [project dir|dir|file] [--json] | lumi format [project dir|dir|file] [--check] [--json] | ' +
-      'lumi tests [test project dir] [--coverage] [--junit=file] [--cobertura=file] | lumi ide commands|call ... | ' +
+      'lumi tests [test project dir] [--timeout=seconds] [--coverage] [--junit=file] [--cobertura=file] | lumi ide commands|call ... | ' +
       'lumi form schema|check|fmt ... | lumi manual [facts|check|set|accept|rename|page] ... | lumi sqlmapper <folder> [out.xml] | ' +
       'lumi package [project dir] [--config=name] [--check] [--eject]');
     Halt(2);

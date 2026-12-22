@@ -18,9 +18,11 @@ type
 
 { AExe with AArgs in ADir ('' the current folder), no console window; its output (stderr too when
   AWithStderr) given to AOnChunk as it comes (nil: none) and returned whole; the exit code. EOSError when it
-  cannot start. }
+  cannot start.
+  AIdleMs: how long it may say nothing (0: as long as it likes) before it is stopped with everything it started;
+  AStopped^ then True. }
 function RunCapture(const AExe: string; const AArgs: array of string; const ADir: string; AWithStderr: Boolean;
-  AOnChunk: TRunChunk; out AOutput: RawByteString): Cardinal;
+  AOnChunk: TRunChunk; out AOutput: RawByteString; AIdleMs: Cardinal = 0; AStopped: PBoolean = nil): Cardinal;
 
 { AExe with AArgs started on its own (no console window, no pipes): its process handle, for StopProcess.
   EOSError when it cannot start. }
@@ -87,9 +89,11 @@ begin
 end;
 
 function RunCapture(const AExe: string; const AArgs: array of string; const ADir: string; AWithStderr: Boolean;
-  AOnChunk: TRunChunk; out AOutput: RawByteString): Cardinal;
+  AOnChunk: TRunChunk; out AOutput: RawByteString; AIdleMs: Cardinal; AStopped: PBoolean): Cardinal;
 begin
   AOutput := '';
+  if Assigned(AStopped) then
+    AStopped^ := False;
   var Security: TSecurityAttributes := Default(TSecurityAttributes);
   Security.nLength := SizeOf(Security);
   Security.bInheritHandle := True;
@@ -106,11 +110,35 @@ begin
     { ours closed: the pipe ends when the child (and what it started with the handle) is done }
     CloseHandle(WriteEnd);
     WriteEnd := 0;
+    { with a limit, in a job: what the program starts is stopped with it }
+    var Job: THandle := 0;
+    if AIdleMs > 0 then
+    begin
+      Job := CreateJobObject(nil, nil);
+      AssignProcessToJobObject(Job, Info.hProcess);
+    end;
     try
       var Chunk: array[0..4095] of Byte;
       var Count: DWORD := 0;
-      while ReadFile(ReadEnd, Chunk[0], SizeOf(Chunk), Count, nil) and (Count > 0) do
+      var LastHeard := GetTickCount64;
+      while True do
       begin
+        { a read waits for ever: with a limit only what is there is read }
+        var Waiting: DWORD := 0;
+        while (AIdleMs > 0) and PeekNamedPipe(ReadEnd, nil, 0, nil, @Waiting, nil) and (Waiting = 0) and
+          (GetTickCount64 - LastHeard < AIdleMs) do
+          Sleep(10);
+        if (AIdleMs > 0) and (Waiting = 0) and (GetTickCount64 - LastHeard >= AIdleMs) then
+        begin
+          if Assigned(AStopped) then
+            AStopped^ := True;
+          TerminateJobObject(Job, 1);
+          TerminateProcess(Info.hProcess, 1);
+          Break;
+        end;
+        if not ReadFile(ReadEnd, Chunk[0], SizeOf(Chunk), Count, nil) or (Count = 0) then
+          Break;
+        LastHeard := GetTickCount64;
         var Part: RawByteString;
         SetString(Part, PAnsiChar(@Chunk[0]), Count);
         AOutput := AOutput + Part;
@@ -121,6 +149,8 @@ begin
       Result := 0;
       GetExitCodeProcess(Info.hProcess, Result);
     finally
+      if Job <> 0 then
+        CloseHandle(Job);
       CloseHandle(Info.hThread);
       CloseHandle(Info.hProcess);
     end;

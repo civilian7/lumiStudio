@@ -10,10 +10,12 @@ unit LumiTests;
   RegisterTest in the unit's initialization) and writes one JSON object a line - the IDE's Test Explorer reads them,
   people read the summary at the end:
 
+    {"event":"started","class":"TCalcTests","method":"TestAdd","unit":"CalcTests"}
     {"event":"test","class":"TCalcTests","method":"TestAdd","unit":"CalcTests","status":"pass","ms":0}
     {"event":"test",...,"status":"fail","message":"expected 3 but was 4","line":21}
     {"event":"done","run":12,"failed":1,"errors":0,"ignored":0}
 
+  started: the test that runs now (whoever waits can tell which one hung or ended the program).
   status: pass, fail (a Check), error (an exception), ignored. --list writes the tests without running them
   (event "found"); --only=TClass.Method,TClass (classes or tests) runs those alone. The exit code is 1 when a test
   failed. *)
@@ -105,6 +107,8 @@ begin
   FMessage := '';
   FLine := 0;
   FUnit := UnitOf(ATest);
+  Emit('{"event":"started","class":' + JsonText(ATest.ClassName) + ',"method":' + JsonText(ATest.TestName) +
+    ',"unit":' + JsonText(FUnit) + '}');
   FStarted := GetTickCount64;
 end;
 

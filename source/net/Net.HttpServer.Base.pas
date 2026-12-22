@@ -1565,6 +1565,8 @@ type
     procedure DoOnRequestBegin(const AConnection: IHttpConnection); virtual;
     procedure DoOnRequest(const AConnection: IHttpConnection); virtual;
     procedure DoOnRequestEnd(const AConnection: IHttpConnection; const ASuccess: Boolean); virtual;
+    /// <summary>요청이 되지 못한 입력(깨진 요청, 상한을 넘은 헤더·본문)에 답한다. 기본은 상태 코드와 짧은 글.</summary>
+    procedure DoParseFailed(const AConnection: IHttpConnection; const AStatusCode: Integer; const AError: string); virtual;
 
     // 디스패치 확장 훅(파생에서 채움). Base 는 모두 비어 있음.
     procedure DoApplySession(const ARequest: IHttpRequest; const AResponse: IHttpResponse); virtual;
@@ -2203,7 +2205,7 @@ begin
 
   // 요청을 끝까지 읽지 못했으므로(FRequestRead=False) 응답 뒤 연결을 닫는다 — _WillClose.
   // (파서가 실패 후 입력을 소비해 무한 재파싱을 막으므로, 여기서 send 완료 콜백이 정상 도달함)
-  FResponse.SendStatus(ACode, AError);
+  FServer.DoParseFailed(Self, ACode, AError);
 end;
 
 procedure THttpConnection._OnParseSuccess;
@@ -2345,6 +2347,12 @@ begin
 
   if Assigned(FOnRequestBegin) then
     FOnRequestBegin(Self, AConnection);
+end;
+
+procedure THttpServerBase.DoParseFailed(const AConnection: IHttpConnection; const AStatusCode: Integer;
+  const AError: string);
+begin
+  AConnection.Response.SendStatus(AStatusCode, AError);
 end;
 
 procedure THttpServerBase.DoOnRequestEnd(const AConnection: IHttpConnection; const ASuccess: Boolean);

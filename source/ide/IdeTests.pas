@@ -63,7 +63,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.IOUtils, System.RegularExpressions, System.Math, System.Json, Insight.Outline, System.Lang, IdeShell, IdeStrings, LumiProjectFile, IdeToolPaths;
+  System.IOUtils, System.RegularExpressions, System.Math, System.Json, Insight.Outline, System.Lang, IdeShell, IdeStrings, LumiProjectFile, LumiTestRun, IdeToolPaths;
 {$ENDREGION}
 
 type
@@ -239,12 +239,11 @@ end;
 
 function TIdeTests.TestProgramLines(const AProgram: string; const AArgs: TArray<string>): TArray<string>;
 begin
-  var Output := '';
-  RunToEnd(AProgram, AArgs, Output);
-  Result := nil;
-  for var Line in Output.Split([#10]) do
-    if Trim(Line).StartsWith('{') then
-      Result := Result + [Trim(Line)];
+  var Output: string;
+  var Stopped: Boolean;
+  var Timeout := TestTimeoutOf(TestProjectFolder);
+  var ExitedWith := RunLimited(AProgram, AArgs, '', Timeout, Output, Stopped);
+  Result := TestEvents(Output, ExitedWith, Stopped, Timeout);
 end;
 
 procedure TIdeTests.RefreshTests;
@@ -313,6 +312,9 @@ begin
       end
       else if Event.S['event'] = 'done' then
       begin
+        { hung or ended before its end: why }
+        if Event.S['message'] <> '' then
+          Shell.Log(Event.S['message'], okWarning);
         Shell.Log(SRes(@STestsSummary, [Event.I['run'], Event.I['failed'], Event.I['errors']]));
         EmitEvent('test.finished', ['run', Event.I['run'], 'failed', Event.I['failed'], 'errors', Event.I['errors']]);
         Shell.Notify(SRes(@STestsSummary, [Event.I['run'], Event.I['failed'], Event.I['errors']]));
@@ -346,8 +348,11 @@ begin
     if (Candidate <> '') and not IsListed(Candidate, Folders) then
       Folders := Folders + [Candidate];
   var Lumi := LumiExePath;
-  var Answer := '';
-  RunToEnd(ExtractFilePath(Lumi) + 'lumidbg.exe', ['cover', string.Join(';', Folders), TestProgram], Answer);
+  var Answer: string;
+  var Stopped: Boolean;
+  var Timeout := TestTimeoutOf(Folder);
+  RunLimited(ExtractFilePath(Lumi) + 'lumidbg.exe', ['cover', string.Join(';', Folders), TestProgram], '', Timeout, Answer, Stopped);
+  var ExitedWith := 0;
   LastCoverageAnswer := Answer;
   var Output := '';
   CoverageLines.Clear;
@@ -359,6 +364,8 @@ begin
     try
       if Event.S['event'] = 'output' then
         Output := Output + Event.S['text']
+      else if Event.S['event'] = 'exited' then
+        ExitedWith := Event.I['code']
       else if Event.S['event'] = 'coverage' then
       begin
         var FileName := LowerCase(Event.S['file']);
@@ -382,11 +389,7 @@ begin
       Event.Free;
     end;
   end;
-  var TestLines: TArray<string> := nil;
-  for var Line in Output.Split([#10]) do
-    if Trim(Line).StartsWith('{') then
-      TestLines := TestLines + [Trim(Line)];
-  ApplyTestOutput(TestLines);
+  ApplyTestOutput(TestEvents(Output, ExitedWith, Stopped, Timeout));
   for var Index := 0 to Shell.Tabs.PageCount - 1 do
     Shell.Tabs.Pages[Index].Invalidate;
 end;
