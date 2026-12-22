@@ -116,6 +116,8 @@ type
 
     { ---- VCL's virtual methods SC's forms override ---- }
     procedure InitializeNewForm; virtual;
+    { what both constructors do after the platform's own }
+    procedure PrepareNewForm;
     procedure CreateParams(var Params: TCreateParams); virtual;
     { the window exists: the base makes sure of it (Handle) }
     procedure CreateWnd; virtual;
@@ -408,6 +410,11 @@ begin
   { first: the platform's constructor already lays out (SetBounds) }
   SurfaceCreate;
   inherited Create(AOwner);
+  PrepareNewForm;
+end;
+
+procedure TCustomWinForm.PrepareNewForm;
+begin
   FDefaultMonitor := dmActiveForm;
   FScaled := True;
   FPosition := poDefaultPosOnly;
@@ -419,7 +426,10 @@ end;
 
 constructor TCustomWinForm.CreateNew(AOwner: TComponent; Dummy: Integer);
 begin
-  Create(AOwner);
+  { not through the virtual Create, as in Delphi: a form whose Create calls inherited CreateNew came back here for ever }
+  SurfaceCreate;
+  inherited Create(AOwner);
+  PrepareNewForm;
 end;
 
 const

@@ -20,6 +20,7 @@ uses
   Vcl.Graphics,
   Vcl.Direct2D,
   Vcl.Style,
+  Vcl.Base.Controls,
   Vcl.Base.Forms,
   Vcl.WinControls,
   Vcl.WinForms,
@@ -36,6 +37,8 @@ uses
   Vcl.Labels,
   Vcl.Edit,
   Vcl.OtpInput,
+  Vcl.PinDialog,
+  Vcl.AnimEngine,
   Vcl.UIAProvider,
   Vcl.Memo,
   Vcl.ListBox,
@@ -112,9 +115,17 @@ type
     procedure Application_AbortIsSilent;
     { a masked PIN is not given to UI Automation (2026-12-23) }
     procedure OtpInput_MaskedValueStaysHidden;
+    procedure OtpInput_CharKinds;
+    { a Create that calls inherited CreateNew, Delphi's way to a form without a file, came back to itself for ever }
+    procedure Form_CreateMayCallCreateNew;
     { an application's own menu spacing and combo line height (2026-12-23: constants) }
     procedure Menu_MetricsSizeTheMenu;
     procedure ToolDropdown_FollowsTheMenuMetrics;
+    { the chosen item's handler runs when the dropdown is gone (2026-12-23: a modal window opened in front of it) }
+    procedure ToolDropdown_ClosesBeforeTheHandler;
+    procedure PinDialog_ChecksAndShakes;
+    procedure PinDialog_OptionEnterAndCancel;
+    procedure PinDialog_BlocksForAWhile;
     procedure Combo_DropDownItemHeight;
     { neither the program nor SetWindowPos makes the window smaller or larger (2026-12-22: only data) }
     procedure Form_KeepsItsConstraints;
@@ -706,6 +717,256 @@ begin
   end;
 end;
 
+type
+  TDropdownPick = class
+    Picked: Boolean;
+    PickedInside: Boolean;
+    Inside: Boolean;
+    procedure Click(ASender: TObject);
+  end;
+
+procedure TDropdownPick.Click(ASender: TObject);
+begin
+  Picked := True;
+  PickedInside := Inside;
+end;
+
+procedure TControlsTests.ToolDropdown_ClosesBeforeTheHandler;
+begin
+  var Host := TForm.CreateNew(nil);
+  var Pick := autofree TDropdownPick.Create;
+  try
+    var Bar := TToolBar.Create(Host);
+    Bar.Parent := Host;
+    var Item := Bar.Items.Add as TToolItem;
+    Item.ItemType := tisDropdown;
+    Item.SubItems.Add.Caption := 'One';
+    var Second := Item.SubItems.Add;
+    Second.Caption := 'Two';
+    Second.OnClick := Pick.Click;
+
+    SCPopupDriver := procedure(APopup: TPopupControl)
+      begin
+        Pick.Inside := True;
+        for var I := 0 to APopup.ControlCount - 1 do
+          if APopup.Controls[I] is TListBox then
+          begin
+            var List := TListBox(APopup.Controls[I]);
+            List.OnSelect(List, 1);
+          end;
+        Pick.Inside := False;
+      end;
+    Item.ShowDropdown;
+    Chk.IsTrue(Pick.Picked, 'the handler ran');
+    Chk.IsTrue(not Pick.PickedInside, 'after the dropdown');
+  finally
+    SCPopupDriver := nil;
+    Host.Free;
+  end;
+end;
+
+type
+  { drives an open TPinDialog from its own modal loop: a step every 30 ms, given up after about ten seconds }
+  TPinDriver = class
+    Step: TProc<TPinDialog, TOtpInput>;
+    Count: Integer;
+    GaveUp: Boolean;
+    Clock: TTimer;
+    constructor Create(const AStep: TProc<TPinDialog, TOtpInput>);
+    destructor Destroy; override;
+    procedure Tick(ASender: TObject);
+  end;
+
+constructor TPinDriver.Create(const AStep: TProc<TPinDialog, TOtpInput>);
+begin
+  Step := AStep;
+  Clock := TTimer.Create(nil);
+  Clock.Interval := 30;
+  Clock.OnTimer := Tick;
+end;
+
+destructor TPinDriver.Destroy;
+begin
+  Clock.Free;
+  inherited;
+end;
+
+procedure TPinDriver.Tick(ASender: TObject);
+begin
+  for var I := 0 to Screen.FormCount - 1 do
+    if (Screen.Forms[I] is TPinDialog) and Screen.Forms[I].Visible then
+    begin
+      var Dialog := TPinDialog(Screen.Forms[I]);
+      Inc(Count);
+      if Count > 330 then
+      begin
+        GaveUp := True;
+        Dialog.ModalResult := mrCancel;
+        Exit;
+      end;
+      for var J := 0 to Dialog.ComponentCount - 1 do
+        if Dialog.Components[J] is TOtpInput then
+        begin
+          Step(Dialog, TOtpInput(Dialog.Components[J]));
+          Exit;
+        end;
+    end;
+end;
+
+procedure TControlsTests.PinDialog_ChecksAndShakes;
+begin
+  var Asked := '';
+  var Home := 0;
+  var Farthest := 0;
+  var WrongText := '';
+  var Emptied := False;
+  var ClearedOnTyping := False;
+  var BackAt := MaxInt;
+  var StepNo := 0;
+  var Driver := autofree TPinDriver.Create(
+    procedure(ADialog: TPinDialog; AInput: TOtpInput)
+    begin
+      Inc(StepNo);
+      if StepNo = 5 then
+      begin
+        Home := ADialog.Left;
+        AInput.Text := '1111';
+        WrongText := ADialog.ErrorText;
+        Emptied := (AInput.Text = '') and AInput.ShowError;
+      end
+      else if (StepNo > 5) and (StepNo < 40) then
+      begin
+        Farthest := Max(Farthest, Abs(ADialog.Left - Home));
+        if StepNo = 8 then
+        begin
+          AInput.Text := '12';
+          ClearedOnTyping := (ADialog.ErrorText = '') and not AInput.ShowError;
+        end;
+      end
+      else if StepNo = 40 then
+      begin
+        BackAt := ADialog.Left;
+        AInput.Text := AInput.Text + '34';
+      end;
+    end);
+
+  { a test run has no animations: this one is about one }
+  var KeptMotion := Vcl.Base.Controls.ReduceMotion;
+  Vcl.Base.Controls.ReduceMotion := False;
+  var Request := Default(TPinRequest);
+  Request.Caption := 'Open';
+  Request.Digits := 4;
+  Request.OnCheck := function(const APin: string): string
+    begin
+      Asked := Asked + APin + ' ';
+      Result := if APin = '1234' then '' else 'wrong';
+    end;
+  var Pin: string;
+  var Answer := TPinDialog.Execute(Request, Pin);
+  var Shakes := not TAnimEngine.ReducedMotion;
+  Vcl.Base.Controls.ReduceMotion := KeptMotion;
+  Chk.AreEqual(Integer(mrOk), Integer(Answer), 'passed');
+  Chk.IsTrue(not Driver.GaveUp, 'in time');
+  Chk.AreEqual('1234', Pin);
+  Chk.AreEqual('1111 1234 ', Asked, 'asked at the last digit');
+  Chk.AreEqual('wrong', WrongText);
+  Chk.IsTrue(Emptied, 'the boxes emptied and marked');
+  Chk.IsTrue(ClearedOnTyping, 'typing takes the error away');
+  Chk.AreEqual(Home, BackAt, 'back where it was');
+  if Shakes then
+    Chk.IsTrue(Farthest > 0, 'the window shook');
+end;
+
+procedure PressButton(AParent: TWinControl; const ACaption: string);
+begin
+  for var I := 0 to AParent.ControlCount - 1 do
+    if (AParent.Controls[I] is TButton) and (TButton(AParent.Controls[I]).Caption = ACaption) then
+    begin
+      TButton(AParent.Controls[I]).Click;
+      Exit;
+    end
+    else if AParent.Controls[I] is TWinControl then
+      PressButton(TWinControl(AParent.Controls[I]), ACaption);
+end;
+
+procedure TControlsTests.PinDialog_OptionEnterAndCancel;
+begin
+  var EnterIgnored := False;
+  var StepNo := 0;
+  var WithOption := True;
+  var Driver := autofree TPinDriver.Create(
+    procedure(ADialog: TPinDialog; AInput: TOtpInput)
+    begin
+      Inc(StepNo);
+      if StepNo <> 5 then
+        Exit;
+      if WithOption then
+      begin
+        AInput.Text := '12';
+        EnterIgnored := (ADialog.Perform(CM_DIALOGKEY, VK_RETURN, 0) = 1) and (ADialog.ModalResult = mrNone);
+        PressButton(ADialog, 'Remove');
+      end
+      else
+        ADialog.Perform(CM_DIALOGKEY, VK_ESCAPE, 0);
+    end);
+
+  var Request := Default(TPinRequest);
+  Request.OptionCaption := 'Remove';
+  Request.ErrorText := 'the two differ';
+  var Pin := 'x';
+  Chk.AreEqual(Integer(mrNo), Integer(TPinDialog.Execute(Request, Pin)), 'the option button');
+  Chk.IsTrue(EnterIgnored, 'Enter with too few digits');
+  Chk.AreEqual('', Pin, 'no PIN');
+
+  StepNo := 0;
+  WithOption := False;
+  Chk.AreEqual(Integer(mrCancel), Integer(TPinDialog.Execute('Title', 'PIN', Pin)), 'Esc');
+  Chk.IsTrue(not Driver.GaveUp, 'in time');
+end;
+
+procedure TControlsTests.PinDialog_BlocksForAWhile;
+begin
+  var BlockFor := 0;
+  var WasBlocked := False;
+  var BlockedText := '';
+  var EnterIgnored := False;
+  var HeightKept := False;
+  var Driver := autofree TPinDriver.Create(
+    procedure(ADialog: TPinDialog; AInput: TOtpInput)
+    begin
+      if not WasBlocked then
+      begin
+        BlockFor := 1;
+        var HeightBefore := ADialog.Height;
+        AInput.Text := '000000';
+        WasBlocked := ADialog.Blocked and not AInput.Enabled;
+        HeightKept := ADialog.Height = HeightBefore;
+        EnterIgnored := (ADialog.Perform(CM_DIALOGKEY, VK_RETURN, 0) = 1) and (ADialog.ModalResult = mrNone);
+        BlockedText := ADialog.ErrorText;
+        BlockFor := 0;
+      end
+      else if not ADialog.Blocked and AInput.Enabled then
+        AInput.Text := '123456';
+    end);
+
+  var Request := Default(TPinRequest);
+  Request.OnCheck := function(const APin: string): string
+    begin
+      Result := if APin = '123456' then '' else 'wrong';
+    end;
+  Request.OnBlockSeconds := function: Integer
+    begin
+      Result := BlockFor;
+    end;
+  var Pin: string;
+  Chk.AreEqual(Integer(mrOk), Integer(TPinDialog.Execute(Request, Pin)), 'passed after the block');
+  Chk.IsTrue(WasBlocked, 'blocked');
+  Chk.IsTrue(HeightKept, 'the window keeps its height');
+  Chk.IsTrue(EnterIgnored, 'Enter presses no button meanwhile');
+  Chk.IsTrue(BlockedText.Contains('1') and (BlockedText <> 'wrong'), BlockedText);
+  Chk.IsTrue(not Driver.GaveUp, 'in time');
+end;
+
 procedure TControlsTests.Combo_DropDownItemHeight;
 begin
   var Host := TForm.CreateNew(nil);
@@ -718,6 +979,61 @@ begin
     Chk.IsTrue(Abs(List.ItemHeight - Usual * 1.5) <= 1, Format('%d, %d', [Usual, List.ItemHeight]));
     Combo.DropDownItemHeight := 0;
     Chk.AreEqual(Usual, List.ItemHeight, 'the usual one again');
+  finally
+    Host.Free;
+  end;
+end;
+
+type
+  TCodeOnlyForm = class(TForm)
+  public
+    Made: Integer;
+    constructor Create(AOwner: TComponent); override;
+  end;
+
+constructor TCodeOnlyForm.Create(AOwner: TComponent);
+begin
+  inherited CreateNew(AOwner);
+  Inc(Made);
+end;
+
+procedure TControlsTests.Form_CreateMayCallCreateNew;
+begin
+  var Form := autofree TCodeOnlyForm.Create(nil);
+  Chk.AreEqual(1, Form.Made);
+  Chk.IsTrue(Assigned(Form.Commands), 'the form is whole');
+end;
+
+procedure TControlsTests.OtpInput_CharKinds;
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    var Pin := TOtpInput.Create(Host);
+    Pin.Parent := Host;
+    Pin.Text := 'a1-b2 c3';
+    Chk.AreEqual('123', Pin.Text, 'digits only by default');
+
+    Pin.CharKind := pcAlphaNumeric;
+    { U+FF21, U+FF11: full width; U+3141: a Korean letter }
+    Pin.Text := 'a1-B2 ' + Char($FF21) + Char($FF11) + Char($3141) + 'z';
+    Chk.AreEqual('A1B2Z', Pin.Text, 'letters in upper case');
+    Pin.Perform(WM_CHAR, Ord('q'), 0);
+    Chk.AreEqual('A1B2ZQ', Pin.Text, 'typed');
+
+    Pin.CaseSensitive := True;
+    Pin.Text := 'aB1';
+    Chk.AreEqual('aB1', Pin.Text, 'as typed');
+    Pin.CaseSensitive := False;
+    Chk.AreEqual('AB1', Pin.Text, 'the text follows the option');
+
+    Pin.ExcludeLookalikes := True;
+    Pin.Text := 'o0i1lLab2';
+    Chk.AreEqual('AB2', Pin.Text, 'no look-alikes');
+    Pin.CharKind := pcLetters;
+    Chk.AreEqual('AB', Pin.Text, 'letters only');
+    Pin.CharKind := pcDigits;
+    Pin.Text := '0123';
+    Chk.AreEqual('0123', Pin.Text, 'digits alone have no look-alikes');
   finally
     Host.Free;
   end;

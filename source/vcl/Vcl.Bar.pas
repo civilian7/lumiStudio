@@ -2852,15 +2852,6 @@ begin
     end;
 end;
 
-function MakeSubSelectNotify(ASub: TToolSubItem): TNotifyProc;
-begin
-  Result :=
-    procedure(ASender: TObject)
-    begin
-      ASub.InvokeSelectHandlers;
-    end;
-end;
-
 {$ENDREGION}
 
 {$REGION 'TToolSubItem'}
@@ -3392,7 +3383,7 @@ var
   LListBox: TListBox;
   LPt: TPoint;
   LBar: TToolBar;
-  LOnItemSelect: TProc<Integer>;  // 클로저 캡처 — 반드시 var 블록 선언
+  LChosen: Integer;               // 클로저 캡처 — 반드시 var 블록 선언
 begin
   if FSubItems.Count = 0 then
     Exit;
@@ -3463,11 +3454,6 @@ begin
       LListItem.Color := LSub.Color;
       LListItem.Enabled := LSub.Enabled;
       LListItem.Checked := LSub.Checked;
-      if LSub.HasSelectHandler then
-      begin
-        // 목록은 드롭다운을 닫으면 해제된다 — 어댑터도 그때 함께 풀린다.
-        LListItem.OnSelect := SCEvent(LListBox, MakeSubSelectNotify(LSub));
-      end;
     end;
 
     LListBox.AutoSize;
@@ -3509,15 +3495,14 @@ begin
 
     LListBox.SelectedIndex := -1;
 
-    LOnItemSelect := FOnItemSelect;
+    LChosen := -1;
     LPopup := TPopupControl.CreatePopup(LListBox);
     try
       LListBox.OnSelect := SCEvent(LListBox,
         procedure(Sender: TObject; AIndex: Integer)
         begin
+          LChosen := AIndex;
           LPopup.ClosePopup;
-          if Assigned(LOnItemSelect) then
-            LOnItemSelect(AIndex);
         end);
 
       LPopup.ShowAt(LPt.X, LPt.Y);
@@ -3527,6 +3512,18 @@ begin
     end;
   finally
     LListBox.Free;
+  end;
+
+  { 주의: 처리기는 <b>드롭다운이 완전히 사라진 뒤에</b> 부른다 — 목록의 선택 이벤트 안에서 부르면 팝업의 루프가
+    처리기를 기다리느라 숨지 못해, 처리기가 모달 창을 띄우면 그 뒤에 메뉴가 계속 남는다. }
+  if (LChosen >= 0) and (LChosen < FSubItems.Count) then
+  begin
+    { 항목의 처리기가 메뉴 정의를 다시 읽어 이 항목을 해제할 수 있다 — 먼저 받아 둔다. }
+    var LOnItemSelect := FOnItemSelect;
+    if FSubItems[LChosen].HasSelectHandler then
+      FSubItems[LChosen].InvokeSelectHandlers;
+    if Assigned(LOnItemSelect) then
+      LOnItemSelect(LChosen);
   end;
 end;
 

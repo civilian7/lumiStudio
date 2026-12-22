@@ -834,6 +834,16 @@ function SCWorkspaceToScreen(const ARect, AWork, AMonitor: TRect): TRect;
 ///   메인 폼의 NC(테두리/캡션) 활성화 깜빡임 가드에서 사용합니다.</summary>
 function HasActiveModalDialog: Boolean;
 
+/// <summary>
+///   창을 좌우로 잠깐 흔들어 「틀렸다」를 알린다(0.4초, 줄어들며 세 번). 끝나면 제자리다.
+/// </summary>
+/// <param name="AForm">흔들 창. 보이지 않거나 최대화된 창이면 아무 일도 하지 않는다.</param>
+/// <remarks>
+///   곧바로 돌아온다 — 흔들리는 동안에도 입력을 받는다. 흔들리는 중에 다시 부르면 처음부터 다시 흔들고, 도중에 창을
+///   해제해도 된다. Windows 의 애니메이션 효과를 껐거나 <c>ReduceMotion</c> 이면 흔들지 않는다.
+/// </remarks>
+procedure ShakeForm(AForm: TCustomWinForm);
+
 type
   /// <summary>대화상자의 주인으로 삼을 「사용자가 지금 일하는 창」을 고르는 손. 고를 것이 없으면 <c>nil</c>.</summary>
   TActiveHostWindowFunc = function: TCustomWinForm;
@@ -898,7 +908,9 @@ uses
   System.Settings,
   System.AppInfo,
   Vcl.ThemeSelector,
-  System.Utils;
+  System.Utils,
+  Vcl.AnimTypes,
+  Vcl.AnimEngine;
 {$ENDREGION}
 
 { Load/SaveWindowPosition 은 settings.yaml 의 'windows' 섹션 아래 평탄화된 키 사용.
@@ -1186,6 +1198,65 @@ begin
 
   Result := GDwmBorderColorOk = 1;
 end;
+
+{$REGION 'ShakeForm'}
+type
+  { 창 하나의 흔들림 — 창이 주인이라 함께 해제되고, 엔진은 해제된 대상의 애니메이션을 스스로 지운다. }
+  TFormShaker = class(TComponent)
+  private
+    FOffset: Integer;
+    procedure MoveTo(AOffset: Integer);
+  public
+    procedure Shake;
+  end;
+
+procedure TFormShaker.MoveTo(AOffset: Integer);
+begin
+  { 주의: 처음 자리를 외우지 않고 <b>직전에 옮긴 만큼</b>을 되돌린다 — 흔들리는 중에 창을 끌어도 끈 자리에 선다. }
+  if AOffset = FOffset then
+    Exit;
+
+  var LForm := TCustomWinForm(Owner);
+  var LDelta := AOffset - FOffset;
+  FOffset := AOffset;
+  LForm.Left := LForm.Left + LDelta;
+end;
+
+procedure TFormShaker.Shake;
+const
+  CDurationMs = 400;
+  CSwings = 3;
+  CAmplitude = 10;   // 96DPI 논리 px
+begin
+  TAnimEngine.CancelFor(Self);
+  MoveTo(0);
+
+  var LSelf := Self;
+  var LAmplitude := MulDiv(CAmplitude, TCustomWinForm(Owner).CurrentPPI, 96);
+  TAnimEngine.Start(Self, CDurationMs, ekLinear,
+    procedure(AProgress: Single)
+    begin
+      if AProgress >= 1 then
+        LSelf.MoveTo(0)
+      else
+        LSelf.MoveTo(Round(LAmplitude * (1 - AProgress) * Sin(AProgress * 2 * Pi * CSwings)));
+    end, nil, 0, False);
+end;
+
+procedure ShakeForm(AForm: TCustomWinForm);
+begin
+  if (AForm = nil) or not AForm.Visible or (AForm.WindowState <> wsNormal) or TAnimEngine.ReducedMotion then
+    Exit;
+
+  var LShaker: TFormShaker := nil;
+  for var I := 0 to AForm.ComponentCount - 1 do
+    if AForm.Components[I] is TFormShaker then
+      LShaker := TFormShaker(AForm.Components[I]);
+  if LShaker = nil then
+    LShaker := TFormShaker.Create(AForm);
+  LShaker.Shake;
+end;
+{$ENDREGION}
 
 {$REGION 'TCustomForm'}
 procedure TCustomForm.CreateControls;

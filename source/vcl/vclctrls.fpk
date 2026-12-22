@@ -50,6 +50,7 @@ contains
   Vcl.FontTypes,
   Vcl.Forms,
   Vcl.InputDialog,
+  Vcl.PinDialog,
   Vcl.GridPanel,
   Vcl.GroupTitleRenderer,
   Vcl.HexViewer,

@@ -15,6 +15,7 @@ uses
   System.UITypes,
   Winapi.Windows,
   Winapi.Messages,
+  Winapi.Imm,
   Vcl.WinControls,
   Vcl.Controls,
   Vcl.Direct2D,
@@ -30,6 +31,13 @@ const
   GAP_LOGICAL   = 10;   // 상자 사이 간격
 
 type
+  /// <summary>받을 문자. 영문자는 A~Z 만이고 전각 글자와 기호는 받지 않습니다.</summary>
+  TPinCharKind = (
+    pcDigits,         // 숫자만
+    pcAlphaNumeric,   // 숫자와 영문자
+    pcLetters         // 영문자만
+  );
+
   /// <summary>
   ///   OTP 박스 행 레이아웃(현재 DPI 로 스케일된 device px 값). GetLayout 이
   ///   1회 계산해 반환하며, 호출부는 인라인 단일 변수로 받아 필드에 접근한다.
@@ -47,7 +55,7 @@ type
 
   /// <summary>
   ///   모바일 스타일 인증코드(OTP/PIN) 입력 컨트롤. 자릿수만큼 분리된 박스를
-  ///   가로로 배치하고 숫자를 한 자리씩 입력받는다. 마지막 칸이 채워지면
+  ///   가로로 배치하고 숫자(<c>CharKind</c> 에 따라 영문자도)를 한 자리씩 입력받는다. 마지막 칸이 채워지면
   ///   OnComplete 가 발생하여 자동 제출 등에 사용할 수 있다.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
@@ -60,9 +68,14 @@ type
     FBoxHeight: Integer;   // 상자 높이(96DPI 논리 px)
     FBoxWidth: Integer;    // 상자 폭(96DPI 논리 px)
     FCaretOn: Boolean;
+    FCaseSensitive: Boolean;
+    FCharKind: TPinCharKind;
     FDigits: Integer;
+    FExcludeLookalikes: Boolean;
     /// <summary>마우스가 얹힌 칸(-1 = 없음). 호버 표시에만 쓴다.</summary>
     FHotIndex: Integer;
+    { 포커스가 있는 동안 떼어 둔 입력기 컨텍스트 — 한글 상태에서도 영문자가 그대로 들어온다. }
+    FImeSavedContext: HIMC;
     FPasswordChar: Char;
     FReadOnly: Boolean;
     FShowError: Boolean;
@@ -71,11 +84,13 @@ type
     FOnChange: TNotifyEvent;
     FOnComplete: TNotifyEvent;
 
+    function  AcceptChar(var AChar: Char): Boolean;
     procedure ApplyDigit(ADigit: Char);
     function  BoxAtPoint(AX, AY: Integer): Integer;
     procedure CMMouseLeave(var AMsg: TMessage); message CM_MOUSELEAVE;
     procedure DoBackspace;
     procedure DoDelete;
+    function  FilterText(const AText: string): string;
     function  GetLayout: TOtpLayout;
     procedure PasteFromClipboard;
     procedure SetActiveIndex(AValue: Integer);
@@ -83,7 +98,10 @@ type
     procedure SetBoxHeight(AValue: Integer);
     procedure SetBoxMetric(var AField: Integer; AValue, AMin: Integer);
     procedure SetBoxWidth(AValue: Integer);
+    procedure SetCaseSensitive(AValue: Boolean);
+    procedure SetCharKind(AValue: TPinCharKind);
     procedure SetDigits(AValue: Integer);
+    procedure SetExcludeLookalikes(AValue: Boolean);
     procedure SetHotIndex(AValue: Integer);
     procedure SetPasswordChar(AValue: Char);
     procedure SetReadOnly(AValue: Boolean);
@@ -101,6 +119,8 @@ type
     procedure DoChange; virtual;
     /// <summary>OnComplete 이벤트 디스패처. 마지막 빈 칸이 채워져 전체가 입력되면 호출된다.</summary>
     procedure DoComplete; virtual;
+    procedure DoEnter; override;
+    procedure DoExit; override;
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
     procedure KeyPress(var Key: Char); override;
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
@@ -135,7 +155,7 @@ type
     procedure UIAToggle;
     /// <summary>읽기 전용 여부. ReadOnly 이거나 비활성이면 True.</summary>
     function  UIAReadOnly: Boolean;
-    /// <summary>UIA 값 설정. Text 프로퍼티에 위임하므로 숫자 외 문자는 제거되고 Digits 길이로 잘린다.</summary>
+    /// <summary>UIA 값 설정. Text 프로퍼티에 위임하므로 받지 않는 문자는 제거되고 Digits 길이로 잘린다.</summary>
     /// <param name="AValue">설정할 인증코드 문자열.</param>
     procedure UIASetValue(const AValue: string);
     /// <summary>내부 하위 요소 없음 — 빈 배열.</summary>
@@ -170,16 +190,25 @@ type
     ///   주의: 값을 바꾸면 컨트롤 폭이 <c>Digits</c> 기준으로 다시 계산된다.
     /// </summary>
     property BoxWidth: Integer read FBoxWidth write SetBoxWidth default BOX_W_LOGICAL;
+    /// <summary>
+    ///   True 면 대문자와 소문자를 구별해 친 그대로 받습니다. 기본 False — 소문자를 대문자로 바꿔 받습니다.
+    /// </summary>
+    property CaseSensitive: Boolean read FCaseSensitive write SetCaseSensitive default False;
+    /// <summary>받을 문자(기본 숫자만).</summary>
+    { 주의: 받을 문자를 정하는 속성은 Text 보다 앞에 둔다 — 폼을 읽을 때 Text 가 먼저면 영문자가 걸러진다. }
+    property CharKind: TPinCharKind read FCharKind write SetCharKind default pcDigits;
     /// <summary>입력 칸 수(기본 6). 인증 코드 길이에 맞춥니다.</summary>
     property Digits: Integer read FDigits write SetDigits default 6;
-    /// <summary>마스킹 문자. #0(기본)이면 입력한 숫자를 그대로 표시하고,
+    /// <summary>True 면 서로 헷갈리는 0 O 1 I L 을 받지 않습니다. 숫자만 받을 때는 무시합니다. 기본 False.</summary>
+    property ExcludeLookalikes: Boolean read FExcludeLookalikes write SetExcludeLookalikes default False;
+    /// <summary>마스킹 문자. #0(기본)이면 입력한 글자를 그대로 표시하고,
     /// 0 이 아니면 각 칸을 이 문자로 표시한다(PIN 모드).</summary>
     property PasswordChar: Char read FPasswordChar write SetPasswordChar default #0;
     /// <summary>True 면 입력을 받지 않는다(읽기 전용). 기본 False.</summary>
     property ReadOnly: Boolean read FReadOnly write SetReadOnly default False;
     /// <summary>True 면 모든 박스를 오류(빨강) 테두리로 표시한다. 기본 False.</summary>
     property ShowError: Boolean read FShowError write SetShowError default False;
-    /// <summary>입력된 인증코드(숫자만). 설정 시 숫자 외 문자는 제거되고
+    /// <summary>입력된 인증코드. 설정 시 받지 않는 문자는 제거되고
     /// Digits 길이로 잘린다. 변경 시 OnChange, 전체가 채워지면 OnComplete 발생.</summary>
     /// <remarks>
     ///   주의: 이 프로퍼티는 <c>TControl.Text</c> 를 <b>가린다</b> — 까닭과 대가는
@@ -202,6 +231,7 @@ uses
   System.SysUtils,
   System.Math,
   Vcl.Clipbrd,
+  Vcl.Ime,
   Vcl.Style,
   Vcl.Themes,
   Vcl.UIAutomation;   { UIA_ValueValuePropertyId }
@@ -215,27 +245,6 @@ const
   BORDER_NORMAL_LOGICAL = 1;
   BORDER_THICK_LOGICAL = 2;
   CARET_WIDTH_LOGICAL = 2;
-
-{ 숫자만 남긴 문자열을 반환한다. }
-function OnlyDigits(const AText: string): string;
-var
-  LBuilder: TStringBuilder;
-begin
-  LBuilder := TStringBuilder.Create(Length(AText));
-  try
-    for var I := 1 to Length(AText) do
-    begin
-      if CharInSet(AText[I], ['0'..'9']) then
-      begin
-        LBuilder.Append(AText[I]);
-      end;
-    end;
-
-    Result := LBuilder.ToString;
-  finally
-    LBuilder.Free;
-  end;
-end;
 
 {$REGION 'TOtpInput'}
 
@@ -271,7 +280,37 @@ end;
 /// DestroyWnd 에서 이미 정리된다.</summary>
 destructor TOtpInput.Destroy;
 begin
+  { 포커스를 쥔 채 파괴되는 경우가 있다. }
+  SCImeRestore(WindowHandle, FImeSavedContext);
+
   inherited;
+end;
+
+function TOtpInput.AcceptChar(var AChar: Char): Boolean;
+begin
+  if not FCaseSensitive and CharInSet(AChar, ['a'..'z']) then
+    AChar := Char(Ord(AChar) - 32);
+
+  Result := case FCharKind of
+    pcDigits: CharInSet(AChar, ['0'..'9']);
+    pcLetters: CharInSet(AChar, ['A'..'Z', 'a'..'z']);
+    else CharInSet(AChar, ['0'..'9', 'A'..'Z', 'a'..'z']);
+
+  if FExcludeLookalikes and (FCharKind <> pcDigits) and
+    CharInSet(AChar, ['0', '1', 'O', 'I', 'L', 'o', 'i', 'l']) then
+    Result := False;
+end;
+
+{ 받는 문자만 남긴 문자열. }
+function TOtpInput.FilterText(const AText: string): string;
+begin
+  Result := '';
+  for var Letter in AText do
+  begin
+    var Accepted := Letter;
+    if AcceptChar(Accepted) then
+      Result := Result + Accepted;
+  end;
 end;
 
 procedure TOtpInput.ApplyDigit(ADigit: Char);
@@ -369,8 +408,23 @@ end;
 procedure TOtpInput.DestroyWnd;
 begin
   KillTimer(Handle, 1);
+  SCImeRestore(WindowHandle, FImeSavedContext);
 
   inherited DestroyWnd;
+end;
+
+procedure TOtpInput.DoEnter;
+begin
+  inherited;
+
+  SCImeApply(Handle, imDisable, FImeSavedContext);
+end;
+
+procedure TOtpInput.DoExit;
+begin
+  inherited;
+
+  SCImeRestore(WindowHandle, FImeSavedContext);
 end;
 
 procedure TOtpInput.DoBackspace;
@@ -537,7 +591,7 @@ end;
 
 procedure TOtpInput.KeyPress(var Key: Char);
 begin
-  if CharInSet(Key, ['0'..'9']) then
+  if AcceptChar(Key) then
   begin
     ApplyDigit(Key);
   end;
@@ -708,7 +762,7 @@ begin
     Exit;
   end;
 
-  var LDigits := OnlyDigits(Clipboard.AsText);
+  var LDigits := FilterText(Clipboard.AsText);
   if LDigits = '' then
   begin
     Exit;
@@ -802,6 +856,25 @@ begin
   SetBoxMetric(FBoxWidth, AValue, 8);
 end;
 
+procedure TOtpInput.SetCaseSensitive(AValue: Boolean);
+begin
+  FCaseSensitive := AValue;
+  { 이미 든 글도 새 규칙을 따른다. }
+  Text := FText;
+end;
+
+procedure TOtpInput.SetCharKind(AValue: TPinCharKind);
+begin
+  FCharKind := AValue;
+  Text := FText;
+end;
+
+procedure TOtpInput.SetExcludeLookalikes(AValue: Boolean);
+begin
+  FExcludeLookalikes := AValue;
+  Text := FText;
+end;
+
 procedure TOtpInput.SetDigits(AValue: Integer);
 begin
   var LValue := AValue;
@@ -882,7 +955,7 @@ end;
 
 procedure TOtpInput.SetText(const AValue: string);
 begin
-  var LNew := OnlyDigits(AValue);
+  var LNew := FilterText(AValue);
   LNew := Copy(LNew, 1, FDigits);
   if LNew = FText then
   begin
@@ -1002,7 +1075,7 @@ begin
     Exit;
   end;
 
-  // Text 세터가 숫자만 남기고 Digits 길이로 클램프하며 OnChange/OnComplete 도 발생시킨다.
+  // Text 세터가 받는 문자만 남기고 Digits 길이로 클램프하며 OnChange/OnComplete 도 발생시킨다.
   Text := AValue;
 end;
 

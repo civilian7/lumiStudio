@@ -318,6 +318,7 @@ implementation
 
 {$REGION 'uses'}
 uses
+  Vcl.Base.Controls,   { ReduceMotion }
   System.Diagnostics,
   Winapi.Windows,
   Winapi.Messages,
@@ -561,7 +562,8 @@ begin
     FReducedMotionKnown := True;
   end;
 
-  Result := FReducedMotion;
+  { 앱이 스스로 끈 것(ReduceMotion — 무인 시험이 켠다)도 같은 뜻이다. }
+  Result := FReducedMotion or Vcl.Base.Controls.ReduceMotion;
 end;
 
 class function TAnimEngine.ReducedMotion: Boolean;
