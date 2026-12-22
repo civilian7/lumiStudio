@@ -4813,6 +4813,1185 @@ begin
   Check('use: its folder removed', not DirectoryExists(FlowRoot), FlowRoot);
 end;
 
+procedure TestCompletionList;
+begin
+  { Ctrl+Space: the IDE's candidates beside the editor's own (Shapes.pas is open: TShape) }
+  var Candidates: TCompletionProposalParams := Default(TCompletionProposalParams);
+  Candidates.Items := TTextEditorCompletionProposalItems.Create;
+  try
+    Shell.CodeInsight.CompletionExecute(Shell.ActiveEditor, Candidates);
+    var Found := '';
+    for var Candidate in Candidates.Items do
+      if (Candidate.Keyword = 'TShape') or (Candidate.Keyword = 'Shapes') or (Candidate.Keyword = 'TButton') then
+        Found := Found + Candidate.Keyword + ' ';
+    Check('completion', (Pos('Shapes ', Found) > 0) and (Pos('TButton ', Found) > 0), Found);
+  finally
+    Candidates.Items.Free;
+  end;
+end;
+
+procedure TestMetrics;
+begin
+  { code metrics and the units' dependencies: the project's routines listed, Hello and Shapes in the tree }
+  ExecuteCommand('view.codeMetrics');
+  ExecuteCommand('view.unitDependencies');
+  var DependencyText := '';
+  for var Index := 0 to Shell.ProjectArea.DependencyTree.RootNodes.Count - 1 do
+    DependencyText := DependencyText + TTreeNode(Shell.ProjectArea.DependencyTree.RootNodes.Items[Index]).Text + ' ';
+  Check('code metrics and dependencies', (Shell.CodeInsight.MetricsTree.RootNodes.Count > 0) and (Length(Shell.CodeInsight.MetricsRows) > 1) and
+    (Pos('Shapes', DependencyText) > 0), IntToStr(Shell.CodeInsight.MetricsTree.RootNodes.Count) + ' / ' + DependencyText);
+  { the class row: its inheritance depth and children; the unit row: its uses and users }
+  var MetricsText := '';
+  for var Index := 0 to Shell.CodeInsight.MetricsTree.RootNodes.Count - 1 do
+  begin
+    var UnitRow := Shell.CodeInsight.MetricsTree.RootNodes[Index];
+    MetricsText := MetricsText + UnitRow.Text + ' | ';
+    for var Child := 0 to UnitRow.Children.Count - 1 do
+      MetricsText := MetricsText + UnitRow.Children[Child].Text + ' | ';
+  end;
+  { TShape = class: depth 1 (TObject's child), no children; Shapes uses SysUtils and Classes, no unit uses it }
+  var UnitParts := Format(SRes(@SMetricsUnit), ['Shapes.pas', 0, 0, 0, 0, 2, 0]).Split([', ']);
+  var UnitTail := UnitParts[High(UnitParts) - 1] + ', ' + UnitParts[High(UnitParts)];
+  Check('code metrics: inheritance and coupling', MetricsText.Contains(Format(SRes(@SMetricsClass), ['TShape', 1, 1, 1, 1, 0])) and
+    MetricsText.Contains(UnitTail + ' | '), MetricsText);
+  { its picture (out: metrics.bmp): the tree opened, then the error list in front again }
+  Shell.CodeInsight.MetricsTree.ExpandAll;
+  Shell.ShowBottomPanel('metrics');
+  Pump;
+  Shell.SaveScreenshot(ExtractFilePath(ExpandFileName(ParamStr(1))) + 'metrics.bmp');
+  Shell.ShowBottomPanel('errors');
+  { a routine's measures: its parameters, nesting, Halstead's counts; a long nested one is outside the limits }
+  var Measured := MeasureRoutine('function Twice(const A, B: Integer; C: string): Integer;' + #10 + 'begin' + #10 +
+    '  // twice' + #10 + '  if A > 0 then' + #10 + '  begin' + #10 + '    Result := A * 2;' + #10 + '  end' + #10 + '  else' + #10 +
+    '    Result := B;' + #10 + 'end;');
+  Check('code metrics: a routine', (Measured.Parameters = 3) and (Measured.Nesting = 1) and (Measured.Complexity = 2) and
+    (Measured.CommentLines = 1) and (Measured.Lines = 10) and (Measured.CodeLines = 9) and (Measured.DistinctOperands > 3) and
+    (Measured.Volume > 0) and (Measured.Maintainability > 0) and (Measured.Maintainability <= 100) and
+    not OutsideLimits(Measured, TMetricLimits.Default),
+    Format('params %d nesting %d cc %d comments %d lines %d code %d n2 %d V %.1f MI %d', [Measured.Parameters,
+    Measured.Nesting, Measured.Complexity, Measured.CommentLines, Measured.Lines, Measured.CodeLines,
+    Measured.DistinctOperands, Measured.Volume, Measured.Maintainability]));
+end;
+
+procedure TestCodeLens;
+begin
+  { parameter name hints: a call's parameters by name (not a header, not a string) }
+  var HintRoutines := TStringList.Create;
+  HintRoutines.Values['Bark'] := string.Join(', ', ParameterNamesOf('(const AText: string; var ACount, AMax: Integer): Boolean'));
+  var CallHint := ParameterHintOf('  if Bark(''x'', N, 3) then', HintRoutines);
+  var HeaderHint := ParameterHintOf('function Bark(const AText: string): Boolean;', HintRoutines);
+  var StringHint := ParameterHintOf('  Log(''Bark(1)'');', HintRoutines);
+  HintRoutines.Free;
+  Check('parameter name hints', (CallHint = 'Bark(AText, ACount, AMax)') and (HeaderHint = '') and (StringHint = ''),
+    CallHint + ' / ' + HeaderHint + ' / ' + StringHint);
+  { Code Lens: a routine's whole-word uses, its headers not counted }
+  var LensSource: TSourceText;
+  LensSource.FileName := 'lens.pas';
+  LensSource.Text := 'procedure Bark;' + #10 + 'begin end;' + #10 + 'procedure TDog.Run;' + #10 + 'begin' + #10 +
+    '  Bark; Bark;  // Bark' + #10 + '  Log(''Bark''); Barking;' + #10 + 'end;';
+  Check('code lens: references', Shell.CodeInsight.ReferenceCount([LensSource], 'Bark') = 2,
+    IntToStr(Shell.CodeInsight.ReferenceCount([LensSource], 'Bark')));
+end;
+
+procedure TestCompletion;
+begin
+  var MainFile := TPath.Combine(Shell.FFolder, 'Hello.pas');
+  { member completion: a variable's type's members and its ancestor's (the open Shapes.pas) }
+  var CompletionEditor := Shell.EditorForFile(ExtractFilePath(MainFile) + 'Shapes.pas');
+  if Assigned(CompletionEditor) then
+  begin
+    var SavedShapes := CompletionEditor.Text;
+    CompletionEditor.Text := 'unit Shapes;' + sLineBreak + 'interface' + sLineBreak + 'type' + sLineBreak +
+      '  TShape = class' + sLineBreak + '    Color: Integer;' + sLineBreak + '    procedure Draw;' + sLineBreak + '  end;' + sLineBreak +
+      '  TCircle = class(TShape)' + sLineBreak + '    property Radius: Integer read FRadius;' + sLineBreak + '  end;' + sLineBreak +
+      'var' + sLineBreak + '  Main: TCircle;' + sLineBreak + 'implementation' + sLineBreak +
+      'procedure Paint(AShape: TShape);' + sLineBreak + 'begin' + sLineBreak + '  var Ring := TCircle.Create;' + sLineBreak +
+      '  Ring.Radius;' + sLineBreak + 'end;' + sLineBreak + 'end.';
+    var OfVar := string.Join(',', Shell.CodeInsight.MemberCompletions(CompletionEditor, 'Main', 3));
+    var OfParam := string.Join(',', Shell.CodeInsight.MemberCompletions(CompletionEditor, 'AShape', 17));
+    var OfInline := string.Join(',', Shell.CodeInsight.MemberCompletions(CompletionEditor, 'Ring', 18));
+    { a chain: Main.Owner (a TShape property) and Main.Parent(1) (a function's result) }
+    CompletionEditor.Text := CompletionEditor.Text.Replace('    property Radius: Integer read FRadius;',
+      '    property Radius: Integer read FRadius;' + sLineBreak + '    property Owner: TShape read FOwner;' + sLineBreak +
+      '    function Parent(AIndex: Integer): TCircle;');
+    var OfChain := string.Join(',', Shell.CodeInsight.MemberCompletions(CompletionEditor, 'Main.Owner', 3));
+    var OfCall := string.Join(',', Shell.CodeInsight.MemberCompletions(CompletionEditor, 'Main.Parent(1).Owner', 3));
+    Check('member completion: chains', OfChain.Contains('Draw|') and not OfChain.Contains('Radius|') and
+      OfCall.Contains('Color|'), OfChain + ' / ' + OfCall);
+    Check('member completion', OfVar.Contains('Radius|property: Integer') and OfVar.Contains('Draw|procedure') and
+      OfVar.Contains('Color|var: Integer') and OfParam.Contains('Draw|') and not OfParam.Contains('Radius') and
+      OfInline.Contains('Radius|'), OfVar + ' / ' + OfParam + ' / ' + OfInline);
+    { find declaration: Ring.Radius -> the property's line in TCircle }
+    { (two lines more since the chain check: Ring.Radius is on line 19) }
+    CompletionEditor.TextPosition := GetPosition(9, 18);
+    var Target: string;
+    var DeclLine, DeclColumn: Integer;
+    var FoundIt := Shell.CodeInsight.FindDeclaration(CompletionEditor, ExtractFilePath(MainFile) + 'Shapes.pas', Target, DeclLine, DeclColumn);
+    Check('find declaration', FoundIt and SameText(ExtractFileName(Target), 'Shapes.pas') and (DeclLine = 9) and (DeclColumn = 14),
+      Format('%s %s %d,%d', [BoolToStr(FoundIt, True), Target, DeclLine, DeclColumn]));
+    { Ctrl-click an inherited method in a platform unit that is outside the project. }
+    var PageBeforeLibraryClick := Shell.Tabs.ActivePage;
+    Shell.OpenFile(ExtractFilePath(MainFile) + 'Shapes.pas');
+    CompletionEditor.Text := 'unit Shapes;'#10'interface'#10'uses Data.Sql.Components;'#10 +
+      'implementation'#10'procedure Probe(MonthlySales: TQuery);'#10'begin'#10 +
+      '  MonthlySales.ForEach(nil);'#10'end;'#10'end.';
+    CompletionEditor.TextPosition := GetPosition(1, 0);
+    Pump;
+    var Click := CompletionEditor.ViewPositionToPixels(CompletionEditor.TextToViewPosition(GetPosition(18, 6)));
+    CompletionEditor.OnMouseUp(CompletionEditor, mbLeft, [ssCtrl], Click.X + 2, Click.Y + 2);
+    Pump;
+    var LibraryEditor := Shell.ActiveEditor;
+    var LibraryTarget := Shell.Tabs.ActivePage.Hint;
+    var LibraryDeclaration := (LibraryEditor <> CompletionEditor) and
+      SameText(ExtractFileName(LibraryTarget), 'Data.Sql.Components.pas') and
+      LibraryEditor.Lines[LibraryEditor.TextPosition.Line].Contains('procedure ForEach');
+    Check('Ctrl-click opens inherited platform declaration', LibraryDeclaration, LibraryTarget);
+    if LibraryEditor <> CompletionEditor then
+      ExecuteCommand('file.close');
+    Shell.Tabs.ActivePage := PageBeforeLibraryClick;
+    { parameter hint: Paint(Ring, | - the second parameter of a two-parameter routine }
+    CompletionEditor.Text := 'unit Shapes;' + sLineBreak + 'interface' + sLineBreak + 'implementation' + sLineBreak +
+      'procedure Paint(AShape: TObject; const AColor, AWidth: Integer);' + sLineBreak + 'begin' + sLineBreak + 'end;' + sLineBreak +
+      'procedure Use;' + sLineBreak + 'begin' + sLineBreak + '  Paint(nil, Ord(''a''), ' + sLineBreak + 'end;' + sLineBreak + 'end.';
+    CompletionEditor.TextPosition := GetPosition(Length('  Paint(nil, Ord(''a''), ') + 1, 8);
+    var HintSignature, HintMarked: string;
+    var HintArgument: Integer;
+    var HasHint := Shell.CodeInsight.ParameterHint(CompletionEditor, HintSignature, HintMarked, HintArgument);
+    Check('parameter hint', HasHint and (HintArgument = 2) and
+      (HintMarked = 'Paint(AShape: TObject; **const AColor, AWidth: Integer**)'), HintMarked);
+    { find unit: TJsonObject is the library's System.Json; added to the implementation's uses once }
+    CompletionEditor.Text := 'unit Shapes;' + sLineBreak + 'interface' + sLineBreak + 'uses' + sLineBreak + '  SysUtils;' + sLineBreak +
+      'implementation' + sLineBreak + 'uses' + sLineBreak + '  Classes;' + sLineBreak + 'end.';
+    var JsonUnits := string.Join(',', Shell.CodeInsight.UnitsDeclaring(CompletionEditor, 'TJsonObject'));
+    var AddedOnce := Shell.AddUsesUnit(CompletionEditor, 'System.Json');
+    var AddedTwice := Shell.AddUsesUnit(CompletionEditor, 'System.Json');
+    { completion: TJsonArray chosen (one unit, System.Json - used now) adds nothing more; a member after a dot never }
+    CompletionEditor.Text := CompletionEditor.Text.Replace('end.', 'procedure P;' + sLineBreak + 'begin' + sLineBreak + '  TJsonArray' +
+      sLineBreak + 'end;' + sLineBreak + 'end.');
+    CompletionEditor.TextPosition := GetPosition(Length('  TJsonArray') + 1, 10);
+    var AutoAdded := Shell.CodeInsight.CompletionUsesUnit(CompletionEditor, 'TJsonArray');
+    CompletionEditor.Lines[10] := '  TButton';
+    CompletionEditor.TextPosition := GetPosition(Length('  TButton') + 1, 10);
+    var ButtonUnit := Shell.CodeInsight.CompletionUsesUnit(CompletionEditor, 'TButton');
+    Check('completion adds the unit', (ButtonUnit = 'Vcl.Buttons') and CompletionEditor.Text.Contains('  Classes,' + sLineBreak + '  System.Json,' + sLineBreak + '  Vcl.Buttons;'),
+      ButtonUnit + ' / ' + string.Join(',', Shell.CodeInsight.UnitsDeclaring(CompletionEditor, 'TButton')));
+    Check('find unit', JsonUnits.Contains('System.Json') and AddedOnce and not AddedTwice and (AutoAdded = '') and
+      (CompletionEditor.Lines[6] = '  Classes,') and CompletionEditor.Lines[7].StartsWith('  System.Json') and
+      (CompletionEditor.Lines[3] = '  SysUtils;'), JsonUnits + ' / ' + CompletionEditor.Lines[6] + ' / ' + CompletionEditor.Lines[7]);
+    { declaration tip over Radius (the find-declaration text again) }
+    CompletionEditor.Text := 'unit Shapes;' + sLineBreak + 'interface' + sLineBreak + 'type' + sLineBreak +
+      '  TCircle = class' + sLineBreak + '    property Radius: Integer read FRadius;' + sLineBreak + '  end;' + sLineBreak +
+      'var' + sLineBreak + '  Main: TCircle;' + sLineBreak + 'implementation' + sLineBreak + 'procedure Use;' + sLineBreak +
+      'begin' + sLineBreak + '  Main.Radius;' + sLineBreak + 'end;' + sLineBreak + 'end.';
+    var Tip := Shell.CodeInsight.DeclarationTip(CompletionEditor, GetPosition(9, 11));
+    Check('declaration tip', Tip.StartsWith('property TCircle.Radius: Integer') and Tip.Contains('Shapes.pas (5)'), Tip);
+    CompletionEditor.Text := SavedShapes;
+  end;
+end;
+
+procedure TestNavigationBar;
+begin
+  var MainFile := TPath.Combine(Shell.FFolder, 'Hello.pas');
+  { the navigation bar: the unit's types, the caret's method chosen }
+  var NavEditor := Shell.EditorForFile(ExtractFilePath(MainFile) + 'Shapes.pas');
+  if Assigned(NavEditor) and Assigned(Shell.NavBarOf(NavEditor)) then
+  begin
+    var SavedNav := NavEditor.Text;
+    NavEditor.Text := 'unit Shapes;' + sLineBreak + 'interface' + sLineBreak + 'type' + sLineBreak +
+      '  TShape = class' + sLineBreak + '    procedure Draw;' + sLineBreak + '    procedure Fill;' + sLineBreak + '  end;' + sLineBreak +
+      'implementation' + sLineBreak + 'procedure TShape.Draw;' + sLineBreak + 'begin' + sLineBreak + 'end;' + sLineBreak +
+      'procedure TShape.Fill;' + sLineBreak + 'begin' + sLineBreak + '  Draw;' + sLineBreak + 'end;' + sLineBreak + 'end.';
+    NavEditor.TextPosition := GetPosition(3, 14);
+    var Bar := Shell.NavBarOf(NavEditor);
+    Shell.UpdateNavBar(Bar);
+    Check('navigation bar', (Bar.Types.Items.Count = 2) and (Bar.Types.ItemIndex = 1) and (Bar.Members.Items.Count = 2) and
+      (Bar.Members.ItemIndex = 1) and Bar.Members.Items[1].StartsWith('Fill'),
+      Format('%d %d %d %d', [Bar.Types.Items.Count, Bar.Types.ItemIndex, Bar.Members.Items.Count, Bar.Members.ItemIndex]));
+    { its list drops down inside the IDE window (an overlay, as GPUI): no window, the activation stays.
+      Its page in front first: the designer's window (a child window) would cover the list }
+    var NavPageBefore := Shell.Tabs.ActivePage;
+    Shell.OpenFile(ExtractFilePath(MainFile) + 'Shapes.pas');
+    Pump;
+    var ListOpened := False;
+    var ListInside := False;
+    var ListPlace := '';
+    Vcl.Base.Forms.Queue(procedure
+      begin
+        ListOpened := HasActivePopupControl;
+        ListPlace := PopupControlsPlaces;
+        ListInside := PopupControlsShownInside;
+        Shell.SaveScreenshot(ExtractFilePath(ExpandFileName(ParamStr(1))) + 'dropdown.bmp');
+        SCCloseUnrelatedPopups(nil);
+      end);
+    Bar.Types.ShowDropdown;
+    Pump;
+    Check('drop-down inside the window', ListOpened and ListInside and not HasActivePopupControl,
+      'opened=' + BoolToStr(ListOpened, True) + ' inside=' + BoolToStr(ListInside, True) + ' at ' + ListPlace);
+    { the list open, the keys through the window (a dialog's Enter and Esc go to its buttons first): Up moves from
+      the current line (shown chosen), the value kept until Enter picks it; Esc closes the list only }
+    Bar.Types.SetFocus;
+    var IndexWhileOpen := -1;
+    var EscClosed := False;
+    Vcl.Base.Forms.Queue(procedure
+      begin
+        SendMessage(Shell.Handle, WM_KEYDOWN, VK_UP, 1);
+        IndexWhileOpen := Bar.Types.ItemIndex;
+        SendMessage(Shell.Handle, WM_KEYDOWN, VK_RETURN, 1);
+      end);
+    Bar.Types.ShowDropdown;
+    Pump;
+    var IndexPicked := Bar.Types.ItemIndex;
+    var ClosedOnEnter := not HasActivePopupControl;
+    var DropLeftOpen := False;
+    Vcl.Base.Forms.Queue(procedure
+      begin
+        SendMessage(Shell.Handle, WM_KEYDOWN, VK_ESCAPE, 1);
+        { the list not closed by it: closed here, after the key's turn }
+        Vcl.Base.Forms.Queue(procedure
+          begin
+            DropLeftOpen := HasActivePopupControl;
+            SCCloseUnrelatedPopups(nil);
+          end);
+      end);
+    Bar.Types.ShowDropdown;
+    Pump;
+    EscClosed := not DropLeftOpen and not HasActivePopupControl;
+    Check('drop-down keys', (IndexWhileOpen = 1) and (IndexPicked = 0) and ClosedOnEnter and EscClosed,
+      Format('open %d picked %d enter %s esc %s', [IndexWhileOpen, IndexPicked, BoolToStr(ClosedOnEnter, True),
+      BoolToStr(EscClosed, True)]));
+    { the page that was in front, for the checks after this one }
+    Shell.Tabs.ActivePage := NavPageBefore;
+    Pump;
+    NavEditor.Text := SavedNav;
+  end;
+end;
+
+procedure TestClassCompletion;
+begin
+  var MainFile := TPath.Combine(Shell.FFolder, 'Hello.pas');
+  var NavEditor := Shell.EditorForFile(ExtractFilePath(MainFile) + 'Shapes.pas');
+  { class completion: Paint (no body) gets one, Size's FSize a field and SetSize a method; then the toggle
+    goes between Paint's declaration and its body }
+  if Assigned(NavEditor) then
+  begin
+    var SavedComplete := NavEditor.Text;
+    NavEditor.Text := 'unit Shapes;' + sLineBreak + 'interface' + sLineBreak + 'type' + sLineBreak +
+      '  TShape = class' + sLineBreak + '    procedure Paint(const AColor: Integer);' + sLineBreak +
+      '    property Size: Integer read FSize write SetSize;' + sLineBreak + '  end;' + sLineBreak +
+      'implementation' + sLineBreak + 'end.';
+    NavEditor.TextPosition := GetPosition(5, 4);
+    var Added := Shell.CodeInsight.CompleteClass(NavEditor);
+    var Completed := NavEditor.Text;
+    { Paint's declaration, three lines down now (private, FSize, SetSize above it) }
+    NavEditor.TextPosition := GetPosition(5, 7);
+    var BodyLine := Shell.OtherSideLine(NavEditor);
+    NavEditor.TextPosition := GetPosition(3, BodyLine);
+    var BackLine := Shell.OtherSideLine(NavEditor);
+    Check('class completion', (Added = 3) and Completed.Contains('procedure TShape.Paint(const AColor: Integer);') and
+      Completed.Contains('procedure TShape.SetSize(const AValue: Integer);') and Completed.Contains('      FSize: Integer;') and
+      Completed.Contains('      procedure SetSize(const AValue: Integer);') and (BodyLine > 10) and
+      NavEditor.Lines[BodyLine - 1].StartsWith('procedure TShape.Paint') and (BackLine = 8),
+      Format('%d %d / %s', [Added, BodyLine, Completed.Replace(sLineBreak, ' | ')]));
+    NavEditor.Text := SavedComplete;
+  end;
+end;
+
+procedure TestInterfaces;
+begin
+  var MainFile := TPath.Combine(Shell.FFolder, 'Hello.pas');
+  var ShapesFile := TPath.Combine(Shell.FFolder, 'Shapes.pas');
+  var NavEditor := Shell.EditorForFile(ExtractFilePath(MainFile) + 'Shapes.pas');
+  { interfaces: Shift+Ctrl+C in the interface declares the Get/Set its property names; the class is then marked
+    behind it (Area another signature, GetName and SetName missing); Shift+Ctrl+C in the class fixes all three; the
+    gutter links TCircle.Area to IShape.Area; a rename of IShape.Area takes the class's too; Extract Interface
+    takes the public methods and turns TObject into TInterfacedObject }
+  if Assigned(NavEditor) then
+  begin
+    var SavedInterfaces := NavEditor.Text;
+    NavEditor.Text := string.Join(sLineBreak, ['unit Shapes;', 'interface', 'type', '  IShape = interface',
+      '    function Area(const AScale: Double): Double;', '    property Name: string read GetName write SetName;', '  end;',
+      '  TCircle = class(TInterfacedObject, IShape)', '  public', '    function Area(const AScale: Integer): Double;', '  end;',
+      'implementation', 'function TCircle.Area(const AScale: Integer): Double;', 'begin', 'end;', 'end.']);
+    NavEditor.TextPosition := GetPosition(5, 5);
+    var Accessors := Shell.CodeInsight.CompleteClass(NavEditor);
+    var AfterAccessors := NavEditor.Text;
+    var GapsBefore := Shell.CodeInsight.InterfaceDiagnostics(NavEditor, ShapesFile);
+    var GapText := if Length(GapsBefore) > 0 then GapsBefore[0].Message else '';
+    NavEditor.TextPosition := GetPosition(5, 10);
+    var Implemented := Shell.CodeInsight.CompleteClass(NavEditor);
+    var AfterImplement := NavEditor.Text;
+    var GapsAfter := Shell.CodeInsight.InterfaceDiagnostics(NavEditor, ShapesFile);
+    var Linked := False;
+    var LinkText := '';
+    for var Mark in Shell.CodeInsight.OverrideMarks(NavEditor, ShapesFile) do
+    begin
+      LinkText := LinkText + IntToStr(Mark.Line0) + ':' + string.Join(',', Mark.Implements) + '/' +
+        string.Join(',', Mark.ImplementedBy) + ' ';
+      for var Name in Mark.Implements do
+        if SameText(Name, 'IShape.Area') then
+          Linked := True;
+    end;
+    var AreaOld: string;
+    var AreaHandler: Boolean;
+    var AreaSpots := 0;
+    for var Spot in Shell.Refactoring.RenameSpots(NavEditor, GetPosition(14, 4), AreaOld, AreaHandler) do
+      if SameText(ExtractFileName(Spot.FileName), 'Shapes.pas') then
+        Inc(AreaSpots);
+    Check('interfaces: accessors, gaps, implement, links, rename', (Accessors = 2) and
+      AfterAccessors.Contains('    function GetName: string;') and AfterAccessors.Contains('    procedure SetName(const AValue: string);') and
+      (Length(GapsBefore) = 1) and (GapsBefore[0].Code = 'interface-gap') and GapText.Contains('GetName') and
+      (Implemented = 3) and AfterImplement.Contains('function TCircle.Area(const AScale: Double): Double;') and
+      AfterImplement.Contains('procedure TCircle.SetName(const AValue: string);') and (Length(GapsAfter) = 0) and Linked and
+      (AreaSpots = 3), Format('%d %d %d %d %s %d / %s / %s', [Accessors, Length(GapsBefore), Implemented, Length(GapsAfter),
+      BoolToStr(Linked, True) + ' ' + LinkText + ShapesFile, AreaSpots, GapText, AfterImplement.Replace(sLineBreak, ' | ')]));
+    NavEditor.Text := string.Join(sLineBreak, ['unit Shapes;', 'interface', 'type', '  TPlain = class', '  public',
+      '    procedure Paint;', '    function Size(const AWidth: Integer): Integer;', '  end;', 'implementation', 'end.']);
+    NavEditor.TextPosition := GetPosition(5, 5);
+    var ExtractedOk := Shell.Refactoring.ExtractInterface(NavEditor, 'IPlain');
+    var Extracted := NavEditor.Text;
+    Check('interfaces: extract interface', ExtractedOk and Extracted.Contains('  IPlain = interface') and
+      Extracted.Contains('    function Size(const AWidth: Integer): Integer;') and
+      Extracted.Contains('TPlain = class(TInterfacedObject, IPlain)'), Extracted.Replace(sLineBreak, ' | '));
+    NavEditor.Text := SavedInterfaces;
+  end;
+end;
+
+procedure TestSymbolHistory;
+begin
+  var MainFile := TPath.Combine(Shell.FFolder, 'Hello.pas');
+  var NavEditor := Shell.EditorForFile(ExtractFilePath(MainFile) + 'Shapes.pas');
+  { symbols and back / forward: TShape.Fill is a symbol; a jump to it, back, forward }
+  if Assigned(NavEditor) then
+  begin
+    var SavedSymbols := NavEditor.Text;
+    { the jumps change tabs: the one in front now comes back after }
+    var PageBeforeSymbols := Shell.Tabs.ActivePage;
+    NavEditor.Text := 'unit Shapes;' + sLineBreak + 'interface' + sLineBreak + 'type' + sLineBreak +
+      '  TShape = class' + sLineBreak + '    procedure Fill;' + sLineBreak + '  end;' + sLineBreak +
+      'implementation' + sLineBreak + 'procedure TShape.Fill;' + sLineBreak + 'begin' + sLineBreak + 'end;' + sLineBreak + 'end.';
+    var SymbolPlaces: TArray<TCodePlace>;
+    var SymbolNames := Shell.CodeInsight.ProjectSymbols(SymbolPlaces);
+    var FillAt := -1;
+    for var Index := 0 to High(SymbolNames) do
+      if SymbolNames[Index].StartsWith('TShape.Fill  - Shapes.pas') then
+        FillAt := Index;
+    Shell.Tabs.ActivePage := NavEditor.Parent as TPageTabSheet;
+    NavEditor.TextPosition := GetPosition(1, 0);
+    Shell.HistoryIndex := Length(Shell.History);
+    if FillAt >= 0 then
+    begin
+      Shell.RecordPlace;
+      Shell.GoToPlace(SymbolPlaces[FillAt]);
+    end;
+    var AtFill := NavEditor.TextPosition.Line;
+    Shell.NavigateHistory(-1);
+    var Back := NavEditor.TextPosition.Line;
+    Shell.NavigateHistory(1);
+    var Forward := NavEditor.TextPosition.Line;
+    Check('symbols, back and forward', (FillAt >= 0) and (AtFill = 4) and (Back = 0) and (Forward = 4),
+      Format('%d %d %d %d', [FillAt, AtFill, Back, Forward]));
+    NavEditor.Text := SavedSymbols;
+    Shell.Tabs.ActivePage := PageBeforeSymbols;
+    Shell.EditorTabChanged(Shell.Tabs, 0);
+  end;
+end;
+
+procedure TestRenameAndExtract;
+begin
+  var MainFile := TPath.Combine(Shell.FFolder, 'Hello.pas');
+  { rename: TShape.Draw -> Render in its class, its body, a descendant's bare call, Main.Draw here and in another
+    unit; another unit's own global Draw stays }
+  var RenameEditor := Shell.EditorForFile(ExtractFilePath(MainFile) + 'Shapes.pas');
+  if Assigned(RenameEditor) then
+  begin
+    var SavedRename := RenameEditor.Text;
+    var OtherFile := ExtractFilePath(MainFile) + 'Other.pas';
+    TFile.WriteAllText(OtherFile, 'unit Other;' + sLineBreak + 'interface' + sLineBreak + 'implementation' + sLineBreak +
+      'uses Shapes;' + sLineBreak + 'procedure Draw;' + sLineBreak + 'begin' + sLineBreak + 'end;' + sLineBreak +
+      'procedure Go;' + sLineBreak + 'begin' + sLineBreak + '  Main.Draw;' + sLineBreak + '  Draw;' + sLineBreak + 'end;' + sLineBreak + 'end.',
+      TEncoding.UTF8);
+    RenameEditor.Text := 'unit Shapes;' + sLineBreak + 'interface' + sLineBreak + 'type' + sLineBreak +
+      '  TShape = class' + sLineBreak + '    procedure Draw;' + sLineBreak + '  end;' + sLineBreak +
+      '  TCircle = class(TShape)' + sLineBreak + '    procedure Fill;' + sLineBreak + '  end;' + sLineBreak +
+      'var' + sLineBreak + '  Main: TCircle;' + sLineBreak + 'implementation' + sLineBreak +
+      'procedure TShape.Draw;' + sLineBreak + 'begin' + sLineBreak + 'end;' + sLineBreak +
+      'procedure TCircle.Fill;' + sLineBreak + 'begin' + sLineBreak + '  Draw;' + sLineBreak + 'end;' + sLineBreak + 'end.';
+    var OldName: string;
+    var IsHandler: Boolean;
+    var Spots := Shell.Refactoring.RenameSpots(RenameEditor, GetPosition(16, 4), OldName, IsHandler);
+    var Changed := Shell.ApplyRename(Spots, OldName, 'Render', IsHandler);
+    var OtherText := TFile.ReadAllText(OtherFile, TEncoding.UTF8);
+    Check('rename', (OldName = 'Draw') and (Changed = 4) and RenameEditor.Text.Contains('    procedure Render;') and
+      RenameEditor.Text.Contains('procedure TShape.Render;') and RenameEditor.Text.Contains('  Render;' + sLineBreak + 'end;') and
+      OtherText.Contains('Main.Render;') and OtherText.Contains('procedure Draw;') and OtherText.Contains('  Draw;'),
+      Format('%s %d / %s', [OldName, Changed, OtherText.Replace(sLineBreak, ' | ')]));
+    TFile.Delete(OtherFile);
+    { declare: Count := 0 becomes an inline var; Total (an Integer from Total := 5 below) a var line;
+      Cache (TList.Create) a private field of TCircle }
+    RenameEditor.Text := 'unit Shapes;' + sLineBreak + 'interface' + sLineBreak + 'type' + sLineBreak +
+      '  TCircle = class' + sLineBreak + '  public' + sLineBreak + '    procedure Fill;' + sLineBreak + '  end;' + sLineBreak +
+      'implementation' + sLineBreak + 'procedure TCircle.Fill;' + sLineBreak + 'begin' + sLineBreak + '  Count := 0;' + sLineBreak +
+      '  Show(Total);' + sLineBreak + '  Total := 5;' + sLineBreak + '  Cache := TList.Create;' + sLineBreak + 'end;' + sLineBreak + 'end.';
+    RenameEditor.TextPosition := GetPosition(4, 10);
+    var DeclaredInline := Shell.Refactoring.DeclareVariable(RenameEditor, 'Count', '');
+    var TotalType := Shell.GuessType(RenameEditor, 'Total', 11);
+    RenameEditor.TextPosition := GetPosition(9, 11);
+    var DeclaredLine := Shell.Refactoring.DeclareVariable(RenameEditor, 'Total', TotalType);
+    { (one line more above it now) }
+    var CacheType := Shell.GuessType(RenameEditor, 'Cache', 14);
+    RenameEditor.TextPosition := GetPosition(4, 14);
+    var DeclaredField := Shell.Refactoring.DeclareField(RenameEditor, 'Cache', CacheType);
+    Check('declare variable, field', DeclaredInline and DeclaredLine and DeclaredField and (TotalType = 'Integer') and
+      (CacheType = 'TList') and RenameEditor.Text.Contains('  var Count := 0;') and RenameEditor.Text.Contains('  var Total: Integer;' +
+      sLineBreak + '  Show(Total);') and RenameEditor.Text.Contains('  TCircle = class' + sLineBreak + '  private' + sLineBreak +
+      '    Cache: TList;'), RenameEditor.Text.Replace(sLineBreak, ' | '));
+    { extract method: two lines that use the local Area (one assigns it) - Compute(var Area: Integer), declared
+      after the class's private field }
+    RenameEditor.Text := 'unit Shapes;' + sLineBreak + 'interface' + sLineBreak + 'type' + sLineBreak +
+      '  TCircle = class' + sLineBreak + '  private' + sLineBreak + '    FRadius: Integer;' + sLineBreak + '  public' + sLineBreak +
+      '    procedure Fill;' + sLineBreak + '  end;' + sLineBreak + 'implementation' + sLineBreak + 'procedure TCircle.Fill;' + sLineBreak +
+      'var' + sLineBreak + '  Area: Integer;' + sLineBreak + 'begin' + sLineBreak + '  Area := 0;' + sLineBreak +
+      '  Area := Area + FRadius * 3;' + sLineBreak + '  Show(Area);' + sLineBreak + 'end;' + sLineBreak + 'end.';
+    RenameEditor.SelectionStartPosition := GetPosition(1, 15);
+    RenameEditor.SelectionEndPosition := GetPosition(1, 17);
+    var Extracted := Shell.Refactoring.ExtractMethod(RenameEditor, 'Compute');
+    var ExtractedText := RenameEditor.Text;
+    Check('extract method', Extracted and ExtractedText.Contains('    FRadius: Integer;' + sLineBreak + '    procedure Compute(var Area: Integer);') and
+      ExtractedText.Contains('procedure TCircle.Compute(var Area: Integer);' + sLineBreak + 'begin' + sLineBreak +
+      '  Area := Area + FRadius * 3;' + sLineBreak + '  Show(Area);' + sLineBreak + 'end;') and
+      ExtractedText.Contains('  Area := 0;' + sLineBreak + '  Compute(Area);' + sLineBreak + 'end;'), ExtractedText.Replace(sLineBreak, ' | '));
+    { extract resource string: the text at the caret into an implementation resourcestring }
+    RenameEditor.Text := 'unit Shapes;' + sLineBreak + 'interface' + sLineBreak + 'implementation' + sLineBreak + sLineBreak +
+      'uses' + sLineBreak + '  SysUtils;' + sLineBreak + sLineBreak + 'procedure Greet;' + sLineBreak + 'begin' + sLineBreak +
+      '  Show(''Hello there'');' + sLineBreak + 'end;' + sLineBreak + 'end.';
+    RenameEditor.TextPosition := GetPosition(12, 9);
+    var Resourced := Shell.Refactoring.ExtractResourceString(RenameEditor, 'StrHelloThere');
+    var ResourcedText := RenameEditor.Text;
+    Check('extract resource string', Resourced and ResourcedText.Contains('  SysUtils;' + sLineBreak + sLineBreak + 'resourcestring' +
+      sLineBreak + '  StrHelloThere = ''Hello there'';') and ResourcedText.Contains('  Show(StrHelloThere);'),
+      ResourcedText.Replace(sLineBreak, ' | '));
+    { extract constant: the selected number into an implementation const }
+    RenameEditor.Text := 'unit Shapes;' + sLineBreak + 'interface' + sLineBreak + 'implementation' + sLineBreak +
+      'procedure Pause;' + sLineBreak + 'begin' + sLineBreak + '  Wait(1500);' + sLineBreak + 'end;' + sLineBreak + 'end.';
+    RenameEditor.SelectionStartPosition := GetPosition(8, 5);
+    RenameEditor.SelectionEndPosition := GetPosition(12, 5);
+    var Constanted := Shell.Refactoring.ExtractResourceString(RenameEditor, 'PauseTime', 'const');
+    var ConstantedText := RenameEditor.Text;
+    Check('extract constant', Constanted and ConstantedText.Contains('implementation' + sLineBreak + sLineBreak + 'const' +
+      sLineBreak + '  PauseTime = 1500;') and ConstantedText.Contains('  Wait(PauseTime);'),
+      ConstantedText.Replace(sLineBreak, ' | '));
+    { encapsulate field: FRadius gets "property Radius" in the public section }
+    RenameEditor.Text := 'unit Shapes;' + sLineBreak + 'interface' + sLineBreak + 'type' + sLineBreak +
+      '  TCircle = class' + sLineBreak + '  private' + sLineBreak + '    FRadius: Integer;' + sLineBreak + '  public' +
+      sLineBreak + '    procedure Draw;' + sLineBreak + '  end;' + sLineBreak + 'implementation' + sLineBreak + 'end.';
+    RenameEditor.TextPosition := GetPosition(6, 5);
+    var Encapsulated := Shell.Refactoring.EncapsulateField(RenameEditor);
+    var EncapsulatedText := RenameEditor.Text;
+    Check('encapsulate field', Encapsulated and EncapsulatedText.Contains('    procedure Draw;' + sLineBreak +
+      '    property Radius: Integer read FRadius write FRadius;' + sLineBreak + '  end;'),
+      EncapsulatedText.Replace(sLineBreak, ' | '));
+    RenameEditor.Text := SavedRename;
+  end;
+end;
+
+{ the call and type hierarchy, the marks and places of a name, the peeked declaration }
+procedure TestHierarchyAndMarks;
+begin
+  var MainFile := TPath.Combine(Shell.FFolder, 'Hello.pas');
+  var RenameEditor := Shell.EditorForFile(ExtractFilePath(MainFile) + 'Shapes.pas');
+  if Assigned(RenameEditor) then
+  begin
+    var SavedRename := RenameEditor.Text;
+    { call and type hierarchy: a unit in the project folder }
+    var HierarchyFile := TPath.Combine(Shell.FFolder, 'HierarchyTest.pas');
+    TFile.WriteAllText(HierarchyFile, 'unit HierarchyTest;' + sLineBreak + 'interface' + sLineBreak + 'type' + sLineBreak +
+      '  TAnimal = class' + sLineBreak + '  end;' + sLineBreak + '  TDog = class(TAnimal)' + sLineBreak + '  end;' + sLineBreak +
+      '  TPuppy = class(TDog)' + sLineBreak + '  end;' + sLineBreak + 'implementation' + sLineBreak + 'procedure Bark;' + sLineBreak +
+      'begin' + sLineBreak + 'end;' + sLineBreak + 'procedure Walk;' + sLineBreak + 'begin' + sLineBreak + '  Bark;' + sLineBreak +
+      'end;' + sLineBreak + 'procedure Park;' + sLineBreak + 'begin' + sLineBreak + '  Walk;' + sLineBreak + 'end;' + sLineBreak + 'end.');
+    Shell.CodeInsight.ShowTypeHierarchy('TDog');
+    Shell.CodeInsight.HierarchyRoutine := '';
+    var TypeLines := '';
+    if Shell.CodeInsight.HierarchyTree.RootNodes.Count > 0 then
+    begin
+      var TypeNode := TTreeNode(Shell.CodeInsight.HierarchyTree.RootNodes.Items[0]);
+      while Assigned(TypeNode) do
+      begin
+        TypeLines := TypeLines + Copy(TypeNode.Text, 1, Pos(' ', TypeNode.Text + ' ') - 1) + '>';
+        TypeNode := if TypeNode.Children.Count > 0 then TTreeNode(TypeNode.Children.Items[0]) else nil;
+      end;
+    end;
+    Shell.CodeInsight.ShowCallHierarchy('Bark');
+    var CallLines := '';
+    if Shell.CodeInsight.HierarchyTree.RootNodes.Count > 0 then
+    begin
+      var CallNode := TTreeNode(Shell.CodeInsight.HierarchyTree.RootNodes.Items[0]);
+      while Assigned(CallNode) do
+      begin
+        CallLines := CallLines + Copy(CallNode.Text, 1, Pos(' ', CallNode.Text + ' ') - 1) + '<';
+        CallNode := if CallNode.Children.Count > 0 then TTreeNode(CallNode.Children.Items[0]) else nil;
+      end;
+    end;
+    Shell.CodeInsight.ShowCallHierarchy('Park', True);
+    var CalleeLines := '';
+    if Shell.CodeInsight.HierarchyTree.RootNodes.Count > 0 then
+    begin
+      var CalleeNode := TTreeNode(Shell.CodeInsight.HierarchyTree.RootNodes.Items[0]);
+      while Assigned(CalleeNode) do
+      begin
+        CalleeLines := CalleeLines + Copy(CalleeNode.Text, 1, Pos(' ', CalleeNode.Text + ' ') - 1) + '>';
+        CalleeNode := if CalleeNode.Children.Count > 0 then TTreeNode(CalleeNode.Children.Items[0]) else nil;
+      end;
+    end;
+    System.SysUtils.DeleteFile(HierarchyFile);
+    Check('type and call hierarchy', (TypeLines = 'TAnimal>TDog>TPuppy>') and (CallLines = 'Bark<Walk<Park<') and
+      (CalleeLines = 'Park>Walk>Bark>') and Shell.CodeInsight.HierarchyCallees, TypeLines + ' / ' + CallLines + ' / ' + CalleeLines);
+    { the update's file: a setup .exe before a zip and others; none fitting: no download }
+    var UpdateRelease := ParseJsonObject('{"tag_name":"v0.2.0","assets":[{"name":"notes.txt","browser_download_url":"u1"},' +
+      '{"name":"lumiStudio-0.2.0.zip","browser_download_url":"u2"},{"name":"lumiStudio-0.2.0-setup.exe","browser_download_url":"u3"}]}');
+    var NoAssets := ParseJsonObject('{"tag_name":"v0.2.0","assets":[{"name":"notes.txt","browser_download_url":"u1"}]}');
+    try
+      var PickedName, PickedUrl, NoneName, NoneUrl: string;
+      var Picked := PickUpdateAsset(UpdateRelease, PickedName, PickedUrl);
+      var NonePicked := PickUpdateAsset(NoAssets, NoneName, NoneUrl);
+      Check('update download: the asset', Picked and (PickedName = 'lumiStudio-0.2.0-setup.exe') and (PickedUrl = 'u3') and
+        not NonePicked, PickedName + ' ' + PickedUrl);
+    finally
+      UpdateRelease.Free;
+      NoAssets.Free;
+    end;
+    { a package's frame in the leak report: its source in the platform's source folder }
+    var PackageSource := PackageSourceFile(ExtractFilePath(ParamStr(0)) + 'rtl.fpl',
+      '..\..\source\rtl\common\System.Classes.pas');
+    Check('leak report: a package frame''s source', FileExists(PackageSource) and PackageSource.EndsWith('System.Classes.pas'), PackageSource);
+    TestDebuggerVisualizers;
+    { Find Symbol's matching: the name's humps, the start before the inside, the case typed first }
+    Check('symbol matching', (NameMatchScore('TMF', 'TMainForm') >= 0) and (NameMatchScore('TMaFo', 'TMainForm') >= 0) and
+      (NameMatchScore('MF', 'MainForm') >= 0) and (NameMatchScore('b1c', 'TMainForm.Button1Click') >= 0) and
+      (NameMatchScore('XY', 'TMainForm') < 0) and (NameMatchScore('Main', 'MainForm') < NameMatchScore('Main', 'TMainForm')) and
+      (NameMatchScore('Form', 'TForm') < NameMatchScore('form', 'TForm')), IntToStr(NameMatchScore('TMF', 'TMainForm')));
+    { override marks: the ancestor's method (overridden: down) and the descendant's (overrides: up), each at its
+      declaration and its implementation }
+    var TextBeforeMarks := RenameEditor.Text;
+    RenameEditor.Text := 'unit Shapes;' + #10 + 'interface' + #10 + 'type' + #10 + '  TAnimal = class' + #10 +
+      '    procedure Speak; virtual;' + #10 + '  end;' + #10 + '  TDog = class(TAnimal)' + #10 + '    procedure Speak; override;' + #10 +
+      '  end;' + #10 + 'implementation' + #10 + 'procedure TAnimal.Speak;' + #10 + 'begin' + #10 + 'end;' + #10 +
+      'procedure TDog.Speak;' + #10 + 'begin' + #10 + 'end;' + #10 + 'end.';
+    var ShapesName := ExtractFilePath(MainFile) + 'Shapes.pas';
+    var MarkText := '';
+    for var Mark in Shell.CodeInsight.OverrideMarks(RenameEditor, ShapesName) do
+      MarkText := MarkText + IntToStr(Mark.Line0) + (if Length(Mark.Overrides) > 0 then '^' else '') +
+        (if Length(Mark.Overridden) > 0 then 'v' else '') + ' ';
+    Shell.CodeInsight.RefreshOverrideMarks(RenameEditor, ShapesName);
+    { a picture: the marks in the gutter }
+    var PageBeforeMarks := Shell.Tabs.ActivePage;
+    for var TabIndex := 0 to Shell.Tabs.PageCount - 1 do
+      if (Shell.Tabs.Pages[TabIndex].ControlCount > 0) and (Shell.Tabs.Pages[TabIndex].Controls[0] = RenameEditor) then
+        Shell.Tabs.ActivePage := Shell.Tabs.Pages[TabIndex];
+    Pump;
+    Shell.SaveScreenshot(ExtractFilePath(ExpandFileName(ParamStr(1))) + 'override.bmp');
+    if Assigned(PageBeforeMarks) then
+      Shell.Tabs.ActivePage := PageBeforeMarks;
+    var GlyphCount := Length(RenameEditor.LineGlyphs);
+    var GlyphHint := if GlyphCount > 0 then RenameEditor.LineGlyphs[0].Hint else '';
+    RenameEditor.Text := TextBeforeMarks;
+    Shell.CodeInsight.RefreshOverrideMarks(RenameEditor, ShapesName);
+    { Peek Definition: TDog.Speak's declaration under the caret's line, in a view zone; again: closed }
+    RenameEditor.Text := 'unit Shapes;' + #10 + 'interface' + #10 + 'type' + #10 + '  TDog = class' + #10 +
+      '    procedure Speak;' + #10 + '  end;' + #10 + 'implementation' + #10 + 'procedure TDog.Speak;' + #10 + 'begin' + #10 +
+      '  Speak;' + #10 + 'end;' + #10 + 'end.';
+    var PageBeforePeek := Shell.Tabs.ActivePage;
+    var PeekTab := -1;
+    for var TabIndex := 0 to Shell.Tabs.PageCount - 1 do
+      if (Shell.Tabs.Pages[TabIndex].ControlCount > 0) and (Shell.Tabs.Pages[TabIndex].Controls[0] = RenameEditor) then
+        PeekTab := TabIndex;
+    if PeekTab >= 0 then
+      Shell.Tabs.ActivePage := Shell.Tabs.Pages[PeekTab];
+    RenameEditor.TextPosition := GetPosition(3, 9);
+    Shell.PeekDefinition;
+    { a picture: the peeked declaration, the name's places }
+    Shell.RefreshNameSpots(RenameEditor, True);
+    Pump;
+    Shell.SaveScreenshot(ExtractFilePath(ExpandFileName(ParamStr(1))) + 'peek.bmp');
+    var PeekedLines := string.Join('|', Shell.PeekLines);
+    var PeekedHost := Shell.PeekHost = RenameEditor;
+    Shell.PeekDefinition;
+    var PeekClosed := Shell.PeekHost = nil;
+    if Assigned(PageBeforePeek) then
+      Shell.Tabs.ActivePage := PageBeforePeek;
+    RenameEditor.Text := TextBeforeMarks;
+    Shell.CodeInsight.RefreshOverrideMarks(RenameEditor, ShapesName);
+    { the places of the name at the caret: Speak three times (not in a string or a comment) }
+    RenameEditor.Text := 'unit Shapes;' + #10 + 'interface' + #10 + 'procedure Speak;' + #10 + 'implementation' + #10 +
+      'procedure Speak;' + #10 + 'begin' + #10 + '  Speak; // Speak' + #10 + '  Log(''Speak'');' + #10 + 'end;' + #10 + 'end.';
+    RenameEditor.TextPosition := GetPosition(12, 2);
+    Shell.RefreshNameSpots(RenameEditor, True);
+    var NameSpotCount := Length(RenameEditor.NameSpots);
+    var NameMarkCount := Length(RenameEditor.OverviewMarks);
+    RenameEditor.TextPosition := GetPosition(1, 0);
+    Shell.RefreshNameSpots(RenameEditor, True);
+    Check('same name places', (NameSpotCount = 3) and (NameMarkCount >= 3) and (Length(RenameEditor.NameSpots) = 0),
+      Format('%d %d', [NameSpotCount, NameMarkCount]));
+    RenameEditor.Text := TextBeforeMarks;
+    Check('peek definition', PeekedHost and PeekClosed and (PeekedLines = '    procedure Speak;'), PeekedLines);
+    Check('override marks', (MarkText = '4v 10v 7^ 13^ ') and (GlyphCount = 4) and GlyphHint.Contains('TDog.Speak') and
+      (Length(RenameEditor.LineGlyphs) = 0), MarkText + ' ' + IntToStr(GlyphCount) + ' ' + GlyphHint);
+    RenameEditor.Text := SavedRename;
+  end;
+end;
+
+{ refactorings of a statement or a unit }
+procedure TestSmallRefactorings;
+begin
+  var MainFile := TPath.Combine(Shell.FFolder, 'Hello.pas');
+  var RenameEditor := Shell.EditorForFile(ExtractFilePath(MainFile) + 'Shapes.pas');
+  if Assigned(RenameEditor) then
+  begin
+    var SavedRename := RenameEditor.Text;
+    { remove with: the members of the subject's type get "Box." before them }
+    RenameEditor.Text := 'unit Shapes;' + sLineBreak + 'interface' + sLineBreak + 'type' + sLineBreak +
+      '  TBox = class' + sLineBreak + '    Width: Integer;' + sLineBreak + '    procedure Draw;' + sLineBreak + '  end;' +
+      sLineBreak + 'implementation' + sLineBreak + 'procedure Show(Box: TBox; Width: Integer);' + sLineBreak + 'begin' +
+      sLineBreak + '  with Box do' + sLineBreak + '  begin' + sLineBreak + '    Width := 3;' + sLineBreak +
+      '    Draw; Log(''Draw'');' + sLineBreak + '  end;' + sLineBreak + 'end;' + sLineBreak + 'end.';
+    RenameEditor.TextPosition := GetPosition(3, 10);
+    var Unwithed := Shell.Refactoring.RemoveWith(RenameEditor);
+    Check('remove with', Unwithed and not RenameEditor.Text.Contains('with Box') and RenameEditor.Text.Contains(
+      '  begin' + sLineBreak + '    Box.Width := 3;' + sLineBreak + '    Box.Draw; Log(''Draw'');' + sLineBreak + '  end;'),
+      RenameEditor.Text.Replace(sLineBreak, ' | '));
+    { complete case: the values of the enumeration the case does not have, before its else }
+    RenameEditor.Text := 'unit Shapes;' + sLineBreak + 'interface' + sLineBreak + 'type' + sLineBreak +
+      '  TShape = (shCircle, shSquare, shTriangle);' + sLineBreak + 'implementation' + sLineBreak +
+      'procedure Draw(AShape: TShape);' + sLineBreak + 'begin' + sLineBreak + '  case AShape of' + sLineBreak +
+      '    shCircle: Circle;' + sLineBreak + '  else' + sLineBreak + '    Nothing;' + sLineBreak + '  end;' + sLineBreak +
+      'end;' + sLineBreak + 'end.';
+    RenameEditor.TextPosition := GetPosition(3, 7);
+    var Cased := Shell.Refactoring.CompleteCase(RenameEditor);
+    Check('complete case', Cased and RenameEditor.Text.Contains('    shCircle: Circle;' + sLineBreak + '    shSquare: ;' +
+      sLineBreak + '    shTriangle: ;' + sLineBreak + '  else'), RenameEditor.Text.Replace(sLineBreak, ' | '));
+    { clean uses: Math has nothing the unit uses (SysUtils has IntToStr) }
+    RenameEditor.Text := 'unit Shapes;' + sLineBreak + 'interface' + sLineBreak + 'uses' + sLineBreak +
+      '  SysUtils, Math;' + sLineBreak + 'implementation' + sLineBreak + 'procedure Show(const AText: string);' +
+      sLineBreak + 'begin' + sLineBreak + '  Writeln(IntToStr(Length(AText)));' + sLineBreak + 'end;' + sLineBreak + 'end.';
+    var Unused := Shell.CodeInsight.UnusedUnits(RenameEditor);
+    var Cleaned := Shell.RemoveUsesUnits(RenameEditor, Unused);
+    Check('clean uses', Cleaned and (Length(Unused) = 1) and SameText(Unused[0], 'Math') and
+      RenameEditor.Text.Contains('uses' + sLineBreak + '  SysUtils;' + sLineBreak + 'implementation'),
+      string.Join(',', Unused) + ' / ' + RenameEditor.Text.Replace(sLineBreak, ' | '));
+    { the refactoring preview's lines: what goes (-) and what comes (+) }
+    var Previewed := string.Join('|', Shell.ChangedLines('a' + sLineBreak + 'b' + sLineBreak + 'c', 'a' + sLineBreak + 'B' +
+      sLineBreak + 'x' + sLineBreak + 'c'));
+    Check('refactoring preview lines', Previewed = '    2 - b|    2 + B|    3 + x', Previewed);
+    { the style editors: the sheet's class names (not values, not comments), declarations a line each and back }
+    var SheetClasses := string.Join(',', StyleSheetClasses('/* .old */ .primary { color: red; width: 1.5em }' +
+      sLineBreak + 'Button.primary:hover, .danger-text { }'));
+    var StyleLines := StyleToLines('color: red; border-radius: 0;');
+    Check('style editors', (SheetClasses = 'primary,danger-text') and
+      (StyleLines = 'color: red' + sLineBreak + 'border-radius: 0') and (LinesToStyle(StyleLines) = 'color: red; border-radius: 0'),
+      SheetClasses + ' / ' + StyleLines.Replace(sLineBreak, '|'));
+    { const parameters: the managed value parameters of the routine at the caret, in both headers }
+    RenameEditor.Text := 'unit Shapes;' + sLineBreak + 'interface' + sLineBreak + 'type' + sLineBreak +
+      '  TLog = class' + sLineBreak + '    procedure Add(AText: string; ACount: Integer; var AOut: string; AItems: TArray<Integer>);' +
+      sLineBreak + '  end;' + sLineBreak + 'implementation' + sLineBreak +
+      'procedure TLog.Add(AText: string; ACount: Integer; var AOut: string; AItems: TArray<Integer>);' + sLineBreak +
+      'begin' + sLineBreak + 'end;' + sLineBreak + 'end.';
+    RenameEditor.TextPosition := GetPosition(1, 9);
+    var Constified := Shell.Refactoring.ConstParameters(RenameEditor);
+    var Wanted := '(const AText: string; ACount: Integer; var AOut: string; const AItems: TArray<Integer>);';
+    Check('const parameters', Constified and RenameEditor.Text.Contains('    procedure Add' + Wanted) and
+      RenameEditor.Text.Contains('procedure TLog.Add' + Wanted), RenameEditor.Text.Replace(sLineBreak, ' | '));
+    { convert to Format: the selected concatenation }
+    RenameEditor.Text := 'unit Shapes;' + sLineBreak + 'interface' + sLineBreak + 'implementation' + sLineBreak +
+      'procedure Greet(const Name: string; Count: Integer);' + sLineBreak + 'begin' + sLineBreak +
+      '  Show(''Hello '' + Name + '', 100% '' + IntToStr(Count));' + sLineBreak + 'end;' + sLineBreak + 'end.';
+    RenameEditor.SelectionStartPosition := GetPosition(8, 5);
+    RenameEditor.SelectionEndPosition := GetPosition(53, 5);
+    var Formatted := Shell.Refactoring.ConvertToFormat(RenameEditor);
+    Check('convert to Format', Formatted and RenameEditor.Text.Contains(
+      '  Show(Format(''Hello %s, 100%% %s'', [Name, IntToStr(Count)]));'), RenameEditor.Text.Replace(sLineBreak, ' | '));
+    { rename unit: the file, its unit line, another unit's uses and qualifier }
+    var RenameFolder := TPath.Combine(ExtractFilePath(ParamStr(0)), 'rename-unit-test');
+    ForceDirectories(RenameFolder);
+    TFile.WriteAllText(TPath.Combine(RenameFolder, 'Alpha.pas'), 'unit Alpha;' + sLineBreak + 'interface' + sLineBreak +
+      'procedure Go;' + sLineBreak + 'implementation' + sLineBreak + 'procedure Go; begin end;' + sLineBreak + 'end.');
+    TFile.WriteAllText(TPath.Combine(RenameFolder, 'Beta.pas'), 'unit Beta;' + sLineBreak + 'interface' + sLineBreak +
+      'uses' + sLineBreak + '  SysUtils, Alpha;' + sLineBreak + 'implementation' + sLineBreak + 'procedure Run;' +
+      sLineBreak + 'begin' + sLineBreak + '  Alpha.Go; // Alpha stays in a comment' + sLineBreak + 'end;' + sLineBreak + 'end.');
+    var RenamedTo := Shell.Refactoring.RenameUnit(TPath.Combine(RenameFolder, 'Alpha.pas'), 'Gamma');
+    var GammaText := if FileExists(RenamedTo) then TFile.ReadAllText(RenamedTo) else '';
+    var BetaText := TFile.ReadAllText(TPath.Combine(RenameFolder, 'Beta.pas'));
+    Check('rename unit', SameText(ExtractFileName(RenamedTo), 'Gamma.pas') and GammaText.StartsWith('unit Gamma;') and
+      not FileExists(TPath.Combine(RenameFolder, 'Alpha.pas')) and BetaText.Contains('  SysUtils, Gamma;') and
+      BetaText.Contains('  Gamma.Go; // Alpha stays in a comment'), BetaText.Replace(sLineBreak, ' | '));
+    TDirectory.Delete(RenameFolder, True);
+    RenameEditor.Text := SavedRename;
+  end;
+end;
+
+{ refactorings of a variable, a member, a class, a routine }
+procedure TestMemberRefactorings;
+begin
+  var Project := ExcludeTrailingPathDelimiter(Shell.FFolder);
+  var MainFile := TPath.Combine(Shell.FFolder, 'Hello.pas');
+  var RenameEditor := Shell.EditorForFile(ExtractFilePath(MainFile) + 'Shapes.pas');
+  if Assigned(RenameEditor) then
+  begin
+    var SavedRename := RenameEditor.Text;
+    { introduce, then inline a variable: the expression out and back }
+    RenameEditor.Text := 'unit Shapes;' + sLineBreak + 'interface' + sLineBreak + 'implementation' + sLineBreak +
+      'procedure Draw(Width: Integer);' + sLineBreak + 'begin' + sLineBreak + '  Show(Width * 2 + 1);' + sLineBreak +
+      '  Log(Width);' + sLineBreak + 'end;' + sLineBreak + 'end.';
+    RenameEditor.SelectionStartPosition := GetPosition(8, 5);
+    RenameEditor.SelectionEndPosition := GetPosition(17, 5);
+    var Introduced := Shell.Refactoring.IntroduceVariable(RenameEditor, 'Twice');
+    var IntroducedText := RenameEditor.Text;
+    RenameEditor.TextPosition := GetPosition(7, 5);
+    var Inlined := Shell.Refactoring.InlineVariable(RenameEditor);
+    var InlinedText := RenameEditor.Text;
+    Check('introduce and inline variable', Introduced and IntroducedText.Contains('  var Twice := Width * 2;' + sLineBreak +
+      '  Show(Twice + 1);') and Inlined and InlinedText.Contains('begin' + sLineBreak + '  Show((Width * 2) + 1);'),
+      IntroducedText.Replace(sLineBreak, ' | ') + ' // ' + InlinedText.Replace(sLineBreak, ' | '));
+    { introduce field: Radius * 2 into FDiameter (Integer), declared in TCircle's private part }
+    RenameEditor.Text := 'unit Shapes;' + sLineBreak + 'interface' + sLineBreak + 'type' + sLineBreak +
+      '  TCircle = class' + sLineBreak + '  private' + sLineBreak + '    Radius: Integer;' + sLineBreak + '  public' + sLineBreak +
+      '    procedure Fill;' + sLineBreak + '  end;' + sLineBreak + 'implementation' + sLineBreak + 'procedure TCircle.Fill;' + sLineBreak +
+      'begin' + sLineBreak + '  Show(Radius * 2);' + sLineBreak + 'end;' + sLineBreak + 'end.';
+    RenameEditor.SelectionStartPosition := GetPosition(8, 12);
+    RenameEditor.SelectionEndPosition := GetPosition(18, 12);
+    var FieldIntroduced := Shell.Refactoring.IntroduceField(RenameEditor, 'FDiameter');
+    var FieldText := RenameEditor.Text;
+    Check('introduce field', FieldIntroduced and FieldText.Contains('  private' + sLineBreak + '    FDiameter: Integer;') and
+      FieldText.Contains('  FDiameter := Radius * 2;' + sLineBreak + '  Show(FDiameter);'), FieldText.Replace(sLineBreak, ' | '));
+    { extract interface, then pull a method up into the ancestor and push it down again }
+    RenameEditor.Text := 'unit Shapes;' + sLineBreak + 'interface' + sLineBreak + 'type' + sLineBreak +
+      '  TShape = class' + sLineBreak + '  public' + sLineBreak + '    procedure Draw;' + sLineBreak + '  end;' + sLineBreak +
+      '  TCircle = class(TShape)' + sLineBreak + '  private' + sLineBreak + '    procedure Helper;' + sLineBreak + '  public' + sLineBreak +
+      '    procedure Fill;' + sLineBreak + '  end;' + sLineBreak + 'implementation' + sLineBreak + 'procedure TShape.Draw;' + sLineBreak +
+      'begin' + sLineBreak + 'end;' + sLineBreak + 'procedure TCircle.Helper;' + sLineBreak + 'begin' + sLineBreak + 'end;' + sLineBreak +
+      'procedure TCircle.Fill;' + sLineBreak + 'begin' + sLineBreak + 'end;' + sLineBreak + 'end.';
+    RenameEditor.TextPosition := GetPosition(5, 11);
+    var PulledUp := Shell.Refactoring.MoveMember(RenameEditor, True);
+    var PulledText := RenameEditor.Text;
+    { Fill now TShape's (line 7, after Draw) }
+    RenameEditor.TextPosition := GetPosition(5, 6);
+    var PushedDown := Shell.Refactoring.MoveMember(RenameEditor, False);
+    var PushedText := RenameEditor.Text;
+    Check('pull up and push down', PulledUp and PulledText.Contains('    procedure Draw;' + sLineBreak + '    procedure Fill;' + sLineBreak +
+      '  end;') and PulledText.Contains('procedure TShape.Fill;') and PushedDown and PushedText.Contains('  public' + sLineBreak +
+      '    procedure Fill;' + sLineBreak + '  end;' + sLineBreak + 'implementation') and PushedText.Contains('procedure TCircle.Fill;'),
+      PulledText.Replace(sLineBreak, ' | ') + ' // ' + PushedText.Replace(sLineBreak, ' | '));
+    { extract superclass from TCircle: TRound between it and TShape, Fill up into it }
+    var BeforeSuper := RenameEditor.Text;
+    RenameEditor.TextPosition := GetPosition(5, 8);
+    var SuperMade := Shell.Refactoring.ExtractSuperclass(RenameEditor, 'TRound');
+    var SuperText := RenameEditor.Text;
+    Check('extract superclass', SuperMade and SuperText.Contains('  TRound = class(TShape)' + sLineBreak + '  public' + sLineBreak +
+      '    procedure Fill;' + sLineBreak + '  end;') and SuperText.Contains('  TCircle = class(TRound)') and
+      SuperText.Contains('procedure TRound.Fill;'), SuperText.Replace(sLineBreak, ' | '));
+    RenameEditor.Text := BeforeSuper;
+    RenameEditor.TextPosition := GetPosition(5, 4);
+    var InterfaceMade := Shell.Refactoring.ExtractInterface(RenameEditor, 'IShape');
+    var InterfaceText := RenameEditor.Text;
+    Check('extract interface', InterfaceMade and InterfaceText.Contains('  IShape = interface') and
+      InterfaceText.Contains('    procedure Draw;' + sLineBreak + '  end;' + sLineBreak + sLineBreak + '  TShape = class(TInterfacedObject, IShape)'),
+      InterfaceText.Replace(sLineBreak, ' | '));
+    { change parameters: (A: Integer; B: string) to (B: string; A: Integer; C: Boolean = False) - the call follows by name }
+    RenameEditor.Text := 'unit Shapes;' + sLineBreak + 'interface' + sLineBreak + 'procedure Draw(A: Integer; B: string);' + sLineBreak +
+      'implementation' + sLineBreak + 'procedure Draw(A: Integer; B: string);' + sLineBreak + 'begin' + sLineBreak + 'end;' + sLineBreak +
+      'procedure Use;' + sLineBreak + 'begin' + sLineBreak + '  Draw(1, ''x'');' + sLineBreak + 'end;' + sLineBreak + 'end.';
+    RenameEditor.TextPosition := GetPosition(12, 2);
+    var ParamsChanged := Shell.Refactoring.ChangeParams(RenameEditor, 'B: string; A: Integer; C: Boolean = False');
+    var ParamsText := RenameEditor.Text;
+    Check('change parameters', ParamsChanged and
+      ParamsText.Contains('interface' + sLineBreak + 'procedure Draw(B: string; A: Integer; C: Boolean = False);') and
+      ParamsText.Contains('implementation' + sLineBreak + 'procedure Draw(B: string; A: Integer; C: Boolean = False);') and
+      ParamsText.Contains('  Draw(''x'', 1);'), ParamsText.Replace(sLineBreak, ' | '));
+    { move: Helper from Shapes into a Tools unit - declared and kept there, Shapes uses Tools (it still calls it) }
+    var ToolsFile := TPath.Combine(Project, 'Tools.pas');
+    TFile.WriteAllText(ToolsFile, 'unit Tools;' + sLineBreak + 'interface' + sLineBreak + 'implementation' + sLineBreak + 'end.',
+      TEncoding.UTF8);
+    RenameEditor.Text := 'unit Shapes;' + sLineBreak + 'interface' + sLineBreak + 'procedure Helper;' + sLineBreak +
+      'procedure Use;' + sLineBreak + 'implementation' + sLineBreak + 'procedure Helper;' + sLineBreak + 'begin' + sLineBreak +
+      'end;' + sLineBreak + sLineBreak + 'procedure Use;' + sLineBreak + 'begin' + sLineBreak + '  Helper;' + sLineBreak + 'end;' +
+      sLineBreak + sLineBreak + 'end.';
+    RenameEditor.TextPosition := GetPosition(12, 2);
+    var MovedRoutine := Shell.Refactoring.MoveRoutine(RenameEditor, ToolsFile);
+    var MovedSource := RenameEditor.Text;
+    var MovedTarget := TFile.ReadAllText(ToolsFile, TEncoding.UTF8);
+    TFile.Delete(ToolsFile);
+    Check('move a routine', MovedRoutine and not MovedSource.Contains('procedure Helper;') and MovedSource.Contains('Tools') and
+      MovedSource.Contains('  Helper;') and MovedTarget.Contains('interface' + sLineBreak + 'procedure Helper;' + sLineBreak + sLineBreak +
+      'implementation') and MovedTarget.Contains('procedure Helper;' + sLineBreak + 'begin' + sLineBreak + 'end;' + sLineBreak + sLineBreak + 'end.'),
+      MovedSource.Replace(sLineBreak, ' | ') + ' // ' + MovedTarget.Replace(sLineBreak, ' | '));
+    { safe delete: Used is called by Unused - it stays; Unused goes with its declaration }
+    RenameEditor.Text := 'unit Shapes;' + sLineBreak + 'interface' + sLineBreak + 'procedure Used;' + sLineBreak +
+      'procedure Unused;' + sLineBreak + 'implementation' + sLineBreak + 'procedure Used;' + sLineBreak + 'begin' + sLineBreak +
+      'end;' + sLineBreak + sLineBreak + 'procedure Unused;' + sLineBreak + 'begin' + sLineBreak + '  Used;' + sLineBreak + 'end;' +
+      sLineBreak + sLineBreak + 'end.';
+    RenameEditor.TextPosition := GetPosition(12, 2);
+    var KeptUsed := not Shell.Refactoring.SafeDelete(RenameEditor);
+    RenameEditor.TextPosition := GetPosition(12, 3);
+    var DeletedUnused := Shell.Refactoring.SafeDelete(RenameEditor);
+    var SafeText := RenameEditor.Text;
+    Check('safe delete', KeptUsed and DeletedUnused and not SafeText.Contains('Unused') and SafeText.Contains('procedure Used;' +
+      sLineBreak + 'begin' + sLineBreak + 'end;'), SafeText.Replace(sLineBreak, ' | '));
+    RenameEditor.Text := SavedRename;
+  end;
+end;
+
+procedure TestInspections;
+begin
+  var MainFile := TPath.Combine(Shell.FFolder, 'Hello.pas');
+  { Error Insight: a diagnostic in the open unit is a wavy underline there (and counted) }
+  var Synthetic := Default(TDiagnostic);
+  Synthetic.FileName := MainFile;
+  Synthetic.Line := 1;
+  Synthetic.Column := 1;
+  Synthetic.Severity := 'error';
+  Synthetic.Message := 'test';
+  Shell.Diagnostics.MarkDiagnostics([Synthetic]);
+  var Underlined := Assigned(Shell.EditorForFile(MainFile)) and (Shell.EditorForFile(MainFile).DiagnosticCount = 1) and
+    (Shell.Diagnostics.InsightErrors = 1);
+  { a hint (lumi's unused local variable, LUMI0011): marked too (grey), not counted as an error }
+  Synthetic.Severity := 'hint';
+  Shell.Diagnostics.MarkDiagnostics([Synthetic]);
+  var HintMarked := (Shell.EditorForFile(MainFile).DiagnosticCount = 1) and (Shell.Diagnostics.InsightErrors = 0) and
+    Shell.EditorForFile(MainFile).DiagnosticItem(0).Fade;
+  { faded only while the option is on: off, the grey underline again }
+  Shell.Options.FadeUnused := False;
+  Shell.Diagnostics.MarkDiagnostics([Synthetic]);
+  HintMarked := HintMarked and (Shell.EditorForFile(MainFile).DiagnosticCount = 1) and
+    not Shell.EditorForFile(MainFile).DiagnosticItem(0).Fade;
+  Shell.Options.FadeUnused := True;
+  Shell.Diagnostics.MarkDiagnostics([]);
+  { inspections: each kind once in a unit that has them, none in a good one }
+  var InspectedKinds := '';
+  for var Inspection in CodeInspections('unit A;' + sLineBreak + 'interface' + sLineBreak + 'implementation' + sLineBreak +
+    'uses SysUtils;' + sLineBreak + 'type' + sLineBreak + '  TA = class' + sLineBreak + '    function F: Integer;' + sLineBreak +
+    '    destructor Destroy; override;' + sLineBreak + '  end;' + sLineBreak +
+    'function TA.F: Integer;' + sLineBreak + 'begin' + sLineBreak + 'end;' + sLineBreak +
+    'destructor TA.Destroy;' + sLineBreak + 'begin' + sLineBreak + 'end;' + sLineBreak +
+    'procedure P(B: Boolean; O: TObject; X: Integer);' + sLineBreak + 'begin' + sLineBreak +
+    '  if B = True then ;' + sLineBreak + '  X := X;' + sLineBreak + '  with O do Free;' + sLineBreak + '  O.Destroy;' + sLineBreak +
+    '  try except end;' + sLineBreak + '  try finally Exit; end;' + sLineBreak +
+    '  WriteLn(Format(''%d %s'', [X]));' + sLineBreak + '  raise EAbort(O);' + sLineBreak + 'end;' + sLineBreak + 'end.') do
+    InspectedKinds := InspectedKinds + Inspection.Kind + ' ';
+  { inspections in the Error List, one kind turned off }
+  var InspectQuickFile := TPath.Combine(Shell.FFolder, 'InspectRows.pas');
+  TFile.WriteAllText(InspectQuickFile, 'unit InspectRows;' + #10 + 'interface' + #10 + 'implementation' + #10 + 'procedure P(A: Boolean);' +
+    #10 + 'begin' + #10 + '  if A = True then' + #10 + '    A := A;' + #10 + 'end;' + #10 + 'end.' + #10, TEncoding.UTF8);
+  var InspectQuickEditor := TCodeEditor.Create(nil);
+  try
+    InspectQuickEditor.Text := TFile.ReadAllText(InspectQuickFile);
+    var DisabledBefore := Shell.Options.DisabledInspections;
+    Shell.Diagnostics.QuickCheck(InspectQuickEditor, InspectQuickFile);
+    var RowsBoth := 0;
+    for var Row in Shell.MessageArea.ErrorRows do
+      if SameText(Row.FileName, InspectQuickFile) then
+        Inc(RowsBoth);
+    Shell.Options.DisabledInspections := ',self,';
+    Shell.Diagnostics.QuickCheck(InspectQuickEditor, InspectQuickFile);
+    var RowsOne := 0;
+    for var Row in Shell.MessageArea.ErrorRows do
+      if SameText(Row.FileName, InspectQuickFile) then
+        Inc(RowsOne);
+    Shell.Options.DisabledInspections := DisabledBefore;
+    InspectQuickEditor.Text := '';
+    Shell.Diagnostics.QuickCheck(InspectQuickEditor, InspectQuickFile);
+    Check('inspections in the error list', (RowsBoth = 2) and (RowsOne = 1) and (Shell.MessageArea.Errors.Items.Count = Length(Shell.MessageArea.ErrorRows)),
+      Format('%d %d', [RowsBoth, RowsOne]));
+  finally
+    InspectQuickEditor.Free;
+    System.SysUtils.DeleteFile(InspectQuickFile);
+  end;
+  var InspectedGood := Length(CodeInspections('unit A;' + sLineBreak + 'interface' + sLineBreak + 'implementation' + sLineBreak +
+    'function F(B: Boolean; const S: string): Integer;' + sLineBreak + 'begin' + sLineBreak + '  Result := 0;' + sLineBreak +
+    '  if B then Result := Length(Format(''%d%% %s'', [1, S]));' + sLineBreak + '  try Result := 1; finally Result := 2; end;' + sLineBreak +
+    'end;' + sLineBreak + 'end.'));
+  { quick fixes of the inspections (the editor's marker fixes, from the last line up): the Boolean itself, Free,
+    .Create, the self-assignment gone }
+  var FixFile := ExtractFilePath(MainFile) + 'QuickFixes.pas';
+  TFile.WriteAllText(FixFile, string.Join(sLineBreak, ['unit QuickFixes;', 'interface', 'implementation', 'uses SysUtils;',
+    'procedure P(B: Boolean; O: TObject; X: Integer);', 'begin', '  if B = True then', '    X := 1;', '  if B <> True then',
+    '    X := 2;', '  X := X;', '  O.Destroy;', '  raise EAbort(O);', 'end;', 'end.']), TEncoding.UTF8);
+  var FixKeptPage := Shell.Tabs.ActivePage;
+  var FixEditor := Shell.OpenFile(FixFile);
+  Shell.Diagnostics.QuickCheck(FixEditor, FixFile);
+  var FixTitles := '';
+  for var FixLine := FixEditor.Lines.Count - 1 downto 0 do
+  begin
+    var LineFixes := FixEditor.LineMarkerFixes(FixLine);
+    if Length(LineFixes) > 0 then
+    begin
+      FixTitles := FixTitles + LineFixes[0].Title + '; ';
+      Shell.Diagnostics.ApplyEditorFix(FixEditor, LineFixes[0]);
+    end;
+  end;
+  var InspectionFixed := FixEditor.Text.Replace(sLineBreak, ' | ');
+  FixEditor.Modified := False;
+  ExecuteCommand('file.close');
+  if Assigned(FixKeptPage) then
+    Shell.Tabs.ActivePage := FixKeptPage;
+  SysUtils.DeleteFile(FixFile);
+  { the compiler's errors' quick fixes: ; then do put after the code before, a mistyped name to the near one, a
+    method without its body completed }
+  var CompilerFixFile := ExtractFilePath(MainFile) + 'CompilerFixes.pas';
+  TFile.WriteAllText(CompilerFixFile, string.Join(sLineBreak, ['unit CompilerFixes;', 'interface', 'type',
+    '  TThing = class', '    procedure Run;', '    procedure Missing;', '  end;', 'implementation',
+    'procedure TThing.Run;', 'var', '  Counter: Integer;', 'begin', '  Counter := 3', '  Countr := 4;',
+    '  if Counter > 0', '    Counter := 2;', '  while Counter > 0 Counter := 1;', 'end;', 'end.']), TEncoding.UTF8);
+  var CompilerFixPage := Shell.Tabs.ActivePage;
+  var CompilerFixEditor := Shell.OpenFile(CompilerFixFile);
+  var CompilerFixTitles := '';
+  { from the last line up: each fix's lines stay where they were }
+  for var FixProbe in [TArray<string>.Create('17', '21', '(2003) Syntax error, "DO" expected but "identifier COUNTER" found'),
+    TArray<string>.Create('16', '5', '(2003) Syntax error, "THEN" expected but "identifier COUNTER" found'),
+    TArray<string>.Create('14', '3', '(5000) Identifier not found "Countr"'),
+    TArray<string>.Create('14', '3', '(2003) Syntax error, ";" expected but "identifier COUNTR" found'),
+    TArray<string>.Create('6', '15', '(5005) Forward declaration not solved "Missing;"')] do
+  begin
+    var Diagnostic := Default(TDiagnostic);
+    Diagnostic.Line := StrToInt(FixProbe[0]);
+    Diagnostic.Column := StrToInt(FixProbe[1]);
+    Diagnostic.Severity := 'error';
+    Diagnostic.Code := 'FPC';
+    Diagnostic.Message := FixProbe[2];
+    var ProbeFixes := Shell.Diagnostics.DiagnosticFixes(CompilerFixEditor, Diagnostic, Diagnostic.Line - 1, Diagnostic.Column - 1, False);
+    if Length(ProbeFixes) > 0 then
+    begin
+      CompilerFixTitles := CompilerFixTitles + ProbeFixes[0].Title + '; ';
+      Shell.Diagnostics.ApplyEditorFix(CompilerFixEditor, ProbeFixes[0]);
+    end;
+  end;
+  var CompilerFixed := CompilerFixEditor.Text.Replace(sLineBreak, ' | ');
+  CompilerFixEditor.Modified := False;
+  ExecuteCommand('file.close');
+  if Assigned(CompilerFixPage) then
+    Shell.Tabs.ActivePage := CompilerFixPage;
+  SysUtils.DeleteFile(CompilerFixFile);
+  { Expand Selection: from a caret in an argument - it, the arguments, the brackets, the line, the block, the
+    routine, the whole text; from a name in a dotted one - the dotted name first; Shrink Selection back }
+  var ExpandText := 'unit E;' + #10 + 'implementation' + #10 + 'procedure P;' + #10 + 'begin' + #10 +
+    '  Foo.Bar(Alpha, B);' + #10 + 'end;' + #10 + 'end.';
+  var ExpandSteps := '';
+  var StepStart := ExpandText.IndexOf('Alpha') + 2;
+  var StepStop := StepStart;
+  var NextStart, NextStop: Integer;
+  while ExpandedRange(ExpandText, StepStart, StepStop, NextStart, NextStop) do
+  begin
+    ExpandSteps := ExpandSteps + '[' + Copy(ExpandText, NextStart + 1, NextStop - NextStart).Replace(#10, '/') + ']';
+    StepStart := NextStart;
+    StepStop := NextStop;
+  end;
+  var DottedStart: Integer := ExpandText.IndexOf('Bar') + 1;
+  var DottedStop: Integer;
+  var DottedOk := ExpandedRange(ExpandText, DottedStart, DottedStart, DottedStart, DottedStop) and
+    ExpandedRange(ExpandText, DottedStart, DottedStop, DottedStart, DottedStop) and
+    (Copy(ExpandText, DottedStart + 1, DottedStop - DottedStart) = 'Foo.Bar');
+  var ExpandFile := ExtractFilePath(MainFile) + 'ExpandSelection.pas';
+  TFile.WriteAllText(ExpandFile, ExpandText.Replace(#10, sLineBreak), TEncoding.UTF8);
+  var ExpandPage := Shell.Tabs.ActivePage;
+  var ExpandEditor := Shell.OpenFile(ExpandFile);
+  ExpandEditor.TextPosition := GetPosition(12, 4);
+  ExecuteCommand('edit.expandSelection');
+  ExecuteCommand('edit.expandSelection');
+  var SelectionExpanded := ExpandEditor.SelectedText;
+  ExecuteCommand('edit.shrinkSelection');
+  var Shrunk := ExpandEditor.SelectedText;
+  ExpandEditor.Modified := False;
+  ExecuteCommand('file.close');
+  if Assigned(ExpandPage) then
+    Shell.Tabs.ActivePage := ExpandPage;
+  SysUtils.DeleteFile(ExpandFile);
+  Check('expand and shrink selection', (ExpandSteps = '[Alpha][Alpha, B][(Alpha, B)][Foo.Bar(Alpha, B);]' +
+    '[begin/  Foo.Bar(Alpha, B);/end;][procedure P;/begin/  Foo.Bar(Alpha, B);/end;]' +
+    '[unit E;/implementation/procedure P;/begin/  Foo.Bar(Alpha, B);/end;/end.]') and DottedOk and
+    (SelectionExpanded = 'Alpha, B') and (Shrunk = 'Alpha') and (KeyShortcutText($BB, True, False, True) = 'Shift+Alt+='),
+    ExpandSteps + ' / ' + SelectionExpanded + ' / ' + Shrunk);
+  Check('compiler error quick fixes', CompilerFixed.Contains('  Counter := 3; |   Counter := 4; |   if Counter > 0 then |') and
+    CompilerFixed.Contains('while Counter > 0 do Counter := 1;') and CompilerFixed.Contains('procedure TThing.Missing;') and
+    (Length(SimilarNames('Alpha Beta Alphx', 'Alpah')) = 2) and (EditDistance('Countr', 'Counter') = 1),
+    CompilerFixTitles + '/ ' + CompilerFixed);
+  Check('inspection quick fixes', InspectionFixed.Contains('  if B then |') and InspectionFixed.Contains('  if not B then |') and
+    InspectionFixed.Contains('O.Free;') and InspectionFixed.Contains('raise EAbort.Create(O);') and not InspectionFixed.Contains('X := X'),
+    FixTitles + '/ ' + InspectionFixed);
+  Check('code inspections', (InspectedKinds = 'result inherited boolean empty self with destroy except finallyExit format raiseCast ') and
+    (InspectedGood = 0), InspectedKinds + '/ ' + IntToStr(InspectedGood));
+  Check('error insight', Underlined and HintMarked and (Shell.EditorForFile(MainFile).DiagnosticCount = 0),
+    BoolToStr(Underlined, True) + ' ' + BoolToStr(HintMarked, True) + ' ' + IntToStr(Shell.EditorForFile(MainFile).DiagnosticCount));
+end;
+
+procedure TestQuickSyntax;
+begin
+  { Error Insight without the compiler: the quick syntax check of the text - a begin without its end, a
+    string cut by its line's end, an end without a block; none in a good unit (nor in this IDE's own
+    sources: a false mark there is a bug) }
+  var QuickFound := function(const AText: string): string
+    begin
+      Result := '';
+      for var Found in QuickSyntaxErrors(AText) do
+        Result := Result + Format('%d:%d %s;', [Found.Line, Found.Column, Found.Message]);
+    end;
+  var GoodUnit := 'unit A;' + sLineBreak + 'interface' + sLineBreak + 'type' + sLineBreak + '  TA = class(TObject)' + sLineBreak +
+    '    procedure P;' + sLineBreak + '  end;' + sLineBreak + '  TB = class;' + sLineBreak + '  TR = record case Integer of 0: (X: Integer); end;' +
+    sLineBreak + 'implementation' + sLineBreak + 'procedure TA.P;' + sLineBreak + 'begin' + sLineBreak +
+    '  var S := case 1 of 1: ''a'' else ''b'';' + sLineBreak + '  try repeat until True; finally end;' + sLineBreak + 'end;' + sLineBreak + 'end.';
+  var QuickGood := QuickFound(GoodUnit);
+  var QuickNoEnd := QuickFound(GoodUnit.Replace('  try repeat', '  begin try repeat'));
+  var QuickString := QuickFound(GoodUnit.Replace('''a''', '''a'));
+  var QuickStray := QuickFound('unit A;' + sLineBreak + 'interface' + sLineBreak + 'implementation' + sLineBreak + 'end;' + sLineBreak + 'end.');
+  var QuickBracket := QuickFound(GoodUnit.Replace('(X: Integer)', '(X: Integer'));
+  { Delphi's forms: a keyword as a name (&End, function Match), a type helper, the branches one build takes,
+    a try expression, a unit's begin as its initialization }
+  var QuickDelphi := QuickFound('unit B;' + sLineBreak + 'interface' + sLineBreak + 'type' + sLineBreak + '  I = interface' + sLineBreak +
+    '    function &End: Integer;' + sLineBreak + '    function Match: Integer;' + sLineBreak + '  end;' + sLineBreak +
+    '  H = type helper for Integer' + sLineBreak + '    procedure P;' + sLineBreak + '  end;' + sLineBreak + 'implementation' + sLineBreak +
+    'procedure H.P;' + sLineBreak + 'begin' + sLineBreak + '{$IFDEF NEVER}' + sLineBreak + '  if True then begin' + sLineBreak + '{$ELSE}' +
+    sLineBreak + '  begin' + sLineBreak + '{$ENDIF}' + sLineBreak + '  end;' + sLineBreak + '  if not (try True except False) then;' + sLineBreak +
+    'end;' + sLineBreak + 'begin' + sLineBreak + 'end.');
+  var OwnSources := '';
+  { the sources from the exe's folder up (bin, or a test run's copy under out) }
+  var SourceRoot := ExtractFilePath(ParamStr(0));
+  while (Length(SourceRoot) > 3) and not DirectoryExists(SourceRoot + 'source\ide\insight') do
+    SourceRoot := ExtractFilePath(ExcludeTrailingPathDelimiter(SourceRoot));
+  var OwnFiles: TArray<string> := if DirectoryExists(SourceRoot + 'source\ide\insight') then
+    TDirectory.GetFiles(SourceRoot + 'source\ide\insight', '*.pas') else ['missing source\ide\insight'];
+  for var OwnFile in OwnFiles do
+    if not FileExists(OwnFile) then
+      OwnSources := OwnSources + OwnFile
+    else if QuickFound(TFile.ReadAllText(OwnFile)) <> '' then
+      OwnSources := OwnSources + ExtractFileName(OwnFile) + ' ' + QuickFound(TFile.ReadAllText(OwnFile));
+  Check('quick syntax check', (QuickGood = '') and QuickNoEnd.Contains('"begin" without its end') and
+    QuickString.Contains('string not closed') and QuickStray.StartsWith('4:1 "end" without a block') and
+    QuickBracket.Contains('"(" not closed') and (QuickDelphi = '') and (OwnSources = ''),
+    Format('good [%s] noend [%s] string [%s] stray [%s] bracket [%s] delphi [%s] own [%s]', [QuickGood, QuickNoEnd, QuickString, QuickStray,
+      QuickBracket, QuickDelphi, OwnSources]));
+end;
+
+procedure TestCodeTemplates;
+begin
+  var MainFile := TPath.Combine(Shell.FFolder, 'Hello.pas');
+  { code templates: forb typed, Ctrl+J - the loop with the caret after "to " }
+  var TemplateEditor := Shell.EditorForFile(MainFile);
+  if Assigned(TemplateEditor) then
+  begin
+    var TextBefore := TemplateEditor.Text;
+    TemplateEditor.Text := 'forb' + sLineBreak + TextBefore;
+    TemplateEditor.TextPosition := GetPosition(5, 0);
+    Shell.CodeTemplateIn(TemplateEditor);
+    var Inserted := TemplateEditor.Lines[0];
+    var Caret := TemplateEditor.TextPosition;
+    Check('code template', (Length(Shell.CodeTemplates) >= 16) and (Inserted = 'for var I := 0 to  do') and
+      (Caret.Line = 0) and (Caret.Char = Length('for var I := 0 to ') + 1) and (TemplateEditor.Lines[1] = 'begin'),
+      Format('%s / %d,%d', [Inserted, Caret.Line, Caret.Char]));
+    { block completion: Enter after begin - its end under it; again - nothing more }
+    TemplateEditor.Text := 'procedure P;' + sLineBreak + 'begin' + sLineBreak + '  ' + sLineBreak + sLineBreak + TextBefore;
+    TemplateEditor.TextPosition := GetPosition(3, 2);
+    var Completed := Shell.CodeInsight.CompleteBlockEnd(TemplateEditor);
+    var Again := Shell.CodeInsight.CompleteBlockEnd(TemplateEditor);
+    var CaretLineAfter := TemplateEditor.TextPosition.Line;
+    var LinesWithEnd := TemplateEditor.Lines.Count;
+    TemplateEditor.ExecuteCommand(TKeyCommands.Undo, #0, nil);
+    var AfterUndo := TemplateEditor.Lines.Count;
+    var UndoneEnd := AfterUndo = LinesWithEnd - 1;
+    TemplateEditor.ExecuteCommand(TKeyCommands.Redo, #0, nil);
+    Check('block completion', Completed and not Again and UndoneEnd and (TemplateEditor.Lines[3] = 'end;') and
+      (CaretLineAfter = 2) and TemplateEditor.MatchingPairs.AutoComplete,
+      Format('[%s] [%s] [%s] %d->%d', [TemplateEditor.Lines[1], TemplateEditor.Lines[2], TemplateEditor.Lines[3], LinesWithEnd, AfterUndo]));
+    { a closed class, a new line after its head: its published is at the head's indent - no end added (it was);
+      a record with a variant part, closed: none either; a begin typed into a routine that has its end: one }
+    TemplateEditor.Text := 'unit Calc;' + sLineBreak + 'interface' + sLineBreak + 'type' + sLineBreak +
+      '  TCalcTests = class(TTestCase)' + sLineBreak + '    ' + sLineBreak + '  published' + sLineBreak +
+      '    procedure TestAdd;' + sLineBreak + '  end;' + sLineBreak + 'implementation' + sLineBreak + 'end.';
+    TemplateEditor.TextPosition := GetPosition(5, 4);
+    var ClassCompleted := Shell.CodeInsight.CompleteBlockEnd(TemplateEditor);
+    TemplateEditor.Text := 'unit Calc;' + sLineBreak + 'interface' + sLineBreak + 'type' + sLineBreak +
+      '  TShape = record' + sLineBreak + '    ' + sLineBreak + '    case Integer of' + sLineBreak + '      0: (X: Integer);' +
+      sLineBreak + '  end;' + sLineBreak + 'implementation' + sLineBreak + 'end.';
+    TemplateEditor.TextPosition := GetPosition(5, 4);
+    var RecordCompleted := Shell.CodeInsight.CompleteBlockEnd(TemplateEditor);
+    TemplateEditor.Text := 'unit Calc;' + sLineBreak + 'interface' + sLineBreak + 'implementation' + sLineBreak +
+      'procedure P;' + sLineBreak + 'begin' + sLineBreak + '  if True then begin' + sLineBreak + '    ' + sLineBreak +
+      '  { an end; in a comment } Writeln(''end;'');' + sLineBreak + 'end;' + sLineBreak + 'end.';
+    TemplateEditor.TextPosition := GetPosition(5, 6);
+    var InnerCompleted := Shell.CodeInsight.CompleteBlockEnd(TemplateEditor);
+    Check('block completion: a closed class or record gets no end, an open begin does', not ClassCompleted and
+      not RecordCompleted and InnerCompleted and (Trim(TemplateEditor.Lines[7]) = 'end;'),
+      Format('class %s record %s inner %s [%s]', [BoolToStr(ClassCompleted, True), BoolToStr(RecordCompleted, True),
+      BoolToStr(InnerCompleted, True), TemplateEditor.Lines[7]]));
+    { a caret on a later line: begin ... end, the caret indented in the middle }
+    TemplateEditor.Text := 'begin' + sLineBreak + TextBefore;
+    TemplateEditor.TextPosition := GetPosition(6, 0);
+    Shell.CodeTemplateIn(TemplateEditor);
+    var BlockCaret := TemplateEditor.TextPosition;
+    Check('code template: caret inside', (TemplateEditor.Lines[0] = 'begin') and (TemplateEditor.Lines[2] = 'end;') and
+      (BlockCaret.Line = 1) and (BlockCaret.Char = 3), Format('%d,%d', [BlockCaret.Line, BlockCaret.Char]));
+    { template variables: the routine's name in "log", the caret after it; the unit, the class, the selection, $$,
+      an unknown one left }
+    TemplateEditor.Text := 'unit Tpl;' + sLineBreak + 'implementation' + sLineBreak + 'procedure TFoo.Bar;' + sLineBreak +
+      'begin' + sLineBreak + '  log' + sLineBreak + 'end;' + sLineBreak + 'end.';
+    TemplateEditor.TextPosition := GetPosition(6, 4);
+    Shell.CodeTemplateIn(TemplateEditor);
+    var LogLine := TemplateEditor.Lines[4];
+    var LogCaret := TemplateEditor.TextPosition;
+    var TemplateExpanded := Shell.ExpandTemplateVariables(TemplateEditor, '$UNIT$/$CLASS$/$SELECTION$/$$/$NOPE$/#$0D', 'S');
+    Check('code template variables', (LogLine = '  TLog.Instance.Log(''TFoo.Bar: '');') and (LogCaret.Line = 4) and
+      (LogCaret.Char = Length('  TLog.Instance.Log(''TFoo.Bar: ') + 1) and (TemplateExpanded = 'Tpl/TFoo/S/$/$NOPE$/#$0D'),
+      Format('%s / %d,%d / %s', [LogLine, LogCaret.Line, LogCaret.Char, TemplateExpanded]));
+    TemplateEditor.Text := TextBefore;
+  end;
+end;
+
+procedure TestIdeInsight;
+begin
+  { IDE Insight: commands with their keys, the project's files, the components }
+  var Insight := Shell.InsightEntries;
+  var HasSave := False;
+  var HasUnit := False;
+  var HasEdit := False;
+  var HasSetting := False;
+  for var Entry in Insight do
+  begin
+    HasSave := HasSave or ((Entry.Kind = ikCommand) and (Entry.Value = 'file.save') and Entry.Text.Contains('(Ctrl+S)'));
+    HasUnit := HasUnit or ((Entry.Kind = ikFile) and SameText(ExtractFileName(Entry.Value), 'Hello.pas'));
+    HasEdit := HasEdit or ((Entry.Kind = ikComponent) and (Entry.Value = 'TEdit'));
+    HasSetting := HasSetting or ((Entry.Kind = ikSetting) and Entry.Text.StartsWith(PlainCaption(SRes(@SOptionsSnapLines))));
+  end;
+  Check('ide insight', HasSave and HasUnit and HasEdit and HasSetting and (FindCommand('ide.insight').Shortcut = 'Ctrl+.') and
+    (KeyShortcutText($BE, False, True, False) = 'Ctrl+.') and (KeyShortcutText($26, True, True, False) = 'Shift+Ctrl+Up') and
+    (KeyShortcutText($20, True, True, False) = 'Shift+Ctrl+Space') and (KeyShortcutText($09, False, True, False) = 'Ctrl+Tab'),
+    Format('%d entries', [Length(Insight)]));
+end;
+
+{ code insight alone (LUMI_SELFTEST_ONLY=insight) }
+procedure TestInsight;
+begin
+  HelloEditor;
+  TestCompletionList;
+  TestMetrics;
+  TestCodeLens;
+  TestCompletion;
+  TestNavigationBar;
+  TestClassCompletion;
+  TestInterfaces;
+  TestSymbolHistory;
+  TestInspections;
+  TestQuickSyntax;
+  TestCodeTemplates;
+  TestIdeInsight;
+end;
+
+{ the refactorings alone (LUMI_SELFTEST_ONLY=refactoring) }
+procedure TestRefactoring(AEditor: TCodeEditor);
+begin
+  HelloEditor;
+  TestRenameAndExtract;
+  TestHierarchyAndMarks;
+  TestSmallRefactorings;
+  TestMemberRefactorings;
+  TestRefactorings(AEditor);
+end;
+
 { the editor's checks by name (LUMI_SELFTEST_ONLY=xmlDocKeys,commentTips): a change's own checks, alone }
 function RunEditorTest(const AName: string; AEditor: TCodeEditor): Boolean;
 begin
@@ -4829,6 +6008,10 @@ begin
     TestExplorer
   else if SameText(AName, 'userFlow') then
     TestUserFlow
+  else if SameText(AName, 'insight') then
+    TestInsight
+  else if SameText(AName, 'refactoring') then
+    TestRefactoring(AEditor)
   else if SameText(AName, 'debugger') then
     TestDebugger
   else if SameText(AName, 'ctrlClick') then
@@ -6053,45 +7236,7 @@ begin
     Check('model view: expand all, collapse all', (Pos('classDiagram', ExpandedSource) > 0) and (ExpandedMembers > 0) and
       (Pos('classDiagram', CollapsedSource) > 0) and (CollapsedMembers = 0),
       IntToStr(ExpandedMembers) + ' / ' + CollapsedSource.Substring(0, 120));
-    { code metrics and the units' dependencies: the project's routines listed, Hello and Shapes in the tree }
-    ExecuteCommand('view.codeMetrics');
-    ExecuteCommand('view.unitDependencies');
-    var DependencyText := '';
-    for var Index := 0 to Shell.ProjectArea.DependencyTree.RootNodes.Count - 1 do
-      DependencyText := DependencyText + TTreeNode(Shell.ProjectArea.DependencyTree.RootNodes.Items[Index]).Text + ' ';
-    Check('code metrics and dependencies', (Shell.CodeInsight.MetricsTree.RootNodes.Count > 0) and (Length(Shell.CodeInsight.MetricsRows) > 1) and
-      (Pos('Shapes', DependencyText) > 0), IntToStr(Shell.CodeInsight.MetricsTree.RootNodes.Count) + ' / ' + DependencyText);
-    { the class row: its inheritance depth and children; the unit row: its uses and users }
-    var MetricsText := '';
-    for var Index := 0 to Shell.CodeInsight.MetricsTree.RootNodes.Count - 1 do
-    begin
-      var UnitRow := Shell.CodeInsight.MetricsTree.RootNodes[Index];
-      MetricsText := MetricsText + UnitRow.Text + ' | ';
-      for var Child := 0 to UnitRow.Children.Count - 1 do
-        MetricsText := MetricsText + UnitRow.Children[Child].Text + ' | ';
-    end;
-    { TShape = class: depth 1 (TObject's child), no children; Shapes uses SysUtils and Classes, no unit uses it }
-    var UnitParts := Format(SRes(@SMetricsUnit), ['Shapes.pas', 0, 0, 0, 0, 2, 0]).Split([', ']);
-    var UnitTail := UnitParts[High(UnitParts) - 1] + ', ' + UnitParts[High(UnitParts)];
-    Check('code metrics: inheritance and coupling', MetricsText.Contains(Format(SRes(@SMetricsClass), ['TShape', 1, 1, 1, 1, 0])) and
-      MetricsText.Contains(UnitTail + ' | '), MetricsText);
-    { its picture (out: metrics.bmp): the tree opened, then the error list in front again }
-    Shell.CodeInsight.MetricsTree.ExpandAll;
-    Shell.ShowBottomPanel('metrics');
-    Pump;
-    Shell.SaveScreenshot(ExtractFilePath(ExpandFileName(ParamStr(1))) + 'metrics.bmp');
-    Shell.ShowBottomPanel('errors');
-    { a routine's measures: its parameters, nesting, Halstead's counts; a long nested one is outside the limits }
-    var Measured := MeasureRoutine('function Twice(const A, B: Integer; C: string): Integer;' + #10 + 'begin' + #10 +
-      '  // twice' + #10 + '  if A > 0 then' + #10 + '  begin' + #10 + '    Result := A * 2;' + #10 + '  end' + #10 + '  else' + #10 +
-      '    Result := B;' + #10 + 'end;');
-    Check('code metrics: a routine', (Measured.Parameters = 3) and (Measured.Nesting = 1) and (Measured.Complexity = 2) and
-      (Measured.CommentLines = 1) and (Measured.Lines = 10) and (Measured.CodeLines = 9) and (Measured.DistinctOperands > 3) and
-      (Measured.Volume > 0) and (Measured.Maintainability > 0) and (Measured.Maintainability <= 100) and
-      not OutsideLimits(Measured, TMetricLimits.Default),
-      Format('params %d nesting %d cc %d comments %d lines %d code %d n2 %d V %.1f MI %d', [Measured.Parameters,
-      Measured.Nesting, Measured.Complexity, Measured.CommentLines, Measured.Lines, Measured.CodeLines,
-      Measured.DistinctOperands, Measured.Volume, Measured.Maintainability]));
+    TestMetrics;
     { resources: a file added as one, written into .lumiproj and read back }
     var LogoFile := TPath.Combine(Project, 'logo.ico');
     TFile.WriteAllText(LogoFile, 'x');
@@ -6492,19 +7637,7 @@ begin
     TestEditorCommands(ShapesEditor);
     Check('units and forms', (Length(Shell.ProjectArea.ProjectUnits) >= 2) and (Length(Shell.ProjectArea.ProjectForms) >= 2),
       Format('units=%d forms=%d', [Length(Shell.ProjectArea.ProjectUnits), Length(Shell.ProjectArea.ProjectForms)]));
-    { Ctrl+Space: the IDE's candidates beside the editor's own (Shapes.pas is open: TShape) }
-    var Candidates: TCompletionProposalParams := Default(TCompletionProposalParams);
-    Candidates.Items := TTextEditorCompletionProposalItems.Create;
-    try
-      Shell.CodeInsight.CompletionExecute(Shell.ActiveEditor, Candidates);
-      var Found := '';
-      for var Candidate in Candidates.Items do
-        if (Candidate.Keyword = 'TShape') or (Candidate.Keyword = 'Shapes') or (Candidate.Keyword = 'TButton') then
-          Found := Found + Candidate.Keyword + ' ';
-      Check('completion', (Pos('Shapes ', Found) > 0) and (Pos('TButton ', Found) > 0), Found);
-    finally
-      Candidates.Items.Free;
-    end;
+    TestCompletionList;
     TestApiBuild;
     { A previously removed unit can leave an exclusion behind after its files are gone. }
     var DesignsBefore := Length(Shell.FormDesigner.Designs);
@@ -8393,22 +9526,7 @@ begin
     var PlaceInUi := ErrorSymbol(UiCode);
     Check('error report: lines in the call stack', PlaceInProgram.StartsWith('IdeShell.pas') and
       PlaceInUi.StartsWith('vcl.fpl: ') and PlaceInUi.ToUpper.Contains('GETLEFT'), PlaceInProgram + ' | ' + PlaceInUi + ' | ' + Trim(string(BackTraceStrFunc(UiCode))));
-    { parameter name hints: a call's parameters by name (not a header, not a string) }
-    var HintRoutines := TStringList.Create;
-    HintRoutines.Values['Bark'] := string.Join(', ', ParameterNamesOf('(const AText: string; var ACount, AMax: Integer): Boolean'));
-    var CallHint := ParameterHintOf('  if Bark(''x'', N, 3) then', HintRoutines);
-    var HeaderHint := ParameterHintOf('function Bark(const AText: string): Boolean;', HintRoutines);
-    var StringHint := ParameterHintOf('  Log(''Bark(1)'');', HintRoutines);
-    HintRoutines.Free;
-    Check('parameter name hints', (CallHint = 'Bark(AText, ACount, AMax)') and (HeaderHint = '') and (StringHint = ''),
-      CallHint + ' / ' + HeaderHint + ' / ' + StringHint);
-    { Code Lens: a routine's whole-word uses, its headers not counted }
-    var LensSource: TSourceText;
-    LensSource.FileName := 'lens.pas';
-    LensSource.Text := 'procedure Bark;' + #10 + 'begin end;' + #10 + 'procedure TDog.Run;' + #10 + 'begin' + #10 +
-      '  Bark; Bark;  // Bark' + #10 + '  Log(''Bark''); Barking;' + #10 + 'end;';
-    Check('code lens: references', Shell.CodeInsight.ReferenceCount([LensSource], 'Bark') = 2,
-      IntToStr(Shell.CodeInsight.ReferenceCount([LensSource], 'Bark')));
+    TestCodeLens;
     { View > Zoom In / Reset Zoom on the editor in front }
     ExecuteCommand('view.zoomIn');
     var ZoomedTo := MenuEditor.ZoomPercentage;
@@ -9104,95 +10222,11 @@ begin
     Check('status: encoding, zoom', EncodingName(TEncoding.UTF8).StartsWith('UTF-8') and (EncodingName(TEncoding.Unicode) = 'UTF-16 LE') and
       Assigned(Shell.EditorForFile(MainFile)) and (Shell.EditorForFile(MainFile).ZoomPercentage = 100) and
       (Shell.EditorStatus.Panels.Count >= 6), EncodingName(TEncoding.UTF8));
-    { member completion: a variable's type's members and its ancestor's (the open Shapes.pas) }
+    TestCompletion;
     var CompletionEditor := Shell.EditorForFile(ExtractFilePath(MainFile) + 'Shapes.pas');
     if Assigned(CompletionEditor) then
     begin
       var SavedShapes := CompletionEditor.Text;
-      CompletionEditor.Text := 'unit Shapes;' + sLineBreak + 'interface' + sLineBreak + 'type' + sLineBreak +
-        '  TShape = class' + sLineBreak + '    Color: Integer;' + sLineBreak + '    procedure Draw;' + sLineBreak + '  end;' + sLineBreak +
-        '  TCircle = class(TShape)' + sLineBreak + '    property Radius: Integer read FRadius;' + sLineBreak + '  end;' + sLineBreak +
-        'var' + sLineBreak + '  Main: TCircle;' + sLineBreak + 'implementation' + sLineBreak +
-        'procedure Paint(AShape: TShape);' + sLineBreak + 'begin' + sLineBreak + '  var Ring := TCircle.Create;' + sLineBreak +
-        '  Ring.Radius;' + sLineBreak + 'end;' + sLineBreak + 'end.';
-      var OfVar := string.Join(',', Shell.CodeInsight.MemberCompletions(CompletionEditor, 'Main', 3));
-      var OfParam := string.Join(',', Shell.CodeInsight.MemberCompletions(CompletionEditor, 'AShape', 17));
-      var OfInline := string.Join(',', Shell.CodeInsight.MemberCompletions(CompletionEditor, 'Ring', 18));
-      { a chain: Main.Owner (a TShape property) and Main.Parent(1) (a function's result) }
-      CompletionEditor.Text := CompletionEditor.Text.Replace('    property Radius: Integer read FRadius;',
-        '    property Radius: Integer read FRadius;' + sLineBreak + '    property Owner: TShape read FOwner;' + sLineBreak +
-        '    function Parent(AIndex: Integer): TCircle;');
-      var OfChain := string.Join(',', Shell.CodeInsight.MemberCompletions(CompletionEditor, 'Main.Owner', 3));
-      var OfCall := string.Join(',', Shell.CodeInsight.MemberCompletions(CompletionEditor, 'Main.Parent(1).Owner', 3));
-      Check('member completion: chains', OfChain.Contains('Draw|') and not OfChain.Contains('Radius|') and
-        OfCall.Contains('Color|'), OfChain + ' / ' + OfCall);
-      Check('member completion', OfVar.Contains('Radius|property: Integer') and OfVar.Contains('Draw|procedure') and
-        OfVar.Contains('Color|var: Integer') and OfParam.Contains('Draw|') and not OfParam.Contains('Radius') and
-        OfInline.Contains('Radius|'), OfVar + ' / ' + OfParam + ' / ' + OfInline);
-      { find declaration: Ring.Radius -> the property's line in TCircle }
-      { (two lines more since the chain check: Ring.Radius is on line 19) }
-      CompletionEditor.TextPosition := GetPosition(9, 18);
-      var Target: string;
-      var DeclLine, DeclColumn: Integer;
-      var FoundIt := Shell.CodeInsight.FindDeclaration(CompletionEditor, ExtractFilePath(MainFile) + 'Shapes.pas', Target, DeclLine, DeclColumn);
-      Check('find declaration', FoundIt and SameText(ExtractFileName(Target), 'Shapes.pas') and (DeclLine = 9) and (DeclColumn = 14),
-        Format('%s %s %d,%d', [BoolToStr(FoundIt, True), Target, DeclLine, DeclColumn]));
-      { Ctrl-click an inherited method in a platform unit that is outside the project. }
-      var PageBeforeLibraryClick := Shell.Tabs.ActivePage;
-      Shell.OpenFile(ExtractFilePath(MainFile) + 'Shapes.pas');
-      CompletionEditor.Text := 'unit Shapes;'#10'interface'#10'uses Data.Sql.Components;'#10 +
-        'implementation'#10'procedure Probe(MonthlySales: TQuery);'#10'begin'#10 +
-        '  MonthlySales.ForEach(nil);'#10'end;'#10'end.';
-      CompletionEditor.TextPosition := GetPosition(1, 0);
-      Pump;
-      var Click := CompletionEditor.ViewPositionToPixels(CompletionEditor.TextToViewPosition(GetPosition(18, 6)));
-      CompletionEditor.OnMouseUp(CompletionEditor, mbLeft, [ssCtrl], Click.X + 2, Click.Y + 2);
-      Pump;
-      var LibraryEditor := Shell.ActiveEditor;
-      var LibraryTarget := Shell.Tabs.ActivePage.Hint;
-      var LibraryDeclaration := (LibraryEditor <> CompletionEditor) and
-        SameText(ExtractFileName(LibraryTarget), 'Data.Sql.Components.pas') and
-        LibraryEditor.Lines[LibraryEditor.TextPosition.Line].Contains('procedure ForEach');
-      Check('Ctrl-click opens inherited platform declaration', LibraryDeclaration, LibraryTarget);
-      if LibraryEditor <> CompletionEditor then
-        ExecuteCommand('file.close');
-      Shell.Tabs.ActivePage := PageBeforeLibraryClick;
-      { parameter hint: Paint(Ring, | - the second parameter of a two-parameter routine }
-      CompletionEditor.Text := 'unit Shapes;' + sLineBreak + 'interface' + sLineBreak + 'implementation' + sLineBreak +
-        'procedure Paint(AShape: TObject; const AColor, AWidth: Integer);' + sLineBreak + 'begin' + sLineBreak + 'end;' + sLineBreak +
-        'procedure Use;' + sLineBreak + 'begin' + sLineBreak + '  Paint(nil, Ord(''a''), ' + sLineBreak + 'end;' + sLineBreak + 'end.';
-      CompletionEditor.TextPosition := GetPosition(Length('  Paint(nil, Ord(''a''), ') + 1, 8);
-      var HintSignature, HintMarked: string;
-      var HintArgument: Integer;
-      var HasHint := Shell.CodeInsight.ParameterHint(CompletionEditor, HintSignature, HintMarked, HintArgument);
-      Check('parameter hint', HasHint and (HintArgument = 2) and
-        (HintMarked = 'Paint(AShape: TObject; **const AColor, AWidth: Integer**)'), HintMarked);
-      { find unit: TJsonObject is the library's System.Json; added to the implementation's uses once }
-      CompletionEditor.Text := 'unit Shapes;' + sLineBreak + 'interface' + sLineBreak + 'uses' + sLineBreak + '  SysUtils;' + sLineBreak +
-        'implementation' + sLineBreak + 'uses' + sLineBreak + '  Classes;' + sLineBreak + 'end.';
-      var JsonUnits := string.Join(',', Shell.CodeInsight.UnitsDeclaring(CompletionEditor, 'TJsonObject'));
-      var AddedOnce := Shell.AddUsesUnit(CompletionEditor, 'System.Json');
-      var AddedTwice := Shell.AddUsesUnit(CompletionEditor, 'System.Json');
-      { completion: TJsonArray chosen (one unit, System.Json - used now) adds nothing more; a member after a dot never }
-      CompletionEditor.Text := CompletionEditor.Text.Replace('end.', 'procedure P;' + sLineBreak + 'begin' + sLineBreak + '  TJsonArray' +
-        sLineBreak + 'end;' + sLineBreak + 'end.');
-      CompletionEditor.TextPosition := GetPosition(Length('  TJsonArray') + 1, 10);
-      var AutoAdded := Shell.CodeInsight.CompletionUsesUnit(CompletionEditor, 'TJsonArray');
-      CompletionEditor.Lines[10] := '  TButton';
-      CompletionEditor.TextPosition := GetPosition(Length('  TButton') + 1, 10);
-      var ButtonUnit := Shell.CodeInsight.CompletionUsesUnit(CompletionEditor, 'TButton');
-      Check('completion adds the unit', (ButtonUnit = 'Vcl.Buttons') and CompletionEditor.Text.Contains('  Classes,' + sLineBreak + '  System.Json,' + sLineBreak + '  Vcl.Buttons;'),
-        ButtonUnit + ' / ' + string.Join(',', Shell.CodeInsight.UnitsDeclaring(CompletionEditor, 'TButton')));
-      Check('find unit', JsonUnits.Contains('System.Json') and AddedOnce and not AddedTwice and (AutoAdded = '') and
-        (CompletionEditor.Lines[6] = '  Classes,') and CompletionEditor.Lines[7].StartsWith('  System.Json') and
-        (CompletionEditor.Lines[3] = '  SysUtils;'), JsonUnits + ' / ' + CompletionEditor.Lines[6] + ' / ' + CompletionEditor.Lines[7]);
-      { declaration tip over Radius (the find-declaration text again) }
-      CompletionEditor.Text := 'unit Shapes;' + sLineBreak + 'interface' + sLineBreak + 'type' + sLineBreak +
-        '  TCircle = class' + sLineBreak + '    property Radius: Integer read FRadius;' + sLineBreak + '  end;' + sLineBreak +
-        'var' + sLineBreak + '  Main: TCircle;' + sLineBreak + 'implementation' + sLineBreak + 'procedure Use;' + sLineBreak +
-        'begin' + sLineBreak + '  Main.Radius;' + sLineBreak + 'end;' + sLineBreak + 'end.';
-      var Tip := Shell.CodeInsight.DeclarationTip(CompletionEditor, GetPosition(9, 11));
-      Check('declaration tip', Tip.StartsWith('property TCircle.Radius: Integer') and Tip.Contains('Shapes.pas (5)'), Tip);
       TestCommentTips(CompletionEditor);
       TestRefactorings(CompletionEditor);
       TestProjectMenu;
@@ -9203,896 +10237,18 @@ begin
         RunPart(Part, CompletionEditor);
       CompletionEditor.Text := SavedShapes;
     end;
-    { the navigation bar: the unit's types, the caret's method chosen }
-    var NavEditor := Shell.EditorForFile(ExtractFilePath(MainFile) + 'Shapes.pas');
-    if Assigned(NavEditor) and Assigned(Shell.NavBarOf(NavEditor)) then
-    begin
-      var SavedNav := NavEditor.Text;
-      NavEditor.Text := 'unit Shapes;' + sLineBreak + 'interface' + sLineBreak + 'type' + sLineBreak +
-        '  TShape = class' + sLineBreak + '    procedure Draw;' + sLineBreak + '    procedure Fill;' + sLineBreak + '  end;' + sLineBreak +
-        'implementation' + sLineBreak + 'procedure TShape.Draw;' + sLineBreak + 'begin' + sLineBreak + 'end;' + sLineBreak +
-        'procedure TShape.Fill;' + sLineBreak + 'begin' + sLineBreak + '  Draw;' + sLineBreak + 'end;' + sLineBreak + 'end.';
-      NavEditor.TextPosition := GetPosition(3, 14);
-      var Bar := Shell.NavBarOf(NavEditor);
-      Shell.UpdateNavBar(Bar);
-      Check('navigation bar', (Bar.Types.Items.Count = 2) and (Bar.Types.ItemIndex = 1) and (Bar.Members.Items.Count = 2) and
-        (Bar.Members.ItemIndex = 1) and Bar.Members.Items[1].StartsWith('Fill'),
-        Format('%d %d %d %d', [Bar.Types.Items.Count, Bar.Types.ItemIndex, Bar.Members.Items.Count, Bar.Members.ItemIndex]));
-      { its list drops down inside the IDE window (an overlay, as GPUI): no window, the activation stays.
-        Its page in front first: the designer's window (a child window) would cover the list }
-      var NavPageBefore := Shell.Tabs.ActivePage;
-      Shell.OpenFile(ExtractFilePath(MainFile) + 'Shapes.pas');
-      Pump;
-      var ListOpened := False;
-      var ListInside := False;
-      var ListPlace := '';
-      Vcl.Base.Forms.Queue(procedure
-        begin
-          ListOpened := HasActivePopupControl;
-          ListPlace := PopupControlsPlaces;
-          ListInside := PopupControlsShownInside;
-          Shell.SaveScreenshot(ExtractFilePath(ExpandFileName(ParamStr(1))) + 'dropdown.bmp');
-          SCCloseUnrelatedPopups(nil);
-        end);
-      Bar.Types.ShowDropdown;
-      Pump;
-      Check('drop-down inside the window', ListOpened and ListInside and not HasActivePopupControl,
-        'opened=' + BoolToStr(ListOpened, True) + ' inside=' + BoolToStr(ListInside, True) + ' at ' + ListPlace);
-      { the list open, the keys through the window (a dialog's Enter and Esc go to its buttons first): Up moves from
-        the current line (shown chosen), the value kept until Enter picks it; Esc closes the list only }
-      Bar.Types.SetFocus;
-      var IndexWhileOpen := -1;
-      var EscClosed := False;
-      Vcl.Base.Forms.Queue(procedure
-        begin
-          SendMessage(Shell.Handle, WM_KEYDOWN, VK_UP, 1);
-          IndexWhileOpen := Bar.Types.ItemIndex;
-          SendMessage(Shell.Handle, WM_KEYDOWN, VK_RETURN, 1);
-        end);
-      Bar.Types.ShowDropdown;
-      Pump;
-      var IndexPicked := Bar.Types.ItemIndex;
-      var ClosedOnEnter := not HasActivePopupControl;
-      var DropLeftOpen := False;
-      Vcl.Base.Forms.Queue(procedure
-        begin
-          SendMessage(Shell.Handle, WM_KEYDOWN, VK_ESCAPE, 1);
-          { the list not closed by it: closed here, after the key's turn }
-          Vcl.Base.Forms.Queue(procedure
-            begin
-              DropLeftOpen := HasActivePopupControl;
-              SCCloseUnrelatedPopups(nil);
-            end);
-        end);
-      Bar.Types.ShowDropdown;
-      Pump;
-      EscClosed := not DropLeftOpen and not HasActivePopupControl;
-      Check('drop-down keys', (IndexWhileOpen = 1) and (IndexPicked = 0) and ClosedOnEnter and EscClosed,
-        Format('open %d picked %d enter %s esc %s', [IndexWhileOpen, IndexPicked, BoolToStr(ClosedOnEnter, True),
-        BoolToStr(EscClosed, True)]));
-      { the page that was in front, for the checks after this one }
-      Shell.Tabs.ActivePage := NavPageBefore;
-      Pump;
-      NavEditor.Text := SavedNav;
-    end;
-    { class completion: Paint (no body) gets one, Size's FSize a field and SetSize a method; then the toggle
-      goes between Paint's declaration and its body }
-    if Assigned(NavEditor) then
-    begin
-      var SavedComplete := NavEditor.Text;
-      NavEditor.Text := 'unit Shapes;' + sLineBreak + 'interface' + sLineBreak + 'type' + sLineBreak +
-        '  TShape = class' + sLineBreak + '    procedure Paint(const AColor: Integer);' + sLineBreak +
-        '    property Size: Integer read FSize write SetSize;' + sLineBreak + '  end;' + sLineBreak +
-        'implementation' + sLineBreak + 'end.';
-      NavEditor.TextPosition := GetPosition(5, 4);
-      var Added := Shell.CodeInsight.CompleteClass(NavEditor);
-      var Completed := NavEditor.Text;
-      { Paint's declaration, three lines down now (private, FSize, SetSize above it) }
-      NavEditor.TextPosition := GetPosition(5, 7);
-      var BodyLine := Shell.OtherSideLine(NavEditor);
-      NavEditor.TextPosition := GetPosition(3, BodyLine);
-      var BackLine := Shell.OtherSideLine(NavEditor);
-      Check('class completion', (Added = 3) and Completed.Contains('procedure TShape.Paint(const AColor: Integer);') and
-        Completed.Contains('procedure TShape.SetSize(const AValue: Integer);') and Completed.Contains('      FSize: Integer;') and
-        Completed.Contains('      procedure SetSize(const AValue: Integer);') and (BodyLine > 10) and
-        NavEditor.Lines[BodyLine - 1].StartsWith('procedure TShape.Paint') and (BackLine = 8),
-        Format('%d %d / %s', [Added, BodyLine, Completed.Replace(sLineBreak, ' | ')]));
-      NavEditor.Text := SavedComplete;
-    end;
-    { interfaces: Shift+Ctrl+C in the interface declares the Get/Set its property names; the class is then marked
-      behind it (Area another signature, GetName and SetName missing); Shift+Ctrl+C in the class fixes all three; the
-      gutter links TCircle.Area to IShape.Area; a rename of IShape.Area takes the class's too; Extract Interface
-      takes the public methods and turns TObject into TInterfacedObject }
-    if Assigned(NavEditor) then
-    begin
-      var SavedInterfaces := NavEditor.Text;
-      NavEditor.Text := string.Join(sLineBreak, ['unit Shapes;', 'interface', 'type', '  IShape = interface',
-        '    function Area(const AScale: Double): Double;', '    property Name: string read GetName write SetName;', '  end;',
-        '  TCircle = class(TInterfacedObject, IShape)', '  public', '    function Area(const AScale: Integer): Double;', '  end;',
-        'implementation', 'function TCircle.Area(const AScale: Integer): Double;', 'begin', 'end;', 'end.']);
-      NavEditor.TextPosition := GetPosition(5, 5);
-      var Accessors := Shell.CodeInsight.CompleteClass(NavEditor);
-      var AfterAccessors := NavEditor.Text;
-      var GapsBefore := Shell.CodeInsight.InterfaceDiagnostics(NavEditor, ShapesFile);
-      var GapText := if Length(GapsBefore) > 0 then GapsBefore[0].Message else '';
-      NavEditor.TextPosition := GetPosition(5, 10);
-      var Implemented := Shell.CodeInsight.CompleteClass(NavEditor);
-      var AfterImplement := NavEditor.Text;
-      var GapsAfter := Shell.CodeInsight.InterfaceDiagnostics(NavEditor, ShapesFile);
-      var Linked := False;
-      var LinkText := '';
-      for var Mark in Shell.CodeInsight.OverrideMarks(NavEditor, ShapesFile) do
-      begin
-        LinkText := LinkText + IntToStr(Mark.Line0) + ':' + string.Join(',', Mark.Implements) + '/' +
-          string.Join(',', Mark.ImplementedBy) + ' ';
-        for var Name in Mark.Implements do
-          if SameText(Name, 'IShape.Area') then
-            Linked := True;
-      end;
-      var AreaOld: string;
-      var AreaHandler: Boolean;
-      var AreaSpots := 0;
-      for var Spot in Shell.Refactoring.RenameSpots(NavEditor, GetPosition(14, 4), AreaOld, AreaHandler) do
-        if SameText(ExtractFileName(Spot.FileName), 'Shapes.pas') then
-          Inc(AreaSpots);
-      Check('interfaces: accessors, gaps, implement, links, rename', (Accessors = 2) and
-        AfterAccessors.Contains('    function GetName: string;') and AfterAccessors.Contains('    procedure SetName(const AValue: string);') and
-        (Length(GapsBefore) = 1) and (GapsBefore[0].Code = 'interface-gap') and GapText.Contains('GetName') and
-        (Implemented = 3) and AfterImplement.Contains('function TCircle.Area(const AScale: Double): Double;') and
-        AfterImplement.Contains('procedure TCircle.SetName(const AValue: string);') and (Length(GapsAfter) = 0) and Linked and
-        (AreaSpots = 3), Format('%d %d %d %d %s %d / %s / %s', [Accessors, Length(GapsBefore), Implemented, Length(GapsAfter),
-        BoolToStr(Linked, True) + ' ' + LinkText + ShapesFile, AreaSpots, GapText, AfterImplement.Replace(sLineBreak, ' | ')]));
-      NavEditor.Text := string.Join(sLineBreak, ['unit Shapes;', 'interface', 'type', '  TPlain = class', '  public',
-        '    procedure Paint;', '    function Size(const AWidth: Integer): Integer;', '  end;', 'implementation', 'end.']);
-      NavEditor.TextPosition := GetPosition(5, 5);
-      var ExtractedOk := Shell.Refactoring.ExtractInterface(NavEditor, 'IPlain');
-      var Extracted := NavEditor.Text;
-      Check('interfaces: extract interface', ExtractedOk and Extracted.Contains('  IPlain = interface') and
-        Extracted.Contains('    function Size(const AWidth: Integer): Integer;') and
-        Extracted.Contains('TPlain = class(TInterfacedObject, IPlain)'), Extracted.Replace(sLineBreak, ' | '));
-      NavEditor.Text := SavedInterfaces;
-    end;
-    { symbols and back / forward: TShape.Fill is a symbol; a jump to it, back, forward }
-    if Assigned(NavEditor) then
-    begin
-      var SavedSymbols := NavEditor.Text;
-      { the jumps change tabs: the one in front now comes back after }
-      var PageBeforeSymbols := Shell.Tabs.ActivePage;
-      NavEditor.Text := 'unit Shapes;' + sLineBreak + 'interface' + sLineBreak + 'type' + sLineBreak +
-        '  TShape = class' + sLineBreak + '    procedure Fill;' + sLineBreak + '  end;' + sLineBreak +
-        'implementation' + sLineBreak + 'procedure TShape.Fill;' + sLineBreak + 'begin' + sLineBreak + 'end;' + sLineBreak + 'end.';
-      var SymbolPlaces: TArray<TCodePlace>;
-      var SymbolNames := Shell.CodeInsight.ProjectSymbols(SymbolPlaces);
-      var FillAt := -1;
-      for var Index := 0 to High(SymbolNames) do
-        if SymbolNames[Index].StartsWith('TShape.Fill  - Shapes.pas') then
-          FillAt := Index;
-      Shell.Tabs.ActivePage := NavEditor.Parent as TPageTabSheet;
-      NavEditor.TextPosition := GetPosition(1, 0);
-      Shell.HistoryIndex := Length(Shell.History);
-      if FillAt >= 0 then
-      begin
-        Shell.RecordPlace;
-        Shell.GoToPlace(SymbolPlaces[FillAt]);
-      end;
-      var AtFill := NavEditor.TextPosition.Line;
-      Shell.NavigateHistory(-1);
-      var Back := NavEditor.TextPosition.Line;
-      Shell.NavigateHistory(1);
-      var Forward := NavEditor.TextPosition.Line;
-      Check('symbols, back and forward', (FillAt >= 0) and (AtFill = 4) and (Back = 0) and (Forward = 4),
-        Format('%d %d %d %d', [FillAt, AtFill, Back, Forward]));
-      NavEditor.Text := SavedSymbols;
-      Shell.Tabs.ActivePage := PageBeforeSymbols;
-      Shell.EditorTabChanged(Shell.Tabs, 0);
-    end;
-    { rename: TShape.Draw -> Render in its class, its body, a descendant's bare call, Main.Draw here and in another
-      unit; another unit's own global Draw stays }
-    var RenameEditor := Shell.EditorForFile(ExtractFilePath(MainFile) + 'Shapes.pas');
-    if Assigned(RenameEditor) then
-    begin
-      var SavedRename := RenameEditor.Text;
-      var OtherFile := ExtractFilePath(MainFile) + 'Other.pas';
-      TFile.WriteAllText(OtherFile, 'unit Other;' + sLineBreak + 'interface' + sLineBreak + 'implementation' + sLineBreak +
-        'uses Shapes;' + sLineBreak + 'procedure Draw;' + sLineBreak + 'begin' + sLineBreak + 'end;' + sLineBreak +
-        'procedure Go;' + sLineBreak + 'begin' + sLineBreak + '  Main.Draw;' + sLineBreak + '  Draw;' + sLineBreak + 'end;' + sLineBreak + 'end.',
-        TEncoding.UTF8);
-      RenameEditor.Text := 'unit Shapes;' + sLineBreak + 'interface' + sLineBreak + 'type' + sLineBreak +
-        '  TShape = class' + sLineBreak + '    procedure Draw;' + sLineBreak + '  end;' + sLineBreak +
-        '  TCircle = class(TShape)' + sLineBreak + '    procedure Fill;' + sLineBreak + '  end;' + sLineBreak +
-        'var' + sLineBreak + '  Main: TCircle;' + sLineBreak + 'implementation' + sLineBreak +
-        'procedure TShape.Draw;' + sLineBreak + 'begin' + sLineBreak + 'end;' + sLineBreak +
-        'procedure TCircle.Fill;' + sLineBreak + 'begin' + sLineBreak + '  Draw;' + sLineBreak + 'end;' + sLineBreak + 'end.';
-      var OldName: string;
-      var IsHandler: Boolean;
-      var Spots := Shell.Refactoring.RenameSpots(RenameEditor, GetPosition(16, 4), OldName, IsHandler);
-      var Changed := Shell.ApplyRename(Spots, OldName, 'Render', IsHandler);
-      var OtherText := TFile.ReadAllText(OtherFile, TEncoding.UTF8);
-      Check('rename', (OldName = 'Draw') and (Changed = 4) and RenameEditor.Text.Contains('    procedure Render;') and
-        RenameEditor.Text.Contains('procedure TShape.Render;') and RenameEditor.Text.Contains('  Render;' + sLineBreak + 'end;') and
-        OtherText.Contains('Main.Render;') and OtherText.Contains('procedure Draw;') and OtherText.Contains('  Draw;'),
-        Format('%s %d / %s', [OldName, Changed, OtherText.Replace(sLineBreak, ' | ')]));
-      TFile.Delete(OtherFile);
-      { declare: Count := 0 becomes an inline var; Total (an Integer from Total := 5 below) a var line;
-        Cache (TList.Create) a private field of TCircle }
-      RenameEditor.Text := 'unit Shapes;' + sLineBreak + 'interface' + sLineBreak + 'type' + sLineBreak +
-        '  TCircle = class' + sLineBreak + '  public' + sLineBreak + '    procedure Fill;' + sLineBreak + '  end;' + sLineBreak +
-        'implementation' + sLineBreak + 'procedure TCircle.Fill;' + sLineBreak + 'begin' + sLineBreak + '  Count := 0;' + sLineBreak +
-        '  Show(Total);' + sLineBreak + '  Total := 5;' + sLineBreak + '  Cache := TList.Create;' + sLineBreak + 'end;' + sLineBreak + 'end.';
-      RenameEditor.TextPosition := GetPosition(4, 10);
-      var DeclaredInline := Shell.Refactoring.DeclareVariable(RenameEditor, 'Count', '');
-      var TotalType := Shell.GuessType(RenameEditor, 'Total', 11);
-      RenameEditor.TextPosition := GetPosition(9, 11);
-      var DeclaredLine := Shell.Refactoring.DeclareVariable(RenameEditor, 'Total', TotalType);
-      { (one line more above it now) }
-      var CacheType := Shell.GuessType(RenameEditor, 'Cache', 14);
-      RenameEditor.TextPosition := GetPosition(4, 14);
-      var DeclaredField := Shell.Refactoring.DeclareField(RenameEditor, 'Cache', CacheType);
-      Check('declare variable, field', DeclaredInline and DeclaredLine and DeclaredField and (TotalType = 'Integer') and
-        (CacheType = 'TList') and RenameEditor.Text.Contains('  var Count := 0;') and RenameEditor.Text.Contains('  var Total: Integer;' +
-        sLineBreak + '  Show(Total);') and RenameEditor.Text.Contains('  TCircle = class' + sLineBreak + '  private' + sLineBreak +
-        '    Cache: TList;'), RenameEditor.Text.Replace(sLineBreak, ' | '));
-      { extract method: two lines that use the local Area (one assigns it) - Compute(var Area: Integer), declared
-        after the class's private field }
-      RenameEditor.Text := 'unit Shapes;' + sLineBreak + 'interface' + sLineBreak + 'type' + sLineBreak +
-        '  TCircle = class' + sLineBreak + '  private' + sLineBreak + '    FRadius: Integer;' + sLineBreak + '  public' + sLineBreak +
-        '    procedure Fill;' + sLineBreak + '  end;' + sLineBreak + 'implementation' + sLineBreak + 'procedure TCircle.Fill;' + sLineBreak +
-        'var' + sLineBreak + '  Area: Integer;' + sLineBreak + 'begin' + sLineBreak + '  Area := 0;' + sLineBreak +
-        '  Area := Area + FRadius * 3;' + sLineBreak + '  Show(Area);' + sLineBreak + 'end;' + sLineBreak + 'end.';
-      RenameEditor.SelectionStartPosition := GetPosition(1, 15);
-      RenameEditor.SelectionEndPosition := GetPosition(1, 17);
-      var Extracted := Shell.Refactoring.ExtractMethod(RenameEditor, 'Compute');
-      var ExtractedText := RenameEditor.Text;
-      Check('extract method', Extracted and ExtractedText.Contains('    FRadius: Integer;' + sLineBreak + '    procedure Compute(var Area: Integer);') and
-        ExtractedText.Contains('procedure TCircle.Compute(var Area: Integer);' + sLineBreak + 'begin' + sLineBreak +
-        '  Area := Area + FRadius * 3;' + sLineBreak + '  Show(Area);' + sLineBreak + 'end;') and
-        ExtractedText.Contains('  Area := 0;' + sLineBreak + '  Compute(Area);' + sLineBreak + 'end;'), ExtractedText.Replace(sLineBreak, ' | '));
-      { extract resource string: the text at the caret into an implementation resourcestring }
-      RenameEditor.Text := 'unit Shapes;' + sLineBreak + 'interface' + sLineBreak + 'implementation' + sLineBreak + sLineBreak +
-        'uses' + sLineBreak + '  SysUtils;' + sLineBreak + sLineBreak + 'procedure Greet;' + sLineBreak + 'begin' + sLineBreak +
-        '  Show(''Hello there'');' + sLineBreak + 'end;' + sLineBreak + 'end.';
-      RenameEditor.TextPosition := GetPosition(12, 9);
-      var Resourced := Shell.Refactoring.ExtractResourceString(RenameEditor, 'StrHelloThere');
-      var ResourcedText := RenameEditor.Text;
-      Check('extract resource string', Resourced and ResourcedText.Contains('  SysUtils;' + sLineBreak + sLineBreak + 'resourcestring' +
-        sLineBreak + '  StrHelloThere = ''Hello there'';') and ResourcedText.Contains('  Show(StrHelloThere);'),
-        ResourcedText.Replace(sLineBreak, ' | '));
-      { extract constant: the selected number into an implementation const }
-      RenameEditor.Text := 'unit Shapes;' + sLineBreak + 'interface' + sLineBreak + 'implementation' + sLineBreak +
-        'procedure Pause;' + sLineBreak + 'begin' + sLineBreak + '  Wait(1500);' + sLineBreak + 'end;' + sLineBreak + 'end.';
-      RenameEditor.SelectionStartPosition := GetPosition(8, 5);
-      RenameEditor.SelectionEndPosition := GetPosition(12, 5);
-      var Constanted := Shell.Refactoring.ExtractResourceString(RenameEditor, 'PauseTime', 'const');
-      var ConstantedText := RenameEditor.Text;
-      Check('extract constant', Constanted and ConstantedText.Contains('implementation' + sLineBreak + sLineBreak + 'const' +
-        sLineBreak + '  PauseTime = 1500;') and ConstantedText.Contains('  Wait(PauseTime);'),
-        ConstantedText.Replace(sLineBreak, ' | '));
-      { encapsulate field: FRadius gets "property Radius" in the public section }
-      RenameEditor.Text := 'unit Shapes;' + sLineBreak + 'interface' + sLineBreak + 'type' + sLineBreak +
-        '  TCircle = class' + sLineBreak + '  private' + sLineBreak + '    FRadius: Integer;' + sLineBreak + '  public' +
-        sLineBreak + '    procedure Draw;' + sLineBreak + '  end;' + sLineBreak + 'implementation' + sLineBreak + 'end.';
-      RenameEditor.TextPosition := GetPosition(6, 5);
-      var Encapsulated := Shell.Refactoring.EncapsulateField(RenameEditor);
-      var EncapsulatedText := RenameEditor.Text;
-      Check('encapsulate field', Encapsulated and EncapsulatedText.Contains('    procedure Draw;' + sLineBreak +
-        '    property Radius: Integer read FRadius write FRadius;' + sLineBreak + '  end;'),
-        EncapsulatedText.Replace(sLineBreak, ' | '));
-      { call and type hierarchy: a unit in the project folder }
-      var HierarchyFile := TPath.Combine(Shell.FFolder, 'HierarchyTest.pas');
-      TFile.WriteAllText(HierarchyFile, 'unit HierarchyTest;' + sLineBreak + 'interface' + sLineBreak + 'type' + sLineBreak +
-        '  TAnimal = class' + sLineBreak + '  end;' + sLineBreak + '  TDog = class(TAnimal)' + sLineBreak + '  end;' + sLineBreak +
-        '  TPuppy = class(TDog)' + sLineBreak + '  end;' + sLineBreak + 'implementation' + sLineBreak + 'procedure Bark;' + sLineBreak +
-        'begin' + sLineBreak + 'end;' + sLineBreak + 'procedure Walk;' + sLineBreak + 'begin' + sLineBreak + '  Bark;' + sLineBreak +
-        'end;' + sLineBreak + 'procedure Park;' + sLineBreak + 'begin' + sLineBreak + '  Walk;' + sLineBreak + 'end;' + sLineBreak + 'end.');
-      Shell.CodeInsight.ShowTypeHierarchy('TDog');
-      Shell.CodeInsight.HierarchyRoutine := '';
-      var TypeLines := '';
-      if Shell.CodeInsight.HierarchyTree.RootNodes.Count > 0 then
-      begin
-        var TypeNode := TTreeNode(Shell.CodeInsight.HierarchyTree.RootNodes.Items[0]);
-        while Assigned(TypeNode) do
-        begin
-          TypeLines := TypeLines + Copy(TypeNode.Text, 1, Pos(' ', TypeNode.Text + ' ') - 1) + '>';
-          TypeNode := if TypeNode.Children.Count > 0 then TTreeNode(TypeNode.Children.Items[0]) else nil;
-        end;
-      end;
-      Shell.CodeInsight.ShowCallHierarchy('Bark');
-      var CallLines := '';
-      if Shell.CodeInsight.HierarchyTree.RootNodes.Count > 0 then
-      begin
-        var CallNode := TTreeNode(Shell.CodeInsight.HierarchyTree.RootNodes.Items[0]);
-        while Assigned(CallNode) do
-        begin
-          CallLines := CallLines + Copy(CallNode.Text, 1, Pos(' ', CallNode.Text + ' ') - 1) + '<';
-          CallNode := if CallNode.Children.Count > 0 then TTreeNode(CallNode.Children.Items[0]) else nil;
-        end;
-      end;
-      Shell.CodeInsight.ShowCallHierarchy('Park', True);
-      var CalleeLines := '';
-      if Shell.CodeInsight.HierarchyTree.RootNodes.Count > 0 then
-      begin
-        var CalleeNode := TTreeNode(Shell.CodeInsight.HierarchyTree.RootNodes.Items[0]);
-        while Assigned(CalleeNode) do
-        begin
-          CalleeLines := CalleeLines + Copy(CalleeNode.Text, 1, Pos(' ', CalleeNode.Text + ' ') - 1) + '>';
-          CalleeNode := if CalleeNode.Children.Count > 0 then TTreeNode(CalleeNode.Children.Items[0]) else nil;
-        end;
-      end;
-      System.SysUtils.DeleteFile(HierarchyFile);
-      Check('type and call hierarchy', (TypeLines = 'TAnimal>TDog>TPuppy>') and (CallLines = 'Bark<Walk<Park<') and
-        (CalleeLines = 'Park>Walk>Bark>') and Shell.CodeInsight.HierarchyCallees, TypeLines + ' / ' + CallLines + ' / ' + CalleeLines);
-      { the update's file: a setup .exe before a zip and others; none fitting: no download }
-      var UpdateRelease := ParseJsonObject('{"tag_name":"v0.2.0","assets":[{"name":"notes.txt","browser_download_url":"u1"},' +
-        '{"name":"lumiStudio-0.2.0.zip","browser_download_url":"u2"},{"name":"lumiStudio-0.2.0-setup.exe","browser_download_url":"u3"}]}');
-      var NoAssets := ParseJsonObject('{"tag_name":"v0.2.0","assets":[{"name":"notes.txt","browser_download_url":"u1"}]}');
-      try
-        var PickedName, PickedUrl, NoneName, NoneUrl: string;
-        var Picked := PickUpdateAsset(UpdateRelease, PickedName, PickedUrl);
-        var NonePicked := PickUpdateAsset(NoAssets, NoneName, NoneUrl);
-        Check('update download: the asset', Picked and (PickedName = 'lumiStudio-0.2.0-setup.exe') and (PickedUrl = 'u3') and
-          not NonePicked, PickedName + ' ' + PickedUrl);
-      finally
-        UpdateRelease.Free;
-        NoAssets.Free;
-      end;
-      { a package's frame in the leak report: its source in the platform's source folder }
-      var PackageSource := PackageSourceFile(ExtractFilePath(ParamStr(0)) + 'rtl.fpl',
-        '..\..\source\rtl\common\System.Classes.pas');
-      Check('leak report: a package frame''s source', FileExists(PackageSource) and PackageSource.EndsWith('System.Classes.pas'), PackageSource);
-      TestDebuggerVisualizers;
-      { Find Symbol's matching: the name's humps, the start before the inside, the case typed first }
-      Check('symbol matching', (NameMatchScore('TMF', 'TMainForm') >= 0) and (NameMatchScore('TMaFo', 'TMainForm') >= 0) and
-        (NameMatchScore('MF', 'MainForm') >= 0) and (NameMatchScore('b1c', 'TMainForm.Button1Click') >= 0) and
-        (NameMatchScore('XY', 'TMainForm') < 0) and (NameMatchScore('Main', 'MainForm') < NameMatchScore('Main', 'TMainForm')) and
-        (NameMatchScore('Form', 'TForm') < NameMatchScore('form', 'TForm')), IntToStr(NameMatchScore('TMF', 'TMainForm')));
-      { override marks: the ancestor's method (overridden: down) and the descendant's (overrides: up), each at its
-        declaration and its implementation }
-      var TextBeforeMarks := RenameEditor.Text;
-      RenameEditor.Text := 'unit Shapes;' + #10 + 'interface' + #10 + 'type' + #10 + '  TAnimal = class' + #10 +
-        '    procedure Speak; virtual;' + #10 + '  end;' + #10 + '  TDog = class(TAnimal)' + #10 + '    procedure Speak; override;' + #10 +
-        '  end;' + #10 + 'implementation' + #10 + 'procedure TAnimal.Speak;' + #10 + 'begin' + #10 + 'end;' + #10 +
-        'procedure TDog.Speak;' + #10 + 'begin' + #10 + 'end;' + #10 + 'end.';
-      var ShapesName := ExtractFilePath(MainFile) + 'Shapes.pas';
-      var MarkText := '';
-      for var Mark in Shell.CodeInsight.OverrideMarks(RenameEditor, ShapesName) do
-        MarkText := MarkText + IntToStr(Mark.Line0) + (if Length(Mark.Overrides) > 0 then '^' else '') +
-          (if Length(Mark.Overridden) > 0 then 'v' else '') + ' ';
-      Shell.CodeInsight.RefreshOverrideMarks(RenameEditor, ShapesName);
-      { a picture: the marks in the gutter }
-      var PageBeforeMarks := Shell.Tabs.ActivePage;
-      for var TabIndex := 0 to Shell.Tabs.PageCount - 1 do
-        if (Shell.Tabs.Pages[TabIndex].ControlCount > 0) and (Shell.Tabs.Pages[TabIndex].Controls[0] = RenameEditor) then
-          Shell.Tabs.ActivePage := Shell.Tabs.Pages[TabIndex];
-      Pump;
-      Shell.SaveScreenshot(ExtractFilePath(ExpandFileName(ParamStr(1))) + 'override.bmp');
-      if Assigned(PageBeforeMarks) then
-        Shell.Tabs.ActivePage := PageBeforeMarks;
-      var GlyphCount := Length(RenameEditor.LineGlyphs);
-      var GlyphHint := if GlyphCount > 0 then RenameEditor.LineGlyphs[0].Hint else '';
-      RenameEditor.Text := TextBeforeMarks;
-      Shell.CodeInsight.RefreshOverrideMarks(RenameEditor, ShapesName);
-      { Peek Definition: TDog.Speak's declaration under the caret's line, in a view zone; again: closed }
-      RenameEditor.Text := 'unit Shapes;' + #10 + 'interface' + #10 + 'type' + #10 + '  TDog = class' + #10 +
-        '    procedure Speak;' + #10 + '  end;' + #10 + 'implementation' + #10 + 'procedure TDog.Speak;' + #10 + 'begin' + #10 +
-        '  Speak;' + #10 + 'end;' + #10 + 'end.';
-      var PageBeforePeek := Shell.Tabs.ActivePage;
-      var PeekTab := -1;
-      for var TabIndex := 0 to Shell.Tabs.PageCount - 1 do
-        if (Shell.Tabs.Pages[TabIndex].ControlCount > 0) and (Shell.Tabs.Pages[TabIndex].Controls[0] = RenameEditor) then
-          PeekTab := TabIndex;
-      if PeekTab >= 0 then
-        Shell.Tabs.ActivePage := Shell.Tabs.Pages[PeekTab];
-      RenameEditor.TextPosition := GetPosition(3, 9);
-      Shell.PeekDefinition;
-      { a picture: the peeked declaration, the name's places }
-      Shell.RefreshNameSpots(RenameEditor, True);
-      Pump;
-      Shell.SaveScreenshot(ExtractFilePath(ExpandFileName(ParamStr(1))) + 'peek.bmp');
-      var PeekedLines := string.Join('|', Shell.PeekLines);
-      var PeekedHost := Shell.PeekHost = RenameEditor;
-      Shell.PeekDefinition;
-      var PeekClosed := Shell.PeekHost = nil;
-      if Assigned(PageBeforePeek) then
-        Shell.Tabs.ActivePage := PageBeforePeek;
-      RenameEditor.Text := TextBeforeMarks;
-      Shell.CodeInsight.RefreshOverrideMarks(RenameEditor, ShapesName);
-      { the places of the name at the caret: Speak three times (not in a string or a comment) }
-      RenameEditor.Text := 'unit Shapes;' + #10 + 'interface' + #10 + 'procedure Speak;' + #10 + 'implementation' + #10 +
-        'procedure Speak;' + #10 + 'begin' + #10 + '  Speak; // Speak' + #10 + '  Log(''Speak'');' + #10 + 'end;' + #10 + 'end.';
-      RenameEditor.TextPosition := GetPosition(12, 2);
-      Shell.RefreshNameSpots(RenameEditor, True);
-      var NameSpotCount := Length(RenameEditor.NameSpots);
-      var NameMarkCount := Length(RenameEditor.OverviewMarks);
-      RenameEditor.TextPosition := GetPosition(1, 0);
-      Shell.RefreshNameSpots(RenameEditor, True);
-      Check('same name places', (NameSpotCount = 3) and (NameMarkCount >= 3) and (Length(RenameEditor.NameSpots) = 0),
-        Format('%d %d', [NameSpotCount, NameMarkCount]));
-      RenameEditor.Text := TextBeforeMarks;
-      Check('peek definition', PeekedHost and PeekClosed and (PeekedLines = '    procedure Speak;'), PeekedLines);
-      Check('override marks', (MarkText = '4v 10v 7^ 13^ ') and (GlyphCount = 4) and GlyphHint.Contains('TDog.Speak') and
-        (Length(RenameEditor.LineGlyphs) = 0), MarkText + ' ' + IntToStr(GlyphCount) + ' ' + GlyphHint);
-      { remove with: the members of the subject's type get "Box." before them }
-      RenameEditor.Text := 'unit Shapes;' + sLineBreak + 'interface' + sLineBreak + 'type' + sLineBreak +
-        '  TBox = class' + sLineBreak + '    Width: Integer;' + sLineBreak + '    procedure Draw;' + sLineBreak + '  end;' +
-        sLineBreak + 'implementation' + sLineBreak + 'procedure Show(Box: TBox; Width: Integer);' + sLineBreak + 'begin' +
-        sLineBreak + '  with Box do' + sLineBreak + '  begin' + sLineBreak + '    Width := 3;' + sLineBreak +
-        '    Draw; Log(''Draw'');' + sLineBreak + '  end;' + sLineBreak + 'end;' + sLineBreak + 'end.';
-      RenameEditor.TextPosition := GetPosition(3, 10);
-      var Unwithed := Shell.Refactoring.RemoveWith(RenameEditor);
-      Check('remove with', Unwithed and not RenameEditor.Text.Contains('with Box') and RenameEditor.Text.Contains(
-        '  begin' + sLineBreak + '    Box.Width := 3;' + sLineBreak + '    Box.Draw; Log(''Draw'');' + sLineBreak + '  end;'),
-        RenameEditor.Text.Replace(sLineBreak, ' | '));
-      { complete case: the values of the enumeration the case does not have, before its else }
-      RenameEditor.Text := 'unit Shapes;' + sLineBreak + 'interface' + sLineBreak + 'type' + sLineBreak +
-        '  TShape = (shCircle, shSquare, shTriangle);' + sLineBreak + 'implementation' + sLineBreak +
-        'procedure Draw(AShape: TShape);' + sLineBreak + 'begin' + sLineBreak + '  case AShape of' + sLineBreak +
-        '    shCircle: Circle;' + sLineBreak + '  else' + sLineBreak + '    Nothing;' + sLineBreak + '  end;' + sLineBreak +
-        'end;' + sLineBreak + 'end.';
-      RenameEditor.TextPosition := GetPosition(3, 7);
-      var Cased := Shell.Refactoring.CompleteCase(RenameEditor);
-      Check('complete case', Cased and RenameEditor.Text.Contains('    shCircle: Circle;' + sLineBreak + '    shSquare: ;' +
-        sLineBreak + '    shTriangle: ;' + sLineBreak + '  else'), RenameEditor.Text.Replace(sLineBreak, ' | '));
-      { clean uses: Math has nothing the unit uses (SysUtils has IntToStr) }
-      RenameEditor.Text := 'unit Shapes;' + sLineBreak + 'interface' + sLineBreak + 'uses' + sLineBreak +
-        '  SysUtils, Math;' + sLineBreak + 'implementation' + sLineBreak + 'procedure Show(const AText: string);' +
-        sLineBreak + 'begin' + sLineBreak + '  Writeln(IntToStr(Length(AText)));' + sLineBreak + 'end;' + sLineBreak + 'end.';
-      var Unused := Shell.CodeInsight.UnusedUnits(RenameEditor);
-      var Cleaned := Shell.RemoveUsesUnits(RenameEditor, Unused);
-      Check('clean uses', Cleaned and (Length(Unused) = 1) and SameText(Unused[0], 'Math') and
-        RenameEditor.Text.Contains('uses' + sLineBreak + '  SysUtils;' + sLineBreak + 'implementation'),
-        string.Join(',', Unused) + ' / ' + RenameEditor.Text.Replace(sLineBreak, ' | '));
-      { the refactoring preview's lines: what goes (-) and what comes (+) }
-      var Previewed := string.Join('|', Shell.ChangedLines('a' + sLineBreak + 'b' + sLineBreak + 'c', 'a' + sLineBreak + 'B' +
-        sLineBreak + 'x' + sLineBreak + 'c'));
-      Check('refactoring preview lines', Previewed = '    2 - b|    2 + B|    3 + x', Previewed);
-      { the style editors: the sheet's class names (not values, not comments), declarations a line each and back }
-      var SheetClasses := string.Join(',', StyleSheetClasses('/* .old */ .primary { color: red; width: 1.5em }' +
-        sLineBreak + 'Button.primary:hover, .danger-text { }'));
-      var StyleLines := StyleToLines('color: red; border-radius: 0;');
-      Check('style editors', (SheetClasses = 'primary,danger-text') and
-        (StyleLines = 'color: red' + sLineBreak + 'border-radius: 0') and (LinesToStyle(StyleLines) = 'color: red; border-radius: 0'),
-        SheetClasses + ' / ' + StyleLines.Replace(sLineBreak, '|'));
-      { const parameters: the managed value parameters of the routine at the caret, in both headers }
-      RenameEditor.Text := 'unit Shapes;' + sLineBreak + 'interface' + sLineBreak + 'type' + sLineBreak +
-        '  TLog = class' + sLineBreak + '    procedure Add(AText: string; ACount: Integer; var AOut: string; AItems: TArray<Integer>);' +
-        sLineBreak + '  end;' + sLineBreak + 'implementation' + sLineBreak +
-        'procedure TLog.Add(AText: string; ACount: Integer; var AOut: string; AItems: TArray<Integer>);' + sLineBreak +
-        'begin' + sLineBreak + 'end;' + sLineBreak + 'end.';
-      RenameEditor.TextPosition := GetPosition(1, 9);
-      var Constified := Shell.Refactoring.ConstParameters(RenameEditor);
-      var Wanted := '(const AText: string; ACount: Integer; var AOut: string; const AItems: TArray<Integer>);';
-      Check('const parameters', Constified and RenameEditor.Text.Contains('    procedure Add' + Wanted) and
-        RenameEditor.Text.Contains('procedure TLog.Add' + Wanted), RenameEditor.Text.Replace(sLineBreak, ' | '));
-      { convert to Format: the selected concatenation }
-      RenameEditor.Text := 'unit Shapes;' + sLineBreak + 'interface' + sLineBreak + 'implementation' + sLineBreak +
-        'procedure Greet(const Name: string; Count: Integer);' + sLineBreak + 'begin' + sLineBreak +
-        '  Show(''Hello '' + Name + '', 100% '' + IntToStr(Count));' + sLineBreak + 'end;' + sLineBreak + 'end.';
-      RenameEditor.SelectionStartPosition := GetPosition(8, 5);
-      RenameEditor.SelectionEndPosition := GetPosition(53, 5);
-      var Formatted := Shell.Refactoring.ConvertToFormat(RenameEditor);
-      Check('convert to Format', Formatted and RenameEditor.Text.Contains(
-        '  Show(Format(''Hello %s, 100%% %s'', [Name, IntToStr(Count)]));'), RenameEditor.Text.Replace(sLineBreak, ' | '));
-      { rename unit: the file, its unit line, another unit's uses and qualifier }
-      var RenameFolder := TPath.Combine(ExtractFilePath(ParamStr(0)), 'rename-unit-test');
-      ForceDirectories(RenameFolder);
-      TFile.WriteAllText(TPath.Combine(RenameFolder, 'Alpha.pas'), 'unit Alpha;' + sLineBreak + 'interface' + sLineBreak +
-        'procedure Go;' + sLineBreak + 'implementation' + sLineBreak + 'procedure Go; begin end;' + sLineBreak + 'end.');
-      TFile.WriteAllText(TPath.Combine(RenameFolder, 'Beta.pas'), 'unit Beta;' + sLineBreak + 'interface' + sLineBreak +
-        'uses' + sLineBreak + '  SysUtils, Alpha;' + sLineBreak + 'implementation' + sLineBreak + 'procedure Run;' +
-        sLineBreak + 'begin' + sLineBreak + '  Alpha.Go; // Alpha stays in a comment' + sLineBreak + 'end;' + sLineBreak + 'end.');
-      var RenamedTo := Shell.Refactoring.RenameUnit(TPath.Combine(RenameFolder, 'Alpha.pas'), 'Gamma');
-      var GammaText := if FileExists(RenamedTo) then TFile.ReadAllText(RenamedTo) else '';
-      var BetaText := TFile.ReadAllText(TPath.Combine(RenameFolder, 'Beta.pas'));
-      Check('rename unit', SameText(ExtractFileName(RenamedTo), 'Gamma.pas') and GammaText.StartsWith('unit Gamma;') and
-        not FileExists(TPath.Combine(RenameFolder, 'Alpha.pas')) and BetaText.Contains('  SysUtils, Gamma;') and
-        BetaText.Contains('  Gamma.Go; // Alpha stays in a comment'), BetaText.Replace(sLineBreak, ' | '));
-      TDirectory.Delete(RenameFolder, True);
-      { introduce, then inline a variable: the expression out and back }
-      RenameEditor.Text := 'unit Shapes;' + sLineBreak + 'interface' + sLineBreak + 'implementation' + sLineBreak +
-        'procedure Draw(Width: Integer);' + sLineBreak + 'begin' + sLineBreak + '  Show(Width * 2 + 1);' + sLineBreak +
-        '  Log(Width);' + sLineBreak + 'end;' + sLineBreak + 'end.';
-      RenameEditor.SelectionStartPosition := GetPosition(8, 5);
-      RenameEditor.SelectionEndPosition := GetPosition(17, 5);
-      var Introduced := Shell.Refactoring.IntroduceVariable(RenameEditor, 'Twice');
-      var IntroducedText := RenameEditor.Text;
-      RenameEditor.TextPosition := GetPosition(7, 5);
-      var Inlined := Shell.Refactoring.InlineVariable(RenameEditor);
-      var InlinedText := RenameEditor.Text;
-      Check('introduce and inline variable', Introduced and IntroducedText.Contains('  var Twice := Width * 2;' + sLineBreak +
-        '  Show(Twice + 1);') and Inlined and InlinedText.Contains('begin' + sLineBreak + '  Show((Width * 2) + 1);'),
-        IntroducedText.Replace(sLineBreak, ' | ') + ' // ' + InlinedText.Replace(sLineBreak, ' | '));
-      { introduce field: Radius * 2 into FDiameter (Integer), declared in TCircle's private part }
-      RenameEditor.Text := 'unit Shapes;' + sLineBreak + 'interface' + sLineBreak + 'type' + sLineBreak +
-        '  TCircle = class' + sLineBreak + '  private' + sLineBreak + '    Radius: Integer;' + sLineBreak + '  public' + sLineBreak +
-        '    procedure Fill;' + sLineBreak + '  end;' + sLineBreak + 'implementation' + sLineBreak + 'procedure TCircle.Fill;' + sLineBreak +
-        'begin' + sLineBreak + '  Show(Radius * 2);' + sLineBreak + 'end;' + sLineBreak + 'end.';
-      RenameEditor.SelectionStartPosition := GetPosition(8, 12);
-      RenameEditor.SelectionEndPosition := GetPosition(18, 12);
-      var FieldIntroduced := Shell.Refactoring.IntroduceField(RenameEditor, 'FDiameter');
-      var FieldText := RenameEditor.Text;
-      Check('introduce field', FieldIntroduced and FieldText.Contains('  private' + sLineBreak + '    FDiameter: Integer;') and
-        FieldText.Contains('  FDiameter := Radius * 2;' + sLineBreak + '  Show(FDiameter);'), FieldText.Replace(sLineBreak, ' | '));
-      { extract interface, then pull a method up into the ancestor and push it down again }
-      RenameEditor.Text := 'unit Shapes;' + sLineBreak + 'interface' + sLineBreak + 'type' + sLineBreak +
-        '  TShape = class' + sLineBreak + '  public' + sLineBreak + '    procedure Draw;' + sLineBreak + '  end;' + sLineBreak +
-        '  TCircle = class(TShape)' + sLineBreak + '  private' + sLineBreak + '    procedure Helper;' + sLineBreak + '  public' + sLineBreak +
-        '    procedure Fill;' + sLineBreak + '  end;' + sLineBreak + 'implementation' + sLineBreak + 'procedure TShape.Draw;' + sLineBreak +
-        'begin' + sLineBreak + 'end;' + sLineBreak + 'procedure TCircle.Helper;' + sLineBreak + 'begin' + sLineBreak + 'end;' + sLineBreak +
-        'procedure TCircle.Fill;' + sLineBreak + 'begin' + sLineBreak + 'end;' + sLineBreak + 'end.';
-      RenameEditor.TextPosition := GetPosition(5, 11);
-      var PulledUp := Shell.Refactoring.MoveMember(RenameEditor, True);
-      var PulledText := RenameEditor.Text;
-      { Fill now TShape's (line 7, after Draw) }
-      RenameEditor.TextPosition := GetPosition(5, 6);
-      var PushedDown := Shell.Refactoring.MoveMember(RenameEditor, False);
-      var PushedText := RenameEditor.Text;
-      Check('pull up and push down', PulledUp and PulledText.Contains('    procedure Draw;' + sLineBreak + '    procedure Fill;' + sLineBreak +
-        '  end;') and PulledText.Contains('procedure TShape.Fill;') and PushedDown and PushedText.Contains('  public' + sLineBreak +
-        '    procedure Fill;' + sLineBreak + '  end;' + sLineBreak + 'implementation') and PushedText.Contains('procedure TCircle.Fill;'),
-        PulledText.Replace(sLineBreak, ' | ') + ' // ' + PushedText.Replace(sLineBreak, ' | '));
-      { extract superclass from TCircle: TRound between it and TShape, Fill up into it }
-      var BeforeSuper := RenameEditor.Text;
-      RenameEditor.TextPosition := GetPosition(5, 8);
-      var SuperMade := Shell.Refactoring.ExtractSuperclass(RenameEditor, 'TRound');
-      var SuperText := RenameEditor.Text;
-      Check('extract superclass', SuperMade and SuperText.Contains('  TRound = class(TShape)' + sLineBreak + '  public' + sLineBreak +
-        '    procedure Fill;' + sLineBreak + '  end;') and SuperText.Contains('  TCircle = class(TRound)') and
-        SuperText.Contains('procedure TRound.Fill;'), SuperText.Replace(sLineBreak, ' | '));
-      RenameEditor.Text := BeforeSuper;
-      RenameEditor.TextPosition := GetPosition(5, 4);
-      var InterfaceMade := Shell.Refactoring.ExtractInterface(RenameEditor, 'IShape');
-      var InterfaceText := RenameEditor.Text;
-      Check('extract interface', InterfaceMade and InterfaceText.Contains('  IShape = interface') and
-        InterfaceText.Contains('    procedure Draw;' + sLineBreak + '  end;' + sLineBreak + sLineBreak + '  TShape = class(TInterfacedObject, IShape)'),
-        InterfaceText.Replace(sLineBreak, ' | '));
-      { change parameters: (A: Integer; B: string) to (B: string; A: Integer; C: Boolean = False) - the call follows by name }
-      RenameEditor.Text := 'unit Shapes;' + sLineBreak + 'interface' + sLineBreak + 'procedure Draw(A: Integer; B: string);' + sLineBreak +
-        'implementation' + sLineBreak + 'procedure Draw(A: Integer; B: string);' + sLineBreak + 'begin' + sLineBreak + 'end;' + sLineBreak +
-        'procedure Use;' + sLineBreak + 'begin' + sLineBreak + '  Draw(1, ''x'');' + sLineBreak + 'end;' + sLineBreak + 'end.';
-      RenameEditor.TextPosition := GetPosition(12, 2);
-      var ParamsChanged := Shell.Refactoring.ChangeParams(RenameEditor, 'B: string; A: Integer; C: Boolean = False');
-      var ParamsText := RenameEditor.Text;
-      Check('change parameters', ParamsChanged and
-        ParamsText.Contains('interface' + sLineBreak + 'procedure Draw(B: string; A: Integer; C: Boolean = False);') and
-        ParamsText.Contains('implementation' + sLineBreak + 'procedure Draw(B: string; A: Integer; C: Boolean = False);') and
-        ParamsText.Contains('  Draw(''x'', 1);'), ParamsText.Replace(sLineBreak, ' | '));
-      { move: Helper from Shapes into a Tools unit - declared and kept there, Shapes uses Tools (it still calls it) }
-      var ToolsFile := TPath.Combine(Project, 'Tools.pas');
-      TFile.WriteAllText(ToolsFile, 'unit Tools;' + sLineBreak + 'interface' + sLineBreak + 'implementation' + sLineBreak + 'end.',
-        TEncoding.UTF8);
-      RenameEditor.Text := 'unit Shapes;' + sLineBreak + 'interface' + sLineBreak + 'procedure Helper;' + sLineBreak +
-        'procedure Use;' + sLineBreak + 'implementation' + sLineBreak + 'procedure Helper;' + sLineBreak + 'begin' + sLineBreak +
-        'end;' + sLineBreak + sLineBreak + 'procedure Use;' + sLineBreak + 'begin' + sLineBreak + '  Helper;' + sLineBreak + 'end;' +
-        sLineBreak + sLineBreak + 'end.';
-      RenameEditor.TextPosition := GetPosition(12, 2);
-      var MovedRoutine := Shell.Refactoring.MoveRoutine(RenameEditor, ToolsFile);
-      var MovedSource := RenameEditor.Text;
-      var MovedTarget := TFile.ReadAllText(ToolsFile, TEncoding.UTF8);
-      TFile.Delete(ToolsFile);
-      Check('move a routine', MovedRoutine and not MovedSource.Contains('procedure Helper;') and MovedSource.Contains('Tools') and
-        MovedSource.Contains('  Helper;') and MovedTarget.Contains('interface' + sLineBreak + 'procedure Helper;' + sLineBreak + sLineBreak +
-        'implementation') and MovedTarget.Contains('procedure Helper;' + sLineBreak + 'begin' + sLineBreak + 'end;' + sLineBreak + sLineBreak + 'end.'),
-        MovedSource.Replace(sLineBreak, ' | ') + ' // ' + MovedTarget.Replace(sLineBreak, ' | '));
-      { safe delete: Used is called by Unused - it stays; Unused goes with its declaration }
-      RenameEditor.Text := 'unit Shapes;' + sLineBreak + 'interface' + sLineBreak + 'procedure Used;' + sLineBreak +
-        'procedure Unused;' + sLineBreak + 'implementation' + sLineBreak + 'procedure Used;' + sLineBreak + 'begin' + sLineBreak +
-        'end;' + sLineBreak + sLineBreak + 'procedure Unused;' + sLineBreak + 'begin' + sLineBreak + '  Used;' + sLineBreak + 'end;' +
-        sLineBreak + sLineBreak + 'end.';
-      RenameEditor.TextPosition := GetPosition(12, 2);
-      var KeptUsed := not Shell.Refactoring.SafeDelete(RenameEditor);
-      RenameEditor.TextPosition := GetPosition(12, 3);
-      var DeletedUnused := Shell.Refactoring.SafeDelete(RenameEditor);
-      var SafeText := RenameEditor.Text;
-      Check('safe delete', KeptUsed and DeletedUnused and not SafeText.Contains('Unused') and SafeText.Contains('procedure Used;' +
-        sLineBreak + 'begin' + sLineBreak + 'end;'), SafeText.Replace(sLineBreak, ' | '));
-      RenameEditor.Text := SavedRename;
-    end;
-    { Error Insight: a diagnostic in the open unit is a wavy underline there (and counted) }
-    var Synthetic := Default(TDiagnostic);
-    Synthetic.FileName := MainFile;
-    Synthetic.Line := 1;
-    Synthetic.Column := 1;
-    Synthetic.Severity := 'error';
-    Synthetic.Message := 'test';
-    Shell.Diagnostics.MarkDiagnostics([Synthetic]);
-    var Underlined := Assigned(Shell.EditorForFile(MainFile)) and (Shell.EditorForFile(MainFile).DiagnosticCount = 1) and
-      (Shell.Diagnostics.InsightErrors = 1);
-    { a hint (lumi's unused local variable, LUMI0011): marked too (grey), not counted as an error }
-    Synthetic.Severity := 'hint';
-    Shell.Diagnostics.MarkDiagnostics([Synthetic]);
-    var HintMarked := (Shell.EditorForFile(MainFile).DiagnosticCount = 1) and (Shell.Diagnostics.InsightErrors = 0) and
-      Shell.EditorForFile(MainFile).DiagnosticItem(0).Fade;
-    { faded only while the option is on: off, the grey underline again }
-    Shell.Options.FadeUnused := False;
-    Shell.Diagnostics.MarkDiagnostics([Synthetic]);
-    HintMarked := HintMarked and (Shell.EditorForFile(MainFile).DiagnosticCount = 1) and
-      not Shell.EditorForFile(MainFile).DiagnosticItem(0).Fade;
-    Shell.Options.FadeUnused := True;
-    Shell.Diagnostics.MarkDiagnostics([]);
-    { inspections: each kind once in a unit that has them, none in a good one }
-    var InspectedKinds := '';
-    for var Inspection in CodeInspections('unit A;' + sLineBreak + 'interface' + sLineBreak + 'implementation' + sLineBreak +
-      'uses SysUtils;' + sLineBreak + 'type' + sLineBreak + '  TA = class' + sLineBreak + '    function F: Integer;' + sLineBreak +
-      '    destructor Destroy; override;' + sLineBreak + '  end;' + sLineBreak +
-      'function TA.F: Integer;' + sLineBreak + 'begin' + sLineBreak + 'end;' + sLineBreak +
-      'destructor TA.Destroy;' + sLineBreak + 'begin' + sLineBreak + 'end;' + sLineBreak +
-      'procedure P(B: Boolean; O: TObject; X: Integer);' + sLineBreak + 'begin' + sLineBreak +
-      '  if B = True then ;' + sLineBreak + '  X := X;' + sLineBreak + '  with O do Free;' + sLineBreak + '  O.Destroy;' + sLineBreak +
-      '  try except end;' + sLineBreak + '  try finally Exit; end;' + sLineBreak +
-      '  WriteLn(Format(''%d %s'', [X]));' + sLineBreak + '  raise EAbort(O);' + sLineBreak + 'end;' + sLineBreak + 'end.') do
-      InspectedKinds := InspectedKinds + Inspection.Kind + ' ';
-    { inspections in the Error List, one kind turned off }
-    var InspectQuickFile := TPath.Combine(Shell.FFolder, 'InspectRows.pas');
-    TFile.WriteAllText(InspectQuickFile, 'unit InspectRows;' + #10 + 'interface' + #10 + 'implementation' + #10 + 'procedure P(A: Boolean);' +
-      #10 + 'begin' + #10 + '  if A = True then' + #10 + '    A := A;' + #10 + 'end;' + #10 + 'end.' + #10, TEncoding.UTF8);
-    var InspectQuickEditor := TCodeEditor.Create(nil);
-    try
-      InspectQuickEditor.Text := TFile.ReadAllText(InspectQuickFile);
-      var DisabledBefore := Shell.Options.DisabledInspections;
-      Shell.Diagnostics.QuickCheck(InspectQuickEditor, InspectQuickFile);
-      var RowsBoth := 0;
-      for var Row in Shell.MessageArea.ErrorRows do
-        if SameText(Row.FileName, InspectQuickFile) then
-          Inc(RowsBoth);
-      Shell.Options.DisabledInspections := ',self,';
-      Shell.Diagnostics.QuickCheck(InspectQuickEditor, InspectQuickFile);
-      var RowsOne := 0;
-      for var Row in Shell.MessageArea.ErrorRows do
-        if SameText(Row.FileName, InspectQuickFile) then
-          Inc(RowsOne);
-      Shell.Options.DisabledInspections := DisabledBefore;
-      InspectQuickEditor.Text := '';
-      Shell.Diagnostics.QuickCheck(InspectQuickEditor, InspectQuickFile);
-      Check('inspections in the error list', (RowsBoth = 2) and (RowsOne = 1) and (Shell.MessageArea.Errors.Items.Count = Length(Shell.MessageArea.ErrorRows)),
-        Format('%d %d', [RowsBoth, RowsOne]));
-    finally
-      InspectQuickEditor.Free;
-      System.SysUtils.DeleteFile(InspectQuickFile);
-    end;
-    var InspectedGood := Length(CodeInspections('unit A;' + sLineBreak + 'interface' + sLineBreak + 'implementation' + sLineBreak +
-      'function F(B: Boolean; const S: string): Integer;' + sLineBreak + 'begin' + sLineBreak + '  Result := 0;' + sLineBreak +
-      '  if B then Result := Length(Format(''%d%% %s'', [1, S]));' + sLineBreak + '  try Result := 1; finally Result := 2; end;' + sLineBreak +
-      'end;' + sLineBreak + 'end.'));
-    { quick fixes of the inspections (the editor's marker fixes, from the last line up): the Boolean itself, Free,
-      .Create, the self-assignment gone }
-    var FixFile := ExtractFilePath(MainFile) + 'QuickFixes.pas';
-    TFile.WriteAllText(FixFile, string.Join(sLineBreak, ['unit QuickFixes;', 'interface', 'implementation', 'uses SysUtils;',
-      'procedure P(B: Boolean; O: TObject; X: Integer);', 'begin', '  if B = True then', '    X := 1;', '  if B <> True then',
-      '    X := 2;', '  X := X;', '  O.Destroy;', '  raise EAbort(O);', 'end;', 'end.']), TEncoding.UTF8);
-    var FixKeptPage := Shell.Tabs.ActivePage;
-    var FixEditor := Shell.OpenFile(FixFile);
-    Shell.Diagnostics.QuickCheck(FixEditor, FixFile);
-    var FixTitles := '';
-    for var FixLine := FixEditor.Lines.Count - 1 downto 0 do
-    begin
-      var LineFixes := FixEditor.LineMarkerFixes(FixLine);
-      if Length(LineFixes) > 0 then
-      begin
-        FixTitles := FixTitles + LineFixes[0].Title + '; ';
-        Shell.Diagnostics.ApplyEditorFix(FixEditor, LineFixes[0]);
-      end;
-    end;
-    var InspectionFixed := FixEditor.Text.Replace(sLineBreak, ' | ');
-    FixEditor.Modified := False;
-    ExecuteCommand('file.close');
-    if Assigned(FixKeptPage) then
-      Shell.Tabs.ActivePage := FixKeptPage;
-    SysUtils.DeleteFile(FixFile);
-    { the compiler's errors' quick fixes: ; then do put after the code before, a mistyped name to the near one, a
-      method without its body completed }
-    var CompilerFixFile := ExtractFilePath(MainFile) + 'CompilerFixes.pas';
-    TFile.WriteAllText(CompilerFixFile, string.Join(sLineBreak, ['unit CompilerFixes;', 'interface', 'type',
-      '  TThing = class', '    procedure Run;', '    procedure Missing;', '  end;', 'implementation',
-      'procedure TThing.Run;', 'var', '  Counter: Integer;', 'begin', '  Counter := 3', '  Countr := 4;',
-      '  if Counter > 0', '    Counter := 2;', '  while Counter > 0 Counter := 1;', 'end;', 'end.']), TEncoding.UTF8);
-    var CompilerFixPage := Shell.Tabs.ActivePage;
-    var CompilerFixEditor := Shell.OpenFile(CompilerFixFile);
-    var CompilerFixTitles := '';
-    { from the last line up: each fix's lines stay where they were }
-    for var FixProbe in [TArray<string>.Create('17', '21', '(2003) Syntax error, "DO" expected but "identifier COUNTER" found'),
-      TArray<string>.Create('16', '5', '(2003) Syntax error, "THEN" expected but "identifier COUNTER" found'),
-      TArray<string>.Create('14', '3', '(5000) Identifier not found "Countr"'),
-      TArray<string>.Create('14', '3', '(2003) Syntax error, ";" expected but "identifier COUNTR" found'),
-      TArray<string>.Create('6', '15', '(5005) Forward declaration not solved "Missing;"')] do
-    begin
-      var Diagnostic := Default(TDiagnostic);
-      Diagnostic.Line := StrToInt(FixProbe[0]);
-      Diagnostic.Column := StrToInt(FixProbe[1]);
-      Diagnostic.Severity := 'error';
-      Diagnostic.Code := 'FPC';
-      Diagnostic.Message := FixProbe[2];
-      var ProbeFixes := Shell.Diagnostics.DiagnosticFixes(CompilerFixEditor, Diagnostic, Diagnostic.Line - 1, Diagnostic.Column - 1, False);
-      if Length(ProbeFixes) > 0 then
-      begin
-        CompilerFixTitles := CompilerFixTitles + ProbeFixes[0].Title + '; ';
-        Shell.Diagnostics.ApplyEditorFix(CompilerFixEditor, ProbeFixes[0]);
-      end;
-    end;
-    var CompilerFixed := CompilerFixEditor.Text.Replace(sLineBreak, ' | ');
-    CompilerFixEditor.Modified := False;
-    ExecuteCommand('file.close');
-    if Assigned(CompilerFixPage) then
-      Shell.Tabs.ActivePage := CompilerFixPage;
-    SysUtils.DeleteFile(CompilerFixFile);
-    { Expand Selection: from a caret in an argument - it, the arguments, the brackets, the line, the block, the
-      routine, the whole text; from a name in a dotted one - the dotted name first; Shrink Selection back }
-    var ExpandText := 'unit E;' + #10 + 'implementation' + #10 + 'procedure P;' + #10 + 'begin' + #10 +
-      '  Foo.Bar(Alpha, B);' + #10 + 'end;' + #10 + 'end.';
-    var ExpandSteps := '';
-    var StepStart := ExpandText.IndexOf('Alpha') + 2;
-    var StepStop := StepStart;
-    var NextStart, NextStop: Integer;
-    while ExpandedRange(ExpandText, StepStart, StepStop, NextStart, NextStop) do
-    begin
-      ExpandSteps := ExpandSteps + '[' + Copy(ExpandText, NextStart + 1, NextStop - NextStart).Replace(#10, '/') + ']';
-      StepStart := NextStart;
-      StepStop := NextStop;
-    end;
-    var DottedStart: Integer := ExpandText.IndexOf('Bar') + 1;
-    var DottedStop: Integer;
-    var DottedOk := ExpandedRange(ExpandText, DottedStart, DottedStart, DottedStart, DottedStop) and
-      ExpandedRange(ExpandText, DottedStart, DottedStop, DottedStart, DottedStop) and
-      (Copy(ExpandText, DottedStart + 1, DottedStop - DottedStart) = 'Foo.Bar');
-    var ExpandFile := ExtractFilePath(MainFile) + 'ExpandSelection.pas';
-    TFile.WriteAllText(ExpandFile, ExpandText.Replace(#10, sLineBreak), TEncoding.UTF8);
-    var ExpandPage := Shell.Tabs.ActivePage;
-    var ExpandEditor := Shell.OpenFile(ExpandFile);
-    ExpandEditor.TextPosition := GetPosition(12, 4);
-    ExecuteCommand('edit.expandSelection');
-    ExecuteCommand('edit.expandSelection');
-    var SelectionExpanded := ExpandEditor.SelectedText;
-    ExecuteCommand('edit.shrinkSelection');
-    var Shrunk := ExpandEditor.SelectedText;
-    ExpandEditor.Modified := False;
-    ExecuteCommand('file.close');
-    if Assigned(ExpandPage) then
-      Shell.Tabs.ActivePage := ExpandPage;
-    SysUtils.DeleteFile(ExpandFile);
-    Check('expand and shrink selection', (ExpandSteps = '[Alpha][Alpha, B][(Alpha, B)][Foo.Bar(Alpha, B);]' +
-      '[begin/  Foo.Bar(Alpha, B);/end;][procedure P;/begin/  Foo.Bar(Alpha, B);/end;]' +
-      '[unit E;/implementation/procedure P;/begin/  Foo.Bar(Alpha, B);/end;/end.]') and DottedOk and
-      (SelectionExpanded = 'Alpha, B') and (Shrunk = 'Alpha') and (KeyShortcutText($BB, True, False, True) = 'Shift+Alt+='),
-      ExpandSteps + ' / ' + SelectionExpanded + ' / ' + Shrunk);
-    Check('compiler error quick fixes', CompilerFixed.Contains('  Counter := 3; |   Counter := 4; |   if Counter > 0 then |') and
-      CompilerFixed.Contains('while Counter > 0 do Counter := 1;') and CompilerFixed.Contains('procedure TThing.Missing;') and
-      (Length(SimilarNames('Alpha Beta Alphx', 'Alpah')) = 2) and (EditDistance('Countr', 'Counter') = 1),
-      CompilerFixTitles + '/ ' + CompilerFixed);
-    Check('inspection quick fixes', InspectionFixed.Contains('  if B then |') and InspectionFixed.Contains('  if not B then |') and
-      InspectionFixed.Contains('O.Free;') and InspectionFixed.Contains('raise EAbort.Create(O);') and not InspectionFixed.Contains('X := X'),
-      FixTitles + '/ ' + InspectionFixed);
-    Check('code inspections', (InspectedKinds = 'result inherited boolean empty self with destroy except finallyExit format raiseCast ') and
-      (InspectedGood = 0), InspectedKinds + '/ ' + IntToStr(InspectedGood));
-    Check('error insight', Underlined and HintMarked and (Shell.EditorForFile(MainFile).DiagnosticCount = 0),
-      BoolToStr(Underlined, True) + ' ' + BoolToStr(HintMarked, True) + ' ' + IntToStr(Shell.EditorForFile(MainFile).DiagnosticCount));
-    { Error Insight without the compiler: the quick syntax check of the text - a begin without its end, a
-      string cut by its line's end, an end without a block; none in a good unit (nor in this IDE's own
-      sources: a false mark there is a bug) }
-    var QuickFound := function(const AText: string): string
-      begin
-        Result := '';
-        for var Found in QuickSyntaxErrors(AText) do
-          Result := Result + Format('%d:%d %s;', [Found.Line, Found.Column, Found.Message]);
-      end;
-    var GoodUnit := 'unit A;' + sLineBreak + 'interface' + sLineBreak + 'type' + sLineBreak + '  TA = class(TObject)' + sLineBreak +
-      '    procedure P;' + sLineBreak + '  end;' + sLineBreak + '  TB = class;' + sLineBreak + '  TR = record case Integer of 0: (X: Integer); end;' +
-      sLineBreak + 'implementation' + sLineBreak + 'procedure TA.P;' + sLineBreak + 'begin' + sLineBreak +
-      '  var S := case 1 of 1: ''a'' else ''b'';' + sLineBreak + '  try repeat until True; finally end;' + sLineBreak + 'end;' + sLineBreak + 'end.';
-    var QuickGood := QuickFound(GoodUnit);
-    var QuickNoEnd := QuickFound(GoodUnit.Replace('  try repeat', '  begin try repeat'));
-    var QuickString := QuickFound(GoodUnit.Replace('''a''', '''a'));
-    var QuickStray := QuickFound('unit A;' + sLineBreak + 'interface' + sLineBreak + 'implementation' + sLineBreak + 'end;' + sLineBreak + 'end.');
-    var QuickBracket := QuickFound(GoodUnit.Replace('(X: Integer)', '(X: Integer'));
-    { Delphi's forms: a keyword as a name (&End, function Match), a type helper, the branches one build takes,
-      a try expression, a unit's begin as its initialization }
-    var QuickDelphi := QuickFound('unit B;' + sLineBreak + 'interface' + sLineBreak + 'type' + sLineBreak + '  I = interface' + sLineBreak +
-      '    function &End: Integer;' + sLineBreak + '    function Match: Integer;' + sLineBreak + '  end;' + sLineBreak +
-      '  H = type helper for Integer' + sLineBreak + '    procedure P;' + sLineBreak + '  end;' + sLineBreak + 'implementation' + sLineBreak +
-      'procedure H.P;' + sLineBreak + 'begin' + sLineBreak + '{$IFDEF NEVER}' + sLineBreak + '  if True then begin' + sLineBreak + '{$ELSE}' +
-      sLineBreak + '  begin' + sLineBreak + '{$ENDIF}' + sLineBreak + '  end;' + sLineBreak + '  if not (try True except False) then;' + sLineBreak +
-      'end;' + sLineBreak + 'begin' + sLineBreak + 'end.');
-    var OwnSources := '';
-    { the sources from the exe's folder up (bin, or a test run's copy under out) }
-    var SourceRoot := ExtractFilePath(ParamStr(0));
-    while (Length(SourceRoot) > 3) and not DirectoryExists(SourceRoot + 'source\ide\insight') do
-      SourceRoot := ExtractFilePath(ExcludeTrailingPathDelimiter(SourceRoot));
-    var OwnFiles: TArray<string> := if DirectoryExists(SourceRoot + 'source\ide\insight') then
-      TDirectory.GetFiles(SourceRoot + 'source\ide\insight', '*.pas') else ['missing source\ide\insight'];
-    for var OwnFile in OwnFiles do
-      if not FileExists(OwnFile) then
-        OwnSources := OwnSources + OwnFile
-      else if QuickFound(TFile.ReadAllText(OwnFile)) <> '' then
-        OwnSources := OwnSources + ExtractFileName(OwnFile) + ' ' + QuickFound(TFile.ReadAllText(OwnFile));
-    Check('quick syntax check', (QuickGood = '') and QuickNoEnd.Contains('"begin" without its end') and
-      QuickString.Contains('string not closed') and QuickStray.StartsWith('4:1 "end" without a block') and
-      QuickBracket.Contains('"(" not closed') and (QuickDelphi = '') and (OwnSources = ''),
-      Format('good [%s] noend [%s] string [%s] stray [%s] bracket [%s] delphi [%s] own [%s]', [QuickGood, QuickNoEnd, QuickString, QuickStray,
-        QuickBracket, QuickDelphi, OwnSources]));
-    { code templates: forb typed, Ctrl+J - the loop with the caret after "to " }
-    var TemplateEditor := Shell.EditorForFile(MainFile);
-    if Assigned(TemplateEditor) then
-    begin
-      var TextBefore := TemplateEditor.Text;
-      TemplateEditor.Text := 'forb' + sLineBreak + TextBefore;
-      TemplateEditor.TextPosition := GetPosition(5, 0);
-      Shell.CodeTemplateIn(TemplateEditor);
-      var Inserted := TemplateEditor.Lines[0];
-      var Caret := TemplateEditor.TextPosition;
-      Check('code template', (Length(Shell.CodeTemplates) >= 16) and (Inserted = 'for var I := 0 to  do') and
-        (Caret.Line = 0) and (Caret.Char = Length('for var I := 0 to ') + 1) and (TemplateEditor.Lines[1] = 'begin'),
-        Format('%s / %d,%d', [Inserted, Caret.Line, Caret.Char]));
-      { block completion: Enter after begin - its end under it; again - nothing more }
-      TemplateEditor.Text := 'procedure P;' + sLineBreak + 'begin' + sLineBreak + '  ' + sLineBreak + sLineBreak + TextBefore;
-      TemplateEditor.TextPosition := GetPosition(3, 2);
-      var Completed := Shell.CodeInsight.CompleteBlockEnd(TemplateEditor);
-      var Again := Shell.CodeInsight.CompleteBlockEnd(TemplateEditor);
-      var CaretLineAfter := TemplateEditor.TextPosition.Line;
-      var LinesWithEnd := TemplateEditor.Lines.Count;
-      TemplateEditor.ExecuteCommand(TKeyCommands.Undo, #0, nil);
-      var AfterUndo := TemplateEditor.Lines.Count;
-      var UndoneEnd := AfterUndo = LinesWithEnd - 1;
-      TemplateEditor.ExecuteCommand(TKeyCommands.Redo, #0, nil);
-      Check('block completion', Completed and not Again and UndoneEnd and (TemplateEditor.Lines[3] = 'end;') and
-        (CaretLineAfter = 2) and TemplateEditor.MatchingPairs.AutoComplete,
-        Format('[%s] [%s] [%s] %d->%d', [TemplateEditor.Lines[1], TemplateEditor.Lines[2], TemplateEditor.Lines[3], LinesWithEnd, AfterUndo]));
-      { a closed class, a new line after its head: its published is at the head's indent - no end added (it was);
-        a record with a variant part, closed: none either; a begin typed into a routine that has its end: one }
-      TemplateEditor.Text := 'unit Calc;' + sLineBreak + 'interface' + sLineBreak + 'type' + sLineBreak +
-        '  TCalcTests = class(TTestCase)' + sLineBreak + '    ' + sLineBreak + '  published' + sLineBreak +
-        '    procedure TestAdd;' + sLineBreak + '  end;' + sLineBreak + 'implementation' + sLineBreak + 'end.';
-      TemplateEditor.TextPosition := GetPosition(5, 4);
-      var ClassCompleted := Shell.CodeInsight.CompleteBlockEnd(TemplateEditor);
-      TemplateEditor.Text := 'unit Calc;' + sLineBreak + 'interface' + sLineBreak + 'type' + sLineBreak +
-        '  TShape = record' + sLineBreak + '    ' + sLineBreak + '    case Integer of' + sLineBreak + '      0: (X: Integer);' +
-        sLineBreak + '  end;' + sLineBreak + 'implementation' + sLineBreak + 'end.';
-      TemplateEditor.TextPosition := GetPosition(5, 4);
-      var RecordCompleted := Shell.CodeInsight.CompleteBlockEnd(TemplateEditor);
-      TemplateEditor.Text := 'unit Calc;' + sLineBreak + 'interface' + sLineBreak + 'implementation' + sLineBreak +
-        'procedure P;' + sLineBreak + 'begin' + sLineBreak + '  if True then begin' + sLineBreak + '    ' + sLineBreak +
-        '  { an end; in a comment } Writeln(''end;'');' + sLineBreak + 'end;' + sLineBreak + 'end.';
-      TemplateEditor.TextPosition := GetPosition(5, 6);
-      var InnerCompleted := Shell.CodeInsight.CompleteBlockEnd(TemplateEditor);
-      Check('block completion: a closed class or record gets no end, an open begin does', not ClassCompleted and
-        not RecordCompleted and InnerCompleted and (Trim(TemplateEditor.Lines[7]) = 'end;'),
-        Format('class %s record %s inner %s [%s]', [BoolToStr(ClassCompleted, True), BoolToStr(RecordCompleted, True),
-        BoolToStr(InnerCompleted, True), TemplateEditor.Lines[7]]));
-      { a caret on a later line: begin ... end, the caret indented in the middle }
-      TemplateEditor.Text := 'begin' + sLineBreak + TextBefore;
-      TemplateEditor.TextPosition := GetPosition(6, 0);
-      Shell.CodeTemplateIn(TemplateEditor);
-      var BlockCaret := TemplateEditor.TextPosition;
-      Check('code template: caret inside', (TemplateEditor.Lines[0] = 'begin') and (TemplateEditor.Lines[2] = 'end;') and
-        (BlockCaret.Line = 1) and (BlockCaret.Char = 3), Format('%d,%d', [BlockCaret.Line, BlockCaret.Char]));
-      { template variables: the routine's name in "log", the caret after it; the unit, the class, the selection, $$,
-        an unknown one left }
-      TemplateEditor.Text := 'unit Tpl;' + sLineBreak + 'implementation' + sLineBreak + 'procedure TFoo.Bar;' + sLineBreak +
-        'begin' + sLineBreak + '  log' + sLineBreak + 'end;' + sLineBreak + 'end.';
-      TemplateEditor.TextPosition := GetPosition(6, 4);
-      Shell.CodeTemplateIn(TemplateEditor);
-      var LogLine := TemplateEditor.Lines[4];
-      var LogCaret := TemplateEditor.TextPosition;
-      var TemplateExpanded := Shell.ExpandTemplateVariables(TemplateEditor, '$UNIT$/$CLASS$/$SELECTION$/$$/$NOPE$/#$0D', 'S');
-      Check('code template variables', (LogLine = '  TLog.Instance.Log(''TFoo.Bar: '');') and (LogCaret.Line = 4) and
-        (LogCaret.Char = Length('  TLog.Instance.Log(''TFoo.Bar: ') + 1) and (TemplateExpanded = 'Tpl/TFoo/S/$/$NOPE$/#$0D'),
-        Format('%s / %d,%d / %s', [LogLine, LogCaret.Line, LogCaret.Char, TemplateExpanded]));
-      TemplateEditor.Text := TextBefore;
-    end;
-    { IDE Insight: commands with their keys, the project's files, the components }
-    var Insight := Shell.InsightEntries;
-    var HasSave := False;
-    var HasUnit := False;
-    var HasEdit := False;
-    var HasSetting := False;
-    for var Entry in Insight do
-    begin
-      HasSave := HasSave or ((Entry.Kind = ikCommand) and (Entry.Value = 'file.save') and Entry.Text.Contains('(Ctrl+S)'));
-      HasUnit := HasUnit or ((Entry.Kind = ikFile) and SameText(ExtractFileName(Entry.Value), 'Hello.pas'));
-      HasEdit := HasEdit or ((Entry.Kind = ikComponent) and (Entry.Value = 'TEdit'));
-      HasSetting := HasSetting or ((Entry.Kind = ikSetting) and Entry.Text.StartsWith(PlainCaption(SRes(@SOptionsSnapLines))));
-    end;
-    Check('ide insight', HasSave and HasUnit and HasEdit and HasSetting and (FindCommand('ide.insight').Shortcut = 'Ctrl+.') and
-      (KeyShortcutText($BE, False, True, False) = 'Ctrl+.') and (KeyShortcutText($26, True, True, False) = 'Shift+Ctrl+Up') and
-      (KeyShortcutText($20, True, True, False) = 'Shift+Ctrl+Space') and (KeyShortcutText($09, False, True, False) = 'Ctrl+Tab'),
-      Format('%d entries', [Length(Insight)]));
+    TestNavigationBar;
+    TestClassCompletion;
+    TestInterfaces;
+    TestSymbolHistory;
+    TestRenameAndExtract;
+    TestHierarchyAndMarks;
+    TestSmallRefactorings;
+    TestMemberRefactorings;
+    TestInspections;
+    TestQuickSyntax;
+    TestCodeTemplates;
+    TestIdeInsight;
     TestFormText;
     NewDesign := NewFormDesign;
     { a file dropped from Explorer opens in the editor: WM_DROPFILES as the shell sends it (an HDROP the window
