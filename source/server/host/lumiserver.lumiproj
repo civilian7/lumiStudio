@@ -1,0 +1,8 @@
+{
+	"main": "lumiserver.fpr",
+	"title": "lumiserver",
+	"appType": "console",
+	"runtimePackages": true,
+	"paths": [".", "../../../tools/common"],
+	"outputDir": "../../../bin"
+}
