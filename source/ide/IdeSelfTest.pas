@@ -1568,12 +1568,441 @@ begin
     FirstMessage + ' / ' + SecondMessage + ' / ' + PastLast + ' / ' + BackMessage + ' / caret ' + IntToStr(MessageCaret));
 end;
 
+{ Hello.pas as it builds: what the debugger stops in }
+function HelloText: string;
+begin
+  Result := 'program Hello;' + sLineBreak + sLineBreak + 'uses' + sLineBreak + '  SysUtils, Classes;' + sLineBreak +
+    sLineBreak + 'type' + sLineBreak +
+    '  TPair = record Left, Right: Integer; end;' + sLineBreak + sLineBreak + 'const' + sLineBreak +
+    '  Greeting = ''안녕하세요'';' + sLineBreak + sLineBreak + 'var' + sLineBreak +
+    '  Pair: TPair = (Left: 1; Right: 2);' + sLineBreak + '  Lines: TStringList;' + sLineBreak + sLineBreak +
+    'begin' + sLineBreak + '  Pair.Left := Pair.Left + 1;' + sLineBreak + '  Lines := TStringList.Create;' +
+    sLineBreak + '  Lines.Add(''alpha'');' + sLineBreak + '  Lines.Add(''it''''s'');' + sLineBreak +
+    '  try raise EAbort.Create(''ignored''); except ExitCode := 0; end;' + sLineBreak +
+    '  WriteLn(Greeting);' + sLineBreak + '  Lines.Free;' + sLineBreak + 'end.' + sLineBreak;
+end;
+
+{ the program in its editor (opened when no check before did) }
+function HelloEditor: TCodeEditor;
+begin
+  var FileName := TPath.Combine(Shell.FFolder, 'Hello.pas');
+  Result := Shell.EditorForFile(FileName);
+  if Result = nil then
+    Result := Shell.OpenFile(FileName);
+end;
+
+{ the debugger: what it stops at, the program's log, administrator rights }
+procedure TestDebuggerRules;
+begin
+  { the debugger's language exceptions: another's always stops, an ignored class does not (any case), none when
+    not notified; the options kept }
+  var ExceptionOptions := TIdeOptions.Defaults;
+  ExceptionOptions.IgnoredExceptions := 'EAbort;EMine';
+  var StopsRight := ExceptionStops(ExceptionOptions, '') and ExceptionStops(ExceptionOptions, 'Exception') and
+    not ExceptionStops(ExceptionOptions, 'eabort') and not ExceptionStops(ExceptionOptions, 'EMine');
+  ExceptionOptions.NotifyExceptions := False;
+  StopsRight := StopsRight and not ExceptionStops(ExceptionOptions, 'Exception') and ExceptionStops(ExceptionOptions, '');
+  var ExceptionsBack := TIdeOptions.FromJson(ExceptionOptions.ToJson);
+  Check('debugger: language exceptions to stop at', StopsRight and not ExceptionsBack.NotifyExceptions and
+    (ExceptionsBack.IgnoredExceptions = 'EAbort;EMine') and TIdeOptions.FromJson('{}').NotifyExceptions and
+    (TIdeOptions.FromJson('{}').IgnoredExceptions = 'EAbort'), ExceptionOptions.ToJson);
+  { a project's exception rules (.lumi debug.json): a class, a message pattern, both; not added twice }
+  var RulesFolder := TPath.Combine(ExtractFilePath(ExpandFileName(ParamStr(1))), 'lumi-rules-' + IntToStr(GetCurrentProcessId));
+  var ClassRule, MessageRule: TExceptionRule;
+  ClassRule.ClassName := 'EConvertError';
+  ClassRule.Message := '';
+  MessageRule.ClassName := 'EOSError';
+  MessageRule.Message := 'time(d)? ?out';
+  AddExceptionRule(RulesFolder, ClassRule);
+  AddExceptionRule(RulesFolder, MessageRule);
+  AddExceptionRule(RulesFolder, ClassRule);
+  var RuleOptions := TIdeOptions.Defaults;
+  var RulesRight := not ExceptionStops(RuleOptions, 'EConvertError', 'anything', RulesFolder) and
+    not ExceptionStops(RuleOptions, 'EOSError', 'the call timed out', RulesFolder) and
+    ExceptionStops(RuleOptions, 'EOSError', 'access denied', RulesFolder) and
+    ExceptionStops(RuleOptions, 'EConvertError', 'anything', '');
+  var RuleCount := Length(ProjectExceptionRules(RulesFolder));
+  TDirectory.Delete(RulesFolder, True);
+  Check('debugger: the project''s exception rules', RulesRight and (RuleCount = 2), $'{RulesRight} {RuleCount}');
+  { the program's log: an entry sent with TLogRelay (here, as a program run from the IDE would: SC_LOG_RELAY) comes
+    into the Program Log and debug.log }
+  var RelayEnvironment := Shell.ProgramLog.RelayEnvironment;
+  var RelaySeen := False;
+  if Length(RelayEnvironment) = 1 then
+  begin
+    SetEnvironmentVariable('SC_LOG_RELAY', PChar(Copy(RelayEnvironment[0], Pos('=', RelayEnvironment[0]) + 1, MaxInt)));
+    TLogRelay.Install('selftest');
+    try
+      TLog.Instance.Log('relayed to the IDE', llWarning, 'selftest');
+      for var Wait := 1 to 100 do
+      begin
+        Sleep(50);
+        Shell.ProgramLog.TakePending;
+        for var Entry in Shell.ProgramLog.Entries do
+          RelaySeen := RelaySeen or (Entry.Tag = 'selftest');
+        if RelaySeen then
+          Break;
+      end;
+    finally
+      TLogRelay.Uninstall;
+      SetEnvironmentVariable('SC_LOG_RELAY', nil);
+    end;
+  end;
+  var LogAnswer := ExecuteCommand('debug.log', '{"tag":"selftest","level":3}');
+  Check('debugger: the program''s log (TLogRelay to the IDE''s pipe)', RelaySeen and
+    LogAnswer.Contains('"text":"relayed to the IDE"') and (Shell.ProgramLog.Viewer.EntryCount > 0),
+    string.Join(' ', RelayEnvironment) + ' / ' + LogAnswer);
+  { administrator rights: the elevated debugger's way (lumidbg --elevated: its pipes, folder and environment in a
+    file) without UAC (LUMI_ELEVATE_VERB=open) - a program run to its end; a file the user may not write is found,
+    and when the user says no nothing is written }
+  SetEnvironmentVariable('LUMI_ELEVATE_VERB', 'open');
+  var ElevatedEvents := '';
+  var ElevatedLink := TElevatedLink.Create(ExtractFilePath(GetEnvironmentVariable('LUMI')) + 'lumidbg.exe',
+    ['run', GetEnvironmentVariable('ComSpec'), '/c', 'exit'], ['LUMI_SELFTEST_ELEVATED=1'], GetCurrentDir);
+  try
+    try
+      ElevatedLink.Start;
+      var ElevatedLine: string;
+      var ElevatedReady := False;
+      while ElevatedLink.ReadLine(ElevatedLine) do
+      begin
+        ElevatedEvents := ElevatedEvents + ElevatedLine + ' ';
+        if not ElevatedReady and ElevatedLine.Contains('"event":"ready"') then
+        begin
+          ElevatedReady := True;
+          ElevatedLink.Write('{"cmd":"continue"}' + #10);
+        end;
+        if ElevatedLine.Contains('"event":"exited"') then
+          Break;
+      end;
+    except
+      on E: Exception do
+        ElevatedEvents := ElevatedEvents + E.Message;
+    end;
+  finally
+    ElevatedLink.Free;
+    SetEnvironmentVariable('LUMI_ELEVATE_VERB', nil);
+  end;
+  var ElevatedReadySeen := ElevatedEvents.Contains('"event":"ready"');
+  var ElevatedEnded := ElevatedEvents.Contains('"event":"exited"');
+  Check('administrator rights: the elevated debugger on its pipes (its commands and events)', ElevatedReadySeen and
+    ElevatedEnded, $'{ElevatedReadySeen} {ElevatedEnded} ' +
+    Copy(ElevatedEvents, Max(1, Length(ElevatedEvents) - 400), 401));
+  var ProtectedFile := TPath.Combine(GetEnvironmentVariable('SystemRoot'), 'lumi-selftest.pas');
+  var ProtectedFound := IdeIsElevated or NeedsElevationToWrite(ProtectedFile);
+  var WritableFound := NeedsElevationToWrite(TPath.Combine(TPath.GetTempPath, 'lumi-selftest-elevation.pas'));
+  var DeclinedQuietly := IdeIsElevated;
+  var ElevationEditor := HelloEditor;
+  if not IdeIsElevated and Assigned(ElevationEditor) then
+  begin
+    ElevationAnswer := 2;
+    try
+      Shell.SaveEditorFile(ElevationEditor, ProtectedFile);
+    except
+      on EAbort do
+        DeclinedQuietly := ElevationAsked.Contains(ProtectedFile) and not FileExists(ProtectedFile);
+    end;
+    ElevationAnswer := 0;
+  end;
+  Check('administrator rights: a save where the user may not write, the user saying no', ProtectedFound and
+    not WritableFound and DeclinedQuietly, $'{ProtectedFound} {WritableFound} {DeclinedQuietly} [{ElevationAsked}]');
+end;
+
+{ the debugger: a program run to a breakpoint, looked at there, run on to its end }
+procedure TestDebugSession;
+begin
+  { F9 under the debugger: a breakpoint on Hello.pas's WriteLn line - it stops there, then runs on to its end }
+  var ProgramEditor := HelloEditor;
+  if Assigned(ProgramEditor) then
+  begin
+    var WriteLine := -1;
+    for var Index := 0 to ProgramEditor.Lines.Count - 1 do
+      if (WriteLine < 0) and ProgramEditor.Lines[Index].Contains('WriteLn(') then
+        WriteLine := Index;
+    var PageBeforeDebug := Shell.Tabs.ActivePage;
+    Shell.Tabs.ActivePage := ProgramEditor.Parent as TPageTabSheet;
+    ProgramEditor.TextPosition := GetPosition(1, WriteLine);
+    Shell.Debugging.ToggleBreakpoint;
+    ExecuteCommand('run.run');
+    var DebugUntil := GetTickCount64 + 30000;
+    while not Shell.Debugging.DebugPaused and Shell.Debugging.DebugRunning and (GetTickCount64 < DebugUntil) do
+    begin
+      Application.ProcessMessages;
+      Sleep(20);
+    end;
+    var StoppedAt := Shell.Debugging.ExecutionLine;
+    var StackShown := False;
+    var StackUntil := GetTickCount64 + 5000;
+    while (Shell.Debugging.CallStack.Items.Count = 0) and (GetTickCount64 < StackUntil) do
+    begin
+      Application.ProcessMessages;
+      Sleep(20);
+    end;
+    { Delphi's call stack: the routine's whole name, then its file and line }
+    var FirstFrame := if Shell.Debugging.CallStack.Items.Count > 0 then Shell.Debugging.CallStack.Items[0].Caption else '';
+    { Threads: the stopped one marked current (Delphi) }
+    var CurrentMarked := False;
+    for var ThreadIndex := 0 to Shell.Debugging.ThreadList.Items.Count - 1 do
+      CurrentMarked := CurrentMarked or Shell.Debugging.ThreadList.Items[ThreadIndex].Caption.EndsWith('*');
+    Check('debugger: the current thread marked', CurrentMarked, IntToStr(Shell.Debugging.ThreadList.Items.Count));
+    { a line's id back from it, with a name and the mark }
+    Shell.Debugging.ThreadNames.Values['77'] := 'worker';
+    var NamedLine := Shell.Debugging.ThreadLine('77', True);
+    Shell.Debugging.ThreadNames.Values['77'] := '';
+    Check('debugger: a thread''s name in its line', (NamedLine = '77  worker  *') and (Shell.Debugging.ThreadLineId(NamedLine) = '77'), NamedLine);
+    StackShown := not FirstFrame.StartsWith('$') and (Pos('.', FirstFrame) > 1) and (Pos('  ', FirstFrame) > 0) and
+      FirstFrame.EndsWith(')');
+    { the CPU window: registers (RIP among them), the code bytes, the stack }
+    var CpuUntil := GetTickCount64 + 5000;
+    while (Shell.Debugging.CpuList.Items.Count = 0) and (GetTickCount64 < CpuUntil) do
+    begin
+      Application.ProcessMessages;
+      Sleep(20);
+    end;
+    var CpuText := '';
+    for var CpuIndex := 0 to Shell.Debugging.CpuList.Items.Count - 1 do
+      CpuText := CpuText + Shell.Debugging.CpuList.Items[CpuIndex].Caption + '|';
+    Check('debugger: CPU window', CpuText.Contains('RIP') and CpuText.Contains('RSP') and (Shell.Debugging.CpuList.Items.Count > 10),
+      Copy(CpuText, 1, 200));
+    var Answer := Shell.Debugging.DebugEvaluate('Greeting');
+    Check('debugger evaluates', Answer <> '', 'no answer');
+    { Watches as a tree: a record's watch opens to its fields }
+    Shell.Debugging.AddWatch('Pair');
+    var PairNode := Shell.Debugging.Watches.RootNodes[Shell.Debugging.Watches.RootNodes.Count - 1];
+    var WatchUntil := GetTickCount64 + 5000;
+    while not PairNode.Text.Contains('=') and (GetTickCount64 < WatchUntil) do
+    begin
+      Shell.Debugging.DebugTick(nil);
+      Application.ProcessMessages;
+      Sleep(20);
+    end;
+    PairNode.Expanded := True;
+    Shell.Debugging.DebugNodeExpand(PairNode);
+    var PairFields := '';
+    for var FieldIndex := 0 to PairNode.Children.Count - 1 do
+      PairFields := PairFields + PairNode.Children[FieldIndex].Text + '|';
+    Check('debugger: watches as a tree', PairFields = 'Left = 2|Right = 2|', PairNode.Text + ' / ' + PairFields);
+    { the TStrings Visualizer on the paused program: the watch shows the list, the visualizer gets its strings }
+    Shell.Debugging.AddWatch('Lines');
+    var LinesNode := Shell.Debugging.Watches.RootNodes[Shell.Debugging.Watches.RootNodes.Count - 1];
+    var LinesUntil := GetTickCount64 + 5000;
+    while not LinesNode.Text.Contains('=') and (GetTickCount64 < LinesUntil) do
+    begin
+      Shell.Debugging.DebugTick(nil);
+      Application.ProcessMessages;
+      Sleep(20);
+    end;
+    var LiveStrings: TArray<string>;
+    var LiveAnswered := Shell.Debugging.DebugStrings('Lines', LiveStrings);
+    Check('debugger: an ignored exception (EAbort) runs on to the breakpoint', Shell.Debugging.LastExceptionClass = 'EAbort',
+      Shell.Debugging.LastExceptionClass + ' ' + Shell.Debugging.LastExceptionMessage);
+    Check('debugger: the TStrings visualizer on a running program', IsStringListValue(LinesNode.Text) and LiveAnswered and
+      (string.Join('|', LiveStrings) = 'alpha|it''s'), LinesNode.Text + ' / ' + string.Join('|', LiveStrings));
+    { a heap snapshot while it stands at the breakpoint: the debugger runs the snapshot's thread alone, the
+      program stopped again after (its locals still read) }
+    var HeapBefore := Length(Shell.HeapSnapshots.Snapshots);
+    var HeapTaken := Shell.HeapSnapshots.Take;
+    var HeapStill := Shell.Debugging.DebugPaused and (Shell.Debugging.DebugEvaluate('Lines') <> '');
+    Check('debugger: a heap snapshot while stopped', HeapTaken and (Length(Shell.HeapSnapshots.Snapshots) = HeapBefore + 1) and
+      (Shell.HeapSnapshots.Snapshots[High(Shell.HeapSnapshots.Snapshots)].Count > 0) and HeapStill,
+      Format('%s %d %s', [BoolToStr(HeapTaken, True), Length(Shell.HeapSnapshots.Snapshots), BoolToStr(HeapStill, True)]));
+    Shell.HeapSnapshots.Clear;
+    { the Debug Inspector (Run > Inspect): the expression with its value at the root, its members under it }
+    var InspectTree := TTreeView.Create(nil);
+    try
+      Shell.Debugging.FillInspector(InspectTree, 'Lines');
+      var InspectRoot := if InspectTree.RootNodes.Count > 0 then TTreeNode(InspectTree.RootNodes[0]) else nil;
+      Check('debugger: the debug inspector', Assigned(InspectRoot) and InspectRoot.Text.StartsWith('Lines = ') and
+        (InspectRoot.Children.Count > 0) and (InspectRoot.Children[0].Hint <> ''),
+        if Assigned(InspectRoot) then InspectRoot.Text + Format(' %d', [InspectRoot.Children.Count]) else 'none');
+    finally
+      InspectTree.Free;
+    end;
+    Shell.Debugging.WatchExpressions.Delete(Shell.Debugging.WatchExpressions.Count - 1);
+    Shell.Debugging.WatchExpressions.Delete(Shell.Debugging.WatchExpressions.Count - 1);
+    Shell.Debugging.RefreshWatches;
+    ExecuteCommand('run.run');
+    while Shell.Debugging.DebugRunning and (GetTickCount64 < DebugUntil + 10000) do
+    begin
+      Application.ProcessMessages;
+      Sleep(20);
+    end;
+    Shell.Debugging.DebugTick(nil);
+    Check('debugger events', Shell.Debugging.LastDebugError = '', Shell.Debugging.LastDebugError);
+    var LoggedStop := False;
+    for var Index := 0 to Shell.Debugging.EventLog.Items.Count - 1 do
+      if Pos('stopped breakpoint', Shell.Debugging.EventLog.Items[Index].Caption) > 0 then
+        LoggedStop := True;
+    Check('debugger event log', LoggedStop and (Shell.Debugging.EventLog.Items.Count >= 3), IntToStr(Shell.Debugging.EventLog.Items.Count));
+    Check('debugger modules', Shell.Debugging.ModuleList.Items.Count >= 3, IntToStr(Shell.Debugging.ModuleList.Items.Count));
+    Check('debugger in the IDE', (WriteLine >= 0) and (StoppedAt = WriteLine + 1) and StackShown and not Shell.Debugging.DebugRunning,
+      Format('line %d, stopped %d, stack %s (%s), running %s', [WriteLine + 1, StoppedAt, BoolToStr(StackShown, True), FirstFrame, BoolToStr(Shell.Debugging.DebugRunning, True)]));
+    Shell.Debugging.ToggleBreakpoint;
+    Shell.Tabs.ActivePage := PageBeforeDebug;
+    Shell.EditorTabChanged(Shell.Tabs, 0);
+  end;
+end;
+
+procedure TestDebuggerOptions;
+begin
+  { Options > Event Log: a kind left out not logged, the length kept; Symbol Tables: lumidbg's environment }
+  var KeptDebugOptions := Shell.Options;
+  var KeptEvents := Shell.Debugging.EventLog.Items.Count;
+  Shell.Options.HiddenEvents := 'thread';
+  Shell.Debugging.DebugEvent('{"event":"thread","text":"left out"}');
+  var ThreadLeftOut := Shell.Debugging.EventLog.Items.Count = KeptEvents;
+  Shell.Options.EventLength := 2;
+  for var EventIndex := 1 to 4 do
+    Shell.Debugging.DebugEvent('{"event":"output","text":"line ' + IntToStr(EventIndex) + '"}');
+  var LengthKept := (Shell.Debugging.EventLog.Items.Count = 2) and Shell.Debugging.EventLog.Items[1].Caption.EndsWith('line 4');
+  Shell.Options.LoadAllSymbols := False;
+  Shell.Options.SymbolPath := 'C:\Symbols';
+  Shell.Debugging.ApplyDebuggerEnvironment;
+  var SymbolsSet := (GetEnvironmentVariable('LUMIDBG_MODULE_SYMBOLS') = '0') and (GetEnvironmentVariable('LUMIDBG_SYMBOLS') = 'C:\Symbols');
+  Shell.Options := KeptDebugOptions;
+  Shell.Debugging.ApplyDebuggerEnvironment;
+  Shell.Debugging.EventLog.Items.Clear;
+  Check('debugger options: event log, symbols', ThreadLeftOut and LengthKept and SymbolsSet,
+    Format('thread %s length %s symbols %s', [BoolToStr(ThreadLeftOut, True), BoolToStr(LengthKept, True), BoolToStr(SymbolsSet, True)]));
+  { the Event Log's comment, then Clear All Messages }
+  var EventsBefore := Shell.Debugging.EventLog.Items.Count;
+  Shell.MessageArea.AddEventComment('marked');
+  var EventCommented := (Shell.Debugging.EventLog.Items.Count = EventsBefore + 1) and
+    Shell.Debugging.EventLog.Items[Shell.Debugging.EventLog.Items.Count - 1].Caption.EndsWith('// marked');
+  Shell.Debugging.EventLog.Items.Delete(Shell.Debugging.EventLog.Items.Count - 1);
+  Check('event log: add comment', EventCommented, IntToStr(Shell.Debugging.EventLog.Items.Count));
+end;
+
+procedure TestBreakpoints;
+begin
+  { the breakpoints menu's Delete: off the list }
+  var BreakpointsBefore := Shell.Debugging.DebugBreakpoints.Count;
+  Shell.Debugging.DebugBreakpoints.Add('menu-test.pas|3');
+  Shell.Debugging.RefreshBreakpointList;
+  var ListedWithIt := Shell.Debugging.BreakpointList.Items.Count;
+  Shell.Debugging.SetBreakpointEnabled('menu-test.pas|3', False);
+  var SwitchedOff := not Shell.Debugging.BreakpointEnabled('menu-test.pas|3') and not Shell.Debugging.BreakpointList.Items[ListedWithIt - 1].Checked;
+  Shell.Debugging.SetBreakpointEnabled('menu-test.pas|3', True);
+  Check('breakpoints menu: switched off and on', SwitchedOff and Shell.Debugging.BreakpointEnabled('menu-test.pas|3') and
+    Shell.Debugging.BreakpointList.Items[ListedWithIt - 1].Checked, BoolToStr(SwitchedOff, True));
+  { its properties (Delphi's): sent to the debugger, a group switched off, kept with the project and read back }
+  Shell.Debugging.BreakpointConditions.Values['menu-test.pas|3'] := 'Count > 1';
+  Shell.Debugging.BreakpointExtras.Values['menu-test.pas|3'] := '{"passCount":3,"group":"g1","break":false,"log":"here","eval":"Count"}';
+  var SentCommand := Shell.Debugging.BreakpointCommand('menu-test.pas|3');
+  Check('breakpoint properties: sent', SentCommand.Contains('"passCount":3') and SentCommand.Contains('"break":false') and
+    SentCommand.Contains('"log":"here"') and SentCommand.Contains('"eval":"Count"') and SentCommand.Contains('"condition":"Count > 1"'), SentCommand);
+  { Delphi's address breakpoint: its key next to the lines', the debugger's commands for it, its row in the list }
+  var AddressKey := Shell.Debugging.AddressKey('$1000016A0');
+  Shell.Debugging.DebugBreakpoints.Add(AddressKey);
+  Shell.Debugging.BreakpointConditions.Values[AddressKey] := 'Count > 1';
+  Shell.Debugging.RefreshBreakpointList;
+  var AddressRow := Shell.Debugging.BreakpointList.Items[Shell.Debugging.DebugBreakpoints.IndexOf(AddressKey)].Caption;
+  var AddressSent := Shell.Debugging.BreakpointCommand(AddressKey);
+  var AddressCleared := Shell.Debugging.ClearCommand(AddressKey);
+  Shell.Debugging.DeleteBreakpoints([AddressKey]);
+  Check('address breakpoint', (AddressKey = '@$00000001000016A0|0') and (Shell.Debugging.AddressKey('nowhere') = '') and
+    AddressSent.StartsWith('{"cmd":"breakAddress","address":"$00000001000016A0"') and AddressSent.Contains('"condition":"Count > 1"') and
+    (AddressCleared = '{"cmd":"clearAddress","address":"$00000001000016A0"}') and AddressRow.Contains('$00000001000016A0') and
+    (Shell.Debugging.DebugBreakpoints.IndexOf(AddressKey) < 0), AddressSent + ' / ' + AddressCleared + ' / ' + AddressRow);
+  Shell.Debugging.SetBreakpointGroupEnabled('G1', False);
+  var GroupOff := not Shell.Debugging.BreakpointEnabled('menu-test.pas|3');
+  Shell.Debugging.SetBreakpointGroupEnabled('g1', True);
+  Check('breakpoint properties: a group off and on', GroupOff and Shell.Debugging.BreakpointEnabled('menu-test.pas|3'), BoolToStr(GroupOff, True));
+  Shell.Debugging.SetModuleBreakpoint('C:\Windows\System32\imm32.dll', True);
+  var Desktop := Shell.Desktops.DesktopJson;
+  Shell.Desktops.ApplyDesktopJson(Desktop);
+  Check('module load breakpoint: kept and read back', (Shell.Debugging.ModuleBreakpoints.Count = 1) and
+    (Shell.Debugging.ModuleBreakpoints[0] = 'imm32.dll') and Desktop.Contains('"moduleBreakpoints"'), Shell.Debugging.ModuleBreakpoints.CommaText);
+  Shell.Debugging.SetModuleBreakpoint('IMM32.DLL', False);
+  Check('module load breakpoint: off', Shell.Debugging.ModuleBreakpoints.Count = 0, Shell.Debugging.ModuleBreakpoints.CommaText);
+  Shell.Debugging.SetModuleBreakpoint('imm32.dll', True);
+  Check('breakpoint properties: kept and read back', (Shell.Desktops.DesktopJson = Desktop) and
+    (Shell.Debugging.DebugBreakpoints.IndexOf('menu-test.pas|3') >= 0) and (Shell.Debugging.BreakpointCommand('menu-test.pas|3') = SentCommand), Desktop);
+  Shell.Debugging.SetModuleBreakpoint('imm32.dll', False);
+  Shell.Debugging.DeleteBreakpoints(['menu-test.pas|3']);
+  Check('breakpoints menu: delete', (ListedWithIt = BreakpointsBefore + 1) and
+    (Shell.Debugging.DebugBreakpoints.Count = BreakpointsBefore) and (Shell.Debugging.BreakpointList.Items.Count = BreakpointsBefore),
+    Format('%d, listed %d, then %d', [BreakpointsBefore, ListedWithIt, Shell.Debugging.BreakpointList.Items.Count]));
+end;
+
+procedure TestWatches;
+begin
+  { Debug spawned processes: the option reaches the debugger's environment }
+  var ChildrenWas := Shell.Options.DebugChildren;
+  Shell.Options.DebugChildren := True;
+  Shell.Debugging.ApplyDebuggerEnvironment;
+  var ChildrenOn := GetEnvironmentVariable('LUMIDBG_CHILDREN') = '1';
+  Shell.Options.DebugChildren := ChildrenWas;
+  Shell.Debugging.ApplyDebuggerEnvironment;
+  Check('debugger: spawned processes option', ChildrenOn and (GetEnvironmentVariable('LUMIDBG_CHILDREN') = (if ChildrenWas then '1' else '0')),
+    GetEnvironmentVariable('LUMIDBG_CHILDREN'));
+  { a watch switched off: shown <disabled>, kept with the project; a line's name and value }
+  var WatchesBefore := Shell.Debugging.WatchExpressions.Count;
+  Shell.Debugging.WatchExpressions.Add('MenuTestWatch');
+  Shell.Debugging.SetWatchEnabled('MenuTestWatch', False);
+  var OffText := Shell.Debugging.Watches.RootNodes[WatchesBefore].Text;
+  var WatchDesktop := Shell.Desktops.DesktopJson;
+  Shell.Desktops.ApplyDesktopJson(WatchDesktop);
+  var KeptOff := Shell.Debugging.DisabledWatches.IndexOf('MenuTestWatch') >= 0;
+  Shell.Debugging.SetWatchEnabled('MenuTestWatch', True);
+  Check('watches: switched off, kept, on again', OffText.EndsWith(SRes(@SWatchDisabled)) and KeptOff and
+    (Shell.Debugging.DisabledWatches.Count = 0), OffText);
+  { a group: its own tab, the first tab no longer shows it; kept with the project }
+  Shell.Debugging.MoveWatchToGroup('MenuTestWatch', 'g2');
+  var GroupTabs := Shell.Debugging.WatchTabs.Items.Count;
+  var FirstRows := Shell.Debugging.Watches.RootNodes.Count;
+  var GroupDesktop := Shell.Desktops.DesktopJson;
+  Shell.Desktops.ApplyDesktopJson(GroupDesktop);
+  Shell.Debugging.WatchTabs.TabIndex := 1;
+  Shell.Debugging.RefreshWatches;
+  var GroupRows := Shell.Debugging.Watches.RootNodes.Count;
+  var GroupRowIs := (GroupRows = 1) and (Shell.Debugging.WatchIndexOf(Shell.Debugging.Watches.RootNodes[0]) = Shell.Debugging.WatchExpressions.IndexOf('MenuTestWatch'));
+  Shell.Debugging.WatchTabs.TabIndex := 0;
+  Shell.Debugging.MoveWatchToGroup('MenuTestWatch', '');
+  Check('watches: a group''s tab', (GroupTabs = 2) and (FirstRows = WatchesBefore) and GroupRowIs and
+    (Shell.Debugging.WatchTabs.Items.Count = 1) and (Shell.Debugging.Watches.RootNodes.Count = WatchesBefore + 1),
+    Format('tabs %d, first %d of %d, group %d', [GroupTabs, FirstRows, WatchesBefore, GroupRows]));
+  Shell.Debugging.WatchExpressions.Delete(Shell.Debugging.WatchExpressions.IndexOf('MenuTestWatch'));
+  Shell.Debugging.RefreshWatches;
+  Check('watches: a line''s name and value', (WatchLineName('Box.Title = ''a = b''') = 'Box.Title') and
+    (WatchLineValue('Box.Title = ''a = b''') = '''a = b''') and (WatchLineValue('Nothing') = ''), WatchLineValue('Box.Title = ''a = b'''));
+end;
+
+procedure TestDebuggerVisualizers;
+begin
+  { the TStrings Visualizer: lumidbg's members of a string list - its strings (quotes doubled inside), not its
+    fields; which values it is offered for }
+  var VisualStrings := VisualizedStrings('{"items":[{"name":"[0]","type":"string","value":"''alpha''"},' +
+    '{"name":"[1]","type":"string","value":"''it''''s''"},{"name":"FCOUNT","type":"LongInt","value":"2"}]}');
+  Check('debugger: the TStrings visualizer', (Length(VisualStrings) = 2) and (VisualStrings[0] = 'alpha') and
+    (VisualStrings[1] = 'it''s') and IsStringListValue('Lines = TStringList(Count: 2; ''a'', ''b'')') and
+    not IsStringListValue('Count = 2'), string.Join('|', VisualStrings));
+  { the debugger's visualizers: a date, a colour by its name, a system colour, another as $ }
+  Check('debugger visualizers', VisualizedValue('TDateTime', '45351.5').Contains(DateToStr(45351.5)) and
+    VisualizedValue('TDateTime', '45351.5').EndsWith('(45351.5)') and (VisualizedValue('TColor', '255') = 'clRed') and
+    (VisualizedValue('TColor', '-16777201') = 'clBtnFace') and (VisualizedValue('TColor', '8421631') = '$008080FF') and
+    (VisualizedValue('Integer', '7') = '7'), VisualizedValue('TDateTime', '45351.5') + ' ' + VisualizedValue('TColor', '8421631'));
+end;
+
+{ the debugger alone (LUMI_SELFTEST_ONLY=debugger); the whole run has each part in its place }
+procedure TestDebugger;
+begin
+  TestDebuggerRules;
+  TestDebugSession;
+  TestDebuggerOptions;
+  TestBreakpoints;
+  TestWatches;
+  TestDebuggerVisualizers;
+end;
+
 { the editor's checks by name (LUMI_SELFTEST_ONLY=xmlDocKeys,commentTips): a change's own checks, alone }
 function RunEditorTest(const AName: string; AEditor: TCodeEditor): Boolean;
 begin
   Result := True;
   if SameText(AName, 'editorCommands') then
     TestEditorCommands(AEditor)
+  else if SameText(AName, 'debugger') then
+    TestDebugger
   else if SameText(AName, 'ctrlClick') then
     TestCtrlClickLinks(AEditor)
   else if SameText(AName, 'commentTips') then
@@ -1670,6 +2099,7 @@ begin
       { the named checks alone, in Shapes.pas (a tip names the file) }
       var OnlyFile := TPath.Combine(Project, 'Shapes.pas');
       TFile.WriteAllText(OnlyFile, ShapesText, TEncoding.UTF8);
+      TFile.WriteAllText(MainFile, HelloText, TEncoding.UTF8);
       var OnlyEditor := Shell.OpenFile(OnlyFile);
       for var Name in Only.Split([',']) do
         if not RunPart(Trim(Name), OnlyEditor) then
@@ -1742,15 +2172,7 @@ begin
     Check('error list counts', (Shell.MessageArea.ErrorsTitle <> SRes(@SPanelErrors)) and (Pos(SRes(@SPanelErrors), Shell.MessageArea.ErrorsTitle) = 1), Shell.MessageArea.ErrorsTitle);
 
     { the fix, saved, and the build passes }
-    Editor.Text := 'program Hello;' + sLineBreak + sLineBreak + 'uses' + sLineBreak + '  SysUtils, Classes;' + sLineBreak +
-      sLineBreak + 'type' + sLineBreak +
-      '  TPair = record Left, Right: Integer; end;' + sLineBreak + sLineBreak + 'const' + sLineBreak +
-      '  Greeting = ''안녕하세요'';' + sLineBreak + sLineBreak + 'var' + sLineBreak +
-      '  Pair: TPair = (Left: 1; Right: 2);' + sLineBreak + '  Lines: TStringList;' + sLineBreak + sLineBreak +
-      'begin' + sLineBreak + '  Pair.Left := Pair.Left + 1;' + sLineBreak + '  Lines := TStringList.Create;' +
-      sLineBreak + '  Lines.Add(''alpha'');' + sLineBreak + '  Lines.Add(''it''''s'');' + sLineBreak +
-      '  try raise EAbort.Create(''ignored''); except ExitCode := 0; end;' + sLineBreak +
-      '  WriteLn(Greeting);' + sLineBreak + '  Lines.Free;' + sLineBreak + 'end.' + sLineBreak;
+    Editor.Text := HelloText;
     Shell.SaveActive;
     Shell.ProjectArea.BuildProject;
     Pump;
@@ -2387,118 +2809,7 @@ begin
       (ProjectIndent = 4) and (Length(Counts) = 3) and (Counts[0] = 1) and (Counts[1] = 1) and (Counts[2] = 0) and
       MessyAfter.Contains('    I := 1;'), Format('%s %s indent %d counts %d %d %d', [BoolToStr(CheckedOk, True),
       BoolToStr(JsonOk, True), ProjectIndent, Counts[0], Counts[1], Counts[2]]));
-    { the debugger's language exceptions: another's always stops, an ignored class does not (any case), none when
-      not notified; the options kept }
-    var ExceptionOptions := TIdeOptions.Defaults;
-    ExceptionOptions.IgnoredExceptions := 'EAbort;EMine';
-    var StopsRight := ExceptionStops(ExceptionOptions, '') and ExceptionStops(ExceptionOptions, 'Exception') and
-      not ExceptionStops(ExceptionOptions, 'eabort') and not ExceptionStops(ExceptionOptions, 'EMine');
-    ExceptionOptions.NotifyExceptions := False;
-    StopsRight := StopsRight and not ExceptionStops(ExceptionOptions, 'Exception') and ExceptionStops(ExceptionOptions, '');
-    var ExceptionsBack := TIdeOptions.FromJson(ExceptionOptions.ToJson);
-    Check('debugger: language exceptions to stop at', StopsRight and not ExceptionsBack.NotifyExceptions and
-      (ExceptionsBack.IgnoredExceptions = 'EAbort;EMine') and TIdeOptions.FromJson('{}').NotifyExceptions and
-      (TIdeOptions.FromJson('{}').IgnoredExceptions = 'EAbort'), ExceptionOptions.ToJson);
-    { a project's exception rules (.lumi debug.json): a class, a message pattern, both; not added twice }
-    var RulesFolder := TPath.Combine(RunDir, 'lumi-rules-' + IntToStr(GetCurrentProcessId));
-    var ClassRule, MessageRule: TExceptionRule;
-    ClassRule.ClassName := 'EConvertError';
-    ClassRule.Message := '';
-    MessageRule.ClassName := 'EOSError';
-    MessageRule.Message := 'time(d)? ?out';
-    AddExceptionRule(RulesFolder, ClassRule);
-    AddExceptionRule(RulesFolder, MessageRule);
-    AddExceptionRule(RulesFolder, ClassRule);
-    var RuleOptions := TIdeOptions.Defaults;
-    var RulesRight := not ExceptionStops(RuleOptions, 'EConvertError', 'anything', RulesFolder) and
-      not ExceptionStops(RuleOptions, 'EOSError', 'the call timed out', RulesFolder) and
-      ExceptionStops(RuleOptions, 'EOSError', 'access denied', RulesFolder) and
-      ExceptionStops(RuleOptions, 'EConvertError', 'anything', '');
-    var RuleCount := Length(ProjectExceptionRules(RulesFolder));
-    TDirectory.Delete(RulesFolder, True);
-    Check('debugger: the project''s exception rules', RulesRight and (RuleCount = 2), $'{RulesRight} {RuleCount}');
-    { the program's log: an entry sent with TLogRelay (here, as a program run from the IDE would: SC_LOG_RELAY) comes
-      into the Program Log and debug.log }
-    var RelayEnvironment := Shell.ProgramLog.RelayEnvironment;
-    var RelaySeen := False;
-    if Length(RelayEnvironment) = 1 then
-    begin
-      SetEnvironmentVariable('SC_LOG_RELAY', PChar(Copy(RelayEnvironment[0], Pos('=', RelayEnvironment[0]) + 1, MaxInt)));
-      TLogRelay.Install('selftest');
-      try
-        TLog.Instance.Log('relayed to the IDE', llWarning, 'selftest');
-        for var Wait := 1 to 100 do
-        begin
-          Sleep(50);
-          Shell.ProgramLog.TakePending;
-          for var Entry in Shell.ProgramLog.Entries do
-            RelaySeen := RelaySeen or (Entry.Tag = 'selftest');
-          if RelaySeen then
-            Break;
-        end;
-      finally
-        TLogRelay.Uninstall;
-        SetEnvironmentVariable('SC_LOG_RELAY', nil);
-      end;
-    end;
-    var LogAnswer := ExecuteCommand('debug.log', '{"tag":"selftest","level":3}');
-    Check('debugger: the program''s log (TLogRelay to the IDE''s pipe)', RelaySeen and
-      LogAnswer.Contains('"text":"relayed to the IDE"') and (Shell.ProgramLog.Viewer.EntryCount > 0),
-      string.Join(' ', RelayEnvironment) + ' / ' + LogAnswer);
-    { administrator rights: the elevated debugger's way (lumidbg --elevated: its pipes, folder and environment in a
-      file) without UAC (LUMI_ELEVATE_VERB=open) - a program run to its end; a file the user may not write is found,
-      and when the user says no nothing is written }
-    SetEnvironmentVariable('LUMI_ELEVATE_VERB', 'open');
-    var ElevatedEvents := '';
-    var ElevatedLink := TElevatedLink.Create(ExtractFilePath(GetEnvironmentVariable('LUMI')) + 'lumidbg.exe',
-      ['run', GetEnvironmentVariable('ComSpec'), '/c', 'exit'], ['LUMI_SELFTEST_ELEVATED=1'], GetCurrentDir);
-    try
-      try
-        ElevatedLink.Start;
-        var ElevatedLine: string;
-        var ElevatedReady := False;
-        while ElevatedLink.ReadLine(ElevatedLine) do
-        begin
-          ElevatedEvents := ElevatedEvents + ElevatedLine + ' ';
-          if not ElevatedReady and ElevatedLine.Contains('"event":"ready"') then
-          begin
-            ElevatedReady := True;
-            ElevatedLink.Write('{"cmd":"continue"}' + #10);
-          end;
-          if ElevatedLine.Contains('"event":"exited"') then
-            Break;
-        end;
-      except
-        on E: Exception do
-          ElevatedEvents := ElevatedEvents + E.Message;
-      end;
-    finally
-      ElevatedLink.Free;
-      SetEnvironmentVariable('LUMI_ELEVATE_VERB', nil);
-    end;
-    var ElevatedReadySeen := ElevatedEvents.Contains('"event":"ready"');
-    var ElevatedEnded := ElevatedEvents.Contains('"event":"exited"');
-    Check('administrator rights: the elevated debugger on its pipes (its commands and events)', ElevatedReadySeen and
-      ElevatedEnded, $'{ElevatedReadySeen} {ElevatedEnded} ' +
-      Copy(ElevatedEvents, Max(1, Length(ElevatedEvents) - 400), 401));
-    var ProtectedFile := TPath.Combine(GetEnvironmentVariable('SystemRoot'), 'lumi-selftest.pas');
-    var ProtectedFound := IdeIsElevated or NeedsElevationToWrite(ProtectedFile);
-    var WritableFound := NeedsElevationToWrite(TPath.Combine(TPath.GetTempPath, 'lumi-selftest-elevation.pas'));
-    var DeclinedQuietly := IdeIsElevated;
-    var ElevationEditor := Shell.EditorForFile(MainFile);
-    if not IdeIsElevated and Assigned(ElevationEditor) then
-    begin
-      ElevationAnswer := 2;
-      try
-        Shell.SaveEditorFile(ElevationEditor, ProtectedFile);
-      except
-        on EAbort do
-          DeclinedQuietly := ElevationAsked.Contains(ProtectedFile) and not FileExists(ProtectedFile);
-      end;
-      ElevationAnswer := 0;
-    end;
-    Check('administrator rights: a save where the user may not write, the user saying no', ProtectedFound and
-      not WritableFound and DeclinedQuietly, $'{ProtectedFound} {WritableFound} {DeclinedQuietly} [{ElevationAsked}]');
+    TestDebuggerRules;
     { Import Delphi Settings: the newest BDS key's values (a test's lines, Delphi 13's names) - the editor's font,
       size, Pascal tab width, the designer's, the theme, the user's own tools (not Delphi's @(IDE, ...)), the
       closed projects; over the options only the parts asked for }
@@ -4118,136 +4429,7 @@ begin
     Check('git: branches', MadeBranch and OnNew and Listed.Contains('menu-test') and SwitchedBack and
       Shell.Git.GitBranch.StartsWith(BranchBefore), Format('%s -> %s (%s) %s', [BranchBefore, Shell.Git.GitBranch, Listed,
       Shell.Git.GitError]));
-    { F9 under the debugger: a breakpoint on Hello.pas's WriteLn line - it stops there, then runs on to its end }
-    var HelloEditor := Shell.EditorForFile(MainFile);
-    if Assigned(HelloEditor) then
-    begin
-      var WriteLine := -1;
-      for var Index := 0 to HelloEditor.Lines.Count - 1 do
-        if (WriteLine < 0) and HelloEditor.Lines[Index].Contains('WriteLn(') then
-          WriteLine := Index;
-      var PageBeforeDebug := Shell.Tabs.ActivePage;
-      Shell.Tabs.ActivePage := HelloEditor.Parent as TPageTabSheet;
-      HelloEditor.TextPosition := GetPosition(1, WriteLine);
-      Shell.Debugging.ToggleBreakpoint;
-      ExecuteCommand('run.run');
-      var DebugUntil := GetTickCount64 + 30000;
-      while not Shell.Debugging.DebugPaused and Shell.Debugging.DebugRunning and (GetTickCount64 < DebugUntil) do
-      begin
-        Application.ProcessMessages;
-        Sleep(20);
-      end;
-      var StoppedAt := Shell.Debugging.ExecutionLine;
-      var StackShown := False;
-      var StackUntil := GetTickCount64 + 5000;
-      while (Shell.Debugging.CallStack.Items.Count = 0) and (GetTickCount64 < StackUntil) do
-      begin
-        Application.ProcessMessages;
-        Sleep(20);
-      end;
-      { Delphi's call stack: the routine's whole name, then its file and line }
-      var FirstFrame := if Shell.Debugging.CallStack.Items.Count > 0 then Shell.Debugging.CallStack.Items[0].Caption else '';
-      { Threads: the stopped one marked current (Delphi) }
-      var CurrentMarked := False;
-      for var ThreadIndex := 0 to Shell.Debugging.ThreadList.Items.Count - 1 do
-        CurrentMarked := CurrentMarked or Shell.Debugging.ThreadList.Items[ThreadIndex].Caption.EndsWith('*');
-      Check('debugger: the current thread marked', CurrentMarked, IntToStr(Shell.Debugging.ThreadList.Items.Count));
-      { a line's id back from it, with a name and the mark }
-      Shell.Debugging.ThreadNames.Values['77'] := 'worker';
-      var NamedLine := Shell.Debugging.ThreadLine('77', True);
-      Shell.Debugging.ThreadNames.Values['77'] := '';
-      Check('debugger: a thread''s name in its line', (NamedLine = '77  worker  *') and (Shell.Debugging.ThreadLineId(NamedLine) = '77'), NamedLine);
-      StackShown := not FirstFrame.StartsWith('$') and (Pos('.', FirstFrame) > 1) and (Pos('  ', FirstFrame) > 0) and
-        FirstFrame.EndsWith(')');
-      { the CPU window: registers (RIP among them), the code bytes, the stack }
-      var CpuUntil := GetTickCount64 + 5000;
-      while (Shell.Debugging.CpuList.Items.Count = 0) and (GetTickCount64 < CpuUntil) do
-      begin
-        Application.ProcessMessages;
-        Sleep(20);
-      end;
-      var CpuText := '';
-      for var CpuIndex := 0 to Shell.Debugging.CpuList.Items.Count - 1 do
-        CpuText := CpuText + Shell.Debugging.CpuList.Items[CpuIndex].Caption + '|';
-      Check('debugger: CPU window', CpuText.Contains('RIP') and CpuText.Contains('RSP') and (Shell.Debugging.CpuList.Items.Count > 10),
-        Copy(CpuText, 1, 200));
-      var Answer := Shell.Debugging.DebugEvaluate('Greeting');
-      Check('debugger evaluates', Answer <> '', 'no answer');
-      { Watches as a tree: a record's watch opens to its fields }
-      Shell.Debugging.AddWatch('Pair');
-      var PairNode := Shell.Debugging.Watches.RootNodes[Shell.Debugging.Watches.RootNodes.Count - 1];
-      var WatchUntil := GetTickCount64 + 5000;
-      while not PairNode.Text.Contains('=') and (GetTickCount64 < WatchUntil) do
-      begin
-        Shell.Debugging.DebugTick(nil);
-        Application.ProcessMessages;
-        Sleep(20);
-      end;
-      PairNode.Expanded := True;
-      Shell.Debugging.DebugNodeExpand(PairNode);
-      var PairFields := '';
-      for var FieldIndex := 0 to PairNode.Children.Count - 1 do
-        PairFields := PairFields + PairNode.Children[FieldIndex].Text + '|';
-      Check('debugger: watches as a tree', PairFields = 'Left = 2|Right = 2|', PairNode.Text + ' / ' + PairFields);
-      { the TStrings Visualizer on the paused program: the watch shows the list, the visualizer gets its strings }
-      Shell.Debugging.AddWatch('Lines');
-      var LinesNode := Shell.Debugging.Watches.RootNodes[Shell.Debugging.Watches.RootNodes.Count - 1];
-      var LinesUntil := GetTickCount64 + 5000;
-      while not LinesNode.Text.Contains('=') and (GetTickCount64 < LinesUntil) do
-      begin
-        Shell.Debugging.DebugTick(nil);
-        Application.ProcessMessages;
-        Sleep(20);
-      end;
-      var LiveStrings: TArray<string>;
-      var LiveAnswered := Shell.Debugging.DebugStrings('Lines', LiveStrings);
-      Check('debugger: an ignored exception (EAbort) runs on to the breakpoint', Shell.Debugging.LastExceptionClass = 'EAbort',
-        Shell.Debugging.LastExceptionClass + ' ' + Shell.Debugging.LastExceptionMessage);
-      Check('debugger: the TStrings visualizer on a running program', IsStringListValue(LinesNode.Text) and LiveAnswered and
-        (string.Join('|', LiveStrings) = 'alpha|it''s'), LinesNode.Text + ' / ' + string.Join('|', LiveStrings));
-      { a heap snapshot while it stands at the breakpoint: the debugger runs the snapshot's thread alone, the
-        program stopped again after (its locals still read) }
-      var HeapBefore := Length(Shell.HeapSnapshots.Snapshots);
-      var HeapTaken := Shell.HeapSnapshots.Take;
-      var HeapStill := Shell.Debugging.DebugPaused and (Shell.Debugging.DebugEvaluate('Lines') <> '');
-      Check('debugger: a heap snapshot while stopped', HeapTaken and (Length(Shell.HeapSnapshots.Snapshots) = HeapBefore + 1) and
-        (Shell.HeapSnapshots.Snapshots[High(Shell.HeapSnapshots.Snapshots)].Count > 0) and HeapStill,
-        Format('%s %d %s', [BoolToStr(HeapTaken, True), Length(Shell.HeapSnapshots.Snapshots), BoolToStr(HeapStill, True)]));
-      Shell.HeapSnapshots.Clear;
-      { the Debug Inspector (Run > Inspect): the expression with its value at the root, its members under it }
-      var InspectTree := TTreeView.Create(nil);
-      try
-        Shell.Debugging.FillInspector(InspectTree, 'Lines');
-        var InspectRoot := if InspectTree.RootNodes.Count > 0 then TTreeNode(InspectTree.RootNodes[0]) else nil;
-        Check('debugger: the debug inspector', Assigned(InspectRoot) and InspectRoot.Text.StartsWith('Lines = ') and
-          (InspectRoot.Children.Count > 0) and (InspectRoot.Children[0].Hint <> ''),
-          if Assigned(InspectRoot) then InspectRoot.Text + Format(' %d', [InspectRoot.Children.Count]) else 'none');
-      finally
-        InspectTree.Free;
-      end;
-      Shell.Debugging.WatchExpressions.Delete(Shell.Debugging.WatchExpressions.Count - 1);
-      Shell.Debugging.WatchExpressions.Delete(Shell.Debugging.WatchExpressions.Count - 1);
-      Shell.Debugging.RefreshWatches;
-      ExecuteCommand('run.run');
-      while Shell.Debugging.DebugRunning and (GetTickCount64 < DebugUntil + 10000) do
-      begin
-        Application.ProcessMessages;
-        Sleep(20);
-      end;
-      Shell.Debugging.DebugTick(nil);
-      Check('debugger events', Shell.Debugging.LastDebugError = '', Shell.Debugging.LastDebugError);
-      var LoggedStop := False;
-      for var Index := 0 to Shell.Debugging.EventLog.Items.Count - 1 do
-        if Pos('stopped breakpoint', Shell.Debugging.EventLog.Items[Index].Caption) > 0 then
-          LoggedStop := True;
-      Check('debugger event log', LoggedStop and (Shell.Debugging.EventLog.Items.Count >= 3), IntToStr(Shell.Debugging.EventLog.Items.Count));
-      Check('debugger modules', Shell.Debugging.ModuleList.Items.Count >= 3, IntToStr(Shell.Debugging.ModuleList.Items.Count));
-      Check('debugger in the IDE', (WriteLine >= 0) and (StoppedAt = WriteLine + 1) and StackShown and not Shell.Debugging.DebugRunning,
-        Format('line %d, stopped %d, stack %s (%s), running %s', [WriteLine + 1, StoppedAt, BoolToStr(StackShown, True), FirstFrame, BoolToStr(Shell.Debugging.DebugRunning, True)]));
-      Shell.Debugging.ToggleBreakpoint;
-      Shell.Tabs.ActivePage := PageBeforeDebug;
-      Shell.EditorTabChanged(Shell.Tabs, 0);
-    end;
+    TestDebugSession;
     { run without debugging: the program runs and its exit code comes back }
     ExecuteCommand('run.withoutDebugging');
     var RunUntil := GetTickCount64 + 20000;
@@ -5365,25 +5547,7 @@ begin
     ExecuteCommand('options.removePage', '{"id":"selfTest"}');
     Check('options: a plugin''s page', (PluginPageSeen = '6:' + PlainCaption(SRes(@SOptionsCatThirdParty)) + ' edit ') and (PluginSettingKept = 'typed'),
       PluginPageSeen + '| ' + PluginSettingKept);
-    { Options > Event Log: a kind left out not logged, the length kept; Symbol Tables: lumidbg's environment }
-    var KeptDebugOptions := Shell.Options;
-    var KeptEvents := Shell.Debugging.EventLog.Items.Count;
-    Shell.Options.HiddenEvents := 'thread';
-    Shell.Debugging.DebugEvent('{"event":"thread","text":"left out"}');
-    var ThreadLeftOut := Shell.Debugging.EventLog.Items.Count = KeptEvents;
-    Shell.Options.EventLength := 2;
-    for var EventIndex := 1 to 4 do
-      Shell.Debugging.DebugEvent('{"event":"output","text":"line ' + IntToStr(EventIndex) + '"}');
-    var LengthKept := (Shell.Debugging.EventLog.Items.Count = 2) and Shell.Debugging.EventLog.Items[1].Caption.EndsWith('line 4');
-    Shell.Options.LoadAllSymbols := False;
-    Shell.Options.SymbolPath := 'C:\Symbols';
-    Shell.Debugging.ApplyDebuggerEnvironment;
-    var SymbolsSet := (GetEnvironmentVariable('LUMIDBG_MODULE_SYMBOLS') = '0') and (GetEnvironmentVariable('LUMIDBG_SYMBOLS') = 'C:\Symbols');
-    Shell.Options := KeptDebugOptions;
-    Shell.Debugging.ApplyDebuggerEnvironment;
-    Shell.Debugging.EventLog.Items.Clear;
-    Check('debugger options: event log, symbols', ThreadLeftOut and LengthKept and SymbolsSet,
-      Format('thread %s length %s symbols %s', [BoolToStr(ThreadLeftOut, True), BoolToStr(LengthKept, True), BoolToStr(SymbolsSet, True)]));
+    TestDebuggerOptions;
     { Tools > Repository: an item of its own renamed, then deleted (CheckItem is the later checks') }
     Shell.AddToRepository(ExtractFilePath(MainFile) + 'Unit1.form', 'RenameCheck');
     Shell.ApplyRepositoryChanges(['RenameCheck'], ['Renamed']);
@@ -6862,50 +7026,7 @@ begin
     end;
     Check('dock: the active tab dragged out of its own group', WasTabbed and SplitOff,
       Format('tabbed %s, split %s; palette in %s, project in %s', [BoolToStr(WasTabbed, True), BoolToStr(SplitOff, True), if Assigned(PaletteHome) then PaletteHome.Name else 'none', if Assigned(Shell.HostOfPanel('project')) then Shell.HostOfPanel('project').Name else 'none']));
-    { the breakpoints menu's Delete: off the list }
-    var BreakpointsBefore := Shell.Debugging.DebugBreakpoints.Count;
-    Shell.Debugging.DebugBreakpoints.Add('menu-test.pas|3');
-    Shell.Debugging.RefreshBreakpointList;
-    var ListedWithIt := Shell.Debugging.BreakpointList.Items.Count;
-    Shell.Debugging.SetBreakpointEnabled('menu-test.pas|3', False);
-    var SwitchedOff := not Shell.Debugging.BreakpointEnabled('menu-test.pas|3') and not Shell.Debugging.BreakpointList.Items[ListedWithIt - 1].Checked;
-    Shell.Debugging.SetBreakpointEnabled('menu-test.pas|3', True);
-    Check('breakpoints menu: switched off and on', SwitchedOff and Shell.Debugging.BreakpointEnabled('menu-test.pas|3') and
-      Shell.Debugging.BreakpointList.Items[ListedWithIt - 1].Checked, BoolToStr(SwitchedOff, True));
-    { its properties (Delphi's): sent to the debugger, a group switched off, kept with the project and read back }
-    Shell.Debugging.BreakpointConditions.Values['menu-test.pas|3'] := 'Count > 1';
-    Shell.Debugging.BreakpointExtras.Values['menu-test.pas|3'] := '{"passCount":3,"group":"g1","break":false,"log":"here","eval":"Count"}';
-    var SentCommand := Shell.Debugging.BreakpointCommand('menu-test.pas|3');
-    Check('breakpoint properties: sent', SentCommand.Contains('"passCount":3') and SentCommand.Contains('"break":false') and
-      SentCommand.Contains('"log":"here"') and SentCommand.Contains('"eval":"Count"') and SentCommand.Contains('"condition":"Count > 1"'), SentCommand);
-    { Delphi's address breakpoint: its key next to the lines', the debugger's commands for it, its row in the list }
-    var AddressKey := Shell.Debugging.AddressKey('$1000016A0');
-    Shell.Debugging.DebugBreakpoints.Add(AddressKey);
-    Shell.Debugging.BreakpointConditions.Values[AddressKey] := 'Count > 1';
-    Shell.Debugging.RefreshBreakpointList;
-    var AddressRow := Shell.Debugging.BreakpointList.Items[Shell.Debugging.DebugBreakpoints.IndexOf(AddressKey)].Caption;
-    var AddressSent := Shell.Debugging.BreakpointCommand(AddressKey);
-    var AddressCleared := Shell.Debugging.ClearCommand(AddressKey);
-    Shell.Debugging.DeleteBreakpoints([AddressKey]);
-    Check('address breakpoint', (AddressKey = '@$00000001000016A0|0') and (Shell.Debugging.AddressKey('nowhere') = '') and
-      AddressSent.StartsWith('{"cmd":"breakAddress","address":"$00000001000016A0"') and AddressSent.Contains('"condition":"Count > 1"') and
-      (AddressCleared = '{"cmd":"clearAddress","address":"$00000001000016A0"}') and AddressRow.Contains('$00000001000016A0') and
-      (Shell.Debugging.DebugBreakpoints.IndexOf(AddressKey) < 0), AddressSent + ' / ' + AddressCleared + ' / ' + AddressRow);
-    Shell.Debugging.SetBreakpointGroupEnabled('G1', False);
-    var GroupOff := not Shell.Debugging.BreakpointEnabled('menu-test.pas|3');
-    Shell.Debugging.SetBreakpointGroupEnabled('g1', True);
-    Check('breakpoint properties: a group off and on', GroupOff and Shell.Debugging.BreakpointEnabled('menu-test.pas|3'), BoolToStr(GroupOff, True));
-    Shell.Debugging.SetModuleBreakpoint('C:\Windows\System32\imm32.dll', True);
-    var Desktop := Shell.Desktops.DesktopJson;
-    Shell.Desktops.ApplyDesktopJson(Desktop);
-    Check('module load breakpoint: kept and read back', (Shell.Debugging.ModuleBreakpoints.Count = 1) and
-      (Shell.Debugging.ModuleBreakpoints[0] = 'imm32.dll') and Desktop.Contains('"moduleBreakpoints"'), Shell.Debugging.ModuleBreakpoints.CommaText);
-    Shell.Debugging.SetModuleBreakpoint('IMM32.DLL', False);
-    Check('module load breakpoint: off', Shell.Debugging.ModuleBreakpoints.Count = 0, Shell.Debugging.ModuleBreakpoints.CommaText);
-    Shell.Debugging.SetModuleBreakpoint('imm32.dll', True);
-    Check('breakpoint properties: kept and read back', (Shell.Desktops.DesktopJson = Desktop) and
-      (Shell.Debugging.DebugBreakpoints.IndexOf('menu-test.pas|3') >= 0) and (Shell.Debugging.BreakpointCommand('menu-test.pas|3') = SentCommand), Desktop);
-    Shell.Debugging.SetModuleBreakpoint('imm32.dll', False);
+    TestBreakpoints;
     { Additional Message Info: a compiler message number's explanation }
     var Explained5027 := Shell.MessageArea.MessageExplanation('5027');
     Check('message info: an explanation', Explained5027.Contains('assigned') and not Explained5027.Contains('\var'), Explained5027 + ' count=' + IntToStr(Shell.MessageArea.MessageExplanations.Count));
@@ -6953,13 +7074,6 @@ begin
     { Find source file: a unit of the platform's sources by its name }
     var FoundSource := Shell.FindSourceFile('Insight.Outline.pas', '');
     Check('open file at cursor: a platform unit', FoundSource.EndsWith('Insight.Outline.pas'), FoundSource);
-    { the Event Log's comment, then Clear All Messages }
-    var EventsBefore := Shell.Debugging.EventLog.Items.Count;
-    Shell.MessageArea.AddEventComment('marked');
-    var EventCommented := (Shell.Debugging.EventLog.Items.Count = EventsBefore + 1) and
-      Shell.Debugging.EventLog.Items[Shell.Debugging.EventLog.Items.Count - 1].Caption.EndsWith('// marked');
-    Shell.Debugging.EventLog.Items.Delete(Shell.Debugging.EventLog.Items.Count - 1);
-    Check('event log: add comment', EventCommented, IntToStr(Shell.Debugging.EventLog.Items.Count));
     { a Markdown preview's links: a page beside the document, a wiki name, a web address (none) }
     var LinkFile := Shell.MarkdownLinkFile('docs/guide.md#start', 'file', 'C:\work\README.md');
     var WikiFile := Shell.MarkdownLinkFile('Notes', 'wiki', 'C:\work\README.md');
@@ -7027,49 +7141,7 @@ begin
     var AboutData := ExtractFilePath(ParamStr(0)) + 'data\';
     Check('about: documents', FileExists(AboutData + 'acknowledgements.md') and FileExists(AboutData + '..\licenses\open-source-licenses.md') and
       FileExists(AboutData + '..\licenses\open-source-licenses.en.md') and FileExists(AboutData + '..\licenses\openssl.txt'), AboutData);
-    { Debug spawned processes: the option reaches the debugger's environment }
-    var ChildrenWas := Shell.Options.DebugChildren;
-    Shell.Options.DebugChildren := True;
-    Shell.Debugging.ApplyDebuggerEnvironment;
-    var ChildrenOn := GetEnvironmentVariable('LUMIDBG_CHILDREN') = '1';
-    Shell.Options.DebugChildren := ChildrenWas;
-    Shell.Debugging.ApplyDebuggerEnvironment;
-    Check('debugger: spawned processes option', ChildrenOn and (GetEnvironmentVariable('LUMIDBG_CHILDREN') = (if ChildrenWas then '1' else '0')),
-      GetEnvironmentVariable('LUMIDBG_CHILDREN'));
-    { a watch switched off: shown <disabled>, kept with the project; a line's name and value }
-    var WatchesBefore := Shell.Debugging.WatchExpressions.Count;
-    Shell.Debugging.WatchExpressions.Add('MenuTestWatch');
-    Shell.Debugging.SetWatchEnabled('MenuTestWatch', False);
-    var OffText := Shell.Debugging.Watches.RootNodes[WatchesBefore].Text;
-    var WatchDesktop := Shell.Desktops.DesktopJson;
-    Shell.Desktops.ApplyDesktopJson(WatchDesktop);
-    var KeptOff := Shell.Debugging.DisabledWatches.IndexOf('MenuTestWatch') >= 0;
-    Shell.Debugging.SetWatchEnabled('MenuTestWatch', True);
-    Check('watches: switched off, kept, on again', OffText.EndsWith(SRes(@SWatchDisabled)) and KeptOff and
-      (Shell.Debugging.DisabledWatches.Count = 0), OffText);
-    { a group: its own tab, the first tab no longer shows it; kept with the project }
-    Shell.Debugging.MoveWatchToGroup('MenuTestWatch', 'g2');
-    var GroupTabs := Shell.Debugging.WatchTabs.Items.Count;
-    var FirstRows := Shell.Debugging.Watches.RootNodes.Count;
-    var GroupDesktop := Shell.Desktops.DesktopJson;
-    Shell.Desktops.ApplyDesktopJson(GroupDesktop);
-    Shell.Debugging.WatchTabs.TabIndex := 1;
-    Shell.Debugging.RefreshWatches;
-    var GroupRows := Shell.Debugging.Watches.RootNodes.Count;
-    var GroupRowIs := (GroupRows = 1) and (Shell.Debugging.WatchIndexOf(Shell.Debugging.Watches.RootNodes[0]) = Shell.Debugging.WatchExpressions.IndexOf('MenuTestWatch'));
-    Shell.Debugging.WatchTabs.TabIndex := 0;
-    Shell.Debugging.MoveWatchToGroup('MenuTestWatch', '');
-    Check('watches: a group''s tab', (GroupTabs = 2) and (FirstRows = WatchesBefore) and GroupRowIs and
-      (Shell.Debugging.WatchTabs.Items.Count = 1) and (Shell.Debugging.Watches.RootNodes.Count = WatchesBefore + 1),
-      Format('tabs %d, first %d of %d, group %d', [GroupTabs, FirstRows, WatchesBefore, GroupRows]));
-    Shell.Debugging.WatchExpressions.Delete(Shell.Debugging.WatchExpressions.IndexOf('MenuTestWatch'));
-    Shell.Debugging.RefreshWatches;
-    Check('watches: a line''s name and value', (WatchLineName('Box.Title = ''a = b''') = 'Box.Title') and
-      (WatchLineValue('Box.Title = ''a = b''') = '''a = b''') and (WatchLineValue('Nothing') = ''), WatchLineValue('Box.Title = ''a = b'''));
-    Shell.Debugging.DeleteBreakpoints(['menu-test.pas|3']);
-    Check('breakpoints menu: delete', (ListedWithIt = BreakpointsBefore + 1) and
-      (Shell.Debugging.DebugBreakpoints.Count = BreakpointsBefore) and (Shell.Debugging.BreakpointList.Items.Count = BreakpointsBefore),
-      Format('%d, listed %d, then %d', [BreakpointsBefore, ListedWithIt, Shell.Debugging.BreakpointList.Items.Count]));
+    TestWatches;
     Check('panel menus: own items, then docking', (Length(PanelMenuSeen) = 4) and
       (PanelMenuSeen[2] = 'terminal|' + SRes(@SMenuCopyItem) + '|' + SRes(@SDockAutoHide)) and
       (PanelMenuSeen[3] = 'changes|' + SRes(@SMenuShowDiff) + '|' + SRes(@SDockAutoHide)) and
@@ -8740,18 +8812,7 @@ begin
       var PackageSource := PackageSourceFile(ExtractFilePath(ParamStr(0)) + 'rtl.fpl',
         '..\..\source\rtl\common\System.Classes.pas');
       Check('leak report: a package frame''s source', FileExists(PackageSource) and PackageSource.EndsWith('System.Classes.pas'), PackageSource);
-      { the TStrings Visualizer: lumidbg's members of a string list - its strings (quotes doubled inside), not its
-        fields; which values it is offered for }
-      var VisualStrings := VisualizedStrings('{"items":[{"name":"[0]","type":"string","value":"''alpha''"},' +
-        '{"name":"[1]","type":"string","value":"''it''''s''"},{"name":"FCOUNT","type":"LongInt","value":"2"}]}');
-      Check('debugger: the TStrings visualizer', (Length(VisualStrings) = 2) and (VisualStrings[0] = 'alpha') and
-        (VisualStrings[1] = 'it''s') and IsStringListValue('Lines = TStringList(Count: 2; ''a'', ''b'')') and
-        not IsStringListValue('Count = 2'), string.Join('|', VisualStrings));
-      { the debugger's visualizers: a date, a colour by its name, a system colour, another as $ }
-      Check('debugger visualizers', VisualizedValue('TDateTime', '45351.5').Contains(DateToStr(45351.5)) and
-        VisualizedValue('TDateTime', '45351.5').EndsWith('(45351.5)') and (VisualizedValue('TColor', '255') = 'clRed') and
-        (VisualizedValue('TColor', '-16777201') = 'clBtnFace') and (VisualizedValue('TColor', '8421631') = '$008080FF') and
-        (VisualizedValue('Integer', '7') = '7'), VisualizedValue('TDateTime', '45351.5') + ' ' + VisualizedValue('TColor', '8421631'));
+      TestDebuggerVisualizers;
       { Find Symbol's matching: the name's humps, the start before the inside, the case typed first }
       Check('symbol matching', (NameMatchScore('TMF', 'TMainForm') >= 0) and (NameMatchScore('TMaFo', 'TMainForm') >= 0) and
         (NameMatchScore('MF', 'MainForm') >= 0) and (NameMatchScore('b1c', 'TMainForm.Button1Click') >= 0) and
