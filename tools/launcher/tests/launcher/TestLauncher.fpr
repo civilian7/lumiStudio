@@ -16,5 +16,6 @@ begin
   Settings.TagPrefix := 'app-v';
   Settings.AssetPrefix := 'app';
   Settings.PublicKey := GetEnvironmentVariable('LAUNCHER_TEST_KEY');
+  Settings.Silent := GetEnvironmentVariable('LAUNCHER_TEST_SILENT') <> '';
   RunLauncher(Settings);
 end.

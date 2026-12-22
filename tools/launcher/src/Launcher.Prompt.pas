@@ -1,0 +1,747 @@
+unit Launcher.Prompt;
+
+{ The windows of an update, for an application with a VCL main form: a chip that shows there is a new version, the card
+  with what is new in it, the download, and when to put it in place.
+
+    Chip := TUpdateChip.Create(Self);      // where the application likes it; it hides itself
+    WatchForUpdate(Settings.CheckUpdates); // when the main form is shown
+    AskForUpdate;                          // the command of the menu }
+
+interface
+
+{$REGION 'uses'}
+uses
+  System.SysUtils,
+  System.Classes,
+  Vcl.WinControls,
+  Vcl.Controls,
+  Vcl.Direct2D,
+  Vcl.ExtCtrls,
+  Launcher.Client;
+{$ENDREGION}
+
+type
+  { visible only while there is a new version that the user has not skipped. A click opens its card }
+  TUpdateChip = class(TCustomControl)
+  private
+    FTimer: TTimer;
+    FPhase: Integer;
+    FOnChange: TNotifyEvent;
+    procedure ShowProgress(Sender: TObject);
+    procedure ShowState;
+  protected
+    procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
+    procedure Click; override;
+  public
+    constructor Create(AOwner: TComponent); override;
+    destructor Destroy; override;
+    { it was shown or hidden, or has another width }
+    property OnChange: TNotifyEvent read FOnChange write FOnChange;
+  end;
+
+{ tells what became of the last update, and with ACheck looks for a new version now and then: then the chips appear }
+procedure WatchForUpdate(ACheck: Boolean = True);
+{ the user asks: the answer is always shown }
+procedure AskForUpdate;
+
+var
+  { the command line the application is started with again after an update: what is open, for instance }
+  UpdateParameters: TFunc<string>;
+
+implementation
+
+{$REGION 'uses'}
+uses
+  System.Math,
+  System.Types,
+  System.DateUtils,
+  System.Generics.Collections,
+  System.RegularExpressions,
+  System.UITypes,
+  Winapi.Windows,
+  Winapi.Messages,
+  Winapi.ShellAPI,
+  Vcl.Base.Forms,
+  Vcl.WinForms,
+  Vcl.Forms,
+  Vcl.Graphics,
+  Vcl.Canvas,
+  Vcl.Buttons,
+  Vcl.ButtonTypes,
+  Vcl.Dialogs,
+  Vcl.Labels,
+  Vcl.RangeControls,
+  Vcl.ScrollBox,
+  Vcl.Panel,
+  Vcl.Themes,
+  Vcl.Toast,
+  Launcher.Install,
+  Launcher.Releases;
+{$ENDREGION}
+
+const
+  CardWidth = 380;
+  CardMargin = 12;
+  CardPadding = 18;
+  NotesHeight = 190;
+  BlinkTime = 1600;
+  BlinkStep = 80;
+
+  ResultUpdate = 101;
+  ResultSkip = 102;
+  ResultRestart = 103;
+  ResultDiscard = 104;
+
+var
+  GChips: TList<TUpdateChip>;
+  { the newest version, once a check has found one }
+  GRelease: TRelease;
+  GSkipped: Boolean;
+  GChecking: Boolean;
+
+type
+  { the upper part of the card. It has the focus at first, so that Enter does nothing }
+  TCardHead = class(TCustomControl)
+  private
+    FCurrent: string;
+    FNewest: string;
+    FIcon: HICON;
+  protected
+    procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
+  public
+    destructor Destroy; override;
+  end;
+
+  TNoteKind = (nkText, nkHeading, nkItem, nkSpace);
+
+  TNoteLine = record
+    Kind: TNoteKind;
+    Text: string;
+    Top: Integer;
+    Height: Integer;
+  end;
+
+  { the text of a release: of its Markdown the headings, lists and paragraphs, without links and pictures }
+  TNotesView = class(TCustomControl)
+  private
+    FLines: TArray<TNoteLine>;
+    procedure Load(const AMarkdown: string);
+    procedure Measure;
+  protected
+    procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
+  end;
+
+  TUpdateCard = class(TWinForm)
+  private
+    FHead: TCardHead;
+    FBox: TScrollBox;
+    FRelease: TRelease;
+    procedure Build(ASkipped: Boolean);
+    procedure PlaceOver(AForm: TCustomWinForm);
+    procedure CardKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+    procedure FullNotesClick(Sender: TObject);
+    function Scaled(AValue: Integer): Integer;
+  protected
+    procedure CreateParams(var AParams: TCreateParams); override;
+    procedure DoShow; override;
+  end;
+
+  { a line and the buttons under it }
+  TUpdateWindow = class(TForm)
+  private
+    FText: TLabel;
+    procedure Build(const AText: string; const ACaptions: array of string; const AResults: array of Integer);
+    function Scaled(AValue: Integer): Integer;
+  end;
+
+  TDownloadWindow = class(TUpdateWindow)
+  private
+    FDownload: TUpdateDownload;
+    FRelease: TRelease;
+    FBar: TProgressBar;
+    FTimer: TTimer;
+    FReady: Boolean;
+    procedure Start(const ARelease: TRelease);
+    procedure ShowProgress(Sender: TObject);
+  public
+    destructor Destroy; override;
+  end;
+
+function SizeText(ASize: Int64): string;
+begin
+  Result := if ASize >= 1024 * 1024 then Format('%.1f MB', [ASize / (1024 * 1024)])
+    else Format('%d KB', [(ASize + 1023) div 1024]);
+end;
+
+procedure OpenPage(const AUrl: string);
+begin
+  { it comes from outside: nothing but a page }
+  if AUrl.StartsWith('https://') then
+    ShellExecute(0, 'open', PChar(AUrl), nil, nil, SW_SHOWNORMAL);
+end;
+
+procedure ShowChips;
+begin
+  for var Chip in GChips.ToArray do
+    Chip.ShowState;
+end;
+
+{ ---- TUpdateChip ---- }
+
+constructor TUpdateChip.Create(AOwner: TComponent);
+begin
+  inherited;
+  Height := 22;
+  Width := 60;
+  Cursor := crHandPoint;
+  Visible := False;
+  FTimer := TTimer.Create(Self);
+  FTimer.Enabled := False;
+  FTimer.Interval := BlinkStep;
+  FTimer.OnTimer := ShowProgress;
+  GChips.Add(Self);
+end;
+
+destructor TUpdateChip.Destroy;
+begin
+  if GChips <> nil then
+    GChips.Remove(Self);
+  inherited;
+end;
+
+procedure TUpdateChip.ShowState;
+begin
+  var Found := GRelease.Found and not GSkipped;
+  if Found then
+  begin
+    var Measured := SCMeasureBegin(CurrentPPI);
+    try
+      Measured.SetFont(Font.Name, 9, True);
+      Width := Measured.TextWidth('v' + GRelease.Version) + Sc(20);
+    finally
+      SCMeasureEnd;
+    end;
+    Hint := '새 버전 ' + GRelease.Version + ' 사용 가능';
+    ShowHint := True;
+  end;
+  Visible := Found;
+  var Animated: BOOL := True;
+  SystemParametersInfo(SPI_GETCLIENTAREAANIMATION, 0, @Animated, 0);
+  FTimer.Enabled := Found and Animated;
+  Invalidate;
+  if Assigned(FOnChange) then
+    FOnChange(Self);
+end;
+
+procedure TUpdateChip.ShowProgress(Sender: TObject);
+begin
+  FPhase := (FPhase + BlinkStep) mod BlinkTime;
+  if IsWindowVisible(Handle) then
+    Invalidate;
+end;
+
+{ only the ground of the chip blinks: its text stays readable }
+procedure TUpdateChip.DoPaintD2D(ACanvas: TD2DCanvas);
+begin
+  D2D.Clear(ParentBgColor);
+  var Wave := 0.5 - 0.5 * Cos(2 * Pi * FPhase / BlinkTime);
+  var Area := ClientRect;
+  D2D.FillRoundRect(Area, Area.Height div 2, Theme('status.success'), 0.3 - 0.2 * Wave);
+  D2D.SetFont(Font.Name, 9, True);
+  D2D.DrawTextRect(Area, 'v' + GRelease.Version, taCenter, Theme('status.success'), 1, 0, False);
+end;
+
+procedure TUpdateChip.Click;
+begin
+  inherited;
+  AskForUpdate;
+end;
+
+{ ---- TCardHead ---- }
+
+destructor TCardHead.Destroy;
+begin
+  if FIcon <> 0 then
+    DestroyIcon(FIcon);
+  inherited;
+end;
+
+procedure TCardHead.DoPaintD2D(ACanvas: TD2DCanvas);
+
+  function Darker(AColor: TColor): TColor;
+  begin
+    Result := RGB(GetRValue(AColor) * 78 div 100, GetGValue(AColor) * 78 div 100, GetBValue(AColor) * 78 div 100);
+  end;
+
+begin
+  var Area := ClientRect;
+  var Accent := ColorToRGB(Theme('accent'));
+  var Stops: TArray<TGradientStop>;
+  SetLength(Stops, 2);
+  Stops[0].Color := Accent;
+  Stops[0].Alpha := 1;
+  Stops[0].Offset := 0;
+  Stops[1].Color := Darker(Accent);
+  Stops[1].Alpha := 1;
+  Stops[1].Offset := 1;
+  { across the corners at 45 degrees }
+  var Half := (Area.Width + Area.Height) div 4;
+  var Middle := Point(Area.Width div 2, Area.Height div 2);
+  D2D.FillGradientRectPoints(Area, Stops, Point(Middle.X - Half, Middle.Y - Half),
+    Point(Middle.X + Half, Middle.Y + Half));
+
+  var Side := Sc(56);
+  var Tile := Rect(0, 0, Side, Side);
+  Tile.Offset((Area.Width - Side) div 2, Sc(24));
+  var Shadow := Tile;
+  Shadow.Offset(0, Sc(2));
+  D2D.FillRoundRect(Shadow, Sc(14), clBlack, 0.15);
+  D2D.FillRoundRect(Tile, Sc(14), clWhite, 0.95);
+  var Picture := D2D.CreateBitmapFromHIcon(FIcon);
+  if Picture <> nil then
+  begin
+    var Inner := Tile;
+    Inner.Inflate(-Sc(6), -Sc(6));
+    D2D.DrawBitmap(Picture, Inner);
+  end;
+
+  var Top := Tile.Bottom + Sc(10);
+  D2D.SetFont(Font.Name, 14, True);
+  D2D.DrawTextRect(Rect(0, Top, Area.Width, Top + Sc(28)), '새 버전이 있습니다', taCenter, clWhite, 1, 0, False);
+
+  Inc(Top, Sc(38));
+  D2D.SetFont(Font.Name, 9, True);
+  var Before := 'v' + FCurrent;
+  var After := 'v' + FNewest;
+  var BeforeWidth := D2D.TextWidth(Before) + Sc(20);
+  var AfterWidth := D2D.TextWidth(After) + Sc(20);
+  var Between := Sc(32);
+  var Pill := Rect(0, 0, BeforeWidth, Sc(24));
+  Pill.Offset((Area.Width - BeforeWidth - Between - AfterWidth) div 2, Top);
+  D2D.FillRoundRect(Pill, Sc(12), clWhite, 0.22);
+  D2D.DrawTextRect(Pill, Before, taCenter, clWhite, 1, 0, False);
+  D2D.DrawTextRect(Rect(Pill.Right, Pill.Top, Pill.Right + Between, Pill.Bottom), '→', taCenter, clWhite, 1, 0, False);
+  Pill := Rect(Pill.Right + Between, Pill.Top, Pill.Right + Between + AfterWidth, Pill.Bottom);
+  D2D.FillRoundRect(Pill, Sc(12), clWhite, 1);
+  D2D.DrawTextRect(Pill, After, taCenter, Darker(Accent), 1, 0, False);
+end;
+
+{ ---- TNotesView ---- }
+
+procedure TNotesView.Load(const AMarkdown: string);
+begin
+  FLines := nil;
+  var Text := TRegEx.Replace(AMarkdown, '<!--.*?-->', '', [roSingleLine]);
+  { pictures go, of a link its text stays }
+  Text := TRegEx.Replace(Text, '!\[[^\]]*\]\([^)]*\)', '');
+  Text := TRegEx.Replace(Text, '\[([^\]]+)\]\([^)]*\)', '$1');
+  Text := TRegEx.Replace(Text, '\*\*([^*\n]+)\*\*', '$1');
+  Text := Text.Replace('`', '').Replace(#13, '');
+  for var Source in Text.Split([#10]) do
+  begin
+    var Line := Default(TNoteLine);
+    Line.Text := Source.Trim;
+    if Line.Text = '' then
+      Line.Kind := nkSpace
+    else if Line.Text.StartsWith('#') then
+    begin
+      Line.Kind := nkHeading;
+      Line.Text := Line.Text.TrimLeft(['#']).Trim;
+    end
+    else if Line.Text.StartsWith('- ') or Line.Text.StartsWith('* ') then
+    begin
+      Line.Kind := nkItem;
+      Line.Text := Line.Text.Substring(2).Trim;
+    end;
+    { one space is enough, and none at the beginning }
+    if (Line.Kind = nkSpace) and ((FLines = nil) or (FLines[High(FLines)].Kind = nkSpace)) then
+      Continue;
+    FLines := FLines + [Line];
+  end;
+  if (FLines <> nil) and (FLines[High(FLines)].Kind = nkSpace) then
+    SetLength(FLines, High(FLines));
+end;
+
+procedure TNotesView.Measure;
+begin
+  var Canvas := SCMeasureBegin(CurrentPPI);
+  try
+    var Top := Sc(8);
+    for var I := 0 to High(FLines) do
+    begin
+      Canvas.SetFont(Font.Name, 9, FLines[I].Kind = nkHeading);
+      var Left := if FLines[I].Kind = nkItem then Sc(14) else 0;
+      FLines[I].Top := Top;
+      FLines[I].Height := if FLines[I].Kind = nkSpace then Sc(6)
+        else Canvas.TextHeightForWidth(FLines[I].Text, Round(Width) - Sc(20) - Left) + Sc(3);
+      Inc(Top, FLines[I].Height);
+    end;
+    Height := Top + Sc(6);
+  finally
+    SCMeasureEnd;
+  end;
+end;
+
+procedure TNotesView.DoPaintD2D(ACanvas: TD2DCanvas);
+begin
+  D2D.Clear(ParentBgColor);
+  for var Line in FLines do
+  begin
+    if Line.Kind = nkSpace then
+      Continue;
+    D2D.SetFont(Font.Name, 9, Line.Kind = nkHeading);
+    var Area := Rect(Sc(10), Line.Top, Round(Width) - Sc(10), Line.Top + Line.Height);
+    if Line.Kind = nkItem then
+    begin
+      D2D.DrawText('•', Area.Left + Sc(2), Area.Top, Theme('text'));
+      Inc(Area.Left, Sc(14));
+    end;
+    D2D.DrawTextRect(Area, Line.Text, taLeftJustify, Theme('text'), 1, 0, False);
+  end;
+end;
+
+{ ---- TUpdateCard ---- }
+
+procedure TUpdateCard.CreateParams(var AParams: TCreateParams);
+begin
+  inherited;
+  AParams.Style := WS_POPUP or WS_BORDER;
+  AParams.WindowClass.Style := AParams.WindowClass.Style or CS_DROPSHADOW;
+end;
+
+procedure TUpdateCard.DoShow;
+begin
+  inherited;
+  { it measures nothing before there is a window }
+  if FBox <> nil then
+    FBox.UpdateContentSize;
+end;
+
+function TUpdateCard.Scaled(AValue: Integer): Integer;
+begin
+  Result := MulDiv(AValue, CurrentPPI, 96);
+end;
+
+procedure TUpdateCard.CardKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
+begin
+  if Key = VK_ESCAPE then
+    ModalResult := mrCancel;
+end;
+
+procedure TUpdateCard.FullNotesClick(Sender: TObject);
+begin
+  OpenPage(FRelease.PageUrl);
+end;
+
+procedure TUpdateCard.Build(ASkipped: Boolean);
+var
+  Top: Integer;
+
+  procedure AddLine(const AText: string);
+  begin
+    var Line := TLabel.Create(Self);
+    Line.Parent := Self;
+    Line.AutoSize := False;
+    Line.Ellipsis := lePath;
+    Line.TextColor := Theme('text.secondary');
+    Line.Caption := AText;
+    { a label keeps a few pixels before its text }
+    Line.SetBounds(Scaled(CardPadding - 4), Top, ClientWidth - 2 * Scaled(CardPadding - 4), Scaled(20));
+    Inc(Top, Scaled(20));
+  end;
+
+begin
+  BorderStyle := bsNone;
+  Position := poDesigned;
+  Color := Theme('bg.card');
+  KeyPreview := True;
+  OnKeyDown := CardKeyDown;
+  Caption := '새 버전이 있습니다';
+  ClientWidth := Scaled(CardWidth);
+
+  FHead := TCardHead.Create(Self);
+  FHead.Parent := Self;
+  FHead.FCurrent := OwnVersion;
+  FHead.FNewest := FRelease.Version;
+  { the program's own icon, in the size it is drawn in }
+  var IconId: UINT := 0;
+  PrivateExtractIcons(PChar(ParamStr(0)), 0, Scaled(44), Scaled(44), @FHead.FIcon, @IconId, 1, 0);
+  FHead.TabStop := True;
+  FHead.SetBounds(0, 0, ClientWidth, Scaled(24 + 56 + 10 + 28 + 10 + 24 + 20));
+  ActiveControl := FHead;
+
+  Top := Round(FHead.Height) + Scaled(14);
+  var When := FRelease.PublishedAt;
+  if When <> '' then
+    try
+      AddLine(FormatDateTime('yyyy-mm-dd', ISO8601ToDate(When, False)));
+    except
+      { not a time: there is nothing to show }
+    end;
+  AddLine(FRelease.AssetName + ' · ' + SizeText(FRelease.AssetSize));
+  if ASkipped then
+    AddLine('건너뛴 버전입니다');
+
+  if FRelease.Notes.Trim <> '' then
+  begin
+    Inc(Top, Scaled(8));
+    AddLine('업데이트 내용');
+    Inc(Top, Scaled(4));
+    { its colour is the line around the text }
+    var Frame := TPanel.Create(Self);
+    Frame.Parent := Self;
+    Frame.Color := Theme('border');
+    FBox := TScrollBox.Create(Self);
+    FBox.Parent := Frame;
+    var View := TNotesView.Create(Self);
+    View.Parent := FBox;
+    View.Load(FRelease.Notes);
+    { the scroll bar has its room beside the text }
+    View.SetBounds(0, 0, ClientWidth - 2 * Scaled(CardPadding) - Scaled(18), 10);
+    View.Measure;
+    Frame.SetBounds(Scaled(CardPadding), Top, ClientWidth - 2 * Scaled(CardPadding),
+      Min(Round(View.Height) + 2, Scaled(NotesHeight)));
+    FBox.SetBounds(1, 1, Frame.Width - 2, Frame.Height - 2);
+    Inc(Top, Round(Frame.Height));
+  end;
+  if FRelease.PageUrl <> '' then
+  begin
+    Inc(Top, Scaled(6));
+    var Link := TLinkLabel.Create(Self);
+    Link.Parent := Self;
+    Link.Caption := '릴리스 노트 전체 보기';
+    Link.OnClick := FullNotesClick;
+    Link.SetBounds(Scaled(CardPadding - 4), Top, Round(Link.Width), Scaled(20));
+    Inc(Top, Scaled(20));
+  end;
+
+  Inc(Top, Scaled(12));
+  const Captions: array[0..2] of string = ('업데이트', '보류', '건너뛰기');
+  const Results: array[0..2] of Integer = (ResultUpdate, mrCancel, ResultSkip);
+  var Gap := Scaled(8);
+  var ButtonWidth := (ClientWidth - 2 * Scaled(CardPadding) - 2 * Gap) div 3;
+  for var I := 0 to 2 do
+  begin
+    var Button := TButton.Create(Self);
+    Button.Parent := Self;
+    Button.Caption := Captions[I];
+    Button.ModalResult := Results[I];
+    if I = 0 then
+      Button.Variant := bvPrimary;
+    Button.Enabled := (I < 2) or not ASkipped;
+    Button.SetBounds(Scaled(CardPadding) + I * (ButtonWidth + Gap), Top, ButtonWidth, Scaled(32));
+  end;
+  ClientHeight := Top + Scaled(32 + 16);
+end;
+
+{ in the upper right corner of the form's content }
+procedure TUpdateCard.PlaceOver(AForm: TCustomWinForm);
+begin
+  var Corner := AForm.ClientToScreen(Point(AForm.ClientWidth, 0));
+  var Work := Screen.MonitorFromWindow(AForm.Handle).WorkareaRect;
+  Left := EnsureRange(Corner.X - Round(Width) - Scaled(CardMargin), Work.Left, Max(Work.Left, Work.Right - Round(Width)));
+  Top := EnsureRange(Corner.Y + Scaled(CardMargin), Work.Top, Max(Work.Top, Work.Bottom - Round(Height)));
+end;
+
+{ ---- TUpdateWindow ---- }
+
+procedure TUpdateWindow.Build(const AText: string; const ACaptions: array of string; const AResults: array of Integer);
+const
+  ButtonWidth = 124;
+begin
+  BorderStyle := bsDialog;
+  Position := poMainFormCenter;
+  Caption := '업데이트';
+  ClientWidth := Scaled(430);
+  FText := TLabel.Create(Self);
+  FText.Parent := Self;
+  FText.AutoSize := False;
+  FText.Caption := AText;
+  FText.SetBounds(Scaled(16), Scaled(14), ClientWidth - Scaled(32), Scaled(20));
+  for var I := 0 to High(ACaptions) do
+  begin
+    var Button := TButton.Create(Self);
+    Button.Parent := Self;
+    Button.Caption := ACaptions[I];
+    Button.ModalResult := AResults[I];
+    { Esc, and the focus at first }
+    if AResults[I] = mrCancel then
+    begin
+      Button.Cancel := True;
+      ActiveControl := Button;
+    end;
+    Button.SetBounds(ClientWidth - Scaled(20 + ButtonWidth + (High(ACaptions) - I) * (ButtonWidth + 8)), Scaled(72),
+      Scaled(ButtonWidth), Scaled(30));
+  end;
+  ClientHeight := Scaled(118);
+end;
+
+function TUpdateWindow.Scaled(AValue: Integer): Integer;
+begin
+  Result := MulDiv(AValue, CurrentPPI, 96);
+end;
+
+{ ---- TDownloadWindow ---- }
+
+procedure TDownloadWindow.Start(const ARelease: TRelease);
+begin
+  FRelease := ARelease;
+  FDownload := TUpdateDownload.Create;
+  Build('', ['취소'], [mrCancel]);
+  FBar := TProgressBar.Create(Self);
+  FBar.Parent := Self;
+  FBar.SetBounds(Scaled(20), Scaled(40), ClientWidth - Scaled(40), Scaled(16));
+  FTimer := TTimer.Create(Self);
+  FTimer.Interval := 100;
+  FTimer.OnTimer := ShowProgress;
+  ShowProgress(nil);
+end;
+
+destructor TDownloadWindow.Destroy;
+begin
+  FDownload.Free;
+  inherited;
+end;
+
+procedure TDownloadWindow.ShowProgress(Sender: TObject);
+begin
+  if FDownload.Ended(FReady) then
+  begin
+    FTimer.Enabled := False;
+    ModalResult := mrOk;
+    Exit;
+  end;
+  var Percent := FDownload.Percent;
+  FBar.Position := Percent;
+  FText.Caption := if Percent >= 100 then '검증하고 푸는 중…'
+    else Format('%s 다운로드 중… %d%% (%s)', [FRelease.Version, Percent, SizeText(FRelease.AssetSize)]);
+end;
+
+{ ---- the steps ---- }
+
+procedure AskWhenToApply;
+begin
+  var Answer := mrNone;
+  var Window := TUpdateWindow.CreateNew(nil);
+  try
+    Window.Build(ReadyVersion + ' 업데이트가 준비됐습니다.', ['지금 다시 시작', '종료할 때 적용', '적용 취소'],
+      [ResultRestart, mrCancel, ResultDiscard]);
+    Answer := Window.ShowModal;
+  finally
+    Window.Free;
+  end;
+  if Answer = ResultRestart then
+  begin
+    var Parameters := if Assigned(UpdateParameters) then UpdateParameters() else '';
+    if RestartToUpdate(Parameters) then
+      Application.MainForm.Close;
+  end
+  else if Answer = ResultDiscard then
+    DiscardReady
+  else
+    UpdateAfterExit;
+end;
+
+procedure DownloadUpdate(const ARelease: TRelease);
+begin
+  var Ready := False;
+  var Window := TDownloadWindow.CreateNew(nil);
+  try
+    Window.Start(ARelease);
+    if Window.ShowModal <> mrOk then
+    begin
+      Window.FDownload.Stop;
+      Exit;
+    end;
+    Ready := Window.FReady;
+  finally
+    Window.Free;
+  end;
+  if Ready then
+    AskWhenToApply
+  else
+    MessageDlg('업데이트를 준비하지 못했습니다.'#13#10#13#10 + ExtractFilePath(LauncherFile) + UpdateFolderName +
+      '\launcher.log', mtError, [mbOK], 0);
+end;
+
+procedure ShowCard(const ARelease: TRelease; ASkipped: Boolean);
+begin
+  var Answer := mrNone;
+  var Card := TUpdateCard.CreateNew(Application.MainForm);
+  try
+    Card.FRelease := ARelease;
+    Card.Build(ASkipped);
+    Card.PlaceOver(Application.MainForm);
+    Answer := Card.ShowModal;
+  finally
+    Card.Free;
+  end;
+  if Answer = ResultSkip then
+  begin
+    SkipVersion(ARelease.Version);
+    GSkipped := True;
+    ShowChips;
+  end
+  else if Answer = ResultUpdate then
+  begin
+    if ASkipped then
+      SkipVersion('');
+    DownloadUpdate(ARelease);
+  end;
+end;
+
+procedure Check(ADue: Boolean);
+begin
+  if GChecking then
+    Exit;
+  GChecking := True;
+  CheckForUpdate(ADue,
+    procedure(AState: TUpdateState; const ARelease: TRelease)
+    begin
+      GChecking := False;
+      if AState in [usAvailable, usSkipped, usLatest] then
+      begin
+        GRelease := ARelease;
+        GSkipped := AState = usSkipped;
+        ShowChips;
+      end;
+      if ADue then
+        Exit;
+      case AState of
+        usAvailable, usSkipped: ShowCard(ARelease, AState = usSkipped);
+        usLatest: MessageDlg('최신 버전입니다: ' + OwnVersion, mtInformation, [mbOK], 0);
+        usFailed: MessageDlg('업데이트를 확인하지 못했습니다.', mtError, [mbOK], 0);
+        usNoLauncher: ;
+      end;
+    end);
+end;
+
+procedure WatchForUpdate(ACheck: Boolean);
+begin
+  case TakeUpdateResult(var Before, var After) of
+    urDone: TToast.ShowSuccess('업데이트했습니다: ' + Before + ' → ' + After, 5000);
+    urInUse: MessageDlg('프로그램이 실행 중이어서 ' + After + ' 업데이트를 적용하지 못했습니다.', mtWarning, [mbOK], 0);
+    urFailed: MessageDlg(After + ' 버전이 시작되지 않아 이전 버전으로 되돌렸습니다.', mtError, [mbOK], 0);
+    urNone: ;
+  end;
+  if ACheck then
+    Check(True);
+end;
+
+procedure AskForUpdate;
+begin
+  if ReadyVersion <> '' then
+    AskWhenToApply
+  else if GRelease.Found and not GSkipped then
+    ShowCard(GRelease, False)
+  else
+    Check(False);
+end;
+
+initialization
+  GChips := TList<TUpdateChip>.Create;
+
+finalization
+  FreeAndNil(GChips);
+
+end.

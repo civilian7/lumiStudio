@@ -1,51 +1,88 @@
 unit Launcher.Client;
 
-{ For the application: what its launcher knows. Without a launcher (a build in the IDE, a copy of the program alone)
-  LauncherFile is '' and the rest does nothing. }
+{ For the application: asks its launcher. Without one LauncherFile is '' and the rest does nothing. The windows for the
+  user are in Launcher.Prompt. }
 
 interface
 
+{$REGION 'uses'}
+uses
+  System.SysUtils,
+  Winapi.Windows,
+  Launcher.Releases,
+  Launcher.Install;
+{$ENDREGION}
+
 type
-  TUpdateState = (usNoLauncher, usLatest, usReady, usFailed);
-  TUpdateAnswer = reference to procedure(AState: TUpdateState; const AVersion: string);
+  TUpdateState = (
+    { a build in the IDE, a copy of the program alone }
+    usNoLauncher,
+    usLatest,
+    usAvailable,
+    { newer, but the user does not want to hear of it (SkipVersion) }
+    usSkipped,
+    usFailed);
+  TUpdateAnswer = reference to procedure(AState: TUpdateState; const ARelease: TRelease);
+
+  { launcher --launcher-get at work: the newest release goes into update\ready }
+  TUpdateDownload = class
+  private
+    FProcess: THandle;
+    FSize: Int64;
+  public
+    constructor Create;
+    destructor Destroy; override;
+    { of the download; 100 while it is checked and unpacked }
+    function Percent: Integer;
+    { AReady: it can be put in place }
+    function Ended(out AReady: Boolean): Boolean;
+    procedure Stop;
+  end;
 
 { the version in this program's own file (the project's versionInfo), '' none }
 function OwnVersion: string;
-{ the launcher of this installation: what a shortcut or a file association is to name }
+{ the launcher of this installation, '' none }
 function LauncherFile: string;
-{ the version the next start will put in place, '' none }
+{ the version that waits to be put in place, '' none }
 function ReadyVersion: string;
-{ looks at the releases now, in a thread; the answer comes in the main thread }
-procedure CheckForUpdate(const AAnswer: TUpdateAnswer);
-{ to be called when the program closes: the launcher updates it afterwards. For a program that is mostly started by
-  itself (by a file's association) and not by its launcher }
+{ looks at the releases in a thread; the answer comes in the main thread. ADue: only when the launcher's CheckHours have
+  passed since the last look, otherwise what is known from it }
+procedure CheckForUpdate(ADue: Boolean; const AAnswer: TUpdateAnswer);
+{ '' takes it back }
+procedure SkipVersion(const AVersion: string);
+{ the launcher waits for this program to end, puts the ready version in place and starts it with AParameters. The
+  program is to be closed then. False: no launcher }
+function RestartToUpdate(const AParameters: string = ''): Boolean;
+{ the ready version is put in place when this program has ended }
 procedure UpdateAfterExit;
-{ starts the launcher, which waits for this program to end; then close it. False: no launcher }
-function RestartToUpdate: Boolean;
+{ the ready version is not wanted after all }
+procedure DiscardReady;
+{ what became of an update since the last call }
+function TakeUpdateResult(out AFrom, ATo: string): TUpdateResult;
 
 implementation
 
 {$REGION 'uses'}
 uses
-  System.SysUtils,
   System.Classes,
   System.IOUtils,
-  System.Json,
-  Winapi.Windows,
-  Launcher.Install;
+  System.Json;
 {$ENDREGION}
 
 const
   { Launcher's switches and exit codes, without the launcher in the application }
   SwitchCheck = '--launcher-check';
+  SwitchCheckDue = '--launcher-check=due';
+  SwitchGet = '--launcher-get';
   SwitchRestart = '--launcher-restart=';
   SwitchAfter = '--launcher-after=';
   CheckNothingNew = 0;
-  CheckReady = 10;
+  CheckFound = 10;
+  SkippedFileName = 'skipped.txt';
 
 var
-  { RestartToUpdate has a launcher waiting already }
-  GRestarting: Boolean;
+  { a launcher waits for this program to end already }
+  GWaiting: Boolean;
 
 function OwnVersion: string;
 begin
@@ -65,33 +102,46 @@ begin
     HiWord(Fixed.dwFileVersionLS)]);
 end;
 
+{ the installation's folder; '' when this program is not in one }
 function Root: string;
 begin
   Result := '';
   var Folder := ExcludeTrailingPathDelimiter(ExtractFilePath(ParamStr(0)));
-  if SameText(ExtractFileName(Folder), AppFolderName) then
+  if SameText(ExtractFileName(Folder), AppFolderName) and (FolderVersion(Folder) <> '') then
     Result := ExtractFilePath(Folder);
 end;
 
 function LauncherFile: string;
 begin
   Result := '';
-  var State := Root + UpdateFolderName + '\state.json';
-  if (Root = '') or not FileExists(State) then
+  if Root = '' then
     Exit;
-  try
-    var Json := ParseJsonObject(TFile.ReadAllText(State, TEncoding.UTF8));
-    if Json <> nil then
-      try
-        var Name := ExtractFileName(Json.S['launcher']);
-        if (Name <> '') and FileExists(Root + Name) then
-          Result := Root + Name;
-      finally
-        Json.Free;
-      end;
-  except
-    { being written just now, or damaged }
-  end;
+  var State := Root + UpdateFolderName + '\state.json';
+  if FileExists(State) then
+    try
+      var Json := ParseJsonObject(TFile.ReadAllText(State, TEncoding.UTF8));
+      if Json <> nil then
+        try
+          var Name := ExtractFileName(Json.S['launcher']);
+          if (Name <> '') and FileExists(Root + Name) then
+            Exit(Root + Name);
+        finally
+          Json.Free;
+        end;
+    except
+      { being written just now, or damaged }
+    end;
+  { it has not run yet: it is the only program beside app }
+  var Found := TDirectory.GetFiles(Root, '*.exe');
+  if Length(Found) = 1 then
+    Result := Found[0];
+end;
+
+{ nil without a launcher }
+function Installation: TInstallation;
+begin
+  var FileName := LauncherFile;
+  Result := if FileName = '' then nil else TInstallation.Create(FileName, ExtractFileName(ParamStr(0)));
 end;
 
 function ReadyVersion: string;
@@ -119,12 +169,30 @@ begin
   end;
 end;
 
-procedure CheckForUpdate(const AAnswer: TUpdateAnswer);
+function SkippedVersion: string;
 begin
-  var Process := StartLauncher(SwitchCheck);
+  Result := '';
+  var FileName := Root + UpdateFolderName + '\' + SkippedFileName;
+  if FileExists(FileName) then
+    try
+      Result := TFile.ReadAllText(FileName, TEncoding.UTF8).Trim;
+    except
+      { told once more then }
+    end;
+end;
+
+procedure SkipVersion(const AVersion: string);
+begin
+  if Root <> '' then
+    TFile.WriteAllText(Root + UpdateFolderName + '\' + SkippedFileName, AVersion, TEncoding.UTF8);
+end;
+
+procedure CheckForUpdate(ADue: Boolean; const AAnswer: TUpdateAnswer);
+begin
+  var Process := StartLauncher(if ADue then SwitchCheckDue else SwitchCheck);
   if Process = 0 then
   begin
-    AAnswer(usNoLauncher, '');
+    AAnswer(usNoLauncher, Default(TRelease));
     Exit;
   end;
   TThread.CreateAnonymousThread(
@@ -137,32 +205,115 @@ begin
       TThread.Queue(nil,
         procedure
         begin
-          case Code of
-            CheckNothingNew: AAnswer(usLatest, '');
-            CheckReady: AAnswer(usReady, ReadyVersion);
-          else
-            AAnswer(usFailed, '');
+          var Release := Default(TRelease);
+          var State := if Code = CheckNothingNew then usLatest else usFailed;
+          var Folder := Installation;
+          if (Code = CheckFound) and (Folder <> nil) then
+          begin
+            Release := Folder.ReadNewest;
+            if Release.Found then
+              State := if Release.Version = SkippedVersion then usSkipped else usAvailable;
           end;
+          Folder.Free;
+          AAnswer(State, Release);
         end);
     end).Start;
 end;
 
-procedure UpdateAfterExit;
+procedure StartWaiting(const AParameters: string);
 begin
-  if GRestarting then
+  var Process := StartLauncher(AParameters);
+  if Process = 0 then
     Exit;
-  var Process := StartLauncher(SwitchAfter + IntToStr(GetCurrentProcessId));
-  if Process <> 0 then
-    CloseHandle(Process);
+  CloseHandle(Process);
+  GWaiting := True;
 end;
 
-function RestartToUpdate: Boolean;
+function RestartToUpdate(const AParameters: string): Boolean;
 begin
-  var Process := StartLauncher(SwitchRestart + IntToStr(GetCurrentProcessId));
-  Result := Process <> 0;
-  GRestarting := Result;
-  if Result then
-    CloseHandle(Process);
+  { one that waits already (UpdateAfterExit) does no harm: only one of them finds the ready version }
+  GWaiting := False;
+  StartWaiting((SwitchRestart + IntToStr(GetCurrentProcessId) + ' ' + AParameters).Trim);
+  Result := GWaiting;
+end;
+
+procedure UpdateAfterExit;
+begin
+  if not GWaiting then
+    StartWaiting(SwitchAfter + IntToStr(GetCurrentProcessId));
+end;
+
+procedure DiscardReady;
+begin
+  var Folder := Installation;
+  if Folder <> nil then
+    Folder.Discard;
+  Folder.Free;
+end;
+
+function TakeUpdateResult(out AFrom, ATo: string): TUpdateResult;
+begin
+  AFrom := '';
+  ATo := '';
+  var Folder := Installation;
+  Result := if Folder = nil then urNone else Folder.TakeResult(AFrom, ATo);
+  Folder.Free;
+end;
+
+{ ---- TUpdateDownload ---- }
+
+constructor TUpdateDownload.Create;
+begin
+  inherited;
+  FProcess := StartLauncher(SwitchGet);
+end;
+
+destructor TUpdateDownload.Destroy;
+begin
+  if FProcess <> 0 then
+    CloseHandle(FProcess);
+  inherited;
+end;
+
+{ from the file itself. Its folder would only know the size after the launcher has closed it }
+function TUpdateDownload.Percent: Integer;
+begin
+  Result := 0;
+  var Handle := CreateFile(PChar(Root + UpdateFolderName + '\download.zip'), FILE_READ_ATTRIBUTES,
+    FILE_SHARE_READ or FILE_SHARE_WRITE or FILE_SHARE_DELETE, nil, OPEN_EXISTING, 0, 0);
+  if Handle = INVALID_HANDLE_VALUE then
+    Exit;
+  if FSize = 0 then
+  begin
+    var Folder := Installation;
+    if Folder <> nil then
+      FSize := Folder.ReadNewest.AssetSize;
+    Folder.Free;
+  end;
+  var Received: Int64 := 0;
+  if GetFileSizeEx(Handle, Received) and (FSize > 0) then
+    Result := if Received >= FSize then 100 else Integer(Received * 100 div FSize);
+  CloseHandle(Handle);
+end;
+
+function TUpdateDownload.Ended(out AReady: Boolean): Boolean;
+begin
+  AReady := False;
+  if FProcess = 0 then
+    Exit(True);
+  Result := WaitForSingleObject(FProcess, 0) = WAIT_OBJECT_0;
+  var Code: DWORD := 0;
+  if Result and GetExitCodeProcess(FProcess, Code) then
+    AReady := (Code = CheckFound) and (ReadyVersion <> '');
+end;
+
+{ whatever it leaves half done is not seen: ready appears by one renaming, and the next download begins anew }
+procedure TUpdateDownload.Stop;
+begin
+  if (FProcess = 0) or not TerminateProcess(FProcess, 1) then
+    Exit;
+  WaitForSingleObject(FProcess, 5000);
+  System.SysUtils.DeleteFile(Root + UpdateFolderName + '\download.zip');
 end;
 
 end.

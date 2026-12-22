@@ -7,6 +7,8 @@ unit Launcher.Install;
     update\ready\       a downloaded version, whole: it is put in place at the next start
     update\old\         the version before, kept to go back to
     update\state.json   the last check, a version not to take again
+    update\newest.json  the newest release, for the user (TNewestRelease)
+    update\result.json  what became of the last update, until the application has told the user
 
   A version is put in place by renaming folders, and what a stop half way leaves is finished or undone at the next start
   (Recover). Windows renames the folder of a running program too, which would then load the new version's files: InUse
@@ -16,11 +18,15 @@ interface
 
 {$REGION 'uses'}
 uses
-  System.SysUtils;
+  System.SysUtils,
+  Launcher.Releases;
 {$ENDREGION}
 
 type
   EInstall = class(Exception);
+
+  { urInUse: a program of the folder was running }
+  TUpdateResult = (urNone, urDone, urInUse, urFailed);
 
   TInstallation = class
   private
@@ -53,6 +59,17 @@ type
     function Apply: Boolean;
     { back to the version before; the present one is not taken again }
     function GoBack: Boolean;
+    { ready is not wanted after all }
+    procedure Discard;
+
+    { the newest release, kept for the application; Version '' when there is none }
+    procedure WriteNewest(const ARelease: TRelease);
+    function ReadNewest: TRelease;
+    { ARelease is newer than what is installed, and is not one that did not run }
+    function IsNewer(const ARelease: TRelease): Boolean;
+    procedure WriteResult(AResult: TUpdateResult; const AFrom, ATo: string);
+    { and forgets it }
+    function TakeResult(out AFrom, ATo: string): TUpdateResult;
 
     { the present version was put in place and has not yet been seen to run }
     function OnTrial: Boolean;
@@ -68,6 +85,8 @@ const
   AppFolderName = 'app';
   UpdateFolderName = 'update';
   ReleaseFileName = 'release.json';
+  NewestFileName = 'newest.json';
+  ResultFileName = 'result.json';
 
 { the version in a folder's release.json, '' none }
 function FolderVersion(const AFolder: string): string;
@@ -78,11 +97,11 @@ implementation
 uses
   System.Classes,
   System.DateUtils,
+  System.Hash,
   System.IOUtils,
   System.Json,
   System.Zip,
-  Winapi.Windows,
-  Launcher.Releases;
+  Winapi.Windows;
 {$ENDREGION}
 
 function FolderVersion(const AFolder: string): string;
@@ -116,6 +135,24 @@ begin
     Sleep(100);
   end;
   Result := False;
+end;
+
+{ whole or not at all, for a reader may come at any time. Not written: the next one is }
+procedure WriteText(const AFileName, AText: string);
+begin
+  var Temporary := Format('%s.%d', [AFileName, GetCurrentProcessId]);
+  try
+    TFile.WriteAllText(Temporary, AText, TEncoding.UTF8);
+    for var Attempt := 1 to 10 do
+    begin
+      if MoveFileEx(PChar(Temporary), PChar(AFileName), MOVEFILE_REPLACE_EXISTING) then
+        Exit;
+      Sleep(20);
+    end;
+  except
+    { a full disk: the program is started all the same }
+  end;
+  System.SysUtils.DeleteFile(Temporary);
 end;
 
 procedure RemoveFolder(const AFolder: string);
@@ -214,6 +251,11 @@ end;
 
 procedure TInstallation.WriteState(const AName, AValue: string);
 begin
+  { several launchers may run at once, and each writes the whole file }
+  var Name := 'Local\lumi-launcher-state-' + THashSHA2.GetHashString(FRoot.ToLower).Substring(0, 32);
+  var Mutex := CreateMutex(nil, False, PChar(Name));
+  if Mutex <> 0 then
+    WaitForSingleObject(Mutex, 5000);
   var State: TJsonObject := nil;
   try
     if FileExists(StateFile) then
@@ -228,9 +270,14 @@ begin
       Exit;
     State.S[AName] := AValue;
     ForceDirectories(UpdateFolder);
-    TFile.WriteAllText(StateFile, State.ToJson, TEncoding.UTF8);
+    WriteText(StateFile, State.ToJson);
   finally
     State.Free;
+    if Mutex <> 0 then
+    begin
+      ReleaseMutex(Mutex);
+      CloseHandle(Mutex);
+    end;
   end;
 end;
 
@@ -349,6 +396,93 @@ begin
   Result := RenamePath(OldFolder, App);
   if not Result then
     RenamePath(Bad, App);
+end;
+
+procedure TInstallation.Discard;
+begin
+  { away at once: a ready that is half deleted would be put in place }
+  RemoveFolder(UpdateFolder + 'unpacked');
+  if RenamePath(ReadyFolder, UpdateFolder + 'unpacked') then
+    RemoveFolder(UpdateFolder + 'unpacked');
+end;
+
+procedure TInstallation.WriteNewest(const ARelease: TRelease);
+begin
+  var Json := JsonObjectOf(['version', ARelease.Version, 'name', ARelease.AssetName, 'size', ARelease.AssetSize,
+    'notes', ARelease.Notes, 'published', ARelease.PublishedAt, 'page', ARelease.PageUrl]);
+  try
+    WriteText(UpdateFolder + NewestFileName, Json.ToJson);
+  finally
+    Json.Free;
+  end;
+end;
+
+function TInstallation.ReadNewest: TRelease;
+begin
+  Result := Default(TRelease);
+  var FileName := UpdateFolder + NewestFileName;
+  if not FileExists(FileName) then
+    Exit;
+  try
+    var Json := ParseJsonObject(TFile.ReadAllText(FileName, TEncoding.UTF8));
+    if Json <> nil then
+      try
+        Result.Version := Json.S['version'];
+        Result.AssetName := Json.S['name'];
+        Result.AssetSize := Json.L['size'];
+        Result.Notes := Json.S['notes'];
+        Result.PublishedAt := Json.S['published'];
+        Result.PageUrl := Json.S['page'];
+      finally
+        Json.Free;
+      end;
+  except
+    { damaged: until the next check }
+  end;
+end;
+
+function TInstallation.IsNewer(const ARelease: TRelease): Boolean;
+begin
+  var Newest, Present: TReleaseVersion;
+  Result := TReleaseVersion.TryParse(ARelease.Version, Newest) and (ARelease.Version <> SkippedVersion) and
+    { never back to an older one, whatever the repository says }
+    not (TReleaseVersion.TryParse(InstalledVersion, Present) and (Newest.CompareTo(Present) <= 0));
+end;
+
+procedure TInstallation.WriteResult(AResult: TUpdateResult; const AFrom, ATo: string);
+begin
+  var Json := JsonObjectOf(['result', Ord(AResult), 'from', AFrom, 'to', ATo]);
+  try
+    WriteText(UpdateFolder + ResultFileName, Json.ToJson);
+  finally
+    Json.Free;
+  end;
+end;
+
+function TInstallation.TakeResult(out AFrom, ATo: string): TUpdateResult;
+begin
+  Result := urNone;
+  AFrom := '';
+  ATo := '';
+  var FileName := UpdateFolder + ResultFileName;
+  if not FileExists(FileName) then
+    Exit;
+  try
+    var Json := ParseJsonObject(TFile.ReadAllText(FileName, TEncoding.UTF8));
+    if Json <> nil then
+      try
+        var Number := Json.I['result'];
+        if (Number >= Ord(Low(TUpdateResult))) and (Number <= Ord(High(TUpdateResult))) then
+          Result := TUpdateResult(Number);
+        AFrom := Json.S['from'];
+        ATo := Json.S['to'];
+      finally
+        Json.Free;
+      end;
+  except
+    { nothing to tell then }
+  end;
+  System.SysUtils.DeleteFile(FileName);
 end;
 
 function TInstallation.OnTrial: Boolean;

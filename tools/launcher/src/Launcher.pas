@@ -1,11 +1,11 @@
 unit Launcher;
 
-{ A small program that starts an application and keeps it up to date from the releases of a GitHub repository. Each
-  application has a launcher of its own, a few lines around RunLauncher: docs\launcher.md.
+{ A small program that keeps an application up to date from the releases of a GitHub repository, and downloads it when
+  there is none yet. Each application has a launcher of its own, a few lines around RunLauncher: docs\launcher.md.
 
-  The application is started first, with the launcher's own parameters. Then the releases are looked at, and a newer
-  one is downloaded and put aside; the next start puts it in place. Nothing is asked and an error is only written to
-  update\launcher.log - except when there is no application yet: then it is downloaded in view. }
+  The application asks its launcher (Launcher.Client): to look for a newer release, to download it into update\ready,
+  and to put it in place once the application has ended. It tells the user itself (Launcher.Prompt). With Silent the
+  launcher does all that on its own after it has started the application, and nothing is asked. }
 
 interface
 
@@ -23,6 +23,8 @@ type
     AssetPrefix: string;
     { the publisher's Ed25519 key (launchertool keygen). With it, a release without its signature is not taken }
     PublicKey: string;
+    { updates without asking, for an application that knows nothing of its launcher }
+    Silent: Boolean;
     { hours between two looks at the releases }
     CheckHours: Integer;
     class operator Initialize(out ASettings: TLauncherSettings);
@@ -32,17 +34,21 @@ procedure RunLauncher(const ASettings: TLauncherSettings);
 
 { the launcher's own switches, only as its first parameter; anything else is the application's }
 const
-  { looks now, whatever CheckHours says; the exit code is one of Check... }
+  { looks whether there is a newer release; the exit code is one of Check... }
   SwitchCheck = '--launcher-check';
-  { --launcher-restart=<process id>: waits for the application to end, updates and starts it }
+  { the same, but not before CheckHours have passed: until then what is known already }
+  SwitchCheckDue = '--launcher-check=due';
+  { downloads the newer release into update\ready; CheckFound when it is there }
+  SwitchGet = '--launcher-get';
+  { --launcher-restart=<process id> [parameters]: waits for the application to end, puts ready in place and starts it }
   SwitchRestart = '--launcher-restart=';
-  { --launcher-after=<process id>: waits for the application to end and updates, without starting it }
+  { --launcher-after=<process id>: the same without starting it }
   SwitchAfter = '--launcher-after=';
   { --launcher-info=<file>: writes the settings as JSON (publish.ps1) }
   SwitchInfo = '--launcher-info=';
 
   CheckNothingNew = 0;
-  CheckReady = 10;
+  CheckFound = 10;
   CheckFailed = 11;
 
 implementation
@@ -63,6 +69,8 @@ uses
 const
   { an application that ends this soon with a system error is a bad version }
   TrialTime = 10000;
+  { an application may ask about unsaved work before it ends. After that it is not started again by itself }
+  RestartTime = 60000;
   LogLimit = 64 * 1024;
 
 type
@@ -74,11 +82,17 @@ type
     function Keep(const AName: string; AWait: DWORD): THandle;
     procedure LetGo(AMutex: THandle);
     procedure Log(const AText: string);
-    procedure PutInPlace;
-    procedure WaitForEnd(const AProcessId: string);
+    { AAsked: the user waits for it and is to know when it was not done }
+    procedure PutInPlace(AAsked: Boolean);
+    function WaitForEnd(const AProcessId: string; ATime: DWORD): Boolean;
     function StartProgram(const AParameters: string): THandle;
-    function Update(const AProgress: TInstallProgress): Boolean;
-    function UpdateLocked(AAlways: Boolean): Integer;
+    function Look: TRelease;
+    procedure Download(const ARelease: TRelease; const AProgress: TInstallProgress);
+    function Locked(AWait: DWORD; const AWork: TFunc<Boolean>): Integer;
+    function Check(AAlways: Boolean): Integer;
+    function Get: Integer;
+    procedure UpdateSilently;
+    procedure RunProgram(const AParameters: string);
     function FirstInstall: Boolean;
     procedure WriteInfo(const AFileName: string);
   public
@@ -90,7 +104,7 @@ type
 class operator TLauncherSettings.Initialize(out ASettings: TLauncherSettings);
 begin
   ASettings.TagPrefix := 'v';
-  ASettings.CheckHours := 6;
+  ASettings.CheckHours := 24;
 end;
 
 { the command line after the program's name, as it was typed: quotes are kept }
@@ -156,7 +170,7 @@ begin
   CloseHandle(AMutex);
 end;
 
-procedure TLauncher.PutInPlace;
+procedure TLauncher.PutInPlace(AAsked: Boolean);
 begin
   var Mutex := Keep('place', 10000);
   if Mutex = 0 then
@@ -167,7 +181,19 @@ begin
       var Version := FInstallation.ReadyVersion;
       if Version <> '' then
       begin
-        Log(if FInstallation.Apply then 'updated to ' + Version else Version + ' waits: the program is in use');
+        var Before := FInstallation.InstalledVersion;
+        if FInstallation.Apply then
+        begin
+          Log('updated to ' + Version);
+          if Before <> '' then
+            FInstallation.WriteResult(urDone, Before, Version);
+        end
+        else
+        begin
+          Log(Version + ' waits: the program is in use');
+          if AAsked then
+            FInstallation.WriteResult(urInUse, Before, Version);
+        end;
       end;
     except
       on E: Exception do
@@ -178,12 +204,12 @@ begin
   end;
 end;
 
-procedure TLauncher.WaitForEnd(const AProcessId: string);
+function TLauncher.WaitForEnd(const AProcessId: string; ATime: DWORD): Boolean;
 begin
   var Running := OpenProcess(SYNCHRONIZE, False, StrToIntDef(AProcessId, 0));
   if Running = 0 then
-    Exit;
-  WaitForSingleObject(Running, 30000);
+    Exit(True);
+  Result := WaitForSingleObject(Running, ATime) = WAIT_OBJECT_0;
   CloseHandle(Running);
 end;
 
@@ -203,60 +229,54 @@ begin
   Result := Process.hProcess;
 end;
 
-{ True when a newer version was put aside }
-function TLauncher.Update(const AProgress: TInstallProgress): Boolean;
+{ the newest release; not Found when there is nothing newer than what is installed }
+function TLauncher.Look: TRelease;
 begin
-  Result := False;
-  var Release := NewestRelease(FSettings.Repository, FSettings.TagPrefix, FSettings.AssetPrefix);
+  Result := NewestRelease(FSettings.Repository, FSettings.TagPrefix, FSettings.AssetPrefix);
   FInstallation.CheckDone;
-  if not Release.Found then
-    Exit;
-  var Newest, Present: TReleaseVersion;
-  TReleaseVersion.TryParse(Release.Version, Newest);
-  { never back to an older one, whatever the repository says }
-  for var Version in [FInstallation.InstalledVersion, FInstallation.ReadyVersion] do
-    if TReleaseVersion.TryParse(Version, Present) and (Newest.CompareTo(Present) <= 0) then
-      Exit(False);
-  if Release.Version = FInstallation.SkippedVersion then
-    Exit;
+  FInstallation.WriteNewest(Result);
+  if not FInstallation.IsNewer(Result) then
+    Result := Default(TRelease);
+end;
 
+procedure TLauncher.Download(const ARelease: TRelease; const AProgress: TInstallProgress);
+begin
+  if ARelease.Version = FInstallation.ReadyVersion then
+    Exit;
   var FileName := FInstallation.DownloadFile;
   try
-    DownloadRelease(Release, FileName, FSettings.PublicKey,
+    DownloadRelease(ARelease, FileName, FSettings.PublicKey,
       function(AReceived, ATotal: Int64): Boolean
       begin
         Result := not Assigned(AProgress) or AProgress(AReceived, ATotal);
       end);
     var Mutex := Keep('place', 10000);
     if Mutex = 0 then
-      Exit;
+      raise EInstall.Create('another launcher is at work');
     try
-      FInstallation.Prepare(FileName, Release.Version);
+      FInstallation.Prepare(FileName, ARelease.Version);
     finally
       LetGo(Mutex);
     end;
-    Log(Release.Version + ' is ready');
-    Result := True;
+    Log(ARelease.Version + ' is ready');
   finally
     System.SysUtils.DeleteFile(FileName);
   end;
 end;
 
-{ one look at a time for an installation }
-function TLauncher.UpdateLocked(AAlways: Boolean): Integer;
+{ one look or download at a time for an installation. The answer is an exit code: AWork's True is CheckFound }
+function TLauncher.Locked(AWait: DWORD; const AWork: TFunc<Boolean>): Integer;
 begin
   Result := CheckFailed;
   if not FInstallation.Writable then
     Exit;
-  var Mutex := Keep('check', 0);
+  var Mutex := Keep('check', AWait);
   if Mutex = 0 then
     Exit;
   try
     try
       FInstallation.NameLauncher;
-      if AAlways or FInstallation.CheckDue(FSettings.CheckHours) then
-        Update(nil);
-      Result := if FInstallation.ReadyVersion <> '' then CheckReady else CheckNothingNew;
+      Result := if AWork() then CheckFound else CheckNothingNew;
     except
       on E: Exception do
       begin
@@ -268,6 +288,42 @@ begin
   finally
     LetGo(Mutex);
   end;
+end;
+
+function TLauncher.Check(AAlways: Boolean): Integer;
+begin
+  Result := Locked(5000,
+    function: Boolean
+    begin
+      Result := if AAlways or FInstallation.CheckDue(FSettings.CheckHours) then Look.Found
+        else FInstallation.IsNewer(FInstallation.ReadNewest);
+    end);
+end;
+
+function TLauncher.Get: Integer;
+begin
+  Result := Locked(30000,
+    function: Boolean
+    begin
+      var Release := Look;
+      Result := Release.Found;
+      if Result then
+        Download(Release, nil);
+    end);
+end;
+
+procedure TLauncher.UpdateSilently;
+begin
+  Locked(0,
+    function: Boolean
+    begin
+      Result := False;
+      if not FInstallation.CheckDue(FSettings.CheckHours) then
+        Exit;
+      var Release := Look;
+      if Release.Found then
+        Download(Release, nil);
+    end);
 end;
 
 function TLauncher.FirstInstall: Boolean;
@@ -283,21 +339,18 @@ begin
     Exit;
   try
     var Problem := '';
-    var Found := False;
     var Stopped := not InstallInView(FSettings.Title,
       procedure(const AProgress: TInstallProgress)
       begin
-        Found := Update(AProgress) or (FInstallation.ReadyVersion <> '');
+        var Release := Look;
+        if not Release.Found then
+          raise EInstall.Create('no release in ' + FSettings.Repository);
+        Download(Release, AProgress);
       end, Problem);
     if Stopped then
       Exit;
     if Problem = '' then
-    begin
-      if Found then
-        PutInPlace
-      else
-        Problem := 'no release in ' + FSettings.Repository;
-    end;
+      PutInPlace(False);
     Result := FInstallation.Installed;
     if not Result then
     begin
@@ -324,37 +377,43 @@ procedure TLauncher.Run;
 begin
   var First := ParamStr(1);
   if First.StartsWith(SwitchInfo) then
+    WriteInfo(First.Substring(Length(SwitchInfo)))
+  else if (First = SwitchCheck) or (First = SwitchCheckDue) then
+    ExitCode := Check(First = SwitchCheck)
+  else if First = SwitchGet then
+    ExitCode := Get
+  else if First.StartsWith(SwitchAfter) then
   begin
-    WriteInfo(First.Substring(Length(SwitchInfo)));
-    Exit;
-  end;
-  if First = SwitchCheck then
+    WaitForEnd(First.Substring(Length(SwitchAfter)), INFINITE);
+    PutInPlace(True);
+    if FSettings.Silent then
+      UpdateSilently;
+  end
+  else if First.StartsWith(SwitchRestart) then
   begin
-    ExitCode := UpdateLocked(True);
-    Exit;
-  end;
-  if First.StartsWith(SwitchAfter) then
+    var Id := First.Substring(Length(SwitchRestart));
+    var Ended := WaitForEnd(Id, RestartTime);
+    if not Ended then
+      WaitForEnd(Id, INFINITE);
+    PutInPlace(True);
+    if Ended then
+      RunProgram(OwnParameters.Substring(Length(First)).TrimLeft);
+  end
+  else
   begin
-    WaitForEnd(First.Substring(Length(SwitchAfter)));
-    PutInPlace;
-    if UpdateLocked(False) = CheckReady then
-      PutInPlace;
-    Exit;
+    PutInPlace(False);
+    RunProgram(OwnParameters);
   end;
-  var Parameters := OwnParameters;
-  if First.StartsWith(SwitchRestart) then
-  begin
-    Parameters := '';
-    WaitForEnd(First.Substring(Length(SwitchRestart)));
-  end;
+end;
 
-  PutInPlace;
+procedure TLauncher.RunProgram(const AParameters: string);
+begin
   if not FInstallation.Installed and not FirstInstall then
   begin
     ExitCode := 1;
     Exit;
   end;
-  var Process := StartProgram(Parameters);
+  var Process := StartProgram(AParameters);
   if FInstallation.OnTrial then
   begin
     var Code: DWORD := STILL_ACTIVE;
@@ -365,12 +424,14 @@ begin
     begin
       Log(Format('the new version does not run (%x)', [Code]));
       var Mutex := Keep('place', 10000);
+      var Bad := FInstallation.InstalledVersion;
       if (Mutex <> 0) and FInstallation.GoBack then
       begin
         Log('back to ' + FInstallation.InstalledVersion);
+        FInstallation.WriteResult(urFailed, FInstallation.InstalledVersion, Bad);
         if Process <> 0 then
           CloseHandle(Process);
-        Process := StartProgram(Parameters);
+        Process := StartProgram(AParameters);
       end;
       LetGo(Mutex);
     end
@@ -384,14 +445,23 @@ begin
     Exit;
   end;
   CloseHandle(Process);
-  UpdateLocked(False);
+  if FSettings.Silent then
+    UpdateSilently;
 end;
 
 procedure RunLauncher(const ASettings: TLauncherSettings);
 begin
   var Launcher := TLauncher.Create(ASettings);
   try
-    Launcher.Run;
+    try
+      Launcher.Run;
+    except
+      on E: Exception do
+      begin
+        Launcher.Log(string(E.ClassName) + ': ' + E.Message);
+        ExitCode := 1;
+      end;
+    end;
   finally
     Launcher.Free;
   end;

@@ -34,6 +34,7 @@ class Site:
         shutil.rmtree(self.home, ignore_errors=True)
         self.home.mkdir(parents=True)
         self.releases, self.files, self.asked, self.key, self.repository = [], {}, [], '', 'test/repo'
+        self.silent, self.slow = '', 0
         site = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
@@ -46,7 +47,14 @@ class Site:
                 self.send_response(200 if body is not None else 404)
                 self.send_header('Content-Length', str(len(body or b'')))
                 self.end_headers()
-                self.wfile.write(body or b'')
+                body = body or b''
+                if site.slow and self.path.endswith('.zip'):
+                    with contextlib.suppress(OSError):
+                        for at in range(0, len(body), len(body) // 10 + 1):
+                            self.wfile.write(body[at:at + len(body) // 10 + 1])
+                            time.sleep(site.slow)
+                else:
+                    self.wfile.write(body)
 
             def log_message(self, *a):
                 pass
@@ -80,13 +88,24 @@ class Site:
 
     def start(self, args='', exe=None):
         env = os.environ | {'LAUNCHER_TEST_API': self.url, 'LAUNCHER_TEST_OUT': str(self.home / 'ran-'),
-                            'LAUNCHER_TEST_KEY': self.key}
+                            'LAUNCHER_TEST_KEY': self.key, 'LAUNCHER_TEST_SILENT': self.silent}
         return subprocess.Popen(f'"{exe or self.root / "Test.exe"}" {args}', env=env, cwd=self.home)
 
     def run(self, args=''):
         code = self.start(args).wait(30)
         time.sleep(.3)
         return code
+
+    def app(self, args):
+        code = self.start(args, exe=self.root / 'app/App.exe').wait(30)
+        time.sleep(.3)
+        return code
+
+    def wait_for(self, what):
+        deadline = time.time() + 15
+        while time.time() < deadline and not what():
+            time.sleep(.1)
+        time.sleep(.3)
 
     def ran(self):
         """(version, parameters, launcher, ready) of each start of the application"""
@@ -143,7 +162,24 @@ def looks_only_now_and_then(s):
     s.run(); s.run(); s.run()
     assert len(s.asked) == 1, s.asked
     assert s.run('--launcher-check') == 0 and len(s.asked) == 2 and len(s.ran()) == 3
-    s.release('1.0.1')
+
+
+def looks_for_the_program(s):
+    s.install('1.0.0')
+    s.run()
+    assert not s.asked  # the program asks, not the launcher
+    assert s.run('--launcher-check=due') == 0 and len(s.asked) == 1
+    s.release('1.1.0', body='## New\n- 한글', published_at='2026-12-22T01:02:03Z', html_url='https://x/y')
+    assert s.run('--launcher-check=due') == 0 and len(s.asked) == 1  # too soon
+    assert s.run('--launcher-check') == 10 and len(s.asked) == 2
+    assert s.run('--launcher-check=due') == 10 and len(s.asked) == 2  # known already
+    newest = json.loads((s.root / 'update/newest.json').read_text('utf-8-sig'))
+    assert newest['version'] == '1.1.0' and newest['notes'] == '## New\n- 한글' and newest['page'] == 'https://x/y', newest
+    assert newest['name'] == 'app-1.1.0.zip' and newest['size'] > 1e6, newest
+    assert not (s.root / 'update/ready').exists() and s.versions() == ['1.0.0']
+    s.releases.clear()
+    assert s.run('--launcher-check') == 0 == s.run('--launcher-check=due')
+    s.release('1.2.0', body=None)
     assert s.run('--launcher-check') == 10
 
 
@@ -172,12 +208,12 @@ def bad_archives(s):
                                 ('1.3.0', package('1.3.0', inside='1.0.5'), 'another version'),
                                 ('1.4.0', b'not a zip at all', 'check:')):
         s.release(version, data)
-        assert s.run('--launcher-check') == 11, version
+        assert s.run('--launcher-get') == 11, version
         assert word in s.log().splitlines()[-1], s.log()
     s.run()
     assert s.versions() == ['1.0.0'] and not (s.home / 'out.txt').exists() and not (s.root / 'out.txt').exists()
     s.release('1.5.0', digest=False)
-    assert s.run('--launcher-check') == 11 and 'no digest' in s.log()
+    assert s.run('--launcher-get') == 11 and 'no digest' in s.log()
 
 
 def crash_goes_back(s):
@@ -234,27 +270,60 @@ def stopped_half_way(s):
 def restart_from_the_program(s):
     s.install('1.0.0')
     s.release('1.1.0')
-    s.run()
-    assert s.ran()[0][2] in ('', 'Test.exe')
-    # started by itself, as a file association would: it asks its launcher
-    s.start('restart', exe=s.root / 'app/App.exe').wait(30)
-    deadline = time.time() + 15
-    while time.time() < deadline and len(s.ran()) < 3:
-        time.sleep(.2)
+    # the program is started by itself, as a file association would, and its launcher has never run
+    assert s.app('get') % 100 == 10, s.log()
+    s.app('restart')
+    s.wait_for(lambda: len(s.ran()) == 3)
     rows = s.ran()
-    assert rows[1][0] == '1.0.0' and rows[1][3] == '1.1.0' and rows[2][:2] == ('1.1.0', ''), (rows, s.log())
+    assert rows[0][2] == 'Test.exe' and rows[1][3] == '1.1.0', rows
+    assert rows[2][:2] == ('1.1.0', 'again "a b"'), (rows, s.log())
+    assert s.app('result') == 1 and s.app('result') == 0  # done, and told once
+
+
+def download_from_the_program(s):
+    s.install('1.0.0')
+    s.release('1.1.0')
+    s.slow = .1
+    assert s.app('get stop') == 111, s.log()  # it saw the progress and stopped
+    assert not (s.root / 'update/ready').exists() and not (s.root / 'update/download.zip').exists()
+    assert s.app('get') == 110, s.log()
+    s.app('discard')
+    assert not (s.root / 'update/ready').exists() and not (s.root / 'update/unpacked').exists()
+    s.run()
+    assert set(s.versions()) == {'1.0.0'}
+
+
+def other_window_open(s):
+    s.install('1.0.0')
+    s.release('1.1.0')
+    assert s.run('--launcher-get') == 10
+    other = s.start('wait 6000', exe=s.root / 'app/App.exe')
+    time.sleep(.5)
+    s.app('restart')
+    s.wait_for(lambda: len(s.ran()) == 3)
+    assert s.versions() == ['1.0.0'] * 3 and s.app('result') == 2, (s.ran(), s.log())
+    other.wait(30)
+    s.run()
+    assert s.versions()[-1] == '1.1.0'
+
+
+def restart_into_a_crash(s):
+    s.install('1.0.0')
+    s.release('1.1.0', package('1.1.0', behave='crash'))
+    assert s.run('--launcher-get') == 10
+    s.app('restart')
+    s.wait_for(lambda: len(s.ran()) == 2)
+    assert s.versions() == ['1.0.0'] * 2 and s.app('result') == 3, (s.ran(), s.log())
+    assert s.run('--launcher-check') == 0  # that version is not offered again
 
 
 def update_after_the_program(s):
     s.install('1.0.0')
     s.run()
     s.release('1.1.0', package('1.1.0', behave='crash'))
-    s.check_now()
-    s.start('after', exe=s.root / 'app/App.exe').wait(30)
-    deadline = time.time() + 15
-    while time.time() < deadline and not (s.root / 'app/only-1.1.0.txt').exists():
-        time.sleep(.2)
-    time.sleep(.5)
+    assert s.run('--launcher-get') == 10
+    s.app('after')
+    s.wait_for(lambda: (s.root / 'app/only-1.1.0.txt').exists())
     assert (s.root / 'app/only-1.1.0.txt').exists() and s.versions() == ['1.0.0'] * 2, (s.ran(), s.log())
     s.run()  # the trial is still to come: it crashes, and the old one runs
     assert s.versions() == ['1.0.0'] * 3 and 'back to 1.0.0' in s.log(), (s.ran(), s.log())
@@ -276,11 +345,11 @@ def signatures(s):
         Ed25519PublicKey.from_public_bytes(base64.b64decode(s.key)).verify(
             base64.b64decode(sig), f'app-1.1.0.zip\n{hashlib.sha256(data).hexdigest()}'.encode())
     s.release('1.1.0', data)
-    assert s.run('--launcher-check') == 11 and 'not signed' in s.log()
+    assert s.run('--launcher-get') == 11 and 'not signed' in s.log()
     s.releases.clear(); s.release('1.2.0', package('1.2.0'), sig=sig)  # another asset's signature
-    assert s.run('--launcher-check') == 11 and 'publisher' in s.log()
+    assert s.run('--launcher-get') == 11 and 'publisher' in s.log()
     s.releases.clear(); s.release('1.1.0', data, sig=sig)
-    assert s.run('--launcher-check') == 10, s.log()
+    assert s.run('--launcher-get') == 10, s.log()
 
 
 def first_download(s):
@@ -303,12 +372,19 @@ def many_at_once(s):
 
 TESTS = [updates_at_the_next_start, picks_the_release, never_goes_back, looks_only_now_and_then, offline,
          damaged_download, bad_archives, crash_goes_back, program_in_use, launcher_replaced, stopped_half_way,
+         looks_for_the_program, download_from_the_program, other_window_open, restart_into_a_crash,
          restart_from_the_program, update_after_the_program,
          signatures, first_download, many_at_once]
 
 
+# with Silent: the launcher updates on its own
+SILENT = {updates_at_the_next_start, picks_the_release, never_goes_back, looks_only_now_and_then, offline,
+          damaged_download, crash_goes_back, program_in_use, launcher_replaced, stopped_half_way, many_at_once}
+
+
 def one(test):
     site = Site(test.__name__)
+    site.silent = '1' if test in SILENT else ''
     try:
         test(site)
         return test.__name__, ''
@@ -323,7 +399,7 @@ def one(test):
 if __name__ == '__main__':
     WORK.mkdir(parents=True, exist_ok=True)
     chosen = [t for t in TESTS if not sys.argv[1:] or t.__name__ in sys.argv[1:]]
-    with ThreadPoolExecutor(5) as pool:
+    with ThreadPoolExecutor(6) as pool:
         results = list(pool.map(one, chosen))
     for name, problem in results:
         print('FAIL' if problem else 'ok  ', name, problem)

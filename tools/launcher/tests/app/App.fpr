@@ -21,7 +21,32 @@ begin
     string(GetCommandLine).Substring(Length(ParamStr(0)) + 2).Trim + '|' + ExtractFileName(LauncherFile) + '|' +
     ReadyVersion + sLineBreak);
   if ParamStr(1) = 'restart' then
-    RestartToUpdate
+    RestartToUpdate('again "a b"')
+  else if ParamStr(1) = 'get' then
+  begin
+    { as Launcher.Prompt does, without its windows }
+    var Download := TUpdateDownload.Create;
+    var Ready := False;
+    var Seen := 0;
+    while not Download.Ended(Ready) do
+    begin
+      var Percent := Download.Percent;
+      if (Percent > 0) and (Percent < 100) then
+        Seen := Percent;
+      if (Seen > 0) and (ParamStr(2) = 'stop') then
+        Download.Stop;
+      Sleep(20);
+    end;
+    Download.Free;
+    ExitCode := (if Ready then 10 else 11) + (if Seen > 0 then 100 else 0);
+  end
+  else if ParamStr(1) = 'discard' then
+    DiscardReady
+  else if ParamStr(1) = 'result' then
+  begin
+    var Before, After: string;
+    ExitCode := Ord(TakeUpdateResult(Before, After));
+  end
   else if ParamStr(1) = 'after' then
     UpdateAfterExit
   else if ParamStr(1) = 'wait' then

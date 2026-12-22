@@ -30,6 +30,10 @@ type
     Digest: string;
     { the asset's signature file; '' none }
     SignatureUrl: string;
+    { what the user is shown: the text of the release (Markdown), its time (ISO 8601) and its page }
+    Notes: string;
+    PublishedAt: string;
+    PageUrl: string;
     function Found: Boolean;
   end;
 
@@ -99,6 +103,12 @@ begin
   Result := Version <> '';
 end;
 
+{ '' for null too: a release without a text }
+function TextOf(AObject: TJsonObject; const AName: string): string;
+begin
+  Result := if AObject.Types[AName] = jdtString then AObject.S[AName] else '';
+end;
+
 function PickRelease(const AJson, ATagPrefix, AAssetPrefix: string): TRelease;
 begin
   Result := Default(TRelease);
@@ -130,7 +140,7 @@ begin
           Release.AssetUrl := Asset.S['browser_download_url'];
           Release.AssetSize := Asset.L['size'];
           { null for an asset from before GitHub computed them }
-          if (Asset.Types['digest'] = jdtString) and Asset.S['digest'].StartsWith('sha256:') then
+          if TextOf(Asset, 'digest').StartsWith('sha256:') then
             Release.Digest := Asset.S['digest'].Substring(7).ToLower;
         end
         else if Asset.S['name'] = Release.AssetName + '.sig' then
@@ -138,6 +148,9 @@ begin
       end;
       if Release.Found then
       begin
+        Release.Notes := TextOf(Item, 'body');
+        Release.PublishedAt := TextOf(Item, 'published_at');
+        Release.PageUrl := TextOf(Item, 'html_url');
         Result := Release;
         Best := Version;
       end;
