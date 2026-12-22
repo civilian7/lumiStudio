@@ -273,9 +273,10 @@ resourcestring
   SCmdComponentPackageEditor = '패키지 편집기(&E)...';
   SCmdTools = '도구(&T)';
   SCmdToolsOptions = '옵션(&O)...';
-  SCmdToolsPackageManager = '패키지 관리자(&G)...';
   SCmdToolsRepository = '저장소(&Y)...';
   SCmdToolsTemplateLibraries = '템플릿 라이브러리(&T)...';
+  SCmdToolsThemeEditor = '테마 편집기(&H)...';
+  SCmdToolsLanguageEditor = '언어 편집기(&L)...';
   SCmdToolsCompareFiles = '파일 비교(&F)';
   SCmdFileCompare = '디스크 파일과 비교(&K)';
   SCmdFileCompareWith = '다른 파일과 비교(&W)...';
@@ -345,7 +346,7 @@ type
   end;
 
 const
-  MenuEntries: array[0..366] of TMenuEntry = (
+  MenuEntries: array[0..367] of TMenuEntry = (
     (Level: 0; Id: 'file'; Title: @SCmdFile; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
     (Level: 1; Id: 'file.new'; Title: @SCmdFileNew; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
     (Level: 2; Id: 'file.new.project'; Title: @SCmdFileNewProject; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
@@ -657,9 +658,10 @@ const
     (Level: 0; Id: 'tools'; Title: @SCmdTools; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
     (Level: 1; Id: 'tools.options'; Title: @SCmdToolsOptions; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
-    (Level: 1; Id: 'tools.packageManager'; Title: @SCmdToolsPackageManager; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'tools.repository'; Title: @SCmdToolsRepository; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'tools.templateLibraries'; Title: @SCmdToolsTemplateLibraries; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
+    (Level: 1; Id: 'tools.themeEditor'; Title: @SCmdToolsThemeEditor; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
+    (Level: 1; Id: 'tools.languageEditor'; Title: @SCmdToolsLanguageEditor; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'tools.compareFiles'; Title: @SCmdToolsCompareFiles; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
     (Level: 2; Id: 'file.compare'; Title: @SCmdFileCompare; Shortcut: ''; IsMenu: False; When: 'code'; Hidden: False),
@@ -756,7 +758,7 @@ const
     (Bar: 'align'; Id: 'designer.align.spaceAcross'; Icon: 'align-distribute'),
     (Bar: 'align'; Id: 'designer.align.spaceDown'; Icon: 'align-distribute'));
 
-  MenuIcons: array[0..216] of TMenuIcon = (
+  MenuIcons: array[0..217] of TMenuIcon = (
     (Id: 'file.new.project'; Icon: 'folder-new'),
     (Id: 'file.new.document'; Icon: 'file-new'),
     (Id: 'file.new.vclApp'; Icon: 'layout'),
@@ -950,9 +952,9 @@ const
     (Id: 'component.installPackages'; Icon: 'plugin'),
     (Id: 'component.packageEditor'; Icon: 'plugin'),
     (Id: 'tools.options'; Icon: 'settings'),
-    (Id: 'tools.packageManager'; Icon: 'plugin'),
     (Id: 'tools.repository'; Icon: 'database'),
     (Id: 'tools.templateLibraries'; Icon: 'file-template'),
+    (Id: 'tools.themeEditor'; Icon: 'theme-dark'),
     (Id: 'tools.importDelphiSettings'; Icon: 'file-open'),
     (Id: 'options.export'; Icon: 'export'),
     (Id: 'options.import'; Icon: 'file-open'),
@@ -962,6 +964,7 @@ const
     (Id: 'tools.apiClient.open'; Icon: 'file-open'),
     (Id: 'tools.apiClient.importCurl'; Icon: 'terminal'),
     (Id: 'tools.restartElevated'; Icon: 'shield'),
+    (Id: 'tools.languageEditor'; Icon: 'globe-outline'),
     (Id: 'view.newEditWindow'; Icon: 'file-new'),
     (Id: 'window.next'; Icon: 'tab-next'),
     (Id: 'window.list'; Icon: 'list-bullet'),
@@ -1186,7 +1189,7 @@ begin
 end;
 
 const
-  IdeMenuItems: array[0..304] of TResStringItem = (
+  IdeMenuItems: array[0..305] of TResStringItem = (
     (Res: @SCmdFile; Name: 'SCmdFile'),
     (Res: @SCmdFileNew; Name: 'SCmdFileNew'),
     (Res: @SCmdFileNewProject; Name: 'SCmdFileNewProject'),
@@ -1446,9 +1449,10 @@ const
     (Res: @SCmdComponentPackageEditor; Name: 'SCmdComponentPackageEditor'),
     (Res: @SCmdTools; Name: 'SCmdTools'),
     (Res: @SCmdToolsOptions; Name: 'SCmdToolsOptions'),
-    (Res: @SCmdToolsPackageManager; Name: 'SCmdToolsPackageManager'),
     (Res: @SCmdToolsRepository; Name: 'SCmdToolsRepository'),
     (Res: @SCmdToolsTemplateLibraries; Name: 'SCmdToolsTemplateLibraries'),
+    (Res: @SCmdToolsThemeEditor; Name: 'SCmdToolsThemeEditor'),
+    (Res: @SCmdToolsLanguageEditor; Name: 'SCmdToolsLanguageEditor'),
     (Res: @SCmdToolsCompareFiles; Name: 'SCmdToolsCompareFiles'),
     (Res: @SCmdFileCompare; Name: 'SCmdFileCompare'),
     (Res: @SCmdFileCompareWith; Name: 'SCmdFileCompareWith'),

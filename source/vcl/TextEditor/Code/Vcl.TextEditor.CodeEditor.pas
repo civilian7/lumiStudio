@@ -2235,28 +2235,28 @@ end;
 procedure TCodeEditor.ApplyThemeFromSCTheme;
 begin
   // --- 배경/전경 기본 ---
-  Colors.EditorBackground := Vcl.Themes.Theme('bg');
-  Colors.CodeFoldingBackground := Vcl.Themes.Theme('bg');
-  Colors.MinimapBackground := Vcl.Themes.Theme('bg');
-  Colors.RulerBackground := Vcl.Themes.Theme('bg');
-  Colors.EditorForeground := Vcl.Themes.Theme('text');
+  Colors.EditorBackground := Vcl.Themes.Theme('editor.bg');
+  Colors.CodeFoldingBackground := Vcl.Themes.Theme('editor.bg');
+  Colors.MinimapBackground := Vcl.Themes.Theme('editor.bg');
+  Colors.RulerBackground := Vcl.Themes.Theme('editor.bg');
+  Colors.EditorForeground := Vcl.Themes.Theme('editor.fg');
 
   // --- 거터(좌측 여백) ---
-  Colors.LeftMarginBackground := Vcl.Themes.Theme('bg.secondary');
+  Colors.LeftMarginBackground := Vcl.Themes.Theme('editor.gutter.bg');
   Colors.CodeFoldingHintIndicatorBackground := Vcl.Themes.Theme('bg.secondary');
-  Colors.LeftMarginLineNumbers := Vcl.Themes.Theme('text.secondary');
-  Colors.LeftMarginActiveLineNumber := Vcl.Themes.Theme('text');
+  Colors.LeftMarginLineNumbers := Vcl.Themes.Theme('editor.gutter.fg');
+  Colors.LeftMarginActiveLineNumber := Vcl.Themes.Theme('editor.fg');
   // 거터 활성 라인 배경 — 미설정 시 네이티브 기본값($00E6FAFF/$00F0F0F0, 밝은색)이
   // 남아 다크 테마에서 현재 줄 거터가 밝게 뜬다. 거터 기본 배경과 동일 토큰으로 맞춰 균일하게.
-  Colors.LeftMarginActiveLineBackground := Vcl.Themes.Theme('bg.secondary');
-  Colors.LeftMarginActiveLineBackgroundUnfocused := Vcl.Themes.Theme('bg.secondary');
+  Colors.LeftMarginActiveLineBackground := Vcl.Themes.Theme('editor.line.active');
+  Colors.LeftMarginActiveLineBackgroundUnfocused := Vcl.Themes.Theme('editor.line.active');
 
   // --- 선택 영역 ---
-  Colors.SelectionBackground := Vcl.Themes.Theme('selection');
-  Colors.SelectionForeground := Vcl.Themes.Theme('selection.text');
+  Colors.SelectionBackground := Vcl.Themes.Theme('editor.selection.bg');
+  Colors.SelectionForeground := Vcl.Themes.Theme('editor.selection.fg');
 
   // --- 활성 라인 ---
-  Colors.ActiveLineBackground := Vcl.Themes.Theme('bg.secondary');
+  Colors.ActiveLineBackground := Vcl.Themes.Theme('editor.line.active');
   Colors.ActiveLineForeground := clNone; // 배경만 강조, 글자색은 구문색 유지
 
   // --- 테두리 ---
@@ -2307,7 +2307,7 @@ begin
   var LOperator := Vcl.Themes.Theme('syntax.operator');
   var LVariable := Vcl.Themes.Theme('syntax.variable');
   var LDirective := Vcl.Themes.Theme('syntax.directive');
-  var LComment := Vcl.Themes.Theme('text.secondary'); // fg.dim 상당
+  var LComment := Vcl.Themes.Theme('syntax.comment'); // 정하지 않으면 text.secondary
 
   Colors.EditorReservedWordForeground := LKeyword;
   Colors.EditorStringForeground := LString;
@@ -2363,14 +2363,14 @@ begin
 
   // --- 포커스 잃은 상태(Unfocused) — 포커스 시 색과 짝을 맞춘다 ---
   // 매핑이 없으면 네이티브 기본값(밝은색)이 남아 다크 테마에서 해당 영역만 하얗게 뜬다.
-  Colors.ActiveLineBackgroundUnfocused := Vcl.Themes.Theme('bg.secondary');
+  Colors.ActiveLineBackgroundUnfocused := Vcl.Themes.Theme('editor.line.active');
   Colors.ActiveLineForegroundUnfocused := clNone;
   Colors.SelectionBackgroundUnfocused := Vcl.Themes.Theme('bg.tertiary'); // 포커스 시보다 흐리게
-  Colors.SelectionForegroundUnfocused := Vcl.Themes.Theme('text');
+  Colors.SelectionForegroundUnfocused := Vcl.Themes.Theme('editor.fg');
 
   // --- 코드 폴딩 — 접힘 선/들여쓰기 가이드/힌트 마크 ---
-  Colors.CodeFoldingActiveLineBackground := Vcl.Themes.Theme('bg.secondary');
-  Colors.CodeFoldingActiveLineBackgroundUnfocused := Vcl.Themes.Theme('bg.secondary');
+  Colors.CodeFoldingActiveLineBackground := Vcl.Themes.Theme('editor.line.active');
+  Colors.CodeFoldingActiveLineBackgroundUnfocused := Vcl.Themes.Theme('editor.line.active');
   Colors.CodeFoldingCollapsedLine := Vcl.Themes.Theme('border');
   Colors.CodeFoldingFoldingLine := Vcl.Themes.Theme('border.subtle');
   Colors.CodeFoldingFoldingLineHighlight := Vcl.Themes.Theme('accent');
@@ -2385,7 +2385,7 @@ begin
   Colors.EditorCommentTagTodoForeground := Vcl.Themes.Theme('status.success');
 
   // --- 거터 — 북마크 패널/구분선/줄 상태 표시 ---
-  Colors.LeftMarginBookmarkPanelBackground := Vcl.Themes.Theme('bg.secondary');
+  Colors.LeftMarginBookmarkPanelBackground := Vcl.Themes.Theme('editor.gutter.bg');
   Colors.LeftMarginLineNumberLine := Vcl.Themes.Theme('border.subtle');
   Colors.LeftMarginLineStateModified := Vcl.Themes.Theme('status.warning'); // 수정됨(미저장)
   Colors.LeftMarginLineStateNormal := Vcl.Themes.Theme('status.success');   // 저장됨
@@ -2399,7 +2399,7 @@ begin
 
   // --- 눈금자(Ruler) / 이동 표시선 ---
   // RulerNumbers 는 아래에서 Fonts.Ruler.Color 로도 쓰이므로 반드시 매핑되어야 한다.
-  Colors.RulerNumbers := Vcl.Themes.Theme('text.secondary');
+  Colors.RulerNumbers := Vcl.Themes.Theme('editor.gutter.fg');
   Colors.RulerLines := Vcl.Themes.Theme('border.subtle');
   Colors.RulerSelection := Vcl.Themes.Theme('accent.subtle');
   Colors.RulerMovingEdge := Vcl.Themes.Theme('accent');
@@ -2407,7 +2407,7 @@ begin
 
   // --- 검색 하이라이트 / 검색 맵 ---
   Colors.SearchHighlighterBorder := Vcl.Themes.Theme('accent');
-  Colors.SearchHighlighterForeground := Vcl.Themes.Theme('text');
+  Colors.SearchHighlighterForeground := Vcl.Themes.Theme('editor.fg');
   Colors.SearchMapBackground := Vcl.Themes.Theme('bg.secondary');
   Colors.SearchMapForeground := Vcl.Themes.Theme('accent');
   Colors.SearchMapActiveLine := Vcl.Themes.Theme('accent.hover');

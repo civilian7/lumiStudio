@@ -40,6 +40,7 @@ uses
   Vcl.ScrollController,
   Vcl.CheckControls,
   Vcl.RadioGroup,
+  Vcl.StatusBar,
   Vcl.Shell.ShellCtrls;
 {$ENDREGION}
 
@@ -77,6 +78,7 @@ type
     procedure Tab_LeavesListsAndMemos;
     procedure ToolBar_LeavesAFormsControlToIt;
     procedure ScrollBox_AtRestPaintsNoMore;
+    procedure StatusBar_HiddenProgressPaintsNoMore;
     procedure GroupBox_IsItsParentsColor;
     procedure ControlsText_NeedsNoFiles;
     procedure Downloads_IsTheDownloadsFolder;
@@ -89,6 +91,7 @@ type
   TListViewAccess = class(TListView);
   TListBoxAccess = class(TListBox);
   TTreeViewAccess = class(TTreeView);
+  TMemoAccess = class(TMemo);
   TPanelAccess = class(TPanel);
   TGroupBoxAccess = class(TGroupBox);
 
@@ -217,8 +220,10 @@ begin
     var List := TListViewAccess.Create(Host);
     var Box := TListBoxAccess.Create(Host);
     var Tree := TTreeViewAccess.Create(Host);
+    var Notes := TMemoAccess.Create(Host);
     var Panel := TPanelAccess.Create(Host);
     Chk.IsTrue(List.DrawsLiteralText and Box.DrawsLiteralText and Tree.DrawsLiteralText, 'lists and trees draw data');
+    Chk.IsTrue(Notes.DrawsLiteralText, 'a memo draws what is typed');
     Chk.IsFalse(Panel.DrawsLiteralText, 'a panel draws a caption');
   finally
     Host.Free;
@@ -368,26 +373,55 @@ end;
 
 { a box with both bars, left alone: its painting asked for itself again and again (2026-12-22), and the posted
   paints kept the mouse's input waiting }
-procedure TControlsTests.ScrollBox_AtRestPaintsNoMore;
+{ how often the window is painted meanwhile }
+function PaintsIn(AMilliseconds: Cardinal): Integer;
+begin
+  Result := 0;
+  var Until_ := GetTickCount64 + AMilliseconds;
+  var Message := Default(TMsg);
+  while GetTickCount64 < Until_ do
+    if PeekMessage(Message, 0, 0, 0, PM_REMOVE) then
+    begin
+      { WM_UI_PAINT }
+      if Message.message = WM_APP + 1 then
+        Inc(Result);
+      TranslateMessage(Message);
+      DispatchMessage(Message);
+    end
+    else
+      Sleep(1);
+end;
 
-  function PaintsIn(AMilliseconds: Cardinal): Integer;
-  begin
-    Result := 0;
-    var Until_ := GetTickCount64 + AMilliseconds;
-    var Message := Default(TMsg);
-    while GetTickCount64 < Until_ do
-      if PeekMessage(Message, 0, 0, 0, PM_REMOVE) then
-      begin
-        { WM_UI_PAINT }
-        if Message.message = WM_APP + 1 then
-          Inc(Result);
-        TranslateMessage(Message);
-        DispatchMessage(Message);
-      end
-      else
-        Sleep(1);
+{ a panel hidden with the control it holds: given a width below zero at every paint, it asked for the next one }
+procedure TControlsTests.StatusBar_HiddenProgressPaintsNoMore;
+begin
+  Application.Unattended := True;
+  var Host := TForm.CreateNew(nil);
+  try
+    Host.SetBounds(0, 0, 400, 200);
+    var Bar := TStatusBar.Create(Host);
+    Bar.Parent := Host;
+    Bar.Align := alBottom;
+    var Cell := Bar.Panels.Add('progress');
+    Cell.Kind := spkProgress;
+    Cell.Visible := False;
+    Host.Show;
+    PaintsIn(1000);
+    var Paints := PaintsIn(1000);
+    Chk.IsTrue(Paints <= 5, Format('%d paints in a second at rest', [Paints]));
+    Chk.IsFalse(Cell.Progress.Visible, 'hidden with its panel');
+
+    Cell.Visible := True;
+    PaintsIn(300);
+    Chk.IsTrue(Cell.Progress.Visible and (Cell.Progress.Width > 0), 'shown with its panel');
+    Paints := PaintsIn(1000);
+    Chk.IsTrue(Paints <= 5, Format('%d paints in a second at rest, shown', [Paints]));
+  finally
+    Host.Free;
   end;
+end;
 
+procedure TControlsTests.ScrollBox_AtRestPaintsNoMore;
 begin
   Application.Unattended := True;
   var Host := TForm.CreateNew(nil);

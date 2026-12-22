@@ -44,6 +44,8 @@ type
     procedure WriteProjectDetails(const AFolder: string; const ADetails: TProjectDetails; const AConfig: string = '');
     { Delphi's build configurations: .lumiproj "configurations", the active one "configuration" ('' none) }
     function ProjectConfigurations(const AFolder: string): TArray<string>;
+    { the same, or the two made at the first choice (EnsureConfigurations) when it has none yet }
+    function ConfigurationNames(const AFolder: string): TArray<string>;
     function ActiveConfiguration(const AFolder: string): string;
     { the active one set (Debug and Release made first when the project has none) }
     procedure SetActiveConfiguration(const AFolder, AName: string);
@@ -175,7 +177,7 @@ implementation
 uses
   System.IOUtils, System.Math, System.UITypes, System.Generics.Collections, Vcl.Base.Dialogs, Vcl.Timers, Vcl.Buttons, Vcl.Labels,
   System.Lang, System.Json, Vcl.ListBox, Vcl.InputDialog, Vcl.Commands, Vcl.PageControl, Vcl.Panel, Vcl.CheckControls, Vcl.RangeControls, Vcl.Jobs, Vcl.Divider, System.Process, IdeShell, IdeStrings,
-  IdeMenus, LumiProjectFile, IdeToolPaths, Vcl.ListView, LumiInstaller, IdeBuildView;
+  IdeMenus, LumiProjectFile, IdeToolPaths, Vcl.ListView, LumiInstaller, IdeBuildView, IdeStatusLine;
 {$ENDREGION}
 
 type
@@ -264,6 +266,7 @@ begin
     View.StateText := Format(SRes(@SBuildCurrent), [UnitName]);
     if Shell.ProjectArea.BuildJob <> 0 then
       JobProgress(Shell.ProjectArea.BuildJob, UnitCount, ExpectedUnits, UnitName);
+    Shell.StatusLine.BuildProgress(UnitName, UnitCount, ExpectedUnits);
     EmitEvent('build.progress', ['unit', UnitName, 'done', UnitCount, 'total', ExpectedUnits]);
   end
   else if Pos(' lines compiled', ALine) > 0 then
@@ -313,16 +316,7 @@ begin
     { the final counts: the report's, as the error list shows them }
     if not Cancelled then
     begin
-      HintCount := 0;
-      WarningCount := 0;
-      ErrorCount := 0;
-      for var Diagnostic in Shell.FDiagnostics do
-        { the compiler's closing "There were N errors" is not one more }
-        if Diagnostic.Message.StartsWith('(10026)') then
-          Continue
-        else if SameText(Diagnostic.Severity, 'error') or SameText(Diagnostic.Severity, 'fatal') then Inc(ErrorCount)
-        else if SameText(Diagnostic.Severity, 'warning') then Inc(WarningCount)
-        else Inc(HintCount);
+      CountDiagnostics(Shell.FDiagnostics, ErrorCount, WarningCount, HintCount);
       ShowCounts;
     end;
     View.Phase := if Cancelled then bpCancelled else if Ok then bpDone else bpFailed;
@@ -1449,6 +1443,13 @@ begin
   end;
 end;
 
+function TIdeProject.ConfigurationNames(const AFolder: string): TArray<string>;
+begin
+  Result := ProjectConfigurations(AFolder);
+  if Length(Result) = 0 then
+    Result := ['Debug', 'Release'];
+end;
+
 function TIdeProject.ActiveConfiguration(const AFolder: string): string;
 begin
   Result := ReadProjectSetting(AFolder, 'configuration');
@@ -2023,6 +2024,7 @@ begin
   var Lumi := LumiExePath;
   Shell.Log(SRes(@SLogBuild, [ExtractFileName(Shell.FFolder)]));
   EmitEvent('build.starting', ['project', Shell.FFolder, 'command', ACommand]);
+  Shell.StatusLine.BuildStarting;
   var Report := '';
   var Folder := Shell.FFolder;
   { Delphi's Show command line: what the compiler is started with }
@@ -2118,6 +2120,7 @@ begin
             begin
               { the result first, then the window says it }
               ApplyBuildReport(Report);
+              Shell.StatusLine.BuildFinished(Shell.LastBuildOk, Watch.Cancelled);
               Watch.Finished := True;
             end);
         end);
@@ -2128,7 +2131,10 @@ begin
       Worker.Free;
       { the queued result may not have run while the window closed: once more }
       if not Watch.Finished then
+      begin
         ApplyBuildReport(Report);
+        Shell.StatusLine.BuildFinished(Shell.LastBuildOk, Watch.Cancelled);
+      end;
       BuildCancelled := Watch.Cancelled;
       if Watch.Cancelled then
         Shell.Log(SRes(@SBuildCancelled), okWarning)
@@ -2150,6 +2156,7 @@ begin
     Exit;
   end;
   ApplyBuildReport(Report);
+  Shell.StatusLine.BuildFinished(Shell.LastBuildOk, False);
 end;
 
 function TIdeProject.StartBuildJob(const ACommand: string): Integer;

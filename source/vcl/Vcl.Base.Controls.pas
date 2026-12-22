@@ -681,8 +681,9 @@ begin
     BoundsChanged(WasMoved, Resized);
     if Assigned(FParent) then
       FParent.ChildBoundsChanged(Self);
+    { only then: a parent that places its children while it paints would be asked to paint again for ever }
+    Changed;
   end;
-  Changed;
 end;
 
 procedure TControl.BoundsChanged(AMoved, AResized: Boolean);

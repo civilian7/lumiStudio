@@ -116,6 +116,8 @@ procedure RemoveStyleListener(AListener: TStyleListener);
 function StyleVariable(const AName: string; AFormClass: TClass = nil): string;
 { The same, as a color: False when it is not defined or not a color. }
 function TryStyleVariableColor(const AName: string; out AColor: TStyleColor; AFormClass: TClass = nil): Boolean;
+{ The names of the custom properties the root has (each once). }
+function StyleVariableNames(AFormClass: TClass = nil): TStringArray;
 
 type
   { light or dark: what light-dark(a, b) picks and which
@@ -127,6 +129,10 @@ procedure SetColorScheme(AScheme: TColorScheme);
 function ColorScheme: TColorScheme;
 { the scheme in effect: csSystem resolved }
 function DarkScheme: Boolean;
+{ from here to EndSchemeView this thread computes styles as if ADark were the scheme (what a sheet would look like in the
+  other one): the application's scheme stays, nothing is redrawn. Returns what EndSchemeView is given. }
+function BeginSchemeView(ADark: Boolean): Integer;
+procedure EndSchemeView(ASaved: Integer);
 
 { Build-time check of every registered sheet. AKnownType tells whether a type
   selector names a control class; AFormNames gives the component names of a
@@ -311,6 +317,10 @@ var
   GSystemDark: Boolean;
   GSystemDarkGeneration: Integer;
 
+threadvar
+  { BeginSchemeView's: 0 none, 1 light, 2 dark }
+  GSchemeView: Integer;
+
 var
   GListeners: array of TStyleListener;
 
@@ -346,8 +356,21 @@ begin
   Result := GScheme;
 end;
 
+function BeginSchemeView(ADark: Boolean): Integer;
+begin
+  Result := GSchemeView;
+  GSchemeView := if ADark then 2 else 1;
+end;
+
+procedure EndSchemeView(ASaved: Integer);
+begin
+  GSchemeView := ASaved;
+end;
+
 function DarkScheme: Boolean;
 begin
+  if GSchemeView <> 0 then
+    Exit(GSchemeView = 2);
   case GScheme of
     csLight: Exit(False);
     csDark: Exit(True);
@@ -1822,6 +1845,22 @@ begin
   var Raw, Missing: string;
   if VarValue(Style.Vars, AName, Raw) and not ResolveVars(Raw, Style.Vars, Result, Missing) then
     Result := '';
+end;
+
+function StyleVariableNames(AFormClass: TClass): TStringArray;
+begin
+  Result := nil;
+  var Node: TStyleNode := Default(TStyleNode);
+  Node.Types := ['Form'];
+  for var Entry in ComputeStyle([Node], '', AFormClass).Vars do
+  begin
+    var Name := Copy(Entry, 1, Pos('=', Entry) - 1);
+    var Seen := False;
+    for var Known in Result do
+      Seen := Seen or (Known = Name);
+    if not Seen then
+      PushStr(Result, Name);
+  end;
 end;
 
 function TryStyleVariableColor(const AName: string; out AColor: TStyleColor; AFormClass: TClass): Boolean;

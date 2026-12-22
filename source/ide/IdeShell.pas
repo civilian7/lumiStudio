@@ -15,9 +15,9 @@ uses
   Vcl.TextEditor.SharedEditors, Vcl.TextEditor.StickyScroll, Vcl.TextEditor.Types, Vcl.TextEditor.Utils, Vcl.StatusBar, Vcl.ImageBox,
   LumiPe, LumiAbi, Vcl.RadioGroup, Vcl.ActionTargets, Vcl.CheckControls, Insight.Docs, Insight.XmlDoc, Insight.Diagram, Vcl.Mermaid, IdeModelViewer,
   IdeFormSearch, IdeStructSearch, IdeSpell, IdeDiagTools, IdeHeapSnapshots, IdeToolPalette, IdeSplash, IdeFormPositioner, IdeMenus, IdeDelphiSettings, IdeTypes, IdeOptions,
-  IdeCommands, IdeDebugger, IdeProgramLog, IdeElevation, IdeTests, IdeNewProject, IdeGit, IdeDesktops, IdeMessages, IdeHelp, IdeRefactor, IdeCodeInsight, IdeXmlDoc,
+  IdeCommands, IdeDebugger, IdeProgramLog, IdeElevation, IdeTests, IdeNewProject, IdeLanguageEditor, IdeGit, IdeDesktops, IdeMessages, IdeHelp, IdeRefactor, IdeCodeInsight, IdeXmlDoc,
   IdeDiagnostics, IdeSettings, IdeProject, IdeRun, IdeFormDesigner, IdeStartPage, IdeApiClient, IdeMacros, IdePackageEditor, IdeComponentWizards, IdeMinimapPreview,
-  IdeModuleApi, IdeProjectApi, IdeDebugApi, IdeAreaApi, IdeUiApi, IdeInsightApi, IdeExtensionApi, IdeDesignApi;
+  IdeModuleApi, IdeProjectApi, IdeDebugApi, IdeAreaApi, IdeUiApi, IdeInsightApi, IdeExtensionApi, IdeDesignApi, IdeThemeEditor, IdeStatusLine;
 {$ENDREGION}
 
 function MenuTemplateToJson(AItems: TMenuItems): string;
@@ -287,6 +287,8 @@ type
     InsightApi: TIdeInsightApi;
     ExtensionApi: TIdeExtensionApi;
     DesignApi: TIdeDesignApi;
+    { the theme in use (light, dark, the user's own) and Tools > Theme Editor }
+    ThemeEditor: TIdeThemeEditor;
     { the form designer: forms opened, shown, saved and remade, their text view, undo, selection, the context menu and verbs, align, creation and tab order, and the tool palette with its component templates }
     FormDesigner: TIdeFormDesigner;
     { running the program: started, watched, reset, its parameters, the leak report, and profiling it }
@@ -316,6 +318,8 @@ type
     { File > New > Project (the project templates, the new project's details, the default project folder) and
       File > New > Document }
     NewProjects: TIdeNewProject;
+    { Tools > Language Editor, and the choice of the IDE's language }
+    LanguageEditor: TIdeLanguageEditor;
     { the project manager's document folders (a Documents node's, its folders'): a node's Tag is
       ProjectNodeDocFolder + its index }
     DocFolders: TArray<string>;
@@ -486,6 +490,8 @@ type
     Palette: TIdeToolPalette;
     { Delphi's status bar: the last message, line: column, modified, insert or overwrite }
     StatusBar: TStatusBar;
+    { its cells: the branch, the build, the message, the project }
+    StatusLine: TIdeStatusLine;
     StatusTimer: Vcl.Timers.TTimer;
     { the user overrides' earlier values (NAME=value) while a started program inherits them }
     SavedEnvironment: TArray<string>;
@@ -1140,8 +1146,6 @@ type
     AutoRecoverFolder: string;
     NextRecoverSave: UInt64;
     { the status bar: when the message goes (0: an error stays), when the project cell is read again }
-    MessageClearAt, ProjectStatusAt: UInt64;
-    ProjectStatusFolder: string;
     { Tools > Template Libraries: more folders of repository items (a team's shared folder), after the user's own }
     TemplateLibraries: TArray<string>;
     { File > New > Customize: the repository items the File > New menu offers (commands file.new.item.1 .. 20);
@@ -1389,7 +1393,7 @@ uses
   Vcl.TabStyleRenderer, Vcl.TextEditor.Diff, Vcl.Controls, Vcl.Dock.Types, Vcl.Buttons, Vcl.Samples.Spin, Insight.Lexer, Vcl.Inspector.Rtti, System.Lang,
   Vcl.Themes, Vcl.Color, Vcl.InputDialog, Vcl.Inspector.Dialogs, Vcl.ActionList, Insight.Format,
   Vcl.MarkdownViewer, Vcl.LogViewer, System.Process, Vcl.Svg, Vcl.Glyphs, Vcl.FormFile.Design,
-  System.Async, System.Hash, Net.HttpClient, Net.HttpRequest, Vcl.Shell.DragFiles, Vcl.TextEditor.KeyCommands, Insight.Syntax, Insight.Inspections, Vcl.TextEditor.CodeFolding.Ranges, IdeStrings,
+  System.Async, System.Hash, Net.HttpClient, Net.HttpRequest, Vcl.Shell.DragFiles, Vcl.TextEditor.KeyCommands, Insight.Syntax, Insight.Inspections, Vcl.TextEditor.CodeFolding.Ranges, IdeThemes, IdeStrings, IdeLanguageTexts,
   IdeDesignArea, LumiProjectFile, LumiInstaller, LumiDocs, Vcl.Bevel, IdeToolPaths, System.Generics.Defaults, System.RipGrep;
 {$ENDREGION}
 
@@ -1707,6 +1711,7 @@ begin
   InsightApi := TIdeInsightApi.Create(Self);
   ExtensionApi := TIdeExtensionApi.Create(Self);
   DesignApi := TIdeDesignApi.Create(Self);
+  ThemeEditor := TIdeThemeEditor.Create(Self);
   FormDesigner := TIdeFormDesigner.Create(Self);
   Runner := TIdeRun.Create(Self);
   ProjectArea := TIdeProject.Create(Self);
@@ -1721,6 +1726,7 @@ begin
   Git := TIdeGit.Create(Self);
   Testing := TIdeTests.Create(Self);
   NewProjects := TIdeNewProject.Create(Self);
+  LanguageEditor := TIdeLanguageEditor.Create(Self);
   Debugging := TIdeDebugger.Create(Self);
   ProgramLog := TIdeProgramLog.Create(Self);
   SetBounds(40, 40, 1100, 700);
@@ -1769,17 +1775,8 @@ begin
   RegisterIdeCommands(ActionFor, procedure(const ATitle: string) begin Log(SRes(@SLogNotYet, [ATitle])); end, Self);
   RegisterApiCommands;
 
-  StatusBar := TStatusBar.Create(Self);
-  StatusBar.Name := 'MainStatus';
-  StatusBar.Parent := Self;
-  StatusBar.Align := alBottom;
-  var MessagePanel := StatusBar.Panels.Add('message');
-  MessagePanel.Kind := spkMessage;
-  MessagePanel.AutoWidth := True;
-  var WorkPanel := StatusBar.Panels.Add('work');
-  WorkPanel.MinWidth := 140;
-  var ProjectPanel := StatusBar.Panels.Add('project');
-  ProjectPanel.MinWidth := 160;
+  StatusLine := TIdeStatusLine.Create(Self);
+  StatusBar := StatusLine.Bar;
   StatusBar.OnContextPopup := StatusContextPopup;
   CodeInsight.Outlines := TOutlineCache.Create;
   Diagnostics.InsightTimer := Vcl.Timers.TTimer.Create(Self);
@@ -3085,7 +3082,9 @@ begin
   UiApi.RegisterCommands;
   InsightApi.RegisterCommands;
   ExtensionApi.RegisterCommands;
+  ThemeEditor.RegisterCommands;
   DesignApi.RegisterCommands;
+  LanguageEditor.RegisterCommands;
   RegisterCommand('edit.macro.play', function: string begin Result := SRes(@SMacroPlay); end,
     procedure(ACall: TCommandCall)
     begin
@@ -3903,31 +3902,7 @@ begin
     EditorStatus.Panels[2].Text := if Assigned(FormDesigner.ActiveDesign) and FormDesigner.ActiveDesign.Modified then SRes(@SStatusModified) else '';
     EditorStatus.Panels[5].Text := '';
   end;
-  { the message of a notice goes after a while }
-  if (MessageClearAt <> 0) and (GetTickCount64 >= MessageClearAt) then
-  begin
-    MessageClearAt := 0;
-    StatusBar.Panels[0].Text := '';
-  end;
-  StatusBar.Panels.Find('work').Text := if not Debugging.DebugRunning then
-    (if Assigned(Runner.Running) and Runner.Running.Running then SRes(@SStatusRunning) else '')
-  else if Debugging.DebugPaused then SRes(@SStatusDebugPaused)
-  else SRes(@SStatusDebugging);
-  { the project and its configuration: read from the project file, so every second or so }
-  if (FFolder <> ProjectStatusFolder) or (GetTickCount64 >= ProjectStatusAt) then
-  begin
-    ProjectStatusFolder := FFolder;
-    ProjectStatusAt := GetTickCount64 + 1500;
-    var ProjectText := '';
-    if FFolder <> '' then
-    begin
-      ProjectText := ExtractFileName(ExcludeTrailingPathDelimiter(FFolder));
-      var Configuration := ProjectArea.ActiveConfiguration(FFolder);
-      if Configuration <> '' then
-        ProjectText := ProjectText + ' · ' + Configuration;
-    end;
-    StatusBar.Panels.Find('project').Text := ProjectText;
-  end;
+  StatusLine.Update;
   { each tab's modified mark: its unit or its form }
   for var Index := 0 to Tabs.PageCount - 1 do
   begin
@@ -3963,6 +3938,9 @@ begin
   { Delphi's: an IDE running elevated says so in its title }
   Caption := SRes(@SShellCaption) + (if IdeIsElevated then SRes(@SShellCaptionAdmin) else '');
   UpdateTitleBar;
+  { the tree's own nodes (Build Configurations, Target Platforms) }
+  if Assigned(Tree) and (FFolder <> '') then
+    FillProjectTree;
   if Assigned(Output) then
   begin
     Output.Columns[0].Caption := SRes(@SOutputTime);
@@ -5124,7 +5102,7 @@ begin
   Router.Route('view.assistant', procedure begin StartAssistant; end);
 
   { Delphi's Install Packages: the list, each one on or off, Add, Remove (the package manager too) }
-  Router.Route(['component.installPackages', 'tools.packageManager'], procedure(const AId: string) begin InstallPackagesDialog; end);
+  Router.Route('component.installPackages', procedure begin InstallPackagesDialog; end);
 
   Router.Route('component.createTemplate', procedure begin ComponentWizards.CreateTemplate; end);
 
@@ -5193,6 +5171,7 @@ begin
 
   { Delphi's Format Source (Ctrl+D): the Pascal file in front, white space only (Insight.Format), one undo step }
   Router.Route('tools.importDelphiSettings', procedure begin Settings.ImportDelphiSettings; end);
+  Router.Route('tools.themeEditor', procedure begin ThemeEditor.Execute; end);
   Router.Route('project.formatSources', procedure begin if FFolder <> '' then FormatSources(FFolder, True); end);
   Router.Route('project.checkSpelling', procedure begin if FFolder <> '' then CheckSpelling(FFolder); end);
 
@@ -5291,6 +5270,7 @@ begin
       Close;
     end);
   Router.Route('project.resources', procedure begin ProjectArea.ResourcesDialog; end);
+  Router.Route('tools.languageEditor', procedure begin LanguageEditor.Show; end);
   Router.Route('tools.language.korean', procedure begin SetLanguage('ko'); end);
 
   Router.Route(['tools.keymap.default', 'tools.keymap.visualStudio'], procedure(const AId: string)
@@ -6853,12 +6833,8 @@ end;
 
 procedure TIdeShell.LogEntry(const AText: string; AKind: TOutputKind; AEntry: TOutputEntry);
 begin
-  if Assigned(StatusBar) then
-  begin
-    StatusBar.Panels[0].Text := AText;
-    { a notice goes after a while; an error stays until the next message }
-    MessageClearAt := if (AText = '') or (AKind = okError) then 0 else GetTickCount64 + 8000;
-  end;
+  if Assigned(StatusLine) then
+    StatusLine.ShowMessage(AText, case AKind of okError: imError; okWarning: imWarning; else imPlain);
   if (Output = nil) or (AText = '') then
   begin
     AEntry.Free;
@@ -7272,10 +7248,7 @@ procedure TIdeShell.FillProjectTree;
   begin
     if not FileExists(ProjectFileFor(AFolder)) then
       Exit;
-    var Names := ProjectArea.ProjectConfigurations(AFolder);
-    { none yet: the two made at the first choice (EnsureConfigurations) }
-    if Length(Names) = 0 then
-      Names := ['Debug', 'Release'];
+    var Names := ProjectArea.ConfigurationNames(AFolder);
     var Active := ProjectArea.ActiveConfiguration(AFolder);
     if Active = '' then
       Active := Names[0];
@@ -7453,6 +7426,7 @@ begin
   Debugging.Free;
   Testing.Free;
   NewProjects.Free;
+  FreeAndNil(LanguageEditor);
   Git.Free;
   Desktops.Free;
   MessageArea.Free;
@@ -7465,6 +7439,7 @@ begin
   Runner.Free;
   FormDesigner.Free;
   StartPage.Free;
+  FreeAndNil(StatusLine);
   ApiClient.Free;
   FreeAndNil(ModelViewer);
   MacroLibrary.Free;
@@ -7479,6 +7454,7 @@ begin
   InsightApi.Free;
   ExtensionApi.Free;
   DesignApi.Free;
+  ThemeEditor.Free;
   inherited Destroy;
 end;
 
@@ -7919,12 +7895,14 @@ begin
   Cancel.ModalResult := mrCancel;
   Cancel.Cancel := True;
   Cancel.SetBounds(ADialog.ClientWidth - 96, 8, 84, 28);
+  Cancel.Anchors := [akTop, akRight];
   var Ok := TButton.Create(ADialog);
   Ok.Parent := Bar;
   Ok.Caption := SRes(@SDialogOk);
   Ok.ModalResult := mrOk;
   Ok.Default := True;
   Ok.SetBounds(ADialog.ClientWidth - 188, 8, 84, 28);
+  Ok.Anchors := [akTop, akRight];
 end;
 
 type
@@ -8915,11 +8893,7 @@ end;
 
 procedure TIdeShell.ApplyColorScheme;
 begin
-  var Scheme := if Options.Theme = 'dark' then csDark else csLight;
-  if Vcl.Base.Forms.Application.ColorScheme <> Scheme then
-    Vcl.Base.Forms.Application.ColorScheme := Scheme;
-  if (Options.Theme = 'dark') <> Vcl.Themes.IsDarkTheme then
-    Vcl.Themes.SetTheme(if Options.Theme = 'dark' then ttDark else ttLight);
+  ThemeEditor.ApplyOptions;
 end;
 
 procedure TIdeShell.UpdateTitleBar;
@@ -8945,11 +8919,11 @@ begin
   TitleNotices.Hint := SRes(@SNotices);
   TitleNotices.Caption := if UnreadNotices > 0 then IntToStr(UnreadNotices) else '';
   TitleNotices.Width := if UnreadNotices > 0 then 48 else 32;
-  TitleLanguage.Hint := PlainCaption(SRes(@SOptionsLanguage)) + ': ' + (if CurrentLangCode = 'en' then 'English' else '한국어');
+  TitleLanguage.Hint := PlainCaption(SRes(@SOptionsLanguage)) + ': ' + CurrentLang;
   { the theme it changes to }
   { Brightness, QuietHours }
-  TitleTheme.Glyph := if Options.Theme = 'dark' then #$E706 else #$E708;
-  TitleTheme.Hint := PlainCaption(SRes(@SOptionsTheme)) + ': ' + (if Options.Theme = 'dark' then 'Light' else 'Dark');
+  TitleTheme.Glyph := if Vcl.Themes.IsDarkTheme then #$E706 else #$E708;
+  TitleTheme.Hint := PlainCaption(SRes(@SOptionsTheme)) + ': ' + ThemeTitle(ThemeEditor.Counterpart);
   TitleBar.LayoutChildren;
   TitleBar.Invalidate;
 end;
@@ -9026,12 +9000,19 @@ end;
 
 procedure TIdeShell.LanguageToggleClick(Sender: TObject);
 begin
+  { Korean and English alone: the other one; more languages: the list of them }
+  if Length(IdeLanguages) > 2 then
+  begin
+    var At := TitleLanguage.ClientToScreen(Point(0, Round(TitleLanguage.Height)));
+    LanguageEditor.ShowLanguageMenu(At.X, At.Y);
+    Exit;
+  end;
   SetLanguage(if CurrentLangCode = 'en' then 'ko' else 'en');
 end;
 
 procedure TIdeShell.ThemeToggleClick(Sender: TObject);
 begin
-  Options.Theme := if Options.Theme = 'dark' then 'light' else 'dark';
+  Options.Theme := ThemeEditor.Counterpart;
   Settings.SaveOptions;
   Settings.ApplyOptions;
 end;
@@ -9041,8 +9022,8 @@ begin
   Result := TPopupMenu.Create(Self);
   Result.AddItem(SRes(@SMenuCopyItem), procedure(ASender: TObject)
     begin
-      Vcl.Clipbrd.Clipboard.AsText := StatusBar.Panels[0].Text;
-    end).Enabled := StatusBar.Panels[0].Text <> '';
+      Vcl.Clipbrd.Clipboard.AsText := StatusLine.MessageText;
+    end).Enabled := StatusLine.MessageText <> '';
   if Git.GitRoot = '' then
     Exit;
   Result.AddSeparator;
@@ -13792,6 +13773,8 @@ begin
   for var Index := 0 to Tabs.PageCount - 1 do
     if not ConfirmSavePage(Tabs.Pages[Index]) then
       Exit;
+  if not LanguageEditor.ConfirmSave then
+    Exit;
   ACanClose := True;
 end;
 

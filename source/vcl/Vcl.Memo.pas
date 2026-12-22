@@ -242,6 +242,8 @@ type
     /// </remarks>
     procedure DrawRowText(const AText: string; AX, AY: Integer; AColor: TColor;
       ALine, AStartCol: Integer); virtual;
+    { 글자는 데이터다 — '&' 를 가속키로 삼키면 보이는 글자와 캐럿 자리가 어긋난다 }
+    function  DrawsLiteralText: Boolean; override;
 
     /// <summary>현재 DPI 기준 폰트 행 높이(device px).</summary>
     function  LineHeight: Integer;
@@ -2350,6 +2352,11 @@ begin
 end;
 
 // ---- Paint (Task 1 확장 — Task 2 선택 배경 + 캐럿) ----
+
+function TCustomMemo.DrawsLiteralText: Boolean;
+begin
+  Result := True;
+end;
 
 procedure TCustomMemo.DrawRowText(const AText: string; AX, AY: Integer;
   AColor: TColor; ALine, AStartCol: Integer);

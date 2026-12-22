@@ -1,0 +1,379 @@
+{
+  "service": "theme",
+  "methods": {
+    "theme.list": {
+      "description": "The IDE's themes: Light, Dark and the user's own (each its base, how many colors it sets, its file's problems), and the one in use",
+      "result": {
+        "type": "object",
+        "properties": {
+          "current": {
+            "type": "string"
+          },
+          "scheme": {
+            "type": "string",
+            "description": "light or dark, as shown now"
+          },
+          "themes": {
+            "type": "array"
+          }
+        }
+      }
+    },
+    "theme.tokens": {
+      "description": "The colors a theme can set: each token, its group, what it colors and the token it follows while it is not set",
+      "result": {
+        "type": "object",
+        "properties": {
+          "tokens": {
+            "type": "array"
+          }
+        }
+      }
+    },
+    "theme.get": {
+      "description": "A theme: its base, the colors it sets, its file's problems; all: every token's color as shown",
+      "args": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "'light', 'dark' or a user's theme (none: the one in use)"
+          },
+          "all": {
+            "type": "boolean",
+            "description": "every token's color too (effective)"
+          }
+        }
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "base": {
+            "type": "string",
+            "description": "light or dark"
+          },
+          "shipped": {
+            "type": "boolean"
+          },
+          "file": {
+            "type": "string"
+          },
+          "colors": {
+            "type": "object",
+            "description": "what differs from the base"
+          },
+          "problems": {
+            "type": "array"
+          }
+        }
+      }
+    },
+    "theme.create": {
+      "description": "Make a user's theme from Light, Dark or another theme, with colors of its own; unknown tokens and bad colors are reported in problems",
+      "args": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "a file name: its file is <name>.json"
+          },
+          "base": {
+            "type": "string",
+            "description": "light (the default), dark or a user's theme to start from"
+          },
+          "colors": {
+            "type": "object",
+            "description": "token: color (#rrggbb or any opaque CSS color; '' the base's again), the tokens are theme.tokens'"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "base": {
+            "type": "string",
+            "description": "light or dark"
+          },
+          "shipped": {
+            "type": "boolean"
+          },
+          "file": {
+            "type": "string"
+          },
+          "colors": {
+            "type": "object",
+            "description": "what differs from the base"
+          },
+          "problems": {
+            "type": "array"
+          }
+        }
+      }
+    },
+    "theme.setColors": {
+      "description": "Set colors of a user's theme (shown at once when it is in use); only what differs from the base is kept",
+      "args": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "colors": {
+            "type": "object",
+            "description": "token: color (#rrggbb or any opaque CSS color; '' the base's again), the tokens are theme.tokens'"
+          }
+        },
+        "required": [
+          "name",
+          "colors"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "base": {
+            "type": "string",
+            "description": "light or dark"
+          },
+          "shipped": {
+            "type": "boolean"
+          },
+          "file": {
+            "type": "string"
+          },
+          "colors": {
+            "type": "object",
+            "description": "what differs from the base"
+          },
+          "problems": {
+            "type": "array"
+          }
+        }
+      }
+    },
+    "theme.check": {
+      "description": "The contrast of a theme's text on its backgrounds (WCAG ratio); low: how many are below 4.5",
+      "args": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "'light', 'dark' or a user's theme (none: the one in use)"
+          },
+          "all": {
+            "type": "boolean",
+            "description": "the pairs at 4.5 and above too"
+          }
+        }
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "low": {
+            "type": "integer"
+          },
+          "pairs": {
+            "type": "array"
+          }
+        }
+      }
+    },
+    "theme.apply": {
+      "description": "Use a theme (kept in the options)",
+      "args": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "'light', 'dark' or a user's theme"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      }
+    },
+    "theme.rename": {
+      "description": "Rename a user's theme",
+      "args": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "newName": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "newName"
+        ]
+      }
+    },
+    "theme.delete": {
+      "description": "Delete a user's theme; in use, its base takes its place",
+      "args": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      }
+    },
+    "theme.import": {
+      "description": "Add a user's theme from a file or its JSON text",
+      "args": {
+        "type": "object",
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "json": {
+            "type": "string",
+            "description": "the text, in place of file"
+          },
+          "name": {
+            "type": "string",
+            "description": "its name here (none: the file's)"
+          },
+          "replace": {
+            "type": "boolean",
+            "description": "over a theme of that name"
+          }
+        }
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "base": {
+            "type": "string",
+            "description": "light or dark"
+          },
+          "shipped": {
+            "type": "boolean"
+          },
+          "file": {
+            "type": "string"
+          },
+          "colors": {
+            "type": "object",
+            "description": "what differs from the base"
+          },
+          "problems": {
+            "type": "array"
+          }
+        }
+      }
+    },
+    "theme.export": {
+      "description": "A theme as its file's JSON text, written to file when one is given",
+      "args": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "file": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "json": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  },
+  "events": {
+    "theme.changed": {
+      "data": [
+        "name",
+        "base"
+      ]
+    }
+  },
+  "interface": {
+    "name": "IThemeServices",
+    "property": "Themes",
+    "guid": "{6C0B7F52-93D1-4E5A-A86C-1D7E42F9B305}",
+    "methods": [
+      [
+        "List",
+        "theme.list"
+      ],
+      [
+        "Tokens",
+        "theme.tokens"
+      ],
+      [
+        "Get",
+        "theme.get"
+      ],
+      [
+        "CreateTheme",
+        "theme.create"
+      ],
+      [
+        "SetColors",
+        "theme.setColors"
+      ],
+      [
+        "Check",
+        "theme.check"
+      ],
+      [
+        "Apply",
+        "theme.apply"
+      ],
+      [
+        "Rename",
+        "theme.rename"
+      ],
+      [
+        "Delete",
+        "theme.delete"
+      ],
+      [
+        "Import",
+        "theme.import"
+      ],
+      [
+        "Export",
+        "theme.export"
+      ]
+    ]
+  }
+}

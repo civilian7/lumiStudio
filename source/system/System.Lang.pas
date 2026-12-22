@@ -62,6 +62,8 @@ type
     FResMap: TDictionary<PResStringRec, string>;  // resourcestring 주소→등록키(유닛명.식별자). FLock 보호
     FTrackMissing: Boolean;
     FBuiltins: TArray<TBuiltinLang>;              // 라이브러리가 등록한 내장 문구. FLock 보호
+    FFolders: TArray<string>;                     // 앱의 data\lang 다음에 읽는 폴더(AddFolder). FLock 보호
+    FFallbacks: TArray<string>;                   // 없는 문구를 채울 언어, 먼저 볼 것부터(Fallbacks). FLock 보호
 
     /// <summary>
     ///   번역이 아니라 <b>환경값</b>인 키(글꼴 이름)를 사전에 없을 때만 채운다.
@@ -89,13 +91,12 @@ type
     procedure EnsureLoaded;
     /// <summary>주소 캐시를 비운다. FLock 을 쥔 채 부른다.</summary>
     procedure InvalidateResCacheLocked;
-    /// <summary>.lang 파일 하나를 읽어 AInto 에 얹는다. 잠금을 잡지 않는다 — 파일을 읽는 동안 조회가 서지 않게.</summary>
-    class procedure ParseFile(const AFileName: string; AInto: TDictionary<string, string>;
-      var ALangName: string); static;
-    /// <summary>.lang 의 줄들을 AInto 에 얹는다.</summary>
-    class procedure ParseLines(ALines: TStrings; AInto: TDictionary<string, string>; var ALangName: string); static;
     /// <summary>라이브러리가 등록한 내장 문구 가운데 그 언어의 것을 AInto 에 얹는다. 하나도 없으면 False.</summary>
     function LoadBuiltin(const ALangCode: string; AInto: TDictionary<string, string>; var ALangName: string): Boolean;
+    /// <summary>언어 파일이 놓이는 폴더들 — 앱의 <c>data\lang</c>, 그다음 <see cref="AddFolder"/> 로 더한 것.</summary>
+    function Folders: TArray<string>;
+    /// <summary>그 언어의 파일들, 읽는 차례대로(뒤에 읽은 값이 이긴다).</summary>
+    function FilesOf(const ALangCode: string): TArray<string>;
     /// <summary>없는 키를 추적 목록에 적는다(추적이 켜져 있을 때만).</summary>
     procedure RecordMissing(const AKey: string);
   public
@@ -104,6 +105,34 @@ type
 
     /// <summary>전역 싱글턴 인스턴스.</summary>
     class property Instance: TLang read FInstance;
+
+    /// <summary>언어 파일을 찾을 폴더를 더한다. 앱의 <c>data\lang</c> 다음에 읽어 여기의 값이 이긴다.</summary>
+    /// <param name="AFolder"><c>data\lang</c> 과 같은 모양의 폴더(<c>&lt;코드&gt;.lang</c>, <c>&lt;코드&gt;\*.lang</c>). 아직 없어도 된다.</param>
+    /// <remarks>
+    ///   프로그램 폴더에 쓸 권한이 없는 사용자의 번역을 두는 자리다. 지금 언어는 다시 읽지 않는다 —
+    ///   <see cref="Change"/> 앞에 부른다.
+    /// </remarks>
+    procedure AddFolder(const AFolder: string);
+    /// <summary><see cref="AddFolder"/> 로 더한 폴더를 뺀다. 지금 언어는 다시 읽지 않는다.</summary>
+    procedure RemoveFolder(const AFolder: string);
+    /// <summary>한 언어의 문구를 지금 언어를 바꾸지 않고 AInto 에 읽는다(<see cref="Fallbacks"/> 는 넣지 않는다).</summary>
+    /// <param name="AName">그 언어의 표시 이름(<c>@lang</c>). 어디에도 없으면 빈 문자열.</param>
+    /// <param name="AExcept">읽지 않을 파일(전체 경로). 그 파일이 무엇을 덮는지 볼 때 쓴다.</param>
+    /// <returns>내장 문구나 파일이 하나라도 있으면 True.</returns>
+    function  ReadTexts(const ALangCode: string; AInto: TDictionary<string, string>; out AName: string;
+      const AExcept: string = ''): Boolean;
+    /// <summary>.lang 파일 하나를 읽어 AInto 에 얹는다. 잠금을 잡지 않는다 — 파일을 읽는 동안 조회가 서지 않게.</summary>
+    class procedure ParseFile(const AFileName: string; AInto: TDictionary<string, string>;
+      var ALangName: string); static;
+    /// <summary>.lang 의 줄들을 AInto 에 얹는다.</summary>
+    class procedure ParseLines(ALines: TStrings; AInto: TDictionary<string, string>; var ALangName: string); static;
+    /// <summary>등록된 <c>resourcestring</c> 의 (키, 컴파일된 원문) 쌍. 순서는 정해져 있지 않다.</summary>
+    function  ResStringTexts: TArray<TPair<string, string>>;
+    /// <summary>
+    ///   바꾼 언어에 없는 문구를 채울 언어 코드, 먼저 볼 것부터(기본 없음). 그 언어 자신과 이 목록에 든 언어로 바꿀 때는
+    ///   쓰지 않는다. 이들에도 없는 <c>resourcestring</c> 은 컴파일된 원문이 나온다.
+    /// </summary>
+    property Fallbacks: TArray<string> read FFallbacks write FFallbacks;
 
     /// <summary>사용 가능한 언어 목록 (코드, 표시이름) 쌍 배열.</summary>
     function  Available: TArray<TPair<string, string>>;
@@ -388,6 +417,126 @@ begin
   inherited;
 end;
 
+function TLang.Folders: TArray<string>;
+begin
+  System.TMonitor.Enter(FLock);
+  try
+    Result := [LangRoot] + FFolders;
+  finally
+    System.TMonitor.Exit(FLock);
+  end;
+end;
+
+procedure TLang.AddFolder(const AFolder: string);
+begin
+  System.TMonitor.Enter(FLock);
+  try
+    for var LFolder in FFolders do
+    begin
+      if SameText(LFolder, AFolder) then
+      begin
+        Exit;
+      end;
+    end;
+
+    FFolders := FFolders + [AFolder];
+  finally
+    System.TMonitor.Exit(FLock);
+  end;
+end;
+
+procedure TLang.RemoveFolder(const AFolder: string);
+begin
+  System.TMonitor.Enter(FLock);
+  try
+    for var I := High(FFolders) downto 0 do
+    begin
+      if SameText(FFolders[I], AFolder) then
+      begin
+        Delete(FFolders, I, 1);
+      end;
+    end;
+  finally
+    System.TMonitor.Exit(FLock);
+  end;
+end;
+
+{ 한 언어의 폴더 안 파일들을 읽는 차례로 놓는다 — 이름 차례, <코드>.lang 은 맨 뒤(그 폴더의 다른 파일을 이긴다). }
+procedure SortLanguageFiles(var AFiles: TArray<string>; const ALangCode: string);
+begin
+  TArray.Sort<string>(AFiles);
+
+  for var I := 0 to High(AFiles) do
+  begin
+    if SameText(TPath.GetFileName(AFiles[I]), ALangCode + '.lang') then
+    begin
+      var LOwn := AFiles[I];
+      Delete(AFiles, I, 1);
+      AFiles := AFiles + [LOwn];
+      Exit;
+    end;
+  end;
+end;
+
+function TLang.FilesOf(const ALangCode: string): TArray<string>;
+begin
+  Result := nil;
+
+  { 주의: <b>한 언어 = 파일 여럿</b>. 키 조회(A 경로)·등록 문자열(B 경로)·앱 자신의 번역이 따로
+    배포되므로 <c>data\lang\&lt;코드&gt;\*.lang</c> 을 모두 읽는다. 한 파일(<c>&lt;코드&gt;.lang</c>)도 읽는다 —
+    그 자리에 파일을 두는 앱이 아직 있다. 키가 겹치면 <b>뒤에 읽은 것</b>이 이긴다. }
+  for var LRoot in Folders do
+  begin
+    var LSingle := TPath.Combine(LRoot, ALangCode + '.lang');
+    if TFile.Exists(LSingle) then
+    begin
+      Result := Result + [LSingle];
+    end;
+
+    var LDir := TPath.Combine(LRoot, ALangCode);
+    if TDirectory.Exists(LDir) then
+    begin
+      var LInDir := TDirectory.GetFiles(LDir, '*.lang');
+      SortLanguageFiles(LInDir, ALangCode);
+      Result := Result + LInDir;
+    end;
+  end;
+end;
+
+function TLang.ReadTexts(const ALangCode: string; AInto: TDictionary<string, string>; out AName: string;
+  const AExcept: string): Boolean;
+begin
+  AName := '';
+  Result := LoadBuiltin(ALangCode, AInto, AName);
+
+  for var LFile in FilesOf(ALangCode) do
+  begin
+    if SameText(LFile, AExcept) then
+    begin
+      Continue;
+    end;
+
+    ParseFile(LFile, AInto, AName);
+    Result := True;
+  end;
+end;
+
+function TLang.ResStringTexts: TArray<TPair<string, string>>;
+begin
+  System.TMonitor.Enter(FLock);
+  try
+    SetLength(Result, FResMap.Count);
+    var LCount := 0;
+    for var LPair in FResMap do
+    begin
+      Result[LCount] := TPair<string, string>.Create(LPair.Value, LoadResString(LPair.Key));
+      Inc(LCount);
+    end;
+  finally
+    System.TMonitor.Exit(FLock);
+  end;
+end;
+
 function TLang.Available: TArray<TPair<string, string>>;
 
   { 머리(주석·지시자)에서 @lang= 을 찾는다. 첫 키 줄을 만나면 멈춘다 — 수만 줄짜리 파일을 끝까지 읽지 않게. }
@@ -420,54 +569,52 @@ function TLang.Available: TArray<TPair<string, string>>;
     end;
   end;
 
-begin
-  var LRoot := LangRoot;
-  if not TDirectory.Exists(LRoot) then
+  { 이름은 뒤 폴더의 것이 이긴다(문구와 같다). 이름이 없는 파일은 앞의 이름을 지우지 않는다. }
+  procedure Note(ANames: TDictionary<string, string>; const ACode, AName: string);
   begin
-    Exit(nil);
+    if AName <> '' then
+    begin
+      ANames.AddOrSetValue(ACode, AName);
+    end
+    else
+    begin
+      ANames.TryAdd(ACode, '');
+    end;
   end;
 
+begin
   { 주의: 언어는 두 모양으로 놓인다 — 한 파일(<코드>.lang)과 한 언어 = 파일 여럿인 폴더(<코드>\).
     Change 가 둘 다 읽으므로 목록도 둘 다 세야 한다. 폴더만 쓰는 앱에서 한 층만 훑으면 목록이 0개가 되어
     언어 선택 UI 가 통째로 사라진다. 같은 코드가 둘 다 있으면 하나로 친다(파일 시스템처럼 대소문자 무시). }
   var LNames := TDictionary<string, string>.Create(TIStringComparer.Ordinal);
   try
-    for var LFile in TDirectory.GetFiles(LRoot, '*.lang') do
+    for var LRoot in Folders do
     begin
-      var LCode := TPath.GetFileNameWithoutExtension(LFile);
-      LNames.AddOrSetValue(LCode, ReadLangName(LFile));
-    end;
-
-    for var LDir in TDirectory.GetDirectories(LRoot) do
-    begin
-      var LInDir := TDirectory.GetFiles(LDir, '*.lang');
-      if Length(LInDir) = 0 then
+      if not TDirectory.Exists(LRoot) then
       begin
         Continue;
       end;
 
-      var LCode := TPath.GetFileName(LDir);
-      var LName := '';
-      if LNames.ContainsKey(LCode) then
+      for var LFile in TDirectory.GetFiles(LRoot, '*.lang') do
       begin
-        LName := LNames[LCode];
+        Note(LNames, TPath.GetFileNameWithoutExtension(LFile), ReadLangName(LFile));
       end;
 
-      { 한 파일 쪽에 이름이 없을 때만 폴더에서 찾는다 — Change 와 같은 이름 차례 }
-      if LName = '' then
+      for var LDir in TDirectory.GetDirectories(LRoot) do
       begin
-        TArray.Sort<string>(LInDir);
+        var LInDir := TDirectory.GetFiles(LDir, '*.lang');
+        if Length(LInDir) = 0 then
+        begin
+          Continue;
+        end;
+
+        var LCode := TPath.GetFileName(LDir);
+        SortLanguageFiles(LInDir, LCode);
         for var LFile in LInDir do
         begin
-          LName := ReadLangName(LFile);
-          if LName <> '' then
-          begin
-            Break;
-          end;
+          Note(LNames, LCode, ReadLangName(LFile));
         end;
       end;
-
-      LNames.AddOrSetValue(LCode, LName);
     end;
 
     var LCodes := LNames.Keys.ToArray;
@@ -520,25 +667,7 @@ begin
     마찬가지다 — 앱이 고른 언어를 못 읽는 상황에서 기본 언어를 몰래 끼워 넣지 않는다. }
   FAutoLoaded := True;
 
-  { 주의: <b>한 언어 = 파일 여럿</b>. 키 조회(A 경로)·등록 문자열(B 경로)·앱 자신의 번역이 따로
-    배포되므로 <c>data\lang\&lt;코드&gt;\*.lang</c> 을 모두 읽는다. 한 파일(<c>&lt;코드&gt;.lang</c>)도 읽는다 —
-    그 자리에 파일을 두는 앱이 아직 있다. 키가 겹치면 <b>뒤에 읽은 것</b>(폴더 안 이름 차례)이 이긴다. }
-  var LFiles: TArray<string>;
-  var LSingle := TPath.Combine(LangRoot, ALangCode + '.lang');
-
-  if TFile.Exists(LSingle) then
-  begin
-    LFiles := LFiles + [LSingle];
-  end;
-
-  var LDir := TPath.Combine(LangRoot, ALangCode);
-
-  if TDirectory.Exists(LDir) then
-  begin
-    var LInDir := TDirectory.GetFiles(LDir, '*.lang');
-    TArray.Sort<string>(LInDir);
-    LFiles := LFiles + LInDir;
-  end;
+  var LFiles := FilesOf(ALangCode);
 
   { 주의: 파일은 <b>잠금 밖에서</b> 새 사전으로 읽는다. 읽다가 실패하거나 비어 있으면 지금 상태에
     손대지 않고 돌아가면 되고, 읽는 동안 다른 스레드의 조회도 서지 않는다. }
@@ -548,10 +677,26 @@ begin
   try
     { 라이브러리의 문구가 바닥, 앱의 파일이 그 위다. 그 언어의 내장 문구가 없으면 파일이 있을 때만 영어를 깐다
       (파일도 내장 문구도 없는 언어로는 바꾸지 않는다). }
-    if not LoadBuiltin(ALangCode, LNew, LNewName) and (Length(LFiles) > 0) then
+    var LIgnored := '';
+    var LHasBuiltin := LoadBuiltin(ALangCode, LNew, LNewName);
+    if not LHasBuiltin and (Length(LFiles) > 0) then
     begin
-      var LIgnored := '';
       LoadBuiltin('en', LNew, LIgnored);
+    end;
+
+    { 앱이 정한 언어들(Fallbacks)을 뒤의 것부터 깐다 — 먼저 볼 언어가 위로 온다. 그 위에 이 언어 자신의 것을 다시 얹는다. }
+    var LFallbacks := FFallbacks;
+    if (LHasBuiltin or (Length(LFiles) > 0)) and not TArray.Contains<string>(LFallbacks, ALangCode) then
+    begin
+      for var I := High(LFallbacks) downto 0 do
+      begin
+        ReadTexts(LFallbacks[I], LNew, LIgnored);
+      end;
+
+      if LHasBuiltin and (Length(LFallbacks) > 0) then
+      begin
+        LoadBuiltin(ALangCode, LNew, LIgnored);
+      end;
     end;
 
     for var LFile in LFiles do
@@ -576,10 +721,8 @@ begin
         end;
 
         FLangCode := ALangCode;
-        if LNewName <> '' then
-        begin
-          FLangName := LNewName;
-        end;
+        { 이름(@lang)이 없는 언어는 코드로 부른다 — 앞 언어의 이름이 남지 않게 }
+        FLangName := if LNewName <> '' then LNewName else ALangCode;
 
         { 주의: FMap.Clear 로 내장 기본값도 함께 날아갔다 — 다시 얹는다(파일 값이 있으면 그대로 둔다) }
         ApplyBuiltinDefaults;
@@ -921,6 +1064,12 @@ begin
   try
     for var LItem in AItems do
     begin
+      { 빈 칸(표보다 적게 채운 목록)은 문구가 아니다 — 원문을 읽는 쪽(ResStringTexts)이 nil 을 읽게 된다 }
+      if LItem.Res = nil then
+      begin
+        Continue;
+      end;
+
       { 재등록(재실행) 시 이전 키를 덮어쓴다 — 생성기를 여러 번 돌려도 안전 }
       FResMap.AddOrSetValue(LItem.Res, AUnitName + '.' + LItem.Name);
     end;

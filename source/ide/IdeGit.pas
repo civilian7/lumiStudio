@@ -57,6 +57,9 @@ type
     { the status bars' menus: the editor's line (Go to Line | Insert, Overwrite | Encoding > | zoom | wrap, minimap),
       the window's (Copy | Branches >, Pull, Push | Git History, Refresh) }
     procedure AddBranchMenu(APopup: TPopupMenu);
+    { the branches themselves (the status bar's branch cell): the current one checked, New Branch, Pull, Push }
+    procedure AddBranches(APopup: TPopupMenu);
+    procedure NewBranchClick(ASender: TObject);
   end;
 
 implementation
@@ -94,14 +97,29 @@ begin
       ClickWith(BranchName, procedure(AName: string) begin GitSwitch(AName); end));
   end;
   Branching.AddSeparator;
-  Branching.AddItem(SRes(@SGitNewBranch), procedure(ASender: TObject)
-    begin
-      var Name := '';
-      if SCInputQuery(DialogCaption(SRes(@SGitNewBranch)), SRes(@SGitBranchName), Name) then
-        GitSwitch(Name, True);
-    end);
+  Branching.AddItem(SRes(@SGitNewBranch), NewBranchClick);
   APopup.AddItem(SRes(@SGitPull), procedure(ASender: TObject) begin GitPullPush(False); end);
   APopup.AddItem(SRes(@SGitPush), procedure(ASender: TObject) begin GitPullPush(True); end);
+end;
+
+procedure TIdeGit.AddBranches(APopup: TPopupMenu);
+begin
+  var Current := Trim(GitBranch.Split([' ', '['])[0]);
+  for var BranchName in GitBranches do
+    APopup.AddItem(StringReplace(BranchName, '&', '&&', [rfReplaceAll]),
+      ClickWith(BranchName, procedure(AName: string) begin GitSwitch(AName); end)).Checked := SameText(BranchName, Current);
+  APopup.AddSeparator;
+  APopup.AddItem(SRes(@SGitNewBranch), NewBranchClick);
+  APopup.AddSeparator;
+  APopup.AddItem(SRes(@SGitPull), procedure(ASender: TObject) begin GitPullPush(False); end);
+  APopup.AddItem(SRes(@SGitPush), procedure(ASender: TObject) begin GitPullPush(True); end);
+end;
+
+procedure TIdeGit.NewBranchClick(ASender: TObject);
+begin
+  var Name := '';
+  if SCInputQuery(DialogCaption(SRes(@SGitNewBranch)), SRes(@SGitBranchName), Name) then
+    GitSwitch(Name, True);
 end;
 
 function TIdeGit.CloneRepository(const AUrl, AParent: string; out AFolder: string): string;

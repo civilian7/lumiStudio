@@ -47,7 +47,7 @@ $dirs = foreach ($r in $roots) {
   # source\rtl's units (sys, common, win, data), the Windows API bindings (win32) and Delphi's Winapi.* names
   # over them are built by lumi lib with their own options (lib\win64\rtl, static.cfg); their sources on this path
   # would be recompiled here with the SC profile's
-  Get-ChildItem $r -Recurse -Directory | Where-Object { $_.FullName -notmatch '\\(Highlighters|res|lang|data|tools)(\\|$)' -and $_.FullName -notmatch '\\rtl\\(sys|common|win|data|win32)(\\|$)' } | ForEach-Object FullName
+  Get-ChildItem $r -Recurse -Directory | Where-Object { $_.FullName.Substring($Root.Length) -notmatch '\\(Highlighters|res|lang|data|tools)(\\|$)' -and $_.FullName.Substring($Root.Length) -notmatch '\\rtl\\(sys|common|win|data|win32)(\\|$)' } | ForEach-Object FullName
 }
 # the IDE's open API from its one source (source\ide\api\*.json): IdeApiDefs.pas and api\README.md written again,
 # the menu commands without a method warned (LUMI3001)
@@ -91,7 +91,7 @@ if ($Packages) {
   $pkgRoots += Join-Path $Root 'tools\common'
   $pkgPaths = foreach ($r in $pkgRoots) {
     $r
-    Get-ChildItem $r -Recurse -Directory | Where-Object { $_.FullName -notmatch '\\(Highlighters|res|lang|data|tools)(\\|$)' } | ForEach-Object FullName
+    Get-ChildItem $r -Recurse -Directory | Where-Object { $_.FullName.Substring($Root.Length) -notmatch '\\(Highlighters|res|lang|data|tools)(\\|$)' } | ForEach-Object FullName
   }
   $lib = Join-Path $Root 'lib\win64'
   $common = @('-n', "@$(Join-Path $lib 'base.cfg')", "@$(Join-Path $Root 'platform.cfg')",

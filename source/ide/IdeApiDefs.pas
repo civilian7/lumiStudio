@@ -28,7 +28,7 @@ type
 
 const
   { sorted by id }
-  Methods: array[0..645] of TApiMethod = (
+  Methods: array[0..665] of TApiMethod = (
     (Id: 'action.setEnabled'; Schema: '{"type":"object","properties":{"command":{"type":"string"},"enabled":{"type":"boolean"}},"required":' +
       '["command","enabled"]}'),
     (Id: 'action.setShortcut'; Schema: '{"type":"object","properties":{"command":{"type":"string"},"shortcut":{"type":"string","description"' +
@@ -816,14 +816,39 @@ const
     (Id: 'search.structuralReplace'; Schema: ''),
     (Id: 'search.structuralSearch'; Schema: ''),
     (Id: 'search.typeHierarchy'; Schema: ''),
-    (Id: 'status.get'; Schema: '{"type":"object","properties":{"id":{"type":"string","description":"message (the default), git, or o' +
-      'ne''s own"}}}'),
+    (Id: 'status.get'; Schema: '{"type":"object","properties":{"id":{"type":"string","description":"branch, errors, warnings, work, ' +
+      'progress, message (the default), project, configuration, platform, or one''s own"}}}'),
     (Id: 'status.notify'; Schema: '{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}'),
     (Id: 'status.set'; Schema: '{"type":"object","properties":{"id":{"type":"string"},"text":{"type":"string"}},"required":["id"]}'),
     (Id: 'test.list'; Schema: '{"type":"object","properties":{"refresh":{"type":"boolean","description":"true: the test program bui' +
       'lt and asked again"}}}'),
     (Id: 'test.run'; Schema: '{"type":"object","properties":{"only":{"type":"string","description":"Class.Method names, comma sepa' +
       'rated; none: all"}}}'),
+    (Id: 'theme.apply'; Schema: '{"type":"object","properties":{"name":{"type":"string","description":"''light'', ''dark'' or a user''s th' +
+      'eme"}},"required":["name"]}'),
+    (Id: 'theme.check'; Schema: '{"type":"object","properties":{"name":{"type":"string","description":"''light'', ''dark'' or a user''s th' +
+      'eme (none: the one in use)"},"all":{"type":"boolean","description":"the pairs at 4.5 and above too"}' +
+      '}}'),
+    (Id: 'theme.create'; Schema: '{"type":"object","properties":{"name":{"type":"string","description":"a file name: its file is <name' +
+      '>.json"},"base":{"type":"string","description":"light (the default), dark or a user''s theme to start' +
+      ' from"},"colors":{"type":"object","description":"token: color (#rrggbb or any opaque CSS color; '''' t' +
+      'he base''s again), the tokens are theme.tokens''"}},"required":["name"]}'),
+    (Id: 'theme.delete'; Schema: '{"type":"object","properties":{"name":{"type":"string"}},"required":["name"]}'),
+    (Id: 'theme.export'; Schema: '{"type":"object","properties":{"name":{"type":"string"},"file":{"type":"string"}},"required":["name"' +
+      ']}'),
+    (Id: 'theme.get'; Schema: '{"type":"object","properties":{"name":{"type":"string","description":"''light'', ''dark'' or a user''s th' +
+      'eme (none: the one in use)"},"all":{"type":"boolean","description":"every token''s color too (effecti' +
+      've)"}}}'),
+    (Id: 'theme.import'; Schema: '{"type":"object","properties":{"file":{"type":"string"},"json":{"type":"string","description":"the t' +
+      'ext, in place of file"},"name":{"type":"string","description":"its name here (none: the file''s)"},"r' +
+      'eplace":{"type":"boolean","description":"over a theme of that name"}}}'),
+    (Id: 'theme.list'; Schema: ''),
+    (Id: 'theme.rename'; Schema: '{"type":"object","properties":{"name":{"type":"string"},"newName":{"type":"string"}},"required":["na' +
+      'me","newName"]}'),
+    (Id: 'theme.setColors'; Schema: '{"type":"object","properties":{"name":{"type":"string"},"colors":{"type":"object","description":"tok' +
+      'en: color (#rrggbb or any opaque CSS color; '''' the base''s again), the tokens are theme.tokens''"}},"r' +
+      'equired":["name","colors"]}'),
+    (Id: 'theme.tokens'; Schema: ''),
     (Id: 'toolbar.addButton'; Schema: '{"type":"object","properties":{"command":{"type":"string"},"icon":{"type":"string","description":"an' +
       ' icon name; none: the command''s"}},"required":["command"]}'),
     (Id: 'toolbar.buttons'; Schema: ''),
@@ -860,11 +885,32 @@ const
     (Id: 'tools.keymap.visualStudio'; Schema: ''),
     (Id: 'tools.language.english'; Schema: ''),
     (Id: 'tools.language.korean'; Schema: ''),
+    (Id: 'tools.languageEditor'; Schema: ''),
     (Id: 'tools.options'; Schema: ''),
-    (Id: 'tools.packageManager'; Schema: ''),
     (Id: 'tools.repository'; Schema: ''),
     (Id: 'tools.restartElevated'; Schema: ''),
     (Id: 'tools.templateLibraries'; Schema: ''),
+    (Id: 'tools.themeEditor'; Schema: ''),
+    (Id: 'translation.apply'; Schema: '{"type":"object","properties":{"language":{"type":"string","description":"a language''s code (ja, de,' +
+      ' pt-br)"}},"required":["language"]}'),
+    (Id: 'translation.check'; Schema: '{"type":"object","properties":{"language":{"type":"string","description":"a language''s code (ja, de,' +
+      ' pt-br)"}},"required":["language"]}'),
+    (Id: 'translation.create'; Schema: '{"type":"object","properties":{"code":{"type":"string","description":"a language''s code (ja, de, pt-' +
+      'br)"},"name":{"type":"string","description":"its name in itself (日本語); none: the code"}},"required":' +
+      '["code"]}'),
+    (Id: 'translation.export'; Schema: '{"type":"object","properties":{"language":{"type":"string","description":"a language''s code (ja, de,' +
+      ' pt-br)"},"path":{"type":"string"}},"required":["language","path"]}'),
+    (Id: 'translation.import'; Schema: '{"type":"object","properties":{"language":{"type":"string","description":"a language''s code (ja, de,' +
+      ' pt-br)"},"path":{"type":"string"}},"required":["language","path"]}'),
+    (Id: 'translation.languages'; Schema: ''),
+    (Id: 'translation.setTexts'; Schema: '{"type":"object","properties":{"language":{"type":"string","description":"a language''s code (ja, de,' +
+      ' pt-br)"},"texts":{"type":"object","additionalProperties":{"type":"string"}}},"required":["language"' +
+      ',"texts"]}'),
+    (Id: 'translation.texts'; Schema: '{"type":"object","properties":{"language":{"type":"string","description":"a language''s code (ja, de,' +
+      ' pt-br)"},"state":{"type":"string","enum":["untranslated","problems","all"],"description":"untransla' +
+      'ted when not given"},"part":{"type":"string","enum":["ide","menus","controls"]},"search":{"type":"st' +
+      'ring","description":"in the key, the originals or the translation"},"offset":{"type":"integer"},"lim' +
+      'it":{"type":"integer","description":"200 when not given"}},"required":["language"]}'),
     (Id: 'view.assistant'; Schema: ''),
     (Id: 'view.bookmarks'; Schema: ''),
     (Id: 'view.classExplorer'; Schema: ''),
@@ -977,7 +1023,7 @@ const
     (Id: 'wizard.unregister'; Schema: '{"type":"object","properties":{"command":{"type":"string"}},"required":["command"]}')
   );
 
-  Events: array[0..37] of string = (
+  Events: array[0..38] of string = (
     'action.executed',
     'build.finished',
     'build.progress',
@@ -1014,6 +1060,7 @@ const
     'test.finished',
     'test.result',
     'test.started',
+    'theme.changed',
     'vcs.branchChanged',
     'vcs.committed'
   );

@@ -10290,6 +10290,9 @@ begin
     Exit;
   end;
 
+  var LRowBefore := FRow;
+  var LColBefore := FCol;
+
   case Key of
     VK_RETURN:
     begin
@@ -10415,6 +10418,13 @@ begin
       end;
       Key := 0;
     end;
+  end;
+
+  { 주의: 확정하고 옮긴 것도 사용자가 고른 칸이 바뀐 것이다 — 그리드에서 방향키로 옮길 때처럼 알린다. 알리지 않으면
+    고른 행의 상세를 보이는 화면이 앞 행에 머문다. }
+  if (FRow <> LRowBefore) or (FCol <> LColBefore) then
+  begin
+    DoSelectionChanged;
   end;
 end;
 

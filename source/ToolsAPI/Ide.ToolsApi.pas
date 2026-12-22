@@ -814,12 +814,59 @@ type
     function Run(const AOnly: WideString): WideString; safecall;
   end;
 
+  IThemeServices = interface
+    ['{6C0B7F52-93D1-4E5A-A86C-1D7E42F9B305}']
+    { theme.list: The IDE's themes: Light, Dark and the user's own (each its base, how many colors it sets, its file's problems), and the one in use }
+    function List: WideString; safecall;
+    { theme.tokens: The colors a theme can set: each token, its group, what it colors and the token it follows while it is not set }
+    function Tokens: WideString; safecall;
+    { theme.get: A theme: its base, the colors it sets, its file's problems; all: every token's color as shown }
+    function Get(const AName: WideString; AAll: WordBool): WideString; safecall;
+    { theme.create: Make a user's theme from Light, Dark or another theme, with colors of its own; unknown tokens and bad colors are reported in problems }
+    function CreateTheme(const AName, ABase, AColors: WideString): WideString; safecall;
+    { theme.setColors: Set colors of a user's theme (shown at once when it is in use); only what differs from the base is kept }
+    function SetColors(const AName, AColors: WideString): WideString; safecall;
+    { theme.check: The contrast of a theme's text on its backgrounds (WCAG ratio); low: how many are below 4.5 }
+    function Check(const AName: WideString; AAll: WordBool): WideString; safecall;
+    { theme.apply: Use a theme (kept in the options) }
+    procedure Apply(const AName: WideString); safecall;
+    { theme.rename: Rename a user's theme }
+    procedure Rename(const AName, ANewName: WideString); safecall;
+    { theme.delete: Delete a user's theme; in use, its base takes its place }
+    procedure Delete(const AName: WideString); safecall;
+    { theme.import: Add a user's theme from a file or its JSON text }
+    function Import(const AFile, AJson, AName: WideString; AReplace: WordBool): WideString; safecall;
+    { theme.export: A theme as its file's JSON text, written to file when one is given }
+    function Export(const AName, AFile: WideString): WideString; safecall;
+  end;
+
   IToolBarServices = interface
     ['{A0E5421F-808A-40D3-A3A6-8C1A33E191A1}']
     { toolbar.addButton: Add a command to the tool bar }
     procedure AddButton(const ACommand, AIcon: WideString); safecall;
     { toolbar.buttons: The tool bar's buttons (their hints: title and key) }
     function Buttons: WideString; safecall;
+  end;
+
+  ITranslationServices = interface
+    ['{082336D5-3E94-4CBC-A896-451428DDF1D6}']
+    { translation.languages: The IDE's languages: each one's name, how much of it is translated; the folder the user's are in }
+    function Languages: WideString; safecall;
+    { translation.create: Create a language of the IDE, empty, in the user's folder }
+    function CreateLanguage(const ACode, AName: WideString): WideString; safecall;
+    { translation.texts: A language's texts with their Korean and English originals, in batches. problems: placeholders, lineBreaks, spaces, accessKey, accessKeyTwice, unknownKey }
+    function Texts(const ALanguage, AState, APart, ASearch: WideString; AOffset, ALimit: Integer): WideString;
+      safecall;
+    { translation.setTexts: Translate texts and save them: (key: translation) (empty: taken away). The ones with a problem come back; one whose placeholders differ is kept but the IDE shows the English }
+    function SetTexts(const ALanguage, ATexts: WideString): WideString; safecall;
+    { translation.check: The texts of a language that have a problem }
+    function Check(const ALanguage: WideString): WideString; safecall;
+    { translation.export: Write every text of a language to one .lang file }
+    function ExportTo(const ALanguage, APath: WideString): WideString; safecall;
+    { translation.import: Take the texts of a .lang file into a language and save it }
+    function ImportFrom(const ALanguage, APath: WideString): WideString; safecall;
+    { translation.apply: Show the running IDE in a language, now and at the next start }
+    function Apply(const ALanguage: WideString): WideString; safecall;
   end;
 
   IWindowServices = interface
@@ -883,7 +930,9 @@ type
     function Search: ISearchServices; safecall;
     function Status: IStatusServices; safecall;
     function Tests: ITestServices; safecall;
+    function Themes: IThemeServices; safecall;
     function ToolBars: IToolBarServices; safecall;
+    function Translations: ITranslationServices; safecall;
     function Window: IWindowServices; safecall;
     function Wizards: IWizardServices; safecall;
   end;

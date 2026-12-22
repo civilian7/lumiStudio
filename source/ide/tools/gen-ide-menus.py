@@ -328,9 +328,10 @@ component|컴포넌트(&C)|&Component|
 tools|도구(&T)|&Tools|
   tools.options|옵션(&O)...|&Options...|
   -
-  tools.packageManager|패키지 관리자(&G)...|Packa&ge Manager...|
   tools.repository|저장소(&Y)...|Repositor&y...|
   tools.templateLibraries|템플릿 라이브러리(&T)...|&Template Libraries...|
+  tools.themeEditor|테마 편집기(&H)...|T&heme Editor...|
+  tools.languageEditor|언어 편집기(&L)...|&Language Editor...|
   -
   tools.compareFiles|파일 비교(&F)|Compare &Files|
     file.compare|디스크 파일과 비교(&K)|Compare with Dis&k||code
@@ -506,9 +507,9 @@ MENU_ICONS = {
     'run.addBreakpoint.module': 'record', 'run.toggleBreakpoint': 'record',
     'component.new': 'add', 'component.install': 'plugin', 'component.import': 'file-open', 'component.createTemplate': 'file-template',
     'component.installPackages': 'plugin', 'component.packageEditor': 'plugin',
-    'tools.options': 'settings', 'tools.packageManager': 'plugin', 'tools.repository': 'database', 'tools.templateLibraries': 'file-template',
+    'tools.options': 'settings', 'tools.repository': 'database', 'tools.templateLibraries': 'file-template', 'tools.themeEditor': 'theme-dark',
     'tools.importDelphiSettings': 'file-open', 'options.export': 'export', 'options.import': 'file-open',
-    'tools.configureTools': 'settings', 'tools.apiClient.show': 'globe', 'tools.apiClient.new': 'file-new', 'tools.apiClient.open': 'file-open', 'tools.apiClient.importCurl': 'terminal', 'tools.restartElevated': 'shield',
+    'tools.configureTools': 'settings', 'tools.apiClient.show': 'globe', 'tools.apiClient.new': 'file-new', 'tools.apiClient.open': 'file-open', 'tools.apiClient.importCurl': 'terminal', 'tools.restartElevated': 'shield', 'tools.languageEditor': 'globe-outline',
     'view.newEditWindow': 'file-new', 'window.next': 'tab-next', 'window.list': 'list-bullet', 'window.saveFileSet': 'file-save',
     'window.openFileSet': 'folder-open', 'window.deleteFileSet': 'trash',
     'help.contents': 'help', 'help.gettingStarted': 'book', 'help.whatsNew': 'sparkles', 'help.bugReport': 'bug',

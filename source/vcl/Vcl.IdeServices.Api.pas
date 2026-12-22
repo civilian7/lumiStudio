@@ -443,9 +443,35 @@ type
     function Run(const AOnly: WideString): WideString; safecall;
   end;
 
+  TThemeServices = class(TInterfacedObject, IThemeServices)
+    function List: WideString; safecall;
+    function Tokens: WideString; safecall;
+    function Get(const AName: WideString; AAll: WordBool): WideString; safecall;
+    function CreateTheme(const AName, ABase, AColors: WideString): WideString; safecall;
+    function SetColors(const AName, AColors: WideString): WideString; safecall;
+    function Check(const AName: WideString; AAll: WordBool): WideString; safecall;
+    procedure Apply(const AName: WideString); safecall;
+    procedure Rename(const AName, ANewName: WideString); safecall;
+    procedure Delete(const AName: WideString); safecall;
+    function Import(const AFile, AJson, AName: WideString; AReplace: WordBool): WideString; safecall;
+    function Export(const AName, AFile: WideString): WideString; safecall;
+  end;
+
   TToolBarServices = class(TInterfacedObject, IToolBarServices)
     procedure AddButton(const ACommand, AIcon: WideString); safecall;
     function Buttons: WideString; safecall;
+  end;
+
+  TTranslationServices = class(TInterfacedObject, ITranslationServices)
+    function Languages: WideString; safecall;
+    function CreateLanguage(const ACode, AName: WideString): WideString; safecall;
+    function Texts(const ALanguage, AState, APart, ASearch: WideString; AOffset, ALimit: Integer): WideString;
+      safecall;
+    function SetTexts(const ALanguage, ATexts: WideString): WideString; safecall;
+    function Check(const ALanguage: WideString): WideString; safecall;
+    function ExportTo(const ALanguage, APath: WideString): WideString; safecall;
+    function ImportFrom(const ALanguage, APath: WideString): WideString; safecall;
+    function Apply(const ALanguage: WideString): WideString; safecall;
   end;
 
   TWindowServices = class(TInterfacedObject, IWindowServices)
@@ -488,7 +514,9 @@ type
     FSearch: ISearchServices;
     FStatus: IStatusServices;
     FTests: ITestServices;
+    FThemes: IThemeServices;
     FToolBars: IToolBarServices;
+    FTranslations: ITranslationServices;
     FWindow: IWindowServices;
     FWizards: IWizardServices;
     function Version: Integer; safecall;
@@ -525,7 +553,9 @@ type
     function Search: ISearchServices; safecall;
     function Status: IStatusServices; safecall;
     function Tests: ITestServices; safecall;
+    function Themes: IThemeServices; safecall;
     function ToolBars: IToolBarServices; safecall;
+    function Translations: ITranslationServices; safecall;
     function Window: IWindowServices; safecall;
     function Wizards: IWizardServices; safecall;
   end;
@@ -5262,6 +5292,162 @@ begin
   Result := WideString(Answer);
 end;
 
+function TThemeServices.List: WideString;
+begin
+  var Args := TJsonObject.Create;
+  var Answer := '';
+  try
+    Answer := ExecuteCommand('theme.list', Args.ToJSON(True));
+  finally
+    Args.Free;
+  end;
+  Result := WideString(Answer);
+end;
+
+function TThemeServices.Tokens: WideString;
+begin
+  var Args := TJsonObject.Create;
+  var Answer := '';
+  try
+    Answer := ExecuteCommand('theme.tokens', Args.ToJSON(True));
+  finally
+    Args.Free;
+  end;
+  Result := WideString(Answer);
+end;
+
+function TThemeServices.Get(const AName: WideString; AAll: WordBool): WideString;
+begin
+  var Args := TJsonObject.Create;
+  var Answer := '';
+  try
+    if AName <> '' then
+      Args.S['name'] := string(AName);
+    Args.B['all'] := AAll;
+    Answer := ExecuteCommand('theme.get', Args.ToJSON(True));
+  finally
+    Args.Free;
+  end;
+  Result := WideString(Answer);
+end;
+
+function TThemeServices.CreateTheme(const AName, ABase, AColors: WideString): WideString;
+begin
+  var Args := TJsonObject.Create;
+  var Answer := '';
+  try
+    Args.S['name'] := string(AName);
+    if ABase <> '' then
+      Args.S['base'] := string(ABase);
+    if AColors <> '' then
+      Args.S['colors'] := string(AColors);
+    Answer := ExecuteCommand('theme.create', Args.ToJSON(True));
+  finally
+    Args.Free;
+  end;
+  Result := WideString(Answer);
+end;
+
+function TThemeServices.SetColors(const AName, AColors: WideString): WideString;
+begin
+  var Args := TJsonObject.Create;
+  var Answer := '';
+  try
+    Args.S['name'] := string(AName);
+    Args.S['colors'] := string(AColors);
+    Answer := ExecuteCommand('theme.setColors', Args.ToJSON(True));
+  finally
+    Args.Free;
+  end;
+  Result := WideString(Answer);
+end;
+
+function TThemeServices.Check(const AName: WideString; AAll: WordBool): WideString;
+begin
+  var Args := TJsonObject.Create;
+  var Answer := '';
+  try
+    if AName <> '' then
+      Args.S['name'] := string(AName);
+    Args.B['all'] := AAll;
+    Answer := ExecuteCommand('theme.check', Args.ToJSON(True));
+  finally
+    Args.Free;
+  end;
+  Result := WideString(Answer);
+end;
+
+procedure TThemeServices.Apply(const AName: WideString);
+begin
+  var Args := TJsonObject.Create;
+  var Answer := '';
+  try
+    Args.S['name'] := string(AName);
+    Answer := ExecuteCommand('theme.apply', Args.ToJSON(True));
+  finally
+    Args.Free;
+  end;
+end;
+
+procedure TThemeServices.Rename(const AName, ANewName: WideString);
+begin
+  var Args := TJsonObject.Create;
+  var Answer := '';
+  try
+    Args.S['name'] := string(AName);
+    Args.S['newName'] := string(ANewName);
+    Answer := ExecuteCommand('theme.rename', Args.ToJSON(True));
+  finally
+    Args.Free;
+  end;
+end;
+
+procedure TThemeServices.Delete(const AName: WideString);
+begin
+  var Args := TJsonObject.Create;
+  var Answer := '';
+  try
+    Args.S['name'] := string(AName);
+    Answer := ExecuteCommand('theme.delete', Args.ToJSON(True));
+  finally
+    Args.Free;
+  end;
+end;
+
+function TThemeServices.Import(const AFile, AJson, AName: WideString; AReplace: WordBool): WideString;
+begin
+  var Args := TJsonObject.Create;
+  var Answer := '';
+  try
+    if AFile <> '' then
+      Args.S['file'] := string(AFile);
+    if AJson <> '' then
+      Args.S['json'] := string(AJson);
+    if AName <> '' then
+      Args.S['name'] := string(AName);
+    Args.B['replace'] := AReplace;
+    Answer := ExecuteCommand('theme.import', Args.ToJSON(True));
+  finally
+    Args.Free;
+  end;
+  Result := WideString(Answer);
+end;
+
+function TThemeServices.Export(const AName, AFile: WideString): WideString;
+begin
+  var Args := TJsonObject.Create;
+  var Answer := '';
+  try
+    Args.S['name'] := string(AName);
+    if AFile <> '' then
+      Args.S['file'] := string(AFile);
+    Answer := ExecuteCommand('theme.export', Args.ToJSON(True));
+  finally
+    Args.Free;
+  end;
+  Result := WideString(Answer);
+end;
+
 procedure TToolBarServices.AddButton(const ACommand, AIcon: WideString);
 begin
   var Args := TJsonObject.Create;
@@ -5282,6 +5468,125 @@ begin
   var Answer := '';
   try
     Answer := ExecuteCommand('toolbar.buttons', Args.ToJSON(True));
+  finally
+    Args.Free;
+  end;
+  Result := WideString(Answer);
+end;
+
+function TTranslationServices.Languages: WideString;
+begin
+  var Args := TJsonObject.Create;
+  var Answer := '';
+  try
+    Answer := ExecuteCommand('translation.languages', Args.ToJSON(True));
+  finally
+    Args.Free;
+  end;
+  Result := WideString(Answer);
+end;
+
+function TTranslationServices.CreateLanguage(const ACode, AName: WideString): WideString;
+begin
+  var Args := TJsonObject.Create;
+  var Answer := '';
+  try
+    Args.S['code'] := string(ACode);
+    if AName <> '' then
+      Args.S['name'] := string(AName);
+    Answer := ExecuteCommand('translation.create', Args.ToJSON(True));
+  finally
+    Args.Free;
+  end;
+  Result := WideString(Answer);
+end;
+
+function TTranslationServices.Texts(const ALanguage, AState, APart, ASearch: WideString; AOffset,
+  ALimit: Integer): WideString;
+begin
+  var Args := TJsonObject.Create;
+  var Answer := '';
+  try
+    Args.S['language'] := string(ALanguage);
+    if AState <> '' then
+      Args.S['state'] := string(AState);
+    if APart <> '' then
+      Args.S['part'] := string(APart);
+    if ASearch <> '' then
+      Args.S['search'] := string(ASearch);
+    if AOffset <> 0 then
+      Args.I['offset'] := AOffset;
+    if ALimit <> 0 then
+      Args.I['limit'] := ALimit;
+    Answer := ExecuteCommand('translation.texts', Args.ToJSON(True));
+  finally
+    Args.Free;
+  end;
+  Result := WideString(Answer);
+end;
+
+function TTranslationServices.SetTexts(const ALanguage, ATexts: WideString): WideString;
+begin
+  var Args := TJsonObject.Create;
+  var Answer := '';
+  try
+    Args.S['language'] := string(ALanguage);
+    Args.S['texts'] := string(ATexts);
+    Answer := ExecuteCommand('translation.setTexts', Args.ToJSON(True));
+  finally
+    Args.Free;
+  end;
+  Result := WideString(Answer);
+end;
+
+function TTranslationServices.Check(const ALanguage: WideString): WideString;
+begin
+  var Args := TJsonObject.Create;
+  var Answer := '';
+  try
+    Args.S['language'] := string(ALanguage);
+    Answer := ExecuteCommand('translation.check', Args.ToJSON(True));
+  finally
+    Args.Free;
+  end;
+  Result := WideString(Answer);
+end;
+
+function TTranslationServices.ExportTo(const ALanguage, APath: WideString): WideString;
+begin
+  var Args := TJsonObject.Create;
+  var Answer := '';
+  try
+    Args.S['language'] := string(ALanguage);
+    Args.S['path'] := string(APath);
+    Answer := ExecuteCommand('translation.export', Args.ToJSON(True));
+  finally
+    Args.Free;
+  end;
+  Result := WideString(Answer);
+end;
+
+function TTranslationServices.ImportFrom(const ALanguage, APath: WideString): WideString;
+begin
+  var Args := TJsonObject.Create;
+  var Answer := '';
+  try
+    Args.S['language'] := string(ALanguage);
+    Args.S['path'] := string(APath);
+    Answer := ExecuteCommand('translation.import', Args.ToJSON(True));
+  finally
+    Args.Free;
+  end;
+  Result := WideString(Answer);
+end;
+
+function TTranslationServices.Apply(const ALanguage: WideString): WideString;
+begin
+  var Args := TJsonObject.Create;
+  var Answer := '';
+  try
+    Args.S['language'] := string(ALanguage);
+    Answer := ExecuteCommand('translation.apply', Args.ToJSON(True));
   finally
     Args.Free;
   end;
@@ -5518,9 +5823,19 @@ begin
   Result := FTests;
 end;
 
+function TIdeServicesRoot.Themes: IThemeServices;
+begin
+  Result := FThemes;
+end;
+
 function TIdeServicesRoot.ToolBars: IToolBarServices;
 begin
   Result := FToolBars;
+end;
+
+function TIdeServicesRoot.Translations: ITranslationServices;
+begin
+  Result := FTranslations;
 end;
 
 function TIdeServicesRoot.Window: IWindowServices;
@@ -5602,7 +5917,9 @@ begin
   Root.FSearch := TSearchServices.Create;
   Root.FStatus := TStatusServices.Create;
   Root.FTests := TTestServices.Create;
+  Root.FThemes := TThemeServices.Create;
   Root.FToolBars := TToolBarServices.Create;
+  Root.FTranslations := TTranslationServices.Create;
   Root.FWindow := TWindowServices.Create;
   Root.FWizards := TWizardServices.Create;
   Result := Root;

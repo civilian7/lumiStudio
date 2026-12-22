@@ -2692,6 +2692,9 @@ begin
   TSvgIconRegistry.Add('layout',
     'M3 3h18v18H3V3zm2 2v14h4V5H5zm6 0v14h8V5h-8z' +
     'M5 7h2v2H5V7zm0 4h2v2H5v-2zm0 4h2v2H5v-2z');
+  TSvgIconRegistry.Add('git-branch',
+    'M6 3a2.5 2.5 0 100 5 2.5 2.5 0 000-5zM6 16a2.5 2.5 0 100 5 2.5 2.5 0 000-5zM18 5a2.5 2.5 0 100 5 2.5 2.5 0 000-5z' +
+    'M6 8v8M18 10c0 4-12 2-12 6', 24, 24, 1.6);
   TSvgIconRegistry.Add('commit',
     'M17 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V7l-4-4z' +
     'M5 5h10v4H5V5zM5 19V11h14v8H5z' +

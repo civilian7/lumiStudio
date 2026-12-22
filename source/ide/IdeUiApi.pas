@@ -49,7 +49,7 @@ implementation
 {$REGION 'uses'}
 uses
   Vcl.WinControls, System.Json, Vcl.ListBox, Vcl.TreeView, Vcl.Dock.Panel, Vcl.Dock.Host, Vcl.StatusBar, Vcl.Commands,
-  Vcl.Events, Vcl.Bar.Popup, IdeMenus, IdeShell;
+  Vcl.Events, Vcl.Bar.Popup, System.StrUtils, IdeMenus, IdeStatusLine, IdeShell;
 {$ENDREGION}
 
 type
@@ -432,8 +432,8 @@ begin
     procedure(ACall: TCommandCall)
     begin
       var Id := ACall.ArgText('id');
-      if (Id = '') or SameText(Id, 'message') or SameText(Id, 'work') or SameText(Id, 'project') then
-        raise Exception.Create('a cell of one''s own: not the IDE''s (message, work, project)');
+      if (Id = '') or (IndexText(Id, StatusCellNames) >= 0) then
+        raise Exception.Create('a cell of one''s own: not the IDE''s (' + string.Join(', ', StatusCellNames) + ')');
       var Cell := Shell.StatusBar.Panels.Find(Id);
       if ACall.ArgText('text') = '' then
       begin
@@ -443,7 +443,8 @@ begin
       if Cell = nil then
       begin
         Cell := Shell.StatusBar.Panels.Add(Id);
-        Cell.AutoWidth := True;
+        Cell.AutoSizeToText := True;
+        Cell.ShowSeparator := False;
       end;
       Cell.Text := ACall.ArgText('text');
     end, 'view', '', '', '', Shell);

@@ -278,8 +278,20 @@ function BuildThemeScope(const ASheets: array of string): TThemeScope;
 procedure PushThemeScope(AScope: TThemeScope);
 procedure PopThemeScope;
 
-/// <summary>색 토큰 이름 — 기본 토큰과 지금 테마가 정의한 키를 합쳐 정렬(디자인타임 고르기용).</summary>
+/// <summary>색 토큰 이름 — 기본 토큰, 스코프 토큰(<c>menu.bg</c> …)과 지금 테마가 정의한 키를 합쳐 정렬.</summary>
 function ThemeColorTokenNames: TArray<string>;
+
+/// <summary>토큰의 설명(지금 언어로). 기본 토큰과 모르는 이름은 빈 문자열.</summary>
+function ThemeTokenDescription(const AKey: string): string;
+
+/// <summary>스코프 토큰이 값을 물려받는 토큰. 기본 토큰은 빈 문자열.</summary>
+function ThemeTokenFallback(const AKey: string): string;
+
+/// <summary>
+///   밝은(어두운) 구성에서 스타일시트(텍스트)들이 내는 모든 토큰의 색 — 폴백까지 해석한 값.
+///   지금 테마는 바꾸지 않는다(다른 구성의 테마를 편집·검사할 때). 호출자가 해제한다.
+/// </summary>
+function ThemeColorsOf(ADark: Boolean; const ASheets: array of string): TDictionary<string, TColor>;
 
 /// <summary>
 ///   지정한 이름의 테마(활성 여부 무관)에서 색상을 폴백 체인으로 해석해 반환합니다.
@@ -581,6 +593,14 @@ resourcestring
   SThemeTokenDiffMoved = '비교: 이동한 줄 배경·연결 표시';
   SThemeTokenDiffRemovedLine = '비교: 삭제된 줄 배경';
   SThemeTokenDiffRemovedText = '비교: 삭제된 낱말';
+  SThemeTokenEditorBg = '코드 편집기 배경';
+  SThemeTokenEditorFg = '코드 편집기 글자';
+  SThemeTokenEditorGutterBg = '코드 편집기 왼쪽 여백(줄 번호) 배경';
+  SThemeTokenEditorGutterFg = '줄 번호 글자';
+  SThemeTokenEditorLineActive = '현재 줄 배경';
+  SThemeTokenEditorSelectionBg = '코드 편집기 선택 배경';
+  SThemeTokenEditorSelectionFg = '코드 편집기 선택 글자';
+  SThemeTokenSyntaxComment = '주석';
   SThemeTokenDockCaptionBg = '도크 패널 캡션(제목 띠) 배경 — 콘텐츠(흰 바탕)와 구분되는 띠';
   SThemeTokenCaptionBgInactive = '창이 포커스를 잃었을 때의 캡션바 배경 — Windows 처럼 활성 창과 구분된다';
   SThemeTokenGridBg = '그리드 배경';
@@ -919,9 +939,19 @@ const
     각 항목의 Fallback 은 베이스 토큰(내장 41) 또는 또 다른 카탈로그 토큰을
     가리킨다. 테마가 스코프 토큰을 정의하지 않으면 이 폴백을 따라 해석된다.
     Phase C(컨트롤 마이그레이션)에서 컨트롤이 채택하며 점진 확장된다. }
-  CScopedTokens: array[0..123] of TThemeCatalogEntry = (
+  CScopedTokens: array[0..131] of TThemeCatalogEntry = (
     { 디자인 지면 }
     (Key: 'canvas.bg'; Fallback: 'bg.tertiary'; Desc: @SThemeTokenCanvasBg),
+
+    { 코드 편집기 — 화면의 색을 따르되, 테마가 편집기만 따로 정할 수 있다 }
+    (Key: 'editor.bg'; Fallback: 'bg'; Desc: @SThemeTokenEditorBg),
+    (Key: 'editor.fg'; Fallback: 'text'; Desc: @SThemeTokenEditorFg),
+    (Key: 'editor.gutter.bg'; Fallback: 'bg.secondary'; Desc: @SThemeTokenEditorGutterBg),
+    (Key: 'editor.gutter.fg'; Fallback: 'text.secondary'; Desc: @SThemeTokenEditorGutterFg),
+    (Key: 'editor.line.active'; Fallback: 'bg.secondary'; Desc: @SThemeTokenEditorLineActive),
+    (Key: 'editor.selection.bg'; Fallback: 'selection'; Desc: @SThemeTokenEditorSelectionBg),
+    (Key: 'editor.selection.fg'; Fallback: 'selection.text'; Desc: @SThemeTokenEditorSelectionFg),
+    (Key: 'syntax.comment'; Fallback: 'text.secondary'; Desc: @SThemeTokenSyntaxComment),
 
     { 도킹 패널 }
     (Key: 'dock.caption.bg'; Fallback: 'bg.tertiary'; Desc: @SThemeTokenDockCaptionBg),
@@ -2071,6 +2101,11 @@ begin
       LSet.AddOrSetValue(LDef.Key, True);
     end;
 
+    for var LEntry in CScopedTokens do
+    begin
+      LSet.AddOrSetValue(LEntry.Key, True);
+    end;
+
     for var K in TThemeManager.Instance.ColorKeys do
     begin
       LSet.AddOrSetValue(K, True);
@@ -2080,6 +2115,28 @@ begin
     TArray.Sort<string>(Result);
   finally
     LSet.Free;
+  end;
+end;
+
+function ThemeTokenDescription(const AKey: string): string;
+begin
+  for var LEntry in CScopedTokens do
+  begin
+    if LEntry.Key = AKey then
+    begin
+      Exit(SRes(LEntry.Desc));
+    end;
+  end;
+
+  Result := '';
+end;
+
+function ThemeTokenFallback(const AKey: string): string;
+begin
+  { 기본 토큰(content.title.bg 처럼 카탈로그에도 있는 것)은 제 값을 갖는다 }
+  if IsBaseToken(AKey) or not CatalogFallback(AKey, Result) then
+  begin
+    Result := '';
   end;
 end;
 
@@ -2555,6 +2612,63 @@ begin
   Result := TColor(((Rgb and $FF) shl 16) or (Rgb and $FF00) or ((Rgb shr 16) and $FF));
 end;
 
+type
+  { a color the sheets put into a theme, and what the theme had there }
+  TPlatformColor = record
+    ThemeName, Token: string;
+    Had: Boolean;
+    Own, Put: TColor;
+  end;
+
+var
+  GPlatformColors: TArray<TPlatformColor>;
+
+{ The themes' own colors back where the sheets had put theirs: a variable the sheets no longer set leaves nothing behind.
+  A color changed since (SetThemeColor) stays. }
+procedure TakeBackPlatformColors(AManager: TThemeManager);
+begin
+  for var Entry in GPlatformColors do
+  begin
+    var Data: TThemeData;
+    var Now_: TColor;
+    if not AManager.FThemes.TryGetValue(Entry.ThemeName, Data) or not Data.Colors.TryGetValue(Entry.Token, Now_) or
+      (Now_ <> Entry.Put) then
+      Continue;
+    if Entry.Had then
+      Data.Colors.AddOrSetValue(Entry.Token, Entry.Own)
+    else
+      Data.Colors.Remove(Entry.Token);
+  end;
+  GPlatformColors := nil;
+end;
+
+procedure PutPlatformColor(AData: TThemeData; const AThemeName, AToken: string; AColor: TColor);
+begin
+  var Entry := Default(TPlatformColor);
+  Entry.ThemeName := AThemeName;
+  Entry.Token := AToken;
+  Entry.Had := AData.Colors.TryGetValue(AToken, Entry.Own);
+  Entry.Put := AColor;
+  GPlatformColors := GPlatformColors + [Entry];
+  AData.Colors.AddOrSetValue(AToken, AColor);
+end;
+
+{ the tokens' names among AVariables (--sc-<token, dots as dashes>) }
+function TokensAmong(const AVariables: TArray<string>): TArray<string>;
+begin
+  Result := nil;
+  for var Token in ThemeColorTokenNames do
+  begin
+    var Variable := '--sc-' + Token.Replace('.', '-');
+    for var Name in AVariables do
+      if Name = Variable then
+      begin
+        Result := Result + [Token];
+        Break;
+      end;
+  end;
+end;
+
 procedure ApplyPlatformTheme;
 begin
   if not SCFollowPlatformTheme then
@@ -2570,7 +2684,10 @@ begin
   var Wanted := if DarkScheme then 'Dark' else 'Light';
   { the scheme first: then the tokens are the ones that theme has }
   if Manager.GetCurrentName <> Wanted then
+  begin
+    TakeBackPlatformColors(Manager);
     Manager.SetByName(Wanted);
+  end;
   var Values := TStringList.Create;
   try
     var Color: TStyleColor;
@@ -2588,7 +2705,11 @@ begin
             ;
         end;
     { the application's own: --sc-<token> }
-    for var Key in Manager.ColorKeys do
+    var Variables: TArray<string> := nil;
+    for var Name in StyleVariableNames do
+      if Name.StartsWith('--sc-') then
+        Variables := Variables + [Name];
+    for var Key in TokensAmong(Variables) do
       if TryStyleVariableColor('--sc-' + Key.Replace('.', '-'), Color) then
         Values.Values[Key] := IntToStr(ToTColor(Color));
     { the application's metrics: --sc-radius-sm|md|lg (a flat look: 0) - the corners SC's controls round }
@@ -2625,8 +2746,9 @@ begin
       Metrics.Free;
       Exit;
     end;
+    TakeBackPlatformColors(Manager);
     for var Index := 0 to Values.Count - 1 do
-      Current.Colors.AddOrSetValue(Values.Names[Index], TColor(StrToInt(Values.ValueFromIndex[Index])));
+      PutPlatformColor(Current, Manager.GetCurrentName, Values.Names[Index], TColor(StrToInt(Values.ValueFromIndex[Index])));
     for var Index := 0 to Metrics.Count - 1 do
       Current.Metrics.AddOrSetValue(Metrics.Names[Index], Metrics.ValueFromIndex[Index]);
     { a flat look (the controls' radius 0): every rounded rectangle SC draws gets square corners, also the ones
@@ -2685,7 +2807,11 @@ begin
       if TryColorOf(Format(Shade.Variable, [Accent, Window]), Color) then
         Result.Colors.AddOrSetValue(Shade.Token, Color);
   { the application's own: --sc-<token> }
-  for var Key in TThemeManager.Instance.ColorKeys do
+  var Named: TArray<string> := nil;
+  for var Entry in Vars do
+    if Entry.StartsWith('--sc-') then
+      Named := Named + [Copy(Entry, 1, Pos('=', Entry) - 1)];
+  for var Key in TokensAmong(Named) do
     if TryColorOf(VariableOf('--sc-' + Key.Replace('.', '-')), Color) then
       Result.Colors.AddOrSetValue(Key, Color);
   for var MetricKey in ['radius.sm', 'radius.md', 'radius.lg'] do
@@ -2709,8 +2835,33 @@ begin
   SCRootFontSize := SavedSize;
 end;
 
+function ThemeColorsOf(ADark: Boolean; const ASheets: array of string): TDictionary<string, TColor>;
+begin
+  Result := TDictionary<string, TColor>.Create;
+  var Saved := BeginSchemeView(ADark);
+  try
+    var Scope := BuildThemeScope(ASheets);
+    try
+      for var Key in ThemeColorTokenNames do
+        for var Candidate in BuildFallbackChain(Key) do
+        begin
+          var Color: TColor;
+          if Scope.Colors.TryGetValue(Candidate, Color) or BuiltinColorLookup(Candidate, ADark, Color) then
+          begin
+            Result.AddOrSetValue(Key, Color);
+            Break;
+          end;
+        end;
+    finally
+      Scope.Free;
+    end;
+  finally
+    EndSchemeView(Saved);
+  end;
+end;
+
 var
-  ThemesResStrings: array[0..122] of TResStringItem;
+  ThemesResStrings: array[0..130] of TResStringItem;
 
 initialization
   ThemesResStrings[0].Res := @SThemeTokenCanvasBg; ThemesResStrings[0].Name := 'SThemeTokenCanvasBg';
@@ -2836,6 +2987,14 @@ initialization
   ThemesResStrings[120].Res := @SThemeTokenSplitpanelDivider; ThemesResStrings[120].Name := 'SThemeTokenSplitpanelDivider';
   ThemesResStrings[121].Res := @SThemeTokenSplitpanelPaneBg; ThemesResStrings[121].Name := 'SThemeTokenSplitpanelPaneBg';
   ThemesResStrings[122].Res := @SThemeVariantRegisterFailedFormat; ThemesResStrings[122].Name := 'SThemeVariantRegisterFailedFormat';
+  ThemesResStrings[123].Res := @SThemeTokenEditorBg; ThemesResStrings[123].Name := 'SThemeTokenEditorBg';
+  ThemesResStrings[124].Res := @SThemeTokenEditorFg; ThemesResStrings[124].Name := 'SThemeTokenEditorFg';
+  ThemesResStrings[125].Res := @SThemeTokenEditorGutterBg; ThemesResStrings[125].Name := 'SThemeTokenEditorGutterBg';
+  ThemesResStrings[126].Res := @SThemeTokenEditorGutterFg; ThemesResStrings[126].Name := 'SThemeTokenEditorGutterFg';
+  ThemesResStrings[127].Res := @SThemeTokenEditorLineActive; ThemesResStrings[127].Name := 'SThemeTokenEditorLineActive';
+  ThemesResStrings[128].Res := @SThemeTokenEditorSelectionBg; ThemesResStrings[128].Name := 'SThemeTokenEditorSelectionBg';
+  ThemesResStrings[129].Res := @SThemeTokenEditorSelectionFg; ThemesResStrings[129].Name := 'SThemeTokenEditorSelectionFg';
+  ThemesResStrings[130].Res := @SThemeTokenSyntaxComment; ThemesResStrings[130].Name := 'SThemeTokenSyntaxComment';
   SCRegisterResStrings('Vcl.Themes', ThemesResStrings);
   { Vcl.Themes }
 

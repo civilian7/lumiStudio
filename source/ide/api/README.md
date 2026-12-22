@@ -723,6 +723,26 @@ Arguments: `name: type`, `?` when optional.
 | `test.result` | class, method, status, ms, message |
 | `test.started` | project, only |
 
+## theme
+
+| Method | Description | Arguments | Result |
+|---|---|---|---|
+| `theme.apply` | Use a theme (kept in the options) | name: string |  |
+| `theme.check` | The contrast of a theme's text on its backgrounds (WCAG ratio); low: how many are below 4.5 | name: string?, all: boolean? | name: string?, low: integer?, pairs: array? |
+| `theme.create` | Make a user's theme from Light, Dark or another theme, with colors of its own; unknown tokens and bad colors are reported in problems | name: string, base: string?, colors: object? | name: string?, base: string?, shipped: boolean?, file: string?, colors: object?, problems: array? |
+| `theme.delete` | Delete a user's theme; in use, its base takes its place | name: string |  |
+| `theme.export` | A theme as its file's JSON text, written to file when one is given | name: string, file: string? | file: string?, json: string? |
+| `theme.get` | A theme: its base, the colors it sets, its file's problems; all: every token's color as shown | name: string?, all: boolean? | name: string?, base: string?, shipped: boolean?, file: string?, colors: object?, problems: array? |
+| `theme.import` | Add a user's theme from a file or its JSON text | file: string?, json: string?, name: string?, replace: boolean? | name: string?, base: string?, shipped: boolean?, file: string?, colors: object?, problems: array? |
+| `theme.list` | The IDE's themes: Light, Dark and the user's own (each its base, how many colors it sets, its file's problems), and the one in use |  | current: string?, scheme: string?, themes: array? |
+| `theme.rename` | Rename a user's theme | name: string, newName: string |  |
+| `theme.setColors` | Set colors of a user's theme (shown at once when it is in use); only what differs from the base is kept | name: string, colors: object | name: string?, base: string?, shipped: boolean?, file: string?, colors: object?, problems: array? |
+| `theme.tokens` | The colors a theme can set: each token, its group, what it colors and the token it follows while it is not set |  | tokens: array? |
+
+| Event | Data |
+|---|---|
+| `theme.changed` | name, base |
+
 ## toolbar
 
 | Method | Description | Arguments | Result |
@@ -767,11 +787,25 @@ Arguments: `name: type`, `?` when optional.
 | `tools.keymap.visualStudio` | Visual Studio |  |  |
 | `tools.language.english` | English |  |  |
 | `tools.language.korean` | Korean |  |  |
+| `tools.languageEditor` | Language Editor |  |  |
 | `tools.options` | Options |  |  |
-| `tools.packageManager` | Package Manager |  |  |
 | `tools.repository` | Repository |  |  |
 | `tools.restartElevated` | Restart lumiStudio as administrator (UAC), its folder open again; changed files saved first |  |  |
 | `tools.templateLibraries` | Template Libraries |  |  |
+| `tools.themeEditor` | Theme Editor |  |  |
+
+## translation
+
+| Method | Description | Arguments | Result |
+|---|---|---|---|
+| `translation.apply` | Show the running IDE in a language, now and at the next start | language: string | language: string? |
+| `translation.check` | The texts of a language that have a problem | language: string | language: string?, translated: integer?, total: integer?, problems: array? |
+| `translation.create` | Create a language of the IDE, empty, in the user's folder | code: string, name: string? | code: string?, name: string?, file: string? |
+| `translation.export` | Write every text of a language to one .lang file | language: string, path: string | language: string?, path: string?, texts: integer? |
+| `translation.import` | Take the texts of a .lang file into a language and save it | language: string, path: string | language: string?, taken: integer?, problems: integer? |
+| `translation.languages` | The IDE's languages: each one's name, how much of it is translated; the folder the user's are in |  | languages: array?, folder: string? |
+| `translation.setTexts` | Translate texts and save them: {key: translation} (empty: taken away). The ones with a problem come back; one whose placeholders differ is kept but the IDE shows the English | language: string, texts: object | language: string?, set: integer?, unknown: array?, problems: array?, translated: integer?, total: integer? |
+| `translation.texts` | A language's texts with their Korean and English originals, in batches. problems: placeholders, lineBreaks, spaces, accessKey, accessKeyTwice, unknownKey | language: string, state: string?, part: string?, search: string?, offset: integer?, limit: integer? | language: string?, count: integer?, texts: array? |
 
 ## view
 

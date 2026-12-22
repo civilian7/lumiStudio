@@ -23,7 +23,7 @@ uses
   Winapi.Windows, Winapi.Imm, Winapi.ActiveX, Winapi.ShellAPI, Win32.System.Threading, Win32.UI.WindowsAndMessaging, Winapi.Messages, Vcl.WinForms, Vcl.WinControls,
   Vcl.Commands, Vcl.Styles, Vcl.Base.Graphics, Vcl.Base.Forms, Vcl.Base.StdCtrls, Vcl.Base.ExtCtrls, Vcl.FormFile, Vcl.FormFile.Design, Vcl.Designer, Vcl.Timers, Vcl.CommandServer,
   System.Json, Net.HttpClient, Net.ApiClient.Model, Vcl.Shell.DragFiles, Vcl.MarkdownViewer, Vcl.TreeView, Vcl.ListBox, Vcl.PageControl, Vcl.Dock.TabControl, Vcl.Dock.Panel, Vcl.Dock.Splitter, Vcl.Dock.Host, Vcl.Dock.Types, Vcl.Dock.AutoHide, Vcl.Edit, Vcl.Buttons, Vcl.Labels, Vcl.HintWindow,
-  IdeModelViewer, Insight.Format, Insight.Metrics, Insight.Outline, Insight.Flow, Vcl.Inspector, Vcl.Inspector.Types, Vcl.Inspector.Editors, Vcl.Inspector.Dialogs, System.Lang, Vcl.Themes, Vcl.Bar, Vcl.ToolButton, Vcl.ActionList, Vcl.DataControls, Vcl.MemTable, Vcl.TextEditor.CodeEditor, Vcl.TextEditor.DiffViewer,
+  IdeLanguageTexts, IdeModelViewer, Insight.Format, Insight.Metrics, Insight.Outline, Insight.Flow, Vcl.Inspector, Vcl.Inspector.Types, Vcl.Inspector.Editors, Vcl.Inspector.Dialogs, System.Lang, Vcl.Themes, Vcl.Bar, Vcl.ToolButton, Vcl.ActionList, Vcl.DataControls, Vcl.MemTable, Vcl.TextEditor.CodeEditor, Vcl.TextEditor.DiffViewer,
   Vcl.TextEditor.StickyScroll, Vcl.TextEditor.Types, Vcl.TextEditor.Utils, Vcl.TextEditor.KeyCommands,
   Vcl.TextEditor.SQL, Vcl.TextEditor.SQL.Editor, Vcl.InputDialog, Vcl.Bar.Popup,
   Vcl.PopupControl, Vcl.ButtonEdit, Insight.Syntax, Insight.Inspections, Insight.Docs, Insight.XmlDoc, LumiPe, LumiAbi, Vcl.Mermaid, Insight.Diagram,
@@ -31,7 +31,7 @@ uses
   Vcl.Panel, Vcl.ListView, Vcl.RadioGroup, Vcl.TabControl, Vcl.CheckControls, System.RipGrep,
   IdeToolPalette, IdeDesignArea, IdeStrings, IdeMenus, IdeDelphiSettings, IdeTypes, IdeOptions, IdeRun,
   Vcl.Events, IdePackageEditor, IdeApiDefs, IdeFormSearch, IdeStructSearch, IdeSpell, IdeHeapSnapshots, IdeFormDesigner, System.Log, System.Log.Relay, System.ExceptionReport, System.Process,
-  System.Inspector.Attributes, Vcl.Inspector.Rtti, IdeElevation, IdeHelp, LumiProjectFile, System.FileAssoc, IdeSettings, IdeToolPaths;
+  System.Inspector.Attributes, Vcl.Inspector.Rtti, IdeElevation, IdeHelp, LumiProjectFile, System.FileAssoc, IdeSettings, IdeToolPaths, Vcl.Color, IdeThemes, IdeThemeEditor, IdeThemeStrings, IdeStatusLine;
 {$ENDREGION}
 
 type
@@ -49,15 +49,34 @@ type
   public
     Title, Caption, Picture: string;
     Ticks: Integer;
+    { this program's own modal dialog, whatever its title (a title is looked for on the whole desktop) }
+    OwnDialog: Boolean;
     Inspect: TProc<Vcl.Base.Forms.TForm>;
     procedure Tick(ASender: TObject);
   end;
 
+{ a window of this thread that takes input while a modal dialog keeps the others from it }
+function KeepDialogWindow(AWindow: HWND; AFound: LPARAM): BOOL; stdcall;
+begin
+  Result := True;
+  if not IsWindowVisible(AWindow) or not IsWindowEnabled(AWindow) or not (Vcl.WinControls.FindControl(AWindow) is Vcl.Base.Forms.TForm) then
+    Exit;
+  PHandle(AFound)^ := AWindow;
+  Result := False;
+end;
+
+function ModalDialogWindow: HWND;
+begin
+  Result := 0;
+  if not IsWindowEnabled(Vcl.Base.Forms.Application.MainForm.Handle) then
+    EnumThreadWindows(GetCurrentThreadId, @KeepDialogWindow, LPARAM(@Result));
+end;
+
 procedure TDialogCloser.Tick(ASender: TObject);
 begin
   Inc(Ticks);
-  var Window := FindWindow(nil, PChar(Title));
-  if (Window = 0) and (Ticks > 50) then
+  var Window := if OwnDialog then ModalDialogWindow else FindWindow(nil, PChar(Title));
+  if (Window = 0) and not OwnDialog and (Ticks > 50) then
     Window := GetActiveWindow;
   if Window = 0 then
     Exit;
@@ -1125,6 +1144,518 @@ begin
   finally
     RemoveTree(Work);
   end;
+end;
+
+{ a command's arguments as text }
+function ThemeArgs(const APairs: array of const): string;
+begin
+  var Args := autofree JsonObjectOf(APairs);
+  Result := Args.ToJSON(True);
+end;
+
+{ AShow's modal dialog: a picture of it, AInspect, closed without OK }
+procedure ShootDialog(const APicture: string; const AShow: TProc; const AInspect: TProc<Vcl.Base.Forms.TForm>);
+begin
+  var Closer := autofree TDialogCloser.Create(nil);
+  Closer.OwnDialog := True;
+  Closer.Picture := ExtractFilePath(ExpandFileName(ParamStr(1))) + APicture + '.bmp';
+  Closer.Inspect := AInspect;
+  var CloseTimer := autofree Vcl.Timers.TTimer.Create(nil);
+  CloseTimer.Interval := 100;
+  CloseTimer.OnTimer := Closer.Tick;
+  AShow();
+end;
+
+var
+  { what went wrong in the window ('' nothing) }
+  ThemeWindowReport: string;
+
+{ a new theme, a color changed with the IDE following, undone and done again, a search }
+procedure UseThemeWindow(AForm: Vcl.Base.Forms.TForm);
+
+  procedure Expect(const AWhat: string; AOk: Boolean);
+  begin
+    if not AOk then
+      ThemeWindowReport := ThemeWindowReport + AWhat + '; ';
+  end;
+
+begin
+  var Window := Shell.ThemeEditor.Window;
+  if Window = nil then
+    Exit;
+  ThemeWindowReport := '';
+  var Base := Window.Current.Theme.Name;
+  Expect('shipped is fixed', Window.Current.Theme.Shipped and not Window.ValueBox.Enabled and not Window.DeleteButton.Enabled);
+  Window.NewTheme('Window Theme', Base);
+  Window.SelectColor('bg');
+  var Before := Vcl.Themes.Theme('bg');
+  Expect('typed', Window.SetValue('#336699') and (Vcl.Themes.Theme('bg') = TColor($996633)) and Window.ResetButton.Enabled);
+  Expect('not a color', not Window.SetValue('nothing') and (Vcl.Themes.Theme('bg') = TColor($996633)));
+  Window.Undo;
+  Expect('undone', (Vcl.Themes.Theme('bg') = Before) and Window.RedoButton.Enabled and not Window.ResetButton.Enabled);
+  Window.Redo;
+  Expect('done again', Vcl.Themes.Theme('bg') = TColor($996633));
+  Window.SelectColor('text');
+  Window.SetValue('#336699');
+  ShootDialog('theme-new-' + Base + '-' + CurrentLangCode, procedure begin Shell.ThemeEditor.Window.NewButton.Click; end, nil);
+  Expect('new cancelled', Window.Current.Theme.Name = 'Window Theme');
+  Expect('contrast listed', Window.Contrast.Items.Count > 5);
+  Window.Undo;
+  Window.SelectColor('bg');
+  Window.SetValue(if Base = 'light' then '#fdf6e3' else '#1b2b34');
+  Window.Dialog.SaveScreenshot(ExtractFilePath(ExpandFileName(ParamStr(1))) + 'theme-editor-changed-' + Base + '-' + CurrentLangCode + '.bmp');
+  Window.Search.SetText('syntax.key');
+  Window.Search.OnTextChanged(Window.Search, Window.Search.Text);
+  Expect('searched', (Window.Colors.Items.Count = 2) and (Window.SelectedToken = 'syntax.keyword'));
+end;
+
+{ Tools > Theme Editor: the user's themes in a folder of the test's own - made, set, kept as differences, read again,
+  used and left, a broken file, the contrast, the window; the theme, its options and the language as they were after it }
+{ the main window's status bar: its cells, what a build and a message do to them, the menus behind them }
+procedure TestStatusLine;
+
+  function Cell(const AName: string): TStatusPanel;
+  begin
+    Result := Shell.StatusBar.Panels.Find(AName);
+  end;
+
+begin
+  var Line := Shell.StatusLine;
+  Line.Update;
+  Check('status bar: the project, its configuration and platform', Cell('project').Visible and Cell('configuration').Visible and
+    Cell('platform').Visible and SameText(Cell('project').Text, ExtractFileName(ExcludeTrailingPathDelimiter(Shell.FFolder))) and
+    (Cell('project').PanelAlign = spaRight),
+    Cell('project').Text + '|' + Cell('configuration').Text + '|' + Cell('platform').Text);
+
+  { a build: its progress, then the result - a good one with its time, a failed one that stays }
+  Line.BuildStarting;
+  Line.BuildProgress('Unit3.pas', 14, 22);
+  var InBuild := Cell('progress').Visible and Assigned(Cell('progress').Progress) and (Cell('progress').Progress.Position = 14) and
+    Cell('work').Text.Contains('Unit3.pas') and Cell('work').Text.Contains('14 / 22');
+  Line.BuildFinished(True, False);
+  var Good := not Cell('progress').Visible and Cell('work').Visible and (Cell('work').IconName = 'check');
+  Line.BuildFinished(False, False);
+  var Bad := (Cell('work').IconName = 'msg-error') and Assigned(Cell('work').OnClick);
+  Line.BuildStarting;
+  Line.BuildFinished(False, True);
+  Check('status bar: a build', InBuild and Good and Bad and not Cell('work').Visible and not Cell('progress').Visible,
+    Format('%s %s %s', [BoolToStr(InBuild, True), BoolToStr(Good, True), BoolToStr(Bad, True)]));
+
+  Line.ShowMessage('trouble', imError);
+  var Told := (Line.MessageText = 'trouble') and (Cell('message').IconName = 'msg-error');
+  Line.ShowMessage('');
+  Check('status bar: a message', Told and (Line.MessageText = '') and (Cell('message').IconName = ''), '');
+
+  { the configurations: the active one checked, another chosen from the menu, and back }
+  var ProjectFile := ProjectFileFor(Shell.FFolder);
+  var Kept := TFile.ReadAllBytes(ProjectFile);
+  try
+    var Before := Cell('configuration').Text;
+    var Menu := Line.ConfigurationMenu;
+    var Listed := '';
+    var Other: TMenuItem := nil;
+    for var I := 0 to Menu.Items.Count - 1 do
+    begin
+      Listed := Listed + Menu.Items[I].Caption + (if Menu.Items[I].Checked then '* ' else ' ');
+      if not Menu.Items[I].Checked and (Other = nil) then
+        Other := Menu.Items[I];
+    end;
+    var Chosen := '';
+    if Assigned(Other) then
+    begin
+      Chosen := Other.Caption;
+      Other.DoClick(nil);
+    end;
+    var After := Cell('configuration').Text;
+    Menu.Free;
+    Check('status bar: another configuration', Listed.Contains(Before + '*') and (Chosen <> '') and (After = Chosen),
+      Listed + '-> ' + After);
+  finally
+    TFile.WriteAllBytes(ProjectFile, Kept);
+    Shell.FillProjectTree;
+    Line.Update;
+  end;
+
+  var Projects := Line.ProjectMenu;
+  Check('status bar: the project''s menu', Projects.Items.Count >= 3, IntToStr(Projects.Items.Count));
+  Projects.Free;
+
+  { no project: nothing said of one, no gaps }
+  var Folder := Shell.FFolder;
+  Shell.FFolder := '';
+  Line.Update;
+  var Gone := not Cell('project').Visible and not Cell('configuration').Visible and not Cell('platform').Visible and
+    not Cell('errors').Visible;
+  Shell.FFolder := Folder;
+  Line.Update;
+  Check('status bar: without a project', Gone and Cell('project').Visible, '');
+end;
+
+procedure TestThemeEditor;
+
+  function Failed(const ACommand, AArgs: string): Boolean;
+  begin
+    Result := False;
+    try
+      ExecuteCommand(ACommand, AArgs);
+    except
+      Result := True;
+    end;
+  end;
+
+  function OwnColors(const AResult: string): string;
+  begin
+    var Doc := autofree ParseJsonObject(AResult);
+    Result := if Doc = nil then AResult else Doc.O['colors'].ToJSON(True);
+  end;
+
+begin
+  var Themes := Shell.ThemeEditor;
+  var FolderBefore := Themes.Store.Folder;
+  var ThemeBefore := Shell.Options.Theme;
+  var LightBefore := Shell.Options.LightTheme;
+  var DarkBefore := Shell.Options.DarkTheme;
+  var LanguageBefore := CurrentLangCode;
+  var DarkSchemeBefore := Vcl.Themes.IsDarkTheme;
+  var BackBefore := Vcl.Themes.Theme('bg');
+  var CodeBefore := Vcl.Themes.Theme('syntax.keyword');
+  var Work := TPath.Combine(TPath.GetTempPath, 'lumi-theme-editor');
+  RemoveTree(Work);
+  Themes.Store.Folder := Work;
+  try
+    Shell.Options.Theme := 'light';
+    Shell.Options.LightTheme := 'light';
+    Shell.Options.DarkTheme := 'dark';
+    Shell.Settings.ApplyOptions;
+    var LightBack := Vcl.Themes.Theme('bg');
+
+    { made from a base through the API: a color that is the base's own is not kept, what is wrong is said }
+    var DarkColors := ThemeColorsOf(True, []);
+    var SameBorder := TColorToWebHex(DarkColors['border']);
+    var DarkText := DarkColors['text'];
+    DarkColors.Free;
+    var Made := ExecuteCommand('theme.create', '{"name":"Test Night","base":"dark","colors":{"bg":"#102030","syntax.keyword":"#FA0",' +
+      '"border":"' + SameBorder + '","no.such":"#123456","text":"reddish"}}');
+    var MadeDoc := autofree ParseJsonObject(Made);
+    Check('theme: created from a base', FileExists(TPath.Combine(Work, 'Test Night.json')) and
+      (OwnColors(Made) = '{"bg":"#102030","syntax.keyword":"#ffaa00"}') and (MadeDoc <> nil) and (MadeDoc.S['base'] = 'dark') and
+      (MadeDoc.A['problems'].Count = 2), Made);
+    Check('theme: names', Failed('theme.create', '{"name":"Test Night"}') and Failed('theme.create', '{"name":"Dark"}') and
+      Failed('theme.create', '{"name":"..\\\\evil"}') and Failed('theme.create', '{"name":"con"}') and Failed('theme.get', '{"name":"none"}'), '');
+
+    { set: the shared color's followers with it; the value the base has again: no longer in the file }
+    var Changed := ExecuteCommand('theme.setColors', '{"name":"Test Night","colors":{"text":"#e0e0e0","bg":""}}');
+    var Restored := ExecuteCommand('theme.setColors', '{"name":"Test Night","colors":{"bg":"#102030","text":"' +
+      TColorToWebHex(DarkText) + '"}}');
+    var Saved := TFile.ReadAllText(TPath.Combine(Work, 'Test Night.json'), TEncoding.UTF8);
+    Check('theme: only differences kept', (OwnColors(Changed) = '{"syntax.keyword":"#ffaa00","text":"#e0e0e0"}') and
+      (OwnColors(Restored) = '{"bg":"#102030","syntax.keyword":"#ffaa00"}') and not Saved.Contains('"text"') and
+      not Saved.Contains('border'), Saved);
+
+    { used: the interface and the code; the shipped one again: its own colors }
+    ExecuteCommand('theme.apply', '{"name":"Test Night"}');
+    Pump;
+    var Used := (Vcl.Themes.Theme('bg') = TColor($302010)) and (Vcl.Themes.Theme('bg.card') = TColor($302010)) and
+      (Vcl.Themes.Theme('syntax.keyword') = TColor($00AAFF)) and Vcl.Themes.IsDarkTheme and (Shell.TitleTheme.Glyph = #$E706);
+    { the button: light, and back to the user's }
+    Shell.ThemeToggleClick(nil);
+    var Toggled := (Shell.Options.Theme = 'light') and (Vcl.Themes.Theme('bg') = LightBack) and not Vcl.Themes.IsDarkTheme;
+    Shell.ThemeToggleClick(nil);
+    Toggled := Toggled and (Shell.Options.Theme = 'Test Night') and (Vcl.Themes.Theme('bg') = TColor($302010));
+    Check('theme: used, the light/dark button', Used and Toggled, Format('%s %s %s %s', [BoolToStr(Used, True), BoolToStr(Toggled, True),
+      Shell.Options.Theme, TColorToWebHex(Vcl.Themes.Theme('bg'))]));
+    var Kept := TIdeOptions.FromJson(Shell.Options.ToJson);
+    Check('theme: options kept', (Kept.Theme = 'Test Night') and (Kept.DarkTheme = 'Test Night') and (Kept.LightTheme = 'light') and
+      (TIdeOptions.FromJson('{"theme":"Dark"}').Theme = 'dark') and (TIdeOptions.FromJson('{"theme":""}').Theme = 'light'), Kept.Theme);
+
+    { a broken file: its scheme's shipped theme, the name kept; put right: it is back }
+    var DarkBack := ThemeColorsOf(True, []);
+    TFile.WriteAllText(TPath.Combine(Work, 'Test Night.json'), '{"base": "dark", "colors": {', TEncoding.UTF8);
+    Shell.Settings.ApplyOptions;
+    var FellBack := Vcl.Themes.IsDarkTheme and (Vcl.Themes.Theme('bg') = DarkBack['bg']) and (Shell.Options.Theme = 'Test Night');
+    TFile.Delete(TPath.Combine(Work, 'Test Night.json'));
+    Shell.Settings.ApplyOptions;
+    var Missing := Vcl.Themes.IsDarkTheme and (Vcl.Themes.Theme('syntax.keyword') = DarkBack['syntax.keyword']);
+    DarkBack.Free;
+    TFile.WriteAllText(TPath.Combine(Work, 'Test Night.json'), Saved, TEncoding.UTF8);
+    Shell.Settings.ApplyOptions;
+    Check('theme: broken and missing files', FellBack and Missing and (Vcl.Themes.Theme('bg') = TColor($302010)),
+      BoolToStr(FellBack, True) + ' ' + BoolToStr(Missing, True));
+
+    { the contrast: black on white 21, the pair made low is found }
+    ExecuteCommand('theme.create', '{"name":"Test Low","base":"light","colors":{"bg":"#ffffff","text":"#aaaaaa"}}');
+    var Low := ExecuteCommand('theme.check', '{"name":"Test Low"}');
+    Check('theme: contrast', (Abs(ContrastRatio(clBlack, clWhite) - 21) < 0.001) and (Abs(ContrastRatio(TColor($777777), clWhite) - 4.478) < 0.01) and
+      Low.Replace(' ', '').Contains('"text":"text","background":"bg","textColor":"#aaaaaa","backgroundColor":"#ffffff","ratio":2.32,"enough":false'), Low);
+
+    { a file out and in, a rename, a delete }
+    var Out_ := TPath.Combine(Work, 'out\exported.txt');
+    ForceDirectories(ExtractFilePath(Out_));
+    ExecuteCommand('theme.export', ThemeArgs(['name', 'Test Night', 'file', Out_]));
+    var Imported := ExecuteCommand('theme.import', ThemeArgs(['file', Out_, 'name', 'Test Copy']));
+    var Twice := Failed('theme.import', ThemeArgs(['file', Out_, 'name', 'Test Copy']));
+    ExecuteCommand('theme.rename', '{"name":"Test Night","newName":"Test Evening"}');
+    var Renamed := (Shell.Options.Theme = 'Test Evening') and (Shell.Options.DarkTheme = 'Test Evening') and
+      not Themes.Store.Exists('Test Night') and (Vcl.Themes.Theme('bg') = TColor($302010));
+    ExecuteCommand('theme.delete', '{"name":"Test Evening"}');
+    Check('theme: import, export, rename, delete', (OwnColors(Imported) = '{"bg":"#102030","syntax.keyword":"#ffaa00"}') and Twice and Renamed and
+      (Shell.Options.Theme = 'dark') and (Vcl.Themes.Theme('bg') <> TColor($302010)) and
+      (string.Join(',', Themes.Store.Names) = 'Test Copy,Test Low'), string.Join(',', Themes.Store.Names) + ' ' + Imported);
+
+    { every color has a name, in both languages }
+    var Unnamed := '';
+    for var Language in ['en', 'ko'] do
+    begin
+      ChangeLanguage(Language);
+      for var Token in ThemeColorTokenNames do
+        if ThemeColorTitle(Token) = Token then
+          Unnamed := Unnamed + Language + ':' + Token + ' ';
+    end;
+    Check('theme: every color named', Unnamed = '', Unnamed);
+
+    { the window: a new theme, a color changed with the IDE following, undone and done again, searched; closed without
+      OK: what was before }
+    for var Base in ['light', 'dark'] do
+      for var Language in ['ko', 'en'] do
+      begin
+        ChangeLanguage(Language);
+        Shell.Options.Theme := Base;
+        Shell.Settings.ApplyOptions;
+        var BackInUse := Vcl.Themes.Theme('bg');
+        ThemeWindowReport := 'not seen';
+        ShootDialog('theme-editor-' + Base + '-' + Language, procedure begin Themes.Execute; end, UseThemeWindow);
+        Pump;
+        Check('theme: window ' + Base + ' ' + Language, (ThemeWindowReport = '') and (Vcl.Themes.Theme('bg') = BackInUse) and
+          (Shell.Options.Theme = Base) and not Themes.Store.Exists('Window Theme'), ThemeWindowReport);
+      end;
+    { OK: the changed theme written, with its differences only, and used; Ctrl+Z on the way }
+    ShootDialog('theme-ok', procedure begin Themes.Execute; end,
+      procedure(AForm: Vcl.Base.Forms.TForm)
+      begin
+        var Window := Themes.Window;
+        Window.NewTheme('Window Theme', 'dark');
+        Window.SelectColor('syntax.string');
+        Window.SetValue('#c3e88d');
+        Window.SetValue('#ff0000');
+        Window.Colors.SetFocus;
+        var Key: Word := Ord('Z');
+        Window.Dialog.OnKeyDown(Window.Dialog, Key, [ssCtrl]);
+        for var Index := 0 to Window.Dialog.ComponentCount - 1 do
+          if (Window.Dialog.Components[Index] is TButton) and TButton(Window.Dialog.Components[Index]).Default then
+            TButton(Window.Dialog.Components[Index]).Click;
+      end);
+    Pump;
+    Check('theme: OK in the window', (Shell.Options.Theme = 'Window Theme') and (Vcl.Themes.Theme('syntax.string') = TColor($8DE8C3)) and
+      (OwnColors(ExecuteCommand('theme.get', '{"name":"Window Theme"}')) = '{"syntax.string":"#c3e88d"}'), Shell.Options.Theme);
+    ExecuteCommand('theme.delete', '{"name":"Window Theme"}');
+
+    { the options: the user's themes after Light and Dark, the one in use chosen }
+    ExecuteCommand('theme.apply', '{"name":"Test Copy"}');
+    var Listed := '';
+    ShootDialog('theme-options', procedure begin Shell.Settings.OptionsDialog(3); end,
+      procedure(AForm: Vcl.Base.Forms.TForm)
+      begin
+        for var Index := 0 to AForm.ComponentCount - 1 do
+          if (AForm.Components[Index] is TComboBox) and (TComboBox(AForm.Components[Index]).Items.IndexOf('Test Low') >= 0) then
+          begin
+            var Choice := TComboBox(AForm.Components[Index]);
+            Listed := Format('%d %s', [Choice.Items.Count, Choice.Text]);
+          end;
+      end);
+    Pump;
+    Check('theme: options page', (Listed = '4 Test Copy') and (Shell.Options.Theme = 'Test Copy'), Listed);
+  finally
+    Themes.Store.Folder := FolderBefore;
+    Shell.Options.Theme := ThemeBefore;
+    Shell.Options.LightTheme := LightBefore;
+    Shell.Options.DarkTheme := DarkBefore;
+    ChangeLanguage(LanguageBefore);
+    Shell.Settings.ApplyOptions;
+    Pump;
+    RemoveTree(Work);
+  end;
+  Check('theme: as it was', (Vcl.Themes.Theme('bg') = BackBefore) and (Vcl.Themes.Theme('syntax.keyword') = CodeBefore) and
+    (Vcl.Themes.IsDarkTheme = DarkSchemeBefore) and (CurrentLangCode = LanguageBefore) and (Shell.Options.Theme = ThemeBefore), ThemeBefore);
+end;
+
+{ Tools > Language Editor: a language made, translated by the API and in the window, checked, kept, shown by the running
+  IDE and left again; the user's own languages are not touched (a folder of the run's) }
+procedure TestLanguageEditor;
+
+  function Answer(const AId, AArguments: string): string;
+  begin
+    Result := ExecuteCommand(AId, AArguments);
+  end;
+
+  function Failure(const AId, AArguments: string): string;
+  begin
+    Result := '';
+    try
+      ExecuteCommand(AId, AArguments);
+    except
+      on E: Exception do
+        Result := E.Message;
+    end;
+  end;
+
+const
+  { file.open's caption, a text with a placeholder, one without a translation }
+  MenuKey = 'IdeMenus.SCmdFile';
+  FormatKey = 'IdeStrings.SAskSave';
+  LeftKey = 'IdeStrings.SOptionsLanguage';
+begin
+  var Work := TPath.Combine(ExtractFilePath(ExpandFileName(ParamStr(1))), 'languages');
+  RemoveTree(Work);
+  var LanguagesBefore := LanguageFolder;
+  var CodeBefore := CurrentLangCode;
+  var OptionBefore := Shell.Options.Language;
+  var ThemeBefore := Shell.Options.Theme;
+  var CaptionBefore := Shell.Menu.Items[0].Caption;
+  { (the user may have a language of that code) }
+  var CommandBefore := Assigned(FindCommand('tools.language.ja'));
+  UseLanguageFolder(Work);
+  try
+    { a language: made once, under a code that is one }
+    Answer('translation.create', '{"code":"ja","name":"日本語"}');
+    var Refused := (Failure('translation.create', '{"code":"ja"}') <> '') and (Failure('translation.create', '{"code":"a b"}') <> '') and
+      (Failure('translation.create', '{"code":"con"}') <> '') and (Failure('translation.texts', '{"language":"fr"}') <> '');
+    var Listed := Answer('translation.languages', '{}');
+    Check('language editor: create', Refused and FileExists(LanguageFileOf('ja')) and Listed.Contains('日本語') and
+      Listed.Contains('"ko"') and Listed.Contains('"en"') and Assigned(FindCommand('tools.language.ja')), Listed);
+
+    { the untranslated texts in batches, with their originals }
+    var Batch := ParseJsonObject(Answer('translation.texts', '{"language":"ja","part":"menus","limit":5}'));
+    try
+      var First := Batch.A['texts'].O[0];
+      Check('language editor: untranslated', (Batch.A['texts'].Count = 5) and (Batch.I['count'] > 300) and (First.S['korean'] <> '') and
+        (First.S['english'] <> '') and (First.S['text'] = ''), Batch.ToJSON);
+    finally
+      Batch.Free;
+    end;
+
+    { what is wrong with a translation }
+    var Problems := '';
+    for var Problem in LanguageProblemsOf('%s 를 %d번', '%s, %d times', '%d %s') do
+      Problems := Problems + LanguageProblemNames[Problem] + ' ';
+    var ChecksOk := (Problems = 'placeholders ') and (LanguageProblemsOf('%s 를 %d번', '', '%1:d %0:s') = []) and
+      (LanguageProblemsOf('%d%%', '', '%d%') = [lbPlaceholders]) and (LanguageProblemsOf('100%', '', '100 %') = []) and
+      (LanguageProblemsOf('가' + sLineBreak + '나', '', 'a b') = [lbLineBreaks]) and (LanguageProblemsOf('가', '', 'a ') = [lbSpaces]) and
+      (LanguageProblemsOf('열기(&O)', '&Open', 'x') = [lbAccessKey]) and (LanguageProblemsOf('열기(&O)', '&Open', '&x&y') = [lbAccessKey]) and
+      (LanguageProblemsOf('열기(&O)', '&Open', 'x(&O) && y') = []) and (LanguageProblemsOf('가', '', 'R & D') = []);
+    Check('language editor: checks', ChecksOk, Problems);
+
+    { set by the API: kept at once, the wrong placeholder told }
+    var Told := Answer('translation.setTexts', '{"language":"ja","texts":{"' + MenuKey + '":"ファイル(&F)","' + FormatKey +
+      '":"%d を保存しますか?","No.Such":"x"}}');
+    Check('language editor: a wrong placeholder', Told.Contains('"placeholders"') and Told.Contains('"No.Such"') and
+      Answer('translation.check', '{"language":"ja"}').Contains(FormatKey), Told);
+
+    { two items of one menu with one access key }
+    Told := Answer('translation.setTexts', '{"language":"ja","texts":{"IdeMenus.SCmdEdit":"編集(&F)"}}');
+    Check('language editor: an access key twice', Told.Contains('"accessKeyTwice"'), Told);
+    Answer('translation.setTexts', '{"language":"ja","texts":{"IdeMenus.SCmdEdit":"編集(&E)"}}');
+
+    { the running IDE in it: the translated, else the English - for the wrong one too }
+    Answer('translation.apply', '{"language":"ja"}');
+    Pump;
+    Check('language editor: applied', (CurrentLangCode = 'ja') and Shell.Menu.Items[0].Caption.Contains('ファイル') and
+      (SRes(@SAskSave, ['X']) = 'Save changes to X?') and (SRes(@SOptionsLanguage) = 'Language'),
+      Shell.Menu.Items[0].Caption + ' | ' + SRes(@SAskSave, ['X']) + ' | ' + SRes(@SOptionsLanguage));
+
+    { the window: the same texts, a translation typed in the box, saved }
+    ExecuteCommand('tools.languageEditor');
+    Pump;
+    var Editor := Shell.LanguageEditor;
+    var Opened := Assigned(Editor.Window) and Editor.Window.Visible and (Editor.Texts.Code = 'ja') and
+      (Length(Editor.Shown) = Editor.Texts.Count) and (Editor.Grid.RowCount = Editor.Texts.Count);
+    var Started := GetTickCount64;
+    for var Search in ['s', 'sa', 'sav', ''] do
+      Editor.SearchFor(Search);
+    var SearchTime := GetTickCount64 - Started;
+    { down in the list: that text in the boxes below }
+    Editor.Grid.SetFocus;
+    Editor.ChooseRow(0);
+    SendMessage(Editor.Window.Handle, WM_KEYDOWN, VK_DOWN, $00000001);
+    Pump;
+    var Below := TMemo(Editor.Window.FindComponent('KoreanText')).Lines[0];
+    Check('language editor: a row chosen', (Editor.Grid.Row = 1) and Editor.Texts[Editor.Shown[1]].Korean.StartsWith(Below) and (Below <> ''),
+      IntToStr(Editor.Grid.Row) + ' ' + Below);
+
+    { typed in the list, Enter: kept, and the next row in the boxes }
+    Editor.Grid.Col := 3;
+    Editor.Grid.EditorMode := True;
+    for var Letter in 'abc' do
+      SendMessage(Editor.Window.Handle, WM_CHAR, WPARAM(Ord(Letter)), 1);
+    SendMessage(Editor.Window.Handle, WM_KEYDOWN, VK_RETURN, $00000001);
+    Pump;
+    Below := TMemo(Editor.Window.FindComponent('KoreanText')).Lines[0];
+    Check('language editor: typed in the list', (Editor.Texts[Editor.Shown[1]].Text = 'abc') and (Editor.Grid.Row = 2) and
+      Editor.Texts[Editor.Shown[2]].Korean.StartsWith(Below) and (Below <> ''), Editor.Texts[Editor.Shown[1]].Text + ' ' +
+      IntToStr(Editor.Grid.Row) + ' ' + Below);
+    Editor.Texts.SetText(Editor.Texts[Editor.Shown[1]].Key, '');
+    Editor.SearchFor(LeftKey);
+    Editor.TypeTranslation('言語');
+    var Typed := Editor.Texts.Modified and (Editor.Texts[Editor.Shown[0]].Text = '言語');
+    ExecuteCommand('translation.setTexts', '{"language":"ja","texts":{"IdeMenus.SCmdView":"表示(&V)"}}');
+    var Followed := Editor.Texts.Modified and (Editor.Texts[Editor.Texts.IndexOf('IdeMenus.SCmdView')].Text = '表示(&V)');
+    Editor.Save;
+    Check('language editor: window', Opened and Typed and Followed and not Editor.Texts.Modified, Format('%s %s %s, %d rows, 4 searches %d ms',
+      [BoolToStr(Opened, True), BoolToStr(Typed, True), BoolToStr(Followed, True), Editor.Grid.RowCount, SearchTime]));
+
+    { read again: what was kept, the wrong one with it }
+    var Again := TLanguageTexts.Create('ja');
+    try
+      Check('language editor: kept', (Again[Again.IndexOf(LeftKey)].Text = '言語') and (Again[Again.IndexOf('IdeMenus.SCmdView')].Text = '表示(&V)') and
+        (Again[Again.IndexOf(FormatKey)].Text = '%d を保存しますか?') and (Again.Title = '日本語') and (Again.Translated = 5),
+        IntToStr(Again.Translated) + ' ' + Again.Title);
+    finally
+      Again.Free;
+    end;
+
+    { given to a file and taken into another language }
+    var Exported := TPath.Combine(Work, 'given.lang');
+    Answer('translation.export', '{"language":"ja","path":"' + Exported.Replace('\', '/') + '"}');
+    TFile.AppendAllText(Exported, 'IdeStrings.SGoneLongAgo=x' + sLineBreak, TEncoding.UTF8);
+    Answer('translation.create', '{"code":"ja-jp","name":"日本語 2"}');
+    var Taken := Answer('translation.import', '{"language":"ja-jp","path":"' + Exported.Replace('\', '/') + '"}');
+    Check('language editor: export and import', Taken.Contains('"taken":6') and
+      Answer('translation.check', '{"language":"ja-jp"}').Contains('"unknownKey"'), Taken);
+
+    { its look, in both themes and languages }
+    for var Look in ['ko light', 'en dark'] do
+    begin
+      Shell.Options.Theme := Look.Split([' '])[1];
+      Shell.ApplyColorScheme;
+      Shell.SetLanguage(Look.Split([' '])[0]);
+      Editor.SearchFor('');
+      for var I := 0 to High(Editor.Shown) do
+        if Editor.Texts[Editor.Shown[I]].Key = FormatKey then
+        begin
+          Editor.ChooseRow(I - 3);
+          Editor.ChooseRow(if Look.StartsWith('ko') then I else I + 1);
+        end;
+      Pump;
+      Editor.Window.SaveScreenshot(ExtractFilePath(ExpandFileName(ParamStr(1))) + 'languageEditor-' + Look.Replace(' ', '-') + '.bmp');
+    end;
+    Check('language editor: back', (Shell.Menu.Items[0].Caption = 'File') or Shell.Menu.Items[0].Caption.Contains('File'),
+      Shell.Menu.Items[0].Caption);
+    Editor.Window.Close;
+    Pump;
+    Check('language editor: closed', (Editor.Window = nil) and (Editor.Texts = nil), '');
+  finally
+    if Assigned(Shell.LanguageEditor.Window) then
+      Shell.LanguageEditor.Window.Close;
+    UseLanguageFolder(LanguagesBefore);
+    Shell.LanguageEditor.RefreshLanguageCommands;
+    Shell.Options.Theme := ThemeBefore;
+    Shell.ApplyColorScheme;
+    Shell.SetLanguage(CodeBefore);
+    Shell.Options.Language := OptionBefore;
+    Pump;
+    RemoveTree(Work);
+  end;
+  Check('language editor: as before', (Shell.Menu.Items[0].Caption = CaptionBefore) and (Assigned(FindCommand('tools.language.ja')) = CommandBefore) and
+    (CurrentLangCode = CodeBefore), Shell.Menu.Items[0].Caption);
 end;
 
 { a new component's unit into a package that lacks its ancestor's: built, the requires completed, installed }
@@ -7774,6 +8305,12 @@ begin
     TestToolsMenu
   else if SameText(AName, 'windowMenu') then
     TestWindowMenu
+  else if SameText(AName, 'statusLine') then
+    TestStatusLine
+  else if SameText(AName, 'themeEditor') then
+    TestThemeEditor
+  else if SameText(AName, 'languageEditor') then
+    TestLanguageEditor
   else
     Result := False;
 end;
@@ -8710,6 +9247,9 @@ begin
         Registered.Sorted := True;
         for var CommandId in CommandIds do
         begin
+          { (the languages a user made have a command each: no methods) }
+          if CommandId.StartsWith('tools.language.') and not MatchStr(CommandId, ['tools.language.korean', 'tools.language.english']) then
+            Continue;
           Registered.Add(CommandId);
           if Defined.IndexOf(CommandId) < 0 then
             Undefined := Undefined + CommandId + ' ';
@@ -10667,6 +11207,9 @@ begin
       TestToolsMenu;
       TestWindowMenu;
       TestEditMenus;
+      TestThemeEditor;
+      TestLanguageEditor;
+      TestStatusLine;
       for var Part in ['stringsDialog', 'flowchart', 'modelTab'] do
         RunPart(Part, CompletionEditor);
       CompletionEditor.Text := SavedShapes;

@@ -147,7 +147,9 @@ type
     FContentOffsetY: Integer;
     FControl: TControl;
     FDimmed: Boolean;
+    FDropDown: Boolean;
     FFontColor: TColor;
+    FIconColor: TColor;
     FKind: TStatusPanelKind;
     FMinWidth: Integer;
     /// <summary><see cref="Kind"/> 가 만들어 준 컨트롤 — <b>이 패널이 해제한다</b>.</summary>
@@ -173,7 +175,9 @@ type
     FOnClick: TNotifyEvent;
     FOnDblClick: TNotifyEvent;
     FOnRightClick: TNotifyEvent;
+    procedure SetDropDown(AValue: Boolean);
     procedure SetFontColor(AValue: TColor);
+    procedure SetIconColor(AValue: TColor);
     procedure SetMinWidth(AValue: Integer);
     procedure SetShowSeparator(AValue: Boolean);
     procedure SetContentOffsetY(AValue: Integer);
@@ -322,9 +326,13 @@ type
 
     /// <summary>True이면 흐린 색(TextDim)으로 표시합니다.</summary>
     property Dimmed: Boolean read FDimmed write SetDimmed default False;
+    /// <summary>글자 뒤에 펼침 표시(⌄)를 그린다 — 누르면 메뉴가 나오는 패널.</summary>
+    property DropDown: Boolean read FDropDown write SetDropDown default False;
 
     /// <summary>커스텀 폰트 색상. clNone이면 기본 테마색 사용.</summary>
     property FontColor: TColor read FFontColor write SetFontColor default clNone;
+    /// <summary>아이콘 색. <c>clNone</c> 이면 상태바의 글자 색.</summary>
+    property IconColor: TColor read FIconColor write SetIconColor default clNone;
 
     /// <summary>
     ///   패널 종류. spkCustom(기본)은 소비자가 Text 를 직접 갱신하고, 키보드 상태 종류
@@ -676,6 +684,7 @@ const
   // 96DPI 기준 논리 메트릭
   ICON_SIZE = 14;          { 아이콘 크기(96DPI 논리 px) }
   TEXT_PAD  = 6;           { 패널 좌우 텍스트 패딩 }
+  CHEVRON_SIZE = 10;       { 펼침 표시 크기 }
   ICON_TEXT_GAP = 6;       { 아이콘 ↔ 텍스트 간격 }
   ICON_VALIGN_NUDGE = 1;   { 아이콘 수직 미세보정(텍스트 광학중심 정렬, +면 아래로) }
   GRIP_W = 18;             { 사이즈 그립 예약 폭 — 우측 정렬 패널이 그립과 겹치지 않게 }
@@ -703,6 +712,24 @@ const
   PROGRESS_WIDTH_DEFAULT = 140;
 
 {$REGION 'TStatusPanel'}
+procedure TStatusPanel.SetDropDown(AValue: Boolean);
+begin
+  if FDropDown <> AValue then
+  begin
+    FDropDown := AValue;
+    Changed(True);
+  end;
+end;
+
+procedure TStatusPanel.SetIconColor(AValue: TColor);
+begin
+  if FIconColor <> AValue then
+  begin
+    FIconColor := AValue;
+    Changed(True);
+  end;
+end;
+
 procedure TStatusPanel.SetFontColor(AValue: TColor);
 begin
   if FFontColor <> AValue then
@@ -748,6 +775,7 @@ begin
   FAutoWidth := False;
   FContentOffsetY := 0;
   FFontColor := clNone;
+  FIconColor := clNone;
   FMinWidth := 40;
   FPanelAlign := spaLeft;
   FZoomDefault := 100;
@@ -1219,6 +1247,11 @@ begin
     Inc(Result, MulDiv(ICON_SIZE + ICON_TEXT_GAP, ItemPPI, 96));
   end;
 
+  if FDropDown then
+  begin
+    Inc(Result, MulDiv(CHEVRON_SIZE + ICON_TEXT_GAP, ItemPPI, 96));
+  end;
+
   var LText := DisplayText;
   if (LText <> '') and Assigned(AD2D) then
   begin
@@ -1329,12 +1362,34 @@ begin
     end;
   end;
 
+  { 누를 수 있는 칸 — 마우스 아래에서만 바탕이 생긴다 }
+  if not FActive and not FTab and HasClickHandler and ([bisHot, bisPressed] * State <> []) then
+  begin
+    var LInset := MulDiv(3, LPPI, 96);
+    AD2D.FillRoundRect(Rect(LRect.Left + MulDiv(1, LPPI, 96), LRect.Top + LInset, LRect.Right - MulDiv(1, LPPI, 96),
+      LRect.Bottom - LInset), MulDiv(4, LPPI, 96),
+      if bisPressed in State then LBar.Colors.ChipBorder else LBar.Colors.TabChipHot);
+  end;
+
+  { 펼침 표시는 오른쪽 끝 — 글자와 아이콘은 그 앞까지 }
+  if FDropDown then
+  begin
+    var LChevron := MulDiv(CHEVRON_SIZE, LPPI, 96);
+    var LChevronX := LRect.Right - LTextPad - LChevron;
+    var LChevronY := LRect.Top + (LRect.Height - LChevron) div 2 + MulDiv(ICON_VALIGN_NUDGE, LPPI, 96);
+    SCDrawSegmentContent(AD2D, Rect(LChevronX, LChevronY, LChevronX + LChevron, LChevronY + LChevron),
+      '', 'chevron-down', bdIcon, CHEVRON_SIZE, LBar.Colors.TextDim, LPPI, taLeftJustify);
+    LRect.Right := LChevronX;
+  end;
+
   LTextColor := LBaseColor;
 
   if FFontColor <> clNone then
   begin
     LTextColor := FFontColor;
   end;
+
+  var LIconColor := if FIconColor <> clNone then FIconColor else LBaseColor;
 
   { 아이콘 + 텍스트 배치. ContentOffsetY 로 수직 이동. }
   LTextW := 0;
@@ -1379,7 +1434,7 @@ begin
       end;
 
       SCDrawSegmentContent(AD2D, Rect(LIconX, LIconY, LIconX + LIconSize, LIconY + LIconSize),
-        '', IconName, bdIcon, ICON_SIZE, LBaseColor, LPPI, taLeftJustify);
+        '', IconName, bdIcon, ICON_SIZE, LIconColor, LPPI, taLeftJustify);
     end;
 
     Exit;
@@ -1403,7 +1458,7 @@ begin
   if IconName <> '' then
   begin
     SCDrawSegmentContent(AD2D, Rect(LStart, LIconY, LStart + LIconSize, LIconY + LIconSize),
-      '', IconName, bdIcon, ICON_SIZE, LBaseColor, LPPI, taLeftJustify);
+      '', IconName, bdIcon, ICON_SIZE, LIconColor, LPPI, taLeftJustify);
     Inc(LStart, LIconSize + LIconGap);
   end;
 
@@ -2099,6 +2154,14 @@ begin
       Continue;
     end;
 
+    { 주의: 감춘 패널의 사각은 비어 있다 — 여기에 맞추면 폭이 음수가 되고, 컨트롤은 그것을 0 으로 고쳐 두므로 그릴 때마다
+      크기가 바뀐 것이 되어 다시 그리기가 끝나지 않는다. }
+    if not LPanel.Visible then
+    begin
+      LPanel.Control.Visible := False;
+      Continue;
+    end;
+
     var LRect := LPanel.Bounds;
     var LHeight := LPanel.Control.Height;
 
@@ -2114,8 +2177,8 @@ begin
     end;
 
     LPanel.Control.SetBounds(LRect.Left + LPad, LRect.Top + (LRect.Height - LHeight) div 2,
-      LRect.Width - LPad * 2, LHeight);
-    LPanel.Control.Visible := LPanel.Visible;
+      if LRect.Width > LPad * 2 then LRect.Width - LPad * 2 else 0, LHeight);
+    LPanel.Control.Visible := True;
   end;
 end;
 

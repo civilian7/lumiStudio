@@ -90,8 +90,8 @@ uses
   Vcl.Clipbrd, System.Json, Vcl.TabStyleRenderer, Vcl.RadioGroup, Vcl.Buttons, Vcl.Samples.Spin, Vcl.Labels, System.Lang, Vcl.Themes, Vcl.TreeView, Vcl.Memo, Vcl.FontComboBox,
   Vcl.ListBox, Vcl.PageControl, Vcl.Panel, Vcl.Bevel, Vcl.ComboBox, Vcl.Edit, Vcl.ButtonEdit, Vcl.CheckControls, Vcl.TextEditor.FindDialog, Vcl.Controls, Vcl.Dock.Types,
   Vcl.Inspector, Vcl.Inspector.Types, Vcl.Inspector.Manual, Vcl.Inspector.Rtti, Vcl.TextEditor.KeyCommands, Vcl.Direct2D, Insight.Syntax, Insight.Inspections,
-  System.Generics.Collections, System.Generics.Defaults, Vcl.Glyphs, Vcl.Divider, Vcl.ListView, Win32.System.Environment, IdeShell, IdeStrings, IdeToolPalette, IdeMenus, IdeTypes, IdeRun,
-  IdeOptions, LumiProjectFile, Vcl.Designer;
+  System.Generics.Collections, System.Generics.Defaults, Vcl.Glyphs, Vcl.Divider, Vcl.ListView, Win32.System.Environment, IdeShell, IdeThemes, IdeStrings, IdeToolPalette, IdeMenus, IdeTypes, IdeRun,
+  IdeOptions, IdeLanguageTexts, LumiProjectFile, Vcl.Designer;
 {$ENDREGION}
 
 function TabSideOf(const AName: string): TTabPosition;
@@ -1621,9 +1621,16 @@ begin
     Grid.Max := 32;
     Grid.Value := Shell.Options.GridSize;
     { Language }
-    var Language := RadioGroupOf(Dialog, SRes(@SOptionsLanguage), ['한국어', 'English'], 16, 220);
+    { every language there is, by its own name }
+    var Languages := IdeLanguages;
+    var LanguageNames: TArray<string> := nil;
+    for var Info in Languages do
+      LanguageNames := LanguageNames + [Info.Title];
+    var Language := RadioGroupOf(Dialog, SRes(@SOptionsLanguage), LanguageNames, 16, 220);
     Language.Parent := Holder.Pages[1];
-    Language.ItemIndex := if CurrentLangCode = 'en' then 1 else 0;
+    for var I := 0 to High(Languages) do
+      if SameText(Languages[I].Code, CurrentLangCode) then
+        Language.ItemIndex := I;
     { Editor (Delphi's Editor page): the editing's own in two columns; a file of no language's tabs; Error Insight }
     var EditColumns := TOptionColumns.Create(Dialog);
     EditColumns.Parent := Holder.Pages[2];
@@ -1676,10 +1683,22 @@ begin
       KindList.Items.Add(InspectionTitles[KindIndex]);
       KindList.Items[KindIndex].Checked := not Shell.Options.DisabledInspections.Contains(',' + InspectionKinds[KindIndex] + ',');
     end;
-    { Theme: SC's light and dark }
-    var ThemeChoice := RadioGroupOf(Dialog, SRes(@SOptionsTheme), ['Light', 'Dark'], 16, 220);
+    { Theme: SC's light and dark, the user's own - the one chosen even when its file is gone }
+    var ThemeNames: TArray<string> := [LightThemeName, DarkThemeName] + Shell.ThemeEditor.Store.Names;
+    if not Shell.ThemeEditor.Store.Exists(Shell.Options.Theme) then
+      ThemeNames := ThemeNames + [Shell.Options.Theme];
+    var ThemeLabel := TLabel.Create(Dialog);
+    ThemeLabel.Parent := Holder.Pages[3];
+    ThemeLabel.Caption := SRes(@SOptionsTheme);
+    var ThemeChoice := TComboBox.Create(Dialog);
     ThemeChoice.Parent := Holder.Pages[3];
-    ThemeChoice.ItemIndex := if Shell.Options.Theme = 'dark' then 1 else 0;
+    ThemeLabel.FocusControl := ThemeChoice;
+    for var ThemeName in ThemeNames do
+    begin
+      ThemeChoice.Items.Add(ThemeTitle(ThemeName));
+      if SameText(ThemeName, Shell.Options.Theme) then
+        ThemeChoice.ItemIndex := ThemeChoice.Items.Count - 1;
+    end;
     { the IDE's font (Delphi's IDE Font section): the default's shown, greyed, until it is customized }
     NewOptionsSection(Holder.Pages[3], SRes(@SOptionsSectionIdeFont));
     var CustomFontBox := TCheckBox.Create(Dialog);
@@ -2732,7 +2751,8 @@ begin
     Shell.Options.FormatAssignSpace := Formatter.AssignSpace.Checked;
     Shell.Options.FormatKeywords := case Formatter.Keywords.ItemIndex of 1: 'lower'; 2: 'upper'; else '';
     Shell.Options.FormatOnSave := SaveFormatBox.Checked;
-    Shell.Options.Theme := if ThemeChoice.ItemIndex = 1 then 'dark' else 'light';
+    if ThemeChoice.ItemIndex >= 0 then
+      Shell.Options.Theme := ThemeNames[ThemeChoice.ItemIndex];
     Shell.Options.UIFont := if CustomFontBox.Checked then Trim(UIFontBox.SelectedFont) else '';
     Shell.Options.UIFontSize := if CustomFontBox.Checked then EnsureRange(Round(UISizeBox.SelectedSize), 0, 24) else 0;
     if Trim(FontBox.SelectedFont) <> '' then
@@ -2778,8 +2798,8 @@ begin
     end;
     SaveOptions;
     ApplyOptions;
-    if (Language.ItemIndex = 1) <> (CurrentLangCode = 'en') then
-      Shell.SetLanguage(if Language.ItemIndex = 1 then 'en' else 'ko');
+    if (Language.ItemIndex >= 0) and not SameText(Languages[Language.ItemIndex].Code, CurrentLangCode) then
+      Shell.SetLanguage(Languages[Language.ItemIndex].Code);
   finally
     Dialog.Free;
   end;

@@ -166,8 +166,9 @@ type
     { Delphi's Debug spawned processes: the processes the program starts are debugged too (LUMIDBG_CHILDREN) }
     DebugChildren: Boolean;
     IgnoredExceptions: string;
-    { the IDE's colours (Tools > Options > Theme, Delphi's Theme Manager): 'light' or 'dark' (SC's themes) }
-    Theme: string;
+    { the IDE's colours (Tools > Options > Theme, Delphi's Theme Manager): 'light', 'dark' (SC's themes) or
+      a user's theme by name (IdeThemes); LightTheme, DarkTheme: the last one used in each scheme }
+    Theme, LightTheme, DarkTheme: string;
     { the IDE's language (Tools > Language, the caption bar's button): 'ko', 'en'; '' the system's }
     Language: string;
     { the main window's place when it closed: left, top, right, bottom of its normal place and 1 when it was
@@ -273,6 +274,8 @@ begin
   Result.NotifyExceptions := True;
   Result.IgnoredExceptions := 'EAbort';
   Result.Theme := 'light';
+  Result.LightTheme := 'light';
+  Result.DarkTheme := 'dark';
 end;
 
 function TIdeOptions.ToJson: string;
@@ -281,7 +284,7 @@ begin
     'snapLines', SnapLines, 'closeOnSuccess', CloseOnSuccess,
     'showNonVisual', ShowNonVisual, 'linkMode', LinkMode, 'designTabFirst', DesignTabFirst, 'designStyleSheet', DesignStyleSheet, 'paletteSort', PaletteSort, 'paletteUsage', PaletteUsage, 'paletteRecent', PaletteRecent, 'paletteFavorites', PaletteFavorites, 'paletteHidden', PaletteHidden, 'keymap', Keymap, 'packages', Packages,
     'hiddenTools', HiddenTools, 'toolCaptions', ToolCaptions, 'editorFont', EditorFont, 'editorFontSize', EditorFontSize, 'uiFont', UIFont, 'uiFontSize', UIFontSize, 'bottomFullWidth', BottomFullWidth, 'leftTabs', LeftTabs, 'rightTabs', RightTabs, 'bottomTabs', BottomTabs, 'filesPinned', FilesPinned, 'disabledPackages', DisabledPackages, 'filesSourceOnly', FilesSourceOnly, 'filesBuildOutput', FilesBuildOutput, 'filesHidden', FilesHidden, 'filesFollow', FilesFollow, 'tabWidth', TabWidth,
-    'autoCompletion', AutoCompletion, 'fadeUnused', FadeUnused, 'spelling', Spelling, 'spellLanguages', SpellLanguages, 'inspections', Inspections, 'disabledInspections', DisabledInspections, 'structPatterns', StructPatterns, 'formatIndent', FormatIndent, 'formatBlankLines', FormatBlankLines, 'formatCommaSpace', FormatCommaSpace, 'formatAssignSpace', FormatAssignSpace, 'formatKeywords', FormatKeywords, 'formatOnSave', FormatOnSave, 'notifyExceptions', NotifyExceptions, 'debugChildren', DebugChildren, 'ignoredExceptions', IgnoredExceptions, 'theme', Theme, 'language', Language, 'windowPlace', WindowPlace, 'startupDesktop', StartupDesktop, 'debugDesktop', DebugDesktop,
+    'autoCompletion', AutoCompletion, 'fadeUnused', FadeUnused, 'spelling', Spelling, 'spellLanguages', SpellLanguages, 'inspections', Inspections, 'disabledInspections', DisabledInspections, 'structPatterns', StructPatterns, 'formatIndent', FormatIndent, 'formatBlankLines', FormatBlankLines, 'formatCommaSpace', FormatCommaSpace, 'formatAssignSpace', FormatAssignSpace, 'formatKeywords', FormatKeywords, 'formatOnSave', FormatOnSave, 'notifyExceptions', NotifyExceptions, 'debugChildren', DebugChildren, 'ignoredExceptions', IgnoredExceptions, 'theme', Theme, 'lightTheme', LightTheme, 'darkTheme', DarkTheme, 'language', Language, 'windowPlace', WindowPlace, 'startupDesktop', StartupDesktop, 'debugDesktop', DebugDesktop,
     'favoriteProjects', FavoriteProjects, 'showBuildProgress', ShowBuildProgress, 'showCommandLine', ShowCommandLine,
     'minimizeOnRun', MinimizeOnRun, 'environmentOverrides',
     EnvironmentOverrides, 'completionDelay', CompletionDelay, 'autoParameterHints', AutoParameterHints,
@@ -322,6 +325,16 @@ begin
   finally
     Doc.Free;
   end;
+end;
+
+{ a theme's name as the options keep it: light and dark in small letters, a user's as it is, none: ADefault }
+function ThemeNameOf(const AText, ADefault: string): string;
+begin
+  Result := Trim(AText);
+  if Result = '' then
+    Result := ADefault
+  else if SameText(Result, 'light') or SameText(Result, 'dark') then
+    Result := LowerCase(Result);
 end;
 
 class function TIdeOptions.FromJson(const AJson: string): TIdeOptions;
@@ -557,7 +570,11 @@ begin
     if Doc.Contains('windowPlace') then
       Result.WindowPlace := Doc.S['windowPlace'];
     if Doc.Contains('theme') then
-      Result.Theme := if SameText(Doc.S['theme'], 'dark') then 'dark' else 'light';
+      Result.Theme := ThemeNameOf(Doc.S['theme'], 'light');
+    if Doc.Contains('lightTheme') then
+      Result.LightTheme := ThemeNameOf(Doc.S['lightTheme'], 'light');
+    if Doc.Contains('darkTheme') then
+      Result.DarkTheme := ThemeNameOf(Doc.S['darkTheme'], 'dark');
     if Doc.Contains('language') then
       Result.Language := LowerCase(Trim(Doc.S['language']));
   finally

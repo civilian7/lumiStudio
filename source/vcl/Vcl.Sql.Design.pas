@@ -1888,7 +1888,7 @@ end;
 {$ENDREGION}
 
 var
-  Strings_: array[0..50] of TResStringItem;
+  Strings_: array[0..49] of TResStringItem;
 
 initialization
   Strings_[0].Res := @SVerbDataPreview; Strings_[0].Name := 'SVerbDataPreview';

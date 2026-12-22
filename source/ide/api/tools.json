@@ -91,6 +91,9 @@
     "tools.importDelphiSettings": {
       "description": "Import Delphi Settings"
     },
+    "tools.languageEditor": {
+      "description": "Language Editor"
+    },
     "tools.keymap.default": {
       "description": "Default (Delphi)"
     },
@@ -106,11 +109,11 @@
     "tools.options": {
       "description": "Options"
     },
-    "tools.packageManager": {
-      "description": "Package Manager"
-    },
     "tools.repository": {
       "description": "Repository"
+    },
+    "tools.themeEditor": {
+      "description": "Theme Editor"
     },
     "tools.templateLibraries": {
       "description": "Template Libraries"

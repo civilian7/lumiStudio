@@ -1,0 +1,403 @@
+{
+  "service": "translation",
+  "methods": {
+    "translation.languages": {
+      "description": "The IDE's languages: each one's name, how much of it is translated; the folder the user's are in",
+      "result": {
+        "type": "object",
+        "properties": {
+          "languages": {
+            "type": "array"
+          },
+          "folder": {
+            "type": "string"
+          }
+        },
+        "required": []
+      }
+    },
+    "translation.create": {
+      "description": "Create a language of the IDE, empty, in the user's folder",
+      "args": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "a language's code (ja, de, pt-br)"
+          },
+          "name": {
+            "type": "string",
+            "description": "its name in itself (日本語); none: the code"
+          }
+        },
+        "required": [
+          "code"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "file": {
+            "type": "string"
+          }
+        },
+        "required": []
+      }
+    },
+    "translation.texts": {
+      "description": "A language's texts with their Korean and English originals, in batches. problems: placeholders, lineBreaks, spaces, accessKey, accessKeyTwice, unknownKey",
+      "args": {
+        "type": "object",
+        "properties": {
+          "language": {
+            "type": "string",
+            "description": "a language's code (ja, de, pt-br)"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "untranslated",
+              "problems",
+              "all"
+            ],
+            "description": "untranslated when not given"
+          },
+          "part": {
+            "type": "string",
+            "enum": [
+              "ide",
+              "menus",
+              "controls"
+            ]
+          },
+          "search": {
+            "type": "string",
+            "description": "in the key, the originals or the translation"
+          },
+          "offset": {
+            "type": "integer"
+          },
+          "limit": {
+            "type": "integer",
+            "description": "200 when not given"
+          }
+        },
+        "required": [
+          "language"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "language": {
+            "type": "string"
+          },
+          "count": {
+            "type": "integer"
+          },
+          "texts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "part": {
+                  "type": "string"
+                },
+                "korean": {
+                  "type": "string"
+                },
+                "english": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string"
+                },
+                "problems": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "required": []
+      }
+    },
+    "translation.setTexts": {
+      "description": "Translate texts and save them: {key: translation} (empty: taken away). The ones with a problem come back; one whose placeholders differ is kept but the IDE shows the English",
+      "args": {
+        "type": "object",
+        "properties": {
+          "language": {
+            "type": "string",
+            "description": "a language's code (ja, de, pt-br)"
+          },
+          "texts": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "language",
+          "texts"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "language": {
+            "type": "string"
+          },
+          "set": {
+            "type": "integer"
+          },
+          "unknown": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "problems": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "part": {
+                  "type": "string"
+                },
+                "korean": {
+                  "type": "string"
+                },
+                "english": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string"
+                },
+                "problems": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "translated": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer"
+          }
+        },
+        "required": []
+      }
+    },
+    "translation.check": {
+      "description": "The texts of a language that have a problem",
+      "args": {
+        "type": "object",
+        "properties": {
+          "language": {
+            "type": "string",
+            "description": "a language's code (ja, de, pt-br)"
+          }
+        },
+        "required": [
+          "language"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "language": {
+            "type": "string"
+          },
+          "translated": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer"
+          },
+          "problems": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "part": {
+                  "type": "string"
+                },
+                "korean": {
+                  "type": "string"
+                },
+                "english": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string"
+                },
+                "problems": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "required": []
+      }
+    },
+    "translation.export": {
+      "description": "Write every text of a language to one .lang file",
+      "args": {
+        "type": "object",
+        "properties": {
+          "language": {
+            "type": "string",
+            "description": "a language's code (ja, de, pt-br)"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "language",
+          "path"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "language": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "texts": {
+            "type": "integer"
+          }
+        },
+        "required": []
+      }
+    },
+    "translation.import": {
+      "description": "Take the texts of a .lang file into a language and save it",
+      "args": {
+        "type": "object",
+        "properties": {
+          "language": {
+            "type": "string",
+            "description": "a language's code (ja, de, pt-br)"
+          },
+          "path": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "language",
+          "path"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "language": {
+            "type": "string"
+          },
+          "taken": {
+            "type": "integer"
+          },
+          "problems": {
+            "type": "integer"
+          }
+        },
+        "required": []
+      }
+    },
+    "translation.apply": {
+      "description": "Show the running IDE in a language, now and at the next start",
+      "args": {
+        "type": "object",
+        "properties": {
+          "language": {
+            "type": "string",
+            "description": "a language's code (ja, de, pt-br)"
+          }
+        },
+        "required": [
+          "language"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "language": {
+            "type": "string"
+          }
+        },
+        "required": []
+      }
+    }
+  },
+  "interface": {
+    "name": "ITranslationServices",
+    "property": "Translations",
+    "guid": "{082336D5-3E94-4CBC-A896-451428DDF1D6}",
+    "methods": [
+      [
+        "Languages",
+        "translation.languages"
+      ],
+      [
+        "CreateLanguage",
+        "translation.create"
+      ],
+      [
+        "Texts",
+        "translation.texts"
+      ],
+      [
+        "SetTexts",
+        "translation.setTexts"
+      ],
+      [
+        "Check",
+        "translation.check"
+      ],
+      [
+        "ExportTo",
+        "translation.export"
+      ],
+      [
+        "ImportFrom",
+        "translation.import"
+      ],
+      [
+        "Apply",
+        "translation.apply"
+      ]
+    ]
+  }
+}

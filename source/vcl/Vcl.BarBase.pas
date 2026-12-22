@@ -1774,7 +1774,8 @@ begin
     begin
       FPressedItem := LItem;
       Include(FPressedItem.FState, bisPressed);
-      Include(FPressedItem.FState, bisHot);
+      { 눌린 항목이 곧 가리키는 항목이다 — bisHot 만 켜 두면 마우스가 지나간 적 없는 항목(터치, 보낸 클릭)에서 끄는 곳이 없다 }
+      SetHotItem(LItem);
       Invalidate;
     end;
   end;

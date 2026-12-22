@@ -473,6 +473,8 @@ procedure TIdeHelp.LicensesDialog;
 begin
   var Folder := ExtractFilePath(ParamStr(0)) + 'licenses\';
   var TextFile := Folder + 'open-source-licenses.' + CurrentLangCode + '.md';
+  if not FileExists(TextFile) and (CurrentLangCode <> 'ko') then
+    TextFile := Folder + 'open-source-licenses.en.md';
   if not FileExists(TextFile) then
     TextFile := Folder + 'open-source-licenses.md';
   MarkdownDialog(SRes(@SAboutLicenses), TextFile);
@@ -483,6 +485,9 @@ begin
   { the language's own text (data\lang\<code>\), else the Korean original (data\) }
   var Data := ExtractFilePath(ParamStr(0)) + 'data\';
   var TextFile := Data + 'lang\' + CurrentLangCode + '\' + AFileName;
+  { a language without its own: the English }
+  if not FileExists(TextFile) and (CurrentLangCode <> 'ko') then
+    TextFile := Data + 'lang\en\' + AFileName;
   if not FileExists(TextFile) then
     TextFile := Data + AFileName;
   MarkdownDialog(ACaption, TextFile);
@@ -629,6 +634,18 @@ begin
   if not DirectoryExists(Root + 'help') then
     Exit;
   var Documents := TDirectory.GetFiles(Root + 'help', '*.md');
+  { in the language of now (help\<code>\; a third language: the English), where there is one }
+  if CurrentLangCode <> 'ko' then
+    for var I := 0 to High(Documents) do
+    begin
+      var Name := ExtractFileName(Documents[I]);
+      var Own := Root + 'help\' + CurrentLangCode + '\' + Name;
+      var English := Root + 'help\en\' + Name;
+      if FileExists(Own) then
+        Documents[I] := Own
+      else if FileExists(English) then
+        Documents[I] := English;
+    end;
   var Names: TArray<string> := nil;
   for var Document in Documents do
     Names := Names + [DocumentTitle(Document)];

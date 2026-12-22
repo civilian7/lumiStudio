@@ -25,7 +25,7 @@
         "properties": {
           "id": {
             "type": "string",
-            "description": "message (the default), git, or one's own"
+            "description": "branch, errors, warnings, work, progress, message (the default), project, configuration, platform, or one's own"
           }
         }
       },

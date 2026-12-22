@@ -124,6 +124,8 @@ resourcestring
   SLogPackageSigned = '서명한 파일: %d개';
   SOptionsProjectsFolder = '기본 프로젝트 폴더';
   SNewProjectCaption = '새 프로젝트';
+  SStatusBuildOk = '빌드 성공 · %s초';
+  SStatusBuildFailed = '빌드 실패 · 오류 %d개';
   SScalePercent = '배율(%)';
   SNoWordAtCaret = '커서 위치에 식별자가 없습니다';
   SAskReplaceFiles = '"%s" 폴더에 같은 이름의 파일이 %d개 있습니다. 바꿀까요?';
@@ -1123,6 +1125,31 @@ resourcestring
   SFileTypeUnit = '파스칼 유닛';
   SFileTypeForm = '폼';
   SLogFileAssociationFailed = '파일 연결을 바꾸지 못했습니다.';
+  SLanguageEditorNew = '새 언어(&N)...';
+  SLanguageEditorCode = '언어 코드:';
+  SLanguageEditorName = '언어 이름:';
+  SLanguageEditorAllParts = '모든 부분';
+  SLanguageEditorMenus = '메뉴';
+  SLanguageEditorControls = '컨트롤';
+  SLanguageEditorAllTexts = '모두';
+  SLanguageEditorUntranslated = '번역 안 됨';
+  SLanguageEditorProblems = '문제 있음';
+  SLanguageEditorSearch = '검색';
+  SLanguageEditorKey = '키';
+  SLanguageEditorTranslation = '번역';
+  SLanguageEditorProblem = '문제';
+  SLanguageEditorProgress = '%d / %d 번역됨(%d%%), 문제 %d개';
+  SLanguageEditorImport = '가져오기(&I)...';
+  SLanguageEditorExport = '내보내기(&E)...';
+  SLanguageEditorSave = '저장(&S)';
+  SLanguageEditorApply = '적용(&A)';
+  SLanguageEditorImported = '번역 %d개를 가져왔습니다. 문제가 있는 것은 %d개입니다.';
+  SLanguageEditorPlaceholders = '서식 지정자가 원문과 다름';
+  SLanguageEditorLineBreaks = '줄 바꿈 수가 다름';
+  SLanguageEditorSpaces = '앞뒤 공백이 다름';
+  SLanguageEditorAccessKey = '액세스 키가 없거나 둘 이상';
+  SLanguageEditorAccessKeyTwice = '같은 메뉴에 같은 액세스 키';
+  SLanguageEditorUnknownKey = 'IDE에 없는 키';
 
 { the system's UI language as a language code: 'ko' for Korean, else 'en' }
 function SystemLanguageCode: string;
@@ -1143,7 +1170,34 @@ begin
 end;
 
 const
-  IdeStringItems: array[0..1107] of TResStringItem = (
+  IdeStringItems: array[0..1134] of TResStringItem = (
+    (Res: @SStatusBuildOk; Name: 'SStatusBuildOk'),
+    (Res: @SStatusBuildFailed; Name: 'SStatusBuildFailed'),
+    (Res: @SLanguageEditorNew; Name: 'SLanguageEditorNew'),
+    (Res: @SLanguageEditorCode; Name: 'SLanguageEditorCode'),
+    (Res: @SLanguageEditorName; Name: 'SLanguageEditorName'),
+    (Res: @SLanguageEditorAllParts; Name: 'SLanguageEditorAllParts'),
+    (Res: @SLanguageEditorMenus; Name: 'SLanguageEditorMenus'),
+    (Res: @SLanguageEditorControls; Name: 'SLanguageEditorControls'),
+    (Res: @SLanguageEditorAllTexts; Name: 'SLanguageEditorAllTexts'),
+    (Res: @SLanguageEditorUntranslated; Name: 'SLanguageEditorUntranslated'),
+    (Res: @SLanguageEditorProblems; Name: 'SLanguageEditorProblems'),
+    (Res: @SLanguageEditorSearch; Name: 'SLanguageEditorSearch'),
+    (Res: @SLanguageEditorKey; Name: 'SLanguageEditorKey'),
+    (Res: @SLanguageEditorTranslation; Name: 'SLanguageEditorTranslation'),
+    (Res: @SLanguageEditorProblem; Name: 'SLanguageEditorProblem'),
+    (Res: @SLanguageEditorProgress; Name: 'SLanguageEditorProgress'),
+    (Res: @SLanguageEditorImport; Name: 'SLanguageEditorImport'),
+    (Res: @SLanguageEditorExport; Name: 'SLanguageEditorExport'),
+    (Res: @SLanguageEditorSave; Name: 'SLanguageEditorSave'),
+    (Res: @SLanguageEditorApply; Name: 'SLanguageEditorApply'),
+    (Res: @SLanguageEditorImported; Name: 'SLanguageEditorImported'),
+    (Res: @SLanguageEditorPlaceholders; Name: 'SLanguageEditorPlaceholders'),
+    (Res: @SLanguageEditorLineBreaks; Name: 'SLanguageEditorLineBreaks'),
+    (Res: @SLanguageEditorSpaces; Name: 'SLanguageEditorSpaces'),
+    (Res: @SLanguageEditorAccessKey; Name: 'SLanguageEditorAccessKey'),
+    (Res: @SLanguageEditorAccessKeyTwice; Name: 'SLanguageEditorAccessKeyTwice'),
+    (Res: @SLanguageEditorUnknownKey; Name: 'SLanguageEditorUnknownKey'),
     (Res: @SScalePercent; Name: 'SScalePercent'),
     (Res: @SNoWordAtCaret; Name: 'SNoWordAtCaret'),
     (Res: @SAskReplaceFiles; Name: 'SAskReplaceFiles'),
