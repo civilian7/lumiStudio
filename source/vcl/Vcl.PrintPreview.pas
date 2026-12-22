@@ -1039,7 +1039,7 @@ begin
     Exit;
   end;
 
-  FPageInfo := TPrintJob.PageInfoFromPrinter(FOptions);
+  FPageInfo := TPrintJob.PageInfoForPrint(FDoc, FOptions);
   FPageCount := FDoc.PreparePrint(FPageInfo);
   FPageInfo.PageCount := FPageCount;
 

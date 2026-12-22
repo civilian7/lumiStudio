@@ -19517,6 +19517,47 @@ procedure InitWin32Widestrings;
 
 { Platform-specific exception support }
 
+{ a delayed import that failed (delayed.inc, and Visual C++'s the same way): what could not be found; nil another exception }
+function DelayLoadException(const rec: TExceptionRecord): Exception;
+const
+  { $C06D0000 with ERROR_MOD_NOT_FOUND, ERROR_PROC_NOT_FOUND }
+  DelayedLibrary = $C06D007E;
+  DelayedFunction = $C06D007F;
+type
+  { DelayLoadInfo, as delayedh.inc and Visual C++'s delayimp.h have it }
+  PDelayedInfo = ^TDelayedInfo;
+  TDelayedInfo = record
+    Size: LongWord;
+    Descriptor, Target: Pointer;
+    Dll: PAnsiChar;
+    ByName: LongBool;
+    { the function's name, or its number }
+    Name: PAnsiChar;
+    Module: THandle;
+    Address: Pointer;
+    LastError: LongWord;
+  end;
+var
+  Info: PDelayedInfo;
+  Name: string;
+begin
+  Result := nil;
+  if (Cardinal(rec.ExceptionCode) <> DelayedLibrary) and (Cardinal(rec.ExceptionCode) <> DelayedFunction) then
+    Exit;
+  if rec.NumberParameters < 1 then
+    Exit;
+  Info := PDelayedInfo(rec.ExceptionInformation[0]);
+  if not Assigned(Info) or not Assigned(Info^.Dll) then
+    Exit;
+  if Cardinal(rec.ExceptionCode) = DelayedLibrary then
+    Exit(EExternalException.CreateResFmt(@SDelayLoadLibrary, [string(Info^.Dll), SysErrorMessage(Info^.LastError)]));
+  if Info^.ByName then
+    Name := string(Info^.Name)
+  else
+    Name := '#' + IntToStr(PtrUInt(Info^.Name) and $FFFF);
+  Result := EExternalException.CreateResFmt(@SDelayLoadFunction, [Name, string(Info^.Dll)]);
+end;
+
 function WinExceptionObject(code: Longint; const rec: TExceptionRecord): Exception;
 var
   entry: PExceptMapEntry;
@@ -19525,6 +19566,8 @@ begin
   if assigned(entry) then
     result:=entry^.cls.CreateRes(entry^.msg)
   else
+    result:=DelayLoadException(rec);
+  if not assigned(result) then
     result:=EExternalException.CreateResFmt(@SExternalException,[rec.ExceptionCode]);
 
   if result is EExternal then

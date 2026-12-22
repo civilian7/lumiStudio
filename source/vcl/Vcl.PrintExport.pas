@@ -312,7 +312,10 @@ begin
   LContext.Options := AOptions;
   { 주의: 여기서 출력 권한을 묻고 도장이 확정된다(PageInfoFromPrinter → EffectiveWatermark).
     필터가 스스로 지면 정보를 짓지 않게 하는 이유가 이것이다. }
-  LContext.PageInfo := TPrintJob.PageInfoFromPrinter(AOptions);
+  { the document's own paper; one that has none goes on the printer's, as the preview shows it }
+  var LWidthMM, LHeightMM: Single;
+  LContext.PageInfo := if TPrintJob.DocPaper(ADoc, LWidthMM, LHeightMM) then TPrintJob.PageInfoForDoc(ADoc, AOptions)
+    else TPrintJob.PageInfoFromPrinter(AOptions);
   LContext.PageCount := ADoc.PreparePrint(LContext.PageInfo);
 
   if LContext.PageCount <= 0 then

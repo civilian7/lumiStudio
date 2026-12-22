@@ -65,13 +65,14 @@ begin
     }
 
     /* bg + border-color 모두 안전한 타입 */
-    TDivider, TColorPalette {
+    TColorPalette {
       bg: token(bg);
       border-color: token(border);
     }
 
-    /* 그룹 상자 둘은 bg 를 정하지 않는다 — 부모가 칠한 색을 따른다(TCustomGroupBox·TCustomItemGroup 의 Paint) */
-    TGroupBox {
+    /* 그룹 상자 둘과 구분선은 bg 를 정하지 않는다 — 부모가 칠한 색을 따른다(TCustomGroupBox·TCustomItemGroup 의 Paint,
+       TDivider.DoPaint) */
+    TDivider, TGroupBox {
       border-color: token(border);
     }
 

@@ -25,8 +25,11 @@ uses
   Vcl.Controls,
   Vcl.Forms,
   Vcl.FormFile,
+  Vcl.Canvas,
+  Vcl.Printers,
   Vcl.ActionList,
   Vcl.Panel,
+  Vcl.Divider,
   Vcl.Labels,
   Vcl.Edit,
   Vcl.Memo,
@@ -80,6 +83,8 @@ type
     procedure PrintPreview_HasItsForm;
     procedure FilterBuilder_HasItsForm;
     procedure PivotValueDialog_HasItsForm;
+    { a landscape document came out upright (2026-12-22) }
+    procedure Print_TurnsThePageAsTheDocumentWants;
     procedure Dialog_HasOneTitleBar;
     procedure Dialog_KeysReachItsButtons;
     procedure Tab_LeavesListsAndMemos;
@@ -87,6 +92,8 @@ type
     procedure ScrollBox_AtRestPaintsNoMore;
     procedure StatusBar_HiddenProgressPaintsNoMore;
     procedure GroupBox_IsItsParentsColor;
+    { a white band on a dialog (2026-12-22) }
+    procedure Divider_IsItsParentsColor;
     procedure ControlsText_NeedsNoFiles;
     procedure Downloads_IsTheDownloadsFolder;
     procedure ShellList_ZipIsAFile;
@@ -463,6 +470,36 @@ begin
 end;
 
 { a group box and a radio group with no color of their own: the parent's, not the theme's }
+procedure TControlsTests.Divider_IsItsParentsColor;
+begin
+  var Picture := TPath.Combine(ExtractFilePath(ParamStr(0)), 'divider.bmp');
+  var Host := TForm.CreateNew(nil);
+  var Shot := TBitmap.Create;
+  try
+    Host.SetBounds(0, 0, 300, 200);
+    var Panel := TPanel.Create(Host);
+    Panel.Parent := Host;
+    Panel.Align := alClient;
+    Panel.Color := clRed;
+    var Divider := TDivider.Create(Host);
+    Divider.Parent := Panel;
+    Divider.Align := alClient;
+    Divider.Caption := 'A';
+    Divider.CaptionAlign := dcaLeft;
+    Host.Show;
+    Application.ProcessMessages;
+    Host.SaveScreenshot(Picture);
+    Shot.LoadFromFile(Picture);
+    { below the caption and the line }
+    Chk.AreEqual(Integer(clRed), Integer(Shot.Canvas.Pixels[Shot.Width div 2, Shot.Height * 7 div 8]), 'the panel''s color');
+  finally
+    Shot.Free;
+    Host.Free;
+    if TFile.Exists(Picture) then
+      TFile.Delete(Picture);
+  end;
+end;
+
 procedure TControlsTests.GroupBox_IsItsParentsColor;
 begin
   var Host := TForm.CreateNew(nil);
@@ -569,6 +606,55 @@ begin
   finally
     Value.Free;
   end;
+end;
+
+type
+  { a document that knows its paper }
+  TPaperDocument = class(TInterfacedObject, IPrintable, IPrintPaper)
+    FWidthMM, FHeightMM: Single;
+    constructor Create(AWidthMM, AHeightMM: Single);
+    function PreparePrint(const APage: TPrintPageInfo): Integer;
+    procedure PrintPage(ACanvas: TCanvasBase; const APage: TPrintPageInfo);
+    function GetPaperSizeMM(out AWidthMM, AHeightMM: Single): Boolean;
+  end;
+
+constructor TPaperDocument.Create(AWidthMM, AHeightMM: Single);
+begin
+  inherited Create;
+  FWidthMM := AWidthMM;
+  FHeightMM := AHeightMM;
+end;
+
+function TPaperDocument.PreparePrint(const APage: TPrintPageInfo): Integer;
+begin
+  Result := 1;
+end;
+
+procedure TPaperDocument.PrintPage(ACanvas: TCanvasBase; const APage: TPrintPageInfo);
+begin
+end;
+
+function TPaperDocument.GetPaperSizeMM(out AWidthMM, AHeightMM: Single): Boolean;
+begin
+  AWidthMM := FWidthMM;
+  AHeightMM := FHeightMM;
+  Result := True;
+end;
+
+procedure TControlsTests.Print_TurnsThePageAsTheDocumentWants;
+begin
+  var HasPrinter := Printer.Printers.Count > 0;
+  var Before := if HasPrinter then Printer.Orientation else poPortrait;
+  var Lying: IPrintable := TPaperDocument.Create(297, 210);
+  var Upright: IPrintable := TPaperDocument.Create(210, 297);
+  var Options := Default(TPrintOptions);
+
+  var Page := TPrintJob.PageInfoForPrint(Lying, Options).PageRect;
+  Chk.IsTrue(Page.Width > Page.Height, Format('a landscape document: %.0f x %.0f', [Page.Width, Page.Height]));
+  Page := TPrintJob.PageInfoForPrint(Upright, Options).PageRect;
+  Chk.IsTrue(Page.Width < Page.Height, Format('an upright document: %.0f x %.0f', [Page.Width, Page.Height]));
+  if HasPrinter then
+    Chk.IsTrue(Printer.Orientation = Before, 'the printer''s own setting stays');
 end;
 
 initialization

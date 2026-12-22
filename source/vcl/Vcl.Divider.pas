@@ -402,9 +402,9 @@ begin
 
   var LStyle := ResolvedStyle(LState);
 
-  { 배경 — 스타일 Bg 지정 시 교체(미지정이면 기존 Theme('bg') = 회귀 0) }
+  { 배경 — 스타일 Bg 가 없으면 놓인 곳의 색: 테마의 bg 는 대화상자(panel.bg) 위에서 흰 띠로 보였다 }
   var LBgCol: TColor;
-  if SCResolveColor(LStyle.Bg, Theme('bg'), LBgCol) then
+  if SCResolveColor(LStyle.Bg, ParentBgColor, LBgCol) then
   begin
     D2D.Clear(LBgCol);
   end;

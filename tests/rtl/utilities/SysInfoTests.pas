@@ -16,6 +16,7 @@ type
   TSysInfoTests = class(TTestCase)
   published
     procedure GetFileVersion_WithoutVersionInfo_IsMinusOne;
+    procedure DelayedImport_Missing_NamesWhatIsMissing;
     procedure Os_Windows10OrLater;
     procedure Cpu_HasCores;
     procedure Memory_Consistent;
@@ -88,6 +89,30 @@ begin
   Chk.IsTrue(Length(TSysInfo.NetAdapters) > 0, 'a network adapter (the loopback at least)');
   Chk.IsTrue(Length(TSysInfo.Devices) > 0, 'devices');
   Chk.IsTrue(Length(TSysInfo.InstalledPrograms) > 0, 'installed programs');
+end;
+
+procedure MissingLibrary; stdcall; external 'lumi-no-such-library.dll' delayed;
+procedure MissingFunction; stdcall; external 'kernel32.dll' name 'LumiNoSuchFunction' delayed;
+
+{ was "External exception C06D007E" alone }
+procedure TSysInfoTests.DelayedImport_Missing_NamesWhatIsMissing;
+begin
+  var Said := '';
+  try
+    MissingLibrary;
+  except
+    on E: EExternalException do
+      Said := E.Message;
+  end;
+  Chk.IsTrue(Said.Contains('lumi-no-such-library.dll'), 'the library: ' + Said);
+  Said := '';
+  try
+    MissingFunction;
+  except
+    on E: EExternalException do
+      Said := E.Message;
+  end;
+  Chk.IsTrue(Said.Contains('LumiNoSuchFunction') and Said.Contains('kernel32.dll'), 'the function: ' + Said);
 end;
 
 { was $FFFFFFF: read as version 4095.65535 (2026-12-22) }

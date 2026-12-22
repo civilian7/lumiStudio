@@ -56,6 +56,9 @@ const
   SExceptionStack        = 'Exception stack error';
   SExecuteProcessFailed  = 'Failed to execute "%s", error code: %d';
   SExternalException     = 'External exception %x';
+  { a delayed import: the library, the system's message / the function, the library }
+  SDelayLoadLibrary      = 'Cannot load %s: %s';
+  SDelayLoadFunction     = 'No function %s in %s';
   SFileNotAssigned       = 'File not assigned';
   SFileNotFound          = 'File not found';
   SFileNotOpen           = 'File not open';

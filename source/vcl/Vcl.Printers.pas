@@ -280,8 +280,8 @@ type
   ///   반대다: 용지가 <b>문서의 속성</b>이고 mm 단위로 설계된다. 그것을 부르는 쪽이
   ///   정하게 두면 「A4 로 만든 양식을 A4 로 굽는」 것조차 우연이 된다.
   ///   주의: <b>구현은 선택이다.</b> 구현하지 않으면 A4 가 쓰인다.
-  ///   주의: <b>프린터 인쇄에는 쓰이지 않는다</b> — 종이는 프린터에 든 것이 정한다.
-  ///   이 계약은 지면을 <b>우리가 짓는</b> 경로(PDF·이미지 내보내기)의 것이다.
+  ///   주의: 프린터로 인쇄할 때(미리보기도) 종이 <b>크기</b>는 프린터에 든 것이 정하고, <b>방향</b>만
+  ///   이 문서를 따른다. 지면을 <b>우리가 짓는</b> 경로(파일 내보내기)는 이 용지를 그대로 쓴다.
   /// </remarks>
   IPrintPaper = interface
     ['{2F5A7C31-9B44-4D6E-8A10-6C3D5E9F2B77}']
@@ -483,6 +483,16 @@ type
     ///   않으면 A4 다.
     /// </remarks>
     class function  PageInfoForDoc(const ADoc: IPrintable;
+      const AOptions: TPrintOptions): TPrintPageInfo;
+
+    /// <summary>문서가 <see cref="IPrintPaper"/> 로 제 용지를 알리면 그 크기(mm).</summary>
+    class function  DocPaper(const ADoc: IPrintable; out AWidthMM, AHeightMM: Single): Boolean;
+
+    /// <summary>
+    ///   인쇄할 지면 — 현재 프린터의 종이를 문서가 원하는 방향으로 둔 것이다. 프린터의 방향 설정은 그대로 남는다.
+    /// </summary>
+    /// <remarks>프린터가 없으면 문서의 용지, 그것도 모르면 A4.</remarks>
+    class function  PageInfoForPrint(const ADoc: IPrintable;
       const AOptions: TPrintOptions): TPrintPageInfo;
 
     /// <summary>
@@ -1233,16 +1243,85 @@ begin
   Result := BuildPageInfo(Round(LW / 25.4 * LPPI), Round(LH / 25.4 * LPPI), LPPI, AOptions);
 end;
 
+class function TPrintJob.DocPaper(const ADoc: IPrintable; out AWidthMM, AHeightMM: Single): Boolean;
+var
+  LPaper: IPrintPaper;
+begin
+  AWidthMM := 0;
+  AHeightMM := 0;
+  Result := Assigned(ADoc) and Supports(ADoc, IPrintPaper, LPaper) and LPaper.GetPaperSizeMM(AWidthMM, AHeightMM) and
+    (AWidthMM > 0) and (AHeightMM > 0);
+end;
+
+type
+  { the printer turned the way a document wants, until TurnBack }
+  TPrinterTurn = record
+    Turned: Boolean;
+    Before, Wanted: TPrinterOrientation;
+    procedure Turn(const ADoc: IPrintable);
+    procedure TurnBack;
+  end;
+
+procedure TPrinterTurn.Turn(const ADoc: IPrintable);
+var
+  LWidthMM, LHeightMM: Single;
+begin
+  Turned := False;
+  if not TPrintJob.DocPaper(ADoc, LWidthMM, LHeightMM) or (Vcl.Printers.Printer.Printers.Count = 0) then
+  begin
+    Exit;
+  end;
+
+  try
+    Wanted := if LWidthMM > LHeightMM then poLandscape else poPortrait;
+    Before := Vcl.Printers.Printer.Orientation;
+    if Before <> Wanted then
+    begin
+      Vcl.Printers.Printer.Orientation := Wanted;
+      Turned := True;
+    end;
+  except
+    { a printer that cannot be asked: the page as it is (PageInfoFromPrinter falls back the same way) }
+    on EPrinter do;
+  end;
+end;
+
+procedure TPrinterTurn.TurnBack;
+begin
+  { changed since (the printer's own dialog): the user's choice stays }
+  if Turned and (Vcl.Printers.Printer.Orientation = Wanted) then
+  begin
+    Vcl.Printers.Printer.Orientation := Before;
+  end;
+  Turned := False;
+end;
+
+class function TPrintJob.PageInfoForPrint(const ADoc: IPrintable;
+  const AOptions: TPrintOptions): TPrintPageInfo;
+var
+  LTurn: TPrinterTurn;
+begin
+  if Vcl.Printers.Printer.Printers.Count = 0 then
+  begin
+    Exit(PageInfoForDoc(ADoc, AOptions));
+  end;
+
+  LTurn.Turn(ADoc);
+  try
+    Result := PageInfoFromPrinter(AOptions);
+  finally
+    LTurn.TurnBack;
+  end;
+end;
+
 class function TPrintJob.PageInfoForDoc(const ADoc: IPrintable;
   const AOptions: TPrintOptions): TPrintPageInfo;
 var
-  LPaper: IPrintPaper;
   LWidthMM: Single;
   LHeightMM: Single;
 begin
   { 문서가 제 용지를 알면 그것이 이긴다. 모르면 A4. }
-  if Assigned(ADoc) and Supports(ADoc, IPrintPaper, LPaper)
-    and LPaper.GetPaperSizeMM(LWidthMM, LHeightMM) then
+  if DocPaper(ADoc, LWidthMM, LHeightMM) then
   begin
     Result := PageInfoFromPaperMM(LWidthMM, LHeightMM, AOptions);
 
@@ -1534,48 +1613,63 @@ begin
 end;
 
 class function TPrintJob.Print(const ADoc: IPrintable; const AOptions: TPrintOptions): Integer;
+var
+  LTurn: TPrinterTurn;
 begin
   Result := 0;
   var LOptions := AOptions;
 
-  { 주의: 그리기보다 <b>먼저</b> 묻는다 — 취소할 사람에게 인쇄를 시키지 않는다. 훅이 프린터를 바꿀 수 있으므로 지면
-    정보(PageInfoFromPrinter)는 그 뒤에 다시 읽는다. 대화상자의 「끝」 칸을 채우려고 지금 프린터로 쪽 수만 미리 센다.
-    주의: 대화상자에서 고른 범위·매수·한 부씩을 옵션으로 옮긴다 — 옮기지 않으면 「2~3쪽, 5부」 를 골라도 전체가 1부 나갔다. }
-  if LOptions.ConfirmPrinter then
-  begin
-    var LMaxPage := 0;
-    if Assigned(ADoc) then
+  { the document's direction for the whole job, the dialog included; the printer's own setting comes back after }
+  LTurn.Turn(ADoc);
+  try
+    { 주의: 그리기보다 <b>먼저</b> 묻는다 — 취소할 사람에게 인쇄를 시키지 않는다. 훅이 프린터를 바꿀 수 있으므로 지면
+      정보(PageInfoFromPrinter)는 그 뒤에 다시 읽는다. 대화상자의 「끝」 칸을 채우려고 지금 프린터로 쪽 수만 미리 센다.
+      주의: 대화상자에서 고른 범위·매수·한 부씩을 옵션으로 옮긴다 — 옮기지 않으면 「2~3쪽, 5부」 를 골라도 전체가 1부 나갔다. }
+    if LOptions.ConfirmPrinter then
     begin
-      LMaxPage := Max(0, ADoc.PreparePrint(PageInfoFromPrinter(LOptions)));
+      var LMaxPage := 0;
+      if Assigned(ADoc) then
+      begin
+        LMaxPage := Max(0, ADoc.PreparePrint(PageInfoFromPrinter(LOptions)));
+      end;
+
+      var LChoice: TPrintResult;
+      var LPrinterBefore := Vcl.Printers.Printer.PrinterIndex;
+      if not SCPrintConfirmPrinter(LMaxPage, LChoice) then
+      begin
+        Exit;
+      end;
+
+      { another printer has its own settings }
+      if Vcl.Printers.Printer.PrinterIndex <> LPrinterBefore then
+      begin
+        LTurn.Turn(ADoc);
+      end;
+
+      LOptions.Copies := Max(1, LChoice.Copies);
+      LOptions.Collate := LChoice.Collate;
+      if LChoice.Range = prPageRange then
+      begin
+        LOptions.FromPage := LChoice.PageFrom;
+        LOptions.ToPage := LChoice.PageTo;
+      end;
     end;
 
-    var LChoice: TPrintResult;
-    if not SCPrintConfirmPrinter(LMaxPage, LChoice) then
+    if Assigned(FVectorBackend) then
     begin
-      Exit;
+      { 주의: 한 장이라도 나갔으면 되돌릴 수 없다 — 0(아무것도 못 냄)일 때만 래스터로 내려간다.
+        백엔드가 예외를 던지면 그대로 전파한다(조용히 두 번 인쇄하는 것보다 낫다). }
+      Result := FVectorBackend(ADoc, LOptions);
+      if Result > 0 then
+      begin
+        Exit;
+      end;
     end;
 
-    LOptions.Copies := Max(1, LChoice.Copies);
-    LOptions.Collate := LChoice.Collate;
-    if LChoice.Range = prPageRange then
-    begin
-      LOptions.FromPage := LChoice.PageFrom;
-      LOptions.ToPage := LChoice.PageTo;
-    end;
+    Result := PrintRaster(ADoc, LOptions);
+  finally
+    LTurn.TurnBack;
   end;
-
-  if Assigned(FVectorBackend) then
-  begin
-    { 주의: 한 장이라도 나갔으면 되돌릴 수 없다 — 0(아무것도 못 냄)일 때만 래스터로 내려간다.
-      백엔드가 예외를 던지면 그대로 전파한다(조용히 두 번 인쇄하는 것보다 낫다). }
-    Result := FVectorBackend(ADoc, LOptions);
-    if Result > 0 then
-    begin
-      Exit;
-    end;
-  end;
-
-  Result := PrintRaster(ADoc, LOptions);
 end;
 
 class function TPrintJob.PrintRaster(const ADoc: IPrintable;
