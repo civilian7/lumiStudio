@@ -221,6 +221,8 @@ function XlsxFormatG15(AValue: Double): string;
 function XlsxFormatRoundTrip(AValue: Double): string;
 /// <summary>사용자 표시 형식이 날짜·시각인가.</summary>
 function XlsxIsDateFormatCode(const ACode: string): Boolean;
+/// <summary>내장 서식 번호가 날짜·시각인가.</summary>
+function XlsxIsBuiltinDateFormat(AId: Integer): Boolean;
 /// <summary>십진 실수 글자(xsd:double — 부호·소수점·지수)를 바르게 반올림해 읽는다. 꼴이 틀리거나 범위를 넘으면 False.</summary>
 /// <remarks>주의: RTL 의 StrToFloat 는 17자리 글자를 1 ulp 틀리게 읽는다 — 엑셀이 쓴 숫자를 그대로 되읽으려면 이것을 쓴다.</remarks>
 function XlsxParseDouble(const AText: string; out AValue: Double): Boolean;
@@ -989,7 +991,7 @@ begin
   end;
 end;
 
-function IsBuiltinDateFormat(AId: Integer): Boolean;
+function XlsxIsBuiltinDateFormat(AId: Integer): Boolean;
 begin
   // ECMA-376 18.8.30 — 27~36·50~58 은 동아시아 로캘의 날짜 서식이다.
   Result := ((AId >= 14) and (AId <= 22)) or ((AId >= 27) and (AId <= 36)) or ((AId >= 45) and (AId <= 47)) or
@@ -1046,7 +1048,9 @@ begin
       end;
 
       // [h]·[mm]·[ss] 는 경과 시간 — 시각으로 본다. [Red]·[$-412] 는 건너뛴다.
-      if (J > I + 1) and CharInSet(ACode[I + 1], ['h', 'H', 'm', 'M', 's', 'S']) then
+      // 글자 하나가 되풀이될 때만이다: [Magenta] 는 색이다.
+      var LInside := LowerCase(Copy(ACode, I + 1, J - I - 1));
+      if (LInside <> '') and CharInSet(LInside[1], ['h', 'm', 's']) and (LInside = StringOfChar(LInside[1], Length(LInside))) then
       begin
         Exit(True);
       end;
@@ -2312,7 +2316,7 @@ begin
     end
     else
     begin
-      Result := IsBuiltinDateFormat(LFmtId);
+      Result := XlsxIsBuiltinDateFormat(LFmtId);
     end;
   end;
 

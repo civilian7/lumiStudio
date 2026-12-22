@@ -1,0 +1,388 @@
+program XlsBookCheck;
+
+{ The old .xls reader (Data.Excel.Xls.Book): workbooks written here, record by record, into a compound file - every
+  kind of cell, shared texts broken over CONTINUE records, dates in both calendars, small and large streams - and
+  the files it has to refuse. Then the same workbook damaged at random: an EXlsError or a book, nothing else, and
+  always an end. All the data is made up. Prints "ok ..." or "FAIL ..." a check; the exit code is the failures. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  System.SysUtils,
+  System.Classes,
+  System.Math,
+  Data.Excel.Xls.Book;
+{$ENDREGION}
+
+var
+  Failures: Integer = 0;
+
+procedure Same(const AName, AExpected, AActual: string);
+begin
+  if AExpected = AActual then
+    WriteLn('ok ', AName)
+  else
+  begin
+    WriteLn('FAIL ', AName, ': expected "', AExpected, '", got "', AActual, '"');
+    Inc(Failures);
+  end;
+end;
+
+{ bytes, low one first }
+
+function B(const AValues: array of Integer): TBytes;
+begin
+  SetLength(Result, Length(AValues));
+  for var I := 0 to High(AValues) do
+    Result[I] := Byte(AValues[I]);
+end;
+
+function W(AValue: Integer): TBytes;
+begin
+  Result := B([AValue, AValue shr 8]);
+end;
+
+function L(AValue: Cardinal): TBytes;
+begin
+  Result := W(AValue and $FFFF) + W(AValue shr 16);
+end;
+
+function D(AValue: Double): TBytes;
+begin
+  SetLength(Result, 8);
+  Move(AValue, Result[0], 8);
+end;
+
+function Wide(const AText: string): TBytes;
+begin
+  Result := TEncoding.Unicode.GetBytes(AText);
+end;
+
+function Narrow(const AText: string): TBytes;
+begin
+  SetLength(Result, Length(AText));
+  for var I := 1 to Length(AText) do
+    Result[I - 1] := Byte(Ord(AText[I]));
+end;
+
+function WideText(const AText: string): TBytes;
+begin
+  Result := W(Length(AText)) + B([1]) + Wide(AText);
+end;
+
+function Rec(AKind: Integer; const ABody: TBytes): TBytes;
+begin
+  Result := W(AKind) + W(Length(ABody)) + ABody;
+end;
+
+function Bof(AKind: Integer; AVersion: Integer = $0600): TBytes;
+begin
+  Result := Rec($0809, W(AVersion) + W(AKind) + W(0) + W(0) + L(0) + L(0));
+end;
+
+function CellAt(ARow, ACol, AFormat: Integer): TBytes;
+begin
+  Result := W(ARow - 1) + W(ACol - 1) + W(AFormat);
+end;
+
+function EndRec: TBytes;
+begin
+  Result := Rec($000A, nil);
+end;
+
+{ the globals, then the sheets; each sheet's position put into its record }
+function Workbook(const AGlobals: TBytes; const ANames: TArray<string>; const ASheets: TArray<TBytes>;
+  AKinds: TArray<Integer> = nil): TBytes;
+begin
+  var HeadSize := Length(Bof(5)) + Length(AGlobals) + Length(EndRec);
+  for var Name in ANames do
+    Inc(HeadSize, 4 + 8 + Length(Name) * 2);
+  Result := Bof(5) + AGlobals;
+  var Position := HeadSize;
+  for var I := 0 to High(ANames) do
+  begin
+    var Kind := if AKinds <> nil then AKinds[I] else 0;
+    Result := Result + Rec($0085, L(Position) + B([0, Kind, Length(ANames[I]), 1]) + Wide(ANames[I]));
+    Inc(Position, Length(ASheets[I]));
+  end;
+  Result := Result + EndRec;
+  for var Sheet in ASheets do
+    Result := Result + Sheet;
+end;
+
+function Padded(const AData: TBytes; ASize: Integer): TBytes;
+begin
+  Result := AData;
+  while Length(Result) mod ASize <> 0 do
+    Result := Result + B([0]);
+end;
+
+function DirectoryEntry(const AName: string; AKind: Integer; AStart, ASize: Cardinal): TBytes;
+begin
+  SetLength(Result, 0);
+  Result := Wide(AName);
+  while Length(Result) < 64 do
+    Result := Result + B([0]);
+  Result := Result + W((Length(AName) + 1) * 2) + B([AKind, 1]) + L($FFFFFFFF) + L($FFFFFFFF) + L($FFFFFFFF);
+  while Length(Result) < 116 do
+    Result := Result + B([0]);
+  Result := Result + L(AStart) + L(ASize) + L(0);
+end;
+
+{ one stream in a compound file of 512-byte sectors: the directory, the small sectors' table, the data, the table }
+function Compound(const AStream: TBytes; const AName: string = 'Workbook'): TBytes;
+begin
+  var Small := Length(AStream) < 4096;
+  var Data := Padded(Padded(AStream, 64), 512);
+  var DataSectors := Length(Data) div 512;
+  var Total := 2 + DataSectors;
+  var TableSectors := 1;
+  while TableSectors * 128 < Total + TableSectors do
+    Inc(TableSectors);
+
+  var MiniTable: TBytes := nil;
+  var MiniCount := (Length(AStream) + 63) div 64;
+  for var I := 0 to 127 do
+    MiniTable := MiniTable + L(if not Small or (I >= MiniCount) then $FFFFFFFF
+      else if I = MiniCount - 1 then $FFFFFFFE else Cardinal(I + 1));
+
+  var Table: TBytes := L($FFFFFFFE) + L($FFFFFFFE);
+  for var I := 0 to DataSectors - 1 do
+    Table := Table + L(if I = DataSectors - 1 then $FFFFFFFE else Cardinal(I + 3));
+  for var I := 1 to TableSectors do
+    Table := Table + L($FFFFFFFD);
+  while Length(Table) < TableSectors * 512 do
+    Table := Table + L($FFFFFFFF);
+
+  var Root := if Small then DirectoryEntry('Root Entry', 5, 2, Length(Data)) else DirectoryEntry('Root Entry', 5, $FFFFFFFE, 0);
+  var Entry := DirectoryEntry(AName, 2, if Small then 0 else 2, Length(AStream));
+
+  Result := B([$D0, $CF, $11, $E0, $A1, $B1, $1A, $E1]);
+  while Length(Result) < 24 do
+    Result := Result + B([0]);
+  Result := Result + W($3E) + W(3) + W($FFFE) + W(9) + W(6) + L(0) + W(0) + L(0) + L(TableSectors) + L(0) + L(0) + L(4096) +
+    L(1) + L(1) + L($FFFFFFFE) + L(0);
+  for var I := 0 to 108 do
+    Result := Result + L(if I < TableSectors then Cardinal(Total + I) else $FFFFFFFF);
+  Result := Result + Padded(Root + Entry, 512) + MiniTable + Data + Table;
+end;
+
+function OpenBytes(const AData: TBytes): TXlsBook;
+begin
+  var Stream := autofree TBytesStream.Create(AData);
+  Result := TXlsBook.OpenStream(Stream);
+end;
+
+{ the class of what opening it raises }
+function Refusal(const AData: TBytes): string;
+begin
+  Result := 'opened';
+  try
+    OpenBytes(AData).Free;
+  except
+    on E: Exception do
+      Result := E.ClassName;
+  end;
+end;
+
+{ formats 0: general, 1: a date (built in), 2: a date (written out), 3: a colour's name with an m, 4: elapsed hours }
+function Formats: TBytes;
+begin
+  Result := Rec($041E, W(164) + WideText('yyyy"년" m"월" d"일"')) + Rec($041E, W(165) + WideText('[Magenta]#,##0')) +
+    Rec($041E, W(166) + WideText('[h]:mm'));
+  for var Format in [0, 14, 164, 165, 166] do
+    Result := Result + Rec($00E0, W(0) + W(Format) + L(0) + L(0) + L(0) + L(0));
+end;
+
+{ 'plain', a rich one with a phonetic text, one that goes from narrow to wide where the record breaks, one whose
+  characters end exactly where it breaks }
+function SharedTexts: TBytes;
+begin
+  var First := L(4) + L(4) + W(5) + B([0]) + Narrow('plain') +
+    W(2) + B([1 or 8 or 4]) + W(1) + L(6) + Wide('굵게') + L(0) + B([1, 2, 3, 4, 5, 6]) +
+    W(8) + B([0]) + Narrow('abcd');
+  var Second := B([1]) + Wide('가나다라') + W(3) + B([1]) + Wide('끝');
+  var Third := B([0]) + Narrow('.!');
+  Result := Rec($00FC, First) + Rec($003C, Second) + Rec($003C, Third);
+end;
+
+function Sheet: TBytes;
+begin
+  Result := Bof($10);
+  for var I := 0 to 3 do
+    Result := Result + Rec($00FD, CellAt(1, I + 1, 0) + L(I));
+  Result := Result + Rec($0204, CellAt(2, 1, 0) + WideText('글자')) +
+    Rec($00D6, CellAt(2, 2, 0) + W(4) + B([0]) + Narrow('rich') + W(1) + L(0)) +
+    Rec($0203, CellAt(3, 1, 0) + D(1234567890123456)) + Rec($0203, CellAt(3, 2, 0) + D(-0.25)) +
+    { RK: a whole number, a hundredth of one, a Double's upper half, negative }
+    Rec($027E, CellAt(3, 3, 0) + L(Cardinal(1500 shl 2) or 2)) + Rec($027E, CellAt(3, 4, 0) + L(Cardinal(12345 shl 2) or 3)) +
+    Rec($027E, CellAt(3, 5, 0) + L($3FF80000)) + Rec($027E, CellAt(3, 6, 0) + L($FFFFFFE6)) +
+    Rec($00BD, W(3) + W(1) + W(0) + L(10 shl 2 or 2) + W(1) + L(44197 shl 2 or 2) + W(0) + L(30 shl 2 or 2) + W(3)) +
+    Rec($0205, CellAt(5, 1, 0) + B([1, 0])) + Rec($0205, CellAt(5, 2, 0) + B([$2A, 1])) + Rec($0205, CellAt(5, 3, 0) + B([7, 1])) +
+    { formulas: a number, a text (after the shared formula's record), an empty text, a boolean, an error }
+    Rec($0006, CellAt(6, 1, 0) + D(42.5) + W(0) + L(0)) +
+    Rec($0006, CellAt(6, 2, 0) + B([0, 0, 0, 0, 0, 0, $FF, $FF]) + W(0) + L(0)) + Rec($04BC, W(0) + W(0)) + Rec($0207, WideText('결과')) +
+    Rec($0006, CellAt(6, 3, 0) + B([3, 0, 0, 0, 0, 0, $FF, $FF]) + W(0) + L(0)) +
+    Rec($0006, CellAt(6, 4, 0) + B([1, 0, 0, 0, 0, 0, $FF, $FF]) + W(0) + L(0)) +
+    Rec($0006, CellAt(6, 5, 0) + B([2, 0, $17, 0, 0, 0, $FF, $FF]) + W(0) + L(0)) +
+    { dates }
+    Rec($0203, CellAt(7, 1, 1) + D(46378)) + Rec($0203, CellAt(7, 2, 2) + D(46378.5)) + Rec($0203, CellAt(7, 3, 1) + D(0.75)) +
+    Rec($0203, CellAt(7, 4, 3) + D(5000)) + Rec($0203, CellAt(7, 5, 1) + D(1)) + Rec($0203, CellAt(7, 6, 1) + D(61)) +
+    Rec($0203, CellAt(7, 7, 4) + D(0.5)) + Rec($0203, CellAt(7, 8, 1) + D(46378.999999)) +
+    { a chart in the sheet: its cells are its own }
+    Bof($20) + Rec($0203, CellAt(90, 90, 0) + D(1)) + EndRec +
+    { a blank cell is no value }
+    Rec($0201, CellAt(50, 50, 0)) + EndRec;
+end;
+
+function RowText(ASheet: TXlsSheet; ARow: Integer): string;
+begin
+  Result := '';
+  for var I := 1 to ASheet.MaxCol do
+    Result := Result + (if I > 1 then '|' else '') + ASheet.CellText(ARow, I);
+end;
+
+function KindsOf(ASheet: TXlsSheet; ARow: Integer): string;
+const
+  Letters: array[TXlsCellKind] of Char = ('-', 'T', 'N', 'D', 'B', 'E');
+begin
+  Result := '';
+  for var I := 1 to ASheet.MaxCol do
+    Result := Result + Letters[ASheet.Cell(ARow, I).Kind];
+end;
+
+procedure CheckCells;
+begin
+  var Data := Workbook(Formats + SharedTexts, ['거래내역', 'Chart', '빈 시트'], [Sheet, Bof($20) + EndRec, Bof($10) + EndRec], [0, 2, 0]);
+  var Book := autofree OpenBytes(Compound(Data));
+  Same('sheets', '3 거래내역 True, Chart False, 빈 시트 True 0x0', Format('%d %s %s, %s %s, %s %s %dx%d', [Book.SheetCount,
+    Book.Sheet(0).Name, BoolToStr(Book.Sheet(0).IsWorksheet, True), Book.Sheet(1).Name, BoolToStr(Book.Sheet(1).IsWorksheet, True),
+    Book.Sheet(2).Name, BoolToStr(Book.Sheet(2).IsWorksheet, True), Book.Sheet(2).MaxRow, Book.Sheet(2).MaxCol]));
+  var Cells := Book.Sheet(0);
+  Same('size', '7 8', Format('%d %d', [Cells.MaxRow, Cells.MaxCol]));
+  Same('shared texts', 'plain|굵게|abcd가나다라|끝.!||||', RowText(Cells, 1));
+  Same('texts in the cell', '글자|rich||||||', RowText(Cells, 2));
+  Same('numbers', '1234567890123456|-0.25|1500|123.45|1.5|-7||', RowText(Cells, 3));
+  Same('a run of numbers', '|10|2021-01-01|30||||', RowText(Cells, 4));
+  Same('booleans and errors', 'TRUE|#N/A|#DIV/0!|||||', RowText(Cells, 5));
+  Same('formulas', '42.5|결과||FALSE|#REF!|||', RowText(Cells, 6));
+  Same('dates', '2026-12-22|2026-12-22 12:00:00|18:00:00|5000|1900-01-01|1900-03-01|12:00:00|2026-12-23', RowText(Cells, 7));
+  Same('kinds', 'TTTT---- NNNNNN-- -NDN---- BEE----- NT-BE--- DDDNDDDD', string.Join(' ', [KindsOf(Cells, 1), KindsOf(Cells, 3),
+    KindsOf(Cells, 4), KindsOf(Cells, 5), KindsOf(Cells, 6), KindsOf(Cells, 7)]));
+  Same('outside the sheet', '--', (if Cells.Cell(0, 0).Kind = xlkEmpty then '-' else '') + (if Cells.Cell(70000, 300).Kind = xlkEmpty then '-' else ''));
+end;
+
+procedure Check1904;
+begin
+  var Data := Workbook(Rec($0022, W(1)) + Formats, ['S'],
+    [Bof($10) + Rec($0203, CellAt(1, 1, 1) + D(44916)) + Rec($0203, CellAt(1, 2, 1) + D(0.25)) + EndRec]);
+  var Book := autofree OpenBytes(Compound(Data));
+  Same('dates counted from 1904', 'True 2026-12-22|06:00:00', BoolToStr(Book.Date1904, True) + ' ' + RowText(Book.Sheet(0), 1));
+end;
+
+{ more than the 4096 bytes a small stream may have, over more than one sector of the table }
+procedure CheckLarge;
+begin
+  var Cells := Bof($10);
+  for var I := 1 to 6000 do
+    Cells := Cells + Rec($0203, CellAt(I, 1, 0) + D(I));
+  var Book := autofree OpenBytes(Compound(Workbook(nil, ['S'], [Cells + EndRec])));
+  var Sum := 0.0;
+  for var I := 1 to Book.Sheet(0).MaxRow do
+    Sum := Sum + Book.Sheet(0).Cell(I, 1).Number;
+  Same('a large stream', '6000 18003000', Format('%d %.0f', [Book.Sheet(0).MaxRow, Sum]));
+end;
+
+procedure CheckRefusals;
+begin
+  var Good := Workbook(nil, ['S'], [Bof($10) + EndRec]);
+  Same('refused: an HTML table', 'EXlsNotSupported', Refusal(TEncoding.UTF8.GetBytes('<html><table><tr><td>1</td></tr></table></html>')));
+  Same('refused: empty', 'EXlsNotSupported', Refusal(nil));
+  Same('refused: a zip (xlsx)', 'EXlsNotSupported', Refusal(Padded(B([$50, $4B, 3, 4]) + W(0), 1024)));
+  Same('refused: another compound file', 'EXlsNotSupported', Refusal(Compound(Good, 'WordDocument')));
+  Same('refused: Excel 5', 'EXlsNotSupported', Refusal(Compound(Good, 'Book')));
+  Same('refused: BIFF5 records', 'EXlsNotSupported', Refusal(Compound(Bof(5, $0500) + EndRec)));
+  Same('refused: a password', 'EXlsEncrypted', Refusal(Compound(Workbook(Rec($002F, W(1) + W(1)), ['S'], [Bof($10) + EndRec]))));
+  Same('refused: an xlsx with a password', 'EXlsEncrypted', Refusal(Compound(Good, 'EncryptedPackage')));
+
+  Same('damaged: a record longer than the file', 'EXlsDamaged', Refusal(Compound(Bof(5) + W($00FC) + W(8000) + L(1))));
+  Same('damaged: no end', 'EXlsDamaged', Refusal(Compound(Bof(5))));
+  Same('damaged: a sheet outside', 'EXlsDamaged', Refusal(Compound(Bof(5) + Rec($0085, L(999999) + B([0, 0, 1, 0, 65])) + EndRec)));
+  Same('damaged: a text longer than its record', 'EXlsDamaged',
+    Refusal(Compound(Workbook(Rec($00FC, L(1) + L(1) + W(60000) + B([1]) + Wide('짧다')), ['S'], [Bof($10) + EndRec]))));
+  Same('damaged: a shared text that is not there', 'EXlsDamaged',
+    Refusal(Compound(Workbook(nil, ['S'], [Bof($10) + Rec($00FD, CellAt(1, 1, 0) + L(7)) + EndRec]))));
+  Same('damaged: half of the file', 'EXlsDamaged', Refusal(Copy(Compound(Good), 0, 1200)));
+
+  { the directory's sector (0) followed by itself: the table is the last sector }
+  var Circle := Compound(Good);
+  for var I := 0 to 3 do
+    Circle[Length(Circle) - 512 + I] := 0;
+  Same('damaged: a chain in a circle', 'EXlsDamaged', Refusal(Circle));
+end;
+
+{ bytes changed and ends cut off, the same ones every run }
+procedure CheckDamage;
+const
+  Rounds = 4000;
+begin
+  var Small := Compound(Workbook(Formats + SharedTexts, ['S'], [Sheet]));
+  var Cells := Bof($10);
+  for var I := 1 to 400 do
+    Cells := Cells + Rec($0203, CellAt(I, 1, 1) + D(I));
+  var Large := Compound(Workbook(Formats, ['S'], [Cells + EndRec]));
+  RandSeed := 20261223;
+  var Opened := 0;
+  var Refused := 0;
+  var Other := '';
+  var Started := GetTickCount64;
+  for var I := 1 to Rounds do
+  begin
+    var Data := Copy(if Odd(I) then Small else Large, 0, MaxInt);
+    if I mod 7 = 0 then
+      SetLength(Data, Random(Length(Data)));
+    for var J := 0 to Random(6) do
+      if Data <> nil then
+      begin
+        { the header, the directory and the tables as often as all the rest }
+        var Where := if Odd(J) then Random(Min(2048, Length(Data))) else Random(Length(Data));
+        Data[Where] := if Random(3) = 0 then $FF else Random(256);
+      end;
+    try
+      var Book := OpenBytes(Data);
+      try
+        for var K := 0 to Book.SheetCount - 1 do
+          for var Row := 1 to Min(Book.Sheet(K).MaxRow, 500) do
+            Book.Sheet(K).CellText(Row, 1);
+        Inc(Opened);
+      finally
+        Book.Free;
+      end;
+    except
+      on E: EXlsError do
+        Inc(Refused);
+      on E: Exception do
+        Other := Format('round %d: %s %s', [I, E.ClassName, E.Message]);
+    end;
+  end;
+  Same('damaged at random: nothing but an EXlsError', '', Other);
+  Same('damaged at random: both ways', 'True True', BoolToStr(Opened > 100, True) + ' ' + BoolToStr(Refused > 100, True));
+  Same('damaged at random: in time', 'True', BoolToStr(GetTickCount64 - Started < 60000, True));
+end;
+
+begin
+  try
+    CheckCells;
+    Check1904;
+    CheckLarge;
+    CheckRefusals;
+    CheckDamage;
+  except
+    on E: Exception do
+      Same('no exception', '', E.ClassName + ' ' + E.Message);
+  end;
+  WriteLn;
+  WriteLn(if Failures = 0 then 'XLS OK' else Failures.ToString + ' FAILED');
+  ExitCode := Failures;
+end.

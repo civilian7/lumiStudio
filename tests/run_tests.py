@@ -174,8 +174,8 @@ sql_text = sql_xml.read_text(encoding='utf-8') if sql_xml.exists() else ''
 check(code == 0 and '<mapper namespace="shop">' in sql_text and '<foreach collection="ids"' in sql_text and '#{city,javaType=String}' in sql_text,
       'lumi sqlmapper: .sql files to mapper XML', sql_text[:200])
 # 2e''''. the native ports from SC: hash (NIST/RFC vectors, CPU paths), crypt (Ed25519, SecretBox, Argon2,
-#       PBKDF2), compress (every codec and archive format over lumicompress.dll), the XLSX engine and the XLSX
-#       report engine. Each prints 'ok <name>' / 'FAIL <name>' per check
+#       PBKDF2), compress (every codec and archive format over lumicompress.dll), the XLSX engine, the XLSX
+#       report engine and the old .xls reader. Each prints 'ok <name>' / 'FAIL <name>' per check
 for native_dir, native_exe, native_name in [('rtl/hash', 'HashCheck.exe', 'hash'),
                                             ('rtl/crypt', 'CryptCheck.exe', 'crypt'),
                                             ('rtl/compress', 'CompressCheck.exe', 'compress'),
@@ -185,7 +185,8 @@ for native_dir, native_exe, native_name in [('rtl/hash', 'HashCheck.exe', 'hash'
                                             ('rtl/inifiles', 'IniCheck.exe', 'inifiles'),
                                             ('rtl/timezones', 'TimeZoneCheck.exe', 'timezones'),
                                             ('rtl/xlsx/engine', 'XlsxEngineCheck.exe', 'xlsx engine'),
-                                            ('rtl/xlsx/xlreport', 'XlReportCheck.exe', 'xlsx report')]:
+                                            ('rtl/xlsx/xlreport', 'XlReportCheck.exe', 'xlsx report'),
+                                            ('rtl/xlsx/xls', 'XlsBookCheck.exe', 'xls reader')]:
     native_root = ROOT / 'tests' / native_dir
     code, result = lumi('build', native_root)
     check(code == 0 and result.get('ok'), native_name + ': the test builds',

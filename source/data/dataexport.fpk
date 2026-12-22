@@ -1,8 +1,8 @@
 package dataexport;
 
 { Exporting rows - a grid's, a query's, an array's - to CSV, Excel (xlsx), HTML, JSON, Markdown, SQL and XML,
-  through one manager (Data.Export.*); the xlsx engine under it (Data.Excel.Xlsx.*, reading and writing a workbook)
-  and the xlsx import. No database, no screen: the grids require it, and so can a service. Run-only. }
+  through one manager (Data.Export.*); the xlsx engine under it (Data.Excel.Xlsx.*, reading and writing a workbook),
+  the reader of the old .xls (Data.Excel.Xls.Book) and the xlsx import. No database, no screen: the grids require it, and so can a service. Run-only. }
 {$RUNONLY}
 {$I package.inc}
 
@@ -24,6 +24,7 @@ contains
   Data.Excel.Xlsx.Xml,
   Data.Excel.Xlsx.Book,
   Data.Excel.Xlsx.Api,
+  Data.Excel.Xls.Book,
   Data.Export.Xlsx,
   Data.Excel.Import.Xlsx;
 
