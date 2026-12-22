@@ -1,0 +1,18 @@
+package customers;
+
+{ the server tests' services, as lumiserver loads them }
+{$RUNONLY}
+
+requires
+  rtlwin,
+  rtl,
+  rtlwinx,
+  dbrtl,
+  dbsql,
+  server;
+
+contains
+  Customers.Service,
+  Trouble.Service;
+
+end.

@@ -1,0 +1,33 @@
+package server;
+
+{ The server: the contract a service is written to (Server.Contract), what every request goes through, the
+  configuration, the databases, the HTTP listener, the run of the whole (Server.Host) and the host a service is tested
+  with (Server.TestHost). Run-only. }
+{$RUNONLY}
+{$I package.inc}
+
+requires
+  rtlwin,
+  rtl,
+  rtlwinx,
+  dbrtl,
+  dbsql,
+  net,
+  nettls,
+  nethttp,
+  netserver;
+
+contains
+  Server.Validation,
+  Server.Secrets,
+  Server.Contract,
+  Server.Config,
+  Server.Databases,
+  Server.Auth,
+  Server.Pipeline,
+  Server.Http,
+  Server.Log,
+  Server.Host,
+  Server.TestHost;
+
+end.

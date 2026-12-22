@@ -74,9 +74,9 @@ const
     dataexcel Excel and a database (import, link, sync, XLReport); compress the codecs
     and archives (lumicompress.dll); ripgrep searching many files (lumiripgrep.dll); script JavaScript without the screen (lumiquickjs.dll); net the sockets, nettls TLS (OpenSSL), nethttp the
     clients (TCP, HTTP, REST, WebSocket), netserver the HTTP and WebSocket servers, netapiclient the API client tool's, scriptnet a script's WebSocket
-    (over script and nethttp); rtlwinx the Windows-only units
+    (over script and nethttp); server the service contract and the server that runs services; rtlwinx the Windows-only units
     over rtl (registry, COM, shell interfaces, WinRT) }
-  PlatformPackages: array[0..42] of string = ('rtlwin', 'rtl', 'rtlwinx', 'dbrtl', 'dbsql', 'dataexport', 'dataexcel', 'compress', 'ripgrep', 'script', 'net', 'nettls', 'nethttp', 'netserver', 'netapiclient', 'scriptnet', 'dbrest', 'vcl', 'vclctrls', 'vclgrid', 'vcldb',
+  PlatformPackages: array[0..43] of string = ('rtlwin', 'rtl', 'rtlwinx', 'dbrtl', 'dbsql', 'dataexport', 'dataexcel', 'compress', 'ripgrep', 'script', 'net', 'nettls', 'nethttp', 'netserver', 'netapiclient', 'scriptnet', 'dbrest', 'server', 'vcl', 'vclctrls', 'vclgrid', 'vcldb',
     'vclpivot', 'vclbarcode', 'vclboards', 'vcldock', 'vcleditor',
     'vcleditorcode', 'vcleditordiff', 'vcleditorsql', 'vcleditormd', 'vcleditordb', 'vcllottie', 'vclwebview', 'vclterminal', 'vclmermaid', 'vclscript', 'vclchart', 'vclx',
     'vclinspector', 'vclapp', 'vclxweb', 'designide', 'testing');
@@ -1563,7 +1563,7 @@ end;
 { the source of a package of the platform's (source\rtl, vcl, testing) }
 function PlatformDpk(const APackage: string): string;
 begin
-  for var Folder in ['rtl', 'data', 'net', 'vcl', 'testing'] do
+  for var Folder in ['rtl', 'data', 'net', 'server', 'vcl', 'testing'] do
   begin
     Result := PlatformDir + 'source\' + Folder + '\' + APackage + '.fpk';
     if FileExists(Result) then
@@ -1901,7 +1901,7 @@ begin
   { and the RTL's units: a unit no longer built must not stay to be found }
   ClearDir(LibDir + 'rtl\');
   ClearDir(RedistDir);
-  Say('  lib: rtlwin, rtl, rtlwinx, dbrtl, dbsql, dataexport, dataexcel, compress, ripgrep, script, net, nettls, nethttp, netserver, netapiclient, scriptnet, dbrest, vcl, vclctrls, vclgrid, vcldb, vcleditor*, vcllottie, vclwebview, vclterminal, vclmermaid, vclscript, vclchart, vclx, designide, testing -> ' + LibDir);
+  Say('  lib: rtlwin, rtl, rtlwinx, dbrtl, dbsql, dataexport, dataexcel, compress, ripgrep, script, net, nettls, nethttp, netserver, netapiclient, scriptnet, dbrest, server, vcl, vclctrls, vclgrid, vcldb, vcleditor*, vcllottie, vclwebview, vclterminal, vclmermaid, vclscript, vclchart, vclx, designide, testing -> ' + LibDir);
   { first the RTL's units (source\rtl) with the Windows API bindings (source\rtl\win32) they call through winrtl }
   Result := BuildRtl;
   if not Result then
@@ -1999,6 +1999,10 @@ begin
   { the REST data components (source\data's Data.Rest.*): over net and dbrtl }
   if Result then
     Result := BuildPackage(DataDir + '\dbrest.fpk', '11D000000', ['@' + NetDir + '\net.cfg'], [LibDir, DataDir, NetDir]);
+  { the server's contract and what runs services (source\server): over netserver and dbsql }
+  if Result then
+    Result := BuildPackage(PlatformDir + 'source\server\server.fpk', '146000000', ['@' + NetDir + '\net.cfg'],
+      [LibDir, PlatformDir + 'source\server', NetDir]);
   { the visual library: ui (the base), data, controls }
   if Result then
     Result := BuildControls;
@@ -2047,7 +2051,7 @@ begin
     { the units of the packages an application links: the visual library's (but the designer's), data, the rtl's Net.*
       (source\vcl, data, net and system hold the IDE's units too: by package, not by folder) }
     var ScDirs := SourceTree(PlatformDir + 'source\vcl') + [PlatformDir + 'source\data', PlatformDir + 'source\net',
-      PlatformDir + 'source\system'];
+      PlatformDir + 'source\system', PlatformDir + 'source\server'];
     var NetUnits: TStringArray := nil;
     for var RtlUnit in PackageUnits(PlatformDir + 'source\rtl\rtl.fpk') do
       if FileExists(PlatformDir + 'source\net\' + RtlUnit + '.pas') or
@@ -2063,7 +2067,8 @@ begin
       PackageUnits(PlatformDir + 'source\net\net.fpk') + PackageUnits(PlatformDir + 'source\net\nettls.fpk') +
       PackageUnits(PlatformDir + 'source\net\nethttp.fpk') + PackageUnits(PlatformDir + 'source\net\netserver.fpk') +
       PackageUnits(PlatformDir + 'source\rtl\compress.fpk') + PackageUnits(PlatformDir + 'source\rtl\ripgrep.fpk') +
-      PackageUnits(PlatformDir + 'source\rtl\script.fpk') + NetUnits do
+      PackageUnits(PlatformDir + 'source\rtl\script.fpk') + PackageUnits(PlatformDir + 'source\server\server.fpk') +
+      NetUnits do
       for var ScDir in ScDirs do
         if FileExists(ScDir + '\' + ScUnit + '.pas') then
         begin

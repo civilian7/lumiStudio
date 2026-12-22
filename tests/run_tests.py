@@ -200,8 +200,8 @@ for native_dir, native_exe, native_name in [('rtl/hash', 'HashCheck.exe', 'hash'
           '%s: %d checks' % (native_name, len(native_ok)), '\n'.join(native_bad) or str(run.returncode))
 # 2e'''-c. the RTL checks with their own runners (System.Math accuracy and properties at -O1 and -O3,
 #       System.Xml against SC's cases, the string/number/char helpers against Delphi's output, the RTL
-#       semantic checks taken from MoonCompiler's RTL-test), the user's manual (lumi manual), lumi lint and the LumiTests
-#       projects of the JSON and REST datasets
+#       semantic checks taken from MoonCompiler's RTL-test), the user's manual (lumi manual), lumi lint, lumiserver.exe and the LumiTests
+#       projects of the JSON and REST datasets and the service contract
 for script, name, marker in [('rtl/math/run_math.py', 'math', 'MATH SUITE OK'), ('rtl/xml/run_xml.py', 'xml', 'XML OK'),
                              ('rtl/helpers/run_helpers.py', 'helpers', 'HELPER COMPARE OK'),
                              ('rtl/netencoding/run_netencoding.py', 'netencoding', 'NETENCODING COMPARE OK'),
@@ -209,12 +209,13 @@ for script, name, marker in [('rtl/math/run_math.py', 'math', 'MATH SUITE OK'), 
                              ('githooks/run_report_check.py', 'commit check', 'REPORT CHECK OK'),
                              ('run_manual.py', 'manual', 'MANUAL OK'), ('run_lint.py', 'lint', 'LINT OK'),
                              ('run_format.py', 'format', 'FORMAT OK'),
-                             ('run_testlimit.py', 'test limit', 'TEST LIMIT OK')]:
+                             ('run_testlimit.py', 'test limit', 'TEST LIMIT OK'),
+                             ('server/run_server.py', 'server', 'SERVER OK')]:
     run = subprocess.run([sys.executable, '-I', str(ROOT / 'tests' / script)], capture_output=True, timeout=900,
                          creationflags=FLAGS)
     script_out = run.stdout.decode('utf-8', 'replace')
     check(run.returncode == 0 and marker in script_out, name + ': ' + marker, script_out[-600:])
-for project in ['db/jsondataset', 'db/restdataset', 'rtl/global', 'rtl/maskutils', 'rtl/markdown', 'rtl/utilities', 'script/quickjsbridge', 'script/quickjsengine', 'script/websocket', 'script/formscript',
+for project in ['db/jsondataset', 'db/restdataset', 'server/contract', 'rtl/global', 'rtl/maskutils', 'rtl/markdown', 'rtl/utilities', 'script/quickjsbridge', 'script/quickjsengine', 'script/websocket', 'script/formscript',
                 'vcl/cssbridge', 'vcl/hint', 'vcl/toast', 'vcl/fontcombo', 'vcl/controls']:
     run = subprocess.run([str(ROOT / 'bin' / 'lumi.exe'), 'tests', str(ROOT / 'tests' / project)], capture_output=True,
                          timeout=600, creationflags=FLAGS)
