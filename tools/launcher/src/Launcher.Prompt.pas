@@ -40,8 +40,11 @@ type
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
   end;
 
-{ tells what became of the last update, and with ACheck looks for a new version now and then: then the chips appear }
+{ tells what became of the last update, and with ACheck looks for a new version now and every hour: then the chips
+  appear }
 procedure WatchForUpdate(ACheck: Boolean = True);
+{ the user has changed the setting }
+procedure CheckRegularly(AOn: Boolean);
 { the user asks: the answer is always shown }
 procedure AskForUpdate;
 
@@ -88,6 +91,7 @@ const
   NotesHeight = 190;
   BlinkTime = 1600;
   BlinkStep = 80;
+  CheckInterval = 60 * 60 * 1000;
 
   ResultUpdate = 101;
   ResultSkip = 102;
@@ -100,6 +104,7 @@ var
   GRelease: TRelease;
   GSkipped: Boolean;
   GChecking: Boolean;
+  GCheckTimer: TTimer;
 
 type
   { the upper part of the card. It has the focus at first, so that Enter does nothing }
@@ -763,6 +768,32 @@ begin
     end);
 end;
 
+type
+  TRegularCheck = class
+    class procedure Look(Sender: TObject);
+  end;
+
+class procedure TRegularCheck.Look(Sender: TObject);
+begin
+  { one that is ready is told already }
+  if ReadyVersion = '' then
+    Check(True);
+end;
+
+procedure CheckRegularly(AOn: Boolean);
+begin
+  if GCheckTimer = nil then
+  begin
+    GCheckTimer := TTimer.Create(nil);
+    GCheckTimer.Enabled := False;
+    GCheckTimer.Interval := CheckInterval;
+    GCheckTimer.OnTimer := TRegularCheck.Look;
+  end;
+  if AOn and not GCheckTimer.Enabled then
+    Check(True);
+  GCheckTimer.Enabled := AOn;
+end;
+
 procedure WatchForUpdate(ACheck: Boolean);
 begin
   case TakeUpdateResult(var Before, var After) of
@@ -772,8 +803,7 @@ begin
     urNotApplied: MessageDlg(After + ' 업데이트를 적용하지 못했습니다.', mtError, [mbOK], 0);
     urNone: ;
   end;
-  if ACheck then
-    Check(True);
+  CheckRegularly(ACheck);
 end;
 
 procedure AskForUpdate;
@@ -790,6 +820,7 @@ initialization
   GChips := TList<TUpdateChip>.Create;
 
 finalization
+  FreeAndNil(GCheckTimer);
   FreeAndNil(GChips);
 
 end.

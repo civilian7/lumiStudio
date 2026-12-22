@@ -25,8 +25,9 @@ type
     PublicKey: string;
     { updates without asking, for an application that knows nothing of its launcher }
     Silent: Boolean;
-    { hours between two looks at the releases }
-    CheckHours: Integer;
+    { at least so many minutes between two looks at the releases. A program may be started for every file that is opened,
+      and GitHub answers 60 times an hour }
+    CheckMinutes: Integer;
     class operator Initialize(out ASettings: TLauncherSettings);
   end;
 
@@ -36,7 +37,7 @@ procedure RunLauncher(const ASettings: TLauncherSettings);
 const
   { looks whether there is a newer release; the exit code is one of Check... }
   SwitchCheck = '--launcher-check';
-  { the same, but not before CheckHours have passed: until then what is known already }
+  { the same, but not before CheckMinutes have passed: until then what is known already }
   SwitchCheckDue = '--launcher-check=due';
   { downloads the newer release into update\ready; CheckFound when it is there }
   SwitchGet = '--launcher-get';
@@ -116,7 +117,7 @@ type
 class operator TLauncherSettings.Initialize(out ASettings: TLauncherSettings);
 begin
   ASettings.TagPrefix := 'v';
-  ASettings.CheckHours := 24;
+  ASettings.CheckMinutes := 5;
 end;
 
 { the command line after the program's name, as it was typed: quotes are kept }
@@ -422,7 +423,7 @@ begin
   Result := Locked(5000,
     function: Boolean
     begin
-      Result := if AAlways or FInstallation.CheckDue(FSettings.CheckHours) then Look.Found
+      Result := if AAlways or FInstallation.CheckDue(FSettings.CheckMinutes) then Look.Found
         else FInstallation.IsNewer(FInstallation.ReadNewest);
     end);
 end;
@@ -448,7 +449,7 @@ begin
     function: Boolean
     begin
       Result := False;
-      if not FInstallation.CheckDue(FSettings.CheckHours) then
+      if not FInstallation.CheckDue(FSettings.CheckMinutes) then
         Exit;
       var Release := Look;
       if Release.Found then

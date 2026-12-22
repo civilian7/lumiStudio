@@ -177,8 +177,12 @@ def looks_for_the_program(s):
     assert s.run('--launcher-check=due') == 0 and len(s.asked) == 1
     s.release('1.1.0', body='## New\n- 한글', published_at='2026-12-22T01:02:03Z', html_url='https://x/y')
     assert s.run('--launcher-check=due') == 0 and len(s.asked) == 1  # too soon
-    assert s.run('--launcher-check') == 10 and len(s.asked) == 2
+    state = s.root / 'update/state.json'
+    known = json.loads(state.read_text('utf-8-sig'))
+    state.write_text(json.dumps(known | {'checked': str(int(known['checked']) - 301)}), 'utf-8')
+    assert s.run('--launcher-check=due') == 10 and len(s.asked) == 2  # five minutes later
     assert s.run('--launcher-check=due') == 10 and len(s.asked) == 2  # known already
+    assert s.run('--launcher-check') == 10 and len(s.asked) == 3
     newest = json.loads((s.root / 'update/newest.json').read_text('utf-8-sig'))
     assert newest['version'] == '1.1.0' and newest['notes'] == '## New\n- 한글' and newest['page'] == 'https://x/y', newest
     assert newest['name'] == 'app-1.1.0.zip' and newest['size'] > 1e6, newest

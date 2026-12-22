@@ -89,7 +89,7 @@ type
     function OnTrial: Boolean;
     procedure TrialPassed;
     function SkippedVersion: string;
-    function CheckDue(AHours: Integer): Boolean;
+    function CheckDue(AMinutes: Integer): Boolean;
     procedure CheckDone;
     { for Launcher.Client }
     procedure NameLauncher;
@@ -566,12 +566,12 @@ begin
   Result := ReadState('skip');
 end;
 
-function TInstallation.CheckDue(AHours: Integer): Boolean;
+function TInstallation.CheckDue(AMinutes: Integer): Boolean;
 begin
   var Last := StrToInt64Def(ReadState('checked'), 0);
   var Now := DateTimeToUnix(System.SysUtils.Now, False);
   { a clock that was set back does not stop the checks }
-  Result := (Last > Now) or (Now - Last >= Int64(AHours) * 3600);
+  Result := (Last > Now) or (Now - Last >= Int64(AMinutes) * 60);
 end;
 
 procedure TInstallation.CheckDone;

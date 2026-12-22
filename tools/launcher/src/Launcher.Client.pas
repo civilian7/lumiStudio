@@ -45,8 +45,8 @@ function OwnVersion: string;
 function LauncherFile: string;
 { the version that waits to be put in place, '' none }
 function ReadyVersion: string;
-{ looks at the releases in a thread; the answer comes in the main thread. ADue: only when the launcher's CheckHours have
-  passed since the last look, otherwise what is known from it }
+{ looks at the releases in a thread; the answer comes in the main thread. ADue: only when the launcher's CheckMinutes
+  have passed since the last look, otherwise what is known from it }
 procedure CheckForUpdate(ADue: Boolean; const AAnswer: TUpdateAnswer);
 { '' takes it back }
 procedure SkipVersion(const AVersion: string);
