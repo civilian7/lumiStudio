@@ -13639,6 +13639,13 @@ begin
     LSelectionAvailable := GetSelectionAvailable;
     LIsWordSelected := IsWordSelected;
 
+    if LIsWordSelected and FSyncEdit.WordLimited then
+    begin
+      FSyncEdit.BlockTail := FLines[FSyncEdit.BlockEndPosition.Line].Length - FSyncEdit.BlockEndPosition.Char;
+      FSyncEdit.BlockSelected := True;
+    end;
+    FSyncEdit.WordLimited := False;
+
     { a block selected: its first name that comes again is edited, in the block only; none: nothing to edit }
     if LSelectionAvailable and not LIsWordSelected then
     begin

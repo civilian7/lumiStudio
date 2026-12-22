@@ -66,6 +66,9 @@ type
 { AText's outline (the caller frees it) }
 function ParseOutline(const AText: string): TOutline;
 
+{ the "case" at AAt is an expression ("X := case A of 1: B; else C;"): it has no end of its own }
+function IsCaseExpression(const ATokens: TArray<TToken>; AAt: Integer): Boolean;
+
 type
   TLocalKind = (lkParameter, lkVar, lkConst, lkInlineVar);
 
@@ -101,6 +104,19 @@ type
   end;
 
 implementation
+
+function IsCaseExpression(const ATokens: TArray<TToken>; AAt: Integer): Boolean;
+begin
+  Result := False;
+  if (AAt < 1) or not ATokens[AAt].IsWord('case') then
+    Exit;
+  var Before := ATokens[AAt - 1];
+  if Before.Kind = tkSymbol then
+    Exit((Before.Text <> ';') and (Before.Text <> ':'));
+  for var Word in ['and', 'or', 'xor', 'not', 'div', 'mod', 'shl', 'shr', 'in', 'to', 'downto', 'if', 'while', 'until', 'case'] do
+    if Before.IsWord(Word) then
+      Exit(True);
+end;
 
 { ---- TOutlineNode ---- }
 
@@ -467,7 +483,7 @@ begin
         var Depth := 0;
         while not AtEnd do
         begin
-          if IsAnyWord(['begin', 'case', 'try', 'asm']) then
+          if IsAnyWord(['begin', 'case', 'try', 'asm']) and not IsCaseExpression(Tokens, Position) then
             Inc(Depth)
           else if IsWord('end') then
           begin
@@ -503,6 +519,14 @@ begin
       end
       else if IsWord('label') then
         SkipToSemicolon
+      else if IsWord('end') and not Peek.IsWord('.') then
+      begin
+        { a body whose begin (asm) is in an included file }
+        Advance;
+        if IsWord(';') then
+          Advance;
+        Exit;
+      end
       else if IsAnyWord(['implementation', 'initialization', 'finalization']) or (IsWord('end') and Peek.IsWord('.')) then
         { a routine without a body where one was expected: no further }
         Exit
@@ -1006,7 +1030,9 @@ begin
   InImplementation := False;
   Outline := TOutline.Create;
   Result := Outline;
-  { unit X; program X; library X; package X; - a program's declarations have bodies }
+  { unit X; program X; library X; package X; - a program's declarations have bodies; directives may come first }
+  while not AtEnd and (Current.Kind = tkDirective) do
+    Advance;
   var HasBodies := True;
   if IsAnyWord(['unit', 'program', 'library', 'package']) then
   begin
@@ -1172,7 +1198,8 @@ begin
   begin
     var Token := Tokens[At];
     var Previous := if At > 0 then Tokens[At - 1] else Token;
-    if Token.IsWord('begin') or Token.IsWord('try') or Token.IsWord('asm') or Token.IsWord('case') or Token.IsWord('record') then
+    if Token.IsWord('begin') or Token.IsWord('try') or Token.IsWord('asm') or Token.IsWord('record') or
+      (Token.IsWord('case') and not IsCaseExpression(Tokens, At)) then
     begin
       Inc(Depth);
       InSection := False;

@@ -23,6 +23,7 @@ type
     FShortCut: TShortCut;
     FSyncItems: TList;
     FVisible: Boolean;
+    FWordLimited: Boolean;
     procedure DoChange(const ASender: TObject);
     procedure SetActivator(const AValue: TTextEditorGlyph);
     procedure SetVisible(const AValue: Boolean);
@@ -34,6 +35,8 @@ type
     procedure Abort;
     procedure Assign(ASource: TPersistent); override;
     procedure ClearSyncItems;
+    { the next edit of a selected word stays in this block (its routine), not the whole text }
+    procedure LimitWord(const ABlockBegin, ABlockEnd: TTextEditorTextPosition);
     procedure MoveBeginPositionChar(ACount: Integer);
     procedure MoveEndPositionChar(ACount: Integer);
     procedure SetOption(const AOption: TTextEditorSyncEditOption; const AEnabled: Boolean);
@@ -48,6 +51,8 @@ type
     property InEditor: Boolean read FInEditor write FInEditor default False;
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
     property SyncItems: TList read FSyncItems write FSyncItems;
+    { LimitWord's block waits for the word's edit }
+    property WordLimited: Boolean read FWordLimited write FWordLimited;
     property Visible: Boolean read FVisible write SetVisible default False;
   published
     property Activator: TTextEditorGlyph read FActivator write SetActivator;
@@ -150,6 +155,13 @@ begin
     Include(FOptions, AOption)
   else
     Exclude(FOptions, AOption);
+end;
+
+procedure TTextEditorSyncEdit.LimitWord(const ABlockBegin, ABlockEnd: TTextEditorTextPosition);
+begin
+  FBlockBeginPosition := ABlockBegin;
+  FBlockEndPosition := ABlockEnd;
+  FWordLimited := True;
 end;
 
 procedure TTextEditorSyncEdit.MoveBeginPositionChar(ACount: Integer);

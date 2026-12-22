@@ -4,7 +4,7 @@ program InsightTest;
   "ok   <name>" or "FAIL <name>: <detail>"; the exit code is the number of failures. }
 
 uses
-  SysUtils, Classes, System.IOUtils, Insight.Lexer, Insight.Outline;
+  SysUtils, Classes, System.IOUtils, System.Generics.Collections, Insight.Lexer, Insight.Outline, Insight.Scopes;
 
 var
   Failures: Integer = 0;
@@ -152,6 +152,105 @@ end;
 
 { --scan <folder>: every .pas under it parsed - the time, the files, the types; a file whose classes, records and
   interfaces counted plainly ("= class", "= record", "= interface" heads) differ from the outline's is named }
+{ each X of AText and the line its declaration is on: "use>declaration", 0 when no routine declares it }
+function ScopesOfX(const AText: string): string;
+begin
+  Result := '';
+  var Tokens := Tokenize(AText);
+  var Outline := ParseOutline(AText);
+  try
+    var Scopes := NameScopes(Tokens, Outline);
+    for var Index := 0 to High(Tokens) do
+      if Tokens[Index].IsWord('X') and not Tokens[Index - 1].IsWord('.') then
+      begin
+        var Found := ScopeAt(Scopes, Tokens, Index);
+        Result := Result + Format('%d>%d ', [Tokens[Index].Line, if Found >= 0 then Tokens[Scopes[Found].NameAt].Line else 0]);
+      end;
+    Result := Trim(Result);
+  finally
+    Outline.Free;
+  end;
+end;
+
+procedure CheckScopes;
+const
+  Head = 'unit S;'#10'interface'#10'var X: Integer;'#10'procedure P(X: Integer);'#10'implementation'#10;
+begin
+  { the body's lines are from 6 }
+  var Expect := procedure(const AName, ABody, AUses: string)
+    begin
+      var Found := ScopesOfX(Head + ABody + #10'end.');
+      Check('scopes: ' + AName, Found = '3>0 4>4 ' + AUses, Found);
+    end;
+  Expect('parameter, var section', 'procedure P(X: Integer);'#10'begin'#10'  X := 1;'#10'end;'#10'procedure Q;'#10'var'#10'  A, X: Integer;'#10 +
+    'begin'#10'  X := A;'#10'end;'#10'procedure R;'#10'begin'#10'  X := 2;'#10'end;', '6>6 8>6 12>12 14>12 18>0');
+  Expect('sibling blocks', 'procedure Q;'#10'begin'#10'  if A then'#10'  begin'#10'    var X := 1;'#10'    B(X);'#10'  end'#10'  else'#10 +
+    '  begin'#10'    var X := 2;'#10'    B(X);'#10'  end;'#10'  B(X);'#10'end;', '10>10 11>10 15>15 16>15 18>0');
+  Expect('for', 'procedure Q;'#10'begin'#10'  for var X := 0 to 3 do'#10'    if A then B(X) else C(X);'#10'  B(X);'#10 +
+    '  if A then'#10'    for var X in L do B(X)'#10'  else'#10'    B(X);'#10'end;', '8>8 9>8 9>8 10>0 12>12 12>12 14>0');
+  Expect('nested routine', 'procedure Q;'#10'var X: Integer;'#10'  procedure N(X: string);'#10'  begin'#10'    B(X);'#10'  end;'#10 +
+    '  function M: Integer;'#10'  begin'#10'    Result := X;'#10'  end;'#10'begin'#10'  B(X);'#10'end;', '7>7 8>8 10>8 14>7 17>7');
+  Expect('anonymous method', 'procedure Q;'#10'begin'#10'  var X := 1;'#10'  Run(procedure(X: Integer)'#10'    begin'#10'      B(X);'#10 +
+    '    end, X);'#10'  Run(function: Integer'#10'    var X: Integer;'#10'    begin'#10'      Result := X;'#10'    end);'#10'  B(X);'#10'end;',
+    '8>8 9>9 11>9 12>8 14>14 16>14 18>8');
+  Expect('procedural types', 'procedure Q;'#10'var'#10'  F: procedure(X: Integer; Y: string) of object;'#10'  G: reference to function(X: Integer): Integer;'#10 +
+    'begin'#10'  F(X);'#10'end;', '8>8 9>9 11>0');
+  Expect('exception, try', 'procedure Q;'#10'begin'#10'  try'#10'    var X := 1;'#10'    B(X);'#10'  except'#10'    on X: Exception do'#10'      B(X);'#10 +
+    '  end;'#10'  B(X);'#10'end;', '9>9 10>9 12>12 13>12 15>0');
+  Expect('case, repeat, with', 'procedure Q;'#10'begin'#10'  case A of'#10'    1: begin var X := 1; B(X); end;'#10'  else'#10'    B(X);'#10'  end;'#10 +
+    '  repeat'#10'    var X := 2;'#10'  until X > 1;'#10'  B(X);'#10'  var X, Y: Integer;'#10'  B(X);'#10'end;',
+    '9>9 9>9 11>0 14>14 15>14 16>0 17>17 18>17');
+  Expect('record, const, type', 'procedure Q;'#10'type'#10'  X = record A: Integer; end;'#10'const'#10'  C: array[0..1] of X = ((A: 1), (A: 2));'#10 +
+    'var'#10'  R: record case Integer of 0: (L: X); end;'#10'begin'#10'  B(X(R));'#10'end;', '8>8 10>8 12>8 14>8');
+  Expect('initialization', 'procedure Q; forward;'#10'procedure Q;'#10'begin'#10'end;'#10'initialization'#10'  var X := 1;'#10'  B(X);'#10 +
+    'finalization'#10'  B(X);', '11>11 12>11 14>0');
+
+  var Tokens := Tokenize(Head + 'procedure P(X: Integer);'#10'begin'#10'  B(X);'#10'end;'#10'end.');
+  var Outline := ParseOutline(Head + 'procedure P(X: Integer);'#10'begin'#10'  B(X);'#10'end;'#10'end.');
+  try
+    var Scopes := NameScopes(Tokens, Outline);
+    Check('scopes: a parameter in both headings', (Length(Scopes) = 2) and (Scopes[0].NameAt <> Scopes[1].NameAt) and
+      SameScope(Scopes[0], Scopes[1]) and (Scopes[0].TypeText = 'Integer'), Length(Scopes).ToString);
+  finally
+    Outline.Free;
+  end;
+end;
+
+{ every parameter and local RoutineLocals finds in a folder's sources has a scope }
+procedure ScanScopes(const AFolder: string);
+begin
+  var Locals := 0;
+  var Unscoped := 0;
+  for var FileName in TDirectory.GetFiles(AFolder, '*.pas', TSearchOption.soAllDirectories) do
+  begin
+    var TextLines := TFile.ReadAllText(FileName, TEncoding.UTF8).Replace(#13#10, #10).Split([#10]);
+    var Text := string.Join(#10, TextLines);
+    var Tokens := Tokenize(Text);
+    var Outline := ParseOutline(Text);
+    var Declared := TDictionary<Int64, Boolean>.Create;
+    try
+      for var Scope in NameScopes(Tokens, Outline) do
+        Declared.AddOrSetValue(Int64(Tokens[Scope.NameAt].Line) * 100000 + Tokens[Scope.NameAt].Column, True);
+      for var Index := 0 to Outline.Root.Count - 1 do
+        if Outline.Root[Index].Kind = okRoutine then
+          for var Local in RoutineLocals(TextLines, Outline.Root[Index].Line, Outline.Root[Index].EndLine) do
+          begin
+            Inc(Locals);
+            { a field of a record constant's value is not a local: "(Name: 'a'; Value: 1)" }
+            var Before := Copy(TextLines[Local.Line - 1], 1, Local.Column - 1).TrimRight;
+            if Declared.ContainsKey(Int64(Local.Line) * 100000 + Local.Column) or Before.EndsWith('(') or Before.Contains('(') then
+              Continue;
+            Inc(Unscoped);
+            WriteLn('  no scope: ', ExtractFileName(FileName), '(', Local.Line, ') ', Local.Name);
+          end;
+    finally
+      Declared.Free;
+      Outline.Free;
+    end;
+  end;
+  WriteLn(Format('scopes: %d parameters and locals, %d without a scope', [Locals, Unscoped]));
+end;
+
 procedure Scan(const AFolder: string);
 begin
   var Files := 0;
@@ -201,6 +300,11 @@ begin
 end;
 
 begin
+  if (ParamCount = 2) and (ParamStr(1) = '--scopes') then
+  begin
+    ScanScopes(ParamStr(2));
+    Exit;
+  end;
   { --types <file>: the outline's types with their lines }
   if (ParamCount = 2) and (ParamStr(1) = '--types') then
   begin
@@ -305,6 +409,20 @@ begin
     Broken.Free;
   end;
 
+  { a case expression has no end, a body's begin may be in an included file, directives may come before "unit" }
+  var Ends := ParseOutline('{$H+}'#10'unit E;'#10'interface'#10'function D: Integer; inline;'#10'implementation'#10 +
+    'function A: Integer;'#10'begin'#10'  Result := case B of 1: 2; else 3;'#10'end;'#10'function C: Integer;'#10'{$I c.inc}'#10'end;'#10 +
+    'function D: Integer;'#10'begin'#10'  case B of 1: Exit(case C of 1: 2; else 3); end;'#10'end;'#10'end.');
+  try
+    var Ranges := '';
+    for var Index := 0 to Ends.Root.Count - 1 do
+      if Ends.Root[Index].Kind = okRoutine then
+        Ranges := Ranges + Format('%s %d-%d ', [Ends.Root[Index].Name, Ends.Root[Index].Line, Ends.Root[Index].EndLine]);
+    Check('routines end where they end', Trim(Ranges) = 'D 4-4 A 6-9 C 10-12 D 13-16', Ranges);
+  finally
+    Ends.Free;
+  end;
+
   { the cache: the same text is parsed once }
   var Cache := TOutlineCache.Create;
   try
@@ -332,5 +450,6 @@ begin
   finally
     Big.Free;
   end;
+  CheckScopes;
   ExitCode := Failures;
 end.

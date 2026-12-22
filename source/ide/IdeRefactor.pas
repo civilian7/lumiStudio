@@ -31,6 +31,13 @@ type
       AOldName the name; AFormHandler: a method some form names as an event handler }
     function RenameSpots(AEditor: TCodeEditor; const APosition: TTextEditorTextPosition; out AOldName: string;
       out AFormHandler: Boolean): TArray<TRenameSpot>;
+    { the same for what a unit or a type declares only: nothing when the name is a routine's own }
+    function DeclaredSpots(AEditor: TCodeEditor; const APosition: TTextEditorTextPosition; out AOldName: string;
+      out AFormHandler: Boolean): TArray<TRenameSpot>;
+    { the places of the parameter or local at APosition (a parameter's in both headings of its routine too) }
+    function LocalSpots(AEditor: TCodeEditor; const APosition: TTextEditorTextPosition; out AOldName: string): TArray<TRenameSpot>;
+    { ANewName where the local at APosition holds: '' when free, else what has it }
+    function LocalConflict(AEditor: TCodeEditor; const APosition: TTextEditorTextPosition; const ANewName: string): string;
     { what ANewName already is where the name at APosition would take it ('' free): a member of its class, an ancestor
       or a descendant, a name of the units it is in, a local or a member that would hide it at one of ASpots }
     function RenameConflict(AEditor: TCodeEditor; const APosition: TTextEditorTextPosition; const ASpots: TArray<TRenameSpot>;
@@ -124,7 +131,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.IOUtils, System.Math, System.UITypes, System.RegularExpressions, Vcl.ListBox, Vcl.Edit, Vcl.Labels, Insight.Lexer, Insight.Outline, Insight.Interfaces, System.Lang,
+  System.IOUtils, System.Math, System.UITypes, System.RegularExpressions, Vcl.ListBox, Vcl.Edit, Vcl.Labels, Insight.Lexer, Insight.Scopes, Insight.Outline, Insight.Interfaces, System.Lang,
   Vcl.InputDialog, Vcl.Base.Dialogs, IdeCodeInsight, IdeShell, IdeStrings, IdeMenus;
 {$ENDREGION}
 
@@ -659,7 +666,167 @@ begin
   end;
 end;
 
+type
+  { a file's tokens and its routines' names }
+  TScopedText = record
+    Tokens: TArray<TToken>;
+    Scopes: TArray<TNameScope>;
+    { the scope of the name at a place, -1; Taken: one that holds there named AName }
+    function At(ALine, AColumn: Integer): Integer;
+    function Taken(AIndex: Integer; const AName: string): Integer;
+  end;
+
+function ScopedText(const AContext: TCodeContext): TScopedText;
+begin
+  Result.Tokens := Tokenize(string.Join(#10, AContext.Lines));
+  Result.Scopes := NameScopes(Result.Tokens, AContext.Known[0]);
+end;
+
+function TScopedText.At(ALine, AColumn: Integer): Integer;
+begin
+  Result := ScopeAt(Scopes, Tokens, TokenIndexAt(Tokens, ALine, AColumn));
+end;
+
+function TScopedText.Taken(AIndex: Integer; const AName: string): Integer;
+begin
+  Result := -1;
+  for var Index := 0 to High(Scopes) do
+    if (Scopes[Index].First <= AIndex) and (AIndex <= Scopes[Index].Last) and SameText(Scopes[Index].Name, AName) then
+      Result := Index;
+end;
+
+{ the file AEditor shows (its tab's) }
+function FileOfEditor(AShell: TIdeShell; AEditor: TCodeEditor): string;
+begin
+  Result := '';
+  for var Index := 0 to AShell.Tabs.PageCount - 1 do
+    if (AShell.Tabs.Pages[Index].ControlCount > 0) and (AShell.Tabs.Pages[Index].Controls[0] = AEditor) then
+      Exit(AShell.Tabs.Pages[Index].Hint);
+end;
+
+{ a "with" around token AIndex has a member named AName: the bare name is that one }
+function IsWithMember(AShell: TIdeShell; const AContext: TCodeContext; const AWiths: TArray<TWithScope>; AIndex: Integer;
+  const AName: string): Boolean;
+begin
+  Result := False;
+  for var Scope in AWiths do
+    if (Scope.First <= AIndex) and (AIndex <= Scope.Last) and Assigned(AShell.MemberOfIn(AContext, Scope.TypeName, AName)) then
+      Exit(True);
+end;
+
+{ the dotted name before the dot before token AIndex: "System.Math" of System.Math.Max }
+function QualifierBefore(const ATokens: TArray<TToken>; AIndex: Integer): string;
+begin
+  Result := '';
+  var At := AIndex - 2;
+  while (At >= 0) and ATokens[At + 1].IsWord('.') and (ATokens[At].Kind = tkIdentifier) do
+  begin
+    Result := ATokens[At].Text + (if Result = '' then '' else '.' + Result);
+    Dec(At, 2);
+  end;
+end;
+
+{ the bare name at AToken is a member's: declared in the type around it, or of the class whose method it is in }
+function IsMemberThere(AShell: TIdeShell; const AContext: TCodeContext; const AToken: TToken; const AName: string): Boolean;
+begin
+  Result := False;
+  for var TypeNode in AContext.Known[0].Types do
+    if (TypeNode.Line <= AToken.Line) and (AToken.Line <= TypeNode.EndLine) then
+      for var Index := 0 to TypeNode.Count - 1 do
+        if (TypeNode.Kind in [okClass, okRecord, okInterface]) and (TypeNode[Index].Line = AToken.Line) and
+          (TypeNode[Index].Column = AToken.Column) then
+          Exit(True);
+  for var Index := 0 to AContext.Known[0].Root.Count - 1 do
+  begin
+    var Body := AContext.Known[0].Root[Index];
+    if (Body.Kind = okRoutine) and (Pos('.', Body.Name) > 0) and (Body.Line <= AToken.Line) and (AToken.Line <= Body.EndLine) and
+      Assigned(AShell.MemberOfIn(AContext, Copy(Body.Name, 1, LastDelimiter('.', Body.Name) - 1), AName)) then
+      Exit(True);
+  end;
+end;
+
+function TIdeRefactor.LocalSpots(AEditor: TCodeEditor; const APosition: TTextEditorTextPosition; out AOldName: string): TArray<TRenameSpot>;
+begin
+  Result := nil;
+  AOldName := '';
+  var FileName := FileOfEditor(Shell, AEditor);
+  if FileName = '' then
+    Exit;
+  var Context := Shell.ContextOfFile(FileName);
+  var Text := ScopedText(Context);
+  var Declared := Text.At(APosition.Line + 1, APosition.Char);
+  if Declared < 0 then
+    Exit;
+  AOldName := Text.Tokens[Text.Scopes[Declared].NameAt].Text;
+  var Withs := WithScopes(Shell, Context, Text.Tokens);
+  for var Index := 0 to High(Text.Tokens) do
+  begin
+    var Token := Text.Tokens[Index];
+    if (Token.Kind <> tkIdentifier) or not SameText(Token.Text, AOldName) then
+      Continue;
+    var Scope := ScopeAt(Text.Scopes, Text.Tokens, Index);
+    if (Scope < 0) or not SameScope(Text.Scopes[Scope], Text.Scopes[Declared]) or
+      ((Text.Scopes[Scope].NameAt <> Index) and IsWithMember(Shell, Context, Withs, Index, AOldName)) then
+      Continue;
+    var Spot: TRenameSpot;
+    Spot.FileName := FileName;
+    Spot.Line := Token.Line;
+    Spot.Column := Token.Column;
+    Spot.Text := Trim(Context.Lines[Token.Line - 1]);
+    Result := Result + [Spot];
+  end;
+end;
+
+function TIdeRefactor.LocalConflict(AEditor: TCodeEditor; const APosition: TTextEditorTextPosition; const ANewName: string): string;
+begin
+  Result := '';
+  var FileName := FileOfEditor(Shell, AEditor);
+  var Text := ScopedText(Shell.ContextOfFile(FileName));
+  var Declared := Text.At(APosition.Line + 1, APosition.Char);
+  if Declared < 0 then
+    Exit;
+  var Told := function(AToken: Integer): string
+    begin
+      Result := Format('%s(%d) %s', [ExtractFileName(FileName), Text.Tokens[AToken].Line, Text.Tokens[AToken].Text]);
+    end;
+  for var Index := 0 to High(Text.Scopes) do
+  begin
+    var Own := Text.Scopes[Index];
+    if not SameScope(Own, Text.Scopes[Declared]) then
+      Continue;
+    { declared in the same block }
+    for var Other in Text.Scopes do
+      if SameText(Other.Name, ANewName) and (Other.Last = Own.Last) then
+        Exit(Told(Other.NameAt));
+    for var At := Own.First to Own.Last do
+    begin
+      { where the old name is used the new one is another's; where the new one is used it would become this }
+      if SameText(Text.Tokens[At].Text, Own.Name) and (ScopeAt(Text.Scopes, Text.Tokens, At) = Index) then
+      begin
+        var Hiding := Text.Taken(At, ANewName);
+        if (Hiding >= 0) and (Text.Scopes[Hiding].First > Own.First) then
+          Exit(Told(Text.Scopes[Hiding].NameAt));
+      end
+      else if Text.Tokens[At].IsWord(ANewName) and not Text.Tokens[At - 1].IsWord('.') then
+      begin
+        var Used := ScopeAt(Text.Scopes, Text.Tokens, At);
+        if (Used < 0) or (Text.Scopes[Used].First < Own.First) then
+          Exit(Told(At));
+      end;
+    end;
+  end;
+end;
+
 function TIdeRefactor.RenameSpots(AEditor: TCodeEditor; const APosition: TTextEditorTextPosition; out AOldName: string;
+  out AFormHandler: Boolean): TArray<TRenameSpot>;
+begin
+  AFormHandler := False;
+  Result := LocalSpots(AEditor, APosition, AOldName);
+  if Result = nil then
+    Result := DeclaredSpots(AEditor, APosition, AOldName, AFormHandler);
+end;
+
+function TIdeRefactor.DeclaredSpots(AEditor: TCodeEditor; const APosition: TTextEditorTextPosition; out AOldName: string;
   out AFormHandler: Boolean): TArray<TRenameSpot>;
 begin
   Result := nil;
@@ -742,6 +909,8 @@ begin
         end;
     end;
   end;
+  { a routine declared in an interface section or not: its unit's own then }
+  var IsPrivate := (Owner = nil) and (Node.Kind = okRoutine) and Node.InImplementation;
   var OwnedBy := function(const AContext: TCodeContext; const ATypeName: string): Boolean
     begin
       Result := False;
@@ -760,8 +929,22 @@ begin
     var Context := Shell.ContextOfFile(FileName);
     var Own := Context.Known[0];
     var Tokens := Tokenize(string.Join(#10, Context.Lines));
+    { a global name in another unit: one that uses its unit and has none of its own by that name }
+    var InSight := True;
+    if (Owner = nil) and not SameText(ExpandFileName(FileName), ExpandFileName(DeclFile)) then
+    begin
+      InSight := False;
+      { "SysUtils" is System.SysUtils }
+      for var Used in Own.UsedUnits do
+        if SameText(Used, DeclUnit) or LowerCase(DeclUnit).EndsWith('.' + LowerCase(Used)) then
+          InSight := not IsPrivate and (Own.FindType(AOldName) = nil);
+      for var RootIndex := 0 to Own.Root.Count - 1 do
+        if (Own.Root[RootIndex].Kind <> okUses) and SameText(Own.Root[RootIndex].Name, AOldName) then
+          InSight := False;
+    end;
     { looked for at the first bare use }
     var Scopes: TArray<TWithScope> := nil;
+    var Locals: TArray<TNameScope> := nil;
     var ScopesKnown := False;
     for var Index := 0 to High(Tokens) do
     begin
@@ -770,10 +953,21 @@ begin
         Continue;
       var AfterDot := (Index > 0) and Tokens[Index - 1].IsWord('.');
       var Before := if (Index > 1) and AfterDot then Tokens[Index - 2] else Default(TToken);
+      if not AfterDot and not ScopesKnown then
+      begin
+        Scopes := WithScopes(Shell, Context, Tokens);
+        Locals := NameScopes(Tokens, Own);
+        ScopesKnown := True;
+      end;
+      { a routine's own name hides it }
+      if not AfterDot and (ScopeAt(Locals, Tokens, Index) >= 0) then
+        Continue;
       var Take := False;
       if Owner = nil then
-        { a global name: bare, or after its unit's name }
-        Take := not AfterDot or ((Before.Kind = tkIdentifier) and SameText(Before.Text, DeclUnit))
+        { a global name: bare (and not a member there), or after its unit's name }
+        Take := if AfterDot then (InSight or not IsPrivate) and SameText(QualifierBefore(Tokens, Index), DeclUnit)
+          else InSight and not IsMemberThere(Shell, Context, Token, AOldName) and
+            not IsWithMember(Shell, Context, Scopes, Index, AOldName)
       else if SameText(ExpandFileName(FileName), ExpandFileName(DeclFile)) and (Token.Line >= Owner.Line) and
         (Token.Line <= Owner.EndLine) then
         { in the class's declaration }
@@ -795,9 +989,6 @@ begin
       else
       begin
         { bare, inside a "with" over one }
-        if not ScopesKnown then
-          Scopes := WithScopes(Shell, Context, Tokens);
-        ScopesKnown := True;
         for var Scope in Scopes do
           if (Scope.First <= Index) and (Index <= Scope.Last) and OwnedBy(Context, Scope.TypeName) then
             Take := True;
@@ -829,6 +1020,9 @@ begin
   { only its case changes }
   if SameText(AOldName, ANewName) then
     Exit;
+  var LocalName: string;
+  if LocalSpots(AEditor, APosition, LocalName) <> nil then
+    Exit(LocalConflict(AEditor, APosition, ANewName));
   var DeclFile: string;
   var DeclLine, DeclColumn: Integer;
   var Node: TOutlineNode;
@@ -853,6 +1047,7 @@ begin
   end;
 
   var Context: TCodeContext;
+  var ContextText: TScopedText;
   var ContextFile := '';
   for var Spot in ASpots do
   begin
@@ -860,6 +1055,7 @@ begin
     begin
       ContextFile := Spot.FileName;
       Context := Shell.ContextOfFile(Spot.FileName);
+      ContextText := ScopedText(Context);
       { a global one: the names of each unit that has it }
       if not IsMember then
       begin
@@ -876,14 +1072,17 @@ begin
     var LineText := Context.Lines[Spot.Line - 1];
     if Copy(LineText, 1, Spot.Column - 1).TrimRight.EndsWith('.') then
       Continue;
+    var Hidden := ContextText.Taken(TokenIndexAt(ContextText.Tokens, Spot.Line, Spot.Column), ANewName);
+    if Hidden >= 0 then
+    begin
+      var Local := ContextText.Tokens[ContextText.Scopes[Hidden].NameAt];
+      Exit(Format('%s(%d) %s', [ExtractFileName(Spot.FileName), Local.Line, Local.Text]));
+    end;
     for var Index := 0 to Context.Known[0].Root.Count - 1 do
     begin
       var Body := Context.Known[0].Root[Index];
       if (Body.Kind <> okRoutine) or (Body.Line >= Spot.Line) or (Body.EndLine < Spot.Line) then
         Continue;
-      for var Local in RoutineLocals(Context.Lines, Body.Line, Body.EndLine) do
-        if SameText(Local.Name, ANewName) then
-          Exit(Format('%s(%d) %s', [ExtractFileName(Spot.FileName), Local.Line, Local.Name]));
       if not IsMember and (Pos('.', Body.Name) > 0) then
       begin
         var Hiding := Shell.MemberOfIn(Context, Copy(Body.Name, 1, LastDelimiter('.', Body.Name) - 1), ANewName);
@@ -898,6 +1097,22 @@ function TIdeRefactor.SyncEdit(AEditor: TCodeEditor; APascal: Boolean): Boolean;
 begin
   var Ending := AEditor.SyncEdit.Visible;
   AEditor.SyncEdit.SetOption(seCaseSensitive, not APascal);
+  { a word selected in a routine: edited in that routine only }
+  if not Ending and APascal then
+  begin
+    var Outline := ParseOutline(AEditor.Text);
+    try
+      var Line := AEditor.SelectionStartPosition.Line + 1;
+      for var Index := 0 to Outline.Root.Count - 1 do
+      begin
+        var Body := Outline.Root[Index];
+        if (Body.Kind = okRoutine) and (Body.Line <= Line) and (Line <= Body.EndLine) then
+          AEditor.SyncEdit.LimitWord(GetPosition(1, Body.Line - 1), GetPosition(AEditor.Lines[Body.EndLine - 1].Length + 1, Body.EndLine - 1));
+      end;
+    finally
+      Outline.Free;
+    end;
+  end;
   AEditor.SyncEdit.Visible := not Ending;
   Result := Ending or AEditor.SyncEdit.Visible;
 end;
@@ -2029,7 +2244,7 @@ begin
     Exit;
   var OldName: string;
   var FormHandler: Boolean;
-  var Spots := RenameSpots(AEditor, AEditor.TextPosition, OldName, FormHandler);
+  var Spots := DeclaredSpots(AEditor, AEditor.TextPosition, OldName, FormHandler);
   if (OldName = '') or FormHandler or (Spots = nil) then
     Exit;
   var OldNames, OldDefaults, NewNames, NewDefaults: TArray<string>;
@@ -2117,7 +2332,7 @@ begin
     Exit;
   var OldName: string;
   var FormHandler: Boolean;
-  var Spots := RenameSpots(AEditor, AEditor.TextPosition, OldName, FormHandler);
+  var Spots := DeclaredSpots(AEditor, AEditor.TextPosition, OldName, FormHandler);
   var DeclFile: string;
   var DeclLine, DeclColumn: Integer;
   var Node: TOutlineNode;
@@ -2292,7 +2507,7 @@ begin
     Exit;
   var OldName: string;
   var FormHandler: Boolean;
-  var Spots := RenameSpots(AEditor, AEditor.TextPosition, OldName, FormHandler);
+  var Spots := DeclaredSpots(AEditor, AEditor.TextPosition, OldName, FormHandler);
   if (OldName = '') or FormHandler then
     Exit;
   var DeclFile, Unused: string;

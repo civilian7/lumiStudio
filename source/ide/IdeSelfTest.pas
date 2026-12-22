@@ -938,6 +938,60 @@ begin
       '  FWidth := FHeight + More * 2;'#13#10'  with Item do') and AEditor.Text.Contains('  Item.Left := 4;'),
       SyncNames + ' ' + AEditor.Text.Replace(#13#10, ' | '));
 
+    { a parameter (both headings), inline vars of the same name in two blocks, a global some routines hide }
+    var ScopeSource := 'unit Shapes;'#13#10'interface'#13#10'var'#13#10'  Total: Integer;'#13#10'type'#13#10'  TPile = class'#13#10 +
+      '    Total: Integer;'#13#10'    procedure Add(AStep: Integer);'#13#10'  end;'#13#10'implementation'#13#10 +
+      'procedure TPile.Add(AStep: Integer);'#13#10'begin'#13#10'  if AStep > 0 then'#13#10'  begin'#13#10'    var Part := AStep;'#13#10 +
+      '    Total := Part;'#13#10'  end;'#13#10'  var Part := 2;'#13#10'  Total := Part + AStep;'#13#10'end;'#13#10 +
+      'procedure Hide(Total: Integer);'#13#10'begin'#13#10'  WriteLn(Total);'#13#10'end;'#13#10'procedure Show;'#13#10'var'#13#10 +
+      '  Count: Integer;'#13#10'begin'#13#10'  Count := Total;'#13#10'  WriteLn(Count, Shapes.Total);'#13#10'end;'#13#10'end.';
+    AEditor.Text := ScopeSource;
+    var LinesOf := function(ALine, AColumn: Integer; const ANewName: string): string
+      begin
+        AEditor.TextPosition := GetPosition(AColumn, ALine - 1);
+        Result := '';
+        var Found := Shell.Refactoring.RenameSpots(AEditor, AEditor.TextPosition, OldName, FormHandler);
+        for var Spot in Found do
+          if SameText(ExtractFileName(Spot.FileName), 'Shapes.pas') then
+            Result := Result + IntToStr(Spot.Line) + ' ';
+        Result := Result + Shell.Refactoring.RenameConflict(AEditor, AEditor.TextPosition, Found, OldName, ANewName) + '|';
+      end;
+    var Scoped := LinesOf(11, 22, 'Part') + LinesOf(8, 20, 'Delta') + LinesOf(15, 10, 'Total') + LinesOf(19, 12, 'Free') +
+      LinesOf(4, 4, 'Count') + LinesOf(4, 4, 'Sum') + LinesOf(23, 12, 'Total2') + LinesOf(7, 6, 'Sum') + LinesOf(27, 4, 'Total');
+    Check('rename in its scope', Scoped = '8 11 13 15 19 Shapes.pas(18) Part|8 11 13 15 19 |15 16 Shapes.pas(16) Total|18 19 |' +
+      '4 29 30 Shapes.pas(27) Count|4 29 30 |21 23 |7 16 19 |27 29 30 Shapes.pas(29) Total|', Scoped);
+
+    { a word selected in a routine: edited there only }
+    AEditor.Text := ScopeSource;
+    AEditor.SelectionStartPosition := GetPosition(11, 22);
+    AEditor.SelectionEndPosition := GetPosition(16, 22);
+    Shell.Refactoring.SyncEdit(AEditor, True);
+    for var Letter in 'Sum' do
+      AEditor.Perform(WM_CHAR, Ord(Letter), 0);
+    AEditor.Perform(WM_KEYDOWN, vkEscape, 0);
+    Check('sync edit: a word in its routine', AEditor.Text.Trim = ScopeSource.Replace('Hide(Total', 'Hide(Sum').Replace('WriteLn(Total)', 'WriteLn(Sum)'),
+      AEditor.Text.Replace(#13#10, ' | '));
+
+    { Shift+Tab goes back, over the first name to the last }
+    AEditor.Text := Source;
+    AEditor.SelectionStartPosition := GetPosition(1, 26);
+    AEditor.SelectionEndPosition := GetPosition(Length('  Part.Left := 4;') + 1, 31);
+    Shell.Refactoring.SyncEdit(AEditor, True);
+    var Keys: TKeyboardState;
+    GetKeyboardState(Keys);
+    Keys[VK_SHIFT] := $80;
+    SetKeyboardState(Keys);
+    AEditor.Perform(WM_KEYDOWN, vkTab, 0);
+    Keys[VK_SHIFT] := 0;
+    SetKeyboardState(Keys);
+    AEditor.Perform(WM_CHAR, 9, 0);
+    var BackName := AEditor.SelectedText;
+    AEditor.Perform(WM_KEYDOWN, vkTab, 0);
+    AEditor.Perform(WM_CHAR, 9, 0);
+    BackName := BackName + ' ' + AEditor.SelectedText;
+    AEditor.Perform(WM_KEYDOWN, vkEscape, 0);
+    Check('sync edit: back with Shift+Tab', BackName = 'Left Part', BackName);
+
     Start('procedure Grow');
     var InInterface := Shell.AddUsesUnit(AEditor, 'Math', True);
     var InterfaceText := AEditor.Text;

@@ -207,7 +207,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.Math, System.IOUtils, System.RegularExpressions, Vcl.Color, Vcl.Themes, Insight.Format, Vcl.Base.Dialogs, Insight.XmlDoc, Insight.Docs, Vcl.FormFile, Insight.Lexer, Insight.Metrics, System.Lang, Vcl.Bar, IdeShell,
+  System.Math, System.IOUtils, System.RegularExpressions, Vcl.Color, Vcl.Themes, Insight.Format, Vcl.Base.Dialogs, Insight.XmlDoc, Insight.Docs, Vcl.FormFile, Insight.Lexer, Insight.Scopes, Insight.Metrics, System.Lang, Vcl.Bar, IdeShell,
   IdeStrings, IdeMenus, IdeInsightApi, LumiProjectFile, IdeToolPaths;
 {$ENDREGION}
 
@@ -1897,28 +1897,34 @@ begin
   var Own := Known[0];
   var CaretLine := Caret.Line + 1;
 
-  { a parameter or local of the routine around the caret: the one declared nearest above it }
-  if Qualifier = '' then
+  { a parameter or local of the routine around the caret: the innermost that holds there }
+  var Lines := AEditor.Text.Replace(#13#10, #10).Split([#10]);
+  var Tokens := Tokenize(string.Join(#10, Lines));
+  var Scopes := NameScopes(Tokens, Own);
+  var Scope := if Qualifier = '' then ScopeAt(Scopes, Tokens, TokenIndexAt(Tokens, CaretLine, WordStart)) else -1;
+  if Scope >= 0 then
   begin
+    var Declared := Tokens[Scopes[Scope].NameAt];
+    ALocal.Name := Declared.Text;
+    ALocal.Line := Declared.Line;
+    ALocal.Column := Declared.Column;
+    ALocal.Kind := if Scopes[Scope].IsParameter then lkParameter else lkInlineVar;
+    ALocal.TypeText := Scopes[Scope].TypeText;
     for var Index := 0 to Own.Root.Count - 1 do
     begin
       var Body := Own.Root[Index];
       if (Body.Kind <> okRoutine) or (Body.Line > CaretLine) or (Body.EndLine < CaretLine) then
         Continue;
 
-      var Lines := AEditor.Text.Replace(#13#10, #10).Split([#10]);
       for var Local in RoutineLocals(Lines, Body.Line, Body.EndLine) do
-        if SameText(Local.Name, Name) and (Local.Line <= CaretLine) and (Local.Line >= ALocal.Line) then
+        if (Local.Line = Declared.Line) and (Local.Column = Declared.Column) then
           ALocal := Local;
     end;
 
-    if ALocal.Name <> '' then
-    begin
-      ATargetFile := FileOf(Own);
-      ALine := ALocal.Line;
-      AColumn := ALocal.Column;
-      Exit(ATargetFile <> '');
-    end;
+    ATargetFile := FileOf(Own);
+    ALine := ALocal.Line;
+    AColumn := ALocal.Column;
+    Exit(ATargetFile <> '');
   end;
 
   var ScopeType := '';

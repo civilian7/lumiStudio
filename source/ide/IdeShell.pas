@@ -14575,7 +14575,7 @@ begin
   Result := '';
   var OldName: string;
   var FormHandler: Boolean;
-  var Spots := Refactoring.RenameSpots(AEditor, AEditor.TextPosition, OldName, FormHandler);
+  var Spots := Refactoring.DeclaredSpots(AEditor, AEditor.TextPosition, OldName, FormHandler);
   for var Spot in Spots do
   begin
     var Line := Spot.Text;
