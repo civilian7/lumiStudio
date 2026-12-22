@@ -68,6 +68,41 @@ const
   /// </remarks>
   CBarMenuSubCaptionH = 16;
   CBarMenuGutterWidth = 28;
+  CBarMenuMinWidth = 120;
+
+type
+  /// <summary>
+  ///   펼친 메뉴(팝업 메뉴·메뉴 줄과 그 하위 메뉴, 툴바 드롭다운 목록)의 간격 — 모두 96DPI 논리 px.
+  /// </summary>
+  /// <remarks>
+  ///   주의: 툴바 드롭다운(<c>TToolItem.SubItems</c>)은 메뉴 창이 아니라 <c>TListBox</c> 라 제 기본값
+  ///   (줄 24 · 여백 8 · 폭 150)이 따로 있다 — 여기서 기본과 <b>다르게</b> 정한 값만 그 목록에 적용된다.
+  /// </remarks>
+  TMenuMetrics = record
+    /// <summary>항목 한 줄의 높이.</summary>
+    ItemHeight: Integer;
+    /// <summary>항목 내용의 좌우 여백.</summary>
+    PaddingH: Integer;
+    /// <summary>메뉴의 최소 폭.</summary>
+    MinWidth: Integer;
+    /// <summary>기본 여백보다 넓힌 만큼 — 아이콘·글자·화살표가 이만큼 안으로 들어온다.</summary>
+    function ExtraPadding: Integer;
+  end;
+
+var
+  /// <summary>
+  ///   앱 전체 메뉴 간격. 바꾸면 다음에 여는 메뉴부터 적용된다.
+  /// </summary>
+  /// <example>
+  ///   <code>
+  ///   MenuMetrics.ItemHeight := 32;
+  ///   MenuMetrics.PaddingH := 12;
+  ///   MenuMetrics.MinWidth := 200;
+  ///   </code>
+  /// </example>
+  MenuMetrics: TMenuMetrics = (ItemHeight: CBarMenuItemHeight; PaddingH: CBarMenuItemPaddingH; MinWidth: CBarMenuMinWidth);
+
+const
 
   /// <summary>
   ///   UIA ExpandCollapse/Invoke 의 비동기 드롭다운·메뉴 오픈 트리거 메시지(ToolBar/MenuBar 공용).
@@ -3400,7 +3435,17 @@ begin
       LListBox.ScaleForPPI(LTarget.PixelsPerInch);
     end;
 
-    LListBox.Width := Max(Bounds.Width, 150);
+    { 앱이 바꾼 메뉴 간격(MenuMetrics)은 이 목록도 따른다 — 안 바꾼 값은 목록의 것 그대로다. }
+    var LMinWidth := 150;
+    if MenuMetrics.MinWidth <> CBarMenuMinWidth then
+      LMinWidth := MulDiv(MenuMetrics.MinWidth, LListBox.CurrentPPI, 96);
+    if MenuMetrics.ItemHeight <> CBarMenuItemHeight then
+      LListBox.ItemHeight := MulDiv(MenuMetrics.ItemHeight, LListBox.CurrentPPI, 96);
+    var LUsualPadding := LListBox.TextPadding;
+    if MenuMetrics.PaddingH <> CBarMenuItemPaddingH then
+      LListBox.TextPadding := MenuMetrics.PaddingH;
+
+    LListBox.Width := Max(Bounds.Width, LMinWidth);
     // 주의: 값을 고르는 드롭다운이면 지금 값에 체크 표시를 낸다 — 여는 클릭이 '확인' 을
     // 겸하게 되어, 무엇인지 보려고 열었다가 아무것도 못 보고 닫는 일이 없어진다.
     LListBox.ShowCheckMarks := FShowSubItemMarks;
@@ -3450,7 +3495,7 @@ begin
     if LTextW > 0 then
     begin
       { 아이콘·체크 표시·좌우 여백이 글자 앞뒤로 붙는다 }
-      var LExtra := MulDiv(28, LListBox.CurrentPPI, 96);
+      var LExtra := MulDiv(28 + (LListBox.TextPadding - LUsualPadding) * 2, LListBox.CurrentPPI, 96);
       if LListBox.ShowCheckMarks then
       begin
         Inc(LExtra, MulDiv(22, LListBox.CurrentPPI, 96));
@@ -8685,6 +8730,11 @@ begin
   SCDrawKbdShortcut(AD2D, LX, LY, AShortcut, ABaseColor);
 end;
 
+function TMenuMetrics.ExtraPadding: Integer;
+begin
+  Result := Max(0, PaddingH - CBarMenuItemPaddingH);
+end;
+
 class procedure TBarRenderer.DrawMenuItem(AD2D: TD2DCanvas; const ARect: TRect;
   AState: TBarItemStates; const ACaption, AShortcut: string;
   AHasSubmenu, AIsSeparator: Boolean; AShortcutWidth: Integer; APPI: Integer;
@@ -8701,6 +8751,10 @@ var
   LUnderlineX2: Integer;
   LUnderlineY: Integer;
 begin
+  { 좌우 여백을 넓힌 만큼 안쪽 — 강조 배경만 줄 전체(ARect)를 쓴다. }
+  var LRow := ARect;
+  LRow.Inflate(-AD2D.ScPx(MenuMetrics.ExtraPadding), 0);
+
   if AIsSeparator then
   begin
     { 점선 구분선 — 1px 점을 3px 간격으로(점 1 + 여백 2).
@@ -8709,8 +8763,8 @@ begin
     var LSepY := ARect.Top + ARect.Height div 2;
     { 주의: 거터·여백은 96DPI 논리값이다 — 팝업(Sc)이 같은 값으로 아이콘 자리와 창 폭을 잡으므로
       여기서도 캔버스 배율(ScPx, PPI+줌)로 올려야 글자가 아이콘 위로 올라오지 않는다. }
-    var LSepX := ARect.Left + AD2D.ScPx(CBarMenuGutterWidth + 4);
-    var LSepRight := ARect.Right - AD2D.ScPx(4);
+    var LSepX := LRow.Left + AD2D.ScPx(CBarMenuGutterWidth + 4);
+    var LSepRight := LRow.Right - AD2D.ScPx(4);
     while LSepX < LSepRight do
     begin
       AD2D.FillRect(Rect(LSepX, LSepY, LSepX + 1, LSepY + 1), Theme('border.strong'));
@@ -8741,7 +8795,7 @@ begin
 
   if bisChecked in AState then
   begin
-    var LCX := ARect.Left + AD2D.ScPx(CBarMenuGutterWidth) div 2;
+    var LCX := LRow.Left + AD2D.ScPx(CBarMenuGutterWidth) div 2;
     var LCY := ARect.Top + ARect.Height div 2;
 
     if bisRadio in AState then
@@ -8757,15 +8811,15 @@ begin
     end;
   end;
 
-  LTextRect := ARect;
-  LTextRect.Left := ARect.Left + AD2D.ScPx(CBarMenuGutterWidth + 8);
+  LTextRect := LRow;
+  LTextRect.Left := LRow.Left + AD2D.ScPx(CBarMenuGutterWidth + 8);
 
   { 두 줄 항목 — 캡션은 <b>윗줄 안에서만</b> 세로 가운데를 잡는다. 이 제한이 없으면
     캡션이 두 줄 전체의 가운데로 내려와 부제와 겹친다. 배경·체크마크는 ARect 전체를
     쓰므로 위에서 이미 그렸다(하이라이트가 반쪽이 되면 안 된다). }
   if ASubCaption <> '' then
   begin
-    LTextRect.Bottom := ARect.Top + MulDiv(CBarMenuItemHeight, APPI, 96);
+    LTextRect.Bottom := ARect.Top + AD2D.ScPx(MenuMetrics.ItemHeight);
   end;
 
   var LShortArea := AShortcutWidth;
@@ -8773,12 +8827,12 @@ begin
     LShortArea := AD2D.ScPx(80);
 
   if AShortcut <> '' then
-    LTextRect.Right := ARect.Right - LShortArea - AD2D.ScPx(24)
+    LTextRect.Right := LRow.Right - LShortArea - AD2D.ScPx(24)
   else
   if AHasSubmenu then
-    LTextRect.Right := ARect.Right - AD2D.ScPx(20)
+    LTextRect.Right := LRow.Right - AD2D.ScPx(20)
   else
-    LTextRect.Right := ARect.Right - AD2D.ScPx(12);
+    LTextRect.Right := LRow.Right - AD2D.ScPx(12);
 
   { 메뉴 표시용 캡션: & 제거, 괄호 보존, mnemonic 위치 추출 }
   LDisplay := StripAccelKeepMnemonic(ACaption, LMnemonicPos, LMnemonicLen);
@@ -8827,10 +8881,10 @@ begin
   { 아랫줄(부제) — 한 급 작게, 흐린 색으로. 제목만으로 같은 것이 여럿일 때 가려 준다. }
   if ASubCaption <> '' then
   begin
-    var LSubRect := ARect;
+    var LSubRect := LRow;
     LSubRect.Left := LTextRect.Left;
-    LSubRect.Right := ARect.Right - AD2D.ScPx(12);
-    LSubRect.Top := ARect.Top + MulDiv(CBarMenuItemHeight, APPI, 96);
+    LSubRect.Right := LRow.Right - AD2D.ScPx(12);
+    LSubRect.Top := ARect.Top + AD2D.ScPx(MenuMetrics.ItemHeight);
 
     var LSubSize := AD2D.FontSize;
     AD2D.SetFont(AD2D.FontFamily, LSubSize - 1, False, AD2D.FontItalic);
@@ -8852,8 +8906,8 @@ begin
   if AShortcut <> '' then
   begin
     { mkdocs 스타일 키 캡 — 캡이 얹히는 면(메뉴 배경)을 넘기면 대비는 그쪽이 잡는다. }
-    LTextRect.Left := ARect.Right - LShortArea - AD2D.ScPx(16);
-    LTextRect.Right := ARect.Right - AD2D.ScPx(12);
+    LTextRect.Left := LRow.Right - LShortArea - AD2D.ScPx(16);
+    LTextRect.Right := LRow.Right - AD2D.ScPx(12);
 
     DrawKbdShortcut(AD2D, LTextRect, AShortcut, Theme('bg'));
   end;
@@ -8863,7 +8917,7 @@ begin
     { 서브메뉴 ▶ — 캔버스 헬퍼로 그린다(손으로 찍으면 크기·DPI 가 제각각이 된다).
       DrawArrow 는 밑변 2×ASize / 높이 ASize 라, 세로로 긴 ▶ 는 ASize=4 로 밑변 8 이 된다. }
     var LSize := MulDiv(4, APPI, 96);
-    AD2D.DrawArrow(ARect.Right - MulDiv(10, APPI, 96), ARect.Top + ARect.Height div 2,
+    AD2D.DrawArrow(LRow.Right - MulDiv(10, APPI, 96), ARect.Top + ARect.Height div 2,
       adRight, LTextColor, LSize);
   end;
 end;

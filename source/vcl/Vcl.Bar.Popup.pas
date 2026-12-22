@@ -200,6 +200,7 @@ type
     /// </remarks>
     function  MenuRowHeight(AItem: TMenuItem): Integer;
     function  HasCaptionItems: Boolean;
+    procedure GetControlInsets(out ALeft, ARight: Integer);
     /// <summary>
     ///   컨트롤 자리 항목의 컨트롤을 이 창의 자식으로 붙인다. 붙는 순간 밀도 스코프가
     ///   적용되므로 <b>치수를 재기 전에</b> 불러야 한다.
@@ -719,27 +720,37 @@ begin
   else
     Result := Result + Sc(24); { 단축키 없어도 오른쪽 여백 확보 }
 
-  Result := Result + Sc(16);
+  Result := Result + Sc(16) + Sc(MenuMetrics.ExtraPadding) * 2;
 
   { 컨트롤 줄은 거터 안쪽에 앉고 오른쪽에 6px 을 남긴다(<c>Relayout</c> 의 배치식과
     같은 값이어야 한다) — 그 폭이 캡션으로 잡은 폭보다 넓으면 그쪽을 따른다. }
   if LMaxControl > 0 then
   begin
-    var LInset := Sc(CBarMenuGutterWidth);
-    if not HasCaptionItems then
-    begin
-      LInset := MulDiv(6, CurrentPPI, 96);
-    end;
+    var LInset, LRight: Integer;
+    GetControlInsets(LInset, LRight);
 
-    var LNeeded := LInset + LMaxControl + MulDiv(6, CurrentPPI, 96) + 2;
+    var LNeeded := LInset + LMaxControl + LRight + 2;
     if LNeeded > Result then
     begin
       Result := LNeeded;
     end;
   end;
 
-  if Result < Sc(120) then
-    Result := Sc(120);
+  if Result < Sc(MenuMetrics.MinWidth) then
+    Result := Sc(MenuMetrics.MinWidth);
+end;
+
+{ 컨트롤 줄의 좌우 자리 — 폭을 재는 곳(CalcMenuWidth)과 앉히는 곳(DoLayout)이 함께 쓴다. }
+procedure TPopupWindow.GetControlInsets(out ALeft, ARight: Integer);
+begin
+  ALeft := MulDiv(6, CurrentPPI, 96);
+  ARight := ALeft;
+
+  if HasCaptionItems then
+  begin
+    ALeft := Sc(CBarMenuGutterWidth) + Sc(MenuMetrics.ExtraPadding);
+    ARight := ARight + Sc(MenuMetrics.ExtraPadding);
+  end;
 end;
 
 { 이 팝업에 <b>글자를 내는 항목</b>이 하나라도 있는가 — 거터(아이콘·체크 자리)를 비워 둘지
@@ -910,14 +921,11 @@ begin
         그런데 <b>컨트롤만 든 팝업</b>에는 나란히 설 항목이 없다 — 그때 거터는 뜻 없는
         빈 띠가 되어 창 왼쪽이 통째로 빈다.
         맞출 상대가 없으면 맞추지 않는다. }
-      var LInset := Sc(CBarMenuGutterWidth);
-      if not HasCaptionItems then
-      begin
-        LInset := MulDiv(6, CurrentPPI, 96);
-      end;
+      var LInset, LRight: Integer;
+      GetControlInsets(LInset, LRight);
 
       LCtrl.SetBounds(LItem.Bounds.Left + LInset, LItem.Bounds.Top + LMargin,
-        Max(1, LItem.Bounds.Width - LInset - MulDiv(6, CurrentPPI, 96)),
+        Max(1, LItem.Bounds.Width - LInset - LRight),
         Max(1, LH - LMargin * 2));
       LCtrl.Visible := True;
     end;
@@ -940,7 +948,7 @@ begin
     Exit;
   end;
 
-  Result := Sc(CBarMenuItemHeight);
+  Result := Sc(MenuMetrics.ItemHeight);
   if AItem.SubCaption <> '' then
   begin
     Inc(Result, Sc(CBarMenuSubCaptionH));
@@ -962,7 +970,7 @@ begin
     Exit;
   end;
 
-  Result := Sc(CBarMenuItemHeight);
+  Result := Sc(MenuMetrics.ItemHeight);
 end;
 
 function TPopupWindow.ScopeDensity: TDensity;
@@ -1836,7 +1844,7 @@ begin
           ((LItem.IconName <> '') or (LItem.Color <> clNone)) then
         begin
           var LIconSize := Sc(14);
-          var LIconX := LItem.Bounds.Left + (Sc(CBarMenuGutterWidth) - LIconSize) div 2;
+          var LIconX := LItem.Bounds.Left + Sc(MenuMetrics.ExtraPadding) + (Sc(CBarMenuGutterWidth) - LIconSize) div 2;
           var LIconY := LItem.Bounds.Top + (LItem.Bounds.Height - LIconSize) div 2;
           var LIconColor: TColor;
           var LIconAlpha: Single := 1.0;
@@ -2432,7 +2440,7 @@ begin
     { 주의: <b>휠 델타를 <u>누적</u>해서 칸을 센다.</b> 작은 델타마다 한 칸씩
       움직이면 정밀 터치패드에서 <b>너무 빨리 굴러간다</b> — 손가락을 조금 움직였을
       뿐인데 메뉴가 훌쩍 지나간다. 다른 컨트롤과 같은 셈법을 쓴다. }
-    DoScroll(-SCWheelNotches(FWheelRem, AWheelDelta) * Sc(CBarMenuItemHeight));
+    DoScroll(-SCWheelNotches(FWheelRem, AWheelDelta) * Sc(MenuMetrics.ItemHeight));
   end;
 end;
 
@@ -2554,7 +2562,7 @@ begin
   if AMsg.TimerID = 2 then
   begin
     { 위로 스크롤 }
-    DoScroll(-Sc(CBarMenuItemHeight));
+    DoScroll(-Sc(MenuMetrics.ItemHeight));
     if FScrollOffset = 0 then
     begin
       KillTimer(MessageHandle, FScrollTimer);
@@ -2565,7 +2573,7 @@ begin
   if AMsg.TimerID = 3 then
   begin
     { 아래로 스크롤 }
-    DoScroll(Sc(CBarMenuItemHeight));
+    DoScroll(Sc(MenuMetrics.ItemHeight));
     if FScrollOffset >= FTotalHeight - Height then
     begin
       KillTimer(MessageHandle, FScrollTimer);

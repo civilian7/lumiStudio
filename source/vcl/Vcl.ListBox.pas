@@ -366,6 +366,7 @@ type
     FSelectionColor: TColor;  // 선택 배경(clNone=Theme('accent') 알파 0.5)
     FImagesLink: TImageListLink;
     FItemHeight: Integer;
+    FTextPadding: Integer;   // 96DPI 논리 px
     { 항목 윗변의 누적 높이(콘텐츠 좌표). [I] = 항목 I 의 윗변, [Count] = 전체 높이.
       주의: 보통 모드 전용 — 가상 모드는 OnGetItem 이 높이를 말없이 바꿀 수 있어 쓰지 않는다. }
     FItemTops: TArray<Integer>;
@@ -408,6 +409,7 @@ type
     FOnSelect: TListBoxItemEvent;
     procedure SetIconSize(AValue: Integer);
     procedure SetItemHeight(AValue: Integer);
+    procedure SetTextPadding(AValue: Integer);
     procedure SetHeaderCaption(const AValue: string);
     procedure SetFooterCaption(const AValue: string);
     procedure SetShowDeleteButton(AValue: Boolean);
@@ -593,6 +595,10 @@ type
     procedure DrawOverlay; virtual;
     procedure Resize; override;
   public
+    /// <summary>한 줄의 기본 높이(96DPI 논리 px).</summary>
+    const DefaultItemHeight = CItemHeightLogical;
+    /// <summary>항목 내용의 좌우 여백(96DPI 논리 px, 기본 8).</summary>
+    property TextPadding: Integer read FTextPadding write SetTextPadding default CTextPadLogical;
     /// <summary>고를 수 있는 값 — 구분선을 뺀 모든 항목의 캡션.</summary>
     /// <remarks>
     ///   주의: <c>UIAElements</c> 와 달리 <b>화면 밖 항목도 낸다</b>. 그쪽은 성능 때문에
@@ -1346,6 +1352,16 @@ begin
   end;
 end;
 
+procedure TCustomListBox.SetTextPadding(AValue: Integer);
+begin
+  AValue := Max(0, AValue);
+  if FTextPadding <> AValue then
+  begin
+    FTextPadding := AValue;
+    Invalidate;
+  end;
+end;
+
 procedure TCustomListBox.SetItemHeight(AValue: Integer);
 begin
   if FItemHeight <> AValue then
@@ -1413,6 +1429,7 @@ begin
   FSelectionColor := clNone;
   FIconSize := MulDiv(CIconSizeLogical, CurrentPPI, 96);
   FItemHeight := MulDiv(CItemHeightLogical, CurrentPPI, 96);
+  FTextPadding := CTextPadLogical;
   FSeparatorMode := lsmNone;
   FSeparatorEvery := 5;
   FSeparatorColor := clNone;
@@ -2222,7 +2239,7 @@ begin
     셈하면 설명이 붙어 높이가 다른 행이나 머리글이 켜진 목록에서 버튼만 딴 자리에 놓인다. }
   var LTop := ItemClientRect(AIndex).Top;
   var LSize := MulDiv(14, CurrentPPI, 96);
-  var LPad := MulDiv(CTextPadLogical, CurrentPPI, 96);
+  var LPad := MulDiv(FTextPadding, CurrentPPI, 96);
 
   { 스크롤바가 보이면 그 안쪽에 둔다 — 겹치면 버튼을 누를 수 없다. }
   var LRight := ScrollViewportRect.Right - LPad;
@@ -2413,7 +2430,7 @@ begin
     그때 남아 있던 폰트로 재면 히트 영역이 화면의 버튼과 어긋난다. }
   D2D.SetFont(Font.Name, Font.Size);
 
-  var LPad := MulDiv(CTextPadLogical, CurrentPPI, 96);
+  var LPad := MulDiv(FTextPadding, CurrentPPI, 96);
   var LVPad := MulDiv(3, CurrentPPI, 96);
   var LGap := MulDiv(4, CurrentPPI, 96);
   var LBtnPad := MulDiv(8, CurrentPPI, 96);
@@ -2598,7 +2615,7 @@ begin
   var LTop := ItemClientRect(AIndex).Top;
 
   { 주의: 삭제(x) 단추와 같은 오른쪽 끝을 쓴다(DeleteButtonRect) — 둘 다 켜졌으면 x 가 바깥이다. }
-  var LRight := ScrollViewportRect.Right - MulDiv(CTextPadLogical, CurrentPPI, 96);
+  var LRight := ScrollViewportRect.Right - MulDiv(FTextPadding, CurrentPPI, 96);
   if FShowDeleteButton and CanModifyItems then
   begin
     LRight := LRight - MulDiv(14 + CIconGapLogical, CurrentPPI, 96);
@@ -2612,7 +2629,7 @@ function TCustomListBox.GetTextLeft: Integer;
 begin
   { 주의: 체크 상자 폭을 여기 한 곳에서 더한다 — 아이콘·텍스트·설명이 모두 이 값을 쓰므로
     한 줄만 고치면 셋이 함께 밀린다. }
-  Result := MulDiv(CTextPadLogical, CurrentPPI, 96) + CheckBoxWidth;
+  Result := MulDiv(FTextPadding, CurrentPPI, 96) + CheckBoxWidth;
 
   if HasAnyIcon then
   begin
@@ -2989,7 +3006,7 @@ begin
   end
   else
   begin
-    LOnCheck := AX < MulDiv(CTextPadLogical, CurrentPPI, 96) + CheckBoxWidth;
+    LOnCheck := AX < MulDiv(FTextPadding, CurrentPPI, 96) + CheckBoxWidth;
   end;
 
   if FShowCheckBoxes and LOnCheck and (LIndex >= 0) and (LIndex < ItemCount) and
@@ -3289,7 +3306,7 @@ begin
   var LContentRight := ScrollViewportRect.Right - MulDiv(1, CurrentPPI, 96);
 
   { 현재 DPI 로 스케일된 렌더 상수 — Paint 진입 시점 1회 산출 }
-  var LIconLeft := MulDiv(CTextPadLogical, CurrentPPI, 96) + CheckBoxWidth;
+  var LIconLeft := MulDiv(FTextPadding, CurrentPPI, 96) + CheckBoxWidth;
 
   { DrawTextRect 의 기본 안쪽 여백(4)과 같은 값 — 제목·설명이 같은 X 에서 시작하도록
     두 곳에서 같은 상수를 쓴다. }
@@ -3456,9 +3473,9 @@ begin
     begin
       var LChkSize := MulDiv(16, CurrentPPI, 96);
       var LChkRect := Rect(
-        MulDiv(CTextPadLogical, CurrentPPI, 96),
+        MulDiv(FTextPadding, CurrentPPI, 96),
         LY + (FItemHeight - LChkSize) div 2,
-        MulDiv(CTextPadLogical, CurrentPPI, 96) + LChkSize,
+        MulDiv(FTextPadding, CurrentPPI, 96) + LChkSize,
         LY + (FItemHeight + LChkSize) div 2);
 
       var LChkState := cgsUnchecked;
@@ -3475,7 +3492,7 @@ begin
     begin
       // 체크 표시 — 상자를 그리지 않는다(하나만 켜지는 목록의 그림이다).
       var LMarkSize := MulDiv(16, CurrentPPI, 96);
-      var LMarkCx := MulDiv(CTextPadLogical, CurrentPPI, 96) + LMarkSize div 2;
+      var LMarkCx := MulDiv(FTextPadding, CurrentPPI, 96) + LMarkSize div 2;
       var LMarkCy := LY + FItemHeight div 2;
 
       D2D.DrawCheckmark(LMarkCx, LMarkCy, MulDiv(10, CurrentPPI, 96), LTextColor);
@@ -3618,7 +3635,7 @@ begin
     D2D.FillRect(Rect(0, 0, ClientWidth, LHdrH), LHeaderBg);
     D2D.DrawLine(0, LHdrH - 1, ClientWidth, LHdrH - 1, LHeaderBorder, 1.0, 1.0);
 
-    var LHPad := MulDiv(CTextPadLogical, CurrentPPI, 96);
+    var LHPad := MulDiv(FTextPadding, CurrentPPI, 96);
     var LHGap := MulDiv(CIconGapLogical, CurrentPPI, 96);
     var LCapLeft := LHPad;
 
@@ -3686,7 +3703,7 @@ begin
     D2D.FillRect(Rect(0, LFtrTop, ClientWidth, ClientHeight), LFooterBg);
     D2D.DrawLine(0, LFtrTop, ClientWidth, LFtrTop, LFooterBorder, 1.0, 1.0);
 
-    var LFtrPad := MulDiv(CTextPadLogical, CurrentPPI, 96);
+    var LFtrPad := MulDiv(FTextPadding, CurrentPPI, 96);
 
     { 개수는 오른쪽 끝에 붙인다 — 목록이 늘고 줄어도 숫자가 제자리에 있어야 눈이 따라간다.
       왼쪽은 앱이 덧붙이는 문구(FooterCaption) 자리다. }

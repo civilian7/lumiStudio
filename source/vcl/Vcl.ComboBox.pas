@@ -192,6 +192,7 @@ type
     FDropDownColumns: TStringList;
     FColumnSeparator: Char;
     FDropDownCount: Integer;
+    FDropDownItemHeight: Integer;   // 96DPI 논리 px, 0 = 목록의 기본
     FFilterOnShow: Boolean;   // True 인 동안(타이핑 오픈)만 ShowDropdown 이 Text 로 필터
     FImagesLink: TImageListLink;
     FItems: TComboStrings;
@@ -214,6 +215,7 @@ type
     procedure SetItems(AValue: TComboStrings);
     procedure SetDropDownColumns(AValue: TStringList);
     procedure SetStyle(AValue: TComboStyle);
+    procedure SetDropDownItemHeight(AValue: Integer);
     function  GetCount: Integer;
     function  GetItem(AIndex: Integer): TComboItemInfo;
     function  GetItemEnabled(AIndex: Integer): Boolean;
@@ -482,6 +484,10 @@ type
     /// </summary>
     property DropDownCount: Integer read FDropDownCount write FDropDownCount default 8;
     /// <summary>
+    ///   드롭다운 목록 한 줄의 높이(96DPI 논리 px). 0(기본)이면 목록의 기본 높이입니다.
+    /// </summary>
+    property DropDownItemHeight: Integer read FDropDownItemHeight write SetDropDownItemHeight default 0;
+    /// <summary>
     ///   항목을 글자가 아니라 <b>그림</b>으로 보여 줍니다(색 견본·선모양 등).
     /// </summary>
     /// <remarks>
@@ -681,6 +687,20 @@ begin
   FreeAndNil(FDropDownColumns);
   FreeAndNil(FImagesLink);
   inherited;
+end;
+
+procedure TCustomComboBox.SetDropDownItemHeight(AValue: Integer);
+begin
+  if AValue < 0 then
+    AValue := 0;
+  if AValue = FDropDownItemHeight then
+    Exit;
+
+  FDropDownItemHeight := AValue;
+
+  { 목록의 ItemHeight 는 물리 px 이고 목록이 제 DPI 변화에 맞춰 스스로 환산한다 — 목록의 PPI 로 넣는다. }
+  var LHeight := if AValue > 0 then AValue else TCustomListBox.DefaultItemHeight;
+  FListBox.ItemHeight := MulDiv(LHeight, FListBox.CurrentPPI, 96);
 end;
 
 procedure TCustomComboBox.SetDropDownColumns(AValue: TStringList);

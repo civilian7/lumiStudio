@@ -44,6 +44,9 @@ uses
   Vcl.Buttons,
   Vcl.Timers,
   Vcl.Bar,
+  Vcl.Bar.Popup,
+  Vcl.PopupControl,
+  Vcl.ComboBox,
   Vcl.ScrollBox,
   Vcl.ScrollController,
   Vcl.CheckControls,
@@ -109,6 +112,10 @@ type
     procedure Application_AbortIsSilent;
     { a masked PIN is not given to UI Automation (2026-12-23) }
     procedure OtpInput_MaskedValueStaysHidden;
+    { an application's own menu spacing and combo line height (2026-12-23: constants) }
+    procedure Menu_MetricsSizeTheMenu;
+    procedure ToolDropdown_FollowsTheMenuMetrics;
+    procedure Combo_DropDownItemHeight;
     { neither the program nor SetWindowPos makes the window smaller or larger (2026-12-22: only data) }
     procedure Form_KeepsItsConstraints;
     { a white band on a dialog (2026-12-22) }
@@ -600,6 +607,120 @@ type
 procedure TExceptionCounter.Tell(ASender: TObject; AException: Exception);
 begin
   Told := Told + AException.ClassName + ' ';
+end;
+
+type
+  { reads an open menu's place and closes it: a menu's loop runs until then }
+  TMenuMeasure = class
+    Place: TRect;
+    procedure Tick(ASender: TObject);
+  end;
+
+procedure TMenuMeasure.Tick(ASender: TObject);
+begin
+  if not HasActivePopup then
+    Exit;
+  Place := ActivePopupScreenRect;
+  CloseAllBarPopups;
+end;
+
+procedure TControlsTests.Menu_MetricsSizeTheMenu;
+begin
+  var Host := TForm.CreateNew(nil);
+  var Measure := autofree TMenuMeasure.Create;
+  var Kept := MenuMetrics;
+  try
+    var Menu := TPopupMenu.Create(Host);
+    for var I := 1 to 3 do
+      Menu.Items.Add.Caption := 'Item ' + IntToStr(I);
+    Menu.Items[2].SubCaption := 'its second line';
+    var Clock := TTimer.Create(Host);
+    Clock.Interval := 50;
+    Clock.OnTimer := Measure.Tick;
+
+    Menu.Popup(100, 100);
+    var Before := Measure.Place;
+    MenuMetrics.ItemHeight := 32;
+    MenuMetrics.PaddingH := 12;
+    Menu.Popup(100, 100);
+    var Wider := Measure.Place;
+    MenuMetrics.MinWidth := 400;
+    Menu.Popup(100, 100);
+    var Widest := Measure.Place;
+
+    var Scale := Screen.PixelsPerInch / 96;
+    Chk.IsTrue(Before.Height > 0, 'the menu opened');
+    Chk.IsTrue(Abs(Wider.Height - Before.Height - 18 * Scale) <= 3, Format('three lines 6 higher: %d, %d', [Before.Height, Wider.Height]));
+    Chk.IsTrue(Abs(Wider.Width - Before.Width - 12 * Scale) <= 2, Format('6 more on both sides: %d, %d', [Before.Width, Wider.Width]));
+    Chk.IsTrue(Abs(Widest.Width - 400 * Scale) <= 2, Format('the least width: %d', [Widest.Width]));
+  finally
+    MenuMetrics := Kept;
+    Host.Free;
+  end;
+end;
+
+procedure TControlsTests.ToolDropdown_FollowsTheMenuMetrics;
+begin
+  var Host := TForm.CreateNew(nil);
+  var Kept := MenuMetrics;
+  try
+    var Bar := TToolBar.Create(Host);
+    Bar.Parent := Host;
+    var Item := Bar.Items.Add as TToolItem;
+    Item.ItemType := tisDropdown;
+    Item.SubItems.Add.Caption := 'One';
+    Item.SubItems.Add.Caption := 'Two';
+
+    var Height := 0;
+    var Width := 0;
+    var Padding := 0;
+    var Ppi := 96;
+    SCPopupDriver := procedure(APopup: TPopupControl)
+      begin
+        for var I := 0 to APopup.ControlCount - 1 do
+          if APopup.Controls[I] is TListBox then
+          begin
+            var List := TListBox(APopup.Controls[I]);
+            Height := List.ItemHeight;
+            Width := List.Width;
+            Padding := List.TextPadding;
+            Ppi := List.CurrentPPI;
+          end;
+      end;
+
+    Item.ShowDropdown;
+    Chk.AreEqual(MulDiv(24, Ppi, 96), Height, 'the usual line');
+    Chk.AreEqual(8, Padding, 'the usual padding');
+
+    MenuMetrics.ItemHeight := 32;
+    MenuMetrics.PaddingH := 12;
+    MenuMetrics.MinWidth := 200;
+    Item.ShowDropdown;
+    Chk.AreEqual(MulDiv(32, Ppi, 96), Height, 'the line');
+    Chk.AreEqual(12, Padding, 'the padding');
+    Chk.IsTrue(Width >= MulDiv(200, Ppi, 96) - 2, Format('the least width: %d', [Width]));
+  finally
+    SCPopupDriver := nil;
+    MenuMetrics := Kept;
+    Host.Free;
+  end;
+end;
+
+procedure TControlsTests.Combo_DropDownItemHeight;
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    var Combo := TComboBox.Create(Host);
+    Combo.Parent := Host;
+    var List := Combo.DropdownControl as TListBox;
+    var Usual := List.ItemHeight;
+    Combo.DropDownItemHeight := 36;
+    Chk.IsTrue(Abs(List.ItemHeight - Usual * 1.5) <= 1, Format('%d, %d', [Usual, List.ItemHeight]));
+    Combo.DropDownItemHeight := 0;
+    Chk.AreEqual(Usual, List.ItemHeight, 'the usual one again');
+  finally
+    Host.Free;
+  end;
 end;
 
 procedure TControlsTests.OtpInput_MaskedValueStaysHidden;
