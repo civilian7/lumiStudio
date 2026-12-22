@@ -17,7 +17,8 @@ uses
   IdeFormSearch, IdeStructSearch, IdeSpell, IdeDiagTools, IdeHeapSnapshots, IdeToolPalette, IdeSplash, IdeFormPositioner, IdeMenus, IdeDelphiSettings, IdeTypes, IdeOptions,
   IdeCommands, IdeDebugger, IdeProgramLog, IdeElevation, IdeTests, IdeNewProject, IdeLanguageEditor, IdeGit, IdeDesktops, IdeMessages, IdeHelp, IdeRefactor, IdeCodeInsight, IdeXmlDoc,
   IdeDiagnostics, IdeSettings, IdeProject, IdeRun, IdeFormDesigner, IdeStartPage, IdeApiClient, IdeMacros, IdePackageEditor, IdeComponentWizards, IdeMinimapPreview,
-  IdeModuleApi, IdeProjectApi, IdeDebugApi, IdeAreaApi, IdeUiApi, IdeInsightApi, IdeExtensionApi, IdeDesignApi, IdeThemeEditor, IdeStatusLine;
+  IdeModuleApi, IdeProjectApi, IdeDebugApi, IdeAreaApi, IdeUiApi, IdeInsightApi, IdeExtensionApi, IdeDesignApi, IdeThemeEditor, IdeStatusLine,
+  IdeRepository;
 {$ENDREGION}
 
 function MenuTemplateToJson(AItems: TMenuItems): string;
@@ -1041,17 +1042,15 @@ type
     function AddToRepository(const AFormFile, ATitle: string): Boolean;
     { the repository's items (their titles) }
     function RepositoryItems: TArray<string>;
-    { Tools > Repository (Delphi's): the IDE's own repository items (not the template libraries'), renamed or deleted
-      when the dialog is closed with OK }
-    procedure RepositoryDialog;
     { the items' changes: AOld[i] renamed AItems[i]; an empty name deletes it }
     procedure ApplyRepositoryChanges(const AOld, AItems: TArray<string>);
-    { the folder of a repository item: the user's repository first, then the template libraries in order }
+    { an item as the menus and lists name it }
+    function RepositoryItemTitle(const AName: string): string;
+    { the folder of a repository item: the user's repository first, then the template libraries in order, then the IDE's own }
     function RepositoryItemFolder(const ATitle: string): string;
     { the template libraries' list (template-libraries.txt beside the recent files, a folder a line) }
     procedure LoadTemplateLibraries;
     procedure SaveTemplateLibraries;
-    procedure TemplateLibrariesDialog;
     procedure LoadNewMenuItems;
     procedure SaveNewMenuItems;
     procedure CustomizeNewMenu;
@@ -1140,6 +1139,8 @@ type
     PlatformDesignPackages: TArray<TInstalledPackage>;
     { the object repository's folder (an item: a folder with a unit and its .form): the IDE's settings folder }
     RepositoryFolder: string;
+    { the IDE's own items (data\repository beside it) }
+    ShippedRepository: string;
     { Project > Default Options: a project file there, a new project's settings (all but its main file) }
     DefaultProjectFolder: string;
     { Autorecover: recover.json there (the unsaved edits: file, text); gone when the IDE closes normally }
@@ -2317,6 +2318,7 @@ begin
   FormDesigner.FillPalette;
   TemplatesFolder := ExtractFilePath(RecentFile) + 'templates';
   RepositoryFolder := ExtractFilePath(RecentFile) + 'repository';
+  ShippedRepository := ExtractFilePath(ParamStr(0)) + 'data\repository';
   DefaultProjectFolder := ExtractFilePath(RecentFile) + 'defaultproject';
   AutoRecoverFolder := ExtractFilePath(RecentFile) + 'autorecover';
   { a test run starts without the user's templates (as without their options) }
@@ -2479,7 +2481,7 @@ function NewMenuItemTitle(AShell: TIdeShell; AIndex: Integer): TCommandText;
 begin
   Result := function: string
     begin
-      Result := if AIndex <= High(AShell.NewMenuItems) then AShell.NewMenuItems[AIndex] else '';
+      Result := if AIndex <= High(AShell.NewMenuItems) then AShell.RepositoryItemTitle(AShell.NewMenuItems[AIndex]) else '';
     end;
 end;
 
@@ -4044,7 +4046,7 @@ begin
       begin
         Item.AddSeparator;
         for var Index := 0 to Min(High(NewMenuItems), 19) do
-          Item.AddItem(NewMenuItems[Index], MenuClickOf('file.new.item.' + IntToStr(Index + 1)), '');
+          Item.AddItem(RepositoryItemTitle(NewMenuItems[Index]), MenuClickOf('file.new.item.' + IntToStr(Index + 1)), '');
         Break;
       end;
     end;
@@ -4408,8 +4410,17 @@ begin
       var Items: TArray<string> := nil;
       if FFolder <> '' then
         Items := RepositoryItems;
-      Titles := Titles + Items;
-      var Chosen := ChooseFrom(PlainCaption(SRes(@SCmdFileNewOther)), Titles);
+      { an item's description under the list }
+      var Details: TArray<string> := nil;
+      SetLength(Details, Length(Titles));
+      for var Name in Items do
+      begin
+        var Item: TRepositoryItem;
+        ReadRepositoryItem(RepositoryItemFolder(Name), Item);
+        Titles := Titles + [Item.Title];
+        Details := Details + [Item.Description];
+      end;
+      var Chosen := ChooseFrom(PlainCaption(SRes(@SCmdFileNewOther)), Titles, nil, Details);
       if (Chosen >= 0) and (Chosen <= High(Ids)) then
         ExecuteCommand(Ids[Chosen])
       else if (Chosen > High(Ids)) and (Chosen - Length(Ids) <= High(Items)) then
@@ -4756,8 +4767,8 @@ begin
     end);
 
   Router.Route('file.new.customize', procedure begin CustomizeNewMenu; end);
-  Router.Route('tools.templateLibraries', procedure begin TemplateLibrariesDialog; end);
-  Router.Route('tools.repository', procedure begin RepositoryDialog; end);
+  Router.Route('tools.templateLibraries', procedure begin ShowTemplateLibraries(Self); end);
+  Router.Route('tools.repository', procedure begin ShowRepository(Self); end);
   Router.Route('tools.apiClient.show', procedure begin ApiClient.Show; end);
   Router.Route('tools.apiClient.new', procedure begin ApiClient.NewCollection; end);
   Router.Route('tools.apiClient.open', procedure begin ApiClient.OpenCollection; end);
@@ -5094,9 +5105,7 @@ begin
       var FormFile := ShownFormFile;
       if FormFile = '' then
         Exit;
-      var Title := ChangeFileExt(ExtractFileName(FormFile), '');
-      if SCInputQuery(DialogCaption(SRes(@SCmdProjectAddToRepository)), SRes(@SPromptRepositoryTitle), Title) then
-        AddToRepository(FormFile, Title);
+      AskAddToRepository(Self, FormFile);
     end);
 
   Router.Route('view.assistant', procedure begin StartAssistant; end);
@@ -12393,7 +12402,7 @@ end;
 function TIdeShell.RepositoryItems: TArray<string>;
 begin
   Result := nil;
-  for var Library_ in [RepositoryFolder] + TemplateLibraries do
+  for var Library_ in [RepositoryFolder] + TemplateLibraries + [ShippedRepository] do
     if DirectoryExists(Library_) then
       for var Folder in TDirectory.GetDirectories(Library_) do
         if (Length(TDirectory.GetFiles(Folder, '*.form')) > 0) and not IsListed(ExtractFileName(Folder), Result) then
@@ -12419,96 +12428,16 @@ begin
   end;
 end;
 
-procedure TIdeShell.RepositoryDialog;
+function TIdeShell.RepositoryItemTitle(const AName: string): string;
 begin
-  var Old: TArray<string> := nil;
-  if DirectoryExists(RepositoryFolder) then
-    for var Folder in TDirectory.GetDirectories(RepositoryFolder) do
-      if Length(TDirectory.GetFiles(Folder, '*.form')) > 0 then
-        Old := Old + [ExtractFileName(Folder)];
-  var Items := Copy(Old);
-  var Dialog := ModalDialog(PlainCaption(SRes(@SCmdToolsRepository)), dsMedium);
-  try
-    var List := TListBox.Create(Dialog);
-    List.Parent := Dialog;
-    for var Item in Items do
-      List.Items.Add(Item);
-    { the list's rows: the items not deleted, in order }
-    var RowItem := function(ARow: Integer): Integer
-      begin
-        Result := -1;
-        for var Index := 0 to High(Items) do
-          if Items[Index] <> '' then
-          begin
-            if ARow = 0 then
-              Exit(Index);
-            Dec(ARow);
-          end;
-      end;
-    var Rename := TButton.Create(Dialog);
-    Rename.Parent := Dialog;
-    Rename.Caption := SRes(@SFilesRename);
-    Rename.OnClick := ToolButtonHandler(procedure
-      begin
-        var Index := RowItem(List.SelectedIndex);
-        if Index < 0 then
-          Exit;
-        var Name := Items[Index];
-        if not SCInputQuery(DialogCaption(SRes(@SFilesRename)), SRes(@SRenameNewName), Name) then
-          Exit;
-        Name := Trim(Name);
-        { a folder's name, not one the list has already }
-        if (Name = '') or Name.EndsWith('.') or (Name.IndexOfAny(['\', '/', ':', '*', '?', '"', '<', '>', '|']) >= 0) then
-        begin
-          Vcl.Base.Dialogs.ShowMessageBox(SRes(@SRepositoryNameInvalid, [Name]), mkError);
-          Exit;
-        end;
-        if not SameText(Name, Items[Index]) and IsListed(Name, Items) then
-        begin
-          Vcl.Base.Dialogs.ShowMessageBox(SRes(@SRepositoryNameUsed, [Name]), mkError);
-          Exit;
-        end;
-        Items[Index] := Name;
-        List.Items[List.SelectedIndex].Caption := Name;
-      end);
-    var Remove := TButton.Create(Dialog);
-    Remove.Parent := Dialog;
-    Remove.Caption := SRes(@SToolRemove);
-    { an item chosen: what there is to rename or delete }
-    var Choose: TProc<Integer> := procedure(AIndex: Integer)
-      begin
-        Rename.Enabled := AIndex >= 0;
-        Remove.Enabled := AIndex >= 0;
-      end;
-    Remove.OnClick := ToolButtonHandler(procedure
-      begin
-        var Row := List.SelectedIndex;
-        var Index := RowItem(Row);
-        if Index < 0 then
-          Exit;
-        if ShowMessageBox(SRes(@SRepositoryAskDelete, [Items[Index]]), mkConfirmation, [mbnYes, mbnNo]) <> IDYES then
-          Exit;
-        Items[Index] := '';
-        List.Items.Delete(Row);
-        List.SelectedIndex := Min(Row, List.Items.Count - 1);
-        Choose(List.SelectedIndex);
-      end);
-    List.OnSelect := ToolListChangeHandler(List, Choose);
-    List.SelectedIndex := Min(0, List.Items.Count - 1);
-    Choose(List.SelectedIndex);
-    DialogButtons(Dialog);
-    ArrangeDialog(Dialog, []);
-    if Dialog.ShowModal <> mrOk then
-      Exit;
-    ApplyRepositoryChanges(Old, Items);
-  finally
-    Dialog.Free;
-  end;
+  var Item: TRepositoryItem;
+  var Folder := RepositoryItemFolder(AName);
+  Result := if (Folder <> '') and ReadRepositoryItem(Folder, Item) then Item.Title else AName;
 end;
 
 function TIdeShell.RepositoryItemFolder(const ATitle: string): string;
 begin
-  for var Library_ in [RepositoryFolder] + TemplateLibraries do
+  for var Library_ in [RepositoryFolder] + TemplateLibraries + [ShippedRepository] do
   begin
     Result := TPath.Combine(Library_, ATitle);
     if (Library_ <> '') and DirectoryExists(Result) then
@@ -12621,7 +12550,7 @@ begin
     Boxes.Parent := Dialog;
     Boxes.ShowCheckBoxes := True;
     for var Title in Items do
-      Boxes.Items.Add(Title).Checked := IsListed(Title, NewMenuItems);
+      Boxes.Items.Add(RepositoryItemTitle(Title)).Checked := IsListed(Title, NewMenuItems);
     DialogButtons(Dialog);
     ArrangeDialog(Dialog, []);
     if Dialog.ShowModal <> mrOk then
@@ -12632,59 +12561,6 @@ begin
         NewMenuItems := NewMenuItems + [Items[Index]];
     SaveNewMenuItems;
     BuildMenu;
-  finally
-    Dialog.Free;
-  end;
-end;
-
-procedure TIdeShell.TemplateLibrariesDialog;
-begin
-  var Folders := Copy(TemplateLibraries);
-  var Dialog := ModalDialog(PlainCaption(SRes(@SCmdToolsTemplateLibraries)), dsMedium);
-  try
-    var List := TListBox.Create(Dialog);
-    List.Parent := Dialog;
-    for var Folder in Folders do
-      List.Items.Add(Folder);
-    var Add := TButton.Create(Dialog);
-    Add.Parent := Dialog;
-    Add.Caption := SRes(@SToolAdd);
-    Add.OnClick := ToolButtonHandler(procedure
-      begin
-        var FolderDialog := Vcl.Base.Dialogs.TFileOpenDialog.Create(nil);
-        try
-          FolderDialog.Options := [fdoPickFolders];
-          if FolderDialog.Execute(Dialog.Handle) and not IsListed(FolderDialog.FileName, Folders) then
-          begin
-            Folders := Folders + [FolderDialog.FileName];
-            List.Items.Add(FolderDialog.FileName);
-          end;
-        finally
-          FolderDialog.Free;
-        end;
-      end);
-    var Remove := TButton.Create(Dialog);
-    Remove.Parent := Dialog;
-    Remove.Caption := SRes(@SToolRemove);
-    Remove.OnClick := ToolButtonHandler(procedure
-      begin
-        var Index := List.SelectedIndex;
-        if (Index < 0) or (Index > High(Folders)) then
-          Exit;
-        Delete(Folders, Index, 1);
-        List.Items.Delete(Index);
-        List.SelectedIndex := Min(Index, High(Folders));
-        Remove.Enabled := List.SelectedIndex >= 0;
-      end);
-    List.OnSelect := ToolListChangeHandler(List, procedure(AIndex: Integer) begin Remove.Enabled := AIndex >= 0; end);
-    List.SelectedIndex := Min(0, High(Folders));
-    Remove.Enabled := List.SelectedIndex >= 0;
-    DialogButtons(Dialog);
-    ArrangeDialog(Dialog, []);
-    if Dialog.ShowModal <> mrOk then
-      Exit;
-    TemplateLibraries := Folders;
-    SaveTemplateLibraries;
   finally
     Dialog.Free;
   end;
@@ -12722,11 +12598,13 @@ begin
   { the class, the form and what is named after them (Form1Def): renamed as a word and as the start of one; then
     the unit's name (unit Unit1; 'Unit1.form') }
   var Renamer := TRegEx.Create('\b(T?)' + OldName + '([^0-9]|$)');
-  var UnitText := Renamer.Replace(TFile.ReadAllText(OldUnit, TEncoding.UTF8), '$1' + NewName + '$2');
-  var FormText := Renamer.Replace(TFile.ReadAllText(Forms[0], TEncoding.UTF8), '$1' + NewName + '$2');
+  var UnitText := RepositoryItemText(Source, TFile.ReadAllText(OldUnit, TEncoding.UTF8));
+  { (the unit's own name first: LoginDialogUnit starts with its form's) }
   if not SameText(OldUnitName, OldName) then
-    UnitText := TRegEx.Create('\b' + OldUnitName + '\b').Replace(UnitText, NewUnitName)
-  else
+    UnitText := TRegEx.Create('\b' + OldUnitName + '\b').Replace(UnitText, NewUnitName);
+  UnitText := Renamer.Replace(UnitText, '$1' + NewName + '$2');
+  var FormText := Renamer.Replace(RepositoryItemText(Source, TFile.ReadAllText(Forms[0], TEncoding.UTF8)), '$1' + NewName + '$2');
+  if SameText(OldUnitName, OldName) then
     UnitText := UnitText.Replace('''' + NewName + '.form''', '''' + NewUnitName + '.form''').Replace('unit ' + NewName + ';',
       'unit ' + NewUnitName + ';');
   var Folder := IncludeTrailingPathDelimiter(FFolder);

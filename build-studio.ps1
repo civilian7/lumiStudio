@@ -190,6 +190,8 @@ function Install-RuntimeData([string]$Dir) {
   Copy-Item (Join-Path $Root 'source\ide\data\templates.json') (Join-Path $Dir 'data\templates.json') -Force
   # File > New's project templates (a folder each, its template.json)
   Copy-Changed (Join-Path $Root 'source\ide\data\projects') (Join-Path $Dir 'data\projects')
+  # the object repository's items (a folder each, its item.json)
+  Copy-Changed (Join-Path $Root 'source\ide\data\repository') (Join-Path $Dir 'data\repository')
   Copy-Item (Join-Path $Root 'source\ide\data\ide.css') (Join-Path $Dir 'data\ide.css') -Force
   # About's Acknowledgements: kept in docs (a document to read), copied where the IDE reads it
   Copy-Item (Join-Path $Root 'docs\acknowledgements.md') (Join-Path $Dir 'data\acknowledgements.md') -Force

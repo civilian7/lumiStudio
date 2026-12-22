@@ -31,7 +31,7 @@ uses
   Vcl.Panel, Vcl.ListView, Vcl.RadioGroup, Vcl.TabControl, Vcl.CheckControls, System.RipGrep,
   IdeToolPalette, IdeDesignArea, IdeStrings, IdeMenus, IdeDelphiSettings, IdeTypes, IdeOptions, IdeRun,
   Vcl.Events, IdePackageEditor, IdeApiDefs, IdeFormSearch, IdeStructSearch, IdeSpell, IdeHeapSnapshots, IdeFormDesigner, System.Log, System.Log.Relay, System.ExceptionReport, System.Process,
-  System.Inspector.Attributes, Vcl.Inspector.Rtti, IdeElevation, IdeHelp, LumiProjectFile, System.FileAssoc, IdeSettings, IdeToolPaths, Vcl.Color, IdeThemes, IdeThemeEditor, IdeThemeStrings, IdeStatusLine;
+  System.Inspector.Attributes, Vcl.Inspector.Rtti, IdeElevation, IdeHelp, LumiProjectFile, System.FileAssoc, IdeSettings, IdeToolPaths, Vcl.Color, IdeThemes, IdeThemeEditor, IdeThemeStrings, IdeStatusLine, IdeRepository, IdeNewProject;
 {$ENDREGION}
 
 type
@@ -1164,6 +1164,81 @@ begin
   CloseTimer.Interval := 100;
   CloseTimer.OnTimer := Closer.Tick;
   AShow();
+end;
+
+{ the object repository: the IDE's own items used in a project that then builds, an item's details, the two windows }
+procedure TestRepository;
+begin
+  var Folder := ExcludeTrailingPathDelimiter(Shell.FFolder);
+  var KeptRepository := Shell.RepositoryFolder;
+  var KeptLibraries := Shell.TemplateLibraries;
+  var Work := TPath.Combine(TPath.GetTempPath, 'lumi-repository');
+  RemoveTree(Work);
+  Shell.RepositoryFolder := TPath.Combine(Work, 'own');
+  Shell.TemplateLibraries := nil;
+  try
+    var Shipped := AllRepositoryItems(Shell);
+    var Problems := '';
+    for var Item in Shipped do
+      if Item.Own or (Item.Description = '') then
+        Problems := Problems + ' ' + Item.Name;
+    Check('repository: the IDE''s items', (Length(Shipped) = 4) and (Problems = ''), IntToStr(Length(Shipped)) + Problems);
+
+    { every one of them in a project of its own, which builds }
+    var Template: TProjectTemplate;
+    Shell.NewProjects.FindTemplate('vclApp', Template);
+    var Details := Default(TNewProjectDetails);
+    Details.Name := 'RepositoryUse';
+    Details.Title := Details.Name;
+    Details.Version := '1.0.0';
+    Details.Location := Work;
+    var Project := Shell.NewProjects.CreateProject(Template, Details);
+    Problems := '';
+    for var Item in Shipped do
+    begin
+      var Design := Shell.UseRepositoryItem(Item.Name);
+      if Design = nil then
+        Problems := Problems + ' ' + Item.Name
+      else if Design.Designer.Save.Contains('$(') then
+        Problems := Problems + ' ' + Item.Name + ':text';
+    end;
+    Shell.ProjectArea.BuildProject;
+    Check('repository: the IDE''s items build', (Problems = '') and Shell.LastBuildOk, Problems + ' ' + BoolToStr(Shell.LastBuildOk, True));
+
+    { the user's: added, its details kept through a new name, in the lists before the IDE's }
+    Shell.AddToRepository(TPath.Combine(Shell.RepositoryItemFolder('LoginDialog'), 'LoginDialogUnit.form'), 'Mine');
+    var Own: TRepositoryItem;
+    ReadRepositoryItem(Shell.RepositoryItemFolder('Mine'), Own);
+    Own.Description := 'described';
+    WriteRepositoryItem(Own);
+    Shell.ApplyRepositoryChanges(['Mine'], ['Ours']);
+    var Listed := AllRepositoryItems(Shell);
+    Check('repository: the user''s item', (Length(Listed) = 5) and Listed[0].Own and (Listed[0].Name = 'Ours') and
+      (Listed[0].Description = 'described'), Listed[0].Name + ' ' + Listed[0].Description);
+
+    Shell.TemplateLibraries := [TPath.Combine(Work, 'no-such-folder')];
+    var Report := '';
+    ShootDialog('repository', procedure begin ExecuteCommand('tools.repository'); end, procedure(AForm: Vcl.Base.Forms.TForm)
+      begin
+        for var I := 0 to AForm.ComponentCount - 1 do
+          if AForm.Components[I] is TListView then
+            Report := Report + IntToStr(TListView(AForm.Components[I]).Items.Count) + ' ';
+      end);
+    ShootDialog('libraries', procedure begin ExecuteCommand('tools.templateLibraries'); end, procedure(AForm: Vcl.Base.Forms.TForm)
+      begin
+        for var I := 0 to AForm.ComponentCount - 1 do
+          if AForm.Components[I] is TListView then
+            Report := Report + IntToStr(TListView(AForm.Components[I]).Items.Count) + ' ';
+      end);
+    { five items; three libraries (the user's, the team's, the IDE's) }
+    Check('repository: the windows', Report = '5 3 ', Report);
+    Shell.CloseAll;
+    Shell.OpenFolder(Folder);
+  finally
+    Shell.RepositoryFolder := KeptRepository;
+    Shell.TemplateLibraries := KeptLibraries;
+    RemoveTree(Work);
+  end;
 end;
 
 var
@@ -8303,6 +8378,8 @@ begin
     TestComponentMenu
   else if SameText(AName, 'toolsMenu') then
     TestToolsMenu
+  else if SameText(AName, 'repository') then
+    TestRepository
   else if SameText(AName, 'windowMenu') then
     TestWindowMenu
   else if SameText(AName, 'statusLine') then
@@ -9764,6 +9841,8 @@ begin
     { Project > Add to Repository, then the item from New Items: copied in as Form2 (unit, class and form
       renamed), added to the program, and the project still checks; the test's own repository, removed after }
     Shell.RepositoryFolder := TPath.Combine(ExtractFilePath(MainFile), 'repository-check');
+    var ShippedItems := Shell.ShippedRepository;
+    Shell.ShippedRepository := '';
     var AddedToRepository := Shell.AddToRepository(ExtractFilePath(MainFile) + 'Unit1.form', 'CheckItem');
     var RepositoryListed := string.Join(',', Shell.RepositoryItems) = 'CheckItem';
     var UsedDesign := Shell.UseRepositoryItem('CheckItem');
@@ -9978,6 +10057,7 @@ begin
     Check('template libraries', (LibraryItems = 'CheckItem,TeamItem') and SameText(LibraryItemFolder, TPath.Combine(LibraryFolder, 'TeamItem')) and
       FindCommand('tools.templateLibraries').IsEnabled, LibraryItems + ' ' + LibraryItemFolder);
     TDirectory.Delete(Shell.RepositoryFolder, True);
+    Shell.ShippedRepository := ShippedItems;
     TestInstallPackages;
     { the image data (Vcl.Image, on WIC since lumiimage.dll went): a 4x3 picture through PNG (exact) and JPEG (its
       size), then resized, turned and cut }
@@ -11294,6 +11374,7 @@ begin
     TestExplorer;
     TestUserFlow;
     TestFileMenu;
+    TestRepository;
     { the inspector shows the design's edit while the screenshot paints (its events once faulted it) }
     if Length(Shell.FormDesigner.Designs) > 0 then
       Shell.Inspector.Component := Shell.FormDesigner.Designs[0].Surface.FindComponent('NameEdit');

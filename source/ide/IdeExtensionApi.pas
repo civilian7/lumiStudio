@@ -155,7 +155,7 @@ begin
           Wizards.Add(JsonObjectOf(['id', Wizard.Command, 'title', Wizard.Title, 'category',
             if Wizard.Category <> '' then Wizard.Category else 'plugin']));
       for var Item in Shell.RepositoryItems do
-        Wizards.Add(JsonObjectOf(['id', 'repository:' + Item, 'title', Item, 'category', 'repository']));
+        Wizards.Add(JsonObjectOf(['id', 'repository:' + Item, 'title', Shell.RepositoryItemTitle(Item), 'category', 'repository']));
       ACall.ResultDoc := JsonObjectOf(['wizards', Wizards]);
     end, 'file', '', '', '', Shell);
   RegisterCommand('wizard.run', function: string begin Result := 'Run a new item wizard'; end,

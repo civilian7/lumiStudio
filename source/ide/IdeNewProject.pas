@@ -21,7 +21,7 @@ interface
 
 {$REGION 'uses'}
 uses
-  System.SysUtils, Vcl.WinForms;
+  System.SysUtils, System.Json, Vcl.WinForms;
 {$ENDREGION}
 
 type
@@ -84,11 +84,15 @@ type
     function SaveAsTemplate: string;
   end;
 
+{ a text of a template's or a repository item's JSON: itself, or the IDE's language's of several (English, then any, when
+  it has none) }
+function LocalText(ADoc: TJsonObject; const AName: string): string;
+
 implementation
 
 {$REGION 'uses'}
 uses
-  System.Classes, System.IOUtils, System.Json, System.Lang, System.UITypes, Winapi.Windows, Win32.UI.Shell,
+  System.Classes, System.IOUtils, System.Lang, System.UITypes, Winapi.Windows, Win32.UI.Shell,
   Vcl.Base.Controls, Vcl.Base.Forms, Vcl.Base.Dialogs, Vcl.Labels, Vcl.Edit, Vcl.ButtonEdit, Vcl.ListBox, Vcl.CheckControls,
   Vcl.InputDialog, System.Math, Insight.Format, IdeShell, IdeStrings, IdeMenus, LumiProjectFile;
 {$ENDREGION}
@@ -109,7 +113,6 @@ begin
   ShellForm := AShell;
 end;
 
-{ a text of the template: itself, or the IDE's language's of several (English, then any, when it has none) }
 function LocalText(ADoc: TJsonObject; const AName: string): string;
 begin
   Result := '';

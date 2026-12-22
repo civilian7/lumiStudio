@@ -124,6 +124,21 @@ resourcestring
   SLogPackageSigned = '서명한 파일: %d개';
   SOptionsProjectsFolder = '기본 프로젝트 폴더';
   SNewProjectCaption = '새 프로젝트';
+  SRepositoryPlace = '위치';
+  SRepositoryShipped = '기본 제공';
+  SRepositoryOwn = '내 저장소';
+  SRepositoryAdd = '추가(&A)...';
+  SRepositoryEdit = '편집(&E)...';
+  SRepositoryRemove = '삭제(&D)';
+  SRepositoryName = '이름(&N)';
+  SRepositoryDescription = '설명(&S)';
+  SRepositoryNoUnit = '폼과 같은 이름의 유닛(.pas)이 없습니다: %s';
+  SRepositoryFormFiles = '폼 파일';
+  SLibraryAdd = '폴더 추가(&A)...';
+  SLibraryRemove = '제거(&R)';
+  SLibraryName = '라이브러리';
+  SLibraryForms = '폼';
+  SLibraryMissing = '폴더 없음';
   SStatusBuildOk = '빌드 성공 · %s초';
   SStatusBuildFailed = '빌드 실패 · 오류 %d개';
   SScalePercent = '배율(%)';
@@ -1170,7 +1185,22 @@ begin
 end;
 
 const
-  IdeStringItems: array[0..1134] of TResStringItem = (
+  IdeStringItems: array[0..1149] of TResStringItem = (
+    (Res: @SRepositoryPlace; Name: 'SRepositoryPlace'),
+    (Res: @SRepositoryShipped; Name: 'SRepositoryShipped'),
+    (Res: @SRepositoryOwn; Name: 'SRepositoryOwn'),
+    (Res: @SRepositoryAdd; Name: 'SRepositoryAdd'),
+    (Res: @SRepositoryEdit; Name: 'SRepositoryEdit'),
+    (Res: @SRepositoryRemove; Name: 'SRepositoryRemove'),
+    (Res: @SRepositoryName; Name: 'SRepositoryName'),
+    (Res: @SRepositoryDescription; Name: 'SRepositoryDescription'),
+    (Res: @SRepositoryNoUnit; Name: 'SRepositoryNoUnit'),
+    (Res: @SRepositoryFormFiles; Name: 'SRepositoryFormFiles'),
+    (Res: @SLibraryAdd; Name: 'SLibraryAdd'),
+    (Res: @SLibraryRemove; Name: 'SLibraryRemove'),
+    (Res: @SLibraryName; Name: 'SLibraryName'),
+    (Res: @SLibraryForms; Name: 'SLibraryForms'),
+    (Res: @SLibraryMissing; Name: 'SLibraryMissing'),
     (Res: @SStatusBuildOk; Name: 'SStatusBuildOk'),
     (Res: @SStatusBuildFailed; Name: 'SStatusBuildFailed'),
     (Res: @SLanguageEditorNew; Name: 'SLanguageEditorNew'),

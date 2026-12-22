@@ -1,0 +1,28 @@
+{
+  "title": {
+    "ko": "정보 상자",
+    "en": "About Box"
+  },
+  "description": {
+    "ko": "프로그램 이름, 버전, 회사를 보여 준다",
+    "en": "Shows the program's name, version and company"
+  },
+  "texts": {
+    "caption": {
+      "ko": "정보",
+      "en": "About"
+    },
+    "name": {
+      "ko": "프로그램 이름",
+      "en": "Program name"
+    },
+    "company": {
+      "ko": "회사",
+      "en": "Company"
+    },
+    "ok": {
+      "ko": "확인",
+      "en": "OK"
+    }
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "title": {
+    "ko": "로그인 대화상자",
+    "en": "Login Dialog"
+  },
+  "description": {
+    "ko": "사용자 이름과 암호를 입력받는다. AskLogin 함수로 띄운다",
+    "en": "Asks for a user name and a password; shown by its AskLogin function"
+  },
+  "texts": {
+    "caption": {
+      "ko": "로그인",
+      "en": "Log In"
+    },
+    "user": {
+      "ko": "사용자 이름(&U)",
+      "en": "&User name"
+    },
+    "password": {
+      "ko": "암호(&P)",
+      "en": "&Password"
+    },
+    "ok": {
+      "ko": "확인",
+      "en": "OK"
+    },
+    "cancel": {
+      "ko": "취소",
+      "en": "Cancel"
+    }
+  }
+}

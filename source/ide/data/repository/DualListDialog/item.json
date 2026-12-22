@@ -1,0 +1,32 @@
+{
+  "title": {
+    "ko": "이중 목록 대화상자",
+    "en": "Dual List Dialog"
+  },
+  "description": {
+    "ko": "왼쪽 목록에서 골라 오른쪽 목록으로 옮긴다",
+    "en": "Moves items between two lists"
+  },
+  "texts": {
+    "caption": {
+      "ko": "항목 선택",
+      "en": "Choose Items"
+    },
+    "source": {
+      "ko": "항목(&S)",
+      "en": "&Source"
+    },
+    "target": {
+      "ko": "선택한 항목(&D)",
+      "en": "&Destination"
+    },
+    "ok": {
+      "ko": "확인",
+      "en": "OK"
+    },
+    "cancel": {
+      "ko": "취소",
+      "en": "Cancel"
+    }
+  }
+}

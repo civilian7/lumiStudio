@@ -1,0 +1,66 @@
+format 1
+
+form DualListDialog: TDualListDialog {
+  Caption = "$(caption)"
+  Width = 520
+  Height = 364
+  BorderStyle = bsDialog
+  StartPosition = spScreenCenter
+
+  SourceLabel: TLabel {
+    Bounds = (20, 16, 200, 20)
+    Caption = "$(source)"
+    FocusControl = SourceList
+  }
+  SourceList: TListBox {
+    Bounds = (20, 40, 200, 260)
+    TabOrder = 0
+  }
+  AddButton: TButton {
+    Bounds = (232, 100, 56, 28)
+    Caption = ">"
+    TabOrder = 1
+    OnClick = AddClick
+  }
+  AddAllButton: TButton {
+    Bounds = (232, 134, 56, 28)
+    Caption = ">>"
+    TabOrder = 2
+    OnClick = AddAllClick
+  }
+  RemoveButton: TButton {
+    Bounds = (232, 178, 56, 28)
+    Caption = "<"
+    TabOrder = 3
+    OnClick = RemoveClick
+  }
+  RemoveAllButton: TButton {
+    Bounds = (232, 212, 56, 28)
+    Caption = "<<"
+    TabOrder = 4
+    OnClick = RemoveAllClick
+  }
+  TargetLabel: TLabel {
+    Bounds = (300, 16, 200, 20)
+    Caption = "$(target)"
+    FocusControl = TargetList
+  }
+  TargetList: TListBox {
+    Bounds = (300, 40, 200, 260)
+    TabOrder = 5
+  }
+  OkButton: TButton {
+    Bounds = (324, 320, 84, 28)
+    Caption = "$(ok)"
+    Default = true
+    ModalResult = 1
+    TabOrder = 6
+  }
+  CancelButton: TButton {
+    Bounds = (416, 320, 84, 28)
+    Caption = "$(cancel)"
+    Cancel = true
+    ModalResult = 2
+    TabOrder = 7
+  }
+}

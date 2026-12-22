@@ -1,0 +1,45 @@
+format 1
+
+form LoginDialog: TLoginDialog {
+  Caption = "$(caption)"
+  Width = 360
+  Height = 172
+  BorderStyle = bsDialog
+  StartPosition = spScreenCenter
+
+  UserLabel: TLabel {
+    Bounds = (20, 23, 90, 20)
+    Caption = "$(user)"
+    FocusControl = UserEdit
+  }
+  UserEdit: TEdit {
+    Bounds = (116, 20, 224, 26)
+    TabOrder = 0
+    OnChange = InputChange
+  }
+  PasswordLabel: TLabel {
+    Bounds = (20, 59, 90, 20)
+    Caption = "$(password)"
+    FocusControl = PasswordEdit
+  }
+  PasswordEdit: TEdit {
+    Bounds = (116, 56, 224, 26)
+    PasswordChar = 9679
+    TabOrder = 1
+    OnChange = InputChange
+  }
+  OkButton: TButton {
+    Bounds = (164, 128, 84, 28)
+    Caption = "$(ok)"
+    Default = true
+    ModalResult = 1
+    TabOrder = 2
+  }
+  CancelButton: TButton {
+    Bounds = (256, 128, 84, 28)
+    Caption = "$(cancel)"
+    Cancel = true
+    ModalResult = 2
+    TabOrder = 3
+  }
+}

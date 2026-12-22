@@ -1,0 +1,34 @@
+format 1
+
+form AboutBox: TAboutBox {
+  Caption = "$(caption)"
+  Width = 380
+  Height = 190
+  BorderStyle = bsDialog
+  StartPosition = spScreenCenter
+  OnCreate = FormCreate
+
+  TitleLabel: TLabel {
+    Bounds = (20, 20, 340, 30)
+    Font = {
+      Size = 15
+    }
+    Caption = "$(name)"
+  }
+  VersionLabel: TLabel {
+    Bounds = (20, 60, 340, 20)
+    Caption = "1.0"
+  }
+  CompanyLabel: TLabel {
+    Bounds = (20, 86, 340, 20)
+    Caption = "$(company)"
+  }
+  OkButton: TButton {
+    Bounds = (276, 146, 84, 28)
+    Caption = "$(ok)"
+    Default = true
+    Cancel = true
+    ModalResult = 1
+    TabOrder = 0
+  }
+}
