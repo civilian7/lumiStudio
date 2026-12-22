@@ -31,6 +31,8 @@ type
     { Help > Help (F1): the name under the caret in the help panel - its declaration, its comment, where it is;
       else the platform's help documents to choose from (help\*.md); False when there was nothing to show }
     function ShowHelp: Boolean;
+    { the help documents (help\*.md) by their titles: the one chosen opens; False when none was }
+    function ShowDocuments: Boolean;
     { Help > About (Delphi's): the program's icon with Acknowledgements and Version Info at the left; the name, version and
       build, the packages loaded, Windows' version and memory at the right }
     procedure AboutDialog;
@@ -605,7 +607,22 @@ begin
       Exit(True);
     end;
   end;
-  { the platform's help documents (help\*.md): from the IDE's folder up }
+  Result := ShowDocuments;
+end;
+
+{ a document's title: its first heading, else the file's name }
+function DocumentTitle(const AFileName: string): string;
+begin
+  for var Line in TFile.ReadAllLines(AFileName, TEncoding.UTF8) do
+    if Line.TrimLeft([#$FEFF]).StartsWith('# ') then
+      Exit(Trim(Copy(Line.TrimLeft([#$FEFF]), 3, MaxInt)));
+  Result := ChangeFileExt(ExtractFileName(AFileName), '');
+end;
+
+function TIdeHelp.ShowDocuments: Boolean;
+begin
+  Result := False;
+  { from the IDE's folder up }
   var Root := ExtractFilePath(ParamStr(0));
   while (Length(Root) > 3) and not DirectoryExists(Root + 'help') do
     Root := ExtractFilePath(ExcludeTrailingPathDelimiter(Root));
@@ -614,8 +631,8 @@ begin
   var Documents := TDirectory.GetFiles(Root + 'help', '*.md');
   var Names: TArray<string> := nil;
   for var Document in Documents do
-    Names := Names + [ExtractFileName(Document)];
-  var Chosen := Shell.ChooseFrom(PlainCaption(SRes(@SCmdHelpContents)), Names);
+    Names := Names + [DocumentTitle(Document)];
+  var Chosen := Shell.ChooseFrom(PlainCaption(SRes(@SCmdHelpDocuments)), Names);
   if (Chosen >= 0) and (Chosen <= High(Documents)) then
   begin
     Shell.OpenFile(Documents[Chosen]);

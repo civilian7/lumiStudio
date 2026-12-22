@@ -1384,7 +1384,7 @@ begin
     HelpButton.Parent := Bar;
     HelpButton.Caption := SRes(@SOptionsHelp);
     HelpButton.SetBounds(Dialog.ClientWidth - 96, 8, 84, 28);
-    HelpButton.OnClick := ToolButtonHandler(procedure begin Vcl.Commands.ExecuteCommand('help.contents'); end);
+    HelpButton.OnClick := ToolButtonHandler(procedure begin Vcl.Commands.ExecuteCommand('help.documents'); end);
     { Delphi's layout: the search box in the title bar, the tree on the left, a line, the page under its title }
     var Body := TPanel.Create(Dialog);
     Body.Parent := Dialog;

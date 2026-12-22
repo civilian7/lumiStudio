@@ -209,7 +209,7 @@ begin
   if AItem.CommandId <> '' then
     ExecuteCommand(AItem.CommandId)
   else if AItem.Path <> '' then
-    Shell.OpenFolder(AItem.Path)
+    Shell.OpenProject(AItem.Path)
   else if AItem.FileName <> '' then
     Shell.OpenFile(AItem.FileName)
   else if AItem.Url <> '' then

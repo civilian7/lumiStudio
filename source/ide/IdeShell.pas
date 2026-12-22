@@ -675,6 +675,8 @@ type
     procedure CloseAll;
     function CloseAllPages: Boolean;
     procedure SaveActiveAs;
+    { the page's file (a unit with its form) written as AFileName and open as it from now on; '' or what stopped it }
+    function SavePageAs(APage: TPageTabSheet; const AFileName: string): string;
     procedure NewUnit;
     { File > New > Data Module: a TDataModule unit and its .form file, opened in the designer (non-visual
       components only) }
@@ -1191,6 +1193,15 @@ type
     procedure OpenFolder(const AFolder: string);
     { no project open: its files closed, its desktop kept, the project manager empty }
     procedure CloseProject;
+    { the project open and its group closed, changed files asked about: False when cancelled }
+    function CloseProjectAndGroup: Boolean;
+    { a project (its folder or file, or a group's file) in the place of the one open, as Delphi's Open Project:
+      False when closing that one was cancelled }
+    function OpenProject(const APath: string): Boolean;
+    { raises when no folder is open: a new file has nowhere to go (it went to the drive's root) }
+    procedure NeedFolder;
+    { the page's file is AFileName from now on (Save As, Rename Unit) }
+    procedure SetPageFile(APage: TPageTabSheet; const AFileName: string);
     function OpenFile(const AFileName: string): TCodeEditor;
     function ActiveEditor: TCodeEditor;
     procedure SaveActive;
@@ -1739,6 +1750,8 @@ begin
       GCommandWhen.AddOrSetValue(Entry.Id, Entry.When);
   { in the project manager's menu, not in the main one }
   GCommandWhen.AddOrSetValue('project.buildAllConfigurations', 'idle');
+  { in New Items only }
+  GCommandWhen.AddOrSetValue('file.new.testCase', 'projectPages');
   SetCommandContext(
     function(AId: string): Boolean
     begin
@@ -3048,8 +3061,11 @@ begin
       'view', '', '', '', Self);
   { the repository items put into File > New (Customize) }
   for var Number := 1 to 20 do
+  begin
     RegisterCommand('file.new.item.' + IntToStr(Number), NewMenuItemTitle(Self, Number - 1), NewMenuItemRun(Self, Number - 1),
       'file', '', '', '', Self);
+    GCommandWhen.AddOrSetValue('file.new.item.' + IntToStr(Number), 'folder');
+  end;
   RegisterCommand('edit.quickFix', function: string begin Result := SRes(@SQuickFix); end,
     procedure(ACall: TCommandCall) begin Diagnostics.QuickFixCommand; end, 'edit', 'Alt+Enter', '', '', Self);
   RegisterCommand('edit.macro.record', function: string begin Result := SRes(@SMacroRecord); end,
@@ -3640,6 +3656,12 @@ begin
     Result := 'ANSI ' + IntToStr(AEncoding.CodePage);
 end;
 
+{ what the formatter and the documentation comments work on }
+function IsPascalSource(const AFileName: string): Boolean;
+begin
+  Result := ',.pas,.fpr,.fpk,.dpr,.dpk,.inc,.lpr,.pp,'.Contains(',' + LowerCase(ExtractFileExt(AFileName)) + ',');
+end;
+
 function TIdeShell.ContextOf(const AWhen: string): Boolean;
 begin
   if (GContextBatch = 0) or not GContextShotValid then
@@ -3679,15 +3701,26 @@ begin
   else if AWhen = 'fileSets' then
     Result := Desktops.HasFileSets
   else if AWhen = 'pagesOrProject' then
-    Result := Assigned(Tabs.ActivePage) or (FFolder <> '')
+    Result := Assigned(Tabs.ActivePage) or (FFolder <> '') or (ProjectArea.GroupFile <> '')
+  else if AWhen = 'folder' then
+    Result := FFolder <> ''
+  else if AWhen = 'repository' then
+    Result := Length(RepositoryItems) > 0
+  else if AWhen = 'saveable' then
+    Result := Assigned(Design) or Assigned(Code) or ApiClient.Owns(Tabs.ActivePage)
   else if AWhen = 'file' then
     Result := Assigned(Design) or Assigned(Code)
   else if AWhen = 'modified' then
-    Result := (Assigned(Design) and Design.Modified) or (Assigned(Code) and Code.Modified)
+    Result := (Assigned(Design) and Design.Modified) or (Assigned(Code) and Code.Modified) or
+      (ApiClient.Owns(Tabs.ActivePage) and ApiClient.Modified)
   else if AWhen = 'code' then
     Result := Assigned(Code)
   else if AWhen = 'writable' then
     Result := Assigned(Code) and not Code.ReadOnly
+  else if AWhen = 'pascal' then
+    Result := Assigned(Code) and not Code.ReadOnly and IsPascalSource(Tabs.ActivePage.Hint)
+  else if AWhen = 'nonVisual' then
+    Result := Assigned(Design) and (Length(Design.Designer.NonVisualComponents) > 0)
   else if AWhen = 'design' then
     Result := Assigned(Design)
   else if AWhen = 'designSelection' then
@@ -3762,6 +3795,8 @@ end;
 
 procedure TIdeShell.MainMenuPopup(Sender: TObject);
 begin
+  { what differs from form to form (Lock Controls) }
+  CheckViewItems;
   { the Window menu's open windows (made as it opens) }
   if Sender = WindowMenuItem then
     WindowMenuPopup(Sender);
@@ -4343,11 +4378,15 @@ begin
         Exit;
       var Name := Editor.WordAtTextPosition(Editor.TextPosition);
       if not IsValidIdent(Name) then
+      begin
+        Log(SRes(@SNoWordAtCaret));
         Exit;
-      if AId = 'search.findLocalReferences' then
+      end;
+      { no project open: the file alone }
+      if (AId = 'search.findLocalReferences') or (FFolder = '') then
         FindInFiles('\b' + Name + '\b', ExtractFileName(Tabs.ActivePage.Hint), ExtractFilePath(Tabs.ActivePage.Hint),
           False, True)
-      else if FFolder <> '' then
+      else
         FindInFiles('\b' + Name + '\b', '*.pas;*.fpr;*.dpr;*.inc;*.form', FFolder, False, True);
     end);
 
@@ -4372,10 +4411,15 @@ begin
 
   Router.Route('file.new.other', procedure
     begin
-      var Ids := NewItemIds;
+      { what can be made now: a form needs a project's folder }
+      var Ids: TArray<string> := nil;
       var Titles: TArray<string> := nil;
-      for var Id in Ids do
-        Titles := Titles + [PlainCaption(FindCommand(Id).Caption)];
+      for var Id in NewItemIds do
+        if FindCommand(Id).IsAvailable then
+        begin
+          Ids := Ids + [Id];
+          Titles := Titles + [PlainCaption(FindCommand(Id).Caption)];
+        end;
       { the plugins' wizards (wizard.register), then the object repository's items }
       for var Wizard in PluginWizards do
         if Assigned(FindCommand(Wizard.Command)) then
@@ -4383,7 +4427,9 @@ begin
           Ids := Ids + [Wizard.Command];
           Titles := Titles + [Wizard.Title];
         end;
-      var Items := RepositoryItems;
+      var Items: TArray<string> := nil;
+      if FFolder <> '' then
+        Items := RepositoryItems;
       Titles := Titles + Items;
       var Chosen := ChooseFrom(PlainCaption(SRes(@SCmdFileNewOther)), Titles);
       if (Chosen >= 0) and (Chosen <= High(Ids)) then
@@ -4571,7 +4617,7 @@ begin
     var Address := '';
     if SCInputQuery(DialogCaption(SRes(@SCmdSearchFindError)), SRes(@SPromptErrorAddress), Address) and (Trim(Address) <> '') and
       not FindErrorAt(Address) then
-      Log(Format(SRes(@SFindErrorNotFound), [Trim(Address)]));
+      ShowMessageBox(Format(SRes(@SFindErrorNotFound), [Trim(Address)]), mkWarning);
   end);
 
   Router.Route('help.bugReport', procedure begin HelpArea.CreateBugReport; end);
@@ -4607,6 +4653,7 @@ begin
   Router.Route('run.pause', procedure begin if Debugging.DebugRunning and not Debugging.DebugPaused then Debugging.DebugSend('{"cmd":"pause"}'); end);
   Router.Route('run.toggleBreakpoint', procedure begin Debugging.ToggleBreakpoint; end);
   Router.Route('help.contents', procedure begin HelpArea.ShowHelp; end);
+  Router.Route('help.documents', procedure begin HelpArea.ShowDocuments; end);
 
   { File > New > Package: beside the open project, in its group (Delphi adds it to the project group) }
   Router.Route('file.new.package', procedure begin NewProjects.NewProjectDialog('package', False); end);
@@ -4634,6 +4681,11 @@ begin
         FolderDialog.Options := [fdoPickFolders];
         if FolderDialog.Execute(Handle) then
         begin
+          { files there already are not written over unasked }
+          var Taken := ProjectArea.SaveProjectAsConflicts(FolderDialog.FileName);
+          if (Taken > 0) and (Vcl.Base.Dialogs.ShowMessageBox(SRes(@SAskReplaceFiles, [FolderDialog.FileName, Taken]),
+            mkConfirmation, [mbnYes, mbnNo]) <> IDYES) then
+            Exit;
           var Failure := ProjectArea.SaveProjectAs(FolderDialog.FileName);
           if Failure <> '' then
             Vcl.Base.Dialogs.ShowMessageBox(Failure, mkError);
@@ -4772,7 +4824,7 @@ begin
                 Vcl.Base.Dialogs.ShowMessageBox(Failure, mkError);
               end
               else
-                Shell.OpenFolder(Folder);
+                Shell.OpenProject(Folder);
             end);
         end).Start;
     end);
@@ -4848,6 +4900,11 @@ begin
       if Editor = nil then
         Exit;
       var Name := Editor.WordAtTextPosition(Editor.TextPosition);
+      if not IsValidIdent(Name) then
+      begin
+        Log(SRes(@SNoWordAtCaret));
+        Exit;
+      end;
       if AId = 'search.callHierarchy' then
         CodeInsight.ShowCallHierarchy(Name)
       else
@@ -5142,8 +5199,7 @@ begin
   Router.Route('edit.formatSource', procedure
     begin
       var Editor := ActiveEditor;
-      if (Editor = nil) or (Tabs.ActivePage = nil) or not ',.pas,.fpr,.fpk,.dpr,.dpk,.inc,.lpr,.pp,'.Contains(
-        ',' + LowerCase(ExtractFileExt(Tabs.ActivePage.Hint)) + ',') then
+      if (Editor = nil) or not IsPascalSource(Tabs.ActivePage.Hint) then
         Exit;
       var Formatted: string;
       if not FormatPascalChecked(Editor.Text, Settings.FormatOptionsFor(Tabs.ActivePage.Hint), Formatted) then
@@ -5341,6 +5397,12 @@ begin
       Exit(FileMenu.Items[Index]);
 end;
 
+{ a path as a menu's caption: its & is a character, not the access key }
+function PathCaption(const APath: string): string;
+begin
+  Result := APath.Replace('&', '&&');
+end;
+
 function TIdeShell.FavoriteMenuItem: TMenuItem;
 begin
   Result := nil;
@@ -5359,11 +5421,9 @@ begin
     Exit;
   Item.Items.Clear;
   for var Folder in Options.FavoriteProjects.Split(['|'], TStringSplitOptions.ExcludeEmpty) do
-    Item.AddItem(Folder, ClickWith(Folder, procedure(AFolder: string)
-      begin
-        if DirectoryExists(AFolder) then
-          OpenFolder(AFolder);
-      end));
+    { one not there now is left out, as Reopen does; the list keeps it }
+    if DirectoryExists(Folder) then
+      Item.AddItem(PathCaption(Folder), ClickWith(Folder, procedure(AFolder: string) begin OpenProject(AFolder); end));
   if Item.Items.Count > 0 then
     Item.AddSeparator;
   Item.AddItem(SRes(@SCmdFileOpenFavoriteProperties), MenuClickOf('file.openFavorite.properties'));
@@ -5513,15 +5573,15 @@ begin
   end;
   { Delphi's: the projects, a line, the files }
   for var Folder in Recent do
-    Item.AddItem(Folder, ClickWith(Folder, procedure(AFolder: string)
+    Item.AddItem(PathCaption(Folder), ClickWith(Folder, procedure(AFolder: string)
       begin
         if DirectoryExists(AFolder) or FileExists(AFolder) then
-          OpenFolder(AFolder);
+          OpenProject(AFolder);
       end));
   if (Length(Recent) > 0) and (Length(Files) > 0) then
     Item.AddSeparator;
   for var FileName in Files do
-    Item.AddItem(FileName, ClickWith(FileName, procedure(AFileName: string)
+    Item.AddItem(PathCaption(FileName), ClickWith(FileName, procedure(AFileName: string)
       begin
         if FileExists(AFileName) then
           OpenFile(AFileName);
@@ -5535,8 +5595,8 @@ begin
   for var FileName in AFiles do
     if DirectoryExists(FileName) or IsProjectFileName(FileName) or SameText(ExtractFileExt(FileName), '.lumigroup') then
       Project := FileName;
-  if Project <> '' then
-    OpenFolder(Project);
+  if (Project <> '') and not OpenProject(Project) then
+    Exit;
   for var FileName in AFiles do
     if FileExists(FileName) and not IsProjectFileName(FileName) and not SameText(ExtractFileExt(FileName), '.lumigroup') then
       OpenFile(FileName);
@@ -5592,8 +5652,13 @@ begin
   var FileDialog := Vcl.Base.Dialogs.TFileOpenDialog.Create(nil);
   try
     FileDialog.InitialDir := FFolder;
+    { several at once; a project's file opens the project, as in Delphi }
+    FileDialog.Options := FileDialog.Options + [fdoAllowMultiSelect];
+    var Projects := '*' + ProjectFileExtension + ';*.lumigroup';
+    FileDialog.Filter := SRes(@SFilterSourceFiles) + '|*.pas;*.inc;*.form;*.fpr;*.fpk;*.dpr;*.dpk;*.iss;*.css;*.md;' + Projects +
+      '|' + SRes(@SFilterProjectFiles) + '|' + Projects + '|' + SRes(@SFilterAllFiles) + '|*.*';
     if FileDialog.Execute(Handle) then
-      OpenFile(FileDialog.FileName);
+      OpenDroppedFiles(FileDialog.Files.ToStringArray);
   finally
     FileDialog.Free;
   end;
@@ -6698,7 +6763,7 @@ begin
       ';*.lumigroup';
     ProjectDialog.InitialDir := FFolder;
     if ProjectDialog.Execute(Handle) then
-      OpenFolder(ProjectDialog.FileName);
+      OpenProject(ProjectDialog.FileName);
   finally
     ProjectDialog.Free;
   end;
@@ -6911,7 +6976,7 @@ end;
 procedure TIdeShell.AddRecent(const AFolder: string);
 begin
   { a test run leaves the user's list alone }
-  if Vcl.Base.Forms.Application.Unattended then
+  if Vcl.Base.Forms.Application.Unattended or (AFolder = '') then
     Exit;
   { the entries kept as they are written, a folder not there now too (a drive not connected): the menu leaves it out,
     the list does not lose it }
@@ -7025,6 +7090,41 @@ begin
   FFolder := '';
   FillProjectTree;
   UpdateChrome;
+end;
+
+function TIdeShell.CloseProjectAndGroup: Boolean;
+begin
+  if FFolder <> '' then
+    CloseProject;
+  Result := FFolder = '';
+  if not Result or (ProjectArea.GroupFile = '') then
+    Exit;
+  ProjectArea.GroupFile := '';
+  ProjectArea.GroupProjects := nil;
+  ProjectArea.GroupDependencies := nil;
+  FillProjectTree;
+  UpdateChrome;
+end;
+
+function TIdeShell.OpenProject(const APath: string): Boolean;
+begin
+  Result := True;
+  var Target := ExcludeTrailingPathDelimiter(ExpandFileName(APath));
+  if IsProjectFileName(Target) and FileExists(Target) then
+    Target := ExtractFileDir(Target);
+  { the one open already, or another of its group: the files open stay }
+  var Stays := SameText(Target, FFolder);
+  for var Project in ProjectArea.GroupProjects do
+    Stays := Stays or SameText(Project, Target);
+  if not Stays and not CloseProjectAndGroup then
+    Exit(False);
+  OpenFolder(APath);
+end;
+
+procedure TIdeShell.NeedFolder;
+begin
+  if FFolder = '' then
+    raise ECommandError.Create('no project open');
 end;
 
 { a file's icon in the project manager: by its kind }
@@ -7428,10 +7528,12 @@ function TIdeShell.FindErrorAt(const AAddress: string): Boolean;
 begin
   Result := False;
   var Address := Trim(AAddress).Replace('$', '').Replace('0x', '');
-  if (Address = '') or (LastOutput = '') or not FileExists(LastOutput) then
+  { the program on disk: built before the IDE was started again too }
+  var Output := ProjectArea.ProjectOutput;
+  if (Address = '') or not FileExists(Output) then
     Exit;
   var Answer := '';
-  RunToEnd(ExtractFilePath(ParamStr(0)) + 'lumidbg.exe', ['where', LastOutput, '=' + Address], Answer);
+  RunToEnd(ExtractFilePath(ParamStr(0)) + 'lumidbg.exe', ['where', Output, '=' + Address], Answer);
   for var Line in Answer.Split([#10]) do
   begin
     var Event := ParseJsonObject(Trim(Line));
@@ -7440,7 +7542,7 @@ begin
     try
       if Event.Contains('file') then
       begin
-        var FileName := ExpandFileName(ExtractFilePath(LastOutput) + Event.S['file']);
+        var FileName := ExpandFileName(ExtractFilePath(Output) + Event.S['file']);
         if not FileExists(FileName) and (FFolder <> '') then
           FileName := TPath.Combine(FFolder, ExtractFileName(Event.S['file']));
         var Place := Default(TCodePlace);
@@ -8120,8 +8222,9 @@ begin
     DialogButtons(Dialog);
     { Delphi's: the width's choices and the height's side by side }
     var Column := (Dialog.ClientWidth - 48) div 2;
-    ArrangeRows(Dialog, 16, 16, Column, 0, [Height, HeightValue]);
-    ArrangeRows(Dialog, 32 + Column, 16, Column, 0, [Width, WidthValue]);
+    var Bottom := ArrangeRows(Dialog, 16, 16, Column, 0, [Height, HeightValue]);
+    Bottom := Max(Bottom, ArrangeRows(Dialog, 32 + Column, 16, Column, 0, [Width, WidthValue]));
+    Dialog.ClientHeight := Bottom + 16 + 44;
     if Dialog.ShowModal = mrOk then
       ApplySize(Width.ItemIndex, WidthValue.Value, Height.ItemIndex, HeightValue.Value);
   finally
@@ -8135,6 +8238,9 @@ begin
     Exit;
   var Dialog := ModalDialog(PlainCaption(SRes(@SCmdEditScale)), dsSmall);
   try
+    var PercentName := TLabel.Create(Dialog);
+    PercentName.Parent := Dialog;
+    PercentName.Caption := SRes(@SScalePercent);
     var Percent := TSpinEdit.Create(Dialog);
     Percent.Parent := Dialog;
     Percent.Min := 10;
@@ -8586,6 +8692,9 @@ begin
   var States: TArray<Boolean> := [EditorsWordWrap, EditorsMinimap, EditorsMinimapLarge, EditorsStickyScroll,
     Assigned(CodeInsight) and CodeInsight.EditorsParameterNames, Assigned(CodeInsight) and CodeInsight.EditorsCodeLens,
     Assigned(Desktops) and Desktops.ZenOn, Options.ToolCaptions];
+  { the form in front: its controls locked }
+  Ids := Ids + ['edit.lockControls'];
+  States := States + [Assigned(FormDesigner) and Assigned(FormDesigner.ActiveDesign) and FormDesigner.ActiveDesign.Designer.Locked];
   { the tool bars shown }
   for var Bar in ['standard', 'view', 'debug', 'desktop'] do
   begin
@@ -13776,8 +13885,8 @@ end;
 
 procedure TIdeShell.CloseAll;
 begin
-  if FFolder <> '' then
-    CloseProject
+  if (FFolder <> '') or (ProjectArea.GroupFile <> '') then
+    CloseProjectAndGroup
   else
     CloseAllPages;
 end;
@@ -13789,23 +13898,103 @@ begin
     ApiClient.SaveAs;
     Exit;
   end;
-  var Editor := ActiveEditor;
-  if Editor = nil then
+  var Page := Tabs.ActivePage;
+  var Editor := EditorOnPage(Page);
+  if (Editor = nil) and (FormDesigner.DesignOnPage(Page) = nil) then
     Exit;
+  var OldFile := Page.Hint;
   var SaveDialog := Vcl.Base.Dialogs.TFileSaveDialog.Create(nil);
   try
-    SaveDialog.InitialDir := ExtractFilePath(Tabs.ActivePage.Hint);
-    SaveDialog.FileName := ExtractFileName(Tabs.ActivePage.Hint);
+    SaveDialog.InitialDir := ExtractFilePath(OldFile);
+    SaveDialog.FileName := ExtractFileName(OldFile);
+    { a name typed without its extension gets the file's }
+    var Extension := ExtractFileExt(OldFile);
+    if Extension <> '' then
+      SaveDialog.Filter := '*' + Extension + '|*' + Extension + '|' + SRes(@SFilterAllFiles) + '|*.*';
+    SaveDialog.DefaultExt := Extension;
     if not SaveDialog.Execute(Handle) then
       Exit;
-    SaveEditorFile(Editor, SaveDialog.FileName);
-    Tabs.ActivePage.Hint := SaveDialog.FileName;
-    Tabs.ActivePage.Caption := ExtractFileName(SaveDialog.FileName);
-    Log(SRes(@SLogSave, [ExtractFileName(SaveDialog.FileName)]));
-    OpenFolder(FFolder);
+    var Failure := SavePageAs(Page, SaveDialog.FileName);
+    if Failure <> '' then
+      ShowMessageBox(Failure, mkError);
   finally
     SaveDialog.Free;
   end;
+end;
+
+procedure TIdeShell.SetPageFile(APage: TPageTabSheet; const AFileName: string);
+begin
+  APage.Hint := AFileName;
+  APage.Caption := ExtractFileName(AFileName);
+  var Editor := EditorOnPage(APage);
+  if Editor = nil then
+    Exit;
+  for var Bar in NavBars do
+    if Bar.Editor = Editor then
+      Bar.FileName := AFileName;
+  var Language := HighlighterFor(AFileName);
+  if Language <> '' then
+    Editor.SetLanguage(Language);
+end;
+
+function TIdeShell.SavePageAs(APage: TPageTabSheet; const AFileName: string): string;
+begin
+  Result := '';
+  var OldFile := APage.Hint;
+  var NewFile := ExpandFileName(AFileName);
+  if SameText(ExpandFileName(OldFile), NewFile) then
+  begin
+    SavePage(APage);
+    Exit;
+  end;
+  for var I := 0 to Tabs.PageCount - 1 do
+    if (Tabs.Pages[I] <> APage) and SameText(Tabs.Pages[I].Hint, NewFile) then
+      Exit(SRes(@SSaveAsOpen, [NewFile]));
+
+  { a unit is named as its file: its unit line, and the program's uses, as Delphi does; the old file stays as it was }
+  var Editor := EditorOnPage(APage);
+  var OldName := ChangeFileExt(ExtractFileName(OldFile), '');
+  var NewName := ChangeFileExt(ExtractFileName(NewFile), '');
+  var IsUnit := SameText(ExtractFileExt(OldFile), '.pas') and SameText(ExtractFileExt(NewFile), '.pas');
+  var Renamed := IsUnit and not SameText(OldName, NewName);
+  if Renamed and not IsValidIdent(NewName, True) then
+    Exit(SRes(@SUnitNameInvalid, [NewName]));
+
+  { the form goes with its unit }
+  var Design := FormDesigner.DesignOnPage(APage);
+  var OldForm := ChangeFileExt(OldFile, '.form');
+  var NewForm := ChangeFileExt(NewFile, '.form');
+  if Assigned(Design) and (IsUnit or (Editor = nil)) then
+  begin
+    Design.FileName := NewForm;
+    FormDesigner.SaveDesign(Design);
+  end
+  else if IsUnit and FileExists(OldForm) then
+    TFile.Copy(OldForm, NewForm, True);
+
+  if Assigned(Editor) then
+  begin
+    if Renamed then
+      ReplaceEditorText(Editor, RenameUnitInText(Editor.Text, OldName, NewName), False);
+    SaveEditorFile(Editor, NewFile);
+  end;
+  SetPageFile(APage, NewFile);
+  AddRecentFile(NewFile);
+  EmitEvent('module.saved', ['path', NewFile]);
+  Log(SRes(@SLogSave, [ExtractFileName(NewFile)]));
+
+  if FFolder = '' then
+    Exit;
+  var MainFile := ProjectArea.ProjectMainFile;
+  if Renamed and FileExists(MainFile) and SameText(ExtractFileDir(OldFile), ExtractFileDir(NewFile)) then
+  begin
+    var Before := UnitText(MainFile);
+    var After := RenameUnitInText(Before, OldName, NewName);
+    if After <> Before then
+      SetUnitText(MainFile, After, True);
+  end;
+  FillProjectTree;
+  Git.GitRefresh;
 end;
 
 { Unit1.pas, Unit2.pas, ...: the first name free in the project folder }
@@ -13850,6 +14039,7 @@ end;
 
 procedure TIdeShell.NewUnit;
 begin
+  NeedFolder;
   var Name := FreeName('Unit', '.pas');
   var Path := IncludeTrailingPathDelimiter(FFolder) + Name + '.pas';
   WriteSourceFile(Path, 'unit ' + Name + ';' + sLineBreak + sLineBreak + 'interface' + sLineBreak + sLineBreak +
@@ -14042,6 +14232,7 @@ end;
 procedure TIdeShell.NewDataModule;
 begin
   { Delphi's names: DataModule1 in Unit2.pas }
+  NeedFolder;
   var Name := FreeFormName('DataModule');
   var UnitName := FreeName('Unit', '.pas');
   var Folder := IncludeTrailingPathDelimiter(FFolder);
@@ -14067,6 +14258,7 @@ end;
 procedure TIdeShell.NewFrame;
 begin
   { Delphi's names: Frame1 in Unit3.pas (no variable: a frame is placed on forms) }
+  NeedFolder;
   var Name := FreeFormName('Frame');
   var UnitName := FreeName('Unit', '.pas');
   var Folder := IncludeTrailingPathDelimiter(FFolder);
@@ -17101,7 +17293,7 @@ begin
         Settings.OptionsDialog(StrToIntDef(Copy(AEntry.Value, 6, MaxInt), 0))
       else
         ExecuteCommand(AEntry.Value);
-    ikRecent: OpenFolder(AEntry.Value);
+    ikRecent: OpenProject(AEntry.Value);
     ikCommand: ExecuteCommand(AEntry.Value);
     ikFile: OpenFile(AEntry.Value);
     ikComponent:
@@ -17791,8 +17983,12 @@ begin
   if SCInputQuery(DialogCaption(SRes(@SCmdSearchGoToLine)), SRes(@SPromptLineNumber), Answer) then
   begin
     var LineNumber := StrToIntDef(Trim(Answer), 0);
-    if (LineNumber >= 1) and (LineNumber <= Editor.Lines.Count) then
-      Editor.GoToLine(LineNumber);
+    { past the end: the last line, as Delphi; a folded one is unfolded }
+    if LineNumber >= 1 then
+    begin
+      RecordPlace;
+      Editor.GoToLineAndSetPosition(Min(LineNumber, Editor.Lines.Count));
+    end;
   end;
 end;
 

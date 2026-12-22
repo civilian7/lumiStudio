@@ -381,12 +381,8 @@ begin
   { opened: in the group, or in the place of what was open }
   if ADetails.AddToGroup and (Shell.FFolder <> '') then
     Shell.ProjectArea.AddProjectToGroup(Result)
-  else if Shell.FFolder <> '' then
-  begin
-    Shell.CloseProject;
-    if Shell.FFolder <> '' then
-      Exit;
-  end;
+  else if not Shell.CloseProjectAndGroup then
+    Exit;
   Shell.OpenFolder(Result);
   if Shell.Options.WelcomeCloseOnNew then
     Shell.StartPage.CloseWelcome;

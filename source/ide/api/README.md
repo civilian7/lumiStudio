@@ -374,6 +374,7 @@ Arguments: `name: type`, `?` when optional.
 | `help.bugReport` | Create Bug Report |  |  |
 | `help.checkUpdates` | Check for Updates |  |  |
 | `help.contents` | RAD Studio Help |  |  |
+| `help.documents` | Help Documents |  |  |
 | `help.gettingStarted` | Getting Started |  |  |
 | `help.lookup` | A word's help topic | keyword: string | found: boolean?, keyword: string?, text: string?, url: string? |
 | `help.removeAboutLine` | Remove a line from Help > About | text: string |  |

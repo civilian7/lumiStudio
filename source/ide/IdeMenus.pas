@@ -299,6 +299,7 @@ resourcestring
   SCmdWindowDeleteFileSet = '파일 묶음 삭제(&D)...';
   SCmdHelp = '도움말(&H)';
   SCmdHelpContents = '도움말(&H)';
+  SCmdHelpDocuments = '도움말 문서(&D)...';
   SCmdHelpGettingStarted = '시작하기(&G)';
   SCmdHelpWhatsNew = '새 기능(&W)';
   SCmdHelpBugReport = '버그 보고서 만들기(&B)';
@@ -344,7 +345,7 @@ type
   end;
 
 const
-  MenuEntries: array[0..365] of TMenuEntry = (
+  MenuEntries: array[0..366] of TMenuEntry = (
     (Level: 0; Id: 'file'; Title: @SCmdFile; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
     (Level: 1; Id: 'file.new'; Title: @SCmdFileNew; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
     (Level: 2; Id: 'file.new.project'; Title: @SCmdFileNewProject; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
@@ -352,14 +353,14 @@ const
     (Level: 2; Id: 'file.new.vclApp'; Title: @SCmdFileNewVclApp; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 2; Id: 'file.new.consoleApp'; Title: @SCmdFileNewConsoleApp; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 2; Id: 'file.new.package'; Title: @SCmdFileNewPackage; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
-    (Level: 2; Id: 'file.new.unit'; Title: @SCmdFileNewUnit; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
-    (Level: 2; Id: 'file.new.form'; Title: @SCmdFileNewForm; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
-    (Level: 2; Id: 'file.new.frame'; Title: @SCmdFileNewFrame; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
-    (Level: 2; Id: 'file.new.dataModule'; Title: @SCmdFileNewDataModule; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
+    (Level: 2; Id: 'file.new.unit'; Title: @SCmdFileNewUnit; Shortcut: ''; IsMenu: False; When: 'folder'; Hidden: False),
+    (Level: 2; Id: 'file.new.form'; Title: @SCmdFileNewForm; Shortcut: ''; IsMenu: False; When: 'folder'; Hidden: False),
+    (Level: 2; Id: 'file.new.frame'; Title: @SCmdFileNewFrame; Shortcut: ''; IsMenu: False; When: 'folder'; Hidden: False),
+    (Level: 2; Id: 'file.new.dataModule'; Title: @SCmdFileNewDataModule; Shortcut: ''; IsMenu: False; When: 'folder'; Hidden: False),
     (Level: 2; Id: 'file.new.document'; Title: @SCmdFileNewDocument; Shortcut: ''; IsMenu: False; When: 'project'; Hidden: False),
     (Level: 2; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 2; Id: 'file.new.other'; Title: @SCmdFileNewOther; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
-    (Level: 2; Id: 'file.new.customize'; Title: @SCmdFileNewCustomize; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
+    (Level: 2; Id: 'file.new.customize'; Title: @SCmdFileNewCustomize; Shortcut: ''; IsMenu: False; When: 'repository'; Hidden: False),
     (Level: 1; Id: 'file.open'; Title: @SCmdFileOpen; Shortcut: 'Ctrl+O'; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'file.openProject'; Title: @SCmdFileOpenProject; Shortcut: 'Ctrl+F11'; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'file.openFromVersionControl'; Title: @SCmdFileOpenFromVersionControl; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
@@ -369,14 +370,14 @@ const
     (Level: 2; Id: 'file.openFavorite.properties'; Title: @SCmdFileOpenFavoriteProperties; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'file.save'; Title: @SCmdFileSave; Shortcut: 'Ctrl+S'; IsMenu: False; When: 'modified'; Hidden: False),
-    (Level: 1; Id: 'file.saveAs'; Title: @SCmdFileSaveAs; Shortcut: ''; IsMenu: False; When: 'file'; Hidden: False),
+    (Level: 1; Id: 'file.saveAs'; Title: @SCmdFileSaveAs; Shortcut: ''; IsMenu: False; When: 'saveable'; Hidden: False),
     (Level: 1; Id: 'file.saveProjectAs'; Title: @SCmdFileSaveProjectAs; Shortcut: ''; IsMenu: False; When: 'project'; Hidden: False),
     (Level: 1; Id: 'file.saveAll'; Title: @SCmdFileSaveAll; Shortcut: 'Shift+Ctrl+S'; IsMenu: False; When: 'anyModified'; Hidden: False),
     (Level: 1; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'file.close'; Title: @SCmdFileClose; Shortcut: ''; IsMenu: False; When: 'pages'; Hidden: False),
     (Level: 1; Id: 'file.closeAll'; Title: @SCmdFileCloseAll; Shortcut: ''; IsMenu: False; When: 'pagesOrProject'; Hidden: False),
     (Level: 1; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
-    (Level: 1; Id: 'file.print'; Title: @SCmdFilePrint; Shortcut: ''; IsMenu: False; When: 'file'; Hidden: False),
+    (Level: 1; Id: 'file.print'; Title: @SCmdFilePrint; Shortcut: ''; IsMenu: False; When: 'code'; Hidden: False),
     (Level: 1; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'file.exit'; Title: @SCmdFileExit; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 0; Id: 'edit'; Title: @SCmdEdit; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
@@ -389,8 +390,8 @@ const
     (Level: 1; Id: 'edit.delete'; Title: @SCmdEditDelete; Shortcut: 'Del'; IsMenu: False; When: 'cut'; Hidden: False),
     (Level: 1; Id: 'edit.selectAll'; Title: @SCmdEditSelectAll; Shortcut: 'Ctrl+A'; IsMenu: False; When: 'codeOrDesign'; Hidden: False),
     (Level: 1; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
-    (Level: 1; Id: 'edit.formatSource'; Title: @SCmdEditFormatSource; Shortcut: 'Ctrl+D'; IsMenu: False; When: 'writable'; Hidden: False),
-    (Level: 1; Id: 'edit.xmlDoc'; Title: @SCmdEditXmlDoc; Shortcut: 'Ctrl+Alt+D'; IsMenu: False; When: 'writable'; Hidden: False),
+    (Level: 1; Id: 'edit.formatSource'; Title: @SCmdEditFormatSource; Shortcut: 'Ctrl+D'; IsMenu: False; When: 'pascal'; Hidden: False),
+    (Level: 1; Id: 'edit.xmlDoc'; Title: @SCmdEditXmlDoc; Shortcut: 'Ctrl+Alt+D'; IsMenu: False; When: 'pascal'; Hidden: False),
     (Level: 1; Id: 'edit.codeAssist'; Title: @SCmdEditCodeAssist; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
     (Level: 2; Id: 'editor.alignLines'; Title: @SCmdEditorAlignLines; Shortcut: ''; IsMenu: False; When: 'writable'; Hidden: False),
     (Level: 2; Id: 'editor.swapAssignment'; Title: @SCmdEditorSwapAssignment; Shortcut: ''; IsMenu: False; When: 'writable'; Hidden: False),
@@ -415,7 +416,7 @@ const
     (Level: 2; Id: 'edit.flipChildren.all'; Title: @SCmdEditFlipChildrenAll; Shortcut: ''; IsMenu: False; When: 'design'; Hidden: False),
     (Level: 2; Id: 'edit.flipChildren.selected'; Title: @SCmdEditFlipChildrenSelected; Shortcut: ''; IsMenu: False; When: 'designSelection'; Hidden: False),
     (Level: 1; Id: 'edit.tabOrder'; Title: @SCmdEditTabOrder; Shortcut: ''; IsMenu: False; When: 'design'; Hidden: False),
-    (Level: 1; Id: 'edit.creationOrder'; Title: @SCmdEditCreationOrder; Shortcut: ''; IsMenu: False; When: 'design'; Hidden: False),
+    (Level: 1; Id: 'edit.creationOrder'; Title: @SCmdEditCreationOrder; Shortcut: ''; IsMenu: False; When: 'nonVisual'; Hidden: False),
     (Level: 1; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'form.check'; Title: @SCmdFormCheck; Shortcut: ''; IsMenu: False; When: 'design'; Hidden: False),
     (Level: 1; Id: 'edit.lockControls'; Title: @SCmdEditLockControls; Shortcut: ''; IsMenu: False; When: 'design'; Hidden: False),
@@ -423,15 +424,15 @@ const
     (Level: 1; Id: 'search.find'; Title: @SCmdSearchFind; Shortcut: 'Ctrl+F'; IsMenu: False; When: 'code'; Hidden: False),
     (Level: 1; Id: 'search.again'; Title: @SCmdSearchAgain; Shortcut: 'F3'; IsMenu: False; When: 'code'; Hidden: False),
     (Level: 1; Id: 'search.incremental'; Title: @SCmdSearchIncremental; Shortcut: 'Ctrl+E'; IsMenu: False; When: 'code'; Hidden: False),
-    (Level: 1; Id: 'search.replace'; Title: @SCmdSearchReplace; Shortcut: 'Ctrl+R'; IsMenu: False; When: 'code'; Hidden: False),
+    (Level: 1; Id: 'search.replace'; Title: @SCmdSearchReplace; Shortcut: 'Ctrl+R'; IsMenu: False; When: 'writable'; Hidden: False),
     (Level: 1; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'search.findInFiles'; Title: @SCmdSearchFindInFiles; Shortcut: 'Shift+Ctrl+F'; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'search.advanced'; Title: @SCmdSearchAdvanced; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
     (Level: 2; Id: 'search.findInForms'; Title: @SCmdSearchFindInForms; Shortcut: ''; IsMenu: False; When: 'project'; Hidden: False),
     (Level: 2; Id: 'search.replaceInForms'; Title: @SCmdSearchReplaceInForms; Shortcut: ''; IsMenu: False; When: 'project'; Hidden: False),
     (Level: 2; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
-    (Level: 2; Id: 'search.structuralSearch'; Title: @SCmdSearchStructuralSearch; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
-    (Level: 2; Id: 'search.structuralReplace'; Title: @SCmdSearchStructuralReplace; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
+    (Level: 2; Id: 'search.structuralSearch'; Title: @SCmdSearchStructuralSearch; Shortcut: ''; IsMenu: False; When: 'folder'; Hidden: False),
+    (Level: 2; Id: 'search.structuralReplace'; Title: @SCmdSearchStructuralReplace; Shortcut: ''; IsMenu: False; When: 'folder'; Hidden: False),
     (Level: 1; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'search.goToLine'; Title: @SCmdSearchGoToLine; Shortcut: 'Alt+G'; IsMenu: False; When: 'code'; Hidden: False),
     (Level: 1; Id: 'search.goToDefinition'; Title: @SCmdSearchGoToDefinition; Shortcut: ''; IsMenu: False; When: 'code'; Hidden: False),
@@ -439,7 +440,7 @@ const
     (Level: 1; Id: 'search.goTo'; Title: @SCmdSearchGoTo; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
     (Level: 2; Id: 'messages.next'; Title: @SCmdMessagesNext; Shortcut: 'Alt+F8'; IsMenu: False; When: 'messages'; Hidden: False),
     (Level: 2; Id: 'messages.previous'; Title: @SCmdMessagesPrevious; Shortcut: 'Alt+F7'; IsMenu: False; When: 'messages'; Hidden: False),
-    (Level: 2; Id: 'search.findError'; Title: @SCmdSearchFindError; Shortcut: ''; IsMenu: False; When: 'project'; Hidden: False),
+    (Level: 2; Id: 'search.findError'; Title: @SCmdSearchFindError; Shortcut: ''; IsMenu: False; When: 'built'; Hidden: False),
     (Level: 2; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 2; Id: 'editor.nextChange'; Title: @SCmdEditorNextChange; Shortcut: ''; IsMenu: False; When: 'code'; Hidden: False),
     (Level: 2; Id: 'editor.previousChange'; Title: @SCmdEditorPreviousChange; Shortcut: ''; IsMenu: False; When: 'code'; Hidden: False),
@@ -447,9 +448,9 @@ const
     (Level: 2; Id: 'editor.goToUses'; Title: @SCmdEditorGoToUses; Shortcut: ''; IsMenu: False; When: 'code'; Hidden: False),
     (Level: 2; Id: 'editor.goToVar'; Title: @SCmdEditorGoToVar; Shortcut: ''; IsMenu: False; When: 'code'; Hidden: False),
     (Level: 1; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
-    (Level: 1; Id: 'search.findClass'; Title: @SCmdSearchFindClass; Shortcut: 'Ctrl+Alt+A'; IsMenu: False; When: ''; Hidden: False),
-    (Level: 1; Id: 'search.findSymbol'; Title: @SCmdSearchFindSymbol; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
-    (Level: 1; Id: 'search.browseSymbol'; Title: @SCmdSearchBrowseSymbol; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
+    (Level: 1; Id: 'search.findClass'; Title: @SCmdSearchFindClass; Shortcut: 'Ctrl+Alt+A'; IsMenu: False; When: 'folder'; Hidden: False),
+    (Level: 1; Id: 'search.findSymbol'; Title: @SCmdSearchFindSymbol; Shortcut: ''; IsMenu: False; When: 'folder'; Hidden: False),
+    (Level: 1; Id: 'search.browseSymbol'; Title: @SCmdSearchBrowseSymbol; Shortcut: ''; IsMenu: False; When: 'folder'; Hidden: False),
     (Level: 1; Id: 'search.findOriginalSymbol'; Title: @SCmdSearchFindOriginalSymbol; Shortcut: ''; IsMenu: False; When: 'code'; Hidden: False),
     (Level: 1; Id: 'search.references'; Title: @SCmdSearchReferences; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
     (Level: 2; Id: 'search.findReferences'; Title: @SCmdSearchFindReferences; Shortcut: 'Shift+Ctrl+Enter'; IsMenu: False; When: 'code'; Hidden: False),
@@ -690,6 +691,7 @@ const
     (Level: 1; Id: 'window.deleteFileSet'; Title: @SCmdWindowDeleteFileSet; Shortcut: ''; IsMenu: False; When: 'fileSets'; Hidden: False),
     (Level: 0; Id: 'help'; Title: @SCmdHelp; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
     (Level: 1; Id: 'help.contents'; Title: @SCmdHelpContents; Shortcut: 'F1'; IsMenu: False; When: ''; Hidden: False),
+    (Level: 1; Id: 'help.documents'; Title: @SCmdHelpDocuments; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'help.gettingStarted'; Title: @SCmdHelpGettingStarted; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'help.whatsNew'; Title: @SCmdHelpWhatsNew; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
@@ -1184,7 +1186,7 @@ begin
 end;
 
 const
-  IdeMenuItems: array[0..303] of TResStringItem = (
+  IdeMenuItems: array[0..304] of TResStringItem = (
     (Res: @SCmdFile; Name: 'SCmdFile'),
     (Res: @SCmdFileNew; Name: 'SCmdFileNew'),
     (Res: @SCmdFileNewProject; Name: 'SCmdFileNewProject'),
@@ -1470,6 +1472,7 @@ const
     (Res: @SCmdWindowDeleteFileSet; Name: 'SCmdWindowDeleteFileSet'),
     (Res: @SCmdHelp; Name: 'SCmdHelp'),
     (Res: @SCmdHelpContents; Name: 'SCmdHelpContents'),
+    (Res: @SCmdHelpDocuments; Name: 'SCmdHelpDocuments'),
     (Res: @SCmdHelpGettingStarted; Name: 'SCmdHelpGettingStarted'),
     (Res: @SCmdHelpWhatsNew; Name: 'SCmdHelpWhatsNew'),
     (Res: @SCmdHelpBugReport; Name: 'SCmdHelpBugReport'),

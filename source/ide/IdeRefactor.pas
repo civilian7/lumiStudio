@@ -1607,8 +1607,7 @@ begin
   for var Index := 0 to Shell.Tabs.PageCount - 1 do
     if SameText(Shell.Tabs.Pages[Index].Hint, AUnitFile) then
     begin
-      Shell.Tabs.Pages[Index].Hint := NewFile;
-      Shell.Tabs.Pages[Index].Caption := ExtractFileName(NewFile);
+      Shell.SetPageFile(Shell.Tabs.Pages[Index], NewFile);
       if (Shell.Tabs.Pages[Index].ControlCount > 0) and (Shell.Tabs.Pages[Index].Controls[0] is TCodeEditor) then
         TCodeEditor(Shell.Tabs.Pages[Index].Controls[0]).Modified := False;
     end;

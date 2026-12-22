@@ -4756,6 +4756,7 @@ begin
         StopLine := I;
   var StoppedAt := 0;
   var WhoSeen := '';
+  var Reason := '';
   var WhiteSeen := 0;
   Appeared := False;
   if StopLine >= 0 then
@@ -4774,6 +4775,10 @@ begin
       if WaitFor(function: Boolean begin Result := Shell.Debugging.DebugPaused; end, 10000) then
       begin
         StoppedAt := Shell.Debugging.ExecutionLine;
+        { why, when it is not the breakpoint: the last lines of the event log }
+        Reason := Shell.Debugging.ExecutionFile;
+        for var I := Max(0, Shell.Debugging.EventLog.Items.Count - 8) to Shell.Debugging.EventLog.Items.Count - 1 do
+          Reason := Reason + ' | ' + Shell.Debugging.EventLog.Items[I].Caption;
         WhoSeen := Shell.Debugging.DebugEvaluate('Who');
         Shell.SaveScreenshot(ExtractFilePath(ExpandFileName(ParamStr(1))) + 'use-debug.bmp');
         WhiteSeen := WhiteOnStoppedLine(ExtractFilePath(ExpandFileName(ParamStr(1))) + 'use-debug.bmp');
@@ -4787,8 +4792,8 @@ begin
     Shell.Debugging.DebugTick(nil);
   end;
   Check('use: stopped at a breakpoint, run on', Appeared and (StoppedAt = StopLine + 1) and WhoSeen.Contains('lumi') and Greeted and
-    Greeting.Contains('lumi') and not Shell.Debugging.DebugRunning, Format('line %d stopped %d Who %s title "%s" running %s',
-    [StopLine + 1, StoppedAt, WhoSeen, Greeting, BoolToStr(Shell.Debugging.DebugRunning, True)]));
+    Greeting.Contains('lumi') and not Shell.Debugging.DebugRunning, Format('line %d stopped %d Who %s title "%s" running %s; %s',
+    [StopLine + 1, StoppedAt, WhoSeen, Greeting, BoolToStr(Shell.Debugging.DebugRunning, True), Reason]));
 
   Check('use: the stopped line is white on blue', WhiteSeen > 30, IntToStr(WhiteSeen) + ' white pixels');
 
@@ -4811,6 +4816,160 @@ begin
   WaitFor(function: Boolean begin Result := not Shell.Diagnostics.InsightRunning; end, 20000);
   RemoveTree(FlowRoot);
   Check('use: its folder removed', not DirectoryExists(FlowRoot), FlowRoot);
+end;
+
+{ the File menu: nothing made without a folder, Save As (the unit named as its file, its form with it, the program's
+  uses), Save Project As into a folder with files, one project in the place of another }
+procedure TestFileMenu;
+begin
+  var Root := TPath.Combine(ExtractFilePath(ExpandFileName(ParamStr(1))), 'file-menu-' + IntToStr(GetTickCount64));
+  var First := TPath.Combine(Root, 'First');
+  var Second := TPath.Combine(Root, 'R&D');
+  Shell.CloseProjectAndGroup;
+  Pump;
+
+  { no folder open: the items grey, a call says why and writes nothing (it wrote Unit1.pas at the drive's root) }
+  var AtRoot := FileExists('\Unit1.pas');
+  var Grey := '';
+  for var Id in ['file.new.unit', 'file.new.form', 'file.new.frame', 'file.new.dataModule', 'file.saveProjectAs'] do
+    if FindCommand(Id).IsAvailable then
+      Grey := Grey + Id + ' ';
+  var Refused := '';
+  try
+    Shell.NewUnit;
+  except
+    on E: Exception do
+      Refused := E.Message;
+  end;
+  Check('file: no new unit without a project', (Grey = '') and (Refused <> '') and (FileExists('\Unit1.pas') = AtRoot),
+    Grey + Refused);
+
+  for var Folder in [First, Second] do
+  begin
+    ForceDirectories(Folder);
+    TFile.WriteAllText(TPath.Combine(Folder, 'Demo.fpr'), string.Join(sLineBreak, ['program Demo;', '', 'uses',
+      '  Unit1;', '', 'begin', 'end.', '']), TEncoding.UTF8);
+    TFile.WriteAllText(TPath.Combine(Folder, 'Demo.lumiproj'), '{"main": "Demo.fpr", "paths": ["."]}', TEncoding.UTF8);
+    TFile.WriteAllText(TPath.Combine(Folder, 'Unit1.pas'), string.Join(sLineBreak, ['unit Unit1;', '', 'interface', '',
+      'uses', '  Vcl.Forms;', '', 'type', '  TForm1 = class(TForm)', '  published', '  end;', '', 'implementation', '',
+      '{$R *.form}', '', 'end.', '']), TEncoding.UTF8);
+    TFile.WriteAllText(TPath.Combine(Folder, 'Unit1.form'), 'format 1' + #10#10 + 'form Form1: TForm1 {' + #10 +
+      '  Width = 320' + #10 + '  Height = 240' + #10 + '}' + #10, TEncoding.UTF8);
+  end;
+
+  { Save As }
+  Shell.OpenProject(First);
+  Shell.OpenFile(TPath.Combine(First, 'Unit1.pas'));
+  Pump;
+  var Bad := Shell.SavePageAs(Shell.Tabs.ActivePage, TPath.Combine(First, '1st unit.pas'));
+  var Failure := Shell.SavePageAs(Shell.Tabs.ActivePage, TPath.Combine(First, 'Customers.pas'));
+  var Written := TFile.ReadAllText(TPath.Combine(First, 'Customers.pas'), TEncoding.UTF8);
+  var Before := TFile.ReadAllText(TPath.Combine(First, 'Unit1.pas'), TEncoding.UTF8);
+  var Main := TFile.ReadAllText(TPath.Combine(First, 'Demo.fpr'), TEncoding.UTF8);
+  Check('file: save as', (Bad <> '') and (Failure = '') and Written.Contains('unit Customers;') and
+    Before.Contains('unit Unit1;') and FileExists(TPath.Combine(First, 'Customers.form')) and
+    FileExists(TPath.Combine(First, 'Unit1.form')) and Main.Contains('Customers;') and not Main.Contains('Unit1') and
+    (Shell.Tabs.ActivePage.Caption = 'Customers.pas') and not Shell.ActiveEditor.Modified,
+    Bad + ' / ' + Failure + ' / ' + Shell.Tabs.ActivePage.Caption + ' / ' + Main.Replace(sLineBreak, ' '));
+  var Same := Shell.OpenFile(TPath.Combine(First, 'Unit1.pas'));
+  var OpenOne := Shell.SavePageAs(Shell.Tabs.ActivePage, TPath.Combine(First, 'Customers.pas'));
+  Check('file: save as, not onto a file open in another tab', Assigned(Same) and (OpenOne <> '') and
+    TFile.ReadAllText(TPath.Combine(First, 'Customers.pas'), TEncoding.UTF8).Contains('unit Customers;'), OpenOne);
+
+  { another project: the first one's files close; the one open again: they stay }
+  Shell.OpenProject(First);
+  var Stayed := Shell.Tabs.PageCount;
+  Shell.OpenProject(TPath.Combine(Second, 'Demo.lumiproj'));
+  Pump;
+  Check('file: a project in the place of another', (Stayed = 2) and (Shell.Tabs.PageCount = 0) and
+    SameText(Shell.FFolder, Second), Format('%d, %d, %s', [Stayed, Shell.Tabs.PageCount, Shell.FFolder]));
+
+  { a group open: closed with its project }
+  Shell.ProjectArea.AddProjectToGroup(First);
+  var Grouped := Shell.ProjectArea.GroupFile <> '';
+  Shell.OpenFile(TPath.Combine(Second, 'Unit1.pas'));
+  Shell.OpenProject(First);
+  var InGroup := Shell.Tabs.PageCount;
+  Shell.CloseAll;
+  Check('file: close all, the group too', Grouped and (InGroup = 1) and (Shell.ProjectArea.GroupFile = '') and
+    (Shell.Tree.RootNodes.Count = 0) and (Shell.FFolder = ''), Format('%s %d %s', [BoolToStr(Grouped, True), InGroup,
+    Shell.ProjectArea.GroupFile]));
+
+  { Save Project As: what is there already is counted (the menu asks), then the copy opens }
+  Shell.OpenProject(First);
+  var Taken := Shell.ProjectArea.SaveProjectAsConflicts(Second);
+  var Copied := TPath.Combine(Root, 'Copy');
+  var None := Shell.ProjectArea.SaveProjectAsConflicts(Copied);
+  var CopyFailure := Shell.ProjectArea.SaveProjectAs(Copied);
+  Check('file: save project as', (Taken = 4) and (None = 0) and (CopyFailure = '') and SameText(Shell.FFolder, Copied) and
+    FileExists(TPath.Combine(Copied, 'Customers.form')), Format('%d %d %s %s', [Taken, None, CopyFailure, Shell.FFolder]));
+
+  { a folder with & in its name reads as it is in the menu; one gone is left out }
+  var KeptFavorites := Shell.Options.FavoriteProjects;
+  Shell.Options.FavoriteProjects := Second + '|' + TPath.Combine(Root, 'gone');
+  Shell.FavoriteMenuPopup(nil);
+  var Favorites := Shell.FavoriteMenuItem;
+  Check('file: favorites', (Favorites.Items.Count = 3) and (Favorites.Items[0].Caption = Second.Replace('&', '&&')),
+    Favorites.Items[0].Caption + ' ' + IntToStr(Favorites.Items.Count));
+  Shell.Options.FavoriteProjects := KeptFavorites;
+  Shell.FavoriteMenuPopup(nil);
+
+  Shell.CloseProjectAndGroup;
+  Pump;
+  WaitFor(function: Boolean begin Result := not Shell.Diagnostics.InsightRunning; end, 20000);
+  RemoveTree(Root);
+end;
+
+{ the Edit, Search and Help menus: what each needs in front, the lock's check mark, the help documents }
+procedure TestEditMenus;
+begin
+  { in front, whatever the checks before left there; at the end what they left is in front again }
+  var FrontBefore := Shell.Tabs.ActivePage;
+  var HelloWasOpen := Assigned(Shell.EditorForFile(TPath.Combine(Shell.FFolder, 'Hello.pas')));
+  var MainWasOpen := Assigned(DesignOfFile('Main.form'));
+  Shell.OpenFile(TPath.Combine(Shell.FFolder, 'Hello.pas'));
+  Pump;
+  var OnCode := FindCommand('edit.formatSource').IsAvailable and FindCommand('edit.xmlDoc').IsAvailable and
+    FindCommand('search.replace').IsAvailable and FindCommand('search.findClass').IsAvailable;
+  Shell.ActiveEditor.ReadOnly := True;
+  var OnReadOnly := FindCommand('search.replace').IsAvailable or FindCommand('edit.formatSource').IsAvailable;
+  Shell.ActiveEditor.ReadOnly := False;
+  var Notes := TPath.Combine(Shell.FFolder, 'edit-menu.md');
+  TFile.WriteAllText(Notes, '# Notes' + #10, TEncoding.UTF8);
+  Shell.OpenFile(Notes);
+  Pump;
+  var OnText := FindCommand('edit.formatSource').IsAvailable or FindCommand('edit.xmlDoc').IsAvailable;
+  var TextReplaced := FindCommand('search.replace').IsAvailable;
+  Shell.CloseActive;
+  TFile.Delete(Notes);
+  Check('edit: on Pascal, a read-only file, another text', OnCode and not OnReadOnly and not OnText and TextReplaced,
+    Format('%s %s %s %s', [BoolToStr(OnCode, True), BoolToStr(OnReadOnly, True), BoolToStr(OnText, True),
+    BoolToStr(TextReplaced, True)]));
+
+  var Design := MainFormDesign;
+  Shell.Tabs.ActivePage := Design.Page;
+  Design.Showing := True;
+  Shell.FormDesigner.PlaceDesigns;
+  Shell.CheckViewItems;
+  var Unlocked := not FindCommand('edit.lockControls').Checked;
+  ExecuteCommand('edit.lockControls');
+  Shell.CheckViewItems;
+  var Locked := FindCommand('edit.lockControls').Checked;
+  ExecuteCommand('edit.lockControls');
+  Shell.CheckViewItems;
+  Check('edit: lock controls is checked while on', Unlocked and Locked and not FindCommand('edit.lockControls').Checked, '');
+
+  if not MainWasOpen then
+    Shell.CloseActive;
+  if not HelloWasOpen then
+  begin
+    Shell.OpenFile(TPath.Combine(Shell.FFolder, 'Hello.pas'));
+    Shell.CloseActive;
+  end;
+  if Assigned(FrontBefore) then
+    Shell.Tabs.ActivePage := FrontBefore;
+  Shell.FormDesigner.PlaceDesigns;
+  Pump;
 end;
 
 procedure TestCompletionList;
@@ -7556,6 +7715,10 @@ begin
     TestExplorer
   else if SameText(AName, 'userFlow') then
     TestUserFlow
+  else if SameText(AName, 'fileMenu') then
+    TestFileMenu
+  else if SameText(AName, 'editMenus') then
+    TestEditMenus
   else if SameText(AName, 'insight') then
     TestInsight
   else if SameText(AName, 'refactoring') then
@@ -10492,6 +10655,7 @@ begin
       TestComponentMenu;
       TestToolsMenu;
       TestWindowMenu;
+      TestEditMenus;
       for var Part in ['stringsDialog', 'flowchart', 'modelTab'] do
         RunPart(Part, CompletionEditor);
       CompletionEditor.Text := SavedShapes;
@@ -10575,6 +10739,7 @@ begin
       SysUtils.DeleteFile(ExtractFilePath(MainFile) + Made);
     TestExplorer;
     TestUserFlow;
+    TestFileMenu;
     { the inspector shows the design's edit while the screenshot paints (its events once faulted it) }
     if Length(Shell.FormDesigner.Designs) > 0 then
       Shell.Inspector.Component := Shell.FormDesigner.Designs[0].Surface.FindComponent('NameEdit');

@@ -73,6 +73,8 @@ type
     { File > Save Project As: the project's files (not its build output, lib, .git) copied into AFolder, which
       is opened then; '' or why not }
     function SaveProjectAs(const AFolder: string): string;
+    { how many of the project's files AFolder has already }
+    function SaveProjectAsConflicts(const AFolder: string): Integer;
     { the REST data sets declared in the project's forms (Name: TRestDataSet, its URL and fields) }
     function ProjectDataSources: TArray<TDataSource>;
     { Project > Deployment: what a built program needs beside it - its folder's files (not the compiler's
@@ -2336,6 +2338,18 @@ begin
   Shell.Log(SRes(@SProjectCleaned, [Target]));
 end;
 
+{ what Save Project As takes along, relative to the project's folder: not what a build makes nor the repository }
+function FilesToSaveAs(const ASource: string): TArray<string>;
+begin
+  Result := nil;
+  for var FileName in TDirectory.GetFiles(ASource, '*', TSearchOption.soAllDirectories) do
+  begin
+    var Relative := Copy(FileName, Length(ASource) + 1, MaxInt);
+    if not Relative.StartsWith('out\', True) and not Relative.StartsWith('lib\', True) and not Relative.StartsWith('.git\', True) then
+      Result := Result + [Relative];
+  end;
+end;
+
 function TIdeProject.SaveProjectAs(const AFolder: string): string;
 begin
   Result := '';
@@ -2344,22 +2358,27 @@ begin
   var Source := IncludeTrailingPathDelimiter(ExpandFileName(Shell.FFolder));
   var Target := IncludeTrailingPathDelimiter(ExpandFileName(AFolder));
   if SameText(Source, Target) or SameText(Copy(Target, 1, Length(Source)), Source) then
-    Exit('the project''s own folder');
+    Exit(SRes(@SSaveProjectInside, [ExcludeTrailingPathDelimiter(Target)]));
   Shell.SaveAll;
   try
-    for var FileName in TDirectory.GetFiles(Source, '*', TSearchOption.soAllDirectories) do
+    for var Relative in FilesToSaveAs(Source) do
     begin
-      var Relative := Copy(FileName, Length(Source) + 1, MaxInt);
-      if Relative.StartsWith('out\') or Relative.StartsWith('lib\') or Relative.StartsWith('.git\') then
-        Continue;
       ForceDirectories(ExtractFilePath(Target + Relative));
-      TFile.Copy(FileName, Target + Relative, True);
+      TFile.Copy(Source + Relative, Target + Relative, True);
     end;
   except
     on E: Exception do
       Exit(E.Message);
   end;
-  Shell.OpenFolder(ExcludeTrailingPathDelimiter(Target));
+  Shell.OpenProject(ExcludeTrailingPathDelimiter(Target));
+end;
+
+function TIdeProject.SaveProjectAsConflicts(const AFolder: string): Integer;
+begin
+  Result := 0;
+  for var Relative in FilesToSaveAs(IncludeTrailingPathDelimiter(ExpandFileName(Shell.FFolder))) do
+    if FileExists(TPath.Combine(AFolder, Relative)) then
+      Inc(Result);
 end;
 
 function TIdeProject.ProjectDataSources: TArray<TDataSource>;

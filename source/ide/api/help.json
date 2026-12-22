@@ -13,6 +13,9 @@
     "help.contents": {
       "description": "RAD Studio Help"
     },
+    "help.documents": {
+      "description": "Help Documents"
+    },
     "help.gettingStarted": {
       "description": "Getting Started"
     },

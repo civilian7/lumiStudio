@@ -24,14 +24,14 @@ file|파일(&F)|&File|
     file.new.vclApp|VCL 폼 애플리케이션(&V)|Windows &VCL Application|
     file.new.consoleApp|콘솔 애플리케이션(&L)|Conso&le Application|
     file.new.package|패키지(&P)|&Package|
-    file.new.unit|유닛(&U)|&Unit|
-    file.new.form|폼(&F)|&Form|
-    file.new.frame|프레임(&R)|F&rame|
-    file.new.dataModule|데이터 모듈(&D)|&Data Module|
+    file.new.unit|유닛(&U)|&Unit||folder
+    file.new.form|폼(&F)|&Form||folder
+    file.new.frame|프레임(&R)|F&rame||folder
+    file.new.dataModule|데이터 모듈(&D)|&Data Module||folder
     file.new.document|문서(&M)...|Docu&ment...||project
     -
     file.new.other|기타(&O)...|&Other...|
-    file.new.customize|사용자 지정(&C)...|&Customize...|
+    file.new.customize|사용자 지정(&C)...|&Customize...||repository
   file.open|열기(&O)...|&Open...|Ctrl+O
   file.openProject|프로젝트 열기(&J)...|Open Pro&ject...|Ctrl+F11
   file.openFromVersionControl|버전 관리에서 열기(&V)...|Open From &Version Control...|
@@ -41,14 +41,14 @@ file|파일(&F)|&File|
     file.openFavorite.properties|속성(&P)...|&Properties...|
   -
   file.save|저장(&S)|&Save|Ctrl+S|modified
-  file.saveAs|다른 이름으로 저장(&A)...|Save &As...||file
+  file.saveAs|다른 이름으로 저장(&A)...|Save &As...||saveable
   file.saveProjectAs|프로젝트를 다른 이름으로 저장(&E)...|Sav&e Project As...||project
   file.saveAll|모두 저장(&L)|Save A&ll|Shift+Ctrl+S|anyModified
   -
   file.close|닫기(&C)|&Close||pages
   file.closeAll|모두 닫기(&Y)|Close All||pagesOrProject
   -
-  file.print|인쇄(&P)...|&Print...||file
+  file.print|인쇄(&P)...|&Print...||code
   -
   file.exit|끝내기(&X)|E&xit|
 edit|편집(&E)|&Edit|
@@ -61,8 +61,8 @@ edit|편집(&E)|&Edit|
   edit.delete|삭제(&D)|&Delete|Del|cut
   edit.selectAll|모두 선택(&L)|Se&lect All|Ctrl+A|codeOrDesign
   -
-  edit.formatSource|소스 서식 정리(&M)|For&mat Source|Ctrl+D|writable
-  edit.xmlDoc|XML 문서 주석(&X)|&XML Documentation Comment|Ctrl+Alt+D|writable
+  edit.formatSource|소스 서식 정리(&M)|For&mat Source|Ctrl+D|pascal
+  edit.xmlDoc|XML 문서 주석(&X)|&XML Documentation Comment|Ctrl+Alt+D|pascal
   edit.codeAssist|코드 다듬기(&A)|Code &Assist|
     editor.alignLines|줄 맞추기(&A)|&Align Lines||writable
     editor.swapAssignment|대입 뒤집기(&W)|S&wap Assignment||writable
@@ -87,7 +87,7 @@ edit|편집(&E)|&Edit|
     edit.flipChildren.all|모두(&A)|&All||design
     edit.flipChildren.selected|선택한 것(&S)|&Selected||designSelection
   edit.tabOrder|탭 순서(&O)...|Tab &Order...||design
-  edit.creationOrder|생성 순서(&N)...|Creatio&n Order...||design
+  edit.creationOrder|생성 순서(&N)...|Creatio&n Order...||nonVisual
   -
   form.check|폼 검사(&V)|&Verify Form||design
   edit.lockControls|컨트롤 잠그기(&K)|Loc&k Controls||design
@@ -95,15 +95,15 @@ search|검색(&S)|&Search|
   search.find|찾기(&F)...|&Find...|Ctrl+F|code
   search.again|다음 찾기(&S)|&Search Again|F3|code
   search.incremental|증분 검색(&N)|I&ncremental Search|Ctrl+E|code
-  search.replace|바꾸기(&R)...|&Replace...|Ctrl+R|code
+  search.replace|바꾸기(&R)...|&Replace...|Ctrl+R|writable
   -
   search.findInFiles|파일에서 찾기(&I)...|Find &in Files...|Shift+Ctrl+F
   search.advanced|고급 검색(&V)|Ad&vanced Search|
     search.findInForms|폼에서 찾기(&F)...|Find in &Forms...||project
     search.replaceInForms|폼에서 바꾸기(&R)...|&Replace in Forms...||project
     -
-    search.structuralSearch|구조 검색(&S)...|&Structural Search...|
-    search.structuralReplace|구조 바꾸기(&T)...|S&tructural Replace...|
+    search.structuralSearch|구조 검색(&S)...|&Structural Search...||folder
+    search.structuralReplace|구조 바꾸기(&T)...|S&tructural Replace...||folder
   -
   search.goToLine|줄 번호로 이동(&G)...|&Go to Line Number...|Alt+G|code
   search.goToDefinition|정의로 이동(&D)|Go to &Definition||code
@@ -111,7 +111,7 @@ search|검색(&S)|&Search|
   search.goTo|이동(&O)|G&o To|
     messages.next|다음 메시지(&X)|Ne&xt Message|Alt+F8|messages
     messages.previous|이전 메시지(&V)|Pre&vious Message|Alt+F7|messages
-    search.findError|오류 찾기(&E)...|Find &Error...||project
+    search.findError|오류 찾기(&E)...|Find &Error...||built
     -
     editor.nextChange|다음 변경 줄(&A)|Next Ch&ange||code
     editor.previousChange|이전 변경 줄(&P)|&Previous Change||code
@@ -119,9 +119,9 @@ search|검색(&S)|&Search|
     editor.goToUses|uses 절로 가기(&U)|Go to &Uses Clause||code
     editor.goToVar|var 절로 가기(&R)|Go to Va&r Section||code
   -
-  search.findClass|클래스 찾기(&C)...|Find &Class...|Ctrl+Alt+A
-  search.findSymbol|기호 찾기(&Y)...|Find S&ymbol...|
-  search.browseSymbol|기호 탐색(&B)...|&Browse Symbol...|
+  search.findClass|클래스 찾기(&C)...|Find &Class...|Ctrl+Alt+A|folder
+  search.findSymbol|기호 찾기(&Y)...|Find S&ymbol...||folder
+  search.browseSymbol|기호 탐색(&B)...|&Browse Symbol...||folder
   search.findOriginalSymbol|원래 기호 찾기(&L)|Find Origina&l Symbol||code
   search.references|참조(&E)|R&eferences|
     search.findReferences|참조 찾기(&R)|Find &References|Shift+Ctrl+Enter|code
@@ -362,6 +362,7 @@ window|창(&W)|&Window|
   window.deleteFileSet|파일 묶음 삭제(&D)...|&Delete File Sets...||fileSets
 help|도움말(&H)|&Help|
   help.contents|도움말(&H)|lumiStudio &Help|F1
+  help.documents|도움말 문서(&D)...|Help &Documents...|
   -
   help.gettingStarted|시작하기(&G)|&Getting Started|
   help.whatsNew|새 기능(&W)|&What's New|
@@ -398,9 +399,14 @@ CONDITIONS = {
     'fileSets': 'the project has file sets saved',
     'pagesOrProject': 'a tab or a project open',
     'file': 'a unit or a form in front',
+    'saveable': 'a unit, a form or the API client in front',
+    'folder': 'a project (or a folder) open',
+    'repository': 'the object repository has items',
     'modified': 'the file in front changed',
     'code': 'a code editor in front (not its form)',
     'writable': 'a code editor in front that can be changed',
+    'pascal': 'a Pascal source in front that can be changed',
+    'nonVisual': 'a form designer in front, components on it that do not show',
     'design': 'a form designer in front',
     'formShown': 'a form or its unit in front',
     'languages': 'a project with languages open',

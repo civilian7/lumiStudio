@@ -124,6 +124,14 @@ resourcestring
   SLogPackageSigned = '서명한 파일: %d개';
   SOptionsProjectsFolder = '기본 프로젝트 폴더';
   SNewProjectCaption = '새 프로젝트';
+  SScalePercent = '배율(%)';
+  SNoWordAtCaret = '커서 위치에 식별자가 없습니다';
+  SAskReplaceFiles = '"%s" 폴더에 같은 이름의 파일이 %d개 있습니다. 바꿀까요?';
+  SSaveAsOpen = '열려 있는 파일의 이름으로는 저장할 수 없습니다: %s';
+  SSaveProjectInside = '프로젝트 폴더 안에는 저장할 수 없습니다: %s';
+  SFilterSourceFiles = '소스 파일';
+  SFilterProjectFiles = '프로젝트 파일';
+  SFilterAllFiles = '모든 파일';
   SFileSetReplaceAsk = '파일 묶음 %s 이(가) 이미 있습니다. 바꿀까요?';
   SToolFolder = '작업 폴더';
   SToolMacros = '매크로(&M)';
@@ -1135,7 +1143,15 @@ begin
 end;
 
 const
-  IdeStringItems: array[0..1099] of TResStringItem = (
+  IdeStringItems: array[0..1107] of TResStringItem = (
+    (Res: @SScalePercent; Name: 'SScalePercent'),
+    (Res: @SNoWordAtCaret; Name: 'SNoWordAtCaret'),
+    (Res: @SAskReplaceFiles; Name: 'SAskReplaceFiles'),
+    (Res: @SSaveAsOpen; Name: 'SSaveAsOpen'),
+    (Res: @SSaveProjectInside; Name: 'SSaveProjectInside'),
+    (Res: @SFilterSourceFiles; Name: 'SFilterSourceFiles'),
+    (Res: @SFilterProjectFiles; Name: 'SFilterProjectFiles'),
+    (Res: @SFilterAllFiles; Name: 'SFilterAllFiles'),
     (Res: @SFileSetReplaceAsk; Name: 'SFileSetReplaceAsk'),
     (Res: @SToolFolder; Name: 'SToolFolder'),
     (Res: @SToolMacros; Name: 'SToolMacros'),

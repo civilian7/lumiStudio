@@ -743,8 +743,10 @@ begin
     Shell.DialogButtons(Dialog);
     { Delphi's: across and down side by side }
     var Column := (Dialog.ClientWidth - 48) div 2;
-    ArrangeRows(Dialog, 16, 16, Column, 0, [Down]);
+    var Bottom := ArrangeRows(Dialog, 16, 16, Column, 0, [Down]);
     ArrangeRows(Dialog, 32 + Column, 16, Column, 0, [Across]);
+    { both have as many choices }
+    Dialog.ClientHeight := Bottom + 16 + 44;
     if Dialog.ShowModal = mrOk then
       ApplyAlign(Across.ItemIndex, Down.ItemIndex);
   finally
@@ -2735,6 +2737,7 @@ end;
 { a platform form: its unit (the class; $R *.form links the form file, as Delphi's .dfm) and its form file }
 function TIdeFormDesigner.NewForm: string;
 begin
+  Shell.NeedFolder;
   var Name := Shell.FreeFormName('Form');
   var UnitName := Shell.FreeName('Unit', '.pas', '.form');
   Result := Name;
