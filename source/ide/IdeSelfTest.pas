@@ -2989,6 +2989,7 @@ begin
   var BarIsAligned := False;
   var DedicatedMenuWorks := False;
   var RightClickMenuWorks := False;
+  var MenuMissed := '';
   var CollectionMenuWorks := False;
   if BarDesignerComponent is TMenuBar then
   begin
@@ -3204,6 +3205,9 @@ begin
                 Verb := MenuItem;
                 Break;
               end;
+          { a menu closes by itself when another program comes to the front }
+          if Verb = nil then
+            MenuMissed := Format('menu open %s, %s', [BoolToStr(HasActivePopup, True), UnattendedDiagnostics]);
           CloseAllBarPopups;
           if Assigned(Verb) then
           begin
@@ -3237,7 +3241,7 @@ begin
   Check('menu bar defaults to top and opens its dedicated editor', BarIsAligned and DedicatedMenuWorks,
     Format('top=%s editor=%s', [BoolToStr(BarIsAligned, True), BoolToStr(DedicatedMenuWorks, True)]));
   Check('menu bar context and collection editor open the dedicated window', RightClickMenuWorks and CollectionMenuWorks,
-    Format('context=%s collection=%s', [BoolToStr(RightClickMenuWorks, True), BoolToStr(CollectionMenuWorks, True)]));
+    Format('context=%s collection=%s %s', [BoolToStr(RightClickMenuWorks, True), BoolToStr(CollectionMenuWorks, True), MenuMissed]));
   { the standard components' editors (Delphi's verbs), the design packages' registrations }
   var EditorStage := 'add';
   try
@@ -5190,17 +5194,24 @@ begin
       the current line (shown chosen), the value kept until Enter picks it; Esc closes the list only }
     Bar.Types.SetFocus;
     var IndexWhileOpen := -1;
+    var EnterLeftOpen := False;
     var EscClosed := False;
     Vcl.Base.Forms.Queue(procedure
       begin
         SendMessage(Shell.Handle, WM_KEYDOWN, VK_UP, 1);
         IndexWhileOpen := Bar.Types.ItemIndex;
         SendMessage(Shell.Handle, WM_KEYDOWN, VK_RETURN, 1);
+        { not closed by it: closed here, after the key's turn (the run waited for ever) }
+        Vcl.Base.Forms.Queue(procedure
+          begin
+            EnterLeftOpen := HasActivePopupControl;
+            SCCloseUnrelatedPopups(nil);
+          end);
       end);
     Bar.Types.ShowDropdown;
     Pump;
     var IndexPicked := Bar.Types.ItemIndex;
-    var ClosedOnEnter := not HasActivePopupControl;
+    var ClosedOnEnter := not EnterLeftOpen and not HasActivePopupControl;
     var DropLeftOpen := False;
     Vcl.Base.Forms.Queue(procedure
       begin

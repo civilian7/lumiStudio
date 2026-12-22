@@ -607,6 +607,17 @@ if code == 0:
 # line information through the packages' separate debug files (-Xg): an RTL frame (StrToInt) with its file and
 # line from rtl.dbg beside rtl.fpl (bin, where programs run while developed); without the .dbg, the package's
 # frame has none (the shipped size)
+# the leak report's walk up the frames ends at the stack's end (an access violation in a sound program, 2026-12-22)
+code, result = lumi('build', ROOT / 'tests' / 'leaks')
+check(code == 0, 'leak report: builds', str(result)[:200])
+if code == 0:
+    exe = TEST_OUT / 'leaks' / 'LeakFrame.exe'
+    leaks = TEST_OUT / 'leaks' / 'leaks.txt'
+    ran = subprocess.run([str(exe)], capture_output=True, text=True, timeout=60,
+                         creationflags=FLAGS, env=dict(os.environ, LUMI_LEAKS=str(leaks)))
+    check(ran.returncode == 0 and ran.stdout.startswith('ok') and leaks.exists(), 'leak report: the walk ends at the end of the stack',
+          (ran.stdout + ran.stderr)[-300:])
+
 code, result = lumi('build', ROOT / 'tests' / 'lineinfo')
 check(code == 0, 'line info: builds', str(result)[:200])
 if code == 0:

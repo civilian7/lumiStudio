@@ -68,6 +68,7 @@ type
 function GetEnvironmentVariableW(AName: PWideChar; ABuffer: PWideChar; ASize: DWord): DWord; stdcall; external Kernel;
 function VirtualAlloc(AAddress: Pointer; ASize: PtrUInt; AType, AProtect: DWord): Pointer; stdcall; external Kernel;
 function VirtualFree(AAddress: Pointer; ASize: PtrUInt; AType: DWord): LongBool; stdcall; external Kernel;
+procedure GetCurrentThreadStackLimits(out ALow, AHigh: PtrUInt); stdcall; external Kernel;
 function VirtualQuery(AAddress: Pointer; var AInfo: TMemoryBasicInformation; ASize: PtrUInt): PtrUInt; stdcall; external Kernel;
 function CreateFileW(AName: PWideChar; AAccess, AShare: DWord; ASecurity: Pointer; ACreation, AFlags: DWord;
   ATemplate: THandle): THandle; stdcall; external Kernel;
@@ -189,7 +190,11 @@ var
 begin
   Entry.Block := ABlock;
   Entry.Size := ASize;
-  { the return addresses: the frame pointers' chain, while it goes up the stack }
+  { the return addresses: the frame pointers' chain, while it goes up the stack. It ends at the stack's end, not
+    at a distance: code without frames (optimized, Windows') keeps other values in that register, and one a little
+    past the stack was read there - an access violation in a program that has no fault }
+  var StackLow, StackHigh: PtrUInt;
+  GetCurrentThreadStackLimits(StackLow, StackHigh);
   var Frame := AFrame;
   var InInitialization := False;
   var InProgram := False;
@@ -206,7 +211,7 @@ begin
     if (Address > PtrUInt(@InitializeUnits)) and (Address < PtrUInt(@InitializeUnits) + 512) then
       InInitialization := True;
     var Caller := get_caller_frame(Frame);
-    if (PtrUInt(Caller) <= PtrUInt(Frame)) or (PtrUInt(Caller) - PtrUInt(Frame) > 1024 * 1024) then
+    if (PtrUInt(Caller) <= PtrUInt(Frame)) or (PtrUInt(Caller) > StackHigh - 2 * SizeOf(Pointer)) then
       Frame := nil
     else
       Frame := Caller;
