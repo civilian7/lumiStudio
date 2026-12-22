@@ -54,6 +54,20 @@ pwsh publish.ps1 <앱 프로젝트 폴더> -Upload    GitHub 릴리스까지 만
 - 릴리스 목록은 최근 100개까지 본다.
 - 공개 저장소만 된다.
 
+### 설치 파일
+
+`publish.json`에 `installer`를 넣으면 `<AssetPrefix>-setup-<버전>.exe`도 만든다. Inno Setup 6이 필요하다.
+
+```json
+"installer": { "id": "MyCompany.MyApp", "publisher": "MyCompany" }
+```
+
+- `id`는 제품마다 하나이고 나중에 바꾸지 않는다.
+- 관리자 권한 없이 `%LOCALAPPDATA%\Programs`에 설치한다. 업데이트는 그 뒤로 런처가 맡는다. 새 설치 파일을 덮어 설치해도 된다.
+- 앱에 필요한 작업은 앱의 `launcher\installer.iss`에 쓴다. 공통 스크립트에 이어 붙는다. 예는 `samples\lumiZip`에 있다.
+- 업데이트 뒤에도 Windows의 앱 목록에는 처음 설치한 버전이 보인다.
+- `-TrialInstaller`는 시험용 설치 파일을 만든다. 파일만 복사하고 레지스트리와 시작 메뉴에는 아무것도 남기지 않는다.
+
 ## 설치 폴더
 
 ```
