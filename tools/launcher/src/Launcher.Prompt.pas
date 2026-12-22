@@ -61,6 +61,7 @@ uses
   Winapi.Windows,
   Winapi.Messages,
   Winapi.ShellAPI,
+  Winapi.CommCtrl,
   Vcl.Base.Forms,
   Vcl.WinForms,
   Vcl.Forms,
@@ -414,7 +415,10 @@ begin
   inherited;
   { it measures nothing before there is a window }
   if FBox <> nil then
+  begin
+    FBox.HandleNeeded;
     FBox.UpdateContentSize;
+  end;
 end;
 
 function TUpdateCard.Scaled(AValue: Integer): Integer;
@@ -493,6 +497,8 @@ begin
     Frame.Color := Theme('border');
     FBox := TScrollBox.Create(Self);
     FBox.Parent := Frame;
+    { that there is more is to be seen without the mouse over it }
+    FBox.ScrollBarAutoHide := False;
     var View := TNotesView.Create(Self);
     View.Parent := FBox;
     View.Load(FRelease.Notes);
@@ -664,6 +670,23 @@ begin
       '\launcher.log', mtError, [mbOK], 0);
 end;
 
+{ the card has no title and no close button: a click beside it, on the disabled window, puts it away. Of such a click
+  Windows tells that window only in WM_SETCURSOR }
+function CloseCardOutside(AWindow: HWND; AMessage: UINT; AWParam: WPARAM; ALParam: LPARAM; AId: UINT_PTR;
+  ACard: DWORD_PTR): LRESULT; stdcall;
+begin
+  if (AMessage = WM_SETCURSOR) and (SmallInt(LoWord(ALParam)) = HTERROR) and (HiWord(ALParam) = WM_LBUTTONDOWN) then
+  begin
+    var Card := TUpdateCard(ACard);
+    if Card.ModalResult = mrNone then
+      Card.ModalResult := mrCancel;
+    { the loop looks at the result after a message }
+    PostMessage(Card.Handle, WM_NULL, 0, 0);
+    Exit(1);
+  end;
+  Result := DefSubclassProc(AWindow, AMessage, AWParam, ALParam);
+end;
+
 procedure ShowCard(const ARelease: TRelease; ASkipped: Boolean);
 begin
   var Answer := mrNone;
@@ -672,7 +695,13 @@ begin
     Card.FRelease := ARelease;
     Card.Build(ASkipped);
     Card.PlaceOver(Application.MainForm);
-    Answer := Card.ShowModal;
+    var Behind := Application.MainForm.Handle;
+    SetWindowSubclass(Behind, @CloseCardOutside, 1, DWORD_PTR(Card));
+    try
+      Answer := Card.ShowModal;
+    finally
+      RemoveWindowSubclass(Behind, @CloseCardOutside, 1);
+    end;
   finally
     Card.Free;
   end;
