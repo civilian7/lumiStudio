@@ -109,11 +109,6 @@ begin
     procedure(ACall: TCommandCall)
     begin
       var Branch := ACall.ArgText('branch');
-      { an agent changes the files under the user's hands: the user says yes (the tests' variable for them) }
-      if ACall.FromOutside and (GetEnvironmentVariable('LUMI_ALLOW_OUTSIDE') <> '1') and
-        (Vcl.Base.Forms.Application.Unattended or
-        (ShowMessageBox(SRes(@SAskOutsideSwitch, [Branch]), mkConfirmation, [mbnYes, mbnNo]) <> IDYES)) then
-        raise Exception.Create('the user did not allow the switch to ' + Branch);
       Shell.SaveAll;
       Shell.Git.GitRefresh;
       if not Shell.Git.GitSwitch(Branch, ACall.ArgText('create', 'false') = 'true') then

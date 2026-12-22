@@ -42,7 +42,9 @@ DIALOGS = [
     ('extractStrings', 'refactor.extractAllStrings', {}),
     ('runParameters', 'run.parameters', {}),
     ('about', 'help.about', {}),
-] + [('options%d' % page, 'ide.optionsPage', {'page': page}) for page in range(23)]
+    # what another program may not do unasked (IdeOutsideGuard): closed, it is refused
+    ('outsideAsk', 'git.commit', {'message': 'Totals of a month'}),
+] + [('options%d' % page, 'ide.optionsPage', {'page': page}) for page in range(29)]
 
 bindir = Path(sys.argv[1])
 wanted = sys.argv[2].split(',') if len(sys.argv) > 2 else None

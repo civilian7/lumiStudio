@@ -91,7 +91,7 @@ uses
   Vcl.ListBox, Vcl.PageControl, Vcl.Panel, Vcl.Bevel, Vcl.ComboBox, Vcl.Edit, Vcl.ButtonEdit, Vcl.CheckControls, Vcl.TextEditor.FindDialog, Vcl.Controls, Vcl.Dock.Types,
   Vcl.Inspector, Vcl.Inspector.Types, Vcl.Inspector.Manual, Vcl.Inspector.Rtti, Vcl.TextEditor.KeyCommands, Vcl.Direct2D, Insight.Syntax, Insight.Inspections,
   System.Generics.Collections, System.Generics.Defaults, Vcl.Glyphs, Vcl.Divider, Vcl.ListView, Win32.System.Environment, IdeShell, IdeThemes, IdeStrings, IdeToolPalette, IdeMenus, IdeTypes, IdeRun,
-  IdeOptions, IdeLanguageTexts, LumiProjectFile, Vcl.Designer;
+  IdeOptions, IdeOutsideGuard, IdeLanguageTexts, LumiProjectFile, Vcl.Designer;
 {$ENDREGION}
 
 function TabSideOf(const AName: string): TTabPosition;
@@ -1003,7 +1003,7 @@ end;
 
 const
   { the options that belong to this machine }
-  MachineOptions: array[0..1] of string = ('windowPlace', 'packages');
+  MachineOptions: array[0..2] of string = ('windowPlace', 'packages', OutsideRightsKey);
   { the user's files beside the options that go with them }
   SettingsFiles: array[0..1] of string = ('templates', 'tools');
 
@@ -1460,6 +1460,7 @@ begin
         OptionsNode(1, @SOptionsDesktopLayout, 25),
         OptionsNode(1, @SOptionsWelcomePage, 26),
         OptionsNode(1, @SOptionsSaving, 10),
+        OptionsNode(1, @SOutsideTitle, 28),
       OptionsNode(0, @SOptionsCatUserInterface, -1),
         OptionsNode(1, @SOptionsInspector, 9),
         OptionsNode(1, @SOptionsReopenMenu, 27),
@@ -2107,6 +2108,17 @@ begin
     NotifyReloadsBox.Parent := Holder.Pages[10];
     NotifyReloadsBox.Caption := SRes(@SOptionsNotifyReloads);
     NotifyReloadsBox.Checked := Shell.Options.NotifyReloads;
+    { External Programs and AI: asked first, or everything allowed }
+    NewOptionsSection(Holder.Pages[28], SRes(@SOutsideWorks));
+    var OutsideLabel := TLabel.Create(Dialog);
+    OutsideLabel.Parent := Holder.Pages[28];
+    OutsideLabel.Caption := SRes(@SOutsideRights);
+    var OutsideBox := TComboBox.Create(Dialog);
+    OutsideBox.Parent := Holder.Pages[28];
+    OutsideBox.Items.Add(SRes(@SOutsideAskChoice));
+    OutsideBox.Items.Add(SRes(@SOutsideAllowChoice));
+    OutsideBox.ItemIndex := if SameText(Shell.Options.OutsideRights, OutsideAllow) then 1 else 0;
+    OutsideLabel.FocusControl := OutsideBox;
     { Display (Delphi's): the right margin and View > Editor's toggles (the menu's captions) in two columns, the
       margin's column; the font, a sample in it }
     var DisplayColumns := TOptionColumns.Create(Dialog);
@@ -2631,6 +2643,7 @@ begin
     Shell.Options.InspectorHints := InspectorBoxes[6].Checked;
     Shell.Options.AutoRecover := RecoverBox.Checked;
     Shell.Options.NotifyReloads := NotifyReloadsBox.Checked;
+    Shell.Options.OutsideRights := if OutsideBox.ItemIndex = 1 then OutsideAllow else OutsideAsk;
     Shell.Options.AutoRecoverMinutes := Round(MinutesBox.Value);
     Shell.Options.EditorTabsToSpaces := TabsToSpacesBox.Checked;
     Shell.Options.EditorSmartTabs := SmartTabsBox.Checked;
@@ -3636,7 +3649,7 @@ begin
     SRes(@SOptionsSearch), SRes(@SOptionsStatusBar), SRes(@SOptionsZenMode), SRes(@SInsightTitle),
     SRes(@SOptionsEventLog), SRes(@SOptionsVisualizers), SRes(@SOptionsSymbolTables), SRes(@SOptionsDefaultFolders),
     SRes(@SOptionsFileAssociationPage), SRes(@SOptionsDesktopLayout), SRes(@SOptionsWelcomePage),
-    SRes(@SOptionsReopenMenu)];
+    SRes(@SOptionsReopenMenu), SRes(@SOutsideTitle)];
 end;
 
 function FileAssociations: TArray<TFileAssocSpec>;

@@ -68,6 +68,8 @@ type
     AutoRecoverMinutes: Integer;
     { a notice when open files changed outside were read again }
     NotifyReloads: Boolean;
+    { what other programs may do without the user (IdeOutsideGuard): 'ask' or 'allow' }
+    OutsideRights: string;
     { Tools > Options > Editor Display (Delphi's Editor > Display and Source Options): the Tab key's spaces, the smart
       tab, the cursor past a line's end, the right margin and its column, the current line's highlight }
     EditorTabsToSpaces, EditorSmartTabs, EditorPastEndOfLine, EditorRightMargin, EditorActiveLine: Boolean;
@@ -238,6 +240,7 @@ begin
   Result.RecentFileCount := 15;
   Result.AutoRecover := True;
   Result.NotifyReloads := True;
+  Result.OutsideRights := 'ask';
   Result.EditorTabsToSpaces := True;
   Result.EditorRightMargin := True;
   Result.EditorRightMarginColumn := 80;
@@ -292,7 +295,7 @@ begin
     'minimizeOnRun', MinimizeOnRun, 'environmentOverrides',
     EnvironmentOverrides, 'completionDelay', CompletionDelay, 'autoParameterHints', AutoParameterHints,
     'inspectorInstances', InspectorInstances, 'inspectorStatusBar', InspectorStatusBar, 'inspectorGridLines',
-    InspectorGridLines, 'inspectorGutter', InspectorGutter, 'inspectorHints', InspectorHints, 'inspectorSearch', InspectorSearch, 'inspectorBold', InspectorBold, 'autoRecover', AutoRecover, 'notifyReloads', NotifyReloads,
+    InspectorGridLines, 'inspectorGutter', InspectorGutter, 'inspectorHints', InspectorHints, 'inspectorSearch', InspectorSearch, 'inspectorBold', InspectorBold, 'autoRecover', AutoRecover, 'notifyReloads', NotifyReloads, 'outsideRights', OutsideRights,
     'autoRecoverMinutes', AutoRecoverMinutes, 'editorTabsToSpaces', EditorTabsToSpaces, 'editorSmartTabs', EditorSmartTabs,
     'editorPastEndOfLine', EditorPastEndOfLine, 'editorRightMargin', EditorRightMargin, 'editorRightMarginColumn',
     EditorRightMarginColumn, 'editorActiveLine', EditorActiveLine, 'editorAutoIndent', EditorAutoIndent, 'editorGroupUndo', EditorGroupUndo,
@@ -435,6 +438,8 @@ begin
       Result.AutoRecover := Doc.B['autoRecover'];
     if Doc.Contains('notifyReloads') then
       Result.NotifyReloads := Doc.B['notifyReloads'];
+    if SameText(Doc.S['outsideRights'], 'allow') then
+      Result.OutsideRights := 'allow';
     if Doc.Contains('editorTabsToSpaces') then
       Result.EditorTabsToSpaces := Doc.B['editorTabsToSpaces'];
     if Doc.Contains('editorSmartTabs') then

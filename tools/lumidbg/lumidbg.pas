@@ -2778,7 +2778,10 @@ begin
           begin
             { the program's own exception: told; a first chance one of the program's (not the system's notices)
               stops it, as Delphi does - "continue" then passes it to the program (its handlers, or its end) }
-            var Notice := (Code = $406D1388) or (Code = $40010006) or (Code = $4001000A) or (Code = $E06D7363);
+            var Notice := (Code = $406D1388) or (Code = $40010006) or (Code = $4001000A) or (Code = $E06D7363) or
+              { COM's and RPC's own (RPC_E_.., RPC_S_..), raised and handled inside them: UI Automation's
+                $8001010D whenever a screen reader or another client looks at the program }
+              (Code and $FFFF0000 = $80010000) or (Code >= 1700) and (Code <= 1935);
             { a thread's name (THREADNAME_INFO: $1000, the name's address, the thread (-1: this one)): told, handled }
             var Record_ := Event.Exception.ExceptionRecord;
             if (Code = $406D1388) and (Record_.NumberParameters >= 3) and (Record_.ExceptionInformation[0] = $1000) then

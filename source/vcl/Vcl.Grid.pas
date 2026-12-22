@@ -2034,16 +2034,15 @@ type
     ///   주의: 사각형은 <c>CellRect</c> 로 구한다. 스크롤·고정 컬럼·다중 줄 규칙이 이미 거기
     ///   들어 있어, 여기서 다시 계산하면 둘이 갈라진다.
     /// </remarks>
-    /// <summary>컨트롤 테두리가 차지하는 두께(<c>goBorder</c> 가 꺼져 있으면 0).</summary>
-    /// <returns>테두리 픽셀 두께.</returns>
+    /// <summary>데이터 영역에서 컨트롤 테두리(<c>goBorder</c>·<c>BorderEdges</c>)가 덮는 변을 뺀 사각형.</summary>
     /// <remarks>
-    ///   주의: <b>테두리는 셀보다 <u>나중에</u> 그려진다</b>(Paint 끝의 <c>goBorder</c> 블록) —
+    ///   주의: <b>테두리는 셀보다 <u>나중에</u> 그려진다</b>(Paint 끝의 <c>goBorder</c>·<c>BorderEdges</c> 블록) —
     ///   그래서 데이터 영역의 맨 왼쪽·맨 위에 걸친 선은 테두리에 <b>덮여 사라진다</b>.
     ///   실측 결함: 첫 열의 셀을 고르면 <b>포커스 사각의 왼쪽 변이 안 보였다</b>
     ///   (위·아래·오른쪽은 보인다). <c>goBorder</c> 를 켠 그리드에서만 나타나 오래 숨어 있었다.
     ///   주의: 그래서 포커스·선택 테두리를 이 두께만큼 <b>안으로 들여</b> 그린다.
     /// </remarks>
-    function  FrameInset: Integer;
+    function  FrameClip: TRect;
     procedure PaintSelectionBorder;
     procedure SetNullStyle(AValue: TNullStyle);
     function ColAtX(AX: Integer): Integer;
@@ -8818,9 +8817,8 @@ begin
     Exit;
   end;
 
-  { 주의: 테두리 두께만큼 들인 클립 — 이유는 <c>FrameInset</c> 설명 참고. }
-  var LFrame := FrameInset;
-  var LClip := Rect(LFrame, FixedRowsTop, DataRight - LFrame, DataBottom - LFrame);
+  { 주의: 테두리 두께만큼 들인 클립 — 이유는 <c>FrameClip</c> 설명 참고. }
+  var LClip := FrameClip;
 
   if LClip.IsEmpty then
   begin
@@ -8880,15 +8878,39 @@ begin
   end;
 end;
 
-function TCustomGrid.FrameInset: Integer;
+function TCustomGrid.FrameClip: TRect;
 begin
-  Result := 0;
+  { 테두리는 폭 1(논리)로 그린다 — DrawRect 가 반폭을 안으로 들이므로 실제로 먹는 것은
+    1px 이다. DPI 를 따라 굵어지므로 여기서도 같은 식으로 잰다. }
+  var LThick := System.Math.Max(1, MulDiv(1, FCurrentPPI, 96));
+  var LEdges := FBorderEdges;
 
   if goBorder in FOptions then
   begin
-    { 테두리는 폭 1(논리)로 그린다 — DrawRect 가 반폭을 안으로 들이므로 실제로 먹는 것은
-      1px 이다. DPI 를 따라 굵어지므로 여기서도 같은 식으로 잰다. }
-    Result := System.Math.Max(1, MulDiv(1, FCurrentPPI, 96));
+    LEdges := [beTop, beBottom, beLeft, beRight];
+  end;
+
+  { 스크롤 막대·헤더·바닥줄이 사이에 있는 변은 테두리에 닿지 않으므로 들이지 않는다. }
+  Result := Rect(0, FixedRowsTop, DataRight, DataBottom);
+
+  if beLeft in LEdges then
+  begin
+    Result.Left := LThick;
+  end;
+
+  if beTop in LEdges then
+  begin
+    Result.Top := System.Math.Max(Result.Top, LThick);
+  end;
+
+  if beRight in LEdges then
+  begin
+    Result.Right := System.Math.Min(Result.Right, ClientWidth - LThick);
+  end;
+
+  if beBottom in LEdges then
+  begin
+    Result.Bottom := System.Math.Min(Result.Bottom, ClientHeight - LThick);
   end;
 end;
 
@@ -8905,10 +8927,9 @@ begin
     Exit;
   end;
 
-  { 주의: 포커스 사각과 같은 이유로 테두리 두께만큼 들인다(<c>FrameInset</c> 설명 참고) —
+  { 주의: 포커스 사각과 같은 이유로 테두리 두께만큼 들인다(<c>FrameClip</c> 설명 참고) —
     범위 선택도 첫 열·첫 행에 닿으면 그 변이 덮인다. }
-  var LFrame := FrameInset;
-  var LClip := Rect(LFrame, FixedRowsTop, DataRight - LFrame, DataBottom - LFrame);
+  var LClip := FrameClip;
 
   if LClip.IsEmpty then
   begin

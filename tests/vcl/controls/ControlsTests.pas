@@ -101,6 +101,8 @@ type
     procedure Grid_RowSelection_LeavesOutRowMerges;
     { a bold cell stays bold when it is selected or merged (2026-12-22) }
     procedure Grid_SelectedCell_KeepsItsFontStyle;
+    { the focused row's frame inside the grid's border, whichever edges it has (2026-12-23: the left one was covered) }
+    procedure Grid_FocusFrame_InsideTheBorder;
     { neither the program nor SetWindowPos makes the window smaller or larger (2026-12-22: only data) }
     procedure Form_KeepsItsConstraints;
     { a white band on a dialog (2026-12-22) }
@@ -574,6 +576,65 @@ begin
       { the label: every pixel down the merged cell, its text is empty }
       for var Y := Grid.CellRect(1, 1).Top + 2 to Grid.CellRect(1, 3).Bottom - 3 do
         Chk.AreEqual(Integer(Plain), Integer(Pixel(50, Y)), Format('row %d: the merged cell at %d', [Chosen, Y]));
+    end;
+  finally
+    Shot.Free;
+    Host.Free;
+    if TFile.Exists(Picture) then
+      TFile.Delete(Picture);
+  end;
+end;
+
+procedure TControlsTests.Grid_FocusFrame_InsideTheBorder;
+const
+  AllEdges = [beTop, beBottom, beLeft, beRight];
+  Cases: array[0..4] of TBorderEdges = ([], AllEdges, [beLeft], [beTop, beRight], AllEdges);
+begin
+  var Picture := TPath.Combine(ExtractFilePath(ParamStr(0)), 'gridframe.bmp');
+  var Host := TForm.CreateNew(nil);
+  var Shot := TBitmap.Create;
+  try
+    Host.SetBounds(0, 0, 400, 260);
+    var Grid := TGrid.Create(Host);
+    Grid.Parent := Host;
+    Grid.Align := alClient;
+    Grid.ShowHeader := False;
+    Grid.HideSelection := False;
+    Grid.SelectionMode := smRow;
+    { wider than the grid: the row reaches both sides }
+    for var I := 0 to 2 do
+      Grid.Columns.Add.Width := 200;
+    Grid.RowCount := 3;
+    Host.Show;
+    Grid.Row := 0;
+
+    for var CaseIndex := 0 to High(Cases) do
+    begin
+      { the last one: the same border drawn by goBorder }
+      var ByOption := CaseIndex = High(Cases);
+      if ByOption then
+      begin
+        Grid.Options := [goBorder];
+        Grid.BorderEdges := [];
+      end
+      else
+      begin
+        Grid.Options := [];
+        Grid.BorderEdges := Cases[CaseIndex];
+      end;
+      Application.ProcessMessages;
+      Host.SaveScreenshot(Picture);
+      Shot.LoadFromFile(Picture);
+      var Line := Max(1, Round(Shot.Width / Host.ClientWidth));
+      var Middle := Grid.CellRect(0, 0).CenterPoint.Y * Shot.Width div Host.ClientWidth;
+      var InsetOf := function(AEdge: TBorderEdge): Integer
+        begin
+          Result := if AEdge in Cases[CaseIndex] then Line else 0;
+        end;
+      var Row := Shot.Canvas.Pixels[Line * 8, Middle];
+      Chk.IsTrue(Shot.Canvas.Pixels[InsetOf(beLeft), Middle] <> Row, Format('case %d: the left line', [CaseIndex]));
+      Chk.IsTrue(Shot.Canvas.Pixels[Line * 8, InsetOf(beTop)] <> Row, Format('case %d: the top line', [CaseIndex]));
+      Chk.IsTrue(Shot.Canvas.Pixels[Shot.Width - 1 - InsetOf(beRight), Middle] <> Row, Format('case %d: the right line', [CaseIndex]));
     end;
   finally
     Shot.Free;

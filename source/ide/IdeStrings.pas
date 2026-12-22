@@ -447,7 +447,19 @@ resourcestring
   SAskOverwriteChanged = '%s 이(가) IDE 밖에서 바뀌었습니다. 덮어쓸까요?';
   SGitConflictLeft = '%s 에 해결하지 않은 충돌이 있습니다.';
   SGitStagedInPart = '%s 은(는) 일부만 스테이지되어 있습니다. 고르지 않은 스테이지된 파일도 있어 따로 커밋할 수 없습니다.';
-  SAskOutsideSwitch = '외부 프로그램이 브랜치를 %s(으)로 바꾸려고 합니다. 허용할까요?';
+  SOutsideTitle = '외부 프로그램과 AI';
+  SOutsideWorks = '커밋, 브랜치 전환, 외부 도구, 설치, 삭제';
+  SOutsideRights = '권한:';
+  SOutsideAskChoice = '항상 묻기';
+  SOutsideAllowChoice = '모두 허용';
+  SOutsideQuestion = '외부 프로그램이 다음 작업을 하려고 합니다. 허용할까요?';
+  SOutsideCommit = '커밋: %s';
+  SOutsideSwitch = '브랜치 전환: %s';
+  SOutsideTool = '외부 도구 실행: %s';
+  SOutsideInstall = '설치: %s';
+  SOutsideDelete = '삭제: %s';
+  SLogOutsideAllowed = '외부 프로그램에 허용함 - %s';
+  SLogOutsideRefused = '외부 프로그램에 거절함 - %s';
   SOptionsShowNonVisual = '비시각 컴포넌트 표시(&N)';
   SOptionsLinkMode = '데이터 연결선(&L)';
   SLinkModeNone = '안 그림';
@@ -1207,7 +1219,7 @@ begin
 end;
 
 const
-  IdeStringItems: array[0..1171] of TResStringItem = (
+  IdeStringItems: array[0..1183] of TResStringItem = (
     (Res: @SRepositoryPlace; Name: 'SRepositoryPlace'),
     (Res: @SRepositoryShipped; Name: 'SRepositoryShipped'),
     (Res: @SRepositoryOwn; Name: 'SRepositoryOwn'),
@@ -1666,7 +1678,19 @@ const
     (Res: @SAskOverwriteChanged; Name: 'SAskOverwriteChanged'),
     (Res: @SGitConflictLeft; Name: 'SGitConflictLeft'),
     (Res: @SGitStagedInPart; Name: 'SGitStagedInPart'),
-    (Res: @SAskOutsideSwitch; Name: 'SAskOutsideSwitch'),
+    (Res: @SOutsideTitle; Name: 'SOutsideTitle'),
+    (Res: @SOutsideWorks; Name: 'SOutsideWorks'),
+    (Res: @SOutsideRights; Name: 'SOutsideRights'),
+    (Res: @SOutsideAskChoice; Name: 'SOutsideAskChoice'),
+    (Res: @SOutsideAllowChoice; Name: 'SOutsideAllowChoice'),
+    (Res: @SOutsideQuestion; Name: 'SOutsideQuestion'),
+    (Res: @SOutsideCommit; Name: 'SOutsideCommit'),
+    (Res: @SOutsideSwitch; Name: 'SOutsideSwitch'),
+    (Res: @SOutsideTool; Name: 'SOutsideTool'),
+    (Res: @SOutsideInstall; Name: 'SOutsideInstall'),
+    (Res: @SOutsideDelete; Name: 'SOutsideDelete'),
+    (Res: @SLogOutsideAllowed; Name: 'SLogOutsideAllowed'),
+    (Res: @SLogOutsideRefused; Name: 'SLogOutsideRefused'),
     (Res: @SOptionsShowNonVisual; Name: 'SOptionsShowNonVisual'),
     (Res: @SOptionsLinkMode; Name: 'SOptionsLinkMode'),
     (Res: @SLinkModeNone; Name: 'SLinkModeNone'),

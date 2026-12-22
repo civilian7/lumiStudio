@@ -18,7 +18,7 @@ begin
   Total := Twice(Total);
   Total := Total + 5;
   WriteLn(Total);
-  try
+  try ComNotice;
     raise Exception.Create('on purpose');
   except
     on E: Exception do

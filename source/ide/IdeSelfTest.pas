@@ -7523,6 +7523,53 @@ begin
   TestMoveDockPanel;
 end;
 
+{ what another program may do: the four kinds refused here (no one to ask) unless the option allows all, also through
+  another command; the option not theirs to change, nor in an exported file }
+procedure TestOutsideRights;
+const
+  Through = 'selfTest.outside';
+begin
+  var Refused := function(const AId, AArgs: string; AOutside: Boolean): string
+    begin
+      Result := 'run';
+      try
+        ExecuteCommand(AId, AArgs, AOutside);
+      except
+        on E: Exception do
+          Result := if E.Message.Contains('did not allow') or E.Message.Contains('set by the user') then 'refused' else 'run';
+      end;
+    end;
+  var KeptRights := Shell.Options.OutsideRights;
+  RegisterCommand(Through, function: string begin Result := 'Self test'; end,
+    procedure(ACall: TCommandCall) begin ExecuteCommand('macros.delete', '{"name":"no such macro"}'); end);
+  try
+    Shell.Options.OutsideRights := 'ask';
+    var Asked := '';
+    for var Work in ['git.commit|{"message":"m"}', 'git.switch|{"branch":"no such branch"}', 'macros.delete|{"name":"no such macro"}',
+      'desktop.delete|{"name":"no such desktop"}', 'theme.delete|{"name":"no such theme"}', 'plugin.load|{"path":"no such.dll"}',
+      'packages.install|{"path":"no such.fpl"}', Through + '|', 'options.set|{"key":"outsideRights","value":"allow"}'] do
+    begin
+      var Parts := Work.Split(['|']);
+      Asked := Asked + Refused(Parts[0], Parts[1], True) + ' ';
+    end;
+    Check('outside programs: asked first', Asked = 'refused refused refused refused refused refused refused refused refused ', Asked);
+    Check('outside programs: the IDE itself is not asked', Refused(Through, '', False) + ' ' +
+      Refused('macros.delete', '{"name":"no such macro"}', False) + ' ' + Refused('ide.state', '', True) = 'run run run', '');
+    Shell.Options.OutsideRights := 'allow';
+    Check('outside programs: allowed', Refused('macros.delete', '{"name":"no such macro"}', True) + ' ' + Refused(Through, '', True) +
+      ' ' + Refused('options.set', '{"key":"outsideRights","value":"ask"}', True) = 'run run refused', '');
+    var Read := TIdeOptions.FromJson(Shell.Options.ToJson).OutsideRights + ' ' + TIdeOptions.FromJson('{"outsideRights":"x"}').OutsideRights;
+    var ExportFile := TPath.Combine(TPath.GetTempPath, 'lumi-outside-' + IntToStr(GetCurrentProcessId) + '.json');
+    Shell.Settings.ExportSettings(ExportFile);
+    var Exported := TFile.ReadAllText(ExportFile, TEncoding.UTF8).Contains('outsideRights');
+    System.SysUtils.DeleteFile(ExportFile);
+    Check('outside programs: the option', (Read = 'allow ask') and not Exported, Read + ' ' + BoolToStr(Exported, True));
+  finally
+    UnregisterCommand(Through);
+    Shell.Options.OutsideRights := KeptRights;
+  end;
+end;
+
 { an open file changed by another program: read again, or left alone when the editor has changes }
 procedure TestFileSync;
 begin
@@ -7714,6 +7761,7 @@ end;
 procedure TestGit;
 begin
   TestFileSync;
+  TestOutsideRights;
   var Project := ExcludeTrailingPathDelimiter(Shell.FFolder);
   var MainFile := TPath.Combine(Shell.FFolder, 'Hello.pas');
   { git: the test project made a repository - its files new, then committed (a local identity, nothing of the user's) }
@@ -10272,7 +10320,7 @@ begin
       if Entry.Kind = ikComponent then
         ComponentsLeft := True;
     Shell.Options := KeptInsight;
-    Check('ide insight options', PageListed and not ComponentsLeft and (Length(Shell.Settings.OptionsPageTitles) = 28),
+    Check('ide insight options', PageListed and not ComponentsLeft and (Length(Shell.Settings.OptionsPageTitles) = 29),
       BoolToStr(PageListed, True) + ' ' + BoolToStr(ComponentsLeft, True));
     { a plugin's page in Tools > Options (options.addPage): its node after the IDE's, a box per field, the value typed
       kept as its setting on OK }
@@ -10312,8 +10360,8 @@ begin
             Window.ModalResult := mrOk;
           end;
       end);
-    { the plugin's page after the IDE's 28, under Third Party (the tree's last root) }
-    ExecuteCommand('ide.optionsPage', '{"page":28}');
+    { the plugin's page after the IDE's own, under Third Party (the tree's last root) }
+    ExecuteCommand('ide.optionsPage', Format('{"page":%d}', [Length(Shell.Settings.OptionsPageTitles)]));
     var PluginSettingKept := Shell.Settings.PluginSetting('selfTest', 'name');
     ExecuteCommand('options.removePage', '{"id":"selfTest"}');
     Check('options: a plugin''s page', (PluginPageSeen = '6:' + PlainCaption(SRes(@SOptionsCatThirdParty)) + ' edit ') and (PluginSettingKept = 'typed'),

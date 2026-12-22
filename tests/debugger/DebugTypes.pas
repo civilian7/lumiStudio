@@ -46,11 +46,13 @@ function PointSum(const APoint: TPoint2): Integer;
 function TripleSum(const ATriple: TTriple): Integer;
 { a string result of a routine that is not a method }
 function Greeting(const AName: string; ATimes: Integer): string;
+{ what COM raises inside itself and handles (RPC_E_CANTCALLOUT_ININPUTSYNCCALL), as UI Automation makes it do }
+procedure ComNotice;
 
 implementation
 
 uses
-  Classes, Variants, SysUtils;
+  Classes, Variants, SysUtils, Windows;
 
 function TBox.GetDoubled: Integer;
 begin
@@ -208,6 +210,15 @@ begin
   Items.Free;
   Owner.Free;
   SortBack;
+end;
+
+procedure ComNotice;
+begin
+  try
+    RaiseException($8001010D, 0, 0, nil);
+  except
+    { handled, as COM does }
+  end;
 end;
 
 end.

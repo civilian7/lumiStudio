@@ -37,7 +37,7 @@ type
 implementation
 
 uses
-  Vcl.FormFile;
+  Vcl.FormFile, Vcl.Base.Forms;
 
 const
   TimerWindowClass = 'Lumi.TimerWindow';
@@ -53,7 +53,10 @@ begin
   if AMsg = WM_TIMER then
   begin
     { the id is the TTimer itself; Stop kills it before the object goes }
-    TTimer(Pointer(AWParam)).Timer;
+    { (messages still come while the program ends - UI Automation's shutdown waits with them: the application's
+      objects are gone by then) }
+    if Assigned(Vcl.Base.Forms.Application) then
+      TTimer(Pointer(AWParam)).Timer;
     Result := 0;
   end
   else

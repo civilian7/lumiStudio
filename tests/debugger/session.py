@@ -139,6 +139,8 @@ check(raised and raised.get('reason') == 'exception', 'debugger: stops at an exc
 # the language exception's class and message (the event before the stop)
 told = next((e for e in reversed(log) if isinstance(e, dict) and e.get('event') == 'exception'), {})
 check(told.get('class') == 'Exception' and told.get('message') == 'on purpose', "debugger: a language exception's class and message", told)
+# COM's own exception, raised before it and handled where it is: told, not stopped at
+check(any(isinstance(e, dict) and e.get('code') == '$8001010D' for e in log), "debugger: COM's own exception passed by", log[-6:])
 send({'cmd': 'stack'})
 raised_stack = wait('stack')
 raised_lines = [f.get('line') for f in (raised_stack or {}).get('frames', []) if f.get('known') and f.get('file', '').endswith('Debuggee.pas')]

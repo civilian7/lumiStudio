@@ -423,6 +423,9 @@ function LastCommandError: string;
 { Told each command's id as ExecuteCommand runs it (after its checks, before its handler) - a menu, a key, a tool
   button and the open API all run commands through it. nil: no one told. }
 procedure SetCommandRunObserver(const AObserver: TProc<string>);
+{ Asked before a command another program called runs, and before one that such a command runs in its turn: why it may
+  not ('' when it may), from its id and arguments (nil: none). The refusal is the ECommandError the caller gets. }
+procedure SetOutsideGuard(const AGuard: TFunc<string, TJsonObject, string>);
 { The screen's context of every command by its id (an IDE's table: what each needs, asked of its state): True
   when the command can be picked now. Asked by TCommand.IsAvailable with the command's own ContextPredicate -
   it outlives a command registered again under the same id. nil: no one asked. }
@@ -916,6 +919,14 @@ end;
 var
   GCommandRunObserver: TProc<string>;
   GLastCommandError: string;
+  GOutsideGuard: TFunc<string, TJsonObject, string>;
+  { a command from outside is running: what it runs is from outside too }
+  GInOutsideCommand: Boolean;
+
+procedure SetOutsideGuard(const AGuard: TFunc<string, TJsonObject, string>);
+begin
+  GOutsideGuard := AGuard;
+end;
 
 procedure SetCommandRunObserver(const AObserver: TProc<string>);
 begin
@@ -952,6 +963,8 @@ begin
   { without arguments the call is the screen's (a menu, a key, a tool button): its context asked too }
   if not (if Trim(AArgsJson) = '' then Command.IsAvailable else Command.IsEnabled) then
     raise ECommandError.CreateFmt('the command "%s" cannot run now', [AId]);
+  var WasOutside := GInOutsideCommand;
+  var IsOutside := AFromOutside or WasOutside;
   var Call := TCommandCall.Create;
   try
     if Trim(AArgsJson) <> '' then
@@ -961,7 +974,14 @@ begin
         raise ECommandError.CreateFmt('%s: the arguments are not a JSON object', [AId]);
     end;
     Call.FResult := Null;
-    Call.FFromOutside := AFromOutside;
+    Call.FFromOutside := IsOutside;
+    if IsOutside and Assigned(GOutsideGuard) then
+    begin
+      var Refusal := GOutsideGuard(AId, Call.FArgs);
+      if Refusal <> '' then
+        raise ECommandError.CreateFmt('%s: %s', [AId, Refusal]);
+    end;
+    GInOutsideCommand := IsOutside;
     if Assigned(GCommandRunObserver) then
       GCommandRunObserver(AId);
     try
@@ -977,6 +997,7 @@ begin
     end;
     Result := if Assigned(Call.FResultDoc) then Call.FResultDoc.ToJSON(True) else JsonValueText(Call.FResult);
   finally
+    GInOutsideCommand := WasOutside;
     Call.Free;
   end;
 end;
