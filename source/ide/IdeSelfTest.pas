@@ -3679,6 +3679,869 @@ begin
   TestFormText;
 end;
 
+{ the project built: through the API, checked, its information }
+procedure TestApiBuild;
+begin
+  var MainFile := TPath.Combine(Shell.FFolder, 'Hello.pas');
+  { the open API: what another program asks the IDE (the same commands the pipe runs) }
+  var State := ExecuteCommand('ide.state');
+  Check('api state', (Pos('"files":[', State) > 0) and (Pos('Hello.pas', State) > 0), Copy(State, 1, 160));
+  var EditorText := ExecuteCommand('editor.text', '{"path":"' + MainFile.Replace('\', '\\') + '"}');
+  Check('api editor text', Pos('WriteLn(Greeting)', EditorText) > 0, Copy(EditorText, 1, 120));
+  Shell.ProjectArea.BuildProject('check');
+  Check('syntax check', Shell.LastBuildOk, IntToStr(Length(Shell.FDiagnostics)));
+  var Built := ExecuteCommand('ide.build');
+  var Information := string.Join('|', Shell.ProjectArea.ProjectInformation);
+  Check('project information', Information.Contains('=' + SRes(@SInfoSucceeded)) and Information.Contains(' bytes'), Information);
+  Check('api build', Pos('"ok":true', Built) > 0, Copy(Built, 1, 160));
+end;
+
+procedure TestProjectDetails;
+begin
+  var MainFile := TPath.Combine(Shell.FFolder, 'Hello.pas');
+  { Project > Options' pages: the keys lumi build reads, read back the same; off and 0 left out }
+  var DetailsFolder := TPath.Combine(ExtractFilePath(MainFile), 'projectdetails-check');
+  ForceDirectories(DetailsFolder);
+  TFile.WriteAllText(ProjectFileFor(DetailsFolder), '{ "main": "P.fpr", "optimize": true }', TEncoding.UTF8);
+  var OldStyle := Shell.ProjectArea.ReadProjectDetails(DetailsFolder);
+  var WantedDetails := Default(TProjectDetails);
+  WantedDetails.Optimization := 3;
+  WantedDetails.RangeChecks := True;
+  WantedDetails.IOChecks := True;
+  WantedDetails.HideHints := True;
+  WantedDetails.DisabledMessages := '5025;5027';
+  WantedDetails.MapFile := True;
+  WantedDetails.ReportExceptions := True;
+  WantedDetails.StackSize := 2097152;
+  Shell.ProjectArea.WriteProjectDetails(DetailsFolder, WantedDetails);
+  var DetailsText := TFile.ReadAllText(ProjectFileFor(DetailsFolder), TEncoding.UTF8).Replace(' ', '')
+    .Replace(#9, '').Replace(#13, '').Replace(#10, '');
+  var DetailsBack := Shell.ProjectArea.ReadProjectDetails(DetailsFolder);
+  WantedDetails.Optimization := 0;
+  WantedDetails.RangeChecks := False;
+  Shell.ProjectArea.WriteProjectDetails(DetailsFolder, WantedDetails);
+  var Cleared := TFile.ReadAllText(ProjectFileFor(DetailsFolder), TEncoding.UTF8);
+  TDirectory.Delete(DetailsFolder, True);
+  Check('project options: compiler, hints, linker', (OldStyle.Optimization = 2) and
+    DetailsText.Contains('"optimization":3') and DetailsText.Contains('"rangeChecks":true') and
+    DetailsText.Contains('"disabledMessages":["5025","5027"]') and DetailsText.Contains('"stackSize":2097152') and
+    DetailsText.Contains('"reportExceptions":true') and DetailsBack.ReportExceptions and
+    not DetailsText.Contains('overflowChecks') and (DetailsBack.Optimization = 3) and DetailsBack.IOChecks and
+    DetailsBack.HideHints and (DetailsBack.DisabledMessages = '5025;5027') and DetailsBack.MapFile and
+    not Cleared.Contains('optimization') and not Cleared.Contains('"optimize"') and not Cleared.Contains('rangeChecks'),
+    DetailsText);
+end;
+
+procedure TestBuildConfigurations;
+begin
+  var MainFile := TPath.Combine(Shell.FFolder, 'Hello.pas');
+  { build configurations (Delphi's Debug and Release): made from the project's, each one's keys over it, the active
+    one set; a configuration's false written (it overrides the project's true) }
+  var ConfigFolder := TPath.Combine(ExtractFilePath(MainFile), 'configurations-check');
+  ForceDirectories(ConfigFolder);
+  TFile.WriteAllText(ProjectFileFor(ConfigFolder), '{ "main": "P.fpr", "rangeChecks": true, "defines": ["BASE"], ' +
+    '"preBuild": ["echo \"a b\" > x.txt"] }', TEncoding.UTF8);
+  Shell.ProjectArea.SetActiveConfiguration(ConfigFolder, 'Release');
+  var MadeConfigs := string.Join(',', Shell.ProjectArea.ProjectConfigurations(ConfigFolder));
+  var ReleaseDetails := Shell.ProjectArea.ReadProjectDetails(ConfigFolder, 'Release');
+  var DebugDetails := Shell.ProjectArea.ReadProjectDetails(ConfigFolder, 'Debug');
+  var NoRange := ReleaseDetails;
+  NoRange.RangeChecks := False;
+  { Project > Options > Build Events: a command a line, a configuration's own }
+  NoRange.PostBuild := 'copy "$(OUTPUTPATH)" deploy' + #10 + 'echo done';
+  Shell.ProjectArea.WriteProjectDetails(ConfigFolder, NoRange, 'Release');
+  var ReleaseAfter := Shell.ProjectArea.ReadProjectDetails(ConfigFolder, 'Release');
+  var BaseAfter := Shell.ProjectArea.ReadProjectDetails(ConfigFolder);
+  var ActiveAfter := Shell.ProjectArea.ActiveConfiguration(ConfigFolder);
+  TDirectory.Delete(ConfigFolder, True);
+  Check('build configurations', (MadeConfigs = 'Debug,Release') and (ActiveAfter = 'Release') and
+    (ReleaseDetails.Optimization = 2) and not ReleaseDetails.DebugInfo and ReleaseDetails.RangeChecks and
+    (ReleaseDetails.Defines = 'RELEASE') and DebugDetails.DebugInfo and (DebugDetails.Optimization = 0) and
+    DebugDetails.Assertions and not ReleaseAfter.RangeChecks and BaseAfter.RangeChecks and (BaseAfter.Defines = 'BASE') and
+    (BaseAfter.PreBuild = 'echo "a b" > x.txt') and (ReleaseAfter.PreBuild = BaseAfter.PreBuild) and
+    (ReleaseAfter.PostBuild = 'copy "$(OUTPUTPATH)" deploy' + #10 + 'echo done') and (BaseAfter.PostBuild = ''),
+    MadeConfigs + ' ' + ActiveAfter + ' ' + ReleaseDetails.Defines + ' [' + ReleaseAfter.PreBuild + '|' + ReleaseAfter.PostBuild + ']');
+end;
+
+{ a new project: its defaults, icon and style sheet; the order projects are built in }
+procedure TestNewProjects;
+begin
+  var Project := ExcludeTrailingPathDelimiter(Shell.FFolder);
+  var MainFile := TPath.Combine(Shell.FFolder, 'Hello.pas');
+  { the build configurations and the defaults are the Project Options window's: no menu items of their own, the
+    two commands without one still there (IDE Insight, the API) }
+  var ProjectMenuItems := '';
+  for var Index := 0 to Shell.Menu.Items.Count - 1 do
+    for var ItemIndex := 0 to Shell.Menu.Items[Index].Items.Count - 1 do
+      ProjectMenuItems := ProjectMenuItems + PlainCaption(Shell.Menu.Items[Index].Items[ItemIndex].Caption) + ';';
+  Check('build configurations in Project Options only', not ProjectMenuItems.Contains(PlainCaption(SRes(@SProjectConfiguration))) and
+    not ProjectMenuItems.Contains(SRes(@SProjectDefaultOptions)) and Assigned(FindCommand('project.defaultOptions')) and
+    Assigned(FindCommand('project.buildAllConfigurations')), ProjectMenuItems);
+  { Project > Default Options: a new project's .lumiproj from them, its own main file, paths "." when not set }
+  var KeptDefaultFolder := Shell.DefaultProjectFolder;
+  Shell.DefaultProjectFolder := TPath.Combine(ExtractFilePath(MainFile), 'defaultproject-check');
+  if DirectoryExists(Shell.DefaultProjectFolder) then
+    TDirectory.Delete(Shell.DefaultProjectFolder, True);
+  var Squeezed := function(const AText: string): string
+    begin
+      Result := AText.Replace(' ', '').Replace(#9, '').Replace(#13, '').Replace(#10, '');
+    end;
+  var PlainSettings := Squeezed(Shell.ProjectArea.NewProjectSettings('P.fpr'));
+  ForceDirectories(Shell.DefaultProjectFolder);
+  Shell.ProjectArea.WriteProjectSettings(Shell.DefaultProjectFolder, '', '.;lib', '');
+  Shell.ProjectArea.WriteCompilerOptions(Shell.DefaultProjectFolder, 'TRACE', True, False);
+  var DefaultSettings := Squeezed(Shell.ProjectArea.NewProjectSettings('P.fpr'));
+  TDirectory.Delete(Shell.DefaultProjectFolder, True);
+  Shell.DefaultProjectFolder := KeptDefaultFolder;
+  Check('project default options', PlainSettings.Contains('"paths":["."]') and
+    DefaultSettings.Contains('"main":"P.fpr"') and DefaultSettings.Contains('"paths":[".","lib"]') and
+    DefaultSettings.Contains('"defines":["TRACE"]') and DefaultSettings.Contains('"optimize":true'),
+    PlainSettings + ' / ' + DefaultSettings);
+  { a new project's icon (Delphi's Project1.ico): bin\default.ico, beside its .lumiproj, named in it }
+  var IconProject := TPath.Combine(Project, 'icon-check');
+  ForceDirectories(IconProject);
+  TFile.WriteAllText(ProjectFileFor(IconProject), Shell.ProjectArea.NewProjectSettings('P.fpr'), TEncoding.UTF8);
+  Shell.ProjectArea.AddDefaultIcon(IconProject, 'P');
+  var IconBytes: TBytes := nil;
+  if FileExists(TPath.Combine(IconProject, 'P.ico')) then
+    IconBytes := TFile.ReadAllBytes(TPath.Combine(IconProject, 'P.ico'));
+  var IconSettings := Squeezed(TFile.ReadAllText(ProjectFileFor(IconProject), TEncoding.UTF8));
+  TDirectory.Delete(IconProject, True);
+  { without a default.ico beside the IDE (a test build): the one built into it }
+  var DefaultIcon := ExtractFilePath(ParamStr(0)) + 'default.ico';
+  var IconSize: Int64 := 0;
+  if FileExists(DefaultIcon) then
+    IconSize := Length(TFile.ReadAllBytes(DefaultIcon))
+  else
+  begin
+    var Embedded := autofree TResourceStream.Create(HInstance, 'DEFAULTAPPICON', RT_RCDATA);
+    IconSize := Embedded.Size;
+  end;
+  Check('new project icon', (Length(IconBytes) = IconSize) and
+    (Length(IconBytes) > 6) and (IconBytes[2] = 1) and (IconBytes[4] >= 8) and
+    IconSettings.Contains('"icon":"P.ico"') and IconSettings.Contains('"main":"P.fpr"'),
+    IntToStr(Length(IconBytes)) + ' bytes / ' + IconSettings);
+  { a new application's style sheet: bin\default.css (or the one built into the IDE) as app.css, a sheet that parses }
+  var StyleProject := TPath.Combine(Project, 'style-check');
+  ForceDirectories(StyleProject);
+  Shell.ProjectArea.AddDefaultStyle(StyleProject);
+  var StyleText := '';
+  if FileExists(TPath.Combine(StyleProject, 'app.css')) then
+    StyleText := TFile.ReadAllText(TPath.Combine(StyleProject, 'app.css'), TEncoding.UTF8);
+  TDirectory.Delete(StyleProject, True);
+  Check('new application style sheet', StyleText.Contains('--accent') and StyleText.Contains('Button'),
+    IntToStr(Length(StyleText)) + ' characters');
+  { a file on the command line (Delphi's bds File.pas): opened in the project it belongs to (the nearest folder
+    up with a project file), not taken for a folder }
+  var LineProject := TPath.Combine(Project, 'cmdline-check');
+  ForceDirectories(TPath.Combine(LineProject, 'src'));
+  TFile.WriteAllText(ProjectFileFor(LineProject), '{ "main": "src\\LineMain.pas", "paths": ["src"] }', TEncoding.UTF8);
+  var LineFile := TPath.Combine(TPath.Combine(LineProject, 'src'), 'LineUnit.pas');
+  TFile.WriteAllText(LineFile, 'unit LineUnit;' + sLineBreak + 'interface' + sLineBreak + 'implementation' + sLineBreak +
+    'end.' + sLineBreak, TEncoding.UTF8);
+  Shell.OpenCommandLine([LineFile]);
+  Pump;
+  var LineFolder := Shell.FFolder;
+  var LineTab := if Assigned(Shell.Tabs.ActivePage) then Shell.Tabs.ActivePage.Hint else '';
+  Shell.OpenFolder(Project);
+  Pump;
+  TDirectory.Delete(LineProject, True);
+  Check('command line file', SameText(ExcludeTrailingPathDelimiter(LineFolder), LineProject) and SameText(LineTab, LineFile),
+    LineFolder + ' / ' + LineTab);
+  { Project > Dependencies (Delphi's): what a project needs is built before it, each once, a cycle broken }
+  var KeptDependencies := Shell.ProjectArea.GroupDependencies;
+  Shell.ProjectArea.GroupDependencies := ['C:\g\app' + #9 + 'C:\g\lib', 'C:\g\lib' + #9 + 'C:\g\core',
+    'C:\g\core' + #9 + 'C:\g\app'];
+  var Ordered := string.Join(',', Shell.ProjectArea.BuildOrder(['C:\g\tool', 'C:\g\app', 'C:\g\lib']));
+  Shell.ProjectArea.GroupDependencies := KeptDependencies;
+  Check('project dependencies: build order', Ordered = 'C:\g\tool,C:\g\core,C:\g\lib,C:\g\app', Ordered);
+  { Project > Clear Unit Cache / Clean (Delphi 13.2's): the units' folder, then the whole build output; nothing
+    else of the project }
+  var ProjectOut := TPath.Combine(ExtractFilePath(MainFile), 'out');
+  ForceDirectories(TPath.Combine(ProjectOut, 'dcu'));
+  TFile.WriteAllText(TPath.Combine(ProjectOut, 'dcu\probe.ppu'), 'x');
+  TFile.WriteAllText(TPath.Combine(ProjectOut, 'probe.exe'), 'x');
+  ExecuteCommand('project.clearUnitCache');
+  var UnitsGone := not DirectoryExists(TPath.Combine(ProjectOut, 'dcu')) and FileExists(TPath.Combine(ProjectOut, 'probe.exe'));
+  ExecuteCommand('project.clean');
+  var CleanGone := not DirectoryExists(ProjectOut) and FileExists(MainFile);
+  var Delphi132Ids := True;
+  for var Id in ['project.clean', 'project.clearUnitCache', 'project.addNewProject', 'search.goToDefinition',
+    'search.goToImplementation', 'view.desktops.startup', 'file.openFavorite.properties'] do
+    Delphi132Ids := Delphi132Ids and Assigned(FindCommand(Id));
+  Check('Delphi 13.2 menu items', UnitsGone and CleanGone and Delphi132Ids and Assigned(Shell.FavoriteMenuItem),
+    Format('units %s, clean %s, commands %s', [BoolToStr(UnitsGone, True), BoolToStr(CleanGone, True),
+    BoolToStr(Delphi132Ids, True)]));
+end;
+
+procedure TestInstallPackages;
+begin
+  var MainFile := TPath.Combine(Shell.FFolder, 'Hello.pas');
+  { Component > Install Packages: tests\designpkg's package (built beside by build-studio) - its component on
+    the palette's Samples page, its Register run; removed again: off the palette }
+  { the platform's out\designpkg, found up from the program's folder (bin, or a test run's folder) }
+  var CheckPackage := '';
+  var SearchFolder := ExcludeTrailingPathDelimiter(ExtractFilePath(ParamStr(0)));
+  while (CheckPackage = '') and (SearchFolder <> '') do
+  begin
+    if FileExists(SearchFolder + '\out\designpkg\checkpkg.fpl') then
+      CheckPackage := SearchFolder + '\out\designpkg\checkpkg.fpl';
+    var Parent := ExcludeTrailingPathDelimiter(ExtractFilePath(SearchFolder));
+    if Parent = SearchFolder then
+      Break;
+    SearchFolder := Parent;
+  end;
+  { an imported ActiveX control's package (tests\ole\pkg, built into axpkg beside the program by build-studio.ps1): installed, its control on
+    the ActiveX page, removed again }
+  var AxPackage := ExtractFilePath(ParamStr(0)) + 'axpkg\axpkg.fpl';
+  if FileExists(AxPackage) then
+  begin
+    var AxFailure := Shell.InstallDesignPackage(AxPackage);
+    var AxOnPalette := string.Join(',', Shell.Palette.VisibleNames).Contains('TWebBrowser');
+    var AxPage := FormClassCategory(GetClass('TWebBrowser'));
+    var AxRemoved := Shell.UninstallDesignPackage(AxPackage);
+    Check('install packages: an ActiveX control', (AxFailure = '') and AxOnPalette and (AxPage = 'ActiveX') and AxRemoved and
+      not string.Join(',', Shell.Palette.VisibleNames).Contains('TWebBrowser'),
+      Format('%s palette %s page %s removed %s', [AxFailure, BoolToStr(AxOnPalette, True), AxPage, BoolToStr(AxRemoved, True)]));
+  end;
+  if FileExists(CheckPackage) then
+  begin
+    var InstallFailure := Shell.InstallDesignPackage(CheckPackage);
+    var LampOnPalette := string.Join(',', Shell.Palette.VisibleNames).Contains('TCheckLamp');
+    var LampClass := GetClass('TCheckLamp');
+    var Installed := Length(Shell.InstalledPackages);
+    { Install Packages unchecked: unloaded, remembered off; checked again: loaded, nothing off }
+    var OffFailures := Shell.ApplyPackageList([CheckPackage], [False]);
+    var OffListed := Shell.Options.DisabledPackages.Contains(CheckPackage) and (Length(Shell.InstalledPackages) = 0);
+    var OnFailures := Shell.ApplyPackageList([CheckPackage], [True]);
+    Check('install packages: off and on', (OffFailures = '') and OffListed and (OnFailures = '') and
+      (Shell.Options.DisabledPackages = '') and (Length(Shell.InstalledPackages) = 1), OffFailures + ' / ' + OnFailures);
+    { a package's form taken out of the designer while it is unloaded and loaded again (its project's build), then
+      back: its component of the new load, its unsaved changes kept }
+    var LampForm := TPath.Combine(ExtractFilePath(MainFile), 'LampForm.form');
+    TFile.WriteAllText(LampForm, 'format 1' + #10#10 + 'form LampForm: TLampForm {' + #10 + '  Lamp1: TCheckLamp {' + #10 +
+      '    Bounds = (8, 8, 40, 40)' + #10 + '  }' + #10 + '}' + #10, TEncoding.UTF8);
+    Shell.OpenFile(LampForm);
+    Pump;
+    var LampDesign: TDesign := nil;
+    for var Open in Shell.FormDesigner.Designs do
+      if SameText(Open.FileName, LampForm) then
+        LampDesign := Open;
+    var LampUsing := if Assigned(LampDesign) and (Length(Shell.InstalledPackages) = 1) then
+      Length(Shell.DesignsUsingPackage(Shell.InstalledPackages[0].Handle)) else -1;
+    { the package's editors: a verb with a check and sub items (PrepareItem) in the designer's menu, one for the
+      platform's TTimer and one for its Interval (RegisterPropertyEditor) }
+    var ProbeTimer := Vcl.Timers.TTimer.Create(nil);
+    var IntervalItem := TInspectorItem.Create(nil);
+    IntervalItem.Kind := iikProperty;
+    IntervalItem.Instance := ProbeTimer;
+    IntervalItem.Name := 'Interval';
+    IntervalItem.PropTypeInfo := GetPropInfo(ProbeTimer, 'Interval')^.PropType;
+    var TimerEditor := GetComponentEditor(ProbeTimer, nil);
+    var TimerEditorName := if Assigned(TimerEditor) then TimerEditor.ClassName else 'none';
+    TimerEditor.Free;
+    var IntervalEditorName := FindInspectorEditorClass(IntervalItem).ClassName;
+    var DefaultEditor := TDefaultEditor.Create(ProbeTimer, nil);
+    var TimerEvent := DefaultEditor.DefaultEventName;
+    DefaultEditor.Free;
+    var MenuSeen := '';
+    if Assigned(LampDesign) then
+    begin
+      var Lamp := LampDesign.Designed.Root.FindComponent('Lamp1');
+      LampDesign.Designer.Select(Vcl.Base.Controls.TControl(Lamp));
+      Vcl.Base.Forms.Queue(procedure
+        begin
+          CloseAllBarPopups;
+        end);
+      Shell.FormDesigner.DesignContextMenu(10, 10);
+      Pump;
+      var Verb := Shell.FormDesigner.DesignPopup.Items[0];
+      MenuSeen := Format('%s %s %d', [PlainCaption(Verb.Caption), BoolToStr(Verb.Checked, True), Verb.Items.Count]);
+      if Verb.Items.Count = 2 then
+        Verb.Items[0].DoClick(nil);
+      MenuSeen := MenuSeen + ' lit ' + BoolToStr(GetOrdProp(Lamp, 'Lit') <> 0, True);
+      LampDesign.Designer.Select(LampDesign.Surface);
+    end;
+    Check('component editors of a package', (TimerEditorName = 'TCheckTimerEditor') and
+      (IntervalEditorName = 'TCheckIntervalEditor') and (TimerEvent = 'OnTimer') and (MenuSeen = 'Lamp False 2 lit True'),
+      TimerEditorName + ' ' + IntervalEditorName + ' ' + TimerEvent + ' / ' + MenuSeen);
+    var LampBack := '';
+    if Assigned(LampDesign) then
+    begin
+      LampDesign.Modified := True;
+      var Taken := Shell.FormDesigner.TakeOutDesign(LampDesign);
+      var Unloaded := (Shell.ApplyPackageList([CheckPackage], [False]) = '') and (GetClass('TCheckLamp') = nil);
+      Shell.ApplyPackageList([CheckPackage], [True]);
+      var Back := Shell.FormDesigner.BringBackDesign(Taken);
+      var BackLamp := Back.Designed.Root.FindComponent('Lamp1');
+      LampBack := Format('unloaded %s lamp %s modified %s', [BoolToStr(Unloaded, True),
+        if Assigned(BackLamp) then BackLamp.ClassName else 'none', BoolToStr(Back.Modified, True)]);
+      Back.Modified := False;
+      Shell.Tabs.ActivePage := Back.Page;
+      Shell.CloseActive;
+    end;
+    TFile.Delete(LampForm);
+    Check('install packages: forms taken out and back', (LampUsing = 1) and
+      (LampBack = 'unloaded True lamp TCheckLamp modified True'), Format('using %d %s', [LampUsing, LampBack]));
+    var Removed := Shell.UninstallDesignPackage(CheckPackage);
+    Check('install packages', (InstallFailure = '') and LampOnPalette and Assigned(LampClass) and (Installed = 1) and Removed and
+      (Length(Shell.InstalledPackages) = 0) and not string.Join(',', Shell.Palette.VisibleNames).Contains('TCheckLamp') and
+      (GetClass('TCheckLamp') = nil), InstallFailure + Format(' palette %s removed %s', [BoolToStr(LampOnPalette, True),
+      BoolToStr(Removed, True)]));
+    { removed: nothing of its editors left (they pointed into its image) }
+    var EditorLeft := GetComponentEditor(ProbeTimer, nil);
+    var IntervalAfter := FindInspectorEditorClass(IntervalItem);
+    Check('component editors gone with their package', (EditorLeft = nil) and (IntervalAfter <> nil) and
+      (IntervalAfter = TTextInspectorEditor), Format('component editor left %s, interval editor %s',
+      [BoolToStr(EditorLeft <> nil, True), if IntervalAfter = TTextInspectorEditor then 'TTextInspectorEditor' else 'other']));
+    IntervalItem.Free;
+    ProbeTimer.Free;
+    { a package stamped as built against another vcl (LumiAbi): not loaded, the message names vcl; stamped with
+      bin's vcl, it would be }
+    var Stale := TPath.Combine(TPath.GetTempPath, 'lumi-abi-' + IntToStr(GetCurrentProcessId) + '.fpl');
+    TFile.Copy(CheckPackage, Stale, True);
+    { bin's vcl: beside the exe, or on PATH (a pilot's exe is built elsewhere and loads bin's packages) }
+    var VclPath := FileSearch('vcl.fpl', ExtractFilePath(ParamStr(0)) + ';' + GetEnvironmentVariable('PATH'), []);
+    var VclAbi: TPackageAbi;
+    var VclStamped := (VclPath <> '') and ReadPackageAbi(VclPath, VclAbi);
+    var Abi := Default(TPackageAbi);
+    Abi.Own := '0123456789ABCDEF';
+    Abi.Names := ['vcl'];
+    Abi.Abis := ['0000000000000000'];
+    var StaleWritten := WritePackageAbi(Stale, Abi);
+    var StaleFailure := Shell.InstallDesignPackage(Stale);
+    Abi.Abis := [VclAbi.Own];
+    WritePackageAbi(Stale, Abi);
+    var Matching := MismatchedPackages(Stale, [ExtractFilePath(Stale), ExtractFilePath(VclPath)]);
+    DeleteFile(Stale);
+    Check('install packages: built against another vcl', VclStamped and StaleWritten and StaleFailure.Contains('vcl') and
+      (Length(Shell.InstalledPackages) = 0) and (Matching = ''), StaleFailure + ' / ' + Matching);
+    { a package with a core package's units compiled in (here a copy of vcleditorcode: built against the same
+      packages, so its stamp matches): refused, the message names its units and their core package; checkpkg (above)
+      has none }
+    var CodeEditorPath := FileSearch('vcleditorcode.fpl', ExtractFilePath(ParamStr(0)) + ';' + GetEnvironmentVariable('PATH'), []);
+    { beside it, so its stamp's packages are found (a pilot's IDE is not in bin) }
+    var CoreCopy := TPath.Combine(ExtractFilePath(CodeEditorPath), 'lumi-core-' + IntToStr(GetCurrentProcessId) + '.fpl');
+    var CoreFailure := 'no vcleditorcode.fpl';
+    if CodeEditorPath <> '' then
+    begin
+      TFile.Copy(CodeEditorPath, CoreCopy, True);
+      CoreFailure := Shell.InstallDesignPackage(CoreCopy);
+      DeleteFile(CoreCopy);
+    end;
+    Check('install packages: a core package''s units compiled in', CoreFailure.Contains(' (vcleditorcode)') and
+      (Length(Shell.InstalledPackages) = 0), CoreFailure);
+  end
+  else
+    Check('install packages', False, 'no out\designpkg\checkpkg.fpl above ' + ParamStr(0));
+end;
+
+procedure TestArchiveProject;
+begin
+  { PE information of the IDE itself: kernel32 imported and found, nothing missing }
+  var PeAnswer := ExecuteCommand('project.peInfo', '{"file":' + JsonValueText(ParamStr(0)) + ',"log":false}');
+  Check('PE information', PeAnswer.ToLower.Contains('"module":"kernel32.dll","found":true') and
+    PeAnswer.Contains('"missing":[]'), Copy(PeAnswer, 1, 300));
+
+  { Archive Project: only what git tracks (an untracked file left out), into the zip named }
+  var ArchiveFolder := TPath.Combine(TPath.GetTempPath, 'lumi-archive-check');
+  var GitSaid: string;
+  { git's objects are read-only: rd takes them }
+  if DirectoryExists(ArchiveFolder) then
+    RunToEnd('cmd', ['/c', 'rd', '/s', '/q', ArchiveFolder], GitSaid);
+  ForceDirectories(ArchiveFolder);
+  TFile.WriteAllText(TPath.Combine(ArchiveFolder, 'kept.pas'), 'unit kept;');
+  TFile.WriteAllText(TPath.Combine(ArchiveFolder, 'left.txt'), 'not tracked');
+  RunToEnd('git', ['init', '-q'], GitSaid, ArchiveFolder);
+  RunToEnd('git', ['add', 'kept.pas'], GitSaid, ArchiveFolder);
+  var ArchiveZip := TPath.Combine(ArchiveFolder, 'out\check.zip');
+  var ArchiveAnswer := '';
+  try
+    ArchiveAnswer := ExecuteCommand('project.archive', '{"folder":' + JsonValueText(ArchiveFolder) + ',"file":' +
+      JsonValueText(ArchiveZip) + '}');
+  except
+    on E: Exception do
+      ArchiveAnswer := E.Message;
+  end;
+  var ZipListed := '';
+  RunToEnd(IncludeTrailingPathDelimiter(GetEnvironmentVariable('SystemRoot')) + 'System32\tar.exe', ['-tf', ArchiveZip], ZipListed, ArchiveFolder);
+  Check('archive project (git tracked files)', ArchiveAnswer.Contains('"count":1') and (Trim(ZipListed) = 'kept.pas'),
+    ArchiveAnswer + ' / ' + ZipListed);
+  RunToEnd('cmd', ['/c', 'rd', '/s', '/q', ArchiveFolder], GitSaid);
+end;
+
+{ packages made and built, what a program needs beside it }
+procedure TestNewPackages;
+begin
+  { File > New > Package, Component > New Component, Install Component: a package made, a component unit made
+    and put into it, a unit from elsewhere added (Name in 'path'), the package built by lumi into its .fpl }
+  try
+    var PackageRoot := TPath.Combine(TPath.GetTempPath, 'lumi-newpkg-' + IntToStr(GetCurrentProcessId));
+    ForceDirectories(PackageRoot);
+    var PackageFolder := Shell.NewPackageIn(PackageRoot);
+    var PackageFile := TPath.Combine(PackageFolder, ExtractFileName(PackageFolder) + PackageFileExtension);
+    var ComponentFile := Shell.NewComponentUnit(Vcl.Buttons.TButton, 'TMyLamp', 'Samples', PackageFolder);
+    var ComponentAdded := Shell.AddUnitToPackage(PackageFile, ComponentFile);
+    var PackageAddedTwice := Shell.AddUnitToPackage(PackageFile, ComponentFile);
+    ForceDirectories(TPath.Combine(PackageRoot, 'shared'));
+    TFile.WriteAllText(TPath.Combine(PackageRoot, 'shared\Helpers.pas'), 'unit Helpers;' + sLineBreak + 'interface' + sLineBreak +
+      'implementation' + sLineBreak + 'end.', TEncoding.UTF8);
+    var OtherAdded := Shell.AddUnitToPackage(PackageFile, TPath.Combine(PackageRoot, 'shared\Helpers.pas'));
+    var PackageText := TFile.ReadAllText(PackageFile, TEncoding.UTF8);
+    var PackagePaths := TFile.ReadAllText(ProjectFileFor(PackageFolder), TEncoding.UTF8);
+    var BuildReport := '';
+    var PackageBuild := '';
+    var PackageLumi := LumiExePath;
+    var PackageExit := RunToEnd(PackageLumi, ['build'], PackageBuild, PackageFolder, True);
+    BuildReport := Copy(PackageBuild, Max(1, Length(PackageBuild) - 300), 300);
+    var PackageBuilt := FileExists(TPath.Combine(PackageFolder, 'out\' + ExtractFileName(PackageFolder) + '.fpl'));
+    RunToEnd('cmd', ['/c', 'rmdir', '/s', '/q', PackageRoot], PackageBuild);
+    Check('new package, new component, install component', ComponentAdded and not PackageAddedTwice and OtherAdded and
+      PackageText.Contains('contains' + sLineBreak + '  MyLamp,' + sLineBreak + '  Helpers;') and
+      PackagePaths.Contains('shared') and PackageBuilt,
+      PackageText.Replace(sLineBreak, ' ') + ' | ' + BuildReport);
+  except
+    on E: Exception do
+      Check('new package, new component, install component', False, E.ClassName + ': ' + E.Message);
+  end;
+  { Save Project As: not into the project's own folder (nor one inside it); the new commands there }
+  var IntoItself := Shell.ProjectArea.SaveProjectAs(Shell.FFolder + '\copy');
+  Check('save project as, getting started, what''s new, trace to next line', (IntoItself <> '') and
+    FindCommand('file.saveProjectAs').IsEnabled and FindCommand('help.gettingStarted').IsEnabled and
+    FindCommand('help.whatsNew').IsEnabled and FindCommand('run.traceToNextLine').IsEnabled, IntoItself);
+  { Project > Deployment: what the IDE itself needs (it is a program on packages too) - its packages and
+    theirs, the design packages it loads at the start (bin's dcl*.fpl: dclvclx brings vclx), the native library
+    its HTTP client loads }
+  var IdeNeeds := '';
+  try
+    var DesignPackages: TArray<string> := nil;
+    var LumiBin := ExtractFilePath(LumiExePath);
+    if TDirectory.Exists(LumiBin) then
+      DesignPackages := TDirectory.GetFiles(LumiBin, 'dcl*.fpl');
+    for var Needed in Shell.ProjectArea.DeploymentFiles(ParamStr(0), DesignPackages) do
+      IdeNeeds := IdeNeeds + ExtractFileName(Needed) + ' ';
+  except
+    on E: Exception do
+      IdeNeeds := E.ClassName + ': ' + E.Message;
+  end;
+  Check('deployment', IdeNeeds.Contains('rtl.fpl') and IdeNeeds.Contains('vcl.fpl') and IdeNeeds.Contains('vclx.fpl') and
+    IdeNeeds.Contains('net.fpl') and IdeNeeds.Contains('libssl-3-x64.dll') and
+    not IdeNeeds.Contains('lumihttp') and not IdeNeeds.Contains('kernel32'), IdeNeeds);
+  { Project > Runtime Dependencies of the IDE itself: its packages found and of one build, the library its HTTP client
+    loads when used, Windows' own told apart }
+  var RuntimeSeen := '';
+  for var Module in Shell.ProjectArea.RuntimeModules(ParamStr(0)) do
+    RuntimeSeen := RuntimeSeen + Format('%s:%d%s%s ', [LowerCase(Module.Name), Ord(Module.Kind),
+      if Module.OnDemand then 'd' else '', if not Module.Found or (Module.MissingNames > 0) then '!' else '']);
+  Check('runtime dependencies', RuntimeSeen.Contains('vcl.fpl:0 ') and RuntimeSeen.Contains('kernel32.dll:2 ') and
+    RuntimeSeen.Contains('libssl-3-x64.dll:1d ') and not RuntimeSeen.Contains('!'), RuntimeSeen);
+end;
+
+procedure TestProjectGroup;
+begin
+  { a project group: a second project added (the group made beside the first), activated, built all, then
+    taken out again }
+  var SecondProject := TPath.Combine(ExtractFileDir(Shell.FFolder), 'second-project');
+  ForceDirectories(SecondProject);
+  TFile.WriteAllText(ProjectFileFor(SecondProject), '{ "main": "Second.fpr" }');
+  TFile.WriteAllText(TPath.Combine(SecondProject, 'Second.fpr'), 'program Second;' + sLineBreak + 'begin' + sLineBreak + 'end.');
+  var FirstProject := Shell.FFolder;
+  var GroupAdded := Shell.ProjectArea.AddProjectToGroup(SecondProject);
+  var GroupMade := FileExists(Shell.ProjectArea.GroupFile) and (Length(Shell.ProjectArea.GroupProjects) = 2);
+  var GroupTree := (Shell.Tree.RootNodes.Count = 1) and (TTreeNode(Shell.Tree.RootNodes.Items[0]).Children.Count = 2);
+  Shell.OpenFolder(SecondProject);
+  var Activated := SameText(Shell.FFolder, SecondProject);
+  Shell.OpenFolder(FirstProject);
+  Shell.ProjectArea.GroupDependencies := [Shell.FFolder + #9 + ExcludeTrailingPathDelimiter(SecondProject)];
+  var GroupRemoved := Shell.ProjectArea.RemoveProjectFromGroup(SecondProject) and (Length(Shell.ProjectArea.GroupProjects) = 1) and
+    (Shell.ProjectArea.GroupDependencies = nil);
+  var GroupFileMade := Shell.ProjectArea.GroupFile;
+  Shell.ProjectArea.GroupFile := '';
+  Shell.ProjectArea.GroupProjects := nil;
+  Shell.OpenFolder(FirstProject);
+  System.SysUtils.DeleteFile(GroupFileMade);
+  TDirectory.Delete(SecondProject, True);
+  Check('project group', GroupAdded and GroupMade and GroupTree and Activated and GroupRemoved,
+    Format('%s %s %s %s %s', [BoolToStr(GroupAdded, True), BoolToStr(GroupMade, True), BoolToStr(GroupTree, True),
+      BoolToStr(Activated, True), BoolToStr(GroupRemoved, True)]));
+end;
+
+procedure TestRemoveUnit;
+begin
+  var RunDir := ExtractFilePath(ExpandFileName(ParamStr(1)));
+  { Remove from Project for a unit: it stays on disk, the project file lists it out (its form with it), the
+    program's uses lose it, the searches skip it (it did nothing before - user 2026-12-10) }
+  var RemoveProject := TPath.Combine(RunDir, 'lumi-remove-' + IntToStr(GetTickCount64));
+  ForceDirectories(RemoveProject);
+  TFile.WriteAllText(ProjectFileFor(RemoveProject), '{ "main": "Removing.fpr" }');
+  TFile.WriteAllText(TPath.Combine(RemoveProject, 'Removing.fpr'), 'program Removing;' + sLineBreak + 'uses' + sLineBreak +
+    '  Kept in ''Kept.pas'', Leaving in ''Leaving.pas'' {Form1};' + sLineBreak + 'begin' + sLineBreak + 'end.' + sLineBreak);
+  TFile.WriteAllText(TPath.Combine(RemoveProject, 'Kept.pas'), 'unit Kept;' + sLineBreak + 'interface' + sLineBreak +
+    'implementation' + sLineBreak + 'end.' + sLineBreak);
+  TFile.WriteAllText(TPath.Combine(RemoveProject, 'Leaving.pas'), 'unit Leaving;' + sLineBreak + 'interface' + sLineBreak +
+    'implementation' + sLineBreak + 'end.' + sLineBreak);
+  TFile.WriteAllText(TPath.Combine(RemoveProject, 'Leaving.form'), 'object Form1: TForm1' + sLineBreak + 'end' + sLineBreak);
+  var Removed := Shell.ProjectArea.RemoveFileFromProject(TPath.Combine(RemoveProject, 'Leaving.pas'));
+  var RemovedExcluded := Shell.ProjectArea.ExcludedFiles(RemoveProject);
+  var RemovedProgram := TFile.ReadAllText(TPath.Combine(RemoveProject, 'Removing.fpr'));
+  var RemovedSearch := Shell.SearchFiles('*.pas;*.form', RemoveProject);
+  var RemoveKept := FileExists(TPath.Combine(RemoveProject, 'Leaving.pas')) and (Length(RemovedExcluded) = 2) and
+    (Length(RemovedSearch) = 1) and RemovedProgram.Contains('Kept in') and not RemovedProgram.Contains('Leaving');
+  TDirectory.Delete(RemoveProject, True);
+  Check('project: remove a unit', Removed and RemoveKept, Format('excluded %d, searched %d, program %s',
+    [Length(RemovedExcluded), Length(RemovedSearch), RemovedProgram.Replace(sLineBreak, ' ')]));
+end;
+
+procedure TestProjectOptions;
+begin
+  var MainFile := TPath.Combine(Shell.FFolder, 'Hello.pas');
+  { project options: .lumiproj written and read back, other keys kept }
+  var ProjectFolder := ExtractFilePath(MainFile);
+  var OldProject := TFile.ReadAllText(ProjectFileFor(ProjectFolder), TEncoding.UTF8);
+  TFile.WriteAllText(ProjectFileFor(ProjectFolder), '{"main":"Hello.pas","paths":["."],"keep":1}', TEncoding.UTF8);
+  Shell.ProjectArea.WriteProjectSettings(ProjectFolder, 'Hello.pas', '.;lib', 'System;Data');
+  Shell.ProjectArea.WriteCompilerOptions(ProjectFolder, 'DEMO;TRACE', True, False);
+  Check('project options', (Shell.ProjectArea.ReadProjectSetting(ProjectFolder, 'paths') = '.;lib') and
+    (Shell.ProjectArea.ReadProjectSetting(ProjectFolder, 'unitScopes') = 'System;Data') and
+    (Shell.ProjectArea.ReadProjectSetting(ProjectFolder, 'keep') = '1') and (Shell.ProjectArea.ReadProjectSetting(ProjectFolder, 'defines') = 'DEMO;TRACE') and
+    Shell.ProjectArea.ReadProjectFlag(ProjectFolder, 'optimize') and not Shell.ProjectArea.ReadProjectFlag(ProjectFolder, 'debugInfo'),
+    TFile.ReadAllText(ProjectFileFor(ProjectFolder)));
+  { build configurations inherit (Delphi's): a file of the old form (Debug with every key) - the project's range
+    checks turned on reach Debug, which did not set them itself; Debug's own optimization stays its own, and only
+    what differs is left in it }
+  TFile.WriteAllText(ProjectFileFor(ProjectFolder), '{"main":"Hello.pas","optimization":2,"configuration":"Debug",' +
+    '"configurations":{"Debug":{"defines":["DEBUG"],"optimization":0,"optimize":false,"rangeChecks":false,' +
+    '"mapFile":false,"debugInfo":true}}}', TEncoding.UTF8);
+  var InheritBase := Shell.ProjectArea.ReadProjectDetails(ProjectFolder);
+  InheritBase.RangeChecks := True;
+  Shell.ProjectArea.WriteProjectDetails(ProjectFolder, InheritBase);
+  var InheritDebug := Shell.ProjectArea.ReadProjectDetails(ProjectFolder, 'Debug');
+  var InheritText := TFile.ReadAllText(ProjectFileFor(ProjectFolder), TEncoding.UTF8);
+  var DebugKeys := ParseJsonObject(InheritText);
+  var DebugOwn := '';
+  try
+    for var KeyIndex := 0 to DebugKeys.O['configurations'].O['Debug'].Count - 1 do
+      DebugOwn := DebugOwn + DebugKeys.O['configurations'].O['Debug'].Names[KeyIndex] + ',';
+  finally
+    DebugKeys.Free;
+  end;
+  Check('build configurations inherit', InheritDebug.RangeChecks and (InheritDebug.Optimization = 0) and
+    InheritDebug.DebugInfo and (InheritDebug.Defines = 'DEBUG') and (DebugOwn = 'defines,optimization,optimize,debugInfo,'),
+    DebugOwn + ' ' + InheritText);
+  { Application and Version Info: written into .lumiproj (defaults left out, an unknown version string kept) and
+    read back }
+  var AppSettings := Shell.ProjectArea.ReadProjectApplication(ProjectFolder);
+  AppSettings.Title := '고객 관리';
+  AppSettings.OutputDir := 'bin\$(CONFIG)';
+  AppSettings.ExecutionLevel := 'requireAdministrator';
+  AppSettings.VersionIncluded := True;
+  AppSettings.Version := '2.1.0.7';
+  AppSettings.VersionStrings := ['CompanyName=Lumi', 'Comments=kept', 'ProductName='];
+  Shell.ProjectArea.WriteProjectApplication(ProjectFolder, AppSettings);
+  var AppText := TFile.ReadAllText(ProjectFileFor(ProjectFolder), TEncoding.UTF8);
+  var AppBack := Shell.ProjectArea.ReadProjectApplication(ProjectFolder);
+  Check('project application settings', (AppBack.Title = '고객 관리') and (AppBack.OutputDir = 'bin\$(CONFIG)') and
+    (AppBack.Manifest = 'auto') and (AppBack.ExecutionLevel = 'requireAdministrator') and AppBack.VersionIncluded and
+    (AppBack.Version = '2.1.0.7') and (AppBack.Language = 1042) and (string.Join(';', AppBack.VersionStrings) =
+    'CompanyName=Lumi;Comments=kept') and not AppText.Contains('"manifest"'), AppText);
+  { the warnings made errors, read-only typed constants, the image base and the application's type: the project's,
+    a configuration inheriting them but the application's type it sets itself }
+  TFile.WriteAllText(ProjectFileFor(ProjectFolder), '{"main":"Hello.pas","configuration":"Debug","configurations":{"Debug":{}}}',
+    TEncoding.UTF8);
+  var CompilerBase := Shell.ProjectArea.ReadProjectDetails(ProjectFolder);
+  CompilerBase.WarningsAsErrors := '5033;5024';
+  CompilerBase.ConstantsReadOnly := True;
+  CompilerBase.ImageBase := '140000000';
+  Shell.ProjectArea.WriteProjectDetails(ProjectFolder, CompilerBase);
+  var CompilerDebug := Shell.ProjectArea.ReadProjectDetails(ProjectFolder, 'Debug');
+  CompilerDebug.AppType := 'console';
+  Shell.ProjectArea.WriteProjectDetails(ProjectFolder, CompilerDebug, 'Debug');
+  var CompilerDebugBack := Shell.ProjectArea.ReadProjectDetails(ProjectFolder, 'Debug');
+  var CompilerText := TFile.ReadAllText(ProjectFileFor(ProjectFolder), TEncoding.UTF8);
+  { Debug keeps only what it sets itself }
+  var DebugOwnKeys := '';
+  var CompilerDoc := ParseJsonObject(CompilerText);
+  try
+    for var KeyIndex := 0 to CompilerDoc.O['configurations'].O['Debug'].Count - 1 do
+      DebugOwnKeys := DebugOwnKeys + CompilerDoc.O['configurations'].O['Debug'].Names[KeyIndex] + ',';
+  finally
+    CompilerDoc.Free;
+  end;
+  Check('project compiler and linker settings', (CompilerDebugBack.WarningsAsErrors = '5033;5024') and
+    CompilerDebugBack.ConstantsReadOnly and (CompilerDebugBack.ImageBase = '140000000') and
+    (CompilerDebugBack.AppType = 'console') and (Shell.ProjectArea.ReadProjectDetails(ProjectFolder).AppType = '') and
+    (DebugOwnKeys = 'appType,'), CompilerText);
+  { the same through the API (project.option, project.setOption with configuration): a configuration's own value,
+    the project's it inherits, the project's value given again taking its own away }
+  var OwnAnswer := ExecuteCommand('project.option', '{"key":"appType","configuration":"Debug"}');
+  var InheritedAnswer := ExecuteCommand('project.option', '{"key":"imageBase","configuration":"Debug"}');
+  ExecuteCommand('project.setOption', '{"key":"imageBase","value":"\"150000000\"","configuration":"Debug"}');
+  var SetOwn := Shell.ProjectArea.ReadProjectDetails(ProjectFolder, 'Debug').ImageBase;
+  ExecuteCommand('project.setOption', '{"key":"imageBase","value":"\"140000000\"","configuration":"Debug"}');
+  var AfterSame := TFile.ReadAllText(ProjectFileFor(ProjectFolder), TEncoding.UTF8);
+  var NoConfig := False;
+  try
+    ExecuteCommand('project.option', '{"key":"appType","configuration":"Nope"}');
+  except
+    on ECommandError do
+      NoConfig := True;
+  end;
+  Check('project options by configuration (API)', OwnAnswer.Contains('"value":"console"') and
+    OwnAnswer.Contains('"inherited":false') and InheritedAnswer.Contains('"value":"140000000"') and
+    InheritedAnswer.Contains('"inherited":true') and (SetOwn = '150000000') and
+    (Pos('150000000', AfterSame) = 0) and (Pos('"imageBase"', AfterSame, Pos('"imageBase"', AfterSame) + 1) = 0) and
+    NoConfig, OwnAnswer + ' / ' + InheritedAnswer + ' / ' + AfterSame);
+  { Project Options > Forms: the program's created forms read (a hand-written one too), written in a new order with
+    one more - its unit added to the uses, the hand-written one kept }
+  var ProgramText := 'program P;'#10#10'uses'#10'  Vcl.Base.Forms, MainUnit;'#10#10'begin'#10'  Application.Initialize;'#10 +
+    '  Application.CreateForm(TMainForm, MainFormInstance);'#10'  Application.CreateForm(THandForm, HandForm);'#10 +
+    '  Application.Run;'#10'end.'#10;
+  var ReadForms := Shell.ProjectArea.AutoCreatedForms(ProgramText);
+  var OtherForm := Default(TProjectForm);
+  OtherForm.UnitName := 'OtherUnit';
+  OtherForm.FormClass := 'TOtherForm';
+  OtherForm.Variable := 'OtherFormInstance';
+  var MainKnown := ReadForms[0];
+  MainKnown.UnitName := 'MainUnit';
+  var Rewritten := Shell.ProjectArea.WithAutoCreatedForms(ProgramText, [OtherForm, MainKnown, ReadForms[1]]);
+  Check('project forms', (Length(ReadForms) = 2) and (ReadForms[1].Variable = 'HandForm') and
+    Rewritten.Contains('  Vcl.Base.Forms, MainUnit, OtherUnit;') and
+    Rewritten.Contains('  Application.Initialize;'#10'  Application.CreateForm(TOtherForm, OtherFormInstance);'#10 +
+    '  Application.CreateForm(TMainForm, MainFormInstance);'#10'  Application.CreateForm(THandForm, HandForm);'#10 +
+    '  Application.Run;') and not Rewritten.Contains(#13), Rewritten);
+  TFile.WriteAllText(ProjectFileFor(ProjectFolder), OldProject, TEncoding.UTF8);
+end;
+
+procedure TestExplorer;
+begin
+  var RunDir := ExtractFilePath(ExpandFileName(ParamStr(1)));
+  var MainFile := TPath.Combine(Shell.FFolder, 'Hello.pas');
+  { the Test Explorer: a test project (LumiTests and a TTestCase with a pass, a failure and an error) listed,
+    run, its failed ones run again; a double click goes to the method }
+  var TestProject := TPath.Combine(RunDir, 'lumi-tests-' + IntToStr(GetTickCount64));
+  ForceDirectories(TestProject);
+  TFile.WriteAllText(ProjectFileFor(TestProject), '{ "main": "CalcTestProject.fpr", "paths": ["."] }');
+  TFile.WriteAllText(TPath.Combine(TestProject, 'CalcTestProject.fpr'), 'program CalcTestProject;' + sLineBreak +
+    '{$APPTYPE CONSOLE}' + sLineBreak + 'uses' + sLineBreak + '  LumiTests, CalcTests;' + sLineBreak + 'begin' + sLineBreak +
+    '  RunTests;' + sLineBreak + 'end.' + sLineBreak);
+  TFile.WriteAllText(TPath.Combine(TestProject, 'CalcTests.pas'), 'unit CalcTests;' + sLineBreak + 'interface' + sLineBreak +
+    'uses' + sLineBreak + '  SysUtils, fpcunit, testregistry;' + sLineBreak + 'type' + sLineBreak + '  TCalcTests = class(TTestCase)' +
+    sLineBreak + '  published' + sLineBreak + '    procedure TestAdd;' + sLineBreak + '    procedure TestWrong;' + sLineBreak +
+    '    procedure TestRaises;' + sLineBreak + '  end;' + sLineBreak + 'implementation' + sLineBreak +
+    'procedure TCalcTests.TestAdd;' + sLineBreak + 'begin' + sLineBreak + '  CheckEquals(4, 2 + 2);' + sLineBreak + 'end;' + sLineBreak +
+    'procedure TCalcTests.TestWrong;' + sLineBreak + 'begin' + sLineBreak + '  CheckEquals(3, 2 + 2);' + sLineBreak + 'end;' + sLineBreak +
+    'procedure TCalcTests.TestRaises;' + sLineBreak + 'begin' + sLineBreak + '  raise Exception.Create(''boom'');' + sLineBreak +
+    'end;' + sLineBreak + 'initialization' + sLineBreak + '  RegisterTest(TCalcTests);' + sLineBreak + 'end.' + sLineBreak);
+  Shell.Testing.TestFolder := TestProject;
+  Shell.Testing.RefreshTests;
+  var TestsListed := Length(Shell.Testing.TestsFound);
+  ExecuteCommand('run.runTests');
+  var TestsShown := '';
+  if Shell.Testing.TestTree.RootNodes.Count > 0 then
+  begin
+    var TestClassNode := Shell.Testing.TestTree.RootNodes[0].Children[0];
+    for var TestIndex := 0 to TestClassNode.Children.Count - 1 do
+      TestsShown := TestsShown + TestClassNode.Children[TestIndex].Text + ':' + TestClassNode.Children[TestIndex].SubText.Split([' '])[0] + ' ';
+  end;
+  var FailedNames := Shell.Testing.FailedTestNames;
+  Shell.Testing.TestResults.Clear;
+  Shell.Testing.RunTests(FailedNames);
+  var RerunCount := Shell.Testing.TestResults.Count;
+  var PageBeforeTests := Shell.Tabs.ActivePage;
+  Shell.Testing.OpenTest(Shell.Testing.TestTree.RootNodes[0].Children[0].Children[1]);
+  var OpenedLine := if Assigned(Shell.ActiveEditor) then Shell.ActiveEditor.Lines[Shell.ActiveEditor.TextPosition.Line] else '';
+  ExecuteCommand('file.close');
+  if Assigned(PageBeforeTests) then
+    Shell.Tabs.ActivePage := PageBeforeTests;
+  Pump;
+  { coverage: a unit the program uses with a routine run and one not; its lines green and red, the results in the tree }
+  TFile.WriteAllText(TPath.Combine(TestProject, 'CalcCore.pas'), 'unit CalcCore;' + sLineBreak + 'interface' + sLineBreak +
+    'function Twice(A: Integer): Integer;' + sLineBreak + 'function Never(A: Integer): Integer;' + sLineBreak + 'implementation' +
+    sLineBreak + 'function Twice(A: Integer): Integer;' + sLineBreak + 'begin' + sLineBreak + '  Result := A * 2;' + sLineBreak +
+    'end;' + sLineBreak + 'function Never(A: Integer): Integer;' + sLineBreak + 'begin' + sLineBreak + '  Result := -A;' + sLineBreak +
+    'end;' + sLineBreak + 'end.' + sLineBreak);
+  TFile.WriteAllText(TPath.Combine(TestProject, 'CalcTestProject.fpr'), 'program CalcTestProject;' + sLineBreak +
+    '{$APPTYPE CONSOLE}' + sLineBreak + 'uses' + sLineBreak + '  LumiTests, CalcTests, CalcCore;' + sLineBreak + 'begin' + sLineBreak +
+    '  if Twice(1) = 2 then' + sLineBreak + '    RunTests;' + sLineBreak + 'end.' + sLineBreak);
+  Shell.Testing.TestResults.Clear;
+  Shell.Testing.RunTestsCovered;
+  var CoreFile := LowerCase(TPath.Combine(TestProject, 'CalcCore.pas'));
+  Check('tests: coverage', (Shell.Testing.CoverageLines.IndexOf(CoreFile + '|8:h') >= 0) and
+    (Shell.Testing.CoverageLines.IndexOf(CoreFile + '|12:m') >= 0) and (Shell.Testing.TestResults.Count = 3),
+    IntToStr(Shell.Testing.TestResults.Count) + ' ' + Shell.Testing.CoverageLines.CommaText + ' / ' +
+    Copy(Shell.Testing.LastCoverageAnswer, 1, 600));
+  Shell.Testing.CoverageLines.Clear;
+  { a test under the debugger: a breakpoint in TestWrong stops it, then it runs to its end - in its own folder, the
+    project's output gone (it was started there: "cannot start") }
+  ExecuteCommand('project.clean');
+  Shell.Testing.OpenTest(Shell.Testing.TestTree.RootNodes[0].Children[0].Children[1]);
+  var TestEditor := Shell.ActiveEditor;
+  var TestBreakLine := if Assigned(TestEditor) then TestEditor.TextPosition.Line + 1 else 0;
+  Shell.Debugging.ToggleBreakpoint;
+  Shell.Testing.DebugTest('TCalcTests.TestWrong');
+  var TestDebugUntil := GetTickCount64 + 30000;
+  while not Shell.Debugging.DebugPaused and Shell.Debugging.DebugRunning and (GetTickCount64 < TestDebugUntil) do
+  begin
+    Application.ProcessMessages;
+    Sleep(20);
+  end;
+  var TestStoppedFile := Shell.Debugging.ExecutionFile;
+  var TestStoppedLine := Shell.Debugging.ExecutionLine;
+  { on to its end: the failed check's exception stops it too (as Delphi does) - on again }
+  while Shell.Debugging.DebugRunning and (GetTickCount64 < TestDebugUntil + 10000) do
+  begin
+    if Shell.Debugging.DebugPaused then
+      ExecuteCommand('run.run');
+    Application.ProcessMessages;
+    Sleep(20);
+  end;
+  Shell.Debugging.DebugTick(nil);
+  Shell.Debugging.ToggleBreakpoint;
+  ExecuteCommand('file.close');
+  if Assigned(PageBeforeTests) then
+    Shell.Tabs.ActivePage := PageBeforeTests;
+  Pump;
+  Check('tests: debug a test', SameText(ExtractFileName(TestStoppedFile), 'CalcTests.pas') and
+    (TestStoppedLine >= TestBreakLine) and (TestStoppedLine <= TestBreakLine + 3) and not Shell.Debugging.DebugRunning,
+    Format('%s %d (breakpoint %d)', [TestStoppedFile, TestStoppedLine, TestBreakLine]));
+  { Memory Leaks: a program that leaks a TList and a block, run: the report in the view, the TList made on its
+    line 10 }
+  var LeakFolder := TPath.Combine(TestProject, 'Leaky');
+  ForceDirectories(LeakFolder);
+  TFile.WriteAllText(ProjectFileFor(LeakFolder), '{ "main": "Leaky.fpr", "paths": ["."], "debugInfo": true }');
+  TFile.WriteAllText(TPath.Combine(LeakFolder, 'Leaky.fpr'), 'program Leaky;' + sLineBreak + sLineBreak + 'uses Classes;' + sLineBreak +
+    sLineBreak + 'var' + sLineBreak + '  Kept: TList;' + sLineBreak + '  Block: PInteger;' + sLineBreak + sLineBreak + 'begin' +
+    sLineBreak + '  Kept := TList.Create;' + sLineBreak + '  New(Block);' + sLineBreak + 'end.' + sLineBreak);
+  var LeakExe := '';
+  var LeakBuilt := Shell.Testing.BuildTestProgram(LeakFolder, LeakExe);
+  var LeakKeptOutput := Shell.LastOutput;
+  Shell.LastOutput := LeakExe;
+  Shell.Runner.RunProgram;
+  var LeakUntil := GetTickCount64 + 30000;
+  while Assigned(Shell.Runner.Running) and (GetTickCount64 < LeakUntil) do
+  begin
+    Application.ProcessMessages;
+    Shell.Runner.WatchProgram;
+    Sleep(20);
+  end;
+  Shell.LastOutput := LeakKeptOutput;
+  var LeakShown := '';
+  for var LeakIndex := 0 to Shell.LeakTree.RootNodes.Count - 1 do
+  begin
+    var LeakGroup := TTreeNode(Shell.LeakTree.RootNodes[LeakIndex]);
+    LeakShown := LeakShown + LeakGroup.Text + ' [';
+    for var FrameIndex := 0 to LeakGroup.Children.Count - 1 do
+      LeakShown := LeakShown + LeakGroup.Children[FrameIndex].Text + ' ' + LeakGroup.Children[FrameIndex].SubText + '; ';
+    LeakShown := LeakShown + '] ';
+  end;
+  Check('memory leaks', LeakBuilt and LeakShown.Contains('Leaky.fpr(10) Kept := TList.Create;') and
+    LeakShown.Contains('Leaky.fpr(11)') and not FileExists(ExtractFilePath(LeakExe) + 'leaks.json'), LeakShown);
+  { the same report in the log: a group, its frames indented, each frame of the program with its place }
+  var LeakLogGroups := 0;
+  var LeakLogFrames := 0;
+  for var LeakRow := 0 to Shell.Output.Items.Count - 1 do
+    if Shell.Output.Items[LeakRow].Data is TOutputEntry then
+    begin
+      var LeakEntry := TOutputEntry(Shell.Output.Items[LeakRow].Data);
+      if (LeakEntry.Level = 0) and Shell.Output.Items[LeakRow].SubItems[1].Contains(': 1') then
+        Inc(LeakLogGroups);
+      if (LeakEntry.Level = 1) and SameText(ExtractFileName(LeakEntry.FileName), 'Leaky.fpr') and (LeakEntry.Line = 10) and
+        Shell.Output.Items[LeakRow].SubItems[1].StartsWith('    ') then
+        Inc(LeakLogFrames);
+    end;
+  Check('memory leaks in the log', (LeakLogGroups >= 2) and (LeakLogFrames >= 1),
+    IntToStr(LeakLogGroups) + ' groups, ' + IntToStr(LeakLogFrames) + ' frames');
+  { Run with Profiler: a program that spends its time in Slow - first in the profile, its loop line under it }
+  var BusyFolder := TPath.Combine(TestProject, 'Busy');
+  ForceDirectories(BusyFolder);
+  TFile.WriteAllText(ProjectFileFor(BusyFolder), '{ "main": "Busy.fpr", "paths": ["."], "debugInfo": true }');
+  TFile.WriteAllText(TPath.Combine(BusyFolder, 'Busy.fpr'), 'program Busy;' + sLineBreak + '{$APPTYPE CONSOLE}' + sLineBreak +
+    sLineBreak + 'function Slow(N: Integer): Int64;' + sLineBreak + 'begin' + sLineBreak + '  Result := 0;' + sLineBreak +
+    '  for var I := 1 to N do' + sLineBreak + '    Result := Result + I mod 7;' + sLineBreak + 'end;' + sLineBreak + sLineBreak +
+    'begin' + sLineBreak + '  var Total: Int64 := 0;' + sLineBreak + '  for var Round := 1 to 10 do' + sLineBreak +
+    '    Total := Total + Slow(10000000);' + sLineBreak + '  WriteLn(Total);' + sLineBreak + 'end.' + sLineBreak);
+  var BusyExe: string;
+  var BusyBuilt := Shell.Testing.BuildTestProgram(BusyFolder, BusyExe, True);
+  var ProfileText := '';
+  if BusyBuilt then
+  begin
+    Shell.Runner.ProfileProgram(BusyExe, []);
+    var ProfileUntil := GetTickCount64 + 60000;
+    while Shell.Debugging.DebugRunning and (GetTickCount64 < ProfileUntil) do
+    begin
+      Shell.Debugging.DebugTick(nil);
+      Application.ProcessMessages;
+      Sleep(20);
+    end;
+    Shell.Debugging.DebugTick(nil);
+    if Shell.Runner.ProfileTree.RootNodes.Count > 0 then
+    begin
+      var Hottest := Shell.Runner.ProfileTree.RootNodes[0];
+      ProfileText := Hottest.Text + ' | ' + Hottest.SubText;
+      if Hottest.Children.Count > 0 then
+        ProfileText := ProfileText + ' | ' + Hottest.Children[0].Text + ' ' + Hottest.Children[0].SubText;
+    end;
+  end;
+  Check('profiler: the hottest routine and line', BusyBuilt and ProfileText.StartsWith('Slow ') and
+    ProfileText.Contains('Busy.fpr(8)') and ProfileText.Contains('Result := Result + I mod 7;'), ProfileText);
+  { File > New > Test Case: Shapes' first class tested (its method Draw), in the test program's uses; it builds and
+    lists the new test with the others }
+  var ShapesFolder := ExtractFilePath(MainFile);
+  var CaseFolder := Shell.Testing.NewTestProjectIn(TestProject, ShapesFolder);
+  var CaseFile := Shell.Testing.NewTestCase(TPath.Combine(ShapesFolder, 'Shapes.pas'), CaseFolder);
+  var CaseText := if FileExists(CaseFile) then TFile.ReadAllText(CaseFile) else '';
+  var CaseMain := TFile.ReadAllText(TPath.Combine(CaseFolder, ExtractFileName(CaseFolder) + ProgramFileExtension));
+  Shell.Testing.TestFolder := CaseFolder;
+  Shell.Testing.RefreshTests;
+  var CaseListed := string.Join(',', Shell.Testing.TestsFound);
+  for var CaseIndex := Shell.Tabs.PageCount - 1 downto 0 do
+    if SameText(ExtractFilePath(Shell.Tabs.Pages[CaseIndex].Hint), IncludeTrailingPathDelimiter(CaseFolder)) then
+    begin
+      Shell.Tabs.ActivePage := Shell.Tabs.Pages[CaseIndex];
+      ExecuteCommand('file.close');
+    end;
+  Check('new test case', CaseText.Contains('TShapeTests = class(TTestCase)') and CaseText.Contains('procedure TestDraw;') and
+    CaseText.Contains('FTested := TShape.Create;') and CaseMain.Contains('ShapesTests') and
+    (CaseListed = 'ShapesTests|TShapeTests|TestDraw'), CaseListed + ' / ' + CaseMain.Replace(sLineBreak, ' ') + ' / ' +
+    TFile.ReadAllText(ProjectFileFor(CaseFolder)) + ' / ' + (if Shell.MessageArea.Errors.Items.Count > 0 then Shell.MessageArea.Errors.Items[0].Caption else '') + ' / ' +
+    Copy(Shell.Output.MessageText, Max(1, Length(Shell.Output.MessageText) - 400), 400).Replace(sLineBreak, ' | '));
+  Shell.Testing.TestFolder := '';
+  Shell.ShowDockPanel('project');
+  { Error Insight's check of the files these opened ends before its copy goes }
+  var InsightUntil := GetTickCount64 + 20000;
+  while Shell.Diagnostics.InsightRunning and (GetTickCount64 < InsightUntil) do
+  begin
+    Application.ProcessMessages;
+    Sleep(20);
+  end;
+  RemoveTree(TestProject);
+  Check('test explorer', (TestsListed = 3) and (TestsShown = Format('TestAdd:%s TestWrong:%s TestRaises:%s ',
+    [SRes(@STestPassed), SRes(@STestFailed), SRes(@STestError)])) and (FailedNames = 'TCalcTests.TestWrong,TCalcTests.TestRaises') and
+    (RerunCount = 2) and (OpenedLine = 'procedure TCalcTests.TestWrong;'),
+    Format('listed %d, %s, failed %s, rerun %d, opened "%s"', [TestsListed, TestsShown, FailedNames, RerunCount, OpenedLine]));
+end;
+
+{ projects and their build alone (LUMI_SELFTEST_ONLY=build) }
+procedure TestBuild;
+begin
+  HelloEditor;
+  TestApiBuild;
+  TestProjectDetails;
+  TestBuildConfigurations;
+  TestNewProjects;
+  TestArchiveProject;
+  TestProjectGroup;
+  TestRemoveUnit;
+  TestProjectOptions;
+end;
+
+{ packages alone (LUMI_SELFTEST_ONLY=packages) }
+procedure TestPackages;
+begin
+  TestInstallPackages;
+  TestNewPackages;
+end;
+
 { the editor's checks by name (LUMI_SELFTEST_ONLY=xmlDocKeys,commentTips): a change's own checks, alone }
 function RunEditorTest(const AName: string; AEditor: TCodeEditor): Boolean;
 begin
@@ -3687,6 +4550,12 @@ begin
     TestEditorCommands(AEditor)
   else if SameText(AName, 'designer') then
     TestDesigner
+  else if SameText(AName, 'build') then
+    TestBuild
+  else if SameText(AName, 'packages') then
+    TestPackages
+  else if SameText(AName, 'testExplorer') then
+    TestExplorer
   else if SameText(AName, 'debugger') then
     TestDebugger
   else if SameText(AName, 'ctrlClick') then
@@ -5360,17 +6229,7 @@ begin
     finally
       Candidates.Items.Free;
     end;
-    { the open API: what another program asks the IDE (the same commands the pipe runs) }
-    var State := ExecuteCommand('ide.state');
-    Check('api state', (Pos('"files":[', State) > 0) and (Pos('Hello.pas', State) > 0), Copy(State, 1, 160));
-    var EditorText := ExecuteCommand('editor.text', '{"path":"' + MainFile.Replace('\', '\\') + '"}');
-    Check('api editor text', Pos('WriteLn(Greeting)', EditorText) > 0, Copy(EditorText, 1, 120));
-    Shell.ProjectArea.BuildProject('check');
-    Check('syntax check', Shell.LastBuildOk, IntToStr(Length(Shell.FDiagnostics)));
-    var Built := ExecuteCommand('ide.build');
-    var Information := string.Join('|', Shell.ProjectArea.ProjectInformation);
-    Check('project information', Information.Contains('=' + SRes(@SInfoSucceeded)) and Information.Contains(' bytes'), Information);
-    Check('api build', Pos('"ok":true', Built) > 0, Copy(Built, 1, 160));
+    TestApiBuild;
     { A previously removed unit can leave an exclusion behind after its files are gone. }
     var DesignsBefore := Length(Shell.FormDesigner.Designs);
     var NewUnitFile := ExtractFilePath(MainFile) + 'Unit1.pas';
@@ -5442,37 +6301,7 @@ begin
     Check('options pages: compiling, environment, code insight', (DuringRun = '42|a=b') and (AfterRun = '') and
       not PageBack.ShowBuildProgress and (PageBack.CompletionDelay = 750) and not PageBack.AutoParameterHints and
       (PageBack.EnvironmentOverrides = 'A=1' + #10 + 'B=2'), Format('during %s, after "%s"', [DuringRun, AfterRun]));
-    { Project > Options' pages: the keys lumi build reads, read back the same; off and 0 left out }
-    var DetailsFolder := TPath.Combine(ExtractFilePath(MainFile), 'projectdetails-check');
-    ForceDirectories(DetailsFolder);
-    TFile.WriteAllText(ProjectFileFor(DetailsFolder), '{ "main": "P.fpr", "optimize": true }', TEncoding.UTF8);
-    var OldStyle := Shell.ProjectArea.ReadProjectDetails(DetailsFolder);
-    var WantedDetails := Default(TProjectDetails);
-    WantedDetails.Optimization := 3;
-    WantedDetails.RangeChecks := True;
-    WantedDetails.IOChecks := True;
-    WantedDetails.HideHints := True;
-    WantedDetails.DisabledMessages := '5025;5027';
-    WantedDetails.MapFile := True;
-    WantedDetails.ReportExceptions := True;
-    WantedDetails.StackSize := 2097152;
-    Shell.ProjectArea.WriteProjectDetails(DetailsFolder, WantedDetails);
-    var DetailsText := TFile.ReadAllText(ProjectFileFor(DetailsFolder), TEncoding.UTF8).Replace(' ', '')
-      .Replace(#9, '').Replace(#13, '').Replace(#10, '');
-    var DetailsBack := Shell.ProjectArea.ReadProjectDetails(DetailsFolder);
-    WantedDetails.Optimization := 0;
-    WantedDetails.RangeChecks := False;
-    Shell.ProjectArea.WriteProjectDetails(DetailsFolder, WantedDetails);
-    var Cleared := TFile.ReadAllText(ProjectFileFor(DetailsFolder), TEncoding.UTF8);
-    TDirectory.Delete(DetailsFolder, True);
-    Check('project options: compiler, hints, linker', (OldStyle.Optimization = 2) and
-      DetailsText.Contains('"optimization":3') and DetailsText.Contains('"rangeChecks":true') and
-      DetailsText.Contains('"disabledMessages":["5025","5027"]') and DetailsText.Contains('"stackSize":2097152') and
-      DetailsText.Contains('"reportExceptions":true') and DetailsBack.ReportExceptions and
-      not DetailsText.Contains('overflowChecks') and (DetailsBack.Optimization = 3) and DetailsBack.IOChecks and
-      DetailsBack.HideHints and (DetailsBack.DisabledMessages = '5025;5027') and DetailsBack.MapFile and
-      not Cleared.Contains('optimization') and not Cleared.Contains('"optimize"') and not Cleared.Contains('rangeChecks'),
-      DetailsText);
+    TestProjectDetails;
     { visual form inheritance: an event whose handler is the ancestor form's, double clicked - the form's own handler
       of that name, beginning with inherited; }
     var VfiFolder := TPath.Combine(ExtractFilePath(MainFile), 'vfi-check');
@@ -5651,32 +6480,7 @@ begin
     Check('exception report', ReportText.Contains('Exception: EConvertError') and ReportText.Contains('Message: report check') and
       ReportText.Contains('IdeSelfTest') and ReportText.Contains('(raised the exception):') and ReportText.Contains('Modules:') and
       ReportText.Contains('lumiStudio.exe') and ReportText.Contains('System:'), ReportText.Replace(sLineBreak, ' | '));
-    { build configurations (Delphi's Debug and Release): made from the project's, each one's keys over it, the active
-      one set; a configuration's false written (it overrides the project's true) }
-    var ConfigFolder := TPath.Combine(ExtractFilePath(MainFile), 'configurations-check');
-    ForceDirectories(ConfigFolder);
-    TFile.WriteAllText(ProjectFileFor(ConfigFolder), '{ "main": "P.fpr", "rangeChecks": true, "defines": ["BASE"], ' +
-      '"preBuild": ["echo \"a b\" > x.txt"] }', TEncoding.UTF8);
-    Shell.ProjectArea.SetActiveConfiguration(ConfigFolder, 'Release');
-    var MadeConfigs := string.Join(',', Shell.ProjectArea.ProjectConfigurations(ConfigFolder));
-    var ReleaseDetails := Shell.ProjectArea.ReadProjectDetails(ConfigFolder, 'Release');
-    var DebugDetails := Shell.ProjectArea.ReadProjectDetails(ConfigFolder, 'Debug');
-    var NoRange := ReleaseDetails;
-    NoRange.RangeChecks := False;
-    { Project > Options > Build Events: a command a line, a configuration's own }
-    NoRange.PostBuild := 'copy "$(OUTPUTPATH)" deploy' + #10 + 'echo done';
-    Shell.ProjectArea.WriteProjectDetails(ConfigFolder, NoRange, 'Release');
-    var ReleaseAfter := Shell.ProjectArea.ReadProjectDetails(ConfigFolder, 'Release');
-    var BaseAfter := Shell.ProjectArea.ReadProjectDetails(ConfigFolder);
-    var ActiveAfter := Shell.ProjectArea.ActiveConfiguration(ConfigFolder);
-    TDirectory.Delete(ConfigFolder, True);
-    Check('build configurations', (MadeConfigs = 'Debug,Release') and (ActiveAfter = 'Release') and
-      (ReleaseDetails.Optimization = 2) and not ReleaseDetails.DebugInfo and ReleaseDetails.RangeChecks and
-      (ReleaseDetails.Defines = 'RELEASE') and DebugDetails.DebugInfo and (DebugDetails.Optimization = 0) and
-      DebugDetails.Assertions and not ReleaseAfter.RangeChecks and BaseAfter.RangeChecks and (BaseAfter.Defines = 'BASE') and
-      (BaseAfter.PreBuild = 'echo "a b" > x.txt') and (ReleaseAfter.PreBuild = BaseAfter.PreBuild) and
-      (ReleaseAfter.PostBuild = 'copy "$(OUTPUTPATH)" deploy' + #10 + 'echo done') and (BaseAfter.PostBuild = ''),
-      MadeConfigs + ' ' + ActiveAfter + ' ' + ReleaseDetails.Defines + ' [' + ReleaseAfter.PreBuild + '|' + ReleaseAfter.PostBuild + ']');
+    TestBuildConfigurations;
     { Search > Find in Forms / Replace in Forms: components found by class, name pattern and a property's value;
       a property set (a new line under the object) and removed, a class replaced (the unit's field and uses
       follow), components renamed by a pattern (the code and another form's reference follow) - through the
@@ -5786,110 +6590,7 @@ begin
       '  Caption := ''Cancle''; Hint := ''run it --quiet please'';'], skPascal) do
       TokenSeen := TokenSeen + SpellWord.Text + ',';
     Check('spelling skips tokens', TokenSeen = 'Cancle,run,please,', TokenSeen);
-    { the build configurations and the defaults are the Project Options window's: no menu items of their own, the
-      two commands without one still there (IDE Insight, the API) }
-    var ProjectMenuItems := '';
-    for var Index := 0 to Shell.Menu.Items.Count - 1 do
-      for var ItemIndex := 0 to Shell.Menu.Items[Index].Items.Count - 1 do
-        ProjectMenuItems := ProjectMenuItems + PlainCaption(Shell.Menu.Items[Index].Items[ItemIndex].Caption) + ';';
-    Check('build configurations in Project Options only', not ProjectMenuItems.Contains(PlainCaption(SRes(@SProjectConfiguration))) and
-      not ProjectMenuItems.Contains(SRes(@SProjectDefaultOptions)) and Assigned(FindCommand('project.defaultOptions')) and
-      Assigned(FindCommand('project.buildAllConfigurations')), ProjectMenuItems);
-    { Project > Default Options: a new project's .lumiproj from them, its own main file, paths "." when not set }
-    var KeptDefaultFolder := Shell.DefaultProjectFolder;
-    Shell.DefaultProjectFolder := TPath.Combine(ExtractFilePath(MainFile), 'defaultproject-check');
-    if DirectoryExists(Shell.DefaultProjectFolder) then
-      TDirectory.Delete(Shell.DefaultProjectFolder, True);
-    var Squeezed := function(const AText: string): string
-      begin
-        Result := AText.Replace(' ', '').Replace(#9, '').Replace(#13, '').Replace(#10, '');
-      end;
-    var PlainSettings := Squeezed(Shell.ProjectArea.NewProjectSettings('P.fpr'));
-    ForceDirectories(Shell.DefaultProjectFolder);
-    Shell.ProjectArea.WriteProjectSettings(Shell.DefaultProjectFolder, '', '.;lib', '');
-    Shell.ProjectArea.WriteCompilerOptions(Shell.DefaultProjectFolder, 'TRACE', True, False);
-    var DefaultSettings := Squeezed(Shell.ProjectArea.NewProjectSettings('P.fpr'));
-    TDirectory.Delete(Shell.DefaultProjectFolder, True);
-    Shell.DefaultProjectFolder := KeptDefaultFolder;
-    Check('project default options', PlainSettings.Contains('"paths":["."]') and
-      DefaultSettings.Contains('"main":"P.fpr"') and DefaultSettings.Contains('"paths":[".","lib"]') and
-      DefaultSettings.Contains('"defines":["TRACE"]') and DefaultSettings.Contains('"optimize":true'),
-      PlainSettings + ' / ' + DefaultSettings);
-    { a new project's icon (Delphi's Project1.ico): bin\default.ico, beside its .lumiproj, named in it }
-    var IconProject := TPath.Combine(Project, 'icon-check');
-    ForceDirectories(IconProject);
-    TFile.WriteAllText(ProjectFileFor(IconProject), Shell.ProjectArea.NewProjectSettings('P.fpr'), TEncoding.UTF8);
-    Shell.ProjectArea.AddDefaultIcon(IconProject, 'P');
-    var IconBytes: TBytes := nil;
-    if FileExists(TPath.Combine(IconProject, 'P.ico')) then
-      IconBytes := TFile.ReadAllBytes(TPath.Combine(IconProject, 'P.ico'));
-    var IconSettings := Squeezed(TFile.ReadAllText(ProjectFileFor(IconProject), TEncoding.UTF8));
-    TDirectory.Delete(IconProject, True);
-    { without a default.ico beside the IDE (a test build): the one built into it }
-    var DefaultIcon := ExtractFilePath(ParamStr(0)) + 'default.ico';
-    var IconSize: Int64 := 0;
-    if FileExists(DefaultIcon) then
-      IconSize := Length(TFile.ReadAllBytes(DefaultIcon))
-    else
-    begin
-      var Embedded := autofree TResourceStream.Create(HInstance, 'DEFAULTAPPICON', RT_RCDATA);
-      IconSize := Embedded.Size;
-    end;
-    Check('new project icon', (Length(IconBytes) = IconSize) and
-      (Length(IconBytes) > 6) and (IconBytes[2] = 1) and (IconBytes[4] >= 8) and
-      IconSettings.Contains('"icon":"P.ico"') and IconSettings.Contains('"main":"P.fpr"'),
-      IntToStr(Length(IconBytes)) + ' bytes / ' + IconSettings);
-    { a new application's style sheet: bin\default.css (or the one built into the IDE) as app.css, a sheet that parses }
-    var StyleProject := TPath.Combine(Project, 'style-check');
-    ForceDirectories(StyleProject);
-    Shell.ProjectArea.AddDefaultStyle(StyleProject);
-    var StyleText := '';
-    if FileExists(TPath.Combine(StyleProject, 'app.css')) then
-      StyleText := TFile.ReadAllText(TPath.Combine(StyleProject, 'app.css'), TEncoding.UTF8);
-    TDirectory.Delete(StyleProject, True);
-    Check('new application style sheet', StyleText.Contains('--accent') and StyleText.Contains('Button'),
-      IntToStr(Length(StyleText)) + ' characters');
-    { a file on the command line (Delphi's bds File.pas): opened in the project it belongs to (the nearest folder
-      up with a project file), not taken for a folder }
-    var LineProject := TPath.Combine(Project, 'cmdline-check');
-    ForceDirectories(TPath.Combine(LineProject, 'src'));
-    TFile.WriteAllText(ProjectFileFor(LineProject), '{ "main": "src\\LineMain.pas", "paths": ["src"] }', TEncoding.UTF8);
-    var LineFile := TPath.Combine(TPath.Combine(LineProject, 'src'), 'LineUnit.pas');
-    TFile.WriteAllText(LineFile, 'unit LineUnit;' + sLineBreak + 'interface' + sLineBreak + 'implementation' + sLineBreak +
-      'end.' + sLineBreak, TEncoding.UTF8);
-    Shell.OpenCommandLine([LineFile]);
-    Pump;
-    var LineFolder := Shell.FFolder;
-    var LineTab := if Assigned(Shell.Tabs.ActivePage) then Shell.Tabs.ActivePage.Hint else '';
-    Shell.OpenFolder(Project);
-    Pump;
-    TDirectory.Delete(LineProject, True);
-    Check('command line file', SameText(ExcludeTrailingPathDelimiter(LineFolder), LineProject) and SameText(LineTab, LineFile),
-      LineFolder + ' / ' + LineTab);
-    { Project > Dependencies (Delphi's): what a project needs is built before it, each once, a cycle broken }
-    var KeptDependencies := Shell.ProjectArea.GroupDependencies;
-    Shell.ProjectArea.GroupDependencies := ['C:\g\app' + #9 + 'C:\g\lib', 'C:\g\lib' + #9 + 'C:\g\core',
-      'C:\g\core' + #9 + 'C:\g\app'];
-    var Ordered := string.Join(',', Shell.ProjectArea.BuildOrder(['C:\g\tool', 'C:\g\app', 'C:\g\lib']));
-    Shell.ProjectArea.GroupDependencies := KeptDependencies;
-    Check('project dependencies: build order', Ordered = 'C:\g\tool,C:\g\core,C:\g\lib,C:\g\app', Ordered);
-    { Project > Clear Unit Cache / Clean (Delphi 13.2's): the units' folder, then the whole build output; nothing
-      else of the project }
-    var ProjectOut := TPath.Combine(ExtractFilePath(MainFile), 'out');
-    ForceDirectories(TPath.Combine(ProjectOut, 'dcu'));
-    TFile.WriteAllText(TPath.Combine(ProjectOut, 'dcu\probe.ppu'), 'x');
-    TFile.WriteAllText(TPath.Combine(ProjectOut, 'probe.exe'), 'x');
-    ExecuteCommand('project.clearUnitCache');
-    var UnitsGone := not DirectoryExists(TPath.Combine(ProjectOut, 'dcu')) and FileExists(TPath.Combine(ProjectOut, 'probe.exe'));
-    ExecuteCommand('project.clean');
-    var CleanGone := not DirectoryExists(ProjectOut) and FileExists(MainFile);
-    var Delphi132Ids := True;
-    for var Id in ['project.clean', 'project.clearUnitCache', 'project.addNewProject', 'search.goToDefinition',
-      'search.goToImplementation', 'view.desktops.startup', 'file.openFavorite.properties'] do
-      Delphi132Ids := Delphi132Ids and Assigned(FindCommand(Id));
-    Check('Delphi 13.2 menu items', UnitsGone and CleanGone and Delphi132Ids and Assigned(Shell.FavoriteMenuItem),
-      Format('units %s, clean %s, commands %s', [BoolToStr(UnitsGone, True), BoolToStr(CleanGone, True),
-      BoolToStr(Delphi132Ids, True)]));
+    TestNewProjects;
     { File > New > Data Module: a TDataModule unit and its form file, in the designer - a timer goes on it, a
       button does not; the project still checks (the data module's file against its class) }
     ExecuteCommand('file.new.dataModule');
@@ -6551,163 +7252,7 @@ begin
     Check('template libraries', (LibraryItems = 'CheckItem,TeamItem') and SameText(LibraryItemFolder, TPath.Combine(LibraryFolder, 'TeamItem')) and
       FindCommand('tools.templateLibraries').IsEnabled, LibraryItems + ' ' + LibraryItemFolder);
     TDirectory.Delete(Shell.RepositoryFolder, True);
-    { Component > Install Packages: tests\designpkg's package (built beside by build-studio) - its component on
-      the palette's Samples page, its Register run; removed again: off the palette }
-    { the platform's out\designpkg, found up from the program's folder (bin, or a test run's folder) }
-    var CheckPackage := '';
-    var SearchFolder := ExcludeTrailingPathDelimiter(ExtractFilePath(ParamStr(0)));
-    while (CheckPackage = '') and (SearchFolder <> '') do
-    begin
-      if FileExists(SearchFolder + '\out\designpkg\checkpkg.fpl') then
-        CheckPackage := SearchFolder + '\out\designpkg\checkpkg.fpl';
-      var Parent := ExcludeTrailingPathDelimiter(ExtractFilePath(SearchFolder));
-      if Parent = SearchFolder then
-        Break;
-      SearchFolder := Parent;
-    end;
-    { an imported ActiveX control's package (tests\ole\pkg, built into axpkg beside the program by build-studio.ps1): installed, its control on
-      the ActiveX page, removed again }
-    var AxPackage := ExtractFilePath(ParamStr(0)) + 'axpkg\axpkg.fpl';
-    if FileExists(AxPackage) then
-    begin
-      var AxFailure := Shell.InstallDesignPackage(AxPackage);
-      var AxOnPalette := string.Join(',', Shell.Palette.VisibleNames).Contains('TWebBrowser');
-      var AxPage := FormClassCategory(GetClass('TWebBrowser'));
-      var AxRemoved := Shell.UninstallDesignPackage(AxPackage);
-      Check('install packages: an ActiveX control', (AxFailure = '') and AxOnPalette and (AxPage = 'ActiveX') and AxRemoved and
-        not string.Join(',', Shell.Palette.VisibleNames).Contains('TWebBrowser'),
-        Format('%s palette %s page %s removed %s', [AxFailure, BoolToStr(AxOnPalette, True), AxPage, BoolToStr(AxRemoved, True)]));
-    end;
-    if FileExists(CheckPackage) then
-    begin
-      var InstallFailure := Shell.InstallDesignPackage(CheckPackage);
-      var LampOnPalette := string.Join(',', Shell.Palette.VisibleNames).Contains('TCheckLamp');
-      var LampClass := GetClass('TCheckLamp');
-      var Installed := Length(Shell.InstalledPackages);
-      { Install Packages unchecked: unloaded, remembered off; checked again: loaded, nothing off }
-      var OffFailures := Shell.ApplyPackageList([CheckPackage], [False]);
-      var OffListed := Shell.Options.DisabledPackages.Contains(CheckPackage) and (Length(Shell.InstalledPackages) = 0);
-      var OnFailures := Shell.ApplyPackageList([CheckPackage], [True]);
-      Check('install packages: off and on', (OffFailures = '') and OffListed and (OnFailures = '') and
-        (Shell.Options.DisabledPackages = '') and (Length(Shell.InstalledPackages) = 1), OffFailures + ' / ' + OnFailures);
-      { a package's form taken out of the designer while it is unloaded and loaded again (its project's build), then
-        back: its component of the new load, its unsaved changes kept }
-      var LampForm := TPath.Combine(ExtractFilePath(MainFile), 'LampForm.form');
-      TFile.WriteAllText(LampForm, 'format 1' + #10#10 + 'form LampForm: TLampForm {' + #10 + '  Lamp1: TCheckLamp {' + #10 +
-        '    Bounds = (8, 8, 40, 40)' + #10 + '  }' + #10 + '}' + #10, TEncoding.UTF8);
-      Shell.OpenFile(LampForm);
-      Pump;
-      var LampDesign: TDesign := nil;
-      for var Open in Shell.FormDesigner.Designs do
-        if SameText(Open.FileName, LampForm) then
-          LampDesign := Open;
-      var LampUsing := if Assigned(LampDesign) and (Length(Shell.InstalledPackages) = 1) then
-        Length(Shell.DesignsUsingPackage(Shell.InstalledPackages[0].Handle)) else -1;
-      { the package's editors: a verb with a check and sub items (PrepareItem) in the designer's menu, one for the
-        platform's TTimer and one for its Interval (RegisterPropertyEditor) }
-      var ProbeTimer := Vcl.Timers.TTimer.Create(nil);
-      var IntervalItem := TInspectorItem.Create(nil);
-      IntervalItem.Kind := iikProperty;
-      IntervalItem.Instance := ProbeTimer;
-      IntervalItem.Name := 'Interval';
-      IntervalItem.PropTypeInfo := GetPropInfo(ProbeTimer, 'Interval')^.PropType;
-      var TimerEditor := GetComponentEditor(ProbeTimer, nil);
-      var TimerEditorName := if Assigned(TimerEditor) then TimerEditor.ClassName else 'none';
-      TimerEditor.Free;
-      var IntervalEditorName := FindInspectorEditorClass(IntervalItem).ClassName;
-      var DefaultEditor := TDefaultEditor.Create(ProbeTimer, nil);
-      var TimerEvent := DefaultEditor.DefaultEventName;
-      DefaultEditor.Free;
-      var MenuSeen := '';
-      if Assigned(LampDesign) then
-      begin
-        var Lamp := LampDesign.Designed.Root.FindComponent('Lamp1');
-        LampDesign.Designer.Select(Vcl.Base.Controls.TControl(Lamp));
-        Vcl.Base.Forms.Queue(procedure
-          begin
-            CloseAllBarPopups;
-          end);
-        Shell.FormDesigner.DesignContextMenu(10, 10);
-        Pump;
-        var Verb := Shell.FormDesigner.DesignPopup.Items[0];
-        MenuSeen := Format('%s %s %d', [PlainCaption(Verb.Caption), BoolToStr(Verb.Checked, True), Verb.Items.Count]);
-        if Verb.Items.Count = 2 then
-          Verb.Items[0].DoClick(nil);
-        MenuSeen := MenuSeen + ' lit ' + BoolToStr(GetOrdProp(Lamp, 'Lit') <> 0, True);
-        LampDesign.Designer.Select(LampDesign.Surface);
-      end;
-      Check('component editors of a package', (TimerEditorName = 'TCheckTimerEditor') and
-        (IntervalEditorName = 'TCheckIntervalEditor') and (TimerEvent = 'OnTimer') and (MenuSeen = 'Lamp False 2 lit True'),
-        TimerEditorName + ' ' + IntervalEditorName + ' ' + TimerEvent + ' / ' + MenuSeen);
-      var LampBack := '';
-      if Assigned(LampDesign) then
-      begin
-        LampDesign.Modified := True;
-        var Taken := Shell.FormDesigner.TakeOutDesign(LampDesign);
-        var Unloaded := (Shell.ApplyPackageList([CheckPackage], [False]) = '') and (GetClass('TCheckLamp') = nil);
-        Shell.ApplyPackageList([CheckPackage], [True]);
-        var Back := Shell.FormDesigner.BringBackDesign(Taken);
-        var BackLamp := Back.Designed.Root.FindComponent('Lamp1');
-        LampBack := Format('unloaded %s lamp %s modified %s', [BoolToStr(Unloaded, True),
-          if Assigned(BackLamp) then BackLamp.ClassName else 'none', BoolToStr(Back.Modified, True)]);
-        Back.Modified := False;
-        Shell.Tabs.ActivePage := Back.Page;
-        Shell.CloseActive;
-      end;
-      TFile.Delete(LampForm);
-      Check('install packages: forms taken out and back', (LampUsing = 1) and
-        (LampBack = 'unloaded True lamp TCheckLamp modified True'), Format('using %d %s', [LampUsing, LampBack]));
-      var Removed := Shell.UninstallDesignPackage(CheckPackage);
-      Check('install packages', (InstallFailure = '') and LampOnPalette and Assigned(LampClass) and (Installed = 1) and Removed and
-        (Length(Shell.InstalledPackages) = 0) and not string.Join(',', Shell.Palette.VisibleNames).Contains('TCheckLamp') and
-        (GetClass('TCheckLamp') = nil), InstallFailure + Format(' palette %s removed %s', [BoolToStr(LampOnPalette, True),
-        BoolToStr(Removed, True)]));
-      { removed: nothing of its editors left (they pointed into its image) }
-      var EditorLeft := GetComponentEditor(ProbeTimer, nil);
-      var IntervalAfter := FindInspectorEditorClass(IntervalItem);
-      Check('component editors gone with their package', (EditorLeft = nil) and (IntervalAfter <> nil) and
-        (IntervalAfter = TTextInspectorEditor), Format('component editor left %s, interval editor %s',
-        [BoolToStr(EditorLeft <> nil, True), if IntervalAfter = TTextInspectorEditor then 'TTextInspectorEditor' else 'other']));
-      IntervalItem.Free;
-      ProbeTimer.Free;
-      { a package stamped as built against another vcl (LumiAbi): not loaded, the message names vcl; stamped with
-        bin's vcl, it would be }
-      var Stale := TPath.Combine(TPath.GetTempPath, 'lumi-abi-' + IntToStr(GetCurrentProcessId) + '.fpl');
-      TFile.Copy(CheckPackage, Stale, True);
-      { bin's vcl: beside the exe, or on PATH (a pilot's exe is built elsewhere and loads bin's packages) }
-      var VclPath := FileSearch('vcl.fpl', ExtractFilePath(ParamStr(0)) + ';' + GetEnvironmentVariable('PATH'), []);
-      var VclAbi: TPackageAbi;
-      var VclStamped := (VclPath <> '') and ReadPackageAbi(VclPath, VclAbi);
-      var Abi := Default(TPackageAbi);
-      Abi.Own := '0123456789ABCDEF';
-      Abi.Names := ['vcl'];
-      Abi.Abis := ['0000000000000000'];
-      var StaleWritten := WritePackageAbi(Stale, Abi);
-      var StaleFailure := Shell.InstallDesignPackage(Stale);
-      Abi.Abis := [VclAbi.Own];
-      WritePackageAbi(Stale, Abi);
-      var Matching := MismatchedPackages(Stale, [ExtractFilePath(Stale), ExtractFilePath(VclPath)]);
-      DeleteFile(Stale);
-      Check('install packages: built against another vcl', VclStamped and StaleWritten and StaleFailure.Contains('vcl') and
-        (Length(Shell.InstalledPackages) = 0) and (Matching = ''), StaleFailure + ' / ' + Matching);
-      { a package with a core package's units compiled in (here a copy of vcleditorcode: built against the same
-        packages, so its stamp matches): refused, the message names its units and their core package; checkpkg (above)
-        has none }
-      var CodeEditorPath := FileSearch('vcleditorcode.fpl', ExtractFilePath(ParamStr(0)) + ';' + GetEnvironmentVariable('PATH'), []);
-      { beside it, so its stamp's packages are found (a pilot's IDE is not in bin) }
-      var CoreCopy := TPath.Combine(ExtractFilePath(CodeEditorPath), 'lumi-core-' + IntToStr(GetCurrentProcessId) + '.fpl');
-      var CoreFailure := 'no vcleditorcode.fpl';
-      if CodeEditorPath <> '' then
-      begin
-        TFile.Copy(CodeEditorPath, CoreCopy, True);
-        CoreFailure := Shell.InstallDesignPackage(CoreCopy);
-        DeleteFile(CoreCopy);
-      end;
-      Check('install packages: a core package''s units compiled in', CoreFailure.Contains(' (vcleditorcode)') and
-        (Length(Shell.InstalledPackages) = 0), CoreFailure);
-    end
-    else
-      Check('install packages', False, 'no out\designpkg\checkpkg.fpl above ' + ParamStr(0));
+    TestInstallPackages;
     { the image data (Vcl.Image, on WIC since lumiimage.dll went): a 4x3 picture through PNG (exact) and JPEG (its
       size), then resized, turned and cut }
     begin
@@ -6849,36 +7394,7 @@ begin
     var ExpectedCode := 'P := TPanel.Create(Self);|P.Name := ''P'';|P.Parent := Self;|P.SetBounds(1, 2, 3, 4);|' +
       'P.Caption := ''it''''s "x"'';|P.Font.Size := 10;||L := TLabel.Create(Self);|L.Name := ''L'';|L.Parent := P;|' +
       'L.Caption := ''a'' + sLineBreak + ''b'';|L.Visible := False;|L.OnClick := LClick;|// P.Cols: a collection, not converted';
-    { PE information of the IDE itself: kernel32 imported and found, nothing missing }
-    var PeAnswer := ExecuteCommand('project.peInfo', '{"file":' + JsonValueText(ParamStr(0)) + ',"log":false}');
-    Check('PE information', PeAnswer.ToLower.Contains('"module":"kernel32.dll","found":true') and
-      PeAnswer.Contains('"missing":[]'), Copy(PeAnswer, 1, 300));
-
-    { Archive Project: only what git tracks (an untracked file left out), into the zip named }
-    var ArchiveFolder := TPath.Combine(TPath.GetTempPath, 'lumi-archive-check');
-    var GitSaid: string;
-    { git's objects are read-only: rd takes them }
-    if DirectoryExists(ArchiveFolder) then
-      RunToEnd('cmd', ['/c', 'rd', '/s', '/q', ArchiveFolder], GitSaid);
-    ForceDirectories(ArchiveFolder);
-    TFile.WriteAllText(TPath.Combine(ArchiveFolder, 'kept.pas'), 'unit kept;');
-    TFile.WriteAllText(TPath.Combine(ArchiveFolder, 'left.txt'), 'not tracked');
-    RunToEnd('git', ['init', '-q'], GitSaid, ArchiveFolder);
-    RunToEnd('git', ['add', 'kept.pas'], GitSaid, ArchiveFolder);
-    var ArchiveZip := TPath.Combine(ArchiveFolder, 'out\check.zip');
-    var ArchiveAnswer := '';
-    try
-      ArchiveAnswer := ExecuteCommand('project.archive', '{"folder":' + JsonValueText(ArchiveFolder) + ',"file":' +
-        JsonValueText(ArchiveZip) + '}');
-    except
-      on E: Exception do
-        ArchiveAnswer := E.Message;
-    end;
-    var ZipListed := '';
-    RunToEnd(IncludeTrailingPathDelimiter(GetEnvironmentVariable('SystemRoot')) + 'System32\tar.exe', ['-tf', ArchiveZip], ZipListed, ArchiveFolder);
-    Check('archive project (git tracked files)', ArchiveAnswer.Contains('"count":1') and (Trim(ZipListed) = 'kept.pas'),
-      ArchiveAnswer + ' / ' + ZipListed);
-    RunToEnd('cmd', ['/c', 'rd', '/s', '/q', ArchiveFolder], GitSaid);
+    TestArchiveProject;
 
     { settings out and back: the options without the window's place; a file's grid size put on (then the options
       as they were) }
@@ -7310,68 +7826,7 @@ begin
     var Fitted := FitXmlDoc(DocParts, ['B', 'A']);
     Check('xml doc: fitted keeps what was written', (Length(Fitted.Params) = 2) and (Fitted.Params[0].Name = 'B') and
       (Fitted.Params[1].Text = 'the first'), IntToStr(Length(Fitted.Params)));
-    { File > New > Package, Component > New Component, Install Component: a package made, a component unit made
-      and put into it, a unit from elsewhere added (Name in 'path'), the package built by lumi into its .fpl }
-    try
-      var PackageRoot := TPath.Combine(TPath.GetTempPath, 'lumi-newpkg-' + IntToStr(GetCurrentProcessId));
-      ForceDirectories(PackageRoot);
-      var PackageFolder := Shell.NewPackageIn(PackageRoot);
-      var PackageFile := TPath.Combine(PackageFolder, ExtractFileName(PackageFolder) + PackageFileExtension);
-      var ComponentFile := Shell.NewComponentUnit(Vcl.Buttons.TButton, 'TMyLamp', 'Samples', PackageFolder);
-      var ComponentAdded := Shell.AddUnitToPackage(PackageFile, ComponentFile);
-      var PackageAddedTwice := Shell.AddUnitToPackage(PackageFile, ComponentFile);
-      ForceDirectories(TPath.Combine(PackageRoot, 'shared'));
-      TFile.WriteAllText(TPath.Combine(PackageRoot, 'shared\Helpers.pas'), 'unit Helpers;' + sLineBreak + 'interface' + sLineBreak +
-        'implementation' + sLineBreak + 'end.', TEncoding.UTF8);
-      var OtherAdded := Shell.AddUnitToPackage(PackageFile, TPath.Combine(PackageRoot, 'shared\Helpers.pas'));
-      var PackageText := TFile.ReadAllText(PackageFile, TEncoding.UTF8);
-      var PackagePaths := TFile.ReadAllText(ProjectFileFor(PackageFolder), TEncoding.UTF8);
-      var BuildReport := '';
-      var PackageBuild := '';
-      var PackageLumi := LumiExePath;
-      var PackageExit := RunToEnd(PackageLumi, ['build'], PackageBuild, PackageFolder, True);
-      BuildReport := Copy(PackageBuild, Max(1, Length(PackageBuild) - 300), 300);
-      var PackageBuilt := FileExists(TPath.Combine(PackageFolder, 'out\' + ExtractFileName(PackageFolder) + '.fpl'));
-      RunToEnd('cmd', ['/c', 'rmdir', '/s', '/q', PackageRoot], PackageBuild);
-      Check('new package, new component, install component', ComponentAdded and not PackageAddedTwice and OtherAdded and
-        PackageText.Contains('contains' + sLineBreak + '  MyLamp,' + sLineBreak + '  Helpers;') and
-        PackagePaths.Contains('shared') and PackageBuilt,
-        PackageText.Replace(sLineBreak, ' ') + ' | ' + BuildReport);
-    except
-      on E: Exception do
-        Check('new package, new component, install component', False, E.ClassName + ': ' + E.Message);
-    end;
-    { Save Project As: not into the project's own folder (nor one inside it); the new commands there }
-    var IntoItself := Shell.ProjectArea.SaveProjectAs(Shell.FFolder + '\copy');
-    Check('save project as, getting started, what''s new, trace to next line', (IntoItself <> '') and
-      FindCommand('file.saveProjectAs').IsEnabled and FindCommand('help.gettingStarted').IsEnabled and
-      FindCommand('help.whatsNew').IsEnabled and FindCommand('run.traceToNextLine').IsEnabled, IntoItself);
-    { Project > Deployment: what the IDE itself needs (it is a program on packages too) - its packages and
-      theirs, the design packages it loads at the start (bin's dcl*.fpl: dclvclx brings vclx), the native library
-      its HTTP client loads }
-    var IdeNeeds := '';
-    try
-      var DesignPackages: TArray<string> := nil;
-      var LumiBin := ExtractFilePath(LumiExePath);
-      if TDirectory.Exists(LumiBin) then
-        DesignPackages := TDirectory.GetFiles(LumiBin, 'dcl*.fpl');
-      for var Needed in Shell.ProjectArea.DeploymentFiles(ParamStr(0), DesignPackages) do
-        IdeNeeds := IdeNeeds + ExtractFileName(Needed) + ' ';
-    except
-      on E: Exception do
-        IdeNeeds := E.ClassName + ': ' + E.Message;
-    end;
-    Check('deployment', IdeNeeds.Contains('rtl.fpl') and IdeNeeds.Contains('vcl.fpl') and IdeNeeds.Contains('vclx.fpl') and
-      IdeNeeds.Contains('net.fpl') and IdeNeeds.Contains('libssl-3-x64.dll') and
-      not IdeNeeds.Contains('lumihttp') and not IdeNeeds.Contains('kernel32'), IdeNeeds);
-    { Project > Runtime Dependencies of the IDE itself: its packages found and of one build, the library its HTTP client
-      loads when used, Windows' own told apart }
-    var RuntimeSeen := '';
-    for var Module in Shell.ProjectArea.RuntimeModules(ParamStr(0)) do
-      RuntimeSeen := RuntimeSeen + Format('%s:%d%s%s ', [LowerCase(Module.Name), Ord(Module.Kind),
-        if Module.OnDemand then 'd' else '', if not Module.Found or (Module.MissingNames > 0) then '!' else '']);
-    Check('runtime dependencies', RuntimeSeen.Contains('vcl.fpl:0 ') and RuntimeSeen.Contains('kernel32.dll:2 ') and
-      RuntimeSeen.Contains('libssl-3-x64.dll:1d ') and not RuntimeSeen.Contains('!'), RuntimeSeen);
+    TestNewPackages;
     { View > Data Explorer: a REST data set put into a form file of the project - its URL (the connection's base
       and its select path; the connection after it) and its fields in the tree }
     var DataForm := TPath.Combine(Shell.FFolder, 'DataCheck.form');
@@ -7478,31 +7933,7 @@ begin
     var NewIds := string.Join(',', Shell.NewItemIds);
     Check('new items', NewIds.Contains('file.new.form') and NewIds.Contains('file.new.unit') and NewIds.Contains('file.new.vclApp'),
       NewIds);
-    { a project group: a second project added (the group made beside the first), activated, built all, then
-      taken out again }
-    var SecondProject := TPath.Combine(ExtractFileDir(Shell.FFolder), 'second-project');
-    ForceDirectories(SecondProject);
-    TFile.WriteAllText(ProjectFileFor(SecondProject), '{ "main": "Second.fpr" }');
-    TFile.WriteAllText(TPath.Combine(SecondProject, 'Second.fpr'), 'program Second;' + sLineBreak + 'begin' + sLineBreak + 'end.');
-    var FirstProject := Shell.FFolder;
-    var GroupAdded := Shell.ProjectArea.AddProjectToGroup(SecondProject);
-    var GroupMade := FileExists(Shell.ProjectArea.GroupFile) and (Length(Shell.ProjectArea.GroupProjects) = 2);
-    var GroupTree := (Shell.Tree.RootNodes.Count = 1) and (TTreeNode(Shell.Tree.RootNodes.Items[0]).Children.Count = 2);
-    Shell.OpenFolder(SecondProject);
-    var Activated := SameText(Shell.FFolder, SecondProject);
-    Shell.OpenFolder(FirstProject);
-    Shell.ProjectArea.GroupDependencies := [Shell.FFolder + #9 + ExcludeTrailingPathDelimiter(SecondProject)];
-    var GroupRemoved := Shell.ProjectArea.RemoveProjectFromGroup(SecondProject) and (Length(Shell.ProjectArea.GroupProjects) = 1) and
-      (Shell.ProjectArea.GroupDependencies = nil);
-    var GroupFileMade := Shell.ProjectArea.GroupFile;
-    Shell.ProjectArea.GroupFile := '';
-    Shell.ProjectArea.GroupProjects := nil;
-    Shell.OpenFolder(FirstProject);
-    System.SysUtils.DeleteFile(GroupFileMade);
-    TDirectory.Delete(SecondProject, True);
-    Check('project group', GroupAdded and GroupMade and GroupTree and Activated and GroupRemoved,
-      Format('%s %s %s %s %s', [BoolToStr(GroupAdded, True), BoolToStr(GroupMade, True), BoolToStr(GroupTree, True),
-        BoolToStr(Activated, True), BoolToStr(GroupRemoved, True)]));
+    TestProjectGroup;
     { Window: the open tabs after its commands, the one in front checked; again: not twice }
     Shell.WindowMenuPopup(nil);
     Shell.WindowMenuPopup(nil);
@@ -7954,27 +8385,7 @@ begin
     Shell.MessageArea.RefillErrors;
     Check('message info: under the chosen message', FirstUnfolded and FirstFolded,
       Format('unfolded %s, folded %s', [BoolToStr(FirstUnfolded, True), BoolToStr(FirstFolded, True)]));
-    { Remove from Project for a unit: it stays on disk, the project file lists it out (its form with it), the
-      program's uses lose it, the searches skip it (it did nothing before - user 2026-12-10) }
-    var RemoveProject := TPath.Combine(RunDir, 'lumi-remove-' + IntToStr(GetTickCount64));
-    ForceDirectories(RemoveProject);
-    TFile.WriteAllText(ProjectFileFor(RemoveProject), '{ "main": "Removing.fpr" }');
-    TFile.WriteAllText(TPath.Combine(RemoveProject, 'Removing.fpr'), 'program Removing;' + sLineBreak + 'uses' + sLineBreak +
-      '  Kept in ''Kept.pas'', Leaving in ''Leaving.pas'' {Form1};' + sLineBreak + 'begin' + sLineBreak + 'end.' + sLineBreak);
-    TFile.WriteAllText(TPath.Combine(RemoveProject, 'Kept.pas'), 'unit Kept;' + sLineBreak + 'interface' + sLineBreak +
-      'implementation' + sLineBreak + 'end.' + sLineBreak);
-    TFile.WriteAllText(TPath.Combine(RemoveProject, 'Leaving.pas'), 'unit Leaving;' + sLineBreak + 'interface' + sLineBreak +
-      'implementation' + sLineBreak + 'end.' + sLineBreak);
-    TFile.WriteAllText(TPath.Combine(RemoveProject, 'Leaving.form'), 'object Form1: TForm1' + sLineBreak + 'end' + sLineBreak);
-    var Removed := Shell.ProjectArea.RemoveFileFromProject(TPath.Combine(RemoveProject, 'Leaving.pas'));
-    var RemovedExcluded := Shell.ProjectArea.ExcludedFiles(RemoveProject);
-    var RemovedProgram := TFile.ReadAllText(TPath.Combine(RemoveProject, 'Removing.fpr'));
-    var RemovedSearch := Shell.SearchFiles('*.pas;*.form', RemoveProject);
-    var RemoveKept := FileExists(TPath.Combine(RemoveProject, 'Leaving.pas')) and (Length(RemovedExcluded) = 2) and
-      (Length(RemovedSearch) = 1) and RemovedProgram.Contains('Kept in') and not RemovedProgram.Contains('Leaving');
-    TDirectory.Delete(RemoveProject, True);
-    Check('project: remove a unit', Removed and RemoveKept, Format('excluded %d, searched %d, program %s',
-      [Length(RemovedExcluded), Length(RemovedSearch), RemovedProgram.Replace(sLineBreak, ' ')]));
+    TestRemoveUnit;
     { Find source file: a unit of the platform's sources by its name }
     var FoundSource := Shell.FindSourceFile('Insight.Outline.pas', '');
     Check('open file at cursor: a platform unit', FoundSource.EndsWith('Insight.Outline.pas'), FoundSource);
@@ -8197,121 +8608,7 @@ begin
       'TForm1', ['Button1Click', 'Button2Click'], Gone);
     Check('empty handlers removed', (Length(Gone) = 1) and (Gone[0] = 'Button1Click') and
       not Stripped.Contains('Button1Click') and Stripped.Contains('procedure TForm1.Button2Click'), Stripped);
-    { project options: .lumiproj written and read back, other keys kept }
-    var ProjectFolder := ExtractFilePath(MainFile);
-    var OldProject := TFile.ReadAllText(ProjectFileFor(ProjectFolder), TEncoding.UTF8);
-    TFile.WriteAllText(ProjectFileFor(ProjectFolder), '{"main":"Hello.pas","paths":["."],"keep":1}', TEncoding.UTF8);
-    Shell.ProjectArea.WriteProjectSettings(ProjectFolder, 'Hello.pas', '.;lib', 'System;Data');
-    Shell.ProjectArea.WriteCompilerOptions(ProjectFolder, 'DEMO;TRACE', True, False);
-    Check('project options', (Shell.ProjectArea.ReadProjectSetting(ProjectFolder, 'paths') = '.;lib') and
-      (Shell.ProjectArea.ReadProjectSetting(ProjectFolder, 'unitScopes') = 'System;Data') and
-      (Shell.ProjectArea.ReadProjectSetting(ProjectFolder, 'keep') = '1') and (Shell.ProjectArea.ReadProjectSetting(ProjectFolder, 'defines') = 'DEMO;TRACE') and
-      Shell.ProjectArea.ReadProjectFlag(ProjectFolder, 'optimize') and not Shell.ProjectArea.ReadProjectFlag(ProjectFolder, 'debugInfo'),
-      TFile.ReadAllText(ProjectFileFor(ProjectFolder)));
-    { build configurations inherit (Delphi's): a file of the old form (Debug with every key) - the project's range
-      checks turned on reach Debug, which did not set them itself; Debug's own optimization stays its own, and only
-      what differs is left in it }
-    TFile.WriteAllText(ProjectFileFor(ProjectFolder), '{"main":"Hello.pas","optimization":2,"configuration":"Debug",' +
-      '"configurations":{"Debug":{"defines":["DEBUG"],"optimization":0,"optimize":false,"rangeChecks":false,' +
-      '"mapFile":false,"debugInfo":true}}}', TEncoding.UTF8);
-    var InheritBase := Shell.ProjectArea.ReadProjectDetails(ProjectFolder);
-    InheritBase.RangeChecks := True;
-    Shell.ProjectArea.WriteProjectDetails(ProjectFolder, InheritBase);
-    var InheritDebug := Shell.ProjectArea.ReadProjectDetails(ProjectFolder, 'Debug');
-    var InheritText := TFile.ReadAllText(ProjectFileFor(ProjectFolder), TEncoding.UTF8);
-    var DebugKeys := ParseJsonObject(InheritText);
-    var DebugOwn := '';
-    try
-      for var KeyIndex := 0 to DebugKeys.O['configurations'].O['Debug'].Count - 1 do
-        DebugOwn := DebugOwn + DebugKeys.O['configurations'].O['Debug'].Names[KeyIndex] + ',';
-    finally
-      DebugKeys.Free;
-    end;
-    Check('build configurations inherit', InheritDebug.RangeChecks and (InheritDebug.Optimization = 0) and
-      InheritDebug.DebugInfo and (InheritDebug.Defines = 'DEBUG') and (DebugOwn = 'defines,optimization,optimize,debugInfo,'),
-      DebugOwn + ' ' + InheritText);
-    { Application and Version Info: written into .lumiproj (defaults left out, an unknown version string kept) and
-      read back }
-    var AppSettings := Shell.ProjectArea.ReadProjectApplication(ProjectFolder);
-    AppSettings.Title := '고객 관리';
-    AppSettings.OutputDir := 'bin\$(CONFIG)';
-    AppSettings.ExecutionLevel := 'requireAdministrator';
-    AppSettings.VersionIncluded := True;
-    AppSettings.Version := '2.1.0.7';
-    AppSettings.VersionStrings := ['CompanyName=Lumi', 'Comments=kept', 'ProductName='];
-    Shell.ProjectArea.WriteProjectApplication(ProjectFolder, AppSettings);
-    var AppText := TFile.ReadAllText(ProjectFileFor(ProjectFolder), TEncoding.UTF8);
-    var AppBack := Shell.ProjectArea.ReadProjectApplication(ProjectFolder);
-    Check('project application settings', (AppBack.Title = '고객 관리') and (AppBack.OutputDir = 'bin\$(CONFIG)') and
-      (AppBack.Manifest = 'auto') and (AppBack.ExecutionLevel = 'requireAdministrator') and AppBack.VersionIncluded and
-      (AppBack.Version = '2.1.0.7') and (AppBack.Language = 1042) and (string.Join(';', AppBack.VersionStrings) =
-      'CompanyName=Lumi;Comments=kept') and not AppText.Contains('"manifest"'), AppText);
-    { the warnings made errors, read-only typed constants, the image base and the application's type: the project's,
-      a configuration inheriting them but the application's type it sets itself }
-    TFile.WriteAllText(ProjectFileFor(ProjectFolder), '{"main":"Hello.pas","configuration":"Debug","configurations":{"Debug":{}}}',
-      TEncoding.UTF8);
-    var CompilerBase := Shell.ProjectArea.ReadProjectDetails(ProjectFolder);
-    CompilerBase.WarningsAsErrors := '5033;5024';
-    CompilerBase.ConstantsReadOnly := True;
-    CompilerBase.ImageBase := '140000000';
-    Shell.ProjectArea.WriteProjectDetails(ProjectFolder, CompilerBase);
-    var CompilerDebug := Shell.ProjectArea.ReadProjectDetails(ProjectFolder, 'Debug');
-    CompilerDebug.AppType := 'console';
-    Shell.ProjectArea.WriteProjectDetails(ProjectFolder, CompilerDebug, 'Debug');
-    var CompilerDebugBack := Shell.ProjectArea.ReadProjectDetails(ProjectFolder, 'Debug');
-    var CompilerText := TFile.ReadAllText(ProjectFileFor(ProjectFolder), TEncoding.UTF8);
-    { Debug keeps only what it sets itself }
-    var DebugOwnKeys := '';
-    var CompilerDoc := ParseJsonObject(CompilerText);
-    try
-      for var KeyIndex := 0 to CompilerDoc.O['configurations'].O['Debug'].Count - 1 do
-        DebugOwnKeys := DebugOwnKeys + CompilerDoc.O['configurations'].O['Debug'].Names[KeyIndex] + ',';
-    finally
-      CompilerDoc.Free;
-    end;
-    Check('project compiler and linker settings', (CompilerDebugBack.WarningsAsErrors = '5033;5024') and
-      CompilerDebugBack.ConstantsReadOnly and (CompilerDebugBack.ImageBase = '140000000') and
-      (CompilerDebugBack.AppType = 'console') and (Shell.ProjectArea.ReadProjectDetails(ProjectFolder).AppType = '') and
-      (DebugOwnKeys = 'appType,'), CompilerText);
-    { the same through the API (project.option, project.setOption with configuration): a configuration's own value,
-      the project's it inherits, the project's value given again taking its own away }
-    var OwnAnswer := ExecuteCommand('project.option', '{"key":"appType","configuration":"Debug"}');
-    var InheritedAnswer := ExecuteCommand('project.option', '{"key":"imageBase","configuration":"Debug"}');
-    ExecuteCommand('project.setOption', '{"key":"imageBase","value":"\"150000000\"","configuration":"Debug"}');
-    var SetOwn := Shell.ProjectArea.ReadProjectDetails(ProjectFolder, 'Debug').ImageBase;
-    ExecuteCommand('project.setOption', '{"key":"imageBase","value":"\"140000000\"","configuration":"Debug"}');
-    var AfterSame := TFile.ReadAllText(ProjectFileFor(ProjectFolder), TEncoding.UTF8);
-    var NoConfig := False;
-    try
-      ExecuteCommand('project.option', '{"key":"appType","configuration":"Nope"}');
-    except
-      on ECommandError do
-        NoConfig := True;
-    end;
-    Check('project options by configuration (API)', OwnAnswer.Contains('"value":"console"') and
-      OwnAnswer.Contains('"inherited":false') and InheritedAnswer.Contains('"value":"140000000"') and
-      InheritedAnswer.Contains('"inherited":true') and (SetOwn = '150000000') and
-      (Pos('150000000', AfterSame) = 0) and (Pos('"imageBase"', AfterSame, Pos('"imageBase"', AfterSame) + 1) = 0) and
-      NoConfig, OwnAnswer + ' / ' + InheritedAnswer + ' / ' + AfterSame);
-    { Project Options > Forms: the program's created forms read (a hand-written one too), written in a new order with
-      one more - its unit added to the uses, the hand-written one kept }
-    var ProgramText := 'program P;'#10#10'uses'#10'  Vcl.Base.Forms, MainUnit;'#10#10'begin'#10'  Application.Initialize;'#10 +
-      '  Application.CreateForm(TMainForm, MainFormInstance);'#10'  Application.CreateForm(THandForm, HandForm);'#10 +
-      '  Application.Run;'#10'end.'#10;
-    var ReadForms := Shell.ProjectArea.AutoCreatedForms(ProgramText);
-    var OtherForm := Default(TProjectForm);
-    OtherForm.UnitName := 'OtherUnit';
-    OtherForm.FormClass := 'TOtherForm';
-    OtherForm.Variable := 'OtherFormInstance';
-    var MainKnown := ReadForms[0];
-    MainKnown.UnitName := 'MainUnit';
-    var Rewritten := Shell.ProjectArea.WithAutoCreatedForms(ProgramText, [OtherForm, MainKnown, ReadForms[1]]);
-    Check('project forms', (Length(ReadForms) = 2) and (ReadForms[1].Variable = 'HandForm') and
-      Rewritten.Contains('  Vcl.Base.Forms, MainUnit, OtherUnit;') and
-      Rewritten.Contains('  Application.Initialize;'#10'  Application.CreateForm(TOtherForm, OtherFormInstance);'#10 +
-      '  Application.CreateForm(TMainForm, MainFormInstance);'#10'  Application.CreateForm(THandForm, HandForm);'#10 +
-      '  Application.Run;') and not Rewritten.Contains(#13), Rewritten);
-    TFile.WriteAllText(ProjectFileFor(ProjectFolder), OldProject, TEncoding.UTF8);
+    TestProjectOptions;
     { the options: written and read back, put on the designs }
     var Saved := TIdeOptions.Defaults;
     Saved.GridSize := 8;
@@ -9585,207 +9882,7 @@ begin
     ExecuteCommand('file.close');
     for var Made in ['Unit1.pas', 'Unit1.form', 'Unit5.pas'] do
       SysUtils.DeleteFile(ExtractFilePath(MainFile) + Made);
-    { the Test Explorer: a test project (LumiTests and a TTestCase with a pass, a failure and an error) listed,
-      run, its failed ones run again; a double click goes to the method }
-    var TestProject := TPath.Combine(RunDir, 'lumi-tests-' + IntToStr(GetTickCount64));
-    ForceDirectories(TestProject);
-    TFile.WriteAllText(ProjectFileFor(TestProject), '{ "main": "CalcTestProject.fpr", "paths": ["."] }');
-    TFile.WriteAllText(TPath.Combine(TestProject, 'CalcTestProject.fpr'), 'program CalcTestProject;' + sLineBreak +
-      '{$APPTYPE CONSOLE}' + sLineBreak + 'uses' + sLineBreak + '  LumiTests, CalcTests;' + sLineBreak + 'begin' + sLineBreak +
-      '  RunTests;' + sLineBreak + 'end.' + sLineBreak);
-    TFile.WriteAllText(TPath.Combine(TestProject, 'CalcTests.pas'), 'unit CalcTests;' + sLineBreak + 'interface' + sLineBreak +
-      'uses' + sLineBreak + '  SysUtils, fpcunit, testregistry;' + sLineBreak + 'type' + sLineBreak + '  TCalcTests = class(TTestCase)' +
-      sLineBreak + '  published' + sLineBreak + '    procedure TestAdd;' + sLineBreak + '    procedure TestWrong;' + sLineBreak +
-      '    procedure TestRaises;' + sLineBreak + '  end;' + sLineBreak + 'implementation' + sLineBreak +
-      'procedure TCalcTests.TestAdd;' + sLineBreak + 'begin' + sLineBreak + '  CheckEquals(4, 2 + 2);' + sLineBreak + 'end;' + sLineBreak +
-      'procedure TCalcTests.TestWrong;' + sLineBreak + 'begin' + sLineBreak + '  CheckEquals(3, 2 + 2);' + sLineBreak + 'end;' + sLineBreak +
-      'procedure TCalcTests.TestRaises;' + sLineBreak + 'begin' + sLineBreak + '  raise Exception.Create(''boom'');' + sLineBreak +
-      'end;' + sLineBreak + 'initialization' + sLineBreak + '  RegisterTest(TCalcTests);' + sLineBreak + 'end.' + sLineBreak);
-    Shell.Testing.TestFolder := TestProject;
-    Shell.Testing.RefreshTests;
-    var TestsListed := Length(Shell.Testing.TestsFound);
-    ExecuteCommand('run.runTests');
-    var TestsShown := '';
-    if Shell.Testing.TestTree.RootNodes.Count > 0 then
-    begin
-      var TestClassNode := Shell.Testing.TestTree.RootNodes[0].Children[0];
-      for var TestIndex := 0 to TestClassNode.Children.Count - 1 do
-        TestsShown := TestsShown + TestClassNode.Children[TestIndex].Text + ':' + TestClassNode.Children[TestIndex].SubText.Split([' '])[0] + ' ';
-    end;
-    var FailedNames := Shell.Testing.FailedTestNames;
-    Shell.Testing.TestResults.Clear;
-    Shell.Testing.RunTests(FailedNames);
-    var RerunCount := Shell.Testing.TestResults.Count;
-    var PageBeforeTests := Shell.Tabs.ActivePage;
-    Shell.Testing.OpenTest(Shell.Testing.TestTree.RootNodes[0].Children[0].Children[1]);
-    var OpenedLine := if Assigned(Shell.ActiveEditor) then Shell.ActiveEditor.Lines[Shell.ActiveEditor.TextPosition.Line] else '';
-    ExecuteCommand('file.close');
-    if Assigned(PageBeforeTests) then
-      Shell.Tabs.ActivePage := PageBeforeTests;
-    Pump;
-    { coverage: a unit the program uses with a routine run and one not; its lines green and red, the results in the tree }
-    TFile.WriteAllText(TPath.Combine(TestProject, 'CalcCore.pas'), 'unit CalcCore;' + sLineBreak + 'interface' + sLineBreak +
-      'function Twice(A: Integer): Integer;' + sLineBreak + 'function Never(A: Integer): Integer;' + sLineBreak + 'implementation' +
-      sLineBreak + 'function Twice(A: Integer): Integer;' + sLineBreak + 'begin' + sLineBreak + '  Result := A * 2;' + sLineBreak +
-      'end;' + sLineBreak + 'function Never(A: Integer): Integer;' + sLineBreak + 'begin' + sLineBreak + '  Result := -A;' + sLineBreak +
-      'end;' + sLineBreak + 'end.' + sLineBreak);
-    TFile.WriteAllText(TPath.Combine(TestProject, 'CalcTestProject.fpr'), 'program CalcTestProject;' + sLineBreak +
-      '{$APPTYPE CONSOLE}' + sLineBreak + 'uses' + sLineBreak + '  LumiTests, CalcTests, CalcCore;' + sLineBreak + 'begin' + sLineBreak +
-      '  if Twice(1) = 2 then' + sLineBreak + '    RunTests;' + sLineBreak + 'end.' + sLineBreak);
-    Shell.Testing.TestResults.Clear;
-    Shell.Testing.RunTestsCovered;
-    var CoreFile := LowerCase(TPath.Combine(TestProject, 'CalcCore.pas'));
-    Check('tests: coverage', (Shell.Testing.CoverageLines.IndexOf(CoreFile + '|8:h') >= 0) and
-      (Shell.Testing.CoverageLines.IndexOf(CoreFile + '|12:m') >= 0) and (Shell.Testing.TestResults.Count = 3),
-      IntToStr(Shell.Testing.TestResults.Count) + ' ' + Shell.Testing.CoverageLines.CommaText + ' / ' +
-      Copy(Shell.Testing.LastCoverageAnswer, 1, 600));
-    Shell.Testing.CoverageLines.Clear;
-    { a test under the debugger: a breakpoint in TestWrong stops it, then it runs to its end }
-    Shell.Testing.OpenTest(Shell.Testing.TestTree.RootNodes[0].Children[0].Children[1]);
-    var TestEditor := Shell.ActiveEditor;
-    var TestBreakLine := if Assigned(TestEditor) then TestEditor.TextPosition.Line + 1 else 0;
-    Shell.Debugging.ToggleBreakpoint;
-    Shell.Testing.DebugTest('TCalcTests.TestWrong');
-    var TestDebugUntil := GetTickCount64 + 30000;
-    while not Shell.Debugging.DebugPaused and Shell.Debugging.DebugRunning and (GetTickCount64 < TestDebugUntil) do
-    begin
-      Application.ProcessMessages;
-      Sleep(20);
-    end;
-    var TestStoppedFile := Shell.Debugging.ExecutionFile;
-    var TestStoppedLine := Shell.Debugging.ExecutionLine;
-    { on to its end: the failed check's exception stops it too (as Delphi does) - on again }
-    while Shell.Debugging.DebugRunning and (GetTickCount64 < TestDebugUntil + 10000) do
-    begin
-      if Shell.Debugging.DebugPaused then
-        ExecuteCommand('run.run');
-      Application.ProcessMessages;
-      Sleep(20);
-    end;
-    Shell.Debugging.DebugTick(nil);
-    Shell.Debugging.ToggleBreakpoint;
-    ExecuteCommand('file.close');
-    if Assigned(PageBeforeTests) then
-      Shell.Tabs.ActivePage := PageBeforeTests;
-    Pump;
-    Check('tests: debug a test', SameText(ExtractFileName(TestStoppedFile), 'CalcTests.pas') and
-      (TestStoppedLine >= TestBreakLine) and (TestStoppedLine <= TestBreakLine + 3) and not Shell.Debugging.DebugRunning,
-      Format('%s %d (breakpoint %d)', [TestStoppedFile, TestStoppedLine, TestBreakLine]));
-    { Memory Leaks: a program that leaks a TList and a block, run: the report in the view, the TList made on its
-      line 10 }
-    var LeakFolder := TPath.Combine(TestProject, 'Leaky');
-    ForceDirectories(LeakFolder);
-    TFile.WriteAllText(ProjectFileFor(LeakFolder), '{ "main": "Leaky.fpr", "paths": ["."], "debugInfo": true }');
-    TFile.WriteAllText(TPath.Combine(LeakFolder, 'Leaky.fpr'), 'program Leaky;' + sLineBreak + sLineBreak + 'uses Classes;' + sLineBreak +
-      sLineBreak + 'var' + sLineBreak + '  Kept: TList;' + sLineBreak + '  Block: PInteger;' + sLineBreak + sLineBreak + 'begin' +
-      sLineBreak + '  Kept := TList.Create;' + sLineBreak + '  New(Block);' + sLineBreak + 'end.' + sLineBreak);
-    var LeakExe := '';
-    var LeakBuilt := Shell.Testing.BuildTestProgram(LeakFolder, LeakExe);
-    var LeakKeptOutput := Shell.LastOutput;
-    Shell.LastOutput := LeakExe;
-    Shell.Runner.RunProgram;
-    var LeakUntil := GetTickCount64 + 30000;
-    while Assigned(Shell.Runner.Running) and (GetTickCount64 < LeakUntil) do
-    begin
-      Application.ProcessMessages;
-      Shell.Runner.WatchProgram;
-      Sleep(20);
-    end;
-    Shell.LastOutput := LeakKeptOutput;
-    var LeakShown := '';
-    for var LeakIndex := 0 to Shell.LeakTree.RootNodes.Count - 1 do
-    begin
-      var LeakGroup := TTreeNode(Shell.LeakTree.RootNodes[LeakIndex]);
-      LeakShown := LeakShown + LeakGroup.Text + ' [';
-      for var FrameIndex := 0 to LeakGroup.Children.Count - 1 do
-        LeakShown := LeakShown + LeakGroup.Children[FrameIndex].Text + ' ' + LeakGroup.Children[FrameIndex].SubText + '; ';
-      LeakShown := LeakShown + '] ';
-    end;
-    Check('memory leaks', LeakBuilt and LeakShown.Contains('Leaky.fpr(10) Kept := TList.Create;') and
-      LeakShown.Contains('Leaky.fpr(11)') and not FileExists(ExtractFilePath(LeakExe) + 'leaks.json'), LeakShown);
-    { the same report in the log: a group, its frames indented, each frame of the program with its place }
-    var LeakLogGroups := 0;
-    var LeakLogFrames := 0;
-    for var LeakRow := 0 to Shell.Output.Items.Count - 1 do
-      if Shell.Output.Items[LeakRow].Data is TOutputEntry then
-      begin
-        var LeakEntry := TOutputEntry(Shell.Output.Items[LeakRow].Data);
-        if (LeakEntry.Level = 0) and Shell.Output.Items[LeakRow].SubItems[1].Contains(': 1') then
-          Inc(LeakLogGroups);
-        if (LeakEntry.Level = 1) and SameText(ExtractFileName(LeakEntry.FileName), 'Leaky.fpr') and (LeakEntry.Line = 10) and
-          Shell.Output.Items[LeakRow].SubItems[1].StartsWith('    ') then
-          Inc(LeakLogFrames);
-      end;
-    Check('memory leaks in the log', (LeakLogGroups >= 2) and (LeakLogFrames >= 1),
-      IntToStr(LeakLogGroups) + ' groups, ' + IntToStr(LeakLogFrames) + ' frames');
-    { Run with Profiler: a program that spends its time in Slow - first in the profile, its loop line under it }
-    var BusyFolder := TPath.Combine(TestProject, 'Busy');
-    ForceDirectories(BusyFolder);
-    TFile.WriteAllText(ProjectFileFor(BusyFolder), '{ "main": "Busy.fpr", "paths": ["."], "debugInfo": true }');
-    TFile.WriteAllText(TPath.Combine(BusyFolder, 'Busy.fpr'), 'program Busy;' + sLineBreak + '{$APPTYPE CONSOLE}' + sLineBreak +
-      sLineBreak + 'function Slow(N: Integer): Int64;' + sLineBreak + 'begin' + sLineBreak + '  Result := 0;' + sLineBreak +
-      '  for var I := 1 to N do' + sLineBreak + '    Result := Result + I mod 7;' + sLineBreak + 'end;' + sLineBreak + sLineBreak +
-      'begin' + sLineBreak + '  var Total: Int64 := 0;' + sLineBreak + '  for var Round := 1 to 10 do' + sLineBreak +
-      '    Total := Total + Slow(10000000);' + sLineBreak + '  WriteLn(Total);' + sLineBreak + 'end.' + sLineBreak);
-    var BusyExe: string;
-    var BusyBuilt := Shell.Testing.BuildTestProgram(BusyFolder, BusyExe, True);
-    var ProfileText := '';
-    if BusyBuilt then
-    begin
-      Shell.Runner.ProfileProgram(BusyExe, []);
-      var ProfileUntil := GetTickCount64 + 60000;
-      while Shell.Debugging.DebugRunning and (GetTickCount64 < ProfileUntil) do
-      begin
-        Shell.Debugging.DebugTick(nil);
-        Application.ProcessMessages;
-        Sleep(20);
-      end;
-      Shell.Debugging.DebugTick(nil);
-      if Shell.Runner.ProfileTree.RootNodes.Count > 0 then
-      begin
-        var Hottest := Shell.Runner.ProfileTree.RootNodes[0];
-        ProfileText := Hottest.Text + ' | ' + Hottest.SubText;
-        if Hottest.Children.Count > 0 then
-          ProfileText := ProfileText + ' | ' + Hottest.Children[0].Text + ' ' + Hottest.Children[0].SubText;
-      end;
-    end;
-    Check('profiler: the hottest routine and line', BusyBuilt and ProfileText.StartsWith('Slow ') and
-      ProfileText.Contains('Busy.fpr(8)') and ProfileText.Contains('Result := Result + I mod 7;'), ProfileText);
-    { File > New > Test Case: Shapes' first class tested (its method Draw), in the test program's uses; it builds and
-      lists the new test with the others }
-    var ShapesFolder := ExtractFilePath(MainFile);
-    var CaseFolder := Shell.Testing.NewTestProjectIn(TestProject, ShapesFolder);
-    var CaseFile := Shell.Testing.NewTestCase(TPath.Combine(ShapesFolder, 'Shapes.pas'), CaseFolder);
-    var CaseText := if FileExists(CaseFile) then TFile.ReadAllText(CaseFile) else '';
-    var CaseMain := TFile.ReadAllText(TPath.Combine(CaseFolder, ExtractFileName(CaseFolder) + ProgramFileExtension));
-    Shell.Testing.TestFolder := CaseFolder;
-    Shell.Testing.RefreshTests;
-    var CaseListed := string.Join(',', Shell.Testing.TestsFound);
-    for var CaseIndex := Shell.Tabs.PageCount - 1 downto 0 do
-      if SameText(ExtractFilePath(Shell.Tabs.Pages[CaseIndex].Hint), IncludeTrailingPathDelimiter(CaseFolder)) then
-      begin
-        Shell.Tabs.ActivePage := Shell.Tabs.Pages[CaseIndex];
-        ExecuteCommand('file.close');
-      end;
-    Check('new test case', CaseText.Contains('TShapeTests = class(TTestCase)') and CaseText.Contains('procedure TestDraw;') and
-      CaseText.Contains('FTested := TShape.Create;') and CaseMain.Contains('ShapesTests') and
-      (CaseListed = 'ShapesTests|TShapeTests|TestDraw'), CaseListed + ' / ' + CaseMain.Replace(sLineBreak, ' ') + ' / ' +
-      TFile.ReadAllText(ProjectFileFor(CaseFolder)) + ' / ' + (if Shell.MessageArea.Errors.Items.Count > 0 then Shell.MessageArea.Errors.Items[0].Caption else '') + ' / ' +
-      Copy(Shell.Output.MessageText, Max(1, Length(Shell.Output.MessageText) - 400), 400).Replace(sLineBreak, ' | '));
-    Shell.Testing.TestFolder := '';
-    Shell.ShowDockPanel('project');
-    { Error Insight's check of the files these opened ends before its copy goes }
-    var InsightUntil := GetTickCount64 + 20000;
-    while Shell.Diagnostics.InsightRunning and (GetTickCount64 < InsightUntil) do
-    begin
-      Application.ProcessMessages;
-      Sleep(20);
-    end;
-    RemoveTree(TestProject);
-    Check('test explorer', (TestsListed = 3) and (TestsShown = Format('TestAdd:%s TestWrong:%s TestRaises:%s ',
-      [SRes(@STestPassed), SRes(@STestFailed), SRes(@STestError)])) and (FailedNames = 'TCalcTests.TestWrong,TCalcTests.TestRaises') and
-      (RerunCount = 2) and (OpenedLine = 'procedure TCalcTests.TestWrong;'),
-      Format('listed %d, %s, failed %s, rerun %d, opened "%s"', [TestsListed, TestsShown, FailedNames, RerunCount, OpenedLine]));
+    TestExplorer;
     { the inspector shows the design's edit while the screenshot paints (its events once faulted it) }
     if Length(Shell.FormDesigner.Designs) > 0 then
       Shell.Inspector.Component := Shell.FormDesigner.Designs[0].Surface.FindComponent('NameEdit');

@@ -399,8 +399,9 @@ begin
   Options.TimeoutMs := 0;
   Options.Encoding := peUtf8;
   { Project Options > Debugger: the program's working folder (lumidbg takes it, LUMIDBG_FOLDER) and its environment
-    variables (lumidbg's, which the program inherits) }
-  if Shell.FFolder <> '' then
+    variables (lumidbg's, which the program inherits). Another program - a test, one profiled - starts in its own
+    folder: the project's may be gone (Clean) }
+  if (Shell.FFolder <> '') and SameText(AProgram, Shell.Runner.RunTarget) then
     Options.Env := Shell.Runner.RunEnvironment + ['LUMIDBG_FOLDER=' + Shell.Runner.RunFolder];
   { the program's log to the IDE (TLogRelay) }
   Options.Env := Options.Env + Shell.ProgramLog.RelayEnvironment;
