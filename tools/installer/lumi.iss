@@ -1,4 +1,4 @@
-﻿; lumi platform installer (Inno Setup 6)
+﻿; lumi platform installer (Inno Setup 7)
 ; built by tools\installer\build-installer.ps1, which passes AppVersion, StageDir and OutputDir
 
 #ifndef AppVersion
@@ -33,6 +33,7 @@ UninstallDisplayIcon={app}\bin\lumiStudio.exe
 LicenseFile={#StageDir}\LICENSE
 Compression=lzma2/max
 SolidCompression=yes
+SetupArchitecture=x64
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 WizardStyle=modern

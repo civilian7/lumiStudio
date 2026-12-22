@@ -12,7 +12,7 @@
     lumi test  [dir] [--json]    build app and test server, run the self-test
     lumi import X.dproj [--force] a Delphi project's settings into X.lumiproj beside it
     lumi manual [dir]            the application's user manual (out\manual, data\manual as HTML) from its
-                                form files and docs\manual;
+                                form files and docs\manual, with a picture of each form;
                                 facts, check, set, accept, rename, page: see ManualCommand
 
   [dir] is a project directory or its project file. A project directory holds
@@ -38,7 +38,7 @@
 {$R lumi.res}
 
 uses
-  Windows, Winsock2, SysUtils, Classes, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe, LumiDproj, LumiRun, LumiAbi, LumiProjectFile, System.SqlMapper, LumiDeploy, LumiInstaller, LumiDocs, LumiManual;
+  Windows, Winsock2, SysUtils, Classes, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe, LumiDproj, LumiRun, LumiAbi, LumiProjectFile, System.SqlMapper, LumiDeploy, LumiInstaller, LumiDocs, LumiManual, LumiManualShot;
 
 type
   TDiag = record
@@ -4258,7 +4258,7 @@ begin
   if Iscc = '' then
   begin
     AddDiag(ProjectFileFor(ProjectDir), 0, 0, 'error', 'LUMI0040',
-      'Inno Setup''s ISCC.exe not found (lumiStudio''s tools\innosetup, LUMI_ISCC, or an installed Inno Setup 6)');
+      'Inno Setup''s ISCC.exe not found (LUMI_ISCC, lumiStudio''s tools\innosetup, or an installed Inno Setup 7)');
     Exit;
   end;
   var OutputFolder := BuildDir + 'installer\';
@@ -4281,23 +4281,29 @@ begin
     AddDiag(ProjectFileFor(ProjectDir), 0, 0, 'error', 'LUMI0040', 'installer script not found: ' + PackageScript);
     Exit;
   end;
-  var Args: TArray<string> := ['/Q', '/DAppVersion=' + PackageVersion, '/DDistDir=' + ExcludeTrailingPathDelimiter(PackageDist),
-    '/DOutputDir=' + ExcludeTrailingPathDelimiter(OutputFolder)];
+  { even without output ISCC deletes the installer an earlier run made: the check has a folder of its own }
   if PackageCheck then
-    Args := Args + ['/O-']
+    OutputFolder := OutputFolder + 'check\';
+  var Args: TArray<string> := ['--quiet', '--messages-jsonl', '--define=AppVersion=' + PackageVersion,
+    '--define=DistDir=' + ExcludeTrailingPathDelimiter(PackageDist),
+    '--define=OutputDir=' + ExcludeTrailingPathDelimiter(OutputFolder)];
+  if PackageCheck then
+    Args := Args + ['--output=no', '--output-dir=' + ExcludeTrailingPathDelimiter(OutputFolder)]
   else if Length(SignArgs) > 0 then
   begin
     { $q a quote, $f the file (quoted by Inno) }
     var Command := '$q' + SignTool + '$q';
     for var Part in SignArgs do
       Command := Command + ' ' + (if Pos(' ', Part) > 0 then '$q' + Part + '$q' else Part);
-    Args := Args + ['/DSignTool=' + SignToolName, '/S' + SignToolName + '=' + Command + ' $f'];
+    Args := Args + ['--define=SignTool=' + SignToolName, '--signtool=' + SignToolName + '=' + Command + ' $f'];
   end;
   var Started := Now;
   var Output: string;
   var Code := RunTool(Iscc, Args + [PackageScript], ProjectDir, Output);
-  for var Message in IsccMessages(Output, PackageScript) do
-    AddDiag(Message.FileName, Message.Line, 0, Message.Severity, 'LUMI0042', Message.Text);
+  for var Message in IsccMessages(Output, PackageScript, ProjectDir) do
+    AddDiag(Message.FileName, Message.Line, Message.Column, Message.Severity, 'LUMI0042', Message.Text);
+  if PackageCheck then
+    RemoveDir(OutputFolder);
   if Code <> 0 then
   begin
     if ErrorCount = 0 then
@@ -4563,7 +4569,24 @@ end;
 { the manual made, and lumi's answer about it }
 procedure MakeManual(const AOptions: TManualOptions; const AFacts: TManualFacts; const ATexts: TManualTexts);
 begin
-  var Made := WriteManual(AOptions, AFacts, ATexts);
+  var Options := AOptions;
+  if Options.Screenshots then
+  begin
+    { what Application.Title is without a "title": the program's name }
+    var Title := JStr(Project, 'title');
+    if Title = '' then
+      Title := ChangeFileExt(ExtractFileName(JStr(Project, 'main')), '');
+    var Shots := DrawManualForms(AFacts, Options.OnlyForms, Title, ExtractFilePath(ParamStr(0)) + 'lumidesign.exe',
+      BuildDir + ManualShotFolder);
+    AddManualDiagnostics(Shots.Diagnostics);
+    Options.Pictures := Shots.Pictures;
+  end;
+  var Made: TManualResult;
+  try
+    Made := WriteManual(Options, AFacts, ATexts);
+  finally
+    ClearManualShots(BuildDir + ManualShotFolder);
+  end;
   for var FileName in Made.KeptFiles do
     AddDiag(FileName, 0, 0, 'warning', 'LUMI0067', 'not made by lumi manual: left as it is, the page or picture of that name is missing');
   for var Diagnostic in Diags do
@@ -4593,11 +4616,11 @@ var
   { lumi manual's arguments }
   ManualAction, ManualFile: string;
   ManualLanguageNames, ManualForms, ManualKeys: TArray<string>;
-  ManualMissingOnly, ManualNoHtml: Boolean;
+  ManualMissingOnly, ManualNoHtml, ManualNoShots: Boolean;
 
 procedure ManualUsage;
 begin
-  WriteLn('usage: lumi manual [project dir] [--lang=ko] [--form=TForm ...] [--no-html] [--json] | ' +
+  WriteLn('usage: lumi manual [project dir] [--lang=ko] [--form=TForm ...] [--no-html] [--no-shots] [--json] | ' +
     'lumi manual facts [project dir] [--lang=ko] [--form=TForm ...] [--missing] | ' +
     'lumi manual check [project dir] [--lang=ko] [--json] | ' +
     'lumi manual set [project dir] [--lang=ko] [--file=texts.json] [--json] | ' +
@@ -4626,6 +4649,8 @@ begin
       ManualMissingOnly := True
     else if Argument = '--no-html' then
       ManualNoHtml := True
+    else if Argument = '--no-shots' then
+      ManualNoShots := True
     else if Argument.StartsWith('--lang=') then
       ManualLanguageNames := ManualLanguageNames + [Copy(Argument, Length('--lang=') + 1, MaxInt)]
     else if Argument.StartsWith('--form=') then
@@ -4726,6 +4751,8 @@ begin
   Options.AllHints := True;
   if ManualNoHtml then
     Options.HtmlDir := '';
+  if ManualNoShots then
+    Options.Screenshots := False;
   var Facts := autofree ManualFacts;
   var Texts := autofree LoadManualTexts(ProjectDir);
   var Languages := ManualLanguages(Facts, Texts, Options);

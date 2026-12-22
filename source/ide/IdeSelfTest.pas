@@ -8403,11 +8403,12 @@ begin
     var Page := DiskText(TPath.Combine(HtmlFolder, 'ko\TOrderForm.html'));
     Check('manual: generate', Answer.B['ok'] and Page.Contains('주문을 보관합니다.') and not Page.Contains('SECRET') and
       FileExists(TPath.Combine(HtmlFolder, 'ko\_forms.json')) and FileExists(Answer.O['manual'].S['index']) and
+      Page.Contains('src="../images/TOrderForm.png"') and FileExists(TPath.Combine(HtmlFolder, 'images\TOrderForm.png')) and
       DiskText(TextFile_).Contains('주문한 사람의'), Made);
   finally
     Answer.Free;
   end;
-  var Started := ParseJsonObject(ExecuteCommand('manual.generate', '{"wait":false}'));
+  var Started := ParseJsonObject(ExecuteCommand('manual.generate', '{"wait":false,"screenshots":false}'));
   try
     var Job := Started.I['job'];
     var Deadline := GetTickCount64 + 30000;

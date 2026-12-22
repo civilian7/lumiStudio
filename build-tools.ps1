@@ -113,8 +113,8 @@ New-Item -ItemType Directory -Force -Path $DesignOut | Out-Null
 # toolchain, the RTL above it the platform's own)
 $designArgs = @('-n', "@$(Join-Path $Lib 'base.cfg')", "@$(Join-Path $Root 'platform.cfg')",
   "@$(Join-Path $Lib 'packages.cfg')", "-Fi$(Join-Path $Root 'source')", "-Fu$Lib",
-  '-FPrtlwin', '-FPrtl', '-FPrtlwinx', '-FPdbrtl', '-FPnet', '-FPnettls', '-FPnethttp', '-FPnetserver', '-FPnetapiclient', '-FPvcl', '-FPvclctrls', '-FPvclgrid', '-FPvcldb', '-FPdesignide', "-FU$DesignOut", "-FE$(Join-Path $Root 'bin')",
-  (Join-Path $Root 'tools\lumidesign\lumidesign.pas'))
+  '-FPrtlwin', '-FPrtl', '-FPrtlwinx', '-FPdbrtl', '-FPnet', '-FPnettls', '-FPnethttp', '-FPnetserver', '-FPnetapiclient', '-FPvcl', '-FPvclctrls', '-FPvclx', '-FPvclgrid', '-FPvcldb', '-FPdesignide', "-FU$DesignOut", "-FE$(Join-Path $Root 'bin')",
+  "-Fu$(Join-Path $Root 'tools\lumidesign')", (Join-Path $Root 'tools\lumidesign\lumidesign.pas'))
 $log = & (Join-Path $Bin 'ppcx64.exe') @designArgs 2>&1 | ForEach-Object { "$_" }
 if ($LASTEXITCODE -ne 0) {
   $log | Select-String 'Error|Fatal' | ForEach-Object { "  $_" }

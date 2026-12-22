@@ -26,7 +26,8 @@ bin\lumi package <project> [--config=name] [--check] [--eject]
                                    build, gather out\dist, sign, make the Inno Setup installer (Installers below)
 bin\lumi manual <project> [--lang=ko] [--form=TForm]
                                    the application's user manual, HTML in the program's data\manual and Markdown in
-                                   out\manual (The user's manual below; --no-html: the Markdown alone);
+                                   out\manual (The user's manual below; --no-html: the Markdown alone;
+                                   --no-shots: no pictures of the forms);
                                    also manual facts|check|set|accept|rename|page
 bin\lumi test  <project> [--json]   build the app and its test server, run the self-test
 bin\lumi tests <test project> [--coverage] [--junit=file] [--cobertura=file]
@@ -275,6 +276,7 @@ after conditional compilation.
 | ... and was written for the target as it is now (a warning) | `LUMI0061` |
 | ... and is the only one for it (a warning) | `LUMI0064` |
 | Every item of a form has a text, when `.lumiproj` says `"manual": {"requireText": true}` (a warning) | `LUMI0062` |
+| `lumi manual` can draw a form for its page, whole (a warning: the picture, or what the message names, is left out) | `LUMI0066` |
 | A page or a picture `lumi manual` would write is one it did not make: it is left as it is (a warning) | `LUMI0067` |
 | The manual's texts, lock and word files can be read (an error; a form file left out of the manual: a warning) | `LUMI0065` |
 
@@ -314,8 +316,9 @@ makes its installer with Inno Setup: `out\installer\<name>-setup-<version>.exe`.
   the newest Windows SDK (or `LUMI_SIGNTOOL`). The dist's unsigned `.exe`, `.dll`
   and `.fpl` are signed, then the installer and its uninstaller. Secrets are
   never in the project file.
-- **Inno Setup** comes with lumiStudio (`tools\innosetup`); `LUMI_ISCC` or an
-  installed Inno Setup 6 is used otherwise. Its license allows commercial use;
+- **Inno Setup 7** comes with lumiStudio (`tools\innosetup`); `LUMI_ISCC` goes
+  before it, an installed one is used when there is none. The installers are
+  64-bit: a script of your own has `SetupArchitecture=x64` in `[Setup]`. Its license allows commercial use;
   its makers ask commercial users to buy a license
   (https://jrsoftware.org/isorder.php).
 
@@ -409,12 +412,23 @@ now as `current`). A text whose `source` is `ai` (the default) stays a draft unt
 was written, which is how a changed one is found: keep it in the repository.
 
 `.lumiproj` may say `"manual": {"languages": ["ko", "en"], "exclude": ["TProgressWindow"],
-"order": ["TMainWindow"], "requireText": false}`; `"title"` is the index page's title.
+"order": ["TMainWindow"], "requireText": false, "screenshots": true}`; `"title"` is the index page's title.
 Without `languages`, the folders of `docs\manual` are the languages. The words the
 generator adds are Korean and English; `docs\manual\<language>\words.json`
-(`{"item": "...", "button": "..."}`) gives another language's. A picture
-`docs\manual\images\TCustomerForm.png` is put on that form's page - look at what it
-shows before adding it.
+(`{"item": "...", "button": "..."}`) gives another language's.
+
+Each form's page has a picture of it, drawn from the form file as it is designed,
+without building or running the program: in the light scheme, with the project's
+`app.css` and the style sheet of the form's name (`CustomerForm.css`). It shows no
+data, no `Text` or `Lines`, nothing the code makes or changes, not Windows' own title
+bar nor the program's icon on the form's, and of tabs the one in front. A control whose class no design package has (the
+project's own components), a browser view and a terminal are left out, which
+`LUMI0066` says; so it does when the form cannot be drawn at all - the session is
+locked, the display is off - and the page is made without a picture. `--no-shots` or
+`"screenshots": false` draws none. A picture of your own,
+`docs\manual\images\TCustomerForm.png`, is shown instead and is never written over.
+What it shows leaves with the manual: look at it before adding it, a customer's name on
+a screenshot is a customer's name in the manual.
 
 Captions, hints, choice lists, names, shortcuts and field descriptions leave the form
 file; a control's `Text` and `Lines`, a data set's `Rows`, addresses, passwords and SQL

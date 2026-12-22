@@ -2,7 +2,7 @@
 into the build folder, the script's errors at their lines, --eject keeping the project's own script, and a "sign"
 section without a certificate refused.
 
-python -I tests\\installer\\run.py        (from lumi\\; Inno Setup 6, or LUMI_ISCC)
+python -I tests\\installer\\run.py        (from lumi\\; Inno Setup 7: tools\\innosetup, or LUMI_ISCC)
 """
 import json, shutil, subprocess, sys
 from pathlib import Path
@@ -37,6 +37,13 @@ check('dist has the program and readme', (dist / 'Hello.exe').exists() and (dist
 installer = Path(made.get('installer', ''))
 check('installer made', installer.name == 'hello-setup-1.2.3.exe' and installer.exists(), str(installer))
 
+if installer.exists():
+    image = installer.read_bytes()
+    check('installer is 64-bit', image[int.from_bytes(image[0x3c:0x40], 'little') + 4:][:2] == b'\x64\x86')
+    checked = package('--check')
+    check('a check leaves the installer', checked.get('ok') and installer.exists() and
+          not (installer.parent / 'check').exists())
+
 target = work / 'out' / 'installtest'
 if installer.exists():
     subprocess.run([str(installer), '/VERYSILENT', '/SUPPRESSMSGBOXES', '/CURRENTUSER', '/NOICONS', '/DIR=' + str(target)],
@@ -57,6 +64,20 @@ report = package('--check')
 errors = [d for d in report.get('diagnostics', []) if d.get('code') == 'LUMI0042']
 check('script error at its line', not report.get('ok') and errors and errors[0]['line'] == 2 and
       errors[0]['file'].endswith('installer.custom.iss'), json.dumps(report.get('diagnostics'))[:400])
+for name, text, line, column, said in (
+        ('[Code]', '[Code]\nprocedure X;\nbegin\n  Foo;\nend;\n', 4, 3, "Unknown identifier 'Foo'"),
+        ('preprocessor', '#define X 1\n#define Y X +\n', 2, None, 'xpression')):
+    (work / 'installer.custom.iss').write_text(text, encoding='utf-8')
+    report = package('--check')
+    found = [d for d in report.get('diagnostics', []) if d.get('code') == 'LUMI0042']
+    check(name + ' error: its line, column and text', not report.get('ok') and len(found) == 1 and
+          found[0]['line'] == line and (found[0]['column'] == column if column else found[0]['column'] > 0) and
+          said in found[0]['message'], json.dumps(found)[:400])
+(work / 'installer.custom.iss').write_text('#pragma warning "look here"\n', encoding='utf-8')
+report = package('--check')
+check('warning reported', report.get('ok') and any(d.get('severity') == 'warning' and d.get('message') == 'look here' and
+                                                   d['line'] == 1 and d['file'].endswith('\\installer.custom.iss')
+                                                   for d in report.get('diagnostics', [])), json.dumps(report)[:400])
 (work / 'installer.custom.iss').unlink()
 
 report = package('--eject')

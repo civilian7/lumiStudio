@@ -12,7 +12,7 @@ uses
 
 const
   { the build's own folders under a program's folder (out\ by default): never deployed }
-  BuildFolders: array[0..5] of string = ('dcu', 'dcu-debug', 'dist', 'installer', 'installtest', 'manual');
+  BuildFolders: array[0..6] of string = ('dcu', 'dcu-debug', 'dist', 'installer', 'installtest', 'manual', 'shot');
 
 { the program's own folder (itself, its forms and data: not BuildFolders, not .dbg) and what it runs on from the platform's
   bin (ABin): the packages and libraries it imports, theirs after them, a native library a module names in its code

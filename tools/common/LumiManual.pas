@@ -48,6 +48,15 @@ const
   { on the screen, with no element of the manual: in it only when someone wrote about it }
   mkControl = 'control';
 
+  { a form file's component (TFormTreeNode.Kind) is one of the above, or: nothing on the screen; what is on it goes to
+    what holds it; and what no other kind says }
+  ckNonVisual = 'nonVisual';
+  ckContainer = 'container';
+  ckToolBar = 'toolBar';
+  ckMenuBar = 'menuBar';
+  ckActionList = 'actionList';
+  ckDecoration = 'decoration';
+
   { the texts, below the project's folder }
   ManualFolder = 'docs\manual\';
   ManualLockName = 'manual.lock.json';
@@ -147,6 +156,8 @@ type
   public
     FileName, RelativeName: string;
     FormClass, BaseClass, RootName: string;
+    { a form's: the platform's form class it descends from; TForm with its unit (Vcl.Base.Forms.TForm), there are two }
+    Surface: string;
     Node: TFormObjNode;
     Tree: TFormTreeNode;
     Form: TManualForm;
@@ -164,6 +175,8 @@ type
   TFormTreeNode = class
   public
     Name, TypeName: string;
+    { mkButton ..., ckNonVisual ...; '' its class is not known }
+    Kind: string;
     { the file that declares it, the one that changed it last (where a message points) }
     DeclaredIn, Source: TFormSource;
     Line: Integer;
@@ -285,10 +298,17 @@ type
     function LockText: string;
   end;
 
+  { a form's picture that was drawn: a file to copy }
+  TManualPicture = record
+    FormClass, FileName: string;
+  end;
+
   TManualOptions = record
     { .lumiproj "manual" }
     Languages: TArray<string>;
     RequireText: Boolean;
+    { the forms are drawn (LumiManualShot) }
+    Screenshots: Boolean;
     { the index page's title }
     Title: string;
     { --lang, --form: only these ([] all) }
@@ -299,6 +319,8 @@ type
     HtmlDir: string;
     { a manual made while packaging leaves the sources alone }
     KeepLock: Boolean;
+    { the pictures drawn; docs\manual\images\<form's class>.png is shown instead of one }
+    Pictures: TArray<TManualPicture>;
     { also the hints a build does not give (LUMI0062, LUMI0063) }
     AllHints: Boolean;
   end;
@@ -337,10 +359,12 @@ function LoadManualFacts(const AProjectDir: string; const APaths: TArray<string>
   from; without it their sources do }
 function LoadProjectFacts(const AProjectDir: string; AProject: TJsonObject; const ASchemaFile: string;
   const AOpenText: TManualOpenText = nil): TManualFacts;
-{ the project's settings: the title (AProjectName when it has none), "manual"'s languages and requireText }
+{ the project's settings: the title (AProjectName when it has none), "manual"'s languages, requireText and screenshots }
 function ManualOptionsOf(AProject: TJsonObject; const AProjectName: string): TManualOptions;
 function LoadManualTexts(const AProjectDir: string; const AOpenText: TManualOpenText = nil;
   const ASaveText: TManualSaveText = nil): TManualTexts;
+{ the author's own picture of a form: it is shown, and none is drawn }
+function OwnPictureOf(const AProjectDir, AFormClass: string): string;
 { the languages a manual is made in: the project's, else the folders of docs\manual, else the captions' }
 function ManualLanguages(const AFacts: TManualFacts; const ATexts: TManualTexts; const AOptions: TManualOptions): TArray<string>;
 { what is wrong with the texts and the names (nothing is written) }
@@ -774,15 +798,6 @@ end;
 
 {$REGION 'facts'}
 
-const
-  { nothing on the screen; what is on it goes to what holds it; and what no other kind says }
-  ckNonVisual = 'nonVisual';
-  ckContainer = 'container';
-  ckToolBar = 'toolBar';
-  ckMenuBar = 'menuBar';
-  ckActionList = 'actionList';
-  ckDecoration = 'decoration';
-
 type
   TClassKind = record
     Kind, Classes: string;
@@ -844,6 +859,8 @@ type
     Units: TObjectList<TUnitText>;
     { what the project's sources declare: TMyEdit = class(TEdit) }
     Ancestors: TDictionary<string, string>;
+    { TMainForm = class(TForm): the unit that TForm is of }
+    FormUnits: TDictionary<string, string>;
     constructor Create;
     destructor Destroy; override;
     procedure ReadUnits(const AFolder: string);
@@ -873,6 +890,7 @@ type
     procedure ResolveNames(AForm: TManualForm);
     procedure ResolvePopups(AForm: TManualForm);
     procedure DecidePageKinds;
+    function SurfaceOf(const AFormClass: string): string;
     procedure Run(const AProjectDir: string; const APaths: TArray<string>);
   end;
 
@@ -888,6 +906,7 @@ begin
   Kinds := TDictionary<string, string>.Create;
   Units := TObjectList<TUnitText>.Create(True);
   Ancestors := TDictionary<string, string>.Create;
+  FormUnits := TDictionary<string, string>.Create;
   for var Entry in ClassKinds do
     for var ClassName_ in Entry.Classes.Split([' '], TStringSplitOptions.ExcludeEmpty) do
       Kinds.AddOrSetValue(LowerCase(ClassName_), Entry.Kind);
@@ -895,10 +914,28 @@ end;
 
 destructor TFactsReader.Destroy;
 begin
+  FormUnits.Free;
   Ancestors.Free;
   Units.Free;
   Kinds.Free;
   inherited Destroy;
+end;
+
+{ the unit a bare TForm is of in a unit: the last one of its uses clause that has a TForm }
+function FormUnitIn(ALines: TStrings): string;
+begin
+  Result := 'Vcl.Forms';
+  for var Line in ALines do
+  begin
+    if SameText(Trim(Line), 'type') or SameText(Trim(Line), 'implementation') then
+      Break;
+    for var Name in Line.Split([' ', ',', ';']) do
+      if SameText(Name, 'Vcl.Forms') then
+        Result := 'Vcl.Forms'
+      { Vcl.WinForms has Vcl.Base.Forms' names }
+      else if SameText(Name, 'Vcl.Base.Forms') or SameText(Name, 'Vcl.WinForms') then
+        Result := 'Vcl.Base.Forms';
+  end;
 end;
 
 { the project's units: where a handler is, and what a class of the project descends from when it was not built yet }
@@ -931,9 +968,14 @@ begin
       while (Finish <= Length(Rest)) and (IsNameChar(Rest[Finish]) or (Rest[Finish] = '.')) do
         Inc(Finish);
       var Ancestor := Copy(Rest, 2, Finish - 2);
+      var AncestorUnit := Copy(Ancestor, 1, Ancestor.LastIndexOf('.'));
       Ancestor := Copy(Ancestor, Ancestor.LastIndexOf('.') + 2, MaxInt);
       if (Ancestor <> '') and not SameText(Ancestor, Declared) and not Ancestors.ContainsKey(LowerCase(Declared)) then
+      begin
         Ancestors.Add(LowerCase(Declared), Ancestor);
+        if SameText(Ancestor, 'TForm') then
+          FormUnits.Add(LowerCase(Declared), if AncestorUnit <> '' then AncestorUnit else FormUnitIn(Unit_.Lines));
+      end;
     end;
   end;
 end;
@@ -1209,6 +1251,7 @@ begin
     { an action's class that is not known is still an action in its list }
     if AInActionList and (Kind <> mkAction) then
       Kind := mkAction;
+    Child.Kind := Kind;
     var IsUnknown := Kind = '';
     if IsUnknown then
       Kind := if (Child.Text('Caption') <> '') and (Child.Ident('OnClick') <> '') then mkButton else mkControl
@@ -1738,6 +1781,28 @@ begin
   end;
 end;
 
+function TFactsReader.SurfaceOf(const AFormClass: string): string;
+begin
+  var Current := AFormClass;
+  for var I := 1 to 40 do
+  begin
+    var Parent := ParentOf(Current);
+    if SameText(Parent, 'TForm') then
+    begin
+      if not FormUnits.TryGetValue(LowerCase(Current), Result) then
+        Result := 'Vcl.Forms';
+      Exit(Result + '.TForm');
+    end;
+    { the platform's own forms: what is above them is not looked for }
+    if InList(Parent, ['TFramelessForm', 'TDialog', 'TCustomForm', 'TWinForm', 'TCustomWinForm']) then
+      Exit(Parent);
+    if Parent = '' then
+      Break;
+    Current := Parent;
+  end;
+  Result := 'Vcl.Forms.TForm';
+end;
+
 procedure TFactsReader.Run(const AProjectDir: string; const APaths: TArray<string>);
 begin
   Facts.ProjectDir := IncludeTrailingPathDelimiter(AProjectDir);
@@ -1821,6 +1886,9 @@ begin
   end;
 
   DecidePageKinds;
+  for var Form in Facts.Forms do
+    if Form.HasPage then
+      Form.Source.Surface := SurfaceOf(Form.FormClass);
   Facts.IndexTargets;
 end;
 
@@ -1869,6 +1937,7 @@ begin
   var Settings := SettingsOf(AProject);
   Result.Languages := StringsOf(Settings, 'languages');
   Result.RequireText := Assigned(Settings) and (Settings.Types['requireText'] = jdtBool) and Settings.B['requireText'];
+  Result.Screenshots := not Assigned(Settings) or (Settings.Types['screenshots'] <> jdtBool) or Settings.B['screenshots'];
 end;
 
 function LoadProjectFacts(const AProjectDir: string; AProject: TJsonObject; const ASchemaFile: string;
@@ -3524,7 +3593,8 @@ begin
       Continue;
     var FileName := FDir + Name.Replace('/', '\');
     var Folder := Copy(Name, 1, Pos('/', Name) - 1);
-    if AIsWhole and ((Length(AOnlyLanguages) = 0) or SameText(Folder, 'images') or InList(Folder, AOnlyLanguages)) then
+    { every language's pages show the pictures: they go with a manual of all of them }
+    if AIsWhole and ((Length(AOnlyLanguages) = 0) or InList(Folder, AOnlyLanguages)) then
     begin
       DeleteFile(FileName);
       { a language that is gone: its folder too, when nothing else is in it }
@@ -3544,6 +3614,11 @@ end;
 {$ENDREGION}
 
 {$REGION 'making the manual'}
+
+function OwnPictureOf(const AProjectDir, AFormClass: string): string;
+begin
+  Result := IncludeTrailingPathDelimiter(AProjectDir) + ManualFolder + 'images\' + AFormClass + '.png';
+end;
 
 function LinkTo(const AName: string): string;
 begin
@@ -3615,6 +3690,27 @@ begin
         Html.AddPicture(Name, ImageDir + Name);
     end;
 
+  { and the ones drawn; the author's own of the same name is there already }
+  var Pictured: TArray<string> := nil;
+  for var Form in AFacts.Forms do
+    if FileExists(OwnPictureOf(ATexts.ProjectDir, Form.FormClass)) then
+      Pictured := Pictured + [Form.FormClass];
+  for var Picture in AOptions.Pictures do
+  begin
+    if InList(Picture.FormClass, Pictured) then
+      Continue;
+    var Name := Picture.FormClass + '.png';
+    var Target := Result.MarkdownDir + 'images\' + Name;
+    var Bytes := TFile.ReadAllBytes(Picture.FileName);
+    ForceDirectories(ExtractFilePath(Target));
+    if not HasContent(Target, Bytes) then
+      TAtomicFile.WriteAllBytes(Target, Bytes);
+    Written := Written + [Target];
+    if Assigned(Html) then
+      Html.AddPicture(Name, Picture.FileName);
+    Pictured := Pictured + [Picture.FormClass];
+  end;
+
   for var Language in Languages do
   begin
     var View := Writer.View;
@@ -3651,7 +3747,7 @@ begin
         Continue;
       if (Length(AOptions.OnlyForms) = 0) or InList(Form.FormClass, AOptions.OnlyForms) then
         WritePage(Folder, Form.FormClass + '.md', View.NameOf(Form.Root), Writer.FormPage(Form,
-          if FileExists(ImageDir + Form.FormClass + '.png') then '../images/' + Form.FormClass + '.png' else ''));
+          if InList(Form.FormClass, Pictured) then '../images/' + Form.FormClass + '.png' else ''));
       Index.Append('- [').Append(MarkdownText(View.NameOf(Form.Root))).Append('](').Append(Form.FormClass).Append('.md)'#10);
       Inc(Result.Pages);
     end;

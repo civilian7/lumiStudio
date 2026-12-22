@@ -590,8 +590,9 @@ const
       'hanged target alone"}},"required":[]}'),
     (Id: 'manual.generate'; Schema: '{"type":"object","properties":{"languages":{"type":"array","items":{"type":"string"},"description":"' +
       'none: all"},"forms":{"type":"array","items":{"type":"string"},"description":"form classes; none: all' +
-      '"},"wait":{"type":"boolean","description":"false: started and given back at once as a job (job.finis' +
-      'hed tells its end)"}},"required":[]}'),
+      '"},"screenshots":{"type":"boolean","description":"false: no pictures of the forms are drawn (.lumipr' +
+      'oj \"manual\": {\"screenshots\": false} does the same always)"},"wait":{"type":"boolean","descriptio' +
+      'n":"false: started and given back at once as a job (job.finished tells its end)"}},"required":[]}'),
     (Id: 'manual.renameKey'; Schema: '{"type":"object","properties":{"oldKey":{"type":"string"},"newKey":{"type":"string","description":"a' +
       ' target in the forms"}},"required":["oldKey","newKey"]}'),
     (Id: 'manual.setTexts'; Schema: '{"type":"object","properties":{"language":{"type":"string","description":"a language''s folder under ' +

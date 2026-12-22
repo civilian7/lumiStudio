@@ -25,7 +25,7 @@ type
     procedure Load(out AFacts: TManualFacts; out ATexts: TManualTexts; out AOptions: TManualOptions);
     function DiagnosticsJson(const AFound: TManualDiagnostics): TJsonArray;
     { lumi manual, everything saved first: its answer. An exception when there is none }
-    function Generate(const ALanguages, AForms: TArray<string>): TJsonObject;
+    function Generate(const ALanguages, AForms: TArray<string>; AWithPictures: Boolean = True): TJsonObject;
     function Check(const ALanguage: string): TJsonArray;
   public
     { the IDE's main window (a TIdeShell: Shell, in this unit's implementation) }
@@ -136,7 +136,7 @@ begin
   end;
 end;
 
-function TIdeManual.Generate(const ALanguages, AForms: TArray<string>): TJsonObject;
+function TIdeManual.Generate(const ALanguages, AForms: TArray<string>; AWithPictures: Boolean): TJsonObject;
 begin
   if (Shell.FFolder = '') or not HasProjectFile(Shell.FFolder) then
     raise EManualError.Create('no project is open');
@@ -147,6 +147,8 @@ begin
     Arguments := Arguments + ['--lang=' + Language];
   for var FormClass in AForms do
     Arguments := Arguments + ['--form=' + FormClass];
+  if not AWithPictures then
+    Arguments := Arguments + ['--no-shots'];
   var Output := '';
   RunToEnd(LumiExePath, Arguments, Output);
   var Start := Pos('{', Output);
@@ -362,16 +364,17 @@ begin
     begin
       var Languages := ListArg(ACall, 'languages');
       var FormClasses := ListArg(ACall, 'forms');
+      var WithPictures := not ACall.HasArg('screenshots') or ACall.Args.B['screenshots'];
       if not ACall.HasArg('wait') or ACall.Args.B['wait'] then
       begin
-        ACall.ResultDoc := Area.Generate(Languages, FormClasses);
+        ACall.ResultDoc := Area.Generate(Languages, FormClasses, WithPictures);
         Exit;
       end;
       var Job := StartJob('manual', Area.Shell.FFolder);
       Vcl.Base.Forms.Queue(procedure
         begin
           try
-            var Answer := autofree Area.Generate(Languages, FormClasses);
+            var Answer := autofree Area.Generate(Languages, FormClasses, WithPictures);
             FinishJob(Job, Answer.B['ok'], Answer.ToJSON(True));
           except
             on E: Exception do

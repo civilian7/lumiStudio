@@ -316,7 +316,7 @@ type
   end;
 
   TManualServices = class(TInterfacedObject, IManualServices)
-    function Generate(const ALanguages, AForms: WideString; AWait: WordBool): WideString; safecall;
+    function Generate(const ALanguages, AForms: WideString; AScreenshots, AWait: WordBool): WideString; safecall;
     function Check(const ALanguage: WideString): WideString; safecall;
     function Facts(const AForms, ALanguage: WideString; AMissing: WordBool): WideString; safecall;
     function Texts(const ALanguage, AForm: WideString): WideString; safecall;
@@ -4162,7 +4162,7 @@ begin
   end;
 end;
 
-function TManualServices.Generate(const ALanguages, AForms: WideString; AWait: WordBool): WideString;
+function TManualServices.Generate(const ALanguages, AForms: WideString; AScreenshots, AWait: WordBool): WideString;
 begin
   var Args := TJsonObject.Create;
   var Answer := '';
@@ -4171,6 +4171,7 @@ begin
       Args.S['languages'] := string(ALanguages);
     if AForms <> '' then
       Args.S['forms'] := string(AForms);
+    Args.B['screenshots'] := AScreenshots;
     Args.B['wait'] := AWait;
     Answer := ExecuteCommand('manual.generate', Args.ToJSON(True));
   finally

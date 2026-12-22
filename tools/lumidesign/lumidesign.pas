@@ -37,6 +37,9 @@ program lumidesign;
                                  forms' registration (lumi's LumiForms_ unit)
                                  runs - each checked against its class, the
                                  report and formschema.json written; unloaded
+    lumidesign shot Request.json [--from=N]   the pictures of a program's forms
+                                 for its manual (lumi manual runs it): see
+                                 DesignShot
 
   With --json the result is one JSON object on stdout.
   Exit code: 0 success, 1 failed check, 2 usage. *)
@@ -49,7 +52,7 @@ uses
   Windows, SysUtils, Classes, TypInfo,
   Win32.Foundation, Win32.UI.WindowsAndMessaging, Win32.Macros,
   Vcl.Styles, Vcl.Base.Graphics, Vcl.Base.Controls, Vcl.Base.Forms, Vcl.Base.StdCtrls, Vcl.FormFile, Vcl.FormFile.Design, Vcl.FormFile.Check,
-  Vcl.Buttons;
+  Vcl.Buttons, DesignShot;
 
 type
   { the REGPROCS export of a package (doc\DYNAMIC_PACKAGES.md) }
@@ -635,6 +638,24 @@ begin
   Result := Failures = 0;
 end;
 
+{ shot: the forms drawn, by the request's order from --from }
+function Shot: Boolean;
+begin
+  var First := 0;
+  for var I := 2 to ParamCount do
+    if ParamStr(I).StartsWith('--from=') then
+      First := StrToInt(Copy(ParamStr(I), Length('--from=') + 1, MaxInt));
+  if Length(FileArguments) <> 1 then
+    raise Exception.Create('usage: lumidesign shot Request.json [--from=N]');
+  PrepareForPictures;
+  var Loaded := InstallAll;
+  try
+    Result := DrawFormPictures(FileArguments[0], First);
+  finally
+    UninstallAll(Loaded);
+  end;
+end;
+
 { packagecheck: the package's forms checked in this process, on the same Vcl.FormFile (the vcl package's) }
 function PackageCheck: Boolean;
 begin
@@ -675,6 +696,8 @@ begin
       Ok := Fmt
     else if Command = 'packagecheck' then
       Ok := PackageCheck
+    else if Command = 'shot' then
+      Ok := Shot
     else if Command = 'check' then
     begin
       Ok := CheckContract;
@@ -686,7 +709,7 @@ begin
     else
     begin
       WriteLn('usage: lumidesign palette|check [--json] | schema [Class ...] | formcheck File.form ... [--json] | ' +
-        'fmt File.form ... [--write | --check] | packagecheck Package.fpl Report.json');
+        'fmt File.form ... [--write | --check] | packagecheck Package.fpl Report.json | shot Request.json [--from=N]');
       Halt(2);
     end;
   except

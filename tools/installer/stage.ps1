@@ -10,7 +10,7 @@
 #   docs\       licenses; the README files and LICENSE sit at the top
 #
 #   .\tools\installer\stage.ps1 [-Out <folder>] [-Toolchain <MoonCompiler toolchain dir>] [-UpdateLock]
-#     [-InnoSetup <Inno Setup 6 folder>] [-UpdateInnoLock]
+#     [-InnoSetup <Inno Setup 7 folder>] [-UpdateInnoLock]
 #
 # The compiler is the one toolchain.lock names (repository, branch, commit): the MoonCompiler checkout beside the platform's
 # must be at that commit with nothing uncommitted, or nothing is staged. -UpdateLock writes the checkout's commit into
@@ -99,13 +99,13 @@ if ($LASTEXITCODE -ne 0) { throw 'git archive failed' }
 Remove-Item $Archive
 
 # Inno Setup's compiler, for lumi package (docs\design\project-lifecycle.md 10): the files innosetup.lock names, from the
-# build PC's Inno Setup, each as the lock's hash says (another version stops the staging; -UpdateInnoLock takes this
+# build PC's Inno Setup 7 (this repository's tools\innosetup, not in git, else the installed one), each as the lock's hash says (another version stops the staging; -UpdateInnoLock takes this
 # PC's). Its license lets it travel with its notice (license.txt goes with it).
 if (-not $InnoSetup) {
-  $InnoSetup = @("$env:LOCALAPPDATA\Programs\Inno Setup 6", "${env:ProgramFiles(x86)}\Inno Setup 6", "$env:ProgramFiles\Inno Setup 6") |
+  $InnoSetup = @((Join-Path $Root 'tools\innosetup'), "$env:LOCALAPPDATA\Programs\Inno Setup 7", "$env:ProgramFiles\Inno Setup 7", "${env:ProgramFiles(x86)}\Inno Setup 7") |
     Where-Object { Test-Path (Join-Path $_ 'ISCC.exe') } | Select-Object -First 1
 }
-if (-not $InnoSetup) { throw 'Inno Setup 6 not found: install it, or pass -InnoSetup' }
+if (-not $InnoSetup) { throw 'Inno Setup 7 not found: install it, or pass -InnoSetup' }
 $InnoLock = Join-Path $PSScriptRoot 'innosetup.lock'
 $InnoLines = Get-Content $InnoLock
 if ($UpdateInnoLock) {

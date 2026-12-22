@@ -8,7 +8,7 @@ interface
 
 {$REGION 'uses'}
 uses
-  SysUtils, Classes;
+  SysUtils, Classes, System.Json;
 {$ENDREGION}
 
 type
@@ -40,24 +40,25 @@ const
   SignToolName = 'lumi';
 
 // the Inno Setup script; the values that change with each build (AppVersion, DistDir, OutputDir, SignTool) are
-// ISCC's /D defines, so an ejected script keeps working
+// ISCC's defines, so an ejected script keeps working
 function InstallerScript(const AInfo: TInstallerInfo; AEjected: Boolean): string;
 
-{ ISCC.exe: beside lumi (..\tools\innosetup, what lumiStudio's installer carries), LUMI_ISCC, an installed Inno
-  Setup 6; '' none }
+{ ISCC.exe, Inno Setup 7's: LUMI_ISCC, else beside lumi (..\tools\innosetup, what lumiStudio's installer carries), else
+  an installed one; '' none }
 function FindIscc(const ALumiBin: string): string;
 
 { signtool.exe: LUMI_SIGNTOOL, else the newest Windows SDK's (x64); '' none }
 function FindSignTool: string;
 
-{ ISCC's errors and warnings in its output: 'Error on line 12 in C:\...\x.iss: Unknown directive' }
+{ ISCC's errors and warnings in its output, one JSON object on a line (--messages-jsonl) }
 type
   TIsccMessage = record
     FileName: string;
-    Line: Integer;
+    { 0 not known }
+    Line, Column: Integer;
     Severity, Text: string;
   end;
-function IsccMessages(const AOutput, AScript: string): TArray<TIsccMessage>;
+function IsccMessages(const AOutput, AScript, AProjectDir: string): TArray<TIsccMessage>;
 
 { an Inno string value: in double quotes, a quote doubled }
 function IssQuoted(const AValue: string): string;
@@ -123,6 +124,8 @@ begin
     Add('OutputBaseFilename=' + IssText(AInfo.OutputBase) + '-setup-{#AppVersion}');
     Add('Compression=lzma2');
     Add('SolidCompression=yes');
+    { Setup itself too: a 64-bit program }
+    Add('SetupArchitecture=x64');
     Add('ArchitecturesAllowed=x64compatible');
     Add('ArchitecturesInstallIn64BitMode=x64compatible');
     Add('MinVersion=10.0');
@@ -180,11 +183,11 @@ end;
 function FindIscc(const ALumiBin: string): string;
 begin
   var Candidates: TArray<string> := [
-    ExpandFileName(IncludeTrailingPathDelimiter(ALumiBin) + '..\tools\innosetup\ISCC.exe'),
     GetEnvironmentVariable('LUMI_ISCC'),
-    IncludeTrailingPathDelimiter(GetEnvironmentVariable('LOCALAPPDATA')) + 'Programs\Inno Setup 6\ISCC.exe',
-    IncludeTrailingPathDelimiter(GetEnvironmentVariable('ProgramFiles(x86)')) + 'Inno Setup 6\ISCC.exe',
-    IncludeTrailingPathDelimiter(GetEnvironmentVariable('ProgramFiles')) + 'Inno Setup 6\ISCC.exe'];
+    ExpandFileName(IncludeTrailingPathDelimiter(ALumiBin) + '..\tools\innosetup\ISCC.exe'),
+    IncludeTrailingPathDelimiter(GetEnvironmentVariable('LOCALAPPDATA')) + 'Programs\Inno Setup 7\ISCC.exe',
+    IncludeTrailingPathDelimiter(GetEnvironmentVariable('ProgramFiles(x86)')) + 'Inno Setup 7\ISCC.exe',
+    IncludeTrailingPathDelimiter(GetEnvironmentVariable('ProgramFiles')) + 'Inno Setup 7\ISCC.exe'];
   for var Candidate in Candidates do
     if (Candidate <> '') and FileExists(Candidate) then
       Exit(Candidate);
@@ -220,55 +223,96 @@ begin
   end;
 end;
 
-function IsccMessages(const AOutput, AScript: string): TArray<TIsccMessage>;
+{ 'Column 11:' and a line's end before a message of the preprocessor or of [Code]: the column, taken off AText }
+function TakeColumn(var AText: string): Integer;
+begin
+  Result := 0;
+  if not AText.StartsWith('Column ') then
+    Exit;
+  var Colon := Pos(':', AText);
+  Result := StrToIntDef(Copy(AText, Length('Column ') + 1, Colon - Length('Column ') - 1), 0);
+  if Result > 0 then
+    AText := Copy(AText, Colon + 1, MaxInt);
+end;
+
+{ the preprocessor's warnings say their place in the text: '   Line 8: Warning: look here', and of an included file,
+  its name without a folder, 'Line 8 of custom.iss: ...' }
+procedure TakeWarningPlace(var AMessage: TIsccMessage; const AProjectDir: string);
+begin
+  var Text := Trim(AMessage.Text);
+  var Mark := Pos(': Warning: ', Text);
+  if Text.StartsWith('Line ') and (Mark > 0) then
+  begin
+    var Place := Copy(Text, Length('Line ') + 1, Mark - Length('Line ') - 1);
+    var Included := '';
+    if Pos(' of ', Place) > 0 then
+    begin
+      Included := Copy(Place, Pos(' of ', Place) + Length(' of '), MaxInt);
+      Place := Copy(Place, 1, Pos(' of ', Place) - 1);
+    end;
+    if Included <> '' then
+      for var Folder in [ExtractFilePath(AMessage.FileName), IncludeTrailingPathDelimiter(AProjectDir)] do
+        if FileExists(Folder + Included) then
+        begin
+          AMessage.FileName := Folder + Included;
+          Included := '';
+          Break;
+        end;
+    { a file that is not found keeps its name in the text }
+    if Included = '' then
+    begin
+      AMessage.Line := StrToIntDef(Place, 0);
+      Text := Copy(Text, Mark + 2, MaxInt);
+    end;
+  end;
+  if Text.StartsWith('Warning: ') then
+    Text := Copy(Text, Length('Warning: ') + 1, MaxInt);
+  AMessage.Text := Text;
+end;
+
+function IsccMessages(const AOutput, AScript, AProjectDir: string): TArray<TIsccMessage>;
 begin
   Result := nil;
-  var Lines := TStringList.Create;
-  try
-    Lines.Text := AOutput;
-    for var Raw in Lines do
-    begin
-      var Line := Trim(Raw);
-      var Severity := '';
-      if Line.StartsWith('Error on line ', True) then
-        Severity := 'error'
-      else if Line.StartsWith('Warning: ', True) then
-        Severity := 'warning'
-      else if Line.StartsWith('Error: ', True) then
-        Severity := 'error'
-      else
+  var Lines := autofree TStringList.Create;
+  Lines.Text := AOutput;
+  for var Line in Lines do
+  begin
+    if not Line.StartsWith('{"') then
+      Continue;
+    var Item: TJsonObject := nil;
+    try
+      Item := ParseJsonObject(Line);
+    except
+      { a program the script starts wrote it }
+      on E: Exception do
         Continue;
-      var Message := Default(TIsccMessage);
-      Message.Severity := Severity;
-      Message.FileName := AScript;
-      { Error on line 12 in C:\x\installer.iss: Unknown directive "Foo". }
-      if Line.StartsWith('Error on line ', True) then
-      begin
-        var Rest := Copy(Line, Length('Error on line ') + 1, MaxInt);
-        var Space := Pos(' ', Rest);
-        Message.Line := StrToIntDef(Copy(Rest, 1, Space - 1), 0);
-        Rest := Copy(Rest, Space + 1, MaxInt);
-        if Rest.StartsWith('in ', True) then
-        begin
-          Rest := Copy(Rest, 4, MaxInt);
-          { the file's name ends at ': ' (a drive's colon has no space after it) }
-          var Colon := Pos(': ', Rest);
-          if Colon > 0 then
-          begin
-            Message.FileName := Copy(Rest, 1, Colon - 1);
-            Rest := Copy(Rest, Colon + 2, MaxInt);
-          end;
-        end
-        else if Rest.StartsWith(': ') then
-          Rest := Copy(Rest, 3, MaxInt);
-        Message.Text := Rest;
-      end
-      else
-        Message.Text := Copy(Line, Pos(': ', Line) + 2, MaxInt);
-      Result := Result + [Message];
     end;
-  finally
-    Lines.Free;
+    if Item = nil then
+      Continue;
+    try
+      var Message := Default(TIsccMessage);
+      Message.Severity := Item.S['severity'];
+      Message.Text := Item.S['message'];
+      { the last one, after the error that says why }
+      if (Message.Text = 'Compile aborted.') and (Length(Result) > 0) then
+        Continue;
+      Message.FileName := Item.S['filename'];
+      if Message.FileName.StartsWith('\\?\') then
+        Message.FileName := Copy(Message.FileName, 5, MaxInt);
+      if Message.FileName = '' then
+        Message.FileName := AScript;
+      Message.Line := Item.I['line'];
+      Message.Column := TakeColumn(Message.Text);
+      if Message.Severity = 'warning' then
+        TakeWarningPlace(Message, AProjectDir);
+      { lumiStudio's Inno Setup has no files for a 32-bit installer }
+      if (Pos('Setup.e32', Message.Text) > 0) or (Pos('SetupLdr.e32', Message.Text) > 0) then
+        Message.Text := 'only 64-bit installers are made: [Setup] needs SetupArchitecture=x64';
+      Message.Text := Trim(Message.Text.Replace(#13, '').Replace(#10#10, #10).Replace(#10, ' '));
+      Result := Result + [Message];
+    finally
+      Item.Free;
+    end;
   end;
 end;
 

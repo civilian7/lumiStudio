@@ -2,7 +2,7 @@
   "service": "manual",
   "methods": {
     "manual.generate": {
-      "description": "Make the manual of the project's application (lumi manual, everything saved first): Markdown in out\\manual, HTML in the program's data\\manual. The texts and the pictures in docs\\manual are never written",
+      "description": "Make the manual of the project's application (lumi manual, everything saved first): Markdown in out\\manual, HTML in the program's data\\manual. The forms are drawn for it; one that cannot be is LUMI0066. The texts and the pictures in docs\\manual are never written",
       "args": {
         "type": "object",
         "properties": {
@@ -19,6 +19,10 @@
               "type": "string"
             },
             "description": "form classes; none: all"
+          },
+          "screenshots": {
+            "type": "boolean",
+            "description": "false: no pictures of the forms are drawn (.lumiproj \"manual\": {\"screenshots\": false} does the same always)"
           },
           "wait": {
             "type": "boolean",

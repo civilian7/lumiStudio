@@ -4,6 +4,8 @@
 /redist/
 /out/
 **/out/
+# the build PC's Inno Setup files (tools\installer\innosetup.lock)
+/tools/innosetup/
 tools/win32gen/bin/
 tools/win32gen/obj/
 

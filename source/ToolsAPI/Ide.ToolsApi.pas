@@ -594,8 +594,8 @@ type
 
   IManualServices = interface
     ['{C7E0199E-7BE7-4E01-8EC0-7C23D25D7B3A}']
-    { manual.generate: Make the manual of the project's application (lumi manual, everything saved first): Markdown in out\manual, HTML in the program's data\manual. The texts and the pictures in docs\manual are never written }
-    function Generate(const ALanguages, AForms: WideString; AWait: WordBool): WideString; safecall;
+    { manual.generate: Make the manual of the project's application (lumi manual, everything saved first): Markdown in out\manual, HTML in the program's data\manual. The forms are drawn for it; one that cannot be is LUMI0066. The texts and the pictures in docs\manual are never written }
+    function Generate(const ALanguages, AForms: WideString; AScreenshots, AWait: WordBool): WideString; safecall;
     { manual.check: What is wrong with the manual's texts (LUMI0060 a text without its target, LUMI0061 a target changed since its text was written, LUMI0062 no text); nothing is written }
     function Check(const ALanguage: WideString): WideString; safecall;
     { manual.facts: What the forms say for the manual: pages, controls, menus, shortcuts and their relations, each with its key (an item's without its form's class: TForm.key names it elsewhere) and its text's state. Values a form is designed with (Text, Lines, SQL, connections) are not in it }

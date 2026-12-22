@@ -13,13 +13,10 @@ $Root = Split-Path (Split-Path $PSScriptRoot)
 $Version = [regex]::Match((Get-Content (Join-Path $Root 'source\ide\IdeShell.pas') -Raw), "IdeVersion = '([^']+)'").Groups[1].Value
 if (-not $Version) { throw 'no IdeVersion in IdeShell.pas' }
 if (-not $Iscc) {
-  $Found = Get-Command ISCC.exe -ErrorAction SilentlyContinue
-  $Iscc = if ($Found) { $Found.Source } else {
-    @("$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe", "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") |
-      Where-Object { Test-Path $_ } | Select-Object -First 1
-  }
+  $Iscc = @((Join-Path $Root 'tools\innosetup\ISCC.exe'), "$env:LOCALAPPDATA\Programs\Inno Setup 7\ISCC.exe", "$env:ProgramFiles\Inno Setup 7\ISCC.exe", "${env:ProgramFiles(x86)}\Inno Setup 7\ISCC.exe") |
+    Where-Object { Test-Path $_ } | Select-Object -First 1
 }
-if (-not $Iscc) { throw 'Inno Setup 6 (ISCC.exe) not found: install it, or pass -Iscc' }
+if (-not $Iscc) { throw 'Inno Setup 7 (ISCC.exe) not found: install it, or pass -Iscc' }
 if (-not $SkipStage) { & (Join-Path $PSScriptRoot 'stage.ps1') }
 $Stage = Join-Path $Root 'out\installer\stage'
 if (-not (Test-Path $Stage)) { throw 'no stage folder: run stage.ps1' }

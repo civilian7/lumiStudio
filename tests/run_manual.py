@@ -9,8 +9,10 @@ import json
 import os
 from pathlib import Path
 import shutil
+import struct
 import subprocess
 import sys
+import zlib
 
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 
@@ -38,7 +40,10 @@ def lumi(*args, stdin=None):
     return run.returncode, out
 
 
-def manual(*args, stdin=None):
+def manual(*args, stdin=None, shots=False):
+    """shots: the forms are drawn (section 11); else a manual is made without"""
+    if isinstance(args[0], Path) and not shots:
+        args = (*args, '--no-shots')
     code, out = lumi('manual', *args, '--json', stdin=stdin)
     lines = out.strip().splitlines()
     return code, json.loads(lines[-1]) if lines else {}
@@ -78,6 +83,48 @@ def hashes(folder, *skip):
 
 def page(folder, name='TMainForm'):
     return (folder / 'out' / 'manual' / 'ko' / (name + '.md')).read_text(encoding='utf-8')
+
+
+def pixels(file):
+    """a PNG's size and its rows as bytes, 8 bits a channel, not interlaced"""
+    data = file.read_bytes()
+    assert data[:8] == b'\x89PNG\r\n\x1a\n', file
+    at, packed = 8, b''
+    while at < len(data):
+        size, kind = struct.unpack('>I4s', data[at:at + 8])
+        body = data[at + 8:at + 8 + size]
+        if kind == b'IHDR':
+            width, height, depth, colour, _, _, interlace = struct.unpack('>IIBBBBB', body)
+            assert depth == 8 and interlace == 0 and colour in (2, 6), (depth, colour, interlace)
+            step = 3 if colour == 2 else 4
+        elif kind == b'IDAT':
+            packed += body
+        at += size + 12
+    raw, rows, above = zlib.decompress(packed), [], bytes(width * step)
+    for y in range(height):
+        start = y * (width * step + 1)
+        rule, row = raw[start], bytearray(raw[start + 1:start + 1 + width * step])
+        for x in range(len(row)):
+            left, up, corner = row[x - step] if x >= step else 0, above[x], above[x - step] if x >= step else 0
+            if rule == 1:
+                row[x] = (row[x] + left) & 255
+            elif rule == 2:
+                row[x] = (row[x] + up) & 255
+            elif rule == 3:
+                row[x] = (row[x] + (left + up) // 2) & 255
+            elif rule == 4:
+                guess = left + up - corner
+                near = min((abs(guess - left), 0, left), (abs(guess - up), 1, up), (abs(guess - corner), 2, corner))[2]
+                row[x] = (row[x] + near) & 255
+        rows.append(bytes(row))
+        above = row
+    return width, height, step, rows
+
+
+def colours(picture, left, top, width, height):
+    """the colours in a part of a picture"""
+    _, _, step, rows = picture
+    return {row[x * step:x * step + 3] for row in rows[top:top + height] for x in range(left, left + width)}
 
 
 def codes(result):
@@ -453,13 +500,143 @@ else:
     packed = sorted(file.relative_to(dist).as_posix() for file in dist.rglob('*') if file.is_file())
     check('data/manual/ko/index.html' in packed and '패키지에 담기는 글' in (dist / 'data/manual/ko/TMainForm.html').read_text(encoding='utf-8'),
           'package: data/manual', str(packed))
+    check('data/manual/images/TMainForm.png' in packed and not [name for name in packed if 'request.json' in name],
+          'package: the pictures, not what they were drawn with', str(packed))
     check(not [name for name in packed if name.startswith('manual/') or name.endswith('.md') or 'notes.txt' in name],
           'package: nothing of out/manual', str(packed))
     check(hashes(folder / 'docs') == sources, 'package: the texts and the lock stay as they are')
 
-# 11. no value of the program's data in anything made or printed
+# 11. the forms' pictures (lumidesign shot)
+folder = fresh('shots')
+sources = hashes(folder, 'manual.lock.json')
+code, result = manual(folder, shots=True)
+check(code == 0 and not of_code(result, 'LUMI0066'), 'shots: made', str(result))
+made = folder / 'out' / 'manual' / 'images'
+html = folder / 'out' / 'data' / 'manual'
+check(sorted(file.name for file in made.iterdir()) == ['TBaseForm.png', 'TMainForm.png'] and
+      hashes(made) == hashes(html / 'images'), 'shots: a picture of each form with a page', str(hashes(made)))
+check({name: value for name, value in hashes(folder, 'manual.lock.json').items() if not name.startswith('out')} == sources, 'shots: the sources stay')
+main = pixels(made / 'TMainForm.png')
+check(main[:2] == (700, 560), 'shots: the size the form file gives', str(main[:2]))
+check(len(colours(main, 0, 0, 700, 560)) > 20, 'shots: something is on it')
+# places of TMainForm: a button of the base form (its text from this one), the frame's edits, the grid's titles, the menu
+places = {'an inherited button': (400, 440, 80, 28), 'a frame': (24, 144, 300, 60), 'a grid': (16, 330, 660, 30), 'a menu': (0, 0, 200, 24)}
+empty = [name for name, place in places.items() if len(colours(main, *place)) < 3]
+check(not empty, 'shots: everything is on it', str(empty))
+corner = colours(main, 690, 550, 1, 1).pop()
+check(min(corner) > 200, 'shots: in the light scheme', str(corner))
+check('![주문 관리](../images/TMainForm.png)' in page(folder) and
+      '<img src="../images/TMainForm.png" alt="주문 관리"' in (html / 'ko' / 'TMainForm.html').read_text(encoding='utf-8'),
+      'shots: in the pages, with the form\'s name')
+listed = json.loads((html / '_files.json').read_text(encoding='utf-8'))['files']
+check('images/TBaseForm.png' in listed and 'images/TMainForm.png' in listed, 'shots: in _files.json', str(listed))
+request = folder / 'out' / 'shot' / 'request.json'
+check([file.name for file in request.parent.iterdir()] == ['request.json'], 'shots: only the request stays')
+text = request.read_text(encoding='utf-8')
+check('저장(&S)' in text and 'SECRET' not in text and 'OnClick' not in text and 'TRestConnection' not in text and '접수' in text,
+      'shots: the request has what is on the screen only', text)
+check(json.loads(text)['title'] == json.loads((folder / 'manual.lumiproj').read_text(encoding='utf-8')).get('title', 'ManualApp'),
+      "shots: drawn under the program's title")
+before = hashes(folder)
+times = {file: file.stat().st_mtime_ns for file in folder.rglob('*') if file.is_file()}
+manual(folder, shots=True)
+check(hashes(folder) == before, 'shots: the same bytes again')
+check({file: file.stat().st_mtime_ns for file in folder.rglob('*') if file.is_file()} == times, 'shots: nothing written again')
+
+# what a value or an event says changes no picture
+edit(folder / 'MainUnit.form', 'Text = "SECRET-text"', 'Text = "SECRET-another"')
+manual(folder, shots=True)
+check(hashes(made) == hashes(html / 'images') and hashes(folder / 'out') == {name[4:]: value for name, value in before.items() if name.startswith('out')},
+      "shots: a control's text is not in the picture")
+
+# one form of them, one language of them: the other pictures stay
+manual(folder, '--form=TBaseForm', shots=True)
+manual(folder, '--lang=en', '--no-shots')
+check(sorted(file.name for file in made.iterdir()) == sorted(file.name for file in (html / 'images').iterdir()) == ['TBaseForm.png', 'TMainForm.png'],
+      'shots: a part of the manual leaves the others')
+
+# the author's own picture is shown, not written, and none is drawn; it goes again: the form is drawn
+own = folder / 'docs' / 'manual' / 'images'
+own.mkdir()
+(own / 'TMainForm.png').write_bytes(b'\x89PNG own')
+code, result = manual(folder, shots=True)
+check(code == 0 and (own / 'TMainForm.png').read_bytes() == b'\x89PNG own' and [file.name for file in own.iterdir()] == ['TMainForm.png'] and
+      (made / 'TMainForm.png').read_bytes() == (html / 'images' / 'TMainForm.png').read_bytes() == b'\x89PNG own' and
+      '"TMainForm"' not in request.read_text(encoding='utf-8'), "shots: the author's own picture", str(result))
+shutil.rmtree(own)
+manual(folder, shots=True)
+check(hashes(made)['TMainForm.png'] == before[str(Path('out/manual/images/TMainForm.png'))], 'shots: without it the form is drawn')
+
+# a form that is gone, and no pictures any more
+for name in ('BaseUnit.form', 'MainUnit.form'):
+    edit(folder / name, 'TBaseForm', 'TFirstForm')
+edit(folder / 'BaseUnit.pas', 'TBaseForm = class', 'TFirstForm = class')
+manual(folder, shots=True)
+check(sorted(file.name for file in made.iterdir()) == sorted(file.name for file in (html / 'images').iterdir()) == ['TFirstForm.png', 'TMainForm.png'],
+      'shots: the picture of a form that is gone goes', str(list(made.iterdir())))
+manual(folder)
+check(not list(made.iterdir()) and not list(html.glob('images/*')) and '../images/' not in page(folder), 'shots: --no-shots takes them away')
+project = json.loads((folder / 'manual.lumiproj').read_text(encoding='utf-8'))
+project['manual'] = {'screenshots': False}
+(folder / 'manual.lumiproj').write_text(json.dumps(project, ensure_ascii=False), encoding='utf-8')
+manual(folder, shots=True)
+check(not list(made.iterdir()), 'shots: not with "screenshots": false')
+
+# what cannot be drawn is told, at its place, and the rest is drawn
+folder = fresh('shots-partly')
+edit(folder / 'MainUnit.form', '  MailCheck: TCheckBox {\n', '  Radar: TProjectRadar {\n    Bounds = (560, 120, 100, 100)\n    Range = 5\n  }\n  MailCheck: TCheckBox {\n    NoSuchProperty = 5\n')
+edit(folder / 'MainUnit.form', '  Width = 700\n', '  Width = 700\n  Density = dsCompact\n')
+lines = (folder / 'MainUnit.form').read_text(encoding='utf-8').splitlines()
+code, result = manual(folder, shots=True)
+told = {(d['line'], d['message']) for d in of_code(result, 'LUMI0066')}
+check(code == 0 and all(d['severity'] == 'warning' and d['file'].endswith('MainUnit.form') for d in of_code(result, 'LUMI0066')) and
+      {(lines.index('  Radar: TProjectRadar {') + 1, 'the picture of TMainForm is without Radar (no design package has TProjectRadar)'),
+       (lines.index('    NoSuchProperty = 5') + 1, 'the picture of TMainForm is without MailCheck.NoSuchProperty (LUMI1002)')} <= told,
+      'shots: a class and a property nobody knows', str(told))
+partly = pixels(folder / 'out' / 'manual' / 'images' / 'TMainForm.png')
+check(len(colours(partly, 560, 120, 100, 100)) == 1 and len(colours(partly, 540, 80, 120, 24)) > 2, 'shots: its place is empty, the rest is drawn')
+
+# the form is the platform's class its unit's uses give it: Vcl.Forms' has properties Vcl.Base.Forms' has not
+folder = fresh('shots-surface')
+extra = ('Density = cdCompact', 'EnterMovesFocus = true', 'StyleSheet = "TButton { background: #00ff00; }"', 'GroupName = "SECRET-group"')
+edit(folder / 'MainUnit.form', '  Width = 700\n', '  Width = 700\n' + ''.join('  ' + line + '\n' for line in extra))
+code, result = manual(folder, shots=True)
+styled = pixels(folder / 'out' / 'manual' / 'images' / 'TMainForm.png')
+check(code == 0 and not of_code(result, 'LUMI0066'), "shots: a form of Vcl.Forms", str(of_code(result, 'LUMI0066')))
+check(colours(styled, 406, 454, 1, 1) == {b'\x00\xff\x00'}, "shots: with the form's own style sheet", str(colours(styled, 406, 454, 1, 1)))
+for name in ('MainUnit.pas', 'BaseUnit.pas'):
+    edit(folder / name, 'Vcl.Forms', 'Vcl.Base.Forms')
+code, result = manual(folder, shots=True)
+told = sorted(d['message'].split(' is without ')[1] for d in of_code(result, 'LUMI0066'))
+check(code == 0 and {'MainForm.Density (LUMI1002)', 'MainForm.EnterMovesFocus (LUMI1002)', 'MainForm.StyleSheet (LUMI1002)'} <= set(told) and
+      (folder / 'out' / 'manual' / 'images' / 'TMainForm.png').exists(), 'shots: a form of Vcl.Base.Forms', str(told))
+
+# a form with nothing on it is told, and has no picture
+folder = fresh('shots-empty')
+edit(folder / 'BaseUnit.form', '  Height = 500\n', '  Height = 300\n')
+code, result = manual(folder, shots=True)
+told = of_code(result, 'LUMI0066')
+check(code == 0 and [Path(d['file']).name for d in told] == ['BaseUnit.form'] and 'no picture of TBaseForm: nothing is on it' in told[0]['message'] and
+      '../images/' not in page(folder, 'TBaseForm') and '../images/TMainForm.png' in page(folder), 'shots: a form with nothing on it', str(told))
+
+# no lumidesign, one that ends at once: a warning, the manual is made without pictures
+tool = WORK / 'tool' / 'bin'
+shutil.rmtree(tool, ignore_errors=True)
+tool.mkdir(parents=True)
+shutil.copy(LUMI, tool / 'lumi.exe')
+for name, reason in (('none', 'cannot start'), ('broken', 'ended with code')):
+    folder = fresh('shots-' + name)
+    if name == 'broken':
+        shutil.copy(Path(os.environ['SystemRoot']) / 'System32' / 'where.exe', tool / 'lumidesign.exe')
+    run = subprocess.run([str(tool / 'lumi.exe'), 'manual', str(folder), '--json'], capture_output=True, timeout=600, creationflags=FLAGS)
+    result = json.loads(run.stdout.decode('utf-8').strip().splitlines()[-1])
+    told = of_code(result, 'LUMI0066')
+    check(run.returncode == 0 and len(told) == 1 and reason in told[0]['message'] and page(folder) == expected['TMainForm.md'],
+          'shots: lumidesign ' + name, str(result))
+
+# 12. no value of the program's data in anything made or printed
 leaks = [str(file) for file in WORK.rglob('*') if file.is_file() and b'SECRET' in file.read_bytes() and
-         (file.parent.parent.name == 'manual' or file.suffix in ('.json', '.md', '.html'))]
+         (file.parent.parent.name == 'manual' or file.suffix in ('.json', '.md', '.html', '.png'))]
 check(not leaks and not any('SECRET' in text for text in printed), 'no secret in a page, the lock or the answers', str(leaks))
 
 print('MANUAL OK' if not failures else 'MANUAL FAILED: %d' % len(failures))

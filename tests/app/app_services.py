@@ -218,7 +218,13 @@ def run_all(check, exe: Path):
         first = subprocess.Popen([str(exe), 'instance', '--wait-ms=20000', '-o', str(first_out)], env=env,
                                  creationflags=FLAGS)
         deadline = time.time() + 20
-        while time.time() < deadline and not (first_out.exists() and 'ready' in first_out.read_text('utf-8-sig')):
+        while time.time() < deadline:
+            try:
+                if 'ready' in first_out.read_text('utf-8-sig'):
+                    break
+            except OSError:
+                # not there yet, or being replaced
+                pass
             time.sleep(0.1)
         second = subprocess.run([str(exe), 'instance', 'hello world', '--verbose', '-o', str(root / 'second.txt')],
                                 env=env, timeout=30, creationflags=FLAGS)
