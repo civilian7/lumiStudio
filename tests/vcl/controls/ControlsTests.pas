@@ -32,6 +32,7 @@ uses
   Vcl.Panel,
   Vcl.Divider,
   Vcl.Grid,
+  Vcl.GridStyleRules,
   Vcl.Labels,
   Vcl.Edit,
   Vcl.Memo,
@@ -98,6 +99,8 @@ type
     procedure Grid_HeaderGroups_Lines;
     { rows selected: a cell merged over rows is their label, neither painted nor framed with one of them }
     procedure Grid_RowSelection_LeavesOutRowMerges;
+    { a bold cell stays bold when it is selected or merged (2026-12-22) }
+    procedure Grid_SelectedCell_KeepsItsFontStyle;
     { neither the program nor SetWindowPos makes the window smaller or larger (2026-12-22: only data) }
     procedure Form_KeepsItsConstraints;
     { a white band on a dialog (2026-12-22) }
@@ -571,6 +574,62 @@ begin
       { the label: every pixel down the merged cell, its text is empty }
       for var Y := Grid.CellRect(1, 1).Top + 2 to Grid.CellRect(1, 3).Bottom - 3 do
         Chk.AreEqual(Integer(Plain), Integer(Pixel(50, Y)), Format('row %d: the merged cell at %d', [Chosen, Y]));
+    end;
+  finally
+    Shot.Free;
+    Host.Free;
+    if TFile.Exists(Picture) then
+      TFile.Delete(Picture);
+  end;
+end;
+
+procedure TControlsTests.Grid_SelectedCell_KeepsItsFontStyle;
+begin
+  var Picture := TPath.Combine(ExtractFilePath(ParamStr(0)), 'gridbold.bmp');
+  var Host := TForm.CreateNew(nil);
+  var Shot := TBitmap.Create;
+  try
+    Host.SetBounds(0, 0, 400, 260);
+    var Grid := TGrid.Create(Host);
+    Grid.Parent := Host;
+    Grid.Align := alClient;
+    Grid.Options := [];
+    Grid.SelectionMode := smRow;
+    for var I := 0 to 2 do
+      Grid.Columns.Add.Width := 100;
+    Grid.RowCount := 6;
+    { the same text plain, bold, and bold in a merged cell }
+    for var I := 0 to 2 do
+      Grid.Cells[I, 1] := 'Total amount';
+    Grid.MergeCells(2, 1, 1, 2);
+    var Bold := Default(TGridCellStyle);
+    Bold.Flags := [csfFontStyle];
+    Bold.FontStyle := [fsBold];
+    Grid.SetCellStyle(1, 1, Bold);
+    Grid.SetCellStyle(2, 1, Bold);
+    Host.Show;
+
+    for var Chosen in [4, 1] do
+    begin
+      Grid.Row := Chosen;
+      Application.ProcessMessages;
+      Host.SaveScreenshot(Picture);
+      Shot.LoadFromFile(Picture);
+      var Factor := Shot.Width / Host.ClientWidth;
+      { how much of a cell its text covers }
+      var Ink := function(ACol, ABottomRow: Integer): Integer
+        begin
+          Result := 0;
+          var Plain := Shot.Canvas.Pixels[Round((ACol * 100 + 95) * Factor), Round((Grid.CellRect(0, 1).Top + 6) * Factor)];
+          for var Y := Round((Grid.CellRect(0, 1).Top + 3) * Factor) to Round((Grid.CellRect(0, ABottomRow).Bottom - 3) * Factor) do
+            for var X := Round((ACol * 100 + 3) * Factor) to Round((ACol * 100 + 96) * Factor) do
+              if Shot.Canvas.Pixels[X, Y] <> Plain then
+                Inc(Result);
+        end;
+      var PlainInk := Ink(0, 1);
+      Chk.IsTrue(PlainInk > 0, Format('row %d chosen: there is a text', [Chosen]));
+      Chk.IsTrue(Ink(1, 1) > PlainInk * 1.1, Format('row %d chosen: bold', [Chosen]));
+      Chk.IsTrue(Ink(2, 2) > PlainInk * 1.1, Format('row %d chosen: bold in a merged cell', [Chosen]));
     end;
   finally
     Shot.Free;

@@ -7565,6 +7565,8 @@ var
   LBgColor: TColor;
   LSelected: Boolean;
   LCT, LDB: Integer;
+  LCondBg, LCondFg: TColor;
+  LCondStyle: TFontStyles;
 begin
   { 고정 행 띠 안의 병합도 그린다 — 클립을 스크롤 영역(ContentTop)에 묶으면 거기가 빈칸이 된다. }
   LCT := FixedRowsTop;
@@ -7595,8 +7597,13 @@ begin
     LSelected := LSelected and ((not FHideSelection) or Focused) and
       not IsRangeActiveCell(LM.Col, LM.Row);
 
+    LDataRow := MapRow(LM.Row);
+    var LCondMatch := EvalCellStyle(LM.Col, LDataRow, LCondBg, LCondFg, LCondStyle);
+
     if LSelected then
       LBgColor := FColors.Selection
+    else if LCondMatch and (LCondBg <> clDefault) then
+      LBgColor := LCondBg
     else if (goAlternateRows in FOptions) and (FAlternateRowInterval > 0) and
       ((LM.Row div FAlternateRowInterval) mod 2 = 1) then
       LBgColor := FColors.AltRow
@@ -7609,12 +7616,15 @@ begin
     var LFontColor: TColor;
     if LSelected then
       LFontColor := FColors.SelectionFont
+    else if LCondMatch and (LCondFg <> clDefault) then
+      LFontColor := LCondFg
     else
       LFontColor := FColors.FontColor;
 
     { 텍스트 그리기 }
-    LDataRow := MapRow(LM.Row);
     LText := GetCell(LM.Col, LDataRow);
+    if LCondMatch and (LCondStyle <> []) then
+      D2D.SetFont(Font.Name, Font.Size, fsBold in LCondStyle, fsItalic in LCondStyle);
 
     if (LText <> '') then
     begin
@@ -7634,6 +7644,8 @@ begin
         D2D.DrawTextRect(LRect, LText, FColumns[LM.Col].Alignment, LFontColor);
       end;
     end;
+    if LCondMatch and (LCondStyle <> []) then
+      D2D.SetFont(Font.Name, Font.Size);
 
     { 테두리 그리드라인 — 가로만 켜는 선택지를 본다. }
     if goGridLines in FOptions then
@@ -20662,8 +20674,8 @@ begin
 
   var LCellSelected := IsCellSelected(ACol, ACtx.Row);
 
-  var LCondMatch := False;
-  LCondStyle := [];
+  { 셀 스타일의 글꼴 모양은 선택·수정된 셀에서도 남는다. 배경과 글자색은 일반 셀에만. }
+  var LCondMatch := EvalCellStyle(ACol, ACtx.DataRow, LCondBg, LCondFg, LCondStyle);
 
   if IsRangeActiveCell(ACol, ACtx.Row) then
   begin
@@ -20686,7 +20698,6 @@ begin
   else
   begin
     { 조건부 서식 — 일반(else) 케이스에만 적용. 선택/수정 우선. }
-    LCondMatch := EvalCellStyle(ACol, ACtx.DataRow, LCondBg, LCondFg, LCondStyle);
     if LCondMatch then
     begin
       if LCondBg <> clDefault then
@@ -20696,9 +20707,6 @@ begin
         Canvas.Font.Color := LCondFg
       else
         Canvas.Font.Color := ACtx.FontColor;
-
-      if LCondStyle <> [] then
-        D2D.SetFont(Font.Name, Font.Size, fsBold in LCondStyle, fsItalic in LCondStyle);
     end
     else
       Canvas.Font.Color := ACtx.FontColor;
@@ -20716,6 +20724,9 @@ begin
       end;
     end;
   end;
+
+  if LCondMatch and (LCondStyle <> []) then
+    D2D.SetFont(Font.Name, Font.Size, fsBold in LCondStyle, fsItalic in LCondStyle);
 
   if (ACol = ACtx.FirstVisCol) and (ACtx.GroupIndent > 0) and (AWidth > ACtx.GroupIndent + 8) then
     PaintCell(ACol, ACtx.Row, AX + ACtx.GroupIndent, LY, AWidth - ACtx.GroupIndent, LH)
