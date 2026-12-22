@@ -115,6 +115,15 @@ begin
     (GetTickCount64 - RunStartedAt) div 1000]) + sLineBreak, TEncoding.UTF8);
 end;
 
+{ Shapes.pas, the unit the editor's checks work on }
+function ShapesText: string;
+begin
+  Result := 'unit Shapes;' + #10#10 + 'interface' + #10#10 + 'uses' + #10 + '  SysUtils, Classes;' + #10#10 +
+    'type' + #10 + '  TShape = class' + #10 + '    procedure Draw;' + #10 + '  end;' + #10#10 + 'function Area: Integer;' + #10#10 +
+    'implementation' + #10#10 + 'procedure TShape.Draw;' + #10 + 'begin' + #10 + 'end;' + #10#10 + 'function Area: Integer;' + #10 +
+    'begin' + #10 + '  Result := 1;' + #10 + 'end;' + #10#10 + 'end.' + #10;
+end;
+
 procedure Pump;
 begin
   for var Round := 1 to 3 do
@@ -930,9 +939,12 @@ begin
     AEditor.SelectionEndPosition := GetPosition(Length('  Part.Left := 4;') + 1, 31);
     Shell.Refactoring.SyncEdit(AEditor, True);
     var SyncNames := AEditor.SelectedText;
+    { as Windows sends it: the key, then its character (a key the editor took before makes it drop a lone one) }
     for var Letter in 'Item' do
+    begin
+      AEditor.Perform(WM_KEYDOWN, Ord(UpCase(Letter)), 0);
       AEditor.Perform(WM_CHAR, Ord(Letter), 0);
-    { as Windows sends it: the key, then its character }
+    end;
     AEditor.Perform(WM_KEYDOWN, vkTab, 0);
     AEditor.Perform(WM_CHAR, 9, 0);
     SyncNames := SyncNames + ' ' + AEditor.SelectedText;
@@ -1199,11 +1211,370 @@ begin
   end;
 end;
 
+{ the editor's commands on Shapes.pas: selection, templates, macros, fixes, toggles, comparing, strings, messages }
+procedure TestEditorCommands(AEditor: TCodeEditor);
+begin
+  { Edit menu on the editor: select all, copy, undo through the commands }
+  AEditor.SetFocus;
+  ExecuteCommand('edit.selectAll');
+  var AllSelected := AEditor.SelectionAvailable and (Length(AEditor.SelectedText) >= Length(Trim(AEditor.Text)));
+  ExecuteCommand('edit.delete');
+  var Emptied := Trim(AEditor.Text) = '';
+  ExecuteCommand('edit.undo');
+  Check('edit commands', AllSelected and Emptied and (Pos('TShape', AEditor.Text) > 0), Format('selected=%s emptied=%s', [BoolToStr(AllSelected, True), BoolToStr(Emptied, True)]));
+  { surround: Shapes' first two lines in try..finally (one undo step back), a line duplicated }
+  var SurroundBefore := AEditor.Text;
+  AEditor.SelectionStartPosition := GetPosition(1, 0);
+  AEditor.SelectionEndPosition := GetPosition(1, 2);
+  var Surrounded := Shell.SurroundWith(AEditor, 'finally');
+  var SurroundText := AEditor.Lines[0] + '|' + AEditor.Lines[1] + '|' + AEditor.Lines[3] + '|' + AEditor.Lines[5];
+  AEditor.ExecuteCommand(TKeyCommands.Undo, #0, nil);
+  var SurroundUndone := AEditor.Text = SurroundBefore;
+  AEditor.TextPosition := GetPosition(1, 0);
+  var Duplicated := Shell.DuplicateLine(AEditor) and (AEditor.Lines[1] = AEditor.Lines[0]);
+  AEditor.ExecuteCommand(TKeyCommands.Undo, #0, nil);
+  Check('surround and duplicate', Surrounded and SurroundText.StartsWith('try|  ') and (Pos('|finally|end;', SurroundText) > 0) and
+    SurroundUndone and Duplicated and (AEditor.Text = SurroundBefore), SurroundText);
+  { an IFDEF directive around the caret's line (not indented in), a $SELECTION$ template by its name; each one undo step }
+  AEditor.SelectionStartPosition := GetPosition(1, 0);
+  AEditor.SelectionEndPosition := GetPosition(1, 0);
+  AEditor.TextPosition := GetPosition(1, 0);
+  var FirstLine := AEditor.Lines[0];
+  var IfdefDone := Shell.SurroundWith(AEditor, 'ifdef');
+  var IfdefText := AEditor.Lines[0] + '|' + AEditor.Lines[1] + '|' + AEditor.Lines[2];
+  AEditor.ExecuteCommand(TKeyCommands.Undo, #0, nil);
+  var IfdefUndone := AEditor.Text = SurroundBefore;
+  AEditor.TextPosition := GetPosition(1, 0);
+  var TemplateDone := Shell.SurroundWithTemplate(AEditor, 'ifdefs');
+  var SurroundTemplateText := AEditor.Lines[0] + '|' + AEditor.Lines[1] + '|' + AEditor.Lines[2];
+  { a template is a snippet (its places to fill): the text put back as it was }
+  AEditor.Text := SurroundBefore;
+  Check('surround with {$IFDEF} and with a template', IfdefDone and (IfdefText = '{$IFDEF }|' + FirstLine + '|{$ENDIF}') and
+    TemplateDone and (SurroundTemplateText = '{$IFDEF }|' + FirstLine + '|{$ENDIF}') and IfdefUndone,
+    IfdefText + ' // ' + SurroundTemplateText);
+  { flow control: Exit and raise red and bold, another name not }
+  var FlowColor: System.UITypes.TColor := 0;
+  var FlowStyles: TFontStyles := [];
+  var FlowUnderline: TTextEditorUnderline := ulNone;
+  var FlowUnderlineColor: System.UITypes.TColor := 0;
+  var FlowBack: System.UITypes.TColor := $FFFFFF;
+  Shell.EditorTokenColor(AEditor, 'Exit', 0, 1, FlowColor, FlowBack, FlowStyles, FlowUnderline, FlowUnderlineColor);
+  var ExitBold := TFontStyle.fsBold in FlowStyles;
+  FlowStyles := [];
+  Shell.EditorTokenColor(AEditor, 'Exited', 0, 1, FlowColor, FlowBack, FlowStyles, FlowUnderline, FlowUnderlineColor);
+  Check('editor: flow control words marked', ExitBold and not (TFontStyle.fsBold in FlowStyles), '');
+  { a keystroke macro: "ab" recorded, played once more at the line's start - "abab" }
+  var MacroBefore := AEditor.Text;
+  AEditor.TextPosition := GetPosition(1, 0);
+  AEditor.MacroRecordToggle;
+  { (keys go through the command processor - its handlers record them) }
+  AEditor.CommandProcessor(TKeyCommands.Char, 'a', nil);
+  AEditor.CommandProcessor(TKeyCommands.Char, 'b', nil);
+  AEditor.MacroRecordToggle;
+  AEditor.MacroPlay;
+  var MacroLine := AEditor.Lines[0];
+  AEditor.Text := MacroBefore;
+  Check('keystroke macro', MacroLine.StartsWith('abab'), MacroLine);
+  { quick fixes: TStringList in a unit without Classes - its unit offered, and the declarations }
+  var FixBefore := AEditor.Text;
+  AEditor.Text := 'unit Shapes;' + sLineBreak + 'interface' + sLineBreak + 'implementation' + sLineBreak + 'procedure Go;' +
+    sLineBreak + 'begin' + sLineBreak + '  List := TStringList.Create;' + sLineBreak + 'end;' + sLineBreak + 'end.';
+  AEditor.TextPosition := GetPosition(12, 5);
+  var Fixes := string.Join(',', Shell.Diagnostics.QuickFixes(AEditor));
+  Shell.Diagnostics.ApplyQuickFix(AEditor, 'uses:Classes');
+  var FixedText := AEditor.Text;
+  AEditor.Text := FixBefore;
+  Check('quick fixes', (Pos('uses:Classes', Fixes) > 0) and (Pos('var', Fixes) > 0) and (Pos('Classes', FixedText) > 0) and
+    (Pos('uses', FixedText) > 0), Fixes + ' / ' + FixedText.Replace(sLineBreak, ' | '));
+  { Ctrl+/: the line commented, again: as it was (the editor's own command) }
+  AEditor.TextPosition := GetPosition(1, 0);
+  var LineBeforeComment := AEditor.Lines[0];
+  AEditor.ExecuteCommand(TKeyCommands.LineComment, #0, nil);
+  var Commented := AEditor.Lines[0];
+  { (the caret goes on to the next line, as editors do) }
+  AEditor.TextPosition := GetPosition(1, 0);
+  AEditor.ExecuteCommand(TKeyCommands.LineComment, #0, nil);
+  Check('toggle comment', Commented.TrimLeft.StartsWith('//') and (AEditor.Lines[0] = LineBeforeComment),
+    Commented + ' / ' + AEditor.Lines[0]);
+  { Delphi's Ctrl+K N / Ctrl+K O: bound, and the selection upper then lower case (undone after) }
+  var UpperAt := AEditor.KeyCommands.FindKeyCodes(Ord('K'), [ssCtrl], Ord('N'), []);
+  var LowerAt := AEditor.KeyCommands.FindKeyCodes(Ord('K'), [ssCtrl], Ord('O'), []);
+  var CaseBound := (UpperAt >= 0) and (AEditor.KeyCommands[UpperAt].Command = TKeyCommands.UpperCase) and
+    (LowerAt >= 0) and (AEditor.KeyCommands[LowerAt].Command = TKeyCommands.LowerCase);
+  var CaseLine := AEditor.Lines[0];
+  AEditor.SelectionStartPosition := GetPosition(1, 0);
+  AEditor.SelectionEndPosition := GetPosition(Length(CaseLine) + 1, 0);
+  AEditor.ExecuteCommand(TKeyCommands.UpperCase, #0, nil);
+  var UpperLine := AEditor.Lines[0];
+  AEditor.ExecuteCommand(TKeyCommands.Undo, #0, nil);
+  Check('editor: Ctrl+K N / Ctrl+K O', CaseBound and (UpperLine = AnsiUpperCase(CaseLine)) and (AEditor.Lines[0] = CaseLine),
+    UpperLine + ' / ' + AEditor.Lines[0]);
+  { Toggle Case: the selection's letters swapped (undone after) }
+  var ToggleLine := AEditor.Lines[0];
+  AEditor.SelectionStartPosition := GetPosition(1, 0);
+  AEditor.SelectionEndPosition := GetPosition(5, 0);
+  var ToggledOk := Shell.ActiveEditor = AEditor;
+  if ToggledOk then
+  begin
+    Shell.ToggleCaseCommand;
+    ToggledOk := AEditor.Lines[0] = AnsiUpperCase(Copy(ToggleLine, 1, 4)) + Copy(ToggleLine, 5, MaxInt);
+    AEditor.ExecuteCommand(TKeyCommands.Undo, #0, nil);
+  end;
+  Check('editor: toggle case', ToggledOk and (AEditor.Lines[0] = ToggleLine), AEditor.Lines[0]);
+
+  { the key commands by name (the API's): a range upper-cased, a line commented and back }
+  var ShapesPath := Shell.ModuleApi.PathOf(AEditor);
+  var PathJson := '"path":' + JsonValueText(ShapesPath);
+  var NamedLine := AEditor.Lines[0];
+  ExecuteCommand('editor.case.upper', '{' + PathJson + ',"startLine":1,"startColumn":1,"endLine":1,"endColumn":5}');
+  var NamedUpper := AEditor.Lines[0];
+  AEditor.ExecuteCommand(TKeyCommands.Undo, #0, nil);
+  ExecuteCommand('editor.comment.line', '{' + PathJson + ',"line":1}');
+  var NamedComment := AEditor.Lines[0];
+  ExecuteCommand('editor.comment.line', '{' + PathJson + ',"line":1}');
+  Check('editor: key commands by name', (NamedUpper = AnsiUpperCase(Copy(NamedLine, 1, 4)) + Copy(NamedLine, 5, MaxInt)) and
+    NamedComment.TrimLeft.StartsWith('//') and (AEditor.Lines[0] = NamedLine),
+    NamedUpper + ' / ' + NamedComment + ' / ' + AEditor.Lines[0]);
+
+  { Align Lines: := in one column, then : after the names (one undo step each) }
+  var AlignBefore := AEditor.Text;
+  AEditor.Text := 'begin' + sLineBreak + '  A := 1;' + sLineBreak + '  Count := 2;' + sLineBreak + '  Xy := 3;' +
+    sLineBreak + 'end;' + sLineBreak + 'var' + sLineBreak + '  A: Integer;' + sLineBreak + '  Total: string;';
+  var AlignResult := ExecuteCommand('editor.alignLines', '{' + PathJson + ',"line":3}');
+  var AssignLines := AEditor.Lines[1] + '|' + AEditor.Lines[2] + '|' + AEditor.Lines[3];
+  ExecuteCommand('editor.alignLines', '{' + PathJson + ',"line":8}');
+  var ColonLines := AEditor.Lines[6] + '|' + AEditor.Lines[7];
+  Check('editor: align lines', (AssignLines = '  A     := 1;|  Count := 2;|  Xy    := 3;') and
+    (ColonLines = '  A:     Integer;|  Total: string;') and AlignResult.Contains('"aligned":2'),
+    AlignResult + ' / ' + AssignLines + ' / ' + ColonLines);
+
+  { Swap Assignment: two lines turned round, the comment kept, a line without := left; Copy as HTML: the text in it }
+  AEditor.Text := 'begin' + sLineBreak + '  A := B; // keep' + sLineBreak + '  X.Y := Z(1);' + sLineBreak + '  Go;' +
+    sLineBreak + 'end;';
+  AEditor.SelectionStartPosition := GetPosition(1, 1);
+  AEditor.SelectionEndPosition := GetPosition(1, 4);
+  var SwapResult := ExecuteCommand('editor.swapAssignment', '{' + PathJson + '}');
+  var SwappedLines := AEditor.Lines[1] + '|' + AEditor.Lines[2] + '|' + AEditor.Lines[3];
+  AEditor.SelectionStartPosition := GetPosition(1, 0);
+  AEditor.SelectionEndPosition := GetPosition(1, 0);
+  var HtmlResult := ExecuteCommand('editor.copyAsHtml', '{' + PathJson + ',"clipboard":false}');
+  Check('editor: swap assignment, copy as HTML', SwapResult.Contains('"swapped":2') and
+    (SwappedLines = '  B := A; // keep|  Z(1) := X.Y;|  Go;') and HtmlResult.Contains('keep') and HtmlResult.Contains('<span'),
+    SwapResult + ' / ' + SwappedLines + ' / ' + Copy(HtmlResult, 1, 120));
+
+  { $WARN: a numbered warning's fix puts its line between PUSH/WARN and POP; an error has none }
+  var WarnDiagnostic: TDiagnostic;
+  WarnDiagnostic.FileName := ShapesPath;
+  WarnDiagnostic.Line := 3;
+  WarnDiagnostic.Column := 3;
+  WarnDiagnostic.Severity := 'warning';
+  WarnDiagnostic.Message := '(4035) Mixing signed expressions and longwords gives a 64bit result';
+  WarnDiagnostic.Code := 'FPC';
+  var WarnFixes := Shell.Diagnostics.WarningOffFixes(AEditor, WarnDiagnostic, 2);
+  WarnDiagnostic.Severity := 'error';
+  var ErrorFixes := Shell.Diagnostics.WarningOffFixes(AEditor, WarnDiagnostic, 2);
+  Check('quick fix: a warning off on its line', (Length(WarnFixes) = 1) and (ErrorFixes = nil) and
+    (WarnFixes[0].NewText = '  {$PUSH}{$WARN 4035 OFF}' + sLineBreak + '  Z(1) := X.Y;' + sLineBreak + '  {$POP}' + sLineBreak) and
+    (WarnFixes[0].Range.StartLine = 3) and (WarnFixes[0].Range.EndLine = 4),
+    if WarnFixes = nil then 'none' else WarnFixes[0].NewText);
+
+  { Next / Previous Change: the changed block found, none past it }
+  AEditor.Text := 'a' + sLineBreak + 'b' + sLineBreak + 'c' + sLineBreak + 'd' + sLineBreak + 'e' + sLineBreak + 'f';
+  ExecuteCommand('editor.replaceRange', '{' + PathJson + ',"startLine":5,"startColumn":1,"endLine":5,"endColumn":2,"text":"E"}');
+  var SeqBeforeNext := LastEventSeq;
+  var NextFound := ExecuteCommand('editor.nextChange', '{' + PathJson + ',"line":1}');
+  { a module's command (not the router's) tells action.executed too: from the menu it ran unseen }
+  var NextEvents := EventsSince(SeqBeforeNext, 'action.executed');
+  { the screen's context (gen-ide-menus.py's when): a code editor in front, nothing debugging - Pause and the
+    designer's commands greyed (the Run menu as it opens too), Find not; a key's call (no arguments) refused, the
+    open API's with its own target not }
+  var RunMenu: TMenuItem := nil;
+  for var Index := 0 to Shell.Menu.Items.Count - 1 do
+    if Assigned(Shell.Menu.Items[Index].FindByName('run.pause')) then
+      RunMenu := Shell.Menu.Items[Index];
+  if Assigned(RunMenu) then
+    Shell.MainMenuPopup(RunMenu);
+  var PauseRefused := False;
+  try
+    ExecuteCommand('run.pause');
+  except
+    on ECommandError do
+      PauseRefused := True;
+  end;
+  var TargetRan := ExecuteCommand('editor.goToUses', '{' + PathJson + '}') <> '';
+  { the bar's top menus open even when their items are all greyed (Windows' menus) }
+  var TopsEnabled := True;
+  for var Index := 0 to Shell.Menu.Items.Count - 1 do
+    TopsEnabled := TopsEnabled and Shell.Menu.Items[Index].Enabled;
+  Check('command context', Assigned(RunMenu) and not RunMenu.FindByName('run.pause').Enabled and
+    not FindCommand('run.pause').IsAvailable and not FindCommand('edit.tabOrder').IsAvailable and
+    FindCommand('search.find').IsAvailable and PauseRefused and TargetRan and not RunShortcut('Ctrl+F2') and TopsEnabled,
+    'menu ' + BoolToStr(Assigned(RunMenu), True) + ' refused ' + BoolToStr(PauseRefused, True));
+
+  { an open API query (not a menu or tool command): no action.executed }
+  var SeqBeforeQuery := LastEventSeq;
+  ExecuteCommand('menu.items', '{"menu":"file"}');
+  var QueryEvents := EventsSince(SeqBeforeQuery, 'action.executed');
+  Check('module command: action.executed', NextEvents.Contains('"command":"editor.nextChange"') and
+    not QueryEvents.Contains('menu.items'), NextEvents + ' / ' + QueryEvents);
+  var NextNone := ExecuteCommand('editor.nextChange', '{' + PathJson + '}');
+  var PreviousFound := ExecuteCommand('editor.previousChange', '{' + PathJson + ',"line":6}');
+  AEditor.Text := AlignBefore;
+  Check('editor: next and previous change', NextFound.Contains('"line":5') and NextFound.Contains('"found":true') and
+    NextNone.Contains('"found":false') and PreviousFound.Contains('"line":5'),
+    NextFound + ' / ' + NextNone + ' / ' + PreviousFound);
+
+  { CnPack's jumps: the uses clause of the caret's section, the var section of the caret's routine; the ///
+    documentation lines fold }
+  var JumpBefore := AEditor.Text;
+  AEditor.Text := 'unit Jumps;' + sLineBreak + 'interface' + sLineBreak + 'uses' + sLineBreak + '  A, B;' + sLineBreak +
+    '/// <summary>' + sLineBreak + '/// Doc.' + sLineBreak + '/// </summary>' + sLineBreak + 'procedure P;' + sLineBreak +
+    'implementation' + sLineBreak + 'uses C;' + sLineBreak + 'procedure P;' + sLineBreak + 'var' + sLineBreak +
+    '  X: Integer;' + sLineBreak + '  Y: string;' + sLineBreak + 'begin' + sLineBreak + '  X := 1;' + sLineBreak +
+    'end;' + sLineBreak + 'end.';
+  var UsesBelow := ExecuteCommand('editor.goToUses', '{' + PathJson + ',"line":16}');
+  var UsesAbove := ExecuteCommand('editor.goToUses', '{' + PathJson + ',"line":2}');
+  var VarFound := ExecuteCommand('editor.goToVar', '{' + PathJson + ',"line":16}');
+  var VarNone := ExecuteCommand('editor.goToVar', '{' + PathJson + ',"line":2}');
+  AEditor.RescanCodeFoldingRanges;
+  var DocFolded := False;
+  for var RangeIndex := 0 to AEditor.AllCodeFoldingRanges.AllCount - 1 do
+    if Assigned(AEditor.AllCodeFoldingRanges[RangeIndex]) and (AEditor.AllCodeFoldingRanges[RangeIndex].FromLine = 5) and
+      (AEditor.AllCodeFoldingRanges[RangeIndex].ToLine = 7) then
+      DocFolded := True;
+  Check('editor: go to uses and var, /// folds', UsesBelow.Contains('"line":10,"column":7') and
+    UsesAbove.Contains('"line":4,"column":7') and VarFound.Contains('"line":14,"column":13') and
+    VarNone.Contains('"found":false') and DocFolded,
+    UsesBelow + ' / ' + UsesAbove + ' / ' + VarFound + ' / ' + VarNone + $' / folded {DocFolded}');
+
+  { a class's sections fold, each to the line before the next or the end; a lone section word (no member) none }
+  AEditor.Text := 'unit Sections;' + sLineBreak + 'interface' + sLineBreak + 'type' + sLineBreak +
+    '  TCalcTests = class(TTestCase)' + sLineBreak + '  strict private' + sLineBreak + '    FValue: Integer;' + sLineBreak +
+    '  public // the API' + sLineBreak + '  published' + sLineBreak + '    procedure TestAdd;' + sLineBreak +
+    '    procedure TestWrong;' + sLineBreak + '  end;' + sLineBreak + 'implementation' + sLineBreak + 'end.';
+  AEditor.RescanCodeFoldingRanges;
+  var SectionFolds := '';
+  for var RangeIndex := 0 to AEditor.AllCodeFoldingRanges.AllCount - 1 do
+  begin
+    var Range := AEditor.AllCodeFoldingRanges[RangeIndex];
+    if Assigned(Range) and (Range.FromLine >= 5) and (Range.FromLine <= 8) then
+      SectionFolds := SectionFolds + Format('%d-%d ', [Range.FromLine, Range.ToLine]);
+  end;
+  Check('editor: a class''s sections fold', Trim(SectionFolds) = '5-6 8-10', SectionFolds);
+
+  { Copy Raw Strings / Paste Strings As: a literal expression's text and back (not through the clipboard) }
+  AEditor.Text := '  S := ''it''''s'' + sLineBreak + #9''x'';';
+  var RawResult := ExecuteCommand('editor.copyStringsText', '{' + PathJson +
+    ',"startLine":1,"startColumn":8,"endLine":1,"endColumn":37,"clipboard":false}');
+  var RawDoc := TJsonObject.Parse(RawResult) as TJsonObject;
+  var RawText := RawDoc.S['text'];
+  RawDoc.Free;
+  AEditor.Text := '  S := ;';
+  ExecuteCommand('editor.pasteAsStrings', '{' + PathJson + ',"line":1,"column":8,"text":' + JsonValueText('a''b' + sLineBreak + 'c') + '}');
+  var PastedLines := AEditor.Lines[0] + '|' + AEditor.Lines[1];
+  AEditor.Text := '  S := ;';
+  ExecuteCommand('editor.pasteAsStrings', '{' + PathJson + ',"line":1,"column":8,"style":"multiline","text":"a\nb"}');
+  var MultiText := AEditor.Text;
+  { Ctrl+Shift+G: a new GUID at the caret, in brackets and quotes as an interface has it }
+  AEditor.Text := '  IFoo = interface';
+  var GuidResult := ExecuteCommand('editor.insertGuid', '{' + PathJson + ',"line":1,"column":19}');
+  var GuidLine := AEditor.Lines[0];
+  var GuidKey := CommandForShortcut('Shift+Ctrl+G');
+
+  { file compare (no window): the editor against its file on disk, then two files as a unified diff }
+  AEditor.Text := JumpBefore + sLineBreak + '// compared';
+  var SavedCompare := ExecuteCommand('file.compare', '{"left":' + JsonValueText(ShapesPath) + ',"show":false}');
+  var CompareHighlighted := False;
+  var CompareCloser := autofree TDialogCloser.Create(nil);
+  CompareCloser.Title := SRes(@SFileCompare);
+  CompareCloser.Picture := ExtractFilePath(ExpandFileName(ParamStr(1))) + 'compare-syntax.bmp';
+  CompareCloser.Inspect := procedure(AForm: Vcl.Base.Forms.TForm)
+    begin
+      for var Index := 0 to AForm.ComponentCount - 1 do
+        if AForm.Components[Index] is TDiffViewer then
+        begin
+          var Viewer := TDiffViewer(AForm.Components[Index]);
+          CompareHighlighted := Viewer.LeftEditor.Highlighter.Loaded and Viewer.RightEditor.Highlighter.Loaded and
+            (Length(Viewer.LeftEditor.Highlighter.FoldSections) > 0) and
+            (Length(Viewer.RightEditor.Highlighter.FoldSections) > 0);
+        end;
+    end;
+  var CompareTimer := autofree Vcl.Timers.TTimer.Create(nil);
+  CompareTimer.Interval := 100;
+  CompareTimer.OnTimer := CompareCloser.Tick;
+  CompareTimer.Enabled := True;
+  ExecuteCommand('file.compare', '{"left":' + JsonValueText(ShapesPath) + '}');
+  CompareTimer.Enabled := False;
+  Check('file compare: Pascal syntax on both sides', CompareHighlighted, CompareCloser.Caption);
+  var CompareOld := TPath.Combine(ExtractFilePath(ShapesPath), 'compare-old.txt');
+  var CompareNew := TPath.Combine(ExtractFilePath(ShapesPath), 'compare-new.txt');
+  TFile.WriteAllText(CompareOld, 'a' + sLineBreak + 'b' + sLineBreak + 'c' + sLineBreak);
+  TFile.WriteAllText(CompareNew, 'a' + sLineBreak + 'B' + sLineBreak + 'c' + sLineBreak);
+  var FilesCompare := ExecuteCommand('file.compare', '{"left":' + JsonValueText(CompareOld) + ',"right":' +
+    JsonValueText(CompareNew) + ',"show":false}');
+  var FilesDoc := TJsonObject.Parse(FilesCompare) as TJsonObject;
+  var FilesDiff := FilesDoc.S['diff'];
+  FilesDoc.Free;
+  TFile.Delete(CompareOld);
+  TFile.Delete(CompareNew);
+  Check('file compare: with the saved file, two files', SavedCompare.Contains('+// compared') and
+    (FilesDiff = '--- ' + CompareOld + #10 + '+++ ' + CompareNew + #10 + '@@ -1,3 +1,3 @@' + #10 + ' a' + #10 + '-b' + #10 +
+    '+B' + #10 + ' c' + #10), SavedCompare.Substring(0, 300) + ' / ' + FilesDiff);
+  { CnPack's Extract Strings: a declared text keeps its name, one name for a text met twice; no letter, '' and a
+    local constant stay }
+  AEditor.Text := 'unit Texts;' + sLineBreak + 'interface' + sLineBreak + 'implementation' + sLineBreak +
+    'resourcestring' + sLineBreak + '  SHello = ''Hello'';' + sLineBreak + 'procedure P;' + sLineBreak +
+    'const C = ''Const text'';' + sLineBreak + 'begin' + sLineBreak + '  Say(''Hello'');' + sLineBreak +
+    '  Say(''Save the file'' + '', '' + ''Save the file'');' + sLineBreak + '  Say('''');' + sLineBreak + 'end;' + sLineBreak +
+    'end.';
+  var StringsPreview := ExecuteCommand('refactor.extractAllStrings', '{' + PathJson + ',"preview":true}');
+  var StringsDone := ExecuteCommand('refactor.extractAllStrings', '{' + PathJson + '}');
+  var StringsText := AEditor.Text.Replace(#13#10, #10);
+  Check('refactor: extract all strings', StringsPreview.Contains('"name":"StrSaveTheFile"') and
+    StringsPreview.Contains('"declared":true') and StringsDone.Contains('"changed":3') and
+    (StringsText = 'unit Texts;' + #10 + 'interface' + #10 + 'implementation' + #10 + 'resourcestring' + #10 +
+    '  SHello = ''Hello'';' + #10 + '  StrSaveTheFile = ''Save the file'';' + #10 + 'procedure P;' + #10 +
+    'const C = ''Const text'';' + #10 + 'begin' + #10 + '  Say(SHello);' + #10 +
+    '  Say(StrSaveTheFile + '', '' + StrSaveTheFile);' + #10 + '  Say('''');' + #10 + 'end;' + #10 + 'end.'),
+    StringsDone + ' / ' + StringsText.Replace(#10, ' | '));
+  AEditor.Text := JumpBefore;
+  Check('editor: insert GUID (Ctrl+Shift+G)', GuidLine.StartsWith('  IFoo = interface[''{') and GuidLine.EndsWith('}'']') and
+    (Length(GuidLine) = Length('  IFoo = interface') + 42) and Assigned(GuidKey) and (GuidKey.Name = 'editor.insertGuid'),
+    GuidLine + ' / ' + GuidResult);
+  Check('editor: copy raw strings, paste strings as', (RawText = 'it''s' + sLineBreak + #9'x') and
+    (PastedLines = '  S := ''a''''b'' + sLineBreak +|       ''c'';') and
+    (MultiText.Replace(#13#10, #10) = '  S := ''''''' + #10 + '    a' + #10 + '    b' + #10 + '    '''''';'),
+    RawText + ' / ' + PastedLines + ' / ' + MultiText);
+
+  { Alt+F8 / Alt+F7: the error list's rows in turn, none past the last }
+  var DiagnosticsBefore := Shell.FDiagnostics;
+  Shell.FDiagnostics := [];
+  Shell.MessageArea.RefillErrors;
+  Shell.MessageArea.Errors.SelectedIndex := -1;
+  ExecuteCommand('messages.add', '{"text":"first","file":' + JsonValueText(ShapesPath) + ',"line":2,"severity":"Error"}');
+  ExecuteCommand('messages.add', '{"text":"second","file":' + JsonValueText(ShapesPath) + ',"line":3,"severity":"Error"}');
+  Shell.MessageArea.Errors.SelectedIndex := -1;
+  var FirstMessage := ExecuteCommand('messages.next');
+  var SecondMessage := ExecuteCommand('messages.next');
+  var PastLast := ExecuteCommand('messages.next');
+  var BackMessage := ExecuteCommand('messages.previous');
+  var MessageCaret := AEditor.TextPosition.Line + 1;
+  Shell.FDiagnostics := DiagnosticsBefore;
+  Shell.MessageArea.RefillErrors;
+  Check('messages: next and previous (Alt+F8 / Alt+F7)', FirstMessage.Contains('"message":"first"') and
+    SecondMessage.Contains('"message":"second"') and PastLast.Contains('"found":false') and
+    BackMessage.Contains('"message":"first"') and (MessageCaret = 2) and
+    Assigned(CommandForShortcut('Alt+F8')) and (CommandForShortcut('Alt+F8').Name = 'messages.next'),
+    FirstMessage + ' / ' + SecondMessage + ' / ' + PastLast + ' / ' + BackMessage + ' / caret ' + IntToStr(MessageCaret));
+end;
+
 { the editor's checks by name (LUMI_SELFTEST_ONLY=xmlDocKeys,commentTips): a change's own checks, alone }
 function RunEditorTest(const AName: string; AEditor: TCodeEditor): Boolean;
 begin
   Result := True;
-  if SameText(AName, 'ctrlClick') then
+  if SameText(AName, 'editorCommands') then
+    TestEditorCommands(AEditor)
+  else if SameText(AName, 'ctrlClick') then
     TestCtrlClickLinks(AEditor)
   else if SameText(AName, 'commentTips') then
     TestCommentTips(AEditor)
@@ -1235,6 +1606,28 @@ begin
     TestWindowMenu
   else
     Result := False;
+end;
+
+{ a part by its name, on Shapes.pas; the project's folder, the page in front and the unit's text are after it what
+  they were - the part after it works on them (one that left another project open made the next one fail) }
+function RunPart(const AName: string; AEditor: TCodeEditor): Boolean;
+begin
+  var Folder := Shell.FFolder;
+  var Page := Shell.Tabs.ActivePage;
+  var Text := AEditor.Text;
+  { its unit in front: a part works on the page the user would see }
+  for var I := 0 to Shell.Tabs.PageCount - 1 do
+    if Shell.Tabs.Pages[I].ContainsControl(AEditor) then
+      Shell.Tabs.ActivePage := Shell.Tabs.Pages[I];
+  Pump;
+  Result := RunEditorTest(AName, AEditor);
+  if not SameText(Shell.FFolder, Folder) then
+    Shell.OpenFolder(Folder);
+  if Shell.Tabs.ActivePage <> Page then
+    Shell.Tabs.ActivePage := Page;
+  AEditor.Text := Text;
+  AEditor.TextPosition := GetPosition(1, 0);
+  Pump;
 end;
 
 procedure RunSelfTest(AShell: TIdeShell);
@@ -1276,10 +1669,10 @@ begin
     begin
       { the named checks alone, in Shapes.pas (a tip names the file) }
       var OnlyFile := TPath.Combine(Project, 'Shapes.pas');
-      TFile.WriteAllText(OnlyFile, 'unit Shapes;' + sLineBreak + 'interface' + sLineBreak + 'implementation' + sLineBreak + 'end.');
+      TFile.WriteAllText(OnlyFile, ShapesText, TEncoding.UTF8);
       var OnlyEditor := Shell.OpenFile(OnlyFile);
       for var Name in Only.Split([',']) do
-        if not RunEditorTest(Trim(Name), OnlyEditor) then
+        if not RunPart(Trim(Name), OnlyEditor) then
           Check('only ' + Trim(Name), False, 'no such check');
       OnlyEditor.Modified := False;
       Exit;
@@ -2955,10 +3348,7 @@ begin
     end;
     { the structure of a unit: uses, types with their methods, routines; a node goes to its line }
     var ShapesFile := ExtractFilePath(MainFile) + 'Shapes.pas';
-    TFile.WriteAllText(ShapesFile, 'unit Shapes;' + #10#10 + 'interface' + #10#10 + 'uses' + #10 + '  SysUtils, Classes;' + #10#10 +
-      'type' + #10 + '  TShape = class' + #10 + '    procedure Draw;' + #10 + '  end;' + #10#10 + 'function Area: Integer;' + #10#10 +
-      'implementation' + #10#10 + 'procedure TShape.Draw;' + #10 + 'begin' + #10 + 'end;' + #10#10 + 'function Area: Integer;' + #10 +
-      'begin' + #10 + '  Result := 1;' + #10 + 'end;' + #10#10 + 'end.' + #10, TEncoding.UTF8);
+    TFile.WriteAllText(ShapesFile, ShapesText, TEncoding.UTF8);
     var ShapesEditor := Shell.OpenFile(ShapesFile);
     Pump;
     Shell.RefreshCodeStructure;
@@ -3868,358 +4258,7 @@ begin
       Shell.Runner.WatchProgram;
     end;
     Check('run', (Shell.Runner.LastRunExitCode = 0) and not Assigned(Shell.Runner.Running), 'exit code ' + IntToStr(Shell.Runner.LastRunExitCode));
-    { Edit menu on the editor: select all, copy, undo through the commands }
-    ShapesEditor.SetFocus;
-    ExecuteCommand('edit.selectAll');
-    var AllSelected := ShapesEditor.SelectionAvailable and (Length(ShapesEditor.SelectedText) >= Length(Trim(ShapesEditor.Text)));
-    ExecuteCommand('edit.delete');
-    var Emptied := Trim(ShapesEditor.Text) = '';
-    ExecuteCommand('edit.undo');
-    Check('edit commands', AllSelected and Emptied and (Pos('TShape', ShapesEditor.Text) > 0), Format('selected=%s emptied=%s', [BoolToStr(AllSelected, True), BoolToStr(Emptied, True)]));
-    { surround: Shapes' first two lines in try..finally (one undo step back), a line duplicated }
-    var SurroundBefore := ShapesEditor.Text;
-    ShapesEditor.SelectionStartPosition := GetPosition(1, 0);
-    ShapesEditor.SelectionEndPosition := GetPosition(1, 2);
-    var Surrounded := Shell.SurroundWith(ShapesEditor, 'finally');
-    var SurroundText := ShapesEditor.Lines[0] + '|' + ShapesEditor.Lines[1] + '|' + ShapesEditor.Lines[3] + '|' + ShapesEditor.Lines[5];
-    ShapesEditor.ExecuteCommand(TKeyCommands.Undo, #0, nil);
-    var SurroundUndone := ShapesEditor.Text = SurroundBefore;
-    ShapesEditor.TextPosition := GetPosition(1, 0);
-    var Duplicated := Shell.DuplicateLine(ShapesEditor) and (ShapesEditor.Lines[1] = ShapesEditor.Lines[0]);
-    ShapesEditor.ExecuteCommand(TKeyCommands.Undo, #0, nil);
-    Check('surround and duplicate', Surrounded and SurroundText.StartsWith('try|  ') and (Pos('|finally|end;', SurroundText) > 0) and
-      SurroundUndone and Duplicated and (ShapesEditor.Text = SurroundBefore), SurroundText);
-    { an IFDEF directive around the caret's line (not indented in), a $SELECTION$ template by its name; each one undo step }
-    ShapesEditor.SelectionStartPosition := GetPosition(1, 0);
-    ShapesEditor.SelectionEndPosition := GetPosition(1, 0);
-    ShapesEditor.TextPosition := GetPosition(1, 0);
-    var FirstLine := ShapesEditor.Lines[0];
-    var IfdefDone := Shell.SurroundWith(ShapesEditor, 'ifdef');
-    var IfdefText := ShapesEditor.Lines[0] + '|' + ShapesEditor.Lines[1] + '|' + ShapesEditor.Lines[2];
-    ShapesEditor.ExecuteCommand(TKeyCommands.Undo, #0, nil);
-    var IfdefUndone := ShapesEditor.Text = SurroundBefore;
-    ShapesEditor.TextPosition := GetPosition(1, 0);
-    var TemplateDone := Shell.SurroundWithTemplate(ShapesEditor, 'ifdefs');
-    var SurroundTemplateText := ShapesEditor.Lines[0] + '|' + ShapesEditor.Lines[1] + '|' + ShapesEditor.Lines[2];
-    { a template is a snippet (its places to fill): the text put back as it was }
-    ShapesEditor.Text := SurroundBefore;
-    Check('surround with {$IFDEF} and with a template', IfdefDone and (IfdefText = '{$IFDEF }|' + FirstLine + '|{$ENDIF}') and
-      TemplateDone and (SurroundTemplateText = '{$IFDEF }|' + FirstLine + '|{$ENDIF}') and IfdefUndone,
-      IfdefText + ' // ' + SurroundTemplateText);
-    { flow control: Exit and raise red and bold, another name not }
-    var FlowColor: System.UITypes.TColor := 0;
-    var FlowStyles: TFontStyles := [];
-    var FlowUnderline: TTextEditorUnderline := ulNone;
-    var FlowUnderlineColor: System.UITypes.TColor := 0;
-    var FlowBack: System.UITypes.TColor := $FFFFFF;
-    Shell.EditorTokenColor(ShapesEditor, 'Exit', 0, 1, FlowColor, FlowBack, FlowStyles, FlowUnderline, FlowUnderlineColor);
-    var ExitBold := TFontStyle.fsBold in FlowStyles;
-    FlowStyles := [];
-    Shell.EditorTokenColor(ShapesEditor, 'Exited', 0, 1, FlowColor, FlowBack, FlowStyles, FlowUnderline, FlowUnderlineColor);
-    Check('editor: flow control words marked', ExitBold and not (TFontStyle.fsBold in FlowStyles), '');
-    { a keystroke macro: "ab" recorded, played once more at the line's start - "abab" }
-    var MacroBefore := ShapesEditor.Text;
-    ShapesEditor.TextPosition := GetPosition(1, 0);
-    ShapesEditor.MacroRecordToggle;
-    { (keys go through the command processor - its handlers record them) }
-    ShapesEditor.CommandProcessor(TKeyCommands.Char, 'a', nil);
-    ShapesEditor.CommandProcessor(TKeyCommands.Char, 'b', nil);
-    ShapesEditor.MacroRecordToggle;
-    ShapesEditor.MacroPlay;
-    var MacroLine := ShapesEditor.Lines[0];
-    ShapesEditor.Text := MacroBefore;
-    Check('keystroke macro', MacroLine.StartsWith('abab'), MacroLine);
-    { quick fixes: TStringList in a unit without Classes - its unit offered, and the declarations }
-    var FixBefore := ShapesEditor.Text;
-    ShapesEditor.Text := 'unit Shapes;' + sLineBreak + 'interface' + sLineBreak + 'implementation' + sLineBreak + 'procedure Go;' +
-      sLineBreak + 'begin' + sLineBreak + '  List := TStringList.Create;' + sLineBreak + 'end;' + sLineBreak + 'end.';
-    ShapesEditor.TextPosition := GetPosition(12, 5);
-    var Fixes := string.Join(',', Shell.Diagnostics.QuickFixes(ShapesEditor));
-    Shell.Diagnostics.ApplyQuickFix(ShapesEditor, 'uses:Classes');
-    var FixedText := ShapesEditor.Text;
-    ShapesEditor.Text := FixBefore;
-    Check('quick fixes', (Pos('uses:Classes', Fixes) > 0) and (Pos('var', Fixes) > 0) and (Pos('Classes', FixedText) > 0) and
-      (Pos('uses', FixedText) > 0), Fixes + ' / ' + FixedText.Replace(sLineBreak, ' | '));
-    { Ctrl+/: the line commented, again: as it was (the editor's own command) }
-    ShapesEditor.TextPosition := GetPosition(1, 0);
-    var LineBeforeComment := ShapesEditor.Lines[0];
-    ShapesEditor.ExecuteCommand(TKeyCommands.LineComment, #0, nil);
-    var Commented := ShapesEditor.Lines[0];
-    { (the caret goes on to the next line, as editors do) }
-    ShapesEditor.TextPosition := GetPosition(1, 0);
-    ShapesEditor.ExecuteCommand(TKeyCommands.LineComment, #0, nil);
-    Check('toggle comment', Commented.TrimLeft.StartsWith('//') and (ShapesEditor.Lines[0] = LineBeforeComment),
-      Commented + ' / ' + ShapesEditor.Lines[0]);
-    { Delphi's Ctrl+K N / Ctrl+K O: bound, and the selection upper then lower case (undone after) }
-    var UpperAt := ShapesEditor.KeyCommands.FindKeyCodes(Ord('K'), [ssCtrl], Ord('N'), []);
-    var LowerAt := ShapesEditor.KeyCommands.FindKeyCodes(Ord('K'), [ssCtrl], Ord('O'), []);
-    var CaseBound := (UpperAt >= 0) and (ShapesEditor.KeyCommands[UpperAt].Command = TKeyCommands.UpperCase) and
-      (LowerAt >= 0) and (ShapesEditor.KeyCommands[LowerAt].Command = TKeyCommands.LowerCase);
-    var CaseLine := ShapesEditor.Lines[0];
-    ShapesEditor.SelectionStartPosition := GetPosition(1, 0);
-    ShapesEditor.SelectionEndPosition := GetPosition(Length(CaseLine) + 1, 0);
-    ShapesEditor.ExecuteCommand(TKeyCommands.UpperCase, #0, nil);
-    var UpperLine := ShapesEditor.Lines[0];
-    ShapesEditor.ExecuteCommand(TKeyCommands.Undo, #0, nil);
-    Check('editor: Ctrl+K N / Ctrl+K O', CaseBound and (UpperLine = AnsiUpperCase(CaseLine)) and (ShapesEditor.Lines[0] = CaseLine),
-      UpperLine + ' / ' + ShapesEditor.Lines[0]);
-    { Toggle Case: the selection's letters swapped (undone after) }
-    var ToggleLine := ShapesEditor.Lines[0];
-    ShapesEditor.SelectionStartPosition := GetPosition(1, 0);
-    ShapesEditor.SelectionEndPosition := GetPosition(5, 0);
-    var ToggledOk := Shell.ActiveEditor = ShapesEditor;
-    if ToggledOk then
-    begin
-      Shell.ToggleCaseCommand;
-      ToggledOk := ShapesEditor.Lines[0] = AnsiUpperCase(Copy(ToggleLine, 1, 4)) + Copy(ToggleLine, 5, MaxInt);
-      ShapesEditor.ExecuteCommand(TKeyCommands.Undo, #0, nil);
-    end;
-    Check('editor: toggle case', ToggledOk and (ShapesEditor.Lines[0] = ToggleLine), ShapesEditor.Lines[0]);
-
-    { the key commands by name (the API's): a range upper-cased, a line commented and back }
-    var ShapesPath := Shell.ModuleApi.PathOf(ShapesEditor);
-    var PathJson := '"path":' + JsonValueText(ShapesPath);
-    var NamedLine := ShapesEditor.Lines[0];
-    ExecuteCommand('editor.case.upper', '{' + PathJson + ',"startLine":1,"startColumn":1,"endLine":1,"endColumn":5}');
-    var NamedUpper := ShapesEditor.Lines[0];
-    ShapesEditor.ExecuteCommand(TKeyCommands.Undo, #0, nil);
-    ExecuteCommand('editor.comment.line', '{' + PathJson + ',"line":1}');
-    var NamedComment := ShapesEditor.Lines[0];
-    ExecuteCommand('editor.comment.line', '{' + PathJson + ',"line":1}');
-    Check('editor: key commands by name', (NamedUpper = AnsiUpperCase(Copy(NamedLine, 1, 4)) + Copy(NamedLine, 5, MaxInt)) and
-      NamedComment.TrimLeft.StartsWith('//') and (ShapesEditor.Lines[0] = NamedLine),
-      NamedUpper + ' / ' + NamedComment + ' / ' + ShapesEditor.Lines[0]);
-
-    { Align Lines: := in one column, then : after the names (one undo step each) }
-    var AlignBefore := ShapesEditor.Text;
-    ShapesEditor.Text := 'begin' + sLineBreak + '  A := 1;' + sLineBreak + '  Count := 2;' + sLineBreak + '  Xy := 3;' +
-      sLineBreak + 'end;' + sLineBreak + 'var' + sLineBreak + '  A: Integer;' + sLineBreak + '  Total: string;';
-    var AlignResult := ExecuteCommand('editor.alignLines', '{' + PathJson + ',"line":3}');
-    var AssignLines := ShapesEditor.Lines[1] + '|' + ShapesEditor.Lines[2] + '|' + ShapesEditor.Lines[3];
-    ExecuteCommand('editor.alignLines', '{' + PathJson + ',"line":8}');
-    var ColonLines := ShapesEditor.Lines[6] + '|' + ShapesEditor.Lines[7];
-    Check('editor: align lines', (AssignLines = '  A     := 1;|  Count := 2;|  Xy    := 3;') and
-      (ColonLines = '  A:     Integer;|  Total: string;') and AlignResult.Contains('"aligned":2'),
-      AlignResult + ' / ' + AssignLines + ' / ' + ColonLines);
-
-    { Swap Assignment: two lines turned round, the comment kept, a line without := left; Copy as HTML: the text in it }
-    ShapesEditor.Text := 'begin' + sLineBreak + '  A := B; // keep' + sLineBreak + '  X.Y := Z(1);' + sLineBreak + '  Go;' +
-      sLineBreak + 'end;';
-    ShapesEditor.SelectionStartPosition := GetPosition(1, 1);
-    ShapesEditor.SelectionEndPosition := GetPosition(1, 4);
-    var SwapResult := ExecuteCommand('editor.swapAssignment', '{' + PathJson + '}');
-    var SwappedLines := ShapesEditor.Lines[1] + '|' + ShapesEditor.Lines[2] + '|' + ShapesEditor.Lines[3];
-    ShapesEditor.SelectionStartPosition := GetPosition(1, 0);
-    ShapesEditor.SelectionEndPosition := GetPosition(1, 0);
-    var HtmlResult := ExecuteCommand('editor.copyAsHtml', '{' + PathJson + ',"clipboard":false}');
-    Check('editor: swap assignment, copy as HTML', SwapResult.Contains('"swapped":2') and
-      (SwappedLines = '  B := A; // keep|  Z(1) := X.Y;|  Go;') and HtmlResult.Contains('keep') and HtmlResult.Contains('<span'),
-      SwapResult + ' / ' + SwappedLines + ' / ' + Copy(HtmlResult, 1, 120));
-
-    { $WARN: a numbered warning's fix puts its line between PUSH/WARN and POP; an error has none }
-    var WarnDiagnostic: TDiagnostic;
-    WarnDiagnostic.FileName := ShapesPath;
-    WarnDiagnostic.Line := 3;
-    WarnDiagnostic.Column := 3;
-    WarnDiagnostic.Severity := 'warning';
-    WarnDiagnostic.Message := '(4035) Mixing signed expressions and longwords gives a 64bit result';
-    WarnDiagnostic.Code := 'FPC';
-    var WarnFixes := Shell.Diagnostics.WarningOffFixes(ShapesEditor, WarnDiagnostic, 2);
-    WarnDiagnostic.Severity := 'error';
-    var ErrorFixes := Shell.Diagnostics.WarningOffFixes(ShapesEditor, WarnDiagnostic, 2);
-    Check('quick fix: a warning off on its line', (Length(WarnFixes) = 1) and (ErrorFixes = nil) and
-      (WarnFixes[0].NewText = '  {$PUSH}{$WARN 4035 OFF}' + sLineBreak + '  Z(1) := X.Y;' + sLineBreak + '  {$POP}' + sLineBreak) and
-      (WarnFixes[0].Range.StartLine = 3) and (WarnFixes[0].Range.EndLine = 4),
-      if WarnFixes = nil then 'none' else WarnFixes[0].NewText);
-
-    { Next / Previous Change: the changed block found, none past it }
-    ShapesEditor.Text := 'a' + sLineBreak + 'b' + sLineBreak + 'c' + sLineBreak + 'd' + sLineBreak + 'e' + sLineBreak + 'f';
-    ExecuteCommand('editor.replaceRange', '{' + PathJson + ',"startLine":5,"startColumn":1,"endLine":5,"endColumn":2,"text":"E"}');
-    var SeqBeforeNext := LastEventSeq;
-    var NextFound := ExecuteCommand('editor.nextChange', '{' + PathJson + ',"line":1}');
-    { a module's command (not the router's) tells action.executed too: from the menu it ran unseen }
-    var NextEvents := EventsSince(SeqBeforeNext, 'action.executed');
-    { the screen's context (gen-ide-menus.py's when): a code editor in front, nothing debugging - Pause and the
-      designer's commands greyed (the Run menu as it opens too), Find not; a key's call (no arguments) refused, the
-      open API's with its own target not }
-    var RunMenu: TMenuItem := nil;
-    for var Index := 0 to Shell.Menu.Items.Count - 1 do
-      if Assigned(Shell.Menu.Items[Index].FindByName('run.pause')) then
-        RunMenu := Shell.Menu.Items[Index];
-    if Assigned(RunMenu) then
-      Shell.MainMenuPopup(RunMenu);
-    var PauseRefused := False;
-    try
-      ExecuteCommand('run.pause');
-    except
-      on ECommandError do
-        PauseRefused := True;
-    end;
-    var TargetRan := ExecuteCommand('editor.goToUses', '{' + PathJson + '}') <> '';
-    { the bar's top menus open even when their items are all greyed (Windows' menus) }
-    var TopsEnabled := True;
-    for var Index := 0 to Shell.Menu.Items.Count - 1 do
-      TopsEnabled := TopsEnabled and Shell.Menu.Items[Index].Enabled;
-    Check('command context', Assigned(RunMenu) and not RunMenu.FindByName('run.pause').Enabled and
-      not FindCommand('run.pause').IsAvailable and not FindCommand('edit.tabOrder').IsAvailable and
-      FindCommand('search.find').IsAvailable and PauseRefused and TargetRan and not RunShortcut('Ctrl+F2') and TopsEnabled,
-      'menu ' + BoolToStr(Assigned(RunMenu), True) + ' refused ' + BoolToStr(PauseRefused, True));
-
-    { an open API query (not a menu or tool command): no action.executed }
-    var SeqBeforeQuery := LastEventSeq;
-    ExecuteCommand('menu.items', '{"menu":"file"}');
-    var QueryEvents := EventsSince(SeqBeforeQuery, 'action.executed');
-    Check('module command: action.executed', NextEvents.Contains('"command":"editor.nextChange"') and
-      not QueryEvents.Contains('menu.items'), NextEvents + ' / ' + QueryEvents);
-    var NextNone := ExecuteCommand('editor.nextChange', '{' + PathJson + '}');
-    var PreviousFound := ExecuteCommand('editor.previousChange', '{' + PathJson + ',"line":6}');
-    ShapesEditor.Text := AlignBefore;
-    Check('editor: next and previous change', NextFound.Contains('"line":5') and NextFound.Contains('"found":true') and
-      NextNone.Contains('"found":false') and PreviousFound.Contains('"line":5'),
-      NextFound + ' / ' + NextNone + ' / ' + PreviousFound);
-
-    { CnPack's jumps: the uses clause of the caret's section, the var section of the caret's routine; the ///
-      documentation lines fold }
-    var JumpBefore := ShapesEditor.Text;
-    ShapesEditor.Text := 'unit Jumps;' + sLineBreak + 'interface' + sLineBreak + 'uses' + sLineBreak + '  A, B;' + sLineBreak +
-      '/// <summary>' + sLineBreak + '/// Doc.' + sLineBreak + '/// </summary>' + sLineBreak + 'procedure P;' + sLineBreak +
-      'implementation' + sLineBreak + 'uses C;' + sLineBreak + 'procedure P;' + sLineBreak + 'var' + sLineBreak +
-      '  X: Integer;' + sLineBreak + '  Y: string;' + sLineBreak + 'begin' + sLineBreak + '  X := 1;' + sLineBreak +
-      'end;' + sLineBreak + 'end.';
-    var UsesBelow := ExecuteCommand('editor.goToUses', '{' + PathJson + ',"line":16}');
-    var UsesAbove := ExecuteCommand('editor.goToUses', '{' + PathJson + ',"line":2}');
-    var VarFound := ExecuteCommand('editor.goToVar', '{' + PathJson + ',"line":16}');
-    var VarNone := ExecuteCommand('editor.goToVar', '{' + PathJson + ',"line":2}');
-    ShapesEditor.RescanCodeFoldingRanges;
-    var DocFolded := False;
-    for var RangeIndex := 0 to ShapesEditor.AllCodeFoldingRanges.AllCount - 1 do
-      if Assigned(ShapesEditor.AllCodeFoldingRanges[RangeIndex]) and (ShapesEditor.AllCodeFoldingRanges[RangeIndex].FromLine = 5) and
-        (ShapesEditor.AllCodeFoldingRanges[RangeIndex].ToLine = 7) then
-        DocFolded := True;
-    Check('editor: go to uses and var, /// folds', UsesBelow.Contains('"line":10,"column":7') and
-      UsesAbove.Contains('"line":4,"column":7') and VarFound.Contains('"line":14,"column":13') and
-      VarNone.Contains('"found":false') and DocFolded,
-      UsesBelow + ' / ' + UsesAbove + ' / ' + VarFound + ' / ' + VarNone + $' / folded {DocFolded}');
-
-    { a class's sections fold, each to the line before the next or the end; a lone section word (no member) none }
-    ShapesEditor.Text := 'unit Sections;' + sLineBreak + 'interface' + sLineBreak + 'type' + sLineBreak +
-      '  TCalcTests = class(TTestCase)' + sLineBreak + '  strict private' + sLineBreak + '    FValue: Integer;' + sLineBreak +
-      '  public // the API' + sLineBreak + '  published' + sLineBreak + '    procedure TestAdd;' + sLineBreak +
-      '    procedure TestWrong;' + sLineBreak + '  end;' + sLineBreak + 'implementation' + sLineBreak + 'end.';
-    ShapesEditor.RescanCodeFoldingRanges;
-    var SectionFolds := '';
-    for var RangeIndex := 0 to ShapesEditor.AllCodeFoldingRanges.AllCount - 1 do
-    begin
-      var Range := ShapesEditor.AllCodeFoldingRanges[RangeIndex];
-      if Assigned(Range) and (Range.FromLine >= 5) and (Range.FromLine <= 8) then
-        SectionFolds := SectionFolds + Format('%d-%d ', [Range.FromLine, Range.ToLine]);
-    end;
-    Check('editor: a class''s sections fold', Trim(SectionFolds) = '5-6 8-10', SectionFolds);
-
-    { Copy Raw Strings / Paste Strings As: a literal expression's text and back (not through the clipboard) }
-    ShapesEditor.Text := '  S := ''it''''s'' + sLineBreak + #9''x'';';
-    var RawResult := ExecuteCommand('editor.copyStringsText', '{' + PathJson +
-      ',"startLine":1,"startColumn":8,"endLine":1,"endColumn":37,"clipboard":false}');
-    var RawDoc := TJsonObject.Parse(RawResult) as TJsonObject;
-    var RawText := RawDoc.S['text'];
-    RawDoc.Free;
-    ShapesEditor.Text := '  S := ;';
-    ExecuteCommand('editor.pasteAsStrings', '{' + PathJson + ',"line":1,"column":8,"text":' + JsonValueText('a''b' + sLineBreak + 'c') + '}');
-    var PastedLines := ShapesEditor.Lines[0] + '|' + ShapesEditor.Lines[1];
-    ShapesEditor.Text := '  S := ;';
-    ExecuteCommand('editor.pasteAsStrings', '{' + PathJson + ',"line":1,"column":8,"style":"multiline","text":"a\nb"}');
-    var MultiText := ShapesEditor.Text;
-    { Ctrl+Shift+G: a new GUID at the caret, in brackets and quotes as an interface has it }
-    ShapesEditor.Text := '  IFoo = interface';
-    var GuidResult := ExecuteCommand('editor.insertGuid', '{' + PathJson + ',"line":1,"column":19}');
-    var GuidLine := ShapesEditor.Lines[0];
-    var GuidKey := CommandForShortcut('Shift+Ctrl+G');
-
-    { file compare (no window): the editor against its file on disk, then two files as a unified diff }
-    ShapesEditor.Text := JumpBefore + sLineBreak + '// compared';
-    var SavedCompare := ExecuteCommand('file.compare', '{"left":' + JsonValueText(ShapesPath) + ',"show":false}');
-    var CompareHighlighted := False;
-    var CompareCloser := autofree TDialogCloser.Create(nil);
-    CompareCloser.Title := SRes(@SFileCompare);
-    CompareCloser.Picture := ExtractFilePath(ExpandFileName(ParamStr(1))) + 'compare-syntax.bmp';
-    CompareCloser.Inspect := procedure(AForm: Vcl.Base.Forms.TForm)
-      begin
-        for var Index := 0 to AForm.ComponentCount - 1 do
-          if AForm.Components[Index] is TDiffViewer then
-          begin
-            var Viewer := TDiffViewer(AForm.Components[Index]);
-            CompareHighlighted := Viewer.LeftEditor.Highlighter.Loaded and Viewer.RightEditor.Highlighter.Loaded and
-              (Length(Viewer.LeftEditor.Highlighter.FoldSections) > 0) and
-              (Length(Viewer.RightEditor.Highlighter.FoldSections) > 0);
-          end;
-      end;
-    var CompareTimer := autofree Vcl.Timers.TTimer.Create(nil);
-    CompareTimer.Interval := 100;
-    CompareTimer.OnTimer := CompareCloser.Tick;
-    CompareTimer.Enabled := True;
-    ExecuteCommand('file.compare', '{"left":' + JsonValueText(ShapesPath) + '}');
-    CompareTimer.Enabled := False;
-    Check('file compare: Pascal syntax on both sides', CompareHighlighted, CompareCloser.Caption);
-    var CompareOld := TPath.Combine(ExtractFilePath(ShapesPath), 'compare-old.txt');
-    var CompareNew := TPath.Combine(ExtractFilePath(ShapesPath), 'compare-new.txt');
-    TFile.WriteAllText(CompareOld, 'a' + sLineBreak + 'b' + sLineBreak + 'c' + sLineBreak);
-    TFile.WriteAllText(CompareNew, 'a' + sLineBreak + 'B' + sLineBreak + 'c' + sLineBreak);
-    var FilesCompare := ExecuteCommand('file.compare', '{"left":' + JsonValueText(CompareOld) + ',"right":' +
-      JsonValueText(CompareNew) + ',"show":false}');
-    var FilesDoc := TJsonObject.Parse(FilesCompare) as TJsonObject;
-    var FilesDiff := FilesDoc.S['diff'];
-    FilesDoc.Free;
-    TFile.Delete(CompareOld);
-    TFile.Delete(CompareNew);
-    Check('file compare: with the saved file, two files', SavedCompare.Contains('+// compared') and
-      (FilesDiff = '--- ' + CompareOld + #10 + '+++ ' + CompareNew + #10 + '@@ -1,3 +1,3 @@' + #10 + ' a' + #10 + '-b' + #10 +
-      '+B' + #10 + ' c' + #10), SavedCompare.Substring(0, 300) + ' / ' + FilesDiff);
-    { CnPack's Extract Strings: a declared text keeps its name, one name for a text met twice; no letter, '' and a
-      local constant stay }
-    ShapesEditor.Text := 'unit Texts;' + sLineBreak + 'interface' + sLineBreak + 'implementation' + sLineBreak +
-      'resourcestring' + sLineBreak + '  SHello = ''Hello'';' + sLineBreak + 'procedure P;' + sLineBreak +
-      'const C = ''Const text'';' + sLineBreak + 'begin' + sLineBreak + '  Say(''Hello'');' + sLineBreak +
-      '  Say(''Save the file'' + '', '' + ''Save the file'');' + sLineBreak + '  Say('''');' + sLineBreak + 'end;' + sLineBreak +
-      'end.';
-    var StringsPreview := ExecuteCommand('refactor.extractAllStrings', '{' + PathJson + ',"preview":true}');
-    var StringsDone := ExecuteCommand('refactor.extractAllStrings', '{' + PathJson + '}');
-    var StringsText := ShapesEditor.Text.Replace(#13#10, #10);
-    Check('refactor: extract all strings', StringsPreview.Contains('"name":"StrSaveTheFile"') and
-      StringsPreview.Contains('"declared":true') and StringsDone.Contains('"changed":3') and
-      (StringsText = 'unit Texts;' + #10 + 'interface' + #10 + 'implementation' + #10 + 'resourcestring' + #10 +
-      '  SHello = ''Hello'';' + #10 + '  StrSaveTheFile = ''Save the file'';' + #10 + 'procedure P;' + #10 +
-      'const C = ''Const text'';' + #10 + 'begin' + #10 + '  Say(SHello);' + #10 +
-      '  Say(StrSaveTheFile + '', '' + StrSaveTheFile);' + #10 + '  Say('''');' + #10 + 'end;' + #10 + 'end.'),
-      StringsDone + ' / ' + StringsText.Replace(#10, ' | '));
-    ShapesEditor.Text := JumpBefore;
-    Check('editor: insert GUID (Ctrl+Shift+G)', GuidLine.StartsWith('  IFoo = interface[''{') and GuidLine.EndsWith('}'']') and
-      (Length(GuidLine) = Length('  IFoo = interface') + 42) and Assigned(GuidKey) and (GuidKey.Name = 'editor.insertGuid'),
-      GuidLine + ' / ' + GuidResult);
-    Check('editor: copy raw strings, paste strings as', (RawText = 'it''s' + sLineBreak + #9'x') and
-      (PastedLines = '  S := ''a''''b'' + sLineBreak +|       ''c'';') and
-      (MultiText.Replace(#13#10, #10) = '  S := ''''''' + #10 + '    a' + #10 + '    b' + #10 + '    '''''';'),
-      RawText + ' / ' + PastedLines + ' / ' + MultiText);
-
-    { Alt+F8 / Alt+F7: the error list's rows in turn, none past the last }
-    var DiagnosticsBefore := Shell.FDiagnostics;
-    Shell.FDiagnostics := [];
-    Shell.MessageArea.RefillErrors;
-    Shell.MessageArea.Errors.SelectedIndex := -1;
-    ExecuteCommand('messages.add', '{"text":"first","file":' + JsonValueText(ShapesPath) + ',"line":2,"severity":"Error"}');
-    ExecuteCommand('messages.add', '{"text":"second","file":' + JsonValueText(ShapesPath) + ',"line":3,"severity":"Error"}');
-    Shell.MessageArea.Errors.SelectedIndex := -1;
-    var FirstMessage := ExecuteCommand('messages.next');
-    var SecondMessage := ExecuteCommand('messages.next');
-    var PastLast := ExecuteCommand('messages.next');
-    var BackMessage := ExecuteCommand('messages.previous');
-    var MessageCaret := ShapesEditor.TextPosition.Line + 1;
-    Shell.FDiagnostics := DiagnosticsBefore;
-    Shell.MessageArea.RefillErrors;
-    Check('messages: next and previous (Alt+F8 / Alt+F7)', FirstMessage.Contains('"message":"first"') and
-      SecondMessage.Contains('"message":"second"') and PastLast.Contains('"found":false') and
-      BackMessage.Contains('"message":"first"') and (MessageCaret = 2) and
-      Assigned(CommandForShortcut('Alt+F8')) and (CommandForShortcut('Alt+F8').Name = 'messages.next'),
-      FirstMessage + ' / ' + SecondMessage + ' / ' + PastLast + ' / ' + BackMessage + ' / caret ' + IntToStr(MessageCaret));
+    TestEditorCommands(ShapesEditor);
     Check('units and forms', (Length(Shell.ProjectArea.ProjectUnits) >= 2) and (Length(Shell.ProjectArea.ProjectForms) >= 2),
       Format('units=%d forms=%d', [Length(Shell.ProjectArea.ProjectUnits), Length(Shell.ProjectArea.ProjectForms)]));
     { Ctrl+Space: the IDE's candidates beside the editor's own (Shapes.pas is open: TShape) }
@@ -8361,6 +8400,8 @@ begin
       TestComponentMenu;
       TestToolsMenu;
       TestWindowMenu;
+      for var Part in ['stringsDialog', 'flowchart', 'modelTab'] do
+        RunPart(Part, CompletionEditor);
       CompletionEditor.Text := SavedShapes;
     end;
     { the navigation bar: the unit's types, the caret's method chosen }
