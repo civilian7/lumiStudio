@@ -20,7 +20,7 @@
 
 써 봐 주셔서 고맙습니다.
 
-*시골프로그래머*
+*안영제(Youngje Ahn), 시골프로그래머, [@civilian7](https://github.com/civilian7)*
 
 ## 이름 이야기
 

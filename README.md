@@ -20,7 +20,7 @@ This is not a copy of Delphi. It keeps what Delphi does well and takes this chan
 
 Thank you for trying it.
 
-*시골프로그래머 (the country programmer)*
+*Youngje Ahn (안영제), 시골프로그래머 (the country programmer), [@civilian7](https://github.com/civilian7)*
 
 ## The story of the name
 
