@@ -709,6 +709,8 @@ type
       the group that is not the active one; a project, or a file listed in one }
     function CanActivateNode(ANode: TTreeNode): Boolean;
     function CanRemoveNode(ANode: TTreeNode): Boolean;
+    { the shown form's file, else the form of the shown tab's unit; '' without one }
+    function ShownFormFile: string;
     { the folder of the document or document folder chosen in the project manager ('' none) }
     function SelectedDocFolder: string;
     { the File > New commands the IDE does (New Items lists them) }
@@ -3689,6 +3691,10 @@ begin
     Result := PackageEditor.PackageFile <> ''
   else if AWhen = 'customInstaller' then
     Result := (FFolder <> '') and ProjectArea.UsesCustomInstallerScript
+  else if AWhen = 'languages' then
+    Result := ProjectArea.ProjectLanguageCodes <> nil
+  else if AWhen = 'formShown' then
+    Result := ShownFormFile <> ''
   else if AWhen = 'gitProject' then
     Result := (FFolder <> '') and (Git.GitRoot <> '')
   else if AWhen = 'group' then
@@ -3696,7 +3702,7 @@ begin
   else if AWhen = 'idle' then
     Result := Project and not Busy
   else if AWhen = 'groupIdle' then
-    Result := (ProjectArea.GroupFile <> '') and not Busy
+    Result := (Length(ProjectArea.GroupProjects) > 0) and not Busy
   else if AWhen = 'runnable' then
     Result := Project and (not Busy or GContextShot.Paused)
   else if AWhen = 'notDebugging' then
@@ -4351,13 +4357,15 @@ begin
   { the project group (Delphi's .groupproj) }
   Router.Route('project.group.add', procedure
     begin
-      var FolderDialog := Vcl.Base.Dialogs.TFileOpenDialog.Create(nil);
+      { a project file chosen, as in Open Project }
+      var FileDialog := Vcl.Base.Dialogs.TFileOpenDialog.Create(nil);
       try
-        FolderDialog.Options := FolderDialog.Options + [fdoPickFolders];
-        if FolderDialog.Execute(Handle) then
-          ProjectArea.AddProjectToGroup(FolderDialog.FileName);
+        FileDialog.Filter := 'lumiStudio project (*' + ProjectFileExtension + ')|*' + ProjectFileExtension;
+        FileDialog.InitialDir := ExtractFileDir(FFolder);
+        if FileDialog.Execute(Handle) and not ProjectArea.AddProjectToGroup(ExtractFileDir(FileDialog.FileName)) then
+          ShowMessageBox(SRes(@SAlreadyInGroup, [ProjectNameOf(ExtractFileDir(FileDialog.FileName))]), mkInformation, [mbnOk]);
       finally
-        FolderDialog.Free;
+        FileDialog.Free;
       end;
     end);
 
@@ -4388,7 +4396,9 @@ begin
         Exit;
       if Assigned(Node) and FileExists(Node.Hint) then
       begin
-        ProjectArea.RemoveFileFromProject(Node.Hint);
+        { asked, as Delphi does; the file itself stays on the disk }
+        if ShowMessageBox(SRes(@SRemoveFromProjectAsk, [ExtractFileName(Node.Hint)]), mkConfirmation, [mbnYes, mbnNo]) = IDYES then
+          ProjectArea.RemoveFileFromProject(Node.Hint);
         Exit;
       end;
 
@@ -4403,7 +4413,8 @@ begin
       var Folder := SelectedProjectFolder;
       if Node = nil then
         Folder := FFolder;
-      if Folder <> '' then
+      if (Folder <> '') and (ShowMessageBox(SRes(@SRemoveFromGroupAsk, [ProjectNameOf(Folder)]), mkConfirmation,
+        [mbnYes, mbnNo]) = IDYES) then
         ProjectArea.RemoveProjectFromGroup(Folder);
     end);
 
@@ -4648,20 +4659,26 @@ begin
   Router.Route('project.languages.add', procedure
     begin
       var Code := '';
-      if SCInputQuery(DialogCaption(SRes(@SCmdProjectLanguagesAdd)), SRes(@SPromptLanguageCode), Code) and ProjectArea.AddProjectLanguage(Code) then
-        OpenFile(ProjectArea.ProjectLanguageFile(Trim(Code)));
+      if not SCInputQuery(SRes(@SLanguageAddTitle), SRes(@SPromptLanguageCode), Code) or (Trim(Code) = '') then
+        Exit;
+      { the strings are read from the files: what is typed but not saved too }
+      SaveAll;
+      if ProjectArea.AddProjectLanguage(Code) then
+        OpenFile(ProjectArea.ProjectLanguageFile(Trim(Code)))
+      else
+        ShowMessageBox(SRes(@SLanguageNotAdded, [Trim(Code)]), mkWarning, [mbnOk]);
     end);
 
   Router.Route('project.languages.remove', procedure
     begin
       var Codes := ProjectArea.ProjectLanguageCodes;
-      var Chosen := ChooseFrom(PlainCaption(SRes(@SCmdProjectLanguagesRemove)), Codes);
+      var Chosen := ChooseFrom(SRes(@SLanguageRemoveTitle), Codes);
       if (Chosen >= 0) and (Chosen <= High(Codes)) and
-        (ShowMessageBox(PlainCaption(SRes(@SCmdProjectLanguagesRemove)) + ' ' + Codes[Chosen], mkConfirmation, [mbnYes, mbnNo]) = IDYES) then
+        (ShowMessageBox(SRes(@SLanguageRemoveAsk, [Codes[Chosen]]), mkConfirmation, [mbnYes, mbnNo]) = IDYES) then
         ProjectArea.RemoveProjectLanguage(Codes[Chosen]);
     end);
 
-  Router.Route('project.languages.update', procedure begin ProjectArea.UpdateProjectLanguages; end);
+  Router.Route('project.languages.update', procedure begin SaveAll; ProjectArea.UpdateProjectLanguages; end);
 
   Router.Route('view.newEditWindow', procedure
     begin
@@ -5001,10 +5018,8 @@ begin
 
   Router.Route('project.addToRepository', procedure
     begin
-      { the shown form, else the unit of the shown tab when it has one }
-      var FormFile := if Assigned(FormDesigner.ActiveDesign) then FormDesigner.ActiveDesign.FileName else
-        if Assigned(Tabs.ActivePage) and (Tabs.ActivePage.Hint <> '') then ChangeFileExt(Tabs.ActivePage.Hint, '.form') else '';
-      if not FileExists(FormFile) then
+      var FormFile := ShownFormFile;
+      if FormFile = '' then
         Exit;
       var Title := ChangeFileExt(ExtractFileName(FormFile), '');
       if SCInputQuery(DialogCaption(SRes(@SCmdProjectAddToRepository)), SRes(@SPromptRepositoryTitle), Title) then
@@ -7027,6 +7042,17 @@ begin
     Exit(not ANode.Bold);
   Result := (ProjectArea.GroupFile <> '') and DirectoryExists(ANode.Hint) and
     not SameText(ExcludeTrailingPathDelimiter(ANode.Hint), ExcludeTrailingPathDelimiter(FFolder));
+end;
+
+function TIdeShell.ShownFormFile: string;
+begin
+  Result := '';
+  if Assigned(FormDesigner.ActiveDesign) then
+    Result := FormDesigner.ActiveDesign.FileName
+  else if Assigned(Tabs.ActivePage) and (Tabs.ActivePage.Hint <> '') then
+    Result := ChangeFileExt(Tabs.ActivePage.Hint, '.form');
+  if not FileExists(Result) then
+    Result := '';
 end;
 
 function TIdeShell.CanRemoveNode(ANode: TTreeNode): Boolean;
@@ -14956,28 +14982,47 @@ begin
 end;
 
 { a Pascal string literal from AText's first quote: 'it''s' + more -> it's (the first part only) }
+{ the text of a string constant's value - its literals, #13#10 and sLineBreak put together with +, up to the ; - as
+  a language file writes it (a line break as \n) }
 function PascalLiteralText(const AText: string): string;
 begin
   Result := '';
-  var Index := Pos('''', AText);
-  if Index = 0 then
-    Exit;
-  Inc(Index);
-  while Index <= Length(AText) do
-  begin
-    if AText[Index] = '''' then
+  var At := 1;
+  while (At <= Length(AText)) and (AText[At] <> ';') do
+    if AText[At] = '''' then
     begin
-      if (Index < Length(AText)) and (AText[Index + 1] = '''') then
+      Inc(At);
+      while At <= Length(AText) do
       begin
-        Result := Result + '''';
-        Inc(Index, 2);
-        Continue;
+        if AText[At] = '''' then
+        begin
+          Inc(At);
+          if (At > Length(AText)) or (AText[At] <> '''') then
+            Break;
+        end;
+        Result := Result + AText[At];
+        Inc(At);
       end;
-      Break;
-    end;
-    Result := Result + AText[Index];
-    Inc(Index);
-  end;
+    end
+    else if AText[At] = '#' then
+    begin
+      var Digits := '';
+      Inc(At);
+      while (At <= Length(AText)) and CharInSet(AText[At], ['0'..'9', '$', 'A'..'F', 'a'..'f']) do
+      begin
+        Digits := Digits + AText[At];
+        Inc(At);
+      end;
+      Result := Result + Char(StrToIntDef(Digits, 32));
+    end
+    else if SameText(Copy(AText, At, 10), 'sLineBreak') then
+    begin
+      Result := Result + #10;
+      Inc(At, 10);
+    end
+    else
+      Inc(At);
+  Result := Result.Replace(#13, '').Replace(#10, '\n');
 end;
 
 procedure TIdeShell.RefreshDataExplorer;

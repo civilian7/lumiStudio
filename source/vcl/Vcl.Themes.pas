@@ -640,9 +640,6 @@ resourcestring
   SThemeTokenButtonBorder = '버튼 테두리';
   SThemeTokenButtonDisabledBg = '비활성 버튼 배경';
   SThemeTokenButtonDisabledFg = '비활성 버튼 글자';
-  SThemeTokenButtonDefaultBg = '기본(default) 버튼 배경';
-  SThemeTokenButtonDefaultFg = '기본(default) 버튼 글자';
-  SThemeTokenButtonDefaultBorder = '기본(default) 버튼 테두리';
   SThemeTokenFocus = '포커스 표시 링';
   SThemeTokenRequiredMark = '필수 라벨 별표(*) 색';
   SThemeTokenRequiredBorder = '필수 입력 컨트롤 테두리';
@@ -920,7 +917,7 @@ const
     각 항목의 Fallback 은 베이스 토큰(내장 41) 또는 또 다른 카탈로그 토큰을
     가리킨다. 테마가 스코프 토큰을 정의하지 않으면 이 폴백을 따라 해석된다.
     Phase C(컨트롤 마이그레이션)에서 컨트롤이 채택하며 점진 확장된다. }
-  CScopedTokens: array[0..126] of TThemeCatalogEntry = (
+  CScopedTokens: array[0..123] of TThemeCatalogEntry = (
     { 디자인 지면 }
     (Key: 'canvas.bg'; Fallback: 'bg.tertiary'; Desc: @SThemeTokenCanvasBg),
 
@@ -997,9 +994,6 @@ const
     (Key: 'button.border'; Fallback: 'border'; Desc: @SThemeTokenButtonBorder),
     (Key: 'button.disabled.bg'; Fallback: 'bg.disabled'; Desc: @SThemeTokenButtonDisabledBg),
     (Key: 'button.disabled.fg'; Fallback: 'text.disabled'; Desc: @SThemeTokenButtonDisabledFg),
-    (Key: 'button.default.bg'; Fallback: 'accent.subtle'; Desc: @SThemeTokenButtonDefaultBg),
-    (Key: 'button.default.fg'; Fallback: 'text.link'; Desc: @SThemeTokenButtonDefaultFg),
-    (Key: 'button.default.border'; Fallback: 'border'; Desc: @SThemeTokenButtonDefaultBorder),
     { 포커스 }
     (Key: 'focus'; Fallback: 'border.focus'; Desc: @SThemeTokenFocus),
     { 필수 입력 강조 }
@@ -2707,7 +2701,7 @@ begin
 end;
 
 var
-  ThemesResStrings: array[0..125] of TResStringItem;
+  ThemesResStrings: array[0..122] of TResStringItem;
 
 initialization
   ThemesResStrings[0].Res := @SThemeTokenCanvasBg; ThemesResStrings[0].Name := 'SThemeTokenCanvasBg';
@@ -2779,63 +2773,60 @@ initialization
   ThemesResStrings[66].Res := @SThemeTokenButtonBorder; ThemesResStrings[66].Name := 'SThemeTokenButtonBorder';
   ThemesResStrings[67].Res := @SThemeTokenButtonDisabledBg; ThemesResStrings[67].Name := 'SThemeTokenButtonDisabledBg';
   ThemesResStrings[68].Res := @SThemeTokenButtonDisabledFg; ThemesResStrings[68].Name := 'SThemeTokenButtonDisabledFg';
-  ThemesResStrings[69].Res := @SThemeTokenButtonDefaultBg; ThemesResStrings[69].Name := 'SThemeTokenButtonDefaultBg';
-  ThemesResStrings[70].Res := @SThemeTokenButtonDefaultFg; ThemesResStrings[70].Name := 'SThemeTokenButtonDefaultFg';
-  ThemesResStrings[71].Res := @SThemeTokenButtonDefaultBorder; ThemesResStrings[71].Name := 'SThemeTokenButtonDefaultBorder';
-  ThemesResStrings[72].Res := @SThemeTokenFocus; ThemesResStrings[72].Name := 'SThemeTokenFocus';
-  ThemesResStrings[73].Res := @SThemeTokenRequiredMark; ThemesResStrings[73].Name := 'SThemeTokenRequiredMark';
-  ThemesResStrings[74].Res := @SThemeTokenRequiredBorder; ThemesResStrings[74].Name := 'SThemeTokenRequiredBorder';
-  ThemesResStrings[75].Res := @SThemeTokenStatusbarBg; ThemesResStrings[75].Name := 'SThemeTokenStatusbarBg';
-  ThemesResStrings[76].Res := @SThemeTokenStatusbarFg; ThemesResStrings[76].Name := 'SThemeTokenStatusbarFg';
-  ThemesResStrings[77].Res := @SThemeTokenStatusbarFgDim; ThemesResStrings[77].Name := 'SThemeTokenStatusbarFgDim';
-  ThemesResStrings[78].Res := @SThemeTokenStatusbarBorder; ThemesResStrings[78].Name := 'SThemeTokenStatusbarBorder';
-  ThemesResStrings[79].Res := @SThemeTokenTooltipBg; ThemesResStrings[79].Name := 'SThemeTokenTooltipBg';
-  ThemesResStrings[80].Res := @SThemeTokenTooltipFg; ThemesResStrings[80].Name := 'SThemeTokenTooltipFg';
-  ThemesResStrings[81].Res := @SThemeTokenTooltipBorder; ThemesResStrings[81].Name := 'SThemeTokenTooltipBorder';
-  ThemesResStrings[82].Res := @SThemeTokenInspectorBg; ThemesResStrings[82].Name := 'SThemeTokenInspectorBg';
-  ThemesResStrings[83].Res := @SThemeTokenInspectorSplitter; ThemesResStrings[83].Name := 'SThemeTokenInspectorSplitter';
-  ThemesResStrings[84].Res := @SThemeTokenInspectorGrid; ThemesResStrings[84].Name := 'SThemeTokenInspectorGrid';
-  ThemesResStrings[85].Res := @SThemeTokenInspectorGutter; ThemesResStrings[85].Name := 'SThemeTokenInspectorGutter';
-  ThemesResStrings[86].Res := @SThemeTokenInspectorGutterEdge; ThemesResStrings[86].Name := 'SThemeTokenInspectorGutterEdge';
-  ThemesResStrings[87].Res := @SThemeTokenInspectorHeaderBg; ThemesResStrings[87].Name := 'SThemeTokenInspectorHeaderBg';
-  ThemesResStrings[88].Res := @SThemeTokenInspectorHeaderFg; ThemesResStrings[88].Name := 'SThemeTokenInspectorHeaderFg';
-  ThemesResStrings[89].Res := @SThemeTokenInspectorCategory; ThemesResStrings[89].Name := 'SThemeTokenInspectorCategory';
-  ThemesResStrings[90].Res := @SThemeTokenInspectorSelected; ThemesResStrings[90].Name := 'SThemeTokenInspectorSelected';
-  ThemesResStrings[91].Res := @SThemeTokenInspectorHot; ThemesResStrings[91].Name := 'SThemeTokenInspectorHot';
-  ThemesResStrings[92].Res := @SThemeTokenInspectorName; ThemesResStrings[92].Name := 'SThemeTokenInspectorName';
-  ThemesResStrings[93].Res := @SThemeTokenInspectorReadonly; ThemesResStrings[93].Name := 'SThemeTokenInspectorReadonly';
-  ThemesResStrings[94].Res := @SThemeTokenInspectorSubprop; ThemesResStrings[94].Name := 'SThemeTokenInspectorSubprop';
-  ThemesResStrings[95].Res := @SThemeTokenInspectorValue; ThemesResStrings[95].Name := 'SThemeTokenInspectorValue';
-  ThemesResStrings[96].Res := @SThemeTokenInspectorValueNondefault; ThemesResStrings[96].Name := 'SThemeTokenInspectorValueNondefault';
-  ThemesResStrings[97].Res := @SThemeTokenInspectorChipBorder; ThemesResStrings[97].Name := 'SThemeTokenInspectorChipBorder';
-  ThemesResStrings[98].Res := @SThemeTokenInspectorTabActive; ThemesResStrings[98].Name := 'SThemeTokenInspectorTabActive';
-  ThemesResStrings[99].Res := @SThemeTokenInspectorTabInactive; ThemesResStrings[99].Name := 'SThemeTokenInspectorTabInactive';
-  ThemesResStrings[100].Res := @SThemeTokenInspectorTabFg; ThemesResStrings[100].Name := 'SThemeTokenInspectorTabFg';
-  ThemesResStrings[101].Res := @SThemeTokenChartPaperBg; ThemesResStrings[101].Name := 'SThemeTokenChartPaperBg';
-  ThemesResStrings[102].Res := @SThemeTokenChartPlotBg; ThemesResStrings[102].Name := 'SThemeTokenChartPlotBg';
-  ThemesResStrings[103].Res := @SThemeTokenChartAxis; ThemesResStrings[103].Name := 'SThemeTokenChartAxis';
-  ThemesResStrings[104].Res := @SThemeTokenChartGrid; ThemesResStrings[104].Name := 'SThemeTokenChartGrid';
-  ThemesResStrings[105].Res := @SThemeTokenChartLabel; ThemesResStrings[105].Name := 'SThemeTokenChartLabel';
-  ThemesResStrings[106].Res := @SThemeTokenChartTitle; ThemesResStrings[106].Name := 'SThemeTokenChartTitle';
-  ThemesResStrings[107].Res := @SThemeTokenChartSubtitle; ThemesResStrings[107].Name := 'SThemeTokenChartSubtitle';
-  ThemesResStrings[108].Res := @SThemeTokenChartBorder; ThemesResStrings[108].Name := 'SThemeTokenChartBorder';
-  ThemesResStrings[109].Res := @SThemeTokenChartLegendFg; ThemesResStrings[109].Name := 'SThemeTokenChartLegendFg';
-  ThemesResStrings[110].Res := @SThemeTokenChartLegendBorder; ThemesResStrings[110].Name := 'SThemeTokenChartLegendBorder';
-  ThemesResStrings[111].Res := @SThemeTokenContentBg; ThemesResStrings[111].Name := 'SThemeTokenContentBg';
-  ThemesResStrings[112].Res := @SThemeTokenContentTitleBg; ThemesResStrings[112].Name := 'SThemeTokenContentTitleBg';
-  ThemesResStrings[113].Res := @SThemeTokenContentTitleFg; ThemesResStrings[113].Name := 'SThemeTokenContentTitleFg';
-  ThemesResStrings[114].Res := @SThemeTokenContentDescFg; ThemesResStrings[114].Name := 'SThemeTokenContentDescFg';
-  ThemesResStrings[115].Res := @SThemeTokenContentDivider; ThemesResStrings[115].Name := 'SThemeTokenContentDivider';
-  ThemesResStrings[116].Res := @SThemeTokenToggleFg; ThemesResStrings[116].Name := 'SThemeTokenToggleFg';
-  ThemesResStrings[117].Res := @SThemeTokenToggleBorder; ThemesResStrings[117].Name := 'SThemeTokenToggleBorder';
-  ThemesResStrings[118].Res := @SThemeTokenToggleHoverBg; ThemesResStrings[118].Name := 'SThemeTokenToggleHoverBg';
-  ThemesResStrings[119].Res := @SThemeTokenSplitpanelHeaderBg; ThemesResStrings[119].Name := 'SThemeTokenSplitpanelHeaderBg';
-  ThemesResStrings[120].Res := @SThemeTokenSplitpanelHeaderFg; ThemesResStrings[120].Name := 'SThemeTokenSplitpanelHeaderFg';
-  ThemesResStrings[121].Res := @SThemeTokenSplitpanelFooterBg; ThemesResStrings[121].Name := 'SThemeTokenSplitpanelFooterBg';
-  ThemesResStrings[122].Res := @SThemeTokenSplitpanelFooterFg; ThemesResStrings[122].Name := 'SThemeTokenSplitpanelFooterFg';
-  ThemesResStrings[123].Res := @SThemeTokenSplitpanelDivider; ThemesResStrings[123].Name := 'SThemeTokenSplitpanelDivider';
-  ThemesResStrings[124].Res := @SThemeTokenSplitpanelPaneBg; ThemesResStrings[124].Name := 'SThemeTokenSplitpanelPaneBg';
-  ThemesResStrings[125].Res := @SThemeVariantRegisterFailedFormat; ThemesResStrings[125].Name := 'SThemeVariantRegisterFailedFormat';
+  ThemesResStrings[69].Res := @SThemeTokenFocus; ThemesResStrings[69].Name := 'SThemeTokenFocus';
+  ThemesResStrings[70].Res := @SThemeTokenRequiredMark; ThemesResStrings[70].Name := 'SThemeTokenRequiredMark';
+  ThemesResStrings[71].Res := @SThemeTokenRequiredBorder; ThemesResStrings[71].Name := 'SThemeTokenRequiredBorder';
+  ThemesResStrings[72].Res := @SThemeTokenStatusbarBg; ThemesResStrings[72].Name := 'SThemeTokenStatusbarBg';
+  ThemesResStrings[73].Res := @SThemeTokenStatusbarFg; ThemesResStrings[73].Name := 'SThemeTokenStatusbarFg';
+  ThemesResStrings[74].Res := @SThemeTokenStatusbarFgDim; ThemesResStrings[74].Name := 'SThemeTokenStatusbarFgDim';
+  ThemesResStrings[75].Res := @SThemeTokenStatusbarBorder; ThemesResStrings[75].Name := 'SThemeTokenStatusbarBorder';
+  ThemesResStrings[76].Res := @SThemeTokenTooltipBg; ThemesResStrings[76].Name := 'SThemeTokenTooltipBg';
+  ThemesResStrings[77].Res := @SThemeTokenTooltipFg; ThemesResStrings[77].Name := 'SThemeTokenTooltipFg';
+  ThemesResStrings[78].Res := @SThemeTokenTooltipBorder; ThemesResStrings[78].Name := 'SThemeTokenTooltipBorder';
+  ThemesResStrings[79].Res := @SThemeTokenInspectorBg; ThemesResStrings[79].Name := 'SThemeTokenInspectorBg';
+  ThemesResStrings[80].Res := @SThemeTokenInspectorSplitter; ThemesResStrings[80].Name := 'SThemeTokenInspectorSplitter';
+  ThemesResStrings[81].Res := @SThemeTokenInspectorGrid; ThemesResStrings[81].Name := 'SThemeTokenInspectorGrid';
+  ThemesResStrings[82].Res := @SThemeTokenInspectorGutter; ThemesResStrings[82].Name := 'SThemeTokenInspectorGutter';
+  ThemesResStrings[83].Res := @SThemeTokenInspectorGutterEdge; ThemesResStrings[83].Name := 'SThemeTokenInspectorGutterEdge';
+  ThemesResStrings[84].Res := @SThemeTokenInspectorHeaderBg; ThemesResStrings[84].Name := 'SThemeTokenInspectorHeaderBg';
+  ThemesResStrings[85].Res := @SThemeTokenInspectorHeaderFg; ThemesResStrings[85].Name := 'SThemeTokenInspectorHeaderFg';
+  ThemesResStrings[86].Res := @SThemeTokenInspectorCategory; ThemesResStrings[86].Name := 'SThemeTokenInspectorCategory';
+  ThemesResStrings[87].Res := @SThemeTokenInspectorSelected; ThemesResStrings[87].Name := 'SThemeTokenInspectorSelected';
+  ThemesResStrings[88].Res := @SThemeTokenInspectorHot; ThemesResStrings[88].Name := 'SThemeTokenInspectorHot';
+  ThemesResStrings[89].Res := @SThemeTokenInspectorName; ThemesResStrings[89].Name := 'SThemeTokenInspectorName';
+  ThemesResStrings[90].Res := @SThemeTokenInspectorReadonly; ThemesResStrings[90].Name := 'SThemeTokenInspectorReadonly';
+  ThemesResStrings[91].Res := @SThemeTokenInspectorSubprop; ThemesResStrings[91].Name := 'SThemeTokenInspectorSubprop';
+  ThemesResStrings[92].Res := @SThemeTokenInspectorValue; ThemesResStrings[92].Name := 'SThemeTokenInspectorValue';
+  ThemesResStrings[93].Res := @SThemeTokenInspectorValueNondefault; ThemesResStrings[93].Name := 'SThemeTokenInspectorValueNondefault';
+  ThemesResStrings[94].Res := @SThemeTokenInspectorChipBorder; ThemesResStrings[94].Name := 'SThemeTokenInspectorChipBorder';
+  ThemesResStrings[95].Res := @SThemeTokenInspectorTabActive; ThemesResStrings[95].Name := 'SThemeTokenInspectorTabActive';
+  ThemesResStrings[96].Res := @SThemeTokenInspectorTabInactive; ThemesResStrings[96].Name := 'SThemeTokenInspectorTabInactive';
+  ThemesResStrings[97].Res := @SThemeTokenInspectorTabFg; ThemesResStrings[97].Name := 'SThemeTokenInspectorTabFg';
+  ThemesResStrings[98].Res := @SThemeTokenChartPaperBg; ThemesResStrings[98].Name := 'SThemeTokenChartPaperBg';
+  ThemesResStrings[99].Res := @SThemeTokenChartPlotBg; ThemesResStrings[99].Name := 'SThemeTokenChartPlotBg';
+  ThemesResStrings[100].Res := @SThemeTokenChartAxis; ThemesResStrings[100].Name := 'SThemeTokenChartAxis';
+  ThemesResStrings[101].Res := @SThemeTokenChartGrid; ThemesResStrings[101].Name := 'SThemeTokenChartGrid';
+  ThemesResStrings[102].Res := @SThemeTokenChartLabel; ThemesResStrings[102].Name := 'SThemeTokenChartLabel';
+  ThemesResStrings[103].Res := @SThemeTokenChartTitle; ThemesResStrings[103].Name := 'SThemeTokenChartTitle';
+  ThemesResStrings[104].Res := @SThemeTokenChartSubtitle; ThemesResStrings[104].Name := 'SThemeTokenChartSubtitle';
+  ThemesResStrings[105].Res := @SThemeTokenChartBorder; ThemesResStrings[105].Name := 'SThemeTokenChartBorder';
+  ThemesResStrings[106].Res := @SThemeTokenChartLegendFg; ThemesResStrings[106].Name := 'SThemeTokenChartLegendFg';
+  ThemesResStrings[107].Res := @SThemeTokenChartLegendBorder; ThemesResStrings[107].Name := 'SThemeTokenChartLegendBorder';
+  ThemesResStrings[108].Res := @SThemeTokenContentBg; ThemesResStrings[108].Name := 'SThemeTokenContentBg';
+  ThemesResStrings[109].Res := @SThemeTokenContentTitleBg; ThemesResStrings[109].Name := 'SThemeTokenContentTitleBg';
+  ThemesResStrings[110].Res := @SThemeTokenContentTitleFg; ThemesResStrings[110].Name := 'SThemeTokenContentTitleFg';
+  ThemesResStrings[111].Res := @SThemeTokenContentDescFg; ThemesResStrings[111].Name := 'SThemeTokenContentDescFg';
+  ThemesResStrings[112].Res := @SThemeTokenContentDivider; ThemesResStrings[112].Name := 'SThemeTokenContentDivider';
+  ThemesResStrings[113].Res := @SThemeTokenToggleFg; ThemesResStrings[113].Name := 'SThemeTokenToggleFg';
+  ThemesResStrings[114].Res := @SThemeTokenToggleBorder; ThemesResStrings[114].Name := 'SThemeTokenToggleBorder';
+  ThemesResStrings[115].Res := @SThemeTokenToggleHoverBg; ThemesResStrings[115].Name := 'SThemeTokenToggleHoverBg';
+  ThemesResStrings[116].Res := @SThemeTokenSplitpanelHeaderBg; ThemesResStrings[116].Name := 'SThemeTokenSplitpanelHeaderBg';
+  ThemesResStrings[117].Res := @SThemeTokenSplitpanelHeaderFg; ThemesResStrings[117].Name := 'SThemeTokenSplitpanelHeaderFg';
+  ThemesResStrings[118].Res := @SThemeTokenSplitpanelFooterBg; ThemesResStrings[118].Name := 'SThemeTokenSplitpanelFooterBg';
+  ThemesResStrings[119].Res := @SThemeTokenSplitpanelFooterFg; ThemesResStrings[119].Name := 'SThemeTokenSplitpanelFooterFg';
+  ThemesResStrings[120].Res := @SThemeTokenSplitpanelDivider; ThemesResStrings[120].Name := 'SThemeTokenSplitpanelDivider';
+  ThemesResStrings[121].Res := @SThemeTokenSplitpanelPaneBg; ThemesResStrings[121].Name := 'SThemeTokenSplitpanelPaneBg';
+  ThemesResStrings[122].Res := @SThemeVariantRegisterFailedFormat; ThemesResStrings[122].Name := 'SThemeVariantRegisterFailedFormat';
   SCRegisterResStrings('Vcl.Themes', ThemesResStrings);
   { Vcl.Themes }
 

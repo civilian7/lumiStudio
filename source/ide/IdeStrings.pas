@@ -124,6 +124,15 @@ resourcestring
   SLogPackageSigned = '서명한 파일: %d개';
   SOptionsProjectsFolder = '기본 프로젝트 폴더';
   SNewProjectCaption = '새 프로젝트';
+  SLanguageAddTitle = '언어 추가';
+  SLanguageRemoveTitle = '언어 제거';
+  SLanguageRemoveAsk = '''%s'' 언어의 번역 파일을 지울까요?';
+  SRemoveFromProjectAsk = '%s 파일을 프로젝트에서 제거할까요?';
+  SRemoveFromGroupAsk = '%s 프로젝트를 그룹에서 제거할까요?';
+  SAlreadyInGroup = '%s 프로젝트는 이미 그룹에 있습니다.';
+  SLanguageNotAdded = '''%s'' 언어를 추가할 수 없습니다. 이미 있거나 코드가 올바르지 않습니다.';
+  SProjectFileExists = '같은 이름의 파일이 프로젝트에 있어 추가하지 않았습니다: %s';
+  SProjectFileAdded = '프로젝트에 추가했습니다: %s';
   SRenameConflict = '%s 은(는) 이미 쓰이고 있습니다: %s. 그래도 바꾸시겠습니까?';
   SExtractInterfaceNoCounting = '%s 의 상위 클래스 %s 은(는) TInterfacedObject 를 이어받지 않습니다. QueryInterface, _AddRef, _Release 가 필요합니다';
   SRefactorNeedsSelection = '%s: 코드를 먼저 선택하십시오';
@@ -1102,7 +1111,16 @@ begin
 end;
 
 const
-  IdeStringItems: array[0..1066] of TResStringItem = (
+  IdeStringItems: array[0..1075] of TResStringItem = (
+    (Res: @SLanguageAddTitle; Name: 'SLanguageAddTitle'),
+    (Res: @SLanguageRemoveTitle; Name: 'SLanguageRemoveTitle'),
+    (Res: @SLanguageRemoveAsk; Name: 'SLanguageRemoveAsk'),
+    (Res: @SRemoveFromProjectAsk; Name: 'SRemoveFromProjectAsk'),
+    (Res: @SRemoveFromGroupAsk; Name: 'SRemoveFromGroupAsk'),
+    (Res: @SAlreadyInGroup; Name: 'SAlreadyInGroup'),
+    (Res: @SLanguageNotAdded; Name: 'SLanguageNotAdded'),
+    (Res: @SProjectFileExists; Name: 'SProjectFileExists'),
+    (Res: @SProjectFileAdded; Name: 'SProjectFileAdded'),
     (Res: @SRenameConflict; Name: 'SRenameConflict'),
     (Res: @SExtractInterfaceNoCounting; Name: 'SExtractInterfaceNoCounting'),
     (Res: @SRefactorNeedsSelection; Name: 'SRefactorNeedsSelection'),

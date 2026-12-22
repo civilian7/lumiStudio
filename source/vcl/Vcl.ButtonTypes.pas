@@ -106,24 +106,6 @@ function SCButtonMetrics(ASize: TButtonSize): TButtonMetrics;
 ///   이 결과 위에 얹는다(`TButton::primary`처럼 variant 이름 자체가 파트 셀렉터).</summary>
 function SCButtonColors(AVariant: TButtonVariant; AState: TControlStyleState; AEnabled: Boolean): TButtonColors;
 
-/// <summary>
-///   <b>기본 단추</b>(Enter 를 받는 단추)의 색. <c>button.default.*</c> 토큰을 읽습니다.
-/// </summary>
-/// <remarks>
-///   주의: <b>「기본 단추」와 「주요 단추」는 다른 것이다.</b> 기본 단추는 <b>Enter 를 누르면
-///   이것</b>이라는 <u>안내</u>이고, 주요 단추(<c>bvPrimary</c>)는 <b>이걸 누르라</b>는
-///   <u>권유</u>다. <c>Default := True</c> 가 변형을 <c>bvPrimary</c> 로 바꾸면 둘이 같은
-///   그림이 되어, 확인·닫기 같은 평범한 단추까지 <c>accent</c> 로 꽉 찬
-///   덩어리가 되어 <b>테마에서 혼자 튄다</b>.
-///   주의: 이 함수는 <c>button.default.bg</c>·<c>.fg</c>·<c>.border</c> 토큰을 읽는다 —
-///   폴백이 <c>accent.subtle</c>·<c>text.link</c>·<c>border</c> 로, 옅은 강조에 글자만 강조색인
-///   모양이다.
-/// </remarks>
-/// <param name="AState">단추 상태(보통/호버/눌림).</param>
-/// <param name="AEnabled">활성 여부. False 면 상태와 무관하게 비활성 토큰.</param>
-/// <returns>배경·글자·테두리 색.</returns>
-function SCDefaultButtonColors(AState: TControlStyleState; AEnabled: Boolean): TButtonColors;
-
 implementation
 
 {$REGION 'uses'}
@@ -342,35 +324,6 @@ begin
     Result.Bg := Theme('button.bg');
     Result.Fg := Theme('button.fg');
     Result.Border := Theme('button.border');
-  end;
-end;
-
-function SCDefaultButtonColors(AState: TControlStyleState; AEnabled: Boolean): TButtonColors;
-begin
-  if not AEnabled then
-  begin
-    Result.Bg := Theme('button.disabled.bg');
-    Result.Fg := Theme('button.disabled.fg');
-    Result.Border := Theme('border.subtle');
-
-    Exit;
-  end;
-
-  Result.Fg := Theme('button.default.fg');
-  Result.Border := Theme('button.default.border');
-
-  { 호버·눌림은 기본색을 밝기로 흔든다 — bvDanger·bvSuccess 와 같은 규칙이라 단추마다
-    반응이 다르게 느껴지지 않는다. }
-  var LDelta := IfThen(IsDarkTheme, 1, -1);
-  var LBase := Theme('button.default.bg');
-
-  case AState of
-    ssHover:
-      Result.Bg := LBase.AdjustBrightness(10 * LDelta);
-    ssPressed:
-      Result.Bg := LBase.AdjustBrightness(-8 * LDelta);
-  else
-    Result.Bg := LBase;
   end;
 end;
 

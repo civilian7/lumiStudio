@@ -266,6 +266,13 @@ type
     /// </remarks>
     procedure ActionChange(Sender: TObject; CheckDefaults: Boolean); override;
     procedure DoClick; override;
+    procedure DoEnter; override;
+    procedure DoExit; override;
+    /// <summary>
+    ///   Enter 를 누르면 이 단추가 눌리는가 — 포커스가 있는 단추, 포커스가 단추에 없으면 기본 단추.
+    ///   점선 사각형은 이 단추 하나에만 그린다.
+    /// </summary>
+    function  TakesEnter: Boolean;
     function  ValidateBeforeClick: Boolean;
     procedure Loaded; override;
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
@@ -4405,6 +4412,48 @@ begin
   Invalidate;
 end;
 
+{ the form's default buttons drawn again: the dotted frame moves to and from them with the focus }
+procedure RepaintDefaultButtons(AFrom: TCustomButton);
+
+  procedure Walk(AControl: Vcl.Base.Controls.TControl);
+  begin
+    for var I := 0 to AControl.ChildCount - 1 do
+    begin
+      var Child := AControl.Children[I];
+      if (Child is TCustomButton) and TCustomButton(Child).FDefault then
+        Child.Invalidate;
+      Walk(Child);
+    end;
+  end;
+
+begin
+  var Form := GetParentForm(AFrom);
+  if Assigned(Form) and not (csDestroying in Form.ComponentState) then
+    Walk(Form);
+end;
+
+procedure TCustomButton.DoEnter;
+begin
+  inherited;
+  RepaintDefaultButtons(Self);
+end;
+
+procedure TCustomButton.DoExit;
+begin
+  inherited;
+  RepaintDefaultButtons(Self);
+end;
+
+function TCustomButton.TakesEnter: Boolean;
+begin
+  if Focused then
+    Exit(True);
+  if not FDefault or not Enabled then
+    Exit(False);
+  var Form := GetParentForm(Self);
+  Result := not Assigned(Form) or not (Form.ActiveControl is TCustomButton);
+end;
+
 procedure TCustomButton.SetDefault(AValue: Boolean);
 begin
   if FDefault <> AValue then
@@ -4413,7 +4462,7 @@ begin
 
     { 주의: <b>여기서 Variant 를 건드리지 않는다.</b> <c>bvPrimary</c> 로 올리면
       「기본 단추」와 「주요 단추」가 같은 그림이 되고 되돌릴 수도 없다(한 번
-      바꾼 Variant 는 Default 를 꺼도 남는다). 기본 단추의 색은 그릴 때 정한다(Paint 참조). }
+      바꾼 Variant 는 Default 를 꺼도 남는다). 기본 단추는 색이 아니라 점선으로 표시한다(TakesEnter). }
     Invalidate;
   end;
 end;
@@ -4741,36 +4790,17 @@ begin
   var LVariant := FVariant;
 
   { 주의: <b>기본 단추는 주요 단추가 아니다.</b> <c>FDefault</c> 를 <c>bvPrimary</c> 로
-    올려 accent 로 꽉 채우면 「확인」·「닫기」 같은 평범한 단추가 <b>테마에서 혼자
+    올려 accent 로 칠하면 「확인」·「닫기」 같은 평범한 단추가 <b>테마에서 혼자
     튀는 덩어리</b>가 된다. 기본 단추는 「Enter 를 누르면 이것」이라는
-    <u>안내</u>이지 「이걸 누르라」는 <u>권유</u>가 아니다.
-    주의: 그래서 <c>button.default.*</c> 토큰으로 그린다 — 옅은 강조 배경에 글자만 강조색이다.
-    <c>Variant</c> 를 <b>직접</b> Primary 로 지정한 단추는 그대로 accent 로 남는다. }
-  var LColors: TButtonColors;
-
-  if FDefault and (LVariant = bvDefault) then
-  begin
-    LColors := SCDefaultButtonColors(LState, Enabled);
-  end
-  else
-  begin
-    LColors := SCButtonColors(LVariant, LState, Enabled);
-  end;
+    <u>안내</u>이지 「이걸 누르라」는 <u>권유</u>가 아니다. 색은 다른 단추와 같고, 아래의
+    점선 사각형으로만 표시한다(TakesEnter). }
+  var LColors := SCButtonColors(LVariant, LState, Enabled);
 
   { 주의: 상태 전환 중이면 이전 상태 색과 섞는다 — 마우스를 올리고 내릴 때 색이 흐른다.
     SCButtonColors 가 상태를 인자로 받으므로 이전 상태 색을 그대로 다시 얻을 수 있다. }
   if StateBlend < 1 then
   begin
-    var LPrevColors: TButtonColors;
-
-    if FDefault and (LVariant = bvDefault) then
-    begin
-      LPrevColors := SCDefaultButtonColors(PrevVisualState, Enabled);
-    end
-    else
-    begin
-      LPrevColors := SCButtonColors(LVariant, PrevVisualState, Enabled);
-    end;
+    var LPrevColors := SCButtonColors(LVariant, PrevVisualState, Enabled);
 
     LColors.Bg := BlendStateColor(LPrevColors.Bg, LColors.Bg);
     LColors.Fg := BlendStateColor(LPrevColors.Fg, LColors.Fg);
@@ -4869,10 +4899,10 @@ begin
       LStyle.FontStyleSet and (fsBold in LStyle.FontStyle));
   end;
 
-  { 포커스 — Windows 관례대로 글자색 점선 사각형.
+  { Enter 를 받는 단추(포커스가 있는 단추, 없으면 기본 단추) — Windows 관례대로 글자색 점선 사각형.
     주의: 강조색 실선 링을 썼더니 버튼 안에 별개의 상자가 든 것처럼 보였다. 색은 테두리·강조선과
       헷갈리지 않도록 그 버튼의 글자색을 쓰고, 위치는 글자를 감싸도록 안쪽으로 더 들인다. }
-  if Focused then
+  if TakesEnter then
   begin
     var LInset := MulDiv(4, FCurrentPPI, 96);
     D2D.DrawFocusRect(

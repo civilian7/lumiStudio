@@ -399,9 +399,15 @@ begin
   for var Source in AFiles do
   begin
     var Target := TPath.Combine(Shell.FFolder, ExtractFileName(Source));
-    if not FileExists(Source) or SameText(ExpandFileName(Source), ExpandFileName(Target)) or FileExists(Target) then
+    if not FileExists(Source) or SameText(ExpandFileName(Source), ExpandFileName(Target)) then
       Continue;
+    if FileExists(Target) then
+    begin
+      Shell.Log(SRes(@SProjectFileExists, [ExtractFileName(Source)]), okWarning);
+      Continue;
+    end;
     TFile.Copy(Source, Target);
+    Shell.Log(SRes(@SProjectFileAdded, [Target]));
     { a unit's form comes with it }
     var SourceForm := ChangeFileExt(Source, '.form');
     if SameText(ExtractFileExt(Source), '.pas') and FileExists(SourceForm) and
@@ -725,7 +731,7 @@ begin
     if not SameText(Project, Shell.FFolder) then
       Others := Others + [Project];
   var Needed := DependenciesOf(Shell.FFolder);
-  var Dialog := Shell.ModalDialog(PlainCaption(SRes(@SCmdProjectDependencies)) + ' - ' + ExtractFileName(Shell.FFolder), dsMedium);
+  var Dialog := Shell.ModalDialog(DialogCaption(SRes(@SCmdProjectDependencies)) + ' - ' + ExtractFileName(Shell.FFolder), dsMedium);
   try
     var Boxes := TListBox.Create(Dialog);
     Boxes.Parent := Dialog;
@@ -791,6 +797,16 @@ begin
   if not Result then
     Exit;
   GroupProjects := Kept;
+  { what it needed and what needed it: gone with it, else the others would go on building it }
+  var KeptDependencies: TArray<string> := nil;
+  for var Pair in GroupDependencies do
+  begin
+    var Sides := Pair.Split([#9]);
+    if not SameText(Sides[0], ExcludeTrailingPathDelimiter(AFolder)) and
+      not SameText(Sides[High(Sides)], ExcludeTrailingPathDelimiter(AFolder)) then
+      KeptDependencies := KeptDependencies + [Pair];
+  end;
+  GroupDependencies := KeptDependencies;
   SaveGroup;
   { the active one gone: the first left becomes it, none left: no project open (the empty group stays) }
   if SameText(ExcludeTrailingPathDelimiter(AFolder), Shell.FFolder) and (Length(GroupProjects) > 0) then
@@ -2298,7 +2314,17 @@ begin
     Exit;
   end;
   try
-    TDirectory.Delete(Target, True);
+    { all of out\ but the project's archives (Archive Project): backups, not build output }
+    if AUnitsOnly or not DirectoryExists(TPath.Combine(Target, 'archive')) then
+      TDirectory.Delete(Target, True)
+    else
+    begin
+      for var Folder in TDirectory.GetDirectories(Target) do
+        if not SameText(ExtractFileName(Folder), 'archive') then
+          TDirectory.Delete(Folder, True);
+      for var FileName in TDirectory.GetFiles(Target) do
+        TFile.Delete(FileName);
+    end;
   except
     on E: Exception do
     begin
@@ -2452,9 +2478,9 @@ begin
     end;
     { the interface's resourcestring sections (an implementation's strings cannot be named from another unit) }
     var InSection := False;
-    for var Line in Lines do
+    for var LineIndex := 0 to High(Lines) do
     begin
-      var Text := Trim(Line);
+      var Text := Trim(Lines[LineIndex]);
       var Word := LowerCase(Text);
       if Word = 'implementation' then
         Break;
@@ -2475,8 +2501,15 @@ begin
         Continue;
       end;
       var Equal := Pos('=', Text);
-      if (Equal > 1) and IsValidIdent(Trim(Copy(Text, 1, Equal - 1))) and (Pos('''', Text) > Equal) then
+      if (Equal > 1) and IsValidIdent(Trim(Copy(Text, 1, Equal - 1))) then
       begin
+        { a value written on several lines: up to the line that ends it }
+        var NextLine := LineIndex + 1;
+        while not Text.EndsWith(';') and (NextLine <= High(Lines)) do
+        begin
+          Text := Text + ' ' + Trim(Lines[NextLine]);
+          Inc(NextLine);
+        end;
         var Item := Default(TProjectResString);
         Item.UnitName := UnitName;
         Item.Name := Trim(Copy(Text, 1, Equal - 1));
@@ -2505,6 +2538,9 @@ end;
 
 procedure TIdeProject.UpdateProjectLanguages;
 begin
+  { no language: no file to write, and nothing for the program to register }
+  if ProjectLanguageCodes = nil then
+    Exit;
   var Strings := ProjectResourceStrings;
   { each language's file: what is translated kept, the strings new since with the text compiled in }
   for var Code in ProjectLanguageCodes do

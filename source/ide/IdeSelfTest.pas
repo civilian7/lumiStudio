@@ -1004,6 +1004,64 @@ begin
   end;
 end;
 
+{ Project menu: Clean keeps the archives, a language file takes a string written on several lines, removing the last
+  language ends its commands; the dotted frame of a dialog's default button (the button Enter presses, one at a time) }
+procedure TestProjectMenu;
+begin
+  var Folder := ExtractFilePath(ExpandFileName(ParamStr(1))) + 'projectmenu';
+  if DirectoryExists(Folder) then
+    TDirectory.Delete(Folder, True);
+  ForceDirectories(Folder + '\out\archive');
+  ForceDirectories(Folder + '\out\dcu');
+  TFile.WriteAllText(Folder + '\Menu.lumiproj', '{ "main": "Menu.fpr", "paths": ["."] }');
+  TFile.WriteAllText(Folder + '\Menu.fpr', 'program Menu;'#13#10#13#10'uses'#13#10'  MenuText;'#13#10#13#10'begin'#13#10'end.'#13#10);
+  TFile.WriteAllText(Folder + '\MenuText.pas', 'unit MenuText;'#13#10#13#10'interface'#13#10#13#10'resourcestring'#13#10 +
+    '  SLong = ''one; '' +'#13#10'    ''two''#13#10''three'';'#13#10'  SNext = ''it''''s'';'#13#10#13#10'implementation'#13#10#13#10'end.'#13#10);
+  for var FileName in ['out\archive\kept.zip', 'out\dcu\Menu.ppu', 'out\Menu.exe'] do
+    TFile.WriteAllText(Folder + '\' + FileName, 'x');
+
+  var FolderBefore := Shell.FFolder;
+  Shell.FFolder := Folder;
+  try
+    Shell.ProjectArea.CleanProject(False);
+    Check('project menu: clean keeps the archives', FileExists(Folder + '\out\archive\kept.zip') and
+      not FileExists(Folder + '\out\Menu.exe') and not DirectoryExists(Folder + '\out\dcu'), Folder);
+
+    var NoneYet := Shell.ContextOf('languages');
+    Shell.ProjectArea.UpdateProjectLanguages;
+    var NothingMade := not FileExists(Folder + '\ProjectLanguages.pas');
+    ForceDirectories(Folder + '\data\lang\en');
+    var Strings := '';
+    for var Item in Shell.ProjectArea.ProjectResourceStrings do
+      Strings := Strings + Item.Name + '=' + Item.Text + '|';
+    Check('project menu: languages', not NoneYet and NothingMade and Shell.ContextOf('languages') and
+      (Strings = 'SLong=one; two\nthree|SNext=it''s|'), Strings);
+  finally
+    Shell.FFolder := FolderBefore;
+  end;
+
+  var Dialog := Shell.ModalDialog('Default', dsSmall);
+  try
+    var Name := Vcl.Edit.TEdit.Create(Dialog);
+    Name.Parent := Dialog;
+    var Ok := Vcl.Buttons.TButton.Create(Dialog);
+    Ok.Parent := Dialog;
+    Ok.Default := True;
+    var Cancel := Vcl.Buttons.TButton.Create(Dialog);
+    Cancel.Parent := Dialog;
+    Dialog.ActiveControl := Name;
+    var InBox := TPictured(Ok).TakesEnter and not TPictured(Cancel).TakesEnter;
+    Dialog.ActiveControl := Cancel;
+    var OnCancel := not TPictured(Ok).TakesEnter and TPictured(Cancel).TakesEnter;
+    Dialog.ActiveControl := Ok;
+    var OnOk := TPictured(Ok).TakesEnter and not TPictured(Cancel).TakesEnter;
+    Check('default button: one dotted frame', InBox and OnCancel and OnOk,
+      Format('box %s cancel %s ok %s', [BoolToStr(InBox, True), BoolToStr(OnCancel, True), BoolToStr(OnOk, True)]));
+  finally
+    Dialog.Free;
+  end;
+end;
+
 { the editor's checks by name (LUMI_SELFTEST_ONLY=xmlDocKeys,commentTips): a change's own checks, alone }
 function RunEditorTest(const AName: string; AEditor: TCodeEditor): Boolean;
 begin
@@ -1030,6 +1088,8 @@ begin
     TestModelTab(AEditor)
   else if SameText(AName, 'refactorings') then
     TestRefactorings(AEditor)
+  else if SameText(AName, 'projectMenu') then
+    TestProjectMenu
   else
     Result := False;
 end;
@@ -6168,7 +6228,9 @@ begin
     Shell.OpenFolder(SecondProject);
     var Activated := SameText(Shell.FFolder, SecondProject);
     Shell.OpenFolder(FirstProject);
-    var GroupRemoved := Shell.ProjectArea.RemoveProjectFromGroup(SecondProject) and (Length(Shell.ProjectArea.GroupProjects) = 1);
+    Shell.ProjectArea.GroupDependencies := [Shell.FFolder + #9 + ExcludeTrailingPathDelimiter(SecondProject)];
+    var GroupRemoved := Shell.ProjectArea.RemoveProjectFromGroup(SecondProject) and (Length(Shell.ProjectArea.GroupProjects) = 1) and
+      (Shell.ProjectArea.GroupDependencies = nil);
     var GroupFileMade := Shell.ProjectArea.GroupFile;
     Shell.ProjectArea.GroupFile := '';
     Shell.ProjectArea.GroupProjects := nil;
@@ -8139,6 +8201,7 @@ begin
       Check('declaration tip', Tip.StartsWith('property TCircle.Radius: Integer') and Tip.Contains('Shapes.pas (5)'), Tip);
       TestCommentTips(CompletionEditor);
       TestRefactorings(CompletionEditor);
+      TestProjectMenu;
       CompletionEditor.Text := SavedShapes;
     end;
     { the navigation bar: the unit's types, the caret's method chosen }

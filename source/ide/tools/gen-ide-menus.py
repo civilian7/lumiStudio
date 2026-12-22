@@ -275,14 +275,14 @@ project|프로젝트(&P)|&Project|
   project.resources|리소스와 이미지(&G)...|Resources and Ima&ges...||project
   project.languages|언어(&L)|&Languages|
     project.languages.add|추가(&A)...|&Add...||project
-    project.languages.remove|제거(&R)...|&Remove...||project
-    project.languages.update|언어 파일 갱신(&U)|&Update Language Files||project
-  project.deployment|배포(&D)|&Deployment||project
+    project.languages.remove|제거(&R)...|&Remove...||languages
+    project.languages.update|언어 파일 갱신(&U)|&Update Language Files||languages
+  project.deployment|배포(&D)|&Deployment||idle
   project.installer|설치 스크립트(&T)|Ins&taller Script|
     project.installer.edit|스크립트 편집(&E)|&Edit Script||project
     project.installer.custom|사용자 지정 스크립트 편집(&U)|Edit C&ustom Script||customInstaller
     project.installer.check|구문 검사(&S)|Check &Syntax||project
-  project.addToRepository|저장소에 추가(&E)...|Add to R&epository...||project
+  project.addToRepository|저장소에 추가(&E)...|Add to R&epository...||formShown
   project.saveAsTemplate|프로젝트 템플릿 만들기(&K)...|Ma&ke Project Template...||project
   -
   project.options|옵션(&O)...|&Options...|Shift+Ctrl+F11|project
@@ -398,6 +398,8 @@ CONDITIONS = {
     'code': 'a code editor in front (not its form)',
     'writable': 'a code editor in front that can be changed',
     'design': 'a form designer in front',
+    'formShown': 'a form or its unit in front',
+    'languages': 'a project with languages open',
     'designSelection': 'a form designer in front, a component chosen',
     'codeOrDesign': 'a code editor or a form designer in front',
     'undo': 'the editor or designer in front can undo',
