@@ -1220,7 +1220,13 @@ begin
   end;
 
   FInstance.RelayoutStack;
+
+  { 창은 여기서 만든다 — 폼의 Handle 은 읽는다고 창을 만들지 않는다(0 이면 아무것도 뜨지 않았다). 모서리는 창이
+    있어야 잘리므로 이때 자른다. }
+  LW.HandleNeeded;
+  LW.UpdateRegion;
   Winapi.Windows.ShowWindow(LW.Handle, SW_SHOWNA);
+  LW.Visible := True;
 
   { fsStayOnTop 만으로는 <b>이미 떠 있는 다른 topmost 창</b>(시스템 알림 토스트 등) 아래에
     깔린다 — topmost 끼리는 z-order 가 따로 있고, 나중에 올라온 쪽이 위이기 때문이다.
