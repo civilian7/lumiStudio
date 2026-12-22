@@ -15,7 +15,7 @@ uses
   Vcl.TextEditor.SharedEditors, Vcl.TextEditor.StickyScroll, Vcl.TextEditor.Types, Vcl.TextEditor.Utils, Vcl.StatusBar, Vcl.ImageBox,
   LumiPe, LumiAbi, Vcl.RadioGroup, Vcl.ActionTargets, Vcl.CheckControls, Insight.Docs, Insight.XmlDoc, Insight.Diagram, Vcl.Mermaid, IdeModelViewer,
   IdeFormSearch, IdeStructSearch, IdeSpell, IdeDiagTools, IdeHeapSnapshots, IdeToolPalette, IdeSplash, IdeFormPositioner, IdeMenus, IdeDelphiSettings, IdeTypes, IdeOptions,
-  IdeCommands, IdeDebugger, IdeProgramLog, IdeElevation, IdeTests, IdeNewProject, IdeLanguageEditor, IdeManual, IdeGit, IdeDesktops, IdeMessages, IdeHelp, IdeRefactor, IdeCodeInsight, IdeXmlDoc,
+  IdeCommands, IdeDebugger, IdeProgramLog, IdeElevation, IdeTests, IdeNewProject, IdeLanguageEditor, IdeManual, IdeGit, IdeFileSync, IdeDesktops, IdeMessages, IdeHelp, IdeRefactor, IdeCodeInsight, IdeXmlDoc,
   IdeDiagnostics, IdeSettings, IdeProject, IdeRun, IdeFormDesigner, IdeStartPage, IdeApiClient, IdeMacros, IdePackageEditor, IdeComponentWizards, IdeMinimapPreview,
   IdeModuleApi, IdeProjectApi, IdeDebugApi, IdeAreaApi, IdeUiApi, IdeInsightApi, IdeExtensionApi, IdeDesignApi, IdeThemeEditor, IdeStatusLine,
   IdeRepository;
@@ -314,6 +314,7 @@ type
     Desktops: TIdeDesktops;
     { git: the changes panel (status, diff, commit), history, branches, pull and push, blame, the changed lines' marks }
     Git: TIdeGit;
+    FileSync: TIdeFileSync;
     { the project's tests (DUnitX-like test projects): the Test Insight panel, running and debugging them, code coverage }
     Testing: TIdeTests;
     { File > New > Project (the project templates, the new project's details, the default project folder) and
@@ -1184,6 +1185,8 @@ type
     { a code node: its line in the editor }
     procedure GoToStructureNode(ANode: TTreeNode);
     procedure SaveAll;
+    { the next (1) or the previous (-1) tab; after the last one the first }
+    procedure StepTab(ADirection: Integer);
     { Options > Formatter > Format on save: a Pascal file formatted before it is written }
     procedure FormatOnSave(AEditor: TCodeEditor; const AFileName: string);
     { what the IDE does for a menu command (nil: not yet) }
@@ -1728,6 +1731,7 @@ begin
   MessageArea := TIdeMessages.Create(Self);
   Desktops := TIdeDesktops.Create(Self);
   Git := TIdeGit.Create(Self);
+  FileSync := TIdeFileSync.Create(Self);
   Testing := TIdeTests.Create(Self);
   NewProjects := TIdeNewProject.Create(Self);
   LanguageEditor := TIdeLanguageEditor.Create(Self);
@@ -3157,9 +3161,10 @@ begin
   RegisterCommand('git.commit', function: string begin Result := 'Commit the checked changed files'; end,
     procedure(ACall: TCommandCall)
     begin
+      SaveAll;
       Git.GitRefresh;
       if not Git.GitCommit(ACall.ArgText('message', '')) then
-        raise Exception.Create('nothing committed');
+        raise Exception.Create('nothing committed: ' + WithoutCredentials(Git.GitError));
     end, 'git', '', '', '', Self);
   RegisterCommand('debug.setValue', function: string begin Result := 'Change a variable in the paused program'; end,
     procedure(ACall: TCommandCall)
@@ -3385,9 +3390,9 @@ begin
       ACall.Result := FormDesigner.FormText(Design);
     end, 'designer', '', '', '', Self);
   RegisterCommand('window.nextTab', function: string begin Result := 'Next Tab'; end,
-    procedure(ACall: TCommandCall) begin Tabs.SelectNextPage(True); end, 'window', 'Ctrl+Tab', '', '', Self);
+    procedure(ACall: TCommandCall) begin StepTab(1); end, 'window', 'Ctrl+Tab', '', '', Self);
   RegisterCommand('window.previousTab', function: string begin Result := 'Previous Tab'; end,
-    procedure(ACall: TCommandCall) begin Tabs.SelectNextPage(False); end, 'window', 'Shift+Ctrl+Tab', '', '', Self);
+    procedure(ACall: TCommandCall) begin StepTab(-1); end, 'window', 'Shift+Ctrl+Tab', '', '', Self);
   RegisterCommand('welcome.customize', function: string begin Result := 'Customize Welcome Page'; end,
     procedure(ACall: TCommandCall) begin StartPage.CustomizeWelcome; end, 'view', '', '', '', Self);
   RegisterCommand('welcome.reload', function: string begin Result := 'Reload Welcome Page'; end,
@@ -3867,8 +3872,10 @@ begin
   ApplyTabLook(Self);
   HighlightFocusedPanel;
   WatchProjectFiles;
-  { a form file changed outside the designer: the open form made again from it }
+  { a file changed outside: its editor's text read again, then the form made again from its file }
+  FileSync.CheckFiles;
   FormDesigner.CheckFormFiles;
+  FileSync.Notify;
   MinimapPreview.Check;
   ModuleApi.Tick;
   { Follow the Editor: another tab in front - its file selected in the file explorer }
@@ -4808,7 +4815,7 @@ begin
       if Parent = '' then
         Exit;
       Url := Trim(Url);
-      Log(SRes(@SCloning, [Url]));
+      Log(SRes(@SCloning, [WithoutCredentials(Url)]));
       { the clone on a worker thread (a large one takes a while); the folder opened when it is there }
       var Shell := Self;
       TThread.CreateAnonymousThread(procedure
@@ -5758,8 +5765,24 @@ begin
   AEditor.TextPosition := Caret;
 end;
 
+procedure TIdeShell.StepTab(ADirection: Integer);
+begin
+  var Count := Tabs.PageCount;
+  var Index := Tabs.TabIndex;
+  for var Step := 1 to Count - 1 do
+  begin
+    Index := (Index + ADirection + Count) mod Count;
+    if Tabs.Pages[Index].TabVisible then
+    begin
+      Tabs.ActivePage := Tabs.Pages[Index];
+      Exit;
+    end;
+  end;
+end;
+
 procedure TIdeShell.SaveAll;
 begin
+  FileSync.CheckSaveAll;
   for var Index := 0 to Tabs.PageCount - 1 do
     { only what changed: a file written again for nothing moves its time (the build, a watcher) and may be formatted }
     if (Tabs.Pages[Index].ControlCount > 0) and (Tabs.Pages[Index].Controls[0] is TCodeEditor) and
@@ -7448,6 +7471,7 @@ begin
   FreeAndNil(LanguageEditor);
   ManualArea.Free;
   Git.Free;
+  FileSync.Free;
   Desktops.Free;
   MessageArea.Free;
   HelpArea.Free;
@@ -10836,7 +10860,10 @@ begin
     ReplaceEditorText(Editor, AText, AFollowCaret);
   end;
   if AToDisk or (Editor = nil) then
+  begin
     TFile.WriteAllText(AUnitFile, AText, TEncoding.UTF8);
+    FileSync.Written(AUnitFile);
+  end;
 end;
 
 { an undo step: the form text, then (when the unit changed too) #0 unit before #0 unit after #0 the caret after (the
@@ -13468,6 +13495,7 @@ begin
   if Language <> '' then
     Result.SetLanguage(Language);
   Result.LoadFromFile(AFileName);
+  FileSync.Settled(Result, AFileName);
   EmitEvent('module.opened', ['path', AFileName]);
   { Line Endings: the new lines as most of the file's; mixed ones made the same when the option says so }
   var MixedEndings, AnyEnding: Boolean;
@@ -13579,6 +13607,11 @@ begin
   { the unit and its form together, as Delphi saves them }
   var Design := FormDesigner.DesignOnPage(APage);
   var Editor := EditorOnPage(APage);
+  { changed outside since: written over only when the user says so }
+  if Assigned(Editor) and not FileSync.MaySave(Editor, APage.Hint) then
+    Abort;
+  if Assigned(Design) and Design.Modified and not FormDesigner.MaySaveDesign(Design) then
+    Abort;
   if Assigned(Editor) then
     RemoveEmptyHandlers(Editor, APage.Hint);
   if Assigned(Design) and Design.Modified then
@@ -13602,6 +13635,7 @@ procedure TIdeShell.SaveEditorFile(AEditor: TCodeEditor; const APath: string);
 begin
   try
     AEditor.SaveToFile(APath);
+    FileSync.Settled(AEditor, APath);
   except
     on E: Exception do
     begin
@@ -13628,6 +13662,7 @@ begin
         end;
         Stream.Clear;
         AEditor.SaveToStream(Stream);
+        FileSync.Settled(AEditor, APath);
       finally
         Stream.Free;
       end;

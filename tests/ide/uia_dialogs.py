@@ -68,7 +68,7 @@ def call(command, params=None, timeout=60):
     body = json.dumps({'jsonrpc': '2.0', 'id': 1, 'method': 'ide/call',
                        'params': {'command': command, 'args': params or {}}}).encode('utf-8')
     request = urllib.request.Request('http://127.0.0.1:%d/rpc' % instance()['http'], body,
-                                     {'Content-Type': 'application/json'})
+                                     {'Content-Type': 'application/json', 'Authorization': 'Bearer ' + instance()['token']})
     return json.loads(urllib.request.urlopen(request, timeout=timeout).read().decode('utf-8'))
 
 

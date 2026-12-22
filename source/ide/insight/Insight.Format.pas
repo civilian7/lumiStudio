@@ -50,13 +50,24 @@ begin
 end;
 
 type
-  TCommentState = (csCode, csBrace, csParen);
+  TCommentState = (csCode, csBrace, csParen, csBacktick, csQuotes);
 
-{ one line's code parts spaced: AState carries a brace or paren-star comment across lines }
-function SpaceLine(const ALine: string; var AState: TCommentState; const AOptions: TFormatOptions): string;
+{ one line's code parts spaced: AState carries a comment, or a string of several lines, across lines (AQuotes: how
+  many ' close it) }
+function SpaceLine(const ALine: string; var AState: TCommentState; var AQuotes: Integer; const AOptions: TFormatOptions): string;
 begin
   Result := '';
   var At := 1;
+  if AState = csQuotes then
+  begin
+    { the closing quotes are first on their line }
+    var Lead := Length(ALine) - Length(ALine.TrimLeft([' ', #9]));
+    if QuoteRun(ALine, Lead + 1) <> AQuotes then
+      Exit(ALine);
+    AState := csCode;
+    At := Lead + AQuotes + 1;
+    Result := Copy(ALine, 1, At - 1);
+  end;
   while At <= Length(ALine) do
   begin
     var Ch := ALine[At];
@@ -81,8 +92,31 @@ begin
           Inc(At);
           Continue;
         end;
+      csBacktick:
+        begin
+          { `` inside it is a ` }
+          var Doubled := (Ch = '`') and (At < Length(ALine)) and (ALine[At + 1] = '`');
+          Result := Result + (if Doubled then '``' else Ch);
+          if (Ch = '`') and not Doubled then
+            AState := csCode;
+          Inc(At, if Doubled then 2 else 1);
+          Continue;
+        end;
     end;
     { code }
+    if Ch = '`' then
+    begin
+      AState := csBacktick;
+      Result := Result + Ch;
+      Inc(At);
+      Continue;
+    end;
+    if (Ch = '''') and (QuoteRun(ALine, At) >= 3) and Odd(QuoteRun(ALine, At)) and (At + QuoteRun(ALine, At) > Length(ALine)) then
+    begin
+      AQuotes := QuoteRun(ALine, At);
+      AState := csQuotes;
+      Exit(Result + Copy(ALine, At, MaxInt));
+    end;
     if Ch = '''' then
     begin
       { a string to its end ('' inside it is a quote) }
@@ -368,6 +402,7 @@ begin
   var Lines := AText.Replace(#13#10, #10).Replace(#13, #10).Split([#10]);
   var Output: TArray<string> := nil;
   var State := csCode;
+  var Quotes := 0;
   var BlankRun := 0;
   for var Line in Lines do
   begin
@@ -384,7 +419,15 @@ begin
       end;
       Text := StringOfChar(' ', Indent) + Copy(Text, Lead, MaxInt);
     end;
-    Text := SpaceLine(Text, State, AOptions).TrimRight;
+    Text := SpaceLine(Text, State, Quotes, AOptions);
+    { the line's end is inside a string: its blanks and an empty line are the string's }
+    if State in [csBacktick, csQuotes] then
+    begin
+      BlankRun := 0;
+      Output := Output + [Text];
+      Continue;
+    end;
+    Text := Text.TrimRight;
     { so many blank lines at most }
     if Text = '' then
     begin
@@ -405,6 +448,8 @@ end;
 
 function SameTokens(const ABefore, AAfter: string): Boolean;
 begin
+  { a string's own line ends are written as the file's }
+  var SameEnds := function(const AText: string): string begin Result := AText.Replace(#13#10, #10); end;
   var Before := Tokenize(ABefore);
   var After := Tokenize(AAfter);
   if Length(Before) <> Length(After) then
@@ -418,7 +463,7 @@ begin
       if Before[Index].Lower <> After[Index].Lower then
         Exit(False);
     end
-    else if Before[Index].Text <> After[Index].Text then
+    else if SameEnds(Before[Index].Text) <> SameEnds(After[Index].Text) then
       Exit(False);
   end;
   Result := True;

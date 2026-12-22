@@ -78,7 +78,7 @@
       }
     },
     "git.switch": {
-      "description": "Switch branch",
+      "description": "Switch branch (called from another program: the user is asked first)",
       "args": {
         "type": "object",
         "properties": {

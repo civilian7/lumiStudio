@@ -26,6 +26,8 @@ type
 
 { AText's tokens; the last one is tkEnd at the end of the text }
 function Tokenize(const AText: string): TArray<TToken>;
+{ how many ' there are from AAt on (1-based) }
+function QuoteRun(const AText: string; AAt: Integer): Integer;
 
 implementation
 
@@ -38,6 +40,13 @@ end;
 function TToken.IsWord(const AWord: string): Boolean;
 begin
   Result := ((Kind = tkIdentifier) and SameText(Text, AWord)) or ((Kind = tkSymbol) and (Text = AWord));
+end;
+
+function QuoteRun(const AText: string; AAt: Integer): Integer;
+begin
+  Result := 0;
+  while (AAt + Result <= Length(AText)) and (AText[AAt + Result] = '''') do
+    Inc(Result);
 end;
 
 function Tokenize(const AText: string): TArray<TToken>;
@@ -183,23 +192,42 @@ begin
         Add(tkDirective, Start, Position, StartLine, StartColumn);
       Continue;
     end;
-    { ''' multi-line string ''' (the closing quotes on a line of their own) }
-    if (Ch = '''') and (Next = '''') and (Next(2) = '''') and CharInSet(Next(3), [#10, #13]) then
+    { ''' multi-line string ''' (the closing quotes first on their line; ''''' and so on: as many close it) }
+    var Quotes := QuoteRun(AText, Position);
+    if (Quotes >= 3) and Odd(Quotes) and CharInSet(Next(Quotes), [#10, #13]) then
     begin
-      Step;
-      Step;
+      for var Quote := 1 to Quotes do
+        Step;
+      var LineBlank := False;
+      while Position <= Length(AText) do
+      begin
+        if LineBlank and (Current = '''') and (QuoteRun(AText, Position) = Quotes) then
+        begin
+          for var Quote := 1 to Quotes do
+            Step;
+          Break;
+        end;
+        LineBlank := CharInSet(Current, [#10, #13]) or LineBlank and CharInSet(Current, [' ', #9]);
+        Step;
+      end;
+      Add(tkString, Start, Position, StartLine, StartColumn);
+      Continue;
+    end;
+    { `a string, over lines too` (`` inside it is a `) }
+    if Ch = '`' then
+    begin
       Step;
       while Position <= Length(AText) do
       begin
-        if (Current = '''') and (Next = '''') and (Next(2) = '''') then
+        if Current = '`' then
         begin
+          if Next <> '`' then
+            Break;
           Step;
-          Step;
-          Step;
-          Break;
         end;
         Step;
       end;
+      Step;
       Add(tkString, Start, Position, StartLine, StartColumn);
       Continue;
     end;

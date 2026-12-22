@@ -7,7 +7,7 @@ interface
 
 {$REGION 'uses'}
 uses
-  IdeShell;
+  IdeShell, IdeGit;
 {$ENDREGION}
 
 { the checks on the built IDE; the program ends with 1 when one failed }
@@ -7523,8 +7523,197 @@ begin
   TestMoveDockPanel;
 end;
 
+{ an open file changed by another program: read again, or left alone when the editor has changes }
+procedure TestFileSync;
+begin
+  var Folder := TPath.Combine(TPath.GetTempPath, 'lumi-sync-' + IntToStr(GetCurrentProcessId));
+  ForceDirectories(Folder);
+  var FileName := TPath.Combine(Folder, 'SyncCheck.pas');
+  var Before := 'one'#13#10'two'#13#10'three'#13#10'four'#13#10'five'#13#10;
+  TFile.WriteAllText(FileName, Before, TEncoding.UTF8);
+  var Editor := Shell.OpenFile(FileName);
+  var OnScreen := function: string begin Result := Editor.Text.Replace(#13#10, #10).TrimRight([#10]); end;
+
+  { every place a change can be: the text as on disk, not marked as changed, and one undo away }
+  var Failed := '';
+  for var After in ['zero|one|two|three|four|five', 'two|three|four|five', 'one|two|2a|2b|three|four|five', 'one|five',
+    'one|two|three|four|five|six', 'one|two|three|four', 'x', 'other|lines|only', 'one|two|three|four|five', '',
+    'one|two|three|four|five'] do
+  begin
+    var Shown := OnScreen();
+    TFile.WriteAllText(FileName, After.Replace('|', #13#10) + #13#10, TEncoding.UTF8);
+    Shell.FileSync.CheckFiles;
+    var Wanted := After.Replace('|', #10);
+    if (OnScreen() <> Wanted) or Editor.Modified then
+      Failed := Failed + Format('[%s: %s %s] ', [After, OnScreen().Replace(#10, '|'), BoolToStr(Editor.Modified, True)]);
+    Editor.DoUndo;
+    if OnScreen() <> Shown then
+      Failed := Failed + Format('[undo %s: %s] ', [After, OnScreen().Replace(#10, '|')]);
+    Editor.DoRedo;
+    Editor.Modified := False;
+  end;
+  Editor.TextPosition := GetPosition(2, 3);
+  TFile.WriteAllText(FileName, 'zero'#13#10 + Before, TEncoding.UTF8);
+  Shell.FileSync.CheckFiles;
+  Shell.FileSync.Notify;
+  var Caret := Editor.TextPosition;
+  Check('outside change: read again', (Failed = '') and (Caret.Line = 4) and (Caret.Char = 2) and
+    Shell.FileSync.LastNotice.Contains('SyncCheck.pas'), Format('%scaret %d of %d %s', [Failed, Caret.Line, Editor.Lines.Count, Shell.FileSync.LastNotice]));
+
+  { the editor has a change too: both stay, and saving does not write over the other program's text }
+  Editor.Lines.Add('mine');
+  Editor.Modified := True;
+  TFile.WriteAllText(FileName, 'theirs'#13#10, TEncoding.UTF8);
+  Shell.FileSync.CheckFiles;
+  Shell.FileSync.Notify;
+  var Kept := Editor.Text.Contains('mine') and Editor.Modified;
+  var Refused := False;
+  try
+    Shell.SaveActive;
+  except
+    on E: EAbort do
+      Refused := True;
+  end;
+  var OnDisk := TFile.ReadAllText(FileName, TEncoding.UTF8);
+  Check('outside change: not saved over', Kept and Refused and (Trim(OnDisk) = 'theirs'),
+    Format('kept %s, refused %s, disk "%s"', [BoolToStr(Kept, True), BoolToStr(Refused, True), Trim(OnDisk)]));
+  { written with what the editor shows: nothing left to ask, and saving goes on }
+  TFile.WriteAllText(FileName, Editor.Text, TEncoding.UTF8);
+  Shell.FileSync.CheckFiles;
+  var Settled := not Editor.Modified;
+  Editor.Lines.Add('more');
+  Editor.Modified := True;
+  Shell.SaveActive;
+  Check('outside change: settled', Settled and TFile.ReadAllText(FileName, TEncoding.UTF8).Contains('more'), BoolToStr(Settled, True));
+  Shell.CloseActive;
+  TDirectory.Delete(Folder, True);
+end;
+
+{ commits git has rules of its own for, a file in Windows' code page, and a pull and a push }
+procedure TestGitRules(const AProject: string);
+begin
+  var Said: string;
+  var Git := function(const AArguments: array of string): string
+    begin
+      RunToEnd('git', AArguments, Result, AProject, True);
+      Result := Trim(Result);
+    end;
+  var Notes := TPath.Combine(AProject, 'Notes.txt');
+  var Moved := TPath.Combine(AProject, 'Moved notes.txt');
+  var Korean := TPath.Combine(AProject, 'Korean.txt');
+  TFile.WriteAllText(Notes, 'a'#10'b'#10'c'#10'd'#10'e'#10'f'#10'g'#10'h'#10);
+  { "hangul" in code page 949 }
+  TFile.WriteAllBytes(Korean, [$C7, $D1, $B1, $DB, 10]);
+  Shell.Git.GitRefresh;
+  Shell.Git.GitCommit('notes');
+
+  Git(['mv', 'Notes.txt', 'Moved notes.txt']);
+  Shell.Git.GitRefresh;
+  var Renamed := Shell.Git.GitCommit('renamed');
+  var Tree := Git(['ls-tree', '--name-only', 'HEAD']);
+  Check('git: a renamed file', Renamed and Tree.Contains('Moved notes.txt') and not (#10 + Tree).Contains(#10'Notes.txt') and
+    (Shell.Git.GitPaths = nil), Shell.Git.GitError + ' ' + Tree.Replace(#10, ' '));
+
+  { staged in part outside: only that part }
+  TFile.WriteAllText(Moved, 'A'#10'b'#10'c'#10'd'#10'e'#10'f'#10'g'#10'h'#10);
+  Git(['add', '.']);
+  TFile.WriteAllText(Moved, 'A'#10'b'#10'c'#10'd'#10'e'#10'f'#10'g'#10'H'#10);
+  Shell.Git.GitRefresh;
+  var PartDone := Shell.Git.GitCommit('a part');
+  var Part := Git(['show', 'HEAD:Moved notes.txt']);
+  Check('git: a file staged in part', PartDone and Part.StartsWith('A') and Part.EndsWith('h') and (Length(Shell.Git.GitPaths) = 1),
+    Shell.Git.GitError + ' ' + Part.Replace(#10, ' '));
+  Shell.Git.GitCommit('the rest');
+
+  { a staged deletion, a cleared box that stays cleared }
+  Git(['rm', '-q', 'Korean.txt']);
+  TFile.WriteAllText(Moved, 'A'#10'b'#10);
+  Shell.Git.GitRefresh;
+  for var Index := 0 to High(Shell.Git.GitPaths) do
+    Shell.Git.GitList.Items[Index].Checked := not Shell.Git.GitPaths[Index].EndsWith('Moved notes.txt');
+  Shell.Git.GitRefresh;
+  var Chosen := Shell.Git.GitCommit('without the notes');
+  Check('git: only the checked files', Chosen and (Length(Shell.Git.GitPaths) = 1) and
+    Shell.Git.GitPaths[0].EndsWith('Moved notes.txt'), Shell.Git.GitError + ' ' + string.Join(' ', Shell.Git.GitPaths));
+  Shell.Git.GitList.Items[0].Checked := True;
+  Shell.Git.GitCommit('the notes');
+
+  TFile.WriteAllBytes(Korean, [$C7, $D1, $B1, $DB, 10, $C7, $D1, 10]);
+  Shell.Git.GitRun(['diff', '--no-index', '--', 'NUL', 'Korean.txt'], Said);
+  Check('git: a diff in code page 949', (GetACP <> 949) or Said.Contains(#$D55C#$AE00), Said);
+  Shell.Git.GitRefresh;
+  Shell.Git.GitCommit('korean');
+
+  { a merge with a conflict: not committed while git's marks are there, then whole }
+  var Main := Git(['branch', '--show-current']);
+  Git(['switch', '-c', 'side']);
+  TFile.WriteAllText(Moved, 'side'#10);
+  Git(['commit', '-qam', 'side']);
+  Git(['switch', Main]);
+  TFile.WriteAllText(Moved, 'main'#10);
+  Git(['commit', '-qam', 'main']);
+  Git(['merge', 'side']);
+  Shell.Git.GitRefresh;
+  var Early := Shell.Git.GitCommit('too early');
+  var EarlyError := Shell.Git.GitError;
+  TFile.WriteAllText(Moved, 'both'#10);
+  Shell.Git.GitRefresh;
+  var Merged := Shell.Git.GitCommit('merged');
+  var Parents := Git(['show', '-s', '--format=%P', 'HEAD']);
+  Check('git: a merge committed', not Early and EarlyError.Contains('Moved notes.txt') and Merged and Parents.Contains(' '),
+    EarlyError + ' / ' + Shell.Git.GitError + ' / ' + Parents);
+
+  { an open file changed by a switch }
+  var Editor := Shell.OpenFile(Moved);
+  Shell.Git.GitSwitch('side');
+  var OnSide := Trim(Editor.Text);
+  Shell.Git.GitSwitch(Main);
+  Check('git: a switch reads the open files again', (OnSide = 'side') and (Trim(Editor.Text) = 'both') and
+    not Shell.Git.GitSwitch('-f'), OnSide + ' ' + Trim(Editor.Text));
+  Shell.CloseActive;
+
+  { push and pull in the background, with a repository beside the project }
+  var Remote := AProject + '-remote.git';
+  Git(['init', '-q', '--bare', Remote]);
+  Git(['remote', 'add', 'origin', Remote]);
+  Git(['push', '-q', '-u', 'origin', Main]);
+  TFile.WriteAllText(Moved, 'pushed'#10);
+  Git(['commit', '-qam', 'pushed']);
+  Shell.Git.GitRefresh;
+  var WaitForGit := procedure
+    begin
+      var Deadline := GetTickCount64 + 30000;
+      while Shell.Git.GitBusy and (GetTickCount64 < Deadline) do
+      begin
+        Application.ProcessMessages;
+        CheckSynchronize(10);
+      end;
+    end;
+  Shell.Git.GitPullPush(True);
+  var WentOn := Shell.Git.GitBusy;
+  WaitForGit();
+  var Head := Git(['rev-parse', 'HEAD']);
+  var Pushed := Git(['-C', Remote, 'rev-parse', Main]) = Head;
+  Git(['reset', '-q', '--hard', 'HEAD~1']);
+  Shell.Git.GitPullPush(False);
+  WaitForGit();
+  Check('git: push and pull', WentOn and Pushed and (Git(['rev-parse', 'HEAD']) = Head) and
+    (TFile.ReadAllText(Moved).Trim = 'pushed'), Format('%s %s %s', [BoolToStr(WentOn, True), BoolToStr(Pushed, True), Shell.Git.GitError]));
+
+  Git(['remote', 'remove', 'origin']);
+  RunToEnd('cmd', ['/c', 'rd', '/s', '/q', Remote], Said);
+  Check('git: no credentials in the log', WithoutCredentials('fatal: https://me:secret@host.test/a.git') = 'fatal: https://***@host.test/a.git',
+    WithoutCredentials('fatal: https://me:secret@host.test/a.git'));
+  { the project as it was }
+  TFile.Delete(Moved);
+  TFile.Delete(Korean);
+  Shell.Git.GitRefresh;
+  Shell.Git.GitCommit('cleaned');
+end;
+
 procedure TestGit;
 begin
+  TestFileSync;
   var Project := ExcludeTrailingPathDelimiter(Shell.FFolder);
   var MainFile := TPath.Combine(Shell.FFolder, 'Hello.pas');
   { git: the test project made a repository - its files new, then committed (a local identity, nothing of the user's) }
@@ -7590,6 +7779,7 @@ begin
   Check('git: branches', MadeBranch and OnNew and Listed.Contains('menu-test') and SwitchedBack and
     Shell.Git.GitBranch.StartsWith(BranchBefore), Format('%s -> %s (%s) %s', [BranchBefore, Shell.Git.GitBranch, Listed,
     Shell.Git.GitError]));
+  TestGitRules(Project);
 end;
 
 procedure TestFormInheritance;
@@ -10483,7 +10673,13 @@ begin
         BoolToStr(TemplatePlaced, True), ComponentsBefore, ComponentsAfter]));
     { a statement in the body (the caret's line), so saving keeps the handler }
     Shell.ActiveEditor.Lines[Shell.ActiveEditor.TextPosition.Line] := '  Close;';
-    Shell.SaveAll;
+    try
+      Shell.SaveAll;
+    except
+      { a file the IDE wrote itself and did not say so }
+      on EAbort do
+        Check('save all: nothing changed outside', False, Shell.FileSync.LastNotice);
+    end;
     var FormFileText := TFile.ReadAllText(ExtractFilePath(MainFile) + 'Unit1.form', TEncoding.UTF8);
     Check('double click: the handler', (ButtonName = '"Button1"') and (Pos('procedure Button1Click(Sender: TObject);', FormUnit) > 0) and
       (Pos('procedure TForm1.Button1Click(Sender: TObject);', FormUnit) > 0) and (Pos('OnClick = Button1Click', FormFileText) > 0) and
@@ -11055,6 +11251,16 @@ begin
     var FormattedSample := FormatPascal('begin' + #10 + #9 + 'A:=B ,C;' + #10#10#10 + '  X(''a,b'',C);  ' + #10 + 'end.');
     Check('format source', FormattedSample = 'begin' + #13#10 + '  A := B, C;' + #13#10 + #13#10 + '  X(''a,b'', C);' + #13#10 +
       'end.' + #13#10, FormattedSample.Replace(#13#10, '|'));
+    { the text in ` ` and in ''' ''' (more quotes too) is the program's: as it was, the code around it formatted }
+    { (~ for the quotes) }
+    var Quoted := 'A:=`x,y  `+`it``s, a``b`;|B:=`one,two  |||  three:=4  `;|C:=|  ~~~|  a,b  |||  c:=~~d~~|  ~~~;|' +
+      'D:=|  ~~~~~|  ~~~,x|  ~~~~~;|E:=F ,G;|';
+    var QuotedWanted := 'A := `x,y  `+`it``s, a``b`;|B := `one,two  |||  three:=4  `;|C :=|  ~~~|  a,b  |||  c:=~~d~~|  ~~~;|' +
+      'D :=|  ~~~~~|  ~~~,x|  ~~~~~;|E := F, G;|';
+    var QuotedFormatted := '';
+    var QuotedSafe := FormatPascalChecked(Quoted.Replace('~', '''').Replace('|', #10), TFormatOptions.Default, QuotedFormatted);
+    Check('format source: strings of several lines', QuotedSafe and (QuotedFormatted = QuotedWanted.Replace('~', '''').Replace('|', #13#10)),
+      QuotedFormatted.Replace(#13#10, '|'));
     { and the blocks' indentation: a body two in from its opening line (moved whole), the closing words under
       it; a case expression has no end; a record keeps its shape; a leading comma keeps its indentation }
     var Reindented := FormatPascal('procedure P;' + #10 + 'begin' + #10 + '      if A then' + #10 + '      begin' + #10 +

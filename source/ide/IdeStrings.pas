@@ -437,6 +437,17 @@ resourcestring
   SUpdateLater = '나중에';
   SGitMessage = '커밋 메시지';
   SGitCommitted = '커밋함: %s';
+  SReloadTitle = '밖에서 바뀐 파일';
+  SReloadNotice = '다시 읽음: %s';
+  SReloadLeftAlone = '고친 내용이 있어 다시 읽지 않음: %s';
+  SReloadAndMore = '%s 외 %d개';
+  SReloadNoticeOff = '알림 끄기';
+  SOptionsSectionOutside = '밖에서 바뀐 파일';
+  SOptionsNotifyReloads = '다시 읽으면 알림';
+  SAskOverwriteChanged = '%s 이(가) IDE 밖에서 바뀌었습니다. 덮어쓸까요?';
+  SGitConflictLeft = '%s 에 해결하지 않은 충돌이 있습니다.';
+  SGitStagedInPart = '%s 은(는) 일부만 스테이지되어 있습니다. 고르지 않은 스테이지된 파일도 있어 따로 커밋할 수 없습니다.';
+  SAskOutsideSwitch = '외부 프로그램이 브랜치를 %s(으)로 바꾸려고 합니다. 허용할까요?';
   SOptionsShowNonVisual = '비시각 컴포넌트 표시(&N)';
   SOptionsLinkMode = '데이터 연결선(&L)';
   SLinkModeNone = '안 그림';
@@ -1196,7 +1207,7 @@ begin
 end;
 
 const
-  IdeStringItems: array[0..1160] of TResStringItem = (
+  IdeStringItems: array[0..1171] of TResStringItem = (
     (Res: @SRepositoryPlace; Name: 'SRepositoryPlace'),
     (Res: @SRepositoryShipped; Name: 'SRepositoryShipped'),
     (Res: @SRepositoryOwn; Name: 'SRepositoryOwn'),
@@ -1645,6 +1656,17 @@ const
     (Res: @SUpdateLater; Name: 'SUpdateLater'),
     (Res: @SGitMessage; Name: 'SGitMessage'),
     (Res: @SGitCommitted; Name: 'SGitCommitted'),
+    (Res: @SReloadTitle; Name: 'SReloadTitle'),
+    (Res: @SReloadNotice; Name: 'SReloadNotice'),
+    (Res: @SReloadLeftAlone; Name: 'SReloadLeftAlone'),
+    (Res: @SReloadAndMore; Name: 'SReloadAndMore'),
+    (Res: @SReloadNoticeOff; Name: 'SReloadNoticeOff'),
+    (Res: @SOptionsSectionOutside; Name: 'SOptionsSectionOutside'),
+    (Res: @SOptionsNotifyReloads; Name: 'SOptionsNotifyReloads'),
+    (Res: @SAskOverwriteChanged; Name: 'SAskOverwriteChanged'),
+    (Res: @SGitConflictLeft; Name: 'SGitConflictLeft'),
+    (Res: @SGitStagedInPart; Name: 'SGitStagedInPart'),
+    (Res: @SAskOutsideSwitch; Name: 'SAskOutsideSwitch'),
     (Res: @SOptionsShowNonVisual; Name: 'SOptionsShowNonVisual'),
     (Res: @SOptionsLinkMode; Name: 'SOptionsLinkMode'),
     (Res: @SLinkModeNone; Name: 'SLinkModeNone'),

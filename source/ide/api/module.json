@@ -140,6 +140,11 @@
         "path"
       ]
     },
+    "module.reloaded": {
+      "data": [
+        "path"
+      ]
+    },
     "module.closed": {
       "data": [
         "path"

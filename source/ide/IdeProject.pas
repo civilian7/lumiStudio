@@ -2658,6 +2658,7 @@ begin
     if Assigned(Open) then
       Open.Text := Code.Text;
     TFile.WriteAllText(UnitFile, Code.Text, TEncoding.UTF8);
+    Shell.FileSync.Written(UnitFile);
   finally
     Code.Free;
   end;

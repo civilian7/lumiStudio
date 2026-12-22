@@ -356,7 +356,7 @@ Arguments: `name: type`, `?` when optional.
 | `git.diff` | A file's changes against HEAD (a unified diff) | path: string |  |
 | `git.history` | Commits, newest first | path: string?, count: integer? | commits: array? |
 | `git.status` | The project's git branch and changed files |  | branch: string?, root: string?, files: array? |
-| `git.switch` | Switch branch | branch: string, create: boolean? |  |
+| `git.switch` | Switch branch (called from another program: the user is asked first) | branch: string, create: boolean? |  |
 
 | Event | Data |
 |---|---|
@@ -488,6 +488,7 @@ Arguments: `name: type`, `?` when optional.
 | `module.activated` | path |
 | `module.closed` | path |
 | `module.opened` | path |
+| `module.reloaded` | path |
 | `module.saved` | path |
 
 ## options

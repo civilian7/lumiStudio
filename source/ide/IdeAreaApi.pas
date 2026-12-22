@@ -26,7 +26,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.Json, Vcl.Commands, System.Lang, IdeTypes, IdeStrings, IdeShell;
+  System.Json, Winapi.Windows, Vcl.Base.Forms, Vcl.Base.Dialogs, Vcl.Commands, System.Lang, IdeTypes, IdeStrings, IdeShell;
 {$ENDREGION}
 
 type
@@ -108,8 +108,14 @@ begin
   RegisterCommand('git.switch', function: string begin Result := 'Switch branch'; end,
     procedure(ACall: TCommandCall)
     begin
-      Shell.Git.GitRefresh;
       var Branch := ACall.ArgText('branch');
+      { an agent changes the files under the user's hands: the user says yes (the tests' variable for them) }
+      if ACall.FromOutside and (GetEnvironmentVariable('LUMI_ALLOW_OUTSIDE') <> '1') and
+        (Vcl.Base.Forms.Application.Unattended or
+        (ShowMessageBox(SRes(@SAskOutsideSwitch, [Branch]), mkConfirmation, [mbnYes, mbnNo]) <> IDYES)) then
+        raise Exception.Create('the user did not allow the switch to ' + Branch);
+      Shell.SaveAll;
+      Shell.Git.GitRefresh;
       if not Shell.Git.GitSwitch(Branch, ACall.ArgText('create', 'false') = 'true') then
         raise Exception.Create('not switched to ' + Branch);
       EmitEvent('vcs.branchChanged', ['branch', Shell.Git.GitBranch]);

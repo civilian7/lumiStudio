@@ -37,7 +37,7 @@ def instance():
 def rpc(method, params=None, timeout=40):
     body = json.dumps({'jsonrpc': '2.0', 'id': 1, 'method': method, 'params': params or {}}).encode('utf-8')
     request = urllib.request.Request('http://127.0.0.1:%d/rpc' % instance()['http'], body,
-                                     {'Content-Type': 'application/json'})
+                                     {'Content-Type': 'application/json', 'Authorization': 'Bearer ' + instance()['token']})
     return json.loads(urllib.request.urlopen(request, timeout=timeout).read().decode('utf-8'))
 
 

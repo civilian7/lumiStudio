@@ -10,7 +10,8 @@ unit Vcl.CommandServer;
   - standard input and output (StartCommandStdio): a program started by
     the one that talks to it.
   - local HTTP, 127.0.0.1 only (StartCommandHttp): POST /rpc with one
-    message as the body.
+    message as the body and "Authorization: Bearer <token>", the token of
+    the instance file. Without it 401; from a web page (Origin) 403.
 
   Methods:
     ide/commands                       -> the commands (Vcl.Commands.CommandsJson)
@@ -37,7 +38,7 @@ unit Vcl.CommandServer;
 
   A command runs on the UI thread (TThread.Synchronize): a request waits for
   it. RegisterCommandInstance writes %LOCALAPPDATA%\Lumi\<kind>\<pid>.json
-  (pid, pipe, http port) so a client finds a running instance; it goes when
+  (pid, pipe, http port and its token) so a client finds a running instance; it goes when
   the servers stop. *)
 
 interface
@@ -126,6 +127,8 @@ threadvar
 var
   GPipeName, GInstanceFile: string;
   GHttpPort: Word;
+  { made anew by each run: only who can read this user's files knows it }
+  GHttpToken: string;
   GStopping: Boolean;
   GHttpServer: IHttpServer;
 
@@ -148,7 +151,7 @@ begin
   var Work: TThreadProcedure := procedure
     begin
       try
-        Output := ExecuteCommand(ACommand, AArgsJson);
+        Output := ExecuteCommand(ACommand, AArgsJson, True);
       except
         on E: Exception do
           Failure := E.Message;
@@ -665,6 +668,8 @@ end;
 
 function StartCommandHttp(APort: Word): Word;
 begin
+  if GHttpToken = '' then
+    GHttpToken := (TGUID.NewGuid.ToString + TGUID.NewGuid.ToString).Replace('{', '').Replace('}', '').Replace('-', '');
   { 0: the first free port of 48700..48799 }
   var First := if APort = 0 then 48700 else APort;
   var Last := if APort = 0 then 48799 else APort;
@@ -674,6 +679,15 @@ begin
     Server.Post('/rpc', procedure(const ARequest: IHttpRequest; const AResponse: IHttpResponse; var AHandled: Boolean)
       begin
         AHandled := True;
+        { a page in a browser can send here too (it cannot read the answer): it has an Origin and no token }
+        var Refused := if ARequest.Header['Origin'] <> '' then 403
+          else if ARequest.Header['Authorization'] <> 'Bearer ' + GHttpToken then 401 else 0;
+        if Refused <> 0 then
+        begin
+          AResponse.StatusCode := Refused;
+          AResponse.Send('');
+          Exit;
+        end;
         { the body read on the IO thread; the request handled on a thread of its own - a command can wait on the
           screen's thread, and the IO threads carry the other connections }
         var Body := THttpMiddleware.GetBodyString(ARequest);
@@ -713,14 +727,45 @@ begin
     IntToStr(GetCurrentProcessId) + '.json';
 end;
 
+{ a program that was killed leaves its file, and Windows gives its number to another one: the files of programs that
+  run no more go }
+procedure RemoveEndedInstances(const AFolder: string);
+begin
+  var Found: TSearchRec;
+  if FindFirst(AFolder + '*.json', faAnyFile, Found) <> 0 then
+    Exit;
+  try
+    repeat
+      var ProcessId := StrToIntDef(ChangeFileExt(Found.Name, ''), 0);
+      if ProcessId = 0 then
+        Continue;
+      var Process := OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, ProcessId);
+      if Process = 0 then
+      begin
+        { (another user's: there, but not to be opened) }
+        if GetLastError = ERROR_INVALID_PARAMETER then
+          SysUtils.DeleteFile(AFolder + Found.Name);
+        Continue;
+      end;
+      var ExitCode: DWORD := 0;
+      if GetExitCodeProcess(Process, ExitCode) and (ExitCode <> DWORD(STILL_ACTIVE)) then
+        SysUtils.DeleteFile(AFolder + Found.Name);
+      CloseHandle(Process);
+    until FindNext(Found) <> 0;
+  finally
+    FindClose(Found);
+  end;
+end;
+
 procedure RegisterCommandInstance(const AKind: string);
 begin
   GInstanceFile := CommandInstanceFile(AKind);
   ForceDirectories(ExtractFilePath(GInstanceFile));
+  RemoveEndedInstances(ExtractFilePath(GInstanceFile));
   var Lines := TStringList.Create;
   try
-    Lines.Text := Format('{"pid":%d,"pipe":%s,"http":%d,"program":%s}', [GetCurrentProcessId,
-      JsonText(if GPipeName <> '' then '\\.\pipe\' + GPipeName else ''), GHttpPort, JsonText(ParamStr(0))]);
+    Lines.Text := Format('{"pid":%d,"pipe":%s,"http":%d,"token":%s,"program":%s}', [GetCurrentProcessId,
+      JsonText(if GPipeName <> '' then '\\.\pipe\' + GPipeName else ''), GHttpPort, JsonText(GHttpToken), JsonText(ParamStr(0))]);
     Lines.WriteBOM := False;
     Lines.SaveToFile(GInstanceFile, TEncoding.UTF8);
   finally

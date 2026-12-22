@@ -2102,6 +2102,11 @@ begin
     ReopenLastBox.Parent := Holder.Pages[10];
     ReopenLastBox.Caption := SRes(@SOptionsReopenLastProject);
     ReopenLastBox.Checked := Shell.Options.ReopenLastProject;
+    NewOptionsSection(Holder.Pages[10], SRes(@SOptionsSectionOutside));
+    var NotifyReloadsBox := TCheckBox.Create(Dialog);
+    NotifyReloadsBox.Parent := Holder.Pages[10];
+    NotifyReloadsBox.Caption := SRes(@SOptionsNotifyReloads);
+    NotifyReloadsBox.Checked := Shell.Options.NotifyReloads;
     { Display (Delphi's): the right margin and View > Editor's toggles (the menu's captions) in two columns, the
       margin's column; the font, a sample in it }
     var DisplayColumns := TOptionColumns.Create(Dialog);
@@ -2625,6 +2630,7 @@ begin
     Shell.Options.InspectorGutter := InspectorBoxes[5].Checked;
     Shell.Options.InspectorHints := InspectorBoxes[6].Checked;
     Shell.Options.AutoRecover := RecoverBox.Checked;
+    Shell.Options.NotifyReloads := NotifyReloadsBox.Checked;
     Shell.Options.AutoRecoverMinutes := Round(MinutesBox.Value);
     Shell.Options.EditorTabsToSpaces := TabsToSpacesBox.Checked;
     Shell.Options.EditorSmartTabs := SmartTabsBox.Checked;

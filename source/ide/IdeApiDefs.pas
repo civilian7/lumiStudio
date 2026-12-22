@@ -1055,7 +1055,7 @@ const
     (Id: 'wizard.unregister'; Schema: '{"type":"object","properties":{"command":{"type":"string"}},"required":["command"]}')
   );
 
-  Events: array[0..38] of string = (
+  Events: array[0..39] of string = (
     'action.executed',
     'build.finished',
     'build.progress',
@@ -1078,6 +1078,7 @@ const
     'module.activated',
     'module.closed',
     'module.opened',
+    'module.reloaded',
     'module.saved',
     'options.changed',
     'panel.itemActivated',

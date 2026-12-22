@@ -387,6 +387,7 @@ check(code == 0 and run.returncode == 0 and len(command_lines) == 17 and all(l.s
       'commands: the registry', '; '.join(l for l in command_lines if not l.startswith('ok')) or str(len(command_lines)))
 # commands for other programs: JSON-RPC over a named pipe, local HTTP, standard input and output; lumi ide
 import time
+import urllib.error
 import urllib.request
 code, result = lumi('build', ROOT / 'tests' / 'commandserver')
 server = subprocess.Popen([str(TEST_OUT / 'commandserver' / 'CommandServerApp.exe'), '--stdio'],
@@ -409,7 +410,16 @@ check(added.get('result') == 42 and added.get('id') == 2, 'command server: a cal
 failed = pipe_call({'jsonrpc': '2.0', 'id': 3, 'method': 'ide/call', 'params': {'command': 'test.fail'}})
 check(failed.get('error', {}).get('code') == -32000 and 'on purpose' in failed['error']['message'], 'command server: a failing command is an error', str(failed))
 body = json.dumps({'jsonrpc': '2.0', 'id': 4, 'method': 'ide/call', 'params': {'command': 'test.caption', 'args': {'text': '한글 제목'}}}).encode()
-http_answer = json.loads(urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:{instance['http']}/rpc", data=body, method='POST'), timeout=10).read().decode('utf-8'))
+def http_call(headers):
+    request = urllib.request.Request(f"http://127.0.0.1:{instance['http']}/rpc", data=body, method='POST', headers=headers)
+    try:
+        return urllib.request.urlopen(request, timeout=10).read().decode('utf-8')
+    except urllib.error.HTTPError as refused:
+        return refused.code
+token = {'Authorization': 'Bearer ' + instance.get('token', '')}
+http_answer = json.loads(http_call(token))
+refusals = [http_call({}), http_call({'Authorization': 'Bearer wrong'}), http_call({**token, 'Origin': 'https://example.org'})]
+check(refusals == [401, 401, 403], 'command server: HTTP needs the token and refuses web pages', str(refusals))
 check(http_answer.get('result') == '한글 제목', 'command server: local HTTP, Korean whole', ascii(http_answer))
 run = subprocess.run([str(LUMI), 'ide', 'call', 'test.add', 'a=5', 'b=6', '--kind', 'test'], capture_output=True, timeout=60, creationflags=FLAGS)
 check(run.returncode == 0 and run.stdout.decode().strip() == '11', 'command server: lumi ide call', run.stdout.decode() + run.stderr.decode())

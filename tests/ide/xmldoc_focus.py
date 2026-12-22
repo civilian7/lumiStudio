@@ -57,10 +57,15 @@ def port():
     return json.loads(info.read_text(encoding='utf-8'))['http'] if info.exists() else None
 
 
+def token():
+    info = Path(os.environ['LOCALAPPDATA']) / 'Lumi' / 'ide' / ('%d.json' % proc.pid)
+    return json.loads(info.read_text(encoding='utf-8'))['token'] if info.exists() else None
+
+
 def call(command, args=None):
     body = json.dumps({'jsonrpc': '2.0', 'id': 1, 'method': 'ide/call',
                        'params': {'command': command, 'args': args or {}}}).encode('utf-8')
-    request = urllib.request.Request('http://127.0.0.1:%d/rpc' % port(), body, {'Content-Type': 'application/json'})
+    request = urllib.request.Request('http://127.0.0.1:%d/rpc' % port(), body, {'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token()})
     return json.loads(urllib.request.urlopen(request, timeout=30).read().decode('utf-8'))
 
 

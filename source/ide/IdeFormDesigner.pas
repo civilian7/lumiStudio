@@ -93,6 +93,8 @@ type
     FindAt: Integer;
     { the form file's time when it was read or written: a later one is a change made outside the designer }
     FileTime: LongInt;
+    { it changed outside while the design had changes: asked about when saving }
+    Conflict: Boolean;
     destructor Destroy; override;
   end;
 
@@ -205,6 +207,8 @@ type
     procedure InspectSelection(ADesign: TDesign);
     { the tab's form shown as text (Alt+F12) and in front of its code: the design side, as Delphi's }
     function FormTextShowing: Boolean;
+    { the form's file has nothing another program wrote since, or the user says to write over it }
+    function MaySaveDesign(ADesign: TDesign): Boolean;
     procedure SaveDesign(ADesign: TDesign);
     { a typing in a form's text (View as Text): its design is modified (saved as that text) }
     procedure FormTextChanged(Sender: TObject);
@@ -2139,8 +2143,22 @@ begin
   end;
 end;
 
+function TIdeFormDesigner.MaySaveDesign(ADesign: TDesign): Boolean;
+begin
+  var Age := FileAge(ADesign.FileName);
+  if (Age = -1) or not ADesign.Conflict and (Age = ADesign.FileTime) then
+    Exit(True);
+  Result := Shell.FileSync.AskOverwrite(ADesign.FileName);
+  if Result then
+  begin
+    ADesign.Conflict := False;
+    ADesign.FileTime := Age;
+  end;
+end;
+
 procedure TIdeFormDesigner.SaveDesign(ADesign: TDesign);
 begin
+  ADesign.Conflict := False;
   { View as Text: the text is the form (user: an edit there was lost on saving - the design under it was
     written); the design is made from it when Alt+F12 goes back }
   if Assigned(ADesign.TextEditor) then
@@ -2177,11 +2195,15 @@ begin
 
     if Design.Modified then
     begin
-      Shell.Log(SRes(@SLogFormChangedOutside, [ExtractFileName(Design.FileName)]));
+      if not Design.Conflict then
+        Shell.FileSync.LeftAlone := Shell.FileSync.LeftAlone + [Design.FileName];
+      Design.Conflict := True;
+      Shell.Log(SRes(@SLogFormChangedOutside, [ExtractFileName(Design.FileName)]), okWarning);
       Continue;
     end;
 
     var Name := ExtractFileName(Design.FileName);
+    Shell.FileSync.Reloaded := Shell.FileSync.Reloaded + [Design.FileName];
     var Text := TFile.ReadAllText(Design.FileName, TEncoding.UTF8);
     if Assigned(Design.TextEditor) then
     begin
@@ -2458,7 +2480,10 @@ begin
     { saving: the fields are in the unit's editor already (added as the form changed) - the file gets them with the
       form's, as before (the form and its unit saved together, Delphi) }
     else if AToDisk and not SameCode(Lines.Text, TFile.ReadAllText(UnitFile, TEncoding.UTF8)) then
+    begin
       TFile.WriteAllText(UnitFile, Lines.Text, TEncoding.UTF8);
+      Shell.FileSync.Written(UnitFile);
+    end;
   finally
     Lines.Free;
   end;

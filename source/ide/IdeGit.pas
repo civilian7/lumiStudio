@@ -6,7 +6,7 @@ interface
 
 {$REGION 'uses'}
 uses
-  System.SysUtils, System.Classes, Winapi.Windows, Vcl.WinForms, Vcl.WinControls, Vcl.Base.Forms, Vcl.ListBox,
+  System.SysUtils, System.Classes, System.Process, Winapi.Windows, Vcl.WinForms, Vcl.WinControls, Vcl.Base.Forms, Vcl.ListBox,
   Vcl.Panel, Vcl.Bar, Vcl.TextEditor.CodeEditor, Vcl.TextEditor.StickyScroll, Vcl.TextEditor.Types, Vcl.TextEditor.Utils, LumiPe;
 {$ENDREGION}
 
@@ -25,14 +25,27 @@ type
     GitHistoryFile: string;
     GitPaths: TArray<string>;
     GitCodes: TArray<string>;
+    { git's two letters of each (the index, the working tree), and a renamed file's old path }
+    GitStates: TArray<string>;
+    GitOldPaths: TArray<string>;
     GitRoot: string;
     GitBranch: string;
     GitError: string;
+    { a pull or a push is running }
+    GitBusy: Boolean;
+    { what git last said about a folder it does not open: logged once }
+    GitRefusal: string;
     constructor Create(AShell: Vcl.WinForms.TWinForm);
     { File > Open From Version Control: a repository cloned into a folder under AParent (its name from the URL);
       '' or git's words when it failed - AFolder the clone }
     function CloneRepository(const AUrl, AParent: string; out AFolder: string): string;
-    function GitRun(const AArguments: array of string; out AOutput: string): Boolean;
+    function GitRun(const AArguments: array of string; out AOutput: string): Boolean; overload;
+    { AInput: git's standard input }
+    function GitRun(const AArguments: array of string; const AInput: TBytes; out AOutput: string): Boolean; overload;
+    { the open files and forms that git changed read again, then the status }
+    procedure FilesChanged;
+    { failed: git's words in the log and, with a person there, in a message box }
+    procedure ShowFailure(const AText: string);
     procedure GitRefresh;
     function GitRelative(const APath: string): string;
     { the editor's margin: the lines that differ from the last commit (git diff -U0 HEAD; a new file: all) }
@@ -43,7 +56,10 @@ type
     function GitBranches: TArray<string>;
     { on to a branch (ANew: made first, from where it is) - git switch; the status again }
     function GitSwitch(const ABranch: string; ANew: Boolean = False): Boolean;
-    { git pull / git push of the current branch (the user's remote, as configured); the output into the log }
+    { on to a branch from a menu: the open files saved first, a failure shown }
+    procedure SwitchBranch(const ABranch: string; ANew: Boolean = False);
+    { git pull / git push of the current branch (the user's remote, as configured), as a job that can be cancelled
+      while it talks to the remote; the output into the log }
     procedure GitPullPush(APush: Boolean);
     { git blame of AFile's line ALine (1-based): 'hash author date: summary' ('' when it has none - not committed) }
     function GitBlameLine(const AFile: string; ALine: Integer): string;
@@ -62,11 +78,15 @@ type
     procedure NewBranchClick(ASender: TObject);
   end;
 
+{ https://user:token@host: without the user and the token }
+function WithoutCredentials(const AText: string): string;
+
 implementation
 
 {$REGION 'uses'}
 uses
-  System.IOUtils, System.Math, Vcl.TreeView, System.Lang, Vcl.InputDialog, IdeShell, IdeStrings, IdeMenus;
+  System.IOUtils, System.Math, System.RegularExpressions, System.EncodingDetect, Vcl.TreeView, System.Lang, Vcl.InputDialog,
+  Vcl.Base.Dialogs, Vcl.Jobs, IdeShell, IdeStrings, IdeMenus;
 {$ENDREGION}
 
 type
@@ -78,6 +98,72 @@ type
 function TIdeGitShell.Shell: TIdeShell;
 begin
   Result := TIdeShell(ShellForm);
+end;
+
+function WithoutCredentials(const AText: string): string;
+begin
+  Result := TRegEx.Replace(AText, '(https?://)[^/@\s]+@', '$1***@', [roIgnoreCase]);
+end;
+
+{ git's own words and names are UTF-8, a file's lines (a diff) as the file has them: UTF-8 or Windows' code page }
+function DecodedOutput(const ABytes: TBytes): string;
+begin
+  if TEncodingDetector.IsValidUtf8(ABytes, False) then
+    Exit(TEncoding.UTF8.GetString(ABytes));
+  var Ansi := TEncoding.GetEncoding(GetACP);
+  var Parts: TArray<string> := nil;
+  var LineStart := 0;
+  while LineStart < Length(ABytes) do
+  begin
+    var LineEnd := LineStart;
+    while (LineEnd < High(ABytes)) and (ABytes[LineEnd] <> 10) do
+      Inc(LineEnd);
+    var Line := Copy(ABytes, LineStart, LineEnd - LineStart + 1);
+    Parts := Parts + [if TEncodingDetector.IsValidUtf8(Line, False) then TEncoding.UTF8.GetString(Line) else Ansi.GetString(Line)];
+    LineStart := LineEnd + 1;
+  end;
+  Result := string.Join('', Parts);
+end;
+
+{ git run in AFolder without ever asking on a terminal (its credential manager has its own window) }
+function RunGit(const AFolder: string; const AArguments: array of string; const AInput: TBytes;
+  const AIsCancelled: TProcCancelQuery = nil): TProcRawResult;
+begin
+  var Options := TProcOptions.Create;
+  Options.TimeoutMs := 0;
+  Options.WorkDir := AFolder;
+  Options.PutEnv('GIT_TERMINAL_PROMPT', '0');
+  Options.PutEnv('GIT_EDITOR', 'true');
+  Options.PutEnv('LC_ALL', 'C.UTF-8');
+  var Arguments: TArray<string> := ['-c', 'core.quotepath=off'];
+  for var Argument in AArguments do
+    Arguments := Arguments + [Argument];
+  Result := TProcess.ExecRaw('git', Arguments, Options, AInput, AIsCancelled);
+end;
+
+{ what a run said: its output, and its errors when it failed or said nothing else (a switch reports there) }
+function SaidBy(const ARan: TProcRawResult): string;
+begin
+  if ARan.SpawnFailed then
+    Exit(ARan.SpawnError);
+  Result := DecodedOutput(ARan.StdOut);
+  if (ARan.ExitCode <> 0) or (Trim(Result) = '') then
+    Result := Result + DecodedOutput(ARan.StdErr);
+end;
+
+function IsConflictState(const AState: string): Boolean;
+begin
+  Result := (AState = 'UU') or (AState = 'AA') or (AState = 'DD') or (AState = 'AU') or (AState = 'UA') or
+    (AState = 'DU') or (AState = 'UD');
+end;
+
+{ the file still has git's marks around the two sides }
+function HasConflictMarks(const AFileName: string): Boolean;
+begin
+  if not FileExists(AFileName) then
+    Exit(False);
+  var Text := #10 + DecodedOutput(TFile.ReadAllBytes(AFileName));
+  Result := Text.Contains(#10'<<<<<<< ') and Text.Contains(#10'>>>>>>> ');
 end;
 
 constructor TIdeGit.Create(AShell: Vcl.WinForms.TWinForm);
@@ -94,12 +180,12 @@ begin
   for var BranchName in GitBranches do
   begin
     Branching.AddItem((if SameText(BranchName, Current) then #$2713 + ' ' else '    ') + BranchName,
-      ClickWith(BranchName, procedure(AName: string) begin GitSwitch(AName); end));
+      ClickWith(BranchName, procedure(AName: string) begin SwitchBranch(AName); end));
   end;
   Branching.AddSeparator;
   Branching.AddItem(SRes(@SGitNewBranch), NewBranchClick);
-  APopup.AddItem(SRes(@SGitPull), procedure(ASender: TObject) begin GitPullPush(False); end);
-  APopup.AddItem(SRes(@SGitPush), procedure(ASender: TObject) begin GitPullPush(True); end);
+  APopup.AddItem(SRes(@SGitPull), procedure(ASender: TObject) begin GitPullPush(False); end).Enabled := not GitBusy;
+  APopup.AddItem(SRes(@SGitPush), procedure(ASender: TObject) begin GitPullPush(True); end).Enabled := not GitBusy;
 end;
 
 procedure TIdeGit.AddBranches(APopup: TPopupMenu);
@@ -107,19 +193,19 @@ begin
   var Current := Trim(GitBranch.Split([' ', '['])[0]);
   for var BranchName in GitBranches do
     APopup.AddItem(StringReplace(BranchName, '&', '&&', [rfReplaceAll]),
-      ClickWith(BranchName, procedure(AName: string) begin GitSwitch(AName); end)).Checked := SameText(BranchName, Current);
+      ClickWith(BranchName, procedure(AName: string) begin SwitchBranch(AName); end)).Checked := SameText(BranchName, Current);
   APopup.AddSeparator;
   APopup.AddItem(SRes(@SGitNewBranch), NewBranchClick);
   APopup.AddSeparator;
-  APopup.AddItem(SRes(@SGitPull), procedure(ASender: TObject) begin GitPullPush(False); end);
-  APopup.AddItem(SRes(@SGitPush), procedure(ASender: TObject) begin GitPullPush(True); end);
+  APopup.AddItem(SRes(@SGitPull), procedure(ASender: TObject) begin GitPullPush(False); end).Enabled := not GitBusy;
+  APopup.AddItem(SRes(@SGitPush), procedure(ASender: TObject) begin GitPullPush(True); end).Enabled := not GitBusy;
 end;
 
 procedure TIdeGit.NewBranchClick(ASender: TObject);
 begin
   var Name := '';
   if SCInputQuery(DialogCaption(SRes(@SGitNewBranch)), SRes(@SGitBranchName), Name) then
-    GitSwitch(Name, True);
+    SwitchBranch(Name, True);
 end;
 
 function TIdeGit.CloneRepository(const AUrl, AParent: string; out AFolder: string): string;
@@ -134,48 +220,80 @@ begin
   if Name = '' then
     Name := 'repository';
   AFolder := IncludeTrailingPathDelimiter(AParent) + Name;
-  var Output := '';
-  var ExitStatus := RunToEnd('git', ['clone', '--', AUrl, AFolder], Output, AParent, True);
-  if ExitStatus = 0 then
-    Result := ''
-  else
-    Result := if Trim(Output) = '' then 'git clone ' + AUrl else Trim(Output);
+  var Ran := RunGit(AParent, ['clone', '--', AUrl, AFolder], nil);
+  if not Ran.SpawnFailed and (Ran.ExitCode = 0) then
+    Exit('');
+  var Output := Trim(SaidBy(Ran));
+  Result := WithoutCredentials(if Output = '' then 'git clone ' + AUrl else Output);
 end;
 
 function TIdeGit.GitRun(const AArguments: array of string; out AOutput: string): Boolean;
+begin
+  Result := GitRun(AArguments, nil, AOutput);
+end;
+
+function TIdeGit.GitRun(const AArguments: array of string; const AInput: TBytes; out AOutput: string): Boolean;
 begin
   AOutput := '';
   Result := False;
   if Shell.FFolder = '' then
     Exit;
-  { paths with / (the process layer drops a \ before git sees it) }
-  var Arguments: TArray<string> := ['-c', 'core.quotepath=off'];
-  for var Argument in AArguments do
-    Arguments := Arguments + [Argument];
-  { the exit code decides (git writes warnings on stderr); stderr in the output }
-  var Raw: string := '';
-  try
-    Result := RunToEnd('git', Arguments, Raw, Shell.FFolder, True) = 0;
-  except
-    Result := False;
-  end;
-  AOutput := Raw;
+  { paths with / (the process layer drops a \ before git sees it); the exit code decides (git writes warnings on
+    stderr) }
+  var Ran := RunGit(Shell.FFolder, AArguments, AInput);
+  Result := not Ran.SpawnFailed and (Ran.ExitCode = 0);
+  AOutput := SaidBy(Ran);
 end;
 
-{ "## main...origin/main [ahead 1, behind 2]" and "XY path" lines (git status --porcelain -b): the branch with
-  its counts in the status bar, the changed files in the panel and beside their names in the project tree }
+procedure TIdeGit.FilesChanged;
+begin
+  Shell.FileSync.CheckFiles;
+  Shell.FormDesigner.CheckFormFiles;
+  Shell.FileSync.Notify;
+  GitRefresh;
+end;
+
+procedure TIdeGit.ShowFailure(const AText: string);
+begin
+  var Said := WithoutCredentials(Trim(AText));
+  Shell.Log(Said, okError);
+  if not Vcl.Base.Forms.Application.Unattended then
+    ShowMessageBox(Said, mkError);
+end;
+
+{ "## main...origin/main [ahead 1, behind 2]" and "XY path" (git status --porcelain -b -z: #0 after each, a renamed
+  file's old path as the next one): the branch with its counts in the status bar, the changed files in the panel and
+  beside their names in the project tree }
 procedure TIdeGit.GitRefresh;
 begin
+  { the boxes the user cleared stay so }
+  var Cleared: TArray<string> := nil;
+  for var Index := 0 to Min(GitList.Items.Count, Length(GitPaths)) - 1 do
+    if not GitList.Items[Index].Checked then
+      Cleared := Cleared + [GitPaths[Index]];
   GitPaths := nil;
   GitCodes := nil;
+  GitStates := nil;
+  GitOldPaths := nil;
   GitBranch := '';
   GitRoot := '';
   var Output: string;
   if GitRun(['rev-parse', '--show-toplevel'], Output) then
-    GitRoot := IncludeTrailingPathDelimiter(Trim(Output).Replace('/', '\'));
-  if (GitRoot <> '') and GitRun(['status', '--porcelain', '-b', '-uall', '--', '.'], Output) then
-    for var Line in Output.Replace(#13, '').Split([#10]) do
+    GitRoot := IncludeTrailingPathDelimiter(Trim(Output).Replace('/', '\'))
+  else if Output.Contains('dubious ownership') and (Output <> GitRefusal) then
+  begin
+    { a repository, but another user's: git says what to do }
+    GitRefusal := Output;
+    Shell.Log(Trim(Output), okWarning);
+  end;
+  if (GitRoot <> '') and GitRun(['--no-optional-locks', 'status', '--porcelain', '-z', '-b', '-uall', '--', '.'], Output) then
+  begin
+    var Entries := Output.Split([#0]);
+    var At := 0;
+    while At <= High(Entries) do
     begin
+      var Line := Entries[At];
+      Inc(At);
       if Line.StartsWith('## ') then
       begin
         var Head := Copy(Line, 4, MaxInt);
@@ -202,14 +320,21 @@ begin
       end
       else if Length(Line) > 3 then
       begin
-        var Path := Copy(Line, 4, MaxInt);
-        if Pos(' -> ', Path) > 0 then
-          Path := Copy(Path, Pos(' -> ', Path) + 4, MaxInt);
-        Path := Path.Trim(['"']);
-        GitPaths := GitPaths + [GitRoot + Path.Replace('/', '\')];
-        GitCodes := GitCodes + [if Copy(Line, 1, 2) = '??' then 'U' else Trim(Copy(Line, 1, 2))];
+        var State := Copy(Line, 1, 2);
+        var OldPath := '';
+        if State.Contains('R') or State.Contains('C') then
+        begin
+          if (At <= High(Entries)) and State.Contains('R') then
+            OldPath := GitRoot + Entries[At].Replace('/', '\');
+          Inc(At);
+        end;
+        GitPaths := GitPaths + [GitRoot + Copy(Line, 4, MaxInt).Replace('/', '\')];
+        GitCodes := GitCodes + [if State = '??' then 'U' else Trim(State)];
+        GitStates := GitStates + [State];
+        GitOldPaths := GitOldPaths + [OldPath];
       end;
     end;
+  end;
   { the panel: the files, checked }
   GitList.Items.BeginUpdate;
   try
@@ -219,7 +344,11 @@ begin
       var Shown := GitPaths[Index];
       if SameText(Copy(Shown, 1, Length(Shell.FFolder) + 1), IncludeTrailingPathDelimiter(Shell.FFolder)) then
         Shown := Copy(Shown, Length(Shell.FFolder) + 2, MaxInt);
-      GitList.Items.Add(GitCodes[Index] + '   ' + Shown).Checked := True;
+      var Chosen := True;
+      for var Path in Cleared do
+        if SameText(Path, GitPaths[Index]) then
+          Chosen := False;
+      GitList.Items.Add(GitCodes[Index] + '   ' + Shown).Checked := Chosen;
     end;
   finally
     GitList.Items.EndUpdate;
@@ -379,29 +508,73 @@ begin
   end;
 end;
 
-{ the checked files added and committed (only they) }
+{ the checked files added and committed (only they). A file staged in part outside the IDE is committed as it is
+  staged; a merge is committed whole (git takes no choice of files there) }
 function TIdeGit.GitCommit(const AMessage: string): Boolean;
 begin
   Result := False;
   if Trim(AMessage) = '' then
     Exit;
+  var Output: string;
+  var Merging := GitRun(['rev-parse', '-q', '--verify', 'MERGE_HEAD'], Output) or
+    GitRun(['rev-parse', '-q', '--verify', 'CHERRY_PICK_HEAD'], Output);
+  var ToAdd: TArray<string> := nil;
   var Paths: TArray<string> := nil;
+  var StagedInPart := '';
+  var OthersStaged := False;
   for var Index := 0 to Min(GitList.Items.Count, Length(GitPaths)) - 1 do
-    if GitList.Items[Index].Checked then
-      Paths := Paths + [GitRelative(GitPaths[Index])];
+  begin
+    var State := GitStates[Index];
+    var InConflict := IsConflictState(State);
+    var Staged := not InConflict and (State <> '??') and (State[1] <> ' ');
+    if not GitList.Items[Index].Checked then
+    begin
+      OthersStaged := OthersStaged or Staged;
+      Continue;
+    end;
+    if InConflict and HasConflictMarks(GitPaths[Index]) then
+    begin
+      GitError := SRes(@SGitConflictLeft, [ExtractFileName(GitPaths[Index])]);
+      Shell.Log(GitError, okError);
+      Exit;
+    end;
+    Paths := Paths + [GitRelative(GitPaths[Index])];
+    if GitOldPaths[Index] <> '' then
+      Paths := Paths + [GitRelative(GitOldPaths[Index])];
+    if not Staged then
+      ToAdd := ToAdd + [GitRelative(GitPaths[Index])]
+    else if State[2] <> ' ' then
+      StagedInPart := ExtractFileName(GitPaths[Index]);
+  end;
   GitError := 'nothing checked';
   if Paths = nil then
     Exit;
-  var Output: string;
-  var Arguments: TArray<string> := ['add', '-A', '--'];
-  if not GitRun(Arguments + Paths, Output) then
+  if (StagedInPart <> '') and OthersStaged and not Merging then
   begin
-    GitError := 'add: ' + Trim(Output);
-    Shell.Log(Trim(Output));
+    GitError := SRes(@SGitStagedInPart, [StagedInPart]);
+    Shell.Log(GitError, okError);
     Exit;
   end;
-  Arguments := ['commit', '-q', '-m', AMessage, '--'];
-  Result := GitRun(Arguments + Paths, Output);
+
+  { the names through standard input: any number of them, and none read as a pattern }
+  var NamesOf := function(const APaths: TArray<string>): TBytes
+    begin
+      var Text := '';
+      for var Path in APaths do
+        Text := Text + ':(literal)' + Path + #0;
+      Result := TEncoding.UTF8.GetBytes(Text);
+    end;
+  if (ToAdd <> nil) and
+    not GitRun(['add', '-A', '--pathspec-from-file=-', '--pathspec-file-nul'], NamesOf(ToAdd), Output) then
+  begin
+    GitError := 'add: ' + Trim(Output);
+    Shell.Log(Trim(Output), okError);
+    Exit;
+  end;
+  if Merging or (StagedInPart <> '') then
+    Result := GitRun(['commit', '-q', '-m', AMessage], Output)
+  else
+    Result := GitRun(['commit', '-q', '-m', AMessage, '--pathspec-from-file=-', '--pathspec-file-nul'], NamesOf(Paths), Output);
   GitError := if Result then '' else 'commit: ' + Trim(Output);
   if Result then
   begin
@@ -409,7 +582,7 @@ begin
     EmitEvent('vcs.committed', ['message', AMessage, 'files', Length(Paths)]);
   end
   else
-    Shell.Log(Trim(Output));
+    Shell.Log(Trim(Output), okError);
   GitRefresh;
 end;
 
@@ -427,13 +600,21 @@ end;
 function TIdeGit.GitSwitch(const ABranch: string; ANew: Boolean): Boolean;
 begin
   Result := False;
-  if Trim(ABranch) = '' then
+  { (a name that begins with - would be an option) }
+  if (Trim(ABranch) = '') or Trim(ABranch).StartsWith('-') then
     Exit;
   var Output: string;
   Result := if ANew then GitRun(['switch', '-c', Trim(ABranch)], Output) else GitRun(['switch', Trim(ABranch)], Output);
   GitError := if Result then '' else 'switch: ' + Trim(Output);
-  Shell.Log(Trim(Output));
-  GitRefresh;
+  Shell.Log(Trim(Output), if Result then okInfo else okError);
+  FilesChanged;
+end;
+
+procedure TIdeGit.SwitchBranch(const ABranch: string; ANew: Boolean);
+begin
+  Shell.SaveAll;
+  if not GitSwitch(ABranch, ANew) and (GitError <> '') and not Vcl.Base.Forms.Application.Unattended then
+    ShowMessageBox(GitError, mkError);
 end;
 
 function TIdeGit.GitBlameLine(const AFile: string; ALine: Integer): string;
@@ -462,11 +643,43 @@ end;
 
 procedure TIdeGit.GitPullPush(APush: Boolean);
 begin
-  var Output: string;
-  var Done := if APush then GitRun(['push'], Output) else GitRun(['pull', '--ff-only'], Output);
-  GitError := if Done then '' else Trim(Output);
-  Shell.Log(Trim(Output));
-  GitRefresh;
+  if GitBusy or (GitRoot = '') then
+    Exit;
+  Shell.SaveAll;
+  GitBusy := True;
+  GitError := '';
+  var Folder := Shell.FFolder;
+  var Title := if APush then 'git push' else 'git pull';
+  Shell.Log(Title);
+  var Cancelled := False;
+  var Job := StartJob('git', Title, procedure begin Cancelled := True; end);
+  var Finish: TProc<TProcRawResult> := procedure(ARan: TProcRawResult)
+    begin
+      GitBusy := False;
+      var Done := not ARan.SpawnFailed and (ARan.ExitCode = 0);
+      { a pull: the remote's commits are here, now the files (nothing else runs meanwhile, and it cannot be cut off
+        half way) }
+      if Done and not APush then
+      begin
+        ARan := RunGit(Folder, ['merge', '--ff-only', '@{upstream}'], nil);
+        Done := not ARan.SpawnFailed and (ARan.ExitCode = 0);
+      end;
+      var Said := WithoutCredentials(Trim(SaidBy(ARan)));
+      FinishJob(Job, Done, 'null', ARan.Cancelled);
+      if Done then
+        Shell.Log(Said)
+      else if not ARan.Cancelled then
+      begin
+        GitError := Said;
+        ShowFailure(Said);
+      end;
+      FilesChanged;
+    end;
+  TThread.CreateAnonymousThread(procedure
+    begin
+      var Ran := RunGit(Folder, [if APush then 'push' else 'fetch'], nil, function: Boolean begin Result := Cancelled; end);
+      Vcl.Base.Forms.Queue(procedure begin Finish(Ran); end);
+    end).Start;
 end;
 
 procedure TIdeGit.GitListDblClick(ASender: TObject; AIndex: Integer);
@@ -476,9 +689,15 @@ end;
 
 procedure TIdeGit.GitCommitClick(ASender: TObject);
 begin
+  Shell.SaveAll;
+  { a commit that failed (a hook, no name set): what git said, and the message again }
   var Message := '';
-  if SCInputQueryMulti(SRes(@SGitCommit), SRes(@SGitMessage), Message) then
-    GitCommit(Message);
+  while SCInputQueryMulti(SRes(@SGitCommit), SRes(@SGitMessage), Message) do
+  begin
+    if (Trim(Message) = '') or GitCommit(Message) then
+      Break;
+    ShowMessageBox(WithoutCredentials(GitError), mkError);
+  end;
 end;
 
 procedure TIdeGit.GitRefreshClick(ASender: TObject);

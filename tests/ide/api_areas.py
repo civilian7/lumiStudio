@@ -81,6 +81,7 @@ subprocess.run(['git', '-c', 'user.name=api test', '-c', 'user.email=api@test.in
 
 env = dict(os.environ)
 env['PATH'] = str(bindir) + ';' + env['PATH']
+env['LUMI_ALLOW_OUTSIDE'] = '1'
 env['GIT_AUTHOR_NAME'] = env['GIT_COMMITTER_NAME'] = 'api test'
 env['GIT_AUTHOR_EMAIL'] = env['GIT_COMMITTER_EMAIL'] = 'api@test.invalid'
 proc = subprocess.Popen([str(bindir / 'lumiStudio.exe')], cwd=str(root), env=env)
@@ -94,7 +95,7 @@ def instance():
 def rpc(method, params=None, timeout=300):
     body = json.dumps({'jsonrpc': '2.0', 'id': 1, 'method': method, 'params': params or {}}).encode('utf-8')
     request = urllib.request.Request('http://127.0.0.1:%d/rpc' % instance()['http'], body,
-                                     {'Content-Type': 'application/json'})
+                                     {'Content-Type': 'application/json', 'Authorization': 'Bearer ' + instance()['token']})
     return json.loads(urllib.request.urlopen(request, timeout=timeout).read().decode('utf-8'))
 
 

@@ -41,6 +41,7 @@ type
     FArgs: TJsonObject;
     FResult: Variant;
     FResultDoc: TJsonBaseObject;
+    FFromOutside: Boolean;
     procedure SetResultDoc(AValue: TJsonBaseObject);
   public
     destructor Destroy; override;
@@ -49,6 +50,8 @@ type
     function HasArg(const AName: string): Boolean;
     { the arguments as a document (nil when none were given) }
     property Args: TJsonObject read FArgs;
+    { another program called it (Vcl.CommandServer: a pipe, HTTP, an AI agent's tool), not this one's screen }
+    property FromOutside: Boolean read FFromOutside;
     { what the command gives back: a value (a string, a number, a Boolean) ... }
     property Result: Variant read FResult write FResult;
     { ... or a document (JsonObjectOf / JsonArrayOf); the call owns it }
@@ -414,7 +417,7 @@ function CommandIds: TArray<string>;
   ('null' when it set none). ECommandError: no such command, not enabled (no arguments: not available, its
   ContextPredicate asked too),
   arguments that are not an object, or what the handler raised. }
-function ExecuteCommand(const AId: string; const AArgsJson: string = ''): string;
+function ExecuteCommand(const AId: string; const AArgsJson: string = ''; AFromOutside: Boolean = False): string;
 { The message of the last command that failed ('' when the last one ran) - what a plugin cannot read from its exception }
 function LastCommandError: string;
 { Told each command's id as ExecuteCommand runs it (after its checks, before its handler) - a menu, a key, a tool
@@ -919,18 +922,18 @@ begin
   GCommandRunObserver := AObserver;
 end;
 
-function RunCommand(const AId, AArgsJson: string): string; forward;
+function RunCommand(const AId, AArgsJson: string; AFromOutside: Boolean): string; forward;
 
 function LastCommandError: string;
 begin
   Result := GLastCommandError;
 end;
 
-function ExecuteCommand(const AId, AArgsJson: string): string;
+function ExecuteCommand(const AId, AArgsJson: string; AFromOutside: Boolean): string;
 begin
   GLastCommandError := '';
   try
-    Result := RunCommand(AId, AArgsJson);
+    Result := RunCommand(AId, AArgsJson, AFromOutside);
   except
     on E: Exception do
     begin
@@ -941,7 +944,7 @@ begin
   end;
 end;
 
-function RunCommand(const AId, AArgsJson: string): string;
+function RunCommand(const AId, AArgsJson: string; AFromOutside: Boolean): string;
 begin
   var Command := FindCommand(AId);
   if Command = nil then
@@ -958,6 +961,7 @@ begin
         raise ECommandError.CreateFmt('%s: the arguments are not a JSON object', [AId]);
     end;
     Call.FResult := Null;
+    Call.FFromOutside := AFromOutside;
     if Assigned(GCommandRunObserver) then
       GCommandRunObserver(AId);
     try

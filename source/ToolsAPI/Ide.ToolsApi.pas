@@ -509,7 +509,7 @@ type
     function Diff(const APath: WideString): WideString; safecall;
     { git.branches: Branches }
     function Branches: WideString; safecall;
-    { git.switch: Switch branch }
+    { git.switch: Switch branch (called from another program: the user is asked first) }
     function Switch(const ABranch: WideString; ACreate: WordBool): WideString; safecall;
     { git.history: Commits, newest first }
     function History(const APath: WideString; ACount: Integer): WideString; safecall;
