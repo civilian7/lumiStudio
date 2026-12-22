@@ -9,10 +9,6 @@ uses
   Insight.Format;
 {$ENDREGION}
 
-{ the formatter's options and a file's text (defined with Options > Formatter's page) }
-function FormatOptionsToJson(const AOptions: TFormatOptions): string;
-function FormatOptionsFromJson(const AJson: string; var AOptions: TFormatOptions): Boolean;
-
 type
   { Tools | Options: what the user sets for the IDE (%LOCALAPPDATA%\Lumi\lumiStudio\options.json) }
   TIdeOptions = record
@@ -587,46 +583,6 @@ begin
       Result.DarkTheme := ThemeNameOf(Doc.S['darkTheme'], 'dark');
     if Doc.Contains('language') then
       Result.Language := LowerCase(Trim(Doc.S['language']));
-  finally
-    Doc.Free;
-  end;
-end;
-
-const
-  KeywordCaseNames: array[TKeywordCase] of string = ('', 'lower', 'upper');
-
-{ the formatter's options as a file's text (a profile, a project's .formatter.json) }
-function FormatOptionsToJson(const AOptions: TFormatOptions): string;
-begin
-  var Doc := JsonObjectOf(['indentSize', AOptions.IndentSize, 'maxBlankLines', AOptions.MaxBlankLines,
-    'spaceAfterComma', AOptions.SpaceAfterComma, 'spaceAroundAssign', AOptions.SpaceAroundAssign,
-    'keywordCase', KeywordCaseNames[AOptions.KeywordCase]]);
-  try
-    Result := Doc.ToJSON(False);
-  finally
-    Doc.Free;
-  end;
-end;
-
-{ AJson's options over AOptions (the ones it has); False: not a JSON object }
-function FormatOptionsFromJson(const AJson: string; var AOptions: TFormatOptions): Boolean;
-begin
-  var Doc := ParseJsonObject(AJson);
-  Result := Doc <> nil;
-  if not Result then
-    Exit;
-  try
-    if Doc.Contains('indentSize') then
-      AOptions.IndentSize := EnsureRange(Doc.I['indentSize'], 1, 8);
-    if Doc.Contains('maxBlankLines') then
-      AOptions.MaxBlankLines := EnsureRange(Doc.I['maxBlankLines'], 0, 9);
-    if Doc.Contains('spaceAfterComma') then
-      AOptions.SpaceAfterComma := Doc.B['spaceAfterComma'];
-    if Doc.Contains('spaceAroundAssign') then
-      AOptions.SpaceAroundAssign := Doc.B['spaceAroundAssign'];
-    if Doc.Contains('keywordCase') then
-      AOptions.KeywordCase := if SameText(Doc.S['keywordCase'], 'lower') then kcLower
-        else if SameText(Doc.S['keywordCase'], 'upper') then kcUpper else kcAsIs;
   finally
     Doc.Free;
   end;

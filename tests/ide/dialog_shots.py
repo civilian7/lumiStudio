@@ -56,6 +56,9 @@ outdir.mkdir(parents=True)
 shutil.copytree(root.parent / 'samples' / 'customers', work, ignore=shutil.ignore_patterns('out', 'Unit1.pas'))
 env = dict(os.environ)
 env['PATH'] = str(bindir) + ';' + env['PATH']
+# the user's recent lists, put back at the end (the sample opened here is not theirs)
+kept = {path: path.read_bytes() for path in ((Path(os.environ['LOCALAPPDATA']) / 'Lumi' / 'lumiStudio' / name)
+                                             for name in ('recent.txt', 'recentfiles.txt')) if path.exists()}
 proc = subprocess.Popen([str(bindir / 'lumiStudio.exe')], cwd=str(root), env=env)
 
 
@@ -173,3 +176,6 @@ try:
         print('captured', name, '-', windows().get(dialog, ''))
 finally:
     proc.kill()
+    proc.wait(10)
+    for path, content in kept.items():
+        path.write_bytes(content)

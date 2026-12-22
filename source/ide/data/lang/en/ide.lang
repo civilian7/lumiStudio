@@ -1069,6 +1069,7 @@ IdeStrings.SNotices=Notifications
 IdeStrings.SNoticesNone=No notifications
 IdeStrings.SNoticesClear=&Clear All
 IdeStrings.SFormatUnsafe=Not formatted - the code would change: %s
+IdeStrings.SFormatNotText=%s: left as it is, not UTF-8
 IdeStrings.SFormatProjectConfirm=Format %d project sources? Files that are not open are saved at once.
 IdeStrings.SFormatProjectDone=Formatted: %d changed, %d unchanged, %d skipped (the code would change)
 IdeStrings.SFormatProfile=Profile

@@ -1397,7 +1397,7 @@ uses
   System.IOUtils, System.Math, System.TypInfo, System.Masks, System.Generics.Collections, Win32.System.Threading, Win32.System.Memory,
   Win32.UI.Shell, Win32.System.Ole, Vcl.Base.Dialogs, Vcl.Commands, Vcl.Styles, Vcl.IdeServices, Vcl.Clipbrd, Vcl.FormFile, Vcl.CommandServer, Vcl.Events,
   Vcl.TabStyleRenderer, Vcl.TextEditor.Diff, Vcl.Controls, Vcl.Dock.Types, Vcl.Buttons, Vcl.Samples.Spin, Insight.Lexer, Vcl.Inspector.Rtti, System.Lang,
-  Vcl.Themes, Vcl.Color, Vcl.InputDialog, Vcl.Inspector.Dialogs, Vcl.ActionList, Insight.Format,
+  Vcl.Themes, Vcl.Color, Vcl.InputDialog, Vcl.Inspector.Dialogs, Vcl.ActionList, Insight.Format, LumiFormat,
   Vcl.MarkdownViewer, Vcl.LogViewer, System.Process, Vcl.Svg, Vcl.Glyphs, Vcl.FormFile.Design,
   System.Async, System.Hash, Net.HttpClient, Net.HttpRequest, Vcl.Shell.DragFiles, Vcl.TextEditor.KeyCommands, Insight.Syntax, Insight.Inspections, Vcl.TextEditor.CodeFolding.Ranges, IdeThemes, IdeStrings, IdeLanguageTexts,
   IdeDesignArea, LumiProjectFile, LumiInstaller, LumiDocs, Vcl.Bevel, IdeToolPaths, System.Generics.Defaults, System.RipGrep;
@@ -5717,33 +5717,34 @@ begin
   for var FileName in Sources do
   begin
     var Editor := EditorForFile(FileName);
-    var Before := if Assigned(Editor) then Editor.Text else UnitText(FileName);
-    var Formatted: string;
-    if not FormatPascalChecked(Before, Settings.FormatOptionsFor(FileName), Formatted) then
+    var FormatOptions := Settings.FormatOptionsFor(FileName);
+    var Formatted := '';
+    var Outcome: TFormatOutcome;
+    if Editor = nil then
     begin
-      Inc(Result[2]);
-      Log(SRes(@SFormatUnsafe, [ExtractFileName(FileName)]));
-      Continue;
-    end;
-    if Formatted.Replace(#13#10, #10).TrimRight = Before.Replace(#13#10, #10).TrimRight then
-    begin
-      Inc(Result[1]);
-      Continue;
-    end;
-    Inc(Result[0]);
-    if Assigned(Editor) then
-      { open: in the editor (undone there, saved with it) }
-      ReplaceEditorText(Editor, Formatted.TrimRight([#13, #10]))
+      { on disk (its byte order mark and line breaks kept) }
+      var FirstLine: Integer;
+      Outcome := FormatSourceFile(FileName, FormatOptions, True, FirstLine);
+    end
+    else if not FormatPascalChecked(Editor.Text, FormatOptions, Formatted) then
+      Outcome := foUnsafe
+    else if Formatted.Replace(#13#10, #10).TrimRight = Editor.Text.Replace(#13#10, #10).TrimRight then
+      Outcome := foSame
     else
-    begin
-      { on disk: its byte order mark kept }
-      var HadMark := False;
-      var Head := TFile.ReadAllBytes(FileName);
-      HadMark := (Length(Head) >= 3) and (Head[0] = $EF) and (Head[1] = $BB) and (Head[2] = $BF);
-      if HadMark then
-        TFile.WriteAllText(FileName, Formatted, TEncoding.UTF8)
-      else
-        TFile.WriteAllText(FileName, Formatted, TUTF8Encoding.Create(False));
+      Outcome := foFormatted;
+    case Outcome of
+      foSame:
+        Inc(Result[1]);
+      foFormatted:
+        begin
+          Inc(Result[0]);
+          { open: in the editor (undone there, saved with it) }
+          if Assigned(Editor) then
+            ReplaceEditorText(Editor, Formatted.TrimRight([#13, #10]));
+        end;
+    else
+      Inc(Result[2]);
+      Log(if Outcome = foNotText then SRes(@SFormatNotText, [ExtractFileName(FileName)]) else SRes(@SFormatUnsafe, [ExtractFileName(FileName)]));
     end;
   end;
   Log(SRes(@SFormatProjectDone, [Result[0], Result[1], Result[2]]));

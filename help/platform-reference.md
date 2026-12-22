@@ -22,6 +22,8 @@ bin\lumi lib                        platform sources -> lib\win64 (.ppu/.o/.fcp)
 bin\lumi build <project> [--json] [--fix]   mode check, compile, form check (--fix: apply uses fixes)
 bin\lumi check <project> [--json]   the same as build (diagnostics only)
 bin\lumi lint <project|folder|file> [--json]   code that compiles but is likely wrong (nothing is built)
+bin\lumi format <project|folder|file> [--check] [--json]   the sources' white space put in order
+                                   (--check: nothing written, exit 1 when a source is not formatted)
 bin\lumi run   <project>            build and start the application
 bin\lumi package <project> [--config=name] [--check] [--eject]
                                    build, gather out\dist, sign, make the Inno Setup installer (Installers below)
@@ -282,6 +284,25 @@ after conditional compilation.
 | The manual's texts, lock and word files can be read (an error; a form file left out of the manual: a warning) | `LUMI0065` |
 
 Form files are checked when the application is built, not when a form opens.
+
+## Formatting
+
+`lumi format` does what the IDE's Format Source and Format Project Sources do: indentation, blank lines, the space
+after a comma and around `:=`, never a line break or what the code means. A source keeps its byte order mark and its
+line breaks. The options are those of the nearest `.formatter.json` above the source, up to the project's folder:
+
+```json
+{"indentSize": 2, "maxBlankLines": 1, "spaceAfterComma": true, "spaceAroundAssign": true, "keywordCase": ""}
+```
+
+(`keywordCase`: `lower`, `upper` or as it is.) Without the file `lumi format` takes the values above and the IDE those
+of Tools > Options > Formatter; keep one in the project to have both do the same.
+
+| Case | Diagnostic |
+|---|---|
+| `--check`: a source is not formatted (an error, at the first line that would change) | `LUMI0070` |
+| The formatter would have changed the code: the source is left as it is (a warning) | `LUMI0071` |
+| A source is not UTF-8: it is left as it is (an error) | `LUMI0072` |
 
 ## Code inspections
 

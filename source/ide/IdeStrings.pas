@@ -1085,6 +1085,7 @@ resourcestring
   SNoticesNone = '알림 없음';
   SNoticesClear = '모두 지우기(&C)';
   SFormatUnsafe = '서식을 적용하지 않았습니다 - 코드가 달라집니다: %s';
+  SFormatNotText = '%s: UTF-8 이 아니어서 그대로 둡니다';
   SFormatProjectConfirm = '프로젝트의 소스 %d개를 서식 정리합니다. 열려 있지 않은 파일은 바로 저장됩니다. 계속할까요?';
   SFormatProjectDone = '서식 정리: 바뀜 %d, 그대로 %d, 건너뜀(코드가 달라짐) %d';
   SFormatProfile = '프로필';
@@ -1219,7 +1220,7 @@ begin
 end;
 
 const
-  IdeStringItems: array[0..1183] of TResStringItem = (
+  IdeStringItems: array[0..1184] of TResStringItem = (
     (Res: @SRepositoryPlace; Name: 'SRepositoryPlace'),
     (Res: @SRepositoryShipped; Name: 'SRepositoryShipped'),
     (Res: @SRepositoryOwn; Name: 'SRepositoryOwn'),
@@ -2315,6 +2316,7 @@ const
     (Res: @SNoticesNone; Name: 'SNoticesNone'),
     (Res: @SNoticesClear; Name: 'SNoticesClear'),
     (Res: @SFormatUnsafe; Name: 'SFormatUnsafe'),
+    (Res: @SFormatNotText; Name: 'SFormatNotText'),
     (Res: @SFormatProjectConfirm; Name: 'SFormatProjectConfirm'),
     (Res: @SFormatProjectDone; Name: 'SFormatProjectDone'),
     (Res: @SFormatProfile; Name: 'SFormatProfile'),

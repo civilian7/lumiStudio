@@ -207,7 +207,8 @@ for script, name, marker in [('rtl/math/run_math.py', 'math', 'MATH SUITE OK'), 
                              ('rtl/netencoding/run_netencoding.py', 'netencoding', 'NETENCODING COMPARE OK'),
                              ('rtl/semantic/run.py', 'rtl semantic', 'RTL SEMANTIC OK'),
                              ('githooks/run_report_check.py', 'commit check', 'REPORT CHECK OK'),
-                             ('run_manual.py', 'manual', 'MANUAL OK'), ('run_lint.py', 'lint', 'LINT OK')]:
+                             ('run_manual.py', 'manual', 'MANUAL OK'), ('run_lint.py', 'lint', 'LINT OK'),
+                             ('run_format.py', 'format', 'FORMAT OK')]:
     run = subprocess.run([sys.executable, '-I', str(ROOT / 'tests' / script)], capture_output=True, timeout=900,
                          creationflags=FLAGS)
     script_out = run.stdout.decode('utf-8', 'replace')

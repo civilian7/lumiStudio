@@ -91,7 +91,7 @@ uses
   Vcl.ListBox, Vcl.PageControl, Vcl.Panel, Vcl.Bevel, Vcl.ComboBox, Vcl.Edit, Vcl.ButtonEdit, Vcl.CheckControls, Vcl.TextEditor.FindDialog, Vcl.Controls, Vcl.Dock.Types,
   Vcl.Inspector, Vcl.Inspector.Types, Vcl.Inspector.Manual, Vcl.Inspector.Rtti, Vcl.TextEditor.KeyCommands, Vcl.Direct2D, Insight.Syntax, Insight.Inspections,
   System.Generics.Collections, System.Generics.Defaults, Vcl.Glyphs, Vcl.Divider, Vcl.ListView, Win32.System.Environment, IdeShell, IdeThemes, IdeStrings, IdeToolPalette, IdeMenus, IdeTypes, IdeRun,
-  IdeOptions, IdeOutsideGuard, IdeLanguageTexts, LumiProjectFile, Vcl.Designer;
+  IdeOptions, IdeOutsideGuard, IdeLanguageTexts, LumiProjectFile, LumiFormat, Vcl.Designer;
 {$ENDREGION}
 
 function TabSideOf(const AName: string): TTabPosition;
@@ -950,23 +950,9 @@ function TIdeSettings.FormatOptionsFor(const AFileName: string): TFormatOptions;
 begin
   Result := Shell.Options.FormatOptions;
   { a project's own: .formatter.json in the file's folder or one above it, up to the project's }
-  var Folder := ExtractFilePath(ExpandFileName(AFileName));
-  { inside the project: up to its folder; else the file's folder only }
-  var Project := if Shell.FFolder <> '' then IncludeTrailingPathDelimiter(ExpandFileName(Shell.FFolder)) else '';
-  var Top := if (Project <> '') and SameText(Copy(Folder, 1, Length(Project)), Project) then Project else Folder;
-  while (Folder <> '') and SameText(Copy(Folder, 1, Length(Top)), Top) do
-  begin
-    var Settings := Folder + '.formatter.json';
-    if FileExists(Settings) then
-    begin
-      FormatOptionsFromJson(TFile.ReadAllText(Settings, TEncoding.UTF8), Result);
-      Exit;
-    end;
-    var Parent := ExtractFilePath(ExcludeTrailingPathDelimiter(Folder));
-    if SameText(Parent, Folder) then
-      Break;
-    Folder := Parent;
-  end;
+  var Settings := FormatterFileFor(AFileName, Shell.FFolder);
+  if Settings <> '' then
+    FormatOptionsFromFile(Settings, Result);
 end;
 
 function TIdeSettings.OptionsFile: string;

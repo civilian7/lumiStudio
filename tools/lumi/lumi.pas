@@ -9,6 +9,7 @@
     lumi build [dir] [--json]    mode check, compile, form check
     lumi check [dir] [--json]    mode check and form check only
     lumi lint  [dir|file] [--json] code that compiles but is likely wrong (LUMI4001.., nothing is built)
+    lumi format [dir|file] [--check] [--json] the sources' white space (--check: only told, exit code 1)
     lumi run   [dir]             build, then start the application
     lumi test  [dir] [--json]    build app and test server, run the self-test
     lumi import X.dproj [--force] a Delphi project's settings into X.lumiproj beside it
@@ -39,7 +40,7 @@
 {$R lumi.res}
 
 uses
-  Windows, Winsock2, SysUtils, Classes, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe, LumiDproj, LumiRun, LumiAbi, LumiProjectFile, System.SqlMapper, LumiDeploy, LumiInstaller, LumiDocs, LumiManual, LumiManualShot, LumiLint, Insight.Inspections;
+  Windows, Winsock2, SysUtils, Classes, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe, LumiDproj, LumiRun, LumiAbi, LumiProjectFile, System.SqlMapper, LumiDeploy, LumiInstaller, LumiDocs, LumiManual, LumiManualShot, LumiLint, LumiFormat, Insight.Inspections, Insight.Format;
 
 type
   TDiag = record
@@ -4606,11 +4607,8 @@ begin
 end;
 
 { the project's own sources: its folder's, its paths' (not the platform's), and the ones its program names (in '...') }
-procedure LintProject(AStyle: Boolean);
+function ProjectSources: TArray<string>;
 begin
-  var Rules := LintRulesOf(Project);
-  for var Name in Rules.Unknown do
-    AddDiag(ProjectFileOf(ProjectDir), 0, 0, 'warning', 'LUMI0012', Format('"lint": no such inspection: %s', [Name]));
   var Files := TStringList.Create;
   try
     Files.Sorted := True;
@@ -4626,11 +4624,19 @@ begin
       for var Name in NamedInFiles(Main) do
         if FileExists(Name) then
           Files.Add(Name);
-    for var Name in Files do
-      LintFile(Name, Rules, AStyle);
+    Result := Files.ToStringArray;
   finally
     Files.Free;
   end;
+end;
+
+procedure LintProject(AStyle: Boolean);
+begin
+  var Rules := LintRulesOf(Project);
+  for var Name in Rules.Unknown do
+    AddDiag(ProjectFileOf(ProjectDir), 0, 0, 'warning', 'LUMI0012', Format('"lint": no such inspection: %s', [Name]));
+  for var Name in ProjectSources do
+    LintFile(Name, Rules, AStyle);
 end;
 
 { lumi lint [project folder | folder | file]: without a project, every Pascal file below the folder }
@@ -4661,6 +4667,76 @@ begin
       Files.Free;
     end;
   end;
+end;
+
+{ ---- lumi format: the sources' white space (Insight.Format, .formatter.json) ---- }
+
+{ lumi format [project folder | folder | file]: the IDE's Format Project Sources; --check writes nothing, a source not
+  formatted is an error }
+function FormatCommand: Boolean;
+begin
+  Result := True;
+  var Target := ExcludeTrailingPathDelimiter(ProjectDir);
+  var Top := Target;
+  var Sources: TArray<string>;
+  if FileExists(Target) then
+  begin
+    Sources := [Target];
+    { its project's options: the nearest folder above it with a project }
+    Top := ExcludeTrailingPathDelimiter(ExtractFilePath(Target));
+    var Above := Top;
+    while (Above <> '') and not HasProjectFile(Above) and (ExtractFileDir(Above) <> Above) do
+      Above := ExtractFileDir(Above);
+    if HasProjectFile(Above) then
+      Top := Above;
+  end
+  else if not DirectoryExists(Target) then
+    raise Exception.Create('no such file or folder: ' + Target)
+  else if HasProjectFile(Target) then
+  begin
+    LoadProject;
+    ProjectHideWarnings := False;
+    Sources := ProjectSources;
+  end
+  else
+  begin
+    var Files := TStringList.Create;
+    try
+      FindSources(Target, True, Files);
+      Files.Sort;
+      Sources := Files.ToStringArray;
+    finally
+      Files.Free;
+    end;
+  end;
+
+  var Counts: array[TFormatOutcome] of Integer := [0, 0, 0, 0];
+  for var Name in Sources do
+  begin
+    var Options := TFormatOptions.Default;
+    var Settings := FormatterFileFor(Name, Top);
+    if (Settings <> '') and not FormatOptionsFromFile(Settings, Options) then
+      raise Exception.Create(Settings + ' is not a JSON object');
+    var Line: Integer;
+    var Outcome := FormatSourceFile(Name, Options, not PackageCheck, Line);
+    Inc(Counts[Outcome]);
+    case Outcome of
+      foFormatted:
+        if PackageCheck then
+          AddDiag(Name, Line, 1, 'error', 'LUMI0070', 'not formatted: lumi format does it')
+        else if JsonOut then
+          Applied.Add(Name)
+        else
+          WriteLn('  formatted ', Name);
+      foUnsafe:
+        AddDiag(Name, 0, 0, 'warning', 'LUMI0071', 'left as it is: the formatter would have changed its code');
+      foNotText:
+        AddDiag(Name, 0, 0, 'error', 'LUMI0072', 'left as it is: not UTF-8');
+    end;
+  end;
+  if not JsonOut then
+    WriteLn(Format('  %d %s, %d already formatted, %d left alone', [Counts[foFormatted],
+      if PackageCheck then 'not formatted' else 'formatted', Counts[foSame], Counts[foUnsafe] + Counts[foNotText]]));
 end;
 
 { the manual made, and lumi's answer about it }
@@ -5340,10 +5416,10 @@ begin
     Report(Command, Ok and (ErrorCount = 0));
     if Ok and (ErrorCount = 0) then Halt(0) else Halt(1);
   end;
-  if Command = 'lint' then
+  if (Command = 'lint') or (Command = 'format') then
   begin
     try
-      Ok := LintCommand;
+      Ok := if Command = 'lint' then LintCommand else FormatCommand;
     except
       on E: Exception do
       begin
@@ -5358,7 +5434,7 @@ begin
     (Command = 'tests') or (Command = 'package')) then
   begin
     WriteLn('usage: lumi lib | lumi build|rebuild|check|run|test [project dir] [--json] [--fix] [--format=msbuild|github|delphi] | ' +
-      'lumi lint [project dir|dir|file] [--json] | ' +
+      'lumi lint [project dir|dir|file] [--json] | lumi format [project dir|dir|file] [--check] [--json] | ' +
       'lumi tests [test project dir] [--coverage] [--junit=file] [--cobertura=file] | lumi ide commands|call ... | ' +
       'lumi form schema|check|fmt ... | lumi manual [facts|check|set|accept|rename|page] ... | lumi sqlmapper <folder> [out.xml] | ' +
       'lumi package [project dir] [--config=name] [--check] [--eject]');

@@ -23,7 +23,7 @@ uses
   Winapi.Windows, Winapi.Imm, Winapi.ActiveX, Winapi.ShellAPI, Win32.System.Threading, Win32.UI.WindowsAndMessaging, Winapi.Messages, Vcl.WinForms, Vcl.WinControls,
   Vcl.Commands, Vcl.Jobs, Vcl.Styles, Vcl.Base.Graphics, Vcl.Base.Forms, Vcl.Base.StdCtrls, Vcl.Base.ExtCtrls, Vcl.FormFile, Vcl.FormFile.Design, Vcl.Designer, Vcl.Timers, Vcl.CommandServer,
   System.Json, Net.HttpClient, Net.ApiClient.Model, Vcl.Shell.DragFiles, Vcl.MarkdownViewer, Vcl.TreeView, Vcl.ListBox, Vcl.PageControl, Vcl.Dock.TabControl, Vcl.Dock.Panel, Vcl.Dock.Splitter, Vcl.Dock.Host, Vcl.Dock.Types, Vcl.Dock.AutoHide, Vcl.Edit, Vcl.Buttons, Vcl.Labels, Vcl.HintWindow,
-  IdeLanguageTexts, IdeModelViewer, Insight.Format, Insight.Metrics, Insight.Outline, Insight.Flow, Vcl.Inspector, Vcl.Inspector.Types, Vcl.Inspector.Editors, Vcl.Inspector.Dialogs, System.Lang, Vcl.Themes, Vcl.Bar, Vcl.ToolButton, Vcl.ActionList, Vcl.DataControls, Vcl.MemTable, Vcl.TextEditor.CodeEditor, Vcl.TextEditor.DiffViewer,
+  IdeLanguageTexts, IdeModelViewer, Insight.Format, LumiFormat, Insight.Metrics, Insight.Outline, Insight.Flow, Vcl.Inspector, Vcl.Inspector.Types, Vcl.Inspector.Editors, Vcl.Inspector.Dialogs, System.Lang, Vcl.Themes, Vcl.Bar, Vcl.ToolButton, Vcl.ActionList, Vcl.DataControls, Vcl.MemTable, Vcl.TextEditor.CodeEditor, Vcl.TextEditor.DiffViewer,
   Vcl.TextEditor.StickyScroll, Vcl.TextEditor.Types, Vcl.TextEditor.Utils, Vcl.TextEditor.KeyCommands,
   Vcl.TextEditor.SQL, Vcl.TextEditor.SQL.Editor, Vcl.InputDialog, Vcl.Bar.Popup,
   Vcl.PopupControl, Vcl.ButtonEdit, Insight.Syntax, Insight.Inspections, Insight.Docs, Insight.XmlDoc, LumiPe, LumiAbi, Vcl.Mermaid, Insight.Diagram,
@@ -8723,6 +8723,48 @@ begin
   TestEvents;
 end;
 
+{ the formatter: the token check (a changed word, a removed one: not the same code), the options' file (a
+  profile, a project's), a project's .formatter.json over Tools > Options', Format Project Sources in a
+  folder (one source changed, one already formatted, one that cannot be read as UTF-8) }
+procedure TestFormatter;
+begin
+  var FormatSafe: string;
+  var CheckedOk := FormatPascalChecked(FormatSample, TFormatOptions.Default, FormatSafe) and
+    (FormatSafe <> FormatSample) and SameTokens('Begin A:=B; End;', 'begin A := b; end;') and
+    not SameTokens('a := b;', 'a := c;') and not SameTokens('a := b;', 'a := b; c;');
+  var FormatRoundTrip := TFormatOptions.Default;
+  FormatRoundTrip.IndentSize := 4;
+  FormatRoundTrip.KeywordCase := kcUpper;
+  FormatRoundTrip.SpaceAfterComma := False;
+  var FormatReadBack := TFormatOptions.Default;
+  var JsonOk := FormatOptionsFromJson(FormatOptionsToJson(FormatRoundTrip), FormatReadBack) and (FormatReadBack.IndentSize = 4) and
+    (FormatReadBack.KeywordCase = kcUpper) and not FormatReadBack.SpaceAfterComma and
+    not FormatOptionsFromJson('not json', FormatReadBack);
+  var FormatFolder := TPath.Combine(ExtractFilePath(ExpandFileName(ParamStr(1))), 'formatsources');
+  if DirectoryExists(FormatFolder) then
+    TDirectory.Delete(FormatFolder, True);
+  ForceDirectories(FormatFolder);
+  TFile.WriteAllText(TPath.Combine(FormatFolder, 'Messy.pas'), 'unit Messy;' + #13#10 + 'interface' + #13#10 +
+    'implementation' + #13#10 + 'procedure P;' + #13#10 + 'var' + #13#10 + 'I:Integer;' + #13#10 + 'begin' +
+    #13#10 + 'I:=1;' + #13#10 + 'end;' + #13#10 + 'end.' + #13#10, TUTF8Encoding.Create(False));
+  TFile.WriteAllText(TPath.Combine(FormatFolder, 'Tidy.pas'), FormatPascal('unit Tidy;' + #10 + 'interface' + #10 +
+    'implementation' + #10 + 'end.', TFormatOptions.Default), TUTF8Encoding.Create(False));
+  { a code page's: left, not turned into question marks }
+  var AnsiSource: TBytes := [$7B, $C7, $D1, $7D, $0D, $0A, $20, $20, $0D, $0A];
+  TFile.WriteAllBytes(TPath.Combine(FormatFolder, 'Ansi.pas'), AnsiSource);
+  TFile.WriteAllText(TPath.Combine(FormatFolder, '.formatter.json'), '{"indentSize":4}', TUTF8Encoding.Create(False));
+  var ProjectIndent := Shell.Settings.FormatOptionsFor(TPath.Combine(FormatFolder, 'Messy.pas')).IndentSize;
+  var Counts := Shell.FormatSources(FormatFolder, False);
+  var MessyAfter := TFile.ReadAllText(TPath.Combine(FormatFolder, 'Messy.pas'));
+  var AnsiAfter := TFile.ReadAllBytes(TPath.Combine(FormatFolder, 'Ansi.pas'));
+  var AnsiKept := (Length(AnsiAfter) = Length(AnsiSource)) and CompareMem(@AnsiAfter[0], @AnsiSource[0], Length(AnsiSource));
+  TDirectory.Delete(FormatFolder, True);
+  Check('formatter: the token check, profiles, a project''s options, format project sources', CheckedOk and JsonOk and
+    (ProjectIndent = 4) and (Length(Counts) = 3) and (Counts[0] = 1) and (Counts[1] = 1) and (Counts[2] = 1) and AnsiKept and
+    MessyAfter.Contains('    I := 1;'), Format('%s %s indent %d counts %d %d %d', [BoolToStr(CheckedOk, True),
+    BoolToStr(JsonOk, True), ProjectIndent, Counts[0], Counts[1], Counts[2]]));
+end;
+
 { the editor's checks by name (LUMI_SELFTEST_ONLY=xmlDocKeys,commentTips): a change's own checks, alone }
 function RunEditorTest(const AName: string; AEditor: TCodeEditor): Boolean;
 begin
@@ -8795,6 +8837,8 @@ begin
     TestThemeEditor
   else if SameText(AName, 'languageEditor') then
     TestLanguageEditor
+  else if SameText(AName, 'formatter') then
+    TestFormatter
   else if SameText(AName, 'manual') then
     TestManual
   else
@@ -9329,39 +9373,7 @@ begin
     Pump;
     Check('theme: dark and back', WentDark and not Vcl.Themes.IsDarkTheme and
       (TIdeOptions.FromJson('{"theme":"dark"}').Theme = 'dark'), BoolToStr(WentDark, True));
-    { the formatter: the token check (a changed word, a removed one: not the same code), the options' file (a
-      profile, a project's), a project's .formatter.json over Tools > Options', Format Project Sources in a
-      folder (one source changed, one already formatted, one whose code would change - none here) }
-    var FormatSafe: string;
-    var CheckedOk := FormatPascalChecked(FormatSample, TFormatOptions.Default, FormatSafe) and
-      (FormatSafe <> FormatSample) and SameTokens('Begin A:=B; End;', 'begin A := b; end;') and
-      not SameTokens('a := b;', 'a := c;') and not SameTokens('a := b;', 'a := b; c;');
-    var FormatRoundTrip := TFormatOptions.Default;
-    FormatRoundTrip.IndentSize := 4;
-    FormatRoundTrip.KeywordCase := kcUpper;
-    FormatRoundTrip.SpaceAfterComma := False;
-    var FormatReadBack := TFormatOptions.Default;
-    var JsonOk := FormatOptionsFromJson(FormatOptionsToJson(FormatRoundTrip), FormatReadBack) and (FormatReadBack.IndentSize = 4) and
-      (FormatReadBack.KeywordCase = kcUpper) and not FormatReadBack.SpaceAfterComma and
-      not FormatOptionsFromJson('not json', FormatReadBack);
-    var FormatFolder := TPath.Combine(ExtractFilePath(ExpandFileName(ParamStr(1))), 'formatsources');
-    if DirectoryExists(FormatFolder) then
-      TDirectory.Delete(FormatFolder, True);
-    ForceDirectories(FormatFolder);
-    TFile.WriteAllText(TPath.Combine(FormatFolder, 'Messy.pas'), 'unit Messy;' + #13#10 + 'interface' + #13#10 +
-      'implementation' + #13#10 + 'procedure P;' + #13#10 + 'var' + #13#10 + 'I:Integer;' + #13#10 + 'begin' +
-      #13#10 + 'I:=1;' + #13#10 + 'end;' + #13#10 + 'end.' + #13#10, TUTF8Encoding.Create(False));
-    TFile.WriteAllText(TPath.Combine(FormatFolder, 'Tidy.pas'), FormatPascal('unit Tidy;' + #10 + 'interface' + #10 +
-      'implementation' + #10 + 'end.', TFormatOptions.Default), TUTF8Encoding.Create(False));
-    TFile.WriteAllText(TPath.Combine(FormatFolder, '.formatter.json'), '{"indentSize":4}', TUTF8Encoding.Create(False));
-    var ProjectIndent := Shell.Settings.FormatOptionsFor(TPath.Combine(FormatFolder, 'Messy.pas')).IndentSize;
-    var Counts := Shell.FormatSources(FormatFolder, False);
-    var MessyAfter := TFile.ReadAllText(TPath.Combine(FormatFolder, 'Messy.pas'));
-    TDirectory.Delete(FormatFolder, True);
-    Check('formatter: the token check, profiles, a project''s options, format project sources', CheckedOk and JsonOk and
-      (ProjectIndent = 4) and (Length(Counts) = 3) and (Counts[0] = 1) and (Counts[1] = 1) and (Counts[2] = 0) and
-      MessyAfter.Contains('    I := 1;'), Format('%s %s indent %d counts %d %d %d', [BoolToStr(CheckedOk, True),
-      BoolToStr(JsonOk, True), ProjectIndent, Counts[0], Counts[1], Counts[2]]));
+    TestFormatter;
     TestDebuggerRules;
     { Import Delphi Settings: the newest BDS key's values (a test's lines, Delphi 13's names) - the editor's font,
       size, Pascal tab width, the designer's, the theme, the user's own tools (not Delphi's @(IDE, ...)), the

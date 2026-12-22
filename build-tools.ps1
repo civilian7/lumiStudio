@@ -2,10 +2,13 @@
 # platform compiler profile, then the platform library (bin\lumi lib):
 # lib\win64 (units, package symbols) and redist\win64 (packages).
 #
-#   .\build-tools.ps1 [-Toolchain <MoonCompiler toolchain dir>]
+#   .\build-tools.ps1 [-Toolchain <MoonCompiler toolchain dir>] [-SkipLib]
+#
+# -SkipLib: the command line tools alone (a change in tools\ only)
 
 param(
-  [string]$Toolchain = $(if ($env:LUMI_TOOLCHAIN) { $env:LUMI_TOOLCHAIN } else { Join-Path (Split-Path $PSScriptRoot) 'MoonCompiler\toolchain' })
+  [string]$Toolchain = $(if ($env:LUMI_TOOLCHAIN) { $env:LUMI_TOOLCHAIN } else { Join-Path (Split-Path $PSScriptRoot) 'MoonCompiler\toolchain' }),
+  [switch]$SkipLib
 )
 
 $ErrorActionPreference = 'Stop'
@@ -101,6 +104,8 @@ foreach ($tool in 'lumi', 'lumilsp', 'lumidbg') {
   }
   Write-Host "  [OK] bin\$tool.exe"
 }
+
+if ($SkipLib) { return }
 
 & (Join-Path $Root 'bin\lumi.exe') lib
 if ($LASTEXITCODE -ne 0) { throw 'platform library did not build' }
