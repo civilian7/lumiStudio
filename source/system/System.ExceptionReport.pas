@@ -88,7 +88,7 @@ begin
       Item.ClassName := AObject.ClassName;
       if AObject is Exception then
         Item.Message := Exception(AObject).Message;
-      Item.Address := AAddress;
+      Item.Address := ExceptionLineAddress(AObject, AAddress);
       Item.Thread := GetCurrentThreadId;
       Item.Time := Now;
       Recent[RecentNext] := Item;

@@ -2465,7 +2465,7 @@ begin
     var Report := TStringList.Create;
     try
       Report.Add(Msg);
-      Report.Add(BackTraceStrFunc(Addr));
+      Report.Add(BackTraceStrFunc(ExceptionLineAddress(Obj, Addr)));
       for I := 0 to FrameCount - 1 do
         Report.Add(BackTraceStrFunc(Frame[I]));
       Report.SaveToFile(IncludeTrailingPathDelimiter(GetEnvironmentVariable('TEMP')) + 'lumi-unattended-error.txt');
@@ -2863,7 +2863,8 @@ begin
       Cause := ErrorCause(E, nil);
   end;
   { where: the first frame with line information, the raising one first }
-  var Place := ErrorPlace(AAddress);
+  var RaisedAt := ExceptionLineAddress(E, AAddress);
+  var Place := ErrorPlace(RaisedAt);
   var Frames := TStringList.Create;
   try
     { each frame: its file and line when the module has them, else the routine its module exports there }
@@ -2875,7 +2876,7 @@ begin
         if Result = '' then
           Result := Trim(string(BackTraceStrFunc(AFrame)));
       end;
-    Frames.Add(FrameText(AAddress));
+    Frames.Add(FrameText(RaisedAt));
     for var Index := 0 to AFrameCount - 1 do
     begin
       var Frame := AFrames[Index];
@@ -3786,6 +3787,9 @@ initialization
   WakeMainThread := Application.WakeMain;
   { an exception nothing caught: the error window (SetUnattended puts its own back) }
   ExceptProc := FriendlyUnhandled;
+  { the frames an exception keeps: the RTL's 16 end inside the VCL, before the application's own code }
+  if RaiseMaxFrameCount < 64 then
+    RaiseMaxFrameCount := 64;
   GPriorExitProc := ExitProc;
   ExitProc := @DoneApplication;
 

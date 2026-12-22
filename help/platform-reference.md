@@ -261,6 +261,7 @@ after conditional compilation.
 | ... values of the right kind (integer, number, `'string'`, True/False) | `LUMI1003` |
 | ... enum values that exist | `LUMI1004` |
 | ... event handlers that are published methods of the form | `LUMI1005` |
+| ... event handlers that take the event's parameters | `LUMI1021` |
 | ... component references to components of the same form | `LUMI1006` |
 | Component names are unique | `LUMI1007` |
 | Form file syntax | `LUMI1008` |

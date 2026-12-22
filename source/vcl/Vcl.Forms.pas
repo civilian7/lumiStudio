@@ -3109,6 +3109,14 @@ begin
     Exit;
   end;
 
+  { 제 제목 줄이 있는 창(bsDialog — EnsureDialogTitleBar 가 만든다)은 위쪽이 클라이언트다. 여기서 OS 캡션까지
+    예약하면 제목 줄이 두 겹이 되고 내용이 그 높이만큼 잘린다 — 바탕(Vcl.Base.Forms)의 계산에 맡긴다. }
+  if Assigned(TitleBar) then
+  begin
+    inherited;
+    Exit;
+  end;
+
   if AMessage.CalcValidRects then
   begin
     { OS 표준 NC(테두리/캡션) 계산 — L/R/B 프레임은 그대로 사용 }

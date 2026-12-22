@@ -69,6 +69,7 @@ expected = {
     ('BadForm.form', 14, 'LUMI1001'),  # TNothing: no such class
     ('BadForm.form', 17, 'LUMI1006'),  # DataSource = NoSuchData: no such component
     ('BadForm.form', 18, 'LUMI1003'),  # Width = "wide": not a number
+    ('BadForm.form', 21, 'LUMI1021'),  # OnMouseDown = OkMouseDown: X, Y: Single for Integers
     ('BadForm.form', 3, 'LUMI1012'),   # field Orphan: no such component in the form file
 }
 # 2c. every kind of style sheet mistake is a build error at its line (BadForm.css)
@@ -619,6 +620,11 @@ if code == 0:
         aside.replace(dbg)
     check('StrToInt,  line' in with_dbg and 'LineInfo.pas' in with_dbg and 'sysstr.inc' not in without and 'LineInfo.pas' in without,
           'line info: the RTL package from its .dbg, the program from itself', with_dbg[:300] + ' // ' + without[:200])
+    source = (ROOT / 'tests' / 'lineinfo' / 'LineInfo.pas').read_text(encoding='utf-8').splitlines()
+    for kind in ('raise', 'fault'):
+        line = next(i for i, text in enumerate(source, 1) if kind.upper() + ' LINE' in text)
+        got = next((text for text in with_dbg.splitlines() if text.startswith(kind + ':')), '')
+        check(f' line {line} of ' in got, f'line info: the {kind} on its own line', got)
 
 # a Delphi project's .dproj into X.lumiproj beside it: main source, the shared configuration's defines, search paths
 # (without $(BDS) and the like), unit scopes, the referenced units' folders, the application (icon, output folder,

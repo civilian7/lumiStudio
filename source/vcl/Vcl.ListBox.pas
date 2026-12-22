@@ -487,6 +487,7 @@ type
     procedure SyncContentSize;
     procedure UpdateContentSize;
     procedure WMGetDlgCode(var AMsg: TWMGetDlgCode); message WM_GETDLGCODE;
+    procedure CMWantSpecialKey(var AMsg: TWMKey); message CM_WANTSPECIALKEY;
   protected
     function  DrawsLiteralText: Boolean; override;
     procedure CancelPointerTracking; override;
@@ -3839,7 +3840,16 @@ end;
 
 procedure TCustomListBox.WMGetDlgCode(var AMsg: TWMGetDlgCode);
 begin
-  AMsg.Result := DLGC_WANTARROWS or DLGC_WANTCHARS or DLGC_WANTALLKEYS;
+  { Enter·Esc 는 대화상자의 기본·취소 단추가 먼저다(델파이의 목록과 같다). 받을 단추가 없으면 KeyDown 까지 온다 }
+  AMsg.Result := DLGC_WANTARROWS or DLGC_WANTCHARS;
+end;
+
+procedure TCustomListBox.CMWantSpecialKey(var AMsg: TWMKey);
+begin
+  inherited;
+  { OnCancel 을 단 목록(드롭다운·팝업 안)은 Esc 를 스스로 쓴다 }
+  if (AMsg.CharCode = VK_ESCAPE) and Assigned(FOnCancel) then
+    AMsg.Result := 1;
 end;
 
 function TCustomListBox.ItemClientRect(AIndex: Integer): TRect;

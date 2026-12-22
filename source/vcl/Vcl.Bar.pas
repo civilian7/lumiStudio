@@ -5488,7 +5488,7 @@ begin
   { 주의: Notification 은 아이템 컬렉션이 <b>아직 없거나 이미 사라진</b> 시점에도 불린다 —
     생성자에서 자식이 붙을 때, 그리고 소멸 중에. 확인 없이 Items 를 만지면 AV 가 나고,
     그 AV 는 폼 생성 도중에 터져 원래 원인을 덮어쓴다. }
-  if (AOperation <> opRemove) or (csDestroying in ComponentState) then
+  if AOperation <> opRemove then
   begin
     Exit;
   end;
@@ -5504,6 +5504,14 @@ begin
   begin
     if LItems[I].Control = AComponent then
     begin
+      { 폼이 닫힐 때(소멸 중)도 참조는 끊는다 — 폼 소유 컨트롤은 폼이 툴바보다 먼저 해제하는데, 남겨 두면
+        소멸자의 ItemRemoved 가 한 번 더 해제한다. 배치는 다시 하지 않는다. }
+      if csDestroying in ComponentState then
+      begin
+        LItems[I].FControl := nil;
+        Continue;
+      end;
+
       LItems[I].Control := nil;
       { 맡은 자식이 해제됐다: 다음 배치에서 그 항목을 거둔다 }
       if LItems[I].FAuto then

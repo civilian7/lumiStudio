@@ -171,6 +171,101 @@ implementation
 uses
   Vcl.Base.Graphics, Win32.System.Memory, Win32.System.LibraryLoader, System.Lang, System.PropertyChecks;
 
+{ one parameter as it is compared and shown: "var Key: Word" }
+function ParamText(AFlags: TParamFlags; const AName: string; AType: PPTypeInfo): string;
+begin
+  var TypeName := if (AType <> nil) and (AType^ <> nil) then string(AType^^.Name) else '';
+  { the RTTI's names of Integer and Cardinal }
+  if SameText(TypeName, 'LongInt') then
+    TypeName := 'Integer'
+  else if SameText(TypeName, 'LongWord') then
+    TypeName := 'Cardinal';
+  if pfArray in AFlags then
+    TypeName := 'array of ' + TypeName;
+  Result := (if pfVar in AFlags then 'var ' else if pfOut in AFlags then 'out ' else
+    if AFlags * [pfConst, pfConstRef] <> [] then 'const ' else '') + AName + (if TypeName <> '' then ': ' + TypeName else '');
+end;
+
+{ Does the published method at ACode take the parameters the event type AEvent calls it with? A handler with
+  others would read them wrongly (X, Y: Single for Integers), and nothing else tells. AWanted, AGiven: both
+  parameter lists. A method without RTTI of its parameters is taken as fitting. }
+function HandlerFits(AClass: TClass; ACode: Pointer; AEvent: PTypeInfo; out AWanted, AGiven: string): Boolean;
+const
+  HiddenFlags = [pfHidden, pfHigh, pfSelf, pfVmt, pfResult];
+begin
+  Result := True;
+  AWanted := '';
+  AGiven := '';
+  var Methods: PExtendedMethodInfoTable := nil;
+  var MethodCount := GetMethodList(AClass, Methods, [vcPublished], True);
+  if MethodCount <= 0 then
+    Exit;
+  try
+    var Handler: PVmtMethodExEntry := nil;
+    for var I := 0 to MethodCount - 1 do
+      if Methods^[I]^.CodeAddress = ACode then
+      begin
+        Handler := Methods^[I];
+        Break;
+      end;
+    if Handler = nil then
+      Exit;
+
+    var GivenTypes: TStringArray := nil;
+    for var I := 0 to Integer(Handler^.ParamCount) - 1 do
+    begin
+      var Param := Handler^.Param[I];
+      if Param^.Flags * HiddenFlags <> [] then
+        Continue;
+      GivenTypes := GivenTypes + [ParamText(Param^.Flags, '', Param^.ParamType)];
+      AGiven := AGiven + (if AGiven <> '' then '; ' else '') + ParamText(Param^.Flags, string(Param^.Name), Param^.ParamType);
+    end;
+
+    { the event type: its parameters, the result's type, the calling convention, then the parameters' types }
+    var Data := GetTypeData(AEvent);
+    var At := PByte(@Data^.ParamList[0]);
+    for var I := 1 to Data^.ParamCount do
+    begin
+      Inc(At, SizeOf(TParamFlags));
+      Inc(At, At^ + 1);
+      Inc(At, At^ + 1);
+    end;
+    var IsFunction := Data^.MethodKind in [mkFunction, mkClassFunction];
+    if IsFunction then
+    begin
+      Inc(At, At^ + 1);
+      Inc(At, SizeOf(PPTypeInfo));
+    end;
+    Inc(At, SizeOf(TCallConv));
+    var Types := PPointer(At);
+
+    var WantedTypes: TStringArray := nil;
+    At := PByte(@Data^.ParamList[0]);
+    for var I := 1 to Data^.ParamCount do
+    begin
+      var Flags := TParamFlags(Pointer(At)^);
+      Inc(At, SizeOf(TParamFlags));
+      var ParamName := string(PShortString(At)^);
+      Inc(At, At^ + 1);
+      Inc(At, At^ + 1);
+      var ParamType := PPTypeInfo(Types^);
+      Inc(Types);
+      if Flags * HiddenFlags <> [] then
+        Continue;
+      WantedTypes := WantedTypes + [ParamText(Flags, '', ParamType)];
+      AWanted := AWanted + (if AWanted <> '' then '; ' else '') + ParamText(Flags, ParamName, ParamType);
+    end;
+
+    AWanted := '(' + AWanted + ')';
+    AGiven := '(' + AGiven + ')';
+    Result := (Length(GivenTypes) = Length(WantedTypes)) and (IsFunction = (Handler^.Kind in [mkFunction, mkClassFunction]));
+    for var I := 0 to High(WantedTypes) do
+      Result := Result and SameText(GivenTypes[I], WantedTypes[I]);
+  finally
+    FreeMem(Methods);
+  end;
+end;
+
 { an event's owner in the design's table: a component's name (Button1.OnClick), a collection item's path
   (Popup1.Items[0].OnClick - SC's menu items); '' none }
 function DesignEventPath(AInstance: TObject): string;
@@ -1390,11 +1485,15 @@ begin
       else
       begin
         var Code: Pointer := nil;
+        var Wanted, Given: string;
         if AProp.Kind = vkIdent then
           Code := RootClass.MethodAddress(ShortString(AProp.Value));
         if Code = nil then
           Error(AProp.Line, AProp.Col, 'LUMI1005', Format('%s.%s: %s has no published method "%s"',
             [Owner, AName, RootClass.ClassName, AProp.Value]))
+        else if not HandlerFits(RootClass, Code, Info^.PropType, Wanted, Given) then
+          Error(AProp.Line, AProp.Col, 'LUMI1021', Format('%s.%s expects %s, but %s.%s is %s',
+            [Owner, AName, Wanted, RootClass.ClassName, AProp.Value, Given]))
         else if Apply and Assigned(AInstance) then
         begin
           var Method: TMethod;

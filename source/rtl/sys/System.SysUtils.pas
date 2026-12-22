@@ -1151,6 +1151,10 @@ type
    { Exception handling routines }
    function ExceptObject: TObject;
    function ExceptAddr: CodePointer;
+   { The address to look the line of an exception up with (BackTraceStrFunc). Line lookup takes a return address,
+     whose line is the one before it; a hardware exception's address is the instruction itself, which may be the
+     first of its line }
+   function ExceptionLineAddress(ExceptObject: TObject; ExceptAddr: CodePointer): CodePointer;
    function ExceptFrameCount: Longint;
    function ExceptFrames: PCodePointer;
    function ExceptionErrorMessage(ExceptObject: TObject; ExceptAddr: Pointer;
@@ -16834,6 +16838,14 @@ begin
   result:=@FExceptionRecord;
 end;
 
+function ExceptionLineAddress(ExceptObject: TObject; ExceptAddr: CodePointer): CodePointer;
+begin
+  Result:=ExceptAddr;
+  if (ExceptAddr<>nil) and (ExceptObject is EExternal) and
+     (CodePointer(EExternal(ExceptObject).FExceptionRecord.ExceptionAddress)=ExceptAddr) then
+    Result:=CodePointer(PtrUInt(ExceptAddr)+1);
+end;
+
 
 {$push}
 {$S-}
@@ -16864,7 +16876,7 @@ begin
   WriteLn (HStdOut^, 'Last OS error detected in the RTL: ', GetLastOSError);
  {$ENDIF DEBUG_EXCEPTIONS_LASTOSERROR}
 {$ENDIF HAS_OSERROR}
-  Writeln(hstdout^,BackTraceStrFunc(Addr));
+  Writeln(hstdout^,BackTraceStrFunc(ExceptionLineAddress(Obj,Addr)));
   if (FrameCount>0) then
     begin
       for i:=0 to FrameCount-1 do

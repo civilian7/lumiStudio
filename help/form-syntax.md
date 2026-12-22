@@ -102,6 +102,7 @@ form OrderForm: TOrderForm extends TBaseEditForm {
 | LUMI1003 | 값의 꼴이 프로퍼티 형과 맞지 않음 |
 | LUMI1004 | 열거·집합에 없는 값 |
 | LUMI1005 | 없는 이벤트 처리기(빌드 검사) |
+| LUMI1021 | 이벤트 처리기의 매개변수가 이벤트와 다름(빌드 검사) |
 | LUMI1006 | 없는 컴포넌트를 참조 |
 | LUMI1007 | 이름 중복 |
 | LUMI1008 | 문법 오류 |

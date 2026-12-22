@@ -17,4 +17,7 @@ form BadForm: TBadForm {
     DataSource = NoSuchData
     Width = "wide"
   }
+  Typed: TPanel {
+    OnMouseDown = OkMouseDown
+  }
 }

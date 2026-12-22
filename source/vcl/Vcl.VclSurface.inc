@@ -749,7 +749,8 @@ begin
   var Code := Perform(WM_GETDLGCODE, 0, 0);
   Result := [];
   if Code and (DLGC_WANTARROWS or DLGC_WANTALLKEYS) <> 0 then Include(Result, wkArrows);
-  if Code and (DLGC_WANTTAB or DLGC_WANTALLKEYS) <> 0 then Include(Result, wkTab);
+  { Tab for DLGC_WANTTAB alone, as VCL's CNKeyDown: a memo or a grid that wants all keys still lets Tab go on }
+  if Code and DLGC_WANTTAB <> 0 then Include(Result, wkTab);
   if Code and DLGC_WANTALLKEYS <> 0 then Result := Result + [wkEnter, wkEscape];
   { VCL's CNKeyDown asks CM_WANTSPECIALKEY before CM_DIALOGKEY: a control answering it takes the key itself (an
     edit's SpecialKeys, a combo with its list open) - not the default or cancel button }

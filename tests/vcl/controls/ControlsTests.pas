@@ -29,7 +29,10 @@ uses
   Vcl.Memo,
   Vcl.ListBox,
   Vcl.ListView,
-  Vcl.TreeView;
+  Vcl.TreeView,
+  Vcl.Buttons,
+  Vcl.Timers,
+  Vcl.Bar;
 {$ENDREGION}
 
 type
@@ -47,7 +50,13 @@ type
   TControlsTests = class(TTestCase)
   private
     FRuns: Integer;
+    FDialog: TForm;
+    FKey: Word;
+    FTicks: Integer;
     procedure ActionRuns(Sender: TObject);
+    procedure PressKey(Sender: TObject);
+    { a dialog with a list focused, an OK and a Cancel button: what the key closes it with (mrAbort: it did not) }
+    function ClosedBy(AFocused: TControlClass; AKey: Word): Integer;
   published
     procedure DataText_KeepsAmpersand;
     procedure Label_AutoSizeFollowsStyle;
@@ -55,6 +64,10 @@ type
     procedure EditingKeys_AreTheEdits;
     procedure Shortcut_WaitsForTheFocusedEdit;
     procedure Form_MakesTheExtendedClass;
+    procedure Dialog_HasOneTitleBar;
+    procedure Dialog_KeysReachItsButtons;
+    procedure Tab_LeavesListsAndMemos;
+    procedure ToolBar_LeavesAFormsControlToIt;
   end;
 
 implementation
@@ -73,6 +86,104 @@ end;
 procedure TControlsTests.ActionRuns(Sender: TObject);
 begin
   Inc(FRuns);
+end;
+
+procedure TControlsTests.PressKey(Sender: TObject);
+begin
+  Inc(FTicks);
+  if FTicks = 1 then
+    PostMessage(FDialog.Handle, WM_KEYDOWN, FKey, 1)
+  else if FTicks > 5 then
+    FDialog.ModalResult := mrAbort;
+end;
+
+function TControlsTests.ClosedBy(AFocused: TControlClass; AKey: Word): Integer;
+begin
+  FDialog := TForm.CreateNew(nil);
+  try
+    FDialog.SetBounds(0, 0, 300, 240);
+    var Focused := AFocused.Create(FDialog) as TWinControl;
+    Focused.Parent := FDialog;
+    Focused.SetBounds(8, 8, 200, 100);
+    var Accept := TButton.Create(FDialog);
+    Accept.Parent := FDialog;
+    Accept.SetBounds(8, 150, 80, 28);
+    Accept.Default := True;
+    Accept.ModalResult := mrOk;
+    var Cancel := TButton.Create(FDialog);
+    Cancel.Parent := FDialog;
+    Cancel.SetBounds(100, 150, 80, 28);
+    Cancel.Cancel := True;
+    Cancel.ModalResult := mrCancel;
+    FDialog.ActiveControl := Focused;
+    FKey := AKey;
+    FTicks := 0;
+    var Timer := TTimer.Create(FDialog);
+    Timer.Interval := 50;
+    Timer.OnTimer := PressKey;
+    Timer.Enabled := True;
+    Result := FDialog.ShowModal;
+  finally
+    FDialog.Free;
+  end;
+end;
+
+procedure TControlsTests.Dialog_KeysReachItsButtons;
+begin
+  Chk.AreEqual(mrCancel, ClosedBy(TEdit, VK_ESCAPE), 'Esc in an edit');
+  Chk.AreEqual(mrCancel, ClosedBy(TListBox, VK_ESCAPE), 'Esc in a list box');
+  Chk.AreEqual(mrCancel, ClosedBy(TListView, VK_ESCAPE), 'Esc in a list view');
+  Chk.AreEqual(mrCancel, ClosedBy(TTreeView, VK_ESCAPE), 'Esc in a tree');
+  Chk.AreEqual(mrOk, ClosedBy(TListBox, VK_RETURN), 'Enter in a list box');
+end;
+
+procedure TControlsTests.Tab_LeavesListsAndMemos;
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    var List := TListBox.Create(Host);
+    List.Parent := Host;
+    var Notes := TMemo.Create(Host);
+    Notes.Parent := Host;
+    var Input := TEdit.Create(Host);
+    Input.Parent := Host;
+    Host.Show;
+    List.SetFocus;
+    SendMessage(Host.Handle, WM_KEYDOWN, VK_TAB, 1);
+    Chk.IsTrue(Notes.Focused, 'from the list to the memo');
+    SendMessage(Host.Handle, WM_KEYDOWN, VK_TAB, 1);
+    Chk.IsTrue(Input.Focused, 'from the memo to the edit');
+    Notes.WantTabs := True;
+    Notes.SetFocus;
+    SendMessage(Host.Handle, WM_KEYDOWN, VK_TAB, 1);
+    Chk.IsTrue(Notes.Focused, 'a memo that wants tabs keeps them');
+  finally
+    Host.Free;
+  end;
+end;
+
+procedure TControlsTests.Dialog_HasOneTitleBar;
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    Host.BorderStyle := bsDialog;
+    Host.SetBounds(0, 0, 320, 200);
+    var ContentHeight := Host.ClientHeight;
+    Host.Show;
+    var Frame: TRect;
+    GetWindowRect(Host.Handle, Frame);
+    var Origin := Host.ClientToScreen(Point(0, 0));
+    var System_ := Origin.Y - Frame.Top > GetSystemMetrics(SM_CYCAPTION) div 2;
+    var Own := Assigned(Host.TitleBar);
+    Chk.IsTrue(System_ <> Own, Format('one title bar (Windows'' %s, its own %s)', [BoolToStr(System_, True), BoolToStr(Own, True)]));
+    var OwnHeight := 0;
+    if Own then
+      OwnHeight := Round(Host.TitleBar.Height);
+    Chk.IsTrue(Abs(Host.ClientHeight - OwnHeight - ContentHeight) <= 1, Format('the content keeps its room (%d - %d, was %d)',
+      [Host.ClientHeight, OwnHeight, ContentHeight]));
+  finally
+    Host.Free;
+  end;
 end;
 
 procedure TControlsTests.DataText_KeepsAmpersand;
@@ -220,6 +331,25 @@ begin
   finally
     Made.Free;
   end;
+end;
+
+{ a control the form owns, put on a tool bar: the form frees it before the bar, the bar not once more }
+procedure TControlsTests.ToolBar_LeavesAFormsControlToIt;
+begin
+  var Form := TForm.CreateNew(nil);
+  var Bar := TToolBar.Create(Form);
+  Bar.Parent := Form;
+  var Input := TEdit.Create(Form);
+  Bar.AddControlHost(Input, 100);
+  Form.Free;
+
+  { the other order: the bar first, its control with it }
+  Form := TForm.CreateNew(nil);
+  Input := TEdit.Create(Form);
+  Bar := TToolBar.Create(Form);
+  Bar.Parent := Form;
+  Bar.AddControlHost(Input, 100);
+  Form.Free;
 end;
 
 initialization
