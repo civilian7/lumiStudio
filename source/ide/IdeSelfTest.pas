@@ -6298,7 +6298,12 @@ end;
 { finding and replacing alone (LUMI_SELFTEST_ONLY=find) }
 procedure TestFind;
 begin
-  NewFormDesign;
+  { a form's unit to find in, when the project has none yet: a file alone, no design left open for the checks after }
+  var FormUnit := TPath.Combine(Shell.FFolder, 'Unit1.pas');
+  var FormUnitMade := not FileExists(FormUnit);
+  if FormUnitMade then
+    TFile.WriteAllText(FormUnit, string.Join(sLineBreak, ['unit Unit1;', 'interface', 'uses Vcl.Forms;', 'type',
+      '  TForm1 = class(TForm)', '  end;', 'var', '  Form1: TForm1;', 'implementation', 'end.', '']), TEncoding.UTF8);
   TestStructuralSearch;
   TestFindInForms;
   TestSearchOptions;
@@ -6307,6 +6312,1232 @@ begin
   TestFindInFiles;
   TestBookmarks;
   TestReplaceInFiles;
+  if FormUnitMade then
+    TFile.Delete(FormUnit);
+end;
+
+procedure TestDockSplitter;
+begin
+  { the right dock's split between the projects and the palette: a press reaches it, a drag moves it }
+  var Splitter := FindDockSplitter(Shell.RightDock);
+  var SplitHit := '';
+  var PaletteBefore := Shell.Palette.Height;
+  var PaletteAfter := PaletteBefore;
+  if Assigned(Splitter) then
+  begin
+    var SplitX, SplitY: Single;
+    Vcl.Base.Controls.TControl(Splitter).WindowOrigin(SplitX, SplitY);
+    var Hit := Vcl.Base.Controls.TControl(Shell).ControlAt(SplitX + Splitter.Width / 2, SplitY + Splitter.Height / 2);
+    SplitHit := if Assigned(Hit) then Hit.ClassName else 'nil';
+    TSplitterAccess(Splitter).DoSplitDrag(-40);
+    Application.ProcessMessages;
+    PaletteAfter := Shell.Palette.Height;
+  end;
+  Check('dock split', Assigned(Splitter) and (SplitHit = 'TDockSplitter') and (PaletteAfter <> PaletteBefore),
+    Format('splitter=%s hit=%s palette %d -> %d', [BoolToStr(Assigned(Splitter), True), SplitHit, PaletteBefore, PaletteAfter]));
+end;
+
+{ the bottom dock: one row with its tabs, pin and close }
+procedure TestCompactDock(APanel: TDockPanel);
+begin
+  var CompactDock := False;
+  var DockPinned := False;
+  var DockClosed := False;
+  if (APanel.Parent is TPageTabSheet) and (APanel.Parent.Parent is TDockTabControl) then
+  begin
+    var DockTabs := TDockTabControl(APanel.Parent.Parent);
+    CompactDock := not APanel.ShowCaption and (APanel.Content.Top = 0) and
+      (DockTabs.ScrollButtonMode = tsbAlways) and (DockTabs.ToolbarItems.Count = 2) and
+      DockTabs.ToolbarItems[0].Visible and DockTabs.ToolbarItems[1].Visible;
+    Shell.SaveScreenshot(ExtractFilePath(ExpandFileName(ParamStr(1))) + 'compact-dock.bmp');
+    if CompactDock then
+    begin
+      var ClickDockAction := procedure(ATabs: TDockTabControl; AOffset: Integer)
+        begin
+          var Tab := ATabs.TabScreenRect(ATabs.ActiveTabIndex);
+          var At := ATabs.PixelsToScreen(Point(Round(ATabs.Width) - MulDiv(AOffset, ATabs.CurrentPPI, 96),
+            (Tab.Top + Tab.Bottom) div 2));
+          Winapi.Windows.ScreenToClient(Shell.Handle, At);
+          var Click := LPARAM(Word(At.X) or (Cardinal(Word(At.Y)) shl 16));
+          SendMessage(Shell.Handle, WM_LBUTTONDOWN, MK_LBUTTON, Click);
+          SendMessage(Shell.Handle, WM_LBUTTONUP, 0, Click);
+        end;
+      ClickDockAction(DockTabs, 42);
+      Pump;
+      DockPinned := not APanel.Pinned;
+      Shell.BottomDock.Docking.Pin('output');
+      Shell.ShowBottomPanel('output');
+      if (APanel.Parent is TPageTabSheet) and (APanel.Parent.Parent is TDockTabControl) then
+      begin
+        ClickDockAction(TDockTabControl(APanel.Parent.Parent), 16);
+        Pump;
+        DockClosed := not Shell.BottomDock.Docking.IsPanelVisible('output');
+      end;
+      Shell.ShowBottomPanel('output');
+    end;
+  end;
+  Check('compact bottom dock uses one row with pin and close', CompactDock and DockPinned and DockClosed,
+    Format('compact=%s pin=%s close=%s', [BoolToStr(CompactDock, True), BoolToStr(DockPinned, True),
+      BoolToStr(DockClosed, True)]));
+end;
+
+{ a page control's tab menu }
+procedure TestTabMenu;
+begin
+  var TabMenuProbe := TPageControl.Create(Shell);
+  try
+    TabMenuProbe.Parent := Shell;
+    TabMenuProbe.SetBounds(100, 100, 420, 110);
+    TabMenuProbe.BringToFront;
+    var FirstTab := TabMenuProbe.AddTab('First');
+    TabMenuProbe.AddTab('Second');
+    TabMenuProbe.AddTab('Third');
+    TabMenuProbe.ActivePage := FirstTab;
+    Pump;
+    var FirstTabRect := TabMenuProbe.TabScreenRect(0);
+    var TabMenuAt := TabMenuProbe.PixelsToScreen(
+      Point((FirstTabRect.Left + FirstTabRect.Right) div 2, (FirstTabRect.Top + FirstTabRect.Bottom) div 2));
+    Winapi.Windows.ScreenToClient(Shell.Handle, TabMenuAt);
+    var TabMenuParam := LPARAM(Word(TabMenuAt.X) or (Cardinal(Word(TabMenuAt.Y)) shl 16));
+    var TabMenuAction := procedure(AItem: Integer)
+      begin
+        Vcl.Base.Forms.Queue(procedure
+          begin
+            if HasActivePopup then
+            begin
+              CloseAllBarPopups;
+              TabMenuProbe.TabMenu.Items[AItem].DoClick(nil);
+            end;
+          end);
+        SendMessage(Shell.Handle, WM_RBUTTONDOWN, MK_RBUTTON, TabMenuParam);
+        SendMessage(Shell.Handle, WM_RBUTTONUP, 0, TabMenuParam);
+        Pump;
+      end;
+    TabMenuAction(0);
+    var PinnedByMenu := FirstTab.Pinned;
+    TabMenuAction(4);
+    var RightClosed := (TabMenuProbe.PageCount = 1) and (TabMenuProbe.ActivePage = FirstTab);
+    TabMenuProbe.AddTab('New second');
+    TabMenuAction(3);
+    var OthersClosed := TabMenuProbe.PageCount = 1;
+    TabMenuProbe.AddTab('New third');
+    TabMenuAction(6);
+    var AllUnpinnedClosed := TabMenuProbe.PageCount = 1;
+    TabMenuAction(0);
+    TabMenuAction(2);
+    Check('tab menu actions', PinnedByMenu and RightClosed and OthersClosed and AllUnpinnedClosed and
+      (TabMenuProbe.PageCount = 0),
+      Format('pin=%s right=%s others=%s all=%s count=%d', [BoolToStr(PinnedByMenu, True),
+        BoolToStr(RightClosed, True), BoolToStr(OthersClosed, True), BoolToStr(AllUnpinnedClosed, True),
+        TabMenuProbe.PageCount]));
+  finally
+    TabMenuProbe.Free;
+  end;
+end;
+
+procedure TestDesktops;
+begin
+  { View > Desktops: a saved one is listed (in the menu too) and deleted }
+  var DeskName := 'selftest-' + IntToStr(GetTickCount64);
+  ForceDirectories(Shell.Desktops.DesktopFolder);
+  TFile.WriteAllText(Shell.Desktops.DesktopFolder + DeskName + '.json', Shell.Desktops.DesktopText, TEncoding.UTF8);
+  Shell.BuildMenu;
+  var DeskListed := IsListed(DeskName, Shell.Desktops.SavedDesktops) and not IsListed('Last', Shell.Desktops.SavedDesktops);
+  var DeskInMenu := False;
+  for var MenuIndex := 0 to Shell.Menu.Items.Count - 1 do
+    for var ItemIndex := 0 to Shell.Menu.Items[MenuIndex].Items.Count - 1 do
+      if PlainCaption(Shell.Menu.Items[MenuIndex].Items[ItemIndex].Caption) = PlainCaption(SRes(@SCmdViewDesktops)) then
+        for var SubIndex := 0 to Shell.Menu.Items[MenuIndex].Items[ItemIndex].Items.Count - 1 do
+          if Shell.Menu.Items[MenuIndex].Items[ItemIndex].Items[SubIndex].Caption = DeskName then
+            DeskInMenu := True;
+  { a debug session in the debug desktop and back (Delphi's); <None>: the layout stays }
+  var KeptDebugDesktop := Shell.Options.DebugDesktop;
+  var LayoutBefore := Shell.Desktops.DesktopText;
+  Shell.Options.DebugDesktop := DeskName;
+  Shell.Debugging.EnterDebugDesktop;
+  var DebugEntered := Shell.Debugging.DesktopBeforeDebug = LayoutBefore;
+  Shell.Debugging.LeaveDebugDesktop;
+  var DebugLeft := (Shell.Debugging.DesktopBeforeDebug = '') and (Shell.Desktops.DesktopText = LayoutBefore);
+  Shell.Options.DebugDesktop := '';
+  Shell.Debugging.EnterDebugDesktop;
+  var NoneStays := Shell.Debugging.DesktopBeforeDebug = '';
+  Shell.Options.DebugDesktop := KeptDebugDesktop;
+  Check('desktops: a debug session in the debug desktop', DebugEntered and DebugLeft and NoneStays,
+    BoolToStr(DebugEntered, True) + ' ' + BoolToStr(DebugLeft, True) + ' ' + BoolToStr(NoneStays, True));
+  { the title bar: the program's icon before the caption, a click there the window's menu (Windows' own) }
+  Shell.TitleBar.Repaint;
+  Pump;
+  var TitleIcon := Shell.TitleBar.IconRect;
+  Check('title bar: the program''s icon', (TitleIcon.Right > TitleIcon.Left) and
+    (Shell.TitleBar.HitTest((TitleIcon.Left + TitleIcon.Right) / 2, (TitleIcon.Top + TitleIcon.Bottom) / 2) = HTSYSMENU),
+    Format('%g,%g %g,%g', [TitleIcon.Left, TitleIcon.Top, TitleIcon.Right, TitleIcon.Bottom]));
+  { search boxes: the magnifier, the text after it; the inspector's object list inset from the panel's edges }
+  Check('search boxes: the search icon', Shell.PaletteFilter.SearchIcon and Shell.FileFilter.SearchIcon and
+    (Shell.PaletteFilter.ContentRect.Left > Shell.PaletteFilter.SearchIconRect.Right) and
+    (Shell.Instances.Left > 0) and (Shell.Instances.Left + Shell.Instances.Width < Shell.InspectorHost.ClientWidth),
+    Format('text at %d, icon to %d; list %d..%d of %d', [Shell.PaletteFilter.ContentRect.Left, Shell.PaletteFilter.SearchIconRect.Right,
+    Shell.Instances.Left, Shell.Instances.Left + Shell.Instances.Width, Shell.InspectorHost.ClientWidth]));
+  { the title bar's desktop box: the desktop loaded, the default layout once it is deleted }
+  Shell.Desktops.LoadDesktop(DeskName);
+  var DeskTitled := Shell.TitleDesktop.Caption = DeskName;
+  Shell.Desktops.DeleteDesktop(DeskName);
+  Check('desktops: the title bar''s box', DeskTitled and (Shell.TitleDesktop.Caption = PlainCaption(SRes(@SCmdViewDesktopsDefault))) and
+    (Shell.TitleDesktop.Top = 0) and (Shell.TitleDesktop.Height = Shell.TitleBar.Height) and (Shell.TitleDesktop.Hint = ''),
+    Shell.TitleDesktop.Caption + ' ' + FloatToStr(Shell.TitleDesktop.Height) + '/' + FloatToStr(Shell.TitleBar.Height));
+  Shell.BuildMenu;
+  Check('desktops: listed and deleted', DeskListed and DeskInMenu and not IsListed(DeskName, Shell.Desktops.SavedDesktops) and
+    not FileExists(Shell.Desktops.DesktopFolder + DeskName + '.json'), BoolToStr(DeskListed, True) + ' ' + BoolToStr(DeskInMenu, True));
+end;
+
+procedure TestToolBarCaptions;
+begin
+  { View > Toolbars > Show Captions: the buttons' titles beside their icons, and off again }
+  var CaptionsBefore := Shell.Options.ToolCaptions;
+  if CaptionsBefore then
+    ExecuteCommand('view.toolbars.captions');
+  ExecuteCommand('view.toolbars.captions');
+  var CaptionShown := '';
+  for var Index := 0 to Shell.Tools.Items.Count - 1 do
+    if (CaptionShown = '') and (Shell.Tools.Items[Index].DisplayStyle = dsIconAndText) then
+      CaptionShown := Shell.Tools.Items[Index].Caption;
+  ExecuteCommand('view.toolbars.captions');
+  var CaptionsOff := True;
+  for var Index := 0 to Shell.Tools.Items.Count - 1 do
+    if Shell.Tools.Items[Index].DisplayStyle = dsIconAndText then
+      CaptionsOff := False;
+  if CaptionsBefore then
+    ExecuteCommand('view.toolbars.captions');
+  Check('toolbars: show captions', (CaptionShown <> '') and (Pos('(', CaptionShown) = 0) and CaptionsOff, CaptionShown);
+  { the main window's place: read, then put back the same way }
+  var PlaceBefore := Shell.WindowPlaceText;
+  Shell.RestoreWindowPlace(PlaceBefore);
+  Check('window place kept', (PlaceBefore <> '') and (Shell.WindowPlaceText = PlaceBefore) and
+    (TIdeOptions.FromJson('{"windowPlace":"1,2,3,4,0"}').WindowPlace = '1,2,3,4,0'), PlaceBefore + ' / ' + Shell.WindowPlaceText);
+end;
+
+procedure TestDockOptions;
+begin
+  { the dock's options: the bottom group full width (under the side groups), the bottom tabs at the bottom; back again }
+  var EditorWidth := Shell.BottomDock.Width;
+  Shell.Options.BottomFullWidth := True;
+  Shell.Options.BottomTabs := 'bottom';
+  Shell.Settings.ApplyDockOptions;
+  Pump;
+  var FullWidthNow := (Shell.BottomDock.Parent = Shell) and (Shell.BottomDock.Width > EditorWidth) and
+    (Shell.LeftDock.BoundsRect.Bottom <= Shell.BottomDock.Top + 1);
+  var TabsBottom := Shell.BottomDock.Docking.TabPosition = tpBottom;
+  var FullWidthInfo := Format('parent %s bounds %d,%d,%d,%d left %d,%d', [BoolToStr(Shell.BottomDock.Parent = Shell, True),
+    Shell.BottomDock.Left, Shell.BottomDock.Top, Shell.BottomDock.Width, Shell.BottomDock.Height, Shell.LeftDock.Top,
+    Shell.LeftDock.Height]);
+  Shell.SaveScreenshot(ExtractFilePath(ExpandFileName(ParamStr(1))) + 'fullwidth.bmp');
+  Shell.Options.BottomFullWidth := False;
+  Shell.Options.BottomTabs := '';
+  Shell.Settings.ApplyDockOptions;
+  Pump;
+  Check('dock: full width and tab side', FullWidthNow and TabsBottom and (Shell.BottomDock.Parent = Shell.EditorArea) and
+    (Shell.BottomDock.Width = EditorWidth) and (Shell.BottomDock.Docking.TabPosition = tpTop) and
+    (Shell.EditorBar.Top < Shell.BottomDock.Top), Format('%s %s %d %d', [BoolToStr(FullWidthNow, True),
+    BoolToStr(TabsBottom, True), EditorWidth, Shell.BottomDock.Width]) + ' ' + FullWidthInfo + Format(' after: in area %s tabs %d bar %d dock %d', [BoolToStr(Shell.BottomDock.Parent = Shell.EditorArea, True), Ord(Shell.BottomDock.Docking.TabPosition), Shell.EditorBar.Top, Shell.BottomDock.Top]));
+  { the focused panel's caption in the accent colour: the file tree focused, then the error list }
+  Shell.ShowDockPanel('files');
+  Pump;
+  Shell.FileTree.SetFocus;
+  Shell.HighlightFocusedPanel;
+  var FilesPanel := Shell.FileTree.Parent;
+  while Assigned(FilesPanel) and not (FilesPanel is TDockPanel) do
+    FilesPanel := FilesPanel.Parent;
+  var FilesActive := Assigned(FilesPanel) and TDockPanel(FilesPanel).ActiveCaption;
+  var OthersPlain := True;
+  for var Host in [Shell.LeftDock, Shell.RightDock, Shell.BottomDock] do
+    for var Index := 0 to Host.Docking.PanelCount - 1 do
+      if (Host.Docking.Panels[Index] <> FilesPanel) and Host.Docking.Panels[Index].ActiveCaption then
+        OthersPlain := False;
+  Check('active panel caption', FilesActive and OthersPlain, BoolToStr(Assigned(FilesPanel), True));
+end;
+
+procedure TestToolBars;
+begin
+  { tool bars: the debug bar hidden - its buttons gone - and shown again }
+  var ButtonsBefore := Shell.Tools.Items.Count;
+  ExecuteCommand('view.toolbars.debug');
+  var ButtonsHidden := Shell.Tools.Items.Count;
+  ExecuteCommand('view.toolbars.debug');
+  { the desktop bar (its three: default, debug, save desktop, and its separator) the same }
+  ExecuteCommand('view.toolbars.desktop');
+  var DesktopHidden := Shell.Tools.Items.Count;
+  ExecuteCommand('view.toolbars.desktop');
+  Check('tool bars', (ButtonsHidden < ButtonsBefore) and (DesktopHidden = ButtonsBefore - 4) and
+    (Shell.Tools.Items.Count = ButtonsBefore) and (Shell.Options.HiddenTools = ''),
+    Format('%d -> %d / %d -> %d', [ButtonsBefore, ButtonsHidden, DesktopHidden, Shell.Tools.Items.Count]));
+end;
+
+procedure TestLayouts;
+begin
+  { the project desktop keeps the views' layout (Delphi 7's): a closed view comes back closed with it }
+  Shell.RightDock.Docking.SetCollapsed('project', True);
+  var ProjectDesk := Shell.Desktops.DesktopJson;
+  Shell.Desktops.ApplyDesktop(Shell.Desktops.DefaultDesktop);
+  var ProjectDeskOpen := not Shell.RightDock.Docking.IsCollapsed('project');
+  Shell.Desktops.ApplyDesktopJson(ProjectDesk);
+  var ProjectDeskClosed := Shell.RightDock.Docking.IsCollapsed('project');
+  Shell.Desktops.ApplyDesktop(Shell.Desktops.DefaultDesktop);
+  Check('desktops: the project desktop keeps the layout', ProjectDesk.Contains('"layout"') and ProjectDeskOpen and ProjectDeskClosed and
+    not Shell.RightDock.Docking.IsCollapsed('project'), Format('%s %s', [BoolToStr(ProjectDeskOpen, True), BoolToStr(ProjectDeskClosed, True)]));
+  { Design before Code (the option): the tabs in that order, the one shown still the code's }
+  Shell.Options.DesignTabFirst := True;
+  Shell.ArrangeViewTabs;
+  var DesignFirstText := Shell.ViewTabs.Items[0].Caption;
+  var DesignFirstShown := Shell.ViewTabs.TabIndex;
+  Shell.Options.DesignTabFirst := False;
+  Shell.ArrangeViewTabs;
+  Check('view: the design tab first', (DesignFirstText = SRes(@SViewDesign)) and (DesignFirstShown = 1) and
+    (Shell.ViewTabs.Items[0].Caption = SRes(@SViewCode)) and (Shell.ViewTabs.TabIndex = 0), Format('%s %d', [DesignFirstText, DesignFirstShown]));
+  { the inspector layout (View > Desktops): the palette beside the inspector, the right side hidden; Default Layout
+    puts Delphi's back }
+  ExecuteCommand('view.desktops.inspector');
+  var InspectorPalette := Assigned(Shell.LeftDock.Docking.FindPanel('palette')) and
+    Assigned(Shell.LeftDock.Docking.Layout.FindLeafOf('palette')) and
+    (Shell.LeftDock.Docking.Layout.FindLeafOf('palette') = Shell.LeftDock.Docking.Layout.FindLeafOf('inspector'));
+  var InspectorHidden := Shell.RightDock.Docking.IsHidden('project');
+  ExecuteCommand('view.desktops.default');
+  Check('desktops: the inspector layout', InspectorPalette and InspectorHidden and
+    Assigned(Shell.RightDock.Docking.FindPanel('palette')) and not Shell.RightDock.Docking.IsHidden('project'),
+    Format('%s %s palette right %s project hidden %s', [BoolToStr(InspectorPalette, True), BoolToStr(InspectorHidden, True),
+    BoolToStr(Assigned(Shell.RightDock.Docking.FindPanel('palette')), True),
+    BoolToStr(Shell.RightDock.Docking.IsHidden('project'), True)]));
+  { auto-hide: two tab groups hidden to one edge - each group's tabs together, a gap between the groups (a host of
+    its own, the IDE's layout untouched) }
+  var StripHost := TDockHost.Create(nil);
+  try
+    StripHost.Parent := Shell;
+    StripHost.Visible := False;
+    StripHost.SetBounds(0, 0, 400, 600);
+    for var StripId in ['a1', 'a2', 'b1', 'b2'] do
+    begin
+      var StripPanel := TDockPanel.Create(StripHost);
+      StripPanel.PanelId := StripId;
+      StripPanel.Title := 'Panel ' + StripId;
+      StripHost.Docking.RegisterPanel(StripPanel);
+    end;
+    StripHost.Docking.AddFirstPanel('a1');
+    StripHost.Docking.DockPanel('a1', daCenter, 'a2');
+    StripHost.Docking.DockPanel('a1', daBottom, 'b1');
+    StripHost.Docking.DockPanel('b1', daCenter, 'b2');
+    for var StripId in ['a1', 'b1', 'a2', 'b2'] do
+      StripHost.Docking.AutoHideTo(StripId, daLeft);
+    var Strip := StripHost.Docking.StripForTest(daLeft);
+    var StripOrder := '';
+    var StripGaps: TArray<Integer> := nil;
+    for var Index := 0 to Strip.TabCount - 1 do
+    begin
+      StripOrder := StripOrder + Strip.TabPanelId(Index) + ' ';
+      if Index > 0 then
+        StripGaps := StripGaps + [Strip.TabBounds(Index).Top - Strip.TabBounds(Index - 1).Bottom];
+    end;
+    var StripGrouped := (Strip.TabCount = 4) and (Length(StripGaps) = 3) and
+      (Copy(StripOrder, 1, 1) = Copy(Strip.TabPanelId(1), 1, 1)) and (Copy(Strip.TabPanelId(2), 1, 1) = Copy(Strip.TabPanelId(3), 1, 1));
+    Check('auto-hide: groups apart on the strip', StripGrouped and (StripGaps[0] = 0) and (StripGaps[1] > 0) and (StripGaps[2] = 0),
+      StripOrder + Format('%d', [Length(StripGaps)]) + if Length(StripGaps) = 3 then Format(' %d %d %d', [StripGaps[0], StripGaps[1], StripGaps[2]]) else '');
+  finally
+    StripHost.Free;
+  end;
+end;
+
+procedure TestClosedPanel;
+begin
+  { desktops: a closed panel comes back with the layout saved before }
+  var DesktopBefore := Shell.Desktops.DesktopText;
+  Shell.RightDock.Docking.SetCollapsed('project', True);
+  var Closed := Shell.RightDock.Docking.IsCollapsed('project');
+  Shell.Desktops.ApplyDesktop(DesktopBefore);
+  Check('desktops', (DesktopBefore <> '') and Closed and not Shell.RightDock.Docking.IsCollapsed('project'), Copy(DesktopBefore, 1, 120));
+end;
+
+procedure TestZenMode;
+begin
+  { View > Zen Mode: the panels and (the options) the tool bar and the status bar hidden; again: back as they were }
+  var ToolsBefore := Shell.Tools.Visible;
+  var LeftBefore := Shell.LeftDock.Visible;
+  ExecuteCommand('view.zenMode');
+  var ZenHid := Shell.Desktops.ZenOn and not Shell.LeftDock.Visible and not Shell.RightDock.Visible and not Shell.BottomDock.Visible and
+    (Shell.Tools.Visible = not Shell.Options.ZenHideTools) and (Shell.Menu.Visible = not Shell.Options.ZenHideMenu);
+  ExecuteCommand('view.zenMode');
+  var ZenBack := not Shell.Desktops.ZenOn and (Shell.Tools.Visible = ToolsBefore) and (Shell.LeftDock.Visible = LeftBefore);
+  Check('zen mode', ZenHid and ZenBack and (FindCommand('view.zenMode').Shortcut = 'Shift+Alt+Z'),
+    BoolToStr(ZenHid, True) + ' ' + BoolToStr(ZenBack, True));
+end;
+
+procedure TestDragPanel;
+begin
+  { dock guides across the IDE's docks: the To-Do panel dragged from the bottom dock onto the left one moves
+    there (and back by its menu) }
+  var LeftMiddle := Shell.LeftDock.ClientToScreen(Point(Shell.LeftDock.Width div 2, Shell.LeftDock.Height div 2));
+  Shell.BottomDock.Docking.SimulateDragForTest(Shell.PanelById('todo'), LeftMiddle);
+  var MovedLeft := Shell.HostOfPanel('todo') = Shell.LeftDock;
+  Shell.MoveDockPanel('todo', Shell.BottomDock);
+  Check('dock: drag a panel to another dock', MovedLeft and (Shell.HostOfPanel('todo') = Shell.BottomDock),
+    BoolToStr(MovedLeft, True));
+end;
+
+procedure TestDragTab;
+begin
+  { the active tab of a tabbed group dragged to the group's bottom: split off below the others (it was taken for a
+    drop on itself - guides shown, nothing moved; 2026-12-07) }
+  var PaletteHome := Shell.HostOfPanel('palette');
+  if (PaletteHome = Shell.RightDock) and (Shell.RightDock.Docking.Layout.FindLeafOf('project') <> nil) and
+    (Shell.RightDock.Docking.Layout.FindLeafOf('palette') <> Shell.RightDock.Docking.Layout.FindLeafOf('project')) then
+  begin
+    Shell.RightDock.Docking.Layout.RemovePanel('palette');
+    Shell.RightDock.Docking.DockPanel('project', daCenter, 'palette');
+  end;
+  Shell.RightDock.Docking.ShowPanel('palette');
+  var TabbedLeaf := Shell.RightDock.Docking.Layout.FindLeafOf('palette');
+  var WasTabbed := Assigned(TabbedLeaf) and (TabbedLeaf = Shell.RightDock.Docking.Layout.FindLeafOf('project'));
+  var SplitOff := False;
+  if WasTabbed then
+  begin
+    var GroupBottom := Shell.RightDock.ClientToScreen(Point((TabbedLeaf.Rect.Left + TabbedLeaf.Rect.Right) div 2, TabbedLeaf.Rect.Bottom - 8));
+    Shell.RightDock.Docking.SimulateDragForTest(Shell.PanelById('palette'), GroupBottom);
+    var PaletteLeaf := Shell.RightDock.Docking.Layout.FindLeafOf('palette');
+    SplitOff := Assigned(PaletteLeaf) and (PaletteLeaf <> Shell.RightDock.Docking.Layout.FindLeafOf('project')) and
+      (Shell.HostOfPanel('palette') = Shell.RightDock);
+    Shell.Desktops.ApplyDesktop(Shell.Desktops.DefaultDesktop);
+  end;
+  Check('dock: the active tab dragged out of its own group', WasTabbed and SplitOff,
+    Format('tabbed %s, split %s; palette in %s, project in %s', [BoolToStr(WasTabbed, True), BoolToStr(SplitOff, True), if Assigned(PaletteHome) then PaletteHome.Name else 'none', if Assigned(Shell.HostOfPanel('project')) then Shell.HostOfPanel('project').Name else 'none']));
+end;
+
+procedure TestMoveDockPanel;
+begin
+  { docking: the structure panel moved to the bottom dock and back; then the layout as it was (moved back it is a tab
+    over the inspector's) }
+  var LayoutBefore := Shell.Desktops.DesktopText;
+  Shell.MoveDockPanel('structure', Shell.BottomDock);
+  var MovedDown := Shell.HostOfPanel('structure') = Shell.BottomDock;
+  Shell.MoveDockPanel('structure', Shell.LeftDock);
+  Check('dock: move a panel between docks', MovedDown and (Shell.HostOfPanel('structure') = Shell.LeftDock), '');
+  Shell.Desktops.ApplyDesktop(LayoutBefore);
+  Pump;
+end;
+
+{ the docks, the desktops and the tool bars alone (LUMI_SELFTEST_ONLY=docking) }
+procedure TestDocking;
+begin
+  HelloEditor;
+  TestDockSplitter;
+  Shell.ShowBottomPanel('output');
+  Pump;
+  TestCompactDock(Shell.PanelById('output'));
+  TestTabMenu;
+  TestDesktops;
+  TestToolBarCaptions;
+  TestDockOptions;
+  TestToolBars;
+  TestLayouts;
+  TestClosedPanel;
+  TestZenMode;
+  TestDragPanel;
+  TestDragTab;
+  TestMoveDockPanel;
+end;
+
+procedure TestGit;
+begin
+  var Project := ExcludeTrailingPathDelimiter(Shell.FFolder);
+  var MainFile := TPath.Combine(Shell.FFolder, 'Hello.pas');
+  { git: the test project made a repository - its files new, then committed (a local identity, nothing of the user's) }
+  var GitOutput: string;
+  RunToEnd('git', ['-C', Project, 'init', '-q'], GitOutput);
+  RunToEnd('git', ['-C', Project, 'config', 'user.name', 'lumi'], GitOutput);
+  RunToEnd('git', ['-C', Project, 'config', 'user.email', 'lumi@localhost'], GitOutput);
+  Shell.Git.GitRefresh;
+  var NewFiles := Length(Shell.Git.GitPaths);
+  var Committed := Shell.Git.GitCommit('first');
+  Check('git: status and commit', (NewFiles > 0) and Committed and (Length(Shell.Git.GitPaths) = 0) and (Shell.Git.GitBranch <> ''),
+    Format('new %d, committed %s, left %d, branch "%s"', [NewFiles, BoolToStr(Committed, True), Length(Shell.Git.GitPaths), Shell.Git.GitBranch]) + ' ' + Copy(Shell.Git.GitError, 1, 300));
+  { a line added after the commit and saved: only it is marked in the margin }
+  var MarginEditor := Shell.EditorForFile(MainFile);
+  var MarkedRight := False;
+  var MarginMarks := '';
+  if Assigned(MarginEditor) then
+  begin
+    MarginEditor.Lines.Add('// changed');
+    MarginEditor.SaveToFile(MainFile);
+    Shell.Git.GitRefresh;
+    var Last := MarginEditor.Lines.Count - 1;
+    MarkedRight := (MarginEditor.Lines.LineState[Last] = lsModified) and (MarginEditor.Lines.LineState[0] = lsNone);
+    { the changed line on the scroll bar too }
+    var OverviewHasIt := False;
+    for var Mark in MarginEditor.OverviewMarks do
+    begin
+      { at the first line of the changed run that ends with it }
+      var RunStart := Last;
+      while (RunStart > 0) and (MarginEditor.Lines.LineState[RunStart - 1] <> lsNone) do
+        Dec(RunStart);
+      OverviewHasIt := OverviewHasIt or (Mark.Line = RunStart);
+      MarginMarks := MarginMarks + IntToStr(Mark.Line) + ' ';
+    end;
+    MarginMarks := MarginMarks + '/ last ' + IntToStr(Last);
+    MarkedRight := MarkedRight and OverviewHasIt;
+    MarginEditor.Lines.Delete(Last);
+    MarginEditor.SaveToFile(MainFile);
+    Shell.Git.GitRefresh;
+  end;
+  Check('git: changed lines in the margin', MarkedRight, 'editor ' + BoolToStr(Assigned(MarginEditor), True) + ' ' + MarginMarks);
+  { blame: the first line of the committed unit has the test's commit }
+  var Blamed := Shell.Git.GitBlameLine(MainFile, 1);
+  Check('git: blame a line', Blamed.Contains('lumi') and Blamed.EndsWith('first'), Blamed);
+  { history: the commit, of the repository and of the main file; its changes in a diff tab }
+  Shell.Git.RefreshGitHistory;
+  var AllHistory := Shell.Git.GitHistoryList.Items.Count;
+  var FirstRow := if AllHistory > 0 then Shell.Git.GitHistoryList.Items[0].Caption else '';
+  Shell.Git.RefreshGitHistory(MainFile);
+  var FileHistory := Shell.Git.GitHistoryList.Items.Count;
+  Shell.Git.GitShowCommit(0);
+  var CommitTab := Assigned(Shell.Tabs.ActivePage) and Shell.Tabs.ActivePage.Hint.EndsWith('.diff');
+  if CommitTab then
+    Shell.CloseActive;
+  Check('git: history', (AllHistory = 1) and (FileHistory = 1) and FirstRow.EndsWith('first') and FirstRow.Contains('lumi') and CommitTab,
+    Format('%d %d %s', [AllHistory, FileHistory, FirstRow]));
+  { branches: a new one made and switched to, then back }
+  var BranchBefore := Trim(Shell.Git.GitBranch.Split([' ', '['])[0]);
+  var MadeBranch := Shell.Git.GitSwitch('menu-test', True);
+  var OnNew := Shell.Git.GitBranch.StartsWith('menu-test');
+  var Listed := string.Join(',', Shell.Git.GitBranches);
+  var SwitchedBack := Shell.Git.GitSwitch(BranchBefore);
+  Check('git: branches', MadeBranch and OnNew and Listed.Contains('menu-test') and SwitchedBack and
+    Shell.Git.GitBranch.StartsWith(BranchBefore), Format('%s -> %s (%s) %s', [BranchBefore, Shell.Git.GitBranch, Listed,
+    Shell.Git.GitError]));
+end;
+
+procedure TestFormInheritance;
+begin
+  var MainFile := TPath.Combine(Shell.FFolder, 'Hello.pas');
+  { visual form inheritance: an event whose handler is the ancestor form's, double clicked - the form's own handler
+    of that name, beginning with inherited; }
+  var VfiFolder := TPath.Combine(ExtractFilePath(MainFile), 'vfi-check');
+  ForceDirectories(VfiFolder);
+  var VfiStage := 'files';
+  try
+    TFile.WriteAllText(TPath.Combine(VfiFolder, 'VfiBase.form'), 'format 1' + #10#10 + 'form VfiBase: TVfiBaseForm {' + #10 +
+      '  OkButton: TButton {' + #10 + '    Bounds = (16, 16, 96, 32)' + #10 + '    OnClick = OkButtonClick' + #10 + '  }' + #10 +
+      '}' + #10, TEncoding.UTF8);
+    TFile.WriteAllText(TPath.Combine(VfiFolder, 'VfiChild.form'), 'format 1' + #10#10 +
+      'form VfiChild: TVfiChildForm extends TVfiBaseForm {' + #10 + '}' + #10, TEncoding.UTF8);
+    TFile.WriteAllText(TPath.Combine(VfiFolder, 'VfiChild.pas'), 'unit VfiChild;' + #10#10 + 'interface' + #10#10 +
+      'uses' + #10 + '  VfiBase;' + #10#10 + 'type' + #10 + '  TVfiChildForm = class(TVfiBaseForm)' + #10 + '  private' + #10 +
+      '  public' + #10 + '  end;' + #10#10 + 'implementation' + #10#10 + 'end.' + #10, TEncoding.UTF8);
+    VfiStage := 'open';
+    Shell.OpenFile(TPath.Combine(VfiFolder, 'VfiChild.form'));
+    Pump;
+    var VfiDesign: TDesign := nil;
+    for var Open in Shell.FormDesigner.Designs do
+      if SameText(ExtractFileName(Open.FileName), 'VfiChild.form') then
+        VfiDesign := Open;
+    var VfiButton := if Assigned(VfiDesign) then VfiDesign.Designed.Root.FindComponent('OkButton') else nil;
+    VfiStage := 'handler';
+    if Assigned(VfiButton) then
+      Shell.CreateEventHandler(VfiDesign, VfiButton, 'OnClick');
+    var VfiUnit := Shell.UnitText(TPath.Combine(VfiFolder, 'VfiChild.pas')).Replace(#13, '');
+    var VfiSaved := if Assigned(VfiDesign) then VfiDesign.Designer.Save else '';
+    Check('visual form inheritance: the ancestor''s handler', Assigned(VfiButton) and
+      VfiUnit.Contains('procedure TVfiChildForm.OkButtonClick(Sender: TObject);' + #10 + 'begin' + #10 + '  inherited;' + #10 +
+      '  ' + #10 + 'end;') and not VfiSaved.Contains('OnClick'), VfiUnit.Replace(#10, ' / '));
+    VfiStage := 'close';
+    { the unit's tab (the design on it) and any other of the folder's }
+    for var Index := Shell.Tabs.PageCount - 1 downto 0 do
+      if (Index < Shell.Tabs.PageCount) and Shell.Tabs.Pages[Index].Hint.Contains('vfi-check') then
+      begin
+        Shell.Tabs.ActivePage := Shell.Tabs.Pages[Index];
+        Shell.CloseActive;
+      end;
+  except
+    on E: Exception do
+      Check('visual form inheritance: the ancestor''s handler', False, VfiStage + ': ' + E.ClassName + ': ' + E.Message);
+  end;
+end;
+
+procedure TestNewDataModule;
+begin
+  var Project := ExcludeTrailingPathDelimiter(Shell.FFolder);
+  var MainFile := TPath.Combine(Shell.FFolder, 'Hello.pas');
+  { File > New > Data Module: a TDataModule unit and its form file, in the designer - a timer goes on it, a
+    button does not; the project still checks (the data module's file against its class) }
+  ExecuteCommand('file.new.dataModule');
+  var ModuleDesign := Shell.FormDesigner.ActiveDesign;
+  var ModuleUnitText := if Assigned(ModuleDesign) then
+    TFile.ReadAllText(ChangeFileExt(ModuleDesign.FileName, '.pas'), TEncoding.UTF8) else '';
+  var ModuleComponents := -1;
+  var ModuleIsData := Assigned(ModuleDesign) and ModuleDesign.IsDataModule and
+    ModuleDesign.Designed.FormClassName.StartsWith('TDataModule') and
+    ModuleUnitText.Contains('  ' + ModuleDesign.Designed.FormClassName + ' = class(TDataModule)');
+  var ModuleTimer := False;
+  if Assigned(ModuleDesign) then
+  begin
+    var ComponentsBefore := ModuleDesign.Surface.ComponentCount;
+    Shell.Palette.SetFavorite(Vcl.Buttons.TButton, True);
+    var ModulePaletteNames := string.Join(',', Shell.Palette.VisibleNames);
+    Shell.Palette.Filter := 'Button';
+    var ModuleFilter := string.Join(',', Shell.Palette.VisibleNames);
+    Shell.Palette.Filter := '';
+    Shell.Palette.SetFavorite(Vcl.Buttons.TButton, False);
+    Check('palette shows nonvisual components only in data modules', Shell.Palette.Enabled and
+      Shell.PaletteFilter.Enabled and Shell.Palette.NonVisualOnly and ModulePaletteNames.Contains('TTimer') and
+      ModulePaletteNames.Contains('TQuery') and not ModulePaletteNames.Contains('TButton') and (ModuleFilter = ''),
+      ModulePaletteNames);
+    Shell.FormDesigner.PalettePlace(nil, Vcl.Buttons.TButton);
+    var AfterButton := ModuleDesign.Surface.ComponentCount;
+    Shell.FormDesigner.PalettePlace(nil, Vcl.Timers.TTimer);
+    ModuleTimer := ModuleDesign.Surface.ComponentCount = AfterButton + 1;
+    ModuleComponents := AfterButton - ComponentsBefore;
+    { the find bar: typed text selects by name or Description, Enter the next, Esc clears; designer.find the same }
+    var QueryName := ExecuteCommand('designer.add', '{"class":"TQuery","x":40,"y":40}').Trim(['"']);
+    var TableName := ExecuteCommand('designer.add', '{"class":"TTable","x":120,"y":40}').Trim(['"']);
+    ExecuteCommand('designer.setProperty', '{"component":"' + QueryName + '","property":"Description","value":"월별 매출 집계"}');
+    ExecuteCommand('designer.setProperty', '{"component":"' + TableName + '","property":"Description","value":"고객 원장"}');
+    var SelectedName := function: string
+      begin
+        var Chosen := ModuleDesign.Designer.Selected;
+        Result := if Chosen is TComponentTile then TComponentTile(Chosen).Component.Name else '';
+      end;
+    Pump;
+    ModuleDesign.FindEdit.SetFocus;
+    TypeKeys('원장');
+    Pump;
+    var ByText := SelectedName();
+    var ByTextStatus := ModuleDesign.FindStatus.Caption;
+    { the match is emphasized, the others faint; cleared, all plain again }
+    var TableTile := ModuleDesign.Designer.TileOf(ModuleDesign.Surface.FindComponent(TableName));
+    var QueryTile := ModuleDesign.Designer.TileOf(ModuleDesign.Surface.FindComponent(QueryName));
+    var Marked := TableTile.Matched and not TableTile.Dimmed and QueryTile.Dimmed and not QueryTile.Matched;
+    Shell.SaveScreenshot(ExtractFilePath(ExpandFileName(ParamStr(1))) + 'module-marked.bmp');
+    SendMessage(Shell.Handle, WM_KEYDOWN, VK_ESCAPE, 1);
+    var FindCleared := (ModuleDesign.FindEdit.Text = '') and (ModuleDesign.FindStatus.Caption = '') and Marked and
+      not TableTile.Dimmed and not QueryTile.Dimmed and not TableTile.Matched;
+    TypeKeys('1');
+    Pump;
+    var First := SelectedName();
+    var FirstStatus := ModuleDesign.FindStatus.Caption;
+    SendMessage(Shell.Handle, WM_KEYDOWN, VK_RETURN, 1);
+    Pump;
+    var Second := SelectedName();
+    var SecondStatus := ModuleDesign.FindStatus.Caption;
+    Shell.SaveScreenshot(ExtractFilePath(ExpandFileName(ParamStr(1))) + 'module-find.bmp');
+    var Answered := ExecuteCommand('designer.find', '{"text":"매출"}');
+    Check('data module find', (ByText = TableName) and (ByTextStatus = '1 / 1') and FindCleared and (FirstStatus = '1 / 3') and
+      (SecondStatus = '2 / 3') and (First <> '') and (Second <> '') and (First <> Second) and
+      Answered.Contains('"name":"' + QueryName + '"') and not Answered.Contains(TableName),
+      Format('%s %s, cleared %s, %s %s -> %s %s, %s', [ByText, ByTextStatus, BoolToStr(FindCleared, True), First, FirstStatus,
+      Second, SecondStatus, Answered]));
+    var Step := 'start';
+    var BaseName := '';
+    try
+    { a query's data previewed at design time: an empty file is an empty SQLite database; only reading SQL }
+    TFile.WriteAllText(TPath.Combine(Project, 'preview.db'), '');
+    Step := 'add';
+    BaseName := ExecuteCommand('designer.add', '{"class":"TDatabase","x":200,"y":40}').Trim(['"']);
+    var SetQuery := function(const AProperty, AValue: string): string
+      begin
+        Result := ExecuteCommand('designer.setProperty', '{"component":"' + QueryName + '","property":"' + AProperty +
+          '","value":"' + AValue + '"}');
+      end;
+    var Previewed := function(const AArgs: string): string
+      begin
+        try
+          Result := ExecuteCommand('designer.previewData', '{"component":"' + QueryName + '"' + AArgs + '}');
+        except
+          on Failure: Exception do
+            Result := 'error: ' + Failure.Message;
+        end;
+      end;
+    SetQuery('Database', BaseName);
+    SetQuery('SQL', 'with recursive n(x) as (select 1 union all select x + 1 from n where x < :upto) ' +
+      'select x, ''row'' || x as label from n;');
+    Step := 'preview';
+    var NoName := Previewed('');
+    ExecuteCommand('designer.setProperty', '{"component":"' + BaseName + '","property":"DatabaseName","value":"preview.db"}');
+    var Rows := Previewed(',"params":"upto=120","rows":3').Replace(' ', '').Replace(#13, '').Replace(#10, '');
+    var AllRows := Previewed(',"params":"upto=2"').Replace(' ', '').Replace(#13, '').Replace(#10, '');
+    { the dialog, from the editor's verb: shown, then closed }
+    Step := 'dialog';
+    ModuleDesign.Designer.SelectComponent(ModuleDesign.Surface.FindComponent(QueryName));
+    var Verbs := Shell.FormDesigner.DesignVerbs(ModuleDesign);
+    var Closer := autofree TDialogCloser.Create(nil);
+    Closer.Title := '데이터 미리보기 - ' + QueryName;
+    Closer.Picture := ExtractFilePath(ExpandFileName(ParamStr(1))) + 'preview.bmp';
+    var CloseTimer := autofree Vcl.Timers.TTimer.Create(nil);
+    CloseTimer.Interval := 100;
+    CloseTimer.OnTimer := Closer.Tick;
+    var PreviewEditor := GetComponentEditor(ModuleDesign.Surface.FindComponent(QueryName), ModuleDesign.Designer);
+    try
+      { the preview is the verb before the data set's two (the screen wizard, the field list) }
+      PreviewEditor.ExecuteVerb(PreviewEditor.GetVerbCount - 3);
+    finally
+      PreviewEditor.Free;
+    end;
+    Step := 'refused';
+    var DialogCaption := Closer.Caption;
+    var Refused := '';
+    for var Statement in ['delete from n', 'select 1; drop table n', 'with d as (delete from n returning 1) select * from d',
+      'pragma user_version = 7', 'select * into copy from n'] do
+    begin
+      SetQuery('SQL', Statement);
+      var Answer := Previewed('');
+      if not Answer.StartsWith('error: ') then
+        Refused := Refused + ' ran: ' + Statement;
+    end;
+    SetQuery('SQL', 'select ''delete; drop'' as text -- update');
+    var Quoted := Previewed('');
+    Check('query data preview', (Length(Verbs) = 5) and NoName.StartsWith('error: ') and Rows.Contains('"columns":["x","label"]') and
+      Rows.Contains('["1","row1"],["2","row2"],["3","row3"]') and not Rows.Contains('row4') and Rows.Contains('"more":true') and
+      AllRows.Contains('"more":false') and DialogCaption.Contains(QueryName) and (Refused = '') and
+      Quoted.Contains('delete; drop') and (Length(TFile.ReadAllBytes(TPath.Combine(Project, 'preview.db'))) = 0) and
+      not FileExists(TPath.Combine(Project, 'preview.db-wal')),
+      Format('verbs %d, no name %s, %s / %s, dialog %s,%s quoted %s', [Length(Verbs), NoName, Rows, AllRows, DialogCaption,
+      Refused, Quoted]));
+    Step := 'SQL editor';
+    var Editors := 0;
+    var Highlighted := 0;
+    var UnderlineTabs := False;
+    var Refreshed := False;
+    var ResultsOnRun := False;
+    var SqlResized := False;
+    var SqlCloser := autofree TDialogCloser.Create(nil);
+    SqlCloser.Title := 'SQL 편집 - ' + QueryName;
+    SqlCloser.Picture := ExtractFilePath(ExpandFileName(ParamStr(1))) + 'query-sql.bmp';
+    SqlCloser.Inspect := procedure(AForm: Vcl.Base.Forms.TForm)
+      begin
+        var SelectEditor: TSQLEditor := nil;
+        var ResultsGrid: Vcl.Grid.TGrid := nil;
+        var Splitter: Vcl.Splitter.TSplitter := nil;
+        var SqlPages: TPageControl := nil;
+        var RunTool: TToolItem := nil;
+        for var Index := 0 to AForm.ComponentCount - 1 do
+        begin
+          var Component := AForm.Components[Index];
+          if Component is TSQLEditor then
+          begin
+            Inc(Editors);
+            var SqlEditor := TSQLEditor(Component);
+            if SelectEditor = nil then
+              SelectEditor := SqlEditor;
+            if SqlEditor.Highlighter.Loaded and (SqlEditor.Dialect = sdSQLite) and SqlEditor.CompletionProposal.Active and
+              (SqlEditor.Fonts.Text.Name = 'D2Coding') then
+              Inc(Highlighted);
+          end
+          else if Component is TPageControl then
+          begin
+            SqlPages := TPageControl(Component);
+            UnderlineTabs := (SqlPages.TabStyle = tsLine) and (SqlPages.PageCount = 4) and
+              (SqlPages.ActivePage = SqlPages.Pages[0]);
+          end
+          else if Component is TToolBar then
+          begin
+            Step := 'SQL toolbar';
+            var SqlToolbar := TToolBar(Component);
+            for var ToolIndex := 0 to SqlToolbar.Items.Count - 1 do
+            begin
+              var Tool := SqlToolbar.Items[ToolIndex];
+              if Tool.Caption = '스키마 새로고침' then
+                Tool.OnExecute()
+              else if Tool.IconName = 'play' then
+                RunTool := Tool
+              else if Pos('테이블 및 뷰 0개', Tool.Caption) > 0 then
+                Refreshed := True;
+            end;
+          end
+          else if Component is Vcl.Grid.TGrid then
+            ResultsGrid := Vcl.Grid.TGrid(Component)
+          else if Component is Vcl.Splitter.TSplitter then
+            Splitter := Vcl.Splitter.TSplitter(Component);
+        end;
+        if Assigned(SelectEditor) and Assigned(ResultsGrid) and Assigned(RunTool) and Assigned(SqlPages) and
+          Assigned(Splitter) and not ResultsGrid.Visible and not Splitter.Visible then
+        begin
+          Step := 'SQL run';
+          SelectEditor.Text := 'select 1 as answer';
+          RunTool.OnExecute();
+          ResultsOnRun := ResultsGrid.Visible and (ResultsGrid.RowCount = 1) and (ResultsGrid.Cells[0, 0] = '1');
+          var GridWidth := ResultsGrid.Width;
+          var PageHeight := SqlPages.Height;
+          Step := 'SQL resize';
+          AForm.Width := AForm.Width + 100;
+          AForm.Height := AForm.Height + 96;
+          SqlResized := Splitter.Visible and (Splitter.LinkedControl = ResultsGrid) and
+            (SqlPages.Height > PageHeight) and (ResultsGrid.Width > GridWidth) and
+            (SqlPages.Top + SqlPages.Height = Splitter.Top) and (Splitter.Top + Splitter.Height = ResultsGrid.Top);
+          var EditorHeight := SqlPages.Height;
+          Step := 'SQL split';
+          ResultsGrid.Height := ResultsGrid.Height + 25;
+          Splitter.OnMoved(Splitter);
+          SqlResized := SqlResized and (SqlPages.Height < EditorHeight);
+        end;
+        Step := 'SQL close';
+      end;
+    var SqlTimer := autofree Vcl.Timers.TTimer.Create(nil);
+    SqlTimer.Interval := 100;
+    SqlTimer.OnTimer := SqlCloser.Tick;
+    var SqlComponentEditor := GetComponentEditor(ModuleDesign.Surface.FindComponent(QueryName), ModuleDesign.Designer);
+    try
+      SqlComponentEditor.ExecuteVerb(0);
+    finally
+      SqlComponentEditor.Free;
+    end;
+    Check('query SQL editor', (Editors = 4) and (Highlighted = 4) and UnderlineTabs and Refreshed and ResultsOnRun and SqlResized,
+      Format('editors %d, dialect, highlighter and font %d, tabs %s, schema refresh %s, results on run %s, resize %s',
+        [Editors, Highlighted, BoolToStr(UnderlineTabs, True), BoolToStr(Refreshed, True), BoolToStr(ResultsOnRun, True),
+         BoolToStr(SqlResized, True)]));
+    Step := 'database editor';
+    var DatabaseControls := False;
+    var DatabaseTested := False;
+    var DriverDefaults := False;
+    var DbCloser := autofree TDialogCloser.Create(nil);
+    DbCloser.Title := '데이터베이스 연결 - ' + BaseName;
+    DbCloser.Picture := ExtractFilePath(ExpandFileName(ParamStr(1))) + 'database-connection.bmp';
+    DbCloser.Inspect := procedure(AForm: Vcl.Base.Forms.TForm)
+      begin
+        var TabsSeen := False;
+        var MaskedPassword := False;
+        var Driver: TComboBox := nil;
+        var Options: TValueListEditor := nil;
+        var DbPages: TPageControl := nil;
+        for var I := 0 to AForm.ComponentCount - 1 do
+        begin
+          var Control := AForm.Components[I];
+          if Control is TPageControl then
+          begin
+            DbPages := TPageControl(Control);
+            TabsSeen := DbPages.PageCount = 3;
+          end
+          else if (Control is TEdit) and (TEdit(Control).PasswordChar <> #0) then
+            MaskedPassword := True
+          else if (Control is TComboBox) and (TComboBox(Control).Items.IndexOf('PostgreSQL') >= 0) then
+            Driver := TComboBox(Control)
+          else if Control is TValueListEditor then
+            Options := TValueListEditor(Control)
+          else if (Control is Vcl.Buttons.TButton) and (Vcl.Buttons.TButton(Control).Caption = '연결 테스트') then
+            Vcl.Buttons.TButton(Control).OnClick(Control);
+        end;
+        DatabaseControls := TabsSeen and MaskedPassword and Assigned(Driver) and Assigned(Options);
+        for var I := 0 to AForm.ComponentCount - 1 do
+          if (AForm.Components[I] is Vcl.Labels.TLabel) and
+            (Vcl.Labels.TLabel(AForm.Components[I]).Caption = '연결에 성공했습니다.') then
+            DatabaseTested := True;
+        if DatabaseControls then
+        begin
+          DriverDefaults := (Options.Items.Count = 2) and (Options.Items[0].Key = 'mode') and
+            (Options.Items[0].Value = 'rwc') and (Options.Items[1].Key = 'cache');
+          Driver.ItemIndex := Driver.Items.IndexOf('PostgreSQL');
+          Driver.OnChange(Driver);
+          DriverDefaults := DriverDefaults and (Options.Items.Count = 6) and
+            (Options.Items[0].Key = 'sslmode') and (Options.Items[0].Value = 'prefer');
+          Options.Items[0].Value := 'require';
+          Driver.ItemIndex := Driver.Items.IndexOf('MySQL');
+          Driver.OnChange(Driver);
+          DriverDefaults := DriverDefaults and (Options.Items.Count = 2) and (Options.Items[0].Key = 'ssl');
+          Driver.ItemIndex := Driver.Items.IndexOf('PostgreSQL');
+          Driver.OnChange(Driver);
+          DriverDefaults := DriverDefaults and (Options.Items.Count = 6) and (Options.Items[0].Value = 'require');
+          Driver.ItemIndex := Driver.Items.IndexOf('SQLite');
+          Driver.OnChange(Driver);
+          DbPages.ActivePage := DbPages.Pages[1];
+          AForm.SaveScreenshot(ExtractFilePath(ExpandFileName(ParamStr(1))) + 'database-options.bmp');
+        end;
+      end;
+    var DbTimer := autofree Vcl.Timers.TTimer.Create(nil);
+    DbTimer.Interval := 100;
+    DbTimer.OnTimer := DbCloser.Tick;
+    var DbComponent := ModuleDesign.Surface.FindComponent(BaseName);
+    var DbEditor := GetComponentEditor(DbComponent, ModuleDesign.Designer);
+    try
+      DbEditor.Edit;
+    finally
+      DbEditor.Free;
+    end;
+    Check('database connection editor', DatabaseControls and DatabaseTested and DriverDefaults and
+      (GetOrdProp(DbComponent, 'Connected') = 0),
+      Format('controls %s, tested %s, driver defaults %s', [BoolToStr(DatabaseControls, True),
+        BoolToStr(DatabaseTested, True), BoolToStr(DriverDefaults, True)]));
+    except
+      on Failure: Exception do
+        Check('query data preview', False, Step + ': ' +
+          ExceptionReportText(Failure, ExceptAddr, ExceptFrameCount, ExceptFrames));
+    end;
+    { the components in order: the databases first, each dataset with its data source beside it }
+    var SourceName := ExecuteCommand('designer.add', '{"class":"TDataSource","x":300,"y":200}').Trim(['"']);
+    ExecuteCommand('designer.setProperty', '{"component":"' + SourceName + '","property":"DataSet","value":"' + QueryName + '"}');
+    var Arranged := ExecuteCommand('designer.arrangeModule');
+    var PlaceOf := function(const AName: string): TPoint
+      begin
+        var Info := ModuleDesign.Surface.FindComponent(AName).DesignInfo;
+        Result := Point(Info and $FFFF, (Info shr 16) and $FFFF);
+      end;
+    Pump;
+    Shell.SaveScreenshot(ExtractFilePath(ExpandFileName(ParamStr(1))) + 'arranged.bmp');
+    var DatabaseAt := PlaceOf(BaseName);
+    var QueryAt := PlaceOf(QueryName);
+    var SourceAt := PlaceOf(SourceName);
+    var TableAt := PlaceOf(TableName);
+    var Tiled := ModuleDesign.Designer.TileOf(ModuleDesign.Surface.FindComponent(SourceName));
+    Check('arrange data module', Arranged.Contains('"moved"') and (QueryAt.Y = SourceAt.Y) and (QueryAt.X < SourceAt.X) and
+      (DatabaseAt.Y < QueryAt.Y) and (TableAt.Y >= QueryAt.Y) and ((TableAt.Y > QueryAt.Y) or (TableAt.X > SourceAt.X)) and
+      Assigned(Tiled) and (Round(Tiled.Left) = SourceAt.X) and
+      (Round(Tiled.Top) = SourceAt.Y), Format('%s db %d,%d query %d,%d source %d,%d table %d,%d', [Arranged, DatabaseAt.X,
+      DatabaseAt.Y, QueryAt.X, QueryAt.Y, SourceAt.X, SourceAt.Y, TableAt.X, TableAt.Y]));
+    { the data module's bar: the links drop-down opens under its button; a hover on a link tells what it is }
+    ModuleDesign.Designer.Select(nil);
+    Shell.FormDesigner.ScheduleActions;
+    Pump;
+    var DropText := 'no dropdown';
+    var DropOk := False;
+    for var I := 0 to ModuleDesign.Actions.Items.Count - 1 do
+      if ModuleDesign.Actions.Items[I].ItemType = tisDropdown then
+      begin
+        var Origin := ModuleDesign.Actions.Items[I].DropdownOrigin;
+        var Wanted := ModuleDesign.Actions.ClientToScreen(Point(ModuleDesign.Actions.Items[I].Bounds.Left,
+          ModuleDesign.Actions.Items[I].Bounds.Bottom));
+        var BarTop := ModuleDesign.Actions.ClientToScreen(Point(0, 0));
+        DropOk := (Origin = Wanted) and (Origin.Y > BarTop.Y);
+        DropText := Format('origin %d,%d wanted %d,%d bar %d,%d', [Origin.X, Origin.Y, Wanted.X, Wanted.Y, BarTop.X, BarTop.Y]);
+        Break;
+      end;
+    Check('bar dropdown opens under its button', DropOk, DropText);
+    var LinkTip := '';
+    if Assigned(Tiled) then
+    begin
+      var LinkFrom := ModuleDesign.Designer.TileOf(ModuleDesign.Surface.FindComponent(QueryName));
+      var Tip := Default(THintInfo);
+      { halfway along the straight link of the arranged query and its source }
+      Tip.CursorPos := Point(Round((LinkFrom.Left + Tiled.Left) / 2 + LinkFrom.Width / 4), Round(LinkFrom.Top + LinkFrom.Height / 2));
+      ModuleDesign.Surface.Perform(CM_HINTSHOW, 0, LPARAM(@Tip));
+      LinkTip := Tip.HintStr;
+    end;
+    Check('hover on a data link', LinkTip.Contains(QueryName) and LinkTip.Contains(SourceName), LinkTip);
+    { the drop-down open, a press on the design surface closes it (and only that) }
+    var DropClosed := False;
+    var DropWasOpen := False;
+    var DropDetail := '';
+    for var I := 0 to ModuleDesign.Actions.Items.Count - 1 do
+      if ModuleDesign.Actions.Items[I].ItemType = tisDropdown then
+      begin
+        Vcl.Base.Forms.Queue(procedure
+          begin
+            DropWasOpen := HasActivePopupControl;
+            DropDetail := 'inside=' + BoolToStr(PopupControlsShownInside, True) + ' at ' + PopupControlsPlaces;
+            { what the mouse hook decides for a press on the window: outside the list, it closes }
+            DropClosed := ClosePopupsOnPress(Shell.Handle);
+            SCCloseUnrelatedPopups(nil);
+          end);
+        ModuleDesign.Actions.Items[I].ShowDropdown;
+        Pump;
+        Break;
+      end;
+    Check('drop-down closes on a press over the design', DropWasOpen and DropClosed,
+      'open=' + BoolToStr(DropWasOpen, True) + ' closed=' + BoolToStr(DropClosed, True) + ' ' + DropDetail);
+    { the links of the selected query only, the source off the line: a curve (out: links-curved.bmp) }
+    if Assigned(Tiled) then
+      Tiled.SetBounds(Tiled.Left + 40, Tiled.Top + 60, Tiled.Width, Tiled.Height);
+    ModuleDesign.Designer.LinkMode := lmSelected;
+    ModuleDesign.Designer.SelectComponent(ModuleDesign.Surface.FindComponent(QueryName));
+    Pump;
+    Shell.SaveScreenshot(ExtractFilePath(ExpandFileName(ParamStr(1))) + 'links-curved.bmp');
+    ModuleDesign.Designer.LinkMode := lmAlways;
+    ModuleDesign.Designer.SelectComponent(ModuleDesign.Surface.FindComponent(SourceName));
+    ModuleDesign.Designer.DeleteSelected;
+    ModuleDesign.Designer.SelectComponent(ModuleDesign.Surface.FindComponent(BaseName));
+    ModuleDesign.Designer.DeleteSelected;
+    for var Added in [QueryName, TableName] do
+    begin
+      ModuleDesign.Designer.SelectComponent(ModuleDesign.Surface.FindComponent(Added));
+      ModuleDesign.Designer.DeleteSelected;
+    end;
+    Shell.FormDesigner.SaveDesign(ModuleDesign);
+    { closed again (the tests after count the designs open) }
+    Shell.Tabs.ActivePage := ModuleDesign.Page;
+    ExecuteCommand('file.close');
+  end;
+  Shell.ProjectArea.BuildProject('check');
+  var PaletteHasModule := False;
+  for var PaletteClass in Shell.Palette.AllClasses do
+    PaletteHasModule := PaletteHasModule or PaletteClass.InheritsFrom(Vcl.Base.ExtCtrls.TDataModule);
+  Check('new data module', ModuleIsData and ModuleUnitText.Contains('= class(TDataModule)') and
+    (ModuleComponents = 0) and ModuleTimer and Shell.LastBuildOk and not PaletteHasModule,
+    Format('design %s, button %d, timer %s, built %s', [BoolToStr(Assigned(ModuleDesign), True), ModuleComponents,
+    BoolToStr(ModuleTimer, True), BoolToStr(Shell.LastBuildOk, True)]));
+end;
+
+procedure TestPlacedFrame;
+begin
+  { a frame placed on a form: its own file makes its components (owned by it), the form's file places it }
+  RegisterFormText(TCheckFrame, 'format 1' + #10 + 'form CheckFrame: TCheckFrame {' + #10 + '  Width = 200' + #10 +
+    '  FrameEdit: TEdit {' + #10 + '    Left = 4' + #10 + '  }' + #10 + '}' + #10, 'CheckFrame.form');
+  RegisterFormText(TCheckFrameHost, 'format 1' + #10 + 'form CheckFrameHost: TCheckFrameHost {' + #10 +
+    '  PlacedFrame: TCheckFrame {' + #10 + '    Left = 10' + #10 + '  }' + #10 + '}' + #10, 'CheckFrameHost.form');
+  var FrameHost := TCheckFrameHost.Create(nil);
+  try
+    var PlacedFrame := FrameHost.PlacedFrame;
+    Check('frame placed on a form', Assigned(PlacedFrame) and (PlacedFrame.Left = 10) and (PlacedFrame.Width = 200) and
+      Assigned(PlacedFrame.FrameEdit) and (PlacedFrame.FrameEdit.Owner = PlacedFrame) and (PlacedFrame.FrameEdit.Parent = PlacedFrame) and
+      (PlacedFrame.FrameEdit.Left = 4), if Assigned(PlacedFrame) then Format('left %d width %d', [PlacedFrame.Left, PlacedFrame.Width]) else 'none');
+  finally
+    FrameHost.Free;
+  end;
+end;
+
+procedure TestCloneRepository;
+begin
+  { File > Open From Version Control: a repository (a local one made here) cloned beside it, its file there }
+  var CloneRoot := TPath.Combine(TPath.GetTempPath, 'lumi-clone-' + IntToStr(GetCurrentProcessId));
+  ForceDirectories(CloneRoot + '\origin');
+  TFile.WriteAllText(CloneRoot + '\origin\Hello.pas', 'unit Hello;' + sLineBreak + 'interface' + sLineBreak + 'implementation' + sLineBreak + 'end.');
+  var GitOut := '';
+  RunToEnd('git', ['init', '-q'], GitOut, CloneRoot + '\origin', True);
+  RunToEnd('git', ['add', '.'], GitOut, CloneRoot + '\origin', True);
+  RunToEnd('git', ['-c', 'user.name=check', '-c', 'user.email=check@localhost', 'commit', '-q', '-m', 'one'],
+    GitOut, CloneRoot + '\origin', True);
+  ForceDirectories(CloneRoot + '\into');
+  var ClonedFolder := '';
+  var CloneFailure := Shell.Git.CloneRepository(CloneRoot + '\origin', CloneRoot + '\into', ClonedFolder);
+  var Cloned := FileExists(ClonedFolder + '\Hello.pas');
+  var BadFailure := Shell.Git.CloneRepository(CloneRoot + '\nothing-here', CloneRoot + '\into', ClonedFolder);
+  RunToEnd('cmd', ['/c', 'rmdir', '/s', '/q', CloneRoot], GitOut);
+  Check('open from version control', (CloneFailure = '') and Cloned and (BadFailure <> ''), CloneFailure + ' / ' + BadFailure);
+end;
+
+procedure TestInspectorCategories;
+begin
+  { View >: a category hidden and shown again (arranged by category) }
+  Shell.Inspector.SortByCategory := True;
+  var InspectorCategories := Shell.Inspector.CategoryNames;
+  var CategoryHidden := False;
+  if Length(InspectorCategories) > 0 then
+  begin
+    Shell.Inspector.SetCategoryVisible(InspectorCategories[0], False);
+    CategoryHidden := not Shell.Inspector.CategoryVisible(InspectorCategories[0]);
+    Shell.Inspector.SetCategoryVisible(InspectorCategories[0], True);
+  end;
+  Shell.Inspector.SortByCategory := False;
+  Check('inspector View: categories', (Length(InspectorCategories) > 0) and CategoryHidden,
+    string.Join(', ', InspectorCategories));
+  { the attributes on a published property, and the same by registration (as a design package's Register does) }
+  RegisterPropertyInCategory('동작', TInspectorAttributeProbe, 'WidthMm');
+  RegisterPropertyCaption(TInspectorAttributeProbe, 'WidthMm', '폭(mm)');
+  var AttributeProbe := TInspectorAttributeProbe.Create(nil);
+  var AttributeSource := TRttiInspectorSource.Create(AttributeProbe);
+  var AttributeSourceRef: IInspectorSource := AttributeSource;
+  var AttributeItems := TInspectorItemList.Create(True);
+  var AttributeRows := '';
+  try
+    AttributeSource.SortByCategory := True;
+    AttributeSource.BuildRoot(AttributeItems);
+    for var AttributeRoot in AttributeItems do
+      if AttributeRoot.Kind = iikCategory then
+        for var AttributeRow in AttributeRoot.Children do
+          AttributeRows := AttributeRows + AttributeRoot.Caption + '/' + AttributeRow.Name + '=' + AttributeRow.Caption + ';';
+  finally
+    AttributeItems.Free;
+    AttributeSourceRef := nil;
+    AttributeProbe.Free;
+  end;
+  Check('inspector: attributes and registered category, caption',
+    AttributeRows.Contains('동작/HeightMm=높이(mm);') and AttributeRows.Contains('동작/WidthMm=폭(mm);'), AttributeRows);
+end;
+
+procedure TestInspectorSelection;
+begin
+  var NewDesign := NewFormDesign;
+  Shell.Tabs.ActivePage := NewDesign.Page;
+  var Placed := NewDesign.Surface.FindComponent('Edit1') as Vcl.Base.Controls.TControl;
+  { the inspector's double click on a listed value: the next one (Align: alNone -> alTop) }
+  Shell.Inspector.Component := Placed;
+  var PlacedBounds := RectF(Vcl.Base.Controls.TControl(Placed).Left, Vcl.Base.Controls.TControl(Placed).Top,
+    Vcl.Base.Controls.TControl(Placed).Width, Vcl.Base.Controls.TControl(Placed).Height);
+  var AlignRow := Shell.Inspector.VisibleItem('Align');
+  var Cycled := Assigned(AlignRow) and Shell.Inspector.CycleValue(AlignRow);
+  var CycledTo := Vcl.Base.Controls.TControl(Placed).Align;
+  Vcl.Base.Controls.TControl(Placed).Align := alNone;
+  Vcl.Base.Controls.TControl(Placed).SetBounds(PlacedBounds.Left, PlacedBounds.Top, PlacedBounds.Right, PlacedBounds.Bottom);
+  Check('inspector: double click cycles a value', Cycled and (CycledTo = alTop),
+    Format('row %s, cycled %s, to %d', [BoolToStr(Assigned(AlignRow), True), BoolToStr(Cycled, True), Ord(CycledTo)]));
+  { dragged from the palette and let go on the form: placed there }
+  Shell.Tabs.ActivePage := NewDesign.Page;
+  NewDesign.Showing := True;
+  Shell.FormDesigner.PlaceDesigns;
+  var DropButtonsBefore := 0;
+  for var Index := 0 to NewDesign.Surface.ComponentCount - 1 do
+    if NewDesign.Surface.Components[Index] is Vcl.Buttons.TButton then
+      Inc(DropButtonsBefore);
+  Shell.FormDesigner.PaletteDrop(Shell.Palette, Vcl.Buttons.TButton, NewDesign.Surface.PixelsToScreen(
+    Point(Round(200 * NewDesign.Surface.Scale * NewDesign.Surface.Zoom), Round(300 * NewDesign.Surface.Scale * NewDesign.Surface.Zoom))));
+  var DropBack := NewDesign.Surface.ScreenToPixels(NewDesign.Surface.PixelsToScreen(Point(400, 600)));
+  var Dropped: Vcl.Base.Controls.TControl := nil;
+  var DropButtonsAfter := 0;
+  for var Index := 0 to NewDesign.Surface.ComponentCount - 1 do
+    if NewDesign.Surface.Components[Index] is Vcl.Buttons.TButton then
+    begin
+      Inc(DropButtonsAfter);
+      Dropped := Vcl.Base.Controls.TControl(NewDesign.Surface.Components[Index]);
+    end;
+  Check('palette: drag onto the form', (DropButtonsAfter = DropButtonsBefore + 1) and Assigned(Dropped) and
+    (Abs(Dropped.Left - 200) <= 4) and (Abs(Dropped.Top - 300) <= 4), Format('showing %s, back %d,%d, scale %g zoom %g; ',
+    [BoolToStr(NewDesign.Showing, True), DropBack.X, DropBack.Y, NewDesign.Surface.Scale, NewDesign.Surface.Zoom]) +
+    Format('%d -> %d at %g,%g', [DropButtonsBefore, DropButtonsAfter,
+    if Assigned(Dropped) then Dropped.Left else -1.0, if Assigned(Dropped) then Dropped.Top else -1.0]));
+  if Assigned(Dropped) then
+  begin
+    NewDesign.Designer.Select(Dropped);
+    ExecuteCommand('edit.delete');
+  end;
+  Check('palette: click to place', Assigned(Placed) and (Vcl.Base.Controls.TControl(Placed).Left = 120) and
+    (Vcl.Edit.TEdit(Placed).Text = 'Edit1') and (NewDesign.Designer.PlaceClass = nil), 'Edit1 at 120,200');
+end;
+
+procedure TestEvents;
+begin
+  var NewDesign := NewFormDesign;
+  Shell.Tabs.ActivePage := NewDesign.Page;
+  var Placed := NewDesign.Surface.FindComponent('Edit1') as Vcl.Base.Controls.TControl;
+  var MainFile := TPath.Combine(Shell.FFolder, 'Hello.pas');
+  { the events every control has (Delphi's), and each one's handler written with its own parameters }
+  var EventCount := 0;
+  var EventList: PPropList := nil;
+  var PropCount := GetPropList(Placed.ClassInfo, [tkMethod], nil);
+  GetMem(EventList, PropCount * SizeOf(PPropInfo));
+  try
+    EventCount := GetPropList(Placed.ClassInfo, [tkMethod], EventList);
+  finally
+    FreeMem(EventList);
+  end;
+  Check('events: a control has Delphi''s', (EventCount >= 15) and
+    (EventParamText(Placed, 'OnKeyDown') = '(Sender: TObject; var Key: Word; Shift: TShiftState)') and
+    (EventParamText(Placed, 'OnMouseDown') = '(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer)') and
+    (EventParamText(Placed, 'OnChange') = '(Sender: TObject)') and
+    (EventParamText(NewDesign.Surface, 'OnCloseQuery') = '(Sender: TObject; var CanClose: Boolean)') and
+    (EventParamText(NewDesign.Surface, 'OnActivate') = '(Sender: TObject)'),
+    Format('%d events; OnKeyDown%s; OnMouseDown%s', [EventCount, EventParamText(Placed, 'OnKeyDown'),
+      EventParamText(Placed, 'OnMouseDown')]));
+  { the form positioner: the form in front, moved to a screen place (its designed position), saved in the form }
+  NewDesign.Showing := True;
+  Shell.FormDesigner.PlaceDesigns;
+  var PositionedForm := Assigned(Shell.Positioner.Form);
+  Shell.Positioner.Form := NewDesign.Surface;
+  Shell.Positioner.MoveFormTo(200, 120);
+  var PositionedText := NewDesign.Designer.Save;
+  Check('form positioner', PositionedForm and (NewDesign.Surface.StartPosition = spDesigned) and
+    PositionedText.Contains('StartPosition = spDesigned') and PositionedText.Contains('DesignedLeft = 200') and
+    PositionedText.Contains('DesignedTop = 120'), Format('had form %s; position %d at %d; root is surface %s: ',
+    [BoolToStr(PositionedForm, True), Ord(NewDesign.Surface.StartPosition), NewDesign.Surface.DesignedLeft,
+    BoolToStr(NewDesign.Designed.Root = NewDesign.Surface, True)]) + PositionedText.Replace(#10, ' | '));
+  Shell.Positioner.MoveFormTo(0, 0);
+  NewDesign.Surface.StartPosition := spDefault;
+  { the inspector's instance list: the form and its components; choosing one selects it }
+  NewDesign.Showing := True;
+  Shell.FormDesigner.PlaceDesigns;
+  Shell.FillInstances;
+  var EditAt := -1;
+  for var Index := 0 to Shell.Instances.Items.Count - 1 do
+    if Shell.Instances.Items[Index] = 'Edit1: TEdit' then
+      EditAt := Index;
+  NewDesign.Designer.Select(NewDesign.Surface);
+  if EditAt >= 0 then
+  begin
+    Shell.Instances.ItemIndex := EditAt;
+    Shell.InstancesChange(Shell.Instances);
+  end;
+  Check('inspector instances', (EditAt > 0) and (NewDesign.Designer.Selected = Placed) and
+    Shell.Instances.Items[0].StartsWith('Form1: TForm1'), Shell.Instances.Items.CommaText);
+  Shell.Inspector.Component := Placed;
+  var EventItem := TInspectorItem.Create(nil);
+  var EventEditor := TDesignEventEditor.Create(Shell.Inspector, EventItem, nil, nil);
+  try
+    EventItem.Instance := Placed;
+    EventItem.Name := 'OnChange';
+    EventItem.Kind := iikEvent;
+    var Typed := EventEditor.SetValueText('NameChanged');
+    var Shown := EventEditor.GetValueText;
+    var EditUnit := Shell.UnitText(ExtractFilePath(MainFile) + 'Unit1.pas');
+    Check('inspector: an event handler by name', Typed and (Shown = 'NameChanged') and
+      (Pos('procedure TForm1.NameChanged(Sender: TObject);', EditUnit) > 0), Shown);
+  finally
+    EventEditor.Free;
+    EventItem.Free;
+  end;
+  Shell.Tabs.ActivePage := NewDesign.Page;
+  Shell.FormDesigner.PlaceDesigns;
+  Shell.SaveAll;
+  { several selected: the inspector holds them all }
+  var FirstEdit := NewDesign.Surface.FindComponent('Edit1') as Vcl.Base.Controls.TControl;
+  NewDesign.Showing := True;
+  Shell.FormDesigner.PlaceDesigns;
+  NewDesign.Designer.Select(FirstEdit);
+  ExecuteCommand('designer.add', '{"class":"TEdit","x":200,"y":300}');
+  var EditC := NewDesign.Surface.FindComponent('Edit2') as Vcl.Base.Controls.TControl;
+  NewDesign.Designer.Select(FirstEdit);
+  NewDesign.Designer.ToggleSelection(EditC);
+  Check('inspector: several selected', Shell.InspectedCount = 2, IntToStr(Shell.InspectedCount));
+  NewDesign.Designer.Select(EditC);
+  NewDesign.Designer.DeleteSelected;
+  { the event list and a rename: Button1Click is the form's (Sender: TObject) method, renamed it moves }
+  var Handlers := Shell.HandlerMethods(NewDesign);
+  Check('event list', string.Join(',', Handlers).Contains('Button1Click'), string.Join(',', Handlers));
+  var Renamed := Shell.RenameEventHandler(NewDesign, 'Button1.OnClick', 'OkClick');
+  var RenamedText := Shell.UnitText(ExtractFilePath(MainFile) + 'Unit1.pas');
+  Check('event rename', Renamed and (NewDesign.Designed.Events.Values['Button1.OnClick'] = 'OkClick') and
+    RenamedText.Contains('procedure OkClick(Sender: TObject);') and RenamedText.Contains('procedure TForm1.OkClick(Sender: TObject);') and
+    not RenamedText.Contains('Button1Click'), RenamedText);
+  { undo takes the rename back in the unit and the form at once }
+  var RenameFile_ := NewDesign.FileName;
+  Shell.FormDesigner.UndoDesign(NewDesign);
+  for var Open in Shell.FormDesigner.Designs do if SameText(Open.FileName, RenameFile_) then NewDesign := Open;
+  var UnrenamedText := Shell.UnitText(ExtractFilePath(MainFile) + 'Unit1.pas');
+  Check('event rename: undone with the code', (NewDesign.Designed.Events.Values['Button1.OnClick'] = 'Button1Click') and
+    UnrenamedText.Contains('procedure TForm1.Button1Click(Sender: TObject);') and not UnrenamedText.Contains('OkClick'),
+    NewDesign.Designed.Events.Values['Button1.OnClick']);
+  { an empty handler goes on save, a written one stays }
+  var Gone: TArray<string>;
+  var Stripped := WithoutEmptyHandlers('type'#10'  TForm1 = class(TForm)'#10'    procedure Button1Click(Sender: TObject);'#10 +
+    '    procedure Button2Click(Sender: TObject);'#10'  end;'#10'implementation'#10 +
+    'procedure TForm1.Button1Click(Sender: TObject);'#10'begin'#10#10'end;'#10#10 +
+    'procedure TForm1.Button2Click(Sender: TObject);'#10'begin'#10'  Close;'#10'end;'#10'end.'#10,
+    'TForm1', ['Button1Click', 'Button2Click'], Gone);
+  Check('empty handlers removed', (Length(Gone) = 1) and (Gone[0] = 'Button1Click') and
+    not Stripped.Contains('Button1Click') and Stripped.Contains('procedure TForm1.Button2Click'), Stripped);
+end;
+
+{ git alone (LUMI_SELFTEST_ONLY=git) }
+procedure TestGitAlone;
+begin
+  HelloEditor;
+  TestGit;
+  TestCloneRepository;
+  { its repository goes: another run of it starts without one }
+  var Said: string;
+  RunToEnd('cmd', ['/c', 'rd', '/s', '/q', TPath.Combine(Shell.FFolder, '.git')], Said);
+  Shell.Git.GitRefresh;
+end;
+
+{ the inspector, a form's events and data modules alone (LUMI_SELFTEST_ONLY=inspector) }
+procedure TestInspector;
+begin
+  { Unit1.form with its edit, and a button that has its handler }
+  var Design := NewFormDesign;
+  if Design.Surface.FindComponent('Button1') = nil then
+  begin
+    ExecuteCommand('designer.add', '{"class":"TButton","x":40,"y":40}');
+    Shell.CreateEventHandler(Design, Design.Surface.FindComponent('Button1'), 'OnClick');
+    { a statement on the caret's line: an empty handler goes on save }
+    var Code := Shell.ActiveEditor;
+    Code.Lines[Code.TextPosition.Line] := '  Close;';
+    Shell.SaveAll;
+  end;
+  TestFormInheritance;
+  TestNewDataModule;
+  TestPlacedFrame;
+  Shell.Tabs.ActivePage := NewFormDesign.Page;
+  NewFormDesign.Designer.Select(NewFormDesign.Surface);
+  TestInspectorCategories;
+  TestInspectorSelection;
+  TestEvents;
 end;
 
 { the editor's checks by name (LUMI_SELFTEST_ONLY=xmlDocKeys,commentTips): a change's own checks, alone }
@@ -6331,6 +7562,12 @@ begin
     TestRefactoring(AEditor)
   else if SameText(AName, 'find') then
     TestFind
+  else if SameText(AName, 'docking') then
+    TestDocking
+  else if SameText(AName, 'git') then
+    TestGitAlone
+  else if SameText(AName, 'inspector') then
+    TestInspector
   else if SameText(AName, 'debugger') then
     TestDebugger
   else if SameText(AName, 'ctrlClick') then
@@ -6518,23 +7755,7 @@ begin
     { both first languages: the titles follow a change at once }
     Shell.SetLanguage('ko');
     Pump;
-    { the right dock's split between the projects and the palette: a press reaches it, a drag moves it }
-    var Splitter := FindDockSplitter(Shell.RightDock);
-    var SplitHit := '';
-    var PaletteBefore := Shell.Palette.Height;
-    var PaletteAfter := PaletteBefore;
-    if Assigned(Splitter) then
-    begin
-      var SplitX, SplitY: Single;
-      Vcl.Base.Controls.TControl(Splitter).WindowOrigin(SplitX, SplitY);
-      var Hit := Vcl.Base.Controls.TControl(Shell).ControlAt(SplitX + Splitter.Width / 2, SplitY + Splitter.Height / 2);
-      SplitHit := if Assigned(Hit) then Hit.ClassName else 'nil';
-      TSplitterAccess(Splitter).DoSplitDrag(-40);
-      Application.ProcessMessages;
-      PaletteAfter := Shell.Palette.Height;
-    end;
-    Check('dock split', Assigned(Splitter) and (SplitHit = 'TDockSplitter') and (PaletteAfter <> PaletteBefore),
-      Format('splitter=%s hit=%s palette %d -> %d', [BoolToStr(Assigned(Splitter), True), SplitHit, PaletteBefore, PaletteAfter]));
+    TestDockSplitter;
     { the tool palette: pages, a filter (prefix matches first, a mask), a folded page }
     var PaletteAll := string.Join(',', Shell.Palette.VisibleNames);
     Shell.Palette.Filter := 'ed';
@@ -6730,94 +7951,8 @@ begin
     Check('output context menu and clear all', OutputMenuWorks and DockTabMenuWorks and (Shell.Output.Items.Count = 0),
       Format('list=%s tab=%s rows=%d', [BoolToStr(OutputMenuWorks, True), BoolToStr(DockTabMenuWorks, True),
         Shell.Output.Items.Count]));
-    var CompactDock := False;
-    var DockPinned := False;
-    var DockClosed := False;
-    if (OutputPanel.Parent is TPageTabSheet) and (OutputPanel.Parent.Parent is TDockTabControl) then
-    begin
-      var DockTabs := TDockTabControl(OutputPanel.Parent.Parent);
-      CompactDock := not OutputPanel.ShowCaption and (OutputPanel.Content.Top = 0) and
-        (DockTabs.ScrollButtonMode = tsbAlways) and (DockTabs.ToolbarItems.Count = 2) and
-        DockTabs.ToolbarItems[0].Visible and DockTabs.ToolbarItems[1].Visible;
-      Shell.SaveScreenshot(ExtractFilePath(ExpandFileName(ParamStr(1))) + 'compact-dock.bmp');
-      if CompactDock then
-      begin
-        var ClickDockAction := procedure(ATabs: TDockTabControl; AOffset: Integer)
-          begin
-            var Tab := ATabs.TabScreenRect(ATabs.ActiveTabIndex);
-            var At := ATabs.PixelsToScreen(Point(Round(ATabs.Width) - MulDiv(AOffset, ATabs.CurrentPPI, 96),
-              (Tab.Top + Tab.Bottom) div 2));
-            Winapi.Windows.ScreenToClient(Shell.Handle, At);
-            var Click := LPARAM(Word(At.X) or (Cardinal(Word(At.Y)) shl 16));
-            SendMessage(Shell.Handle, WM_LBUTTONDOWN, MK_LBUTTON, Click);
-            SendMessage(Shell.Handle, WM_LBUTTONUP, 0, Click);
-          end;
-        ClickDockAction(DockTabs, 42);
-        Pump;
-        DockPinned := not OutputPanel.Pinned;
-        Shell.BottomDock.Docking.Pin('output');
-        Shell.ShowBottomPanel('output');
-        if (OutputPanel.Parent is TPageTabSheet) and (OutputPanel.Parent.Parent is TDockTabControl) then
-        begin
-          ClickDockAction(TDockTabControl(OutputPanel.Parent.Parent), 16);
-          Pump;
-          DockClosed := not Shell.BottomDock.Docking.IsPanelVisible('output');
-        end;
-        Shell.ShowBottomPanel('output');
-      end;
-    end;
-    Check('compact bottom dock uses one row with pin and close', CompactDock and DockPinned and DockClosed,
-      Format('compact=%s pin=%s close=%s', [BoolToStr(CompactDock, True), BoolToStr(DockPinned, True),
-        BoolToStr(DockClosed, True)]));
-    var TabMenuProbe := TPageControl.Create(Shell);
-    try
-      TabMenuProbe.Parent := Shell;
-      TabMenuProbe.SetBounds(100, 100, 420, 110);
-      TabMenuProbe.BringToFront;
-      var FirstTab := TabMenuProbe.AddTab('First');
-      TabMenuProbe.AddTab('Second');
-      TabMenuProbe.AddTab('Third');
-      TabMenuProbe.ActivePage := FirstTab;
-      Pump;
-      var FirstTabRect := TabMenuProbe.TabScreenRect(0);
-      var TabMenuAt := TabMenuProbe.PixelsToScreen(
-        Point((FirstTabRect.Left + FirstTabRect.Right) div 2, (FirstTabRect.Top + FirstTabRect.Bottom) div 2));
-      Winapi.Windows.ScreenToClient(Shell.Handle, TabMenuAt);
-      var TabMenuParam := LPARAM(Word(TabMenuAt.X) or (Cardinal(Word(TabMenuAt.Y)) shl 16));
-      var TabMenuAction := procedure(AItem: Integer)
-        begin
-          Vcl.Base.Forms.Queue(procedure
-            begin
-              if HasActivePopup then
-              begin
-                CloseAllBarPopups;
-                TabMenuProbe.TabMenu.Items[AItem].DoClick(nil);
-              end;
-            end);
-          SendMessage(Shell.Handle, WM_RBUTTONDOWN, MK_RBUTTON, TabMenuParam);
-          SendMessage(Shell.Handle, WM_RBUTTONUP, 0, TabMenuParam);
-          Pump;
-        end;
-      TabMenuAction(0);
-      var PinnedByMenu := FirstTab.Pinned;
-      TabMenuAction(4);
-      var RightClosed := (TabMenuProbe.PageCount = 1) and (TabMenuProbe.ActivePage = FirstTab);
-      TabMenuProbe.AddTab('New second');
-      TabMenuAction(3);
-      var OthersClosed := TabMenuProbe.PageCount = 1;
-      TabMenuProbe.AddTab('New third');
-      TabMenuAction(6);
-      var AllUnpinnedClosed := TabMenuProbe.PageCount = 1;
-      TabMenuAction(0);
-      TabMenuAction(2);
-      Check('tab menu actions', PinnedByMenu and RightClosed and OthersClosed and AllUnpinnedClosed and
-        (TabMenuProbe.PageCount = 0),
-        Format('pin=%s right=%s others=%s all=%s count=%d', [BoolToStr(PinnedByMenu, True),
-          BoolToStr(RightClosed, True), BoolToStr(OthersClosed, True), BoolToStr(AllUnpinnedClosed, True),
-          TabMenuProbe.PageCount]));
-    finally
-      TabMenuProbe.Free;
-    end;
+    TestCompactDock(OutputPanel);
+    TestTabMenu;
     { the menu and the tool bar, in English now; the language menu turns it back }
     Check('menu', (Shell.Menu.Items.Count = 11) and (Shell.Menu.Items[0].Caption = '&File') and
       (Shell.Menu.Items[10].Caption = '&Help') and (FindCommand('file.save').Shortcut = 'Ctrl+S'),
@@ -6925,78 +8060,8 @@ begin
     var Design := MainFormDesign;
     { the picture of the design (out: design.bmp) }
     Shell.SaveScreenshot(ExtractFilePath(ExpandFileName(ParamStr(1))) + 'design.bmp');
-    { View > Desktops: a saved one is listed (in the menu too) and deleted }
-    var DeskName := 'selftest-' + IntToStr(GetTickCount64);
-    ForceDirectories(Shell.Desktops.DesktopFolder);
-    TFile.WriteAllText(Shell.Desktops.DesktopFolder + DeskName + '.json', Shell.Desktops.DesktopText, TEncoding.UTF8);
-    Shell.BuildMenu;
-    var DeskListed := IsListed(DeskName, Shell.Desktops.SavedDesktops) and not IsListed('Last', Shell.Desktops.SavedDesktops);
-    var DeskInMenu := False;
-    for var MenuIndex := 0 to Shell.Menu.Items.Count - 1 do
-      for var ItemIndex := 0 to Shell.Menu.Items[MenuIndex].Items.Count - 1 do
-        if PlainCaption(Shell.Menu.Items[MenuIndex].Items[ItemIndex].Caption) = PlainCaption(SRes(@SCmdViewDesktops)) then
-          for var SubIndex := 0 to Shell.Menu.Items[MenuIndex].Items[ItemIndex].Items.Count - 1 do
-            if Shell.Menu.Items[MenuIndex].Items[ItemIndex].Items[SubIndex].Caption = DeskName then
-              DeskInMenu := True;
-    { a debug session in the debug desktop and back (Delphi's); <None>: the layout stays }
-    var KeptDebugDesktop := Shell.Options.DebugDesktop;
-    var LayoutBefore := Shell.Desktops.DesktopText;
-    Shell.Options.DebugDesktop := DeskName;
-    Shell.Debugging.EnterDebugDesktop;
-    var DebugEntered := Shell.Debugging.DesktopBeforeDebug = LayoutBefore;
-    Shell.Debugging.LeaveDebugDesktop;
-    var DebugLeft := (Shell.Debugging.DesktopBeforeDebug = '') and (Shell.Desktops.DesktopText = LayoutBefore);
-    Shell.Options.DebugDesktop := '';
-    Shell.Debugging.EnterDebugDesktop;
-    var NoneStays := Shell.Debugging.DesktopBeforeDebug = '';
-    Shell.Options.DebugDesktop := KeptDebugDesktop;
-    Check('desktops: a debug session in the debug desktop', DebugEntered and DebugLeft and NoneStays,
-      BoolToStr(DebugEntered, True) + ' ' + BoolToStr(DebugLeft, True) + ' ' + BoolToStr(NoneStays, True));
-    { the title bar: the program's icon before the caption, a click there the window's menu (Windows' own) }
-    Shell.TitleBar.Repaint;
-    Pump;
-    var TitleIcon := Shell.TitleBar.IconRect;
-    Check('title bar: the program''s icon', (TitleIcon.Right > TitleIcon.Left) and
-      (Shell.TitleBar.HitTest((TitleIcon.Left + TitleIcon.Right) / 2, (TitleIcon.Top + TitleIcon.Bottom) / 2) = HTSYSMENU),
-      Format('%g,%g %g,%g', [TitleIcon.Left, TitleIcon.Top, TitleIcon.Right, TitleIcon.Bottom]));
-    { search boxes: the magnifier, the text after it; the inspector's object list inset from the panel's edges }
-    Check('search boxes: the search icon', Shell.PaletteFilter.SearchIcon and Shell.FileFilter.SearchIcon and
-      (Shell.PaletteFilter.ContentRect.Left > Shell.PaletteFilter.SearchIconRect.Right) and
-      (Shell.Instances.Left > 0) and (Shell.Instances.Left + Shell.Instances.Width < Shell.InspectorHost.ClientWidth),
-      Format('text at %d, icon to %d; list %d..%d of %d', [Shell.PaletteFilter.ContentRect.Left, Shell.PaletteFilter.SearchIconRect.Right,
-      Shell.Instances.Left, Shell.Instances.Left + Shell.Instances.Width, Shell.InspectorHost.ClientWidth]));
-    { the title bar's desktop box: the desktop loaded, the default layout once it is deleted }
-    Shell.Desktops.LoadDesktop(DeskName);
-    var DeskTitled := Shell.TitleDesktop.Caption = DeskName;
-    Shell.Desktops.DeleteDesktop(DeskName);
-    Check('desktops: the title bar''s box', DeskTitled and (Shell.TitleDesktop.Caption = PlainCaption(SRes(@SCmdViewDesktopsDefault))) and
-      (Shell.TitleDesktop.Top = 0) and (Shell.TitleDesktop.Height = Shell.TitleBar.Height) and (Shell.TitleDesktop.Hint = ''),
-      Shell.TitleDesktop.Caption + ' ' + FloatToStr(Shell.TitleDesktop.Height) + '/' + FloatToStr(Shell.TitleBar.Height));
-    Shell.BuildMenu;
-    Check('desktops: listed and deleted', DeskListed and DeskInMenu and not IsListed(DeskName, Shell.Desktops.SavedDesktops) and
-      not FileExists(Shell.Desktops.DesktopFolder + DeskName + '.json'), BoolToStr(DeskListed, True) + ' ' + BoolToStr(DeskInMenu, True));
-    { View > Toolbars > Show Captions: the buttons' titles beside their icons, and off again }
-    var CaptionsBefore := Shell.Options.ToolCaptions;
-    if CaptionsBefore then
-      ExecuteCommand('view.toolbars.captions');
-    ExecuteCommand('view.toolbars.captions');
-    var CaptionShown := '';
-    for var Index := 0 to Shell.Tools.Items.Count - 1 do
-      if (CaptionShown = '') and (Shell.Tools.Items[Index].DisplayStyle = dsIconAndText) then
-        CaptionShown := Shell.Tools.Items[Index].Caption;
-    ExecuteCommand('view.toolbars.captions');
-    var CaptionsOff := True;
-    for var Index := 0 to Shell.Tools.Items.Count - 1 do
-      if Shell.Tools.Items[Index].DisplayStyle = dsIconAndText then
-        CaptionsOff := False;
-    if CaptionsBefore then
-      ExecuteCommand('view.toolbars.captions');
-    Check('toolbars: show captions', (CaptionShown <> '') and (Pos('(', CaptionShown) = 0) and CaptionsOff, CaptionShown);
-    { the main window's place: read, then put back the same way }
-    var PlaceBefore := Shell.WindowPlaceText;
-    Shell.RestoreWindowPlace(PlaceBefore);
-    Check('window place kept', (PlaceBefore <> '') and (Shell.WindowPlaceText = PlaceBefore) and
-      (TIdeOptions.FromJson('{"windowPlace":"1,2,3,4,0"}').WindowPlace = '1,2,3,4,0'), PlaceBefore + ' / ' + Shell.WindowPlaceText);
+    TestDesktops;
+    TestToolBarCaptions;
     { several carets: the word at the caret, its next place, all of them; typing replaces each; carets above and below }
     { (the tab in front comes back after it: the designer's checks below want theirs) }
     var PageBeforeCarets := Shell.Tabs.ActivePage;
@@ -7035,42 +8100,7 @@ begin
     if Assigned(PageBeforeCarets) then
       Shell.Tabs.ActivePage := PageBeforeCarets;
     Pump;
-    { the dock's options: the bottom group full width (under the side groups), the bottom tabs at the bottom; back again }
-    var EditorWidth := Shell.BottomDock.Width;
-    Shell.Options.BottomFullWidth := True;
-    Shell.Options.BottomTabs := 'bottom';
-    Shell.Settings.ApplyDockOptions;
-    Pump;
-    var FullWidthNow := (Shell.BottomDock.Parent = Shell) and (Shell.BottomDock.Width > EditorWidth) and
-      (Shell.LeftDock.BoundsRect.Bottom <= Shell.BottomDock.Top + 1);
-    var TabsBottom := Shell.BottomDock.Docking.TabPosition = tpBottom;
-    var FullWidthInfo := Format('parent %s bounds %d,%d,%d,%d left %d,%d', [BoolToStr(Shell.BottomDock.Parent = Shell, True),
-      Shell.BottomDock.Left, Shell.BottomDock.Top, Shell.BottomDock.Width, Shell.BottomDock.Height, Shell.LeftDock.Top,
-      Shell.LeftDock.Height]);
-    Shell.SaveScreenshot(ExtractFilePath(ExpandFileName(ParamStr(1))) + 'fullwidth.bmp');
-    Shell.Options.BottomFullWidth := False;
-    Shell.Options.BottomTabs := '';
-    Shell.Settings.ApplyDockOptions;
-    Pump;
-    Check('dock: full width and tab side', FullWidthNow and TabsBottom and (Shell.BottomDock.Parent = Shell.EditorArea) and
-      (Shell.BottomDock.Width = EditorWidth) and (Shell.BottomDock.Docking.TabPosition = tpTop) and
-      (Shell.EditorBar.Top < Shell.BottomDock.Top), Format('%s %s %d %d', [BoolToStr(FullWidthNow, True),
-      BoolToStr(TabsBottom, True), EditorWidth, Shell.BottomDock.Width]) + ' ' + FullWidthInfo + Format(' after: in area %s tabs %d bar %d dock %d', [BoolToStr(Shell.BottomDock.Parent = Shell.EditorArea, True), Ord(Shell.BottomDock.Docking.TabPosition), Shell.EditorBar.Top, Shell.BottomDock.Top]));
-    { the focused panel's caption in the accent colour: the file tree focused, then the error list }
-    Shell.ShowDockPanel('files');
-    Pump;
-    Shell.FileTree.SetFocus;
-    Shell.HighlightFocusedPanel;
-    var FilesPanel := Shell.FileTree.Parent;
-    while Assigned(FilesPanel) and not (FilesPanel is TDockPanel) do
-      FilesPanel := FilesPanel.Parent;
-    var FilesActive := Assigned(FilesPanel) and TDockPanel(FilesPanel).ActiveCaption;
-    var OthersPlain := True;
-    for var Host in [Shell.LeftDock, Shell.RightDock, Shell.BottomDock] do
-      for var Index := 0 to Host.Docking.PanelCount - 1 do
-        if (Host.Docking.Panels[Index] <> FilesPanel) and Host.Docking.Panels[Index].ActiveCaption then
-          OthersPlain := False;
-    Check('active panel caption', FilesActive and OthersPlain, BoolToStr(Assigned(FilesPanel), True));
+    TestDockOptions;
     { Tools > Options > Theme > the IDE's font: the panels take it, its picture (out: uifont.bmp), then the default again }
     var FontBefore := Shell.FileTree.Font.Name;
     { the designed form's own controls keep theirs }
@@ -7300,18 +8330,7 @@ begin
     Shell.FollowCaretInStructure;
     var InArea := if Assigned(Shell.Structure.SelectedNode) then Shell.Structure.SelectedNode.Text else '';
     Check('structure follows the caret', (InDraw = 'Draw') and (InArea = 'Area'), InDraw + ' / ' + InArea);
-    { tool bars: the debug bar hidden - its buttons gone - and shown again }
-    var ButtonsBefore := Shell.Tools.Items.Count;
-    ExecuteCommand('view.toolbars.debug');
-    var ButtonsHidden := Shell.Tools.Items.Count;
-    ExecuteCommand('view.toolbars.debug');
-    { the desktop bar (its three: default, debug, save desktop, and its separator) the same }
-    ExecuteCommand('view.toolbars.desktop');
-    var DesktopHidden := Shell.Tools.Items.Count;
-    ExecuteCommand('view.toolbars.desktop');
-    Check('tool bars', (ButtonsHidden < ButtonsBefore) and (DesktopHidden = ButtonsBefore - 4) and
-      (Shell.Tools.Items.Count = ButtonsBefore) and (Shell.Options.HiddenTools = ''),
-      Format('%d -> %d / %d -> %d', [ButtonsBefore, ButtonsHidden, DesktopHidden, Shell.Tools.Items.Count]));
+    TestToolBars;
     { the palette has the non-visual ones too: TTimer on the System page }
     Check('palette: non-visual components', Pos('TTimer', string.Join(',', Shell.Palette.VisibleNames)) > 0,
       string.Join(',', Shell.Palette.VisibleNames));
@@ -7779,74 +8798,7 @@ begin
       not EnvProxy.Applies('git.corp.example') and not EnvProxy.Applies('corp.example') and
       not EnvProxy.Applies('build01') and not EnvProxy.Applies('localhost') and not EnvProxy.Applies('[::1]'),
       EnvProxy.Host + ':' + IntToStr(EnvProxy.Port) + ' ' + EnvProxy.User + ' ' + EnvProxy.Bypass);
-    { the project desktop keeps the views' layout (Delphi 7's): a closed view comes back closed with it }
-    Shell.RightDock.Docking.SetCollapsed('project', True);
-    var ProjectDesk := Shell.Desktops.DesktopJson;
-    Shell.Desktops.ApplyDesktop(Shell.Desktops.DefaultDesktop);
-    var ProjectDeskOpen := not Shell.RightDock.Docking.IsCollapsed('project');
-    Shell.Desktops.ApplyDesktopJson(ProjectDesk);
-    var ProjectDeskClosed := Shell.RightDock.Docking.IsCollapsed('project');
-    Shell.Desktops.ApplyDesktop(Shell.Desktops.DefaultDesktop);
-    Check('desktops: the project desktop keeps the layout', ProjectDesk.Contains('"layout"') and ProjectDeskOpen and ProjectDeskClosed and
-      not Shell.RightDock.Docking.IsCollapsed('project'), Format('%s %s', [BoolToStr(ProjectDeskOpen, True), BoolToStr(ProjectDeskClosed, True)]));
-    { Design before Code (the option): the tabs in that order, the one shown still the code's }
-    Shell.Options.DesignTabFirst := True;
-    Shell.ArrangeViewTabs;
-    var DesignFirstText := Shell.ViewTabs.Items[0].Caption;
-    var DesignFirstShown := Shell.ViewTabs.TabIndex;
-    Shell.Options.DesignTabFirst := False;
-    Shell.ArrangeViewTabs;
-    Check('view: the design tab first', (DesignFirstText = SRes(@SViewDesign)) and (DesignFirstShown = 1) and
-      (Shell.ViewTabs.Items[0].Caption = SRes(@SViewCode)) and (Shell.ViewTabs.TabIndex = 0), Format('%s %d', [DesignFirstText, DesignFirstShown]));
-    { the inspector layout (View > Desktops): the palette beside the inspector, the right side hidden; Default Layout
-      puts Delphi's back }
-    ExecuteCommand('view.desktops.inspector');
-    var InspectorPalette := Assigned(Shell.LeftDock.Docking.FindPanel('palette')) and
-      Assigned(Shell.LeftDock.Docking.Layout.FindLeafOf('palette')) and
-      (Shell.LeftDock.Docking.Layout.FindLeafOf('palette') = Shell.LeftDock.Docking.Layout.FindLeafOf('inspector'));
-    var InspectorHidden := Shell.RightDock.Docking.IsHidden('project');
-    ExecuteCommand('view.desktops.default');
-    Check('desktops: the inspector layout', InspectorPalette and InspectorHidden and
-      Assigned(Shell.RightDock.Docking.FindPanel('palette')) and not Shell.RightDock.Docking.IsHidden('project'),
-      Format('%s %s palette right %s project hidden %s', [BoolToStr(InspectorPalette, True), BoolToStr(InspectorHidden, True),
-      BoolToStr(Assigned(Shell.RightDock.Docking.FindPanel('palette')), True),
-      BoolToStr(Shell.RightDock.Docking.IsHidden('project'), True)]));
-    { auto-hide: two tab groups hidden to one edge - each group's tabs together, a gap between the groups (a host of
-      its own, the IDE's layout untouched) }
-    var StripHost := TDockHost.Create(nil);
-    try
-      StripHost.Parent := Shell;
-      StripHost.Visible := False;
-      StripHost.SetBounds(0, 0, 400, 600);
-      for var StripId in ['a1', 'a2', 'b1', 'b2'] do
-      begin
-        var StripPanel := TDockPanel.Create(StripHost);
-        StripPanel.PanelId := StripId;
-        StripPanel.Title := 'Panel ' + StripId;
-        StripHost.Docking.RegisterPanel(StripPanel);
-      end;
-      StripHost.Docking.AddFirstPanel('a1');
-      StripHost.Docking.DockPanel('a1', daCenter, 'a2');
-      StripHost.Docking.DockPanel('a1', daBottom, 'b1');
-      StripHost.Docking.DockPanel('b1', daCenter, 'b2');
-      for var StripId in ['a1', 'b1', 'a2', 'b2'] do
-        StripHost.Docking.AutoHideTo(StripId, daLeft);
-      var Strip := StripHost.Docking.StripForTest(daLeft);
-      var StripOrder := '';
-      var StripGaps: TArray<Integer> := nil;
-      for var Index := 0 to Strip.TabCount - 1 do
-      begin
-        StripOrder := StripOrder + Strip.TabPanelId(Index) + ' ';
-        if Index > 0 then
-          StripGaps := StripGaps + [Strip.TabBounds(Index).Top - Strip.TabBounds(Index - 1).Bottom];
-      end;
-      var StripGrouped := (Strip.TabCount = 4) and (Length(StripGaps) = 3) and
-        (Copy(StripOrder, 1, 1) = Copy(Strip.TabPanelId(1), 1, 1)) and (Copy(Strip.TabPanelId(2), 1, 1) = Copy(Strip.TabPanelId(3), 1, 1));
-      Check('auto-hide: groups apart on the strip', StripGrouped and (StripGaps[0] = 0) and (StripGaps[1] > 0) and (StripGaps[2] = 0),
-        StripOrder + Format('%d', [Length(StripGaps)]) + if Length(StripGaps) = 3 then Format(' %d %d %d', [StripGaps[0], StripGaps[1], StripGaps[2]]) else '');
-    finally
-      StripHost.Free;
-    end;
+    TestLayouts;
     { the class explorer: Shapes' TShape with its method }
     ExecuteCommand('view.classExplorer');
     var ExplorerText := '';
@@ -7873,75 +8825,8 @@ begin
       ToDoEditor.Text := ToDoBefore;
     end;
     Check('to-do list', ToDoFound, IntToStr(Shell.ToDoList.Items.Count));
-    { desktops: a closed panel comes back with the layout saved before }
-    var DesktopBefore := Shell.Desktops.DesktopText;
-    Shell.RightDock.Docking.SetCollapsed('project', True);
-    var Closed := Shell.RightDock.Docking.IsCollapsed('project');
-    Shell.Desktops.ApplyDesktop(DesktopBefore);
-    Check('desktops', (DesktopBefore <> '') and Closed and not Shell.RightDock.Docking.IsCollapsed('project'), Copy(DesktopBefore, 1, 120));
-    { git: the test project made a repository - its files new, then committed (a local identity, nothing of the user's) }
-    var GitOutput: string;
-    RunToEnd('git', ['-C', Project, 'init', '-q'], GitOutput);
-    RunToEnd('git', ['-C', Project, 'config', 'user.name', 'lumi'], GitOutput);
-    RunToEnd('git', ['-C', Project, 'config', 'user.email', 'lumi@localhost'], GitOutput);
-    Shell.Git.GitRefresh;
-    var NewFiles := Length(Shell.Git.GitPaths);
-    var Committed := Shell.Git.GitCommit('first');
-    Check('git: status and commit', (NewFiles > 0) and Committed and (Length(Shell.Git.GitPaths) = 0) and (Shell.Git.GitBranch <> ''),
-      Format('new %d, committed %s, left %d, branch "%s"', [NewFiles, BoolToStr(Committed, True), Length(Shell.Git.GitPaths), Shell.Git.GitBranch]) + ' ' + Copy(Shell.Git.GitError, 1, 300));
-    { a line added after the commit and saved: only it is marked in the margin }
-    var MarginEditor := Shell.EditorForFile(MainFile);
-    var MarkedRight := False;
-    var MarginMarks := '';
-    if Assigned(MarginEditor) then
-    begin
-      MarginEditor.Lines.Add('// changed');
-      MarginEditor.SaveToFile(MainFile);
-      Shell.Git.GitRefresh;
-      var Last := MarginEditor.Lines.Count - 1;
-      MarkedRight := (MarginEditor.Lines.LineState[Last] = lsModified) and (MarginEditor.Lines.LineState[0] = lsNone);
-      { the changed line on the scroll bar too }
-      var OverviewHasIt := False;
-      for var Mark in MarginEditor.OverviewMarks do
-      begin
-        { at the first line of the changed run that ends with it }
-        var RunStart := Last;
-        while (RunStart > 0) and (MarginEditor.Lines.LineState[RunStart - 1] <> lsNone) do
-          Dec(RunStart);
-        OverviewHasIt := OverviewHasIt or (Mark.Line = RunStart);
-        MarginMarks := MarginMarks + IntToStr(Mark.Line) + ' ';
-      end;
-      MarginMarks := MarginMarks + '/ last ' + IntToStr(Last);
-      MarkedRight := MarkedRight and OverviewHasIt;
-      MarginEditor.Lines.Delete(Last);
-      MarginEditor.SaveToFile(MainFile);
-      Shell.Git.GitRefresh;
-    end;
-    Check('git: changed lines in the margin', MarkedRight, 'editor ' + BoolToStr(Assigned(MarginEditor), True) + ' ' + MarginMarks);
-    { blame: the first line of the committed unit has the test's commit }
-    var Blamed := Shell.Git.GitBlameLine(MainFile, 1);
-    Check('git: blame a line', Blamed.Contains('lumi') and Blamed.EndsWith('first'), Blamed);
-    { history: the commit, of the repository and of the main file; its changes in a diff tab }
-    Shell.Git.RefreshGitHistory;
-    var AllHistory := Shell.Git.GitHistoryList.Items.Count;
-    var FirstRow := if AllHistory > 0 then Shell.Git.GitHistoryList.Items[0].Caption else '';
-    Shell.Git.RefreshGitHistory(MainFile);
-    var FileHistory := Shell.Git.GitHistoryList.Items.Count;
-    Shell.Git.GitShowCommit(0);
-    var CommitTab := Assigned(Shell.Tabs.ActivePage) and Shell.Tabs.ActivePage.Hint.EndsWith('.diff');
-    if CommitTab then
-      Shell.CloseActive;
-    Check('git: history', (AllHistory = 1) and (FileHistory = 1) and FirstRow.EndsWith('first') and FirstRow.Contains('lumi') and CommitTab,
-      Format('%d %d %s', [AllHistory, FileHistory, FirstRow]));
-    { branches: a new one made and switched to, then back }
-    var BranchBefore := Trim(Shell.Git.GitBranch.Split([' ', '['])[0]);
-    var MadeBranch := Shell.Git.GitSwitch('menu-test', True);
-    var OnNew := Shell.Git.GitBranch.StartsWith('menu-test');
-    var Listed := string.Join(',', Shell.Git.GitBranches);
-    var SwitchedBack := Shell.Git.GitSwitch(BranchBefore);
-    Check('git: branches', MadeBranch and OnNew and Listed.Contains('menu-test') and SwitchedBack and
-      Shell.Git.GitBranch.StartsWith(BranchBefore), Format('%s -> %s (%s) %s', [BranchBefore, Shell.Git.GitBranch, Listed,
-      Shell.Git.GitError]));
+    TestClosedPanel;
+    TestGit;
     TestDebugSession;
     { run without debugging: the program runs and its exit code comes back }
     ExecuteCommand('run.withoutDebugging');
@@ -8030,48 +8915,7 @@ begin
       not PageBack.ShowBuildProgress and (PageBack.CompletionDelay = 750) and not PageBack.AutoParameterHints and
       (PageBack.EnvironmentOverrides = 'A=1' + #10 + 'B=2'), Format('during %s, after "%s"', [DuringRun, AfterRun]));
     TestProjectDetails;
-    { visual form inheritance: an event whose handler is the ancestor form's, double clicked - the form's own handler
-      of that name, beginning with inherited; }
-    var VfiFolder := TPath.Combine(ExtractFilePath(MainFile), 'vfi-check');
-    ForceDirectories(VfiFolder);
-    var VfiStage := 'files';
-    try
-      TFile.WriteAllText(TPath.Combine(VfiFolder, 'VfiBase.form'), 'format 1' + #10#10 + 'form VfiBase: TVfiBaseForm {' + #10 +
-        '  OkButton: TButton {' + #10 + '    Bounds = (16, 16, 96, 32)' + #10 + '    OnClick = OkButtonClick' + #10 + '  }' + #10 +
-        '}' + #10, TEncoding.UTF8);
-      TFile.WriteAllText(TPath.Combine(VfiFolder, 'VfiChild.form'), 'format 1' + #10#10 +
-        'form VfiChild: TVfiChildForm extends TVfiBaseForm {' + #10 + '}' + #10, TEncoding.UTF8);
-      TFile.WriteAllText(TPath.Combine(VfiFolder, 'VfiChild.pas'), 'unit VfiChild;' + #10#10 + 'interface' + #10#10 +
-        'uses' + #10 + '  VfiBase;' + #10#10 + 'type' + #10 + '  TVfiChildForm = class(TVfiBaseForm)' + #10 + '  private' + #10 +
-        '  public' + #10 + '  end;' + #10#10 + 'implementation' + #10#10 + 'end.' + #10, TEncoding.UTF8);
-      VfiStage := 'open';
-      Shell.OpenFile(TPath.Combine(VfiFolder, 'VfiChild.form'));
-      Pump;
-      var VfiDesign: TDesign := nil;
-      for var Open in Shell.FormDesigner.Designs do
-        if SameText(ExtractFileName(Open.FileName), 'VfiChild.form') then
-          VfiDesign := Open;
-      var VfiButton := if Assigned(VfiDesign) then VfiDesign.Designed.Root.FindComponent('OkButton') else nil;
-      VfiStage := 'handler';
-      if Assigned(VfiButton) then
-        Shell.CreateEventHandler(VfiDesign, VfiButton, 'OnClick');
-      var VfiUnit := Shell.UnitText(TPath.Combine(VfiFolder, 'VfiChild.pas')).Replace(#13, '');
-      var VfiSaved := if Assigned(VfiDesign) then VfiDesign.Designer.Save else '';
-      Check('visual form inheritance: the ancestor''s handler', Assigned(VfiButton) and
-        VfiUnit.Contains('procedure TVfiChildForm.OkButtonClick(Sender: TObject);' + #10 + 'begin' + #10 + '  inherited;' + #10 +
-        '  ' + #10 + 'end;') and not VfiSaved.Contains('OnClick'), VfiUnit.Replace(#10, ' / '));
-      VfiStage := 'close';
-      { the unit's tab (the design on it) and any other of the folder's }
-      for var Index := Shell.Tabs.PageCount - 1 downto 0 do
-        if (Index < Shell.Tabs.PageCount) and Shell.Tabs.Pages[Index].Hint.Contains('vfi-check') then
-        begin
-          Shell.Tabs.ActivePage := Shell.Tabs.Pages[Index];
-          Shell.CloseActive;
-        end;
-    except
-      on E: Exception do
-        Check('visual form inheritance: the ancestor''s handler', False, VfiStage + ': ' + E.ClassName + ': ' + E.Message);
-    end;
+    TestFormInheritance;
     { Heap Snapshots: two snapshots' lines compared (a class grown, one new, one gone), saved and opened again; a
       snapshot asked of no program says so }
     var Heap := Shell.HeapSnapshots;
@@ -8201,422 +9045,8 @@ begin
       TokenSeen := TokenSeen + SpellWord.Text + ',';
     Check('spelling skips tokens', TokenSeen = 'Cancle,run,please,', TokenSeen);
     TestNewProjects;
-    { File > New > Data Module: a TDataModule unit and its form file, in the designer - a timer goes on it, a
-      button does not; the project still checks (the data module's file against its class) }
-    ExecuteCommand('file.new.dataModule');
-    var ModuleDesign := Shell.FormDesigner.ActiveDesign;
-    var ModuleUnitText := if FileExists(ExtractFilePath(MainFile) + 'Unit3.pas') then
-      TFile.ReadAllText(ExtractFilePath(MainFile) + 'Unit3.pas', TEncoding.UTF8) else '';
-    var ModuleComponents := -1;
-    var ModuleIsData := Assigned(ModuleDesign) and ModuleDesign.IsDataModule and
-      (ModuleDesign.Designed.FormClassName = 'TDataModule1');
-    var ModuleTimer := False;
-    if Assigned(ModuleDesign) then
-    begin
-      var ComponentsBefore := ModuleDesign.Surface.ComponentCount;
-      Shell.Palette.SetFavorite(Vcl.Buttons.TButton, True);
-      var ModulePaletteNames := string.Join(',', Shell.Palette.VisibleNames);
-      Shell.Palette.Filter := 'Button';
-      var ModuleFilter := string.Join(',', Shell.Palette.VisibleNames);
-      Shell.Palette.Filter := '';
-      Shell.Palette.SetFavorite(Vcl.Buttons.TButton, False);
-      Check('palette shows nonvisual components only in data modules', Shell.Palette.Enabled and
-        Shell.PaletteFilter.Enabled and Shell.Palette.NonVisualOnly and ModulePaletteNames.Contains('TTimer') and
-        ModulePaletteNames.Contains('TQuery') and not ModulePaletteNames.Contains('TButton') and (ModuleFilter = ''),
-        ModulePaletteNames);
-      Shell.FormDesigner.PalettePlace(nil, Vcl.Buttons.TButton);
-      var AfterButton := ModuleDesign.Surface.ComponentCount;
-      Shell.FormDesigner.PalettePlace(nil, Vcl.Timers.TTimer);
-      ModuleTimer := ModuleDesign.Surface.ComponentCount = AfterButton + 1;
-      ModuleComponents := AfterButton - ComponentsBefore;
-      { the find bar: typed text selects by name or Description, Enter the next, Esc clears; designer.find the same }
-      var QueryName := ExecuteCommand('designer.add', '{"class":"TQuery","x":40,"y":40}').Trim(['"']);
-      var TableName := ExecuteCommand('designer.add', '{"class":"TTable","x":120,"y":40}').Trim(['"']);
-      ExecuteCommand('designer.setProperty', '{"component":"' + QueryName + '","property":"Description","value":"월별 매출 집계"}');
-      ExecuteCommand('designer.setProperty', '{"component":"' + TableName + '","property":"Description","value":"고객 원장"}');
-      var SelectedName := function: string
-        begin
-          var Chosen := ModuleDesign.Designer.Selected;
-          Result := if Chosen is TComponentTile then TComponentTile(Chosen).Component.Name else '';
-        end;
-      Pump;
-      ModuleDesign.FindEdit.SetFocus;
-      TypeKeys('원장');
-      Pump;
-      var ByText := SelectedName();
-      var ByTextStatus := ModuleDesign.FindStatus.Caption;
-      { the match is emphasized, the others faint; cleared, all plain again }
-      var TableTile := ModuleDesign.Designer.TileOf(ModuleDesign.Surface.FindComponent(TableName));
-      var QueryTile := ModuleDesign.Designer.TileOf(ModuleDesign.Surface.FindComponent(QueryName));
-      var Marked := TableTile.Matched and not TableTile.Dimmed and QueryTile.Dimmed and not QueryTile.Matched;
-      Shell.SaveScreenshot(ExtractFilePath(ExpandFileName(ParamStr(1))) + 'module-marked.bmp');
-      SendMessage(Shell.Handle, WM_KEYDOWN, VK_ESCAPE, 1);
-      var FindCleared := (ModuleDesign.FindEdit.Text = '') and (ModuleDesign.FindStatus.Caption = '') and Marked and
-        not TableTile.Dimmed and not QueryTile.Dimmed and not TableTile.Matched;
-      TypeKeys('1');
-      Pump;
-      var First := SelectedName();
-      var FirstStatus := ModuleDesign.FindStatus.Caption;
-      SendMessage(Shell.Handle, WM_KEYDOWN, VK_RETURN, 1);
-      Pump;
-      var Second := SelectedName();
-      var SecondStatus := ModuleDesign.FindStatus.Caption;
-      Shell.SaveScreenshot(ExtractFilePath(ExpandFileName(ParamStr(1))) + 'module-find.bmp');
-      var Answered := ExecuteCommand('designer.find', '{"text":"매출"}');
-      Check('data module find', (ByText = TableName) and (ByTextStatus = '1 / 1') and FindCleared and (FirstStatus = '1 / 3') and
-        (SecondStatus = '2 / 3') and (First <> '') and (Second <> '') and (First <> Second) and
-        Answered.Contains('"name":"' + QueryName + '"') and not Answered.Contains(TableName),
-        Format('%s %s, cleared %s, %s %s -> %s %s, %s', [ByText, ByTextStatus, BoolToStr(FindCleared, True), First, FirstStatus,
-        Second, SecondStatus, Answered]));
-      var Step := 'start';
-      var BaseName := '';
-      try
-      { a query's data previewed at design time: an empty file is an empty SQLite database; only reading SQL }
-      TFile.WriteAllText(TPath.Combine(Project, 'preview.db'), '');
-      Step := 'add';
-      BaseName := ExecuteCommand('designer.add', '{"class":"TDatabase","x":200,"y":40}').Trim(['"']);
-      var SetQuery := function(const AProperty, AValue: string): string
-        begin
-          Result := ExecuteCommand('designer.setProperty', '{"component":"' + QueryName + '","property":"' + AProperty +
-            '","value":"' + AValue + '"}');
-        end;
-      var Previewed := function(const AArgs: string): string
-        begin
-          try
-            Result := ExecuteCommand('designer.previewData', '{"component":"' + QueryName + '"' + AArgs + '}');
-          except
-            on Failure: Exception do
-              Result := 'error: ' + Failure.Message;
-          end;
-        end;
-      SetQuery('Database', BaseName);
-      SetQuery('SQL', 'with recursive n(x) as (select 1 union all select x + 1 from n where x < :upto) ' +
-        'select x, ''row'' || x as label from n;');
-      Step := 'preview';
-      var NoName := Previewed('');
-      ExecuteCommand('designer.setProperty', '{"component":"' + BaseName + '","property":"DatabaseName","value":"preview.db"}');
-      var Rows := Previewed(',"params":"upto=120","rows":3').Replace(' ', '').Replace(#13, '').Replace(#10, '');
-      var AllRows := Previewed(',"params":"upto=2"').Replace(' ', '').Replace(#13, '').Replace(#10, '');
-      { the dialog, from the editor's verb: shown, then closed }
-      Step := 'dialog';
-      ModuleDesign.Designer.SelectComponent(ModuleDesign.Surface.FindComponent(QueryName));
-      var Verbs := Shell.FormDesigner.DesignVerbs(ModuleDesign);
-      var Closer := autofree TDialogCloser.Create(nil);
-      Closer.Title := '데이터 미리보기 - ' + QueryName;
-      Closer.Picture := ExtractFilePath(ExpandFileName(ParamStr(1))) + 'preview.bmp';
-      var CloseTimer := autofree Vcl.Timers.TTimer.Create(nil);
-      CloseTimer.Interval := 100;
-      CloseTimer.OnTimer := Closer.Tick;
-      var PreviewEditor := GetComponentEditor(ModuleDesign.Surface.FindComponent(QueryName), ModuleDesign.Designer);
-      try
-        { the preview is the verb before the data set's two (the screen wizard, the field list) }
-        PreviewEditor.ExecuteVerb(PreviewEditor.GetVerbCount - 3);
-      finally
-        PreviewEditor.Free;
-      end;
-      Step := 'refused';
-      var DialogCaption := Closer.Caption;
-      var Refused := '';
-      for var Statement in ['delete from n', 'select 1; drop table n', 'with d as (delete from n returning 1) select * from d',
-        'pragma user_version = 7', 'select * into copy from n'] do
-      begin
-        SetQuery('SQL', Statement);
-        var Answer := Previewed('');
-        if not Answer.StartsWith('error: ') then
-          Refused := Refused + ' ran: ' + Statement;
-      end;
-      SetQuery('SQL', 'select ''delete; drop'' as text -- update');
-      var Quoted := Previewed('');
-      Check('query data preview', (Length(Verbs) = 5) and NoName.StartsWith('error: ') and Rows.Contains('"columns":["x","label"]') and
-        Rows.Contains('["1","row1"],["2","row2"],["3","row3"]') and not Rows.Contains('row4') and Rows.Contains('"more":true') and
-        AllRows.Contains('"more":false') and DialogCaption.Contains(QueryName) and (Refused = '') and
-        Quoted.Contains('delete; drop') and (Length(TFile.ReadAllBytes(TPath.Combine(Project, 'preview.db'))) = 0) and
-        not FileExists(TPath.Combine(Project, 'preview.db-wal')),
-        Format('verbs %d, no name %s, %s / %s, dialog %s,%s quoted %s', [Length(Verbs), NoName, Rows, AllRows, DialogCaption,
-        Refused, Quoted]));
-      Step := 'SQL editor';
-      var Editors := 0;
-      var Highlighted := 0;
-      var UnderlineTabs := False;
-      var Refreshed := False;
-      var ResultsOnRun := False;
-      var SqlResized := False;
-      var SqlCloser := autofree TDialogCloser.Create(nil);
-      SqlCloser.Title := 'SQL 편집 - ' + QueryName;
-      SqlCloser.Picture := ExtractFilePath(ExpandFileName(ParamStr(1))) + 'query-sql.bmp';
-      SqlCloser.Inspect := procedure(AForm: Vcl.Base.Forms.TForm)
-        begin
-          var SelectEditor: TSQLEditor := nil;
-          var ResultsGrid: Vcl.Grid.TGrid := nil;
-          var Splitter: Vcl.Splitter.TSplitter := nil;
-          var SqlPages: TPageControl := nil;
-          var RunTool: TToolItem := nil;
-          for var Index := 0 to AForm.ComponentCount - 1 do
-          begin
-            var Component := AForm.Components[Index];
-            if Component is TSQLEditor then
-            begin
-              Inc(Editors);
-              var SqlEditor := TSQLEditor(Component);
-              if SelectEditor = nil then
-                SelectEditor := SqlEditor;
-              if SqlEditor.Highlighter.Loaded and (SqlEditor.Dialect = sdSQLite) and SqlEditor.CompletionProposal.Active and
-                (SqlEditor.Fonts.Text.Name = 'D2Coding') then
-                Inc(Highlighted);
-            end
-            else if Component is TPageControl then
-            begin
-              SqlPages := TPageControl(Component);
-              UnderlineTabs := (SqlPages.TabStyle = tsLine) and (SqlPages.PageCount = 4) and
-                (SqlPages.ActivePage = SqlPages.Pages[0]);
-            end
-            else if Component is TToolBar then
-            begin
-              Step := 'SQL toolbar';
-              var SqlToolbar := TToolBar(Component);
-              for var ToolIndex := 0 to SqlToolbar.Items.Count - 1 do
-              begin
-                var Tool := SqlToolbar.Items[ToolIndex];
-                if Tool.Caption = '스키마 새로고침' then
-                  Tool.OnExecute()
-                else if Tool.IconName = 'play' then
-                  RunTool := Tool
-                else if Pos('테이블 및 뷰 0개', Tool.Caption) > 0 then
-                  Refreshed := True;
-              end;
-            end
-            else if Component is Vcl.Grid.TGrid then
-              ResultsGrid := Vcl.Grid.TGrid(Component)
-            else if Component is Vcl.Splitter.TSplitter then
-              Splitter := Vcl.Splitter.TSplitter(Component);
-          end;
-          if Assigned(SelectEditor) and Assigned(ResultsGrid) and Assigned(RunTool) and Assigned(SqlPages) and
-            Assigned(Splitter) and not ResultsGrid.Visible and not Splitter.Visible then
-          begin
-            Step := 'SQL run';
-            SelectEditor.Text := 'select 1 as answer';
-            RunTool.OnExecute();
-            ResultsOnRun := ResultsGrid.Visible and (ResultsGrid.RowCount = 1) and (ResultsGrid.Cells[0, 0] = '1');
-            var GridWidth := ResultsGrid.Width;
-            var PageHeight := SqlPages.Height;
-            Step := 'SQL resize';
-            AForm.Width := AForm.Width + 100;
-            AForm.Height := AForm.Height + 96;
-            SqlResized := Splitter.Visible and (Splitter.LinkedControl = ResultsGrid) and
-              (SqlPages.Height > PageHeight) and (ResultsGrid.Width > GridWidth) and
-              (SqlPages.Top + SqlPages.Height = Splitter.Top) and (Splitter.Top + Splitter.Height = ResultsGrid.Top);
-            var EditorHeight := SqlPages.Height;
-            Step := 'SQL split';
-            ResultsGrid.Height := ResultsGrid.Height + 25;
-            Splitter.OnMoved(Splitter);
-            SqlResized := SqlResized and (SqlPages.Height < EditorHeight);
-          end;
-          Step := 'SQL close';
-        end;
-      var SqlTimer := autofree Vcl.Timers.TTimer.Create(nil);
-      SqlTimer.Interval := 100;
-      SqlTimer.OnTimer := SqlCloser.Tick;
-      var SqlComponentEditor := GetComponentEditor(ModuleDesign.Surface.FindComponent(QueryName), ModuleDesign.Designer);
-      try
-        SqlComponentEditor.ExecuteVerb(0);
-      finally
-        SqlComponentEditor.Free;
-      end;
-      Check('query SQL editor', (Editors = 4) and (Highlighted = 4) and UnderlineTabs and Refreshed and ResultsOnRun and SqlResized,
-        Format('editors %d, dialect, highlighter and font %d, tabs %s, schema refresh %s, results on run %s, resize %s',
-          [Editors, Highlighted, BoolToStr(UnderlineTabs, True), BoolToStr(Refreshed, True), BoolToStr(ResultsOnRun, True),
-           BoolToStr(SqlResized, True)]));
-      Step := 'database editor';
-      var DatabaseControls := False;
-      var DatabaseTested := False;
-      var DriverDefaults := False;
-      var DbCloser := autofree TDialogCloser.Create(nil);
-      DbCloser.Title := '데이터베이스 연결 - ' + BaseName;
-      DbCloser.Picture := ExtractFilePath(ExpandFileName(ParamStr(1))) + 'database-connection.bmp';
-      DbCloser.Inspect := procedure(AForm: Vcl.Base.Forms.TForm)
-        begin
-          var TabsSeen := False;
-          var MaskedPassword := False;
-          var Driver: TComboBox := nil;
-          var Options: TValueListEditor := nil;
-          var DbPages: TPageControl := nil;
-          for var I := 0 to AForm.ComponentCount - 1 do
-          begin
-            var Control := AForm.Components[I];
-            if Control is TPageControl then
-            begin
-              DbPages := TPageControl(Control);
-              TabsSeen := DbPages.PageCount = 3;
-            end
-            else if (Control is TEdit) and (TEdit(Control).PasswordChar <> #0) then
-              MaskedPassword := True
-            else if (Control is TComboBox) and (TComboBox(Control).Items.IndexOf('PostgreSQL') >= 0) then
-              Driver := TComboBox(Control)
-            else if Control is TValueListEditor then
-              Options := TValueListEditor(Control)
-            else if (Control is Vcl.Buttons.TButton) and (Vcl.Buttons.TButton(Control).Caption = '연결 테스트') then
-              Vcl.Buttons.TButton(Control).OnClick(Control);
-          end;
-          DatabaseControls := TabsSeen and MaskedPassword and Assigned(Driver) and Assigned(Options);
-          for var I := 0 to AForm.ComponentCount - 1 do
-            if (AForm.Components[I] is Vcl.Labels.TLabel) and
-              (Vcl.Labels.TLabel(AForm.Components[I]).Caption = '연결에 성공했습니다.') then
-              DatabaseTested := True;
-          if DatabaseControls then
-          begin
-            DriverDefaults := (Options.Items.Count = 2) and (Options.Items[0].Key = 'mode') and
-              (Options.Items[0].Value = 'rwc') and (Options.Items[1].Key = 'cache');
-            Driver.ItemIndex := Driver.Items.IndexOf('PostgreSQL');
-            Driver.OnChange(Driver);
-            DriverDefaults := DriverDefaults and (Options.Items.Count = 6) and
-              (Options.Items[0].Key = 'sslmode') and (Options.Items[0].Value = 'prefer');
-            Options.Items[0].Value := 'require';
-            Driver.ItemIndex := Driver.Items.IndexOf('MySQL');
-            Driver.OnChange(Driver);
-            DriverDefaults := DriverDefaults and (Options.Items.Count = 2) and (Options.Items[0].Key = 'ssl');
-            Driver.ItemIndex := Driver.Items.IndexOf('PostgreSQL');
-            Driver.OnChange(Driver);
-            DriverDefaults := DriverDefaults and (Options.Items.Count = 6) and (Options.Items[0].Value = 'require');
-            Driver.ItemIndex := Driver.Items.IndexOf('SQLite');
-            Driver.OnChange(Driver);
-            DbPages.ActivePage := DbPages.Pages[1];
-            AForm.SaveScreenshot(ExtractFilePath(ExpandFileName(ParamStr(1))) + 'database-options.bmp');
-          end;
-        end;
-      var DbTimer := autofree Vcl.Timers.TTimer.Create(nil);
-      DbTimer.Interval := 100;
-      DbTimer.OnTimer := DbCloser.Tick;
-      var DbComponent := ModuleDesign.Surface.FindComponent(BaseName);
-      var DbEditor := GetComponentEditor(DbComponent, ModuleDesign.Designer);
-      try
-        DbEditor.Edit;
-      finally
-        DbEditor.Free;
-      end;
-      Check('database connection editor', DatabaseControls and DatabaseTested and DriverDefaults and
-        (GetOrdProp(DbComponent, 'Connected') = 0),
-        Format('controls %s, tested %s, driver defaults %s', [BoolToStr(DatabaseControls, True),
-          BoolToStr(DatabaseTested, True), BoolToStr(DriverDefaults, True)]));
-      except
-        on Failure: Exception do
-          Check('query data preview', False, Step + ': ' +
-            ExceptionReportText(Failure, ExceptAddr, ExceptFrameCount, ExceptFrames));
-      end;
-      { the components in order: the databases first, each dataset with its data source beside it }
-      var SourceName := ExecuteCommand('designer.add', '{"class":"TDataSource","x":300,"y":200}').Trim(['"']);
-      ExecuteCommand('designer.setProperty', '{"component":"' + SourceName + '","property":"DataSet","value":"' + QueryName + '"}');
-      var Arranged := ExecuteCommand('designer.arrangeModule');
-      var PlaceOf := function(const AName: string): TPoint
-        begin
-          var Info := ModuleDesign.Surface.FindComponent(AName).DesignInfo;
-          Result := Point(Info and $FFFF, (Info shr 16) and $FFFF);
-        end;
-      Pump;
-      Shell.SaveScreenshot(ExtractFilePath(ExpandFileName(ParamStr(1))) + 'arranged.bmp');
-      var DatabaseAt := PlaceOf(BaseName);
-      var QueryAt := PlaceOf(QueryName);
-      var SourceAt := PlaceOf(SourceName);
-      var TableAt := PlaceOf(TableName);
-      var Tiled := ModuleDesign.Designer.TileOf(ModuleDesign.Surface.FindComponent(SourceName));
-      Check('arrange data module', Arranged.Contains('"moved"') and (QueryAt.Y = SourceAt.Y) and (QueryAt.X < SourceAt.X) and
-        (DatabaseAt.Y < QueryAt.Y) and (TableAt.Y >= QueryAt.Y) and ((TableAt.Y > QueryAt.Y) or (TableAt.X > SourceAt.X)) and
-        Assigned(Tiled) and (Round(Tiled.Left) = SourceAt.X) and
-        (Round(Tiled.Top) = SourceAt.Y), Format('%s db %d,%d query %d,%d source %d,%d table %d,%d', [Arranged, DatabaseAt.X,
-        DatabaseAt.Y, QueryAt.X, QueryAt.Y, SourceAt.X, SourceAt.Y, TableAt.X, TableAt.Y]));
-      { the data module's bar: the links drop-down opens under its button; a hover on a link tells what it is }
-      ModuleDesign.Designer.Select(nil);
-      Shell.FormDesigner.ScheduleActions;
-      Pump;
-      var DropText := 'no dropdown';
-      var DropOk := False;
-      for var I := 0 to ModuleDesign.Actions.Items.Count - 1 do
-        if ModuleDesign.Actions.Items[I].ItemType = tisDropdown then
-        begin
-          var Origin := ModuleDesign.Actions.Items[I].DropdownOrigin;
-          var Wanted := ModuleDesign.Actions.ClientToScreen(Point(ModuleDesign.Actions.Items[I].Bounds.Left,
-            ModuleDesign.Actions.Items[I].Bounds.Bottom));
-          var BarTop := ModuleDesign.Actions.ClientToScreen(Point(0, 0));
-          DropOk := (Origin = Wanted) and (Origin.Y > BarTop.Y);
-          DropText := Format('origin %d,%d wanted %d,%d bar %d,%d', [Origin.X, Origin.Y, Wanted.X, Wanted.Y, BarTop.X, BarTop.Y]);
-          Break;
-        end;
-      Check('bar dropdown opens under its button', DropOk, DropText);
-      var LinkTip := '';
-      if Assigned(Tiled) then
-      begin
-        var LinkFrom := ModuleDesign.Designer.TileOf(ModuleDesign.Surface.FindComponent(QueryName));
-        var Tip := Default(THintInfo);
-        { halfway along the straight link of the arranged query and its source }
-        Tip.CursorPos := Point(Round((LinkFrom.Left + Tiled.Left) / 2 + LinkFrom.Width / 4), Round(LinkFrom.Top + LinkFrom.Height / 2));
-        ModuleDesign.Surface.Perform(CM_HINTSHOW, 0, LPARAM(@Tip));
-        LinkTip := Tip.HintStr;
-      end;
-      Check('hover on a data link', LinkTip.Contains(QueryName) and LinkTip.Contains(SourceName), LinkTip);
-      { the drop-down open, a press on the design surface closes it (and only that) }
-      var DropClosed := False;
-      var DropWasOpen := False;
-      var DropDetail := '';
-      for var I := 0 to ModuleDesign.Actions.Items.Count - 1 do
-        if ModuleDesign.Actions.Items[I].ItemType = tisDropdown then
-        begin
-          Vcl.Base.Forms.Queue(procedure
-            begin
-              DropWasOpen := HasActivePopupControl;
-              DropDetail := 'inside=' + BoolToStr(PopupControlsShownInside, True) + ' at ' + PopupControlsPlaces;
-              { what the mouse hook decides for a press on the window: outside the list, it closes }
-              DropClosed := ClosePopupsOnPress(Shell.Handle);
-              SCCloseUnrelatedPopups(nil);
-            end);
-          ModuleDesign.Actions.Items[I].ShowDropdown;
-          Pump;
-          Break;
-        end;
-      Check('drop-down closes on a press over the design', DropWasOpen and DropClosed,
-        'open=' + BoolToStr(DropWasOpen, True) + ' closed=' + BoolToStr(DropClosed, True) + ' ' + DropDetail);
-      { the links of the selected query only, the source off the line: a curve (out: links-curved.bmp) }
-      if Assigned(Tiled) then
-        Tiled.SetBounds(Tiled.Left + 40, Tiled.Top + 60, Tiled.Width, Tiled.Height);
-      ModuleDesign.Designer.LinkMode := lmSelected;
-      ModuleDesign.Designer.SelectComponent(ModuleDesign.Surface.FindComponent(QueryName));
-      Pump;
-      Shell.SaveScreenshot(ExtractFilePath(ExpandFileName(ParamStr(1))) + 'links-curved.bmp');
-      ModuleDesign.Designer.LinkMode := lmAlways;
-      ModuleDesign.Designer.SelectComponent(ModuleDesign.Surface.FindComponent(SourceName));
-      ModuleDesign.Designer.DeleteSelected;
-      ModuleDesign.Designer.SelectComponent(ModuleDesign.Surface.FindComponent(BaseName));
-      ModuleDesign.Designer.DeleteSelected;
-      for var Added in [QueryName, TableName] do
-      begin
-        ModuleDesign.Designer.SelectComponent(ModuleDesign.Surface.FindComponent(Added));
-        ModuleDesign.Designer.DeleteSelected;
-      end;
-      Shell.FormDesigner.SaveDesign(ModuleDesign);
-      { closed again (the tests after count the designs open) }
-      Shell.Tabs.ActivePage := ModuleDesign.Page;
-      ExecuteCommand('file.close');
-    end;
-    Shell.ProjectArea.BuildProject('check');
-    var PaletteHasModule := False;
-    for var PaletteClass in Shell.Palette.AllClasses do
-      PaletteHasModule := PaletteHasModule or PaletteClass.InheritsFrom(Vcl.Base.ExtCtrls.TDataModule);
-    Check('new data module', ModuleIsData and ModuleUnitText.Contains('= class(TDataModule)') and
-      (ModuleComponents = 0) and ModuleTimer and Shell.LastBuildOk and not PaletteHasModule,
-      Format('design %s, button %d, timer %s, built %s', [BoolToStr(Assigned(ModuleDesign), True), ModuleComponents,
-      BoolToStr(ModuleTimer, True), BoolToStr(Shell.LastBuildOk, True)]));
-    { a frame placed on a form: its own file makes its components (owned by it), the form's file places it }
-    RegisterFormText(TCheckFrame, 'format 1' + #10 + 'form CheckFrame: TCheckFrame {' + #10 + '  Width = 200' + #10 +
-      '  FrameEdit: TEdit {' + #10 + '    Left = 4' + #10 + '  }' + #10 + '}' + #10, 'CheckFrame.form');
-    RegisterFormText(TCheckFrameHost, 'format 1' + #10 + 'form CheckFrameHost: TCheckFrameHost {' + #10 +
-      '  PlacedFrame: TCheckFrame {' + #10 + '    Left = 10' + #10 + '  }' + #10 + '}' + #10, 'CheckFrameHost.form');
-    var FrameHost := TCheckFrameHost.Create(nil);
-    try
-      var PlacedFrame := FrameHost.PlacedFrame;
-      Check('frame placed on a form', Assigned(PlacedFrame) and (PlacedFrame.Left = 10) and (PlacedFrame.Width = 200) and
-        Assigned(PlacedFrame.FrameEdit) and (PlacedFrame.FrameEdit.Owner = PlacedFrame) and (PlacedFrame.FrameEdit.Parent = PlacedFrame) and
-        (PlacedFrame.FrameEdit.Left = 4), if Assigned(PlacedFrame) then Format('left %d width %d', [PlacedFrame.Left, PlacedFrame.Width]) else 'none');
-    finally
-      FrameHost.Free;
-    end;
+    TestNewDataModule;
+    TestPlacedFrame;
     { Project > Add to Repository, then the item from New Items: copied in as Form2 (unit, class and form
       renamed), added to the program, and the project still checks; the test's own repository, removed after }
     Shell.RepositoryFolder := TPath.Combine(ExtractFilePath(MainFile), 'repository-check');
@@ -8675,16 +9105,7 @@ begin
     Check('source options', CssTabs and not PascalOwn and (SourceLanguageOf('X.dpr') = 0) and (SourceLanguageOf('a.CSS') = 2),
       BoolToStr(CssTabs, True));
     TestSearchOptions;
-    { View > Zen Mode: the panels and (the options) the tool bar and the status bar hidden; again: back as they were }
-    var ToolsBefore := Shell.Tools.Visible;
-    var LeftBefore := Shell.LeftDock.Visible;
-    ExecuteCommand('view.zenMode');
-    var ZenHid := Shell.Desktops.ZenOn and not Shell.LeftDock.Visible and not Shell.RightDock.Visible and not Shell.BottomDock.Visible and
-      (Shell.Tools.Visible = not Shell.Options.ZenHideTools) and (Shell.Menu.Visible = not Shell.Options.ZenHideMenu);
-    ExecuteCommand('view.zenMode');
-    var ZenBack := not Shell.Desktops.ZenOn and (Shell.Tools.Visible = ToolsBefore) and (Shell.LeftDock.Visible = LeftBefore);
-    Check('zen mode', ZenHid and ZenBack and (FindCommand('view.zenMode').Shortcut = 'Shift+Alt+Z'),
-      BoolToStr(ZenHid, True) + ' ' + BoolToStr(ZenBack, True));
+    TestZenMode;
     { IDE Insight: the options' pages listed (one opens its page), a kind left out, the one chosen last first }
     var KeptInsight := Shell.Options;
     var PageListed := False;
@@ -9479,22 +9900,7 @@ begin
       OneUnit.Contains('TOwner --> TOutsider : FOther') and OneUnit.Contains('class TOutsider') and
       OneUnit.Contains('TBase <|-- TOwner') and OneUnit.Contains('IThing <|.. TOwner') and
       not OneUnit.Contains('TUnrelated'), OneUnit.Replace(sLineBreak, ' | '));
-    { File > Open From Version Control: a repository (a local one made here) cloned beside it, its file there }
-    var CloneRoot := TPath.Combine(TPath.GetTempPath, 'lumi-clone-' + IntToStr(GetCurrentProcessId));
-    ForceDirectories(CloneRoot + '\origin');
-    TFile.WriteAllText(CloneRoot + '\origin\Hello.pas', 'unit Hello;' + sLineBreak + 'interface' + sLineBreak + 'implementation' + sLineBreak + 'end.');
-    var GitOut := '';
-    RunToEnd('git', ['init', '-q'], GitOut, CloneRoot + '\origin', True);
-    RunToEnd('git', ['add', '.'], GitOut, CloneRoot + '\origin', True);
-    RunToEnd('git', ['-c', 'user.name=check', '-c', 'user.email=check@localhost', 'commit', '-q', '-m', 'one'],
-      GitOut, CloneRoot + '\origin', True);
-    ForceDirectories(CloneRoot + '\into');
-    var ClonedFolder := '';
-    var CloneFailure := Shell.Git.CloneRepository(CloneRoot + '\origin', CloneRoot + '\into', ClonedFolder);
-    var Cloned := FileExists(ClonedFolder + '\Hello.pas');
-    var BadFailure := Shell.Git.CloneRepository(CloneRoot + '\nothing-here', CloneRoot + '\into', ClonedFolder);
-    RunToEnd('cmd', ['/c', 'rmdir', '/s', '/q', CloneRoot], GitOut);
-    Check('open from version control', (CloneFailure = '') and Cloned and (BadFailure <> ''), CloneFailure + ' / ' + BadFailure);
+    TestCloneRepository;
     { Run > Attach to Process: the programs running, this user's (the IDE not among them) }
     var Running := Shell.Runner.RunningPrograms;
     var RunningNames := '';
@@ -9783,41 +10189,7 @@ begin
     Check('inspector menu on the right button', InspectorMenuFor = 'inspector|' + SRes(@SMenuViewCategories),
       Format('%s at %d,%d; inspector %s %dx%d, tree at %d,%d', [InspectorMenuFor, InspectorAt.X, InspectorAt.Y,
       BoolToStr(Shell.Inspector.Visible, True), Shell.Inspector.Width, Shell.Inspector.Height, TreeAt.X, TreeAt.Y]));
-    { View >: a category hidden and shown again (arranged by category) }
-    Shell.Inspector.SortByCategory := True;
-    var InspectorCategories := Shell.Inspector.CategoryNames;
-    var CategoryHidden := False;
-    if Length(InspectorCategories) > 0 then
-    begin
-      Shell.Inspector.SetCategoryVisible(InspectorCategories[0], False);
-      CategoryHidden := not Shell.Inspector.CategoryVisible(InspectorCategories[0]);
-      Shell.Inspector.SetCategoryVisible(InspectorCategories[0], True);
-    end;
-    Shell.Inspector.SortByCategory := False;
-    Check('inspector View: categories', (Length(InspectorCategories) > 0) and CategoryHidden,
-      string.Join(', ', InspectorCategories));
-    { the attributes on a published property, and the same by registration (as a design package's Register does) }
-    RegisterPropertyInCategory('동작', TInspectorAttributeProbe, 'WidthMm');
-    RegisterPropertyCaption(TInspectorAttributeProbe, 'WidthMm', '폭(mm)');
-    var AttributeProbe := TInspectorAttributeProbe.Create(nil);
-    var AttributeSource := TRttiInspectorSource.Create(AttributeProbe);
-    var AttributeSourceRef: IInspectorSource := AttributeSource;
-    var AttributeItems := TInspectorItemList.Create(True);
-    var AttributeRows := '';
-    try
-      AttributeSource.SortByCategory := True;
-      AttributeSource.BuildRoot(AttributeItems);
-      for var AttributeRoot in AttributeItems do
-        if AttributeRoot.Kind = iikCategory then
-          for var AttributeRow in AttributeRoot.Children do
-            AttributeRows := AttributeRows + AttributeRoot.Caption + '/' + AttributeRow.Name + '=' + AttributeRow.Caption + ';';
-    finally
-      AttributeItems.Free;
-      AttributeSourceRef := nil;
-      AttributeProbe.Free;
-    end;
-    Check('inspector: attributes and registered category, caption',
-      AttributeRows.Contains('동작/HeightMm=높이(mm);') and AttributeRows.Contains('동작/WidthMm=폭(mm);'), AttributeRows);
+    TestInspectorCategories;
     var PaletteMenuFor := '';
     Vcl.Base.Forms.Queue(procedure
       begin
@@ -9868,14 +10240,7 @@ begin
     Shell.Tabs.ActivePage := PageBeforeMenu;
     Check('tab menu: pages', FirstChosen and (Shell.Tabs.PageCount > 0) and (Shell.TabPagesItem.Items.Count = Shell.Tabs.PageCount),
       Format('%d pages, %d items', [Shell.Tabs.PageCount, Shell.TabPagesItem.Items.Count]));
-    { dock guides across the IDE's docks: the To-Do panel dragged from the bottom dock onto the left one moves
-      there (and back by its menu) }
-    var LeftMiddle := Shell.LeftDock.ClientToScreen(Point(Shell.LeftDock.Width div 2, Shell.LeftDock.Height div 2));
-    Shell.BottomDock.Docking.SimulateDragForTest(Shell.PanelById('todo'), LeftMiddle);
-    var MovedLeft := Shell.HostOfPanel('todo') = Shell.LeftDock;
-    Shell.MoveDockPanel('todo', Shell.BottomDock);
-    Check('dock: drag a panel to another dock', MovedLeft and (Shell.HostOfPanel('todo') = Shell.BottomDock),
-      BoolToStr(MovedLeft, True));
+    TestDragPanel;
     { a hovered control taken out of its window, then freed: the window forgets it (it kept it, and the next mouse
       leave called into freed memory - TPageControl.CMMouseLeave, 2026-12-07) }
     var HoverProbe := Vcl.Base.StdCtrls.TImage.Create(nil);
@@ -9907,30 +10272,7 @@ begin
     Check('controls: a wheel nobody uses ends', WheelHovered, 'hovered ' + BoolToStr(WheelHovered, True));
 
     TestUiThreadCalls;
-    { the active tab of a tabbed group dragged to the group's bottom: split off below the others (it was taken for a
-      drop on itself - guides shown, nothing moved; 2026-12-07) }
-    var PaletteHome := Shell.HostOfPanel('palette');
-    if (PaletteHome = Shell.RightDock) and (Shell.RightDock.Docking.Layout.FindLeafOf('project') <> nil) and
-      (Shell.RightDock.Docking.Layout.FindLeafOf('palette') <> Shell.RightDock.Docking.Layout.FindLeafOf('project')) then
-    begin
-      Shell.RightDock.Docking.Layout.RemovePanel('palette');
-      Shell.RightDock.Docking.DockPanel('project', daCenter, 'palette');
-    end;
-    Shell.RightDock.Docking.ShowPanel('palette');
-    var TabbedLeaf := Shell.RightDock.Docking.Layout.FindLeafOf('palette');
-    var WasTabbed := Assigned(TabbedLeaf) and (TabbedLeaf = Shell.RightDock.Docking.Layout.FindLeafOf('project'));
-    var SplitOff := False;
-    if WasTabbed then
-    begin
-      var GroupBottom := Shell.RightDock.ClientToScreen(Point((TabbedLeaf.Rect.Left + TabbedLeaf.Rect.Right) div 2, TabbedLeaf.Rect.Bottom - 8));
-      Shell.RightDock.Docking.SimulateDragForTest(Shell.PanelById('palette'), GroupBottom);
-      var PaletteLeaf := Shell.RightDock.Docking.Layout.FindLeafOf('palette');
-      SplitOff := Assigned(PaletteLeaf) and (PaletteLeaf <> Shell.RightDock.Docking.Layout.FindLeafOf('project')) and
-        (Shell.HostOfPanel('palette') = Shell.RightDock);
-      Shell.Desktops.ApplyDesktop(Shell.Desktops.DefaultDesktop);
-    end;
-    Check('dock: the active tab dragged out of its own group', WasTabbed and SplitOff,
-      Format('tabbed %s, split %s; palette in %s, project in %s', [BoolToStr(WasTabbed, True), BoolToStr(SplitOff, True), if Assigned(PaletteHome) then PaletteHome.Name else 'none', if Assigned(Shell.HostOfPanel('project')) then Shell.HostOfPanel('project').Name else 'none']));
+    TestDragTab;
     TestBreakpoints;
     { Additional Message Info: a compiler message number's explanation }
     var Explained5027 := Shell.MessageArea.MessageExplanation('5027');
@@ -10030,152 +10372,9 @@ begin
       (PanelMenuSeen[3] = 'changes|' + SRes(@SMenuShowDiff) + '|' + SRes(@SDockAutoHide)) and
       (PanelMenuSeen[0] = 'palette|' + SRes(@SMenuAddToForm) + '|' + SRes(@SDockAutoHide)) and
       (PanelMenuSeen[1] = 'errors|' + SRes(@SQuickFix) + '|' + SRes(@SDockAutoHide)), string.Join('; ', PanelMenuSeen));
-    { the inspector's double click on a listed value: the next one (Align: alNone -> alTop) }
-    Shell.Inspector.Component := Placed;
-    var PlacedBounds := RectF(Vcl.Base.Controls.TControl(Placed).Left, Vcl.Base.Controls.TControl(Placed).Top,
-      Vcl.Base.Controls.TControl(Placed).Width, Vcl.Base.Controls.TControl(Placed).Height);
-    var AlignRow := Shell.Inspector.VisibleItem('Align');
-    var Cycled := Assigned(AlignRow) and Shell.Inspector.CycleValue(AlignRow);
-    var CycledTo := Vcl.Base.Controls.TControl(Placed).Align;
-    Vcl.Base.Controls.TControl(Placed).Align := alNone;
-    Vcl.Base.Controls.TControl(Placed).SetBounds(PlacedBounds.Left, PlacedBounds.Top, PlacedBounds.Right, PlacedBounds.Bottom);
-    Check('inspector: double click cycles a value', Cycled and (CycledTo = alTop),
-      Format('row %s, cycled %s, to %d', [BoolToStr(Assigned(AlignRow), True), BoolToStr(Cycled, True), Ord(CycledTo)]));
-    { dragged from the palette and let go on the form: placed there }
-    Shell.Tabs.ActivePage := NewDesign.Page;
-    NewDesign.Showing := True;
-    Shell.FormDesigner.PlaceDesigns;
-    var DropButtonsBefore := 0;
-    for var Index := 0 to NewDesign.Surface.ComponentCount - 1 do
-      if NewDesign.Surface.Components[Index] is Vcl.Buttons.TButton then
-        Inc(DropButtonsBefore);
-    Shell.FormDesigner.PaletteDrop(Shell.Palette, Vcl.Buttons.TButton, NewDesign.Surface.PixelsToScreen(
-      Point(Round(200 * NewDesign.Surface.Scale * NewDesign.Surface.Zoom), Round(300 * NewDesign.Surface.Scale * NewDesign.Surface.Zoom))));
-    var DropBack := NewDesign.Surface.ScreenToPixels(NewDesign.Surface.PixelsToScreen(Point(400, 600)));
-    var Dropped: Vcl.Base.Controls.TControl := nil;
-    var DropButtonsAfter := 0;
-    for var Index := 0 to NewDesign.Surface.ComponentCount - 1 do
-      if NewDesign.Surface.Components[Index] is Vcl.Buttons.TButton then
-      begin
-        Inc(DropButtonsAfter);
-        Dropped := Vcl.Base.Controls.TControl(NewDesign.Surface.Components[Index]);
-      end;
-    Check('palette: drag onto the form', (DropButtonsAfter = DropButtonsBefore + 1) and Assigned(Dropped) and
-      (Abs(Dropped.Left - 200) <= 4) and (Abs(Dropped.Top - 300) <= 4), Format('showing %s, back %d,%d, scale %g zoom %g; ',
-      [BoolToStr(NewDesign.Showing, True), DropBack.X, DropBack.Y, NewDesign.Surface.Scale, NewDesign.Surface.Zoom]) +
-      Format('%d -> %d at %g,%g', [DropButtonsBefore, DropButtonsAfter,
-      if Assigned(Dropped) then Dropped.Left else -1.0, if Assigned(Dropped) then Dropped.Top else -1.0]));
-    if Assigned(Dropped) then
-    begin
-      NewDesign.Designer.Select(Dropped);
-      ExecuteCommand('edit.delete');
-    end;
-    Check('palette: click to place', Assigned(Placed) and (Vcl.Base.Controls.TControl(Placed).Left = 120) and
-      (Vcl.Edit.TEdit(Placed).Text = 'Edit1') and (NewDesign.Designer.PlaceClass = nil), 'Edit1 at 120,200');
-    { the events every control has (Delphi's), and each one's handler written with its own parameters }
-    var EventCount := 0;
-    var EventList: PPropList := nil;
-    var PropCount := GetPropList(Placed.ClassInfo, [tkMethod], nil);
-    GetMem(EventList, PropCount * SizeOf(PPropInfo));
-    try
-      EventCount := GetPropList(Placed.ClassInfo, [tkMethod], EventList);
-    finally
-      FreeMem(EventList);
-    end;
-    Check('events: a control has Delphi''s', (EventCount >= 15) and
-      (EventParamText(Placed, 'OnKeyDown') = '(Sender: TObject; var Key: Word; Shift: TShiftState)') and
-      (EventParamText(Placed, 'OnMouseDown') = '(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer)') and
-      (EventParamText(Placed, 'OnChange') = '(Sender: TObject)') and
-      (EventParamText(NewDesign.Surface, 'OnCloseQuery') = '(Sender: TObject; var CanClose: Boolean)') and
-      (EventParamText(NewDesign.Surface, 'OnActivate') = '(Sender: TObject)'),
-      Format('%d events; OnKeyDown%s; OnMouseDown%s', [EventCount, EventParamText(Placed, 'OnKeyDown'),
-        EventParamText(Placed, 'OnMouseDown')]));
-    { the form positioner: the form in front, moved to a screen place (its designed position), saved in the form }
-    NewDesign.Showing := True;
-    Shell.FormDesigner.PlaceDesigns;
-    var PositionedForm := Assigned(Shell.Positioner.Form);
-    Shell.Positioner.Form := NewDesign.Surface;
-    Shell.Positioner.MoveFormTo(200, 120);
-    var PositionedText := NewDesign.Designer.Save;
-    Check('form positioner', PositionedForm and (NewDesign.Surface.StartPosition = spDesigned) and
-      PositionedText.Contains('StartPosition = spDesigned') and PositionedText.Contains('DesignedLeft = 200') and
-      PositionedText.Contains('DesignedTop = 120'), Format('had form %s; position %d at %d; root is surface %s: ',
-      [BoolToStr(PositionedForm, True), Ord(NewDesign.Surface.StartPosition), NewDesign.Surface.DesignedLeft,
-      BoolToStr(NewDesign.Designed.Root = NewDesign.Surface, True)]) + PositionedText.Replace(#10, ' | '));
-    Shell.Positioner.MoveFormTo(0, 0);
-    NewDesign.Surface.StartPosition := spDefault;
-    { the inspector's instance list: the form and its components; choosing one selects it }
-    NewDesign.Showing := True;
-    Shell.FormDesigner.PlaceDesigns;
-    Shell.FillInstances;
-    var EditAt := -1;
-    for var Index := 0 to Shell.Instances.Items.Count - 1 do
-      if Shell.Instances.Items[Index] = 'Edit1: TEdit' then
-        EditAt := Index;
-    NewDesign.Designer.Select(NewDesign.Surface);
-    if EditAt >= 0 then
-    begin
-      Shell.Instances.ItemIndex := EditAt;
-      Shell.InstancesChange(Shell.Instances);
-    end;
-    Check('inspector instances', (EditAt > 0) and (NewDesign.Designer.Selected = Placed) and
-      Shell.Instances.Items[0].StartsWith('Form1: TForm1'), Shell.Instances.Items.CommaText);
-    Shell.Inspector.Component := Placed;
-    var EventItem := TInspectorItem.Create(nil);
-    var EventEditor := TDesignEventEditor.Create(Shell.Inspector, EventItem, nil, nil);
-    try
-      EventItem.Instance := Placed;
-      EventItem.Name := 'OnChange';
-      EventItem.Kind := iikEvent;
-      var Typed := EventEditor.SetValueText('NameChanged');
-      var Shown := EventEditor.GetValueText;
-      var EditUnit := Shell.UnitText(ExtractFilePath(MainFile) + 'Unit1.pas');
-      Check('inspector: an event handler by name', Typed and (Shown = 'NameChanged') and
-        (Pos('procedure TForm1.NameChanged(Sender: TObject);', EditUnit) > 0), Shown);
-    finally
-      EventEditor.Free;
-      EventItem.Free;
-    end;
-    Shell.Tabs.ActivePage := NewDesign.Page;
-    Shell.FormDesigner.PlaceDesigns;
-    Shell.SaveAll;
-    { several selected: the inspector holds them all }
-    var FirstEdit := NewDesign.Surface.FindComponent('Edit1') as Vcl.Base.Controls.TControl;
-    NewDesign.Showing := True;
-    Shell.FormDesigner.PlaceDesigns;
-    NewDesign.Designer.Select(FirstEdit);
-    ExecuteCommand('designer.add', '{"class":"TEdit","x":200,"y":300}');
-    var EditC := NewDesign.Surface.FindComponent('Edit2') as Vcl.Base.Controls.TControl;
-    NewDesign.Designer.Select(FirstEdit);
-    NewDesign.Designer.ToggleSelection(EditC);
-    Check('inspector: several selected', Shell.InspectedCount = 2, IntToStr(Shell.InspectedCount));
-    NewDesign.Designer.Select(EditC);
-    NewDesign.Designer.DeleteSelected;
-    { the event list and a rename: Button1Click is the form's (Sender: TObject) method, renamed it moves }
-    var Handlers := Shell.HandlerMethods(NewDesign);
-    Check('event list', string.Join(',', Handlers).Contains('Button1Click'), string.Join(',', Handlers));
-    var Renamed := Shell.RenameEventHandler(NewDesign, 'Button1.OnClick', 'OkClick');
-    var RenamedText := Shell.UnitText(ExtractFilePath(MainFile) + 'Unit1.pas');
-    Check('event rename', Renamed and (NewDesign.Designed.Events.Values['Button1.OnClick'] = 'OkClick') and
-      RenamedText.Contains('procedure OkClick(Sender: TObject);') and RenamedText.Contains('procedure TForm1.OkClick(Sender: TObject);') and
-      not RenamedText.Contains('Button1Click'), RenamedText);
-    { undo takes the rename back in the unit and the form at once }
-    var RenameFile_ := NewDesign.FileName;
-    Shell.FormDesigner.UndoDesign(NewDesign);
-    for var Open in Shell.FormDesigner.Designs do if SameText(Open.FileName, RenameFile_) then NewDesign := Open;
-    var UnrenamedText := Shell.UnitText(ExtractFilePath(MainFile) + 'Unit1.pas');
-    Check('event rename: undone with the code', (NewDesign.Designed.Events.Values['Button1.OnClick'] = 'Button1Click') and
-      UnrenamedText.Contains('procedure TForm1.Button1Click(Sender: TObject);') and not UnrenamedText.Contains('OkClick'),
-      NewDesign.Designed.Events.Values['Button1.OnClick']);
-    { an empty handler goes on save, a written one stays }
-    var Gone: TArray<string>;
-    var Stripped := WithoutEmptyHandlers('type'#10'  TForm1 = class(TForm)'#10'    procedure Button1Click(Sender: TObject);'#10 +
-      '    procedure Button2Click(Sender: TObject);'#10'  end;'#10'implementation'#10 +
-      'procedure TForm1.Button1Click(Sender: TObject);'#10'begin'#10#10'end;'#10#10 +
-      'procedure TForm1.Button2Click(Sender: TObject);'#10'begin'#10'  Close;'#10'end;'#10'end.'#10,
-      'TForm1', ['Button1Click', 'Button2Click'], Gone);
-    Check('empty handlers removed', (Length(Gone) = 1) and (Gone[0] = 'Button1Click') and
-      not Stripped.Contains('Button1Click') and Stripped.Contains('procedure TForm1.Button2Click'), Stripped);
+    TestInspectorSelection;
+    TestEvents;
+    NewDesign := NewFormDesign;
     TestProjectOptions;
     { the options: written and read back, put on the designs }
     var Saved := TIdeOptions.Defaults;
@@ -10269,11 +10468,7 @@ begin
     TestReplaceInFiles;
     TestComponentEditors;
     NewDesign := NewFormDesign;
-    { docking: the structure panel moved to the bottom dock and back }
-    Shell.MoveDockPanel('structure', Shell.BottomDock);
-    var MovedDown := Shell.HostOfPanel('structure') = Shell.BottomDock;
-    Shell.MoveDockPanel('structure', Shell.LeftDock);
-    Check('dock: move a panel between docks', MovedDown and (Shell.HostOfPanel('structure') = Shell.LeftDock), '');
+    TestMoveDockPanel;
     { the Welcome Page: no Code/Design line; a project: the bottom dock }
     var PageBefore := Shell.Tabs.ActivePage;
     Shell.StartPage.ShowWelcome;
