@@ -5,7 +5,9 @@ sources are the units each .fpk contains and the ones the compiler put into the 
 unit of no required package: read from the names bin's .fpl exports). When the commit changes one of them, the
 package file or the list, it needs, in this order after the newest of those changes:
   bin\\<package>.fpl and bin\\lumiStudio.exe built (build-tools.ps1, build-studio.ps1 -Packages),
-  then the self-test run (bin\\lumiStudio.exe out\\pkgrun\\screen.bmp) with nothing failing.
+  then the whole self-test run (bin\\lumiStudio.exe out\\pkgrun\\screen.bmp) to its end with nothing failing: the
+  report's last line is 'done full: N checks, 0 failed, T s'. A run that broke off has no such line, and a run of
+  some checks only (LUMI_SELFTEST_ONLY) names them instead of 'full'.
 A commit that changes only the run-time library's packages (BUILD_ONLY: nothing of the screen is in them, their
 own tests are the RTL's) needs them and the IDE built, not the self-test.
 
@@ -23,6 +25,7 @@ RESULT = ROOT / 'out' / 'pkgrun' / 'screen.bmp.txt'
 CORE_LIST = ROOT / 'source' / 'ide' / 'IdeCorePackages.inc'
 UNIT_TABLES = ('INIT$_$', 'FINALIZE$_$', 'THREADVARLIST$_$', 'RESSTRLIST$_$')
 BUILD_ONLY = {'rtlwin', 'rtl'}
+REPORT_END = re.compile(r'^done (.+): (\d+) checks, (\d+) failed, \d+ s$')
 UNIT_NAME = re.compile(r'^[A-Z_][A-Z0-9_]*(\.[A-Z_][A-Z0-9_]*)*$')
 
 
@@ -83,6 +86,24 @@ def package_units(fpl):
     return units
 
 
+def self_test_problem(report):
+    """what is wrong with a self-test report (IdeSelfTest.ReportEnd); '' for a whole run with nothing failing"""
+    lines = [line for line in report.lstrip('\ufeff').splitlines() if line.strip()]
+    failed = [line for line in lines if line.startswith('FAIL')]
+    if failed:
+        return 'the self-test failed: ' + '; '.join(failed[:3])
+    if not lines:
+        return 'the self-test report is empty'
+    end = REPORT_END.match(lines[-1])
+    if not end:
+        return 'the self-test broke off, after: ' + lines[-1][:120]
+    if end.group(1) != 'full':
+        return f'the self-test ran only a part ({end.group(1)}): the whole of it is needed'
+    if int(end.group(3)) or not int(end.group(2)):
+        return 'the self-test failed: ' + lines[-1]
+    return ''
+
+
 def main():
     staged = subprocess.run(['git', 'diff', '--cached', '--name-only', '--diff-filter=ACMRD'], cwd=ROOT,
                             capture_output=True, text=True, check=True).stdout.split()
@@ -125,12 +146,9 @@ def main():
     elif not RESULT.exists() or RESULT.stat().st_mtime < max(newest, stamp):
         problems.append('no self-test since the build: bin\\lumiStudio.exe out\\pkgrun\\screen.bmp')
     else:
-        lines = RESULT.read_text(encoding='utf-8', errors='replace').splitlines()
-        starts = [index for index, line in enumerate(lines) if re.match(r'^.?ok   command router', line)]
-        block = lines[starts[-1]:] if starts else []
-        failed = [line for line in block if line.startswith('FAIL')]
-        if not block or failed:
-            problems.append('the self-test failed: ' + ('; '.join(failed[:3]) or 'no result block'))
+        problem = self_test_problem(RESULT.read_text(encoding='utf-8', errors='replace'))
+        if problem:
+            problems.append(problem)
 
     if not problems:
         return 0
