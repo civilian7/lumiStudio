@@ -1,0 +1,20 @@
+program TestLauncher;
+
+{ the launcher under test: LAUNCHER_TEST takes the address of GitHub's API from the environment (tests\run.py) }
+
+{$APPTYPE GUI}
+
+uses
+  System.SysUtils,
+  Launcher;
+
+begin
+  var Settings: TLauncherSettings;
+  Settings.Title := 'Launcher test';
+  Settings.ExeName := 'App.exe';
+  Settings.Repository := 'test/repo';
+  Settings.TagPrefix := 'app-v';
+  Settings.AssetPrefix := 'app';
+  Settings.PublicKey := GetEnvironmentVariable('LAUNCHER_TEST_KEY');
+  RunLauncher(Settings);
+end.

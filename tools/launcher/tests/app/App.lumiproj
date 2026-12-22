@@ -1,0 +1,8 @@
+{
+	"paths": ["../../src"],
+	"main": "App.fpr",
+	"title": "App",
+	"appType": "gui",
+	"runtimePackages": false,
+	"outputDir": "../../out/tests"
+}

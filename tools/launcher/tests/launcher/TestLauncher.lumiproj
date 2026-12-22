@@ -1,0 +1,12 @@
+{
+	"paths": ["../../src"],
+	"defines": ["LAUNCHER_TEST"],
+	"optimization": 2,
+	"optimize": true,
+	"stripSymbols": true,
+	"main": "TestLauncher.fpr",
+	"title": "TestLauncher",
+	"appType": "gui",
+	"runtimePackages": false,
+	"outputDir": "../../out/tests"
+}

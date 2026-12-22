@@ -1,0 +1,10 @@
+{
+	"paths": ["../src"],
+	"optimization": 2,
+	"optimize": true,
+	"main": "launchertool.fpr",
+	"title": "launchertool",
+	"appType": "console",
+	"runtimePackages": false,
+	"outputDir": "../bin"
+}

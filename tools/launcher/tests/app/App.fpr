@@ -1,0 +1,29 @@
+program App;
+
+{ the application under test: writes what it was started with, then does what its version's behave.txt says }
+
+{$APPTYPE GUI}
+
+uses
+  System.SysUtils,
+  System.IOUtils,
+  Winapi.Windows,
+  Launcher.Client;
+
+begin
+  var Folder := ExtractFilePath(ParamStr(0));
+  var Behave := if FileExists(Folder + 'behave.txt') then TFile.ReadAllText(Folder + 'behave.txt').Trim else '';
+  if Behave = 'crash' then
+    ExitProcess($C0000005);
+  { a file for each start: several may run at once }
+  TFile.WriteAllText(Format('%s%.20d-%d.txt', [GetEnvironmentVariable('LAUNCHER_TEST_OUT'), GetTickCount64,
+    GetCurrentProcessId]), TFile.ReadAllText(Folder + 'release.json').Trim + '|' +
+    string(GetCommandLine).Substring(Length(ParamStr(0)) + 2).Trim + '|' + ExtractFileName(LauncherFile) + '|' +
+    ReadyVersion + sLineBreak);
+  if ParamStr(1) = 'restart' then
+    RestartToUpdate
+  else if ParamStr(1) = 'after' then
+    UpdateAfterExit
+  else if ParamStr(1) = 'wait' then
+    Sleep(StrToInt(ParamStr(2)));
+end.

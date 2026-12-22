@@ -1,0 +1,90 @@
+# 런처
+
+앱을 시작하고, GitHub 릴리스에 새 버전이 있으면 받아서 다음 시작 때 바꿔 넣는 작은 프로그램이다. 앱마다 `RunLauncher`를 부르는 몇 줄짜리 런처를 따로 만들고, 실제 동작은 `src`의 유닛을 함께 쓴다. 런처는 DLL 없이 혼자 동작한다(약 2.4 MB).
+
+## 앱에 붙이기
+
+```
+pwsh new-launcher.ps1 <앱 프로젝트 폴더> -Repository owner/repo [-TagPrefix myapp-v] [-Files a.dll,data] [-PublicKey ...]
+```
+
+앱 폴더에 `launcher\`가 생긴다. 런처 소스와 프로젝트, 배포할 파일 목록인 `publish.json`이 들어 있고, 아이콘은 앱의 것을 쓴다. 앱의 `.lumiproj`에는 버전이 있어야 한다.
+
+```json
+"versionInfo": { "version": "1.0.0" }
+```
+
+앱 코드를 고치지 않아도 런처로 시작하면 업데이트된다. 앱에서 직접 다루려면 프로젝트의 `paths`에 lumiStudio의 `tools/launcher/src`를 더하고 `Launcher.Client`를 쓴다.
+
+| 함수 | 하는 일 |
+|---|---|
+| `CheckForUpdate` | 지금 확인하고 결과를 메인 스레드로 알린다 |
+| `RestartToUpdate` | 런처를 띄운다. 이어서 앱을 닫으면 새 버전으로 다시 시작한다 |
+| `UpdateAfterExit` | 앱이 닫힌 뒤 업데이트한다. 파일 연결처럼 런처를 거치지 않고 시작되는 앱에서 닫을 때 부른다 |
+| `LauncherFile`, `ReadyVersion`, `OwnVersion` | 런처 경로, 준비된 버전, 실행 중인 버전 |
+
+런처 없이 실행하면(IDE에서 실행할 때 등) 아무 일도 하지 않는다. 적용 예는 `samples\lumiZip`이다.
+
+## 배포
+
+```
+pwsh publish.ps1 <앱 프로젝트 폴더>            빌드해서 out\release 에 zip 을 만든다
+pwsh publish.ps1 <앱 프로젝트 폴더> -Upload    GitHub 릴리스까지 만든다 (gh 로그인 필요)
+```
+
+`-Upload`는 커밋하지 않은 변경이 있거나, 커밋을 푸시하지 않았거나, 같은 태그가 이미 있으면 멈춘다. 만들어진 zip은 처음 받는 사람도 그대로 쓴다. 풀어서 맨 위의 exe를 실행하면 된다.
+
+- 태그는 `<TagPrefix><버전>`, 파일은 `<AssetPrefix>-<버전>.zip`이다. 접두어가 앱마다 다르면 한 저장소에서 여러 앱을 배포할 수 있다.
+- 초안과 시험판(pre-release), `1.2.0-beta` 같은 태그는 받지 않는다.
+- 릴리스 목록은 최근 100개까지 본다.
+- 공개 저장소만 된다.
+
+## 설치 폴더
+
+```
+MyApp.exe            런처. 바로 가기는 이것을 가리킨다
+app\                 앱과 release.json(버전)
+update\ready\        받아 둔 새 버전
+update\old\          바로 전 버전
+update\state.json    마지막 확인 시각, 건너뛸 버전
+update\launcher.log  업데이트 기록과 오류
+```
+
+`app\`의 경로는 바뀌지 않으므로 파일 연결이 유지된다. 업데이트하면 `app\`이 통째로 바뀌므로 설정이나 사용자 파일은 `%APPDATA%` 같은 다른 곳에 두어야 한다.
+
+## 동작
+
+1. 받아 둔 버전이 있으면 `app`을 `old`로, `ready\app`을 `app`으로 이름을 바꾼다. 앱이 실행 중이면 다음으로 미룬다. 런처도 새것으로 바뀐다.
+2. 명령줄 인자를 그대로 넘겨 앱을 시작한다.
+3. 마지막 확인에서 6시간(`CheckHours`)이 지났으면 릴리스를 확인하고, 새 버전을 받아 `ready`에 둔다. 실패하면 로그에만 남긴다.
+
+- 새 버전이 시작되지 않거나 10초 안에 시스템 오류로 죽으면 이전 버전으로 되돌리고, 그 버전은 다시 받지 않는다. 시작한 뒤의 오동작은 알아채지 못한다.
+- 교체 도중에 꺼져도 다음 시작 때 마저 하거나 되돌린다.
+- `app\`이 없으면 진행 창을 띄우고 내려받는다. 그래서 런처 exe 하나만 배포해도 된다.
+- 런처 폴더에 쓸 수 없으면(`Program Files` 등) 업데이트하지 않고 앱만 시작한다. 설치 프로그램을 쓴다면 `%LOCALAPPDATA%\Programs`에 설치한다.
+- 업데이트마다 전체 zip을 받는다.
+
+## 보안
+
+- HTTPS로만 받고, GitHub이 알려 주는 SHA-256과 크기가 맞아야 쓴다. 현재보다 낮은 버전은 받지 않는다.
+- 압축 안의 경로가 폴더 밖을 가리키면 거부한다.
+- GitHub 계정이나 토큰을 빼앗기는 경우까지 막으려면 서명을 쓴다. 공개 키를 넣은 런처는 서명이 없거나 맞지 않는 릴리스를 받지 않는다.
+
+```
+lumi build tool
+bin\launchertool.exe keygen <키 파일>          공개 키를 출력한다. 런처의 PublicKey 에 넣는다
+pwsh publish.ps1 <앱 폴더> -KeyFile <키 파일>   또는 환경 변수 LUMI_UPDATE_KEY
+```
+
+키 파일은 저장소에 넣지 말고 따로 백업한다. 잃어버리면 이미 배포한 런처에 업데이트를 보낼 수 없다.
+
+## 시험
+
+```
+lumi build tool
+lumi build tests\launcher
+lumi build tests\app
+python -I tests\run.py
+```
+
+로컬 서버가 GitHub을 대신한다. 서버 주소를 바꾸는 기능은 `LAUNCHER_TEST`로 빌드한 시험용 런처에만 있다.

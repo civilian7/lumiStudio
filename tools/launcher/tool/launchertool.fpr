@@ -1,0 +1,67 @@
+program launchertool;
+
+{ keygen <key file>                         a new key: the secret one into the file, the public one printed
+  sign <key file> <asset.zip>               writes <asset.zip>.sig
+  verify <public key> <asset.zip>           the exit code says it }
+
+{$APPTYPE CONSOLE}
+
+uses
+  System.SysUtils,
+  System.IOUtils,
+  System.NetEncoding,
+  System.Crypt,
+  System.Crypt.Ed25519,
+  Launcher.Releases;
+
+function Encode(const ABytes: TBytes): string;
+begin
+  Result := TNetEncoding.Base64.EncodeBytesToString(ABytes).Replace(#13, '').Replace(#10, '');
+end;
+
+procedure KeyGen(const AFileName: string);
+begin
+  { a key that is lost cannot be made again: every launcher out there asks for it }
+  if FileExists(AFileName) then
+    raise Exception.Create(AFileName + ' exists already');
+  var Seed := TCrypt.RandomBytes(32);
+  var PublicKey := Ed25519PublicKey(Seed);
+  TFile.WriteAllText(AFileName, Encode(Seed + PublicKey), TEncoding.ASCII);
+  Writeln(Encode(PublicKey));
+end;
+
+procedure Sign(const AKeyFile, AAsset: string);
+begin
+  var Key := TNetEncoding.Base64.DecodeStringToBytes(TFile.ReadAllText(AKeyFile, TEncoding.ASCII).Trim);
+  if Length(Key) <> 64 then
+    raise Exception.Create(AKeyFile + ' is not a key of launchertool keygen');
+  TFile.WriteAllText(AAsset + '.sig', Encode(Ed25519Sign(SignedText(ExtractFileName(AAsset), FileDigest(AAsset)), Key)),
+    TEncoding.ASCII);
+end;
+
+procedure Verify(const APublicKey, AAsset: string);
+begin
+  var Signature := TNetEncoding.Base64.DecodeStringToBytes(TFile.ReadAllText(AAsset + '.sig', TEncoding.ASCII).Trim);
+  if not Ed25519Verify(SignedText(ExtractFileName(AAsset), FileDigest(AAsset)), Signature,
+    TNetEncoding.Base64.DecodeStringToBytes(APublicKey)) then
+    raise Exception.Create('not signed with this key');
+end;
+
+begin
+  try
+    if (ParamStr(1) = 'keygen') and (ParamCount = 2) then
+      KeyGen(ParamStr(2))
+    else if (ParamStr(1) = 'sign') and (ParamCount = 3) then
+      Sign(ParamStr(2), ParamStr(3))
+    else if (ParamStr(1) = 'verify') and (ParamCount = 3) then
+      Verify(ParamStr(2), ParamStr(3))
+    else
+      raise Exception.Create('launchertool keygen <key file> | sign <key file> <asset> | verify <public key> <asset>');
+  except
+    on E: Exception do
+    begin
+      Writeln(ErrOutput, E.Message);
+      ExitCode := 1;
+    end;
+  end;
+end.
