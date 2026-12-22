@@ -31,6 +31,12 @@ type
     Name: string;
   end;
 
+  /// <summary>프로그램에 들어 있는 문구 — 언어 코드와 .lang 파일의 내용.</summary>
+  TBuiltinLang = record
+    Code: string;
+    Text: string;
+  end;
+
   /// <summary>다국어(i18n) 싱글턴. 스레드세이프. Instance 로 접근.</summary>
   TLang = class
   strict private
@@ -55,6 +61,7 @@ type
     FObservers: TDictionary<Integer, TProc>;      // 핸들→콜백. FLock 보호(콜백 비교 대신 핸들로 관리)
     FResMap: TDictionary<PResStringRec, string>;  // resourcestring 주소→등록키(유닛명.식별자). FLock 보호
     FTrackMissing: Boolean;
+    FBuiltins: TArray<TBuiltinLang>;              // 라이브러리가 등록한 내장 문구. FLock 보호
 
     /// <summary>
     ///   번역이 아니라 <b>환경값</b>인 키(글꼴 이름)를 사전에 없을 때만 채운다.
@@ -85,6 +92,10 @@ type
     /// <summary>.lang 파일 하나를 읽어 AInto 에 얹는다. 잠금을 잡지 않는다 — 파일을 읽는 동안 조회가 서지 않게.</summary>
     class procedure ParseFile(const AFileName: string; AInto: TDictionary<string, string>;
       var ALangName: string); static;
+    /// <summary>.lang 의 줄들을 AInto 에 얹는다.</summary>
+    class procedure ParseLines(ALines: TStrings; AInto: TDictionary<string, string>; var ALangName: string); static;
+    /// <summary>라이브러리가 등록한 내장 문구 가운데 그 언어의 것을 AInto 에 얹는다. 하나도 없으면 False.</summary>
+    function LoadBuiltin(const ALangCode: string; AInto: TDictionary<string, string>; var ALangName: string): Boolean;
     /// <summary>없는 키를 추적 목록에 적는다(추적이 켜져 있을 때만).</summary>
     procedure RecordMissing(const AKey: string);
   public
@@ -110,6 +121,8 @@ type
     function  DictJs(const AKeys: array of string): string;
     /// <summary>내부 키-값 맵(읽기 전용 용도).</summary>
     function  Map: TDictionary<string, string>;
+    /// <summary>라이브러리의 문구를 등록한다 — <see cref="RegisterLangText"/>.</summary>
+    procedure RegisterText(const ALangCode: string; const AEmbedded: string);
     /// <summary>.lang 파일을 읽어 맵에 병합합니다.</summary>
     procedure LoadFile(const AFileName: string);
     /// <summary>언어 변경 옵저버 콜백 등록.</summary>
@@ -197,6 +210,11 @@ function LangDictJs(const AKeys: array of string): string;
 function LangMap: TDictionary<string, string>;
 /// <summary>.lang 파일의 비어 있지 않은 번역값을 현재 사전에 병합하고 <c>@lang</c> 지시자로 표시 이름을 갱신한다.</summary>
 procedure LoadLangFile(const AFileName: string);
+/// <summary>
+///   라이브러리가 자기 문구(.lang 파일의 내용, <c>$embedstr</c> 로 넣은 것)를 등록한다. 앱이 언어 파일을 두지
+///   않아도 컨트롤의 문구가 나오고, 앱의 <c>data\lang</c> 이 있으면 그 값이 이긴다.
+/// </summary>
+procedure RegisterLangText(const ALangCode: string; const AEmbedded: string);
 /// <summary>언어 전환에 성공할 때 호출할 콜백을 등록한다.</summary>
 /// <returns><see cref="UnregisterLanguageObserver"/>에 전달할 구독 핸들.</returns>
 function RegisterLanguageObserver(ACallback: TProc): Integer;
@@ -266,24 +284,11 @@ uses
 {$ENDREGION}
 
 { 언어 파일 폴더(<c>data\lang</c>).
-  주의: <b>실행 파일 옆이 먼저, 없으면 이 코드가 든 모듈(BPL) 옆.</b> 앱은 exe 옆 <c>data\lang</c> 에 두지만,
-  IDE 안(설계 패키지·Expert 대화창)에서는 exe 가 bds.exe 라 그 자리에 언어 파일이 없다 — 그러면 키 조회가
-  전부 실패해 화면 글자가 통째로 빠진다. 런타임 BPL 은 배포판 폴더에서 로드되고
-  배포판에는 <c>data\lang</c> 이 함께 놓이므로(build-dist.py) 그쪽을 본다. 정적 링크된 앱은 모듈이 곧 exe 라 같다. }
+  실행 파일 옆만 본다 — 라이브러리 자신의 문구는 코드 안에 있다(<see cref="RegisterLangText"/>). }
 function LangRoot: string;
 begin
   { what the application ships: <exe>\data\lang }
   Result := TPath.Combine(TAppInfo.Paths.Resources, 'lang');
-  if TDirectory.Exists(Result) then
-  begin
-    Exit;
-  end;
-
-  var LModuleRoot := TPath.Combine(TPath.Combine(ExtractFilePath(GetModuleName(HInstance)), 'data'), 'lang');
-  if TDirectory.Exists(LModuleRoot) then
-  begin
-    Result := LModuleRoot;
-  end;
 end;
 
 {$REGION 'TLang'}
@@ -535,17 +540,20 @@ begin
     LFiles := LFiles + LInDir;
   end;
 
-  if Length(LFiles) = 0 then
-  begin
-    Exit;
-  end;
-
   { 주의: 파일은 <b>잠금 밖에서</b> 새 사전으로 읽는다. 읽다가 실패하거나 비어 있으면 지금 상태에
     손대지 않고 돌아가면 되고, 읽는 동안 다른 스레드의 조회도 서지 않는다. }
   var LNew := TDictionary<string, string>.Create;
   var LNewName := '';
   var LSnapshot: TArray<TProc>;
   try
+    { 라이브러리의 문구가 바닥, 앱의 파일이 그 위다. 그 언어의 내장 문구가 없으면 파일이 있을 때만 영어를 깐다
+      (파일도 내장 문구도 없는 언어로는 바꾸지 않는다). }
+    if not LoadBuiltin(ALangCode, LNew, LNewName) and (Length(LFiles) > 0) then
+    begin
+      var LIgnored := '';
+      LoadBuiltin('en', LNew, LIgnored);
+    end;
+
     for var LFile in LFiles do
     begin
       ParseFile(LFile, LNew, LNewName);
@@ -697,6 +705,9 @@ end;
 
 procedure TLang.LoadFile(const AFileName: string);
 begin
+  { 먼저 바닥을 깐다 — 나중에 자동으로 읽으면 여기서 얹은 값이 지워진다 }
+  EnsureLoaded;
+
   var LRead := TDictionary<string, string>.Create;
   try
     var LName := '';
@@ -737,45 +748,134 @@ begin
   var LSL := TStringList.Create;
   try
     LSL.LoadFromFile(AFileName, TEncoding.UTF8);
-
-    for var I := 0 to LSL.Count - 1 do
-    begin
-      { 값의 후행 공백은 살려야 한다 — 연결용 접두사('오류: ' 등)가 실제로 있다.
-        그래서 Trim 이 아니라 TrimLeft 로 좌측만 정리한다. }
-      var LLine := TrimLeft(LSL[I]);
-
-      { 빈 줄, 주석 건너뛰기 }
-      if (LLine = '') or (LLine[1] = '#') or (LLine[1] = ';') then
-        Continue;
-
-      { @lang 지시자 }
-      if Copy(LLine, 1, 6) = '@lang=' then
-      begin
-        ALangName := Trim(Copy(LLine, 7, MaxInt));
-        Continue;
-      end;
-
-      { key=value }
-      var LPos := Pos('=', LLine);
-      if LPos > 1 then
-      begin
-        var LKey := Trim(Copy(LLine, 1, LPos - 1));
-        var LValue := Copy(LLine, LPos + 1, MaxInt);
-        { \n 이스케이프 처리 }
-        LValue := StringReplace(LValue, '\n', sLineBreak, [rfReplaceAll]);
-
-        { 주의: 빈 값은 '미번역'이다 — 맵에 넣지 않는다. 넣으면 SRes/SLang 이 빈
-          문자열을 그대로 돌려줘 메시지가 통째로 사라진다(부분 번역 파일은
-          키만 있고 값이 빈 것이 정상 상태이므로 실제로 자주 발생한다).
-          건너뛰면 폴백 경로를 타서 원문이 나오고 미싱키 추적에도 잡힌다. }
-        if LValue <> '' then
-        begin
-          AInto.AddOrSetValue(LKey, LValue);
-        end;
-      end;
-    end;
+    ParseLines(LSL, AInto, ALangName);
   finally
     LSL.Free;
+  end;
+end;
+
+procedure TLang.RegisterText(const ALangCode: string; const AEmbedded: string);
+begin
+  { $embedstr 의 상수는 글자 하나가 파일의 바이트 하나다 }
+  var LBytes: TBytes;
+  SetLength(LBytes, Length(AEmbedded));
+  for var I := 1 to Length(AEmbedded) do
+  begin
+    LBytes[I - 1] := Byte(Ord(AEmbedded[I]));
+  end;
+
+  var LBuiltin: TBuiltinLang;
+  LBuiltin.Code := ALangCode;
+  LBuiltin.Text := TEncoding.UTF8.GetString(LBytes);
+  if (LBuiltin.Text <> '') and (LBuiltin.Text[1] = #$FEFF) then
+  begin
+    Delete(LBuiltin.Text, 1, 1);
+  end;
+
+  System.TMonitor.Enter(FLock);
+  try
+    FBuiltins := FBuiltins + [LBuiltin];
+  finally
+    System.TMonitor.Exit(FLock);
+  end;
+
+  if not FAutoLoaded then
+  begin
+    Exit;
+  end;
+
+  { 이미 읽은 뒤에 온 패키지 — 빠진 키만 채운다(앱이 얹은 값은 그대로) }
+  var LNew := TDictionary<string, string>.Create;
+  try
+    var LIgnored := '';
+    if not LoadBuiltin(FLangCode, LNew, LIgnored) then
+    begin
+      LoadBuiltin('en', LNew, LIgnored);
+    end;
+
+    System.TMonitor.Enter(FLock);
+    try
+      FReadLock.BeginWrite;
+      try
+        for var LPair in LNew do
+        begin
+          FMap.TryAdd(LPair.Key, LPair.Value);
+        end;
+        FResCache.Clear;
+      finally
+        FReadLock.EndWrite;
+      end;
+    finally
+      System.TMonitor.Exit(FLock);
+    end;
+  finally
+    LNew.Free;
+  end;
+end;
+
+function TLang.LoadBuiltin(const ALangCode: string; AInto: TDictionary<string, string>; var ALangName: string): Boolean;
+begin
+  Result := False;
+
+  System.TMonitor.Enter(FLock);
+  var LBuiltins := FBuiltins;
+  System.TMonitor.Exit(FLock);
+
+  for var LBuiltin in LBuiltins do
+  begin
+    if not SameText(LBuiltin.Code, ALangCode) then
+    begin
+      Continue;
+    end;
+
+    var LSL := TStringList.Create;
+    try
+      LSL.Text := LBuiltin.Text;
+      ParseLines(LSL, AInto, ALangName);
+      Result := True;
+    finally
+      LSL.Free;
+    end;
+  end;
+end;
+
+class procedure TLang.ParseLines(ALines: TStrings; AInto: TDictionary<string, string>; var ALangName: string);
+begin
+  for var I := 0 to ALines.Count - 1 do
+  begin
+    { 값의 후행 공백은 살려야 한다 — 연결용 접두사('오류: ' 등)가 실제로 있다.
+      그래서 Trim 이 아니라 TrimLeft 로 좌측만 정리한다. }
+    var LLine := TrimLeft(ALines[I]);
+
+    { 빈 줄, 주석 건너뛰기 }
+    if (LLine = '') or (LLine[1] = '#') or (LLine[1] = ';') then
+      Continue;
+
+    { @lang 지시자 }
+    if Copy(LLine, 1, 6) = '@lang=' then
+    begin
+      ALangName := Trim(Copy(LLine, 7, MaxInt));
+      Continue;
+    end;
+
+    { key=value }
+    var LPos := Pos('=', LLine);
+    if LPos > 1 then
+    begin
+      var LKey := Trim(Copy(LLine, 1, LPos - 1));
+      var LValue := Copy(LLine, LPos + 1, MaxInt);
+      { \n 이스케이프 처리 }
+      LValue := StringReplace(LValue, '\n', sLineBreak, [rfReplaceAll]);
+
+      { 주의: 빈 값은 '미번역'이다 — 맵에 넣지 않는다. 넣으면 SRes/SLang 이 빈
+        문자열을 그대로 돌려줘 메시지가 통째로 사라진다(부분 번역 파일은
+        키만 있고 값이 빈 것이 정상 상태이므로 실제로 자주 발생한다).
+        건너뛰면 폴백 경로를 타서 원문이 나오고 미싱키 추적에도 잡힌다. }
+      if LValue <> '' then
+      begin
+        AInto.AddOrSetValue(LKey, LValue);
+      end;
+    end;
   end;
 end;
 
@@ -1099,6 +1199,11 @@ end;
 function LangMap: TDictionary<string, string>;
 begin
   Result := TLang.Instance.Map;
+end;
+
+procedure RegisterLangText(const ALangCode: string; const AEmbedded: string);
+begin
+  TLang.Instance.RegisterText(ALangCode, AEmbedded);
 end;
 
 procedure LoadLangFile(const AFileName: string);

@@ -9,6 +9,8 @@ uses
   System.Classes,
   System.UITypes,
   System.Math,
+  System.IOUtils,
+  System.Lang,
   Winapi.Windows,
   Winapi.Messages,
   fpcunit,
@@ -37,7 +39,8 @@ uses
   Vcl.ScrollBox,
   Vcl.ScrollController,
   Vcl.CheckControls,
-  Vcl.RadioGroup;
+  Vcl.RadioGroup,
+  Vcl.Shell.ShellCtrls;
 {$ENDREGION}
 
 type
@@ -75,6 +78,9 @@ type
     procedure ToolBar_LeavesAFormsControlToIt;
     procedure ScrollBox_AtRestPaintsNoMore;
     procedure GroupBox_IsItsParentsColor;
+    procedure ControlsText_NeedsNoFiles;
+    procedure Downloads_IsTheDownloadsFolder;
+    procedure ShellList_ZipIsAFile;
   end;
 
 implementation
@@ -430,6 +436,65 @@ begin
     Chk.AreEqual(Integer(clRed), Integer(Group.PaintedBgColor), 'the panel''s color');
   finally
     Host.Free;
+  end;
+end;
+
+{ this program has no language files: the controls' own text is in the library, in both languages }
+procedure TControlsTests.ControlsText_NeedsNoFiles;
+begin
+  var Shown := CurrentLangCode;
+  try
+    ChangeLanguage('en');
+    Chk.AreEqual('Date modified', SLang('shelllistview.col.modified'), 'English');
+    ChangeLanguage('ko');
+    Chk.AreEqual('수정한 날짜', SLang('shelllistview.col.modified'), 'Korean');
+
+    { what the application loads goes over it }
+    var Own := TPath.Combine(TPath.GetTempPath, 'lumi-controls-test.lang');
+    TFile.WriteAllText(Own, 'shelllistview.col.modified=Mine' + LineEnding, TEncoding.UTF8);
+    LoadLangFile(Own);
+    TFile.Delete(Own);
+    Chk.AreEqual('Mine', SLang('shelllistview.col.modified'), 'the application''s');
+    Chk.AreEqual('크기', SLang('shelllistview.col.size'), 'the others stay');
+  finally
+    ChangeLanguage(Shown);
+  end;
+end;
+
+procedure TControlsTests.Downloads_IsTheDownloadsFolder;
+begin
+  Chk.IsFalse(SameText(ExcludeTrailingPathDelimiter(TPath.GetDownloadsPath), ExcludeTrailingPathDelimiter(TPath.GetCachePath)),
+    'not the local application data');
+  Chk.IsTrue(TPath.GetDownloadsPath <> '', TPath.GetDownloadsPath);
+end;
+
+{ the shell calls a .zip a folder: in the list it is a file, with its size and date }
+procedure TControlsTests.ShellList_ZipIsAFile;
+const
+  { an empty archive }
+  EmptyZip: array[0..21] of Byte = ($50, $4B, 5, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+begin
+  var Folder := TPath.Combine(TPath.GetTempPath, 'lumi-shell-list-' + IntToStr(GetCurrentProcessId));
+  TDirectory.CreateDirectory(TPath.Combine(Folder, 'inner'));
+  var Bytes: TBytes;
+  SetLength(Bytes, Length(EmptyZip));
+  Move(EmptyZip, Bytes[0], Length(EmptyZip));
+  TFile.WriteAllBytes(TPath.Combine(Folder, 'archive.zip'), Bytes);
+  var Host := TForm.CreateNew(nil);
+  try
+    Host.SetBounds(0, 0, 400, 300);
+    var List := TShellListView.Create(Host);
+    List.AsyncLoad := False;
+    List.Parent := Host;
+    List.RootFolder := Folder;
+    Chk.AreEqual(2, List.Count, 'the folder and the archive');
+    Chk.IsTrue(TShellNode(List.Items[0].Data).IsFolder, 'the folder first');
+    Chk.IsFalse(TShellNode(List.Items[1].Data).IsFolder, 'the archive is a file');
+    Chk.IsTrue(List.Items[1].SubItems[0] <> '', 'its size');
+    Chk.IsTrue(List.Items[1].SubItems[2] <> '', 'its date');
+  finally
+    Host.Free;
+    TDirectory.Delete(Folder, True);
   end;
 end;
 

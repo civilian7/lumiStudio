@@ -1379,14 +1379,13 @@ end;
 
 class function TPath.GetDownloadsPath: string;
 begin
-  Result:='';
-    Result:=GetWindowsSpecialDir(CSIDL_LOCAL_APPDATA, False);
+  { it has no CSIDL }
+  Result := GetWindowsSpecialDir(FOLDERID_Downloads, False);
 end;
 
 class function TPath.GetSharedDownloadsPath: string;
 begin
-  Result:='';
-    Result:=GetWindowsSpecialDir(CSIDL_COMMON_APPDATA, False);
+  Result := GetWindowsSpecialDir(FOLDERID_PublicDownloads, False);
 end;
 
 class function TPath.GetRingtonesPath: string;

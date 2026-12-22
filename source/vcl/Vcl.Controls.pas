@@ -2381,6 +2381,9 @@ uses
   Vcl.UIAutomation;   { UIA_*PropertyId — 변경 통지에 쓰는 속성 Id }
 {$ENDREGION}
 
+{$embedstr ControlsLangKorean 'lang\ui\ko.lang'}
+{$embedstr ControlsLangEnglish 'lang\ui\en.lang'}
+
 type
   { <c>TControl.Caption</c> 은 <c>protected</c> 라 밖에서 읽고 쓸 수 없다 — 파생 선언으로
     가시성을 연다(VCL 에서 오래 쓰는 수법). <see cref="SCApplyDisplayText"/> 가 쓴다. }
@@ -6648,6 +6651,9 @@ initialization
   ControlsResStrings[3].Res := @SBaseDesign_Edit; ControlsResStrings[3].Name := 'SBaseDesign_Edit';
   ControlsResStrings[4].Res := @SBaseDisplayTextNotAcceptedFormat; ControlsResStrings[4].Name := 'SBaseDisplayTextNotAcceptedFormat';
   SCRegisterResStrings('Vcl.Controls', ControlsResStrings);
+  { 컨트롤들의 문구 — 언어 파일이 없는 앱에서도 나오게 코드에 든다 }
+  RegisterLangText('ko', ControlsLangKorean);
+  RegisterLangText('en', ControlsLangEnglish);
   { 주의: Vcl.AnimEngine(core, FBCore)은 vcl370 을 non-delay 로 끌고 들어오지 않으려고 TControl 을
     직접 참조하지 않는다 — 프레임 끝 무효화는 GSCAnimInvalidateProc 훅을 통해서만 일어난다.
     이 유닛(Vcl.Controls)이 그 기본 구현을 등록한다. 등록 위치로 Vcl.Controls 를 고른 근거:

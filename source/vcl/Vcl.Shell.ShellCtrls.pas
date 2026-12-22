@@ -762,10 +762,11 @@ var
   Attributes: ULONG;
   Item: PItemIDList;
 begin
-  Attributes := SFGAO_FOLDER;
+  { a file the shell opens as a folder (.zip, .cab) is a file: it has a stream }
+  Attributes := SFGAO_FOLDER or SFGAO_STREAM;
   Item := FPIDL;
   Result := Succeeded(GetParentShellFolder.GetAttributesOf(1, @Item, @Attributes)) and
-    (Attributes and SFGAO_FOLDER <> 0);
+    (Attributes and (SFGAO_FOLDER or SFGAO_STREAM) = SFGAO_FOLDER);
 end;
 
 
@@ -1243,6 +1244,12 @@ begin
       try
         var LChild := TShellFolder.Create(LHolder, LChildPidl, LFolderSF);
         try
+          { 폴더만 달라고 해도 셸은 ZIP 을 함께 준다 — 파일이므로 폴더 트리에는 내지 않는다 }
+          if not AIncludeFiles and not LChild.IsFolder then
+          begin
+            Continue;
+          end;
+
           var LNode := TShellNode.Create;
           try
             LNode.FDisplayName  := LChild.DisplayName;
