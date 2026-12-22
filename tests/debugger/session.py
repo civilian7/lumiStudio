@@ -425,4 +425,108 @@ try:
     spawn_run.wait(timeout=10)
 except subprocess.TimeoutExpired:
     spawn_run.kill()
+
+# a run to a line without code refused with the program where it was; Trace to Next Source Line from the program's begin
+debugger = subprocess.Popen([str(ROOT / 'bin' / 'lumidbg.exe'), 'run', str(EXE)], stdin=subprocess.PIPE,
+                            stdout=subprocess.PIPE, text=True, encoding='utf-8', bufsize=1)
+events = queue.Queue()
+log = []
+threading.Thread(target=read_events, daemon=True).start()
+wait('ready')
+send({'cmd': 'runto', 'file': 'Debuggee.pas', 'line': 90})
+refused = wait('error')
+check(refused and refused.get('stopped') is True, 'debugger: a run to no line refused, still stopped', refused)
+send({'cmd': 'runto', 'file': 'Debuggee.pas', 'line': 16})
+at_begin = wait('stopped')
+check(at_begin and at_begin.get('line') == 16, "debugger: a run to the program's begin", at_begin)
+next_lines = []
+for _ in range(3):
+    send({'cmd': 'nextline', 'folder': str(ROOT / 'tests' / 'debugger')})
+    landed = wait('stopped')
+    next_lines.append(landed and landed.get('line'))
+check(next_lines[:2] == [17, 18] and next_lines[2] in (9, 10), 'debugger: trace to the next source line', next_lines)
+types_source = (ROOT / 'tests' / 'debugger' / 'DebugTypes.pas').read_text(encoding='utf-8').splitlines()
+sort_line = next(i + 1 for i, line in enumerate(types_source) if 'Pointers.Sort(' in line)
+compare_begin = next(i + 2 for i, line in enumerate(types_source) if line.startswith('function CompareBack'))
+send({'cmd': 'runto', 'file': 'DebugTypes.pas', 'line': sort_line})
+at_sort = wait('stopped')
+while at_sort and at_sort.get('reason') == 'exception':
+    send({'cmd': 'runto', 'file': 'DebugTypes.pas', 'line': sort_line})
+    at_sort = wait('stopped')
+send({'cmd': 'nextline', 'folder': str(ROOT / 'tests' / 'debugger')})
+called_back = wait('stopped')
+check(at_sort and at_sort.get('line') == sort_line and called_back and called_back.get('line') == compare_begin,
+      'debugger: trace to the next source line, into a routine called back', [at_sort, called_back])
+send({'cmd': 'stop'})
+try:
+    debugger.wait(timeout=10)
+except subprocess.TimeoutExpired:
+    debugger.kill()
+# a step over that line: to the next one, once
+debugger = subprocess.Popen([str(ROOT / 'bin' / 'lumidbg.exe'), 'run', str(EXE)], stdin=subprocess.PIPE,
+                            stdout=subprocess.PIPE, text=True, encoding='utf-8', bufsize=1)
+events = queue.Queue()
+log = []
+threading.Thread(target=read_events, daemon=True).start()
+wait('ready')
+send({'cmd': 'break', 'file': 'DebugTypes.pas', 'line': sort_line})
+send({'cmd': 'continue'})
+stop = wait('stopped')
+while stop and stop.get('reason') == 'exception':
+    send({'cmd': 'continue'})
+    stop = wait('stopped')
+send({'cmd': 'next'})
+over = wait('stopped')
+check(over and over.get('line') == sort_line + 1, 'debugger: a step over a line with a temporary', over)
+send({'cmd': 'stop'})
+try:
+    debugger.wait(timeout=10)
+except subprocess.TimeoutExpired:
+    debugger.kill()
+# operators in an expression, and in a breakpoint's condition (both sides, brackets, an enumeration's value by its name)
+debugger = subprocess.Popen([str(ROOT / 'bin' / 'lumidbg.exe'), 'run', str(EXE)], stdin=subprocess.PIPE,
+                            stdout=subprocess.PIPE, text=True, encoding='utf-8', bufsize=1)
+events = queue.Queue()
+log = []
+threading.Thread(target=read_events, daemon=True).start()
+wait('ready')
+bump_line = next(i + 1 for i, line in enumerate(types_source) if line.strip() == 'Bump(Count, 0);')
+send({'cmd': 'break', 'file': 'DebugTypes.pas', 'line': bump_line - 1, 'condition': '(Count > 1) and (Box.Width = 8)'})
+send({'cmd': 'break', 'file': 'DebugTypes.pas', 'line': bump_line, 'condition': "(Kind = ckGreen) and ((Box.Width - 1) * 2 = 12) and not (Name = 'x')"})
+send({'cmd': 'continue'})
+stop = wait('stopped')
+while stop and stop.get('reason') == 'exception':
+    send({'cmd': 'continue'})
+    stop = wait('stopped')
+check(stop and stop.get('line') == bump_line, "debugger: a condition's operators", stop)
+wrong = []
+for text, expected in {'1 + 2 * 3': '7', '(1 + 2) * 3': '9', '-Box.Width + 10': '3', 'Box.Width / 2': '3.5', 'Box.Width div 2': '3',
+                       'Box.Width mod 4 = 3': 'True', 'List[0] + List[1]': '11', "Name + '!'": "'Seoul!'", 'Point.Y > Point.X': 'True',
+                       'Kind = ckGreen': 'True', 'Kind <> ckGreen': 'False', '$10 or 1': '17', '1 shl 4': '16', 'not (Count = Count)': 'False',
+                       '(Count = Count) or (NoSuch > 1)': 'True', "'it''s' = 'it''s'": 'True', 'Box <> nil': 'True', 'Box = nil': 'False', 'nil = nil': 'True',
+                       'Box.Width div 0': None, 'Box.Width + NoSuch': None, 'Box.Width +': None, "Name + 1": None}.items():
+    send({'cmd': 'eval', 'expr': text, 'id': 'calc'})
+    answer = wait('value') or {}
+    if (answer.get('value') if answer.get('ok') else None) != expected:
+        wrong.append([text, answer.get('value'), answer.get('error')])
+check(not wrong, 'debugger: operators in an expression', wrong)
+send({'cmd': 'eval', 'expr': 'Debuggee.Twice(4) + 1', 'id': 'calls', 'calls': True})
+with_call = wait('value')
+check(with_call and with_call.get('value') == '9', 'debugger: a call within an expression', with_call)
+send({'cmd': 'stop'})
+try:
+    debugger.wait(timeout=10)
+except subprocess.TimeoutExpired:
+    debugger.kill()
+# the profiler: a wait counted for the system's module by its name (--wait: Sleep(3000))
+profile = subprocess.Popen([str(ROOT / 'bin' / 'lumidbg.exe'), 'profile', str(EXE), '--wait'], stdin=subprocess.PIPE,
+                           stdout=subprocess.PIPE, text=True, encoding='utf-8', errors='replace')
+try:
+    profiled = profile.stdout.read()  # its input stays open: the end of it ends the debugger
+finally:
+    profile.stdin.close()
+    profile.wait(timeout=10)
+sampled = [json.loads(line) for line in profiled.splitlines() if line.startswith('{') and '"profile"' in line]
+top = next((e for e in sampled if e.get('kind') == 'routine'), {})
+check(top.get('name', '').lower() == 'ntdll.dll', "debugger: the profiler names the system's module", top)
 sys.exit(failures)

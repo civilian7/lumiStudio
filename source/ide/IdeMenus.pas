@@ -641,7 +641,7 @@ const
     (Level: 1; Id: 'run.addBreakpoint'; Title: @SCmdRunAddBreakpoint; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
     (Level: 2; Id: 'run.addBreakpoint.source'; Title: @SCmdRunAddBreakpointSource; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 2; Id: 'run.addBreakpoint.address'; Title: @SCmdRunAddBreakpointAddress; Shortcut: ''; IsMenu: False; When: 'debugging'; Hidden: False),
-    (Level: 2; Id: 'run.addBreakpoint.data'; Title: @SCmdRunAddBreakpointData; Shortcut: ''; IsMenu: False; When: 'debugging'; Hidden: False),
+    (Level: 2; Id: 'run.addBreakpoint.data'; Title: @SCmdRunAddBreakpointData; Shortcut: ''; IsMenu: False; When: 'paused'; Hidden: False),
     (Level: 2; Id: 'run.addBreakpoint.module'; Title: @SCmdRunAddBreakpointModule; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'run.toggleBreakpoint'; Title: @SCmdRunToggleBreakpoint; Shortcut: 'F5'; IsMenu: False; When: 'code'; Hidden: False),
     (Level: 0; Id: 'component'; Title: @SCmdComponent; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),

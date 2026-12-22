@@ -711,6 +711,8 @@ type
     function CanRemoveNode(ANode: TTreeNode): Boolean;
     { the shown form's file, else the form of the shown tab's unit; '' without one }
     function ShownFormFile: string;
+    { a test project to run (said when there is none) }
+    function HasTests: Boolean;
     { the folder of the document or document folder chosen in the project manager ('' none) }
     function SelectedDocFolder: string;
     { the File > New commands the IDE does (New Items lists them) }
@@ -4541,7 +4543,7 @@ begin
 
   { Delphi's F9: under the debugger (paused: on) }
   Router.Route('run.run', procedure begin Debugging.DebugRun; end);
-  Router.Route('run.withoutDebugging', procedure begin SaveAll; ProjectArea.BuildProject; if LastBuildOk then Runner.RunProgram; end);
+  Router.Route('run.withoutDebugging', procedure begin ProjectArea.BuildWithDependencies('build'); if LastBuildOk then Runner.RunProgram; end);
   Router.Route('run.stepOver', procedure begin Debugging.DebugStep(False); end);
   Router.Route('run.traceInto', procedure begin Debugging.DebugStep(True); end);
 
@@ -4587,7 +4589,7 @@ begin
   Router.Route('help.whatsNew', procedure begin Win32.UI.Shell.ShellExecuteW(0, 'open', PWideChar(UnicodeString(IdeReleaseNotesUrl)), nil, nil, SW_SHOWNORMAL); end);
 
   { Shift+F7: into the call, to the next line that has source (the debugger stops only on those) }
-  Router.Route('run.traceToNextLine', procedure begin Debugging.DebugStep(True); end);
+  Router.Route('run.traceToNextLine', procedure begin Debugging.DebugNextLine; end);
 
   Router.Route('file.saveProjectAs', procedure
     begin
@@ -4697,8 +4699,8 @@ begin
   Router.Route('view.dataExplorer', procedure begin RefreshDataExplorer; ViewPanel('dataExplorer'); end);
   Router.Route('view.testExplorer', procedure begin ViewPanel('tests'); if Length(Testing.TestsFound) = 0 then Testing.RefreshTests; end);
   Router.Route('run.profile', procedure begin Runner.ProfileRun; end);
-  Router.Route('run.runTests', procedure begin ShowDockPanel('tests'); SaveAll; Testing.RunTests(''); end);
-  Router.Route('run.debugTests', procedure begin ShowDockPanel('tests'); Testing.DebugTest(''); end);
+  Router.Route('run.runTests', procedure begin if HasTests then begin ShowDockPanel('tests'); SaveAll; Testing.RunTests(''); end; end);
+  Router.Route('run.debugTests', procedure begin if HasTests then begin ShowDockPanel('tests'); Testing.DebugTest(''); end; end);
   Router.Route('view.modelView', procedure begin ModelViewer.Show; end);
   Router.Route('view.flowchart', procedure begin ModelViewer.ToggleFlow; end);
 
@@ -5041,12 +5043,7 @@ begin
 
   Router.Route('run.untilReturn', procedure
   begin
-    if Debugging.DebugRunning and Debugging.DebugPaused then
-    begin
-      Debugging.DebugPaused := False;
-      Debugging.ExecutionFile := '';
-      Debugging.DebugSend('{"cmd":"out"}');
-    end;
+    Debugging.LetGo('{"cmd":"out"}');
   end);
 
   Router.Route('run.showExecutionPoint', procedure
@@ -5082,17 +5079,7 @@ begin
 
   Router.Route('run.evaluate', procedure
   begin
-    { Delphi's Evaluate: the answer in the messages }
-    var Expression := ExpressionAtCaret;
-    if SCInputQuery(DialogCaption(SRes(@SCmdRunEvaluate)), SRes(@SPromptExpression), Expression) and Debugging.DebugPaused then
-    begin
-      var Assignment := Pos(':=', Expression);
-      if Assignment > 0 then
-        Log(Trim(Copy(Expression, 1, Assignment - 1)) + ' = ' + Debugging.DebugAssign(Copy(Expression, 1, Assignment - 1),
-          Copy(Expression, Assignment + 2, MaxInt)))
-      else
-        Log(Expression + ' = ' + Debugging.DebugEvaluate(Expression, True));
-    end;
+    Debugging.ShowEvaluate(ExpressionAtCaret);
   end);
 
   Router.Route('view.bookmarks', procedure begin ShowBookmarks; ViewPanel('bookmarks'); end);
@@ -7042,6 +7029,16 @@ begin
     Exit(not ANode.Bold);
   Result := (ProjectArea.GroupFile <> '') and DirectoryExists(ANode.Hint) and
     not SameText(ExcludeTrailingPathDelimiter(ANode.Hint), ExcludeTrailingPathDelimiter(FFolder));
+end;
+
+function TIdeShell.HasTests: Boolean;
+begin
+  Result := Testing.TestProjectFolder <> '';
+  if Result then
+    Exit;
+  Log(SRes(@STestsNoProject));
+  if not Vcl.Base.Forms.Application.Unattended then
+    ShowMessageBox(SRes(@STestsNoProject), mkInformation, [mbnOk]);
 end;
 
 function TIdeShell.ShownFormFile: string;
@@ -15342,16 +15339,9 @@ begin
   var Line := Editor.TextPosition.Line + 1;
   var Command := '{"cmd":"runto","file":' + JsonQuote(FileName) + ',"line":' + IntToStr(Line) + '}';
   if not Debugging.DebugRunning then
-  begin
-    Debugging.PendingRunTo := Command;
-    Debugging.DebugRun;
-  end
-  else if Debugging.DebugPaused then
-  begin
-    Debugging.DebugPaused := False;
-    Debugging.ExecutionFile := '';
-    Debugging.DebugSend(Command);
-  end;
+    Debugging.DebugRun(Command)
+  else
+    Debugging.LetGo(Command);
 end;
 
 { the selection, else the name (with its .fields) at the caret }

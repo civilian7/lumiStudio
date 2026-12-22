@@ -94,6 +94,21 @@ begin
   Result := A + B * 10 + C * 100 + D * 1000 + E * 10000;
 end;
 
+function CompareBack(AFirst, ASecond: Pointer): Integer;
+begin
+  Result := Ord(PtrUInt(AFirst) > PtrUInt(ASecond));
+end;
+
+{ a routine called back from code without lines; its caller's line has a temporary the compiler puts on the begin }
+procedure SortBack;
+begin
+  var Pointers := TList.Create;
+  Pointers.Add(Pointer(2));
+  Pointers.Add(Pointer(1));
+  Pointers.Sort(@CompareBack);
+  Pointers.Free;
+end;
+
 procedure Bump(var ACount: Integer; AStep: Integer);
 begin
   Inc(ACount, AStep);
@@ -192,6 +207,7 @@ begin
   Strings.Free;
   Items.Free;
   Owner.Free;
+  SortBack;
 end;
 
 end.

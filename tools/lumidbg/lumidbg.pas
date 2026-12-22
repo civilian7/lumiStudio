@@ -31,7 +31,7 @@
 {$R lumidbg.res}
 
 uses
-  Windows, SysUtils, Classes, Math, SyncObjs, Generics.Collections, System.Json, DwarfLines, DwarfInfo;
+  Windows, SysUtils, Classes, Math, SyncObjs, Generics.Collections, System.Json, DwarfLines, DwarfInfo, DebugExpr;
 
 { kernel32's, not in the Windows unit }
 function QueryFullProcessImageNameW(hProcess: THandle; dwFlags: DWORD; lpExeName: PWideChar;
@@ -107,6 +107,8 @@ type
     Temporary: Boolean;
     { run to cursor: a temporary one that stops }
     RunTo: Boolean;
+    { a line Trace to Next Source Line stops at }
+    NextLine: Boolean;
     { stop only when it holds ("Count > 2", "Name = 'x'", "Flag") }
     Condition: string;
     { Delphi's breakpoint properties: it acts from its PassCount-th pass on (the condition holding); NoBreak: it
@@ -202,7 +204,8 @@ end;
 { ACode: Windows' error (740 the program needs elevation, 5 access denied - the IDE asks to start elevated) }
 procedure EmitError(const AText: string; ACode: Cardinal = 0);
 begin
-  var Event := JsonObjectOf(['event', 'error', 'message', AText]);
+  { stopped: the program is still where it stopped (a step or a run-to refused) }
+  var Event := JsonObjectOf(['event', 'error', 'message', AText, 'stopped', Stopped]);
   if ACode <> 0 then
     Event.I['code'] := ACode;
   Emit(Event);
@@ -412,7 +415,7 @@ procedure Arm(AAddress: UInt64; const AFile: string; ALine: Integer; ATemporary:
 begin
   if BreakpointAt(AAddress) >= 0 then
     Exit;
-  var Breakpoint: TBreakpoint;
+  var Breakpoint := Default(TBreakpoint);
   Breakpoint.Address := AAddress;
   Breakpoint.Original := ReadByte(AAddress);
   Breakpoint.File_ := AFile;
@@ -465,22 +468,61 @@ begin
     Emit(Result_);
 end;
 
-{ run to cursor: a temporary breakpoint that stops (the first address of the line) }
+{ run to cursor: a temporary breakpoint that stops (each address of the line) }
 function RunTo(const AFile: string; ALine: Integer): Boolean;
 begin
   var Actual: Integer;
   var Addresses := Lines.AddressesOf(AFile, ALine, Actual);
   Result := Length(Addresses) > 0;
-  if not Result then
-    Exit;
-  var At := UInt64(Int64(Addresses[0]) + LoadOffset);
-  if BreakpointAt(At) >= 0 then
-    Exit;
-  Arm(At, AFile, Actual, True);
-  var Index := BreakpointAt(At);
-  var Breakpoint := Breakpoints[Index];
-  Breakpoint.RunTo := True;
-  Breakpoints[Index] := Breakpoint;
+  { every address of the line: the program's begin has the end's too, and which one runs first is not known }
+  for var Address in Addresses do
+  begin
+    var At := UInt64(Int64(Address) + LoadOffset);
+    if BreakpointAt(At) >= 0 then
+      Continue;
+    Arm(At, AFile, Actual, True);
+    var Index := BreakpointAt(At);
+    var Breakpoint := Breakpoints[Index];
+    Breakpoint.RunTo := True;
+    Breakpoints[Index] := Breakpoint;
+  end;
+end;
+
+{ Delphi's Trace to Next Source Line: every statement of AFolder's sources stops the thread that gets there first - a
+  routine called back from code without lines too, which a step into goes over. The line stopped at is left out. }
+function RunToAnyLine(const AFolder: string; AFrom: UInt64): Boolean;
+begin
+  Result := False;
+  var Beside := ExtractFilePath(ParamStr(2));
+  var Prefix := LowerCase(IncludeTrailingPathDelimiter(AFolder));
+  var FromFile := '';
+  var FromLine := 0;
+  Lines.LineOf(UInt64(Int64(AFrom) - LoadOffset), FromFile, FromLine);
+  { which of the files are the folder's: asked once each }
+  var Inside: TArray<Boolean>;
+  SetLength(Inside, Lines.Files.Count);
+  for var I := 0 to High(Inside) do
+  begin
+    var Name := Lines.Files[I];
+    { the RTL's files name folders that are not there: only a file that is }
+    var Full := LowerCase(ExpandFileName(if ExtractFileDrive(Name) <> '' then Name else Beside + Name));
+    Inside[I] := (Full.StartsWith(Prefix) and FileExists(Full)) or FileExists(Prefix + ExtractFileName(Name));
+  end;
+  for var Row in Lines.Rows do
+  begin
+    if not Row.IsStatement or Row.EndSequence or (Row.FileIndex < 0) or not Inside[Row.FileIndex] or
+      ((Row.Line = FromLine) and SameText(Lines.Files[Row.FileIndex], FromFile)) then
+      Continue;
+    var At := UInt64(Int64(Row.Address) + LoadOffset);
+    if BreakpointAt(At) >= 0 then
+      Continue;
+    Arm(At, Lines.Files[Row.FileIndex], Row.Line, True);
+    var Breakpoint := Breakpoints[Breakpoints.Count - 1];
+    Breakpoint.RunTo := True;
+    Breakpoint.NextLine := True;
+    Breakpoints[Breakpoints.Count - 1] := Breakpoint;
+    Result := True;
+  end;
 end;
 
 { Delphi's address breakpoint: int3 at a code address (a process address, "$..." or decimal), its line when the
@@ -901,6 +943,9 @@ begin
   Stopped := False;
 end;
 
+{ a statement's inner code the compiler puts on its routine's begin line (a temporary made ready): not that line again }
+function InsideStatement(AAddress: UInt64): Boolean; forward;
+
 { after a step lands at AAddress: stop on another line, step on, or leave code without lines by its return }
 procedure StepLanded(AAddress: UInt64);
 begin
@@ -908,7 +953,7 @@ begin
   var Line: Integer;
   var Known := LineAt(AAddress, FileName, Line);
   var Context := ThreadContext(ThreadOf(StopThread));
-  if Known and ((Line <> StepLine) or not SameText(FileName, StepFile)) then
+  if Known and ((Line <> StepLine) or not SameText(FileName, StepFile)) and not InsideStatement(AAddress) then
   begin
     StepMode := smNone;
     DropTemporaries;
@@ -943,6 +988,27 @@ var
   WatchAddresses: array[0..3] of UInt64;
   WatchSizes: array[0..3] of Integer;
   WatchNames: array[0..3] of string;
+
+procedure EnsureVariables; forward;
+
+function InsideStatement(AAddress: UInt64): Boolean;
+begin
+  Result := False;
+  EnsureVariables;
+  var Start := Variables.RoutineStart(Variables.RoutineAt(AAddress));
+  var FileName, BeginFile: string;
+  var Line, BeginLine: Integer;
+  if (Start = 0) or not LineAt(AAddress, FileName, Line) or not LineAt(Start, BeginFile, BeginLine) or
+    (Line <> BeginLine) or not SameText(FileName, BeginFile) then
+    Exit;
+  { another line between the routine's start and here: the begin was left before }
+  for var Row in Lines.Rows do
+  begin
+    var At := UInt64(Int64(Row.Address) + LoadOffset);
+    if (At > Start) and (At < AAddress) and not Row.EndSequence and Row.IsStatement and (Row.Line <> BeginLine) then
+      Exit(True);
+  end;
+end;
 
 { the debug registers of a thread as the watches say: DR0..3 the addresses, DR7 on for writes of their size }
 procedure ApplyWatches(AThread: THandle);
@@ -1390,6 +1456,28 @@ end;
 function EvaluateCall(const AExpression: string; AFrame: Integer; const AId: string; out AItem: TVariable; out AError: string): Boolean;
   forward;
 
+{ an expression with operators, over the frame's variables (and calls into the program, ACalls) }
+function CalculateIn(const AExpression: string; AFrame: Integer; const AId: string; ACalls: Boolean;
+  out AValue, ATypeName, AError: string): TCalculated;
+begin
+  Result := Calculate(AExpression,
+    function(const AText: string; out AShown, AProblem: string): Boolean
+    begin
+      var Registers: TRegisters;
+      var Item: TVariable;
+      AProblem := 'no frame';
+      Result := FrameRegisters(AFrame, Registers) and Variables.Evaluate(AText, Registers[16], Registers, Item, AProblem);
+      if not Result and ACalls then
+      begin
+        var CallError: string;
+        Result := EvaluateCall(AText, AFrame, AId, Item, CallError);
+        if not Result and (CallError <> '') and not CallError.StartsWith('no routine') then
+          AProblem := CallError;
+      end;
+      AShown := Item.Value;
+    end, AValue, ATypeName, AError);
+end;
+
 { ACalls: Evaluate's "allow function calls" - what is not a variable may be a call into the program (a tooltip
   never calls: it would run the program's code under the mouse) }
 procedure EmitValue(const AExpression: string; AFrame: Integer; const AId: string; ACalls: Boolean = False);
@@ -1399,7 +1487,23 @@ begin
   var Item: TVariable;
   var Error := 'no frame';
   var Ok := FrameRegisters(AFrame, Registers) and Variables.Evaluate(AExpression, Registers[16], Registers, Item, Error);
-  if not Ok and ACalls then
+  { operators: calculated over the operands, each a variable or, when calls are allowed, a call }
+  var Calculated := calcOperand;
+  if not Ok and (Error <> 'no frame') then
+  begin
+    var Value, ValueType, CalculateError: string;
+    Calculated := CalculateIn(AExpression, AFrame, AId, ACalls, Value, ValueType, CalculateError);
+    if Calculated = calcDone then
+    begin
+      Ok := True;
+      Item := Default(TVariable);
+      Item.Value := Value;
+      Item.TypeName := ValueType;
+    end
+    else if Calculated = calcFailed then
+      Error := CalculateError;
+  end;
+  if not Ok and ACalls and (Calculated = calcOperand) then
   begin
     var CallError: string;
     Ok := EvaluateCall(AExpression, AFrame, AId, Item, CallError);
@@ -1419,8 +1523,7 @@ begin
   Emit(Event);
 end;
 
-{ a breakpoint's condition: "<expression> <op> <value>" (=, <>, <, <=, >, >=; numbers compared as numbers, text
-  without its quotes), or an expression alone that is True. An expression that cannot be evaluated: it stops }
+{ a breakpoint's condition: an expression that is True. One that cannot be evaluated: it stops }
 function ConditionHolds(const ACondition: string): Boolean;
 begin
   Result := True;
@@ -1428,44 +1531,13 @@ begin
   var Registers: TRegisters;
   if not FrameRegisters(0, Registers) then
     Exit;
-  var Text := Trim(ACondition);
-  var Op := '';
-  var Left := Text;
-  var Right := '';
-  for var Candidate in ['<>', '<=', '>=', '=', '<', '>'] do
-  begin
-    var At := Pos(Candidate, Text);
-    if At > 0 then
-    begin
-      Op := Candidate;
-      Left := Trim(Copy(Text, 1, At - 1));
-      Right := Trim(Copy(Text, At + Length(Candidate), MaxInt));
-      Break;
-    end;
-  end;
   var Item: TVariable;
   var Error: string;
-  if not Variables.Evaluate(Left, Registers[16], Registers, Item, Error) then
-    Exit;
-  if Op = '' then
+  if Variables.Evaluate(ACondition, Registers[16], Registers, Item, Error) then
     Exit(SameText(Item.Value, 'True'));
-  var Value := Item.Value;
-  if (Length(Value) >= 2) and (Value[1] = '''') then
-    Value := Copy(Value, 2, Length(Value) - 2).Replace('''''', '''');
-  if (Length(Right) >= 2) and (Right[1] = '''') then
-    Right := Copy(Right, 2, Length(Right) - 2).Replace('''''', '''');
-  var Compared: Integer;
-  var LeftNumber, RightNumber: Double;
-  if TryStrToFloat(Value, LeftNumber) and TryStrToFloat(Right, RightNumber) then
-    Compared := CompareValue(LeftNumber, RightNumber)
-  else
-    Compared := CompareText(Value, Right);
-  if Op = '=' then Result := Compared = 0
-  else if Op = '<>' then Result := Compared <> 0
-  else if Op = '<' then Result := Compared < 0
-  else if Op = '<=' then Result := Compared <= 0
-  else if Op = '>' then Result := Compared > 0
-  else Result := Compared >= 0;
+  var Value, ValueType: string;
+  if CalculateIn(ACondition, 0, '', False, Value, ValueType, Error) = calcDone then
+    Result := SameText(Value, 'True');
 end;
 
 { the IDE's heap snapshot while the program stands: the RTL's snapshot thread (named lumi-heap) alone run until it
@@ -2014,7 +2086,7 @@ begin
         end;
       end;
     end
-    else if ((Name = 'out') or (Name = 'runto') or (Name = 'next') or (Name = 'step')) and Stopped and
+    else if ((Name = 'out') or (Name = 'runto') or (Name = 'next') or (Name = 'step') or (Name = 'nextline')) and Stopped and
       (LateLanding <> 0) and (LateThread = StopThread) then
       { its registers are the call's until it ends: a step would go through the call }
       EmitError('the thread is still in an earlier call: run the program to let it end')
@@ -2099,6 +2171,21 @@ begin
         StepMode := smNone;
         Resume(StopThread, ResumeStatus);
         ResumeStatus := DBG_CONTINUE;
+      end;
+    end
+    else if Name = 'nextline' then
+    begin
+      if Stopped then
+      begin
+        if RunToAnyLine(Command.S['folder'], ThreadContext(ThreadOf(StopThread))^.Rip) then
+        begin
+          Stopped := False;
+          StepMode := smNone;
+          Resume(StopThread, ResumeStatus);
+          ResumeStatus := DBG_CONTINUE;
+        end
+        else
+          EmitError('no line of the project to stop at');
       end;
     end
     else if (Name = 'next') or (Name = 'step') then
@@ -2366,7 +2453,12 @@ begin
       else if HasLine then
         Key := ExtractFileName(FileName) + #9 + FileName + #9 + '0'
       else
-        Key := '?' + #9 + '' + #9 + '0';
+      begin
+        { a module without lines (the system's: a wait, a call into it): its name }
+        var ModuleName := '';
+        var Offset: UInt64 := 0;
+        Key := (if ModuleAt(Pair.Key, ModuleName, Offset) then ModuleName else '?') + #9 + '' + #9 + '0';
+      end;
       var Count := 0;
       Routines.TryGetValue(Key, Count);
       Routines.AddOrSetValue(Key, Count + Pair.Value);
@@ -2618,10 +2710,12 @@ begin
                 if Stopped then
                   Continue;
               end
-              else if Breakpoint.RunTo then
+              else if Breakpoint.RunTo and not (Breakpoint.NextLine and InsideStatement(Address)) then
               begin
                 DropTemporaries;
-                EmitStopped('cursor', Address);
+                { the thread that got there: its stack and values are the ones shown }
+                StopThread := Event.dwThreadId;
+                EmitStopped(if Breakpoint.NextLine then 'step' else 'cursor', Address);
                 Continue;
               end
               else if not Breakpoint.Temporary then

@@ -55,6 +55,8 @@ type
     procedure WriteRunSettings(const AFolder: string; const ASettings: TRunSettings);
     { what Run starts: the host program when the project has one, else the program built; its working folder }
     function RunTarget: string;
+    { ATarget is a program; a package or a library needs a host one (Delphi's): said }
+    function CanStart(const ATarget: string): Boolean;
     function RunFolder: string;
     function RunEnvironment: TArray<string>;
     procedure ResetProgram;
@@ -76,7 +78,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.IOUtils, Win32.System.Threading, System.Json, System.Lang, System.Process, IdeShell, IdeStrings, LumiProjectFile;
+  System.IOUtils, Win32.System.Threading, System.Json, System.Lang, System.Process, System.UITypes, Vcl.Base.Dialogs, IdeShell, IdeStrings, LumiProjectFile;
 {$ENDREGION}
 
 type
@@ -389,6 +391,17 @@ begin
     Result := ExpandFileName(TPath.Combine(Shell.FFolder, Host));
 end;
 
+function TIdeRun.CanStart(const ATarget: string): Boolean;
+begin
+  Result := SameText(ExtractFileExt(ATarget), '.exe');
+  if Result then
+    Exit;
+  var Said := SRes(@SRunNeedsHost, [ExtractFileName(ATarget)]);
+  Shell.Log(Said, okWarning);
+  if not Vcl.Base.Forms.Application.Unattended then
+    ShowMessageBox(Said, mkInformation, [mbnOk]);
+end;
+
 function TIdeRun.RunFolder: string;
 begin
   var Folder := ReadRunSettings(Shell.FFolder).Folder;
@@ -410,11 +423,11 @@ begin
   Shell.SaveAll;
   Shell.BuildForDebugging := True;
   try
-    Shell.ProjectArea.BuildProject;
+    Shell.ProjectArea.BuildWithDependencies('build');
   finally
     Shell.BuildForDebugging := False;
   end;
-  if Shell.LastBuildOk and (Shell.LastOutput <> '') then
+  if Shell.LastBuildOk and (Shell.LastOutput <> '') and CanStart(RunTarget) then
     ProfileProgram(RunTarget, SplitArguments(RunParameters));
 end;
 
@@ -475,6 +488,8 @@ begin
     Shell.Log(SRes(@SLogRunHostMissing, [Target]), okError);
     Exit;
   end;
+  if not CanStart(Target) then
+    Exit;
   Shell.StartLeakReport(Target);
   try
     try

@@ -96,9 +96,7 @@ begin
       var Kind := ACall.ArgText('kind', 'over');
       if Kind = 'out' then
       begin
-        Debugger.DebugPaused := False;
-        Debugger.ExecutionFile := '';
-        Debugger.DebugSend('{"cmd":"out"}');
+        Debugger.LetGo('{"cmd":"out"}');
       end
       else if (Kind = 'into') or (Kind = 'over') then
         Debugger.DebugStep(Kind = 'into')
@@ -109,9 +107,7 @@ begin
     procedure(ACall: TCommandCall)
     begin
       Paused();
-      Debugger.DebugPaused := False;
-      Debugger.ExecutionFile := '';
-      Debugger.DebugSend('{"cmd":"runto","file":' + JsonValueText(ExtractFileName(ACall.ArgText('path'))) +
+      Debugger.LetGo('{"cmd":"runto","file":' + JsonValueText(ExtractFileName(ACall.ArgText('path'))) +
         ',"line":' + IntToStr(ACall.ArgInt('line', 1)) + '}');
     end, 'debug', '', '', '', Shell);
   RegisterCommand('debug.stop', function: string begin Result := 'Stop debugging'; end,

@@ -79,6 +79,9 @@ type
     DisabledBreakpoints: TStringList;
     BreakpointList: TListBox;
     PendingRunTo: string;
+    { where the program stood when it was let go: it is there again when the debugger refuses }
+    LeftFile: string;
+    LeftLine: Integer;
     constructor Create(AShell: Vcl.WinForms.TWinForm);
     { breakpoints ("file|line") removed: from the debugger too while a program runs }
     procedure DeleteBreakpoints(const AKeys: TArray<string>);
@@ -89,13 +92,20 @@ type
     { Delphi's debugging: F9 runs under the debugger (built with line information), F5 a breakpoint on the
       caret's line, F7 / F8 a step into / over, Ctrl+F2 the end; the line it stopped on and the breakpoints in
       color, the call stack in its panel, the program's output in the messages }
-    procedure DebugRun;
+    { the program built and started in the debugger, or let go on; AStopAt: the run-to command it starts with }
+    procedure DebugRun(const AStopAt: string = '');
+    { the paused program on with a command (continue, a step, out, run to) }
+    procedure LetGo(const ACommand: string);
+    { the run-to command for the program's own begin; '' without one (a package) }
+    function FirstLineStop: string;
     procedure DebugSend(const AJson: string);
     { Delphi's Debugger Exception Notification: the exception's class and message, Break (stay) or Continue, its
       type or its message ignored from now on (the project's rules, .lumi debug.json; no project: Tools > Options) }
     procedure ExceptionNotice;
     procedure DebugWatch(const AExpression: string);
     procedure DebugStep(AInto: Boolean);
+    { Delphi's Trace to Next Source Line }
+    procedure DebugNextLine;
     { the debugger (lumidbg) with these arguments - run <exe> or attach <id> - its events read }
     procedure StartDebugger(const AArguments: TArray<string>; const AProgram: string; AElevated: Boolean = False);
     { Delphi's: a debug session in the Debug Desktop (View > Desktops > Set Debug Desktop) when one is set, the
@@ -144,6 +154,8 @@ type
     { Delphi's Debug Inspector (Run > Inspect, Alt+F5): the expression's value and its members, each opened in place
       or (a double click) inspected in an inspector of its own }
     procedure ShowInspector(const AExpression: string);
+    { Delphi's Evaluate/Modify }
+    procedure ShowEvaluate(const AExpression: string);
     { the inspector's tree: the expression at its root, its members under it }
     procedure FillInspector(ATree: TTreeView; const AExpression: string);
     procedure InspectorNodeDblClick(ANode: TTreeNode);
@@ -192,7 +204,7 @@ implementation
 {$REGION 'uses'}
 uses
   System.UITypes, System.Math, System.RegularExpressions, Win32.System.Threading, Vcl.Events, Vcl.Memo, Vcl.Edit, Vcl.Samples.Spin, Vcl.Labels, Vcl.CheckControls, System.Lang,
-  Vcl.InputDialog, Vcl.Buttons, IdeShell, IdeStrings, IdeMenus, IdeToolPaths;
+  Vcl.InputDialog, Vcl.Buttons, IdeShell, LumiProjectFile, IdeStrings, IdeMenus, IdeToolPaths;
 {$ENDREGION}
 
 { the placeholder child: a node that has members shows its expander before they are read }
@@ -252,7 +264,7 @@ end;
 procedure TIdeDebugger.DebugSend(const AJson: string);
 const
   { the commands that let the program go on (debug.resumed) }
-  Going: array[0..4] of string = ('"continue"', '"step"', '"next"', '"out"', '"runto"');
+  Going: array[0..5] of string = ('"continue"', '"step"', '"nextline"', '"next"', '"out"', '"runto"');
 begin
   if not DebugRunning then
     Exit;
@@ -311,25 +323,33 @@ begin
     Editor.Invalidate;
 end;
 
-procedure TIdeDebugger.DebugRun;
+procedure TIdeDebugger.LetGo(const ACommand: string);
+begin
+  if not DebugRunning or not DebugPaused then
+    Exit;
+  LeftFile := ExecutionFile;
+  LeftLine := ExecutionLine;
+  DebugPaused := False;
+  ExecutionFile := '';
+  DebugSend(ACommand);
+  { the execution line is not one any more }
+  for var I := 0 to Shell.Tabs.PageCount - 1 do
+    Shell.Tabs.Pages[I].Invalidate;
+end;
+
+procedure TIdeDebugger.DebugRun(const AStopAt: string);
 begin
   { paused: on }
   if DebugRunning then
   begin
-    if DebugPaused then
-    begin
-      DebugPaused := False;
-      ExecutionFile := '';
-      DebugSend('{"cmd":"continue"}');
-      for var Index := 0 to Shell.Tabs.PageCount - 1 do
-        Shell.Tabs.Pages[Index].Invalidate;
-    end;
+    LetGo('{"cmd":"continue"}');
     Exit;
   end;
-  Shell.SaveAll;
+  { only this run's: one asked for before a build that failed is not this one's }
+  PendingRunTo := '';
   Shell.BuildForDebugging := True;
   try
-    Shell.ProjectArea.BuildProject;
+    Shell.ProjectArea.BuildWithDependencies('build');
   finally
     Shell.BuildForDebugging := False;
   end;
@@ -348,6 +368,9 @@ begin
     Shell.Log(SRes(@SLogRunHostMissing, [Target]));
     Exit;
   end;
+  if not Shell.Runner.CanStart(Target) then
+    Exit;
+  PendingRunTo := AStopAt;
   StartDebugger(['run', Target] + SplitArguments(Shell.Runner.RunParameters), Target);
 end;
 
@@ -362,6 +385,7 @@ end;
 
 procedure TIdeDebugger.StartDebugger(const AArguments: TArray<string>; const AProgram: string; AElevated: Boolean);
 begin
+  LeftFile := '';
   LastDebugArguments := AArguments;
   LastDebugProgram := AProgram;
   LastDebugElevated := AElevated;
@@ -460,10 +484,15 @@ begin
   if DebugRunning then
     Exit;
   var Programs := Shell.Runner.RunningPrograms;
+  { the list shows what follows a name's last backslash: the folder under it, as the chosen one's detail }
   var Names: TArray<string> := nil;
+  var Folders: TArray<string> := nil;
   for var Running in Programs do
-    Names := Names + [Format('%s (%d)  %s', [ExtractFileName(Running.FileName), Running.Id, ExtractFilePath(Running.FileName)])];
-  var Chosen := Shell.ChooseFrom(PlainCaption(SRes(@SCmdRunAttach)), Names);
+  begin
+    Names := Names + [Format('%s (%d)', [ExtractFileName(Running.FileName), Running.Id])];
+    Folders := Folders + [ExtractFilePath(Running.FileName)];
+  end;
+  var Chosen := Shell.ChooseFrom(PlainCaption(SRes(@SCmdRunAttach)), Names, nil, Folders);
   if (Chosen < 0) or (Chosen > High(Programs)) then
     Exit;
   { a program running elevated: only an elevated debugger may attach to it }
@@ -473,18 +502,34 @@ begin
   StartDebugger(['attach', IntToStr(Programs[Chosen].Id)], Programs[Chosen].FileName, Elevated);
 end;
 
+function TIdeDebugger.FirstLineStop: string;
+begin
+  { the program's own begin: the last one in the first column (a routine's stands above it) }
+  Result := '';
+  var Main := Shell.ProjectArea.ProjectMainFile;
+  if not FileExists(Main) or IsPackageFileName(Main) then
+    Exit;
+  var Lines := Shell.UnitText(Main).Replace(#13, '').Split([#10]);
+  for var I := High(Lines) downto 0 do
+    if SameText(Copy(Lines[I], 1, 5), 'begin') and ((Length(Lines[I]) = 5) or not CharInSet(Lines[I][6], ['A'..'Z', 'a'..'z', '0'..'9', '_'])) then
+      Exit('{"cmd":"runto","file":' + JsonQuote(ExtractFileName(Main)) + ',"line":' + IntToStr(I + 1) + '}');
+end;
+
 procedure TIdeDebugger.DebugStep(AInto: Boolean);
 begin
+  { not started: Delphi starts it and stops at the program's first line }
   if not DebugRunning then
-  begin
-    DebugRun;
-    Exit;
-  end;
-  if DebugPaused then
-  begin
-    DebugPaused := False;
-    DebugSend(if AInto then '{"cmd":"step"}' else '{"cmd":"next"}');
-  end;
+    DebugRun(FirstLineStop)
+  else
+    LetGo(if AInto then '{"cmd":"step"}' else '{"cmd":"next"}');
+end;
+
+procedure TIdeDebugger.DebugNextLine;
+begin
+  if not DebugRunning then
+    DebugRun(FirstLineStop)
+  else
+    LetGo('{"cmd":"nextline","folder":' + JsonQuote(Shell.FFolder) + '}');
 end;
 
 procedure TIdeDebugger.DebugStop;
@@ -788,6 +833,18 @@ begin
     else if Kind = 'error' then
     begin
       Shell.Log(Event.S['message']);
+      { a step or a run-to refused (no code on that line): the program stands where it did - at its start: it goes }
+      if Event.B['stopped'] and not DebugPaused then
+        if LeftFile = '' then
+          DebugSend('{"cmd":"continue"}')
+        else
+        begin
+          DebugPaused := True;
+          ExecutionFile := LeftFile;
+          ExecutionLine := LeftLine;
+          for var Index := 0 to Shell.Tabs.PageCount - 1 do
+            Shell.Tabs.Pages[Index].Invalidate;
+        end;
       { Windows: the program needs elevation (740), or it runs elevated (5, attach) - asked when it has ended }
       if ((Event.I['code'] = 740) or (Event.I['code'] = 5)) and not LastDebugElevated and not IdeIsElevated then
         ElevationWanted := True;
@@ -808,7 +865,11 @@ begin
       LocalVariables.RootNodes.Clear;
       LocalVariables.Invalidate;
       RefreshWatches;
-      Shell.Log(SRes(@SLogRunEnded, [ExtractFileName(Shell.LastOutput), Event.I['code']]));
+      { let go of (Detach): it runs on, it has not ended }
+      if Event.B['detached'] then
+        Shell.Log(SRes(@SDebugDetached, [ExtractFileName(LastDebugProgram)]))
+      else
+        Shell.Log(SRes(@SLogRunEnded, [ExtractFileName(LastDebugProgram), Event.I['code']]));
       for var Index := 0 to Shell.Tabs.PageCount - 1 do
         Shell.Tabs.Pages[Index].Invalidate;
       LeaveDebugDesktop;
@@ -1065,6 +1126,71 @@ begin
     Tree.OnNodeDblClick := InspectorNodeDblClick;
     FillInspector(Tree, Trim(AExpression));
     Shell.ArrangeDialog(Dialog, []);
+    Dialog.ShowModal;
+  finally
+    Dialog.Free;
+  end;
+end;
+
+procedure TIdeDebugger.ShowEvaluate(const AExpression: string);
+begin
+  if not DebugPaused then
+    Exit;
+  var Dialog := Shell.ModalDialog(DialogCaption(SRes(@SCmdRunEvaluate)), dsMedium);
+  try
+    var AddLabel := procedure(const ACaption: string; ABox: TWinControl)
+      begin
+        var Caption := TLabel.Create(Dialog);
+        Caption.Parent := Dialog;
+        Caption.Caption := ACaption;
+        Caption.FocusControl := ABox;
+        ABox.Parent := Dialog;
+      end;
+    var Expression := TEdit.Create(Dialog);
+    AddLabel(SRes(@SEvaluateExpression), Expression);
+    Expression.Text := Trim(AExpression);
+    var Answer := TMemo.Create(Dialog);
+    AddLabel(SRes(@SEvaluateResult), Answer);
+    Answer.ReadOnly := True;
+    Answer.ScrollBars := ssVertical;
+    var NewValue := TEdit.Create(Dialog);
+    AddLabel(SRes(@SEvaluateNewValue), NewValue);
+
+    { "Name := value" typed in the expression changes it too }
+    var Evaluate := procedure
+      begin
+        var Assignment := Pos(':=', Expression.Text);
+        Answer.Text := if Assignment > 0 then DebugAssign(Copy(Expression.Text, 1, Assignment - 1),
+          Copy(Expression.Text, Assignment + 2, MaxInt)) else DebugEvaluate(Trim(Expression.Text), True);
+        Expression.SelectAll;
+      end;
+    var AddButton := function(const ACaption: string; const AAction: TProc): TButton
+      begin
+        Result := TButton.Create(Dialog);
+        Result.Parent := Dialog;
+        Result.Caption := ACaption;
+        Result.OnClick := ToolButtonHandler(AAction);
+      end;
+    AddButton(SRes(@SEvaluateButton), Evaluate).Default := True;
+    AddButton(SRes(@SEvaluateModify), procedure
+      begin
+        if (Trim(Expression.Text) <> '') and (Trim(NewValue.Text) <> '') then
+          Answer.Text := DebugAssign(Expression.Text, NewValue.Text);
+      end);
+    AddButton(DialogCaption(SRes(@SCmdRunAddWatch)), procedure begin AddWatch(Trim(Expression.Text)); end);
+    AddButton(PlainCaption(SRes(@SCmdRunInspect)), procedure begin ShowInspector(Trim(Expression.Text)); end);
+
+    var Bar := Shell.DialogBar(Dialog);
+    var CloseButton := TButton.Create(Dialog);
+    CloseButton.Parent := Bar;
+    CloseButton.Caption := SRes(@SDialogClose);
+    CloseButton.ModalResult := mrCancel;
+    CloseButton.Cancel := True;
+    CloseButton.SetBounds(Dialog.ClientWidth - 96, 8, 84, 28);
+    Shell.ArrangeDialog(Dialog, []);
+    Dialog.ActiveControl := Expression;
+    if Expression.Text <> '' then
+      Evaluate();
     Dialog.ShowModal;
   finally
     Dialog.Free;

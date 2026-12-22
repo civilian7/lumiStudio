@@ -314,7 +314,7 @@ run|실행(&R)|&Run|
   run.addBreakpoint|중단점 추가(&B)|Add &Breakpoint|
     run.addBreakpoint.source|소스 중단점(&S)...|&Source Breakpoint...|
     run.addBreakpoint.address|주소 중단점(&A)...|&Address Breakpoint...||debugging
-    run.addBreakpoint.data|데이터 중단점(&D)...|&Data Breakpoint...||debugging
+    run.addBreakpoint.data|데이터 중단점(&D)...|&Data Breakpoint...||paused
     run.addBreakpoint.module|모듈 로드 중단점(&M)...|&Module Load Breakpoint...|
   run.toggleBreakpoint|중단점 켜기/끄기(&L)|Togg&le Breakpoint|F5|code
 component|컴포넌트(&C)|&Component|

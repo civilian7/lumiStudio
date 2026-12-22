@@ -124,6 +124,13 @@ resourcestring
   SLogPackageSigned = '서명한 파일: %d개';
   SOptionsProjectsFolder = '기본 프로젝트 폴더';
   SNewProjectCaption = '새 프로젝트';
+  SEvaluateExpression = '식(&X)';
+  SEvaluateResult = '결과(&R)';
+  SEvaluateNewValue = '새 값(&N)';
+  SEvaluateButton = '평가(&E)';
+  SEvaluateModify = '수정(&M)';
+  SDebugDetached = '%s 에서 분리했습니다. 프로그램은 계속 실행됩니다.';
+  SRunNeedsHost = '%s 파일은 직접 실행할 수 없습니다. 프로젝트 옵션의 디버거 페이지에서 호스트 응용 프로그램을 지정하세요.';
   SLanguageAddTitle = '언어 추가';
   SLanguageRemoveTitle = '언어 제거';
   SLanguageRemoveAsk = '''%s'' 언어의 번역 파일을 지울까요?';
@@ -1111,7 +1118,14 @@ begin
 end;
 
 const
-  IdeStringItems: array[0..1075] of TResStringItem = (
+  IdeStringItems: array[0..1082] of TResStringItem = (
+    (Res: @SEvaluateExpression; Name: 'SEvaluateExpression'),
+    (Res: @SEvaluateResult; Name: 'SEvaluateResult'),
+    (Res: @SEvaluateNewValue; Name: 'SEvaluateNewValue'),
+    (Res: @SEvaluateButton; Name: 'SEvaluateButton'),
+    (Res: @SEvaluateModify; Name: 'SEvaluateModify'),
+    (Res: @SDebugDetached; Name: 'SDebugDetached'),
+    (Res: @SRunNeedsHost; Name: 'SRunNeedsHost'),
     (Res: @SLanguageAddTitle; Name: 'SLanguageAddTitle'),
     (Res: @SLanguageRemoveTitle; Name: 'SLanguageRemoveTitle'),
     (Res: @SLanguageRemoveAsk; Name: 'SLanguageRemoveAsk'),
