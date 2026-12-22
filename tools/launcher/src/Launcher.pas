@@ -44,12 +44,17 @@ const
   SwitchRestart = '--launcher-restart=';
   { --launcher-after=<process id>: the same without starting it }
   SwitchAfter = '--launcher-after=';
+  { --launcher-raised=place <archive> | back | recover: the launcher itself, started with an administrator's rights for a
+    folder the user cannot write to. It trusts nothing it is given: the archive is checked against the release again }
+  SwitchRaised = '--launcher-raised=';
   { --launcher-info=<file>: writes the settings as JSON (publish.ps1) }
   SwitchInfo = '--launcher-info=';
 
   CheckNothingNew = 0;
   CheckFound = 10;
   CheckFailed = 11;
+  { of SwitchRaised, with CheckFound for done }
+  PlaceInUse = 12;
 
 implementation
 
@@ -61,6 +66,7 @@ uses
   System.Json,
   System.Hash,
   Winapi.Windows,
+  Winapi.ShellAPI,
   Launcher.Install,
   Launcher.Progress,
   Launcher.Releases;
@@ -84,6 +90,11 @@ type
     procedure Log(const AText: string);
     { AAsked: the user waits for it and is to know when it was not done }
     procedure PutInPlace(AAsked: Boolean);
+    { asks for an administrator's rights. False: the user refused }
+    function RunRaised(const AWork: string; out ACode: DWORD): Boolean;
+    procedure PlaceRaised;
+    function Raised(const AWork: string): Integer;
+    function Fetch(const APackage: string): string;
     function WaitForEnd(const AProcessId: string; ATime: DWORD): Boolean;
     function StartProgram(const AParameters: string): THandle;
     function Look: TRelease;
@@ -92,6 +103,7 @@ type
     function Check(AAlways: Boolean): Integer;
     function Get: Integer;
     procedure UpdateSilently;
+    function GoBack: Boolean;
     procedure RunProgram(const AParameters: string);
     function FirstInstall: Boolean;
     procedure WriteInfo(const AFileName: string);
@@ -139,7 +151,7 @@ end;
 procedure TLauncher.Log(const AText: string);
 begin
   try
-    var FileName := FRoot + UpdateFolderName + '\launcher.log';
+    var FileName := FInstallation.UpdateFolder + 'launcher.log';
     var Before := '';
     if FileExists(FileName) and (TFile.GetSize(FileName) < LogLimit) then
       Before := TFile.ReadAllText(FileName, TEncoding.UTF8);
@@ -177,6 +189,13 @@ begin
     Exit;
   try
     try
+      if FInstallation.NeedsRights then
+      begin
+        { not at an ordinary start: the user would be asked again and again }
+        if AAsked and (FInstallation.ReadyVersion <> '') then
+          PlaceRaised;
+        Exit;
+      end;
       FInstallation.Recover;
       var Version := FInstallation.ReadyVersion;
       if Version <> '' then
@@ -195,6 +214,112 @@ begin
             FInstallation.WriteResult(urInUse, Before, Version);
         end;
       end;
+    except
+      on E: Exception do
+        Log('update: ' + E.Message);
+    end;
+  finally
+    LetGo(Mutex);
+  end;
+end;
+
+function TLauncher.RunRaised(const AWork: string; out ACode: DWORD): Boolean;
+begin
+  ACode := CheckFailed;
+  var Parameters := SwitchRaised + AWork;
+  var Info := Default(TShellExecuteInfo);
+  Info.cbSize := SizeOf(Info);
+  Info.fMask := SEE_MASK_NOCLOSEPROCESS or SEE_MASK_NOASYNC or SEE_MASK_FLAG_NO_UI;
+  Info.lpVerb := {$IFDEF LAUNCHER_TEST}'open'{$ELSE}'runas'{$ENDIF};
+  Info.lpFile := PChar(ParamStr(0));
+  Info.lpParameters := PChar(Parameters);
+  Info.lpDirectory := PChar(FRoot);
+  Info.nShow := SW_SHOWNORMAL;
+  if not ShellExecuteEx(@Info) then
+    Exit(GetLastError <> ERROR_CANCELLED);
+  Result := True;
+  if Info.hProcess = 0 then
+    Exit;
+  WaitForSingleObject(Info.hProcess, INFINITE);
+  GetExitCodeProcess(Info.hProcess, ACode);
+  CloseHandle(Info.hProcess);
+end;
+
+procedure TLauncher.PlaceRaised;
+begin
+  var Before := FInstallation.InstalledVersion;
+  var Version := FInstallation.ReadyVersion;
+  { refused: it stays ready, and the application offers it again when the user asks for updates }
+  if not RunRaised('place "' + FInstallation.PackageFile + '"', var Code) then
+    Exit;
+  if (Code = CheckFound) and (FInstallation.InstalledVersion <> Before) then
+  begin
+    Version := FInstallation.InstalledVersion;
+    FInstallation.Placed;
+    Log('updated to ' + Version);
+    if Before <> '' then
+      FInstallation.WriteResult(urDone, Before, Version);
+  end
+  else if Code = PlaceInUse then
+  begin
+    Log(Version + ' waits: the program is in use');
+    FInstallation.WriteResult(urInUse, Before, Version);
+  end
+  else
+  begin
+    Log(Version + ' could not be put in place');
+    FInstallation.Discard;
+    FInstallation.WriteResult(urNotApplied, Before, Version);
+  end;
+end;
+
+{ the newest release into ready, from APackage when that is its archive; the version, '' for nothing newer }
+function TLauncher.Fetch(const APackage: string): string;
+begin
+  var Release := NewestRelease(FSettings.Repository, FSettings.TagPrefix, FSettings.AssetPrefix);
+  if not FInstallation.IsNewer(Release) then
+    Exit('');
+  { a copy where only an administrator can write: what is checked cannot be changed after that }
+  var FileName := FInstallation.DownloadFile;
+  try
+    var Checked := False;
+    if (APackage <> '') and CopyFile(PChar(APackage), PChar(FileName), False) then
+      try
+        CheckAsset(Release, FileName, FSettings.PublicKey);
+        Checked := True;
+      except
+        { a release came out since, or it is another file }
+        on ERelease do;
+      end;
+    if not Checked then
+      DownloadRelease(Release, FileName, FSettings.PublicKey, nil);
+    FInstallation.Prepare(FileName, Release.Version);
+    Result := Release.Version;
+  finally
+    System.SysUtils.DeleteFile(FileName);
+  end;
+end;
+
+function TLauncher.Raised(const AWork: string): Integer;
+begin
+  Result := CheckFailed;
+  { the rights were not enough }
+  if FInstallation.NeedsRights or not ForceDirectories(FInstallation.UpdateFolder) then
+    Exit;
+  var Mutex := Keep('raised', 10000);
+  if Mutex = 0 then
+    Exit;
+  try
+    try
+      FInstallation.Recover;
+      if AWork = 'recover' then
+        Result := if FInstallation.Installed then CheckFound else CheckFailed
+      else if AWork = 'back' then
+        Result := if FInstallation.GoBack then CheckFound else CheckFailed
+      else if (AWork = 'place') and (Fetch(ParamStr(2)) <> '') then
+        Result := if FInstallation.Apply then CheckFound else PlaceInUse;
+      if Result = PlaceInUse then
+        FInstallation.Discard;
     except
       on E: Exception do
         Log('update: ' + E.Message);
@@ -255,6 +380,8 @@ begin
       raise EInstall.Create('another launcher is at work');
     try
       FInstallation.Prepare(FileName, ARelease.Version);
+      if FInstallation.NeedsRights then
+        FInstallation.KeepPackage;
     finally
       LetGo(Mutex);
     end;
@@ -268,7 +395,7 @@ end;
 function TLauncher.Locked(AWait: DWORD; const AWork: TFunc<Boolean>): Integer;
 begin
   Result := CheckFailed;
-  if not FInstallation.Writable then
+  if not ForceDirectories(FInstallation.UpdateFolder) then
     Exit;
   var Mutex := Keep('check', AWait);
   if Mutex = 0 then
@@ -314,6 +441,9 @@ end;
 
 procedure TLauncher.UpdateSilently;
 begin
+  { nobody is asked, so nobody would give the rights }
+  if FInstallation.NeedsRights then
+    Exit;
   Locked(0,
     function: Boolean
     begin
@@ -329,11 +459,15 @@ end;
 function TLauncher.FirstInstall: Boolean;
 begin
   Result := False;
-  if not FInstallation.Writable then
+  if FInstallation.NeedsRights then
   begin
+    { an update that was cut off is finished or undone }
+    if RunRaised('recover', var Code) and FInstallation.Installed then
+      Exit(True);
     ShowProblem(FSettings.Title, '이 폴더에 설치할 수 없습니다.', FRoot);
     Exit;
   end;
+  ForceDirectories(FInstallation.UpdateFolder);
   var Mutex := Keep('check', 0);
   if Mutex = 0 then
     Exit;
@@ -382,6 +516,8 @@ begin
     ExitCode := Check(First = SwitchCheck)
   else if First = SwitchGet then
     ExitCode := Get
+  else if First.StartsWith(SwitchRaised) then
+    ExitCode := Raised(First.Substring(Length(SwitchRaised)))
   else if First.StartsWith(SwitchAfter) then
   begin
     WaitForEnd(First.Substring(Length(SwitchAfter)), INFINITE);
@@ -406,6 +542,14 @@ begin
   end;
 end;
 
+function TLauncher.GoBack: Boolean;
+begin
+  if not FInstallation.NeedsRights then
+    Exit(FInstallation.GoBack);
+  FInstallation.Skip(FInstallation.InstalledVersion);
+  Result := RunRaised('back', var Code) and (Code = CheckFound);
+end;
+
 procedure TLauncher.RunProgram(const AParameters: string);
 begin
   if not FInstallation.Installed and not FirstInstall then
@@ -425,7 +569,7 @@ begin
       Log(Format('the new version does not run (%x)', [Code]));
       var Mutex := Keep('place', 10000);
       var Bad := FInstallation.InstalledVersion;
-      if (Mutex <> 0) and FInstallation.GoBack then
+      if (Mutex <> 0) and GoBack then
       begin
         Log('back to ' + FInstallation.InstalledVersion);
         FInstallation.WriteResult(urFailed, FInstallation.InstalledVersion, Bad);

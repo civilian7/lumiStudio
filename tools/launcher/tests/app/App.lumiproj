@@ -1,5 +1,6 @@
 {
 	"paths": ["../../src"],
+	"defines": ["LAUNCHER_TEST"],
 	"main": "App.fpr",
 	"title": "App",
 	"appType": "gui",

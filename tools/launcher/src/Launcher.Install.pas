@@ -11,7 +11,10 @@ unit Launcher.Install;
     update\result.json  what became of the last update, until the application has told the user
 
   A version is put in place by renaming folders, and what a stop half way leaves is finished or undone at the next start
-  (Recover). Windows renames the folder of a running program too, which would then load the new version's files: InUse
+  (Recover). A folder only an administrator may write to (Program Files) has update\ for the renaming alone: the rest is
+  in each user's %LOCALAPPDATA%\lumi-launcher, and the launcher asks for the rights when it changes the version.
+
+  Windows renames the folder of a running program too, which would then load the new version's files: InUse
   is asked first. }
 
 interface
@@ -25,16 +28,18 @@ uses
 type
   EInstall = class(Exception);
 
-  { urInUse: a program of the folder was running }
-  TUpdateResult = (urNone, urDone, urInUse, urFailed);
+  { urInUse: a program of the folder was running. urFailed: the new version did not run. urNotApplied: anything else }
+  TUpdateResult = (urNone, urDone, urInUse, urFailed, urNotApplied);
 
   TInstallation = class
   private
     FRoot: string;
     FExeName: string;
     FLauncherName: string;
+    FUpdateFolder: string;
     function StateFile: string;
-    function UpdateFolder: string;
+    { where versions are renamed: always beside app }
+    function PlaceFolder: string;
     function ReadyFolder: string;
     function OldFolder: string;
     function ReadState(const AName: string): string;
@@ -49,8 +54,17 @@ type
     function InstalledVersion: string;
     function ReadyVersion: string;
     function DownloadFile: string;
-    { False for a folder this user cannot write to: no updates then }
-    function Writable: Boolean;
+    { this user cannot write to the installation: the version is changed by a launcher with an administrator's rights }
+    function NeedsRights: Boolean;
+    { the downloaded archive in ready, for that launcher; '' none }
+    function PackageFile: string;
+    procedure KeepPackage;
+    { ready was put in place by it }
+    procedure Placed;
+    { AVersion did not run: it is not taken again }
+    procedure Skip(const AVersion: string);
+    { where downloads and notes are }
+    property UpdateFolder: string read FUpdateFolder;
 
     procedure Recover;
     { unpacks a downloaded release of AVersion into ready }
@@ -90,6 +104,8 @@ const
 
 { the version in a folder's release.json, '' none }
 function FolderVersion(const AFolder: string): string;
+{ of the installation in ARoot, for this user; both end with '\' }
+function UpdateFolderOf(const ARoot: string): string;
 
 implementation
 
@@ -121,6 +137,37 @@ begin
   except
     { an unreadable file: as if there were none }
   end;
+end;
+
+var
+  { of UpdateFolderOf: the answer does not change while a program runs }
+  GRoot, GUpdateFolder: string;
+
+function CanWrite(const ARoot: string): Boolean;
+begin
+  {$IFDEF LAUNCHER_TEST}
+  if (GetEnvironmentVariable('LAUNCHER_TEST_READONLY') <> '') and not ParamStr(1).StartsWith('--launcher-raised=') then
+    Exit(False);
+  {$ENDIF}
+  { app is renamed in the installation's own folder: that is the one to try }
+  var Probe := Format('%swrite-%d.tmp', [ARoot, GetCurrentProcessId]);
+  var Handle := CreateFile(PChar(Probe), GENERIC_WRITE, 0, nil, CREATE_ALWAYS,
+    FILE_ATTRIBUTE_TEMPORARY or FILE_FLAG_DELETE_ON_CLOSE, 0);
+  Result := Handle <> INVALID_HANDLE_VALUE;
+  if Result then
+    CloseHandle(Handle);
+end;
+
+function UpdateFolderOf(const ARoot: string): string;
+begin
+  if GRoot <> ARoot then
+  begin
+    GUpdateFolder := if CanWrite(ARoot) then ARoot + UpdateFolderName + '\'
+      else Format('%s\lumi-launcher\%s-%s\', [GetEnvironmentVariable('LOCALAPPDATA'),
+        ExtractFileName(ExcludeTrailingPathDelimiter(ARoot)), THashSHA2.GetHashString(ARoot.ToLower).Substring(0, 16)]);
+    GRoot := ARoot;
+  end;
+  Result := GUpdateFolder;
 end;
 
 { a virus scanner or the indexer may hold a new file for a moment }
@@ -171,6 +218,7 @@ begin
   FRoot := ExtractFilePath(ALauncher);
   FLauncherName := ExtractFileName(ALauncher);
   FExeName := AExeName;
+  FUpdateFolder := UpdateFolderOf(FRoot);
 end;
 
 function TInstallation.ProgramFile: string;
@@ -178,7 +226,7 @@ begin
   Result := FRoot + AppFolderName + '\' + FExeName;
 end;
 
-function TInstallation.UpdateFolder: string;
+function TInstallation.PlaceFolder: string;
 begin
   Result := FRoot + UpdateFolderName + '\';
 end;
@@ -190,7 +238,7 @@ end;
 
 function TInstallation.OldFolder: string;
 begin
-  Result := UpdateFolder + 'old';
+  Result := PlaceFolder + 'old';
 end;
 
 function TInstallation.StateFile: string;
@@ -218,17 +266,33 @@ begin
   Result := FolderVersion(ReadyFolder + '\' + AppFolderName);
 end;
 
-function TInstallation.Writable: Boolean;
+function TInstallation.NeedsRights: Boolean;
 begin
-  if not ForceDirectories(UpdateFolder) then
-    Exit(False);
-  { app is renamed in the installation's own folder: that is the one to try }
-  var Probe := FRoot + 'write.tmp';
-  var Handle := CreateFile(PChar(Probe), GENERIC_WRITE, 0, nil, CREATE_ALWAYS,
-    FILE_ATTRIBUTE_TEMPORARY or FILE_FLAG_DELETE_ON_CLOSE, 0);
-  Result := Handle <> INVALID_HANDLE_VALUE;
-  if Result then
-    CloseHandle(Handle);
+  Result := FUpdateFolder <> PlaceFolder;
+end;
+
+function TInstallation.PackageFile: string;
+begin
+  Result := ReadyFolder + '\package.zip';
+  if not FileExists(Result) then
+    Result := '';
+end;
+
+procedure TInstallation.KeepPackage;
+begin
+  if not RenamePath(DownloadFile, ReadyFolder + '\package.zip') then
+    raise EInstall.Create('the archive could not be kept');
+end;
+
+procedure TInstallation.Placed;
+begin
+  WriteState('trial', InstalledVersion);
+  Discard;
+end;
+
+procedure TInstallation.Skip(const AVersion: string);
+begin
+  WriteState('skip', AVersion);
 end;
 
 function TInstallation.ReadState(const AName: string): string;
@@ -370,6 +434,7 @@ begin
   RemoveFolder(OldFolder);
   if DirectoryExists(OldFolder) then
     Exit;
+  ForceDirectories(PlaceFolder);
   WriteState('trial', ReadyVersion);
   if DirectoryExists(App) and not RenamePath(App, OldFolder) then
     Exit;
@@ -390,7 +455,7 @@ begin
   var App := FRoot + AppFolderName;
   var Bad := UpdateFolder + 'bad';
   RemoveFolder(Bad);
-  WriteState('skip', InstalledVersion);
+  Skip(InstalledVersion);
   if not RenamePath(App, Bad) then
     Exit;
   Result := RenamePath(OldFolder, App);

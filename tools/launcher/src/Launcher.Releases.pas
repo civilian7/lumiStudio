@@ -46,6 +46,9 @@ function PickRelease(const AJson, ATagPrefix, AAssetPrefix: string): TRelease;
 procedure DownloadRelease(const ARelease: TRelease; const AFileName, APublicKey: string;
   const AProgress: TDownloadProgress);
 
+{ raises when the file is not the asset }
+procedure CheckAsset(const ARelease: TRelease; const AFileName, APublicKey: string);
+
 { what is signed: the asset's name, which holds the version, and its digest }
 function SignedText(const AAssetName, ADigest: string): TBytes;
 function FileDigest(const AFileName: string): string;
@@ -187,23 +190,18 @@ begin
   Result := TEncoding.UTF8.GetBytes(AAssetName + #10 + ADigest);
 end;
 
-procedure DownloadRelease(const ARelease: TRelease; const AFileName, APublicKey: string;
-  const AProgress: TDownloadProgress);
+{ before the download: what cannot be checked is not fetched }
+procedure NeedCheckable(const ARelease: TRelease; const APublicKey: string);
 begin
   if (ARelease.Digest = '') and (APublicKey = '') then
     raise ERelease.Create('the asset has no digest to check');
   if (APublicKey <> '') and (ARelease.SignatureUrl = '') then
     raise ERelease.Create('the asset is not signed');
+end;
 
-  var Target := TFileStream.Create(AFileName, fmCreate);
-  try
-    HttpGet(ARelease.AssetUrl, Target, AssetLimit, AProgress);
-    if Target.Size <> ARelease.AssetSize then
-      raise ERelease.Create('the asset has another size');
-  finally
-    Target.Free;
-  end;
-
+procedure CheckAsset(const ARelease: TRelease; const AFileName, APublicKey: string);
+begin
+  NeedCheckable(ARelease, APublicKey);
   var Digest := FileDigest(AFileName);
   if (ARelease.Digest <> '') and (Digest <> ARelease.Digest) then
     raise ERelease.Create('the asset has another digest');
@@ -214,6 +212,21 @@ begin
       TNetEncoding.Base64.DecodeStringToBytes(APublicKey)) then
       raise ERelease.Create('the signature is not that of the publisher');
   end;
+end;
+
+procedure DownloadRelease(const ARelease: TRelease; const AFileName, APublicKey: string;
+  const AProgress: TDownloadProgress);
+begin
+  NeedCheckable(ARelease, APublicKey);
+  var Target := TFileStream.Create(AFileName, fmCreate);
+  try
+    HttpGet(ARelease.AssetUrl, Target, AssetLimit, AProgress);
+    if Target.Size <> ARelease.AssetSize then
+      raise ERelease.Create('the asset has another size');
+  finally
+    Target.Free;
+  end;
+  CheckAsset(ARelease, AFileName, APublicKey);
 end;
 
 end.

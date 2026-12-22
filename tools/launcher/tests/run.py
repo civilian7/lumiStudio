@@ -34,7 +34,7 @@ class Site:
         shutil.rmtree(self.home, ignore_errors=True)
         self.home.mkdir(parents=True)
         self.releases, self.files, self.asked, self.key, self.repository = [], {}, [], '', 'test/repo'
-        self.silent, self.slow = '', 0
+        self.silent, self.slow, self.readonly = '', 0, ''
         site = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
@@ -88,7 +88,8 @@ class Site:
 
     def start(self, args='', exe=None):
         env = os.environ | {'LAUNCHER_TEST_API': self.url, 'LAUNCHER_TEST_OUT': str(self.home / 'ran-'),
-                            'LAUNCHER_TEST_KEY': self.key, 'LAUNCHER_TEST_SILENT': self.silent}
+                            'LAUNCHER_TEST_KEY': self.key, 'LAUNCHER_TEST_SILENT': self.silent,
+                            'LAUNCHER_TEST_READONLY': self.readonly, 'LOCALAPPDATA': str(self.home / 'local')}
         return subprocess.Popen(f'"{exe or self.root / "Test.exe"}" {args}', env=env, cwd=self.home)
 
     def run(self, args=''):
@@ -123,8 +124,13 @@ class Site:
             state.write_text(json.dumps(data), 'utf-8')
 
     def log(self):
-        path = self.root / 'update' / 'launcher.log'
-        return path.read_text('utf-8-sig') if path.exists() else ''
+        paths = [self.root / 'update' / 'launcher.log', *self.home.glob('local/lumi-launcher/*/launcher.log')]
+        return ''.join(path.read_text('utf-8-sig') for path in paths if path.exists())
+
+    @property
+    def own(self):
+        """the user's folder for an installation that needs rights"""
+        return next(self.home.glob('local/lumi-launcher/*'))
 
 
 def updates_at_the_next_start(s):
@@ -370,7 +376,97 @@ def many_at_once(s):
     assert s.versions() == ['1.0.0'] + ['1.1.0'] * 6, (s.ran(), s.log())
 
 
-TESTS = [updates_at_the_next_start, picks_the_release, never_goes_back, looks_only_now_and_then, offline,
+def uninstaller_beside(s):
+    s.install('1.0.0')
+    s.release('1.1.0')
+    (s.root / 'unins000.exe').write_bytes(b'x')
+    os.rename(s.root / 'Test.exe', s.root / 'Renamed.exe')
+    assert s.app('get') % 100 == 10, (s.ran(), s.log())
+    assert s.ran()[0][2] == 'Renamed.exe'
+
+
+def needs_rights(s):
+    s.install('1.0.0')
+    s.release('1.1.0')
+    s.readonly = '1'
+    assert s.app('get') % 100 == 10, s.log()
+    assert not (s.root / 'update').exists() and (s.own / 'ready/package.zip').exists()
+    s.run()
+    assert s.versions() == ['1.0.0'] * 2, s.ran()  # nobody is asked for rights at an ordinary start
+    s.app('restart')
+    s.wait_for(lambda: len(s.ran()) == 4)
+    assert s.ran()[3][:2] == ('1.1.0', 'again "a b"'), (s.ran(), s.log())
+    assert not (s.own / 'ready').exists() and not (s.root / 'update/download.zip').exists()
+    assert not (s.root / 'update/ready').exists()
+    assert s.app('result') == 1 and s.app('result') == 0
+    s.release('1.2.0')
+    assert s.app('get') % 100 == 10, s.log()
+    s.app('discard')
+    assert not (s.own / 'ready').exists()
+
+
+def needs_rights_changed_archive(s):
+    s.install('1.0.0')
+    s.release('1.1.0')
+    s.readonly = '1'
+    assert s.run('--launcher-get') == 10
+    (s.own / 'ready/package.zip').write_bytes(package('1.1.0', names=['app/evil.txt']))
+    s.app('after')
+    s.wait_for(lambda: (s.root / 'app/only-1.1.0.txt').exists())
+    assert (s.root / 'app/only-1.1.0.txt').exists() and not (s.root / 'app/evil.txt').exists(), s.log()
+    # and nothing at all when the release is not to be had
+    s.release('1.2.0')
+    assert s.run('--launcher-get') == 10
+    s.server.shutdown(); s.server.server_close()
+    s.app('after')
+    s.wait_for(lambda: 'could not be put' in s.log())
+    assert not (s.root / 'app/only-1.2.0.txt').exists() and s.app('result') == 4, s.log()
+
+
+def needs_rights_crash(s):
+    s.install('1.0.0')
+    s.release('1.1.0', package('1.1.0', behave='crash'))
+    s.readonly = '1'
+    assert s.run('--launcher-get') == 10
+    s.app('restart')
+    s.wait_for(lambda: len(s.ran()) == 2)
+    assert s.versions() == ['1.0.0'] * 2 and s.app('result') == 3, (s.ran(), s.log())
+    assert s.run('--launcher-check') == 0
+
+
+def needs_rights_in_use(s):
+    s.install('1.0.0')
+    s.release('1.1.0')
+    s.readonly = '1'
+    assert s.run('--launcher-get') == 10
+    other = s.start('wait 5000', exe=s.root / 'app/App.exe')
+    time.sleep(.5)
+    s.app('restart')
+    s.wait_for(lambda: len(s.ran()) == 3)
+    assert s.versions() == ['1.0.0'] * 3 and s.app('result') == 2, (s.ran(), s.log())
+    other.wait(30)
+    s.app('restart')
+    s.wait_for(lambda: len(s.ran()) == 6)
+    assert s.versions()[-1] == '1.1.0', (s.ran(), s.log())
+
+
+def really_not_writable(s):
+    s.install('1.0.0')
+    s.release('1.1.0')
+    who = os.environ['USERNAME']
+    subprocess.run(['icacls', s.root, '/deny', f'{who}:(OI)(CI)(WD,AD,DC,DE)'], check=True, capture_output=True)
+    try:
+        assert s.app('get') % 100 == 10, s.log()
+        s.app('restart')  # here the raised launcher has no more rights than the other
+        s.wait_for(lambda: len(s.ran()) == 3)
+        assert s.versions() == ['1.0.0'] * 3 and s.app('result') == 4, (s.ran(), s.log())
+        assert not (s.root / 'update').exists()
+    finally:
+        subprocess.run(['icacls', s.root, '/remove:d', who], check=True, capture_output=True)
+
+
+TESTS = [uninstaller_beside, needs_rights, needs_rights_changed_archive, needs_rights_crash, needs_rights_in_use,
+         really_not_writable, updates_at_the_next_start, picks_the_release, never_goes_back, looks_only_now_and_then, offline,
          damaged_download, bad_archives, crash_goes_back, program_in_use, launcher_replaced, stopped_half_way,
          looks_for_the_program, download_from_the_program, other_window_open, restart_into_a_crash,
          restart_from_the_program, update_after_the_program,

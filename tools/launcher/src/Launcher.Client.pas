@@ -116,7 +116,7 @@ begin
   Result := '';
   if Root = '' then
     Exit;
-  var State := Root + UpdateFolderName + '\state.json';
+  var State := UpdateFolderOf(Root) + 'state.json';
   if FileExists(State) then
     try
       var Json := ParseJsonObject(TFile.ReadAllText(State, TEncoding.UTF8));
@@ -131,10 +131,17 @@ begin
     except
       { being written just now, or damaged }
     end;
-  { it has not run yet: it is the only program beside app }
-  var Found := TDirectory.GetFiles(Root, '*.exe');
-  if Length(Found) = 1 then
-    Result := Found[0];
+  { it has not been asked yet. It has the program's name, or another and is the only one beside app; an installer adds
+    its uninstaller }
+  if FileExists(Root + ExtractFileName(ParamStr(0))) then
+    Exit(Root + ExtractFileName(ParamStr(0)));
+  for var FileName in TDirectory.GetFiles(Root, '*.exe') do
+    if not ExtractFileName(FileName).ToLower.StartsWith('unins') then
+    begin
+      if Result <> '' then
+        Exit('');
+      Result := FileName;
+    end;
 end;
 
 { nil without a launcher }
@@ -146,7 +153,7 @@ end;
 
 function ReadyVersion: string;
 begin
-  Result := if Root = '' then '' else FolderVersion(Root + UpdateFolderName + '\ready\' + AppFolderName);
+  Result := if Root = '' then '' else FolderVersion(UpdateFolderOf(Root) + 'ready\' + AppFolderName);
 end;
 
 function StartLauncher(const AParameters: string): THandle;
@@ -172,7 +179,7 @@ end;
 function SkippedVersion: string;
 begin
   Result := '';
-  var FileName := Root + UpdateFolderName + '\' + SkippedFileName;
+  var FileName := UpdateFolderOf(Root) + SkippedFileName;
   if FileExists(FileName) then
     try
       Result := TFile.ReadAllText(FileName, TEncoding.UTF8).Trim;
@@ -184,7 +191,7 @@ end;
 procedure SkipVersion(const AVersion: string);
 begin
   if Root <> '' then
-    TFile.WriteAllText(Root + UpdateFolderName + '\' + SkippedFileName, AVersion, TEncoding.UTF8);
+    TFile.WriteAllText(UpdateFolderOf(Root) + SkippedFileName, AVersion, TEncoding.UTF8);
 end;
 
 procedure CheckForUpdate(ADue: Boolean; const AAnswer: TUpdateAnswer);
@@ -279,7 +286,7 @@ end;
 function TUpdateDownload.Percent: Integer;
 begin
   Result := 0;
-  var Handle := CreateFile(PChar(Root + UpdateFolderName + '\download.zip'), FILE_READ_ATTRIBUTES,
+  var Handle := CreateFile(PChar(UpdateFolderOf(Root) + 'download.zip'), FILE_READ_ATTRIBUTES,
     FILE_SHARE_READ or FILE_SHARE_WRITE or FILE_SHARE_DELETE, nil, OPEN_EXISTING, 0, 0);
   if Handle = INVALID_HANDLE_VALUE then
     Exit;
@@ -313,7 +320,7 @@ begin
   if (FProcess = 0) or not TerminateProcess(FProcess, 1) then
     Exit;
   WaitForSingleObject(FProcess, 5000);
-  System.SysUtils.DeleteFile(Root + UpdateFolderName + '\download.zip');
+  System.SysUtils.DeleteFile(UpdateFolderOf(Root) + 'download.zip');
 end;
 
 end.

@@ -4,7 +4,8 @@ Builds an application and its launcher, packs them as a release's asset and, wit
 .DESCRIPTION
 The version is the application project's versionInfo.version; what goes into the archive is in launcher\publish.json.
 The archive serves both a first download (unpack it and start the launcher) and every update. With an "installer"
-section in publish.json (id, publisher) an installer is made too; that needs Inno Setup 6.
+section in publish.json (id, publisher) an installer is made too; that needs Inno Setup 6. With "keepReleases": n only
+the newest n releases of this application stay on GitHub; their tags stay all.
 .EXAMPLE
 pwsh publish.ps1 ..\..\..\samples\lumiZip
 pwsh publish.ps1 ..\..\..\samples\lumiZip -Upload -NotesFile notes.md
@@ -108,5 +109,16 @@ try {
     # a draft until every file is there: launchers do not see drafts
     Invoke-Native 'the release' { gh release create $tag @assets -R $info.repository --target $commit --title "$($info.title) $version" --draft @notes } | Out-Null
     Invoke-Native 'publishing the release' { gh release edit $tag -R $info.repository --draft=false }
+    if ($publish.keepReleases -ge 1) {
+        # a repository may hold the releases of other applications: only this one's tags count
+        $list = Invoke-Native 'listing the releases' { gh release list -R $info.repository --limit 200 --json 'tagName,isDraft,isPrerelease' }
+        $older = @($list | ConvertFrom-Json) | Where-Object {
+            -not $_.isDraft -and -not $_.isPrerelease -and $_.tagName -cmatch ('^' + [regex]::Escape($info.tagPrefix) + '\d+(\.\d+){1,3}$')
+        } | Sort-Object { [version]$_.tagName.Substring($info.tagPrefix.Length) } -Descending | Select-Object -Skip $publish.keepReleases
+        foreach ($release in $older) {
+            Invoke-Native "removing $($release.tagName)" { gh release delete $release.tagName -R $info.repository --yes } | Out-Null
+            Write-Host "removed the release $($release.tagName)"
+        }
+    }
 }
 finally { Pop-Location }

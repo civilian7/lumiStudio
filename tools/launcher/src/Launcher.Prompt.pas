@@ -722,6 +722,7 @@ begin
     urDone: TToast.ShowSuccess('업데이트했습니다: ' + Before + ' → ' + After, 5000);
     urInUse: MessageDlg('프로그램이 실행 중이어서 ' + After + ' 업데이트를 적용하지 못했습니다.', mtWarning, [mbOK], 0);
     urFailed: MessageDlg(After + ' 버전이 시작되지 않아 이전 버전으로 되돌렸습니다.', mtError, [mbOK], 0);
+    urNotApplied: MessageDlg(After + ' 업데이트를 적용하지 못했습니다.', mtError, [mbOK], 0);
     urNone: ;
   end;
   if ACheck then
