@@ -4556,7 +4556,7 @@ function GetFileVersion(const AFileName:Ansistring):Cardinal;
     size : DWORD;
     valrec : PVSFixedFileInfo;
   begin
-    result:=$fffffff;
+    result:=Cardinal(-1);
     size:=GetFileVersionInfoSizeA(PAnsiChar(AFileName),nil);
     bufp:=@buf;
     if size>sizeof(buf) then
@@ -4577,7 +4577,7 @@ function GetFileVersion(const AFileName:UnicodeString):Cardinal;
     size : DWORD;
     valrec : PVSFixedFileInfo;
   begin
-    result:=$fffffff;
+    result:=Cardinal(-1);
     size:=GetFileVersionInfoSizeW(PUnicodeChar(AFileName),nil);
     bufp:=@buf;
     if size>sizeof(buf) then

@@ -34,6 +34,10 @@ type
     FEdtFormat: TEdit;
     FLblField: TLabel;
     FPnlContent: TPanel;
+    lblCaption: TLabel;
+    lblAggregate: TLabel;
+    lblShowAs: TLabel;
+    lblFormat: TLabel;
   private
     // 집계 콤보 인덱스 ↔ TPivotAggregate 변환. 항목이 늘어도 이 두 함수만 고치면 된다.
     function  AggregateFromIndex(AIndex: Integer): TPivotAggregate;
@@ -43,11 +47,10 @@ type
     function  IndexFromShowAs(AShowAs: TPivotShowAs): Integer;
     // 값 표시 형식 콤보 인덱스 ↔ TPivotShowAs 변환.
     function  ShowAsFromIndex(AIndex: Integer): TPivotShowAs;
+  protected
+    { the controls are there from here on: the form file is read after the constructors }
+    procedure CreateControls; override;
   public
-    /// <summary>다이얼로그를 만들고 값 필드 설정용 콤보 항목을 채운다.</summary>
-    /// <param name="AOwner">소유자.</param>
-    constructor Create(AOwner: TComponent); override;
-
     /// <summary>필드의 현재 설정을 화면 컨트롤에 반영한다.</summary>
     /// <param name="AField">읽어올 필드.</param>
     procedure LoadFrom(AField: TPivotField);
@@ -82,7 +85,7 @@ uses
   Vcl.ControlEvents;   { SLang — UI 캡션 지역화(A 경로) }
 {$ENDREGION}
 
-{$R *.dfm}
+{$R *.form}
 
 function EditPivotValueField(AField: TPivotField; out AAggregateChanged: Boolean): Boolean;
 begin
@@ -110,9 +113,9 @@ begin
 end;
 
 {$REGION 'TPivotValueDlgForm'}
-constructor TPivotValueDlgForm.Create(AOwner: TComponent);
+procedure TPivotValueDlgForm.CreateControls;
 begin
-  inherited Create(AOwner);
+  inherited;
 
   { 콘텐츠 여백은 .dfm 의 FPnlContent 가 직접 관리 — 기본 ContentPadding 과 이중으로
     겹치지 않도록 0으로 비운다(Vcl.InputBox/Vcl.CronBuilderDialog 와 같은 관례). }

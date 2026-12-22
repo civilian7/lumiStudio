@@ -15,6 +15,7 @@ uses
 type
   TSysInfoTests = class(TTestCase)
   published
+    procedure GetFileVersion_WithoutVersionInfo_IsMinusOne;
     procedure Os_Windows10OrLater;
     procedure Cpu_HasCores;
     procedure Memory_Consistent;
@@ -87,6 +88,14 @@ begin
   Chk.IsTrue(Length(TSysInfo.NetAdapters) > 0, 'a network adapter (the loopback at least)');
   Chk.IsTrue(Length(TSysInfo.Devices) > 0, 'devices');
   Chk.IsTrue(Length(TSysInfo.InstalledPrograms) > 0, 'installed programs');
+end;
+
+{ was $FFFFFFF: read as version 4095.65535 (2026-12-22) }
+procedure TSysInfoTests.GetFileVersion_WithoutVersionInfo_IsMinusOne;
+begin
+  var Missing: string := ExtractFilePath(ParamStr(0)) + 'no-such-file.exe';
+  Chk.IsTrue(GetFileVersion(Missing) = Cardinal(-1), 'a Unicode name');
+  Chk.IsTrue(GetFileVersion(AnsiString(Missing)) = Cardinal(-1), 'an Ansi name');
 end;
 
 initialization

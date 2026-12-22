@@ -1,0 +1,59 @@
+format 1
+
+form SCFilterBuilderForm: TFilterBuilderForm {
+  Caption = "필터 조건 편집"
+  Height = 470
+  Width = 520
+  BorderStyle = bsDialog
+  tree: TTreeList {
+    Bounds = (12, 12, 496, 220)
+  }
+  pnlButtons: TPanel {
+    Bounds = (12, 240, 496, 36)
+    btnAddCond: TButton {
+      Bounds = (0, 4, 100, 28)
+      Caption = "조건 추가"
+    }
+    btnAddGroup: TButton {
+      Bounds = (108, 4, 100, 28)
+      Caption = "그룹 추가"
+    }
+    btnDelete: TButton {
+      Bounds = (216, 4, 80, 28)
+      Caption = "삭제"
+    }
+    btnToggleGroup: TButton {
+      Bounds = (304, 4, 150, 28)
+      Caption = "AND/OR 전환"
+    }
+  }
+  pnlEdit: TPanel {
+    Bounds = (12, 284, 496, 110)
+    lblColumnCaption: TLabel {
+      Bounds = (0, 4, 100, 16)
+      Caption = "열"
+    }
+    lblOpCaption: TLabel {
+      Bounds = (246, 4, 100, 16)
+      Caption = "연산자"
+    }
+    lblTilde: TLabel {
+      Bounds = (238, 66, 16, 18)
+      Caption = "~"
+    }
+    cmbColumn: TComboBox {
+      Bounds = (0, 22, 230, 26)
+    }
+    cmbOp: TComboBox {
+      Bounds = (246, 22, 200, 26)
+    }
+    edtValue1: TEdit {
+      Bounds = (0, 62, 230, 26)
+      Placeholder = "값"
+    }
+    edtValue2: TEdit {
+      Bounds = (262, 62, 184, 26)
+      Placeholder = "값2"
+    }
+  }
+}

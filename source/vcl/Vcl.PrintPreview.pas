@@ -429,7 +429,7 @@ resourcestring
 
 implementation
 
-{$R *.dfm}
+{$R *.form}
 
 
 {$REGION 'uses'}
@@ -1350,6 +1350,12 @@ end;
 
 procedure TPrintPreviewForm.ScrollResize(ASender: TObject);
 begin
+  { the box is laid out while the window is still being made, before there is a page }
+  if not Assigned(FPageView) then
+  begin
+    Exit;
+  end;
+
   { 자동 배율은 창 크기에 매여 있으므로 크기가 바뀌면 다시 잡는다. }
   UpdatePageExtent;
   UpdateStatus;

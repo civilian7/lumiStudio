@@ -41,6 +41,9 @@ uses
   Vcl.CheckControls,
   Vcl.RadioGroup,
   Vcl.StatusBar,
+  Vcl.PrintPreview,
+  Vcl.GridFilterBuilderDlg,
+  Vcl.PivotValueDlg,
   Vcl.Shell.ShellCtrls;
 {$ENDREGION}
 
@@ -73,6 +76,10 @@ type
     procedure EditingKeys_AreTheEdits;
     procedure Shortcut_WaitsForTheFocusedEdit;
     procedure Form_MakesTheExtendedClass;
+    { each raised on creation: a Delphi .dfm read as a form file (2026-12-22) }
+    procedure PrintPreview_HasItsForm;
+    procedure FilterBuilder_HasItsForm;
+    procedure PivotValueDialog_HasItsForm;
     procedure Dialog_HasOneTitleBar;
     procedure Dialog_KeysReachItsButtons;
     procedure Tab_LeavesListsAndMemos;
@@ -529,6 +536,38 @@ begin
   finally
     Host.Free;
     TDirectory.Delete(Folder, True);
+  end;
+end;
+
+procedure TControlsTests.PrintPreview_HasItsForm;
+begin
+  var Preview := TPrintPreviewForm.Create(nil);
+  try
+    Chk.IsTrue(Preview.ControlCount > 2, 'the preview has its controls');
+  finally
+    Preview.Free;
+  end;
+end;
+
+procedure TControlsTests.FilterBuilder_HasItsForm;
+begin
+  var Filter := TFilterBuilderForm.Create(nil);
+  try
+    Chk.IsTrue(Assigned(Filter.tree) and Assigned(Filter.cmbOp) and Assigned(Filter.edtValue2), 'the filter builder has its controls');
+    Chk.AreEqual(MulDiv(520, Filter.CurrentPPI, 96), Filter.ClientWidth, 'the filter builder''s client width');
+  finally
+    Filter.Free;
+  end;
+end;
+
+procedure TControlsTests.PivotValueDialog_HasItsForm;
+begin
+  var Value := TPivotValueDlgForm.Create(nil);
+  try
+    Chk.IsTrue(Assigned(Value.FPnlContent) and Assigned(Value.FEdtFormat), 'the pivot value dialog has its controls');
+    Chk.AreEqual(5, Value.FCboAggregate.Items.Count, 'its aggregates');
+  finally
+    Value.Free;
   end;
 end;
 

@@ -34,6 +34,8 @@ type
   TFilterBuilderForm = class(TDialog)
     tree: TTreeList;
     pnlEdit: TPanel;
+    lblColumnCaption: TLabel;
+    lblOpCaption: TLabel;
     cmbColumn: TComboBox;
     cmbOp: TComboBox;
     edtValue1: TEdit;
@@ -81,8 +83,10 @@ type
     procedure UpdateOpList;
     /// <summary>연산자에 따라 edtValue1/edtValue2/lblTilde 의 표시·값을 맞춘다.</summary>
     procedure UpdateValueEditors(ANode: TFilterNode);
+  protected
+    { the controls are there from here on: the form file is read after the constructors }
+    procedure CreateControls; override;
   public
-    constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
     /// <summary>편집 결과를 대상 트리에 옮긴다. 확인을 눌렀을 때만 호출한다.</summary>
@@ -129,7 +133,7 @@ uses
   Vcl.ControlEvents;
 {$ENDREGION}
 
-{$R *.dfm}
+{$R *.form}
 
 function SCEditFilterTree(ATree: TFilterNode; AColumnNames: TStrings;
   const AGetColumnKind: TFilterColumnKindProc;
@@ -158,9 +162,9 @@ end;
 
 {$REGION 'TFilterBuilderForm'}
 
-constructor TFilterBuilderForm.Create(AOwner: TComponent);
+procedure TFilterBuilderForm.CreateControls;
 begin
-  inherited Create(AOwner);
+  inherited;
 
   { 컨텐츠 여백은 .dfm 의 각 패널이 직접 관리 — 기본 ContentPadding 과 이중으로 겹치지
     않도록 0으로 비운다(Vcl.PivotValueDlg 와 같은 관례). }

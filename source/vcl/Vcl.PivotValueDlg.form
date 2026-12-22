@@ -1,0 +1,44 @@
+format 1
+
+form SCPivotValueDlgForm: TPivotValueDlgForm {
+  Caption = "값 필드 설정"
+  Height = 322
+  Width = 384
+  BorderStyle = bsDialog
+  FPnlContent: TPanel {
+    Bounds = (0, 0, 380, 258)
+    FLblField: TLabel {
+      Bounds = (16, 16, 348, 18)
+      Caption = "FLblField"
+    }
+    lblCaption: TLabel {
+      Bounds = (16, 42, 348, 16)
+      Caption = "표시 이름"
+    }
+    FEdtCaption: TEdit {
+      Bounds = (16, 60, 348, 26)
+    }
+    lblAggregate: TLabel {
+      Bounds = (16, 94, 348, 16)
+      Caption = "집계 종류"
+    }
+    FCboAggregate: TComboBox {
+      Bounds = (16, 112, 348, 26)
+    }
+    lblShowAs: TLabel {
+      Bounds = (16, 146, 348, 16)
+      Caption = "값 표시 형식"
+    }
+    FCboShowAs: TComboBox {
+      Bounds = (16, 164, 348, 26)
+    }
+    lblFormat: TLabel {
+      Bounds = (16, 198, 348, 16)
+      Caption = "숫자 서식"
+    }
+    FEdtFormat: TEdit {
+      Bounds = (16, 216, 348, 26)
+      Placeholder = "예: #,##0.00"
+    }
+  }
+}

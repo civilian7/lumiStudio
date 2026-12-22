@@ -1,0 +1,7 @@
+format 1
+
+form SCPrintPreviewForm: TPrintPreviewForm {
+  Caption = "Print Preview"
+  Height = 700
+  Width = 900
+}
