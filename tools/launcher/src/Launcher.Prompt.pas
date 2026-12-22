@@ -32,6 +32,7 @@ type
   protected
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
     procedure Click; override;
+    procedure KeyDown(var AKey: Word; AShift: TShiftState); override;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
@@ -195,6 +196,8 @@ begin
   Height := 22;
   Width := 60;
   Cursor := crHandPoint;
+  { a title bar gives the mouse only to controls that take the focus }
+  TabStop := True;
   Visible := False;
   FTimer := TTimer.Create(Self);
   FTimer.Enabled := False;
@@ -248,6 +251,8 @@ begin
   var Wave := 0.5 - 0.5 * Cos(2 * Pi * FPhase / BlinkTime);
   var Area := ClientRect;
   D2D.FillRoundRect(Area, Area.Height div 2, Theme('status.success'), 0.3 - 0.2 * Wave);
+  if Focused then
+    D2D.DrawRoundRectOutline(Area, Area.Height div 2, Theme('status.success'));
   D2D.SetFont(Font.Name, 9, True);
   D2D.DrawTextRect(Area, 'v' + GRelease.Version, taCenter, Theme('status.success'), 1, 0, False);
 end;
@@ -256,6 +261,16 @@ procedure TUpdateChip.Click;
 begin
   inherited;
   AskForUpdate;
+end;
+
+procedure TUpdateChip.KeyDown(var AKey: Word; AShift: TShiftState);
+begin
+  inherited;
+  if (AKey = VK_RETURN) or (AKey = VK_SPACE) then
+  begin
+    AKey := 0;
+    AskForUpdate;
+  end;
 end;
 
 { ---- TCardHead ---- }
@@ -497,6 +512,9 @@ begin
     Frame.Color := Theme('border');
     FBox := TScrollBox.Create(Self);
     FBox.Parent := Frame;
+    { its scroll bar as a control of its own asks for another painting in each one, without end, and such messages go
+      before the mouse and the keys: nothing on the card could be clicked. The text leaves room for the bar }
+    FBox.ScrollBarWindowed := False;
     { that there is more is to be seen without the mouse over it }
     FBox.ScrollBarAutoHide := False;
     var View := TNotesView.Create(Self);
