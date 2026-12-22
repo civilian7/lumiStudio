@@ -3422,6 +3422,12 @@ begin
         FileName := AskSettingsFile(False);
       if FileName = '' then
         Exit;
+      { chosen in the dialog: told; a caller's own file: its error }
+      if (ACall.ArgText('file') = '') and not Settings.IsSettingsFile(FileName) then
+      begin
+        Vcl.Base.Dialogs.ShowMessageBox(SRes(@SOptionsImportFailed, [FileName]), mkError);
+        Exit;
+      end;
       var Parts := Settings.ImportSettings(FileName);
       Log(SRes(@SOptionsImported, [FileName]));
       ACall.ResultDoc := JsonObjectOf(['file', FileName, 'parts', string.Join(',', Parts)]);
@@ -3692,6 +3698,8 @@ begin
     Result := CanActivateNode(Tree.SelectedNode)
   else if AWhen = 'removable' then
     Result := CanRemoveNode(Tree.SelectedNode)
+  else if AWhen = 'notElevated' then
+    Result := not IdeIsElevated
   else if AWhen = 'package' then
     Result := PackageEditor.PackageFile <> ''
   else if AWhen = 'customInstaller' then
@@ -5796,6 +5804,7 @@ begin
       var Tool: TExternalTool;
       Tool.Title := List.O[Index].S['title'];
       Tool.Program_ := List.O[Index].S['program'];
+      Tool.Folder := List.O[Index].S['folder'];
       Tool.Parameters := List.O[Index].S['parameters'];
       if (Tool.Title <> '') and (Tool.Program_ <> '') then
         ExternalTools := ExternalTools + [Tool];
@@ -5811,7 +5820,7 @@ begin
     Exit;
   var List := TJsonArray.Create;
   for var Tool in ExternalTools do
-    List.Add(JsonObjectOf(['title', Tool.Title, 'program', Tool.Program_, 'parameters', Tool.Parameters]));
+    List.Add(JsonObjectOf(['title', Tool.Title, 'program', Tool.Program_, 'folder', Tool.Folder, 'parameters', Tool.Parameters]));
   var Root := JsonObjectOf(['tools', List]);
   try
     ForceDirectories(ExtractFilePath(ToolsFile));
@@ -5821,21 +5830,81 @@ begin
   end;
 end;
 
+const
+  { Delphi's macros of Tool Properties that have a meaning here; the functions take a file name in parentheses }
+  ToolMacros: array[0..11] of string = ('$EDNAME', '$PATH($EDNAME)', '$NAME($EDNAME)', '$EXT($EDNAME)', '$LINE', '$COL',
+    '$CURTOKEN', '$PROJECT', '$EXENAME', '$PATH($EXENAME)', '$PARAMS', '$PROMPT');
+
 function TIdeShell.ExpandToolMacros(const AText: string): string;
 begin
-  var FileName := if Assigned(Tabs.ActivePage) then Tabs.ActivePage.Hint else '';
+  var FileName := if Assigned(Tabs.ActivePage) and FileExists(Tabs.ActivePage.Hint) then Tabs.ActivePage.Hint else '';
   var Line := 0;
   var Column := 0;
+  var Token := '';
   if Assigned(ActiveEditor) then
   begin
     Line := ActiveEditor.TextPosition.Line + 1;
     Column := ActiveEditor.TextPosition.Char;
+    Token := ActiveEditor.WordAtCursor;
   end;
-  Result := AText.Replace('$EDNAME', FileName, [rfReplaceAll, rfIgnoreCase])
-    .Replace('$PATH', ExtractFilePath(FileName), [rfReplaceAll, rfIgnoreCase])
-    .Replace('$PROJECT', FFolder, [rfReplaceAll, rfIgnoreCase])
-    .Replace('$LINE', IntToStr(Line), [rfReplaceAll, rfIgnoreCase])
-    .Replace('$COL', IntToStr(Column), [rfReplaceAll, rfIgnoreCase]);
+  Result := '';
+  var At := 1;
+
+  { AName at At (its letters ending there: $PATH is not $PATHS): stepped over }
+  var Takes := function(const AName: string): Boolean
+    begin
+      var After := At + Length(AName);
+      Result := SameText(Copy(AText, At, Length(AName)), AName) and
+        ((After > Length(AText)) or not CharInSet(AText[After], ['A'..'Z', 'a'..'z', '0'..'9', '_']));
+      if Result then
+        At := After;
+    end;
+  { the file name a function is given, its macros filled in; none in parentheses: the file in front }
+  var Argument := function: string
+    begin
+      Result := FileName;
+      if (At > Length(AText)) or (AText[At] <> '(') then
+        Exit;
+      var Close := Pos(')', AText, At);
+      if Close = 0 then
+        Exit;
+      Result := ExpandToolMacros(Copy(AText, At + 1, Close - At - 1));
+      At := Close + 1;
+    end;
+
+  while At <= Length(AText) do
+    if AText[At] <> '$' then
+    begin
+      Result := Result + AText[At];
+      Inc(At);
+    end
+    else if Takes('$EDNAME') then
+      Result := Result + FileName
+    else if Takes('$PATH') or Takes('$DIR') then
+      Result := Result + ExtractFilePath(Argument())
+    else if Takes('$NAME') then
+      Result := Result + ExtractFileName(Argument())
+    else if Takes('$EXT') then
+      Result := Result + ExtractFileExt(Argument())
+    else if Takes('$LINE') or Takes('$ROW') then
+      Result := Result + IntToStr(Line)
+    else if Takes('$COL') then
+      Result := Result + IntToStr(Column)
+    else if Takes('$CURTOKEN') then
+      Result := Result + Token
+    else if Takes('$PROJECT') then
+      Result := Result + FFolder
+    else if Takes('$EXENAME') then
+      Result := Result + (if FFolder <> '' then Runner.RunTarget else '')
+    else if Takes('$PARAMS') then
+      Result := Result + (if FFolder <> '' then Runner.RunParameters else '')
+    { what is asked for or saved first is RunExternalTool's }
+    else if Takes('$PROMPT') or Takes('$SAVEALL') or Takes('$SAVE') then
+    else
+    begin
+      Result := Result + '$';
+      Inc(At);
+    end;
 end;
 
 procedure TIdeShell.RunExternalTool(AIndex: Integer);
@@ -5844,11 +5913,37 @@ begin
     Exit;
   SaveAll;
   var Tool := ExternalTools[AIndex];
-  var Parameters := ExpandToolMacros(Tool.Parameters);
-  var Folder := if FFolder <> '' then FFolder else ExtractFilePath(Tool.Program_);
-  ShellExecuteW(0, 'open', PWideChar(UnicodeString(Tool.Program_)), PWideChar(UnicodeString(Parameters)),
+  var ProgramFile := ExpandToolMacros(Tool.Program_);
+  var Parameters := Trim(ExpandToolMacros(Tool.Parameters));
+  { Delphi's: the parameters shown to change before the tool runs }
+  if (Pos('$PROMPT', UpperCase(Tool.Parameters)) > 0) and
+    not SCInputQuery(PlainCaption(Tool.Title), SRes(@SToolParameters), Parameters) then
+    Exit;
+  var Folder := ExcludeTrailingPathDelimiter(ExpandToolMacros(Tool.Folder));
+  if Folder = '' then
+    Folder := if FFolder <> '' then FFolder else ExtractFilePath(ProgramFile);
+  var Answer := ShellExecuteW(0, 'open', PWideChar(UnicodeString(ProgramFile)), PWideChar(UnicodeString(Parameters)),
     PWideChar(UnicodeString(Folder)), SW_SHOWNORMAL);
-  Log(Tool.Title + ': ' + Tool.Program_ + ' ' + Parameters);
+  { above 32: started }
+  if NativeInt(Answer) <= 32 then
+  begin
+    var Problem := Format(SRes(@SToolFailed), [PlainCaption(Tool.Title), SysErrorMessage(GetLastError)]);
+    Log(Problem, okError);
+    if not Vcl.Base.Forms.Application.Unattended then
+      Vcl.Base.Dialogs.ShowMessageBox(Problem, mkError);
+    Exit;
+  end;
+  Log(PlainCaption(Tool.Title) + ': ' + ProgramFile + ' ' + Parameters);
+end;
+
+{ a macro's menu item: its text put in at the box's caret }
+function MacroClick(AEdit: TCustomEdit; const AMacro: string): TMenuClickEvent;
+begin
+  Result := procedure(ASender: TObject)
+    begin
+      AEdit.InsertText(AMacro);
+      AEdit.SetFocus;
+    end;
 end;
 
 procedure TIdeShell.ConfigureToolsDialog;
@@ -5858,84 +5953,155 @@ begin
   try
     var List := TListBox.Create(Dialog);
     List.Parent := Dialog;
-    var Labels := [SRes(@SToolTitle), SRes(@SToolProgram), SRes(@SToolParameters)];
-    var Edits: TArray<TEdit> := nil;
-    for var Index := 0 to 2 do
+    var Captions := [SRes(@SToolTitle), SRes(@SToolProgram), SRes(@SToolFolder), SRes(@SToolParameters)];
+    var Edits: TArray<TCustomEdit> := nil;
+    for var I := 0 to High(Captions) do
     begin
       var Caption := TLabel.Create(Dialog);
       Caption.Parent := Dialog;
-      Caption.Caption := Labels[Index];
-      var Edit := TEdit.Create(Dialog);
-      Edit.Parent := Dialog;
-      Edits := Edits + [Edit];
+      Caption.Caption := Captions[I];
+      if I = 1 then
+        Edits := Edits + [NewBrowseEdit(Dialog, Dialog, '', procedure
+          begin
+            var Picked := PickFile(Dialog, SRes(@SToolProgramFilter), False, ExtractFilePath(Edits[1].Text));
+            if Picked = '' then
+              Exit;
+            Edits[1].Text := Picked;
+          end)]
+      else if I = 2 then
+        Edits := Edits + [NewBrowseEdit(Dialog, Dialog, '', procedure
+          begin
+            var Picked := PickFolder(Dialog, Edits[2].Text);
+            if Picked <> '' then
+              Edits[2].Text := Picked;
+          end)]
+      else
+      begin
+        var Edit := TEdit.Create(Dialog);
+        Edit.Parent := Dialog;
+        Edits := Edits + [Edit];
+      end;
     end;
-    var Hint := TLabel.Create(Dialog);
-    Hint.Parent := Dialog;
-    Hint.Caption := '$EDNAME  $PATH  $PROJECT  $LINE  $COL';
+    var Macros := TButton.Create(Dialog);
+    Macros.Parent := Dialog;
+    Macros.Caption := SRes(@SToolMacros);
+    var MacroMenu := TPopupMenu.Create(Dialog);
+    for var Macro in ToolMacros do
+      MacroMenu.AddItem(Macro, MacroClick(Edits[3], Macro));
+    Macros.OnClick := ToolButtonHandler(procedure
+      begin
+        var Below := Macros.ClientToScreen(Point(0, Macros.Height));
+        MacroMenu.Popup(Below.X, Below.Y);
+      end);
+
+    var Buttons: TArray<TButton> := nil;
+    for var Caption in [SRes(@SToolAdd), SRes(@SToolRemove), SRes(@SMacroLibraryMoveUp), SRes(@SMacroLibraryMoveDown)] do
+    begin
+      var Button := TButton.Create(Dialog);
+      Button.Parent := Dialog;
+      Button.Caption := Caption;
+      Buttons := Buttons + [Button];
+    end;
+
     var Shown := -1;
     { the edits keep what is typed in the tool shown }
     var Keep := procedure
       begin
-        if (Shown >= 0) and (Shown <= High(Tools_)) then
-        begin
-          Tools_[Shown].Title := Edits[0].Text;
-          Tools_[Shown].Program_ := Edits[1].Text;
-          Tools_[Shown].Parameters := Edits[2].Text;
-          if Shown < List.Items.Count then
-            List.Items[Shown].Caption := Tools_[Shown].Title;
-        end;
+        if (Shown < 0) or (Shown > High(Tools_)) then
+          Exit;
+        Tools_[Shown].Title := Trim(Edits[0].Text);
+        Tools_[Shown].Program_ := Trim(Edits[1].Text);
+        Tools_[Shown].Folder := Trim(Edits[2].Text);
+        Tools_[Shown].Parameters := Trim(Edits[3].Text);
+        if Shown < List.Items.Count then
+          List.Items[Shown].Caption := Tools_[Shown].Title;
       end;
+    { a tool's values in the edits; none (-1): empty and grey }
     var Show := procedure(AIndex: Integer)
       begin
-        Keep();
         Shown := AIndex;
-        var Tool := if (AIndex >= 0) and (AIndex <= High(Tools_)) then Tools_[AIndex] else Default(TExternalTool);
+        var Chosen := (AIndex >= 0) and (AIndex <= High(Tools_));
+        var Tool := if Chosen then Tools_[AIndex] else Default(TExternalTool);
         Edits[0].Text := Tool.Title;
         Edits[1].Text := Tool.Program_;
-        Edits[2].Text := Tool.Parameters;
+        Edits[2].Text := Tool.Folder;
+        Edits[3].Text := Tool.Parameters;
+        for var Edit in Edits do
+          Edit.Enabled := Chosen;
+        Macros.Enabled := Chosen;
+        Buttons[1].Enabled := Chosen;
+        Buttons[2].Enabled := Chosen and (AIndex > 0);
+        Buttons[3].Enabled := Chosen and (AIndex < High(Tools_));
       end;
-    for var Tool in Tools_ do
-      List.Items.Add(Tool.Title);
-    List.OnSelect := ToolListChangeHandler(List, Show);
-    var Add := TButton.Create(Dialog);
-    Add.Parent := Dialog;
-    Add.Caption := SRes(@SToolAdd);
-    Add.OnClick := ToolButtonHandler(procedure
+    { the list made again, ASelect chosen }
+    var Fill := procedure(ASelect: Integer)
+      begin
+        Shown := -1;
+        List.Items.Clear;
+        for var Tool in Tools_ do
+          List.Items.Add(Tool.Title);
+        List.SelectedIndex := ASelect;
+        Show(ASelect);
+      end;
+    var Move := procedure(AStep: Integer)
+      begin
+        Keep();
+        var Target := Shown + AStep;
+        if (Shown < 0) or (Target < 0) or (Target > High(Tools_)) then
+          Exit;
+        var Moved := Tools_[Shown];
+        Tools_[Shown] := Tools_[Target];
+        Tools_[Target] := Moved;
+        Fill(Target);
+      end;
+    List.OnSelect := ToolListChangeHandler(List, procedure(AIndex: Integer)
+      begin
+        if AIndex = Shown then
+          Exit;
+        Keep();
+        Show(AIndex);
+      end);
+    Buttons[0].OnClick := ToolButtonHandler(procedure
       begin
         Keep();
         var Tool := Default(TExternalTool);
         Tool.Title := 'Tool' + IntToStr(Length(Tools_) + 1);
         Tools_ := Tools_ + [Tool];
-        List.Items.Add(Tool.Title);
-        List.SelectedIndex := High(Tools_);
-        Show(High(Tools_));
+        Fill(High(Tools_));
+        Edits[0].SetFocus;
+        Edits[0].SelectAll;
       end);
-    var Remove := TButton.Create(Dialog);
-    Remove.Parent := Dialog;
-    Remove.Caption := SRes(@SToolRemove);
-    Remove.OnClick := ToolButtonHandler(procedure
+    Buttons[1].OnClick := ToolButtonHandler(procedure
       begin
         if (Shown < 0) or (Shown > High(Tools_)) then
           Exit;
-        Delete(Tools_, Shown, 1);
-        List.Items.Delete(Shown);
-        Shown := -1;
-        Show(-1);
+        var Deleted := Shown;
+        Delete(Tools_, Deleted, 1);
+        Fill(Min(Deleted, High(Tools_)));
       end);
-    if Length(Tools_) > 0 then
-    begin
-      List.SelectedIndex := 0;
-      Show(0);
-    end;
+    Buttons[2].OnClick := ToolButtonHandler(procedure begin Move(-1); end);
+    Buttons[3].OnClick := ToolButtonHandler(procedure begin Move(1); end);
+    Fill(if Tools_ <> nil then 0 else -1);
     DialogButtons(Dialog);
-    ArrangeListBeside(Dialog, List, [Add, Remove]);
-    if Dialog.ShowModal <> mrOk then
-      Exit;
-    Keep();
-    ExternalTools := nil;
-    for var Tool in Tools_ do
-      if (Trim(Tool.Title) <> '') and (Trim(Tool.Program_) <> '') then
-        ExternalTools := ExternalTools + [Tool];
+    ArrangeListBeside(Dialog, List, [Buttons[0], Buttons[1], Buttons[2], Buttons[3]]);
+
+    { stays open until every tool has a title and a program }
+    while True do
+    begin
+      if Dialog.ShowModal <> mrOk then
+        Exit;
+      Keep();
+      var Incomplete := -1;
+      for var I := High(Tools_) downto 0 do
+        if (Tools_[I].Title = '') or (Tools_[I].Program_ = '') then
+          Incomplete := I;
+      if Incomplete < 0 then
+        Break;
+      Fill(Incomplete);
+      Vcl.Base.Dialogs.ShowMessageBox(Format(SRes(@SToolIncomplete),
+        [if Tools_[Incomplete].Title <> '' then Tools_[Incomplete].Title else 'Tool' + IntToStr(Incomplete + 1)]), mkError);
+    end;
+    ExternalTools := Tools_;
     SaveExternalTools;
     BuildMenu;
   finally
@@ -7312,13 +7478,15 @@ begin
   var ListWidth := (ADialog.ClientWidth - 32) * 2 div 5;
   var Bottom := ADialog.ClientHeight - 44 - 16;
   var Keep: TArray<TControl> := [AList];
-  var ButtonWidth := (ListWidth - 8 * (Length(AButtons) - 1)) div Max(Length(AButtons), 1);
+  { two in a row at most: more would cut their captions }
+  var Rows := (Length(AButtons) + 1) div 2;
+  var ButtonWidth := if Length(AButtons) > 1 then (ListWidth - 8) div 2 else ListWidth;
   for var Index := 0 to High(AButtons) do
   begin
-    AButtons[Index].SetBounds(16 + Index * (ButtonWidth + 8), Bottom - 28, ButtonWidth, 28);
+    AButtons[Index].SetBounds(16 + Index mod 2 * (ButtonWidth + 8), Bottom - 36 * (Rows - Index div 2) + 8, ButtonWidth, 28);
     Keep := Keep + [AButtons[Index]];
   end;
-  AList.SetBounds(16, 16, ListWidth, Bottom - 16 - (if Length(AButtons) > 0 then 36 else 0));
+  AList.SetBounds(16, 16, ListWidth, Bottom - 16 - 36 * Rows);
   ArrangeRows(ADialog, 16 + ListWidth + 16, 16, ADialog.ClientWidth - 32 - ListWidth - 16, 0, Keep);
 end;
 
@@ -12082,8 +12250,13 @@ begin
       Continue;
     if AItems[Index] = '' then
       TDirectory.Delete(Folder, True)
-    else if not SameText(AItems[Index], AOld[Index]) then
-      TDirectory.Move(Folder, TPath.Combine(RepositoryFolder, AItems[Index]));
+    { a name changed in its case only too }
+    else if AItems[Index] <> AOld[Index] then
+    begin
+      { (TDirectory.Move moves the files one by one: nothing for a name changed in its case only) }
+      if not RenameFile(Folder, TPath.Combine(RepositoryFolder, AItems[Index])) then
+        RaiseLastOSError;
+    end;
   end;
 end;
 
@@ -12126,15 +12299,28 @@ begin
           Exit;
         Name := Trim(Name);
         { a folder's name, not one the list has already }
-        if (Name = '') or (Name.IndexOfAny(['\', '/', ':', '*', '?', '"', '<', '>', '|']) >= 0) or
-          (not SameText(Name, Items[Index]) and IsListed(Name, Items)) then
+        if (Name = '') or Name.EndsWith('.') or (Name.IndexOfAny(['\', '/', ':', '*', '?', '"', '<', '>', '|']) >= 0) then
+        begin
+          Vcl.Base.Dialogs.ShowMessageBox(SRes(@SRepositoryNameInvalid, [Name]), mkError);
           Exit;
+        end;
+        if not SameText(Name, Items[Index]) and IsListed(Name, Items) then
+        begin
+          Vcl.Base.Dialogs.ShowMessageBox(SRes(@SRepositoryNameUsed, [Name]), mkError);
+          Exit;
+        end;
         Items[Index] := Name;
         List.Items[List.SelectedIndex].Caption := Name;
       end);
     var Remove := TButton.Create(Dialog);
     Remove.Parent := Dialog;
     Remove.Caption := SRes(@SToolRemove);
+    { an item chosen: what there is to rename or delete }
+    var Choose: TProc<Integer> := procedure(AIndex: Integer)
+      begin
+        Rename.Enabled := AIndex >= 0;
+        Remove.Enabled := AIndex >= 0;
+      end;
     Remove.OnClick := ToolButtonHandler(procedure
       begin
         var Row := List.SelectedIndex;
@@ -12145,7 +12331,12 @@ begin
           Exit;
         Items[Index] := '';
         List.Items.Delete(Row);
+        List.SelectedIndex := Min(Row, List.Items.Count - 1);
+        Choose(List.SelectedIndex);
       end);
+    List.OnSelect := ToolListChangeHandler(List, Choose);
+    List.SelectedIndex := Min(0, List.Items.Count - 1);
+    Choose(List.SelectedIndex);
     DialogButtons(Dialog);
     ArrangeDialog(Dialog, []);
     if Dialog.ShowModal <> mrOk then
@@ -12294,7 +12485,12 @@ begin
           Exit;
         Delete(Folders, Index, 1);
         List.Items.Delete(Index);
+        List.SelectedIndex := Min(Index, High(Folders));
+        Remove.Enabled := List.SelectedIndex >= 0;
       end);
+    List.OnSelect := ToolListChangeHandler(List, procedure(AIndex: Integer) begin Remove.Enabled := AIndex >= 0; end);
+    List.SelectedIndex := Min(0, High(Folders));
+    Remove.Enabled := List.SelectedIndex >= 0;
     DialogButtons(Dialog);
     ArrangeDialog(Dialog, []);
     if Dialog.ShowModal <> mrOk then

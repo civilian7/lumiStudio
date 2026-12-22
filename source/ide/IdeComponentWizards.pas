@@ -28,6 +28,10 @@ type
     function ImportTypeLibraryTo(const APath, AFolder, APackage: string): string;
   end;
 
+{ Windows' folder and file dialogs over AOwner, starting in AStart ('' where it was); '' cancelled }
+function PickFolder(AOwner: TWinForm; const AStart: string): string;
+function PickFile(AOwner: TWinForm; const AFilter: string; ASave: Boolean; const AStart: string): string;
+
 implementation
 
 {$REGION 'uses'}

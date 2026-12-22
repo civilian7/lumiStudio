@@ -48,6 +48,8 @@ type
     function ExportSettings(const AFileName: string): TArray<string>;
     { such a file read back: its options over these (this machine's kept) and put on at once, the templates and
       tools written (not in a test run); the parts taken }
+    { a file ExportSettings wrote }
+    function IsSettingsFile(const AFileName: string): Boolean;
     function ImportSettings(const AFileName: string): TArray<string>;
     { the commands' shortcuts as the keymap has them (Tools > Keymap): Delphi's are kept to go back to }
     procedure ApplyKeymap(const AKeymap: string);
@@ -867,11 +869,13 @@ begin
         var Added := Default(TExternalTool);
         Added.Title := Tool.Title;
         Added.Program_ := Tool.Path;
+        Added.Folder := Tool.Folder;
         Added.Parameters := Tool.Params;
         Shell.ExternalTools := Shell.ExternalTools + [Added];
       end;
     end;
     Shell.SaveExternalTools;
+    Shell.BuildMenu;
   end;
   { the recent projects: their folders (the latest first stays first) }
   if AParts[4] then
@@ -897,6 +901,7 @@ begin
   if Settings.Version = '' then
   begin
     Shell.Log(SRes(@SImportDelphiNone));
+    ShowMessageBox(SRes(@SImportDelphiNone));
     Exit;
   end;
   var YesNo := function(const AFlag: string): string
@@ -905,6 +910,8 @@ begin
     end;
   var Dialog := Shell.ModalDialog(PlainCaption(SRes(@SCmdToolsImportDelphiSettings)), dsSmall);
   try
+    { the longest line (the form designer's) whole }
+    Dialog.ClientWidth := 480;
     var Heading := TLabel.Create(Dialog);
     Heading.Parent := Dialog;
     Heading.Caption := SRes(@SImportDelphiFrom, [Settings.Version]);
@@ -1022,6 +1029,21 @@ begin
     TFile.WriteAllText(AFileName, Doc.ToJSON(False), TEncoding.UTF8);
   finally
     Doc.Free;
+  end;
+end;
+
+function TIdeSettings.IsSettingsFile(const AFileName: string): Boolean;
+begin
+  try
+    var Doc := TJsonObject.Parse(TFile.ReadAllText(AFileName, TEncoding.UTF8));
+    try
+      Result := (Doc is TJsonObject) and TJsonObject(Doc).Contains('lumiStudioSettings');
+    finally
+      Doc.Free;
+    end;
+  except
+    on Exception do
+      Result := False;
   end;
 end;
 

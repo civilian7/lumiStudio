@@ -177,6 +177,8 @@ begin
   if not Command.StartsWith('curl', True) then
   begin
     Shell.Log(SRes(@SApiClientNoCurl));
+    if not Vcl.Base.Forms.Application.Unattended then
+      ShowMessageBox(SRes(@SApiClientNoCurl));
     Exit;
   end;
   Show;

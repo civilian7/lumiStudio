@@ -39,7 +39,8 @@ type
 
   { Delphi's Configure Tools: an external program the Tools menu runs }
   TExternalTool = record
-    Title, Program_, Parameters: string;
+    { Folder: where it runs ('' the project's, else the program's) }
+    Title, Program_, Folder, Parameters: string;
   end;
 
   { a project file resource (Delphi's Resources and Images): its file (from the project), name and type }

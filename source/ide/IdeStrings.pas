@@ -124,6 +124,14 @@ resourcestring
   SLogPackageSigned = '서명한 파일: %d개';
   SOptionsProjectsFolder = '기본 프로젝트 폴더';
   SNewProjectCaption = '새 프로젝트';
+  SToolFolder = '작업 폴더';
+  SToolMacros = '매크로(&M)';
+  SToolProgramFilter = '프로그램 (*.exe;*.cmd;*.bat)|*.exe;*.cmd;*.bat|모든 파일 (*.*)|*.*';
+  SToolIncomplete = '%s 의 제목과 프로그램을 입력하세요.';
+  SToolFailed = '%s 을(를) 실행하지 못했습니다: %s';
+  SRepositoryNameInvalid = '저장소 항목의 이름으로 쓸 수 없습니다: %s';
+  SRepositoryNameUsed = '저장소에 같은 이름의 항목이 있습니다: %s';
+  SOptionsImportFailed = 'lumiStudio 설정 파일이 아닙니다: %s';
   SImportNoneChosen = '가져올 타입 라이브러리를 고르세요.';
   SUnitNameInvalid = '유닛 이름이 올바르지 않습니다: %s';
   SPackageInstalled = '%s 패키지를 설치했습니다.';
@@ -1126,7 +1134,15 @@ begin
 end;
 
 const
-  IdeStringItems: array[0..1090] of TResStringItem = (
+  IdeStringItems: array[0..1098] of TResStringItem = (
+    (Res: @SToolFolder; Name: 'SToolFolder'),
+    (Res: @SToolMacros; Name: 'SToolMacros'),
+    (Res: @SToolProgramFilter; Name: 'SToolProgramFilter'),
+    (Res: @SToolIncomplete; Name: 'SToolIncomplete'),
+    (Res: @SToolFailed; Name: 'SToolFailed'),
+    (Res: @SRepositoryNameInvalid; Name: 'SRepositoryNameInvalid'),
+    (Res: @SRepositoryNameUsed; Name: 'SRepositoryNameUsed'),
+    (Res: @SOptionsImportFailed; Name: 'SOptionsImportFailed'),
     (Res: @SImportNoneChosen; Name: 'SImportNoneChosen'),
     (Res: @SUnitNameInvalid; Name: 'SUnitNameInvalid'),
     (Res: @SPackageInstalled; Name: 'SPackageInstalled'),

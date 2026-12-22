@@ -93,20 +93,26 @@ type
 var
   Shell: TIdeShell;
   Failures: Integer = 0;
+  Checks: Integer = 0;
+  RunStartedAt, LastCheckAt: UInt64;
 
+{ a check's line at the report's end, with the time since the one before it: what makes the run slow is read there }
 procedure Check(const AStep: string; AOk: Boolean; const ADetail: string);
 begin
-  var Report := TStringList.Create;
-  try
-    if FileExists(ParamStr(1) + '.txt') then
-      Report.LoadFromFile(ParamStr(1) + '.txt', TEncoding.UTF8);
-    Report.Add((if AOk then 'ok   ' else 'FAIL ') + AStep + ': ' + ADetail);
-    Report.SaveToFile(ParamStr(1) + '.txt', TEncoding.UTF8);
-  finally
-    Report.Free;
-  end;
+  var Now_ := GetTickCount64;
+  TFile.AppendAllText(ParamStr(1) + '.txt', (if AOk then 'ok   ' else 'FAIL ') + AStep + ': ' + ADetail +
+    Format(' [%d ms]', [Now_ - LastCheckAt]) + sLineBreak, TEncoding.UTF8);
+  LastCheckAt := Now_;
+  Inc(Checks);
   if not AOk then
     Inc(Failures);
+end;
+
+{ the report's last line: a run that broke off has none }
+procedure ReportEnd(const AScope: string);
+begin
+  TFile.AppendAllText(ParamStr(1) + '.txt', Format('done %s: %d checks, %d failed, %d s', [AScope, Checks, Failures,
+    (GetTickCount64 - RunStartedAt) div 1000]) + sLineBreak, TEncoding.UTF8);
 end;
 
 procedure Pump;
@@ -1006,6 +1012,44 @@ end;
 
 { Project menu: Clean keeps the archives, a language file takes a string written on several lines, removing the last
   language ends its commands; the dotted frame of a dialog's default button (the button Enter presses, one at a time) }
+{ Tools menu: the external tools' macros, a missing program, settings files, the elevated restart }
+procedure TestToolsMenu;
+begin
+  { Delphi's macros: functions with a file name, a name that only starts like one, text around them }
+  var Folder := ExcludeTrailingPathDelimiter(Shell.FFolder);
+  Check('tools menu: macros', (Shell.ExpandToolMacros('$PATH(C:\A\b.pas)|$NAME(C:\A\b.pas)|$EXT(C:\A\b.pas)') = 'C:\A\|b.pas|.pas') and
+    (Shell.ExpandToolMacros('$PATHS $5 $') = '$PATHS $5 $') and (Shell.ExpandToolMacros('a$SAVEALLb') = 'a$SAVEALLb') and
+    (Shell.ExpandToolMacros('$PROMPT-x') = '-x') and (Shell.ExpandToolMacros('"$PROJECT"') = '"' + Shell.FFolder + '"'),
+    Shell.ExpandToolMacros('$PATH(C:\A\b.pas)|$NAME(C:\A\b.pas)|$EXT(C:\A\b.pas) $PATHS $5 $'));
+
+  { a tool that is not there: said, nothing raised }
+  var Tool := Default(TExternalTool);
+  Tool.Title := 'Missing';
+  Tool.Program_ := 'C:\no such folder\missing.exe';
+  Shell.ExternalTools := [Tool];
+  Shell.RunExternalTool(0);
+  Shell.ExternalTools := nil;
+  Shell.BuildMenu;
+
+  { a file that is not a settings file is known as one }
+  var Work := TPath.Combine(TPath.GetTempPath, 'lumi-tools-menu');
+  ForceDirectories(Work);
+  try
+    var Own := TPath.Combine(Work, 'own.json');
+    var Other := TPath.Combine(Work, 'other.json');
+    var Broken := TPath.Combine(Work, 'broken.json');
+    Shell.Settings.ExportSettings(Own);
+    TFile.WriteAllText(Other, '{"name": 1}', TEncoding.UTF8);
+    TFile.WriteAllText(Broken, 'not json', TEncoding.UTF8);
+    Check('tools menu: settings files', Shell.Settings.IsSettingsFile(Own) and not Shell.Settings.IsSettingsFile(Other) and
+      not Shell.Settings.IsSettingsFile(Broken) and not Shell.Settings.IsSettingsFile(TPath.Combine(Work, 'none.json')), Folder);
+
+    Check('tools menu: restart elevated', Shell.ContextOf('notElevated') = not IdeIsElevated, '');
+  finally
+    RemoveTree(Work);
+  end;
+end;
+
 { a new component's unit into a package that lacks its ancestor's: built, the requires completed, installed }
 procedure TestComponentMenu;
 begin
@@ -1123,6 +1167,8 @@ begin
     TestProjectMenu
   else if SameText(AName, 'componentMenu') then
     TestComponentMenu
+  else if SameText(AName, 'toolsMenu') then
+    TestToolsMenu
   else
     Result := False;
 end;
@@ -1130,6 +1176,10 @@ end;
 procedure RunSelfTest(AShell: TIdeShell);
 begin
   Shell := AShell;
+  { this run's report alone }
+  DeleteFile(ParamStr(1) + '.txt');
+  RunStartedAt := GetTickCount64;
+  LastCheckAt := RunStartedAt;
 
   { the command router: every id routed is a registered command, every menu command with a handler is routed }
   var Unregistered := '';
@@ -5235,6 +5285,13 @@ begin
     Shell.AddToRepository(ExtractFilePath(MainFile) + 'Unit1.form', 'RenameCheck');
     Shell.ApplyRepositoryChanges(['RenameCheck'], ['Renamed']);
     var RenamedListed := string.Join(',', Shell.RepositoryItems);
+    { a name changed in its case only }
+    Shell.ApplyRepositoryChanges(['Renamed'], ['RENAMED']);
+    var CaseOnly := '';
+    for var Item in TDirectory.GetDirectories(Shell.RepositoryFolder) do
+      if SameText(ExtractFileName(Item), 'Renamed') then
+        CaseOnly := ExtractFileName(Item);
+    Check('repository: renamed in case only', CaseOnly = 'RENAMED', CaseOnly);
     Shell.ApplyRepositoryChanges(['Renamed'], ['']);
     var DeletedListed := string.Join(',', Shell.RepositoryItems);
     Check('tools repository: rename, delete', (RenamedListed = 'CheckItem,Renamed') and (DeletedListed = 'CheckItem') and
@@ -8236,6 +8293,7 @@ begin
       TestRefactorings(CompletionEditor);
       TestProjectMenu;
       TestComponentMenu;
+      TestToolsMenu;
       CompletionEditor.Text := SavedShapes;
     end;
     { the navigation bar: the unit's types, the caret's method chosen }
@@ -9492,9 +9550,14 @@ begin
       RemoveTree(Shell.Diagnostics.InsightShadow);
     Check('insight copy removed', not DirectoryExists(Shell.Diagnostics.InsightShadow), Shell.Diagnostics.InsightShadow);
     { the named checks alone: the run ends in here (Exit) }
-    if (Only <> '') and (Failures > 0) then
-      Halt(1);
+    if Only <> '' then
+    begin
+      ReportEnd('only ' + Only);
+      if Failures > 0 then
+        Halt(1);
+    end;
   end;
+  ReportEnd('full');
   if Failures > 0 then
     Halt(1);
   Exit;

@@ -15,7 +15,7 @@ uses
 type
   { a Tools menu item of Delphi's (Transfer) }
   TDelphiTool = record
-    Title, Path, Params: string;
+    Title, Path, Folder, Params: string;
   end;
 
   { where the values come from (keys below HKEY_CURRENT_USER, '\' between their parts): the registry, or a test's
@@ -282,6 +282,7 @@ begin
     var Tool := Default(TDelphiTool);
     Tool.Title := AValues.Value(Base + 'Transfer\' + ToolKey, 'Title');
     Tool.Path := AValues.Value(Base + 'Transfer\' + ToolKey, 'Path');
+    Tool.Folder := AValues.Value(Base + 'Transfer\' + ToolKey, 'WorkingDir');
     Tool.Params := AValues.Value(Base + 'Transfer\' + ToolKey, 'Params');
     if (Tool.Title <> '') and (Tool.Path <> '') and not Tool.Title.StartsWith('@(') and not ToolKey.StartsWith('@(') then
       Result.Tools := Result.Tools + [Tool];

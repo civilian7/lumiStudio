@@ -350,7 +350,7 @@ tools|도구(&T)|&Tools|
   -
   tools.configureTools|도구 구성(&C)...|&Configure Tools...|
   -
-  tools.restartElevated|관리자 권한으로 다시 시작(&A)|Restart as &Administrator|
+  tools.restartElevated|관리자 권한으로 다시 시작(&A)|Restart as &Administrator||notElevated
 window|창(&W)|&Window|
   view.newEditWindow|새 편집 창(&E)|New &Edit Window||code
   -
@@ -414,6 +414,7 @@ CONDITIONS = {
     'anyModified': 'a file, a form or an API collection changed',
     'activatable': 'a project of the group or a configuration chosen in the project tree, not the active one',
     'removable': 'a project or a file of one chosen in the project tree, or nothing chosen there',
+    'notElevated': 'the IDE runs without administrator rights',
     'package': 'the project, or the file in front, is a package (.fpk)',
     'customInstaller': 'a project open whose installer takes installer.custom.iss',
     'gitProject': 'a project open, in a git repository',

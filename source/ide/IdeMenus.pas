@@ -677,7 +677,7 @@ const
     (Level: 1; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'tools.configureTools'; Title: @SCmdToolsConfigureTools; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
-    (Level: 1; Id: 'tools.restartElevated'; Title: @SCmdToolsRestartElevated; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
+    (Level: 1; Id: 'tools.restartElevated'; Title: @SCmdToolsRestartElevated; Shortcut: ''; IsMenu: False; When: 'notElevated'; Hidden: False),
     (Level: 0; Id: 'window'; Title: @SCmdWindow; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
     (Level: 1; Id: 'view.newEditWindow'; Title: @SCmdViewNewEditWindow; Shortcut: ''; IsMenu: False; When: 'code'; Hidden: False),
     (Level: 1; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
