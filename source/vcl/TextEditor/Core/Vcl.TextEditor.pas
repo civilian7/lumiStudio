@@ -102,6 +102,12 @@ type
     Position: TTextEditorTextPosition;
   end;
 
+  TTextEditorAutoClosed = record
+    Line: Integer;
+    Tail: Integer;
+    Token: Char;
+  end;
+
   TCustomTextEditor = class abstract(TCustomControl, IPrintable)
   strict private type
     TTextEditorCaretHelper = record
@@ -413,6 +419,9 @@ type
     FCaretHelper: TTextEditorCaretHelper;
     FChainedEditor: TCustomTextEditor;
     FCharacterCount: TTextEditorCharacterCount;
+    { the closing characters put in by themselves (MatchingPairs.AutoComplete) and not typed yet: the last one first out.
+      Each by its line and what follows it there, itself included - typing before it does not move that }
+    FAutoClosed: TArray<TTextEditorAutoClosed>;
     FCodeFolding: TTextEditorCodeFolding;
     FCodeFoldings: TTextEditorCodeFoldings;
     FColors: TTextEditorColors;
@@ -824,6 +833,7 @@ type
 {$ENDIF}
     procedure DeleteText(const ACommand: TTextEditorCommand);
     procedure DoBackspace;
+    function TypeOverAutoClosed(const AChar: Char): Boolean;
     procedure DoBlockComment;
     procedure DoChar(const AChar: Char);
     procedure DoCutToClipboard;
@@ -8597,6 +8607,42 @@ begin
   end;
 end;
 
+{ the closing character typed where it was put in by itself: the caret goes past it, no second one ('a' was 'a'') }
+function TCustomTextEditor.TypeOverAutoClosed(const AChar: Char): Boolean;
+begin
+  Result := False;
+
+  if (FAutoClosed = nil) or (FOvertypeMode <> omInsert) or GetSelectionAvailable or FSyncEdit.Visible or
+    (Assigned(FMultiEdit.Carets) and (FMultiEdit.Carets.Count > 0)) then
+    Exit;
+
+  var LPosition := TextPosition;
+  var LLine := FLines[LPosition.Line];
+  var LTail := LLine.Length - LPosition.Char + 1;
+
+  while FAutoClosed <> nil do
+  begin
+    var LClosed := FAutoClosed[High(FAutoClosed)];
+
+    { left behind: on another line, or the caret is past it }
+    if (LClosed.Line <> LPosition.Line) or (LClosed.Tail > LTail) then
+    begin
+      SetLength(FAutoClosed, Length(FAutoClosed) - 1);
+      Continue;
+    end;
+
+    if (LClosed.Tail = LTail) and (LClosed.Token = AChar) and (LTail > 0) and (LLine[LPosition.Char] = AChar) then
+    begin
+      SetLength(FAutoClosed, Length(FAutoClosed) - 1);
+      LPosition.Char := LPosition.Char + 1;
+      TextPosition := LPosition;
+      Result := True;
+    end;
+
+    Exit;
+  end;
+end;
+
 procedure TCustomTextEditor.DoChar(const AChar: Char);
 var
   LTextPosition: TTextEditorTextPosition;
@@ -8630,6 +8676,9 @@ begin
 
   if AChar > TCharacters.Space then
     Inc(FCharacterCount.Value);
+
+  if TypeOverAutoClosed(AChar) then
+    Exit;
 
   LSelectionAvailable := GetSelectionAvailable or FMultiEdit.SelectionAvailable;
 
@@ -8750,6 +8799,15 @@ begin
           AddUndoInsert(LBlockStartPosition, LBlockStartPosition,
             GetPosition(LTextPosition.Char + LCloseToken.Length, LTextPosition.Line), '', smNormal);
           FLines.LineState[LTextPosition.Line] := lsModified;
+        end;
+
+        if LCloseToken.Length = 1 then
+        begin
+          var LClosed: TTextEditorAutoClosed;
+          LClosed.Line := LTextPosition.Line;
+          LClosed.Tail := FLines[LTextPosition.Line].Length - LTextPosition.Char + 1;
+          LClosed.Token := LCloseToken[1];
+          FAutoClosed := FAutoClosed + [LClosed];
         end;
 
         FUndoList.AddChange(crSelection, LTextPosition, LBlockStartPosition, LBlockStartPosition, '', smNormal);
@@ -17186,6 +17244,7 @@ begin
   FHiddenRanges := nil;
   FHiddenActive := nil;
   FHiddenZoneShown := nil;
+  FAutoClosed := nil;
   MoveCaretToBeginning;
   ClearCodeFolding;
   ClearMatchingPair;
@@ -21293,16 +21352,19 @@ begin
 
           // 사용자 지정 줄 배경(OnCustomLineColors) — 브레이크포인트/실행줄 등 전체 폭 밴드.
           // 활성줄 강조 뒤에 칠해 캐럿이 놓인 줄에서도 밴드가 보이게 한다(델파이 IDE 스타일).
-          // ALine 은 0-based(LIndex). AForeground 는 토큰이 자체 색으로 그리므로 여기선 미적용.
+          // ALine 은 0-based(LIndex). AForeground 를 주면 줄의 글자가 모두 그 색이다(아래 LLineForeground).
+          var LLineForeground := TColors.SysNone;
+
           if Assigned(FEvents.OnCustomLineColors) then
           begin
             var LClcUse := False;
-            var LClcFg := FColors.EditorBackground;
+            var LClcFg := TColors.SysNone;
             var LClcBg := FColors.EditorBackground;
             FEvents.OnCustomLineColors(Self, LIndex, LClcUse, LClcFg, LClcBg);
             if LClcUse then
             begin
               D2D.FillRect(Rect(FLeftMarginWidth, LY, TextAreaRight, LY + LLineHeight), LClcBg);
+              LLineForeground := LClcFg;
             end;
           end;
 
@@ -21564,18 +21626,21 @@ begin
               「이 줄은 이런 줄이다」로 읽힌다. 아래에서 더해지는 <b>선택 글자색</b>은 그대로
               살아 남는다(선택은 지금 무엇을 고르고 있는지라 그쪽이 이겨야 한다). }
             if Assigned(LHlItem) and (LHlItem.Foreground <> TColors.SysNone) then
+              LLineForeground := LHlItem.Foreground;
+
+            if LLineForeground <> TColors.SysNone then
             begin
               { 주의: <b>색만 갈아 끼우고 <u>스타일은 남긴다</u>.</b> 구간을 통째로 버리면 굵게·기울임이
                 함께 사라진다 — 마크다운 제목이 그 예다(제목 토큰은 <c>[fsBold]</c> 다). 이 기능이
                 바꾸기로 한 것은 <b>색</b>이지 글꼴이 아니다. }
               for var LRi := 0 to High(LRanges) do
               begin
-                LRanges[LRi].Color := LHlItem.Foreground;
+                LRanges[LRi].Color := LLineForeground;
               end;
 
               { 토큰이 덮지 못한 자리(공백·기호)까지 같은 색이 되도록 <b>맨 앞</b>에 바탕 구간을
                 깐다 — 뒤의 구간이 이기므로 스타일 있는 자리는 위에서 다시 칠해진다. }
-              var LBase: TArray<TD2DColorRange> := [TD2DColorRange.Make(0, LText.Length, LHlItem.Foreground, [])];
+              var LBase: TArray<TD2DColorRange> := [TD2DColorRange.Make(0, LText.Length, LLineForeground, [])];
 
               LRanges := LBase + LRanges;
             end;

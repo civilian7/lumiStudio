@@ -26,7 +26,7 @@ uses
   IdeModelViewer, Insight.Format, Insight.Metrics, Insight.Outline, Insight.Flow, Vcl.Inspector, Vcl.Inspector.Types, Vcl.Inspector.Editors, Vcl.Inspector.Dialogs, System.Lang, Vcl.Themes, Vcl.Bar, Vcl.ToolButton, Vcl.ActionList, Vcl.DataControls, Vcl.MemTable, Vcl.TextEditor.CodeEditor, Vcl.TextEditor.DiffViewer,
   Vcl.TextEditor.StickyScroll, Vcl.TextEditor.Types, Vcl.TextEditor.Utils, Vcl.TextEditor.KeyCommands,
   Vcl.TextEditor.SQL, Vcl.TextEditor.SQL.Editor, Vcl.InputDialog, Vcl.Bar.Popup,
-  Vcl.PopupControl, Insight.Syntax, Insight.Inspections, Insight.Docs, Insight.XmlDoc, LumiPe, LumiAbi, Vcl.Mermaid, Insight.Diagram,
+  Vcl.PopupControl, Vcl.ButtonEdit, Insight.Syntax, Insight.Inspections, Insight.Docs, Insight.XmlDoc, LumiPe, LumiAbi, Vcl.Mermaid, Insight.Diagram,
   Vcl.Image, Vcl.Image.Types, Vcl.Memo, Vcl.StatusBar, Vcl.Grid, Vcl.Splitter, Vcl.ValEdit, Vcl.ComboBox,
   Vcl.Panel, Vcl.ListView, Vcl.RadioGroup, Vcl.TabControl, Vcl.CheckControls, System.RipGrep,
   IdeToolPalette, IdeDesignArea, IdeStrings, IdeMenus, IdeDelphiSettings, IdeTypes, IdeOptions, IdeRun,
@@ -134,7 +134,10 @@ procedure TypeKeys(const AText: string);
 begin
   for var Ch in AText do
   begin
-    SendMessage(Shell.Handle, WM_KEYDOWN, Ord(UpCase(Ch)), 1);
+    { the key the letter is on (a letter's own number is another key's: "." is Delete, "'" the right arrow); one on no
+      key comes as Windows sends such a letter }
+    var Key := VkKeyScan(Ch);
+    SendMessage(Shell.Handle, WM_KEYDOWN, if Key = -1 then VK_PACKET else Lo(Key), 1);
     SendMessage(Shell.Handle, WM_CHAR, WPARAM(Ord(Ch)), 1);
   end;
 end;
@@ -1214,6 +1217,23 @@ end;
 { the editor's commands on Shapes.pas: selection, templates, macros, fixes, toggles, comparing, strings, messages }
 procedure TestEditorCommands(AEditor: TCodeEditor);
 begin
+  { the closing characters: put in by themselves, typed over, one put in inside another; one that was there is not }
+  AEditor.SetFocus;
+  var Closed := '';
+  for var Typed in ['Show(''a'');', 'A[Get(B[1])] := '''';', 'X := ''it''''s'';', '(a)b)'] do
+  begin
+    AEditor.Text := '';
+    TypeKeys(Typed);
+    if AEditor.Text.Trim <> Typed then
+      Closed := Closed + Typed + ' -> ' + AEditor.Text.Trim + ' | ';
+  end;
+  AEditor.Text := 'F(a)';
+  AEditor.TextPosition := GetPosition(4, 0);
+  TypeKeys(')');
+  Check('editor: a closing character typed over the one put in', (Closed = '') and (AEditor.Text.Trim = 'F(a))'),
+    Closed + AEditor.Text.Trim);
+  AEditor.Text := ShapesText;
+  Pump;
   { Edit menu on the editor: select all, copy, undo through the commands }
   AEditor.SetFocus;
   ExecuteCommand('edit.selectAll');
@@ -4542,6 +4562,257 @@ begin
   TestNewPackages;
 end;
 
+{ waits, the messages handled, until ADone says so; False: not in AMilliseconds }
+function WaitFor(const ADone: TFunc<Boolean>; AMilliseconds: Integer): Boolean;
+begin
+  var Until_ := GetTickCount64 + UInt64(AMilliseconds);
+  Result := ADone();
+  while not Result and (GetTickCount64 < Until_) do
+  begin
+    Application.ProcessMessages;
+    Sleep(20);
+    Result := ADone();
+  end;
+end;
+
+{ a click at a point of the form being designed, as Windows sends it to the IDE's window (the form has none) }
+procedure ClickDesign(ADesign: TDesign; X, Y: Integer; ADouble: Boolean = False);
+begin
+  var At := ADesign.Surface.PixelsToScreen(Point(X, Y));
+  Winapi.Windows.ScreenToClient(Shell.Handle, At);
+  var Param := LPARAM(Word(At.X) or (Cardinal(Word(At.Y)) shl 16));
+  SendMessage(Shell.Handle, WM_LBUTTONDOWN, MK_LBUTTON, Param);
+  SendMessage(Shell.Handle, WM_LBUTTONUP, 0, Param);
+  if ADouble then
+  begin
+    SendMessage(Shell.Handle, WM_LBUTTONDBLCLK, MK_LBUTTON, Param);
+    SendMessage(Shell.Handle, WM_LBUTTONUP, 0, Param);
+  end;
+  Pump;
+end;
+
+{ the program's window used: a name typed into its edit, Tab to its button, Space. A letter is its character alone:
+  the program's own loop makes one more of a posted key }
+procedure UseProgram(AWindow: HWND);
+begin
+  for var Ch in 'lumi' do
+    PostMessage(AWindow, WM_CHAR, WPARAM(Ord(Ch)), 1);
+  PostMessage(AWindow, WM_KEYDOWN, VK_TAB, 1);
+  PostMessage(AWindow, WM_KEYUP, VK_TAB, 1);
+  PostMessage(AWindow, WM_KEYDOWN, VK_SPACE, 1);
+  PostMessage(AWindow, WM_KEYUP, VK_SPACE, 1);
+end;
+
+{ the line the debugger stopped on, in a screenshot: its white letters' pixels on the blue band (the letters kept their
+  own colours, dark on it) }
+function WhiteOnStoppedLine(const APicture: string): Integer;
+begin
+  Result := 0;
+  var Bytes := TFile.ReadAllBytes(APicture);
+  var Data := PInteger(@Bytes[10])^;
+  var Width := PInteger(@Bytes[18])^;
+  var Height := Abs(PInteger(@Bytes[22])^);
+  for var Row := 0 to Height - 1 do
+  begin
+    var First := -1;
+    var Last := -1;
+    var Blue := 0;
+    for var Column := 0 to Width - 1 do
+      if PCardinal(@Bytes[Data + (Row * Width + Column) * 4])^ and $FFFFFF = $2A58B0 then
+      begin
+        Inc(Blue);
+        Last := Column;
+        if First < 0 then
+          First := Column;
+      end;
+    if Blue < 200 then
+      Continue;
+    for var Column := First to Last do
+      if PCardinal(@Bytes[Data + (Row * Width + Column) * 4])^ and $E0E0E0 = $E0E0E0 then
+        Inc(Result);
+  end;
+end;
+
+{ the IDE used from a new project to its debugging, one step on the other: File > New's dialog, two controls put on
+  the form, a double click, the code typed, run, a breakpoint, closed and opened again. The program runs with its
+  window off the screen (Unattended), the user's window stays in front }
+procedure TestUserFlow;
+begin
+  var FlowRoot := TPath.Combine(ExtractFilePath(ExpandFileName(ParamStr(1))), 'use-' + IntToStr(GetTickCount64));
+  var FlowFolder := TPath.Combine(FlowRoot, 'FlowApp');
+  var FormTitle := 'Flow ' + IntToStr(GetCurrentProcessId);
+  ForceDirectories(FlowRoot);
+  Shell.SaveAll;
+
+  { File > New > Application: the name typed, where it goes, Enter }
+  var DialogSeen := False;
+  Vcl.Base.Forms.Queue(procedure
+    begin
+      var Window := FindWindow(nil, PChar(SRes(@SNewProjectCaption)));
+      var Shown := if Window <> 0 then Vcl.WinControls.FindControl(Window) else nil;
+      if not (Shown is Vcl.Base.Forms.TForm) then
+        Exit;
+      DialogSeen := True;
+      var NameTyped := False;
+      for var I := 0 to Shown.ComponentCount - 1 do
+        if (Shown.Components[I] is TEdit) and not (Shown.Components[I] is TButtonEdit) and not NameTyped then
+        begin
+          TEdit(Shown.Components[I]).Text := 'FlowApp';
+          NameTyped := True;
+        end
+        else if Shown.Components[I] is TButtonEdit then
+          TButtonEdit(Shown.Components[I]).Text := FlowRoot;
+      SendMessage(Window, WM_KEYDOWN, VK_RETURN, 1);
+    end);
+  ExecuteCommand('file.new.vclApp');
+  Pump;
+  var Design := Shell.FormDesigner.ActiveDesign;
+  var ProgramFile := TPath.Combine(FlowFolder, 'FlowApp' + ProgramFileExtension);
+  var Made := DialogSeen and SameText(ExcludeTrailingPathDelimiter(Shell.FFolder), FlowFolder) and FileExists(ProgramFile) and
+    Assigned(Design);
+  Check('use: a new application from its dialog', Made, Format('dialog %s folder %s design %s', [BoolToStr(DialogSeen, True),
+    Shell.FFolder, BoolToStr(Assigned(Design), True)]));
+  if not Made then
+    Exit;
+  TFile.WriteAllText(ProgramFile, TFile.ReadAllText(ProgramFile, TEncoding.UTF8).Replace('  Application.Initialize;',
+    '  Application.Initialize;' + sLineBreak + '  Application.Unattended := True;'), TEncoding.UTF8);
+
+  { the form: an edit and a button from the palette, the title and the button's caption in the inspector }
+  Shell.FormDesigner.PalettePick(Shell.Palette, Vcl.Edit.TEdit);
+  ClickDesign(Design, 40, 40);
+  Shell.FormDesigner.PalettePick(Shell.Palette, Vcl.Buttons.TButton);
+  ClickDesign(Design, 40, 100);
+  var Button := Design.Surface.FindComponent('Button1') as Vcl.Base.Controls.TControl;
+  var SetCaption := procedure(AOf: TComponent; const AText: string)
+    begin
+      Design.Designer.Select(AOf as Vcl.Base.Controls.TControl);
+      var Row := Shell.Inspector.VisibleItem('Caption');
+      if Assigned(Row) then
+        TInspectorAccess(Shell.Inspector).EditorFor(Row).SetValueText(AText);
+    end;
+  if Assigned(Button) then
+    SetCaption(Button, '인사');
+  SetCaption(Design.Surface, FormTitle);
+  Check('use: controls on the form', Assigned(Button) and (Design.Surface.FindComponent('Edit1') <> nil) and
+    (Design.Surface.Caption = FormTitle), Design.Designer.Save.Replace(#10, ' / '));
+  if Button = nil then
+    Exit;
+
+  { a double click on the button: its handler, the code typed into it, Ctrl+S }
+  ClickDesign(Design, Round(Button.Left) + 10, Round(Button.Top) + 8, True);
+  var Editor := Shell.ActiveEditor;
+  var UnitFile := TPath.Combine(FlowFolder, 'Unit1.pas');
+  if Assigned(Editor) then
+  begin
+    TypeKeys('var Who := Edit1.Text;'#13'Caption := ''Hello '' + Who;');
+    var SaveKey: Word := Ord('S');
+    Shell.ShellKeyDown(Shell, SaveKey, [ssCtrl]);
+    Pump;
+  end;
+  Shell.SaveAll;
+  Shell.SaveScreenshot(ExtractFilePath(ExpandFileName(ParamStr(1))) + 'use-code.bmp');
+  var UnitText := TFile.ReadAllText(UnitFile, TEncoding.UTF8).Replace(#13, '');
+  Check('use: double click, the code typed', UnitText.Contains('procedure TForm1.Button1Click(Sender: TObject);'#10'begin'#10 +
+    '  var Who := Edit1.Text;'#10'  Caption := ''Hello '' + Who;'#10'end;'), UnitText.Replace(#10, ' / '));
+
+  { run (Ctrl+Shift+F9), the program used, closed }
+  var Title := function(AWindow: HWND): string
+    begin
+      var Buffer: array[0..255] of Char;
+      SetString(Result, PChar(@Buffer[0]), GetWindowText(AWindow, Buffer, Length(Buffer)));
+    end;
+  var Window: HWND := 0;
+  ExecuteCommand('run.withoutDebugging');
+  var Appeared := WaitFor(function: Boolean
+    begin
+      Window := FindWindow(nil, PChar(FormTitle));
+      Result := Window <> 0;
+    end, 20000);
+  var Greeted := False;
+  if Appeared then
+  begin
+    UseProgram(Window);
+    Greeted := WaitFor(function: Boolean begin Result := Title(Window).StartsWith('Hello '); end, 5000);
+  end;
+  var Greeting := Title(Window);
+  if Appeared then
+    PostMessage(Window, WM_CLOSE, 0, 0);
+  WaitFor(function: Boolean
+    begin
+      Shell.Runner.WatchProgram;
+      Result := not Assigned(Shell.Runner.Running);
+    end, 10000);
+  Check('use: the program run and used', Appeared and Greeted and Greeting.Contains('lumi') and
+    not Assigned(Shell.Runner.Running) and (Shell.Runner.LastRunExitCode = 0), Format('appeared %s title "%s" exit %d errors %d %s',
+    [BoolToStr(Appeared, True), Greeting, Shell.Runner.LastRunExitCode, Shell.MessageArea.Errors.Items.Count,
+    if Shell.MessageArea.Errors.Items.Count > 0 then Shell.MessageArea.Errors.Items[0].Caption else '']));
+
+  { F5 on the second line, F9: it stops there when the button is pressed, Who is read, F9 on, the program closed }
+  var StopLine := -1;
+  Editor := Shell.EditorForFile(UnitFile);
+  if Assigned(Editor) then
+    for var I := 0 to Editor.Lines.Count - 1 do
+      if Editor.Lines[I].Contains('Caption := ''Hello ''') then
+        StopLine := I;
+  var StoppedAt := 0;
+  var WhoSeen := '';
+  var WhiteSeen := 0;
+  Appeared := False;
+  if StopLine >= 0 then
+  begin
+    Editor.TextPosition := GetPosition(3, StopLine);
+    SendMessage(Shell.Handle, WM_KEYDOWN, VK_F5, 1);
+    SendMessage(Shell.Handle, WM_KEYDOWN, VK_F9, 1);
+    Appeared := WaitFor(function: Boolean
+      begin
+        Window := FindWindow(nil, PChar(FormTitle));
+        Result := Window <> 0;
+      end, 20000);
+    if Appeared then
+    begin
+      UseProgram(Window);
+      if WaitFor(function: Boolean begin Result := Shell.Debugging.DebugPaused; end, 10000) then
+      begin
+        StoppedAt := Shell.Debugging.ExecutionLine;
+        WhoSeen := Shell.Debugging.DebugEvaluate('Who');
+        Shell.SaveScreenshot(ExtractFilePath(ExpandFileName(ParamStr(1))) + 'use-debug.bmp');
+        WhiteSeen := WhiteOnStoppedLine(ExtractFilePath(ExpandFileName(ParamStr(1))) + 'use-debug.bmp');
+        SendMessage(Shell.Handle, WM_KEYDOWN, VK_F9, 1);
+      end;
+      Greeted := WaitFor(function: Boolean begin Result := Title(Window).StartsWith('Hello '); end, 5000);
+      Greeting := Title(Window);
+      PostMessage(Window, WM_CLOSE, 0, 0);
+    end;
+    WaitFor(function: Boolean begin Result := not Shell.Debugging.DebugRunning; end, 10000);
+    Shell.Debugging.DebugTick(nil);
+  end;
+  Check('use: stopped at a breakpoint, run on', Appeared and (StoppedAt = StopLine + 1) and WhoSeen.Contains('lumi') and Greeted and
+    Greeting.Contains('lumi') and not Shell.Debugging.DebugRunning, Format('line %d stopped %d Who %s title "%s" running %s',
+    [StopLine + 1, StoppedAt, WhoSeen, Greeting, BoolToStr(Shell.Debugging.DebugRunning, True)]));
+
+  Check('use: the stopped line is white on blue', WhiteSeen > 30, IntToStr(WhiteSeen) + ' white pixels');
+
+  { closed and opened again: the form with its controls and their event, the code as typed }
+  Shell.CloseProject;
+  Pump;
+  var AllClosed := (Shell.FFolder = '') and (Length(Shell.FormDesigner.Designs) = 0);
+  Shell.OpenFolder(FlowFolder);
+  Pump;
+  Shell.OpenFile(TPath.Combine(FlowFolder, 'Unit1.form'));
+  Pump;
+  Design := DesignOfFile('Unit1.form');
+  var Kept := Assigned(Design) and (Design.Designed.Events.Values['Button1.OnClick'] = 'Button1Click') and
+    (Design.Surface.Caption = FormTitle) and (Design.Surface.FindComponent('Edit1') <> nil) and
+    (Shell.UnitText(UnitFile).Replace(#13, '') = UnitText) and not Design.Modified;
+  Check('use: closed and opened again', AllClosed and Kept, Format('closed %s form %s', [BoolToStr(AllClosed, True),
+    if Assigned(Design) then Design.Designer.Save.Replace(#10, ' / ') else 'not open']));
+  Shell.CloseProject;
+  Pump;
+  WaitFor(function: Boolean begin Result := not Shell.Diagnostics.InsightRunning; end, 20000);
+  RemoveTree(FlowRoot);
+  Check('use: its folder removed', not DirectoryExists(FlowRoot), FlowRoot);
+end;
+
 { the editor's checks by name (LUMI_SELFTEST_ONLY=xmlDocKeys,commentTips): a change's own checks, alone }
 function RunEditorTest(const AName: string; AEditor: TCodeEditor): Boolean;
 begin
@@ -4556,6 +4827,8 @@ begin
     TestPackages
   else if SameText(AName, 'testExplorer') then
     TestExplorer
+  else if SameText(AName, 'userFlow') then
+    TestUserFlow
   else if SameText(AName, 'debugger') then
     TestDebugger
   else if SameText(AName, 'ctrlClick') then
@@ -4594,7 +4867,7 @@ end;
 
 { a part by its name, on Shapes.pas; the project's folder, the page in front and the unit's text are after it what
   they were - the part after it works on them (one that left another project open made the next one fail) }
-function RunPart(const AName: string; AEditor: TCodeEditor): Boolean;
+function RunPart(const AName: string; var AEditor: TCodeEditor): Boolean;
 begin
   var Folder := Shell.FFolder;
   var Page := Shell.Tabs.ActivePage;
@@ -4609,8 +4882,11 @@ begin
   Result := RunEditorTest(AName, AEditor);
   if not SameText(Shell.FFolder, Folder) then
     Shell.OpenFolder(Folder);
-  if Shell.Tabs.ActivePage <> Page then
-    Shell.Tabs.ActivePage := Page;
+  { a part that closed the project (userFlow) closed the unit too: opened again }
+  AEditor := Shell.OpenFile(TPath.Combine(Folder, 'Shapes.pas'));
+  for var I := 0 to Shell.Tabs.PageCount - 1 do
+    if Shell.Tabs.Pages[I] = Page then
+      Shell.Tabs.ActivePage := Page;
   AEditor.Text := Text;
   AEditor.TextPosition := GetPosition(1, 0);
   Pump;
@@ -9883,6 +10159,7 @@ begin
     for var Made in ['Unit1.pas', 'Unit1.form', 'Unit5.pas'] do
       SysUtils.DeleteFile(ExtractFilePath(MainFile) + Made);
     TestExplorer;
+    TestUserFlow;
     { the inspector shows the design's edit while the screenshot paints (its events once faulted it) }
     if Length(Shell.FormDesigner.Designs) > 0 then
       Shell.Inspector.Component := Shell.FormDesigner.Designs[0].Surface.FindComponent('NameEdit');

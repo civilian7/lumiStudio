@@ -141,7 +141,7 @@ type
     function DebugEvaluate(const AExpression: string; ACalls: Boolean = False): string;
     { "Name := value" (Delphi's Modify): the value read back, or the error; the panels refreshed }
     function DebugAssign(const AExpression, AValue: string): string;
-    function DebugAnswer(const ACommand, AId: string; ATimeout: Integer = 1000): string;
+    function DebugAnswer(const ACommand, AId: string; ATimeout: Integer = 10000): string;
     procedure RefreshWatches;
     procedure AddWatch(const AExpression: string);
     procedure WatchDblClick(ASender: TObject; AIndex: Integer);
@@ -904,7 +904,8 @@ begin
   RefreshWatches;
 end;
 
-{ a command whose answer is a "value" event with this id, waited for up to a second }
+{ a command whose answer is a "value" event with this id, waited for. The first one after a stop comes after the call
+  stack, whose names have the packages' debug information read: half a second to over one, more on a busy machine }
 function TIdeDebugger.DebugAnswer(const ACommand, AId: string; ATimeout: Integer): string;
 begin
   Result := '';
