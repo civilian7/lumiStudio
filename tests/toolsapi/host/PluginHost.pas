@@ -8,7 +8,7 @@ program PluginHost;
 {$APPTYPE CONSOLE}
 
 uses
-  SysUtils, Classes, System.Json, Vcl.Commands, Vcl.Events, Vcl.IdeServices;
+  SysUtils, Classes, System.Json, Ide.ToolsApi, Vcl.Commands, Vcl.Events, Vcl.IdeServices;
 
 var
   Failed: Integer;
@@ -73,7 +73,7 @@ begin
   var Greet := FindCommand('hello.greet');
   Check(Assigned(Greet) and (Greet.Caption = '인사') and (Greet.Shortcut = 'Ctrl+Alt+H'), 'register: the command, its title in the language',
     if Assigned(Greet) then Greet.Caption else 'none');
-  Check((Menus.CommaText = 'tools=hello.greet,editor:hello.upper') and (Messages.Count = 1) and (Pos('API 6', Messages[0]) > 0),
+  Check((Menus.CommaText = 'tools=hello.greet,editor:hello.upper') and (Messages.Count = 1) and (Pos('API ' + IntToStr(IdeApiVersion) + ')', Messages[0]) > 0),
     'register: menu items and a message', Menus.CommaText + ' / ' + Messages.Text.Trim);
   var Answer := ExecuteCommand('hello.greet', '{"name":"한글"}');
   Check((Pos('"name":"한글"', Answer) > 0) and (Pos('"host":"pong"', Answer) > 0) and (Pos('"language":"ko"', Answer) > 0),

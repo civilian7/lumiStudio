@@ -125,6 +125,8 @@ contains
   System.Enumerable,
   System.EnumHelper,
   System.Format,
+  System.FormText,
+  System.Markdown,
   System.StringsExt,
   System.Uuid,
   System.Manifest,

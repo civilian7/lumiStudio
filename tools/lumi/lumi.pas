@@ -11,6 +11,9 @@
     lumi run   [dir]             build, then start the application
     lumi test  [dir] [--json]    build app and test server, run the self-test
     lumi import X.dproj [--force] a Delphi project's settings into X.lumiproj beside it
+    lumi manual [dir]            the application's user manual (out\manual, data\manual as HTML) from its
+                                form files and docs\manual;
+                                facts, check, set, accept, rename, page: see ManualCommand
 
   [dir] is a project directory or its project file. A project directory holds
   one project file, <name>.lumiproj (JSON; its name is the project's):
@@ -35,7 +38,7 @@
 {$R lumi.res}
 
 uses
-  Windows, Winsock2, SysUtils, Classes, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe, LumiDproj, LumiRun, LumiAbi, LumiProjectFile, System.SqlMapper, LumiDeploy, LumiInstaller, LumiDocs;
+  Windows, Winsock2, SysUtils, Classes, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe, LumiDproj, LumiRun, LumiAbi, LumiProjectFile, System.SqlMapper, LumiDeploy, LumiInstaller, LumiDocs, LumiManual;
 
 type
   TDiag = record
@@ -50,6 +53,8 @@ type
     FixClass, FixField, FixType, FixUnit: string;
     { the file a uses fix edits when it is not FileName (a form file's unit) }
     FixFile: string;
+    { or (a manual's text without its target, LUMI0060): lumi manual rename FixOldKey FixRenameKey }
+    FixOldKey, FixRenameKey: string;
     { the compiler's names near a mistyped one ("identifier not found", "no member"), the nearest first }
     Candidates: TArray<string>;
   end;
@@ -4317,6 +4322,11 @@ begin
   Result := True;
 end;
 
+var
+  { lumi manual's own part of the answer (--json): what was made, a result for each text of set }
+  ManualOutput: TJsonObject;
+  ManualResults: TJsonArray;
+
 procedure Report(const ACommand: string; AOk: Boolean);
 var
   O: TJsonObject;
@@ -4332,6 +4342,10 @@ begin
       if ACommand = 'package' then
         O.O['package'] := JsonObjectOf(['dist', PackageDist, 'script', PackageScript, 'installer', PackageInstaller,
           'signed', PackageSigned]);
+      if Assigned(ManualOutput) then
+        O.O['manual'] := ManualOutput.Clone;
+      if Assigned(ManualResults) then
+        O.A['results'] := ManualResults.Clone;
       A := O.A['diagnostics'];
       for D in Diags do
       begin
@@ -4342,7 +4356,9 @@ begin
         else if D.FixRemoveUses <> '' then
           E.O['fix'] := JsonObjectOf(['removeUses', D.FixRemoveUses])
         else if D.FixField <> '' then
-          E.O['fix'] := JsonObjectOf(['addField', D.FixField, 'type', D.FixType, 'unit', D.FixUnit, 'class', D.FixClass]);
+          E.O['fix'] := JsonObjectOf(['addField', D.FixField, 'type', D.FixType, 'unit', D.FixUnit, 'class', D.FixClass])
+        else if D.FixRenameKey <> '' then
+          E.O['fix'] := JsonObjectOf(['renameKey', D.FixRenameKey, 'key', D.FixOldKey]);
         if Length(D.Candidates) > 0 then
           for var Candidate in D.Candidates do
             E.A['candidates'].Add(Candidate);
@@ -4486,14 +4502,297 @@ end;
   them (sql\\shop.mapper.xml) at each build, written only when it changes (System.SqlMapper) }
 // the project's documents (.lumiproj "docs", else its *.md and docs\): each link or image whose file is not there,
 // a warning at its place (LUMI0050). Read on every build, an up-to-date one too: documents are not the build's input.
-procedure CheckDocumentLinks;
+// AManualPages: what lumi manual makes beside its texts; the texts are published with them, other documents are not.
+procedure CheckDocumentLinks(const AManualPages: TArray<string>);
 begin
   var Specs: TArray<string> := nil;
   for var Spec in JStrings(Project, 'docs') do
     Specs := Specs + [Spec];
   for var Document in ProjectDocuments(ExcludeTrailingPathDelimiter(ProjectDir), Specs) do
-    for var Broken in BrokenLinks(ExcludeTrailingPathDelimiter(ProjectDir), Document) do
+  begin
+    var IsManualText := SameText(Copy(Document, 1, Length(ProjectDir + ManualFolder)), ProjectDir + ManualFolder);
+    for var Broken in BrokenLinks(ExcludeTrailingPathDelimiter(ProjectDir), Document, if IsManualText then AManualPages else nil) do
       AddDiag(Broken.FileName, Broken.Line, Broken.Column, 'warning', 'LUMI0050', 'link to a missing file: ' + Broken.Target);
+  end;
+end;
+
+{ ---- the user's manual (LumiManual, docs\manual) ---- }
+
+function ManualOptions: TManualOptions;
+begin
+  Result := ManualOptionsOf(Project, ProjectNameOf(ProjectDir));
+  Result.MarkdownDir := BuildDir + 'manual\';
+  Result.HtmlDir := OutDir + ManualHtmlFolder;
+end;
+
+function ManualFacts: TManualFacts;
+begin
+  Result := LoadProjectFacts(ProjectDir, Project, BuildDir + 'formschema.json');
+end;
+
+procedure AddManualDiagnostics(const ADiagnostics: TManualDiagnostics);
+begin
+  for var Diagnostic in ADiagnostics do
+  begin
+    var Count := Length(Diags);
+    AddDiag(Diagnostic.FileName, Diagnostic.Line, Diagnostic.Column, Diagnostic.Severity, Diagnostic.Code, Diagnostic.Text);
+    { not when the project hides it }
+    if Length(Diags) > Count then
+    begin
+      Diags[Count].FixOldKey := Diagnostic.OldKey;
+      Diags[Count].FixRenameKey := Diagnostic.RenameKey;
+    end;
+  end;
+end;
+
+{ a build's look at the documents: their links, and the manual's texts. Only a project that has texts pays for reading its
+  forms. Nothing is written }
+procedure CheckDocuments;
+begin
+  if not DirectoryExists(ProjectDir + ManualFolder) then
+  begin
+    CheckDocumentLinks(nil);
+    Exit;
+  end;
+  var Facts := autofree ManualFacts;
+  var Texts := autofree LoadManualTexts(ProjectDir);
+  CheckDocumentLinks(ManualPageFiles(Facts, Texts, ManualOptions));
+  AddManualDiagnostics(CheckManual(Facts, Texts, ManualOptions));
+end;
+
+{ the manual made, and lumi's answer about it }
+procedure MakeManual(const AOptions: TManualOptions; const AFacts: TManualFacts; const ATexts: TManualTexts);
+begin
+  var Made := WriteManual(AOptions, AFacts, ATexts);
+  for var FileName in Made.KeptFiles do
+    AddDiag(FileName, 0, 0, 'warning', 'LUMI0067', 'not made by lumi manual: left as it is, the page or picture of that name is missing');
+  for var Diagnostic in Diags do
+    if Diagnostic.Code = 'LUMI0060' then
+      Inc(Made.Orphans)
+    else if Diagnostic.Code = 'LUMI0061' then
+      Inc(Made.Stale);
+  ManualOutput := JsonObjectOf(['index', Made.IndexFile, 'markdown', Made.MarkdownDir, 'html', Made.HtmlDir, 'pages', Made.Pages,
+    'missing', Made.Missing, 'stale', Made.Stale, 'orphans', Made.Orphans, 'drafts', Made.Drafts]);
+  Say(Format('  %s: %d pages, %d items without a text, %d drafts', [if Made.HtmlDir <> '' then Made.HtmlDir else Made.MarkdownDir,
+    Made.Pages, Made.Missing, Made.Drafts]));
+end;
+
+{ a package has the manual of the forms and texts it is made of. The sources stay as they are: the lock is only read }
+procedure MakePackageManual;
+begin
+  if not DirectoryExists(ProjectDir + ManualFolder) and (Project.Types['manual'] <> jdtObject) then
+    Exit;
+  var Options := ManualOptions;
+  Options.KeepLock := True;
+  var Facts := autofree ManualFacts;
+  var Texts := autofree LoadManualTexts(ProjectDir);
+  MakeManual(Options, Facts, Texts);
+end;
+
+var
+  { lumi manual's arguments }
+  ManualAction, ManualFile: string;
+  ManualLanguageNames, ManualForms, ManualKeys: TArray<string>;
+  ManualMissingOnly, ManualNoHtml: Boolean;
+
+procedure ManualUsage;
+begin
+  WriteLn('usage: lumi manual [project dir] [--lang=ko] [--form=TForm ...] [--no-html] [--json] | ' +
+    'lumi manual facts [project dir] [--lang=ko] [--form=TForm ...] [--missing] | ' +
+    'lumi manual check [project dir] [--lang=ko] [--json] | ' +
+    'lumi manual set [project dir] [--lang=ko] [--file=texts.json] [--json] | ' +
+    'lumi manual accept [project dir] <TForm.Key ...> [--lang=ko] | ' +
+    'lumi manual rename [project dir] <TForm.Old> <TForm.New> | ' +
+    'lumi manual page [project dir] <TForm> [--lang=ko]');
+  Halt(2);
+end;
+
+{ the action, the project's folder, the options; what is left is the keys }
+procedure ReadManualArguments;
+begin
+  var First := 2;
+  ManualAction := LowerCase(ParamStr(2));
+  if (ManualAction = 'facts') or (ManualAction = 'check') or (ManualAction = 'set') or (ManualAction = 'accept') or
+    (ManualAction = 'rename') or (ManualAction = 'page') then
+    First := 3
+  else
+    ManualAction := 'generate';
+  for var I := First to ParamCount do
+  begin
+    var Argument := ParamStr(I);
+    if Argument = '--json' then
+      JsonOut := True
+    else if Argument = '--missing' then
+      ManualMissingOnly := True
+    else if Argument = '--no-html' then
+      ManualNoHtml := True
+    else if Argument.StartsWith('--lang=') then
+      ManualLanguageNames := ManualLanguageNames + [Copy(Argument, Length('--lang=') + 1, MaxInt)]
+    else if Argument.StartsWith('--form=') then
+      ManualForms := ManualForms + [Copy(Argument, Length('--form=') + 1, MaxInt)]
+    else if Argument.StartsWith('--file=') then
+      ManualFile := Copy(Argument, Length('--file=') + 1, MaxInt)
+    else if Argument.StartsWith('--format=') then
+      MessageFormat := LowerCase(Copy(Argument, Length('--format=') + 1, MaxInt))
+    else if Argument.StartsWith('--') then
+      ManualUsage
+    else if (ProjectDir = '') and (Length(ManualKeys) = 0) and IsProjectFileName(Argument) and FileExists(Argument) then
+      ProjectDir := ExtractFilePath(ExpandFileName(Argument))
+    else if (ProjectDir = '') and (Length(ManualKeys) = 0) and DirectoryExists(Argument) then
+      ProjectDir := Argument
+    else
+      ManualKeys := ManualKeys + [Argument];
+  end;
+
+  var KeyCount := Length(ManualKeys);
+  if ManualAction = 'accept' then
+  begin
+    if KeyCount = 0 then
+      ManualUsage;
+  end
+  else if KeyCount <> (if ManualAction = 'rename' then 2 else if ManualAction = 'page' then 1 else 0) then
+  begin
+    if (ManualAction <> 'rename') and (ManualAction <> 'page') then
+      WriteLn('no folder ' + ManualKeys[0]);
+    ManualUsage;
+  end;
+  if ((ManualAction = 'set') or (ManualAction = 'page')) and (Length(ManualLanguageNames) > 1) then
+    ManualUsage;
+end;
+
+{ --file, else standard input }
+function ReadManualInput: string;
+begin
+  var Bytes: TBytes := nil;
+  if ManualFile <> '' then
+  begin
+    var Input_ := autofree TFileStream.Create(ManualFile, fmOpenRead or fmShareDenyWrite);
+    SetLength(Bytes, Input_.Size);
+    if Length(Bytes) > 0 then
+      Input_.ReadBuffer(Bytes[0], Length(Bytes));
+  end
+  else
+  begin
+    var Input_ := autofree THandleStream.Create(GetStdHandle(STD_INPUT_HANDLE));
+    var Buffer: array[0..8191] of Byte;
+    repeat
+      var Count := Input_.Read(Buffer, SizeOf(Buffer));
+      if Count <= 0 then
+        Break;
+      var Length_ := Length(Bytes);
+      SetLength(Bytes, Length_ + Count);
+      Move(Buffer[0], Bytes[Length_], Count);
+    until False;
+  end;
+  if (Length(Bytes) >= 3) and (Bytes[0] = $EF) and (Bytes[1] = $BB) and (Bytes[2] = $BF) then
+    Delete(Bytes, 0, 3);
+  Result := TEncoding.UTF8.GetString(Bytes);
+end;
+
+{ an array of objects: key, text, label, base, source }
+function ManualTextItems: TArray<TManualTextItem>;
+begin
+  Result := nil;
+  { the reader takes an object: the array in one }
+  var Root: TJsonObject := nil;
+  try
+    try
+      Root := ParseJsonObject('{"texts":' + ReadManualInput + '}');
+    except
+      on EJsonException do
+        Root := nil;
+    end;
+    if (Root = nil) or (Root.Types['texts'] <> jdtArray) then
+      raise EManualError.Create('the texts are a JSON array: [{"key":"TForm.Button","text":"..."}]');
+    Result := ManualTextItemsOf(Root.A['texts']);
+  finally
+    Root.Free;
+  end;
+end;
+
+{ lumi manual: docs\design\manual-generator.md, help\platform-reference.md.
+  (none) the pages into out\manual and, as HTML, the program's data\manual; facts what the forms say, as JSON; check what
+  is wrong with the texts; set texts from JSON (an AI's); accept texts as right for what their targets are now; rename a
+  target's key in the texts; page a form's text file with an empty section for each item without a text }
+function ManualCommand: Boolean;
+begin
+  LoadProject;
+  { asked for by name: not hidden with the compiler's }
+  ProjectHideWarnings := False;
+  ProjectHideHints := False;
+  var Options := ManualOptions;
+  Options.OnlyLanguages := ManualLanguageNames;
+  Options.OnlyForms := ManualForms;
+  Options.AllHints := True;
+  if ManualNoHtml then
+    Options.HtmlDir := '';
+  var Facts := autofree ManualFacts;
+  var Texts := autofree LoadManualTexts(ProjectDir);
+  var Languages := ManualLanguages(Facts, Texts, Options);
+  for var FormClass in ManualForms do
+    if Facts.FindForm(FormClass) = nil then
+      raise EManualError.Create('no form ' + FormClass);
+
+  if ManualAction = 'facts' then
+  begin
+    { the answer is the JSON alone: what could not be read goes to standard error }
+    SetTextCodePage(ErrOutput, CP_UTF8);
+    AddManualDiagnostics(Texts.Diagnostics + Facts.Diagnostics);
+    for var Diagnostic in Diags do
+      WriteLn(ErrOutput, DiagText(Diagnostic));
+    WriteLn(ManualFactsJson(ProjectNameOf(ProjectDir), Facts, Texts, Languages, ManualForms, ManualMissingOnly));
+    Halt(if ErrorCount = 0 then 0 else 1);
+  end;
+
+  if (ManualAction = 'generate') or (ManualAction = 'check') then
+  begin
+    AddManualDiagnostics(CheckManual(Facts, Texts, Options));
+    if ManualAction = 'check' then
+      Exit(True);
+    { a text or the lock that cannot be read: nothing is made }
+    if ErrorCount > 0 then
+      Exit(False);
+    MakeManual(Options, Facts, Texts);
+    Exit(True);
+  end;
+
+  AddManualDiagnostics(Texts.Diagnostics);
+  if Texts.Broken then
+    Exit(False);
+  Result := True;
+  if ManualAction = 'set' then
+  begin
+    var Answers := SetManualTexts(Facts, Texts, Languages[0], ManualTextItems);
+    ManualResults := ManualResultsJson(Answers);
+    for var Answer in Answers do
+    begin
+      Say('  ' + Answer.Key + ': ' + Answer.Status + (if Answer.Reason <> '' then ' (' + Answer.Reason + ')' else ''));
+      Result := Result and (Answer.Status = 'written');
+    end;
+  end
+  else if ManualAction = 'accept' then
+  begin
+    var Count: Integer;
+    for var Key in AcceptManualTexts(Facts, Texts, Languages, ManualKeys, Count) do
+      AddDiag(ProjectDir, 0, 0, 'error', 'LUMI0000', 'no text of ' + Key + ' to accept');
+    ManualOutput := JsonObjectOf(['accepted', Count]);
+    Say('  ' + IntToStr(Count) + ' accepted');
+  end
+  else if ManualAction = 'rename' then
+  begin
+    { a typing mistake would leave the text without a target }
+    if Facts.FindTarget(ManualKeys[1]) = nil then
+      raise EManualError.Create('no ' + ManualKeys[1] + ' in the forms');
+    var Count := RenameManualKey(Texts, ManualKeys[0], Facts.FindTarget(ManualKeys[1]).FullKey);
+    ManualOutput := JsonObjectOf(['headings', Count]);
+    Say('  ' + IntToStr(Count) + ' headings renamed');
+  end
+  else
+  begin
+    var FileName := AddManualPage(Facts, Texts, Languages[0], ManualKeys[0]);
+    ManualOutput := JsonObjectOf(['file', FileName]);
+    Say('  ' + FileName);
+  end;
 end;
 
 procedure ConvertSqlMappers;
@@ -4767,7 +5066,9 @@ begin
   if Command = 'form' then
     FormCommand;
   ProjectDir := '';
-  for I := 2 to ParamCount do
+  if Command = 'manual' then
+    ReadManualArguments
+  else for I := 2 to ParamCount do
   begin
     Arg := ParamStr(I);
     if Arg = '--json' then JsonOut := True
@@ -4901,12 +5202,26 @@ begin
     Report(Command, Ok and (ErrorCount = 0));
     if Ok and (ErrorCount = 0) then Halt(0) else Halt(1);
   end;
+  if Command = 'manual' then
+  begin
+    try
+      Ok := ManualCommand;
+    except
+      on E: Exception do
+      begin
+        AddDiag(ProjectDir, 0, 0, 'error', 'LUMI0000', E.Message);
+        Ok := False;
+      end;
+    end;
+    Report(Command, Ok and (ErrorCount = 0));
+    if Ok and (ErrorCount = 0) then Halt(0) else Halt(1);
+  end;
   if (Command = '') or not ((Command = 'build') or (Command = 'check') or (Command = 'run') or (Command = 'test') or
     (Command = 'tests') or (Command = 'package')) then
   begin
     WriteLn('usage: lumi lib | lumi build|rebuild|check|run|test [project dir] [--json] [--fix] [--format=msbuild|github|delphi] | ' +
       'lumi tests [test project dir] [--coverage] [--junit=file] [--cobertura=file] | lumi ide commands|call ... | ' +
-      'lumi form schema|check|fmt ... | lumi sqlmapper <folder> [out.xml] | ' +
+      'lumi form schema|check|fmt ... | lumi manual [facts|check|set|accept|rename|page] ... | lumi sqlmapper <folder> [out.xml] | ' +
       'lumi package [project dir] [--config=name] [--check] [--eject]');
     Halt(2);
   end;
@@ -4966,11 +5281,14 @@ begin
     end;
 
     { after the build: its rounds start with no diagnostics }
-    CheckDocumentLinks;
+    CheckDocuments;
     if Ok and (Command = 'run') then
       RunTool(OutputExe, [], OutDir, ToolOutput);
     if Ok and (ErrorCount = 0) and (Command = 'package') then
+    begin
+      MakePackageManual;
       Ok := MakePackage;
+    end;
   except
     on E: Exception do
     begin

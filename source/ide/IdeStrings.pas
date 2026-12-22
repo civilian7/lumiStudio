@@ -122,6 +122,9 @@ resourcestring
   SPackagesNoSource = '패키지 소스(.fpk)를 찾지 못했습니다: %s';
   SLogPackageInstaller = '설치 파일: %s';
   SLogPackageSigned = '서명한 파일: %d개';
+  SLogManualMade = '매뉴얼: %s (설명이 없는 항목 %d개)';
+  SLogManualFailed = '매뉴얼을 만들지 못했습니다';
+  SLogManualChecked = '매뉴얼 검사: 메시지 %d개';
   SOptionsProjectsFolder = '기본 프로젝트 폴더';
   SNewProjectCaption = '새 프로젝트';
   SRepositoryPlace = '위치';
@@ -1185,7 +1188,7 @@ begin
 end;
 
 const
-  IdeStringItems: array[0..1149] of TResStringItem = (
+  IdeStringItems: array[0..1152] of TResStringItem = (
     (Res: @SRepositoryPlace; Name: 'SRepositoryPlace'),
     (Res: @SRepositoryShipped; Name: 'SRepositoryShipped'),
     (Res: @SRepositoryOwn; Name: 'SRepositoryOwn'),
@@ -1474,6 +1477,9 @@ const
     (Res: @SPackagesNoSource; Name: 'SPackagesNoSource'),
     (Res: @SLogPackageInstaller; Name: 'SLogPackageInstaller'),
     (Res: @SLogPackageSigned; Name: 'SLogPackageSigned'),
+    (Res: @SLogManualMade; Name: 'SLogManualMade'),
+    (Res: @SLogManualFailed; Name: 'SLogManualFailed'),
+    (Res: @SLogManualChecked; Name: 'SLogManualChecked'),
     (Res: @SOptionsProjectsFolder; Name: 'SOptionsProjectsFolder'),
     (Res: @SNewProjectCaption; Name: 'SNewProjectCaption'),
     (Res: @SOptionsDefaultFolders; Name: 'SOptionsDefaultFolders'),

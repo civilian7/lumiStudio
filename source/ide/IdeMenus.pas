@@ -236,6 +236,10 @@ resourcestring
   SCmdProjectInstallerEdit = '스크립트 편집(&E)';
   SCmdProjectInstallerCustom = '사용자 지정 스크립트 편집(&U)';
   SCmdProjectInstallerCheck = '구문 검사(&S)';
+  SCmdProjectManual = '매뉴얼(&H)';
+  SCmdProjectManualGenerate = '만들기(&G)';
+  SCmdProjectManualCheck = '검사(&C)';
+  SCmdProjectManualEdit = '현재 폼의 설명 편집(&E)';
   SCmdProjectAddToRepository = '저장소에 추가(&E)...';
   SCmdProjectSaveAsTemplate = '프로젝트 템플릿 만들기(&K)...';
   SCmdProjectOptions = '옵션(&O)...';
@@ -346,7 +350,7 @@ type
   end;
 
 const
-  MenuEntries: array[0..367] of TMenuEntry = (
+  MenuEntries: array[0..371] of TMenuEntry = (
     (Level: 0; Id: 'file'; Title: @SCmdFile; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
     (Level: 1; Id: 'file.new'; Title: @SCmdFileNew; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
     (Level: 2; Id: 'file.new.project'; Title: @SCmdFileNewProject; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
@@ -612,6 +616,10 @@ const
     (Level: 2; Id: 'project.installer.edit'; Title: @SCmdProjectInstallerEdit; Shortcut: ''; IsMenu: False; When: 'project'; Hidden: False),
     (Level: 2; Id: 'project.installer.custom'; Title: @SCmdProjectInstallerCustom; Shortcut: ''; IsMenu: False; When: 'customInstaller'; Hidden: False),
     (Level: 2; Id: 'project.installer.check'; Title: @SCmdProjectInstallerCheck; Shortcut: ''; IsMenu: False; When: 'project'; Hidden: False),
+    (Level: 1; Id: 'project.manual'; Title: @SCmdProjectManual; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
+    (Level: 2; Id: 'project.manual.generate'; Title: @SCmdProjectManualGenerate; Shortcut: ''; IsMenu: False; When: 'project'; Hidden: False),
+    (Level: 2; Id: 'project.manual.check'; Title: @SCmdProjectManualCheck; Shortcut: ''; IsMenu: False; When: 'project'; Hidden: False),
+    (Level: 2; Id: 'project.manual.edit'; Title: @SCmdProjectManualEdit; Shortcut: ''; IsMenu: False; When: 'projectForm'; Hidden: False),
     (Level: 1; Id: 'project.addToRepository'; Title: @SCmdProjectAddToRepository; Shortcut: ''; IsMenu: False; When: 'formShown'; Hidden: False),
     (Level: 1; Id: 'project.saveAsTemplate'; Title: @SCmdProjectSaveAsTemplate; Shortcut: ''; IsMenu: False; When: 'project'; Hidden: False),
     (Level: 1; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
@@ -758,7 +766,7 @@ const
     (Bar: 'align'; Id: 'designer.align.spaceAcross'; Icon: 'align-distribute'),
     (Bar: 'align'; Id: 'designer.align.spaceDown'; Icon: 'align-distribute'));
 
-  MenuIcons: array[0..217] of TMenuIcon = (
+  MenuIcons: array[0..220] of TMenuIcon = (
     (Id: 'file.new.project'; Icon: 'folder-new'),
     (Id: 'file.new.document'; Icon: 'file-new'),
     (Id: 'file.new.vclApp'; Icon: 'layout'),
@@ -925,6 +933,9 @@ const
     (Id: 'project.languages.remove'; Icon: 'trash'),
     (Id: 'project.languages.update'; Icon: 'update'),
     (Id: 'project.deployment'; Icon: 'export'),
+    (Id: 'project.manual.generate'; Icon: 'book'),
+    (Id: 'project.manual.check'; Icon: 'check'),
+    (Id: 'project.manual.edit'; Icon: 'pen'),
     (Id: 'project.addToRepository'; Icon: 'add'),
     (Id: 'project.saveAsTemplate'; Icon: 'file-save'),
     (Id: 'project.options'; Icon: 'settings'),
@@ -1189,7 +1200,7 @@ begin
 end;
 
 const
-  IdeMenuItems: array[0..305] of TResStringItem = (
+  IdeMenuItems: array[0..309] of TResStringItem = (
     (Res: @SCmdFile; Name: 'SCmdFile'),
     (Res: @SCmdFileNew; Name: 'SCmdFileNew'),
     (Res: @SCmdFileNewProject; Name: 'SCmdFileNewProject'),
@@ -1412,6 +1423,10 @@ const
     (Res: @SCmdProjectInstallerEdit; Name: 'SCmdProjectInstallerEdit'),
     (Res: @SCmdProjectInstallerCustom; Name: 'SCmdProjectInstallerCustom'),
     (Res: @SCmdProjectInstallerCheck; Name: 'SCmdProjectInstallerCheck'),
+    (Res: @SCmdProjectManual; Name: 'SCmdProjectManual'),
+    (Res: @SCmdProjectManualGenerate; Name: 'SCmdProjectManualGenerate'),
+    (Res: @SCmdProjectManualCheck; Name: 'SCmdProjectManualCheck'),
+    (Res: @SCmdProjectManualEdit; Name: 'SCmdProjectManualEdit'),
     (Res: @SCmdProjectAddToRepository; Name: 'SCmdProjectAddToRepository'),
     (Res: @SCmdProjectSaveAsTemplate; Name: 'SCmdProjectSaveAsTemplate'),
     (Res: @SCmdProjectOptions; Name: 'SCmdProjectOptions'),

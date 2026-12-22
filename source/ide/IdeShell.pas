@@ -15,7 +15,7 @@ uses
   Vcl.TextEditor.SharedEditors, Vcl.TextEditor.StickyScroll, Vcl.TextEditor.Types, Vcl.TextEditor.Utils, Vcl.StatusBar, Vcl.ImageBox,
   LumiPe, LumiAbi, Vcl.RadioGroup, Vcl.ActionTargets, Vcl.CheckControls, Insight.Docs, Insight.XmlDoc, Insight.Diagram, Vcl.Mermaid, IdeModelViewer,
   IdeFormSearch, IdeStructSearch, IdeSpell, IdeDiagTools, IdeHeapSnapshots, IdeToolPalette, IdeSplash, IdeFormPositioner, IdeMenus, IdeDelphiSettings, IdeTypes, IdeOptions,
-  IdeCommands, IdeDebugger, IdeProgramLog, IdeElevation, IdeTests, IdeNewProject, IdeLanguageEditor, IdeGit, IdeDesktops, IdeMessages, IdeHelp, IdeRefactor, IdeCodeInsight, IdeXmlDoc,
+  IdeCommands, IdeDebugger, IdeProgramLog, IdeElevation, IdeTests, IdeNewProject, IdeLanguageEditor, IdeManual, IdeGit, IdeDesktops, IdeMessages, IdeHelp, IdeRefactor, IdeCodeInsight, IdeXmlDoc,
   IdeDiagnostics, IdeSettings, IdeProject, IdeRun, IdeFormDesigner, IdeStartPage, IdeApiClient, IdeMacros, IdePackageEditor, IdeComponentWizards, IdeMinimapPreview,
   IdeModuleApi, IdeProjectApi, IdeDebugApi, IdeAreaApi, IdeUiApi, IdeInsightApi, IdeExtensionApi, IdeDesignApi, IdeThemeEditor, IdeStatusLine,
   IdeRepository;
@@ -321,6 +321,8 @@ type
     NewProjects: TIdeNewProject;
     { Tools > Language Editor, and the choice of the IDE's language }
     LanguageEditor: TIdeLanguageEditor;
+    { the application's manual (Project > Manual) }
+    ManualArea: TIdeManual;
     { the project manager's document folders (a Documents node's, its folders'): a node's Tag is
       ProjectNodeDocFolder + its index }
     DocFolders: TArray<string>;
@@ -1728,6 +1730,7 @@ begin
   Testing := TIdeTests.Create(Self);
   NewProjects := TIdeNewProject.Create(Self);
   LanguageEditor := TIdeLanguageEditor.Create(Self);
+  ManualArea := TIdeManual.Create(Self);
   Debugging := TIdeDebugger.Create(Self);
   ProgramLog := TIdeProgramLog.Create(Self);
   SetBounds(40, 40, 1100, 700);
@@ -3087,6 +3090,7 @@ begin
   ThemeEditor.RegisterCommands;
   DesignApi.RegisterCommands;
   LanguageEditor.RegisterCommands;
+  ManualArea.RegisterCommands;
   RegisterCommand('edit.macro.play', function: string begin Result := SRes(@SMacroPlay); end,
     procedure(ACall: TCommandCall)
     begin
@@ -3683,7 +3687,7 @@ begin
   var Selected := Assigned(Design) and (Design.Designer.SelectionCount > 0);
   var Busy := GContextShot.Debug or GContextShot.ProgramRunning;
   var Project := False;
-  if (AWhen = 'project') or (AWhen = 'idle') or (AWhen = 'runnable') then
+  if (AWhen = 'project') or (AWhen = 'idle') or (AWhen = 'runnable') or (AWhen = 'projectForm') then
   begin
     if not GContextShot.ProjectKnown then
     begin
@@ -3767,6 +3771,8 @@ begin
     Result := ProjectArea.ProjectLanguageCodes <> nil
   else if AWhen = 'formShown' then
     Result := ShownFormFile <> ''
+  else if AWhen = 'projectForm' then
+    Result := Project and (ShownFormFile <> '')
   else if AWhen = 'gitProject' then
     Result := (FFolder <> '') and (Git.GitRoot <> '')
   else if AWhen = 'group' then
@@ -4697,6 +4703,9 @@ begin
         Win32.UI.Shell.ShellExecuteW(0, 'open', 'explorer.exe', PWideChar(UnicodeString('/select,"' + LastInstaller + '"')),
           nil, SW_SHOWNORMAL);
     end);
+  Router.Route('project.manual.generate', procedure begin ManualArea.GenerateAndShow; end);
+  Router.Route('project.manual.check', procedure begin ManualArea.CheckTexts; end);
+  Router.Route('project.manual.edit', procedure begin ManualArea.EditShownForm; end);
   { the project's own installer.iss (lumi package --eject makes it of the generated script once), opened }
   Router.Route('project.installer.edit', procedure
     begin
@@ -7436,6 +7445,7 @@ begin
   Testing.Free;
   NewProjects.Free;
   FreeAndNil(LanguageEditor);
+  ManualArea.Free;
   Git.Free;
   Desktops.Free;
   MessageArea.Free;

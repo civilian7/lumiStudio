@@ -315,6 +315,17 @@ type
     function ForFile(const APath: WideString): WideString; safecall;
   end;
 
+  TManualServices = class(TInterfacedObject, IManualServices)
+    function Generate(const ALanguages, AForms: WideString; AWait: WordBool): WideString; safecall;
+    function Check(const ALanguage: WideString): WideString; safecall;
+    function Facts(const AForms, ALanguage: WideString; AMissing: WordBool): WideString; safecall;
+    function Texts(const ALanguage, AForm: WideString): WideString; safecall;
+    function SetTexts(const ALanguage, ATexts: WideString): WideString; safecall;
+    function Accept(const ALanguage, AKeys: WideString): WideString; safecall;
+    function RenameKey(const AOldKey, ANewKey: WideString): WideString; safecall;
+    function EditPage(const AForm, ALanguage: WideString): WideString; safecall;
+  end;
+
   TMenuServices = class(TInterfacedObject, IMenuServices)
     procedure AddItem(const AMenu, ACommand, AAfter: WideString); safecall;
     procedure AddContextItem(const AContext, ACommand: WideString); safecall;
@@ -501,6 +512,7 @@ type
     FCodeInsight: ICodeInsightServices;
     FKeyboard: IKeyboardServices;
     FLanguages: ILanguageServices;
+    FManual: IManualServices;
     FMenus: IMenuServices;
     FMessages: IMessageServices;
     FModules: IModuleServices;
@@ -540,6 +552,7 @@ type
     function CodeInsight: ICodeInsightServices; safecall;
     function Keyboard: IKeyboardServices; safecall;
     function Languages: ILanguageServices; safecall;
+    function Manual: IManualServices; safecall;
     function Menus: IMenuServices; safecall;
     function Messages: IMessageServices; safecall;
     function Modules: IModuleServices; safecall;
@@ -4149,6 +4162,127 @@ begin
   end;
 end;
 
+function TManualServices.Generate(const ALanguages, AForms: WideString; AWait: WordBool): WideString;
+begin
+  var Args := TJsonObject.Create;
+  var Answer := '';
+  try
+    if ALanguages <> '' then
+      Args.S['languages'] := string(ALanguages);
+    if AForms <> '' then
+      Args.S['forms'] := string(AForms);
+    Args.B['wait'] := AWait;
+    Answer := ExecuteCommand('manual.generate', Args.ToJSON(True));
+  finally
+    Args.Free;
+  end;
+  Result := WideString(Answer);
+end;
+
+function TManualServices.Check(const ALanguage: WideString): WideString;
+begin
+  var Args := TJsonObject.Create;
+  var Answer := '';
+  try
+    if ALanguage <> '' then
+      Args.S['language'] := string(ALanguage);
+    Answer := ExecuteCommand('manual.check', Args.ToJSON(True));
+  finally
+    Args.Free;
+  end;
+  Result := WideString(Answer);
+end;
+
+function TManualServices.Facts(const AForms, ALanguage: WideString; AMissing: WordBool): WideString;
+begin
+  var Args := TJsonObject.Create;
+  var Answer := '';
+  try
+    if AForms <> '' then
+      Args.S['forms'] := string(AForms);
+    if ALanguage <> '' then
+      Args.S['language'] := string(ALanguage);
+    Args.B['missing'] := AMissing;
+    Answer := ExecuteCommand('manual.facts', Args.ToJSON(True));
+  finally
+    Args.Free;
+  end;
+  Result := WideString(Answer);
+end;
+
+function TManualServices.Texts(const ALanguage, AForm: WideString): WideString;
+begin
+  var Args := TJsonObject.Create;
+  var Answer := '';
+  try
+    Args.S['language'] := string(ALanguage);
+    if AForm <> '' then
+      Args.S['form'] := string(AForm);
+    Answer := ExecuteCommand('manual.texts', Args.ToJSON(True));
+  finally
+    Args.Free;
+  end;
+  Result := WideString(Answer);
+end;
+
+function TManualServices.SetTexts(const ALanguage, ATexts: WideString): WideString;
+begin
+  var Args := TJsonObject.Create;
+  var Answer := '';
+  try
+    Args.S['language'] := string(ALanguage);
+    Args.S['texts'] := string(ATexts);
+    Answer := ExecuteCommand('manual.setTexts', Args.ToJSON(True));
+  finally
+    Args.Free;
+  end;
+  Result := WideString(Answer);
+end;
+
+function TManualServices.Accept(const ALanguage, AKeys: WideString): WideString;
+begin
+  var Args := TJsonObject.Create;
+  var Answer := '';
+  try
+    Args.S['language'] := string(ALanguage);
+    Args.S['keys'] := string(AKeys);
+    Answer := ExecuteCommand('manual.accept', Args.ToJSON(True));
+  finally
+    Args.Free;
+  end;
+  Result := WideString(Answer);
+end;
+
+function TManualServices.RenameKey(const AOldKey, ANewKey: WideString): WideString;
+begin
+  var Args := TJsonObject.Create;
+  var Answer := '';
+  try
+    Args.S['oldKey'] := string(AOldKey);
+    Args.S['newKey'] := string(ANewKey);
+    Answer := ExecuteCommand('manual.renameKey', Args.ToJSON(True));
+  finally
+    Args.Free;
+  end;
+  Result := WideString(Answer);
+end;
+
+function TManualServices.EditPage(const AForm, ALanguage: WideString): WideString;
+begin
+  var Args := TJsonObject.Create;
+  var Answer := '';
+  try
+    if AForm <> '' then
+      Args.S['form'] := string(AForm);
+    if ALanguage <> '' then
+      Args.S['language'] := string(ALanguage);
+    Answer := ExecuteCommand('manual.editPage', Args.ToJSON(True));
+  finally
+    Args.Free;
+  end;
+  Result := WideString(Answer);
+end;
+
 procedure TMenuServices.AddItem(const AMenu, ACommand, AAfter: WideString);
 begin
   var Args := TJsonObject.Create;
@@ -5758,6 +5892,11 @@ begin
   Result := FLanguages;
 end;
 
+function TIdeServicesRoot.Manual: IManualServices;
+begin
+  Result := FManual;
+end;
+
 function TIdeServicesRoot.Menus: IMenuServices;
 begin
   Result := FMenus;
@@ -5904,6 +6043,7 @@ begin
   Root.FCodeInsight := TCodeInsightServices.Create;
   Root.FKeyboard := TKeyboardServices.Create;
   Root.FLanguages := TLanguageServices.Create;
+  Root.FManual := TManualServices.Create;
   Root.FMenus := TMenuServices.Create;
   Root.FMessages := TMessageServices.Create;
   Root.FModules := TModuleServices.Create;

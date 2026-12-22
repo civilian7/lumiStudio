@@ -34,8 +34,9 @@ function ProjectDocuments(const AFolder: string; const ASpecs: TArray<string>): 
 function LinkTarget(const AFolder, ADocument, ATarget: string; AWiki: Boolean): string;
 
 { ADocument's links and images ([text](target), ![alt](target), [label]: target, [[Name]]) whose file is not there.
-  Code (fenced blocks, `spans`) is not read. }
-function BrokenLinks(const AFolder, ADocument: string): TArray<TBrokenLink>;
+  Code (fenced blocks, `spans`) is not read. AMade: files a tool makes beside the documents when it publishes them (the
+  manual's pages), by their full names: a link to one of them leads somewhere. }
+function BrokenLinks(const AFolder, ADocument: string; const AMade: TArray<string> = nil): TArray<TBrokenLink>;
 
 implementation
 
@@ -187,7 +188,7 @@ begin
     Result := ExpandFileName(ExtractFilePath(ADocument) + Target);
 end;
 
-function BrokenLinks(const AFolder, ADocument: string): TArray<TBrokenLink>;
+function BrokenLinks(const AFolder, ADocument: string; const AMade: TArray<string>): TArray<TBrokenLink>;
 begin
   Result := nil;
   if not FileExists(ADocument) then
@@ -210,6 +211,9 @@ begin
       var Target := LinkTarget(AFolder, ADocument, ATarget, AWiki);
       if (Target = '') or FileExists(Target) or DirectoryExists(Target) then
         Exit;
+      for var Made in AMade do
+        if SameText(Made, Target) then
+          Exit;
       var Broken := Default(TBrokenLink);
       Broken.FileName := ADocument;
       Broken.Line := ALine;

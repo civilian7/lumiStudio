@@ -1,0 +1,14 @@
+format 1
+
+form BaseForm: TBaseForm {
+  Caption = "기본 창"
+  OkButton: TButton {
+    Bounds = (400, 440, 80, 28)
+    Caption = "확인"
+    OnClick = OkClick
+  }
+  CancelButton: TButton {
+    Bounds = (488, 440, 80, 28)
+    Caption = "취소(&C)"
+  }
+}

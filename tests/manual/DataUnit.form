@@ -1,0 +1,36 @@
+format 1
+
+// every SECRET is a value of the program's data: none of them may be in what lumi manual makes
+form DataUnitModule: TDataUnitModule {
+  Backend: TRestConnection {
+    BaseUrl = "http://SECRET-url.example:8080"
+  }
+  Orders: TMemTable {
+    FieldDefs = [
+      {
+        Name = "OrderNo"
+        DataType = ftInteger
+        Description = "주문을 받은 순서대로 매긴 번호"
+      }
+      {
+        Name = "Customer"
+        DataType = ftString
+        Size = 30
+      }
+    ]
+    Rows = """
+      1,SECRET-row
+      """
+  }
+  OrderSource: TDataSource {
+    DataSet = Orders
+  }
+  GridMenu: TPopupMenu {
+    Items = [
+      {
+        Caption = "처음으로"
+        OnClick = FirstClick
+      }
+    ]
+  }
+}

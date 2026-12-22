@@ -660,6 +660,7 @@ procedure TIdeFormDesigner.UndoDesign(ADesign: TDesign);
 begin
   if (ADesign = nil) or (ADesign.UndoTexts.Count = 0) then
     Exit;
+  var NamesBefore := Shell.ManualArea.NamesOf(ADesign.Surface);
   var Parts := ADesign.UndoTexts[ADesign.UndoTexts.Count - 1].Split([#0]);
   ADesign.UndoTexts.Delete(ADesign.UndoTexts.Count - 1);
   var Unit_ := ChangeFileExt(ADesign.FileName, '.pas');
@@ -675,13 +676,16 @@ begin
   else
     ADesign.RedoTexts.Add(ADesign.SavedText);
   { the fields as the form now is (a component put on and undone: its field goes) }
-  SyncFormFields(RemakeDesign(ADesign, Parts[0]), False);
+  var Remade := RemakeDesign(ADesign, Parts[0]);
+  SyncFormFields(Remade, False);
+  Shell.ManualArea.FormRemade(Remade.Designed.FormClassName, NamesBefore, Remade.Surface);
 end;
 
 procedure TIdeFormDesigner.RedoDesign(ADesign: TDesign);
 begin
   if (ADesign = nil) or (ADesign.RedoTexts.Count = 0) then
     Exit;
+  var NamesBefore := Shell.ManualArea.NamesOf(ADesign.Surface);
   var Parts := ADesign.RedoTexts[ADesign.RedoTexts.Count - 1].Split([#0]);
   ADesign.RedoTexts.Delete(ADesign.RedoTexts.Count - 1);
   var Unit_ := ChangeFileExt(ADesign.FileName, '.pas');
@@ -698,7 +702,9 @@ begin
   end
   else
     ADesign.UndoTexts.Add(ADesign.SavedText);
-  SyncFormFields(RemakeDesign(ADesign, Parts[0]), False);
+  var Remade := RemakeDesign(ADesign, Parts[0]);
+  SyncFormFields(Remade, False);
+  Shell.ManualArea.FormRemade(Remade.Designed.FormClassName, NamesBefore, Remade.Surface);
 end;
 
 procedure TIdeFormDesigner.ApplyAlign(AAcross, ADown: Integer);
@@ -2384,6 +2390,7 @@ begin
           for var EventIndex := 0 to Events.Count - 1 do
             if Events.Names[EventIndex].StartsWith(Candidates[0] + '.', True) then
               Events[EventIndex] := NewName + Copy(Events[EventIndex], Length(Candidates[0]) + 1, MaxInt);
+          Shell.ManualArea.ComponentRenamed(ADesign.Designed.FormClassName, Candidates[0], NewName);
           Changed := True;
         end;
         { a component deleted: its field goes too (Delphi) - a line of its own, of a component class; another

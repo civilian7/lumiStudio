@@ -1,0 +1,17 @@
+format 1
+
+form AddressFrame: TAddressFrame {
+  Width = 300
+  Height = 60
+  CityLabel: TLabel {
+    Bounds = (0, 4, 40, 15)
+    Caption = "도시:"
+  }
+  CityEdit: TEdit {
+    Bounds = (48, 0, 200, 24)
+  }
+  StreetEdit: TEdit {
+    Bounds = (48, 30, 200, 24)
+    Placeholder = "거리와 번지"
+  }
+}

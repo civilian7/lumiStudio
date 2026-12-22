@@ -1,0 +1,179 @@
+format 1
+
+form MainForm: TMainForm extends TBaseForm {
+  Caption = "주문 관리"
+  Width = 700
+  Height = 560
+  inherited OkButton {
+    Caption = "저장(&S)"
+  }
+  MenuBar: TMenuBar {
+    Align = alTop
+    Items = [
+      {
+        Caption = "파일(&F)"
+        Items = [
+          {
+            Action = ActOpen
+          }
+          {
+            Caption = "-"
+          }
+          {
+            Caption = "내보내기"
+            Items = [
+              {
+                Caption = "텍스트..."
+                OnClick = ExportTextClick
+              }
+              {
+                Caption = "엑셀..."
+                Shortcut = "Ctrl+Shift+X"
+                OnClick = ExportSheetClick
+              }
+            ]
+          }
+        ]
+      }
+      {
+        Caption = "도움말(&H)"
+        Items = [
+          {
+            Action = ActAbout
+          }
+        ]
+      }
+    ]
+  }
+  Tools: TToolBar {
+    Align = alTop
+    Items = [
+      {
+        Name = "open"
+        Action = ActOpen
+      }
+      {
+        ItemType = tisSeparator
+      }
+      {
+        Name = "refresh"
+        Caption = "새로 고침"
+        Hint = "새로 고침|주문을 다시 불러옵니다."
+        OnClick = RefreshClick
+      }
+      {
+        Name = "export"
+        Caption = "내보내기"
+        ItemType = tisDropdown
+        SubItems = [
+          {
+            Caption = "텍스트로"
+            OnClick = ExportTextClick
+          }
+          {
+            Caption = "엑셀로"
+            OnClick = ExportSheetClick
+          }
+        ]
+      }
+    ]
+  }
+  Actions: TActionList {
+    ActOpen: TAction {
+      Caption = "열기(&O)..."
+      ShortCut = 16463
+      OnExecute = OpenExecute
+    }
+    ActPrint: TAction {
+      Caption = "인쇄"
+      ShortCut = 24656
+      OnExecute = PrintExecute
+    }
+    ActAbout: TAction {
+      Caption = "정보"
+      OnExecute = AboutExecute
+    }
+  }
+  CodeLabel: TLabel {
+    Bounds = (16, 84, 60, 15)
+    Caption = "주문 번호"
+  }
+  CodeEdit: TEdit {
+    Bounds = (84, 80, 120, 24)
+    Text = "SECRET-text"
+    ReadOnly = true
+  }
+  PasswordLabel: TLabel {
+    Bounds = (400, 200, 60, 15)
+    Caption = "비밀번호"
+    FocusControl = PasswordEdit
+  }
+  PasswordEdit: TEdit {
+    Bounds = (220, 80, 120, 24)
+    Text = "SECRET-password"
+  }
+  NamelessEdit: TEdit {
+    Bounds = (16, 300, 120, 24)
+    Text = "SECRET-nameless"
+  }
+  StateLabel: TLabel {
+    Bounds = (400, 60, 60, 15)
+    Caption = "상태 | 구분"
+  }
+  StateCombo: TComboBox {
+    Bounds = (400, 80, 120, 24)
+    Items = """
+      접수
+      배송
+      완료
+      """
+  }
+  MailCheck: TCheckBox {
+    Bounds = (540, 80, 120, 24)
+    Caption = "메일로 알림"
+  }
+  AddressGroup: TGroupBox {
+    Bounds = (16, 120, 320, 100)
+    Caption = "받는 곳"
+    Address: TAddressFrame {
+      Bounds = (8, 24, 300, 60)
+    }
+  }
+  Pages: TPageControl {
+    Bounds = (16, 230, 660, 60)
+    NoteTab: TPageTabSheet {
+      Caption = "메모"
+      NoteMemo: TMemo {
+        Bounds = (0, 0, 300, 40)
+        Hint = "주문에 남길 말"
+        Lines = """
+          SECRET-lines
+          """
+      }
+    }
+    HiddenTab: TPageTabSheet {
+      Caption = "관리자"
+      TabVisible = false
+      HiddenButton: TButton {
+        Bounds = (0, 0, 100, 28)
+        Caption = "모두 지우기"
+      }
+    }
+  }
+  OrderGrid: TDbGrid {
+    Bounds = (16, 330, 660, 100)
+    DataSource = DataUnitModule.OrderSource
+    PopupMenu = DataUnitModule.GridMenu
+    Columns = [
+      {
+        DataField = "OrderNo"
+        Title = "번호"
+        ReadOnly = true
+      }
+      {
+        DataField = "Customer"
+        Title = "고객"
+      }
+    ]
+  }
+}

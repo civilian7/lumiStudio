@@ -24,6 +24,10 @@ bin\lumi check <project> [--json]   the same as build (diagnostics only)
 bin\lumi run   <project>            build and start the application
 bin\lumi package <project> [--config=name] [--check] [--eject]
                                    build, gather out\dist, sign, make the Inno Setup installer (Installers below)
+bin\lumi manual <project> [--lang=ko] [--form=TForm]
+                                   the application's user manual, HTML in the program's data\manual and Markdown in
+                                   out\manual (The user's manual below; --no-html: the Markdown alone);
+                                   also manual facts|check|set|accept|rename|page
 bin\lumi test  <project> [--json]   build the app and its test server, run the self-test
 bin\lumi tests <test project> [--coverage] [--junit=file] [--cobertura=file]
                                    build and run the unit tests (LumiTests); exit 3 when a test fails
@@ -267,6 +271,12 @@ after conditional compilation.
 | Form file syntax | `LUMI1008` |
 | The file describes the class it is registered for | `LUMI1009` |
 | A link or image in a project document names a file that is there (a warning) | `LUMI0050` |
+| A text of the user's manual has its target in a form (a warning) | `LUMI0060` |
+| ... and was written for the target as it is now (a warning) | `LUMI0061` |
+| ... and is the only one for it (a warning) | `LUMI0064` |
+| Every item of a form has a text, when `.lumiproj` says `"manual": {"requireText": true}` (a warning) | `LUMI0062` |
+| A page or a picture `lumi manual` would write is one it did not make: it is left as it is (a warning) | `LUMI0067` |
+| The manual's texts, lock and word files can be read (an error; a form file left out of the manual: a warning) | `LUMI0065` |
 
 Form files are checked when the application is built, not when a form opens.
 
@@ -340,7 +350,88 @@ A project's documents are its Markdown files: `*.md` beside the project file and
 everything under `docs\`, or what `"docs": ["...", ...]` in `.lumiproj` lists (files,
 folders, patterns). The project manager shows them under Documents; every build
 reads their links and images and warns of the ones whose file is missing
-(`LUMI0050`). Web addresses and code are not checked.
+(`LUMI0050`). Web addresses and code are not checked. A text of the user's manual may
+link to a page `lumi manual` makes beside it (`shortcuts.md`, a form's page).
+
+## The user's manual
+
+`lumi manual <project>` makes the application's manual from its form files: a page
+for each form with its controls, menus, list columns and shortcuts, a page of all
+shortcuts and an index - as HTML in the program's folder, `data\manual\<language>\`
+(open `index.html`; `_forms.json` gives each form's page), and as Markdown in
+`out\manual\<language>\`. The forms give the
+names; what a control does is written by a person or an AI in `docs\manual\<language>\`:
+
+````markdown
+# `TCustomerForm`
+
+The text below the page's title.
+
+## `SaveButton`
+
+What the button does: the control's row in the table shows it.
+
+## `ThemeButton` Display mode
+
+A name after the key is shown instead of the form's.
+
+## Adding a customer
+
+A heading without a key is a section of its own, at the end of the page.
+````
+
+A key is the component's name; `Address.CityEdit` in a frame, `Grid.phone` a column,
+a menu item or a tool button by its `Name`, its field, its handler or `"its caption"`.
+An item with an `Action` has the action's text. A form that extends another, and a
+frame, take the texts of the form or frame they come from when they have none of
+their own. A file whose first heading is not a form's is a page of its own
+(`10-getting-started.md`), listed first in the index. Use `###` and below inside a text.
+
+Making the manual never writes these files: a control renamed or deleted leaves its
+text where it is and is reported. Only `set`, `rename` and `page` write, and only the
+sections they are given.
+
+```text
+lumi manual facts  <project> [--missing] [--form=TForm]   the forms' items as JSON: key, kind, name, handler and its line,
+                                                          the state of each text (missing, ok, stale, draft)
+lumi manual check  <project>                              what is wrong with the texts; writes nothing
+lumi manual set    <project> --lang=ko [--file=texts.json] write texts (standard input without --file):
+                                                          [{"key":"TForm.Button","text":"...","label":"...","base":"...","source":"ai"}]
+lumi manual accept <project> <TForm.Key ...>              the text is right for its target as it is now; a draft is reviewed
+lumi manual rename <project> <TForm.Old> <TForm.New>      move a text to its target's new name (TOld TNew: a form's class)
+lumi manual page   <project> <TForm>                      add an empty section for each item without a text
+```
+
+`set` writes over a text only with `base`, the hash it had when it was read (`text` in
+the answer of an earlier `set`, or of a `conflict`, which also carries the text there
+now as `current`). A text whose `source` is `ai` (the default) stays a draft until
+`accept`. `docs\manual\manual.lock.json` records what each target was when its text
+was written, which is how a changed one is found: keep it in the repository.
+
+`.lumiproj` may say `"manual": {"languages": ["ko", "en"], "exclude": ["TProgressWindow"],
+"order": ["TMainWindow"], "requireText": false}`; `"title"` is the index page's title.
+Without `languages`, the folders of `docs\manual` are the languages. The words the
+generator adds are Korean and English; `docs\manual\<language>\words.json`
+(`{"item": "...", "button": "..."}`) gives another language's. A picture
+`docs\manual\images\TCustomerForm.png` is put on that form's page - look at what it
+shows before adding it.
+
+Captions, hints, choice lists, names, shortcuts and field descriptions leave the form
+file; a control's `Text` and `Lines`, a data set's `Rows`, addresses, passwords and SQL
+never do. What the code creates or changes while the program runs is not known to the
+manual: write it in a section of its own.
+
+A build checks the texts of a project that has `docs\manual` (the table above).
+`lumi manual` and `check` also hint at the items without a text (`LUMI0062`) and the
+controls whose name is not known (`LUMI0063`).
+
+In `data\manual`, `_files.json` lists what was made: only that is written over or
+deleted, another file there stays. `lumi package` makes the manual of a project that
+has `docs\manual` or a `"manual"` setting and puts `data\manual` into the package.
+
+In the IDE, **Project > Manual** makes the manual and opens it, checks the texts, and
+opens the text file of the form in front. A component renamed in the designer takes
+its text with it. The open API has the same as `manual.*` commands.
 
 ## Building blocks
 

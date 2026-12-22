@@ -21,7 +21,7 @@ uses
   Vcl.Style,
   System.SysUtils, System.Classes, System.IOUtils, System.Math, System.TypInfo, System.StrUtils, System.UITypes, System.Async,
   Winapi.Windows, Winapi.Imm, Winapi.ActiveX, Winapi.ShellAPI, Win32.System.Threading, Win32.UI.WindowsAndMessaging, Winapi.Messages, Vcl.WinForms, Vcl.WinControls,
-  Vcl.Commands, Vcl.Styles, Vcl.Base.Graphics, Vcl.Base.Forms, Vcl.Base.StdCtrls, Vcl.Base.ExtCtrls, Vcl.FormFile, Vcl.FormFile.Design, Vcl.Designer, Vcl.Timers, Vcl.CommandServer,
+  Vcl.Commands, Vcl.Jobs, Vcl.Styles, Vcl.Base.Graphics, Vcl.Base.Forms, Vcl.Base.StdCtrls, Vcl.Base.ExtCtrls, Vcl.FormFile, Vcl.FormFile.Design, Vcl.Designer, Vcl.Timers, Vcl.CommandServer,
   System.Json, Net.HttpClient, Net.ApiClient.Model, Vcl.Shell.DragFiles, Vcl.MarkdownViewer, Vcl.TreeView, Vcl.ListBox, Vcl.PageControl, Vcl.Dock.TabControl, Vcl.Dock.Panel, Vcl.Dock.Splitter, Vcl.Dock.Host, Vcl.Dock.Types, Vcl.Dock.AutoHide, Vcl.Edit, Vcl.Buttons, Vcl.Labels, Vcl.HintWindow,
   IdeLanguageTexts, IdeModelViewer, Insight.Format, Insight.Metrics, Insight.Outline, Insight.Flow, Vcl.Inspector, Vcl.Inspector.Types, Vcl.Inspector.Editors, Vcl.Inspector.Dialogs, System.Lang, Vcl.Themes, Vcl.Bar, Vcl.ToolButton, Vcl.ActionList, Vcl.DataControls, Vcl.MemTable, Vcl.TextEditor.CodeEditor, Vcl.TextEditor.DiffViewer,
   Vcl.TextEditor.StickyScroll, Vcl.TextEditor.Types, Vcl.TextEditor.Utils, Vcl.TextEditor.KeyCommands,
@@ -8280,6 +8280,168 @@ begin
     not Stripped.Contains('Button1Click') and Stripped.Contains('procedure TForm1.Button2Click'), Stripped);
 end;
 
+{ the application's manual alone (LUMI_SELFTEST_ONLY=manual), in a project of its own beside the result }
+procedure TestManual;
+
+  function Failure(const AId, AArguments: string): string;
+  begin
+    Result := '';
+    try
+      ExecuteCommand(AId, AArguments);
+    except
+      on E: Exception do
+        Result := E.Message;
+    end;
+  end;
+
+  function DesignOf(const AFileName: string): TDesign;
+  begin
+    Result := nil;
+    for var Open in Shell.FormDesigner.Designs do
+      if SameText(Open.FileName, AFileName) then
+        Result := Open;
+  end;
+
+  function DiskText(const AFileName: string): string;
+  begin
+    Result := if FileExists(AFileName) then TFile.ReadAllText(AFileName, TEncoding.UTF8).Replace(#13, '') else '';
+  end;
+
+const
+  FormText = 'format 1' + #10 + 'form OrderForm: TOrderForm {' + #10 + '  Caption = "주문"' + #10 + '  ClientWidth = 300' + #10 +
+    '  ClientHeight = 200' + #10 + '  SaveButton: TButton {' + #10 + '    Bounds = (10, 10, 80, 25)' + #10 +
+    '    Caption = "저장"' + #10 + '  }' + #10 + '  NameEdit: TEdit {' + #10 + '    Bounds = (10, 50, 80, 25)' + #10 +
+    '    Text = "SECRET-IDE"' + #10 + '  }' + #10 + '}' + #10;
+  UnitText = 'unit OrderUnit;' + #10 + #10 + 'interface' + #10 + #10 + 'uses' + #10 +
+    '  System.Classes, Vcl.Base.Controls, Vcl.WinForms, Vcl.Button, Vcl.Edit;' + #10 + #10 + 'type' + #10 +
+    '  TOrderForm = class(TForm)' + #10 + '    SaveButton: TButton;' + #10 + '    NameEdit: TEdit;' + #10 + '  end;' + #10 + #10 +
+    'var' + #10 + '  OrderForm: TOrderForm;' + #10 + #10 + 'implementation' + #10 + #10 + '{$R *.form}' + #10 + #10 + 'end.' + #10;
+begin
+  var Work := TPath.Combine(ExtractFilePath(ExpandFileName(ParamStr(1))), 'manual');
+  RemoveTree(Work);
+  ForceDirectories(Work);
+  var FormFile := TPath.Combine(Work, 'OrderUnit.form');
+  var TextFile_ := TPath.Combine(Work, 'docs\manual\ko\TOrderForm.md');
+  var LockFile_ := TPath.Combine(Work, 'docs\manual\manual.lock.json');
+  TFile.WriteAllText(TPath.Combine(Work, 'ManualIde.lumiproj'), '{ "main": "ManualIde.fpr", "paths": ["."], "manual": {"languages": ["ko"]} }');
+  TFile.WriteAllText(TPath.Combine(Work, 'ManualIde.fpr'), 'program ManualIde;' + #10 + #10 + 'uses' + #10 +
+    '  Vcl.Base.Forms, OrderUnit;' + #10 + #10 + 'begin' + #10 + '  Application.CreateForm(TOrderForm, OrderForm);' + #10 +
+    '  Application.Run;' + #10 + 'end.' + #10);
+  TFile.WriteAllBytes(FormFile, TEncoding.UTF8.GetBytes(FormText));
+  TFile.WriteAllText(TPath.Combine(Work, 'OrderUnit.pas'), UnitText);
+  Shell.OpenFolder(Work);
+  Pump;
+
+  { what the forms say; a value typed into a control is not told }
+  var Facts := ExecuteCommand('manual.facts', '{"missing":true}');
+  Check('manual: facts', Facts.Contains('"key":"SaveButton"') and Facts.Contains('저장') and not Facts.Contains('SECRET'), Facts);
+
+  { texts set, read, refused, in conflict }
+  var Written := ExecuteCommand('manual.setTexts', '{"language":"ko","texts":[{"key":"TOrderForm.SaveButton","text":"주문을 저장합니다."},' +
+    '{"key":"TOrderForm.Nothing","text":"x"}]}');
+  var Conflict := ExecuteCommand('manual.setTexts', '{"language":"ko","texts":[{"key":"TOrderForm.SaveButton","text":"다른 글","base":"old"}]}');
+  var Texts := ExecuteCommand('manual.texts', '{"language":"ko","form":"TOrderForm"}');
+  Check('manual: texts', Written.Contains('"written"') and Written.Contains('"unknown"') and Conflict.Contains('"conflict"') and
+    Texts.Contains('주문을 저장합니다.') and Texts.Contains('"draft"') and DiskText(TextFile_).Contains('`SaveButton`'),
+    Written + ' / ' + Conflict + ' / ' + Texts);
+  var Accepted := ExecuteCommand('manual.accept', '{"language":"ko","keys":["TOrderForm.SaveButton","TOrderForm.NameEdit"]}');
+  Check('manual: accept', Accepted.Contains('"count":1') and Accepted.Contains('"TOrderForm.NameEdit"') and
+    ExecuteCommand('manual.texts', '{"language":"ko"}').Contains('"ok"'), Accepted);
+
+  { a component renamed in the designer: its text's heading and the lock's line too; undone and done again as well }
+  Shell.OpenFile(FormFile);
+  Pump;
+  ExecuteCommand('form.renameComponent', '{"path":' + JsonValueText(FormFile) + ',"name":"SaveButton","newName":"StoreButton"}');
+  var AfterRename := DiskText(TextFile_);
+  var LockAfterRename := DiskText(LockFile_);
+  Shell.FormDesigner.UndoDesign(DesignOf(FormFile));
+  Pump;
+  var AfterUndo := DiskText(TextFile_);
+  Shell.FormDesigner.RedoDesign(DesignOf(FormFile));
+  Pump;
+  Check('manual: a component renamed', AfterRename.Contains('`StoreButton`') and not AfterRename.Contains('`SaveButton`') and
+    AfterRename.Contains('주문을 저장합니다.') and LockAfterRename.Contains('ko/TOrderForm.StoreButton') and
+    not LockAfterRename.Contains('SaveButton') and AfterUndo.Contains('`SaveButton`') and DiskText(TextFile_).Contains('`StoreButton`'),
+    AfterRename + ' / ' + LockAfterRename + ' / ' + AfterUndo);
+
+  { its Name in the inspector }
+  var Design := DesignOf(FormFile);
+  Shell.Tabs.ActivePage := Design.Page;
+  var Renamed := Design.Surface.FindComponent('StoreButton');
+  Design.Designer.Select(Vcl.Base.Controls.TControl(Renamed));
+  Renamed.Name := 'KeepButton';
+  Shell.FormDesigner.DesignChanged(Design.Designer);
+  Pump;
+  Check('manual: renamed in the inspector', DiskText(TextFile_).Contains('`KeepButton`') and not DiskText(TextFile_).Contains('`StoreButton`'),
+    DiskText(TextFile_));
+
+  { the form is not saved: the facts are the designer's, and the file on disk is as it was }
+  Check('manual: an open form counts as it is', ExecuteCommand('manual.facts', '{}').Contains('"key":"KeepButton"') and
+    DiskText(FormFile).Contains('SaveButton'), DiskText(FormFile));
+
+  { the text file in its editor: an empty section for the edit; what is set from here on goes into the editor }
+  Shell.Tabs.ActivePage := Design.Page;
+  ExecuteCommand('project.manual.edit');
+  Pump;
+  var Editor := Shell.EditorForFile(TextFile_);
+  var Opened := Assigned(Editor) and Editor.Text.Contains('`NameEdit`');
+  Check('manual: the form''s text file', Opened, DiskText(TextFile_));
+  if Opened then
+  begin
+    Editor.Text := Editor.Text.Replace('주문을 저장합니다.', '주문을 보관합니다.');
+    Editor.Modified := True;
+    var Set_ := ExecuteCommand('manual.setTexts', '{"language":"ko","texts":[{"key":"TOrderForm.NameEdit","text":"주문한 사람의 이름입니다."}]}');
+    Check('manual: an open text is changed in its editor', Set_.Contains('"written"') and Editor.Text.Contains('주문한 사람의 이름입니다.') and
+      Editor.Text.Contains('주문을 보관합니다.') and Editor.Modified and not DiskText(TextFile_).Contains('주문한 사람의'), Set_ + ' / ' + Editor.Text);
+  end;
+
+  { made: everything saved, the pages and the forms' map; the answer has no error }
+  var Made := ExecuteCommand('manual.generate', '{}');
+  var Answer := ParseJsonObject(Made);
+  try
+    var HtmlFolder := Answer.O['manual'].S['html'];
+    var Page := DiskText(TPath.Combine(HtmlFolder, 'ko\TOrderForm.html'));
+    Check('manual: generate', Answer.B['ok'] and Page.Contains('주문을 보관합니다.') and not Page.Contains('SECRET') and
+      FileExists(TPath.Combine(HtmlFolder, 'ko\_forms.json')) and FileExists(Answer.O['manual'].S['index']) and
+      DiskText(TextFile_).Contains('주문한 사람의'), Made);
+  finally
+    Answer.Free;
+  end;
+  var Started := ParseJsonObject(ExecuteCommand('manual.generate', '{"wait":false}'));
+  try
+    var Job := Started.I['job'];
+    var Deadline := GetTickCount64 + 30000;
+    while not JobFinished(Job) and (GetTickCount64 < Deadline) do
+      Pump;
+    Check('manual: generate as a job', JobFinished(Job) and JobJson(Job).Contains('"ok":true'),
+      JobJson(Job));
+  finally
+    Started.Free;
+  end;
+
+  { a text without its target: in the error list, and its key's new name by the API }
+  TFile.WriteAllText(TextFile_, DiskText(TextFile_).Replace('`KeepButton`', '`OldButton`'), TEncoding.UTF8);
+  Editor := Shell.EditorForFile(TextFile_);
+  if Assigned(Editor) then
+  begin
+    Editor.Text := DiskText(TextFile_);
+    Editor.Modified := False;
+  end;
+  ExecuteCommand('project.manual.check');
+  var Listed := False;
+  for var Diagnostic in Shell.FDiagnostics do
+    Listed := Listed or (Diagnostic.Code = 'LUMI0060');
+  var Checked := ExecuteCommand('manual.check', '{}');
+  var Unknown := Failure('manual.renameKey', '{"oldKey":"TOrderForm.OldButton","newKey":"TOrderForm.NoButton"}');
+  var KeyRenamed := ExecuteCommand('manual.renameKey', '{"oldKey":"TOrderForm.OldButton","newKey":"TOrderForm.KeepButton"}');
+  Check('manual: check and rename a key', Listed and Checked.Contains('LUMI0060') and (Unknown <> '') and KeyRenamed.Contains('"count":1') and
+    not ExecuteCommand('manual.check', '{}').Contains('LUMI0060'), Checked + ' / ' + Unknown + ' / ' + KeyRenamed);
+  Check('manual: texts are needed', Failure('manual.setTexts', '{"language":"ko"}') <> '', 'no error');
+
+  { nothing of it is asked about when the folder closes }
+  Shell.SaveAll;
+end;
+
 { git alone (LUMI_SELFTEST_ONLY=git) }
 procedure TestGitAlone;
 begin
@@ -8388,6 +8550,8 @@ begin
     TestThemeEditor
   else if SameText(AName, 'languageEditor') then
     TestLanguageEditor
+  else if SameText(AName, 'manual') then
+    TestManual
   else
     Result := False;
 end;

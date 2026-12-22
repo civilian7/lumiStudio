@@ -1,0 +1,454 @@
+{
+  "service": "manual",
+  "methods": {
+    "manual.generate": {
+      "description": "Make the manual of the project's application (lumi manual, everything saved first): Markdown in out\\manual, HTML in the program's data\\manual. The texts and the pictures in docs\\manual are never written",
+      "args": {
+        "type": "object",
+        "properties": {
+          "languages": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "none: all"
+          },
+          "forms": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "form classes; none: all"
+          },
+          "wait": {
+            "type": "boolean",
+            "description": "false: started and given back at once as a job (job.finished tells its end)"
+          }
+        },
+        "required": []
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean"
+          },
+          "job": {
+            "type": "integer",
+            "description": "with wait false: the job started"
+          },
+          "manual": {
+            "type": "object",
+            "properties": {
+              "index": {
+                "type": "string",
+                "description": "the first page's file"
+              },
+              "markdown": {
+                "type": "string"
+              },
+              "html": {
+                "type": "string"
+              },
+              "pages": {
+                "type": "integer"
+              },
+              "missing": {
+                "type": "integer",
+                "description": "items without a text"
+              },
+              "stale": {
+                "type": "integer"
+              },
+              "orphans": {
+                "type": "integer"
+              },
+              "drafts": {
+                "type": "integer"
+              }
+            },
+            "required": []
+          },
+          "diagnostics": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "file": {
+                  "type": "string"
+                },
+                "line": {
+                  "type": "integer"
+                },
+                "column": {
+                  "type": "integer"
+                },
+                "severity": {
+                  "type": "string"
+                },
+                "code": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                },
+                "fix": {
+                  "type": "object",
+                  "description": "LUMI0060 with one likely new name: {key, renameKey} for manual.renameKey"
+                }
+              },
+              "required": []
+            }
+          }
+        },
+        "required": []
+      }
+    },
+    "manual.check": {
+      "description": "What is wrong with the manual's texts (LUMI0060 a text without its target, LUMI0061 a target changed since its text was written, LUMI0062 no text); nothing is written",
+      "args": {
+        "type": "object",
+        "properties": {
+          "language": {
+            "type": "string",
+            "description": "a language's folder under docs\\manual (ko, en); none: all"
+          }
+        },
+        "required": []
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "diagnostics": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "file": {
+                  "type": "string"
+                },
+                "line": {
+                  "type": "integer"
+                },
+                "column": {
+                  "type": "integer"
+                },
+                "severity": {
+                  "type": "string"
+                },
+                "code": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                },
+                "fix": {
+                  "type": "object",
+                  "description": "LUMI0060 with one likely new name: {key, renameKey} for manual.renameKey"
+                }
+              },
+              "required": []
+            }
+          }
+        },
+        "required": []
+      }
+    },
+    "manual.facts": {
+      "description": "What the forms say for the manual: pages, controls, menus, shortcuts and their relations, each with its key (an item's without its form's class: TForm.key names it elsewhere) and its text's state. Values a form is designed with (Text, Lines, SQL, connections) are not in it",
+      "args": {
+        "type": "object",
+        "properties": {
+          "forms": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "form classes; none: all"
+          },
+          "language": {
+            "type": "string",
+            "description": "a language's folder under docs\\manual (ko, en)"
+          },
+          "missing": {
+            "type": "boolean",
+            "description": "true: the items without a text or with a changed target alone"
+          }
+        },
+        "required": []
+      },
+      "result": {
+        "type": "object",
+        "description": "lumi manual facts' document (help/platform-reference.md)"
+      }
+    },
+    "manual.texts": {
+      "description": "The manual's texts in a language",
+      "args": {
+        "type": "object",
+        "properties": {
+          "language": {
+            "type": "string",
+            "description": "a language's folder under docs\\manual (ko, en)"
+          },
+          "form": {
+            "type": "string",
+            "description": "a form's class; none: all"
+          }
+        },
+        "required": [
+          "language"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "texts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "description": "TForm.Control, a table's column TForm.Grid.Field, a form TForm"
+                },
+                "text": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "hash": {
+                  "type": "string",
+                  "description": "the text's: base of manual.setTexts"
+                },
+                "state": {
+                  "type": "string",
+                  "description": "ok, draft (an AI wrote it, not accepted yet), stale (its target changed since) or orphan (no such target)"
+                },
+                "source": {
+                  "type": "string",
+                  "description": "ai, or none"
+                }
+              },
+              "required": []
+            }
+          }
+        },
+        "required": []
+      }
+    },
+    "manual.setTexts": {
+      "description": "Write texts into docs\\manual (an open file: in its editor). Each is answered: written, conflict (the text is no longer the one of base: read it again), unknown (no such target) or invalid (a heading in the text, ..)",
+      "args": {
+        "type": "object",
+        "properties": {
+          "language": {
+            "type": "string",
+            "description": "a language's folder under docs\\manual (ko, en)"
+          },
+          "texts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "description": "TForm.Control, a table's column TForm.Grid.Field, a form TForm"
+                },
+                "text": {
+                  "type": "string",
+                  "description": "Markdown without headings"
+                },
+                "label": {
+                  "type": "string",
+                  "description": "the name the reader sees, for a control without one"
+                },
+                "base": {
+                  "type": "string",
+                  "description": "the hash of the text this one takes the place of; none: there is no text yet"
+                },
+                "source": {
+                  "type": "string",
+                  "description": "who wrote it; none: ai"
+                }
+              },
+              "required": [
+                "key"
+              ]
+            }
+          }
+        },
+        "required": [
+          "language",
+          "texts"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "results": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string",
+                  "description": "the hash of the text there now"
+                },
+                "current": {
+                  "type": "string",
+                  "description": "the text there now (conflict)"
+                },
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": []
+            }
+          }
+        },
+        "required": []
+      }
+    },
+    "manual.accept": {
+      "description": "Texts looked at and right for what their targets are now (state ok)",
+      "args": {
+        "type": "object",
+        "properties": {
+          "language": {
+            "type": "string",
+            "description": "a language's folder under docs\\manual (ko, en)"
+          },
+          "keys": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "TForm.Control, a table's column TForm.Grid.Field, a form TForm"
+          }
+        },
+        "required": [
+          "language",
+          "keys"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "count": {
+            "type": "integer"
+          },
+          "unknown": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "keys without a text"
+          }
+        },
+        "required": []
+      }
+    },
+    "manual.renameKey": {
+      "description": "A target's new name in the texts of every language and in the lock (the designer's rename does this itself)",
+      "args": {
+        "type": "object",
+        "properties": {
+          "oldKey": {
+            "type": "string"
+          },
+          "newKey": {
+            "type": "string",
+            "description": "a target in the forms"
+          }
+        },
+        "required": [
+          "oldKey",
+          "newKey"
+        ]
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "count": {
+            "type": "integer",
+            "description": "headings renamed"
+          }
+        },
+        "required": []
+      }
+    },
+    "manual.editPage": {
+      "description": "Open a form's text file, with an empty section for each item without a text",
+      "args": {
+        "type": "object",
+        "properties": {
+          "form": {
+            "type": "string",
+            "description": "a form's class; none: the form in front"
+          },
+          "language": {
+            "type": "string",
+            "description": "a language's folder under docs\\manual (ko, en); none: the first"
+          }
+        },
+        "required": []
+      },
+      "result": {
+        "type": "object",
+        "properties": {
+          "file": {
+            "type": "string"
+          }
+        },
+        "required": []
+      }
+    }
+  },
+  "interface": {
+    "name": "IManualServices",
+    "property": "Manual",
+    "guid": "{C7E0199E-7BE7-4E01-8EC0-7C23D25D7B3A}",
+    "methods": [
+      [
+        "Generate",
+        "manual.generate"
+      ],
+      [
+        "Check",
+        "manual.check"
+      ],
+      [
+        "Facts",
+        "manual.facts"
+      ],
+      [
+        "Texts",
+        "manual.texts"
+      ],
+      [
+        "SetTexts",
+        "manual.setTexts"
+      ],
+      [
+        "Accept",
+        "manual.accept"
+      ],
+      [
+        "RenameKey",
+        "manual.renameKey"
+      ],
+      [
+        "EditPage",
+        "manual.editPage"
+      ]
+    ]
+  }
+}

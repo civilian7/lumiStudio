@@ -924,6 +924,7 @@ begin
 
       { a component the unit had no field for yet: its field now, under the new name }
       Designer.SyncFormFields(Design);
+      Shell.ManualArea.ComponentRenamed(Design.Designed.FormClassName, OldName, NewName);
 
       Changed(Design);
       ACall.ResultDoc := JsonObjectOf(['oldName', OldName, 'newName', NewName, 'unit', UnitFile, 'uses', UseCount]);

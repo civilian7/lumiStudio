@@ -592,6 +592,26 @@ type
     function ForFile(const APath: WideString): WideString; safecall;
   end;
 
+  IManualServices = interface
+    ['{C7E0199E-7BE7-4E01-8EC0-7C23D25D7B3A}']
+    { manual.generate: Make the manual of the project's application (lumi manual, everything saved first): Markdown in out\manual, HTML in the program's data\manual. The texts and the pictures in docs\manual are never written }
+    function Generate(const ALanguages, AForms: WideString; AWait: WordBool): WideString; safecall;
+    { manual.check: What is wrong with the manual's texts (LUMI0060 a text without its target, LUMI0061 a target changed since its text was written, LUMI0062 no text); nothing is written }
+    function Check(const ALanguage: WideString): WideString; safecall;
+    { manual.facts: What the forms say for the manual: pages, controls, menus, shortcuts and their relations, each with its key (an item's without its form's class: TForm.key names it elsewhere) and its text's state. Values a form is designed with (Text, Lines, SQL, connections) are not in it }
+    function Facts(const AForms, ALanguage: WideString; AMissing: WordBool): WideString; safecall;
+    { manual.texts: The manual's texts in a language }
+    function Texts(const ALanguage, AForm: WideString): WideString; safecall;
+    { manual.setTexts: Write texts into docs\manual (an open file: in its editor). Each is answered: written, conflict (the text is no longer the one of base: read it again), unknown (no such target) or invalid (a heading in the text, ..) }
+    function SetTexts(const ALanguage, ATexts: WideString): WideString; safecall;
+    { manual.accept: Texts looked at and right for what their targets are now (state ok) }
+    function Accept(const ALanguage, AKeys: WideString): WideString; safecall;
+    { manual.renameKey: A target's new name in the texts of every language and in the lock (the designer's rename does this itself) }
+    function RenameKey(const AOldKey, ANewKey: WideString): WideString; safecall;
+    { manual.editPage: Open a form's text file, with an empty section for each item without a text }
+    function EditPage(const AForm, ALanguage: WideString): WideString; safecall;
+  end;
+
   IMenuServices = interface
     ['{C395CE96-0011-4549-A181-EFC42D753B99}']
     { menu.addItem: Add a command to a main menu }
@@ -917,6 +937,7 @@ type
     function CodeInsight: ICodeInsightServices; safecall;
     function Keyboard: IKeyboardServices; safecall;
     function Languages: ILanguageServices; safecall;
+    function Manual: IManualServices; safecall;
     function Menus: IMenuServices; safecall;
     function Messages: IMessageServices; safecall;
     function Modules: IModuleServices; safecall;
@@ -942,7 +963,7 @@ type
   TIdePluginUnregister = procedure; stdcall;
 
 const
-  IdeApiVersion = 6;
+  IdeApiVersion = 7;
   IdePluginApiVersionName = 'IdePluginApiVersion';
   IdePluginRegisterName = 'IdePluginRegister';
   IdePluginUnregisterName = 'IdePluginUnregister';

@@ -417,6 +417,15 @@
     },
     "project.saveAsTemplate": {
       "description": "Make Project Template: the open project's files copied into a template of the user's (settings folder\\projects), its name made $(Name)"
+    },
+    "project.manual.generate": {
+      "description": "Manual > Generate: the application's manual made (manual.generate) and opened in the browser"
+    },
+    "project.manual.check": {
+      "description": "Manual > Check: the manual's texts checked (manual.check), the messages in Messages"
+    },
+    "project.manual.edit": {
+      "description": "Manual > Edit Text of Current Form: its text file opened (manual.editPage)"
     }
   },
   "events": {

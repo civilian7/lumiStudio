@@ -1,0 +1,15 @@
+program MarkdownTest;
+
+{ System.Markdown: the small set the text viewer draws (as it was in Vcl.HtmlText, to the byte) and a page for a browser. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  MarkdownTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.

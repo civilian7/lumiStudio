@@ -282,6 +282,10 @@ project|프로젝트(&P)|&Project|
     project.installer.edit|스크립트 편집(&E)|&Edit Script||project
     project.installer.custom|사용자 지정 스크립트 편집(&U)|Edit C&ustom Script||customInstaller
     project.installer.check|구문 검사(&S)|Check &Syntax||project
+  project.manual|매뉴얼(&H)|Manual (&H)|
+    project.manual.generate|만들기(&G)|&Generate||project
+    project.manual.check|검사(&C)|&Check||project
+    project.manual.edit|현재 폼의 설명 편집(&E)|&Edit Text of Current Form||projectForm
   project.addToRepository|저장소에 추가(&E)...|Add to R&epository...||formShown
   project.saveAsTemplate|프로젝트 템플릿 만들기(&K)...|Ma&ke Project Template...||project
   -
@@ -410,6 +414,7 @@ CONDITIONS = {
     'nonVisual': 'a form designer in front, components on it that do not show',
     'design': 'a form designer in front',
     'formShown': 'a form or its unit in front',
+    'projectForm': 'a project open, a form or its unit in front',
     'languages': 'a project with languages open',
     'designSelection': 'a form designer in front, a component chosen',
     'codeOrDesign': 'a code editor or a form designer in front',
@@ -498,7 +503,8 @@ MENU_ICONS = {
     'project.clean': 'eraser', 'project.information': 'info', 'project.peInfo': 'info', 'project.runtimeDependencies': 'flowchart', 'project.formatSources': 'format',
     'project.checkSpelling': 'check', 'project.clearUnitCache': 'trash', 'project.archive': 'export',
     'project.resources': 'image', 'project.languages.add': 'add', 'project.languages.remove': 'trash',
-    'project.languages.update': 'update', 'project.deployment': 'export', 'project.addToRepository': 'add', 'project.saveAsTemplate': 'file-save',
+    'project.languages.update': 'update', 'project.deployment': 'export',
+    'project.manual.generate': 'book', 'project.manual.check': 'check', 'project.manual.edit': 'pen', 'project.addToRepository': 'add', 'project.saveAsTemplate': 'file-save',
     'project.options': 'settings',
     'run.runTests': 'check', 'run.debugTests': 'bug', 'run.profile': 'chart', 'run.attach': 'link', 'run.detach': 'close',
     'run.traceToNextLine': 'arrow-down', 'run.toCursor': 'cursor', 'run.untilReturn': 'arrow-up',

@@ -1,0 +1,15 @@
+program ManualApp;
+
+{ The forms lumi manual reads (tests/run_manual.py): it is built, never run. }
+
+uses
+  Vcl.Forms,
+  DataUnit,
+  MainUnit;
+
+begin
+  Application.Initialize;
+  Application.CreateForm(TDataUnitModule, DataUnitModule);
+  Application.CreateForm(TMainForm, MainForm);
+  Application.Run;
+end.

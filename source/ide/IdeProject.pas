@@ -6,7 +6,7 @@ interface
 
 {$REGION 'uses'}
 uses
-  System.SysUtils, System.Classes, Winapi.Windows, Vcl.WinForms, Vcl.WinControls, Vcl.Base.Forms, Vcl.TreeView, Vcl.Bar,
+  System.SysUtils, System.Classes, System.Json, Winapi.Windows, Vcl.WinForms, Vcl.WinControls, Vcl.Base.Forms, Vcl.TreeView, Vcl.Bar,
   Vcl.TextEditor.CodeEditor, Vcl.TextEditor.StickyScroll, Vcl.TextEditor.Types, Vcl.TextEditor.Utils, LumiPe, LumiDeploy,
   IdeTypes;
 {$ENDREGION}
@@ -169,6 +169,11 @@ type
     function HasProject: Boolean;
     { lumi's JSON report: the result, the diagnostics into the error list }
     procedure ApplyBuildReport(const AReport: string);
+    { a run's diagnostics (lumi's JSON) in place of the last one's: the log, the error list, the editors' marks }
+    procedure ShowDiagnostics(AList: TJsonArray);
+  strict private
+    procedure ReadDiagnostics(AList: TJsonArray);
+    procedure MarkDiagnostics;
   end;
 
 implementation
@@ -176,7 +181,7 @@ implementation
 {$REGION 'uses'}
 uses
   System.IOUtils, System.Math, System.UITypes, System.Generics.Collections, Vcl.Base.Dialogs, Vcl.Timers, Vcl.Buttons, Vcl.Labels,
-  System.Lang, System.Json, Vcl.ListBox, Vcl.InputDialog, Vcl.Commands, Vcl.PageControl, Vcl.Panel, Vcl.CheckControls, Vcl.RangeControls, Vcl.Jobs, Vcl.Divider, System.Process, IdeShell, IdeStrings,
+  System.Lang, Vcl.ListBox, Vcl.InputDialog, Vcl.Commands, Vcl.PageControl, Vcl.Panel, Vcl.CheckControls, Vcl.RangeControls, Vcl.Jobs, Vcl.Divider, System.Process, IdeShell, IdeStrings,
   IdeMenus, LumiProjectFile, IdeToolPaths, Vcl.ListView, LumiInstaller, IdeBuildView, IdeStatusLine;
 {$ENDREGION}
 
@@ -2194,11 +2199,57 @@ begin
     Watch.ButtonClick(nil);
 end;
 
+{ the last run's go, AList's come (nil none): each in the log with its place }
+procedure TIdeProject.ReadDiagnostics(AList: TJsonArray);
+begin
+  Shell.FDiagnostics := [];
+  Shell.MessageArea.Errors.Items.Clear;
+  if AList = nil then
+    Exit;
+  for var Index := 0 to AList.Count - 1 do
+  begin
+    var Item := AList.O[Index];
+    var Diagnostic: TDiagnostic;
+    Diagnostic.FileName := Item.S['file'];
+    Diagnostic.Line := Item.I['line'];
+    Diagnostic.Column := Item.I['column'];
+    Diagnostic.Severity := Item.S['severity'];
+    Diagnostic.Message := Item.S['message'];
+    Diagnostic.Code := Item.S['code'];
+    Shell.FDiagnostics := Shell.FDiagnostics + [Diagnostic];
+    { the log has each with its place: a double click goes there }
+    var Entry := TOutputEntry.Create;
+    Entry.FileName := Diagnostic.FileName;
+    Entry.Line := Diagnostic.Line;
+    Entry.Column := Diagnostic.Column;
+    Entry.Code := Diagnostic.Code;
+    Shell.LogEntry(Diagnostic.Message, if SameText(Diagnostic.Severity, 'error') then okError
+      else if SameText(Diagnostic.Severity, 'warning') then okWarning else okInfo, Entry);
+  end;
+end;
+
+procedure TIdeProject.MarkDiagnostics;
+begin
+  Shell.Diagnostics.MarkDiagnostics(Shell.FDiagnostics);
+  Shell.MessageArea.RefillErrors;
+  { the error list's tab: its counts }
+  var ErrorsHost := Shell.HostOfPanel('errors');
+  if Assigned(ErrorsHost) then
+    for var Index := 0 to ErrorsHost.Docking.PanelCount - 1 do
+      if ErrorsHost.Docking.Panels[Index].PanelId = 'errors' then
+        ErrorsHost.Docking.Panels[Index].Title := Shell.MessageArea.ErrorsTitle;
+end;
+
+procedure TIdeProject.ShowDiagnostics(AList: TJsonArray);
+begin
+  ReadDiagnostics(AList);
+  MarkDiagnostics;
+end;
+
 procedure TIdeProject.ApplyBuildReport(const AReport: string);
 begin
   var Report := AReport;
-  Shell.FDiagnostics := [];
-  Shell.MessageArea.Errors.Items.Clear;
+  ReadDiagnostics(nil);
   Shell.LastBuildOk := False;
   LastBuildFolder := ExcludeTrailingPathDelimiter(Shell.FFolder);
   var Start := Pos('{', Report);
@@ -2226,27 +2277,7 @@ begin
     if Root.Types['buildEvents'] = jdtArray then
       for var Index := 0 to Root.A['buildEvents'].Count - 1 do
         Shell.Log(Root.A['buildEvents'].S[Index]);
-    var List := Root.A['diagnostics'];
-    for var Index := 0 to List.Count - 1 do
-    begin
-      var Item := List.O[Index];
-      var Diagnostic: TDiagnostic;
-      Diagnostic.FileName := Item.S['file'];
-      Diagnostic.Line := Item.I['line'];
-      Diagnostic.Column := Item.I['column'];
-      Diagnostic.Severity := Item.S['severity'];
-      Diagnostic.Message := Item.S['message'];
-      Diagnostic.Code := Item.S['code'];
-      Shell.FDiagnostics := Shell.FDiagnostics + [Diagnostic];
-      { the log has each with its place: a double click goes there }
-      var Entry := TOutputEntry.Create;
-      Entry.FileName := Diagnostic.FileName;
-      Entry.Line := Diagnostic.Line;
-      Entry.Column := Diagnostic.Column;
-      Entry.Code := Diagnostic.Code;
-      Shell.LogEntry(Diagnostic.Message, if SameText(Diagnostic.Severity, 'error') then okError
-        else if SameText(Diagnostic.Severity, 'warning') then okWarning else okInfo, Entry);
-    end;
+    ReadDiagnostics(Root.A['diagnostics']);
   finally
     Root.Free;
   end;
@@ -2255,14 +2286,7 @@ begin
   else
     Shell.Log(SRes(@SLogBuildFailed, [Length(Shell.FDiagnostics)]), okError);
   Shell.Notify(if Shell.LastBuildOk then SRes(@SLogBuildOk) else SRes(@SLogBuildFailed, [Length(Shell.FDiagnostics)]));
-  Shell.Diagnostics.MarkDiagnostics(Shell.FDiagnostics);
-  Shell.MessageArea.RefillErrors;
-  { the error list's tab: its counts }
-  var ErrorsHost := Shell.HostOfPanel('errors');
-  if Assigned(ErrorsHost) then
-    for var Index := 0 to ErrorsHost.Docking.PanelCount - 1 do
-      if ErrorsHost.Docking.Panels[Index].PanelId = 'errors' then
-        ErrorsHost.Docking.Panels[Index].Title := Shell.MessageArea.ErrorsTitle;
+  MarkDiagnostics;
   { a failed build brings the error list forward (Delphi's Messages slide out) }
   if not Shell.LastBuildOk then
     Shell.ShowBottomPanel('errors');

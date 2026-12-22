@@ -28,7 +28,7 @@ type
 
 const
   { sorted by id }
-  Methods: array[0..665] of TApiMethod = (
+  Methods: array[0..676] of TApiMethod = (
     (Id: 'action.setEnabled'; Schema: '{"type":"object","properties":{"command":{"type":"string"},"enabled":{"type":"boolean"}},"required":' +
       '["command","enabled"]}'),
     (Id: 'action.setShortcut'; Schema: '{"type":"object","properties":{"command":{"type":"string"},"shortcut":{"type":"string","description"' +
@@ -576,6 +576,34 @@ const
     (Id: 'macros.rename'; Schema: '{"type":"object","properties":{"name":{"type":"string"},"newName":{"type":"string"}},"required":["na' +
       'me","newName"]}'),
     (Id: 'macros.save'; Schema: '{"type":"object","properties":{"name":{"type":"string"}},"required":["name"]}'),
+    (Id: 'manual.accept'; Schema: '{"type":"object","properties":{"language":{"type":"string","description":"a language''s folder under ' +
+      'docs\\manual (ko, en)"},"keys":{"type":"array","items":{"type":"string"},"description":"TForm.Contro' +
+      'l, a table''s column TForm.Grid.Field, a form TForm"}},"required":["language","keys"]}'),
+    (Id: 'manual.check'; Schema: '{"type":"object","properties":{"language":{"type":"string","description":"a language''s folder under ' +
+      'docs\\manual (ko, en); none: all"}},"required":[]}'),
+    (Id: 'manual.editPage'; Schema: '{"type":"object","properties":{"form":{"type":"string","description":"a form''s class; none: the form' +
+      ' in front"},"language":{"type":"string","description":"a language''s folder under docs\\manual (ko, e' +
+      'n); none: the first"}},"required":[]}'),
+    (Id: 'manual.facts'; Schema: '{"type":"object","properties":{"forms":{"type":"array","items":{"type":"string"},"description":"form' +
+      ' classes; none: all"},"language":{"type":"string","description":"a language''s folder under docs\\man' +
+      'ual (ko, en)"},"missing":{"type":"boolean","description":"true: the items without a text or with a c' +
+      'hanged target alone"}},"required":[]}'),
+    (Id: 'manual.generate'; Schema: '{"type":"object","properties":{"languages":{"type":"array","items":{"type":"string"},"description":"' +
+      'none: all"},"forms":{"type":"array","items":{"type":"string"},"description":"form classes; none: all' +
+      '"},"wait":{"type":"boolean","description":"false: started and given back at once as a job (job.finis' +
+      'hed tells its end)"}},"required":[]}'),
+    (Id: 'manual.renameKey'; Schema: '{"type":"object","properties":{"oldKey":{"type":"string"},"newKey":{"type":"string","description":"a' +
+      ' target in the forms"}},"required":["oldKey","newKey"]}'),
+    (Id: 'manual.setTexts'; Schema: '{"type":"object","properties":{"language":{"type":"string","description":"a language''s folder under ' +
+      'docs\\manual (ko, en)"},"texts":{"type":"array","items":{"type":"object","properties":{"key":{"type"' +
+      ':"string","description":"TForm.Control, a table''s column TForm.Grid.Field, a form TForm"},"text":{"t' +
+      'ype":"string","description":"Markdown without headings"},"label":{"type":"string","description":"the' +
+      ' name the reader sees, for a control without one"},"base":{"type":"string","description":"the hash o' +
+      'f the text this one takes the place of; none: there is no text yet"},"source":{"type":"string","desc' +
+      'ription":"who wrote it; none: ai"}},"required":["key"]}}},"required":["language","texts"]}'),
+    (Id: 'manual.texts'; Schema: '{"type":"object","properties":{"language":{"type":"string","description":"a language''s folder under ' +
+      'docs\\manual (ko, en)"},"form":{"type":"string","description":"a form''s class; none: all"}},"require' +
+      'd":["language"]}'),
     (Id: 'menu.addContextItem'; Schema: '{"type":"object","properties":{"context":{"type":"string","description":"editor, designer, or a pane' +
       'l''s id (menu.contexts)"},"command":{"type":"string"}},"required":["context","command"]}'),
     (Id: 'menu.addItem'; Schema: '{"type":"object","properties":{"menu":{"type":"string","description":"file, edit, search, view, refa' +
@@ -684,6 +712,9 @@ const
     (Id: 'project.languages.add'; Schema: ''),
     (Id: 'project.languages.remove'; Schema: ''),
     (Id: 'project.languages.update'; Schema: ''),
+    (Id: 'project.manual.check'; Schema: ''),
+    (Id: 'project.manual.edit'; Schema: ''),
+    (Id: 'project.manual.generate'; Schema: ''),
     (Id: 'project.nodeRect'; Schema: '{"type":"object","properties":{"name":{"type":"string"}},"required":["name"]}'),
     (Id: 'project.option'; Schema: '{"type":"object","properties":{"key":{"type":"string"},"configuration":{"type":"string","description' +
       '":"a build configuration (Debug, Release): its own value, else the project''s it inherits"}},"require' +
