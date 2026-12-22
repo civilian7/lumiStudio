@@ -437,9 +437,6 @@ begin
       fg: token(text);
       border-color: token(border);
     }
-    TListView::item:selected {
-      fg: token(text.inverse);
-    }
     TListView::line {
       border-color: token(border);
     }
@@ -536,10 +533,9 @@ begin
        대응표 전체는 .superpowers/sdd/2026-07-28-lookandfeel/task-8-report.md
        참조. */
 
-    /* TPanel — 본체 bg/border-color(DrawContainerFrame 경유, Color 폴백과 같은 값).
-       fg 는 이미 위쪽 안전 블록에 있다(중복 방지). */
+    /* TPanel — 테두리만. 본체 bg 는 규칙을 두지 않는다: Color 의 기본값이 이미 Theme('bg') 이고, 규칙이 있으면
+       사용자가 정한 Color 를 언제나 이긴다. fg 는 이미 위쪽 안전 블록에 있다(중복 방지). */
     TPanel {
-      bg: token(bg);
       border-color: token(border);
     }
 

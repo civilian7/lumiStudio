@@ -333,6 +333,7 @@ type
 
     { 캐시 }
     FBrushCache: TDictionary<TBrushKey, ID2D1SolidColorBrush>;
+    FLiteralText: Boolean;
     FGlobalAlpha: Single;   { 전역 불투명도(1.0=불투명). GetBrush 가 모든 알파에 곱한다 }
     FFadeBaseColor: TColor; { GlobalAlpha<1 일 때 Clear 가 섞을 "뒤에 있을 색". clNone=미지정 }
     { 그라디언트 브러시 캐시.
@@ -549,6 +550,8 @@ type
     ///   (<c>GetBrush</c>)을 지나므로 모든 채우기·선·텍스트에 일괄 적용된다.
     /// </remarks>
     property GlobalAlpha: Single read FGlobalAlpha write FGlobalAlpha;
+    /// <summary>True 면 글자의 <c>&amp;</c> 를 가속키 표시로 보지 않고 그대로 그리고 잰다(목록·트리·그리드의 데이터).</summary>
+    property LiteralText: Boolean read FLiteralText write FLiteralText;
     /// <summary>
     ///   <see cref="GlobalAlpha"/> 가 1 보다 작을 때 <c>Clear</c> 가 배경색과 섞을 "뒤에 있을 색".
     ///   <c>clNone</c>(기본)이면 섞지 않고 그대로 칠합니다.
@@ -6302,7 +6305,13 @@ begin
     Exit;
   end;
 
-  LDisplayText := StripAccelerator(AText, LUnderlinePos);
+  if FLiteralText then
+  begin
+    LDisplayText := AText;
+    LUnderlinePos := -1;
+  end
+  else
+    LDisplayText := StripAccelerator(AText, LUnderlinePos);
 
   { 주의: Windows 는 Alt 를 누르기 전까지 액셀러레이터 밑줄을 숨긴다(keyboard cues).
     숨김 상태에서는 밑줄 위치를 -1 로 낮춘다 — 캐시 키까지 달라져야 밑줄이 그려진
@@ -6418,7 +6427,13 @@ begin
     Exit;
   end;
 
-  LDisplayText := StripAccelerator(AText, LUnderlinePos);
+  if FLiteralText then
+  begin
+    LDisplayText := AText;
+    LUnderlinePos := -1;
+  end
+  else
+    LDisplayText := StripAccelerator(AText, LUnderlinePos);
 
   { keyboard cues — Alt 를 누르기 전에는 밑줄을 숨긴다(위 DrawText 주석 참조). }
   if not SCShowAccelerators then
@@ -6557,7 +6572,13 @@ begin
     Exit;
   end;
 
-  LDisplayText := StripAccelerator(AText, LUnderlinePos);
+  if FLiteralText then
+  begin
+    LDisplayText := AText;
+    LUnderlinePos := -1;
+  end
+  else
+    LDisplayText := StripAccelerator(AText, LUnderlinePos);
   if not SCShowAccelerators then
   begin
     LUnderlinePos := -1;
@@ -6686,7 +6707,13 @@ begin
     는 '&' 를 액셀러레이터 표시로 보고 떼어 낸 뒤 그린다 — 여기서만 원문을 재면
     <b>'&' 한 글자만큼 넓게</b> 나와, 재서 배치하는 쪽(버튼 캡션 가운데 맞춤 등)이 조용히
     어긋난다. 두 경로가 같은 규칙을 지나게 한다. }
-  LText := StripAccelerator(AText, LUnderlinePos);
+  if FLiteralText then
+  begin
+    LText := AText;
+    LUnderlinePos := -1;
+  end
+  else
+    LText := StripAccelerator(AText, LUnderlinePos);
 
   { SetFont 직후엔 FFormatSlot/FFormatKeys 가 이전 폰트를 가리킨다(stale) — 그대로
     캐시를 조회하면 이전 폰트로 측정된 값이 반환된다. 캐시 조회 전에 GetTextFormat 으로

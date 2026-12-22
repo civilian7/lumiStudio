@@ -71,6 +71,8 @@ type
     procedure SetCaptionAlignment(AValue: TAlignment);
     procedure SetCaptionLayout(AValue: TPanelCaptionLayout);
     procedure SetUseThemeColor(AValue: Boolean);
+    function  GetPanelColor: TColor;
+    procedure SetPanelColor(AValue: TColor);
     function  IsColorStored: Boolean;
     function  IsDoubleBufferedStored: Boolean;
   protected
@@ -131,7 +133,8 @@ type
     /// <summary>테두리와 자식 사이의 안쪽 여백(px). <c>Padding</c> 과 함께 쓰인다.</summary>
     property BorderWidth;
     /// <summary>배경색. <see cref="UseThemeColor"/> 가 켜져 있으면 테마가 정하므로 <c>.dfm</c> 에 쓰지 않는다.</summary>
-    property Color stored IsColorStored;
+    /// <remarks>색을 정하면 <see cref="UseThemeColor"/> 가 꺼진다 — 켜진 채면 다음 테마 변경이 그 색을 덮는다.</remarks>
+    property Color: TColor read GetPanelColor write SetPanelColor stored IsColorStored;
     property Constraints;
     property DockSite;
     /// <summary>
@@ -209,7 +212,7 @@ begin
   FCaptionAlignment := taLeftJustify;
   FCaptionLayout := pclTop;
   FUseThemeColor := True;
-  Color := Theme('bg');
+  inherited Color := Theme('bg');
   Width := 185;
   Height := 41;
 end;
@@ -314,6 +317,17 @@ begin
   end;
 end;
 
+function TCustomPanel.GetPanelColor: TColor;
+begin
+  Result := inherited Color;
+end;
+
+procedure TCustomPanel.SetPanelColor(AValue: TColor);
+begin
+  FUseThemeColor := False;
+  inherited Color := AValue;
+end;
+
 function TCustomPanel.IsColorStored: Boolean;
 begin
   Result := not FUseThemeColor;
@@ -342,7 +356,7 @@ begin
   begin
     { Border.Color 는 스탬핑하지 않는다 — clNone 유지 시 base DrawBorder 의
       Theme('border') 폴백이 테마 추종을 보장하고, 사용자 지정 색도 보존된다 }
-    Color := Theme('bg');
+    inherited Color := Theme('bg');
   end;
 
   inherited;

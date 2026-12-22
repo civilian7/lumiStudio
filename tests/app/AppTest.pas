@@ -13,6 +13,8 @@ program AppTest;
 uses
   SysUtils, Classes, Types, TypInfo, Win32.UI.WindowsAndMessaging,
   System.AppInfo, System.Settings, System.CommandLine, Vcl.Base.Forms,
+  { with a control's theme linked in, Title and Company are still free to set (it reads no setting as it starts) }
+  Vcl.Themes,
   { after Vcl.Base.Forms: its finalization comes first }
   ExitOrderProbe;
 

@@ -124,6 +124,14 @@ resourcestring
   SLogPackageSigned = '서명한 파일: %d개';
   SOptionsProjectsFolder = '기본 프로젝트 폴더';
   SNewProjectCaption = '새 프로젝트';
+  SImportNoneChosen = '가져올 타입 라이브러리를 고르세요.';
+  SUnitNameInvalid = '유닛 이름이 올바르지 않습니다: %s';
+  SPackageInstalled = '%s 패키지를 설치했습니다.';
+  SPackageInstalledComponents = '%s 패키지를 설치했습니다. 등록된 컴포넌트:';
+  SPackageBuildFailed = '%s 패키지를 빌드하지 못해 설치하지 않았습니다.';
+  SPackageRequiresAdded = '%s 의 requires 에 넣었습니다: %s';
+  SUnitFileMissing = '유닛 파일이 없습니다: %s';
+  STemplateNameInvalid = '템플릿 이름이 올바르지 않습니다: %s';
   SEvaluateExpression = '식(&X)';
   SEvaluateResult = '결과(&R)';
   SEvaluateNewValue = '새 값(&N)';
@@ -350,8 +358,8 @@ resourcestring
   SPromptClassName = '클래스 이름';
   SPromptPalettePage = '팔레트 페이지';
   SPromptLanguageCode = '언어 코드(en, ja, zh-CN ...):';
-  SPromptAncestor = '상위 형식';
-  SImportLibraries = '등록된 형식 라이브러리';
+  SPromptAncestor = '상위 타입';
+  SImportLibraries = '등록된 타입 라이브러리';
   SImportColumnName = '이름';
   SImportColumnVersion = '버전';
   SImportColumnFile = '파일';
@@ -364,10 +372,10 @@ resourcestring
   SPackageNone = '(패키지에 넣지 않음)';
   SPackageNew = '(새 패키지)';
   SImportOverwrite = '%s 이(가) 이미 있습니다. 덮어쓸까요?';
-  SImportFailed = '형식 라이브러리를 가져오지 못했습니다: %s';
-  STypeLibraryFiles = '형식 라이브러리';
+  SImportFailed = '타입 라이브러리를 가져오지 못했습니다: %s';
+  STypeLibraryFiles = '타입 라이브러리';
   SComponentClassInvalid = '클래스 이름이 올바르지 않습니다: %s';
-  SComponentAncestorUnknown = '팔레트에 없는 상위 형식입니다: %s';
+  SComponentAncestorUnknown = '팔레트에 없는 상위 타입입니다: %s';
   SUpdateLatest = '최신 버전입니다(%s).';
   SUpdateAvailable = '새 버전 %s 이 있습니다(지금 %s).';
   SUpdateFailed = '업데이트를 확인하지 못했습니다: %s';
@@ -800,7 +808,7 @@ resourcestring
   SProjectWarningsAsErrors = '오류로 볼 메시지 번호';
   SProjectWritableConstants = '쓰기 가능한 타입 상수';
   SProjectImageBase = '이미지 베이스(16진수)';
-  SProjectAppType = '응용 프로그램 형식';
+  SProjectAppType = '응용 프로그램 타입';
   SProjectAppTypeSource = '소스의 $APPTYPE';
   SProjectAppTypeConsole = '콘솔';
   SProjectPageForms = '폼';
@@ -957,7 +965,7 @@ resourcestring
   SSearchShowEarlier = '이전 검색 결과 보기';
   SExceptionNoticeTitle = '디버거 예외 알림';
   SExceptionNoticeText = '프로젝트 %s 에서 예외 클래스 %s 가 발생했습니다.' + sLineBreak + '메시지: ''%s''';
-  SExceptionIgnoreType = '이 예외 형식 무시(&I)';
+  SExceptionIgnoreType = '이 예외 타입 무시(&I)';
   SExceptionIgnoreMessage = '이 메시지일 때 무시(&M)';
   SExceptionBreak = '중단(&B)';
   SExceptionContinue = '계속(&C)';
@@ -1118,7 +1126,15 @@ begin
 end;
 
 const
-  IdeStringItems: array[0..1082] of TResStringItem = (
+  IdeStringItems: array[0..1090] of TResStringItem = (
+    (Res: @SImportNoneChosen; Name: 'SImportNoneChosen'),
+    (Res: @SUnitNameInvalid; Name: 'SUnitNameInvalid'),
+    (Res: @SPackageInstalled; Name: 'SPackageInstalled'),
+    (Res: @SPackageInstalledComponents; Name: 'SPackageInstalledComponents'),
+    (Res: @SPackageBuildFailed; Name: 'SPackageBuildFailed'),
+    (Res: @SPackageRequiresAdded; Name: 'SPackageRequiresAdded'),
+    (Res: @SUnitFileMissing; Name: 'SUnitFileMissing'),
+    (Res: @STemplateNameInvalid; Name: 'STemplateNameInvalid'),
     (Res: @SEvaluateExpression; Name: 'SEvaluateExpression'),
     (Res: @SEvaluateResult; Name: 'SEvaluateResult'),
     (Res: @SEvaluateNewValue; Name: 'SEvaluateNewValue'),

@@ -1,0 +1,16 @@
+program ControlsTest;
+
+{ What an application met in the standard controls: '&' in data, a label sized in its styled font, a panel's Color,
+  editing keys against shortcuts, and a class extended under its own name in a form. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  ControlsTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.

@@ -488,6 +488,7 @@ type
     procedure UpdateContentSize;
     procedure WMGetDlgCode(var AMsg: TWMGetDlgCode); message WM_GETDLGCODE;
   protected
+    function  DrawsLiteralText: Boolean; override;
     procedure CancelPointerTracking; override;
     { 주의: 필드는 메서드보다 앞이어야 한다(E2169) — 선택 접근자는 여기 둔다. }
     function  GetSelected(AIndex: Integer): Boolean;
@@ -3211,6 +3212,11 @@ end;
 function TCustomListBox.KeepsFontOffsets: Boolean;
 begin
   { 설명 줄은 Font.Size - 1 — 스타일의 크기가 와도 제목과 같아지지 않게 차이를 지킨다 }
+  Result := True;
+end;
+
+function TCustomListBox.DrawsLiteralText: Boolean;
+begin
   Result := True;
 end;
 

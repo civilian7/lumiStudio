@@ -180,6 +180,8 @@ type
       window's default composition window shows it }
     function ImeMessage(AMsg: Cardinal; AWParam: WPARAM; ALParam: LPARAM; out AResult: LRESULT): Boolean; virtual;
     function WantKeys: TWantKeys; virtual;
+    { Style or StyleClass was set: a control sized by its text measures it again }
+    procedure StyleTextChanged; virtual;
     { The context menu key or a right click (X, Y in the control; -1, -1 from
       the keyboard). AHandled := True stops it; else the parent is asked. }
     procedure ContextPopup(X, Y: Single; var AHandled: Boolean); virtual;
@@ -208,6 +210,9 @@ type
     { Tell automation clients that the value (AutomationValue) changed. }
     procedure AutomationValueChanged;
   public
+    { a key the focused control edits its text with (characters, Del, Ctrl+C ...): it goes to the control before the
+      shortcuts of the form's actions and menu bar }
+    function EditsWithKey(AKey: Word; AShift: TShiftState): Boolean; virtual;
     { where its text's baseline is, from its top (the designer lines texts up on it); -1: it shows no text line }
     function TextBaseline: Single; virtual;
     { ---- CSS (Vcl.Styles) ---- }
@@ -1147,6 +1152,8 @@ end;
 procedure TControl.KeyUp(var AKey: Word; AShift: TShiftState); begin end;
 procedure TControl.MouseEnter; begin end;
 function TControl.WantKeys: TWantKeys; begin Result := []; end;
+procedure TControl.StyleTextChanged; begin end;
+function TControl.EditsWithKey(AKey: Word; AShift: TShiftState): Boolean; begin Result := False; end;
 procedure TControl.ContextPopup(X, Y: Single; var AHandled: Boolean); begin end;
 function TControl.CursorAt(X, Y: Single): TCursor; begin Result := FCursor; end;
 function TControl.CursorHandleAt(X, Y: Single): HCURSOR; begin Result := CursorHandle(CursorAt(X, Y)); end;
@@ -1191,6 +1198,7 @@ procedure TControl.SetStyleClass(const AValue: string);
 begin
   FStyleClass := AValue;
   StylesChanged;
+  StyleTextChanged;
   Changed;
 end;
 
@@ -1198,6 +1206,7 @@ procedure TControl.SetStyle(const AValue: string);
 begin
   FStyle := AValue;
   StylesChanged;
+  StyleTextChanged;
   Changed;
 end;
 

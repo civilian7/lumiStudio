@@ -39,6 +39,7 @@ uses
   Winapi.Windows,
   Winapi.ActiveX,
   Vcl.Base.Controls,
+  Vcl.Controls,
   Vcl.Base.Dialogs,
   Vcl.WinControls,
   Vcl.Labels,
@@ -85,6 +86,8 @@ function AddEdit(ADialog: TWinForm; const AText: string): TEdit;
 begin
   Result := TEdit.Create(ADialog);
   Result.Parent := ADialog;
+  { the suggested name is typed over }
+  Result.AutoSelect := True;
   Result.Text := AText;
 end;
 
@@ -184,6 +187,36 @@ begin
     AShell.AddUnitToPackage(APackage, AUnitFile);
   AShell.FillProjectTree;
   AShell.OpenFile(AUnitFile);
+  { into a package: built and installed, as Delphi's wizards do }
+  if APackage <> '' then
+    AShell.BuildAndInstallPackage(APackage);
+end;
+
+{ the dialog's OK until ACheck finds nothing wrong (what it says is told, the dialog stays as it was filled) }
+function Confirmed(ADialog: TWinForm; const ACheck: TFunc<string>): Boolean;
+begin
+  while ADialog.ShowModal = mrOk do
+  begin
+    var Problem := ACheck();
+    if Problem = '' then
+      Exit(True);
+    Vcl.Base.Dialogs.ShowMessageBox(Problem, mkError);
+  end;
+  Result := False;
+end;
+
+{ a few rows with file names in them: as high as they are, wide enough for a path }
+function RowsDialog(AShell: TIdeShell; const ACaption: string): TWinForm;
+begin
+  Result := AShell.ModalDialog(ACaption, dsSmall);
+  Result.ClientWidth := 560;
+end;
+
+{ AText's file may be made or written: a new one, or its overwriting agreed to }
+function MayWrite(const AFileName: string): Boolean;
+begin
+  Result := not FileExists(AFileName) or (Vcl.Base.Dialogs.ShowMessageBox(Format(SRes(@SImportOverwrite), [AFileName]),
+    mkConfirmation, [mbnYes, mbnNo]) = IDYES);
 end;
 
 {$ENDREGION}
@@ -192,8 +225,11 @@ end;
 
 procedure TIdeComponentWizards.NewComponent;
 begin
-  var Classes_ := Shell.Palette.AllClasses;
-  var Dialog := Shell.ModalDialog(PlainCaption(SRes(@SCmdComponentNew)), dsMedium);
+  { Delphi's: the classes components are made from, then the palette's }
+  var Classes_: TArray<TClass> := [TComponent, Vcl.Controls.TCustomControl, Vcl.Controls.TGraphicControl];
+  for var Registered in Shell.Palette.AllClasses do
+    Classes_ := Classes_ + [Registered];
+  var Dialog := RowsDialog(Shell, PlainCaption(SRes(@SCmdComponentNew)));
   try
     AddLabel(Dialog, SRes(@SPromptAncestor));
     var Names: TArray<string> := nil;
@@ -209,19 +245,21 @@ begin
     Page.Text := 'Samples';
     AddLabel(Dialog, SRes(@SPromptUnitFile));
     var Folder := if Shell.FFolder <> '' then Shell.FFolder else TPath.GetDocumentsPath;
+    var UnitTyped := False;
     var UnitBox: TButtonEdit := nil;
     UnitBox := NewBrowseEdit(Dialog, Dialog, TPath.Combine(Folder, 'MyComponent.pas'), procedure
       begin
         var Chosen := PickFile(Dialog, 'Pascal (*.pas)|*.pas', True, ExtractFileDir(UnitBox.Text));
-        if Chosen <> '' then
-          UnitBox.Text := ChangeFileExt(Chosen, '.pas');
+        if Chosen = '' then
+          Exit;
+        UnitTyped := True;
+        UnitBox.Text := ChangeFileExt(Chosen, '.pas');
       end);
     AddLabel(Dialog, SRes(@SPromptPackage));
     var Packages := GroupPackages(Shell);
     var Package := AddPackageCombo(Dialog, Packages, True);
     { Delphi's: the unit named after the class until a name is typed for it }
-    var UnitTyped := False;
-    UnitBox.OnChange := ToolButtonHandler(procedure begin UnitTyped := UnitBox.Focused; end);
+    UnitBox.OnChange := ToolButtonHandler(procedure begin UnitTyped := UnitTyped or UnitBox.Focused; end);
     ClassBox.OnChange := ToolButtonHandler(procedure
       begin
         if UnitTyped then
@@ -234,27 +272,28 @@ begin
       end);
     Shell.DialogButtons(Dialog);
     Shell.ArrangeDialog(Dialog, []);
-    if Dialog.ShowModal <> mrOk then
+    var AncestorClass: TClass := nil;
+    var UnitFile := '';
+    if not Confirmed(Dialog, function: string
+      begin
+        Result := '';
+        if not IsValidIdent(ClassBox.Text.Trim) then
+          Exit(Format(SRes(@SComponentClassInvalid), [ClassBox.Text.Trim]));
+        AncestorClass := nil;
+        for var Each in Classes_ do
+          if SameText(Each.ClassName, Ancestor.Text.Trim) then
+          begin
+            AncestorClass := Each;
+            Break;
+          end;
+        if AncestorClass = nil then
+          Exit(Format(SRes(@SComponentAncestorUnknown), [Ancestor.Text.Trim]));
+        UnitFile := ChangeFileExt(UnitBox.Text.Trim, '.pas');
+        if not IsValidIdent(ChangeFileExt(ExtractFileName(UnitFile), ''), True) then
+          Exit(Format(SRes(@SUnitNameInvalid), [ExtractFileName(UnitFile)]));
+      end) or not MayWrite(UnitFile) then
       Exit;
     var ClassName_ := ClassBox.Text.Trim;
-    if not IsValidIdent(ClassName_) then
-    begin
-      Vcl.Base.Dialogs.ShowMessageBox(Format(SRes(@SComponentClassInvalid), [ClassName_]), mkError);
-      Exit;
-    end;
-    var AncestorClass: TClass := nil;
-    for var Each in Classes_ do
-      if SameText(Each.ClassName, Ancestor.Text.Trim) then
-        AncestorClass := Each;
-    if AncestorClass = nil then
-    begin
-      Vcl.Base.Dialogs.ShowMessageBox(Format(SRes(@SComponentAncestorUnknown), [Ancestor.Text.Trim]), mkError);
-      Exit;
-    end;
-    var UnitFile := ChangeFileExt(UnitBox.Text.Trim, '.pas');
-    if FileExists(UnitFile) and (Vcl.Base.Dialogs.ShowMessageBox(Format(SRes(@SImportOverwrite), [UnitFile]),
-      mkConfirmation, [mbnYes, mbnNo]) <> IDYES) then
-      Exit;
     ForceDirectories(ExtractFileDir(UnitFile));
     Shell.WriteComponentUnit(AncestorClass, ClassName_, if Page.Text.Trim = '' then 'Samples' else Page.Text.Trim, UnitFile);
     Placed(Shell, UnitFile, ChosenPackage(Shell, Package, Packages, True));
@@ -269,7 +308,7 @@ end;
 
 procedure TIdeComponentWizards.InstallComponent;
 begin
-  var Dialog := Shell.ModalDialog(PlainCaption(SRes(@SCmdComponentInstall)), dsMedium);
+  var Dialog := RowsDialog(Shell, PlainCaption(SRes(@SCmdComponentInstall)));
   try
     AddLabel(Dialog, SRes(@SPromptUnitFile));
     var UnitBox: TButtonEdit := nil;
@@ -279,24 +318,28 @@ begin
         if Chosen <> '' then
           UnitBox.Text := Chosen;
       end);
-    if Assigned(Shell.ActiveEditor) and SameText(ExtractFileExt(Shell.ActiveEditor.FileName), '.pas') then
-      UnitBox.Text := Shell.ActiveEditor.FileName;
+    { the unit in front }
+    if Assigned(Shell.ActiveEditor) and Assigned(Shell.Tabs.ActivePage) and
+      SameText(ExtractFileExt(Shell.Tabs.ActivePage.Hint), '.pas') then
+      UnitBox.Text := Shell.Tabs.ActivePage.Hint;
     AddLabel(Dialog, SRes(@SPromptPackage));
     var Packages := GroupPackages(Shell);
     var Package := AddPackageCombo(Dialog, Packages, False);
     Shell.DialogButtons(Dialog);
     Shell.ArrangeDialog(Dialog, []);
-    if Dialog.ShowModal <> mrOk then
+    if not Confirmed(Dialog, function: string
+      begin
+        Result := if FileExists(UnitBox.Text.Trim) then '' else Format(SRes(@SUnitFileMissing), [UnitBox.Text.Trim]);
+      end) then
       Exit;
     var UnitFile := UnitBox.Text.Trim;
-    if not FileExists(UnitFile) then
-      Exit;
     var Target := ChosenPackage(Shell, Package, Packages, False);
     if Target = '' then
       Exit;
     Shell.AddUnitToPackage(Target, UnitFile);
     Shell.FillProjectTree;
     Shell.OpenFile(Target);
+    Shell.BuildAndInstallPackage(Target);
   finally
     Dialog.Free;
   end;
@@ -388,29 +431,27 @@ begin
     var Package := AddPackageCombo(Dialog, Packages, True);
     Shell.DialogButtons(Dialog);
     Shell.ArrangeDialog(Dialog, []);
-    if Dialog.ShowModal <> mrOk then
-      Exit;
-    if List.Selected = nil then
-      Exit;
-    var Library_ := Libraries[NativeInt(Pointer(List.Selected.Data))];
-    var UnitFile: string;
-    try
-      CoInitialize(nil);
-      var UnitName: string;
-      var Text := ImportTypeLibrary(Library_.Path, UnitName);
-      UnitFile := TPath.Combine(FolderBox.Text.Trim, UnitName + '.pas');
-      if FileExists(UnitFile) and (Vcl.Base.Dialogs.ShowMessageBox(Format(SRes(@SImportOverwrite), [UnitFile]),
-        mkConfirmation, [mbnYes, mbnNo]) <> IDYES) then
-        Exit;
-      ForceDirectories(ExtractFileDir(UnitFile));
-      TFile.WriteAllText(UnitFile, Text, TEncoding.UTF8);
-    except
-      on E: Exception do
+    { OK is for a chosen library }
+    var UnitText := '';
+    var UnitFile := '';
+    if not Confirmed(Dialog, function: string
       begin
-        Vcl.Base.Dialogs.ShowMessageBox(Format(SRes(@SImportFailed), [E.Message]), mkError);
-        Exit;
-      end;
-    end;
+        Result := '';
+        if List.Selected = nil then
+          Exit(SRes(@SImportNoneChosen));
+        try
+          CoInitialize(nil);
+          var UnitName: string;
+          UnitText := ImportTypeLibrary(Libraries[NativeInt(Pointer(List.Selected.Data))].Path, UnitName);
+          UnitFile := TPath.Combine(FolderBox.Text.Trim, UnitName + '.pas');
+        except
+          on E: Exception do
+            Result := Format(SRes(@SImportFailed), [E.Message]);
+        end;
+      end) or not MayWrite(UnitFile) then
+      Exit;
+    ForceDirectories(ExtractFileDir(UnitFile));
+    TFile.WriteAllText(UnitFile, UnitText, TEncoding.UTF8);
     Placed(Shell, UnitFile, ChosenPackage(Shell, Package, Packages, True));
   finally
     Dialog.Free;
@@ -444,12 +485,19 @@ begin
     Icon.ItemIndex := Icon.Items.IndexOf(Selected.ClassName);
     Shell.DialogButtons(Dialog);
     Shell.ArrangeDialog(Dialog, []);
-    if Dialog.ShowModal <> mrOk then
+    { its name is a file's }
+    if not Confirmed(Dialog, function: string
+      begin
+        Result := if (NameBox.Text.Trim <> '') and (NameBox.Text.IndexOfAny(['\', '/', ':', '*', '?', '"', '<', '>', '|']) < 0) then ''
+          else Format(SRes(@STemplateNameInvalid), [NameBox.Text.Trim]);
+      end) then
       Exit;
     var TemplateName := NameBox.Text.Trim;
-    if TemplateName = '' then
+    if FileExists(TPath.Combine(Shell.TemplatesFolder, TemplateName + '.form')) and
+      (Vcl.Base.Dialogs.ShowMessageBox(Format(SRes(@SImportOverwrite), [TemplateName]), mkConfirmation, [mbnYes, mbnNo]) <> IDYES) then
       Exit;
-    Shell.FormDesigner.CreateComponentTemplate(Design, TemplateName, Page.Text.Trim,
+    Shell.FormDesigner.CreateComponentTemplate(Design, TemplateName,
+      if Page.Text.Trim = '' then 'Templates' else Page.Text.Trim,
       if Icon.ItemIndex >= 0 then Icon.Items[Icon.ItemIndex] else '');
   finally
     Dialog.Free;

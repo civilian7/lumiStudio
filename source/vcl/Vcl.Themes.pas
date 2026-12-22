@@ -163,6 +163,8 @@ type
     function GetThemeCssVariables: string;
     /// <summary>내장 테마와 <c>data/themes</c>의 JSON 테마를 등록하고 설정에 지정된 테마를 선택한다. 해당 테마가 없으면 <c>Light</c>를 선택한다.</summary>
     procedure Initialize;
+    { the themes registered, AName the current one ('light', 'dark' or a registered theme's name): no setting read }
+    procedure InitializeAs(const AName: string);
     /// <summary>현재 테마가 다크이면 True를 반환합니다(테마 미설정 시 False).</summary>
     function IsDark: Boolean;
     /// <summary>
@@ -1468,6 +1470,11 @@ begin
 end;
 
 procedure TThemeManager.Initialize;
+begin
+  InitializeAs(TAppConfig.Default.ReadString('app.theme', 'light'));
+end;
+
+procedure TThemeManager.InitializeAs(const AName: string);
 var
   LName: string;
 begin
@@ -1481,7 +1488,7 @@ begin
   { 기본은 Light — 델파이로 새 앱을 만들면 폼이 Light 이므로, 아무 설정도 하지 않은
     상태에서 SC 컨트롤만 검게 뜨지 않도록 한다. Dark 나 커스텀 테마는 설정 또는
     SetTheme/UseTheme 로 명시 선택한다. }
-  LName := TAppConfig.Default.ReadString('app.theme', 'light');
+  LName := AName;
 
   { 'dark'/'light' 는 대소문자 무관하게 내장 테마로, 그 외 이름은 등록된 테마
     (data/themes 의 JSON, 코어 팔레트 테마 등)에서 그대로 찾는다.
@@ -2556,8 +2563,10 @@ begin
   if Manager = nil then
     Exit;
   { an SC program calls InitTheme at start; on the platform this is that start }
+  { not the saved theme: the platform's scheme replaces it below, and this runs as the unit starts - the settings made
+    then would be in a folder named before the program sets Application.Title and Company }
   if Manager.GetCurrentName = '' then
-    Manager.Initialize;
+    Manager.InitializeAs('light');
   var Wanted := if DarkScheme then 'Dark' else 'Light';
   { the scheme first: then the tokens are the ones that theme has }
   if Manager.GetCurrentName <> Wanted then

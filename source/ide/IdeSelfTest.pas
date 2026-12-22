@@ -1006,6 +1006,37 @@ end;
 
 { Project menu: Clean keeps the archives, a language file takes a string written on several lines, removing the last
   language ends its commands; the dotted frame of a dialog's default button (the button Enter presses, one at a time) }
+{ a new component's unit into a package that lacks its ancestor's: built, the requires completed, installed }
+procedure TestComponentMenu;
+begin
+  var GridClass := GetClass('TGrid');
+  if GridClass = nil then
+  begin
+    Check('component menu: a component installed', False, 'no TGrid');
+    Exit;
+  end;
+  var Folder := ExtractFilePath(ExpandFileName(ParamStr(1))) + 'componentmenu';
+  if DirectoryExists(Folder) then
+    TDirectory.Delete(Folder, True);
+  ForceDirectories(Folder);
+  var InstalledBefore := Length(Shell.InstalledPackages);
+  var PackageFile := TPath.Combine(Shell.NewPackageIn(Folder), 'Package1.fpk');
+  var UnitFile := TPath.Combine(ExtractFileDir(PackageFile), 'MenuGrid.pas');
+  Shell.WriteComponentUnit(GridClass, 'TMenuGrid', 'Samples', UnitFile);
+  Shell.AddUnitToPackage(PackageFile, UnitFile);
+  var Done := Shell.BuildAndInstallPackage(PackageFile);
+  var OnPalette := string.Join(',', Shell.Palette.VisibleNames).Contains('TMenuGrid');
+  var Requires := TFile.ReadAllText(PackageFile);
+  var Removed := True;
+  for var Installed in Copy(Shell.InstalledPackages) do
+    if Installed.FileName.StartsWith(Folder, True) then
+      Removed := Shell.UninstallDesignPackage(Installed.FileName);
+  Shell.SaveInstalledPackages;
+  Check('component menu: a component installed', Done and OnPalette and Requires.Contains('vclgrid') and Removed and
+    (Length(Shell.InstalledPackages) = InstalledBefore), Format('done %s palette %s removed %s'#10'%s', [BoolToStr(Done, True),
+    BoolToStr(OnPalette, True), BoolToStr(Removed, True), Requires]));
+end;
+
 procedure TestProjectMenu;
 begin
   var Folder := ExtractFilePath(ExpandFileName(ParamStr(1))) + 'projectmenu';
@@ -1090,6 +1121,8 @@ begin
     TestRefactorings(AEditor)
   else if SameText(AName, 'projectMenu') then
     TestProjectMenu
+  else if SameText(AName, 'componentMenu') then
+    TestComponentMenu
   else
     Result := False;
 end;
@@ -8202,6 +8235,7 @@ begin
       TestCommentTips(CompletionEditor);
       TestRefactorings(CompletionEditor);
       TestProjectMenu;
+      TestComponentMenu;
       CompletionEditor.Text := SavedShapes;
     end;
     { the navigation bar: the unit's types, the caret's method chosen }

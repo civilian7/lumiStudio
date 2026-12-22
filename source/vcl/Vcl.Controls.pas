@@ -602,6 +602,8 @@ type
     function  UsesStyleFont: Boolean; virtual;
     /// <summary>컨트롤 글꼴과 크기가 다른 글자(<c>Font.Size - 1</c> 의 보조 글자 등)가 스타일 글꼴 크기를 받을 때 그 차이를 지킬지 정한다. 기본은 아니오 —
     ///   모든 글자가 스타일의 크기가 된다.</summary>
+    /// <summary>이 컨트롤이 그리는 글자가 데이터인가 — 참이면 <c>&amp;</c> 를 가속키로 보지 않는다. 기본은 거짓이다.</summary>
+    function  DrawsLiteralText: Boolean; virtual;
     function  KeepsFontOffsets: Boolean; virtual;
     /// <summary>96DPI 기준 논리값을 이 컨트롤의 현재 배율로 올린다.</summary>
     /// <remarks>
@@ -3194,6 +3196,7 @@ begin
     Exit;
   end;
 
+  FD2DCanvas.LiteralText := DrawsLiteralText;
   FD2DCanvas.PPI := CurrentPPI;
 
   { 줌은 치수에만 준다 — 글꼴은 Font.Size 가 이미 커져 있어 또 곱하면 두 배가 된다. }
@@ -3231,6 +3234,11 @@ end;
 function TCustomControl.UsesStyleFont: Boolean;
 begin
   Result := True;
+end;
+
+function TCustomControl.DrawsLiteralText: Boolean;
+begin
+  Result := False;
 end;
 
 function TCustomControl.KeepsFontOffsets: Boolean;
@@ -5330,6 +5338,7 @@ begin
   if FStyleClass <> AValue then
   begin
     FStyleClass := AValue;
+    StyleTextChanged;
     Invalidate;
   end;
 end;
@@ -5956,6 +5965,7 @@ begin
   if FStyleClass <> AValue then
   begin
     FStyleClass := AValue;
+    StyleTextChanged;
     Invalidate;
   end;
 end;

@@ -389,6 +389,7 @@ type
     procedure VisibleRange(out AFirst, ALast: Integer);
     procedure WMGetDlgCode(var AMsg: TWMGetDlgCode); message WM_GETDLGCODE;
   protected
+    function  DrawsLiteralText: Boolean; override;
     procedure CancelPointerTracking; override;
     /// <summary>머리글 줄의 높이(px). Report 모드가 아니면 0.</summary>
     /// <remarks>주의: <b>파생이 마우스를 가로챌 때 필요하다</b> — 「머리글을 누른 것인가」를
@@ -2527,6 +2528,11 @@ begin
   Invalidate;
 end;
 
+function TCustomListView.DrawsLiteralText: Boolean;
+begin
+  Result := True;
+end;
+
 procedure TCustomListView.DoPaintD2D(ACanvas: TD2DCanvas);
 begin
   { 콘텐츠 배경 box — 미지정 시 기존 Theme('bg') = 회귀 0. 부분(part) 스타일은 뷰 모드
@@ -2560,8 +2566,7 @@ begin
   var LSelStyle := ResolvedPartStyle('item', ssSelected);
   var LSelBg: TColor;
   SCResolveColor(LSelStyle.Bg, Theme('accent'), LSelBg);
-  var LSelFg: TColor;
-  SCResolveColor(LSelStyle.Fg, Theme('text.inverse'), LSelFg);
+
 
   { 포커스가 없을 때 선택 강조를 죽이는 배수(Windows 표준). 주의: 진하게 남겨 두면 키보드가
     지금 어디로 가는지 알 수 없고, 탭으로 들어와도 화면이 달라지지 않는다. 지우지는 않는다 —
@@ -2579,6 +2584,11 @@ begin
   var LItemStyle := ResolvedPartStyle('item', ssNormal);
   var LItemFg: TColor;
   SCResolveColor(LItemStyle.Fg, Theme('text'), LItemFg);
+  var LSelFg: TColor;
+  { the selection's back is half see-through: the item's own text color, as the list box (the inverse one, white, was not
+    readable on it) }
+  SCResolveColor(LSelStyle.Fg, LItemFg, LSelFg);
+
   // 아이콘 틴트 — 아이콘·목록 모드가 항목마다 쓰므로 이름 조회를 한 번으로.
   var LIconTint := Theme('text');
 

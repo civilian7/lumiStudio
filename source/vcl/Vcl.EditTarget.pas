@@ -90,13 +90,54 @@ function SCFindEditTarget(AControl: TWinControl = nil): IEditTarget;
 /// <returns>찾은 컨트롤. 없으면 <c>nil</c>.</returns>
 function SCFindEditControl(AControl: TWinControl = nil): TControl;
 
+/// <summary>글자를 고치는 칸이 스스로 쓰는 키인가(글자, Del·Backspace, 캐럿 이동, Ctrl+C·X·V·A·Z·Y). 이런 키는 폼의
+///   액션·메뉴 단축키보다 칸이 먼저 받는다.</summary>
+function TextEditingKey(AKey: Word; AShift: TShiftState; AReadOnly, AMultiLine: Boolean): Boolean;
+
 implementation
 
 {$REGION 'uses'}
 uses
   System.SysUtils,
+  Winapi.Windows,
   Vcl.WinForms;
 {$ENDREGION}
+
+function TextEditingKey(AKey: Word; AShift: TShiftState; AReadOnly, AMultiLine: Boolean): Boolean;
+begin
+  Result := False;
+  { Alt is a menu's, and AltGr (Ctrl+Alt) writes a character that comes later, as WM_CHAR }
+  if ssAlt in AShift then
+    Exit;
+  var Ctrl := ssCtrl in AShift;
+  var Extends := ssShift in AShift;
+  case AKey of
+    VK_LEFT, VK_RIGHT, VK_HOME, VK_END:
+      Result := True;
+    VK_UP, VK_DOWN, VK_PRIOR, VK_NEXT:
+      Result := AMultiLine and not Ctrl;
+    VK_RETURN:
+      Result := AMultiLine and not AReadOnly and (AShift * [ssCtrl, ssShift] = []);
+    VK_BACK, VK_DELETE:
+      Result := not AReadOnly;
+    VK_INSERT:
+      Result := (Ctrl and not Extends) or (Extends and not Ctrl and not AReadOnly);
+    VK_SPACE, Ord('0')..Ord('9'), VK_NUMPAD0..VK_DIVIDE, VK_OEM_1..VK_OEM_3, VK_OEM_4..VK_OEM_8, VK_OEM_102:
+      Result := not Ctrl and not AReadOnly;
+    Ord('A')..Ord('Z'):
+      if not Ctrl then
+        Result := not AReadOnly
+      else if Extends then
+        Result := (AKey = Ord('Z')) and not AReadOnly
+      else
+        case AKey of
+          Ord('A'), Ord('C'):
+            Result := True;
+          Ord('X'), Ord('V'), Ord('Z'), Ord('Y'):
+            Result := not AReadOnly;
+        end;
+  end;
+end;
 
 function SCFindEditTarget(AControl: TWinControl): IEditTarget;
 begin

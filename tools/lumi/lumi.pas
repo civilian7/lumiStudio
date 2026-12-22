@@ -674,23 +674,25 @@ begin
         Line := StrToIntDef(Copy(S, I, P2 - I), 0);
         Col := 0;
       end;
-      if (F <> '') and not FileExists(F) and FileExists(ADir + F) then
-        F := ADir + F;
+      { the file in full, whatever folder lumi runs in: the source's folder, then the project's unit paths }
+      if (F <> '') and (ExtractFileDrive(F) = '') then
+        if FileExists(ADir + F) then
+          F := ExpandFileName(ADir + F)
+        else
+        begin
+          for U in ProjectPaths do
+            if FileExists(IncludeTrailingPathDelimiter(U) + F) then
+            begin
+              F := ExpandFileName(IncludeTrailingPathDelimiter(U) + F);
+              Break;
+            end;
+          if (ExtractFileDrive(F) = '') and FileExists(F) then
+            F := ExpandFileName(F);
+        end;
       { a warning or hint in a unit that is not the project's (the library's memory manager, compiled with each
         project, warns at -O3): not the user's to fix }
       if (Kind <> 'error') and (F <> '') and not FileExists(F) then
-      begin
-        var Found := False;
-        for U in ProjectPaths do
-          if FileExists(IncludeTrailingPathDelimiter(U) + F) then
-          begin
-            F := IncludeTrailingPathDelimiter(U) + F;
-            Found := True;
-            Break;
-          end;
-        if not Found then
-          Continue;
-      end;
+        Continue;
       if Msg.StartsWith('There were ') or Msg.StartsWith('Compilation aborted') then
         Continue;
       if Kind = 'unused' then

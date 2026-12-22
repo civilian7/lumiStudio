@@ -2338,6 +2338,7 @@ type
     function  ForwardImeToEditor(var AMessage: TMessage): Boolean;
     procedure SettleEditorComposition(const AEditor: IGridInplaceEditor; AAccept: Boolean);
   protected
+    function  DrawsLiteralText: Boolean; override;
     procedure CancelPointerTracking; override;
     /// <summary>디자인 중 열 머리글 → 그 열.</summary>
     function  DesignItemAt(AX, AY: Integer): TPersistent; override;
@@ -18822,6 +18823,11 @@ end;
 function TCustomGrid.KeepsFontOffsets: Boolean;
 begin
   { 열의 보조 글자는 Font.Size + SubTextFontDelta — 스타일의 크기가 와도 본문과 같아지지 않게 차이를 지킨다 }
+  Result := True;
+end;
+
+function TCustomGrid.DrawsLiteralText: Boolean;
+begin
   Result := True;
 end;
 

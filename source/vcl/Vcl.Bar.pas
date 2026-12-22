@@ -2256,6 +2256,25 @@ begin
     LCtl := LCtl.Parent;
   end;
 
+  { 포커스 칸이 글자를 고치는 데 쓰는 키(Del, Ctrl+C 등)는 메뉴바보다 그 칸이 먼저다. }
+  LCtl := FindControl(AFocus);
+  if (LCtl = nil) or (LCtl = AForm) then
+  begin
+    LCtl := AForm.ActiveControl;
+  end;
+
+  var LShift: TShiftState := [];
+  if AShortCut and scShift <> 0 then
+    Include(LShift, ssShift);
+  if AShortCut and scCtrl <> 0 then
+    Include(LShift, ssCtrl);
+  if AShortCut and scAlt <> 0 then
+    Include(LShift, ssAlt);
+  if (LCtl <> nil) and LCtl.EditsWithKey(AShortCut and $FF, LShift) then
+  begin
+    Exit;
+  end;
+
   { 2) 폼의 메뉴바. }
   if GMenuKeyBars <> nil then
   begin

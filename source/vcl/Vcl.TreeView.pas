@@ -444,6 +444,7 @@ type
     procedure WMChar(var AMessage: TWMChar); message WM_CHAR;
     procedure WMGetDlgCode(var AMessage: TWMGetDlgCode); message WM_GETDLGCODE;
   protected
+    function  DrawsLiteralText: Boolean; override;
     function EffectiveHeaderHeight: Integer;
     /// <summary>바닥 상태 표시줄이 실제로 차지하는 높이. 꺼져 있으면 0.</summary>
     /// <remarks>
@@ -4818,6 +4819,11 @@ begin
       LMask := LMask and not LBit;
     end;
   end;
+end;
+
+function TCustomTreeView.DrawsLiteralText: Boolean;
+begin
+  Result := True;
 end;
 
 procedure TCustomTreeView.Paint;

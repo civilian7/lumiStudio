@@ -356,6 +356,7 @@ type
     /// <summary>선택이 없으면 캐럿에서 앞(뒤) 낱말 시작까지를 지웁니다. 선택이 있으면 선택을 지웁니다.</summary>
     procedure DeleteWord(AForward: Boolean);
   public
+    function  EditsWithKey(AKey: Word; AShift: TShiftState): Boolean; override;
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
@@ -1795,6 +1796,11 @@ end;
 function TCustomMemo.ArrowKeysMoveSelection: Boolean;
 begin
   Result := True;
+end;
+
+function TCustomMemo.EditsWithKey(AKey: Word; AShift: TShiftState): Boolean;
+begin
+  Result := TextEditingKey(AKey, AShift, FReadOnly, True);
 end;
 
 procedure TCustomMemo.KeyDown(var Key: Word; Shift: TShiftState);

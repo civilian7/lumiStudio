@@ -1077,9 +1077,11 @@ end;
 
 function TWalker.ClassNamed(const AName: string): TClass;
 begin
-  Result := GetClass(AName);
+  { the form's own field types first: a class its unit extends under the same name (an interposer) is what its fields
+    are declared as - the registered class of that name is its ancestor }
+  Result := nil;
   var Current := RootClass;
-  while (Result = nil) and Assigned(Current) and (Current <> TComponent) do
+  while Assigned(Current) and (Current <> TComponent) do
   begin
     var Table := PVmtFieldTable(PVmt(Current)^.vFieldTable);
     if Assigned(Table) and Assigned(Table^.ClassTab) then
@@ -1091,6 +1093,7 @@ begin
       end;
     Current := Current.ClassParent;
   end;
+  Result := GetClass(AName);
 end;
 
 procedure TWalker.CollectNames(ANode: TObjNode);

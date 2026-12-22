@@ -280,6 +280,7 @@ type
     { IErrorState — 세터는 이미 있으므로 게터만 더한다. }
     function  GetErrorText: string;
   public
+    function  EditsWithKey(AKey: Word; AShift: TShiftState): Boolean; override;
     /// <summary>
     ///   선언 규칙(<c>Required</c> → <c>MinLength</c> → <c>Pattern</c>)과 <c>OnValidate</c> 를 차례로
     ///   평가합니다(<c>IValidatable</c>). 오류 표시는 하지 않습니다 — 판정만.
@@ -1821,6 +1822,11 @@ begin
   EnsureCaretVisible;
   DoChange;
   Invalidate;
+end;
+
+function TCustomEdit.EditsWithKey(AKey: Word; AShift: TShiftState): Boolean;
+begin
+  Result := TextEditingKey(AKey, AShift, IsReadOnly, False);
 end;
 
 procedure TCustomEdit.KeyDown(var Key: Word; Shift: TShiftState);

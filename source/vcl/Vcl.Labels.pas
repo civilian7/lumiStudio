@@ -88,6 +88,7 @@ type
     /// <summary>캡션이 바뀌면 캐시를 다시 뜨고 자동 크기·그림을 되맞춘다.</summary>
     procedure CMTextChanged(var AMsg: TMessage); message CM_TEXTCHANGED;
 
+    procedure StyleTextChanged; override;
     /// <summary>
     ///   <see cref="AutoSize"/> 가 켜져 있으면 캡션 크기에 맞춰 경계를 다시 잡는다.
     /// </summary>
@@ -171,6 +172,8 @@ type
     FAutoSizing: Boolean;
     { 부모 사슬에 창이 없어 측정을 미뤘음 — 그릴 때 한 번 맞춘다. }
     FAutoSizePending: Boolean;
+    { AuthoredStyleGeneration of the last measure: the application's CSS may set another font }
+    FMeasuredStyles: Integer;
     { 주의: <c>Caption</c> 의 캐시 — 주인은 <c>TControl.Caption</c>, 갱신은 <see cref="CMTextChanged"/> 뿐. }
     FCaption: string;
     FLangKey: string;
@@ -184,6 +187,7 @@ type
     /// <summary>캡션이 바뀌면 캐시를 다시 뜨고 자동 크기·그림을 되맞춘다.</summary>
     procedure CMTextChanged(var AMsg: TMessage); message CM_TEXTCHANGED;
 
+    procedure StyleTextChanged; override;
     /// <summary><see cref="TCustomWindowedLabel.AdjustBounds"/> 와 같다.</summary>
     procedure AdjustBounds; virtual;
     /// <summary><see cref="TCustomWindowedLabel.AutoSizePadWidth"/> 와 같다.</summary>
@@ -306,6 +310,8 @@ type
     /// <summary>FocusControl 이 먼저 파괴되면 참조를 끊는다(허상 포인터 방지).</summary>
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
 
+    { the font the text is drawn in, on a canvas that measures it }
+    procedure SetDrawnFont(ACanvas: TD2DCanvas);
     /// <summary>HTML 모드는 스팬 기준으로 재야 해서 조상의 단순 측정을 대체한다.</summary>
     procedure AdjustBounds; override;
     /// <summary>폭이 바뀌면 <b>접히는 줄 수가 달라진다</b> — 줄바꿈 라벨은 그때 높이를 다시 잰다.</summary>
@@ -631,6 +637,7 @@ uses
   System.Lang,
   Vcl.RichText,        { 조각 렌더 계약 — FBHtml 이 있으면 litehtml, 없으면 경량 span }
   Vcl.Style,
+  Vcl.StyleBridge,
   Vcl.Themes,
   System.Utils,
   System.ShellExecute;
@@ -657,6 +664,24 @@ begin
   finally
     ReleaseDC(0, LDC);
   end;
+end;
+
+/// <summary>라벨이 실제로 그리는 글꼴(부른 쪽이 해제한다): 스타일시트·Style 의 글꼴이 컨트롤의 Font 를 이긴다.</summary>
+/// <remarks>주의: <c>PrepareCanvasFont</c> 와 같은 규칙이다 — 다르면 잰 폭과 그린 폭이 어긋나 글자가 잘린다.</remarks>
+function DrawnFont(const AStyle: TResolvedStyle; AFont: TFont): TFont;
+begin
+  Result := TFont.Create;
+  Result.Assign(AFont);
+  if AStyle.FontName <> '' then
+    Result.Name := AStyle.FontName
+  else if (SCRootFontName <> '') and SameText(AFont.Name, SLang('system.font')) then
+    Result.Name := SCRootFontName;
+  if AStyle.FontSize >= 0 then
+    Result.Size := AStyle.FontSize
+  else if (SCRootFontSize > 0) and (AFont.Size = 9) then
+    Result.Size := SCRootFontSize;
+  if AStyle.FontStyleSet then
+    Result.Style := AStyle.FontStyle;
 end;
 
 /// <summary>링크 라벨의 상태별 글자색.</summary>
@@ -752,6 +777,16 @@ begin
   Result := FCaption;
 end;
 
+procedure TCustomWindowedLabel.StyleTextChanged;
+begin
+  inherited;
+
+  if not (csLoading in ComponentState) then
+  begin
+    AdjustBounds;
+  end;
+end;
+
 procedure TCustomWindowedLabel.AdjustBounds;
 begin
   if not FAutoSize or (FCaption = '') then
@@ -760,31 +795,35 @@ begin
   end;
 
   var LText := MeasureCaption;
+  var LFont := DrawnFont(ResolvedStyle(ssNormal), Font);
+  try
+    { 폭은 창 없이도 되는 공용 D2D 측정으로 — 그리는 엔진과 같아야 잘리지 않는다
+      (그래픽 쌍둥이 TCustomGraphicLabel.AdjustBounds 의 주석 참조). }
+    var LWidth := D2DMeasureTextWidth(LFont, LText, CurrentPPI);
+    if LWidth <= 0 then
+    begin
+      Exit;
+    end;
 
-  { 폭은 창 없이도 되는 공용 D2D 측정으로 — 그리는 엔진과 같아야 잘리지 않는다
-    (그래픽 쌍둥이 TCustomGraphicLabel.AdjustBounds 의 주석 참조). }
-  var LWidth := D2DMeasureTextWidth(Font, LText, CurrentPPI);
-  if LWidth <= 0 then
-  begin
-    Exit;
+    Inc(LWidth, AutoSizePadWidth);
+
+    { 높이는 GDI 로 잰다 — 창이 있으면 그 Canvas, 없으면 화면 DC(창 없이 Canvas 를 만지면
+      EInvalidOperation('has no parent window') 로 생성 자체가 실패한다). }
+    var LHeight: Integer;
+    if HandleAllocated then
+    begin
+      Canvas.Font.Assign(LFont);
+      LHeight := Canvas.TextHeight(LText);
+    end
+    else
+    begin
+      LHeight := ScreenTextHeight(LFont, LText);
+    end;
+
+    SetBounds(Left, Top, LWidth, LHeight);
+  finally
+    LFont.Free;
   end;
-
-  Inc(LWidth, AutoSizePadWidth);
-
-  { 높이는 GDI 로 잰다 — 창이 있으면 그 Canvas, 없으면 화면 DC(창 없이 Canvas 를 만지면
-    EInvalidOperation('has no parent window') 로 생성 자체가 실패한다). }
-  var LHeight: Integer;
-  if HandleAllocated then
-  begin
-    Canvas.Font.Assign(Font);
-    LHeight := Canvas.TextHeight(LText);
-  end
-  else
-  begin
-    LHeight := ScreenTextHeight(Font, LText);
-  end;
-
-  SetBounds(Left, Top, LWidth, LHeight);
 end;
 
 function TCustomWindowedLabel.AutoSizePadWidth: Integer;
@@ -909,6 +948,16 @@ begin
   Result := FCaption;
 end;
 
+procedure TCustomGraphicLabel.StyleTextChanged;
+begin
+  inherited;
+
+  if not (csLoading in ComponentState) then
+  begin
+    AdjustBounds;
+  end;
+end;
+
 procedure TCustomGraphicLabel.AdjustBounds;
 begin
   if not FAutoSize or (FCaption = '') then
@@ -917,37 +966,42 @@ begin
   end;
 
   var LText := MeasureCaption;
+  var LFont := DrawnFont(ResolvedStyle(ssNormal), Font);
+  try
+    { 주의: 측정은 <b>창 없이도 되는</b> 공용 D2D 측정 캔버스로 한다(D2DMeasureTextWidth).
+      그래픽 컨트롤은 HWND 가 없어 자기 D2D 캔버스를 갖지 못하므로 MeasureTextWidth 가
+      <b>항상 0</b> 을 돌려주고, 그 0 을 폭으로 쓰면 라벨이 2px 로 줄어 글자가 통째로
+      잘린다(다이얼로그 라벨이 전부 "이…" 로 보였다). GDI(Canvas)로 재는 것도
+      실제 렌더(D2D)보다 좁게 나와 뒷글자가 잘린다 — 그리는 것과 같은 엔진으로 재야 한다. }
+    var LWidth := D2DMeasureTextWidth(LFont, LText, CurrentPPI);
+    if LWidth <= 0 then
+    begin
+      { 아직 못 잰다 — 지정된 폭을 그대로 둔다(잘리는 것보다 낫다). 그릴 때 다시 시도한다. }
+      FAutoSizePending := True;
+      Exit;
+    end;
 
-  { 주의: 측정은 <b>창 없이도 되는</b> 공용 D2D 측정 캔버스로 한다(D2DMeasureTextWidth).
-    그래픽 컨트롤은 HWND 가 없어 자기 D2D 캔버스를 갖지 못하므로 MeasureTextWidth 가
-    <b>항상 0</b> 을 돌려주고, 그 0 을 폭으로 쓰면 라벨이 2px 로 줄어 글자가 통째로
-    잘린다(다이얼로그 라벨이 전부 "이…" 로 보였다). GDI(Canvas)로 재는 것도
-    실제 렌더(D2D)보다 좁게 나와 뒷글자가 잘린다 — 그리는 것과 같은 엔진으로 재야 한다. }
-  var LWidth := D2DMeasureTextWidth(Font, LText, CurrentPPI);
-  if LWidth <= 0 then
-  begin
-    { 아직 못 잰다 — 지정된 폭을 그대로 둔다(잘리는 것보다 낫다). 그릴 때 다시 시도한다. }
-    FAutoSizePending := True;
-    Exit;
+    FAutoSizePending := False;
+    FMeasuredStyles := AuthoredStyleGeneration;
+    Inc(LWidth, AutoSizePadWidth);
+
+    { 높이는 부모 창이 있으면 그 캔버스(GDI)로, 없으면 화면 DC 로 잰다 — 같은 값이라 놓은 순간·읽는 순간의
+      높이가 창이 생긴 뒤와 같다. }
+    var LHeight: Integer;
+    if (Parent <> nil) and Parent.HandleAllocated then
+    begin
+      Canvas.Font.Assign(LFont);
+      LHeight := Canvas.TextHeight(LText);
+    end
+    else
+    begin
+      LHeight := ScreenTextHeight(LFont, LText);
+    end;
+
+    SetBounds(Left, Top, LWidth, LHeight);
+  finally
+    LFont.Free;
   end;
-
-  FAutoSizePending := False;
-  Inc(LWidth, AutoSizePadWidth);
-
-  { 높이는 부모 창이 있으면 그 캔버스(GDI)로, 없으면 화면 DC 로 잰다 — 같은 값이라 놓은 순간·읽는 순간의
-    높이가 창이 생긴 뒤와 같다. }
-  var LHeight: Integer;
-  if (Parent <> nil) and Parent.HandleAllocated then
-  begin
-    Canvas.Font.Assign(Font);
-    LHeight := Canvas.TextHeight(LText);
-  end
-  else
-  begin
-    LHeight := ScreenTextHeight(Font, LText);
-  end;
-
-  SetBounds(Left, Top, LWidth, LHeight);
 end;
 
 function TCustomGraphicLabel.AutoSizePadWidth: Integer;
@@ -1263,6 +1317,16 @@ begin
   end;
 end;
 
+procedure TCustomLabel.SetDrawnFont(ACanvas: TD2DCanvas);
+begin
+  var LFont := DrawnFont(ResolvedStyle(ssNormal), Font);
+  try
+    ACanvas.SetFont(LFont.Name, LFont.Size, fsBold in LFont.Style, fsItalic in LFont.Style);
+  finally
+    LFont.Free;
+  end;
+end;
+
 function TCustomLabel.TextBaseline: Single;
 begin
   { HTML 은 렌더러가 줄을 놓는다 — 거기서는 기준선을 모른다. }
@@ -1275,7 +1339,7 @@ begin
   var LD2D := TD2DCanvas.Create;
   try
     LD2D.PPI := CurrentPPI;
-    LD2D.SetFont(Font.Name, Font.Size, fsBold in Font.Style, fsItalic in Font.Style);
+    SetDrawnFont(LD2D);
 
     var LLineHeight, LBaseline: Single;
     LD2D.MeasureTextLine(LLineHeight, LBaseline);
@@ -1349,7 +1413,7 @@ begin
       var LD2D := TD2DCanvas.Create;
       try
         LD2D.PPI := CurrentPPI;
-        LD2D.SetFont(Font.Name, Font.Size, fsBold in Font.Style, fsItalic in Font.Style);
+        SetDrawnFont(LD2D);
         LNeedH := LD2D.TextHeightForWidth(MeasureCaption, LTextW);
       finally
         LD2D.Free;
@@ -1673,8 +1737,9 @@ var
   LColor: TColor;
 begin
   { 부모 창이 없어 미뤄 둔 자동 크기 맞춤 — 그릴 수 있으면 창이 있다. }
-  if FAutoSizePending then
+  if FAutoSizePending or (FMeasuredStyles <> AuthoredStyleGeneration) then
   begin
+    FMeasuredStyles := AuthoredStyleGeneration;
     AdjustBounds;
   end;
 

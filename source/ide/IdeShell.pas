@@ -989,6 +989,9 @@ type
     { Component > Install Packages (Delphi's): a package loaded - its units' initialization registers their
       components, its Register procedures run - and the palette made again; '' or the error }
     function InstallDesignPackage(const AFileName: string): string;
+    { a package's source (.fpk) built and loaded into the IDE, as Delphi's Install (Component > Install Component, New
+      Component into a package); the packages whose units it uses go into its requires; the result told }
+    function BuildAndInstallPackage(const APackageFile: string): Boolean;
     { a package taken out again: its components off the palette, the package unloaded; False while an open
       form uses one of them (Delphi refuses then too) }
     function UninstallDesignPackage(const AFileName: string): Boolean;
@@ -12684,6 +12687,8 @@ begin
         if Result = '' then
           Result := ChangeFileExt(ExtractFileName(AFile), '');
       end;
+    { the platform's are turned off (their check box), not removed }
+    var Remove: TButton := nil;
     { a row where its title sorts it }
     var AddRow: TProc<string, Boolean, Boolean> := procedure(AFile: string; AChecked, APlatform: Boolean)
       begin
@@ -12698,7 +12703,12 @@ begin
         var Item := Vcl.ListBox.TListItem(List.Items.Insert(At));
         Item.Caption := Title;
         Item.Checked := AChecked;
-        Item.OnSelect := ToolButtonHandler(procedure begin PathLabel.Caption := AFile; end);
+        Item.OnSelect := ToolButtonHandler(procedure
+          begin
+            PathLabel.Caption := AFile;
+            if Assigned(Remove) then
+              Remove.Enabled := not APlatform;
+          end);
       end;
     for var FileName in Platform_ do
       AddRow(FileName, LoadedNow(FileName), True);
@@ -12732,8 +12742,7 @@ begin
           FileDialog.Free;
         end;
       end);
-    { the platform's are turned off (their check box), not removed }
-    var Remove := TButton.Create(Dialog);
+    Remove := TButton.Create(Dialog);
     Remove.Parent := Dialog;
     Remove.Caption := SRes(@SPackagesRemove);
     Remove.OnClick := ToolButtonHandler(procedure
@@ -12744,6 +12753,7 @@ begin
         Delete(Rows, At, 1);
         List.Items.Delete(At);
         PathLabel.Caption := ' ';
+        Remove.Enabled := False;
       end);
     { Edit: the package's source (.fpk beside it, else under the platform's source folder) in the editor, the dialog
       closed as by OK }
@@ -12788,6 +12798,7 @@ begin
       List.SelectedIndex := 0;
       PathLabel.Caption := Rows[0].FileName;
     end;
+    Remove.Enabled := (Rows <> nil) and not Rows[0].Platform_;
     if Dialog.ShowModal <> mrOk then
       Exit;
     var Paths: TArray<string> := nil;
@@ -12882,6 +12893,81 @@ begin
   finally
     Dialog.Free;
   end;
+end;
+
+{ the IDE's packages whose units AFileName has compiled in: missing from its requires }
+function PackagesOfUnitsIn(const AFileName: string): TArray<string>;
+begin
+  Result := nil;
+  var Units := autofree PackageUnitNames(AFileName);
+  for var PackageFile in TDirectory.GetFiles(ExtractFileDir(ParamStr(0)), '*.fpl') do
+  begin
+    var Name := ChangeFileExt(ExtractFileName(PackageFile), '');
+    if Name.StartsWith('dcl', True) then
+      Continue;
+    var Theirs := autofree PackageUnitNames(PackageFile);
+    for var UnitName in Theirs do
+      if Units.IndexOf(UnitName) >= 0 then
+      begin
+        Result := Result + [Name];
+        Break;
+      end;
+  end;
+end;
+
+function TIdeShell.BuildAndInstallPackage(const APackageFile: string): Boolean;
+begin
+  Result := False;
+  { nobody answers a box in an unattended run }
+  var Tell: TProc<string, Boolean> := procedure(AText: string; AFailed: Boolean)
+    begin
+      if Vcl.Base.Forms.Application.Unattended then
+        Log(AText, if AFailed then okError else okInfo)
+      else
+        ShowMessageBox(AText, if AFailed then mkError else mkInformation);
+    end;
+  var Name := ChangeFileExt(ExtractFileName(APackageFile), '');
+  var Active := FFolder;
+  try
+    FFolder := ExcludeTrailingPathDelimiter(ExtractFilePath(APackageFile));
+    { once more after its requires were completed }
+    for var Pass := 1 to 2 do
+    begin
+      ProjectArea.BuildWithDependencies('build');
+      if not LastBuildOk then
+      begin
+        Tell(Format(SRes(@SPackageBuildFailed), [Name]), True);
+        Exit;
+      end;
+      var Missing := PackagesOfUnitsIn(LastOutput);
+      if (Missing = nil) or (Pass = 2) then
+        Break;
+      for var Package in Missing do
+        PackageEditor.AddRequires(APackageFile, Package);
+      Log(Format(SRes(@SPackageRequiresAdded), [Name, string.Join(', ', Missing)]));
+    end;
+  finally
+    FFolder := Active;
+  end;
+
+  var Output := LastOutput;
+  var Failure := InstallDesignPackage(Output);
+  if Failure <> '' then
+  begin
+    Tell(Failure, True);
+    Exit;
+  end;
+  SaveInstalledPackages;
+  Result := True;
+  var Components := '';
+  for var Installed in InstalledPackages do
+    if SameText(Installed.FileName, Output) then
+      for var ComponentClass in Installed.Components do
+        Components := Components + sLineBreak + ComponentClass.ClassName;
+  if Components = '' then
+    Tell(Format(SRes(@SPackageInstalled), [Name]), False)
+  else
+    Tell(Format(SRes(@SPackageInstalledComponents), [Name]) + sLineBreak + Components, False);
 end;
 
 procedure TIdeShell.SaveInstalledPackages;
@@ -14959,8 +15045,9 @@ procedure TIdeShell.WriteComponentUnit(AAncestor: TClass; const AClassName, APag
 begin
   var UnitName := ChangeFileExt(ExtractFileName(AUnitFile), '');
   var AncestorUnit := AAncestor.UnitName;
-  var UsesList: TArray<string> := ['Classes'];
-  if not SameText(AncestorUnit, 'Classes') then
+  { the units' names in full, as the ancestor's is }
+  var UsesList: TArray<string> := ['System.SysUtils', 'System.Classes'];
+  if not SameText(AncestorUnit, 'System.Classes') and not SameText(AncestorUnit, 'Classes') then
     UsesList := UsesList + [AncestorUnit];
   WriteSourceFile(AUnitFile, 'unit ' + UnitName + ';' + sLineBreak + sLineBreak + 'interface' + sLineBreak + sLineBreak +
     UsesClause(UsesList) + sLineBreak + sLineBreak + 'type' + sLineBreak + '  ' + AClassName + ' = class(' + AAncestor.ClassName + ')' +

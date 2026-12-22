@@ -993,8 +993,14 @@ end;
 procedure TForm.SetCaption(const AValue: string);
 begin
   UILock; try FCaption := AValue; finally UIUnlock; end;
-  if FHandle <> 0 then
-    Queue(procedure begin SetWindowTextW(FHandle, PWideChar(UnicodeString(GetCaption))); end);
+  if FHandle = 0 then
+    Exit;
+  { from another thread: later, unless the form is gone by then (a call left in the application's queue read the
+    freed form) }
+  if GetCurrentThreadId = FOwnerThread then
+    SetWindowTextW(FHandle, PWideChar(UnicodeString(AValue)))
+  else
+    FUiCalls.RunOnUi(procedure begin SetWindowTextW(FHandle, PWideChar(UnicodeString(GetCaption))); end);
 end;
 
 procedure TForm.CreateHandle;
@@ -3056,6 +3062,11 @@ begin
     if not Result and Assigned(Events.FOnShortCut) then
       Events.FOnShortCut(Key, Shift, Result);
   { then the actions of the active form: the key that is the shortcut of one of them runs it }
+  var ActiveForm := FormOfWindow(GetActiveWindow);
+  { not the keys the focused control edits its text with: Del and Ctrl+C in an edit are the edit's }
+  if not Result and Assigned(ActiveForm) and Assigned(ActiveForm.FocusedControl) and
+    ActiveForm.FocusedControl.EditsWithKey(Key, Shift) then
+    Exit;
   if not Result then
   begin
     var Code: Integer := Key;
@@ -3065,7 +3076,7 @@ begin
       Code := Code or scCtrl;
     if ssAlt in Shift then
       Code := Code or scAlt;
-    Result := ActionShortCut(FormOfWindow(GetActiveWindow), TShortCut(Code));
+    Result := ActionShortCut(ActiveForm, TShortCut(Code));
   end;
 end;
 
