@@ -5992,6 +5992,323 @@ begin
   TestRefactorings(AEditor);
 end;
 
+procedure TestStructuralSearch;
+begin
+  var MainFile := TPath.Combine(Shell.FFolder, 'Hello.pas');
+  { Structural Search: spacing, comments and case not minding, the same placeholder the same code, a statement's
+    placeholder, a replacement previewed (the file untouched) }
+  var StructStage := 'write';
+  try
+    var StructFile := TPath.Combine(ExtractFilePath(MainFile), 'StructTest.pas');
+    TFile.WriteAllText(StructFile, 'unit StructTest;' + sLineBreak + 'implementation' + sLineBreak + 'procedure Run;' +
+      sLineBreak + 'begin' + sLineBreak + '  List.Free;' + sLineBreak + '  LIST := { gone } nil;' + sLineBreak +
+      '  Other.Free; List := nil;' + sLineBreak + '  if Ready then begin Go(1); Stop end;' + sLineBreak + 'end;' +
+      sLineBreak + 'end.' + sLineBreak, TEncoding.UTF8);
+    StructStage := 'find';
+    var StructFound := Shell.StructuralFind('$X$.Free; $X$ := nil;', [StructFile]);
+    var StructFirst := if Length(Shell.FoundAt) > 0 then Shell.FoundAt[0].Line else 0;
+    StructStage := 'block';
+    var StructBlock := Shell.StructuralFind('if $C$ then $S:stmt$;', [StructFile]);
+    StructStage := 'bad';
+    var StructBad := Shell.StructuralFind('$X:ident', [StructFile]);
+    StructStage := 'replace';
+    var StructLines := Shell.StructuralReplacePreview('$X$.Free; $X$ := nil;', 'FreeAndNil($X$);', [StructFile]);
+    var StructNew := if Length(Shell.PendingEdits) > 0 then Shell.PendingEdits[0].NewText else '';
+    Shell.DiscardPendingEdits;
+    var StructKept := TFile.ReadAllText(StructFile).Contains('LIST := { gone } nil;');
+    StructStage := 'inspection';
+    var StructSaved := Default(TStructSaved);
+    StructSaved.Pattern := '$X$.Free; $X$ := nil;';
+    StructSaved.Replacement := 'FreeAndNil($X$);';
+    StructSaved.Inspection := True;
+    var StructOptions := Shell.Options.StructPatterns;
+    Shell.Options.StructPatterns := StructSavedToJson([StructSaved]);
+    var StructRoundTrip := StructSavedFromJson(Shell.Options.StructPatterns);
+    var StructEditor := TCodeEditor.Create(nil);
+    var StructMarks: TArray<TEditorMarker> := nil;
+    try
+      StructEditor.Text := TFile.ReadAllText(StructFile);
+      StructMarks := Shell.Diagnostics.PatternMarkers(StructEditor, StructFile);
+    finally
+      StructEditor.Free;
+      Shell.Options.StructPatterns := StructOptions;
+    end;
+    var StructInspected := (Length(StructMarks) = 1) and (StructMarks[0].Range.StartLine = 5) and
+      (StructMarks[0].Range.StartColumn = 3) and (StructMarks[0].Range.EndLine = 6) and (Length(StructMarks[0].Fixes) = 1) and
+      (StructMarks[0].Fixes[0].NewText = 'FreeAndNil(List);') and (Length(StructRoundTrip) = 1) and StructRoundTrip[0].Inspection;
+    TFile.Delete(StructFile);
+    Check('structural search', (StructFound = 1) and (StructFirst = 5) and (StructBlock = 1) and (StructBad <= 0) and
+      (StructLines = 2) and (StructNew = '  FreeAndNil(List);') and StructKept and StructInspected,
+      Format('found %d at %d block %d bad %d lines %d new %s inspected %s', [StructFound, StructFirst, StructBlock, StructBad,
+      StructLines, StructNew, BoolToStr(StructInspected, True)]));
+  except
+    on E: Exception do
+      Check('structural search', False, StructStage + ': ' + E.ClassName + ': ' + E.Message);
+  end;
+end;
+
+procedure TestFindInForms;
+begin
+  var MainFile := TPath.Combine(Shell.FFolder, 'Hello.pas');
+  { Search > Find in Forms / Replace in Forms: components found by class, name pattern and a property's value;
+    a property set (a new line under the object) and removed, a class replaced (the unit's field and uses
+    follow), components renamed by a pattern (the code and another form's reference follow) - through the
+    Refactorings preview and Apply }
+  var FormsFolder := TPath.Combine(ExtractFilePath(MainFile), 'forms-check');
+  ForceDirectories(FormsFolder);
+  var FormA := TPath.Combine(FormsFolder, 'FormA.form');
+  var FormB := TPath.Combine(FormsFolder, 'FormB.form');
+  var UnitA := TPath.Combine(FormsFolder, 'FormA.pas');
+  TFile.WriteAllText(FormA, 'format 1' + sLineBreak + sLineBreak + 'form FormA: TFormA {' + sLineBreak +
+    '  EditName: TEdit {' + sLineBreak + '    Left = 8' + sLineBreak + '    Text = "first"' + sLineBreak + '  }' + sLineBreak +
+    '  EditMail: TEdit {' + sLineBreak + '    Left = 8' + sLineBreak + '    Text = "second"' + sLineBreak + '  }' + sLineBreak +
+    '  NameLabel: TLabel {' + sLineBreak + '    Caption = "Name"' + sLineBreak + '    FocusControl = EditName' + sLineBreak +
+    '  }' + sLineBreak + '}' + sLineBreak, TEncoding.UTF8);
+  TFile.WriteAllText(FormB, 'format 1' + sLineBreak + sLineBreak + 'form FormB: TFormB {' + sLineBreak +
+    '  Other: TLabel {' + sLineBreak + '    FocusControl = FormA.EditName' + sLineBreak + '  }' + sLineBreak + '}' + sLineBreak,
+    TEncoding.UTF8);
+  TFile.WriteAllText(UnitA, 'unit FormA;' + sLineBreak + sLineBreak + 'interface' + sLineBreak + sLineBreak + 'uses' + sLineBreak +
+    '  Vcl.Forms, Vcl.Edit;' + sLineBreak + sLineBreak + 'type' + sLineBreak + '  TFormA = class(TForm)' + sLineBreak +
+    '    EditName: TEdit;' + sLineBreak + '    EditMail: TEdit;' + sLineBreak + '    procedure Clear;' + sLineBreak + '  end;' +
+    sLineBreak + sLineBreak + 'implementation' + sLineBreak + sLineBreak + 'procedure TFormA.Clear;' + sLineBreak + 'begin' +
+    sLineBreak + '  EditName.Text := '''';' + sLineBreak + 'end;' + sLineBreak + sLineBreak + 'end.' + sLineBreak, TEncoding.UTF8);
+  var FormStage := 'files';
+  try
+  var FormFiles := Shell.FormSearchFiles(3, FormsFolder);
+  var FormQuery := Default(TFormQuery);
+  FormQuery.ClassName := 'TEdit';
+  FormQuery.PropertyName := 'Text';
+  FormQuery.Value := 'sec';
+  FormStage := 'find';
+  var ByValue := Length(Shell.FindInForms(FormQuery, FormFiles));
+  FormQuery := Default(TFormQuery);
+  FormQuery.NamePattern := 'Edit*';
+  var EditHits := Shell.FindInForms(FormQuery, FormFiles);
+  var FormReplace := Default(TFormReplace);
+  FormStage := 'set';
+  FormReplace.Kind := frSetProperty;
+  FormReplace.PropertyName := 'Hint';
+  FormReplace.Value := '"typed"';
+  Shell.ReplaceInFormsPreview(EditHits, FormReplace, FormFiles);
+  Shell.ApplyPendingEdits;
+  FormStage := 'remove';
+  FormReplace.Kind := frRemoveProperty;
+  FormReplace.PropertyName := 'Left';
+  Shell.ReplaceInFormsPreview(EditHits, FormReplace, FormFiles);
+  Shell.ApplyPendingEdits;
+  FormStage := 'class';
+  FormReplace.Kind := frReplaceClass;
+  FormReplace.NewClass := 'TMemo';
+  Shell.ReplaceInFormsPreview(EditHits, FormReplace, FormFiles);
+  Shell.ApplyPendingEdits;
+  FormStage := 'rename';
+  FormReplace.Kind := frRename;
+  FormReplace.FromPattern := 'Edit*';
+  FormReplace.ToPattern := 'ed*';
+  Shell.ReplaceInFormsPreview(Shell.FindInForms(FormQuery, FormFiles), FormReplace, FormFiles);
+  Shell.ApplyPendingEdits;
+  var FormAText := TFile.ReadAllText(FormA, TEncoding.UTF8);
+  var FormBText := TFile.ReadAllText(FormB, TEncoding.UTF8);
+  var UnitAText := TFile.ReadAllText(UnitA, TEncoding.UTF8);
+  TDirectory.Delete(FormsFolder, True);
+  Check('find and replace in forms', (ByValue = 1) and (Length(EditHits) = 2) and FormAText.Contains('edName: TMemo {') and
+    FormAText.Contains('edMail: TMemo {') and FormAText.Contains('Hint = "typed"') and not FormAText.Contains('Left = 8') and
+    FormAText.Contains('FocusControl = edName') and FormBText.Contains('FocusControl = FormA.edName') and
+    UnitAText.Contains('edName: TMemo;') and UnitAText.Contains('edName.Text :=') and UnitAText.Contains('Vcl.Memo'),
+    Format('%d %d ', [ByValue, Length(EditHits)]) + FormAText.Replace(sLineBreak, '|') + ' / ' + UnitAText.Replace(sLineBreak, '|'));
+  except
+    on E: Exception do
+      Check('find and replace in forms', False, FormStage + ': ' + E.ClassName + ': ' + E.Message);
+  end;
+end;
+
+procedure TestSearchOptions;
+begin
+  var MainFile := TPath.Combine(Shell.FFolder, 'Hello.pas');
+  { Options > Search: an editor's Find starts with them; Options > Status Bar: a part left out, then back }
+  var KeptOptionsForSearch := Shell.Options;
+  Shell.Options.SearchCase := True;
+  Shell.Options.SearchWrap := False;
+  var SearchFile := ExtractFilePath(MainFile) + 'search-check.pas';
+  TFile.WriteAllText(SearchFile, 'unit SearchCheck;' + sLineBreak + 'end.' + sLineBreak, TEncoding.UTF8);
+  var SearchEditor := Shell.OpenFile(SearchFile);
+  var SearchTook := Assigned(SearchEditor) and SearchEditor.FindController.CaseSensitive and
+    not SearchEditor.FindController.WrapAround and SearchEditor.FindController.HighlightResults;
+  ExecuteCommand('file.close');
+  System.SysUtils.DeleteFile(SearchFile);
+  Shell.Options.HiddenStatusParts := 'zoom,encoding';
+  Shell.Settings.ApplyStatusParts;
+  var PartsHidden := not Shell.EditorStatus.Panels.Find('zoom').Visible and not Shell.EditorStatus.Panels.Find('encoding').Visible and
+    Shell.EditorStatus.Panels.Find('position').Visible;
+  Shell.Options := KeptOptionsForSearch;
+  Shell.Settings.ApplyStatusParts;
+  var PartsBack := Shell.EditorStatus.Panels.Find('zoom').Visible;
+  Check('search and status bar options', SearchTook and PartsHidden and PartsBack,
+    Format('search %s hidden %s back %s', [BoolToStr(SearchTook, True), BoolToStr(PartsHidden, True), BoolToStr(PartsBack, True)]));
+end;
+
+procedure TestFindReferences(AEditor: TCodeEditor);
+begin
+  { Find References: the name at the caret, whole words, into Search Results }
+  AEditor.TextPosition := GetPosition(1, 0);
+  var ReferenceName := AEditor.WordAtTextPosition(AEditor.TextPosition);
+  ExecuteCommand('search.findLocalReferences');
+  var LocalFound := Length(Shell.FoundAt);
+  Check('find references', IsValidIdent(ReferenceName) and (LocalFound >= 1),
+    Format('%s: %d', [ReferenceName, LocalFound]));
+end;
+
+procedure TestFindSourceFile;
+begin
+  { Find source file: a unit of the platform's sources by its name }
+  var FoundSource := Shell.FindSourceFile('Insight.Outline.pas', '');
+  Check('open file at cursor: a platform unit', FoundSource.EndsWith('Insight.Outline.pas'), FoundSource);
+end;
+
+procedure TestFindInFiles;
+begin
+  var RunDir := ExtractFilePath(ExpandFileName(ParamStr(1)));
+  var MainFile := TPath.Combine(Shell.FFolder, 'Hello.pas');
+  { Find in Files: the form class's name in the project's units }
+  var FoundCount := Shell.FindInFiles('TForm1', '*.pas', ExtractFilePath(MainFile), False);
+  var FirstMatch := '';
+  for var Row := 0 to Shell.SearchResults.Items.Count - 1 do
+    if not Shell.SearchResults.Items[Row].IsGroupHeader then
+    begin
+      FirstMatch := Shell.SearchResults.Items[Row].Caption;
+      Break;
+    end;
+  Check('find in files', (FoundCount >= 2) and (Pos('Unit1.pas(', FirstMatch) > 0), IntToStr(FoundCount) + ' ' + FirstMatch);
+  { the rows: the summary, a heading for each file, then its matches; each match row is one of the results, with
+    the text it matched kept to mark; a heading is none }
+  var Headings := 0;
+  var Matches := 0;
+  var RowsMapped := Shell.SearchResults.Items.Count = Length(Shell.ResultRows);
+  var Marked := True;
+  for var Row := 0 to Shell.SearchResults.Items.Count - 1 do
+    if Shell.SearchResults.Items[Row].IsGroupHeader then
+    begin
+      Inc(Headings);
+      if Shell.ResultFoundIndex(Row) <> -1 then
+        RowsMapped := False;
+    end
+    else
+    begin
+      Inc(Matches);
+      var FoundIndex := Shell.ResultFoundIndex(Row);
+      if (FoundIndex < 0) or (FoundIndex > High(Shell.FoundAt)) or
+        (Pos(LowerCase(Shell.FoundNeedles[FoundIndex]), LowerCase(Shell.FoundAt[FoundIndex].Message)) = 0) then
+        Marked := False;
+    end;
+  Check('find in files: summary, a heading for each file', (Matches = FoundCount) and RowsMapped and Marked and
+    (Headings >= 2) and (Length(Shell.FoundNeedles) = FoundCount) and Shell.SearchResults.Items[0].IsGroupHeader and
+    (Pos('TForm1', Shell.SearchResults.Items[0].Caption) > 0),
+    Format('matches %d of %d, headings %d, mapped %s, marked %s', [Matches, FoundCount, Headings, BoolToStr(RowsMapped, True),
+    BoolToStr(Marked, True)]));
+  { the panel's tool bar: Next goes to the first match (past the headings), Previous round to the last, the same
+    search again gives the same rows and no second entry in the earlier searches }
+  var StepRuns := Length(Shell.SearchRuns);
+  Shell.SearchStep(1);
+  var NextRow := Shell.SearchResults.SelectedIndex;
+  Shell.SearchStep(-1);
+  var PreviousRow := Shell.SearchResults.SelectedIndex;
+  Shell.SearchRerun;
+  Check('search results tool bar: next, previous, again', (Shell.SearchTools.Items.Count >= 9) and
+    (NextRow >= 0) and (Shell.ResultFoundIndex(NextRow) = 0) and (PreviousRow > NextRow) and
+    (Shell.ResultFoundIndex(PreviousRow) = FoundCount - 1) and (Length(Shell.FoundAt) = FoundCount) and
+    (Length(Shell.SearchRuns) = StepRuns) and (Shell.ShownRun = 0),
+    Format('next %d previous %d runs %d/%d', [NextRow, PreviousRow, StepRuns, Length(Shell.SearchRuns)]));
+  { GExperts' Grep: comments and strings left out; the earlier searches shown again }
+  var GrepFolder := TPath.Combine(RunDir, 'lumi-grep-' + IntToStr(GetCurrentProcessId));
+  ForceDirectories(GrepFolder);
+  TFile.WriteAllText(TPath.Combine(GrepFolder, 'G.pas'), 'Needle := 1; // Needle' + #10 + '{ Needle' + #10 + 'Needle }' + #10 +
+    'S := ''Needle'';' + #10 + '{$IFDEF Needle}' + #10, TEncoding.UTF8);
+  var GrepAll := Shell.FindInFiles('Needle', '*.pas', GrepFolder, False);
+  var GrepCode := Shell.FindInFiles('Needle', '*.pas', GrepFolder, False, False, True, False);
+  var GrepCodeOnly := Shell.FindInFiles('Needle', '*.pas', GrepFolder, False, False, True, True);
+  var GrepCodeLines := '';
+  for var Place in Shell.FoundAt do
+    GrepCodeLines := GrepCodeLines + IntToStr(Place.Line) + ',';
+  var GrepHistory := ExecuteCommand('search.history');
+  var GrepAgain := ExecuteCommand('search.showResults', '{"index":2}');
+  TDirectory.Delete(GrepFolder, True);
+  Check('find in files: skip comments and strings, earlier searches', (GrepAll = 5) and (GrepCode = 3) and
+    (GrepCodeOnly = 2) and (GrepCodeLines = '1,5,') and GrepHistory.Contains('"count":2') and
+    (Length(Shell.FoundAt) = 5) and GrepAgain.Contains('"text":"Needle"'),
+    Format('%d %d %d [%s] ', [GrepAll, GrepCode, GrepCodeOnly, GrepCodeLines]) + GrepHistory.Substring(0, 200));
+  { the engine (lumiripgrep.dll): whole words, .gitignore followed (a git folder) or not }
+  if TRipGrep.Available then
+  begin
+    var IgnoreFolder := TPath.Combine(RunDir, 'lumi-grep-ignore-' + IntToStr(GetCurrentProcessId));
+    ForceDirectories(TPath.Combine(IgnoreFolder, '.git'));
+    TFile.WriteAllText(TPath.Combine(IgnoreFolder, '.gitignore'), 'Ignored.pas' + #10, TEncoding.UTF8);
+    TFile.WriteAllText(TPath.Combine(IgnoreFolder, 'Kept.pas'), 'Needle := NeedleCount;' + #10 + 'Needles' + #10, TEncoding.UTF8);
+    TFile.WriteAllText(TPath.Combine(IgnoreFolder, 'Ignored.pas'), 'Needle' + #10, TEncoding.UTF8);
+    ForceDirectories(TPath.Combine(IgnoreFolder, 'sub'));
+    TFile.WriteAllText(TPath.Combine(IgnoreFolder, 'sub\Deep.pas'), 'Needle' + #10, TEncoding.UTF8);
+    var IgnoredPlain := Shell.FindInFiles('Needle', '*.pas', IgnoreFolder, False);
+    var IgnoredWords := Shell.FindInFiles('Needle', '*.pas', IgnoreFolder, False, False, False, False, True);
+    var WordColumn := if Length(Shell.FoundAt) > 0 then Shell.FoundAt[0].Column else 0;
+    var IgnoredOff := Shell.FindInFiles('Needle', '*.pas', IgnoreFolder, False, False, False, False, False, False);
+    var Shallow := Shell.FindInFiles('Needle', '*.pas', IgnoreFolder, False, False, False, False, False, True, False);
+    TDirectory.Delete(IgnoreFolder, True);
+    Check('find in files: the engine, whole words, .gitignore, subfolders', (IgnoredPlain = 3) and (IgnoredWords = 2) and
+      (WordColumn = 1) and (IgnoredOff = 4) and (Shallow = 2),
+      Format('%d %d %d %d %d', [IgnoredPlain, IgnoredWords, WordColumn, IgnoredOff, Shallow]));
+  end;
+end;
+
+procedure TestBookmarks;
+begin
+  var MainFile := TPath.Combine(Shell.FFolder, 'Hello.pas');
+  { a bookmark set in the open unit shows in the panel }
+  { the unit is open already: no tab switch (the design stays the active page) }
+  var MarkEditor := Shell.EditorForFile(MainFile);
+  MarkEditor.SetBookmark(3, GetPosition(0, 1));
+  var MarkCount := Shell.ShowBookmarks;
+  Check('bookmarks', (MarkCount >= 1) and Shell.Bookmarks.Items[0].Caption.StartsWith('3  Hello.pas(2)'),
+    if Shell.Bookmarks.Items.Count > 0 then Shell.Bookmarks.Items[0].Caption else 'none');
+  MarkEditor.DeleteBookmark(1, 3);
+end;
+
+procedure TestReplaceInFiles;
+begin
+  var RunDir := ExtractFilePath(ExpandFileName(ParamStr(1)));
+  var MainFile := TPath.Combine(Shell.FFolder, 'Hello.pas');
+  { Find in Files with a pattern; Replace in Files in a scratch folder }
+  var PatternCount := Shell.FindInFiles('T[A-Z]\w+1\b', '*.pas', ExtractFilePath(MainFile), True, True);
+  var Scratch := TPath.Combine(RunDir, 'lumi-replace-' + IntToStr(GetCurrentProcessId));
+  ForceDirectories(Scratch);
+  TFile.WriteAllText(TPath.Combine(Scratch, 'A.pas'), 'Old1 := Old2;'#10'keep'#10'Old3;'#10, TEncoding.UTF8);
+  var ReplacedCount := Shell.ReplaceInFiles('Old(\d)', 'New$1', '*.pas', Scratch, True, True);
+  { nothing changed before Apply; the second line's box cleared: it stays }
+  var BeforeApply := TFile.ReadAllText(TPath.Combine(Scratch, 'A.pas'), TEncoding.UTF8);
+  var PendingShown := Shell.PendingTree.RootNodes.Count;
+  if (PendingShown = 1) and (TTreeNode(Shell.PendingTree.RootNodes[0]).Children.Count = 2) then
+    TTreeNode(Shell.PendingTree.RootNodes[0]).Children[1].Checked := False;
+  var AppliedCount := Shell.ApplyPendingEdits;
+  var ReplacedText := TFile.ReadAllText(TPath.Combine(Scratch, 'A.pas'), TEncoding.UTF8);
+  TDirectory.Delete(Scratch, True);
+  Check('find/replace in files', (PatternCount >= 2) and (ReplacedCount = 2) and BeforeApply.StartsWith('Old1') and
+    (AppliedCount = 1) and ReplacedText.StartsWith('New1 := New2;') and ReplacedText.Contains('Old3;') and
+    (Length(Shell.PendingEdits) = 0), IntToStr(PatternCount) + ' ' + IntToStr(ReplacedCount) + ' ' + IntToStr(AppliedCount) + ' ' +
+    ReplacedText);
+end;
+
+{ finding and replacing alone (LUMI_SELFTEST_ONLY=find) }
+procedure TestFind;
+begin
+  NewFormDesign;
+  TestStructuralSearch;
+  TestFindInForms;
+  TestSearchOptions;
+  TestFindReferences(Shell.OpenFile(TPath.Combine(Shell.FFolder, 'Hello.pas')));
+  TestFindSourceFile;
+  TestFindInFiles;
+  TestBookmarks;
+  TestReplaceInFiles;
+end;
+
 { the editor's checks by name (LUMI_SELFTEST_ONLY=xmlDocKeys,commentTips): a change's own checks, alone }
 function RunEditorTest(const AName: string; AEditor: TCodeEditor): Boolean;
 begin
@@ -6012,6 +6329,8 @@ begin
     TestInsight
   else if SameText(AName, 'refactoring') then
     TestRefactoring(AEditor)
+  else if SameText(AName, 'find') then
+    TestFind
   else if SameText(AName, 'debugger') then
     TestDebugger
   else if SameText(AName, 'ctrlClick') then
@@ -7827,56 +8146,7 @@ begin
       DiagCsv.StartsWith('time_ms,cpu_percent,private_bytes') and (DiagCounters <> '') and
       DiagEnded.Contains(SRes(@SDiagEnded, [3])) and (DiagListed >= 3) and (Length(Diag.Sampler.Samples) = 0),
       Format('samples %d ended %s listed %d counters %s', [Length(DiagSamples), DiagEnded, DiagListed, DiagCounters]));
-    { Structural Search: spacing, comments and case not minding, the same placeholder the same code, a statement's
-      placeholder, a replacement previewed (the file untouched) }
-    var StructStage := 'write';
-    try
-      var StructFile := TPath.Combine(ExtractFilePath(MainFile), 'StructTest.pas');
-      TFile.WriteAllText(StructFile, 'unit StructTest;' + sLineBreak + 'implementation' + sLineBreak + 'procedure Run;' +
-        sLineBreak + 'begin' + sLineBreak + '  List.Free;' + sLineBreak + '  LIST := { gone } nil;' + sLineBreak +
-        '  Other.Free; List := nil;' + sLineBreak + '  if Ready then begin Go(1); Stop end;' + sLineBreak + 'end;' +
-        sLineBreak + 'end.' + sLineBreak, TEncoding.UTF8);
-      StructStage := 'find';
-      var StructFound := Shell.StructuralFind('$X$.Free; $X$ := nil;', [StructFile]);
-      var StructFirst := if Length(Shell.FoundAt) > 0 then Shell.FoundAt[0].Line else 0;
-      StructStage := 'block';
-      var StructBlock := Shell.StructuralFind('if $C$ then $S:stmt$;', [StructFile]);
-      StructStage := 'bad';
-      var StructBad := Shell.StructuralFind('$X:ident', [StructFile]);
-      StructStage := 'replace';
-      var StructLines := Shell.StructuralReplacePreview('$X$.Free; $X$ := nil;', 'FreeAndNil($X$);', [StructFile]);
-      var StructNew := if Length(Shell.PendingEdits) > 0 then Shell.PendingEdits[0].NewText else '';
-      Shell.DiscardPendingEdits;
-      var StructKept := TFile.ReadAllText(StructFile).Contains('LIST := { gone } nil;');
-      StructStage := 'inspection';
-      var StructSaved := Default(TStructSaved);
-      StructSaved.Pattern := '$X$.Free; $X$ := nil;';
-      StructSaved.Replacement := 'FreeAndNil($X$);';
-      StructSaved.Inspection := True;
-      var StructOptions := Shell.Options.StructPatterns;
-      Shell.Options.StructPatterns := StructSavedToJson([StructSaved]);
-      var StructRoundTrip := StructSavedFromJson(Shell.Options.StructPatterns);
-      var StructEditor := TCodeEditor.Create(nil);
-      var StructMarks: TArray<TEditorMarker> := nil;
-      try
-        StructEditor.Text := TFile.ReadAllText(StructFile);
-        StructMarks := Shell.Diagnostics.PatternMarkers(StructEditor, StructFile);
-      finally
-        StructEditor.Free;
-        Shell.Options.StructPatterns := StructOptions;
-      end;
-      var StructInspected := (Length(StructMarks) = 1) and (StructMarks[0].Range.StartLine = 5) and
-        (StructMarks[0].Range.StartColumn = 3) and (StructMarks[0].Range.EndLine = 6) and (Length(StructMarks[0].Fixes) = 1) and
-        (StructMarks[0].Fixes[0].NewText = 'FreeAndNil(List);') and (Length(StructRoundTrip) = 1) and StructRoundTrip[0].Inspection;
-      TFile.Delete(StructFile);
-      Check('structural search', (StructFound = 1) and (StructFirst = 5) and (StructBlock = 1) and (StructBad <= 0) and
-        (StructLines = 2) and (StructNew = '  FreeAndNil(List);') and StructKept and StructInspected,
-        Format('found %d at %d block %d bad %d lines %d new %s inspected %s', [StructFound, StructFirst, StructBlock, StructBad,
-        StructLines, StructNew, BoolToStr(StructInspected, True)]));
-    except
-      on E: Exception do
-        Check('structural search', False, StructStage + ': ' + E.ClassName + ': ' + E.Message);
-    end;
+    TestStructuralSearch;
     { the exception report's text: the exception and where, the raising thread's frames, the other threads, the modules
       and the system }
     var ReportText := '';
@@ -7890,76 +8160,7 @@ begin
       ReportText.Contains('IdeSelfTest') and ReportText.Contains('(raised the exception):') and ReportText.Contains('Modules:') and
       ReportText.Contains('lumiStudio.exe') and ReportText.Contains('System:'), ReportText.Replace(sLineBreak, ' | '));
     TestBuildConfigurations;
-    { Search > Find in Forms / Replace in Forms: components found by class, name pattern and a property's value;
-      a property set (a new line under the object) and removed, a class replaced (the unit's field and uses
-      follow), components renamed by a pattern (the code and another form's reference follow) - through the
-      Refactorings preview and Apply }
-    var FormsFolder := TPath.Combine(ExtractFilePath(MainFile), 'forms-check');
-    ForceDirectories(FormsFolder);
-    var FormA := TPath.Combine(FormsFolder, 'FormA.form');
-    var FormB := TPath.Combine(FormsFolder, 'FormB.form');
-    var UnitA := TPath.Combine(FormsFolder, 'FormA.pas');
-    TFile.WriteAllText(FormA, 'format 1' + sLineBreak + sLineBreak + 'form FormA: TFormA {' + sLineBreak +
-      '  EditName: TEdit {' + sLineBreak + '    Left = 8' + sLineBreak + '    Text = "first"' + sLineBreak + '  }' + sLineBreak +
-      '  EditMail: TEdit {' + sLineBreak + '    Left = 8' + sLineBreak + '    Text = "second"' + sLineBreak + '  }' + sLineBreak +
-      '  NameLabel: TLabel {' + sLineBreak + '    Caption = "Name"' + sLineBreak + '    FocusControl = EditName' + sLineBreak +
-      '  }' + sLineBreak + '}' + sLineBreak, TEncoding.UTF8);
-    TFile.WriteAllText(FormB, 'format 1' + sLineBreak + sLineBreak + 'form FormB: TFormB {' + sLineBreak +
-      '  Other: TLabel {' + sLineBreak + '    FocusControl = FormA.EditName' + sLineBreak + '  }' + sLineBreak + '}' + sLineBreak,
-      TEncoding.UTF8);
-    TFile.WriteAllText(UnitA, 'unit FormA;' + sLineBreak + sLineBreak + 'interface' + sLineBreak + sLineBreak + 'uses' + sLineBreak +
-      '  Vcl.Forms, Vcl.Edit;' + sLineBreak + sLineBreak + 'type' + sLineBreak + '  TFormA = class(TForm)' + sLineBreak +
-      '    EditName: TEdit;' + sLineBreak + '    EditMail: TEdit;' + sLineBreak + '    procedure Clear;' + sLineBreak + '  end;' +
-      sLineBreak + sLineBreak + 'implementation' + sLineBreak + sLineBreak + 'procedure TFormA.Clear;' + sLineBreak + 'begin' +
-      sLineBreak + '  EditName.Text := '''';' + sLineBreak + 'end;' + sLineBreak + sLineBreak + 'end.' + sLineBreak, TEncoding.UTF8);
-    var FormStage := 'files';
-    try
-    var FormFiles := Shell.FormSearchFiles(3, FormsFolder);
-    var FormQuery := Default(TFormQuery);
-    FormQuery.ClassName := 'TEdit';
-    FormQuery.PropertyName := 'Text';
-    FormQuery.Value := 'sec';
-    FormStage := 'find';
-    var ByValue := Length(Shell.FindInForms(FormQuery, FormFiles));
-    FormQuery := Default(TFormQuery);
-    FormQuery.NamePattern := 'Edit*';
-    var EditHits := Shell.FindInForms(FormQuery, FormFiles);
-    var FormReplace := Default(TFormReplace);
-    FormStage := 'set';
-    FormReplace.Kind := frSetProperty;
-    FormReplace.PropertyName := 'Hint';
-    FormReplace.Value := '"typed"';
-    Shell.ReplaceInFormsPreview(EditHits, FormReplace, FormFiles);
-    Shell.ApplyPendingEdits;
-    FormStage := 'remove';
-    FormReplace.Kind := frRemoveProperty;
-    FormReplace.PropertyName := 'Left';
-    Shell.ReplaceInFormsPreview(EditHits, FormReplace, FormFiles);
-    Shell.ApplyPendingEdits;
-    FormStage := 'class';
-    FormReplace.Kind := frReplaceClass;
-    FormReplace.NewClass := 'TMemo';
-    Shell.ReplaceInFormsPreview(EditHits, FormReplace, FormFiles);
-    Shell.ApplyPendingEdits;
-    FormStage := 'rename';
-    FormReplace.Kind := frRename;
-    FormReplace.FromPattern := 'Edit*';
-    FormReplace.ToPattern := 'ed*';
-    Shell.ReplaceInFormsPreview(Shell.FindInForms(FormQuery, FormFiles), FormReplace, FormFiles);
-    Shell.ApplyPendingEdits;
-    var FormAText := TFile.ReadAllText(FormA, TEncoding.UTF8);
-    var FormBText := TFile.ReadAllText(FormB, TEncoding.UTF8);
-    var UnitAText := TFile.ReadAllText(UnitA, TEncoding.UTF8);
-    TDirectory.Delete(FormsFolder, True);
-    Check('find and replace in forms', (ByValue = 1) and (Length(EditHits) = 2) and FormAText.Contains('edName: TMemo {') and
-      FormAText.Contains('edMail: TMemo {') and FormAText.Contains('Hint = "typed"') and not FormAText.Contains('Left = 8') and
-      FormAText.Contains('FocusControl = edName') and FormBText.Contains('FocusControl = FormA.edName') and
-      UnitAText.Contains('edName: TMemo;') and UnitAText.Contains('edName.Text :=') and UnitAText.Contains('Vcl.Memo'),
-      Format('%d %d ', [ByValue, Length(EditHits)]) + FormAText.Replace(sLineBreak, '|') + ' / ' + UnitAText.Replace(sLineBreak, '|'));
-    except
-      on E: Exception do
-        Check('find and replace in forms', False, FormStage + ': ' + E.ClassName + ': ' + E.Message);
-    end;
+    TestFindInForms;
     { Spelling: the words of comments and strings (not a directive's, a dotted or CamelCase name's), Windows' checker
       on them, Project > Check Spelling into Search Results, an open text's blue marks with the suggestions, Ignore
       taking a word's marks away }
@@ -8473,26 +8674,7 @@ begin
     Shell.Options.LanguageTabs := KeptLanguageTabs;
     Check('source options', CssTabs and not PascalOwn and (SourceLanguageOf('X.dpr') = 0) and (SourceLanguageOf('a.CSS') = 2),
       BoolToStr(CssTabs, True));
-    { Options > Search: an editor's Find starts with them; Options > Status Bar: a part left out, then back }
-    var KeptOptionsForSearch := Shell.Options;
-    Shell.Options.SearchCase := True;
-    Shell.Options.SearchWrap := False;
-    var SearchFile := ExtractFilePath(MainFile) + 'search-check.pas';
-    TFile.WriteAllText(SearchFile, 'unit SearchCheck;' + sLineBreak + 'end.' + sLineBreak, TEncoding.UTF8);
-    var SearchEditor := Shell.OpenFile(SearchFile);
-    var SearchTook := Assigned(SearchEditor) and SearchEditor.FindController.CaseSensitive and
-      not SearchEditor.FindController.WrapAround and SearchEditor.FindController.HighlightResults;
-    ExecuteCommand('file.close');
-    System.SysUtils.DeleteFile(SearchFile);
-    Shell.Options.HiddenStatusParts := 'zoom,encoding';
-    Shell.Settings.ApplyStatusParts;
-    var PartsHidden := not Shell.EditorStatus.Panels.Find('zoom').Visible and not Shell.EditorStatus.Panels.Find('encoding').Visible and
-      Shell.EditorStatus.Panels.Find('position').Visible;
-    Shell.Options := KeptOptionsForSearch;
-    Shell.Settings.ApplyStatusParts;
-    var PartsBack := Shell.EditorStatus.Panels.Find('zoom').Visible;
-    Check('search and status bar options', SearchTook and PartsHidden and PartsBack,
-      Format('search %s hidden %s back %s', [BoolToStr(SearchTook, True), BoolToStr(PartsHidden, True), BoolToStr(PartsBack, True)]));
+    TestSearchOptions;
     { View > Zen Mode: the panels and (the options) the tool bar and the status bar hidden; again: back as they were }
     var ToolsBefore := Shell.Tools.Visible;
     var LeftBefore := Shell.LeftDock.Visible;
@@ -9471,13 +9653,7 @@ begin
       (RunLines[2].Trim <> '') and not RunLines[2].Contains('%PATH%'),
       RunFolderSeen + ' | ' + RunTargetSeen + ' | ' + RunSaid + ' | exit ' + IntToStr(RunExit));
     TDirectory.Delete(TPath.Combine(Shell.FFolder, 'runfolder'), True);
-    { Find References: the name at the caret, whole words, into Search Results }
-    MenuEditor.TextPosition := GetPosition(1, 0);
-    var ReferenceName := MenuEditor.WordAtTextPosition(MenuEditor.TextPosition);
-    ExecuteCommand('search.findLocalReferences');
-    var LocalFound := Length(Shell.FoundAt);
-    Check('find references', IsValidIdent(ReferenceName) and (LocalFound >= 1),
-      Format('%s: %d', [ReferenceName, LocalFound]));
+    TestFindReferences(MenuEditor);
     { View > Sticky Scroll: the editor gets one, then not }
     ExecuteCommand('view.stickyScroll');
     var StickyMade := MenuEditor.FindComponent('StickyScroll') is TStickyScroll;
@@ -9780,9 +9956,7 @@ begin
     Check('message info: under the chosen message', FirstUnfolded and FirstFolded,
       Format('unfolded %s, folded %s', [BoolToStr(FirstUnfolded, True), BoolToStr(FirstFolded, True)]));
     TestRemoveUnit;
-    { Find source file: a unit of the platform's sources by its name }
-    var FoundSource := Shell.FindSourceFile('Insight.Outline.pas', '');
-    Check('open file at cursor: a platform unit', FoundSource.EndsWith('Insight.Outline.pas'), FoundSource);
+    TestFindSourceFile;
     { a Markdown preview's links: a page beside the document, a wiki name, a web address (none) }
     var LinkFile := Shell.MarkdownLinkFile('docs/guide.md#start', 'file', 'C:\work\README.md');
     var WikiFile := Shell.MarkdownLinkFile('Notes', 'wiki', 'C:\work\README.md');
@@ -10090,119 +10264,9 @@ begin
     var Utility := TStyleManager.Instance.Resolve('TPanel', 'bg-blue-600 rounded-lg text-white', TControlStyleState.ssNormal);
     Check('utility classes', (Utility.Bg = TColor($EB6325)) and (Utility.Radius = 8) and (Utility.Fg = TColor($FFFFFF)) and
       (Pos('.text-2xl {', SCUtilityStyleSheetCss) > 0), IntToHex(Utility.Bg, 6) + ' ' + IntToStr(Utility.Radius));
-    { Find in Files: the form class's name in the project's units }
-    var FoundCount := Shell.FindInFiles('TForm1', '*.pas', ExtractFilePath(MainFile), False);
-    var FirstMatch := '';
-    for var Row := 0 to Shell.SearchResults.Items.Count - 1 do
-      if not Shell.SearchResults.Items[Row].IsGroupHeader then
-      begin
-        FirstMatch := Shell.SearchResults.Items[Row].Caption;
-        Break;
-      end;
-    Check('find in files', (FoundCount >= 2) and (Pos('Unit1.pas(', FirstMatch) > 0), IntToStr(FoundCount) + ' ' + FirstMatch);
-    { the rows: the summary, a heading for each file, then its matches; each match row is one of the results, with
-      the text it matched kept to mark; a heading is none }
-    var Headings := 0;
-    var Matches := 0;
-    var RowsMapped := Shell.SearchResults.Items.Count = Length(Shell.ResultRows);
-    var Marked := True;
-    for var Row := 0 to Shell.SearchResults.Items.Count - 1 do
-      if Shell.SearchResults.Items[Row].IsGroupHeader then
-      begin
-        Inc(Headings);
-        if Shell.ResultFoundIndex(Row) <> -1 then
-          RowsMapped := False;
-      end
-      else
-      begin
-        Inc(Matches);
-        var FoundIndex := Shell.ResultFoundIndex(Row);
-        if (FoundIndex < 0) or (FoundIndex > High(Shell.FoundAt)) or
-          (Pos(LowerCase(Shell.FoundNeedles[FoundIndex]), LowerCase(Shell.FoundAt[FoundIndex].Message)) = 0) then
-          Marked := False;
-      end;
-    Check('find in files: summary, a heading for each file', (Matches = FoundCount) and RowsMapped and Marked and
-      (Headings >= 2) and (Length(Shell.FoundNeedles) = FoundCount) and Shell.SearchResults.Items[0].IsGroupHeader and
-      (Pos('TForm1', Shell.SearchResults.Items[0].Caption) > 0),
-      Format('matches %d of %d, headings %d, mapped %s, marked %s', [Matches, FoundCount, Headings, BoolToStr(RowsMapped, True),
-      BoolToStr(Marked, True)]));
-    { the panel's tool bar: Next goes to the first match (past the headings), Previous round to the last, the same
-      search again gives the same rows and no second entry in the earlier searches }
-    var StepRuns := Length(Shell.SearchRuns);
-    Shell.SearchStep(1);
-    var NextRow := Shell.SearchResults.SelectedIndex;
-    Shell.SearchStep(-1);
-    var PreviousRow := Shell.SearchResults.SelectedIndex;
-    Shell.SearchRerun;
-    Check('search results tool bar: next, previous, again', (Shell.SearchTools.Items.Count >= 9) and
-      (NextRow >= 0) and (Shell.ResultFoundIndex(NextRow) = 0) and (PreviousRow > NextRow) and
-      (Shell.ResultFoundIndex(PreviousRow) = FoundCount - 1) and (Length(Shell.FoundAt) = FoundCount) and
-      (Length(Shell.SearchRuns) = StepRuns) and (Shell.ShownRun = 0),
-      Format('next %d previous %d runs %d/%d', [NextRow, PreviousRow, StepRuns, Length(Shell.SearchRuns)]));
-    { GExperts' Grep: comments and strings left out; the earlier searches shown again }
-    var GrepFolder := TPath.Combine(RunDir, 'lumi-grep-' + IntToStr(GetCurrentProcessId));
-    ForceDirectories(GrepFolder);
-    TFile.WriteAllText(TPath.Combine(GrepFolder, 'G.pas'), 'Needle := 1; // Needle' + #10 + '{ Needle' + #10 + 'Needle }' + #10 +
-      'S := ''Needle'';' + #10 + '{$IFDEF Needle}' + #10, TEncoding.UTF8);
-    var GrepAll := Shell.FindInFiles('Needle', '*.pas', GrepFolder, False);
-    var GrepCode := Shell.FindInFiles('Needle', '*.pas', GrepFolder, False, False, True, False);
-    var GrepCodeOnly := Shell.FindInFiles('Needle', '*.pas', GrepFolder, False, False, True, True);
-    var GrepCodeLines := '';
-    for var Place in Shell.FoundAt do
-      GrepCodeLines := GrepCodeLines + IntToStr(Place.Line) + ',';
-    var GrepHistory := ExecuteCommand('search.history');
-    var GrepAgain := ExecuteCommand('search.showResults', '{"index":2}');
-    TDirectory.Delete(GrepFolder, True);
-    Check('find in files: skip comments and strings, earlier searches', (GrepAll = 5) and (GrepCode = 3) and
-      (GrepCodeOnly = 2) and (GrepCodeLines = '1,5,') and GrepHistory.Contains('"count":2') and
-      (Length(Shell.FoundAt) = 5) and GrepAgain.Contains('"text":"Needle"'),
-      Format('%d %d %d [%s] ', [GrepAll, GrepCode, GrepCodeOnly, GrepCodeLines]) + GrepHistory.Substring(0, 200));
-    { the engine (lumiripgrep.dll): whole words, .gitignore followed (a git folder) or not }
-    if TRipGrep.Available then
-    begin
-      var IgnoreFolder := TPath.Combine(RunDir, 'lumi-grep-ignore-' + IntToStr(GetCurrentProcessId));
-      ForceDirectories(TPath.Combine(IgnoreFolder, '.git'));
-      TFile.WriteAllText(TPath.Combine(IgnoreFolder, '.gitignore'), 'Ignored.pas' + #10, TEncoding.UTF8);
-      TFile.WriteAllText(TPath.Combine(IgnoreFolder, 'Kept.pas'), 'Needle := NeedleCount;' + #10 + 'Needles' + #10, TEncoding.UTF8);
-      TFile.WriteAllText(TPath.Combine(IgnoreFolder, 'Ignored.pas'), 'Needle' + #10, TEncoding.UTF8);
-      ForceDirectories(TPath.Combine(IgnoreFolder, 'sub'));
-      TFile.WriteAllText(TPath.Combine(IgnoreFolder, 'sub\Deep.pas'), 'Needle' + #10, TEncoding.UTF8);
-      var IgnoredPlain := Shell.FindInFiles('Needle', '*.pas', IgnoreFolder, False);
-      var IgnoredWords := Shell.FindInFiles('Needle', '*.pas', IgnoreFolder, False, False, False, False, True);
-      var WordColumn := if Length(Shell.FoundAt) > 0 then Shell.FoundAt[0].Column else 0;
-      var IgnoredOff := Shell.FindInFiles('Needle', '*.pas', IgnoreFolder, False, False, False, False, False, False);
-      var Shallow := Shell.FindInFiles('Needle', '*.pas', IgnoreFolder, False, False, False, False, False, True, False);
-      TDirectory.Delete(IgnoreFolder, True);
-      Check('find in files: the engine, whole words, .gitignore, subfolders', (IgnoredPlain = 3) and (IgnoredWords = 2) and
-        (WordColumn = 1) and (IgnoredOff = 4) and (Shallow = 2),
-        Format('%d %d %d %d %d', [IgnoredPlain, IgnoredWords, WordColumn, IgnoredOff, Shallow]));
-    end;
-    { a bookmark set in the open unit shows in the panel }
-    { the unit is open already: no tab switch (the design stays the active page) }
-    var MarkEditor := Shell.EditorForFile(MainFile);
-    MarkEditor.SetBookmark(3, GetPosition(0, 1));
-    var MarkCount := Shell.ShowBookmarks;
-    Check('bookmarks', (MarkCount >= 1) and Shell.Bookmarks.Items[0].Caption.StartsWith('3  Hello.pas(2)'),
-      if Shell.Bookmarks.Items.Count > 0 then Shell.Bookmarks.Items[0].Caption else 'none');
-    MarkEditor.DeleteBookmark(1, 3);
-    { Find in Files with a pattern; Replace in Files in a scratch folder }
-    var PatternCount := Shell.FindInFiles('T[A-Z]\w+1\b', '*.pas', ExtractFilePath(MainFile), True, True);
-    var Scratch := TPath.Combine(RunDir, 'lumi-replace-' + IntToStr(GetCurrentProcessId));
-    ForceDirectories(Scratch);
-    TFile.WriteAllText(TPath.Combine(Scratch, 'A.pas'), 'Old1 := Old2;'#10'keep'#10'Old3;'#10, TEncoding.UTF8);
-    var ReplacedCount := Shell.ReplaceInFiles('Old(\d)', 'New$1', '*.pas', Scratch, True, True);
-    { nothing changed before Apply; the second line's box cleared: it stays }
-    var BeforeApply := TFile.ReadAllText(TPath.Combine(Scratch, 'A.pas'), TEncoding.UTF8);
-    var PendingShown := Shell.PendingTree.RootNodes.Count;
-    if (PendingShown = 1) and (TTreeNode(Shell.PendingTree.RootNodes[0]).Children.Count = 2) then
-      TTreeNode(Shell.PendingTree.RootNodes[0]).Children[1].Checked := False;
-    var AppliedCount := Shell.ApplyPendingEdits;
-    var ReplacedText := TFile.ReadAllText(TPath.Combine(Scratch, 'A.pas'), TEncoding.UTF8);
-    TDirectory.Delete(Scratch, True);
-    Check('find/replace in files', (PatternCount >= 2) and (ReplacedCount = 2) and BeforeApply.StartsWith('Old1') and
-      (AppliedCount = 1) and ReplacedText.StartsWith('New1 := New2;') and ReplacedText.Contains('Old3;') and
-      (Length(Shell.PendingEdits) = 0), IntToStr(PatternCount) + ' ' + IntToStr(ReplacedCount) + ' ' + IntToStr(AppliedCount) + ' ' +
-      ReplacedText);
+    TestFindInFiles;
+    TestBookmarks;
+    TestReplaceInFiles;
     TestComponentEditors;
     NewDesign := NewFormDesign;
     { docking: the structure panel moved to the bottom dock and back }
