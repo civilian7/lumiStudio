@@ -1624,7 +1624,7 @@ begin
     LState := ssDisabled;
   end;
 
-  if not SCResolveColor(ResolvedStyle(LState).Bg, Theme('bg'), Result) then
+  if not SCResolveColor(ResolvedStyle(LState).Bg, ParentBgColor, Result) then
   begin
     { 투명 — 내가 칠하지 않으니 내 부모가 칠한 색이 그대로 보인다. }
     Result := ParentBgColor;
@@ -1644,10 +1644,11 @@ begin
 
   D2D.SetFont(Font.Name, Font.Size);
 
-  { 배경 — 컨트롤 전체 box }
+  { 배경 — 컨트롤 전체 box. 스타일이 정하지 않으면 부모가 칠한 색(VCL 의 그룹 상자처럼): 테마색으로 칠하면
+    테마색이 아닌 창에서 제목 줄 위쪽까지 상자 밖으로 비어져 나온다. }
   var LBgCol: TColor;
-  var LBgDraw := SCResolveColor(LStyle.Bg, Theme('bg'), LBgCol);
-  var LCaptionBg := Theme('bg');
+  var LBgDraw := SCResolveColor(LStyle.Bg, ParentBgColor, LBgCol);
+  var LCaptionBg := ParentBgColor;
   if LBgDraw then
   begin
     D2D.Clear(LBgCol);

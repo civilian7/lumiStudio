@@ -8,6 +8,7 @@ uses
   System.SysUtils,
   System.Classes,
   System.UITypes,
+  System.Math,
   Winapi.Windows,
   Winapi.Messages,
   fpcunit,
@@ -32,7 +33,11 @@ uses
   Vcl.TreeView,
   Vcl.Buttons,
   Vcl.Timers,
-  Vcl.Bar;
+  Vcl.Bar,
+  Vcl.ScrollBox,
+  Vcl.ScrollController,
+  Vcl.CheckControls,
+  Vcl.RadioGroup;
 {$ENDREGION}
 
 type
@@ -68,6 +73,8 @@ type
     procedure Dialog_KeysReachItsButtons;
     procedure Tab_LeavesListsAndMemos;
     procedure ToolBar_LeavesAFormsControlToIt;
+    procedure ScrollBox_AtRestPaintsNoMore;
+    procedure GroupBox_IsItsParentsColor;
   end;
 
 implementation
@@ -77,6 +84,7 @@ type
   TListBoxAccess = class(TListBox);
   TTreeViewAccess = class(TTreeView);
   TPanelAccess = class(TPanel);
+  TGroupBoxAccess = class(TGroupBox);
 
 function TEdit.Extended: Boolean;
 begin
@@ -350,6 +358,79 @@ begin
   Bar.Parent := Form;
   Bar.AddControlHost(Input, 100);
   Form.Free;
+end;
+
+{ a box with both bars, left alone: its painting asked for itself again and again (2026-12-22), and the posted
+  paints kept the mouse's input waiting }
+procedure TControlsTests.ScrollBox_AtRestPaintsNoMore;
+
+  function PaintsIn(AMilliseconds: Cardinal): Integer;
+  begin
+    Result := 0;
+    var Until_ := GetTickCount64 + AMilliseconds;
+    var Message := Default(TMsg);
+    while GetTickCount64 < Until_ do
+      if PeekMessage(Message, 0, 0, 0, PM_REMOVE) then
+      begin
+        { WM_UI_PAINT }
+        if Message.message = WM_APP + 1 then
+          Inc(Result);
+        TranslateMessage(Message);
+        DispatchMessage(Message);
+      end
+      else
+        Sleep(1);
+  end;
+
+begin
+  Application.Unattended := True;
+  var Host := TForm.CreateNew(nil);
+  try
+    Host.SetBounds(0, 0, 300, 200);
+    var Box := TScrollBox.Create(Host);
+    Box.ScrollBarVisible := sbvBoth;
+    Box.Parent := Host;
+    Box.SetBounds(10, 10, 200, 120);
+    var Content := TPanel.Create(Host);
+    Content.Parent := Box;
+    Content.SetBounds(0, 0, 600, 900);
+    Host.Show;
+    PaintsIn(1500);
+    Chk.AreEqual(3, Box.ControlCount, 'the content and both bars');
+    var Paints := PaintsIn(1000);
+    Chk.IsTrue(Paints <= 5, Format('%d paints in a second at rest', [Paints]));
+
+    { the bars stay over the content, and follow the box }
+    Chk.IsTrue(Box.Controls[Box.ControlCount - 1] <> Content, 'a bar is over the content');
+    Content.BringToFront;
+    Box.SetBounds(10, 10, 240, 150);
+    PaintsIn(500);
+    Chk.IsTrue(Box.Controls[0] = Content, 'the content under the bars again');
+    var Rightmost := 0;
+    for var I := 1 to Box.ControlCount - 1 do
+      Rightmost := Max(Rightmost, Round(Box.Controls[I].Left + Box.Controls[I].Width));
+    Chk.IsTrue(Abs(Rightmost - Box.ClientWidth) <= 2, Format('the bar at the right edge: %d of %d', [Rightmost, Round(Box.ClientWidth)]));
+  finally
+    Host.Free;
+  end;
+end;
+
+{ a group box and a radio group with no color of their own: the parent's, not the theme's }
+procedure TControlsTests.GroupBox_IsItsParentsColor;
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    Host.SetBounds(0, 0, 300, 200);
+    var Panel := TPanel.Create(Host);
+    Panel.Parent := Host;
+    Panel.SetBounds(0, 0, 300, 200);
+    Panel.Color := clRed;
+    var Group := TGroupBoxAccess.Create(Host);
+    Group.Parent := Panel;
+    Chk.AreEqual(Integer(clRed), Integer(Group.PaintedBgColor), 'the panel''s color');
+  finally
+    Host.Free;
+  end;
 end;
 
 initialization

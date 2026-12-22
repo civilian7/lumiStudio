@@ -65,16 +65,20 @@ begin
     }
 
     /* bg + border-color 모두 안전한 타입 */
-    TDivider, TGroupBox, TColorPalette {
+    TDivider, TColorPalette {
       bg: token(bg);
       border-color: token(border);
     }
 
-    /* TRadioGroup — bg/fg/border-color 셋 다 Paint 앞머리에서 한 번만 해석해
+    /* 그룹 상자 둘은 bg 를 정하지 않는다 — 부모가 칠한 색을 따른다(TCustomGroupBox·TCustomItemGroup 의 Paint) */
+    TGroupBox {
+      border-color: token(border);
+    }
+
+    /* TRadioGroup — fg/border-color 둘 다 Paint 앞머리에서 한 번만 해석해
        재사용한다(Vcl.RadioGroup.pas). 이름이 같은 TRadioButtonGroup(Vcl.CheckControls,
        TGroupBox 상속)과는 다른 클래스이며 그쪽은 위 TGroupBox 규칙이 덮는다. */
     TRadioGroup {
-      bg: token(bg);
       fg: token(text);
       border-color: token(border);
     }

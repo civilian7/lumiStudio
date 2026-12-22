@@ -1112,6 +1112,38 @@ begin
   Invalidate;
 end;
 
+{ 바뀐 것이 있을 때만 옮기고 올린다. 주의: 그릴 때마다 불리는데 SetBounds·BringToFront 는 값이 같아도
+  다시 그리기를 부른다 — 그냥 부르면 그리기가 끝없이 되풀이되고, 게시된 그리기에 밀려 마우스 입력이 오지 않는다. }
+procedure PlaceStrip(AStrip: TControl; const ARect: TRect);
+begin
+  if AStrip.BoundsRect <> ARect then
+  begin
+    AStrip.SetBounds(ARect.Left, ARect.Top, ARect.Width, ARect.Height);
+  end;
+
+  AStrip.Visible := True;
+
+  var LParent := AStrip.Parent;
+  if Assigned(LParent) and (LParent.Controls[LParent.ControlCount - 1] <> AStrip) then
+  begin
+    { 띠가 둘이면 둘 다 맨 위일 수는 없다 — 위에 다른 띠만 있으면 그대로 둔다(번갈아 올리면 또 되풀이된다). }
+    for var I := LParent.ControlCount - 1 downto 0 do
+    begin
+      if LParent.Controls[I] = AStrip then
+      begin
+        Exit;
+      end;
+
+      if not (LParent.Controls[I] is TScrollStrip) then
+      begin
+        Break;
+      end;
+    end;
+
+    AStrip.BringToFront;
+  end;
+end;
+
 procedure TScrollControl.UpdateScrollStrips;
 begin
   if not FScrollBarWindowed then
@@ -1151,9 +1183,7 @@ begin
       end;
 
       var LVRect := TScrollBarRenderer.ActiveBounds(FScroll.BarState(True));
-      FVStrip.SetBounds(LVRect.Left, LVRect.Top, LVRect.Width, LVRect.Height);
-      FVStrip.Visible := True;
-      FVStrip.BringToFront;
+      PlaceStrip(FVStrip, LVRect);
     end
     else
     if Assigned(FVStrip) then
@@ -1169,9 +1199,7 @@ begin
       end;
 
       var LHRect := TScrollBarRenderer.ActiveBounds(FScroll.BarState(False));
-      FHStrip.SetBounds(LHRect.Left, LHRect.Top, LHRect.Width, LHRect.Height);
-      FHStrip.Visible := True;
-      FHStrip.BringToFront;
+      PlaceStrip(FHStrip, LHRect);
     end
     else
     if Assigned(FHStrip) then

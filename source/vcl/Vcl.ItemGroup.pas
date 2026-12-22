@@ -682,7 +682,8 @@ begin
   { 배경·전경·테두리 — 스타일 시트가 값을 주면 그것을, 없으면 기존 테마 토큰을 쓴다.
     Paint 안에서 여러 번 읽으므로 한 번만 해석해 재사용한다. }
   var LBg: TColor;
-  SCResolveColor(ResolvedStyle(ssNormal).Bg, Theme('bg'), LBg);
+  { 스타일이 정하지 않으면 부모가 칠한 색 — TGroupBox 와 같은 규칙 }
+  SCResolveColor(ResolvedStyle(ssNormal).Bg, ParentBgColor, LBg);
 
   var LFg: TColor;
   SCResolveColor(ResolvedStyle(ssNormal).Fg, Theme('text'), LFg);
