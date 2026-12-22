@@ -5,7 +5,8 @@ Builds an application and its launcher, packs them as a release's asset and, wit
 The version is the application project's versionInfo.version; what goes into the archive is in launcher\publish.json.
 The archive serves both a first download (unpack it and start the launcher) and every update. With an "installer"
 section in publish.json (id, publisher) an installer is made too; that needs Inno Setup 6. With "keepReleases": n only
-the newest n releases of this application stay on GitHub; their tags stay all.
+the newest n releases of this application stay on GitHub; their tags stay all. "prepare" names a script of the project that
+makes files of the program that the build does not.
 .EXAMPLE
 pwsh publish.ps1 ..\..\..\samples\lumiZip
 pwsh publish.ps1 ..\..\..\samples\lumiZip -Upload -NotesFile notes.md
@@ -54,6 +55,10 @@ if (Test-Path $stage) { Remove-Item $stage -Recurse }
 New-Item -ItemType Directory (Join-Path $stage 'app') -Force | Out-Null
 $output = Join-Path $Project ($settings.outputDir ?? 'out')
 $publish = Get-Content (Join-Path $folder 'publish.json') -Raw | ConvertFrom-Json
+if ($publish.prepare) {
+    $script = Join-Path $Project $publish.prepare
+    Invoke-Native $publish.prepare { pwsh -NoProfile -File $script } | Out-Null
+}
 foreach ($file in $publish.files) {
     Copy-Item (Join-Path $output $file) (Join-Path $stage 'app') -Recurse
 }

@@ -53,6 +53,7 @@ pwsh publish.ps1 <앱 프로젝트 폴더> -Upload    GitHub 릴리스까지 만
 - 초안과 시험판(pre-release), `1.2.0-beta` 같은 태그는 받지 않는다.
 - 릴리스 목록은 최근 100개까지 본다.
 - 공개 저장소만 된다.
+- `publish.json`의 `"prepare"`에는 빌드가 만들지 않는 파일(도움말 등)을 만드는 프로젝트의 PowerShell 스크립트를 적는다. 빌드한 뒤 `files`를 모으기 전에 실행한다.
 - `publish.json`에 `"keepReleases": 2`를 넣으면 게시한 뒤 이 앱의 최신 릴리스 2개만 남기고 지운다. git 태그는 남는다. 다른 앱의 릴리스와 초안, 시험판은 건드리지 않는다.
 
 ### 설치 파일

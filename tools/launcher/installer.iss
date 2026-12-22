@@ -106,12 +106,21 @@ begin
   RemoveDir(Probe);
 end;
 
-{ Setup asks for the rights itself then, and still knows the user it was started by }
+function ShellExecuteW(AWindow: HWND; AVerb, AFile, AParameters, AFolder: String; AShow: Integer): Integer;
+  external 'ShellExecuteW@shell32.dll stdcall';
+
+{ Setup asks for the rights itself then, and still knows the user it was started by. Exec and ShellExec refuse to run
+  the setup they are in (access denied), so Windows is asked directly }
 function StartForAllUsers(const AParameters: String): Boolean;
 var
   Code: Integer;
 begin
-  Result := Exec(ExpandConstant('{srcexe}'), Trim('/ALLUSERS ' + AParameters), '', SW_SHOWNORMAL, ewNoWait, Code);
+  Code := ShellExecuteW(0, 'open', ExpandConstant('{srcexe}'), Trim('/ALLUSERS ' + AParameters), '', SW_SHOWNORMAL);
+  Result := Code > 32;
+  Log(Format('started for all users: %d', [Code]));
+  if not Result then
+    SuppressibleMsgBox('관리자 권한으로 설치 프로그램을 시작하지 못했습니다.' + #13#10 + SysErrorMessage(Code), mbError,
+      MB_OK, IDOK);
 end;
 
 { the user's own parameters, without those Setup hands to itself }
@@ -157,7 +166,10 @@ begin
   if (CurStep = ssPostInstall) and IsAdminInstallMode and
     RegQueryStringValue(HKCU, UninstallKey, 'InstallLocation', Folder) and
     (CompareText(RemoveBackslash(Folder), RemoveBackslash(ExpandConstant('{app}'))) = 0) then
+  begin
     RegDeleteKeyIncludingSubkeys(HKCU, UninstallKey);
+    DeleteFile(ExpandConstant('{userprograms}\{#AppName}.lnk'));
+  end;
 #endif
 end;
 
