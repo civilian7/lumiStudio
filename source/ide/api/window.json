@@ -1,6 +1,9 @@
 {
   "service": "window",
   "methods": {
+    "window.deleteFileSet": {
+      "description": "Delete File Sets"
+    },
     "window.fileSets": {
       "description": "The project's file sets. Result {names}"
     },

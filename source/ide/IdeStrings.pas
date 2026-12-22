@@ -124,6 +124,7 @@ resourcestring
   SLogPackageSigned = '서명한 파일: %d개';
   SOptionsProjectsFolder = '기본 프로젝트 폴더';
   SNewProjectCaption = '새 프로젝트';
+  SFileSetReplaceAsk = '파일 묶음 %s 이(가) 이미 있습니다. 바꿀까요?';
   SToolFolder = '작업 폴더';
   SToolMacros = '매크로(&M)';
   SToolProgramFilter = '프로그램 (*.exe;*.cmd;*.bat)|*.exe;*.cmd;*.bat|모든 파일 (*.*)|*.*';
@@ -1134,7 +1135,8 @@ begin
 end;
 
 const
-  IdeStringItems: array[0..1098] of TResStringItem = (
+  IdeStringItems: array[0..1099] of TResStringItem = (
+    (Res: @SFileSetReplaceAsk; Name: 'SFileSetReplaceAsk'),
     (Res: @SToolFolder; Name: 'SToolFolder'),
     (Res: @SToolMacros; Name: 'SToolMacros'),
     (Res: @SToolProgramFilter; Name: 'SToolProgramFilter'),

@@ -877,6 +877,7 @@ Arguments: `name: type`, `?` when optional.
 
 | Method | Description | Arguments | Result |
 |---|---|---|---|
+| `window.deleteFileSet` | Delete File Sets |  |  |
 | `window.fileSets` | The project's file sets. Result {names} |  |  |
 | `window.list` | Window List |  |  |
 | `window.next` | Next Window |  |  |

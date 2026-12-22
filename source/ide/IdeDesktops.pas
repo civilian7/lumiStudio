@@ -73,6 +73,11 @@ type
     { the set's files opened (those that are gone left out; AClose: the others closed first); their count, -1 no
       such set }
     function OpenFileSet(const AName: string; AClose: Boolean): Integer;
+    { the project has any (asked as the menu opens) }
+    function HasFileSets: Boolean;
+    { False: no such set; the files themselves stay }
+    function DeleteFileSet(const AName: string): Boolean;
+    procedure DeleteFileSetsDialog;
   end;
 
 implementation
@@ -453,6 +458,54 @@ begin
     TFile.WriteAllText(FileSetsFile, Doc.ToJSON(False), TEncoding.UTF8);
   finally
     Doc.Free;
+  end;
+end;
+
+function TIdeDesktops.HasFileSets: Boolean;
+begin
+  Result := ((Shell.FFolder <> '') or (FileSetsFileOverride <> '')) and FileExists(FileSetsFile);
+end;
+
+function TIdeDesktops.DeleteFileSet(const AName: string): Boolean;
+begin
+  Result := False;
+  if not FileExists(FileSetsFile) then
+    Exit;
+  var Doc := TJsonObject.Parse(TFile.ReadAllText(FileSetsFile, TEncoding.UTF8)) as TJsonObject;
+  try
+    Result := Doc.Contains(Trim(AName));
+    if not Result then
+      Exit;
+    Doc.Remove(Trim(AName));
+    { the last one gone: no file (HasFileSets) }
+    if Doc.Count = 0 then
+      TFile.Delete(FileSetsFile)
+    else
+      TFile.WriteAllText(FileSetsFile, Doc.ToJSON(False), TEncoding.UTF8);
+  finally
+    Doc.Free;
+  end;
+end;
+
+procedure TIdeDesktops.DeleteFileSetsDialog;
+begin
+  var Names := FileSetNames;
+  var Dialog := Shell.ModalDialog(PlainCaption(SRes(@SCmdWindowDeleteFileSet)), dsMedium);
+  try
+    var Boxes := TListBox.Create(Dialog);
+    Boxes.Parent := Dialog;
+    Boxes.ShowCheckBoxes := True;
+    for var Name in Names do
+      Boxes.Items.Add(Name);
+    Shell.DialogButtons(Dialog);
+    Shell.ArrangeDialog(Dialog, []);
+    if Dialog.ShowModal <> mrOk then
+      Exit;
+    for var I := 0 to High(Names) do
+      if Boxes.Items[I].Checked then
+        DeleteFileSet(Names[I]);
+  finally
+    Dialog.Free;
   end;
 end;
 

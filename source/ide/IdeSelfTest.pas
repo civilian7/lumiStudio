@@ -1012,6 +1012,68 @@ end;
 
 { Project menu: Clean keeps the archives, a language file takes a string written on several lines, removing the last
   language ends its commands; the dotted frame of a dialog's default button (the button Enter presses, one at a time) }
+{ Window menu: the tabs and the edit windows in it, two tabs of one name told apart, Next Window through all }
+procedure TestWindowMenu;
+begin
+  var Work := TPath.Combine(ExtractFilePath(ExpandFileName(ParamStr(1))), 'windowmenu');
+  var Files := [TPath.Combine(Work, 'one\Same.pas'), TPath.Combine(Work, 'two\Same.pas')];
+  var Before := Shell.Tabs.ActivePage;
+  var Pages := [Before, Before];
+  var PageCount := 0;
+  for var FileName in Files do
+  begin
+    ForceDirectories(ExtractFilePath(FileName));
+    TFile.WriteAllText(FileName, 'unit Same;' + sLineBreak + 'end.', TEncoding.UTF8);
+    Shell.OpenFile(FileName);
+    Pages[PageCount] := Shell.Tabs.ActivePage;
+    Inc(PageCount);
+  end;
+  var Window := Shell.NewEditWindow(Shell.ActiveEditor);
+  Window.Show;
+  Pump;
+
+  var Titles := '';
+  for var Item in Shell.OpenWindows do
+    Titles := Titles + Shell.WindowTitle(Item) + '|';
+  Shell.WindowMenuPopup(nil);
+  var MenuItems := Shell.WindowMenuItem.Items;
+  var LastItem := MenuItems[MenuItems.Count - 1].Caption;
+  Check('window menu: windows', Titles.Contains('Same.pas (one)|Same.pas (two)|') and Titles.EndsWith('Same.pas:2|') and
+    LastItem.EndsWith('Same.pas:2'), Titles + ' / ' + LastItem);
+
+  { all of them once round: back where it started }
+  var Seen := 0;
+  var Start := Shell.Tabs.ActivePage;
+  for var I := 1 to Length(Shell.OpenWindows) do
+  begin
+    ExecuteCommand('window.next');
+    Pump;
+    Inc(Seen);
+    if (Shell.FrontWindow = Start) or (Seen > 50) then
+      Break;
+  end;
+  Check('window menu: next window', (Shell.FrontWindow = Start) and FindCommand('window.next').IsAvailable, IntToStr(Seen));
+
+  { Alt+End in the edit window: the IDE's Next Window }
+  Shell.ShowWindow(Window);
+  Pump;
+  var EditInFront := Shell.FrontWindow = Window;
+  SendMessage(Window.Handle, WM_SYSKEYDOWN, VK_END, $20000001);
+  Pump;
+  Check('window menu: a key in an edit window', EditInFront and (Shell.FrontWindow <> Window),
+    BoolToStr(EditInFront, True) + ' ' + Shell.WindowTitle(Shell.FrontWindow));
+
+  Window.Free;
+  for var Page in Pages do
+  begin
+    Shell.Tabs.ActivePage := Page;
+    ExecuteCommand('file.close');
+  end;
+  { the page the tests after this one work on }
+  Shell.Tabs.ActivePage := Before;
+  RemoveTree(Work);
+end;
+
 { Tools menu: the external tools' macros, a missing program, settings files, the elevated restart }
 procedure TestToolsMenu;
 begin
@@ -1169,6 +1231,8 @@ begin
     TestComponentMenu
   else if SameText(AName, 'toolsMenu') then
     TestToolsMenu
+  else if SameText(AName, 'windowMenu') then
+    TestWindowMenu
   else
     Result := False;
 end;
@@ -5739,6 +5803,8 @@ begin
       on E: Exception do
         SetMissing := E.Message;
     end;
+    Shell.Desktops.DeleteFileSet('work');
+    Check('file sets: deleted', not Shell.Desktops.HasFileSets and not FindCommand('window.openFileSet').IsAvailable, '');
     DeleteFile(Shell.Desktops.FileSetsFileOverride);
     Shell.Desktops.FileSetsFileOverride := '';
     Check('file sets', SetSaved.Contains('"name":"work"') and not SetSaved.Contains('"count":0') and
@@ -8294,6 +8360,7 @@ begin
       TestProjectMenu;
       TestComponentMenu;
       TestToolsMenu;
+      TestWindowMenu;
       CompletionEditor.Text := SavedShapes;
     end;
     { the navigation bar: the unit's types, the caret's method chosen }

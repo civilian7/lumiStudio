@@ -354,11 +354,12 @@ tools|도구(&T)|&Tools|
 window|창(&W)|&Window|
   view.newEditWindow|새 편집 창(&E)|New &Edit Window||code
   -
-  window.next|다음 창(&N)|&Next Window|Alt+End|pages
+  window.next|다음 창(&N)|&Next Window|Alt+End|windows
   window.list|창 목록(&L)...|Window &List...|Alt+0|pages
   -
-  window.saveFileSet|열린 파일 묶음 저장(&S)...|&Save File Set...||pages
-  window.openFileSet|파일 묶음 열기(&O)...|&Open File Set...|
+  window.saveFileSet|열린 파일 묶음 저장(&S)...|&Save File Set...||projectPages
+  window.openFileSet|파일 묶음 열기(&O)...|&Open File Set...||fileSets
+  window.deleteFileSet|파일 묶음 삭제(&D)...|&Delete File Sets...||fileSets
 help|도움말(&H)|&Help|
   help.contents|도움말(&H)|lumiStudio &Help|F1
   -
@@ -392,6 +393,9 @@ run.parameters|매개변수...|Parameters...||project
 # the contexts a command can need (the when column); the shell answers each (TIdeShell.ContextOf)
 CONDITIONS = {
     'pages': 'a tab open',
+    'windows': 'more than one tab or edit window open',
+    'projectPages': 'a tab open, in a project',
+    'fileSets': 'the project has file sets saved',
     'pagesOrProject': 'a tab or a project open',
     'file': 'a unit or a form in front',
     'modified': 'the file in front changed',
@@ -500,7 +504,7 @@ MENU_ICONS = {
     'tools.importDelphiSettings': 'file-open', 'options.export': 'export', 'options.import': 'file-open',
     'tools.configureTools': 'settings', 'tools.apiClient.show': 'globe', 'tools.apiClient.new': 'file-new', 'tools.apiClient.open': 'file-open', 'tools.apiClient.importCurl': 'terminal', 'tools.restartElevated': 'shield',
     'view.newEditWindow': 'file-new', 'window.next': 'tab-next', 'window.list': 'list-bullet', 'window.saveFileSet': 'file-save',
-    'window.openFileSet': 'folder-open',
+    'window.openFileSet': 'folder-open', 'window.deleteFileSet': 'trash',
     'help.contents': 'help', 'help.gettingStarted': 'book', 'help.whatsNew': 'sparkles', 'help.bugReport': 'bug',
     'help.checkUpdates': 'update', 'help.about': 'about',
 }

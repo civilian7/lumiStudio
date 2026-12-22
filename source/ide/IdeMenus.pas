@@ -296,6 +296,7 @@ resourcestring
   SCmdWindowList = '창 목록(&L)...';
   SCmdWindowSaveFileSet = '열린 파일 묶음 저장(&S)...';
   SCmdWindowOpenFileSet = '파일 묶음 열기(&O)...';
+  SCmdWindowDeleteFileSet = '파일 묶음 삭제(&D)...';
   SCmdHelp = '도움말(&H)';
   SCmdHelpContents = '도움말(&H)';
   SCmdHelpGettingStarted = '시작하기(&G)';
@@ -343,7 +344,7 @@ type
   end;
 
 const
-  MenuEntries: array[0..364] of TMenuEntry = (
+  MenuEntries: array[0..365] of TMenuEntry = (
     (Level: 0; Id: 'file'; Title: @SCmdFile; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
     (Level: 1; Id: 'file.new'; Title: @SCmdFileNew; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
     (Level: 2; Id: 'file.new.project'; Title: @SCmdFileNewProject; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
@@ -681,11 +682,12 @@ const
     (Level: 0; Id: 'window'; Title: @SCmdWindow; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
     (Level: 1; Id: 'view.newEditWindow'; Title: @SCmdViewNewEditWindow; Shortcut: ''; IsMenu: False; When: 'code'; Hidden: False),
     (Level: 1; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
-    (Level: 1; Id: 'window.next'; Title: @SCmdWindowNext; Shortcut: 'Alt+End'; IsMenu: False; When: 'pages'; Hidden: False),
+    (Level: 1; Id: 'window.next'; Title: @SCmdWindowNext; Shortcut: 'Alt+End'; IsMenu: False; When: 'windows'; Hidden: False),
     (Level: 1; Id: 'window.list'; Title: @SCmdWindowList; Shortcut: 'Alt+0'; IsMenu: False; When: 'pages'; Hidden: False),
     (Level: 1; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
-    (Level: 1; Id: 'window.saveFileSet'; Title: @SCmdWindowSaveFileSet; Shortcut: ''; IsMenu: False; When: 'pages'; Hidden: False),
-    (Level: 1; Id: 'window.openFileSet'; Title: @SCmdWindowOpenFileSet; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
+    (Level: 1; Id: 'window.saveFileSet'; Title: @SCmdWindowSaveFileSet; Shortcut: ''; IsMenu: False; When: 'projectPages'; Hidden: False),
+    (Level: 1; Id: 'window.openFileSet'; Title: @SCmdWindowOpenFileSet; Shortcut: ''; IsMenu: False; When: 'fileSets'; Hidden: False),
+    (Level: 1; Id: 'window.deleteFileSet'; Title: @SCmdWindowDeleteFileSet; Shortcut: ''; IsMenu: False; When: 'fileSets'; Hidden: False),
     (Level: 0; Id: 'help'; Title: @SCmdHelp; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
     (Level: 1; Id: 'help.contents'; Title: @SCmdHelpContents; Shortcut: 'F1'; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
@@ -752,7 +754,7 @@ const
     (Bar: 'align'; Id: 'designer.align.spaceAcross'; Icon: 'align-distribute'),
     (Bar: 'align'; Id: 'designer.align.spaceDown'; Icon: 'align-distribute'));
 
-  MenuIcons: array[0..215] of TMenuIcon = (
+  MenuIcons: array[0..216] of TMenuIcon = (
     (Id: 'file.new.project'; Icon: 'folder-new'),
     (Id: 'file.new.document'; Icon: 'file-new'),
     (Id: 'file.new.vclApp'; Icon: 'layout'),
@@ -963,6 +965,7 @@ const
     (Id: 'window.list'; Icon: 'list-bullet'),
     (Id: 'window.saveFileSet'; Icon: 'file-save'),
     (Id: 'window.openFileSet'; Icon: 'folder-open'),
+    (Id: 'window.deleteFileSet'; Icon: 'trash'),
     (Id: 'help.contents'; Icon: 'help'),
     (Id: 'help.gettingStarted'; Icon: 'book'),
     (Id: 'help.whatsNew'; Icon: 'sparkles'),
@@ -1181,7 +1184,7 @@ begin
 end;
 
 const
-  IdeMenuItems: array[0..302] of TResStringItem = (
+  IdeMenuItems: array[0..303] of TResStringItem = (
     (Res: @SCmdFile; Name: 'SCmdFile'),
     (Res: @SCmdFileNew; Name: 'SCmdFileNew'),
     (Res: @SCmdFileNewProject; Name: 'SCmdFileNewProject'),
@@ -1464,6 +1467,7 @@ const
     (Res: @SCmdWindowList; Name: 'SCmdWindowList'),
     (Res: @SCmdWindowSaveFileSet; Name: 'SCmdWindowSaveFileSet'),
     (Res: @SCmdWindowOpenFileSet; Name: 'SCmdWindowOpenFileSet'),
+    (Res: @SCmdWindowDeleteFileSet; Name: 'SCmdWindowDeleteFileSet'),
     (Res: @SCmdHelp; Name: 'SCmdHelp'),
     (Res: @SCmdHelpContents; Name: 'SCmdHelpContents'),
     (Res: @SCmdHelpGettingStarted; Name: 'SCmdHelpGettingStarted'),

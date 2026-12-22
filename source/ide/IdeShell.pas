@@ -63,7 +63,11 @@ type
   TEditWindow = class(Vcl.WinForms.TWinForm)
   public
     View: TCodeEditor;
+    { the tab whose file it shows }
+    Page: TPageTabSheet;
     procedure WindowClose(ASender: TObject; var AAction: TCloseAction);
+    { the IDE's keys that mean the same here: the file saved, the windows, a build, a run; Close closes the window }
+    procedure WindowShortCut(var AMsg: TWMKey; var AHandled: Boolean);
   end;
 
   { the inspector's event column for a designed form: the handler's name from the form file's
@@ -782,6 +786,14 @@ type
     procedure ReopenMenuPopup(Sender: TObject);
     { Window: its commands, then the open tabs (numbered, the one in front checked) - made as it opens }
     procedure WindowMenuPopup(Sender: TObject);
+    { what the Window menu, Window List and Next Window go through: the tabs (TPageTabSheet), then the edit windows
+      (TEditWindow) }
+    function OpenWindows: TArray<TObject>;
+    { its name there: a tab's caption, its folder after it when another tab has the same }
+    function WindowTitle(AWindow: TObject): string;
+    { the one in front: the edit window that is active, else the tab }
+    function FrontWindow: TObject;
+    procedure ShowWindow(AWindow: TObject);
     function WindowMenuItem: TMenuItem;
     { how many items the Window menu has of its own (the tabs come after them) }
     function WindowOwnItems: Integer;
@@ -3437,8 +3449,15 @@ begin
     procedure(ACall: TCommandCall)
     begin
       var Name := ACall.ArgText('name');
-      if (Name = '') and not SCInputQuery(SRes(@SFileSetSave), SRes(@SPromptFileSetName), Name) then
-        Exit;
+      if Name = '' then
+      begin
+        { an empty name: nothing to save under }
+        if not SCInputQuery(DialogCaption(SRes(@SCmdWindowSaveFileSet)), SRes(@SPromptFileSetName), Name) or (Trim(Name) = '') then
+          Exit;
+        if IsListed(Trim(Name), Desktops.FileSetNames) and
+          (Vcl.Base.Dialogs.ShowMessageBox(SRes(@SFileSetReplaceAsk, [Trim(Name)]), mkConfirmation, [mbnYes, mbnNo]) <> IDYES) then
+          Exit;
+      end;
       var Saved := Desktops.SaveFileSet(Name);
       Log(SRes(@SLogFileSetSaved, [Trim(Name), Saved]));
       ACall.ResultDoc := JsonObjectOf(['name', Trim(Name), 'count', Saved]);
@@ -3653,6 +3672,12 @@ begin
 
   if AWhen = 'pages' then
     Result := Assigned(Tabs.ActivePage)
+  else if AWhen = 'windows' then
+    Result := Length(OpenWindows) > 1
+  else if AWhen = 'projectPages' then
+    Result := Assigned(Tabs.ActivePage) and (FFolder <> '')
+  else if AWhen = 'fileSets' then
+    Result := Desktops.HasFileSets
   else if AWhen = 'pagesOrProject' then
     Result := Assigned(Tabs.ActivePage) or (FFolder <> '')
   else if AWhen = 'file' then
@@ -4518,23 +4543,23 @@ begin
   { the next editor tab (Delphi's Next Window), and the list of them (Window List, Alt+0) }
   Router.Route('window.next', procedure
     begin
-      if Tabs.PageCount < 2 then
+      var Windows_ := OpenWindows;
+      if Length(Windows_) < 2 then
         Exit;
-      var Current := 0;
-      for var Index := 0 to Tabs.PageCount - 1 do
-        if Tabs.Pages[Index] = Tabs.ActivePage then
-          Current := Index;
-      Tabs.ActivePage := Tabs.Pages[(Current + 1) mod Tabs.PageCount];
+      ShowWindow(Windows_[(TArray.IndexOf<TObject>(Windows_, FrontWindow) + 1) mod Length(Windows_)]);
     end);
+
+  Router.Route('window.deleteFileSet', procedure begin Desktops.DeleteFileSetsDialog; end);
 
   Router.Route('window.list', procedure
     begin
-      var Captions: TArray<string> := nil;
-      for var Index := 0 to Tabs.PageCount - 1 do
-        Captions := Captions + [Tabs.Pages[Index].Caption];
-      var Chosen := ChooseFrom(PlainCaption(SRes(@SCmdWindowList)), Captions);
-      if (Chosen >= 0) and (Chosen < Tabs.PageCount) then
-        Tabs.ActivePage := Tabs.Pages[Chosen];
+      var Windows_ := OpenWindows;
+      var Titles: TArray<string> := nil;
+      for var Window in Windows_ do
+        Titles := Titles + [WindowTitle(Window)];
+      var Chosen := ChooseFrom(PlainCaption(SRes(@SCmdWindowList)), Titles);
+      if (Chosen >= 0) and (Chosen <= High(Windows_)) then
+        ShowWindow(Windows_[Chosen]);
     end);
 
   { About: the program, its file and when it was built (no version scheme yet) }
@@ -5411,19 +5436,66 @@ begin
   if Tabs.PageCount = 0 then
     Exit;
   Item.AddSeparator;
-  for var PageIndex := 0 to Tabs.PageCount - 1 do
+  var Windows_ := OpenWindows;
+  var Front := FrontWindow;
+  for var I := 0 to High(Windows_) do
   begin
-    var Page := Tabs.Pages[PageIndex];
-    var Title := StringReplace(Page.Caption, '&', '&&', [rfReplaceAll]);
-    if PageIndex < 9 then
-      Title := '&' + IntToStr(PageIndex + 1) + ' ' + Title;
-    var Chosen := Item.AddItem(Title, ClickWithObject(Page, procedure(AChosen: TObject)
-      begin
-        Tabs.ActivePage := TPageTabSheet(AChosen);
-      end));
+    var Title := StringReplace(WindowTitle(Windows_[I]), '&', '&&', [rfReplaceAll]);
+    if I < 9 then
+      Title := '&' + IntToStr(I + 1) + ' ' + Title;
+    var Chosen := Item.AddItem(Title, ClickWithObject(Windows_[I], procedure(AChosen: TObject) begin ShowWindow(AChosen); end));
     Chosen.RadioItem := True;
-    Chosen.Checked := Page = Tabs.ActivePage;
+    Chosen.Checked := Windows_[I] = Front;
   end;
+end;
+
+function TIdeShell.OpenWindows: TArray<TObject>;
+begin
+  Result := nil;
+  for var I := 0 to Tabs.PageCount - 1 do
+    Result := Result + [Tabs.Pages[I]];
+  for var I := 0 to Tabs.PageCount - 1 do
+  begin
+    var Editor := EditorOnPage(Tabs.Pages[I]);
+    if Assigned(Editor) then
+      for var J := 0 to Editor.ComponentCount - 1 do
+        if (Editor.Components[J] is TEditWindow) and TEditWindow(Editor.Components[J]).Visible then
+          Result := Result + [Editor.Components[J]];
+  end;
+end;
+
+function TIdeShell.WindowTitle(AWindow: TObject): string;
+begin
+  if AWindow is TEditWindow then
+    Exit(TEditWindow(AWindow).Caption);
+  var Page := AWindow as TPageTabSheet;
+  Result := Page.Caption;
+  for var I := 0 to Tabs.PageCount - 1 do
+    if (Tabs.Pages[I] <> Page) and SameText(Tabs.Pages[I].Caption, Page.Caption) and (ExtractFileDir(Page.Hint) <> '') then
+      Exit(Format('%s (%s)', [Page.Caption, ExtractFileName(ExtractFileDir(Page.Hint))]));
+end;
+
+function TIdeShell.FrontWindow: TObject;
+begin
+  Result := Tabs.ActivePage;
+  for var Window in OpenWindows do
+    if (Window is TEditWindow) and (TEditWindow(Window).Handle = GetActiveWindow) then
+      Exit(Window);
+end;
+
+procedure TIdeShell.ShowWindow(AWindow: TObject);
+begin
+  if AWindow is TPageTabSheet then
+    Tabs.ActivePage := TPageTabSheet(AWindow);
+  var Window: Vcl.WinForms.TWinForm := Self;
+  if AWindow is TEditWindow then
+    Window := TEditWindow(AWindow);
+  if IsIconic(Window.Handle) then
+    Winapi.Windows.ShowWindow(Window.Handle, SW_RESTORE);
+  { (among the IDE's own windows: another program in front stays there) }
+  SetActiveWindow(Window.Handle);
+  if AWindow is TEditWindow then
+    TEditWindow(AWindow).View.SetFocus;
 end;
 
 procedure TIdeShell.ReopenMenuPopup(Sender: TObject);
@@ -12379,6 +12451,28 @@ begin
   AAction := caFree;
 end;
 
+procedure TEditWindow.WindowShortCut(var AMsg: TWMKey; var AHandled: Boolean);
+begin
+  { (what acts on the caret or a selection is the tab's editor's: not from here) }
+  var WindowKeys: TArray<string> := ['file.save', 'file.saveAll', 'window.next', 'window.list', 'project.build',
+    'project.compile', 'run.run', 'run.withoutDebugging', 'view.newEditWindow', 'file.close'];
+  var Command := CommandForShortcut(KeyShortcutText(AMsg.CharCode, GetKeyState(VK_SHIFT) < 0, GetKeyState(VK_CONTROL) < 0,
+    (AMsg.Msg = WM_SYSKEYDOWN) or (GetKeyState(VK_MENU) < 0)));
+  if (Command = nil) or not IsListed(Command.Name, WindowKeys) then
+    Exit;
+
+  AHandled := True;
+  if SameText(Command.Name, 'file.close') then
+  begin
+    Close;
+    Exit;
+  end;
+  { the file shown here is the one meant, not the tab in front }
+  if SameText(Command.Name, 'file.save') or SameText(Command.Name, 'view.newEditWindow') then
+    (Page.PageControl as TPageControl).ActivePage := Page;
+  ExecuteCommand(Command.Name);
+end;
+
 function TIdeShell.NewEditWindow(AEditor: TCodeEditor): TEditWindow;
 begin
   Result := nil;
@@ -12394,7 +12488,14 @@ begin
     Group.Primary := AEditor;
   end;
   Result := TEditWindow.CreateNew(AEditor);
-  Result.Caption := ExtractFileName((AEditor.Parent as TPageTabSheet).Hint);
+  Result.Page := AEditor.Parent as TPageTabSheet;
+  { numbered after the tab, which is the file's first window }
+  var Number := 2;
+  for var I := 0 to AEditor.ComponentCount - 1 do
+    if (AEditor.Components[I] is TEditWindow) and (AEditor.Components[I] <> Result) then
+      Inc(Number);
+  Result.Caption := Format('%s:%d', [Result.Page.Caption, Number]);
+  Result.OnShortCut := Result.WindowShortCut;
   Result.Position := poOwnerFormCenter;
   Result.SetBounds(0, 0, 900, 640);
   Result.OnClose := Result.WindowClose;
@@ -16746,6 +16847,12 @@ begin
   Result := if HumpsMatch(Parts, 0, 1) then 4 + (if AllLower then 1 else 0) else -1;
 end;
 
+{ a path's file name; another text whole (a colon in it is no drive's: "Unit1.pas:2") }
+function ShownName(const AName: string): string;
+begin
+  Result := if Pos('\', AName) > 0 then ExtractFileName(AName) else AName;
+end;
+
 procedure TListChoice.Refill;
 begin
   var Mask := Trim(Filter.Text);
@@ -16757,7 +16864,7 @@ begin
     var Scores: TArray<Integer> := nil;
     for var Index := 0 to High(Names) do
     begin
-      var Name := ExtractFileName(Names[Index]);
+      var Name := ShownName(Names[Index]);
       { a symbol's name, not its unit after it }
       var Named := if Pos('  - ', Name) > 0 then Copy(Name, 1, Pos('  - ', Name) - 1) else Name;
       var Score := if (Pos('*', Mask) > 0) or (Pos('?', Mask) > 0) then (if MatchesMask(Name, Mask) then 0 else -1)
@@ -16771,7 +16878,7 @@ begin
       Insert(Score, Scores, Place);
     end;
     for var Index in Shown do
-      List.Items.Add(ExtractFileName(Names[Index]), if Index <= High(Icons) then Icons[Index] else '');
+      List.Items.Add(ShownName(Names[Index]), if Index <= High(Icons) then Icons[Index] else '');
   finally
     List.Items.EndUpdate;
   end;
