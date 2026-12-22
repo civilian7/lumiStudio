@@ -601,6 +601,8 @@ type
     ModifiedBg: TColor;
     NullBg: TColor;
     NullFont: TColor;
+    /// <summary>값이 아닌 안내·보조 글자(빈 표, 필터 줄, 새 항목 행, 둘째 줄, 미리보기 줄).</summary>
+    HintFont: TColor;
     ScrollThumb: TColor;
     ScrollThumbHover: TColor;
     ScrollTrack: TColor;
@@ -1953,6 +1955,10 @@ type
     /// <param name="AX">컨트롤 좌표 X.</param>
     /// <param name="AY">컨트롤 좌표 Y.</param>
     function  DetailToggleAt(AX, AY: Integer): Integer;
+    /// <summary>병합이 여러 행에 걸치는가. 그런 칸은 행 선택에서 묶음의 이름표로 본다 — 어느 행을 골라도 칠하지도 두르지도 않는다.</summary>
+    function  MergeSpansRows(const AMerge: TMergeRange): Boolean;
+    /// <summary>행 선택 테두리의 구간들 — 여러 행에 걸친 병합 칸을 뺀, 이어진 열마다 하나.</summary>
+    function  RowFrameParts(ARow: Integer): TArray<TRect>;
     procedure PaintFocusCell;
     /// <summary>채우기 핸들의 사각형. 핸들을 띄우지 않는 상태면 빈 사각형.</summary>
     /// <returns>컨트롤 좌표 기준 핸들 영역.</returns>
@@ -7584,7 +7590,7 @@ begin
 
     { 배경색 결정 — 주의: 셀 선택도 봐야 한다. 그리드 기본값이 smCell 이라 행 선택만 보면
       머지 셀은 어떤 선택도 그리지 않아 "클릭이 안 된다"로 보인다. }
-    LSelected := ((FSelectionMode = smRow) and FSelectedRows.Contains(LM.Row) and
+    LSelected := ((FSelectionMode = smRow) and not MergeSpansRows(LM) and FSelectedRows.Contains(LM.Row) and
       SelectionCoversColumn(LM.Col)) or IsCellSelected(LM.Col, LM.Row);
     LSelected := LSelected and ((not FHideSelection) or Focused) and
       not IsRangeActiveCell(LM.Col, LM.Row);
@@ -8706,6 +8712,63 @@ begin
   end;
 end;
 
+function TCustomGrid.MergeSpansRows(const AMerge: TMergeRange): Boolean;
+begin
+  { 다중 줄 배치에서 RowSpan 은 한 행 안의 줄 수다. }
+  Result := (AMerge.RowSpan > 1) and (RowLineCount = 1);
+end;
+
+function TCustomGrid.RowFrameParts(ARow: Integer): TArray<TRect>;
+begin
+  Result := nil;
+
+  var LTop := RowTop(ARow);
+  var LBottom := LTop + GetActualRowHeight(ARow) - PreviewBandHeight(ARow);
+  var LScrollLeft := IndicatorOffset + FixedColsWidth;
+  var LScrollRight := DataRight - FixedColsRightWidth;
+
+  { 주의: 가로 끝은 <b>보이는 열의 양 끝</b>이다 — 클립 폭으로 잡으면 열 합계가 화면보다 좁을 때
+    빈 자리까지 두르게 된다. 스크롤 열은 고정 열 밑으로 들어간 만큼 잘라, 병합 열이 만든 틈이
+    고정 열 위에 생기지 않게 한다. }
+  for var LSlot in CellSlots do
+  begin
+    var LMerge: TMergeRange;
+    if (MergeCount > 0) and FindMerge(LSlot.Col, ARow, LMerge) and MergeSpansRows(LMerge) then
+    begin
+      Continue;
+    end;
+
+    var LLeft := SlotScreenX(LSlot);
+    var LRight := LLeft + LSlot.Width;
+
+    if LSlot.Fixed = gfkNone then
+    begin
+      LLeft := System.Math.Max(LLeft, LScrollLeft);
+      if FixedColsRightWidth > 0 then
+      begin
+        LRight := System.Math.Min(LRight, LScrollRight);
+      end;
+    end;
+
+    if LRight <= LLeft then
+    begin
+      Continue;
+    end;
+
+    { 앞 구간에 닿거나 겹치면(다중 줄의 다른 줄) 잇는다. }
+    var LLast := High(Result);
+    if (LLast >= 0) and (LLeft <= Result[LLast].Right) and (LRight >= Result[LLast].Left) then
+    begin
+      Result[LLast].Left := System.Math.Min(Result[LLast].Left, LLeft);
+      Result[LLast].Right := System.Math.Max(Result[LLast].Right, LRight);
+    end
+    else
+    begin
+      Result := Result + [Rect(LLeft, LTop, LRight, LBottom)];
+    end;
+  end;
+end;
+
 procedure TCustomGrid.PaintFocusCell;
 begin
   { 앱이 테두리를 끈 표 — smRow 처럼 선택 배경만으로 「지금 이 줄」이 전해지는 자리다.
@@ -8752,7 +8815,14 @@ begin
     Exit;
   end;
 
+  { 줄을 고르는 표에서는 그 줄의 높이 — CellRect 는 병합의 첫 칸이면 병합 전체를 돌려준다. }
   var LRect := CellRect(FCol, FRow);
+
+  if FSelectionMode = smRow then
+  begin
+    LRect.Top := RowTop(FRow);
+    LRect.Bottom := LRect.Top + GetActualRowHeight(FRow) - PreviewBandHeight(FRow);
+  end;
 
   if LRect.IsEmpty or (LRect.Bottom <= LClip.Top) or (LRect.Top >= LClip.Bottom) then
   begin
@@ -8761,29 +8831,12 @@ begin
 
   { 주의: <b>고르는 단위가 줄이면 테두리도 줄을 두른다.</b> <c>smRow</c> 인데 칸 하나만
     둘러 두면 <b>고른 것</b>(행 전체)과 <b>표시된 것</b>(칸 하나)이 어긋나, 사용자는
-    그 칸만 무슨 뜻이 있는 줄로 읽는다.
-    주의: 가로 끝은 <b>보이는 열의 양 끝</b>이다 — 클립 폭으로 잡으면 열 합계가 화면보다 좁을 때
-    빈 자리까지 두르게 되고, 마지막 열 오른쪽에 테두리만 떠 있는 그림이 된다. }
+    그 칸만 무슨 뜻이 있는 줄로 읽는다. }
+  var LParts: TArray<TRect> := [LRect];
+
   if FSelectionMode = smRow then
   begin
-    var LFirst := FirstVisibleColumn;
-
-    var LLast := -1;
-    for var I := FColumns.Count - 1 downto 0 do
-    begin
-      if FColumns[I].Visible then
-      begin
-        LLast := I;
-
-        Break;
-      end;
-    end;
-
-    if (LFirst >= 0) and (LLast >= 0) then
-    begin
-      LRect.Left := CellRect(LFirst, FRow).Left;
-      LRect.Right := CellRect(LLast, FRow).Right;
-    end;
+    LParts := RowFrameParts(FRow);
   end;
 
   { 선택 배경 위에 그릴 때는 회색 테두리가 묻힌다 — 선택 글자색이 그 배경에서 읽히도록
@@ -8798,15 +8851,18 @@ begin
 
   D2D.PushClip(LClip);
   try
-    { 주의: <b>네 변을 모두 테두리 안쪽으로 물린다.</b> 오른쪽·아래만 <c>-1</c> 로 당기면
-      데이터 영역 경계에 닿는 왼쪽·위 변이 나중에 그려지는 컨트롤 테두리에 덮여 —
-      첫 열에서 <b>왼쪽 변이 사라진다</b>. }
-    D2D.DrawRect(Rect(
-      System.Math.Max(LRect.Left, LClip.Left),
-      System.Math.Max(LRect.Top, LClip.Top),
-      System.Math.Min(LRect.Right - 1, LClip.Right),
-      System.Math.Min(LRect.Bottom - 1, LClip.Bottom)), LColor, 1.0,
-      System.Math.Max(1, MulDiv(1, FCurrentPPI, 96)));
+    for var LPart in LParts do
+    begin
+      { 주의: <b>네 변을 모두 테두리 안쪽으로 물린다.</b> 오른쪽·아래만 <c>-1</c> 로 당기면
+        데이터 영역 경계에 닿는 왼쪽·위 변이 나중에 그려지는 컨트롤 테두리에 덮여 —
+        첫 열에서 <b>왼쪽 변이 사라진다</b>. }
+      D2D.DrawRect(Rect(
+        System.Math.Max(LPart.Left, LClip.Left),
+        System.Math.Max(LPart.Top, LClip.Top),
+        System.Math.Min(LPart.Right - 1, LClip.Right),
+        System.Math.Min(LPart.Bottom - 1, LClip.Bottom)), LColor, 1.0,
+        System.Math.Max(1, MulDiv(1, FCurrentPPI, 96)));
+    end;
   finally
     D2D.PopClip;
   end;
@@ -12197,6 +12253,7 @@ begin
       SCResolveColor(LNavBarStyle.Fg, ThemeColorOr('grid.navbar.fg', $AAAAAA), FColors.NavBarText);
       SCResolveColor(LNullStyle.Bg, ThemeColorOr('grid.cell.null.bg', $3333CC), FColors.NullBg);
       SCResolveColor(LNullStyle.Fg, ThemeColorOr('grid.cell.null.fg', $AAAAFF), FColors.NullFont);
+      FColors.HintFont := ThemeColorOr('text.secondary', $808080);
       SCResolveColor(LScrollStyle.Fg, ThemeColorOr('scrollbar.thumb', $555555), FColors.ScrollThumb);
       SCResolveColor(LScrollHoverStyle.Fg, ThemeColorOr('scrollbar.thumb.hover', $777777), FColors.ScrollThumbHover);
       SCResolveColor(LScrollStyle.Bg, ThemeColorOr('scrollbar.track', $383838), FColors.ScrollTrack);
@@ -12225,6 +12282,7 @@ begin
       SCResolveColor(LNavBarStyle.Fg, ThemeColorOr('grid.navbar.fg', $444444), FColors.NavBarText);
       SCResolveColor(LNullStyle.Bg, ThemeColorOr('grid.cell.null.bg', $8080FF), FColors.NullBg);
       SCResolveColor(LNullStyle.Fg, ThemeColorOr('grid.cell.null.fg', $0000CC), FColors.NullFont);
+      FColors.HintFont := ThemeColorOr('text.secondary', $6E6E6E);
       SCResolveColor(LScrollStyle.Fg, ThemeColorOr('scrollbar.thumb', $BBBBBB), FColors.ScrollThumb);
       SCResolveColor(LScrollHoverStyle.Fg, ThemeColorOr('scrollbar.thumb.hover', $999999), FColors.ScrollThumbHover);
       SCResolveColor(LScrollStyle.Bg, ThemeColorOr('scrollbar.track', $E0E0E0), FColors.ScrollTrack);
@@ -12649,7 +12707,12 @@ end;
 
 function TCustomGrid.ColumnHeaderTop(ACol, ABandTop, AColTop: Integer): Integer;
 begin
-  { 평면 그리드의 HeaderGroup 은 <b>모든</b> 컬럼 위에 한 줄로 놓이므로 늘릴 이유가 없다. }
+  { 묶음이 없는 컬럼은 묶음 줄까지 합친 한 칸이다 — 제목이 세로 가운데에 오고 세로선이 끝까지 간다. }
+  if (ABandTop < AColTop) and (FColumns[ACol].HeaderGroup = '') then
+  begin
+    Exit(ABandTop);
+  end;
+
   Result := AColTop;
 end;
 
@@ -12701,8 +12764,26 @@ end;
 
 procedure TCustomGrid.PaintHeaderBandArea(ATop, ABottom: Integer;
   AKind: TGridFixedKind; ABaseX, AClipLeft, AClipRight: Integer);
-var
-  LRect: TRect;
+
+  { 묶음 하나 — 제목 칸과 그 아래 가로선. 묶음 없는 열은 헤더 전체 높이를 쓰므로(ColumnHeaderTop) 선이 없다. }
+  procedure PaintGroup(const AGroup: string; ALeft, ARight: Integer);
+  begin
+    if (AGroup = '') or (ARight <= AClipLeft) or (ALeft >= AClipRight) then
+    begin
+      Exit;
+    end;
+
+    D2D.FillRect(Rect(ALeft, ATop, ARight, ABottom), FColors.HeaderBg);
+    D2D.DrawTextRect(Rect(ALeft + Sc96(PAD_SM_96), ATop, ARight - Sc96(PAD_SM_96), ABottom), AGroup, taCenter,
+      FColors.HeaderFont);
+    D2D.DrawHLine(ALeft, ARight, ABottom - 1, FColors.HeaderLine);
+
+    if goGridLines in FOptions then
+    begin
+      D2D.DrawVLine(ARight - 1, ATop, ABottom, FColors.HeaderLine);
+    end;
+  end;
+
 begin
   if not HasHeaderGroups then
   begin
@@ -12735,18 +12816,7 @@ begin
     if LGroup <> LCurGroup then
     begin
       { 그룹이 바뀌는 지점에서 앞 그룹을 그린다. }
-      if (LCurGroup <> '') and (LX > AClipLeft) and (LGroupStartX < AClipRight) then
-      begin
-        D2D.FillRect(Rect(LGroupStartX, ATop, LX, ABottom), FColors.HeaderBg);
-        LRect := Rect(LGroupStartX + Sc96(PAD_SM_96), ATop, LX - Sc96(PAD_SM_96), ABottom);
-        D2D.DrawTextRect(LRect, LCurGroup, taCenter, FColors.HeaderFont);
-
-        if goGridLines in FOptions then
-        begin
-          D2D.DrawVLine(LX - 1, ATop, ABottom, FColors.HeaderLine);
-        end;
-      end;
-
+      PaintGroup(LCurGroup, LGroupStartX, LX);
       LGroupStartX := LX;
       LCurGroup := LGroup;
     end;
@@ -12755,17 +12825,7 @@ begin
   end;
 
   { 마지막 그룹 }
-  if (LCurGroup <> '') and (LX > AClipLeft) and (LGroupStartX < AClipRight) then
-  begin
-    D2D.FillRect(Rect(LGroupStartX, ATop, LX, ABottom), FColors.HeaderBg);
-    LRect := Rect(LGroupStartX + Sc96(PAD_SM_96), ATop, LX - Sc96(PAD_SM_96), ABottom);
-    D2D.DrawTextRect(LRect, LCurGroup, taCenter, FColors.HeaderFont);
-
-    if goGridLines in FOptions then
-    begin
-      D2D.DrawVLine(LX - 1, ATop, ABottom, FColors.HeaderLine);
-    end;
-  end;
+  PaintGroup(LCurGroup, LGroupStartX, LX);
 end;
 
 procedure TCustomGrid.BuildDetailCellSlots(var ASlots: TArray<TGridCellSlot>);
@@ -15311,7 +15371,7 @@ begin
         else
         begin
           LD.DrawTextRect(Rect(LRect.Left + LPad, LRect.Top, LRect.Right - LPad, LRect.Bottom),
-            SLangDef('grid.filterrow.hint', '...'), taLeftJustify, FColors.NullFont, 0.7);
+            SLangDef('grid.filterrow.hint', '...'), taLeftJustify, FColors.HintFont);
         end;
       end;
     end;
@@ -19738,7 +19798,7 @@ begin
     if ACol = FirstVisibleColumn then
     begin
       D2D.DrawTextRect(LRect, SLangDef('grid.newitem.hint', '여기에 입력하면 행이 추가됩니다'),
-        taLeftJustify, FColors.NullFont, 0.7);
+        taLeftJustify, FColors.HintFont);
     end;
 
     Exit;
@@ -20020,11 +20080,11 @@ begin
 
     { 주의: 그리드에서 <c>Theme</c> 는 <b>프로퍼티</b>(TGridTheme)라 <c>Theme('...')</c> 로
       토큰을 물을 수 없다 — 색은 그리드가 이미 들고 있는 집합에서 고른다.
-      NullFont 는 "값이 아닌 보조 글자" 자리라 둘째 줄의 성격과 맞는다. }
+      HintFont 는 "값이 아닌 보조 글자" 자리라 둘째 줄의 성격과 맞는다. }
     var LSubColor := FColumns[ACol].SubTextColor;
     if (LSubColor = clNone) or (LSubColor = clDefault) then
     begin
-      LSubColor := FColors.NullFont;
+      LSubColor := FColors.HintFont;
     end;
 
     D2D.SetFont(Canvas.Font.Name, LSubSize);
@@ -20475,11 +20535,6 @@ begin
   var LBandsH := HeaderBandsHeight;
   LColTop := LTop + LBandsH;
   LColBot := LBot;
-
-  if LBandsH > 0 then
-  begin
-    LD.DrawHLine(0, LDR, LColTop, FColors.HeaderLine);
-  end;
 
   var LColH := LColBot - LColTop;
   LTextY := LColTop + (LColH - LD.TextHeight('Wg')) div 2;
@@ -21010,7 +21065,7 @@ begin
     begin
       var LPad := MulDiv(6, FCurrentPPI, 96);
       LD.DrawTextRect(Rect(IndicatorOffset + LPad, AY + LH, LDR - LPad, AY + LH + LPreviewH),
-        LText, taLeftJustify, FColors.NullFont, 1.0, 0, True);
+        LText, taLeftJustify, FColors.HintFont, 1.0, 0, True);
     end;
   end;
 
@@ -23136,7 +23191,7 @@ begin
   var LH := D2D.TextHeight(LText);
   var LCY := (LArea.Top + LArea.Bottom) div 2;
   D2D.DrawTextRect(Rect(LArea.Left, LCY - LH div 2, LArea.Right, LCY + LH - LH div 2), LText,
-    taCenter, FColors.NullFont);
+    taCenter, FColors.HintFont);
 end;
 
 procedure TCustomGrid.PaintLoadingOverlay;

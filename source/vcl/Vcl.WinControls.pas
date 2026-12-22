@@ -182,21 +182,7 @@ type
   TEndDragEvent = procedure(Sender, Target: TObject; X, Y: Integer) of object;
   TStartDragEvent = procedure(Sender: TObject; var DragObject: TDragObject) of object;
 
-  { the size limits a control keeps (Delphi's); 0 = none }
-  TSizeConstraints = class(TPersistent)
-  private
-    FMinWidth, FMinHeight, FMaxWidth, FMaxHeight: Integer;
-    FOnChange: TNotifyEvent;
-    procedure SetValue(AIndex, AValue: Integer);
-  public
-    procedure Assign(Source: TPersistent); override;
-    property OnChange: TNotifyEvent read FOnChange write FOnChange;
-  published
-    property MaxHeight: Integer index 0 read FMaxHeight write SetValue default 0;
-    property MaxWidth: Integer index 1 read FMaxWidth write SetValue default 0;
-    property MinHeight: Integer index 2 read FMinHeight write SetValue default 0;
-    property MinWidth: Integer index 3 read FMinWidth write SetValue default 0;
-  end;
+  TSizeConstraints = Vcl.Base.Controls.TSizeConstraints;
   { Delphi's spacing around (Margins, used when AlignWithMargins) and inside
     (Padding) a control }
   TMargins = class(TPersistent)
@@ -768,34 +754,6 @@ begin
   else
     inherited Assign(Source);
 end;
-{ ---- TSizeConstraints ---- }
-
-procedure TSizeConstraints.SetValue(AIndex, AValue: Integer);
-begin
-  case AIndex of
-    0: FMaxHeight := AValue;
-    1: FMaxWidth := AValue;
-    2: FMinHeight := AValue;
-    3: FMinWidth := AValue;
-  end;
-  if Assigned(FOnChange) then
-    FOnChange(Self);
-end;
-
-procedure TSizeConstraints.Assign(Source: TPersistent);
-begin
-  if Source is TSizeConstraints then
-  begin
-    FMaxHeight := TSizeConstraints(Source).FMaxHeight;
-    FMaxWidth := TSizeConstraints(Source).FMaxWidth;
-    FMinHeight := TSizeConstraints(Source).FMinHeight;
-    FMinWidth := TSizeConstraints(Source).FMinWidth;
-    if Assigned(FOnChange) then
-      FOnChange(Self);
-  end
-  else
-    inherited Assign(Source);
-end;
 { ---- TControlHelper ---- }
 
 function TControlHelper.GetLeftI: Integer;
@@ -1246,6 +1204,9 @@ function TControlHelper.Constraints: TSizeConstraints;
 begin
   if Self is TCustomWinControl then
     Exit(TCustomWinControl(Self).Constraints);
+  { a form's own: the forms' helper (TFormHelper) is found before the form's property }
+  if Self is Vcl.Base.Forms.TForm then
+    Exit(Vcl.Base.Forms.TForm(Self).Constraints);
   if not Assigned(ScratchConstraints) then
     ScratchConstraints := TSizeConstraints.Create;
   Result := ScratchConstraints;

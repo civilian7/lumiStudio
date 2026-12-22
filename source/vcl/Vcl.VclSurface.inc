@@ -54,7 +54,9 @@
     FDoubleBuffered: Boolean;
     FParentDoubleBuffered: Boolean;
     FParentBackground: Boolean;
+{$IFNDEF SC_SURFACE_FORM}
     FConstraints: TSizeConstraints;
+{$ENDIF}
     FMargins: TMargins;
     FPadding: TPadding;
     FAlignWithMargins: Boolean;
@@ -97,6 +99,9 @@
     function GetCurrentPPI: Integer;
     procedure SpacingChanged(Sender: TObject);
     procedure SetAlignWithMargins(AValue: Boolean);
+{$IFNDEF SC_SURFACE_FORM}
+    procedure SetConstraints(AValue: TSizeConstraints);
+{$ENDIF}
     procedure SurfaceCreate;
     procedure SurfaceDestroy;
     function GetClientRectI: TRect;
@@ -260,7 +265,9 @@
     property OnExit: TNotifyEvent read FOnExit write FOnExit;
     property OnResize: TNotifyEvent read FOnResize write FOnResize;
     property OnContextPopup: TContextPopupEvent read FOnContextPopup write FOnContextPopup;
-    property Constraints: TSizeConstraints read FConstraints write FConstraints;
+{$IFNDEF SC_SURFACE_FORM}
+    property Constraints: TSizeConstraints read FConstraints write SetConstraints;
+{$ENDIF}
     property Margins: TMargins read FMargins write FMargins;
     property Padding: TPadding read FPadding write FPadding;
     property AlignWithMargins: Boolean read FAlignWithMargins write SetAlignWithMargins default False;
@@ -343,7 +350,9 @@ begin
   FParentColor := True;
   FParentShowHint := True;
   FControlStyle := [csCaptureMouse, csClickEvents, csSetCaption, csDoubleClicks];
+{$IFNDEF SC_SURFACE_FORM}
   FConstraints := TSizeConstraints.Create;
+{$ENDIF}
   FMargins := TMargins.Create;
   FMargins.OnChange := SpacingChanged;
   FPadding := TPadding.Create;
@@ -496,7 +505,9 @@ begin
   FWindowText := nil;
   end;
   FreeAndNil(FFont);
+{$IFNDEF SC_SURFACE_FORM}
   FreeAndNil(FConstraints);
+{$ENDIF}
   FreeAndNil(FMargins);
   FreeAndNil(FPadding);
 end;
@@ -873,6 +884,13 @@ begin
   Realign;
 end;
 
+{$IFNDEF SC_SURFACE_FORM}
+procedure SC_SURFACE_CLASS.SetConstraints(AValue: TSizeConstraints);
+begin
+  FConstraints.Assign(AValue);
+end;
+
+{$ENDIF}
 procedure SC_SURFACE_CLASS.SetAlignWithMargins(AValue: Boolean);
 begin
   if FAlignWithMargins <> AValue then

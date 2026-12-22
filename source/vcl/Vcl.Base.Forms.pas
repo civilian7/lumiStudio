@@ -52,6 +52,9 @@ type
     FOwnerThread: TThreadID;
     FUiCalls: TUiCalls;
     FNcHot, FNcPressed: TCaptionButton;
+    FConstraints: TSizeConstraints;
+    { the window around the client area, as last seen neither minimized nor maximized }
+    FFrameWidth, FFrameHeight: Integer;
     FCaption: string;
     FOnCreate: TNotifyEvent;
     FOnShow: TNotifyEvent;
@@ -97,6 +100,12 @@ type
       (TDialog), and that size would leave the bar out. Show and ShowModal call it; a ShowModal that places the window
       first calls it before that }
     procedure EnsureDialogTitleBar;
+    procedure SetConstraints(AValue: TSizeConstraints);
+    function Constrained(AValue, AMin, AMax: Single): Single;
+    procedure ConstraintsChanged(Sender: TObject);
+    procedure WindowSizeLimits(out AMin, AMax: TPoint);
+    procedure LimitTracking(var AInfo: MINMAXINFO);
+    procedure LimitPlacing(var APlace: WINDOWPOS);
   protected
     function WndProc(AMsg: Cardinal; AWParam: WPARAM; ALParam: LPARAM; out AHandled: Boolean): LRESULT; override;
     procedure Paint(ACanvas: TCanvas); override;
@@ -183,6 +192,8 @@ type
     property Left: Single read GetFormLeft write SetFormLeft;
     property Top: Single read GetFormTop write SetFormTop;
     property Caption: string read GetCaption write SetCaption;
+    { the smallest and largest Width and Height (0 = none): neither dragging nor code goes past them }
+    property Constraints: TSizeConstraints read FConstraints write SetConstraints;
     property RememberState: Boolean read FRememberState write FRememberState default False;
     property BorderStyle: TFormBorderStyle read FBorderStyle write SetBorderStyle default bsSizeable;
     property FormStyle: TFormStyle read FFormStyle write SetFormStyle default fsNormal;
@@ -554,6 +565,7 @@ procedure RegisterPopupOpenQuery(AQuery: TPopupOpenQuery);
 implementation
 
 uses
+  System.Math,
   Win32.UI.Shell, Win32.Security, Win32.System.DataExchange, Win32.Graphics.Dwm, Win32.System.Console, Win32.Storage.FileSystem, System.CommandLine,
   Win32.UI.HiDpi, Win32.UI.Input, Win32.UI.Input.KeyboardAndMouse, Win32.UI.Accessibility, Win32.System.Com, Win32.System.Threading, Win32.Graphics.Gdi, Win32.Storage.Xps, Win32.System.LibraryLoader, Win32.System.Registry, Win32.Macros, Vcl.FormFile, Vcl.ActionList,
   Vcl.Automation,  { linked with every form: answers UI Automation clients }
@@ -925,6 +937,8 @@ begin
   inherited Create(AOwner);
   FUiCalls := TUiCalls.Create(ClassName);
   FBorderStyle := bsSizeable;
+  FConstraints := TSizeConstraints.Create;
+  FConstraints.OnChange := ConstraintsChanged;
   SetBounds(0, 0, 640, 420);
 end;
 
@@ -960,6 +974,7 @@ begin
     FHandle := 0;
   end;
   FreeAndNil(FUiCalls);
+  FreeAndNil(FConstraints);
   inherited Destroy;
 end;
 
@@ -1125,8 +1140,102 @@ begin
   Result := FParentWindow;
 end;
 
+{ ---- the form's size limits (Constraints) ---- }
+
+procedure TForm.SetConstraints(AValue: TSizeConstraints);
+begin
+  FConstraints.Assign(AValue);
+end;
+
+function TForm.Constrained(AValue, AMin, AMax: Single): Single;
+begin
+  Result := AValue;
+  if (AMax > 0) and (Result > AMax) then
+    Result := AMax;
+  if (AMin > 0) and (Result < AMin) then
+    Result := AMin;
+end;
+
+procedure TForm.ConstraintsChanged(Sender: TObject);
+begin
+  if not (csDestroying in ComponentState) then
+    BoundsChanged(False, True);
+end;
+
+{ the window's limits in pixels, its frame included; 0 = none }
+procedure TForm.WindowSizeLimits(out AMin, AMax: TPoint);
+begin
+  if not (IsIconic(FHandle) or IsZoomed(FHandle)) then
+  begin
+    var Window, Client: TRect;
+    GetWindowRect(FHandle, Window);
+    GetClientRect(FHandle, Client);
+    FFrameWidth := Window.Width - Client.Width;
+    FFrameHeight := Window.Height - Client.Height;
+  end;
+  AMin := Point(0, 0);
+  AMax := Point(0, 0);
+  if FConstraints.MinWidth > 0 then
+    AMin.X := Ceil(FConstraints.MinWidth * Scale) + FFrameWidth;
+  if FConstraints.MinHeight > 0 then
+    AMin.Y := Ceil(FConstraints.MinHeight * Scale) + FFrameHeight;
+  if FConstraints.MaxWidth > 0 then
+    AMax.X := Max(AMin.X, Floor(FConstraints.MaxWidth * Scale) + FFrameWidth);
+  if FConstraints.MaxHeight > 0 then
+    AMax.Y := Max(AMin.Y, Floor(FConstraints.MaxHeight * Scale) + FFrameHeight);
+end;
+
+{ what the user may drag the window to }
+procedure TForm.LimitTracking(var AInfo: MINMAXINFO);
+begin
+  var Smallest, Largest: TPoint;
+  WindowSizeLimits(Smallest, Largest);
+  if Smallest.X > 0 then
+    AInfo.ptMinTrackSize.X := Smallest.X;
+  if Smallest.Y > 0 then
+    AInfo.ptMinTrackSize.Y := Smallest.Y;
+  if Largest.X > 0 then
+  begin
+    AInfo.ptMaxTrackSize.X := Largest.X;
+    AInfo.ptMaxSize.X := Min(AInfo.ptMaxSize.X, Largest.X);
+  end;
+  if Largest.Y > 0 then
+  begin
+    AInfo.ptMaxTrackSize.Y := Largest.Y;
+    AInfo.ptMaxSize.Y := Min(AInfo.ptMaxSize.Y, Largest.Y);
+  end;
+end;
+
+{ SetWindowPos, by the program or another: Windows itself asks for the limits only for a sizable window }
+procedure TForm.LimitPlacing(var APlace: WINDOWPOS);
+const
+  StateChanged = $8000;  { SWP_STATECHANGED: minimized, maximized or restored }
+begin
+  if (Cardinal(APlace.flags) and (Cardinal(SWP_NOSIZE) or StateChanged) <> 0) or IsIconic(FHandle) or IsZoomed(FHandle) then
+    Exit;
+  var Smallest, Largest: TPoint;
+  WindowSizeLimits(Smallest, Largest);
+  if Largest.X > 0 then
+    APlace.cx := Min(APlace.cx, Largest.X);
+  if Largest.Y > 0 then
+    APlace.cy := Min(APlace.cy, Largest.Y);
+  APlace.cx := Max(APlace.cx, Smallest.X);
+  APlace.cy := Max(APlace.cy, Smallest.Y);
+end;
+
 procedure TForm.BoundsChanged(AMoved, AResized: Boolean);
 begin
+  { a size set in code: within the limits, whether the form has its window yet or not }
+  if AResized and Assigned(FConstraints) then
+  begin
+    var AllowedWidth := Constrained(Width, FConstraints.MinWidth, FConstraints.MaxWidth);
+    var AllowedHeight := Constrained(Height, FConstraints.MinHeight, FConstraints.MaxHeight);
+    if (AllowedWidth <> Width) or (AllowedHeight <> Height) then
+    begin
+      SetBounds(Left, Top, AllowedWidth, AllowedHeight);
+      Exit;
+    end;
+  end;
   if FHandle = 0 then
     Exit;
   if AResized then
@@ -1751,6 +1860,16 @@ begin
         SetNcHot(nil);
     end;
   case AMsg of
+    WM_GETMINMAXINFO, WM_WINDOWPOSCHANGING:
+      if (FHandle <> 0) and Assigned(FConstraints) then
+      begin
+        Result := DefWindowProcW(FHandle, AMsg, AWParam, ALParam);
+        if AMsg = WM_GETMINMAXINFO then
+          LimitTracking(MINMAXINFO(Pointer(ALParam)^))
+        else
+          LimitPlacing(WINDOWPOS(Pointer(ALParam)^));
+        Exit;
+      end;
     WM_DROPFILES:
       begin
         var Drop := HDROP(AWParam);

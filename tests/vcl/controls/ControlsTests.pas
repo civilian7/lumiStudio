@@ -8,6 +8,7 @@ uses
   System.SysUtils,
   System.Classes,
   System.UITypes,
+  System.TypInfo,
   System.Math,
   System.IOUtils,
   System.Lang,
@@ -30,6 +31,7 @@ uses
   Vcl.ActionList,
   Vcl.Panel,
   Vcl.Divider,
+  Vcl.Grid,
   Vcl.Labels,
   Vcl.Edit,
   Vcl.Memo,
@@ -92,6 +94,12 @@ type
     procedure ScrollBox_AtRestPaintsNoMore;
     procedure StatusBar_HiddenProgressPaintsNoMore;
     procedure GroupBox_IsItsParentsColor;
+    { a column without a group is one cell of the whole height; a group has a line under its title }
+    procedure Grid_HeaderGroups_Lines;
+    { rows selected: a cell merged over rows is their label, neither painted nor framed with one of them }
+    procedure Grid_RowSelection_LeavesOutRowMerges;
+    { neither the program nor SetWindowPos makes the window smaller or larger (2026-12-22: only data) }
+    procedure Form_KeepsItsConstraints;
     { a white band on a dialog (2026-12-22) }
     procedure Divider_IsItsParentsColor;
     procedure ControlsText_NeedsNoFiles;
@@ -470,6 +478,148 @@ begin
 end;
 
 { a group box and a radio group with no color of their own: the parent's, not the theme's }
+procedure TControlsTests.Grid_HeaderGroups_Lines;
+const
+  Titles: array[0..3] of string = ('A', 'B', 'C', 'D');
+  Groups: array[0..3] of string = ('', 'G', 'G', '');
+begin
+  var Picture := TPath.Combine(ExtractFilePath(ParamStr(0)), 'gridgroups.bmp');
+  var Host := TForm.CreateNew(nil);
+  var Shot := TBitmap.Create;
+  try
+    Host.SetBounds(0, 0, 500, 200);
+    var Grid := TGrid.Create(Host);
+    Grid.Parent := Host;
+    Grid.Align := alClient;
+    Grid.Options := [goGridLines];
+    Grid.HeaderHeight := 48;
+    for var I := 0 to 3 do
+    begin
+      var Column := Grid.Columns.Add;
+      Column.Title := Titles[I];
+      Column.Width := 100;
+      Column.HeaderGroup := Groups[I];
+    end;
+    Host.Show;
+    Application.ProcessMessages;
+    Host.SaveScreenshot(Picture);
+    Shot.LoadFromFile(Picture);
+
+    var Factor := Shot.Width / Host.ClientWidth;
+    { the grid's frame, at most a pixel or two: a line is looked for around its place }
+    var LineAt := function(X, Y: Integer; AAcross: Boolean): Boolean
+      begin
+        Result := False;
+        var Plain := Shot.Canvas.Pixels[Round(10 * Factor), Round(6 * Factor)];
+        for var I := -3 to 3 do
+        begin
+          var PixelX := Round(X * Factor) + (if AAcross then 0 else I);
+          var PixelY := Round(Y * Factor) + (if AAcross then I else 0);
+          if Shot.Canvas.Pixels[PixelX, PixelY] <> Plain then
+            Result := True;
+        end;
+      end;
+    Chk.IsTrue(LineAt(100, 8, False), 'the first column''s right side goes to the top');
+    Chk.IsTrue(LineAt(400, 8, False), 'the last column''s too');
+    { above the title, which is centered there }
+    Chk.IsFalse(LineAt(200, 3, False), 'no line through a group''s cell');
+    Chk.IsTrue(LineAt(200, 36, False), 'its columns divided under it');
+    Chk.IsTrue(LineAt(130, 24, True), 'a line under the group''s title');
+    Chk.IsTrue(LineAt(270, 24, True), 'over its whole width');
+    Chk.IsFalse(LineAt(30, 24, True), 'none through a column without a group');
+    Chk.IsFalse(LineAt(330, 24, True), 'nor through the last one');
+  finally
+    Shot.Free;
+    Host.Free;
+    if TFile.Exists(Picture) then
+      TFile.Delete(Picture);
+  end;
+end;
+
+procedure TControlsTests.Grid_RowSelection_LeavesOutRowMerges;
+begin
+  var Picture := TPath.Combine(ExtractFilePath(ParamStr(0)), 'gridmerge.bmp');
+  var Host := TForm.CreateNew(nil);
+  var Shot := TBitmap.Create;
+  try
+    Host.SetBounds(0, 0, 400, 260);
+    var Grid := TGrid.Create(Host);
+    Grid.Parent := Host;
+    Grid.Align := alClient;
+    Grid.Options := [];
+    Grid.SelectionMode := smRow;
+    for var I := 0 to 2 do
+      Grid.Columns.Add.Width := 100;
+    Grid.RowCount := 5;
+    { rows 1 to 3 of the first column }
+    Grid.MergeCells(0, 1, 1, 3);
+    Host.Show;
+
+    for var Chosen := 1 to 3 do
+    begin
+      Grid.Row := Chosen;
+      Application.ProcessMessages;
+      Host.SaveScreenshot(Picture);
+      Shot.LoadFromFile(Picture);
+      var Factor := Shot.Width / Host.ClientWidth;
+      var Pixel := function(AX, AY: Integer): TColor
+        begin
+          Result := Shot.Canvas.Pixels[Round(AX * Factor), Round(AY * Factor)];
+        end;
+      var Plain := Pixel(250, Grid.CellRect(1, 4).Top + 8);
+      Chk.IsTrue(Pixel(150, Grid.CellRect(1, Chosen).Top + 8) <> Plain, Format('row %d: selected', [Chosen]));
+      { the label: every pixel down the merged cell, its text is empty }
+      for var Y := Grid.CellRect(1, 1).Top + 2 to Grid.CellRect(1, 3).Bottom - 3 do
+        Chk.AreEqual(Integer(Plain), Integer(Pixel(50, Y)), Format('row %d: the merged cell at %d', [Chosen, Y]));
+    end;
+  finally
+    Shot.Free;
+    Host.Free;
+    if TFile.Exists(Picture) then
+      TFile.Delete(Picture);
+  end;
+end;
+
+procedure TControlsTests.Form_KeepsItsConstraints;
+begin
+  { the designer and lumi form check read a form file into the platform's form }
+  Chk.IsTrue(IsPublishedProp(Vcl.Base.Forms.TForm, 'Constraints'), 'in a form file');
+  var Host := TForm.CreateNew(nil);
+  try
+    Host.SetBounds(0, 0, 500, 400);
+    Host.Constraints.MinWidth := 600;
+    Host.Constraints.MinHeight := 300;
+    Chk.AreEqual(600, Host.Width, 'before the window exists');
+    Host.Show;
+    Application.ProcessMessages;
+    Chk.AreEqual(600, Host.Width, 'shown');
+
+    SetWindowPos(Host.Handle, 0, 0, 0, 200, 100, SWP_NOMOVE or SWP_NOZORDER or SWP_NOACTIVATE);
+    Application.ProcessMessages;
+    Chk.AreEqual(600, Host.Width, 'SetWindowPos: width');
+    Chk.AreEqual(300, Host.Height, 'SetWindowPos: height');
+
+    Host.Width := 100;
+    Chk.AreEqual(600, Host.Width, 'Width');
+
+    Host.Constraints.MaxWidth := 700;
+    Host.Width := 900;
+    Chk.AreEqual(700, Host.Width, 'the largest');
+
+    Host.Constraints.MinWidth := 650;
+    Host.Constraints.MaxWidth := 0;
+    Host.Width := 620;
+    Chk.AreEqual(650, Host.Width, 'a new limit');
+    Host.Width := 900;
+    Chk.AreEqual(900, Host.Width, 'no largest any more');
+    Host.Constraints.MinWidth := 950;
+    Chk.AreEqual(950, Host.Width, 'a limit past the size it has');
+    Chk.AreEqual(950, Vcl.Base.Forms.TForm(Host).Constraints.MinWidth, 'the same limits as the platform''s form');
+  finally
+    Host.Free;
+  end;
+end;
+
 procedure TControlsTests.Divider_IsItsParentsColor;
 begin
   var Picture := TPath.Combine(ExtractFilePath(ParamStr(0)), 'divider.bmp');

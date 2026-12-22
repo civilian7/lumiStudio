@@ -58,6 +58,23 @@ type
     akDecoration);
 
   TControl = class;
+
+  { the size limits a control keeps (Delphi's); 0 = none }
+  TSizeConstraints = class(TPersistent)
+  private
+    FMinWidth, FMinHeight, FMaxWidth, FMaxHeight: Integer;
+    FOnChange: TNotifyEvent;
+    procedure SetValue(AIndex, AValue: Integer);
+  public
+    procedure Assign(Source: TPersistent); override;
+    property OnChange: TNotifyEvent read FOnChange write FOnChange;
+  published
+    property MaxHeight: Integer index 0 read FMaxHeight write SetValue default 0;
+    property MaxWidth: Integer index 1 read FMaxWidth write SetValue default 0;
+    property MinHeight: Integer index 2 read FMinHeight write SetValue default 0;
+    property MinWidth: Integer index 3 read FMinWidth write SetValue default 0;
+  end;
+
   TWinControl = class;
 
   { Design-time hook, Delphi's IDesignerHook: while a form has a designer,
@@ -445,6 +462,37 @@ implementation
 const
   { the shadow under a menu or drop-down on the overlay layer, in the window's units }
   OverlayShadowSize = 8;
+
+{ ---- TSizeConstraints ---- }
+
+procedure TSizeConstraints.SetValue(AIndex, AValue: Integer);
+begin
+  case AIndex of
+    0: FMaxHeight := AValue;
+    1: FMaxWidth := AValue;
+    2: FMinHeight := AValue;
+    3: FMinWidth := AValue;
+  end;
+  if Assigned(FOnChange) then
+    FOnChange(Self);
+end;
+
+procedure TSizeConstraints.Assign(Source: TPersistent);
+begin
+  if Source is TSizeConstraints then
+  begin
+    FMaxHeight := TSizeConstraints(Source).FMaxHeight;
+    FMaxWidth := TSizeConstraints(Source).FMaxWidth;
+    FMinHeight := TSizeConstraints(Source).FMinHeight;
+    FMinWidth := TSizeConstraints(Source).FMinWidth;
+    if Assigned(FOnChange) then
+      FOnChange(Self);
+  end
+  else
+    inherited Assign(Source);
+end;
+
+const
   { in Win32.UI.Controls (commctrl.h), which this unit does not otherwise need }
   WM_MOUSELEAVE = $02A3;
   { in Win32.System.SystemServices (winuser.h): the buttons still down, in a mouse message's wParam }
