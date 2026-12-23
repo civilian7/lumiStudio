@@ -1133,9 +1133,10 @@ type
     /// <summary>
     ///   현재 폰트로 한 줄을 DirectWrite 가 놓는 대로 잰다: 줄 높이와 줄 위에서 기준선까지(px).
     ///   DrawText·DrawTextRect 가 쓰는 레이아웃과 같아 그려지는 자리와 맞는다(디자이너가 글자
-    ///   기준선을 맞출 때 쓴다). 재지 못하면 둘 다 0.
+    ///   기준선을 맞출 때 쓴다). AText 를 주면 그 글로 잰다 — 다른 글꼴로 그려지는 글자가 있으면
+    ///   기준선이 달라진다. 재지 못하면 둘 다 0.
     /// </summary>
-    procedure MeasureTextLine(out AHeight, ABaseline: Single);
+    procedure MeasureTextLine(out AHeight, ABaseline: Single; const AText: string = '');
     /// <summary>
     ///   레이아웃된 텍스트에서 (AX, AY) 위치에 대응하는 캐럿/삽입 위치를 반환합니다.
     ///   주의: 반환값은 "찍힌 글자의 인덱스"가 아니라 "캐럿을 놓을 삽입 위치"입니다주의: —
@@ -6826,7 +6827,7 @@ begin
   end;
 end;
 
-procedure TD2DCanvas.MeasureTextLine(out AHeight, ABaseline: Single);
+procedure TD2DCanvas.MeasureTextLine(out AHeight, ABaseline: Single; const AText: string);
 begin
   AHeight := 0;
   ABaseline := 0;
@@ -6837,7 +6838,8 @@ begin
     Exit;
   end;
 
-  var LText: string := 'Wg';
+  { a character from a fallback font moves the line's baseline }
+  var LText := if AText = '' then 'Wg' else AText;
   var LLayout: IDWriteTextLayout;
   GDWriteFactory.CreateTextLayout(PWideChar(LText), Length(LText), LFormat, 10000, 200, LLayout);
   if LLayout = nil then

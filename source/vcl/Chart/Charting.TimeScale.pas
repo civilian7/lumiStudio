@@ -65,7 +65,7 @@ const
   // 간격 사다리 — 사람이 읽기 좋은 단위 배수 (초~천 년)
   // 주의: 년 단위를 2 년에서 끊으면 수십·수백 년 도메인에 틱이 목표의 수십~수백 배로 쏟아져
   //   라벨이 겹치고 그릴 때마다 그만큼 만든다. 그래서 1-2-5 배수로 천 년까지 잇는다.
-  LADDER: array[0..32] of TChartLadderEntry = (
+  LADDER: array[0..34] of TChartLadderEntry = (
     (Unit_: ctuSecond; Step: 1;  Seconds: 1),
     (Unit_: ctuSecond; Step: 2;  Seconds: 2),
     (Unit_: ctuSecond; Step: 5;  Seconds: 5),
@@ -86,6 +86,8 @@ const
     (Unit_: ctuHour;   Step: 12; Seconds: 43200),
     (Unit_: ctuDay;    Step: 1;  Seconds: ONE_DAY),
     (Unit_: ctuDay;    Step: 2;  Seconds: ONE_DAY * 2),
+    (Unit_: ctuDay;    Step: 7;  Seconds: ONE_DAY * 7),
+    (Unit_: ctuDay;    Step: 14; Seconds: ONE_DAY * 14),
     (Unit_: ctuMonth;  Step: 1;  Seconds: ONE_MONTH),
     (Unit_: ctuMonth;  Step: 3;  Seconds: ONE_MONTH * 3),
     (Unit_: ctuMonth;  Step: 6;  Seconds: ONE_MONTH * 6),
@@ -182,7 +184,17 @@ begin
 
     ctuDay:
       begin
-        Result := EncodeDate(LY, LM, LD);   // 자정. day step 정렬은 증분이 담당
+        { 월요일(1900-01-01, TDateTime 2)부터 센 step 배수의 자정 — 7일 눈금은 월요일에 서고, 도메인을 옮겨도
+          같은 날에 남는다. }
+        const FIRST_MONDAY = 2;
+        var LDay := Trunc(EncodeDate(LY, LM, LD));
+        var LPast := (LDay - FIRST_MONDAY) mod AInterval.Step;
+        if LPast < 0 then
+        begin
+          Inc(LPast, AInterval.Step);
+        end;
+
+        Result := LDay - LPast;
       end;
 
     ctuMonth:

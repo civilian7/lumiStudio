@@ -59,8 +59,8 @@ type
   /// <summary>경로의 내부를 교차 방향의 합 또는 교차 횟수의 홀짝으로 판정하는 규칙.</summary>
   TSvgFillRule = (frNonZero, frEvenOdd);
   /// <summary>텍스트의 수직 기준선. <c>sbTextBeforeEdge</c> 는 지정 Y 를 글자 <b>상단</b>으로
-  ///   삼는다 — D2D <c>DrawText</c> 가 Y 를 top 으로 해석하므로, 같은 좌표로 그린 래스터/벡터
-  ///   출력을 맞추려면 이 값이 필요하다(SVG 기본값은 베이스라인 기준이라 한 줄만큼 어긋난다).</summary>
+  ///   삼는다. 주의: 브라우저는 따르지만 엑셀·워드는 무시한다 — <c>TSvgCanvas</c> 는 쓰지 않고
+  ///   베이스라인 자리를 계산해 적는다.</summary>
   TSvgBaseline = (
     sbAuto,
     sbTextBeforeEdge,
@@ -3450,9 +3450,12 @@ begin
     LTransform := SvgRotate(AAngle, AX, AY);
   end;
 
-  { 주의: sbTextBeforeEdge — 베이스 규약은 AY 가 상단(top)이다. SVG 기본은 베이스라인이라
-    이 지정이 없으면 모든 텍스트가 한 줄만큼 위로 올라간다. }
-  FBuilder.AddText(AX, AY, AText, FontPx, FillStyle(AColor), FFontFamily, ANCHORS[AAlign], LWeight, LStyle, sbTextBeforeEdge, LTransform);
+  { 주의: 베이스 규약은 AY 가 상단(top)이고 SVG 의 y 는 베이스라인이다. dominant-baseline 에 맡기지 않고 자리를
+    계산해 적는다 — 엑셀·워드는 그 속성을 무시해 모든 글이 한 줄만큼 위로 올라간다. }
+  FMeasurer.SetFont(FFontFamily, FFontSize, FFontBold, FFontItalic);
+  var LLineHeight, LBaseline: Single;
+  FMeasurer.MeasureTextLine(LLineHeight, LBaseline, AText);
+  FBuilder.AddText(AX, AY + LBaseline, AText, FontPx, FillStyle(AColor), FFontFamily, ANCHORS[AAlign], LWeight, LStyle, sbAuto, LTransform);
 end;
 
 procedure TSvgCanvas.EndDraw;

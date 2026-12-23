@@ -10,13 +10,16 @@ uses
   System.Types,
   System.Math,
   System.Classes,
+  System.DateUtils,
   fpcunit,
   testregistry,
   Vcl.Canvas,
   Vcl.Svg,
+  Vcl.Direct2D,
   Charting.Types,
   Charting.Trace,
   Charting.Figure,
+  Charting.TimeScale,
   Charting.Json,
   Charting.ECharts,  { registers the ECharts reader }
   Charting.Finance,
@@ -104,6 +107,8 @@ type
     procedure Bar_WritesItsValues;
     procedure Bar_SeriesSideBySide;
     procedure Bar_LabelsInAStack;
+    procedure DateTicks_ByTheWeek;
+    procedure Svg_TextSitsOnItsBaseline;
   end;
 
 implementation
@@ -153,7 +158,7 @@ end;
 procedure TProbeCanvas.FillCircle(ACX, ACY, AR: Single; const AColor: TColorArgb);
 begin
   inherited FillCircle(ACX, ACY, AR, AColor);
-  Circles := Circles + [PointF(ACX, ACY)];
+  Circles := Circles + [TPointF.Create(ACX, ACY)];
 end;
 
 procedure TProbeCanvas.FillRect(const ARect: TRectF; const AColor: TColorArgb);
@@ -166,8 +171,8 @@ procedure TProbeCanvas.DrawLine(AX1, AY1, AX2, AY2: Single; const AColor: TColor
 begin
   inherited DrawLine(AX1, AY1, AX2, AY2, AColor, AWidth);
   var LDrawn: TDrawnLine;
-  LDrawn.FromPoint := PointF(AX1, AY1);
-  LDrawn.ToPoint := PointF(AX2, AY2);
+  LDrawn.FromPoint := TPointF.Create(AX1, AY1);
+  LDrawn.ToPoint := TPointF.Create(AX2, AY2);
   LDrawn.Color := AColor;
   LDrawn.Width := AWidth;
   Lines := Lines + [LDrawn];
@@ -182,19 +187,19 @@ end;
 procedure TProbeCanvas.MoveTo(AX, AY: Single);
 begin
   inherited MoveTo(AX, AY);
-  Path := Path + [PointF(AX, AY)];
+  Path := Path + [TPointF.Create(AX, AY)];
 end;
 
 procedure TProbeCanvas.LineTo(AX, AY: Single);
 begin
   inherited LineTo(AX, AY);
-  Path := Path + [PointF(AX, AY)];
+  Path := Path + [TPointF.Create(AX, AY)];
 end;
 
 procedure TProbeCanvas.BezierTo(AX1, AY1, AX2, AY2, AX3, AY3: Single);
 begin
   inherited BezierTo(AX1, AY1, AX2, AY2, AX3, AY3);
-  Path := Path + [PointF(AX3, AY3)];
+  Path := Path + [TPointF.Create(AX3, AY3)];
 end;
 
 procedure TProbeCanvas.FillPath(const AColor: TColorArgb);
@@ -876,6 +881,70 @@ begin
   end;
 
   AssertEquals('nothing for a missing value', 1, LZeros);
+end;
+
+{ between two days and a month there are one and two weeks, from a Monday }
+procedure TChartRenderTests.DateTicks_ByTheWeek;
+const
+  { days shown, ticks wanted, days between two ticks }
+  CASES: array[0..2, 0..2] of Integer = ((90, 8, 14), (90, 13, 7), (60, 8, 7));
+begin
+  var LScale := TChartDateScale.Create;
+  try
+    for var K := 0 to High(CASES) do
+    begin
+      var LDays := CASES[K, 0];
+      var LWanted := CASES[K, 1];
+      var LStep := CASES[K, 2];
+      { a Thursday, then the same span moved by a day }
+      for var LShift := 0 to 1 do
+      begin
+        var LFirst := EncodeDate(2026, 1, 1) + LShift;
+        LScale.SetDomain(LFirst, LFirst + LDays);
+        var LTicks := LScale.Ticks(LWanted);
+        var LName := Format('%d days, %d ticks wanted', [LDays, LWanted]);
+        AssertTrue(LName + ': not crowded', (Length(LTicks) >= 4) and (Length(LTicks) <= LWanted * 2));
+        for var I := 0 to High(LTicks) do
+        begin
+          AssertEquals(LName + ': a Monday', 1, DayOfTheWeek(LTicks[I].Value));
+          if I > 0 then
+          begin
+            AssertEquals(LName + ': the step', LStep, LTicks[I].Value - LTicks[I - 1].Value, 1e-6);
+          end;
+        end;
+
+        AssertTrue(LName + ': none left out at the start', LTicks[0].Value < LFirst + LStep);
+      end;
+    end;
+  finally
+    LScale.Free;
+  end;
+end;
+
+{ Excel ignores dominant-baseline: y is the baseline itself, and a turned text still turns about its anchor }
+procedure TChartRenderTests.Svg_TextSitsOnItsBaseline;
+begin
+  FCanvas := TProbeCanvas.Create(CANVAS_WIDTH, CANVAS_HEIGHT);
+  FCanvas.BeginDraw;
+  FCanvas.SetFont('Segoe UI', 12, False, False);
+  FCanvas.DrawText('Total', 100, 50, TColorArgb.Black, taLeftJustify, 0);
+  FCanvas.DrawText('Total', 100, 50, TColorArgb.Black, taLeftJustify, -45);
+  FCanvas.EndDraw;
+
+  var LHeight, LBaseline: Single;
+  var LMeasurer := TD2DCanvas.Create;
+  try
+    LMeasurer.SetFont('Segoe UI', 12, False, False);
+    LMeasurer.MeasureTextLine(LHeight, LBaseline, 'Total');
+  finally
+    LMeasurer.Free;
+  end;
+
+  AssertTrue('a baseline inside the line', (LBaseline > LHeight / 2) and (LBaseline < LHeight));
+  var LSvg := FCanvas.AsSvg;
+  AssertEquals('left to no attribute', 0, Pos('dominant-baseline', LSvg));
+  AssertTrue('y is the baseline', Pos('x="100" y="' + SvgNum(50 + LBaseline) + '"', LSvg) > 0);
+  AssertTrue('turned about its anchor', Pos('rotate(-45 100 50)', LSvg) > 0);
 end;
 {$ENDREGION}
 
