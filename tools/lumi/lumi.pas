@@ -45,7 +45,7 @@
 {$R lumi.res}
 
 uses
-  Windows, Winsock2, SysUtils, Classes, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe, LumiDproj, LumiRun, LumiAbi, LumiProjectFile, System.SqlMapper, LumiDeploy, LumiInstaller, LumiDocs, LumiManual, LumiManualShot, LumiLint, LumiFormat, LumiTestRun, LumiApiChanges, LumiApiClient, Insight.Inspections, Insight.Format;
+  Windows, Winsock2, SysUtils, Classes, System.IOUtils, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe, LumiDproj, LumiRun, LumiAbi, LumiProjectFile, System.SqlMapper, LumiDeploy, LumiInstaller, LumiRelease, LumiDocs, LumiManual, LumiManualShot, LumiLint, LumiFormat, LumiTestRun, LumiApiChanges, LumiApiClient, Insight.Inspections, Insight.Format;
 
 type
   TDiag = record
@@ -4117,6 +4117,11 @@ begin
   Result := MatchesFrom(1, 1);
 end;
 
+function IsServiceProject: Boolean;
+begin
+  Result := JStr(Project, 'server') <> '';
+end;
+
 function PackageSection: TJsonObject;
 begin
   Result := if Project.Types['package'] = jdtObject then Project.O['package'] else nil;
@@ -4185,6 +4190,11 @@ end;
 function EjectPackageScript: Boolean;
 begin
   var Target := ProjectDir + OwnScriptName;
+  if IsServiceProject then
+  begin
+    AddDiag(ProjectFileFor(ProjectDir), 0, 0, 'error', 'LUMI0040', 'a service project has no installer: its package is a folder');
+    Exit(False);
+  end;
   if FileExists(Target) then
   begin
     AddDiag(Target, 0, 0, 'error', 'LUMI0040', OwnScriptName + ' is there already: it is the project''s, not made again');
@@ -4262,6 +4272,40 @@ begin
   end;
 end;
 
+{ "files" of the project's "package", by the project folder's layout: "files": ["data\*.json", "README.md"] }
+procedure AddPackageFiles(const AFolder: string);
+begin
+  for var Pattern in JStrings(PackageSection, 'files') do
+  begin
+    var Folder := ExtractFilePath(ExpandFileName(ProjectDir + Pattern));
+    var Mask := ExtractFileName(Pattern);
+    var Matched := False;
+    for var FileName in FilesUnder(Folder) do
+      if (ExtractFilePath(FileName) = Folder) and NameMatches(ExtractFileName(FileName), Mask) then
+      begin
+        var Target := AFolder + Copy(FileName, Length(ProjectDir) + 1, MaxInt);
+        ForceDirectories(ExtractFilePath(Target));
+        CopyFile(PChar(FileName), PChar(Target), False);
+        Matched := True;
+      end;
+    if not Matched then
+      AddDiag(ProjectFileFor(ProjectDir), 0, 0, 'warning', 'LUMI0040', '"files": nothing matches ' + Pattern);
+  end;
+end;
+
+{ "exclude": a pattern against the path under AFolder, or the file's name }
+procedure DropExcludedFiles(const AFolder: string);
+begin
+  for var Pattern in JStrings(PackageSection, 'exclude') do
+    for var FileName in FilesUnder(AFolder) do
+    begin
+      var Relative := Copy(FileName, Length(AFolder) + 1, MaxInt);
+      if NameMatches(Relative, Pattern.Replace('/', '\', [rfReplaceAll])) or
+        NameMatches(ExtractFileName(FileName), Pattern) then
+        DeleteFile(FileName);
+    end;
+end;
+
 { the dist folder: the program with what it runs on, the project's more files, its exclusions gone }
 function GatherDist: Boolean;
 begin
@@ -4278,34 +4322,119 @@ begin
   DeployFiles(OutputExe, Files, PackageDist, True);
   if Assigned(Section) then
   begin
-    { more files, by the project folder's layout: "files": ["data\*.json", "README.md"] }
-    for var Pattern in JStrings(Section, 'files') do
-    begin
-      var Folder := ExtractFilePath(ExpandFileName(ProjectDir + Pattern));
-      var Mask := ExtractFileName(Pattern);
-      var Matched := False;
-      for var FileName in FilesUnder(Folder) do
-        if (ExtractFilePath(FileName) = Folder) and NameMatches(ExtractFileName(FileName), Mask) then
-        begin
-          var Target := PackageDist + Copy(FileName, Length(ProjectDir) + 1, MaxInt);
-          ForceDirectories(ExtractFilePath(Target));
-          CopyFile(PChar(FileName), PChar(Target), False);
-          Matched := True;
-        end;
-      if not Matched then
-        AddDiag(ProjectFileFor(ProjectDir), 0, 0, 'warning', 'LUMI0040', '"files": nothing matches ' + Pattern);
-    end;
-    { left out: a pattern against the path under dist (or its name) }
-    for var Pattern in JStrings(Section, 'exclude') do
-      for var FileName in FilesUnder(PackageDist) do
-      begin
-        var Relative := Copy(FileName, Length(PackageDist) + 1, MaxInt);
-        if NameMatches(Relative, Pattern.Replace('/', '\', [rfReplaceAll])) or
-          NameMatches(ExtractFileName(FileName), Pattern) then
-          DeleteFile(FileName);
-      end;
+    AddPackageFiles(PackageDist);
+    DropExcludedFiles(PackageDist);
   end;
   Say('  dist ' + PackageDist + ' (' + IntToStr(Length(FilesUnder(PackageDist))) + ' files)');
+  Result := True;
+end;
+
+{ the dist's own files signed when the project signs; ASignTool and AArguments for the installer. False: told why }
+function SignPackage(out ASignTool: string; out AArguments: TArray<string>): Boolean;
+begin
+  Result := False;
+  ASignTool := '';
+  AArguments := nil;
+  var Sign := SignSection;
+  if Assigned(Sign) and not PackageCheck then
+  begin
+    ASignTool := FindSignTool;
+    if ASignTool = '' then
+    begin
+      AddDiag(ProjectFileFor(ProjectDir), 0, 0, 'error', 'LUMI0041', 'signtool.exe not found (Windows SDK; or LUMI_SIGNTOOL)');
+      Exit;
+    end;
+    AArguments := SignArguments(Sign);
+    if (Length(AArguments) = 0) or not SignDist(ASignTool, AArguments) then
+      Exit;
+    Say('  signed ' + IntToStr(PackageSigned) + ' files');
+  end
+  else if not Assigned(Sign) then
+    Say('  not signed (no "sign" in the project)');
+  Result := True;
+end;
+
+{ ---- a service project's package: an installation of lumiserver with this release in it (Server.Releases) ---- }
+
+const
+  { what a server is administered with, besides what lumiserver itself runs on }
+  ServerTools: array[0..1] of string = ('lumiserverctl.exe', 'serverconsole.fpl');
+
+{ the modules AProgram runs on: those of bin into AFolder, a package built beside it into its services. False: one is
+  not to be found, or was built from other sources }
+function GatherModules(const AProgram: string; const ALoads: TArray<string>; const AFolder: string): Boolean;
+begin
+  Result := True;
+  for var Module in RuntimeModules(AProgram, RuntimeDir, ALoads) do
+  begin
+    { a database's own client (OCI.dll) is the machine's: wanted when such a database is used }
+    if (Module.Kind = rmWindows) or (not Module.Found and Module.OnDemand and (Module.Kind = rmNative)) then
+      Continue;
+    if not Module.Found or (Module.MissingNames > 0) then
+    begin
+      AddDiag(AProgram, 0, 0, 'error', 'LUMI0040', Module.Name + (if Module.Found then ' was built from other sources'
+        else ' is not found') + ' (needed by ' + string.Join(', ', Module.NeededBy) + ')');
+      Result := False;
+      Continue;
+    end;
+    var IsOfPlatform := SameText(ExtractFilePath(Module.FileName), RuntimeDir);
+    var Target := AFolder + (if IsOfPlatform then '' else 'services\') + ExtractFileName(Module.FileName);
+    if not CopyFile(PChar(Module.FileName), PChar(Target), False) then
+    begin
+      AddDiag(Target, 0, 0, 'error', 'LUMI0040', SysErrorMessage(GetLastError));
+      Result := False;
+    end;
+  end;
+end;
+
+function MakeServerPackage: Boolean;
+begin
+  Result := False;
+  var Config := ExpandFileName(ProjectDir + JStr(Project, 'server'));
+  if not FileExists(Config) then
+  begin
+    AddDiag(Config, 0, 0, 'error', 'LUMI0040', 'the server''s configuration ("server" of the project) is not there');
+    Exit;
+  end;
+
+  PackageDist := BuildDir + 'dist\';
+  if DirectoryExists(PackageDist) then
+    TDirectory.Delete(PackageDist, True);
+  var Name := PackageVersion;
+  var Release := PackageDist + 'releases\' + Name + '\';
+  ForceDirectories(Release + 'services');
+  ForceDirectories(PackageDist + 'config');
+
+  var Loads: TArray<string> := nil;
+  for var Tool in ServerTools do
+    Loads := Loads + [Tool];
+  if PackageSection <> nil then
+    Loads := Loads + TArray<string>(JStrings(PackageSection, 'loads'));
+  if not GatherModules(RuntimeDir + 'lumiserver.exe', Loads, Release) or not GatherModules(OutputExe, nil, Release) then
+    Exit;
+  for var Copied in [RuntimeDir + 'lumiserver.exe', OutputExe] do
+  begin
+    var Target := Release + (if Copied = OutputExe then 'services\' else '') + ExtractFileName(Copied);
+    if not CopyFile(PChar(Copied), PChar(Target), False) then
+    begin
+      AddDiag(Target, 0, 0, 'error', 'LUMI0040', SysErrorMessage(GetLastError));
+      Exit;
+    end;
+  end;
+  if PackageSection <> nil then
+  begin
+    AddPackageFiles(Release + 'services\');
+    DropExcludedFiles(Release);
+  end;
+
+  var SignTool: string;
+  var SignArgs: TArray<string>;
+  if not SignPackage(SignTool, SignArgs) then
+    Exit;
+  WriteReleaseManifest(Release, Name);
+  WriteUtf8(PackageDist + 'current.txt', Name + #13#10);
+  CopyFile(PChar(Config), PChar(PackageDist + 'config\server.json'), False);
+  Say('  release ' + Release + ' (' + IntToStr(Length(FilesUnder(Release))) + ' files)');
   Result := True;
 end;
 
@@ -4313,6 +4442,8 @@ function MakePackage: Boolean;
 begin
   Result := False;
   PackageSigned := 0;
+  if IsServiceProject then
+    Exit(MakeServerPackage);
   if not SameText(ExtractFileExt(OutputExe), '.exe') then
   begin
     AddDiag(ProjectFileFor(ProjectDir), 0, 0, 'error', 'LUMI0040', 'a program is packaged, not ' + ExtractFileName(OutputExe));
@@ -4321,24 +4452,10 @@ begin
   if not GatherDist then
     Exit;
   { signed: the dist's own files first, then the installer and its uninstaller (ISCC's SignTool) }
-  var Sign := SignSection;
-  var SignTool := '';
-  var SignArgs: TArray<string> := nil;
-  if Assigned(Sign) and not PackageCheck then
-  begin
-    SignTool := FindSignTool;
-    if SignTool = '' then
-    begin
-      AddDiag(ProjectFileFor(ProjectDir), 0, 0, 'error', 'LUMI0041', 'signtool.exe not found (Windows SDK; or LUMI_SIGNTOOL)');
-      Exit;
-    end;
-    SignArgs := SignArguments(Sign);
-    if (Length(SignArgs) = 0) or not SignDist(SignTool, SignArgs) then
-      Exit;
-    Say('  signed ' + IntToStr(PackageSigned) + ' files');
-  end
-  else if not Assigned(Sign) then
-    Say('  not signed (no "sign" in the project)');
+  var SignTool: string;
+  var SignArgs: TArray<string>;
+  if not SignPackage(SignTool, SignArgs) then
+    Exit;
   { the script: the project's own, else made now (out\installer\<project>.iss) }
   var Iscc := FindIscc(ExtractFilePath(ParamStr(0)));
   if Iscc = '' then
@@ -5084,11 +5201,6 @@ end;
 const
   { the document the clients out there were made for; kept with the sources }
   PublishedApi = 'openapi.json';
-
-function IsServiceProject: Boolean;
-begin
-  Result := JStr(Project, 'server') <> '';
-end;
 
 function ReadJsonFile(const AFileName: string): TJsonObject;
 begin

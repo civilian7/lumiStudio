@@ -336,6 +336,14 @@ A project whose `.lumiproj` names a server's configuration, `"server": "config/s
   a document instead of a project, it writes the unit alone.
 - `lumi check` compares the routes with that `openapi.json`. What breaks a client is an error; what is only added is not
   told.
+- `lumi package` makes `out\dist`, a folder that runs where it is copied to: `releases\<version>\` has lumiserver with
+  what it runs on, `services\` with the package, `lumiserverctl`, the console and a `manifest.json` with the SHA-256 of
+  every file; `current.txt` names the release, `config\server.json` is the project's. The version is that of
+  `versionInfo`. `package.files` go into `services\`, `package.exclude` and `package.loads` work as for a program, `sign`
+  signs the files before the manifest is written. There is no installer. On the server:
+  `releases\<version>\lumiserver.exe supervise config\server.json --installation .`; a release whose files are not
+  those of its manifest does not start. For another version copy its folder into `releases\`, write its name into
+  `current.txt` and `lumiserverctl restart`. The `config\server.json` on the server is its own: leave it there.
 - Tools > Service Routes lists the routes; a double click goes to where one is registered, and Open in API Client makes a
   request of each.
 
