@@ -66,6 +66,7 @@ type
     procedure SetTitle(const AValue: string);
   protected
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
+    function  PaintedBgColor: TColor; override;
     procedure SetParent(AParent: TWinControl); override;
   public
     constructor Create(AOwner: TComponent); override;
@@ -198,6 +199,7 @@ type
     procedure CreateWnd; override;
     procedure Loaded; override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
+    function  PaintedBgColor: TColor; override;
     procedure Resize; override;
 
     // IAccessibleControl — 마법사 자체는 컨테이너(역할만). 안의 컨트롤이 각자 노출된다.
@@ -348,9 +350,13 @@ end;
 
 procedure TWizardPage.DoPaintD2D(ACanvas: TD2DCanvas);
 begin
-  var LBg: TColor;
-  SCResolveColor(ResolvedStyle(ssNormal).Bg, Theme('bg'), LBg);
-  D2D.Clear(LBg);
+  D2D.Clear(PaintedBgColor);
+end;
+
+{ 위에 놓인 라디오·체크의 글자 바탕과 둥근 컨트롤의 모서리가 이 색을 쓴다. }
+function TWizardPage.PaintedBgColor: TColor;
+begin
+  SCResolveColor(ResolvedStyle(ssNormal).Bg, Theme('bg'), Result);
 end;
 
 procedure TWizardPage.SetParent(AParent: TWinControl);
@@ -1088,11 +1094,14 @@ begin
   end;
 end;
 
+function TWizard.PaintedBgColor: TColor;
+begin
+  SCResolveColor(ResolvedStyle(ssNormal).Bg, Theme('bg'), Result);
+end;
+
 procedure TWizard.DoPaintD2D(ACanvas: TD2DCanvas);
 begin
-  var LBg: TColor;
-  SCResolveColor(ResolvedStyle(ssNormal).Bg, Theme('bg'), LBg);
-  D2D.Clear(LBg);
+  D2D.Clear(PaintedBgColor);
 
   var LTop := 0;
 

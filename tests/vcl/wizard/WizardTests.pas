@@ -13,6 +13,7 @@ uses
   TestChk,
   Vcl.WinControls,
   Vcl.WinForms,
+  Vcl.Color,
   Vcl.Controls,
   Vcl.Forms,
   Vcl.FormFile,
@@ -40,6 +41,12 @@ type
     function Press(AKey: Word): Boolean;
   end;
 
+  { the color a control on it takes for its own background }
+  TOpenChild = class(TCustomControl)
+  public
+    function Behind: TColor;
+  end;
+
   TWizardTests = class(TTestCase)
   strict private
     FForm: TKeyForm;
@@ -62,6 +69,7 @@ type
     procedure DefaultButton_IsTheOneShown;
     procedure Enter_GoesOnAndFinishes;
     procedure HiddenStep_IsNotCounted;
+    procedure ChildrenStandOnThePaintedColor;
   end;
 
 implementation
@@ -69,6 +77,11 @@ implementation
 function TOpenWizard.Spoken: string;
 begin
   Result := UIAValue;
+end;
+
+function TOpenChild.Behind: TColor;
+begin
+  Result := ParentBgColor;
 end;
 
 function TKeyForm.Press(AKey: Word): Boolean;
@@ -92,6 +105,19 @@ begin
     FWizard.AddPage('Step ' + IntToStr(I)).Name := 'Page' + IntToStr(I);
   FForm.HandleNeeded;
   FWizard.HandleNeeded;
+end;
+
+procedure TWizardTests.ChildrenStandOnThePaintedColor;
+begin
+  { a color of its own that nothing paints: what a child must not take }
+  FWizard.Color := clFuchsia;
+  FWizard.Pages[0].Color := clFuchsia;
+  var OnPage := TOpenChild.Create(FForm);
+  OnPage.Parent := FWizard.Pages[0];
+  Chk.IsTrue(OnPage.Behind <> clFuchsia, 'on a page');
+  var OnWizard := TOpenChild.Create(FForm);
+  OnWizard.Parent := FWizard;
+  Chk.IsTrue(OnWizard.Behind <> clFuchsia, 'on the wizard');
 end;
 
 procedure TWizardTests.TearDown;
