@@ -16,8 +16,8 @@ type
   TWriteMemory = function(AAddress: UInt64; ABuffer: Pointer; ASize: Integer): Boolean;
 
   { the registers a location reads, in DWARF's numbering: 0 rax, 1 rdx, 2 rcx, 3 rbx, 4 rsi, 5 rdi, 6 rbp,
-    7 rsp, 8..15 r8..r15, 16 rip }
-  TRegisters = array[0..16] of UInt64;
+    7 rsp, 8..15 r8..r15, 16 rip; 17 (not DWARF's 59) the gs base, the thread's block }
+  TRegisters = array[0..17] of UInt64;
 
   TEntry = record
     Tag: Word;
@@ -26,6 +26,8 @@ type
     LowPc, HighPc: UInt64;
     HasRange: Boolean;
     Location: TBytes;
+    { a threadvar's address in the thread that reads it (DW_AT_FPC_threadvar): Location is the first value's place }
+    ThreadLocation: TBytes;
     TypeOffset: Cardinal;
     ByteSize: Int64;
     Encoding: Integer;
@@ -99,6 +101,7 @@ type
     function HasMethods(AStructure: Integer): Boolean;
     function EntryWithMethods(AStructure: Integer): Integer;
     function LocationOf(const ALocation: TBytes; const ARegisters: TRegisters; out AAddress: UInt64): Boolean;
+    function AddressOf(AEntry: Integer; const ARegisters: TRegisters; out AAddress: UInt64): Boolean;
     function ReadUnsigned(AAddress: UInt64; ASize: Integer; out AValue: UInt64): Boolean;
     function ReadText(AAddress: UInt64; ACharSize: Integer; ALength: Int64): string;
     function FieldsText(AType: Integer; AAddress: UInt64; ADepth: Integer): string;
@@ -443,6 +446,7 @@ begin
           case Item.Attribute of
             $03: Entry.Name := Text;
             $02: if IsBlock then Entry.Location := Block;
+            $2E00: if IsBlock then Entry.ThreadLocation := Block;
             $11:
               begin
                 Entry.LowPc := UInt64(Number);
@@ -680,6 +684,51 @@ begin
             Exit;
           Stack[High(Stack)] := Stack[High(Stack)] + Reader.ULEB;
         end;
+      { DW_OP_mul }
+      $1E:
+        begin
+          if Length(Stack) < 2 then
+            Exit;
+          Stack[High(Stack) - 1] := Stack[High(Stack) - 1] * Stack[High(Stack)];
+          SetLength(Stack, Length(Stack) - 1);
+        end;
+      { DW_OP_bra (when the top is not 0), DW_OP_skip: forward by so many bytes (FPC's only jump forward: no loops) }
+      $28, $2F:
+        begin
+          var Distance := Reader.U16;
+          var Jump := Op = $2F;
+          if not Jump then
+          begin
+            if Length(Stack) = 0 then
+              Exit;
+            Jump := Stack[High(Stack)] <> 0;
+            SetLength(Stack, Length(Stack) - 1);
+          end;
+          if Jump then
+          begin
+            if (Distance > $7FFF) or (Reader.Position + Distance > Length(ALocation)) then
+              Exit;
+            Inc(Reader.Position, Distance);
+          end;
+        end;
+      { DW_OP_bregx: 59 the gs base }
+      $92:
+        begin
+          if (Reader.ULEB <> 59) or (ARegisters[17] = 0) then
+            Exit;
+          Stack := Stack + [UInt64(Int64(ARegisters[17]) + Reader.SLEB)];
+        end;
+      { DW_OP_deref_size }
+      $94:
+        begin
+          var Size := Reader.U8;
+          if Length(Stack) = 0 then
+            Exit;
+          var Part: UInt64;
+          if not ReadUnsigned(Stack[High(Stack)], Size, Part) then
+            Exit;
+          Stack[High(Stack)] := Part;
+        end;
       $70..$7F: Stack := Stack + [UInt64(Int64(ARegisters[Op - $70]) + Reader.SLEB)];
       $91: Stack := Stack + [UInt64(Int64(ARegisters[6]) + Reader.SLEB)];
     else
@@ -691,6 +740,14 @@ begin
     Exit;
   AAddress := Stack[High(Stack)];
   Result := True;
+end;
+
+{ a variable's address; a threadvar's in the thread the registers are of }
+function TDebugInfo.AddressOf(AEntry: Integer; const ARegisters: TRegisters; out AAddress: UInt64): Boolean;
+begin
+  var Entry := FEntries[AEntry];
+  var Location := if Length(Entry.ThreadLocation) > 0 then Entry.ThreadLocation else Entry.Location;
+  Result := LocationOf(Location, ARegisters, AAddress);
 end;
 
 function Quoted(const AText: string): string;
@@ -1586,7 +1643,7 @@ begin
     Item.Expression := Item.Name;
     Item.TypeName := TypeName(TypeIndex(Variable));
     var At: UInt64;
-    var Located := LocationOf(FEntries[Variable].Location, ARegisters, At);
+    var Located := AddressOf(Variable, ARegisters, At);
     Item.Value := if Located then ValueText(TypeIndex(Variable), At, 0) else '?';
     Item.Expandable := Located and HasMembers(TypeIndex(Variable), At);
     Item.IsArgument := (FEntries[Variable].Tag = TagParameter) and not FEntries[Variable].Artificial and
@@ -1685,7 +1742,7 @@ begin
     Exit;
   end;
   var At: UInt64;
-  if not LocationOf(FEntries[Found].Location, ARegisters, At) then
+  if not AddressOf(Found, ARegisters, At) then
   begin
     AError := 'no address for ' + Head;
     Exit;

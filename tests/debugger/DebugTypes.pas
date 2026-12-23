@@ -30,6 +30,11 @@ type
 var
   Counter: Integer = 41;
 
+threadvar
+  { in the running thread's block, not at the address of its first value }
+  Asked: Integer;
+  Corner: TPoint2;
+
 procedure ShowTypes;
 { the debugger's calls: a fifth argument on the stack; a call that raises }
 function WeightedSum(A, B, C, D, E: Integer): Integer;
@@ -210,6 +215,8 @@ begin
   SetLength(List, 2);
   List[0] := 5;
   List[1] := 6;
+  Asked := 17;
+  Corner.Y := 18;
   Inc(Counter);
   Bump(Count, 0);
   Counter := Counter + Failing(0) + Slow(0) + Trunc(Scaled(1, 1) + Mixed(0, 0, 0, 0, 0)) + MakePoint(0, 0).X + MakeTriple(0).X + PointSum(Point) + MoveBy(Point, 0) + TripleSum(MakeTriple(0)) + Length(Greeting('', 0)) + Box.Area(0) + Length(Box.Caption('')) + Trunc(Box.Half) + Box.Doubled + WeightedSum(0, 0, 0, 0, 0);

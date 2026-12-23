@@ -196,6 +196,11 @@ wrong = {k: shown.get(k) for k, v in expected.items() if shown.get(k) != v}
 check(not wrong, 'debugger: locals of each kind', (wrong, shown))
 when = next((v for v in shown_full if v['name'] == 'When'), {})
 check(when.get('type') == 'TDateTime' and when.get('value') == '45351.5', 'debugger: a TDateTime with its type name (the visualizer)', when)
+threads_own = {}
+for expr in ('Asked', 'Corner.Y', 'Asked + 1'):
+    send({'cmd': 'eval', 'expr': expr, 'id': expr})
+    threads_own[expr] = (wait('value') or {}).get('value')
+check(threads_own == {'Asked': '17', 'Corner.Y': '18', 'Asked + 1': '18'}, "debugger: a threadvar's value in the stopped thread", threads_own)
 results = {}
 for expr in ('Counter', 'Box.Title', 'Point.Y', 'Numbers[2]', 'Total', 'Nothing', 'List[1]'):
     send({'cmd': 'eval', 'expr': expr, 'id': expr})
