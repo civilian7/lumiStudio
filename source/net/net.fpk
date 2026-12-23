@@ -1,7 +1,8 @@
 package net;
 
 { The platform's sockets (source\net, SC's socket units: tools\netport\port.py): Winsock over IOCP, IP
-  addresses and access lists, UDP, raw sockets, DNS records, the network interfaces. No native library.
+  addresses and access lists, UDP, raw sockets, DNS records, the network interfaces; a program as an MCP server over
+  standard input and output. No native library.
   Over it, by what they do: nettls (TLS over OpenSSL), nethttp (the TCP, HTTP and WebSocket clients), netserver
   (the HTTP and WebSocket servers), netapiclient (the API client tool's engine). Run-only. }
 {$RUNONLY}
@@ -30,6 +31,7 @@ contains
   Net.RawSocket,
   Net.UdpSocket,
   Net.NetworkInterfaces,
-  Net.Logger;
+  Net.Logger,
+  Net.McpServer;
 
 end.

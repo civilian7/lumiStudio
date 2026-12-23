@@ -1,0 +1,84 @@
+program McpApp;
+
+{ A windowed application as an MCP server (Net.McpServer) over the pipes it is started with, for test_mcp.py. }
+
+{$APPTYPE GUI}
+
+{$REGION 'uses'}
+uses
+  System.SysUtils,
+  System.Json,
+  Net.McpServer;
+{$ENDREGION}
+
+const
+  { what a PNG begins with, and a byte over 127 is in it }
+  PNG_BYTES: array[0..7] of Byte = ($89, $50, $4E, $47, $0D, $0A, $1A, $0A);
+
+procedure AddTools(AServer: TMcpServer);
+begin
+  AServer.AddTool('echo', 'Gives the text back',
+    '{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}',
+    procedure(AArguments: TJsonObject; AResult: TMcpResult)
+    begin
+      { a program's own writing must not get into the protocol }
+      WriteLn('echo was called');
+      AResult.AddText(AArguments.S['text']);
+    end, [mhReadOnly, mhIdempotent]).Title := 'Echo';
+
+  AServer.AddTool('picture', 'A picture and a word', '',
+    procedure(AArguments: TJsonObject; AResult: TMcpResult)
+    begin
+      var Picture: TBytes;
+      SetLength(Picture, Length(PNG_BYTES));
+      Move(PNG_BYTES, Picture[0], Length(PNG_BYTES));
+      AResult.AddPng(Picture);
+      AResult.AddText('drawn');
+    end);
+
+  AServer.AddTool('sum', 'Adds two numbers', '{"type":"object","properties":{"a":{"type":"number"},"b":{"type":"number"}}}',
+    procedure(AArguments: TJsonObject; AResult: TMcpResult)
+    begin
+      AResult.Structured := JsonObjectOf(['sum', AArguments.I['a'] + AArguments.I['b']]);
+    end).OutputSchema := '{"type":"object","properties":{"sum":{"type":"number"}}}';
+
+  AServer.AddTool('fail', 'Always fails', '',
+    procedure(AArguments: TJsonObject; AResult: TMcpResult)
+    begin
+      AResult.AddText('half done');
+      raise Exception.Create('it failed on purpose');
+    end, [mhDestructive]);
+end;
+
+{ what AddTool must refuse: the number of refusals }
+function Refusals(AServer: TMcpServer): Integer;
+
+  procedure Refused(const AName, ASchema: string);
+  begin
+    try
+      AServer.AddTool(AName, '', ASchema, procedure(AArguments: TJsonObject; AResult: TMcpResult) begin end);
+    except
+      on EMcpError do
+        Inc(Result);
+    end;
+  end;
+
+begin
+  Result := 0;
+  Refused('two words', '');
+  Refused('', '');
+  Refused('echo', '');
+  Refused('listed', '[1]');
+  Refused('typed', '{"type":"string"}');
+end;
+
+begin
+  var Server := TMcpServer.Create('McpApp', '1.2.3');
+  try
+    AddTools(Server);
+    Server.Instructions := 'refusals: ' + IntToStr(Refusals(Server));
+    Server.RunStdio;
+  finally
+    Server.Free;
+  end;
+end.

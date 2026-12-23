@@ -257,7 +257,7 @@ for script, name, marker in [('rtl/math/run_math.py', 'math', 'MATH SUITE OK'), 
     check(run.returncode == 0 and marker in script_out, name + ': ' + marker, script_out[-600:])
 for project in ['ai', 'net/adopt', 'net/pipe', 'db/jsondataset', 'db/restdataset', 'rtl/global', 'rtl/callstack', 'rtl/maskutils', 'rtl/markdown', 'rtl/utilities', 'script/quickjsbridge', 'script/quickjsengine', 'script/websocket', 'script/formscript',
                 'vcl/cssbridge', 'vcl/hint', 'vcl/toast', 'vcl/fontcombo', 'vcl/controls', 'vcl/htmltext', 'vcl/aichat',
-                'vcl/photos', 'vcl/imagebox', 'vcl/wizard', 'chart/render']:
+                'vcl/photos', 'vcl/imagebox', 'vcl/wizard', 'vcl/about', 'chart/render']:
     run = subprocess.run([str(ROOT / 'bin' / 'lumi.exe'), 'tests', str(ROOT / 'tests' / project)], capture_output=True,
                          timeout=600, creationflags=FLAGS)
     tests_out = run.stdout.decode('utf-8', 'replace')
@@ -593,6 +593,13 @@ design = json.loads(lines[-1]) if lines else {}
 design_checks = design.get('checks', [])
 check(run.returncode == 0 and design.get('ok'), 'design host: lumidesign check',
       f'{sum(c["pass"] for c in design_checks)}/{len(design_checks)} checks')
+
+# 5a. a program as an MCP server over standard input and output (Net.McpServer)
+code, result = lumi('build', ROOT / 'tests' / 'net' / 'mcp')
+run = subprocess.run([sys.executable, '-I', '-X', 'utf8', str(ROOT / 'tests' / 'net' / 'mcp' / 'test_mcp.py')], capture_output=True, timeout=120,
+                     creationflags=FLAGS)
+check(code == 0 and run.returncode == 0, 'net: an MCP server over standard input and output',
+      '; '.join(l for l in run.stdout.decode('utf-8', 'replace').splitlines() if l.startswith('FAIL')) or run.stderr.decode('utf-8', 'replace')[-200:])
 
 # 5b. it ends clean with every design package loaded and unloaded again: a text a package registered (System.Lang)
 #     was still that package's memory, and the exit faulted
