@@ -56,6 +56,7 @@ type
     FSecretFile: string;
     FReport: TJsonObject;
     FServices: TServicesFolder;
+    FUserName: string;
     function Ask(const ACommand: string): TJsonObject;
     { runs in the supervisor when there is one }
     function Check(const AFileName: string; ANext, AWithDatabases: Boolean): TJsonObject;
@@ -68,7 +69,7 @@ type
     procedure AddTexts(const AKey: string; ATexts: TJsonArray);
     { the way of every change; the result is in the report }
     procedure Apply(const AChange: TChange);
-    procedure CheckChange(const AChange: TChange);
+    procedure CheckChange(const AChange: TChange; AWithDatabases: Boolean = False);
     { stops the server, puts the files in their places and starts it; takes all back when it does not come up }
     procedure PutInPlace(const AChange: TChange; const ABefore: string; const APaths: TArray<string>);
     procedure ReplaceFiles(const AChange: TChange; const ABefore: string);
@@ -78,12 +79,17 @@ type
     procedure StopServer;
     { starts it and waits until it is ready; '' or why it is not }
     function StartServer: string;
+    function TryStart: string;
     { around the work of a change: one at a time, a refusal into the report }
     procedure Change(const AAction: string; const AWork: TProc);
     procedure ApplyRoot(ARoot: TJsonObject; AHasServices: Boolean);
     procedure Stage(const APackageFile: string; const AShared: TArray<string>);
     procedure DropPackage(ARoot: TJsonObject; const APackage: string);
     procedure WarnAboutRoutes(ABefore, AAfter: TJsonObject);
+    { the build of the service there is, against ANew }
+    procedure CompareService(const APackage, AName: string; ANew: TJsonObject);
+    { AText as a change, with the folder to come when packages come or go }
+    function PrepareDraft(const AText: string; const APackages: TArray<string>): TChange;
   public
     { AServicesFolder: '' for the supervisor's, or the one beside this program }
     constructor Create(const AConfigFile, AServicesFolder: string);
@@ -95,6 +101,8 @@ type
     function RunningServices: TJsonObject;
     { the databases of the configuration, without passwords; with the state of their pools when the server runs }
     function Databases: TJsonObject;
+    { an address that lets this user into the console, once and soon }
+    function ConsoleAddress: string;
     { stops or starts the server and waits for it }
     procedure Start;
     procedure Stop;
@@ -124,6 +132,16 @@ type
     { back to a configuration of the history; '' takes the last change back, its services as well }
     procedure Rollback(const AStamp: string);
 
+    { A change put together elsewhere, step by step: the configuration AText and the package files it needs besides those
+      that are there. ABefore is the text it was made from; when another one is there by now it is refused }
+    procedure ApplyDraft(const AText, ABefore: string; const APackages: TArray<string>);
+    { the check of it alone; Report has its "databases" with AWithDatabases }
+    procedure CheckDraft(const AText: string; const APackages: TArray<string>; AWithDatabases: Boolean);
+    { what a package that is to come has: Report has its "services", and warnings where one is there in another build }
+    procedure LookAtPackage(const APackageFile: string; const AShared: TArray<string>);
+    { the configuration as it is written; an empty object when there is none }
+    function ConfigText: string;
+
     property DryRun: Boolean read FDryRun write FDryRun;
     property NoRestart: Boolean read FNoRestart write FNoRestart;
     property History: THistory read FHistory;
@@ -132,6 +150,8 @@ type
     { of the last change: action, result (ResultDone ...), changed, warnings, errors, server }
     property Report: TJsonObject read FReport;
     property ServicesFolder: TServicesFolder read FServices;
+    { who the record of changes names; the account this program runs as when nobody says }
+    property UserName: string read FUserName write FUserName;
   end;
 
 implementation
@@ -179,6 +199,7 @@ begin
   inherited Create;
   FConfigFile := ExpandFileName(AConfigFile);
   FHistory := THistory.Create(FConfigFile);
+  FUserName := CurrentUser;
   FReport := TJsonObject.Create;
   SetSecretFolder(ExtractFilePath(FConfigFile));
 
@@ -213,12 +234,19 @@ begin
   Result := State = csThere;
 end;
 
+function TServerAdmin.ConsoleAddress: string;
+begin
+  var Answer := autofree Ask('console');
+  Result := Answer.S['address'];
+end;
+
 function TServerAdmin.Ask(const ACommand: string): TJsonObject;
 begin
   if not HasSupervisor then
     raise ERefusedChange.CreateFmt('no supervisor runs %s: start one with lumiserver supervise', [FConfigFile]);
   var Question := autofree TJsonObject.Create;
   Question.S['command'] := ACommand;
+  Question.S['user'] := FUserName;
   Result := AskSupervisor(FConfigFile, Question, 15000);
   if Result = nil then
     raise Exception.Create('the supervisor does not answer');
@@ -308,7 +336,7 @@ begin
   end;
 end;
 
-function TServerAdmin.StartServer: string;
+function TServerAdmin.TryStart: string;
 begin
   var Started := Now;
   var Restarts: Integer;
@@ -323,6 +351,8 @@ begin
     var Answer := autofree Status;
     if Answer.O['worker'].B['ready'] then
       Exit('');
+    if Answer.S['state'] = 'stopped' then
+      Exit('the server was stopped');
     if Answer.I['restarts'] > Restarts then
     begin
       var Errors := ErrorsSince(LogFolder, Started);
@@ -332,6 +362,17 @@ begin
       Exit(Format('the server is not ready after %d seconds', [StartSeconds]));
     Sleep(PollMs);
   until False;
+end;
+
+function TServerAdmin.StartServer: string;
+begin
+  { whatever happens on the way, the change has not come up }
+  try
+    Result := TryStart;
+  except
+    on E: Exception do
+      Result := E.Message;
+  end;
 end;
 
 procedure TServerAdmin.Start;
@@ -407,8 +448,9 @@ function TServerAdmin.LogFolder: string;
 begin
   if not HasSupervisor then
     Exit(LogFolderOf(FConfigFile, ''));
+  { the configuration may name another one since the supervisor started }
   var Answer := autofree Status;
-  Result := Answer.S['log'];
+  Result := LogFolderOf(FConfigFile, Answer.S['log']);
 end;
 
 { the files }
@@ -478,7 +520,7 @@ procedure TServerAdmin.RecordChange(const AChange: TChange; const AStamp: string
 begin
   var Entry := autofree TJsonObject.Create;
   Entry.S['time'] := DateToISO8601(Now, False);
-  Entry.S['user'] := CurrentUser;
+  Entry.S['user'] := FUserName;
   Entry.S['action'] := FReport.S['action'];
   for var Path in APaths do
     Entry.A['changed'].Add(Path);
@@ -492,12 +534,14 @@ begin
 end;
 
 { the configuration to come beside the one there is, so that what is relative in it is found }
-procedure TServerAdmin.CheckChange(const AChange: TChange);
+procedure TServerAdmin.CheckChange(const AChange: TChange; AWithDatabases: Boolean);
 begin
   var Candidate := FConfigFile + NextFolder;
   TFile.WriteAllBytes(Candidate, TEncoding.UTF8.GetBytes(AChange.Text));
   try
-    var Checked := autofree Check(ExtractFileName(Candidate), AChange.HasServices, False);
+    var Checked := autofree Check(ExtractFileName(Candidate), AChange.HasServices, AWithDatabases);
+    if AWithDatabases then
+      FReport.A['databases'].Assign(Checked.A['databases']);
     AddTexts('warnings', Checked.A['warnings']);
     if Checked.B['ok'] then
       Exit;
@@ -799,6 +843,20 @@ begin
     end);
 end;
 
+procedure TServerAdmin.CompareService(const APackage, AName: string; ANew: TJsonObject);
+begin
+  { a file that is broken or gone is no reason to keep it }
+  try
+    var Described := autofree Describe(APackage, False);
+    var Old := FindNamed(Described.A['services'], AName);
+    if Old <> nil then
+      WarnAboutRoutes(Old, ANew);
+  except
+    on E: ERefusedChange do
+      FReport.A['warnings'].Add('the build there is cannot be compared: ' + E.Message);
+  end;
+end;
+
 procedure TServerAdmin.ReplaceService(const APackageFile: string; const AShared: TArray<string>);
 begin
   var Package := ExtractFileName(APackageFile);
@@ -822,16 +880,7 @@ begin
         Inc(Replaced);
         var Entry := Root.O['services'].O[Name];
         var OldPackage := Entry.S['package'];
-        { a file that is broken or gone is no reason to keep it }
-        try
-          var OldDescribed := autofree Describe(OldPackage, False);
-          var Old := FindNamed(OldDescribed.A['services'], Name);
-          if Old <> nil then
-            WarnAboutRoutes(Old, Found.O[I]);
-        except
-          on E: ERefusedChange do
-            FReport.A['warnings'].Add('the build there is cannot be compared: ' + E.Message);
-        end;
+        CompareService(OldPackage, Name, Found.O[I]);
         Entry.S['package'] := Package;
         DropPackage(Root, OldPackage);
       end;
@@ -987,6 +1036,88 @@ begin
         end;
       end;
       Apply(Coming);
+    end);
+end;
+
+{ a change made elsewhere }
+
+function TServerAdmin.ConfigText: string;
+begin
+  Result := ReadText;
+end;
+
+function PackagesOf(ARoot: TJsonObject): TArray<string>;
+begin
+  Result := nil;
+  if not ARoot.Contains('services') then
+    Exit;
+  var Services := ARoot.O['services'];
+  for var I := 0 to Services.Count - 1 do
+    Result := Result + [Services.O[Services.Names[I]].S['package']];
+end;
+
+function TServerAdmin.PrepareDraft(const AText: string; const APackages: TArray<string>): TChange;
+begin
+  Result := Default(TChange);
+  Result.Text := AText;
+  var Before := autofree ReadRoot;
+  var After := autofree ParseRoot(AText);
+  var Unused: TArray<string> := nil;
+  for var Package in PackagesOf(Before) do
+    if Length(ServicesOf(After, Package)) = 0 then
+      Unused := Unused + [Package];
+  Result.HasServices := (Length(APackages) > 0) or (Length(Unused) > 0);
+  if not Result.HasServices then
+    Exit;
+
+  if Length(APackages) = 0 then
+    FServices.Prepare(FServices.Current)
+  else
+    Stage(APackages[0], Copy(APackages, 1, Length(APackages) - 1));
+  for var Package in Unused do
+    DropPackage(After, Package);
+end;
+
+procedure TServerAdmin.ApplyDraft(const AText, ABefore: string; const APackages: TArray<string>);
+begin
+  Change('console',
+    procedure
+    begin
+      if ReadText <> ABefore then
+        raise ERefusedChange.CreateFmt('%s was changed by somebody else meanwhile', [FConfigFile]);
+      var Coming := PrepareDraft(AText, APackages);
+      Apply(Coming);
+    end);
+end;
+
+procedure TServerAdmin.CheckDraft(const AText: string; const APackages: TArray<string>; AWithDatabases: Boolean);
+begin
+  Change('check',
+    procedure
+    begin
+      var Coming := PrepareDraft(AText, APackages);
+      CheckChange(Coming, AWithDatabases);
+      FReport.S['result'] := ResultChecked;
+    end);
+end;
+
+procedure TServerAdmin.LookAtPackage(const APackageFile: string; const AShared: TArray<string>);
+begin
+  Change('look at ' + ExtractFileName(APackageFile),
+    procedure
+    begin
+      Stage(APackageFile, AShared);
+      var Described := autofree Describe(ExtractFileName(APackageFile), True);
+      FReport.A['services'].Assign(Described.A['services']);
+      var Root := autofree ReadRoot;
+      var Found := FReport.A['services'];
+      for var I := 0 to Found.Count - 1 do
+      begin
+        var Name := Found.O[I].S['name'];
+        if Root.Contains('services') and Root.O['services'].Contains(Name) then
+          CompareService(Root.O['services'].O[Name].S['package'], Name, Found.O[I]);
+      end;
+      FReport.S['result'] := ResultChecked;
     end);
 end;
 

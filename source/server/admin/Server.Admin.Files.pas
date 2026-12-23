@@ -49,6 +49,8 @@ type
     { keeps the text; the name it can be asked for by }
     function Keep(const AText: string): string;
     function TextOf(const AStamp: string): string;
+    { whether the configuration of AStamp is still kept }
+    function Has(const AStamp: string): Boolean;
     procedure AddChange(AEntry: TJsonObject);
     { the newest first; at most ACount }
     procedure ReadChanges(AEntries: TJsonArray; ACount: Integer);
@@ -262,9 +264,14 @@ begin
     System.SysUtils.DeleteFile(Files[I]);
 end;
 
+function THistory.Has(const AStamp: string): Boolean;
+begin
+  Result := (AStamp <> '') and (AStamp = ExtractFileName(AStamp)) and FileExists(FileOf(AStamp));
+end;
+
 function THistory.TextOf(const AStamp: string): string;
 begin
-  if (AStamp = '') or (AStamp <> ExtractFileName(AStamp)) or not FileExists(FileOf(AStamp)) then
+  if not Has(AStamp) then
     raise EArgumentException.CreateFmt('there is no configuration of "%s": see lumiserverctl history', [AStamp]);
   Result := TFile.ReadAllText(FileOf(AStamp), TEncoding.UTF8);
 end;

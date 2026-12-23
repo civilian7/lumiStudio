@@ -75,9 +75,9 @@ const
     and archives (lumicompress.dll); ripgrep searching many files (lumiripgrep.dll); script JavaScript without the screen (lumiquickjs.dll); net the sockets, nettls TLS (OpenSSL), nethttp the
     clients (TCP, HTTP, REST, WebSocket), netserver the HTTP and WebSocket servers, netapiclient the API client tool's, scriptnet a script's WebSocket
     (over script and nethttp); server the service contract and the server that runs services, serveradmin its
-    administration (lumiserverctl); rtlwinx the Windows-only units
+    administration (lumiserverctl) and serverconsole that one's web pages; rtlwinx the Windows-only units
     over rtl (registry, COM, shell interfaces, WinRT) }
-  PlatformPackages: array[0..44] of string = ('rtlwin', 'rtl', 'rtlwinx', 'dbrtl', 'dbsql', 'dataexport', 'dataexcel', 'compress', 'ripgrep', 'script', 'net', 'nettls', 'nethttp', 'netserver', 'netapiclient', 'scriptnet', 'dbrest', 'server', 'serveradmin', 'vcl', 'vclctrls', 'vclgrid', 'vcldb',
+  PlatformPackages: array[0..45] of string = ('rtlwin', 'rtl', 'rtlwinx', 'dbrtl', 'dbsql', 'dataexport', 'dataexcel', 'compress', 'ripgrep', 'script', 'net', 'nettls', 'nethttp', 'netserver', 'netapiclient', 'scriptnet', 'dbrest', 'server', 'serveradmin', 'serverconsole', 'vcl', 'vclctrls', 'vclgrid', 'vcldb',
     'vclpivot', 'vclbarcode', 'vclboards', 'vcldock', 'vcleditor',
     'vcleditorcode', 'vcleditordiff', 'vcleditorsql', 'vcleditormd', 'vcleditordb', 'vcllottie', 'vclwebview', 'vclterminal', 'vclmermaid', 'vclscript', 'vclchart', 'vclx',
     'vclinspector', 'vclapp', 'vclxweb', 'designide', 'testing');
@@ -1564,7 +1564,7 @@ end;
 { the source of a package of the platform's (source\rtl, vcl, testing) }
 function PlatformDpk(const APackage: string): string;
 begin
-  for var Folder in ['rtl', 'data', 'net', 'server', 'server\admin', 'vcl', 'testing'] do
+  for var Folder in ['rtl', 'data', 'net', 'server', 'server\admin', 'server\console', 'vcl', 'testing'] do
   begin
     Result := PlatformDir + 'source\' + Folder + '\' + APackage + '.fpk';
     if FileExists(Result) then
@@ -1902,7 +1902,7 @@ begin
   { and the RTL's units: a unit no longer built must not stay to be found }
   ClearDir(LibDir + 'rtl\');
   ClearDir(RedistDir);
-  Say('  lib: rtlwin, rtl, rtlwinx, dbrtl, dbsql, dataexport, dataexcel, compress, ripgrep, script, net, nettls, nethttp, netserver, netapiclient, scriptnet, dbrest, server, serveradmin, vcl, vclctrls, vclgrid, vcldb, vcleditor*, vcllottie, vclwebview, vclterminal, vclmermaid, vclscript, vclchart, vclx, designide, testing -> ' + LibDir);
+  Say('  lib: rtlwin, rtl, rtlwinx, dbrtl, dbsql, dataexport, dataexcel, compress, ripgrep, script, net, nettls, nethttp, netserver, netapiclient, scriptnet, dbrest, server, serveradmin, serverconsole, vcl, vclctrls, vclgrid, vcldb, vcleditor*, vcllottie, vclwebview, vclterminal, vclmermaid, vclscript, vclchart, vclx, designide, testing -> ' + LibDir);
   { first the RTL's units (source\rtl) with the Windows API bindings (source\rtl\win32) they call through winrtl }
   Result := BuildRtl;
   if not Result then
@@ -2007,6 +2007,9 @@ begin
   if Result then
     Result := BuildPackage(PlatformDir + 'source\server\admin\serveradmin.fpk', '147000000', ['@' + NetDir + '\net.cfg'],
       [LibDir, PlatformDir + 'source\server\admin', NetDir]);
+  if Result then
+    Result := BuildPackage(PlatformDir + 'source\server\console\serverconsole.fpk', '147800000',
+      ['@' + NetDir + '\net.cfg'], [LibDir, PlatformDir + 'source\server\console', NetDir]);
   { the visual library: ui (the base), data, controls }
   if Result then
     Result := BuildControls;

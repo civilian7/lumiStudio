@@ -127,6 +127,11 @@ type
   protected
     { nil: no token; raises a 401 for one that is not to be trusted }
     function Authenticate(ARequest: TServerRequest): TServiceUser; virtual;
+    { before anything else; True: the request is answered. An EServiceError is an answer as well }
+    function AnswerFirst(ARequest: TServerRequest; AAnswer: TServerAnswer; const ARequestId: string): Boolean; virtual;
+    { the line of the access log }
+    procedure WriteAccess(ARequest: TServerRequest; AAnswer: TServerAnswer; const ALine: string;
+      AElapsedMs: Int64); virtual;
   public
     { ASource and ATokens are the caller's; both may be nil. ADescribing: the services are added for their shape, AConfig
       says nothing of them }
@@ -160,6 +165,8 @@ type
 
 { the reason phrase of a status }
 function StatusTitle(AStatus: Integer): string;
+{ the values of an address after the ?, decoded; the caller's to free }
+function QueryValues(const AQuery: string): TStringList;
 
 implementation
 
@@ -767,7 +774,7 @@ end;
 procedure TServicePipeline.DoRequest(ARequest: TServerRequest; AAnswer: TServerAnswer; const ARequestId: string;
   var ATrace: TRequestTrace);
 begin
-  if DoHealth(ARequest, AAnswer, ARequestId) then
+  if AnswerFirst(ARequest, AAnswer, ARequestId) or DoHealth(ARequest, AAnswer, ARequestId) then
     Exit;
   ATrace.IsCounted := True;
   if Length(ARequest.Body) > FConfig.Limits.bodyBytes then
@@ -787,6 +794,21 @@ begin
   finally
     AtomicDecrement(FActive);
   end;
+end;
+
+function TServicePipeline.AnswerFirst(ARequest: TServerRequest; AAnswer: TServerAnswer;
+  const ARequestId: string): Boolean;
+begin
+  Result := False;
+end;
+
+procedure TServicePipeline.WriteAccess(ARequest: TServerRequest; AAnswer: TServerAnswer; const ALine: string;
+  AElapsedMs: Int64);
+begin
+  if AElapsedMs >= SlowMilliseconds then
+    TLog.Instance.Warn(ALine + ' slow', AccessTag)
+  else
+    TLog.Instance.Info(ALine, AccessTag);
 end;
 
 procedure TServicePipeline.Handle(ARequest: TServerRequest; AAnswer: TServerAnswer);
@@ -842,10 +864,7 @@ begin
   { without what is after the ? : people put names and numbers of persons there }
   var Line := Format('%s %s %s %d %dms %s %s', [RequestId, OneLine(ARequest.Method), OneLine(ARequest.Path),
     AAnswer.Status, Elapsed, ARequest.PeerAddress, if Trace.UserName = '' then '-' else OneLine(Trace.UserName)]);
-  if Elapsed >= SlowMilliseconds then
-    TLog.Instance.Warn(HideSecrets(Line + ' slow'), AccessTag)
-  else
-    TLog.Instance.Info(HideSecrets(Line), AccessTag);
+  WriteAccess(ARequest, AAnswer, HideSecrets(Line), Elapsed);
 end;
 
 procedure TServicePipeline.Refuse(AStatus: Integer; const AText, APeerAddress: string; AAnswer: TServerAnswer);

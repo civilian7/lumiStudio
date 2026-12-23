@@ -1,0 +1,5 @@
+#pragma code_page(65001)
+CONSOLE_PAGE RCDATA "web/console.html"
+CONSOLE_STYLE RCDATA "web/console.css"
+CONSOLE_SCRIPT RCDATA "web/console.js"
+CONSOLE_TEXTS RCDATA "web/texts.js"

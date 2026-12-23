@@ -10,6 +10,7 @@ uses
   System.IOUtils,
   System.Json,
   Winapi.Windows,
+  Winapi.ShellAPI,
   Server.Admin,
   Server.Admin.Log,
   Server.Log,
@@ -23,6 +24,7 @@ const
   HistoryLines = 20;
   Usage =
     '''
+    lumiserverctl console                        opens the web pages of the administration
     lumiserverctl status | start | stop | restart
     lumiserverctl check [--databases]
     lumiserverctl service list
@@ -74,6 +76,7 @@ type
     procedure Say(AJson: TJsonObject; const AText: string);
     procedure SayChange;
     procedure SayCheck(AReport: TJsonObject);
+    procedure RunConsole;
     procedure RunServerCommand;
     procedure RunService;
     procedure RunDatabase;
@@ -318,6 +321,24 @@ end;
 
 { the commands }
 
+{ with --json the address is given and nothing opened }
+procedure TControlProgram.RunConsole;
+begin
+  Expect(1, 1, []);
+  var Address := FAdmin.ConsoleAddress;
+  if Has('--json') then
+  begin
+    var Answer := autofree TJsonObject.Create;
+    Answer.S['address'] := Address;
+    WriteOutput(Answer.ToJSON);
+    Exit;
+  end;
+  { the shell opens it: a browser this program started would have an administrator's rights as well }
+  if ShellExecute(0, nil, 'explorer.exe', PChar('"' + Address + '"'), nil, SW_SHOWNORMAL) <= 32 then
+    RaiseLastOSError;
+  WriteOutput('the console opens in the browser');
+end;
+
 procedure TControlProgram.RunServerCommand;
 begin
   var Command := Word(0);
@@ -523,7 +544,7 @@ function TControlProgram.Run: Integer;
 begin
   ReadCommandLine;
   var Command := Word(0);
-  if not Contains(['status', 'start', 'stop', 'restart', 'check', 'service', 'db', 'secret', 'log', 'history', 'rollback',
+  if not Contains(['console', 'status', 'start', 'stop', 'restart', 'check', 'service', 'db', 'secret', 'log', 'history', 'rollback',
     'apply'], Command) then
     raise EUsage.Create(if Command = '' then 'a command is needed' else Command + ' is no command');
 
@@ -531,6 +552,7 @@ begin
   FAdmin.DryRun := Has('--dry-run');
   FAdmin.NoRestart := Has('--no-restart');
   case Command of
+    'console': RunConsole;
     'service': RunService;
     'db': RunDatabase;
     'secret': RunSecret;

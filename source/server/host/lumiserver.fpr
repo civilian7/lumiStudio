@@ -27,6 +27,8 @@ uses
 
 const
   ExitUsage = 3;
+  { the web pages of the administration; without the file there are none }
+  ConsolePackage = 'serverconsole.fpl';
   Commands: array of string = ['run', 'supervise', 'service', 'worker', 'check', 'describe'];
   Usage =
     '''
@@ -102,6 +104,12 @@ begin
     begin
       LoadServicePackages(AConfig, ServicesFolder, AErrors);
     end;
+  var LoadConsole: TConsoleLoad :=
+    function: string
+    begin
+      var Package := ExtractFilePath(ParamStr(0)) + ConsolePackage;
+      Result := if FileExists(Package) then LoadPackageFile(Package, ServicesFolder) else '';
+    end;
 
   if Line.Command = 'run' then
     Result := RunServer(FileName, Load)
@@ -116,9 +124,9 @@ begin
   else if Line.Command = 'worker' then
     Result := RunWorker(ExpandFileName(FileName), ServicesFolder, Line.LogFolder, Load)
   else if Line.Command = 'supervise' then
-    Result := RunSupervisor(ExpandFileName(FileName), ServicesFolder)
+    Result := RunSupervisor(ExpandFileName(FileName), ServicesFolder, LoadConsole)
   else
-    Result := RunWindowsService(ExpandFileName(FileName), ServicesFolder);
+    Result := RunWindowsService(ExpandFileName(FileName), ServicesFolder, LoadConsole);
 end;
 
 begin

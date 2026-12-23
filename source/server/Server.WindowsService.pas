@@ -10,8 +10,13 @@ unit Server.WindowsService;
 
 interface
 
+{$REGION 'uses'}
+uses
+  Server.Supervisor;
+{$ENDREGION}
+
 { 0, or 1 when the service manager did not start this process or the supervisor failed }
-function RunWindowsService(const AConfigFile, AServicesFolder: string): Integer;
+function RunWindowsService(const AConfigFile, AServicesFolder: string; const ALoadConsole: TConsoleLoad): Integer;
 
 implementation
 
@@ -25,8 +30,7 @@ uses
   Winapi.WinSvc,
   Server.Log,
   Server.Secrets,
-  Server.StopSignal,
-  Server.Supervisor;
+  Server.StopSignal;
 {$ENDREGION}
 
 const
@@ -108,7 +112,7 @@ begin
   end;
 end;
 
-procedure RunAsService(const AConfigFile, AServicesFolder: string);
+procedure RunAsService(const AConfigFile, AServicesFolder: string; const ALoadConsole: TConsoleLoad);
 begin
   { a service has no console: without a log its faults would be nowhere }
   var LogFolder := LogFolderOf(AConfigFile, 'log');
@@ -121,6 +125,7 @@ begin
         if StopEvent.WaitFor(0) = wrSignaled then
           Report(SERVICE_STOP_PENDING);
       end;
+    Supervisor.OpenConsole(ALoadConsole);
     Report(SERVICE_RUNNING);
     Supervisor.Run;
   except
@@ -134,7 +139,7 @@ begin
   CloseServerLog;
 end;
 
-function RunWindowsService(const AConfigFile, AServicesFolder: string): Integer;
+function RunWindowsService(const AConfigFile, AServicesFolder: string; const ALoadConsole: TConsoleLoad): Integer;
 begin
   Registered := TEvent.Create(nil, True, False, '');
   Finished := TEvent.Create(nil, True, False, '');
@@ -150,7 +155,7 @@ begin
 
     Result := 0;
     try
-      RunAsService(AConfigFile, AServicesFolder);
+      RunAsService(AConfigFile, AServicesFolder, ALoadConsole);
       Report(SERVICE_STOPPED);
     except
       Result := 1;

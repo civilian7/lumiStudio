@@ -15,9 +15,27 @@ uses
   Server.WorkerProcess;
 {$ENDREGION}
 
+const
+  { beside the configuration: "enabled": false leaves the console out, the rest is the console's own }
+  ConsoleSettingsFile = 'console.json';
+
 type
+  { the administration's web pages, which are in a package of their own: a server without it has none }
+  TSupervisorConsole = class
+  public
+    constructor Create(const AConfigFile, AServicesFolder: string); virtual;
+    { an address that lets AUser in, once and soon }
+    function NewAddress(const AUser: string): string; virtual; abstract;
+  end;
+  TSupervisorConsoleClass = class of TSupervisorConsole;
+  { loads that package; '' or what is wrong }
+  TConsoleLoad = reference to function: string;
+
   TSupervisor = class
   strict private
+    FConsole: TSupervisorConsole;
+    { no worker is started any more }
+    FIsEnding: Boolean;
     FConfigFile, FLogFolder, FServicesFolder: string;
     FControl: TControlServer;
     { what the pipe's threads and the loop share }
@@ -50,6 +68,8 @@ type
     { raises when the configuration already has a supervisor }
     constructor Create(const AConfigFile, AServicesFolder, ALogFolder: string);
     destructor Destroy; override;
+    { without a console the server runs all the same: the log says why }
+    procedure OpenConsole(const ALoad: TConsoleLoad);
     { until Server.StopSignal asks for the stop; the worker is stopped then }
     procedure Run;
     { while a stop is under way, a few times a second }
@@ -61,7 +81,10 @@ type
 function LogFolderOf(const AConfigFile, ADefault: string): string;
 
 { the supervisor in a console window, until Ctrl+C. 0, or 1 when it did not start }
-function RunSupervisor(const AConfigFile, AServicesFolder: string): Integer;
+function RunSupervisor(const AConfigFile, AServicesFolder: string; const ALoadConsole: TConsoleLoad): Integer;
+
+{ in the initialization of the console's package }
+procedure RegisterConsole(AClass: TSupervisorConsoleClass);
 
 implementation
 
@@ -106,6 +129,35 @@ begin
     Result := TPath.Combine(ExtractFilePath(AConfigFile), Result);
 end;
 
+var
+  ConsoleClass: TSupervisorConsoleClass = nil;
+
+procedure RegisterConsole(AClass: TSupervisorConsoleClass);
+begin
+  ConsoleClass := AClass;
+end;
+
+constructor TSupervisorConsole.Create(const AConfigFile, AServicesFolder: string);
+begin
+  inherited Create;
+end;
+
+{ one that cannot be read turns nothing off: the console says what is wrong with it }
+function IsConsoleWanted(const AConfigFile: string): Boolean;
+begin
+  Result := True;
+  var FileName := ExtractFilePath(AConfigFile) + ConsoleSettingsFile;
+  if FileExists(FileName) then
+    try
+      var Root := autofree TJsonBaseObject.Parse(TFile.ReadAllText(FileName, TEncoding.UTF8));
+      Result := not (Root is TJsonObject) or not TJsonObject(Root).Contains('enabled') or
+        TJsonObject(Root).B['enabled'];
+    except
+      on Exception do
+        Result := True;
+    end;
+end;
+
 constructor TSupervisor.Create(const AConfigFile, AServicesFolder, ALogFolder: string);
 begin
   inherited Create;
@@ -130,11 +182,29 @@ end;
 
 destructor TSupervisor.Destroy;
 begin
+  { it asks over the pipe until its last change is through }
+  FConsole.Free;
   FControl.Free;
   FWorker.Free;
   FChanged.Free;
   FGuard.Free;
   inherited Destroy;
+end;
+
+procedure TSupervisor.OpenConsole(const ALoad: TConsoleLoad);
+begin
+  if not Assigned(ALoad) or not IsConsoleWanted(FConfigFile) then
+    Exit;
+  try
+    var Fault := ALoad();
+    if Fault <> '' then
+      raise Exception.Create(Fault);
+    if ConsoleClass <> nil then
+      FConsole := ConsoleClass.Create(FConfigFile, FServicesFolder);
+  except
+    on E: Exception do
+      TLog.Instance.Error('there is no console: ' + E.Message, LogTag);
+  end;
 end;
 
 { the pipe }
@@ -167,7 +237,7 @@ begin
   FGuard.Enter;
   try
     AAnswer.S['state'] := if FStopping then 'stopping'
-      else if FWorkerId = 0 then (if FIsWanted then 'waiting' else 'stopped')
+      else if FWorkerId = 0 then (if FIsWanted and not FIsEnding then 'waiting' else 'stopped')
       else if HasAnswer then 'running'
       else 'starting';
     AAnswer.L['processId'] := GetCurrentProcessId;
@@ -218,6 +288,8 @@ begin
     TLog.Instance.Info(ACommand + ' asked for', LogTag);
     FGuard.Enter;
     try
+      if FIsEnding and (ACommand <> 'stop') then
+        raise Exception.Create('the supervisor is ending');
       FIsWanted := ACommand <> 'stop';
       FRestartAsked := ACommand = 'restart';
       { a person is there: no waiting for the next try }
@@ -227,6 +299,12 @@ begin
       FGuard.Leave;
     end;
     FChanged.SetEvent;
+  end
+  else if ACommand = 'console' then
+  begin
+    if FConsole = nil then
+      raise Exception.Create('this server has no console');
+    AAnswer.S['address'] := FConsole.NewAddress(AQuestion.S['user']);
   end
   else
     raise EArgumentException.CreateFmt('"%s" is no command of the supervisor', [ACommand]);
@@ -382,11 +460,17 @@ begin
       end;
     WaitForChange;
   end;
+  FGuard.Enter;
+  try
+    FIsEnding := True;
+  finally
+    FGuard.Leave;
+  end;
   if FWorker <> nil then
     StopWorker;
 end;
 
-function RunSupervisor(const AConfigFile, AServicesFolder: string): Integer;
+function RunSupervisor(const AConfigFile, AServicesFolder: string; const ALoadConsole: TConsoleLoad): Integer;
 begin
   Result := 1;
   WatchConsole;
@@ -395,6 +479,7 @@ begin
     OpenServerLog(LogFolder, 'supervisor');
     try
       var Supervisor := autofree TSupervisor.Create(AConfigFile, AServicesFolder, LogFolder);
+      Supervisor.OpenConsole(ALoadConsole);
       Supervisor.Run;
       Result := 0;
     except
