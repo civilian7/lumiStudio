@@ -47,7 +47,7 @@
 {$R lumi.res}
 
 uses
-  Windows, Winsock2, SysUtils, Classes, System.IOUtils, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe, LumiDproj, LumiRun, LumiAbi, LumiProjectFile, System.SqlMapper, LumiDeploy, LumiInstaller, LumiAdded, Server.Releases, LumiDocs, LumiManual, LumiManualShot, LumiLint, LumiFormat, LumiTestRun, LumiApiChanges, LumiApiClient, LumiCi, Insight.Inspections, Insight.Format;
+  Windows, Winsock2, SysUtils, Classes, System.Math, System.Generics.Collections, System.IOUtils, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe, LumiDproj, LumiRun, LumiAbi, LumiProjectFile, System.SqlMapper, LumiDeploy, LumiInstaller, LumiAdded, Server.Releases, LumiDocs, LumiManual, LumiManualShot, LumiLint, LumiFormat, LumiTestRun, LumiApiChanges, LumiApiClient, LumiCi, LumiDfm, LumiMigrate, Insight.Inspections, Insight.Format;
 
 type
   TDiag = record
@@ -4328,6 +4328,10 @@ var
   PackageEject, PackageCheck: Boolean;
   { lumi ci init --force: over the workflow that is there }
   CiForce: Boolean;
+  { lumi migrate: where to, a project's own rules, the code page of texts that are not Unicode; its report (--json) }
+  MigrateOut, MigrateRules: string;
+  MigrateCodePage: Integer;
+  MigrateReport: TJsonObject;
 
 { a file name against a pattern of * and ? (case ignored) }
 function NameMatches(const AName, APattern: string): Boolean;
@@ -4791,6 +4795,8 @@ begin
       if ACommand = 'package' then
         O.O['package'] := JsonObjectOf(['dist', PackageDist, 'script', PackageScript, 'installer', PackageInstaller,
           'signed', PackageSigned]);
+      if Assigned(MigrateReport) then
+        O.O['migrate'] := MigrateReport.Clone;
       if Assigned(ManualOutput) then
         O.O['manual'] := ManualOutput.Clone;
       if Assigned(ManualResults) then
@@ -5155,6 +5161,277 @@ begin
   WriteUtf8(Workflow, WorkflowText(Projects, LumiVersion));
   OutputExe := Workflow;
   Say('  wrote ' + Workflow);
+  Result := True;
+end;
+
+function ReadJsonFile(const AFileName: string): TJsonObject; forward;
+
+{ ---- lumi migrate: a Delphi project's forms as the platform's (LumiMigrate; docs\design\delphi-migrate.md) ---- }
+
+{ the .dfm files under AFolder; Delphi's own folders, build output and hidden ones are not looked at }
+procedure FindDelphiForms(const AFolder: string; AFiles: TStringList);
+begin
+  var Found: TSearchRec;
+  if FindFirst(IncludeTrailingPathDelimiter(AFolder) + '*', faAnyFile, Found) = 0 then
+    try
+      repeat
+        var Name := IncludeTrailingPathDelimiter(AFolder) + Found.Name;
+        if (Found.Attr and faDirectory) <> 0 then
+        begin
+          if not Found.Name.StartsWith('.') and not Found.Name.StartsWith('__') and not SameText(Found.Name, 'Win32') and
+            not SameText(Found.Name, 'Win64') and not SameText(Found.Name, 'out') then
+            FindDelphiForms(Name, AFiles);
+        end
+        else if SameText(ExtractFileExt(Found.Name), '.dfm') then
+          AFiles.Add(Name);
+      until FindNext(Found) <> 0;
+    finally
+      FindClose(Found);
+    end;
+end;
+
+{ lumidesign's answer (one JSON object) }
+function AskDesignHost(const AArguments: array of string): TJsonObject;
+begin
+  var Output: string;
+  RunTool(ExtractFilePath(ParamStr(0)) + 'lumidesign.exe', AArguments, GetCurrentDir, Output);
+  var Start := Pos('{', Output);
+  Result := if Start > 0 then ParseJsonObject(Copy(Output, Start, MaxInt)) else nil;
+  if Result = nil then
+    raise Exception.Create('lumidesign gave no answer: ' + Copy(Trim(Output), 1, 400));
+end;
+
+function GradeName(AGrade: TMigrateGrade): string;
+begin
+  Result := if AGrade = mgTodo then 'todo' else 'check';
+end;
+
+function HasComponent(AObject: TDfmObject; const AName: string): Boolean;
+begin
+  for var Child in AObject.Children do
+    if SameText(Child.Name, AName) or HasComponent(Child, AName) then
+      Exit(True);
+  Result := False;
+end;
+
+{ the notes by what they are about, the most frequent first }
+function MigrateSummary(const ANotes: TArray<TMigrateNote>): TStringList;
+begin
+  Result := TStringList.Create;
+  var Counts := autofree TStringList.Create;
+  for var Item in ANotes do
+  begin
+    var Key := GradeName(Item.Grade) + #9 + Item.Subject + ': ' + Item.Text;
+    var Index := Counts.IndexOfName(Key.Replace('=', ' '));
+    if Index < 0 then
+      Counts.Add(Key.Replace('=', ' ') + '=1')
+    else
+      Counts.ValueFromIndex[Index] := IntToStr(StrToInt(Counts.ValueFromIndex[Index]) + 1);
+  end;
+  for var I := 0 to Counts.Count - 1 do
+    { todo before check }
+    Result.Add(Format('%s%.6d'#9'%s', [if Counts.Names[I].StartsWith('todo') then '1' else '0',
+      StrToInt(Counts.ValueFromIndex[I]), Counts.Names[I]]));
+  Result.Sort;
+  for var I := 0 to Result.Count div 2 - 1 do
+    Result.Exchange(I, Result.Count - 1 - I);
+end;
+
+{ lumi migrate <.dproj | .dfm | folder> --out=<new folder> [--check] [--rules=file.json] [--codepage=n]: nothing in the
+  source is touched. True: done; ATodo: something is left to a person }
+function MigrateCommand(out ATodo: Boolean): Boolean;
+begin
+  ATodo := False;
+  var Source := ExcludeTrailingPathDelimiter(ProjectDir);
+  var Files := autofree TStringList.Create;
+  if FileExists(Source) then
+  begin
+    if SameText(ExtractFileExt(Source), '.dfm') then
+      Files.Add(Source);
+    Source := ExtractFileDir(Source);
+  end
+  else if not DirectoryExists(Source) then
+    raise Exception.Create('no such file or folder: ' + Source);
+  if Files.Count = 0 then
+    FindDelphiForms(Source, Files);
+  Files.Sort;
+  if Files.Count = 0 then
+    raise Exception.Create('no Delphi form (*.dfm) in ' + Source);
+
+  { the target: new or empty - what a person changed there is never written over }
+  var Target := MigrateOut;
+  if PackageCheck then
+    Target := TPath.Combine(TPath.GetTempPath, 'lumi-migrate-' + IntToStr(GetCurrentProcessId))
+  else if Target = '' then
+    raise Exception.Create('where to? --out=<new folder>, or --check to look only')
+  else
+  begin
+    Target := ExcludeTrailingPathDelimiter(ExpandFileName(Target));
+    if DirectoryExists(Target) and (Length(TDirectory.GetFileSystemEntries(Target)) > 0) then
+      raise Exception.Create('not empty: ' + Target);
+  end;
+
+  { the rules: bin\data\migrate, in a checkout the source's }
+  var RulesFile := ExtractFilePath(ParamStr(0)) + 'data\migrate\vcl.json';
+  if not FileExists(RulesFile) then
+    RulesFile := PlatformDir + 'source\ide\data\migrate\vcl.json';
+  var Rules := autofree ReadJsonFile(RulesFile);
+  if MigrateRules <> '' then
+  begin
+    var Own := autofree ReadJsonFile(ExpandFileName(MigrateRules));
+    MergeRules(Rules, Own);
+  end;
+  var Schema := autofree AskDesignHost(['schema']);
+
+  { every form is read first: a frame on a form is another file's class }
+  var Forms := autofree TObjectList<TDfmObject>.Create(True);
+  var Classes := autofree TStringList.Create;
+  Classes.CaseSensitive := False;
+  var Read: TArray<string> := nil;
+  for var FileName in Files do
+    try
+      var Root := ReadDfm(FileName, MigrateCodePage);
+      Forms.Add(Root);
+      Classes.Add(Root.TypeName);
+      Read := Read + [FileName];
+    except
+      on E: EDfmError do
+        AddDiag(FileName, 0, 0, 'error', 'LUMI0095', 'not read: ' + E.Message);
+    end;
+
+  var Notes: TArray<TMigrateNote> := nil;
+  var Written: TArray<string> := nil;
+  { the class each form comes from }
+  var Ancestors: TArray<string> := nil;
+  var Carried := 0;
+  var Dropped := 0;
+  try
+    for var I := 0 to High(Read) do
+    begin
+      var UnitFile := ChangeFileExt(Read[I], '.pas');
+      var Ancestor := if FileExists(UnitFile) then AncestorIn(ReadSourceText(UnitFile, MigrateCodePage), Forms[I].TypeName) else '';
+      Ancestors := Ancestors + [Ancestor];
+      var FormFile := IncludeTrailingPathDelimiter(Target) +
+        ChangeFileExt(ExtractRelativePath(IncludeTrailingPathDelimiter(Source), Read[I]), '.form');
+      ForceDirectories(ExtractFilePath(FormFile));
+      var Migration := autofree TFormMigration.Create(Rules, Schema, Classes);
+      WriteUtf8(FormFile, Migration.Convert(Forms[I], Read[I], FormFile, Ancestor));
+      for var Extracted in Migration.Files do
+        TFile.WriteAllBytes(ExtractFilePath(FormFile) + Extracted.Name, Extracted.Data);
+      Notes := Notes + Migration.Notes;
+      Written := Written + [FormFile];
+      Inc(Carried, Migration.Carried);
+      Inc(Dropped, Migration.Dropped);
+    end;
+
+    { the designer's own reading of the result: what the rules missed }
+    var Clean := Length(Written);
+    var At := 0;
+    while At < Length(Written) do
+    begin
+      var Arguments: TArray<string> := ['formcheck', '--json'];
+      for var I := At to Min(At + 39, High(Written)) do
+        Arguments := Arguments + [Written[I]];
+      Inc(At, 40);
+      var Answer := autofree AskDesignHost(Arguments);
+      var Faulty := autofree TStringList.Create;
+      for var I := 0 to Answer.A['diagnostics'].Count - 1 do
+      begin
+        var Fault := Answer.A['diagnostics'].O[I];
+        { a frame of the project: the design host knows the platform's classes alone }
+        var Ours := False;
+        if Fault.S['code'] = 'LUMI1001' then
+          for var Name in Classes do
+            Ours := Ours or (Pos('"' + Name + '"', Fault.S['message']) > 0);
+        { a base form in another folder: the design host looks beside the form alone }
+        if (Fault.S['code'] = 'LUMI1014') and (Pos('"', Fault.S['message']) > 0) then
+        begin
+          var Component := Fault.S['message'].Split(['"'])[1];
+          var Base := -1;
+          for var J := 0 to High(Written) do
+            if SameText(Written[J], Fault.S['file']) then
+              Base := Classes.IndexOf(Ancestors[J]);
+          for var Depth := 1 to 20 do
+            if (Base >= 0) and not Ours then
+            begin
+              Ours := HasComponent(Forms[Base], Component);
+              Base := Classes.IndexOf(Ancestors[Base]);
+            end;
+        end;
+        if Ours then
+          Continue;
+        var Left := Default(TMigrateNote);
+        Left.Grade := mgTodo;
+        for var J := 0 to High(Written) do
+          if SameText(Written[J], Fault.S['file']) then
+            Left.Source := Read[J];
+        Left.Target := Fault.S['file'];
+        Left.TargetLine := Fault.I['line'];
+        Left.Subject := Fault.S['code'];
+        Left.Text := Fault.S['message'];
+        Notes := Notes + [Left];
+        if Faulty.IndexOf(Left.Target) < 0 then
+          Faulty.Add(Left.Target);
+      end;
+      Dec(Clean, Faulty.Count);
+    end;
+
+    MigrateReport := JsonObjectOf(['forms', Files.Count, 'read', Length(Read), 'loadable', Clean, 'carried', Carried, 'dropped', Dropped]);
+    var Todo := 0;
+    for var Item in Notes do
+    begin
+      if Item.Grade = mgTodo then
+        Inc(Todo);
+      MigrateReport.A['notes'].Add(JsonObjectOf(['grade', GradeName(Item.Grade), 'source', Item.Source, 'line', Item.Line,
+        'target', if PackageCheck then '' else Item.Target, 'targetLine', Item.TargetLine, 'component', Item.Component,
+        'subject', Item.Subject, 'text', Item.Text]));
+    end;
+    MigrateReport.I['todo'] := Todo;
+    MigrateReport.I['check'] := Length(Notes) - Todo;
+    ATodo := (Todo > 0) or (Length(Read) < Files.Count);
+
+    var Summary := autofree MigrateSummary(Notes);
+    if not PackageCheck then
+    begin
+      WriteUtf8(IncludeTrailingPathDelimiter(Target) + 'migrate-report.json', MigrateReport.ToJSON(False));
+      var Text := '# lumi migrate' + #10#10 + Format('%d forms read of %d, %d load in the designer. %d things to do, %d to check.',
+        [Length(Read), Files.Count, Clean, Todo, Length(Notes) - Todo]) + #10#10 + '## By kind' + #10#10 + '| | Times | What |' + #10 + '|---|---|---|' + #10;
+      for var Line in Summary do
+      begin
+        var Parts := Line.Split([#9]);
+        Text := Text + '| ' + Parts[1] + ' | ' + IntToStr(StrToInt(Copy(Parts[0], 2, 6))) + ' | ' + Parts[2].Replace('|', '\|') + ' |' + #10;
+      end;
+      var LastTarget := '';
+      for var Item in Notes do
+      begin
+        if Item.Target <> LastTarget then
+          Text := Text + #10 + '## ' + ExtractRelativePath(IncludeTrailingPathDelimiter(Target), Item.Target) + #10#10;
+        LastTarget := Item.Target;
+        Text := Text + Format('- %s, line %d%s: %s%s: %s', [GradeName(Item.Grade), Item.TargetLine,
+          if Item.Line > 0 then Format(' (.dfm %d)', [Item.Line]) else '', if Item.Component <> '' then Item.Component + ', ' else '',
+          Item.Subject, Item.Text]) + #10;
+      end;
+      WriteUtf8(IncludeTrailingPathDelimiter(Target) + 'migrate-report.md', Text);
+      OutputExe := Target;
+    end;
+    if not JsonOut then
+    begin
+      WriteLn(Format('  forms: %d of %d read, %d load in the designer', [Length(Read), Files.Count, Clean]));
+      WriteLn(Format('  properties: %d carried over, %d dropped, %d to do, %d to check', [Carried, Dropped, Todo, Length(Notes) - Todo]));
+      for var I := 0 to Min(Summary.Count, 15) - 1 do
+      begin
+        var Parts := Summary[I].Split([#9]);
+        WriteLn(Format('  %5d  %-5s  %s', [StrToInt(Copy(Parts[0], 2, 6)), Parts[1], Parts[2]]));
+      end;
+      if Summary.Count > 15 then
+        WriteLn(Format('         ... %d kinds more', [Summary.Count - 15]));
+      if not PackageCheck then
+        WriteLn('  the forms alone so far: units (.pas) are not converted yet. Report: ' + IncludeTrailingPathDelimiter(Target) + 'migrate-report.md');
+    end;
+  finally
+    if PackageCheck and DirectoryExists(Target) then
+      TDirectory.Delete(Target, True);
+  end;
   Result := True;
 end;
 
@@ -5886,7 +6163,7 @@ begin
         Halt(2);
       end;
     end
-    else if Arg.StartsWith('--out=') then ClientFile := Copy(Arg, Length('--out=') + 1, MaxInt)
+    else if (Command <> 'migrate') and Arg.StartsWith('--out=') then ClientFile := Copy(Arg, Length('--out=') + 1, MaxInt)
     else if Arg.StartsWith('--junit=') then JUnitFile := Copy(Arg, Length('--junit=') + 1, MaxInt)
     else if Arg.StartsWith('--cobertura=') then CoberturaFile := Copy(Arg, Length('--cobertura=') + 1, MaxInt)
     else if Arg.StartsWith('--format=') then MessageFormat := LowerCase(Copy(Arg, Length('--format=') + 1, MaxInt))
@@ -5895,6 +6172,10 @@ begin
     else if Arg.StartsWith('--config=') then ConfigName := Copy(Arg, Length('--config=') + 1, MaxInt)
     else if Arg = '--eject' then PackageEject := True
     else if (Command = 'ci') and (Arg = '--force') then CiForce := True
+    else if (Command = 'migrate') and Arg.StartsWith('--rules=') then MigrateRules := Copy(Arg, Length('--rules=') + 1, MaxInt)
+    else if (Command = 'migrate') and Arg.StartsWith('--codepage=') then
+      MigrateCodePage := StrToIntDef(Copy(Arg, Length('--codepage=') + 1, MaxInt), 0)
+    else if (Command = 'migrate') and Arg.StartsWith('--out=') then MigrateOut := Copy(Arg, Length('--out=') + 1, MaxInt)
     else if Arg = '--check' then PackageCheck := True
     { a project file: its folder (Explorer and the IDE hand one over) }
     else if IsProjectFileName(Arg) and FileExists(Arg) then
@@ -6030,6 +6311,22 @@ begin
     Report(Command, Ok and (ErrorCount = 0));
     if Ok and (ErrorCount = 0) then Halt(0) else Halt(1);
   end;
+  if Command = 'migrate' then
+  begin
+    var Todo := False;
+    try
+      Ok := MigrateCommand(Todo);
+    except
+      on E: Exception do
+      begin
+        AddDiag(ProjectDir, 0, 0, 'error', 'LUMI0095', E.Message);
+        Ok := False;
+      end;
+    end;
+    Report(Command, Ok);
+    { converted, and something is left to a person }
+    if Ok and Todo then Halt(3) else if Ok then Halt(0) else Halt(1);
+  end;
   if (Command = 'lint') or (Command = 'format') or (Command = 'ci') then
   begin
     try
@@ -6070,7 +6367,8 @@ begin
       'lumi form schema|check|fmt ... | lumi manual [facts|check|set|accept|rename|page] ... | lumi sqlmapper <folder> [out.xml] | ' +
       'lumi client [service project dir|openapi.json] [--out=file] | ' +
       'lumi package [project dir] [--config=name] [--check] [--eject] | ' +
-      'lumi ci init [folder] [--force]');
+      'lumi ci init [folder] [--force] | ' +
+      'lumi migrate <.dproj|.dfm|folder> --out=<new folder> [--check] [--rules=file.json] [--codepage=n]');
     Halt(2);
   end;
   try

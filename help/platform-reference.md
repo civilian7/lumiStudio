@@ -37,6 +37,8 @@ bin\lumi manual <project> [--lang=ko] [--form=TForm]
                                    also manual facts|check|set|accept|rename|page
 bin\lumi test  <project> [--json]   build the app and its test server, run the self-test
 bin\lumi ci init [folder] [--force]            a GitHub Actions workflow for the projects there
+bin\lumi migrate <.dproj|.dfm|folder> --out=<new folder> [--check] [--rules=file.json] [--codepage=n]
+                                              Delphi's forms (.dfm) as form files, with a report
 bin\lumi tests <test project> [--timeout=seconds] [--coverage] [--junit=file] [--cobertura=file]
                                    build and run the unit tests (LumiTests); exit 3 when a test fails. A test that
                                    says nothing for 120 seconds (--timeout, or "testTimeout" in .lumiproj; 0: no
@@ -467,6 +469,27 @@ makes its installer with Inno Setup: `out\installer\<name>-setup-<version>.exe`.
   "package": { "files": ["readme.txt"], "desktopIcon": true },
   "sign": { "certificate": "auto", "timestamp": "http://timestamp.digicert.com" } }
 ```
+
+## Converting a Delphi project
+
+`lumi migrate <.dproj | .dfm | folder> --out=<new folder>` converts Delphi's
+forms, the text and the binary `.dfm`, to `.form` files. Units (`.pas`) are not
+converted yet.
+
+- The source is never changed, and `--out` has to be new or empty. `--check`
+  writes nothing and tells what would come out.
+- `migrate-report.md` and `migrate-report.json` in the new folder list what is
+  left, with the line in the `.dfm` and in the `.form`: `todo` was left out or
+  does not load, `check` was carried over but may work differently.
+- Colors and fonts go to the control's `Style`. There they win over `Font`:
+  code that sets `X.Font.Color` at run time has to set the style instead.
+- A component without a counterpart stays in the form as a comment, and the
+  controls on it move to its parent. `--rules=file.json` names counterparts for
+  your own and bought components, in the format of `bin\data\migrate\vcl.json`:
+  `{ "classes": { "TOldBox": { "to": "TPanel" } } }`.
+- `--codepage=949` reads texts that are not Unicode; the default is this PC's.
+- Exit codes: 0 nothing left, 1 an error (LUMI0095), 2 usage, 3 converted with
+  something left to do or to read.
 
 ## GitHub Actions
 

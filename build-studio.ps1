@@ -192,6 +192,8 @@ function Install-RuntimeData([string]$Dir) {
   Copy-Changed (Join-Path $Root 'source\ide\data\projects') (Join-Path $Dir 'data\projects')
   # the object repository's items (a folder each, its item.json)
   Copy-Changed (Join-Path $Root 'source\ide\data\repository') (Join-Path $Dir 'data\repository')
+  # lumi migrate's rules
+  Copy-Changed (Join-Path $Root 'source\ide\data\migrate') (Join-Path $Dir 'data\migrate')
   Copy-Item (Join-Path $Root 'source\ide\data\ide.css') (Join-Path $Dir 'data\ide.css') -Force
   # About's Acknowledgements: kept in docs (a document to read), copied where the IDE reads it
   Copy-Item (Join-Path $Root 'docs\acknowledgements.md') (Join-Path $Dir 'data\acknowledgements.md') -Force

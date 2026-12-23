@@ -1,0 +1,193 @@
+"""lumi migrate: Delphi's forms as the platform's - the expected text, the binary form of the same, what is told and
+what is not touched - and the rules against the schema of the form files.
+
+python -I tests\\run_migrate.py [lumi's folder]     (default bin)
+Prints MIGRATE OK, exit code 0, when every check passes. --accept writes the expected text anew."""
+
+from concurrent.futures import ThreadPoolExecutor
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+ROOT = Path(__file__).resolve().parent.parent
+ARGUMENTS = [argument for argument in sys.argv[1:] if not argument.startswith('--')]
+BIN = Path(ARGUMENTS[0]).resolve() if ARGUMENTS else ROOT / 'bin'
+SAMPLES = ROOT / 'tests' / 'migrate'
+WORK = ROOT / 'out' / 'tests' / 'migrate-work'
+failures = []
+
+
+def check(ok, name, detail=''):
+    print(('[OK]   ' if ok else '[FAIL] ') + name + (f'  ({detail})' if detail and not ok else ''))
+    if not ok:
+        failures.append(name)
+
+
+def lumi(*arguments):
+    run = subprocess.run([str(BIN / 'lumi.exe'), *map(str, arguments), '--json'], capture_output=True, timeout=60)
+    return run.returncode, json.loads(run.stdout.decode('utf-8', errors='replace').strip().splitlines()[-1])
+
+
+def source(folder, files):
+    """a Delphi project's folder: {name: text or bytes}"""
+    path = WORK / folder
+    path.mkdir(parents=True)
+    for name, text in files.items():
+        (path / name).parent.mkdir(parents=True, exist_ok=True)
+        (path / name).write_bytes(text if isinstance(text, bytes) else text.encode('utf-8'))
+    return path
+
+
+def form(name, body='', kind='object', ppi=96):
+    return (f'{kind} {name}: T{name}\n  ClientHeight = 125\n  ClientWidth = 250\n  PixelsPerInch = {ppi}\n'
+            f'{body}end\n')
+
+
+def subjects(result, grade):
+    return {note['subject'] for note in result['migrate']['notes'] if note['grade'] == grade}
+
+
+shutil.rmtree(WORK, ignore_errors=True)
+# lumi's runs do not depend on each other: started where their sources are written, awaited where they are checked
+pool = ThreadPoolExecutor(4)
+
+
+def start(*arguments):
+    return pool.submit(lumi, *arguments)
+
+
+text = source('text', {'Order.dfm': (SAMPLES / 'Order.dfm').read_bytes()})
+binary = source('binary', {'Order.dfm': (SAMPLES / 'Order.binary.dfm').read_bytes()})
+project = source('project', {
+    'Base.dfm': form('BaseForm', '  object Shut: TButton\n    Left = 10\n    Top = 10\n    Width = 75\n    Height = 25\n  end\n'),
+    'Base.pas': 'unit Base; interface type TBaseForm = class(TForm) Shut: TButton; end; implementation end.',
+    'sub/Child.dfm': form('ChildForm', "  inherited Shut: TButton\n    Caption = 'Close'\n  end\n", 'inherited'),
+    'sub/Child.pas': 'unit Child; interface type { TChildForm = class(TWrong) } TChildForm = class(TBaseForm) end; implementation end.',
+    'Lines.dfm': form('LinesFrame'),
+    'Lines.pas': 'unit Lines; interface type TLinesFrame = class(TFrame) end; implementation end.',
+    'Host.dfm': form('HostForm', '  inline Lines1: TLinesFrame\n    Left = 1\n    Top = 2\n    Width = 30\n    Height = 40\n  end\n'),
+    '__history/Old.dfm': 'nonsense', 'Win32/Debug/Old.dfm': 'nonsense'})
+label = '  object Text: TLabel\n    Left = 10\n    Top = 20\n    Width = 100\n    Height = 25\n    Caption = %s\n  end\n'
+scaled = source('scaled', {'Big.dfm': form('Big', label % "'x'", ppi=120), 'Korean.dfm': form('Korean', label % "'주문'").encode('cp949')})
+own = source('own', {'rules.json': json.dumps({'classes': {'TThirdPartyBox': {'to': 'TPanel'}},
+                                               'props': {'TThirdPartyBox': {'Radius': 'drop'}}})})
+broken = source('broken', {'Cut.dfm': 'object Cut: TCut\n  Caption = \'x\'\n', 'Good.dfm': form('Good')})
+text_run = start('migrate', text, f'--out={WORK / "text-out"}')
+binary_run = start('migrate', binary, f'--out={WORK / "binary-out"}')
+project_run = start('migrate', project, f'--out={WORK / "project-out"}')
+scaled_run = start('migrate', scaled, f'--out={WORK / "scaled-out"}', '--codepage=949')
+own_run = start('migrate', text, f'--out={WORK / "own-out"}', f'--rules={own / "rules.json"}')
+broken_run = start('migrate', broken, '--check')
+refused_run = start('migrate', text)
+schema_run = pool.submit(subprocess.run, [str(BIN / 'lumidesign.exe'), 'schema'], capture_output=True, timeout=60)
+
+# 1. the text form, whole
+code, result = text_run.result()
+made = (WORK / 'text-out' / 'Order.form').read_text('utf-8')
+expected = SAMPLES / 'Order.expected.form'
+if '--accept' in sys.argv:
+    expected.write_text(made, 'utf-8', newline='\n')
+check(made == expected.read_text('utf-8'), 'text .dfm: the expected form')
+check(code == 3 and result['ok'], 'something left to a person: exit code 3', code)
+check(result['migrate']['loadable'] == 1, 'the result loads in the designer', result['migrate']['notes'])
+check(subjects(result, 'todo') == {'TForm.BorderIcons', 'TThirdPartyBox'}, 'told: to do', subjects(result, 'todo'))
+check(subjects(result, 'check') == {'TMainMenu', 'TMenuItem', 'TPageControl.OnChange'}, 'told: to check', subjects(result, 'check'))
+notes = {note['subject']: note for note in result['migrate']['notes']}
+lines = (SAMPLES / 'Order.dfm').read_text('utf-8').splitlines()
+check('TThirdPartyBox' in lines[notes['TThirdPartyBox']['line'] - 1], 'a note has its line in the .dfm')
+check('Extra' in made.splitlines()[notes['TThirdPartyBox']['targetLine'] - 1], 'a note has its line in the .form')
+picture = WORK / 'text-out' / 'Order.Logo.Picture.bmp'
+check(picture.is_file() and picture.read_bytes()[:2] == b'BM' and picture.stat().st_size == 58, 'the picture is a file')
+check((WORK / 'text-out' / 'migrate-report.md').is_file(), 'the report is beside the forms')
+check((text / 'Order.dfm').read_bytes() == (SAMPLES / 'Order.dfm').read_bytes() and len(list(text.iterdir())) == 1,
+      'the source is not touched')
+
+# 2. the binary form of the same
+binary_run.result()
+check((WORK / 'binary-out' / 'Order.form').read_text('utf-8') == made, 'binary .dfm: the same form')
+
+# 3. a project: a form of a form, a frame on a form, folders, Delphi's own folders
+code, result = project_run.result()
+check(code == 0 and result['migrate']['forms'] == 4, 'a project with nothing left: exit code 0', result)
+child = (WORK / 'project-out' / 'sub' / 'Child.form').read_text('utf-8')
+check('form ChildForm: TChildForm extends TBaseForm {' in child and '  inherited Shut {\n    Caption = "Close"' in child,
+      'an inherited form names its base', child)
+check('Lines1: TLinesFrame {' in (WORK / 'project-out' / 'Host.form').read_text('utf-8'), "the project's frame is a known class")
+
+# 4. another resolution, another code page
+scaled_run.result()
+big = (WORK / 'scaled-out' / 'Big.form').read_text('utf-8')
+check('Width = 200' in big and 'Bounds = (8, 16, 80, 20)' in big, 'made at 120 DPI: sizes at 96', big)
+check('Caption = "주문"' in (WORK / 'scaled-out' / 'Korean.form').read_text('utf-8'), 'a text in a code page')
+
+# 5. a project's own rules
+code, result = own_run.result()
+check('  Extra: TPanel {' in (WORK / 'own-out' / 'Order.form').read_text('utf-8') and
+      subjects(result, 'todo') == {'TForm.BorderIcons'}, '--rules: a component of their own', subjects(result, 'todo'))
+
+# 6. what is refused
+before = made
+code, result = lumi('migrate', text, f'--out={WORK / "text-out"}')
+check(code == 1 and (WORK / 'text-out' / 'Order.form').read_text('utf-8') == before, 'a folder with files in it is left alone')
+code, result = refused_run.result()
+check(code == 1 and '--out' in result['diagnostics'][0]['message'], 'no --out: says so')
+code, result = broken_run.result()
+check(code == 3 and result['migrate']['read'] == 1 and result['diagnostics'][0]['code'] == 'LUMI0095' and
+      'line 3' in result['diagnostics'][0]['message'], 'a cut file is told, the others are done', result)
+check(len(list(broken.iterdir())) == 2 and not list(Path(tempfile.gettempdir()).glob('lumi-migrate-*')), '--check leaves nothing')
+
+# 7. the rules: every class and property they lead to exists
+rules = json.loads((ROOT / 'source' / 'ide' / 'data' / 'migrate' / 'vcl.json').read_text('utf-8'))
+schema = json.loads(schema_run.result().stdout)['classes']
+spelled = {name.lower(): name for name in schema}
+wrong = []
+
+
+def properties(name):
+    found = {}
+    while name in schema:
+        for item in schema[name]['props']:
+            found.setdefault(item['name'].lower(), item)
+        name = schema[name].get('parent')
+    return found
+
+
+def counterpart(name):
+    rule = rules['classes'].get(name)
+    return spelled.get((rule.get('to', name) if isinstance(rule, dict) else name).lower())
+
+
+for name, rule in rules['classes'].items():
+    if isinstance(rule, dict) and 'to' in rule and rule['to'].lower() not in spelled:
+        wrong.append(f'{name} -> {rule["to"]}')
+for name, items in rules['props'].items():
+    if name in ('*', 'TForm'):
+        continue
+    if counterpart(name) is None:
+        wrong.append(name)
+        continue
+    has = properties(counterpart(name))
+    for key, rule in items.items():
+        if not isinstance(rule, dict) or not ({'to', 'values'} & set(rule)):
+            continue
+        target = has.get(rule.get('to', key).split('.')[0].lower())
+        if target is None:
+            wrong.append(f'{name}.{key}')
+        elif target['kind'] == 'enum':
+            wrong += [f'{name}.{key}: {value}' for value in rule.get('values', {}).values() if value not in target['values']]
+for name, items in rules['defaults'].items():
+    if name == 'about':
+        continue
+    has = properties(counterpart(name)) if counterpart(name) else {}
+    for key in items:
+        rule = rules['props'].get(name, {}).get(key, {})
+        if rule.get('to', key).lower() not in has:
+            wrong.append(f'defaults {name}.{key}')
+check(not wrong, 'the rules lead to classes, properties and values there are', '; '.join(wrong))
+
+print('MIGRATE OK' if not failures else f'MIGRATE FAIL {len(failures)}')
+sys.exit(1 if failures else 0)

@@ -175,7 +175,7 @@ begin
   Result := if Length(Diags) > 0 then Format('%s@%d', [Diags[0].Code, Diags[0].Line]) else 'none';
 end;
 
-{ --syntax <file>...: the syntax of form files (dfm2form's output), one line per diagnostic }
+{ --syntax <file>...: the syntax of form files (lumi migrate's output), one line per diagnostic }
 function CheckSyntaxFiles: Boolean;
 begin
   Result := ParamStr(1) = '--syntax';

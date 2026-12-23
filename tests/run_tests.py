@@ -500,20 +500,10 @@ run = subprocess.run([str(TEST_OUT / 'image' / 'ImageApp.exe'), str(image_report
 image_lines = image_report.read_text(encoding='utf-8-sig').splitlines() if image_report.exists() else []
 check(run.returncode == 0 and len(image_lines) == 6 and all(line.startswith('ok') for line in image_lines),
       'image: the picture is painted fitted and stretched', '; '.join(image_lines) or 'exit %d' % run.returncode)
-# 2e'''. dfm2form: a Delphi .dfm to the form syntax - the expected text, and the parser takes it
-import tempfile
-convert_out = Path(tempfile.mkdtemp(prefix='dfm2form-', dir=TEST_OUT))
-run = subprocess.run([sys.executable, '-I', str(ROOT / 'tools' / 'dfm2form' / 'dfm2form.py'),
-                      str(ROOT / 'tests' / 'dfm2form' / 'Sample.dfm'), '--out', str(convert_out)],
-                     capture_output=True, timeout=120, creationflags=FLAGS)
-converted = (convert_out / 'Sample.form').read_text(encoding='utf-8') if (convert_out / 'Sample.form').exists() else ''
-expected_form = (ROOT / 'tests' / 'dfm2form' / 'Sample.expected.form').read_text(encoding='utf-8')
-check(run.returncode == 0 and converted == expected_form, 'dfm2form: the expected form text',
-      run.stderr.decode('utf-8', 'replace').strip())
-check((convert_out / 'Sample.Grid.Data.bin').read_bytes() == bytes([10, 11, 12]), 'dfm2form: binary data to a file', '')
-run = subprocess.run([str(TEST_OUT / 'formfile' / 'FormFileApp.exe'), '--syntax', str(convert_out / 'Sample.form')],
-                     capture_output=True, timeout=60, creationflags=FLAGS)
-check(run.returncode == 0, 'dfm2form: the parser takes the output', run.stdout.decode('utf-8', 'replace').strip())
+# 2e'''. lumi migrate: Delphi's forms to form files, and the rules against the schema (tests/run_migrate.py)
+run = subprocess.run([sys.executable, '-I', str(ROOT / 'tests' / 'run_migrate.py')], capture_output=True, timeout=120, creationflags=FLAGS)
+migrate_lines = run.stdout.decode('utf-8', 'replace').splitlines()
+check(run.returncode == 0, "migrate: Delphi's forms", '; '.join(line for line in migrate_lines if line.startswith('[FAIL]')))
 # 2f. application services: folders, settings, command line, window state,
 #     instances, elevated tasks (tests/app/app_services.py)
 code, result = lumi('build', ROOT / 'tests' / 'app')

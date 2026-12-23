@@ -81,7 +81,7 @@ lumiStudio is built to feel familiar to a Delphi developer, and to leave behind 
 | **Platform** | A Windows desktop tool for business applications | Windows 10 and later on x64 only. No mobile, no FMX, no Linux IDE |
 | **Tools** | An IDE you click | Everything also has a command line and a JSON answer, so builds, checks and form edits work the same for a person, a script and an AI agent |
 
-The goal is parity with Delphi where it matters for business applications, not a clone. Code that sticks to the common RTL and VCL classes is the intended starting point. Code that depends on `.dfm` binary details, window handles, FMX or 32-bit specifics needs porting. For forms there is a converter from Delphi's text `.dfm` to `.form` (`tools\dfm2form`), and `lumi import` reads a Delphi `.dproj`.
+The goal is parity with Delphi where it matters for business applications, not a clone. Code that sticks to the common RTL and VCL classes is the intended starting point. Code that depends on `.dfm` binary details, window handles, FMX or 32-bit specifics needs porting. `lumi migrate` converts Delphi's forms (`.dfm`, text or binary) to `.form` and reports what is left to do, and `lumi import` reads a Delphi `.dproj`.
 
 ## Install
 
