@@ -239,7 +239,9 @@ begin
 
   if AState = cgsUnchecked then
   begin
-    { 미체크 — 테두리만. 호버는 은은한 배경으로 알린다(일시적 강조라 리터럴 유지). }
+    { 미체크 — 안쪽은 창 바탕색으로 채운다. 비워 두면 선택된 행의 바탕이 비쳐 옅은 테두리가
+      묻힌다. 호버는 은은한 배경으로 알린다(일시적 강조라 리터럴 유지). }
+    AD2D.FillRoundRect(LBox, LRadius, Theme('bg'));
     if AHot and AEnabled then
     begin
       AD2D.FillRoundRect(LBox, LRadius, Theme('accent'), 0.10);
@@ -370,6 +372,12 @@ begin
   SCResolveColor(LGlyphStyle.Fg, Theme('text.inverse'), LMark);
 
   var LOuter := Rect(LCX - LRadius, LCY - LRadius, LCX + LRadius, LCY + LRadius);
+
+  if not AChecked then
+  begin
+    { 체크박스와 같은 규칙 — 선택된 행 위에서도 보이게 안쪽을 채운다. }
+    AD2D.FillCircle(LCX, LCY, LRadius, Theme('bg'));
+  end;
 
   if AHot and AEnabled and not AChecked then
   begin
