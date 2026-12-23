@@ -1,0 +1,15 @@
+﻿program ChartRender;
+
+{ What the chart draws: automatic ranges, axis labels, titles and the placing of marks. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  ChartRenderTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.

@@ -87,6 +87,7 @@ uses
   Vcl.Chart.Camera3D,
   Vcl.Chart.Render.Pipeline,
   Vcl.Chart.Render.Axes3D,
+  Vcl.Chart.Render.Decor,
   Vcl.Chart.Render.Colorbar;
 {$ENDREGION}
 
@@ -205,7 +206,15 @@ begin
 
   // 2) 씬 구성
   var LPad: Single := 10;
-  var LPlotRect := TRectF.Create(LPad, LPad, AWidth - LPad, AHeight - LPad);
+  var LLayout := AFigure.Layout;
+  var LTitleBandTop := LLayout.OuterMargin.Top + LLayout.TitleTop;
+  var LPlotTop := LPad;
+  if LLayout.Title <> '' then
+  begin
+    LPlotTop := LTitleBandTop + CPTitleBandHeight(ACanvas, LLayout);
+  end;
+
+  var LPlotRect := TRectF.Create(LPad, LPlotTop, AWidth - LPad, AHeight - LPad);
   var LScene := BuildScene3D(AFigure.Layout.Scene3D, LPlotRect,
     LXMin, LXMax, LYMin, LYMax, LZMin, LZMax);
 
@@ -283,6 +292,9 @@ begin
     TChartColorbarRenderer.Draw(LPlotRect, LCbScale, LCbMin, LCbMax, ACanvas,
       AFigure.Layout.XAxis.LabelFontName);
   end;
+
+  // 6) 제목/부제 — 2D 와 같은 자리(씬은 그 아래에서 시작한다)
+  CPDrawTitle(ACanvas, LLayout, TRectF.Create(0, 0, AWidth, AHeight), LPad, LTitleBandTop);
 end;
 {$ENDREGION}
 

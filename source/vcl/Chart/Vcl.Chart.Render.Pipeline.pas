@@ -108,6 +108,10 @@ type
     cptHighLowDomain,
     /// <summary>위치축 X[i]±0.6 밴드 + 값축 Z 그룹값이 도메인에 기여(box/violin/beeswarm).</summary>
     cptBandDomain,
+    /// <summary>Y 가 증분(waterfall) — 값축 도메인은 증분이 아니라 막대가 놓이는 누계의 시작과 끝이다.</summary>
+    cptCumulativeDomain,
+    /// <summary>Base 가 띠 아래쪽의 절대 위치(area) — 없으면 Y 를 Base 위에 쌓는 길이로 본다(누적 막대).</summary>
+    cptAbsoluteBase,
     /// <summary>X/Y 가 비어 있으면 엔진 훅(GCPCustomDomainProc)으로 도메인 계산(custom).</summary>
     cptCustomDomain,
     /// <summary>범례 스와치 색 = Fill.Color(막대/영역형). 없으면 Mode 에 따라 Marker/Line 색.</summary>
@@ -530,9 +534,29 @@ begin
     // 누적막대: 이 축이 트레이스의 값축이면 Base 를 더한 상·하단을 범위에 반영
     var LValueAxis := AUseX = (LTrace.Orientation = cpoHorizontal);
     var LHasBase := LValueAxis and (Length(LTrace.Base) >= Length(LValues));
+    var LAbsoluteBase := TChartTraceRegistry.HasTrait(LTrace.TraceType, cptAbsoluteBase);
+    if LAbsoluteBase and AUseX then
+    begin
+      LHasBase := False;   // 가로 영역은 Base 를 그리지 않는다
+    end;
+
+    // 증분 트레이스: 화면 밖 막대도 누계에는 들어가므로 X 구간으로 거르기 전에 더한다.
+    var LCumulative := (not AUseX) and TChartTraceRegistry.HasTrait(LTrace.TraceType, cptCumulativeDomain);
+    var LRunning: Double := 0;
 
     for var I := 0 to High(LValues) do
     begin
+      var LStartTotal := LRunning;
+      if LCumulative then
+      begin
+        if (I > High(LXFilter)) or not (CPIsFinite(LXFilter[I]) and CPIsFinite(LValues[I])) then
+        begin
+          Continue;
+        end;
+
+        LRunning := LRunning + LValues[I];
+      end;
+
       if (not AUseX) and (I < Length(LXFilter)) then
       begin
         if (LXFilter[I] < AFilterXMin) or (LXFilter[I] > AFilterXMax) then
@@ -544,6 +568,18 @@ begin
       if not CPIsFinite(LValue) then
       begin
         Continue;
+      end;
+
+      if LCumulative then
+      begin
+        LMin := Min(LMin, LStartTotal);
+        LMax := Max(LMax, LStartTotal);
+        if LStartTotal > 0 then
+        begin
+          LMinPos := Min(LMinPos, LStartTotal);
+        end;
+
+        LValue := LRunning;
       end;
 
       if LHasBase and not CPIsFinite(LTrace.Base[I]) then
@@ -560,7 +596,10 @@ begin
           LMinPos := Min(LMinPos, LTrace.Base[I]);
         end;
 
-        LValue := LTrace.Base[I] + LValue;
+        if not LAbsoluteBase then
+        begin
+          LValue := LTrace.Base[I] + LValue;
+        end;
       end;
 
       LMin := Min(LMin, LValue);
@@ -875,45 +914,21 @@ function AxisExtent(const ACanvas: TCanvasBase; AAxis: TChartAxisSpec;
   const ATicks: TArray<TChartTick>; AHorizontal: Boolean): Single;
 begin
   var LLabel: Single := 0;
+  if AHorizontal then
+  begin
+    LLabel := TChartAxisRenderer.LabelBandHeight(ACanvas, AAxis, ATicks);
+  end
+  else
   if AAxis.ShowLabels then
   begin
     ACanvas.SetFont(AAxis.LabelFontName, AAxis.LabelFontSize, AAxis.LabelBold);
-    if AHorizontal then
+    var LIndex := 0;
+    for var LTick in ATicks do
     begin
-      LLabel := ACanvas.MeasureText('0').Height;
-      // 회전 라벨(LabelAngle) — 회전 바운딩 높이(|W·sinθ|+|H·cosθ|)로 마진 확장.
-      // 미반영 시 45° 등 긴 회전 라벨이 plot 밖으로 잘린다.
-      if AAxis.LabelAngle <> 0 then
+      if not LTick.IsMinor then
       begin
-        var LSin := Abs(Sin(DegToRad(AAxis.LabelAngle)));
-        var LCos := Abs(Cos(DegToRad(AAxis.LabelAngle)));
-        var LRot: Single := 0;
-        for var LTick in ATicks do
-        begin
-          if not LTick.IsMinor then
-          begin
-            var LSz := ACanvas.MeasureText(LTick.Text);
-            LRot := Max(LRot, LSz.Width * LSin + LSz.Height * LCos);
-          end;
-        end;
-
-        LLabel := Max(LLabel, LRot);
-      end;
-    end
-    else
-    begin
-      for var LTick in ATicks do
-      begin
-        if not LTick.IsMinor then
-        begin
-          var LTxt := LTick.Text;
-          if AAxis.LabelFormat <> '' then
-          begin
-            LTxt := StringReplace(AAxis.LabelFormat, '{value}', LTick.Text, [rfReplaceAll]);
-          end;
-
-          LLabel := Max(LLabel, ACanvas.MeasureText(LTxt).Width);
-        end;
+        LLabel := Max(LLabel, ACanvas.MeasureText(AAxis.LabelText(LTick.Value, LIndex, LTick.Text)).Width);
+        Inc(LIndex);
       end;
     end;
   end;
@@ -1560,17 +1575,7 @@ begin
     var LTitleH: Single := 0;
     if LLayout.Title <> '' then
     begin
-      // 제목/부제 밴드 높이를 실제 글꼴 높이로 산출(하드코딩 24/16 대신) — CSS 로 글꼴이
-      // 커져도 밴드가 충분히 확보돼 아래(상단 축 제목 등)와 겹치지 않는다.
-      ACanvas.SetFont(LLayout.TitleFontName, LLayout.TitleFontSize, LLayout.TitleBold);
-      LTitleH := ACanvas.MeasureText('0').Height + 4;
-      if LLayout.Subtitle <> '' then
-      begin
-        ACanvas.SetFont(LLayout.SubtitleFontName, LLayout.SubtitleFontSize, False);
-        LTitleH := LTitleH + ACanvas.MeasureText('0').Height + LLayout.TitleItemGap;
-      end;
-
-      LTitleH := LTitleH + 8;
+      LTitleH := CPTitleBandHeight(ACanvas, LLayout);
       LMargin.Top := LMargin.Top + LTitleH + LLayout.TitleTop;
     end;
 

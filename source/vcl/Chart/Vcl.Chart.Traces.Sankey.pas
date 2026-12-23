@@ -33,7 +33,44 @@ uses
 
 const
   CP_NODE_W = 14;       // 노드 사각형 폭(px)
-  CP_NODE_GAP = 8;      // 같은 컬럼 노드 사이 간격(px)
+  CP_NODE_GAP = 8;      // 같은 컬럼 노드 사이 간격(px) — 자리가 모자라면 줄인다
+  CP_NODE_MIN = 2;      // 흐름이 작은 노드도 보이게 하는 최소 크기(px)
+
+// 한 컬럼이 ARoom 픽셀에 들어가는 가장 큰 스케일. 최소 크기로 그리는 노드의 몫을 먼저 뺀다.
+// 흐름이 없는 컬럼은 스케일을 제한하지 않으므로 Infinity.
+function ColumnScale(const AFlows: TArray<Double>; ARoom, AMinExtent: Double): Double;
+begin
+  Result := Infinity;
+  while True do
+  begin
+    var LFlow: Double := 0;
+    var LRoom := ARoom;
+    for var I := 0 to High(AFlows) do
+    begin
+      if (AFlows[I] <= 0) or (AFlows[I] * Result < AMinExtent) then
+      begin
+        LRoom := LRoom - AMinExtent;
+      end
+      else
+      begin
+        LFlow := LFlow + AFlows[I];
+      end;
+    end;
+
+    if LFlow <= 0 then
+    begin
+      Exit;
+    end;
+
+    var LScale := Max(0, LRoom / LFlow);
+    if LScale >= Result then
+    begin
+      Exit;
+    end;
+
+    Result := LScale;
+  end;
+end;
 
 {$REGION 'TChartSankeyRenderer'}
 procedure TChartSankeyRenderer.Render(const ATrace: TChartTrace; const ACtx: TChartRenderContext;
@@ -190,28 +227,31 @@ begin
     LCrossStart := LPlot.Top;
   end;
 
-  // 컬럼별 총 흐름 → 교차축 픽셀 스케일
-  var LColFlow: TArray<Double> := nil;
-  SetLength(LColFlow, LMaxCol + 1);
+  // 컬럼별 노드 흐름 → 모든 컬럼이 교차축 안에 들어가는 픽셀 스케일
+  var LColumns: TArray<TArray<Double>> := nil;
+  SetLength(LColumns, LMaxCol + 1);
   for var N := 0 to LNodeCount - 1 do
   begin
-    LColFlow[LCol[N]] := LColFlow[LCol[N]] + LFlow[N];
+    LColumns[LCol[N]] := LColumns[LCol[N]] + [LFlow[N]];
   end;
 
-  var LMaxColFlow: Double := 0;
-  for var Cc := 0 to LMaxCol do
+  var LMostNodes := 0;
+  for var LColumn in LColumns do
   begin
-    LMaxColFlow := Max(LMaxColFlow, LColFlow[Cc]);
+    LMostNodes := Max(LMostNodes, Length(LColumn));
   end;
 
-  if LMaxColFlow <= 0 then
+  // 간격은 노드가 가장 많은 컬럼에서도 교차축의 절반을 넘지 않는다.
+  var LGap: Single := Min(CP_NODE_GAP, LCrossLen * 0.5 / (LMostNodes + 1));
+  var LMinExtent: Single := Min(CP_NODE_MIN, LCrossLen * 0.25 / LMostNodes);
+  var LScale: Double := Infinity;
+  for var LColumn in LColumns do
   begin
-    Exit;
+    LScale := Min(LScale, ColumnScale(LColumn, LCrossLen - LGap * (Length(LColumn) + 1), LMinExtent));
   end;
 
-  var LScale := (LCrossLen - CP_NODE_GAP * 6) / LMaxColFlow;
-  // plot 이 극소(교차축 < 노드 간격 합)면 스케일이 음수 — 리본 두께가 뒤집히므로 렌더 생략
-  if LScale <= 0 then
+  // 흐름이 하나도 없거나(Infinity) plot 이 극소면 그릴 것이 없다.
+  if IsInfinite(LScale) or (LScale <= 0) then
   begin
     Exit;
   end;
@@ -228,7 +268,7 @@ begin
   SetLength(LColPen, LMaxCol + 1);
   for var Cc := 0 to LMaxCol do
   begin
-    LColPen[Cc] := LCrossStart + CP_NODE_GAP;
+    LColPen[Cc] := LCrossStart + LGap;
   end;
 
   for var N := 0 to LNodeCount - 1 do
@@ -240,9 +280,9 @@ begin
     end;
 
     LNodeFlow[N] := LFpos;
-    LNodeExtent[N] := Max(2, LFlow[N] * LScale);
+    LNodeExtent[N] := Max(LMinExtent, LFlow[N] * LScale);
     LNodeCross[N] := LColPen[LCol[N]];
-    LColPen[LCol[N]] := LColPen[LCol[N]] + LNodeExtent[N] + CP_NODE_GAP;
+    LColPen[LCol[N]] := LColPen[LCol[N]] + LNodeExtent[N] + LGap;
   end;
 
   // 링크 리본 (노드 뒤에 먼저)

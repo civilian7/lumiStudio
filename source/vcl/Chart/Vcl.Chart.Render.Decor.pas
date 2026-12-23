@@ -16,6 +16,9 @@ uses
 procedure CPDrawVisualMapPieces(const ACanvas: TCanvasBase; ALayout: TChartLayout;
   const ABase: TRectF; ATitleBandTop: Single);
 
+/// <summary>제목/부제 밴드의 높이(px) — 실제 글꼴 높이로 재며, 제목이 없으면 0. TitleTop 은 들어 있지 않다.</summary>
+function CPTitleBandHeight(const ACanvas: TCanvasBase; ALayout: TChartLayout): Single;
+
 /// <summary>제목/부제 — 최상단 밴드에 정렬(가운데 기본).</summary>
 procedure CPDrawTitle(const ACanvas: TCanvasBase; ALayout: TChartLayout;
   const ABase: TRectF; AMarginLeft, ATitleBandTop: Single);
@@ -57,6 +60,25 @@ begin
     ACanvas.FillRect(TRectF.Create(LVMRight - LSwW, LRowY, LVMRight, LRowY + LSwH), LP.Color);
     ACanvas.DrawText(LP.Text, LVMRight - LSwW - 6, LRowY, ALayout.LabelColor, ctaRight);
   end;
+end;
+
+function CPTitleBandHeight(const ACanvas: TCanvasBase; ALayout: TChartLayout): Single;
+begin
+  if ALayout.Title = '' then
+  begin
+    Exit(0);
+  end;
+
+  // 고정값 대신 실제 글꼴 높이 — CSS 로 글꼴이 커져도 아래(상단 축 제목 등)와 겹치지 않는다.
+  ACanvas.SetFont(ALayout.TitleFontName, ALayout.TitleFontSize, ALayout.TitleBold);
+  Result := ACanvas.MeasureText('0').Height + 4;
+  if ALayout.Subtitle <> '' then
+  begin
+    ACanvas.SetFont(ALayout.SubtitleFontName, ALayout.SubtitleFontSize, False);
+    Result := Result + ACanvas.MeasureText('0').Height + ALayout.TitleItemGap;
+  end;
+
+  Result := Result + 8;
 end;
 
 procedure CPDrawTitle(const ACanvas: TCanvasBase; ALayout: TChartLayout;
@@ -141,12 +163,40 @@ begin
       ACanvas.DrawLine(LArrX, LArrY, LArrX - LIcS * 0.02, LArrY - LIcS * 0.22, LIcColor, 1.3);
     end
     else
+    if LTool = 'saveasimage' then
     begin
-      // saveAsImage/dataView 등 — 다운로드 화살표 + 바닥선
+      // 이미지 저장 — 다운로드 화살표 + 바닥선
       ACanvas.DrawLine(LIcX + LIcS * 0.5, LIcY, LIcX + LIcS * 0.5, LIcY + LIcS * 0.6, LIcColor, 1.4);
       ACanvas.DrawLine(LIcX + LIcS * 0.5, LIcY + LIcS * 0.6, LIcX + LIcS * 0.28, LIcY + LIcS * 0.38, LIcColor, 1.4);
       ACanvas.DrawLine(LIcX + LIcS * 0.5, LIcY + LIcS * 0.6, LIcX + LIcS * 0.72, LIcY + LIcS * 0.38, LIcColor, 1.4);
       ACanvas.DrawLine(LIcX + LIcS * 0.14, LIcY + LIcS * 0.86, LIcX + LIcS * 0.86, LIcY + LIcS * 0.86, LIcColor, 1.4);
+    end
+    else
+    if LTool = 'dataview' then
+    begin
+      // 데이터 보기 — 문서 + 글줄 세 개
+      ACanvas.StrokeRect(TRectF.Create(LIcX + LIcS * 0.14, LIcY, LIcX + LIcS * 0.86, LIcY + LIcS), LIcColor, 1.3);
+      for var LRow := 1 to 3 do
+      begin
+        var LRowY := LIcY + LIcS * 0.25 * LRow;
+        ACanvas.DrawLine(LIcX + LIcS * 0.32, LRowY, LIcX + LIcS * 0.68, LRowY, LIcColor, 1.2);
+      end;
+    end
+    else
+    if LTool = 'magictype' then
+    begin
+      // 차트 종류 전환 — 높이가 다른 막대 세 개
+      ACanvas.StrokeRect(TRectF.Create(LIcX, LIcY + LIcS * 0.5, LIcX + LIcS * 0.24, LIcY + LIcS), LIcColor, 1.3);
+      ACanvas.StrokeRect(TRectF.Create(LIcX + LIcS * 0.38, LIcY, LIcX + LIcS * 0.62, LIcY + LIcS), LIcColor, 1.3);
+      ACanvas.StrokeRect(TRectF.Create(LIcX + LIcS * 0.76, LIcY + LIcS * 0.3, LIcX + LIcS, LIcY + LIcS), LIcColor, 1.3);
+    end
+    else
+    begin
+      // 그 밖(brush, 사용자 정의 도구) — 저장으로 오해하지 않게 점 세 개
+      for var LDot := 0 to 2 do
+      begin
+        ACanvas.FillCircle(LIcX + LIcS * (0.2 + 0.3 * LDot), LIcY + LIcS * 0.5, 1.4, LIcColor);
+      end;
     end;
 
     LIcX := LIcX - LIcS - 12;
