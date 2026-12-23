@@ -90,6 +90,11 @@ function CheckInput(AJson: TJsonObject; AType: PTypeInfo; ARefuseUnknown: Boolea
 { the faults as one text: "Memo: at most 200 characters; Lines[0].Quantity: required" }
 function FaultsText(const AFaults: TInputFaults): string;
 
+{ The fields of the record AType, for a form or a document to be made of: name, type (text, integer, number, boolean,
+  date, choice, object, array), the rules they have (required, min, max, minLength, maxLength, pattern, email, choices),
+  "secret" when the name says so, and what an object ("fields") or an array ("items") holds. }
+procedure DescribeFields(AType: PTypeInfo; AFields: TJsonArray);
+
 { the path of the first field of AType that JSON cannot carry (a class, a pointer, a method ...); '' when all can }
 function UnfitField(AType: PTypeInfo): string;
 
@@ -100,7 +105,8 @@ uses
   System.Rtti,
   System.DateUtils,
   System.RegularExpressions,
-  System.JsonMapper;
+  System.JsonMapper,
+  Server.Secrets;
 {$ENDREGION}
 
 const
@@ -458,6 +464,122 @@ begin
   Result := '';
   for var Fault in AFaults do
     Result := Result + (if Result = '' then '' else '; ') + Fault.Field + ': ' + Fault.Text;
+end;
+
+type
+  TShapeWriter = class
+  strict private
+    FContext: TRttiContext;
+    { the records on the way down: a record may hold an array of itself }
+    FOpen: TArray<PTypeInfo>;
+    procedure WriteRules(AField: TRttiField; AEntry: TJsonObject);
+    procedure WriteType(AType: PTypeInfo; AEntry: TJsonObject);
+  public
+    constructor Create;
+    destructor Destroy; override;
+    procedure WriteFields(AType: PTypeInfo; AFields: TJsonArray);
+  end;
+
+constructor TShapeWriter.Create;
+begin
+  inherited Create;
+  FContext := TRttiContext.Create;
+end;
+
+destructor TShapeWriter.Destroy;
+begin
+  FContext.Free;
+  inherited Destroy;
+end;
+
+procedure TShapeWriter.WriteType(AType: PTypeInfo; AEntry: TJsonObject);
+begin
+  if IsDateType(AType) then
+    AEntry.S['type'] := 'date'
+  else if IsBooleanType(AType) then
+    AEntry.S['type'] := 'boolean'
+  else
+    case AType^.Kind of
+      tkInteger, tkInt64:
+        AEntry.S['type'] := 'integer';
+      tkFloat:
+        AEntry.S['type'] := 'number';
+      tkEnumeration:
+        begin
+          AEntry.S['type'] := 'choice';
+          for var I := 0 to GetEnumNameCount(AType) - 1 do
+            AEntry.A['choices'].Add(GetEnumName(AType, I));
+        end;
+      tkRecord:
+        begin
+          AEntry.S['type'] := 'object';
+          WriteFields(AType, AEntry.A['fields']);
+        end;
+      tkDynArray:
+        begin
+          AEntry.S['type'] := 'array';
+          WriteType(GetTypeData(AType)^.ElType2, AEntry.O['items']);
+        end;
+    else
+      AEntry.S['type'] := 'text';
+    end;
+end;
+
+procedure TShapeWriter.WriteRules(AField: TRttiField; AEntry: TJsonObject);
+begin
+  for var Attribute in AField.GetAttributes do
+    if (Attribute is VRequiredAttribute) or (Attribute is JsonRequiredAttribute) then
+      AEntry.B['required'] := True
+    else if Attribute is VMinAttribute then
+      AEntry.F['min'] := VMinAttribute(Attribute).Limit
+    else if Attribute is VMaxAttribute then
+      AEntry.F['max'] := VMaxAttribute(Attribute).Limit
+    else if Attribute is VMinLengthAttribute then
+      AEntry.I['minLength'] := VMinLengthAttribute(Attribute).Limit
+    else if Attribute is VMaxLengthAttribute then
+      AEntry.I['maxLength'] := VMaxLengthAttribute(Attribute).Limit
+    else if Attribute is VPatternAttribute then
+      AEntry.S['pattern'] := VPatternAttribute(Attribute).Pattern
+    else if Attribute is VEmailAttribute then
+      AEntry.B['email'] := True
+    else if Attribute is VOneOfAttribute then
+      for var Choice in VOneOfAttribute(Attribute).Choices.Split([',']) do
+        AEntry.A['choices'].Add(Trim(Choice));
+end;
+
+procedure TShapeWriter.WriteFields(AType: PTypeInfo; AFields: TJsonArray);
+begin
+  for var Outer in FOpen do
+    if Outer = AType then
+      Exit;
+
+  FOpen := FOpen + [AType];
+  for var Field in FContext.GetType(AType).GetFields do
+  begin
+    var Key := Field.Name;
+    var Ignored := False;
+    for var Attribute in Field.GetAttributes do
+      if Attribute is JsonNameAttribute then
+        Key := JsonNameAttribute(Attribute).Name
+      else if Attribute is JsonIgnoreAttribute then
+        Ignored := True;
+    if Ignored then
+      Continue;
+
+    var Entry := AFields.AddObject;
+    Entry.S['name'] := Key;
+    WriteType(Field.FieldType.Handle, Entry);
+    WriteRules(Field, Entry);
+    if (Entry.S['type'] = 'text') and IsSecretName(Key) then
+      Entry.B['secret'] := True;
+  end;
+  SetLength(FOpen, Length(FOpen) - 1);
+end;
+
+procedure DescribeFields(AType: PTypeInfo; AFields: TJsonArray);
+begin
+  var Writer := autofree TShapeWriter.Create;
+  Writer.WriteFields(AType, AFields);
 end;
 
 function UnfitField(AType: PTypeInfo): string;

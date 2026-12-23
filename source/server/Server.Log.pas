@@ -10,8 +10,9 @@ uses
   System.SysUtils;
 {$ENDREGION}
 
-{ sends the program's log to the console and, AFolder not empty, to AFolder\server-2026-12-31.log }
-procedure OpenServerLog(const AFolder: string);
+{ sends the program's log to the console and, AFolder not empty, to AFolder\server-2026-12-31.log; AName: another
+  first word, for a second process that logs into the folder }
+procedure OpenServerLog(const AFolder: string; const AName: string = 'server');
 procedure CloseServerLog;
 { AText and a line break to the program's output, in UTF-8 }
 procedure WriteOutput(const AText: string);
@@ -34,9 +35,10 @@ type
     FFileName: string;
     FFolder: string;
     FGuard: TCriticalSection;
+    FName: string;
     procedure WriteToFile(const ALine: string; ATime: TDateTime);
   public
-    constructor Create(const AFolder: string);
+    constructor Create(const AFolder, AName: string);
     destructor Destroy; override;
     procedure Close;
     procedure Flush;
@@ -52,9 +54,10 @@ begin
   FileWrite(StdOutputHandle, Bytes[0], Length(Bytes));
 end;
 
-constructor TServerLogHandler.Create(const AFolder: string);
+constructor TServerLogHandler.Create(const AFolder, AName: string);
 begin
   inherited Create;
+  FName := AName;
   FFolder := AFolder;
   FGuard := TCriticalSection.Create;
 end;
@@ -84,7 +87,7 @@ end;
 
 procedure TServerLogHandler.WriteToFile(const ALine: string; ATime: TDateTime);
 begin
-  var FileName := TPath.Combine(FFolder, 'server-' + FormatDateTime('yyyy-mm-dd', ATime) + '.log');
+  var FileName := TPath.Combine(FFolder, FName + '-' + FormatDateTime('yyyy-mm-dd', ATime) + '.log');
   if FileName <> FFileName then
   begin
     FreeAndNil(FFile);
@@ -124,10 +127,10 @@ begin
   end;
 end;
 
-procedure OpenServerLog(const AFolder: string);
+procedure OpenServerLog(const AFolder, AName: string);
 begin
   CloseServerLog;
-  Handler := TServerLogHandler.Create(AFolder);
+  Handler := TServerLogHandler.Create(AFolder, AName);
   TLog.Instance.AddHandler(Handler);
 end;
 

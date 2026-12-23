@@ -19,6 +19,8 @@ uses
 type
   { loads the packages the configuration names; their units register their services. Raises, or adds to AErrors }
   TServiceLoader = reference to procedure(AConfig: TServerConfig; var AErrors: TArray<string>);
+  { loads the one package to describe; '' or what is wrong with it }
+  TPackageLoad = reference to function: string;
 
 const
   ExitStopped = 0;
@@ -32,17 +34,21 @@ function RunServer(const AConfigFile: string; const ALoad: TServiceLoader = nil)
 { asks the running server to stop; returns at once }
 procedure StopServer;
 
-{ the configuration and the services looked at without serving: what is wrong, and the routes. AJson: as one JSON
-  object. ExitStopped or ExitNotStarted }
-function CheckServer(const AConfigFile: string; AJson: Boolean; const ALoad: TServiceLoader = nil): Integer;
+{ the server as the supervisor starts it: asked over its pipe, stopped by it. ALogFolder: where the log goes until the
+  configuration says }
+function RunWorker(const AConfigFile, AServicesFolder, ALogFolder: string; const ALoad: TServiceLoader): Integer;
+
+{ the configuration and the services looked at without serving: what is wrong, the services with their settings and
+  routes. AWithDatabases: and whether each database answers. AJson: as one JSON object. ExitStopped or ExitNotStarted }
+function CheckServer(const AConfigFile: string; AJson, AWithDatabases: Boolean;
+  const ALoad: TServiceLoader = nil): Integer;
+{ the services of a package, without a configuration. Runs the package's code }
+function DescribePackage(const APackageFile: string; AJson: Boolean; const ALoad: TPackageLoad): Integer;
 
 implementation
 
 {$REGION 'uses'}
 uses
-  System.Classes,
-  System.SyncObjs,
-  System.TypInfo,
   Winapi.Windows,
   System.IOUtils,
   System.Json,
@@ -53,30 +59,21 @@ uses
   Server.Http,
   Server.Log,
   Server.Pipeline,
-  Server.Secrets;
+  Server.Report,
+  Server.Secrets,
+  Server.StopSignal,
+  Server.Worker;
 {$ENDREGION}
 
 const
   LogTag = 'server';
+  NoService = 'there is no service to serve';
   { for the last answers to leave after their requests ended }
   SendSeconds = 5;
 
-var
-  { a console event comes on a thread of its own }
-  StopAsked, HasStopped: TEvent;
-
 procedure StopServer;
 begin
-  StopAsked.SetEvent;
-end;
-
-function OnConsoleEvent(AEvent: DWORD): BOOL; stdcall;
-begin
-  StopServer;
-  { Windows ends the process when this returns, some 5 seconds at the latest }
-  if AEvent in [CTRL_CLOSE_EVENT, CTRL_LOGOFF_EVENT, CTRL_SHUTDOWN_EVENT] then
-    HasStopped.WaitFor(INFINITE);
-  Result := True;
+  AskToStop;
 end;
 
 function SourceOf(const ARegistration: TServiceRegistration): string;
@@ -85,7 +82,7 @@ begin
 end;
 
 { the services to serve, none started yet: those linked in, those of the packages the configuration names }
-function ChooseServices(AConfig: TServerConfig; var AErrors, AWarnings: TArray<string>):
+function ChooseServices(AConfig: TServerConfig; AChecking: Boolean; var AErrors, AWarnings: TArray<string>):
   TArray<TServiceRegistration>;
 begin
   Result := nil;
@@ -112,14 +109,23 @@ begin
     var IsWanted := Registration.PackageName = '';
     for var Wanted in AConfig.ServiceNames do
       IsWanted := IsWanted or (Wanted = Registration.Name);
+    var IsDisabled := False;
+    for var Disabled in AConfig.DisabledServices do
+      IsDisabled := IsDisabled or (Disabled = Registration.Name);
+    if IsDisabled then
+      Continue;
     if IsWanted then
       Result := Result + [Registration]
     else
       AWarnings := AWarnings + [Format('%s also has the service "%s", which the configuration does not name: not served',
         [Registration.PackageName, Registration.Name])];
   end;
+  { a configuration is written step by step, the databases first }
   if (Length(Result) = 0) and (Length(AErrors) = 0) then
-    AErrors := AErrors + ['there is no service to serve'];
+    if AChecking then
+      AWarnings := AWarnings + [NoService]
+    else
+      AErrors := AErrors + [NoService];
 end;
 
 procedure WarnAboutTokens(AConfig: TServerConfig; APipeline: TServicePipeline; var AWarnings: TArray<string>);
@@ -147,7 +153,7 @@ begin
   if Length(AErrors) > 0 then
     Exit;
 
-  var Chosen := ChooseServices(AConfig, AErrors, AWarnings);
+  var Chosen := ChooseServices(AConfig, AChecking, AErrors, AWarnings);
   if Length(AErrors) > 0 then
     Exit;
 
@@ -161,15 +167,18 @@ begin
   WarnAboutTokens(AConfig, APipeline, AWarnings);
 end;
 
-{ the listener's life; the caller owns the rest }
-function Serve(AConfig: TServerConfig; APipeline: TServicePipeline): Integer;
+{ the listener's life; the caller owns the rest. AWorkerFile: the configuration file of a worker, which answers its
+  supervisor while it serves; '' for a server by itself }
+function Serve(AConfig: TServerConfig; APipeline: TServicePipeline; ADatabases: TDatabasePools;
+  const AWorkerFile: string; const AWarnings: TArray<string>): Integer;
 begin
   var Listener := autofree THttpListener.Create(AConfig, APipeline);
   Listener.Open;
   APipeline.SetReady;
   TLog.Instance.Info(Format('listening on %s:%d', [AConfig.Listen.address, Listener.Port]), LogTag);
 
-  StopAsked.WaitFor(INFINITE);
+  var Control := autofree TWorkerControl.Create(AWorkerFile, AConfig, APipeline, ADatabases, Listener.Port, AWarnings);
+  StopEvent.WaitFor(INFINITE);
   TLog.Instance.Info(Format('stopping: %d requests under way', [APipeline.ActiveRequests]), LogTag);
   APipeline.BeginDrain;
   Listener.StopListening;
@@ -187,10 +196,16 @@ begin
   Result := ExitStopped;
 end;
 
-function RunConfigured(const AConfigFile: string; const ALoad: TServiceLoader): Integer;
+type
+  { how a server runs under a supervisor; empty for one by itself }
+  TWorkerPlace = record
+    ConfigFile, ServicesFolder, LogFolder: string;
+  end;
+
+function RunConfigured(const AConfigFile: string; const APlace: TWorkerPlace; const ALoad: TServiceLoader): Integer;
 begin
   Result := ExitNotStarted;
-  OpenServerLog('');
+  OpenServerLog(APlace.LogFolder);
   var Config := autofree TServerConfig.CreateFromFile(AConfigFile);
   if Config.Log.folder <> '' then
     OpenServerLog(TPath.Combine(Config.Folder, Config.Log.folder));
@@ -200,9 +215,11 @@ begin
   var Pipeline := autofree TServicePipeline.Create(Config, Databases, Tokens);
 
   var Errors: TArray<string> := nil;
-  var Warnings: TArray<string> := nil;
+  var Warnings := Config.Warnings;
+  if APlace.ConfigFile <> '' then
+    Warnings := Warnings + WritableFolders([APlace.ServicesFolder, Config.Folder]);
   AddServices(Config, Pipeline, False, ALoad, Errors, Warnings);
-  for var Warning in Config.Warnings + Warnings do
+  for var Warning in Warnings do
     TLog.Instance.Warn(Warning, LogTag);
   for var Fault in Errors do
     TLog.Instance.Error(HideSecrets(Fault), LogTag);
@@ -211,18 +228,17 @@ begin
 
   { a database that is down now may be up in a minute: told, not fatal }
   Databases.FindUnreachable;
-  Result := Serve(Config, Pipeline);
+  Result := Serve(Config, Pipeline, Databases, APlace.ConfigFile, Warnings);
   TLog.Instance.Info('stopped', LogTag);
 end;
 
-function RunServer(const AConfigFile: string; const ALoad: TServiceLoader): Integer;
+function RunIn(const AConfigFile: string; const APlace: TWorkerPlace; const ALoad: TServiceLoader): Integer;
 begin
-  StopAsked.ResetEvent;
-  HasStopped.ResetEvent;
-  SetConsoleCtrlHandler(@OnConsoleEvent, True);
+  { the keys are the supervisor's: it asks over the pipe }
+  WatchConsole(APlace.ConfigFile = '');
   try
     try
-      Result := RunConfigured(AConfigFile, ALoad);
+      Result := RunConfigured(AConfigFile, APlace, ALoad);
     except
       on E: Exception do
       begin
@@ -232,77 +248,46 @@ begin
     end;
     CloseServerLog;
   finally
-    SetConsoleCtrlHandler(@OnConsoleEvent, False);
-    HasStopped.SetEvent;
+    EndWatching;
   end;
 end;
 
-{ lumiserver check }
-
-function TypeText(AType: PTypeInfo): string;
+function RunServer(const AConfigFile: string; const ALoad: TServiceLoader): Integer;
 begin
-  Result := if AType = nil then '' else string(AType^.Name);
+  Result := RunIn(AConfigFile, Default(TWorkerPlace), ALoad);
 end;
 
-procedure AddTexts(AArray: TJsonArray; const ATexts: TArray<string>);
+function RunWorker(const AConfigFile, AServicesFolder, ALogFolder: string; const ALoad: TServiceLoader): Integer;
 begin
-  for var Text in ATexts do
-    AArray.Add(HideSecrets(Text));
+  var Place: TWorkerPlace;
+  Place.ConfigFile := AConfigFile;
+  Place.ServicesFolder := AServicesFolder;
+  Place.LogFolder := ALogFolder;
+  Result := RunIn(AConfigFile, Place, ALoad);
 end;
 
-procedure DescribeServices(APipeline: TServicePipeline; AReport: TJsonObject);
+{ lumiserver check, lumiserver describe }
+
+function FinishReport(AReport: TJsonObject; const AErrors, AWarnings: TArray<string>; AJson: Boolean;
+  const ATitle: string): Integer;
 begin
-  var Services := AReport.A['services'];
-  var Current: TJsonObject := nil;
-  for var Route in APipeline.Routes do
+  AReport.B['ok'] := Length(AErrors) = 0;
+  TServiceReport.AddTexts(AReport.A['errors'], AErrors);
+  TServiceReport.AddTexts(AReport.A['warnings'], AWarnings);
+  if AJson then
+    WriteOutput(AReport.ToJSON)
+  else
   begin
-    if (Current = nil) or (Current.S['name'] <> Route.ServiceName) then
-    begin
-      Current := Services.AddObject;
-      Current.S['name'] := Route.ServiceName;
-      for var Registration in RegisteredServices do
-        if Registration.Name = Route.ServiceName then
-          Current.S['package'] := Registration.PackageName;
-    end;
-
-    var Entry := Current.A['routes'].AddObject;
-    Entry.S['method'] := Route.Route.Method;
-    Entry.S['path'] := Route.FullPath;
-    Entry.S['input'] := TypeText(Route.Route.Input);
-    Entry.S['answer'] := TypeText(Route.Route.Answer);
-    Entry.I['status'] := Route.Route.Status;
-    Entry.B['anonymous'] := Route.Route.Anonymous;
-    AddTexts(Entry.A['roles'], Route.Roles);
+    TServiceReport.WriteLines(AReport);
+    WriteOutput(ATitle + ': ' + (if AReport.B['ok'] then 'ok' else 'FAILED'));
   end;
+  Result := if AReport.B['ok'] then ExitStopped else ExitNotStarted;
 end;
 
-procedure WriteReport(AReport: TJsonObject);
-begin
-  for var I := 0 to AReport.A['services'].Count - 1 do
-  begin
-    var Service := AReport.A['services'].O[I];
-    WriteOutput(Service.S['name'] + (if Service.S['package'] = '' then '' else ' (' + Service.S['package'] + ')'));
-    for var J := 0 to Service.A['routes'].Count - 1 do
-    begin
-      var Route := Service.A['routes'].O[J];
-      var Access := if Route.B['anonymous'] then 'anonymous' else 'token';
-      for var K := 0 to Route.A['roles'].Count - 1 do
-        Access := Access + (if K = 0 then ', role ' else ' and ') + Route.A['roles'].S[K];
-      WriteOutput(Format('  %-6s %s  %s -> %s  [%s]', [Route.S['method'], Route.S['path'],
-        if Route.S['input'] = '' then '-' else Route.S['input'],
-        if Route.S['answer'] = '' then '-' else Route.S['answer'], Access]));
-    end;
-  end;
-  for var I := 0 to AReport.A['warnings'].Count - 1 do
-    WriteOutput('warning: ' + AReport.A['warnings'].S[I]);
-  for var I := 0 to AReport.A['errors'].Count - 1 do
-    WriteOutput('error: ' + AReport.A['errors'].S[I]);
-  WriteOutput('check: ' + (if AReport.B['ok'] then 'ok' else 'FAILED'));
-end;
-
-function CheckServer(const AConfigFile: string; AJson: Boolean; const ALoad: TServiceLoader): Integer;
+function CheckServer(const AConfigFile: string; AJson, AWithDatabases: Boolean; const ALoad: TServiceLoader): Integer;
 begin
   var Report := autofree TJsonObject.Create;
+  { first in the text }
   Report.B['ok'] := False;
   Report.S['config'] := AConfigFile;
   var Errors: TArray<string> := nil;
@@ -313,28 +298,42 @@ begin
     var Databases := autofree TDatabasePools.Create(Config);
     var Pipeline := autofree TServicePipeline.Create(Config, Databases, nil);
     AddServices(Config, Pipeline, True, ALoad, Errors, Warnings);
-    DescribeServices(Pipeline, Report);
+    TServiceReport.AddServices(Pipeline, Report.A['services'], False);
+    TServiceReport.AddTexts(Report.A['disabled'], Config.DisabledServices);
+    if AWithDatabases then
+      for var Name in TServiceReport.AddDatabases(Databases, Report.A['databases']) do
+        Errors := Errors + [Format('databases.%s: does not answer', [Name])];
   except
     on E: Exception do
       Errors := Errors + [E.Message];
   end;
-
-  Report.B['ok'] := Length(Errors) = 0;
-  AddTexts(Report.A['errors'], Errors);
-  AddTexts(Report.A['warnings'], Warnings);
-  if AJson then
-    WriteOutput(Report.ToJSON)
-  else
-    WriteReport(Report);
-  Result := if Length(Errors) = 0 then ExitStopped else ExitNotStarted;
+  Result := FinishReport(Report, Errors, Warnings, AJson, 'check');
 end;
 
-initialization
-  StopAsked := TEvent.Create(nil, True, False, '');
-  HasStopped := TEvent.Create(nil, True, False, '');
+function DescribePackage(const APackageFile: string; AJson: Boolean; const ALoad: TPackageLoad): Integer;
+begin
+  var Report := autofree TJsonObject.Create;
+  Report.B['ok'] := False;
+  Report.S['package'] := ExtractFileName(APackageFile);
+  var Errors: TArray<string> := nil;
+  try
+    var Fault := ALoad();
+    if Fault <> '' then
+      raise EServiceSetup.Create(Report.S['package'] + ': ' + Fault);
 
-finalization
-  StopAsked.Free;
-  HasStopped.Free;
+    var Config := autofree TServerConfig.Create('{}', GetCurrentDir);
+    var Pipeline := autofree TServicePipeline.Create(Config, nil, nil, True);
+    for var Registration in RegisteredServices do
+      if SameText(Registration.PackageName, Report.S['package']) then
+        Pipeline.AddService(Registration, True);
+    if Pipeline.Services.Count = 0 then
+      Errors := Errors + [Report.S['package'] + ' registers no service'];
+    TServiceReport.AddServices(Pipeline, Report.A['services'], False);
+  except
+    on E: Exception do
+      Errors := Errors + [E.Message];
+  end;
+  Result := FinishReport(Report, Errors, nil, AJson, 'describe');
+end;
 
 end.

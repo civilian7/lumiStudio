@@ -4,6 +4,7 @@ Builds lumiserver, the tests' service packages, the program with the services li
 what the server promises. The contract without a network is tests/server/contract (lumi tests). Last line: SERVER OK."""
 
 import base64
+import ctypes
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import hmac
@@ -135,7 +136,8 @@ def wait_for(question, seconds=12):
 class Server:
     """a server process of this test's own; only it is ever stopped"""
 
-    def __init__(self, name, program=SERVER, package='customers.fpl', limits=None, databases=None, settings=None, auth=None):
+    def __init__(self, name, program=SERVER, package='customers.fpl', limits=None, databases=None, settings=None, auth=None,
+                 mode='run', services_folder=None):
         self.folder = WORK / name
         self.folder.mkdir(parents=True)
         self.database = self.folder / 'erp.db'
@@ -155,7 +157,7 @@ class Server:
         self.config = self.folder / 'server.json'
         self.config.write_text(json.dumps(config), encoding='utf-8')
         command = [str(program), str(self.config)] if program == STATIC else \
-            [str(program), 'run', str(self.config), '--services', str(OUT / 'service')]
+            [str(program), mode, str(self.config), '--services', str(services_folder or OUT / 'service')]
         self.output = self.folder / 'output.txt'
         with open(self.output, 'wb') as output:
             self.process = subprocess.Popen(command, stdout=output, stderr=subprocess.STDOUT, env=ENVIRONMENT,
@@ -391,12 +393,12 @@ def test_failures():
           'secrets: no password and no token in the log')
 
 
-def run_check(name, config, services=None, as_json=True):
+def run_check(name, config, services=None, as_json=True, options=()):
     folder = WORK / name
     folder.mkdir(parents=True, exist_ok=True)
     path = folder / 'server.json'
     path.write_text(json.dumps(config), encoding='utf-8')
-    command = [str(SERVER), 'check', str(path), '--services', str(services or OUT / 'service')] + ['--json'] * as_json
+    command = [str(SERVER), 'check', str(path), '--services', str(services or OUT / 'service'), *options] + ['--json'] * as_json
     run = subprocess.run(command, capture_output=True, timeout=60, env=ENVIRONMENT, cwd=folder)
     text = run.stdout.decode('utf-8', 'replace')
     return run.returncode, json.loads(text) if as_json else text
@@ -423,6 +425,95 @@ def test_check():
     config['databases']['main']['maxPol'] = 3
     code, report = run_check('check', config)
     check(code == 1 and 'databases.main.maxPol' in report['errors'][0], 'check: an unknown key', str(report))
+
+
+def service_of(report, name):
+    return next((service for service in report['services'] if service['name'] == name), {})
+
+
+def test_shapes():
+    """what the administration makes its forms of: the settings, the databases, a service switched off"""
+    services = {'customers': {'package': 'customers.fpl'}, 'trouble': {'package': 'customers.fpl', 'settings': SETTINGS}}
+    code, report = run_check('shapes', {'databases': {'main': {'uri': 'erp.db'}}, 'services': services})
+    trouble = service_of(report, 'trouble')
+    fields = [{'name': 'Greeting', 'type': 'text', 'required': True, 'maxLength': 20},
+              {'name': 'ApiPassword', 'type': 'text', 'secret': True}, {'name': 'Tries', 'type': 'integer', 'min': 1, 'max': 9},
+              {'name': 'Mood', 'type': 'choice', 'choices': ['mdCalm', 'mdLoud']},
+              {'name': 'Hosts', 'type': 'array', 'items': {'type': 'object', 'fields': [
+                  {'name': 'Address', 'type': 'text', 'required': True}, {'name': 'Since', 'type': 'date'}]}}]
+    check(code == 0 and trouble.get('settings') == fields, 'shapes: the settings of a service', str(trouble.get('settings')))
+    check('settings' not in service_of(report, 'customers'), 'shapes: a service without settings')
+    check(trouble.get('databases') == ['main'], 'shapes: the database it says it uses', str(trouble.get('databases')))
+    code, report = run_check('shapes', {'services': {'trouble': services['trouble']}})
+    check(code == 1 and 'uses the database "main"' in report['errors'][0], 'shapes: that one is missing', str(report['errors']))
+    # not loaded, so not looked at: neither its settings nor its database
+    services['trouble'] = {'package': 'customers.fpl', 'enabled': False, 'settings': {'Wrong': 1}}
+    code, report = run_check('shapes', {'services': services})
+    check(code == 0 and report['disabled'] == ['trouble'] and [s['name'] for s in report['services']] == ['customers'] and
+          'trouble' not in str(report['warnings']), 'shapes: a service switched off', str(report)[:400])
+
+    package = WORK / 'incoming' / 'customers.fpl'
+    package.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy(OUT / 'service' / 'customers.fpl', package)
+
+    def describe(path):
+        run = subprocess.run([str(SERVER), 'describe', str(path), '--json'], capture_output=True, timeout=60, env=ENVIRONMENT)
+        return run.returncode, json.loads(run.stdout.decode('utf-8', 'replace'))
+
+    code, report = describe(package)
+    check(code == 0 and service_of(report, 'trouble').get('settings') == fields and
+          len(service_of(report, 'customers').get('routes', [])) == 5, 'describe: a package without a configuration', str(report)[:600])
+    code, report = describe(OUT / 'service' / 'nothing.fpl')
+    check(code == 1 and 'nothing.fpl' in report['errors'][0], 'describe: a package that is not there', str(report))
+
+
+def test_databases():
+    config = {'databases': {'main': {'uri': 'there.db'}, 'new': {'uri': 'new.db'},
+                            'down': {'uri': 'postgresql://kim:' + PLAIN_PASSWORD + '@127.0.0.1:1/erp'}},
+              'services': {'customers': {'package': 'customers.fpl'}}}
+    folder = WORK / 'databases'
+    folder.mkdir(parents=True)
+    sqlite3.connect(folder / 'there.db').close()
+    (folder / 'there.db').touch()
+    code, report = run_check('databases', config)
+    check(code == 0 and 'databases' not in report, 'databases: check alone does not reach for them', str(report)[:400])
+    code, report = run_check('databases', config, options=['--databases'])
+    found = {entry['name']: entry for entry in report.get('databases', [])}
+    check(code == 1 and found['main']['ok'] and found['main']['version'].startswith('3.') and found['main']['kind'] == 'sqlite',
+          'databases: one that answers, with its version', str(found))
+    check(found['new']['ok'] and found['new']['note'] and not (folder / 'new.db').exists(), 'databases: a new file is told, not made',
+          str(found['new']))
+    check(not found['down']['ok'] and found['down']['error'] and report['errors'] == ['databases.down: does not answer'] and
+          PLAIN_PASSWORD not in json.dumps(report), 'databases: one that is down', str(report['errors']))
+
+
+def protect(text):
+    """CryptProtectData with the machine's key, as the server's administration writes a secret"""
+    class Blob(ctypes.Structure):
+        _fields_ = [('size', ctypes.c_uint32), ('data', ctypes.c_void_p)]
+    data = text.encode()
+    source, target = Blob(len(data), ctypes.cast(ctypes.c_char_p(data), ctypes.c_void_p)), Blob()
+    assert ctypes.windll.crypt32.CryptProtectData(ctypes.byref(source), None, None, None, None, 5, ctypes.byref(target))
+    return ctypes.string_at(target.data, target.size)
+
+
+def test_protected_secrets():
+    secrets = WORK / 'protected' / 'secrets'
+    secrets.mkdir(parents=True)
+    (secrets / 'signing').write_bytes(protect('protected-' + SIGNING_SECRET))
+    (secrets / 'other-machine').write_bytes(b'nothing Windows can decrypt')
+
+    def errors(name):
+        config = {'auth': {'secret': 'dpapi:' + name, 'issuer': 'a', 'audience': 'b'},
+                  'services': {'customers': {'package': 'customers.fpl'}}}
+        code, report = run_check('protected', config)
+        return report['errors']
+
+    check(errors('signing') == [], 'secrets: one Windows keeps', str(errors('signing')))
+    for name, expected in [('missing', 'the secret missing is not in'), ('other-machine', 'cannot be read on this machine'),
+                           ('../server', 'is no name of a secret')]:
+        found = errors(name)
+        check(len(found) == 1 and expected in found[0], f'secrets: {name} is told', str(found))
 
 
 def stamp_of(data):
@@ -486,7 +577,7 @@ def main():
     WORK.mkdir(parents=True)
     test_contract_source()
     tests = [lambda: test_customers('packages', SERVER), lambda: test_customers('static', STATIC), test_keys, test_dataset,
-             test_large_body, test_failures, test_check, test_packages]
+             test_large_body, test_failures, test_check, test_packages, test_shapes, test_databases, test_protected_secrets]
     with ThreadPoolExecutor(4) as pool:
         for result in [pool.submit(test) for test in tests]:
             try:
@@ -501,6 +592,7 @@ def main():
             check(False, f'{test.__name__} broke off', repr(error))
 
 
-main()
-print('SERVER FAILED: ' + ', '.join(failures) if failures else 'SERVER OK')
-sys.exit(1 if failures else 0)
+if __name__ == '__main__':
+    main()
+    print('SERVER FAILED: ' + ', '.join(failures) if failures else 'SERVER OK')
+    sys.exit(1 if failures else 0)

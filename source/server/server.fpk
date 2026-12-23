@@ -1,8 +1,8 @@
 package server;
 
 { The server: the contract a service is written to (Server.Contract), what every request goes through, the
-  configuration, the databases, the HTTP listener, the run of the whole (Server.Host) and the host a service is tested
-  with (Server.TestHost). Run-only. }
+  configuration, the databases, the HTTP listener, the run of the whole (Server.Host), its supervisor
+  (Server.Supervisor) and the host a service is tested with (Server.TestHost). Run-only. }
 {$RUNONLY}
 {$I package.inc}
 
@@ -22,12 +22,21 @@ contains
   Server.Secrets,
   Server.Contract,
   Server.Config,
+  Server.Counts,
   Server.Databases,
   Server.Auth,
   Server.Pipeline,
   Server.Http,
   Server.Log,
+  Server.StopSignal,
+  Server.WorkerProcess,
+  Server.Control,
+  Server.Inspection,
+  Server.Report,
+  Server.Worker,
   Server.Host,
+  Server.Supervisor,
+  Server.WindowsService,
   Server.TestHost;
 
 end.

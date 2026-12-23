@@ -210,7 +210,10 @@ for script, name, marker in [('rtl/math/run_math.py', 'math', 'MATH SUITE OK'), 
                              ('run_manual.py', 'manual', 'MANUAL OK'), ('run_lint.py', 'lint', 'LINT OK'),
                              ('run_format.py', 'format', 'FORMAT OK'),
                              ('run_testlimit.py', 'test limit', 'TEST LIMIT OK'),
-                             ('server/run_server.py', 'server', 'SERVER OK')]:
+                             ('server/run_server.py', 'server', 'SERVER OK'),
+                             ('server/run_supervisor.py', 'server supervisor', 'SUPERVISOR OK'),
+                             ('server/run_admin.py', 'server administration', 'ADMIN OK'),
+                             ('server/run_console.py', 'server console', 'CONSOLE OK')]:
     run = subprocess.run([sys.executable, '-I', str(ROOT / 'tests' / script)], capture_output=True, timeout=900,
                          creationflags=FLAGS)
     script_out = run.stdout.decode('utf-8', 'replace')

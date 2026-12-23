@@ -90,8 +90,10 @@ type
   TServerConfig = class
   strict private
     FAuth: TAuthConfig;
+    FContentHash: string;
     FCors: TCorsConfig;
     FDatabases: TDictionary<string, TDatabaseConfig>;
+    FDisabledServices: TArray<string>;
     FFolder: string;
     FLimits: TLimitConfig;
     FListen: TListenConfig;
@@ -127,10 +129,17 @@ type
     property Cors: TCorsConfig read FCors;
     property Log: TLogConfig read FLog;
     property Folder: string read FFolder;
-    { in the order of the file }
+    { those to serve, in the order of the file }
     property ServiceNames: TArray<string> read FServiceNames;
+    { those with "enabled": false: their packages are not loaded, their settings not looked at }
+    property DisabledServices: TArray<string> read FDisabledServices;
+    { of the text, SHA-256: tells whether the file is still the one that runs }
+    property ContentHash: string read FContentHash;
     property Warnings: TArray<string> read FWarnings;
   end;
+
+{ the password in scheme://user:password@host; '' when it has none }
+function PasswordInUri(const AUri: string): string;
 
 { the limits a configuration that says nothing has }
 function DefaultLimits: TLimitConfig;
@@ -140,6 +149,7 @@ implementation
 {$REGION 'uses'}
 uses
   System.IOUtils,
+  System.Hash,
   System.JsonMapper,
   Server.Secrets;
 {$ENDREGION}
@@ -148,7 +158,6 @@ const
   RootKeys: array of string = ['listen', 'databases', 'auth', 'limits', 'cors', 'log', 'services'];
   { HS256 takes a key as long as its hash (RFC 7518, 3.2) }
   ShortestSigningSecret = 32;
-  SecretWords: array of string = ['password', 'passwd', 'secret', 'token', 'apikey', 'api_key', 'privatekey'];
 
 function TAuthConfig.IsSet: Boolean;
 begin
@@ -166,7 +175,6 @@ begin
   Result.drainSeconds := 30;
 end;
 
-{ the password in scheme://user:password@host; '' when it has none }
 function PasswordInUri(const AUri: string): string;
 begin
   Result := '';
@@ -195,6 +203,7 @@ constructor TServerConfig.Create(const AText, AFolder: string);
 begin
   inherited Create;
   FFolder := AFolder;
+  FContentHash := THashSHA2.GetHashString(AText).ToLower;
   FDatabases := TDictionary<string, TDatabaseConfig>.Create;
   FPackages := TDictionary<string, string>.Create;
   SetSecretFolder(AFolder);
@@ -297,14 +306,13 @@ begin
             Continue;
 
           var Plain := PasswordInUri(Text);
-          for var SecretWord in SecretWords do
-            if Key.ToLower.EndsWith(SecretWord) then
-              Plain := Text;
+          if IsSecretName(Key) then
+            Plain := Text;
           if Plain <> '' then
           begin
             RememberSecret(Plain);
             FWarnings := FWarnings + [Path + ': a secret is written in the file; name where it is instead ' +
-              '("env:NAME" or "file:name")'];
+              '("env:NAME", "file:name" or "dpapi:name")'];
           end;
         end;
     else
@@ -401,17 +409,22 @@ begin
     for var J := 0 to Json.Count - 1 do
     begin
       var Name := Json.Names[J];
-      if (Name <> 'package') and (Name <> 'settings') then
+      if (Name <> 'package') and (Name <> 'settings') and (Name <> 'enabled') then
         raise EServerConfig.CreateFmt('%s.%s: unknown key', [Path, Name]);
       if (Name = 'package') and ((Json.Types[Name] <> jdtString) or (Json.S[Name] = '')) then
         raise EServerConfig.CreateFmt('%s.package: must be a file name', [Path]);
       if (Name = 'settings') and ((Json.Types[Name] <> jdtObject) or Json.IsNull(Name)) then
         raise EServerConfig.CreateFmt('%s.settings: must be an object', [Path]);
+      if (Name = 'enabled') and (Json.Types[Name] <> jdtBool) then
+        raise EServerConfig.CreateFmt('%s.enabled: must be true or false', [Path]);
     end;
 
     if FPackages.ContainsKey(Key) then
       raise EServerConfig.CreateFmt('%s: there twice', [Path]);
-    FServiceNames := FServiceNames + [Key];
+    if Json.Contains('enabled') and not Json.B['enabled'] then
+      FDisabledServices := FDisabledServices + [Key]
+    else
+      FServiceNames := FServiceNames + [Key];
     FPackages.Add(Key, if Json.Contains('package') then Json.S['package'] else '');
   end;
 end;

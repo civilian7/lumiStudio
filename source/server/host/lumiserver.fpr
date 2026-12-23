@@ -2,12 +2,18 @@ program lumiserver;
 
 { Runs the services of a configuration, each in a package (.fpl) of the services folder.
 
-    lumiserver run   [server.json] [--services <folder>]
-    lumiserver check [server.json] [--services <folder>] [--json]
+    lumiserver run       [server.json] [--services <folder>]
+    lumiserver supervise [server.json] [--services <folder>]
+    lumiserver service   [server.json] [--services <folder>]
+    lumiserver check     [server.json] [--services <folder>] [--databases] [--json]
+    lumiserver describe  <package.fpl> [--services <folder>] [--json]
 
-  run serves until Ctrl+C, letting the requests under way finish; check looks at the configuration and the services
-  without serving. The services folder is services\ beside this program. Exit codes: 0 stopped or in order, 1 nothing
-  started, 2 requests cut off at the stop, 3 wrong command line. }
+  run serves in this process until Ctrl+C, letting the requests under way finish. supervise keeps a server running in a
+  process of its own, starts it again when it dies and answers over its pipe; service is the same under the service
+  manager of Windows. check looks at the configuration and the services without serving, --databases asks each database
+  too; describe shows what a package has, without a configuration. (worker is how the supervisor starts the server.)
+  The services folder is services\ beside this program. Exit codes: 0 stopped or in order, 1 nothing started, 2 requests
+  cut off at the stop, 3 wrong command line. }
 
 uses
   System.SysUtils,
@@ -15,23 +21,40 @@ uses
   Server.Config,
   Server.Host,
   Server.Log,
+  Server.Supervisor,
+  Server.WindowsService,
   Server.Loader;
 
 const
   ExitUsage = 3;
+  { the web pages of the administration; without the file there are none }
+  ConsolePackage = 'serverconsole.fpl';
+  Commands: array of string = ['run', 'supervise', 'service', 'worker', 'check', 'describe'];
   Usage =
     '''
-    lumiserver run   [server.json] [--services <folder>]
-    lumiserver check [server.json] [--services <folder>] [--json]
+    lumiserver run       [server.json] [--services <folder>]
+    lumiserver supervise [server.json] [--services <folder>]
+    lumiserver service   [server.json] [--services <folder>]
+    lumiserver check     [server.json] [--services <folder>] [--databases] [--json]
+    lumiserver describe  <package.fpl> [--services <folder>] [--json]
     ''';
 
-function RunCommandLine: Integer;
+type
+  TCommandLine = record
+    Command, FileName, LogFolder, ServicesFolder: string;
+    AsJson, WithDatabases: Boolean;
+    { False: it is not one of the usage's }
+    function Read: Boolean;
+  end;
+
+function TCommandLine.Read: Boolean;
 begin
-  var Command := if ParamCount = 0 then '' else ParamStr(1);
-  var ConfigFile := '';
-  var ServicesFolder := TPath.Combine(ExtractFilePath(ParamStr(0)), 'services');
-  var AsJson := False;
-  var IsWrong := (Command <> 'run') and (Command <> 'check');
+  Self := Default(TCommandLine);
+  Command := if ParamCount = 0 then '' else ParamStr(1);
+  ServicesFolder := TPath.Combine(ExtractFilePath(ParamStr(0)), 'services');
+  Result := False;
+  for var Known in Commands do
+    Result := Result or (Known = Command);
 
   var Place := 2;
   while Place <= ParamCount do
@@ -42,28 +65,68 @@ begin
       Inc(Place);
       ServicesFolder := ExpandFileName(ParamStr(Place));
     end
-    else if (Argument = '--json') and (Command = 'check') then
+    else if (Argument = '--log') and (Command = 'worker') and (Place < ParamCount) then
+    begin
+      Inc(Place);
+      LogFolder := ParamStr(Place);
+    end
+    else if (Argument = '--json') and ((Command = 'check') or (Command = 'describe')) then
       AsJson := True
-    else if Argument.StartsWith('-') or (ConfigFile <> '') then
-      IsWrong := True
+    else if (Argument = '--databases') and (Command = 'check') then
+      WithDatabases := True
+    else if Argument.StartsWith('-') or (FileName <> '') then
+      Result := False
     else
-      ConfigFile := Argument;
+      FileName := Argument;
     Inc(Place);
   end;
-  if IsWrong then
+
+  if FileName = '' then
+    if Command = 'describe' then
+      Result := False
+    else
+      FileName := 'server.json';
+end;
+
+function RunCommandLine: Integer;
+begin
+  var Line: TCommandLine;
+  if not Line.Read then
   begin
     WriteOutput(Usage);
     Exit(ExitUsage);
   end;
-  if ConfigFile = '' then
-    ConfigFile := 'server.json';
 
+  var FileName := Line.FileName;
+  var ServicesFolder := Line.ServicesFolder;
   var Load: TServiceLoader :=
     procedure(AConfig: TServerConfig; var AErrors: TArray<string>)
     begin
       LoadServicePackages(AConfig, ServicesFolder, AErrors);
     end;
-  Result := if Command = 'run' then RunServer(ConfigFile, Load) else CheckServer(ConfigFile, AsJson, Load);
+  var LoadConsole: TConsoleLoad :=
+    function: string
+    begin
+      var Package := ExtractFilePath(ParamStr(0)) + ConsolePackage;
+      Result := if FileExists(Package) then LoadPackageFile(Package, ServicesFolder) else '';
+    end;
+
+  if Line.Command = 'run' then
+    Result := RunServer(FileName, Load)
+  else if Line.Command = 'check' then
+    Result := CheckServer(FileName, Line.AsJson, Line.WithDatabases, Load)
+  else if Line.Command = 'describe' then
+    Result := DescribePackage(FileName, Line.AsJson,
+      function: string
+      begin
+        Result := LoadPackageFile(FileName, ServicesFolder);
+      end)
+  else if Line.Command = 'worker' then
+    Result := RunWorker(ExpandFileName(FileName), ServicesFolder, Line.LogFolder, Load)
+  else if Line.Command = 'supervise' then
+    Result := RunSupervisor(ExpandFileName(FileName), ServicesFolder, LoadConsole)
+  else
+    Result := RunWindowsService(ExpandFileName(FileName), ServicesFolder, LoadConsole);
 end;
 
 begin

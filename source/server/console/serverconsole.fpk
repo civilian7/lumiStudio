@@ -1,0 +1,28 @@
+package serverconsole;
+
+{ The web pages a server is administered with, in the supervisor's process: Server.Console listens on this machine and
+  lets in who has an address of lumiserverctl console, Server.Console.Api answers the pages, Server.Console.Draft keeps
+  the changes that are not applied yet. A server without this file has no such port. Run-only. }
+{$RUNONLY}
+{$I package.inc}
+{$R serverconsole.rc}
+
+requires
+  rtlwin,
+  rtl,
+  rtlwinx,
+  dbrtl,
+  dbsql,
+  net,
+  nettls,
+  nethttp,
+  netserver,
+  server,
+  serveradmin;
+
+contains
+  Server.Console.Draft,
+  Server.Console.Api,
+  Server.Console;
+
+end.

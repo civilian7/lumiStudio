@@ -47,6 +47,7 @@ type
     procedure Database_NotConfigured_Is500;
     procedure Setup_WrongServicesAreRefused;
     procedure Setup_WrongSettingsAreRefused;
+    procedure Setup_DeclaredDatabaseMustBeThere;
   end;
 
 implementation
@@ -202,10 +203,21 @@ type
     Days: Integer;
   end;
 
+  TReportService = class(TEchoService)
+  public
+    procedure Routes(const ARoutes: TServiceRoutes); override;
+  end;
+
   TSettingsService = class(TEchoService)
   public
     procedure Start(const AHost: TServiceHost); override;
   end;
+
+procedure TReportService.Routes(const ARoutes: TServiceRoutes);
+begin
+  inherited Routes(ARoutes);
+  ARoutes.UsesDatabase('Reports');
+end;
 
 procedure TNoRouteService.Routes(const ARoutes: TServiceRoutes);
 begin
@@ -450,6 +462,11 @@ begin
   CheckRefused(TEchoService, 'does not read', '{"Folder":"a"}');
   var Host := autofree TServiceTestHost.Create(TSettingsService, '', '{"Folder":"a","Days":3}');
   Chk.AreEqual(200, Host.Send('GET', '/query'), 'the right ones');
+end;
+
+procedure TPipelineTests.Setup_DeclaredDatabaseMustBeThere;
+begin
+  CheckRefused(TReportService, 'uses the database "reports"');
 end;
 
 initialization

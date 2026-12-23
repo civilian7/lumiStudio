@@ -15,6 +15,9 @@ uses
   never unloaded: a changed service is a restart }
 procedure LoadServicePackages(AConfig: TServerConfig; const AFolder: string; var AErrors: TArray<string>);
 
+{ one package, wherever it is; the shared ones it requires are beside it or in AServicesFolder. '' or what is wrong }
+function LoadPackageFile(const AFileName, AServicesFolder: string): string;
+
 implementation
 
 {$REGION 'uses'}
@@ -35,7 +38,9 @@ const
 type
   TPackageLoader = class
   strict private
-    FBaseFolder, FServicesFolder: string;
+    FBaseFolder: string;
+    { where the packages are looked for, in this order }
+    FFolders: TArray<string>;
     { unit=package, of all that is in the process }
     FUnits: TStringList;
     { the packages of the platform whose units are in FUnits }
@@ -45,18 +50,21 @@ type
     procedure AddBase(const APackage: string);
     { '' when it may be loaded }
     function FindFault(const AFileName: string): string;
+    { the package file AFile of the folders; '' when it is in none }
+    function FindFile(const AFile: string): string;
     function FindUnitFault(const AFileName: string): string;
   public
-    constructor Create(const AFolder: string);
+    constructor Create(const AFolders: array of string);
     destructor Destroy; override;
     { with the packages of the services folder it requires; '' or what is wrong }
     function Load(const AFile: string): string;
   end;
 
-constructor TPackageLoader.Create(const AFolder: string);
+constructor TPackageLoader.Create(const AFolders: array of string);
 begin
   inherited Create;
-  FServicesFolder := IncludeTrailingPathDelimiter(AFolder);
+  for var Folder in AFolders do
+    FFolders := FFolders + [IncludeTrailingPathDelimiter(Folder)];
   FBaseFolder := ExtractFilePath(ParamStr(0));
   FUnits := TStringList.Create;
   FBasePackages := TStringList.Create;
@@ -104,6 +112,14 @@ begin
     FUnits.Values[Name] := Package;
 end;
 
+function TPackageLoader.FindFile(const AFile: string): string;
+begin
+  Result := '';
+  for var Folder in FFolders do
+    if FileExists(Folder + AFile) then
+      Exit(Folder + AFile);
+end;
+
 function TPackageLoader.FindFault(const AFileName: string): string;
 begin
   var Abi: TPackageAbi;
@@ -113,14 +129,15 @@ begin
   { a required package without a stamp would pass the comparison }
   for var Required in Abi.Names do
   begin
-    var InBase := FileExists(FBaseFolder + Required + PackageExtension);
-    var RequiredFile := (if InBase then FBaseFolder else FServicesFolder) + Required + PackageExtension;
+    var RequiredFile := FBaseFolder + Required + PackageExtension;
+    if not FileExists(RequiredFile) then
+      RequiredFile := FindFile(Required + PackageExtension);
     var RequiredAbi: TPackageAbi;
     if FileExists(RequiredFile) and not ReadPackageAbi(RequiredFile, RequiredAbi) then
       Exit(Format('%s, which it requires, has no stamp', [Required]));
   end;
 
-  var Mismatched := MismatchedPackages(AFileName, [FBaseFolder, FServicesFolder]);
+  var Mismatched := MismatchedPackages(AFileName, [FBaseFolder] + FFolders);
   if Mismatched <> '' then
     Exit('it was built against another version of ' + Mismatched + ': build it again');
   Result := '';
@@ -135,9 +152,9 @@ begin
   if FLoaded.IndexOf(LowerCase(AFile)) >= 0 then
     Exit('');
 
-  var FileName := FServicesFolder + AFile;
-  if not FileExists(FileName) then
-    Exit(Format('is not in %s', [FServicesFolder]));
+  var FileName := FindFile(AFile);
+  if FileName = '' then
+    Exit('is not in ' + string.Join(' or ', FFolders));
   Result := FindFault(FileName);
   if Result <> '' then
     Exit;
@@ -175,7 +192,7 @@ end;
 
 procedure LoadServicePackages(AConfig: TServerConfig; const AFolder: string; var AErrors: TArray<string>);
 begin
-  var Loader := autofree TPackageLoader.Create(AFolder);
+  var Loader := autofree TPackageLoader.Create([AFolder]);
   for var Service in AConfig.ServiceNames do
   begin
     var Package := AConfig.ServicePackage(Service);
@@ -185,6 +202,13 @@ begin
     if Fault <> '' then
       AErrors := AErrors + [Format('services.%s: %s: %s', [Service, Package, Fault])];
   end;
+end;
+
+function LoadPackageFile(const AFileName, AServicesFolder: string): string;
+begin
+  var FullName := ExpandFileName(AFileName);
+  var Loader := autofree TPackageLoader.Create([ExtractFilePath(FullName), AServicesFolder]);
+  Result := Loader.Load(ExtractFileName(FullName));
 end;
 
 end.
