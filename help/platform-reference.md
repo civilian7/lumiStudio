@@ -38,7 +38,7 @@ bin\lumi manual <project> [--lang=ko] [--form=TForm]
 bin\lumi test  <project> [--json]   build the app and its test server, run the self-test
 bin\lumi ci init [folder] [--force]            a GitHub Actions workflow for the projects there
 bin\lumi migrate <.dproj|.dfm|folder> --out=<new folder> [--check] [--lib=folder;..]
-                                              [--table=file.json] [--rules=file.json] [--codepage=n]; lumi migrate --list
+                                              [--table=file.json] [--adapters] [--rules=file.json] [--codepage=n]; lumi migrate --list
                                               Delphi's forms (.dfm) as form files, with a report
 bin\lumi tests <test project> [--timeout=seconds] [--coverage] [--junit=file] [--cobertura=file]
                                    build and run the unit tests (LumiTests); exit 3 when a test fails. A test that
@@ -490,7 +490,9 @@ converted yet.
 - Components of others: `--lib` names the folders with their sources, which tell
   what they descend from. `--table=file.json` writes the project's components
   with the ones you have to decide; fill it in and run the command again.
-  `help\delphi-components.md` explains both.
+  `--adapters` writes `Adapters.pas`, with a stand-in for each component nobody
+  knows, so that the forms load and the project builds.
+  `help\delphi-components.md` explains them.
 - `--rules=file.json` lays rules over those of `bin\data\migrate\vcl.json`, in
   the same format, for all your projects.
 - `--codepage=949` reads texts that are not Unicode; the default is this PC's.

@@ -1,5 +1,5 @@
 {
-  "about": "lumi migrate: Delphi's VCL to the platform's controls (tools/common/LumiMigrate.pas says what an action does); lumi migrate --list shows it as a table; lumi migrate --list shows it as a table; lumi migrate --list shows it as a table; lumi migrate --list shows it as a table; lumi migrate --list shows it as a table; lumi migrate --list shows it as a table",
+  "about": "lumi migrate: Delphi's VCL to the platform's controls (tools/common/LumiMigrate.pas says what an action does); lumi migrate --list shows it as a table",
   "palette": {
     "Standard": ["TFrame", "TMainMenu", "TPopupMenu", "TLabel", "TEdit", "TMemo", "TButton", "TCheckBox", "TRadioButton", "TListBox", "TComboBox", "TScrollBar", "TGroupBox", "TRadioGroup", "TPanel", "TActionList"],
     "Additional": ["TBitBtn", "TSpeedButton", "TMaskEdit", "TStringGrid", "TDrawGrid", "TImage", "TShape", "TBevel", "TScrollBox", "TCheckListBox", "TSplitter", "TStaticText", "TControlBar", "TApplicationEvents", "TValueListEditor", "TLabeledEdit", "TButtonedEdit", "TColorBox", "TColorListBox", "TCategoryButtons", "TButtonGroup", "TDockTabSet", "TTabSet", "TTrayIcon", "TFlowPanel", "TGridPanel", "TBalloonHint", "TCategoryPanelGroup", "TLinkLabel", "TControlList", "TVirtualImage", "TImageCollection", "TVirtualImageList", "TTitleBarPanel", "TNumberBox", "TActionManager", "TActionMainMenuBar", "TActionToolBar", "TPopupActionBar"],
@@ -358,7 +358,11 @@
       "SnapBuffer": "drop",
       "PrintScale": "drop",
       "PopupMode": "drop",
-      "Icon": {"report": "the program's icon is the project's (\"icon\")"}
+      "Icon": {"report": "the program's icon is the project's (\"icon\")"},
+      "FormStyle": {"dropIf": ["fsNormal"], "values": {"fsStayOnTop": "fsStayOnTop"}, "report": "no MDI: a window of its own, or a page of a TPageControl"},
+      "OnPaint": {"report": "draw in the OnPaint of a TPaintBox on the form"},
+      "OnMouseWheelDown": {"report": "OnMouseWheel, by the sign of its delta"},
+      "OnMouseWheelUp": {"report": "OnMouseWheel, by the sign of its delta"}
     },
     "TPanel": {
       "BevelOuter": {"css": {"bvNone": "border: none"}, "dropIf": ["bvRaised", "bvLowered", "bvSpace"]},

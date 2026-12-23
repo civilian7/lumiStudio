@@ -165,7 +165,26 @@ again = json.loads(table.read_text('utf-8'))
 check('  Closed: TDbEdit {' in main and again['classes']['TVendorDBTextEdit']['to'] == 'TDbEdit' and
       again['props'] == components['props'], 'the filled-in table holds, and stays as it was written', again)
 
-# 7. what is refused
+# 7. adapters: a library that did not come along - the form loads, the project builds and runs, the values are there
+code, result = lumi('migrate', SAMPLES / 'adapters' / 'Shop.dfm', '--adapters', f'--table={WORK / "adapters.json"}', f'--out={WORK / "adapters"}')
+check(result['ok'] and result['migrate']['adapters'] == 4 and result['migrate']['loadable'] == 1 and
+      subjects(result, 'todo') == {'TVendorState'}, 'adapters: one for each component nobody knows', result['migrate']['notes'])
+stand_ins = (WORK / 'adapters' / 'Adapters.pas').read_text('utf-8')
+check('TVendorTextEdit = class(TEdit)' in stand_ins and 'TVendorShell = class(TPanel)' in stand_ins and
+      'TVendorSkinController = class(TComponent)' in stand_ins, 'adapters: on the class nearest to them')
+check('(fkFlat, fkSunken)' in stand_ins and stand_ins.index('SCOPEDENUMS ON') < stand_ins.index('(bsNone)'),
+      "adapters: one enumeration for one prefix, the platform's names kept apart")
+decided = json.loads((WORK / 'adapters.json').read_text('utf-8'))['classes']
+check({name: entry['adapter'] for name, entry in decided.items()} == {'TVendorTextEdit': 'TEdit', 'TVendorShell': 'TPanel',
+      'TVendorDataView': 'TPanel', 'TVendorSkinController': 'TComponent'}, 'adapters: the table says what each is made on', decided)
+shutil.copytree(SAMPLES / 'adapters' / 'app', WORK / 'adapters', dirs_exist_ok=True)
+code, result = lumi('build', WORK / 'adapters')
+check(code == 0, 'adapters: the project builds, its form checked', result['diagnostics'])
+if code == 0:
+    ran = subprocess.run([next((WORK / 'adapters').rglob('ShopApp.exe'))], capture_output=True, timeout=30)
+    check(ran.stdout.decode().split() == '2 Second T 99 2 TRUE TRUE -13 TRUE TRUE TRUE'.split(), 'adapters: the values are in the components', ran.stdout)
+
+# 8. what is refused
 before = made
 code, result = lumi('migrate', text, f'--out={WORK / "text-out"}')
 check(code == 1 and (WORK / 'text-out' / 'Order.form').read_text('utf-8') == before, 'a folder with files in it is left alone')
@@ -176,7 +195,7 @@ check(code == 3 and result['migrate']['read'] == 1 and result['diagnostics'][0][
       'line 3' in result['diagnostics'][0]['message'], 'a cut file is told, the others are done', result)
 check(len(list(broken.iterdir())) == 2 and not list(Path(tempfile.gettempdir()).glob('lumi-migrate-*')), '--check leaves nothing')
 
-# 8. the rules: every class and property they lead to exists
+# 9. the rules: every class and property they lead to exists
 rules = json.loads((ROOT / 'source' / 'ide' / 'data' / 'migrate' / 'vcl.json').read_text('utf-8'))
 schema = json.loads(schema_run.result().stdout)['classes']
 spelled = {name.lower(): name for name in schema}
@@ -226,7 +245,7 @@ for name, items in rules['defaults'].items():
             wrong.append(f'defaults {name}.{key}')
 check(not wrong, 'the rules lead to classes, properties and values there are', '; '.join(wrong))
 
-# 9. the palette: each of Delphi's components has an answer, a class a person takes is there, and the help shows the table
+# 10. the palette: each of Delphi's components has an answer, a class a person takes is there, and the help shows the table
 listed = subprocess.run([str(BIN / 'lumi.exe'), 'migrate', '--list'], capture_output=True, timeout=60).stdout.decode('utf-8').replace('\r\n', '\n')
 check('unknown' not in listed and listed.count('\n| T') == sum(map(len, rules['palette'].values())), 'the palette: every component is answered',
       [line for line in listed.splitlines() if 'unknown' in line])

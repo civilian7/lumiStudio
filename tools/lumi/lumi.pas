@@ -47,7 +47,7 @@
 {$R lumi.res}
 
 uses
-  Windows, Winsock2, SysUtils, Classes, System.Math, System.Generics.Collections, System.IOUtils, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe, LumiDproj, LumiRun, LumiAbi, LumiProjectFile, System.SqlMapper, LumiDeploy, LumiInstaller, LumiAdded, Server.Releases, LumiDocs, LumiManual, LumiManualShot, LumiLint, LumiFormat, LumiTestRun, LumiApiChanges, LumiApiClient, LumiCi, LumiDfm, LumiMigrate, Insight.Inspections, Insight.Format;
+  Windows, Winsock2, SysUtils, Classes, System.Math, System.Generics.Collections, System.IOUtils, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe, LumiDproj, LumiRun, LumiAbi, LumiProjectFile, System.SqlMapper, LumiDeploy, LumiInstaller, LumiAdded, Server.Releases, LumiDocs, LumiManual, LumiManualShot, LumiLint, LumiFormat, LumiTestRun, LumiApiChanges, LumiApiClient, LumiCi, LumiDfm, LumiMigrate, LumiAdapters, Insight.Inspections, Insight.Format;
 
 type
   TDiag = record
@@ -4331,6 +4331,8 @@ var
   { lumi migrate: where to, a project's own rules, the code page of texts that are not Unicode; its report (--json) }
   { MigrateLib: the folders of the components' sources, with ; - read for what their classes descend from, not converted }
   MigrateOut, MigrateRules, MigrateTable, MigrateLib: string;
+  { a stand-in for each component nobody knows }
+  MigrateAdapters: Boolean;
   { lumi migrate --list: Delphi's components and what becomes of them }
   MigrateList: Boolean;
   MigrateCodePage: Integer;
@@ -5279,6 +5281,36 @@ end;
 
 { lumi migrate <.dproj | .dfm | folder> --out=<new folder> [--check] [--rules=file.json] [--codepage=n]: nothing in the
   source is touched. True: done; ATodo: something is left to a person }
+const
+  AdaptersUnit = 'Adapters';
+
+{ the platform's unit that declares AType, without a project's own (they are Delphi's here); '' none }
+function PlatformUnitOf(const AType: string): string;
+begin
+  if not Assigned(Symbols) then
+  begin
+    { without it every type would be one nobody knows }
+    if not FileExists(LibDir + 'symbols.txt') then
+      raise Exception.Create('adapters need the platform''s index, ' + LibDir + 'symbols.txt: run lumi lib');
+    Symbols := TStringList.Create;
+    Symbols.LoadFromFile(LibDir + 'symbols.txt', TEncoding.UTF8);
+    Symbols.Sorted := True;
+  end;
+  Result := '';
+  var Key := UpperCase(AType) + #9;
+  var At := 0;
+  Symbols.Find(Key, At);
+  while (At < Symbols.Count) and Symbols[At].StartsWith(Key) do
+  begin
+    var Name := Copy(Symbols[At], Length(Key) + 1, MaxInt);
+    { the Windows API has many of the names too }
+    if (Result = '') or (not Name.StartsWith('Win32.') and Result.StartsWith('Win32.')) or
+      ((Name.StartsWith('Vcl.') or Name.StartsWith('System.')) and not (Result.StartsWith('Vcl.') or Result.StartsWith('System.'))) then
+      Result := Name;
+    Inc(At);
+  end;
+end;
+
 function MigrateCommand(out ATodo: Boolean): Boolean;
 begin
   ATodo := False;
@@ -5356,6 +5388,12 @@ begin
   for var FileName in Units do
     ReadDeclarations(ReadSourceText(FileName, MigrateCodePage), Declared);
   var Resolver := autofree TMigrateRules.Create(Rules, Schema, Declared);
+  if MigrateAdapters then
+    Resolver.AdaptUnknown(Components, Classes);
+  { what the adapters need is asked for before anything is written }
+  for var Item in Components.Values do
+    if Resolver.Resolve(Item.Name).Adapter <> '' then
+      PlatformUnitOf('TComponent');
   if TableFile <> '' then
   begin
     var Table := autofree ProjectTable(Components, Resolver, Classes, OwnTable);
@@ -5375,13 +5413,15 @@ begin
     for var I := 0 to High(Read) do
     begin
       var UnitFile := ChangeFileExt(Read[I], '.pas');
-      var Ancestor := if FileExists(UnitFile) then AncestorIn(ReadSourceText(UnitFile, MigrateCodePage), Classes[I]) else '';
+      var UnitText := if FileExists(UnitFile) then ReadSourceText(UnitFile, MigrateCodePage) else '';
+      var Ancestor := if UnitText <> '' then AncestorIn(UnitText, Classes[I]) else '';
       var Root := autofree ReadDfm(Read[I], MigrateCodePage);
       Ancestors := Ancestors + [Ancestor];
       var FormFile := IncludeTrailingPathDelimiter(Target) +
         ChangeFileExt(ExtractRelativePath(IncludeTrailingPathDelimiter(Source), Read[I]), '.form');
       ForceDirectories(ExtractFilePath(FormFile));
       var Migration := autofree TFormMigration.Create(Rules, Resolver, Classes);
+      Migration.UnitText := UnitText;
       WriteUtf8(FormFile, Migration.Convert(Root, Read[I], FormFile, Ancestor));
       for var Extracted in Migration.Files do
         TFile.WriteAllBytes(ExtractFilePath(FormFile) + Extracted.Name, Extracted.Data);
@@ -5412,14 +5452,26 @@ begin
           for var Name in Classes do
             Ours := Ours or (Pos('"' + Name + '"', Fault.S['message']) > 0);
         if (Fault.S['code'] = 'LUMI1001') and not Ours then
-          Ours := Declared.ContainsKey(LowerCase(Fault.S['message'].Split(['"'])[1]));
-        { what a base form of the project's own adds }
-        if Fault.I['line'] > 0 then
+        begin
+          var Name := Fault.S['message'].Split(['"'])[1];
+          Ours := Declared.ContainsKey(LowerCase(Name)) or (Resolver.Resolve(Name).Adapter <> '');
+        end;
+        { what a base form of the project's own adds, to this form or to one it comes from }
+        if (Fault.S['code'] = 'LUMI1002') or (Fault.S['code'] = 'LUMI1003') then
           for var J := 0 to High(Written) do
-            if (Length(Kept[J]) > 0) and SameText(Written[J], Fault.S['file']) then
-              for var Name in Kept[J] do
-                Ours := Ours or (Pos('TForm has no published property "' + Name, Fault.S['message']) > 0) or
-                  (Pos('TForm.' + Name + ' ', Fault.S['message']) > 0);
+            if SameText(Written[J], Fault.S['file']) then
+            begin
+              var Base := J;
+              for var Depth := 0 to 20 do
+              begin
+                if Base < 0 then
+                  Break;
+                for var Name in Kept[Base] do
+                  Ours := Ours or (Pos('TForm has no published property "' + Name, Fault.S['message']) > 0) or
+                    (Pos('TForm.' + Name + ' ', Fault.S['message']) > 0);
+                Base := Classes.IndexOf(Ancestors[Base]);
+              end;
+            end;
         { a base form in another folder: the design host looks beside the form alone }
         if (Fault.S['code'] = 'LUMI1014') and (Pos('"', Fault.S['message']) > 0) then
         begin
@@ -5453,7 +5505,24 @@ begin
       Dec(Clean, Faulty.Count);
     end;
 
-    MigrateReport := JsonObjectOf(['forms', Files.Count, 'read', Length(Read), 'loadable', Clean, 'carried', Carried, 'dropped', Dropped]);
+    { the stand-ins, in a unit of the project }
+    if Resolver.Adapters.Classes.Count > 0 then
+    begin
+      var Open := autofree TStringList.Create;
+      WriteUtf8(IncludeTrailingPathDelimiter(Target) + AdaptersUnit + '.pas',
+        Resolver.Adapters.UnitText(AdaptersUnit, PlatformUnitOf, Open));
+      for var Name in Open do
+      begin
+        var Left := Default(TMigrateNote);
+        Left.Grade := mgTodo;
+        Left.Target := IncludeTrailingPathDelimiter(Target) + AdaptersUnit + '.pas';
+        Left.Subject := Name;
+        Left.Text := 'a type of a handler''s parameter that no form shows: declared as a number in ' + AdaptersUnit + '.pas';
+        Notes.Add(Left);
+      end;
+    end;
+
+    MigrateReport := JsonObjectOf(['adapters', Resolver.Adapters.Classes.Count, 'forms', Files.Count, 'read', Length(Read), 'loadable', Clean, 'carried', Carried, 'dropped', Dropped]);
     var Todo := 0;
     for var Item in Notes do
     begin
@@ -5502,6 +5571,8 @@ begin
       end;
       if Summary.Count > 15 then
         WriteLn(Format('         ... %d kinds more', [Summary.Count - 15]));
+      if Resolver.Adapters.Classes.Count > 0 then
+        WriteLn(Format('  adapters: %d%s', [Resolver.Adapters.Classes.Count, if PackageCheck then '' else ', in ' + AdaptersUnit + '.pas']));
       if not PackageCheck then
         WriteLn('  the forms alone so far: units (.pas) are not converted yet. Report: ' + IncludeTrailingPathDelimiter(Target) + 'migrate-report.md');
     end;
@@ -6251,6 +6322,7 @@ begin
     else if (Command = 'ci') and (Arg = '--force') then CiForce := True
     else if (Command = 'migrate') and Arg.StartsWith('--rules=') then MigrateRules := Copy(Arg, Length('--rules=') + 1, MaxInt)
     else if (Command = 'migrate') and Arg.StartsWith('--table=') then MigrateTable := Copy(Arg, Length('--table=') + 1, MaxInt)
+    else if (Command = 'migrate') and (Arg = '--adapters') then MigrateAdapters := True
     else if (Command = 'migrate') and Arg.StartsWith('--lib=') then MigrateLib := Copy(Arg, Length('--lib=') + 1, MaxInt)
     else if (Command = 'migrate') and (Arg = '--list') then MigrateList := True
     else if (Command = 'migrate') and Arg.StartsWith('--codepage=') then
@@ -6453,7 +6525,7 @@ begin
       'lumi client [service project dir|openapi.json] [--out=file] | ' +
       'lumi package [project dir] [--config=name] [--check] [--eject] | ' +
       'lumi ci init [folder] [--force] | ' +
-      'lumi migrate <.dproj|.dfm|folder> --out=<new folder> [--check] [--lib=folder;..] [--table=file.json] [--rules=file.json] [--codepage=n] | lumi migrate --list');
+      'lumi migrate <.dproj|.dfm|folder> --out=<new folder> [--check] [--lib=folder;..] [--table=file.json] [--adapters] [--rules=file.json] [--codepage=n] | lumi migrate --list');
     Halt(2);
   end;
   try
