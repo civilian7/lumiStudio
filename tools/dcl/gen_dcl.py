@@ -356,6 +356,9 @@ EDITORS = {
     'vclctrls': [('Vcl.Std.Design', 'TPageControlEditor', 'Vcl.PageControl', 'TPageControl'),
                  ('Vcl.Std.Design', 'TPageControlEditor', 'Vcl.PageControl', 'TPageTabSheet'),
                  ('Vcl.Std.Design', 'TToolBarEditor', 'Vcl.Bar', 'TToolBar'),
+                 ('Vcl.Std.Design', 'TCalendarEditor', 'Vcl.MonthCalendar', 'TMonthCalendar'),
+                 ('Vcl.Std.Design', 'TCalendarEditor', 'Vcl.DateTimePicker', 'TDateTimePicker'),
+                 ('Vcl.Std.Design', 'TCalendarEditor', 'Vcl.DateRangePicker', 'TDateRangePicker'),
                  ('Vcl.Designer.Editors', 'TPanelsEditor', 'Vcl.StatusBar', 'TStatusBar'),
                  ('Vcl.Designer.Editors', 'TTreeItemsEditor', 'Vcl.TreeView', 'TTreeView'),
                  ('Vcl.Designer.Editors', 'TListViewEditor', 'Vcl.ListView', 'TListView'),
@@ -382,6 +385,7 @@ EDITORS = {
                  ('Vcl.Designer.Editors', 'TMarkersEditor', 'Vcl.MapView', 'TMapView')],
     'vclx': [('Vcl.Designer.Editors', 'TListItemsEditor', 'Vcl.Tabs', 'TTabSet'),
              ('Vcl.OleControl.Design', 'TOleControlEditor', 'Vcl.OleControl', 'TOleControl')],
+    'vclboards': [('Vcl.Std.Design', 'TCalendarEditor', 'Vcl.Scheduler', 'TScheduler')],
     'vclapp': [('Vcl.Designer.Editors', 'TNavItemsEditor', 'Vcl.NavView', 'TNavView')],
 }
 
@@ -403,8 +407,12 @@ PROPERTY_EDITORS = {
 # what a design package's own editors need beside their component's runtime package
 # Vcl.Db.Design (the screen wizard and field list verbs of every data set) is dclvcldb's
 EDITOR_REQUIRES = {'vcldb': ['dclvclgrid'],
+                   'vclboards': ['vclctrls', 'dclvclctrls'],
                    'dbrest': ['vclx', 'vcldb', 'dclvcldb'],
                    'dbsql': ['vclctrls', 'vclgrid', 'vcleditorsql', 'vclx', 'vclinspector', 'vcldb', 'dclvcldb']}
+
+# design units of an editor that another design package contains (Vcl.Designer.Editors is designide's)
+EDITOR_ELSEWHERE = {'vclboards': ['Vcl.Std.Design']}
 
 # design units a package's editors use that are no editor themselves (Vcl.MemTable.Design's field definitions editor)
 DESIGN_UNITS = {'vcldb': ['Vcl.FieldDefs.Design']}
@@ -506,7 +514,7 @@ for package, dpk, unit, pages in PACKAGES:
                  f'{{$R dcl{package}.rc}}', '', 'requires']
     dpk_lines += [f'  {r}' + (';' if i == len(requires) - 1 else ',') for i, r in enumerate(requires)]
     # Vcl.Designer.Editors is designide's: not this package's
-    contained = list(dict.fromkeys(DESIGN_UNITS.get(package, []) + [e[0] for e in editors + property_editors if e[0] != 'Vcl.Designer.Editors'])) + [unit]
+    contained = list(dict.fromkeys(DESIGN_UNITS.get(package, []) + [e[0] for e in editors + property_editors if e[0] not in ['Vcl.Designer.Editors'] + EDITOR_ELSEWHERE.get(package, [])])) + [unit]
     dpk_lines += ['', 'contains'] + [f'  {u}' + (';' if i == len(contained) - 1 else ',') for i, u in enumerate(contained)]
     dpk_lines += ['', 'end.', '']
     write(VCL / f'dcl{package}.fpk', '\n'.join(dpk_lines))

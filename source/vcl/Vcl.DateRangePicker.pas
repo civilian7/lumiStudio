@@ -19,6 +19,7 @@ uses
   System.SysUtils,
   Vcl.WinControls,
   System.Async,
+  Vcl.CalendarOptions,
   Vcl.ButtonEdit;
 {$ENDREGION}
 
@@ -35,12 +36,14 @@ type
     FEndDate: TDate;
     FSeparator: string;
     FStartDate: TDate;
+    FWeekOptions: TCalendarWeekOptions;
 
     FOnRangeChange: TDateRangeEvent;
     procedure DoButtonClick(ASender: TObject);
     procedure SetEndDate(AValue: TDate);
     procedure SetSeparator(const AValue: string);
     procedure SetStartDate(AValue: TDate);
+    procedure SetWeekOptions(AValue: TCalendarWeekOptions);
     /// <summary>현재 기간을 칸의 글자로 옮긴다.</summary>
     procedure UpdateText;
     function  IsSeparatorStored: Boolean;
@@ -71,6 +74,8 @@ type
     property StartDate: TDate read FStartDate write SetStartDate;
     /// <summary>시작과 끝 사이에 넣을 글자. 기본 <c>' ~ '</c>.</summary>
     property Separator: string read FSeparator write SetSeparator stored IsSeparatorStored;
+    /// <summary>펼친 달력의 주 시작 요일과 주말·공휴일 표시(<c>TMonthCalendar.WeekOptions</c> 와 같음).</summary>
+    property WeekOptions: TCalendarWeekOptions read FWeekOptions write SetWeekOptions;
     /// <summary>읽기 전용. 기본 True — 값은 달력으로만 고른다.</summary>
     property ReadOnly default True;
     /// <summary>기간이 바뀌었을 때 발생합니다(코드로 바꾼 경우에도 발생).</summary>
@@ -84,7 +89,6 @@ uses
   System.DateUtils,
   System.Types,
   Winapi.Windows,
-  Vcl.CalendarOptions,
   Vcl.MonthCalendar,
   Vcl.PopupControl;
 {$ENDREGION}
@@ -103,6 +107,7 @@ begin
   inherited;
 
   FAlive := TAsync.NewAliveToken;
+  FWeekOptions := TCalendarWeekOptions.Create(Self);
   FSeparator := CDateRangeSeparator;
   FStartDate := 0;
   FEndDate := 0;
@@ -124,7 +129,14 @@ begin
     FAlive.Alive := False;
   end;
 
+  FreeAndNil(FWeekOptions);
   inherited;
+end;
+
+procedure TDateRangePicker.SetWeekOptions(AValue: TCalendarWeekOptions);
+begin
+  { 주의: 대입이 아니라 Assign — 참조를 바꾸면 남의 묶음을 해제하게 된다. }
+  FWeekOptions.Assign(AValue);
 end;
 
 procedure TDateRangePicker.DoButtonClick(ASender: TObject);
@@ -140,6 +152,7 @@ begin
 
     { 주의: 범위 선택은 달력이 이미 하던 일이다 — 이 컨트롤이 하는 것은 담아 두고 보여 주는 것뿐. }
     LCal.SelectMode := csmRange;
+    LCal.WeekOptions := FWeekOptions;
 
     if HasRange then
     begin

@@ -15,7 +15,8 @@ requires
   vclctrls,
   vcldb,
   vclboards,
-  designide;
+  designide,
+  dclvclctrls;
 
 contains
   Vcl.BoardsReg;

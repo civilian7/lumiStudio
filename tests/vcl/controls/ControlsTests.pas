@@ -37,6 +37,11 @@ uses
   Vcl.Labels,
   Vcl.Edit,
   Vcl.OtpInput,
+  Vcl.CalendarOptions,
+  Vcl.MonthCalendar,
+  Vcl.DateTimePicker,
+  Vcl.DateRangePicker,
+  System.Holiday,
   Vcl.PinDialog,
   Vcl.AnimEngine,
   Vcl.UIAProvider,
@@ -96,6 +101,8 @@ type
     procedure PivotValueDialog_HasItsForm;
     { a landscape document came out upright (2026-12-22) }
     procedure Print_TurnsThePageAsTheDocumentWants;
+    procedure Calendars_ShowTheHolidaysAdded;
+    procedure DatePickers_DropTheirWeekOptions;
     procedure Dialog_HasOneTitleBar;
     procedure Dialog_KeysReachItsButtons;
     procedure Tab_LeavesListsAndMemos;
@@ -1420,6 +1427,72 @@ begin
   Chk.IsTrue(Page.Width < Page.Height, Format('an upright document: %.0f x %.0f', [Page.Width, Page.Height]));
   if HasPrinter then
     Chk.IsTrue(Printer.Orientation = Before, 'the printer''s own setting stays');
+end;
+
+{ a day an application adds shows in each calendar that has the holidays on, at once, and nowhere else }
+procedure TControlsTests.Calendars_ShowTheHolidaysAdded;
+begin
+  var Calendar := TMonthCalendar.Create(nil);
+  var Picker := TDateTimePicker.Create(nil);
+  var Range := TDateRangePicker.Create(nil);
+  var Plain := TMonthCalendar.Create(nil);
+  try
+    var Day := EncodeDate(2026, 6, 3);
+    var Name := '';
+    var Shown: TArray<TCalendarWeekOptions> := [Calendar.WeekOptions, Picker.WeekOptions, Range.WeekOptions];
+    for var Options in Shown do
+    begin
+      Options.UseKoreanHolidays := True;
+      Chk.IsFalse(Options.IsHoliday(Day, Name), 'not yet');
+    end;
+    TKoreanHolidays.Add(Day, '지방선거일');
+    for var Options in Shown do
+    begin
+      Chk.IsTrue(Options.IsHoliday(Day, Name), 'added');
+      Chk.AreEqual('지방선거일', Name);
+    end;
+    Chk.IsFalse(Plain.WeekOptions.IsHoliday(Day, Name), 'the holidays are off here');
+    TKoreanHolidays.Remove(Day);
+    Chk.IsFalse(Calendar.WeekOptions.IsHoliday(Day, Name), 'removed');
+  finally
+    TKoreanHolidays.ClearAdded;
+    Plain.Free;
+    Range.Free;
+    Picker.Free;
+    Calendar.Free;
+  end;
+end;
+
+{ the calendar a date picker drops has the picker's own settings }
+procedure TControlsTests.DatePickers_DropTheirWeekOptions;
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    var Picker := TDateTimePicker.Create(Host);
+    Picker.Parent := Host;
+    Picker.WeekOptions.UseKoreanHolidays := True;
+    var Range := TDateRangePicker.Create(Host);
+    Range.Parent := Host;
+    Range.WeekOptions.UseKoreanHolidays := True;
+
+    var Name := '';
+    var Dropped := 0;
+    SCPopupDriver := procedure(APopup: TPopupControl)
+      begin
+        for var I := 0 to APopup.ControlCount - 1 do
+          if (APopup.Controls[I] is TMonthCalendar) and
+            TMonthCalendar(APopup.Controls[I]).WeekOptions.IsHoliday(EncodeDate(2026, 5, 1), Name) then
+            Inc(Dropped);
+      end;
+    Picker.Perform(Vcl.DateTimePicker.CM_SCUIA_EXPAND, 1, 0);
+    Chk.AreEqual(1, Dropped, 'the date picker''s');
+    Chk.AreEqual('노동절', Name);
+    Range.Buttons[0].OnClick(Range);
+    Chk.AreEqual(2, Dropped, 'the range picker''s');
+  finally
+    SCPopupDriver := nil;
+    Host.Free;
+  end;
 end;
 
 initialization

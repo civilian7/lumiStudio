@@ -23,6 +23,7 @@ uses
   Vcl.PopupControl,
   Vcl.ScrollController,   // TScrollRepeater — 스핀 버튼 연속 눌림
   Vcl.UIAProvider,
+  Vcl.CalendarOptions,
   Vcl.Color;
 {$ENDREGION}
 
@@ -121,6 +122,7 @@ type
     FHotPart:     Integer;  // 버튼 호버 부위(0=없음, 1=스핀 위, 2=스핀 아래, 3=드롭다운)
     FPressedPart: Integer;  // 버튼 눌림 부위(값 의미는 FHotPart 와 동일)
     FTypeBuf:     string;
+    FWeekOptions: TCalendarWeekOptions;   // 펼친 달력에 넘길 설정
     { UIA 값 변경 통지의 직전 값 — 같은 값을 되풀이해 보내지 않기 위한 기준선. }
     FUIAValueLast: string;
     procedure SetShowBorder(AValue: Boolean);
@@ -145,6 +147,7 @@ type
     procedure SetKind(AValue: TDtKind);
     procedure SetSegValue(AIdx: Integer; AValue: Word);
     procedure SetTime(AValue: TTime);
+    procedure SetWeekOptions(AValue: TCalendarWeekOptions);
     procedure StepSegment(ADelta: Integer);
     procedure ToggleDropdown;
     procedure TypeDigit(ACh: Char);
@@ -270,6 +273,8 @@ type
     property MinDate: TDate read FMinDate write FMinDate;
     /// <summary>최대 날짜. 0이면 제한 없음.</summary>
     property MaxDate: TDate read FMaxDate write FMaxDate;
+    /// <summary>펼친 달력의 주 시작 요일과 주말·공휴일 표시(<c>TMonthCalendar.WeekOptions</c> 와 같음).</summary>
+    property WeekOptions: TCalendarWeekOptions read FWeekOptions write SetWeekOptions;
     /// <summary>PgUp/PgDn 이 한 번에 옮기는 폭. 기본 10.</summary>
     /// <remarks>
     ///   화살표(위/아래)는 1 씩, PgUp/PgDn 은 이 값만큼 <b>지금 선택된 칸</b>을 옮깁니다 —
@@ -358,6 +363,7 @@ begin
   inherited;
 
   FSegments    := TList<TDtSegment>.Create;
+  FWeekOptions := TCalendarWeekOptions.Create(Self);
   FKind        := dtkDate;
   FFormat      := '';
   FMinDate     := 0;
@@ -400,7 +406,14 @@ begin
   end;
 
   FreeAndNil(FSegments);
+  FreeAndNil(FWeekOptions);
   inherited;
+end;
+
+procedure TDateTimePicker.SetWeekOptions(AValue: TCalendarWeekOptions);
+begin
+  { 주의: 대입이 아니라 Assign — 참조를 바꾸면 남의 묶음을 해제하게 된다. }
+  FWeekOptions.Assign(AValue);
 end;
 
 // ── 내부 헬퍼 ──────────────────────────────────────────────────────────────
@@ -1025,6 +1038,7 @@ begin
     LCal.Date     := System.DateUtils.DateOf(FDateTime);
     LCal.MinDate  := FMinDate;
     LCal.MaxDate  := FMaxDate;
+    LCal.WeekOptions := FWeekOptions;
     LCal.OnDateSelect := DoCalendarSelect;
 
     // 팝업 생성 — CreatePopup이 Parent/Align 을 설정해 LCal 을 호스팅함.

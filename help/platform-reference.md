@@ -246,6 +246,24 @@ that carries a password (`PRAGMA key`, `ATTACH ... KEY`, `ALTER USER ... PASSWOR
 Numbers and double-quoted text (names; MySQL takes it for text) stay: pass values
 as parameters.
 
+## Korean holidays
+
+`TKoreanHolidays` (unit `System.Holiday`, no screen needed) knows the Korean public holidays of 1950 to 2050 with
+their substitute holidays, each from the year the law gave it. The calendars (`TMonthCalendar`, `TDateTimePicker`,
+`TDateRangePicker`, `TScheduler`) show them with `WeekOptions.UseKoreanHolidays`; in the designer, Show Korean Holidays
+in the control's menu turns it on.
+
+Temporary holidays and election days cannot be known ahead. The application adds them once, for every calendar and
+for the workday functions:
+
+```pascal
+TKoreanHolidays.Add(EncodeDate(2026, 6, 3), '지방선거일');
+TKoreanHolidays.AddFromFile('holidays.txt');   // lines of 2026-06-03=지방선거일, or what ToJson writes
+DueDate := TKoreanHolidays.WorkdayOnOrAfter(DueDate);   // the day itself, or the next one that is no day off
+```
+
+A day that is already a holiday or a substitute holiday keeps its name, so a whole year's list can be added as it is.
+
 ## Uses clauses
 
 - **A missing unit is named.** "Identifier not found" comes with the unit

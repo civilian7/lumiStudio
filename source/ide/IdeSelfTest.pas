@@ -4159,6 +4159,38 @@ begin
   else
     Check('data controls: a data source linked', False, 'not added: ' + SourceAdded + ' / ' + DbEditAdded + ' / ' +
       (if Assigned(SourceComponent) then SourceComponent.ClassName else 'nil'));
+  { a calendar's verb turns its Korean holidays on, in the form file, and off again (its options by RTTI) }
+  ExecuteCommand('designer.add', '{"class":"TMonthCalendar","x":300,"y":240}');
+  var CalendarComponent := NewDesign.Designer.ComponentOf(NewDesign.Designer.Selected);
+  if Assigned(CalendarComponent) and (CalendarComponent.ClassName = 'TMonthCalendar') then
+  begin
+    var CalendarFile := NewDesign.FileName;
+    var CalendarEditor := GetComponentEditor(CalendarComponent, NewDesign.Designer);
+    var CalendarItem := TVerbItem.Create('');
+    var VerbChecked := False;
+    var HolidaysOn := '';
+    var HolidaysOff := '';
+    try
+      CalendarEditor.ExecuteVerb(0);
+      CalendarEditor.PrepareItem(0, CalendarItem);
+      VerbChecked := CalendarItem.Checked;
+      HolidaysOn := NewDesign.Designer.Save;
+      CalendarEditor.ExecuteVerb(0);
+      HolidaysOff := NewDesign.Designer.Save;
+    finally
+      CalendarItem.Free;
+      CalendarEditor.Free;
+    end;
+    Check('calendar: the Korean holidays verb', VerbChecked and HolidaysOn.Contains('UseKoreanHolidays = true') and
+      not HolidaysOff.Contains('UseKoreanHolidays'), HolidaysOn.Replace(#10, ' / '));
+    for var Step := 1 to 3 do
+    begin
+      Shell.FormDesigner.UndoDesign(NewDesign);
+      for var Open in Shell.FormDesigner.Designs do if SameText(Open.FileName, CalendarFile) then NewDesign := Open;
+    end;
+  end
+  else
+    Check('calendar: the Korean holidays verb', False, 'not added');
   { the in-memory table: its field definitions and rows text in the form file, open again with those rows
     (by RTTI: the IDE program does not use Data.DB, see above) }
   ExecuteCommand('designer.add', '{"class":"TMemTable","x":420,"y":16}');

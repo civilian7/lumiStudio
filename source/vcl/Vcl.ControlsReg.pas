@@ -54,6 +54,7 @@ uses
   Vcl.Shell.ShellCtrls,
   Vcl.Std.Design,
   Vcl.Designer.Editors,
+  Vcl.DateRangePicker,
   Vcl.ItemGroup;
 {$ENDREGION}
 
@@ -204,6 +205,9 @@ begin
   RegisterComponentEditor(Vcl.PageControl.TPageControl, Vcl.Std.Design.TPageControlEditor);
   RegisterComponentEditor(Vcl.PageControl.TPageTabSheet, Vcl.Std.Design.TPageControlEditor);
   RegisterComponentEditor(Vcl.Bar.TToolBar, Vcl.Std.Design.TToolBarEditor);
+  RegisterComponentEditor(Vcl.MonthCalendar.TMonthCalendar, Vcl.Std.Design.TCalendarEditor);
+  RegisterComponentEditor(Vcl.DateTimePicker.TDateTimePicker, Vcl.Std.Design.TCalendarEditor);
+  RegisterComponentEditor(Vcl.DateRangePicker.TDateRangePicker, Vcl.Std.Design.TCalendarEditor);
   RegisterComponentEditor(Vcl.StatusBar.TStatusBar, Vcl.Designer.Editors.TPanelsEditor);
   RegisterComponentEditor(Vcl.TreeView.TTreeView, Vcl.Designer.Editors.TTreeItemsEditor);
   RegisterComponentEditor(Vcl.ListView.TListView, Vcl.Designer.Editors.TListViewEditor);

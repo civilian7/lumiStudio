@@ -1,7 +1,7 @@
 ﻿unit Vcl.Std.Design;
 
 { The component editors of vclctrls that change the component itself (Delphi's): the page control's and a page's
-  (new, next, previous, delete page), the tool bar's (new button, new separator). A double click stays the
+  (new, next, previous, delete page), the tool bar's (new button, new separator), the calendars' (Korean holidays). A double click stays the
   default event's (TDefaultEditor). In the design package dclvclctrls. }
 
 interface
@@ -9,7 +9,7 @@ interface
 {$REGION 'uses'}
 uses
   System.Classes,
-  Vcl.Designer, Vcl.PageControl;
+  Vcl.Designer, Vcl.PageControl, Vcl.CalendarOptions;
 {$ENDREGION}
 
 type
@@ -38,11 +38,23 @@ type
     procedure ExecuteVerb(AIndex: Integer); override;
   end;
 
+  { a control with calendar settings (WeekOptions: the month calendar, the date pickers, the scheduler) }
+  TCalendarEditor = class(TDefaultEditor)
+  private
+    function Options: TCalendarWeekOptions;
+  public
+    function GetVerbCount: Integer; override;
+    function GetVerb(AIndex: Integer): string; override;
+    function GetVerbIcon(AIndex: Integer): string; override;
+    procedure PrepareItem(AIndex: Integer; AItem: TVerbItem); override;
+    procedure ExecuteVerb(AIndex: Integer); override;
+  end;
+
 implementation
 
 {$REGION 'uses'}
 uses
-  System.SysUtils, System.Lang,
+  System.SysUtils, System.TypInfo, System.Lang,
   Vcl.Bar, Vcl.ToolButton, Vcl.Edit, Vcl.ComboBox, Vcl.Labels;
 {$ENDREGION}
 
@@ -60,9 +72,10 @@ resourcestring
   SVerbNewCombo = '새 콤보 상자';
   SVerbNewLabel = '새 레이블';
   SVerbConvertItems = '항목을 단추 컨트롤로 바꾸기';
+  SVerbKoreanHolidays = '한국 공휴일 표시';
 
 var
-  Verbs: array[0..12] of TResStringItem;
+  Verbs: array[0..13] of TResStringItem;
 
 function TPageControlEditor.Pages: TPageControl;
 begin
@@ -274,6 +287,37 @@ begin
   end;
 end;
 
+function TCalendarEditor.Options: TCalendarWeekOptions;
+begin
+  Result := GetObjectProp(Component, 'WeekOptions') as TCalendarWeekOptions;
+end;
+
+function TCalendarEditor.GetVerbCount: Integer;
+begin
+  Result := 1;
+end;
+
+function TCalendarEditor.GetVerb(AIndex: Integer): string;
+begin
+  Result := SRes(@SVerbKoreanHolidays);
+end;
+
+function TCalendarEditor.GetVerbIcon(AIndex: Integer): string;
+begin
+  Result := 'field-date';
+end;
+
+procedure TCalendarEditor.PrepareItem(AIndex: Integer; AItem: TVerbItem);
+begin
+  AItem.Checked := Options.UseKoreanHolidays;
+end;
+
+procedure TCalendarEditor.ExecuteVerb(AIndex: Integer);
+begin
+  Options.UseKoreanHolidays := not Options.UseKoreanHolidays;
+  Designer.Modified;
+end;
+
 initialization
   Verbs[0].Res := @SVerbNewPage; Verbs[0].Name := 'SVerbNewPage';
   Verbs[1].Res := @SVerbNextPage; Verbs[1].Name := 'SVerbNextPage';
@@ -288,6 +332,7 @@ initialization
   Verbs[10].Res := @SVerbNewCombo; Verbs[10].Name := 'SVerbNewCombo';
   Verbs[11].Res := @SVerbNewLabel; Verbs[11].Name := 'SVerbNewLabel';
   Verbs[12].Res := @SVerbConvertItems; Verbs[12].Name := 'SVerbConvertItems';
+  Verbs[13].Res := @SVerbKoreanHolidays; Verbs[13].Name := 'SVerbKoreanHolidays';
   SCRegisterResStrings('Vcl.Std.Design', Verbs);
 
 finalization

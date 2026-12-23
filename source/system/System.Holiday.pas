@@ -10,7 +10,8 @@
 ///   </para>
 ///   <para>
 ///     주의: 임시공휴일(선거일·정부 지정)은 <b>예측할 수 없으므로 담지 않습니다.</b>
-///     그런 날은 사용자 정의 공휴일로 추가하십시오.
+///     그런 날은 앱이 <c>TKoreanHolidays.Add</c>·<c>AddFromFile</c> 로 한 번 더하면 모든 달력과 업무일 계산에
+///     함께 반영됩니다.
 ///   </para>
 /// </remarks>
 unit System.Holiday;
@@ -30,10 +31,15 @@ resourcestring
   { 주의: 아래 이름들은 <c>화면 표시용</c>이다 — 내부 판정(대체공휴일 시행년도·토요일 대체 여부)은
     이 표의 <b>원문 한글</b>로 비교하므로 <c>HolidayDisplayName</c> 을 거친 뒤의 값을 다시
     비교에 쓰면 안 된다(구현부의 SubstituteFromYear·TriggersOnSaturday 참조). }
+  SHolidayBadLine = '공휴일 자료 %d번째 줄을 읽을 수 없습니다: %s';
+  SHolidayBadJson = '공휴일 자료의 JSON 형식이 맞지 않습니다';
+  SHolidayNameMissing = '공휴일 이름이 비어 있습니다';
   SHolidayNewYearsDay = '새해첫날';
   SHolidayIndependenceMovementDay = '삼일절';
+  SHolidayLaborDay = '노동절';
   SHolidayChildrensDay = '어린이날';
   SHolidayMemorialDay = '현충일';
+  SHolidayConstitutionDay = '제헌절';
   SHolidayLiberationDay = '광복절';
   SHolidayNationalFoundationDay = '개천절';
   SHolidayHangulDay = '한글날';
@@ -56,7 +62,9 @@ type
     /// <summary>음력 기준일(설날·추석·부처님오신날).</summary>
     hkLunar,
     /// <summary>대체공휴일.</summary>
-    hkSubstitute
+    hkSubstitute,
+    /// <summary>앱이 더한 날(<c>TKoreanHolidays.Add</c>): 임시공휴일·선거일.</summary>
+    hkAdded
   );
 
   /// <summary>공휴일 하루.</summary>
@@ -75,6 +83,10 @@ type
   TKoreanHolidays = class
   strict private
     class function LunarRow(AYear: Integer; AIndex: Integer): TDate; static;
+    class procedure CheckDate(ADate: TDate); static;
+    class procedure AddDays(const ADays: TArray<THoliday>); static;
+    class procedure NotifyChanged; static;
+    class procedure CallListeners; static;
   public
     /// <summary>표가 담고 있는 가장 이른 해.</summary>
     class function MinYear: Integer; static;
@@ -102,6 +114,56 @@ type
       AUseSubstitute: Boolean = True): Boolean; static;
 
     /// <summary>
+    ///   임시공휴일·선거일처럼 내장 자료에 없는 공휴일을 더합니다. 이 프로그램의 모든 달력
+    ///   (<c>UseKoreanHolidays</c> 를 켠 것)과 업무일 계산에 바로 반영됩니다.
+    /// </summary>
+    /// <remarks>
+    ///   이미 더한 날이면 이름을 바꿉니다. 내장 자료에서 이미 공휴일이거나 대체공휴일인 날은 내장 자료의 이름이
+    ///   그대로 나옵니다 — 한 해 공휴일 전체를 받아 와 넣어도 겹치지 않습니다. 더한 날 때문에 대체공휴일이 새로 생기거나
+    ///   밀리지는 않습니다. 어느 스레드에서 불러도 됩니다.
+    /// </remarks>
+    /// <param name="ADate">날짜.</param>
+    /// <param name="AName">공휴일 이름.</param>
+    /// <exception cref="EHolidayError">표 범위를 벗어나거나 이름이 빈 경우</exception>
+    class procedure Add(ADate: TDate; const AName: string); static;
+
+    /// <summary>
+    ///   글에 적힌 공휴일을 더합니다. <c>2026-06-03=지방선거일</c> 처럼 한 줄에 하나씩 적은 글(빈 줄과 <c>//</c> 줄은
+    ///   건너뜀)이나 <see cref="ToJson"/> 이 내는 JSON 을 읽습니다.
+    /// </summary>
+    /// <remarks>한 줄이라도 틀리면 아무것도 더하지 않습니다.</remarks>
+    /// <exception cref="EHolidayError">읽을 수 없는 줄이나 표 범위 밖의 날짜가 있는 경우</exception>
+    class procedure AddFromText(const AText: string); static;
+
+    /// <summary>UTF-8 파일에서 <see cref="AddFromText"/> 의 형식으로 읽어 더합니다.</summary>
+    /// <exception cref="EHolidayError">읽을 수 없는 줄이나 표 범위 밖의 날짜가 있는 경우</exception>
+    class procedure AddFromFile(const AFileName: string); static;
+
+    /// <summary><see cref="Add"/> 로 더한 날을 뺍니다. 내장 자료의 날은 빠지지 않습니다.</summary>
+    /// <returns>더한 날이어서 뺐으면 True.</returns>
+    class function Remove(ADate: TDate): Boolean; static;
+
+    /// <summary>더한 날을 모두 뺍니다.</summary>
+    class procedure ClearAdded; static;
+
+    /// <summary>토·일요일도 공휴일(대체공휴일 포함)도 아닌 날인지.</summary>
+    /// <exception cref="EHolidayError">표 범위를 벗어난 경우</exception>
+    class function IsWorkday(ADate: TDate): Boolean; static;
+
+    /// <summary>
+    ///   그날이 업무일이면 그날을, 쉬는 날이면 그 뒤의 첫 업무일을 돌려줍니다 — 신고·납부 기한이 토·일요일이나
+    ///   공휴일이면 다음 업무일로 미루는 계산입니다.
+    /// </summary>
+    /// <exception cref="EHolidayError">표 범위를 벗어난 경우</exception>
+    class function WorkdayOnOrAfter(ADate: TDate): TDate; static;
+
+    /// <summary>더한 날이 바뀔 때 부를 처리기를 겁니다. 주 스레드에서 불립니다.</summary>
+    class procedure Subscribe(AHandler: TNotifyEvent); static;
+
+    /// <summary><see cref="Subscribe"/> 로 건 처리기를 뗍니다.</summary>
+    class procedure Unsubscribe(AHandler: TNotifyEvent); static;
+
+    /// <summary>
     ///   <c>날짜=이름</c> 형식(<c>TCalendarWeekOptions.Holidays</c> 가 읽는 형식)으로 채웁니다.
     /// </summary>
     /// <param name="ATarget">채울 목록. 기존 내용은 지워집니다.</param>
@@ -125,6 +187,8 @@ implementation
 {$REGION 'uses'}
 uses
   System.Generics.Defaults,
+  System.SyncObjs,
+  System.IOUtils,
   System.Json,
   System.Lang;
 {$ENDREGION}
@@ -155,11 +219,14 @@ type
   end;
 
 const
-  FIXED_HOLIDAYS: array[0..7] of TFixedHoliday = (
+  FIXED_HOLIDAYS: array[0..9] of TFixedHoliday = (
     (Month:  1; Day:  1; FromYear: 1950; Name: '새해첫날'),
     (Month:  3; Day:  1; FromYear: 1950; Name: '삼일절'),
+    (Month:  5; Day:  1; FromYear: 2026; Name: '노동절'),
     (Month:  5; Day:  5; FromYear: 1975; Name: '어린이날'),
     (Month:  6; Day:  6; FromYear: 1956; Name: '현충일'),
+    { 주의: 제헌절은 2008~2025 년에 공휴일이 아니었다(IsFixedActive). }
+    (Month:  7; Day: 17; FromYear: 1950; Name: '제헌절'),
     (Month:  8; Day: 15; FromYear: 1950; Name: '광복절'),
     (Month: 10; Day:  3; FromYear: 1950; Name: '개천절'),
     { 주의: 한글날은 1991~2012 년에 공휴일이 아니었다가 2013 년에 다시 지정됐다.
@@ -172,7 +239,7 @@ const
 
   주의: 공휴일마다 시행 시점이 다르다. 한 해로 뭉뚱그리면 과거 연도가 실제와 달라진다.
     설날·추석·어린이날 2014년, 삼일절·광복절·개천절·한글날 2021년,
-    부처님오신날·성탄절 2023년. }
+    부처님오신날·성탄절 2023년, 노동절·제헌절 2026년(관공서의 공휴일에 관한 규정, 대통령령 제36290호). }
 function SubstituteFromYear(const AName: string): Integer;
 begin
   if (AName = '설날') or (AName = '설날 연휴') or (AName = '추석') or (AName = '추석 연휴') or
@@ -189,6 +256,11 @@ begin
   if (AName = '부처님오신날') or (AName = '성탄절') then
   begin
     Exit(2023);
+  end;
+
+  if (AName = '노동절') or (AName = '제헌절') then
+  begin
+    Exit(2026);
   end;
 
   { 새해첫날·현충일은 대체공휴일이 없다. }
@@ -215,6 +287,12 @@ begin
     Exit(False);
   end;
 
+  { 제헌절 — 2008~2025 는 공휴일이 아니었다. }
+  if (AFixed.Month = 7) and (AFixed.Day = 17) and (AYear >= 2008) and (AYear <= 2025) then
+  begin
+    Exit(False);
+  end;
+
   Result := True;
 end;
 
@@ -235,11 +313,13 @@ type
 
 const
   { 원문 한글 → 표시용 resourcestring 대응표. }
-  HOLIDAY_NAME_MAP: array[0..13] of THolidayNameMap = (
+  HOLIDAY_NAME_MAP: array[0..15] of THolidayNameMap = (
     (Source: '새해첫날'; Display: @SHolidayNewYearsDay),
     (Source: '삼일절'; Display: @SHolidayIndependenceMovementDay),
+    (Source: '노동절'; Display: @SHolidayLaborDay),
     (Source: '어린이날'; Display: @SHolidayChildrensDay),
     (Source: '현충일'; Display: @SHolidayMemorialDay),
+    (Source: '제헌절'; Display: @SHolidayConstitutionDay),
     (Source: '광복절'; Display: @SHolidayLiberationDay),
     (Source: '개천절'; Display: @SHolidayNationalFoundationDay),
     (Source: '한글날'; Display: @SHolidayHangulDay),
@@ -269,6 +349,12 @@ begin
     end;
   end;
 end;
+
+var
+  { 앱이 더한 날(날짜 → 이름)과 바뀔 때 부를 처리기. 잠금 하나가 둘을 지킨다. }
+  AddedLock: TCriticalSection;
+  AddedDays: TDictionary<Integer, string>;
+  Listeners: TList<TNotifyEvent>;
 
 {$REGION 'TKoreanHolidays'}
 
@@ -432,6 +518,21 @@ begin
       end;
     end;
 
+    { 4) 앱이 더한 날. 대체공휴일 계산이 끝난 뒤에 넣는다 — 받아 온 한 해 목록에 대체공휴일이 들어 있어도
+      그 자리를 차지해 대체공휴일이 하루 밀리지 않는다. }
+    AddedLock.Enter;
+    try
+      for var LAdded in AddedDays do
+      begin
+        if (YearOf(LAdded.Key) = AYear) and not LTaken.ContainsKey(LAdded.Key) then
+        begin
+          AddDay(LAdded.Key, LAdded.Value, hkAdded);
+        end;
+      end;
+    finally
+      AddedLock.Leave;
+    end;
+
     LList.Sort(TComparer<THoliday>.Construct(
       function(const A, B: THoliday): Integer
       begin
@@ -478,6 +579,274 @@ begin
   Result := False;
 end;
 
+class procedure TKoreanHolidays.CheckDate(ADate: TDate);
+begin
+  CheckYear(YearOf(ADate));
+end;
+
+class procedure TKoreanHolidays.AddDays(const ADays: TArray<THoliday>);
+begin
+  { 모두 살펴본 뒤에 넣는다 — 하나라도 틀리면 아무것도 더하지 않는다. }
+  for var LDay in ADays do
+  begin
+    CheckDate(LDay.Date);
+    if LDay.Name.Trim = '' then
+    begin
+      raise EHolidayError.Create(SRes(@SHolidayNameMissing));
+    end;
+  end;
+
+  if Length(ADays) = 0 then
+  begin
+    Exit;
+  end;
+
+  AddedLock.Enter;
+  try
+    for var LDay in ADays do
+    begin
+      AddedDays.AddOrSetValue(Trunc(LDay.Date), LDay.Name.Trim);
+    end;
+  finally
+    AddedLock.Leave;
+  end;
+
+  NotifyChanged;
+end;
+
+class procedure TKoreanHolidays.Add(ADate: TDate; const AName: string);
+begin
+  var LDay := Default(THoliday);
+  LDay.Date := DateOf(ADate);
+  LDay.Name := AName;
+  AddDays([LDay]);
+end;
+
+function ParseHolidayDate(const AText: string; out ADate: TDate): Boolean;
+begin
+  var LYear := 0;
+  var LMonth := 0;
+  var LDay := 0;
+  var LValue: TDateTime := 0;
+  var LParts := AText.Trim.Split(['-']);
+
+  Result := (Length(LParts) = 3) and TryStrToInt(LParts[0], LYear) and TryStrToInt(LParts[1], LMonth) and
+    TryStrToInt(LParts[2], LDay) and (LYear > 0) and (LYear <= 9999) and
+    (LMonth >= 1) and (LMonth <= 12) and (LDay >= 1) and (LDay <= 31) and
+    TryEncodeDate(LYear, LMonth, LDay, LValue);
+  ADate := LValue;
+end;
+
+function ParseHolidayJson(const AText: string): TArray<THoliday>;
+begin
+  Result := [];
+
+  var LParsed: TJsonBaseObject := nil;
+  try
+    LParsed := TJsonObject.Parse(AText);
+  except
+    on EJsonException do
+    begin
+      raise EHolidayError.Create(SRes(@SHolidayBadJson));
+    end;
+  end;
+
+  try
+    if not (LParsed is TJsonObject) or not TJsonObject(LParsed).Contains('years') then
+    begin
+      raise EHolidayError.Create(SRes(@SHolidayBadJson));
+    end;
+
+    var LYears := TJsonObject(LParsed).A['years'];
+    for var I := 0 to LYears.Count - 1 do
+    begin
+      var LDays := LYears.O[I].A['holidays'];
+      for var J := 0 to LDays.Count - 1 do
+      begin
+        var LItem := Default(THoliday);
+        if not ParseHolidayDate(LDays.O[J].S['date'], LItem.Date) then
+        begin
+          raise EHolidayError.Create(SRes(@SHolidayBadJson));
+        end;
+
+        LItem.Name := LDays.O[J].S['name'];
+        Result := Result + [LItem];
+      end;
+    end;
+  finally
+    LParsed.Free;
+  end;
+end;
+
+class procedure TKoreanHolidays.AddFromText(const AText: string);
+begin
+  if AText.TrimLeft.StartsWith('{') then
+  begin
+    AddDays(ParseHolidayJson(AText));
+    Exit;
+  end;
+
+  var LDays: TArray<THoliday> := [];
+  var LLines := TStringList.Create;
+  try
+    LLines.Text := AText;
+    for var I := 0 to LLines.Count - 1 do
+    begin
+      var LLine := LLines[I].Trim;
+      if (LLine = '') or LLine.StartsWith('//') then
+      begin
+        Continue;
+      end;
+
+      var LItem := Default(THoliday);
+      var LEqual := LLine.IndexOf('=');
+      if (LEqual <= 0) or not ParseHolidayDate(LLine.Substring(0, LEqual), LItem.Date) or
+        (LLine.Substring(LEqual + 1).Trim = '') then
+      begin
+        raise EHolidayError.Create(SRes(@SHolidayBadLine, [I + 1, LLine]));
+      end;
+
+      LItem.Name := LLine.Substring(LEqual + 1);
+      LDays := LDays + [LItem];
+    end;
+  finally
+    LLines.Free;
+  end;
+
+  AddDays(LDays);
+end;
+
+class procedure TKoreanHolidays.AddFromFile(const AFileName: string);
+begin
+  AddFromText(TFile.ReadAllText(AFileName, TEncoding.UTF8));
+end;
+
+class function TKoreanHolidays.Remove(ADate: TDate): Boolean;
+begin
+  AddedLock.Enter;
+  try
+    Result := AddedDays.ContainsKey(Trunc(ADate));
+    if Result then
+    begin
+      AddedDays.Remove(Trunc(ADate));
+    end;
+  finally
+    AddedLock.Leave;
+  end;
+
+  if Result then
+  begin
+    NotifyChanged;
+  end;
+end;
+
+class procedure TKoreanHolidays.ClearAdded;
+begin
+  AddedLock.Enter;
+  try
+    if AddedDays.Count = 0 then
+    begin
+      Exit;
+    end;
+
+    AddedDays.Clear;
+  finally
+    AddedLock.Leave;
+  end;
+
+  NotifyChanged;
+end;
+
+class function TKoreanHolidays.IsWorkday(ADate: TDate): Boolean;
+begin
+  { 표 밖의 해는 토·일요일만 보고 답하지 않는다 — 틀린 기한이 조용히 나간다. }
+  CheckDate(ADate);
+
+  var LName := '';
+  Result := not (DayOfWeek(ADate) in [1, 7]) and not IsHoliday(ADate, LName);
+end;
+
+class function TKoreanHolidays.WorkdayOnOrAfter(ADate: TDate): TDate;
+begin
+  Result := DateOf(ADate);
+  while not IsWorkday(Result) do
+  begin
+    Result := IncDay(Result);
+  end;
+end;
+
+class procedure TKoreanHolidays.Subscribe(AHandler: TNotifyEvent);
+begin
+  AddedLock.Enter;
+  try
+    Listeners.Add(AHandler);
+  finally
+    AddedLock.Leave;
+  end;
+end;
+
+class procedure TKoreanHolidays.Unsubscribe(AHandler: TNotifyEvent);
+begin
+  AddedLock.Enter;
+  try
+    for var I := Listeners.Count - 1 downto 0 do
+    begin
+      if (TMethod(Listeners[I]).Code = TMethod(AHandler).Code) and
+        (TMethod(Listeners[I]).Data = TMethod(AHandler).Data) then
+      begin
+        Listeners.Delete(I);
+        Break;
+      end;
+    end;
+  finally
+    AddedLock.Leave;
+  end;
+end;
+
+class procedure TKoreanHolidays.CallListeners;
+begin
+  { 잠근 채 부르지 않는다 — 처리기가 공휴일을 다시 묻는다. }
+  var LCopy: TArray<TNotifyEvent> := [];
+  AddedLock.Enter;
+  try
+    LCopy := Listeners.ToArray;
+  finally
+    AddedLock.Leave;
+  end;
+
+  for var LHandler in LCopy do
+  begin
+    LHandler(nil);
+  end;
+end;
+
+class procedure TKoreanHolidays.NotifyChanged;
+begin
+  { 달력은 화면 것이라 주 스레드에서 알린다. 듣는 것이 없으면(화면 없는 프로그램) 줄도 세우지 않는다. }
+  AddedLock.Enter;
+  try
+    if Listeners.Count = 0 then
+    begin
+      Exit;
+    end;
+  finally
+    AddedLock.Leave;
+  end;
+
+  if TThread.CurrentThread.ThreadID = MainThreadID then
+  begin
+    CallListeners;
+  end
+  else
+  begin
+    TThread.Queue(nil,
+      procedure
+      begin
+        CallListeners;
+      end);
+  end;
+end;
+
 class procedure TKoreanHolidays.FillStrings(ATarget: TStrings;
   AFromYear, AToYear: Integer; AUseSubstitute: Boolean);
 begin
@@ -511,7 +880,7 @@ end;
 class function TKoreanHolidays.ToJson(AFromYear, AToYear: Integer;
   AUseSubstitute: Boolean): string;
 const
-  KIND_NAMES: array[THolidayKind] of string = ('fixed', 'lunar', 'substitute');
+  KIND_NAMES: array[THolidayKind] of string = ('fixed', 'lunar', 'substitute', 'added');
 begin
   CheckYear(AFromYear);
   CheckYear(AToYear);
@@ -556,5 +925,15 @@ begin
 end;
 
 {$ENDREGION}
+
+initialization
+  AddedLock := TCriticalSection.Create;
+  AddedDays := TDictionary<Integer, string>.Create;
+  Listeners := TList<TNotifyEvent>.Create;
+
+finalization
+  FreeAndNil(Listeners);
+  FreeAndNil(AddedDays);
+  FreeAndNil(AddedLock);
 
 end.

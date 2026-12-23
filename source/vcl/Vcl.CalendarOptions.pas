@@ -67,6 +67,7 @@ type
     procedure SetSaturdayColor(AValue: TColor);
     procedure EnsureKoreanYear(AYear: Integer);
     procedure InvalidateKoreanCache;
+    procedure KoreanHolidaysChanged(ASender: TObject);
     procedure SetShowWeekNumbers(AValue: Boolean);
     procedure SetSubstituteHolidays(AValue: Boolean);
     procedure SetUseKoreanHolidays(AValue: Boolean);
@@ -149,8 +150,8 @@ type
     /// </summary>
     /// <remarks>
     ///   주의: 공휴일마다 대체공휴일 시행 시점이 다릅니다(설날·추석·어린이날 2014년,
-    ///   삼일절·광복절·개천절·한글날 2021년, 부처님오신날·성탄절 2023년). 과거 연도를
-    ///   그리면 그 해 기준으로 계산됩니다.
+    ///   삼일절·광복절·개천절·한글날 2021년, 부처님오신날·성탄절 2023년, 노동절·제헌절 2026년).
+    ///   과거 연도를 그리면 그 해 기준으로 계산됩니다.
     /// </remarks>
     property SubstituteHolidays: Boolean read FSubstituteHolidays write SetSubstituteHolidays default True;
 
@@ -165,7 +166,8 @@ type
     ///   <para>사용자가 <see cref="Holidays"/> 에 적은 날이 <b>내장 자료보다 우선</b>합니다 —
     ///   같은 날에 회사 창립기념일을 적으면 그 이름이 나옵니다.</para>
     ///   <para>주의: 임시공휴일(선거일·정부 지정)은 예측할 수 없어 내장 자료에 없습니다.
-    ///   <see cref="Holidays"/> 에 직접 추가하십시오.</para>
+    ///   <c>System.Holiday</c> 의 <c>TKoreanHolidays.Add</c>·<c>AddFromFile</c> 로 한 번 더하면 이 속성을 켠
+    ///   모든 달력에 나옵니다. 이 달력에만 표시할 날은 <see cref="Holidays"/> 에 적습니다.</para>
     /// </remarks>
     property UseKoreanHolidays: Boolean read FUseKoreanHolidays write SetUseKoreanHolidays default False;
 
@@ -203,10 +205,13 @@ begin
   FHolidayCache := TDictionary<Integer, string>.Create;
   FKoreanCache := TDictionary<Integer, string>.Create;
   FKoreanCachedYears := TList<Integer>.Create;
+  TKoreanHolidays.Subscribe(KoreanHolidaysChanged);
 end;
 
 destructor TCalendarWeekOptions.Destroy;
 begin
+  TKoreanHolidays.Unsubscribe(KoreanHolidaysChanged);
+
   { 주의: 알림을 먼저 끊는다 — 해제 중 OnChange 가 돌면 이미 사라진 필드를 만진다. }
   FHolidays.OnChange := nil;
   FreeAndNil(FHolidays);
@@ -352,6 +357,16 @@ begin
   begin
     FKoreanCache.Clear;
     FKoreanCachedYears.Clear;
+  end;
+end;
+
+{ 앱이 공휴일을 더하거나 뺐다 — 켜 둔 달력은 바로 다시 그린다. }
+procedure TCalendarWeekOptions.KoreanHolidaysChanged(ASender: TObject);
+begin
+  InvalidateKoreanCache;
+  if FUseKoreanHolidays then
+  begin
+    Change(pcRepaint);
   end;
 end;
 

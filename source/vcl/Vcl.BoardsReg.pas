@@ -17,12 +17,14 @@ uses
   System.Lang,
   Vcl.FormFile,
   Vcl.FormFile.Design,
+  Vcl.Designer,
   Vcl.Gantt,
   Vcl.Kanban,
   Vcl.Scheduler,
   Vcl.OrgChart,
   Vcl.GraphView,
-  Vcl.DbBoardCtrls;
+  Vcl.DbBoardCtrls,
+  Vcl.Std.Design;
 {$ENDREGION}
 
 resourcestring
@@ -61,6 +63,8 @@ begin
   RegisterFormClassIcon(Vcl.DbBoardCtrls.TDbScheduler, DecodeEmbedded(MonthCalendarIcon));
   RegisterFormClassIcon(Vcl.DbBoardCtrls.TDbOrgChart, DecodeEmbedded(TreeViewIcon));
   RegisterFormClassIcon(Vcl.DbBoardCtrls.TDbTreeView, DecodeEmbedded(TreeViewIcon));
+
+  RegisterComponentEditor(Vcl.Scheduler.TScheduler, Vcl.Std.Design.TCalendarEditor);
 
   RegisterComponentDescription(Vcl.Gantt.TGantt, @SGanttDescription);
   RegisterComponentDescription(Vcl.Kanban.TKanban, @SKanbanDescription);

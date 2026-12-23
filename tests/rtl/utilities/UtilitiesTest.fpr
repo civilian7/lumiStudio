@@ -26,6 +26,7 @@ uses
   SysInfoTests,
   UrlFetchTests,
   OsLayerTests,
+  HolidayTests,
   JsonBoolTests;
 {$ENDREGION}
 
