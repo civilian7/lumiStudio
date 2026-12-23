@@ -120,6 +120,47 @@ got = codes_at(result)
 check(code == 1 and ('OrderForm.form', 6, 'LUMI1002') in got and ('OrderForm.form', 7, 'LUMI1005') in got,
       'package forms: a mistake is a build error at its line', str(sorted(got)))
 
+# 2b''. a package loaded at run time that uses units of the RTL package the program does not use: they are initialized
+#       by the loader, once, and stay so while the program runs
+lazy_built = [lumi('build', ROOT / 'tests' / 'lazyunits' / part) for part in ('pkg', 'app')]
+if all(result.get('ok') for code, result in lazy_built):
+    lazy = subprocess.run([lazy_built[1][1]['output'], lazy_built[0][1]['output']], capture_output=True, timeout=60,
+                          creationflags=FLAGS)
+    lines = lazy.stdout.decode('utf-8', errors='replace').split('\n')
+    lines = [line.strip() for line in lines if line.strip()]
+    answer = 'TUnicodeStringBuilder YmVhY29u'
+    check(lazy.returncode == 0 and lines == ['loaded ' + answer, 'unloaded ' + answer] * 2 + ['done'],
+          'loaded package: the units of a linked package it uses are initialized', str((lazy.returncode, lines)))
+else:
+    check(False, 'loaded package: builds', str([result.get('diagnostics') for code, result in lazy_built]))
+
+# 2b'''. the installation in another folder, with a space and letters of two scripts in its name, no LUMI_TOOLCHAIN:
+#        a project with a form builds there (0.3.1's lib named the build PC's folders, and it built nowhere else)
+import _winapi
+moved = Path(tempfile.mkdtemp(prefix='moved 설치 файл ', dir=TEST_OUT))
+links = {name: ROOT / name for name in ('bin', 'lib', 'redist')}
+links['toolchain'] = Path(os.environ.get('LUMI_TOOLCHAIN') or
+                          (ROOT / 'toolchain' if (ROOT / 'toolchain').exists() else ROOT.parent / 'MoonCompiler' / 'toolchain'))
+for name, target in links.items():
+    _winapi.CreateJunction(str(target), str(moved / name))
+try:
+    shutil.copy(ROOT / 'platform.cfg', moved / 'platform.cfg')
+    shutil.copytree(ROOT / 'tests' / 'package-forms', moved / 'project')
+    env = {key: value for key, value in os.environ.items() if key.upper() != 'LUMI_TOOLCHAIN'}
+    env['PATH'] = str(moved / 'bin') + os.pathsep + env['PATH']
+    run = subprocess.run([str(moved / 'bin' / 'lumi.exe'), 'build', str(moved / 'project')], capture_output=True, timeout=300,
+                         env=env, creationflags=FLAGS)
+    check(run.returncode == 0, 'moved installation: a project builds there',
+          '' if run.returncode == 0 else run.stdout.decode('utf-8', errors='replace')[-600:])
+finally:
+    # the links themselves, before anything walks the folder
+    for name in links:
+        os.rmdir(moved / name)
+    shutil.rmtree(moved, ignore_errors=True)
+local_paths = [str(path) for path in (ROOT / 'lib' / 'win64').rglob('*.cfg')
+               if str(ROOT).lower() in path.read_text(encoding='utf-8', errors='replace').lower()]
+check(not local_paths, 'library: no configuration names this folder', ', '.join(local_paths))
+
 # 2d. uses: a missing unit is named by the build (fix addUses), an unused one
 #     is reported (fix removeUses), and lumi build --fix applies both
 code, result = lumi('build', ROOT / 'tests' / 'negative' / 'uses')
@@ -220,7 +261,7 @@ for script, name, marker in [('rtl/math/run_math.py', 'math', 'MATH SUITE OK'), 
     check(run.returncode == 0 and marker in script_out, name + ': ' + marker, script_out[-600:])
 for project in ['ai', 'db/jsondataset', 'db/restdataset', 'server/contract', 'rtl/global', 'rtl/callstack', 'rtl/maskutils', 'rtl/markdown', 'rtl/utilities', 'script/quickjsbridge', 'script/quickjsengine', 'script/websocket', 'script/formscript',
                 'vcl/cssbridge', 'vcl/hint', 'vcl/toast', 'vcl/fontcombo', 'vcl/controls', 'vcl/htmltext', 'vcl/aichat',
-                'vcl/photos']:
+                'vcl/photos', 'vcl/imagebox', 'vcl/wizard']:
     run = subprocess.run([str(ROOT / 'bin' / 'lumi.exe'), 'tests', str(ROOT / 'tests' / project)], capture_output=True,
                          timeout=600, creationflags=FLAGS)
     tests_out = run.stdout.decode('utf-8', 'replace')
@@ -686,6 +727,9 @@ index_text = (ROOT / 'lib' / 'win64' / 'symbols.txt').read_text(encoding='utf-8'
 check('TSTRINGLIST	Classes' in index_text and 'TDICTIONARY	Generics.Collections' in index_text and
       'EXCEPTION	SysUtils' in index_text and 'ABSTRACT	' not in index_text,
       'symbol index: the RTL units', '')
+# a class in a class ("TEnumerator = class" in TBaseParams): the outer one's members after it are not the unit's names
+check('THTTPURLPARAMS\tNet.HttpParams' in index_text and 'TSESSIONS\tNet.HttpParams' in index_text and
+      'ADDFIELD\tNet.HttpParams' not in index_text and 'COPYTO\tSysUtils' not in index_text, 'symbol index: members after a nested class', '')
 
 # the project file's resources linked into the program: read back by name at run time, no warning about the unit
 code, result = lumi('build', ROOT / 'tests' / 'resources')

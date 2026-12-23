@@ -4326,7 +4326,9 @@ procedure FinalizePackage(Module: HMODULE);
   A package's table lists its own units only. A package the program links is initialized by the program (the
   units it uses); one that came in only because a loaded package requires it has no such help, and LoadPackage
   initializes it here, before the packages that need it - as Delphi's InitializePackage does. A package the
-  program's import table names is left to the program: running its table again would initialize its units twice. }
+  program's import table names is the program's: running its whole table again would initialize units twice. But the
+  program initializes only the units it uses, and a loaded package may use the others (System.Holiday's global object
+  was nil in a calendar made by a loaded package, 2026-12-23): InitializeProgramPackage. }
 
 type
   TModuleList = array of HMODULE;
@@ -4391,6 +4393,86 @@ function ImportedModules(Module: HMODULE): TModuleList;
   end;
 
 
+type
+  { a package of the program, and the entries of its table initialized here }
+  TProgramPackage = record
+    Module : HMODULE;
+    Entries : array of PtrUInt;
+  end;
+
+var
+  ProgramPackages : array of TProgramPackage;
+  { how many LoadPackage calls no UnloadPackage has undone }
+  LoadedPackages : SizeInt = 0;
+
+
+{ the program's own table (System's EntryInformation) }
+function ProgramInitFinalTable: PPkgInitFinalTable; external name 'FPC_PROGRAMINITFINALTABLE';
+
+
+function TableHasUnit(Table: PPkgInitFinalTable; const Name: ShortString): Boolean;
+  var
+    i : PtrUInt;
+  begin
+    for i:=1 to Table^.TableCount do
+      if (Table^.Procs[i].UnitName<>nil) and SameText(Table^.Procs[i].UnitName^,Name) then
+        Exit(True);
+    Result:=False;
+  end;
+
+
+{ At the program's end, before its own units are finalized: what InitializeProgramPackage initialized, the last first.
+  With a package still loaded nothing is done: it may use them until the process ends. }
+procedure FinalizeProgramPackages;
+  var
+    t : PPkgInitFinalTable;
+    p,i : SizeInt;
+  begin
+    if LoadedPackages>0 then
+      Exit;
+    for p:=High(ProgramPackages) downto 0 do
+      begin
+        t:=GetPkgInitFinalTable(ProgramPackages[p].Module);
+        for i:=High(ProgramPackages[p].Entries) downto 0 do
+          if assigned(t^.Procs[ProgramPackages[p].Entries[i]].FinalProc) then
+            t^.Procs[ProgramPackages[p].Entries[i]].FinalProc();
+      end;
+    ProgramPackages:=nil;
+  end;
+
+
+{ The units of a package of the program that the program does not use, in the package's order. Once: the package stays
+  loaded, so they stay initialized as the program's units do - a unit that hooks ExitProc (lnfodwrf) and is initialized
+  again over its old variables chains the hook to itself. }
+procedure InitializeProgramPackage(Module: HMODULE);
+  var
+    t,own : PPkgInitFinalTable;
+    i : PtrUInt;
+    at,p : SizeInt;
+  begin
+    for p:=0 to High(ProgramPackages) do
+      if ProgramPackages[p].Module=Module then
+        Exit;
+    own:=ProgramInitFinalTable;
+    if own=nil then
+      Exit;
+    t:=GetPkgInitFinalTable(Module);
+    if ProgramPackages=nil then
+      AddExitProc(@FinalizeProgramPackages);
+    at:=Length(ProgramPackages);
+    SetLength(ProgramPackages,at+1);
+    ProgramPackages[at].Module:=Module;
+    for i:=1 to t^.TableCount do
+      if (t^.Procs[i].UnitName<>nil) and not TableHasUnit(own,t^.Procs[i].UnitName^) then
+        begin
+          if assigned(t^.Procs[i].InitProc) then
+            t^.Procs[i].InitProc();
+          SetLength(ProgramPackages[at].Entries,Length(ProgramPackages[at].Entries)+1);
+          ProgramPackages[at].Entries[High(ProgramPackages[at].Entries)]:=i;
+        end;
+  end;
+
+
 procedure InitializeRequired(Module,User: HMODULE; const ProgramImports: TModuleList; var Visited: TModuleList);
   var
     required : TModuleList;
@@ -4407,7 +4489,10 @@ procedure InitializeRequired(Module,User: HMODULE; const ProgramImports: TModule
         AddModule(Visited,dependency);
         InitializeRequired(dependency,User,ProgramImports,Visited);
         if ModuleListHas(ProgramImports,dependency) then
-          Continue;
+          begin
+            InitializeProgramPackage(dependency);
+            Continue;
+          end;
         InitializePackage(dependency);
         j:=0;
         while (j<=High(PkgRequired)) and (PkgRequired[j].Module<>dependency) do
@@ -4464,6 +4549,7 @@ function LoadPackage(const Name: string): HMODULE;
       AddModule(visited,Result);
       InitializeRequired(Result,Result,ImportedModules(GetModuleHandleW(nil)),visited);
       InitializePackage(Result);
+      Inc(LoadedPackages);
     except
       ReleaseRequired(Result);
       FreeLibrary(Result);
@@ -4493,6 +4579,8 @@ procedure UnloadPackage(Module: HMODULE);
   var
     i : sizeint;
   begin
+    if LoadedPackages>0 then
+      Dec(LoadedPackages);
     { run the contained units' finalization while the image is intact... }
     FinalizePackage(Module);
     { ...then let subscribers drop what still points into the image

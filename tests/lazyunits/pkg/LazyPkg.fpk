@@ -1,0 +1,9 @@
+package LazyPkg;
+
+requires
+  rtl;
+
+contains
+  LazyUnit;
+
+end.

@@ -460,10 +460,12 @@ begin
         Cfg.Add(Line);
     for var Define in PlatformMemoryProfile do
       Cfg.Add(Define);
-    Cfg.Add('-Fu' + LibDir + 'base');
-    Cfg.Add('-Fl' + LibDir + 'base');
-    Cfg.Add('-Fo' + LibDir + 'base');
-    Cfg.Add('-Fu' + LibDir + 'rtl');
+    { $THISCFGDIR: this file's own folder. The library is installed on other machines - the building machine's path
+      in here made every build there fail with "Can't find unit system" (0.3.1) }
+    Cfg.Add('-Fu$THISCFGDIR\base');
+    Cfg.Add('-Fl$THISCFGDIR\base');
+    Cfg.Add('-Fo$THISCFGDIR\base');
+    Cfg.Add('-Fu$THISCFGDIR\rtl');
     Cfg.SaveToFile(LibDir + 'base.cfg');
     { a program built from sources without packages (build-studio's pilots): the toolchain's product
       configuration (fpc.cfg: Delphi mode, unit aliases, ...) on the platform's base instead of moon-base,
@@ -473,7 +475,7 @@ begin
     Cfg.Add('# lumi lib: the toolchain''s fpc.cfg on the platform''s base (lib\win64\base.cfg)');
     for var Line in Lines do
       if Line.Trim.StartsWith('#INCLUDE') and (Pos('moon-', Line) > 0) then
-        Cfg.Add('#INCLUDE ' + LibDir + 'base.cfg')
+        Cfg.Add('#INCLUDE $THISCFGDIR\base.cfg')
       { nor its unit aliases (Delphi's names to FPC's: the platform's units carry Delphi's names) and scopes
         (platform.cfg has Delphi's) }
       else if not Line.Trim.StartsWith('-Fu') and not Line.Trim.StartsWith('-Fl')
@@ -771,7 +773,9 @@ begin
   Result := LibDir + 'packages.cfg';
   L := TStringList.Create;
   try
-    L.Add('-Fp' + LibDir);
+    { the file's own folder, as in base.cfg: the same text wherever the library is, so an installation that cannot be
+      written (Program Files) is not written to }
+    L.Add('-Fp$THISCFGDIR\');
     L.WriteBOM := False;
     { written only when it differs: builds run beside each other (an IDE's, its tests'), and one writing it while
       another's compiler reads it failed that one }
@@ -3347,7 +3351,7 @@ begin
     Lines.Add(FileStamp(IncludeTrailingPathDelimiter(GetEnvironmentVariable('LOCALAPPDATA')) + 'Lumi\lumiStudio\options.json'));
     Lines.Add('config=' + ConfigName + ' debug=' + BoolToStr(ProjectDebugInfo, True));
 
-    { packages.cfg is not one: lumi writes it, from the library's folder alone }
+    { packages.cfg is not one: lumi writes it, always the same }
     var Files := TStringList.Create;
     var Folders := TStringList.Create;
     try

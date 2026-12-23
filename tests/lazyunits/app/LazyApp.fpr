@@ -1,0 +1,29 @@
+﻿program LazyApp;
+
+{ Loads a package that uses a unit of the RTL package this program does not use: the program initializes only the
+  units it uses, so the loader has to initialize that one (System.SysUtils.LoadPackage). Twice, to see it finalized
+  and initialized again. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  System.SysUtils;
+{$ENDREGION}
+
+begin
+  try
+    for var Round := 1 to 2 do
+    begin
+      var Module := LoadPackage(ParamStr(1));
+      UnloadPackage(Module);
+    end;
+    WriteLn('done');
+  except
+    on Error: Exception do
+    begin
+      WriteLn(Error.ClassName, ': ', Error.Message);
+      Halt(1);
+    end;
+  end;
+end.
