@@ -1,5 +1,5 @@
 ﻿/// <summary>splom(산점도 행렬) — 차원별 값(Z[d])을 D×D 셀로, 셀(r,c)은 dim c(x) vs dim r(y) 산점도.
-/// 대각선은 비움. 각 차원 자체 min/max 정규화. 'splom' 자가 등록.</summary>
+/// 대각선은 차원 이름(Headers). 각 차원 자체 min/max 정규화. 'splom' 자가 등록.</summary>
 unit Vcl.Chart.Traces.Splom;
 
 interface
@@ -70,6 +70,7 @@ begin
     end;
   end;
 
+  ACanvas.SetFont(ACtx.FontName, 11);
   for var R := 0 to LD - 1 do
   begin
     for var C := 0 to LD - 1 do
@@ -81,7 +82,13 @@ begin
 
       if R = C then
       begin
-        Continue;   // 대각선 비움
+        if R < Length(ATrace.Headers) then
+        begin
+          ACanvas.DrawText(ATrace.Headers[R], LL + LCellW * 0.5,
+            LT + (LCellH - ACanvas.MeasureText(ATrace.Headers[R]).Height) * 0.5, ACtx.LabelColor, ctaCenter);
+        end;
+
+        Continue;
       end;
 
       var LPad: Single := 4;

@@ -152,11 +152,16 @@ begin
     end;
 
     var LWTop := LW[I];
-    // 하단 폭 = 다음 세그먼트 폭(사다리꼴). 마지막은 소폭으로 좁힘.
+    // 하단 폭 = 다음 세그먼트 폭(사다리꼴). 마지막은 소폭으로 좁히되, 오름차순은 넓어지는 모양이라 그대로 둔다.
     var LWBot: Double;
     if I < LCount - 1 then
     begin
       LWBot := LW[I + 1];
+    end
+    else
+    if ATrace.Funnel.Sort = cpfsAscending then
+    begin
+      LWBot := LWTop;
     end
     else
     begin

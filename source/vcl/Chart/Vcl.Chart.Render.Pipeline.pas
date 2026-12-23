@@ -950,6 +950,73 @@ begin
   end;
 end;
 
+{ dataZoom 창(%)을 X 축 범위로 옮긴다. 범주 축은 범주 번호로, 그 밖의 축은 자료의 처음~끝으로 잰다
+  (로그 축은 로그 공간). 창의 끝이 0 %·100 % 면 그쪽은 자동 범위의 여백까지 보인다.
+  범주가 아닌 축은 AutoRange 일 때만 — 휠·팬이나 SetRange 로 정한 범위는 그대로 둔다. }
+function ApplyDataZoom(AFigure: TChartFigure; AAxis: TChartAxisSpec; AStart, AEnd: Double): Boolean;
+begin
+  if AAxis.AxisType = cpatCategory then
+  begin
+    var LCount := Length(AAxis.Categories);
+    Result := LCount > 1;
+    if Result then
+    begin
+      AAxis.RangeMin := (AStart / 100) * (LCount - 1);
+      AAxis.RangeMax := (AEnd / 100) * (LCount - 1);
+    end;
+
+    Exit;
+  end;
+
+  Result := False;
+  if (not AAxis.AutoRange) or not (AStart < AEnd) then
+  begin
+    Exit;
+  end;
+
+  var LLog := AAxis.AxisType = cpatLog;
+  var LFirst := Infinity;
+  var LLast := NegInfinity;
+  for var LTrace in AFigure.Data do
+  begin
+    if LTrace.Visible and TraceOnAxis(LTrace, True, False) then
+    begin
+      for var LValue in LTrace.X do
+      begin
+        if CPIsFinite(LValue) and ((not LLog) or (LValue > 0)) then
+        begin
+          LFirst := Min(LFirst, LValue);
+          LLast := Max(LLast, LValue);
+        end;
+      end;
+    end;
+  end;
+
+  if not (LFirst < LLast) then
+  begin
+    Exit;
+  end;
+
+  ResolveAutoRange(AFigure, AAxis, True, False, NegInfinity, Infinity);
+  var LAt := function(APercent: Double): Double
+    begin
+      Result := if LLog then LFirst * Power(LLast / LFirst, APercent / 100)
+        else LFirst + (LLast - LFirst) * APercent / 100;
+    end;
+
+  if AStart > 0 then
+  begin
+    AAxis.RangeMin := LAt(AStart);
+  end;
+
+  if AEnd < 100 then
+  begin
+    AAxis.RangeMax := LAt(AEnd);
+  end;
+
+  Result := True;
+end;
+
 class procedure TChartPipeline.DrawSlider(const ACanvas: TCanvasBase; const ARect: TRectF;
   ATrace: TChartTrace; AStart, AEnd: Double; var AInfo: TChartPlotInfo);
 begin
@@ -1149,20 +1216,16 @@ begin
 
   for var LSub in AFigure.SubPlots do
   begin
-    // dataZoom 창을 X 범위로 적용(스크롤/줌) — start~end% → 범주 인덱스 구간.
-    // 서브플롯 모델의 AutoRange 는 렌더 후 원복(렌더가 모델을 영구 변경하지 않게).
+    // dataZoom 창을 X 범위로 적용(스크롤/줌).
+    // 서브플롯 모델의 AutoRange 와 범위는 렌더 후 원복(렌더가 모델을 영구 변경하지 않게).
     var LSaveXAuto := LSub.Layout.XAxis.AutoRange;
-    var LZoomApplied := False;
-    if LLayout.ShowDataZoom then
+    var LSaveXMin := LSub.Layout.XAxis.RangeMin;
+    var LSaveXMax := LSub.Layout.XAxis.RangeMax;
+    var LZoomApplied := LLayout.ShowDataZoom
+      and ApplyDataZoom(LSub, LSub.Layout.XAxis, LLayout.DataZoomStart, LLayout.DataZoomEnd);
+    if LZoomApplied then
     begin
-      var LNc := Length(LSub.Layout.XAxis.Categories);
-      if LNc > 1 then
-      begin
-        LZoomApplied := True;
-        LSub.Layout.XAxis.AutoRange := False;
-        LSub.Layout.XAxis.RangeMin := (LLayout.DataZoomStart / 100) * (LNc - 1);
-        LSub.Layout.XAxis.RangeMax := (LLayout.DataZoomEnd / 100) * (LNc - 1);
-      end;
+      LSub.Layout.XAxis.AutoRange := False;
     end;
 
     var LR := LSub.PanelRect01;
@@ -1177,6 +1240,8 @@ begin
       if LZoomApplied then
       begin
         LSub.Layout.XAxis.AutoRange := LSaveXAuto;
+        LSub.Layout.XAxis.RangeMin := LSaveXMin;
+        LSub.Layout.XAxis.RangeMax := LSaveXMax;
       end;
     end;
 
@@ -1368,20 +1433,11 @@ begin
   // 1) Prepare — 축별 autorange(배정 트레이스만 집계)
   ResolveAutoRange(AFigure, LLayout.XAxis, True, False, NegInfinity, Infinity);
 
-  // dataZoom(단일 plot, 범주축) — 선택 창을 이번 렌더의 X 범위로만 적용(스크롤/줌).
+  // dataZoom(단일 plot) — 선택 창을 이번 렌더의 X 범위로만 적용(스크롤/줌).
   // AutoRange 플래그는 보존(지역 LXWindowed) — 렌더가 모델 설정을 영구 변경하지 않는다.
   // RangeMin/Max 는 AutoRange 스크래치 규약(매 렌더 재계산)과 동일 취급이라 되써도 무해.
-  var LXWindowed := False;
-  if LLayout.ShowDataZoom and (LLayout.XAxis.AxisType = cpatCategory) then
-  begin
-    var LNc := Length(LLayout.XAxis.Categories);
-    if LNc > 1 then
-    begin
-      LXWindowed := True;
-      LLayout.XAxis.RangeMin := (LLayout.DataZoomStart / 100) * (LNc - 1);
-      LLayout.XAxis.RangeMax := (LLayout.DataZoomEnd / 100) * (LNc - 1);
-    end;
-  end;
+  var LXWindowed := LLayout.ShowDataZoom
+    and ApplyDataZoom(AFigure, LLayout.XAxis, LLayout.DataZoomStart, LLayout.DataZoomEnd);
 
   { Y 는 X 가 줌(dataZoom 창 또는 AutoRange=False)되어 있으면 보이는 X 구간 데이터에만 맞춘다. }
   var LYFilterMin := NegInfinity;

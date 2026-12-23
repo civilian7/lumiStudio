@@ -172,7 +172,8 @@ begin
     var Lon := LYPos[I] / LMaxY;        // 형제 순서 0..1
     if LRadial then
     begin
-      var LA := Lon * 2 * Pi - Pi / 2;
+      // 한 바퀴를 잎 수로 나눈다 — 양 끝을 0..1 로 잡으면 첫 잎과 마지막 잎이 같은 각도가 된다.
+      var LA := LYPos[I] / Max(1, LNextLeaf) * 2 * Pi - Pi / 2;
       LPx[I] := LCx + Cos(LA) * Ldn * LRadR;
       LPy[I] := LCy + Sin(LA) * Ldn * LRadR;
     end

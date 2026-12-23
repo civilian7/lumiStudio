@@ -413,9 +413,10 @@ begin
       if (LHighIdx - LIdx) >= LRev then
       begin
         FlushColumn(True);
+        // 새 O 줄은 앞 X 줄 꼭대기의 한 칸 아래에서 시작한다.
         LDir := -1;
         LLowIdx := LIdx;
-        LHighIdx := LIdx;
+        LHighIdx := LHighIdx - 1;
       end;
     end
     else
@@ -428,8 +429,9 @@ begin
       if (LIdx - LLowIdx) >= LRev then
       begin
         FlushColumn(False);
+        // 새 X 줄은 앞 O 줄 바닥의 한 칸 위에서 시작한다.
         LDir := 1;
-        LLowIdx := LIdx;
+        LLowIdx := LLowIdx + 1;
         LHighIdx := LIdx;
       end;
     end;

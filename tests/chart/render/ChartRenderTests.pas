@@ -17,6 +17,7 @@ uses
   Vcl.Chart.Core.Types,
   Vcl.Chart.Core.Trace,
   Vcl.Chart.Core.Figure,
+  Vcl.Chart.Finance.Transforms,
   Vcl.Chart.Traces.All,  { registers the renderers: without it nothing is drawn (LUMI0010 does not know) }
   Vcl.Chart.Render.Pipeline,
   Vcl.Chart.Render.Pipeline3D;
@@ -38,6 +39,13 @@ type
     Texts: TArray<TDrawnText>;
     Circles: TArray<TPointF>;
     Rects: TArray<TRectF>;
+    Path: TArray<TPointF>;
+    Paths: TArray<TArray<TPointF>>;
+    procedure BeginPath; override;
+    procedure MoveTo(AX, AY: Single); override;
+    procedure LineTo(AX, AY: Single); override;
+    procedure BezierTo(AX1, AY1, AX2, AY2, AX3, AY3: Single); override;
+    procedure FillPath(const AColor: TColorArgb); override;
     procedure DrawText(const AText: string; AX, AY: Single; const AColor: TColorArgb; AAlign: TAlignment = taLeftJustify;
       AAngle: Single = 0); override;
     procedure FillCircle(ACX, ACY, AR: Single; const AColor: TColorArgb); override;
@@ -69,6 +77,12 @@ type
     procedure RotatedLabels_StayBelowTheAxis;
     procedure Scene3D_DrawsTheTitle;
     procedure Toolbox_IconsDiffer;
+    procedure DataZoom_WindowsEveryAxis;
+    procedure ParallelCategories_RibbonsFillTheirBoxes;
+    procedure PointFigure_ColumnsStartBesideTheLast;
+    procedure Splom_NamesTheDiagonal;
+    procedure Funnel_AscendingKeepsItsWidestStage;
+    procedure TreeRadial_LeavesStandApart;
   end;
 
 implementation
@@ -124,6 +138,36 @@ procedure TProbeCanvas.FillRect(const ARect: TRectF; const AColor: TColorArgb);
 begin
   inherited FillRect(ARect, AColor);
   Rects := Rects + [ARect];
+end;
+
+procedure TProbeCanvas.BeginPath;
+begin
+  inherited BeginPath;
+  Path := nil;
+end;
+
+procedure TProbeCanvas.MoveTo(AX, AY: Single);
+begin
+  inherited MoveTo(AX, AY);
+  Path := Path + [PointF(AX, AY)];
+end;
+
+procedure TProbeCanvas.LineTo(AX, AY: Single);
+begin
+  inherited LineTo(AX, AY);
+  Path := Path + [PointF(AX, AY)];
+end;
+
+procedure TProbeCanvas.BezierTo(AX1, AY1, AX2, AY2, AX3, AY3: Single);
+begin
+  inherited BezierTo(AX1, AY1, AX2, AY2, AX3, AY3);
+  Path := Path + [PointF(AX3, AY3)];
+end;
+
+procedure TProbeCanvas.FillPath(const AColor: TColorArgb);
+begin
+  inherited FillPath(AColor);
+  Paths := Paths + [Path];
 end;
 
 function TProbeCanvas.Find(const AText: string): Integer;
@@ -326,6 +370,143 @@ begin
     end;
   finally
     LSeen.Free;
+  end;
+end;
+
+procedure TChartRenderTests.DataZoom_WindowsEveryAxis;
+begin
+  var LXs: TArray<Double> := nil;
+  for var I := 0 to 100 do
+  begin
+    LXs := LXs + [45000 + I];
+  end;
+
+  FFigure.AddScatter(LXs, LXs);
+  FFigure.Layout.ShowDataZoom := True;
+  FFigure.Layout.DataZoomStart := 40;
+  FFigure.Layout.DataZoomEnd := 80;
+  for var LType in [cpatDate, cpatLinear] do
+  begin
+    FFigure.Layout.XAxis.AxisType := LType;
+    { twice: the window is not taken of the window }
+    for var I := 1 to 2 do
+    begin
+      Draw;
+      AssertEquals('from', 45040.0, FInfo.XMin, 1e-6);
+      AssertEquals('to', 45080.0, FInfo.XMax, 1e-6);
+    end;
+
+    AssertTrue('Y follows', (FInfo.YMin > 45020) and (FInfo.YMax < 45100));
+    AssertTrue('the axis stays automatic', FFigure.Layout.XAxis.AutoRange);
+  end;
+
+  FFigure.Layout.XAxis.AxisType := cpatLog;
+  FFigure.Data[0].X := [1, 10, 100, 1000, 10000];
+  FFigure.Data[0].Y := [1, 2, 3, 4, 5];
+  FFigure.Layout.DataZoomStart := 25;
+  FFigure.Layout.DataZoomEnd := 75;
+  Draw;
+  AssertEquals('log from', 10.0, FInfo.XMin, 1e-6);
+  AssertEquals('log to', 1000.0, FInfo.XMax, 1e-6);
+
+  { a range set by hand, or by panning, is kept }
+  FFigure.Layout.XAxis.AxisType := cpatLinear;
+  FFigure.Layout.XAxis.SetRange(5, 50);
+  Draw;
+  AssertEquals('own from', 5.0, FInfo.XMin, 1e-6);
+  AssertEquals('own to', 50.0, FInfo.XMax, 1e-6);
+end;
+
+procedure TChartRenderTests.ParallelCategories_RibbonsFillTheirBoxes;
+begin
+  var LDims: TArray<TArray<Double>> := nil;
+  SetLength(LDims, 3);
+  for var I := 0 to 890 do
+  begin
+    LDims[0] := LDims[0] + [I mod 3];
+    LDims[1] := LDims[1] + [I mod 2];
+    LDims[2] := LDims[2] + [I mod 7];
+  end;
+
+  FFigure.AddParallelCategories(LDims, ['Class', 'Sex', 'Deck']);
+  Draw;
+  AssertEquals('ribbons', 3 * 2 + 2 * 7, Length(FCanvas.Paths));
+  var LFromBoxes := 0.0;
+  for var LRect in FCanvas.Rects do
+  begin
+    if Abs(LRect.Width - 12) < 0.01 then
+    begin
+      AssertTrue('box inside', (LRect.Bottom <= FInfo.PlotRect.Bottom + 0.01) and (LRect.Right <= FInfo.PlotRect.Right + 0.01));
+      { the ribbons that leave or enter it take up its height }
+      var LLeaving := 0.0;
+      var LEntering := 0.0;
+      for var LPath in FCanvas.Paths do
+      begin
+        AssertEquals('points', 4, Length(LPath));
+        if (Abs(LPath[0].X - LRect.Right) < 0.01) and (LPath[0].Y >= LRect.Top - 0.1) and (LPath[3].Y <= LRect.Bottom + 0.1) then
+          LLeaving := LLeaving + LPath[3].Y - LPath[0].Y;
+        if (Abs(LPath[1].X - LRect.Left) < 0.01) and (LPath[1].Y >= LRect.Top - 0.1) and (LPath[2].Y <= LRect.Bottom + 0.1) then
+          LEntering := LEntering + LPath[2].Y - LPath[1].Y;
+      end;
+
+      if LRect.Right < FInfo.PlotRect.Right - 1 then
+        AssertEquals('leaving', Double(LRect.Height), LLeaving, 0.2);
+      if LRect.Left > FInfo.PlotRect.Left + 1 then
+        AssertEquals('entering', Double(LRect.Height), LEntering, 0.2);
+      LFromBoxes := LFromBoxes + 1;
+    end;
+  end;
+
+  AssertEquals('boxes', 12.0, LFromBoxes);
+  for var LName in ['Class', 'Sex', 'Deck'] do
+    AssertTrue(LName, FCanvas.Find(LName) >= 0);
+end;
+
+procedure TChartRenderTests.PointFigure_ColumnsStartBesideTheLast;
+begin
+  { up to box 10, down to 6, up to 9 }
+  var LColumns := CPPointFigure([5.5, 10.5, 6.5, 9.5], 1);
+  AssertEquals('columns', 3, Length(LColumns));
+  AssertEquals('O top: a box below the X top', 10.0, LColumns[1].High, 1e-9);
+  AssertEquals('O bottom', 6.0, LColumns[1].Low, 1e-9);
+  AssertEquals('X bottom: a box above the O bottom', 7.0, LColumns[2].Low, 1e-9);
+  AssertEquals('X top', 10.0, LColumns[2].High, 1e-9);
+end;
+
+procedure TChartRenderTests.Splom_NamesTheDiagonal;
+begin
+  FFigure.AddSplom([[1, 2, 3], [3, 1, 2], [2, 3, 1]], ['height', 'weight', 'age']);
+  Draw;
+  for var I := 0 to 2 do
+  begin
+    AssertTrue('drawn', FCanvas.Find(FFigure.Data[0].Headers[I]) >= 0);
+    var LDrawn := FCanvas.Texts[FCanvas.Find(FFigure.Data[0].Headers[I])];
+    AssertEquals('column', I, Trunc((LDrawn.X - FInfo.PlotRect.Left) / FInfo.PlotRect.Width * 3));
+    AssertEquals('row', I, Trunc((LDrawn.Y - FInfo.PlotRect.Top) / FInfo.PlotRect.Height * 3));
+  end;
+end;
+
+procedure TChartRenderTests.Funnel_AscendingKeepsItsWidestStage;
+begin
+  FFigure.AddFunnel([30, 20, 10]).Funnel.Sort := cpfsAscending;
+  Draw;
+  AssertEquals('stages', 3, Length(FCanvas.Paths));
+  var LLast := FCanvas.Paths[2];
+  AssertEquals('bottom', Double(LLast[1].X - LLast[0].X), Double(LLast[2].X - LLast[3].X), 0.01);
+end;
+
+procedure TChartRenderTests.TreeRadial_LeavesStandApart;
+begin
+  FFigure.AddTree([-1, 0, 0, 0, 0]).TreeLayout := 'radial';
+  Draw;
+  AssertEquals('nodes', 5, Length(FCanvas.Circles));
+  for var I := 0 to 4 do
+  begin
+    for var J := 0 to I - 1 do
+    begin
+      AssertTrue(Format('nodes %d and %d', [J, I]),
+        Hypot(FCanvas.Circles[I].X - FCanvas.Circles[J].X, FCanvas.Circles[I].Y - FCanvas.Circles[J].Y) > 20);
+    end;
   end;
 end;
 {$ENDREGION}

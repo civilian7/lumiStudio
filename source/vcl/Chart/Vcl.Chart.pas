@@ -1629,6 +1629,11 @@ begin
     var LWin := CPSlideZoomWindow(FSlideMode, FSlideStartLo, FSlideStartHi, LDeltaPct);
     FFigure.Layout.DataZoomStart := LWin.Min;
     FFigure.Layout.DataZoomEnd := LWin.Max;
+    if FFigure.Layout.XAxis.AxisType <> cpatCategory then
+    begin
+      FFigure.Layout.XAxis.AutoRange := True;   // 휠·팬으로 정한 범위 대신 슬라이더를 따른다
+    end;
+
     Invalidate;
     DoViewChanged;
     Exit;
