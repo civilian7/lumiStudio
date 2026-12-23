@@ -348,7 +348,7 @@ begin
   else
   if LType = 'parcats' then
   begin
-    LTrace := AFigure.AddParallelCategories(J2D(AObj, 'dims'), LLabels);
+    LTrace := AFigure.AddParallelCategories(J2D(AObj, 'dims'), LLabels, '', JStr2D(AObj, 'categories'));
   end
   else
   if LType = 'splom' then

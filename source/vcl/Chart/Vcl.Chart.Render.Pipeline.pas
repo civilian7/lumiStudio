@@ -1474,6 +1474,7 @@ begin
     if (LLayout.XAxis.AxisType = cpatCategory) and (Length(LLayout.XAxis.Categories) > 0) then
     begin
       TChartCategoryScale(LXScale).SetCategories(LLayout.XAxis.Categories);
+      TChartCategoryScale(LXScale).Stride := LLayout.XAxis.LabelInterval + 1;
       if LXWindowed or (not LLayout.XAxis.AutoRange) then
         LXScale.SetDomain(LLayout.XAxis.RangeMin, LLayout.XAxis.RangeMax);
     end
@@ -1483,6 +1484,7 @@ begin
     if (LLayout.YAxis.AxisType = cpatCategory) and (Length(LLayout.YAxis.Categories) > 0) then
     begin
       TChartCategoryScale(LYScale).SetCategories(LLayout.YAxis.Categories);
+      TChartCategoryScale(LYScale).Stride := LLayout.YAxis.LabelInterval + 1;
       if not LLayout.YAxis.AutoRange then
         LYScale.SetDomain(LLayout.YAxis.RangeMin, LLayout.YAxis.RangeMax);
     end
@@ -1498,6 +1500,7 @@ begin
       if (LLayout.XAxisTop.AxisType = cpatCategory) and (Length(LLayout.XAxisTop.Categories) > 0) then
       begin
         TChartCategoryScale(LXScaleTop).SetCategories(LLayout.XAxisTop.Categories);
+        TChartCategoryScale(LXScaleTop).Stride := LLayout.XAxisTop.LabelInterval + 1;
         if not LLayout.XAxisTop.AutoRange then
         begin
           LXScaleTop.SetDomain(LLayout.XAxisTop.RangeMin, LLayout.XAxisTop.RangeMax);
@@ -1547,7 +1550,16 @@ begin
       end;
 
       LCtx.XTicks := LXScale.Ticks(LXTarget);
-      LCtx.YTicks := LYScale.Ticks(Max(2, Round(LPlotH / 50)));
+
+      // Y 는 50px 기준. 범주 축은 글자 높이로 잰다 — 겹치지 않는 한 이름을 모두 적는다.
+      var LYTarget := Max(2, Round(LPlotH / 50));
+      if LLayout.YAxis.AxisType = cpatCategory then
+      begin
+        ACanvas.SetFont(LLayout.YAxis.LabelFontName, LLayout.YAxis.LabelFontSize, LLayout.YAxis.LabelBold);
+        LYTarget := Max(2, Trunc(LPlotH / (ACanvas.MeasureText('Ag').Height + 2)));
+      end;
+
+      LCtx.YTicks := LYScale.Ticks(LYTarget);
 
       // 숫자 축 틱 라벨에 사용자 포맷/단위 적용 (프로퍼티는 var 인자로 못 넘기므로 로컬 경유)
       var LXTicksF := LCtx.XTicks;

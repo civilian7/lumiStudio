@@ -99,6 +99,8 @@ type
     procedure MarkLine_LabelsStayInside;
     procedure MarkLine_SharesItsLabel;
     procedure MarkLine_SegmentEnds;
+    procedure BarH_NamesEveryCategory;
+    procedure ParallelCategories_NamesItsBoxes;
   end;
 
 implementation
@@ -660,6 +662,66 @@ begin
   AssertEquals('the start comes first', 3.0, Segment(',"lineStyle":{"width":3}', ',"lineStyle":{"width":5}').Width, 1e-6);
   AssertEquals('the end fills in', 5.0, Segment('', ',"lineStyle":{"width":5}').Width, 1e-6);
   AssertEquals('label of the end', 'top', Segment('', ',"label":{"formatter":"top"}').Text);
+end;
+
+procedure TChartRenderTests.BarH_NamesEveryCategory;
+
+  { how many of the first ACount categories are named on the axis }
+  function Named(ACount: Integer; const ALabel: string): Integer;
+  begin
+    var LNames := '';
+    var LValues := '';
+    for var I := 1 to ACount do
+    begin
+      LNames := LNames + Format('%s"item %d."', [if I > 1 then ',' else '', I]);
+      LValues := LValues + (if I > 1 then ',' else '') + IntToStr(I);
+    end;
+
+    FFigure.Free;
+    FFigure := TChartJson.FromJson('{"yAxis":{"type":"category","data":[' + LNames + ']' + ALabel
+      + '},"xAxis":{"type":"value"},"series":[{"type":"bar","data":[' + LValues + ']}]}');
+    Draw;
+    Result := 0;
+    for var I := 1 to ACount do
+    begin
+      if FCanvas.Find(Format('item %d.', [I])) >= 0 then
+      begin
+        Inc(Result);
+      end;
+    end;
+  end;
+
+begin
+  AssertEquals('all fit', 14, Named(14, ''));
+  var LCrowded := Named(100, '');
+  AssertTrue('too many are thinned', (LCrowded > 10) and (LCrowded < 40));
+  AssertEquals('all asked for', 40, Named(40, ',"axisLabel":{"interval":0}'));
+  AssertEquals('every third', 5, Named(14, ',"axisLabel":{"interval":2}'));
+  AssertTrue('from the first', (FCanvas.Find('item 1.') >= 0) and (FCanvas.Find('item 4.') >= 0));
+  AssertEquals('auto', 14, Named(14, ',"axisLabel":{"interval":"auto"}'));
+end;
+
+procedure TChartRenderTests.ParallelCategories_NamesItsBoxes;
+begin
+  FFigure.AddParallelCategories([[0, 0, 1, 2], [0, 1, 1, 1]], ['Class', 'Sex'], '',
+    [['first', 'second', 'third', 'crew'], ['female', 'male']]);
+  Draw;
+  for var LName in ['first', 'second', 'third', 'female', 'male'] do
+  begin
+    var LFound := FCanvas.Find(LName);
+    AssertTrue(LName, LFound >= 0);
+    var LDrawn := FCanvas.Texts[LFound];
+    var LLeft := if LDrawn.Align = taRightJustify then LDrawn.X - LDrawn.Size.cx else LDrawn.X;
+    AssertTrue(LName + ' inside', (LLeft >= FInfo.PlotRect.Left) and (LLeft + LDrawn.Size.cx <= FInfo.PlotRect.Right));
+  end;
+
+  AssertEquals('no box, no name', -1, FCanvas.Find('crew'));
+
+  { the same from JSON }
+  FFigure.Free;
+  FFigure := TChartJson.FromJson('{"data":[{"type":"parcats","dims":[[0,1],[0,0]],"categories":[["yes","no"],["all"]]}]}');
+  Draw;
+  AssertTrue('json', (FCanvas.Find('yes') >= 0) and (FCanvas.Find('no') >= 0) and (FCanvas.Find('all') >= 0));
 end;
 {$ENDREGION}
 

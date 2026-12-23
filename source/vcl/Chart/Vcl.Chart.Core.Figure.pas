@@ -169,6 +169,7 @@ type
     FLabelFontSize: Single;
     FShowLabels: Boolean;
     FIntegerTicks: Boolean;
+    FLabelInterval: Integer;
     FLabelFormat: string;
     FTickFormat: string;
     FTickUnit: TChartTickUnit;
@@ -264,6 +265,9 @@ type
     property TickUnit: TChartTickUnit read FTickUnit write FTickUnit;
     /// <summary>True 면 틱 간격을 정수(≥1)로 제한 — 정수 데이터 축의 0.5 간격 라벨 방지.</summary>
     property IntegerTicks: Boolean read FIntegerTicks write FIntegerTicks;
+    /// <summary>범주 라벨 사이에 건너뛸 범주 수(ECharts axisLabel.interval). 0=모두, 1=하나 걸러,
+    /// -1(기본)=겹치지 않을 만큼 자동.</summary>
+    property LabelInterval: Integer read FLabelInterval write FLabelInterval;
 
     /// <summary>축 제목(비면 미표시).</summary>
     property Title: string read FTitle write FTitle;
@@ -698,8 +702,11 @@ type
     function AddOHLC(const AX, AOpen, AHigh, ALow, AClose: TArray<Double>;
       const AName: string = ''): TChartTrace;
     /// <summary>parallel categories — 차원별 범주 인덱스 배열(ADims[d][record]) 생성+추가+반환.</summary>
+    /// <param name="ALabels">차원(축) 이름.</param>
+    /// <param name="ACategories">차원마다의 범주 이름(ACategories[d][범주 인덱스]). 박스 옆에 적는다.</param>
     function AddParallelCategories(const ADims: TArray<TArray<Double>>;
-      const ALabels: TArray<string> = nil; const AName: string = ''): TChartTrace;
+      const ALabels: TArray<string> = nil; const AName: string = '';
+      const ACategories: TArray<TArray<string>> = nil): TChartTrace;
     /// <summary>surface 3D — Z 격자 + 선택적 X/Y 축좌표 + colorscale 생성+추가+반환.</summary>
     function AddSurface3D(const AZ: TArray<TArray<Double>>;
       const AX: TArray<Double> = nil; const AY: TArray<Double> = nil;
@@ -800,6 +807,7 @@ begin
   FLabelFontSize := CP_DEFAULT_FONT_SIZE;
   FLabelBold := False;
   FLabelAngle := 0;
+  FLabelInterval := -1;
 
   // 제목 — 기본 없음
   FTitle := '';
@@ -2261,10 +2269,11 @@ begin
 end;
 
 function TChartFigure.AddParallelCategories(const ADims: TArray<TArray<Double>>;
-  const ALabels: TArray<string>; const AName: string): TChartTrace;
+  const ALabels: TArray<string>; const AName: string; const ACategories: TArray<TArray<string>>): TChartTrace;
 begin
   Result := TChartTrace.Create('parcats');
   Result.Z := ADims;
+  Result.Cells := Copy(ACategories);
   Result.Headers := Copy(ALabels);
   Result.Name := AName;
   FData.Add(Result);

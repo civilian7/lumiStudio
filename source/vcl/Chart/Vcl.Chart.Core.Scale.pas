@@ -105,6 +105,7 @@ type
   TChartCategoryScale = class(TChartLinearScale)
   private
     FCategories: TArray<string>;
+    FStride: Integer;
   public
     /// <summary>밴드 1개의 픽셀 폭.</summary>
     function  BandWidth: Single;
@@ -114,6 +115,8 @@ type
     procedure SetCategories(const ALabels: TArray<string>);
     /// <summary>밴드 중앙에 카테고리 틱 산출.</summary>
     function  Ticks(ATargetCount: Integer): TArray<TChartTick>; override;
+    /// <summary>몇 범주마다 틱을 둘지. 0(기본)이면 Ticks 의 목표 개수에 맞춰 솎는다.</summary>
+    property Stride: Integer read FStride write FStride;
   end;
 
 /// <summary>틱 값의 invariant('.') 라벨 — 자릿수는 간격에서 유도, 뒤따르는 0 은 제거.</summary>
@@ -698,6 +701,24 @@ begin
   { 공간 대비 너무 빽빽하면 stride 로 솎아 표시(가독성) — ATargetCount ≈ 폭/80 }
   var LVisible := LHi - LLo + 1;
   var LStride := 1;
+  if FStride > 0 then
+  begin
+    { 줌해도 같은 범주가 남게 처음 범주부터 센다 }
+    LStride := FStride;
+    var LSkip := LLo mod LStride;
+    if LSkip > 0 then
+    begin
+      Inc(LLo, LStride - LSkip);
+    end;
+
+    if LHi < LLo then
+    begin
+      Exit;
+    end;
+
+    LVisible := LHi - LLo + 1;
+  end
+  else
   if (ATargetCount > 0) and (LVisible > ATargetCount) then
   begin
     LStride := Ceil(LVisible / ATargetCount);

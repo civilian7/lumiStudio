@@ -193,6 +193,34 @@ begin
     end;
   end;
 
+  // 범주 이름 — 박스 오른쪽, 마지막 축은 왼쪽. 박스가 얇아 앞 이름과 겹치면 적지 않는다.
+  ACanvas.SetFont(ACtx.FontName, 10);
+  var LTextH := ACanvas.MeasureText('Ag').Height;
+  for var D := 0 to Min(LDims, Length(ATrace.Cells)) - 1 do
+  begin
+    var LFreeFrom: Single := LPlot.Top;
+    for var Cc := 0 to Min(LCatCount[D], Length(ATrace.Cells[D])) - 1 do
+    begin
+      var LTextY := LCatTop[D][Cc] + (LCatH[D][Cc] - LTextH) * 0.5;
+      if (LCatRecords[D][Cc] = 0) or (ATrace.Cells[D][Cc] = '') or (LTextY < LFreeFrom)
+        or (LTextY + LTextH > LPlot.Bottom) then
+      begin
+        Continue;
+      end;
+
+      if D = LDims - 1 then
+      begin
+        ACanvas.DrawText(ATrace.Cells[D][Cc], LAxisX[D] - 4, LTextY, ACtx.LabelColor, ctaRight);
+      end
+      else
+      begin
+        ACanvas.DrawText(ATrace.Cells[D][Cc], LAxisX[D] + CP_CAT_W + 4, LTextY, ACtx.LabelColor, ctaLeft);
+      end;
+
+      LFreeFrom := LTextY + LTextH;
+    end;
+  end;
+
   // 축 이름 — 양 끝 축은 그림 밖으로 나가지 않게 안쪽으로 맞춘다.
   ACanvas.SetFont(ACtx.FontName, 11);
   for var D := 0 to Min(LDims, Length(ATrace.Headers)) - 1 do

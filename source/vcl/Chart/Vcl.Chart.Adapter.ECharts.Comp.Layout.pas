@@ -263,6 +263,13 @@ begin
       ASpec.LabelAngle := LRot;
     end;
 
+    // 'auto' 와 함수는 자동 그대로
+    var LInterval: Double;
+    if JTryNum(LLbl, 'interval', LInterval) then
+    begin
+      ASpec.LabelInterval := Max(0, JIntOrDef(LLbl, 'interval', 0));
+    end;
+
     var LLblColor := JStrOrDef(LLbl, 'color', '');
     if LLblColor <> '' then
     begin

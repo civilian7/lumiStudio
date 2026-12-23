@@ -91,6 +91,8 @@ function JNum(AObj: TJsonObject; const AKey: string): TArray<Double>;
 function JStr(AObj: TJsonObject; const AKey: string): TArray<string>;
 /// <summary>obj 의 key 를 2D 숫자 배열로(비배열 행은 빈 행 — 관용 처리).</summary>
 function J2D(AObj: TJsonObject; const AKey: string): TArray<TArray<Double>>;
+/// <summary>obj 의 key 를 2D 문자열 배열로(비배열 행은 빈 행 — 관용 처리).</summary>
+function JStr2D(AObj: TJsonObject; const AKey: string): TArray<TArray<string>>;
 
 implementation
 
@@ -410,6 +412,25 @@ end;
 function J2D(AObj: TJsonObject; const AKey: string): TArray<TArray<Double>>;
 begin
   Result := Read2DArray(JArrOrNil(AObj, AKey));
+end;
+
+function JStr2D(AObj: TJsonObject; const AKey: string): TArray<TArray<string>>;
+begin
+  Result := nil;
+  var LRows := JArrOrNil(AObj, AKey);
+  if LRows = nil then
+  begin
+    Exit;
+  end;
+
+  SetLength(Result, LRows.Count);
+  for var I := 0 to LRows.Count - 1 do
+  begin
+    if LRows.Types[I] = jdtArray then
+    begin
+      Result[I] := ReadStrArray(LRows.Values[I].ArrayValue);
+    end;
+  end;
 end;
 
 end.
