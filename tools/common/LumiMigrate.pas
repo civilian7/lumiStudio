@@ -116,14 +116,32 @@ type
     destructor Destroy; override;
     function SchemaOf(const AClass: string; out AName: string): TJsonObject;
     function Resolve(const AClass: string): TCounterpart;
+    { what is to be done with a property of a class with these ancestors; False: no rule. ARule nil and ADropped: left out }
+    function RuleOf(const AChain: TArray<string>; const AName: string; out ARule: TJsonObject; out ADropped: Boolean): Boolean;
     { AText has not been said yet; it has now }
     function First(const AText: string): Boolean;
+    { a stand-in is made for the class }
+    function IsAdapter(const AClass: string): Boolean;
     { AClass is ABase or comes from it }
     function Descends(const AClass, ABase: string): Boolean;
     { a class of ours for one nobody knows, by its name: TcxDBTextEdit; '' none }
     function Suggest(const AClass: string): string;
     { an adapter for each component nobody knows }
     procedure AdaptUnknown(AComponents: TObjectDictionary<string, TComponentCount>; AProjectClasses: TStrings);
+  end;
+
+  { what a unit has to know about its form: names in small letters }
+  TFormFacts = class
+  public
+    ClassName: string;
+    { the class it comes from }
+    Base: string;
+    { the components' classes in the form file, '' for one that is not there, and Delphi's }
+    Fields, Classes: TDictionary<string, string>;
+    { those with a Style }
+    Styled: TDictionary<string, Boolean>;
+    constructor Create(const AClassName, ABase: string);
+    destructor Destroy; override;
   end;
 
   TFormMigration = class
@@ -178,6 +196,10 @@ type
     Notes: TList<TMigrateNote>;
     { the form's unit: the parameters of its handlers }
     UnitText: string;
+    { filled in when it is given }
+    Facts: TFormFacts;
+    { the stand-in for the class the form comes from; nil: none }
+    BaseAdapter: TAdapterClass;
     Files: TArray<TMigrateFile>;
     { properties of the project's own base form, kept: the design host does not know them }
     RootKept: TArray<string>;
@@ -534,11 +556,50 @@ begin
   inherited;
 end;
 
+function TMigrateRules.RuleOf(const AChain: TArray<string>; const AName: string; out ARule: TJsonObject; out ADropped: Boolean): Boolean;
+begin
+  ARule := nil;
+  ADropped := False;
+  var Rules := FRules.O['props'];
+  var Classes := AChain;
+  var Next := 0;
+  while Next <= Length(Classes) do
+  begin
+    { what holds for every class comes last }
+    var Name := if Next < Length(Classes) then Classes[Next] else '*';
+    if Rules.Types[Name] = jdtObject then
+    begin
+      var Entries := Rules.O[Name];
+      for var I := 0 to Entries.Count - 1 do
+        if SameText(Entries.Names[I], AName) and not SameText(AName, 'like') then
+        begin
+          if Entries.Types[Entries.Names[I]] = jdtObject then
+            ARule := Entries.O[Entries.Names[I]]
+          else
+            ADropped := True;
+          Exit(True);
+        end;
+      if (Entries.Types['like'] = jdtString) and (Length(Classes) < 12) and (Name <> '*') then
+        Classes := Classes + [Entries.S['like']];
+    end;
+    Inc(Next);
+  end;
+  Result := False;
+end;
+
 function TMigrateRules.First(const AText: string): Boolean;
 begin
   Result := FSaid.IndexOf(AText) < 0;
   if Result then
     FSaid.Add(AText);
+end;
+
+function TMigrateRules.IsAdapter(const AClass: string): Boolean;
+begin
+  for var Item in Adapters.Classes do
+    if SameText(Item.Name, AClass) then
+      Exit(True);
+  Result := False;
 end;
 
 function TMigrateRules.Descends(const AClass, ABase: string): Boolean;
@@ -1620,7 +1681,15 @@ begin
           Known := Known or SameText(FRules.A['form'].S[I], First);
         if not Known and FOwn then
         begin
-          if FResolver.First(FRootBase + '.' + First) then
+          if Assigned(BaseAdapter) then
+          begin
+            if Item.Value.Kind <> dvBinary then
+              FResolver.Adapters.Add(BaseAdapter, Written, Item.Value, FComponents, UnitText);
+            if Item.Value.Kind = dvCollection then
+              if Item.Value.Items.Count = 0 then
+                Continue;
+          end
+          else if FResolver.First(FRootBase + '.' + First) then
             Note(mgCheck, Item.Line, FRootBase + '.' + First, 'a property of the project''s ' + FRootBase + ', kept: its unit has to have it');
           RootKept := RootKept + [First];
         end
@@ -1709,7 +1778,11 @@ begin
   if FontLine > 0 then
     if FontStyle <> '' then Inc(Carried) else Inc(Dropped);
   if Style <> '' then
+  begin
     FLines.Add(Pad(AIndent) + 'Style = ' + Quote(Style));
+    if Assigned(Facts) then
+      Facts.Styled.AddOrSetValue(LowerCase(AObject.Name), True);
+  end;
 end;
 
 procedure TFormMigration.WriteChildren(AObject: TDfmObject; AIndent: Integer);
@@ -1802,6 +1875,8 @@ begin
     WriteUnknown(AObject, AIndent);
     Exit;
   end;
+  if Assigned(Facts) then
+    Facts.Fields.AddOrSetValue(LowerCase(Name), Canonical);
   FChain := Found.Chain;
   FOwn := Found.Own;
   FAdapter := nil;
@@ -1819,6 +1894,38 @@ begin
   WriteChildren(AObject, AIndent + 1);
   FLines.Add(Pad(AIndent) + '}');
   Inc(Carried);
+end;
+
+constructor TFormFacts.Create(const AClassName, ABase: string);
+begin
+  inherited Create;
+  ClassName := AClassName;
+  Base := ABase;
+  Fields := TDictionary<string, string>.Create;
+  Classes := TDictionary<string, string>.Create;
+  Styled := TDictionary<string, Boolean>.Create;
+end;
+
+destructor TFormFacts.Destroy;
+begin
+  Fields.Free;
+  Classes.Free;
+  Styled.Free;
+  inherited;
+end;
+
+{ every component is out until it is written }
+procedure GatherFacts(AObject: TDfmObject; AFacts: TFormFacts);
+begin
+  for var Child in AObject.Children do
+  begin
+    if Child.Name <> '' then
+    begin
+      AFacts.Fields.AddOrSetValue(LowerCase(Child.Name), '');
+      AFacts.Classes.AddOrSetValue(LowerCase(Child.Name), Child.TypeName);
+    end;
+    GatherFacts(Child, AFacts);
+  end;
 end;
 
 procedure GatherNames(AObject: TDfmObject; AInto: TStrings);
@@ -1843,6 +1950,8 @@ begin
 
   FComponents.Clear;
   GatherNames(ARoot, FComponents);
+  if Assigned(Facts) then
+    GatherFacts(ARoot, Facts);
   ReadMenus(ARoot);
   FComponent := ARoot.Name;
   FLines.Add('format 1');

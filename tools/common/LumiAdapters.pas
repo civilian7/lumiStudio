@@ -17,7 +17,7 @@ uses
 
 type
   TShapeKind = (skNumber, skFraction, skText, skBoolean, skColor, skCursor, skName, skSet, skLines, skItems, skPicture,
-    skFont, skEvent, skReference);
+    skFont, skEvent, skReference, skOpenArray, skFontStyles, skVariant);
   TShapeKinds = set of TShapeKind;
 
   { what a property's values were like }
@@ -31,15 +31,41 @@ type
     Parameters: string;
     { the properties of an object, or of a collection's items }
     Members: TObjectList<TAdapterShape>;
+    { from the code: no form sets it }
+    InCode: Boolean;
     constructor Create(const AName: string);
     destructor Destroy; override;
     { the member of that name, made when it is not there }
     function Member(const AName: string): TAdapterShape;
   end;
 
+  { a method the code calls, or a property with an index }
+  TAdapterMethod = class
+  public
+    Name: string;
+    Parameters: TArray<TShapeKind>;
+    IsArray: Boolean;
+    { it was used for a value }
+    Gives: Boolean;
+    Kind: TShapeKind;
+  end;
+
   TAdapterClass = class(TAdapterShape)
   public
     Base: string;
+    { by name; one name may be there with other counts of parameters }
+    Methods: TObjectList<TAdapterMethod>;
+    { methods the project's classes on it override: 'procedure Init(A: Integer);' }
+    Virtuals: TStringList;
+    constructor Create(const AName: string);
+    destructor Destroy; override;
+    { AIsArray: Cells[A, B]. AGives: it is used for a value, of that kind }
+    procedure AddMethod(const AMethod: string; const AParameters: TArray<TShapeKind>; AIsArray, AGives: Boolean; AKind: TShapeKind);
+    { AEnum: the name of a value, when AKind is skName }
+    procedure AddProperty(const AProperty: string; AKind: TShapeKind; const AEnum: string);
+    function Has(const AMember: string): Boolean;
+    { one thing for a name: what the forms set, then X[..], then X(..), then X }
+    procedure Settle;
   end;
 
   { the platform's unit that declares a type; '' none }
@@ -52,6 +78,8 @@ type
     FTaken: TStringList;
     procedure Learn(AShape: TAdapterShape; AValue: TDfmValue; AComponents: TStrings; const AUnitText: string);
   public
+    { the platform's enumerations: the type, its values in small letters with commas about them }
+    PlatformEnums: TStringList;
     { ATaken: the names of the platform's enumerations, in small letters, sorted (the caller's) }
     constructor Create(ATaken: TStringList);
     destructor Destroy; override;
@@ -180,16 +208,135 @@ begin
   Members.Add(Result);
 end;
 
+constructor TAdapterClass.Create(const AName: string);
+begin
+  inherited;
+  Methods := TObjectList<TAdapterMethod>.Create(True);
+  Virtuals := TStringList.Create;
+end;
+
+destructor TAdapterClass.Destroy;
+begin
+  Methods.Free;
+  Virtuals.Free;
+  inherited;
+end;
+
+function TAdapterClass.Has(const AMember: string): Boolean;
+begin
+  for var Item in Members do
+    if SameText(Item.Name, AMember) then
+      Exit(True);
+  Result := False;
+end;
+
+procedure TAdapterClass.Settle;
+begin
+  for var I := Methods.Count - 1 downto 0 do
+  begin
+    var Drop := False;
+    for var Item in Members do
+      Drop := Drop or (not Item.InCode and SameText(Item.Name, Methods[I].Name));
+    if not Methods[I].IsArray then
+      for var Other in Methods do
+        Drop := Drop or (Other.IsArray and SameText(Other.Name, Methods[I].Name));
+    if Drop then
+      Methods.Delete(I);
+  end;
+  for var I := Members.Count - 1 downto 0 do
+    if Members[I].InCode then
+      for var Item in Methods do
+        if SameText(Item.Name, Members[I].Name) then
+        begin
+          { its value was read without brackets }
+          if not Item.IsArray then
+            Item.Gives := True;
+          Members.Delete(I);
+          Break;
+        end;
+end;
+
+{ two uses of one thing: the kind that takes both }
+function Joined(ALeft, ARight: TShapeKind): TShapeKind;
+begin
+  if ALeft = ARight then
+    Exit(ALeft);
+  if (ALeft in [skNumber, skFraction]) and (ARight in [skNumber, skFraction]) then
+    Exit(skFraction);
+  { an unknown thing says nothing against an object: a Variant takes none }
+  if ([ALeft, ARight] - [skOpenArray, skFontStyles] = []) then
+    Exit(skFontStyles);
+  if (ALeft = skOpenArray) or (ARight = skOpenArray) then
+    Exit(skOpenArray);
+  Result := if (ALeft = skReference) or (ARight = skReference) then skReference else skVariant;
+end;
+
+procedure TAdapterClass.AddMethod(const AMethod: string; const AParameters: TArray<TShapeKind>; AIsArray, AGives: Boolean; AKind: TShapeKind);
+begin
+  { a value of an enumeration nobody declares: a Variant would not take it either, but it says so }
+  var Kinds: TArray<TShapeKind> := nil;
+  for var Kind in AParameters do
+    Kinds := Kinds + [if Kind = skName then skVariant else Kind];
+  { nothing gives an open array }
+  var Kind := if AKind in [skName, skOpenArray] then skVariant else AKind;
+  for var Item in Methods do
+    if SameText(Item.Name, AMethod) and (Item.IsArray = AIsArray) then
+    begin
+      { a value is wanted once: every form of it gives one }
+      if AGives and Item.Gives and (Item.Kind <> Kind) then
+        Kind := if Item.Kind = skVariant then Kind else if Kind = skVariant then Item.Kind else Joined(Item.Kind, Kind);
+      if Length(Item.Parameters) = Length(Kinds) then
+      begin
+        for var I := 0 to High(Kinds) do
+          Item.Parameters[I] := Joined(Item.Parameters[I], Kinds[I]);
+        Item.Gives := Item.Gives or AGives;
+        if AGives then
+          Item.Kind := Kind;
+        Exit;
+      end;
+    end;
+  var Added := TAdapterMethod.Create;
+  Added.Name := AMethod;
+  Added.Parameters := Kinds;
+  Added.IsArray := AIsArray;
+  Added.Gives := AGives;
+  Added.Kind := Kind;
+  Methods.Add(Added);
+end;
+
+procedure TAdapterClass.AddProperty(const AProperty: string; AKind: TShapeKind; const AEnum: string);
+begin
+  var IsNew := not Has(AProperty);
+  var Shape := Member(AProperty);
+  if IsNew then
+    Shape.InCode := True;
+  { what the forms showed is surer than what a line of code lets guess }
+  if not Shape.InCode and not ((AKind = skName) and (Shape.Kinds * [skName, skSet] <> [])) then
+    Exit;
+  { nil and a component's name say less than a number }
+  if Shape.InCode and (AKind = skReference) and (Shape.Kinds - [skReference, skVariant] <> []) then
+    Exit;
+  Include(Shape.Kinds, AKind);
+  if AKind in [skNumber, skFraction, skText, skBoolean, skName] then
+    Exclude(Shape.Kinds, skReference);
+  if (AKind = skName) and (Shape.Values.IndexOf(AEnum) < 0) then
+    Shape.Values.Add(AEnum);
+end;
+
 constructor TAdapters.Create(ATaken: TStringList);
 begin
   inherited Create;
   FTaken := ATaken;
   FClasses := TObjectList<TAdapterClass>.Create(True);
+  PlatformEnums := TStringList.Create;
+  { one no component has as a property }
+  PlatformEnums.Add('TMouseButton=,mbleft,mbright,mbmiddle,');
 end;
 
 destructor TAdapters.Destroy;
 begin
   FClasses.Free;
+  PlatformEnums.Free;
   inherited;
 end;
 
@@ -290,12 +437,18 @@ type
     { the names of types this unit declares }
     FNames: TStringList;
     FLines: TStringList;
+    { set by who makes it }
+    FPlatformEnums: TStringList;
+    procedure UseTypesIn(const ADeclaration: string);
+    function PlatformEnumOf(AValues: TStringList): string;
     procedure UseType(const AType: string);
     function NewName(const AWish: string): string;
     procedure GatherEnums(const APrefix: string; AShape: TAdapterShape);
     procedure GatherEvents(const APrefix: string; AShape: TAdapterShape);
     function IsObject(AShape: TAdapterShape): Boolean;
     function IsFont(AShape: TAdapterShape): Boolean;
+    { the members the code uses: AMade, the class has a constructor and a destructor }
+    procedure WriteMethods(const AName: string; AShape: TAdapterShape; AMade: Boolean; ABody: TStringList);
     procedure WriteTypes(const AName, ABase: string; AShape: TAdapterShape; ABody: TStringList);
   public
     constructor Create(ATaken: TStringList; const AUnitOf: TUnitOfType; AOpen: TStrings);
@@ -335,6 +488,40 @@ begin
   var Name := FUnitOf(AType);
   if (Name <> '') and (FUnits.IndexOf(Name) < 0) then
     FUnits.Add(Name);
+end;
+
+{ the types after the colons of a declaration: their units, or that nobody knows them }
+procedure TAdapterWriter.UseTypesIn(const ADeclaration: string);
+begin
+  var Parts := ADeclaration.Split([':']);
+  for var I := 1 to High(Parts) do
+  begin
+    var Kind := '';
+    for var Word in Trim(Parts[I]).Split([' ', ';', '=', ')']) do
+      if (Kind = '') and not Within(Word, ['array', 'of']) then
+        Kind := Word;
+    Kind := Kind.Split(['.'])[High(Kind.Split(['.']))];
+    if (Kind = '') or Within(Kind, BuiltIn) then
+      Continue;
+    if FUnitOf(Kind) <> '' then
+      UseType(Kind)
+    else if (FNames.IndexOf(Kind) < 0) and (FOpen.IndexOf(Kind) < 0) then
+      FOpen.Add(Kind);
+  end;
+end;
+
+{ the platform's enumeration that has all of the values; '' none, or its unit is not known }
+function TAdapterWriter.PlatformEnumOf(AValues: TStringList): string;
+begin
+  for var I := 0 to FPlatformEnums.Count - 1 do
+  begin
+    var All := True;
+    for var Value in AValues do
+      All := All and (Pos(',' + LowerCase(Value) + ',', FPlatformEnums.ValueFromIndex[I]) > 0);
+    if All and (FUnitOf(FPlatformEnums.Names[I]) <> '') then
+      Exit(FPlatformEnums.Names[I]);
+  end;
+  Result := '';
 end;
 
 function TAdapterWriter.NewName(const AWish: string): string;
@@ -451,27 +638,173 @@ begin
         FEvents.Add(LowerCase(Shown).Replace('=', '~') + '=' + Name);
         FTypeOf.AddOrSetValue(Item, Name);
         FLines.Add('  ' + Name + ' = procedure(' + Shown + ') of object;');
-        { the types after the colons }
-        var Parts := Shown.Split([':']);
-        for var I := 1 to High(Parts) do
-        begin
-          var Kind := '';
-          for var Word in Trim(Parts[I]).Split([' ', ';', '=']) do
-            if (Kind = '') and not Within(Word, ['array', 'of']) then
-              Kind := Word;
-          Kind := Kind.Split(['.'])[High(Kind.Split(['.']))];
-          if (Kind = '') or Within(Kind, BuiltIn) then
-            Continue;
-          if FUnitOf(Kind) <> '' then
-            UseType(Kind)
-          else if (FNames.IndexOf(Kind) < 0) and (FOpen.IndexOf(Kind) < 0) then
-            FOpen.Add(Kind);
-        end;
+        UseTypesIn(Shown);
       end;
     end;
     if not IsFont(Item) then
       GatherEvents(APrefix + Item.Name, Item);
   end;
+end;
+
+function TypeOfKind(AKind: TShapeKind): string;
+begin
+  Result := case AKind of
+    skNumber: 'Integer';
+    skFraction: 'Double';
+    skText: 'string';
+    skBoolean: 'Boolean';
+    skColor: 'TColor';
+    skCursor: 'TCursor';
+    skReference: 'TObject';
+    skOpenArray: 'array of const';
+    skFontStyles: 'TFontStyles';
+  else
+    'Variant';
+end;
+
+procedure TAdapterWriter.WriteMethods(const AName: string; AShape: TAdapterShape; AMade: Boolean; ABody: TStringList);
+begin
+  if not (AShape is TAdapterClass) then
+    Exit;
+  if TAdapterClass(AShape).Virtuals.Count > 0 then
+  begin
+    FLines.Add('  public');
+    for var Text in TAdapterClass(AShape).Virtuals do
+    begin
+      UseTypesIn(Text);
+      FLines.Add('    ' + Text + ' virtual;');
+      { "procedure Init;" is "procedure TBase.Init;" below }
+      var Space := Pos(' ', Text);
+      ABody.Add(Copy(Text, 1, Space) + AName + '.' + Copy(Text, Space + 1, MaxInt));
+      ABody.Add('begin');
+      if Text.StartsWith('function', True) then
+      begin
+        var Kind := Trim(Copy(Text, Text.LastIndexOf(':') + 2, MaxInt)).TrimRight([';']);
+        ABody.Add('  Result := Default(' + Kind + ');');
+      end;
+      ABody.Add('end;');
+      ABody.Add('');
+    end;
+  end;
+  if TAdapterClass(AShape).Methods.Count = 0 then
+    Exit;
+  var Methods := TAdapterClass(AShape).Methods;
+  var HasArrays := False;
+  { a method whose value was wanted anywhere is a function everywhere }
+  for var Item in Methods do
+  begin
+    HasArrays := HasArrays or Item.IsArray;
+    for var Other in Methods do
+      if (Other.IsArray = Item.IsArray) and SameText(Other.Name, Item.Name) and Other.Gives and not Item.Gives then
+      begin
+        Item.Gives := True;
+        Item.Kind := Other.Kind;
+      end;
+  end;
+  if HasArrays then
+  begin
+    { the values by "name:1,2": what is put in comes out again }
+    FLines.Add('  private');
+    FLines.Add('    FHeld: TDictionary<string, Variant>;');
+    FLines.Add('    function Held(const AKey: string; const AEmpty: Variant): Variant;');
+    FLines.Add('    procedure Hold(const AKey: string; const AValue: Variant);');
+    if FUnits.IndexOf('System.Generics.Collections') < 0 then
+      FUnits.Add('System.Generics.Collections');
+    if FUnits.IndexOf('System.SysUtils') < 0 then
+      FUnits.Add('System.SysUtils');
+    if FUnits.IndexOf('System.Variants') < 0 then
+      FUnits.Add('System.Variants');
+    ABody.Add('function ' + AName + '.Held(const AKey: string; const AEmpty: Variant): Variant;');
+    ABody.Add('begin');
+    ABody.Add('  if not Assigned(FHeld) or not FHeld.TryGetValue(AKey, Result) then');
+    ABody.Add('    Result := AEmpty;');
+    ABody.Add('end;');
+    ABody.Add('');
+    ABody.Add('procedure ' + AName + '.Hold(const AKey: string; const AValue: Variant);');
+    ABody.Add('begin');
+    ABody.Add('  if FHeld = nil then');
+    ABody.Add('    FHeld := TDictionary<string, Variant>.Create;');
+    ABody.Add('  FHeld.AddOrSetValue(AKey, AValue);');
+    ABody.Add('end;');
+    ABody.Add('');
+    if not AMade then
+    begin
+      ABody.Add('destructor ' + AName + '.Destroy;');
+      ABody.Add('begin');
+      ABody.Add('  FHeld.Free;');
+      ABody.Add('  inherited;');
+      ABody.Add('end;');
+      ABody.Add('');
+    end;
+  end;
+  var Accessors := autofree TStringList.Create;
+  var Publics := autofree TStringList.Create;
+  if HasArrays and not AMade then
+    Publics.Add('    destructor Destroy; override;');
+  var ArrayNames := autofree TStringList.Create;
+  for var Item in Methods do
+  begin
+    for var Kind in Item.Parameters + [Item.Kind] do
+      if Kind in [skColor, skCursor, skFontStyles] then
+        UseType(TypeOfKind(Kind));
+    var Parameters := '';
+    for var I := 0 to High(Item.Parameters) do
+      Parameters := Parameters + (if I > 0 then '; ' else '') + (if TypeOfKind(Item.Parameters[I]) = 'Variant' then 'const ' else if Within(TypeOfKind(Item.Parameters[I]), ['string', 'array of const']) then 'const ' else '') +
+        'A' + IntToStr(I + 1) + ': ' + TypeOfKind(Item.Parameters[I]);
+    if Item.IsArray then
+    begin
+      { one count of indexes for a name }
+      if ArrayNames.IndexOf(Item.Name) >= 0 then
+        Continue;
+      ArrayNames.Add(Item.Name);
+      { a set and an object do not go into a Variant: a set as its bits }
+      var Kind := if Item.Kind = skReference then 'Variant' else TypeOfKind(Item.Kind);
+      var Key := '''' + Item.Name + ':''';
+      for var I := 0 to High(Item.Parameters) do
+        Key := Key + (if I > 0 then ' + '',''' else '') + ' + VarToStr(A' + IntToStr(I + 1) + ')';
+      var Empty := if Kind = 'string' then '''''' else if Kind = 'Boolean' then 'False' else if Kind = 'Variant' then 'Unassigned' else '0';
+      Accessors.Add('    function Get' + Item.Name + '(' + Parameters + '): ' + Kind + ';');
+      Accessors.Add('    procedure Set' + Item.Name + '(' + Parameters + '; const AValue: ' + Kind + ');');
+      Publics.Add('    property ' + Safe(Item.Name) + '[' + Parameters + ']: ' + Kind + ' read Get' + Item.Name + ' write Set' + Item.Name + ';');
+      ABody.Add('function ' + AName + '.Get' + Item.Name + '(' + Parameters + '): ' + Kind + ';');
+      ABody.Add('begin');
+      if Item.Kind = skFontStyles then
+        ABody.Add('  Result := TFontStyles(Byte(Integer(Held(' + Key + ', 0))));')
+      else
+        ABody.Add('  Result := Held(' + Key + ', ' + Empty + ');');
+      ABody.Add('end;');
+      ABody.Add('');
+      ABody.Add('procedure ' + AName + '.Set' + Item.Name + '(' + Parameters + '; const AValue: ' + Kind + ');');
+      ABody.Add('begin');
+      ABody.Add('  Hold(' + Key + ', ' + (if Item.Kind = skFontStyles then 'Integer(Byte(AValue))' else 'AValue') + ');');
+      ABody.Add('end;');
+      ABody.Add('');
+      Continue;
+    end;
+    { a property of that name in the forms, or two counts of parameters }
+    var Count := 0;
+    for var Other in Methods do
+      if not Other.IsArray and SameText(Other.Name, Item.Name) then
+        Inc(Count);
+    if TAdapterClass(AShape).Has(Item.Name) then
+      Continue;
+    var Head := (if Item.Gives then 'function ' else 'procedure ');
+    var Tail := (if Parameters <> '' then '(' + Parameters + ')' else '') + (if Item.Gives then ': ' + TypeOfKind(Item.Kind) else '') + ';';
+    Publics.Add('    ' + Head + Safe(Item.Name) + Tail + (if Count > 1 then ' overload;' else ''));
+    ABody.Add(Head + AName + '.' + Safe(Item.Name) + Tail);
+    ABody.Add('begin');
+    if Item.Gives then
+      ABody.Add('  Result := Default(' + TypeOfKind(Item.Kind) + ');');
+    ABody.Add('end;');
+    ABody.Add('');
+  end;
+  if Accessors.Count > 0 then
+  begin
+    FLines.Add('  private');
+    FLines.AddStrings(Accessors);
+  end;
+  FLines.Add('  public');
+  FLines.AddStrings(Publics);
 end;
 
 { AName with its properties; the classes it needs go before it. ABody: the implementation }
@@ -535,6 +868,14 @@ begin
     end
     else if skEvent in Item.Kinds then
       Kind := FTypeOf[Item]
+    else if skFontStyles in Item.Kinds then
+    begin
+      Kind := 'TFontStyles';
+      UseType('TFontStyles');
+    end
+    else if Item.InCode and (Item.Kinds * [skName, skReference] = []) and ((Item.Kinds - [skVariant] = []) or
+      ((skText in Item.Kinds) and (Item.Kinds * [skNumber, skFraction, skBoolean] <> []))) then
+      Kind := 'Variant'
     else if skText in Item.Kinds then
       Kind := 'string'
     else if skReference in Item.Kinds then
@@ -611,17 +952,32 @@ begin
     for var I := 0 to High(Made) do
       if Made[I] <> '' then
         ABody.Add('  F' + AShape.Members[I].Name + '.Free;');
+    if AShape is TAdapterClass then
+      for var Item in TAdapterClass(AShape).Methods do
+        if Item.IsArray then
+        begin
+          ABody.Add('  FHeld.Free;');
+          Break;
+        end;
     ABody.Add('  inherited;');
     ABody.Add('end;');
     ABody.Add('');
   end;
-  if AShape.Members.Count > 0 then
-    FLines.Add('  published');
-  for var I := 0 to AShape.Members.Count - 1 do
+  WriteMethods(AName, AShape, AnyMade, ABody);
+  for var InCode in [True, False] do
   begin
-    var Name := AShape.Members[I].Name;
-    FLines.Add('    property ' + Safe(Name) + ': ' + Types[I] + ' read F' + Name +
-      (if Settable[I] then ' write Set' + Name else if Made[I] = '' then ' write F' + Name else '') + ';');
+    var Any := False;
+    for var I := 0 to AShape.Members.Count - 1 do
+    begin
+      if AShape.Members[I].InCode <> InCode then
+        Continue;
+      if not Any then
+        FLines.Add(if InCode then '  public' else '  published');
+      Any := True;
+      var Name := AShape.Members[I].Name;
+      FLines.Add('    property ' + Safe(Name) + ': ' + Types[I] + ' read F' + Name +
+        (if Settable[I] then ' write Set' + Name else if Made[I] = '' then ' write F' + Name else '') + ';');
+    end;
   end;
   FLines.Add('  end;');
   FLines.Add('');
@@ -629,6 +985,8 @@ end;
 
 function TAdapterWriter.Write(const AUnitName: string; AClasses: TObjectList<TAdapterClass>): string;
 begin
+  for var Item in AClasses do
+    Item.Settle;
   { by name: the same text from run to run }
   var Order := autofree TStringList.Create;
   for var Item in AClasses do
@@ -640,6 +998,18 @@ begin
   Order.Sort;
   for var I := 0 to Order.Count - 1 do
     GatherEnums(Order[I], TAdapterClass(Order.Objects[I]));
+  for var I := FEnumOrder.Count - 1 downto 0 do
+  begin
+    var Theirs := PlatformEnumOf(FEnums[FEnumOrder[I]]);
+    if Theirs = '' then
+      Continue;
+    UseType(Theirs);
+    for var Shape in FTypeOf.Keys.ToArray do
+      if FTypeOf[Shape] = FEnumOrder[I] then
+        FTypeOf[Shape] := Theirs;
+    FEnums.Remove(FEnumOrder[I]);
+    FEnumOrder.Delete(I);
+  end;
   for var I := 0 to Order.Count - 1 do
     GatherEvents(Order[I], TAdapterClass(Order.Objects[I]));
   var Events := FLines.ToStringArray;
@@ -658,7 +1028,8 @@ begin
   Text.Add('unit ' + AUnitName + ';');
   Text.Add('');
   Text.Add('{ made by lumi migrate: classes that stand in for components of a library that did not come along. Each has the');
-  Text.Add('  properties and events the forms set; they hold their values and do nothing yet. The names of an enumeration are');
+  Text.Add('  properties and events the forms set and the members the code uses; they hold their values and do nothing yet, and');
+  Text.Add('  a type no form shows is a guess from the code (Variant: no guess). The names of an enumeration are');
   Text.Add('  those that were used, not all there were. This unit is the project''s: fill in what is needed. }');
   Text.Add('');
   Text.Add('interface');
@@ -724,6 +1095,7 @@ end;
 function TAdapters.UnitText(const AUnitName: string; const AUnitOf: TUnitOfType; AOpen: TStrings): string;
 begin
   var Writer := autofree TAdapterWriter.Create(FTaken, AUnitOf, AOpen);
+  Writer.FPlatformEnums := PlatformEnums;
   Result := Writer.Write(AUnitName, FClasses);
 end;
 

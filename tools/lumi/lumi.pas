@@ -47,7 +47,7 @@
 {$R lumi.res}
 
 uses
-  Windows, Winsock2, SysUtils, Classes, System.Math, System.Generics.Collections, System.IOUtils, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe, LumiDproj, LumiRun, LumiAbi, LumiProjectFile, System.SqlMapper, LumiDeploy, LumiInstaller, LumiAdded, Server.Releases, LumiDocs, LumiManual, LumiManualShot, LumiLint, LumiFormat, LumiTestRun, LumiApiChanges, LumiApiClient, LumiCi, LumiDfm, LumiMigrate, LumiAdapters, Insight.Inspections, Insight.Format;
+  Windows, Winsock2, SysUtils, Classes, System.Math, System.Generics.Collections, System.IOUtils, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe, LumiDproj, LumiRun, LumiAbi, LumiProjectFile, System.SqlMapper, LumiDeploy, LumiInstaller, LumiAdded, Server.Releases, LumiDocs, LumiManual, LumiManualShot, LumiLint, LumiFormat, LumiTestRun, LumiApiChanges, LumiApiClient, LumiCi, LumiDfm, LumiMigrate, LumiMigrateUnit, LumiAdapters, Insight.Inspections, Insight.Format;
 
 type
   TDiag = record
@@ -5279,10 +5279,26 @@ begin
   end;
 end;
 
-{ lumi migrate <.dproj | .dfm | folder> --out=<new folder> [--check] [--rules=file.json] [--codepage=n]: nothing in the
+{ lumi migrate <.dproj | .dfm | folder> --out=<new folder> [--check] [--rules=file.json] [--codepage=n]: the forms, then the
+  units and the programs of a folder. Nothing in the
   source is touched. True: done; ATodo: something is left to a person }
 const
   AdaptersUnit = 'Adapters';
+
+function MigrateCompiler: string;
+begin
+  Result := IncludeTrailingPathDelimiter(ToolchainDir) + 'bin\x86_64-win64\ppcx64.exe';
+end;
+
+{ which of two units with one name an application wants: the lower }
+function UnitRank(const AUnit: string): Integer;
+begin
+  if AUnit.StartsWith('Win32.') then
+    Exit(4);
+  if AUnit.StartsWith('Vcl.Base.') then
+    Exit(2);
+  Result := if AUnit.StartsWith('Vcl.') or AUnit.StartsWith('System.') or AUnit.StartsWith('Data.') then 1 else 3;
+end;
 
 { the platform's unit that declares AType, without a project's own (they are Delphi's here); '' none }
 function PlatformUnitOf(const AType: string): string;
@@ -5303,11 +5319,330 @@ begin
   while (At < Symbols.Count) and Symbols[At].StartsWith(Key) do
   begin
     var Name := Copy(Symbols[At], Length(Key) + 1, MaxInt);
-    { the Windows API has many of the names too }
-    if (Result = '') or (not Name.StartsWith('Win32.') and Result.StartsWith('Win32.')) or
-      ((Name.StartsWith('Vcl.') or Name.StartsWith('System.')) and not (Result.StartsWith('Vcl.') or Result.StartsWith('System.'))) then
+    { the index has a unit by its short name as well }
+    if (Pos('.', Name) = 0) and FileExists(LibDir + 'system.' + LowerCase(Name) + '.ppu') then
+      Name := 'System.' + Name;
+    { what an application uses before what that is made of; the Windows API has many of the names too }
+    if (Result = '') or (UnitRank(Name) < UnitRank(Result)) then
       Result := Name;
     Inc(At);
+  end;
+end;
+
+{ what the compiler says of a program that uses AUnits (in AFolder); its errors are the answers }
+function AskCompiler(const AFolder: string; const AUnits: TArray<string>): TArray<string>;
+begin
+  var Main := AFolder + 'LumiAsk.pas';
+  WriteUtf8(Main, 'program LumiAsk;'#10'uses ' + string.Join(', ', AUnits) + ';'#10'begin'#10'end.'#10);
+  var Output: string;
+  RunTool(MigrateCompiler, ['-n', '@' + LibDir + 'static.cfg', '@' + PlatformDir + 'platform.cfg',
+    '-Cn', '-vnq', '-Se1000000', '-Fu' + LibDir, '-Fu' + AFolder, '-FE' + AFolder, '-FU' + AFolder, Main], AFolder, Output);
+  Result := Output.Split([#10]);
+  { a unit that cannot be read answers nothing }
+  for var Line in Result do
+    if (Pos('Fatal:', Line) > 0) and (Pos('There were', Line) = 0) and (Pos('aborted', Line) = 0) then
+      raise Exception.Create('the compiler could not look at the units: ' + Trim(Line));
+end;
+
+{ where a program goes: the platform has one project in a folder, so that programs that shared one get a folder each }
+function ProgramPlace(const ASource, ATarget, AProgram: string; APrograms: TStrings; out AIsApart: Boolean): string;
+begin
+  var Folder := ExtractFilePath(AProgram);
+  var Count := 0;
+  for var Other in APrograms do
+    if SameText(ExtractFilePath(Other), Folder) then
+      Inc(Count);
+  AIsApart := Count > 1;
+  Result := IncludeTrailingPathDelimiter(ATarget) + ExtractRelativePath(IncludeTrailingPathDelimiter(ASource), Folder);
+  if AIsApart then
+    Result := Result + ChangeFileExt(ExtractFileName(AProgram), '') + '\';
+  Result := Result + ChangeFileExt(ExtractFileName(AProgram), '.fpr');
+end;
+
+{ the units of a project after its forms: read, asked about, written. AFacts: the forms by class }
+procedure MigrateUnits(const ASource, ATarget: string; ARules: TJsonObject; AResolver: TMigrateRules; AFacts: TDictionary<string, TFormFacts>;
+  AUnits, APrograms: TStrings; ALibrary: TStrings; ANotes: TList<TMigrateNote>; const AAdaptersUnit: string; out AWritten: Integer);
+begin
+  AWritten := 0;
+  var Context := autofree TUnitContext.Create;
+  Context.Rules := ARules;
+  Context.Resolver := AResolver;
+  Context.Forms := AFacts;
+  Context.AdaptersUnit := AAdaptersUnit;
+  var Folders := autofree TStringList.Create;
+  for var FileName in AUnits do
+    if Folders.IndexOf(ExtractFilePath(FileName)) < 0 then
+      Folders.Add(ExtractFilePath(FileName));
+  Context.FindFile := function(const AName, AUnitFile: string): string
+    begin
+      Result := ExpandFileName(ExtractFilePath(AUnitFile) + AName);
+      if FileExists(Result) then
+        Exit;
+      for var Folder in Folders do
+        if FileExists(Folder + ExtractFileName(AName)) then
+          Exit(Folder + ExtractFileName(AName));
+      Result := '';
+    end;
+  Context.ReadText := function(const AFileName: string): string
+    begin
+      Result := ReadSourceText(AFileName, MigrateCodePage);
+    end;
+  Context.IsPlatformUnit := function(const AName: string): Boolean
+    begin
+      Result := FileExists(LibDir + LowerCase(AName) + '.ppu');
+    end;
+  { the class a form file takes is the registered one: its unit }
+  var Registered := autofree TDictionary<string, string>.Create;
+  var Palette := autofree AskDesignHost(['palette', '--json']);
+  for var I := 0 to Palette.A['components'].Count - 1 do
+  begin
+    var Component := Palette.A['components'].O[I];
+    Registered.AddOrSetValue(LowerCase(Component.S['class']), Component.S['unit']);
+    { the types of the enumerations: the palette has the names, the schema the values }
+    var Spelled: string;
+    var Schema := AResolver.SchemaOf(Component.S['class'], Spelled);
+    if Assigned(Schema) then
+      for var J := 0 to Component.A['properties'].Count - 1 do
+        for var K := 0 to Schema.A['props'].Count - 1 do
+          if (Schema.A['props'].O[K].S['kind'] = 'enum') and SameText(Schema.A['props'].O[K].S['name'], Component.A['properties'].O[J].S['name']) and
+            (AResolver.Adapters.PlatformEnums.IndexOfName(Component.A['properties'].O[J].S['type']) < 0) then
+          begin
+            var Values := ',';
+            for var L := 0 to Schema.A['props'].O[K].A['values'].Count - 1 do
+              Values := Values + LowerCase(Schema.A['props'].O[K].A['values'].S[L]) + ',';
+            AResolver.Adapters.PlatformEnums.Add(Component.A['properties'].O[J].S['type'] + '=' + Values);
+          end;
+  end;
+  Context.UnitOf := function(const AType: string): string
+    begin
+      if not Registered.TryGetValue(LowerCase(AType), Result) then
+        Result := PlatformUnitOf(AType);
+      { the parts of a unit are its own affair: only what an application uses }
+      if (Result <> '') and not (Result.StartsWith('Vcl.') or Result.StartsWith('Data.') or Result.StartsWith('System.') or Registered.ContainsKey(LowerCase(AType))) then
+        Result := '';
+    end;
+
+  for var FileName in AUnits do
+    Context.ProjectUnits.Add(LowerCase(ChangeFileExt(ExtractFileName(FileName), '')));
+  for var FileName in ALibrary do
+    Context.LibraryUnits.Add(LowerCase(ChangeFileExt(ExtractFileName(FileName), '')));
+  for var FileName in Concat(AUnits.ToStringArray, ALibrary.ToStringArray) do
+  begin
+    var Declared := autofree TStringList.Create;
+    IndexInterface(ReadSourceText(FileName, MigrateCodePage), '', Declared);
+    for var Line in Declared do
+      Context.ProjectNames.Add(LowerCase(Line.Split([#9])[0]));
+  end;
+
+  var Migrations := autofree TObjectList<TUnitMigration>.Create(True);
+  var Targets: TArray<string> := nil;
+  for var FileName in AUnits do
+  begin
+    var Place := IncludeTrailingPathDelimiter(ATarget) + ExtractRelativePath(IncludeTrailingPathDelimiter(ASource), FileName);
+    var IsApart: Boolean;
+    if SameText(ExtractFileExt(Place), '.dpr') then
+      Place := ProgramPlace(ASource, ATarget, FileName, APrograms, IsApart)
+    else if SameText(ExtractFileExt(Place), '.dpk') then
+      Place := ChangeFileExt(Place, '.fpk');
+    Migrations.Add(TUnitMigration.Create(Context, ReadSourceText(FileName, MigrateCodePage), FileName, Place));
+    Targets := Targets + [Place];
+  end;
+
+  { the questions, one program of units: which members a class has, which names a unit's uses show }
+  var Folder := TPath.Combine(TPath.GetTempPath, 'lumi-ask-' + IntToStr(GetCurrentProcessId)) + '\';
+  ForceDirectories(Folder);
+  try
+    { the members: a line of a call for each, and the lines with an error }
+    var Members: TArray<TMemberQuestion> := nil;
+    var Bases := autofree TStringList.Create;
+    for var Question in Context.Questions.Values do
+      if Bases.IndexOf(Question.Base) < 0 then
+        Bases.Add(Question.Base);
+    if Bases.Count > 0 then
+    begin
+      var Homes := autofree TStringList.Create;
+      var Bodies := '';
+      { by the line: the question }
+      var Lines := autofree TDictionary<Integer, TMemberQuestion>.Create;
+      var Line := 5;
+      for var Index := 0 to Bases.Count - 1 do
+      begin
+        var Home := if SameText(Bases[Index], 'TComponent') then 'System.Classes' else Context.UnitOf(Bases[Index]);
+        if (Home <> '') and (Homes.IndexOf(Home) < 0) then
+          Homes.Add(Home);
+        Bodies := Bodies + Format('procedure Ask%d(A: %s; V: Variant); begin'#10, [Index, Bases[Index]]);
+        Inc(Line);
+        for var Question in Context.Questions.Values do
+          if SameText(Question.Base, Bases[Index]) then
+          begin
+            Question.Exists := True;
+            Lines.Add(Line, Question);
+            var Call := '';
+            for var I := 1 to Question.Count do
+              Call := Call + (if I > 1 then ', ' else '') + 'V';
+            Bodies := Bodies + 'A.' + Question.Member + (if Question.Count > 0 then '(' + Call + ')' else '') + ';'#10;
+            Inc(Line);
+          end;
+        Bodies := Bodies + 'end;'#10;
+        Inc(Line);
+      end;
+      WriteUtf8(Folder + 'AskMembers.pas', 'unit AskMembers;'#10'interface'#10'uses ' + string.Join(', ', Homes.ToStringArray) + ';'#10'implementation'#10 + Bodies + 'end.'#10);
+      for var Answer in AskCompiler(Folder, ['AskMembers']) do
+      begin
+        { no such member; the wrong number of parameters }
+        var IsAbsent := Pos('(5038)', Answer) > 0;
+        if not IsAbsent and (Pos('(3026)', Answer) = 0) then
+          Continue;
+        var Question: TMemberQuestion;
+        if (Pos('AskMembers.pas(', Answer) > 0) and Lines.TryGetValue(StrToIntDef(Answer.Split(['('])[1].Split([','])[0], 0), Question) then
+        begin
+          Question.Exists := False;
+          Question.IsOther := not IsAbsent;
+        end;
+      end;
+    end;
+
+    WriteUtf8(Folder + 'AskBases.pas', 'unit AskBases;'#10'interface'#10'uses System.Classes, Vcl.Forms, Vcl.Frame;'#10'type'#10 +
+      '  TAskForm = class(TForm) end;'#10'  TAskFrame = class(TFrame) end;'#10'  TAskDataModule = class(TDataModule) end;'#10'implementation'#10'end.'#10);
+
+    { the names: a unit with the uses of each, and a note for each name it sees }
+    var Asked: TArray<string> := nil;
+    var Number := 0;
+    var Firsts: TArray<Integer> := nil;
+    for var Index := 0 to Migrations.Count - 1 do
+    begin
+      Firsts := Firsts + [Number];
+      var Item := Migrations[Index];
+      { a form's own members are seen in its methods; the unit of its class, only when the unit itself uses it }
+      var Used := autofree TStringList.Create;
+      Used.Add('System.Classes');
+      for var Name in Item.PlatformUses do
+        if Used.IndexOf(Name) < 0 then
+          Used.Add(Name);
+      if Item.FormBase <> '' then
+        Used.Add('AskBases');
+      var Text := Format('unit AskNames%d;'#10'interface'#10'uses ', [Index]) + string.Join(', ', Used.ToStringArray);
+      Text := Text + ';'#10 + (if Item.FormBase <> '' then Format('type TAsk = class(%s) procedure Ask; end;'#10, ['TAsk' + Copy(Item.FormBase, 2, MaxInt)]) else '') + 'implementation'#10 +
+        (if Item.FormBase <> '' then 'procedure TAsk.Ask; begin'#10 else '');
+      for var Name in Item.Names do
+      begin
+        Text := Text + Format('{$if declared(%s)}{$message note ''lumi#%d''}{$ifend}'#10, [Name, Number]);
+        Inc(Number);
+      end;
+      WriteUtf8(Folder + Format('AskNames%d.pas', [Index]), Text + (if Item.FormBase <> '' then 'end;'#10 else '') + 'end.'#10);
+      Asked := Asked + [Format('AskNames%d', [Index])];
+    end;
+    if Length(Asked) > 0 then
+    begin
+      var Seen := autofree TDictionary<Integer, Boolean>.Create;
+      for var Answer in AskCompiler(Folder, Asked) do
+      begin
+        var At := Pos('lumi#', Answer);
+        var Which: Integer;
+        if (At > 0) and TryStrToInt(Trim(Copy(Answer, At + 5, MaxInt)), Which) then
+          Seen.AddOrSetValue(Which, True)
+        else if Pos('Error:', Answer) > 0 then
+          raise Exception.Create('the compiler could not look at the units: ' + Trim(Answer));
+      end;
+      for var Index := 0 to Migrations.Count - 1 do
+        for var I := 0 to Migrations[Index].Names.Count - 1 do
+          if not Seen.ContainsKey(Firsts[Index] + I) then
+            Migrations[Index].Missing.Add(Migrations[Index].Names[I]);
+    end;
+  finally
+    TDirectory.Delete(Folder, True);
+  end;
+
+  for var Index := 0 to Migrations.Count - 1 do
+  begin
+    ForceDirectories(ExtractFilePath(Targets[Index]));
+    WriteUtf8(Targets[Index], Migrations[Index].Finish);
+    ANotes.AddRange(Migrations[Index].Notes);
+    Inc(AWritten);
+  end;
+  { what the units include and link, at its place; one from outside of the project stays there }
+  for var FileName in Context.Files do
+  begin
+    var Relative := ExtractRelativePath(IncludeTrailingPathDelimiter(ASource), FileName);
+    if Relative.StartsWith('..') or (ExtractFileDrive(Relative) <> '') then
+    begin
+      var Outside := Default(TMigrateNote);
+      Outside.Source := FileName;
+      Outside.Subject := ExtractFileName(FileName);
+      Outside.Text := 'a file outside of the project: bring it along';
+      ANotes.Add(Outside);
+      Continue;
+    end;
+    var Place := IncludeTrailingPathDelimiter(ATarget) + Relative;
+    ForceDirectories(ExtractFilePath(Place));
+    if SameText(ExtractFileExt(FileName), '.inc') then
+      WriteUtf8(Place, ReadSourceText(FileName, MigrateCodePage))
+    else if not SameText(ExtractFileExt(FileName), '.pas') then
+      TFile.Copy(FileName, Place, True);
+  end;
+end;
+
+{ a project file for each program: Delphi's settings, or the folders its uses clause names }
+procedure MigrateProjects(const ASource, ATarget: string; APrograms: TStrings; AAdapters: Boolean; ANotes: TList<TMigrateNote>);
+begin
+  for var FileName in APrograms do
+  begin
+    var Project := ChangeFileExt(FileName, '.dproj');
+    var Json: TJsonObject;
+    if FileExists(Project) then
+    begin
+      var Warnings: TStringArray;
+      Json := ParseJsonObject(DprojToLumiJson(Project, Warnings));
+      for var Warning in Warnings do
+      begin
+        var Left := Default(TMigrateNote);
+        Left.Source := Project;
+        Left.Subject := '.dproj';
+        Left.Text := Warning;
+        ANotes.Add(Left);
+      end;
+    end
+    else
+    begin
+      Json := JsonObjectOf(['main', '']);
+      Json.A['paths'].Add('.');
+      for var Place in UnitFilesIn(ReadSourceText(FileName, MigrateCodePage)) do
+      begin
+        var Folder := ExcludeTrailingPathDelimiter(ExtractFilePath(Place)).Replace('\', '/');
+        var Known := Folder = '';
+        for var I := 0 to Json.A['paths'].Count - 1 do
+          Known := Known or SameText(Json.A['paths'].S[I], Folder);
+        if not Known then
+          Json.A['paths'].Add(Folder);
+      end;
+    end;
+    var IsApart: Boolean;
+    var Main := ProgramPlace(ASource, ATarget, FileName, APrograms, IsApart);
+    var ProjectFile := ChangeFileExt(Main, '.lumiproj');
+    Json.S['main'] := ExtractFileName(Main);
+    { from the program's own folder }
+    if IsApart then
+    begin
+      for var I := 0 to Json.A['paths'].Count - 1 do
+      begin
+        var Folder := Json.A['paths'].S[I];
+        if ExtractFileDrive(Folder) = '' then
+          Json.A['paths'].S[I] := if Folder = '.' then '..' else '../' + Folder;
+      end;
+      if Json.A['paths'].Count = 0 then
+        Json.A['paths'].Add('..');
+    end;
+    if AAdapters then
+    begin
+      var Up := ExcludeTrailingPathDelimiter(ExtractRelativePath(ExtractFilePath(ProjectFile), IncludeTrailingPathDelimiter(ATarget))).Replace('\', '/');
+      var Known := (Up = '') or (Up = '.');
+      for var I := 0 to Json.A['paths'].Count - 1 do
+        Known := Known or SameText(Json.A['paths'].S[I], Up);
+      if not Known then
+        Json.A['paths'].Add(Up);
+    end;
+    WriteUtf8(ProjectFile, Json.ToJSON(False));
+    Json.Free;
   end;
 end;
 
@@ -5316,6 +5651,8 @@ begin
   ATodo := False;
   var Source := ExcludeTrailingPathDelimiter(ProjectDir);
   var Files := autofree TStringList.Create;
+  { one form alone: its unit stays where it is }
+  var IsProject := not SameText(ExtractFileExt(Source), '.dfm') or DirectoryExists(Source);
   if FileExists(Source) then
   begin
     if SameText(ExtractFileExt(Source), '.dfm') then
@@ -5327,7 +5664,7 @@ begin
   if Files.Count = 0 then
     FindDelphiFiles(Source, '.dfm', Files);
   Files.Sort;
-  if Files.Count = 0 then
+  if (Files.Count = 0) and not IsProject then
     raise Exception.Create('no Delphi form (*.dfm) in ' + Source);
 
   { the target: new or empty - what a person changed there is never written over }
@@ -5355,6 +5692,10 @@ begin
   MergeRules(Rules, OwnTable);
   var Schema := autofree AskDesignHost(['schema']);
 
+  { the units are asked about with it: told before anything is written }
+  if IsProject and not FileExists(MigrateCompiler) then
+    raise Exception.Create('no compiler: ' + MigrateCompiler);
+
   { every form is read first: a frame on a form is another file's class }
   { their trees are not kept: thousands of forms with their pictures are gigabytes }
   var Names: TArray<string> := nil;
@@ -5378,14 +5719,25 @@ begin
   var Declared := autofree TDictionary<string, string>.Create;
   var Units := autofree TStringList.Create;
   FindDelphiFiles(Source, '.pas', Units);
+  Units.Sort;
+  var Programs := autofree TStringList.Create;
+  FindDelphiFiles(Source, '.dpr', Programs);
+  Programs.Sort;
+  if IsProject and (Files.Count = 0) and (Units.Count = 0) and (Programs.Count = 0) then
+    raise Exception.Create('no Delphi form, unit or program (*.dfm, *.pas, *.dpr) in ' + Source);
+  var LibraryUnits := autofree TStringList.Create;
   for var Folder in MigrateLib.Split([';']) do
     if Trim(Folder) <> '' then
     begin
       if not DirectoryExists(ExpandFileName(Trim(Folder))) then
         raise Exception.Create('--lib: no such folder: ' + Folder);
-      FindDelphiFiles(ExpandFileName(Trim(Folder)), '.pas', Units);
+      FindDelphiFiles(ExpandFileName(Trim(Folder)), '.pas', LibraryUnits);
     end;
-  for var FileName in Units do
+  { a library folder within the project's: converted with it }
+  for var I := LibraryUnits.Count - 1 downto 0 do
+    if Units.IndexOf(LibraryUnits[I]) >= 0 then
+      LibraryUnits.Delete(I);
+  for var FileName in Concat(Units.ToStringArray, LibraryUnits.ToStringArray) do
     ReadDeclarations(ReadSourceText(FileName, MigrateCodePage), Declared);
   var Resolver := autofree TMigrateRules.Create(Rules, Schema, Declared);
   if MigrateAdapters then
@@ -5402,6 +5754,14 @@ begin
   end;
 
   var Notes := autofree TList<TMigrateNote>.Create;
+  { what the units have to know of the forms }
+  var Facts := autofree TObjectDictionary<string, TFormFacts>.Create([doOwnsValues]);
+  var UnitCount := 0;
+  { a project may have a unit of that name }
+  var Stand := AdaptersUnit;
+  for var FileName in Units do
+    if SameText(ExtractFileName(FileName), AdaptersUnit + '.pas') then
+      Stand := 'MigratedAdapters';
   var Written: TArray<string> := nil;
   { the class each form comes from }
   var Ancestors: TArray<string> := nil;
@@ -5422,6 +5782,16 @@ begin
       ForceDirectories(ExtractFilePath(FormFile));
       var Migration := autofree TFormMigration.Create(Rules, Resolver, Classes);
       Migration.UnitText := UnitText;
+      { a form of a library's own: a stand-in on TForm, when the components get theirs }
+      if (Ancestor <> '') and (Classes.IndexOf(Ancestor) < 0) and not Declared.ContainsKey(LowerCase(Ancestor)) and
+        not SameText(Ancestor, 'TForm') and not SameText(Ancestor, 'TFrame') and not SameText(Ancestor, 'TDataModule') and
+        (MigrateAdapters or SameText(Rules.O['classes'].O[Ancestor].S['adapter'], 'TForm')) then
+      begin
+        Migration.BaseAdapter := Resolver.Adapters.Find(Ancestor, 'TForm');
+        PlatformUnitOf('TComponent');
+      end;
+      Migration.Facts := TFormFacts.Create(Classes[I], Ancestor);
+      Facts.AddOrSetValue(LowerCase(Classes[I]), Migration.Facts);
       WriteUtf8(FormFile, Migration.Convert(Root, Read[I], FormFile, Ancestor));
       for var Extracted in Migration.Files do
         TFile.WriteAllBytes(ExtractFilePath(FormFile) + Extracted.Name, Extracted.Data);
@@ -5505,24 +5875,34 @@ begin
       Dec(Clean, Faulty.Count);
     end;
 
+    { the units after the forms, and before the stand-ins: the code shows members no form does }
+    if IsProject and (Units.Count + Programs.Count > 0) then
+    begin
+      var All := autofree TStringList.Create;
+      All.AddStrings(Units);
+      All.AddStrings(Programs);
+      MigrateUnits(Source, Target, Rules, Resolver, Facts, All, Programs, LibraryUnits, Notes, Stand, UnitCount);
+      MigrateProjects(Source, Target, Programs, Resolver.Adapters.Classes.Count > 0, Notes);
+    end;
+
     { the stand-ins, in a unit of the project }
     if Resolver.Adapters.Classes.Count > 0 then
     begin
       var Open := autofree TStringList.Create;
-      WriteUtf8(IncludeTrailingPathDelimiter(Target) + AdaptersUnit + '.pas',
-        Resolver.Adapters.UnitText(AdaptersUnit, PlatformUnitOf, Open));
+      WriteUtf8(IncludeTrailingPathDelimiter(Target) + Stand + '.pas',
+        Resolver.Adapters.UnitText(Stand, PlatformUnitOf, Open));
       for var Name in Open do
       begin
         var Left := Default(TMigrateNote);
         Left.Grade := mgTodo;
-        Left.Target := IncludeTrailingPathDelimiter(Target) + AdaptersUnit + '.pas';
+        Left.Target := IncludeTrailingPathDelimiter(Target) + Stand + '.pas';
         Left.Subject := Name;
-        Left.Text := 'a type of a handler''s parameter that no form shows: declared as a number in ' + AdaptersUnit + '.pas';
+        Left.Text := 'a type of a handler''s parameter that no form shows: declared as a number in ' + Stand + '.pas';
         Notes.Add(Left);
       end;
     end;
 
-    MigrateReport := JsonObjectOf(['adapters', Resolver.Adapters.Classes.Count, 'forms', Files.Count, 'read', Length(Read), 'loadable', Clean, 'carried', Carried, 'dropped', Dropped]);
+    MigrateReport := JsonObjectOf(['adapters', Resolver.Adapters.Classes.Count, 'units', UnitCount, 'forms', Files.Count, 'read', Length(Read), 'loadable', Clean, 'carried', Carried, 'dropped', Dropped]);
     var Todo := 0;
     for var Item in Notes do
     begin
@@ -5563,6 +5943,8 @@ begin
     if not JsonOut then
     begin
       WriteLn(Format('  forms: %d of %d read, %d load in the designer', [Length(Read), Files.Count, Clean]));
+      if IsProject then
+        WriteLn(Format('  units: %d written', [UnitCount]));
       WriteLn(Format('  properties: %d carried over, %d dropped, %d to do, %d to check', [Carried, Dropped, Todo, Notes.Count - Todo]));
       for var I := 0 to Min(Summary.Count, 15) - 1 do
       begin
@@ -5572,9 +5954,9 @@ begin
       if Summary.Count > 15 then
         WriteLn(Format('         ... %d kinds more', [Summary.Count - 15]));
       if Resolver.Adapters.Classes.Count > 0 then
-        WriteLn(Format('  adapters: %d%s', [Resolver.Adapters.Classes.Count, if PackageCheck then '' else ', in ' + AdaptersUnit + '.pas']));
+        WriteLn(Format('  adapters: %d%s', [Resolver.Adapters.Classes.Count, if PackageCheck then '' else ', in ' + Stand + '.pas']));
       if not PackageCheck then
-        WriteLn('  the forms alone so far: units (.pas) are not converted yet. Report: ' + IncludeTrailingPathDelimiter(Target) + 'migrate-report.md');
+        WriteLn('  Report: ' + IncludeTrailingPathDelimiter(Target) + 'migrate-report.md');
     end;
   finally
     if PackageCheck and DirectoryExists(Target) then

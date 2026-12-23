@@ -473,15 +473,28 @@ makes its installer with Inno Setup: `out\installer\<name>-setup-<version>.exe`.
 
 ## Converting a Delphi project
 
-`lumi migrate <.dproj | .dfm | folder> --out=<new folder>` converts Delphi's
-forms, the text and the binary `.dfm`, to `.form` files. Units (`.pas`) are not
-converted yet.
+`lumi migrate <.dproj | .dfm | folder> --out=<new folder>` converts a Delphi
+project: its forms, the text and the binary `.dfm`, to `.form` files, its units
+(`.pas`), and each program with a `.lumiproj`. For a single `.dfm` it converts
+that form alone.
 
 - The source is never changed, and `--out` has to be new or empty. `--check`
   writes nothing and tells what would come out.
 - `migrate-report.md` and `migrate-report.json` in the new folder list what is
   left, with the line in the `.dfm` and in the `.form`: `todo` was left out or
   does not load, `check` was carried over but may work differently.
+- Units are changed only where they have to be; comments and layout stay.
+  `uses` gets full names, loses the units that are not here and gains those of
+  the classes in the unit. The form's fields and the names of Delphi's classes
+  follow the forms, `X.Property` follows the same rules, and a line that sets
+  something there is not here becomes a comment, `{ migrate: ... }`.
+- What a class has is asked of the compiler. A member it does not have is a
+  `todo` with its line; what compiles but means something else, such as the rows
+  of a grid's `Cells`, is a `check`.
+- Not done: code inside `with`, database access, `asm`, `.inc` files (they are
+  copied as they are). A converted project may still need work to build: `lumi
+  build` tells where.
+- Programs that share a folder get a folder each: a folder has one project.
 - Colors and fonts go to the control's `Style`. There they win over `Font`:
   code that sets `X.Font.Color` at run time has to set the style instead.
 - A component without a counterpart stays in the form as a comment, and the
@@ -491,7 +504,8 @@ converted yet.
   what they descend from. `--table=file.json` writes the project's components
   with the ones you have to decide; fill it in and run the command again.
   `--adapters` writes `Adapters.pas`, with a stand-in for each component nobody
-  knows, so that the forms load and the project builds.
+  knows, so that the forms load. It has the properties the forms set and the
+  members the code uses.
   `help\delphi-components.md` explains them.
 - `--rules=file.json` lays rules over those of `bin\data\migrate\vcl.json`, in
   the same format, for all your projects.
