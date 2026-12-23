@@ -2,7 +2,7 @@ unit Server.Supervisor;
 
 { The process that stays: it runs the server in a worker of its own, starts it again when it dies and stops it with its
   requests answered. None of the services' code is in here. It is asked over its pipe (Server.Control): status,
-  services, databases, start, stop, restart. }
+  services, databases, start, stop, restart, and check and describe for whoever changes the configuration. }
 
 interface
 
@@ -33,7 +33,9 @@ type
     FFailures: Integer;
     FWorker: TWorkerProcess;
     FOnProgress: TProc;
-    procedure Answer(const ACommand: string; AAnswer: TJsonObject);
+    procedure Answer(const ACommand: string; AQuestion, AAnswer: TJsonObject);
+    { the check of a configuration or a package that is to come, as the server would find it }
+    procedure Inspect(const ACommand: string; AQuestion, AAnswer: TJsonObject);
     procedure WriteStatus(AAnswer: TJsonObject);
     { the worker's own answer into AAnswer; False when it gives none }
     function AskWorker(const ACommand: string; AAnswer: TJsonObject; ATimeoutMs: Cardinal = 1000): Boolean;
@@ -69,6 +71,7 @@ uses
   System.IOUtils,
   System.Log,
   Winapi.Windows,
+  Server.Inspection,
   Server.Log,
   Server.Secrets,
   Server.StopSignal;
@@ -116,7 +119,7 @@ begin
     FControl := TControlServer.Create(SupervisorPipe(FConfigFile),
       procedure(const ACommand: string; AQuestion, AAnswer: TJsonObject)
       begin
-        Answer(ACommand, AAnswer);
+        Answer(ACommand, AQuestion, AAnswer);
       end);
   except
     on E: Exception do
@@ -170,6 +173,7 @@ begin
     AAnswer.L['processId'] := GetCurrentProcessId;
     AAnswer.S['config'] := FConfigFile;
     AAnswer.S['services'] := FServicesFolder;
+    AAnswer.S['log'] := FLogFolder;
     AAnswer.I['restarts'] := FRestarts;
     if FHasEnded then
       AAnswer.I['lastExitCode'] := FLastExit;
@@ -185,7 +189,20 @@ begin
   end;
 end;
 
-procedure TSupervisor.Answer(const ACommand: string; AAnswer: TJsonObject);
+procedure TSupervisor.Inspect(const ACommand: string; AQuestion, AAnswer: TJsonObject);
+begin
+  { only what is beside its own files: a name, and the services folder that runs or the one to come }
+  var FileName := AQuestion.S['file'];
+  if (FileName = '') or (FileName <> ExtractFileName(FileName)) or FileName.Contains(':') then
+    raise EArgumentException.Create('"file" must be a name without a path');
+  var Folder := ExcludeTrailingPathDelimiter(FServicesFolder) + (if AQuestion.B['next'] then NextFolder else '');
+
+  var Report := autofree (if ACommand = 'describe' then InspectPackage(TPath.Combine(Folder, FileName), Folder)
+    else InspectConfig(TPath.Combine(ExtractFilePath(FConfigFile), FileName), Folder, AQuestion.B['databases']));
+  AAnswer.O['report'].Assign(Report);
+end;
+
+procedure TSupervisor.Answer(const ACommand: string; AQuestion, AAnswer: TJsonObject);
 begin
   if ACommand = 'status' then
     WriteStatus(AAnswer)
@@ -194,6 +211,8 @@ begin
     if not AskWorker(ACommand, AAnswer) then
       raise Exception.Create('the server is not running');
   end
+  else if (ACommand = 'check') or (ACommand = 'describe') then
+    Inspect(ACommand, AQuestion, AAnswer)
   else if (ACommand = 'start') or (ACommand = 'stop') or (ACommand = 'restart') then
   begin
     TLog.Instance.Info(ACommand + ' asked for', LogTag);

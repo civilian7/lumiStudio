@@ -1,0 +1,589 @@
+program lumiserverctl;
+
+{ Administers a server from the command line: see Usage. A change is checked, stored and the server started again; when
+  it does not come up the change is taken back (Server.Admin). Exit codes: 0 done, 1 refused or failed with nothing
+  changed, 2 taken back, 3 wrong command line, 4 no right. }
+
+uses
+  System.SysUtils,
+  System.Classes,
+  System.IOUtils,
+  System.Json,
+  Winapi.Windows,
+  Server.Admin,
+  Server.Admin.Log,
+  Server.Log,
+  Server.Report,
+  Server.Secrets;
+
+const
+  ExitUsage = 3;
+  ExitNoRight = 4;
+  LogLines = 100;
+  HistoryLines = 20;
+  Usage =
+    '''
+    lumiserverctl status | start | stop | restart
+    lumiserverctl check [--databases]
+    lumiserverctl service list
+    lumiserverctl service add <file.fpl> [--settings <file.json>] [--with <shared.fpl>]
+    lumiserverctl service replace <file.fpl> [--with <shared.fpl>]
+    lumiserverctl service enable | disable | remove <name>
+    lumiserverctl db list
+    lumiserverctl db test [<name>]
+    lumiserverctl db set <name> [--uri <address>] [--max-pool <count>] [--secret <name>]
+    lumiserverctl db remove <name>
+    lumiserverctl secret set <name>              the value comes from the standard input
+    lumiserverctl log [--id <request>] [--level <level>] [--since 1h] [--lines <count>]
+    lumiserverctl history
+    lumiserverctl rollback [<time>]              without a time: the last change
+    lumiserverctl apply <server.json> [--with-services <folder>]
+
+    all:     [--config <server.json>] [--services <folder>] [--json]
+    changes: [--dry-run] checks only, [--no-restart] stores without starting the server again
+    ''';
+  { with a value after them }
+  Options: array of string = ['--config', '--services', '--settings', '--with', '--uri', '--max-pool', '--secret', '--id',
+    '--level', '--since', '--lines', '--with-services'];
+  Switches: array of string = ['--json', '--dry-run', '--no-restart', '--databases'];
+
+type
+  EUsage = class(Exception);
+
+  TControlProgram = class
+  strict private
+    FAdmin: TServerAdmin;
+    FExitCode: Integer;
+    { name=value; one given twice is there twice }
+    FOptions: TStringList;
+    { what is no option, in order }
+    FWords: TStringList;
+    procedure ReadCommandLine;
+    function ConfigFile: string;
+    function Option(const AName: string): string;
+    function Count(const AName: string; ADefault: Integer): Integer;
+    function Has(const ASwitch: string): Boolean;
+    { the values of --with }
+    function Shared: TArray<string>;
+    { the word at APlace; '' when there is none }
+    function Word(APlace: Integer): string;
+    { the words of the command and this many after them, and only options it takes }
+    procedure Expect(AWords, AMostWords: Integer; const AOptions: array of string);
+
+    { AText for a person, AJson for --json }
+    procedure Say(AJson: TJsonObject; const AText: string);
+    procedure SayChange;
+    procedure SayCheck(AReport: TJsonObject);
+    procedure RunServerCommand;
+    procedure RunService;
+    procedure RunDatabase;
+    procedure RunSecret;
+    procedure RunLog;
+    procedure RunHistory;
+    procedure RunRollback;
+    procedure RunApply;
+    procedure ShowStatus;
+    procedure ShowServices;
+    procedure ShowDatabases(const AName: string; ATest: Boolean);
+  public
+    constructor Create;
+    destructor Destroy; override;
+    function Run: Integer;
+  end;
+
+function Contains(const AList: array of string; const AText: string): Boolean;
+begin
+  Result := False;
+  for var Entry in AList do
+    Result := Result or (Entry = AText);
+end;
+
+constructor TControlProgram.Create;
+begin
+  inherited Create;
+  FOptions := TStringList.Create;
+  FWords := TStringList.Create;
+end;
+
+destructor TControlProgram.Destroy;
+begin
+  FAdmin.Free;
+  FOptions.Free;
+  FWords.Free;
+  inherited Destroy;
+end;
+
+{ the command line }
+
+procedure TControlProgram.ReadCommandLine;
+begin
+  var Place := 1;
+  while Place <= ParamCount do
+  begin
+    var Argument := ParamStr(Place);
+    if Contains(Options, Argument) then
+    begin
+      Inc(Place);
+      if Place > ParamCount then
+        raise EUsage.Create(Argument + ' needs a value');
+      FOptions.Add(Argument + '=' + ParamStr(Place));
+    end
+    else if Contains(Switches, Argument) then
+      FOptions.Add(Argument + '=')
+    else if Argument.StartsWith('-') then
+      raise EUsage.Create(Argument + ' is no option')
+    else
+      FWords.Add(Argument);
+    Inc(Place);
+  end;
+end;
+
+function TControlProgram.Option(const AName: string): string;
+begin
+  Result := FOptions.Values[AName];
+end;
+
+function TControlProgram.Has(const ASwitch: string): Boolean;
+begin
+  Result := FOptions.IndexOfName(ASwitch) >= 0;
+end;
+
+function TControlProgram.Count(const AName: string; ADefault: Integer): Integer;
+begin
+  Result := ADefault;
+  if Has(AName) and (not TryStrToInt(Option(AName), Result) or (Result < 1)) then
+    raise EUsage.Create(AName + ' must be a number from 1 up');
+end;
+
+function TControlProgram.Shared: TArray<string>;
+begin
+  Result := nil;
+  for var I := 0 to FOptions.Count - 1 do
+    if FOptions.Names[I] = '--with' then
+      Result := Result + [FOptions.ValueFromIndex[I]];
+end;
+
+function TControlProgram.Word(APlace: Integer): string;
+begin
+  Result := if APlace < FWords.Count then FWords[APlace] else '';
+end;
+
+procedure TControlProgram.Expect(AWords, AMostWords: Integer; const AOptions: array of string);
+begin
+  if (FWords.Count < AWords) or (FWords.Count > AMostWords) then
+    raise EUsage.Create('wrong number of words');
+  for var I := 0 to FOptions.Count - 1 do
+  begin
+    var Name := FOptions.Names[I];
+    if not Contains(['--config', '--services', '--json'], Name) and not Contains(AOptions, Name) then
+      raise EUsage.Create(Name + ' does not belong to this command');
+  end;
+end;
+
+{ the answers }
+
+procedure TControlProgram.Say(AJson: TJsonObject; const AText: string);
+begin
+  WriteOutput(if Has('--json') then AJson.ToJSON else AText);
+end;
+
+function Lines(AEntries: TJsonArray; const APrefix: string): string;
+begin
+  Result := '';
+  for var I := 0 to AEntries.Count - 1 do
+    Result := Result + APrefix + AEntries.S[I] + sLineBreak;
+end;
+
+procedure TControlProgram.SayChange;
+begin
+  var Report := FAdmin.Report;
+  FExitCode := FAdmin.ExitCode;
+  Say(Report, Lines(Report.A['changed'], 'changed: ') + Lines(Report.A['warnings'], 'warning: ') +
+    Lines(Report.A['errors'], 'error: ') + Report.S['action'] + ': ' + Report.S['result'] +
+    (if Report.S['server'] = '' then '' else ' (' + Report.S['server'] + ')'));
+end;
+
+procedure TControlProgram.SayCheck(AReport: TJsonObject);
+begin
+  if not AReport.B['ok'] then
+    FExitCode := ChangeRefused;
+  if Has('--json') then
+    WriteOutput(AReport.ToJSON)
+  else
+  begin
+    TServiceReport.WriteLines(AReport);
+    WriteOutput('check: ' + (if AReport.B['ok'] then 'ok' else 'FAILED'));
+  end;
+end;
+
+procedure TControlProgram.ShowStatus;
+begin
+  if not FAdmin.HasSupervisor then
+  begin
+    var Nothing := autofree TJsonObject.Create;
+    Nothing.S['state'] := 'none';
+    Say(Nothing, 'no supervisor runs');
+    Exit;
+  end;
+
+  var Status := autofree FAdmin.Status;
+  Status.Remove('ok');
+  var Text := Status.S['state'] + '  ' + Status.S['config'];
+  if Status.Contains('worker') then
+  begin
+    var Worker := Status.O['worker'];
+    var Counts := Worker.O['counts'];
+    Text := Text + sLineBreak + Format('  %s:%d, process %d since %s, %s, %d under way', [Worker.S['address'],
+      Worker.I['port'], Worker.I['processId'], Worker.S['startedAt'],
+      if Worker.B['ready'] then 'ready' else 'not ready', Worker.I['activeRequests']]) + sLineBreak +
+      Format('  %d requests, %d refused (4xx), %d failed (5xx), %.2f ms on average', [Counts.L['requests'],
+      Counts.L['clientErrors'], Counts.L['failures'], Counts.F['averageMs']], TFormatSettings.Invariant);
+    for var I := 0 to Worker.A['warnings'].Count - 1 do
+      Text := Text + sLineBreak + '  warning: ' + Worker.A['warnings'].S[I];
+  end;
+  if Status.I['restarts'] > 0 then
+    Text := Text + sLineBreak + Format('  started again %d times, the last ended with %d', [Status.I['restarts'],
+      Status.I['lastExitCode']]);
+  Say(Status, Text);
+end;
+
+{ of the running server with its counts; else of the configuration }
+procedure TControlProgram.ShowServices;
+begin
+  var IsRunning := False;
+  if FAdmin.HasSupervisor then
+  begin
+    var Status := autofree FAdmin.Status;
+    IsRunning := Status.S['state'] = 'running';
+  end;
+  if not IsRunning then
+  begin
+    var Checked := autofree FAdmin.CheckNow(False);
+    SayCheck(Checked);
+    Exit;
+  end;
+
+  var Services := autofree FAdmin.RunningServices;
+  Services.Remove('ok');
+  if Has('--json') then
+    WriteOutput(Services.ToJSON)
+  else
+    TServiceReport.WriteLines(Services);
+end;
+
+procedure TControlProgram.ShowDatabases(const AName: string; ATest: Boolean);
+begin
+  if ATest then
+  begin
+    var Checked := autofree FAdmin.CheckNow(True);
+    { what else is wrong with the configuration is not asked for here }
+    var Answer := autofree TJsonObject.Create;
+    Answer.B['ok'] := Checked.Contains('databases');
+    for var I := 0 to Checked.A['databases'].Count - 1 do
+    begin
+      var Database := Checked.A['databases'].O[I];
+      if (AName <> '') and not SameText(Database.S['name'], AName) then
+        Continue;
+      Answer.A['databases'].AddObject.Assign(Database);
+      if not Database.B['ok'] then
+      begin
+        Answer.B['ok'] := False;
+        Answer.A['errors'].Add(Database.S['name'] + ': ' + Database.S['error']);
+      end;
+    end;
+    if not Answer.Contains('databases') then
+    begin
+      Answer.B['ok'] := False;
+      if AName <> '' then
+        Answer.A['errors'].Add('the configuration has no database "' + AName + '"')
+      else
+        Answer.A['errors'].Assign(Checked.A['errors']);
+    end;
+    SayCheck(Answer);
+    Exit;
+  end;
+
+  var Listed := autofree FAdmin.Databases;
+  var Text := '';
+  for var I := 0 to Listed.A['databases'].Count - 1 do
+  begin
+    var Database := Listed.A['databases'].O[I];
+    Text := Text + (if Text = '' then '' else sLineBreak) + Database.S['name'] + '  ' + Database.S['uri'];
+    if Database.Contains('inUse') then
+      Text := Text + Format('  %d in use, %d idle of %d, %d waiting', [Database.I['inUse'], Database.I['idle'],
+        Database.I['maxPool'], Database.I['waiting']]);
+  end;
+  Say(Listed, if Text = '' then 'no database' else Text);
+end;
+
+{ the commands }
+
+procedure TControlProgram.RunServerCommand;
+begin
+  var Command := Word(0);
+  if Command = 'check' then
+  begin
+    Expect(1, 1, ['--databases']);
+    var Checked := autofree FAdmin.CheckNow(Has('--databases'));
+    SayCheck(Checked);
+    Exit;
+  end;
+
+  Expect(1, 1, []);
+  if Command = 'start' then
+    FAdmin.Start
+  else if Command = 'stop' then
+    FAdmin.Stop
+  else if Command = 'restart' then
+    FAdmin.Restart;
+  ShowStatus;
+end;
+
+procedure TControlProgram.RunService;
+begin
+  var Command := Word(1);
+  if Command = 'list' then
+  begin
+    Expect(2, 2, []);
+    ShowServices;
+    Exit;
+  end;
+
+  if Command = 'add' then
+  begin
+    Expect(3, 3, ['--settings', '--with', '--dry-run', '--no-restart']);
+    FAdmin.AddService(Word(2), if Has('--settings') then TFile.ReadAllText(Option('--settings'), TEncoding.UTF8) else '',
+      Shared);
+  end
+  else if Command = 'replace' then
+  begin
+    Expect(3, 3, ['--with', '--dry-run', '--no-restart']);
+    FAdmin.ReplaceService(Word(2), Shared);
+  end
+  else
+  begin
+    if not Contains(['enable', 'disable', 'remove'], Command) then
+      raise EUsage.Create('service ' + Command + ' is no command');
+    Expect(3, 3, ['--dry-run', '--no-restart']);
+    if Command = 'remove' then
+      FAdmin.RemoveService(Word(2))
+    else
+      FAdmin.EnableService(Word(2), Command = 'enable');
+  end;
+  SayChange;
+end;
+
+procedure TControlProgram.RunDatabase;
+begin
+  var Command := Word(1);
+  if Command = 'list' then
+  begin
+    Expect(2, 2, []);
+    ShowDatabases('', False);
+  end
+  else if Command = 'test' then
+  begin
+    Expect(2, 3, []);
+    ShowDatabases(Word(2), True);
+  end
+  else if Command = 'set' then
+  begin
+    Expect(3, 3, ['--uri', '--max-pool', '--secret', '--dry-run', '--no-restart']);
+    FAdmin.SetDatabase(Word(2), Option('--uri'), Count('--max-pool', 0), Option('--secret'));
+    SayChange;
+  end
+  else if Command = 'remove' then
+  begin
+    Expect(3, 3, ['--dry-run', '--no-restart']);
+    FAdmin.RemoveDatabase(Word(2));
+    SayChange;
+  end
+  else
+    raise EUsage.Create('db ' + Command + ' is no command');
+end;
+
+{ a line of the standard input in UTF-8; typed at a console it is not shown }
+function ReadSecretLine: string;
+begin
+  var Input := GetStdHandle(STD_INPUT_HANDLE);
+  var Mode: Cardinal := 0;
+  if GetConsoleMode(Input, Mode) then
+  begin
+    WriteOutput('the secret, then Enter (it is not shown):');
+    SetConsoleMode(Input, (Mode or ENABLE_LINE_INPUT) and not ENABLE_ECHO_INPUT);
+    try
+      var Typed: array[0..4095] of Char;
+      var Given: Cardinal := 0;
+      Win32Check(ReadConsole(Input, @Typed[0], Length(Typed), Given, nil));
+      Result := Copy(string(PChar(@Typed[0])), 1, Given);
+    finally
+      SetConsoleMode(Input, Mode);
+    end;
+  end
+  else
+  begin
+    var Data: TBytes := nil;
+    var Buffer: array[0..4095] of Byte;
+    var Given: Cardinal := 0;
+    while ReadFile(Input, Buffer[0], SizeOf(Buffer), Given, nil) and (Given > 0) do
+    begin
+      var Place := Length(Data);
+      SetLength(Data, Place + Integer(Given));
+      Move(Buffer[0], Data[Place], Given);
+    end;
+    Result := TEncoding.UTF8.GetString(Data);
+    if Result.StartsWith(#$FEFF) then
+      Result := Result.Substring(1);
+  end;
+  Result := Result.TrimRight([#13, #10]);
+end;
+
+procedure TControlProgram.RunSecret;
+begin
+  if Word(1) <> 'set' then
+    raise EUsage.Create('secret ' + Word(1) + ' is no command');
+  Expect(3, 3, ['--dry-run', '--no-restart']);
+  FAdmin.SetSecret(Word(2), ReadSecretLine);
+  SayChange;
+end;
+
+procedure TControlProgram.RunLog;
+begin
+  Expect(1, 1, ['--id', '--level', '--since', '--lines']);
+  var Query := Default(TLogQuery);
+  Query.Text := Option('--id');
+  Query.Level := Option('--level');
+  if Has('--level') and not IsLogLevel(Query.Level) then
+    raise EUsage.Create('--level is trace, debug, info, warn or error');
+  if Has('--since') then
+    try
+      Query.Since := ParseSince(Option('--since'));
+    except
+      on E: EArgumentException do
+        raise EUsage.Create(E.Message);
+    end;
+  Query.Count := Count('--lines', LogLines);
+
+  var Folder := FAdmin.LogFolder;
+  if Folder = '' then
+    raise Exception.Create('the configuration names no log.folder: the log is on the console only');
+  var Found := autofree TJsonObject.Create;
+  var Text := '';
+  for var Line in ReadLog(Folder, Query) do
+  begin
+    Found.A['lines'].Add(Line);
+    Text := Text + (if Text = '' then '' else sLineBreak) + Line;
+  end;
+  Say(Found, if Text = '' then 'no line' else Text);
+end;
+
+procedure TControlProgram.RunHistory;
+begin
+  Expect(1, 1, []);
+  var Found := autofree TJsonObject.Create;
+  FAdmin.History.ReadChanges(Found.A['changes'], HistoryLines);
+  var Text := '';
+  for var I := 0 to Found.A['changes'].Count - 1 do
+  begin
+    var Entry := Found.A['changes'].O[I];
+    Text := Text + (if Text = '' then '' else sLineBreak) + Format('%s  %s  %s: %s', [Entry.S['time'], Entry.S['user'],
+      Entry.S['action'], Entry.S['result']]);
+    if Entry.S['before'] <> '' then
+      Text := Text + '  (before it: ' + Entry.S['before'] + ')';
+  end;
+  Say(Found, if Text = '' then 'no change yet' else Text);
+end;
+
+procedure TControlProgram.RunRollback;
+begin
+  Expect(1, 2, ['--dry-run', '--no-restart']);
+  FAdmin.Rollback(Word(1));
+  SayChange;
+end;
+
+procedure TControlProgram.RunApply;
+begin
+  Expect(2, 2, ['--with-services', '--dry-run', '--no-restart']);
+  FAdmin.ApplyFile(Word(1), Option('--with-services'));
+  SayChange;
+end;
+
+{ here, or where an installation has it }
+function TControlProgram.ConfigFile: string;
+begin
+  if Has('--config') then
+    Exit(Option('--config'));
+  for var FileName in ['server.json', ExtractFilePath(ParamStr(0)) + 'config\server.json'] do
+    if FileExists(FileName) then
+      Exit(FileName);
+  raise EUsage.Create('there is no server.json here: --config <server.json>');
+end;
+
+function TControlProgram.Run: Integer;
+begin
+  ReadCommandLine;
+  var Command := Word(0);
+  if not Contains(['status', 'start', 'stop', 'restart', 'check', 'service', 'db', 'secret', 'log', 'history', 'rollback',
+    'apply'], Command) then
+    raise EUsage.Create(if Command = '' then 'a command is needed' else Command + ' is no command');
+
+  FAdmin := TServerAdmin.Create(ConfigFile, Option('--services'));
+  FAdmin.DryRun := Has('--dry-run');
+  FAdmin.NoRestart := Has('--no-restart');
+  case Command of
+    'service': RunService;
+    'db': RunDatabase;
+    'secret': RunSecret;
+    'log': RunLog;
+    'history': RunHistory;
+    'rollback': RunRollback;
+    'apply': RunApply;
+  else
+    RunServerCommand;
+  end;
+  Result := FExitCode;
+end;
+
+function IsAsked(const ASwitch: string): Boolean;
+begin
+  Result := False;
+  for var I := 1 to ParamCount do
+    Result := Result or (ParamStr(I) = ASwitch);
+end;
+
+function Fail(const AText: string; ACode: Integer): Integer;
+begin
+  if IsAsked('--json') then
+  begin
+    var Answer := autofree TJsonObject.Create;
+    Answer.S['result'] := 'failed';
+    Answer.A['errors'].Add(HideSecrets(AText));
+    WriteOutput(Answer.ToJSON);
+  end
+  else
+    WriteOutput('error: ' + HideSecrets(AText));
+  Result := ACode;
+end;
+
+function RunProgram: Integer;
+begin
+  try
+    var Control := autofree TControlProgram.Create;
+    Result := Control.Run;
+  except
+    on E: EUsage do
+    begin
+      Result := Fail(E.Message, ExitUsage);
+      if not IsAsked('--json') then
+        WriteOutput(Usage);
+    end;
+    on E: EAdminRights do
+      Result := Fail(E.Message, ExitNoRight);
+    on E: Exception do
+      Result := Fail(E.Message, ChangeRefused);
+  end;
+end;
+
+begin
+  ExitCode := RunProgram;
+end.

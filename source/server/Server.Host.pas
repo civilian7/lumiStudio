@@ -67,6 +67,7 @@ uses
 
 const
   LogTag = 'server';
+  NoService = 'there is no service to serve';
   { for the last answers to leave after their requests ended }
   SendSeconds = 5;
 
@@ -81,7 +82,7 @@ begin
 end;
 
 { the services to serve, none started yet: those linked in, those of the packages the configuration names }
-function ChooseServices(AConfig: TServerConfig; var AErrors, AWarnings: TArray<string>):
+function ChooseServices(AConfig: TServerConfig; AChecking: Boolean; var AErrors, AWarnings: TArray<string>):
   TArray<TServiceRegistration>;
 begin
   Result := nil;
@@ -119,8 +120,12 @@ begin
       AWarnings := AWarnings + [Format('%s also has the service "%s", which the configuration does not name: not served',
         [Registration.PackageName, Registration.Name])];
   end;
+  { a configuration is written step by step, the databases first }
   if (Length(Result) = 0) and (Length(AErrors) = 0) then
-    AErrors := AErrors + ['there is no service to serve'];
+    if AChecking then
+      AWarnings := AWarnings + [NoService]
+    else
+      AErrors := AErrors + [NoService];
 end;
 
 procedure WarnAboutTokens(AConfig: TServerConfig; APipeline: TServicePipeline; var AWarnings: TArray<string>);
@@ -148,7 +153,7 @@ begin
   if Length(AErrors) > 0 then
     Exit;
 
-  var Chosen := ChooseServices(AConfig, AErrors, AWarnings);
+  var Chosen := ChooseServices(AConfig, AChecking, AErrors, AWarnings);
   if Length(AErrors) > 0 then
     Exit;
 

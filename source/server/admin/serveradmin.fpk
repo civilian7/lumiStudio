@@ -1,0 +1,25 @@
+package serveradmin;
+
+{ The administration of a server: changing its configuration, its services and its secrets so that a change that does
+  not run is taken back (Server.Admin), and reading its log (Server.Admin.Log). lumiserverctl is over it. Run-only. }
+{$RUNONLY}
+{$I package.inc}
+
+requires
+  rtlwin,
+  rtl,
+  rtlwinx,
+  dbrtl,
+  dbsql,
+  net,
+  nettls,
+  nethttp,
+  netserver,
+  server;
+
+contains
+  Server.Admin.Files,
+  Server.Admin.Log,
+  Server.Admin;
+
+end.

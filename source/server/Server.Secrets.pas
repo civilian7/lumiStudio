@@ -27,6 +27,8 @@ procedure ResolveSecrets(AJson: TJsonObject);
 { keeps AValue as "dpapi:<AName>". The key is the machine's: whoever reads the file here can decrypt it, so the folder
   is for the server's account and the administrators alone }
 procedure WriteSecret(const AName, AValue: string);
+{ where that is; raises for a name that is none }
+function SecretFile(const AName: string): string;
 { a setting of this name holds a secret (password, apiToken ...) }
 function IsSecretName(const AName: string): Boolean;
 
@@ -75,7 +77,7 @@ begin
 end;
 
 { of letters, digits, - and _: nothing that leads out of the folder }
-function ProtectedFile(const AName: string): string;
+function SecretFile(const AName: string): string;
 begin
   var IsGood := AName <> '';
   for var Character in AName do
@@ -89,7 +91,7 @@ procedure WriteSecret(const AName, AValue: string);
 begin
   if AValue = '' then
     raise ESecretError.CreateFmt('the secret %s is empty', [AName]);
-  var FileName := ProtectedFile(AName);
+  var FileName := SecretFile(AName);
   ForceDirectories(ExtractFilePath(FileName));
   TFile.WriteAllBytes(FileName, TCrypt.ProtectData(TEncoding.UTF8.GetBytes(AValue), dsMachine));
   RememberSecret(AValue);
@@ -97,7 +99,7 @@ end;
 
 function ReadProtected(const AName: string): string;
 begin
-  var FileName := ProtectedFile(AName);
+  var FileName := SecretFile(AName);
   if not FileExists(FileName) then
     raise ESecretError.CreateFmt('the secret %s is not in %s', [AName, ExtractFilePath(FileName)]);
   try

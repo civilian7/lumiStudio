@@ -133,3 +133,6 @@ Write-Host '  [OK] bin\lumidesign.exe'
 & (Join-Path $Root 'bin\lumi.exe') build (Join-Path $Root 'source\server\host')
 if ($LASTEXITCODE -ne 0) { throw 'lumiserver did not build' }
 Write-Host '  [OK] bin\lumiserver.exe'
+& (Join-Path $Root 'bin\lumi.exe') build (Join-Path $Root 'source\server\ctl')
+if ($LASTEXITCODE -ne 0) { throw 'lumiserverctl did not build' }
+Write-Host '  [OK] bin\lumiserverctl.exe'

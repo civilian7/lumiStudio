@@ -36,7 +36,18 @@ function SupervisorPipe(const AConfigFile: string): string;
 function WorkerPipe(const AConfigFile: string; AProcessId: Cardinal): string;
 
 { the answer, the caller's to free; nil when none came in time }
-function AskControl(const APipeName, ACommand: string; ATimeoutMs: Cardinal = 5000): TJsonObject;
+function AskControl(const APipeName, ACommand: string; ATimeoutMs: Cardinal = 5000): TJsonObject; overload;
+{ with more than the command in the question, which stays the caller's }
+function AskControl(const APipeName: string; AQuestion: TJsonObject; ATimeoutMs: Cardinal): TJsonObject; overload;
+
+type
+  { csStranger: who has the pipe has fewer rights than this program. Any program may take a name nobody has; an
+    administrator's program must not do as it says }
+  TControlState = (csNone, csThere, csForbidden, csStranger);
+{ who answers for the server of a configuration }
+function FindSupervisor(const AConfigFile: string): TControlState;
+{ the answer, the caller's to free; nil when none came in time, or from no supervisor to be trusted }
+function AskSupervisor(const AConfigFile: string; AQuestion: TJsonObject; ATimeoutMs: Cardinal): TJsonObject;
 
 implementation
 
@@ -44,6 +55,8 @@ implementation
 uses
   System.SyncObjs,
   System.Hash,
+  Winapi.Windows,
+  Winapi.AclAPI,
   Server.Secrets,
   Server.WorkerProcess;
 {$ENDREGION}
@@ -112,7 +125,102 @@ begin
   Result := Answer.ToJSON;
 end;
 
+{ the level in the pipe's label: nobody can give one higher than his own }
+function LevelOf(ALabels: PACL): Cardinal;
+begin
+  Result := MediumLevel;
+  if (ALabels = nil) or (ALabels^.AceCount = 0) then
+    Exit;
+  var Entry: PSYSTEM_MANDATORY_LABEL_ACE := nil;
+  Win32Check(GetAce(ALabels, 0, Entry));
+  var LevelSid := PSID(@Entry^.SidStart);
+  Result := GetSidSubAuthority(LevelSid, GetSidSubAuthorityCount(LevelSid)^ - 1)^;
+end;
+
+function IsOwnUser(ASid: PSID): Boolean;
+begin
+  var Token: THandle;
+  Win32Check(OpenProcessToken(GetCurrentProcess, TOKEN_QUERY, Token));
+  try
+    var Buffer: array[0..255] of Byte;
+    var Size: Cardinal := 0;
+    Win32Check(GetTokenInformation(Token, TokenUser, @Buffer, SizeOf(Buffer), Size));
+    Result := EqualSid(ASid, PTokenUser(@Buffer)^.User.Sid);
+  finally
+    CloseHandle(Token);
+  end;
+end;
+
+function IsTrusted(APipe: THandle): Boolean;
+begin
+  var Owner, Group: PSID;
+  var Labels: PACL := nil;
+  var Descriptor: PSECURITY_DESCRIPTOR := nil;
+  if GetSecurityInfo(APipe, SE_KERNEL_OBJECT, OWNER_SECURITY_INFORMATION or LABEL_SECURITY_INFORMATION, Owner, Group,
+    nil, @Labels, Descriptor) <> ERROR_SUCCESS then
+    Exit(False);
+  try
+    var Level := LevelOf(Labels);
+    { an administrator's program made one that has an administrator's level; below it, it must be this very user's }
+    Result := (Level >= HighLevel) or ((Level >= OwnLevel) and IsOwnUser(Owner));
+  finally
+    LocalFree(HLOCAL(Descriptor));
+  end;
+end;
+
+{ APipe: open while the state is csThere. As long as it is, nobody else can take the name }
+function OpenSupervisor(const AConfigFile: string; out APipe: THandle): TControlState;
+begin
+  var PipeName := SC_IPC_PIPE_PREFIX + SupervisorPipe(AConfigFile);
+  var Deadline := GetTickCount64 + 5000;
+  repeat
+    APipe := CreateFile(PChar(PipeName), GENERIC_READ or GENERIC_WRITE, 0, nil, OPEN_EXISTING, 0, 0);
+    if APipe <> INVALID_HANDLE_VALUE then
+      Break;
+    var Code := GetLastError;
+    if Code = ERROR_FILE_NOT_FOUND then
+      Exit(csNone);
+    if Code = ERROR_ACCESS_DENIED then
+      Exit(csForbidden);
+    { busy with another who asks }
+    if (Code <> ERROR_PIPE_BUSY) or (GetTickCount64 > Deadline) then
+      RaiseLastOSError(Code);
+    Sleep(20);
+  until False;
+  if IsTrusted(APipe) then
+    Exit(csThere);
+  CloseHandle(APipe);
+  Result := csStranger;
+end;
+
+function FindSupervisor(const AConfigFile: string): TControlState;
+begin
+  var Pipe: THandle;
+  Result := OpenSupervisor(AConfigFile, Pipe);
+  if Result = csThere then
+    CloseHandle(Pipe);
+end;
+
+function AskSupervisor(const AConfigFile: string; AQuestion: TJsonObject; ATimeoutMs: Cardinal): TJsonObject;
+begin
+  var Pipe: THandle;
+  if OpenSupervisor(AConfigFile, Pipe) <> csThere then
+    Exit(nil);
+  try
+    Result := AskControl(SupervisorPipe(AConfigFile), AQuestion, ATimeoutMs);
+  finally
+    CloseHandle(Pipe);
+  end;
+end;
+
 function AskControl(const APipeName, ACommand: string; ATimeoutMs: Cardinal): TJsonObject;
+begin
+  var Question := autofree TJsonObject.Create;
+  Question.S['command'] := ACommand;
+  Result := AskControl(APipeName, Question, ATimeoutMs);
+end;
+
+function AskControl(const APipeName: string; AQuestion: TJsonObject; ATimeoutMs: Cardinal): TJsonObject;
 begin
   Result := nil;
   var Text := '';
@@ -133,9 +241,7 @@ begin
   if not Pipe.Connect(ATimeoutMs) then
     Exit;
 
-  var Question := autofree TJsonObject.Create;
-  Question.S['command'] := ACommand;
-  if Pipe.Send(Question.ToJSON) then
+  if Pipe.Send(AQuestion.ToJSON) then
     Answered.WaitFor(ATimeoutMs);
   { its reading thread is gone after this: Text is no longer written }
   Pipe.Disconnect;

@@ -27,8 +27,9 @@ type
     FStarted: UInt64;
     function GetExitCode: Integer;
   public
-    { ALevel: the level it gets, no higher than this process's own }
-    constructor Create(const ACommandLine, AFolder: string; ALevel: Cardinal = MediumLevel);
+    { ALevel: the level it gets, no higher than this process's own. AOutput: where it writes to, one it may inherit; 0:
+      where this program does }
+    constructor Create(const ACommandLine, AFolder: string; ALevel: Cardinal = MediumLevel; AOutput: THandle = 0);
     { ends the process }
     destructor Destroy; override;
     procedure Kill;
@@ -38,6 +39,9 @@ type
     property Handle: THandle read FProcess;
     property ProcessId: Cardinal read FProcessId;
   end;
+
+{ runs a program to its end the same way; its exit code, and what it wrote (UTF-8). Raises when it takes longer }
+function RunLowered(const ACommandLine, AFolder: string; ATimeoutMs: Cardinal; out AOutput: string): Integer;
 
 { the level this process runs at }
 function OwnLevel: Cardinal;
@@ -126,7 +130,7 @@ begin
   Win32Check(SetInformationJobObject(Result, JobObjectExtendedLimitInformation, @Limits, SizeOf(Limits)));
 end;
 
-constructor TWorkerProcess.Create(const ACommandLine, AFolder: string; ALevel: Cardinal);
+constructor TWorkerProcess.Create(const ACommandLine, AFolder: string; ALevel: Cardinal; AOutput: THandle);
 begin
   inherited Create;
   FJob := CreateWorkerJob;
@@ -136,8 +140,8 @@ begin
   { its output is this program's; a service has none }
   Startup.dwFlags := STARTF_USESTDHANDLES;
   Startup.hStdInput := 0;
-  Startup.hStdOutput := GetStdHandle(STD_OUTPUT_HANDLE);
-  Startup.hStdError := GetStdHandle(STD_ERROR_HANDLE);
+  Startup.hStdOutput := if AOutput = 0 then GetStdHandle(STD_OUTPUT_HANDLE) else AOutput;
+  Startup.hStdError := if AOutput = 0 then GetStdHandle(STD_ERROR_HANDLE) else AOutput;
   if Startup.hStdOutput <> 0 then
     SetHandleInformation(Startup.hStdOutput, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
   if Startup.hStdError <> 0 then
@@ -205,6 +209,46 @@ begin
   var Code: Cardinal := 0;
   GetExitCodeProcess(FProcess, Code);
   Result := Integer(Code);
+end;
+
+{ what is in the pipe now; False: nothing }
+function ReadAvailable(APipe: THandle; var AData: TBytes): Boolean;
+begin
+  var Available: Cardinal := 0;
+  Result := PeekNamedPipe(APipe, nil, 0, nil, @Available, nil) and (Available > 0);
+  if not Result then
+    Exit;
+  var Count := Length(AData);
+  SetLength(AData, Count + Integer(Available));
+  var Given: Cardinal := 0;
+  Win32Check(ReadFile(APipe, AData[Count], Available, Given, nil));
+  SetLength(AData, Count + Integer(Given));
+end;
+
+function RunLowered(const ACommandLine, AFolder: string; ATimeoutMs: Cardinal; out AOutput: string): Integer;
+begin
+  var Reading, Writing: THandle;
+  Win32Check(CreatePipe(Reading, Writing, nil, 0));
+  try
+    var Data: TBytes := nil;
+    var Running := autofree TWorkerProcess.Create(ACommandLine, AFolder, MediumLevel, Writing);
+    var Deadline := GetTickCount64 + ATimeoutMs;
+    repeat
+      { looked at first: what it wrote last is read after its end }
+      var HasEnded := Running.HasEnded;
+      while ReadAvailable(Reading, Data) do;
+      if HasEnded then
+        Break;
+      if GetTickCount64 > Deadline then
+        raise Exception.CreateFmt('it did not end within %d seconds', [ATimeoutMs div 1000]);
+      WaitForSingleObject(Running.Handle, 20);
+    until False;
+    AOutput := TEncoding.UTF8.GetString(Data);
+    Result := Running.ExitCode;
+  finally
+    CloseHandle(Reading);
+    CloseHandle(Writing);
+  end;
 end;
 
 end.

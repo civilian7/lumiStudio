@@ -138,6 +138,9 @@ type
     property Warnings: TArray<string> read FWarnings;
   end;
 
+{ the password in scheme://user:password@host; '' when it has none }
+function PasswordInUri(const AUri: string): string;
+
 { the limits a configuration that says nothing has }
 function DefaultLimits: TLimitConfig;
 
@@ -172,7 +175,6 @@ begin
   Result.drainSeconds := 30;
 end;
 
-{ the password in scheme://user:password@host; '' when it has none }
 function PasswordInUri(const AUri: string): string;
 begin
   Result := '';
