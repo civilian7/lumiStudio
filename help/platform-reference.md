@@ -251,7 +251,7 @@ as parameters.
 `TKoreanHolidays` (unit `System.Holiday`, no screen needed) knows the Korean public holidays of 1950 to 2050 with
 their substitute holidays, each from the year the law gave it. The calendars (`TMonthCalendar`, `TDateTimePicker`,
 `TDateRangePicker`, `TScheduler`) show them with `WeekOptions.UseKoreanHolidays`; in the designer, Show Korean Holidays
-in the control's menu turns it on.
+in the control's menu turns it on. They are red; `WeekOptions.HolidayColor` sets another colour, `clNone` none.
 
 Temporary holidays and election days cannot be known ahead. The application adds them once, for every calendar and
 for the workday functions:

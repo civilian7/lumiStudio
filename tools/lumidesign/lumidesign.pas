@@ -597,6 +597,17 @@ begin
       '  Register called through REGPROCS', Trim(Names));
     ButtonClass := FindRegistered('TButton');
     Check((ButtonClass <> nil) and (ButtonClass = TButton), '  registered class is the host''s TButton (one ui)');
+    { each component made and freed: one whose unit counts on an initialization this host did not run fails here,
+      not in every form check }
+    var NotMade := '';
+    for var I := 0 to High(Registered) do
+      try
+        Registered[I].ComponentClass.Create(nil).Free;
+      except
+        on E: Exception do
+          NotMade := NotMade + Registered[I].ComponentClass.ClassName + ' (' + E.ClassName + ') ';
+      end;
+    Check(NotMade = '', '  every component can be made', NotMade);
 
     { a form open in the designer }
     Form := TForm.Create(nil);

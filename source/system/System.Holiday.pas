@@ -1,4 +1,4 @@
-﻿/// <summary>
+/// <summary>
 ///   System.Holiday — 대한민국 공휴일. 양력 고정일·음력 기준일·<b>대체공휴일</b>을 계산합니다.
 /// </summary>
 /// <remarks>
@@ -351,10 +351,28 @@ begin
 end;
 
 var
-  { 앱이 더한 날(날짜 → 이름)과 바뀔 때 부를 처리기. 잠금 하나가 둘을 지킨다. }
-  AddedLock: TCriticalSection;
-  AddedDays: TDictionary<Integer, string>;
-  Listeners: TList<TNotifyEvent>;
+  { 앱이 더한 날과 바뀔 때 부를 처리기. 잠금 하나가 둘을 지킨다.
+
+    주의: 셋 다 0 으로 채워진 그대로 쓸 수 있는 것이어야 한다(initialization 에서 만들지 않는다). 실행 중에 적재한
+      패키지의 달력이 이 유닛을 쓰면, rtl 을 링크했지만 이 유닛은 쓰지 않는 프로그램(lumidesign)에서는
+      initialization 이 돌지 않는다. }
+  AddedLock: TLightweightMREW;
+  AddedDays: TArray<THoliday>;
+  Listeners: TArray<TNotifyEvent>;
+
+{ AddedDays 안의 자리. 없으면 -1. 잠근 채 부른다. }
+function IndexOfAdded(ADate: TDate): Integer;
+begin
+  for var I := 0 to High(AddedDays) do
+  begin
+    if Trunc(AddedDays[I].Date) = Trunc(ADate) then
+    begin
+      Exit(I);
+    end;
+  end;
+
+  Result := -1;
+end;
 
 {$REGION 'TKoreanHolidays'}
 
@@ -520,17 +538,17 @@ begin
 
     { 4) 앱이 더한 날. 대체공휴일 계산이 끝난 뒤에 넣는다 — 받아 온 한 해 목록에 대체공휴일이 들어 있어도
       그 자리를 차지해 대체공휴일이 하루 밀리지 않는다. }
-    AddedLock.Enter;
+    AddedLock.BeginWrite;
     try
       for var LAdded in AddedDays do
       begin
-        if (YearOf(LAdded.Key) = AYear) and not LTaken.ContainsKey(LAdded.Key) then
+        if (YearOf(LAdded.Date) = AYear) and not LTaken.ContainsKey(Trunc(LAdded.Date)) then
         begin
-          AddDay(LAdded.Key, LAdded.Value, hkAdded);
+          AddDay(LAdded.Date, LAdded.Name, hkAdded);
         end;
       end;
     finally
-      AddedLock.Leave;
+      AddedLock.EndWrite;
     end;
 
     LList.Sort(TComparer<THoliday>.Construct(
@@ -601,14 +619,21 @@ begin
     Exit;
   end;
 
-  AddedLock.Enter;
+  AddedLock.BeginWrite;
   try
     for var LDay in ADays do
     begin
-      AddedDays.AddOrSetValue(Trunc(LDay.Date), LDay.Name.Trim);
+      var LIndex := IndexOfAdded(LDay.Date);
+      if LIndex < 0 then
+      begin
+        LIndex := Length(AddedDays);
+        AddedDays := AddedDays + [LDay];
+      end;
+
+      AddedDays[LIndex].Name := LDay.Name.Trim;
     end;
   finally
-    AddedLock.Leave;
+    AddedLock.EndWrite;
   end;
 
   NotifyChanged;
@@ -723,15 +748,16 @@ end;
 
 class function TKoreanHolidays.Remove(ADate: TDate): Boolean;
 begin
-  AddedLock.Enter;
+  AddedLock.BeginWrite;
   try
-    Result := AddedDays.ContainsKey(Trunc(ADate));
+    var LIndex := IndexOfAdded(ADate);
+    Result := LIndex >= 0;
     if Result then
     begin
-      AddedDays.Remove(Trunc(ADate));
+      Delete(AddedDays, LIndex, 1);
     end;
   finally
-    AddedLock.Leave;
+    AddedLock.EndWrite;
   end;
 
   if Result then
@@ -742,16 +768,16 @@ end;
 
 class procedure TKoreanHolidays.ClearAdded;
 begin
-  AddedLock.Enter;
+  AddedLock.BeginWrite;
   try
-    if AddedDays.Count = 0 then
+    if Length(AddedDays) = 0 then
     begin
       Exit;
     end;
 
-    AddedDays.Clear;
+    AddedDays := nil;
   finally
-    AddedLock.Leave;
+    AddedLock.EndWrite;
   end;
 
   NotifyChanged;
@@ -777,29 +803,29 @@ end;
 
 class procedure TKoreanHolidays.Subscribe(AHandler: TNotifyEvent);
 begin
-  AddedLock.Enter;
+  AddedLock.BeginWrite;
   try
-    Listeners.Add(AHandler);
+    Listeners := Listeners + [AHandler];
   finally
-    AddedLock.Leave;
+    AddedLock.EndWrite;
   end;
 end;
 
 class procedure TKoreanHolidays.Unsubscribe(AHandler: TNotifyEvent);
 begin
-  AddedLock.Enter;
+  AddedLock.BeginWrite;
   try
-    for var I := Listeners.Count - 1 downto 0 do
+    for var I := High(Listeners) downto 0 do
     begin
       if (TMethod(Listeners[I]).Code = TMethod(AHandler).Code) and
         (TMethod(Listeners[I]).Data = TMethod(AHandler).Data) then
       begin
-        Listeners.Delete(I);
+        Delete(Listeners, I, 1);
         Break;
       end;
     end;
   finally
-    AddedLock.Leave;
+    AddedLock.EndWrite;
   end;
 end;
 
@@ -807,11 +833,11 @@ class procedure TKoreanHolidays.CallListeners;
 begin
   { 잠근 채 부르지 않는다 — 처리기가 공휴일을 다시 묻는다. }
   var LCopy: TArray<TNotifyEvent> := [];
-  AddedLock.Enter;
+  AddedLock.BeginWrite;
   try
-    LCopy := Listeners.ToArray;
+    LCopy := Copy(Listeners);
   finally
-    AddedLock.Leave;
+    AddedLock.EndWrite;
   end;
 
   for var LHandler in LCopy do
@@ -823,14 +849,14 @@ end;
 class procedure TKoreanHolidays.NotifyChanged;
 begin
   { 달력은 화면 것이라 주 스레드에서 알린다. 듣는 것이 없으면(화면 없는 프로그램) 줄도 세우지 않는다. }
-  AddedLock.Enter;
+  AddedLock.BeginWrite;
   try
-    if Listeners.Count = 0 then
+    if Length(Listeners) = 0 then
     begin
       Exit;
     end;
   finally
-    AddedLock.Leave;
+    AddedLock.EndWrite;
   end;
 
   if TThread.CurrentThread.ThreadID = MainThreadID then
@@ -925,15 +951,5 @@ begin
 end;
 
 {$ENDREGION}
-
-initialization
-  AddedLock := TCriticalSection.Create;
-  AddedDays := TDictionary<Integer, string>.Create;
-  Listeners := TList<TNotifyEvent>.Create;
-
-finalization
-  FreeAndNil(Listeners);
-  FreeAndNil(AddedDays);
-  FreeAndNil(AddedLock);
 
 end.

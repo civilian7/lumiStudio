@@ -103,6 +103,7 @@ type
     procedure Print_TurnsThePageAsTheDocumentWants;
     procedure Calendars_ShowTheHolidaysAdded;
     procedure DatePickers_DropTheirWeekOptions;
+    procedure HolidayColor_RedUnlessSet;
     procedure Dialog_HasOneTitleBar;
     procedure Dialog_KeysReachItsButtons;
     procedure Tab_LeavesListsAndMemos;
@@ -1492,6 +1493,28 @@ begin
   finally
     SCPopupDriver := nil;
     Host.Free;
+  end;
+end;
+
+procedure TControlsTests.HolidayColor_RedUnlessSet;
+begin
+  var Calendar := TMonthCalendar.Create(nil);
+  var Other := TMonthCalendar.Create(nil);
+  try
+    var Options := Calendar.WeekOptions;
+    var LaborDay := EncodeDate(2026, 5, 1);
+    Chk.AreEqual(Integer(clBlack), Integer(Options.TextColorFor(LaborDay, clBlack)), 'the holidays are off');
+    Options.UseKoreanHolidays := True;
+    Chk.AreEqual(Integer(clRed), Integer(Options.TextColorFor(LaborDay, clBlack)), 'red');
+    Chk.AreEqual(Integer(clBlack), Integer(Options.TextColorFor(EncodeDate(2026, 5, 4), clBlack)), 'a weekday');
+    Options.HolidayColor := clBlue;
+    Other.WeekOptions := Options;
+    Chk.AreEqual(Integer(clBlue), Integer(Other.WeekOptions.TextColorFor(LaborDay, clBlack)), 'the colour set');
+    Options.HolidayColor := clNone;
+    Chk.AreEqual(Integer(clBlack), Integer(Options.TextColorFor(LaborDay, clBlack)), 'no colour');
+  finally
+    Other.Free;
+    Calendar.Free;
   end;
 end;
 

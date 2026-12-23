@@ -1480,6 +1480,10 @@ begin
   if FShowHolidayNames and FWeekOptions.IsHoliday(ADate, LName) and (LName <> '') then
   begin
     Result := LName;
+    if FWeekOptions.HolidayColor <> clNone then
+    begin
+      AColor := FWeekOptions.HolidayColor;
+    end;
   end
   else
   if FShowLunar and SCIsLunarConvertible(ADate) then

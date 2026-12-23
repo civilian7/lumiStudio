@@ -35,8 +35,8 @@ type
   ///   주말·공휴일을 다른 색으로 표시하는 설정 묶음.
   /// </summary>
   /// <remarks>
-  ///   주의: 색은 모두 <c>clNone</c> 이 기본입니다. <c>clNone</c> 이면 컨트롤이 <b>테마 색</b>을
-  ///   씁니다 — 여기에 색을 박아 두면 테마를 바꿔도 달력만 이전 테마의 색으로 남습니다.
+  ///   공휴일 글자색의 기본은 빨강이고, 나머지 색은 <c>clNone</c> 이 기본입니다. <c>clNone</c> 이면 컨트롤이
+  ///   <b>테마 색</b>을 씁니다.
   /// </remarks>
   TCalendarWeekOptions = class(TProperty)
   private
@@ -121,8 +121,10 @@ type
     /// <summary>주의 시작 요일. 기본 <c>dowLocale</c>(윈도우 지역 설정).</summary>
     property FirstDay: TFirstDayOfWeek read FFirstDay write SetFirstDay default dowLocale;
 
-    /// <summary>공휴일 글자색. <c>clNone</c> 이면 테마 색을 씁니다.</summary>
-    property HolidayColor: TColor read FHolidayColor write SetHolidayColor default clNone;
+    /// <summary>
+    ///   공휴일의 날짜와 이름 글자색. 기본 <c>clRed</c>. <c>clNone</c> 이면 다른 날과 같은 테마 색을 씁니다.
+    /// </summary>
+    property HolidayColor: TColor read FHolidayColor write SetHolidayColor default clRed;
 
     /// <summary>
     ///   공휴일 목록. 한 줄에 하나씩 <c>날짜=이름</c> 형식으로 적습니다.
@@ -192,7 +194,7 @@ begin
   inherited Create(AOwner);
 
   FFirstDay := dowLocale;
-  FHolidayColor := clNone;
+  FHolidayColor := clRed;
   FSaturdayColor := clNone;
   FSundayColor := clNone;
   FWeekendBackColor := clNone;
