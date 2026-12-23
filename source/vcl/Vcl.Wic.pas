@@ -116,6 +116,8 @@ implementation
 {$REGION 'uses'}
 uses
   System.Math,
+  { an OleVariant's assignments: without it they call nothing }
+  System.Variants,
   Winapi.ActiveX;
 {$ENDREGION}
 
