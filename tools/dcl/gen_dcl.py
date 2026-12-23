@@ -46,7 +46,7 @@ PACKAGES = [
                       ('Vcl.CheckControls', 'TCheckBox', 'CheckBox'), ('Vcl.CheckControls', 'TRadioButton', 'RadioButton'),
                       ('Vcl.ListBox', 'TListBox', 'ListBox'), ('Vcl.ComboBox', 'TComboBox', 'ComboBox'),
                       ('Vcl.RangeControls', 'TScrollBar', 'ScrollBar'), ('Vcl.CheckControls', 'TGroupBox', 'GroupBox'),
-                      ('Vcl.RadioGroup', 'TRadioGroup', 'RadioGroup')]),
+                      ('Vcl.RadioGroup', 'TRadioGroup', 'RadioGroup'), ('Vcl.CheckGroup', 'TCheckGroup', 'CheckGroup')]),
         ('Additional', [('Vcl.Buttons', 'TSpeedButton', 'SpeedButton'), ('Vcl.Mask', 'TMaskEdit', 'MaskEdit'),
                         ('Vcl.Shape', 'TShape', 'Shape'), ('Vcl.Bevel', 'TBevel', 'Bevel'),
                         ('Vcl.ScrollBox', 'TScrollBox', 'ScrollBox'), ('Vcl.Splitter', 'TSplitter', 'Splitter'),
@@ -155,7 +155,7 @@ PACKAGES = [
 # Delphi's palette order within the pages (what Vcl.Icons registered, in that order); the classes not here follow
 # in the table's order
 DELPHI_ORDER = '''TMenuBar TPopupMenu TLabel TEdit TMemo TButton TCheckBox TRadioButton TListBox TComboBox TScrollBar TGroupBox
-TRadioGroup TPanel TActionList
+TRadioGroup TCheckGroup TPanel TActionList
 TSpeedButton TMaskEdit TImage TShape TBevel TScrollBox TSplitter TFlowPanel TGridPanel TValueListEditor TLinkLabel
 TSpinEdit TPaintBox TGrid
 TTabControl TPageControl TSlider TProgressBar TUpDown TDateTimePicker TMonthCalendar TTreeView TListView TStatusBar
@@ -203,6 +203,7 @@ DESCRIPTIONS = {
     'TScrollBar': ('값이나 보이는 범위를 옮기는 막대입니다.', 'A bar that moves a value or the visible range.'),
     'TGroupBox': ('제목 붙은 테두리로 컨트롤을 묶습니다.', 'A captioned frame around a group of controls.'),
     'TRadioGroup': ('라디오 단추 묶음입니다. 고른 것은 ItemIndex 입니다.', 'A group of option buttons; ItemIndex is the chosen one.'),
+    'TCheckGroup': ('확인란 묶음입니다. 여러 개를 켤 수 있고, 켜진 것은 Checked[Index] 로 압니다.', 'A group of check boxes; any number can be on, Checked[Index] tells which.'),
     'TSpeedButton': ('도구 모음에 쓰는 납작한 단추입니다. 포커스를 받지 않습니다.', 'A flat tool button; takes no focus.'),
     'TMaskEdit': ('정해진 입력 형식(마스크)을 따르는 입력 칸입니다.', 'A text box that keeps to an input mask.'),
     'TShape': ('사각형, 원 같은 도형을 그립니다.', 'Draws a shape: a rectangle, an ellipse ...'),

@@ -4177,6 +4177,7 @@ Vcl.ControlsReg.SComboBoxDescription=A text box with a drop-down list.
 Vcl.ControlsReg.SScrollBarDescription=A bar that moves a value or the visible range.
 Vcl.ControlsReg.SGroupBoxDescription=A captioned frame around a group of controls.
 Vcl.ControlsReg.SRadioGroupDescription=A group of option buttons; ItemIndex is the chosen one.
+Vcl.ControlsReg.SCheckGroupDescription=A group of check boxes; any number can be on, Checked[Index] tells which.
 Vcl.ControlsReg.SSpeedButtonDescription=A flat tool button; takes no focus.
 Vcl.ControlsReg.SMaskEditDescription=A text box that keeps to an input mask.
 Vcl.ControlsReg.SShapeDescription=Draws a shape: a rectangle, an ellipse ...

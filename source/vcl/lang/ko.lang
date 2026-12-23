@@ -4067,6 +4067,7 @@ Vcl.ControlsReg.SComboBoxDescription=입력 칸과 펼침 목록을 합친 상�
 Vcl.ControlsReg.SScrollBarDescription=값이나 보이는 범위를 옮기는 막대입니다.
 Vcl.ControlsReg.SGroupBoxDescription=제목 붙은 테두리로 컨트롤을 묶습니다.
 Vcl.ControlsReg.SRadioGroupDescription=라디오 단추 묶음입니다. 고른 것은 ItemIndex 입니다.
+Vcl.ControlsReg.SCheckGroupDescription=확인란 묶음입니다. 여러 개를 켤 수 있고, 켜진 것은 Checked[Index] 로 압니다.
 Vcl.ControlsReg.SSpeedButtonDescription=도구 모음에 쓰는 납작한 단추입니다. 포커스를 받지 않습니다.
 Vcl.ControlsReg.SMaskEditDescription=정해진 입력 형식(마스크)을 따르는 입력 칸입니다.
 Vcl.ControlsReg.SShapeDescription=사각형, 원 같은 도형을 그립니다.

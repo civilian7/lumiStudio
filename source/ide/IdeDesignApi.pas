@@ -182,9 +182,9 @@ end;
 const
   { the prefixes a project's .lumi\naming.json starts from (its "prefixes" put over them): class -> prefix; a class
     not here takes its nearest ancestor's }
-  DefaultNamePrefixes: array[0..39] of string = (
+  DefaultNamePrefixes: array[0..40] of string = (
     'TButton=btn', 'TBitBtn=btn', 'TSpeedButton=sbtn', 'TEdit=edt', 'TMaskEdit=edt', 'TMemo=mmo', 'TRichEdit=red',
-    'TLabel=lbl', 'TCheckBox=chk', 'TRadioButton=rb', 'TRadioGroup=rg', 'TComboBox=cbo', 'TListBox=lst',
+    'TLabel=lbl', 'TCheckBox=chk', 'TRadioButton=rb', 'TRadioGroup=rg', 'TCheckGroup=cg', 'TComboBox=cbo', 'TListBox=lst',
     'TListView=lv', 'TTreeView=tv', 'TPanel=pnl', 'TGroupBox=grp', 'TPageControl=pgc', 'TTabSheet=ts',
     'TPageTabSheet=ts', 'TImage=img', 'TTimer=tmr', 'TStringGrid=grd', 'TDBGrid=grd', 'TDataSource=ds',
     'TMainMenu=mm', 'TPopupMenu=pm', 'TMenuItem=mi', 'TActionList=al', 'TAction=act', 'TStatusBar=sb',
