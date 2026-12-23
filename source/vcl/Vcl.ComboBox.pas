@@ -24,6 +24,7 @@ uses
   Vcl.ButtonEdit,
   Vcl.Direct2D,
   Vcl.ImgList,
+  Vcl.ItemSearch,
   Vcl.ListBox,
   Vcl.Svg,          { TSvgIcon — 항목 아이콘 }
   Vcl.UIAProvider;
@@ -367,6 +368,14 @@ type
     /// <summary>저장값으로 항목을 찾아 선택합니다.</summary>
     /// <returns>찾아서 선택했으면 True.</returns>
     function SelectByValue(const AValue: string): Boolean;
+    /// <summary><c>AText</c> 로 시작하는 항목. 대소문자를 가리지 않고 <c>AStart</c> 다음부터 한 바퀴 돈다. 없으면 -1(CB_FINDSTRING).</summary>
+    function  FindItem(const AText: string; AStart: Integer = -1): Integer;
+    /// <summary>글자가 <c>AText</c> 와 같은 항목. 대소문자를 가리지 않고 <c>AStart</c> 다음부터 한 바퀴 돈다. 없으면 -1(CB_FINDSTRINGEXACT).</summary>
+    function  FindExact(const AText: string; AStart: Integer = -1): Integer;
+    /// <summary><c>AText</c> 로 시작하는 항목을 찾아 고른다. 없으면 고른 것을 그대로 두고 False(CB_SELECTSTRING).</summary>
+    function  SelectString(const AText: string): Boolean;
+    /// <summary>고른 항목을 목록에서 지운다. 고른 것이 없으면 아무것도 하지 않는다(CB_DELETESTRING).</summary>
+    procedure DeleteSelected;
     /// <summary>목록과 선택을 함께 비웁니다.</summary>
     /// <remarks>
     ///   주의: <c>Clear</c> 와 <b>다르다</b>. <c>Clear</c> 는 에디트에서 물려받은 것이라 글자만
@@ -914,6 +923,44 @@ begin
 
       Exit;
     end;
+  end;
+end;
+
+function TCustomComboBox.FindItem(const AText: string; AStart: Integer): Integer;
+begin
+  Result := FindItemText(FItems.Count, AStart, AText, False,
+    function(AIndex: Integer): string
+    begin
+      Result := FItems[AIndex];
+    end);
+end;
+
+function TCustomComboBox.FindExact(const AText: string; AStart: Integer): Integer;
+begin
+  Result := FindItemText(FItems.Count, AStart, AText, True,
+    function(AIndex: Integer): string
+    begin
+      Result := FItems[AIndex];
+    end);
+end;
+
+function TCustomComboBox.SelectString(const AText: string): Boolean;
+begin
+  var LIndex := FindItem(AText);
+  Result := LIndex >= 0;
+  if Result then
+  begin
+    ItemIndex := LIndex;
+  end;
+end;
+
+procedure TCustomComboBox.DeleteSelected;
+begin
+  var LIndex := ItemIndex;
+  if LIndex >= 0 then
+  begin
+    FItems.Delete(LIndex);
+    ItemIndex := -1;
   end;
 end;
 

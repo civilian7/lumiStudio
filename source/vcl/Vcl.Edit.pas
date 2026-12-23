@@ -264,8 +264,6 @@ type
     { IEditMessageTarget: the messages of Win32's edit control (Vcl.EditMessages) }
     function  MessageText: string; virtual;
     procedure SetMessageText(const AValue: string); virtual;
-    procedure SelectRange(AStart, AEnd: Integer);
-    procedure ReplaceSelection(const AText: string);
     function  GetModified: Boolean;
     procedure SetModified(AValue: Boolean);
     function  GetMaxLength: Integer;
@@ -281,13 +279,8 @@ type
     function  RowStart(ARow: Integer): Integer;
     function  RowLength(ARow: Integer): Integer;
     function  RowOfOffset(AOffset: Integer): Integer;
-    function  FirstVisible: Integer;
     procedure ScrollRows(AColumns, ARows: Integer);
     function  RowsInView: Integer;
-    procedure ScrollCaretIntoView;
-    function  OffsetToPoint(AOffset: Integer): TPoint;
-    function  PointToOffset(const APoint: TPoint): Integer;
-    function  TextArea: TRect;
     procedure PrepareMeasuring;
     procedure MoveCaret(ANew: Integer; AExtend: Boolean);
     procedure EnsureCaretVisible;
@@ -590,12 +583,26 @@ type
     /// <summary><c>SelectAll</c> 을 부른다.</summary>
     procedure EditSelectAll;
 
-    /// <summary>문자열을 한 문자씩 ProcessChar 필터를 통과시킨 뒤 현재 캐럿 위치에 삽입합니다. ReadOnly 시 무시. 붙여넣기·IME 확정·테스트의 공용 입력 경로.</summary>
     /// <summary>고른 글을 지운다(VCL 과 같다). 고른 것이 없으면 아무것도 하지 않는다.</summary>
     procedure ClearSelection;
     /// <summary>고른 글을 <c>ABuffer</c> 에 담는다(끝의 #0 까지 <c>ABufSize</c> 자). 담은 글자 수를 돌려준다.</summary>
     function  GetSelTextBuf(ABuffer: PChar; ABufSize: Integer): Integer;
     procedure SetSelTextBuf(ABuffer: PChar);
+    /// <summary><c>AStart</c> 에서 <c>AEnd</c> 까지 고른다. 캐럿은 <c>AEnd</c> 에 선다 — 앞쪽에 두려면 거꾸로 넣는다. 둘이 같으면 캐럿만 옮긴다(EM_SETSEL).</summary>
+    procedure SelectRange(AStart, AEnd: Integer);
+    /// <summary>고른 글을 <c>AText</c> 로 바꾼다. 고른 것이 없으면 캐럿 자리에 넣는다. 읽기 전용이어도 바꾸고, 되돌릴 수 있다(EM_REPLACESEL).</summary>
+    procedure ReplaceSelection(const AText: string);
+    /// <summary>보이는 첫 글자의 자리(EM_GETFIRSTVISIBLELINE).</summary>
+    function  FirstVisible: Integer;
+    /// <summary>캐럿이 보이게 굴린다(EM_SCROLLCARET).</summary>
+    procedure ScrollCaretIntoView;
+    /// <summary>글자 자리의 왼쪽 위 점, 컨트롤 기준(EM_POSFROMCHAR).</summary>
+    function  OffsetToPoint(AOffset: Integer): TPoint;
+    /// <summary>그 점에 가장 가까운 글자 자리(EM_CHARFROMPOS).</summary>
+    function  PointToOffset(const APoint: TPoint): Integer;
+    /// <summary>글이 보이는 영역, 컨트롤 기준(EM_GETRECT).</summary>
+    function  TextArea: TRect;
+    /// <summary>문자열을 한 문자씩 ProcessChar 필터를 통과시킨 뒤 현재 캐럿 위치에 삽입합니다. ReadOnly 시 무시. 붙여넣기·IME 확정·테스트의 공용 입력 경로.</summary>
     procedure InsertText(const AStr: string); virtual;
     /// <summary>편집 영역을 재계산합니다. D2D 자체 레이아웃이라 실제 동작은 캐럿 가시화 + 무효화이며, Win32 EM_SETRECT 호환용입니다.</summary>
     procedure UpdateEditRect;

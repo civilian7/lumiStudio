@@ -69,6 +69,7 @@ contains
   Vcl.KeyCaptureEdit,
   Vcl.Keymap,
   Vcl.Knob,
+  Vcl.ItemSearch,
   Vcl.ListBox,
   Vcl.ListView,
   Vcl.MarkdownTypes,

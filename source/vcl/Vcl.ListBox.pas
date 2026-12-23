@@ -25,6 +25,7 @@ uses
   Vcl.Printers,           { IPrintable — 인쇄 계약 }
   Vcl.ImgList,
   Vcl.ScrollControl,
+  Vcl.ItemSearch,
   Vcl.Svg,
   Vcl.Themes,
   Vcl.UIAProvider,
@@ -480,6 +481,8 @@ type
     /// <summary>누적 높이 캐시를 쓸 수 있게 맞춥니다. 가상 모드면 False — 호출자는 누적 루프로 갑니다.</summary>
     function  EnsureItemTops: Boolean;
     /// <summary>콘텐츠 Y 에 걸린 항목(캐시 이분 탐색). 항목 밖이면 -1.</summary>
+    function  GetTopIndex: Integer;
+    procedure SetTopIndex(AValue: Integer);
     function  ItemIndexAtContentY(AContentY: Integer): Integer;
     /// <summary>콘텐츠 크기를 스크롤 컨트롤러에 알립니다 — 캐시는 <b>무효화하지 않는다</b>.</summary>
     /// <remarks>
@@ -647,6 +650,20 @@ type
     ///   <para>주의: X 는 보지 않는다 — 줄 전체가 항목이므로 가로 위치는 판정에 쓰이지 않는다.</para>
     /// </remarks>
     function  ItemAtY(AY: Integer): Integer;
+    /// <summary><c>AText</c> 로 시작하는 항목. 대소문자를 가리지 않고 <c>AStart</c> 다음부터 한 바퀴 돈다. 없으면 -1(LB_FINDSTRING).</summary>
+    function  FindItem(const AText: string; AStart: Integer = -1): Integer;
+    /// <summary>글자가 <c>AText</c> 와 같은 항목. 대소문자를 가리지 않고 <c>AStart</c> 다음부터 한 바퀴 돈다. 없으면 -1(LB_FINDSTRINGEXACT).</summary>
+    function  FindExact(const AText: string; AStart: Integer = -1): Integer;
+    /// <summary><c>AText</c> 로 시작하는 항목을 찾아 고른다. 없으면 고른 것을 그대로 두고 False(LB_SELECTSTRING).</summary>
+    function  SelectString(const AText: string): Boolean;
+    /// <summary>항목이 놓인 자리, 컨트롤 기준. 보이지 않는 항목은 보이는 영역 밖의 자리다(LB_GETITEMRECT).</summary>
+    function  ItemRect(AIndex: Integer): TRect;
+    /// <summary><c>AFrom</c> 부터 <c>ATo</c> 까지 고르거나 푼다. <see cref="MultiSelect"/> 일 때만(LB_SELITEMRANGE).</summary>
+    procedure SelectRange(AFrom, ATo: Integer; AValue: Boolean = True);
+    /// <summary>고른 항목들의 번호(LB_GETSELITEMS).</summary>
+    function  SelectedIndices: TArray<Integer>;
+    /// <summary>맨 위에 보이는 항목. 넣으면 그 항목이 맨 위로 오게 굴린다(LB_GETTOPINDEX·LB_SETTOPINDEX).</summary>
+    property TopIndex: Integer read GetTopIndex write SetTopIndex;
 
     { IPrintable — 보이는 항목을 한 줄씩 인쇄한다. }
     /// <summary>
@@ -3867,6 +3884,90 @@ begin
   { OnCancel 을 단 목록(드롭다운·팝업 안)은 Esc 를 스스로 쓴다 }
   if (AMsg.CharCode = VK_ESCAPE) and Assigned(FOnCancel) then
     AMsg.Result := 1;
+end;
+
+function TCustomListBox.FindItem(const AText: string; AStart: Integer): Integer;
+begin
+  Result := FindItemText(ItemCount, AStart, AText, False,
+    function(AIndex: Integer): string
+    begin
+      Result := ItemAt(AIndex).Caption;
+    end);
+end;
+
+function TCustomListBox.FindExact(const AText: string; AStart: Integer): Integer;
+begin
+  Result := FindItemText(ItemCount, AStart, AText, True,
+    function(AIndex: Integer): string
+    begin
+      Result := ItemAt(AIndex).Caption;
+    end);
+end;
+
+function TCustomListBox.SelectString(const AText: string): Boolean;
+begin
+  var LIndex := FindItem(AText);
+  Result := LIndex >= 0;
+  if Result then
+  begin
+    SelectedIndex := LIndex;
+  end;
+end;
+
+function TCustomListBox.ItemRect(AIndex: Integer): TRect;
+begin
+  Result := ItemClientRect(AIndex);
+end;
+
+procedure TCustomListBox.SelectRange(AFrom, ATo: Integer; AValue: Boolean);
+begin
+  if not FMultiSelect then
+  begin
+    Exit;
+  end;
+
+  for var I := Max(0, Min(AFrom, ATo)) to Min(ItemCount - 1, Max(AFrom, ATo)) do
+  begin
+    if not AValue or IsPickable(I) then
+    begin
+      SetItemSelected(I, AValue);
+    end;
+  end;
+
+  Invalidate;
+end;
+
+function TCustomListBox.SelectedIndices: TArray<Integer>;
+begin
+  SetLength(Result, ItemCount);
+  var LCount := 0;
+  for var I := 0 to ItemCount - 1 do
+  begin
+    if GetSelected(I) then
+    begin
+      Result[LCount] := I;
+      Inc(LCount);
+    end;
+  end;
+
+  SetLength(Result, LCount);
+end;
+
+function TCustomListBox.GetTopIndex: Integer;
+begin
+  EnsureItemTops;
+  Result := Max(0, ItemIndexAtContentY(ScrollTop));
+end;
+
+procedure TCustomListBox.SetTopIndex(AValue: Integer);
+begin
+  if (AValue < 0) or (AValue >= ItemCount) then
+  begin
+    Exit;
+  end;
+
+  EnsureItemTops;
+  ScrollTop := FItemTops[AValue];
 end;
 
 function TCustomListBox.ItemClientRect(AIndex: Integer): TRect;

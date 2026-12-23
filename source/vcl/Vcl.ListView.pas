@@ -28,6 +28,7 @@ uses
   Vcl.Canvas,        { TCanvasBase — IPrintable.PrintPage 의 캔버스 }
   Vcl.Printers,         { IPrintable — 인쇄 계약 }
   Vcl.ScrollControl,
+  Vcl.ItemSearch,
   Vcl.Themes,
   Vcl.EditTarget,     { IEditTarget }
   Vcl.UIAProvider,
@@ -348,6 +349,8 @@ type
     /// <param name="ATo">놓을 위치. 범위를 벗어나면 끝으로 맞춥니다.</param>
     function  CanDragReorder: Boolean;
     procedure MoveItem(AFrom, ATo: Integer);
+    function  GetTopIndex: Integer;
+    procedure SetTopIndex(AValue: Integer);
     function  IndexAtY(AY: Integer): Integer;
     function  AllChecked: Boolean;
     function  AnyChecked: Boolean;
@@ -526,6 +529,20 @@ type
     /// <summary>표시 행에 대응하는 항목 인덱스. 그룹 머리글 행이면 <c>-1</c>.</summary>
     /// <param name="ARow">표시 행 인덱스.</param>
     function  RowItemIndex(ARow: Integer): Integer;
+    /// <summary><c>AText</c> 로 시작하는 항목. 대소문자를 가리지 않고 <c>AStart</c> 다음부터 한 바퀴 돈다. 없으면 -1(LVM_FINDITEM).</summary>
+    function  FindItem(const AText: string; AStart: Integer = -1): Integer;
+    /// <summary>글자가 <c>AText</c> 와 같은 항목. 대소문자를 가리지 않고 <c>AStart</c> 다음부터 한 바퀴 돈다. 없으면 -1(LVM_FINDITEM).</summary>
+    function  FindExact(const AText: string; AStart: Integer = -1): Integer;
+    /// <summary><c>AText</c> 로 시작하는 항목을 찾아 고른다. 없으면 고른 것을 그대로 두고 False(LVM_FINDITEM).</summary>
+    function  SelectString(const AText: string): Boolean;
+    /// <summary>그 점의 항목. 없으면 -1(LVM_HITTEST).</summary>
+    function  ItemAtPos(AX, AY: Integer): Integer;
+    /// <summary>항목이 놓인 자리, 컨트롤 기준(LVM_GETITEMRECT).</summary>
+    function  ItemRect(AIndex: Integer): TRect;
+    /// <summary>한 화면에 온전히 드는 줄 수. 아이콘·목록 보기에서는 지금 보이는 항목 수(LVM_GETCOUNTPERPAGE).</summary>
+    function  VisibleRowCount: Integer;
+    /// <summary>맨 위에 보이는 항목. 넣으면 그 항목이 맨 위(목록 보기는 맨 왼쪽)로 오게 굴린다(LVM_GETTOPINDEX).</summary>
+    property TopIndex: Integer read GetTopIndex write SetTopIndex;
     /// <summary>항목이 놓인 표시 행. 없으면 <c>-1</c>.</summary>
     /// <param name="AItemIndex">항목 인덱스.</param>
     function  ItemRow(AItemIndex: Integer): Integer;
@@ -4173,6 +4190,90 @@ begin
   AMsg.Result := DLGC_WANTARROWS;
 end;
 
+function TCustomListView.FindItem(const AText: string; AStart: Integer): Integer;
+begin
+  Result := FindItemText(FItems.Count, AStart, AText, False,
+    function(AIndex: Integer): string
+    begin
+      Result := FItems[AIndex].Caption;
+    end);
+end;
+
+function TCustomListView.FindExact(const AText: string; AStart: Integer): Integer;
+begin
+  Result := FindItemText(FItems.Count, AStart, AText, True,
+    function(AIndex: Integer): string
+    begin
+      Result := FItems[AIndex].Caption;
+    end);
+end;
+
+function TCustomListView.SelectString(const AText: string): Boolean;
+begin
+  var LIndex := FindItem(AText);
+  Result := LIndex >= 0;
+  if Result then
+  begin
+    SelectedIndex := LIndex;
+  end;
+end;
+
+function TCustomListView.ItemAtPos(AX, AY: Integer): Integer;
+begin
+  Result := IndexAt(AX, AY);
+end;
+
+function TCustomListView.ItemRect(AIndex: Integer): TRect;
+begin
+  Result := ItemClientRect(AIndex);
+end;
+
+function TCustomListView.VisibleRowCount: Integer;
+begin
+  if FViewStyle = lvsReport then
+  begin
+    Exit(Max(0, ClientHeight - GetHeaderHeight) div Max(1, GetRowHeight));
+  end;
+
+  var LFirst, LLast: Integer;
+  VisibleRange(LFirst, LLast);
+  Result := Max(0, LLast - LFirst + 1);
+end;
+
+function TCustomListView.GetTopIndex: Integer;
+begin
+  var LFirst, LLast: Integer;
+  VisibleRange(LFirst, LLast);
+  if FViewStyle <> lvsReport then
+  begin
+    Exit(LFirst);
+  end;
+
+  { 맨 위가 그룹 머리글이면 그 아래 첫 항목 }
+  Result := RowItemIndex(LFirst);
+  while (Result < 0) and (LFirst < RowCount - 1) do
+  begin
+    Inc(LFirst);
+    Result := RowItemIndex(LFirst);
+  end;
+end;
+
+procedure TCustomListView.SetTopIndex(AValue: Integer);
+begin
+  if (AValue < 0) or (AValue >= FItems.Count) then
+  begin
+    Exit;
+  end;
+
+  var LRect := ItemClientRect(AValue);
+  case FViewStyle of
+    lvsReport: ScrollTop := ScrollTop + LRect.Top - GetHeaderHeight;
+    lvsList: ScrollLeft := ScrollLeft + LRect.Left;
+  else
+    ScrollTop := ScrollTop + LRect.Top;
+  end;
+end;
+
 function TCustomListView.ItemClientRect(AIndex: Integer): TRect;
 begin
   Result := TRect.Empty;
@@ -4185,7 +4286,8 @@ begin
     lvsReport:
     begin
       var LRowH := GetRowHeight;
-      var LTop := GetHeaderHeight + (AIndex * LRowH) - ScrollTop;
+      { 그룹 머리글이 섞이면 항목 인덱스 ≠ 행이다. }
+      var LTop := GetHeaderHeight + (ItemRow(AIndex) * LRowH) - ScrollTop;
       Result := Rect(0, LTop, ClientWidth, LTop + LRowH);
     end;
     lvsLargeIcon, lvsSmallIcon:

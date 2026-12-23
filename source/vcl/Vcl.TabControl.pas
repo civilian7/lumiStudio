@@ -180,8 +180,6 @@ type
     procedure UIARangeSetValue(const AValue: Double);
     function  UIAExpanded: Boolean;
     procedure UIAExpandSelf(const AExpand: Boolean);
-    /// <summary>지정 탭의 클라이언트 좌표 사각형(탭 헤더 영역 기준). 범위 밖이면 빈 사각형.</summary>
-    function  TabRect(AIndex: Integer): TRect;
 
     procedure AdjustClientRect(var Rect: TRect); override;
     /// <summary>
@@ -201,6 +199,11 @@ type
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
+
+    /// <summary>지정 탭의 클라이언트 좌표 사각형(탭 헤더 영역 기준). 범위 밖이면 빈 사각형.</summary>
+    function  TabRect(AIndex: Integer): TRect;
+    /// <summary>그 점의 탭. 없으면 -1(TCM_HITTEST).</summary>
+    function  TabAtPos(AX, AY: Integer): Integer;
 
     /// <summary>지금 보이는(<c>Visible</c>) 탭의 수.</summary>
     /// <remarks>주의: <c>Tabs.Count</c> 는 숨은 것까지 센다. 화면에 몇 개가 있는지는 이쪽이다.</remarks>
@@ -1135,6 +1138,12 @@ end;
 procedure TCustomTabControl.ThemeChanged;
 begin
   Invalidate;
+end;
+
+function TCustomTabControl.TabAtPos(AX, AY: Integer): Integer;
+begin
+  var LBar: TPoint;
+  Result := if HitBar(AX, AY, LBar) then TabAtX(LBar.X) else -1;
 end;
 
 function TCustomTabControl.TabRect(AIndex: Integer): TRect;

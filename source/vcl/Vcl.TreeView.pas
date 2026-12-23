@@ -14,6 +14,7 @@ uses
   System.Classes,
   System.Types,
   System.Generics.Collections,
+  System.Generics.Defaults,
   Vcl.WinControls,
   Vcl.WinForms,
   Winapi.D2D1,
@@ -52,6 +53,9 @@ type
   TCustomTreeView = class;
 
   TTreeNodes = class;
+
+  /// <summary>노드 둘의 차례. 음수면 왼쪽이 먼저.</summary>
+  TTreeNodeCompare = reference to function(ALeft, ARight: TTreeNode): Integer;
 
   /// <summary>
   ///   범용 트리 노드. 서브클래스에서 도메인별 필드를 추가합니다.
@@ -481,6 +485,8 @@ type
     ///   <c>TCollection.GetCount</c> 에서 AV 가 난다.
     ///   <para><c>FFilteredNodes</c> 쪽의 같은 문제는 <see cref="BuildFlatList"/> 의 주석 참조.</para>
     /// </remarks>
+    function  GetTopNode: TTreeNode;
+    procedure SetTopNode(AValue: TTreeNode);
     procedure RebuildFlatFromCollection;
     /// <summary><see cref="ShowTreeLines"/> 렌더에 필요한 레벨별 세로선 여부를 표시 목록 전체에 대해
     ///   미리 계산한다(<see cref="Paint"/> 가 노드 루프 앞에서 1회 호출).</summary>
@@ -996,6 +1002,20 @@ type
     ///   주의: <b>화면에 보이는 목록</b>(필터·접힘 반영)에서 찾습니다 — 접혀 있는 노드는 잡히지 않습니다.
     /// </remarks>
     function  NodeAtPos(AX, AY: Integer): TTreeNode;
+    /// <summary>노드의 줄이 놓인 자리, 컨트롤 기준. 접힌 가지 안이라 줄이 없으면 빈 사각형(TVM_GETITEMRECT).</summary>
+    function  NodeRect(ANode: TTreeNode): TRect;
+    /// <summary>
+    ///   글자로 노드를 찾는다. 접힌 가지 안까지 위에서부터 보고 대소문자를 가리지 않는다. 없으면 nil.
+    /// </summary>
+    /// <param name="AAfter">이 노드 다음부터 찾는다. nil 이면 처음부터.</param>
+    /// <param name="AExact">False 면 그 글자로 시작하면 된다.</param>
+    function  FindNode(const AText: string; AAfter: TTreeNode = nil; AExact: Boolean = True): TTreeNode;
+    /// <summary>형제끼리 차례를 다시 세운다, 모든 가지에서. <c>ACompare</c> 가 없으면 글자 순서(TVM_SORTCHILDREN).</summary>
+    procedure SortNodes(const ACompare: TTreeNodeCompare = nil);
+    /// <summary>화면에 줄이 있는 노드 수 — 접힌 가지 안은 세지 않는다.</summary>
+    function  RowCount: Integer;
+    /// <summary>맨 위에 보이는 노드. 넣으면 그 노드가 맨 위로 오게 굴린다(TVGN_FIRSTVISIBLE).</summary>
+    property TopNode: TTreeNode read GetTopNode write SetTopNode;
     /// <summary>모든 노드를 접습니다.</summary>
     procedure CollapseAll;
     /// <summary>
@@ -2621,6 +2641,103 @@ begin
   var LX := TextLeftPx + ANode.Depth * FNodeIndent - ScrollLeft;
 
   Result := Rect(LX, AY + (AH - LSize) div 2, LX + LSize, AY + (AH - LSize) div 2 + LSize);
+end;
+
+function TCustomTreeView.NodeRect(ANode: TTreeNode): TRect;
+begin
+  Result := NodeRowRect(GetDisplayNodes.IndexOf(ANode));
+end;
+
+function TCustomTreeView.FindNode(const AText: string; AAfter: TTreeNode; AExact: Boolean): TTreeNode;
+var
+  LPassed: Boolean;
+
+  function Search(ANodes: TTreeNodes): TTreeNode;
+  begin
+    for var I := 0 to ANodes.Count - 1 do
+    begin
+      var LNode := ANodes[I];
+      if LPassed and (if AExact then SameText(LNode.Text, AText) else LNode.Text.StartsWith(AText, True)) then
+      begin
+        Exit(LNode);
+      end;
+
+      LPassed := LPassed or (LNode = AAfter);
+      Result := Search(LNode.Children);
+      if Assigned(Result) then
+      begin
+        Exit;
+      end;
+    end;
+
+    Result := nil;
+  end;
+
+begin
+  LPassed := not Assigned(AAfter);
+  Result := Search(FRootNodes);
+end;
+
+procedure TCustomTreeView.SortNodes(const ACompare: TTreeNodeCompare);
+
+  procedure SortLevel(ANodes: TTreeNodes);
+  begin
+    var LNodes: TArray<TTreeNode> := nil;
+    SetLength(LNodes, ANodes.Count);
+    for var I := 0 to ANodes.Count - 1 do
+    begin
+      LNodes[I] := ANodes[I];
+    end;
+
+    { 같은 것끼리는 원래 차례를 지킨다 — Index 로 가른다 }
+    TArray.Sort<TTreeNode>(LNodes, TComparer<TTreeNode>.Construct(
+      function(const ALeft, ARight: TTreeNode): Integer
+      begin
+        Result := if Assigned(ACompare) then ACompare(ALeft, ARight) else CompareText(ALeft.Text, ARight.Text);
+        if Result = 0 then
+        begin
+          Result := ALeft.Index - ARight.Index;
+        end;
+      end));
+
+    ANodes.BeginUpdate;
+    try
+      for var I := 0 to High(LNodes) do
+      begin
+        LNodes[I].Index := I;
+      end;
+    finally
+      ANodes.EndUpdate;
+    end;
+
+    for var LNode in LNodes do
+    begin
+      SortLevel(LNode.Children);
+    end;
+  end;
+
+begin
+  SortLevel(FRootNodes);
+  RebuildFlatFromCollection;
+end;
+
+function TCustomTreeView.RowCount: Integer;
+begin
+  Result := GetDisplayNodes.Count;
+end;
+
+function TCustomTreeView.GetTopNode: TTreeNode;
+begin
+  Result := NodeAtPos(0, EffectiveHeaderHeight);
+end;
+
+procedure TCustomTreeView.SetTopNode(AValue: TTreeNode);
+begin
+  var LRect := NodeRect(AValue);
+  if not LRect.IsEmpty then
+  begin
+    ScrollTop := ScrollTop + LRect.Top - EffectiveHeaderHeight;
+  end;
 end;
 
 function TCustomTreeView.NodeRowRect(AIndex: Integer): TRect;

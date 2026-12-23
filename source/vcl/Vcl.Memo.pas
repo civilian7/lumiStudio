@@ -258,12 +258,9 @@ type
 
     /// <summary>현재 DPI 기준 폰트 행 높이(device px).</summary>
     function  LineHeight: Integer;
-    /// <summary>현재 시각행 수.</summary>
     { IEditMessageTarget: the messages of Win32's edit control (Vcl.EditMessages) }
     function  MessageText: string;
     procedure SetMessageText(const AValue: string);
-    procedure SelectRange(AStart, AEnd: Integer);
-    procedure ReplaceSelection(const AText: string);
     function  GetModified: Boolean;
     procedure SetModified(AValue: Boolean);
     function  GetMaxLength: Integer;
@@ -275,17 +272,6 @@ type
     function  GetMargins: TPoint;
     procedure SetMargins(ALeft, ARight: Integer);
     function  IsMultiLine: Boolean;
-    function  RowCount: Integer;
-    function  RowStart(ARow: Integer): Integer;
-    function  RowLength(ARow: Integer): Integer;
-    function  RowOfOffset(AOffset: Integer): Integer;
-    function  FirstVisible: Integer;
-    procedure ScrollRows(AColumns, ARows: Integer);
-    function  RowsInView: Integer;
-    procedure ScrollCaretIntoView;
-    function  OffsetToPoint(AOffset: Integer): TPoint;
-    function  PointToOffset(const APoint: TPoint): Integer;
-    function  TextArea: TRect;
     /// <summary>가장 긴 시각행의 폭(device px).</summary>
     function  ContentTextWidth: Integer;
     /// <summary>FRows 재계산 + SetContentSize 호출.</summary>
@@ -440,6 +426,34 @@ type
     /// <summary>고른 글을 <c>ABuffer</c> 에 담는다(끝의 #0 까지 <c>ABufSize</c> 자). 담은 글자 수를 돌려준다.</summary>
     function  GetSelTextBuf(ABuffer: PChar; ABufSize: Integer): Integer;
     procedure SetSelTextBuf(ABuffer: PChar);
+    /// <summary><c>AStart</c> 에서 <c>AEnd</c> 까지 고른다. 캐럿은 <c>AEnd</c> 에 선다 — 앞쪽에 두려면 거꾸로 넣는다. 둘이 같으면 캐럿만 옮긴다(EM_SETSEL).</summary>
+    procedure SelectRange(AStart, AEnd: Integer);
+    /// <summary>고른 글을 <c>AText</c> 로 바꾼다. 고른 것이 없으면 캐럿 자리에 넣는다. 읽기 전용이어도 바꾸고, 되돌릴 수 있다(EM_REPLACESEL).</summary>
+    procedure ReplaceSelection(const AText: string);
+    /// <summary>화면의 행 수. 접힌 줄은 여러 행이다 — 글의 줄 수는 <c>Lines.Count</c>(EM_GETLINECOUNT).</summary>
+    function  RowCount: Integer;
+    /// <summary>행의 첫 글자 자리(<c>SelStart</c> 와 같은 셈, EM_LINEINDEX).</summary>
+    function  RowStart(ARow: Integer): Integer;
+    /// <summary>행의 글자 수(EM_LINELENGTH).</summary>
+    function  RowLength(ARow: Integer): Integer;
+    /// <summary>행의 글, 줄바꿈은 빼고(EM_GETLINE).</summary>
+    function  RowText(ARow: Integer): string;
+    /// <summary>그 글자 자리가 든 행. 캐럿의 행은 <c>RowOfOffset(SelStart)</c>(EM_LINEFROMCHAR).</summary>
+    function  RowOfOffset(AOffset: Integer): Integer;
+    /// <summary>보이는 첫 행(EM_GETFIRSTVISIBLELINE).</summary>
+    function  FirstVisible: Integer;
+    /// <summary>글자 폭·행 단위로 굴린다. 캐럿은 그대로다(EM_LINESCROLL).</summary>
+    procedure ScrollRows(AColumns, ARows: Integer);
+    /// <summary>한 화면에 드는 행 수.</summary>
+    function  RowsInView: Integer;
+    /// <summary>캐럿이 보이게 굴린다(EM_SCROLLCARET).</summary>
+    procedure ScrollCaretIntoView;
+    /// <summary>글자 자리의 왼쪽 위 점, 컨트롤 기준(EM_POSFROMCHAR).</summary>
+    function  OffsetToPoint(AOffset: Integer): TPoint;
+    /// <summary>그 점에 가장 가까운 글자 자리(EM_CHARFROMPOS).</summary>
+    function  PointToOffset(const APoint: TPoint): Integer;
+    /// <summary>글이 보이는 영역, 컨트롤 기준(EM_GETRECT).</summary>
+    function  TextArea: TRect;
     procedure ClearUndo;
     /// <summary>캐럿 앞 문자를 삭제합니다(Backspace). 선택이 있으면 선택 영역을 삭제합니다.</summary>
     procedure DeleteBackward;
@@ -3887,6 +3901,12 @@ end;
 function TCustomMemo.RowLength(ARow: Integer): Integer;
 begin
   Result := if (ARow < 0) or (ARow >= FRows.Count) then 0 else FRows[ARow].Len;
+end;
+
+function TCustomMemo.RowText(ARow: Integer): string;
+begin
+  Result := if (ARow < 0) or (ARow >= FRows.Count) then ''
+    else Copy(LineStr(FRows[ARow].Line), FRows[ARow].StartCol + 1, FRows[ARow].Len);
 end;
 
 { 접힌 줄의 경계에 있는 자리는 뒤 행의 처음이다(Win32 와 같다) — 캐럿을 그릴 때(CaretToRow)는 앞 행의 끝으로 본다. }

@@ -7,6 +7,7 @@ interface
 uses
   System.SysUtils,
   System.Classes,
+  System.Types,
   System.UITypes,
   Winapi.Windows,
   Winapi.Messages,
@@ -47,6 +48,7 @@ type
     procedure Memo_WrappedRowsAreLines;
     procedure Places_GoThereAndBack;
     procedure SelText_ReplacesTheSelection;
+    procedure Methods_DoWhatTheMessagesDo;
     procedure ReadOnly_StopsThePersonOnly;
     procedure Password_IsReadByItsOwnThread;
     procedure Combo_TakesAnItemsName;
@@ -271,6 +273,38 @@ begin
   var Buffer: array[0..3] of Char;
   Chk.AreEqual(3, FEdit.GetSelTextBuf(Buffer, Length(Buffer)));
   Chk.AreEqual('one', string(PChar(@Buffer[0])));
+end;
+
+{ nothing here asks for a Handle }
+procedure TEditsTests.Methods_DoWhatTheMessagesDo;
+begin
+  FEdit.Text := 'one two three';
+  FEdit.SelectRange(4, 7);
+  Chk.AreEqual('two', FEdit.SelText);
+  FEdit.ReplaceSelection('2');
+  Chk.AreEqual('one 2 three', FEdit.Text);
+  Chk.AreEqual(3, FEdit.PointToOffset(FEdit.OffsetToPoint(3)));
+  Chk.AreEqual(0, FEdit.FirstVisible);
+  Chk.IsTrue(FEdit.TextArea.Width > 0);
+
+  FMemo.WordWrap := False;
+  FMemo.Text := 'one'#13#10'two'#13#10'three'#13#10'four'#13#10'five'#13#10'six'#13#10'seven'#13#10'eight';
+  Chk.AreEqual(8, FMemo.RowCount);
+  Chk.AreEqual(5, FMemo.RowStart(1));
+  Chk.AreEqual(5, FMemo.RowLength(2));
+  Chk.AreEqual('three', FMemo.RowText(2));
+  Chk.AreEqual('', FMemo.RowText(8), 'past the last');
+  FMemo.SelectRange(FMemo.RowStart(2), FMemo.RowStart(2) + FMemo.RowLength(2));
+  Chk.AreEqual('three', FMemo.SelText, 'a whole row');
+  Chk.AreEqual(2, FMemo.RowOfOffset(FMemo.SelStart));
+  FMemo.ReplaceSelection('3');
+  Chk.AreEqual('3', FMemo.RowText(2));
+  Chk.AreEqual(6, FMemo.PointToOffset(FMemo.OffsetToPoint(6) + Point(0, 4)));
+  FMemo.ScrollRows(0, 3);
+  Chk.AreEqual(3, FMemo.FirstVisible);
+  FMemo.SelectRange(0, 0);
+  FMemo.ScrollCaretIntoView;
+  Chk.AreEqual(0, FMemo.FirstVisible);
 end;
 
 procedure TEditsTests.ReadOnly_StopsThePersonOnly;

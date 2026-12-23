@@ -349,6 +349,8 @@ type
     FDropdownHeight: Integer;
     FDropdownWidth: Integer;
     FOnDropdown: TNotifyEvent;
+    FOnCloseUp: TNotifyEvent;
+    procedure SetDroppedDown(AValue: Boolean);
 
     procedure CMSCUIAExpand(var AMessage: TMessage); message CM_SCUIA_EXPAND;
     procedure DoDropdownClick(Sender: TObject);
@@ -417,6 +419,12 @@ type
     /// </remarks>
     /// <param name="AHeight">새 높이(device px).</param>
     procedure SetDropdownHeight(AHeight: Integer);
+    /// <summary>드롭다운이 열려 있는가. False 를 넣으면 닫고, True 를 넣으면 연다(CB_SHOWDROPDOWN).</summary>
+    /// <remarks>
+    ///   주의: 여는 것은 <b>지금 하던 일이 끝난 뒤</b>다 — <see cref="ShowDropdown"/> 과 달리 곧바로 돌아오므로,
+    ///   넣은 직후에 읽으면 아직 False 다.
+    /// </remarks>
+    property DroppedDown: Boolean read IsDropdownOpen write SetDroppedDown;
 
     /// <summary>IAccessibleControl — 베이스(에디트 + 버튼)에 ExpandCollapse 패턴을 더한다.</summary>
     function  UIAPatterns: TUIAPatterns; override;
@@ -448,6 +456,8 @@ type
 
     /// <summary>드롭다운이 열리기 <b>직전</b>에 발생합니다. 목록을 채울 자리입니다.</summary>
     property OnDropdown: TNotifyEvent read FOnDropdown write FOnDropdown;
+    /// <summary>드롭다운이 닫힌 뒤에 발생합니다 — 골랐든 그냥 닫았든.</summary>
+    property OnCloseUp: TNotifyEvent read FOnCloseUp write FOnCloseUp;
   end;
 
   /// <summary>
@@ -1419,6 +1429,23 @@ begin
   PostMessage(Handle, CM_SCUIA_EXPAND, WPARAM(Ord(AExpand)), 0);
 end;
 
+procedure TDropdownEdit.SetDroppedDown(AValue: Boolean);
+begin
+  if AValue = IsDropdownOpen then
+  begin
+    Exit;
+  end;
+
+  if AValue then
+  begin
+    PostMessage(Handle, CM_SCUIA_EXPAND, 1, 0);
+  end
+  else
+  begin
+    CloseDropdown;
+  end;
+end;
+
 procedure TDropdownEdit.DoDropdownClick(Sender: TObject);
 begin
   ShowDropdown;
@@ -1573,6 +1600,7 @@ begin
     파괴되면 Self 필드(FDropdownControl)는 이미 해제됐으니 만지지 않는다.
     재진입(AutoFilter type-ahead)으로 프레임이 중첩돼도 소멸자가 체인 전체를 끈다. }
   var LNode: TAliveNode;
+  var LAlive := True;
   BeginAliveGuard(LNode);
   try
     LPopup.Width := LPopupW;
@@ -1586,7 +1614,8 @@ begin
     LPopup.Opener := Self;   { 이 컨트롤의 창 안에 띄운다 }
     LPopup.ShowAt(LPt.X, LPt.Y);
   finally
-    if EndAliveGuard(LNode) then
+    LAlive := EndAliveGuard(LNode);
+    if LAlive then
     begin
       FDropdownControl.Parent := nil;
       FDropdownControl.Align := alNone;
@@ -1603,6 +1632,11 @@ begin
     { Self 가 파괴됐어도 LPopup(Owner=nil)은 살아 있고, 콘텐츠는 Self 와 함께
       해제되며 팝업에서 분리됐으므로 LPopup.Free 는 안전하다. }
     LPopup.Free;
+  end;
+
+  if LAlive and Assigned(FOnCloseUp) then
+  begin
+    FOnCloseUp(Self);
   end;
 end;
 

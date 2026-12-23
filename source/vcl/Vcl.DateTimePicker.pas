@@ -147,6 +147,7 @@ type
     procedure SetKind(AValue: TDtKind);
     procedure SetSegValue(AIdx: Integer; AValue: Word);
     procedure SetTime(AValue: TTime);
+    procedure SetDroppedDown(AValue: Boolean);
     procedure SetWeekOptions(AValue: TCalendarWeekOptions);
     procedure StepSegment(ADelta: Integer);
     procedure ToggleDropdown;
@@ -238,6 +239,9 @@ type
     /// </remarks>
     /// <returns>달력이 떠 있으면 True.</returns>
     function IsDropdownOpen: Boolean;
+    /// <summary>달력이 열려 있는가. False 를 넣으면 닫고, True 를 넣으면 연다(DTM_CLOSEMONTHCAL).</summary>
+    /// <remarks>주의: 여는 것은 <b>지금 하던 일이 끝난 뒤</b>다 — 넣은 직후에 읽으면 아직 False 다.</remarks>
+    property DroppedDown: Boolean read IsDropdownOpen write SetDroppedDown;
     /// <summary>값을 비운다(OnChange 없음). 날짜를 다시 넣으면 채워진다.</summary>
     procedure Clear;
     /// <summary>값이 비어 있는지. 비어 있는 동안 <c>DateTime</c> 은 마지막 값을 그대로 돌려준다.</summary>
@@ -1011,6 +1015,23 @@ begin
   end;
 
   SetSegValue(FFocusedSeg, Word(LV));
+end;
+
+procedure TDateTimePicker.SetDroppedDown(AValue: Boolean);
+begin
+  if AValue = IsDropdownOpen then
+  begin
+    Exit;
+  end;
+
+  if AValue then
+  begin
+    PostMessage(Handle, CM_SCUIA_EXPAND, 1, 0);
+  end
+  else
+  begin
+    FCalPopup.ClosePopup;
+  end;
 end;
 
 procedure TDateTimePicker.ToggleDropdown;
