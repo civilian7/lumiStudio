@@ -371,7 +371,7 @@ begin
   if not Shell.Runner.CanStart(Target) then
     Exit;
   PendingRunTo := AStopAt;
-  StartDebugger(['run', Target] + SplitArguments(Shell.Runner.RunParameters), Target);
+  StartDebugger(['run', Target] + Shell.Runner.RunArguments, Target);
 end;
 
 procedure TIdeDebugger.ApplyDebuggerEnvironment;

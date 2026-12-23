@@ -8,7 +8,7 @@ interface
 
 {$REGION 'uses'}
 uses
-  System.SysUtils, System.Classes, Vcl.WinForms, Vcl.WinControls, Vcl.PageControl, IdeApiClientView;
+  System.SysUtils, System.Classes, Vcl.WinForms, Vcl.WinControls, Vcl.PageControl, Net.ApiClient.Model, IdeApiClientView;
 {$ENDREGION}
 
 type
@@ -24,6 +24,8 @@ type
     procedure NewCollection;
     { a collection file chosen and opened }
     procedure OpenCollection;
+    { a collection made elsewhere (a service's routes), not in a file yet; taken over }
+    procedure ShowCollection(ACollection: TApiCollection);
     { the collection saved: to its file, or to a chosen one when it has none }
     procedure Save;
     procedure SaveAs;
@@ -42,7 +44,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  Vcl.Base.Dialogs, Vcl.Base.Forms, Vcl.Clipbrd, System.Lang, Win32.UI.WindowsAndMessaging, Net.ApiClient.Model,
+  Vcl.Base.Dialogs, Vcl.Base.Forms, Vcl.Clipbrd, System.Lang, Win32.UI.WindowsAndMessaging,
   IdeShell, IdeStrings;
 {$ENDREGION}
 
@@ -112,6 +114,18 @@ begin
   if not ConfirmSave then
     Exit;
   View.NewCollection;
+  SetCaption;
+end;
+
+procedure TIdeApiClient.ShowCollection(ACollection: TApiCollection);
+begin
+  Show;
+  if not ConfirmSave then
+  begin
+    ACollection.Free;
+    Exit;
+  end;
+  View.TakeCollection(ACollection);
   SetCaption;
 end;
 

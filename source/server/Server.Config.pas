@@ -87,6 +87,12 @@ type
     folder: string;
   end;
 
+  { the OpenAPI document of the services at /openapi.json, for whoever asks: it names every address and field }
+  TOpenApiConfig = record
+    serve: Boolean;
+    title, version: string;
+  end;
+
   TServerConfig = class
   strict private
     FAuth: TAuthConfig;
@@ -98,6 +104,7 @@ type
     FLimits: TLimitConfig;
     FListen: TListenConfig;
     FLog: TLogConfig;
+    FOpenApi: TOpenApiConfig;
     FPackages: TDictionary<string, string>;
     FRoot: TJsonObject;
     FServiceNames: TArray<string>;
@@ -128,6 +135,7 @@ type
     property Limits: TLimitConfig read FLimits;
     property Cors: TCorsConfig read FCors;
     property Log: TLogConfig read FLog;
+    property OpenApi: TOpenApiConfig read FOpenApi;
     property Folder: string read FFolder;
     { those to serve, in the order of the file }
     property ServiceNames: TArray<string> read FServiceNames;
@@ -155,7 +163,7 @@ uses
 {$ENDREGION}
 
 const
-  RootKeys: array of string = ['listen', 'databases', 'auth', 'limits', 'cors', 'log', 'services'];
+  RootKeys: array of string = ['listen', 'databases', 'auth', 'limits', 'cors', 'log', 'openapi', 'services'];
   { HS256 takes a key as long as its hash (RFC 7518, 3.2) }
   ShortestSigningSecret = 32;
 
@@ -240,6 +248,8 @@ begin
     FCors := TJsonMapper.FromJson<TCorsConfig>(Section('cors'));
     CheckSection('log', Section('log'), TypeInfo(TLogConfig));
     FLog := TJsonMapper.FromJson<TLogConfig>(Section('log'));
+    CheckSection('openapi', Section('openapi'), TypeInfo(TOpenApiConfig));
+    FOpenApi := TJsonMapper.FromJson<TOpenApiConfig>(Section('openapi'));
     ReadDatabases;
     ReadServices;
   except

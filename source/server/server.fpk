@@ -21,6 +21,7 @@ contains
   Server.Validation,
   Server.Secrets,
   Server.Contract,
+  Server.Tables,
   Server.Config,
   Server.Counts,
   Server.Databases,

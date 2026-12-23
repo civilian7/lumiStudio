@@ -2,16 +2,17 @@ program lumiserver;
 
 { Runs the services of a configuration, each in a package (.fpl) of the services folder.
 
-    lumiserver run       [server.json] [--services <folder>]
+    lumiserver run       [server.json] [--services <folder>] [--developer]
     lumiserver supervise [server.json] [--services <folder>]
     lumiserver service   [server.json] [--services <folder>]
-    lumiserver check     [server.json] [--services <folder>] [--databases] [--json]
-    lumiserver describe  <package.fpl> [--services <folder>] [--json]
+    lumiserver check     [server.json] [--services <folder>] [--databases] [--json] [--openapi <file>]
+    lumiserver describe  <package.fpl> [--services <folder>] [--json] [--openapi <file>]
 
-  run serves in this process until Ctrl+C, letting the requests under way finish. supervise keeps a server running in a
+  run serves in this process until Ctrl+C, letting the requests under way finish; --developer lets a request without a
+  token do everything, on this machine only (lumi run starts a service project so). supervise keeps a server running in a
   process of its own, starts it again when it dies and answers over its pipe; service is the same under the service
   manager of Windows. check looks at the configuration and the services without serving, --databases asks each database
-  too; describe shows what a package has, without a configuration. (worker is how the supervisor starts the server.)
+  too; describe shows what a package has, without a configuration; both write the services' OpenAPI document. (worker is how the supervisor starts the server.)
   The services folder is services\ beside this program. Exit codes: 0 stopped or in order, 1 nothing started, 2 requests
   cut off at the stop, 3 wrong command line. }
 
@@ -21,6 +22,7 @@ uses
   Server.Config,
   Server.Host,
   Server.Log,
+  Server.OpenApi,
   Server.Supervisor,
   Server.WindowsService,
   Server.Loader;
@@ -32,17 +34,17 @@ const
   Commands: array of string = ['run', 'supervise', 'service', 'worker', 'check', 'describe'];
   Usage =
     '''
-    lumiserver run       [server.json] [--services <folder>]
+    lumiserver run       [server.json] [--services <folder>] [--developer]
     lumiserver supervise [server.json] [--services <folder>]
     lumiserver service   [server.json] [--services <folder>]
-    lumiserver check     [server.json] [--services <folder>] [--databases] [--json]
-    lumiserver describe  <package.fpl> [--services <folder>] [--json]
+    lumiserver check     [server.json] [--services <folder>] [--databases] [--json] [--openapi <file>]
+    lumiserver describe  <package.fpl> [--services <folder>] [--json] [--openapi <file>]
     ''';
 
 type
   TCommandLine = record
-    Command, FileName, LogFolder, ServicesFolder: string;
-    AsJson, WithDatabases: Boolean;
+    Command, FileName, LogFolder, OpenApiFile, ServicesFolder: string;
+    AsJson, ForDeveloper, WithDatabases: Boolean;
     { False: it is not one of the usage's }
     function Read: Boolean;
   end;
@@ -70,8 +72,15 @@ begin
       Inc(Place);
       LogFolder := ParamStr(Place);
     end
+    else if (Argument = '--openapi') and ((Command = 'check') or (Command = 'describe')) and (Place < ParamCount) then
+    begin
+      Inc(Place);
+      OpenApiFile := ExpandFileName(ParamStr(Place));
+    end
     else if (Argument = '--json') and ((Command = 'check') or (Command = 'describe')) then
       AsJson := True
+    else if (Argument = '--developer') and (Command = 'run') then
+      ForDeveloper := True
     else if (Argument = '--databases') and (Command = 'check') then
       WithDatabases := True
     else if Argument.StartsWith('-') or (FileName <> '') then
@@ -97,6 +106,7 @@ begin
     Exit(ExitUsage);
   end;
 
+  UseOpenApi(TOpenApi.Text);
   var FileName := Line.FileName;
   var ServicesFolder := Line.ServicesFolder;
   var Load: TServiceLoader :=
@@ -112,15 +122,15 @@ begin
     end;
 
   if Line.Command = 'run' then
-    Result := RunServer(FileName, Load)
+    Result := RunServer(FileName, Load, Line.ForDeveloper)
   else if Line.Command = 'check' then
-    Result := CheckServer(FileName, Line.AsJson, Line.WithDatabases, Load)
+    Result := CheckServer(FileName, Line.AsJson, Line.WithDatabases, Load, Line.OpenApiFile)
   else if Line.Command = 'describe' then
     Result := DescribePackage(FileName, Line.AsJson,
       function: string
       begin
         Result := LoadPackageFile(FileName, ServicesFolder);
-      end)
+      end, Line.OpenApiFile)
   else if Line.Command = 'worker' then
     Result := RunWorker(ExpandFileName(FileName), ServicesFolder, Line.LogFolder, Load)
   else if Line.Command = 'supervise' then

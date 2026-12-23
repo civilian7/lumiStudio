@@ -137,7 +137,7 @@ class Server:
     """a server process of this test's own; only it is ever stopped"""
 
     def __init__(self, name, program=SERVER, package='customers.fpl', limits=None, databases=None, settings=None, auth=None,
-                 mode='run', services_folder=None):
+                 mode='run', services_folder=None, openapi=None):
         self.folder = WORK / name
         self.folder.mkdir(parents=True)
         self.database = self.folder / 'erp.db'
@@ -154,6 +154,8 @@ class Server:
         config = {'listen': {'port': 0}, 'databases': databases or {'main': {'uri': str(self.database), 'maxPool': 4}},
                   'auth': dict(auth or {'secret': 'env:SERVER_TEST_SECRET'}, issuer='erp', audience='erp-api'),
                   'log': {'folder': 'log'}, 'limits': limits or {}, 'services': services}
+        if openapi:
+            config['openapi'] = openapi
         self.config = self.folder / 'server.json'
         self.config.write_text(json.dumps(config), encoding='utf-8')
         command = [str(program), str(self.config)] if program == STATIC else \
@@ -427,6 +429,29 @@ def test_check():
     check(code == 1 and 'databases.main.maxPol' in report['errors'][0], 'check: an unknown key', str(report))
 
 
+def test_openapi():
+    server = Server('openapi', openapi={'serve': True, 'title': 'ERP'})
+    try:
+        status, document, answer = server.call('GET', '/openapi.json', roles=None)
+        check(status == 200 and document['info']['title'] == 'ERP' and '/customers/{id}' in document['paths'] and
+              answer.getheader('Content-Type', '').startswith('application/json'), 'openapi: served without a token', str(document)[:300])
+        text = json.dumps(document)
+        check(SIGNING_SECRET not in text and str(server.database) not in text, 'openapi: tells nothing of the configuration')
+        check(server.call('POST', '/openapi.json', {}, roles=None)[0] in (404, 405), 'openapi: only read')
+    finally:
+        server.stop()
+    server = Server('openapi-hidden')
+    try:
+        check(server.call('GET', '/openapi.json', roles=None)[0] == 404, 'openapi: hidden unless asked for')
+    finally:
+        server.stop()
+    path = WORK / 'openapi' / 'described.json'
+    run = subprocess.run([str(SERVER), 'describe', str(OUT / 'service' / 'customers.fpl'), '--openapi', str(path)], capture_output=True,
+                         timeout=60, env=ENVIRONMENT)
+    check(run.returncode == 0 and json.loads(path.read_text(encoding='utf-8-sig'))['paths'].keys() == document['paths'].keys(),
+          'openapi: describe writes the same routes', run.stdout.decode('utf-8', 'replace'))
+
+
 def service_of(report, name):
     return next((service for service in report['services'] if service['name'] == name), {})
 
@@ -577,7 +602,7 @@ def main():
     WORK.mkdir(parents=True)
     test_contract_source()
     tests = [lambda: test_customers('packages', SERVER), lambda: test_customers('static', STATIC), test_keys, test_dataset,
-             test_large_body, test_failures, test_check, test_packages, test_shapes, test_databases, test_protected_secrets]
+             test_large_body, test_failures, test_check, test_openapi, test_packages, test_shapes, test_databases, test_protected_secrets]
     with ThreadPoolExecutor(4) as pool:
         for result in [pool.submit(test) for test in tests]:
             try:

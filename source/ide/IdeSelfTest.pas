@@ -8838,6 +8838,114 @@ begin
     BoolToStr(JsonOk, True), ProjectIndent, Counts[0], Counts[1], Counts[2]]));
 end;
 
+{ a service project from its template: the routes, where they are registered, the API client's requests, and Run: lumiserver
+  under the debugger, stopped in the service by a request (needs bin's lumiserver: source\server\host) }
+procedure TestServiceProject;
+begin
+  if not FileExists(ExtractFilePath(ParamStr(0)) + 'lumiserver.exe') then
+    Exit;
+  var Folder := ExcludeTrailingPathDelimiter(Shell.FFolder);
+  var Work := TPath.Combine(ExtractFilePath(ExpandFileName(ParamStr(1))), 'service-project');
+  RemoveTree(Work);
+  try
+    var Template: TProjectTemplate;
+    Check('service: the template', Shell.NewProjects.FindTemplate('service', Template), '');
+    var Details := Default(TNewProjectDetails);
+    Details.Name := 'Stock';
+    Details.Title := 'Stock "in hand"';
+    Details.Version := '1.0.0';
+    Details.Location := Work;
+    var Project := Shell.NewProjects.CreateProject(Template, Details);
+    ExecuteCommand('tools.serviceRoutes');
+    var Shown := Shell.ServiceRoutes.List <> nil;
+    Check('service: its routes', Shell.LastBuildOk and Shown and (Shell.ServiceRoutes.List.Items.Count = 6),
+      BoolToStr(Shell.LastBuildOk, True) + ' ' + IntToStr(Length(Shell.ServiceRoutes.Routes)));
+    if not Shown then
+      Exit;
+    Shell.SaveScreenshot(ExtractFilePath(ExpandFileName(ParamStr(1))) + 'service-routes.bmp');
+
+    { GET /stock is the table's, GET /stock/find its own }
+    var Places := '';
+    for var I := 0 to High(Shell.ServiceRoutes.Routes) do
+    begin
+      var Route := Shell.ServiceRoutes.Routes[I];
+      if (Route.Method <> 'GET') or Route.Path.Contains('{') then
+        Continue;
+      ExecuteCommand('tools.serviceRoutes');
+      Shell.ServiceRoutes.List.SelectedIndex := I;
+      Shell.ServiceRoutes.GoToSource;
+      var Editor := Shell.ActiveEditor;
+      if Assigned(Editor) then
+        Places := Places + Trim(Editor.Lines[Editor.TextPosition.Line]) + '|';
+    end;
+    Check('service: where a route is registered', Places.Contains('ARoutes.Table<TItem>') and Places.Contains('''/find'''), Places);
+
+    ExecuteCommand('tools.serviceRoutes');
+    Shell.ServiceRoutes.OpenInApiClient;
+    var Requests := Shell.ApiClient.View.Collection.AllRequests;
+    var Added := '';
+    for var Request in Requests do
+      Added := Added + Request.Name + ' ' + Request.Url + ' ' + Request.Body.Text + '; ';
+    Check('service: its requests', (Length(Requests) = 6) and Added.Contains('{{base}}/stock/{{id}}') and
+      Added.Contains('"Quantity": 0'), Added);
+
+    { any free port: the server says which }
+    var Config := TPath.Combine(Project, 'config\server.json');
+    TFile.WriteAllText(Config, TFile.ReadAllText(Config, TEncoding.UTF8).Replace('8080', '0'), TEncoding.UTF8);
+    var Source := Shell.OpenFile(TPath.Combine(Project, 'Stock.Service.pas'));
+    var StopLine := -1;
+    for var I := 0 to Source.Lines.Count - 1 do
+      if Source.Lines[I].Contains('Query.Open;') then
+        StopLine := I;
+    Source.TextPosition := GetPosition(1, StopLine);
+    Shell.Debugging.ToggleBreakpoint;
+    ExecuteCommand('run.run');
+    var Port := 0;
+    WaitFor(function: Boolean
+      begin
+        for var I := 0 to Shell.Debugging.EventLog.Items.Count - 1 do
+        begin
+          var Said := Shell.Debugging.EventLog.Items[I].Caption;
+          var At := Said.IndexOf('listening on 127.0.0.1:');
+          if At >= 0 then
+            Port := StrToIntDef(Trim(Said.Substring(At + Length('listening on 127.0.0.1:'))), 0);
+        end;
+        Result := Port > 0;
+      end, 30000);
+    var Status := 0;
+    var Asking: TThread := nil;
+    var Seen := '';
+    if Port > 0 then
+    begin
+      Asking := TThread.CreateAnonymousThread(procedure
+        begin
+          Status := THttpClient.Default.Get(Format('http://127.0.0.1:%d/stock/find?name=pen', [Port])).StatusCode;
+        end);
+      Asking.FreeOnTerminate := False;
+      Asking.Start;
+      if WaitFor(function: Boolean begin Result := Shell.Debugging.DebugPaused; end, 15000) then
+        Seen := IntToStr(Shell.Debugging.ExecutionLine - StopLine) + ' ' + Shell.Debugging.DebugEvaluate('ACall.User.Name');
+      ExecuteCommand('run.run');
+      WaitFor(function: Boolean begin Result := Status <> 0; end, 15000);
+    end;
+    ExecuteCommand('run.reset');
+    WaitFor(function: Boolean begin Result := not Shell.Debugging.DebugRunning; end, 10000);
+    if Asking <> nil then
+    begin
+      Asking.WaitFor;
+      Asking.Free;
+    end;
+    Check('service: Run stops in it at a request', Seen.Contains('developer') and Seen.StartsWith('1 ') and (Status = 200),
+      Format('port %d, seen %s, status %d', [Port, Seen, Status]));
+    Source.TextPosition := GetPosition(1, StopLine);
+    Shell.Debugging.ToggleBreakpoint;
+  finally
+    Shell.CloseAll;
+    Shell.OpenFolder(Folder);
+    RemoveTree(Work);
+  end;
+end;
+
 { the editor's checks by name (LUMI_SELFTEST_ONLY=xmlDocKeys,commentTips): a change's own checks, alone }
 function RunEditorTest(const AName: string; AEditor: TCodeEditor): Boolean;
 begin
@@ -8848,6 +8956,8 @@ begin
     TestDesigner
   else if SameText(AName, 'build') then
     TestBuild
+  else if SameText(AName, 'service') then
+    TestServiceProject
   else if SameText(AName, 'packages') then
     TestPackages
   else if SameText(AName, 'testExplorer') then
@@ -10200,6 +10310,7 @@ begin
       not PageBack.ShowBuildProgress and (PageBack.CompletionDelay = 750) and not PageBack.AutoParameterHints and
       (PageBack.EnvironmentOverrides = 'A=1' + #10 + 'B=2'), Format('during %s, after "%s"', [DuringRun, AfterRun]));
     TestProjectDetails;
+    TestServiceProject;
     TestFormInheritance;
     { Heap Snapshots: two snapshots' lines compared (a class grown, one new, one gone), saved and opened again; a
       snapshot asked of no program says so }

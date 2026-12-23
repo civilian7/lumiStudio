@@ -40,7 +40,7 @@ uses
 
 function TypeText(AType: PTypeInfo): string;
 begin
-  Result := if AType = nil then '' else string(AType^.Name);
+  Result := if AType = nil then '' else TypeTitle(AType);
 end;
 
 procedure AddRoute(ARoute: TPipelineRoute; AEntry: TJsonObject; AWithCounts: Boolean);

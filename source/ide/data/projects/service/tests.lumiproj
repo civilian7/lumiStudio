@@ -1,0 +1,4 @@
+{
+	"main": "$(Name)Tests.fpr",
+	"paths": [".", ".."]
+}

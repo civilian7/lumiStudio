@@ -13,10 +13,13 @@ interface
 {$REGION 'uses'}
 uses
   System.SysUtils,
-  Server.Config;
+  Server.Config,
+  Server.Pipeline;
 {$ENDREGION}
 
 type
+  { writes the OpenAPI document of the services; Server.OpenApi's TOpenApi.Text is one }
+  TOpenApiText = reference to function(APipeline: TServicePipeline; const ATitle, AVersion: string): string;
   { loads the packages the configuration names; their units register their services. Raises, or adds to AErrors }
   TServiceLoader = reference to procedure(AConfig: TServerConfig; var AErrors: TArray<string>);
   { loads the one package to describe; '' or what is wrong with it }
@@ -29,8 +32,13 @@ const
   { stopped with requests cut off: they took longer than limits.drainSeconds }
   ExitCutOff = 2;
 
-{ runs until Ctrl+C, Ctrl+Break, the console's closing or StopServer }
-function RunServer(const AConfigFile: string; const ALoad: TServiceLoader = nil): Integer;
+{ from here on the server can show the document of its services ("openapi" of the configuration), check and describe can
+  write it. Without a call it has none: the package serveropenapi is not the server's own }
+procedure UseOpenApi(const AText: TOpenApiText);
+
+{ runs until Ctrl+C, Ctrl+Break, the console's closing or StopServer. ADeveloper: a request without a token is the
+  developer's, who has every role - for trying a service out, and only on an address of this machine }
+function RunServer(const AConfigFile: string; const ALoad: TServiceLoader = nil; ADeveloper: Boolean = False): Integer;
 { asks the running server to stop; returns at once }
 procedure StopServer;
 
@@ -39,11 +47,13 @@ procedure StopServer;
 function RunWorker(const AConfigFile, AServicesFolder, ALogFolder: string; const ALoad: TServiceLoader): Integer;
 
 { the configuration and the services looked at without serving: what is wrong, the services with their settings and
-  routes. AWithDatabases: and whether each database answers. AJson: as one JSON object. ExitStopped or ExitNotStarted }
-function CheckServer(const AConfigFile: string; AJson, AWithDatabases: Boolean;
-  const ALoad: TServiceLoader = nil): Integer;
+  routes. AWithDatabases: and whether each database answers. AJson: as one JSON object. AOpenApiFile: the file the OpenAPI
+  document goes to when nothing is wrong. ExitStopped or ExitNotStarted }
+function CheckServer(const AConfigFile: string; AJson, AWithDatabases: Boolean; const ALoad: TServiceLoader = nil;
+  const AOpenApiFile: string = ''): Integer;
 { the services of a package, without a configuration. Runs the package's code }
-function DescribePackage(const APackageFile: string; AJson: Boolean; const ALoad: TPackageLoad): Integer;
+function DescribePackage(const APackageFile: string; AJson: Boolean; const ALoad: TPackageLoad;
+  const AOpenApiFile: string = ''): Integer;
 
 implementation
 
@@ -58,7 +68,6 @@ uses
   Server.Databases,
   Server.Http,
   Server.Log,
-  Server.Pipeline,
   Server.Report,
   Server.Secrets,
   Server.StopSignal,
@@ -71,9 +80,24 @@ const
   { for the last answers to leave after their requests ended }
   SendSeconds = 5;
 
+var
+  OpenApiText: TOpenApiText;
+
 procedure StopServer;
 begin
   AskToStop;
+end;
+
+procedure UseOpenApi(const AText: TOpenApiText);
+begin
+  OpenApiText := AText;
+end;
+
+function OpenApiOf(APipeline: TServicePipeline; const ATitle, AVersion: string): string;
+begin
+  if not Assigned(OpenApiText) then
+    raise EServerConfig.Create('openapi: this program does not write one');
+  Result := OpenApiText(APipeline, ATitle, AVersion);
 end;
 
 function SourceOf(const ARegistration: TServiceRegistration): string;
@@ -200,7 +224,42 @@ type
   { how a server runs under a supervisor; empty for one by itself }
   TWorkerPlace = record
     ConfigFile, ServicesFolder, LogFolder: string;
+    IsDeveloper: Boolean;
   end;
+
+  { who comes without a token is the developer }
+  TDeveloperPipeline = class(TServicePipeline)
+  protected
+    function Authenticate(ARequest: TServerRequest): TServiceUser; override;
+  end;
+
+  TServicePipelineClass = class of TServicePipeline;
+
+function IsLocalAddress(const AAddress: string): Boolean;
+begin
+  Result := (AAddress = '127.0.0.1') or (AAddress = '::1') or SameText(AAddress, 'localhost');
+end;
+
+function TDeveloperPipeline.Authenticate(ARequest: TServerRequest): TServiceUser;
+begin
+  Result := inherited Authenticate(ARequest);
+  if Result <> nil then
+    Exit;
+
+  { a page of another site can make its own name lead to this machine: the browser then sends that name }
+  var Host := ARequest.Header('Host');
+  var Port := Host.LastIndexOf(':');
+  if (Port >= 0) and not Host.EndsWith(']') then
+    Host := Host.Substring(0, Port);
+  if not IsLocalAddress(Host.Replace('[', '').Replace(']', '')) then
+    Exit;
+
+  var Roles: TArray<string> := nil;
+  for var Route in Routes do
+    for var Asked in Route.Roles do
+      Roles := Roles + Asked.Split(['|']);
+  Result := TServiceUser.Create('developer', Roles);
+end;
 
 function RunConfigured(const AConfigFile: string; const APlace: TWorkerPlace; const ALoad: TServiceLoader): Integer;
 begin
@@ -212,10 +271,18 @@ begin
 
   var Databases := autofree TDatabasePools.Create(Config);
   var Tokens := autofree CreateTokenReader(Config.Auth, True);
-  var Pipeline := autofree TServicePipeline.Create(Config, Databases, Tokens);
+  if APlace.IsDeveloper and not IsLocalAddress(Config.Listen.address) then
+    raise EServerConfig.CreateFmt('listen.address: %s can be reached from outside; for a developer it must be 127.0.0.1',
+      [Config.Listen.address]);
+  var PipelineClass: TServicePipelineClass := TServicePipeline;
+  if APlace.IsDeveloper then
+    PipelineClass := TDeveloperPipeline;
+  var Pipeline := autofree PipelineClass.Create(Config, Databases, Tokens);
 
   var Errors: TArray<string> := nil;
   var Warnings := Config.Warnings;
+  if APlace.IsDeveloper then
+    Warnings := Warnings + ['for a developer: a request without a token may do everything'];
   if APlace.ConfigFile <> '' then
     Warnings := Warnings + WritableFolders([APlace.ServicesFolder, Config.Folder]);
   AddServices(Config, Pipeline, False, ALoad, Errors, Warnings);
@@ -226,6 +293,8 @@ begin
   if Length(Errors) > 0 then
     Exit;
 
+  if Config.OpenApi.serve then
+    Pipeline.OpenApi := OpenApiOf(Pipeline, Config.OpenApi.title, Config.OpenApi.version);
   { a database that is down now may be up in a minute: told, not fatal }
   Databases.FindUnreachable;
   Result := Serve(Config, Pipeline, Databases, APlace.ConfigFile, Warnings);
@@ -252,9 +321,11 @@ begin
   end;
 end;
 
-function RunServer(const AConfigFile: string; const ALoad: TServiceLoader): Integer;
+function RunServer(const AConfigFile: string; const ALoad: TServiceLoader; ADeveloper: Boolean): Integer;
 begin
-  Result := RunIn(AConfigFile, Default(TWorkerPlace), ALoad);
+  var Place := Default(TWorkerPlace);
+  Place.IsDeveloper := ADeveloper;
+  Result := RunIn(AConfigFile, Place, ALoad);
 end;
 
 function RunWorker(const AConfigFile, AServicesFolder, ALogFolder: string; const ALoad: TServiceLoader): Integer;
@@ -284,7 +355,8 @@ begin
   Result := if AReport.B['ok'] then ExitStopped else ExitNotStarted;
 end;
 
-function CheckServer(const AConfigFile: string; AJson, AWithDatabases: Boolean; const ALoad: TServiceLoader): Integer;
+function CheckServer(const AConfigFile: string; AJson, AWithDatabases: Boolean; const ALoad: TServiceLoader;
+  const AOpenApiFile: string): Integer;
 begin
   var Report := autofree TJsonObject.Create;
   { first in the text }
@@ -303,6 +375,12 @@ begin
     if AWithDatabases then
       for var Name in TServiceReport.AddDatabases(Databases, Report.A['databases']) do
         Errors := Errors + [Format('databases.%s: does not answer', [Name])];
+    if (Length(Errors) = 0) and ((AOpenApiFile <> '') or Config.OpenApi.serve) then
+    begin
+      var Text := OpenApiOf(Pipeline, Config.OpenApi.title, Config.OpenApi.version);
+      if AOpenApiFile <> '' then
+        TFile.WriteAllBytes(AOpenApiFile, TEncoding.UTF8.GetBytes(Text));
+    end;
   except
     on E: Exception do
       Errors := Errors + [E.Message];
@@ -310,7 +388,8 @@ begin
   Result := FinishReport(Report, Errors, Warnings, AJson, 'check');
 end;
 
-function DescribePackage(const APackageFile: string; AJson: Boolean; const ALoad: TPackageLoad): Integer;
+function DescribePackage(const APackageFile: string; AJson: Boolean; const ALoad: TPackageLoad;
+  const AOpenApiFile: string): Integer;
 begin
   var Report := autofree TJsonObject.Create;
   Report.B['ok'] := False;
@@ -327,7 +406,10 @@ begin
       if SameText(Registration.PackageName, Report.S['package']) then
         Pipeline.AddService(Registration, True);
     if Pipeline.Services.Count = 0 then
-      Errors := Errors + [Report.S['package'] + ' registers no service'];
+      Errors := Errors + [Report.S['package'] + ' registers no service']
+    else if AOpenApiFile <> '' then
+      TFile.WriteAllBytes(AOpenApiFile, TEncoding.UTF8.GetBytes(OpenApiOf(Pipeline,
+        ChangeFileExt(Report.S['package'], ''), '')));
     TServiceReport.AddServices(Pipeline, Report.A['services'], False);
   except
     on E: Exception do

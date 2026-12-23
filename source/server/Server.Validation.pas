@@ -16,6 +16,7 @@ interface
 {$REGION 'uses'}
 uses
   System.SysUtils,
+  System.Classes,
   System.TypInfo,
   System.Json;
 {$ENDREGION}
@@ -76,6 +77,15 @@ type
     property Choices: string read FChoices;
   end;
 
+  { the column of a table's row (ARoutes.Table) when it is not the field's name with _ between its words }
+  VColumnAttribute = class(TCustomAttribute)
+  strict private
+    FColumn: string;
+  public
+    constructor Create(const AColumn: string);
+    property Column: string read FColumn;
+  end;
+
   { what is wrong with one field: its path (Lines[2].Quantity), the rule it breaks and a sentence for a person }
   TInputFault = record
     Field, Rule, Text: string;
@@ -87,6 +97,13 @@ type
   a field left at its default). ARefuseUnknown: a key no field has is a fault too. }
 function CheckInput(AJson: TJsonObject; AType: PTypeInfo; ARefuseUnknown: Boolean = False): TInputFaults;
 
+{ The values of an address after the ? (name=value) as the JSON of the record AType, for CheckInput to look at: a name no
+  field has is left out; a text that is not of its field's type stays one, and is then a fault. The caller's to free. }
+function QueryInput(AValues: TStrings; AType: PTypeInfo): TJsonObject;
+
+{ the first field of AType an address cannot carry (a record, an array); '' when it can all }
+function UnfitQueryField(AType: PTypeInfo): string;
+
 { the faults as one text: "Memo: at most 200 characters; Lines[0].Quantity: required" }
 function FaultsText(const AFaults: TInputFaults): string;
 
@@ -94,6 +111,10 @@ function FaultsText(const AFaults: TInputFaults): string;
   date, choice, object, array), the rules they have (required, min, max, minLength, maxLength, pattern, email, choices),
   "secret" when the name says so, and what an object ("fields") or an array ("items") holds. }
 procedure DescribeFields(AType: PTypeInfo; AFields: TJsonArray);
+
+{ The name of a type for a person and a document. The compiler gives a generic one as a code (TPage$1$MGS6C...): it is
+  called by the record it holds, TPage<TOrder> as TOrderPage; an array is TArray<TOrder> }
+function TypeTitle(AType: PTypeInfo): string;
 
 { the path of the first field of AType that JSON cannot carry (a class, a pointer, a method ...); '' when all can }
 function UnfitField(AType: PTypeInfo): string;
@@ -148,6 +169,12 @@ constructor VOneOfAttribute.Create(const AChoices: string);
 begin
   inherited Create;
   FChoices := AChoices;
+end;
+
+constructor VColumnAttribute.Create(const AColumn: string);
+begin
+  inherited Create;
+  FColumn := AColumn;
 end;
 
 function IsBooleanType(AType: PTypeInfo): Boolean;
@@ -459,6 +486,64 @@ begin
   Result := Check.Faults;
 end;
 
+{ False: JSON leaves the field out }
+function FindKey(AField: TRttiField; out AKey: string): Boolean;
+begin
+  AKey := AField.Name;
+  Result := True;
+  for var Attribute in AField.GetAttributes do
+    if Attribute is JsonNameAttribute then
+      AKey := JsonNameAttribute(Attribute).Name
+    else if Attribute is JsonIgnoreAttribute then
+      Result := False;
+end;
+
+function QueryInput(AValues: TStrings; AType: PTypeInfo): TJsonObject;
+begin
+  Result := TJsonObject.Create;
+  var Context := TRttiContext.Create;
+  for var Field in Context.GetType(AType).GetFields do
+  begin
+    var Key: string;
+    if not FindKey(Field, Key) then
+      Continue;
+    var Place := AValues.IndexOfName(Key);
+    if Place < 0 then
+      Continue;
+
+    var Text := AValues.ValueFromIndex[Place];
+    var Kind := Field.FieldType.TypeKind;
+    { ?from= says nothing of a number or a date }
+    if (Text = '') and not (Kind in TextKinds) then
+      Continue;
+    var Whole: Int64;
+    var Number: Double;
+    if (Kind in [tkInteger, tkInt64]) and TryStrToInt64(Text, Whole) then
+      Result.L[Key] := Whole
+    else if (Kind = tkFloat) and not IsDateType(Field.FieldType.Handle) and
+      TryStrToFloat(Text, Number, TFormatSettings.Invariant) then
+      Result.F[Key] := Number
+    else if IsBooleanType(Field.FieldType.Handle) and (SameText(Text, 'true') or SameText(Text, 'false')) then
+      Result.B[Key] := SameText(Text, 'true')
+    else
+      Result.S[Key] := Text;
+  end;
+end;
+
+function UnfitQueryField(AType: PTypeInfo): string;
+begin
+  Result := UnfitField(AType);
+  if Result <> '' then
+    Exit;
+  var Context := TRttiContext.Create;
+  for var Field in Context.GetType(AType).GetFields do
+  begin
+    var Key: string;
+    if FindKey(Field, Key) and (Field.FieldType.TypeKind in [tkRecord, tkDynArray]) then
+      Exit(Field.Name);
+  end;
+end;
+
 function FaultsText(const AFaults: TInputFaults): string;
 begin
   Result := '';
@@ -580,6 +665,29 @@ procedure DescribeFields(AType: PTypeInfo; AFields: TJsonArray);
 begin
   var Writer := autofree TShapeWriter.Create;
   Writer.WriteFields(AType, AFields);
+end;
+
+function TypeTitle(AType: PTypeInfo): string;
+begin
+  if AType^.Kind = tkDynArray then
+    Exit('TArray<' + TypeTitle(GetTypeData(AType)^.ElType2) + '>');
+  Result := string(AType^.Name);
+  var Code := Result.IndexOfAny(['$', '<']);
+  if Code < 0 then
+    Exit;
+
+  Result := Result.Substring(0, Code);
+  if AType^.Kind <> tkRecord then
+    Exit;
+  var Context := TRttiContext.Create;
+  for var Field in Context.GetType(AType).GetFields do
+  begin
+    var Held := Field.FieldType.Handle;
+    if Held^.Kind = tkDynArray then
+      Held := GetTypeData(Held)^.ElType2;
+    if Held^.Kind = tkRecord then
+      Exit(TypeTitle(Held) + (if Result.StartsWith('T') then Result.Substring(1) else Result));
+  end;
 end;
 
 function UnfitField(AType: PTypeInfo): string;

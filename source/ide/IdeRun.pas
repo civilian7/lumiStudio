@@ -55,6 +55,11 @@ type
     procedure WriteRunSettings(const AFolder: string; const ASettings: TRunSettings);
     { what Run starts: the host program when the project has one, else the program built; its working folder }
     function RunTarget: string;
+    { a service project's server configuration ("server" of .lumiproj), when no host program is set: Run starts lumiserver
+      with it and the package built; '' for any other project }
+    function ServerConfig: string;
+    { the arguments of what Run starts: the project's own after the server's }
+    function RunArguments: TArray<string>;
     { ATarget is a program; a package or a library needs a host one (Delphi's): said }
     function CanStart(const ATarget: string): Boolean;
     function RunFolder: string;
@@ -78,7 +83,7 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.IOUtils, Win32.System.Threading, System.Json, System.Lang, System.Process, System.UITypes, Vcl.Base.Dialogs, IdeShell, IdeStrings, LumiProjectFile;
+  System.IOUtils, Win32.System.Threading, System.Json, System.Lang, System.Process, System.UITypes, Vcl.Base.Dialogs, IdeShell, IdeStrings, IdeToolPaths, LumiProjectFile;
 {$ENDREGION}
 
 type
@@ -388,7 +393,34 @@ begin
   Result := Shell.LastOutput;
   var Host := ReadRunSettings(Shell.FFolder).Host;
   if Host <> '' then
-    Result := ExpandFileName(TPath.Combine(Shell.FFolder, Host));
+    Result := ExpandFileName(TPath.Combine(Shell.FFolder, Host))
+  else if ServerConfig <> '' then
+    Result := ExtractFilePath(LumiExePath) + 'lumiserver.exe';
+end;
+
+function TIdeRun.ServerConfig: string;
+begin
+  Result := '';
+  var ProjectFile := ProjectFileFor(Shell.FFolder);
+  if (Shell.FFolder = '') or not FileExists(ProjectFile) or (ReadRunSettings(Shell.FFolder).Host <> '') then
+    Exit;
+  var Doc := ParseJsonObject(TFile.ReadAllText(ProjectFile, TEncoding.UTF8));
+  if Doc = nil then
+    Exit;
+  try
+    if Doc.S['server'] <> '' then
+      Result := ExpandFileName(TPath.Combine(Shell.FFolder, Doc.S['server']));
+  finally
+    Doc.Free;
+  end;
+end;
+
+function TIdeRun.RunArguments: TArray<string>;
+begin
+  Result := nil;
+  if ServerConfig <> '' then
+    Result := ['run', ServerConfig, '--services', ExtractFileDir(Shell.LastOutput), '--developer'];
+  Result := Result + SplitArguments(RunParameters);
 end;
 
 function TIdeRun.CanStart(const ATarget: string): Boolean;
@@ -407,6 +439,8 @@ begin
   var Folder := ReadRunSettings(Shell.FFolder).Folder;
   if Folder <> '' then
     Result := ExpandFileName(TPath.Combine(Shell.FFolder, Folder))
+  else if ServerConfig <> '' then
+    Result := ExtractFilePath(ServerConfig)
   else
     Result := ExtractFilePath(RunTarget);
 end;
@@ -428,7 +462,7 @@ begin
     Shell.BuildForDebugging := False;
   end;
   if Shell.LastBuildOk and (Shell.LastOutput <> '') and CanStart(RunTarget) then
-    ProfileProgram(RunTarget, SplitArguments(RunParameters));
+    ProfileProgram(RunTarget, RunArguments);
 end;
 
 function TIdeRun.RunningPrograms: TArray<TRunningProgram>;
@@ -493,7 +527,7 @@ begin
   Shell.StartLeakReport(Target);
   try
     try
-      Running := TStartedProgram.Create(Target, SplitArguments(RunParameters), RunFolder,
+      Running := TStartedProgram.Create(Target, RunArguments, RunFolder,
         RunEnvironment + Shell.ProgramLog.RelayEnvironment);
     except
       on EElevationRequired do
@@ -502,7 +536,7 @@ begin
         if not ConfirmElevation(SRes(@SElevateRun, [ExtractFileName(Target)])) then
           Exit;
         try
-          Running := TStartedProgram.CreateElevated(Target, SplitArguments(RunParameters), RunFolder);
+          Running := TStartedProgram.CreateElevated(Target, RunArguments, RunFolder);
         except
           on E: Exception do
           begin

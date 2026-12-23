@@ -348,6 +348,7 @@ tools|도구(&T)|&Tools|
     tools.apiClient.new|새 컬렉션(&N)|&New Collection|
     tools.apiClient.open|컬렉션 열기(&O)...|&Open Collection...|
     tools.apiClient.importCurl|클립보드의 curl 가져오기(&C)|Import &curl from Clipboard|
+  tools.serviceRoutes|서비스 경로(&V)|Ser&vice Routes||folder
   -
   tools.settings|설정 옮기기(&S)|&Settings Transfer|
     tools.importDelphiSettings|델파이 설정 가져오기(&D)...|Import &Delphi Settings...|
@@ -518,7 +519,7 @@ MENU_ICONS = {
     'component.installPackages': 'plugin', 'component.packageEditor': 'plugin',
     'tools.options': 'settings', 'tools.repository': 'database', 'tools.templateLibraries': 'file-template', 'tools.themeEditor': 'theme-dark',
     'tools.importDelphiSettings': 'file-open', 'options.export': 'export', 'options.import': 'file-open',
-    'tools.configureTools': 'settings', 'tools.apiClient.show': 'globe', 'tools.apiClient.new': 'file-new', 'tools.apiClient.open': 'file-open', 'tools.apiClient.importCurl': 'terminal', 'tools.restartElevated': 'shield', 'tools.languageEditor': 'globe-outline',
+    'tools.configureTools': 'settings', 'tools.apiClient.show': 'globe', 'tools.apiClient.new': 'file-new', 'tools.apiClient.open': 'file-open', 'tools.apiClient.importCurl': 'terminal', 'tools.serviceRoutes': 'list-bullet', 'tools.restartElevated': 'shield', 'tools.languageEditor': 'globe-outline',
     'view.newEditWindow': 'file-new', 'window.next': 'tab-next', 'window.list': 'list-bullet', 'window.saveFileSet': 'file-save',
     'window.openFileSet': 'folder-open', 'window.deleteFileSet': 'trash',
     'help.contents': 'help', 'help.gettingStarted': 'book', 'help.whatsNew': 'sparkles', 'help.bugReport': 'bug',

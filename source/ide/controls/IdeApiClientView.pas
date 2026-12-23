@@ -115,6 +115,8 @@ type
     procedure NewCollection;
     /// <summary>파일을 연다 — 같은 폴더의 환경 파일도 읽는다.</summary>
     procedure OpenFile(const AFileName: string);
+    /// <summary>다른 곳에서 만든 컬렉션을 연다(파일 없음). 소유권을 넘겨받는다.</summary>
+    procedure TakeCollection(const ACollection: TApiCollection);
     /// <summary>저장한다. <c>AFileName</c> 이 비면 지금 파일에.</summary>
     procedure SaveFile(const AFileName: string = '');
     /// <summary>요청을 보낸다(보내는 중이면 취소).</summary>
@@ -900,6 +902,24 @@ begin
   FCollection.Name := SRes(@SApiViewNewCollection);
   FCollection.Variables := [TApiKeyValue.Create('base', 'http://127.0.0.1:8101')];
   FCollection.Root.AddRequest(SRes(@SApiViewNewRequest), 'GET', '{{base}}/health/ready');
+  FFileName := '';
+  ReloadEnvironments;
+  RebuildTree;
+  RebuildHistory;
+  var LFirst := FCollection.AllRequests;
+  if Length(LFirst) > 0 then
+  begin
+    SelectItem(LFirst[0]);
+  end;
+
+  SetModified(False);
+end;
+
+procedure TApiClientView.TakeCollection(const ACollection: TApiCollection);
+begin
+  FCurrent := nil;
+  FCollection.Free;
+  FCollection := ACollection;
   FFileName := '';
   ReloadEnvironments;
   RebuildTree;

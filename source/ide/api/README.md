@@ -810,6 +810,7 @@ Arguments: `name: type`, `?` when optional.
 | `tools.options` | Options |  |  |
 | `tools.repository` | Repository |  |  |
 | `tools.restartElevated` | Restart lumiStudio as administrator (UAC), its folder open again; changed files saved first |  |  |
+| `tools.serviceRoutes` | Show the routes of the open service project |  |  |
 | `tools.templateLibraries` | Template Libraries |  |  |
 | `tools.themeEditor` | Theme Editor |  |  |
 

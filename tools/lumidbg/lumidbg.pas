@@ -401,6 +401,71 @@ begin
     Result := MainThread;
 end;
 
+{ ---- the modules' lines ---- }
+
+var
+  Variables: TDebugInfo;
+  { the loaded modules' line tables (a package's from its .dbg beside it, -Xg) and their load offsets: the
+    stack and a stop show the RTL's files and lines; stepping stays in the program's own code }
+  ModuleLines: TList<TLineTable>;
+  ModuleOffsets: TList<Int64>;
+  { how far it reaches when the module is the program's own code too: a package with its debug information in it, as a
+    project's build makes one (a plug-in, a service). Breakpoints, steps and variables work there. 0: the platform's }
+  ModuleSizes: TList<UInt64>;
+  { their routines (the call stack's names), read when a frame first needs them; nil until then }
+  ModuleInfos: TList<TDebugInfo>;
+  { every module loaded (the program first): where, and its file's name - a frame without lines is
+    module+offset }
+  LoadedBases: TList<UInt64>;
+  LoadedNames: TStringList;
+  { the own module Lines, LoadOffset and Variables are of; -1: the program, whose own are kept here meanwhile }
+  ActiveModule: Integer = -1;
+  ProgramLines: TLineTable;
+  ProgramOffset: Int64;
+  ProgramVariables: TDebugInfo;
+
+procedure UseSources(AModule: Integer);
+begin
+  if AModule = ActiveModule then
+    Exit;
+  if ActiveModule < 0 then
+  begin
+    ProgramLines := Lines;
+    ProgramOffset := LoadOffset;
+    ProgramVariables := Variables;
+  end;
+  ActiveModule := AModule;
+  if AModule < 0 then
+  begin
+    Lines := ProgramLines;
+    LoadOffset := ProgramOffset;
+    Variables := ProgramVariables;
+    Exit;
+  end;
+  Lines := ModuleLines[AModule];
+  LoadOffset := ModuleOffsets[AModule];
+  if ModuleInfos[AModule] = nil then
+    ModuleInfos[AModule] := TDebugInfo.Create(Lines, @ReadMemory);
+  Variables := ModuleInfos[AModule];
+  Variables.Write := @WriteMemory;
+  Variables.LoadOffset := LoadOffset;
+end;
+
+{ Lines, LoadOffset and Variables those of the code at AAddress: an own module's, else the program's }
+procedure UseSourcesOf(AAddress: UInt64);
+begin
+  for var I := 0 to ModuleLines.Count - 1 do
+  begin
+    var Base := UInt64(ModuleOffsets[I] + Int64(ModuleLines[I].ImageBase));
+    if (AAddress >= Base) and (AAddress - Base < ModuleSizes[I]) then
+    begin
+      UseSources(I);
+      Exit;
+    end;
+  end;
+  UseSources(-1);
+end;
+
 { ---- breakpoints ---- }
 
 function BreakpointAt(AAddress: UInt64): Integer;
@@ -442,26 +507,43 @@ end;
 procedure SetBreakpoint(const AFile: string; ALine: Integer; const ACondition: string = ''; APassCount: Integer = 0;
   ANoBreak: Boolean = False; const ALog: string = ''; const AEval: string = ''; AQuiet: Boolean = False);
 begin
-  var Actual: Integer;
-  var Addresses := Lines.AddressesOf(AFile, ALine, Actual);
-  var Result_ := JsonObjectOf(['event', 'breakpoint', 'file', AFile, 'line', Actual, 'verified', Length(Addresses) > 0]);
-  for var Address in Addresses do
+  var Actual := 0;
+  var IsFound := False;
+  { the program, then each module of its own code }
+  for var Module := -1 to ModuleLines.Count - 1 do
   begin
-    var At := UInt64(Int64(Address) + LoadOffset);
-    Arm(At, AFile, Actual, False);
-    var Index := BreakpointAt(At);
-    if Index >= 0 then
+    if (Module >= 0) and (ModuleSizes[Module] = 0) then
+      Continue;
+    UseSources(Module);
+    var ModuleLine: Integer;
+    var Addresses := Lines.AddressesOf(AFile, ALine, ModuleLine);
+    if Length(Addresses) = 0 then
+      Continue;
+    IsFound := True;
+    Actual := ModuleLine;
+    for var Address in Addresses do
     begin
-      var Breakpoint := Breakpoints[Index];
-      Breakpoint.Condition := ACondition;
-      Breakpoint.PassCount := APassCount;
-      Breakpoint.Hits := 0;
-      Breakpoint.NoBreak := ANoBreak;
-      Breakpoint.LogText := ALog;
-      Breakpoint.EvalText := AEval;
-      Breakpoints[Index] := Breakpoint;
+      var At := UInt64(Int64(Address) + LoadOffset);
+      { set already, before another module came: its passes go on }
+      if AQuiet and (BreakpointAt(At) >= 0) and not Breakpoints[BreakpointAt(At)].Temporary then
+        Continue;
+      Arm(At, AFile, Actual, False);
+      var Index := BreakpointAt(At);
+      if Index >= 0 then
+      begin
+        var Breakpoint := Breakpoints[Index];
+        Breakpoint.Condition := ACondition;
+        Breakpoint.PassCount := APassCount;
+        Breakpoint.Hits := 0;
+        Breakpoint.NoBreak := ANoBreak;
+        Breakpoint.LogText := ALog;
+        Breakpoint.EvalText := AEval;
+        Breakpoints[Index] := Breakpoint;
+      end;
     end;
   end;
+  UseSources(-1);
+  var Result_ := JsonObjectOf(['event', 'breakpoint', 'file', AFile, 'line', Actual, 'verified', IsFound]);
   if AQuiet then
     Result_.Free
   else
@@ -471,21 +553,28 @@ end;
 { run to cursor: a temporary breakpoint that stops (each address of the line) }
 function RunTo(const AFile: string; ALine: Integer): Boolean;
 begin
-  var Actual: Integer;
-  var Addresses := Lines.AddressesOf(AFile, ALine, Actual);
-  Result := Length(Addresses) > 0;
-  { every address of the line: the program's begin has the end's too, and which one runs first is not known }
-  for var Address in Addresses do
+  Result := False;
+  for var Module := -1 to ModuleLines.Count - 1 do
   begin
-    var At := UInt64(Int64(Address) + LoadOffset);
-    if BreakpointAt(At) >= 0 then
+    if (Module >= 0) and (ModuleSizes[Module] = 0) then
       Continue;
-    Arm(At, AFile, Actual, True);
-    var Index := BreakpointAt(At);
-    var Breakpoint := Breakpoints[Index];
-    Breakpoint.RunTo := True;
-    Breakpoints[Index] := Breakpoint;
+    UseSources(Module);
+    var Actual: Integer;
+    { every address of the line: the program's begin has the end's too, and which one runs first is not known }
+    for var Address in Lines.AddressesOf(AFile, ALine, Actual) do
+    begin
+      Result := True;
+      var At := UInt64(Int64(Address) + LoadOffset);
+      if BreakpointAt(At) >= 0 then
+        Continue;
+      Arm(At, AFile, Actual, True);
+      var Index := BreakpointAt(At);
+      var Breakpoint := Breakpoints[Index];
+      Breakpoint.RunTo := True;
+      Breakpoints[Index] := Breakpoint;
+    end;
   end;
+  UseSources(-1);
 end;
 
 { Delphi's Trace to Next Source Line: every statement of AFolder's sources stops the thread that gets there first - a
@@ -493,6 +582,7 @@ end;
 function RunToAnyLine(const AFolder: string; AFrom: UInt64): Boolean;
 begin
   Result := False;
+  UseSourcesOf(AFrom);
   var Beside := ExtractFilePath(ParamStr(2));
   var Prefix := LowerCase(IncludeTrailingPathDelimiter(AFolder));
   var FromFile := '';
@@ -536,6 +626,7 @@ begin
   var Line := 0;
   if Readable then
   begin
+    UseSourcesOf(AAddress);
     if not Lines.LineOf(UInt64(Int64(AAddress) - LoadOffset), FileName, Line) then
     begin
       FileName := '';
@@ -575,20 +666,9 @@ end;
 
 function LineAt(AAddress: UInt64; out AFile: string; out ALine: Integer): Boolean;
 begin
+  UseSourcesOf(AAddress);
   Result := Lines.LineOf(UInt64(Int64(AAddress) - LoadOffset), AFile, ALine);
 end;
-
-var
-  { the loaded modules' line tables (a package's from its .dbg beside it, -Xg) and their load offsets: the
-    stack and a stop show the RTL's files and lines; stepping stays in the program's own }
-  ModuleLines: TList<TLineTable>;
-  ModuleOffsets: TList<Int64>;
-  { their routines (the call stack's names), read when a frame first needs them; nil until then }
-  ModuleInfos: TList<TDebugInfo>;
-  { every module loaded (the program first): where, and its file's name - a frame without lines is
-    module+offset }
-  LoadedBases: TList<UInt64>;
-  LoadedNames: TStringList;
 
 { the program's line table: from the program, else from its .dbg beside it (-Xg, .gnu_debuglink) }
 function LoadProgramLines(ALines: TLineTable; const AExe: string): Boolean;
@@ -649,12 +729,17 @@ begin
         Source := IncludeTrailingPathDelimiter(Trim(Folder)) + ExtractFileName(Source);
         Break;
       end;
+  { the platform's packages have theirs beside them, a project's in it (a system DLL has none) }
+  var Size: Cardinal := 0;
   if not FileExists(Source) then
   begin
-    { only the platform's packages carry line information (a system DLL has none) }
     if not SameText(ExtractFileExt(APath), '.fpl') then
       Exit;
     Source := APath;
+    { the image's size, from its header }
+    var Header: Cardinal := 0;
+    if not ReadMemory(ABase + $3C, @Header, 4) or not ReadMemory(ABase + Header + 24 + 56, @Size, 4) then
+      Size := 0;
   end;
   var Table := TLineTable.Create;
   try
@@ -662,11 +747,42 @@ begin
     begin
       ModuleLines.Add(Table);
       ModuleOffsets.Add(Int64(ABase) - Int64(Table.ImageBase));
+      ModuleSizes.Add(Size);
       ModuleInfos.Add(nil);
       Table := nil;
     end;
   finally
     Table.Free;
+  end;
+end;
+
+{ a module gone from the process: its code, with the breakpoints written into it, too }
+procedure DropModule(ABase: UInt64);
+begin
+  var ModuleName: string;
+  var Offset: UInt64;
+  for var I := Breakpoints.Count - 1 downto 0 do
+    if ModuleAt(Breakpoints[I].Address, ModuleName, Offset) and (Breakpoints[I].Address - Offset = ABase) then
+      Breakpoints.Delete(I);
+  if ModuleAt(RearmAddress, ModuleName, Offset) and (RearmAddress - Offset = ABase) then
+    RearmAddress := 0;
+
+  UseSources(-1);
+  for var I := ModuleLines.Count - 1 downto 0 do
+    if UInt64(ModuleOffsets[I] + Int64(ModuleLines[I].ImageBase)) = ABase then
+    begin
+      ModuleInfos[I].Free;
+      ModuleLines[I].Free;
+      ModuleInfos.Delete(I);
+      ModuleLines.Delete(I);
+      ModuleOffsets.Delete(I);
+      ModuleSizes.Delete(I);
+    end;
+  var Loaded := LoadedBases.IndexOf(ABase);
+  if Loaded >= 0 then
+  begin
+    LoadedBases.Delete(Loaded);
+    LoadedNames.Delete(Loaded);
   end;
 end;
 
@@ -983,7 +1099,6 @@ begin
 end;
 
 var
-  Variables: TDebugInfo;
   { data breakpoints (Delphi's): up to four addresses whose writes stop the program, in DR0..DR3 of every thread }
   WatchAddresses: array[0..3] of UInt64;
   WatchSizes: array[0..3] of Integer;
@@ -994,6 +1109,7 @@ procedure EnsureVariables; forward;
 function InsideStatement(AAddress: UInt64): Boolean;
 begin
   Result := False;
+  UseSourcesOf(AAddress);
   EnsureVariables;
   var Start := Variables.RoutineStart(Variables.RoutineAt(AAddress));
   var FileName, BeginFile: string;
@@ -1045,7 +1161,7 @@ begin
   ApplyWatches(MainThread);
 end;
 
-{ a frame's registers (0 the stopped one): frame pointers up the chain. Stopped on a routine's first
+{ a frame's registers (0 the stopped one), and the sources of its code in use: frame pointers up the chain. Stopped on a routine's first
   instructions (push rbp; mov rbp, rsp not done yet) its frame is the one being made }
 function FrameRegisters(AFrame: Integer; out ARegisters: TRegisters): Boolean;
 begin
@@ -1064,6 +1180,8 @@ begin
   ARegisters[8] := Context^.R8;
   ARegisters[9] := Context^.R9;
   { where the caller's frame comes from }
+  UseSourcesOf(Rip);
+  EnsureVariables;
   var Start := Variables.RoutineStart(Variables.RoutineAt(Rip));
   var CallerRbp, CallerRip, CallerRsp: UInt64;
   if (Start <> 0) and (Rip = Start) and (ReadByte(Start) = $55) then
@@ -1101,6 +1219,8 @@ begin
   ARegisters[7] := Rsp;
   { a return address is after its call: one byte back is in the calling line }
   ARegisters[16] := if AFrame = 0 then Rip else Rip - 1;
+  UseSourcesOf(ARegisters[16]);
+  EnsureVariables;
   Result := True;
 end;
 
@@ -1118,7 +1238,9 @@ type
     Threads: TDictionary<Cardinal, THandle>;
     ModuleLines: TList<TLineTable>;
     ModuleOffsets: TList<Int64>;
+    ModuleSizes: TList<UInt64>;
     ModuleInfos: TList<TDebugInfo>;
+    ActiveModule: Integer;
     LoadedBases: TList<UInt64>;
     LoadedNames: TStringList;
     Variables: TDebugInfo;
@@ -1147,6 +1269,9 @@ procedure SaveCurrent;
 begin
   if Current = nil then
     Exit;
+  { Lines and Variables of a state are the program's }
+  Current.ActiveModule := ActiveModule;
+  UseSources(-1);
   Current.Id := ProcessId;
   Current.Handle := Process;
   Current.MainThread := MainThread;
@@ -1157,6 +1282,7 @@ begin
   Current.Threads := Threads;
   Current.ModuleLines := ModuleLines;
   Current.ModuleOffsets := ModuleOffsets;
+  Current.ModuleSizes := ModuleSizes;
   Current.ModuleInfos := ModuleInfos;
   Current.LoadedBases := LoadedBases;
   Current.LoadedNames := LoadedNames;
@@ -1173,11 +1299,13 @@ begin
   Current.StepFile := StepFile;
   Current.StepFrame := StepFrame;
   Current.PauseAsked := PauseAsked;
+  UseSources(Current.ActiveModule);
 end;
 
 procedure LoadState(AState: TProcessState);
 begin
   Current := AState;
+  ActiveModule := -1;
   ProcessId := AState.Id;
   Process := AState.Handle;
   MainThread := AState.MainThread;
@@ -1188,6 +1316,7 @@ begin
   Threads := AState.Threads;
   ModuleLines := AState.ModuleLines;
   ModuleOffsets := AState.ModuleOffsets;
+  ModuleSizes := AState.ModuleSizes;
   ModuleInfos := AState.ModuleInfos;
   LoadedBases := AState.LoadedBases;
   LoadedNames := AState.LoadedNames;
@@ -1204,6 +1333,7 @@ begin
   StepFile := AState.StepFile;
   StepFrame := AState.StepFrame;
   PauseAsked := AState.PauseAsked;
+  UseSources(AState.ActiveModule);
 end;
 
 { the globals: that process's (nothing when it is not one of them) }
@@ -1230,6 +1360,8 @@ begin
   Result.Threads := TDictionary<Cardinal, THandle>.Create;
   Result.ModuleLines := TList<TLineTable>.Create;
   Result.ModuleOffsets := TList<Int64>.Create;
+  Result.ModuleSizes := TList<UInt64>.Create;
+  Result.ActiveModule := -1;
   Result.ModuleInfos := TList<TDebugInfo>.Create;
   Result.LoadedBases := TList<UInt64>.Create;
   Result.LoadedNames := TStringList.Create;
@@ -1256,7 +1388,7 @@ begin
   end;
 end;
 
-{ the source breakpoints asked for, set in the current process (a child just started) }
+{ the source breakpoints asked for, set in the current process (a child just started, a module of its own code loaded) }
 procedure ApplyRequestedBreaks;
 begin
   for var Index := 0 to RequestedBreaks.Count - 1 do
@@ -1323,6 +1455,7 @@ function RoutineAtAny(AAddress: UInt64): string;
 begin
   Result := '';
   try
+    UseSourcesOf(AAddress);
     EnsureVariables;
     Result := Variables.QualifiedName(Variables.RoutineAt(AAddress));
     if Result <> '' then
@@ -1997,12 +2130,11 @@ begin
     begin
       SetBreakpoint(Command.S['file'], Command.I['line'], Command.S['condition'], Command.I['passCount'],
         not (not Command.Contains('break') or Command.B['break']), Command.S['log'], Command.S['eval']);
+      { kept for what comes later: a child process, a module }
+      var Asked := Command.ToJSON;
+      RequestedBreaks.Values[LowerCase(ExtractFileName(Command.S['file'])) + '|' + IntToStr(Command.I['line'])] := Asked;
       if FollowChildren then
-      begin
-        var Asked := Command.ToJSON;
-        RequestedBreaks.Values[LowerCase(ExtractFileName(Command.S['file'])) + '|' + IntToStr(Command.I['line'])] := Asked;
         BreakpointElsewhere(Asked, '', 0);
-      end;
     end
     else if (Name = 'breakAddress') or (Name = 'clearAddress') then
     begin
@@ -2137,11 +2269,9 @@ begin
       var Cleared := Command.S['file'];
       var ClearedLine: Integer := Command.I['line'];
       ClearBreakpoint(Cleared, ClearedLine);
+      RequestedBreaks.Values[LowerCase(ExtractFileName(Cleared)) + '|' + IntToStr(ClearedLine)] := '';
       if FollowChildren then
-      begin
-        RequestedBreaks.Values[LowerCase(ExtractFileName(Cleared)) + '|' + IntToStr(ClearedLine)] := '';
         BreakpointElsewhere('', Cleared, ClearedLine);
-      end;
     end
     else if Name = 'stack' then
     begin
@@ -2430,6 +2560,7 @@ end;
   its file), the most first, then the total }
 procedure EmitProfile;
 begin
+  UseSources(-1);
   EnsureVariables;
   var Routines := TDictionary<string, Integer>.Create;
   var Places := TDictionary<string, Integer>.Create;
@@ -2586,6 +2717,8 @@ begin
             CloseHandle(Event.LoadDll.hFile);
           AddLoaded(UInt64(PtrUInt(Event.LoadDll.lpBaseOfDll)), Path);
           LoadModuleLines(Path, UInt64(PtrUInt(Event.LoadDll.lpBaseOfDll)));
+          if (ModuleSizes.Count > 0) and (ModuleSizes.Last > 0) then
+            ApplyRequestedBreaks;
           Emit(JsonObjectOf(['event', 'module', 'path', Path, 'base', '$' + IntToHex(PtrUInt(Event.LoadDll.lpBaseOfDll), 16)]));
           { a module load breakpoint: stopped on its loading thread (continue resumes it) }
           var Wanted := False;
@@ -2599,6 +2732,8 @@ begin
             Continue;
           end;
         end;
+      UNLOAD_DLL_DEBUG_EVENT:
+        DropModule(UInt64(PtrUInt(Event.UnloadDll.lpBaseOfDll)));
       OUTPUT_DEBUG_STRING_EVENT:
         begin
           var Info := Event.DebugString;
@@ -3076,6 +3211,7 @@ begin
   Commands := TThreadList.Create;
   ModuleLines := TList<TLineTable>.Create;
   ModuleOffsets := TList<Int64>.Create;
+  ModuleSizes := TList<UInt64>.Create;
   ModuleInfos := TList<TDebugInfo>.Create;
   LoadedBases := TList<UInt64>.Create;
   LoadedNames := TStringList.Create;

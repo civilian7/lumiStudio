@@ -291,6 +291,7 @@ resourcestring
   SCmdToolsApiClientNew = '새 컬렉션(&N)';
   SCmdToolsApiClientOpen = '컬렉션 열기(&O)...';
   SCmdToolsApiClientImportCurl = '클립보드의 curl 가져오기(&C)';
+  SCmdToolsServiceRoutes = '서비스 경로(&V)';
   SCmdToolsSettings = '설정 옮기기(&S)';
   SCmdToolsImportDelphiSettings = '델파이 설정 가져오기(&D)...';
   SCmdOptionsExport = '설정 내보내기(&X)...';
@@ -352,7 +353,7 @@ type
   end;
 
 const
-  MenuEntries: array[0..373] of TMenuEntry = (
+  MenuEntries: array[0..374] of TMenuEntry = (
     (Level: 0; Id: 'file'; Title: @SCmdFile; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
     (Level: 1; Id: 'file.new'; Title: @SCmdFileNew; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
     (Level: 2; Id: 'file.new.project'; Title: @SCmdFileNewProject; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
@@ -684,6 +685,7 @@ const
     (Level: 2; Id: 'tools.apiClient.new'; Title: @SCmdToolsApiClientNew; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 2; Id: 'tools.apiClient.open'; Title: @SCmdToolsApiClientOpen; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 2; Id: 'tools.apiClient.importCurl'; Title: @SCmdToolsApiClientImportCurl; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
+    (Level: 1; Id: 'tools.serviceRoutes'; Title: @SCmdToolsServiceRoutes; Shortcut: ''; IsMenu: False; When: 'folder'; Hidden: False),
     (Level: 1; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'tools.settings'; Title: @SCmdToolsSettings; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
     (Level: 2; Id: 'tools.importDelphiSettings'; Title: @SCmdToolsImportDelphiSettings; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
@@ -770,7 +772,7 @@ const
     (Bar: 'align'; Id: 'designer.align.spaceAcross'; Icon: 'align-distribute'),
     (Bar: 'align'; Id: 'designer.align.spaceDown'; Icon: 'align-distribute'));
 
-  MenuIcons: array[0..222] of TMenuIcon = (
+  MenuIcons: array[0..223] of TMenuIcon = (
     (Id: 'file.new.project'; Icon: 'folder-new'),
     (Id: 'file.new.document'; Icon: 'file-new'),
     (Id: 'file.new.vclApp'; Icon: 'layout'),
@@ -980,6 +982,7 @@ const
     (Id: 'tools.apiClient.new'; Icon: 'file-new'),
     (Id: 'tools.apiClient.open'; Icon: 'file-open'),
     (Id: 'tools.apiClient.importCurl'; Icon: 'terminal'),
+    (Id: 'tools.serviceRoutes'; Icon: 'list-bullet'),
     (Id: 'tools.restartElevated'; Icon: 'shield'),
     (Id: 'tools.languageEditor'; Icon: 'globe-outline'),
     (Id: 'view.newEditWindow'; Icon: 'file-new'),
@@ -1206,7 +1209,7 @@ begin
 end;
 
 const
-  IdeMenuItems: array[0..311] of TResStringItem = (
+  IdeMenuItems: array[0..312] of TResStringItem = (
     (Res: @SCmdFile; Name: 'SCmdFile'),
     (Res: @SCmdFileNew; Name: 'SCmdFileNew'),
     (Res: @SCmdFileNewProject; Name: 'SCmdFileNewProject'),
@@ -1484,6 +1487,7 @@ const
     (Res: @SCmdToolsApiClientNew; Name: 'SCmdToolsApiClientNew'),
     (Res: @SCmdToolsApiClientOpen; Name: 'SCmdToolsApiClientOpen'),
     (Res: @SCmdToolsApiClientImportCurl; Name: 'SCmdToolsApiClientImportCurl'),
+    (Res: @SCmdToolsServiceRoutes; Name: 'SCmdToolsServiceRoutes'),
     (Res: @SCmdToolsSettings; Name: 'SCmdToolsSettings'),
     (Res: @SCmdToolsImportDelphiSettings; Name: 'SCmdToolsImportDelphiSettings'),
     (Res: @SCmdOptionsExport; Name: 'SCmdOptionsExport'),

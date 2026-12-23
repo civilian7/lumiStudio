@@ -275,7 +275,7 @@ function Placeheld(const AText: string; const ADetails: TNewProjectDetails): str
 begin
   Result := AText.Replace('$(Name)', ADetails.Name).Replace('$(Title)', ADetails.Title)
     .Replace('$(Description)', ADetails.Description).Replace('$(Company)', ADetails.Company)
-    .Replace('$(Version)', ADetails.Version).Replace('$(Year)', FormatDateTime('yyyy', Now))
+    .Replace('$(LowerName)', LowerCase(ADetails.Name)).Replace('$(Version)', ADetails.Version).Replace('$(Year)', FormatDateTime('yyyy', Now))
     .Replace('$(Date)', FormatDateTime('yyyy-mm-dd', Now));
 end;
 

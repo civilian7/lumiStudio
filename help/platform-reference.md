@@ -24,7 +24,9 @@ bin\lumi check <project> [--json]   the same as build (diagnostics only)
 bin\lumi lint <project|folder|file> [--json]   code that compiles but is likely wrong (nothing is built)
 bin\lumi format <project|folder|file> [--check] [--json]   the sources' white space put in order
                                    (--check: nothing written, exit 1 when a source is not formatted)
-bin\lumi run   <project>            build and start the application
+bin\lumi run   <project>            build and start the application (a service project: lumiserver with it)
+bin\lumi client <service project | openapi.json> [--out=file] [--json]
+                                   the unit that calls a service (Service projects below)
 bin\lumi package <project> [--config=name] [--check] [--eject]
                                    build, gather out\dist, sign, make the Inno Setup installer (Installers below)
 bin\lumi manual <project> [--lang=ko] [--form=TForm]
@@ -318,6 +320,31 @@ A day that is already a holiday or a substitute holiday keeps its name, so a who
 | The manual's texts, lock and word files can be read (an error; a form file left out of the manual: a warning) | `LUMI0065` |
 
 Form files are checked when the application is built, not when a form opens.
+
+## Service projects
+
+A project whose `.lumiproj` names a server's configuration, `"server": "config/server.json"`, is a service: a package
+`lumiserver` loads. File > New > Project > Server service makes one with its tests.
+
+- `lumi build` looks at the service's routes once the package is made and writes what they say to `out\openapi.json`
+  (OpenAPI 3.1).
+- `lumi run` starts `lumiserver` with that configuration and the package. A request without a token may do everything
+  then, so the server must listen on an address of this machine. Run in the IDE does the same under the debugger:
+  breakpoints, steps and variables work in the package.
+- `lumi client` writes the unit that calls the service (`client\<Title>.Client.pas`, or the file `"client"` names) and
+  `openapi.json` beside the project file: the routes as the clients out there know them. Keep it with the sources. Given
+  a document instead of a project, it writes the unit alone.
+- `lumi check` compares the routes with that `openapi.json`. What breaks a client is an error; what is only added is not
+  told.
+- Tools > Service Routes lists the routes; a double click goes to where one is registered, and Open in API Client makes a
+  request of each.
+
+| Case | Diagnostic |
+|---|---|
+| The service's routes cannot be registered: a path twice, a record JSON cannot hold, ... (an error) | `LUMI0080` |
+| `lumi check`: a route is gone, a type is another, a field or a role is needed now, a limit is narrower (an error) | `LUMI0081` |
+| `lumi client`: the document has something no Pascal type is made for (an error) | `LUMI0082` |
+| `lumi run`: the server's configuration is not there, or the server ended with an error | `LUMI0083` |
 
 ## Formatting
 

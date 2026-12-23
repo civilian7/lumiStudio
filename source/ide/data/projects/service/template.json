@@ -1,0 +1,21 @@
+{
+  "title": { "ko": "서버 서비스", "en": "Server service" },
+  "description": {
+    "ko": "lumiserver 가 불러 쓰는 REST 서비스 패키지와 그 테스트. 표 하나의 조회·추가·수정·삭제로 시작합니다.",
+    "en": "A REST service package for lumiserver and its tests, starting with one table listed, read, added, changed and removed."
+  },
+  "icon": "project-app",
+  "order": 5,
+  "main": "$(Name).fpk",
+  "files": {
+    "$(Name).lumiproj": "service.lumiproj",
+    "$(Name).fpk": "service.fpk",
+    "$(Name).Service.pas": "service.pas",
+    "config/server.json": "server.json",
+    "tests/$(Name)Tests.lumiproj": "tests.lumiproj",
+    "tests/$(Name)Tests.fpr": "tests.fpr",
+    "tests/$(Name).Service.Tests.pas": "tests.pas",
+    "README.md": "README.md",
+    ".gitignore": "gitignore.txt"
+  }
+}

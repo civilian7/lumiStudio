@@ -13,6 +13,7 @@
     "tools.apiClient.show": {
       "description": "Show API Client"
     },
+    "tools.serviceRoutes": {"description": "Show the routes of the open service project"},
     "tools.configureTools": {
       "description": "Configure Tools"
     },

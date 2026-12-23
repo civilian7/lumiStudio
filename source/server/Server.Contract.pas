@@ -29,7 +29,8 @@ uses
   System.Generics.Collections,
   System.Json,
   System.JsonMapper,
-  Data.Sql.Components;
+  Data.Sql.Components,
+  Server.Validation;
 {$ENDREGION}
 
 const
@@ -138,14 +139,17 @@ type
   TServiceRoute = class
   strict private
     FAnonymous: Boolean;
-    FAnswer, FInput: PTypeInfo;
+    FAnswer, FInput, FQuery: PTypeInfo;
+    FDescription: string;
     FMethod, FPath: string;
     FRoles: TArray<string>;
     FStatus: Integer;
     FWork: TRouteWork;
   public
-    constructor Create(const AMethod, APath: string; AInput, AAnswer: PTypeInfo; AStatus: Integer;
+    constructor Create(const AMethod, APath: string; AInput, AQuery, AAnswer: PTypeInfo; AStatus: Integer;
       const AWork: TRouteWork);
+    { what the route is for, in a line: for its document and its client }
+    function Describe(const AText: string): TServiceRoute;
     { without a token as well; the service's roles do not count for it }
     function AllowAnonymous: TServiceRoute;
     { this role, and every other one asked for }
@@ -158,10 +162,13 @@ type
     property Path: string read FPath;
     { nil: takes no body }
     property Input: PTypeInfo read FInput;
+    { the record of the values after the ? of the address; nil: the route declares none }
+    property Query: PTypeInfo read FQuery;
     { nil: answers without a body }
     property Answer: PTypeInfo read FAnswer;
     { the status of an answer that went well }
     property Status: Integer read FStatus;
+    property Description: string read FDescription;
     property Anonymous: Boolean read FAnonymous;
     { each must be met; one with | in it by any of its roles }
     property Roles: TArray<string> read FRoles;
@@ -173,21 +180,47 @@ type
     Items: T;
   end;
 
+  { a page of a table's rows }
+  TPage<T> = record
+    Items: TArray<T>;
+    { the address of the next page; empty at the last }
+    Next: string;
+  end;
+
+  { the page a table's list is asked for, as ACall.Page reads it }
+  TPageQuery = record
+    [VMin(0)]
+    Offset: Integer;
+    [VMin(1)]
+    Limit: Integer;
+  end;
+
+  { the routes ARoutes.Table made, to say more of one: Table<TCustomer>('customers').Remove.RequireRole('manager') }
+  TTableRoutes = record
+    List, Read, Add, Change, Remove: TServiceRoute;
+  end;
+
   TServiceRoutes = class
   strict private
     FDatabases: TArray<string>;
     FItems: TObjectList<TServiceRoute>;
     FRoles: TArray<string>;
+    FServiceName: string;
     function AddRoute(const AMethod, APath: string; AInput, AAnswer: PTypeInfo; AStatus: Integer;
       const AWork: TRouteWork): TServiceRoute;
+    function AddTable(const ATable, APath, ADatabase: string; ARow, APage: PTypeInfo): TTableRoutes;
     function AddTyped<TInput, TAnswer>(const AMethod, APath: string; AStatus: Integer;
       const AHandler: TCallHandler<TInput, TAnswer>): TServiceRoute;
   public
-    constructor Create;
+    constructor Create(const AServiceName: string = '');
     destructor Destroy; override;
 
     { the path starts with / or is empty (the service's own); :name in it is a value the call gives }
-    function Get<TAnswer>(const APath: string; const AHandler: TCallHandler<TNoInput, TAnswer>): TServiceRoute;
+    function Get<TAnswer>(const APath: string; const AHandler: TCallHandler<TNoInput, TAnswer>): TServiceRoute; overload;
+    { with the values after the ? of the address as the record TQuery, checked by its rules: a field for each, none a
+      record or an array. ACall.HasInput tells those the caller gave }
+    function Get<TQuery, TAnswer>(const APath: string; const AHandler: TCallHandler<TQuery, TAnswer>): TServiceRoute;
+      overload;
     { answers 201 }
     function Post<TInput, TAnswer>(const APath: string; const AHandler: TCallHandler<TInput, TAnswer>): TServiceRoute;
     function Put<TInput, TAnswer>(const APath: string; const AHandler: TCallHandler<TInput, TAnswer>): TServiceRoute;
@@ -195,6 +228,10 @@ type
     function Patch<TInput, TAnswer>(const APath: string; const AHandler: TCallHandler<TInput, TAnswer>): TServiceRoute;
     { answers 204, without a body }
     function Delete(const APath: string; const AAction: TCallAction): TServiceRoute;
+    { the rows of ATable listed, read, added, changed and removed, each a TRow: the field Id is the key, RowVersion (when
+      it is there) keeps two changes apart, CustomerName is the column customer_name. See Server.Tables }
+    function Table<TRow>(const ATable: string; const APath: string = '';
+      const ADatabase: string = DefaultDatabaseName): TTableRoutes;
 
     { for every route of the service but the anonymous ones, in whatever order they are written }
     procedure RequireRole(const ARole: string);
@@ -269,7 +306,7 @@ implementation
 {$REGION 'uses'}
 uses
   Server.Secrets,
-  Server.Validation;
+  Server.Tables;
 {$ENDREGION}
 
 var
@@ -434,16 +471,23 @@ end;
 
 { TServiceRoute }
 
-constructor TServiceRoute.Create(const AMethod, APath: string; AInput, AAnswer: PTypeInfo; AStatus: Integer;
+constructor TServiceRoute.Create(const AMethod, APath: string; AInput, AQuery, AAnswer: PTypeInfo; AStatus: Integer;
   const AWork: TRouteWork);
 begin
   inherited Create;
   FMethod := AMethod;
   FPath := APath;
   FInput := AInput;
+  FQuery := AQuery;
   FAnswer := AAnswer;
   FStatus := AStatus;
   FWork := AWork;
+end;
+
+function TServiceRoute.Describe(const AText: string): TServiceRoute;
+begin
+  FDescription := AText;
+  Result := Self;
 end;
 
 function TServiceRoute.AllowAnonymous: TServiceRoute;
@@ -479,9 +523,10 @@ end;
 
 { TServiceRoutes }
 
-constructor TServiceRoutes.Create;
+constructor TServiceRoutes.Create(const AServiceName: string);
 begin
   inherited Create;
+  FServiceName := AServiceName;
   FItems := TObjectList<TServiceRoute>.Create(True);
 end;
 
@@ -500,6 +545,17 @@ begin
 
   if AInput = TypeInfo(TNoInput) then
     AInput := nil;
+  var Query: PTypeInfo := nil;
+  if (AMethod = 'GET') and (AInput <> nil) then
+  begin
+    { a GET has no body: its input is in the address }
+    var Unfit := UnfitQueryField(AInput);
+    if Unfit <> '' then
+      raise EServiceSetup.CreateFmt('%sthe address cannot carry %s: a text, a number, a date, a Boolean or a choice only',
+        [Place, Unfit]);
+    Query := AInput;
+    AInput := nil;
+  end;
   if AInput <> nil then
   begin
     if AInput^.Kind <> tkRecord then
@@ -518,7 +574,7 @@ begin
       raise EServiceSetup.CreateFmt('%sthe answer''s %s has a type JSON cannot carry', [Place, Unfit]);
   end;
 
-  Result := TServiceRoute.Create(AMethod, APath, AInput, AAnswer, AStatus, AWork);
+  Result := TServiceRoute.Create(AMethod, APath, AInput, Query, AAnswer, AStatus, AWork);
   FItems.Add(Result);
 end;
 
@@ -549,6 +605,32 @@ function TServiceRoutes.Get<TAnswer>(const APath: string;
   const AHandler: TCallHandler<TNoInput, TAnswer>): TServiceRoute;
 begin
   Result := AddTyped<TNoInput, TAnswer>('GET', APath, 200, AHandler);
+end;
+
+function TServiceRoutes.Get<TQuery, TAnswer>(const APath: string;
+  const AHandler: TCallHandler<TQuery, TAnswer>): TServiceRoute;
+begin
+  Result := AddTyped<TQuery, TAnswer>('GET', APath, 200, AHandler);
+end;
+
+function TServiceRoutes.Table<TRow>(const ATable, APath, ADatabase: string): TTableRoutes;
+begin
+  Result := AddTable(ATable, APath, ADatabase, TypeInfo(TRow), TypeInfo(TPage<TRow>));
+end;
+
+function TServiceRoutes.AddTable(const ATable, APath, ADatabase: string; ARow, APage: PTypeInfo): TTableRoutes;
+begin
+  if ARow^.Kind <> tkRecord then
+    raise EServiceSetup.CreateFmt('table %s: its row must be a record', [ATable]);
+  UsesDatabase(ADatabase);
+  var Address := '/' + FServiceName + APath;
+  var RowPath := APath + '/:id';
+  Result.List := AddRoute('GET', APath, TypeInfo(TPageQuery), APage, 200,
+    TableWork(trList, ATable, ADatabase, Address, ARow));
+  Result.Read := AddRoute('GET', RowPath, nil, ARow, 200, TableWork(trRead, ATable, ADatabase, Address, ARow));
+  Result.Add := AddRoute('POST', APath, ARow, ARow, 201, TableWork(trAdd, ATable, ADatabase, Address, ARow));
+  Result.Change := AddRoute('PUT', RowPath, ARow, ARow, 200, TableWork(trChange, ATable, ADatabase, Address, ARow));
+  Result.Remove := AddRoute('DELETE', RowPath, nil, nil, 204, TableWork(trRemove, ATable, ADatabase, Address, ARow));
 end;
 
 function TServiceRoutes.Post<TInput, TAnswer>(const APath: string;

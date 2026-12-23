@@ -10,7 +10,8 @@ uses
   LumiTests,
   ConfigTests,
   CustomerTests,
-  PipelineTests;
+  PipelineTests,
+  TableTests;
 {$ENDREGION}
 
 begin

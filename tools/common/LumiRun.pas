@@ -28,6 +28,10 @@ function RunCapture(const AExe: string; const AArgs: array of string; const ADir
   EOSError when it cannot start. }
 function StartProcess(const AExe: string; const AArgs: array of string): THandle;
 
+{ AExe with AArgs in ADir until it ends, on this program's own input and output: a server run from the command line.
+  Ctrl+C is the started one's to answer. Its exit code; EOSError when it cannot start. }
+function RunAttached(const AExe: string; const AArgs: array of string; const ADir: string): Cardinal;
+
 { the process ended (when it still runs) and its handle closed; 0 afterwards }
 procedure StopProcess(var AProcess: THandle);
 
@@ -168,6 +172,33 @@ begin
     raise EOSError.CreateFmt('cannot start %s: %s', [AExe, SysErrorMessage(GetLastError)]);
   CloseHandle(Info.hThread);
   Result := Info.hProcess;
+end;
+
+{ taken here, so that this program is still there when the started one has finished its requests }
+function LeaveToTheOther(AEvent: DWORD): BOOL; stdcall;
+begin
+  Result := (AEvent = CTRL_C_EVENT) or (AEvent = CTRL_BREAK_EVENT);
+end;
+
+function RunAttached(const AExe: string; const AArgs: array of string; const ADir: string): Cardinal;
+begin
+  var Startup: TStartupInfoW := Default(TStartupInfoW);
+  Startup.cb := SizeOf(Startup);
+  var Line := CommandLine(AExe, AArgs);
+  UniqueString(Line);
+  var Info: TProcessInformation;
+  SetConsoleCtrlHandler(@LeaveToTheOther, True);
+  try
+    if not CreateProcessW(nil, PWideChar(Line), nil, nil, True, 0, nil, PWideChar(ADir), Startup, Info) then
+      raise EOSError.CreateFmt('cannot start %s: %s', [AExe, SysErrorMessage(GetLastError)]);
+    CloseHandle(Info.hThread);
+    WaitForSingleObject(Info.hProcess, INFINITE);
+    Result := 0;
+    GetExitCodeProcess(Info.hProcess, Result);
+    CloseHandle(Info.hProcess);
+  finally
+    SetConsoleCtrlHandler(@LeaveToTheOther, False);
+  end;
 end;
 
 procedure StopProcess(var AProcess: THandle);

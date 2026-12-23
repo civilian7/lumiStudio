@@ -1,0 +1,17 @@
+package $(Name);
+
+{ The service, as lumiserver loads it from its services folder. }
+{$RUNONLY}
+
+requires
+  rtlwin,
+  rtl,
+  rtlwinx,
+  dbrtl,
+  dbsql,
+  server;
+
+contains
+  $(Name).Service;
+
+end.

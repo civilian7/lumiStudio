@@ -16,7 +16,7 @@ uses
   LumiPe, LumiAbi, Vcl.RadioGroup, Vcl.ActionTargets, Vcl.CheckControls, Insight.Docs, Insight.XmlDoc, Insight.Diagram, Vcl.Mermaid, IdeModelViewer,
   IdeFormSearch, IdeStructSearch, IdeSpell, IdeDiagTools, IdeHeapSnapshots, IdeToolPalette, IdeSplash, IdeFormPositioner, IdeMenus, IdeDelphiSettings, IdeTypes, IdeOptions,
   IdeCommands, IdeDebugger, IdeProgramLog, IdeElevation, IdeTests, IdeNewProject, IdeLanguageEditor, IdeManual, IdeGit, IdeFileSync, IdeOutsideGuard, IdeDesktops, IdeMessages, IdeHelp, IdeRefactor, IdeCodeInsight, IdeXmlDoc,
-  IdeDiagnostics, IdeSettings, IdeProject, IdeRun, IdeFormDesigner, IdeStartPage, IdeApiClient, IdeMacros, IdePackageEditor, IdeComponentWizards, IdeMinimapPreview,
+  IdeDiagnostics, IdeSettings, IdeProject, IdeRun, IdeFormDesigner, IdeStartPage, IdeApiClient, IdeServiceRoutes, IdeMacros, IdePackageEditor, IdeComponentWizards, IdeMinimapPreview,
   IdeModuleApi, IdeProjectApi, IdeDebugApi, IdeAreaApi, IdeUiApi, IdeInsightApi, IdeExtensionApi, IdeDesignApi, IdeThemeEditor, IdeStatusLine,
   IdeRepository;
 {$ENDREGION}
@@ -272,6 +272,7 @@ type
     StartPage: TIdeStartPage;
     { Tools > API Client: its tab, its collection opened and saved }
     ApiClient: TIdeApiClient;
+    ServiceRoutes: TIdeServiceRoutes;
     { View > Tool Windows > Macro Library }
     MacroLibrary: TIdeMacros;
     { Component > Package Editor }
@@ -1703,6 +1704,7 @@ begin
     end;
   StartPage := TIdeStartPage.Create(Self);
   ApiClient := TIdeApiClient.Create(Self);
+  ServiceRoutes := TIdeServiceRoutes.Create(Self);
   ModelViewer := TIdeModelViewer.Create(Self);
   { files dropped from Explorer open }
   OnDropFiles := FilesDropped;
@@ -4791,6 +4793,7 @@ begin
   Router.Route('tools.apiClient.new', procedure begin ApiClient.NewCollection; end);
   Router.Route('tools.apiClient.open', procedure begin ApiClient.OpenCollection; end);
   Router.Route('tools.apiClient.importCurl', procedure begin ApiClient.ImportCurl; end);
+  Router.Route('tools.serviceRoutes', procedure begin ServiceRoutes.Show; end);
   Router.Route('view.dataExplorer', procedure begin RefreshDataExplorer; ViewPanel('dataExplorer'); end);
   Router.Route('view.testExplorer', procedure begin ViewPanel('tests'); if Length(Testing.TestsFound) = 0 then Testing.RefreshTests; end);
   Router.Route('run.profile', procedure begin Runner.ProfileRun; end);
@@ -7039,7 +7042,7 @@ procedure TIdeShell.UpdateChrome;
 begin
   if Assigned(EditorBar) then
     EditorBar.Visible := Assigned(Tabs.ActivePage) and (Tabs.ActivePage <> StartPage.WelcomeTab) and
-      not ApiClient.Owns(Tabs.ActivePage) and not (Assigned(ModelViewer) and ModelViewer.Owns(Tabs.ActivePage));
+      not ApiClient.Owns(Tabs.ActivePage) and not ServiceRoutes.Owns(Tabs.ActivePage) and not (Assigned(ModelViewer) and ModelViewer.Owns(Tabs.ActivePage));
   if Assigned(BottomDock) and not Desktops.ZenOn and (BottomDock.Visible <> ProjectArea.HasProject) then
   begin
     BottomDock.Visible := ProjectArea.HasProject;
@@ -7488,6 +7491,7 @@ begin
   StartPage.Free;
   FreeAndNil(StatusLine);
   ApiClient.Free;
+  ServiceRoutes.Free;
   FreeAndNil(ModelViewer);
   MacroLibrary.Free;
   PackageEditor.Free;
@@ -13747,6 +13751,8 @@ begin
   end;
   if ApiClient.Owns(Page) then
     ApiClient.Closed;
+  if ServiceRoutes.Owns(Page) then
+    ServiceRoutes.Closed;
   var BackPage: TPageTabSheet := nil;
   if Assigned(ModelViewer) and ModelViewer.Owns(Page) then
   begin

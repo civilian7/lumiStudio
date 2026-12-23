@@ -1110,6 +1110,18 @@ resourcestring
   SApiClientTab = 'API 클라이언트';
   SApiClientFilter = 'API 컬렉션 (*.lumiapi)|*.lumiapi';
   SApiClientNoCurl = '클립보드에 curl 명령이 없습니다';
+  SServiceRoutesTab = '서비스 경로';
+  SServiceRoutesSource = '소스로 이동';
+  SServiceRoutesClient = 'API 클라이언트로 열기';
+  SServiceRoutesMethod = '메서드';
+  SServiceRoutesPath = '경로';
+  SServiceRoutesInput = '입력';
+  SServiceRoutesAnswer = '응답';
+  SServiceRoutesRoles = '역할';
+  SServiceRoutesDescription = '설명';
+  SServiceRoutesAnyone = '누구나';
+  SServiceRoutesNotFound = '%s 을(를) 등록한 곳을 찾지 못했습니다';
+  SServiceRoutesNoService = '서비스 프로젝트가 아닙니다(프로젝트 파일에 "server" 가 없습니다)';
   SProjectCleanFailed = '%s 을(를) 지우지 못했습니다: %s';
   SLogRunNoOutput = '빌드는 됐지만 실행할 파일이 없습니다';
   SLogNoExecutionSource = '실행 지점의 소스를 찾을 수 없습니다: %s';
@@ -1226,7 +1238,7 @@ begin
 end;
 
 const
-  IdeStringItems: array[0..1190] of TResStringItem = (
+  IdeStringItems: array[0..1202] of TResStringItem = (
     (Res: @SRepositoryPlace; Name: 'SRepositoryPlace'),
     (Res: @SRepositoryShipped; Name: 'SRepositoryShipped'),
     (Res: @SRepositoryOwn; Name: 'SRepositoryOwn'),
@@ -2359,6 +2371,18 @@ const
     (Res: @SApiClientTab; Name: 'SApiClientTab'),
     (Res: @SApiClientFilter; Name: 'SApiClientFilter'),
     (Res: @SApiClientNoCurl; Name: 'SApiClientNoCurl'),
+    (Res: @SServiceRoutesTab; Name: 'SServiceRoutesTab'),
+    (Res: @SServiceRoutesSource; Name: 'SServiceRoutesSource'),
+    (Res: @SServiceRoutesClient; Name: 'SServiceRoutesClient'),
+    (Res: @SServiceRoutesMethod; Name: 'SServiceRoutesMethod'),
+    (Res: @SServiceRoutesPath; Name: 'SServiceRoutesPath'),
+    (Res: @SServiceRoutesInput; Name: 'SServiceRoutesInput'),
+    (Res: @SServiceRoutesAnswer; Name: 'SServiceRoutesAnswer'),
+    (Res: @SServiceRoutesRoles; Name: 'SServiceRoutesRoles'),
+    (Res: @SServiceRoutesDescription; Name: 'SServiceRoutesDescription'),
+    (Res: @SServiceRoutesAnyone; Name: 'SServiceRoutesAnyone'),
+    (Res: @SServiceRoutesNotFound; Name: 'SServiceRoutesNotFound'),
+    (Res: @SServiceRoutesNoService; Name: 'SServiceRoutesNoService'),
     (Res: @SProjectCleanFailed; Name: 'SProjectCleanFailed'),
     (Res: @SLogRunNoOutput; Name: 'SLogRunNoOutput'),
     (Res: @SLogNoExecutionSource; Name: 'SLogNoExecutionSource'),

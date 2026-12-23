@@ -1,0 +1,5 @@
+# the build (lumi build, lumi tests)
+out/
+# the database of development
+config/*.db
+config/*.db-*

@@ -102,6 +102,7 @@ type
     FCounts: TRequestCounts;
     FDescribing: Boolean;
     FDraining: Boolean;
+    FOpenApi: string;
     FReady: Boolean;
     FRoutes: TObjectList<TPipelineRoute>;
     FServices: TObjectList<TPipelineService>;
@@ -123,7 +124,7 @@ type
     procedure StartService(AService: TPipelineService; AChecking: Boolean);
     { nil: no route of this method; AAllowed: the methods the address has }
     function FindRoute(const AMethod: string; const ASegments: TArray<string>; out AAllowed: string): TPipelineRoute;
-    function ReadInput(ARoute: TPipelineRoute; ARequest: TServerRequest): TJsonObject;
+    function ReadBody(ARequest: TServerRequest): TJsonObject;
   protected
     { nil: no token; raises a 401 for one that is not to be trusted }
     function Authenticate(ARequest: TServerRequest): TServiceUser; virtual;
@@ -153,6 +154,8 @@ type
     { an answer to what never became a request (a broken one, one too large) }
     procedure Refuse(AStatus: Integer; const AText, APeerAddress: string; AAnswer: TServerAnswer);
 
+    { the document at /openapi.json; '' for none }
+    property OpenApi: string read FOpenApi write FOpenApi;
     property ActiveRequests: Integer read FActive;
     { of all requests but those for the health addresses }
     property Counts: TRequestCounts read FCounts;
@@ -185,6 +188,8 @@ const
   AccessTag = 'access';
   RetrySeconds = '1';
   RequestIdHeader = 'X-Request-Id';
+  { no service's: a name of one has no point in it }
+  OpenApiAddress = '/openapi.json';
   LongestRequestId = 64;
   { a request past this is told in the log: it holds a place others wait for }
   SlowMilliseconds = 10000;
@@ -406,7 +411,7 @@ begin
   Name := ARegistration.Name;
   PackageName := ARegistration.PackageName;
   Service := ARegistration.ServiceClass.Create;
-  Routes := TServiceRoutes.Create;
+  Routes := TServiceRoutes.Create(Name);
 end;
 
 destructor TPipelineService.Destroy;
@@ -616,11 +621,8 @@ begin
   end;
 end;
 
-function TServicePipeline.ReadInput(ARoute: TPipelineRoute; ARequest: TServerRequest): TJsonObject;
+function TServicePipeline.ReadBody(ARequest: TServerRequest): TJsonObject;
 begin
-  Result := nil;
-  if ARoute.Route.Input = nil then
-    Exit;
   if not ARequest.HasBody then
     raise Refusal(400, 'the request has no body');
 
@@ -659,27 +661,32 @@ end;
 procedure TServicePipeline.CallService(ARoute: TPipelineRoute; ARequest: TServerRequest; AAnswer: TServerAnswer;
   const ARequestId: string; AUser: TServiceUser);
 begin
-  var Input := autofree ReadInput(ARoute, ARequest);
+  var Declared := ARoute.Route;
+  var PathValues := TStringList.Create;
+  var Query := TStringList.Create;
+  var Call := autofree TServiceCall.Create(ARequestId, AUser, PathValues, Query, FSource, FConfig.Limits.pageRows);
+  var QueryGiven := autofree QueryValues(ARequest.Query);
+  Query.Assign(QueryGiven);
+
+  var Input := autofree if Declared.Input <> nil then ReadBody(ARequest)
+    else if Declared.Query <> nil then QueryInput(Query, Declared.Query) else nil;
   var InputNames: TArray<string> := nil;
   if Input <> nil then
   begin
     for var I := 0 to Input.Count - 1 do
       InputNames := InputNames + [Input.Names[I]];
-    var Faults := CheckInput(Input, ARoute.Route.Input);
+    var Faults := CheckInput(Input, if Declared.Input <> nil then Declared.Input else Declared.Query);
     if Length(Faults) > 0 then
       raise Refusal(400, 'the input is not valid: ' + FaultsText(Faults), Faults);
   end;
 
-  var Query := QueryValues(ARequest.Query);
-  var PathValues := TStringList.Create;
-  var Call := autofree TServiceCall.Create(ARequestId, AUser, PathValues, Query, FSource, FConfig.Limits.pageRows);
   var Given := PathSegments(ARequest.Path);
   for var I := 0 to High(ARoute.Segments) do
     if ARoute.Segments[I].StartsWith(':') then
       PathValues.Add(ARoute.Segments[I].Substring(1) + '=' + DecodePart(Given[I], False));
   Call.SetInputNames(InputNames);
 
-  AAnswer.SetJson(ARoute.Route.Status, ARoute.Route.Work(Call, Input));
+  AAnswer.SetJson(Declared.Status, Declared.Work(Call, Input));
 end;
 
 function TServicePipeline.DoCors(ARequest: TServerRequest; AAnswer: TServerAnswer): Boolean;
@@ -740,6 +747,12 @@ begin
 
   { a service's method has no HEAD: it is the GET, and the listener sends no body }
   var Method := if ARequest.Method = 'HEAD' then 'GET' else ARequest.Method;
+  if (FOpenApi <> '') and (ARequest.Path = OpenApiAddress) and (Method = 'GET') then
+  begin
+    AAnswer.SetJson(200, FOpenApi);
+    Exit;
+  end;
+
   var Segments := PathSegments(ARequest.Path);
   for var I := 0 to High(Segments) do
     Segments[I] := DecodePart(Segments[I], False);

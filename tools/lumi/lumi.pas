@@ -10,7 +10,8 @@
     lumi check [dir] [--json]    mode check and form check only
     lumi lint  [dir|file] [--json] code that compiles but is likely wrong (LUMI4001.., nothing is built)
     lumi format [dir|file] [--check] [--json] the sources' white space (--check: only told, exit code 1)
-    lumi run   [dir]             build, then start the application
+    lumi run   [dir]             build, then start the application (a service project: lumiserver with its package)
+    lumi client [dir|openapi.json] [--out=file] the unit that calls a service, from what its routes say
     lumi test  [dir] [--json]    build app and test server, run the self-test
     lumi import X.dproj [--force] a Delphi project's settings into X.lumiproj beside it
     lumi manual [dir]            the application's user manual (out\manual, data\manual as HTML) from its
@@ -23,6 +24,10 @@
     { "main": "CustomersApp.pas",
       "paths": ["."],
       "testServer": "../customers-server/CustomersServer.pas" }
+
+  A project that names a server's configuration ("server": "config/server.json") is a service package: its build looks
+  at the service's routes, check compares them with openapi.json beside the project file - the ones its clients were
+  made for, written by lumi client - and run starts lumiserver.
 
   Diagnostics carry file, line, column, a stable code and a message. With
   --json the whole result is one JSON object on stdout:
@@ -40,7 +45,7 @@
 {$R lumi.res}
 
 uses
-  Windows, Winsock2, SysUtils, Classes, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe, LumiDproj, LumiRun, LumiAbi, LumiProjectFile, System.SqlMapper, LumiDeploy, LumiInstaller, LumiDocs, LumiManual, LumiManualShot, LumiLint, LumiFormat, LumiTestRun, Insight.Inspections, Insight.Format;
+  Windows, Winsock2, SysUtils, Classes, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe, LumiDproj, LumiRun, LumiAbi, LumiProjectFile, System.SqlMapper, LumiDeploy, LumiInstaller, LumiDocs, LumiManual, LumiManualShot, LumiLint, LumiFormat, LumiTestRun, LumiApiChanges, LumiApiClient, Insight.Inspections, Insight.Format;
 
 type
   TDiag = record
@@ -75,9 +80,9 @@ const
     and archives (lumicompress.dll); ripgrep searching many files (lumiripgrep.dll); script JavaScript without the screen (lumiquickjs.dll); net the sockets, nettls TLS (OpenSSL), nethttp the
     clients (TCP, HTTP, REST, WebSocket), netserver the HTTP and WebSocket servers, netapiclient the API client tool's, scriptnet a script's WebSocket
     (over script and nethttp); ai asking an AI service (over nethttp), aitesting the pretended one for tests; server the service contract and the server that runs services, serveradmin its
-    administration (lumiserverctl) and serverconsole that one's web pages; rtlwinx the Windows-only units
+    administration (lumiserverctl), serverconsole that one's web pages and serveropenapi the services' OpenAPI document; rtlwinx the Windows-only units
     over rtl (registry, COM, shell interfaces, WinRT) }
-  PlatformPackages: array[0..47] of string = ('rtlwin', 'rtl', 'rtlwinx', 'dbrtl', 'dbsql', 'dataexport', 'dataexcel', 'compress', 'ripgrep', 'script', 'net', 'nettls', 'nethttp', 'netserver', 'netapiclient', 'scriptnet', 'ai', 'aitesting', 'dbrest', 'server', 'serveradmin', 'serverconsole', 'vcl', 'vclctrls', 'vclgrid', 'vcldb',
+  PlatformPackages: array[0..48] of string = ('rtlwin', 'rtl', 'rtlwinx', 'dbrtl', 'dbsql', 'dataexport', 'dataexcel', 'compress', 'ripgrep', 'script', 'net', 'nettls', 'nethttp', 'netserver', 'netapiclient', 'scriptnet', 'ai', 'aitesting', 'dbrest', 'server', 'serveradmin', 'serverconsole', 'serveropenapi', 'vcl', 'vclctrls', 'vclgrid', 'vcldb',
     'vclpivot', 'vclbarcode', 'vclboards', 'vcldock', 'vcleditor',
     'vcleditorcode', 'vcleditordiff', 'vcleditorsql', 'vcleditormd', 'vcleditordb', 'vcllottie', 'vclwebview', 'vclterminal', 'vclmermaid', 'vclscript', 'vclchart', 'vclx',
     'vclinspector', 'vclapp', 'vclxweb', 'designide', 'testing');
@@ -121,12 +126,17 @@ var
   JsonOut, FixMode: Boolean;
   { lumi tests: line coverage (lumidbg cover), the results for build servers (JUnit, Cobertura); a test failed }
   CoverageMode, TestsFailed: Boolean;
+  { lumi client: the unit to write (--out) }
+  ClientFile: string;
   JUnitFile, CoberturaFile: string;
   { the messages' form without --json: lumi's, msbuild, github (Actions' workflow commands) or delphi }
   MessageFormat: string;
   { --progress: the program's compile tells each unit and its result as it goes ("progress: " lines on
     stdout, before the report) - an IDE's Compiling window reads them }
   ProgressMode: Boolean;
+  { the package being built has a thread variable: with full debug information it does not link (docs\compiler-backlog.md),
+    so it gets its lines only - breakpoints and steps, no variables }
+  PackageHasThreadVar: Boolean;
   { lumi lib is compiling the platform's own units (Compile adds their line tables) }
   BuildingLib: Boolean;
   { --debug: line information for this build whatever .lumiproj says (the IDE's debugger needs it) }
@@ -791,6 +801,26 @@ var
   Code: Integer;
   A: array of string;
   I: Integer;
+
+  { what the project's code is made with, a package's as a program's }
+  procedure AddCodeOptions;
+  begin
+    for P in ProjectDefines do
+      Args.Add('-d' + P);
+    if ProjectOptimization > 0 then
+      Args.Add('-O' + IntToStr(ProjectOptimization));
+    if ProjectRangeChecks then
+      Args.Add('-Cr');
+    if ProjectOverflowChecks then
+      Args.Add('-Co');
+    if ProjectIOChecks then
+      Args.Add('-Ci');
+    if ProjectStackChecks then
+      Args.Add('-Ct');
+    if ProjectAssertions then
+      Args.Add('-Sa');
+  end;
+
 begin
   ForceDirectories(AOut);
   ForceDirectories(AUnitOut);
@@ -830,20 +860,7 @@ begin
         Args.Add('-FN' + P);
       if Length(ProjectUses) > 0 then
         Args.Add('--project-uses=' + string.Join(',', ProjectUses));
-      for P in ProjectDefines do
-        Args.Add('-d' + P);
-      if ProjectOptimization > 0 then
-        Args.Add('-O' + IntToStr(ProjectOptimization));
-      if ProjectRangeChecks then
-        Args.Add('-Cr');
-      if ProjectOverflowChecks then
-        Args.Add('-Co');
-      if ProjectIOChecks then
-        Args.Add('-Ci');
-      if ProjectStackChecks then
-        Args.Add('-Ct');
-      if ProjectAssertions then
-        Args.Add('-Sa');
+      AddCodeOptions;
       if Length(ProjectDisabledMessages) > 0 then
         Args.Add('-vm' + string.Join(',', ProjectDisabledMessages));
       if ProjectConstantsReadOnly then
@@ -881,6 +898,18 @@ begin
       if ProjectRuntimePackages and ALinkPackages then
         for P in PlatformPackages do
           Args.Add('-FP' + P);
+    end
+    else if not BuildingLib then
+    begin
+      AddCodeOptions;
+      { the lines are found in the package itself, by the debugger }
+      if ProjectDebugInfo and PackageHasThreadVar then
+      begin
+        Args.Add('-gw3');
+        Args.Add('-goDWARFLINETABLESONLY');
+      end
+      else if ProjectDebugInfo then
+        Args.Add('-gw');
     end;
     for P in AExtra do
       Args.Add(P);
@@ -1564,7 +1593,7 @@ end;
 { the source of a package of the platform's (source\rtl, vcl, testing) }
 function PlatformDpk(const APackage: string): string;
 begin
-  for var Folder in ['rtl', 'data', 'net', 'ai', 'server', 'server\admin', 'server\console', 'vcl', 'testing'] do
+  for var Folder in ['rtl', 'data', 'net', 'ai', 'server', 'server\admin', 'server\console', 'server\openapi', 'vcl', 'testing'] do
   begin
     Result := PlatformDir + 'source\' + Folder + '\' + APackage + '.fpk';
     if FileExists(Result) then
@@ -1902,7 +1931,7 @@ begin
   { and the RTL's units: a unit no longer built must not stay to be found }
   ClearDir(LibDir + 'rtl\');
   ClearDir(RedistDir);
-  Say('  lib: rtlwin, rtl, rtlwinx, dbrtl, dbsql, dataexport, dataexcel, compress, ripgrep, script, net, nettls, nethttp, netserver, netapiclient, scriptnet, ai, aitesting, dbrest, server, serveradmin, serverconsole, vcl, vclctrls, vclgrid, vcldb, vcleditor*, vcllottie, vclwebview, vclterminal, vclmermaid, vclscript, vclchart, vclx, designide, testing -> ' + LibDir);
+  Say('  lib: rtlwin, rtl, rtlwinx, dbrtl, dbsql, dataexport, dataexcel, compress, ripgrep, script, net, nettls, nethttp, netserver, netapiclient, scriptnet, ai, aitesting, dbrest, server, serveradmin, serverconsole, serveropenapi, vcl, vclctrls, vclgrid, vcldb, vcleditor*, vcllottie, vclwebview, vclterminal, vclmermaid, vclscript, vclchart, vclx, designide, testing -> ' + LibDir);
   { first the RTL's units (source\rtl) with the Windows API bindings (source\rtl\win32) they call through winrtl }
   Result := BuildRtl;
   if not Result then
@@ -2017,6 +2046,9 @@ begin
   if Result then
     Result := BuildPackage(PlatformDir + 'source\server\console\serverconsole.fpk', '147800000',
       ['@' + NetDir + '\net.cfg'], [LibDir, PlatformDir + 'source\server\console', NetDir]);
+  if Result then
+    Result := BuildPackage(PlatformDir + 'source\server\openapi\serveropenapi.fpk', '147C00000',
+      ['@' + NetDir + '\net.cfg'], [LibDir, PlatformDir + 'source\server\openapi', NetDir]);
   { the visual library: ui (the base), data, controls }
   if Result then
     Result := BuildControls;
@@ -3547,6 +3579,19 @@ begin
       finally
         Free;
       end;
+      PackageHasThreadVar := False;
+      for var Name in Contained do
+      begin
+        var UnitFile := FileSearch(Name + '.pas', string.Join(';', ProjectPaths));
+        if UnitFile = '' then
+          Continue;
+        var UnitLines := autofree TStringList.Create;
+        UnitLines.LoadFromFile(UnitFile, TEncoding.UTF8);
+        for var Line in UnitLines do
+          PackageHasThreadVar := PackageHasThreadVar or SameText(Trim(Line), 'threadvar');
+      end;
+      if ProjectDebugInfo and PackageHasThreadVar then
+        Say('  a thread variable: lines only in the debug information');
       Say('  compile the package''s units');
       { as a package's units: against the library's units, not linked to its packages (requires does that) }
       if not Compile(Driver, ['-Fu' + LibDir], DcuDir, DcuDir, ProjectPaths, False) then
@@ -5026,6 +5071,115 @@ begin
   end;
 end;
 
+{ ---- service projects (docs\design\server-architecture.md) ---- }
+
+const
+  { the document the clients out there were made for; kept with the sources }
+  PublishedApi = 'openapi.json';
+
+function IsServiceProject: Boolean;
+begin
+  Result := JStr(Project, 'server') <> '';
+end;
+
+function ReadJsonFile(const AFileName: string): TJsonObject;
+begin
+  var Lines := autofree TStringList.Create;
+  Lines.LoadFromFile(AFileName, TEncoding.UTF8);
+  Result := ParseJsonObject(Lines.Text);
+  if Result = nil then
+    raise Exception.Create(AFileName + ' is not a JSON object');
+end;
+
+{ what the built package's routes say, asked of lumiserver, which runs the package's code to find out; the caller's to
+  free. nil: something is wrong with them, told as a diagnostic }
+function ServiceApi: TJsonObject;
+begin
+  Result := nil;
+  Say('  look at the service''s routes');
+  var ApiFile := BuildDir + PublishedApi;
+  DeleteFile(ApiFile);
+  var Output := '';
+  RunTool(RuntimeDir + 'lumiserver.exe', ['describe', OutputExe, '--json', '--openapi', ApiFile], OutDir, Output);
+  if FileExists(ApiFile) then
+    Exit(ReadJsonFile(ApiFile));
+
+  { a service may write to the console by itself, before the report }
+  var Report_ := ParseJsonObject(Copy(Output, LastDelimiter(#10, TrimRight(Output)) + 1, MaxInt));
+  try
+    if (Report_ = nil) or (Report_.A['errors'].Count = 0) then
+      AddDiag(ProjectDir + JStr(Project, 'main'), 0, 0, 'error', 'LUMI0080', 'lumiserver cannot look at the package: ' +
+        Trim(Output))
+    else
+      for var I := 0 to Report_.A['errors'].Count - 1 do
+        AddDiag(ProjectDir + JStr(Project, 'main'), 0, 0, 'error', 'LUMI0080', Report_.A['errors'].S[I]);
+  finally
+    Report_.Free;
+  end;
+end;
+
+procedure CheckPublishedApi(AApi: TJsonObject);
+begin
+  if not FileExists(ProjectDir + PublishedApi) then
+    Exit;
+  var Published := autofree ReadJsonFile(ProjectDir + PublishedApi);
+  for var Change in BreakingChanges(Published, AApi) do
+    AddDiag(ProjectDir + PublishedApi, 0, 0, 'error', 'LUMI0081', Change.Place + ' ' + Change.Text +
+      ' (lumi client publishes the change)');
+end;
+
+{ ADefault: where the unit goes when --out does not say }
+function WriteClientUnit(AApi: TJsonObject; const ADefault: string): Boolean;
+begin
+  Result := False;
+  var FileName := ExpandFileName(if ClientFile <> '' then ClientFile else ADefault);
+  try
+    var Text := ClientUnit(AApi, ChangeFileExt(ExtractFileName(FileName), ''));
+    ForceDirectories(ExtractFileDir(FileName));
+    WriteUtf8(FileName, Text);
+    OutputExe := FileName;
+    Say('  ' + FileName);
+    Result := True;
+  except
+    on E: EApiClient do
+      AddDiag(FileName, 0, 0, 'error', 'LUMI0082', E.Message);
+  end;
+end;
+
+{ after a build that succeeded }
+function ServiceCommand(const ACommand: string): Boolean;
+begin
+  var Api := autofree ServiceApi;
+  Result := Api <> nil;
+  if not Result then
+    Exit;
+  if ACommand = 'check' then
+    CheckPublishedApi(Api);
+  if ACommand = 'client' then
+  begin
+    var Named := JStr(Project, 'client');
+    Result := WriteClientUnit(Api, ProjectDir + (if Named <> '' then Named else 'client\' + ApiTitle(Api) + '.Client.pas'));
+    if Result then
+      WriteUtf8(ProjectDir + PublishedApi, Api.ToJSON(False).TrimRight + #13#10);
+  end;
+end;
+
+function RunService: Boolean;
+begin
+  var Config := ExpandFileName(ProjectDir + JStr(Project, 'server'));
+  if not FileExists(Config) then
+  begin
+    AddDiag(Config, 0, 0, 'error', 'LUMI0083', 'the server''s configuration ("server" of the project) is not there');
+    Exit(False);
+  end;
+  Flush(Output);
+  var Code := RunAttached(RuntimeDir + 'lumiserver.exe', ['run', Config, '--services',
+    ExcludeTrailingPathDelimiter(OutDir), '--developer'], ExtractFileDir(Config));
+  Result := Code = 0;
+  if not Result then
+    AddDiag(Config, 0, 0, 'error', 'LUMI0083', Format('lumiserver ended with %d', [Code]));
+end;
+
 procedure ConvertSqlMappers;
 begin
   if Project.Types['sqlMappers'] <> jdtArray then
@@ -5318,6 +5472,7 @@ begin
         Halt(2);
       end;
     end
+    else if Arg.StartsWith('--out=') then ClientFile := Copy(Arg, Length('--out=') + 1, MaxInt)
     else if Arg.StartsWith('--junit=') then JUnitFile := Copy(Arg, Length('--junit=') + 1, MaxInt)
     else if Arg.StartsWith('--cobertura=') then CoberturaFile := Copy(Arg, Length('--cobertura=') + 1, MaxInt)
     else if Arg.StartsWith('--format=') then MessageFormat := LowerCase(Copy(Arg, Length('--format=') + 1, MaxInt))
@@ -5470,18 +5625,38 @@ begin
     Report(Command, Ok and (ErrorCount = 0));
     if Ok and (ErrorCount = 0) then Halt(0) else Halt(1);
   end;
-  if (Command = '') or not ((Command = 'build') or (Command = 'check') or (Command = 'run') or (Command = 'test') or
+  { a document from elsewhere: no project, nothing is built }
+  if (Command = 'client') and SameText(ExtractFileExt(ParamStr(2)), '.json') then
+  begin
+    try
+      var ApiFile := ExpandFileName(ParamStr(2));
+      var Api := autofree ReadJsonFile(ApiFile);
+      Ok := WriteClientUnit(Api, ExtractFilePath(ApiFile) + ApiTitle(Api) + '.Client.pas');
+    except
+      on E: Exception do
+      begin
+        AddDiag(ParamStr(2), 0, 0, 'error', 'LUMI0000', E.Message);
+        Ok := False;
+      end;
+    end;
+    Report(Command, Ok and (ErrorCount = 0));
+    if Ok and (ErrorCount = 0) then Halt(0) else Halt(1);
+  end;
+  if (Command = '') or not ((Command = 'build') or (Command = 'client') or (Command = 'check') or (Command = 'run') or (Command = 'test') or
     (Command = 'tests') or (Command = 'package')) then
   begin
     WriteLn('usage: lumi lib | lumi build|rebuild|check|run|test [project dir] [--json] [--fix] [--format=msbuild|github|delphi] | ' +
       'lumi lint [project dir|dir|file] [--json] | lumi format [project dir|dir|file] [--check] [--json] | ' +
       'lumi tests [test project dir] [--timeout=seconds] [--coverage] [--junit=file] [--cobertura=file] | lumi ide commands|call ... | ' +
       'lumi form schema|check|fmt ... | lumi manual [facts|check|set|accept|rename|page] ... | lumi sqlmapper <folder> [out.xml] | ' +
+      'lumi client [service project dir|openapi.json] [--out=file] | ' +
       'lumi package [project dir] [--config=name] [--check] [--eject]');
     Halt(2);
   end;
   try
     LoadProject;
+    if (Command = 'client') and not IsServiceProject then
+      raise Exception.Create('not a service project: its project file names no server ("server": "config/server.json")');
     { lumi package --eject: the script only, nothing built }
     if (Command = 'package') and PackageEject then
     begin
@@ -5540,8 +5715,13 @@ begin
     { code that does not compile is not looked at: half a statement looks like many things }
     if Ok and (ErrorCount = 0) then
       LintProject(False);
+    if Ok and (ErrorCount = 0) and not Skipped and IsServiceProject then
+      Ok := ServiceCommand(Command);
     if Ok and (ErrorCount = 0) and (Command = 'run') then
-      RunTool(OutputExe, [], OutDir, ToolOutput);
+      if IsServiceProject then
+        Ok := RunService
+      else
+        RunTool(OutputExe, [], OutDir, ToolOutput);
     if Ok and (ErrorCount = 0) and (Command = 'package') then
     begin
       MakePackageManual;

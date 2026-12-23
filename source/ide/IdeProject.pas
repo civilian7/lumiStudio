@@ -2282,6 +2282,8 @@ begin
     Root.Free;
   end;
   if Shell.LastBuildOk then
+    Shell.ServiceRoutes.Refresh;
+  if Shell.LastBuildOk then
     Shell.Log(SRes(@SLogBuildOk))
   else
     Shell.Log(SRes(@SLogBuildFailed, [Length(Shell.FDiagnostics)]), okError);
