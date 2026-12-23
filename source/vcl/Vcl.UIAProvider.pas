@@ -506,6 +506,8 @@ type
     /// <summary>지정 Id 의 내부 요소를 선택한다(메인 스레드 마샬링).</summary>
     /// <param name="AId">대상 요소 Id.</param>
     procedure SelectElement(const AId: Integer);
+    /// <summary>UIA 요청이 끝난 뒤 메인 스레드에서 AProc 를 실행한다(모달이 요청을 막지 않게).</summary>
+    procedure RunLater(AProc: TThreadProcedure);
     /// <summary>지정 Id 의 내부 요소를 Invoke(활성화)한다(메인 스레드 마샬링).</summary>
     /// <param name="AId">대상 요소 Id.</param>
     procedure InvokeElement(const AId: Integer);
@@ -1762,6 +1764,22 @@ begin
   FControl := nil;
 end;
 
+{ 주의: UIA 의 Invoke·Toggle 은 바로 돌아와야 한다. 호출은 주 스레드에서 COM 요청 안으로 들어오므로(UseComThreading),
+  OnClick 이 모달 창을 열면 그 창이 닫힐 때까지 요청이 끝나지 않고 이 프로그램으로 오는 다른 UIA 요청도 모두 멈춘다.
+  그래서 요청이 끝난 뒤의 메시지에서 실행한다 — 다음 UIA 요청보다는 먼저 돈다. }
+procedure TUIAProvider.RunLater(AProc: TThreadProcedure);
+var
+  LKeep: IRawElementProviderSimple;
+begin
+  LKeep := Self;   // 요청이 끝나면 클라이언트가 이 공급자를 놓을 수 있다
+  TThread.ForceQueue(nil,
+    procedure
+    begin
+      RunMain(AProc);
+      LKeep := nil;
+    end);
+end;
+
 function TUIAProvider.Invoke: HRESULT; stdcall;
 begin
   if FControl = nil then
@@ -1769,7 +1787,7 @@ begin
     Exit(HRESULT(UIA_E_ELEMENTNOTAVAILABLE));
   end;
 
-  if not RunMain(
+  RunLater(
     procedure
     var
       LAcc: IAccessibleControl;
@@ -1785,11 +1803,7 @@ begin
         MarkSnapshotStale;
         LAcc.UIAInvoke;
       end;
-    end) then
-  begin
-    // 사용자 OnClick 등에서 예외 발생 → RunMain 이 흡수하고 실패를 알림. 호출측에는 실패로 보고.
-    Exit(E_FAIL);
-  end;
+    end);
 
   Result := S_OK;
 end;
@@ -2030,7 +2044,7 @@ begin
     Exit(HRESULT(UIA_E_ELEMENTNOTAVAILABLE));
   end;
 
-  if not RunMain(
+  RunLater(
     procedure
     var
       LAcc: IAccessibleControl;
@@ -2046,11 +2060,7 @@ begin
         MarkSnapshotStale;
         LAcc.UIAToggle;
       end;
-    end) then
-  begin
-    // UIAToggle 콜백 예외 → RunMain 이 흡수하고 실패를 알림. 호출측에는 실패로 보고.
-    Exit(E_FAIL);
-  end;
+    end);
 
   Result := S_OK;
 end;
@@ -2524,7 +2534,7 @@ begin
     Exit;
   end;
 
-  RunMain(
+  RunLater(
     procedure
     var
       LAcc: IAccessibleControl;
@@ -2576,7 +2586,7 @@ begin
     Exit;
   end;
 
-  RunMain(
+  RunLater(
     procedure
     var
       LAcc: IAccessibleControl;

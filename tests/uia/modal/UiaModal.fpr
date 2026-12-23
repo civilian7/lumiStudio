@@ -1,0 +1,91 @@
+program UiaModal;
+
+{ A button, a tool bar's and a menu's item that each open a modal dialog, for modal.ps1: UI Automation's Invoke comes
+  back at once and the program goes on answering while the dialog is open. }
+
+uses
+  System.SysUtils,
+  System.Classes,
+  Vcl.Forms,
+  Vcl.Themes,
+  Vcl.Bar,
+  Vcl.Buttons,
+  Vcl.Labels;
+
+type
+  TMainWindow = class(TForm)
+  private
+    FMenuBar: TMenuBar;
+    FToolBar: TToolBar;
+    FButton: TButton;
+    FResultLabel: TLabel;
+    procedure OpenDialog(ASender: TObject);
+    procedure SayQuick(ASender: TObject);
+  public
+    procedure Build;
+  end;
+
+var
+  MainWindow: TMainWindow;
+
+procedure TMainWindow.Build;
+begin
+  Caption := 'UIA modal';
+  FMenuBar := TMenuBar.Create(Self);
+  FMenuBar.Parent := Self;
+  var FileMenu := FMenuBar.AddMenu('File');
+  FileMenu.AddItem('MenuDialog', OpenDialog);
+  FileMenu.AddItem('SayQuick', SayQuick);
+
+  FToolBar := TToolBar.Create(Self);
+  FToolBar.Parent := Self;
+  FToolBar.SetBounds(0, 40, 400, 32);
+  var DialogTool := FToolBar.AddButton('list-bullet',
+    procedure
+    begin
+      OpenDialog(nil);
+    end);
+  DialogTool.Caption := 'ToolDialog';
+
+  FButton := TButton.Create(Self);
+  FButton.Parent := Self;
+  FButton.SetBounds(20, 90, 120, 30);
+  FButton.Caption := 'ButtonDialog';
+  FButton.OnClick := OpenDialog;
+
+  FResultLabel := TLabel.Create(Self);
+  FResultLabel.Parent := Self;
+  FResultLabel.SetBounds(20, 130, 200, 24);
+  FResultLabel.Caption := 'nothing yet';
+end;
+
+procedure TMainWindow.SayQuick(ASender: TObject);
+begin
+  FResultLabel.Caption := 'said quick';
+end;
+
+procedure TMainWindow.OpenDialog(ASender: TObject);
+begin
+  var Dialog := TForm.Create(nil);
+  try
+    Dialog.Caption := 'The dialog';
+    Dialog.Width := 300;
+    Dialog.Height := 150;
+    var CloseButton := TButton.Create(Dialog);
+    CloseButton.Parent := Dialog;
+    CloseButton.SetBounds(20, 20, 100, 30);
+    CloseButton.Caption := 'CloseIt';
+    CloseButton.ModalResult := 1;
+    FResultLabel.Caption := 'dialog ' + IntToStr(Dialog.ShowModal);
+  finally
+    Dialog.Free;
+  end;
+end;
+
+begin
+  Application.Initialize;
+  InitTheme;
+  Application.CreateForm(TMainWindow, MainWindow);
+  MainWindow.Build;
+  Application.Run;
+end.
