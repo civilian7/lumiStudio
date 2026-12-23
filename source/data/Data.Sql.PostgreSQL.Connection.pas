@@ -65,6 +65,25 @@ type
     procedure DoDatabaseExecute(const ASQL: string); override;
     procedure DoDatabaseClose; override;
     procedure DoDatabaseInterrupt; override;
+    { 문장 실행 — 공개 메서드(추적 포함)는 TBaseConnection 의 것. }
+    /// <summary>SQL을 실행하고 컬럼 정보, 문자열로 읽은 행, 실행 상태를 결과 인터페이스로 반환한다.</summary>
+    function DoQuery(const ASQL: string): IQueryResult; override;
+    /// <summary>첫 행의 첫 컬럼을 64비트 정수로 읽는다.</summary>
+    /// <returns>첫 컬럼의 정수 값이다. 준비에 실패하거나 첫 행을 읽지 못하면 0을 반환한다.</returns>
+    function DoQueryInt(const ASQL: string): Int64; override;
+    /// <summary>첫 행의 첫 컬럼을 문자열로 읽는다.</summary>
+    /// <returns>첫 컬럼의 문자열이다. 준비에 실패하거나 첫 행 또는 컬럼 텍스트를 얻지 못하면 빈 문자열을 반환한다.</returns>
+    function DoQueryStr(const ASQL: string): string; override;
+    /// <summary>열린 페이징 커서를 닫고 SQL을 실행해 컬럼, 전체 행, BLOB 정보를 반환한다.</summary>
+    /// <remarks>주의: 일반 조회에서 크기 제한을 넘는 BLOB은 결과에 바이트가 채워지지 않는다.</remarks>
+    function DoQueryResult(const ASQL: string): TQueryResult; overload; override;
+    /// <summary>열린 페이징 커서를 닫고 이름 있는 매개변수를 바인딩해 SQL을 실행한 뒤 전체 결과를 반환한다.</summary>
+    /// <remarks>매개변수 배열이 비어 있으면 매개변수 없는 오버로드로 실행한다.</remarks>
+    function DoQueryResult(const ASQL: string; const AParams: TArray<TParamValue>): TQueryResult; overload; override;
+    /// <summary>기존 페이징 커서를 닫고 SQL의 첫 페이지를 읽어 행 제한에 도달하면 커서를 유지한다.</summary>
+    /// <param name="AMaxRows">페이지당 최대 행 수이다. 0 이하면 전체 행을 읽는다.</param>
+    /// <remarks>HasMore는 행 제한에 도달했음을 나타낸다. 다음 페이지는 비어 있을 수 있다.</remarks>
+    function DoQueryResultPaged(const ASQL: string; AMaxRows: Integer): TQueryResult; override;
     { SCPG_IsAutoCommit(PQtransactionStatus 기반) 으로 정확 추적. }
     function InTransaction: Boolean; override;
   public
@@ -75,24 +94,6 @@ type
 
     /// <summary>PostgreSQL 연결 URI를 반환한다.</summary>
     function GetFilePath: string;
-    /// <summary>SQL을 실행하고 컬럼 정보, 문자열로 읽은 행, 실행 상태를 결과 인터페이스로 반환한다.</summary>
-    function Query(const ASQL: string): IQueryResult;
-    /// <summary>첫 행의 첫 컬럼을 64비트 정수로 읽는다.</summary>
-    /// <returns>첫 컬럼의 정수 값이다. 준비에 실패하거나 첫 행을 읽지 못하면 0을 반환한다.</returns>
-    function QueryInt(const ASQL: string): Int64;
-    /// <summary>첫 행의 첫 컬럼을 문자열로 읽는다.</summary>
-    /// <returns>첫 컬럼의 문자열이다. 준비에 실패하거나 첫 행 또는 컬럼 텍스트를 얻지 못하면 빈 문자열을 반환한다.</returns>
-    function QueryStr(const ASQL: string): string;
-    /// <summary>열린 페이징 커서를 닫고 SQL을 실행해 컬럼, 전체 행, BLOB 정보를 반환한다.</summary>
-    /// <remarks>주의: 일반 조회에서 크기 제한을 넘는 BLOB은 결과에 바이트가 채워지지 않는다.</remarks>
-    function QueryResult(const ASQL: string): TQueryResult; overload;
-    /// <summary>열린 페이징 커서를 닫고 이름 있는 매개변수를 바인딩해 SQL을 실행한 뒤 전체 결과를 반환한다.</summary>
-    /// <remarks>매개변수 배열이 비어 있으면 매개변수 없는 오버로드로 실행한다.</remarks>
-    function QueryResult(const ASQL: string; const AParams: TArray<TParamValue>): TQueryResult; overload; override;
-    /// <summary>기존 페이징 커서를 닫고 SQL의 첫 페이지를 읽어 행 제한에 도달하면 커서를 유지한다.</summary>
-    /// <param name="AMaxRows">페이지당 최대 행 수이다. 0 이하면 전체 행을 읽는다.</param>
-    /// <remarks>HasMore는 행 제한에 도달했음을 나타낸다. 다음 페이지는 비어 있을 수 있다.</remarks>
-    function QueryResultPaged(const ASQL: string; AMaxRows: Integer): TQueryResult;
     /// <summary>열린 페이징 커서에서 다음 페이지를 읽고 행 제한에 도달하지 않으면 커서를 닫는다.</summary>
     /// <param name="AMaxRows">페이지당 최대 행 수이다. 0 이하면 남은 행을 모두 읽는다.</param>
     /// <returns>다음 페이지의 결과이다. 커서가 없으면 빈 성공 결과를 반환한다.</returns>
@@ -241,7 +242,7 @@ begin
     Result := '';
 end;
 
-function TPgConnection.Query(const ASQL: string): IQueryResult;
+function TPgConnection.DoQuery(const ASQL: string): IQueryResult;
 var
   LResult: TPgQueryResult;
   LStmt: HPgStmt;
@@ -344,7 +345,7 @@ begin
     FDatabase.InvalidateSchemaCache;
 end;
 
-function TPgConnection.QueryInt(const ASQL: string): Int64;
+function TPgConnection.DoQueryInt(const ASQL: string): Int64;
 var
   LStmt: HPgStmt;
 begin
@@ -358,7 +359,7 @@ begin
   end;
 end;
 
-function TPgConnection.QueryStr(const ASQL: string): string;
+function TPgConnection.DoQueryStr(const ASQL: string): string;
 var
   LStmt: HPgStmt;
 begin
@@ -376,7 +377,7 @@ begin
   end;
 end;
 
-function TPgConnection.QueryResult(const ASQL: string): TQueryResult;
+function TPgConnection.DoQueryResult(const ASQL: string): TQueryResult;
 var
   LStmt: HPgStmt;
   LRC: Integer;
@@ -546,7 +547,7 @@ begin
     FDatabase.InvalidateSchemaCache;
 end;
 
-function TPgConnection.QueryResult(const ASQL: string; const AParams: TArray<TParamValue>): TQueryResult;
+function TPgConnection.DoQueryResult(const ASQL: string; const AParams: TArray<TParamValue>): TQueryResult;
 var
   LStmt: HPgStmt;
   LRC, LColCount: Integer;
@@ -555,7 +556,7 @@ var
   LText: PWideChar;
 begin
   if Length(AParams) = 0 then
-    Exit(QueryResult(ASQL));
+    Exit(DoQueryResult(ASQL));
 
   CloseCursor; { 스트리밍 커서 열려 있으면 먼저 닫음 }
 
@@ -732,7 +733,7 @@ begin
   end;
 end;
 
-function TPgConnection.QueryResultPaged(const ASQL: string; AMaxRows: Integer): TQueryResult;
+function TPgConnection.DoQueryResultPaged(const ASQL: string; AMaxRows: Integer): TQueryResult;
 var
   LRC: Integer;
   LSW: TStopwatch;

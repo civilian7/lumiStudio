@@ -51,6 +51,24 @@ type
     procedure DoDatabaseExecute(const ASQL: string); override;
     procedure DoDatabaseClose; override;
     procedure DoDatabaseInterrupt; override;
+    { 문장 실행 — 공개 메서드(추적 포함)는 TBaseConnection 의 것. }
+    /// <summary>SQL 한 문을 실행해 결과 행을 문자열로 담고 실행 상태를 포함한 인터페이스를 반환합니다.</summary>
+    /// <remarks>BLOB 셀에는 바이트 데이터 대신 크기 표시를 담습니다.</remarks>
+    function  DoQuery(const ASQL: string): IQueryResult; override;
+    /// <summary>SQL 결과의 첫 행 첫 열을 64비트 정수로 읽습니다.</summary>
+    /// <remarks>주의: 미연결, SQLite 실행 오류, 결과 행 없음, SQL NULL이 모두 0으로 반환됩니다.</remarks>
+    function  DoQueryInt(const ASQL: string): Int64; override;
+    /// <summary>SQL 결과의 첫 행 첫 열을 문자열로 읽습니다.</summary>
+    /// <remarks>주의: 미연결, SQLite 실행 오류, 결과 행 없음, SQL NULL이 모두 빈 문자열로 반환됩니다.</remarks>
+    function  DoQueryStr(const ASQL: string): string; override;
+    /// <summary>SQL 한 문을 실행해 전체 결과 행과 실행 상태를 결과 객체에 담아 반환합니다.</summary>
+    function  DoQueryResult(const ASQL: string): TQueryResult; overload; override;
+    /// <summary>매개변수 값을 순서대로 바인딩해 SQL 한 문을 실행하고 전체 결과 행과 실행 상태를 반환합니다.</summary>
+    function  DoQueryResult(const ASQL: string; const AParams: TArray<TParamValue>): TQueryResult; overload; override;
+    /// <summary>기존 커서를 닫고 새 SQL의 첫 결과 페이지를 읽어 행 제한에 도달하면 커서를 유지합니다.</summary>
+    /// <param name="AMaxRows">이번 호출의 최대 행 수입니다. 0 이하면 남은 행을 모두 읽습니다.</param>
+    /// <remarks>주의: 행 제한에 도달하면 다음 행을 확인하기 전에 HasMore가 True가 되므로 다음 페이지가 비어 있을 수 있습니다.</remarks>
+    function  DoQueryResultPaged(const ASQL: string; AMaxRows: Integer): TQueryResult; override;
     { SQLite 은 BEGIN TRANSACTION 으로 트랜잭션 시작. }
     function  BeginTransactionSQL: string; override;
     { sqlite3_get_autocommit 으로 정확 추적(SQL 우회 BEGIN 도 잡음). }
@@ -80,23 +98,6 @@ type
     /// <summary>데이터베이스 객체에 설정된 파일 경로를 반환합니다.</summary>
     /// <returns>데이터베이스 객체가 없으면 빈 문자열입니다.</returns>
     function  GetFilePath: string;
-    /// <summary>SQL 한 문을 실행해 결과 행을 문자열로 담고 실행 상태를 포함한 인터페이스를 반환합니다.</summary>
-    /// <remarks>BLOB 셀에는 바이트 데이터 대신 크기 표시를 담습니다.</remarks>
-    function  Query(const ASQL: string): IQueryResult;
-    /// <summary>SQL 결과의 첫 행 첫 열을 64비트 정수로 읽습니다.</summary>
-    /// <remarks>주의: 미연결, SQLite 실행 오류, 결과 행 없음, SQL NULL이 모두 0으로 반환됩니다.</remarks>
-    function  QueryInt(const ASQL: string): Int64;
-    /// <summary>SQL 결과의 첫 행 첫 열을 문자열로 읽습니다.</summary>
-    /// <remarks>주의: 미연결, SQLite 실행 오류, 결과 행 없음, SQL NULL이 모두 빈 문자열로 반환됩니다.</remarks>
-    function  QueryStr(const ASQL: string): string;
-    /// <summary>SQL 한 문을 실행해 전체 결과 행과 실행 상태를 결과 객체에 담아 반환합니다.</summary>
-    function  QueryResult(const ASQL: string): TQueryResult; overload;
-    /// <summary>매개변수 값을 순서대로 바인딩해 SQL 한 문을 실행하고 전체 결과 행과 실행 상태를 반환합니다.</summary>
-    function  QueryResult(const ASQL: string; const AParams: TArray<TParamValue>): TQueryResult; overload; override;
-    /// <summary>기존 커서를 닫고 새 SQL의 첫 결과 페이지를 읽어 행 제한에 도달하면 커서를 유지합니다.</summary>
-    /// <param name="AMaxRows">이번 호출의 최대 행 수입니다. 0 이하면 남은 행을 모두 읽습니다.</param>
-    /// <remarks>주의: 행 제한에 도달하면 다음 행을 확인하기 전에 HasMore가 True가 되므로 다음 페이지가 비어 있을 수 있습니다.</remarks>
-    function  QueryResultPaged(const ASQL: string; AMaxRows: Integer): TQueryResult;
     /// <summary>열린 커서에서 다음 결과 페이지를 읽습니다.</summary>
     /// <param name="AMaxRows">이번 호출의 최대 행 수입니다. 0 이하면 남은 행을 모두 읽습니다.</param>
     /// <returns>커서가 없거나 연결이 닫혔으면 성공으로 표시된 빈 결과를 반환합니다.</returns>
@@ -126,6 +127,7 @@ implementation
 
 {$REGION 'uses'}
 uses
+  Data.Sql.Trace,
   System.Math,
   System.SyncObjs,
   Data.Sql.BlobLazy,
@@ -343,7 +345,7 @@ begin
     Result := '';
 end;
 
-function TSQLiteConnection.Query(const ASQL: string): IQueryResult;
+function TSQLiteConnection.DoQuery(const ASQL: string): IQueryResult;
 var
   LResult: TSQLiteQueryResult;
   LStmt: HSQLiteStmt;
@@ -454,7 +456,7 @@ begin
   LResult.FElapsedMs := LSW.Elapsed.TotalMilliseconds;
 end;
 
-function TSQLiteConnection.QueryInt(const ASQL: string): Int64;
+function TSQLiteConnection.DoQueryInt(const ASQL: string): Int64;
 var
   LStmt: HSQLiteStmt;
 begin
@@ -474,7 +476,7 @@ begin
   end;
 end;
 
-function TSQLiteConnection.QueryStr(const ASQL: string): string;
+function TSQLiteConnection.DoQueryStr(const ASQL: string): string;
 var
   LStmt: HSQLiteStmt;
 begin
@@ -498,7 +500,7 @@ begin
   end;
 end;
 
-function TSQLiteConnection.QueryResult(const ASQL: string): TQueryResult;
+function TSQLiteConnection.DoQueryResult(const ASQL: string): TQueryResult;
 begin
   var LDb: HSQLiteDB;
   if not EnsureOpenHandle(LDb) then
@@ -517,7 +519,7 @@ begin
     FDatabase.InvalidateSchemaCache;
 end;
 
-function TSQLiteConnection.QueryResult(const ASQL: string; const AParams: TArray<TParamValue>): TQueryResult;
+function TSQLiteConnection.DoQueryResult(const ASQL: string; const AParams: TArray<TParamValue>): TQueryResult;
 begin
   var LDb: HSQLiteDB;
   if not EnsureOpenHandle(LDb) then
@@ -607,7 +609,7 @@ begin
   end;
 end;
 
-function TSQLiteConnection.QueryResultPaged(const ASQL: string; AMaxRows: Integer): TQueryResult;
+function TSQLiteConnection.DoQueryResultPaged(const ASQL: string; AMaxRows: Integer): TQueryResult;
 var
   LRC: Integer;
   LSW: TStopwatch;
@@ -767,7 +769,11 @@ begin
     Exit(nil);
   end;
 
+  var LStarted := TSqlTrace.Start;
   Result := TSQLiteQuery.ExecuteMulti(LDb, ASQL);
+  { 여러 문장을 한 번에 보낸다 — 문장별 시간은 알 수 없어 한 건으로 남긴다. }
+  if TSqlTrace.Enabled and (Length(Result) > 0) then
+    TSqlTrace.Done(ASQL, nil, LStarted, Result[High(Result)]);
   { ExecuteMulti 는 raw 핸들로 세미콜론 분리 다중 statement 를 실행하므로
     Database.Execute 를 우회한다. IsDDLStatement 는 첫 토큰만 보므로 배치 내
     임의 위치의 DDL 을 놓친다 — 각 statement 를 분리해 검사한다.

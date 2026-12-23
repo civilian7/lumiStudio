@@ -80,6 +80,28 @@ type
     procedure DoDatabaseExecute(const ASQL: string); override;
     procedure DoDatabaseClose; override;
     procedure DoDatabaseInterrupt; override;
+    { 문장 실행 — 공개 메서드(추적 포함)는 TBaseConnection 의 것. }
+    /// <summary>SQL을 실행해 텍스트 행과 실행 상태를 IQueryResult로 반환합니다.</summary>
+    function  DoQuery(const ASQL: string): IQueryResult; override;
+    /// <summary>첫 행의 첫 열을 Int64로 읽습니다.</summary>
+    /// <remarks>주의: SQL 준비나 첫 행 읽기에 실패하거나 결과 행이 없으면 0을 반환합니다.</remarks>
+    function  DoQueryInt(const ASQL: string): Int64; override;
+    /// <summary>첫 행의 첫 열을 문자열로 읽습니다.</summary>
+    /// <remarks>주의: SQL 준비나 첫 행 읽기에 실패하거나 결과 행이 없으면 빈 문자열을 반환합니다.</remarks>
+    function  DoQueryStr(const ASQL: string): string; override;
+    /// <summary>열린 페이징 커서를 닫고 SQL을 실행해 행과 BLOB 정보를 반환합니다.</summary>
+    /// <remarks>단일 테이블 SELECT에서는 BLOB을 나중에 읽을 수 있도록 ROWID 추가를 시도합니다.</remarks>
+    function  DoQueryResult(const ASQL: string): TQueryResult; overload; override;
+    /// <summary>열린 페이징 커서를 닫고 이름 있는 파라미터를 SQL에 나오는 순서대로 바인딩해 결과를 반환합니다.</summary>
+    /// <remarks>AParams가 비어 있으면 파라미터 없는 오버로드로 위임합니다.</remarks>
+    function  DoQueryResult(const ASQL: string; const AParams: TArray<TParamValue>): TQueryResult; overload; override;
+    { OUT 파라미터가 없으면 base(IN 전용) 로 위임 — Oracle 만 RETURNING/PL-SQL OUT 회수를 지원. }
+    /// <summary>파라미터를 바인딩해 SQL을 실행하고, OUT 값을 AParams에 기록한 뒤 영향을 받은 행 수를 반환합니다.</summary>
+    function  DoExecuteBound(const ASQL: string; var AParams: TArray<TParamValue>): Int64; override;
+    /// <summary>기존 커서를 닫고 SQL의 첫 페이지를 읽어, 후속 조회가 필요하면 커서를 유지합니다.</summary>
+    /// <param name="AMaxRows">최대 행 수입니다. 0 이하면 남은 행을 모두 읽습니다.</param>
+    /// <remarks>주의: 행 수가 한도에 도달하면 HasMore가 True입니다. 다음 페이지가 비어 있을 수 있습니다.</remarks>
+    function  DoQueryResultPaged(const ASQL: string; AMaxRows: Integer): TQueryResult; override;
     { Oracle 은 SELECT 가 FROM clause 필수 — DUAL 사용. }
     function PingSQL: string; override;
     { FTxDepth 카운터 + native autocommit 상태로 트랜잭션 여부를 추적. }
@@ -102,27 +124,6 @@ type
 
     /// <summary>Oracle 연결 URI를 반환합니다. 데이터베이스 객체가 없으면 빈 문자열을 반환합니다.</summary>
     function  GetFilePath: string;
-    /// <summary>SQL을 실행해 텍스트 행과 실행 상태를 IQueryResult로 반환합니다.</summary>
-    function  Query(const ASQL: string): IQueryResult;
-    /// <summary>첫 행의 첫 열을 Int64로 읽습니다.</summary>
-    /// <remarks>주의: SQL 준비나 첫 행 읽기에 실패하거나 결과 행이 없으면 0을 반환합니다.</remarks>
-    function  QueryInt(const ASQL: string): Int64;
-    /// <summary>첫 행의 첫 열을 문자열로 읽습니다.</summary>
-    /// <remarks>주의: SQL 준비나 첫 행 읽기에 실패하거나 결과 행이 없으면 빈 문자열을 반환합니다.</remarks>
-    function  QueryStr(const ASQL: string): string;
-    /// <summary>열린 페이징 커서를 닫고 SQL을 실행해 행과 BLOB 정보를 반환합니다.</summary>
-    /// <remarks>단일 테이블 SELECT에서는 BLOB을 나중에 읽을 수 있도록 ROWID 추가를 시도합니다.</remarks>
-    function  QueryResult(const ASQL: string): TQueryResult; overload;
-    /// <summary>열린 페이징 커서를 닫고 이름 있는 파라미터를 SQL에 나오는 순서대로 바인딩해 결과를 반환합니다.</summary>
-    /// <remarks>AParams가 비어 있으면 파라미터 없는 오버로드로 위임합니다.</remarks>
-    function  QueryResult(const ASQL: string; const AParams: TArray<TParamValue>): TQueryResult; overload; override;
-    { OUT 파라미터가 없으면 base(IN 전용) 로 위임 — Oracle 만 RETURNING/PL-SQL OUT 회수를 지원. }
-    /// <summary>파라미터를 바인딩해 SQL을 실행하고, OUT 값을 AParams에 기록한 뒤 영향을 받은 행 수를 반환합니다.</summary>
-    function  ExecuteBound(const ASQL: string; var AParams: TArray<TParamValue>): Int64; override;
-    /// <summary>기존 커서를 닫고 SQL의 첫 페이지를 읽어, 후속 조회가 필요하면 커서를 유지합니다.</summary>
-    /// <param name="AMaxRows">최대 행 수입니다. 0 이하면 남은 행을 모두 읽습니다.</param>
-    /// <remarks>주의: 행 수가 한도에 도달하면 HasMore가 True입니다. 다음 페이지가 비어 있을 수 있습니다.</remarks>
-    function  QueryResultPaged(const ASQL: string; AMaxRows: Integer): TQueryResult;
     /// <summary>열린 커서에서 다음 페이지를 읽고, 열린 커서가 없으면 빈 성공 결과를 반환합니다.</summary>
     /// <param name="AMaxRows">최대 행 수입니다. 0 이하면 남은 행을 모두 읽습니다.</param>
     function  FetchMore(AMaxRows: Integer): TQueryResult;
@@ -153,6 +154,7 @@ implementation
 
 {$REGION 'uses'}
 uses
+  Data.Sql.Trace,
   System.Math,
   Data.Sql.BlobLazy,
   Data.Sql.Connection.Common,
@@ -211,6 +213,7 @@ end;
 
 procedure TOracleConnection.BeginTransaction;
 begin
+  var LStarted := TSqlTrace.Start;
   if (FDatabase = nil) or (FDatabase.Handle = nil) then
   begin
     raise EOracleError.Create(SCORA_MISUSE, SRes(@SOracleTransactionStartFailedNoConnection));
@@ -229,10 +232,13 @@ begin
   end;
 
   Inc(FTxDepth);
+  if TSqlTrace.Enabled and (FTxDepth = 1) then
+    TSqlTrace.Done('BEGIN', LStarted);
 end;
 
 procedure TOracleConnection.Commit;
 begin
+  var LStarted := TSqlTrace.Start;
   if (FDatabase = nil) or (FDatabase.Handle = nil) then
   begin
     raise EOracleError.Create(SCORA_MISUSE, SRes(@SOracleCommitFailedNoConnection));
@@ -252,10 +258,13 @@ begin
   end;
 
   FTxDepth := 0;
+  if TSqlTrace.Enabled then
+    TSqlTrace.Done('COMMIT', LStarted);
 end;
 
 procedure TOracleConnection.Rollback;
 begin
+  var LStarted := TSqlTrace.Start;
   if (FDatabase = nil) or (FDatabase.Handle = nil) then
   begin
     raise EOracleError.Create(SCORA_MISUSE, SRes(@SOracleRollbackFailedNoConnection));
@@ -269,6 +278,8 @@ begin
   end;
 
   FTxDepth := 0;
+  if TSqlTrace.Enabled then
+    TSqlTrace.Done('ROLLBACK', LStarted);
 end;
 
 function TOracleConnection.PingSQL: string;
@@ -358,7 +369,7 @@ begin
   end;
 end;
 
-function TOracleConnection.Query(const ASQL: string): IQueryResult;
+function TOracleConnection.DoQuery(const ASQL: string): IQueryResult;
 var
   LResult: TOracleQueryResult;
   LStmt: HOracleStmt;
@@ -458,7 +469,7 @@ begin
   LResult.FElapsedMs := LSW.Elapsed.TotalMilliseconds;
 end;
 
-function TOracleConnection.QueryInt(const ASQL: string): Int64;
+function TOracleConnection.DoQueryInt(const ASQL: string): Int64;
 var
   LStmt: HOracleStmt;
 begin
@@ -473,7 +484,7 @@ begin
   end;
 end;
 
-function TOracleConnection.QueryStr(const ASQL: string): string;
+function TOracleConnection.DoQueryStr(const ASQL: string): string;
 var
   LStmt: HOracleStmt;
 begin
@@ -491,7 +502,7 @@ begin
   end;
 end;
 
-function TOracleConnection.QueryResult(const ASQL: string): TQueryResult;
+function TOracleConnection.DoQueryResult(const ASQL: string): TQueryResult;
 var
   LStmt: HOracleStmt;
   LRC: Integer;
@@ -663,7 +674,7 @@ begin
   end;
 end;
 
-function TOracleConnection.QueryResult(const ASQL: string; const AParams: TArray<TParamValue>): TQueryResult;
+function TOracleConnection.DoQueryResult(const ASQL: string; const AParams: TArray<TParamValue>): TQueryResult;
 var
   LStmt: HOracleStmt;
   LRC, LColCount: Integer;
@@ -672,7 +683,7 @@ var
   LText: PWideChar;
 begin
   if Length(AParams) = 0 then
-    Exit(QueryResult(ASQL));
+    Exit(DoQueryResult(ASQL));
 
   CloseCursor; { 스트리밍 커서 열려 있으면 먼저 닫음 }
   var LOrdered: TArray<TParamValue>;
@@ -781,7 +792,7 @@ begin
   end;
 end;
 
-function TOracleConnection.ExecuteBound(const ASQL: string; var AParams: TArray<TParamValue>): Int64;
+function TOracleConnection.DoExecuteBound(const ASQL: string; var AParams: TArray<TParamValue>): Int64;
 var
   LStmt: HOracleStmt;
 begin
@@ -798,7 +809,7 @@ begin
 
   if not LHasOut then
   begin
-    Exit(inherited ExecuteBound(ASQL, AParams));
+    Exit(inherited DoExecuteBound(ASQL, AParams));
   end;
 
   CloseCursor; { 스트리밍 커서 열려 있으면 먼저 닫음(QueryResult 파라미터 오버로드와 동일) }
@@ -947,7 +958,7 @@ begin
   end;
 end;
 
-function TOracleConnection.QueryResultPaged(const ASQL: string; AMaxRows: Integer): TQueryResult;
+function TOracleConnection.DoQueryResultPaged(const ASQL: string; AMaxRows: Integer): TQueryResult;
 var
   LRC: Integer;
   LSW: TStopwatch;

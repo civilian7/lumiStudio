@@ -232,6 +232,20 @@ in `source\rtl\rtl-os-users.txt`; the list only shrinks, and a unit on it that
 no longer uses the API is an error too. What a unit uses is read from its ppu,
 after conditional compilation.
 
+## SQL trace
+
+`TSqlTrace.Enabled := True` (`Data.Sql.Trace`), or the environment variable
+`LUMI_SQL_TRACE=1`, writes every statement a `TDatabase` sends to the log
+(`TLog`, tag `SQL`): how long it took, the rows it read or changed, the error.
+It is off by default. A statement that worked is a debug entry, one that failed a
+warning. Of the parameters only the kind and the length are written, not the
+value, and a value the server repeats in its error is hidden too. Text literals
+in the statement are written as `'***'` and comments are left out; of a statement
+that carries a password (`PRAGMA key`, `ATTACH ... KEY`, `ALTER USER ... PASSWORD`,
+`IDENTIFIED BY`) everything after that word is hidden, and its error as well.
+Numbers and double-quoted text (names; MySQL takes it for text) stay: pass values
+as parameters.
+
 ## Uses clauses
 
 - **A missing unit is named.** "Identifier not found" comes with the unit

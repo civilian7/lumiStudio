@@ -16,6 +16,8 @@ uses
   Data.Sql.Components,
   Data.Sql.MyBatis,
   Data.Sql.Provider,
+  Data.Sql.Trace,
+  System.Log,
   Vcl.Base.Forms,
   Vcl.Sql.Design;
 {$ENDREGION}
@@ -707,6 +709,139 @@ begin
 end;
 
 { the mapper's editor: the ids of the XML, the parameters of the statement, the SQL with sample values, a run }
+type
+  { what the SQL trace wrote }
+  TTraceReader = class
+    Lines: TStringList;
+    Warnings: Integer;
+    Details: string;
+    constructor Create;
+    destructor Destroy; override;
+    procedure Take(const AEntry: TLogEntry);
+    function Count(const APart: string): Integer;
+  end;
+
+constructor TTraceReader.Create;
+begin
+  Lines := TStringList.Create;
+end;
+
+destructor TTraceReader.Destroy;
+begin
+  Lines.Free;
+  inherited;
+end;
+
+procedure TTraceReader.Take(const AEntry: TLogEntry);
+begin
+  if AEntry.Tag <> TSqlTrace.Tag then
+    Exit;
+  Lines.Add(AEntry.Text);
+  Details := Details + AEntry.Detail;
+  if AEntry.Level = llWarning then
+    Inc(Warnings);
+end;
+
+function TTraceReader.Count(const APart: string): Integer;
+begin
+  Result := 0;
+  for var Line in Lines do
+    if Pos(APart, Line) > 0 then
+      Inc(Result);
+end;
+
+function SafeSqlText(const ASql: string): string;
+begin
+  var Literals: TArray<string>;
+  var HasSecret: Boolean;
+  Result := TSqlTrace.SafeSql(ASql, Literals, HasSecret);
+end;
+
+procedure CheckTraceSecrets;
+begin
+  Check(SafeSqlText('SELECT * FROM T WHERE A = ''it''''s'' AND B = 5 AND "C''d" = ''x''') =
+    'SELECT * FROM T WHERE A = ''***'' AND B = 5 AND "C''d" = ''***''', 'trace: text in the statement is hidden');
+  Check(SafeSqlText('SELECT 1 -- it''s kim' + #10 + '/* lee */ , 2') = 'SELECT 1 ' + #10 + '  , 2', 'trace: no comments');
+  Check(SafeSqlText('INSERT INTO T VALUES (''a\'', ''kim'')') = 'INSERT INTO T VALUES (''***''', 'trace: a backslash hides the rest');
+  Check(SafeSqlText('DO $x$ kim $x$ LANGUAGE sql') = 'DO ''***'' LANGUAGE sql', 'trace: dollar quotes');
+  Check(SafeSqlText('SELECT $name, $1') = 'SELECT $name, $1', 'trace: dollar parameters stay');
+  for var Sql in ['PRAGMA rekey = ''s3cret''', 'PRAGMA key = s3cret', 'pragma main.key="s3cret"', 'PRAGMA hexkey(''s3cret'')',
+    'ATTACH DATABASE ''a.db'' AS x KEY "s3cret"', 'CREATE USER kim PASSWORD ''s3cret''', 'ALTER ROLE kim WITH PASSWORD ''s3cret''',
+    'ALTER USER kim IDENTIFIED BY s3cret', 'SET PASSWORD FOR kim = "s3cret"', 'SELECT 1; PRAGMA key = s3cret',
+    'ALTER LOGIN kim WITH PASSWORD = N''s3cret''', 'GRANT ALL ON *.* TO kim IDENTIFIED BY "s3cret"'] do
+    Check((Pos('s3cret', SafeSqlText(Sql)) = 0) and SafeSqlText(Sql).EndsWith('***'), 'trace: no password: ' + SafeSqlText(Sql));
+  Check(SafeSqlText('PRAGMA foreign_key_list(T)') = 'PRAGMA foreign_key_list(T)', 'trace: other pragmas stay');
+  Check(SafeSqlText('CREATE TABLE U (Id INTEGER PRIMARY KEY, Password TEXT)') =
+    'CREATE TABLE U (Id INTEGER PRIMARY KEY, Password TEXT)', 'trace: a table with a password column stays');
+end;
+
+procedure CheckTrace(const AFile: string);
+begin
+  CheckTraceSecrets;
+  var Reader := autofree TTraceReader.Create;
+  var Database := autofree TDatabase.Create(nil);
+  var Query := autofree TQuery.Create(nil);
+  TLog.Instance.Subscribe(Reader.Take);
+  try
+    Database.Driver := dbSQLite;
+    Database.DatabaseName := AFile;
+    Database.Connected := True;
+    Query.Database := Database;
+    Query.SQL.Text := 'CREATE TABLE Person (Id INTEGER PRIMARY KEY, Name TEXT)';
+    Query.ExecSQL;
+    TLog.Instance.Flush;
+    Check(Reader.Lines.Count = 0, 'trace: off by default');
+
+    TSqlTrace.Enabled := True;
+    Query.SQL.Text := 'INSERT INTO Person (Id, Name) VALUES (:Id, :Name)';
+    Query.ParamByName('Id').AsInteger := 7315;
+    Query.ParamByName('Name').AsString := 'Hidden Name';
+    Database.StartTransaction;
+    Query.ExecSQL;
+    Database.Commit;
+    TLog.Instance.Flush;
+    Check(Reader.Count('INSERT INTO Person') = 1, 'trace: a statement once: ' + Reader.Lines.CommaText);
+    Check((Reader.Count('text(11)') = 1) and (Reader.Count(' ms, 1 changed') = 1), 'trace: the time, the rows, the parameters'' kinds');
+    Check((Reader.Count('BEGIN') = 1) and (Reader.Count('COMMIT') = 1), 'trace: the transaction');
+
+    Query.SQL.Text := 'SELECT Id,' + #10 + '  Name FROM Person WHERE Name = :Name';
+    Query.ParamByName('Name').AsString := 'Hidden Name';
+    Query.Open;
+    Check(Query.RecordCount = 1, 'trace: the query itself');
+    Query.Close;
+    TLog.Instance.Flush;
+    Check(Reader.Count('1 rows | SELECT Id, Name FROM Person') = 1, 'trace: one line: ' + Reader.Lines[Reader.Lines.Count - 1]);
+    Check(Pos(#10, Reader.Details) > 0, 'trace: the statement with its lines is the detail');
+
+    var Failed := False;
+    Query.SQL.Text := 'INSERT INTO Nowhere VALUES (1)';
+    try
+      Query.ExecSQL;
+    except
+      Failed := True;
+    end;
+    TLog.Instance.Flush;
+    var Quoted := Reader.Lines.Count;
+    TSqlTrace.Failed('ALTER USER kim PASSWORD ''s3cret''', nil, TSqlTrace.Start, 'near "s3cr"');
+    TSqlTrace.Failed('SELECT ''Hidden Name'' FROM', nil, TSqlTrace.Start, 'near ''Hidden Name'' FROM');
+    TLog.Instance.Flush;
+    Check((Reader.Lines.Count = Quoted + 2) and (Reader.Count('s3c') = 0) and (Reader.Count('Hidden') = 0),
+      'trace: an error that quotes the statement');
+    Dec(Reader.Warnings, 2);
+    Reader.Lines.Delete(Reader.Lines.Count - 1);
+    Reader.Lines.Delete(Reader.Lines.Count - 1);
+    Check(Failed and (Reader.Warnings = 1) and (Reader.Count('failed: ') = 1), 'trace: a failure is a warning, once');
+
+    Check((Reader.Count('Hidden') = 0) and (Reader.Count('7315') = 0) and (Pos('Hidden', Reader.Details) = 0),
+      'trace: no values');
+    Check(TSqlTrace.MaskValues('Key (Name)=(Hidden Name) exists', [TParamValue.FromText('Name', 'Hidden Name')]) =
+      'Key (Name)=(***) exists', 'trace: no values in an error either');
+  finally
+    TSqlTrace.Enabled := False;
+    TLog.Instance.Unsubscribe(Reader.Take);
+  end;
+end;
+
 procedure CheckMapperEditor(const AFile: string);
 begin
   var Database := TDatabase.Create(nil);
@@ -781,6 +916,10 @@ begin
     if TFile.Exists(LFlowFile) then
       TFile.Delete(LFlowFile);
     CheckFlow(LFlowFile);
+    var LTraceFile := TPath.Combine(TPath.GetDirectoryName(ParamStr(0)), 'dbsqltrace.db');
+    if TFile.Exists(LTraceFile) then
+      TFile.Delete(LTraceFile);
+    CheckTrace(LTraceFile);
 
     CheckMapperEngine;
     var LMapperFile := TPath.Combine(TPath.GetDirectoryName(ParamStr(0)), 'dbsqlmapper.db');

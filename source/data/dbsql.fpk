@@ -20,6 +20,7 @@ contains
   Data.Sql.Dialect.Generic,
   Data.Sql.BaseProvider,
   Data.Sql.Connection.Common,
+  Data.Sql.Trace,
   Data.Sql.Connection.Base,
   Data.Sql.Connection.Pool,
   Data.Sql.Manager,

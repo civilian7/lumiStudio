@@ -53,6 +53,18 @@ type
     ///   파생 클래스가 타입이 있는 FDatabase 로 구현.
     /// </summary>
     function DoDatabaseConnected: Boolean; virtual; abstract;
+    { 문장 실행의 엔진별 구현. 공개 메서드가 이것을 부르며 추적(TSqlTrace)을 맡는다 — 엔진 안에서 서로 부를 때는
+      한 문장이 두 번 남지 않게 Do 쪽을 부른다. }
+    function DoQuery(const ASQL: string): IQueryResult; virtual; abstract;
+    function DoQueryInt(const ASQL: string): Int64; virtual; abstract;
+    function DoQueryStr(const ASQL: string): string; virtual; abstract;
+    function DoQueryResult(const ASQL: string): TQueryResult; overload; virtual; abstract;
+    function DoQueryResult(const ASQL: string; const AParams: TArray<TParamValue>): TQueryResult; overload; virtual; abstract;
+    function DoQueryResultPaged(const ASQL: string; AMaxRows: Integer): TQueryResult; virtual; abstract;
+    { 기본 구현은 OUT 파라미터를 거절하고 DoQueryResult 로 넘긴다. }
+    function DoExecuteBound(const ASQL: string; var AParams: TArray<TParamValue>): Int64; virtual;
+    { DoDatabaseExecute 에 추적을 더한 것. }
+    procedure ExecuteTraced(const ASQL: string);
     /// <summary>
     ///   FDatabase.Execute(ASQL) 위임. 파생 클래스가 구현.
     /// </summary>
@@ -98,13 +110,18 @@ type
     ///   SQL 문
     /// </param>
     procedure Execute(const ASQL: string);
-    /// <summary>
-    ///   파라미터 바인딩 쿼리 실행. 호출자가 Free.
-    ///   IDatabaseConnection 의 동명 메서드를 만족시키되, ExecuteBound 가 <b>인터페이스
-    ///   캐스트 없이</b> 가상 디스패치로 이 메서드에 닿을 수 있도록 베이스에 abstract 로
-    ///   선언한다(파생은 override). 실제 구현은 파생 방언 클래스.
-    /// </summary>
-    function QueryResult(const ASQL: string; const AParams: TArray<TParamValue>): TQueryResult; overload; virtual; abstract;
+    /// <summary>SQL 을 실행하고 행을 하나씩 읽는 결과를 돌려준다.</summary>
+    function Query(const ASQL: string): IQueryResult;
+    /// <summary>첫 행의 첫 열을 정수로 돌려준다.</summary>
+    function QueryInt(const ASQL: string): Int64;
+    /// <summary>첫 행의 첫 열을 글로 돌려준다.</summary>
+    function QueryStr(const ASQL: string): string;
+    /// <summary>SQL 을 실행하고 모든 행을 담아 돌려준다. 호출자가 Free.</summary>
+    function QueryResult(const ASQL: string): TQueryResult; overload;
+    /// <summary>파라미터를 바인딩해 실행한다. 호출자가 Free.</summary>
+    function QueryResult(const ASQL: string; const AParams: TArray<TParamValue>): TQueryResult; overload;
+    /// <summary>첫 페이지를 읽고 다음 페이지를 위해 커서를 열어 둔다. 호출자가 Free.</summary>
+    function QueryResultPaged(const ASQL: string; AMaxRows: Integer): TQueryResult;
     /// <summary>
     ///   SQL 을 파라미터와 함께 실행하고, Direction=pdOut/pdInOut 파라미터를 실행 후
     ///   값으로 채워 반환한다. 기본 구현은 OUT 파라미터를 지원하지 않는 방언용 —
@@ -115,7 +132,7 @@ type
     /// <param name="AParams">IN/OUT 파라미터. pdOut/pdInOut 원소는 실행 후 값으로 갱신된다.</param>
     /// <returns>영향받은 행 수</returns>
     /// <exception cref="ENotSupported">이 방언이 OUT 파라미터를 지원하지 않는 경우 발생</exception>
-    function ExecuteBound(const ASQL: string; var AParams: TArray<TParamValue>): Int64; virtual;
+    function ExecuteBound(const ASQL: string; var AParams: TArray<TParamValue>): Int64;
     /// <summary>
     ///   실행 중인 쿼리를 중단합니다 (thread-safe).
     /// </summary>
@@ -179,6 +196,7 @@ implementation
 uses
   Data.DB,
   Data.Sql.Connection.Common,
+  Data.Sql.Trace,
   System.Lang;
 {$ENDREGION}
 
@@ -199,11 +217,158 @@ end;
 procedure TBaseConnection.Execute(const ASQL: string);
 begin
   CloseCursor;
-  DoDatabaseExecute(ASQL);
+  ExecuteTraced(ASQL);
   { FDatabase.Execute 가 DDL 을 자체 검사·무효화하므로 여기서는 추가 처리 불필요. }
 end;
 
+procedure TBaseConnection.ExecuteTraced(const ASQL: string);
+begin
+  if not TSqlTrace.Enabled then
+  begin
+    DoDatabaseExecute(ASQL);
+    Exit;
+  end;
+
+  var LStarted := TSqlTrace.Start;
+  try
+    DoDatabaseExecute(ASQL);
+  except
+    on E: Exception do
+    begin
+      TSqlTrace.Failed(ASQL, nil, LStarted, E.Message);
+      raise;
+    end;
+  end;
+  TSqlTrace.Done(ASQL, LStarted);
+end;
+
+function TBaseConnection.Query(const ASQL: string): IQueryResult;
+begin
+  if not TSqlTrace.Enabled then
+    Exit(DoQuery(ASQL));
+
+  var LStarted := TSqlTrace.Start;
+  try
+    Result := DoQuery(ASQL);
+  except
+    on E: Exception do
+    begin
+      TSqlTrace.Failed(ASQL, nil, LStarted, E.Message);
+      raise;
+    end;
+  end;
+  TSqlTrace.Done(ASQL, LStarted, Result);
+end;
+
+function TBaseConnection.QueryInt(const ASQL: string): Int64;
+begin
+  if not TSqlTrace.Enabled then
+    Exit(DoQueryInt(ASQL));
+
+  var LStarted := TSqlTrace.Start;
+  try
+    Result := DoQueryInt(ASQL);
+  except
+    on E: Exception do
+    begin
+      TSqlTrace.Failed(ASQL, nil, LStarted, E.Message);
+      raise;
+    end;
+  end;
+  TSqlTrace.Done(ASQL, LStarted);
+end;
+
+function TBaseConnection.QueryStr(const ASQL: string): string;
+begin
+  if not TSqlTrace.Enabled then
+    Exit(DoQueryStr(ASQL));
+
+  var LStarted := TSqlTrace.Start;
+  try
+    Result := DoQueryStr(ASQL);
+  except
+    on E: Exception do
+    begin
+      TSqlTrace.Failed(ASQL, nil, LStarted, E.Message);
+      raise;
+    end;
+  end;
+  TSqlTrace.Done(ASQL, LStarted);
+end;
+
+function TBaseConnection.QueryResult(const ASQL: string): TQueryResult;
+begin
+  if not TSqlTrace.Enabled then
+    Exit(DoQueryResult(ASQL));
+
+  var LStarted := TSqlTrace.Start;
+  try
+    Result := DoQueryResult(ASQL);
+  except
+    on E: Exception do
+    begin
+      TSqlTrace.Failed(ASQL, nil, LStarted, E.Message);
+      raise;
+    end;
+  end;
+  TSqlTrace.Done(ASQL, nil, LStarted, Result);
+end;
+
+function TBaseConnection.QueryResult(const ASQL: string; const AParams: TArray<TParamValue>): TQueryResult;
+begin
+  if not TSqlTrace.Enabled then
+    Exit(DoQueryResult(ASQL, AParams));
+
+  var LStarted := TSqlTrace.Start;
+  try
+    Result := DoQueryResult(ASQL, AParams);
+  except
+    on E: Exception do
+    begin
+      TSqlTrace.Failed(ASQL, AParams, LStarted, E.Message);
+      raise;
+    end;
+  end;
+  TSqlTrace.Done(ASQL, AParams, LStarted, Result);
+end;
+
+function TBaseConnection.QueryResultPaged(const ASQL: string; AMaxRows: Integer): TQueryResult;
+begin
+  if not TSqlTrace.Enabled then
+    Exit(DoQueryResultPaged(ASQL, AMaxRows));
+
+  var LStarted := TSqlTrace.Start;
+  try
+    Result := DoQueryResultPaged(ASQL, AMaxRows);
+  except
+    on E: Exception do
+    begin
+      TSqlTrace.Failed(ASQL, nil, LStarted, E.Message);
+      raise;
+    end;
+  end;
+  TSqlTrace.Done(ASQL, nil, LStarted, Result);
+end;
+
 function TBaseConnection.ExecuteBound(const ASQL: string; var AParams: TArray<TParamValue>): Int64;
+begin
+  if not TSqlTrace.Enabled then
+    Exit(DoExecuteBound(ASQL, AParams));
+
+  var LStarted := TSqlTrace.Start;
+  try
+    Result := DoExecuteBound(ASQL, AParams);
+  except
+    on E: Exception do
+    begin
+      TSqlTrace.Failed(ASQL, AParams, LStarted, E.Message);
+      raise;
+    end;
+  end;
+  TSqlTrace.Done(ASQL, AParams, LStarted, Result);
+end;
+
+function TBaseConnection.DoExecuteBound(const ASQL: string; var AParams: TArray<TParamValue>): Int64;
 begin
   { 기본 구현: OUT 파라미터를 지원하지 않는 방언. pdOut/pdInOut 이 있으면 명시적 예외. }
   for var I := 0 to High(AParams) do
@@ -221,7 +386,7 @@ begin
     ExecuteBound 다음 호출이 "database not connected", 이후 Free 가 EInvalidPointer.
     QueryResult 를 베이스에 virtual abstract 로 선언해 두었으므로 가상 디스패치로
     인터페이스를 거치지 않고 파생 구현에 닿는다. }
-  var LResult := QueryResult(ASQL, AParams);
+  var LResult := DoQueryResult(ASQL, AParams);
   try
     // 주의: QueryResult 는 실패를 예외가 아니라 Success·ErrorMessage 로 알린다 — ExecuteBound 는 예외로 알리는 계약이라
     //   여기서 바꿔 던진다. 그러지 않으면 제약 위반 INSERT 가 0 을 돌려 성공으로 보였다.
@@ -249,13 +414,13 @@ end;
 
 procedure TBaseConnection.BeginTransaction;
 begin
-  DoDatabaseExecute(BeginTransactionSQL);
+  ExecuteTraced(BeginTransactionSQL);
   Inc(FTxDepth);
 end;
 
 procedure TBaseConnection.Commit;
 begin
-  DoDatabaseExecute('COMMIT');
+  ExecuteTraced('COMMIT');
   if FTxDepth > 0 then
   begin
     Dec(FTxDepth);
@@ -265,24 +430,24 @@ end;
 
 procedure TBaseConnection.Rollback;
 begin
-  DoDatabaseExecute('ROLLBACK');
+  ExecuteTraced('ROLLBACK');
   if FTxDepth > 0 then
     Dec(FTxDepth);
 end;
 
 procedure TBaseConnection.BeginSavepoint(const AName: string);
 begin
-  DoDatabaseExecute('SAVEPOINT ' + TConnectionCommon.QuoteSavepointName(AName));
+  ExecuteTraced('SAVEPOINT ' + TConnectionCommon.QuoteSavepointName(AName));
 end;
 
 procedure TBaseConnection.ReleaseSavepoint(const AName: string);
 begin
-  DoDatabaseExecute('RELEASE SAVEPOINT ' + TConnectionCommon.QuoteSavepointName(AName));
+  ExecuteTraced('RELEASE SAVEPOINT ' + TConnectionCommon.QuoteSavepointName(AName));
 end;
 
 procedure TBaseConnection.RollbackToSavepoint(const AName: string);
 begin
-  DoDatabaseExecute('ROLLBACK TO SAVEPOINT ' + TConnectionCommon.QuoteSavepointName(AName));
+  ExecuteTraced('ROLLBACK TO SAVEPOINT ' + TConnectionCommon.QuoteSavepointName(AName));
 end;
 
 function TBaseConnection.PingSQL: string;

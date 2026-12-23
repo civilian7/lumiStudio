@@ -65,6 +65,23 @@ type
     procedure DoDatabaseExecute(const ASQL: string); override;
     procedure DoDatabaseClose; override;
     procedure DoDatabaseInterrupt; override;
+    { 문장 실행 — 공개 메서드(추적 포함)는 TBaseConnection 의 것. }
+    /// <summary>SQL을 실행하고 열 정보, 문자열로 읽은 행 데이터, 실행 상태를 IQueryResult로 반환합니다.</summary>
+    function  DoQuery(const ASQL: string): IQueryResult; override;
+    /// <summary>SQL 결과의 첫 행 첫 열을 64비트 정수로 반환합니다.</summary>
+    /// <remarks>주의: SQL 준비나 실행에 실패해도 첫 행이 없을 때와 같은 0을 반환합니다.</remarks>
+    function  DoQueryInt(const ASQL: string): Int64; override;
+    /// <summary>SQL을 실행하고 열 정보, 행 데이터, BLOB 정보를 TQueryResult로 반환합니다.</summary>
+    function  DoQueryResult(const ASQL: string): TQueryResult; overload; override;
+    /// <summary>이름으로 지정한 매개변수를 바인딩해 SQL을 실행하고 열 정보와 문자열로 읽은 행 데이터를 반환합니다.</summary>
+    function  DoQueryResult(const ASQL: string; const AParams: TArray<TParamValue>): TQueryResult; overload; override;
+    /// <summary>기존 커서를 닫고 SQL을 실행한 뒤 첫 페이지를 읽으며, 행 수 제한에 도달하면 커서를 유지합니다.</summary>
+    /// <param name="AMaxRows">가져올 최대 행 수입니다. 0 이하면 모든 행을 가져옵니다.</param>
+    /// <remarks>행 수 제한에 도달하면 다음 행의 존재를 확인하기 전에 HasMore가 True로 설정됩니다.</remarks>
+    function  DoQueryResultPaged(const ASQL: string; AMaxRows: Integer): TQueryResult; override;
+    /// <summary>SQL 결과의 첫 행 첫 열을 문자열로 반환합니다.</summary>
+    /// <remarks>주의: SQL 준비나 실행에 실패해도 첫 행이 없을 때와 같은 빈 문자열을 반환합니다.</remarks>
+    function  DoQueryStr(const ASQL: string): string; override;
     { MySQL 은 START TRANSACTION 으로 트랜잭션 시작. }
     function  BeginTransactionSQL: string; override;
     { InTransaction 은 베이스(FTxDepth>0)를 그대로 사용한다. MySQL 의 START
@@ -93,22 +110,6 @@ type
     function  GetBlobSize(const ATable, AColumn, ARowKey: string): Int64;
     /// <summary>내부 MySQL 데이터베이스 객체의 연결 URI를 반환합니다.</summary>
     function  GetFilePath: string;
-    /// <summary>SQL을 실행하고 열 정보, 문자열로 읽은 행 데이터, 실행 상태를 IQueryResult로 반환합니다.</summary>
-    function  Query(const ASQL: string): IQueryResult;
-    /// <summary>SQL 결과의 첫 행 첫 열을 64비트 정수로 반환합니다.</summary>
-    /// <remarks>주의: SQL 준비나 실행에 실패해도 첫 행이 없을 때와 같은 0을 반환합니다.</remarks>
-    function  QueryInt(const ASQL: string): Int64;
-    /// <summary>SQL을 실행하고 열 정보, 행 데이터, BLOB 정보를 TQueryResult로 반환합니다.</summary>
-    function  QueryResult(const ASQL: string): TQueryResult; overload;
-    /// <summary>이름으로 지정한 매개변수를 바인딩해 SQL을 실행하고 열 정보와 문자열로 읽은 행 데이터를 반환합니다.</summary>
-    function  QueryResult(const ASQL: string; const AParams: TArray<TParamValue>): TQueryResult; overload; override;
-    /// <summary>기존 커서를 닫고 SQL을 실행한 뒤 첫 페이지를 읽으며, 행 수 제한에 도달하면 커서를 유지합니다.</summary>
-    /// <param name="AMaxRows">가져올 최대 행 수입니다. 0 이하면 모든 행을 가져옵니다.</param>
-    /// <remarks>행 수 제한에 도달하면 다음 행의 존재를 확인하기 전에 HasMore가 True로 설정됩니다.</remarks>
-    function  QueryResultPaged(const ASQL: string; AMaxRows: Integer): TQueryResult;
-    /// <summary>SQL 결과의 첫 행 첫 열을 문자열로 반환합니다.</summary>
-    /// <remarks>주의: SQL 준비나 실행에 실패해도 첫 행이 없을 때와 같은 빈 문자열을 반환합니다.</remarks>
-    function  QueryStr(const ASQL: string): string;
     /// <summary>SQL을 문장별로 나누어 순서대로 실행하고, 첫 실패 결과까지 배열에 담아 반환합니다.</summary>
     function  QueryMultiResult(const ASQL: string): TArray<TQueryResult>;
     /// <summary>단일 컬럼 기본 키 값으로 지정한 행의 BLOB에서 일부 바이트를 읽습니다.</summary>
@@ -263,7 +264,7 @@ begin
     Result := '';
 end;
 
-function TMySQLConnection.Query(const ASQL: string): IQueryResult;
+function TMySQLConnection.DoQuery(const ASQL: string): IQueryResult;
 var
   LResult: TMySQLQueryResult;
   LStmt: HMySQLStmt;
@@ -369,7 +370,7 @@ begin
   LResult.FElapsedMs := LSW.Elapsed.TotalMilliseconds;
 end;
 
-function TMySQLConnection.QueryInt(const ASQL: string): Int64;
+function TMySQLConnection.DoQueryInt(const ASQL: string): Int64;
 var
   LStmt: HMySQLStmt;
 begin
@@ -392,7 +393,7 @@ begin
   end;
 end;
 
-function TMySQLConnection.QueryStr(const ASQL: string): string;
+function TMySQLConnection.DoQueryStr(const ASQL: string): string;
 var
   LStmt: HMySQLStmt;
 begin
@@ -419,7 +420,7 @@ begin
   end;
 end;
 
-function TMySQLConnection.QueryResult(const ASQL: string): TQueryResult;
+function TMySQLConnection.DoQueryResult(const ASQL: string): TQueryResult;
 var
   LStmt: HMySQLStmt;
   LRC: Integer;
@@ -598,7 +599,7 @@ begin
     FDatabase.InvalidateSchemaCache;
 end;
 
-function TMySQLConnection.QueryResult(const ASQL: string; const AParams: TArray<TParamValue>): TQueryResult;
+function TMySQLConnection.DoQueryResult(const ASQL: string; const AParams: TArray<TParamValue>): TQueryResult;
 var
   LStmt: HMySQLStmt;
   LRC, LColCount: Integer;
@@ -607,7 +608,7 @@ var
   LText: PWideChar;
 begin
   if Length(AParams) = 0 then
-    Exit(QueryResult(ASQL));
+    Exit(DoQueryResult(ASQL));
 
   CloseCursor; { 스트리밍 커서 열려 있으면 먼저 닫음 }
 
@@ -780,7 +781,7 @@ begin
   end;
 end;
 
-function TMySQLConnection.QueryResultPaged(const ASQL: string; AMaxRows: Integer): TQueryResult;
+function TMySQLConnection.DoQueryResultPaged(const ASQL: string; AMaxRows: Integer): TQueryResult;
 var
   LRC: Integer;
   LSW: TStopwatch;

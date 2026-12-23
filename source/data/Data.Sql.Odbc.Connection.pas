@@ -48,6 +48,23 @@ type
     procedure DoDatabaseExecute(const ASQL: string); override;
     procedure DoDatabaseClose; override;
     procedure DoDatabaseInterrupt; override;
+    { 문장 실행 — 공개 메서드(추적 포함)는 TBaseConnection 의 것. }
+    /// <summary>SQL을 실행하고 행 값을 문자열로 담은 IQueryResult를 반환합니다.</summary>
+    function  DoQuery(const ASQL: string): IQueryResult; override;
+    /// <summary>첫 행의 첫 열을 64비트 정수로 반환합니다.</summary>
+    /// <remarks>주의: 미연결 상태이거나 SQL 준비 또는 첫 행 읽기에 실패해도 0을 반환합니다.</remarks>
+    function  DoQueryInt(const ASQL: string): Int64; override;
+    /// <summary>첫 행의 첫 열을 문자열로 반환합니다.</summary>
+    /// <remarks>주의: 미연결 상태이거나 SQL 준비 또는 첫 행 읽기에 실패해도 빈 문자열을 반환합니다.</remarks>
+    function  DoQueryStr(const ASQL: string): string; override;
+    /// <summary>SQL을 실행하고 열 정보, 행 및 BLOB 데이터를 TQueryResult에 담아 반환합니다.</summary>
+    function  DoQueryResult(const ASQL: string): TQueryResult; overload; override;
+    /// <summary>이름 있는 SQL 매개변수를 등장 순서대로 바인딩해 실행하고 TQueryResult를 반환합니다.</summary>
+    function  DoQueryResult(const ASQL: string; const AParams: TArray<TParamValue>): TQueryResult; overload; override;
+    /// <summary>SQL을 실행해 첫 페이지를 반환하고 다음 조회에 사용할 커서를 유지할 수 있습니다.</summary>
+    /// <param name="AMaxRows">가져올 최대 행 수입니다. 0 이하면 남은 행을 모두 읽습니다.</param>
+    /// <remarks>주의: 행 수가 한도에 도달하면 다음 행을 확인하지 않고 HasMore를 설정합니다.</remarks>
+    function  DoQueryResultPaged(const ASQL: string; AMaxRows: Integer): TQueryResult; override;
   public
     constructor Create(ADatabase: TOdbcDatabase; AOwnsDatabase: Boolean = False);
     destructor Destroy; override;
@@ -56,22 +73,6 @@ type
 
     /// <summary>ODBC 연결 URI를 반환합니다.</summary>
     function  GetFilePath: string;
-    /// <summary>SQL을 실행하고 행 값을 문자열로 담은 IQueryResult를 반환합니다.</summary>
-    function  Query(const ASQL: string): IQueryResult;
-    /// <summary>첫 행의 첫 열을 64비트 정수로 반환합니다.</summary>
-    /// <remarks>주의: 미연결 상태이거나 SQL 준비 또는 첫 행 읽기에 실패해도 0을 반환합니다.</remarks>
-    function  QueryInt(const ASQL: string): Int64;
-    /// <summary>첫 행의 첫 열을 문자열로 반환합니다.</summary>
-    /// <remarks>주의: 미연결 상태이거나 SQL 준비 또는 첫 행 읽기에 실패해도 빈 문자열을 반환합니다.</remarks>
-    function  QueryStr(const ASQL: string): string;
-    /// <summary>SQL을 실행하고 열 정보, 행 및 BLOB 데이터를 TQueryResult에 담아 반환합니다.</summary>
-    function  QueryResult(const ASQL: string): TQueryResult; overload;
-    /// <summary>이름 있는 SQL 매개변수를 등장 순서대로 바인딩해 실행하고 TQueryResult를 반환합니다.</summary>
-    function  QueryResult(const ASQL: string; const AParams: TArray<TParamValue>): TQueryResult; overload; override;
-    /// <summary>SQL을 실행해 첫 페이지를 반환하고 다음 조회에 사용할 커서를 유지할 수 있습니다.</summary>
-    /// <param name="AMaxRows">가져올 최대 행 수입니다. 0 이하면 남은 행을 모두 읽습니다.</param>
-    /// <remarks>주의: 행 수가 한도에 도달하면 다음 행을 확인하지 않고 HasMore를 설정합니다.</remarks>
-    function  QueryResultPaged(const ASQL: string; AMaxRows: Integer): TQueryResult;
     /// <summary>열린 페이징 커서에서 다음 페이지를 읽습니다. 커서가 없으면 빈 성공 결과를 반환합니다.</summary>
     /// <param name="AMaxRows">가져올 최대 행 수입니다. 0 이하면 남은 행을 모두 읽습니다.</param>
     /// <remarks>주의: 행 읽기에 실패해도 Success가 True이므로 ErrorMessage를 확인해야 합니다.</remarks>
@@ -117,6 +118,7 @@ implementation
 
 {$REGION 'uses'}
 uses
+  Data.Sql.Trace,
   System.Math,
   Data.Sql.BlobLazy,
   Data.Sql.Connection.Common,
@@ -213,7 +215,7 @@ begin
   end;
 end;
 
-function TOdbcConnection.Query(const ASQL: string): IQueryResult;
+function TOdbcConnection.DoQuery(const ASQL: string): IQueryResult;
 var
   LResult: TOdbcQueryResult;
   LStmt: HOdbcStmt;
@@ -316,7 +318,7 @@ begin
   LResult.FElapsedMs := LSW.Elapsed.TotalMilliseconds;
 end;
 
-function TOdbcConnection.QueryInt(const ASQL: string): Int64;
+function TOdbcConnection.DoQueryInt(const ASQL: string): Int64;
 var
   LStmt: HOdbcStmt;
 begin
@@ -337,7 +339,7 @@ begin
   end;
 end;
 
-function TOdbcConnection.QueryStr(const ASQL: string): string;
+function TOdbcConnection.DoQueryStr(const ASQL: string): string;
 var
   LStmt: HOdbcStmt;
 begin
@@ -362,7 +364,7 @@ begin
   end;
 end;
 
-function TOdbcConnection.QueryResult(const ASQL: string): TQueryResult;
+function TOdbcConnection.DoQueryResult(const ASQL: string): TQueryResult;
 var
   LStmt: HOdbcStmt;
   LRC: Integer;
@@ -529,7 +531,7 @@ begin
     FDatabase.InvalidateSchemaCache;
 end;
 
-function TOdbcConnection.QueryResult(const ASQL: string; const AParams: TArray<TParamValue>): TQueryResult;
+function TOdbcConnection.DoQueryResult(const ASQL: string; const AParams: TArray<TParamValue>): TQueryResult;
 var
   LStmt: HOdbcStmt;
   LRC, LColCount: Integer;
@@ -538,7 +540,7 @@ var
   LText: PWideChar;
 begin
   if Length(AParams) = 0 then
-    Exit(QueryResult(ASQL));
+    Exit(DoQueryResult(ASQL));
 
   CloseCursor; { 스트리밍 커서 열려 있으면 먼저 닫음 }
 
@@ -708,7 +710,7 @@ begin
   end;
 end;
 
-function TOdbcConnection.QueryResultPaged(const ASQL: string; AMaxRows: Integer): TQueryResult;
+function TOdbcConnection.DoQueryResultPaged(const ASQL: string; AMaxRows: Integer): TQueryResult;
 var
   LRC: Integer;
   LSW: TStopwatch;
@@ -830,28 +832,37 @@ end;
 
 procedure TOdbcConnection.BeginTransaction;
 begin
+  var LStarted := TSqlTrace.Start;
   if SCODBC_Begin(FDatabase.Handle) <> SCODBC_OK then
     raise EOdbcError.Create(SCODBC_ERROR, SCODBC_GetErrorMessage(FDatabase.Handle));
 
   Inc(FTxDepth);   // 풀 dangling-tx 추적
+  if TSqlTrace.Enabled then
+    TSqlTrace.Done('BEGIN', LStarted);
 end;
 
 procedure TOdbcConnection.Commit;
 begin
+  var LStarted := TSqlTrace.Start;
   if SCODBC_Commit(FDatabase.Handle) <> SCODBC_OK then
     raise EOdbcError.Create(SCODBC_ERROR, SCODBC_GetErrorMessage(FDatabase.Handle));
 
   if FTxDepth > 0 then
     Dec(FTxDepth);
+  if TSqlTrace.Enabled then
+    TSqlTrace.Done('COMMIT', LStarted);
 end;
 
 procedure TOdbcConnection.Rollback;
 begin
+  var LStarted := TSqlTrace.Start;
   if SCODBC_Rollback(FDatabase.Handle) <> SCODBC_OK then
     raise EOdbcError.Create(SCODBC_ERROR, SCODBC_GetErrorMessage(FDatabase.Handle));
 
   if FTxDepth > 0 then
     Dec(FTxDepth);
+  if TSqlTrace.Enabled then
+    TSqlTrace.Done('ROLLBACK', LStarted);
 end;
 
 function TOdbcConnection.InTransaction: Boolean;
