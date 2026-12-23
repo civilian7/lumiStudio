@@ -228,6 +228,7 @@ type
 
   { a parent in the VCL's sense: on the platform any control can hold children }
   TWinControl = Vcl.Base.Controls.TControl;
+  TWinControlClass = class of TWinControl;
 
   { the window class parameters a VCL control describes itself with; kept so
     SC's CreateParams overrides compile - there is no window to create }

@@ -4300,4 +4300,7 @@ Vcl.ExtraReg.SOleControlDescription=Hosts an ActiveX control (.ocx) on the form.
 Vcl.InspectorReg.SObjectInspectorDescription=Shows and edits an object's properties.
 Vcl.AppReg.SNavViewDescription=A side navigation menu: folding sections, badges, search.
 Vcl.AppReg.SWorkbenchDescription=An application shell: left, right and bottom docking sites around a document area.
+Vcl.AppReg.SCommandListDescription=The commands menus, tool bars and shortcuts share: what each does is set once.
+AppShell.Reg.SShellWorkspaceDescription=Opens screens in tabs that split and tear off into windows of their own.
+AppShell.Reg.SShellRailDescription=The icon bar that opens and closes a workbench's side panels.
 # ---- end of the design packages' component descriptions ----

@@ -1,0 +1,43 @@
+format 1
+
+form MainWindow: TMainWindow {
+  Caption = "$(Title)"
+  ClientSize = (1200, 800)
+  MainMenuBar: TMenuBar {
+    Bounds = (0, 0, 400, 24)
+    TabOrder = 0
+  }
+  MainBars: TBarContainer {
+    Bounds = (0, 24, 1200, 34)
+    Align = alTop
+    TabOrder = 1
+    Bands = [
+      {
+        Bar = MainToolBar
+      }
+    ]
+    MainToolBar: TToolBar {
+      Bounds = (0, 0, 300, 30)
+      TabOrder = 0
+    }
+  }
+  MainWorkbench: TWorkbench {
+    Bounds = (0, 58, 1200, 718)
+    Align = alClient
+    TabOrder = 2
+    NavPanel: TWorkbenchPanel {
+      IconName = "list-bullet"
+      PanelId = "navigation"
+      NavView: TNavView {
+        Bounds = (0, 0, 240, 600)
+        Align = alClient
+        ShowHeader = false
+        TabOrder = 0
+        OnItemClick = NavViewItemClick
+      }
+    }
+  }
+  MainStatusBar: TStatusBar {
+    Bounds = (0, 776, 1200, 24)
+  }
+}

@@ -4186,4 +4186,7 @@ Vcl.ExtraReg.SOleControlDescription=ActiveX 컨트롤(.ocx)을 폼에 올립니�
 Vcl.InspectorReg.SObjectInspectorDescription=객체의 속성을 보여 주고 고칩니다.
 Vcl.AppReg.SNavViewDescription=섹션 접기, 배지, 검색을 갖춘 옆 탐색 메뉴입니다.
 Vcl.AppReg.SWorkbenchDescription=왼쪽, 오른쪽, 아래 도킹 자리와 가운데 문서 영역을 갖춘 앱 셸입니다.
+Vcl.AppReg.SCommandListDescription=메뉴, 도구 모음, 단축키가 함께 쓰는 명령 목록입니다. 누르면 할 일을 명령마다 한 번만 정합니다.
+AppShell.Reg.SShellWorkspaceDescription=화면을 탭으로 열고, 나누고, 떼어 별도 창으로 띄우는 작업 영역입니다.
+AppShell.Reg.SShellRailDescription=작업대의 옆 판을 여닫는 아이콘 줄입니다.
 # ---- end of the design packages' component descriptions ----

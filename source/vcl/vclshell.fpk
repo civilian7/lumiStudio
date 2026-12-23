@@ -1,0 +1,29 @@
+package vclshell;
+
+{ The shell's form (TShellForm): menus, tool bars, side bars, status and a command palette joined by links, screens in
+  tabs that split, float and come back where they were (AppShell.Workspace). Over appshell and vclapp. }
+
+{$I package.inc}
+
+requires
+  rtlwin,
+  rtl,
+  rtlwinx,
+  appshell,
+  vcl,
+  vclctrls,
+  vcldock,
+  vclx,
+  vclapp;
+
+contains
+  AppShell.Api.Vcl,
+  AppShell.Host.Rail,
+  AppShell.Host.Layout,
+  AppShell.Host.Services,
+  AppShell.Workspace.Model,
+  AppShell.Workspace.Window,
+  AppShell.Workspace,
+  AppShell.Host;
+
+end.

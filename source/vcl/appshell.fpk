@@ -1,0 +1,32 @@
+package appshell;
+
+{ A business application's shell without a window (source\vcl\Shell): its context (the values every screen sees), the
+  event bus, the screens and menus by code, who may do what, and the contracts add-ons and screens are written against
+  (AppShell.Api.*). A package of screens needs this one only; the shell's form is vclshell. }
+
+{$I package.inc}
+
+requires
+  rtlwin,
+  rtl,
+  rtlwinx;
+
+contains
+  AppShell.Context,
+  AppShell.EventBus,
+  AppShell.Permissions,
+  AppShell.Screens,
+  AppShell.Intf,
+  AppShell.LayoutTree,
+  AppShell.Api,
+  AppShell.Api.Contrib,
+  AppShell.Api.Services,
+  AppShell.Api.Session,
+  AppShell.Api.Screens,
+  AppShell.Api.Packages,
+  AppShell.Api.AddOn,
+  AppShell.Api.Workspace,
+  AppShell.ContextHolder,
+  AppShell.Core;
+
+end.

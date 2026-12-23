@@ -6055,7 +6055,6 @@ type
   TServerDataCollectorSetCollection = ServerDataCollectorSetCollection;
   TSharedBitmap = SharedBitmap;
   TSharingConfigurationManager = SharingConfigurationManager;
-  TShell = Shell;
   TShellBrowserWindow = ShellBrowserWindow;
   TShellDesktop = ShellDesktop;
   TShellDispatchInproc = ShellDispatchInproc;
@@ -12372,7 +12371,6 @@ type
   PServerDataCollectorSetCollection = ^ServerDataCollectorSetCollection;
   PSharedBitmap = ^SharedBitmap;
   PSharingConfigurationManager = ^SharingConfigurationManager;
-  PShell = ^Shell;
   PShellBrowserWindow = ^ShellBrowserWindow;
   PShellDesktop = ^ShellDesktop;
   PShellDispatchInproc = ^ShellDispatchInproc;

@@ -1,0 +1,10 @@
+format 1
+
+form AddressFrame: TAddressFrame {
+  Bounds = (0, 0, 240, 60)
+  CityEdit: TEdit {
+    Bounds = (8, 8, 200, 28)
+    Text = "Seoul"
+    TabOrder = 0
+  }
+}

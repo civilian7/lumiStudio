@@ -118,6 +118,8 @@ type
     procedure InitializeNewForm; virtual;
     { what both constructors do after the platform's own }
     procedure PrepareNewForm;
+    function GetWindowState: TWindowState;
+    procedure SetWindowState(AValue: TWindowState);
     procedure CreateParams(var Params: TCreateParams); virtual;
     { the window exists: the base makes sure of it (Handle) }
     procedure CreateWnd; virtual;
@@ -126,7 +128,6 @@ type
     procedure DefaultHandler(var Message); override;
     procedure Activate; virtual;
     procedure Deactivate; virtual;
-    function CloseQuery: Boolean; virtual;
     { VCL: the form is closing - OnClose decides what happens (Action) }
     procedure DoClose(var Action: TCloseAction); virtual;
     procedure Notification(AComponent: TComponent; Operation: TOperation); override;
@@ -134,6 +135,8 @@ type
     { the window SetTimer and PostMessage take: Handle, or for a form shown inside another (ShowInside, no window
       of its own) a message-only one, its messages to this form's WndProc }
     function MessageHandle: HWND;
+    { whether the form may close: OnCloseQuery's answer }
+    function CloseQuery: Boolean; virtual;
     constructor Create(AOwner: TComponent); override;
     { a form without a form file (Delphi: without a .dfm) }
     constructor CreateNew(AOwner: TComponent; Dummy: Integer = 0); virtual;
@@ -143,7 +146,8 @@ type
     procedure Release;
     property Position: TPosition read FPosition write FPosition default poDefaultPosOnly;
     property KeyPreview: Boolean read FKeyPreview write FKeyPreview default False;
-    property WindowState: TWindowState read FWindowState write FWindowState default wsNormal;
+    { a shown window's own state, changed by its user too; before it is shown, how it will be }
+    property WindowState: TWindowState read GetWindowState write SetWindowState default wsNormal;
     property BorderIcons: TBorderIcons read FBorderIcons write FBorderIcons default [biSystemMenu, biMinimize, biMaximize];
     property PopupMode: TPopupMode read FPopupMode write FPopupMode default pmNone;
     property PopupParent: TCustomWinForm read FPopupParent write SetPopupParent;
@@ -188,9 +192,12 @@ type
   end;
   TWinForm = class(TCustomWinForm);
 
-  { Delphi's frame: a reusable group of controls placed on forms; here an SC
-    control container (no form file of its own) }
-  TCustomFrame = class(TCustomWinControl);
+  { Delphi's frame: a reusable group of controls placed on forms or made in code; its class's .form file, if there
+    is one, is applied once its constructors have run }
+  TCustomFrame = class(TCustomWinControl)
+  public
+    procedure AfterConstruction; override;
+  end;
   TWinFrame = class(TCustomFrame);
   TCustomFrameClass = class of TCustomFrame;
   TCustomWinFormClass = class of TCustomWinForm;
@@ -391,12 +398,21 @@ uses
   { the tooltip window (themed, simple HTML) registers itself as HintWindowClass: a unit of a package starts only
     when something uses it }
   Vcl.HintWindow,
+  Vcl.FormFile,
   { SC's theme follows the platform's style sheets (linked with every SC form program) }
   Vcl.Themes;
 
 procedure RegisterPopupOpenQuery(AQuery: Vcl.Base.Forms.TPopupOpenQuery);
 begin
   Vcl.Base.Forms.RegisterPopupOpenQuery(AQuery);
+end;
+
+{ ---- TCustomFrame ---- }
+
+procedure TCustomFrame.AfterConstruction;
+begin
+  inherited AfterConstruction;
+  LoadRegisteredForm(Self);
 end;
 
 { ---- TCustomWinForm ---- }
@@ -694,8 +710,31 @@ begin
   end;
 end;
 
+{ FHandle, not Handle: a form shown inside another has no window of its own, and Handle is its host's }
+function TCustomWinForm.GetWindowState: TWindowState;
+begin
+  if (FHandle = 0) or not IsWindowVisible(FHandle) then
+    Exit(FWindowState);
+  Result := if IsIconic(FHandle) then wsMinimized else if IsZoomed(FHandle) then wsMaximized else wsNormal;
+end;
+
+procedure TCustomWinForm.SetWindowState(AValue: TWindowState);
+begin
+  FWindowState := AValue;
+  if (FHandle = 0) or not IsWindowVisible(FHandle) or (GetWindowState = AValue) then
+    Exit;
+  case AValue of
+    wsNormal: ShowWindow(FHandle, SW_RESTORE);
+    wsMinimized: ShowWindow(FHandle, SW_MINIMIZE);
+    wsMaximized: ShowWindow(FHandle, SW_MAXIMIZE);
+  end;
+end;
+
 procedure TCustomWinForm.DoHide;
 begin
+  { hidden maximized, shown again maximized }
+  if FHandle <> 0 then
+    FWindowState := if IsZoomed(FHandle) then wsMaximized else wsNormal;
   inherited DoHide;
   if Assigned(FOnHide) then
     FOnHide(Self);

@@ -114,6 +114,8 @@ type
       file set the form's Width or Height. A form whose window holds more than the designed surface (an own caption
       bar inside the client) widens its size here, so the designed surface is what it keeps for its content }
     procedure FormFileApplied(ASizeFromFile: Boolean); virtual;
+    { the form whose actions' shortcuts work here too, after this one's own (a window torn off a main form); nil: none }
+    function ShortCutForm: TForm; virtual;
     { the window's styles and owner, from BorderStyle and FormStyle; override
       to change them (Delphi's CreateParams) }
     procedure CreateWindowParams(var AParams: TWindowParams); virtual;
@@ -955,6 +957,11 @@ begin
   DoCreate;
 end;
 
+function TForm.ShortCutForm: TForm;
+begin
+  Result := nil;
+end;
+
 procedure TForm.FormFileApplied(ASizeFromFile: Boolean);
 begin
 end;
@@ -1626,6 +1633,21 @@ begin
   end;
 end;
 
+var
+  GFormCheckAsked: Boolean;
+
+{ lumi build's --formcheck, before the program makes its first form or shows one
+  (a sign-in dialog, a splash form: nobody is there to answer it): the check runs and the program ends
+  (Vcl.FormFile.Check, which lumi links into a program with forms, sets RunFormCheck) }
+procedure AnswerFormCheck;
+begin
+  if GFormCheckAsked then
+    Exit;
+  GFormCheckAsked := True;
+  if Assigned(RunFormCheck) and RunFormCheck then
+    Halt(ExitCode);
+end;
+
 function TForm.ShowModalInside(AHost: TWinControl): Integer;
 begin
   var Client: TRect;
@@ -1682,6 +1704,7 @@ function TForm.ShowModal: Integer;
 var
   Windows: TModalWindows;
 begin
+  AnswerFormCheck;
   if FModal then
     raise EInvalidOperation.Create('The form is already modal');
   { a small dialog: inside the active window }
@@ -2393,20 +2416,6 @@ begin
   SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
   D2DFactory;
   DWriteFactory;
-end;
-
-var
-  GFormCheckAsked: Boolean;
-
-{ lumi build's --formcheck, before the program makes its first form: the check runs and the program ends
-  (Vcl.FormFile.Check, which lumi links into a program with forms, sets RunFormCheck) }
-procedure AnswerFormCheck;
-begin
-  if GFormCheckAsked then
-    Exit;
-  GFormCheckAsked := True;
-  if Assigned(RunFormCheck) and RunFormCheck then
-    Halt(ExitCode);
 end;
 
 procedure TApplication.CreateForm(AClass: TComponentClass; out AReference);
@@ -3207,6 +3216,12 @@ begin
     if ssAlt in Shift then
       Code := Code or scAlt;
     Result := ActionShortCut(ActiveForm, TShortCut(Code));
+    if not Result and Assigned(ActiveForm) then
+    begin
+      var FurtherForm := ActiveForm.ShortCutForm;
+      if Assigned(FurtherForm) then
+        Result := ActionShortCut(FurtherForm, TShortCut(Code));
+    end;
   end;
 end;
 

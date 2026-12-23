@@ -153,6 +153,11 @@ PACKAGES = [
     ('vclapp', 'source/vcl/vclapp.fpk', 'Vcl.AppReg', [
         ('Windows 10', [('Vcl.NavView', 'TNavView', 'TreeView')]),
         ('Docking', [('Vcl.Workbench', 'TWorkbench', 'Panel')]),
+        ('Standard', [('Vcl.CommandList', 'TCommandList', 'ActionList')]),
+    ]),
+    ('vclshell', 'source/vcl/vclshell.fpk', 'AppShell.Reg', [
+        ('App Shell', [('AppShell.Workspace', 'TShellWorkspace', 'PageControl'),
+                       ('AppShell.Host.Rail', 'TShellRail', 'ToolBar')]),
     ]),
 ]
 
@@ -302,6 +307,11 @@ DESCRIPTIONS = {
                       'Lays tool bars out in rows, wrapping to the next row when one is full.'),
     'TWorkbench': ('왼쪽, 오른쪽, 아래 도킹 자리와 가운데 문서 영역을 갖춘 앱 셸입니다.',
                    'An application shell: left, right and bottom docking sites around a document area.'),
+    'TCommandList': ('메뉴, 도구 모음, 단축키가 함께 쓰는 명령 목록입니다. 누르면 할 일을 명령마다 한 번만 정합니다.',
+                     'The commands menus, tool bars and shortcuts share: what each does is set once.'),
+    'TShellWorkspace': ('화면을 탭으로 열고, 나누고, 떼어 별도 창으로 띄우는 작업 영역입니다.',
+                        'Opens screens in tabs that split and tear off into windows of their own.'),
+    'TShellRail': ('작업대의 옆 판을 여닫는 아이콘 줄입니다.', "The icon bar that opens and closes a workbench's side panels."),
     'TShellTreeView': ('파일 시스템의 폴더를 트리로 보여 줍니다.', "Shows the file system's folders as a tree."),
     'TShellListView': ('폴더 안의 파일을 목록으로 보여 줍니다.', "Shows a folder's files as a list."),
     'TShellTreeComboBox': ('폴더를 고르는 펼침 상자입니다.', 'A drop-down for choosing a folder.'),
@@ -430,7 +440,8 @@ DESIGN_UNITS = {'vcldb': ['Vcl.FieldDefs.Design']}
 
 # classes a form file names that are not on the palette (Delphi's RegisterClasses): made by another component's editor
 CLASSES = {'vclctrls': [('Vcl.PageControl', 'TPageTabSheet')],
-           'vclx': [('Vcl.Wizard', 'TWizardPage')]}
+           'vclx': [('Vcl.Wizard', 'TWizardPage')],
+           'vclapp': [('Vcl.Workbench', 'TWorkbenchPanel')]}
 
 order = []
 lang = {'ko': [], 'en': []}

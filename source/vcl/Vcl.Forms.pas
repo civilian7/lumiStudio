@@ -1565,6 +1565,8 @@ begin
     LW := 1200; LH := 800; LL := 100; LT := 100;
     ClampToMonitor(LL, LT, LW, LH);
     Position := poDesigned;
+    if not Assigned(Parent) then
+      HandleNeeded;
     Left := LL; Top := LT; Width := LW; Height := LH;
     Exit;
   end;
@@ -1585,7 +1587,20 @@ begin
 
   ClampToMonitor(LL, LT, LW, LH);
   Position := poDesigned;
-  Left := LL; Top := LT; Width := LW; Height := LH;
+  if Assigned(Parent) then
+    Exit;
+
+  { 주의: 저장한 폭·높이는 <b>창 전체</b>의 픽셀이고 폼의 Width·Height 는 배율 없는 클라이언트 크기다. 그대로 넣으면 여닫을
+    때마다 창이 테두리·캡션만큼 커진다 — 창에 바로 준다. 먼저 옮겨야 배율이 그 모니터의 것이 된다. }
+  HandleNeeded;
+  SetWindowPos(FHandle, 0, LL, LT, 0, 0, SWP_NOSIZE or SWP_NOZORDER or SWP_NOACTIVATE);
+  var LDpi := Integer(GetDpiForWindow(FHandle));
+  if (LState.Dpi > 0) and (LDpi > 0) and (LDpi <> LState.Dpi) then
+  begin
+    LW := MulDiv(LW, LDpi, LState.Dpi);
+    LH := MulDiv(LH, LDpi, LState.Dpi);
+  end;
+  SetWindowPos(FHandle, 0, LL, LT, LW, LH, SWP_NOZORDER or SWP_NOACTIVATE);
   if LState.Maximized then
     WindowState := wsMaximized;
 end;
@@ -1639,7 +1654,7 @@ begin
   LState.Top := LNormalTop;
   LState.Width := LNormalWidth;
   LState.Height := LNormalHeight;
-  LState.Dpi := CurrentPPI;
+  LState.Dpi := if HandleAllocated then Integer(GetDpiForWindow(Handle)) else 96;
   LState.Maximized := WindowState = wsMaximized;
   WriteWindowState(TAppInfo.Paths, FPositionKey, LState);
 end;

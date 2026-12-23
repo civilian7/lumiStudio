@@ -1,0 +1,22 @@
+program ShellUnits;
+
+{ The application shell (source\vcl\Shell): its contracts, context, layout tree, form and workspace. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  ShellApiTests,
+  ShellHostTests,
+  ShellLayoutTreeTests,
+  ShellSidebarTests,
+  ShellWorkspaceTests,
+  ShellCoreTests,
+  ShellEventBusTests,
+  ShellFrameTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.

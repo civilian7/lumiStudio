@@ -1,0 +1,25 @@
+program ShellDemo;
+
+{ The application shell (TShellForm) with its parts on a form: commands, the palette, what an add-on puts in and takes
+  out. }
+
+{$REGION 'uses'}
+uses
+  System.SysUtils,
+  Vcl.Forms,
+  Vcl.Themes,
+  DemoScreens,
+  DemoStart,
+  DemoShell;
+{$ENDREGION}
+
+begin
+  Application.Initialize;
+  InitTheme;
+  { --nopin: straight to the main form (tests) }
+  if not FindCmdLineSwitch('-nopin') and not AskPin then
+    Exit;
+  RegisterScreens;
+  Application.CreateForm(TDemoForm, DemoForm);
+  Application.Run;
+end.

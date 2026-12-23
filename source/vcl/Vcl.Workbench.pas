@@ -911,7 +911,8 @@ procedure TWorkbench.AlignControls(AControl: TControl; var ARect: TRect);
 begin
   inherited;
 
-  if (csDesigning in ComponentState) and not (csLoading in ComponentState) then
+  // 주의: 생성자의 크기 대입도 여기를 지난다 — 우리 폼 디자이너에서는 그때 이미 디자인 중이라, 자리들이 서기 전이면 건너뛴다.
+  if Assigned(FDocumentArea) and (ComponentState * [csDesigning, csLoading, csDestroying] = [csDesigning]) then
   begin
     LayoutDesignPreview;
   end;

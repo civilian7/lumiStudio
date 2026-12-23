@@ -1209,6 +1209,22 @@ begin
     Shell.ProjectArea.BuildProject;
     Check('repository: the IDE''s items build', (Problems = '') and Shell.LastBuildOk, Problems + ' ' + BoolToStr(Shell.LastBuildOk, True));
 
+    { a template of the IDE's with its own texts: made, its form designed with no complaint, built }
+    if Shell.NewProjects.FindTemplate('ShellApp', Template) then
+    begin
+      Details.Name := 'ShellUse';
+      Details.Title := Details.Name;
+      Project := Shell.NewProjects.CreateProject(Template, Details);
+      var ShellDesign := Shell.FormDesigner.OpenDesign(TPath.Combine(Project, 'MainUnit.form'));
+      Problems := if ShellDesign = nil then 'no design' else IntToStr(Length(ShellDesign.Designed.Diagnostics));
+      var Unfilled := TFile.ReadAllText(TPath.Combine(Project, 'MainUnit.pas'), TEncoding.UTF8).Contains('$(');
+      Shell.ProjectArea.BuildProject;
+      Check('new project: the shell application', (Problems = '0') and not Unfilled and Shell.LastBuildOk,
+        Problems + ' ' + BoolToStr(Unfilled, True) + ' ' + BoolToStr(Shell.LastBuildOk, True));
+    end
+    else
+      Check('new project: the shell application', False, 'no template');
+
     { the user's: added, its details kept through a new name, in the lists before the IDE's }
     Shell.AddToRepository(TPath.Combine(Shell.RepositoryItemFolder('LoginDialog'), 'LoginDialogUnit.form'), 'Mine');
     var Own: TRepositoryItem;

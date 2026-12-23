@@ -23,3 +23,5 @@ writes one there from the open project.
 - `files`: target in the project's folder, source in the template's folder. Names
   and text take `$(Name)` `$(LowerName)` `$(Title)` `$(Description)` `$(Company)` `$(Version)`
   `$(Year)` `$(Date)`.
+- `texts`: the template's own placeholders, each in the languages of the IDE:
+  `"texts": { "exit": { "ko": "끝내기", "en": "Exit" } }` fills `$(exit)` in the files' text.

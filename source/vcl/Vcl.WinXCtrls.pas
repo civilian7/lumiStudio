@@ -90,6 +90,9 @@ type
     FPlaceholderKey: string;
     FAutoComplete: Boolean;
     FHistoryId: string;
+    FImmediateFirstChange: Boolean;
+    { 마지막으로 알린 검색어 — 비어 있으면 다음 글자가 첫 글자다. }
+    FDelivered: string;
     FMaxSuggestions: Integer;
     FSuggestions: TStringList;
     FSuggestView: TSuggestView;   // lazy — 자동완성을 실제로 쓸 때만 만든다
@@ -106,6 +109,10 @@ type
     /// <summary>히스토리를 쓰는 상자(HistoryId + AutoComplete)만 펼침 단추를 둔다.</summary>
     function  HasDropButton: Boolean;
     function  CollectSuggestions(const APrefix: string): TArray<string>;
+    { 바뀐 글을 보낼 때를 정한다 — 첫 글자면 바로(ImmediateFirstChange), 아니면 ChangeDelay 뒤. }
+    procedure ScheduleChange;
+    function  GetChangeDelay: Integer;
+    procedure SetChangeDelay(const AValue: Integer);
     procedure DoDebounceTimer(Sender: TObject);
     procedure DoEditChange(Sender: TObject);
     /// <summary>IME 조합 중 글자가 바뀔 때 — 자동완성 후보·강조만 갱신한다.</summary>
@@ -233,6 +240,12 @@ type
     ///   (<see cref="TSearchHistory"/>). 비우면(기본) 히스토리를 쓰지 않습니다.
     /// </summary>
     property HistoryId: string read FHistoryId write FHistoryId;
+    /// <summary>글이 바뀌고 <c>OnTextChanged</c> 를 낼 때까지 기다리는 밀리초(기본 200). 0 이면 바로 낸다.</summary>
+    property ChangeDelay: Integer read GetChangeDelay write SetChangeDelay default 200;
+    /// <summary>
+    ///   빈 칸에서 친 첫 글자는 기다리지 않고 바로 보낸다(기본 False). 그 뒤 글자는 <see cref="ChangeDelay"/> 를 따른다.
+    /// </summary>
+    property ImmediateFirstChange: Boolean read FImmediateFirstChange write FImmediateFirstChange default False;
     /// <summary>드롭다운에 표시할 최대 후보 수(기본 10).</summary>
     property MaxSuggestions: Integer read FMaxSuggestions write FMaxSuggestions default 10;
     /// <summary>
@@ -826,6 +839,7 @@ end;
 
 procedure TSearchBox.DoTextChanged(const AText: string);
 begin
+  FDelivered := AText;
   { 주의: 내부 TEdit 가 아니라 <b>이 컨트롤</b>이 UIA 값을 보고하므로 여기서 알린다.
     SetText 는 프로그램 설정 경로라 타이핑을 놓친다.
     주의: 디바운스 뒤에 불리는 것이 오히려 알맞다 — 글자마다 보내면 시끄럽다. }
@@ -1177,9 +1191,31 @@ begin
     보인다. 후보 수집은 메모리 연산이라 매 입력마다 해도 부담이 없다. }
   UpdateSuggest;
 
-  { 디바운스: 200ms 후 콜백 호출 }
+  ScheduleChange;
+end;
+
+procedure TSearchBox.ScheduleChange;
+begin
   FDebounceTimer.Enabled := False;
+  var LText := if FSearchWhileComposing then FEdit.TextWithComposition else FEdit.Text;
+  if (FDebounceTimer.Interval = 0) or (FImmediateFirstChange and (FDelivered = '') and (LText <> '')) then
+  begin
+    DoDebounceTimer(nil);
+    Exit;
+  end;
+
   FDebounceTimer.Enabled := True;
+end;
+
+function TSearchBox.GetChangeDelay: Integer;
+begin
+  Result := FDebounceTimer.Interval;
+end;
+
+procedure TSearchBox.SetChangeDelay(const AValue: Integer);
+begin
+  { 주의: TTimer.Interval 0 은 타이머를 멈춘다 — 0 은 ScheduleChange 가 「바로」로 읽는다. }
+  FDebounceTimer.Interval := Max(AValue, 0);
 end;
 
 procedure TSearchBox.DoEditCompositionChange(Sender: TObject);
@@ -1200,8 +1236,7 @@ begin
     Exit;
   end;
 
-  FDebounceTimer.Enabled := False;
-  FDebounceTimer.Enabled := True;
+  ScheduleChange;
 end;
 
 function TSearchBox.SuggestView: TSuggestView;
@@ -1791,6 +1826,7 @@ begin
     FSuppressChange := False;
   end;
 
+  FDelivered := AValue;
   FDebounceTimer.Enabled := False;
   Invalidate;
 end;

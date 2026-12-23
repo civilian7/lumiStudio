@@ -1,0 +1,42 @@
+format 1
+
+form DemoForm: TDemoForm {
+  ClientSize = (1000, 640)
+  mbMain: TMenuBar {
+    Bounds = (0, 0, 400, 24)
+    TabOrder = 0
+  }
+  bcMain: TBarContainer {
+    Bounds = (0, 24, 1000, 34)
+    Align = alTop
+    TabOrder = 1
+    Bands = [
+      {
+        Bar = tbMain
+      }
+    ]
+    tbMain: TToolBar {
+      Bounds = (0, 0, 300, 30)
+      TabOrder = 0
+    }
+  }
+  wbMain: TWorkbench {
+    Bounds = (0, 58, 1000, 558)
+    Align = alClient
+    TabOrder = 2
+    wbpNav: TWorkbenchPanel {
+      IconName = "list-bullet"
+      PanelId = "demo.nav"
+    }
+    wbpProps: TWorkbenchPanel {
+      DefaultArea = waRight
+      IconName = "settings"
+      PanelId = "demo.props"
+    }
+  }
+  sbMain: TStatusBar {
+    Bounds = (0, 616, 1000, 24)
+  }
+  clMain: TCommandList {
+  }
+}

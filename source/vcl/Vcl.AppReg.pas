@@ -20,42 +20,52 @@ uses
   Vcl.Designer,
   Vcl.NavView,
   Vcl.Workbench,
+  Vcl.CommandList,
   Vcl.Designer.Editors;
 {$ENDREGION}
 
 resourcestring
   SNavViewDescription = '섹션 접기, 배지, 검색을 갖춘 옆 탐색 메뉴입니다.';
   SWorkbenchDescription = '왼쪽, 오른쪽, 아래 도킹 자리와 가운데 문서 영역을 갖춘 앱 셸입니다.';
+  SCommandListDescription = '메뉴, 도구 모음, 단축키가 함께 쓰는 명령 목록입니다. 누르면 할 일을 명령마다 한 번만 정합니다.';
 
 var
-  Descriptions: array[0..1] of TResStringItem;
+  Descriptions: array[0..2] of TResStringItem;
 
 {$embedstr TreeViewIcon 'icons\TreeView.svg'}
 {$embedstr PanelIcon 'icons\Panel.svg'}
+{$embedstr ActionListIcon 'icons\ActionList.svg'}
 
 procedure Register;
 begin
   RegisterComponents('Windows 10', [Vcl.NavView.TNavView]);
   RegisterComponents('Docking', [Vcl.Workbench.TWorkbench]);
+  RegisterComponents('Standard', [Vcl.CommandList.TCommandList]);
 
   RegisterFormClassIcon(Vcl.NavView.TNavView, DecodeEmbedded(TreeViewIcon));
   RegisterFormClassIcon(Vcl.Workbench.TWorkbench, DecodeEmbedded(PanelIcon));
+  RegisterFormClassIcon(Vcl.CommandList.TCommandList, DecodeEmbedded(ActionListIcon));
+
+  RegisterClasses([Vcl.Workbench.TWorkbenchPanel]);
 
   RegisterComponentEditor(Vcl.NavView.TNavView, Vcl.Designer.Editors.TNavItemsEditor);
 
   RegisterComponentDescription(Vcl.NavView.TNavView, @SNavViewDescription);
   RegisterComponentDescription(Vcl.Workbench.TWorkbench, @SWorkbenchDescription);
+  RegisterComponentDescription(Vcl.CommandList.TCommandList, @SCommandListDescription);
 end;
 
 initialization
   Descriptions[0].Res := @SNavViewDescription; Descriptions[0].Name := 'SNavViewDescription';
   Descriptions[1].Res := @SWorkbenchDescription; Descriptions[1].Name := 'SWorkbenchDescription';
+  Descriptions[2].Res := @SCommandListDescription; Descriptions[2].Name := 'SCommandListDescription';
   RegisterLangStrings('Vcl.AppReg', Descriptions);
 
 finalization
   { the strings live in this package: off the registries before it is unloaded }
   UnregisterComponentDescription(Vcl.NavView.TNavView);
   UnregisterComponentDescription(Vcl.Workbench.TWorkbench);
+  UnregisterComponentDescription(Vcl.CommandList.TCommandList);
   UnregisterLangStrings(Descriptions);
 
 end.

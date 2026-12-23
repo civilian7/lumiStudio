@@ -92,7 +92,7 @@
   // Delphi's names (the SDK's UNICODE macros: SendMessage, WNDCLASSEX; T/P names: TWndClassEx), for the
   // compatibility units (Winapi.Windows passes them on). Not the RTL's own types:
   "delphiUnit": "Win32.Delphi",
-  "delphiSkip": [ "TRect", "PRect", "TPoint", "PPoint", "TSize", "PSize", "TFileTime", "PFileTime", "TSystemTime",
+  "delphiSkip": [ "TShell", "PShell", "TRect", "PRect", "TPoint", "PPoint", "TSize", "PSize", "TFileTime", "PFileTime", "TSystemTime",
     "PSystemTime", "TGUID", "PGUID", "TRTLCriticalSection", "PRTLCriticalSection", "TMethod", "TObject" ],
   // and none that the RTL or the platform declares (scanned each run): Types.TPointF, Vcl.Graphics.TBitmap, ...
   "delphiSkipScan": [ "source/rtl/sys", "source/rtl/common", "source/rtl/win/System.Internal.SharedTypes.pas", "source/rtl/data",

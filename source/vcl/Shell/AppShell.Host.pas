@@ -1,0 +1,1967 @@
+﻿/// <summary>
+///   표준 앱 셸 폼 — 메뉴바·툴바 밴드·워크벤치(사이드바)·상태바·명령 목록을 <c>.dfm</c> 의 실제 컴포넌트로 잇고,
+///   셸 서비스(<c>AppShell.Api*</c>)를 구현해 등록한다.
+/// </summary>
+/// <remarks>
+///   <para>앱의 메인 폼이 <c>TShellForm</c> 을 상속하고 부분을 <c>.dfm</c> 에 놓은 뒤 published 링크
+///   (<see cref="TShellForm.MenuBar"/>·<see cref="TShellForm.ToolBars"/>·<see cref="TShellForm.Workbench"/>·
+///   <see cref="TShellForm.StatusBar"/>·<see cref="TShellForm.Commands"/>)로 가리킨다. 비어 있는 링크는
+///   <c>TMainForm</c> 처럼 코드로 짓는다.</para>
+///   <para>생성자 사슬이 끝난 뒤(<c>AfterConstruction</c>) <c>BuildFrame</c> 을 한 번 부른다
+///   (<see cref="TShellOptions.AutoBuild"/>). 그래서 <c>TMainForm</c> 앱처럼 생성자에서 직접 부르지 않는다 —
+///   불러도 두 번 짓지 않는다.</para>
+///   <para>코드 조립은 <see cref="TShellForm.ConfigureShellEx"/> 에서 <see cref="IShellBuilder2"/> 로 한다:</para>
+///   <code>B.Sidebar(waLeft).Rail(True).Page('app.nav', SRes(@SNav), 'list-bullet', TNavFrame);
+///B.Status.Standard([sspMessage, sspUser, sspServer, sspProgress, sspZoom]);
+///B.Commands.Palette('Ctrl+Shift+P');</code>
+///   <para>주의: 배치(창 자리·워크벤치·바 밴드·사이드바 접힘)는 <c>TShellLayout</c> 이 문서 하나로 맡는다 —
+///   조상의 사이드바 저장(<c>PersistSidebarLayout</c>)은 끈다. 워크벤치의 <c>SettingsSection</c> 도 쓰지 않는다.</para>
+///   <para>워크스페이스(탭·분할·떼어내기·떠 있는 창)는 <see cref="TShellForm.Workspace"/> 가 맡는다. 셸 코어와
+///   <c>IWorkspaceServices</c> 를 그것이 세우고, 앱을 닫을 때 모든 호스트의 화면에 <c>CanClose</c> 를 묻는다.
+///   배치를 저장하면 다음 실행의 첫 표시 뒤에 떠 있는 창과 화면을 다시 연다.</para>
+/// </remarks>
+unit AppShell.Host;
+
+interface
+
+{$REGION 'uses'}
+uses
+  System.SysUtils,
+  System.Classes,
+  System.Generics.Collections,
+  Winapi.Messages,
+  Vcl.WinControls,
+  Vcl.WinForms,
+  Vcl.Forms,
+  Vcl.Bar,
+  Vcl.BarContainer,
+  Vcl.Commands,
+  Vcl.CommandManager,
+  Vcl.CommandList,
+  Vcl.MainForm,
+  Vcl.Panel,
+  Vcl.StatusBar,
+  Vcl.Workbench,
+  AppShell.Api,
+  AppShell.Api.Services,
+  AppShell.Api.Vcl,
+  AppShell.Host.Rail,
+  AppShell.Host.Layout,
+  AppShell.Host.Services,
+  AppShell.Workspace,
+  AppShell.Workspace.Window,
+  AppShell.Api.AddOn,
+  AppShell.Intf,
+  AppShell.Api.Workspace;
+{$ENDREGION}
+
+const
+  /// <summary>팔레트를 여는 명령.</summary>
+  SHELL_CMD_PALETTE = 'app.palette';
+  /// <summary>환경설정을 여는 명령(<c>OnCaptionSettings</c>).</summary>
+  SHELL_CMD_SETTINGS = 'app.settings';
+  /// <summary>왼쪽 사이드바를 펴고 접는 명령.</summary>
+  SHELL_CMD_SIDEBAR_LEFT = 'view.sidebar.left';
+  /// <summary>오른쪽 사이드바를 펴고 접는 명령.</summary>
+  SHELL_CMD_SIDEBAR_RIGHT = 'view.sidebar.right';
+  /// <summary>아래 판을 펴고 접는 명령.</summary>
+  SHELL_CMD_SIDEBAR_BOTTOM = 'view.sidebar.bottom';
+  /// <summary>사용 설명서를 여는 명령(F1).</summary>
+  SHELL_CMD_HELP = 'help.contents';
+  /// <summary>다음 부분으로 포커스를 옮기는 명령(F6).</summary>
+  SHELL_CMD_PART_NEXT = 'view.part.next';
+  /// <summary>앞 부분으로 포커스를 옮기는 명령(Shift+F6).</summary>
+  SHELL_CMD_PART_PREV = 'view.part.prev';
+  /// <summary>기본 팔레트 단축키.</summary>
+  SHELL_PALETTE_SHORTCUT = 'Ctrl+Shift+P';
+  /// <summary>링크가 없을 때 셸이 만드는 주 툴바의 이름(밴드 Key — 배치 저장의 열쇠).</summary>
+  SHELL_MAIN_BAND = 'shellMainBar';
+
+type
+  /// <summary>F6 이 도는 셸 부분 — 이 차례로 돈다.</summary>
+  TShellPart = (
+    sptMenuBar,
+    sptToolBars,
+    sptLeft,
+    sptWorkspace,
+    sptRight,
+    sptBottom,
+    sptStatusBar
+  );
+
+  /// <summary>셸 옵션. <c>.dfm</c> 에서 정한다.</summary>
+  TShellOptions = class(TPersistent)
+  private
+    FActivityRail: Boolean;
+    FAutoBuild: Boolean;
+    FCommandPalette: Boolean;
+    FCommandPaletteShortcut: string;
+    FKeyMenuActivatesMenuBar: Boolean;
+    FLayoutSection: string;
+    FMenuBarPlacement: TMenuBarPlacement;
+    FPersistLayout: Boolean;
+    FTearOff: Boolean;
+    FWorkspaceMode: TWorkspaceMode;
+    function  IsCommandPaletteShortcutStored: Boolean;
+    function  IsLayoutSectionStored: Boolean;
+  public
+    /// <summary>기본값으로 만든다.</summary>
+    constructor Create;
+    procedure Assign(ASource: TPersistent); override;
+  published
+    /// <summary>좌·우 사이드바 바깥에 아이콘 줄을 세울 것인가(기본 True). 판이 없는 영역에는 서지 않는다.</summary>
+    property ActivityRail: Boolean read FActivityRail write FActivityRail default True;
+    /// <summary>
+    ///   생성자 사슬이 끝나면 <c>BuildFrame</c> 을 스스로 부를 것인가(기본 True). False 면 앱이 부른다
+    ///   (<c>TMainForm</c> 앱을 옮겨 올 때 — 앱의 생성자에 있던 <c>BuildFrame</c> 호출을 그대로 둔다).
+    /// </summary>
+    property AutoBuild: Boolean read FAutoBuild write FAutoBuild default True;
+    /// <summary>명령 팔레트를 둘 것인가(기본 True). False 면 캡션바 검색 상자·팔레트 명령·단축키를 모두 두지 않는다.</summary>
+    property CommandPalette: Boolean read FCommandPalette write FCommandPalette default True;
+    /// <summary>명령 팔레트 단축키(기본 <c>Ctrl+Shift+P</c>). 비우면 단축키 없이 명령만 둔다.</summary>
+    property CommandPaletteShortcut: string read FCommandPaletteShortcut write FCommandPaletteShortcut
+      stored IsCommandPaletteShortcutStored;
+    /// <summary>F10·Alt 가 시스템 메뉴 대신 메뉴바를 열 것인가(기본 True).</summary>
+    property KeyMenuActivatesMenuBar: Boolean read FKeyMenuActivatesMenuBar write FKeyMenuActivatesMenuBar default True;
+    /// <summary>배치 문서를 적을 설정 절(기본 <c>shell</c>).</summary>
+    property LayoutSection: string read FLayoutSection write FLayoutSection stored IsLayoutSectionStored;
+    /// <summary>메뉴바 자리 — 캡션바 안(기본 <c>mbpCaption</c>) 또는 캡션바 아래 한 줄(<c>mbpBelowCaption</c>).</summary>
+    property MenuBarPlacement: TMenuBarPlacement read FMenuBarPlacement write FMenuBarPlacement default mbpCaption;
+    /// <summary>
+    ///   배치(창 자리·워크벤치·바 밴드·사이드바 접힘)를 읽고 적을 것인가(기본 True). False 면 읽지도 쓰지도 않는다.
+    /// </summary>
+    /// <remarks>주의: <c>BuildFrame</c> 전에 정해야 읽기에도 반영된다.</remarks>
+    property PersistLayout: Boolean read FPersistLayout write FPersistLayout default True;
+    /// <summary>탭을 떼어 떠 있는 창으로 만들 수 있는가(기본 True).</summary>
+    property TearOff: Boolean read FTearOff write FTearOff default True;
+    /// <summary>워크스페이스 방식(기본 <c>wsmSplit</c>).</summary>
+    property WorkspaceMode: TWorkspaceMode read FWorkspaceMode write FWorkspaceMode default wsmSplit;
+  end;
+
+  /// <summary>사이드바 영역 하나를 짓는 빌더.</summary>
+  IShellSidebarBuilder = interface
+    ['{8B7D7C2E-55A1-4F7B-9C27-4F0E2A6B1D31}']
+    /// <summary>이 영역 바깥에 아이콘 줄을 세울 것인가.</summary>
+    function  Rail(AEnabled: Boolean): IShellSidebarBuilder;
+    /// <summary>판을 더한다. 뷰는 판이 처음 보일 때 만든다.</summary>
+    /// <param name="AId">판 ID(배치 저장·<c>view.panel.&lt;ID&gt;</c> 명령의 열쇠).</param>
+    /// <param name="ACaption">판 제목.</param>
+    /// <param name="AIcon">SVG 아이콘 이름(줄에 보인다).</param>
+    /// <param name="AViewClass">판에 얹을 뷰(프레임·폼·컨트롤).</param>
+    function  Page(const AId, ACaption, AIcon: string; AViewClass: TWinControlClass): IShellSidebarBuilder; overload;
+    /// <summary>판을 더한다 — 뷰 팩토리로.</summary>
+    function  Page(const AId, ACaption, AIcon: string; const AFactory: IViewFactory): IShellSidebarBuilder; overload;
+  end;
+
+  /// <summary>상태바 빌더.</summary>
+  IShellStatusBuilder = interface
+    ['{2F7E3D86-0E7B-4D7F-8B52-6C1A9E0B4A77}']
+    /// <summary>세울 표준 패널. 부르지 않으면 다섯 모두를 세운다.</summary>
+    function  Standard(APanels: TShellStandardPanels): IShellStatusBuilder;
+  end;
+
+  /// <summary>명령 빌더.</summary>
+  IShellCommandsBuilder = interface
+    ['{C3B0B0E5-7C3E-4C9D-A3D8-1C2B7F9E5D10}']
+    /// <summary>명령 팔레트 단축키. 빈 문자열이면 단축키 없음.</summary>
+    function  Palette(const AShortcut: string): IShellCommandsBuilder;
+  end;
+
+  /// <summary>워크스페이스 빌더.</summary>
+  IShellWorkspaceBuilder = interface
+    ['{5E0C8A43-1B8D-4E2A-9F6C-77D3A2E1B8C4}']
+    /// <summary>화면이 하나도 없을 때 보일 뷰.</summary>
+    function  Welcome(AViewClass: TWinControlClass): IShellWorkspaceBuilder;
+    /// <summary>워크스페이스 방식(<c>ShellOptions.WorkspaceMode</c> 를 덮는다).</summary>
+    function  Mode(AMode: TWorkspaceMode): IShellWorkspaceBuilder;
+    /// <summary>떼어내기를 켜고 끈다(<c>ShellOptions.TearOff</c> 를 덮는다).</summary>
+    function  TearOff(AEnabled: Boolean): IShellWorkspaceBuilder;
+  end;
+
+  /// <summary>
+  ///   <see cref="TShellForm.ConfigureShellEx"/> 가 받는 빌더 — <c>IShellBuilder</c>(캡션 단추·판)에 사이드바 줄·
+  ///   상태바 표준·명령·워크스페이스를 더한다.
+  /// </summary>
+  IShellBuilder2 = interface(IShellBuilder)
+    ['{1A4F9B62-3D0E-4C17-B8A5-9E6D2C7F0B83}']
+    /// <summary>사이드바 영역.</summary>
+    function  Sidebar(AArea: TWorkbenchArea): IShellSidebarBuilder;
+    /// <summary>상태바.</summary>
+    function  Status: IShellStatusBuilder;
+    /// <summary>명령.</summary>
+    function  Commands: IShellCommandsBuilder;
+    /// <summary>워크스페이스.</summary>
+    function  Workspace: IShellWorkspaceBuilder;
+  end;
+
+  TShellForm = class;
+
+  /// <summary>
+  ///   셸 폼에 놓인 컴포넌트가 셸의 수명에 끼는 계약 — 짓기가 끝난 뒤와 거두기 전에 불린다.
+  /// </summary>
+  /// <remarks>
+  ///   <para>폼이 소유한 컴포넌트(<c>.dfm</c> 에 놓인 것)만 부른다. 짓기 뒤에 코드로 만든 컴포넌트는 스스로 잇는다.</para>
+  ///   <para>주의: <c>ShellClosing</c> 은 워크스페이스가 화면을 닫기 <b>전</b>, 셸 서비스가 아직 살아 있을 때다 — 서비스
+  ///   표에 넣은 것을 여기서 뺀다.</para>
+  /// </remarks>
+  IShellFormPart = interface
+    ['{7C1E5B92-4A3D-4F08-9B6E-2D8C0F1A7E54}']
+    /// <summary>셸을 다 지었다 — 서비스가 등록된 뒤.</summary>
+    procedure ShellBuilt(AForm: TShellForm);
+    /// <summary>셸을 거두기 직전.</summary>
+    procedure ShellClosing(AForm: TShellForm);
+    /// <summary>
+    ///   첫 표시 때 저장한 워크스페이스를 되살리지 말고 기다릴 것인가 — 로그인 뒤에 열어야 권한이 맞는 셸이 True 를 돌려주고,
+    ///   때가 되면 <see cref="TShellForm.RestoreWorkspaces"/> 를 부른다.
+    /// </summary>
+    function  ShellDefersRestore: Boolean;
+  end;
+
+  /// <summary>표준 앱 셸 폼. 앱의 메인 폼이 상속한다(클래스 설명은 유닛 머리).</summary>
+  TShellForm = class(TMainForm)
+  private type
+    TPendingPage = record
+      Def: TPageDef;
+      Factory: IViewFactory;
+    end;
+  private
+    FBarsCreated: Boolean;
+    FBuilding: Boolean;
+    FBuilt: Boolean;
+    FCommandsLink: TCommandList;
+    FContext: TShellHostContext;
+    FCurrentPart: TShellPart;
+    /// 마지막 F6 뒤에 포커스가 있던 컨트롤(비교만 한다).
+    FCycleFocus: Pointer;
+    FLayout: TShellLayout;
+    FMenuBarLink: TMenuBar;
+    FPaletteShortcut: string;
+    FPaletteEnabled: Boolean;
+    FPendingPages: TList<TPendingPage>;
+    FPrevBarsChanged: TNotifyEvent;
+    FPrevWorkbenchChanged: TNotifyEvent;
+    FRailEnabled: array[TWorkbenchArea] of Boolean;
+    FRails: array[TWorkbenchArea] of TShellRail;
+    FServices: TShellServiceHost;
+    FShellOptions: TShellOptions;
+    FStandardPanels: TShellStandardPanels;
+    FStatusBarLink: TStatusBar;
+    FToolBarsLink: TBarContainer;
+    FAddOnLinkIndex: Integer;
+    FRestoreQueued: Boolean;
+    FTearOff: Boolean;
+    FWelcomeClass: TWinControlClass;
+    FWorkbenchLink: TWorkbench;
+    FWorkspaceLink: TShellWorkspace;
+    FWorkspaceMode: TWorkspaceMode;
+    procedure AddAreaCommand(AArea: TWorkbenchArea);
+    procedure AddStandardCommands;
+    procedure BarsLayoutChanged(ASender: TObject);
+    procedure BuildRails;
+    procedure BuildShell;
+    function  FirstPanelOf(AArea: TWorkbenchArea): TWorkbenchPanel;
+    function  GetMenuBar: TMenuBar;
+    function  GetRail(AArea: TWorkbenchArea): TShellRail;
+    function  GetServices: IShellServices;
+    function  GetStatusBar: TStatusBar;
+    function  GetWorkbench: TWorkbench;
+    function  GetWorkspaceHost: TPanel;
+    function  IsMenuBarStored: Boolean;
+    function  IsStatusBarStored: Boolean;
+    function  IsToolBarsStored: Boolean;
+    function  IsWorkbenchStored: Boolean;
+    function  IsWorkspaceStored: Boolean;
+    function  PartOfControl(AControl: TControl; out APart: TShellPart): Boolean;
+    procedure PanelsChanged;
+    procedure RailCollapsedChanged(ASender: TObject);
+    procedure RefreshRails;
+    /// <summary>링크가 비어 있으면 폼에 놓인 부품을 찾아 잇는다 — 폼 디자이너는 셸 폼의 링크를 모른다.</summary>
+    procedure LinkPlacedParts;
+    procedure SetCommandsLink(AValue: TCommandList);
+    procedure SetMenuBarLink(AValue: TMenuBar);
+    procedure SetShellOptions(AValue: TShellOptions);
+    procedure SetStatusBarLink(AValue: TStatusBar);
+    procedure SetToolBarsLink(AValue: TBarContainer);
+    procedure SetWorkbenchLink(AValue: TWorkbench);
+    procedure SetWorkspaceLink(AValue: TShellWorkspace);
+    procedure BuildWorkspace;
+    procedure LinkAddOns;
+    function  Parts: TArray<IShellFormPart>;
+    procedure WorkspaceNotify(ASender: TObject; const AText: string; AKind: TNotifyKind);
+    procedure WorkspacePalette(AWindow: TWorkspaceWindow; AMenuMode: Boolean);
+    procedure WorkspaceStatusText(ASender: TObject; const AText: string);
+    procedure WorkspaceWindowCreated(AWindow: TWorkspaceWindow);
+    procedure WorkspaceWindowDestroying(AWindow: TWorkspaceWindow);
+    procedure ShutdownShell;
+    procedure WorkbenchLayoutChanged(ASender: TObject);
+  protected
+    /// <summary>링크가 있으면 그 메뉴바를 캡션바로 옮겨 쓰고, 없으면 조상처럼 만든다.</summary>
+    function  CreateMenuBar: TMenuBar; override;
+    /// <summary>
+    ///   링크가 있으면 그 밴드 그릇을 캡션바 아래에 붙이고 첫 밴드의 툴바를 주 툴바로 돌려준다. 없으면 그릇과 밴드
+    ///   하나(<c>main</c>)를 만든다.
+    /// </summary>
+    function  CreateToolBars: TToolBar; override;
+    /// <summary>링크가 있으면 그 워크벤치를 본문에 채워 쓰고, 없으면 조상처럼 만든다.</summary>
+    function  CreateWorkbench: TWorkbench; override;
+    /// <summary>링크가 있으면 그 상태바를 쓰고, 없으면 조상처럼 만든다.</summary>
+    function  CreateStatusBar: TStatusBar; override;
+    /// <summary>셸은 늘 워크벤치를 세운다.</summary>
+    function  UsesWorkbench: Boolean; override;
+    /// <summary>조상의 빌더를 <see cref="IShellBuilder2"/> 로 감싸 <see cref="ConfigureShellEx"/> 를 부른다.</summary>
+    procedure ConfigureShell(const AShell: IShellBuilder); override;
+    /// <summary>
+    ///   셸을 코드로 조립하는 자리 — 기본은 빈 구현. <c>BuildFrame</c> 맨 앞(부분을 만들기 전)에 불린다.
+    /// </summary>
+    /// <param name="AShell">빌더. 이 호출 안에서만 유효하다.</param>
+    procedure ConfigureShellEx(const AShell: IShellBuilder2); virtual;
+    /// <summary>닫힐 때 배치를 적는다(<see cref="TShellOptions.PersistLayout"/>).</summary>
+    procedure DoClose(var Action: TCloseAction); override;
+    /// <summary>처음 보일 때 저장한 워크스페이스(떠 있는 창·화면)를 다시 연다 — 창이 뜬 뒤에.</summary>
+    procedure DoShow; override;
+    /// <summary>처리한 메시지를 워크스페이스에도 알린다(활성화·최소화).</summary>
+    procedure WndProc(var AMessage: TMessage); override;
+    /// <summary>옵션을 만든다 — <c>Create</c>·<c>CreateNew</c> 두 길이 모두 지난다.</summary>
+    procedure InitializeNewForm; override;
+    procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
+    /// <summary>밴드 그릇의 여백도 콘텐츠 패널과 같게 둔다.</summary>
+    procedure UpdateFrameMargins; override;
+  public
+    /// <summary>셸 서비스를 거두고(기여 되돌림 → 등록 해제) 해제한다.</summary>
+    destructor Destroy; override;
+    /// <summary><see cref="TShellOptions.AutoBuild"/> 면 <c>BuildFrame</c> 을 부른다. 디자인 중에는 짓지 않는다.</summary>
+    procedure AfterConstruction; override;
+    /// <summary>앱을 닫아도 되는지 묻는다 — 폼의 물음 뒤에 모든 호스트(떠 있는 창 포함)의 화면에 묻는다.</summary>
+    function  CloseQuery: Boolean; override;
+    /// <summary>
+    ///   셸을 짓는다 — 조상의 메뉴·툴바·상태바·워크벤치 뒤에 줄·워크스페이스 자리·표준 상태 패널·표준 명령·서비스·
+    ///   배치를 잇고, 끝에 셸 서비스를 등록한다. 두 번째부터는 아무 일도 하지 않는다.
+    /// </summary>
+    procedure BuildFrame; override;
+
+    /// <summary>
+    ///   F6/Shift+F6 — 다음(앞) 부분으로 포커스를 옮긴다. 보이지 않는 부분은 건너뛴다.
+    /// </summary>
+    /// <param name="AForward">True 면 다음, False 면 앞.</param>
+    procedure CyclePart(AForward: Boolean);
+    /// <summary>그 부분에 포커스를 준다. 줄 수 없으면 False(차례는 그래도 그 부분으로 옮긴다).</summary>
+    function  FocusPart(APart: TShellPart): Boolean;
+    /// <summary>
+    ///   그 부분의 다음(앞) 부분 — 지금 쓸 수 있는 것만 센다. 쓸 수 있는 부분이 없으면 <paramref name="AFrom"/>.
+    /// </summary>
+    function  NextPart(AFrom: TShellPart; AForward: Boolean): TShellPart;
+    /// <summary>그 부분이 지금 보이고 내용이 있는가.</summary>
+    function  PartAvailable(APart: TShellPart): Boolean;
+    /// <summary>영역을 펴거나 접는다(<c>view.sidebar.*</c> 명령과 같다).</summary>
+    procedure ToggleArea(AArea: TWorkbenchArea);
+    /// <summary>영역이 펼쳐져 보이는가(접히지 않았고 모두 숨기기 중이 아님).</summary>
+    function  AreaExpanded(AArea: TWorkbenchArea): Boolean;
+
+    /// <summary>
+    ///   저장한 워크스페이스(떠 있는 창·화면)를 되살린다. 첫 표시 뒤에 스스로 부르고, 부분이 미뤘으면
+    ///   (<see cref="IShellFormPart.ShellDefersRestore"/>) 그 부분이 부른다. 열지 못한 화면은 한 번에 알린다.
+    /// </summary>
+    procedure RestoreWorkspaces;
+    /// <summary>셸을 지었는가.</summary>
+    property Built: Boolean read FBuilt;
+    /// <summary>
+    ///   서비스 구현이 함께 보는 문맥(부분·기여 목록). 확장 관리자가 <c>Contributions.RevokeOwner</c> 로 확장 하나의 기여를
+    ///   걷는다. <c>BuildFrame</c> 전에는 nil.
+    /// </summary>
+    property Context: TShellHostContext read FContext;
+    /// <summary>F6 이 마지막으로 간 부분.</summary>
+    property CurrentPart: TShellPart read FCurrentPart;
+    /// <summary>배치 문서. <c>BuildFrame</c> 전에는 nil.</summary>
+    property Layout: TShellLayout read FLayout;
+    /// <summary>영역의 아이콘 줄. 없으면 nil.</summary>
+    property Rails[AArea: TWorkbenchArea]: TShellRail read GetRail;
+    /// <summary>셸 서비스 뿌리. <c>BuildFrame</c> 전·거둔 뒤에는 nil.</summary>
+    property Services: IShellServices read GetServices;
+    /// <summary>서비스 묶음(구현). <c>BuildFrame</c> 전·거둔 뒤에는 nil.</summary>
+    property ServiceHost: TShellServiceHost read FServices;
+    /// <summary>워크스페이스 자리 — 워크벤치 문서 영역을 채운다(<see cref="Workspace"/> 와 같은 컨트롤).</summary>
+    property WorkspaceHost: TPanel read GetWorkspaceHost;
+  published
+    /// <summary>명령 목록. 명령은 이 폼의 명령 범위에 들어간다.</summary>
+    /// <remarks>주의: 폼의 명령 관리자(<c>TCustomForm.Commands</c>)를 가린다 — 관리자는 <c>CommandScope</c> 로 얻는다.</remarks>
+    property Commands: TCommandList read FCommandsLink write SetCommandsLink;
+    /// <summary>메뉴바. 캡션바로 옮겨 붙인다. 비면 코드로 만든다.</summary>
+    property MenuBar: TMenuBar read GetMenuBar write SetMenuBarLink stored IsMenuBarStored;
+    /// <summary>셸 옵션.</summary>
+    property ShellOptions: TShellOptions read FShellOptions write SetShellOptions;
+    /// <summary>상태바. 비면 코드로 만든다.</summary>
+    property StatusBar: TStatusBar read GetStatusBar write SetStatusBarLink stored IsStatusBarStored;
+    /// <summary>툴바 밴드 그릇. 비면 코드로 만든다(밴드 <c>main</c> 하나).</summary>
+    property ToolBars: TBarContainer read FToolBarsLink write SetToolBarsLink stored IsToolBarsStored;
+    /// <summary>워크벤치(좌·우·아래 판). 비면 코드로 만든다.</summary>
+    property Workbench: TWorkbench read GetWorkbench write SetWorkbenchLink stored IsWorkbenchStored;
+    /// <summary>워크스페이스(탭·분할·떠 있는 창). 비면 코드로 만든다. 워크벤치 문서 영역을 채운다.</summary>
+    property Workspace: TShellWorkspace read FWorkspaceLink write SetWorkspaceLink stored IsWorkspaceStored;
+  end;
+
+resourcestring
+  SShellHostPalette = '명령 팔레트';
+  SShellHostPalettePlaceholder = '명령 팔레트 (%s)';
+  SShellHostSettings = '환경설정';
+  SShellHostSidebarLeft = '왼쪽 사이드바';
+  SShellHostSidebarRight = '오른쪽 사이드바';
+  SShellHostSidebarBottom = '아래 판';
+  SShellHostLayoutReset = '배치 초기화';
+  SShellHostHelp = '사용 설명서';
+  SShellHostPartNext = '다음 영역으로';
+  SShellHostPartPrev = '이전 영역으로';
+  SShellHostCategoryView = '보기';
+  SShellHostRestoreWarnings = '워크스페이스를 되살리지 못한 화면이 있습니다: %s';
+
+implementation
+
+{$REGION 'uses'}
+uses
+  System.Lang,
+  Vcl.Manual;
+{$ENDREGION}
+
+const
+  // 96dpi 논리값
+  RAIL_SIZE_96 = SHELL_RAIL_SIZE;
+
+var
+  GExitProcAdded: Boolean;
+
+/// <summary>
+///   <c>Application</c> 이 가진 셸 폼을 유닛 종료 처리 전에 푼다.
+/// </summary>
+/// <remarks>
+///   <para><c>Application.Run</c> 을 거치면 VCL 이 같은 자리(<c>AddExitProc(DoneApplication)</c>)에서 폼을 먼저 푼다 —
+///   그때는 이 프로시저가 할 일이 없다. <c>Run</c> 없이 끝나는 길(<c>--dump-ui</c> 처럼 폼만 만들고 나가는 앱)에서는
+///   폼이 <c>Vcl.Forms</c> 의 finalization 에서야 풀리는데, 그때는 셸이 쓰는 유닛(<c>Lang</c>·서비스 표·알림 목록)이
+///   이미 끝나 있어 소멸자가 해제된 전역을 만진다(실측: <c>TLang.Instance</c> 가 nil 이라 AV, 64비트에서는
+///   0xC000041D 로 죽는다).</para>
+///   <para>주의: 유닛 finalization 은 늦다 — 이 유닛을 쓰는 <c>Shell.AddOns</c> 가 이 유닛보다 먼저 끝나므로, 여기서
+///   풀어야 확장 관리자까지 살아 있다.</para>
+/// </remarks>
+procedure ShellFormsExitProc;
+begin
+  if not Assigned(Application) then
+  begin
+    Exit;
+  end;
+
+  for var I := Application.ComponentCount - 1 downto 0 do
+  begin
+    // 주의: 폼 하나를 풀면 그것이 가진 다른 셸 폼까지 사라질 수 있다 — 매번 개수를 다시 본다.
+    if (I < Application.ComponentCount) and (Application.Components[I] is TShellForm) then
+    begin
+      Application.Components[I].Free;
+    end;
+  end;
+end;
+
+type
+  TShellSidebarBuilder = class(TInterfacedObject, IShellSidebarBuilder)
+  private
+    FArea: TWorkbenchArea;
+    FForm: TShellForm;
+  public
+    constructor Create(AForm: TShellForm; AArea: TWorkbenchArea);
+    function  Rail(AEnabled: Boolean): IShellSidebarBuilder;
+    function  Page(const AId, ACaption, AIcon: string; AViewClass: TWinControlClass): IShellSidebarBuilder; overload;
+    function  Page(const AId, ACaption, AIcon: string; const AFactory: IViewFactory): IShellSidebarBuilder; overload;
+  end;
+
+  TShellStatusBuilder = class(TInterfacedObject, IShellStatusBuilder)
+  private
+    FForm: TShellForm;
+  public
+    constructor Create(AForm: TShellForm);
+    function  Standard(APanels: TShellStandardPanels): IShellStatusBuilder;
+  end;
+
+  TShellCommandsBuilder = class(TInterfacedObject, IShellCommandsBuilder)
+  private
+    FForm: TShellForm;
+  public
+    constructor Create(AForm: TShellForm);
+    function  Palette(const AShortcut: string): IShellCommandsBuilder;
+  end;
+
+  TShellWorkspaceBuilder = class(TInterfacedObject, IShellWorkspaceBuilder)
+  private
+    FForm: TShellForm;
+  public
+    constructor Create(AForm: TShellForm);
+    function  Welcome(AViewClass: TWinControlClass): IShellWorkspaceBuilder;
+    function  Mode(AMode: TWorkspaceMode): IShellWorkspaceBuilder;
+    function  TearOff(AEnabled: Boolean): IShellWorkspaceBuilder;
+  end;
+
+  // 원시 포인터 — 빌더는 BuildFrame 안에서만 산다(조상의 빌더와 같은 규칙).
+  TShellBuilder2 = class(TInterfacedObject, IShellBuilder, IShellBuilder2)
+  private
+    FForm: TShellForm;
+    FInner: IShellBuilder;
+  public
+    constructor Create(AForm: TShellForm; const AInner: IShellBuilder);
+    function  Caption: IShellCaption;
+    function  Panels: IShellPanels;
+    function  Sidebar(AArea: TWorkbenchArea): IShellSidebarBuilder;
+    function  Status: IShellStatusBuilder;
+    function  Commands: IShellCommandsBuilder;
+    function  Workspace: IShellWorkspaceBuilder;
+  end;
+
+{$REGION 'TShellOptions'}
+constructor TShellOptions.Create;
+begin
+  inherited Create;
+  FActivityRail := True;
+  FAutoBuild := True;
+  FCommandPalette := True;
+  FCommandPaletteShortcut := SHELL_PALETTE_SHORTCUT;
+  FKeyMenuActivatesMenuBar := True;
+  FLayoutSection := SHELL_LAYOUT_SECTION;
+  FPersistLayout := True;
+  FTearOff := True;
+  FWorkspaceMode := wsmSplit;
+end;
+
+procedure TShellOptions.Assign(ASource: TPersistent);
+begin
+  if ASource is TShellOptions then
+  begin
+    var LSource := TShellOptions(ASource);
+    FActivityRail := LSource.FActivityRail;
+    FAutoBuild := LSource.FAutoBuild;
+    FCommandPalette := LSource.FCommandPalette;
+    FCommandPaletteShortcut := LSource.FCommandPaletteShortcut;
+    FKeyMenuActivatesMenuBar := LSource.FKeyMenuActivatesMenuBar;
+    FLayoutSection := LSource.FLayoutSection;
+    FMenuBarPlacement := LSource.FMenuBarPlacement;
+    FPersistLayout := LSource.FPersistLayout;
+    FTearOff := LSource.FTearOff;
+    FWorkspaceMode := LSource.FWorkspaceMode;
+    Exit;
+  end;
+
+  inherited;
+end;
+
+function TShellOptions.IsCommandPaletteShortcutStored: Boolean;
+begin
+  Result := FCommandPaletteShortcut <> SHELL_PALETTE_SHORTCUT;
+end;
+
+function TShellOptions.IsLayoutSectionStored: Boolean;
+begin
+  Result := FLayoutSection <> SHELL_LAYOUT_SECTION;
+end;
+{$ENDREGION}
+
+{$REGION 'Builders'}
+constructor TShellSidebarBuilder.Create(AForm: TShellForm; AArea: TWorkbenchArea);
+begin
+  inherited Create;
+  FForm := AForm;
+  FArea := AArea;
+end;
+
+function TShellSidebarBuilder.Rail(AEnabled: Boolean): IShellSidebarBuilder;
+begin
+  FForm.FRailEnabled[FArea] := AEnabled;
+  Result := Self;
+end;
+
+function TShellSidebarBuilder.Page(const AId, ACaption, AIcon: string;
+  AViewClass: TWinControlClass): IShellSidebarBuilder;
+begin
+  Result := Page(AId, ACaption, AIcon, TViewFactory.FromClass(AViewClass));
+end;
+
+function TShellSidebarBuilder.Page(const AId, ACaption, AIcon: string;
+  const AFactory: IViewFactory): IShellSidebarBuilder;
+var
+  LPage: TShellForm.TPendingPage;
+begin
+  // 판은 셸 서비스가 선 뒤에 더한다 — 그래야 확장이 더한 판과 같은 길(줄·늦은 뷰·되돌림)을 탄다.
+  LPage.Def := TPageDef.Make(AId, ACaption, AIcon, TPageArea(Ord(FArea)));
+  LPage.Factory := AFactory;
+  FForm.FPendingPages.Add(LPage);
+  Result := Self;
+end;
+
+constructor TShellStatusBuilder.Create(AForm: TShellForm);
+begin
+  inherited Create;
+  FForm := AForm;
+end;
+
+function TShellStatusBuilder.Standard(APanels: TShellStandardPanels): IShellStatusBuilder;
+begin
+  FForm.FStandardPanels := APanels;
+  Result := Self;
+end;
+
+constructor TShellCommandsBuilder.Create(AForm: TShellForm);
+begin
+  inherited Create;
+  FForm := AForm;
+end;
+
+function TShellCommandsBuilder.Palette(const AShortcut: string): IShellCommandsBuilder;
+begin
+  FForm.FPaletteShortcut := AShortcut;
+  Result := Self;
+end;
+
+constructor TShellWorkspaceBuilder.Create(AForm: TShellForm);
+begin
+  inherited Create;
+  FForm := AForm;
+end;
+
+function TShellWorkspaceBuilder.Welcome(AViewClass: TWinControlClass): IShellWorkspaceBuilder;
+begin
+  FForm.FWelcomeClass := AViewClass;
+  Result := Self;
+end;
+
+function TShellWorkspaceBuilder.Mode(AMode: TWorkspaceMode): IShellWorkspaceBuilder;
+begin
+  FForm.FWorkspaceMode := AMode;
+  Result := Self;
+end;
+
+function TShellWorkspaceBuilder.TearOff(AEnabled: Boolean): IShellWorkspaceBuilder;
+begin
+  FForm.FTearOff := AEnabled;
+  Result := Self;
+end;
+
+constructor TShellBuilder2.Create(AForm: TShellForm; const AInner: IShellBuilder);
+begin
+  inherited Create;
+  FForm := AForm;
+  FInner := AInner;
+end;
+
+function TShellBuilder2.Caption: IShellCaption;
+begin
+  Result := FInner.Caption;
+end;
+
+function TShellBuilder2.Panels: IShellPanels;
+begin
+  Result := FInner.Panels;
+end;
+
+function TShellBuilder2.Sidebar(AArea: TWorkbenchArea): IShellSidebarBuilder;
+begin
+  Result := TShellSidebarBuilder.Create(FForm, AArea);
+end;
+
+function TShellBuilder2.Status: IShellStatusBuilder;
+begin
+  Result := TShellStatusBuilder.Create(FForm);
+end;
+
+function TShellBuilder2.Commands: IShellCommandsBuilder;
+begin
+  Result := TShellCommandsBuilder.Create(FForm);
+end;
+
+function TShellBuilder2.Workspace: IShellWorkspaceBuilder;
+begin
+  Result := TShellWorkspaceBuilder.Create(FForm);
+end;
+{$ENDREGION}
+
+{$REGION 'TShellForm'}
+procedure TShellForm.InitializeNewForm;
+begin
+  inherited;
+  FShellOptions := TShellOptions.Create;
+  FPendingPages := TList<TPendingPage>.Create;
+  FAddOnLinkIndex := -1;
+end;
+
+destructor TShellForm.Destroy;
+begin
+  ShutdownShell;
+  inherited;
+  FreeAndNil(FContext);
+  FreeAndNil(FPendingPages);
+  FreeAndNil(FShellOptions);
+end;
+
+procedure TShellForm.AfterConstruction;
+begin
+  inherited;
+
+  // 주의: 디자이너가 여는 폼에서는 짓지 않는다 — 도크·서비스가 IDE 안에서 돌면 안 된다.
+  if Assigned(FShellOptions) and FShellOptions.AutoBuild and not (csDesigning in ComponentState) then
+  begin
+    BuildFrame;
+  end;
+end;
+
+procedure TShellForm.ShutdownShell;
+begin
+  // 주의: 차례가 계약이다 — 셸 부분이 자기 서비스를 거두고, 화면·떠 있는 창을 닫고(서비스가 살아 있을 때), 확장 기여를
+  //   되돌린 뒤(부분이 살아 있을 때) 등록을 풀고, 그다음에 부분이 풀린다.
+  if FBuilt then
+  begin
+    for var LPart in Parts do
+    begin
+      LPart.ShellClosing(Self);
+    end;
+  end;
+
+  if FAddOnLinkIndex >= 0 then
+  begin
+    var LAddOns: IAddOnServices2;
+    if Assigned(FServices) and FServices.Root.Supports(IAddOnServices2, LAddOns) then
+    begin
+      LAddOns.RemoveHostLink(FAddOnLinkIndex);
+    end;
+
+    FAddOnLinkIndex := -1;
+  end;
+
+  if Assigned(FWorkspaceLink) then
+  begin
+    FWorkspaceLink.Shutdown;
+  end;
+
+  if Assigned(FServices) then
+  begin
+    FServices.Shutdown;
+    FreeAndNil(FServices);
+  end;
+
+  FreeAndNil(FLayout);
+
+  if Assigned(FContext) then
+  begin
+    FContext.Alive := False;
+    FContext.UnhookAll;
+  end;
+
+  if Assigned(Workbench) and (TMethod(Workbench.OnLayoutChanged).Data = Self) then
+  begin
+    Workbench.OnLayoutChanged := FPrevWorkbenchChanged;
+  end;
+
+  if Assigned(FToolBarsLink) and (TMethod(FToolBarsLink.OnLayoutChanged).Data = Self) then
+  begin
+    FToolBarsLink.OnLayoutChanged := FPrevBarsChanged;
+  end;
+end;
+
+procedure TShellForm.Notification(AComponent: TComponent; AOperation: TOperation);
+begin
+  inherited;
+
+  if AOperation <> opRemove then
+  begin
+    Exit;
+  end;
+
+  if AComponent = FMenuBarLink then
+  begin
+    FMenuBarLink := nil;
+  end;
+
+  if AComponent = FToolBarsLink then
+  begin
+    FToolBarsLink := nil;
+  end;
+
+  if AComponent = FWorkbenchLink then
+  begin
+    FWorkbenchLink := nil;
+  end;
+
+  if AComponent = FStatusBarLink then
+  begin
+    FStatusBarLink := nil;
+  end;
+
+  if AComponent = FCommandsLink then
+  begin
+    FCommandsLink := nil;
+  end;
+
+  if AComponent = FWorkspaceLink then
+  begin
+    FWorkspaceLink := nil;
+  end;
+
+  for var LArea := Low(TWorkbenchArea) to High(TWorkbenchArea) do
+  begin
+    if AComponent = FRails[LArea] then
+    begin
+      FRails[LArea] := nil;
+    end;
+  end;
+end;
+
+{$REGION 'links'}
+function TShellForm.GetMenuBar: TMenuBar;
+begin
+  Result := FMenuBarLink;
+  if not Assigned(Result) then
+  begin
+    Result := FMenuBar;
+  end;
+end;
+
+function TShellForm.GetStatusBar: TStatusBar;
+begin
+  Result := FStatusBarLink;
+  if not Assigned(Result) then
+  begin
+    Result := FStatusBar;
+  end;
+end;
+
+function TShellForm.GetWorkbench: TWorkbench;
+begin
+  Result := FWorkbenchLink;
+  if not Assigned(Result) then
+  begin
+    Result := inherited Workbench;
+  end;
+end;
+
+function TShellForm.GetWorkspaceHost: TPanel;
+begin
+  Result := FWorkspaceLink;
+end;
+
+function TShellForm.IsWorkspaceStored: Boolean;
+begin
+  // 코드로 만든 워크스페이스는 .dfm 에 쓰지 않는다(다른 링크와 같은 까닭).
+  Result := Assigned(FWorkspaceLink) and (FWorkspaceLink.Owner = Self) and (FWorkspaceLink.Name <> '');
+end;
+
+procedure TShellForm.SetWorkspaceLink(AValue: TShellWorkspace);
+begin
+  FWorkspaceLink := AValue;
+  if Assigned(AValue) then
+  begin
+    AValue.FreeNotification(Self);
+  end;
+end;
+
+function TShellForm.GetRail(AArea: TWorkbenchArea): TShellRail;
+begin
+  Result := FRails[AArea];
+end;
+
+function TShellForm.GetServices: IShellServices;
+begin
+  Result := nil;
+  if Assigned(FServices) then
+  begin
+    Result := FServices.Root;
+  end;
+end;
+
+// 주의: 코드로 만든 부분은 .dfm 에 쓰지 않는다 — 링크로 적히면 다음에 읽을 때 같은 부분이 둘 생긴다.
+function TShellForm.IsMenuBarStored: Boolean;
+begin
+  Result := Assigned(FMenuBarLink);
+end;
+
+function TShellForm.IsStatusBarStored: Boolean;
+begin
+  Result := Assigned(FStatusBarLink);
+end;
+
+function TShellForm.IsToolBarsStored: Boolean;
+begin
+  Result := Assigned(FToolBarsLink) and not FBarsCreated;
+end;
+
+function TShellForm.IsWorkbenchStored: Boolean;
+begin
+  Result := Assigned(FWorkbenchLink);
+end;
+
+procedure TShellForm.LinkPlacedParts;
+begin
+  for var I := 0 to ComponentCount - 1 do
+  begin
+    var LPart := Components[I];
+    if (LPart is TMenuBar) and not Assigned(FMenuBarLink) and (TMenuBar(LPart).Parent = Self) then
+    begin
+      MenuBar := TMenuBar(LPart);
+    end
+    else
+    if (LPart is TBarContainer) and not Assigned(FToolBarsLink) and (TBarContainer(LPart).Parent = Self) then
+    begin
+      ToolBars := TBarContainer(LPart);
+    end
+    else
+    if (LPart is TWorkbench) and not Assigned(FWorkbenchLink) and (TWorkbench(LPart).Parent = Self) then
+    begin
+      Workbench := TWorkbench(LPart);
+    end
+    else
+    if (LPart is TStatusBar) and not Assigned(FStatusBarLink) and (TStatusBar(LPart).Parent = Self) then
+    begin
+      StatusBar := TStatusBar(LPart);
+    end
+    else
+    if (LPart is TCommandList) and not Assigned(FCommandsLink) then
+    begin
+      Commands := TCommandList(LPart);
+    end;
+  end;
+end;
+
+procedure TShellForm.SetCommandsLink(AValue: TCommandList);
+begin
+  FCommandsLink := AValue;
+  if Assigned(AValue) then
+  begin
+    AValue.FreeNotification(Self);
+  end;
+end;
+
+procedure TShellForm.SetMenuBarLink(AValue: TMenuBar);
+begin
+  FMenuBarLink := AValue;
+  if Assigned(AValue) then
+  begin
+    AValue.FreeNotification(Self);
+  end;
+end;
+
+procedure TShellForm.SetShellOptions(AValue: TShellOptions);
+begin
+  FShellOptions.Assign(AValue);
+end;
+
+procedure TShellForm.SetStatusBarLink(AValue: TStatusBar);
+begin
+  FStatusBarLink := AValue;
+  if Assigned(AValue) then
+  begin
+    AValue.FreeNotification(Self);
+  end;
+end;
+
+procedure TShellForm.SetToolBarsLink(AValue: TBarContainer);
+begin
+  FToolBarsLink := AValue;
+  FBarsCreated := False;
+  if Assigned(AValue) then
+  begin
+    AValue.FreeNotification(Self);
+  end;
+end;
+
+procedure TShellForm.SetWorkbenchLink(AValue: TWorkbench);
+begin
+  FWorkbenchLink := AValue;
+  if Assigned(AValue) then
+  begin
+    AValue.FreeNotification(Self);
+  end;
+end;
+{$ENDREGION}
+
+{$REGION 'factories'}
+function TShellForm.CreateMenuBar: TMenuBar;
+begin
+  if not Assigned(FMenuBarLink) then
+  begin
+    Exit(inherited CreateMenuBar);
+  end;
+
+  Result := FMenuBarLink;
+  Result.Align := alNone;
+  if MenuBarPlacement = mbpBelowCaption then
+  begin
+    Result.Parent := Self;
+  end
+  else
+  begin
+    Result.Parent := CaptionBar;
+  end;
+end;
+
+function TShellForm.CreateToolBars: TToolBar;
+begin
+  if not Assigned(FToolBarsLink) then
+  begin
+    FToolBarsLink := TBarContainer.Create(Self);
+    FBarsCreated := True;
+    FToolBarsLink.Parent := Self;
+    var LMain := TToolBar.Create(Self);
+    // 밴드 Key(배치 저장의 열쇠)는 툴바 이름이다.
+    LMain.Name := SHELL_MAIN_BAND;
+    FToolBarsLink.AddBand(LMain);
+  end
+  else
+  begin
+    FToolBarsLink.Parent := Self;
+  end;
+
+  // 주의: 캡션바 바로 아래에 둔다 — alTop 형제는 Top 차례로 서므로, .dfm 의 Top 이 0 이면 캡션바 위로 올라간다.
+  FToolBarsLink.Align := alTop;
+  FToolBarsLink.Top := CaptionBar.BoundsRect.Bottom + 1;
+  FToolBarsLink.AlignWithMargins := True;
+
+  Result := nil;
+  for var I := 0 to FToolBarsLink.Bands.Count - 1 do
+  begin
+    if Assigned(FToolBarsLink.Bands[I].Bar) then
+    begin
+      Result := FToolBarsLink.Bands[I].Bar;
+      Break;
+    end;
+  end;
+end;
+
+function TShellForm.CreateWorkbench: TWorkbench;
+begin
+  if not Assigned(FWorkbenchLink) then
+  begin
+    Exit(inherited CreateWorkbench);
+  end;
+
+  Result := FWorkbenchLink;
+  Result.Parent := ContentPanel;
+  Result.Align := alClient;
+end;
+
+function TShellForm.CreateStatusBar: TStatusBar;
+begin
+  if not Assigned(FStatusBarLink) then
+  begin
+    Exit(inherited CreateStatusBar);
+  end;
+
+  Result := FStatusBarLink;
+  Result.Parent := Self;
+  Result.Align := alBottom;
+end;
+
+function TShellForm.UsesWorkbench: Boolean;
+begin
+  Result := True;
+end;
+
+procedure TShellForm.UpdateFrameMargins;
+begin
+  inherited;
+
+  if Assigned(FToolBarsLink) and Assigned(ContentPanel) then
+  begin
+    var LMargins := ContentPanel.Margins;
+    FToolBarsLink.Margins.SetBounds(LMargins.Left, 0, LMargins.Right, 0);
+  end;
+end;
+
+procedure TShellForm.ConfigureShell(const AShell: IShellBuilder);
+begin
+  inherited;
+  ConfigureShellEx(TShellBuilder2.Create(Self, AShell));
+end;
+
+procedure TShellForm.ConfigureShellEx(const AShell: IShellBuilder2);
+begin
+  // 기본 빈 구현 — 하위 클래스가 재정의한다.
+end;
+{$ENDREGION}
+
+{$REGION 'build'}
+procedure TShellForm.BuildFrame;
+begin
+  if FBuilt or FBuilding or (csDesigning in ComponentState) then
+  begin
+    Exit;
+  end;
+
+  FBuilding := True;
+  try
+    LinkPlacedParts;
+
+    // 배치는 TShellLayout 이 문서 하나로 맡는다 — 조상의 사이드바 저장은 끈다(유닛 머리 참조).
+    PersistSidebarLayout := False;
+    KeyMenuActivatesMenuBar := FShellOptions.KeyMenuActivatesMenuBar;
+    MenuBarPlacement := FShellOptions.MenuBarPlacement;
+    if not FShellOptions.PersistLayout then
+    begin
+      // 창 자리도 읽지 않고, 닫을 때 저절로 적지도 않는다.
+      PositionKey := '';
+    end;
+
+    FStandardPanels := [Low(TShellStandardPanel)..High(TShellStandardPanel)];
+    FWorkspaceMode := FShellOptions.WorkspaceMode;
+    FTearOff := FShellOptions.TearOff;
+    FPaletteShortcut := FShellOptions.CommandPaletteShortcut;
+    FPaletteEnabled := FShellOptions.CommandPalette;
+    FRailEnabled[waLeft] := FShellOptions.ActivityRail;
+    FRailEnabled[waRight] := FShellOptions.ActivityRail;
+    FRailEnabled[waBottom] := False;
+
+    inherited BuildFrame;
+    BuildShell;
+    FBuilt := True;
+
+    // 주의: 실행 중인 셸에서만 건다 — 종료 프로시저는 뺄 수 없어, 디자이너(IDE)에 올린 패키지가 걸면 패키지를 내린
+    //   뒤 IDE 가 끝날 때 없는 코드를 부른다. 디자이너 폼은 위에서 이미 돌아갔다.
+    if not GExitProcAdded then
+    begin
+      GExitProcAdded := True;
+      AddExitProc(ShellFormsExitProc);
+    end;
+  finally
+    FBuilding := False;
+  end;
+end;
+
+procedure TShellForm.BuildShell;
+begin
+  var LBench := Workbench;
+
+  FContext := TShellHostContext.Create(Self);
+  FContext.Building := True;
+  FContext.MenuBar := MenuBar;
+  FContext.Bars := FToolBarsLink;
+  FContext.Workbench := LBench;
+  FContext.StatusBar := StatusBar;
+
+  BuildWorkspace;
+
+  for var I := 0 to LBench.PanelCount - 1 do
+  begin
+    FContext.HookPanel(LBench.Panels[I]);
+  end;
+
+  FServices := TShellServiceHost.Create(FContext, '');
+  FServices.StatusImpl.EnsureStandard(FStandardPanels);
+  FServices.Table.Add(IWorkspaceServices, FWorkspaceLink.Service);
+
+  AddStandardCommands;
+
+  // 빌더로 선언한 판 — 서비스로 더한다. 짓는 동안은 판마다 배치를 다시 놓지 않는다.
+  for var LPage in FPendingPages do
+  begin
+    FServices.Sidebar.AddPage(LPage.Def, LPage.Factory);
+  end;
+
+  FPendingPages.Clear;
+  BuildRails;
+
+  FLayout := TShellLayout.Create(Self, LBench, FToolBarsLink);
+  FLayout.Enabled := FShellOptions.PersistLayout;
+  FLayout.Section := FShellOptions.LayoutSection;
+  for var LArea := Low(TWorkbenchArea) to High(TWorkbenchArea) do
+  begin
+    FLayout.Rails[LArea] := FRails[LArea];
+  end;
+
+  var LWorkspace := FWorkspaceLink;
+  FLayout.OnSaveWorkspaces :=
+    function: string
+    begin
+      Result := '';
+      if Assigned(LWorkspace) and LWorkspace.Built then
+      begin
+        Result := LWorkspace.SaveLayout;
+      end;
+    end;
+  FLayout.CaptureDefaults;
+  LBench.ResetLayout;
+  FLayout.Load;
+
+  FPrevWorkbenchChanged := LBench.OnLayoutChanged;
+  LBench.OnLayoutChanged := WorkbenchLayoutChanged;
+  if Assigned(FToolBarsLink) then
+  begin
+    FPrevBarsChanged := FToolBarsLink.OnLayoutChanged;
+    FToolBarsLink.OnLayoutChanged := BarsLayoutChanged;
+  end;
+
+  if not FPaletteEnabled then
+  begin
+    // 팔레트를 두지 않는다 — 검색 상자는 처음부터 숨어 있다.
+  end
+  else if FPaletteShortcut <> '' then
+  begin
+    FServices.PaletteImpl.Attach(SRes(@SShellHostPalettePlaceholder, [FPaletteShortcut]));
+  end
+  else
+  begin
+    FServices.PaletteImpl.Attach(SRes(@SShellHostPalette));
+  end;
+
+  FContext.OnPanelsChanged := PanelsChanged;
+  FContext.Building := False;
+  RefreshRails;
+
+  FServices.Register;
+  LinkAddOns;
+
+  // 셸 부분(.dfm 에 놓인 컴포넌트)이 서비스를 더 꽂는다 — 확장 관리자를 세울 수도 있어 연결을 한 번 더 본다.
+  for var LPart in Parts do
+  begin
+    LPart.ShellBuilt(Self);
+  end;
+
+  LinkAddOns;
+end;
+
+function TShellForm.Parts: TArray<IShellFormPart>;
+var
+  LPart: IShellFormPart;
+begin
+  Result := nil;
+  for var I := 0 to ComponentCount - 1 do
+  begin
+    if Supports(Components[I], IShellFormPart, LPart) then
+    begin
+      Result := Result + [LPart];
+    end;
+  end;
+end;
+
+procedure TShellForm.BuildWorkspace;
+begin
+  if not Assigned(FWorkspaceLink) then
+  begin
+    FWorkspaceLink := TShellWorkspace.Create(Self);
+    FWorkspaceLink.FreeNotification(Self);
+  end;
+
+  FWorkspaceLink.Parent := Workbench.DocumentArea;
+  FWorkspaceLink.Align := alClient;
+  FWorkspaceLink.Mode := FWorkspaceMode;
+  FWorkspaceLink.TearOff := FTearOff;
+  FWorkspaceLink.OnNotify := WorkspaceNotify;
+  FWorkspaceLink.OnStatusText := WorkspaceStatusText;
+  FWorkspaceLink.OnPalette := WorkspacePalette;
+  FWorkspaceLink.OnWindowCreated := WorkspaceWindowCreated;
+  FWorkspaceLink.OnWindowDestroying := WorkspaceWindowDestroying;
+  FContext.Workspace := FWorkspaceLink;
+  FWorkspaceLink.Build(Self);
+  if Assigned(FWelcomeClass) then
+  begin
+    FWorkspaceLink.SetWelcome(TViewFactory.FromClass(FWelcomeClass).CreateView(Self, nil));
+  end;
+end;
+
+procedure TShellForm.WorkspaceNotify(ASender: TObject; const AText: string; AKind: TNotifyKind);
+begin
+  if Assigned(FServices) and Assigned(FServices.Notifications) then
+  begin
+    FServices.Notifications.Toast(AText, AKind);
+  end;
+end;
+
+procedure TShellForm.WorkspaceStatusText(ASender: TObject; const AText: string);
+begin
+  if Assigned(FServices) and Assigned(FServices.StatusImpl) then
+  begin
+    FServices.StatusImpl.SetText(STATUS_MESSAGE, AText);
+  end;
+end;
+
+procedure TShellForm.WorkspacePalette(AWindow: TWorkspaceWindow; AMenuMode: Boolean);
+begin
+  if FPaletteEnabled and Assigned(FServices) and Assigned(FServices.PaletteImpl) then
+  begin
+    FServices.PaletteImpl.ShowIn(AWindow.CaptionBar.SearchBox, '', AMenuMode);
+  end;
+end;
+
+procedure TShellForm.WorkspaceWindowCreated(AWindow: TWorkspaceWindow);
+begin
+  if FPaletteEnabled and Assigned(FServices) and Assigned(FServices.PaletteImpl) then
+  begin
+    FServices.PaletteImpl.AttachBox(AWindow.CaptionBar.SearchBox, SRes(@SShellHostPalette));
+  end;
+end;
+
+procedure TShellForm.WorkspaceWindowDestroying(AWindow: TWorkspaceWindow);
+begin
+  if Assigned(FServices) and Assigned(FServices.PaletteImpl) then
+  begin
+    FServices.PaletteImpl.DetachBox(AWindow.CaptionBar.SearchBox);
+  end;
+end;
+
+procedure TShellForm.RestoreWorkspaces;
+begin
+  if not Assigned(FLayout) or not FShellOptions.PersistLayout or not Assigned(FWorkspaceLink) or
+    (FLayout.Workspaces = '') then
+  begin
+    Exit;
+  end;
+
+  // 열지 못한 화면은 건너뛰고 경고는 모아 한 번만 알린다.
+  var LWarnings := FWorkspaceLink.RestoreLayout(FLayout.Workspaces);
+  if Length(LWarnings) > 0 then
+  begin
+    WorkspaceNotify(Self, SRes(@SShellHostRestoreWarnings, [string.Join('; ', LWarnings)]), nkWarning);
+  end;
+end;
+
+procedure TShellForm.LinkAddOns;
+var
+  LAddOns: IAddOnServices2;
+begin
+  // 확장 관리자는 셸을 지은 뒤에 선다 — 짓기 끝과 첫 표시 때 찾아 한 번만 건다.
+  if (FAddOnLinkIndex >= 0) or not Assigned(FServices) or not Assigned(FWorkspaceLink) or
+    not FServices.Root.Supports(IAddOnServices2, LAddOns) then
+  begin
+    Exit;
+  end;
+
+  FAddOnLinkIndex := LAddOns.AddHostLink(FWorkspaceLink.AddOnLink);
+end;
+
+procedure TShellForm.DoShow;
+begin
+  inherited;
+
+  LinkAddOns;
+
+  var LDefer := False;
+  for var LPart in Parts do
+  begin
+    LDefer := LDefer or LPart.ShellDefersRestore;
+  end;
+
+  if FBuilt and not FRestoreQueued and not LDefer then
+  begin
+    FRestoreQueued := True;
+    // 주의: 미룬 사이 폼이 풀릴 수 있다 — 등록된 뿌리가 그대로일 때만 이 폼이 살아 있다.
+    var LRoot := Services;
+    var LSelf := Self;
+    TThread.ForceQueue(nil,
+      procedure
+      begin
+        if Assigned(LRoot) and (ShellServices = LRoot) then
+        begin
+          LSelf.RestoreWorkspaces;
+        end;
+      end);
+  end;
+end;
+
+procedure TShellForm.WndProc(var AMessage: TMessage);
+begin
+  inherited;
+
+  if Assigned(FWorkspaceLink) and ((AMessage.Msg = WM_ACTIVATE) or (AMessage.Msg = WM_SIZE)) then
+  begin
+    FWorkspaceLink.MainFormMessage(AMessage);
+  end;
+end;
+
+function TShellForm.CloseQuery: Boolean;
+begin
+  Result := inherited CloseQuery;
+  if Result and Assigned(FWorkspaceLink) then
+  begin
+    Result := FWorkspaceLink.CloseQueryAll;
+  end;
+end;
+
+procedure TShellForm.BuildRails;
+begin
+  var LBench := Workbench;
+  for var LArea := Low(TWorkbenchArea) to High(TWorkbenchArea) do
+  begin
+    if not FRailEnabled[LArea] then
+    begin
+      Continue;
+    end;
+
+    var LRail := TShellRail.Create(Self);
+    LRail.Area := LArea;
+    LRail.Parent := ContentPanel;
+    LRail.Workbench := LBench;
+    if LArea = waBottom then
+    begin
+      LRail.Height := Sc(RAIL_SIZE_96);
+    end
+    else
+    begin
+      LRail.Width := Sc(RAIL_SIZE_96);
+    end;
+
+    LRail.OnCollapsedChanged := RailCollapsedChanged;
+    LRail.FreeNotification(Self);
+    FRails[LArea] := LRail;
+    FContext.Rails[LArea] := LRail;
+  end;
+end;
+
+procedure TShellForm.RefreshRails;
+begin
+  for var LArea := Low(TWorkbenchArea) to High(TWorkbenchArea) do
+  begin
+    var LRail := FRails[LArea];
+    if not Assigned(LRail) then
+    begin
+      Continue;
+    end;
+
+    // 판이 없는 영역의 줄은 자리만 차지한다 — 판이 생기면 다시 선다.
+    LRail.Visible := Length(LRail.Items) > 0;
+    LRail.SyncFromWorkbench;
+  end;
+end;
+
+procedure TShellForm.PanelsChanged;
+begin
+  if Assigned(FLayout) then
+  begin
+    FLayout.Reapply;
+    FLayout.ScheduleSave;
+  end;
+
+  for var I := 0 to Workbench.PanelCount - 1 do
+  begin
+    FContext.HookPanel(Workbench.Panels[I]);
+  end;
+
+  RefreshRails;
+end;
+
+procedure TShellForm.WorkbenchLayoutChanged(ASender: TObject);
+begin
+  if Assigned(FPrevWorkbenchChanged) then
+  begin
+    FPrevWorkbenchChanged(ASender);
+  end;
+
+  RefreshRails;
+  if Assigned(FLayout) then
+  begin
+    FLayout.ScheduleSave;
+  end;
+end;
+
+procedure TShellForm.BarsLayoutChanged(ASender: TObject);
+begin
+  if Assigned(FPrevBarsChanged) then
+  begin
+    FPrevBarsChanged(ASender);
+  end;
+
+  if Assigned(FLayout) then
+  begin
+    FLayout.ScheduleSave;
+  end;
+end;
+
+procedure TShellForm.RailCollapsedChanged(ASender: TObject);
+begin
+  if Assigned(FLayout) then
+  begin
+    FLayout.ScheduleSave;
+  end;
+end;
+
+procedure TShellForm.AddAreaCommand(AArea: TWorkbenchArea);
+const
+  AREA_COMMANDS: array[TWorkbenchArea] of string = (
+    SHELL_CMD_SIDEBAR_LEFT,
+    SHELL_CMD_SIDEBAR_RIGHT,
+    SHELL_CMD_SIDEBAR_BOTTOM
+  );
+begin
+  var LCaption := SRes(@SShellHostSidebarLeft);
+  case AArea of
+    waRight:
+      begin
+        LCaption := SRes(@SShellHostSidebarRight);
+      end;
+    waBottom:
+      begin
+        LCaption := SRes(@SShellHostSidebarBottom);
+      end;
+  end;
+
+  // 주의: 클로저는 이 메서드의 지역(AArea)을 잡는다 — 고리 안에서 바로 만들면 세 명령이 모두 마지막 영역을 잡는다.
+  var LSelf := Self;
+  var LManager := CommandScope;
+  var LCmd := LManager.Get(AREA_COMMANDS[AArea]);
+  if not Assigned(LCmd) then
+  begin
+    LCmd := LManager.Add(AREA_COMMANDS[AArea], '', '', nil, False);
+  end;
+
+  LCmd.OnExecute :=
+    procedure
+    begin
+      LSelf.ToggleArea(AArea);
+    end;
+  LCmd.OnUpdate :=
+    procedure(ACmd: TCommand)
+    begin
+      ACmd.Checked := LSelf.AreaExpanded(AArea);
+    end;
+  LCmd.Caption := LCaption;
+  LCmd.Category := SRes(@SShellHostCategoryView);
+end;
+
+procedure TShellForm.AddStandardCommands;
+var
+  LManager: TCommandManager;
+
+  function Ensure(const AName, AShortcut, ACaption: string; const AExecute: TProc): TCommand;
+  begin
+    // 워크벤치가 같은 이름(view.layout.reset)을 이미 올렸으면 그 명령의 동작을 셸의 것으로 바꾼다.
+    Result := LManager.Get(AName);
+    if not Assigned(Result) then
+    begin
+      Result := LManager.Add(AName, AShortcut, '', AExecute, AShortcut <> '');
+    end
+    else
+    begin
+      Result.OnExecute := AExecute;
+    end;
+
+    Result.Caption := ACaption;
+    Result.Category := SRes(@SShellHostCategoryView);
+  end;
+
+begin
+  LManager := CommandScope;
+  var LSelf := Self;
+
+  if FPaletteEnabled then
+  begin
+    Ensure(SHELL_CMD_PALETTE, FPaletteShortcut, SRes(@SShellHostPalette),
+      procedure
+      begin
+        if Assigned(LSelf.FServices) then
+        begin
+          LSelf.FServices.PaletteImpl.Show('');
+        end;
+      end);
+  end;
+
+  var LSettings := Ensure(SHELL_CMD_SETTINGS, '', SRes(@SShellHostSettings),
+    procedure
+    begin
+      if Assigned(LSelf.OnCaptionSettings) then
+      begin
+        LSelf.OnCaptionSettings(LSelf);
+      end;
+    end);
+  LSettings.EnabledPredicate :=
+    function: Boolean
+    begin
+      Result := Assigned(LSelf.OnCaptionSettings);
+    end;
+
+  for var LArea := Low(TWorkbenchArea) to High(TWorkbenchArea) do
+  begin
+    AddAreaCommand(LArea);
+  end;
+
+  Ensure(WB_CMD_LAYOUT_RESET, '', SRes(@SShellHostLayoutReset),
+    procedure
+    begin
+      if Assigned(LSelf.FLayout) then
+      begin
+        LSelf.FLayout.Reset;
+        LSelf.RefreshRails;
+      end;
+    end);
+
+  Ensure(SHELL_CMD_HELP, 'F1', SRes(@SShellHostHelp),
+    procedure
+    begin
+      TManual.ShowForForm(LSelf);
+    end);
+
+  Ensure(SHELL_CMD_PART_NEXT, 'F6', SRes(@SShellHostPartNext),
+    procedure
+    begin
+      LSelf.CyclePart(True);
+    end);
+
+  Ensure(SHELL_CMD_PART_PREV, 'Shift+F6', SRes(@SShellHostPartPrev),
+    procedure
+    begin
+      LSelf.CyclePart(False);
+    end);
+end;
+{$ENDREGION}
+
+{$REGION 'areas and parts'}
+function TShellForm.FirstPanelOf(AArea: TWorkbenchArea): TWorkbenchPanel;
+begin
+  Result := nil;
+  var LBench := Workbench;
+  if not Assigned(LBench) or not Assigned(FContext) then
+  begin
+    Exit;
+  end;
+
+  for var I := 0 to LBench.PanelCount - 1 do
+  begin
+    var LPanel := LBench.Panels[I];
+    if LPanel.DefaultArea = AArea then
+    begin
+      Exit(LPanel);
+    end;
+  end;
+end;
+
+function TShellForm.AreaExpanded(AArea: TWorkbenchArea): Boolean;
+begin
+  var LBench := Workbench;
+  Result := Assigned(LBench) and LBench.AreaVisible[AArea] and not LBench.HiddenAll;
+  if Result and Assigned(FRails[AArea]) then
+  begin
+    Result := not FRails[AArea].Collapsed;
+  end;
+end;
+
+procedure TShellForm.ToggleArea(AArea: TWorkbenchArea);
+begin
+  var LBench := Workbench;
+  if not Assigned(LBench) then
+  begin
+    Exit;
+  end;
+
+  if AreaExpanded(AArea) then
+  begin
+    if Assigned(FRails[AArea]) then
+    begin
+      FRails[AArea].Collapsed := True;
+    end
+    else
+    begin
+      LBench.AreaVisible[AArea] := False;
+    end;
+  end
+  else
+  begin
+    if LBench.HiddenAll then
+    begin
+      LBench.HiddenAll := False;
+    end;
+
+    if Assigned(FRails[AArea]) then
+    begin
+      FRails[AArea].Collapsed := False;
+    end;
+
+    LBench.AreaVisible[AArea] := True;
+    var LFirst := FirstPanelOf(AArea);
+    if Assigned(LFirst) and not LBench.IsPanelShown(LFirst.PanelId) then
+    begin
+      LBench.ShowPanel(LFirst.PanelId);
+    end;
+  end;
+
+  if Assigned(FLayout) then
+  begin
+    FLayout.ScheduleSave;
+  end;
+end;
+
+function TShellForm.PartAvailable(APart: TShellPart): Boolean;
+
+  function AreaPart(AArea: TWorkbenchArea): Boolean;
+  begin
+    Result := AreaExpanded(AArea) and Assigned(FirstPanelOf(AArea));
+  end;
+
+begin
+  case APart of
+    sptMenuBar:
+      begin
+        Result := Assigned(MenuBar) and MenuBar.Visible and (MenuBar.Items.Count > 0);
+      end;
+    sptToolBars:
+      begin
+        Result := False;
+        if Assigned(FToolBarsLink) and FToolBarsLink.Visible then
+        begin
+          for var I := 0 to FToolBarsLink.Bands.Count - 1 do
+          begin
+            if FToolBarsLink.Bands[I].Visible and Assigned(FToolBarsLink.Bands[I].Bar) then
+            begin
+              Exit(True);
+            end;
+          end;
+        end;
+      end;
+    sptLeft:
+      begin
+        Result := AreaPart(waLeft);
+      end;
+    sptWorkspace:
+      begin
+        Result := Assigned(FWorkspaceLink) and FWorkspaceLink.Visible;
+      end;
+    sptRight:
+      begin
+        Result := AreaPart(waRight);
+      end;
+    sptBottom:
+      begin
+        Result := AreaPart(waBottom);
+      end;
+  else
+    Result := Assigned(StatusBar) and StatusBar.Visible;
+  end;
+end;
+
+function TShellForm.NextPart(AFrom: TShellPart; AForward: Boolean): TShellPart;
+const
+  COUNT = Ord(High(TShellPart)) + 1;
+begin
+  var LIndex := Ord(AFrom);
+  for var I := 1 to COUNT do
+  begin
+    if AForward then
+    begin
+      LIndex := (LIndex + 1) mod COUNT;
+    end
+    else
+    begin
+      LIndex := (LIndex + COUNT - 1) mod COUNT;
+    end;
+
+    if PartAvailable(TShellPart(LIndex)) then
+    begin
+      Exit(TShellPart(LIndex));
+    end;
+  end;
+
+  Result := AFrom;
+end;
+
+function TShellForm.PartOfControl(AControl: TControl; out APart: TShellPart): Boolean;
+begin
+  Result := True;
+  var LControl := AControl;
+  while Assigned(LControl) and (LControl <> Self) do
+  begin
+    if LControl = MenuBar then
+    begin
+      APart := sptMenuBar;
+      Exit;
+    end;
+
+    if LControl = FToolBarsLink then
+    begin
+      APart := sptToolBars;
+      Exit;
+    end;
+
+    if LControl = FWorkspaceLink then
+    begin
+      APart := sptWorkspace;
+      Exit;
+    end;
+
+    if LControl = StatusBar then
+    begin
+      APart := sptStatusBar;
+      Exit;
+    end;
+
+    if LControl is TWorkbenchPanel then
+    begin
+      case TWorkbenchPanel(LControl).DefaultArea of
+        waRight:
+          begin
+            APart := sptRight;
+          end;
+        waBottom:
+          begin
+            APart := sptBottom;
+          end;
+      else
+        APart := sptLeft;
+      end;
+
+      Exit;
+    end;
+
+    LControl := LControl.Parent;
+  end;
+
+  Result := False;
+end;
+
+function TShellForm.FocusPart(APart: TShellPart): Boolean;
+
+  function FocusInside(AHost: TWinControl): Boolean;
+  begin
+    Result := False;
+    // 주의: 판의 CanFocus 를 묻지 않는다 — 우리 CanFocus 는 TabStop 까지 봐서, 입력을 받지 않는 판에서는 늘 False 다.
+    if not Assigned(AHost) or not AHost.Showing or not AHost.Enabled then
+    begin
+      Exit;
+    end;
+
+    // 안의 첫 포커스 자리로 — 판 자체는 입력을 받지 않는다.
+    var LList := TList.Create;
+    try
+      AHost.GetTabOrderList(LList);
+      for var I := 0 to LList.Count - 1 do
+      begin
+        var LControl := TWinControl(LList[I]);
+        if LControl.TabStop and LControl.CanFocus then
+        begin
+          LControl.SetFocus;
+          Exit(True);
+        end;
+      end;
+    finally
+      LList.Free;
+    end;
+
+    AHost.SetFocus;
+    Result := True;
+  end;
+
+  function FocusArea(AArea: TWorkbenchArea): Boolean;
+  begin
+    Result := False;
+    var LBench := Workbench;
+    var LTarget: TWorkbenchPanel := nil;
+    for var I := 0 to LBench.PanelCount - 1 do
+    begin
+      var LPanel := LBench.Panels[I];
+      if (LPanel.DefaultArea = AArea) and LBench.IsPanelShown(LPanel.PanelId) then
+      begin
+        LTarget := LPanel;
+        Break;
+      end;
+    end;
+
+    if not Assigned(LTarget) then
+    begin
+      LTarget := FirstPanelOf(AArea);
+      if Assigned(LTarget) then
+      begin
+        LBench.ShowPanel(LTarget.PanelId);
+      end;
+    end;
+
+    if Assigned(LTarget) then
+    begin
+      Result := FocusInside(LTarget);
+    end;
+  end;
+
+begin
+  FCurrentPart := APart;
+  Result := False;
+  case APart of
+    sptMenuBar:
+      begin
+        if Assigned(MenuBar) and MenuBar.Showing then
+        begin
+          MenuBar.ActivateKeyboard;
+          Result := True;
+        end;
+      end;
+    sptToolBars:
+      begin
+        if Assigned(FToolBarsLink) then
+        begin
+          for var I := 0 to FToolBarsLink.Bands.Count - 1 do
+          begin
+            var LBar := FToolBarsLink.Bands[I].Bar;
+            if FToolBarsLink.Bands[I].Visible and Assigned(LBar) and LBar.CanFocus then
+            begin
+              LBar.SetFocus;
+              Exit(True);
+            end;
+          end;
+        end;
+      end;
+    sptLeft:
+      begin
+        Result := FocusArea(waLeft);
+      end;
+    sptWorkspace:
+      begin
+        Result := FocusInside(FWorkspaceLink);
+      end;
+    sptRight:
+      begin
+        Result := FocusArea(waRight);
+      end;
+    sptBottom:
+      begin
+        Result := FocusArea(waBottom);
+      end;
+    sptStatusBar:
+      begin
+        if Assigned(StatusBar) and StatusBar.CanFocus then
+        begin
+          StatusBar.SetFocus;
+          Result := True;
+        end;
+      end;
+  end;
+end;
+
+procedure TShellForm.CyclePart(AForward: Boolean);
+var
+  LFrom: TShellPart;
+begin
+  // 주의: 포커스를 가져가지 않는 부분(메뉴바, 입력 자리가 없는 판)이 있다 — 포커스가 그대로면 마지막으로 간 부분에서 센다.
+  if (Pointer(ActiveControl) = FCycleFocus) or (FCurrentPart = sptMenuBar) or not PartOfControl(ActiveControl, LFrom) then
+  begin
+    LFrom := FCurrentPart;
+  end;
+
+  FocusPart(NextPart(LFrom, AForward));
+  FCycleFocus := Pointer(ActiveControl);
+end;
+{$ENDREGION}
+
+procedure TShellForm.DoClose(var Action: TCloseAction);
+begin
+  if Assigned(FLayout) and FShellOptions.PersistLayout then
+  begin
+    FLayout.Save;
+  end;
+
+  inherited;
+end;
+{$ENDREGION}
+
+var
+  HostResStrings: array[0..11] of TResStringItem;
+
+initialization
+  HostResStrings[0].Res := @SShellHostPalette; HostResStrings[0].Name := 'SShellHostPalette';
+  HostResStrings[1].Res := @SShellHostPalettePlaceholder; HostResStrings[1].Name := 'SShellHostPalettePlaceholder';
+  HostResStrings[2].Res := @SShellHostSettings; HostResStrings[2].Name := 'SShellHostSettings';
+  HostResStrings[3].Res := @SShellHostSidebarLeft; HostResStrings[3].Name := 'SShellHostSidebarLeft';
+  HostResStrings[4].Res := @SShellHostSidebarRight; HostResStrings[4].Name := 'SShellHostSidebarRight';
+  HostResStrings[5].Res := @SShellHostSidebarBottom; HostResStrings[5].Name := 'SShellHostSidebarBottom';
+  HostResStrings[6].Res := @SShellHostLayoutReset; HostResStrings[6].Name := 'SShellHostLayoutReset';
+  HostResStrings[7].Res := @SShellHostHelp; HostResStrings[7].Name := 'SShellHostHelp';
+  HostResStrings[8].Res := @SShellHostPartNext; HostResStrings[8].Name := 'SShellHostPartNext';
+  HostResStrings[9].Res := @SShellHostPartPrev; HostResStrings[9].Name := 'SShellHostPartPrev';
+  HostResStrings[10].Res := @SShellHostCategoryView; HostResStrings[10].Name := 'SShellHostCategoryView';
+  HostResStrings[11].Res := @SShellHostRestoreWarnings; HostResStrings[11].Name := 'SShellHostRestoreWarnings';
+  RegisterLangStrings('AppShell.Host', HostResStrings);
+
+finalization
+  UnregisterLangStrings(HostResStrings);
+
+end.

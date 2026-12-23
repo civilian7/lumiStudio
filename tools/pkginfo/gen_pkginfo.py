@@ -38,6 +38,8 @@ DESCRIPTIONS = {
     'vcldock': ('도킹 패널과 도구 모음 컨테이너', 'Docking panels and the tool bar container'),
     'vclinspector': ('오브젝트 인스펙터', 'The object inspector'),
     'vclapp': ('앱 틀: 주 창, 작업대, 탐색, 리본, 로그인, 설정, 도움말', "An application's frame: the main form, the workbench, navigation, the ribbon, sign-in, settings, help"),
+    'appshell': ('업무 앱 셸의 계약과 상태: 공유 값, 이벤트, 화면과 메뉴 정의, 권한', "A business shell's contracts and state: shared values, events, screens and menus, permissions"),
+    'vclshell': ('업무 앱 셸 폼과 작업 영역(탭, 나누기, 떼어내기, 배치 되살리기)', "The business shell's form and its workspace: tabs, splits, floating windows, the layout kept"),
     'vclxweb': ('웹 페이지로 그리는 확장: 도움말 팝업, 데이터 마크다운 편집기', 'What draws with web pages: the help popup, the data-aware Markdown editor'),
     'vclai': ('AI 대화 창', 'A chat with an AI service'),
     'designide': ('폼 디자이너', 'The form designer'),

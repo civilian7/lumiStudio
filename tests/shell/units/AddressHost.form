@@ -1,0 +1,9 @@
+format 1
+
+form HostForm: THostForm {
+  ClientSize = (400, 300)
+  HomeAddress: TAddressFrame {
+    Bounds = (20, 20, 240, 60)
+    TabOrder = 0
+  }
+}

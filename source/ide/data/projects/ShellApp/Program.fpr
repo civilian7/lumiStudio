@@ -1,0 +1,13 @@
+program $(Name);
+
+uses
+  Vcl.Forms,
+  Vcl.Themes,
+  MainUnit;
+
+begin
+  Application.Initialize;
+  InitTheme;
+  Application.CreateForm(TMainWindow, MainWindow);
+  Application.Run;
+end.

@@ -37,6 +37,9 @@ type
     Folders: TArray<string>;
     FileTargets: TArray<string>;
     FileSources: TArray<string>;
+    { the template's own placeholders ("texts"), in the IDE's language }
+    TextNames: TArray<string>;
+    TextValues: TArray<string>;
     { one of the IDE's project types (Kinds): the standard layout written by the IDE }
     BuiltIn: Boolean;
   end;
@@ -158,6 +161,13 @@ begin
       begin
         ATemplate.FileTargets := ATemplate.FileTargets + [Doc.O['files'].Names[I]];
         ATemplate.FileSources := ATemplate.FileSources + [Doc.O['files'].Items[I]^.Value];
+      end;
+    if Doc.Types['texts'] = jdtObject then
+      for var I := 0 to Doc.O['texts'].Count - 1 do
+      begin
+        var TextName := Doc.O['texts'].Names[I];
+        ATemplate.TextNames := ATemplate.TextNames + [TextName];
+        ATemplate.TextValues := ATemplate.TextValues + [LocalText(Doc.O['texts'], TextName)];
       end;
     Result := True;
   finally
@@ -370,7 +380,12 @@ begin
       Continue;
     ForceDirectories(ExtractFileDir(Target));
     if IsTextFile(Source) then
-      TFile.WriteAllText(Target, Placeheld(TFile.ReadAllText(Source, TEncoding.UTF8), ADetails), TEncoding.UTF8)
+    begin
+      var Text := TFile.ReadAllText(Source, TEncoding.UTF8);
+      for var J := 0 to High(ATemplate.TextNames) do
+        Text := Text.Replace('$(' + ATemplate.TextNames[J] + ')', ATemplate.TextValues[J]);
+      TFile.WriteAllText(Target, Placeheld(Text, ADetails), TEncoding.UTF8);
+    end
     else
       TFile.Copy(Source, Target, False);
   end;

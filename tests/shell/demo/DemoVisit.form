@@ -1,0 +1,10 @@
+format 1
+
+form VisitScreen: TVisitScreen {
+  ClientSize = (480, 320)
+  Caption = "외래 접수"
+  TitleLabel: TLabel {
+    Bounds = (16, 16, 200, 24)
+    Caption = "외래 접수"
+  }
+}
