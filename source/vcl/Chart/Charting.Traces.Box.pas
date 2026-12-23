@@ -43,7 +43,7 @@ begin
   end;
 
   var LHalf: Single := 18;   // 박스 절반 폭(px)
-  var LLine := Argb($FF333333);
+  var LLine := ATrace.Line.Color;   // 상자 테두리·중앙값·수염 (AddBoxPlot 이 기본값을 넣는다)
   var LHoriz := ATrace.Orientation = cpoHorizontal;
 
   for var I := 0 to LCount - 1 do

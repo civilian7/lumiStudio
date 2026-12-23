@@ -107,6 +107,9 @@ type
     procedure Bar_WritesItsValues;
     procedure Bar_SeriesSideBySide;
     procedure Bar_LabelsInAStack;
+    procedure Bar_WidthRatio;
+    procedure Box_LineColor;
+    procedure Scatter_TranslucentFillKeepsItsBorder;
     procedure DateTicks_ByTheWeek;
     procedure Svg_TextSitsOnItsBaseline;
   end;
@@ -804,6 +807,74 @@ begin
   LTrace.Bar.LabelMask := '#,##0';
   Draw;
   Drawn('1,234,567');
+end;
+
+procedure TChartRenderTests.Bar_WidthRatio;
+
+  { the widest rectangle a bar at 1 and at 2 draws }
+  function BarWidth(ARatio: Double): Single;
+  begin
+    FFigure.Free;
+    FFigure := TChartFigure.Create;
+    var LTrace := FFigure.AddBar([1, 2], [40, 50]);
+    if ARatio > 0 then
+    begin
+      LTrace.Bar.WidthRatio := ARatio;
+    end;
+    Draw;
+    Result := 0;
+    for var LRect in FCanvas.Rects do
+    begin
+      if (LRect.Height > 12) and (LRect.Width < FInfo.PlotRect.Width - 1) then
+      begin
+        Result := Max(Result, LRect.Width);
+      end;
+    end;
+  end;
+
+begin
+  var LDefault := BarWidth(0);
+  AssertTrue('drawn', LDefault > 12);
+  AssertEquals('the default is 0.8', LDefault, BarWidth(0.8), 0.1);
+  AssertEquals('half the default', LDefault / 2, BarWidth(0.4), 0.5);
+  AssertEquals('at most the whole band', BarWidth(1), BarWidth(3), 0.1);
+end;
+
+procedure TChartRenderTests.Box_LineColor;
+
+  function Drawn(const AColor: TColorArgb): Integer;
+  begin
+    Result := 0;
+    Draw;
+    for var LLine in FCanvas.Lines do
+    begin
+      if LLine.Color.Value = AColor.Value then
+      begin
+        Inc(Result);
+      end;
+    end;
+  end;
+
+begin
+  var LTrace := FFigure.AddBoxPlot([1], [[1, 2, 3, 4, 9]]);
+  AssertTrue('dark gray unless told', Drawn(Argb($FF333333)) >= 5);
+  LTrace.Line.Color := Argb($FF00AA55);
+  AssertTrue('its own color', Drawn(Argb($FF00AA55)) >= 5);
+end;
+
+procedure TChartRenderTests.Scatter_TranslucentFillKeepsItsBorder;
+begin
+  var LTrace := FFigure.AddScatter([1, 2, 3], [1, 2, 3]);
+  LTrace.Mode := cptmMarkers;
+  LTrace.Marker.Size := 12;
+  LTrace.Marker.BorderWidth := 2;
+  LTrace.Marker.BorderColor := Argb($FF000000);
+  LTrace.Marker.Color := Argb($FF1F77B4);
+  Draw;
+  AssertEquals('an opaque fill on the border''s disc', 6, Length(FCanvas.Circles));
+  LTrace.Marker.Color := Argb($601F77B4);
+  Draw;
+  AssertEquals('a translucent one with nothing behind it', 3, Length(FCanvas.Circles));
 end;
 
 procedure TChartRenderTests.Bar_SeriesSideBySide;

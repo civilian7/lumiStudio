@@ -1763,6 +1763,7 @@ begin
   Result.X := Copy(APositions);
   Result.Z := ADatasets;
   Result.Name := AName;
+  Result.Line.Color := Argb($FF333333);   // 상자 테두리·중앙값·수염
   FData.Add(Result);
 end;
 

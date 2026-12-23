@@ -215,12 +215,13 @@ end;
 
 { 막대가 설 자리 - 범주 폭(ABandPx)의 80%를 BarGroupCount 로 나눈 것 중 BarGroupIndex 번째.
   결과는 범주 가운데에서의 거리(px)이고, AHalfPx 는 막대 두께의 반. 첫 자리는 왼쪽(가로 막대는 위)이다. }
-function BarSlotPx(ABandPx: Single; const ACtx: TChartRenderContext; out AHalfPx: Single): Single;
+function BarSlotPx(ABandPx, AWidthRatio: Single; const ACtx: TChartRenderContext; out AHalfPx: Single): Single;
 begin
   var LCount := Max(1, ACtx.BarGroupCount);
-  var LSlotPx := ABandPx * 0.8 / LCount;
+  var LGroupPx := ABandPx * EnsureRange(AWidthRatio, 0.01, 1);
+  var LSlotPx := LGroupPx / LCount;
   // 여럿이면 자리의 92%(막대 사이 약간의 간격), 하나면 자리 전체
-  AHalfPx := Max(1, if LCount = 1 then ABandPx * 0.4 else LSlotPx * 0.46);
+  AHalfPx := Max(1, if LCount = 1 then LGroupPx * 0.5 else LSlotPx * 0.46);
   Result := (ACtx.BarGroupIndex - (LCount - 1) / 2) * LSlotPx;
 end;
 
@@ -239,7 +240,7 @@ begin
   begin
     // 가로 막대: Y=위치(범주), X=값. bottom=Base[i](기본 0) → top=Base+값, 두께는 Y 간격
     var LHalfPx: Single;
-    var LOffsetPx := BarSlotPx(BandPx(ACtx.YScale, ATrace.Y, LCount), ACtx, LHalfPx);
+    var LOffsetPx := BarSlotPx(BandPx(ACtx.YScale, ATrace.Y, LCount), ATrace.Bar.WidthRatio, ACtx, LHalfPx);
 
     for var I := 0 to LCount - 1 do
     begin
@@ -284,7 +285,7 @@ begin
 
   // 세로 막대 (기본): X=위치, Y=값. bottom=Base[i](기본 0) → top=Base+값
   var LHalfPx: Single;
-  var LOffsetPx := BarSlotPx(BandPx(ACtx.XScale, ATrace.X, LCount), ACtx, LHalfPx);
+  var LOffsetPx := BarSlotPx(BandPx(ACtx.XScale, ATrace.X, LCount), ATrace.Bar.WidthRatio, ACtx, LHalfPx);
 
   // 전체 데이터를 받되 가시 X 범위 밖 막대는 건너뛴다(뷰포트 스크롤 시 성능).
   var LViewMin := ACtx.XScale.DomainMin - 1;

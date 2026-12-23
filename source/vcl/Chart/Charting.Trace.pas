@@ -497,6 +497,7 @@ type
     FShowBackground: Boolean;
     FShowLabels: Boolean;
     FStackGroup: string;
+    FWidthRatio: Double;
   public
     constructor Create;
 
@@ -523,6 +524,9 @@ type
     /// <summary>쌓은 막대(Base)의 묶음 이름. 이름이 같은 막대끼리 한 자리를 쓰고, 다른 묶음·쌓지 않은 막대와는 나란히
     ///   선다. 비면(기본) Base 있는 막대는 범주 폭 전체를 쓴다. ECharts stack.</summary>
     property StackGroup: string read FStackGroup write FStackGroup;
+    /// <summary>막대가 범주 폭에서 차지하는 비율(0 초과 1 이하, 기본 0.8). 여럿이 나란히 서면 함께 쓰는 폭이므로
+    ///   같은 축의 막대에 같은 값을 준다.</summary>
+    property WidthRatio: Double read FWidthRatio write FWidthRatio;
   end;
 
   /// <summary>
@@ -729,6 +733,7 @@ begin
   inherited Create;
   FBackgroundColor := Argb($33B4B4B4);   // rgba(180,180,180,0.2) 기본
   FLabelFontSize := 9;
+  FWidthRatio := 0.8;
 end;
 {$ENDREGION}
 

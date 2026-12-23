@@ -44,6 +44,14 @@ begin
 
     cpssCircle:
       begin
+        if (ABorderW > 0) and (AFill.A < 255) then
+        begin
+          // 반투명 채움은 테두리 원 위에 겹치면 테두리 색이 비친다 — 테두리를 고리로 그린다.
+          var LRim := Max(0.5, AR - ABorderW * 0.5);
+          ACanvas.FillCircle(ACX, ACY, LRim, AFill);
+          ACanvas.DrawEllipse(TRectF.Create(ACX - LRim, ACY - LRim, ACX + LRim, ACY + LRim), ABorder, ABorderW);
+        end
+        else
         if ABorderW > 0 then
         begin
           ACanvas.FillCircle(ACX, ACY, AR, ABorder);
