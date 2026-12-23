@@ -1,0 +1,15 @@
+program ImageBoxTest;
+
+{ Zooming a picture and opening it in a window of its own. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  ImageBoxTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.
