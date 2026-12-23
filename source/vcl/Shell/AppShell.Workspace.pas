@@ -58,6 +58,8 @@ uses
 const
   /// <summary>메인 창 호스트의 이름(<c>open.host</c>·<c>TLaunchSpec.Host</c>).</summary>
   WORKSPACE_MAIN_HOST = 'main';
+  /// <summary>홈 탭의 화면 코드 — <see cref="TShellWorkspace.RegisterHome"/> 으로 등록한 앱에서 이 코드를 열면 홈으로 간다.</summary>
+  WORKSPACE_HOME = 'home';
   /// <summary>활성 탭을 새 떠 있는 창으로(Ctrl+Shift+N).</summary>
   WS_CMD_MOVE_TO_NEW_WINDOW = 'window.moveToNewWindow';
   /// <summary>활성 탭을 메인으로(Ctrl+Shift+M).</summary>
@@ -111,6 +113,7 @@ type
   private
     FContent: TWinControl;
     FDesignSize: TSize;
+    FHome: Boolean;
     FHost: TWorkspaceScreenHost;
     FInstanceId: Integer;
     FKey: string;
@@ -122,6 +125,10 @@ type
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
     destructor Destroy; override;
+    function  CanClose: Boolean; override;
+    function  ShowsPin: Boolean; override;
+    /// <summary>홈 탭인가 — 늘 메인의 맨 앞에 있고 닫거나 옮기지 못한다.</summary>
+    property Home: Boolean read FHome;
     /// <summary>담긴 화면 컨트롤. 없으면 nil.</summary>
     property Content: TWinControl read FContent;
     /// <summary>화면의 설계 크기(얹기 전 클라이언트 크기, 화면 px). 모르면 0.</summary>
@@ -150,6 +157,7 @@ type
     function  BeyondThreshold(const AScreenPos: TPoint): Boolean;
     procedure DoBeforeTabClose(ASender: TObject; AIndex: Integer; var AAllow: Boolean);
     procedure DoTabChange(ASender: TObject; ANewIndex: Integer);
+    procedure KeepOrder;
     function  InStrip(AX, AY: Integer): Boolean;
   protected
     procedure CancelPointerTracking; override;
@@ -351,6 +359,11 @@ type
     FFloatingFollowMain: Boolean;
     FFloatingStatusBar: Boolean;
     FHiddenForMain: TList<Integer>;
+    FHomeCaption: string;
+    FHomeClass: TWinControlClass;
+    FHomeIcon: string;
+    FHomeShown: string;            { 우리가 붙인 기본 제목 }
+    FOpeningHome: Boolean;
     FLangObserver: Integer;
     FMainForm: TCustomWinForm;
     FMode: TWorkspaceMode;
@@ -374,6 +387,7 @@ type
     FTearOff: Boolean;
     FTabListButton: Boolean;
     FTabMarginStart: Integer;
+    FTabMove: Boolean;
     FViews: TObjectDictionary<Integer, TWorkspaceHostView>;
     FWindows: TDictionary<Integer, TWorkspaceWindow>;
     FOnCreateScreen: TWorkspaceCreateScreenEvent;
@@ -384,8 +398,11 @@ type
     FOnStatusText: TWorkspaceStatusEvent;
     FOnWindowCreated: TWorkspaceWindowEvent;
     FOnWindowDestroying: TWorkspaceWindowEvent;
+    function  HomeSheet: TWorkspaceSheet;
+    function  IsHome(const ACode: string): Boolean;
     procedure SetTabListButton(AValue: Boolean);
     procedure SetTabMarginStart(AValue: Integer);
+    procedure SetTabMove(AValue: Boolean);
     procedure StyleGroup(AGroup: TWorkspaceGroup);
     procedure StyleGroups;
     procedure AddCommands;
@@ -398,6 +415,8 @@ type
     procedure FocusGroupDirection(ADX, ADY: Integer);
     procedure CloseExternalHost(AHostId: Integer);
     procedure FitSingleHost(AHostId, AInstanceId, AMonitor: Integer);
+    procedure FitHostSize(AWindow: TWorkspaceWindow; AWidth, AHeight, AMonitor: Integer);
+    procedure GrowNewHost(AHostId, AInstanceId, AMonitor: Integer);
     procedure FreeModalWindow(AWindow: TWorkspaceWindow);
     function  HostAtPoint(const APoint: TPoint; AExclude: HWND): Integer;
     function  HostByName(const AName: string): Integer;
@@ -458,6 +477,24 @@ type
     /// <returns>인스턴스 ID. 권한이 없거나 열지 못하면 <c>EShellError</c>.</returns>
     function  OpenScreen(const ACode: string; const AParams: IValue = nil; AHostId: Integer = 0;
       const AMenuId: string = ''): Integer;
+    /// <summary>
+    ///   홈 탭으로 쓸 클래스를 등록한다. 워크스페이스가 그것으로 메인의 맨 앞에 홈 탭을 만든다.
+    /// </summary>
+    /// <param name="AClass">앱의 홈 화면(프레임·폼·컨트롤). nil 이면 홈 탭을 두지 않는다.</param>
+    /// <param name="ACaption">탭 제목. 비우면 프레임·폼의 <c>Caption</c>, 그것도 비었으면 「홈」.</param>
+    /// <param name="AIconName">탭 아이콘(SVG 이름). 비우면 없음.</param>
+    /// <remarks>
+    ///   <para>셸 폼은 <c>ConfigureShellEx</c> 에서 <c>AShell.Workspace.Home(…)</c> 으로 등록한다. 탭은 첫 표시 뒤(로그인을 기다리는
+    ///   셸이면 <c>RestoreWorkspaces</c> 때)에 저장한 화면들보다 먼저 열린다.</para>
+    ///   <para>홈 탭은 닫거나 떼거나 옮길 수 없고 배치에 저장하지 않는다. 화면 코드는 <see cref="WORKSPACE_HOME"/> — 그 코드를
+    ///   열면 홈으로 간다. 화면 레지스트리에는 따로 등록하지 않는다.</para>
+    /// </remarks>
+    procedure RegisterHome(AClass: TWinControlClass; const ACaption: string = ''; const AIconName: string = '');
+    /// <summary>홈 탭을 앞으로 가져온다. 아직 없으면 만든다.</summary>
+    /// <returns>화면 인스턴스 ID. 등록한 홈이 없으면 0.</returns>
+    function  OpenHome: Integer;
+    /// <summary>홈 탭이 없으면 만들되, 이미 열린 화면이 있으면 그것을 앞에 둔다.</summary>
+    procedure EnsureHome;
     /// <summary>실행 명세대로 화면을 연다(<c>IWorkspaceServices.Open</c>). 열지 못했으면 0.</summary>
     function  Open(const ASpec: TLaunchSpec): Integer;
     /// <summary>빈 떠 있는 호스트를 만든다.</summary>
@@ -594,10 +631,16 @@ type
     property FloatingStatusBar: Boolean read FFloatingStatusBar write FFloatingStatusBar default True;
     /// <summary>워크스페이스 방식(기본 <c>wsmSplit</c>).</summary>
     property Mode: TWorkspaceMode read FMode write FMode default wsmSplit;
-    /// <summary>탭이 넘칠 때 목록 단추를 보인다(기본 True).</summary>
+    /// <summary>탭 줄 맨 왼쪽에 열린 탭을 골라 가는 드롭다운 단추를 둔다(기본 True).</summary>
     property TabListButton: Boolean read FTabListButton write SetTabListButton default True;
     /// <summary>첫 탭 앞의 여백(96DPI 논리 픽셀, 기본 8).</summary>
     property TabMarginStart: Integer read FTabMarginStart write SetTabMarginStart default 8;
+    /// <summary>사용자가 탭을 옮길 수 있는가(기본 True) — 줄 안에서 차례 바꾸기, 다른 그룹·창으로 끌기, 나누기.</summary>
+    /// <remarks>
+    ///   떼어내기는 <see cref="TearOff"/>, 나누기만 막으려면 <c>Mode := wsmTabs</c>. 끄더라도 코드의 <c>MoveScreen</c> 과
+    ///   떼어 낸 창을 메인으로 돌려보내는 것은 된다.
+    /// </remarks>
+    property TabMove: Boolean read FTabMove write SetTabMove default True;
     /// <summary>탭을 떼어 떠 있는 창으로 만들 수 있는가(기본 True).</summary>
     property TearOff: Boolean read FTearOff write FTearOff default True;
     /// <summary>열지 못한 패키지 화면을 싣는 손(패키지 관리자).</summary>
@@ -658,6 +701,8 @@ resourcestring
   SWorkspaceFocusDown = '아래 그룹으로';
   SWorkspaceModalOpen = '대화상자가 열려 있는 화면은 옮길 수 없습니다';
   SWorkspaceNoTearOff = '떼어내기를 끈 워크스페이스입니다';
+  SWorkspaceHome = '홈';
+  SWorkspaceHomeFixed = '홈 탭은 옮길 수 없습니다';
   SWorkspaceUnknownHost = '호스트 %d 이(가) 없습니다';
   SWorkspaceUnknownHostName = '워크스페이스 호스트 「%s」을(를) 찾지 못했습니다';
   SWorkspaceUnknownScreen = '화면 인스턴스 %d 이(가) 없습니다';
@@ -687,6 +732,7 @@ uses
 
 const
   KEY_PREFIX = 's:';
+  HOME_KEY = 'h:home';
   // 탭 줄 표시선 두께, 분할선 최소 몫(96dpi 논리값·비율)
   MARKER_W_96 = 3;
   MIN_RATIO = 0.08;
@@ -955,6 +1001,16 @@ end;
 {$ENDREGION}
 
 {$REGION 'TWorkspaceSheet'}
+function TWorkspaceSheet.CanClose: Boolean;
+begin
+  Result := not FHome and inherited CanClose;
+end;
+
+function TWorkspaceSheet.ShowsPin: Boolean;
+begin
+  Result := not FHome;
+end;
+
 destructor TWorkspaceSheet.Destroy;
 begin
   if Assigned(FHost) then
@@ -1032,9 +1088,8 @@ begin
   FView := AView;
   Options := [pcoAllowTabDrag];
   { 탭마다 닫기(활성·마우스가 올라간 탭) — 닫기는 DoBeforeTabClose 를 거쳐 화면의 CanClose 를 묻는다.
-    넘치면 목록 단추로 고른다. }
+    탭 줄 왼쪽 끝의 목록 단추로 열린 탭을 고른다(StyleGroup). }
   TabCloseStyle := tcsActiveOrHover;
-  TabListOnOverflow := True;
   FNormalStyle := TabStyle;
   if AView.SingleScreen then
   begin
@@ -1172,6 +1227,45 @@ begin
   inherited;
 end;
 
+{ 줄 안에서 끌어 바꾼 차례를 나무에 적는다 — 안 적으면 다음에 나무를 따라 맞출 때 되돌아가고 배치에도 남지 않는다 }
+procedure TWorkspaceGroup.KeepOrder;
+begin
+  if not Assigned(FView) or (FView.FSyncing > 0) or not Assigned(FView.Tree.FindGroup(FGroupId)) then
+  begin
+    Exit;
+  end;
+
+  var LKeys := FView.Tree.Tabs(FGroupId);
+  if Length(LKeys) <> TabCount then
+  begin
+    Exit;
+  end;
+
+  var LChanged := False;
+  for var I := 0 to TabCount - 1 do
+  begin
+    if not (Tabs[I] is TWorkspaceSheet) then
+    begin
+      Exit;
+    end;
+    LChanged := LChanged or (TWorkspaceSheet(Tabs[I]).Key <> LKeys[I]);
+  end;
+
+  if not LChanged then
+  begin
+    Exit;
+  end;
+
+  var LFront := FView.Tree.ActiveTab(FGroupId);
+  var LActiveKey := FView.Tree.ActiveTab(FView.Tree.ActiveGroupId);
+  for var I := 0 to TabCount - 1 do
+  begin
+    FView.Tree.Move(TWorkspaceSheet(Tabs[I]).Key, FGroupId, I);
+  end;
+  FView.Tree.SetActive(LFront);
+  FView.Tree.SetActive(LActiveKey);
+end;
+
 procedure TWorkspaceGroup.MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer);
 begin
   FPressSheet := nil;
@@ -1185,6 +1279,10 @@ begin
   end;
 
   inherited;
+  if AButton = mbLeft then
+  begin
+    KeepOrder;
+  end;
 end;
 
 procedure TWorkspaceGroup.KeyDown(var AKey: Word; AShift: TShiftState);
@@ -1620,6 +1718,24 @@ begin
 
   Inc(FSyncing);
   try
+    { 홈 탭은 늘 제 그룹의 맨 앞이다 — 앞자리에 놓은 탭이 있으면 되돌린다 }
+    if FWorkspace = Self then
+    begin
+      var LHome := FWorkspace.HomeSheet;
+      if Assigned(LHome) and (FTree.GroupOf(LHome.Key) <> 0) then
+      begin
+        var LHomeGroup := FTree.GroupOf(LHome.Key);
+        if FTree.Tabs(LHomeGroup)[0] <> LHome.Key then
+        begin
+          var LFront := FTree.ActiveTab(LHomeGroup);
+          var LActiveKey := FTree.ActiveTab(FTree.ActiveGroupId);
+          FTree.Move(LHome.Key, LHomeGroup, 0);
+          FTree.SetActive(LFront);
+          FTree.SetActive(LActiveKey);
+        end;
+      end;
+    end;
+
     var LIds := FTree.GroupIds;
     var LNew := TDictionary<Integer, TWorkspaceGroup>.Create;
     var LClaimed := TList<TWorkspaceGroup>.Create;
@@ -2014,6 +2130,18 @@ end;
 function TWorkspaceFactory.CreateScreen(const AScreenId: string; const AHost: IScreenHost;
   const AParams: IValue): IShellScreen;
 begin
+  if FWorkspace.IsHome(AScreenId) then
+  begin
+    var LHome := FWorkspace.FHomeClass.Create(nil);
+    try
+      TWorkspaceScreenHost(AHost as TObject).Embed(LHome);
+    except
+      LHome.Free;
+      raise;
+    end;
+    Exit(TWorkspaceScreen.Create(FWorkspace, LHome, AHost));
+  end;
+
   var LRegistry := FWorkspace.Registry;
   if not Assigned(LRegistry) then
   begin
@@ -2364,6 +2492,7 @@ begin
   FTearOff := True;
   FTabListButton := True;
   FTabMarginStart := 8;
+  FTabMove := True;
   FFloatingCloseReturnsScreens := True;
   FFloatingStatusBar := True;
   FShowNewHosts := True;
@@ -2432,7 +2561,7 @@ begin
   FShell.Authorizer :=
     function(const AScreenId: string): Boolean
     begin
-      Result := not Assigned(FAuthorizer) or FAuthorizer(AScreenId);
+      Result := not Assigned(FAuthorizer) or IsHome(AScreenId) or FAuthorizer(AScreenId);
     end;
 
   FBuilt := True;
@@ -2578,6 +2707,14 @@ end;
 
 procedure TShellWorkspace.ApplyLanguage;
 begin
+  { 앱이 준 제목은 앱이 바꾼다 — 우리 문구만 다시 쓴다 }
+  var LHome := HomeSheet;
+  if Assigned(LHome) and (FHomeCaption = '') and (LHome.Caption = FHomeShown) then
+  begin
+    FHomeShown := SRes(@SWorkspaceHome);
+    LHome.Caption := FHomeShown;
+  end;
+
   for var LWindow in FWindows.Values do
   begin
     LWindow.ApplyLanguage;
@@ -2804,6 +2941,11 @@ begin
   end;
 
   Result := True;
+  if Assigned(FHomeClass) and (FindClassHInstance(FHomeClass) = AModule) then
+  begin
+    FHomeClass := nil;
+  end;
+
   for var LId in LIds do
   begin
     var LSheet := SheetOfInstance(LId);
@@ -3205,7 +3347,7 @@ begin
   end
   else
   begin
-    LKey := NewKey(AScreenId);
+    LKey := if FOpeningHome then HOME_KEY else NewKey(AScreenId);
     if FPending.Active and (FPending.HostId = AWindowId) then
     begin
       ApplyDrop(LView, LKey, FPending.Drop);
@@ -3228,6 +3370,15 @@ begin
   { 바탕은 TPageControl.AddTab 이 주는 것과 같다 — 여기서는 시트를 직접 만들어 붙이므로 스스로 준다. }
   LSheet.Color := Theme('bg');
   LSheet.Caption := AScreenId;
+  if FOpeningHome then
+  begin
+    { 홈의 생성자가 다른 화면을 열어도 그것은 홈이 아니다 }
+    FOpeningHome := False;
+    LSheet.FHome := True;
+    LSheet.Pinned := True;
+    LSheet.IconName := FHomeIcon;
+    LSheet.Caption := '';
+  end;
   LView.FSheets.Add(LKey, LSheet);
   Result := TWorkspaceScreenHost.Create(Self, AWindowId, LSheet);
   LView.SyncFromTree;
@@ -3237,6 +3388,14 @@ procedure TShellWorkspace.StyleGroup(AGroup: TWorkspaceGroup);
 begin
   AGroup.ShowTabListButton := FTabListButton;
   AGroup.TabMarginStart := FTabMarginStart;
+  if FTabMove then
+  begin
+    AGroup.Options := AGroup.Options + [pcoAllowTabDrag];
+  end
+  else
+  begin
+    AGroup.Options := AGroup.Options - [pcoAllowTabDrag];
+  end;
 end;
 
 procedure TShellWorkspace.StyleGroups;
@@ -3255,9 +3414,91 @@ begin
   end;
 end;
 
+function TShellWorkspace.IsHome(const ACode: string): Boolean;
+begin
+  Result := Assigned(FHomeClass) and SameText(ACode, WORKSPACE_HOME);
+end;
+
+function TShellWorkspace.HomeSheet: TWorkspaceSheet;
+begin
+  Result := FindSheet(HOME_KEY);
+end;
+
+procedure TShellWorkspace.RegisterHome(AClass: TWinControlClass; const ACaption, AIconName: string);
+begin
+  FHomeClass := AClass;
+  FHomeCaption := ACaption;
+  FHomeIcon := AIconName;
+end;
+
+procedure TShellWorkspace.EnsureHome;
+begin
+  if not FBuilt or not Assigned(FHomeClass) or Assigned(HomeSheet) then
+  begin
+    Exit;
+  end;
+
+  var LFront := ActiveSheet;
+  var LGroupId := 0;
+  if Tree.TabCount > 0 then
+  begin
+    LGroupId := Tree.GroupIds[0];
+  end;
+
+  FPending := Default(TPending);
+  FPending.Active := True;
+  FPending.HostId := HostId;
+  FPending.Drop := TDropSpec.IntoGroup(LGroupId, 0);
+  FOpeningHome := True;
+  try
+    FShell.OpenScreen(WORKSPACE_HOME, nil, HostId);
+  finally
+    FOpeningHome := False;
+    FPending := Default(TPending);
+  end;
+
+  var LHome := HomeSheet;
+  if FHomeCaption <> '' then
+  begin
+    LHome.Caption := FHomeCaption;
+  end
+  else
+  if LHome.Caption = '' then
+  begin
+    FHomeShown := SRes(@SWorkspaceHome);
+    LHome.Caption := FHomeShown;
+  end;
+
+  if Assigned(LFront) then
+  begin
+    Tree.SetActive(LFront.Key);
+    SyncFromTree;
+    SetActive(HostId, LFront.InstanceId);
+  end;
+end;
+
+function TShellWorkspace.OpenHome: Integer;
+begin
+  EnsureHome;
+  var LHome := HomeSheet;
+  if not Assigned(LHome) then
+  begin
+    Exit(0);
+  end;
+
+  Result := LHome.InstanceId;
+  ActivateScreen(Result);
+end;
+
 procedure TShellWorkspace.SetTabListButton(AValue: Boolean);
 begin
   FTabListButton := AValue;
+  StyleGroups;
+end;
+
+procedure TShellWorkspace.SetTabMove(AValue: Boolean);
+begin
+  FTabMove := AValue;
   StyleGroups;
 end;
 
@@ -3416,6 +3657,11 @@ begin
     raise EShellError.Create(SRes(@SWorkspaceNotBuilt));
   end;
 
+  if IsHome(ACode) then
+  begin
+    Exit(OpenHome);
+  end;
+
   var LHost := AHostId;
   if (LHost = 0) or not Assigned(ViewOf(LHost)) then
   begin
@@ -3451,6 +3697,12 @@ begin
   if LCode = '' then
   begin
     Exit;
+  end;
+
+  // 홈은 하나뿐이고 제자리에 있다 — 어떤 방식으로 열라고 해도 그리로 간다.
+  if IsHome(LCode) then
+  begin
+    Exit(OpenHome);
   end;
 
   // 이미 열린 같은 화면 — 모든 호스트(떠 있는 창·서브 폼의 호스트·일반 창)를 본다.
@@ -3612,8 +3864,38 @@ begin
   end;
 
   // 창 크기 = 화면의 설계 크기 + 창의 테두리·캡션바(지금 창과 본문 크기의 차이).
-  var LWidth := LSheet.DesignSize.cx + (LWindow.Width - LView.Body.ClientWidth);
-  var LHeight := LSheet.DesignSize.cy + (LWindow.Height - LView.Body.ClientHeight);
+  FitHostSize(LWindow, LSheet.DesignSize.cx + (LWindow.Width - LView.Body.ClientWidth),
+    LSheet.DesignSize.cy + (LWindow.Height - LView.Body.ClientHeight), AMonitor);
+end;
+
+{ 명령으로 새 창에 옮긴 화면 — 기본 크기로 모자라면 설계 크기가 다 보이게 넓힌다. 줄이지는 않는다. }
+procedure TShellWorkspace.GrowNewHost(AHostId, AInstanceId, AMonitor: Integer);
+begin
+  var LWindow := WindowOfHost(AHostId);
+  var LView := ViewOf(AHostId);
+  var LSheet := SheetOfInstance(AInstanceId);
+  if not Assigned(LWindow) or not Assigned(LView) or not Assigned(LSheet) then
+  begin
+    Exit;
+  end;
+
+  // 본문에는 탭 줄도 있다.
+  var LGroup := LView.Group(LView.Tree.GroupOf(LSheet.Key));
+  var LStrip := if Assigned(LGroup) then LGroup.TabBarTotalHeight else 0;
+  var LWidth := Max(LWindow.Width, LSheet.DesignSize.cx + (LWindow.Width - LView.Body.ClientWidth));
+  var LHeight := Max(LWindow.Height, LSheet.DesignSize.cy + LStrip + (LWindow.Height - LView.Body.ClientHeight));
+  if (LWidth > LWindow.Width) or (LHeight > LWindow.Height) then
+  begin
+    FitHostSize(LWindow, LWidth, LHeight, AMonitor);
+  end;
+end;
+
+{ 창을 그 크기로 모니터 가운데에 — 작업 영역보다 크면 줄인다 }
+procedure TShellWorkspace.FitHostSize(AWindow: TWorkspaceWindow; AWidth, AHeight, AMonitor: Integer);
+begin
+  var LWindow := AWindow;
+  var LWidth := AWidth;
+  var LHeight := AHeight;
   var LAreas := CurrentWorkAreas;
   if Length(LAreas) = 0 then
   begin
@@ -3643,7 +3925,7 @@ begin
   var LRect := TRect.Create(LArea.Left + (LArea.Width - LWidth) div 2, LArea.Top + (LArea.Height - LHeight) div 2, 0, 0);
   LRect.Width := LWidth;
   LRect.Height := LHeight;
-  SetPlacement(AHostId, FitPlacement(TShellWindowPlacement.Make(LRect.Left, LRect.Top, LRect.Width, LRect.Height), LAreas));
+  SetPlacement(LWindow.HostId, FitPlacement(TShellWindowPlacement.Make(LRect.Left, LRect.Top, LRect.Width, LRect.Height), LAreas));
 end;
 
 procedure TShellWorkspace.RunModalHost(AHostId: Integer);
@@ -3710,6 +3992,11 @@ begin
     raise EShellError.CreateFmt(SRes(@SWorkspaceUnknownScreen), [AInstanceId]);
   end;
 
+  if LSheet.Home then
+  begin
+    raise EShellError.Create(SRes(@SWorkspaceHomeFixed));
+  end;
+
   if ScreenHasModal(AInstanceId) then
   begin
     raise EShellError.Create(SRes(@SWorkspaceModalOpen));
@@ -3719,6 +4006,7 @@ begin
   var LFrom := LSource.HostId;
   var LTarget := AHostId;
   var LDrop := ADrop;
+  var LGrow := False;
   if LDrop.Kind = sdkNewHost then
   begin
     if not FTearOff then
@@ -3727,6 +4015,7 @@ begin
     end;
 
     LTarget := NewHost(LDrop.Monitor, LDrop.Bounds);
+    LGrow := LDrop.Bounds.IsEmpty;
     LDrop := TDropSpec.IntoGroup(0, -1);
   end;
 
@@ -3753,6 +4042,11 @@ begin
       FShell.MoveScreen(AInstanceId, LTarget);
     finally
       FPending := Default(TPending);
+    end;
+
+    if LGrow then
+    begin
+      GrowNewHost(LTarget, AInstanceId, ADrop.Monitor);
     end;
 
     // 옛 호스트가 비었으면 닫는다(그릇이 닫히며 이미 닫았을 수도 있다).
@@ -3889,6 +4183,12 @@ end;
 
 function TShellWorkspace.CloseScreen(AInstanceId: Integer): Boolean;
 begin
+  var LSheet := SheetOfInstance(AInstanceId);
+  if Assigned(LSheet) and LSheet.Home then
+  begin
+    Exit(False);
+  end;
+
   Result := Assigned(FShell) and FShell.CloseScreen(AInstanceId);
 end;
 
@@ -4182,7 +4482,8 @@ function TShellWorkspace.BeginTabDrag(AGroup: TWorkspaceGroup; ASheet: TWorkspac
   const AScreenPos: TPoint): Boolean;
 begin
   Result := False;
-  if not FBuilt or Assigned(FDragSheet) or not Assigned(ASheet) or (FMode = wsmSingle) then
+  if not FBuilt or Assigned(FDragSheet) or not Assigned(ASheet) or ASheet.Home or (FMode = wsmSingle) or
+    not (FTabMove or FTearOff) then
   begin
     Exit;
   end;
@@ -4248,7 +4549,8 @@ begin
   FDragTarget := WorkspaceResolveDrop(LHost, LGeometry, LActiveGroup, APoint, LZone, FMode = wsmSplit,
     Max(2, MulDiv(MARKER_W_96, CurrentPPI, 96)), FDragSize, CurrentWorkAreas);
   // 떼어내기를 끈 워크스페이스는 바깥에 놓아도 아무 일도 하지 않는다.
-  if (FDragTarget.HostId = 0) and not FTearOff then
+  // 옮기기를 끈 워크스페이스는 창 밖(떼어내기)에만 놓을 수 있다.
+  if ((FDragTarget.HostId = 0) and not FTearOff) or ((LHost <> 0) and not FTabMove) then
   begin
     FDragTarget.HostId := -1;
   end;
@@ -4258,7 +4560,7 @@ begin
     FDragGuides := TDockGuides.Create(nil);
   end;
 
-  var LShow := (LHost <> 0) and (not FDragTarget.GuideBody.IsEmpty or not FDragTarget.Marker.IsEmpty);
+  var LShow := (LHost <> 0) and FTabMove and (not FDragTarget.GuideBody.IsEmpty or not FDragTarget.Marker.IsEmpty);
   if not LShow then
   begin
     FDragGuides.EndSession;
@@ -4527,7 +4829,7 @@ begin
     else
     if SameText(AName, WS_CMD_MOVE_TO_NEXT_WINDOW) then
     begin
-      if (LInstance > 0) and (Length(LHosts) > 1) then
+      if FTabMove and (LInstance > 0) and (Length(LHosts) > 1) then
       begin
         MoveScreen(LInstance, LHosts[(LHostIndex + 1) mod Length(LHosts)], TDropSpec.IntoGroup(0, -1));
       end;
@@ -4603,7 +4905,7 @@ begin
     else
     if SameText(AName, WS_CMD_SPLIT_RIGHT) or SameText(AName, WS_CMD_SPLIT_DOWN) then
     begin
-      if (LInstance > 0) and (FMode = wsmSplit) then
+      if FTabMove and (LInstance > 0) and (FMode = wsmSplit) then
       begin
         var LSide := slsRight;
         if SameText(AName, WS_CMD_SPLIT_DOWN) then
@@ -4693,6 +4995,18 @@ begin
       LEntry.Id := LId;
       LEntry.Main := LView = Self;
       LEntry.Tree := LView.Tree.ToJson;
+      { 홈 탭은 앱이 등록한 것으로 늘 새로 만든다 }
+      if LEntry.Main and Assigned(HomeSheet) then
+      begin
+        var LTree := TLayoutTree.Create;
+        try
+          LTree.FromJson(LEntry.Tree);
+          LTree.Remove(HOME_KEY);
+          LEntry.Tree := LTree.ToJson;
+        finally
+          LTree.Free;
+        end;
+      end;
       if not LEntry.Main then
       begin
         var LPlace := GetPlacement(LId);
@@ -4713,6 +5027,11 @@ begin
       LDoc.Hosts.Add(LEntry);
       for var LSheet in LView.Sheets do
       begin
+        if LSheet.Home then
+        begin
+          Continue;
+        end;
+
         var LScreen := Default(TWsScreenEntry);
         LScreen.Key := LSheet.Key;
         LScreen.Code := LSheet.ScreenId;
@@ -4855,9 +5174,14 @@ begin
 
         LActiveKeys := LActiveKeys + [LTree.ActiveTab(LTree.ActiveGroupId)];
         var LTreeJson := LTree.ToJson;
-        if LView.Tree.TabCount = 0 then
+        var LHome := LView.FindSheet(HOME_KEY);
+        if (LView.Tree.TabCount = 0) or (Assigned(LHome) and (LView.Tree.TabCount = 1)) then
         begin
           LView.Tree.FromJson(LTreeJson);
+          if Assigned(LHome) then
+          begin
+            LView.Tree.Insert(HOME_KEY, LView.Tree.GroupIds[0], 0);
+          end;
         end
         else
         begin
@@ -4872,7 +5196,8 @@ begin
 
         for var LKey in LKeys do
         begin
-          if LDoc.FindScreen(LKey, LEntry) then
+          { 앱이 홈을 등록하기 전에 저장한 배치 — 그때의 홈 화면은 홈 탭이 대신한다 }
+          if LDoc.FindScreen(LKey, LEntry) and not IsHome(LEntry.Code) then
           begin
             OpenRestored(LView, LEntry, LWarnings);
           end
@@ -4949,7 +5274,7 @@ begin
 end;
 
 var
-  WorkspaceResStrings: array[0..28] of TResStringItem;
+  WorkspaceResStrings: array[0..30] of TResStringItem;
 
 initialization
   WorkspaceResStrings[0].Res := @SWorkspaceCategory; WorkspaceResStrings[0].Name := 'SWorkspaceCategory';
@@ -4981,6 +5306,8 @@ initialization
   WorkspaceResStrings[26].Res := @SWorkspaceRestoreBad; WorkspaceResStrings[26].Name := 'SWorkspaceRestoreBad';
   WorkspaceResStrings[27].Res := @SWorkspaceRestoreDenied; WorkspaceResStrings[27].Name := 'SWorkspaceRestoreDenied';
   WorkspaceResStrings[28].Res := @SWorkspaceRestoreFailed; WorkspaceResStrings[28].Name := 'SWorkspaceRestoreFailed';
+  WorkspaceResStrings[29].Res := @SWorkspaceHome; WorkspaceResStrings[29].Name := 'SWorkspaceHome';
+  WorkspaceResStrings[30].Res := @SWorkspaceHomeFixed; WorkspaceResStrings[30].Name := 'SWorkspaceHomeFixed';
   RegisterLangStrings('AppShell.Workspace', WorkspaceResStrings);
   ContextOwnerVisibleHook :=
     function(AOwner: TComponent): Boolean

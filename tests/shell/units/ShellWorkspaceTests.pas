@@ -54,6 +54,12 @@ type
   /// 상태 없는 화면.
   TPlainScreen = class(TPanel);
 
+  /// 새 창의 기본 크기보다 넓게 그린 화면
+  TWideScreen = class(TPanel)
+  public
+    constructor Create(AOwner: TComponent); override;
+  end;
+
   /// 시험용 셸 — 배치를 읽고 쓰지 않고, 줄을 세우지 않고, 화면 밖에 둔다.
   TWsShell = class(TShellForm)
   protected
@@ -84,6 +90,11 @@ type
     procedure Drop_Resolve_SplitOffAndGuideZone;
     procedure Persist_LogicalRectsAndDpi;
     procedure Persist_ActiveTab_ComesBack;
+    procedure Home_FirstAndFixed;
+    procedure Tabs_DraggedOrderStays;
+    procedure Tabs_MoveOff;
+    procedure NewWindow_ShowsTheWholeScreen;
+    procedure Home_WithSavedLayout;
     procedure Persist_RoundTrip_MissingMonitorAndFailedScreen;
     procedure Modal_Screen_RefusesMove;
     procedure Commands_RegisteredAndWork;
@@ -181,6 +192,13 @@ begin
 end;
 
 {$REGION 'TStateScreen'}
+constructor TWideScreen.Create(AOwner: TComponent);
+begin
+  inherited Create(AOwner);
+  Width := 1060;
+  Height := 700;
+end;
+
 constructor TStateScreen.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
@@ -464,7 +482,7 @@ begin
   Assert.IsNotNull(LGroup.ActiveSheet, '시트');
   Assert.AreEqual(Integer(Theme('bg')), Integer(LGroup.ActiveSheet.Color), '시트의 바탕');
   Assert.AreEqual(0, LGroup.TabMarginStart);
-  Assert.IsTrue(LGroup.ShowTabListButton and LGroup.TabListOnOverflow);
+  Assert.IsTrue(LGroup.ShowTabListButton and not LGroup.TabListOnOverflow, '열린 탭 목록 단추는 늘 있다');
   FWs.TabListButton := False;
   Assert.IsFalse(LGroup.ShowTabListButton, '이미 있는 그룹도 따른다');
 
@@ -638,6 +656,153 @@ begin
     Assert.AreEqual('m.a', LDoc.Screens[0].MenuId);
   finally
     LDoc.Free;
+  end;
+end;
+
+type
+  TGroupAccess = class(TWorkspaceGroup);
+
+procedure DragTab(AGroup: TWorkspaceGroup; AFrom, ATo: Integer);
+begin
+  var LRects := AGroup.TabScreenRects;
+  var LStart := AGroup.ScreenToClient(LRects[AFrom].CenterPoint);
+  var LEnd := AGroup.ScreenToClient(LRects[ATo].CenterPoint);
+  var LStep := if LEnd.X > LStart.X then 4 else -4;
+  TGroupAccess(AGroup).MouseDown(mbLeft, [ssLeft], LStart.X, LStart.Y);
+  var LX := LStart.X;
+  while Abs(LEnd.X + 5 * LStep - LX) >= 4 do
+  begin
+    Inc(LX, LStep);
+    TGroupAccess(AGroup).MouseMove([ssLeft], LX, LStart.Y);
+  end;
+  TGroupAccess(AGroup).MouseUp(mbLeft, [], LX, LStart.Y);
+end;
+
+{ the order lived on the strip alone: the next screen opened put the tabs back }
+procedure TShellWorkspaceTests.Tabs_DraggedOrderStays;
+begin
+  var A := FWs.OpenScreen('STATE');
+  FWs.OpenScreen('PLAIN');
+  var LGroup := FWs.Group(FWs.Tree.GroupIds[0]);
+  DragTab(LGroup, 0, 1);
+  Assert.AreEqual(A, (LGroup.Tabs[1] as TWorkspaceSheet).InstanceId, 'dragged');
+  Assert.AreEqual(A, FWs.Sheets[1].InstanceId, 'and in the layout');
+  Assert.AreEqual(A, FWs.ActiveSheet.InstanceId, 'still in front');
+  FWs.OpenScreen('PLAIN');
+  Assert.AreEqual(A, (LGroup.Tabs[1] as TWorkspaceSheet).InstanceId, 'after another is opened');
+end;
+
+procedure TShellWorkspaceTests.Tabs_MoveOff;
+begin
+  Assert.IsTrue(FWs.TabMove and FWs.TearOff, 'both on by default');
+  var A := FWs.OpenScreen('STATE');
+  var B := FWs.OpenScreen('PLAIN');
+  var LGroup := FWs.Group(FWs.Tree.GroupIds[0]);
+  FWs.TabMove := False;
+  DragTab(LGroup, 0, 1);
+  Assert.AreEqual(A, (LGroup.Tabs[0] as TWorkspaceSheet).InstanceId, 'it stays');
+  FWs.ExecuteCommand(WS_CMD_SPLIT_RIGHT);
+  Assert.AreEqual(1, Integer(Length(FWs.Tree.GroupIds)), 'no split');
+
+  { torn off still, by TearOff; without it no drag at all }
+  var LSheet := LGroup.Tabs[1] as TWorkspaceSheet;
+  Assert.IsTrue(FWs.BeginTabDrag(LGroup, LSheet, LGroup.BodyScreenRect.CenterPoint));
+  FWs.TabDragCancel;
+  FWs.TearOff := False;
+  Assert.IsFalse(FWs.BeginTabDrag(LGroup, LSheet, LGroup.BodyScreenRect.CenterPoint));
+  FWs.TearOff := True;
+  FWs.ActivateScreen(B);
+  FWs.ExecuteCommand(WS_CMD_MOVE_TO_NEW_WINDOW);
+  Assert.AreNotEqual(FWs.HostId, FWs.HostOf(B));
+  FWs.ExecuteCommand(WS_CMD_MOVE_TO_MAIN);
+  Assert.AreEqual(FWs.HostId, FWs.HostOf(B), 'back to the main window');
+end;
+
+procedure TShellWorkspaceTests.NewWindow_ShowsTheWholeScreen;
+begin
+  FRegistry.RegisterNative('WIDE', TWideScreen);
+  var A := FWs.OpenScreen('WIDE');
+  FWs.OpenScreen('PLAIN');
+  FWs.MoveScreen(A, 0, TDropSpec.NewHost(-1));
+  var LSheet := ScreenOf(A);
+  Assert.IsTrue((LSheet.Width >= 1060) and (LSheet.Height >= 700), Format('%dx%d', [LSheet.Width, LSheet.Height]));
+end;
+
+procedure TShellWorkspaceTests.Home_FirstAndFixed;
+begin
+  Assert.AreEqual(0, FWs.OpenHome, 'none registered');
+  var LPlain := FWs.OpenScreen('PLAIN');
+  FWs.RegisterHome(TStateScreen, 'Start');
+  FWs.EnsureHome;
+  Assert.AreEqual(2, FWs.Tree.TabCount);
+  Assert.AreEqual(LPlain, FWs.ActiveSheet.InstanceId, 'the open screen stays in front');
+  var LSheet := FWs.Sheets[0];
+  Assert.IsTrue(LSheet.Home and LSheet.Pinned and (LSheet.Content is TStateScreen));
+  Assert.AreEqual('Start', LSheet.Caption);
+
+  var LHome := FWs.OpenHome;
+  Assert.AreEqual(LSheet.InstanceId, LHome);
+  Assert.AreEqual(LHome, FWs.ActiveSheet.InstanceId);
+  FWs.ActivateScreen(LPlain);
+  Assert.AreEqual(LHome, FWs.OpenScreen(WORKSPACE_HOME), 'by its code');
+  Assert.AreEqual(LHome, FWs.Open(TLaunchSpec.ForScreen(WORKSPACE_HOME)));
+  Assert.AreEqual(2, FWs.Tree.TabCount, 'only one');
+
+  Assert.IsFalse(FWs.CloseScreen(LHome));
+  FWs.ExecuteCommand(WS_CMD_CLOSE);
+  Assert.AreEqual(LHome, FWs.OpenHome, 'still there');
+  var LRefused := False;
+  try
+    FWs.MoveScreen(LHome, 0, TDropSpec.NewHost(-1));
+  except
+    on E: EShellError do
+      LRefused := True;
+  end;
+  Assert.IsTrue(LRefused, 'it does not move');
+
+  FWs.MoveScreen(LPlain, 0, TDropSpec.NewHost(-1));
+  FWs.MoveScreen(LPlain, FWs.HostId, TDropSpec.IntoGroup(0, 0));
+  Pump;
+  Assert.IsTrue(FWs.Sheets[0].Home, 'a tab dropped before it comes after it');
+  Assert.AreEqual(LPlain, FWs.ActiveSheet.InstanceId);
+  Assert.IsTrue((FWs.Group(FWs.Tree.GroupIds[0]).Tabs[0] as TWorkspaceSheet).Home, 'and on the strip');
+
+  FWs.OpenHome;
+  FWs.ExecuteCommand(WS_CMD_CLOSE_OTHERS);
+  Assert.AreEqual(1, FWs.Tree.TabCount);
+  Assert.IsTrue(FWs.CloseQueryAll, 'the application can close');
+end;
+
+procedure TShellWorkspaceTests.Home_WithSavedLayout;
+begin
+  { saved before the application had a home tab: its home was a screen like the others }
+  FRegistry.RegisterNative('home', TPlainScreen);
+  FWs.OpenScreen('home');
+  var LFront := FWs.OpenScreen('STATE');
+  FWs.OpenScreen('PLAIN');
+  FWs.ActivateScreen(LFront);
+  var LOld := FWs.SaveLayout;
+
+  var LJson := '';
+  for var LRound := 1 to 2 do
+  begin
+    var LOther := NewShell([MonitorA], FRegistry);
+    try
+      var LWs := LOther.Workspace;
+      LWs.RegisterHome(TPanel);
+      LWs.EnsureHome;
+      Assert.AreEqual(0, Integer(Length(LWs.RestoreLayout(if LRound = 1 then LOld else LJson))), 'no warnings');
+      Assert.AreEqual(3, LWs.Tree.TabCount, 'round ' + IntToStr(LRound));
+      Assert.AreEqual(1, Integer(Length(LWs.Tree.GroupIds)), 'no split');
+      Assert.IsTrue(LWs.Sheets[0].Home);
+      Assert.AreNotEqual('', LWs.Sheets[0].Caption);
+      Assert.AreEqual('STATE', LWs.ActiveSheet.ScreenId);
+      LJson := LWs.SaveLayout;
+      Assert.IsFalse(LJson.Contains('h:home'), 'the home tab is not saved');
+    finally
+      LOther.Free;
+      Pump;
+    end;
   end;
 end;
 
