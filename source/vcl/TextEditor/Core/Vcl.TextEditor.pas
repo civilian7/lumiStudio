@@ -2314,9 +2314,9 @@ const
   HOVER_DELAY_AT_HAND = 40;  // 자리에 이미 있는 것(린트 표식 등) — 사실상 즉시
 
   // [SC] 분할 상자 — 모두 96DPI 기준 논리 px.
-  SC_SPLIT_BOX_LENGTH = 14;  // 상자의 길이(막대 방향). 화살촉+선이 들어갈 만큼(96DPI 논리값). 두께는 스크롤바 두께
-  SC_SPLIT_EDGE_MARGIN = 40; // 이보다 가장자리에 가까이 놓으면 나누지 않는다(두 줄 남짓)
-  SC_SPLIT_LINE_WIDTH = 2;   // 끄는 중의 미리보기 선
+  SPLIT_BOX_LENGTH = 14;  // 상자의 길이(막대 방향). 화살촉+선이 들어갈 만큼(96DPI 논리값). 두께는 스크롤바 두께
+  SPLIT_EDGE_MARGIN = 40; // 이보다 가장자리에 가까이 놓으면 나누지 않는다(두 줄 남짓)
+  SPLIT_LINE_WIDTH = 2;   // 끄는 중의 미리보기 선
 
   BOOKMARK_ANIM_DURATION_MS = 200;  // 북마크 추가 펄스 전체 지속(ms)
   BOOKMARK_ANIM_SCALE_MAX   = 1.6;  // 펄스 시작 배율
@@ -5771,7 +5771,7 @@ begin
     Inc(LSuffix);
   end;
 
-  SCSpliceWrapSlots(FWrapSlots, LPrefix, LSuffix, LLineCount);
+  SpliceWrapSlots(FWrapSlots, LPrefix, LSuffix, LLineCount);
 
   var LFoldingVisible := IsCodeFoldingVisible;
   for var LLine := 0 to LLineCount - 1 do
@@ -6095,8 +6095,8 @@ begin
 
   if ACanBreak and not AIsCollapsedHeader and (LOffsets[LText.Length] > AMaxWidth) then
   begin
-    Result.Indent := SCWrapIndent(LText, LOffsets, AMaxWidth);
-    Result.Breaks := SCWrapBreaks(LText, LOffsets, AMaxWidth, Result.Indent);
+    Result.Indent := WrapIndent(LText, LOffsets, AMaxWidth);
+    Result.Breaks := WrapBreaks(LText, LOffsets, AMaxWidth, Result.Indent);
   end;
 
   var LBreaks := Result.Breaks;
@@ -11321,7 +11321,7 @@ end;
 procedure TCustomTextEditor.OpenLink(const AURI: string);
 begin
   // 동사를 빈 문자열로 — 대상의 기본 동사를 쓴다(예전 nil 인자와 같다).
-  System.ShellExecute.SCShellExecute(AURI, '', '', '');
+  System.ShellExecute.ShellOpen(AURI, '', '', '');
 end;
 
 procedure TCustomTextEditor.ValidateMultiCarets;
@@ -14118,7 +14118,7 @@ end;
 function TCustomTextEditor.IsSplitPositionValid(const ADirection: TEditorSplitDirection;
   const APosition: Integer): Boolean;
 begin
-  var LMargin := MulDiv(SC_SPLIT_EDGE_MARGIN, CurrentPPI, 96);
+  var LMargin := MulDiv(SPLIT_EDGE_MARGIN, CurrentPPI, 96);
   var LExtent := ClientHeight;
 
   if ADirection = esdLeftRight then
@@ -14185,7 +14185,7 @@ begin
   end;
 
   // 끄는 중의 미리보기 선 — 놓으면 취소될 자리면 흐리게 보여 「여기서는 안 나뉜다」를 알린다.
-  var LThick := Max(MulDiv(SC_SPLIT_LINE_WIDTH, CurrentPPI, 96), 1);
+  var LThick := Max(MulDiv(SPLIT_LINE_WIDTH, CurrentPPI, 96), 1);
   var LAlpha: Single := 1.0;
 
   if not IsSplitPositionValid(FSplitDragDirection, FSplitDragPosition) then
@@ -14255,7 +14255,7 @@ end;
 
 function TCustomTextEditor.SplitBoxLength: Integer;
 begin
-  Result := Max(MulDiv(SC_SPLIT_BOX_LENGTH, CurrentPPI, 96), 4);
+  Result := Max(MulDiv(SPLIT_BOX_LENGTH, CurrentPPI, 96), 4);
 end;
 
 function TCustomTextEditor.SplitBoxRect(const ADirection: TEditorSplitDirection): TRect;
@@ -14936,7 +14936,7 @@ end;
 
 function TCustomTextEditor.GetImeCompositionString(const AFlag: DWORD): string;
 begin
-  Result := SCImeGetString(Handle, AFlag);
+  Result := ImeGetString(Handle, AFlag);
 end;
 
 procedure TCustomTextEditor.DeleteImeComposition;
@@ -15019,7 +15019,7 @@ begin
   if not FImeComposing then
     Exit;
 
-  SCImeComplete(Handle);
+  ImeComplete(Handle);
 end;
 
 procedure TCustomTextEditor.WMIMEStartComposition(var AMessage: TMessage);
@@ -16418,7 +16418,7 @@ procedure TCustomTextEditor.DoOnLeftMarginClick(AButton: TMouseButton; AShift: T
   { 팝업 견본에 쓸 북마크 색 — <b>거터가 실제로 그릴 때 쓰는 그 값</b>이다.
     주의: <b>예전에는 리소스 비트맵에서 가운데 픽셀을 뽑았다</b>: 96DPI BMP 스프라이트를 GDI 로
       한 칸 복사해 그리고 픽셀 하나를 읽은 뒤 버렸다. 그런데 <b>거터는 그 비트맵을 쓰지
-      않는다</b> — <c>SCDrawKbdShortcut</c> 으로 단축키 캡을 그리고 색은 여기 이 값에서 온다.
+      않는다</b> — <c>DrawShortcutText</c> 으로 단축키 캡을 그리고 색은 여기 이 값에서 온다.
       즉 「팝업과 여백을 맞추려고」 둔 장치가 정작 <b>둘을 어긋나게</b> 하고 있었다
       (팝업=옛 BMP 색, 거터=테마 색). 그리는 쪽과 같은 자리에서 뽑으면 저절로 맞는다. }
   function BookmarkGlyphColor: TColor;
@@ -21074,7 +21074,7 @@ begin
               //   원·둥근 사각형을 거쳐 여기 왔다: 거터의 번호는 「누르는 키」와 짝이므로
               //   (<c>Ctrl+Shift+1</c> 로 찍고 <c>Ctrl+1</c> 로 간다) 메뉴에서 그 키를 보여 주는
               //   모양과 같아야 <b>같은 것</b>으로 읽힌다. 색과 크기·그림자는
-              //   <see cref="SCDrawKbdShortcut"/> 한 곳이 정하므로 메뉴와 저절로 맞는다.
+              //   <see cref="DrawShortcutText"/> 한 곳이 정하므로 메뉴와 저절로 맞는다.
               // 주의: <b>애니메이션은 두지 않는다</b>(같은 지시) — 북마크는 찍고 나서 <b>가만히
               //   있어야</b> 눈이 자리를 기억한다. 펄스는 찍는 순간에만 즐겁고, 스크롤할 때마다
               //   다시 그려지면 거슬린다.
@@ -21115,7 +21115,7 @@ begin
               { 그래도 못 담으면 그리지 않는다 — 삐져나온 캡은 줄번호와 겹쳐 둘 다 못 읽게 만든다. }
               if LBmX + LCapW <= LMpW then
               begin
-                SCDrawKbdShortcut(D2D, LBmX, LCapY, LBmNum, FColors.LeftMarginBackground, LBmColor, LCapH);
+                DrawShortcutText(D2D, LBmX, LCapY, LBmNum, FColors.LeftMarginBackground, LBmColor, LCapH);
               end;
             end;
           end;
@@ -27815,7 +27815,7 @@ begin
       RemoveChainedEditor;
 
     { 주의: <b>북마크 이미지 리스트 해제 처리를 지웠다</b>(2026-09-11) — <c>Bookmarks.Images</c> 를
-      쓰는 곳이 없어졌기 때문이다. 거터의 북마크는 <c>SCDrawKbdShortcut</c> 으로 그린다. }
+      쓰는 곳이 없어졌기 때문이다. 거터의 북마크는 <c>DrawShortcutText</c> 으로 그린다. }
   end;
 end;
 
@@ -28723,7 +28723,7 @@ begin
       CompleteImeComposition 등)는 전부 try..finally 로 풀고 있어 여기만 빠진 것이다.
       겸사겸사 후보창 위치도 함께 잡는다 — 조합창만 잡으면 일본어·중국어에서 후보 목록이
       입력 지점을 덮는다(Vcl.Ime.pas 의 주의: 참조). }
-    SCImeSetCompositionPos(Handle, LCaretPoint, CaretRowHeight, LRect);
+    ImeSetCompositionPos(Handle, LCaretPoint, CaretRowHeight, LRect);
 
     if (FLast.ViewPosition.Row = LViewPosition.Row) and (FLast.ViewPosition.Column = LViewPosition.Column) then
       Exit;

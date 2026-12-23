@@ -631,7 +631,7 @@ function  JS_PromiseResult(ctx: PJSContext; promise: JSValueConst): JSValue; cde
 function  JS_IsPromise(val: JSValueConst): Boolean; cdecl; external QJS_LIB delayed;
 
 // ---------------------------------------------------------------------------
-//  DLL 함수 import — 런타임 확장 (sc_qjs_runtime)
+//  DLL 함수 import — 런타임 확장 (lumiquickjs runtime)
 // ---------------------------------------------------------------------------
 
 const

@@ -118,7 +118,7 @@ const
   ///   메시지가 소멸하는 함정이 있어(이 저장소 실측), 번역 파일 한 줄로 도장을 지울 수
   ///   있게 된다 — 그러면 '고정' 이 아니다. 문구를 바꿔야 하면 이 상수를 고친다.
   /// </remarks>
-  SC_PRINT_UNAUTHORIZED_MARK = '미인증 출력';
+  PRINT_UNAUTHORIZED_MARK = '미인증 출력';
 
   /// <summary>A4 용지 너비(mm).</summary>
   /// <remarks>
@@ -127,9 +127,9 @@ const
   ///   밖에서 알 수 없다. 문서가 제 용지를 아는 경우
   ///   (<see cref="IPrintPaper"/>)에는 그쪽이 이긴다.
   /// </remarks>
-  SC_PAPER_A4_WIDTH_MM = 210.0;
+  PAPER_A4_WIDTH_MM = 210.0;
   /// <summary>A4 용지 높이(mm).</summary>
-  SC_PAPER_A4_HEIGHT_MM = 297.0;
+  PAPER_A4_HEIGHT_MM = 297.0;
 
 type
   /// <summary>인쇄 권한 판정 결과.</summary>
@@ -155,7 +155,7 @@ type
   ///   지정하지 않은 앱의 종이에는 도장이 찍히지 않는다. 등록하지 않은 것을 거부로 치면
   ///   권한 서버와 상관없는 앱(편집기 따위)의 모든 인쇄에 「미인증 출력」이 박힌다.
   ///   주의: <b>검사를 켠 뒤로는 거부가 기본이다(fail-closed).</b> 권한을 못 얻은 출력에는 고정 문구
-  ///   (<see cref="SC_PRINT_UNAUTHORIZED_MARK"/>)가 박힌다 — <b>인쇄 자체를 막지는 않는다.</b>
+  ///   (<see cref="PRINT_UNAUTHORIZED_MARK"/>)가 박힌다 — <b>인쇄 자체를 막지는 않는다.</b>
   ///   막아 버리면 급할 때 아무것도 못 하고, 표시해 두면 그 종이가 어떤 경로로 나왔는지
   ///   나중에도 남는다.
   ///   주의: <b>라이선스·권한 서버 설정을 이 유닛이 알지 않는다.</b> 그 조건이 갖춰졌을 때만
@@ -656,7 +656,7 @@ uses
   System.Math,
   System.Log,
   Vcl.PrintDialog,
-  { SCPrintConfirmPrinter — 인쇄 직전에 어느 프린터로 보낼지 묻는다 }
+  { PrintConfirmPrinter — 인쇄 직전에 어느 프린터로 보낼지 묻는다 }
   System.Lang,
   Winapi.DXGI,
   Winapi.D3DCommon,
@@ -1066,8 +1066,8 @@ const
 
   { 주의: 기본 지면은 <b>A4</b> 다 — 픽셀 수를 박지 않고 공개 상수에서 계산한다.
     (210mm / 25.4 × 300 = 2480.3, 297mm / 25.4 × 300 = 3507.9) }
-  CFallbackPageWpx = Round(SC_PAPER_A4_WIDTH_MM / 25.4 * CFallbackPPI);
-  CFallbackPageHpx = Round(SC_PAPER_A4_HEIGHT_MM / 25.4 * CFallbackPPI);
+  CFallbackPageWpx = Round(PAPER_A4_WIDTH_MM / 25.4 * CFallbackPPI);
+  CFallbackPageHpx = Round(PAPER_A4_HEIGHT_MM / 25.4 * CFallbackPPI);
 
 {$REGION 'TPrintOptions'}
 
@@ -1132,7 +1132,7 @@ begin
   var LCenter := ARect.CenterPoint;
 
   ACanvas.DrawText(Text, LCenter.X + LHalfH * Sin(LRad), LCenter.Y - LHalfH * Cos(LRad),
-    SCToArgb(Color, Min(Max(Opacity, 0), 1)), taCenter, Angle);
+    ToArgb(Color, Min(Max(Opacity, 0), 1)), taCenter, Angle);
 end;
 
 {$ENDREGION}
@@ -1236,8 +1236,8 @@ begin
   var LH := AHeightMM;
   if (LW <= 0) or (LH <= 0) then
   begin
-    LW := SC_PAPER_A4_WIDTH_MM;
-    LH := SC_PAPER_A4_HEIGHT_MM;
+    LW := PAPER_A4_WIDTH_MM;
+    LH := PAPER_A4_HEIGHT_MM;
   end;
 
   Result := BuildPageInfo(Round(LW / 25.4 * LPPI), Round(LH / 25.4 * LPPI), LPPI, AOptions);
@@ -1328,7 +1328,7 @@ begin
     Exit;
   end;
 
-  Result := PageInfoFromPaperMM(SC_PAPER_A4_WIDTH_MM, SC_PAPER_A4_HEIGHT_MM, AOptions);
+  Result := PageInfoFromPaperMM(PAPER_A4_WIDTH_MM, PAPER_A4_HEIGHT_MM, AOptions);
 end;
 
 class function TPrintJob.PageInfoFromPrinter(const AOptions: TPrintOptions): TPrintPageInfo;
@@ -1544,7 +1544,7 @@ begin
     주의: 검사는 옵트인이다(RequireAuthorization) — 켜지 않은 앱에는 묻지도 찍지도 않는다. }
   if FRequireAuthorization and not IsPrintAuthorized(AOptions.Title) then
   begin
-    Result := TPrintWatermark.Make(SC_PRINT_UNAUTHORIZED_MARK);
+    Result := TPrintWatermark.Make(PRINT_UNAUTHORIZED_MARK);
     { 기관 도장보다 눈에 띄어야 한다 — 못 보고 넘기면 표시한 뜻이 없다. }
     Result.Opacity := 0.18;
 
@@ -1635,7 +1635,7 @@ begin
 
       var LChoice: TPrintResult;
       var LPrinterBefore := Vcl.Printers.Printer.PrinterIndex;
-      if not SCPrintConfirmPrinter(LMaxPage, LChoice) then
+      if not PrintConfirmPrinter(LMaxPage, LChoice) then
       begin
         Exit;
       end;
@@ -2170,7 +2170,7 @@ initialization
   PrintersResStrings[3].Res := @SPrintPermissionQueryFailedFormat; PrintersResStrings[3].Name := 'SPrintPermissionQueryFailedFormat';
   PrintersResStrings[4].Res := @SPrintPolicyWatermarkSetFormat; PrintersResStrings[4].Name := 'SPrintPolicyWatermarkSetFormat';
   PrintersResStrings[5].Res := @SPrintPolicyWatermarkOverridesJobFormat; PrintersResStrings[5].Name := 'SPrintPolicyWatermarkOverridesJobFormat';
-  SCRegisterResStrings('Vcl.Printers', PrintersResStrings);
+  RegisterLangStrings('Vcl.Printers', PrintersResStrings);
   { Vcl.Printers }
 
   // 이 모듈(BPL)의 지연 임포트도 DLL 폴백을 받게 한다 — 훅 자리는 모듈마다 따로다(System.DllLoader.InstallFallbackAt).
@@ -2189,6 +2189,6 @@ finalization
   { Vcl.Printers }
 
   FreeAndNil(ThePrinter);
-  SCUnregisterResStrings(PrintersResStrings);
+  UnregisterLangStrings(PrintersResStrings);
 
 end.

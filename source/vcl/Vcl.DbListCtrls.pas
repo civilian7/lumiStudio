@@ -47,7 +47,7 @@ type
   /// </summary>
   /// <remarks>
   ///   주의: 스캔이 끝나며 나가는 「데이터셋이 바뀌었다」 통지는 메아리다. 그것에 다시 읽으면 읽기가 읽기를
-  ///   불러 끝나지 않는다 — <c>SCIsScanEcho</c> 와 읽는 중 표시 둘로 걸러 낸다.
+  ///   불러 끝나지 않는다 — <c>IsScanEcho</c> 와 읽는 중 표시 둘로 걸러 낸다.
   /// </remarks>
   TDbListLink = class(TDataLink)
   strict private
@@ -520,7 +520,7 @@ end;
 
 procedure TDbListLink.DataSetChanged;
 begin
-  if SCIsScanEcho(DataSet) then
+  if IsScanEcho(DataSet) then
   begin
     Exit;
   end;
@@ -545,8 +545,8 @@ begin
      (DataSet.RecordCount = FLoadedCount) then
   begin
     var LKnown: Cardinal;
-    LOnlyMoved := FRowHashes.TryGetValue(SCCurrentRow(DataSet), LKnown) and
-      (LKnown = SCRecordFingerprint(DataSet));
+    LOnlyMoved := FRowHashes.TryGetValue(DataSetCurrentRow(DataSet), LKnown) and
+      (LKnown = RecordFingerprint(DataSet));
   end;
 
   if not LOnlyMoved then
@@ -571,7 +571,7 @@ begin
   // 목록을 채우며 읽는 행의 지문을 적어 둔다(DataSetChanged 참조).
   if FReading and (DataSet <> nil) then
   begin
-    FRowHashes.AddOrSetValue(ARow, SCRecordFingerprint(DataSet));
+    FRowHashes.AddOrSetValue(ARow, RecordFingerprint(DataSet));
   end;
 end;
 
@@ -663,7 +663,7 @@ begin
     else
     begin
       // 목록은 전 레코드를 한 번에 보인다 — 나눠 가져오는 데이터셋이면 남은 행을 마저 가져온 뒤에 센다.
-      SCFetchAllRows(DataSet);
+      FetchAllRows(DataSet);
 
       var LCursor := Cursor;
       LCursor.BeginScan;
@@ -680,7 +680,7 @@ begin
             LCursor.MoveTo(LRow);
             if LCursor.RecNo = LRow then
             begin
-              FRowHashes.AddOrSetValue(LRow, SCRecordFingerprint(DataSet));
+              FRowHashes.AddOrSetValue(LRow, RecordFingerprint(DataSet));
             end;
           end;
         end;
@@ -725,7 +725,7 @@ begin
   var LRow := -1;
   if Active and (DataSet <> nil) then
   begin
-    LRow := SCCurrentRow(DataSet);
+    LRow := DataSetCurrentRow(DataSet);
   end;
 
   FSyncing := True;
@@ -754,7 +754,7 @@ begin
     Exit;
   end;
 
-  if SCCurrentRow(DataSet) = ARow then
+  if DataSetCurrentRow(DataSet) = ARow then
   begin
     Exit;
   end;
@@ -827,7 +827,7 @@ begin
   { 주의: 글자 필드에 날짜가 아닌 값이 들어 있으면 변환이 예외다. 이 호출은 데이터셋 통지 안에서 돌므로
     예외를 올리면 Post·Open 이 실패한 것으로 보인다 — 그 레코드만 0 으로 둔다. }
   try
-    Result := SCFieldAsDateTime(LField);
+    Result := FieldAsDateTime(LField);
   except
     on EConvertError do
     begin

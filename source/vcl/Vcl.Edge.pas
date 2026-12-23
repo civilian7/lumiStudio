@@ -36,19 +36,19 @@ const
   ///   주의: 네이티브 콜백은 이 메시지를 <b>Post</b> 하기만 한다 — 실제 초기화는
   ///   <c>WMWebViewReady</c> 가 한다(그 설명 참조).
   /// </remarks>
-  SC_WM_WEBVIEW_READY = WM_USER + $5C1;
+  WM_WEBVIEW_READY = WM_USER + $5C1;
   /// <summary>페이지가 <c>window.chrome.webview.postMessage</c>(JS 쪽)로 보낸 메시지가 도착했다는 자기 창 통보.</summary>
   /// <remarks>
   ///   주의: 네이티브 콜백(<c>WV_MessageCB</c>)은 문자열을 힙에 복사해 이 메시지로 <b>Post</b> 만
   ///   한다 — 실제 <c>OnWebMessage</c> 발생은 <c>WMWebViewMessage</c> 가 한다
-  ///   (<c>SC_WM_WEBVIEW_READY</c> 와 같은 이유: <b>재진입 금지</b>).
+  ///   (<c>WM_WEBVIEW_READY</c> 와 같은 이유: <b>재진입 금지</b>).
   ///   <para>주의: <b>스레드 때문이 아니다.</b> 이 주석은 오래 「다른 스레드에서 올 수 있어」라고
   ///   적고 있었는데, 실측하면 <b>WebView 를 만든 그 스레드(= 메인)로만</b> 온다 —
   ///   <c>WV_MessageCB</c> 의 실측 기록 참조.</para>
   /// </remarks>
-  SC_WM_WEBVIEW_MESSAGE = WM_USER + $5C2;
+  WM_WEBVIEW_MESSAGE = WM_USER + $5C2;
   /// <summary>문서 생성 스크립트가 첫 문서의 DOMContentLoaded 에 보내는 내부 신호 — 앱에는 넘기지 않는다.</summary>
-  SC_WV_SHOWN_MESSAGE = '{"__sc":"shown"}';
+  WV_SHOWN_MESSAGE = '{"__sc":"shown"}';
 
 type
   /// <summary>탐색 완료 이벤트. ASuccess=True 이면 성공, AStatusCode 는 HTTP 상태코드.</summary>
@@ -627,9 +627,9 @@ type
     function  ResolveBackgroundColor: TColor;
     /// <summary><see cref="FDeferredMessages"/> 에 쌓인 힙 문자열을 전부 해제하고 비운다.</summary>
     procedure ClearDeferredMessages;
-    /// <summary>큐에 남은 <c>SC_WM_WEBVIEW_MESSAGE</c> 를 꺼내 실린 문자열을 해제합니다.</summary>
+    /// <summary>큐에 남은 <c>WM_WEBVIEW_MESSAGE</c> 를 꺼내 실린 문자열을 해제합니다.</summary>
     /// <remarks>주의: 창이 파괴되면 큐는 통째로 버려지고 <c>LParam</c> 의 힙 문자열은 아무도
-    ///   해제하지 않는다. 기존 <c>SC_WM_WEBVIEW_READY</c> 는 <c>LParam</c> 이 0 이라
+    ///   해제하지 않는다. 기존 <c>WM_WEBVIEW_READY</c> 는 <c>LParam</c> 이 0 이라
     ///   그 걱정이 없었지만, <b>페이로드를 실은 메시지에는 그 논리가 성립하지 않는다.</b></remarks>
     procedure DrainQueuedMessages;
     /// <summary>보관 직전에 큐에 남은 메시지를 <see cref="FParkedMessages"/> 로 거둔다.</summary>
@@ -676,7 +676,7 @@ type
     ///   스레드로 오지만(<c>WV_MessageCB</c> 참조), WebView2 <b>자기 스택 위</b>라 그 안에서
     ///   VCL 이벤트를 내면 사용자 핸들러가 네이티브를 되부를 수 있다.</para>
     /// </remarks>
-    procedure WMWebViewMessage(var AMessage: TMessage); message SC_WM_WEBVIEW_MESSAGE;
+    procedure WMWebViewMessage(var AMessage: TMessage); message WM_WEBVIEW_MESSAGE;
     /// <summary>준비 통보를 받아 <b>실제 초기화</b>를 한다(크기·줌·가상 호스트·탐색).</summary>
     /// <param name="AMessage">창 메시지.</param>
     /// <remarks>
@@ -687,7 +687,7 @@ type
     ///   <para>메시지로 미루면 <b>창이 파괴될 때 큐의 메시지도 함께 사라지므로</b>
     ///   OS 가 대신 막아 준다. 타이밍을 우리가 따질 일이 없어진다.</para>
     /// </remarks>
-    procedure WMWebViewReady(var AMessage: TMessage); message SC_WM_WEBVIEW_READY;
+    procedure WMWebViewReady(var AMessage: TMessage); message WM_WEBVIEW_READY;
     function  IsZoomFactorStored: Boolean;
   protected
     /// <summary>탭으로 들어오면 페이지 안으로 포커스를 넘깁니다.</summary>
@@ -936,7 +936,7 @@ type
     ///   주의: 메시지 펌프를 도는 <b>동기 대기</b>다 — UI 스레드에서만, 짧은 조회에만 쓴다.
     ///   본문처럼 길이를 모르는 것은 이것으로 가져오지 말고 <see cref="OnWebMessage"/> 로 받는다.
     ///   주의: 네이티브가 대기 중 <b>메시지 펌프를 그대로 돌린다</b> — 그래서 이 호출
-    ///   한복판에서 <c>SC_WM_WEBVIEW_MESSAGE</c> 가 재진입할 수 있다. 큐에 그대로
+    ///   한복판에서 <c>WM_WEBVIEW_MESSAGE</c> 가 재진입할 수 있다. 큐에 그대로
     ///   되돌리면(재-Post) 네이티브 펌프의 안쪽 루프가 절대 비지 않아 <b>무한 루프</b>가
     ///   되므로, 이 호출이 도는 동안 도착한 메시지는 처리를 미뤄 두었다가 이 호출이
     ///   끝난 직후 한 번에 <see cref="OnWebMessage"/> 를 낸다(<c>WMWebViewMessage</c> 참조).
@@ -1356,11 +1356,11 @@ type
 ///   (<c>TWebBrowser</c>)가 같은 모양을 쓰도록 공개한다 — 두 벌이 되면 한쪽만 고쳐진다.
 ///   주의: <b>테마가 바뀌면 다시 만들어야 한다</b>(색이 값으로 박힌다).
 /// </remarks>
-function SCWebViewPageThemeScript(const AExtraCss: string; AScheme: TWebViewColorScheme;
+function WebViewPageThemeScript(const AExtraCss: string; AScheme: TWebViewColorScheme;
   const AExtraJs: string = ''): string;
 
 /// <summary>지금 테마에 맞는 WebView2 색 구성표 값(1 = LIGHT · 2 = DARK).</summary>
-function SCWebViewPreferredColorScheme: Integer;
+function WebViewPreferredColorScheme: Integer;
 
 resourcestring
   SWebViewAbiMismatchFormat = 'lumiwebview.dll 판 번호가 맞지 않아 웹뷰를 만들지 않았습니다(DLL %d, 필요 %d) — 같은 판으로 다시 배포하십시오';
@@ -1405,7 +1405,7 @@ const
 { ---- lumiwebview.dll 임포트 (implementation-level, 패키지 유닛 충돌 방지) ---- }
 
 const
-  SC_WEBVIEW_DLL = 'lumiwebview.dll';   // 32/64 동일명(32비트는 dll\win32 배포)
+  WEBVIEW_DLL = 'lumiwebview.dll';   // 32/64 동일명(32비트는 dll\win32 배포)
 
 type
   { 콜백 타입 — 모두 stdcall }
@@ -1432,106 +1432,106 @@ const
 
 { 판 번호 — 주의: 옛 DLL 에도 있는 export 라 판 번호를 가르기 전에 불러도 안전하다. }
 function  WV_GetVersion: Integer; stdcall;
-  external SC_WEBVIEW_DLL name 'WebView_GetVersion' delayed;
+  external WEBVIEW_DLL name 'WebView_GetVersion' delayed;
 
 { 사전 초기화 / 전역 설정 — WebViewLib.h 의 선언을 그대로 옮긴 것.
   주의: WebView_PreInitialize 는 <b>웹뷰 핸들을 받지 않는다</b>(전역이다).
   주의: 인자 하나만 어긋나도 컴파일은 통과하고 호출하는 순간 스택이 틀어진다. }
 procedure WV_PreInitialize(AUserDataFolder: PWideChar); stdcall;
-  external SC_WEBVIEW_DLL name 'WebView_PreInitialize' delayed;
+  external WEBVIEW_DLL name 'WebView_PreInitialize' delayed;
 procedure WV_Prewarm(ACount: Integer; AUserDataFolder: PWideChar); stdcall;
-  external SC_WEBVIEW_DLL name 'WebView_Prewarm' delayed;
+  external WEBVIEW_DLL name 'WebView_Prewarm' delayed;
 function  WV_SetWebSecurityEnabled(AEnabled: Integer): Integer; stdcall;
-  external SC_WEBVIEW_DLL name 'WebView_SetWebSecurityEnabled' delayed;
+  external WEBVIEW_DLL name 'WebView_SetWebSecurityEnabled' delayed;
 
 { 인스턴스 설정 — AValue 는 참거짓 0/1, 단 'defaultBackgroundColor' 만 $AARRGGBB. }
 procedure WV_SetSetting(AWebView: Pointer; ASettingName: PWideChar; AValue: Integer); stdcall;
-  external SC_WEBVIEW_DLL name 'WebView_SetSetting' delayed;
+  external WEBVIEW_DLL name 'WebView_SetSetting' delayed;
 
 { 생명주기 — 주의: 판 200: 배경색(ABgArgb, $AARRGGBB)과 플래그(WV_CREATE_START_HIDDEN)를 생성 인자로 받는다. }
 function  WV_CreateAsync(AParentHwnd: HWND; AX, AY, AW, AH: Integer; AUserDataFolder: PWideChar;
   ABgArgb: Integer; AFlags: Integer; AReadyCb: TWVReadyCB; AUserData: Pointer): Pointer; stdcall;
-  external SC_WEBVIEW_DLL name 'WebView_CreateAsync' delayed;
+  external WEBVIEW_DLL name 'WebView_CreateAsync' delayed;
 function  WV_IsReady(AWebView: Pointer): Integer; stdcall;
-  external SC_WEBVIEW_DLL name 'WebView_IsReady' delayed;
+  external WEBVIEW_DLL name 'WebView_IsReady' delayed;
 procedure WV_Destroy(AWebView: Pointer); stdcall;
-  external SC_WEBVIEW_DLL name 'WebView_Destroy' delayed;
+  external WEBVIEW_DLL name 'WebView_Destroy' delayed;
 { 주의: <b>앱이 끝나는 중임을 DLL 에 알린다</b> — 이 뒤로 <c>WV_Destroy</c> 는 COM 을 정중히
   풀지 않고 참조를 <b>떼어 버린다</b>. 컨트롤러를 정상 해제하면 브라우저 프로세스와 IPC
   왕복이 인스턴스마다 수백 ms 씩 들어, 탭이 여럿이면 창이 사라진 뒤로도 프로세스가 한참
   남는다. 브라우저·렌더러 프로세스는 kill-on-close Job 이 거둔다. }
 procedure WV_BeginShutdown; stdcall;
-  external SC_WEBVIEW_DLL name 'WebView_BeginShutdown' delayed;
+  external WEBVIEW_DLL name 'WebView_BeginShutdown' delayed;
 function  WV_IsRuntimeInstalled: Integer; stdcall;
-  external SC_WEBVIEW_DLL name 'WebView_IsRuntimeInstalled' delayed;
+  external WEBVIEW_DLL name 'WebView_IsRuntimeInstalled' delayed;
 
 { 창 관리 }
 procedure WV_Resize(AWebView: Pointer; AX, AY, AW, AH: Integer); stdcall;
-  external SC_WEBVIEW_DLL name 'WebView_Resize' delayed;
+  external WEBVIEW_DLL name 'WebView_Resize' delayed;
 { 보관·되붙이기 — 호스트 창이 사라지기 전에 WV_Park, 새 창이 서면 WV_Reparent.
   주의: WV_Reparent 는 옮기기 전의 보임 상태를 되살린다. }
 procedure WV_Park(AWebView: Pointer); stdcall;
-  external SC_WEBVIEW_DLL name 'WebView_Park' delayed;
+  external WEBVIEW_DLL name 'WebView_Park' delayed;
 procedure WV_Reparent(AWebView: Pointer; ANewParent: HWND); stdcall;
-  external SC_WEBVIEW_DLL name 'WebView_Reparent' delayed;
+  external WEBVIEW_DLL name 'WebView_Reparent' delayed;
 procedure WV_SetVisible(AWebView: Pointer; AVisible: Integer); stdcall;
-  external SC_WEBVIEW_DLL name 'WebView_SetVisible' delayed;
+  external WEBVIEW_DLL name 'WebView_SetVisible' delayed;
 { 포커스. WV_MoveFocus 의 AReason: 0=프로그램적, 1=다음(Tab), 2=이전(Shift+Tab). }
 procedure WV_MoveFocus(AWebView: Pointer; AReason: Integer); stdcall;
-  external SC_WEBVIEW_DLL name 'WebView_MoveFocus' delayed;
+  external WEBVIEW_DLL name 'WebView_MoveFocus' delayed;
 procedure WV_SetMoveFocusRequestedCallback(AWebView: Pointer; ACb: TWVMoveFocusCB; AUserData: Pointer); stdcall;
-  external SC_WEBVIEW_DLL name 'WebView_SetMoveFocusRequestedCallback' delayed;
+  external WEBVIEW_DLL name 'WebView_SetMoveFocusRequestedCallback' delayed;
 
 { 탐색 }
 function  WV_Navigate(AWebView: Pointer; AUrl: PWideChar): Integer; stdcall;
-  external SC_WEBVIEW_DLL name 'WebView_Navigate' delayed;
+  external WEBVIEW_DLL name 'WebView_Navigate' delayed;
 procedure WV_GoBack(AWebView: Pointer); stdcall;
-  external SC_WEBVIEW_DLL name 'WebView_GoBack' delayed;
+  external WEBVIEW_DLL name 'WebView_GoBack' delayed;
 procedure WV_GoForward(AWebView: Pointer); stdcall;
-  external SC_WEBVIEW_DLL name 'WebView_GoForward' delayed;
+  external WEBVIEW_DLL name 'WebView_GoForward' delayed;
 procedure WV_Reload(AWebView: Pointer); stdcall;
-  external SC_WEBVIEW_DLL name 'WebView_Reload' delayed;
+  external WEBVIEW_DLL name 'WebView_Reload' delayed;
 procedure WV_Stop(AWebView: Pointer); stdcall;
-  external SC_WEBVIEW_DLL name 'WebView_Stop' delayed;
+  external WEBVIEW_DLL name 'WebView_Stop' delayed;
 function  WV_CanGoBack(AWebView: Pointer): Integer; stdcall;
-  external SC_WEBVIEW_DLL name 'WebView_CanGoBack' delayed;
+  external WEBVIEW_DLL name 'WebView_CanGoBack' delayed;
 function  WV_CanGoForward(AWebView: Pointer): Integer; stdcall;
-  external SC_WEBVIEW_DLL name 'WebView_CanGoForward' delayed;
+  external WEBVIEW_DLL name 'WebView_CanGoForward' delayed;
 function  WV_GetSource(AWebView: Pointer; ABuf: PWideChar; ABufLen: Integer): Integer; stdcall;
-  external SC_WEBVIEW_DLL name 'WebView_GetSource' delayed;
+  external WEBVIEW_DLL name 'WebView_GetSource' delayed;
 
 { 가상 호스트 — 로컬 폴더를 https 호스트처럼 보이게 한다 }
 procedure WV_AddVirtualHost(AWebView: Pointer; AHostName, AFolderPath: PWideChar); stdcall;
-  external SC_WEBVIEW_DLL name 'WebView_AddVirtualHost' delayed;
+  external WEBVIEW_DLL name 'WebView_AddVirtualHost' delayed;
 procedure WV_NavigateToString(AWebView: Pointer; AHtml: PWideChar); stdcall;
-  external SC_WEBVIEW_DLL name 'WebView_NavigateToString' delayed;
+  external WEBVIEW_DLL name 'WebView_NavigateToString' delayed;
 
 { 아카이브 — zip 을 메모리에서 그대로 서빙(가상 호스트의 대안). 헤더 주석:
   "In-memory zip — 버퍼는 내부 복사(무-디스크)". }
 procedure WV_SetArchiveMemory(AWebView: Pointer; AData: Pointer; ALen: Integer;
   APassword: PWideChar); stdcall;
-  external SC_WEBVIEW_DLL name 'WebView_SetArchiveMemory' delayed;
+  external WEBVIEW_DLL name 'WebView_SetArchiveMemory' delayed;
 
 
 { 줌 }
 procedure WV_SetZoomFactor(AWebView: Pointer; AZoom: Double); stdcall;
-  external SC_WEBVIEW_DLL name 'WebView_SetZoomFactor' delayed;
+  external WEBVIEW_DLL name 'WebView_SetZoomFactor' delayed;
 
 { 바깥에서 끌어온 것을 WebView2 가 받을지. 0 이면 사양해 호스트 창의 드롭 대상으로 넘긴다. }
 procedure WV_SetAllowExternalDrop(AWebView: Pointer; AAllow: Integer); stdcall;
-  external SC_WEBVIEW_DLL name 'WebView_SetAllowExternalDrop' delayed;
+  external WEBVIEW_DLL name 'WebView_SetAllowExternalDrop' delayed;
 
 { 스크립트 }
 procedure WV_ExecuteScript(AWebView: Pointer; AScript: PWideChar); stdcall;
-  external SC_WEBVIEW_DLL name 'WebView_ExecuteScript' delayed;
+  external WEBVIEW_DLL name 'WebView_ExecuteScript' delayed;
 function  WV_ExecuteScriptSync(AWebView: Pointer; AScript: PWideChar;
   AResultBuf: PWideChar; AResultBufLen: Integer; ATimeoutMs: DWORD): Integer; stdcall;
-  external SC_WEBVIEW_DLL name 'WebView_ExecuteScriptSync' delayed;
+  external WEBVIEW_DLL name 'WebView_ExecuteScriptSync' delayed;
 
 { PDF — 지금 페이지를 파일로. 주의: 동기다(네이티브가 최대 30초 기다린다). }
 function  WV_PrintToPdf(AWebView: Pointer; AFilePath: PWideChar;
   AOrientation: Integer; AScaleFactor: Double; AHeaderFooter: Integer): Integer; stdcall;
-  external SC_WEBVIEW_DLL name 'WebView_PrintToPdf' delayed;
+  external WEBVIEW_DLL name 'WebView_PrintToPdf' delayed;
 
 { 네이티브의 인쇄 설정 — <b>필드 차례와 형이 WebViewLib.h 와 한 글자도 달라서는 안 된다</b>.
   주의: <c>StructSize</c> 를 채워 보낸다: 이 구조체는 앞으로 늘어나고, 뒤에 붙은 필드는 보낸 쪽이
@@ -1559,35 +1559,35 @@ type
 
 function  WV_PrintToPdfEx(AWebView: Pointer; AFilePath: PWideChar;
   ASettings: PWVPrintSettings; ACb: TWVPrintDoneCB; AUserData: Pointer): Integer; stdcall;
-  external SC_WEBVIEW_DLL name 'WebView_PrintToPdfEx' delayed;
+  external WEBVIEW_DLL name 'WebView_PrintToPdfEx' delayed;
 
 function  WV_Print(AWebView: Pointer; ASettings: PWVPrintSettings; AShowDialog: Integer;
   ACb: TWVPrintDoneCB; AUserData: Pointer): Integer; stdcall;
-  external SC_WEBVIEW_DLL name 'WebView_Print' delayed;
+  external WEBVIEW_DLL name 'WebView_Print' delayed;
 
 { 메시지 — 델파이 ↔ 페이지 양방향 통신 }
 procedure WV_SetMessageCallback(AWebView: Pointer; ACb: TWVMessageCB; AUserData: Pointer); stdcall;
-  external SC_WEBVIEW_DLL name 'WebView_SetMessageCallback' delayed;
+  external WEBVIEW_DLL name 'WebView_SetMessageCallback' delayed;
 
 { 프로세스가 죽었다 — 인자 셋을 하나라도 바꾸면 스택이 어긋난다(컴파일은 통과한다). }
 type
   TWVProcessFailedCB = procedure(AWebView: Pointer; AKind: Integer; AUserData: Pointer); stdcall;
 
 procedure WV_SetProcessFailedCallback(AWebView: Pointer; ACb: TWVProcessFailedCB; AUserData: Pointer); stdcall;
-  external SC_WEBVIEW_DLL name 'WebView_SetProcessFailedCallback' delayed;
+  external WEBVIEW_DLL name 'WebView_SetProcessFailedCallback' delayed;
 procedure WV_PostWebMessage(AWebView: Pointer; AJson: PWideChar); stdcall;
-  external SC_WEBVIEW_DLL name 'WebView_PostWebMessage' delayed;
+  external WEBVIEW_DLL name 'WebView_PostWebMessage' delayed;
 
 { 이벤트 콜백 등록 }
 procedure WV_SetNavigationCompletedCallback(AWebView: Pointer; ACb: TWVNavCompletedCB; AUserData: Pointer); stdcall;
-  external SC_WEBVIEW_DLL name 'WebView_SetNavigationCompletedCallback' delayed;
+  external WEBVIEW_DLL name 'WebView_SetNavigationCompletedCallback' delayed;
 procedure WV_SetDocumentTitleChangedCallback(AWebView: Pointer; ACb: TWVTitleCB; AUserData: Pointer); stdcall;
-  external SC_WEBVIEW_DLL name 'WebView_SetDocumentTitleChangedCallback' delayed;
+  external WEBVIEW_DLL name 'WebView_SetDocumentTitleChangedCallback' delayed;
 procedure WV_SetSourceChangedCallback(AWebView: Pointer; ACb: TWVSourceCB; AUserData: Pointer); stdcall;
-  external SC_WEBVIEW_DLL name 'WebView_SetSourceChangedCallback' delayed;
+  external WEBVIEW_DLL name 'WebView_SetSourceChangedCallback' delayed;
 { accelerator 키 — 주의: 이것을 걸지 않으면 페이지에 포커스가 있을 때 호스트 단축키가 통째로 사라진다. }
 procedure WV_SetAcceleratorKeyCallback(AWebView: Pointer; ACb: TWVAccelKeyCB; AUserData: Pointer); stdcall;
-  external SC_WEBVIEW_DLL name 'WebView_SetAcceleratorKeyCallback' delayed;
+  external WEBVIEW_DLL name 'WebView_SetAcceleratorKeyCallback' delayed;
 
 { 권한 · 스크립트 대화상자 · 컨텍스트 메뉴 — WebViewLib.h 를 그대로 옮긴 것.
   주의: <b>레코드의 필드 차례·형이 C 구조체와 한 글자도 달라서는 안 된다</b>(정렬도 기본값 그대로 둔다 —
@@ -1634,18 +1634,18 @@ const
   WV_MENU_ITEM_KIND_COMMAND = 0;
 
 procedure WV_SetPermissionRequestedCallback(AWebView: Pointer; ACb: TWVPermissionCB; AUserData: Pointer); stdcall;
-  external SC_WEBVIEW_DLL name 'WebView_SetPermissionRequestedCallback' delayed;
+  external WEBVIEW_DLL name 'WebView_SetPermissionRequestedCallback' delayed;
 procedure WV_SetScriptDialogCallback(AWebView: Pointer; ACb: TWVScriptDialogCB; AUserData: Pointer); stdcall;
-  external SC_WEBVIEW_DLL name 'WebView_SetScriptDialogCallback' delayed;
+  external WEBVIEW_DLL name 'WebView_SetScriptDialogCallback' delayed;
 procedure WV_SetContextMenuCallback(AWebView: Pointer; ACb: TWVContextMenuCB; AUserData: Pointer); stdcall;
-  external SC_WEBVIEW_DLL name 'WebView_SetContextMenuCallback' delayed;
+  external WEBVIEW_DLL name 'WebView_SetContextMenuCallback' delayed;
 
 { 첫 칠 테마 — WebViewLib.h 의 WebView_SetDocumentCreatedScript·WebView_SetPreferredColorScheme.
   AScheme: 0 = AUTO · 1 = LIGHT · 2 = DARK. }
 procedure WV_SetDocumentCreatedScript(AWebView: Pointer; AScript: PWideChar); stdcall;
-  external SC_WEBVIEW_DLL name 'WebView_SetDocumentCreatedScript' delayed;
+  external WEBVIEW_DLL name 'WebView_SetDocumentCreatedScript' delayed;
 procedure WV_SetPreferredColorScheme(AWebView: Pointer; AScheme: Integer); stdcall;
-  external SC_WEBVIEW_DLL name 'WebView_SetPreferredColorScheme' delayed;
+  external WEBVIEW_DLL name 'WebView_SetPreferredColorScheme' delayed;
 
 { 확장 API(API 수준 1) — WebViewLib.h 의 「확장 API」 절.
   주의: 판 200 DLL 에 <b>덧붙인</b> export 라 WV_CheckAbi 로는 갈리지 않는다. 부르기 전에 WV_ExtAvailable 을
@@ -1676,54 +1676,54 @@ type
   TWVCookiesCB = procedure(AWebView: Pointer; AResult: Integer; ACookies: PWideChar; AUserData: Pointer); stdcall;
 
 function WV_AddRequestFilter(AWebView: Pointer; APattern: PWideChar; AContext: Integer): Integer; stdcall;
-  external SC_WEBVIEW_DLL name 'WebView_AddRequestFilter' delayed;
+  external WEBVIEW_DLL name 'WebView_AddRequestFilter' delayed;
 function WV_RemoveRequestFilter(AWebView: Pointer; APattern: PWideChar; AContext: Integer): Integer; stdcall;
-  external SC_WEBVIEW_DLL name 'WebView_RemoveRequestFilter' delayed;
+  external WEBVIEW_DLL name 'WebView_RemoveRequestFilter' delayed;
 procedure WV_SetWebResourceRequestedCallback(AWebView: Pointer; ACb: TWVWebRequestCB; AUserData: Pointer); stdcall;
-  external SC_WEBVIEW_DLL name 'WebView_SetWebResourceRequestedCallback' delayed;
+  external WEBVIEW_DLL name 'WebView_SetWebResourceRequestedCallback' delayed;
 function WV_RequestSetHeader(ARequest: Pointer; AName, AValue: PWideChar): Integer; stdcall;
-  external SC_WEBVIEW_DLL name 'WebView_RequestSetHeader' delayed;
+  external WEBVIEW_DLL name 'WebView_RequestSetHeader' delayed;
 function WV_RequestRemoveHeader(ARequest: Pointer; AName: PWideChar): Integer; stdcall;
-  external SC_WEBVIEW_DLL name 'WebView_RequestRemoveHeader' delayed;
+  external WEBVIEW_DLL name 'WebView_RequestRemoveHeader' delayed;
 function WV_RequestSetResponse(ARequest: Pointer; AStatusCode: Integer; AReason, AHeaders: PWideChar;
   ABody: Pointer; ABodyLen: Integer): Integer; stdcall;
-  external SC_WEBVIEW_DLL name 'WebView_RequestSetResponse' delayed;
+  external WEBVIEW_DLL name 'WebView_RequestSetResponse' delayed;
 function WV_SetWebResourceResponseReceivedCallback(AWebView: Pointer; AMinStatus: Integer;
   ACb: TWVWebResponseCB; AUserData: Pointer): Integer; stdcall;
-  external SC_WEBVIEW_DLL name 'WebView_SetWebResourceResponseReceivedCallback' delayed;
+  external WEBVIEW_DLL name 'WebView_SetWebResourceResponseReceivedCallback' delayed;
 function WV_NavigateWithRequest(AWebView: Pointer; AUri, AMethod, AHeaders: PWideChar;
   ABody: Pointer; ABodyLen: Integer): Integer; stdcall;
-  external SC_WEBVIEW_DLL name 'WebView_NavigateWithRequest' delayed;
+  external WEBVIEW_DLL name 'WebView_NavigateWithRequest' delayed;
 function WV_AddCookie(AWebView: Pointer; AName, AValue, ADomain, APath: PWideChar;
   AIsHttpOnly, AIsSecure: Integer; AExpiresUnix: Double): Integer; stdcall;
-  external SC_WEBVIEW_DLL name 'WebView_AddCookie' delayed;
+  external WEBVIEW_DLL name 'WebView_AddCookie' delayed;
 function WV_DeleteCookies(AWebView: Pointer; AName, ADomain, APath: PWideChar): Integer; stdcall;
-  external SC_WEBVIEW_DLL name 'WebView_DeleteCookies' delayed;
+  external WEBVIEW_DLL name 'WebView_DeleteCookies' delayed;
 function WV_DeleteAllCookies(AWebView: Pointer): Integer; stdcall;
-  external SC_WEBVIEW_DLL name 'WebView_DeleteAllCookies' delayed;
+  external WEBVIEW_DLL name 'WebView_DeleteAllCookies' delayed;
 function WV_DeleteCookiesForUri(AWebView: Pointer; AUri: PWideChar; ACb: TWVResultCB;
   AUserData: Pointer): Integer; stdcall;
-  external SC_WEBVIEW_DLL name 'WebView_DeleteCookiesForUri' delayed;
+  external WEBVIEW_DLL name 'WebView_DeleteCookiesForUri' delayed;
 function WV_GetCookies(AWebView: Pointer; AUri: PWideChar; ACb: TWVCookiesCB;
   AUserData: Pointer): Integer; stdcall;
-  external SC_WEBVIEW_DLL name 'WebView_GetCookies' delayed;
+  external WEBVIEW_DLL name 'WebView_GetCookies' delayed;
 function WV_ClearBrowsingData(AWebView: Pointer; AKinds: Integer; AStartUnix, AEndUnix: Double;
   ACb: TWVResultCB; AUserData: Pointer): Integer; stdcall;
-  external SC_WEBVIEW_DLL name 'WebView_ClearBrowsingData' delayed;
+  external WEBVIEW_DLL name 'WebView_ClearBrowsingData' delayed;
 function WV_GetRasterizationScale(AWebView: Pointer; out AScale: Double): Integer; stdcall;
-  external SC_WEBVIEW_DLL name 'WebView_GetRasterizationScale' delayed;
+  external WEBVIEW_DLL name 'WebView_GetRasterizationScale' delayed;
 function WV_SetRasterizationScale(AWebView: Pointer; AScale: Double): Integer; stdcall;
-  external SC_WEBVIEW_DLL name 'WebView_SetRasterizationScale' delayed;
+  external WEBVIEW_DLL name 'WebView_SetRasterizationScale' delayed;
 function WV_SetShouldDetectMonitorScaleChanges(AWebView: Pointer; ADetect: Integer): Integer; stdcall;
-  external SC_WEBVIEW_DLL name 'WebView_SetShouldDetectMonitorScaleChanges' delayed;
+  external WEBVIEW_DLL name 'WebView_SetShouldDetectMonitorScaleChanges' delayed;
 function WV_SyncRasterizationScale(AWebView: Pointer): Integer; stdcall;
-  external SC_WEBVIEW_DLL name 'WebView_SyncRasterizationScale' delayed;
+  external WEBVIEW_DLL name 'WebView_SyncRasterizationScale' delayed;
 function WV_TrySuspend(AWebView: Pointer; ACb: TWVResultCB; AUserData: Pointer): Integer; stdcall;
-  external SC_WEBVIEW_DLL name 'WebView_TrySuspend' delayed;
+  external WEBVIEW_DLL name 'WebView_TrySuspend' delayed;
 function WV_Resume(AWebView: Pointer): Integer; stdcall;
-  external SC_WEBVIEW_DLL name 'WebView_Resume' delayed;
+  external WEBVIEW_DLL name 'WebView_Resume' delayed;
 function WV_SetMemoryUsageTargetLevel(AWebView: Pointer; ALevel: Integer): Integer; stdcall;
-  external SC_WEBVIEW_DLL name 'WebView_SetMemoryUsageTargetLevel' delayed;
+  external WEBVIEW_DLL name 'WebView_SetMemoryUsageTargetLevel' delayed;
 
 var
   { -1 = 아직 모름, 0 = 맞지 않음, 1 = 맞음 }
@@ -1957,7 +1957,7 @@ const
     }
     ''';
 
-function SCWebViewPageThemeScript(const AExtraCss: string; AScheme: TWebViewColorScheme;
+function WebViewPageThemeScript(const AExtraCss: string; AScheme: TWebViewColorScheme;
   const AExtraJs: string): string;
 begin
   var LDark := IsDarkTheme;
@@ -2038,7 +2038,7 @@ begin
   end;
 end;
 
-function SCWebViewPreferredColorScheme: Integer;
+function WebViewPreferredColorScheme: Integer;
 begin
   Result := 1;
 
@@ -2211,7 +2211,7 @@ const
   /// <summary><see cref="TWebViewSetting"/> → 네이티브가 알아듣는 이름.</summary>
   /// <remarks>주의: <c>WebViewContext::SetSetting</c> 의 비교 문자열과 <b>한 글자도 다르면
   ///   안 된다</b> — 모르는 이름은 조용히 버려진다.</remarks>
-  SC_WEBVIEW_SETTING_NAMES: array[TWebViewSetting] of string = (
+  WEBVIEW_SETTING_NAMES: array[TWebViewSetting] of string = (
     'contextMenus',
     'devTools',
     'scriptDialogs',
@@ -2220,7 +2220,7 @@ const
   );
 
   /// <summary>색을 int 로 실어 보내는 설정 이름(참거짓이 아니다).</summary>
-  SC_WEBVIEW_SETTING_BGCOLOR = 'defaultBackgroundColor';
+  WEBVIEW_SETTING_BGCOLOR = 'defaultBackgroundColor';
 
 /// <summary><c>TColor</c> 를 네이티브가 받는 <c>$AARRGGBB</c> 로 바꾼다.</summary>
 /// <remarks>
@@ -2232,7 +2232,7 @@ const
 ///   <para>같은 변환이 <c>web\src\SCWebBrowser.pas</c> 의 <c>ColorToWebArgb</c> 에 있다 —
 ///   그 유닛은 다른 패키지(FBWeb)라 여기서 부를 수 없어 같은 식을 둔다.</para>
 /// </remarks>
-function SCWebViewColorToArgb(AColor: TColor): Integer;
+function WebViewColorToArgb(AColor: TColor): Integer;
 begin
   // 시스템 색 상수(clWindow 등)를 실제 RGB 로 먼저 푼다.
   var LRgb: Cardinal := Cardinal(ColorToRGB(AColor));
@@ -2246,10 +2246,10 @@ const
   /// <summary>기본 폴더 이름. 둘째 프로세스부터 쓰는 곁방은 여기에 <c>-alt</c> 를 붙인 <b>이웃</b> 폴더다.</summary>
   /// <remarks>주의: 곁방을 기본 폴더 <b>안</b>에 두지 않는다 — 그 안은 WebView2 가 제 구조를 놓는
   ///   자리라, 남의 폴더를 끼워 두면 훗날 그쪽이 통째로 훑을 때 무슨 일이 날지 알 수 없다.</remarks>
-  SC_WEBVIEW_UDF_DIR = 'SCWebView2';
+  WEBVIEW_UDF_DIR = 'SCWebView2';
 
   /// <summary>기본 폴더의 임자를 가리는 이름. <c>Local\</c> — 로그온 세션 안에서만 견준다.</summary>
-  SC_WEBVIEW_UDF_LOCK = 'Local\SCWebView2-UserData';
+  WEBVIEW_UDF_LOCK = 'Local\SCWebView2-UserData';
 
 var
   /// <summary>기본 폴더를 잡은 자물쇠. <b>프로세스가 끝날 때까지 놓지 않는다</b>(닫지 않는다).</summary>
@@ -2259,7 +2259,7 @@ var
   GUdfPath: string = '';
 
 /// <summary>그 번호의 프로세스가 아직 살아 있는가.</summary>
-function SCWebViewProcessAlive(APid: Cardinal): Boolean;
+function WebViewProcessAlive(APid: Cardinal): Boolean;
 const
   // Winapi.Windows 에 없다(Vista 부터 있는 값). 가장 약한 권한이라 남의 프로세스도 열린다.
   QUERY_LIMITED = $1000;
@@ -2288,7 +2288,7 @@ end;
 ///   곁방은 모두 주인 없는 것이다. 그래도 번호를 한 번 더 확인한다 — 우리가 자물쇠를 잡는
 ///   순간과 치우는 순간 사이에 새 프로세스가 곁방을 만들 수 있다.
 /// </remarks>
-procedure SCWebViewSweepAltFolders(const ARoot: string);
+procedure WebViewSweepAltFolders(const ARoot: string);
 begin
   if not TDirectory.Exists(ARoot) then
   begin
@@ -2299,7 +2299,7 @@ begin
   begin
     var LPid := StrToIntDef(TPath.GetFileName(LDir), 0);
 
-    if (LPid > 0) and not SCWebViewProcessAlive(Cardinal(LPid)) then
+    if (LPid > 0) and not WebViewProcessAlive(Cardinal(LPid)) then
     begin
       try
         TDirectory.Delete(LDir, True);
@@ -2336,17 +2336,17 @@ end;
 ///   <para>주의: <c>UserDataFolder</c> 를 <b>직접 지정한</b> 앱은 이 가름을 받지 않는다 — 그쪽은
 ///   폴더를 스스로 정한 것이므로 같은 대비도 스스로 해야 한다.</para>
 /// </remarks>
-function SCWebViewDefaultUserDataFolder: string;
+function WebViewDefaultUserDataFolder: string;
 begin
   if GUdfPath <> '' then
   begin
     Exit(GUdfPath);
   end;
 
-  var LBase := TPath.Combine(TPath.GetHomePath, SC_WEBVIEW_UDF_DIR);
-  var LAltRoot := TPath.Combine(TPath.GetHomePath, SC_WEBVIEW_UDF_DIR + '-alt');
+  var LBase := TPath.Combine(TPath.GetHomePath, WEBVIEW_UDF_DIR);
+  var LAltRoot := TPath.Combine(TPath.GetHomePath, WEBVIEW_UDF_DIR + '-alt');
 
-  GUdfLock := CreateMutex(nil, True, SC_WEBVIEW_UDF_LOCK);
+  GUdfLock := CreateMutex(nil, True, WEBVIEW_UDF_LOCK);
 
   if (GUdfLock <> 0) and (GetLastError = ERROR_ALREADY_EXISTS) then
   begin
@@ -2359,7 +2359,7 @@ begin
   end
   else
   begin
-    SCWebViewSweepAltFolders(LAltRoot);
+    WebViewSweepAltFolders(LAltRoot);
 
     GUdfPath := LBase;
   end;
@@ -2540,7 +2540,7 @@ begin
     실제 초기화는 <c>WMWebViewReady</c> 가 한다(그 설명 참조).
     <c>Post</c> 이므로 이 콜백은 즉시 반환하고, 창이 파괴되면 큐의 메시지도
     함께 사라져 <b>OS 가 타이밍을 대신 막아 준다</b>. }
-  PostMessage(LSelf.Handle, SC_WM_WEBVIEW_READY, 0, 0);
+  PostMessage(LSelf.Handle, WM_WEBVIEW_READY, 0, 0);
 end;
 
 procedure WV_NavCompletedCB(AWebView: Pointer; AIsSuccess: Integer; AHttpStatusCode: Integer; AUserData: Pointer); stdcall;
@@ -2663,7 +2663,7 @@ begin
   // 주의: Post 가 실패하면(그 사이 창이 사라졌거나 스레드 메시지 큐가 가득 찼거나) 아무도
   //   해제하지 않는다 — 실패 시 여기서 바로 해제해 새는 것을 막는다.
   //   주의: 전체 네임스페이스로 부른다 — 이 유닛에는 같은 이름의 컨트롤 메서드가 있었다.
-  if not Winapi.Windows.PostMessage(LSelf.Handle, SC_WM_WEBVIEW_MESSAGE, 0, LPARAM(LCopy)) then
+  if not Winapi.Windows.PostMessage(LSelf.Handle, WM_WEBVIEW_MESSAGE, 0, LPARAM(LCopy)) then
   begin
     StrDispose(LCopy);
   end;
@@ -2776,16 +2776,16 @@ begin
     case LKind of
       wdkAlert:
         begin
-          SCShowMessage(LMessage, LSelf);
+          ShowInfoMessage(LMessage, LSelf);
           LAccept := True;
         end;
       wdkConfirm:
         begin
-          LAccept := SCConfirm(LMessage, '', '', LSelf);
+          LAccept := ConfirmYesNo(LMessage, '', '', LSelf);
         end;
       wdkPrompt:
         begin
-          LAccept := SCInputQuery(Application.Title, LMessage, LText);
+          LAccept := InputQuery(Application.Title, LMessage, LText);
         end;
       wdkBeforeUnload:
         begin
@@ -3011,7 +3011,7 @@ type
 begin
   if GWVExtLevel < 0 then
   begin
-    var LModule := GetModuleHandle(SC_WEBVIEW_DLL);
+    var LModule := GetModuleHandle(WEBVIEW_DLL);
 
     if LModule = 0 then
     begin
@@ -3369,9 +3369,9 @@ begin
     Exit;
   end;
 
-  var LScript := SCWebViewPageThemeScript(FPageThemeCss, FPageColorScheme, FPageThemeScript);
+  var LScript := WebViewPageThemeScript(FPageThemeCss, FPageColorScheme, FPageThemeScript);
   WV_SetDocumentCreatedScript(FWebView, PWideChar(LScript));
-  WV_SetPreferredColorScheme(FWebView, SCWebViewPreferredColorScheme);
+  WV_SetPreferredColorScheme(FWebView, WebViewPreferredColorScheme);
 
   { 떠 있는 문서는 문서 생성 스크립트를 다시 돌리지 않는다 — 같은 스크립트를 한 번 더 민다
     (시트를 창에 들고 있어 새로 붙이지 않고 내용만 바꾼다). }
@@ -3400,8 +3400,8 @@ begin
     옛 테마색이 번쩍이는 것을 막는다. 앞으로 태어날 웹뷰는 생성 인자로 제 색을 받는다. }
   if FReady and (FWebView <> nil) then
   begin
-    WV_SetSetting(FWebView, PWideChar(string(SC_WEBVIEW_SETTING_BGCOLOR)),
-      SCWebViewColorToArgb(ResolveBackgroundColor));
+    WV_SetSetting(FWebView, PWideChar(string(WEBVIEW_SETTING_BGCOLOR)),
+      WebViewColorToArgb(ResolveBackgroundColor));
   end;
 
   ApplyPageTheme;
@@ -3431,7 +3431,7 @@ begin
 
   var LMsg: TMsg;
 
-  while PeekMessage(LMsg, Handle, SC_WM_WEBVIEW_MESSAGE, SC_WM_WEBVIEW_MESSAGE, PM_REMOVE) do
+  while PeekMessage(LMsg, Handle, WM_WEBVIEW_MESSAGE, WM_WEBVIEW_MESSAGE, PM_REMOVE) do
   begin
     StrDispose(PWideChar(LMsg.LParam));
   end;
@@ -3440,7 +3440,7 @@ begin
     그것을 디스패치해 <b>해체 중인</b> 컨트롤 위에서 <c>WMWebViewReady</c> 가 돈다 —
     바로 위 메시지 큐에 대해 이 함수가 막으려던 것과 <b>정확히 같은 사고</b>인데
     준비 통보에도 해당한다. LParam 이 0 이라 버릴 것은 없고 걷어내기만 하면 된다. }
-  while PeekMessage(LMsg, Handle, SC_WM_WEBVIEW_READY, SC_WM_WEBVIEW_READY, PM_REMOVE) do
+  while PeekMessage(LMsg, Handle, WM_WEBVIEW_READY, WM_WEBVIEW_READY, PM_REMOVE) do
   begin
     { 버린다 — 웹뷰는 이미 놓였으므로 적용할 대상이 없다. }
   end;
@@ -3455,7 +3455,7 @@ begin
 
   var LMsg: TMsg;
 
-  while PeekMessage(LMsg, Handle, SC_WM_WEBVIEW_MESSAGE, SC_WM_WEBVIEW_MESSAGE, PM_REMOVE) do
+  while PeekMessage(LMsg, Handle, WM_WEBVIEW_MESSAGE, WM_WEBVIEW_MESSAGE, PM_REMOVE) do
   begin
     var LPtr := PWideChar(LMsg.LParam);
 
@@ -3466,7 +3466,7 @@ begin
     end;
   end;
 
-  while PeekMessage(LMsg, Handle, SC_WM_WEBVIEW_READY, SC_WM_WEBVIEW_READY, PM_REMOVE) do
+  while PeekMessage(LMsg, Handle, WM_WEBVIEW_READY, WM_WEBVIEW_READY, PM_REMOVE) do
   begin
     FReady := False;
   end;
@@ -3556,13 +3556,13 @@ begin
       begin
         // 보관 중에 준비가 끝났다 - 그때는 알릴 창이 없어 준비 콜백이 그냥 지나갔다(WV_ReadyCB).
         // WParam 1 - FReady 는 WMWebViewReady 가 세운다(그 사이 호출이 보류 경로로 가도록).
-        PostMessage(Handle, SC_WM_WEBVIEW_READY, 1, 0);
+        PostMessage(Handle, WM_WEBVIEW_READY, 1, 0);
       end;
 
       for var LJson in FParkedMessages do
       begin
         // WMWebViewMessage 가 StrDispose 로 해제한다 - StrNew 와 짝이다.
-        PostMessage(Handle, SC_WM_WEBVIEW_MESSAGE, 0, LPARAM(StrNew(PWideChar(LJson))));
+        PostMessage(Handle, WM_WEBVIEW_MESSAGE, 0, LPARAM(StrNew(PWideChar(LJson))));
       end;
 
       FParkedMessages.Clear;
@@ -3583,7 +3583,7 @@ begin
 
   if LUDF = '' then
   begin
-    LUDF := SCWebViewDefaultUserDataFolder;
+    LUDF := WebViewDefaultUserDataFolder;
   end;
 
   var LColor := ResolveBackgroundColor;
@@ -3598,7 +3598,7 @@ begin
     FHostPlace := Rect(0, 0, 0, 0);
     FHostShown := True;
     FWebView := WV_CreateAsync(HostWindow, 0, 0, ClientWidth, ClientHeight,
-      PWideChar(LUDF), SCWebViewColorToArgb(LColor), WV_CREATE_START_HIDDEN, WV_ReadyCB, Self);
+      PWideChar(LUDF), WebViewColorToArgb(LColor), WV_CREATE_START_HIDDEN, WV_ReadyCB, Self);
   finally
     FCreating := False;
   end;
@@ -3757,7 +3757,7 @@ begin
   begin
     if LSetting in FSettingsAssigned then
     begin
-      WV_SetSetting(FWebView, PWideChar(SC_WEBVIEW_SETTING_NAMES[LSetting]),
+      WV_SetSetting(FWebView, PWideChar(WEBVIEW_SETTING_NAMES[LSetting]),
         Ord(LSetting in FSettingsEnabled));
     end;
   end;
@@ -3766,8 +3766,8 @@ begin
     넘어갔다 — 여기서 받아 준다(생성 때 넘긴 색과 같으면 같은 값을 한 번 더 넣을 뿐이다). }
   if FDefaultBackgroundColor <> clNone then
   begin
-    WV_SetSetting(FWebView, PWideChar(string(SC_WEBVIEW_SETTING_BGCOLOR)),
-      SCWebViewColorToArgb(FDefaultBackgroundColor));
+    WV_SetSetting(FWebView, PWideChar(string(WEBVIEW_SETTING_BGCOLOR)),
+      WebViewColorToArgb(FDefaultBackgroundColor));
   end;
 
   { 주의: 가상 호스트를 <b>탐색보다 먼저</b> 건다 — 순서가 뒤집히면 <b>첫 페이지만</b>
@@ -4040,7 +4040,7 @@ procedure TWebView.DoWebMessage(const AJson: string);
 begin
   // 주의: 내부 신호는 앱에 넘기지 않는다 — 앱의 메시지 처리기가 모르는 JSON 을 받게 된다.
   //   ExecuteScriptSync 중에 미뤄 둔 메시지도 이 길로 나가므로 WMWebViewMessage 가 아니라 여기서 가른다.
-  if AJson = SC_WV_SHOWN_MESSAGE then
+  if AJson = WV_SHOWN_MESSAGE then
   begin
     RevealWebView;
 
@@ -4670,7 +4670,7 @@ begin
   begin
     // 주의: 네이티브의 빈 값 기본(<dll>\cache)에 맡기지 않는다 — 컨트롤의 기본과 갈리면
     //   PreInitialize 를 부른 것만으로 데이터 폴더가 옮겨간다(그 함수의 설명 참조).
-    LFolder := SCWebViewDefaultUserDataFolder;
+    LFolder := WebViewDefaultUserDataFolder;
   end;
 
   try
@@ -4690,7 +4690,7 @@ begin
   if LFolder = '' then
   begin
     // PreInitialize 와 같은 이유 — 폴더가 갈리면 데이터가 옮겨간 것처럼 보인다.
-    LFolder := SCWebViewDefaultUserDataFolder;
+    LFolder := WebViewDefaultUserDataFolder;
   end;
 
   try
@@ -4731,7 +4731,7 @@ begin
   // 준비 전이면 보관만 한다 — WMWebViewReady 가 한꺼번에 적용한다.
   if FReady and (FWebView <> nil) then
   begin
-    WV_SetSetting(FWebView, PWideChar(SC_WEBVIEW_SETTING_NAMES[ASetting]), Ord(AEnabled));
+    WV_SetSetting(FWebView, PWideChar(WEBVIEW_SETTING_NAMES[ASetting]), Ord(AEnabled));
   end;
 end;
 
@@ -4748,8 +4748,8 @@ begin
   // 다음 테마 전환(ThemeChanged) 또는 다음 생성부터 적용된다.
   if FReady and (FWebView <> nil) and (FDefaultBackgroundColor <> clNone) then
   begin
-    WV_SetSetting(FWebView, PWideChar(string(SC_WEBVIEW_SETTING_BGCOLOR)),
-      SCWebViewColorToArgb(FDefaultBackgroundColor));
+    WV_SetSetting(FWebView, PWideChar(string(WEBVIEW_SETTING_BGCOLOR)),
+      WebViewColorToArgb(FDefaultBackgroundColor));
   end;
 end;
 
@@ -5312,7 +5312,7 @@ begin
   GResStrings[11].Res := @SWebViewMenuSelectAll; GResStrings[11].Name := 'SWebViewMenuSelectAll';
   GResStrings[12].Res := @SWebViewMenuCopyLink; GResStrings[12].Name := 'SWebViewMenuCopyLink';
   GResStrings[13].Res := @SWebViewMenuCopyImage; GResStrings[13].Name := 'SWebViewMenuCopyImage';
-  SCRegisterResStrings('Vcl.Edge', GResStrings);
+  RegisterLangStrings('Vcl.Edge', GResStrings);
 end;
 
 {$ENDREGION}
@@ -5325,7 +5325,7 @@ initialization
   RegisterResStrings;
 
 finalization
-  SCUnregisterResStrings(GResStrings);
+  UnregisterLangStrings(GResStrings);
   TDllLoader.UninstallFallbackAt(pfnDliFailureHook);
   // 주의: 명부를 먼저 비운다 — 이 뒤에 오는 콜백은 「살아 있지 않다」로 판별돼 나간다.
   FreeAndNil(GLiveViews);

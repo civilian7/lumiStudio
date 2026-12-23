@@ -326,7 +326,7 @@ Form files are checked when the application is built, not when a form opens.
 
 A project whose `.lumiproj` names a server's configuration, `"server": "config/server.json"`, is a service: a package
 `lumiserver` loads. The server is a repository of its own, lumiServer, whose `build.ps1` adds it to the platform
-(`lumi lib add`; `lumi lib` builds it again from then on). File > New > Project > Server service makes one with its tests.
+(`lumi lib add`; `lumi lib` builds it again from then on), with the project template. File > New > Project > Server service makes one with its tests.
 
 - `lumi build` looks at the service's routes once the package is made and writes what they say to `out\openapi.json`
   (OpenAPI 3.1).

@@ -111,7 +111,7 @@ implementation
 {$REGION 'uses'}
 uses
   System.Math,
-  Vcl.BitmapRaster;   { SCFillBitmap32 — GDI 없이 DIB 단색 채우기 }
+  Vcl.BitmapRaster;   { FillBitmap32 — GDI 없이 DIB 단색 채우기 }
 {$ENDREGION}
 
 const
@@ -236,7 +236,7 @@ begin
     FBackBuffer.SetSize(LW, LH);
     { 주의: SetSize 직후의 초기화다 — D2D 를 열기 전에 바탕이 정해져 있어야 첫 프레임이
       쓰레기 픽셀로 보이지 않는다. DIB 에 직접 쓴다(GDI 불필요). }
-    SCFillBitmap32(FBackBuffer, FColors.DefaultBg);
+    FillBitmap32(FBackBuffer, FColors.DefaultBg);
   end;
 end;
 

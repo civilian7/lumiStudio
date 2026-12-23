@@ -16,7 +16,7 @@
   앱의 설정 화면도 여기서 같은 목록을 읽는다.
 
   주의: <b>사용자가 고친 것을 스스로 저장하지 않는다.</b> 컴포넌트가 특정 앱의 설정 저장소를 알면
-  그 앱 바깥에서는 쓸 수 없다(TextEditor.SCSymbols 와 같은 원칙). 앱이 <see cref="SCEditorKeymapOverrideText"/>
+  그 앱 바깥에서는 쓸 수 없다(TextEditor.SCSymbols 와 같은 원칙). 앱이 <see cref="EditorKeymapOverrideText"/>
   를 읽어다 제 설정에 넣고, 다음에 띄울 때 돌려준다. }
 unit Vcl.TextEditor.Keymaps;
 
@@ -122,26 +122,26 @@ type
 {$REGION '키맵 파일'}
 /// <summary>키맵 파일을 찾을 폴더. 비우면 다음에 읽을 때 <b>기본 자리에서 다시 찾는다</b>.</summary>
 /// <remarks>기본은 ①<c>&lt;exe&gt;\Keymaps</c> ②<c>&lt;exe&gt;\..\..\Keymaps</c> 순이다.</remarks>
-function  SCEditorKeymapDir: string;
+function  EditorKeymapDir: string;
 
-procedure SCEditorKeymapSetDir(const AValue: string);
+procedure EditorKeymapSetDir(const AValue: string);
 
 /// <summary>읽어 낸 키맵 전부. 파일이 없으면 <b>내장 기본 하나</b>만 나온다.</summary>
 /// <remarks>
 ///   주의: <b>목록이 비지 않게 한다</b> — 설정 화면의 고르는 칸이 통째로 비면 사용자는 기능이
 ///   고장 났다고 읽는다. 파일을 못 찾으면 코드가 가진 기본 배치를 <c>default</c> 로 낸다.
 /// </remarks>
-function  SCEditorKeymapList: TEditorKeymapInfos;
+function  EditorKeymapList: TEditorKeymapInfos;
 
 /// <summary>그 이름의 키맵이 있는가.</summary>
-function  SCEditorKeymapExists(const AName: string): Boolean;
+function  EditorKeymapExists(const AName: string): Boolean;
 
 /// <summary>키맵을 글쇠 표에 <b>통째로</b> 얹는다(기존 항목은 지워진다).</summary>
 /// <param name="AKeyCommands">얹을 대상. <c>nil</c> 이면 아무 일도 하지 않는다.</param>
 /// <param name="AName">키맵 이름. 없는 이름이거나 비면 <c>default</c>.</param>
-/// <param name="AApplyOverrides">사용자가 고친 것(<see cref="SCEditorKeymapSetOverride"/>)을 마지막에 덮을지.</param>
+/// <param name="AApplyOverrides">사용자가 고친 것(<see cref="EditorKeymapSetOverride"/>)을 마지막에 덮을지.</param>
 /// <returns>이름을 찾아 그대로 얹었으면 True. 내장 기본으로 떨어졌으면 False.</returns>
-function  SCEditorKeymapApply(AKeyCommands: TTextEditorKeyCommands; const AName: string;
+function  EditorKeymapApply(AKeyCommands: TTextEditorKeyCommands; const AName: string;
   AApplyOverrides: Boolean = True): Boolean;
 
 /// <summary>앱이 든 글쇠가 <b>지금 얹힌 배치</b>와 겹치는지 본다.</summary>
@@ -159,7 +159,7 @@ function  SCEditorKeymapApply(AKeyCommands: TTextEditorKeyCommands; const AName:
 ///   <para>주의: 두 벌 조합의 <b>첫 벌</b>도 센다 — 앱이 <c>Ctrl+K</c> 를 가로채면
 ///   <c>Ctrl+K, Ctrl+C</c> 가 통째로 죽는다(<see cref="TTextEditorKeyCommands.IsBound"/>).</para>
 /// </remarks>
-function  SCEditorKeymapClashes(AKeyCommands: TTextEditorKeyCommands;
+function  EditorKeymapClashes(AKeyCommands: TTextEditorKeyCommands;
   const AHostKeys: TEditorHostKeys): TEditorKeyClashes;
 
 /// <summary>이 배치를 <b>고르면</b> 앱 글쇠와 몇 개가 겹치는지.</summary>
@@ -173,22 +173,22 @@ function  SCEditorKeymapClashes(AKeyCommands: TTextEditorKeyCommands;
 ///   <para>주의: 부르는 쪽이 <c>TTextEditorKeyCommands</c> 를 알 필요가 없다 — 설정 화면이
 ///   편집기의 글쇠 표를 <c>uses</c> 하는 것은 그 화면이 알아야 할 것보다 많다.</para>
 /// </remarks>
-function  SCEditorKeymapClashCount(const AKeymapName: string;
+function  EditorKeymapClashCount(const AKeymapName: string;
   const AHostKeys: TEditorHostKeys): Integer;
 {$ENDREGION}
 
 {$REGION '명령 사전'}
 /// <summary>글쇠를 매길 수 있는 명령 전부(묶음 → 이름 차례).</summary>
-function  SCEditorCommandCatalog: TEditorCommandInfos;
+function  EditorCommandCatalog: TEditorCommandInfos;
 
 /// <summary>짧은 이름으로 명령 값을 찾는다. 없으면 <c>-1</c>.</summary>
-function  SCEditorCommandId(const AName: string): Integer;
+function  EditorCommandId(const AName: string): Integer;
 
 /// <summary>명령 값의 짧은 이름. 사전에 없으면 빈 문자열.</summary>
-function  SCEditorCommandName(AId: Integer): string;
+function  EditorCommandName(AId: Integer): string;
 
 /// <summary>명령 값의 사람이 읽을 이름. 사전에 없으면 빈 문자열.</summary>
-function  SCEditorCommandCaption(AId: Integer): string;
+function  EditorCommandCaption(AId: Integer): string;
 {$ENDREGION}
 
 {$REGION '단축키 글자'}
@@ -202,12 +202,12 @@ function  SCEditorCommandCaption(AId: Integer): string;
 /// </remarks>
 /// <param name="AText">예: <c>Ctrl+Shift+L</c> · <c>Alt+Up</c> · <c>Ctrl+K, Ctrl+C</c>.</param>
 /// <returns>풀었으면 True. 모르는 글쇠 이름이면 False 이고 출력값은 뜻이 없다.</returns>
-function  SCEditorParseShortcut(const AText: string; out AKey: Word; out AShift: TShiftState;
+function  EditorParseShortcut(const AText: string; out AKey: Word; out AShift: TShiftState;
   out ASecondKey: Word; out ASecondShift: TShiftState): Boolean;
 
-/// <summary>글쇠와 보조키를 <see cref="SCEditorParseShortcut"/> 이 다시 읽을 수 있는 글자로.</summary>
+/// <summary>글쇠와 보조키를 <see cref="EditorParseShortcut"/> 이 다시 읽을 수 있는 글자로.</summary>
 /// <remarks>글쇠가 0 이면 빈 문자열이다.</remarks>
-function  SCEditorShortcutText(AKey: Word; AShift: TShiftState;
+function  EditorShortcutText(AKey: Word; AShift: TShiftState;
   ASecondKey: Word = 0; ASecondShift: TShiftState = []): string;
 {$ENDREGION}
 
@@ -236,19 +236,19 @@ const
 ///   되살아나고, <c>'none'</c> 은 그 글쇠를 <b>떼어 낸 채로</b> 둔다.
 /// </param>
 /// <returns>글자를 풀었으면 True. 못 풀면 아무것도 바꾸지 않고 False.</returns>
-function  SCEditorKeymapSetOverride(AId: Integer; const AText: string): Boolean;
+function  EditorKeymapSetOverride(AId: Integer; const AText: string): Boolean;
 
 /// <summary>그 명령에 사용자가 정한 글쇠가 있으면 그 글자. 없으면 빈 문자열.</summary>
-function  SCEditorKeymapOverride(AId: Integer): string;
+function  EditorKeymapOverride(AId: Integer): string;
 
 /// <summary>사용자가 고친 것을 <b>전부</b> 지운다.</summary>
-procedure SCEditorKeymapClearOverrides;
+procedure EditorKeymapClearOverrides;
 
 /// <summary>사용자가 고친 것을 <b>한 문자열로</b> 꺼내고 되돌린다 — 앱이 제 설정에 저장하는 통로.</summary>
 /// <remarks>모양은 <c>이름=단축키</c> 를 줄바꿈으로 이은 것이다.</remarks>
-function  SCEditorKeymapOverrideText: string;
+function  EditorKeymapOverrideText: string;
 
-procedure SCEditorKeymapSetOverrideText(const AValue: string);
+procedure EditorKeymapSetOverrideText(const AValue: string);
 {$ENDREGION}
 
 resourcestring
@@ -725,7 +725,7 @@ begin
   Result := ParseKeyName(LRest, AKey);
 end;
 
-function SCEditorParseShortcut(const AText: string; out AKey: Word; out AShift: TShiftState;
+function EditorParseShortcut(const AText: string; out AKey: Word; out AShift: TShiftState;
   out ASecondKey: Word; out ASecondShift: TShiftState): Boolean;
 begin
   AKey := 0;
@@ -790,7 +790,7 @@ begin
   Result := Result + LName;
 end;
 
-function SCEditorShortcutText(AKey: Word; AShift: TShiftState;
+function EditorShortcutText(AKey: Word; AShift: TShiftState;
   ASecondKey: Word; ASecondShift: TShiftState): string;
 begin
   Result := OneText(AKey, AShift);
@@ -808,7 +808,7 @@ end;
 {$ENDREGION}
 
 {$REGION '명령 사전 조회'}
-function SCEditorCommandCatalog: TEditorCommandInfos;
+function EditorCommandCatalog: TEditorCommandInfos;
 begin
   SetLength(Result, Length(COMMAND_DEFS));
 
@@ -821,7 +821,7 @@ begin
   end;
 end;
 
-function SCEditorCommandId(const AName: string): Integer;
+function EditorCommandId(const AName: string): Integer;
 begin
   for var I := Low(COMMAND_DEFS) to High(COMMAND_DEFS) do
   begin
@@ -834,7 +834,7 @@ begin
   Result := -1;
 end;
 
-function SCEditorCommandName(AId: Integer): string;
+function EditorCommandName(AId: Integer): string;
 begin
   for var I := Low(COMMAND_DEFS) to High(COMMAND_DEFS) do
   begin
@@ -847,7 +847,7 @@ begin
   Result := '';
 end;
 
-function SCEditorCommandCaption(AId: Integer): string;
+function EditorCommandCaption(AId: Integer): string;
 begin
   for var I := Low(COMMAND_DEFS) to High(COMMAND_DEFS) do
   begin
@@ -932,7 +932,7 @@ begin
         begin
           var LItem := LArr.O[I];
 
-          var LCmdId := SCEditorCommandId(LItem.Str('command', ''));
+          var LCmdId := EditorCommandId(LItem.Str('command', ''));
 
           if LCmdId < 0 then
           begin
@@ -974,7 +974,7 @@ begin
             var LBind: TKeymapBinding;
             LBind.CommandId := LCmdId;
 
-            if not SCEditorParseShortcut(LKeys, LBind.Key, LBind.Shift,
+            if not EditorParseShortcut(LKeys, LBind.Key, LBind.Shift,
               LBind.SecondKey, LBind.SecondShift) then
             begin
               Continue;
@@ -1082,7 +1082,7 @@ end;
 {$ENDREGION}
 
 {$REGION '공개 — 키맵'}
-function SCEditorKeymapDir: string;
+function EditorKeymapDir: string;
 begin
   if GDir = '' then
   begin
@@ -1092,13 +1092,13 @@ begin
   Result := GDir;
 end;
 
-procedure SCEditorKeymapSetDir(const AValue: string);
+procedure EditorKeymapSetDir(const AValue: string);
 begin
   GDir := AValue;
   GReady := False;
 end;
 
-function SCEditorKeymapList: TEditorKeymapInfos;
+function EditorKeymapList: TEditorKeymapInfos;
 begin
   EnsureReady;
 
@@ -1110,7 +1110,7 @@ begin
   end;
 end;
 
-function SCEditorKeymapExists(const AName: string): Boolean;
+function EditorKeymapExists(const AName: string): Boolean;
 begin
   Result := Assigned(FindFile(AName));
 end;
@@ -1172,7 +1172,7 @@ begin
     { <c>'none'</c> 은 <b>떼어 내라</b>는 뜻이다 — 글자를 풀지 않고 지우기만 한다. }
     var LOff := SameText(LPair.Value, KEYMAP_NONE);
 
-    if not LOff and not SCEditorParseShortcut(LPair.Value, LKey, LShift, LKey2, LShift2) then
+    if not LOff and not EditorParseShortcut(LPair.Value, LKey, LShift, LKey2, LShift2) then
     begin
       Continue;
     end;
@@ -1200,7 +1200,7 @@ begin
   end;
 end;
 
-function SCEditorKeymapApply(AKeyCommands: TTextEditorKeyCommands; const AName: string;
+function EditorKeymapApply(AKeyCommands: TTextEditorKeyCommands; const AName: string;
   AApplyOverrides: Boolean): Boolean;
 begin
   Result := False;
@@ -1233,7 +1233,7 @@ begin
   end;
 end;
 
-function SCEditorKeymapClashes(AKeyCommands: TTextEditorKeyCommands;
+function EditorKeymapClashes(AKeyCommands: TTextEditorKeyCommands;
   const AHostKeys: TEditorHostKeys): TEditorKeyClashes;
 begin
   Result := nil;
@@ -1284,28 +1284,28 @@ begin
       LClash.Kind := eckMislabeled;
     end;
 
-    LClash.Text := SCEditorShortcutText(LHost.Key, LHost.Shift);
+    LClash.Text := EditorShortcutText(LHost.Key, LHost.Shift);
     LClash.HostCaption := LHost.Caption;
     LClash.EditorCommand := LCommand;
     LClash.EditorCaption := '';
 
     if LCommand >= 0 then
     begin
-      LClash.EditorCaption := SCEditorCommandCaption(LCommand);
+      LClash.EditorCaption := EditorCommandCaption(LCommand);
     end;
 
     Result := Result + [LClash];
   end;
 end;
 
-function SCEditorKeymapClashCount(const AKeymapName: string;
+function EditorKeymapClashCount(const AKeymapName: string;
   const AHostKeys: TEditorHostKeys): Integer;
 begin
   var LProbe := TTextEditorKeyCommands.Create(nil);
   try
-    SCEditorKeymapApply(LProbe, AKeymapName);
+    EditorKeymapApply(LProbe, AKeymapName);
 
-    Result := Length(SCEditorKeymapClashes(LProbe, AHostKeys));
+    Result := Length(EditorKeymapClashes(LProbe, AHostKeys));
   finally
     LProbe.Free;
   end;
@@ -1321,7 +1321,7 @@ begin
   end;
 end;
 
-function SCEditorKeymapSetOverride(AId: Integer; const AText: string): Boolean;
+function EditorKeymapSetOverride(AId: Integer; const AText: string): Boolean;
 begin
   EnsureOverrides;
 
@@ -1344,17 +1344,17 @@ begin
   var LKey2: Word;
   var LShift2: TShiftState;
 
-  Result := SCEditorParseShortcut(AText, LKey, LShift, LKey2, LShift2);
+  Result := EditorParseShortcut(AText, LKey, LShift, LKey2, LShift2);
 
   if Result then
   begin
     { 들어온 글자를 그대로 담지 않고 <b>다시 지어</b> 담는다 — 'ctrl+l' 과 'Ctrl+L' 이
       설정 파일에 섞이면 사람이 볼 때 서로 다른 값으로 읽힌다. }
-    GOverrides.AddOrSetValue(AId, SCEditorShortcutText(LKey, LShift, LKey2, LShift2));
+    GOverrides.AddOrSetValue(AId, EditorShortcutText(LKey, LShift, LKey2, LShift2));
   end;
 end;
 
-function SCEditorKeymapOverride(AId: Integer): string;
+function EditorKeymapOverride(AId: Integer): string;
 begin
   Result := '';
 
@@ -1364,7 +1364,7 @@ begin
   end;
 end;
 
-procedure SCEditorKeymapClearOverrides;
+procedure EditorKeymapClearOverrides;
 begin
   if Assigned(GOverrides) then
   begin
@@ -1372,7 +1372,7 @@ begin
   end;
 end;
 
-function SCEditorKeymapOverrideText: string;
+function EditorKeymapOverrideText: string;
 begin
   Result := '';
 
@@ -1385,7 +1385,7 @@ begin
   try
     for var LPair in GOverrides do
     begin
-      var LName := SCEditorCommandName(LPair.Key);
+      var LName := EditorCommandName(LPair.Key);
 
       if LName = '' then
       begin
@@ -1406,7 +1406,7 @@ begin
   end;
 end;
 
-procedure SCEditorKeymapSetOverrideText(const AValue: string);
+procedure EditorKeymapSetOverrideText(const AValue: string);
 begin
   EnsureOverrides;
   GOverrides.Clear;
@@ -1432,14 +1432,14 @@ begin
       Continue;
     end;
 
-    var LId := SCEditorCommandId(LText.Substring(0, LEq));
+    var LId := EditorCommandId(LText.Substring(0, LEq));
 
     if LId < 0 then
     begin
       Continue;
     end;
 
-    SCEditorKeymapSetOverride(LId, LText.Substring(LEq + 1));
+    EditorKeymapSetOverride(LId, LText.Substring(LEq + 1));
   end;
 end;
 {$ENDREGION}
@@ -1561,11 +1561,11 @@ initialization
   KeymapsResStrings[110].Res := @STextEditorKeymapsCmdGoToBookmark7; KeymapsResStrings[110].Name := 'STextEditorKeymapsCmdGoToBookmark7';
   KeymapsResStrings[111].Res := @STextEditorKeymapsCmdGoToBookmark8; KeymapsResStrings[111].Name := 'STextEditorKeymapsCmdGoToBookmark8';
   KeymapsResStrings[112].Res := @STextEditorKeymapsCmdGoToBookmark9; KeymapsResStrings[112].Name := 'STextEditorKeymapsCmdGoToBookmark9';
-  SCRegisterResStrings('Vcl.TextEditor.Keymaps', KeymapsResStrings);
+  RegisterLangStrings('Vcl.TextEditor.Keymaps', KeymapsResStrings);
 
 finalization
   GFiles.Free;
   GOverrides.Free;
-  SCUnregisterResStrings(KeymapsResStrings);
+  UnregisterLangStrings(KeymapsResStrings);
 
 end.

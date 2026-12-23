@@ -32,7 +32,7 @@ type
     Ref: TWinControl;
   end;
 
-  /// <summary>선언 규칙에 걸린 칸 하나 — <see cref="SCCollectInputFailures"/> 의 결과 항목.</summary>
+  /// <summary>선언 규칙에 걸린 칸 하나 — <see cref="CollectInputFailures"/> 의 결과 항목.</summary>
   TValidationFailure = record
     /// <summary>실패한 컨트롤.</summary>
     Control: TWinControl;
@@ -84,7 +84,7 @@ type
   ///   준다 — 첫 칸만 표시하면 그 칸을 고치고 다시 저장을 눌러야 둘째 칸이 드러난다.
   ///   <para>주의: 지난 회차에 표시한 칸은 <b>규칙 목록과 무관하게</b> 전부 지운다. 규칙을 상황에 따라
   ///   다르게 더하는 폼에서 빨간 테두리가 영원히 남지 않게 하려는 것이다.</para>
-  ///   <para>주의: 실패한 칸이 숨은 탭·스크롤 밖에 있으면 <see cref="SCEnsureControlVisible"/> 로 드러낸 뒤
+  ///   <para>주의: 실패한 칸이 숨은 탭·스크롤 밖에 있으면 <see cref="EnsureControlVisible"/> 로 드러낸 뒤
   ///   포커스를 준다 — 안 보이는 칸에 말풍선만 뜨지 않게 한다.</para>
   ///   <para>선언 규칙(<c>Required</c>·<c>Pattern</c>·<c>OnValidate</c>)은 <c>TCustomForm.ValidateInputs</c>
   ///   가 모아 <see cref="AddFront"/> 로 앞에 세운다 — 앱 규칙보다 먼저 평가된다.</para>
@@ -144,7 +144,7 @@ type
 
     /// <summary>
     ///   모든 검증 말풍선의 기본 스타일(전역). 한 번 지정하면 이후 모든 Execute 에 적용됩니다.
-    ///   기본값은 SCDefaultBalloonStyle 입니다.
+    ///   기본값은 DefaultBalloonStyle 입니다.
     /// </summary>
     class var BalloonStyle: TBalloonStyle;
   end;
@@ -158,7 +158,7 @@ type
 ///   비활성 탭의 칸에 포커스가 가지 않고 말풍선만 그 좌표에 뜬다.
 /// </remarks>
 /// <param name="AControl">드러낼 컨트롤.</param>
-procedure SCEnsureControlVisible(AControl: TControl);
+procedure EnsureControlVisible(AControl: TControl);
 
 /// <summary>
 ///   <paramref name="ARoot"/> 아래의 입력 컨트롤을 탭 순서로 훑어 <c>IValidatable</c> 규칙을 평가하고,
@@ -175,7 +175,7 @@ procedure SCEnsureControlVisible(AControl: TControl);
 /// <param name="ARoot">훑기 시작할 컨테이너.</param>
 /// <param name="AValidator">실패를 세우고 보여 줄 검증기.</param>
 /// <returns>전부 통과면 True.</returns>
-function SCValidateInputs(ARoot: TWinControl; AValidator: TValidator): Boolean;
+function ValidateInputsIn(ARoot: TWinControl; AValidator: TValidator): Boolean;
 
 /// <summary>
 ///   <paramref name="ARoot"/> 아래의 <c>IValidatable</c> 컨트롤을 탭 순서로 판정만 해서 실패 목록을 돌려준다.
@@ -183,11 +183,11 @@ function SCValidateInputs(ARoot: TWinControl; AValidator: TValidator): Boolean;
 /// </summary>
 /// <remarks>
 ///   「모으기」와 「보여주기」를 가른 것이다. 말풍선 대신 안내 막대에 목록을 띄우거나, 저장 단추를
-///   실패가 없을 때만 켜고 싶은 앱은 이것을 쓴다. <see cref="SCValidateInputs"/> 도 이것으로 모은다.
+///   실패가 없을 때만 켜고 싶은 앱은 이것을 쓴다. <see cref="ValidateInputsIn"/> 도 이것으로 모은다.
 /// </remarks>
 /// <param name="ARoot">훑기 시작할 컨테이너.</param>
 /// <returns>탭 순서의 실패 목록. 없으면 빈 배열.</returns>
-function SCCollectInputFailures(ARoot: TWinControl): TArray<TValidationFailure>;
+function CollectInputFailures(ARoot: TWinControl): TArray<TValidationFailure>;
 
 implementation
 
@@ -203,7 +203,7 @@ uses
   Vcl.MessageDialog;
 {$ENDREGION}
 
-procedure SCEnsureControlVisible(AControl: TControl);
+procedure EnsureControlVisible(AControl: TControl);
 begin
   if not Assigned(AControl) then
   begin
@@ -241,7 +241,7 @@ end;
 
 { 숨긴·비활성 조상이 있으면 검사 대상이 아니다. 단, 페이지(탭)는 비활성이어도 그 안의 칸은 검사한다 —
   사용자가 안 본 탭의 빈 필수 칸이야말로 저장 시점에 잡아야 하는 것이다. }
-function SCInputReachable(AControl: TControl): Boolean;
+function InputReachable(AControl: TControl): Boolean;
 begin
   Result := False;
 
@@ -267,7 +267,7 @@ begin
   Result := True;
 end;
 
-function SCCollectInputFailures(ARoot: TWinControl): TArray<TValidationFailure>;
+function CollectInputFailures(ARoot: TWinControl): TArray<TValidationFailure>;
 begin
   Result := nil;
 
@@ -286,7 +286,7 @@ begin
     begin
       var LCtrl := TWinControl(LAll[I]);
       var LTarget: IValidatable;
-      if not Supports(LCtrl, IValidatable, LTarget) or not SCInputReachable(LCtrl) then
+      if not Supports(LCtrl, IValidatable, LTarget) or not InputReachable(LCtrl) then
       begin
         Continue;
       end;
@@ -308,14 +308,14 @@ begin
   end;
 end;
 
-function SCValidateInputs(ARoot: TWinControl; AValidator: TValidator): Boolean;
+function ValidateInputsIn(ARoot: TWinControl; AValidator: TValidator): Boolean;
 begin
   if not Assigned(ARoot) or not Assigned(AValidator) then
   begin
     Exit(True);
   end;
 
-  for var LFailure in SCCollectInputFailures(ARoot) do
+  for var LFailure in CollectInputFailures(ARoot) do
   begin
     AValidator.AddFront(LFailure.Msg, LFailure.Control);
   end;
@@ -454,7 +454,7 @@ end;
 
 class constructor TValidator.Create;
 begin
-  BalloonStyle := SCDefaultBalloonStyle;
+  BalloonStyle := DefaultBalloonStyle;
 end;
 
 constructor TValidator.Create;
@@ -554,7 +554,7 @@ begin
   LRule.Cond :=
     function: Boolean
     begin
-      Result := not SCInputReachable(LCtrl) or LCond();
+      Result := not InputReachable(LCtrl) or LCond();
     end;
   LRule.Msg := '';
   LRule.MsgOf := AMsgOf;
@@ -625,7 +625,7 @@ end;
 { 검증 대상 컨트롤이 오류 상태를 표시할 수 있으면(에디터 계열) 사유를 세우거나 지운다.
   주의: 말풍선은 한 번 뜨고 사라져서, 다른 칸을 보다 돌아오면 어느 칸이 문제였는지 알 수 없다 —
   테두리에 상태가 남아야 한다. }
-procedure SCSetControlError(AControl: TWinControl; const AMessage: string);
+procedure SetControlError(AControl: TWinControl; const AMessage: string);
 begin
   { 주의: 클래스가 아니라 <b>인터페이스</b>로 판정한다. 그래야 메모처럼
     TCustomEdit 계보 밖의 입력 컨트롤도 검증에 걸렸을 때 표시가 난다. }
@@ -640,7 +640,7 @@ procedure TValidator.ClearMarks;
 begin
   for var LCtrl in FMarked do
   begin
-    SCSetControlError(LCtrl, '');
+    SetControlError(LCtrl, '');
   end;
 
   FMarked.Clear;
@@ -676,7 +676,7 @@ begin
   if Assigned(ARule.Ctrl) then
   begin
     { 숨은 탭·스크롤 밖이면 먼저 드러낸다 — 그래야 CanFocus 가 참이 되고 말풍선 좌표가 맞는다. }
-    SCEnsureControlVisible(ARule.Ctrl);
+    EnsureControlVisible(ARule.Ctrl);
   end;
 
   if Assigned(ARule.Ctrl) and ARule.Ctrl.HandleAllocated then
@@ -741,7 +741,7 @@ begin
       var LRule := LRules[LFailures[I]];
       if Assigned(LRule.Ctrl) and not FMarked.Contains(LRule.Ctrl) then
       begin
-        SCSetControlError(LRule.Ctrl, RuleMessage(LRule));
+        SetControlError(LRule.Ctrl, RuleMessage(LRule));
         { 주의: 회차를 넘어 쥐므로 해제를 통지받는다 — 동적 상세 행의 편집기처럼 그 사이 해제되면 다음 회차 ClearMarks 가
           해제된 객체를 건드려 AV 가 났다. }
         FMarked.Add(LRule.Ctrl);

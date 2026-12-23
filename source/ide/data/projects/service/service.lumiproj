@@ -1,6 +1,0 @@
-{
-	"main": "$(Name).fpk",
-	"paths": ["."],
-	"runtimePackages": true,
-	"server": "config/server.json"
-}

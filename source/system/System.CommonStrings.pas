@@ -62,9 +62,9 @@ initialization
   CommonStringsResStrings[17].Res := @SCommonFind; CommonStringsResStrings[17].Name := 'SCommonFind';
   CommonStringsResStrings[18].Res := @SCommonReplace; CommonStringsResStrings[18].Name := 'SCommonReplace';
   CommonStringsResStrings[19].Res := @SCommonSettings; CommonStringsResStrings[19].Name := 'SCommonSettings';
-  SCRegisterResStrings('System.CommonStrings', CommonStringsResStrings);
+  RegisterLangStrings('System.CommonStrings', CommonStringsResStrings);
 
 finalization
-  SCUnregisterResStrings(CommonStringsResStrings);
+  UnregisterLangStrings(CommonStringsResStrings);
 
 end.

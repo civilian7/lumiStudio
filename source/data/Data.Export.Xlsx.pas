@@ -50,7 +50,7 @@ end;
 { 주의: 셀 쓰기 결과를 버리지 않는다 — 시트 한계를 넘은 행이 소리 없이 사라졌다. }
 procedure CheckCell(ARc, ARow, ACol: Integer);
 begin
-  if ARc <> SCXLSX_OK then
+  if ARc <> XLSX_OK then
   begin
     raise EExportError.Create(SRes(@SXlsxCellWriteFailed, [ARow, ACol]));
   end;
@@ -116,19 +116,19 @@ begin
       begin
         // 주의: 정규 표기이고 유효 숫자가 15자리 이하일 때만 숫자 셀 — 그 밖은 아래 글자 셀로 내려간다.
         //   '00123' 은 123 이 되고, 16자리 넘는 ID 는 Excel 이 끝자리를 0 으로 바꾼다.
-        if SCExportIsPlainNumber(LVal) and (SignificantDigits(LVal) <= 15) then
+        if ExportIsPlainNumber(LVal) and (SignificantDigits(LVal) <= 15) then
         begin
           var LI: Int64;
           if TryStrToInt64(LVal, LI) then
           begin
-            CheckCell(SCXLSX_SetCellInt(ASheet, AXlsxRow, AXlsxCol, LI), AXlsxRow, AXlsxCol);
+            CheckCell(XLSX_SetCellInt(ASheet, AXlsxRow, AXlsxCol, LI), AXlsxRow, AXlsxCol);
             Exit;
           end;
 
           var LF: Double;
           if TryStrToFloat(LVal, LF, TFormatSettings.Invariant) then
           begin
-            CheckCell(SCXLSX_SetCellFloat(ASheet, AXlsxRow, AXlsxCol, LF), AXlsxRow, AXlsxCol);
+            CheckCell(XLSX_SetCellFloat(ASheet, AXlsxRow, AXlsxCol, LF), AXlsxRow, AXlsxCol);
             Exit;
           end;
         end;
@@ -138,13 +138,13 @@ begin
         var LLow := LVal.ToLower;
         if (LLow = 'true') or (LLow = '1') or (LLow = 't') or (LLow = 'yes') then
         begin
-          CheckCell(SCXLSX_SetCellBool(ASheet, AXlsxRow, AXlsxCol, 1), AXlsxRow, AXlsxCol);
+          CheckCell(XLSX_SetCellBool(ASheet, AXlsxRow, AXlsxCol, 1), AXlsxRow, AXlsxCol);
           Exit;
         end;
 
         if (LLow = 'false') or (LLow = '0') or (LLow = 'f') or (LLow = 'no') then
         begin
-          CheckCell(SCXLSX_SetCellBool(ASheet, AXlsxRow, AXlsxCol, 0), AXlsxRow, AXlsxCol);
+          CheckCell(XLSX_SetCellBool(ASheet, AXlsxRow, AXlsxCol, 0), AXlsxRow, AXlsxCol);
           Exit;
         end;
       end;
@@ -153,7 +153,7 @@ begin
         var LD: TDateTime;
         if TryParseDate(LVal, LD) then
         begin
-          CheckCell(SCXLSX_SetCellDate(ASheet, AXlsxRow, AXlsxCol, LD), AXlsxRow, AXlsxCol);
+          CheckCell(XLSX_SetCellDate(ASheet, AXlsxRow, AXlsxCol, LD), AXlsxRow, AXlsxCol);
           Exit;
         end;
       end;
@@ -163,20 +163,20 @@ begin
         var LNum: Double;
         if (LVal <> '') and TryStrToFloat(LVal, LNum) and (FloatToStr(LNum) = LVal) then
         begin
-          CheckCell(SCXLSX_SetCellFloat(ASheet, AXlsxRow, AXlsxCol, LNum), AXlsxRow, AXlsxCol);
+          CheckCell(XLSX_SetCellFloat(ASheet, AXlsxRow, AXlsxCol, LNum), AXlsxRow, AXlsxCol);
           Exit;
         end;
       end;
   end;
 
   { 폴백 — 파싱 실패/텍스트는 문자열 셀 }
-  CheckCell(SCXLSX_SetCellString(ASheet, AXlsxRow, AXlsxCol, PWideChar(LVal)), AXlsxRow, AXlsxCol);
+  CheckCell(XLSX_SetCellString(ASheet, AXlsxRow, AXlsxCol, PWideChar(LVal)), AXlsxRow, AXlsxCol);
 end;
 
 procedure TXlsxExportFormat.WriteFile(const ASource: IExportSource; const AFileName: string;
   const AOptions: TExportOptions);
 begin
-  var LBook := SCXLSX_Create(PWideChar(AFileName));
+  var LBook := XLSX_Create(PWideChar(AFileName));
   if LBook = nil then
   begin
     raise EExportError.Create(SRes(@SXlsxWorkbookCreateFailed));
@@ -186,13 +186,13 @@ begin
     { 자동 생성된 Sheet1 을 원하는 이름으로 리네임 }
     if (AOptions.Xlsx.SheetName <> '') and not SameText(AOptions.Xlsx.SheetName, 'Sheet1') then
     begin
-      if SCXLSX_RenameSheet(LBook, 'Sheet1', PWideChar(AOptions.Xlsx.SheetName)) <> SCXLSX_OK then
+      if XLSX_RenameSheet(LBook, 'Sheet1', PWideChar(AOptions.Xlsx.SheetName)) <> XLSX_OK then
       begin
         { 시트명 무효(31자 초과·금지문자 등) — 치명 아님, 기본 Sheet1 로 의도적 폴백 }
       end;
     end;
 
-    var LSheet := SCXLSX_OpenSheet(LBook, 0);
+    var LSheet := XLSX_OpenSheet(LBook, 0);
     if LSheet = nil then
     begin
       raise EExportError.Create(SRes(@SXlsxSheetOpenFailed));
@@ -208,7 +208,7 @@ begin
         for var C := 0 to LCols - 1 do
         begin
           var LName := ASource.ColumnName(C);
-          CheckCell(SCXLSX_SetCellString(LSheet, LRow, C + 1, PWideChar(LName)), LRow, C + 1);
+          CheckCell(XLSX_SetCellString(LSheet, LRow, C + 1, PWideChar(LName)), LRow, C + 1);
         end;
 
         Inc(LRow);
@@ -230,15 +230,15 @@ begin
         Inc(LRow);
       end;
     finally
-      SCXLSX_CloseSheet(LSheet);
+      XLSX_CloseSheet(LSheet);
     end;
 
-    if SCXLSX_Save(LBook) <> SCXLSX_OK then
+    if XLSX_Save(LBook) <> XLSX_OK then
     begin
       raise EExportError.Create(SRes(@SXlsxSaveFailed));
     end;
   finally
-    SCXLSX_Close(LBook);
+    XLSX_Close(LBook);
   end;
 end;
 
@@ -250,10 +250,10 @@ initialization
   XlsxResStrings[1].Res := @SXlsxSheetOpenFailed; XlsxResStrings[1].Name := 'SXlsxSheetOpenFailed';
   XlsxResStrings[2].Res := @SXlsxSaveFailed; XlsxResStrings[2].Name := 'SXlsxSaveFailed';
   XlsxResStrings[3].Res := @SXlsxCellWriteFailed; XlsxResStrings[3].Name := 'SXlsxCellWriteFailed';
-  SCRegisterResStrings('Data.Export.Xlsx', XlsxResStrings);
+  RegisterLangStrings('Data.Export.Xlsx', XlsxResStrings);
   TDataExport.RegisterFormat(TXlsxExportFormat.Create);
 
 finalization
-  SCUnregisterResStrings(XlsxResStrings);
+  UnregisterLangStrings(XlsxResStrings);
 
 end.

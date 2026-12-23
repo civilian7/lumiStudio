@@ -25,12 +25,12 @@ uses
 
 const
   /// <summary>한 줄의 기본 상한(바이트). 줄바꿈 없이 끝없이 오는 스트림이 메모리를 바닥내지 못하게 한다.</summary>
-  SC_LINE_MAX_DEFAULT = 1 * 1024 * 1024;
+  LINE_MAX_DEFAULT = 1 * 1024 * 1024;
   /// <summary>
   ///   SSE 이벤트 하나에 모을 <c>data</c> 의 기본 상한(글자, UTF-16). 빈 줄 없이 <c>data:</c> 줄만 끝없이 오는
   ///   스트림이 메모리를 바닥내지 못하게 한다.
   /// </summary>
-  SC_SSE_EVENT_MAX_DEFAULT = 8 * 1024 * 1024;
+  SSE_EVENT_MAX_DEFAULT = 8 * 1024 * 1024;
 
 type
   /// <summary>줄 하나를 받는 콜백. 줄바꿈 문자는 빠져 있다.</summary>
@@ -79,7 +79,7 @@ type
     /// <summary>줄 콜백과 줄 상한으로 만든다.</summary>
     /// <param name="AOnLine">줄마다 불린다.</param>
     /// <param name="AMaxLine">한 줄의 상한(바이트). 0 이하면 상한이 없다.</param>
-    constructor Create(const AOnLine: THttpLineProc; AMaxLine: Integer = SC_LINE_MAX_DEFAULT);
+    constructor Create(const AOnLine: THttpLineProc; AMaxLine: Integer = LINE_MAX_DEFAULT);
     /// <summary>조각 하나를 넣는다. 끝난 줄마다 콜백이 불린다.</summary>
     /// <exception cref="ELineTooLong">한 줄이 상한을 넘었다. 쌓인 것은 버린다.</exception>
     procedure Feed(const AData; ACount: Integer);
@@ -113,7 +113,7 @@ type
     procedure DispatchEvent;
   public
     /// <summary>이벤트 콜백으로 만든다.</summary>
-    constructor Create(const AOnEvent: TSseEventProc; AMaxLine: Integer = SC_LINE_MAX_DEFAULT);
+    constructor Create(const AOnEvent: TSseEventProc; AMaxLine: Integer = LINE_MAX_DEFAULT);
     destructor Destroy; override;
     /// <summary>바이트 조각을 넣는다.</summary>
     procedure Feed(const AData; ACount: Integer);
@@ -126,7 +126,7 @@ type
     procedure Reset;
     /// <summary>지금까지 받은 마지막 이벤트 ID.</summary>
     property LastEventId: string read FLastEventId;
-    /// <summary>이벤트 하나에 모을 data 의 상한(글자, 기본 <see cref="SC_SSE_EVENT_MAX_DEFAULT"/>). 0 이하면 상한이 없다.</summary>
+    /// <summary>이벤트 하나에 모을 data 의 상한(글자, 기본 <see cref="SSE_EVENT_MAX_DEFAULT"/>). 0 이하면 상한이 없다.</summary>
     property MaxEventSize: Integer read FMaxEventSize write FMaxEventSize;
     /// <summary><c>retry:</c> 로 받은 재연결 대기(ms). 받은 적 없으면 -1.</summary>
     property RetryMs: Integer read FRetryMs;
@@ -200,7 +200,7 @@ type
     procedure ResetStream; override;
   public
     /// <summary>줄 콜백으로 만든다.</summary>
-    constructor Create(const AOnLine: THttpLineProc; AMaxLine: Integer = SC_LINE_MAX_DEFAULT);
+    constructor Create(const AOnLine: THttpLineProc; AMaxLine: Integer = LINE_MAX_DEFAULT);
     destructor Destroy; override;
   end;
 
@@ -217,7 +217,7 @@ type
     procedure ResetStream; override;
   public
     /// <summary>이벤트 콜백으로 만든다.</summary>
-    constructor Create(const AOnEvent: TSseEventProc; AMaxLine: Integer = SC_LINE_MAX_DEFAULT);
+    constructor Create(const AOnEvent: TSseEventProc; AMaxLine: Integer = LINE_MAX_DEFAULT);
     destructor Destroy; override;
     /// <summary>지금까지 받은 마지막 이벤트 ID.</summary>
     property LastEventId: string read GetLastEventId;
@@ -226,7 +226,7 @@ type
   end;
 
 /// <summary>Content-Type 값의 미디어 형식(매개변수를 뗀 소문자, 예: <c>text/event-stream</c>).</summary>
-function SCMediaTypeOf(const AContentType: string): string;
+function MediaTypeOf(const AContentType: string): string;
 
 implementation
 
@@ -236,7 +236,7 @@ uses
 const
   BUFFERED_BODY_DEFAULT = 1 * 1024 * 1024;
 
-function SCMediaTypeOf(const AContentType: string): string;
+function MediaTypeOf(const AContentType: string): string;
 begin
   Result := AContentType;
   var LAt := Pos(';', Result);
@@ -381,7 +381,7 @@ begin
   inherited Create;
   FOnEvent := AOnEvent;
   FRetryMs := -1;
-  FMaxEventSize := SC_SSE_EVENT_MAX_DEFAULT;
+  FMaxEventSize := SSE_EVENT_MAX_DEFAULT;
   FData := TStringBuilder.Create;
   FSplitter := TLineSplitter.Create(
     procedure(const ALine: string)
@@ -611,7 +611,7 @@ begin
   FStreaming := (AStatusCode >= 200) and (AStatusCode < 300);
   if FStreaming and (FRequireContentType <> '') then
   begin
-    FStreaming := SameText(SCMediaTypeOf(FContentType), FRequireContentType);
+    FStreaming := SameText(MediaTypeOf(FContentType), FRequireContentType);
   end;
 end;
 

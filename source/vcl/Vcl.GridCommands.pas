@@ -869,7 +869,7 @@ begin
   { 주의: 되돌릴 수 없는 동작이다 — 가져오기는 컬럼까지 갈아엎고 실행취소 스택에 남지 않는다.
     이미 채워진 표에서만 묻는다(빈 표는 잃을 것이 없다).
     주의: 화면 행(RowCount)이 아니라 데이터 행으로 센다 — 필터가 모두 가리면 화면 행이 0 이라 묻지 않고 지웠다. }
-  if (FGrid.DataRowCount > 0) and not SCConfirm(SRes(@SGridImportConfirm)) then
+  if (FGrid.DataRowCount > 0) and not ConfirmYesNo(SRes(@SGridImportConfirm)) then
   begin
     Exit;
   end;
@@ -1065,9 +1065,9 @@ initialization
   GridCommandsResStrings[31].Res := @SGridExportFilterXlsx; GridCommandsResStrings[31].Name := 'SGridExportFilterXlsx';
   GridCommandsResStrings[32].Res := @SGridImportConfirm; GridCommandsResStrings[32].Name := 'SGridImportConfirm';
   GridCommandsResStrings[33].Res := @SGridLayoutFilter; GridCommandsResStrings[33].Name := 'SGridLayoutFilter';
-  SCRegisterResStrings('Vcl.GridCommands', GridCommandsResStrings);
+  RegisterLangStrings('Vcl.GridCommands', GridCommandsResStrings);
 
 finalization
-  SCUnregisterResStrings(GridCommandsResStrings);
+  UnregisterLangStrings(GridCommandsResStrings);
 
 end.

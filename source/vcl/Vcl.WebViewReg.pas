@@ -35,11 +35,11 @@ end;
 
 initialization
   Descriptions[0].Res := @SWebViewDescription; Descriptions[0].Name := 'SWebViewDescription';
-  SCRegisterResStrings('Vcl.WebViewReg', Descriptions);
+  RegisterLangStrings('Vcl.WebViewReg', Descriptions);
 
 finalization
   { the strings live in this package: off the registries before it is unloaded }
   UnregisterComponentDescription(Vcl.Edge.TWebView);
-  SCUnregisterResStrings(Descriptions);
+  UnregisterLangStrings(Descriptions);
 
 end.

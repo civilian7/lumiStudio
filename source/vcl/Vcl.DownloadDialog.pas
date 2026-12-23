@@ -119,7 +119,7 @@ begin
     LBar.Parent := LBody;
     LBar.SetBounds(LDlg.Sc(PAD), LDlg.Sc(PAD + 26), LDlg.Sc(DLG_W - PAD * 2), LDlg.Sc(BAR_H));
     LDlg.FBarPanel := LBar;
-    LBar.OnPaint := SCEvent(LBar,
+    LBar.OnPaint := MapEvent(LBar,
       procedure(ASender: TObject; AD2D: TD2DCanvas)
       var
         LW: Integer;
@@ -130,13 +130,13 @@ begin
 
         LW := LBar.ClientWidth;
         var LTrackColor: TColor;
-        SCResolveColor(LDlg.ResolvedPartStyle('item', ssNormal).Bg, Theme('border'), LTrackColor);
+        ResolveStyleColor(LDlg.ResolvedPartStyle('item', ssNormal).Bg, Theme('border'), LTrackColor);
         AD2D.FillRect(Rect(0, 0, LW, LBar.ClientHeight), LTrackColor);
         LFill := Round(LW * LDlg.FFraction);
         if LFill > 0 then
         begin
           var LFillColor: TColor;
-          SCResolveColor(LDlg.ResolvedPartStyle('item', ssChecked).Bg, Theme('accent'), LFillColor);
+          ResolveStyleColor(LDlg.ResolvedPartStyle('item', ssChecked).Bg, Theme('accent'), LFillColor);
           AD2D.FillRect(Rect(0, 0, LFill, LBar.ClientHeight), LFillColor);
         end;
       end);

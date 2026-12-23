@@ -164,7 +164,7 @@ type
     ///   포커스 표시 테두리(캡션 영역 외곽). <see cref="TBorder"/> 를 그대로 쓰므로
     ///   <b>보이기 여부·색·선 모양(11종)·굵기·모서리</b>를 모두 지정할 수 있다.
     ///   Color=clNone 이면 Theme('accent') 로 폴백한다.
-    ///   주의: 새 렌더러를 만들지 않고 기존 TBorder + SCRenderBorderStyle 을 재사용한다 —
+    ///   주의: 새 렌더러를 만들지 않고 기존 TBorder + RenderBorderStyle 을 재사용한다 —
     ///   TCheckBox 와 TRadioButton 이 같은 규격을 갖게 하기 위해서다.
     /// </summary>
     /// <remarks>
@@ -294,7 +294,7 @@ type
     ///   포커스 표시 테두리(캡션 영역 외곽). <see cref="TBorder"/> 를 그대로 쓰므로
     ///   <b>보이기 여부·색·선 모양(11종)·굵기·모서리</b>를 모두 지정할 수 있다.
     ///   Color=clNone 이면 Theme('accent') 로 폴백한다.
-    ///   주의: 새 렌더러를 만들지 않고 기존 TBorder + SCRenderBorderStyle 을 재사용한다 —
+    ///   주의: 새 렌더러를 만들지 않고 기존 TBorder + RenderBorderStyle 을 재사용한다 —
     ///   TCheckBox 와 TRadioButton 이 같은 규격을 갖게 하기 위해서다.
     /// </summary>
     /// <remarks>
@@ -600,7 +600,7 @@ begin
     Exit(inherited TextBaseline);
   end;
 
-  Result := SCCenteredTextBaseline(Font.Name, Font.Size, fsBold in Font.Style, fsItalic in Font.Style, CurrentPPI, Height);
+  Result := CenteredTextBaseline(Font.Name, Font.Size, fsBold in Font.Style, fsItalic in Font.Style, CurrentPPI, Height);
 end;
 
 constructor TCustomCheckBox.Create(AOwner: TComponent);
@@ -784,7 +784,7 @@ begin
   { 배경 — 컨트롤 전체 box(미지정 시 Theme('bg') 폴백 = 회귀 0)
     주의: Transparent 면 부모가 그 자리에 칠한 색을 쓴다. }
   var LBgCol: TColor;
-  if SCResolveColor(LStyle.Bg, Theme('bg'), LBgCol) then
+  if ResolveStyleColor(LStyle.Bg, Theme('bg'), LBgCol) then
   begin
     D2D.Clear(BackgroundColor(LBgCol));
   end
@@ -804,7 +804,7 @@ begin
   end
   else
   begin
-    LGlyphBase := SCButtonMetrics(Size).IconSize;
+    LGlyphBase := ButtonMetrics(Size).IconSize;
   end;
 
   var LBox := MulDiv(LGlyphBase, FCurrentPPI, 96);
@@ -871,7 +871,7 @@ begin
       end
       else
       begin
-        SCRenderBorderStyle(D2D, LFocusRect, FFocusBorder.Style, LFbCol, LFbW, LFbR,
+        RenderBorderStyle(D2D, LFocusRect, FFocusBorder.Style, LFbCol, LFbW, LFbR,
           FCurrentPPI, True, 0.85);
       end;
     end
@@ -896,7 +896,7 @@ begin
   end;
 
   FErrorText := AValue;
-  SCApplyErrorHint(Self, FErrorText, FSavedHint);
+  ApplyErrorHint(Self, FErrorText, FSavedHint);
   Invalidate;
 end;
 
@@ -931,13 +931,13 @@ end;
 procedure TCustomCheckBox.Click;
 begin
   if Enabled then
-    SCDispatchClick(Self, OnClick);
+    DispatchControlClick(Self, OnClick);
 end;
 
 procedure TCustomCheckBox.DoClick;
 begin
   ToggleState;
-  SCDispatchClick(Self, FOnClick);
+  DispatchControlClick(Self, FOnClick);
 end;
 
 function TCustomCheckBox.PressesOnEnter: Boolean;
@@ -952,7 +952,7 @@ end;
 
 function TCustomCheckBox.UIAName: string;
 begin
-  Result := SCUIACaptionName(FCaption);
+  Result := UIACaptionName(FCaption);
 end;
 
 function TCustomCheckBox.UIAValue: string;
@@ -999,7 +999,7 @@ begin
   if Enabled then
   begin
     ToggleState;
-    SCDispatchClick(Self, FOnClick);
+    DispatchControlClick(Self, FOnClick);
   end;
 end;
 
@@ -1085,7 +1085,7 @@ begin
     Exit(inherited TextBaseline);
   end;
 
-  Result := SCCenteredTextBaseline(Font.Name, Font.Size, fsBold in Font.Style, fsItalic in Font.Style, CurrentPPI, Height);
+  Result := CenteredTextBaseline(Font.Name, Font.Size, fsBold in Font.Style, fsItalic in Font.Style, CurrentPPI, Height);
 end;
 
 constructor TRadioButton.Create(AOwner: TComponent);
@@ -1248,7 +1248,7 @@ begin
     주의: <b>체크박스와 같은 길을 탄다</b>(<c>Transparent</c> 를 본다) — 나란히 놓인
     둘이 서로 다른 바탕을 그리는 것이 가장 눈에 띄는 어긋남이다. }
   var LBgCol: TColor;
-  var LBgDraw := SCResolveColor(LStyle.Bg, Theme('bg'), LBgCol);
+  var LBgDraw := ResolveStyleColor(LStyle.Bg, Theme('bg'), LBgCol);
 
   if LBgDraw then
   begin
@@ -1274,7 +1274,7 @@ begin
   end
   else
   begin
-    LGlyphBase := SCButtonMetrics(Size).IconSize;
+    LGlyphBase := ButtonMetrics(Size).IconSize;
   end;
 
   var LCircle := MulDiv(LGlyphBase, FCurrentPPI, 96);
@@ -1327,7 +1327,7 @@ begin
     end
     else
     begin
-      SCRenderBorderStyle(D2D, LFocusRect, FFocusBorder.Style, LFbCol,
+      RenderBorderStyle(D2D, LFocusRect, FFocusBorder.Style, LFbCol,
         MulDiv(FFocusBorder.Width, FCurrentPPI, 96), LFbR, FCurrentPPI, True, 0.85);
     end;
   end;
@@ -1336,7 +1336,7 @@ end;
 procedure TRadioButton.Click;
 begin
   if Enabled then
-    SCDispatchClick(Self, OnClick);
+    DispatchControlClick(Self, OnClick);
 end;
 
 procedure TRadioButton.DoClick;
@@ -1344,7 +1344,7 @@ begin
   if not FChecked then
   begin
     Checked := True;
-    SCDispatchClick(Self, FOnClick);
+    DispatchControlClick(Self, FOnClick);
   end;
 end;
 
@@ -1412,7 +1412,7 @@ end;
 
 function TRadioButton.UIAName: string;
 begin
-  Result := SCUIACaptionName(FCaption);
+  Result := UIACaptionName(FCaption);
 end;
 
 function TRadioButton.UIAValue: string;
@@ -1487,7 +1487,7 @@ begin
   if Enabled and not FChecked then
   begin
     Checked := True;
-    SCDispatchClick(Self, FOnClick);
+    DispatchControlClick(Self, FOnClick);
   end;
 end;
 
@@ -1624,7 +1624,7 @@ begin
     LState := ssDisabled;
   end;
 
-  if not SCResolveColor(ResolvedStyle(LState).Bg, ParentBgColor, Result) then
+  if not ResolveStyleColor(ResolvedStyle(LState).Bg, ParentBgColor, Result) then
   begin
     { 투명 — 내가 칠하지 않으니 내 부모가 칠한 색이 그대로 보인다. }
     Result := ParentBgColor;
@@ -1647,7 +1647,7 @@ begin
   { 배경 — 컨트롤 전체 box. 스타일이 정하지 않으면 부모가 칠한 색(VCL 의 그룹 상자처럼): 테마색으로 칠하면
     테마색이 아닌 창에서 제목 줄 위쪽까지 상자 밖으로 비어져 나온다. }
   var LBgCol: TColor;
-  var LBgDraw := SCResolveColor(LStyle.Bg, ParentBgColor, LBgCol);
+  var LBgDraw := ResolveStyleColor(LStyle.Bg, ParentBgColor, LBgCol);
   var LCaptionBg := ParentBgColor;
   if LBgDraw then
   begin
@@ -1674,7 +1674,7 @@ begin
   end;
 
   var LBorderCol: TColor;
-  if SCResolveColor(LStyle.BorderColor, LBorderDef, LBorderCol) then
+  if ResolveStyleColor(LStyle.BorderColor, LBorderDef, LBorderCol) then
   begin
     LParams.BorderColor := LBorderCol;   // gtsDivider 의 선·gtsHeaderBar 의 띠 밑선이 쓴다
     { 사각 테두리는 렌더러가 자리(gtsEmbedded 면 띠 중앙부터)만 주고, 그리기는 Border 서술자대로
@@ -1919,7 +1919,7 @@ end;
 
 function TCustomGroupBox.UIAName: string;
 begin
-  Result := SCUIACaptionName(Caption);
+  Result := UIACaptionName(Caption);
   if Result = '' then
   begin
     Result := Hint;
@@ -2196,7 +2196,7 @@ end;
 
 function TRadioButtonGroup.UIAName: string;
 begin
-  Result := SCUIACaptionName(Caption);
+  Result := UIACaptionName(Caption);
 end;
 
 function TRadioButtonGroup.UIAValue: string;

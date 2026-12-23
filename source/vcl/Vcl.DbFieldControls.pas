@@ -38,32 +38,32 @@ type
 /// </remarks>
 /// <param name="AField">필드.</param>
 /// <returns>컨트롤 정보.</returns>
-function SCFieldControlInfo(AField: TField): TFieldControlInfo;
+function FieldControlInfo(AField: TField): TFieldControlInfo;
 
 /// <summary>필드 타입만으로 컨트롤 정보를 고른다(필드 객체가 없을 때 — FieldDefs 등).</summary>
 /// <param name="ADataType">필드 타입.</param>
 /// <returns>컨트롤 정보.</returns>
-function SCFieldControlInfoForType(ADataType: TFieldType): TFieldControlInfo;
+function FieldControlInfoForType(ADataType: TFieldType): TFieldControlInfo;
 
 /// <summary>필드 타입·길이·읽기 전용으로 컨트롤 정보를 고른다 — 필드 객체 없이(FieldDefs·데이터셋이 닫혀 있을 때).</summary>
 /// <param name="ADataType">필드 타입.</param>
 /// <param name="ASize">문자열 길이(문자열이 아니면 0).</param>
 /// <param name="AReadOnly">읽기 전용인가.</param>
 /// <returns>컨트롤 정보.</returns>
-function SCFieldControlInfoEx(ADataType: TFieldType; ASize: Integer; AReadOnly: Boolean): TFieldControlInfo;
+function FieldControlInfoEx(ADataType: TFieldType; ASize: Integer; AReadOnly: Boolean): TFieldControlInfo;
 
 /// <summary>컨트롤을 데이터에 잇는다 — <c>DataSource</c>·<c>DataField</c> 를 RTTI 로 쓴다.</summary>
 /// <param name="AControl">입력 컨트롤.</param>
 /// <param name="ADataSource">데이터소스.</param>
 /// <param name="AFieldName">필드 이름.</param>
-procedure SCBindFieldControl(AControl: TControl; ADataSource: TDataSource; const AFieldName: string);
+procedure BindFieldControl(AControl: TControl; ADataSource: TDataSource; const AFieldName: string);
 
 /// <summary>필드의 화면 표시 이름 — DisplayLabel, 비어 있으면 FieldName.</summary>
-function SCFieldCaption(AField: TField): string;
+function FieldCaption(AField: TField): string;
 
 /// <summary>컴포넌트 이름에 쓸 필드 이름 조각(<c>PT_ID</c> → <c>PtId</c>, <c>PatientDs</c> → <c>PatientDs</c>, 식별자에 못 쓰는 글자는 뺀다).</summary>
 /// <remarks>주의: 대소문자가 섞인 낱말은 그대로 둔다 — 이미 파스칼 표기인 이름을 소문자로 뭉개지 않는다. 전부 대문자이거나 소문자인 낱말만 첫 글자를 올린다.</remarks>
-function SCFieldIdent(const AFieldName: string): string;
+function FieldIdent(const AFieldName: string): string;
 
 implementation
 
@@ -83,7 +83,7 @@ begin
   Result.CaptionIsLabel := ACaptionIsLabel;
 end;
 
-function SCFieldControlInfoForType(ADataType: TFieldType): TFieldControlInfo;
+function FieldControlInfoForType(ADataType: TFieldType): TFieldControlInfo;
 begin
   case ADataType of
     ftBoolean:
@@ -105,14 +105,14 @@ begin
   end;
 end;
 
-function SCFieldControlInfo(AField: TField): TFieldControlInfo;
+function FieldControlInfo(AField: TField): TFieldControlInfo;
 begin
-  Result := SCFieldControlInfoEx(AField.DataType, AField.Size, AField.ReadOnly);
+  Result := FieldControlInfoEx(AField.DataType, AField.Size, AField.ReadOnly);
 end;
 
-function SCFieldControlInfoEx(ADataType: TFieldType; ASize: Integer; AReadOnly: Boolean): TFieldControlInfo;
+function FieldControlInfoEx(ADataType: TFieldType; ASize: Integer; AReadOnly: Boolean): TFieldControlInfo;
 begin
-  Result := SCFieldControlInfoForType(ADataType);
+  Result := FieldControlInfoForType(ADataType);
 
   { 읽기 전용 정수(자동 증가·키)는 편집상자 — 회전 단추가 쓸모없다. }
   if (Result.ControlClass = TDbSpinEdit) and (AReadOnly or (ADataType = ftAutoInc)) then
@@ -139,7 +139,7 @@ begin
   end;
 end;
 
-procedure SCBindFieldControl(AControl: TControl; ADataSource: TDataSource; const AFieldName: string);
+procedure BindFieldControl(AControl: TControl; ADataSource: TDataSource; const AFieldName: string);
 begin
   if IsPublishedProp(AControl, 'DataSource') then
   begin
@@ -152,7 +152,7 @@ begin
   end;
 end;
 
-function SCFieldCaption(AField: TField): string;
+function FieldCaption(AField: TField): string;
 begin
   Result := AField.DisplayLabel;
   if Result = '' then
@@ -186,7 +186,7 @@ begin
   Result := UpperCase(Result[1]) + Result.Substring(1);
 end;
 
-function SCFieldIdent(const AFieldName: string): string;
+function FieldIdent(const AFieldName: string): string;
 begin
   Result := '';
   for var LWord in AFieldName.Split(['_', ' ', '-']) do

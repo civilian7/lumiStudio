@@ -2665,7 +2665,7 @@ begin
     Code.Add('');
     Code.Add('{ Made by lumiStudio (Project > Languages, Update Language Files makes it again): the project''s resource');
     Code.Add('  strings registered with System.Lang, which reads them from data\lang\<code>\*.lang beside the program.');
-    Code.Add('  SRes(@SName) is a string in the language chosen: TLang.Instance.Change(SCResolveLanguage(''auto'')). }');
+    Code.Add('  SRes(@SName) is a string in the language chosen: TLang.Instance.Change(ResolveLanguage(''auto'')). }');
     Code.Add('');
     Code.Add('interface');
     Code.Add('');
@@ -2687,7 +2687,7 @@ begin
     Code.Add('');
     Code.Add('initialization');
     for var UnitName in Units do
-      Code.Add(Format('  SCRegisterResStrings(''%s'', %sItems);', [UnitName, UnitName.Replace('.', '_')]));
+      Code.Add(Format('  RegisterLangStrings(''%s'', %sItems);', [UnitName, UnitName.Replace('.', '_')]));
     Code.Add('end.');
     var UnitFile := TPath.Combine(Shell.FFolder, 'ProjectLanguages.pas');
     var Open := Shell.EditorForFile(UnitFile);

@@ -19,18 +19,18 @@ uses
   Vcl.ExtCtrls,
   Vcl.Graphics,
   Vcl.Clipbrd,
-  Vcl.Chart.Core.Types,
-  Vcl.Chart.Core.Trace,
-  Vcl.Chart.Core.Figure,
-  Vcl.Chart.Core.Json,
-  Vcl.Chart.Interaction,
+  Charting.Types,
+  Charting.Trace,
+  Charting.Figure,
+  Charting.Json,
+  Charting.Interaction,
   Vcl.Themes,
   Vcl.UIAProvider,
   Vcl.Canvas,
   Vcl.Direct2D,
   Vcl.Svg,
-  Vcl.Chart.Render.Pipeline,
-  Vcl.Chart.Render.Pipeline3D;
+  Charting.Pipeline,
+  Charting.Pipeline3D;
 {$ENDREGION}
 
 type
@@ -254,27 +254,27 @@ type
 
 /// <summary>축 종류를 따르는 휠 줌 — 로그 축은 log10 공간에서 피벗을 고정해 당기고 민다.</summary>
 /// <remarks>주의: 로그 축을 선형으로 줌하면 축소 한 번에 최솟값이 0 이하로 내려가 그림이 통째로 사라진다.</remarks>
-function CPZoomAxisRange(const ARange: TChartRange; APivot, AFactor: Double;
+function ZoomAxisRange(const ARange: TChartRange; APivot, AFactor: Double;
   AType: TChartAxisType): TChartRange;
 /// <summary>축 종류를 따르는 팬 — AFrom 에 있던 값이 ATo 로 가도록 옮긴다(로그 축은 비율로).</summary>
-function CPPanAxisRange(const ARange: TChartRange; AFrom, ATo: Double;
+function PanAxisRange(const ARange: TChartRange; AFrom, ATo: Double;
   AType: TChartAxisType): TChartRange;
 /// <summary>dataZoom 슬라이더 끌기 — 시작 창 [ALo, AHi](%)를 ADeltaPct 만큼 옮기거나(AMode=1) 왼쪽(2)·오른쪽(3)
 /// 핸들을 움직인 새 창. 결과는 언제나 0..100 안이고, 핸들로 줄일 때는 폭 2% 를 남긴다.</summary>
 /// <remarks>주의: 시작 창이 이미 범위를 벗어나 있어도(JSON 의 start/end) 0..100 으로 접는다. 창이 2% 보다 좁은 채
 ///   끝에 붙어 있으면 핸들 한계가 범위 밖이 되는데, EnsureRange 로 자르면 음수 시작·100 넘는 끝이 나온다.</remarks>
-function CPSlideZoomWindow(AMode: Integer; ALo, AHi, ADeltaPct: Double): TChartRange;
+function SlideZoomWindow(AMode: Integer; ALo, AHi, ADeltaPct: Double): TChartRange;
 
 implementation
 
 {$REGION 'uses'}
 uses
   // FigureJson 은 ECharts option JSON 을 받는 계약 — 정적 링크(-U)에서도 어댑터의
-  // GCPOptionParser 배선(initialization)이 dead-strip 되지 않도록 여기서 링크를 보장한다.
-  Vcl.Chart.Adapter.ECharts,
+  // GOptionParser 배선(initialization)이 dead-strip 되지 않도록 여기서 링크를 보장한다.
+  Charting.ECharts,
   // the trace renderers register themselves in their initialization: a program that uses only TChart (a form
   // with one dropped on it) had none linked, and every figure drew empty
-  Vcl.Chart.Traces.All;
+  Charting.Traces.All;
 {$ENDREGION}
 
 {$REGION 'TChart'}
@@ -502,19 +502,19 @@ begin
     Exit;
   end;
 
-  { TColor(테마) → TColorArgb(차트) 변환은 SCToArgb 가 유일한 경계다 — 시스템 색 해석과
+  { TColor(테마) → TColorArgb(차트) 변환은 ToArgb 가 유일한 경계다 — 시스템 색 해석과
     바이트 순서 스왑을 여기서만 처리한다(Vcl.Canvas 의 색 모델 주석 참조). }
   var LLayout := FFigure.Layout;
-  LLayout.PaperColor := SCToArgb(Theme('chart.paper.bg'));
-  LLayout.PlotColor := SCToArgb(Theme('chart.plot.bg'));
-  LLayout.AxisColor := SCToArgb(Theme('chart.axis'));
-  LLayout.GridColor := SCToArgb(Theme('chart.grid'));
-  LLayout.LabelColor := SCToArgb(Theme('chart.label'));
-  LLayout.TitleColor := SCToArgb(Theme('chart.title'));
-  LLayout.SubtitleColor := SCToArgb(Theme('chart.subtitle'));
-  LLayout.BorderColor := SCToArgb(Theme('chart.border'));
-  LLayout.LegendColor := SCToArgb(Theme('chart.legend.fg'));
-  LLayout.LegendBorderColor := SCToArgb(Theme('chart.legend.border'));
+  LLayout.PaperColor := ToArgb(Theme('chart.paper.bg'));
+  LLayout.PlotColor := ToArgb(Theme('chart.plot.bg'));
+  LLayout.AxisColor := ToArgb(Theme('chart.axis'));
+  LLayout.GridColor := ToArgb(Theme('chart.grid'));
+  LLayout.LabelColor := ToArgb(Theme('chart.label'));
+  LLayout.TitleColor := ToArgb(Theme('chart.title'));
+  LLayout.SubtitleColor := ToArgb(Theme('chart.subtitle'));
+  LLayout.BorderColor := ToArgb(Theme('chart.border'));
+  LLayout.LegendColor := ToArgb(Theme('chart.legend.fg'));
+  LLayout.LegendBorderColor := ToArgb(Theme('chart.legend.border'));
 end;
 
 procedure TChart.SetThemeColors(AValue: Boolean);
@@ -630,12 +630,12 @@ begin
   Result := (AType = cpatLog) and (ARange.Min > 0) and (ARange.Max > 0);
 end;
 
-function CPZoomAxisRange(const ARange: TChartRange; APivot, AFactor: Double;
+function ZoomAxisRange(const ARange: TChartRange; APivot, AFactor: Double;
   AType: TChartAxisType): TChartRange;
 begin
   if not (IsLogRange(ARange, AType) and (APivot > 0)) then
   begin
-    Exit(CPZoomRange(ARange, APivot, AFactor));
+    Exit(ZoomRange(ARange, APivot, AFactor));
   end;
 
   var LP := Log10(APivot);
@@ -643,12 +643,12 @@ begin
   Result.Max := Power(10, LP + (Log10(ARange.Max) - LP) * AFactor);
 end;
 
-function CPPanAxisRange(const ARange: TChartRange; AFrom, ATo: Double;
+function PanAxisRange(const ARange: TChartRange; AFrom, ATo: Double;
   AType: TChartAxisType): TChartRange;
 begin
   if not (IsLogRange(ARange, AType) and (AFrom > 0) and (ATo > 0)) then
   begin
-    Exit(CPPanRange(ARange, AFrom - ATo));
+    Exit(PanRange(ARange, AFrom - ATo));
   end;
 
   var LRatio := AFrom / ATo;
@@ -656,7 +656,7 @@ begin
   Result.Max := ARange.Max * LRatio;
 end;
 
-function CPSlideZoomWindow(AMode: Integer; ALo, AHi, ADeltaPct: Double): TChartRange;
+function SlideZoomWindow(AMode: Integer; ALo, AHi, ADeltaPct: Double): TChartRange;
 const
   MIN_WIDTH = 2;
 begin
@@ -738,7 +738,7 @@ begin
       on E: Exception do
       begin
         // 실패 지속 시 WM_PAINT 마다 재시도되므로 1회만 경고(로그 폭주 방지)
-        CPWarnOnce('chart-offscreen', Format('차트 오프스크린 표면 생성 실패: %s: %s',
+        ChartWarnOnce('chart-offscreen', Format('차트 오프스크린 표면 생성 실패: %s: %s',
           [E.ClassName, E.Message]));
         ACanvas.FillRect(ClientRect, Color);
         Exit;
@@ -1257,14 +1257,14 @@ begin
         LBandR := FLastInfo.PlotRect.Right;
       end;
 
-      ACanvas.FillRect(TRectF.Create(LBandL, LApTop, LBandR, LApBot), SCArgb($30909090));
+      ACanvas.FillRect(TRectF.Create(LBandL, LApTop, LBandR, LApBot), Argb($30909090));
     end
     else
     begin
       var LApY := LApTop;
       while LApY < LApBot do
       begin
-        ACanvas.DrawLine(LPx, LApY, LPx, Min(LApY + 4, LApBot), SCArgb($FF999999), 1);
+        ACanvas.DrawLine(LPx, LApY, LPx, Min(LApY + 4, LApBot), Argb($FF999999), 1);
         LApY := LApY + 7;
       end;
     end;
@@ -1291,14 +1291,14 @@ begin
       var LCbH := LCatSz.Height + 6;
       var LCbL := LPx - LCbW / 2;
       var LCbT := LApBot + 2;
-      ACanvas.FillRect(TRectF.Create(LCbL, LCbT, LCbL + LCbW, LCbT + LCbH), SCArgb($FF7581BD));
-      ACanvas.DrawText(LCatTxt, LCbL + 6, LCbT + 3, SCArgb($FFFFFFFF));
+      ACanvas.FillRect(TRectF.Create(LCbL, LCbT, LCbL + LCbW, LCbT + LCbH), Argb($FF7581BD));
+      ACanvas.DrawText(LCatTxt, LCbL + 6, LCbT + 3, Argb($FFFFFFFF));
     end;
   end;
 
   // 강조 마커
-  ACanvas.FillCircle(LPx, LPy, 5, SCArgb($FF333333));
-  ACanvas.FillCircle(LPx, LPy, 3, SCArgb($FFFFFFFF));
+  ACanvas.FillCircle(LPx, LPy, 5, Argb($FF333333));
+  ACanvas.FillCircle(LPx, LPy, 3, Argb($FFFFFFFF));
 
   ACanvas.SetFont(FFigure.Layout.XAxis.LabelFontName, 11);
   var LPrefix := '';
@@ -1323,8 +1323,8 @@ begin
     LBoxT := LPy + 8;
   end;
 
-  ACanvas.FillRect(TRectF.Create(LBoxL, LBoxT, LBoxL + LBoxW, LBoxT + LBoxH), SCArgb($F0333333));
-  ACanvas.DrawText(LText, LBoxL + 6, LBoxT + 4, SCArgb($FFFFFFFF));
+  ACanvas.FillRect(TRectF.Create(LBoxL, LBoxT, LBoxL + LBoxW, LBoxT + LBoxH), Argb($F0333333));
+  ACanvas.DrawText(LText, LBoxL + 6, LBoxT + 4, Argb($FFFFFFFF));
 end;
 
 function TChart.PixelToDomainX(APx: Single; ATopAxis: Boolean): Double;
@@ -1430,7 +1430,7 @@ begin
   if Is3DScene then
   begin
     var LSpec := FFigure.Layout.Scene3D;
-    LSpec.Camera.Distance := CPDollyDistance(LSpec.Camera.Distance, LFactor);
+    LSpec.Camera.Distance := DollyDistance(LSpec.Camera.Distance, LFactor);
     FFigure.Layout.Scene3D := LSpec;
     Invalidate;
     Exit(True);
@@ -1448,7 +1448,7 @@ begin
   var LRx: TChartRange;
   LRx.Min := FLastInfo.XMin;
   LRx.Max := FLastInfo.XMax;
-  ApplyRangeX(CPZoomAxisRange(LRx, PixelToDomainX(LP.X), LFactor, FLastInfo.DomainX(False).AxisType));
+  ApplyRangeX(ZoomAxisRange(LRx, PixelToDomainX(LP.X), LFactor, FLastInfo.DomainX(False).AxisType));
 
   // 보조 상단 X 축도 같은 픽셀 앵커·배율로 줌(멀티축 동기화).
   if FLastInfo.HasXTop and (FLastInfo.PlotRect.Width > 0) then
@@ -1456,7 +1456,7 @@ begin
     var LRtop: TChartRange;
     LRtop.Min := FLastInfo.XTopMin;
     LRtop.Max := FLastInfo.XTopMax;
-    var LNewTop := CPZoomAxisRange(LRtop, PixelToDomainX(LP.X, True), LFactor, FLastInfo.DomainX(True).AxisType);
+    var LNewTop := ZoomAxisRange(LRtop, PixelToDomainX(LP.X, True), LFactor, FLastInfo.DomainX(True).AxisType);
     FFigure.Layout.XAxisTop.SetRange(LNewTop.Min, LNewTop.Max);
   end;
 
@@ -1466,7 +1466,7 @@ begin
     var LRy: TChartRange;
     LRy.Min := FLastInfo.YMin;
     LRy.Max := FLastInfo.YMax;
-    ApplyRangeY(CPZoomAxisRange(LRy, PixelToDomainY(LP.Y), LFactor, FLastInfo.DomainY(False).AxisType));
+    ApplyRangeY(ZoomAxisRange(LRy, PixelToDomainY(LP.Y), LFactor, FLastInfo.DomainY(False).AxisType));
 
     // 보조 우측 Y 축도 같은 픽셀 앵커·배율로 줌.
     if FLastInfo.HasYRight and (FLastInfo.PlotRect.Height > 0) then
@@ -1474,7 +1474,7 @@ begin
       var LRright: TChartRange;
       LRright.Min := FLastInfo.YRightMin;
       LRright.Max := FLastInfo.YRightMax;
-      var LNewRight := CPZoomAxisRange(LRright, PixelToDomainY(LP.Y, True), LFactor, FLastInfo.DomainY(True).AxisType);
+      var LNewRight := ZoomAxisRange(LRright, PixelToDomainY(LP.Y, True), LFactor, FLastInfo.DomainY(True).AxisType);
       FFigure.Layout.YAxisRight.SetRange(LNewRight.Min, LNewRight.Max);
     end;
   end;
@@ -1626,7 +1626,7 @@ begin
     end;
 
     var LDeltaPct := (AX - FSlideStartX) / LSpanPx * 100;
-    var LWin := CPSlideZoomWindow(FSlideMode, FSlideStartLo, FSlideStartHi, LDeltaPct);
+    var LWin := SlideZoomWindow(FSlideMode, FSlideStartLo, FSlideStartHi, LDeltaPct);
     FFigure.Layout.DataZoomStart := LWin.Min;
     FFigure.Layout.DataZoomEnd := LWin.Max;
     if FFigure.Layout.XAxis.AxisType <> cpatCategory then
@@ -1670,14 +1670,14 @@ begin
     begin
       // 픽셀→월드 환산: 카메라 거리에 비례(줌인 시 더 느리게)
       var LScale := LSpec.Camera.Distance / Max(Height, 1);
-      LSpec.Camera.Target := CPPanTarget(LSpec.Camera.Target,
+      LSpec.Camera.Target := PanTarget(LSpec.Camera.Target,
         LSpec.Camera.Azimuth, LSpec.Camera.Elevation,
         AX - FPanLast.X, AY - FPanLast.Y, LScale);
     end
     else
     begin
-      LSpec.Camera.Azimuth := CPOrbitAzimuth(LSpec.Camera.Azimuth, (AX - FPanLast.X) * 0.01);
-      LSpec.Camera.Elevation := CPOrbitElevation(LSpec.Camera.Elevation, (AY - FPanLast.Y) * 0.01);
+      LSpec.Camera.Azimuth := OrbitAzimuth(LSpec.Camera.Azimuth, (AX - FPanLast.X) * 0.01);
+      LSpec.Camera.Elevation := OrbitElevation(LSpec.Camera.Elevation, (AY - FPanLast.Y) * 0.01);
     end;
 
     FFigure.Layout.Scene3D := LSpec;
@@ -1698,7 +1698,7 @@ begin
   var LRx: TChartRange;
   LRx.Min := FFigure.Layout.XAxis.RangeMin;
   LRx.Max := FFigure.Layout.XAxis.RangeMax;
-  ApplyRangeX(CPPanAxisRange(LRx, PixelToDomainX(FPanLast.X), PixelToDomainX(AX), FLastInfo.DomainX(False).AxisType));
+  ApplyRangeX(PanAxisRange(LRx, PixelToDomainX(FPanLast.X), PixelToDomainX(AX), FLastInfo.DomainX(False).AxisType));
 
   // 보조 상단 X 축도 같은 픽셀 이동만큼 팬(멀티축 동기화).
   if FLastInfo.HasXTop and (FLastInfo.PlotRect.Width > 0) then
@@ -1706,7 +1706,7 @@ begin
     var LRtop: TChartRange;
     LRtop.Min := FFigure.Layout.XAxisTop.RangeMin;
     LRtop.Max := FFigure.Layout.XAxisTop.RangeMax;
-    var LNewTop := CPPanAxisRange(LRtop, PixelToDomainX(FPanLast.X, True), PixelToDomainX(AX, True),
+    var LNewTop := PanAxisRange(LRtop, PixelToDomainX(FPanLast.X, True), PixelToDomainX(AX, True),
       FLastInfo.DomainX(True).AxisType);
     FFigure.Layout.XAxisTop.SetRange(LNewTop.Min, LNewTop.Max);
   end;
@@ -1717,7 +1717,7 @@ begin
     var LRy: TChartRange;
     LRy.Min := FFigure.Layout.YAxis.RangeMin;
     LRy.Max := FFigure.Layout.YAxis.RangeMax;
-    ApplyRangeY(CPPanAxisRange(LRy, PixelToDomainY(FPanLast.Y), PixelToDomainY(AY), FLastInfo.DomainY(False).AxisType));
+    ApplyRangeY(PanAxisRange(LRy, PixelToDomainY(FPanLast.Y), PixelToDomainY(AY), FLastInfo.DomainY(False).AxisType));
 
     // 보조 우측 Y 축도 같은 픽셀 이동만큼 팬.
     if FLastInfo.HasYRight and (FLastInfo.PlotRect.Height > 0) then
@@ -1725,7 +1725,7 @@ begin
       var LRright: TChartRange;
       LRright.Min := FFigure.Layout.YAxisRight.RangeMin;
       LRright.Max := FFigure.Layout.YAxisRight.RangeMax;
-      var LNewRight := CPPanAxisRange(LRright, PixelToDomainY(FPanLast.Y, True), PixelToDomainY(AY, True),
+      var LNewRight := PanAxisRange(LRright, PixelToDomainY(FPanLast.Y, True), PixelToDomainY(AY, True),
         FLastInfo.DomainY(True).AxisType);
       FFigure.Layout.YAxisRight.SetRange(LNewRight.Min, LNewRight.Max);
     end;
@@ -1832,7 +1832,7 @@ begin
   end;
 
   // 범주 축이면 데이터 도메인 [-0.5, N-0.5] 으로 클램프(폭 유지). ApplyRangeX 가 처리.
-  ApplyRangeX(CPRange(AMin, AMax));
+  ApplyRangeX(MakeChartRange(AMin, AMax));
   Invalidate;
 end;
 
@@ -1851,11 +1851,11 @@ function TChart.ViewRangeX: TChartRange;
 begin
   if (FFigure <> nil) and (not FFigure.Layout.XAxis.AutoRange) then
   begin
-    Result := CPRange(FFigure.Layout.XAxis.RangeMin, FFigure.Layout.XAxis.RangeMax);
+    Result := MakeChartRange(FFigure.Layout.XAxis.RangeMin, FFigure.Layout.XAxis.RangeMax);
   end
   else
   begin
-    Result := CPRange(FLastInfo.XMin, FLastInfo.XMax);
+    Result := MakeChartRange(FLastInfo.XMin, FLastInfo.XMax);
   end;
 end;
 

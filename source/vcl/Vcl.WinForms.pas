@@ -17,8 +17,8 @@ unit Vcl.WinForms;
     HandleMessage) is a helper. }
 
 {$MACRO ON}
-{$DEFINE SC_SURFACE_CLASS := TCustomWinForm}
-{$DEFINE SC_SURFACE_FORM}
+{$DEFINE CONTROL_SURFACE_CLASS := TCustomWinForm}
+{$DEFINE CONTROL_SURFACE_FORM}
 
 interface
 
@@ -72,9 +72,9 @@ type
 
   TCustomWinForm = class(Vcl.Base.Forms.TForm)
     { the VCL control surface SC's forms override and use (as SC's controls) }
-    {$DEFINE SC_SURFACE_DECL}
+    {$DEFINE CONTROL_SURFACE_DECL}
     {$I Vcl.VclSurface.inc}
-    {$UNDEF SC_SURFACE_DECL}
+    {$UNDEF CONTROL_SURFACE_DECL}
   private
     { a message-only window for a form shown inside another (no Handle): SetTimer, PostMessage }
     FMessageWindow: HWND;
@@ -401,9 +401,9 @@ end;
 
 { ---- TCustomWinForm ---- }
 
-{$DEFINE SC_SURFACE_IMPL}
+{$DEFINE CONTROL_SURFACE_IMPL}
 {$I Vcl.VclSurface.inc}
-{$UNDEF SC_SURFACE_IMPL}
+{$UNDEF CONTROL_SURFACE_IMPL}
 
 constructor TCustomWinForm.Create(AOwner: TComponent);
 begin

@@ -139,7 +139,7 @@ type
 implementation
 
 uses
-  Vcl.ButtonRender,   { SCDrawDropChevronAt — 드롭다운 꺾쇠 공용 글리프 }
+  Vcl.ButtonRender,   { DrawDropChevronAt — 드롭다운 꺾쇠 공용 글리프 }
   Vcl.Style;
 
 const
@@ -357,7 +357,7 @@ begin
 
   { 배경 box — 미지정 시 기존 Color 폴백 = 회귀 0 }
   var LBgCol: TColor;
-  if SCResolveColor(LStyle.Bg, Color, LBgCol) then
+  if ResolveStyleColor(LStyle.Bg, Color, LBgCol) then
   begin
     D2D.Clear(LBgCol);
   end;
@@ -378,7 +378,7 @@ begin
       LPrevAlpha := 0.5;
     end;
 
-    LHoverAlpha := SCLerpSingle(LPrevAlpha, LHoverAlpha, StateBlend);
+    LHoverAlpha := LerpSingle(LPrevAlpha, LHoverAlpha, StateBlend);
   end;
 
   if LHoverAlpha > 0.01 then
@@ -401,7 +401,7 @@ begin
     begin
       { 드롭다운 표시 — 공용 꺾쇠 글리프(DPI 스케일된다). }
       var LArrX := LIconX + LTextW + MulDiv(5, CurrentPPI, 96) + MulDiv(7, CurrentPPI, 96);
-      SCDrawDropChevronAt(D2D, LArrX, Height div 2, GetIconColor, CurrentPPI);
+      DrawDropChevronAt(D2D, LArrX, Height div 2, GetIconColor, CurrentPPI);
     end;
   end
   else
@@ -557,7 +557,7 @@ end;
 function TCaptionBarButton.UIAName: string;
 begin
   // 캡션 우선, 없으면 종류별 힌트(최소화/최대화/닫기/테마/메뉴), 마지막으로 컴포넌트 이름.
-  Result := SCUIACaptionName(FCaption);
+  Result := UIACaptionName(FCaption);
   if Result = '' then
   begin
     Result := Hint;

@@ -461,7 +461,7 @@ begin
   FSearch.Align := alTop;
   { 주의: TSearchBox 에는 OnChange 가 없다. OnTextChanged 는 TProc<string> 이라 메서드
     포인터를 바로 대입할 수 없고 익명 메서드로 감싸야 한다. }
-  FSearch.OnTextChanged := SCEvent(FSearch,
+  FSearch.OnTextChanged := MapEvent(FSearch,
     procedure(ASender: TObject; const AText: string)
     begin
       FilterAvailable(AText);
@@ -521,7 +521,7 @@ begin
 
   { 값 영역만 더블클릭으로 값 필드 설정 다이얼로그를 연다 — 집계·값 표시 형식은
     값 영역 필드에서만 의미가 있다(필터·행·열은 대상 밖). }
-  FAreaBoxes[pvaValue].OnDblClickItem := SCEvent(FAreaBoxes[pvaValue],
+  FAreaBoxes[pvaValue].OnDblClickItem := MapEvent(FAreaBoxes[pvaValue],
     procedure(ASender: TObject; AIndex: Integer)
     begin
       ValueItemDblClick(AIndex);

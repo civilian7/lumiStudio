@@ -456,7 +456,7 @@ implementation
 uses
   System.Math,
   Vcl.WinForms,    // Screen — 힌트 최대 폭 계산
-  Vcl.Style,      // SCResolveColor — 시트 우선, 테마 폴백
+  Vcl.Style,      // ResolveStyleColor — 시트 우선, 테마 폴백
   Vcl.Themes;      // Theme() — 스크롤바 스트립 배경색
 {$ENDREGION}
 
@@ -1090,7 +1090,7 @@ end;
 function TScrollControl.ScrollStripBgColor: TColor;
 begin
   { 시트가 값을 주면 그것을, 없으면 기존 테마 토큰 그대로(무회귀). }
-  SCResolveColor(ResolvedStyle(ssNormal).Bg, Theme('bg'), Result);
+  ResolveStyleColor(ResolvedStyle(ssNormal).Bg, Theme('bg'), Result);
 end;
 
 procedure TScrollControl.SetScrollBarWindowed(AValue: Boolean);

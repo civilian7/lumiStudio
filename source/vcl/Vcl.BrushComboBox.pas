@@ -75,11 +75,11 @@ type
 ///   주의: <b>고른 무늬를 콤보 밖에서도 그릴 수 있어야 한다.</b> 이 코드가 콤보 항목
 ///   렌더러 안에만 있으면, 고른 무늬를 도형·차트·미리보기에 반영하려는 호출부가 대각선
 ///   간격 규칙을 <b>다시 적어야</b> 한다 — 그러면 한쪽만 고쳐져
-///   목록과 실제 그림이 달라진다(<see cref="Vcl.LineCombos.SCDrawLineStylePreview"/> 와 같은 이유).
+///   목록과 실제 그림이 달라진다(<see cref="Vcl.LineCombos.DrawLineStylePreview"/> 와 같은 이유).
 ///   <para>안티에일리어싱을 쓰지 않는다. 무늬는 1px 선이 촘촘히 놓인 그림이라 부드럽게
 ///   그리면 회색 덩어리로 뭉개져 무늬끼리 구분이 안 된다.</para>
 /// </remarks>
-procedure SCFillBrushPattern(AD2D: TD2DCanvas; const ARect: TRect; APPI: Integer;
+procedure FillBrushPattern(AD2D: TD2DCanvas; const ARect: TRect; APPI: Integer;
   AStyle: TBrushStyle; AInk: TColor);
 
 implementation
@@ -133,7 +133,7 @@ end;
 ///   주의: <b>안티에일리어싱을 쓰지 않는다.</b> 무늬는 1px 선이 촘촘히 놓인 그림이라
 ///   부드럽게 그리면 회색 덩어리로 뭉개져 무늬끼리 구분이 안 된다(인쇄 판독성과 같은 이유).
 /// </remarks>
-procedure SCFillBrushPattern(AD2D: TD2DCanvas; const ARect: TRect; APPI: Integer;
+procedure FillBrushPattern(AD2D: TD2DCanvas; const ARect: TRect; APPI: Integer;
   AStyle: TBrushStyle; AInk: TColor);
 begin
   if AStyle = bsClear then
@@ -217,7 +217,7 @@ begin
     (칠 무늬는 대개 흰 종이 위에 인쇄된다.) }
   AD2D.FillRect(LRect, clWhite);
 
-  SCFillBrushPattern(AD2D, LRect, APPI, AStyle, AInk);
+  FillBrushPattern(AD2D, LRect, APPI, AStyle, AInk);
 
   AD2D.DrawRect(LRect, ABorder, 1);
 end;

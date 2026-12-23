@@ -37,15 +37,15 @@ uses
 
 const
   /// <summary>플로팅 창 가장자리에서 크기 조절로 잡히는 폭(96DPI 기준 논리 px).</summary>
-  SC_DOCK_FLOAT_BORDER = 4;
+  DOCK_FLOAT_BORDER = 4;
   /// <summary>띄운 창의 기본 폭(96DPI 기준 논리 px).</summary>
-  SC_DOCK_FLOAT_DEFAULT_W = 260;
+  DOCK_FLOAT_DEFAULT_W = 260;
   /// <summary>띄운 창의 기본 높이(96DPI 기준 논리 px).</summary>
-  SC_DOCK_FLOAT_DEFAULT_H = 320;
+  DOCK_FLOAT_DEFAULT_H = 320;
   /// <summary>끌어 띄울 때 창 왼쪽 끝이 커서보다 왼쪽에 오는 거리(96DPI 기준 논리 px).</summary>
-  SC_DOCK_FLOAT_GRAB_X = 30;
+  DOCK_FLOAT_GRAB_X = 30;
   /// <summary>끌어 띄울 때 창 위쪽 끝이 커서보다 위에 오는 거리(96DPI 기준 논리 px).</summary>
-  SC_DOCK_FLOAT_GRAB_Y = 10;
+  DOCK_FLOAT_GRAB_Y = 10;
 
 type
   /// <summary>
@@ -99,8 +99,8 @@ begin
     창 크롬은 여전히 패널 캡션바가 대신한다. }
   BorderStyle := bsSizeToolWin;
   Position := poDesigned;
-  Width := Sc(SC_DOCK_FLOAT_DEFAULT_W);
-  Height := Sc(SC_DOCK_FLOAT_DEFAULT_H);
+  Width := Sc(DOCK_FLOAT_DEFAULT_W);
+  Height := Sc(DOCK_FLOAT_DEFAULT_H);
   ApplyFormTheme;
 end;
 
@@ -194,7 +194,7 @@ begin
 
   var LPoint := ScreenToClient(TPoint.Create(AMessage.XPos, AMessage.YPos));
   { 주의: 여백은 96DPI 논리값이다 — SetPanel 이 준 Margins 와 같은 배율이어야 가장자리 판정이 맞는다. }
-  var LEdge := Sc(SC_DOCK_FLOAT_BORDER);
+  var LEdge := Sc(DOCK_FLOAT_BORDER);
 
   // 좌·우·아래는 운영체제 틀이 답한다 — 여기서는 위쪽 여백만 번역한다.
   if LPoint.Y >= LEdge then
@@ -230,7 +230,7 @@ begin
   begin
     // Parent 를 가장 먼저 지정한다(윈도우 핸들 확보).
     FPanel.Parent := Self;
-    SCDockMatchPPI(FPanel);
+    DockMatchPPI(FPanel);
     FPanel.Align := alClient;
 
     { 주의: <b>가장자리 몇 픽셀을 창에게 남긴다.</b> 자식이 창의 모든 픽셀을 덮으면
@@ -239,7 +239,7 @@ begin
       여백만큼이 창 자신의 픽셀이 되어 아래 히트테스트가 가장자리로 답할 수 있다. }
     { 좌·우·아래는 운영체제 틀(창 바깥)이 맡으므로 위쪽만 남긴다(WMNCCalcSize). }
     FPanel.AlignWithMargins := True;
-    FPanel.Margins.SetBounds(0, Sc(SC_DOCK_FLOAT_BORDER), 0, 0);
+    FPanel.Margins.SetBounds(0, Sc(DOCK_FLOAT_BORDER), 0, 0);
     // 플로팅 상태에서는 패널 캡션바가 창 제목·이동 손잡이 역할을 한다.
     FPanel.ShowCaption := True;
     // 플로팅 중에는 캡션에 도크 복귀 버튼을 노출한다.

@@ -932,9 +932,9 @@ initialization
   ImageResStrings[7].Res := @SImageLocked; ImageResStrings[7].Name := 'SImageLocked';
   ImageResStrings[8].Res := @SImageBadSize; ImageResStrings[8].Name := 'SImageBadSize';
   ImageResStrings[9].Res := @SImageBadRect; ImageResStrings[9].Name := 'SImageBadRect';
-  SCRegisterResStrings('Vcl.Image', ImageResStrings);
+  RegisterLangStrings('Vcl.Image', ImageResStrings);
 
 finalization
-  SCUnregisterResStrings(ImageResStrings);
+  UnregisterLangStrings(ImageResStrings);
 
 end.

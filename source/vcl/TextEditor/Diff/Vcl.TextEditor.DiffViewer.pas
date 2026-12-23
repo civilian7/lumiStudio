@@ -41,7 +41,7 @@ const
   /// <remarks>WParam 0 비트 = 쪽(0 왼쪽·1 오른쪽), 1 비트 = 키보드로 연 것. LParam = 그 쪽의 0 기반 줄.</remarks>
   WM_SCDIFF_UNCHANGED_MENU = WM_APP + $5D2;
   /// <summary>변경 없는 접힌 구간을 위·아래로 한 번에 더 펼치는 줄 수(줄 수라 DPI 와 무관합니다).</summary>
-  SCDIFF_EXPAND_STEP = 20;
+  DIFF_EXPAND_STEP = 20;
 
 type
   /// <summary>비교 화면의 어느 쪽인가 — 왼쪽은 원본(old), 오른쪽은 수정본(new).</summary>
@@ -573,12 +573,12 @@ type
     /// <summary>접힌 변경 없는 구간을 위쪽 일부·전체·아래쪽 일부만큼 좌우 함께 폅니다(VS Code 「N줄 더 보기」).</summary>
     /// <param name="ASide">줄 번호를 읽을 쪽.</param>
     /// <param name="ALine">그 쪽의 0 기반 줄 — 접힌 구간 안의 줄(보통 접힘 글자가 놓인 머리 줄).</param>
-    /// <param name="AMode"><c>demAbove</c> 는 구간 위쪽 <c>SCDIFF_EXPAND_STEP</c> 줄을, <c>demBelow</c> 는 아래쪽 그만큼을 드러내고
+    /// <param name="AMode"><c>demAbove</c> 는 구간 위쪽 <c>DIFF_EXPAND_STEP</c> 줄을, <c>demBelow</c> 는 아래쪽 그만큼을 드러내고
     ///   나머지는 접힌 채 둡니다. <c>demAll</c> 은 구간 전체를 폅니다.</param>
     /// <returns>폈으면 True. <c>HideUnchanged</c> 가 꺼졌거나, 그 줄이 접힌 구간이 아니거나, 고를 수 없는 방향이면 False.</returns>
     /// <remarks>
     ///   구간이 문서 맨 처음에서 시작하면 위로, 문서 끝에서 끝나면 아래로 펼칠 수 없습니다(<c>UnchangedExpandModes</c>).
-    ///   남은 줄이 <c>SCDIFF_EXPAND_STEP</c> + 1 줄 이하면(한 줄만 접힌 채 남는 접기는 자리만 먹는다) 그 방향은 전체 펼치기와 같습니다.
+    ///   남은 줄이 <c>DIFF_EXPAND_STEP</c> + 1 줄 이하면(한 줄만 접힌 채 남는 접기는 자리만 먹는다) 그 방향은 전체 펼치기와 같습니다.
     ///   좌우는 같은 줄 수를 펴므로 ContentHeight 가 같게 남습니다. 일부 펼친 줄은 기억해 두었다가 편집 뒤 재비교에서도
     ///   펼친 채 둡니다. <c>SetTexts</c>·<c>HideUnchanged</c>·<c>ContextLines</c>·무시 옵션을 바꾸면 접기를 처음부터 다시
     ///   걸어 이 기억도 버립니다. 전체 펼치기는 편집기 거터의 펴기와 같습니다(접기 칸으로 다시 접을 수 있음).
@@ -1730,21 +1730,21 @@ begin
   // 주의: 항목 Name 이 UIA AutomationId 로 나가는지 확증되지 않았다 — 스크린리더가 읽도록 AccessibleName 도 채운다.
   var LPrev := SRes(@STextEditorDiffPrevChange);
   FBtnPrev.AccessibleName := LPrev;
-  FBtnPrev.Hint := SCHintText(LPrev, SRes(@STextEditorDiffPrevChangeHint), 'Shift+F7');
+  FBtnPrev.Hint := HintText(LPrev, SRes(@STextEditorDiffPrevChangeHint), 'Shift+F7');
   var LNext := SRes(@STextEditorDiffNextChange);
   FBtnNext.AccessibleName := LNext;
-  FBtnNext.Hint := SCHintText(LNext, SRes(@STextEditorDiffNextChangeHint), 'F7');
+  FBtnNext.Hint := HintText(LNext, SRes(@STextEditorDiffNextChangeHint), 'F7');
 
   var LToRight := SRes(@STextEditorDiffCopyToRight);
   FBtnApplyRight.AccessibleName := LToRight;
-  FBtnApplyRight.Hint := SCHintText(LToRight, SRes(@STextEditorDiffApplyToRightHint), 'Alt+→');
+  FBtnApplyRight.Hint := HintText(LToRight, SRes(@STextEditorDiffApplyToRightHint), 'Alt+→');
   var LToLeft := SRes(@STextEditorDiffCopyToLeft);
   FBtnApplyLeft.AccessibleName := LToLeft;
-  FBtnApplyLeft.Hint := SCHintText(LToLeft, SRes(@STextEditorDiffApplyToLeftHint), 'Alt+←');
+  FBtnApplyLeft.Hint := HintText(LToLeft, SRes(@STextEditorDiffApplyToLeftHint), 'Alt+←');
   var LApplyAll := SRes(@STextEditorDiffApplyAll);
   FApplyAll.Caption := LApplyAll;
   FApplyAll.AccessibleName := LApplyAll;
-  FApplyAll.Hint := SCHintText(LApplyAll, SRes(@STextEditorDiffApplyAllHint));
+  FApplyAll.Hint := HintText(LApplyAll, SRes(@STextEditorDiffApplyAllHint));
   FApplyAllRight.Caption := SRes(@STextEditorDiffCopyAllToRight);
   FApplyAllLeft.Caption := SRes(@STextEditorDiffCopyAllToLeft);
 
@@ -1761,7 +1761,7 @@ begin
   var LHideUnchanged := SRes(@STextEditorDiffHideUnchanged);
   FBtnHideUnchanged.Caption := LHideUnchanged;
   FBtnHideUnchanged.AccessibleName := LHideUnchanged;
-  FBtnHideUnchanged.Hint := SCHintText(LHideUnchanged, SRes(@STextEditorDiffHideUnchangedHint));
+  FBtnHideUnchanged.Hint := HintText(LHideUnchanged, SRes(@STextEditorDiffHideUnchangedHint));
 end;
 
 procedure TDiffViewer.ApplyLanguage;
@@ -2559,19 +2559,19 @@ begin
   var LPoint := Point(AX, AY);
   if (LIndex >= 0) and CopyButtonRect(LIndex, dsRight).Contains(LPoint) then
   begin
-    LHint := SCHintText(SRes(@STextEditorDiffCopyToRight), SRes(@STextEditorDiffCopyToRightHint), 'Alt+→');
+    LHint := HintText(SRes(@STextEditorDiffCopyToRight), SRes(@STextEditorDiffCopyToRightHint), 'Alt+→');
     LMove := -1;
   end
   else
   if (LIndex >= 0) and CopyButtonRect(LIndex, dsLeft).Contains(LPoint) then
   begin
-    LHint := SCHintText(SRes(@STextEditorDiffCopyToLeft), SRes(@STextEditorDiffCopyToLeftHint), 'Alt+←');
+    LHint := HintText(SRes(@STextEditorDiffCopyToLeft), SRes(@STextEditorDiffCopyToLeftHint), 'Alt+←');
     LMove := -1;
   end
   else
   if LMove >= 0 then
   begin
-    LHint := SCHintText(SRes(@STextEditorDiffGotoMoved), SRes(@STextEditorDiffGotoMovedHint), 'Alt+F7');
+    LHint := HintText(SRes(@STextEditorDiffGotoMoved), SRes(@STextEditorDiffGotoMovedHint), 'Alt+F7');
   end;
 
   if LMove <> FHotMove then
@@ -3202,11 +3202,11 @@ begin
     begin
       if LLeftSide then
       begin
-        ABackgroundColor := Vcl.Color.SCBlendColor(Theme('bg'), Theme('diff.removed.text'), TEXT_TINT);
+        ABackgroundColor := Vcl.Color.BlendColor(Theme('bg'), Theme('diff.removed.text'), TEXT_TINT);
       end
       else
       begin
-        ABackgroundColor := Vcl.Color.SCBlendColor(Theme('bg'), Theme('diff.added.text'), TEXT_TINT);
+        ABackgroundColor := Vcl.Color.BlendColor(Theme('bg'), Theme('diff.added.text'), TEXT_TINT);
       end;
 
       Break;
@@ -3382,7 +3382,7 @@ begin
   end;
 
   var LFold := LFolds[LIndex];
-  if (AMode = demAll) or (LFold.ToLine - LFold.FromLine + 1 - SCDIFF_EXPAND_STEP < 2) then
+  if (AMode = demAll) or (LFold.ToLine - LFold.FromLine + 1 - DIFF_EXPAND_STEP < 2) then
   begin
     FSyncing := True;
     try
@@ -3408,11 +3408,11 @@ begin
     var LTo := LSideFold.ToLine - 1;
     if AMode = demAbove then
     begin
-      FRevealed[LSide] := AddLineRange(FRevealed[LSide], LFrom, LFrom + SCDIFF_EXPAND_STEP - 1);
+      FRevealed[LSide] := AddLineRange(FRevealed[LSide], LFrom, LFrom + DIFF_EXPAND_STEP - 1);
     end
     else
     begin
-      FRevealed[LSide] := AddLineRange(FRevealed[LSide], LTo - SCDIFF_EXPAND_STEP + 1, LTo);
+      FRevealed[LSide] := AddLineRange(FRevealed[LSide], LTo - DIFF_EXPAND_STEP + 1, LTo);
     end;
 
   end;
@@ -3920,7 +3920,7 @@ begin
   Result := clNone;
   if MoveAt(ASide, ALine) >= 0 then
   begin
-    Exit(Vcl.Color.SCBlendColor(Theme('bg'), Theme('diff.moved'), LINE_TINT));
+    Exit(Vcl.Color.BlendColor(Theme('bg'), Theme('diff.moved'), LINE_TINT));
   end;
 
   if ASide = dsLeft then
@@ -3946,11 +3946,11 @@ begin
   // 토큰의 기본값은 진한 상태색이다 — 배경에 옅게 섞어야 글자가 읽힌다.
   if ALeftSide then
   begin
-    Result := Vcl.Color.SCBlendColor(Theme('bg'), Theme('diff.removed.line'), LINE_TINT);
+    Result := Vcl.Color.BlendColor(Theme('bg'), Theme('diff.removed.line'), LINE_TINT);
   end
   else
   begin
-    Result := Vcl.Color.SCBlendColor(Theme('bg'), Theme('diff.added.line'), LINE_TINT);
+    Result := Vcl.Color.BlendColor(Theme('bg'), Theme('diff.added.line'), LINE_TINT);
   end;
 end;
 
@@ -4316,7 +4316,7 @@ begin
   ACanvas.LineTo(LWidth, LRightBottom);
   ACanvas.BezierTo(LMid, LRightBottom, LMid, LLeftBottom, 0, LLeftBottom);
   ACanvas.ClosePath;
-  ACanvas.FillPath(TColorArgb.FromColor(Vcl.Color.SCBlendColor(Theme('bg'), Theme(LKey), LTint)));
+  ACanvas.FillPath(TColorArgb.FromColor(Vcl.Color.BlendColor(Theme('bg'), Theme(LKey), LTint)));
 
   var LStroke := Sc(1);
   if ACurrent then
@@ -4325,7 +4325,7 @@ begin
   end;
 
   // 패스 버퍼는 BeginPath 까지 남는다 — 같은 패스에 테두리를 긋는다.
-  ACanvas.StrokePath(TColorArgb.FromColor(Vcl.Color.SCBlendColor(Theme('bg'), Theme(LKey), TEXT_TINT)), LStroke);
+  ACanvas.StrokePath(TColorArgb.FromColor(Vcl.Color.BlendColor(Theme('bg'), Theme(LKey), TEXT_TINT)), LStroke);
 end;
 
 procedure TDiffViewer.PaintHatch(ACanvas: TD2DCanvas; const ARect: TRect);
@@ -4360,7 +4360,7 @@ begin
 
   var LWidth := FConnector.ClientWidth;
   var LBar := Max(Sc(MOVE_BAR_WIDTH), 1);
-  var LBarColor := Vcl.Color.SCBlendColor(Theme('bg'), Theme('diff.moved'), 0.7);
+  var LBarColor := Vcl.Color.BlendColor(Theme('bg'), Theme('diff.moved'), 0.7);
   var LHeight := FConnector.ClientHeight;
   for var I := 0 to High(FMoves) do
   begin
@@ -4491,7 +4491,7 @@ begin
   FUnchangedMenu.Clear;
   if demAbove in AModes then
   begin
-    FUnchangedMenu.AddItem(SRes(@STextEditorDiffExpandAbove, [SCDIFF_EXPAND_STEP]),
+    FUnchangedMenu.AddItem(SRes(@STextEditorDiffExpandAbove, [DIFF_EXPAND_STEP]),
       procedure(ASender: TObject)
       begin
         ExpandUnchanged(ASide, ALine, demAbove);
@@ -4509,7 +4509,7 @@ begin
 
   if demBelow in AModes then
   begin
-    FUnchangedMenu.AddItem(SRes(@STextEditorDiffExpandBelow, [SCDIFF_EXPAND_STEP]),
+    FUnchangedMenu.AddItem(SRes(@STextEditorDiffExpandBelow, [DIFF_EXPAND_STEP]),
       procedure(ASender: TObject)
       begin
         ExpandUnchanged(ASide, ALine, demBelow);
@@ -5944,7 +5944,7 @@ begin
 
   FIgnore.Caption := LCaption;
   FIgnore.AccessibleName := LCaption;
-  FIgnore.Hint := SCHintText(LIgnore, SRes(@STextEditorDiffIgnoreHint));
+  FIgnore.Hint := HintText(LIgnore, SRes(@STextEditorDiffIgnoreHint));
 end;
 
 procedure TDiffViewer.UpdateSummary;
@@ -5997,7 +5997,7 @@ begin
   // 남은 줄이 적으면 위·아래는 전체 펼치기와 같다 — 같은 일을 하는 항목을 늘어놓지 않는다.
   var LEditor := EditorOf(LSide);
   var LFold := CustomFolds(LEditor)[UnchangedFoldIndex(LSide, LLine)];
-  if LFold.ToLine - LFold.FromLine + 1 - SCDIFF_EXPAND_STEP < 2 then
+  if LFold.ToLine - LFold.FromLine + 1 - DIFF_EXPAND_STEP < 2 then
   begin
     LModes := LModes * [demAll];
   end;
@@ -6084,9 +6084,9 @@ initialization
   DiffViewerResStrings[44].Res := @STextEditorDiffUIARemoved; DiffViewerResStrings[44].Name := 'STextEditorDiffUIARemoved';
   DiffViewerResStrings[45].Res := @STextEditorDiffUIASummary; DiffViewerResStrings[45].Name := 'STextEditorDiffUIASummary';
   DiffViewerResStrings[46].Res := @STextEditorDiffUnchangedLines; DiffViewerResStrings[46].Name := 'STextEditorDiffUnchangedLines';
-  SCRegisterResStrings('Vcl.TextEditor.DiffViewer', DiffViewerResStrings);
+  RegisterLangStrings('Vcl.TextEditor.DiffViewer', DiffViewerResStrings);
 
 finalization
-  SCUnregisterResStrings(DiffViewerResStrings);
+  UnregisterLangStrings(DiffViewerResStrings);
 
 end.

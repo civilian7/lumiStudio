@@ -69,8 +69,8 @@ end;
 // 현재 DB 의 오류 코드/메시지를 포함한 예외를 발생시킨다.
 procedure RaiseSQLiteError(ADB: HSQLiteDB; const AContext: string);
 begin
-  var LMsg := string(SCSQL_GetErrorMessage(ADB));
-  var LCode := SCSQL_GetErrorCode(ADB);
+  var LMsg := string(LumiSqlite_GetErrorMessage(ADB));
+  var LCode := LumiSqlite_GetErrorCode(ADB);
   var LText := Format('%s 실패 (code=%d): %s', [AContext, LCode, LMsg]);
   TLog.Instance.Error(LText, 'DB');
 
@@ -121,18 +121,18 @@ var
 
     { CREATE TABLE DDL }
     var LDdlStmt: HSQLiteStmt := nil;
-    if SCSQL_Prepare(ADB,
+    if LumiSqlite_Prepare(ADB,
          PWideChar('SELECT sql FROM sqlite_master WHERE type=''table'' AND name=' +
-           QuoteLiteral(ATableName)), LDdlStmt, nil) <> SCSQL_OK then
+           QuoteLiteral(ATableName)), LDdlStmt, nil) <> LumiSqlite_OK then
     begin
       RaiseSQLiteError(ADB, SRes(@SSqliteExportDdlPrepare, [ATableName]));
     end;
 
     try
-      var LStepRC := SCSQL_Step(LDdlStmt);
-      if LStepRC = SCSQL_ROW then
+      var LStepRC := LumiSqlite_Step(LDdlStmt);
+      if LStepRC = LumiSqlite_ROW then
       begin
-        var LDDL := SCSQL_ColumnText(LDdlStmt, 0);
+        var LDDL := LumiSqlite_ColumnText(LDdlStmt, 0);
         if LDDL <> nil then
         begin
           LWriter.WriteLine('');
@@ -140,15 +140,15 @@ var
           LWriter.WriteLine(string(LDDL) + ';');
         end;
 
-        LStepRC := SCSQL_Step(LDdlStmt);
+        LStepRC := LumiSqlite_Step(LDdlStmt);
       end;
 
-      if (LStepRC <> SCSQL_DONE) and (LStepRC <> SCSQL_ROW) then
+      if (LStepRC <> LumiSqlite_DONE) and (LStepRC <> LumiSqlite_ROW) then
       begin
         RaiseSQLiteError(ADB, SRes(@SSqliteExportDdlStep, [ATableName]));
       end;
     finally
-      SCSQL_Finalize(LDdlStmt);
+      LumiSqlite_Finalize(LDdlStmt);
     end;
 
     { INSERT 문 }
@@ -156,20 +156,20 @@ var
     //   「cannot INSERT into generated column」 으로 복원이 멈췄다. 목록을 못 얻으면(오래된 SQLite) * 로 돌아간다.
     var LSelectCols: string := '*';
     var LInfoStmt: HSQLiteStmt := nil;
-    if SCSQL_Prepare(ADB, PWideChar('SELECT name FROM pragma_table_xinfo(''' +
+    if LumiSqlite_Prepare(ADB, PWideChar('SELECT name FROM pragma_table_xinfo(''' +
       StringReplace(ATableName, '''', '''''', [rfReplaceAll]) + ''') WHERE hidden = 0 ORDER BY cid'),
-      LInfoStmt, nil) = SCSQL_OK then
+      LInfoStmt, nil) = LumiSqlite_OK then
     begin
       try
         var LNames := '';
-        while SCSQL_Step(LInfoStmt) = SCSQL_ROW do
+        while LumiSqlite_Step(LInfoStmt) = LumiSqlite_ROW do
         begin
           if LNames <> '' then
           begin
             LNames := LNames + ', ';
           end;
 
-          LNames := LNames + QuoteIdent(string(SCSQL_ColumnText(LInfoStmt, 0)));
+          LNames := LNames + QuoteIdent(string(LumiSqlite_ColumnText(LInfoStmt, 0)));
         end;
 
         if LNames <> '' then
@@ -177,18 +177,18 @@ var
           LSelectCols := LNames;
         end;
       finally
-        SCSQL_Finalize(LInfoStmt);
+        LumiSqlite_Finalize(LInfoStmt);
       end;
     end;
 
     var LRowStmt: HSQLiteStmt := nil;
-    if SCSQL_Prepare(ADB, PWideChar('SELECT ' + LSelectCols + ' FROM ' + LQuotedName), LRowStmt, nil) <> SCSQL_OK then
+    if LumiSqlite_Prepare(ADB, PWideChar('SELECT ' + LSelectCols + ' FROM ' + LQuotedName), LRowStmt, nil) <> LumiSqlite_OK then
     begin
       RaiseSQLiteError(ADB, SRes(@SSqliteExportDataPrepare, [ATableName]));
     end;
 
     try
-      var LColCount := SCSQL_ColumnCount(LRowStmt);
+      var LColCount := LumiSqlite_ColumnCount(LRowStmt);
 
       var LColBuilder := TStringBuilder.Create;
       try
@@ -199,15 +199,15 @@ var
             LColBuilder.Append(', ');
           end;
 
-          LColBuilder.Append(QuoteIdent(string(SCSQL_ColumnName(LRowStmt, J))));
+          LColBuilder.Append(QuoteIdent(string(LumiSqlite_ColumnName(LRowStmt, J))));
         end;
 
         var LColNames := LColBuilder.ToString;
 
         var LValBuilder := TStringBuilder.Create;
         try
-          var LStepRC := SCSQL_Step(LRowStmt);
-          while LStepRC = SCSQL_ROW do
+          var LStepRC := LumiSqlite_Step(LRowStmt);
+          while LStepRC = LumiSqlite_ROW do
           begin
             LValBuilder.Clear;
             for var J := 0 to LColCount - 1 do
@@ -217,29 +217,29 @@ var
                 LValBuilder.Append(', ');
               end;
 
-              var LColType := SCSQL_ColumnType(LRowStmt, J);
-              if LColType = SCSQL_NULL then
+              var LColType := LumiSqlite_ColumnType(LRowStmt, J);
+              if LColType = LumiSqlite_NULL then
               begin
                 LValBuilder.Append('NULL');
               end
               else
-              if LColType = SCSQL_BLOB then
+              if LColType = LumiSqlite_BLOB then
               begin
                 LValBuilder.Append('X''');
-                LValBuilder.Append(BlobToHex(SCSQL_ColumnBlob(LRowStmt, J),
-                  SCSQL_ColumnBytes(LRowStmt, J)));
+                LValBuilder.Append(BlobToHex(LumiSqlite_ColumnBlob(LRowStmt, J),
+                  LumiSqlite_ColumnBytes(LRowStmt, J)));
                 LValBuilder.Append('''');
               end
               else
               begin
-                var LVal := string(SCSQL_ColumnText(LRowStmt, J));
-                if LColType = SCSQL_FLOAT then
+                var LVal := string(LumiSqlite_ColumnText(LRowStmt, J));
+                if LColType = LumiSqlite_FLOAT then
                 begin
                   // 주의: 글자로 받으면 SQLite 가 유효 15자리로 줄여 값이 바뀌고, 무한대는 되읽지 못하는 'Inf' 가 된다.
-                  LValBuilder.Append(RealLiteral(SCSQL_ColumnDouble(LRowStmt, J)));
+                  LValBuilder.Append(RealLiteral(LumiSqlite_ColumnDouble(LRowStmt, J)));
                 end
                 else
-                if LColType = SCSQL_INTEGER then
+                if LColType = LumiSqlite_INTEGER then
                 begin
                   LValBuilder.Append(LVal);
                 end
@@ -253,10 +253,10 @@ var
             LWriter.WriteLine(Format('INSERT INTO %s (%s) VALUES (%s);',
               [LQuotedName, LColNames, LValBuilder.ToString]));
 
-            LStepRC := SCSQL_Step(LRowStmt);
+            LStepRC := LumiSqlite_Step(LRowStmt);
           end;
 
-          if LStepRC <> SCSQL_DONE then
+          if LStepRC <> LumiSqlite_DONE then
           begin
             RaiseSQLiteError(ADB, SRes(@SSqliteExportDataStep, [ATableName]));
           end;
@@ -267,7 +267,7 @@ var
         LColBuilder.Free;
       end;
     finally
-      SCSQL_Finalize(LRowStmt);
+      LumiSqlite_Finalize(LRowStmt);
     end;
   end;
 
@@ -292,34 +292,34 @@ var
     end;
 
     var LStmt: HSQLiteStmt := nil;
-    if SCSQL_Prepare(ADB,
+    if LumiSqlite_Prepare(ADB,
          PWideChar('SELECT type, name, sql FROM sqlite_master ' +
            'WHERE type IN (''index'',''view'',''trigger'') AND sql IS NOT NULL' + LFilter + ' ' +
-           'ORDER BY CASE type WHEN ''view'' THEN 0 WHEN ''index'' THEN 1 ELSE 2 END, rowid'), LStmt, nil) <> SCSQL_OK then
+           'ORDER BY CASE type WHEN ''view'' THEN 0 WHEN ''index'' THEN 1 ELSE 2 END, rowid'), LStmt, nil) <> LumiSqlite_OK then
     begin
       RaiseSQLiteError(ADB, SRes(@SSqliteExportObjPrepare));
     end;
 
     try
-      var LStepRC := SCSQL_Step(LStmt);
-      while LStepRC = SCSQL_ROW do
+      var LStepRC := LumiSqlite_Step(LStmt);
+      while LStepRC = LumiSqlite_ROW do
       begin
-        var LType := string(SCSQL_ColumnText(LStmt, 0));
-        var LName := string(SCSQL_ColumnText(LStmt, 1));
-        var LSQL := string(SCSQL_ColumnText(LStmt, 2));
+        var LType := string(LumiSqlite_ColumnText(LStmt, 0));
+        var LName := string(LumiSqlite_ColumnText(LStmt, 1));
+        var LSQL := string(LumiSqlite_ColumnText(LStmt, 2));
         LWriter.WriteLine('');
         LWriter.WriteLine(Format('-- %s: %s', [LType, LName]));
         LWriter.WriteLine(LSQL + ';');
 
-        LStepRC := SCSQL_Step(LStmt);
+        LStepRC := LumiSqlite_Step(LStmt);
       end;
 
-      if LStepRC <> SCSQL_DONE then
+      if LStepRC <> LumiSqlite_DONE then
       begin
         RaiseSQLiteError(ADB, SRes(@SSqliteExportObjStep));
       end;
     finally
-      SCSQL_Finalize(LStmt);
+      LumiSqlite_Finalize(LStmt);
     end;
   end;
 
@@ -328,14 +328,14 @@ var
   procedure DumpSequence(const ATables: TArray<string>);
   begin
     var LStmt: HSQLiteStmt := nil;
-    if SCSQL_Prepare(ADB, 'SELECT name, seq FROM sqlite_sequence ORDER BY name', LStmt, nil) <> SCSQL_OK then
+    if LumiSqlite_Prepare(ADB, 'SELECT name, seq FROM sqlite_sequence ORDER BY name', LStmt, nil) <> LumiSqlite_OK then
       Exit;
 
     try
       var LHeader := False;
-      while SCSQL_Step(LStmt) = SCSQL_ROW do
+      while LumiSqlite_Step(LStmt) = LumiSqlite_ROW do
       begin
-        var LName := string(SCSQL_ColumnText(LStmt, 0));
+        var LName := string(LumiSqlite_ColumnText(LStmt, 0));
         var LFound := False;
         for var LTable in ATables do
         begin
@@ -357,10 +357,10 @@ var
         end;
 
         LWriter.WriteLine(Format('INSERT INTO sqlite_sequence(name, seq) VALUES (%s, %d);',
-          [QuoteLiteral(LName), SCSQL_ColumnInt64(LStmt, 1)]));
+          [QuoteLiteral(LName), LumiSqlite_ColumnInt64(LStmt, 1)]));
       end;
     finally
-      SCSQL_Finalize(LStmt);
+      LumiSqlite_Finalize(LStmt);
     end;
   end;
 
@@ -371,35 +371,35 @@ var
   function QueryTableNames: TArray<string>;
   begin
     var LStmt: HSQLiteStmt := nil;
-    if SCSQL_Prepare(ADB,
+    if LumiSqlite_Prepare(ADB,
          PWideChar('SELECT name FROM pragma_table_list WHERE schema=''main'' AND type IN (''table'',''virtual'') ' +
-           'AND name NOT LIKE ''sqlite_%'' ORDER BY name'), LStmt, nil) <> SCSQL_OK then
+           'AND name NOT LIKE ''sqlite_%'' ORDER BY name'), LStmt, nil) <> LumiSqlite_OK then
     begin
       LStmt := nil;
-      if SCSQL_Prepare(ADB,
+      if LumiSqlite_Prepare(ADB,
            PWideChar('SELECT name FROM sqlite_master WHERE type=''table'' ' +
-             'AND name NOT LIKE ''sqlite_%'' ORDER BY name'), LStmt, nil) <> SCSQL_OK then
+             'AND name NOT LIKE ''sqlite_%'' ORDER BY name'), LStmt, nil) <> LumiSqlite_OK then
       begin
         RaiseSQLiteError(ADB, SRes(@SSqliteExportListPrepare));
       end;
     end;
 
     try
-      var LStepRC := SCSQL_Step(LStmt);
-      while LStepRC = SCSQL_ROW do
+      var LStepRC := LumiSqlite_Step(LStmt);
+      while LStepRC = LumiSqlite_ROW do
       begin
         SetLength(Result, Length(Result) + 1);
-        Result[High(Result)] := string(SCSQL_ColumnText(LStmt, 0));
+        Result[High(Result)] := string(LumiSqlite_ColumnText(LStmt, 0));
 
-        LStepRC := SCSQL_Step(LStmt);
+        LStepRC := LumiSqlite_Step(LStmt);
       end;
 
-      if LStepRC <> SCSQL_DONE then
+      if LStepRC <> LumiSqlite_DONE then
       begin
         RaiseSQLiteError(ADB, SRes(@SSqliteExportListStep));
       end;
     finally
-      SCSQL_Finalize(LStmt);
+      LumiSqlite_Finalize(LStmt);
     end;
   end;
 

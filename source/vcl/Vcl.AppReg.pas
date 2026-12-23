@@ -50,12 +50,12 @@ end;
 initialization
   Descriptions[0].Res := @SNavViewDescription; Descriptions[0].Name := 'SNavViewDescription';
   Descriptions[1].Res := @SWorkbenchDescription; Descriptions[1].Name := 'SWorkbenchDescription';
-  SCRegisterResStrings('Vcl.AppReg', Descriptions);
+  RegisterLangStrings('Vcl.AppReg', Descriptions);
 
 finalization
   { the strings live in this package: off the registries before it is unloaded }
   UnregisterComponentDescription(Vcl.NavView.TNavView);
   UnregisterComponentDescription(Vcl.Workbench.TWorkbench);
-  SCUnregisterResStrings(Descriptions);
+  UnregisterLangStrings(Descriptions);
 
 end.

@@ -35,7 +35,7 @@ resourcestring
   SLunarToString = '%d년 %s%d월 %d일';
   SLunarLeapPrefix = '윤';
   { 간지(干支) 표시용 — 천간(GAN) 10개·지지(JI) 12개·띠(ZODIAC) 12개. 순서가 곧 뜻이라
-    이름은 붙이지 않고 번호로 둔다(SCLunarYearGanji·SCLunarYearZodiac 참조). }
+    이름은 붙이지 않고 번호로 둔다(LunarYearGanji·LunarYearZodiac 참조). }
   SLunarGan1 = '갑';
   SLunarGan2 = '을';
   SLunarGan3 = '병';
@@ -97,16 +97,16 @@ type
   end;
 
 /// <summary>지원하는 가장 이른 음력 연도.</summary>
-function SCLunarMinYear: Integer;
+function LunarMinYear: Integer;
 
 /// <summary>지원하는 가장 늦은 음력 연도.</summary>
-function SCLunarMaxYear: Integer;
+function LunarMaxYear: Integer;
 
 /// <summary>
 ///   양력 날짜가 변환 가능한 범위 안인지 확인합니다. 표시용 코드가 매 칸마다 예외를
 ///   받지 않고 넘어갈 수 있도록 제공합니다.
 /// </summary>
-function SCIsLunarConvertible(ADate: TDate): Boolean;
+function IsLunarConvertible(ADate: TDate): Boolean;
 
 /// <summary>
 ///   양력 → 음력.
@@ -114,7 +114,7 @@ function SCIsLunarConvertible(ADate: TDate): Boolean;
 /// <param name="ADate">변환할 양력 날짜.</param>
 /// <returns>대응하는 음력 날짜.</returns>
 /// <exception cref="ELunarError">지원 범위를 벗어난 경우</exception>
-function SCSolarToLunar(ADate: TDate): TLunarDate;
+function SolarToLunar(ADate: TDate): TLunarDate;
 
 /// <summary>
 ///   음력 → 양력.
@@ -127,35 +127,35 @@ function SCSolarToLunar(ADate: TDate): TLunarDate;
 /// <exception cref="ELunarError">
 ///   지원 범위를 벗어났거나, 그 해에 없는 윤달을 지정했거나, 그 달에 없는 일자인 경우
 /// </exception>
-function SCLunarToSolar(AYear, AMonth, ADay: Integer; AIsLeapMonth: Boolean = False): TDate;
+function LunarToSolar(AYear, AMonth, ADay: Integer; AIsLeapMonth: Boolean = False): TDate;
 
 /// <summary>
 ///   그 음력 해의 윤달이 몇 월인지 돌려줍니다. 윤달이 없으면 0.
 /// </summary>
 /// <exception cref="ELunarError">지원 범위를 벗어난 경우</exception>
-function SCLunarLeapMonth(AYear: Integer): Integer;
+function LunarLeapMonth(AYear: Integer): Integer;
 
 /// <summary>
 ///   음력 한 달의 날 수(29 또는 30).
 /// </summary>
 /// <exception cref="ELunarError">지원 범위를 벗어났거나 없는 달인 경우</exception>
-function SCLunarDaysInMonth(AYear, AMonth: Integer; AIsLeapMonth: Boolean = False): Integer;
+function LunarDaysInMonth(AYear, AMonth: Integer; AIsLeapMonth: Boolean = False): Integer;
 
 /// <summary>
 ///   그 음력 해의 간지(예: <c>'갑진'</c>).
 /// </summary>
 /// <exception cref="ELunarError">지원 범위를 벗어난 경우</exception>
-function SCLunarYearGanji(AYear: Integer): string;
+function LunarYearGanji(AYear: Integer): string;
 
 /// <summary>
 ///   그 음력 해의 띠(예: <c>'용'</c>).
 /// </summary>
 /// <exception cref="ELunarError">지원 범위를 벗어난 경우</exception>
-function SCLunarYearZodiac(AYear: Integer): string;
+function LunarYearZodiac(AYear: Integer): string;
 
 type
   /// <summary>
-  ///   음력 조회 묶음. 자유 함수(<c>SCLunarLeapMonth</c> 등)를 이름 충돌 없이 모아 둔 것입니다.
+  ///   음력 조회 묶음. 자유 함수(<c>LunarLeapMonth</c> 등)를 이름 충돌 없이 모아 둔 것입니다.
   /// </summary>
   /// <remarks>
   ///   주의: 같은 이름의 자유 함수를 여기서 다시 선언하지 않습니다. 그러면 두 유닛을 함께
@@ -240,7 +240,7 @@ const
   { 그 해에 있을 수 있는 '순서상의 달'의 최대 개수. }
   MAX_ORDINAL_MONTHS = 13;
 
-  { 주의: 값이 아니라 <c>PResStringRec</c> 를 담는다 — 읽는 쪽(SCLunarYearGanji 등)이 SRes 로
+  { 주의: 값이 아니라 <c>PResStringRec</c> 를 담는다 — 읽는 쪽(LunarYearGanji 등)이 SRes 로
     그때그때 현재 언어를 읽는다. 이 표 자체는 구현부 전용(비공개)이라 형식을 바꿔도
     공개 API 에 영향이 없다. }
   GAN: array[0..9] of PResStringRec = (
@@ -347,17 +347,17 @@ begin
   end;
 end;
 
-function SCLunarMinYear: Integer;
+function LunarMinYear: Integer;
 begin
   Result := LUNAR_MIN_YEAR;
 end;
 
-function SCLunarMaxYear: Integer;
+function LunarMaxYear: Integer;
 begin
   Result := LUNAR_MAX_YEAR;
 end;
 
-function SCIsLunarConvertible(ADate: TDate): Boolean;
+function IsLunarConvertible(ADate: TDate): Boolean;
 begin
   { 표의 첫 해 설날 이전과 마지막 해가 끝난 뒤는 다룰 수 없다. }
   var LFirst := DecodeYear(LUNAR_MIN_YEAR);
@@ -376,11 +376,11 @@ begin
   Result := ADate < LEnd;
 end;
 
-function SCSolarToLunar(ADate: TDate): TLunarDate;
+function SolarToLunar(ADate: TDate): TLunarDate;
 begin
   ADate := DateOf(ADate);
 
-  if not SCIsLunarConvertible(ADate) then
+  if not IsLunarConvertible(ADate) then
   begin
     raise ELunarError.Create(SRes(@SSolarDateOutOfConversionRange,
       [FormatDateTime('yyyy-mm-dd', ADate), LUNAR_MIN_YEAR, LUNAR_MAX_YEAR]));
@@ -425,7 +425,7 @@ begin
     [FormatDateTime('yyyy-mm-dd', ADate)]));
 end;
 
-function SCLunarToSolar(AYear, AMonth, ADay: Integer; AIsLeapMonth: Boolean): TDate;
+function LunarToSolar(AYear, AMonth, ADay: Integer; AIsLeapMonth: Boolean): TDate;
 begin
   var LInfo := DecodeYear(AYear);
 
@@ -455,7 +455,7 @@ begin
   Result := IncDay(LInfo.NewYear, LDays + ADay - 1);
 end;
 
-function SCLunarLeapMonth(AYear: Integer): Integer;
+function LunarLeapMonth(AYear: Integer): Integer;
 begin
   var LInfo := DecodeYear(AYear);
 
@@ -467,7 +467,7 @@ begin
   Result := LInfo.LeapOrdinal - 1;
 end;
 
-function SCLunarDaysInMonth(AYear, AMonth: Integer; AIsLeapMonth: Boolean): Integer;
+function LunarDaysInMonth(AYear, AMonth: Integer; AIsLeapMonth: Boolean): Integer;
 begin
   { 주의: 달 범위를 먼저 본다 — 윤년에 13 월을 물으면 서수가 14 가 되어 Lengths 밖을 읽었다. }
   if (AMonth < 1) or (AMonth > 12) then
@@ -486,7 +486,7 @@ begin
   Result := LInfo.Lengths[LOrdinal];
 end;
 
-function SCLunarYearGanji(AYear: Integer): string;
+function LunarYearGanji(AYear: Integer): string;
 begin
   CheckYear(AYear);
 
@@ -494,7 +494,7 @@ begin
   Result := SRes(GAN[(AYear - 4) mod 10]) + SRes(JI[(AYear - 4) mod 12]);
 end;
 
-function SCLunarYearZodiac(AYear: Integer): string;
+function LunarYearZodiac(AYear: Integer): string;
 begin
   CheckYear(AYear);
   Result := SRes(ZODIAC[(AYear - 4) mod 12]);
@@ -516,37 +516,37 @@ end;
 
 class function TLunar.MinYear: Integer;
 begin
-  Result := SCLunarMinYear;
+  Result := LunarMinYear;
 end;
 
 class function TLunar.MaxYear: Integer;
 begin
-  Result := SCLunarMaxYear;
+  Result := LunarMaxYear;
 end;
 
 class function TLunar.IsConvertible(const ADate: TDate): Boolean;
 begin
-  Result := SCIsLunarConvertible(ADate);
+  Result := IsLunarConvertible(ADate);
 end;
 
 class function TLunar.LeapMonth(AYear: Integer): Integer;
 begin
-  Result := SCLunarLeapMonth(AYear);
+  Result := LunarLeapMonth(AYear);
 end;
 
 class function TLunar.DaysInMonth(AYear, AMonth: Integer; AIsLeapMonth: Boolean): Integer;
 begin
-  Result := SCLunarDaysInMonth(AYear, AMonth, AIsLeapMonth);
+  Result := LunarDaysInMonth(AYear, AMonth, AIsLeapMonth);
 end;
 
 class function TLunar.Ganji(AYear: Integer): string;
 begin
-  Result := SCLunarYearGanji(AYear);
+  Result := LunarYearGanji(AYear);
 end;
 
 class function TLunar.Zodiac(AYear: Integer): string;
 begin
-  Result := SCLunarYearZodiac(AYear);
+  Result := LunarYearZodiac(AYear);
 end;
 
 {$ENDREGION}

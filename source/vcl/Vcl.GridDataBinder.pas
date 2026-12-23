@@ -218,8 +218,8 @@ end;
 
 procedure TGridBinderDataLink.DataSetChanged;
 begin
-  // 다른 그리드의 그리기가 낸 메아리다 — 내용은 그대로다(SCIsScanEcho 참조).
-  if SCIsScanEcho(DataSet) then
+  // 다른 그리드의 그리기가 낸 메아리다 — 내용은 그대로다(IsScanEcho 참조).
+  if IsScanEcho(DataSet) then
   begin
     Exit;
   end;
@@ -533,7 +533,7 @@ begin
   var LDs := FDataLink.DataSet;
   if (LDs <> nil) and LDs.Active and not FSyncingRow and not (LDs.State in [dsEdit, dsInsert]) then
   begin
-    var LRecRow := SCCurrentRow(LDs);
+    var LRecRow := DataSetCurrentRow(LDs);
     if (LRecRow >= 0) and (LRecRow < FGrid.RowCount) and (FGrid.MapRow(LRecRow) = LRecRow) and
        (FGrid.Row <> LRecRow) then
     begin
@@ -555,7 +555,7 @@ begin
   end;
 
   { 주의: 커서가 움직였다. 쓰기 자체는 안전하다 — 커밋은 편집 시작 때 고정한 <b>절대 레코드
-    번호</b>로 되찾아가므로(SCSeekRow) 엉뚱한 레코드에 쓰지 않는다.
+    번호</b>로 되찾아가므로(DataSetSeekRow) 엉뚱한 레코드에 쓰지 않는다.
     문제는 <b>화면</b>이다. 표시되는 레코드가 밀려도 편집기는 화면 행에 붙어 있어, 사용자
     눈에는 다른 행 위에서 남의 값을 고치는 것처럼 보인다. 그래서 닫는다.
     주의: DataSetChanged/RecordChanged 에서는 닫지 않는다 — 그 둘은 평범한 편집 도중에도

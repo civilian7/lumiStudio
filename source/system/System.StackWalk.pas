@@ -18,14 +18,14 @@ uses
 
 const
   /// <summary>한 번에 수집하는 최대 프레임 수. 기존 WalkStack 기본값(60)보다 크게 잡는다.</summary>
-  SC_MAX_STACK_FRAMES = 64;
+  MAX_STACK_FRAMES = 64;
 
   /// <summary>읽을 수 있는 페이지 보호 속성 묶음.</summary>
-  SC_PAGE_READABLE = PAGE_READONLY or PAGE_READWRITE or PAGE_WRITECOPY or
+  PAGE_READABLE = PAGE_READONLY or PAGE_READWRITE or PAGE_WRITECOPY or
     PAGE_EXECUTE_READ or PAGE_EXECUTE_READWRITE or PAGE_EXECUTE_WRITECOPY;
 
   /// <summary>실행 가능한 페이지 보호 속성 묶음.</summary>
-  SC_PAGE_EXECUTABLE = PAGE_EXECUTE or PAGE_EXECUTE_READ or PAGE_EXECUTE_READWRITE or
+  PAGE_EXECUTABLE = PAGE_EXECUTE or PAGE_EXECUTE_READ or PAGE_EXECUTE_READWRITE or
     PAGE_EXECUTE_WRITECOPY;
 
 type
@@ -34,7 +34,7 @@ type
   ///   <c>foContext</c>=예외 컨텍스트의 PC(가장 확실),
   ///   <c>foChain</c>=정식 언와인드/EBP 체인,
   ///   <c>foScan</c>=근거가 약한 추정 — 생산자가 둘이다: x86 스택 스캔(호출 순서 보장 없음)과
-  ///   x64 leaf pop(순서는 보장되나 SCIsCodeAddress 한 겹만 통과한 추정). 소비자는 이 표시를
+  ///   x64 leaf pop(순서는 보장되나 IsCodeAddress 한 겹만 통과한 추정). 소비자는 이 표시를
   ///   "확실하지 않음"으로만 읽어야 하며 두 생산자를 구별할 수 없다.
   /// </summary>
   TFrameOrigin = (
@@ -46,8 +46,8 @@ type
   /// <summary>수집 결과. 호출자의 스택에 잡아 넘긴다(힙 할당 없음).</summary>
   TStackWalkFrames = record
     Count: Integer;
-    Addrs: array[0..SC_MAX_STACK_FRAMES - 1] of UInt64;
-    Origins: array[0..SC_MAX_STACK_FRAMES - 1] of TFrameOrigin;
+    Addrs: array[0..MAX_STACK_FRAMES - 1] of UInt64;
+    Origins: array[0..MAX_STACK_FRAMES - 1] of TFrameOrigin;
   end;
 
 /// <summary>
@@ -56,7 +56,7 @@ type
 /// <param name="AContext">예외 컨텍스트. nil 이면 False.</param>
 /// <param name="AFrames">수집 결과.</param>
 /// <returns>한 프레임이라도 모았으면 True.</returns>
-function SCCollectFrames(AContext: PContext; out AFrames: TStackWalkFrames): Boolean;
+function CollectFrames(AContext: PContext; out AFrames: TStackWalkFrames): Boolean;
 
 /// <summary>
 ///   그 주소가 실행 가능한 이미지(모듈) 페이지 안인지. 스택에서 주운 값이 코드 주소인지
@@ -64,7 +64,7 @@ function SCCollectFrames(AContext: PContext; out AFrames: TStackWalkFrames): Boo
 /// </summary>
 /// <param name="AAddr">검사할 주소.</param>
 /// <returns>실행 가능한 MEM_IMAGE 페이지면 True.</returns>
-function SCIsCodeAddress(AAddr: UInt64): Boolean;
+function IsCodeAddress(AAddr: UInt64): Boolean;
 
 /// <summary>크래시 핸들러가 받은 컨텍스트가 실제로 쓸 수 있는 것인지 판정합니다.</summary>
 /// <remarks>
@@ -74,7 +74,7 @@ function SCIsCodeAddress(AAddr: UInt64): Boolean;
 /// </remarks>
 /// <param name="AContext">판정할 컨텍스트. nil 이면 False.</param>
 /// <returns>ContextFlags 가 올바른 CONTEXT_* 형태이고 명령 포인터가 0 이 아니면 True.</returns>
-function SCIsUsableContext(AContext: PContext): Boolean;
+function IsUsableContext(AContext: PContext): Boolean;
 
 /// <summary>
 ///   x64 언와인드 API(<c>RtlLookupFunctionEntry</c>/<c>RtlVirtualUnwind</c>) 를 미리
@@ -83,12 +83,12 @@ function SCIsUsableContext(AContext: PContext): Boolean;
 /// <remarks>
 ///   주의: 크래시 시점의 최초 호출은 로더 락 데드락 위험이 있으므로 <c>InstallStage0</c> 에서
 ///   미리 불러야 한다 — <c>CollectThreadStacks</c> 는 다른 스레드들을 <c>SuspendThread</c>
-///   한 채로 <c>SCCollectFrames</c> 를 호출하는데, 그 안에서 처음으로
+///   한 채로 <c>CollectFrames</c> 를 호출하는데, 그 안에서 처음으로
 ///   <c>GetModuleHandle</c>/<c>GetProcAddress</c> 를 부르면 로더 락을 잡으려 든다. 서스펜드된
 ///   스레드가 이미 그 락을 쥐고 있으면(LoadPackage/DllMain 도중 다른 스레드가 크래시) 영구
 ///   블록된다. x86 빌드에서는 아무 일도 하지 않는다(언와인드 API 자체가 없다).
 /// </remarks>
-procedure SCStackWalkPreload;
+procedure StackWalkPreload;
 
 /// <summary>
 ///   현재 스레드의 실행 컨텍스트(레지스터)를 캡처합니다(<c>ntdll.RtlCaptureContext</c>).
@@ -96,14 +96,14 @@ procedure SCStackWalkPreload;
 /// <remarks>
 ///   주의: VEH 는 예외를 던진 콜 체인 위에서 실행된다 — 즉 이 함수가 불리는 시점의 EIP/ESP/EBP 는
 ///   곧 "raise 로 가는 길목"이다. Delphi raise 에서 <c>ExceptionInfo.ContextRecord</c> 로
-///   <c>SCCollectFrames</c> 를 부르면 잘못된 결과가 나오는데(raise 기계가 조작한 컨텍스트라
+///   <c>CollectFrames</c> 를 부르면 잘못된 결과가 나오는데(raise 기계가 조작한 컨텍스트라
 ///   실제 raise 지점과 무관), 이 함수로 얻은 "지금 이 순간"의 컨텍스트는 그 문제가 없다.
-///   preload 는 <c>SCStackWalkPreload</c> 가 함께 담당한다(크래시 시점 최초
+///   preload 는 <c>StackWalkPreload</c> 가 함께 담당한다(크래시 시점 최초
 ///   GetModuleHandle/GetProcAddress 호출의 로더 락 위험 회피 — 위 remarks 참조).
 /// </remarks>
 /// <param name="AContext">캡처 결과를 받을 컨텍스트.</param>
 /// <returns>RtlCaptureContext 해석·호출에 성공하면 True.</returns>
-function SCCaptureCurrentContext(out AContext: TContext): Boolean;
+function CaptureCurrentContext(out AContext: TContext): Boolean;
 
 /// <summary>
 ///   호출 스택에서 프로그램이나 스레드를 <b>시작하기만 한</b> 바깥쪽 프레임을 뺀 개수입니다
@@ -116,7 +116,7 @@ function SCCaptureCurrentContext(out AContext: TContext): Boolean;
 /// <param name="AFrames">반환 주소들. 안쪽(부른 곳에 가까운 쪽)이 먼저다.</param>
 /// <param name="ACount">프레임 수.</param>
 /// <returns>앞에서부터 남길 개수.</returns>
-function SCWithoutStartFrames(AFrames: PCodePointer; ACount: Integer): Integer;
+function WithoutStartFrames(AFrames: PCodePointer; ACount: Integer): Integer;
 
 implementation
 
@@ -153,7 +153,7 @@ begin
     Exit;
   end;
 
-  if (LInfo.Protect and SC_PAGE_READABLE) = 0 then
+  if (LInfo.Protect and PAGE_READABLE) = 0 then
   begin
     Exit;
   end;
@@ -162,7 +162,7 @@ begin
   Result := True;
 end;
 
-function SCIsUsableContext(AContext: PContext): Boolean;
+function IsUsableContext(AContext: PContext): Boolean;
 begin
   Result := False;
 
@@ -196,7 +196,7 @@ begin
   Result := True;
 end;
 
-function SCIsCodeAddress(AAddr: UInt64): Boolean;
+function IsCodeAddress(AAddr: UInt64): Boolean;
 var
   LInfo: TMemoryBasicInformation;
 begin
@@ -217,7 +217,7 @@ begin
     Exit;
   end;
 
-  Result := (LInfo.Protect and SC_PAGE_EXECUTABLE) <> 0;
+  Result := (LInfo.Protect and PAGE_EXECUTABLE) <> 0;
 end;
 
 { 스택 슬롯 하나를 안전하게 읽는다. }
@@ -248,7 +248,7 @@ end;
 
 procedure AddFrame(var AFrames: TStackWalkFrames; AAddr: UInt64; AOrigin: TFrameOrigin);
 begin
-  if AFrames.Count >= SC_MAX_STACK_FRAMES then
+  if AFrames.Count >= MAX_STACK_FRAMES then
   begin
     Exit;
   end;
@@ -341,7 +341,7 @@ begin
   @GCaptureContextFn := GetProcAddress(LNtdll, 'RtlCaptureContext');
 end;
 
-function SCCaptureCurrentContext(out AContext: TContext): Boolean;
+function CaptureCurrentContext(out AContext: TContext): Boolean;
 begin
   FillChar(AContext, SizeOf(AContext), 0);
   Result := False;
@@ -396,7 +396,7 @@ begin
   @GVirtualUnwind := GetProcAddress(LNtdll, 'RtlVirtualUnwind');
 end;
 
-procedure SCStackWalkPreload;
+procedure StackWalkPreload;
 begin
   LoadUnwindApi;
   LoadCaptureContextApi;
@@ -427,7 +427,7 @@ begin
   Result := PCardinal(FunctionEntry)^ = PCardinal(NtHeaders + 24 + 16)^;
 end;
 
-function SCWithoutStartFrames(AFrames: PCodePointer; ACount: Integer): Integer;
+function WithoutStartFrames(AFrames: PCodePointer; ACount: Integer): Integer;
 const
   { the entry point, Exe_entry and main_wrapper: the way to the program's own begin }
   ProgramStartFrames = 3;
@@ -448,7 +448,7 @@ begin
     Result := ACount;
 end;
 
-function SCCollectFrames(AContext: PContext; out AFrames: TStackWalkFrames): Boolean;
+function CollectFrames(AContext: PContext; out AFrames: TStackWalkFrames): Boolean;
 const
   UNW_FLAG_NHANDLER = 0;
 var
@@ -480,7 +480,7 @@ begin
   LPrevRsp := 0;
   LWasLeafPop := False;
 
-  for var I := 0 to SC_MAX_STACK_FRAMES - 1 do
+  for var I := 0 to MAX_STACK_FRAMES - 1 do
   begin
     if LCtx.Rip = 0 then
     begin
@@ -494,7 +494,7 @@ begin
     else
     if LWasLeafPop then
     begin
-      { 주의: leaf pop 으로 얻은 RIP 는 SCIsCodeAddress 한 겹만 통과한 추정치다 — 정식
+      { 주의: leaf pop 으로 얻은 RIP 는 IsCodeAddress 한 겹만 통과한 추정치다 — 정식
         RtlVirtualUnwind 체인 프레임(foChain)과 신뢰도가 다르므로 foScan 으로 표시한다. }
       AddFrame(AFrames, LCtx.Rip, foScan);
     end
@@ -517,7 +517,7 @@ begin
         Break;
       end;
 
-      if not SCIsCodeAddress(LRet) then
+      if not IsCodeAddress(LRet) then
       begin
         Break;
       end;
@@ -551,13 +551,13 @@ begin
       LHandlerData, LEstFrame, nil);
 
     // 풀어 낸 반환 주소가 실행 페이지가 아니면 unwind 데이터나 스택이 깨진 것이다.
-    if (LCtx.Rip <> 0) and not SCIsCodeAddress(LCtx.Rip) then
+    if (LCtx.Rip <> 0) and not IsCodeAddress(LCtx.Rip) then
     begin
       Break;
     end;
 
     { 주의: RSP 단조 증가 가드: 손상된 unwind 데이터로 RtlVirtualUnwind 가 Rip/Rsp 를 안 바꾸면
-      같은 주소가 캡(SC_MAX_STACK_FRAMES)까지 채워져 진짜 프레임이 밀려난다. x64 언와인드에서
+      같은 주소가 캡(MAX_STACK_FRAMES)까지 채워져 진짜 프레임이 밀려난다. x64 언와인드에서
       RSP 단조 증가는 불변식이므로, 어기면 스택이 손상됐다고 보고 멈춘다. }
     if LCtx.Rsp <= LPrevRsp then
     begin
@@ -572,7 +572,7 @@ end;
 
 {$ELSE}
 
-procedure SCStackWalkPreload;
+procedure StackWalkPreload;
 begin
   { x86 은 RtlLookupFunctionEntry/RtlVirtualUnwind 를 쓰지 않는다. RtlCaptureContext 는
     x86 Delphi raise 폴백(VEHCaptureContext)에 필요하므로 여기서 예열한다. }
@@ -582,17 +582,17 @@ end;
 const
   { I1: EBP 를 못 믿어 스캔 구간을 스택 영역 끝까지 잡을 때의 고정 상한(슬롯 수). x86 포인터
     4바이트 기준 4096 슬롯 = 16KB — 손상된 스택에서 영역 전체(수백KB~수MB)를 훑지 않는다. }
-  SC_X86_SCAN_MAX_SLOTS = 4096;
+  X86_SCAN_MAX_SLOTS = 4096;
 
-  { I2: 1단계(스캔)가 채워도 되는 프레임 개수 상한. SC_MAX_STACK_FRAMES 를 스캔이 다 채우면
+  { I2: 1단계(스캔)가 채워도 되는 프레임 개수 상한. MAX_STACK_FRAMES 를 스캔이 다 채우면
     2단계(체인)가 한 프레임도 못 들어와, 신뢰도 높은 foChain 프레임이 밀려난다. }
-  SC_X86_SCAN_MAX_FRAMES = SC_MAX_STACK_FRAMES div 4;
+  X86_SCAN_MAX_FRAMES = MAX_STACK_FRAMES div 4;
 
-  { I3: 2단계(체인) 반복 횟수 상한. SCIsCodeAddress 가 계속 실패하면(반환주소가 아닌 값이 계속
+  { I3: 2단계(체인) 반복 횟수 상한. IsCodeAddress 가 계속 실패하면(반환주소가 아닌 값이 계속
     나오면) AFrames.Count 가 늘지 않아 프레임 캡이 못 막는다 — 그 경우를 대비한 별도 상한. }
-  SC_X86_CHAIN_MAX_ITERS = 8192;
+  X86_CHAIN_MAX_ITERS = 8192;
 
-function SCCollectFrames(AContext: PContext; out AFrames: TStackWalkFrames): Boolean;
+function CollectFrames(AContext: PContext; out AFrames: TStackWalkFrames): Boolean;
 var
   LEsp: UInt64;
   LEbp: UInt64;
@@ -642,7 +642,7 @@ begin
       좁아 이 상한이 필요 없다. }
     if not LEbpTrusted then
     begin
-      var LCappedEnd := LEsp + UInt64(SC_X86_SCAN_MAX_SLOTS) * SizeOf(Pointer);
+      var LCappedEnd := LEsp + UInt64(X86_SCAN_MAX_SLOTS) * SizeOf(Pointer);
 
       if LScanEnd > LCappedEnd then
       begin
@@ -656,11 +656,11 @@ begin
       LRegionEnd) 한 번으로 이미 LEsp..LRegionEnd 전체가 커밋+읽기가능임을 확인했고
       LScanEnd 는 항상 그 이하이기 때문이다. }
     var LAddr := LEsp;
-    while (LAddr + SizeOf(Pointer) <= LScanEnd) and (AFrames.Count < SC_X86_SCAN_MAX_FRAMES) do
+    while (LAddr + SizeOf(Pointer) <= LScanEnd) and (AFrames.Count < X86_SCAN_MAX_FRAMES) do
     begin
       LRet := PCardinal(LAddr)^;
 
-      if SCIsCodeAddress(LRet) and LooksLikeCallSite(LRet) then
+      if IsCodeAddress(LRet) and LooksLikeCallSite(LRet) then
       begin
         AddFrame(AFrames, LRet, foScan);
       end;
@@ -672,13 +672,13 @@ begin
   { 2단계 — EBP 체인. [EBP] 가 다음 EBP, [EBP+4] 가 반환 주소다. }
   var LChainIters := 0;
 
-  while (LEbp <> 0) and (AFrames.Count < SC_MAX_STACK_FRAMES) do
+  while (LEbp <> 0) and (AFrames.Count < MAX_STACK_FRAMES) do
   begin
     Inc(LChainIters);
 
-    { I3: SCIsCodeAddress 가 계속 실패하면 AFrames.Count 가 안 늘어 위 캡이 못 막는다 —
+    { I3: IsCodeAddress 가 계속 실패하면 AFrames.Count 가 안 늘어 위 캡이 못 막는다 —
       반복 횟수 자체에 상한을 둔다. }
-    if LChainIters > SC_X86_CHAIN_MAX_ITERS then
+    if LChainIters > X86_CHAIN_MAX_ITERS then
     begin
       Break;
     end;
@@ -693,7 +693,7 @@ begin
       Break;
     end;
 
-    if SCIsCodeAddress(LRet) then
+    if IsCodeAddress(LRet) then
     begin
       AddFrame(AFrames, LRet, foChain);
     end;

@@ -327,7 +327,7 @@ const
 
 function TRangeSlider.IsValueFormatStored: Boolean;
 begin
-  Result := SCStoredUnlessDefault(Self, FValueFormat = '%d ~ %d');
+  Result := StoredUnlessDefault(Self, FValueFormat = '%d ~ %d');
 end;
 
 constructor TRangeSlider.Create(AOwner: TComponent);
@@ -411,11 +411,11 @@ begin
   Result.ValueTipDir := FValueTipDir;
 
   var LValueStyle := ResolvedPartStyle('value', ssNormal);
-  SCResolveColor(LValueStyle.Bg, Theme('tooltip.bg'), Result.ValueBg);
-  SCResolveColor(LValueStyle.BorderColor, Theme('tooltip.border'), Result.ValueBorder);
-  SCResolveColor(LValueStyle.Fg, Theme('tooltip.fg'), Result.ValueFg);
+  ResolveStyleColor(LValueStyle.Bg, Theme('tooltip.bg'), Result.ValueBg);
+  ResolveStyleColor(LValueStyle.BorderColor, Theme('tooltip.border'), Result.ValueBorder);
+  ResolveStyleColor(LValueStyle.Fg, Theme('tooltip.fg'), Result.ValueFg);
 
-  SCResolveColor(ResolvedStyle(ssNormal).Fg, Theme('text'), Result.TextColor);
+  ResolveStyleColor(ResolvedStyle(ssNormal).Fg, Theme('text'), Result.TextColor);
   Result.ButtonColor := Result.TextColor;
 
   Result.TickColor := FTickColor;
@@ -1579,9 +1579,9 @@ var
 initialization
   RangeSliderResStrings[0].Res := @SRangeSliderLowName; RangeSliderResStrings[0].Name := 'SRangeSliderLowName';
   RangeSliderResStrings[1].Res := @SRangeSliderHighName; RangeSliderResStrings[1].Name := 'SRangeSliderHighName';
-  SCRegisterResStrings('Vcl.RangeSlider', RangeSliderResStrings);
+  RegisterLangStrings('Vcl.RangeSlider', RangeSliderResStrings);
 
 finalization
-  SCUnregisterResStrings(RangeSliderResStrings);
+  UnregisterLangStrings(RangeSliderResStrings);
 
 end.

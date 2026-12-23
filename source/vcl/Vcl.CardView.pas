@@ -41,7 +41,7 @@ type
   /// <summary>카드 관련 이벤트.</summary>
   TCardEvent = procedure(ASender: TObject; ACardIndex: Integer) of object;
 
-  /// <summary><see cref="TCardGetValueEvent"/> 와 같은 인자의 익명 메서드 — <see cref="SCEvent"/> 로 감싸 <c>OnGetValue</c> 에 건다.</summary>
+  /// <summary><see cref="TCardGetValueEvent"/> 와 같은 인자의 익명 메서드 — <see cref="MapEvent"/> 로 감싸 <c>OnGetValue</c> 에 건다.</summary>
   /// <remarks>
   ///   가상 모드에서는 이 콜백을 앱이 반드시 코드로 건다 — 폼에 메서드를 따로 만들지 않아도 된다.
   /// </remarks>
@@ -193,7 +193,7 @@ type
 /// <param name="AOwner">람다를 쥔 어댑터의 주인 — 보통 카드 뷰 자신. 주인이 해제될 때 람다도 풀린다.</param>
 /// <param name="AProc">부를 람다.</param>
 /// <returns>이벤트 프로퍼티에 대입할 메서드 포인터.</returns>
-function SCEvent(AOwner: TComponent; const AProc: TCardGetValueProc): TCardGetValueEvent; overload;
+function MapEvent(AOwner: TComponent; const AProc: TCardGetValueProc): TCardGetValueEvent; overload;
 
 implementation
 
@@ -208,7 +208,7 @@ uses
 {$ENDREGION}
 
 type
-  { 람다 하나를 쥐고 TCardGetValueEvent 로 내놓는 어댑터 — Vcl.ControlEvents.SCEvent 와 같은 짜임(주인과 함께 해제). }
+  { 람다 하나를 쥐고 TCardGetValueEvent 로 내놓는 어댑터 — Vcl.ControlEvents.MapEvent 와 같은 짜임(주인과 함께 해제). }
   TCardGetValueAdapter = class(TComponent)
   public
     Proc: TCardGetValueProc;
@@ -222,12 +222,12 @@ begin
   LProc(ASender, ACardIndex, AFieldIndex, AValue);
 end;
 
-function SCEvent(AOwner: TComponent; const AProc: TCardGetValueProc): TCardGetValueEvent;
+function MapEvent(AOwner: TComponent; const AProc: TCardGetValueProc): TCardGetValueEvent;
 begin
   Result := nil;
   if Assigned(AProc) then
   begin
-    SCEventCheckOwner(AOwner);
+    MapEventCheckOwner(AOwner);
     var LAdapter := TCardGetValueAdapter.Create(AOwner);
     LAdapter.Proc := AProc;
     Result := LAdapter.Invoke;
@@ -660,7 +660,7 @@ begin
   if (LBg = clNone) or (LBg = clDefault) then
   begin
     { 시트(background-color)가 값을 주면 그것을, 없으면 기존 테마 토큰 그대로 }
-    SCResolveColor(ResolvedStyle(ssNormal).Bg, Theme('bg'), LBg);
+    ResolveStyleColor(ResolvedStyle(ssNormal).Bg, Theme('bg'), LBg);
   end;
 
   D2D.FillRect(ClientRect, LBg);
@@ -861,7 +861,7 @@ begin
     (전체 순회는 값을 이벤트로 묻는 구조라 특히 비싸다). }
   var LFirst := 0;
   var LLast := FCardCount - 1;
-  if not SCUIAEmitAll(FCardCount) then
+  if not UIAEmitAll(FCardCount) then
   begin
     var LPerRow := CardsPerRow;
     var LH := MulDiv(FCardHeight + FGap, CurrentPPI, 96);

@@ -139,7 +139,7 @@ begin
     raise EArgumentNilException.Create('ADatabase');
 
   inherited Create;
-  FColor := SCDB_COLOR_NONE;
+  FColor := DB_COLOR_NONE;
   FDatabase := ADatabase;
   FOwnsDatabase := AOwnsDatabase;
   FDialect := TPgDialect.Create;
@@ -198,7 +198,7 @@ begin
   FCommandRouter.Add('server_version',
     function(const AParams: string): string
     begin
-      Result := string(SCPG_ServerVersion(PgDatabase.Handle));
+      Result := string(LumiPgsql_ServerVersion(PgDatabase.Handle));
     end);
   FCommandRouter.Add('vacuum',
     function(const AParams: string): string
@@ -330,7 +330,7 @@ begin
   var LConn := FConnection;
   SetLength(Result, 4);
   Result[0].Name := 'version';
-  Result[0].Value := string(SCPG_ServerVersion(PgDatabase.Handle));
+  Result[0].Value := string(LumiPgsql_ServerVersion(PgDatabase.Handle));
   Result[1].Name := 'encoding';
   Result[1].Value := LConn.QueryStr('SELECT pg_encoding_to_char(encoding) FROM pg_database WHERE datname = current_database()');
   Result[2].Name := 'collation';
@@ -594,7 +594,7 @@ var
   LDB: TPgDatabase;
 begin
   if not AFilePath.StartsWith('postgresql://', True) then
-    raise EPgError.Create(SCPG_MISUSE,
+    raise EPgError.Create(LumiPgsql_MISUSE,
       'Invalid PostgreSQL URI: ' + AFilePath);
 
   LDB := TPgDatabase.Create;

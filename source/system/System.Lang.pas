@@ -22,7 +22,7 @@ uses
 type
   /// <summary>
   ///   <c>resourcestring</c> 하나를 그 주소(<see cref="PResStringRec"/>)와 등록 키 이름으로 짝짓는 항목.
-  ///   생성기가 유닛의 <c>resourcestring</c> 블록을 훑어 이 배열을 만들어 <see cref="SCRegisterResStrings"/> 에 넘긴다.
+  ///   생성기가 유닛의 <c>resourcestring</c> 블록을 훑어 이 배열을 만들어 <see cref="RegisterLangStrings"/> 에 넘긴다.
   /// </summary>
   TResStringItem = record
     /// <summary><c>@문자열상수</c> 로 얻는 리소스 문자열 주소. 프로세스 내내 고유·불변이라 딕셔너리 키로 쓴다.</summary>
@@ -220,7 +220,7 @@ function AvailableLanguages: TArray<TPair<string, string>>;
 /// <summary>앱 설정의 언어 값을 실제 언어 코드로 푼다.</summary>
 /// <param name="ASetting">설정 값 — <c>auto</c>(또는 빈 값)·<c>ko</c>·<c>en</c>·<c>qps</c> 등.</param>
 /// <returns><c>auto</c> 면 Windows 표시 언어가 한국어일 때 <c>ko</c>, 아니면 <c>en</c>. 그 밖의 값은 소문자로 그대로.</returns>
-function SCResolveLanguage(const ASetting: string): string;
+function ResolveLanguage(const ASetting: string): string;
 /// <summary>지정 언어의 .lang 파일을 읽어 번역 사전을 교체하고, 성공하면 옵저버에 알린다.</summary>
 /// <remarks>주의: 해당 파일이 없거나 읽은 번역 사전이 비어 있으면 이전 언어가 유지된다.</remarks>
 procedure ChangeLanguage(const ALangCode: string);
@@ -268,21 +268,21 @@ function MissingLangKeys: TArray<string>;
 procedure ExportMissingKeys(const AFileName: string);
 {$ENDREGION}
 
-{$REGION 'resourcestring 브리지 (SRes / SCRegisterResStrings)'}
+{$REGION 'resourcestring 브리지 (SRes / RegisterLangStrings)'}
 /// <summary>
 ///   유닛 하나의 <c>resourcestring</c> 등록표를 채운다(<see cref="TLang.RegisterResStrings"/> 위임).
 ///   생성기가 각 유닛 초기화부(주로 <c>initialization</c>)에서 호출하도록 만든다.
 /// </summary>
 /// <param name="AUnitName">등록 유닛명. 최종 키 접두어(<c>유닛명.식별자</c>)로 쓰인다.</param>
 /// <param name="AItems">그 유닛의 resourcestring 주소·식별자 쌍 목록.</param>
-procedure SCRegisterResStrings(const AUnitName: string; const AItems: array of TResStringItem);
+procedure RegisterLangStrings(const AUnitName: string; const AItems: array of TResStringItem);
 /// <summary>
 ///   등록표에서 해당 주소들을 지운다(<see cref="TLang.UnregisterResStrings"/> 위임).
 ///   생성기가 각 등록 유닛의 <c>finalization</c> 에서 호출하도록 만든다 — BPL 이 언로드된
 ///   뒤에도 항목이 남아 있으면 같은 주소에 매핑되는 다른 모듈의 문자열이 엉뚱한 키로 해석된다.
 /// </summary>
 /// <param name="AItems">등록 때 넘긴 것과 같은 목록.</param>
-procedure SCUnregisterResStrings(const AItems: array of TResStringItem);
+procedure UnregisterLangStrings(const AItems: array of TResStringItem);
 
 /// <summary>
 ///   <c>resourcestring</c> 을 현재 언어로 해석한다.
@@ -1293,7 +1293,7 @@ begin
   Result := TLang.Instance.Available;
 end;
 
-function SCResolveLanguage(const ASetting: string): string;
+function ResolveLanguage(const ASetting: string): string;
 begin
   var LValue := ASetting.Trim.ToLower;
 
@@ -1411,13 +1411,13 @@ begin
 end;
 {$ENDREGION}
 
-{$REGION 'resourcestring 브리지 (SRes / SCRegisterResStrings)'}
-procedure SCRegisterResStrings(const AUnitName: string; const AItems: array of TResStringItem);
+{$REGION 'resourcestring 브리지 (SRes / RegisterLangStrings)'}
+procedure RegisterLangStrings(const AUnitName: string; const AItems: array of TResStringItem);
 begin
   TLang.Instance.RegisterResStrings(AUnitName, AItems);
 end;
 
-procedure SCUnregisterResStrings(const AItems: array of TResStringItem);
+procedure UnregisterLangStrings(const AItems: array of TResStringItem);
 begin
   { 등록 유닛의 finalization 에서 불린다. 정적 링크·BPL 어느 쪽이든 System.Lang 이 먼저
     초기화되므로 나중에 끝나지만, 종료 순서를 단정하지 않고 확인한다. }

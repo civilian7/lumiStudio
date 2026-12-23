@@ -56,15 +56,15 @@ const
   /// <summary>단일 줄 텍스트를 히트테스트/측정할 때 <b>줄바꿈이 일어나지 않도록</b> 넘기는
   ///   레이아웃 최대 폭(px). HitTestPoint/HitTestTextPosition 의 AMaxWidth 표준값이다.
   ///   컨트롤마다 다른 값을 쓰면 레이아웃 캐시가 갈리고 좌표계가 서로 어긋나므로 이 상수를 쓸 것.</summary>
-  SC_NOWRAP_WIDTH = 1000000;
+  NOWRAP_WIDTH = 1000000;
 
   // 선 두께 3단계. 두께로 강약을 만들지 않는다 — 강약은 알파의 역할이다.
   // 주의: Vcl.Controls 가 아니라 여기 둔다 — Vcl.Controls 가 Vcl.Direct2D 를 uses 하므로 Vcl.Controls 에 두면
   //   두께를 넘기는 자리(Vcl.Direct2D 자신 포함)에서 닿을 수 없다.
   //   두께를 넘기는 모든 자리는 이미 Vcl.Direct2D 를 uses 한다(D2D 로 그리므로).
-  SC_STROKE_THIN: Single = 1.0;
-  SC_STROKE_THICK: Single = 1.5;
-  SC_STROKE_THICKER: Single = 2.0;
+  STROKE_THIN: Single = 1.0;
+  STROKE_THICK: Single = 1.5;
+  STROKE_THICKER: Single = 2.0;
 
 type
 
@@ -329,7 +329,7 @@ type
     FFontKeyHash: Integer;
     FFontKeyPPI: Integer;
     FPPI: Integer;    { 글꼴 pt→px 환산 배율. 96 이면 1배 }
-    FZoom: Single;    { 앱 줌(ScPx 에만 반영 — 글꼴은 Font.Size 가 이미 커져 있다) }
+    FZoom: Single;    { 앱 줌(ScaledPx 에만 반영 — 글꼴은 Font.Size 가 이미 커져 있다) }
 
     { 캐시 }
     FBrushCache: TDictionary<TBrushKey, ID2D1SolidColorBrush>;
@@ -730,7 +730,7 @@ type
     /// <summary>두 정수 좌표를 잇는다. 두께를 정수로 반올림해 최소 1로 제한한 값이 홀수면 양 끝의 X와 Y에 0.5px를 더한다.</summary>
     procedure DrawLine(AX1, AY1, AX2, AY2: Integer; AColor: TColor; AAlpha: Single = 1.0; AWidth: Single = 1.0); overload; override;
     /// <summary>대시/캡/조인을 지정해 선을 그립니다.</summary>
-    /// <param name="AStroke">대시 패턴·캡·조인 등을 담은 스트로크 스타일(<c>SCSolidStroke</c>/<c>SCDashStroke</c> 로 생성).</param>
+    /// <param name="AStroke">대시 패턴·캡·조인 등을 담은 스트로크 스타일(<c>SolidStroke</c>/<c>DashStroke</c> 로 생성).</param>
     /// <remarks>DrawLine 과 동일하게 0.5px 픽셀 중심 오프셋을 적용합니다 — 두 메서드는
     /// 같은 좌표 규약을 공유합니다.</remarks>
     procedure DrawLineEx(AX1, AY1, AX2, AY2: Integer; AColor: TColor; const AStroke: TStrokeStyle; AAlpha: Single = 1.0; AWidth: Single = 1.0); override;
@@ -739,7 +739,7 @@ type
     /// <summary>획의 중심을 두께의 절반만큼 안으로 들여 사각형 테두리를 그린다.</summary>
     procedure DrawRect(const ARect: TRect; AColor: TColor; AAlpha: Single = 1.0; AWidth: Single = 1.0); overload; override;
     /// <summary>대시/캡/조인을 지정해 사각형 외곽선을 그립니다.</summary>
-    /// <param name="AStroke">대시 패턴·캡·조인 등을 담은 스트로크 스타일(<c>SCSolidStroke</c>/<c>SCDashStroke</c> 로 생성).</param>
+    /// <param name="AStroke">대시 패턴·캡·조인 등을 담은 스트로크 스타일(<c>SolidStroke</c>/<c>DashStroke</c> 로 생성).</param>
     procedure DrawRectEx(const ARect: TRect; AColor: TColor; const AStroke: TStrokeStyle; AAlpha: Single = 1.0; AWidth: Single = 1.0); override;
     /// <summary>
     ///   점선 사각형 outline. ADashLen 픽셀 on/off 반복.
@@ -760,7 +760,7 @@ type
     /// <summary>획의 중심을 두께의 절반만큼 안으로 들이고 모서리 반경도 그만큼 줄여 둥근 테두리를 그린다.</summary>
     procedure DrawRoundRectOutline(const ARect: TRect; ARadius: Integer; AColor: TColor; AAlpha: Single = 1.0; AWidth: Single = 1.0); overload; override;
     /// <summary>대시/캡/조인을 지정해 둥근 사각형 외곽선을 그립니다(라운드 dash/dot 지원).</summary>
-    /// <param name="AStroke">대시 패턴·캡·조인 등을 담은 스트로크 스타일(<c>SCSolidStroke</c>/<c>SCDashStroke</c> 로 생성).</param>
+    /// <param name="AStroke">대시 패턴·캡·조인 등을 담은 스트로크 스타일(<c>SolidStroke</c>/<c>DashStroke</c> 로 생성).</param>
     procedure DrawRoundRectOutlineEx(const ARect: TRect; ARadius: Integer; AColor: TColor; const AStroke: TStrokeStyle; AAlpha: Single = 1.0; AWidth: Single = 1.0); override;
     /// <summary>가로·세로 반지름을 획 두께의 절반만큼 줄여 사각형 안쪽에 타원 테두리를 그린다.</summary>
     procedure DrawEllipse(const ARect: TRect; AColor: TColor; AAlpha: Single = 1.0; AWidth: Single = 1.0); overload; override;
@@ -1057,18 +1057,18 @@ type
     /// </remarks>
     /// <param name="AValue">96DPI 기준 값.</param>
     /// <returns>이 캔버스 배율의 픽셀 값.</returns>
-    function ScPx(AValue: Integer): Integer;
+    function ScaledPx(AValue: Integer): Integer;
     /// <summary>키 캡 글꼴 크기(pt) — 앱 줌이 반영된 값.</summary>
     function KbdFontPt: Single;
     /// <summary>키 캡 한 칸의 높이(픽셀) — 이 캔버스의 배율이 반영된 값.</summary>
     /// <remarks>
     ///   주의: <b>세로 가운데를 맞추려면 이 값을 물어야 한다.</b> 캡은 <c>DrawKbdCap</c> 안에서
-    ///   96DPI 상수를 <c>ScPx</c> 로 올려 그리는데, 부르는 쪽이 그 상수를 자기 파일에
+    ///   96DPI 상수를 <c>ScaledPx</c> 로 올려 그리는데, 부르는 쪽이 그 상수를 자기 파일에
     ///   다시 적어 두면 <b>배율을 안 올린 값</b>과 견주게 되어 고DPI 에서 캡이 위로
     ///   치우친다(<c>Vcl.Bar</c> 의 메뉴 단축키가 그 상태였다).
     /// </remarks>
     function KbdCapHeight: Integer;
-    /// <summary>앱 줌 배율(1.0=없음). <see cref="ScPx"/> 에만 곱해진다.</summary>
+    /// <summary>앱 줌 배율(1.0=없음). <see cref="ScaledPx"/> 에만 곱해진다.</summary>
     /// <remarks>
     ///   주의: <b>글꼴에는 곱하지 않는다</b> — 줌은 VCL 이 <c>Font.Height</c> 를 이미 키워
     ///   두므로 <c>SetFont</c> 에 오는 pt 자체가 커져 있다. 여기서 또 곱하면 두 배가 된다.
@@ -1379,7 +1379,7 @@ type
     procedure DrawSvgPathGeometry(AGeometry: ID2D1PathGeometry; const ARect: TRectF;
       AViewBoxW, AViewBoxH, AStrokeWidth: Single; AColor: TColor; AAlpha: Single = 1.0);
     /// <summary>대시/캡/조인을 지정해 지오메트리를 스트로크합니다.</summary>
-    /// <param name="AStroke">대시 패턴·캡·조인 등을 담은 스트로크 스타일(<c>SCSolidStroke</c>/<c>SCDashStroke</c> 로 생성).</param>
+    /// <param name="AStroke">대시 패턴·캡·조인 등을 담은 스트로크 스타일(<c>SolidStroke</c>/<c>DashStroke</c> 로 생성).</param>
     procedure DrawGeometryEx(AGeometry: ID2D1PathGeometry; AColor: TColor;
       const AStroke: TStrokeStyle; AAlpha: Single = 1.0; AWidth: Single = 1.0);
     /// <summary>
@@ -1455,7 +1455,7 @@ type
     ///   인쇄 충실도를 위해 원본 WIC 소스에서 재인코딩</b>한다. 원본 스트림/바이트를
     ///   해제한 뒤 인쇄 커맨드리스트에 이 비트맵이 실려 있으면 AddPage 가
     ///   0x80030009(STG_E_INVALIDPOINTER)로 죽는다.
-    ///   인쇄에 실릴 비트맵은 SCDecodeImageToBuffer + CreateBitmapFromBuffer
+    ///   인쇄에 실릴 비트맵은 DecodeImageToBuffer + CreateBitmapFromBuffer
     ///   (CPU 픽셀로 연쇄 절단) 경로를 쓸 것.
     /// </remarks>
     function CreateBitmapFromFile(const APath: string): ID2D1Bitmap;
@@ -1829,14 +1829,14 @@ function D2DMeasureTextWidth(AFont: TFont; const AText: string; APPI: Integer;
 ///   서식과 글자 폭 캐시를 들고 있어 같은 글꼴로 거듭 잴 때 빠르고, 할당도 없습니다.
 ///   <para>주의: 팩토리는 프로세스 끝까지 들고 있으므로 캔버스를 새로 만들어도 0.05ms 이고,
 ///   프로세스의 첫 생성만 약 100ms 듭니다.</para>
-///   주의: <b>반드시 <c>try..finally</c> 로 <see cref="SCMeasureEnd"/> 와 짝지으십시오.</b>
-///   주의: 잠금 안에서 <b>남의 측정 API</b>(<c>SCRichTextSize</c> 등)를 부르면 글꼴 상태가
+///   주의: <b>반드시 <c>try..finally</c> 로 <see cref="MeasureEnd"/> 와 짝지으십시오.</b>
+///   주의: 잠금 안에서 <b>남의 측정 API</b>(<c>RichTextSize</c> 등)를 부르면 글꼴 상태가
 ///   바뀔 수 있습니다 — 잰 값을 먼저 지역변수에 담으십시오.
 /// </remarks>
-function SCMeasureBegin(APPI: Integer): TD2DCanvas;
+function MeasureBegin(APPI: Integer): TD2DCanvas;
 
-/// <summary><see cref="SCMeasureBegin"/> 의 잠금을 놓습니다.</summary>
-procedure SCMeasureEnd;
+/// <summary><see cref="MeasureBegin"/> 의 잠금을 놓습니다.</summary>
+procedure MeasureEnd;
 
 var
   /// <summary>
@@ -1850,13 +1850,13 @@ var
   ///   <para>이 값이 바뀌면 텍스트 레이아웃 캐시 키도 함께 바뀌도록
   ///   <c>DrawText</c>/<c>DrawTextRect</c> 가 밑줄 위치를 -1 로 낮춘다.</para>
   /// </remarks>
-  SCShowAccelerators: Boolean = False;
+  ShowAccelerators: Boolean = False;
 
 /// <summary>
 ///   시스템 설정(<c>SPI_GETKEYBOARDCUES</c>)에서 액셀러레이터 표시 여부의 시작값을 읽는다.
 /// </summary>
 /// <remarks>'항상 밑줄 표시' 를 켜 둔 환경에서는 처음부터 True 가 된다.</remarks>
-procedure SCInitAcceleratorCues;
+procedure InitAcceleratorCues;
 
 /// <summary>
 ///   PNG·JPG·BMP·GIF·TIFF 바이트를 <b>디바이스 독립</b> ARGB 픽셀 버퍼로 디코드합니다(WIC).
@@ -1874,14 +1874,14 @@ procedure SCInitAcceleratorCues;
 /// <param name="AHeight">디코드된 높이(px).</param>
 /// <param name="ABuffer">ARGB 픽셀. 실패하면 비어 있습니다.</param>
 /// <returns>디코드에 성공하면 True.</returns>
-function SCDecodeImageToBuffer(const ABytes: TBytes; out AWidth, AHeight: Integer;
+function DecodeImageToBuffer(const ABytes: TBytes; out AWidth, AHeight: Integer;
   out ABuffer: TArray<Cardinal>): Boolean;
 
 /// <summary>
 ///   윈도 아이콘 핸들을 32bpp PBGRA 픽셀 버퍼로 풉니다.
 /// </summary>
 /// <remarks>
-///   <para><see cref="SCDecodeImageToBuffer"/> 의 아이콘 판입니다 — 결과 버퍼는 아무에게도
+///   <para><see cref="DecodeImageToBuffer"/> 의 아이콘 판입니다 — 결과 버퍼는 아무에게도
 ///   묶이지 않으므로 <c>TCanvasBase.CreateImage(..., scpfPBgra32)</c> 로 어느 캔버스에나
 ///   올릴 수 있습니다. <c>ID2D1Bitmap</c> 을 돌려주는
 ///   <see cref="TD2DCanvas.CreateBitmapFromHIcon"/> 은 <b>D2D 면에만</b> 쓸 수 있어
@@ -1894,11 +1894,11 @@ function SCDecodeImageToBuffer(const ABytes: TBytes; out AWidth, AHeight: Intege
 /// <param name="AHeight">아이콘 높이(px).</param>
 /// <param name="ABuffer">PBGRA 픽셀. 실패하면 비어 있습니다.</param>
 /// <returns>디코드에 성공하면 True.</returns>
-function SCDecodeIconToBuffer(AIcon: HICON; out AWidth, AHeight: Integer;
+function DecodeIconToBuffer(AIcon: HICON; out AWidth, AHeight: Integer;
   out ABuffer: TArray<Cardinal>): Boolean;
 
 /// <summary>
-///   32bpp 픽셀 버퍼를 <b>PNG 바이트</b>로 굽습니다 — <see cref="SCDecodeImageToBuffer"/> 의 반대편.
+///   32bpp 픽셀 버퍼를 <b>PNG 바이트</b>로 굽습니다 — <see cref="DecodeImageToBuffer"/> 의 반대편.
 /// </summary>
 /// <remarks>
 ///   <para>주의: <b><c>Vcl.Imaging.pngimage</c> 대신 쓴다</b>. <c>TPngImage</c> 는
@@ -1915,7 +1915,7 @@ function SCDecodeIconToBuffer(AIcon: HICON; out AWidth, AHeight: Integer;
 /// <param name="AHeight">높이(px).</param>
 /// <param name="APremultiplied">알파가 색에 이미 곱해져 있는가.</param>
 /// <returns>PNG 파일 바이트. 실패하면 빈 배열.</returns>
-function SCEncodeBufferToPng(const ABuffer: TArray<Cardinal>; AWidth, AHeight: Integer;
+function EncodeBufferToPng(const ABuffer: TArray<Cardinal>; AWidth, AHeight: Integer;
   APremultiplied: Boolean = False): TBytes;
 
 /// <summary>
@@ -1929,7 +1929,7 @@ function SCEncodeBufferToPng(const ABuffer: TArray<Cardinal>; AWidth, AHeight: I
 /// <param name="ASource">이미지 소스 문자열.</param>
 /// <param name="ABytes">풀어낸 바이트. 실패하면 비어 있습니다.</param>
 /// <returns>바이트를 얻었으면 True.</returns>
-function SCLoadImageSource(const ASource: string; out ABytes: TBytes): Boolean;
+function LoadImageSource(const ASource: string; out ABytes: TBytes): Boolean;
 
 resourcestring
   SDirect2DEndDrawFailedFormat = 'D2D EndDraw 실패 hr=%.8x — 이 프레임은 화면에 나가지 않았습니다(이후 같은 경고는 생략)';
@@ -1984,7 +1984,7 @@ var
 ///   위치(위에서 px). 플랫폼 디자이너가 글자 줄을 맞출 때 쓴다(TControl.TextBaseline). 재기 전용 캔버스로 재므로
 ///   핸들이 없어도 된다. 재지 못하면 -1.
 /// </summary>
-function SCCenteredTextBaseline(const AFontName: string; AFontSize: Integer; ABold, AItalic: Boolean;
+function CenteredTextBaseline(const AFontName: string; AFontSize: Integer; ABold, AItalic: Boolean;
   APPI, AHeight: Integer): Single;
 
 
@@ -2189,7 +2189,7 @@ uses
   // TNetEncoding.Base64 — data: URI 페이로드 디코드
   System.Win.ComObj,
   Vcl.AnimTypes,
-  // SCLerpColor — 반투명 컨트롤의 배경 혼합
+  // LerpColor — 반투명 컨트롤의 배경 혼합
   // Winapi.ActiveX 는 이제 interface 절 uses 로 이동(CreateBitmapFromWicStream 의 IStream 파라미터).
   System.Log,
   // TLog.Instance — 오프스크린/픽셀 리드백 실패 로깅
@@ -2218,7 +2218,7 @@ const
   ///   Winapi.D2D1 은 D2D 1.0 헤더라 이 상수를 정의하지 않아 여기서 선언한다($00000004).
   ///   미지원 렌더타깃에서는 무시된다(DrawTextLayout 은 HRESULT 를 반환하지 않는다).
   /// </summary>
-  SC_D2D_DRAW_TEXT_COLOR_FONT: D2D1_DRAW_TEXT_OPTIONS = $00000004;
+  D2D_DRAW_TEXT_COLOR_FONT: D2D1_DRAW_TEXT_OPTIONS = $00000004;
 
 type
   { 레이아웃 캐시 키 비교자. 정수 필드를 먼저 대조하고 문자열은 마지막에 본다 —
@@ -3093,7 +3093,7 @@ begin
   end;
 end;
 
-function TD2DCanvas.ScPx(AValue: Integer): Integer;
+function TD2DCanvas.ScaledPx(AValue: Integer): Integer;
 begin
   Result := Round(AValue * EffectivePPI / 96 * FZoom);
 end;
@@ -3444,7 +3444,7 @@ begin
     FadeBaseColor 를 지정하지 않았으면(clNone) 그대로 칠한다. }
   if (FGlobalAlpha < 1) and (FFadeBaseColor <> clNone) then
   begin
-    FTarget.Clear(D2DColor(SCLerpColor(FFadeBaseColor, AColor.ToColor, FGlobalAlpha),
+    FTarget.Clear(D2DColor(LerpColor(FFadeBaseColor, AColor.ToColor, FGlobalAlpha),
       AColor.AlphaF));
 
     Exit;
@@ -3941,11 +3941,11 @@ begin
   var LStroke: TStrokeStyle;
   if ADotted then
   begin
-    LStroke := SCDashStroke([1, 2]);
+    LStroke := DashStroke([1, 2]);
   end
   else
   begin
-    LStroke := SCDashStroke([4, 3]);
+    LStroke := DashStroke([4, 3]);
   end;
 
   FTarget.DrawGeometry(LGeometry, LBrush, AWidth, GetStrokeStyle(LStroke));
@@ -3976,7 +3976,7 @@ function TD2DCanvas.MeasureText(const AText: string): TSizeF;
 begin
   Result := TSizeF.Create(0, 0);
 
-  var LLayout := GetLayout(AText, SC_NOWRAP_WIDTH);
+  var LLayout := GetLayout(AText, NOWRAP_WIDTH);
   if LLayout = nil then
   begin
     Exit;
@@ -3998,9 +3998,9 @@ begin
     Exit;
   end;
 
-  { 주의: 레이아웃을 <b>한 번만</b> 만든다. 줄바꿈 없이(SC_NOWRAP_WIDTH) 한 줄로 흘려야
+  { 주의: 레이아웃을 <b>한 번만</b> 만든다. 줄바꿈 없이(NOWRAP_WIDTH) 한 줄로 흘려야
     글자 좌표가 곧 누적 폭이 된다 — 줄이 접히면 두 번째 줄부터 X 가 0 으로 되돌아간다. }
-  var LLayout := GetLayout(AText, SC_NOWRAP_WIDTH);
+  var LLayout := GetLayout(AText, NOWRAP_WIDTH);
   if LLayout = nil then
   begin
     // 레이아웃을 못 만들면 기반 구현(느리지만 맞는 길)으로 물러난다.
@@ -4039,7 +4039,7 @@ begin
 
   { 주의: 정수 오버로드와 달리 '&' 를 가속키로 해석하지 않는다 — 차트 라벨·축 눈금에는
     데이터 문자열이 그대로 들어오므로 '&' 를 삼키면 안 된다. }
-  var LLayout := GetLayout(AText, SC_NOWRAP_WIDTH);
+  var LLayout := GetLayout(AText, NOWRAP_WIDTH);
   if LLayout = nil then
   begin
     Exit;
@@ -4069,7 +4069,7 @@ begin
     RotateAround(Round(AX), Round(AY), AAngle);
   end;
 
-  FTarget.DrawTextLayout(D2DPointF(LX, AY), LLayout, LBrush, SC_D2D_DRAW_TEXT_COLOR_FONT);
+  FTarget.DrawTextLayout(D2DPointF(LX, AY), LLayout, LBrush, D2D_DRAW_TEXT_COLOR_FONT);
 
   if AAngle <> 0 then
   begin
@@ -4293,7 +4293,7 @@ end;
 
 procedure TD2DCanvas.FillRect(const ARect: TRect; AColor: TColor; AAlpha: Single);
 begin
-  FillRect(TRectF(ARect), SCToArgb(AColor, AAlpha));
+  FillRect(TRectF(ARect), ToArgb(AColor, AAlpha));
 end;
 
 procedure TD2DCanvas.FillRoundRect(const ARect: TRect; ARadius: Integer;
@@ -4319,7 +4319,7 @@ end;
 
 procedure TD2DCanvas.FillCircle(ACX, ACY, AR: Integer; AColor: TColor; AAlpha: Single);
 begin
-  FillCircle(Single(ACX), Single(ACY), Single(AR), SCToArgb(AColor, AAlpha));
+  FillCircle(Single(ACX), Single(ACY), Single(AR), ToArgb(AColor, AAlpha));
 end;
 
 procedure TD2DCanvas.FillEllipse(const ARect: TRect; AColor: TColor; AAlpha: Single);
@@ -4352,7 +4352,7 @@ end;
   터져 <c>Paint</c> 가 중단되고, 화면에는 「Integer overflow」 한 줄만 남는다.
   주의: 그래서 <b>소비자의 스위치에 기대지 않고</b> 이 함수만 IFOPT 로 감싸
   감싼다. 유닛 전체를 Q- 로 두면 진짜 결함까지 함께 숨는다. }
-{$IFOPT Q+}{$DEFINE SC_Q_WAS_ON}{$Q-}{$ENDIF}
+{$IFOPT Q+}{$DEFINE Q_WAS_ON}{$Q-}{$ENDIF}
 function TD2DCanvas.GradientKey(const AStops: TArray<TGradientStop>): UInt64;
 begin
   { FNV-1a 64bit — 스톱 배열 전체(색·알파·오프셋)를 하나의 키로. }
@@ -4369,7 +4369,7 @@ begin
     Result := (Result xor LO) * UInt64($100000001B3);
   end;
 end;
-{$IFDEF SC_Q_WAS_ON}{$Q+}{$UNDEF SC_Q_WAS_ON}{$ENDIF}
+{$IFDEF Q_WAS_ON}{$Q+}{$UNDEF Q_WAS_ON}{$ENDIF}
 function TD2DCanvas.MakeStopCollection(
   const AStops: TArray<TGradientStop>): ID2D1GradientStopCollection;
 var
@@ -4780,7 +4780,7 @@ begin
   end;
 
   DrawLine(AX1 + LOffset, AY1 + LOffset, AX2 + LOffset, AY2 + LOffset,
-    SCToArgb(AColor, AAlpha), AWidth);
+    ToArgb(AColor, AAlpha), AWidth);
 end;
 
 procedure TD2DCanvas.DrawLineEx(AX1, AY1, AX2, AY2: Integer; AColor: TColor;
@@ -4882,7 +4882,7 @@ begin
 
   var LUnit := ADashLen / Max(AWidth, 0.01);
   var LFootprint := Rect(ARect.Left, ARect.Top, ARect.Right - 1, ARect.Bottom - 1);
-  DrawRectEx(LFootprint, AColor, SCDashStroke([LUnit, LUnit]), AAlpha, AWidth);
+  DrawRectEx(LFootprint, AColor, DashStroke([LUnit, LUnit]), AAlpha, AWidth);
 end;
 
 procedure TD2DCanvas.DrawDashedVLine(AX, AY1, AY2: Integer; AColor: TColor;
@@ -4901,7 +4901,7 @@ begin
 
   var LDashUnit := ADashLen / Max(AWidth, 0.01);
   var LGapUnit := AGap / Max(AWidth, 0.01);
-  DrawLineExRaw(AX, AY1, AX, AY2, AColor, SCDashStroke([LDashUnit, LGapUnit]), AAlpha, AWidth);
+  DrawLineExRaw(AX, AY1, AX, AY2, AColor, DashStroke([LDashUnit, LGapUnit]), AAlpha, AWidth);
 end;
 
 procedure TD2DCanvas.DrawDashedHLine(AX1, AX2, AY: Integer; AColor: TColor;
@@ -4925,7 +4925,7 @@ begin
   { 주의: I-3: DrawLineEx(공개 API)는 DrawLine 과 동일한 +0.5 픽셀 중심 오프셋을 적용하도록
     바뀌었다 — 여기서는 기존 발자국(정수 좌표 그대로)을 유지해야 하므로 오프셋 없는
     비공개 헬퍼 DrawLineExRaw 를 통해 그린다. }
-  DrawLineExRaw(AX1, AY, AX2, AY, AColor, SCDashStroke([LDashUnit, LGapUnit]), AAlpha, AWidth);
+  DrawLineExRaw(AX1, AY, AX2, AY, AColor, DashStroke([LDashUnit, LGapUnit]), AAlpha, AWidth);
 end;
 
 procedure TD2DCanvas.DrawRoundRectOutline(const ARect: TRect; ARadius: Integer;
@@ -5577,9 +5577,9 @@ end;
   값은 한 변을 1 로 본 비율이라 어느 크기에서도 같은 모양이 나온다.
   주의: 반듯한 좌우대칭이라야 작게 그려도 압정으로 읽힌다 — 기울인 판(45°)은 12px 에서 뭉갠다. }
 const
-  SC_PIN_X: array[0..14] of Single =
+  PIN_X: array[0..14] of Single =
     (0.16, 0.84, 0.84, 0.68, 0.68, 0.95, 0.95, 0.56, 0.50, 0.44, 0.05, 0.05, 0.32, 0.32, 0.16);
-  SC_PIN_Y: array[0..14] of Single =
+  PIN_Y: array[0..14] of Single =
     (0.00, 0.00, 0.17, 0.17, 0.56, 0.56, 0.72, 0.72, 1.00, 0.72, 0.72, 0.56, 0.56, 0.17, 0.17);
 
 procedure TD2DCanvas.DrawPin(ACX, ACY: Integer; AColor: TColor; AAlpha: Single;
@@ -5589,7 +5589,7 @@ begin
 
   if LSize <= 0 then
   begin
-    LSize := ScPx(12);
+    LSize := ScaledPx(12);
   end;
 
   var LLeft := ACX - LSize / 2;
@@ -5597,18 +5597,18 @@ begin
 
   BeginPath;
 
-  for var I := Low(SC_PIN_X) to High(SC_PIN_X) do
+  for var I := Low(PIN_X) to High(PIN_X) do
   begin
-    var LX := LLeft + SC_PIN_X[I] * LSize;
-    var LY := LTop + SC_PIN_Y[I] * LSize;
+    var LX := LLeft + PIN_X[I] * LSize;
+    var LY := LTop + PIN_Y[I] * LSize;
     { 눕힌 압정(풀린 상태): 같은 실루엣을 대각선으로 접어 바늘이 오른쪽을 향하게 한다 }
     if AHorizontal then
     begin
-      LX := LLeft + SC_PIN_Y[I] * LSize;
-      LY := LTop + SC_PIN_X[I] * LSize;
+      LX := LLeft + PIN_Y[I] * LSize;
+      LY := LTop + PIN_X[I] * LSize;
     end;
 
-    if I = Low(SC_PIN_X) then
+    if I = Low(PIN_X) then
     begin
       MoveTo(LX, LY);
     end
@@ -5826,7 +5826,7 @@ end;
 procedure TD2DCanvas.DrawFocusRect(const ARect: TRect; AColor: TColor; AAlpha: Single);
 begin
   { 1:1 대시 = 점선. 선 굵기 배수라 1px 선에서 1px 점/1px 공백이 된다. }
-  DrawRectEx(ARect, AColor, SCDashStroke([1, 1]), AAlpha, 1.0);
+  DrawRectEx(ARect, AColor, DashStroke([1, 1]), AAlpha, 1.0);
 end;
 
 { ---- 텍스트 ---- }
@@ -5921,7 +5921,7 @@ end;
 /// <summary>
 ///   &amp; 문자를 제거하고 밑줄 위치를 반환합니다.
 /// </summary>
-procedure SCInitAcceleratorCues;
+procedure InitAcceleratorCues;
 var
   LCues: BOOL;
 begin
@@ -5930,11 +5930,11 @@ begin
   { 실패하면(구형 OS 등) 숨김이 기본 — Windows 기본 동작과 같다. }
   if SystemParametersInfo(SPI_GETKEYBOARDCUES, 0, @LCues, 0) then
   begin
-    SCShowAccelerators := LCues;
+    ShowAccelerators := LCues;
   end;
 end;
 
-function SCDecodeImageToBuffer(const ABytes: TBytes; out AWidth, AHeight: Integer;
+function DecodeImageToBuffer(const ABytes: TBytes; out AWidth, AHeight: Integer;
   out ABuffer: TArray<Cardinal>): Boolean;
 var
   LWic: IWICImagingFactory;
@@ -6008,7 +6008,7 @@ begin
   Result := True;
 end;
 
-function SCEncodeBufferToPng(const ABuffer: TArray<Cardinal>; AWidth, AHeight: Integer;
+function EncodeBufferToPng(const ABuffer: TArray<Cardinal>; AWidth, AHeight: Integer;
   APremultiplied: Boolean = False): TBytes;
 var
   LWic: IWICImagingFactory;
@@ -6098,7 +6098,7 @@ begin
   end;
 end;
 
-function SCDecodeIconToBuffer(AIcon: HICON; out AWidth, AHeight: Integer;
+function DecodeIconToBuffer(AIcon: HICON; out AWidth, AHeight: Integer;
   out ABuffer: TArray<Cardinal>): Boolean;
 var
   LWic: IWICImagingFactory;
@@ -6164,7 +6164,7 @@ begin
   Result := True;
 end;
 
-function SCLoadImageSource(const ASource: string; out ABytes: TBytes): Boolean;
+function LoadImageSource(const ASource: string; out ABytes: TBytes): Boolean;
 begin
   Result := False;
   ABytes := nil;
@@ -6316,7 +6316,7 @@ begin
   { 주의: Windows 는 Alt 를 누르기 전까지 액셀러레이터 밑줄을 숨긴다(keyboard cues).
     숨김 상태에서는 밑줄 위치를 -1 로 낮춘다 — 캐시 키까지 달라져야 밑줄이 그려진
     레이아웃이 그대로 재사용되는 일이 없다. }
-  if not SCShowAccelerators then
+  if not ShowAccelerators then
   begin
     LUnderlinePos := -1;
   end;
@@ -6347,7 +6347,7 @@ begin
     StoreLayout(LKey, LLayout);
   end;
 
-  FTarget.DrawTextLayout(D2DPointF(AX, AY), LLayout, LBrush, SC_D2D_DRAW_TEXT_COLOR_FONT);
+  FTarget.DrawTextLayout(D2DPointF(AX, AY), LLayout, LBrush, D2D_DRAW_TEXT_COLOR_FONT);
 end;
 
 function IsHangulSyllable(AChar: Char): Boolean; inline;
@@ -6436,7 +6436,7 @@ begin
     LDisplayText := StripAccelerator(AText, LUnderlinePos);
 
   { keyboard cues — Alt 를 누르기 전에는 밑줄을 숨긴다(위 DrawText 주석 참조). }
-  if not SCShowAccelerators then
+  if not ShowAccelerators then
   begin
     LUnderlinePos := -1;
   end;
@@ -6528,7 +6528,7 @@ begin
     StoreLayout(LKey, LLayout);
   end;
 
-  FTarget.DrawTextLayout(D2DPointF(LRect.left, LRect.top), LLayout, LBrush, SC_D2D_DRAW_TEXT_COLOR_FONT);
+  FTarget.DrawTextLayout(D2DPointF(LRect.left, LRect.top), LLayout, LBrush, D2D_DRAW_TEXT_COLOR_FONT);
 end;
 
 procedure TD2DCanvas.DrawTextRectHighlight(const ARect: TRect; const AText: string;
@@ -6579,7 +6579,7 @@ begin
   end
   else
     LDisplayText := StripAccelerator(AText, LUnderlinePos);
-  if not SCShowAccelerators then
+  if not ShowAccelerators then
   begin
     LUnderlinePos := -1;
   end;
@@ -6683,7 +6683,7 @@ begin
     LPos := Pos(LLowerNeedle, LLowerText, LPos + Length(LLowerNeedle));
   end;
 
-  FTarget.DrawTextLayout(D2DPointF(LRect.left, LRect.top), LLayout, LBrush, SC_D2D_DRAW_TEXT_COLOR_FONT);
+  FTarget.DrawTextLayout(D2DPointF(LRect.left, LRect.top), LLayout, LBrush, D2D_DRAW_TEXT_COLOR_FONT);
 end;
 
 function TD2DCanvas.TextWidth(const AText: string): Integer;
@@ -6806,7 +6806,7 @@ begin
   FCachedTextHeightKey := FFormatKeys[FFormatSlot];
 end;
 
-function SCCenteredTextBaseline(const AFontName: string; AFontSize: Integer; ABold, AItalic: Boolean;
+function CenteredTextBaseline(const AFontName: string; AFontSize: Integer; ABold, AItalic: Boolean;
   APPI, AHeight: Integer): Single;
 begin
   Result := -1;
@@ -7107,7 +7107,7 @@ begin
 
   { 온전한 문자열의 레이아웃에 "이 위치의 X 가 어디냐"고 묻는다 — 잘라 재는 것과 다르다. }
   var LPt: TPoint;
-  if HitTestTextPosition(AText, SC_NOWRAP_WIDTH, ACount, False, LPt) > 0 then
+  if HitTestTextPosition(AText, NOWRAP_WIDTH, ACount, False, LPt) > 0 then
   begin
     Result := LPt.X;
 
@@ -7129,7 +7129,7 @@ begin
   end;
 
   var LTrailing: Boolean;
-  var LPos := HitTestPoint(AText, SC_NOWRAP_WIDTH, Round(AX), 0, LTrailing);
+  var LPos := HitTestPoint(AText, NOWRAP_WIDTH, Round(AX), 0, LTrailing);
   if LPos >= 0 then
   begin
     if LPos > LLen then
@@ -7383,7 +7383,7 @@ end;
 
 procedure TD2DCanvas.Clear(AColor: TColor);
 begin
-  Clear(SCToArgb(AColor));
+  Clear(ToArgb(AColor));
 end;
 
 procedure TD2DCanvas.FillGeometry(AGeometry: ID2D1PathGeometry;
@@ -7911,7 +7911,7 @@ begin
 end;
 
 { TBitmapQuality → D2D 1.1 의 보간 모드. bqNearest·bqLinear 도 값이 있으므로 그대로 매핑한다. }
-function SCBitmapQualityToD2D(AQuality: TBitmapQuality): D2D1_INTERPOLATION_MODE;
+function BitmapQualityToD2D(AQuality: TBitmapQuality): D2D1_INTERPOLATION_MODE;
 begin
   case AQuality of
     bqNearest:
@@ -7958,7 +7958,7 @@ begin
     지금 그리고 있는 FTarget 을 그대로 승격해야 한다. }
   if (AQuality > bqLinear) and Supports(FTarget, ID2D1DeviceContext, LDC) then
   begin
-    LDC.DrawBitmap(ABitmap, LDest, AAlpha, SCBitmapQualityToD2D(AQuality), nil, nil);
+    LDC.DrawBitmap(ABitmap, LDest, AAlpha, BitmapQualityToD2D(AQuality), nil, nil);
 
     Exit;
   end;
@@ -9466,7 +9466,7 @@ begin
     if AStrokeWidth > 0 then
     begin
       // SVG 의 기본값에 맞춘다 — 끝은 평평하게, 모서리는 뾰족하게, 뾰족함의 한도는 4.
-      var LStroke := SCSolidStroke;
+      var LStroke := SolidStroke;
       LStroke.MiterLimit := 4;
       DrawGeometryEx(AGeometry, AColor, LStroke, AAlpha, AStrokeWidth);
     end
@@ -9494,7 +9494,7 @@ var
     지워진 잠금에 들어가면 종료가 접근 위반으로 끝나므로 그때는 잠그지 않는다(스레드는 이미 하나뿐이다). }
   GMeasureLockLive: Boolean;
 
-function SCMeasureBegin(APPI: Integer): TD2DCanvas;
+function MeasureBegin(APPI: Integer): TD2DCanvas;
 begin
   if GMeasureLockLive then
   begin
@@ -9511,7 +9511,7 @@ begin
   Result := GMeasureCanvas;
 end;
 
-procedure SCMeasureEnd;
+procedure MeasureEnd;
 begin
   if GMeasureLockLive then
   begin
@@ -9521,7 +9521,7 @@ end;
 
 function D2DMeasureTextWidth(AFont: TFont; const AText: string; AForceBold: Boolean): Integer;
 begin
-  // 주의: 배율을 명시한다 — 공용 캔버스는 SCMeasureBegin 이 마지막으로 준 PPI 를 들고 있어,
+  // 주의: 배율을 명시한다 — 공용 캔버스는 MeasureBegin 이 마지막으로 준 PPI 를 들고 있어,
   //   안 주면 직전 호출자에 따라 폭이 달라졌다.
   // 주의: <b>글꼴 자신의 배율</b>을 쓴다. 컨트롤의 Font 는 VCL 이 배율 변경마다 PixelsPerInch 를 컨트롤과
   //   같이 옮기므로 이것이 곧 그 컨트롤의 배율이고, 새로 만든 TFont 는 주 모니터 배율로 시작한다.
@@ -9541,18 +9541,18 @@ begin
     Exit(0);
   end;
 
-  var LCanvas := SCMeasureBegin(APPI);
+  var LCanvas := MeasureBegin(APPI);
   try
     LCanvas.SetFont(AFont.Name, AFont.Size, AForceBold or (fsBold in AFont.Style));
     Result := LCanvas.TextWidth(AText);
   finally
-    SCMeasureEnd;
+    MeasureEnd;
   end;
 end;
 {$ENDREGION}
 
 const
-  { 주의: 96DPI·줌 100% 기준 논리값 — 쓸 때 ScPx 로 올린다. 키 캡은 <b>고정 폰트</b>라
+  { 주의: 96DPI·줌 100% 기준 논리값 — 쓸 때 ScaledPx 로 올린다. 키 캡은 <b>고정 폰트</b>라
     컨트롤 글꼴을 따라가지 않으므로, 배율을 여기서 직접 먹이지 않으면 본문 글자만
     커지고 캡은 그대로 남는다(메뉴의 Alt·F4 캡이 안 커졌다). }
   CKbdPadH_96     = 5;     { 키 캡 좌우 내부 패딩 }
@@ -9601,12 +9601,12 @@ begin
   var LTextColor: TColor;
   if AOutline then
   begin
-    DrawRoundRectOutline(Rect(AX, AY, AX + ASize, AY + ASize), ScPx(3), ABgColor, 1.0, SC_STROKE_THIN);
+    DrawRoundRectOutline(Rect(AX, AY, AX + ASize, AY + ASize), ScaledPx(3), ABgColor, 1.0, STROKE_THIN);
     LTextColor := ABgColor;
   end
   else
   begin
-    FillRoundRect(Rect(AX, AY, AX + ASize, AY + ASize), ScPx(3), ABgColor);
+    FillRoundRect(Rect(AX, AY, AX + ASize, AY + ASize), ScaledPx(3), ABgColor);
     LTextColor := $FFFFFF;
   end;
 
@@ -9712,18 +9712,18 @@ end;
 
 function TD2DCanvas.KbdCapHeight: Integer;
 begin
-  Result := ScPx(CKbdHeight_96);
+  Result := ScaledPx(CKbdHeight_96);
 end;
 
 function TD2DCanvas.KbdCapMetrics(AHeight: Integer; out AFontPt: Single;
   out APadH, AGap, ARadius: Integer): Integer;
 begin
   { 기본 높이 — AHeight 가 0 이면 아래 비율이 1 이 되어 <b>기본 크기 그대로</b>다. }
-  var LBase := ScPx(CKbdHeight_96);
+  var LBase := ScaledPx(CKbdHeight_96);
 
   if LBase <= 0 then
   begin
-    LBase := CKbdHeight_96;   { ScPx 가 0 을 낼 일은 없지만, 0 으로 나누는 자리를 남기지 않는다 }
+    LBase := CKbdHeight_96;   { ScaledPx 가 0 을 낼 일은 없지만, 0 으로 나누는 자리를 남기지 않는다 }
   end;
 
   Result := AHeight;
@@ -9734,9 +9734,9 @@ begin
   end;
 
   AFontPt := KbdFontPt * Result / LBase;
-  APadH := MulDiv(ScPx(CKbdPadH_96), Result, LBase);
-  AGap := MulDiv(ScPx(CKbdGap_96), Result, LBase);
-  ARadius := MulDiv(ScPx(CKbdRadius_96), Result, LBase);
+  APadH := MulDiv(ScaledPx(CKbdPadH_96), Result, LBase);
+  AGap := MulDiv(ScaledPx(CKbdGap_96), Result, LBase);
+  ARadius := MulDiv(ScaledPx(CKbdRadius_96), Result, LBase);
 end;
 
 function TD2DCanvas.MeasureKbdCap(const AShortcut: string; AHeight: Integer = 0): Integer;
@@ -9815,15 +9815,15 @@ begin
     LRect := Rect(LX, AY, LX + LW, AY + LCapH);
 
     { 드롭 섀도우 — 캡 아래 2 라인 (점차 흐려짐) — mkdocs Material 입체감 }
-    DrawHLine(LRect.Left + ScPx(2), LRect.Right - ScPx(2), LRect.Bottom, ABorderColor, 0.45, 1.0);
-    DrawHLine(LRect.Left + ScPx(3), LRect.Right - ScPx(3), LRect.Bottom + 1, ABorderColor, 0.18, 1.0);
+    DrawHLine(LRect.Left + ScaledPx(2), LRect.Right - ScaledPx(2), LRect.Bottom, ABorderColor, 0.45, 1.0);
+    DrawHLine(LRect.Left + ScaledPx(3), LRect.Right - ScaledPx(3), LRect.Bottom + 1, ABorderColor, 0.18, 1.0);
 
     { 캡 본체 + 외곽선 }
     FillRoundRect(LRect, LRadius, ABgColor, 1.0);
     DrawRoundRectOutline(LRect, LRadius, ABorderColor, 0.7);
 
     { 내부 하단 진한 라인 — bottom border 두꺼움 효과 }
-    DrawHLine(LRect.Left + ScPx(2), LRect.Right - ScPx(2), LRect.Bottom - ScPx(2), ABorderColor, 0.55, 1.0);
+    DrawHLine(LRect.Left + ScaledPx(2), LRect.Right - ScaledPx(2), LRect.Bottom - ScaledPx(2), ABorderColor, 0.55, 1.0);
 
     { 키 텍스트 — 첫 글자 bold (특수키 Ctrl/Alt/Shift/Win 식별 강조).
       Consolas 는 고정폭이라 bold/normal advance 가 동일 → 캡 너비/정렬 불변. }
@@ -9896,7 +9896,7 @@ begin
 
   { 폭·높이 무제한 + 랩 없음으로 시작 — 줄바꿈이 필요한 자리가 SetMaxSize/SetWordWrap 을 명시한다. }
   if not Succeeded(TD2DCanvas.GDWriteFactory.CreateTextLayout(PWideChar(FText),
-    Length(FText), LFormat, SC_NOWRAP_WIDTH, SC_NOWRAP_WIDTH, FLayout)) then
+    Length(FText), LFormat, NOWRAP_WIDTH, NOWRAP_WIDTH, FLayout)) then
   begin
     FLayout := nil;
     TLog.Instance.Warn(SRes(@SDirect2DTextLayoutCreateLayoutFailed), 'D2D');
@@ -9931,7 +9931,7 @@ begin
   end;
 
   ACanvas.FTarget.DrawTextLayout(Winapi.D2D1.D2D1PointF(AX, AY), FLayout, LBrush,
-    SC_D2D_DRAW_TEXT_COLOR_FONT);
+    D2D_DRAW_TEXT_COLOR_FONT);
 end;
 
 procedure TD2DTextLayout.DrawTo(ACanvas: TCanvasBase; AX, AY: Single;
@@ -10743,12 +10743,12 @@ initialization
   Direct2DResStrings[52].Res := @SDirect2DShadowBitmapBakeFailedFormat; Direct2DResStrings[52].Name := 'SDirect2DShadowBitmapBakeFailedFormat';
   Direct2DResStrings[53].Res := @SDirect2DTextLayoutCreateFormatFailedFormat; Direct2DResStrings[53].Name := 'SDirect2DTextLayoutCreateFormatFailedFormat';
   Direct2DResStrings[54].Res := @SDirect2DTextLayoutCreateLayoutFailed; Direct2DResStrings[54].Name := 'SDirect2DTextLayoutCreateLayoutFailed';
-  SCRegisterResStrings('Vcl.Direct2D', Direct2DResStrings);
+  RegisterLangStrings('Vcl.Direct2D', Direct2DResStrings);
   { Vcl.Direct2D }
 
   InitializeCriticalSection(GMeasureLock);
   GMeasureLockLive := True;
-  SCInitAcceleratorCues;
+  InitAcceleratorCues;
 
 
 finalization
@@ -10762,6 +10762,6 @@ finalization
     (종료는 초기화의 역순이다) 이 시점에 남은 캔버스는 없다. }
   TD2DCanvas.GDWriteFactory := nil;
   TD2DCanvas.GD2DFactory := nil;
-  SCUnregisterResStrings(Direct2DResStrings);
+  UnregisterLangStrings(Direct2DResStrings);
 
 end.

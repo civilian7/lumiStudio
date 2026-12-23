@@ -337,9 +337,9 @@ var
 
 initialization
   EnumerableResStrings[0].Res := @SEnumerableFirstNoMatchingElement; EnumerableResStrings[0].Name := 'SEnumerableFirstNoMatchingElement';
-  SCRegisterResStrings('System.Enumerable', EnumerableResStrings);
+  RegisterLangStrings('System.Enumerable', EnumerableResStrings);
 
 finalization
-  SCUnregisterResStrings(EnumerableResStrings);
+  UnregisterLangStrings(EnumerableResStrings);
 
 end.

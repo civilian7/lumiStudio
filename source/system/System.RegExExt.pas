@@ -1198,9 +1198,9 @@ initialization
   RegExExtResStrings[0].Res := @SRegExInvalidIndexType; RegExExtResStrings[0].Name := 'SRegExInvalidIndexType';
   RegExExtResStrings[1].Res := @SRegExIndexOutOfBounds; RegExExtResStrings[1].Name := 'SRegExIndexOutOfBounds';
   RegExExtResStrings[2].Res := @SRegExInvalidGroupName; RegExExtResStrings[2].Name := 'SRegExInvalidGroupName';
-  SCRegisterResStrings('System.RegExExt', RegExExtResStrings);
+  RegisterLangStrings('System.RegExExt', RegExExtResStrings);
 
 finalization
-  SCUnregisterResStrings(RegExExtResStrings);
+  UnregisterLangStrings(RegExExtResStrings);
 
 end.

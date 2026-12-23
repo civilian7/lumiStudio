@@ -499,9 +499,9 @@ var
 
 initialization
   StringsExtResStrings[0].Res := @SHammingLengthMismatch; StringsExtResStrings[0].Name := 'SHammingLengthMismatch';
-  SCRegisterResStrings('System.StringsExt', StringsExtResStrings);
+  RegisterLangStrings('System.StringsExt', StringsExtResStrings);
 
 finalization
-  SCUnregisterResStrings(StringsExtResStrings);
+  UnregisterLangStrings(StringsExtResStrings);
 
 end.

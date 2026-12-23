@@ -39,7 +39,7 @@ type
   /// </remarks>
   /// <summary>스크롤 내용 위에 앱이 직접 그리는 이벤트.</summary>
   /// <remarks>
-  ///   코드로 람다를 걸 때는 <c>SCEvent</c>(<c>Vcl.ControlEvents.TD2DPaintProc</c>)로 감싸 <c>OnPaintContent</c> 에 건다.
+  ///   코드로 람다를 걸 때는 <c>MapEvent</c>(<c>Vcl.ControlEvents.TD2DPaintProc</c>)로 감싸 <c>OnPaintContent</c> 에 건다.
   /// </remarks>
   TScrollBoxPaintEvent = procedure(ASender: TObject; AD2D: TD2DCanvas) of object;
 
@@ -396,7 +396,7 @@ end;
 function TScrollBox.ScrollStripBgColor: TColor;
 begin
   { 우선순위: 앱이 지정한 BgColor > 스타일 시트 > 테마 토큰. }
-  SCResolveColor(ResolvedStyle(ssNormal).Bg, Theme('bg'), Result);
+  ResolveStyleColor(ResolvedStyle(ssNormal).Bg, Theme('bg'), Result);
   if FBgColor <> clNone then
   begin
     Result := FBgColor;
@@ -650,7 +650,7 @@ var
   LBg: TColor;
 begin
   { 배경 — 자식이 덮지 않는 영역(WS_CLIPCHILDREN 로 자식 영역은 제외) }
-  SCResolveColor(ResolvedStyle(ssNormal).Bg, Theme('bg'), LBg);
+  ResolveStyleColor(ResolvedStyle(ssNormal).Bg, Theme('bg'), LBg);
   if FBgColor <> clNone then
   begin
     LBg := FBgColor;
@@ -696,7 +696,7 @@ begin
   DrawBorder;
 
   { 스타일시트의 border — 시트가 색을 줄 때만 그린다(투명이 기본이라 평소엔 무동작). }
-  StyleDrawBorder(ClientRect, ResolvedStyle(ssNormal), SC_STYLE_TRANSPARENT, 1.0, 0);
+  StyleDrawBorder(ClientRect, ResolvedStyle(ssNormal), STYLE_TRANSPARENT, 1.0, 0);
 end;
 
 function TScrollBox.UIARole: TUIARole;

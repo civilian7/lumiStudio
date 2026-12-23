@@ -21,7 +21,7 @@ uses
 
 const
   /// <summary>네이티브 엔진 DLL 이름. 64비트 전용.</summary>
-  SC_MERMAID_DLL = 'lumimermaid.dll';
+  MERMAID_DLL = 'lumimermaid.dll';
 
 type
   /// <summary>굽기 결과.</summary>
@@ -137,7 +137,7 @@ begin
 end;
 
 type
-  // dll\mermaid\src\lib.rs 의 ScMermaidImage 와 같은 배치(repr(C)).
+  // third_party\src\mermaid\src\lib.rs 의 LumiMermaidImage 와 같은 배치(repr(C)).
   TNativeMermaidImage = record
     Pixels: PByte;
     Len: NativeUInt;
@@ -147,7 +147,7 @@ type
   end;
   PNativeMermaidImage = ^TNativeMermaidImage;
 
-  // lib.rs 의 ScMermaidMeasureFn.
+  // lib.rs 의 LumiMermaidMeasureFn.
   TMermaidMeasureFunc = function(AUser: Pointer; AText: PByte; ATextLen: NativeUInt; AFamily: PByte;
     AFamilyLen: NativeUInt; ASizePx: Double; ABold, AItalic: Integer; AOutWidth, AOutHeight: PDouble): Integer; cdecl;
 
@@ -157,8 +157,8 @@ type
   TMermaidVersionFunc = function: PAnsiChar; cdecl;
 
 const
-  SC_MERMAID_OK = 0;
-  SC_MERMAID_NO_DIAGRAM = 1;
+  MERMAID_OK = 0;
+  MERMAID_NO_DIAGRAM = 1;
 
 var
   GHandle: HMODULE = 0;
@@ -271,7 +271,7 @@ begin
 
   if not Result then
   begin
-    GLoadError := SRes(@SMermaidEntryMissingFormat, [SC_MERMAID_DLL, AName]);
+    GLoadError := SRes(@SMermaidEntryMissingFormat, [MERMAID_DLL, AName]);
   end;
 end;
 
@@ -341,11 +341,11 @@ begin
       Exit(GAvailable);
     end;
 
-    GHandle := LoadEngineDll(SC_MERMAID_DLL);
+    GHandle := LoadEngineDll(MERMAID_DLL);
 
     if GHandle = 0 then
     begin
-      GLoadError := SRes(@SMermaidLoadFailedFormat, [SC_MERMAID_DLL, GetLastError]);
+      GLoadError := SRes(@SMermaidLoadFailedFormat, [MERMAID_DLL, GetLastError]);
       GAvailable := False;
       GTried := True;
 
@@ -354,9 +354,9 @@ begin
 
     // 주의: 하나라도 없으면 전부 실패로 굳힌다 — 반쪽 로드 상태로 쓰이면 nil 포인터 호출로 엉뚱한 자리에서 AV 가 난다.
     Result :=
-      LoadEntry('sc_mermaid_render', Pointer(@GRender)) and
-      LoadEntry('sc_mermaid_free', Pointer(@GFree)) and
-      LoadEntry('sc_mermaid_version', Pointer(@GVersion));
+      LoadEntry('lumi_mermaid_render', Pointer(@GRender)) and
+      LoadEntry('lumi_mermaid_free', Pointer(@GFree)) and
+      LoadEntry('lumi_mermaid_version', Pointer(@GVersion));
 
     if not Result then
     begin
@@ -405,7 +405,7 @@ begin
 
   try
     case LStatus of
-      SC_MERMAID_OK:
+      MERMAID_OK:
       begin
         Result.Status := smsOk;
         Result.Width := Integer(LOut.Width);
@@ -434,7 +434,7 @@ begin
           end;
         end;
       end;
-      SC_MERMAID_NO_DIAGRAM:
+      MERMAID_NO_DIAGRAM:
       begin
         Result.Status := smsNoDiagram;
       end;
@@ -480,7 +480,7 @@ begin
   GResStrings[1].Res := @SMermaidLoadFailedFormat; GResStrings[1].Name := 'SMermaidLoadFailedFormat';
   GResStrings[2].Res := @SMermaidBadImage; GResStrings[2].Name := 'SMermaidBadImage';
   GResStrings[3].Res := @SMermaidBadArgs; GResStrings[3].Name := 'SMermaidBadArgs';
-  SCRegisterResStrings('Vcl.Mermaid', GResStrings);
+  RegisterLangStrings('Vcl.Mermaid', GResStrings);
 end;
 
 {$ENDREGION}
@@ -490,7 +490,7 @@ initialization
   RegisterResStrings;
 
 finalization
-  SCUnregisterResStrings(GResStrings);
+  UnregisterLangStrings(GResStrings);
   // 주의: DLL 은 해제하지 않는다 — 언로드 시점에 워커가 굽는 중일 수 있고, 프로세스 종료 때 OS 가 회수한다.
   //   GAvailable·GTried 를 FreeAndNil(GLock) 보다 먼저 세운다 — 종료 뒤 호출이 락 밖 빠른 경로로 False 를 받게(SCHwp.Api 참조).
   GAvailable := False;

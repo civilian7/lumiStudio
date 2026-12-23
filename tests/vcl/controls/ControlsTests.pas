@@ -330,7 +330,7 @@ begin
     Panel.Color := clRed;
     Chk.IsFalse(Panel.UseThemeColor, 'a color set is kept');
     var Painted: TColor;
-    Chk.IsTrue(SCResolveColor(Panel.ResolvedStyle(ssNormal).Bg, Panel.Color, Painted), 'a background is painted');
+    Chk.IsTrue(ResolveStyleColor(Panel.ResolvedStyle(ssNormal).Bg, Panel.Color, Painted), 'a background is painted');
     Chk.AreEqual(Integer(clRed), Integer(Painted), 'the color set is the one painted');
     Panel.ThemeChanged;
     Chk.AreEqual(Integer(clRed), Integer(Panel.Color), 'a theme change keeps it');
@@ -705,7 +705,7 @@ begin
     var Width := 0;
     var Padding := 0;
     var Ppi := 96;
-    SCPopupDriver := procedure(APopup: TPopupControl)
+    PopupDriver := procedure(APopup: TPopupControl)
       begin
         for var I := 0 to APopup.ControlCount - 1 do
           if APopup.Controls[I] is TListBox then
@@ -730,7 +730,7 @@ begin
     Chk.AreEqual(12, Padding, 'the padding');
     Chk.IsTrue(Width >= MulDiv(200, Ppi, 96) - 2, Format('the least width: %d', [Width]));
   finally
-    SCPopupDriver := nil;
+    PopupDriver := nil;
     MenuMetrics := Kept;
     Host.Free;
   end;
@@ -764,7 +764,7 @@ begin
     Second.Caption := 'Two';
     Second.OnClick := Pick.Click;
 
-    SCPopupDriver := procedure(APopup: TPopupControl)
+    PopupDriver := procedure(APopup: TPopupControl)
       begin
         Pick.Inside := True;
         for var I := 0 to APopup.ControlCount - 1 do
@@ -779,7 +779,7 @@ begin
     Chk.IsTrue(Pick.Picked, 'the handler ran');
     Chk.IsTrue(not Pick.PickedInside, 'after the dropdown');
   finally
-    SCPopupDriver := nil;
+    PopupDriver := nil;
     Host.Free;
   end;
 end;
@@ -1607,7 +1607,7 @@ begin
 
     var Name := '';
     var Dropped := 0;
-    SCPopupDriver := procedure(APopup: TPopupControl)
+    PopupDriver := procedure(APopup: TPopupControl)
       begin
         for var I := 0 to APopup.ControlCount - 1 do
           if (APopup.Controls[I] is TMonthCalendar) and
@@ -1620,7 +1620,7 @@ begin
     Range.Buttons[0].OnClick(Range);
     Chk.AreEqual(2, Dropped, 'the range picker''s');
   finally
-    SCPopupDriver := nil;
+    PopupDriver := nil;
     Host.Free;
   end;
 end;
@@ -1772,7 +1772,7 @@ begin
     Nav.DisplayMode := nvmCompact;
     var Before := Item.Collapsed;
     var Dropped := 0;
-    SCPopupDriver := procedure(APopup: TPopupControl)
+    PopupDriver := procedure(APopup: TPopupControl)
       begin
         Inc(Dropped);
       end;
@@ -1785,7 +1785,7 @@ begin
     Chk.AreEqual(2, Dropped, 'Left drops nothing');
     Chk.IsTrue(Item.Collapsed = Before, 'nothing is folded');
   finally
-    SCPopupDriver := nil;
+    PopupDriver := nil;
     Host.Free;
   end;
 end;

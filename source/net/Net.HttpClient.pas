@@ -33,7 +33,7 @@ uses
   System.Utils;
 
 const
-  SC_HTTP_CLIENT_NAME = 'SCHttpClient/1.0';
+  HTTP_CLIENT_NAME = 'SCHttpClient/1.0';
   CRLF = #13#10;
   /// <summary>메모리로 받는 응답 본문의 상한(바이트). 거짓 Content-Length 로 메모리를 바닥내는 서버를 막는다.</summary>
   DEFAULT_MAX_RESPONSE_BODY = 256 * 1024 * 1024;
@@ -2780,7 +2780,7 @@ begin
 
     // 허용할 데이터 인코딩 방식 설정
     // 주의: 풀 수 있는 것만 알린다 — 코덱 유무와 무관하게 'gzip, deflate' 를 박으면
-    //   sc_compress.dll 이 없을 때 압축된 바이트가 그대로 본문으로 넘어간다.
+    //   lumicompress.dll 이 없을 때 압축된 바이트가 그대로 본문으로 넘어간다.
     if (LRequestObj.FHeader[HEADER_ACCEPT_ENCODING] = '') then
       LRequestObj.FHeader[HEADER_ACCEPT_ENCODING] := THttpContentCodecs.AcceptEncoding;
 
@@ -2802,7 +2802,7 @@ begin
       LRequestObj.FHeader[HEADER_COOKIE] := LCookieStr;
 
     if (LRequestObj.FHeader[HEADER_SC_HTTP_CLIENT] = '') then
-      LRequestObj.FHeader[HEADER_SC_HTTP_CLIENT] := SC_HTTP_CLIENT_NAME;
+      LRequestObj.FHeader[HEADER_SC_HTTP_CLIENT] := HTTP_CLIENT_NAME;
 
     // 요청 라인 설정
     // HTTP 프록시 경유(평문)면 절대 URI 를, 아니면 경로만 사용

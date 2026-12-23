@@ -89,7 +89,7 @@ initialization
   Descriptions[7].Res := @SDbSchedulerDescription; Descriptions[7].Name := 'SDbSchedulerDescription';
   Descriptions[8].Res := @SDbOrgChartDescription; Descriptions[8].Name := 'SDbOrgChartDescription';
   Descriptions[9].Res := @SDbTreeViewDescription; Descriptions[9].Name := 'SDbTreeViewDescription';
-  SCRegisterResStrings('Vcl.BoardsReg', Descriptions);
+  RegisterLangStrings('Vcl.BoardsReg', Descriptions);
 
 finalization
   { the strings live in this package: off the registries before it is unloaded }
@@ -103,6 +103,6 @@ finalization
   UnregisterComponentDescription(Vcl.DbBoardCtrls.TDbScheduler);
   UnregisterComponentDescription(Vcl.DbBoardCtrls.TDbOrgChart);
   UnregisterComponentDescription(Vcl.DbBoardCtrls.TDbTreeView);
-  SCUnregisterResStrings(Descriptions);
+  UnregisterLangStrings(Descriptions);
 
 end.

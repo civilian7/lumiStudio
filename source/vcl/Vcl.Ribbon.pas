@@ -5,9 +5,9 @@
   (큰 버튼 -> 작은 버튼 3행 -> 그룹 전체가 드롭다운 하나). 이 적응 축소가 이 유닛의
   핵심이고, 나머지(QAT·파일 버튼·컨텍스트 탭·키팁)는 그 위에 얹힌 것이다.
 
-  기존 자산을 그대로 쓴다 — 명령 모델은 TCommand, 아이콘은 SCItemIcon/TSvgIcon,
+  기존 자산을 그대로 쓴다 — 명령 모델은 TCommand, 아이콘은 ItemIcon/TSvgIcon,
   드롭다운은 TPopupMenu. 키팁 배지는 이미 있는 액셀러레이터 표시 상태
-  (Vcl.Direct2D.SCShowAccelerators — Alt 를 누르면 Windows 가 WM_UPDATEUISTATE 로
+  (Vcl.Direct2D.ShowAccelerators — Alt 를 누르면 Windows 가 WM_UPDATEUISTATE 로
   알려 주고 TCustomForm 이 그 전역을 갱신한다)를 그대로 따라간다. }
 unit Vcl.Ribbon;
 
@@ -3014,7 +3014,7 @@ begin
   if (AItem is TRibbonTab) and (TRibbonTab(AItem).Index <> FActiveTabIndex) then
   begin
     ActiveTabIndex := TRibbonTab(AItem).Index;
-    SCDesignModified(Self);
+    DesignModified(Self);
   end;
 end;
 
@@ -4632,7 +4632,7 @@ begin
         var LE := Default(TUIAElement);
         LE.Id := CUIA_QAT + I;
         LE.Role := urButton;
-        LE.Name := SCUIACaptionName(LQ.DisplayCaption);
+        LE.Name := UIACaptionName(LQ.DisplayCaption);
 
         if LE.Name = '' then
         begin
@@ -4663,7 +4663,7 @@ begin
       var LE := Default(TUIAElement);
       LE.Id := CUIA_TAB + T;
       LE.Role := urTabItem;
-      LE.Name := SCUIACaptionName(LTab.Caption);
+      LE.Name := UIACaptionName(LTab.Caption);
       LE.Bounds := UIAScreenRect(LTab.FTabRect);
       LE.Patterns := [upSelectionItem];
       LE.Row := -1;
@@ -4692,7 +4692,7 @@ begin
         var LGe := Default(TUIAElement);
         LGe.Id := CUIA_GROUP + G;
         LGe.Role := urGroup;
-        LGe.Name := SCUIACaptionName(LGrp.Caption);
+        LGe.Name := UIACaptionName(LGrp.Caption);
         LGe.Bounds := UIAScreenRect(LGrp.FBounds);
         LGe.Row := -1;
         LGe.Col := -1;
@@ -4732,7 +4732,7 @@ begin
 
           var LE := Default(TUIAElement);
           LE.Id := CUIA_ITEM + G * CUIA_ITEM_SPAN + I;
-          LE.Name := SCUIACaptionName(LItem.DisplayCaption);
+          LE.Name := UIACaptionName(LItem.DisplayCaption);
 
           if LE.Name = '' then
           begin
@@ -5108,7 +5108,7 @@ begin
   { 주의: 단계가 돌고 있으면 그 단계의 배지만 낸다 — Office 는 Alt 직후 탭 글자만,
     탭을 고른 뒤에 아이템 글자를 보여 준다.
     단계를 몰아 주는 호스트가 없으면(ktsNone) Alt 눌림으로 판단한다.
-    SCShowAccelerators 는 WM_UPDATEUISTATE 를 TCustomForm 이 받아 갱신하는 전역 상태다. }
+    ShowAccelerators 는 WM_UPDATEUISTATE 를 TCustomForm 이 받아 갱신하는 전역 상태다. }
   if FKeyTipStage <> ktsNone then
   begin
     if FKeyTipStage <> AStage then
@@ -5117,7 +5117,7 @@ begin
     end;
   end
   else
-  if not SCShowAccelerators then
+  if not ShowAccelerators then
   begin
     Exit;
   end;
@@ -5177,7 +5177,7 @@ begin
       D2D.FillRoundRect(LItem.FBounds, Sc(3), Theme('accent.subtle'));
     end;
 
-    var LIcon := SCItemIcon(FImages, LItem.ImageIndex, LItem.DisplayIcon);
+    var LIcon := ItemIcon(FImages, LItem.ImageIndex, LItem.DisplayIcon);
     if Assigned(LIcon) then
     begin
       var LSz := Sc(CSMALL_ICON);
@@ -5542,7 +5542,7 @@ begin
     D2D.DrawRoundRectOutline(LR, Sc(3), Theme('accent'), 0.30);
   end;
 
-  var LIcon := SCItemIcon(FImages, AItem.ImageIndex, AItem.DisplayIcon);
+  var LIcon := ItemIcon(FImages, AItem.ImageIndex, AItem.DisplayIcon);
   var LTxt := AItem.DisplayCaption;
 
   D2D.SetFont(Font.Name, Font.Size);
@@ -5667,7 +5667,7 @@ begin
       D2D.FillRoundRect(LR, Sc(3), Theme('accent.subtle'), 0.60);
     end;
 
-    var LIcon := SCItemIcon(FImages, -1, AGroup.IconName);
+    var LIcon := ItemIcon(FImages, -1, AGroup.IconName);
     var LSz := Sc(CLARGE_ICON);
 
     if Assigned(LIcon) then
@@ -5766,18 +5766,18 @@ begin
   end;
 
   var LBg: TColor;
-  SCResolveColor(ResolvedStyle(ssNormal).Bg, Theme('bg.secondary'), LBg);
+  ResolveStyleColor(ResolvedStyle(ssNormal).Bg, Theme('bg.secondary'), LBg);
   D2D.FillRect(Rect(0, 0, Width, Height), LBg);
 
   PaintQuickAccess;
   PaintContextBand;
   { 탭 줄은 ::tab, 그룹·항목은 ::item 의 글꼴 }
-  SCPushPartFont(D2D, ResolvedPartStyle('tab', ssNormal), Font.Name, Font.Size);
+  PushPartStyleFont(D2D, ResolvedPartStyle('tab', ssNormal), Font.Name, Font.Size);
   PaintTabStrip;
-  SCPopPartFont(D2D, Font.Name, Font.Size);
-  SCPushPartFont(D2D, ResolvedPartStyle('item', ssNormal), Font.Name, Font.Size);
+  PopPartStyleFont(D2D, Font.Name, Font.Size);
+  PushPartStyleFont(D2D, ResolvedPartStyle('item', ssNormal), Font.Name, Font.Size);
   PaintGroupArea;
-  SCPopPartFont(D2D, Font.Name, Font.Size);
+  PopPartStyleFont(D2D, Font.Name, Font.Size);
 
   { 주의: BeginD2DPaint 로 연 배치는 반드시 EndDraw 로 닫는다 — 안 닫으면 아무것도 나오지 않는다. }
 end;
@@ -6006,12 +6006,12 @@ end;
 {$REGION 'TRibbonItem (Action)'}
 function TRibbonItem.GetAction: TBasicAction;
 begin
-  Result := SCItemGetAction(FActionLink);
+  Result := ItemGetAction(FActionLink);
 end;
 
 procedure TRibbonItem.SetAction(AValue: TBasicAction);
 begin
-  SCSetItemAction(FActionLink, Self, AValue, ActionChanged);
+  SetItemAction(FActionLink, Self, AValue, ActionChanged);
 end;
 
 procedure TRibbonItem.ActionChanged;
@@ -6036,7 +6036,7 @@ end;
 
 procedure TRibbonItem.InvokeClick;
 begin
-  SCItemClick(FActionLink, Self, FOnClick);
+  DispatchItemClick(FActionLink, Self, FOnClick);
 end;
 {$ENDREGION}
 

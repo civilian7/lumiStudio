@@ -632,7 +632,7 @@ implementation
 uses
   System.Math,
   Vcl.WinForms,       { Application.CancelHint — 힌트 재표시 }
-  Vcl.Controls,          { SC_PANEL_HEADER_HEIGHT — 패널 제목 헤더 공용 표준 }
+  Vcl.Controls,          { PANEL_HEADER_HEIGHT — 패널 제목 헤더 공용 표준 }
   Vcl.HtmlText,      { HtmlTextParse — UIA 로 내보낼 평문 추출(렌더가 아니다) }
   System.Lang,
   Vcl.RichText,      { 조각 렌더 계약 — 설명 글을 재고 그린다 }
@@ -1070,9 +1070,9 @@ begin
       Collapsible·Bold 같은 <b>세터마다</b> 부른다 — 매번 만들면 패널 하나를 꾸미는 데
       <b>600ms</b> 가 든다. <c>SetFont</c> 0.0ms · <c>TextHeight</c> 0.1ms 라 값은 전부
       <b>만들기</b>에 있다.
-    주의: <c>PPI</c> 는 <c>SCMeasureBegin</c> 이 먹인다 — 재는 배율과 그리는 배율을 맞춘다
+    주의: <c>PPI</c> 는 <c>MeasureBegin</c> 이 먹인다 — 재는 배율과 그리는 배율을 맞춘다
       (갈리면 상자가 글자보다 작게 잡혀 글자가 잘린다). }
-  var LMeasure := SCMeasureBegin(CurrentPPI);
+  var LMeasure := MeasureBegin(CurrentPPI);
   try
     LMeasure.SetFont(Font.Name, Font.Size, FTitle.Bold);
     var LTitleLineH := LMeasure.TextHeight('Ag');
@@ -1082,7 +1082,7 @@ begin
       주의: 공용 표준을 <b>하한</b>으로만 쓴다. 다른 헤더(NavView·Card·SplitPanel …)와 밑선을 맞추려면
       기본값이 같아야 하지만, 폰트를 키우면 글자가 잘리므로 실측 높이가 더 크면 그쪽을 따른다. }
     var LTitleBandH := System.Math.Max(LTopPad + LTitleLineH + LBottomPad,
-      MulDiv(SC_PANEL_HEADER_HEIGHT, CurrentPPI, 96));
+      MulDiv(PANEL_HEADER_HEIGHT, CurrentPPI, 96));
     if FTitle.Height > 0 then
     begin
       LTitleBandH := MulDiv(FTitle.Height, CurrentPPI, 96);
@@ -1108,8 +1108,8 @@ begin
           LDescPt := CDescFontSize;
         end;
 
-        var LDescSize := SCRichTextSize(FDescription.Text, 0,
-          SCRichTextStyle(Theme('content.desc.fg'), SLang('system.font'), LDescPt,
+        var LDescSize := RichTextSize(FDescription.Text, 0,
+          RichTextStyle(Theme('content.desc.fg'), SLang('system.font'), LDescPt,
             SLang('system.font.mono')), CurrentPPI);
         LDescH := LDescSize.cy;
       end;
@@ -1118,7 +1118,7 @@ begin
       Result := Result + LGap + LDescH + LBottomPad;
     end;
   finally
-    SCMeasureEnd;
+    MeasureEnd;
   end;
 end;
 
@@ -1829,7 +1829,7 @@ begin
     var LDescFg := FDescription.Color;
     if LDescFg = clNone then
     begin
-      SCResolveColor(ResolvedPartStyle('description', ssNormal).Fg, Theme('content.desc.fg'), LDescFg);
+      ResolveStyleColor(ResolvedPartStyle('description', ssNormal).Fg, Theme('content.desc.fg'), LDescFg);
     end;
 
     var LDescPt := FDescription.FontSize;
@@ -1851,9 +1851,9 @@ begin
       없으면 아예 그리지 않는다. }
     if LReservedBottom > LDescTop then
     begin
-      var LDescStyle := SCRichTextStyle(LDescFg, SLang('system.font'), LDescPt,
+      var LDescStyle := RichTextStyle(LDescFg, SLang('system.font'), LDescPt,
         SLang('system.font.mono'));
-      var LDescSize := SCRichTextSize(FDescription.Text, 0, LDescStyle, CurrentPPI);
+      var LDescSize := RichTextSize(FDescription.Text, 0, LDescStyle, CurrentPPI);
       var LDescBottom := LDescTop + LDescSize.cy;
       if LDescBottom > LReservedBottom then
       begin
@@ -1862,7 +1862,7 @@ begin
 
       var LDescRect := Rect(LPadH, LDescTop, ClientWidth - LPadH, LDescBottom);
 
-      var LRich := SCRichTextRenderer;
+      var LRich := RichTextRenderer;
       if LRich <> nil then
       begin
         LRich.Draw(AD2D, FDescription.Text, LDescRect, LDescStyle);
@@ -1874,7 +1874,7 @@ begin
   if FShowDivider then
   begin
     var LDividerColor: TColor;
-    SCResolveColor(ResolvedPartStyle('separator', ssNormal).BorderColor, Theme('content.divider'), LDividerColor);
+    ResolveStyleColor(ResolvedPartStyle('separator', ssNormal).BorderColor, Theme('content.divider'), LDividerColor);
     AD2D.DrawHLine(0, ClientWidth, FCalcHeaderHeight - 1, LDividerColor);
   end;
 end;
@@ -1914,7 +1914,7 @@ begin
   end;
 
   var LFooterDivider: TColor;
-  SCResolveColor(ResolvedPartStyle('separator', ssNormal).BorderColor, Theme('content.divider'), LFooterDivider);
+  ResolveStyleColor(ResolvedPartStyle('separator', ssNormal).BorderColor, Theme('content.divider'), LFooterDivider);
   AD2D.DrawHLine(0, ClientWidth, LRect.Top, LFooterDivider);
 
   { 텍스트 — 자식(FooterControl)이 없고 Text 가 있을 때만. 좌우 패딩 인셋, 세로 중앙, Align 수평정렬. }
@@ -1924,7 +1924,7 @@ begin
     var LFg := FFooter.Color;
     if LFg = clNone then
     begin
-      SCResolveColor(LFooterStyle.Fg, Theme('content.desc.fg'), LFg);
+      ResolveStyleColor(LFooterStyle.Fg, Theme('content.desc.fg'), LFg);
     end;
 
     AD2D.SetFont(Font.Name, Font.Size);
@@ -1957,7 +1957,7 @@ begin
   Result := FTitle.BgColor;
   if Result = clNone then
   begin
-    SCResolveColor(ResolvedPartStyle('header', ssNormal).Bg, Theme('content.title.bg'), Result);
+    ResolveStyleColor(ResolvedPartStyle('header', ssNormal).Bg, Theme('content.title.bg'), Result);
   end;
 end;
 
@@ -1980,7 +1980,7 @@ begin
     Exit;
   end;
 
-  SCResolveColor(ResolvedPartStyle('header', ssNormal).Fg, Theme('content.title.fg'), Result);
+  ResolveStyleColor(ResolvedPartStyle('header', ssNormal).Fg, Theme('content.title.fg'), Result);
 end;
 
 function TContentPanel.FooterBarBgColor: TColor;
@@ -1988,7 +1988,7 @@ begin
   Result := FFooter.BgColor;
   if Result = clNone then
   begin
-    SCResolveColor(ResolvedPartStyle('footer', ssNormal).Bg, Theme('bg.secondary'), Result);
+    ResolveStyleColor(ResolvedPartStyle('footer', ssNormal).Bg, Theme('bg.secondary'), Result);
   end;
 end;
 

@@ -204,12 +204,12 @@ begin
   { 폴백 사슬: 컴포넌트 프로퍼티 > 스타일 시트 > 테마 토큰. 시트에 규칙이 없으면
     LSheet* 가 종전 테마값 그대로라 렌더가 바뀌지 않는다. }
   var LSheetFill: TColor;
-  SCResolveColor(ResolvedStyle(ssNormal).Bg, Theme('bg.input'), LSheetFill);
+  ResolveStyleColor(ResolvedStyle(ssNormal).Bg, Theme('bg.input'), LSheetFill);
   var LSheetLine: TColor;
-  SCResolveColor(ResolvedStyle(ssNormal).BorderColor, Theme('border'), LSheetLine);
+  ResolveStyleColor(ResolvedStyle(ssNormal).BorderColor, Theme('border'), LSheetLine);
 
-  var LDoFill := SCResolveColor(FFillColor, LSheetFill, LFillColor);
-  var LDoLine := SCResolveColor(FLineColor, LSheetLine, LLineColor);
+  var LDoFill := ResolveStyleColor(FFillColor, LSheetFill, LFillColor);
+  var LDoLine := ResolveStyleColor(FLineColor, LSheetLine, LLineColor);
 
   var LRadius := MulDiv(FCornerRadius, CurrentPPI, 96);
 
@@ -237,12 +237,12 @@ begin
   if LDoLine and (LLW > 0) then
   begin
     { 파선·점선은 사각형 계열만 — 그쪽에만 스트로크 스타일을 받는 Ex 판이 있다. }
-    var LStroke := SCSolidStroke;
+    var LStroke := SolidStroke;
     case FLineStyle of
       slsDash:
-        LStroke := SCDashStroke([3, 2]);
+        LStroke := DashStroke([3, 2]);
       slsDot:
-        LStroke := SCDashStroke([1, 2]);
+        LStroke := DashStroke([1, 2]);
     end;
 
     case FShape of

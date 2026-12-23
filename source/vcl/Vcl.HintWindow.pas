@@ -36,10 +36,10 @@ type
   ///   주의: 한 앱 안에서 「단추마다 다르게」가 아니라 <b>정책으로 한 번에</b> 정하는 값이다 —
   ///   같은 도구 막대에서 어떤 단추는 설명이 나오고 어떤 것은 안 나오면 그 자체가 결함으로
   ///   읽힌다. 앱은 <see cref="THintPolicy.Detail"/> 을 한 번 세우고, 개별 호출은
-  ///   <see cref="SCHintText"/> 에 값을 넘기지 않는 것이 기본이다.
+  ///   <see cref="HintText"/> 에 값을 넘기지 않는 것이 기본이다.
   /// </remarks>
   THintDetail = (
-    /// <summary>툴팁을 내지 않는다 — <see cref="SCHintText"/> 가 빈 문자열을 돌려준다.</summary>
+    /// <summary>툴팁을 내지 않는다 — <see cref="HintText"/> 가 빈 문자열을 돌려준다.</summary>
     hdNone,
     /// <summary>제목만.</summary>
     hdTitle,
@@ -212,10 +212,10 @@ type
     /// </remarks>
     class property ShadowSize: Single read FShadowSize write FShadowSize;
     /// <summary>
-    ///   <see cref="SCHintText"/> 가 만드는 툴팁의 상세 수준. 기본 <c>hdFull</c>.
+    ///   <see cref="HintText"/> 가 만드는 툴팁의 상세 수준. 기본 <c>hdFull</c>.
     /// </summary>
     /// <remarks>
-    ///   주의: <b>이미 만들어진 힌트 문자열에는 소급되지 않는다</b> — 이 값은 <c>SCHintText</c> 가
+    ///   주의: <b>이미 만들어진 힌트 문자열에는 소급되지 않는다</b> — 이 값은 <c>HintText</c> 가
     ///   글을 <b>지을 때</b> 읽힌다. 앱을 띄운 뒤 바꾸려면 힌트를 다시 지어 넣어야 한다.
     ///   보통은 시작할 때 한 번 세운다.
     /// </remarks>
@@ -248,10 +248,10 @@ type
 /// </remarks>
 /// <example>
 /// <code>
-/// Combo.Hint := SCHintText('선 굵기', '지시선과 상자 테두리의 굵기입니다.');
+/// Combo.Hint := HintText('선 굵기', '지시선과 상자 테두리의 굵기입니다.');
 /// </code>
 /// </example>
-function SCHintText(const ATitle, ABody: string; AWrapWidth: Integer = 60): string; overload;
+function HintText(const ATitle, ABody: string; AWrapWidth: Integer = 60): string; overload;
 
 /// <summary>
 ///   <b>제목 + 단축키 캡 + 설명</b> 형태의 툴팁 문자열을 만듭니다.
@@ -272,11 +272,11 @@ function SCHintText(const ATitle, ABody: string; AWrapWidth: Integer = 60): stri
 ///   주의: <c>&lt;kbd&gt;</c> 렌더링은 <c>'+'</c> 로 나눠 조각마다 캡을 그린다
 ///   (<c>Vcl.HtmlText</c> 의 <c>THtmlSpan.Kbd</c>) — 그래서 <c>'Ctrl+Alt+1'</c> 은 캡 셋이 된다.
 /// </remarks>
-function SCHintText(const ATitle, ABody, AShortcut: string; AWrapWidth: Integer = 60): string; overload;
+function HintText(const ATitle, ABody, AShortcut: string; AWrapWidth: Integer = 60): string; overload;
 
 /// <summary>힌트가 떠 있는 동안 거는 마우스 훅이 지금 걸려 있는지.</summary>
 /// <returns>걸려 있으면 True. 힌트가 숨거나 창이 사라지면 False 로 돌아온다.</returns>
-function SCHintMouseHookActive: Boolean;
+function HintMouseHookActive: Boolean;
 
 implementation
 
@@ -310,9 +310,9 @@ begin
   end;
 end;
 
-function SCHintText(const ATitle, ABody: string; AWrapWidth: Integer): string;
+function HintText(const ATitle, ABody: string; AWrapWidth: Integer): string;
 begin
-  Result := SCHintText(ATitle, ABody, '', AWrapWidth);
+  Result := HintText(ATitle, ABody, '', AWrapWidth);
 end;
 
 { 툴팁 제목에서 꼬리의 말줄임표를 걷는다.
@@ -454,7 +454,7 @@ begin
   end;
 end;
 
-function SCHintText(const ATitle, ABody, AShortcut: string; AWrapWidth: Integer): string;
+function HintText(const ATitle, ABody, AShortcut: string; AWrapWidth: Integer): string;
 begin
   Result := '';
 
@@ -554,7 +554,7 @@ begin
   Result := CallNextHookEx(GMouseHook, ACode, AWParam, ALParam);
 end;
 
-function SCHintMouseHookActive: Boolean;
+function HintMouseHookActive: Boolean;
 begin
   Result := GMouseHook <> 0;
 end;
@@ -665,8 +665,8 @@ end;
 class procedure THintWindow.ResolveHintFont(out AName: string; out ASize: Integer);
 begin
   var LStyle := TStyleManager.Instance.Resolve(THintWindow, '', ssNormal, nil, 0, '');
-  AName := SCPickStr(LStyle.FontName, SLang('system.font'));
-  ASize := SCPickInt(LStyle.FontSize, HINT_FONT_SIZE);
+  AName := PickStr(LStyle.FontName, SLang('system.font'));
+  ASize := PickInt(LStyle.FontSize, HINT_FONT_SIZE);
 end;
 
 destructor THintWindow.Destroy;
@@ -759,7 +759,7 @@ begin
     뜰 때마다 1회만 호출되므로(항목 루프 아님) 부담이 없다. 부분(part) 없이 타입 자체가 대상. }
   var LActivateStyle := TStyleManager.Instance.Resolve(THintWindow, '', ssNormal, nil, 0, '');
   var LActivateBg: TColor;
-  SCResolveColor(LActivateStyle.Bg, Theme('bg'), LActivateBg);
+  ResolveStyleColor(LActivateStyle.Bg, Theme('bg'), LActivateBg);
   Color := LActivateBg;
   Caption := AHint;
 
@@ -891,22 +891,22 @@ begin
     { 렌더(Paint→DrawHtmlSpans)와 동일한 D2D(DirectWrite) 엔진으로 측정한다.
       과거 GDI 측정은 DirectWrite 대비 라인 높이가 작고 한글 폭을 좁게 재어, D2D
       렌더와 짝지으면 박스가 작게 잡혀 하단 여백 잠식·우측 잘림을 유발했다.
-      계약(SCRichTextSize)은 그리는 엔진과 같은 것으로 재므로 HRule 높이도 반영한다
+      계약(RichTextSize)은 그리는 엔진과 같은 것으로 재므로 HRule 높이도 반영한다
       (과거 1×1 DIBSection 측정이 HRule 을 놓쳐 1행으로 잘리던 회귀 b14f8a5 는
       해당 없음). }
     var LMeasureFg: TColor;
-    SCResolveColor(TStyleManager.Instance.Resolve(THintWindow, '', ssNormal, nil, 0, '').Fg,
+    ResolveStyleColor(TStyleManager.Instance.Resolve(THintWindow, '', ssNormal, nil, 0, '').Fg,
       Theme('text'), LMeasureFg);
 
     var LFontName: string;
     var LFontSize: Integer;
     ResolveHintFont(LFontName, LFontSize);
 
-    var LStyle := SCRichTextStyle(LMeasureFg, LFontName, LFontSize, SLang('system.font.mono'));
-    LSize := SCRichTextSize(LHtml, 0, LStyle, CurrentPPI);
+    var LStyle := RichTextStyle(LMeasureFg, LFontName, LFontSize, SLang('system.font.mono'));
+    LSize := RichTextSize(LHtml, 0, LStyle, CurrentPPI);
     if (FContentMaxWidth > 0) and (LSize.cx > FContentMaxWidth) then
     begin
-      LSize := SCRichTextSize(LHtml, FContentMaxWidth, LStyle, CurrentPPI);
+      LSize := RichTextSize(LHtml, FContentMaxWidth, LStyle, CurrentPPI);
       LSize.cx := FContentMaxWidth;
     end;
     LResult := Rect(0, 0, LSize.cx + Round(ScaleF(HINT_PAD_H)) * 2, LSize.cy + Round(ScaleF(HINT_PAD_V)) * 2);
@@ -1027,9 +1027,9 @@ var
 begin
   { 타입 단위 캐스케이드 조회(§7.2, Vcl.Glyphs 와 동일 관용구) — 뜰 때마다 1회. }
   var LStyle := TStyleManager.Instance.Resolve(THintWindow, '', ssNormal, nil, 0, '');
-  SCResolveColor(LStyle.Bg, Theme('bg'), LBg);
-  SCResolveColor(LStyle.BorderColor, Theme('border'), LBorder);
-  SCResolveColor(LStyle.Fg, Theme('text'), LFg);
+  ResolveStyleColor(LStyle.Bg, Theme('bg'), LBg);
+  ResolveStyleColor(LStyle.BorderColor, Theme('border'), LBorder);
+  ResolveStyleColor(LStyle.Fg, Theme('text'), LFg);
   ResolveHintFont(LFontName, LFontSize);
 
   var LRightBottom: Integer;
@@ -1078,11 +1078,11 @@ begin
   var LHtml := RichContent(Caption);
   if LHtml <> '' then
   begin
-    var LRich := SCRichTextRenderer;
+    var LRich := RichTextRenderer;
     if LRich <> nil then
     begin
       LRich.Draw(AD2D, LHtml, LContent,
-        SCRichTextStyle(AFg, LFontName, LFontSize, SLang('system.font.mono')));
+        RichTextStyle(AFg, LFontName, LFontSize, SLang('system.font.mono')));
     end;
 
     Exit;
@@ -1115,7 +1115,7 @@ initialization
   THintPolicy.HidePause := 5000;
 
   { 주의: <b>여기서 반드시 세운다.</b> class var 의 초기값은 0 이고 그것은 <c>hdNone</c> 이라,
-    적지 않으면 <c>SCHintText</c> 가 <b>빈 문자열</b>을 돌려주어 앱 전체의 툴팁이 조용히
+    적지 않으면 <c>HintText</c> 가 <b>빈 문자열</b>을 돌려주어 앱 전체의 툴팁이 조용히
     사라진다 — 어디를 봐도 오류가 없어 원인을 찾기 어렵다. }
   THintPolicy.Detail := hdFull;
 

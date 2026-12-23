@@ -2175,7 +2175,7 @@ begin
 
   LItem.FCol := LCol;
   LItem.FRow := LRow;
-  SCDesignModified(Self);
+  DesignModified(Self);
 end;
 
 function TCustomGridPanel.DesignCellAt(AX, AY: Integer; out ACol, ARow: Integer): Boolean;
@@ -2244,8 +2244,8 @@ begin
   LItem.FRow := LRow;
   Realign;
   Invalidate;
-  SCDesignModified(Self);
-  SCDesignSelect(Self, LItem);
+  DesignModified(Self);
+  DesignSelect(Self, LItem);
 end;
 
 procedure TCustomGridPanel.SetColumnCollection(AValue: TGridBands);

@@ -43,12 +43,12 @@ end;
 initialization
   Descriptions[0].Res := @STextEditorDescription; Descriptions[0].Name := 'STextEditorDescription';
   Descriptions[1].Res := @STextEditorMacroRecorderDescription; Descriptions[1].Name := 'STextEditorMacroRecorderDescription';
-  SCRegisterResStrings('Vcl.TextEditorReg', Descriptions);
+  RegisterLangStrings('Vcl.TextEditorReg', Descriptions);
 
 finalization
   { the strings live in this package: off the registries before it is unloaded }
   UnregisterComponentDescription(Vcl.TextEditor.TTextEditor);
   UnregisterComponentDescription(Vcl.TextEditor.MacroRecorder.TTextEditorMacroRecorder);
-  SCUnregisterResStrings(Descriptions);
+  UnregisterLangStrings(Descriptions);
 
 end.

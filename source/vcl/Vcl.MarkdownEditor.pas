@@ -847,7 +847,7 @@ type
     ///   주의: <c>TableCommand(mdtInsert)</c> 와 같은 일을 하되 <b>크기를 정할 수 있습니다</b> —
     ///   그쪽은 기본 크기(3×3)로 넣습니다.
     ///   <para>주의: <b>비동기입니다</b> — 보내고 돌아옵니다. 결과는 <see cref="OnChange"/> 로 옵니다.</para>
-    ///   <para>주의: 크기를 사용자에게 물으려면 <c>Vcl.TableSizePicker</c> 의 <c>SCPickTableSize</c> 를
+    ///   <para>주의: 크기를 사용자에게 물으려면 <c>Vcl.TableSizePicker</c> 의 <c>PickTableSize</c> 를
     ///   쓰십시오 — MS Word 식 격자를 팝업으로 띄웁니다.</para>
     /// </remarks>
     procedure InsertTable(ARows, ACols: Integer);
@@ -1345,7 +1345,7 @@ uses
   Vcl.Themes,
   System.Utils,
   System.ShellExecute,
-  Vcl.Color;         { SCShellExecute — 링크를 바깥 브라우저로 넘긴다 }
+  Vcl.Color;         { ShellOpen — 링크를 바깥 브라우저로 넘긴다 }
 {$ENDREGION}
 
 const
@@ -1860,7 +1860,7 @@ end;
   주의: 그래서 <b>허용 목록</b>이다(막을 것을 세는 방식은 새 스킴이 생길 때마다 뚫린다).
   주의: 스킴이 없는 상대 주소(`note.md`·`#절`)는 문서 안의 자리를 가리키는 것이라 여기서 열 것이
   없다 — 조용히 물러난다. }
-function SCMdIsOpenableUrl(const AUrl: string): Boolean;
+function MdIsOpenableUrl(const AUrl: string): Boolean;
 begin
   var LUrl := AUrl.Trim.ToLowerInvariant;
 
@@ -1875,7 +1875,7 @@ begin
     Exit;
   end;
 
-  if not SCMdIsOpenableUrl(AUrl) then
+  if not MdIsOpenableUrl(AUrl) then
   begin
     TLog.Instance.Warn(Format('열 수 없는 링크를 걸렀습니다: %s', [AUrl]), 'MDEDIT');
 
@@ -1896,12 +1896,12 @@ begin
   end;
 
   { 주의: 소비자가 주소를 바꿨을 수 있다 — 다시 판정한다. }
-  if not SCMdIsOpenableUrl(LUrl) then
+  if not MdIsOpenableUrl(LUrl) then
   begin
     Exit;
   end;
 
-  System.ShellExecute.SCShellExecute(LUrl);
+  System.ShellExecute.ShellOpen(LUrl);
 end;
 
 procedure TMarkdownEditor.DoOutlineClosed;

@@ -376,7 +376,7 @@
       }
     },
     "debug.log": {
-      "description": "The program's log: the System.Log entries a program run from the IDE sends (TLogRelay.Install; SC_LOG_RELAY is set for it)",
+      "description": "The program's log: the System.Log entries a program run from the IDE sends (TLogRelay.Install; LUMI_LOG_RELAY is set for it)",
       "args": {
         "type": "object",
         "properties": {
@@ -435,7 +435,7 @@
           },
           "pipe": {
             "type": "string",
-            "description": "the IDE's pipe (SC_LOG_RELAY=pipe://name)"
+            "description": "the IDE's pipe (LUMI_LOG_RELAY=pipe://name)"
           }
         }
       }

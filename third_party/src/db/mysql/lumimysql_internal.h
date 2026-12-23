@@ -1,8 +1,8 @@
 /**
  * lumimysql_internal.h - Internal structures and helpers
  */
-#ifndef SC_MYSQL_INTERNAL_H
-#define SC_MYSQL_INTERNAL_H
+#ifndef LUMI_MYSQL_INTERNAL_H
+#define LUMI_MYSQL_INTERNAL_H
 
 #include <mysql.h>
 #include <string>
@@ -16,7 +16,7 @@ struct MySQLDB {
     MYSQL*       worker;         /* Worker thread: user queries */
     unsigned long workerConnId;  /* mysql_thread_id(worker) for KILL QUERY */
 
-    /* 단일 연결(기본)에서 SCMY_Kill 이 잠깐 여는 연결에 쓴다 — 쿼리가 도는 연결로는 KILL 을 보낼 수 없다. */
+    /* 단일 연결(기본)에서 LumiMysql_Kill 이 잠깐 여는 연결에 쓴다 — 쿼리가 도는 연결로는 KILL 을 보낼 수 없다. */
     std::string  connHost;
     int          connPort = 0;
     std::string  connUser;
@@ -35,8 +35,8 @@ struct MySQLDB {
 
     std::wstring serverVersion;
 
-    int64_t      lastAffectedRows = 0;  /* SCMY_Execute 가 drain 전에 캡처 (mysql_next_result 가 -1 로 리셋하는 버그 회피) */
-    bool         inTransaction = false; /* SCMY_Begin/Commit/Rollback 가 추적 — IsAutoCommit 용 */
+    int64_t      lastAffectedRows = 0;  /* LumiMysql_Execute 가 drain 전에 캡처 (mysql_next_result 가 -1 로 리셋하는 버그 회피) */
+    bool         inTransaction = false; /* LumiMysql_Begin/Commit/Rollback 가 추적 — IsAutoCommit 용 */
 };
 
 struct MySQLStmt {
@@ -112,4 +112,4 @@ std::wstring MetaGetDBInfo(MySQLDB* ADB);
 std::wstring MetaGetTableSQL(MySQLDB* ADB, const wchar_t* ATable);
 std::wstring MetaGetTableInfo(MySQLDB* ADB, const wchar_t* ATable);
 
-#endif /* SC_MYSQL_INTERNAL_H */
+#endif /* LUMI_MYSQL_INTERNAL_H */

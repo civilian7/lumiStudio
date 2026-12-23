@@ -41,15 +41,15 @@ resourcestring
   SWorkbenchPanelRegistered = '이미 등록된 판입니다 — ID·기본 영역은 등록 뒤 바꿀 수 없습니다: %s';
 
 const
-  SC_WB_CMD_HIDE_ALL = 'view.layout.hideAll';
-  SC_WB_CMD_LAYOUT_LOCK = 'view.layout.lock';
-  SC_WB_CMD_LAYOUT_RESET = 'view.layout.reset';
-  SC_WB_CMD_PANEL_PREFIX = 'view.panel.';
-  SC_WB_SETTINGS_KEY = 'workbench';
+  WB_CMD_HIDE_ALL = 'view.layout.hideAll';
+  WB_CMD_LAYOUT_LOCK = 'view.layout.lock';
+  WB_CMD_LAYOUT_RESET = 'view.layout.reset';
+  WB_CMD_PANEL_PREFIX = 'view.panel.';
+  WB_SETTINGS_KEY = 'workbench';
   // 96dpi 논리값 — R7
-  SC_WB_DEFAULT_LEFT = 240;
-  SC_WB_DEFAULT_RIGHT = 280;
-  SC_WB_DEFAULT_BOTTOM = 200;
+  WB_DEFAULT_LEFT = 240;
+  WB_DEFAULT_RIGHT = 280;
+  WB_DEFAULT_BOTTOM = 200;
 
 type
   /// <summary>워크벤치의 판 자리. 문서 영역을 둘러싼 세 가장자리다.</summary>
@@ -502,8 +502,8 @@ uses
 {$ENDREGION}
 
 const
-  SC_WB_LAYOUT_VERSION = 1;
-  SC_WB_LOG_TAG = 'Workbench';
+  WB_LAYOUT_VERSION = 1;
+  WB_LOG_TAG = 'Workbench';
 
   AREA_NAMES: array[TWorkbenchArea] of string = (
     'left',
@@ -513,9 +513,9 @@ const
 
   // 96dpi 논리값 — R7
   AREA_DEFAULT_EXTENTS: array[TWorkbenchArea] of Integer = (
-    SC_WB_DEFAULT_LEFT,
-    SC_WB_DEFAULT_RIGHT,
-    SC_WB_DEFAULT_BOTTOM
+    WB_DEFAULT_LEFT,
+    WB_DEFAULT_RIGHT,
+    WB_DEFAULT_BOTTOM
   );
 
   AREA_DEFAULT_VISIBLE: array[TWorkbenchArea] of Boolean = (
@@ -1024,14 +1024,14 @@ begin
 
   for var LPanel in FPanels do
   begin
-    AddCommandItem(AParent, SC_WB_CMD_PANEL_PREFIX + LPanel.PanelId);
+    AddCommandItem(AParent, WB_CMD_PANEL_PREFIX + LPanel.PanelId);
   end;
 
   AParent.AddSeparator;
-  AddCommandItem(AParent, SC_WB_CMD_HIDE_ALL);
+  AddCommandItem(AParent, WB_CMD_HIDE_ALL);
   AParent.AddSeparator;
-  AddCommandItem(AParent, SC_WB_CMD_LAYOUT_LOCK);
-  AddCommandItem(AParent, SC_WB_CMD_LAYOUT_RESET);
+  AddCommandItem(AParent, WB_CMD_LAYOUT_LOCK);
+  AddCommandItem(AParent, WB_CMD_LAYOUT_RESET);
 end;
 
 procedure TWorkbench.BeginLayoutUpdate;
@@ -1054,9 +1054,9 @@ begin
   EnsureCommands;
 
   // 무엇이든 만들기 전에 묻는다 — 판을 다 지은 뒤 명령에서 막히면 반쯤 된 판이 남는다.
-  if Assigned(FCommands.Get(SC_WB_CMD_PANEL_PREFIX + AId)) then
+  if Assigned(FCommands.Get(WB_CMD_PANEL_PREFIX + AId)) then
   begin
-    raise EWorkbenchError.Create(SRes(@SWorkbenchCommandNameTaken, [SC_WB_CMD_PANEL_PREFIX + AId]));
+    raise EWorkbenchError.Create(SRes(@SWorkbenchCommandNameTaken, [WB_CMD_PANEL_PREFIX + AId]));
   end;
 end;
 
@@ -1195,8 +1195,8 @@ begin
   FDesignActive[LFrom.DefaultArea] := LFrom;
 
   DesignPanelChanged;
-  SCDesignModified(Self);
-  SCDesignSelect(Self, LFrom);
+  DesignModified(Self);
+  DesignSelect(Self, LFrom);
 end;
 
 procedure TWorkbench.DesignPanelChanged;
@@ -1385,7 +1385,7 @@ begin
     FCommands := TCommandManager.Instance;
   end;
 
-  AddCommand(SC_WB_CMD_HIDE_ALL, SRes(@SWorkbenchCmdHideAll),
+  AddCommand(WB_CMD_HIDE_ALL, SRes(@SWorkbenchCmdHideAll),
     procedure
     begin
       HiddenAll := not HiddenAll;
@@ -1395,7 +1395,7 @@ begin
       ACmd.Checked := HiddenAll;
     end);
 
-  AddCommand(SC_WB_CMD_LAYOUT_LOCK, SRes(@SWorkbenchCmdLayoutLock),
+  AddCommand(WB_CMD_LAYOUT_LOCK, SRes(@SWorkbenchCmdLayoutLock),
     procedure
     begin
       LayoutLocked := not LayoutLocked;
@@ -1405,7 +1405,7 @@ begin
       ACmd.Checked := LayoutLocked;
     end);
 
-  AddCommand(SC_WB_CMD_LAYOUT_RESET, SRes(@SWorkbenchCmdLayoutReset),
+  AddCommand(WB_CMD_LAYOUT_RESET, SRes(@SWorkbenchCmdLayoutReset),
     procedure
     begin
       ResetLayout;
@@ -1415,7 +1415,7 @@ end;
 
 procedure TWorkbench.FallBackToDefault(const AReason: string);
 begin
-  TLog.Instance.Warn(SRes(@SWorkbenchLayoutLoadFailed, [AReason]), SC_WB_LOG_TAG);
+  TLog.Instance.Warn(SRes(@SWorkbenchLayoutLoadFailed, [AReason]), WB_LOG_TAG);
   ResetLayout;
 end;
 
@@ -1784,7 +1784,7 @@ end;
 
 procedure TWorkbench.RegisterPanelCommand(const AId, ACaption: string);
 begin
-  AddCommand(SC_WB_CMD_PANEL_PREFIX + AId, ACaption,
+  AddCommand(WB_CMD_PANEL_PREFIX + AId, ACaption,
     procedure
     begin
       TogglePanel(AId);
@@ -1835,7 +1835,7 @@ begin
   var LText := '';
   if FSettingsSection <> '' then
   begin
-    LText := TAppConfig.Default.ReadString(FSettingsSection + '.' + SC_WB_SETTINGS_KEY, '');
+    LText := TAppConfig.Default.ReadString(FSettingsSection + '.' + WB_SETTINGS_KEY, '');
   end;
 
   if LText = '' then
@@ -1920,7 +1920,7 @@ begin
 
   var LRoot := TJsonObject.Create;
   try
-    LRoot.I['version'] := SC_WB_LAYOUT_VERSION;
+    LRoot.I['version'] := WB_LAYOUT_VERSION;
     LRoot.B['locked'] := FLayoutLocked;
 
     var LAreas := LRoot.O['areas'];
@@ -1947,7 +1947,7 @@ begin
     end;
 
     LRoot.S['dock'] := TDockManager.SaveLayouts(GetManagers);
-    TAppConfig.Default.WriteString(FSettingsSection + '.' + SC_WB_SETTINGS_KEY, LRoot.ToJSON);
+    TAppConfig.Default.WriteString(FSettingsSection + '.' + WB_SETTINGS_KEY, LRoot.ToJSON);
   finally
     LRoot.Free;
   end;
@@ -2121,7 +2121,7 @@ begin
   UnregisterPanel(LPanel);
   LPanel.RemoveFreeNotification(Self);
 
-  var LName := SC_WB_CMD_PANEL_PREFIX + LId;
+  var LName := WB_CMD_PANEL_PREFIX + LId;
   if Assigned(FCommands) and TCommandManager.IsAlive(FCommands) then
   begin
     FCommands.Remove(LName);
@@ -2214,11 +2214,11 @@ initialization
   WorkbenchResStrings[6].Res := @SWorkbenchCommandNameTaken; WorkbenchResStrings[6].Name := 'SWorkbenchCommandNameTaken';
   WorkbenchResStrings[7].Res := @SWorkbenchLayoutLoadFailed; WorkbenchResStrings[7].Name := 'SWorkbenchLayoutLoadFailed';
   WorkbenchResStrings[8].Res := @SWorkbenchPanelRegistered; WorkbenchResStrings[8].Name := 'SWorkbenchPanelRegistered';
-  SCRegisterResStrings('Vcl.Workbench', WorkbenchResStrings);
+  RegisterLangStrings('Vcl.Workbench', WorkbenchResStrings);
   // 폼 필드가 없는 판(코드로 읽는 .dfm 조각)도 읽을 때 클래스를 찾게 둔다.
   RegisterClass(TWorkbenchPanel);
 
 finalization
-  SCUnregisterResStrings(WorkbenchResStrings);
+  UnregisterLangStrings(WorkbenchResStrings);
 
 end.

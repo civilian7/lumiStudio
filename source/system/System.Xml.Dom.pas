@@ -62,7 +62,7 @@ type
   /// <summary>속성 배열. 내부용.</summary>
   TXmlAttrSlotArray = array[0..MaxInt div SizeOf(TXmlAttrSlot) - 1] of TXmlAttrSlot;
   /// <summary>속성 배열 포인터. 내부용.</summary>
-  PSCXmlAttrSlots = ^TXmlAttrSlotArray;
+  PXmlAttrSlots = ^TXmlAttrSlotArray;
 
   /// <summary>
   ///   DOM 노드. 문서가 만들고 문서와 함께 사라진다.
@@ -77,7 +77,7 @@ type
     FAttrCap: Integer;
     FAttrCls: Byte;
     FAttrCount: Integer;
-    FAttrs: PSCXmlAttrSlots;
+    FAttrs: PXmlAttrSlots;
     FFirstChild: TXmlDomNode;
     FKind: TXmlDomKind;
     FLastChild: TXmlDomNode;
@@ -540,7 +540,7 @@ end;
 
 procedure TXmlDomNode.GrowAttrs;
 var
-  LNew: PSCXmlAttrSlots;
+  LNew: PXmlAttrSlots;
   LCls: Byte;
 begin
   LNew := FArena.AllocBlock(Max(4, FAttrCap * 2) * SizeOf(TXmlAttrSlot), LCls);

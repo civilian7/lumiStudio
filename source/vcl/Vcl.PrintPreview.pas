@@ -398,7 +398,7 @@ type
 ///   <para>주의: <b>전역이고 하나뿐이다.</b> 여러 호스트가 경쟁하는 상황을 만들지 않는다 —
 ///   그런 것이 필요해지면 그때 목록으로 바꾼다. 등록하지 않으면 아무 일도 없다.</para>
 /// </remarks>
-procedure SCRegisterPreviewExtender(const AExtender: TPrintPreviewExtender);
+procedure RegisterPreviewExtender(const AExtender: TPrintPreviewExtender);
 
 /// <summary>
 ///   물리 크기(mm)로 표준 용지 이름을 추정합니다. 알아볼 수 없으면 빈 문자열.
@@ -411,7 +411,7 @@ procedure SCRegisterPreviewExtender(const AExtender: TPrintPreviewExtender);
 ///   (가정 용지)도 같은 방식으로 답이 나오기 때문이다. ±3mm 여유는 드라이버마다 인쇄 가능
 ///   영역을 조금씩 다르게 보고하는 것을 흡수한다.
 /// </remarks>
-function SCPaperName(AWidthMM, AHeightMM: Double): string;
+function PaperName(AWidthMM, AHeightMM: Double): string;
 
 /// <summary>저장 대화상자로 파일 형식과 경로를 묻고 문서를 내보낸다 — 미리보기 창의 「파일로」와 인쇄 액션이 같이 쓴다.</summary>
 /// <remarks>PDF 내보내기가 등록돼 있으면 그것을 기본 형식으로 고른다. 내보낼 페이지가 없으면 경고를 띄운다.</remarks>
@@ -419,7 +419,7 @@ function SCPaperName(AWidthMM, AHeightMM: Double): string;
 /// <param name="AOptions">여백·제목 등 잡 설정.</param>
 /// <param name="AOwner">대화상자의 주인. nil 이어도 된다.</param>
 /// <returns>쓴 파일 수. 취소했거나 형식이 없으면 0.</returns>
-function SCExportPrintable(const ADoc: IPrintable; const AOptions: TPrintOptions;
+function ExportPrintable(const ADoc: IPrintable; const AOptions: TPrintOptions;
   AOwner: TComponent = nil): Integer;
 
 resourcestring
@@ -436,11 +436,11 @@ implementation
 uses
   System.Math,
   Vcl.Dialogs,      { ofOverwritePrompt — TOpenOption 값은 여기 있다 }
-  Vcl.BitmapRaster,   { SCFillBitmap32 — GDI 없이 DIB 단색 채우기 }
+  Vcl.BitmapRaster,   { FillBitmap32 — GDI 없이 DIB 단색 채우기 }
   Vcl.PrintExport,    { 내보내기가 지나는 단 하나의 통로 }
-  Vcl.TaskDialog,     { SCShowWarning }
+  Vcl.TaskDialog,     { ShowWarningMessage }
   System.Log,            { 확장 훅이 실패해도 창은 떠야 한다 — 사유는 로그로 }
-  Vcl.Themes,          { SCBlendColor — 레일 바탕을 본문보다 어둡게 섞는다 }
+  Vcl.Themes,          { BlendColor — 레일 바탕을 본문보다 어둡게 섞는다 }
   System.Lang;
 {$ENDREGION}
 
@@ -448,7 +448,7 @@ var
   { 주의: 전역이고 하나뿐이다 — 여러 호스트가 경쟁하는 상황을 만들지 않는다. }
   GPreviewExtender: TPrintPreviewExtender = nil;
 
-procedure SCRegisterPreviewExtender(const AExtender: TPrintPreviewExtender);
+procedure RegisterPreviewExtender(const AExtender: TPrintPreviewExtender);
 begin
   GPreviewExtender := AExtender;
 end;
@@ -485,12 +485,12 @@ const
     창에서 가장 어두운 덩어리가 <b>본문도 아닌 곁 패널</b>이 되어 시선이 그리로 끌린다. 밝히면 레일이 창 테두리 쪽 마감처럼 물러선다.
   주의: 흰 종이가 묻히지 않는 근거: 축소판마다 <c>clSilver</c> 테두리를 두르고 현재 쪽은
     <c>clHighlight</c> 로 굵게 긋는다 — 바탕이 밝아도 한 장 한 장의 경계가 남는다. }
-function SCPreviewRailColor: TColor;
+function PreviewRailColor: TColor;
 begin
-  Result := SCBlendColor(clGrayText, clWhite, 0.35);
+  Result := BlendColor(clGrayText, clWhite, 0.35);
 end;
 
-function SCPaperName(AWidthMM, AHeightMM: Double): string;
+function PaperName(AWidthMM, AHeightMM: Double): string;
 
   function Near(AValue, ARef: Double): Boolean;
   begin
@@ -867,7 +867,7 @@ begin
   { 주의: 높이는 <b>아이콘 크기로</b> 정한다 — 세터가 높이를 따라 맞춘다(IconSize + 8).
     Height 를 직접 박으면 아이콘은 그대로라 위아래 여백만 늘어난다.
     주의: <b>16 이 기본이고 그것을 쓴다</b>. 아이콘의 선 굵기는
-    24 격자 안의 값(<c>SC_SVG_ICON_STROKE</c> = 1.25)이라 <b>그린 크기에 비례해 굵어진다</b> —
+    24 격자 안의 값(<c>SVG_ICON_STROKE</c> = 1.25)이라 <b>그린 크기에 비례해 굵어진다</b> —
     24px 로 그리면 1.25px, 16px 면 0.83px 다. 이 창만 24 로 키우면 <b>같은 아이콘이
     여기서만 굵게</b> 보인다(리포트 미리보기도 16 을 쓴다).
     선만 얇게 하려고 전역 상수를 내리면 <b>제품 전체</b>의 툴바가 함께 얇아진다. }
@@ -983,7 +983,7 @@ begin
   FThumbBox.Align := alLeft;
   FThumbBox.Width := MulDiv(CThumbPanelW, CurrentPPI, 96);
   FThumbBox.BorderStyle := bsNone;
-  FThumbBox.Background.Color := SCPreviewRailColor;
+  FThumbBox.Background.Color := PreviewRailColor;
   FThumbBox.Visible := False;
 
   FThumbView := TPreviewSheet.Create(Self);
@@ -1109,7 +1109,7 @@ begin
   FPageBmp.PixelFormat := pf32bit;
   FPageBmp.SetSize(LPxW, LPxH);
   { 주의: D2D 렌더타깃을 열지 못해도 종이 바탕은 보장돼야 한다 — DIB 에 직접 쓴다(GDI 불필요). }
-  SCFillBitmap32(FPageBmp, clWhite);
+  FillBitmap32(FPageBmp, clWhite);
 
   if FPageCount > 0 then
   begin
@@ -1417,7 +1417,7 @@ begin
       LMmW := FPageInfo.PaperWidthMM;
       LMmH := FPageInfo.PaperHeightMM;
     end;
-    var LName := SCPaperName(LMmW, LMmH);
+    var LName := PaperName(LMmW, LMmH);
 
     if LName <> '' then
     begin
@@ -1613,7 +1613,7 @@ begin
     on E: Exception do
     begin
       TLog.Instance.Warn(E.ClassName + ': ' + E.Message, 'PRINT');
-      SCShowError(E.Message, '', Self);
+      ShowErrorMessage(E.Message, '', Self);
 
       Exit;
     end;
@@ -1627,7 +1627,7 @@ end;
 
 procedure TPrintPreviewForm.DoExport;
 begin
-  SCExportPrintable(FDoc, FOptions, Self);
+  ExportPrintable(FDoc, FOptions, Self);
 end;
 
 procedure TPrintPreviewForm.DoToggleThumbs;
@@ -1708,7 +1708,7 @@ begin
     var LBmp := TBitmap.Create;
     LBmp.PixelFormat := pf32bit;
     LBmp.SetSize(LW, LH);
-    SCFillBitmap32(LBmp, clWhite);
+    FillBitmap32(LBmp, clWhite);
 
     var LInfo := FPageInfo;
     LInfo.PageIndex := I;
@@ -1753,7 +1753,7 @@ begin
 
       { 주의: 띠 그림의 바탕도 같은 색이어야 한다 — 레일만 어둡게 하면 그림이 덮은 자리에
         옛 색이 남아 <b>레일 안에 또 하나의 상자</b>가 생긴다. }
-      LD2D.FillRect(Rect(0, 0, FThumbBmp.Width, FThumbBmp.Height), SCPreviewRailColor);
+      LD2D.FillRect(Rect(0, 0, FThumbBmp.Width, FThumbBmp.Height), PreviewRailColor);
 
       { 11px(96DPI 기준) = 8.25pt. 주의: 크기를 pt 로 주면 배율은 PPI 가 알아서 먹인다 —
         Font.Height 를 MulDiv 로 직접 올리지 않는다. }
@@ -1853,7 +1853,7 @@ end;
 {$ENDREGION}
 
 
-function SCExportPrintable(const ADoc: IPrintable; const AOptions: TPrintOptions;
+function ExportPrintable(const ADoc: IPrintable; const AOptions: TPrintOptions;
   AOwner: TComponent): Integer;
 begin
   Result := 0;
@@ -1905,7 +1905,7 @@ begin
 
     if Result = 0 then
     begin
-      SCShowWarning(SLangDef('print.preview.export.empty', '내보낼 페이지가 없습니다.'));
+      ShowWarningMessage(SLangDef('print.preview.export.empty', '내보낼 페이지가 없습니다.'));
     end;
   finally
     LDlg.Free;
@@ -1919,9 +1919,9 @@ initialization
   PrintPreviewResStrings[0].Res := @SPrintPreviewExpandHookFailedFormat; PrintPreviewResStrings[0].Name := 'SPrintPreviewExpandHookFailedFormat';
   PrintPreviewResStrings[1].Res := @SPrintPreviewPageViewDescriptionFormat; PrintPreviewResStrings[1].Name := 'SPrintPreviewPageViewDescriptionFormat';
   PrintPreviewResStrings[2].Res := @SPrintPreviewThumbViewDescriptionFormat; PrintPreviewResStrings[2].Name := 'SPrintPreviewThumbViewDescriptionFormat';
-  SCRegisterResStrings('Vcl.PrintPreview', PrintPreviewResStrings);
+  RegisterLangStrings('Vcl.PrintPreview', PrintPreviewResStrings);
 
 finalization
-  SCUnregisterResStrings(PrintPreviewResStrings);
+  UnregisterLangStrings(PrintPreviewResStrings);
 
 end.

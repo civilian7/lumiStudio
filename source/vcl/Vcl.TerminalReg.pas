@@ -35,11 +35,11 @@ end;
 
 initialization
   Descriptions[0].Res := @STerminalDescription; Descriptions[0].Name := 'STerminalDescription';
-  SCRegisterResStrings('Vcl.TerminalReg', Descriptions);
+  RegisterLangStrings('Vcl.TerminalReg', Descriptions);
 
 finalization
   { the strings live in this package: off the registries before it is unloaded }
   UnregisterComponentDescription(Vcl.Terminal.TTerminal);
-  SCUnregisterResStrings(Descriptions);
+  UnregisterLangStrings(Descriptions);
 
 end.

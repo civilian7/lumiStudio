@@ -50,7 +50,7 @@ begin
       end;
     Server.OnMessage := procedure(const AConnId: UInt64; const AData: TBytes)
       begin
-        Server.Send(AConnId, 'back: ' + SCIpcBytesToText(AData));
+        Server.Send(AConnId, 'back: ' + IpcBytesToText(AData));
       end;
     Server.Start;
 
@@ -95,7 +95,7 @@ begin
     try
       Client.OnMessage := procedure(const AData: TBytes)
         begin
-          Answer := SCIpcBytesToText(AData);
+          Answer := IpcBytesToText(AData);
           Answered.SetEvent;
         end;
       AssertTrue('connects', Client.Connect(5000));

@@ -418,9 +418,9 @@ initialization
   GhostWindowResStrings[0].Res := @SGhostWindowCreateDIBFailed; GhostWindowResStrings[0].Name := 'SGhostWindowCreateDIBFailed';
   GhostWindowResStrings[1].Res := @SGhostWindowCreateDCFailed; GhostWindowResStrings[1].Name := 'SGhostWindowCreateDCFailed';
   GhostWindowResStrings[2].Res := @SGhostWindowCreateWindowFailed; GhostWindowResStrings[2].Name := 'SGhostWindowCreateWindowFailed';
-  SCRegisterResStrings('Vcl.GhostWindow', GhostWindowResStrings);
+  RegisterLangStrings('Vcl.GhostWindow', GhostWindowResStrings);
 
 finalization
-  SCUnregisterResStrings(GhostWindowResStrings);
+  UnregisterLangStrings(GhostWindowResStrings);
 
 end.

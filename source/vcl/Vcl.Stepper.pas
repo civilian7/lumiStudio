@@ -246,7 +246,7 @@ begin
 
   TabStop := True;
   Width := Scaled(CDefaultWidth);
-  Height := SCControlHeight(csMedium, ScPPI);
+  Height := ControlHeightFor(csMedium, ControlPPI);
 end;
 
 destructor TStepper.Destroy;
@@ -295,7 +295,7 @@ end;
 
 function TStepper.CornerRadius: Integer;
 begin
-  Result := SCControlRadius(ResolvedStyle(ssNormal).Radius, CurrentPPI);
+  Result := ControlRadius(ResolvedStyle(ssNormal).Radius, CurrentPPI);
 
   { 캡슐이 한계다 — 더 키우면 D2D 라운드 사각형이 뭉개진다(세그먼티드에서 실측). }
   var LMax := Height div 2;
@@ -694,7 +694,7 @@ begin
   inherited;
 
   { 입력 컨트롤과 같은 높이 램프를 쓴다 — 한 줄에 나란히 놓았을 때 어긋나지 않는다. }
-  Height := SCControlHeight(SCDensityToSize(ADensity), ScPPI);
+  Height := ControlHeightFor(DensityToSize(ADensity), ControlPPI);
 end;
 
 procedure TStepper.ChangeScale(M, D: Integer; isDpiChange: Boolean);
@@ -718,7 +718,7 @@ begin
 
   { 배경 — 값 영역 색. 미지정이면 입력 배경 토큰. }
   var LBg: TColor;
-  SCResolveColor(LNormal.Bg, Theme('bg.input'), LBg);
+  ResolveStyleColor(LNormal.Bg, Theme('bg.input'), LBg);
   D2D.Clear(ParentBgColor);
 
   if LRadius > 0 then
@@ -734,7 +734,7 @@ begin
   StyleApplyFont(LNormal);
 
   var LBorder: TColor;
-  SCResolveColor(LNormal.BorderColor, Theme('border'), LBorder);
+  ResolveStyleColor(LNormal.BorderColor, Theme('border'), LBorder);
 
   { 버튼 두 개 — 바깥쪽 끝만 둥글다. }
   var LGlyph := Scaled(CGlyphSize);
@@ -777,14 +777,14 @@ begin
     end;
 
     var LFill: TColor;
-    if SCResolveColor(LStyle.Bg, LFallback, LFill) then
+    if ResolveStyleColor(LStyle.Bg, LFallback, LFill) then
     begin
       FillEnd(LRect, LFill, LAlpha, LPart = sspDown);
     end;
 
     { 글리프 색 — 한계(최소·최대)에 닿은 버튼은 흐리게 해 더 못 감을 알린다. }
     var LGlyphColor: TColor;
-    SCResolveColor(LStyle.Fg, Theme('text'), LGlyphColor);
+    ResolveStyleColor(LStyle.Fg, Theme('text'), LGlyphColor);
 
     var LGlyphAlpha: Single := 1.0;
     if not Enabled then
@@ -803,11 +803,11 @@ begin
 
     if LPart = sspDown then
     begin
-      D2D.DrawMinus(LCX, LCY, LGlyph, LGlyphColor, LGlyphAlpha, SC_STROKE_THICK);
+      D2D.DrawMinus(LCX, LCY, LGlyph, LGlyphColor, LGlyphAlpha, STROKE_THICK);
     end
     else
     begin
-      D2D.DrawPlus(LCX, LCY, LGlyph, LGlyphColor, LGlyphAlpha, SC_STROKE_THICK);
+      D2D.DrawPlus(LCX, LCY, LGlyph, LGlyphColor, LGlyphAlpha, STROKE_THICK);
     end;
   end;
 
@@ -846,14 +846,14 @@ begin
   if Focused then
   begin
     var LAccent: TColor;
-    SCResolveColor(ResolvedStyle(ssFocus).BorderColor, Theme('accent'), LAccent);
+    ResolveStyleColor(ResolvedStyle(ssFocus).BorderColor, Theme('accent'), LAccent);
     if LRadius > 0 then
     begin
-      D2D.DrawRoundRectOutline(ClientRect, LRadius, LAccent, 1.0, SC_STROKE_THICK);
+      D2D.DrawRoundRectOutline(ClientRect, LRadius, LAccent, 1.0, STROKE_THICK);
     end
     else
     begin
-      D2D.DrawRect(ClientRect, LAccent, 1.0, SC_STROKE_THICK);
+      D2D.DrawRect(ClientRect, LAccent, 1.0, STROKE_THICK);
     end;
   end;
 end;

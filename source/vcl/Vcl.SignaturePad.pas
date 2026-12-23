@@ -513,7 +513,7 @@ begin
   end;
 
   { 라운드 캡·조인 — 잉크는 마디가 각지면 안 된다. }
-  var LStroke := SCSolidStroke;
+  var LStroke := SolidStroke;
   LStroke.StartCap := csRound;
   LStroke.EndCap := csRound;
   LStroke.LineJoin := ljRound;
@@ -548,11 +548,11 @@ begin
 
   { 배경 — 입력 칸이므로 bg.input 을 기본으로 쓴다. }
   var LBgCol: TColor;
-  SCResolveColor(LStyle.Bg, Theme('bg.input'), LBgCol);
+  ResolveStyleColor(LStyle.Bg, Theme('bg.input'), LBgCol);
   D2D.Clear(LBgCol);
 
   var LBorder: TColor;
-  SCResolveColor(LStyle.BorderColor, Theme('input.border'), LBorder);
+  ResolveStyleColor(LStyle.BorderColor, Theme('input.border'), LBorder);
 
   { 주의: 보일 때는 원본 칸을 지금 칸에 <b>맞춰 넣는다</b> — 큰 창에서 받은 서명을 작은 패드에
     그대로 그리면 칸을 넘어 잘린다. 여기서 그리기만 바꾸고 담긴 좌표는 손대지 않는다. }
@@ -591,7 +591,7 @@ begin
   end;
 
   var LInk: TColor;
-  SCResolveColor(LStyle.Fg, Theme('text'), LInk);
+  ResolveStyleColor(LStyle.Fg, Theme('text'), LInk);
   if FPenColor <> clNone then
   begin
     LInk := FPenColor;

@@ -125,7 +125,7 @@ type
     /// <summary>
     ///   <c>Style = cbsAvatar</c> 일 때 원 안에 그릴 머리글자(1~2자). 비면 원 안에 <c>'user'</c> 아이콘을 그린다.
     /// </summary>
-    /// <remarks>주의: 원 색은 <see cref="SCAvatarColor"/>(Caption → AccessibleName → 이 값 차례) — 같은 사람은 늘 같은 색이다.
+    /// <remarks>주의: 원 색은 <see cref="AvatarColor"/>(Caption → AccessibleName → 이 값 차례) — 같은 사람은 늘 같은 색이다.
     ///   주의: <c>Caption</c> 을 비우면 원 하나만 선다(로그인 단추 자리에 아바타만).</remarks>
     property AvatarText: string read FAvatarText write SetAvatarText;
     /// <summary>버튼 캡션 텍스트.</summary>
@@ -205,7 +205,7 @@ type
 /// <summary>이름·아이디 같은 글자로 아바타 원 색을 고른다 — 같은 글자는 늘 같은 색.</summary>
 /// <param name="AKey">색을 정할 글자. 비면 팔레트의 첫 색.</param>
 /// <returns>고정 팔레트 8색 중 하나. 흰 글자가 읽히는 진한 색만 담았다.</returns>
-function SCAvatarColor(const AKey: string): TColor;
+function AvatarColor(const AKey: string): TColor;
 
 type
   /// <summary>호스트 커스텀 버튼 클릭 이벤트 콜백 타입.</summary>
@@ -422,8 +422,8 @@ const
   );
 
 // 주의: 해시 곱셈은 넘치는 것이 정상이다 — 패키지는 OVERFLOWCHECKS ON 이라 이 함수에서만 끈다.
-{$IFOPT Q+}{$DEFINE SC_AVATAR_Q}{$Q-}{$ENDIF}
-function SCAvatarColor(const AKey: string): TColor;
+{$IFOPT Q+}{$DEFINE AVATAR_Q}{$Q-}{$ENDIF}
+function AvatarColor(const AKey: string): TColor;
 begin
   var LHash: Cardinal := 0;
 
@@ -434,7 +434,7 @@ begin
 
   Result := AVATAR_PALETTE[LHash mod Cardinal(Length(AVATAR_PALETTE))];
 end;
-{$IFDEF SC_AVATAR_Q}{$Q+}{$UNDEF SC_AVATAR_Q}{$ENDIF}
+{$IFDEF AVATAR_Q}{$Q+}{$UNDEF AVATAR_Q}{$ENDIF}
 
 {$REGION 'TCaptionButtonItem'}
 
@@ -568,12 +568,12 @@ end;
 
 function TCaptionButtonItem.GetLinkedAction: TBasicAction;
 begin
-  Result := SCItemGetAction(FActionLink);
+  Result := ItemGetAction(FActionLink);
 end;
 
 procedure TCaptionButtonItem.SetLinkedAction(AValue: TBasicAction);
 begin
-  SCSetItemAction(FActionLink, Self, AValue, ActionChanged);
+  SetItemAction(FActionLink, Self, AValue, ActionChanged);
 end;
 
 procedure TCaptionButtonItem.ActionChanged;
@@ -597,7 +597,7 @@ end;
 
 procedure TCaptionButtonItem.InvokeClick;
 begin
-  SCItemClick(FActionLink, Self, FOnClick);
+  DispatchItemClick(FActionLink, Self, FOnClick);
 end;
 {$ENDREGION}
 
@@ -642,7 +642,7 @@ end;
 
 function TCaptionBar.IsColorStored: Boolean;
 begin
-  Result := SCStoredUnlessDefault(Self, Color = Theme('caption.bg'));
+  Result := StoredUnlessDefault(Self, Color = Theme('caption.bg'));
 end;
 
 procedure TCaptionBar.SetSearchWidth(AValue: Integer);
@@ -949,7 +949,7 @@ const
   CArrowW  = 12;
   CGap     = 4;
 begin
-  { 주의: 상수는 96DPI 논리값이다 — DrawHostButtons 가 캔버스 배율(ScPx)로 같은 값을 올려 그리므로
+  { 주의: 상수는 96DPI 논리값이다 — DrawHostButtons 가 캔버스 배율(ScaledPx)로 같은 값을 올려 그리므로
     여기서도 올려야 잰 폭 안에 아이콘·글자·화살표가 들어간다. }
   Result := Round(CPadH * AScale) * 2;
 
@@ -1071,12 +1071,12 @@ begin
     end;
 
     { 아이콘 렌더 — 중앙 수직 정렬. Images/ImageIndex 우선, 미지정 시 IconName(레지스트리) }
-    var LIconRight := LItem.FRect.Left + AD2D.ScPx(10);
+    var LIconRight := LItem.FRect.Left + AD2D.ScaledPx(10);
 
     if LItem.FStyle = cbsAvatar then
     begin
       { 색 원 + 머리글자 — 색은 이름에서 정해 같은 사람은 늘 같은 색이다. }
-      var LSize := AD2D.ScPx(20);
+      var LSize := AD2D.ScaledPx(20);
       var LTop := LItem.FRect.Top + (LItem.FRect.Height - LSize) div 2;
       var LCircle := Rect(LIconRight, LTop, LIconRight + LSize, LTop + LSize);
       { 주의: 색의 열쇠는 이름이다 — 캡션을 비운 아바타(원 하나)는 접근성 이름(「계정: 이름」)으로 가른다.
@@ -1093,7 +1093,7 @@ begin
         LKey := LItem.FAvatarText;
       end;
 
-      AD2D.FillEllipse(LCircle, SCAvatarColor(LKey));
+      AD2D.FillEllipse(LCircle, AvatarColor(LKey));
 
       if LItem.FAvatarText <> '' then
       begin
@@ -1102,19 +1102,19 @@ begin
       end
       else
       begin
-        var LGlyph := AD2D.ScPx(14);
+        var LGlyph := AD2D.ScaledPx(14);
         SvgIcons.Draw('user', AD2D, LCircle.Left + (LSize - LGlyph) div 2,
           LCircle.Top + (LSize - LGlyph) div 2, LGlyph, clWhite);
       end;
 
-      Inc(LIconRight, LSize + AD2D.ScPx(4));
+      Inc(LIconRight, LSize + AD2D.ScaledPx(4));
     end
     else
     begin
-      var LCapIcon := SCItemIcon(AImages, LItem.FImageIndex, LItem.FIconName);
+      var LCapIcon := ItemIcon(AImages, LItem.FImageIndex, LItem.FIconName);
       if LCapIcon <> nil then
       begin
-        var LIconSize := AD2D.ScPx(16);
+        var LIconSize := AD2D.ScaledPx(16);
         var LIconX := LIconRight;
         var LIconY := LItem.FRect.Top + (LItem.FRect.Height - LIconSize) div 2;
         var LIconColor: TColor;
@@ -1124,16 +1124,16 @@ begin
           LIconColor := ADisabledFg;
 
         LCapIcon.Draw(AD2D, LIconX, LIconY, LIconSize, LIconColor);
-        Inc(LIconRight, LIconSize + AD2D.ScPx(4));
+        Inc(LIconRight, LIconSize + AD2D.ScaledPx(4));
       end;
     end;
 
     { 캡션 텍스트 렌더 }
     if LItem.FCaption <> '' then
     begin
-      var LTxtRight := LItem.FRect.Right - AD2D.ScPx(10);
+      var LTxtRight := LItem.FRect.Right - AD2D.ScaledPx(10);
       if (LItem.FStyle = cbsDropdown) or Assigned(LItem.FDropdownMenu) then
-        Dec(LTxtRight, AD2D.ScPx(14));
+        Dec(LTxtRight, AD2D.ScaledPx(14));
 
       var LTxtRect := Rect(LIconRight, LItem.FRect.Top, LTxtRight, LItem.FRect.Bottom);
       var LTextColor: TColor;
@@ -1159,8 +1159,8 @@ begin
     if (LItem.FStyle = cbsDropdown) or Assigned(LItem.FDropdownMenu) then
     begin
       var LArrowName := 'chevron-down';
-      var LArrowSize := AD2D.ScPx(10);
-      var LArrowX := LItem.FRect.Right - AD2D.ScPx(14);
+      var LArrowSize := AD2D.ScaledPx(10);
+      var LArrowX := LItem.FRect.Right - AD2D.ScaledPx(14);
       var LArrowY := LItem.FRect.Top + (LItem.FRect.Height - LArrowSize) div 2;
       var LArrowColor: TColor;
       if LItem.FEnabled then
@@ -1395,7 +1395,7 @@ begin
   var LStyle := ResolvedStyle(ssNormal);
 
   var LBg: TColor;
-  if SCResolveColor(LStyle.Bg, ActiveBgColor, LBg) then
+  if ResolveStyleColor(LStyle.Bg, ActiveBgColor, LBg) then
   begin
     D2D.Clear(LBg);
   end;
@@ -1440,8 +1440,8 @@ begin
       end;
 
       D2D.SetFont(
-        SCPickStr(LStyle.FontName, Font.Name),
-        SCPickInt(LStyle.FontSize, Font.Size),
+        PickStr(LStyle.FontName, Font.Name),
+        PickInt(LStyle.FontSize, Font.Size),
         fsBold in LFontStyle,
         fsItalic in LFontStyle);
     end;
@@ -1450,7 +1450,7 @@ begin
 
     { 텍스트색 — color 우선, 아니면 Theme('text'). transparent 면 텍스트 미출력. }
     var LTextColor: TColor;
-    if SCResolveColor(LStyle.Fg, Theme('text'), LTextColor) then
+    if ResolveStyleColor(LStyle.Fg, Theme('text'), LTextColor) then
     begin
       D2D.DrawTextRect(LTextRect, FTitle, FTitleAlignment, LTextColor);
     end;
@@ -1460,8 +1460,8 @@ begin
     으로 오버라이드 가능하게 1회 해석해 넘긴다(정적 메서드라 직접 캐스케이드 접근 불가). }
   var LBtnEnabledFg: TColor;
   var LBtnDisabledFg: TColor;
-  SCResolveColor(ResolvedPartStyle('button', ssNormal).Fg, Theme('text'), LBtnEnabledFg);
-  SCResolveColor(ResolvedPartStyle('button', ssDisabled).Fg, Theme('text.disabled'), LBtnDisabledFg);
+  ResolveStyleColor(ResolvedPartStyle('button', ssNormal).Fg, Theme('text'), LBtnEnabledFg);
+  ResolveStyleColor(ResolvedPartStyle('button', ssDisabled).Fg, Theme('text.disabled'), LBtnDisabledFg);
   TCaptionButtonRenderer.DrawHostButtons(D2D, FHostButtons, FImagesLink.Images, LBtnEnabledFg, LBtnDisabledFg);
 end;
 

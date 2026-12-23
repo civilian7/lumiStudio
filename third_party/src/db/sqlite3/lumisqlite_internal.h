@@ -2,8 +2,8 @@
  * lumisqlite — Internal header (not exposed to consumers)
  */
 
-#ifndef SC_SQLITE3_INTERNAL_H
-#define SC_SQLITE3_INTERNAL_H
+#ifndef LUMI_SQLITE3_INTERNAL_H
+#define LUMI_SQLITE3_INTERNAL_H
 
 #include "sqlite3.h"
 #include "sqlite3mc.h"
@@ -78,7 +78,7 @@ struct SQLiteDB {
     // Registered collations (prevent premature free)
     std::vector<UserCollData*> userColls;
 
-    // Virtual table(vtab) 등록 상태 레지스트리 — SCSQL_RegisterVTab/UnregisterVTab
+    // Virtual table(vtab) 등록 상태 레지스트리 — LumiSqlite_RegisterVTab/UnregisterVTab
     // 이 목록을 채우고, "sc_dataset" 모듈 콜백이 키로 조회한다.
     std::vector<SCVTabState*> vtabs;
     std::mutex                vtabMutex;
@@ -93,7 +93,7 @@ struct SQLiteDB {
     }
 };
 
-/* 주의: meta(worker) 연결은 SCSQL_OPEN_META 로 열었을 때만 만들어진다(2026-08 변경).
+/* 주의: meta(worker) 연결은 LumiSqlite_OPEN_META 로 열었을 때만 만들어진다(2026-08 변경).
    그 플래그 없이 연 DB 에서 meta 를 그대로 쓰면 nullptr 이 sqlite3_* 로 들어가
    SQLITE_MISUSE 가 되거나(조용히 0 행) 그대로 죽는다 — 실측: 앱의 SQL 레퍼런스
    카탈로그가 통째로 비었고 prepare 에서 AV 가 났다.
@@ -180,4 +180,4 @@ std::wstring MetaCommentGet(SQLiteDB* ADB, const wchar_t* AType,
                             const wchar_t* AName, const wchar_t* ASubName);
 std::wstring MetaCommentList(SQLiteDB* ADB, const wchar_t* AType, const wchar_t* AName);
 
-#endif /* SC_SQLITE3_INTERNAL_H */
+#endif /* LUMI_SQLITE3_INTERNAL_H */

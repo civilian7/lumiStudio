@@ -97,17 +97,17 @@ type
 
 const
   /// <summary>프리뷰 채움 알파(0~255).</summary>
-  SC_DOCK_PREVIEW_ALPHA = 70;
+  DOCK_PREVIEW_ALPHA = 70;
   /// <summary>프리뷰/다이아몬드 테두리 알파.</summary>
-  SC_DOCK_GUIDE_BORDER_ALPHA = 220;
+  DOCK_GUIDE_BORDER_ALPHA = 220;
   /// <summary>다이아몬드 비활성 칸의 채움 알파.</summary>
-  SC_DOCK_CELL_IDLE_ALPHA = 60;
+  DOCK_CELL_IDLE_ALPHA = 60;
   /// <summary>프리뷰 테두리 두께(96DPI 논리값).</summary>
-  SC_DOCK_PREVIEW_BORDER_W = 2;
+  DOCK_PREVIEW_BORDER_W = 2;
   /// <summary>다이아몬드 한 칸 크기(96DPI 논리값).</summary>
-  SC_DOCK_DIAMOND_CELL = 34;
+  DOCK_DIAMOND_CELL = 34;
   /// <summary>다이아몬드 칸 사이 간격(96DPI 논리값).</summary>
-  SC_DOCK_DIAMOND_GAP = 4;
+  DOCK_DIAMOND_GAP = 4;
 
 implementation
 
@@ -206,15 +206,15 @@ begin
   // 배경(옅게) + 활성 시 채움 강조 + 테두리.
   if AActive then
   begin
-    AD2D.FillRect(ARect, AAccent, (SC_DOCK_PREVIEW_ALPHA + 90) / 255);
+    AD2D.FillRect(ARect, AAccent, (DOCK_PREVIEW_ALPHA + 90) / 255);
   end
   else
   begin
-    AD2D.FillRect(ARect, AAccent, SC_DOCK_CELL_IDLE_ALPHA / 255);
+    AD2D.FillRect(ARect, AAccent, DOCK_CELL_IDLE_ALPHA / 255);
   end;
 
   { 주의: 테두리는 선 하나다(1px 사각형 넷을 겹치지 않는다). }
-  AD2D.DrawRect(ARect, AAccent, SC_DOCK_GUIDE_BORDER_ALPHA / 255, 1);
+  AD2D.DrawRect(ARect, AAccent, DOCK_GUIDE_BORDER_ALPHA / 255, 1);
 end;
 
 { 다이아몬드 한 칸의 <b>화면 좌표</b> 사각형.
@@ -233,8 +233,8 @@ begin
 
   var LCX := (FZoneRect.Left + FZoneRect.Right) div 2;
   var LCY := (FZoneRect.Top + FZoneRect.Bottom) div 2;
-  var LCell := MulDiv(SC_DOCK_DIAMOND_CELL, FPPI, 96);
-  var LStep := LCell + MulDiv(SC_DOCK_DIAMOND_GAP, FPPI, 96);
+  var LCell := MulDiv(DOCK_DIAMOND_CELL, FPPI, 96);
+  var LStep := LCell + MulDiv(DOCK_DIAMOND_GAP, FPPI, 96);
 
   Result := TRect.Create(LCX - LCell div 2, LCY - LCell div 2,
     LCX + LCell div 2, LCY + LCell div 2);
@@ -304,8 +304,8 @@ begin
       begin
         var LLocal := FPreview;
         LLocal.Offset(-LOfsX, -LOfsY);
-        AD2D.FillRect(LLocal, LAccent, SC_DOCK_PREVIEW_ALPHA / 255);
-        AD2D.DrawRect(LLocal, LAccent, SC_DOCK_GUIDE_BORDER_ALPHA / 255, SC_DOCK_PREVIEW_BORDER_W * FPPI / 96);
+        AD2D.FillRect(LLocal, LAccent, DOCK_PREVIEW_ALPHA / 255);
+        AD2D.DrawRect(LLocal, LAccent, DOCK_GUIDE_BORDER_ALPHA / 255, DOCK_PREVIEW_BORDER_W * FPPI / 96);
       end;
 
       // ② 다이아몬드 — 기준 존 중앙 5방향.

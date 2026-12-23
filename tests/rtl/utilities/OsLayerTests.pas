@@ -180,9 +180,9 @@ end;
 
 procedure TOsLayerTests.Language_IsKoreanOrEnglish;
 begin
-  var Language := SCResolveLanguage('auto');
+  var Language := ResolveLanguage('auto');
   Chk.IsTrue((Language = 'ko') or (Language = 'en'), 'the display language: ' + Language);
-  Chk.AreEqual('ja', SCResolveLanguage('JA'), 'a setting wins');
+  Chk.AreEqual('ja', ResolveLanguage('JA'), 'a setting wins');
 end;
 
 procedure TOsLayerTests.AppVersion_HasFourParts;

@@ -2,7 +2,7 @@
  * lumisqlite_vtab.cpp — Virtual Table Bridge
  *
  * Delphi 측 데이터셋(TSCMemoryDataSet 등)을 sqlite3 가상 테이블로 노출하는
- * "sc_dataset" 모듈 구현 + SCSQL_RegisterVTab/UnregisterVTab export.
+ * "sc_dataset" 모듈 구현 + LumiSqlite_RegisterVTab/UnregisterVTab export.
  *
  * 읽기 전용(xUpdate 미구현) · 풀스캔(xBestIndex 상수 비용) · temp 스키마
  * (연결 로컬) · 콜백(TSCVTabRowCountFn/TSCVTabGetCellFn)으로 셀 데이터를
@@ -291,13 +291,13 @@ static int EnsureModuleRegistered(SQLiteDB* ADB, sqlite3* AConn, bool* AFlag)
     return LRC;
 }
 
-SC_API int __stdcall SCSQL_RegisterVTab(HSQLiteDB ADB, const wchar_t* ATableName,
+LUMI_API int __stdcall LumiSqlite_RegisterVTab(HSQLiteDB ADB, const wchar_t* ATableName,
                                          const wchar_t* AColumnDecls, void* ACtx,
                                          TSCVTabRowCountFn ARowCount,
                                          TSCVTabGetCellFn AGetCell)
 {
     if (!ADB || !ATableName || !*ATableName || !AColumnDecls || !*AColumnDecls || !ARowCount || !AGetCell)
-        return SCSQL_MISUSE;
+        return LumiSqlite_MISUSE;
 
     auto* LDB = static_cast<SQLiteDB*>(ADB);
     const std::wstring LName = ATableName;
@@ -308,15 +308,15 @@ SC_API int __stdcall SCSQL_RegisterVTab(HSQLiteDB ADB, const wchar_t* ATableName
         {
             if (p->tableName == LName)
             {
-                SetError(LDB, SCSQL_ERROR, L"이미 등록된 가상 테이블입니다");
-                return SCSQL_ERROR;
+                SetError(LDB, LumiSqlite_ERROR, L"이미 등록된 가상 테이블입니다");
+                return LumiSqlite_ERROR;
             }
         }
     }
 
-    /* 모듈은 연결당 1회만 등록 — 질의가 SCSQL_PreparePrimary(primary,
+    /* 모듈은 연결당 1회만 등록 — 질의가 LumiSqlite_PreparePrimary(primary,
        TSCQuery 의 실제 질의 경로 — SCSQLite3.Query.pas 실측) 를 쓰든
-       SCSQL_Prepare(meta, Export/Reference 경로) 를 쓰든 가상 테이블이
+       LumiSqlite_Prepare(meta, Export/Reference 경로) 를 쓰든 가상 테이블이
        보이도록 두 연결 모두에 등록한다. */
     int LRC = EnsureModuleRegistered(LDB, LDB->primary, &LDB->vtabModulePrimary);
     if (LRC != SQLITE_OK)
@@ -325,7 +325,7 @@ SC_API int __stdcall SCSQL_RegisterVTab(HSQLiteDB ADB, const wchar_t* ATableName
         return LRC;
     }
 
-    /* meta 는 SCSQL_OPEN_META 로 연 DB 에만 있다 — 없으면 primary 한 벌뿐이므로
+    /* meta 는 LumiSqlite_OPEN_META 로 연 DB 에만 있다 — 없으면 primary 한 벌뿐이므로
        위에서 이미 등록했다(중복 등록 방지). */
     if (LDB->meta)
     {
@@ -403,7 +403,7 @@ SC_API int __stdcall SCSQL_RegisterVTab(HSQLiteDB ADB, const wchar_t* ATableName
         if (LRollbackRC != SQLITE_OK)
         {
             /* 롤백 DROP 실패 — primary 스키마에 vtab 이 여전히 살아있으므로
-               state 를 registry 에 남겨 UAF 를 피한다(SCSQL_UnregisterVTab 주석 참조). */
+               state 를 registry 에 남겨 UAF 를 피한다(LumiSqlite_UnregisterVTab 주석 참조). */
             return LRCPrimary != SQLITE_OK ? LRCPrimary : LRCWorker;
         }
 
@@ -424,13 +424,13 @@ SC_API int __stdcall SCSQL_RegisterVTab(HSQLiteDB ADB, const wchar_t* ATableName
     }
 
     ClearError(LDB);
-    return SCSQL_OK;
+    return LumiSqlite_OK;
 }
 
-SC_API int __stdcall SCSQL_UnregisterVTab(HSQLiteDB ADB, const wchar_t* ATableName)
+LUMI_API int __stdcall LumiSqlite_UnregisterVTab(HSQLiteDB ADB, const wchar_t* ATableName)
 {
     if (!ADB || !ATableName || !*ATableName)
-        return SCSQL_MISUSE;
+        return LumiSqlite_MISUSE;
 
     auto* LDB = static_cast<SQLiteDB*>(ADB);
     const std::wstring LName = ATableName;
@@ -456,14 +456,14 @@ SC_API int __stdcall SCSQL_UnregisterVTab(HSQLiteDB ADB, const wchar_t* ATableNa
 
     if (!LState)
     {
-        SetError(LDB, SCSQL_ERROR, L"등록되지 않은 가상 테이블입니다");
-        return SCSQL_ERROR;
+        SetError(LDB, LumiSqlite_ERROR, L"등록되지 않은 가상 테이블입니다");
+        return LumiSqlite_ERROR;
     }
 
     const std::wstring LDrop = L"DROP TABLE temp.\"" + VTabEscapeIdent(LName) + L"\"";
     const std::string LDropUtf8 = WideToUtf8(LDrop.c_str());
 
-    int LRC = SCSQL_OK;
+    int LRC = LumiSqlite_OK;
     char* LErr = nullptr;
 
     if (LDB->primary)

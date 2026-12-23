@@ -24,7 +24,7 @@ type
   published
     { 주의: <b><c>Images</c> 프로퍼티를 지웠다</b>(2026-09-11). 호스트가 이미지 리스트를 꽂아 북마크
       글리프를 갈아 끼우는 자리였는데, <b>거터가 그것을 한 번도 그리지 않았다</b> — 지금 북마크는
-      <c>SCDrawKbdShortcut</c> 으로 그리는 <b>단축키 캡</b>이고(찍기가 Ctrl+Shift+1, 가기가 Ctrl+1 이라
+      <c>DrawShortcutText</c> 으로 그리는 <b>단축키 캡</b>이고(찍기가 Ctrl+Shift+1, 가기가 Ctrl+1 이라
       「누르는 키」와 짝을 이룬다), 색은 <c>Colors.MinimapBookmark</c> 에서 온다.
       주의: 남겨 두면 <b>꽂아도 아무 일이 없는 프로퍼티</b>가 되어, 쓰는 사람이 원인을 한참 찾는다.
       주의: <c>Scaled</c> 도 그 비트맵을 DPI 로 키우려던 값이라 이제 쓰이지 않지만, <c>.dfm</c> 에 실려

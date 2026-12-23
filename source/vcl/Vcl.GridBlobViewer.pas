@@ -26,7 +26,7 @@ type
 /// <summary>
 ///   BLOB 데이터의 종류를 매직 바이트/텍스트 판정으로 추정합니다.
 /// </summary>
-function SCDetectBlobKind(const AData: TBytes): TBlobKind;
+function DetectBlobKind(const AData: TBytes): TBlobKind;
 
 /// <summary>
 ///   BLOB 뷰어를 모달로 표시합니다. 텍스트이고 AReadOnly=False 이면 편집 후 확인 시
@@ -34,7 +34,7 @@ function SCDetectBlobKind(const AData: TBytes): TBlobKind;
 ///   취소/읽기전용)는 False.
 /// </summary>
 /// <param name="AOwner">중앙 정렬 기준이 될 부모 폼(nil 이면 화면 중앙).</param>
-function SCShowBlobViewer(AOwner: TCustomWinForm; const ATitle: string; const AData: TBytes; AReadOnly: Boolean; out AOutData: TBytes): Boolean;
+function ShowBlobViewer(AOwner: TCustomWinForm; const ATitle: string; const AData: TBytes; AReadOnly: Boolean; out AOutData: TBytes): Boolean;
 
 implementation
 
@@ -73,7 +73,7 @@ begin
   Result := True;
 end;
 
-function SCDetectBlobKind(const AData: TBytes): TBlobKind;
+function DetectBlobKind(const AData: TBytes): TBlobKind;
 begin
   if Length(AData) = 0 then
   begin
@@ -180,13 +180,13 @@ begin
   end;
 end;
 
-function SCShowBlobViewer(AOwner: TCustomWinForm; const ATitle: string;
+function ShowBlobViewer(AOwner: TCustomWinForm; const ATitle: string;
   const AData: TBytes; AReadOnly: Boolean; out AOutData: TBytes): Boolean;
 begin
   Result := False;
   SetLength(AOutData, 0);
 
-  var LKind := SCDetectBlobKind(AData);
+  var LKind := DetectBlobKind(AData);
   var LEditable := (LKind = bkText) and (not AReadOnly);
 
   var LForm := TForm.CreateNew(Application);

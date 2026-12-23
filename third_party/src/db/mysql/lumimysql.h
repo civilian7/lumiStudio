@@ -6,19 +6,19 @@
  *   - Strings: const wchar_t* (UTF-16LE)
  *   - Handles: opaque void* (HMySQLDB, HMySQLStmt)
  *   - Metadata: JSON wchar_t* buffer + length
- *   - Result codes: SCMY_OK(0), SCMY_ERROR(1), SCMY_ROW(100), SCMY_DONE(101)
+ *   - Result codes: LumiMysql_OK(0), LumiMysql_ERROR(1), LumiMysql_ROW(100), LumiMysql_DONE(101)
  */
-#ifndef SC_MYSQL_H
-#define SC_MYSQL_H
+#ifndef LUMI_MYSQL_H
+#define LUMI_MYSQL_H
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-#ifdef SC_MYSQL_EXPORTS
-  #define SC_API __declspec(dllexport)
+#ifdef LUMI_MYSQL_EXPORTS
+  #define LUMI_API __declspec(dllexport)
 #else
-  #define SC_API __declspec(dllimport)
+  #define LUMI_API __declspec(dllimport)
 #endif
 
 #include <stdint.h>
@@ -28,104 +28,104 @@ typedef void* HMySQLDB;
 typedef void* HMySQLStmt;
 
 /* ---- Result codes ---- */
-#define SCMY_OK         0
-#define SCMY_ERROR      1
-#define SCMY_BUSY       5
-#define SCMY_NOMEM      7
-#define SCMY_MISUSE    21
-#define SCMY_ROW      100
-#define SCMY_DONE     101
+#define LumiMysql_OK         0
+#define LumiMysql_ERROR      1
+#define LumiMysql_BUSY       5
+#define LumiMysql_NOMEM      7
+#define LumiMysql_MISUSE    21
+#define LumiMysql_ROW      100
+#define LumiMysql_DONE     101
 
 /* ---- Column types ---- */
-#define SCMY_INTEGER    1
-#define SCMY_FLOAT      2
-#define SCMY_TEXT        3
-#define SCMY_BLOB       4
-#define SCMY_NULL       5
-#define SCMY_DATE       6
-#define SCMY_DATETIME   7
+#define LumiMysql_INTEGER    1
+#define LumiMysql_FLOAT      2
+#define LumiMysql_TEXT        3
+#define LumiMysql_BLOB       4
+#define LumiMysql_NULL       5
+#define LumiMysql_DATE       6
+#define LumiMysql_DATETIME   7
 
-/* ---- Flags for SCMY_Open ---- */
-#define SCMY_FLAG_SSL   0x0001
+/* ---- Flags for LumiMysql_Open ---- */
+#define LumiMysql_FLAG_SSL   0x0001
 
 /* ---- Lifecycle ---- */
 
-SC_API int __stdcall SCMY_Open(const wchar_t* AURI, HMySQLDB* AOutDB);
+LUMI_API int __stdcall LumiMysql_Open(const wchar_t* AURI, HMySQLDB* AOutDB);
 
-SC_API int __stdcall SCMY_Close(HMySQLDB ADB);
+LUMI_API int __stdcall LumiMysql_Close(HMySQLDB ADB);
 
-SC_API const wchar_t* __stdcall SCMY_GetErrorMessage(HMySQLDB ADB);
-SC_API int __stdcall SCMY_GetErrorCode(HMySQLDB ADB);
-SC_API int __stdcall SCMY_Ping(HMySQLDB ADB);
-SC_API const wchar_t* __stdcall SCMY_ServerVersion(HMySQLDB ADB);
+LUMI_API const wchar_t* __stdcall LumiMysql_GetErrorMessage(HMySQLDB ADB);
+LUMI_API int __stdcall LumiMysql_GetErrorCode(HMySQLDB ADB);
+LUMI_API int __stdcall LumiMysql_Ping(HMySQLDB ADB);
+LUMI_API const wchar_t* __stdcall LumiMysql_ServerVersion(HMySQLDB ADB);
 
 /* ---- Query Execution ---- */
 
-SC_API int __stdcall SCMY_Execute(HMySQLDB ADB, const wchar_t* ASQL);
-SC_API int64_t __stdcall SCMY_AffectedRows(HMySQLDB ADB);
-SC_API int64_t __stdcall SCMY_LastInsertId(HMySQLDB ADB);
+LUMI_API int __stdcall LumiMysql_Execute(HMySQLDB ADB, const wchar_t* ASQL);
+LUMI_API int64_t __stdcall LumiMysql_AffectedRows(HMySQLDB ADB);
+LUMI_API int64_t __stdcall LumiMysql_LastInsertId(HMySQLDB ADB);
 
 /* ---- Prepared Statement ---- */
 
-SC_API int __stdcall SCMY_Prepare(HMySQLDB ADB, const wchar_t* ASQL,
+LUMI_API int __stdcall LumiMysql_Prepare(HMySQLDB ADB, const wchar_t* ASQL,
     HMySQLStmt* AOutStmt);
-SC_API int __stdcall SCMY_Step(HMySQLStmt AStmt);
-SC_API int __stdcall SCMY_Finalize(HMySQLStmt AStmt);
-SC_API int __stdcall SCMY_Reset(HMySQLStmt AStmt);
+LUMI_API int __stdcall LumiMysql_Step(HMySQLStmt AStmt);
+LUMI_API int __stdcall LumiMysql_Finalize(HMySQLStmt AStmt);
+LUMI_API int __stdcall LumiMysql_Reset(HMySQLStmt AStmt);
 
 /* ---- Column Info ---- */
 
-SC_API int __stdcall SCMY_ColumnCount(HMySQLStmt AStmt);
-SC_API const wchar_t* __stdcall SCMY_ColumnName(HMySQLStmt AStmt, int ACol);
-SC_API int __stdcall SCMY_ColumnType(HMySQLStmt AStmt, int ACol);
-SC_API const wchar_t* __stdcall SCMY_ColumnDeclType(HMySQLStmt AStmt, int ACol);
-SC_API int64_t __stdcall SCMY_ColumnInt64(HMySQLStmt AStmt, int ACol);
-SC_API double __stdcall SCMY_ColumnDouble(HMySQLStmt AStmt, int ACol);
-SC_API const wchar_t* __stdcall SCMY_ColumnText(HMySQLStmt AStmt, int ACol);
-SC_API const void* __stdcall SCMY_ColumnBlob(HMySQLStmt AStmt, int ACol);
-SC_API int __stdcall SCMY_ColumnBytes(HMySQLStmt AStmt, int ACol);
-SC_API int __stdcall SCMY_ColumnIsNull(HMySQLStmt AStmt, int ACol);
+LUMI_API int __stdcall LumiMysql_ColumnCount(HMySQLStmt AStmt);
+LUMI_API const wchar_t* __stdcall LumiMysql_ColumnName(HMySQLStmt AStmt, int ACol);
+LUMI_API int __stdcall LumiMysql_ColumnType(HMySQLStmt AStmt, int ACol);
+LUMI_API const wchar_t* __stdcall LumiMysql_ColumnDeclType(HMySQLStmt AStmt, int ACol);
+LUMI_API int64_t __stdcall LumiMysql_ColumnInt64(HMySQLStmt AStmt, int ACol);
+LUMI_API double __stdcall LumiMysql_ColumnDouble(HMySQLStmt AStmt, int ACol);
+LUMI_API const wchar_t* __stdcall LumiMysql_ColumnText(HMySQLStmt AStmt, int ACol);
+LUMI_API const void* __stdcall LumiMysql_ColumnBlob(HMySQLStmt AStmt, int ACol);
+LUMI_API int __stdcall LumiMysql_ColumnBytes(HMySQLStmt AStmt, int ACol);
+LUMI_API int __stdcall LumiMysql_ColumnIsNull(HMySQLStmt AStmt, int ACol);
 
 /* ---- Parameter Binding ---- */
 
-SC_API int __stdcall SCMY_BindParamCount(HMySQLStmt AStmt);
-SC_API int __stdcall SCMY_BindInt64(HMySQLStmt AStmt, int AIdx, int64_t AValue);
-SC_API int __stdcall SCMY_BindDouble(HMySQLStmt AStmt, int AIdx, double AValue);
-SC_API int __stdcall SCMY_BindText(HMySQLStmt AStmt, int AIdx, const wchar_t* AValue);
-SC_API int __stdcall SCMY_BindBlob(HMySQLStmt AStmt, int AIdx,
+LUMI_API int __stdcall LumiMysql_BindParamCount(HMySQLStmt AStmt);
+LUMI_API int __stdcall LumiMysql_BindInt64(HMySQLStmt AStmt, int AIdx, int64_t AValue);
+LUMI_API int __stdcall LumiMysql_BindDouble(HMySQLStmt AStmt, int AIdx, double AValue);
+LUMI_API int __stdcall LumiMysql_BindText(HMySQLStmt AStmt, int AIdx, const wchar_t* AValue);
+LUMI_API int __stdcall LumiMysql_BindBlob(HMySQLStmt AStmt, int AIdx,
     const void* AData, int ASize);
-SC_API int __stdcall SCMY_BindNull(HMySQLStmt AStmt, int AIdx);
+LUMI_API int __stdcall LumiMysql_BindNull(HMySQLStmt AStmt, int AIdx);
 
 /* ---- Transaction ---- */
 
-SC_API int __stdcall SCMY_Begin(HMySQLDB ADB);
-SC_API int __stdcall SCMY_Commit(HMySQLDB ADB);
-SC_API int __stdcall SCMY_Rollback(HMySQLDB ADB);
-SC_API int __stdcall SCMY_IsAutoCommit(HMySQLDB ADB);
+LUMI_API int __stdcall LumiMysql_Begin(HMySQLDB ADB);
+LUMI_API int __stdcall LumiMysql_Commit(HMySQLDB ADB);
+LUMI_API int __stdcall LumiMysql_Rollback(HMySQLDB ADB);
+LUMI_API int __stdcall LumiMysql_IsAutoCommit(HMySQLDB ADB);
 
 /* ---- Interrupt ---- */
 
-SC_API int __stdcall SCMY_Kill(HMySQLDB ADB);
+LUMI_API int __stdcall LumiMysql_Kill(HMySQLDB ADB);
 
 /* ---- Metadata (JSON) ---- */
 
-SC_API int __stdcall SCMY_GetTables(HMySQLDB ADB, wchar_t* ABuf, int ABufLen);
-SC_API int __stdcall SCMY_GetColumns(HMySQLDB ADB, const wchar_t* ATable,
+LUMI_API int __stdcall LumiMysql_GetTables(HMySQLDB ADB, wchar_t* ABuf, int ABufLen);
+LUMI_API int __stdcall LumiMysql_GetColumns(HMySQLDB ADB, const wchar_t* ATable,
     wchar_t* ABuf, int ABufLen);
-SC_API int __stdcall SCMY_GetIndexes(HMySQLDB ADB, const wchar_t* ATable,
+LUMI_API int __stdcall LumiMysql_GetIndexes(HMySQLDB ADB, const wchar_t* ATable,
     wchar_t* ABuf, int ABufLen);
-SC_API int __stdcall SCMY_GetForeignKeys(HMySQLDB ADB, const wchar_t* ATable,
+LUMI_API int __stdcall LumiMysql_GetForeignKeys(HMySQLDB ADB, const wchar_t* ATable,
     wchar_t* ABuf, int ABufLen);
-SC_API int __stdcall SCMY_GetTriggers(HMySQLDB ADB, const wchar_t* ATable,
+LUMI_API int __stdcall LumiMysql_GetTriggers(HMySQLDB ADB, const wchar_t* ATable,
     wchar_t* ABuf, int ABufLen);
-SC_API int __stdcall SCMY_GetDBInfo(HMySQLDB ADB, wchar_t* ABuf, int ABufLen);
-SC_API int __stdcall SCMY_GetTableSQL(HMySQLDB ADB, const wchar_t* ATable,
+LUMI_API int __stdcall LumiMysql_GetDBInfo(HMySQLDB ADB, wchar_t* ABuf, int ABufLen);
+LUMI_API int __stdcall LumiMysql_GetTableSQL(HMySQLDB ADB, const wchar_t* ATable,
     wchar_t* ABuf, int ABufLen);
-SC_API int __stdcall SCMY_GetTableInfo(HMySQLDB ADB, const wchar_t* ATable,
+LUMI_API int __stdcall LumiMysql_GetTableInfo(HMySQLDB ADB, const wchar_t* ATable,
     wchar_t* ABuf, int ABufLen);
 
 #ifdef __cplusplus
 }
 #endif
 
-#endif /* SC_MYSQL_H */
+#endif /* LUMI_MYSQL_H */

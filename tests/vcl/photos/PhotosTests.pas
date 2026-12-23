@@ -174,7 +174,7 @@ begin
   begin
     var Width, Height: Integer;
     var Pixels: TArray<Cardinal>;
-    Chk.IsTrue(SCDecodeImageToBuffer(Photo(I), Width, Height, Pixels), 'decoded');
+    Chk.IsTrue(DecodeImageToBuffer(Photo(I), Width, Height, Pixels), 'decoded');
     Chk.AreEqual(if I >= 5 then 32 else 64, Width, 'width');
     var Seen := '';
     for var J := 0 to 3 do

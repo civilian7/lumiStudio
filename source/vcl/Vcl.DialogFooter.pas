@@ -4,7 +4,7 @@
 /// <remarks>
 ///   사용 예:
 ///     FFooter := TDialogFooter.Create(Self, [dbOK, dbCancel, dbTest]);
-///     FFooter.OnClick := SCEvent(FFooter, procedure(ABtn: TDialogButton)
+///     FFooter.OnClick := MapEvent(FFooter, procedure(ABtn: TDialogButton)
 ///       begin
 ///         if ABtn = dbTest then DoTest;
 ///       end);
@@ -62,7 +62,7 @@ type
   /// </summary>
   TDialogButtonClick = procedure(AButton: TDialogButton) of object;
 
-  /// <summary><see cref="TDialogButtonClick"/> 와 같은 인자의 익명 메서드 — <see cref="SCEvent"/> 로 건다.</summary>
+  /// <summary><see cref="TDialogButtonClick"/> 와 같은 인자의 익명 메서드 — <see cref="MapEvent"/> 로 건다.</summary>
   TDialogButtonClickProc = reference to procedure(AButton: TDialogButton);
 
   /// <summary>
@@ -273,7 +273,7 @@ resourcestring
 /// <param name="AOwner">람다를 쥔 어댑터의 주인 — 보통 푸터 자신. 주인이 해제될 때 람다도 풀린다.</param>
 /// <param name="AProc">부를 람다.</param>
 /// <returns>이벤트 프로퍼티에 대입할 메서드 포인터.</returns>
-function SCEvent(AOwner: TComponent; const AProc: TDialogButtonClickProc): TDialogButtonClick; overload;
+function MapEvent(AOwner: TComponent; const AProc: TDialogButtonClickProc): TDialogButtonClick; overload;
 
 implementation
 
@@ -291,7 +291,7 @@ uses
 {$ENDREGION}
 
 type
-  { 람다 하나를 쥐고 TDialogButtonClick 로 내놓는 어댑터 — Vcl.ControlEvents.SCEvent 와 같은 짜임(주인과 함께 해제). }
+  { 람다 하나를 쥐고 TDialogButtonClick 로 내놓는 어댑터 — Vcl.ControlEvents.MapEvent 와 같은 짜임(주인과 함께 해제). }
   TDialogButtonClickAdapter = class(TComponent)
   public
     Proc: TDialogButtonClickProc;
@@ -305,12 +305,12 @@ begin
   LProc(AButton);
 end;
 
-function SCEvent(AOwner: TComponent; const AProc: TDialogButtonClickProc): TDialogButtonClick;
+function MapEvent(AOwner: TComponent; const AProc: TDialogButtonClickProc): TDialogButtonClick;
 begin
   Result := nil;
   if Assigned(AProc) then
   begin
-    SCEventCheckOwner(AOwner);
+    MapEventCheckOwner(AOwner);
     var LAdapter := TDialogButtonClickAdapter.Create(AOwner);
     LAdapter.Proc := AProc;
     Result := LAdapter.Invoke;
@@ -318,7 +318,7 @@ begin
 end;
 
 const
-  { 주의: 기본값은 <b>고밀도(compact)</b> 다 — 라이브러리 전역 기본(SCControlDensity)과 같은 자리에
+  { 주의: 기본값은 <b>고밀도(compact)</b> 다 — 라이브러리 전역 기본(ControlDensity)과 같은 자리에
     서게 한다. 밀도가 해석되면 RelayoutForDensity 가 그 단계 값으로 다시 잡지만, 해석 전
     한 프레임 동안에도 넉넉한 모습이 보였다가 줄어드는 일이 없어야 한다.
     (normal 단계 값은 아래 case 문의 csMedium 에 있다.) }
@@ -538,8 +538,8 @@ begin
   { 주의: 밀도 <b>전 단계</b>를 여기서 처리한다 — compact 가 아닐 때 그냥 빠져나가면
     밀도를 올려도 푸터만 그대로라 본문과 리듬이 어긋난다. 버튼 높이는 밀도→크기 단계에서 오고, 나머지 치수는
     그 단계에 맞춰 함께 움직인다. }
-  var LSize := SCDensityToSize(ResolvedDensity);
-  var LBtnHeight := SCControlHeight(LSize, ScPPI);
+  var LSize := DensityToSize(ResolvedDensity);
+  var LBtnHeight := ControlHeightFor(LSize, ControlPPI);
 
   // 주의: 최소 폭은 넉넉히 잡는다. 글자는 PreferredWidth 가 지켜 주지만, 짧은 캡션에서
   // 버튼이 옹색해 보이지 않으려면 바닥이 필요하다.
@@ -1135,9 +1135,9 @@ initialization
   DialogFooterResStrings[1].Res := @SDialogFooterBtnTest; DialogFooterResStrings[1].Name := 'SDialogFooterBtnTest';
   DialogFooterResStrings[2].Res := @SDialogFooterBtnApply; DialogFooterResStrings[2].Name := 'SDialogFooterBtnApply';
   DialogFooterResStrings[3].Res := @SDialogFooterBtnSave; DialogFooterResStrings[3].Name := 'SDialogFooterBtnSave';
-  SCRegisterResStrings('Vcl.DialogFooter', DialogFooterResStrings);
+  RegisterLangStrings('Vcl.DialogFooter', DialogFooterResStrings);
 
 finalization
-  SCUnregisterResStrings(DialogFooterResStrings);
+  UnregisterLangStrings(DialogFooterResStrings);
 
 end.

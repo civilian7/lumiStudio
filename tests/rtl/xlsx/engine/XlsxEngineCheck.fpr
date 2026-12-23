@@ -84,7 +84,7 @@ function CellStr(ASheet: HXlsxSheet; ARow, ACol: Integer): string;
 begin
   var LBuf: array[0..1023] of WideChar;
   LBuf[0] := #0;
-  SCXLSX_GetCellAsString(ASheet, ARow, ACol, @LBuf[0], Length(LBuf));
+  XLSX_GetCellAsString(ASheet, ARow, ACol, @LBuf[0], Length(LBuf));
   Result := PWideChar(@LBuf[0]);
 end;
 
@@ -218,28 +218,28 @@ const
 begin
   var LFile := TempXlsx('write');
   try
-    var LBook := SCXLSX_Create(PChar(LFile));
-    SameInt('write: rename the new sheet', SCXLSX_OK, SCXLSX_RenameSheet(LBook, 'Sheet1', '자료'));
-    var LSheet := SCXLSX_OpenSheet(LBook, 0);
+    var LBook := XLSX_Create(PChar(LFile));
+    SameInt('write: rename the new sheet', XLSX_OK, XLSX_RenameSheet(LBook, 'Sheet1', '자료'));
+    var LSheet := XLSX_OpenSheet(LBook, 0);
     for var I := 0 to High(TEXTS) do
     begin
-      SCXLSX_SetCellString(LSheet, I + 1, 1, PChar(TEXTS[I]));
+      XLSX_SetCellString(LSheet, I + 1, 1, PChar(TEXTS[I]));
     end;
 
     for var I := 0 to High(FLOATS) do
     begin
-      SCXLSX_SetCellFloat(LSheet, I + 1, 2, FLOATS[I]);
+      XLSX_SetCellFloat(LSheet, I + 1, 2, FLOATS[I]);
     end;
 
-    SCXLSX_SetCellInt(LSheet, 1, 3, -9007199254740993);
-    SCXLSX_SetCellBool(LSheet, 2, 3, 1);
+    XLSX_SetCellInt(LSheet, 1, 3, -9007199254740993);
+    XLSX_SetCellBool(LSheet, 2, 3, 1);
     // 거꾸로 쓰기 — 뒤 열·위 행을 나중에.
-    SCXLSX_SetCellString(LSheet, 3, 5, 'E3');
-    SCXLSX_SetCellString(LSheet, 3, 4, 'D3');
-    SameInt('write: save', SCXLSX_OK, SCXLSX_Save(LBook));
-    SCXLSX_Close(LBook);
+    XLSX_SetCellString(LSheet, 3, 5, 'E3');
+    XLSX_SetCellString(LSheet, 3, 4, 'D3');
+    SameInt('write: save', XLSX_OK, XLSX_Save(LBook));
+    XLSX_Close(LBook);
 
-    LBook := SCXLSX_Open(PChar(LFile));
+    LBook := XLSX_Open(PChar(LFile));
     Check(LBook <> nil, 'write: the saved file opens again');
     if LBook = nil then
     begin
@@ -247,7 +247,7 @@ begin
     end;
 
     try
-      LSheet := SCXLSX_OpenSheetByName(LBook, '자료');
+      LSheet := XLSX_OpenSheetByName(LBook, '자료');
       Check(LSheet <> nil, 'write: the renamed sheet is found');
       if LSheet = nil then
       begin
@@ -261,20 +261,20 @@ begin
 
       for var I := 0 to High(FLOATS) do
       begin
-        Check(BitsOf(FLOATS[I]) = BitsOf(SCXLSX_GetCellAsFloat(LSheet, I + 1, 2)), 'write: double ' + IntToStr(I));
+        Check(BitsOf(FLOATS[I]) = BitsOf(XLSX_GetCellAsFloat(LSheet, I + 1, 2)), 'write: double ' + IntToStr(I));
       end;
 
-      SameInt('write: Int64 beyond 2^53', -9007199254740993, SCXLSX_GetCellAsInt(LSheet, 1, 3));
-      SameInt('write: boolean cell type', SCXLSX_CELL_BOOLEAN, SCXLSX_GetCellType(LSheet, 2, 3));
+      SameInt('write: Int64 beyond 2^53', -9007199254740993, XLSX_GetCellAsInt(LSheet, 1, 3));
+      SameInt('write: boolean cell type', XLSX_CELL_BOOLEAN, XLSX_GetCellType(LSheet, 2, 3));
       Same('write: boolean as text', 'true', CellStr(LSheet, 2, 3));
       Same('write: D3 written after E3', 'D3', CellStr(LSheet, 3, 4));
       Same('write: E3', 'E3', CellStr(LSheet, 3, 5));
       var LRows, LCols: Integer;
-      SCXLSX_GetSheetDimension(LSheet, LRows, LCols);
+      XLSX_GetSheetDimension(LSheet, LRows, LCols);
       SameInt('write: dimension rows', 6, LRows);
       SameInt('write: dimension columns', 5, LCols);
     finally
-      SCXLSX_Close(LBook);
+      XLSX_Close(LBook);
     end;
   finally
     TFile.Delete(LFile);
@@ -288,26 +288,26 @@ begin
     var LDay := EncodeDate(2025, 1, 20);
     var LMoment := EncodeDateTime(2025, 1, 20, 13, 30, 0, 0);
     var LEarly := EncodeDate(1900, 2, 28);
-    var LBook := SCXLSX_Create(PChar(LFile));
-    var LSheet := SCXLSX_OpenSheet(LBook, 0);
-    SCXLSX_SetCellDate(LSheet, 1, 1, LDay);
-    SCXLSX_SetCellDate(LSheet, 2, 1, LMoment);
-    SCXLSX_SetCellDate(LSheet, 3, 1, LEarly);
-    SCXLSX_Save(LBook);
-    SCXLSX_Close(LBook);
+    var LBook := XLSX_Create(PChar(LFile));
+    var LSheet := XLSX_OpenSheet(LBook, 0);
+    XLSX_SetCellDate(LSheet, 1, 1, LDay);
+    XLSX_SetCellDate(LSheet, 2, 1, LMoment);
+    XLSX_SetCellDate(LSheet, 3, 1, LEarly);
+    XLSX_Save(LBook);
+    XLSX_Close(LBook);
 
-    LBook := SCXLSX_Open(PChar(LFile));
+    LBook := XLSX_Open(PChar(LFile));
     try
-      LSheet := SCXLSX_OpenSheet(LBook, 0);
-      SameInt('date: a date is a date cell', SCXLSX_CELL_DATE, SCXLSX_GetCellType(LSheet, 1, 1));
-      SameInt('date: a date and time is a date cell', SCXLSX_CELL_DATE, SCXLSX_GetCellType(LSheet, 2, 1));
-      Check(Double(LDay) = SCXLSX_GetCellAsDate(LSheet, 1, 1), 'date: the date reads back');
-      Check(Abs(Double(LMoment) - SCXLSX_GetCellAsDate(LSheet, 2, 1)) <= 1e-9, 'date: the date and time read back');
+      LSheet := XLSX_OpenSheet(LBook, 0);
+      SameInt('date: a date is a date cell', XLSX_CELL_DATE, XLSX_GetCellType(LSheet, 1, 1));
+      SameInt('date: a date and time is a date cell', XLSX_CELL_DATE, XLSX_GetCellType(LSheet, 2, 1));
+      Check(Double(LDay) = XLSX_GetCellAsDate(LSheet, 1, 1), 'date: the date reads back');
+      Check(Abs(Double(LMoment) - XLSX_GetCellAsDate(LSheet, 2, 1)) <= 1e-9, 'date: the date and time read back');
       // 엑셀 직렬 59 = 1900-02-28 (직렬 60 은 없는 1900-02-29).
-      Check(SCXLSX_GetCellAsFloat(LSheet, 3, 1) = 59, 'date: 1900-02-28 is serial 59');
-      Check(Double(LEarly) = SCXLSX_GetCellAsDate(LSheet, 3, 1), 'date: 1900-02-28 reads back');
+      Check(XLSX_GetCellAsFloat(LSheet, 3, 1) = 59, 'date: 1900-02-28 is serial 59');
+      Check(Double(LEarly) = XLSX_GetCellAsDate(LSheet, 3, 1), 'date: 1900-02-28 reads back');
     finally
-      SCXLSX_Close(LBook);
+      XLSX_Close(LBook);
     end;
   finally
     TFile.Delete(LFile);
@@ -320,12 +320,12 @@ begin
     '<c r="C1" s="1"><v>3</v></c></row><row r="2" spans="1:3" ht="30" customHeight="1"><c r="A2"><v>1</v></c></row>' +
     '</sheetData>');
   try
-    var LBook := SCXLSX_Open(PChar(LFile));
-    var LSheet := SCXLSX_OpenSheet(LBook, 0);
-    SameInt('edit: set a text cell', SCXLSX_OK, SCXLSX_SetCellString(LSheet, 1, 3, 'x & y'));
-    SameInt('edit: set a number cell in a new row', SCXLSX_OK, SCXLSX_SetCellInt(LSheet, 5, 1, 7));
-    SameInt('edit: save the edited workbook', SCXLSX_OK, SCXLSX_Save(LBook));
-    SCXLSX_Close(LBook);
+    var LBook := XLSX_Open(PChar(LFile));
+    var LSheet := XLSX_OpenSheet(LBook, 0);
+    SameInt('edit: set a text cell', XLSX_OK, XLSX_SetCellString(LSheet, 1, 3, 'x & y'));
+    SameInt('edit: set a number cell in a new row', XLSX_OK, XLSX_SetCellInt(LSheet, 5, 1, 7));
+    SameInt('edit: save the edited workbook', XLSX_OK, XLSX_Save(LBook));
+    XLSX_Close(LBook);
 
     var LText: string;
     Check(ReadPart(LFile, 'docProps/custom.xml', LText), 'edit: an extra part is kept');
@@ -346,16 +346,16 @@ begin
     Check(LText.Contains('<c r="C1" s="1" t="inlineStr">'), 'edit: an edited cell keeps its style');
     Check(LText.Contains('<dimension ref="A1:C5"/>'), 'edit: the dimension is updated');
 
-    LBook := SCXLSX_Open(PChar(LFile));
+    LBook := XLSX_Open(PChar(LFile));
     try
-      LSheet := SCXLSX_OpenSheet(LBook, 0);
+      LSheet := XLSX_OpenSheet(LBook, 0);
       Same('edit: shared string reads back', 'hello', CellStr(LSheet, 1, 1));
       Same('edit: formula value reads back', '5', CellStr(LSheet, 1, 2));
       Same('edit: edited text reads back', 'x & y', CellStr(LSheet, 1, 3));
-      SameInt('edit: new number reads back', 7, SCXLSX_GetCellAsInt(LSheet, 5, 1));
-      SameInt('edit: merged cell count', 1, SCXLSX_GetMergedCellCount(LSheet));
+      SameInt('edit: new number reads back', 7, XLSX_GetCellAsInt(LSheet, 5, 1));
+      SameInt('edit: merged cell count', 1, XLSX_GetMergedCellCount(LSheet));
     finally
-      SCXLSX_Close(LBook);
+      XLSX_Close(LBook);
     end;
   finally
     TFile.Delete(LFile);
@@ -368,16 +368,16 @@ begin
   var LFile := BuildRichXlsx('<sheetData><row r="1"><c r="A1"><f>1+1</f><v/></c><c r="B1" t="inlineStr"></c>' +
     '<c r="C1" s="1" t="n"/><c r="D1" t="str"><f>"a"</f><v>a</v></c></row></sheetData>');
   try
-    var LBook := SCXLSX_Open(PChar(LFile));
+    var LBook := XLSX_Open(PChar(LFile));
     try
-      var LSheet := SCXLSX_OpenSheet(LBook, 0);
-      SameInt('read: a formula without a value is empty', SCXLSX_CELL_EMPTY, SCXLSX_GetCellType(LSheet, 1, 1));
-      SameInt('read: an inline string without text is empty', SCXLSX_CELL_EMPTY, SCXLSX_GetCellType(LSheet, 1, 2));
-      SameInt('read: a number cell without a value is empty', SCXLSX_CELL_EMPTY, SCXLSX_GetCellType(LSheet, 1, 3));
-      SameInt('read: a text formula result is a string', SCXLSX_CELL_STRING, SCXLSX_GetCellType(LSheet, 1, 4));
+      var LSheet := XLSX_OpenSheet(LBook, 0);
+      SameInt('read: a formula without a value is empty', XLSX_CELL_EMPTY, XLSX_GetCellType(LSheet, 1, 1));
+      SameInt('read: an inline string without text is empty', XLSX_CELL_EMPTY, XLSX_GetCellType(LSheet, 1, 2));
+      SameInt('read: a number cell without a value is empty', XLSX_CELL_EMPTY, XLSX_GetCellType(LSheet, 1, 3));
+      SameInt('read: a text formula result is a string', XLSX_CELL_STRING, XLSX_GetCellType(LSheet, 1, 4));
       Same('read: the text formula result', 'a', CellStr(LSheet, 1, 4));
     finally
-      SCXLSX_Close(LBook);
+      XLSX_Close(LBook);
     end;
   finally
     TFile.Delete(LFile);
@@ -389,14 +389,14 @@ begin
   var LFile := BuildRichXlsx('<sheetData/>');
   try
     var LBefore := TFile.ReadAllBytes(LFile);
-    var LBook := SCXLSX_Open(PChar(LFile));
+    var LBook := XLSX_Open(PChar(LFile));
     try
-      SameInt('opened: adding a sheet is refused', SCXLSX_NOT_SUPPORTED, SCXLSX_AddSheet(LBook, 'New'));
-      SameInt('opened: renaming a sheet is refused', SCXLSX_NOT_SUPPORTED, SCXLSX_RenameSheet(LBook, '표', 'X'));
+      SameInt('opened: adding a sheet is refused', XLSX_NOT_SUPPORTED, XLSX_AddSheet(LBook, 'New'));
+      SameInt('opened: renaming a sheet is refused', XLSX_NOT_SUPPORTED, XLSX_RenameSheet(LBook, '표', 'X'));
       // 아무것도 고치지 않았으면 저장은 파일을 건드리지 않는다.
-      SameInt('opened: saving without changes', SCXLSX_OK, SCXLSX_Save(LBook));
+      SameInt('opened: saving without changes', XLSX_OK, XLSX_Save(LBook));
     finally
-      SCXLSX_Close(LBook);
+      XLSX_Close(LBook);
     end;
 
     SameInt('opened: an unchanged file is not written again', Length(LBefore), Length(TFile.ReadAllBytes(LFile)));
@@ -409,17 +409,17 @@ procedure SaveFailureLeavesNoFile;
 begin
   var LDir := TPath.Combine(TempFolder, 'xlsxengine-missing-' + IntToStr(Random(MaxInt)));
   var LFile := TPath.Combine(LDir, 'x.xlsx');
-  var LBook := SCXLSX_Create(PChar(LFile));
+  var LBook := XLSX_Create(PChar(LFile));
   try
-    var LSheet := SCXLSX_OpenSheet(LBook, 0);
-    SCXLSX_SetCellInt(LSheet, 1, 1, 1);
-    SameInt('save: into a missing folder fails', SCXLSX_ERROR, SCXLSX_Save(LBook));
+    var LSheet := XLSX_OpenSheet(LBook, 0);
+    XLSX_SetCellInt(LSheet, 1, 1, 1);
+    SameInt('save: into a missing folder fails', XLSX_ERROR, XLSX_Save(LBook));
     var LBuf: array[0..511] of WideChar;
     LBuf[0] := #0;
-    SameInt('save: the last error is there', SCXLSX_OK, SCXLSX_GetLastError(LBook, @LBuf[0], Length(LBuf)));
+    SameInt('save: the last error is there', XLSX_OK, XLSX_GetLastError(LBook, @LBuf[0], Length(LBuf)));
     Check(string(PWideChar(@LBuf[0])) <> '', 'save: the failure has a reason');
   finally
-    SCXLSX_Close(LBook);
+    XLSX_Close(LBook);
   end;
 
   Check(not TDirectory.Exists(LDir), 'save: a failed save leaves nothing behind');

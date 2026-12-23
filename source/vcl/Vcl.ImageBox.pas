@@ -32,10 +32,10 @@ uses
 
 const
   /// <summary>Zoom 모드의 최소 배율(5%).</summary>
-  SC_IMAGE_ZOOM_MIN = 0.05;
+  IMAGE_ZOOM_MIN = 0.05;
 
   /// <summary>Zoom 모드의 최대 배율(4000%).</summary>
-  SC_IMAGE_ZOOM_MAX = 40.0;
+  IMAGE_ZOOM_MAX = 40.0;
 
 type
   /// <summary>줌 오버레이 바에서 눌린 부분.</summary>
@@ -810,13 +810,13 @@ begin
   end;
 
   { 아주 큰 그림은 맞춤이 이미 최소 배율보다 작다 — 거기서 튀지 않게 맞춤까지는 허용한다. }
-  var LLowest := SC_IMAGE_ZOOM_MIN;
+  var LLowest := IMAGE_ZOOM_MIN;
   if FitZoom > 0 then
   begin
     LLowest := Min(LLowest, FitZoom);
   end;
 
-  AZoom := EnsureRange(AZoom, LLowest, SC_IMAGE_ZOOM_MAX);
+  AZoom := EnsureRange(AZoom, LLowest, IMAGE_ZOOM_MAX);
   FOffset.X := Round(APoint.X - (APoint.X - FOffset.X) * (AZoom / FZoom));
   FOffset.Y := Round(APoint.Y - (APoint.Y - FOffset.Y) * (AZoom / FZoom));
   FZoom := AZoom;
@@ -959,7 +959,7 @@ begin
   end;
 
   var LT := EnsureRange((AX - LTrack.Left) / LTrack.Width, 0.0, 1.0);
-  Result := SC_IMAGE_ZOOM_MIN * Power(SC_IMAGE_ZOOM_MAX / SC_IMAGE_ZOOM_MIN, LT);
+  Result := IMAGE_ZOOM_MIN * Power(IMAGE_ZOOM_MAX / IMAGE_ZOOM_MIN, LT);
 end;
 
 function TImageBox.ZoomBarPartAt(AX, AY: Integer): TImageZoomPart;
@@ -1032,15 +1032,15 @@ begin
 
   var LR := LBar.Height div 2;
   var LFg: TColor;
-  SCResolveColor(LButtonStyle.Fg, Theme('text'), LFg);
+  ResolveStyleColor(LButtonStyle.Fg, Theme('text'), LFg);
 
   { 이미지 위에 얹히므로 불투명 알약으로 깐다 — 반투명이면 밝은 사진 위에서 안 보인다. }
   var LBoxBg: TColor;
-  SCResolveColor(LBoxStyle.Bg, Theme('surface'), LBoxBg);
+  ResolveStyleColor(LBoxStyle.Bg, Theme('surface'), LBoxBg);
   D2D.FillRoundRect(LBar, LR, LBoxBg, 0.94);
 
   var LBoxBorder: TColor;
-  SCResolveColor(LBoxStyle.BorderColor, Theme('border'), LBoxBorder);
+  ResolveStyleColor(LBoxStyle.BorderColor, Theme('border'), LBoxBorder);
   D2D.DrawRoundRectOutline(LBar, LR, LBoxBorder, 1.0, 1.0);
 
   var LCY := LBar.Top + LBar.Height div 2;
@@ -1048,11 +1048,11 @@ begin
 
   { [-] 축소 }
   var LOutCX := ZoomBarButtonRect(izpZoomOut).CenterPoint.X;
-  D2D.DrawLine(LOutCX - LSign, LCY, LOutCX + LSign, LCY, LFg, 1.0, SC_STROKE_THIN);
+  D2D.DrawLine(LOutCX - LSign, LCY, LOutCX + LSign, LCY, LFg, 1.0, STROKE_THIN);
 
   { [+] 확대 }
   var LInCX := ZoomBarButtonRect(izpZoomIn).CenterPoint.X;
-  D2D.DrawPlus(LInCX, LCY, LSign * 2, LFg, 1.0, SC_STROKE_THIN);
+  D2D.DrawPlus(LInCX, LCY, LSign * 2, LFg, 1.0, STROKE_THIN);
 
   { [1:1] 원본 크기 }
   D2D.SetFont(Font.Name, Font.Size);
@@ -1067,8 +1067,8 @@ begin
     begin
       var LCornerX := LFitCX + LSideX * LSign;
       var LCornerY := LCY + LSideY * LSign;
-      D2D.DrawLine(LCornerX, LCornerY, LCornerX - LSideX * LArm, LCornerY, LFg, 1.0, SC_STROKE_THIN);
-      D2D.DrawLine(LCornerX, LCornerY, LCornerX, LCornerY - LSideY * LArm, LFg, 1.0, SC_STROKE_THIN);
+      D2D.DrawLine(LCornerX, LCornerY, LCornerX - LSideX * LArm, LCornerY, LFg, 1.0, STROKE_THIN);
+      D2D.DrawLine(LCornerX, LCornerY, LCornerX, LCornerY - LSideY * LArm, LFg, 1.0, STROKE_THIN);
     end;
   end;
 
@@ -1076,13 +1076,13 @@ begin
   if FOpensWindow then
   begin
     var LCX := ZoomBarButtonRect(izpWindow).CenterPoint.X;
-    D2D.DrawLine(LCX - 1, LCY - LSign + 1, LCX - LSign, LCY - LSign + 1, LFg, 1.0, SC_STROKE_THIN);
-    D2D.DrawLine(LCX - LSign, LCY - LSign + 1, LCX - LSign, LCY + LSign, LFg, 1.0, SC_STROKE_THIN);
-    D2D.DrawLine(LCX - LSign, LCY + LSign, LCX + LSign - 1, LCY + LSign, LFg, 1.0, SC_STROKE_THIN);
-    D2D.DrawLine(LCX + LSign - 1, LCY + LSign, LCX + LSign - 1, LCY + 1, LFg, 1.0, SC_STROKE_THIN);
-    D2D.DrawLine(LCX, LCY, LCX + LSign, LCY - LSign, LFg, 1.0, SC_STROKE_THIN);
-    D2D.DrawLine(LCX + LSign, LCY - LSign, LCX + LSign - LArm, LCY - LSign, LFg, 1.0, SC_STROKE_THIN);
-    D2D.DrawLine(LCX + LSign, LCY - LSign, LCX + LSign, LCY - LSign + LArm, LFg, 1.0, SC_STROKE_THIN);
+    D2D.DrawLine(LCX - 1, LCY - LSign + 1, LCX - LSign, LCY - LSign + 1, LFg, 1.0, STROKE_THIN);
+    D2D.DrawLine(LCX - LSign, LCY - LSign + 1, LCX - LSign, LCY + LSign, LFg, 1.0, STROKE_THIN);
+    D2D.DrawLine(LCX - LSign, LCY + LSign, LCX + LSign - 1, LCY + LSign, LFg, 1.0, STROKE_THIN);
+    D2D.DrawLine(LCX + LSign - 1, LCY + LSign, LCX + LSign - 1, LCY + 1, LFg, 1.0, STROKE_THIN);
+    D2D.DrawLine(LCX, LCY, LCX + LSign, LCY - LSign, LFg, 1.0, STROKE_THIN);
+    D2D.DrawLine(LCX + LSign, LCY - LSign, LCX + LSign - LArm, LCY - LSign, LFg, 1.0, STROKE_THIN);
+    D2D.DrawLine(LCX + LSign, LCY - LSign, LCX + LSign, LCY - LSign + LArm, LFg, 1.0, STROKE_THIN);
   end;
 
   { 트랙 + 썸 }
@@ -1096,12 +1096,12 @@ begin
   var LLineH := Max(2, MulDiv(2, CurrentPPI, 96));
 
   var LTrackColor: TColor;
-  SCResolveColor(LSepStyle.BorderColor, Theme('border'), LTrackColor);
+  ResolveStyleColor(LSepStyle.BorderColor, Theme('border'), LTrackColor);
   D2D.FillRoundRect(Rect(LTrack.Left, LMidY - LLineH div 2, LTrack.Right, LMidY + LLineH div 2),
     LLineH div 2, LTrackColor);
 
   { 배율 → 트랙 위치. ZoomFromTrackX 의 역함수다 — 한쪽만 고치면 썸이 실제 배율과 어긋난다. }
-  var LT := Ln(Max(ShownZoom, SC_IMAGE_ZOOM_MIN) / SC_IMAGE_ZOOM_MIN) / Ln(SC_IMAGE_ZOOM_MAX / SC_IMAGE_ZOOM_MIN);
+  var LT := Ln(Max(ShownZoom, IMAGE_ZOOM_MIN) / IMAGE_ZOOM_MIN) / Ln(IMAGE_ZOOM_MAX / IMAGE_ZOOM_MIN);
   LT := EnsureRange(LT, 0.0, 1.0);
 
   var LThumbR := MulDiv(ZOOMBAR_THUMB, CurrentPPI, 96) div 2;
@@ -1109,7 +1109,7 @@ begin
 
   var LThumbRect := Rect(LThumbX - LThumbR, LMidY - LThumbR, LThumbX + LThumbR, LMidY + LThumbR);
   var LThumbFill: TColor;
-  SCResolveColor(LScrollStyle.Fg, Theme('accent'), LThumbFill);
+  ResolveStyleColor(LScrollStyle.Fg, Theme('accent'), LThumbFill);
   D2D.FillCircle(LThumbX, LMidY, LThumbR, LThumbFill);
   D2D.DrawEllipse(LThumbRect, LTrackColor, 1.0, 1.0);
 end;
@@ -1123,7 +1123,7 @@ procedure TImageBox.DoPaintD2D(ACanvas: TD2DCanvas);
 begin
   var LStyle := ResolvedStyle(ssNormal);
   var LBg: TColor;
-  SCResolveColor(LStyle.Bg, Theme('bg'), LBg);
+  ResolveStyleColor(LStyle.Bg, Theme('bg'), LBg);
   D2D.FillRect(ClientRect, LBg);
 
   EnsureBitmap;
@@ -1138,13 +1138,13 @@ begin
     var LFooterStyle := ResolvedPartStyle('footer', ssNormal);
     var LInfoRect := Rect(0, ClientHeight - InfoBarHeight, ClientWidth, ClientHeight);
     var LFooterBg: TColor;
-    SCResolveColor(LFooterStyle.Bg, Theme('surface'), LFooterBg);
+    ResolveStyleColor(LFooterStyle.Bg, Theme('surface'), LFooterBg);
     D2D.FillRect(LInfoRect, LFooterBg);
     if FInfoText <> '' then
     begin
       D2D.SetFont(Font.Name, Font.Size);
       var LFooterFg: TColor;
-      SCResolveColor(LFooterStyle.Fg, Theme('text.secondary'), LFooterFg);
+      ResolveStyleColor(LFooterStyle.Fg, Theme('text.secondary'), LFooterFg);
       D2D.DrawTextRect(LInfoRect, FInfoText, taCenter, LFooterFg, 0.8, 0, False);
     end;
   end;
@@ -1249,7 +1249,7 @@ end;
 
 procedure TImageBox.SetZoom(AValue: Double);
 begin
-  AValue := EnsureRange(AValue, SC_IMAGE_ZOOM_MIN, SC_IMAGE_ZOOM_MAX);
+  AValue := EnsureRange(AValue, IMAGE_ZOOM_MIN, IMAGE_ZOOM_MAX);
   if not SameValue(FZoom, AValue) then
   begin
     FZoom := AValue;
@@ -2307,7 +2307,7 @@ begin
   if LHover then
   begin
     var LHoverBorder: TColor;
-    SCResolveColor(ResolvedPartStyle('button', ssHover).BorderColor, Theme('accent'), LHoverBorder);
+    ResolveStyleColor(ResolvedPartStyle('button', ssHover).BorderColor, Theme('accent'), LHoverBorder);
     D2D.DrawEllipse(
       Rect(ACX - ARadius, ACY - ARadius, ACX + ARadius, ACY + ARadius),
       LHoverBorder, 0.9, Single(Max(1, MulDiv(1, CurrentPPI, 96))));
@@ -2828,9 +2828,9 @@ initialization
   ImageBoxResStrings[3].Res := @SImageBoxUrlLoadFailedFormat; ImageBoxResStrings[3].Name := 'SImageBoxUrlLoadFailedFormat';
   ImageBoxResStrings[4].Res := @SImageBoxClipboardCopyFailedFormat; ImageBoxResStrings[4].Name := 'SImageBoxClipboardCopyFailedFormat';
   ImageBoxResStrings[5].Res := @SImageBoxClipboardPasteFailedFormat; ImageBoxResStrings[5].Name := 'SImageBoxClipboardPasteFailedFormat';
-  SCRegisterResStrings('Vcl.ImageBox', ImageBoxResStrings);
+  RegisterLangStrings('Vcl.ImageBox', ImageBoxResStrings);
 
 finalization
-  SCUnregisterResStrings(ImageBoxResStrings);
+  UnregisterLangStrings(ImageBoxResStrings);
 
 end.

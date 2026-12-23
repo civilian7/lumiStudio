@@ -228,14 +228,14 @@ begin
   end;
 
   var LAccent: TColor;
-  SCResolveColor(LGlyphStyle.Bg, LAccentDefault, LAccent);
-  { 주의: SCResolveColor 의 결과는 「그릴 색이 있는가」다 — 기본값으로 떨어져도 True. 스타일이 색을
-    <b>지정했는가</b>는 원래 값이 clNone 이 아닌지로 본다(SCMergeStyle 의 「설정됨」 판정과 같다). }
+  ResolveStyleColor(LGlyphStyle.Bg, LAccentDefault, LAccent);
+  { 주의: ResolveStyleColor 의 결과는 「그릴 색이 있는가」다 — 기본값으로 떨어져도 True. 스타일이 색을
+    <b>지정했는가</b>는 원래 값이 clNone 이 아닌지로 본다(MergeStyle 의 「설정됨」 판정과 같다). }
   var LAccentFromStyle := LGlyphStyle.Bg <> clNone;
   var LBorder: TColor;
-  SCResolveColor(LGlyphStyle.BorderColor, LBorderDefault, LBorder);
+  ResolveStyleColor(LGlyphStyle.BorderColor, LBorderDefault, LBorder);
   var LMark: TColor;
-  SCResolveColor(LGlyphStyle.Fg, LMarkDefault, LMark);
+  ResolveStyleColor(LGlyphStyle.Fg, LMarkDefault, LMark);
 
   if AState = cgsUnchecked then
   begin
@@ -365,11 +365,11 @@ begin
   end;
 
   var LAccent: TColor;
-  SCResolveColor(LGlyphStyle.Bg, LAccentDefault, LAccent);
+  ResolveStyleColor(LGlyphStyle.Bg, LAccentDefault, LAccent);
   var LBorder: TColor;
-  SCResolveColor(LGlyphStyle.BorderColor, LBorderDefault, LBorder);
+  ResolveStyleColor(LGlyphStyle.BorderColor, LBorderDefault, LBorder);
   var LMark: TColor;
-  SCResolveColor(LGlyphStyle.Fg, Theme('text.inverse'), LMark);
+  ResolveStyleColor(LGlyphStyle.Fg, Theme('text.inverse'), LMark);
 
   var LOuter := Rect(LCX - LRadius, LCY - LRadius, LCX + LRadius, LCY + LRadius);
 
@@ -418,7 +418,7 @@ begin
 
   if AHot and AEnabled then
   begin
-    LTrack := SCBlendColor(LTrack, clWhite, 0.14);
+    LTrack := BlendColor(LTrack, clWhite, 0.14);
   end;
 
   var LThumb := Theme('text.inverse');
@@ -510,13 +510,13 @@ begin
   var LColor := AColor;
   if LColor = clDefault then
   begin
-    SCResolveColor(LGlyphStyle.Fg, Theme('toggle.fg'), LColor);
+    ResolveStyleColor(LGlyphStyle.Fg, Theme('toggle.fg'), LColor);
   end;
 
   var LFrameBg: TColor;
-  SCResolveColor(LGlyphStyle.Bg, Theme('toggle.hover.bg'), LFrameBg);
+  ResolveStyleColor(LGlyphStyle.Bg, Theme('toggle.hover.bg'), LFrameBg);
   var LFrameBorder: TColor;
-  SCResolveColor(LGlyphStyle.BorderColor, Theme('toggle.border'), LFrameBorder);
+  ResolveStyleColor(LGlyphStyle.BorderColor, Theme('toggle.border'), LFrameBorder);
 
   var LStroke := ScaleW(1, APPI);
 

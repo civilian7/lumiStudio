@@ -1246,7 +1246,7 @@ begin
   if (AIndex < 0) or (AIndex >= WatchExpressions.Count) then
     Exit;
   var Expression := WatchExpressions[AIndex];
-  if not SCInputQuery(DialogCaption(SRes(@SCmdRunAddWatch)), SRes(@SPromptExpression), Expression) then
+  if not InputQuery(DialogCaption(SRes(@SCmdRunAddWatch)), SRes(@SPromptExpression), Expression) then
     Exit;
   if Trim(Expression) = '' then
     WatchExpressions.Delete(AIndex)

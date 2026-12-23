@@ -398,11 +398,11 @@ initialization
   PrintExportResStrings[1].Res := @SPrintExportDoneFormat; PrintExportResStrings[1].Name := 'SPrintExportDoneFormat';
   PrintExportResStrings[2].Res := @SPrintExportImagePngCaption; PrintExportResStrings[2].Name := 'SPrintExportImagePngCaption';
   PrintExportResStrings[3].Res := @SPrintExportDialogFilter; PrintExportResStrings[3].Name := 'SPrintExportDialogFilter';
-  SCRegisterResStrings('Vcl.PrintExport', PrintExportResStrings);
+  RegisterLangStrings('Vcl.PrintExport', PrintExportResStrings);
   { 주의: 이 유닛을 링크한 앱은 PNG 내보내기를 자동으로 얻는다. }
   TPrintExport.RegisterFilter(TPrintPngExportFilter.Create);
 
 finalization
-  SCUnregisterResStrings(PrintExportResStrings);
+  UnregisterLangStrings(PrintExportResStrings);
 
 end.

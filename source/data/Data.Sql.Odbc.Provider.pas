@@ -106,7 +106,7 @@ begin
 
   inherited Create;
 
-  FColor := SCDB_COLOR_NONE;
+  FColor := DB_COLOR_NONE;
   FDatabase := ADatabase;
   FOwnsDatabase := AOwnsDatabase;
   { 일반 ODBC 는 dialect 종속적인 SQL 빌더가 없으므로 MSSQL dialect 를 폴백.
@@ -330,7 +330,7 @@ var
   LURI: string;
 begin
   if not AFilePath.StartsWith('odbc://', True) then
-    raise EOdbcError.Create(SCODBC_MISUSE, 'Invalid ODBC URI: ' + AFilePath);
+    raise EOdbcError.Create(LumiOdbc_MISUSE, 'Invalid ODBC URI: ' + AFilePath);
 
   LDB := TOdbcDatabase.Create;
   try

@@ -93,8 +93,8 @@ end;
 
 procedure TLookupListLink.DataSetChanged;
 begin
-  // 그리드의 그리기가 낸 메아리에 목록을 다시 읽지 않는다(SCIsScanEcho 참조).
-  if SCIsScanEcho(DataSet) then
+  // 그리드의 그리기가 낸 메아리에 목록을 다시 읽지 않는다(IsScanEcho 참조).
+  if IsScanEcho(DataSet) then
   begin
     Exit;
   end;

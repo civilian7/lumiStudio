@@ -1,7 +1,7 @@
 ﻿/// <summary>
 ///   IDatabaseConnection 구현체 5종(SQLite/MySQL/PostgreSQL/ODBC/Oracle)
 ///   공통 베이스.
-///   엔진 prefix(SCSQL_/SCMY_/SCPG_/...) 와 무관하게 텍스트가 동일했던
+///   엔진 prefix(LumiSqlite_/LumiMysql_/LumiPgsql_/...) 와 무관하게 텍스트가 동일했던
 ///   자명한 메서드들(GetConnected/Execute/Interrupt/Close/Commit/Rollback/
 ///   3개 savepoint/BeginTransaction)을 끌어올린 것.
 ///   엔진 차이는 작은 protected 훅으로 흡수한다:
@@ -11,10 +11,10 @@
 ///   - BeginTransactionSQL : BeginTransaction 이 실행할 SQL ('BEGIN' /
 ///     'START TRANSACTION' / 'BEGIN TRANSACTION' / 'SET TRANSACTION READ WRITE').
 ///   주의(엔진 고유 — 베이스로 올리지 않음):
-///   - ODBC 의 Commit/Rollback 은 SCODBC_Commit/SCODBC_Rollback 직접 호출 +
+///   - ODBC 의 Commit/Rollback 은 LumiOdbc_Commit/LumiOdbc_Rollback 직접 호출 +
 ///     예외 발생 형태라 Data.Sql.Odbc.Connection 에서 override 한다.
 ///   - Oracle 의 ReleaseSavepoint 는 no-op. BeginTransaction/Commit/Rollback 은
-///     native SCORA_Begin/Commit/Rollback 직접 호출 형태라 베이스 기본 구현을
+///     native LumiOracle_Begin/Commit/Rollback 직접 호출 형태라 베이스 기본 구현을
 ///     쓰지 않고 Data.Sql.Oracle.Connection 에서 전면 override 한다.
 ///   - FetchRows/Query/QueryResult/QueryResultPaged/FetchMore 는 hot path 이며
 ///     최근 버그 수정이 적용된 코드라 엔진별로 그대로 둔다.

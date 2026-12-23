@@ -39,7 +39,7 @@ type
     FField: THueSatField;
     FBar: TLuminanceBar;
     { 주의: <b>패널이 아니라 견본 격자(1×1)다.</b> <c>TPanel</c> 로 두면 색이 나오지 않는다 —
-      <c>DrawContainerFrame</c> 이 <c>SCResolveColor(스타일.Bg, Color, …)</c> 로 배경을 푸는데
+      <c>DrawContainerFrame</c> 이 <c>ResolveStyleColor(스타일.Bg, Color, …)</c> 로 배경을 푸는데
       <b>스타일시트의 배경이 <c>Color</c> 를 이겨서</b>, 색을 아무리 대입해도 늘 테마 배경
       (흰색)으로 칠해진다.
       주의: <b><c>TPaintBox</c> 는 쓸 수 없다</b> — 그 유닛은 <c>FBControls.Widgets</c> 소속이라
@@ -330,7 +330,7 @@ begin
 
   FUpdating := True;
   try
-    var LHLS := SCColorToHLS(FColor);
+    var LHLS := ColorToHLS(FColor);
 
     { 주의: 회색(채도 0)은 색상이 정의되지 않는다 — 0 으로 떨어뜨리면 평면의 십자선이 왼쪽 끝으로
       튄다. 그럴 땐 지금 보고 있던 색상·채도를 그대로 둔다(Windows 와 같은 감각). }
@@ -374,7 +374,7 @@ begin
   LHLS.Sat := FField.Sat;
   LHLS.Lum := FBar.Lum;
 
-  FColor := SCHLSToColor(LHLS);
+  FColor := HLSToColor(LHLS);
   SyncFromColor(True);
 end;
 
@@ -393,9 +393,9 @@ begin
     (들어올 때 색이 검정이면 평면이 통째로 죽은 것처럼 보인다).
     주의: <b>그때만</b> 가운데로 올린다 — 명도가 중간 어디쯤이면 사용자가 정한 밝기이므로
     건드리지 않는다. }
-  if (FBar.Lum <= 0) or (FBar.Lum >= SC_HLS_MAX) then
+  if (FBar.Lum <= 0) or (FBar.Lum >= HLS_MAX) then
   begin
-    FBar.Lum := SC_HLS_MAX div 2;
+    FBar.Lum := HLS_MAX div 2;
   end;
 
   SyncFromHLS;
@@ -460,9 +460,9 @@ begin
   end;
 
   var LHLS: THLS;
-  LHLS.Hue := ReadEdit(FEditHue, SC_HLS_HUE_MAX, FField.Hue);
-  LHLS.Sat := ReadEdit(FEditSat, SC_HLS_MAX, FField.Sat);
-  LHLS.Lum := ReadEdit(FEditLum, SC_HLS_MAX, FBar.Lum);
+  LHLS.Hue := ReadEdit(FEditHue, HLS_HUE_MAX, FField.Hue);
+  LHLS.Sat := ReadEdit(FEditSat, HLS_MAX, FField.Sat);
+  LHLS.Lum := ReadEdit(FEditLum, HLS_MAX, FBar.Lum);
 
   FUpdating := True;
   try
@@ -474,7 +474,7 @@ begin
     FUpdating := False;
   end;
 
-  FColor := SCHLSToColor(LHLS);
+  FColor := HLSToColor(LHLS);
 
   { 숫자 칸은 사용자가 치는 중이라 다시 쓰지 않는다 — 나머지만 맞춘다. }
   var LRGB := ColorToRGB(FColor);
@@ -503,7 +503,7 @@ begin
 
   FColor := TColor(RGB(LR, LG, LB));
 
-  var LHLS := SCColorToHLS(FColor);
+  var LHLS := ColorToHLS(FColor);
   FUpdating := True;
   try
     FField.SetHueSat(LHLS.Hue, LHLS.Sat);

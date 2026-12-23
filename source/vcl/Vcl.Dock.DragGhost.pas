@@ -75,15 +75,15 @@ type
 
 const
   /// <summary>고스트 채움 알파(0~255).</summary>
-  SC_GHOST_FILL_ALPHA = 60;
+  GHOST_FILL_ALPHA = 60;
   /// <summary>고스트 캡션 밴드 알파.</summary>
-  SC_GHOST_CAPTION_ALPHA = 130;
+  GHOST_CAPTION_ALPHA = 130;
   /// <summary>고스트 테두리 알파.</summary>
-  SC_GHOST_BORDER_ALPHA = 220;
+  GHOST_BORDER_ALPHA = 220;
   /// <summary>고스트 캡션 밴드 높이(96DPI 논리값).</summary>
-  SC_GHOST_CAPTION_H = 26;
+  GHOST_CAPTION_H = 26;
   /// <summary>고스트 테두리 두께(96DPI 논리값).</summary>
-  SC_GHOST_BORDER_W = 2;
+  GHOST_BORDER_W = 2;
 
 implementation
 
@@ -135,17 +135,17 @@ begin
   LAccent := Theme('accent');
   LW := FSize.cx;
   LH := FSize.cy;
-  LCapH := Min(MulDiv(SC_GHOST_CAPTION_H, FPPI, 96), LH);
+  LCapH := Min(MulDiv(GHOST_CAPTION_H, FPPI, 96), LH);
   LThumb := FThumbnail;
 
   FGhost.Render(LW, LH,
     procedure(AD2D: TD2DCanvas)
     begin
       { 인자 순서는 (사각, 색, 알파) — 알파는 0.0~1.0 이다. }
-      AD2D.FillRect(Rect(0, 0, LW, LH), LAccent, SC_GHOST_FILL_ALPHA / 255);
+      AD2D.FillRect(Rect(0, 0, LW, LH), LAccent, GHOST_FILL_ALPHA / 255);
 
       // 캡션 밴드 — 상단을 조금 더 진하게(어느 쪽이 제목인지 알림).
-      AD2D.FillRect(Rect(0, 0, LW, LCapH), LAccent, SC_GHOST_CAPTION_ALPHA / 255);
+      AD2D.FillRect(Rect(0, 0, LW, LCapH), LAccent, GHOST_CAPTION_ALPHA / 255);
 
       // 내용 축소판 — 캡션 밴드 아래 남은 자리에 비율을 지켜 맞춘다.
       if Assigned(LThumb) and (LH > LCapH) then
@@ -159,7 +159,7 @@ begin
       { 주의: 테두리는 <b>선 하나</b>다(사각형 넷을 겹치지 않는다). D2D 는 두께를
         선 자신이 알고, 안쪽 절반만 남기려고 좌표를 보정할 필요도 없다. }
       AD2D.DrawRect(Rect(0, 0, LW, LH), LAccent,
-        SC_GHOST_BORDER_ALPHA / 255, SC_GHOST_BORDER_W * FPPI / 96);
+        GHOST_BORDER_ALPHA / 255, GHOST_BORDER_W * FPPI / 96);
     end);
 end;
 
@@ -186,7 +186,7 @@ begin
   end;
 
   // 커서가 캡션 밴드 안쪽(왼쪽 위)에 오도록 오프셋을 잡는다.
-  FOffset := TPoint.Create(-MulDiv(24, FPPI, 96), -(MulDiv(SC_GHOST_CAPTION_H, FPPI, 96) div 2));
+  FOffset := TPoint.Create(-MulDiv(24, FPPI, 96), -(MulDiv(GHOST_CAPTION_H, FPPI, 96) div 2));
   FVisible := True;
 
   if not Assigned(FGhost) then

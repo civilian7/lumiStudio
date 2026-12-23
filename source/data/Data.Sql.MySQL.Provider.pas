@@ -120,7 +120,7 @@ begin
 
   inherited Create;
 
-  FColor := SCDB_COLOR_NONE;
+  FColor := DB_COLOR_NONE;
   FDatabase := ADatabase;
   FOwnsDatabase := AOwnsDatabase;
   FDialect := TMySQLDialect.Create;
@@ -175,7 +175,7 @@ begin
   FCommandRouter.Add('server_version',
     function(const AParams: string): string
     begin
-      Result := string(SCMY_ServerVersion(MyDatabase.Handle));
+      Result := string(LumiMysql_ServerVersion(MyDatabase.Handle));
     end);
   FCommandRouter.Add('optimize',
     function(const AParams: string): string
@@ -224,7 +224,7 @@ begin
   if not GetConnected then
     Exit('MySQL');
 
-  var LVer := string(SCMY_ServerVersion(MyDatabase.Handle));
+  var LVer := string(LumiMysql_ServerVersion(MyDatabase.Handle));
   if LVer.Contains('MariaDB') then
     Result := 'MariaDB'
   else
@@ -316,7 +316,7 @@ begin
   var LConn := FConnection;
   SetLength(Result, 4);
   Result[0].Name := 'version';
-  Result[0].Value := string(SCMY_ServerVersion(MyDatabase.Handle));
+  Result[0].Value := string(LumiMysql_ServerVersion(MyDatabase.Handle));
   Result[1].Name := 'character_set';
   Result[1].Value := LConn.QueryStr('SELECT @@character_set_database');
   Result[2].Name := 'collation';
@@ -400,26 +400,26 @@ begin
 
   { MariaDB 10.3+ : information_schema.TABLES WHERE TABLE_TYPE='SEQUENCE'.
     형제 메타 메서드(GetTables 등)와 일관되게 MetaHandle 사용 (락 보호된 스냅샷). }
-  if SCMY_Prepare(MyDatabase.MetaHandle,
+  if LumiMysql_Prepare(MyDatabase.MetaHandle,
     'SELECT TABLE_NAME FROM information_schema.TABLES ' +
     'WHERE TABLE_TYPE=''SEQUENCE'' AND TABLE_SCHEMA=DATABASE() ' +
-    'ORDER BY TABLE_NAME', LStmt) <> SCMY_OK then
+    'ORDER BY TABLE_NAME', LStmt) <> LumiMysql_OK then
     begin
       Exit;
     end;
 
   LList := TList<TNavSequenceInfo>.Create;
   try
-    while SCMY_Step(LStmt) = SCMY_ROW do
+    while LumiMysql_Step(LStmt) = LumiMysql_ROW do
     begin
       LSeq := Default(TNavSequenceInfo);
-      LSeq.Name := string(SCMY_ColumnText(LStmt, 0));
+      LSeq.Name := string(LumiMysql_ColumnText(LStmt, 0));
       LList.Add(LSeq);
     end;
     Result := LList.ToArray;
   finally
     LList.Free;
-    SCMY_Finalize(LStmt);
+    LumiMysql_Finalize(LStmt);
   end;
 end;
 
@@ -555,7 +555,7 @@ var
   LDB: TMySQLDatabase;
 begin
   if not AFilePath.StartsWith('mysql://', True) then
-    raise EMySQLError.Create(SCMY_MISUSE, 'Invalid MySQL URI: ' + AFilePath);
+    raise EMySQLError.Create(LumiMysql_MISUSE, 'Invalid MySQL URI: ' + AFilePath);
 
   LDB := TMySQLDatabase.Create;
   try

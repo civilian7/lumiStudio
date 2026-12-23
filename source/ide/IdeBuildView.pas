@@ -228,7 +228,7 @@ begin
   ACanvas.FillRect(ClientRect, Back);
   { the head, tinted with the state's colour }
   var HeadHeight := Scaled(136);
-  ACanvas.FillGradientRect(Rect(0, 0, ClientWidth, HeadHeight), SCBlendColor(Back, PhaseColor, 0.14), Back);
+  ACanvas.FillGradientRect(Rect(0, 0, ClientWidth, HeadHeight), BlendColor(Back, PhaseColor, 0.14), Back);
 
   var Pad := Scaled(24);
   var Radius := Scaled(42);

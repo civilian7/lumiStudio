@@ -21,16 +21,16 @@ const
   ///   주의: 이 값은 실제 종료 코드 <c>0xFFFFFFFF</c> 와 <b>구별되지 않습니다</b>.
   ///   띄우기 실패인지 알아야 하면 <c>TProcResult.SpawnFailed</c> 를 보세요.
   /// </remarks>
-  SC_PROC_SPAWN_FAILED = -1;
+  PROC_SPAWN_FAILED = -1;
 
   /// <summary>제한 시간을 넘겨 트리째 세웠을 때 돌려주는 종료 코드.</summary>
-  SC_PROC_TIMEOUT = -2;
+  PROC_TIMEOUT = -2;
 
   /// <summary>취소 질의가 참을 돌려 트리째 세웠을 때 돌려주는 종료 코드.</summary>
-  SC_PROC_CANCELLED = -3;
+  PROC_CANCELLED = -3;
 
   /// <summary>세션이 모아 두는 stdout/stderr 버퍼의 기본 상한(바이트).</summary>
-  SC_PROC_DEFAULT_MAX_BUFFER = 16 * 1024 * 1024;
+  PROC_DEFAULT_MAX_BUFFER = 16 * 1024 * 1024;
 
 type
   /// <summary>세션 시작 실패, 호출에 맞지 않는 세션 상태, 자식의 표준입력 쓰기 실패를 알리는 예외.</summary>
@@ -90,7 +90,7 @@ type
 
     /// <summary>
     ///   자식을 아예 띄우지 못했으면 True.
-    ///   주의: <c>ExitCode = SC_PROC_SPAWN_FAILED(-1)</c> 만으로는 <b>실제 종료 코드
+    ///   주의: <c>ExitCode = PROC_SPAWN_FAILED(-1)</c> 만으로는 <b>실제 종료 코드
     ///   <c>0xFFFFFFFF</c> 와 구별되지 않습니다</b> — 「없는 프로그램」과 「-1 로 끝난 프로그램」을
     ///   갈라야 하면 이 값을 보세요.
     /// </summary>
@@ -220,7 +220,7 @@ type
     constructor Create(const AExe: string; const AArgs: array of string; const AOptions: TProcOptions); overload;
 
     /// <summary>이미 조립된 명령행 한 줄로 세션을 준비합니다. 아직 띄우지 않습니다.</summary>
-    /// <param name="ACmdLine">명령행 전체. 주의: 인용은 <b>부르는 쪽 책임</b>입니다(<c>SCQuoteArg</c> 를 쓰세요).</param>
+    /// <param name="ACmdLine">명령행 전체. 주의: 인용은 <b>부르는 쪽 책임</b>입니다(<c>QuoteArg</c> 를 쓰세요).</param>
     /// <remarks>
     ///   명령행을 통째로 들고 있는 호출부(설정에 「실행 명령」 한 줄이 저장돼 있는 경우)를 위한 길입니다.
     ///   주의: <c>cmd.exe /c</c> 로 감싸지 마세요 — <c>cmd</c> 는 따옴표가 정확히 둘이 아니면 닫는 따옴표를 벗깁니다.
@@ -307,7 +307,7 @@ type
     /// <param name="AExe">실행 파일</param>
     /// <param name="AArgs">인자 배열</param>
     /// <param name="AOptions">선택 항목</param>
-    /// <returns>종료 코드와 출력. 띄우지 못했으면 <c>SC_PROC_SPAWN_FAILED</c>, 제한 시간을 넘겼으면 <c>SC_PROC_TIMEOUT</c>.</returns>
+    /// <returns>종료 코드와 출력. 띄우지 못했으면 <c>PROC_SPAWN_FAILED</c>, 제한 시간을 넘겼으면 <c>PROC_TIMEOUT</c>.</returns>
     /// <remarks>주의: 자식의 표준입력은 <c>NUL</c> 입니다 — 그러지 않으면 자격 증명을 묻는 도구가 영원히 기다립니다.</remarks>
     class function Exec(const AExe: string; const AArgs: array of string; const AOptions: TProcOptions): TProcResult; overload; static;
 
@@ -320,7 +320,7 @@ type
     class function Exec(const AExe: string; const AArgs: array of string; ATimeoutMs: Cardinal = 30000; const AWorkDir: string = ''): TProcResult; overload; static;
 
     /// <summary>이미 조립된 명령행 한 줄로 캡처 실행합니다.</summary>
-    /// <param name="ACmdLine">명령행 전체. 주의: 인용은 <b>부르는 쪽 책임</b>입니다(<c>SCQuoteArg</c> 를 쓰세요).</param>
+    /// <param name="ACmdLine">명령행 전체. 주의: 인용은 <b>부르는 쪽 책임</b>입니다(<c>QuoteArg</c> 를 쓰세요).</param>
     /// <param name="AOptions">선택 항목</param>
     /// <returns>종료 코드와 출력</returns>
     /// <remarks>주의: <c>cmd.exe /c</c> 로 감싸지 마세요 — <c>cmd</c> 는 따옴표가 정확히 둘이 아니면 닫는 따옴표를 벗깁니다. 셸 기능이 필요하면 <c>cmd.exe</c> 를 대상으로 <b>명시</b>하세요.</remarks>
@@ -333,7 +333,7 @@ type
     /// <param name="AInput">자식 stdin 으로 보낼 바이트. 비면 stdin 은 <c>NUL</c> 입니다.</param>
     /// <param name="AIsCancelled">취소 질의. nil 이면 취소하지 않습니다.</param>
     /// <param name="AOnStdErr">stderr 조각을 읽는 대로 받는 콜백. nil 이면 부르지 않습니다.</param>
-    /// <returns>종료 코드와 바이트 출력. 취소면 <c>SC_PROC_CANCELLED</c>, 제한 시간이면 <c>SC_PROC_TIMEOUT</c>.</returns>
+    /// <returns>종료 코드와 바이트 출력. 취소면 <c>PROC_CANCELLED</c>, 제한 시간이면 <c>PROC_TIMEOUT</c>.</returns>
     /// <remarks>
     ///   주의: stdin 쓰기는 <b>따로 도는 스레드</b>가 한다 — 다 쓰고 나서 읽으면 자식이 stdout 을 가득 채운 채 멈춰 서로 막힌다
     ///   (파이프 버퍼는 4KB).
@@ -407,7 +407,7 @@ type
 
     /// <summary>세션이 모아 두는 stdout/stderr 버퍼의 상한(바이트). 0 이면 무제한.</summary>
     /// <remarks>
-    ///   주의: 기본 <c>SC_PROC_DEFAULT_MAX_BUFFER</c>(16MB). 넘치면 stderr 는 <b>앞쪽을 버리고</b>
+    ///   주의: 기본 <c>PROC_DEFAULT_MAX_BUFFER</c>(16MB). 넘치면 stderr 는 <b>앞쪽을 버리고</b>
     ///   최근 것을 남기고, stdout 은 그때까지 모인 것을 <b>한 줄로 끊어</b> 내보냅니다
     ///   (개행을 한 번도 안 주는 자식이 있기 때문입니다). 어느 쪽이든 로그에 남습니다.
     /// </remarks>
@@ -429,18 +429,18 @@ type
 /// </summary>
 /// <param name="AArg">인용할 인자</param>
 /// <returns>인용이 필요 없으면 원문 그대로, 필요하면 따옴표로 감싼 결과</returns>
-function SCQuoteArg(const AArg: string): string;
+function QuoteArg(const AArg: string): string;
 
-/// <summary>실행 파일과 인자 배열을 하나의 명령행으로 조립합니다(각 조각을 <c>SCQuoteArg</c> 로 인용).</summary>
+/// <summary>실행 파일과 인자 배열을 하나의 명령행으로 조립합니다(각 조각을 <c>QuoteArg</c> 로 인용).</summary>
 /// <param name="AExe">실행 파일</param>
 /// <param name="AArgs">인자 배열</param>
 /// <returns>조립된 명령행</returns>
-function SCBuildCmdLine(const AExe: string; const AArgs: array of string): string;
+function BuildCmdLine(const AExe: string; const AArgs: array of string): string;
 
 /// <summary>PATH 에서 실행 파일을 찾습니다.</summary>
 /// <param name="AName">찾을 이름(확장자 없어도 됩니다)</param>
 /// <returns>찾은 전체 경로. 없으면 빈 문자열.</returns>
-function SCWhich(const AName: string): string;
+function FindInPath(const AName: string): string;
 
 resourcestring
   SProcessCreateJobObjectFailed = 'CreateJobObject 실패(오류 %d) — 트리째 종료가 아니라 TerminateProcess 폴백으로 내려간다(손자가 남는다).';
@@ -568,7 +568,7 @@ type
     procedure StopAndWait;
   end;
 
-function SCQuoteArg(const AArg: string): string;
+function QuoteArg(const AArg: string): string;
 begin
   // 인용이 필요 없는 경우(공백·따옴표·탭 없음, 빈 문자열 아님)는 원문 그대로
   if (AArg <> '') and (Pos(' ', AArg) = 0) and (Pos(#9, AArg) = 0) and (Pos('"', AArg) = 0) then
@@ -624,16 +624,16 @@ begin
   end;
 end;
 
-function SCBuildCmdLine(const AExe: string; const AArgs: array of string): string;
+function BuildCmdLine(const AExe: string; const AArgs: array of string): string;
 begin
-  Result := SCQuoteArg(AExe);
+  Result := QuoteArg(AExe);
   for var LArg in AArgs do
   begin
-    Result := Result + ' ' + SCQuoteArg(LArg);
+    Result := Result + ' ' + QuoteArg(LArg);
   end;
 end;
 
-function SCWhich(const AName: string): string;
+function FindInPath(const AName: string): string;
 var
   LBuf: array[0..MAX_PATH] of WideChar;
   LPart: PWideChar;
@@ -1563,7 +1563,7 @@ end;
 
 constructor TProcess.Create(const AExe: string; const AArgs: array of string; const AOptions: TProcOptions);
 begin
-  CreateCmdLine(SCBuildCmdLine(AExe, AArgs), AOptions);
+  CreateCmdLine(BuildCmdLine(AExe, AArgs), AOptions);
 end;
 
 constructor TProcess.CreateCmdLine(const ACmdLine: string);
@@ -1580,7 +1580,7 @@ begin
   FWriteLock := TCriticalSection.Create;
   FLineEvent := TEvent.Create(nil, False, False, '');
   FLines := TQueue<string>.Create;
-  FMaxBuffer := SC_PROC_DEFAULT_MAX_BUFFER;
+  FMaxBuffer := PROC_DEFAULT_MAX_BUFFER;
   SetLength(FOutBuf, 8192);
   SetLength(FErrBuf, 8192);
 end;
@@ -1789,7 +1789,7 @@ end;
 
 class function TProcess.Exec(const AExe: string; const AArgs: array of string; const AOptions: TProcOptions): TProcResult;
 begin
-  Result := ExecCmdLine(SCBuildCmdLine(AExe, AArgs), AOptions);
+  Result := ExecCmdLine(BuildCmdLine(AExe, AArgs), AOptions);
 end;
 
 class function TProcess.Exec(const AExe: string; const AArgs: array of string; ATimeoutMs: Cardinal; const AWorkDir: string): TProcResult;
@@ -1797,7 +1797,7 @@ begin
   var LOptions := TProcOptions.Create;
   LOptions.TimeoutMs := ATimeoutMs;
   LOptions.WorkDir := AWorkDir;
-  Result := ExecCmdLine(SCBuildCmdLine(AExe, AArgs), LOptions);
+  Result := ExecCmdLine(BuildCmdLine(AExe, AArgs), LOptions);
 end;
 
 class function TProcess.ExecCmdLine(const ACmdLine: string; const AOptions: TProcOptions): TProcResult;
@@ -1835,14 +1835,14 @@ end;
 class function TProcess.ExecRaw(const AExe: string; const AArgs: array of string; const AOptions: TProcOptions;
   const AInput: TBytes; const AIsCancelled: TProcCancelQuery; const AOnStdErr: TProcChunkProc): TProcRawResult;
 begin
-  Result := ExecCore(SCBuildCmdLine(AExe, AArgs), AOptions, AInput, AIsCancelled, AOnStdErr);
+  Result := ExecCore(BuildCmdLine(AExe, AArgs), AOptions, AInput, AIsCancelled, AOnStdErr);
 end;
 
 class function TProcess.ExecCore(const ACmdLine: string; const AOptions: TProcOptions; const AInput: TBytes;
   const AIsCancelled: TProcCancelQuery; const AOnStdErr: TProcChunkProc): TProcRawResult;
 begin
   Result := Default(TProcRawResult);
-  Result.ExitCode := SC_PROC_SPAWN_FAILED;
+  Result.ExitCode := PROC_SPAWN_FAILED;
   Result.SpawnFailed := True;
 
   var LStart := GetTickCount64;
@@ -2016,7 +2016,7 @@ begin
       // 주의: 탈출 조건을 파이프 EOF 하나로 두면 안 된다. 자식이 손자에게 stdout write 핸들을
       //   물려주고 <b>먼저 끝나면</b> EOF 가 영영 오지 않는다 — npm·git·cmd /c start·래퍼
       //   배치가 전부 그렇게 동작한다. 그러면 성공적으로 끝난 자식이 제한 시간까지 끌려가
-      //   <b>ExitCode 가 조용히 SC_PROC_TIMEOUT 으로 바뀐다</b>(exit=0 인데 -2 를 돌려줬다).
+      //   <b>ExitCode 가 조용히 PROC_TIMEOUT 으로 바뀐다</b>(exit=0 인데 -2 를 돌려줬다).
       //   TimeoutMs=0(무제한)이면 아예 돌아오지 않았다.
       //   그래서 프로세스 종료를 함께 본다: 끝났고 파이프에 남은 것이 없으면 나간다.
       //   주의: 한 번 더 훑고 나간다 — 종료 직후 커널이 아직 파이프에 밀어 넣는 중일 수 있다.
@@ -2071,7 +2071,7 @@ begin
           // 띄우기는 성공했으니 SpawnFailed 는 세우지 않는다 — 종료 코드만 못 읽은 것이다.
           TLog.Instance.Warn(SRes(@SProcessGetExitCodeFailed,
             [GetLastError, LSpawn.Pid, CmdLineLogLabel(ACmdLine)]), LOG_TAG);
-          Result.ExitCode := SC_PROC_SPAWN_FAILED;
+          Result.ExitCode := PROC_SPAWN_FAILED;
         end;
       end
       else
@@ -2089,13 +2089,13 @@ begin
 
     if LTimedOut then
     begin
-      Result.ExitCode := SC_PROC_TIMEOUT;
+      Result.ExitCode := PROC_TIMEOUT;
       Result.TimedOut := True;
     end;
 
     if LCancelled then
     begin
-      Result.ExitCode := SC_PROC_CANCELLED;
+      Result.ExitCode := PROC_CANCELLED;
       Result.Cancelled := True;
     end;
 
@@ -2230,7 +2230,7 @@ function TProcess.GetExitCode: Integer;
 begin
   if FProcess = 0 then
   begin
-    Exit(SC_PROC_SPAWN_FAILED);
+    Exit(PROC_SPAWN_FAILED);
   end;
 
   var LCode: DWORD := 0;
@@ -2240,7 +2240,7 @@ begin
   end
   else
   begin
-    Result := SC_PROC_SPAWN_FAILED;
+    Result := PROC_SPAWN_FAILED;
   end;
 end;
 
@@ -2520,7 +2520,7 @@ begin
   SweepJobs;
 
   var LSpawn := Default(TProcSpawn);
-  LSpawn.CmdLine := SCBuildCmdLine(AExe, AArgs);
+  LSpawn.CmdLine := BuildCmdLine(AExe, AArgs);
   LSpawn.Options := AOptions;
 
   // 창을 띄우는 대상(GUI·콘솔)은 표준입출력을 그대로 두고, 창 없이 띄우는 것은 NUL 로 묶는다.
@@ -2810,9 +2810,9 @@ initialization
   ProcessResStrings[25].Res := @SProcessStdinClosed; ProcessResStrings[25].Name := 'SProcessStdinClosed';
   ProcessResStrings[26].Res := @SProcessStdinWriteFailed; ProcessResStrings[26].Name := 'SProcessStdinWriteFailed';
   ProcessResStrings[27].Res := @SProcessStdinWroteZeroBytes; ProcessResStrings[27].Name := 'SProcessStdinWroteZeroBytes';
-  SCRegisterResStrings('System.Process', ProcessResStrings);
+  RegisterLangStrings('System.Process', ProcessResStrings);
 
 finalization
-  SCUnregisterResStrings(ProcessResStrings);
+  UnregisterLangStrings(ProcessResStrings);
 
 end.

@@ -1501,9 +1501,9 @@ initialization
   ArrayUtilsResStrings[0].Res := @SSpanCreateRangeExceeded; ArrayUtilsResStrings[0].Name := 'SSpanCreateRangeExceeded';
   ArrayUtilsResStrings[1].Res := @SSpanIndexOutOfRange; ArrayUtilsResStrings[1].Name := 'SSpanIndexOutOfRange';
   ArrayUtilsResStrings[2].Res := @SSpanSliceRangeExceeded; ArrayUtilsResStrings[2].Name := 'SSpanSliceRangeExceeded';
-  SCRegisterResStrings('System.ArrayUtils', ArrayUtilsResStrings);
+  RegisterLangStrings('System.ArrayUtils', ArrayUtilsResStrings);
 
 finalization
-  SCUnregisterResStrings(ArrayUtilsResStrings);
+  UnregisterLangStrings(ArrayUtilsResStrings);
 
 end.

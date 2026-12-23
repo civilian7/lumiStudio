@@ -1829,7 +1829,7 @@ begin
     AddIgnoredButton.OnClick := ToolButtonHandler(procedure
       begin
         var Name := '';
-        if not SCInputQuery(DialogCaption(SRes(@SOptionsAddException)).Replace('...', ''), SRes(@SOptionsExceptionType), Name) then
+        if not InputQuery(DialogCaption(SRes(@SOptionsAddException)).Replace('...', ''), SRes(@SOptionsExceptionType), Name) then
           Exit;
         Name := Trim(Name);
         if Name = '' then
@@ -3299,7 +3299,7 @@ begin
     var AskName := function(const ACaption, AStart: string): string
       begin
         var Name := AStart;
-        if not SCInputQuery(DialogCaption(ACaption), SRes(@SConfigName), Name) then
+        if not InputQuery(DialogCaption(ACaption), SRes(@SConfigName), Name) then
           Exit('');
         Name := Trim(Name);
         Result := Name;

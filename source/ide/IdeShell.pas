@@ -1916,9 +1916,9 @@ begin
   begin
     var Category := Copy(Entry, 1, Pos('=', Entry) - 1);
     for var PropertyName in Copy(Entry, Pos('=', Entry) + 1, MaxInt).Split([',']) do
-      SCRegisterPropertyCategory(Category, PropertyName);
+      RegisterPropertyCategory(Category, PropertyName);
   end;
-  SCSetDefaultPropertyCategory('Miscellaneous');
+  SetDefaultPropertyCategory('Miscellaneous');
   Inspector := TObjectInspector.Create(Self);
   Inspector.Name := 'ObjectInspector';
   Inspector.Parent := InspectorHost;
@@ -2927,7 +2927,7 @@ begin
     procedure(ACall: TCommandCall)
     begin
       var Text := ACall.ArgText('text', '');
-      if (Text = '') and not SCInputQuery(DialogCaption(SRes(@SMenuAddToDo)), SRes(@SPromptToDo), Text) then
+      if (Text = '') and not InputQuery(DialogCaption(SRes(@SMenuAddToDo)), SRes(@SPromptToDo), Text) then
         Exit;
       AddToDo(Text);
     end, 'editor', '', '', '', Self);
@@ -3482,7 +3482,7 @@ begin
       if Name = '' then
       begin
         { an empty name: nothing to save under }
-        if not SCInputQuery(DialogCaption(SRes(@SCmdWindowSaveFileSet)), SRes(@SPromptFileSetName), Name) or (Trim(Name) = '') then
+        if not InputQuery(DialogCaption(SRes(@SCmdWindowSaveFileSet)), SRes(@SPromptFileSetName), Name) or (Trim(Name) = '') then
           Exit;
         if IsListed(Trim(Name), Desktops.FileSetNames) and
           (Vcl.Base.Dialogs.ShowMessageBox(SRes(@SFileSetReplaceAsk, [Trim(Name)]), mkConfirmation, [mbnYes, mbnNo]) <> IDYES) then
@@ -4621,7 +4621,7 @@ begin
   Router.Route('search.findError', procedure
   begin
     var Address := '';
-    if SCInputQuery(DialogCaption(SRes(@SCmdSearchFindError)), SRes(@SPromptErrorAddress), Address) and (Trim(Address) <> '') and
+    if InputQuery(DialogCaption(SRes(@SCmdSearchFindError)), SRes(@SPromptErrorAddress), Address) and (Trim(Address) <> '') and
       not FindErrorAt(Address) then
       ShowMessageBox(Format(SRes(@SFindErrorNotFound), [Trim(Address)]), mkWarning);
   end);
@@ -4639,7 +4639,7 @@ begin
   begin
     { Delphi's module load breakpoint: the program stops when that module is loaded }
     var Module := '';
-    if SCInputQuery(DialogCaption(SRes(@SCmdRunAddBreakpointModule)), SRes(@SPromptModuleName), Module) and (Trim(Module) <> '') then
+    if InputQuery(DialogCaption(SRes(@SCmdRunAddBreakpointModule)), SRes(@SPromptModuleName), Module) and (Trim(Module) <> '') then
       Debugging.SetModuleBreakpoint(Module, True);
   end);
 
@@ -4651,7 +4651,7 @@ begin
   begin
     { Delphi's data breakpoint: a variable's writes stop the program (paused: its address is known) }
     var Expression := ExpressionAtCaret;
-    if Debugging.DebugPaused and SCInputQuery(DialogCaption(SRes(@SCmdRunAddBreakpointData)), SRes(@SPromptExpression), Expression) and
+    if Debugging.DebugPaused and InputQuery(DialogCaption(SRes(@SCmdRunAddBreakpointData)), SRes(@SPromptExpression), Expression) and
       (Trim(Expression) <> '') then
       Debugging.DebugWatch(Trim(Expression));
   end);
@@ -4758,7 +4758,7 @@ begin
   Router.Route('project.languages.add', procedure
     begin
       var Code := '';
-      if not SCInputQuery(SRes(@SLanguageAddTitle), SRes(@SPromptLanguageCode), Code) or (Trim(Code) = '') then
+      if not InputQuery(SRes(@SLanguageAddTitle), SRes(@SPromptLanguageCode), Code) or (Trim(Code) = '') then
         Exit;
       { the strings are read from the files: what is typed but not saved too }
       SaveAll;
@@ -4805,7 +4805,7 @@ begin
   Router.Route('file.openFromVersionControl', procedure
     begin
       var Url := '';
-      if not SCInputQuery(DialogCaption(SRes(@SCmdFileOpenFromVersionControl)), SRes(@SPromptCloneUrl), Url) or (Trim(Url) = '') then
+      if not InputQuery(DialogCaption(SRes(@SCmdFileOpenFromVersionControl)), SRes(@SPromptCloneUrl), Url) or (Trim(Url) = '') then
         Exit;
       var FolderDialog := Vcl.Base.Dialogs.TFileOpenDialog.Create(nil);
       var Parent := '';
@@ -4879,7 +4879,7 @@ begin
       end;
       var UnitFile := Tabs.ActivePage.Hint;
       var NewName := ChangeFileExt(ExtractFileName(UnitFile), '');
-      if SCInputQuery(DialogCaption(SRes(@SCmdRefactorRenameUnit)), SRes(@SPromptUnitName), NewName) then
+      if InputQuery(DialogCaption(SRes(@SCmdRefactorRenameUnit)), SRes(@SPromptUnitName), NewName) then
         if Trim(NewName) <> ChangeFileExt(ExtractFileName(UnitFile), '') then
           Refactoring.Settle(Refactoring.RenameUnit(UnitFile, Trim(NewName)) <> '', '');
     end);
@@ -4888,7 +4888,7 @@ begin
   begin
     var Name := 'Value';
     if Assigned(ActiveEditor) and ActiveEditor.SelectionAvailable and
-      SCInputQuery(DialogCaption(SRes(@SCmdRefactorIntroduceVariable)), SRes(@SPromptVariableName), Name) then
+      InputQuery(DialogCaption(SRes(@SCmdRefactorIntroduceVariable)), SRes(@SPromptVariableName), Name) then
       Refactoring.Settle(Refactoring.GoodName(Trim(Name)) and Refactoring.IntroduceVariable(ActiveEditor, Trim(Name)), '');
   end);
 
@@ -4897,7 +4897,7 @@ begin
   Router.Route('refactor.extractInterface', procedure
   begin
     var Name := 'IExtracted';
-    if Assigned(ActiveEditor) and SCInputQuery(DialogCaption(SRes(@SCmdRefactorExtractInterface)), SRes(@SPromptInterfaceName), Name) then
+    if Assigned(ActiveEditor) and InputQuery(DialogCaption(SRes(@SCmdRefactorExtractInterface)), SRes(@SPromptInterfaceName), Name) then
       Refactoring.Settle(Refactoring.GoodName(Trim(Name)) and Refactoring.ExtractInterface(ActiveEditor, Trim(Name)), '');
   end);
 
@@ -4990,7 +4990,7 @@ begin
   Router.Route('view.desktops.save', procedure
   begin
     var Name := 'Debug';
-    if SCInputQuery(DialogCaption(SRes(@SCmdViewDesktopsSave)), SRes(@SPromptDesktopName), Name) then
+    if InputQuery(DialogCaption(SRes(@SCmdViewDesktopsSave)), SRes(@SPromptDesktopName), Name) then
     begin
       Desktops.SaveDesktop(Name);
       BuildMenu;
@@ -5002,7 +5002,7 @@ begin
   Router.Route('refactor.extractSuperclass', procedure
   begin
     var Name := 'TBase';
-    if Assigned(ActiveEditor) and SCInputQuery(DialogCaption(SRes(@SCmdRefactorExtractSuperclass)), SRes(@SPromptClassName), Name) then
+    if Assigned(ActiveEditor) and InputQuery(DialogCaption(SRes(@SCmdRefactorExtractSuperclass)), SRes(@SPromptClassName), Name) then
       Refactoring.Settle(Refactoring.GoodName(Trim(Name)) and Refactoring.ExtractSuperclass(ActiveEditor, Trim(Name)), '');
   end);
 
@@ -5013,7 +5013,7 @@ begin
   begin
     var Name := 'FValue';
     if Assigned(ActiveEditor) and ActiveEditor.SelectionAvailable and
-      SCInputQuery(DialogCaption(SRes(@SCmdRefactorIntroduceField)), SRes(@SPromptVariableName), Name) then
+      InputQuery(DialogCaption(SRes(@SCmdRefactorIntroduceField)), SRes(@SPromptVariableName), Name) then
       Refactoring.Settle(Refactoring.GoodName(Trim(Name)) and Refactoring.IntroduceField(ActiveEditor, Trim(Name)), '');
   end);
 
@@ -5166,7 +5166,7 @@ begin
   Router.Route('run.addWatch', procedure
   begin
     var Expression := ExpressionAtCaret;
-    if SCInputQuery(DialogCaption(SRes(@SCmdRunAddWatch)), SRes(@SPromptExpression), Expression) then
+    if InputQuery(DialogCaption(SRes(@SCmdRunAddWatch)), SRes(@SPromptExpression), Expression) then
       Debugging.AddWatch(Expression);
   end);
 
@@ -5174,7 +5174,7 @@ begin
   begin
     { Delphi's Inspect: the expression at the caret asked, then the Debug Inspector on it }
     var Expression := ExpressionAtCaret;
-    if SCInputQuery(DialogCaption(SRes(@SCmdRunInspect)), SRes(@SPromptExpression), Expression) then
+    if InputQuery(DialogCaption(SRes(@SCmdRunInspect)), SRes(@SPromptExpression), Expression) then
       Debugging.ShowInspector(Expression);
   end);
 
@@ -6081,7 +6081,7 @@ begin
   var Parameters := Trim(ExpandToolMacros(Tool.Parameters));
   { Delphi's: the parameters shown to change before the tool runs }
   if (Pos('$PROMPT', UpperCase(Tool.Parameters)) > 0) and
-    not SCInputQuery(PlainCaption(Tool.Title), SRes(@SToolParameters), Parameters) then
+    not InputQuery(PlainCaption(Tool.Title), SRes(@SToolParameters), Parameters) then
     Exit;
   var Folder := ExcludeTrailingPathDelimiter(ExpandToolMacros(Tool.Folder));
   if Folder = '' then
@@ -6401,7 +6401,7 @@ begin
   if Folder = '' then
     Exit;
   var Name := '';
-  if not SCInputQuery(DialogCaption(SRes(if AFolder then @SFilesNewFolder else @SFilesNewFile)), SRes(@SPromptFileName), Name) or
+  if not InputQuery(DialogCaption(SRes(if AFolder then @SFilesNewFolder else @SFilesNewFile)), SRes(@SPromptFileName), Name) or
     (Trim(Name) = '') then
     Exit;
   var Target := TPath.Combine(Folder, Trim(Name));
@@ -6426,13 +6426,13 @@ begin
   if SameText(ExtractFileExt(Path), '.pas') then
   begin
     var NewUnit := ChangeFileExt(ExtractFileName(Path), '');
-    if SCInputQuery(DialogCaption(SRes(@SCmdRefactorRenameUnit)), SRes(@SPromptUnitName), NewUnit) and (Trim(NewUnit) <> '') then
+    if InputQuery(DialogCaption(SRes(@SCmdRefactorRenameUnit)), SRes(@SPromptUnitName), NewUnit) and (Trim(NewUnit) <> '') then
       Refactoring.RenameUnit(Path, Trim(NewUnit));
     RefreshFileExplorer;
     Exit;
   end;
   var NewName := ExtractFileName(ExcludeTrailingPathDelimiter(Path));
-  if not SCInputQuery(DialogCaption(SRes(@SFilesRename)), SRes(@SPromptFileName), NewName) or (Trim(NewName) = '') then
+  if not InputQuery(DialogCaption(SRes(@SFilesRename)), SRes(@SPromptFileName), NewName) or (Trim(NewName) = '') then
     Exit;
   var Target := TPath.Combine(ExtractFileDir(ExcludeTrailingPathDelimiter(Path)), Trim(NewName));
   if FileExists(Target) or DirectoryExists(Target) then
@@ -8008,7 +8008,7 @@ begin
       Measure.PPI := 96;
       { the font it is drawn with: the style sheet's when it says one (TLabel's paint), else its Font }
       var Style := TStyledLabel(Name).ResolvedStyle(ssNormal);
-      Measure.SetFont(SCPickStr(Style.FontName, Name.Font.Name), SCPickInt(Style.FontSize, Name.Font.Size),
+      Measure.SetFont(PickStr(Style.FontName, Name.Font.Name), PickInt(Style.FontSize, Name.Font.Size),
         fsBold in Name.Font.Style, fsItalic in Name.Font.Style);
       { the text as drawn: the accelerator's '&' gone, its '(T)' kept (PlainCaption drops both) }
       var Drawn: string := Name.Caption;
@@ -11499,7 +11499,7 @@ begin
             Text := Trim(Copy(Text, 5, MaxInt));
           if Text.StartsWith(':') then
             Text := Trim(Copy(Text, 2, MaxInt));
-          if SCInputQuery(DialogCaption(SRes(@SMenuEditItem)), SRes(@SPromptToDo), Text) and (Trim(Text) <> '') then
+          if InputQuery(DialogCaption(SRes(@SMenuEditItem)), SRes(@SPromptToDo), Text) and (Trim(Text) <> '') then
             ChangeToDo(Index, Text);
         end).Enabled := At >= 0;
       APopup.AddItem(SRes(@SMenuDeleteItem), procedure(ASender: TObject)
@@ -11520,7 +11520,7 @@ begin
       APopup.AddItem(SRes(@SEventAddComment), procedure(ASender: TObject)
         begin
           var Comment := '';
-          if SCInputQuery(DialogCaption(SRes(@SEventAddComment)), SRes(@SPromptEventComment), Comment) then
+          if InputQuery(DialogCaption(SRes(@SEventAddComment)), SRes(@SPromptEventComment), Comment) then
             MessageArea.AddEventComment(Comment);
         end);
       APopup.AddSeparator;
@@ -11635,7 +11635,7 @@ begin
       APopup.AddItem(SRes(@SWatchMoveToGroup), procedure(ASender: TObject)
         begin
           var Group := Debugging.WatchGroups.Values[Chosen];
-          if SCInputQuery(DialogCaption(SRes(@SWatchMoveToGroup)), SRes(@SPromptWatchGroup), Group) then
+          if InputQuery(DialogCaption(SRes(@SWatchMoveToGroup)), SRes(@SPromptWatchGroup), Group) then
             Debugging.MoveWatchToGroup(Chosen, if SameText(Trim(Group), SRes(@SWatchGroupDefault)) then '' else Group);
         end).Enabled := Chosen <> '';
       { Break When Changed: a data breakpoint on it (the program paused: its address known) }
@@ -16876,7 +16876,7 @@ begin
       for var Name in StyleSheetClasses(Shell.UnitText(Sheet)) do
         AList.Add(Name);
   end;
-  for var Name in StyleSheetClasses(SCUtilityStyleSheetCss) do
+  for var Name in StyleSheetClasses(UtilityStyleSheetCss) do
     if AList.IndexOf(Name) < 0 then
       AList.Add(Name);
 end;
@@ -16889,7 +16889,7 @@ end;
 function TStyleTextEditor.Edit: Boolean;
 begin
   var Text := StyleToLines(GetValueText);
-  Result := SCInputQueryMulti(Item.Name, SRes(@SPromptStyle), Text) and SetValueText(LinesToStyle(Text));
+  Result := InputQueryMulti(Item.Name, SRes(@SPromptStyle), Text) and SetValueText(LinesToStyle(Text));
 end;
 
 function TDesignEventEditor.GetEditKind: TInspectorEditKind;
@@ -17898,7 +17898,7 @@ begin
   if Editor = nil then
     Exit;
   var Answer := IntToStr(Editor.TextPosition.Line + 1);
-  if SCInputQuery(DialogCaption(SRes(@SCmdSearchGoToLine)), SRes(@SPromptLineNumber), Answer) then
+  if InputQuery(DialogCaption(SRes(@SCmdSearchGoToLine)), SRes(@SPromptLineNumber), Answer) then
   begin
     var LineNumber := StrToIntDef(Trim(Answer), 0);
     { past the end: the last line, as Delphi; a folded one is unfolded }
@@ -18281,38 +18281,38 @@ end;
 procedure RegisterProjectIcons;
 begin
   TSvgIconRegistry.Add('project-group',
-    'M8 3h13v11h-2 M8 7h13 M3 8h13v13H3z M3 12h13', 24, 24, SC_SVG_ICON_STROKE);
+    'M8 3h13v11h-2 M8 7h13 M3 8h13v13H3z M3 12h13', 24, 24, SVG_ICON_STROKE);
   TSvgIconRegistry.Add('project-app',
-    'M3 4h18v16H3z M3 8h18 M6 6h1 M9 6h1', 24, 24, SC_SVG_ICON_STROKE);
+    'M3 4h18v16H3z M3 8h18 M6 6h1 M9 6h1', 24, 24, SVG_ICON_STROKE);
   TSvgIconRegistry.Add('project-package',
     'M12 2.5l8.5 4.75v9.5L12 21.5l-8.5-4.75v-9.5z M3.5 7.25L12 12l8.5-4.75 M12 12v9.5 M7.75 4.9l8.5 4.75',
-    24, 24, SC_SVG_ICON_STROKE);
+    24, 24, SVG_ICON_STROKE);
   TSvgIconRegistry.Add('project-unit',
     'M14 3H5v18h14V8z M14 3v5h5 M10 11.5l-2.5 2.75 2.5 2.75 M14 11.5l2.5 2.75-2.5 2.75', 24, 24,
-    SC_SVG_ICON_STROKE);
+    SVG_ICON_STROKE);
   TSvgIconRegistry.Add('project-form',
-    'M3 4h18v16H3z M3 8h18 M6 11h5v3H6z M13 11.5h5 M13 13.5h5 M6 17h12', 24, 24, SC_SVG_ICON_STROKE);
+    'M3 4h18v16H3z M3 8h18 M6 11h5v3H6z M13 11.5h5 M13 13.5h5 M6 17h12', 24, 24, SVG_ICON_STROKE);
   TSvgIconRegistry.Add('project-include',
-    'M14 3H5v18h14V8z M14 3v5h5 M12 11v7 M9 13h6', 24, 24, SC_SVG_ICON_STROKE);
+    'M14 3H5v18h14V8z M14 3v5h5 M12 11v7 M9 13h6', 24, 24, SVG_ICON_STROKE);
   TSvgIconRegistry.Add('project-configurations',
-    'M4 6h16 M4 12h16 M4 18h16 M8 4v4 M15 10v4 M10 16v4', 24, 24, SC_SVG_ICON_STROKE);
+    'M4 6h16 M4 12h16 M4 18h16 M8 4v4 M15 10v4 M10 16v4', 24, 24, SVG_ICON_STROKE);
   TSvgIconRegistry.Add('project-configuration',
-    'M4 12h16 M10 9v6', 24, 24, SC_SVG_ICON_STROKE);
+    'M4 12h16 M10 9v6', 24, 24, SVG_ICON_STROKE);
   TSvgIconRegistry.Add('project-platforms',
-    'M3 4h18v12H3z M8 20h8 M12 16v4', 24, 24, SC_SVG_ICON_STROKE);
+    'M3 4h18v12H3z M8 20h8 M12 16v4', 24, 24, SVG_ICON_STROKE);
   TSvgIconRegistry.Add('project-platform',
-    'M4 5.5l7-1v7H4z M13 4.2l7-1.2v8.5h-7z M4 13h7v7l-7-1z M13 13h7v8l-7-1.2z', 24, 24, SC_SVG_ICON_STROKE);
+    'M4 5.5l7-1v7H4z M13 4.2l7-1.2v8.5h-7z M4 13h7v7l-7-1z M13 13h7v8l-7-1.2z', 24, 24, SVG_ICON_STROKE);
   TSvgIconRegistry.Add('project-style',
     'M14 3H5v18h14V8z M14 3v5h5 M10 11c-1.5 0-1.5 1-1.5 2s-.5 1.25-1.25 1.25c.75 0 1.25.25 1.25 1.25s0 2 1.5 2'
-    + ' M14 11c1.5 0 1.5 1 1.5 2s.5 1.25 1.25 1.25c-.75 0-1.25.25-1.25 1.25s0 2-1.5 2', 24, 24, SC_SVG_ICON_STROKE);
+    + ' M14 11c1.5 0 1.5 1 1.5 2s.5 1.25 1.25 1.25c-.75 0-1.25.25-1.25 1.25s0 2-1.5 2', 24, 24, SVG_ICON_STROKE);
   { an installer script: a box and the arrow into it }
   TSvgIconRegistry.Add('project-installer',
-    'M4 10l8-4 8 4v9l-8 3-8-3z M4 10l8 3 8-3 M12 13v9 M12 2v6 M9.5 5.5L12 8l2.5-2.5', 24, 24, SC_SVG_ICON_STROKE);
+    'M4 10l8-4 8 4v9l-8 3-8-3z M4 10l8 3 8-3 M12 13v9 M12 2v6 M9.5 5.5L12 8l2.5-2.5', 24, 24, SVG_ICON_STROKE);
   { a Markdown document (a page with M), the Documents node and its folders (a book) }
   TSvgIconRegistry.Add('project-document',
-    'M6 3h8l4 4v14H6z M14 3v4h4 M8.5 17v-6l2 3 2-3v6 M15.5 11v6 M14 15.5l1.5 1.5 1.5-1.5', 24, 24, SC_SVG_ICON_STROKE);
+    'M6 3h8l4 4v14H6z M14 3v4h4 M8.5 17v-6l2 3 2-3v6 M15.5 11v6 M14 15.5l1.5 1.5 1.5-1.5', 24, 24, SVG_ICON_STROKE);
   TSvgIconRegistry.Add('project-documents',
-    'M4 5a2 2 0 0 1 2-2h13v15H6a2 2 0 0 0-2 2z M4 20a2 2 0 0 0 2 2h13v-4 M8 7h7 M8 10h5', 24, 24, SC_SVG_ICON_STROKE);
+    'M4 5a2 2 0 0 1 2-2h13v15H6a2 2 0 0 0-2 2z M4 20a2 2 0 0 0 2 2h13v-4 M8 7h7 M8 10h5', 24, 24, SVG_ICON_STROKE);
 end;
 
 initialization

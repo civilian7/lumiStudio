@@ -127,7 +127,7 @@ type
   /// </summary>
   /// <remarks>
   ///   <c>Vcl.ControlEvents</c> 의 <see cref="TNotifyProc"/> 별칭이다 — <c>AddItem</c>·<c>AddToolItem</c> 이 받는
-  ///   람다이고, 같은 람다를 <c>SCEvent</c> 로 감싸 툴바 항목의 <c>OnClick</c> 에도 걸 수 있다.
+  ///   람다이고, 같은 람다를 <c>MapEvent</c> 로 감싸 툴바 항목의 <c>OnClick</c> 에도 걸 수 있다.
   /// </remarks>
   TMenuClickEvent = Vcl.ControlEvents.TNotifyProc;
 
@@ -164,7 +164,7 @@ type
   TToolItem = class;
 
   /// <summary>
-  ///   툴바 항목의 상태를 갱신하는 람다 — <c>SCEvent</c> 로 감싸 <c>TToolItem.OnUpdate</c> 에 건다.
+  ///   툴바 항목의 상태를 갱신하는 람다 — <c>MapEvent</c> 로 감싸 <c>TToolItem.OnUpdate</c> 에 건다.
   /// </summary>
   /// <remarks>
   ///   보낸 이를 항목 타입으로 받는다 — <c>OnUpdate</c>(<c>TNotifyEvent</c>)는 항목 자신을 <c>Sender</c> 로 넘긴다.
@@ -259,7 +259,7 @@ type
     /// <remarks>
     ///   중첩 컬렉션 에디터에서 하위 항목을 고른 뒤 오브젝트 인스펙터로 붙일 수 있는 유일한
     ///   선택 이벤트다 — 익명 메서드인 <see cref="OnSelect"/> 는 DFM 에 스트리밍되지 않기 때문이다.
-    ///   코드로 람다를 걸 때는 <c>SCEvent</c> 를 쓰되 주인은 툴바로 준다(항목은 컴포넌트가 아니다).
+    ///   코드로 람다를 걸 때는 <c>MapEvent</c> 를 쓰되 주인은 툴바로 준다(항목은 컴포넌트가 아니다).
     /// </remarks>
     property OnClick: TNotifyEvent read FOnClick write FOnClick;
     /// <summary>메뉴 정보 식별자. 비어 있지 않으면 선택될 때 <c>TMenuManager.Instance.Click</c> 으로 메뉴 정보가 넘어간다.</summary>
@@ -494,7 +494,7 @@ type
     /// <remarks>
     ///   컬렉션 에디터에서 아이템을 고른 뒤 오브젝트 인스펙터로 붙일 수 있는 유일한 클릭
     ///   이벤트다 — 익명 메서드인 <see cref="OnExecute"/> 는 DFM 에 스트리밍되지 않기 때문이다.
-    ///   코드로 람다를 걸 때는 <c>SCEvent</c> 를 쓰되 주인은 툴바로 준다(항목은 컴포넌트가 아니다).
+    ///   코드로 람다를 걸 때는 <c>MapEvent</c> 를 쓰되 주인은 툴바로 준다(항목은 컴포넌트가 아니다).
     ///   <para>주의: <see cref="TBarItem.CommandName"/> 이 지정된 아이템에서는 <b>돌지 않는다</b> —
     ///   그 경우 명령이 실행의 주인이다(중복 실행 방지). 명령 쪽에서 호출자를 알아야 하면
     ///   <c>TCommand.Invoker</c> 나 <c>OnExecuteSender</c> 를 쓴다.</para>
@@ -527,7 +527,7 @@ type
 
     /// <summary>다른 항목의 값을 그대로 받습니다 — 하위 항목까지 재귀 복사합니다.</summary>
     /// <remarks>
-    ///   주의: <c>published</c> 는 <see cref="SCCopyPublished"/> 가 옮기고, <c>public</c> 에만
+    ///   주의: <c>published</c> 는 <see cref="CopyPublished"/> 가 옮기고, <c>public</c> 에만
     ///   있는 익명 핸들러(<c>OnExecute</c>·<c>OnItemSelect</c>·<c>OnChanged</c>)는 여기서 따로 옮긴다.
     /// </remarks>
     procedure Assign(ASource: TPersistent); override;
@@ -892,7 +892,7 @@ type
     /// <summary>
     ///   지정한 부분(part)·상태로 해석된 스타일을 반환합니다. <c>TBarItem</c>(TCollectionItem —
     ///   컨트롤이 아니라 protected <c>ResolvedPartStyle</c> 을 직접 부를 수 없다)이 자신을
-    ///   그리는 아이템 렌더러(<c>SCBarSegmentColors</c> 등)의 결과를 캐스케이드로 덮어쓸 수 있게
+    ///   그리는 아이템 렌더러(<c>BarSegmentColors</c> 등)의 결과를 캐스케이드로 덮어쓸 수 있게
     ///   여는 공개 창구입니다.
     /// </summary>
     /// <param name="APart">부분 이름(예: 'item'·'separator'). CSS `::part` 표기의 part 이름.</param>
@@ -1033,7 +1033,7 @@ type
   TMenuItem = class;
 
   /// <summary>
-  ///   메뉴 아이템의 상태를 갱신하는 람다 — <c>SCEvent</c> 로 감싸 <c>TMenuItem.OnUpdate</c> 에 건다.
+  ///   메뉴 아이템의 상태를 갱신하는 람다 — <c>MapEvent</c> 로 감싸 <c>TMenuItem.OnUpdate</c> 에 건다.
   /// </summary>
   /// <remarks>
   ///   보낸 이를 항목 타입으로 받는다 — <c>OnUpdate</c>(<c>TNotifyEvent</c>)는 항목 자신을 <c>Sender</c> 로 넘긴다.
@@ -1075,7 +1075,7 @@ type
 
     FOnClick: TNotifyEvent;
     { AddItem·AddCmd·AddToolItem 이 받은 람다. 공개 프로퍼티가 아니다 — 코드로 람다를 걸 자리는
-      OnClick + SCEvent 다. 항목마다 쥐는 까닭: 다시 짓는 메뉴(최근 파일·창 목록·애드온)에서 어댑터가
+      OnClick + MapEvent 다. 항목마다 쥐는 까닭: 다시 짓는 메뉴(최근 파일·창 목록·애드온)에서 어댑터가
       메뉴 주인 아래 쌓이지 않고 항목과 함께 풀린다. }
     FClickProc: TMenuClickEvent;
     FOnPopup: TNotifyEvent;
@@ -1131,19 +1131,19 @@ type
 
     /// <summary>다른 항목의 값을 그대로 받습니다 — 하위 항목까지 재귀 복사합니다.</summary>
     /// <remarks>
-    ///   주의: <c>published</c> 는 <see cref="SCCopyPublished"/> 가 통째로 옮기고, <c>AddItem</c> 이 받은
+    ///   주의: <c>published</c> 는 <see cref="CopyPublished"/> 가 통째로 옮기고, <c>AddItem</c> 이 받은
     ///   람다는 여기서 따로 옮긴다 — 빠뜨리면 <b>복사한 메뉴가 눌러도 아무 일도 하지 않는다</b>.
-    ///   주의: <c>OnClick</c> 에 <c>SCEvent</c> 로 건 람다는 메서드 포인터로 옮겨진다 — 그 어댑터는 원본의
+    ///   주의: <c>OnClick</c> 에 <c>MapEvent</c> 로 건 람다는 메서드 포인터로 옮겨진다 — 그 어댑터는 원본의
     ///   주인에 딸려 있으니, 복사본이 원본 메뉴보다 오래 살면 안 된다(디자이너가 붙인 메서드와 같은 조건).
     /// </remarks>
     procedure Assign(ASource: TPersistent); override;
     /// <summary>클릭 콜백을 발생시킵니다(액션 → <c>OnClick</c> → <c>AddItem</c> 이 받은 람다 순).</summary>
     procedure DoClick(ASender: TObject);
-    /// <summary>이 항목과 함께 풀리는 <c>SCEvent</c> 의 주인. 처음 물을 때 만든다.</summary>
+    /// <summary>이 항목과 함께 풀리는 <c>MapEvent</c> 의 주인. 처음 물을 때 만든다.</summary>
     /// <remarks>
     ///   다시 짓는 메뉴(서버 메뉴·애드온·최근 파일)의 항목에 <c>OnClick</c>·<c>OnUpdate</c> 를 코드로 걸 때 쓴다 —
     ///   주인을 메뉴나 폼으로 주면 다시 지을 때마다 옛 어댑터가 그 아래 쌓인다.
-    ///   <code>AItem.OnClick := SCEvent(AItem.EventOwner, procedure(Sender: TObject) begin ... end);</code>
+    ///   <code>AItem.OnClick := MapEvent(AItem.EventOwner, procedure(Sender: TObject) begin ... end);</code>
     ///   주의: 그 메서드 포인터를 다른 항목에 옮겨 걸면 이 항목이 풀릴 때 함께 죽는다.
     /// </remarks>
     function EventOwner: TComponent;
@@ -1203,7 +1203,7 @@ type
     /// </summary>
     /// <returns>실행 수단이 하나라도 있으면 True</returns>
     /// <remarks>
-    ///   <see cref="SCAutoDisableDeadItems"/> 가 켜졌을 때 활성 여부 판정에 쓴다.
+    ///   <see cref="AutoDisableDeadItems"/> 가 켜졌을 때 활성 여부 판정에 쓴다.
     ///   구분선·컨트롤 호스트 줄은 클릭 대상이 아니므로 <b>항상 True</b>,
     ///   <see cref="OnPopup"/> 이 있으면 자식이 <b>펼칠 때 만들어지므로</b> 역시 True 다.
     /// </remarks>
@@ -1320,7 +1320,7 @@ type
     ///   <see cref="Command"/> 대입과 실행 람다 배선을 <b>둘 다</b> 한다.</para>
     ///   <para>주의: <see cref="Command"/> 를 묶으면 캡션·아이콘도 명령 것으로 고정된다.
     ///   서버가 준 캡션이나 <see cref="LangKey"/> 를 살려야 하면 <c>Command</c> 를 비워 두고
-    ///   <c>OnClick</c> 으로 실행을, <c>OnUpdate</c> 로 상태를 잇는다(코드에서는 <c>SCEvent</c>).</para>
+    ///   <c>OnClick</c> 으로 실행을, <c>OnUpdate</c> 로 상태를 잇는다(코드에서는 <c>MapEvent</c>).</para>
     /// </remarks>
     property CommandName: string read FCommandName write FCommandName;
     /// <summary>
@@ -1413,7 +1413,7 @@ type
     property CloseOnClick: Boolean read FCloseOnClick write FCloseOnClick default True;
     /// <summary>항목을 눌렀을 때 발생합니다. 디자이너에서 붙일 수 있습니다.</summary>
     /// <remarks>
-    ///   코드로 람다를 걸 때는 <c>SCEvent</c> 를 쓰되 주인은 메뉴(팝업·메뉴바)나 폼으로 준다 — 항목은
+    ///   코드로 람다를 걸 때는 <c>MapEvent</c> 를 쓰되 주인은 메뉴(팝업·메뉴바)나 폼으로 준다 — 항목은
     ///   컴포넌트가 아니다. 주의: 다시 짓는 항목이면 주인을 <see cref="EventOwner"/> 로 주거나
     ///   <see cref="AddItem"/> 에 람다를 넘긴다 — 어댑터가 주인 아래 쌓이지 않고 항목과 함께 풀린다.
     /// </remarks>
@@ -1930,18 +1930,18 @@ function MeasureKbdShortcut(AFont: TFont; const AShortcut: string; APPI: Integer
 ///   기반 캡션(자체 관리)은 건너뜁니다. 팝업 표시 직전 전역으로 호출되어 모든 메뉴 항목이
 ///   기본적으로 액셀러레이터를 갖게 합니다.
 /// </summary>
-procedure SCAssignMenuAccelerators(AItems: TMenuItems);
+procedure AssignMenuAccelerators(AItems: TMenuItems);
 
 /// <summary>람다를 <c>TToolItem.OnUpdate</c> 에 걸 <c>TNotifyEvent</c> 로 바꾼다 — 람다는 항목을 타입 그대로 받는다.</summary>
 /// <param name="AOwner">람다를 쥔 어댑터의 주인 — 보통 툴바. 주인이 해제될 때 람다도 풀린다.</param>
 /// <param name="AProc">부를 람다.</param>
 /// <returns>이벤트 프로퍼티에 대입할 메서드 포인터.</returns>
-function SCEvent(AOwner: TComponent; const AProc: TToolUpdateEvent): TNotifyEvent; overload;
+function MapEvent(AOwner: TComponent; const AProc: TToolUpdateEvent): TNotifyEvent; overload;
 /// <summary>람다를 <c>TMenuItem.OnUpdate</c> 에 걸 <c>TNotifyEvent</c> 로 바꾼다 — 람다는 항목을 타입 그대로 받는다.</summary>
 /// <param name="AOwner">람다를 쥔 어댑터의 주인 — 보통 메뉴(팝업·메뉴바)나 폼. 주인이 해제될 때 람다도 풀린다.</param>
 /// <param name="AProc">부를 람다.</param>
 /// <returns>이벤트 프로퍼티에 대입할 메서드 포인터.</returns>
-function SCEvent(AOwner: TComponent; const AProc: TMenuUpdateEvent): TNotifyEvent; overload;
+function MapEvent(AOwner: TComponent; const AProc: TMenuUpdateEvent): TNotifyEvent; overload;
 
 var
   /// <summary>
@@ -1969,7 +1969,7 @@ uses
 {$ENDREGION}
 
 type
-  { 람다 하나를 쥐고 항목 갱신 이벤트(TNotifyEvent)로 내놓는 어댑터 — Vcl.ControlEvents.SCEvent 와 같은 짜임(주인과 함께 해제).
+  { 람다 하나를 쥐고 항목 갱신 이벤트(TNotifyEvent)로 내놓는 어댑터 — Vcl.ControlEvents.MapEvent 와 같은 짜임(주인과 함께 해제).
     Sender 는 OnUpdate 를 쏜 항목 자신이다. }
   TBarUpdateAdapter = class(TComponent)
   public
@@ -1993,24 +1993,24 @@ begin
   LProc(Sender as TMenuItem);
 end;
 
-function SCEvent(AOwner: TComponent; const AProc: TToolUpdateEvent): TNotifyEvent;
+function MapEvent(AOwner: TComponent; const AProc: TToolUpdateEvent): TNotifyEvent;
 begin
   Result := nil;
   if Assigned(AProc) then
   begin
-    SCEventCheckOwner(AOwner);
+    MapEventCheckOwner(AOwner);
     var LAdapter := TBarUpdateAdapter.Create(AOwner);
     LAdapter.ToolProc := AProc;
     Result := LAdapter.Tool;
   end;
 end;
 
-function SCEvent(AOwner: TComponent; const AProc: TMenuUpdateEvent): TNotifyEvent;
+function MapEvent(AOwner: TComponent; const AProc: TMenuUpdateEvent): TNotifyEvent;
 begin
   Result := nil;
   if Assigned(AProc) then
   begin
-    SCEventCheckOwner(AOwner);
+    MapEventCheckOwner(AOwner);
     var LAdapter := TBarUpdateAdapter.Create(AOwner);
     LAdapter.MenuProc := AProc;
     Result := LAdapter.Menu;
@@ -3498,7 +3498,7 @@ begin
     LChosen := -1;
     LPopup := TPopupControl.CreatePopup(LListBox);
     try
-      LListBox.OnSelect := SCEvent(LListBox,
+      LListBox.OnSelect := MapEvent(LListBox,
         procedure(Sender: TObject; AIndex: Integer)
         begin
           LChosen := AIndex;
@@ -3616,10 +3616,10 @@ begin
     Result := Result + MulDiv(CBarDropdownArrowWidth, ItemPPI, 96);
 end;
 
-{ 바 아이템 상태 집합을 캐스케이드 조회용 단일 상태로 매핑한다. SCBarSegmentColors 와
+{ 바 아이템 상태 집합을 캐스케이드 조회용 단일 상태로 매핑한다. BarSegmentColors 와
   같은 우선순위(Disabled > Pressed > Checked > Hot > 기본)를 그대로 따른다 — 두 함수가
   다른 우선순위를 쓰면 배경색은 pressed 인데 오버레이 조회는 checked 로 어긋날 수 있다. }
-function SCBarItemStyleState(const AState: TBarItemStates): TControlStyleState;
+function BarItemStyleState(const AState: TBarItemStates): TControlStyleState;
 begin
   if bisDisabled in AState then
   begin
@@ -3669,7 +3669,7 @@ begin
   if FItemType = tisSeparator then
   begin
     var LSepColor: TColor;
-    SCResolveColor(LBar.PartStyle('separator', ssNormal).BorderColor, Theme('text.secondary'), LSepColor);
+    ResolveStyleColor(LBar.PartStyle('separator', ssNormal).BorderColor, Theme('text.secondary'), LSepColor);
     TBarRenderer.DrawSeparator(AD2D, Bounds, LBar.Orientation = tboHorizontal, LSepColor);
     Exit;
   end;
@@ -3686,7 +3686,7 @@ begin
     if FTextColor <> clNone then
       LTextCol := FTextColor
     else
-      SCResolveColor(LBar.PartStyle('item', ssNormal).Fg, Theme('text'), LTextCol);
+      ResolveStyleColor(LBar.PartStyle('item', ssNormal).Fg, Theme('text'), LTextCol);
 
     { 하단 보더 라인(1px) 영역 제외 }
     AD2D.DrawTextRect(Rect(Bounds.Left, Bounds.Top, Bounds.Right, Bounds.Bottom - 1),
@@ -3699,14 +3699,14 @@ begin
   if GetDisplayChecked and ((FItemType = tisToggle) or (FButtonStyle = bbsCheck)) then
     Include(LState, bisChecked);
 
-  SCBarSegmentColors(LState, LBg, LFg, LOp);
+  BarSegmentColors(LState, LBg, LFg, LOp);
 
-  { ::item 오버레이 — SCBarSegmentColors 의 결과(위)는 그대로 폴백 자리에 남고, 스타일시트가
-    TToolBar::item 을 지정한 경우에만 덮어쓴다(회귀 0). SCBarSegmentColors 와 같은
-    상태 우선순위(SCBarItemStyleState)로 조회한다. }
-  var LItemStyle := LBar.PartStyle('item', SCBarItemStyleState(LState));
-  SCResolveColor(LItemStyle.Bg, LBg, LBg);
-  SCResolveColor(LItemStyle.Fg, LFg, LFg);
+  { ::item 오버레이 — BarSegmentColors 의 결과(위)는 그대로 폴백 자리에 남고, 스타일시트가
+    TToolBar::item 을 지정한 경우에만 덮어쓴다(회귀 0). BarSegmentColors 와 같은
+    상태 우선순위(BarItemStyleState)로 조회한다. }
+  var LItemStyle := LBar.PartStyle('item', BarItemStyleState(LState));
+  ResolveStyleColor(LItemStyle.Bg, LBg, LBg);
+  ResolveStyleColor(LItemStyle.Fg, LFg, LFg);
 
   { 식별 색상(드롭다운) 배경 — 세그먼트 배경보다 먼저 옅게 }
   { the shade's corners: the sheet's ToolBar::item border-radius, else 3px }
@@ -3728,10 +3728,10 @@ begin
   begin
     var LArrowW := MulDiv(CBarDropdownArrowWidth, ItemPPI, 96);
 
-    { 주의: 꺾쇠를 <b>화살표 칸의 중앙</b>에 놓는다. 사각형 판(SCDrawDropChevron)은 우측
+    { 주의: 꺾쇠를 <b>화살표 칸의 중앙</b>에 놓는다. 사각형 판(DrawDropChevron)은 우측
       여백 기준으로 붙이는 배치라, 칸 폭을 우리가 따로 정하는 여기서는 중심이 어긋난다
       (칸 중앙보다 구분선 쪽으로 3px 치우쳐 보였다). }
-    SCDrawDropChevronAt(AD2D, Bounds.Right - LArrowW div 2,
+    DrawDropChevronAt(AD2D, Bounds.Right - LArrowW div 2,
       Bounds.Top + Bounds.Height div 2, LFg, ItemPPI);
 
     Dec(LRect.Right, LArrowW);
@@ -3742,13 +3742,13 @@ begin
       var LSepX := Bounds.Right - LArrowW;
       var LPadY := Bounds.Height div 4;
       var LDropSepColor: TColor;
-      SCResolveColor(LBar.PartStyle('separator', ssNormal).BorderColor, Theme('text.secondary'), LDropSepColor);
+      ResolveStyleColor(LBar.PartStyle('separator', ssNormal).BorderColor, Theme('text.secondary'), LDropSepColor);
       AD2D.DrawVLine(LSepX, Bounds.Top + LPadY, Bounds.Bottom - LPadY, LDropSepColor, 0.8);
     end;
   end;
 
   { 좌측 패딩 적용 — 단, 아이콘 전용 버튼은 전체 영역 중앙 정렬을 위해 인셋하지 않는다
-    (SCDrawSegmentContent 가 아이콘 전용일 때 ARect 중앙에 그리므로, 인셋하면 중앙이 어긋난다). }
+    (DrawSegmentContent 가 아이콘 전용일 때 ARect 중앙에 그리므로, 인셋하면 중앙이 어긋난다). }
   var LDesignBlank := (csDesigning in LBar.ComponentState) and (GetDisplayIcon = '');
   var LStyle := FDisplayStyle;
   if LDesignBlank then
@@ -3762,7 +3762,7 @@ begin
   if not (LShowIcon and not LShowText) then
     Inc(LRect.Left, MulDiv(LBar.ItemPadding, ItemPPI, 96) div 2);
 
-  SCDrawSegmentContent(AD2D, LRect, GetDisplayCaption, GetDisplayIcon,
+  DrawSegmentContent(AD2D, LRect, GetDisplayCaption, GetDisplayIcon,
     DisplayToButtonDisplay(LStyle), LBar.IconSize, LFg, ItemPPI, taLeftJustify);
 end;
 
@@ -3935,7 +3935,7 @@ begin
   end;
 
   var LSrc := TMenuItem(ASource);
-  SCCopyPublished(Self, LSrc);
+  CopyPublished(Self, LSrc);
 
   { AddItem 이 받은 람다 — published 훑기에 걸리지 않는다. }
   FClickProc := LSrc.FClickProc;
@@ -4567,7 +4567,7 @@ begin
   { 주의: 잎 항목에 실행 수단이 없으면 정책에 따라 회색으로 — 눌러도 아무 일이 없는 항목을
     정직하게 보여준다. 위의 재귀와 맞물려, 그런 잎만 가진 서브메뉴도 함께 비활성이 된다.
     (메뉴 아이템은 코드로만 조립되므로 디자인타임 예외가 필요 없다) }
-  if LOwn and SCAutoDisableDeadItems and not HasExecutableTarget then
+  if LOwn and AutoDisableDeadItems and not HasExecutableTarget then
   begin
     Exit(False);
   end;
@@ -4586,7 +4586,7 @@ begin
   { 주의: Assigned 는 <b>변수만</b> 받는다 — 접근자 결과는 지역변수로 받아 넘긴다. }
   var LCmd := GetCommand;
 
-  { 주의: Action 도 실행 수단이다 — 빠뜨리면 액션만 걸린 항목이 SCAutoDisableDeadItems 에서
+  { 주의: Action 도 실행 수단이다 — 빠뜨리면 액션만 걸린 항목이 AutoDisableDeadItems 에서
     회색으로 죽는다(TToolItem.HasExecutableTarget 은 처음부터 세고 있었다). }
   { OnPopup 은 펼치는 순간 자식을 만든다 — 지금 자식이 없다고 죽은 항목이 아니다. }
   Result := Assigned(LCmd) or Assigned(FAction) or Assigned(FOnClick) or Assigned(FClickProc) or
@@ -6543,7 +6543,7 @@ begin
 
       if LName = '' then
       begin
-        LName := SCUIACaptionName(LItem.GetDisplayCaption);
+        LName := UIACaptionName(LItem.GetDisplayCaption);
       end;
 
       if LName = '' then
@@ -7340,7 +7340,7 @@ begin
   end;
 
   FHotIndex := AValue;
-  ChangeHotPart(AValue);   { 항목 인덱스가 곧 부분 ID — "없음"인 -1 이 SCNoPart 와 맞는다 }
+  ChangeHotPart(AValue);   { 항목 인덱스가 곧 부분 ID — "없음"인 -1 이 NO_PART 와 맞는다 }
   NotifyLongHint;
 end;
 
@@ -7386,15 +7386,15 @@ end;
 { 가리키는 최상위 항목의 롱힌트를 알린다. 가리키는 것이 없으면 빈 문자열. }
 procedure TMenuBar.NotifyLongHint;
 begin
-  if not Assigned(SCBarLongHintNotify) then
+  if not Assigned(BarLongHintNotify) then
   begin
     Exit;
   end;
 
   if Assigned(FItems) and (FHotIndex >= 0) and (FHotIndex < FItems.Count) then
-    SCBarLongHintNotify(SCLongHintText(FItems[FHotIndex].Hint))
+    BarLongHintNotify(LongHintText(FItems[FHotIndex].Hint))
   else
-    SCBarLongHintNotify('');
+    BarLongHintNotify('');
 end;
 
 procedure TMenuBar.DropDown(AIndex: Integer);
@@ -7418,7 +7418,7 @@ begin
     Exit;
   end;
 
-  LSavedTrackFunc := GSCPopupTrackFunc;
+  LSavedTrackFunc := GPopupTrackFunc;
   GActiveMenuBar := Self;
   FTrackingMenu := True;
 
@@ -7447,7 +7447,7 @@ begin
       LItem.State := [bisPressed];
       Invalidate;
 
-      GSCPopupTrackFunc := MenuBarTrackFunc;
+      GPopupTrackFunc := MenuBarTrackFunc;
 
       LItem.DoPopup;
 
@@ -7481,7 +7481,7 @@ begin
       end;
     end;
   finally
-    GSCPopupTrackFunc := LSavedTrackFunc;
+    GPopupTrackFunc := LSavedTrackFunc;
     GActiveMenuBar := nil;
     FOpenIndex := -1;
     FTrackingMenu := False;
@@ -7535,7 +7535,7 @@ begin
     내부 메뉴 아이템 글리프는 기존 유지. }
   var LStyle := ResolvedStyle(ssNormal);
   var LBgCol: TColor;
-  if SCResolveColor(LStyle.Bg, Color, LBgCol) then
+  if ResolveStyleColor(LStyle.Bg, Color, LBgCol) then
   begin
     D2D.Clear(LBgCol);
   end;
@@ -8208,7 +8208,7 @@ begin
       var LElement := Default(TUIAElement);
       LElement.Id := I;
       LElement.Role := urMenuItem;
-      LElement.Name := SCUIACaptionName(LItem.Caption);
+      LElement.Name := UIACaptionName(LItem.Caption);
       LElement.Value := '';
       LElement.Bounds := TRect.Create(LTopLeft.X, LTopLeft.Y, LBotRight.X, LBotRight.Y);
       LElement.Patterns := [upInvoke];
@@ -8412,9 +8412,9 @@ class procedure TBarRenderer.DrawSeparator(AD2D: TD2DCanvas;
   const ARect: TRect; AVertical: Boolean; AColor: TColor);
 begin
   if AVertical then
-    AD2D.DrawVLine(ARect.Left + ARect.Width div 2, ARect.Top + AD2D.ScPx(6), ARect.Bottom - AD2D.ScPx(6), AColor, 0.4)
+    AD2D.DrawVLine(ARect.Left + ARect.Width div 2, ARect.Top + AD2D.ScaledPx(6), ARect.Bottom - AD2D.ScaledPx(6), AColor, 0.4)
   else
-    AD2D.DrawHLine(ARect.Left + AD2D.ScPx(4), ARect.Right - AD2D.ScPx(4), ARect.Top + ARect.Height div 2, AColor, 0.4);
+    AD2D.DrawHLine(ARect.Left + AD2D.ScaledPx(4), ARect.Right - AD2D.ScaledPx(4), ARect.Top + ARect.Height div 2, AColor, 0.4);
 end;
 
 class procedure TBarRenderer.DrawMenuBarItem(AD2D: TD2DCanvas;
@@ -8435,7 +8435,7 @@ var
   LUnderlineY: Integer;
 begin
   { 96DPI 기준 2px 안쪽 — 배율은 캔버스에서 꺼낸다(여기는 컨트롤이 아니다). }
-  var LInset := AD2D.ScPx(2);
+  var LInset := AD2D.ScaledPx(2);
   LInner := Rect(ARect.Left + LInset, ARect.Top + LInset,
     ARect.Right - LInset, ARect.Bottom - LInset);
 
@@ -8462,12 +8462,12 @@ begin
 
   if bisPressed in AState then
   begin
-    AD2D.FillRoundRect(LInner, AD2D.ScPx(3), LHover);
+    AD2D.FillRoundRect(LInner, AD2D.ScaledPx(3), LHover);
   end
   else
   if LHoverT > 0.001 then
   begin
-    AD2D.FillRoundRect(LInner, AD2D.ScPx(3), LHover, 0.7 * LHoverT);
+    AD2D.FillRoundRect(LInner, AD2D.ScaledPx(3), LHover, 0.7 * LHoverT);
   end;
 
   LTextColor := BarTextColor(AState);
@@ -8481,7 +8481,7 @@ begin
   var LDrawText := StringReplace(LDisplay, '&', '&&', [rfReplaceAll]);
   { 주의: 패딩은 <b>좌우 양쪽</b>에 먹는다. 기본 4 를 그대로 두면 고배율에서 글자에 견줘
     여백이 없어 보이고, 항목 폭을 잰 쪽(DoItemLayout)과 어긋나 말줄임이 뜰 수 있다. }
-  AD2D.DrawTextRect(ARect, LDrawText, taCenter, LTextColor, 1.0, AD2D.ScPx(4));
+  AD2D.DrawTextRect(ARect, LDrawText, taCenter, LTextColor, 1.0, AD2D.ScaledPx(4));
 
   { mnemonic 글자 밑줄 — 메뉴 활성/hover 상태(Hot 또는 Pressed)에서만 표시 }
   if (LMnemonicPos >= 1) and ([bisHot, bisPressed] * AState <> []) then
@@ -8564,7 +8564,7 @@ begin
   end;
 end;
 
-procedure SCAssignMenuAccelerators(AItems: TMenuItems);
+procedure AssignMenuAccelerators(AItems: TMenuItems);
 const
   CFallback = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
 
@@ -8722,9 +8722,9 @@ begin
   { 우측 정렬 — 그룹 끝이 ARect.Right }
   LX := ARect.Right - LTotalW;
 
-  { 주의: 색은 <c>SCDrawKbdShortcut</c>(Vcl.Controls) 이 정한다 — 여기서 밝기를 틀던 식은 핫키
+  { 주의: 색은 <c>DrawShortcutText</c>(Vcl.Controls) 이 정한다 — 여기서 밝기를 틀던 식은 핫키
     편집 칸에도 같은 모양으로 복사돼 있었다. 하나만 고치면 둘이 갈린다. }
-  SCDrawKbdShortcut(AD2D, LX, LY, AShortcut, ABaseColor);
+  DrawShortcutText(AD2D, LX, LY, AShortcut, ABaseColor);
 end;
 
 function TMenuMetrics.ExtraPadding: Integer;
@@ -8750,7 +8750,7 @@ var
 begin
   { 좌우 여백을 넓힌 만큼 안쪽 — 강조 배경만 줄 전체(ARect)를 쓴다. }
   var LRow := ARect;
-  LRow.Inflate(-AD2D.ScPx(MenuMetrics.ExtraPadding), 0);
+  LRow.Inflate(-AD2D.ScaledPx(MenuMetrics.ExtraPadding), 0);
 
   if AIsSeparator then
   begin
@@ -8759,9 +8759,9 @@ begin
       밝은 테마에서 묶음 사이가 거의 보이지 않는다. }
     var LSepY := ARect.Top + ARect.Height div 2;
     { 주의: 거터·여백은 96DPI 논리값이다 — 팝업(Sc)이 같은 값으로 아이콘 자리와 창 폭을 잡으므로
-      여기서도 캔버스 배율(ScPx, PPI+줌)로 올려야 글자가 아이콘 위로 올라오지 않는다. }
-    var LSepX := LRow.Left + AD2D.ScPx(CBarMenuGutterWidth + 4);
-    var LSepRight := LRow.Right - AD2D.ScPx(4);
+      여기서도 캔버스 배율(ScaledPx, PPI+줌)로 올려야 글자가 아이콘 위로 올라오지 않는다. }
+    var LSepX := LRow.Left + AD2D.ScaledPx(CBarMenuGutterWidth + 4);
+    var LSepRight := LRow.Right - AD2D.ScaledPx(4);
     while LSepX < LSepRight do
     begin
       AD2D.FillRect(Rect(LSepX, LSepY, LSepX + 1, LSepY + 1), Theme('border.strong'));
@@ -8784,7 +8784,7 @@ begin
 
   if LHoverT > 0.001 then
   begin
-    AD2D.FillRoundRect(Rect(ARect.Left + AD2D.ScPx(3), ARect.Top + 1, ARect.Right - AD2D.ScPx(3), ARect.Bottom - 1), AD2D.ScPx(3),
+    AD2D.FillRoundRect(Rect(ARect.Left + AD2D.ScaledPx(3), ARect.Top + 1, ARect.Right - AD2D.ScaledPx(3), ARect.Bottom - 1), AD2D.ScaledPx(3),
       TBarRenderer.MenuHoverColor, 0.8 * LHoverT);
   end;
 
@@ -8792,7 +8792,7 @@ begin
 
   if bisChecked in AState then
   begin
-    var LCX := LRow.Left + AD2D.ScPx(CBarMenuGutterWidth) div 2;
+    var LCX := LRow.Left + AD2D.ScaledPx(CBarMenuGutterWidth) div 2;
     var LCY := ARect.Top + ARect.Height div 2;
 
     if bisRadio in AState then
@@ -8809,27 +8809,27 @@ begin
   end;
 
   LTextRect := LRow;
-  LTextRect.Left := LRow.Left + AD2D.ScPx(CBarMenuGutterWidth + 8);
+  LTextRect.Left := LRow.Left + AD2D.ScaledPx(CBarMenuGutterWidth + 8);
 
   { 두 줄 항목 — 캡션은 <b>윗줄 안에서만</b> 세로 가운데를 잡는다. 이 제한이 없으면
     캡션이 두 줄 전체의 가운데로 내려와 부제와 겹친다. 배경·체크마크는 ARect 전체를
     쓰므로 위에서 이미 그렸다(하이라이트가 반쪽이 되면 안 된다). }
   if ASubCaption <> '' then
   begin
-    LTextRect.Bottom := ARect.Top + AD2D.ScPx(MenuMetrics.ItemHeight);
+    LTextRect.Bottom := ARect.Top + AD2D.ScaledPx(MenuMetrics.ItemHeight);
   end;
 
   var LShortArea := AShortcutWidth;
   if (LShortArea = 0) and (AShortcut <> '') then
-    LShortArea := AD2D.ScPx(80);
+    LShortArea := AD2D.ScaledPx(80);
 
   if AShortcut <> '' then
-    LTextRect.Right := LRow.Right - LShortArea - AD2D.ScPx(24)
+    LTextRect.Right := LRow.Right - LShortArea - AD2D.ScaledPx(24)
   else
   if AHasSubmenu then
-    LTextRect.Right := LRow.Right - AD2D.ScPx(20)
+    LTextRect.Right := LRow.Right - AD2D.ScaledPx(20)
   else
-    LTextRect.Right := LRow.Right - AD2D.ScPx(12);
+    LTextRect.Right := LRow.Right - AD2D.ScaledPx(12);
 
   { 메뉴 표시용 캡션: & 제거, 괄호 보존, mnemonic 위치 추출 }
   LDisplay := StripAccelKeepMnemonic(ACaption, LMnemonicPos, LMnemonicLen);
@@ -8880,15 +8880,15 @@ begin
   begin
     var LSubRect := LRow;
     LSubRect.Left := LTextRect.Left;
-    LSubRect.Right := LRow.Right - AD2D.ScPx(12);
-    LSubRect.Top := ARect.Top + AD2D.ScPx(MenuMetrics.ItemHeight);
+    LSubRect.Right := LRow.Right - AD2D.ScaledPx(12);
+    LSubRect.Top := ARect.Top + AD2D.ScaledPx(MenuMetrics.ItemHeight);
 
     var LSubSize := AD2D.FontSize;
     AD2D.SetFont(AD2D.FontFamily, LSubSize - 1, False, AD2D.FontItalic);
 
     { 주의: 경로는 <b>끝</b>이 중요하다 — 뒤쪽 말줄임으로 자르면 정작 봐야 할 파일명이 사라진다.
       가운데를 자를 근거가 없으면(구분자 없음) 빈 문자열이 오고, 그때는 평소대로 맡긴다. }
-    var LSubText := SCPathEllipsisText(AD2D, ASubCaption, LSubRect.Width);
+    var LSubText := ShortenPathText(AD2D, ASubCaption, LSubRect.Width);
     if LSubText = '' then
     begin
       LSubText := ASubCaption;
@@ -8903,8 +8903,8 @@ begin
   if AShortcut <> '' then
   begin
     { mkdocs 스타일 키 캡 — 캡이 얹히는 면(메뉴 배경)을 넘기면 대비는 그쪽이 잡는다. }
-    LTextRect.Left := LRow.Right - LShortArea - AD2D.ScPx(16);
-    LTextRect.Right := LRow.Right - AD2D.ScPx(12);
+    LTextRect.Left := LRow.Right - LShortArea - AD2D.ScaledPx(16);
+    LTextRect.Right := LRow.Right - AD2D.ScaledPx(12);
 
     DrawKbdShortcut(AD2D, LTextRect, AShortcut, Theme('bg'));
   end;
@@ -8925,12 +8925,12 @@ end;
 {$REGION 'TToolSubItem (Action)'}
 function TToolSubItem.GetAction: TBasicAction;
 begin
-  Result := SCItemGetAction(FActionLink);
+  Result := ItemGetAction(FActionLink);
 end;
 
 procedure TToolSubItem.SetAction(AValue: TBasicAction);
 begin
-  SCSetItemAction(FActionLink, Self, AValue, ActionChanged);
+  SetItemAction(FActionLink, Self, AValue, ActionChanged);
 end;
 
 procedure TToolSubItem.ActionChanged;
@@ -8954,7 +8954,7 @@ end;
 
 procedure TToolSubItem.InvokeClick;
 begin
-  SCItemClick(FActionLink, Self, FOnClick);
+  DispatchItemClick(FActionLink, Self, FOnClick);
 end;
 
 destructor TToolSubItem.Destroy;
@@ -8970,7 +8970,7 @@ var
 
 initialization
   BarResStrings[0].Res := @SBarCommandNotFoundMenuItemSkippedFormat; BarResStrings[0].Name := 'SBarCommandNotFoundMenuItemSkippedFormat';
-  SCRegisterResStrings('Vcl.Bar', BarResStrings);
+  RegisterLangStrings('Vcl.Bar', BarResStrings);
   { 폼 파일에서 클래스 이름으로 찾도록(GetClass) 등록한다 - Vcl.Labels 의 주석 참고. }
   RegisterClasses([TToolBar, TMenuBar, TPopupMenu]);
 
@@ -8985,6 +8985,6 @@ finalization
   FreeAndNil(GMenuKeyPopups);
   FreeAndNil(GIdleBars);
   FreeAndNil(GIdleHook);
-  SCUnregisterResStrings(BarResStrings);
+  UnregisterLangStrings(BarResStrings);
 
 end.

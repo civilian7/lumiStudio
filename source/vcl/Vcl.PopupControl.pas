@@ -132,7 +132,7 @@ function PopupControlsPlaces: string;
 ///   <para>주의: <paramref name="AFrom"/> 을 담은 팝업(예: 드롭다운 패널 안의 콤보)은 남긴다 — 그것은 부모다.</para>
 /// </remarks>
 /// <param name="AFrom">새 팝업을 여는 컨트롤.</param>
-procedure SCCloseUnrelatedPopups(AFrom: TControl);
+procedure CloseUnrelatedPopups(AFrom: TControl);
 
 /// <summary>
 ///   마우스 누름이 <paramref name="AHit"/> 창에 닿을 때, 열린 팝업 창 밖이면 모두 닫고 True(누름은 거기서 끝난다).
@@ -149,7 +149,7 @@ var
   ///   주의: 앱 코드에서 쓰지 않는다. 모달 루프·포그라운드 가져오기를 건너뛰므로 시험 프로세스가 사용자의 화면과
   ///   입력을 빼앗지 않고, 끝나지 않는 루프에 갇히지도 않는다.
   /// </remarks>
-  SCPopupDriver: TProc<TPopupControl>;
+  PopupDriver: TProc<TPopupControl>;
 
 implementation
 
@@ -185,7 +185,7 @@ begin
   Result := GPopupControlCount > 0;
 end;
 
-procedure SCCloseUnrelatedPopups(AFrom: TControl);
+procedure CloseUnrelatedPopups(AFrom: TControl);
 begin
   for var LPopup in GOpenPopups do
   begin
@@ -224,14 +224,14 @@ begin
   if (Windows > 0) and not Inside then
   begin
     Inc(GPopupPressClosed);
-    SCCloseUnrelatedPopups(nil);
+    CloseUnrelatedPopups(nil);
     Result := True;
   end;
 end;
 
 function PopupPressHookProc(ACode: Integer; AWParam: WPARAM; ALParam: LPARAM): LRESULT; stdcall;
 begin
-  if (ACode >= 0) and not Assigned(SCPopupDriver) then
+  if (ACode >= 0) and not Assigned(PopupDriver) then
     case AWParam of
       WM_LBUTTONDOWN, WM_RBUTTONDOWN, WM_MBUTTONDOWN, WM_NCLBUTTONDOWN, WM_NCRBUTTONDOWN, WM_NCMBUTTONDOWN:
         begin
@@ -248,7 +248,7 @@ procedure RegisterOpenPopup(APopup: TPopupControl; AWindowed: Boolean);
 begin
   GOpenPopups := GOpenPopups + [APopup];
   { only a popup of its own window needs the hook: one inside the window is closed by the window's press handling }
-  if AWindowed and (GPopupPressHook = 0) and not Assigned(SCPopupDriver) then
+  if AWindowed and (GPopupPressHook = 0) and not Assigned(PopupDriver) then
     GPopupPressHook := SetWindowsHookEx(WH_MOUSE, @PopupPressHookProc, 0, GetCurrentThreadId);
 end;
 
@@ -357,8 +357,8 @@ begin
   end;
 
   { 연 창 안에 들어가면 그 창의 오버레이로(모니터 보정 전의 자리로 판단한다 — 창 안에선 창에 맞춘다).
-    주의: 자동화 드라이버(SCPopupDriver)가 있으면 그것이 창을 다루므로 전처럼 제 창으로. }
-  if not Assigned(SCPopupDriver) and ShowInsideOpener(AX, AY) then
+    주의: 자동화 드라이버(PopupDriver)가 있으면 그것이 창을 다루므로 전처럼 제 창으로. }
+  if not Assigned(PopupDriver) and ShowInsideOpener(AX, AY) then
   begin
     RunInside;
     Exit;
@@ -384,11 +384,11 @@ begin
   Inc(GPopupControlCount);
   RegisterOpenPopup(Self, True);
 
-  if Assigned(SCPopupDriver) then
+  if Assigned(PopupDriver) then
   begin
     try
       HandleNeeded;
-      SCPopupDriver(Self);
+      PopupDriver(Self);
     finally
       Dec(GPopupControlCount);
       UnregisterOpenPopup(Self);
@@ -401,13 +401,13 @@ begin
     호스팅한 콤보의 드롭다운처럼, 이 창을 띄운 쪽이 활성화를 잃으면 스스로 닫히는
     창일 수 있다. 돌려주지 않으면 드롭다운을 고른 뒤 메뉴가 죽은 채로 남는다. }
   var LPrevForeground := GetForegroundWindow;
-  SCAttachPopupOwner(Self, LPrevForeground);
+  AttachPopupOwner(Self, LPrevForeground);
 
   { 등장 페이드 — 툭 튀어나오지 않게. 보이기 전에 투명하게 만들어 두어야 첫 프레임이
     번쩍이지 않는다. }
-  SCFadeInPopupPrepare(Self);
+  FadeInPopupPrepare(Self);
   Show;
-  SCFadeInPopupRun(Self);
+  FadeInPopupRun(Self);
 
   SetForegroundWindow(Handle);
 
@@ -518,7 +518,7 @@ end;
 
 procedure TPopupControl.SetFocus;
 begin
-  if not SCCanTakeFocus(Self) then
+  if not CanTakeFocus(Self) then
   begin
     Exit;
   end;

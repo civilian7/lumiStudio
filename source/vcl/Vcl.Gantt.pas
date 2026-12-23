@@ -1033,7 +1033,7 @@ begin
   if (LBg = clNone) or (LBg = clDefault) then
   begin
     { 시트(background-color)가 값을 주면 그것을, 없으면 기존 테마 토큰 그대로 }
-    SCResolveColor(ResolvedStyle(ssNormal).Bg, Theme('bg'), LBg);
+    ResolveStyleColor(ResolvedStyle(ssNormal).Bg, Theme('bg'), LBg);
   end;
 
   D2D.FillRect(ClientRect, LBg);
@@ -1268,7 +1268,7 @@ begin
     갈린다. 많으면 보이는 줄만 낸다. }
   var LFirst := 0;
   var LLast := FTasks.Count - 1;
-  if not SCUIAEmitAll(FTasks.Count) then
+  if not UIAEmitAll(FTasks.Count) then
   begin
     LFirst := ScrollTop div LRowH;
     LLast := LFirst + (ClientHeight div LRowH) + 2;

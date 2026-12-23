@@ -14,13 +14,13 @@ uses
 type
   /// <summary>ARGB 패킹 색 — <c>$AARRGGBB</c>. 알파를 색과 함께 운반한다.
   ///   VCL <c>TColor</c>(<c>$00BBGGRR</c>, 알파 없음)와는 <b>바이트 순서와 알파 유무가 모두 다르다</b> —
-  ///   변환은 반드시 <see cref="SCToArgb"/> 를 거칠 것.
+  ///   변환은 반드시 <see cref="ToArgb"/> 를 거칠 것.
   ///
   ///   <para><b>왜 <c>type Cardinal</c> 이 아니라 record 인가</b> — 구상 캔버스는 정수/<c>TColor</c>
   ///   오버로드를 나란히 갖는다. 별칭 정수형이면 <c>TColor</c>(=<c>Integer</c>)가 ARGB 파라미터로
   ///   조용히 암시 변환되어, 좌표가 <c>Single</c> 인 호출에서 실수 오버로드가 선택되고
   ///   <c>clRed</c> 같은 VCL 색이 ARGB 로 오독된다(색이 뒤집히고 알파가 0 이 되는데 컴파일은
-  ///   통과한다). record 는 그 변환 경로를 막아 <see cref="SCToArgb"/> 를 거치도록 강제한다.</para>
+  ///   통과한다). record 는 그 변환 경로를 막아 <see cref="ToArgb"/> 를 거치도록 강제한다.</para>
   /// </summary>
   TColorArgb = record
     /// <summary>패킹된 <c>$AARRGGBB</c> 원시 값.</summary>
@@ -93,7 +93,7 @@ type
 
     { ---- 변환/출력 ---- }
 
-    /// <summary>알파를 버리고 VCL <c>TColor</c> 로. 알파까지 필요하면 <see cref="SCFromArgb"/> 를 쓸 것.</summary>
+    /// <summary>알파를 버리고 VCL <c>TColor</c> 로. 알파까지 필요하면 <see cref="SplitArgb"/> 를 쓸 것.</summary>
     function  ToColor: TColor;
     /// <summary>16진 문자열로 출력한다.</summary>
     /// <param name="AWithAlpha">True 면 <c>#AARRGGBB</c>(8자리), False 면 <c>#RRGGBB</c>(6자리, 알파 생략).</param>
@@ -440,9 +440,9 @@ type
   ///   (GetStrokeStyle 에서 <c>LProps.dashCap := CCap[AStroke.StartCap]</c>) — 대시 조각의
   ///   양 끝 모양을 선 시작 캡과 다르게 지정할 필요가 실제로 없어 필드를 늘리지 않은
   ///   의도적 선택이며 버그가 아니다.
-  ///   <c>class operator Initialize</c> 가 <c>SCSolidStroke</c> 와 동일한 기본값(캡=csFlat,
+  ///   <c>class operator Initialize</c> 가 <c>SolidStroke</c> 와 동일한 기본값(캡=csFlat,
   ///   조인=ljMiter, MiterLimit=10)으로 초기화하므로 <c>var LS: TStrokeStyle;</c> 처럼 바로
-  ///   선언해도 안전하지만, 대시 패턴까지 채우려면 <c>SCSolidStroke</c>/<c>SCDashStroke</c> 로
+  ///   선언해도 안전하지만, 대시 패턴까지 채우려면 <c>SolidStroke</c>/<c>DashStroke</c> 로
   ///   생성하는 것을 권장한다.
   /// </remarks>
   TStrokeStyle = record
@@ -458,7 +458,7 @@ type
     LineJoin: TLineJoin;
     /// <summary>ljMiter 일 때 뾰족함을 제한하는 배수.</summary>
     MiterLimit: Single;
-    /// <summary>기본값(SCSolidStroke 와 동일)으로 초기화 — 초기화 없는 var 선언 시 MiterLimit
+    /// <summary>기본값(SolidStroke 와 동일)으로 초기화 — 초기화 없는 var 선언 시 MiterLimit
     /// 등 스칼라 필드가 쓰레기값으로 남아 CreateStrokeStyle 이 실패하는 문제(M-3)를 막는다.</summary>
     class operator Initialize(out ADest: TStrokeStyle);
   end;
@@ -585,7 +585,7 @@ type
 
     /// <summary>선 색.</summary>
     property Color: TColor read FColor write FColor;
-    /// <summary>선 모양(실선·대시·캡·조인). <see cref="SCSolidStroke"/>/<see cref="SCDashStroke"/> 로 만든다.</summary>
+    /// <summary>선 모양(실선·대시·캡·조인). <see cref="SolidStroke"/>/<see cref="DashStroke"/> 로 만든다.</summary>
     property Stroke: TStrokeStyle read FStroke write FStroke;
     /// <summary>False 면 선을 <b>긋지 않는다</b>(GDI 의 <c>psClear</c> 자리).</summary>
     property Visible: Boolean read FVisible write FVisible;
@@ -1145,7 +1145,7 @@ type
     function  FontItalic: Boolean; virtual;
 
     /// <summary>현재 경로를 대시·캡·조인을 지정해 그린다.</summary>
-    /// <param name="AStroke"><see cref="SCSolidStroke"/>/<see cref="SCDashStroke"/> 로 만든 스타일.
+    /// <param name="AStroke"><see cref="SolidStroke"/>/<see cref="DashStroke"/> 로 만든 스타일.
     ///   <c>DashPattern</c> 은 <b>선 굵기의 배수</b>다(px 가 아니다).</param>
     /// <remarks>
     ///   주의: <b>기반 구현은 근사다</b> — 대시가 있으면 <see cref="StrokePathDashed"/> 로만 넘기므로
@@ -1256,9 +1256,9 @@ type
   end;
 
 /// <summary>기본 실선 스트로크(flat cap, miter join).</summary>
-function SCSolidStroke: TStrokeStyle;
+function SolidStroke: TStrokeStyle;
 /// <summary>대시 스트로크. ADashes 는 선/공백 길이를 선 굵기 배수로 번갈아 지정한다(예: [4, 4]).</summary>
-function SCDashStroke(const ADashes: array of Single): TStrokeStyle;
+function DashStroke(const ADashes: array of Single): TStrokeStyle;
 
 /// <summary>VCL <c>TColor</c> + 별도 알파를 ARGB 패킹으로 변환한다.
 ///   <para>두 색 모델의 <b>유일한 경계</b>이므로 여기만 정확하면 된다:</para>
@@ -1270,14 +1270,14 @@ function SCDashStroke(const ADashes: array of Single): TStrokeStyle;
 /// <param name="AColor">VCL 색(시스템 색 포함).</param>
 /// <param name="AAlpha">불투명도 0.0~1.0. 범위를 벗어나면 클램프한다.</param>
 /// <returns>ARGB 패킹 색.</returns>
-function SCToArgb(AColor: TColor; AAlpha: Single = 1.0): TColorArgb;
+function ToArgb(AColor: TColor; AAlpha: Single = 1.0): TColorArgb;
 
 /// <summary>이미 <c>$AARRGGBB</c> 로 패킹된 원시 값을 그대로 감싼다.
 ///   <b>VCL <c>TColor</c> 를 넘기면 안 된다</b> — 바이트 순서가 달라 색이 뒤집힌다.
-///   <c>TColor</c> 에서 만들 때는 반드시 <see cref="SCToArgb"/> 를 쓸 것.</summary>
+///   <c>TColor</c> 에서 만들 때는 반드시 <see cref="ToArgb"/> 를 쓸 것.</summary>
 /// <param name="AValue">ARGB 순으로 이미 패킹된 32비트 값.</param>
 /// <returns>같은 값을 담은 <c>TColorArgb</c>.</returns>
-function SCArgb(AValue: Cardinal): TColorArgb;
+function Argb(AValue: Cardinal): TColorArgb;
 
 /// <summary>ARGB 패킹 색에서 VCL <c>TColor</c> 와 알파를 되돌린다.
 ///   손실 방향이므로 <b>캔버스 경계에서는 쓰지 말고</b>, 기존 VCL API 와
@@ -1285,7 +1285,7 @@ function SCArgb(AValue: Cardinal): TColorArgb;
 /// <param name="AArgb">ARGB 패킹 색.</param>
 /// <param name="AAlpha">추출된 불투명도 0.0~1.0.</param>
 /// <returns>알파를 제거한 VCL 색.</returns>
-function SCFromArgb(AArgb: TColorArgb; out AAlpha: Single): TColor;
+function SplitArgb(AArgb: TColorArgb; out AAlpha: Single): TColor;
 
 implementation
 
@@ -1296,8 +1296,8 @@ uses
 {$ENDREGION}
 
 { 경로 헬퍼 — 선언 위치보다 앞에서 쓰이므로 여기에 forward 로 알린다. }
-procedure SCPathEllipse(ACanvas: TCanvasBase; const ARect: TRectF); forward;
-procedure SCPathRoundRect(ACanvas: TCanvasBase; const ARect: TRectF; ARadius: Single); forward;
+procedure PathEllipse(ACanvas: TCanvasBase; const ARect: TRectF); forward;
+procedure PathRoundRect(ACanvas: TCanvasBase; const ARect: TRectF; ARadius: Single); forward;
 
 const
   // WCAG 상 흑/백과의 대비가 같아지는 상대 휘도 분기점 sqrt(1.05*0.05)-0.05 ≈ 0.179.
@@ -1886,25 +1886,25 @@ end;
 procedure TCanvasBase.DrawRect(const ARect: TRect; AColor: TColor;
   AAlpha, AWidth: Single);
 begin
-  StrokeRect(TRectF(ARect), SCToArgb(AColor, AAlpha), AWidth);
+  StrokeRect(TRectF(ARect), ToArgb(AColor, AAlpha), AWidth);
 end;
 
 procedure TCanvasBase.DrawHLine(AX1, AX2, AY: Integer; AColor: TColor;
   AAlpha, AWidth: Single);
 begin
-  DrawLine(AX1, AY, AX2, AY, SCToArgb(AColor, AAlpha), AWidth);
+  DrawLine(AX1, AY, AX2, AY, ToArgb(AColor, AAlpha), AWidth);
 end;
 
 procedure TCanvasBase.DrawVLine(AX, AY1, AY2: Integer; AColor: TColor;
   AAlpha, AWidth: Single);
 begin
-  DrawLine(AX, AY1, AX, AY2, SCToArgb(AColor, AAlpha), AWidth);
+  DrawLine(AX, AY1, AX, AY2, ToArgb(AColor, AAlpha), AWidth);
 end;
 
 { 타원 경로 — 4분원을 3차 베지어로 근사(최대 오차 0.03% 미만).
   주의: 채우기(FillEllipse)와 테두리(DrawEllipse)가 <b>같은</b> 헬퍼를 써야 두 모양이 겹친다.
   따로 만들면 한쪽만 고쳐지는 날 테두리가 채움 밖으로 삐져나온다. }
-procedure SCPathEllipse(ACanvas: TCanvasBase; const ARect: TRectF);
+procedure PathEllipse(ACanvas: TCanvasBase; const ARect: TRectF);
 begin
   var LCx := (ARect.Left + ARect.Right) / 2;
   var LCy := (ARect.Top + ARect.Bottom) / 2;
@@ -1923,7 +1923,7 @@ begin
 end;
 
 { 둥근 사각형 경로 — 채우기와 테두리가 같은 모양을 써야 어긋나지 않는다. }
-procedure SCPathRoundRect(ACanvas: TCanvasBase; const ARect: TRectF; ARadius: Single);
+procedure PathRoundRect(ACanvas: TCanvasBase; const ARect: TRectF; ARadius: Single);
 begin
   var LR := ARadius;
   if LR > ARect.Width / 2 then
@@ -1971,7 +1971,7 @@ end;
 {$REGION 'TStrokeStyle'}
 class operator TStrokeStyle.Initialize(out ADest: TStrokeStyle);
 begin
-  { SCSolidStroke 와 동일한 기본값 — var 블록에서 초기화 없이 선언해도(M-3)
+  { SolidStroke 와 동일한 기본값 — var 블록에서 초기화 없이 선언해도(M-3)
     MiterLimit 등이 쓰레기값으로 남지 않게 한다. }
   ADest.DashPattern := nil;
   ADest.DashOffset := 0;
@@ -1981,7 +1981,7 @@ begin
   ADest.MiterLimit := 10;
 end;
 
-function SCSolidStroke: TStrokeStyle;
+function SolidStroke: TStrokeStyle;
 begin
   Result.DashPattern := nil;
   Result.DashOffset := 0;
@@ -1991,9 +1991,9 @@ begin
   Result.MiterLimit := 10;
 end;
 
-function SCDashStroke(const ADashes: array of Single): TStrokeStyle;
+function DashStroke(const ADashes: array of Single): TStrokeStyle;
 begin
-  Result := SCSolidStroke;
+  Result := SolidStroke;
 
   SetLength(Result.DashPattern, Length(ADashes));
   for var I := 0 to High(ADashes) do
@@ -2078,9 +2078,9 @@ begin
     Exit;
   end;
 
-  { SCPathRoundRect 가 BeginPath 부터 한다 — 여기서 버퍼가 덮이는 것이
+  { PathRoundRect 가 BeginPath 부터 한다 — 여기서 버퍼가 덮이는 것이
     선언부 주의: 가 말하는 그 차이다. }
-  SCPathRoundRect(Self, ARect, ARadius);
+  PathRoundRect(Self, ARect, ARadius);
   PushClipPath;
 end;
 
@@ -2164,7 +2164,7 @@ begin
 
   { 세로 가운데 — 줄 묶음 전체를 기준으로 놓는다(줄마다 따로 놓으면 겹친다). }
   var LTop := ARect.Top + (ARect.Height - LLineH * Length(LLines)) / 2;
-  var LArgb := SCToArgb(AColor, AAlpha);
+  var LArgb := ToArgb(AColor, AAlpha);
 
   { 넘치는 줄이 사각형 밖으로 새지 않게 잘라 둔다 — 세로 가운데라 위아래 양쪽으로 샌다. }
   PushClip(TRectF(ARect));
@@ -2204,21 +2204,21 @@ end;
 
 procedure TCanvasBase.FillRect(const ARect: TRect; AColor: TColor; AAlpha: Single);
 begin
-  FillRect(TRectF(ARect), SCToArgb(AColor, AAlpha));
+  FillRect(TRectF(ARect), ToArgb(AColor, AAlpha));
 end;
 
 procedure TCanvasBase.FillCircle(ACX, ACY, ARadius: Integer; AColor: TColor;
   AAlpha: Single);
 begin
-  SCPathEllipse(Self, TRectF.Create(ACX - ARadius, ACY - ARadius,
+  PathEllipse(Self, TRectF.Create(ACX - ARadius, ACY - ARadius,
     ACX + ARadius, ACY + ARadius));
-  FillPath(SCToArgb(AColor, AAlpha));
+  FillPath(ToArgb(AColor, AAlpha));
 end;
 
 procedure TCanvasBase.DrawText(const AText: string; AX, AY: Integer;
   AColor: TColor; AAlpha: Single);
 begin
-  DrawText(AText, AX, AY, SCToArgb(AColor, AAlpha));
+  DrawText(AText, AX, AY, ToArgb(AColor, AAlpha));
 end;
 
 { 정지점 배열의 처음·끝 색을 뽑는다. 비었으면 검정 두 개. }
@@ -2232,8 +2232,8 @@ begin
     Exit;
   end;
 
-  AFrom := SCToArgb(AStops[0].Color, AStops[0].Alpha);
-  ATo := SCToArgb(AStops[High(AStops)].Color, AStops[High(AStops)].Alpha);
+  AFrom := ToArgb(AStops[0].Color, AStops[0].Alpha);
+  ATo := ToArgb(AStops[High(AStops)].Color, AStops[High(AStops)].Alpha);
 end;
 
 procedure TCanvasBase.FillGradientRectPoints(const ARect: TRect;
@@ -2396,7 +2396,7 @@ end;
 procedure TCanvasBase.DrawLine(AX1, AY1, AX2, AY2: Integer; AColor: TColor;
   AAlpha, AWidth: Single);
 begin
-  DrawLine(AX1 + 0.5, AY1 + 0.5, AX2 + 0.5, AY2 + 0.5, SCToArgb(AColor, AAlpha), AWidth);
+  DrawLine(AX1 + 0.5, AY1 + 0.5, AX2 + 0.5, AY2 + 0.5, ToArgb(AColor, AAlpha), AWidth);
 end;
 
 procedure TCanvasBase.DrawLineEx(AX1, AY1, AX2, AY2: Integer; AColor: TColor;
@@ -2406,7 +2406,7 @@ begin
   BeginPath;
   MoveTo(AX1 + 0.5, AY1 + 0.5);
   LineTo(AX2 + 0.5, AY2 + 0.5);
-  StrokePathEx(SCToArgb(AColor, AAlpha), AWidth, AStroke);
+  StrokePathEx(ToArgb(AColor, AAlpha), AWidth, AStroke);
 end;
 
 procedure TCanvasBase.DrawRectEx(const ARect: TRect; AColor: TColor;
@@ -2420,42 +2420,42 @@ begin
   LineTo(LR.Right - 0.5, LR.Bottom - 0.5);
   LineTo(LR.Left + 0.5, LR.Bottom - 0.5);
   ClosePath;
-  StrokePathEx(SCToArgb(AColor, AAlpha), AWidth, AStroke);
+  StrokePathEx(ToArgb(AColor, AAlpha), AWidth, AStroke);
 end;
 
 procedure TCanvasBase.DrawRoundRectOutlineEx(const ARect: TRect; ARadius: Integer;
   AColor: TColor; const AStroke: TStrokeStyle; AAlpha, AWidth: Single);
 begin
   { 채우기와 <b>같은</b> 경로 헬퍼를 쓴다 — 따로 만들면 모양이 미묘하게 어긋난다. }
-  SCPathRoundRect(Self, TRectF(ARect), ARadius);
-  StrokePathEx(SCToArgb(AColor, AAlpha), AWidth, AStroke);
+  PathRoundRect(Self, TRectF(ARect), ARadius);
+  StrokePathEx(ToArgb(AColor, AAlpha), AWidth, AStroke);
 end;
 
 procedure TCanvasBase.DrawEllipse(const ARect: TRect; AColor: TColor;
   AAlpha, AWidth: Single);
 begin
-  SCPathEllipse(Self, TRectF(ARect));
-  StrokePath(SCToArgb(AColor, AAlpha), AWidth);
+  PathEllipse(Self, TRectF(ARect));
+  StrokePath(ToArgb(AColor, AAlpha), AWidth);
 end;
 
 procedure TCanvasBase.FillRoundRect(const ARect: TRect; ARadius: Integer;
   AColor: TColor; AAlpha: Single);
 begin
-  SCPathRoundRect(Self, TRectF(ARect), ARadius);
-  FillPath(SCToArgb(AColor, AAlpha));
+  PathRoundRect(Self, TRectF(ARect), ARadius);
+  FillPath(ToArgb(AColor, AAlpha));
 end;
 
 procedure TCanvasBase.DrawRoundRectOutline(const ARect: TRect; ARadius: Integer;
   AColor: TColor; AAlpha, AWidth: Single);
 begin
-  SCPathRoundRect(Self, TRectF(ARect), ARadius);
-  StrokePath(SCToArgb(AColor, AAlpha), AWidth);
+  PathRoundRect(Self, TRectF(ARect), ARadius);
+  StrokePath(ToArgb(AColor, AAlpha), AWidth);
 end;
 
 procedure TCanvasBase.FillEllipse(const ARect: TRect; AColor: TColor; AAlpha: Single);
 begin
-  SCPathEllipse(Self, TRectF(ARect));
-  FillPath(SCToArgb(AColor, AAlpha));
+  PathEllipse(Self, TRectF(ARect));
+  FillPath(ToArgb(AColor, AAlpha));
 end;
 
 procedure TCanvasBase.DrawRect(const ARect: TRectF; const AColor: TColorArgb; AWidth: Single);
@@ -2465,33 +2465,33 @@ end;
 
 procedure TCanvasBase.FillRoundRect(const ARect: TRectF; ARadius: Single; const AColor: TColorArgb);
 begin
-  SCPathRoundRect(Self, ARect, ARadius);
+  PathRoundRect(Self, ARect, ARadius);
   FillPath(AColor);
 end;
 
 procedure TCanvasBase.DrawRoundRectOutline(const ARect: TRectF; ARadius: Single;
   const AColor: TColorArgb; AWidth: Single);
 begin
-  SCPathRoundRect(Self, ARect, ARadius);
+  PathRoundRect(Self, ARect, ARadius);
   StrokePath(AColor, AWidth);
 end;
 
 procedure TCanvasBase.FillEllipse(const ARect: TRectF; const AColor: TColorArgb);
 begin
-  SCPathEllipse(Self, ARect);
+  PathEllipse(Self, ARect);
   FillPath(AColor);
 end;
 
 procedure TCanvasBase.DrawEllipse(const ARect: TRectF; const AColor: TColorArgb; AWidth: Single);
 begin
-  SCPathEllipse(Self, ARect);
+  PathEllipse(Self, ARect);
   StrokePath(AColor, AWidth);
 end;
 
 procedure TCanvasBase.FillGradientRect(const ARect: TRect; AFrom, ATo: TColor;
   AVertical: Boolean; AAlpha: Single);
 begin
-  FillRectGradient(TRectF(ARect), SCToArgb(AFrom, AAlpha), SCToArgb(ATo, AAlpha), AVertical);
+  FillRectGradient(TRectF(ARect), ToArgb(AFrom, AAlpha), ToArgb(ATo, AAlpha), AVertical);
 end;
 
 procedure TCanvasBase.FillPolygon(const APoints: array of TPoint; AColor: TColor;
@@ -2510,7 +2510,7 @@ begin
   end;
 
   ClosePath;
-  FillPath(SCToArgb(AColor, AAlpha));
+  FillPath(ToArgb(AColor, AAlpha));
 end;
 
 procedure TCanvasBase.DrawPolygon(const APoints: array of TPoint; AColor: TColor;
@@ -2529,7 +2529,7 @@ begin
   end;
 
   ClosePath;
-  StrokePath(SCToArgb(AColor, AAlpha), AWidth);
+  StrokePath(ToArgb(AColor, AAlpha), AWidth);
 end;
 
 procedure TCanvasBase.DrawArc(ACX, ACY, AR, AStartDeg, ASweepDeg: Single;
@@ -2542,7 +2542,7 @@ begin
   var LStart := DegToRad(AStartDeg);
   MoveTo(ACX + AR * Cos(LStart), ACY + AR * Sin(LStart));
   PathArc(ACX, ACY, AR, LStart, DegToRad(ASweepDeg));
-  StrokePath(SCToArgb(AColor, AAlpha), AWidth);
+  StrokePath(ToArgb(AColor, AAlpha), AWidth);
 end;
 
 procedure TCanvasBase.DrawCheckmark(ACX, ACY, ASize: Integer; AColor: TColor;
@@ -2555,7 +2555,7 @@ begin
   MoveTo(ACX - LH * 0.75, ACY);
   LineTo(ACX - LH * 0.15, ACY + LH * 0.6);
   LineTo(ACX + LH * 0.8, ACY - LH * 0.65);
-  StrokePath(SCToArgb(AColor, AAlpha), AStrokeWidth);
+  StrokePath(ToArgb(AColor, AAlpha), AStrokeWidth);
 end;
 
 procedure TCanvasBase.DrawFocusRect(const ARect: TRect; AColor: TColor; AAlpha: Single);
@@ -2568,7 +2568,7 @@ begin
   LineTo(LR.Right, LR.Bottom);
   LineTo(LR.Left, LR.Bottom);
   ClosePath;
-  StrokePathDashed(SCToArgb(AColor, AAlpha), 1, True);
+  StrokePathDashed(ToArgb(AColor, AAlpha), 1, True);
 end;
 
 { TBitmap 을 BGRA 버퍼로 옮겨 한 번 등록하고 그린 뒤 놓는다.
@@ -2929,7 +2929,7 @@ begin
   { 주의: 펜 위치는 옮기지 않는다 — GDI 의 <c>Polygon</c> 도 현재 위치를 건드리지 않는다.
     옮기면 이 뒤의 <c>PenLineTo</c> 가 엉뚱한 곳에서 시작한다. }
   PathFromPoints(APoints, True);
-  StrokePathEx(SCToArgb(FPen.Color, 1.0), FPen.Width, FPen.Stroke);
+  StrokePathEx(ToArgb(FPen.Color, 1.0), FPen.Width, FPen.Stroke);
 end;
 
 procedure TCanvasBase.PenPolyline(const APoints: array of TPoint);
@@ -2942,7 +2942,7 @@ begin
   { 주의: <c>Polygon</c> 과 달리 닫지 않는다. 펜 위치를 옮기지 않는 것은 같다(GDI 의
     <c>Polyline</c> 도 그렇다). }
   PathFromPoints(APoints, False);
-  StrokePathEx(SCToArgb(FPen.Color, 1.0), FPen.Width, FPen.Stroke);
+  StrokePathEx(ToArgb(FPen.Color, 1.0), FPen.Width, FPen.Stroke);
 end;
 
 procedure TCanvasBase.TextOut(AX, AY: Integer; const AText: string);
@@ -2992,7 +2992,7 @@ begin
   inherited Create;
 
   FColor := clBlack;
-  FStroke := SCSolidStroke;
+  FStroke := SolidStroke;
   FVisible := True;
   FWidth := 1;
 end;
@@ -3139,12 +3139,12 @@ begin
 end;
 {$ENDREGION}
 
-function SCArgb(AValue: Cardinal): TColorArgb;
+function Argb(AValue: Cardinal): TColorArgb;
 begin
   Result.Value := AValue;
 end;
 
-function SCToArgb(AColor: TColor; AAlpha: Single): TColorArgb;
+function ToArgb(AColor: TColor; AAlpha: Single): TColorArgb;
 begin
   // 시스템 색(clBtnFace 등)은 상위 바이트가 팔레트 인덱스라 그대로 쓰면 안 된다.
   var LRgb := Cardinal(ColorToRGB(AColor));
@@ -3158,7 +3158,7 @@ begin
   Result.Value := (LA shl 24) or (LR shl 16) or (LG shl 8) or LB;
 end;
 
-function SCFromArgb(AArgb: TColorArgb; out AAlpha: Single): TColor;
+function SplitArgb(AArgb: TColorArgb; out AAlpha: Single): TColor;
 begin
   AAlpha := AArgb.AlphaF;
   Result := AArgb.ToColor;

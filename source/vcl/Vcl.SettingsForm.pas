@@ -216,7 +216,7 @@ type
     procedure ShowSection(AIndex: Integer);
   public
     /// <summary>지금 배치에 쓸 치수 — 밀도와 DPI 가 반영된 값이다.</summary>
-    /// <remarks>주의: 밀도는 <c>SCResolveDensity</c> 로 푼다 — <c>Density</c> 를 그대로 읽으면
+    /// <remarks>주의: 밀도는 <c>ResolveDensity</c> 로 푼다 — <c>Density</c> 를 그대로 읽으면
     ///   <c>cdDefault</c>(기본값)에서 전역 설정을 무시하고 늘 normal 로 그린다.
     ///   주의: <b>공개인 까닭</b>: <see cref="RegisterCustom"/> 으로 <b>손수 그리는 칸</b>이
     ///   스키마가 그린 칸과 <b>같은 치수</b>를 써야 한다. 감추면 앱이 상수를 따로
@@ -254,7 +254,7 @@ type
     ///   비어 있으면 이 툴팁을 물려받는다(VCL 이 부모로 거슬러 올라가 찾는다).</param>
     /// <param name="ATitle">툴팁 첫 줄 — 보통 항목 이름. 마크업은 걷어 낸다.</param>
     /// <param name="AText">설명. 빈 글자면 툴팁을 뗀다. <c>&lt;b&gt;</c> 같은 마크업은 걷어 낸다
-    ///   (툴팁 문자열은 <c>SCHintText</c> 가 짓고 그것이 글자를 이스케이프한다).</param>
+    ///   (툴팁 문자열은 <c>HintText</c> 가 짓고 그것이 글자를 이스케이프한다).</param>
     /// <remarks>
     ///   주의: 스키마 항목은 <c>TSettingField.Hint</c> 로 저절로 달린다 — 이것은 <b>손으로 그리는
     ///   섹션</b>(<see cref="RegisterCustom"/>)이 같은 모양의 툴팁을 달라고 있다.
@@ -297,7 +297,7 @@ uses
   Vcl.GroupTitleRenderer,   { gtsDivider — 캡션 + 상단선만 }
   Vcl.DialogFooter,
   Vcl.HtmlText,        { HtmlTextHasMarkup · HtmlTextToPlain — 안내문의 <b> 를 살린다 }
-  Vcl.HintWindow,      { SCHintText — 항목 툴팁(제목 + 설명) }
+  Vcl.HintWindow,      { HintText — 항목 툴팁(제목 + 설명) }
   Vcl.Items,
   Vcl.KeyCaptureEdit,
   System.Lang,
@@ -331,7 +331,7 @@ const
       <c>Density := cdCompact</c> 를 줘도 <b>아래 단추만</b> 작아지고 항목 간격은 그대로다
       (<c>BuildFooter</c> 의 설명과 같은 함정).
     주의: 차례는 <c>TDensity</c> 의 선언 순서다 — default · compact · normal · relaxed.
-      <c>cdDefault</c> 는 <c>SCResolveDensity</c> 가 전역 기본으로 풀어 주므로 이 자리에
+      <c>cdDefault</c> 는 <c>ResolveDensity</c> 가 전역 기본으로 풀어 주므로 이 자리에
       오지 않지만, 배열에 구멍을 남기지 않으려고 normal 과 같은 값을 적어 둔다.
     주의: 위의 <c>CMargin</c>·<c>CRowGap</c>·<c>CCtrlH</c> 는 normal 열과 <b>같은 값</b>이고,
       내비·푸터처럼 밀도를 타지 않는 자리가 계속 쓴다.
@@ -603,7 +603,7 @@ begin
   { 콘텐츠 배경 box — 미지정 시 기존 Theme('bg') = 회귀 0. 스크롤 썸 렌더는 무변경. }
   var LStyle := ResolvedStyle(ssNormal);
   var LBgCol: TColor;
-  if SCResolveColor(LStyle.Bg, SC_STYLE_TRANSPARENT, LBgCol) then
+  if ResolveStyleColor(LStyle.Bg, STYLE_TRANSPARENT, LBgCol) then
   begin
     D2D.Clear(LBgCol);
   end
@@ -962,7 +962,7 @@ begin
     Exit;
   end;
 
-  AControl.Hint := SCHintText(HtmlTextToPlain(ATitle), HtmlTextToPlain(AText));
+  AControl.Hint := HintText(HtmlTextToPlain(ATitle), HtmlTextToPlain(AText));
   AControl.ShowHint := True;
 end;
 
@@ -1013,7 +1013,7 @@ begin
   LFooter.BtnOK.Caption := SLangDef('btn.ok', '확인(&O)');
   LFooter.BtnCancel.Caption := SLangDef('btn.cancel', '취소(&C)');
 
-  LFooter.OnClick := SCEvent(LFooter,
+  LFooter.OnClick := MapEvent(LFooter,
     procedure(AButton: TDialogButton)
     begin
       if AButton = dbOK then
@@ -1113,7 +1113,7 @@ end;
 function TSettingsForm.Metrics: TSettingsMetrics;
 begin
   var LExplicit: Boolean;
-  var LDensity := SCResolveDensity(Self, LExplicit);
+  var LDensity := ResolveDensity(Self, LExplicit);
 
   Result.Margin := Sc(CMarginOf[LDensity]);
   Result.RowGap := Sc(CRowGapOf[LDensity]);

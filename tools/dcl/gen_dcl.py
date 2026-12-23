@@ -508,10 +508,10 @@ for package, dpk, unit, pages in PACKAGES:
     for i, (u, cls) in enumerate(classes):
         name = description_name(cls)
         lines.append(f"  Descriptions[{i}].Res := @{name}; Descriptions[{i}].Name := '{name}';")
-    lines += [f"  SCRegisterResStrings('{unit}', Descriptions);", '', 'finalization',
+    lines += [f"  RegisterLangStrings('{unit}', Descriptions);", '', 'finalization',
               '  { the strings live in this package: off the registries before it is unloaded }']
     lines += [f'  UnregisterComponentDescription({u}.{cls});' for u, cls in classes]
-    lines += ['  SCUnregisterResStrings(Descriptions);', '', 'end.', '']
+    lines += ['  UnregisterLangStrings(Descriptions);', '', 'end.', '']
     write(VCL / (unit + '.pas'), '\n'.join(lines))
 
     requires = [r for r in ['rtlwin', 'rtl'] + requires_of(dpk) + [package] if r]

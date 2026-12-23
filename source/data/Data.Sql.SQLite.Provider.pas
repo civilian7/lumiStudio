@@ -215,7 +215,7 @@ begin
 
   inherited Create;
 
-  FColor := SCDB_COLOR_NONE;
+  FColor := DB_COLOR_NONE;
   FDatabase := ADatabase;
   FFilePath := ADatabase.FilePath;
   FOwnsDatabase := AOwnsDatabase;
@@ -405,7 +405,7 @@ var
 begin
   { GetTableInfo 의 컬럼 데이터는 GetColumns + GetForeignKeys 의 상위집합이다 —
     Name/ColType/NotNull/PK/HasDefault/DefaultValue/Generated 에 더해 per-column
-    FKTable/FKColumn 까지 포함한다 (DLL 의 SCSQL_GetTableInfo 가 fk_table/fk_column
+    FKTable/FKColumn 까지 포함한다 (DLL 의 LumiSqlite_GetTableInfo 가 fk_table/fk_column
     필드를 직접 채움). 따라서 GetColumns + GetForeignKeys 두 호출을 제거하고
     GetTableInfo 단일 호출로 컬럼 배열을 구성한다. AutoIncrement 는 원래도
     GetTableInfo 의 PK/ColType 으로 계산했다. }

@@ -2998,7 +2998,7 @@ begin
       end;
     Frames.Add(FrameText(RaisedAt));
     var Addresses: TArray<CodePointer> := [RaisedAt];
-    for var Index := 0 to SCWithoutStartFrames(AFrames, AFrameCount) - 1 do
+    for var Index := 0 to WithoutStartFrames(AFrames, AFrameCount) - 1 do
     begin
       var Frame := AFrames[Index];
       Addresses := Addresses + [Frame];

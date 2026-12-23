@@ -125,7 +125,7 @@ type
   end;
 
 /// <summary>선모양의 표시 이름.</summary>
-function SCLineStyleName(AKind: TLineStyleKind): string;
+function LineStyleName(AKind: TLineStyleKind): string;
 
 /// <summary>
 ///   선모양 미리보기를 그린다 — 콤보 항목과 <b>똑같은 모습</b>이 필요한 곳에서 쓴다.
@@ -141,7 +141,7 @@ function SCLineStyleName(AKind: TLineStyleKind): string;
 ///   주의: <b>대시 규칙을 호출부가 다시 적지 않게</b> 내보낸다. 같은 모양을 두 곳에서
 ///   따로 그리면 한쪽만 고쳐져 목록과 미리보기가 달라진다.
 /// </remarks>
-procedure SCDrawLineStylePreview(AD2D: TD2DCanvas; const ARect: TRect; APPI: Integer;
+procedure DrawLineStylePreview(AD2D: TD2DCanvas; const ARect: TRect; APPI: Integer;
   AKind: TLineStyleKind; AWidth: Single; const ALabel: string; AColor: TColor);
 
 implementation
@@ -191,13 +191,13 @@ begin
   end;
 end;
 
-function SCLineStyleName(AKind: TLineStyleKind): string;
+function LineStyleName(AKind: TLineStyleKind): string;
 begin
   Result := CStyleNames[AKind];
 end;
 
 /// <summary>미리보기 선과 라벨을 그린다. 항목 세로 중앙에 맞춘다.</summary>
-procedure SCDrawLineStylePreview(AD2D: TD2DCanvas; const ARect: TRect; APPI: Integer;
+procedure DrawLineStylePreview(AD2D: TD2DCanvas; const ARect: TRect; APPI: Integer;
   AKind: TLineStyleKind; AWidth: Single; const ALabel: string; AColor: TColor);
 begin
   var LLeft := ARect.Left + MulDiv(CPREV_LEFT, APPI, 96);
@@ -207,13 +207,13 @@ begin
 
   { 대시 길이는 <b>선 굵기의 배수</b>다(TStrokeStyle 규약) — 굵은 선일수록 간격도
     함께 벌어져야 점선이 뭉치지 않는다. }
-  var LStroke := SCSolidStroke;
+  var LStroke := SolidStroke;
   case AKind of
-    lskDash:       LStroke := SCDashStroke([3.0, 2.0]);
-    lskDot:        LStroke := SCDashStroke([1.0, 2.0]);
-    lskDashDot:    LStroke := SCDashStroke([4.0, 2.0, 1.0, 2.0]);
-    lskDashDotDot: LStroke := SCDashStroke([4.0, 2.0, 1.0, 2.0, 1.0, 2.0]);
-    lskAltDot:     LStroke := SCDashStroke([1.0, 4.0]);
+    lskDash:       LStroke := DashStroke([3.0, 2.0]);
+    lskDot:        LStroke := DashStroke([1.0, 2.0]);
+    lskDashDot:    LStroke := DashStroke([4.0, 2.0, 1.0, 2.0]);
+    lskDashDotDot: LStroke := DashStroke([4.0, 2.0, 1.0, 2.0, 1.0, 2.0]);
+    lskAltDot:     LStroke := DashStroke([1.0, 4.0]);
   end;
 
   { 주의: 이중선은 스트로크로 표현할 수 없다 — 두 줄을 나란히 긋는다. 간격은 굵기에
@@ -221,8 +221,8 @@ begin
   if AKind = lskDouble then
   begin
     var LOffset := Max(1, Round(LW));
-    AD2D.DrawLineEx(LLeft, LY - LOffset, LRight, LY - LOffset, AColor, SCSolidStroke, 1.0, LW);
-    AD2D.DrawLineEx(LLeft, LY + LOffset, LRight, LY + LOffset, AColor, SCSolidStroke, 1.0, LW);
+    AD2D.DrawLineEx(LLeft, LY - LOffset, LRight, LY - LOffset, AColor, SolidStroke, 1.0, LW);
+    AD2D.DrawLineEx(LLeft, LY + LOffset, LRight, LY + LOffset, AColor, SolidStroke, 1.0, LW);
   end
   else
   begin
@@ -280,7 +280,7 @@ begin
   end;
 
   DrawItemBackground(AD2D, ARect, ASelected, AHover);
-  SCDrawLineStylePreview(AD2D, ARect, CurrentPPI, TLineStyleKind(AIndex), 1.0,
+  DrawLineStylePreview(AD2D, ARect, CurrentPPI, TLineStyleKind(AIndex), 1.0,
     CStyleNames[TLineStyleKind(AIndex)], Theme('text'));
 
   AHandled := True;
@@ -369,7 +369,7 @@ begin
   end;
 
   DrawItemBackground(AD2D, ARect, ASelected, AHover);
-  SCDrawLineStylePreview(AD2D, ARect, CurrentPPI, lskSolid, CWidthVals[AIndex],
+  DrawLineStylePreview(AD2D, ARect, CurrentPPI, lskSolid, CWidthVals[AIndex],
     CWidthNames[AIndex], Theme('text'));
 
   AHandled := True;

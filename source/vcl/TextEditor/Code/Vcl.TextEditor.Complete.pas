@@ -37,7 +37,7 @@ uses
 type
   /// <summary>완성이 불린 <b>자리</b> — 캐럿 둘레를 한 번만 풀어 넘긴다.</summary>
   /// <remarks>주의: 줄·칸은 <b>1부터</b> 센다(마커·린트와 같은 셈). 편집기 내부는 0 기준이지만
-  ///   그 경계는 <see cref="SCCompletionContextOf"/> 한 곳에서만 넘는다.</remarks>
+  ///   그 경계는 <see cref="CompletionContextOf"/> 한 곳에서만 넘는다.</remarks>
   TCompletionContext = record
     /// <summary>캐럿이 있는 줄(1부터).</summary>
     Line: Integer;
@@ -167,7 +167,7 @@ type
 /// <returns>채워진 <see cref="TCompletionContext"/>.</returns>
 /// <remarks>주의: <b>0 기준 ↔ 1 기준의 경계가 여기 한 줄뿐이다</b> — 이 계산을 소비자마다 두면
 ///   언젠가 한쪽이 한 칸 어긋난다(유닛 머리말).</remarks>
-function SCCompletionContextOf(AEditor: TCodeEditor;
+function CompletionContextOf(AEditor: TCodeEditor;
   const AParams: TCompletionProposalParams): TCompletionContext;
 
 /// <summary>공급자들을 편집기에 물린다(빈 배열이면 뗀다).</summary>
@@ -178,7 +178,7 @@ function SCCompletionContextOf(AEditor: TCodeEditor;
 ///   주의: <b>인터페이스를 클로저가 잡는다</b> — 참조 카운트가 올라가므로 부르는 쪽이 지역
 ///     변수로 만든 공급자를 놓아도 살아 있다.
 /// </remarks>
-procedure SCAttachCompletion(AEditor: TCodeEditor;
+procedure AttachCompletion(AEditor: TCodeEditor;
   const AProviders: array of ICompletionProvider);
 
 implementation
@@ -212,7 +212,7 @@ end;
 
 {$ENDREGION}
 
-function SCCompletionContextOf(AEditor: TCodeEditor;
+function CompletionContextOf(AEditor: TCodeEditor;
   const AParams: TCompletionProposalParams): TCompletionContext;
 begin
   Result := Default(TCompletionContext);
@@ -251,7 +251,7 @@ begin
   end;
 end;
 
-procedure SCAttachCompletion(AEditor: TCodeEditor;
+procedure AttachCompletion(AEditor: TCodeEditor;
   const AProviders: array of ICompletionProvider);
 begin
   if not Assigned(AEditor) then
@@ -279,7 +279,7 @@ begin
   AEditor.OnComplete :=
     procedure(var AParams: TCompletionProposalParams)
     begin
-      var LContext := SCCompletionContextOf(AEditor, AParams);
+      var LContext := CompletionContextOf(AEditor, AParams);
       var LResult := Default(TCompletionList);
       var LHandled := False;
 

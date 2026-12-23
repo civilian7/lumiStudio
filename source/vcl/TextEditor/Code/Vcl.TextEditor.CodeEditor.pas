@@ -72,7 +72,7 @@ var
   ///   지금은 <b>실행 파일 옆 <c>Highlighters\</c></b> 를 먼저 보고, 앱이 다른 곳에 두었으면
   ///   이 변수로 알려 준다.
   /// </remarks>
-  SCHighlighterDir: string = '';
+  HighlighterDir: string = '';
 
 type
   /// <summary>언어 id 의 강조 정의 파일을 앱이 따로 알려 주는 함수(빈 문자열: 모름).</summary>
@@ -82,12 +82,12 @@ var
   /// <summary>
   ///   폴더를 보기 전에 묻는 곳 — 앱이 등록한 언어(플러그인의 강조 정의)가 여기서 나온다.
   /// </summary>
-  SCHighlighterLookup: THighlighterLookup;
+  HighlighterLookup: THighlighterLookup;
 
 /// <summary>언어 id 에 해당하는 강조 정의 파일을 찾는다.</summary>
 /// <param name="ALangId">언어 id — <c>Highlighters</c> 폴더의 파일 이름(확장자 제외).</param>
 /// <returns>찾은 파일의 전체 경로. 없으면 빈 문자열.</returns>
-function SCFindHighlighterFile(const ALangId: string): string;
+function FindHighlighterFile(const ALangId: string): string;
 
 // ---------------------------------------------------------------------------
 // Mirror types (values MUST match SCEditor.Types)
@@ -447,7 +447,7 @@ type
       var AUnderline: TTextEditorUnderline; var AUnderlineColor: TColor);
 
     /// <summary>포함 강조 정의(<c>"File"</c>)를 이름으로 찾아 스트림으로 연다.</summary>
-    /// <remarks>주의: <see cref="SCFindHighlighterFile"/> 와 같은 규칙으로 찾는다 — 못 찾으면
+    /// <remarks>주의: <see cref="FindHighlighterFile"/> 와 같은 규칙으로 찾는다 — 못 찾으면
     ///   <c>nil</c> 을 두어 임포터가 그 포함만 건너뛰게 한다(본체는 그대로 산다).</remarks>
     procedure HandleCreateHighlighterStream(const ASender: TObject; const AName: string;
       var AStream: TStream);
@@ -873,7 +873,7 @@ type
     ///   주의: <b>이것이 베이스의 전부다.</b> 편집기는 규칙을 하나도 모르고, 무엇을 문제로 볼지는
     ///   꽂는 쪽이 정한다 — 마크다운 편집기는 마크다운 규칙을, 코드 편집기는 그 언어의 규칙을.
     ///   주의: 규칙이 여럿이고 이름·설정이 붙으면 <c>TextEditor.SCLint</c> 의 <c>ILinter</c> 와
-    ///     <c>SCAttachLinter</c> 로 한 겹 올린다. <b>편집기는 그 유닛을 모른다</b> —
+    ///     <c>AttachLinter</c> 로 한 겹 올린다. <b>편집기는 그 유닛을 모른다</b> —
     ///     아는 쪽이 늘 그쪽이라야 유닛이 순환하지 않는다.
     ///   주의: <b>워커 스레드에서 불린다</b> — 자세한 것은 <see cref="TLintProc"/>.
     /// </remarks>
@@ -943,7 +943,7 @@ type
 
     /// <summary>완성 후보를 짓는 훅. <c>nil</c> 이면 편집기의 기본 동작만 돈다.</summary>
     /// <remarks>
-    ///   주의: <b>손으로 꽂지 말고 <c>SCAttachCompletion</c>(<c>TextEditor.SCComplete</c>)을 쓴다</b> —
+    ///   주의: <b>손으로 꽂지 말고 <c>AttachCompletion</c>(<c>TextEditor.SCComplete</c>)을 쓴다</b> —
     ///   자리 판정과 「목록을 내가 짓는다」의 함정 셋이 거기 한 곳에 모여 있다.
     ///   주의: <b>워커가 아니라 메인 스레드</b>다(<see cref="TCompleteProc"/>).
     /// </remarks>
@@ -1134,7 +1134,7 @@ type
 
 resourcestring
   STextEditorCodeEditorIncludedHighlighterNotFound = '포함 강조 정의를 찾지 못했습니다: %s';
-  STextEditorCodeEditorHighlighterNotFound = '강조 정의를 찾지 못했습니다: %s (SCHighlighterDir 로 폴더를 지정하십시오)';
+  STextEditorCodeEditorHighlighterNotFound = '강조 정의를 찾지 못했습니다: %s (HighlighterDir 로 폴더를 지정하십시오)';
   STextEditorCodeEditorFontNotMonospaceFormat = '「%s」는 고정폭이 아니라 코드 편집기에 맞지 않습니다 — 「%s」로 바꿉니다.';
   STextEditorCodeEditorHighlighterFileMissing = '강조 정의 파일이 없습니다: %s';
   STextEditorCodeEditorHighlighterReadFailed = '강조 정의를 읽지 못했습니다: %s (%s: %s)';
@@ -1147,7 +1147,7 @@ implementation
 uses
   System.Math,      { Max · Min — 마지막 편집 자리를 문서 범위 안으로 가둔다 }
   Vcl.WinForms,        { Screen.Fonts — 글꼴이 깔려 있나 }
-  Vcl.Color,          { SCBlendColor — 변경 표시 띠 색을 누그러뜨린다 }
+  Vcl.Color,          { BlendColor — 변경 표시 띠 색을 누그러뜨린다 }
   System.AppInfo,        { TAppInfo.Paths.Resources — data\editor\… }
   System.Json,
   System.JsonHelpers,
@@ -1258,7 +1258,7 @@ begin
   { 주의: <b>포함 강조 정의를 열어 주는 자리</b>(MultiHighlighter). 조상은 이 콜백이 없으면
     <c>CreateHighlighterStream</c> 이 <b>nil 을 돌려주고</b>, 임포터는 그것을 조용히 건너뛴다 —
     JSON 에 <c>"File"</c> 을 적어도 <b>아무 일도 일어나지 않는다</b>(오류도 없다).
-    주의: 파일을 찾는 규칙은 <c>SetLanguage</c> 와 같다(<c>SCFindHighlighterFile</c>) — 두 경로가
+    주의: 파일을 찾는 규칙은 <c>SetLanguage</c> 와 같다(<c>FindHighlighterFile</c>) — 두 경로가
     갈리면 「본체는 찾는데 포함이 안 되는」 상태가 생긴다. }
   if not Assigned(OnCreateHighlighterStream) then
   begin
@@ -1499,7 +1499,7 @@ begin
     procedure(Sender: TObject)
     begin
       DoUndo;
-    end, 'Ctrl+Z').OnUpdate := SCEvent(AMenu,
+    end, 'Ctrl+Z').OnUpdate := MapEvent(AMenu,
     procedure(AItem: TMenuItem)
     begin
       AItem.Enabled := CanUndo;
@@ -1509,7 +1509,7 @@ begin
     procedure(Sender: TObject)
     begin
       DoRedo;
-    end, 'Ctrl+Y').OnUpdate := SCEvent(AMenu,
+    end, 'Ctrl+Y').OnUpdate := MapEvent(AMenu,
     procedure(AItem: TMenuItem)
     begin
       AItem.Enabled := CanRedo;
@@ -1521,7 +1521,7 @@ begin
     procedure(Sender: TObject)
     begin
       CutToClipboard;
-    end, 'Ctrl+X').OnUpdate := SCEvent(AMenu,
+    end, 'Ctrl+X').OnUpdate := MapEvent(AMenu,
     procedure(AItem: TMenuItem)
     begin
       AItem.Enabled := SelectionAvailable;
@@ -1531,7 +1531,7 @@ begin
     procedure(Sender: TObject)
     begin
       CopyToClipboard;
-    end, 'Ctrl+C').OnUpdate := SCEvent(AMenu,
+    end, 'Ctrl+C').OnUpdate := MapEvent(AMenu,
     procedure(AItem: TMenuItem)
     begin
       AItem.Enabled := SelectionAvailable;
@@ -1541,7 +1541,7 @@ begin
     procedure(Sender: TObject)
     begin
       PasteFromClipboard;
-    end, 'Ctrl+V').OnUpdate := SCEvent(AMenu,
+    end, 'Ctrl+V').OnUpdate := MapEvent(AMenu,
     procedure(AItem: TMenuItem)
     begin
       AItem.Enabled := CanPaste;
@@ -1551,7 +1551,7 @@ begin
     procedure(Sender: TObject)
     begin
       DeleteSelection;
-    end, 'Del').OnUpdate := SCEvent(AMenu,
+    end, 'Del').OnUpdate := MapEvent(AMenu,
     procedure(AItem: TMenuItem)
     begin
       AItem.Enabled := SelectionAvailable;
@@ -1733,7 +1733,7 @@ end;
 procedure TCodeEditor.HandleCreateHighlighterStream(const ASender: TObject;
   const AName: string; var AStream: TStream);
 begin
-  var LPath := SCFindHighlighterFile(AName);
+  var LPath := FindHighlighterFile(AName);
 
   if LPath = '' then
   begin
@@ -2041,7 +2041,7 @@ begin
   Font.Size := ASize;
 end;
 
-function SCFindHighlighterFile(const ALangId: string): string;
+function FindHighlighterFile(const ALangId: string): string;
 
   { 후보 하나를 시험한다 — 있으면 그 경로를 돌려주고 없으면 빈 문자열.
     주의: 이름을 <c>Try</c> 로 두면 예약어라 E2029 가 난다. }
@@ -2066,9 +2066,9 @@ begin
     Exit('');
   end;
 
-  if Assigned(SCHighlighterLookup) then
+  if Assigned(HighlighterLookup) then
   begin
-    Result := SCHighlighterLookup(ALangId);
+    Result := HighlighterLookup(ALangId);
     if (Result <> '') and TFile.Exists(Result) then
     begin
       Exit;
@@ -2078,7 +2078,7 @@ begin
   var LExeDir := ExtractFilePath(ParamStr(0));
 
   { ① 앱이 지정한 폴더 ② 실행 파일 옆 — 배포된 앱이 실제로 쓰는 두 경로다. }
-  Result := Probe(SCHighlighterDir);
+  Result := Probe(HighlighterDir);
   if Result = '' then
   begin
     Result := Probe(LExeDir + 'Highlighters');
@@ -2140,7 +2140,7 @@ end;
 
 procedure TCodeEditor.SetLanguage(const ALangId: string);
 begin
-  var LPath := SCFindHighlighterFile(ALangId);
+  var LPath := FindHighlighterFile(ALangId);
   if LPath = '' then
   begin
     { 주의: 찾지 못하면 <b>강조 없이</b> 열린다 — 예외를 던지지 않는다(문서 자체는 멀쩡하므로).
@@ -3221,7 +3221,7 @@ begin
     end;
 
     // 여백 바탕 쪽으로 절반 섞는다 — 상태색 그대로는 글보다 눈에 먼저 들어온다(사용자 지시 2026-10-09).
-    LColor := SCBlendColor(LColor, Colors.LeftMarginBackground, 0.5);
+    LColor := BlendColor(LColor, Colors.LeftMarginBackground, 0.5);
     D2D.FillRect(Rect(LLeft, ARowRect.Top, LLeft + LBarW, ARowRect.Bottom), LColor);
   end;
 
@@ -4464,9 +4464,9 @@ initialization
   CodeEditorResStrings[4].Res := @STextEditorCodeEditorHighlighterReadFailed; CodeEditorResStrings[4].Name := 'STextEditorCodeEditorHighlighterReadFailed';
   CodeEditorResStrings[5].Res := @STextEditorCodeEditorMarkerMessagesForLine; CodeEditorResStrings[5].Name := 'STextEditorCodeEditorMarkerMessagesForLine';
   CodeEditorResStrings[6].Res := @SQuickFixHint; CodeEditorResStrings[6].Name := 'SQuickFixHint';
-  SCRegisterResStrings('Vcl.TextEditor.CodeEditor', CodeEditorResStrings);
+  RegisterLangStrings('Vcl.TextEditor.CodeEditor', CodeEditorResStrings);
 
 finalization
-  SCUnregisterResStrings(CodeEditorResStrings);
+  UnregisterLangStrings(CodeEditorResStrings);
 
 end.

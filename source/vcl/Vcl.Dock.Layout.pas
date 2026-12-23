@@ -237,9 +237,9 @@ type
 
 const
   /// <summary>리프 가장자리에서 이 비율 이내면 분할 드롭으로 본다(0~0.5).</summary>
-  SC_DOCK_EDGE_FRACTION = 0.25;
+  DOCK_EDGE_FRACTION = 0.25;
   /// <summary>존 최소 크기 기본값(px).</summary>
-  SC_DOCK_MIN_LEAF_SIZE = 40;
+  DOCK_MIN_LEAF_SIZE = 40;
 
 implementation
 
@@ -508,7 +508,7 @@ end;
 constructor TDockLayout.Create;
 begin
   inherited Create;
-  FMinLeafSize := SC_DOCK_MIN_LEAF_SIZE;
+  FMinLeafSize := DOCK_MIN_LEAF_SIZE;
   FRoot := TDockNode.Create;
 end;
 
@@ -838,7 +838,7 @@ begin
   end;
 
   // 어느 변에도 충분히 가깝지 않으면 가운데 = 탭 합류.
-  if LMin > SC_DOCK_EDGE_FRACTION then
+  if LMin > DOCK_EDGE_FRACTION then
   begin
     AArea := daCenter;
   end;
@@ -1133,7 +1133,7 @@ begin
   else
   begin
     ATarget.S['kind'] := 'split';
-    ATarget.S['orientation'] := SCDockOrientationToStr(ANode.Orientation);
+    ATarget.S['orientation'] := DockOrientationToStr(ANode.Orientation);
 
     var LChildren := ATarget.A['children'];
     for var I := 0 to ANode.ChildCount - 1 do
@@ -1186,7 +1186,7 @@ begin
     begin
       if ASource.Contains('orientation') then
       begin
-        Result.Orientation := SCDockStrToOrientation(ASource.S['orientation']);
+        Result.Orientation := DockStrToOrientation(ASource.S['orientation']);
       end;
 
       if not ASource.Contains('children') then
@@ -1365,9 +1365,9 @@ initialization
   LayoutResStrings[9].Res := @SLayoutJsonParseFailed; LayoutResStrings[9].Name := 'SLayoutJsonParseFailed';
   LayoutResStrings[10].Res := @SLayoutJsonParseFailedGeneric; LayoutResStrings[10].Name := 'SLayoutJsonParseFailedGeneric';
   LayoutResStrings[11].Res := @SLayoutJsonRootNotObject; LayoutResStrings[11].Name := 'SLayoutJsonRootNotObject';
-  SCRegisterResStrings('Vcl.Dock.Layout', LayoutResStrings);
+  RegisterLangStrings('Vcl.Dock.Layout', LayoutResStrings);
 
 finalization
-  SCUnregisterResStrings(LayoutResStrings);
+  UnregisterLangStrings(LayoutResStrings);
 
 end.

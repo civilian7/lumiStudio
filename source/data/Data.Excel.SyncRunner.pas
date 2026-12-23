@@ -63,7 +63,7 @@ class function TExcelSyncRunner.ReadCellAsString(ASheet: HXlsxSheet; ARow, ACol:
 var
   LBuf: array[0..4095] of WideChar;
 begin
-  if SCXLSX_GetCellAsString(ASheet, ARow, ACol, LBuf, Length(LBuf)) = SCXLSX_OK then
+  if XLSX_GetCellAsString(ASheet, ARow, ACol, LBuf, Length(LBuf)) = XLSX_OK then
     Result := WideString(PWideChar(@LBuf[0]))
   else
     Result := '';
@@ -111,10 +111,10 @@ begin
 
   { 시트 매칭 }
   LSheetIdx := -1;
-  LSheetCount := SCXLSX_GetSheetCount(ABook);
+  LSheetCount := XLSX_GetSheetCount(ABook);
   for var I := 0 to LSheetCount - 1 do
   begin
-    if SCXLSX_GetSheetName(ABook, I, LNameBuf, Length(LNameBuf)) = SCXLSX_OK then
+    if XLSX_GetSheetName(ABook, I, LNameBuf, Length(LNameBuf)) = XLSX_OK then
       if SameText(WideString(PWideChar(@LNameBuf[0])), AManTable.SheetName) then
       begin
         LSheetIdx := I;
@@ -125,7 +125,7 @@ begin
   if LSheetIdx < 0 then
     Exit;
 
-  LSheet := SCXLSX_OpenSheet(ABook, LSheetIdx);
+  LSheet := XLSX_OpenSheet(ABook, LSheetIdx);
   if LSheet = nil then
     Exit;
 
@@ -149,11 +149,11 @@ begin
 
     if LPkColIdx < 0 then
     begin
-      SCXLSX_CloseSheet(LSheet);
+      XLSX_CloseSheet(LSheet);
       Exit;
     end;
 
-    if SCXLSX_GetSheetDimension(LSheet, LRowCount, LColCount) <> SCXLSX_OK then
+    if XLSX_GetSheetDimension(LSheet, LRowCount, LColCount) <> XLSX_OK then
       LRowCount := 0;
 
     { 1) DB 의 PK 모두 수집 }
@@ -257,7 +257,7 @@ begin
   finally
     LDbPks.Free;
     LXlsxPks.Free;
-    SCXLSX_CloseSheet(LSheet);
+    XLSX_CloseSheet(LSheet);
   end;
 end;
 
@@ -279,7 +279,7 @@ begin
     Exit;
   end;
 
-  LBook := SCXLSX_Open(PWideChar(AEntry.FilePath));
+  LBook := XLSX_Open(PWideChar(AEntry.FilePath));
   if LBook = nil then
   begin
     Result.Error := 'Failed to open XLSX';
@@ -318,7 +318,7 @@ begin
       end;
     end;
   finally
-    SCXLSX_Close(LBook);
+    XLSX_Close(LBook);
   end;
 end;
 

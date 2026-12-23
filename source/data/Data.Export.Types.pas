@@ -14,16 +14,16 @@ uses
 
 const
   /// <summary>
-  ///   NULL 마커. SCQueryResult.SC_NULL_MARKER(FBDatabase)와 동일 값을 유지한다.
+  ///   NULL 마커. SCQueryResult.NULL_MARKER(FBDatabase)와 동일 값을 유지한다.
   ///   FBExport 는 FBDatabase 에 의존하지 않으므로 값을 인라인으로 둔다.
   /// </summary>
-  SC_EXPORT_NULL = #1'NULL';
+  EXPORT_NULL = #1'NULL';
 
   /// <summary>
   ///   HTML 문서 내보내기(<c>THtmlExportOptions.Document</c>)의 기본 스타일시트.
   ///   <c>THtmlExportOptions.Css</c> 를 비워 두면 이것이 쓰인다. 규칙을 덧붙이려면 이 값 뒤에 이어 적는다.
   /// </summary>
-  SC_EXPORT_HTML_CSS = '''
+  EXPORT_HTML_CSS = '''
     body{font-family:"Segoe UI",sans-serif;font-size:13px;margin:20px;color:#333}
     .meta{font-size:11px;color:#888;margin-bottom:12px}
     table{border-collapse:collapse;width:100%}
@@ -148,7 +148,7 @@ type
     Document: Boolean;
     /// <summary>문서 제목(<c>&lt;title&gt;</c>). 빈 문자열이면 제목 요소를 두지 않는다.</summary>
     Title: string;
-    /// <summary>문서의 <c>&lt;style&gt;</c> 내용. 빈 문자열이면 <c>SC_EXPORT_HTML_CSS</c>.</summary>
+    /// <summary>문서의 <c>&lt;style&gt;</c> 내용. 빈 문자열이면 <c>EXPORT_HTML_CSS</c>.</summary>
     Css: string;
     /// <summary>표 위에 둘 안내 한 줄(<c>class="meta"</c>). HTML 이스케이프해 넣는다. 빈 문자열이면 생략.</summary>
     Caption: string;
@@ -207,14 +207,14 @@ type
 ///   주의: 숫자 컬럼이라도 이것이 아니면 글자로 쓴다. 우편번호 '00123' 을 숫자로 쓰면 JSON 이 깨지고
 ///   SQL·xlsx 에서는 0 이 사라진다. 그리드는 값으로 타입을 추정하므로 이런 값이 숫자 컬럼에 들어온다.
 /// </remarks>
-function SCExportIsPlainNumber(const AValue: string): Boolean;
+function ExportIsPlainNumber(const AValue: string): Boolean;
 
 /// <summary>CSV 수식 주입 방지 — = + - @ 탭 CR 로 시작하는 글자 값 앞에 작은따옴표를 붙인다. 숫자는 그대로.</summary>
-function SCExportGuardFormula(const AValue: string): string;
+function ExportGuardFormula(const AValue: string): string;
 
 implementation
 
-function SCExportIsPlainNumber(const AValue: string): Boolean;
+function ExportIsPlainNumber(const AValue: string): Boolean;
 begin
   Result := False;
   var LLen := Length(AValue);
@@ -278,7 +278,7 @@ begin
   Result := I > LLen;
 end;
 
-function SCExportGuardFormula(const AValue: string): string;
+function ExportGuardFormula(const AValue: string): string;
 begin
   Result := AValue;
   if (AValue = '') or not CharInSet(AValue[1], ['=', '+', '-', '@', #9, #13]) then
@@ -286,7 +286,7 @@ begin
     Exit;
   end;
 
-  if SCExportIsPlainNumber(AValue) then
+  if ExportIsPlainNumber(AValue) then
   begin
     Exit;
   end;

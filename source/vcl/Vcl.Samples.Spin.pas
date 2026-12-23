@@ -183,7 +183,7 @@ begin
   inherited;
 
   Width := 80;
-  Height := SCControlHeight(csMedium, ScPPI);
+  Height := ControlHeightFor(csMedium, ControlPPI);
   Alignment := taRightJustify;
   FDecimalPlaces := 0;
   FMin := 0;
@@ -209,17 +209,17 @@ end;
 
 function TSpinEdit.IsIncrementStored: Boolean;
 begin
-  Result := SCStoredUnlessDefault(Self, FIncrement = CSpinDefaultIncrement);
+  Result := StoredUnlessDefault(Self, FIncrement = CSpinDefaultIncrement);
 end;
 
 function TSpinEdit.IsMaxStored: Boolean;
 begin
-  Result := SCStoredUnlessDefault(Self, FMax = CSpinDefaultMax);
+  Result := StoredUnlessDefault(Self, FMax = CSpinDefaultMax);
 end;
 
 function TSpinEdit.IsPageIncrementStored: Boolean;
 begin
-  Result := SCStoredUnlessDefault(Self, FPageIncrement = CSpinDefaultPageIncrement);
+  Result := StoredUnlessDefault(Self, FPageIncrement = CSpinDefaultPageIncrement);
 end;
 
 destructor TSpinEdit.Destroy;
@@ -435,12 +435,12 @@ begin
   { 컨트롤 높이에 비례하되 <b>하한·상한</b>을 둔다(리뷰 69).
     높이의 절반만 쓰면 흔한 높이(26)에서 13px 이 되어 화살표가 좌우 여백 없이 답답하고,
     반대로 높이가 큰 컨트롤에서는 버튼만 과도하게 넓어진다.
-    주의: 하한·상한은 Vcl.Controls 의 공용 표준(SC_SPIN_BUTTON_MIN_W/MAX_W)을 쓴다 —
+    주의: 하한·상한은 Vcl.Controls 의 공용 표준(SPIN_BUTTON_MIN_W/MAX_W)을 쓴다 —
     TDateTimePicker 의 인라인 버튼과 폭을 맞추기 위함이다. 여기만 바꾸면 두 컨트롤을
     나란히 놓았을 때 어긋난다. }
   Result := EnsureRange(Height div 2,
-    MulDiv(SC_SPIN_BUTTON_MIN_W, CurrentPPI, 96),
-    MulDiv(SC_SPIN_BUTTON_MAX_W, CurrentPPI, 96));
+    MulDiv(SPIN_BUTTON_MIN_W, CurrentPPI, 96),
+    MulDiv(SPIN_BUTTON_MAX_W, CurrentPPI, 96));
 end;
 
 function TSpinEdit.SpinHitWidth: Integer;
@@ -537,7 +537,7 @@ procedure TSpinEdit.PaintOverlay(AD2D: TD2DCanvas);
     end;
 
     var LColor: TColor;
-    if SCResolveColor(ResolvedPartStyle('spinbutton', LPartState).Bg, LDefault, LColor) then
+    if ResolveStyleColor(ResolvedPartStyle('spinbutton', LPartState).Bg, LDefault, LColor) then
     begin
       AD2D.FillRoundRectCorners(ARect, FrameRadius, ACorners, LColor);
     end;
@@ -557,9 +557,9 @@ begin
   { 세로 구분선 + 버튼 내부(가로 구분선 + ▲▼) 색 — 부분(part) 스타일 'spinbutton'. }
   var LSpinPartStyle := ResolvedPartStyle('spinbutton', ssNormal);
   var LDividerColor: TColor;
-  SCResolveColor(LSpinPartStyle.BorderColor, Theme('border'), LDividerColor);
+  ResolveStyleColor(LSpinPartStyle.BorderColor, Theme('border'), LDividerColor);
   var LGlyphColor: TColor;
-  SCResolveColor(LSpinPartStyle.Fg, Theme('text'), LGlyphColor);
+  ResolveStyleColor(LSpinPartStyle.Fg, Theme('text'), LGlyphColor);
 
   { 텍스트 영역과 가르는 세로 구분선 — 이건 레이아웃이라 컨트롤이 직접 그린다 }
   AD2D.DrawVLine(Width - LBtnW, LInset, Height - LInset, LDividerColor);

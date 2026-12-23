@@ -564,7 +564,7 @@ begin
   end
   else
   begin
-    SCResolveColor(LStyle.Bg, Theme('control.bg'), ABack);
+    ResolveStyleColor(LStyle.Bg, Theme('control.bg'), ABack);
   end;
 
   if FBorderColor <> clNone then
@@ -573,7 +573,7 @@ begin
   end
   else
   begin
-    SCResolveColor(LStyle.BorderColor, Theme('border'), ABorder);
+    ResolveStyleColor(LStyle.BorderColor, Theme('border'), ABorder);
   end;
 
   { 진행분은 "달성됨" 의미라 TProgressBar 와 같은 ssChecked 부분 스타일에 매핑한다. }
@@ -583,7 +583,7 @@ begin
   end
   else
   begin
-    SCResolveColor(ResolvedPartStyle('item', ssChecked).Bg, Theme('accent'), AWave);
+    ResolveStyleColor(ResolvedPartStyle('item', ssChecked).Bg, Theme('accent'), AWave);
   end;
 
   if FWaveColor2 <> clNone then
@@ -601,7 +601,7 @@ begin
   end
   else
   begin
-    SCResolveColor(ResolvedPartStyle('item', ssNormal).Fg, Theme('text'), AText);
+    ResolveStyleColor(ResolvedPartStyle('item', ssNormal).Fg, Theme('text'), AText);
   end;
 end;
 

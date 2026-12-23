@@ -73,12 +73,12 @@ def main():
     threading.Thread(target=serve, args=(listener,), daemon=True).start()
 
     lib = ctypes.WinDLL(str(DLL_DIR / 'lumimysql.dll'), winmode=0x00000008)  # LOAD_WITH_ALTERED_SEARCH_PATH
-    lib.SCMY_GetErrorMessage.restype = ctypes.c_wchar_p
+    lib.LumiMysql_GetErrorMessage.restype = ctypes.c_wchar_p
     handle = ctypes.c_void_p()
-    code = lib.SCMY_Open(f'mysql://user:pass@127.0.0.1:{port}/db', ctypes.byref(handle))
-    message = lib.SCMY_GetErrorMessage(handle) if handle else ''
+    code = lib.LumiMysql_Open(f'mysql://user:pass@127.0.0.1:{port}/db', ctypes.byref(handle))
+    message = lib.LumiMysql_GetErrorMessage(handle) if handle else ''
     if handle:
-        lib.SCMY_Close(handle)
+        lib.LumiMysql_Close(handle)
     listener.close()
 
     ok = code != 0 and DENIED in (message or '')

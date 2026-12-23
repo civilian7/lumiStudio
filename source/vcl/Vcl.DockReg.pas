@@ -50,13 +50,13 @@ initialization
   Descriptions[0].Res := @SDockHostDescription; Descriptions[0].Name := 'SDockHostDescription';
   Descriptions[1].Res := @SDockPanelDescription; Descriptions[1].Name := 'SDockPanelDescription';
   Descriptions[2].Res := @SBarContainerDescription; Descriptions[2].Name := 'SBarContainerDescription';
-  SCRegisterResStrings('Vcl.DockReg', Descriptions);
+  RegisterLangStrings('Vcl.DockReg', Descriptions);
 
 finalization
   { the strings live in this package: off the registries before it is unloaded }
   UnregisterComponentDescription(Vcl.Dock.Host.TDockHost);
   UnregisterComponentDescription(Vcl.Dock.Panel.TDockPanel);
   UnregisterComponentDescription(Vcl.BarContainer.TBarContainer);
-  SCUnregisterResStrings(Descriptions);
+  UnregisterLangStrings(Descriptions);
 
 end.

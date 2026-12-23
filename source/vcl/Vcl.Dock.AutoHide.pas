@@ -111,15 +111,15 @@ type
 
 const
   /// <summary>스트립 두께(96DPI 논리값) — 탭 모양의 바깥 여백(3) + 둥근 머리 + 글자 높이.</summary>
-  SC_AUTOHIDE_THICKNESS = 26;
+  AUTOHIDE_THICKNESS = 26;
   /// <summary>탭 글자 좌우(돌린 뒤에는 위아래) 여백(96DPI 논리값).</summary>
-  SC_AUTOHIDE_TAB_PADDING = 10;
+  AUTOHIDE_TAB_PADDING = 10;
   /// <summary>첫 탭 앞 여백(96DPI 논리값). 첫 탭의 어깨 곡선이 띠 끝에서 잘리지 않을 만큼.</summary>
-  SC_AUTOHIDE_MARGIN = 12;
+  AUTOHIDE_MARGIN = 12;
   { between the tabs of two groups }
-  SC_AUTOHIDE_GROUP_GAP = 10;
+  AUTOHIDE_GROUP_GAP = 10;
   /// <summary>자동 숨김 판을 펼칠 때의 폭(좌·우) 또는 높이(위·아래)(96DPI 논리값).</summary>
-  SC_DOCK_POPOUT_EXTENT = 260;
+  DOCK_POPOUT_EXTENT = 260;
 
 implementation
 
@@ -208,7 +208,7 @@ end;
 
 function TAutoHideStrip.Thickness: Integer;
 begin
-  Result := Scaled(SC_AUTOHIDE_THICKNESS);
+  Result := Scaled(AUTOHIDE_THICKNESS);
 end;
 
 function TAutoHideStrip.StripLength: Integer;
@@ -261,15 +261,15 @@ begin
   { 문서 탭과 같이 탭을 붙여 늘어세운다 — 활성 탭의 어깨가 이웃 탭 위로 살짝 물린다(활성 탭만
     외곽선을 두르고 마지막에 그리므로 선이 엇갈리지 않는다). }
   var LGap := 0;
-  var LPad := Scaled(SC_AUTOHIDE_TAB_PADDING);
-  var LPos := Scaled(SC_AUTOHIDE_MARGIN);
+  var LPad := Scaled(AUTOHIDE_TAB_PADDING);
+  var LPos := Scaled(AUTOHIDE_MARGIN);
   var LThick := Thickness;
 
   for var I := 0 to FTabs.Count - 1 do
   begin
     var LTab := FTabs[I];
     if LTab.GroupStart and (I > 0) then
-      Inc(LPos, Scaled(SC_AUTOHIDE_GROUP_GAP));
+      Inc(LPos, Scaled(AUTOHIDE_GROUP_GAP));
     // 글자를 탭과 함께 돌려 쓰므로 탭 길이는 가로로 잰 글자 폭 그대로다.
     var LLen := MeasureTextWidth(LTab.Title) + 2 * LPad;
 
@@ -310,7 +310,7 @@ begin
   if FHotIndex <> LHot then
   begin
     FHotIndex := LHot;
-    ChangeHotPart(LHot);   { 탭 인덱스가 곧 부분 ID — "없음"인 -1 이 SCNoPart 와 맞는다 }
+    ChangeHotPart(LHot);   { 탭 인덱스가 곧 부분 ID — "없음"인 -1 이 NO_PART 와 맞는다 }
     Invalidate;
   end;
 end;
@@ -321,7 +321,7 @@ begin
   if FHotIndex <> -1 then
   begin
     FHotIndex := -1;
-    ChangeHotPart(SCNoPart);
+    ChangeHotPart(NO_PART);
     Invalidate;
   end;
 end;
@@ -353,11 +353,11 @@ procedure TAutoHideStrip.DoPaintD2D(ACanvas: TD2DCanvas);
 begin
   { 시트가 값을 주면 그것을, 없으면 테마 토큰. 바탕은 문서 탭 줄과 같은 tab.bar 다. }
   var LBg: TColor;
-  SCResolveColor(ResolvedStyle(ssNormal).Bg, Theme('tab.bar'), LBg);
+  ResolveStyleColor(ResolvedStyle(ssNormal).Bg, Theme('tab.bar'), LBg);
   var LBorder: TColor;
-  SCResolveColor(ResolvedStyle(ssNormal).BorderColor, Theme('border'), LBorder);
+  ResolveStyleColor(ResolvedStyle(ssNormal).BorderColor, Theme('border'), LBorder);
   var LFg: TColor;
-  SCResolveColor(ResolvedStyle(ssNormal).Fg, Theme('text'), LFg);
+  ResolveStyleColor(ResolvedStyle(ssNormal).Fg, Theme('text'), LFg);
   ACanvas.Clear(LBg);
 
   LayoutTabs;
@@ -487,11 +487,11 @@ begin
         var LTextColor: TColor;
         if LLit then
         begin
-          SCResolveColor(LOverlay.Fg, LFg, LTextColor);
+          ResolveStyleColor(LOverlay.Fg, LFg, LTextColor);
         end
         else
         begin
-          SCResolveColor(LOverlay.Fg, Theme('text.secondary'), LTextColor);
+          ResolveStyleColor(LOverlay.Fg, Theme('text.secondary'), LTextColor);
         end;
 
         // 글자는 모양이 보이는 쪽에 가운데 — 문서 탭이 바깥 쪽 4px 를 비우는 것과 같다.

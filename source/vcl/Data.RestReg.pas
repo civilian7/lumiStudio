@@ -49,12 +49,12 @@ end;
 initialization
   Descriptions[0].Res := @SRestDataSetDescription; Descriptions[0].Name := 'SRestDataSetDescription';
   Descriptions[1].Res := @SRestConnectionDescription; Descriptions[1].Name := 'SRestConnectionDescription';
-  SCRegisterResStrings('Data.RestReg', Descriptions);
+  RegisterLangStrings('Data.RestReg', Descriptions);
 
 finalization
   { the strings live in this package: off the registries before it is unloaded }
   UnregisterComponentDescription(Data.Rest.DataSet.TRestDataSet);
   UnregisterComponentDescription(Data.Rest.Connection.TRestConnection);
-  SCUnregisterResStrings(Descriptions);
+  UnregisterLangStrings(Descriptions);
 
 end.

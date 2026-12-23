@@ -20,8 +20,8 @@ uses
 
 const
   { published 프로퍼티의 default 절이 참조하므로 interface 에 둔다. }
-  SC_SCROLLTEXT_DEFAULT_SPEED = 60;   { 96DPI 기준 초당 논리 픽셀 }
-  SC_SCROLLTEXT_DEFAULT_GAP = 40;     { 96DPI 기준 논리 픽셀 }
+  SCROLLTEXT_DEFAULT_SPEED = 60;   { 96DPI 기준 초당 논리 픽셀 }
+  SCROLLTEXT_DEFAULT_GAP = 40;     { 96DPI 기준 논리 픽셀 }
 
 type
   /// <summary>텍스트가 흐르는 방향.</summary>
@@ -183,7 +183,7 @@ type
     property Direction: TScrollTextDirection read FDirection write SetDirection default sdRightToLeft;
 
     /// <summary>반복 사이 간격(96DPI 기준 논리 픽셀). 0 이면 텍스트가 붙어서 흐릅니다.</summary>
-    property Gap: Integer read FGap write SetGap default SC_SCROLLTEXT_DEFAULT_GAP;
+    property Gap: Integer read FGap write SetGap default SCROLLTEXT_DEFAULT_GAP;
 
     /// <summary>
     ///   흐를 텍스트 줄. 가로 방향(<see cref="sdLeftToRight"/> / <see cref="sdRightToLeft"/>)에서는
@@ -199,7 +199,7 @@ type
     property Lines: TStrings read GetLines write SetLines;
 
     /// <summary>흐르는 속도(96DPI 기준 초당 논리 픽셀). 기본 60. 0 이하면 정지 상태로 그립니다.</summary>
-    property Speed: Integer read FSpeed write SetSpeed default SC_SCROLLTEXT_DEFAULT_SPEED;
+    property Speed: Integer read FSpeed write SetSpeed default SCROLLTEXT_DEFAULT_SPEED;
 
     /// <summary>글자색. <c>clNone</c>(기본)이면 테마 토큰 'text' 를 사용합니다.</summary>
     /// <remarks>
@@ -219,7 +219,7 @@ uses
   System.Math,
   Winapi.Windows,   { MulDiv }
   Vcl.AnimTypes,      { ekLinear }
-  Vcl.Style,          { SCResolveColor }
+  Vcl.Style,          { ResolveStyleColor }
   Vcl.Themes;          { Theme }
 {$ENDREGION}
 
@@ -237,11 +237,11 @@ begin
   FActive := True;
   FBgColor := clNone;
   FDirection := sdRightToLeft;
-  FGap := SC_SCROLLTEXT_DEFAULT_GAP;
+  FGap := SCROLLTEXT_DEFAULT_GAP;
   FLines := TStringList.Create;
   FLines.OnChange := LinesChanged;
   FPeriodDirty := True;   { 첫 Paint 에서 반드시 한 번은 주기를 재도록 명시적으로 켠다. }
-  FSpeed := SC_SCROLLTEXT_DEFAULT_SPEED;
+  FSpeed := SCROLLTEXT_DEFAULT_SPEED;
   FTextColor := clNone;
 end;
 
@@ -545,7 +545,7 @@ begin
   RestartAnimation;
 
   var LBgColor: TColor;
-  SCResolveColor(FBgColor, Theme('bg'), LBgColor);
+  ResolveStyleColor(FBgColor, Theme('bg'), LBgColor);
   D2D.Clear(LBgColor);
 
   if FLines.Count = 0 then
@@ -554,7 +554,7 @@ begin
   end;
 
   var LTextColor: TColor;
-  SCResolveColor(FTextColor, Theme('text'), LTextColor);
+  ResolveStyleColor(FTextColor, Theme('text'), LTextColor);
 
   { 주의: 분면(축정렬) 클립만 쓴다 — PushLayer 는 중간 알파 표면이라 안의 ClearType 텍스트가
     바래진다(이 저장소가 이미 겪은 문제). }

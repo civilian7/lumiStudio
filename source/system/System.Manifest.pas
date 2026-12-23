@@ -384,9 +384,9 @@ var
 
 initialization
   ManifestResStrings[0].Res := @SManifestJsonArrayFieldMismatch; ManifestResStrings[0].Name := 'SManifestJsonArrayFieldMismatch';
-  SCRegisterResStrings('System.Manifest', ManifestResStrings);
+  RegisterLangStrings('System.Manifest', ManifestResStrings);
 
 finalization
-  SCUnregisterResStrings(ManifestResStrings);
+  UnregisterLangStrings(ManifestResStrings);
 
 end.

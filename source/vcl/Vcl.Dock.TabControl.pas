@@ -93,13 +93,13 @@ type
 
 const
   /// <summary>탭 줄을 벗어나 도킹 끌기로 넘어가는 임계(96DPI 논리값, 수평·수직 각각). 비교할 때 <c>Sc()</c> 로 올린다.</summary>
-  SC_DOCK_TAB_DRAG_THRESHOLD = 6;
+  DOCK_TAB_DRAG_THRESHOLD = 6;
 
 implementation
 
 {$REGION 'uses'}
 uses
-  Vcl.Dock.Panel;   { GSCDockDragCancel — 끌기를 취소로 끝낸다는 표시 }
+  Vcl.Dock.Panel;   { GDockDragCancel — 끌기를 취소로 끝낸다는 표시 }
 {$ENDREGION}
 
 {$REGION 'TDockTabControl'}
@@ -195,8 +195,8 @@ begin
   end;
 
   // 탭 줄 가장자리를 눌렀으면 1px 만 흔들려도 나가므로 임계를 넘을 때까지는 기다린다.
-  if (Abs(AX - FDragStart.X) < Sc(SC_DOCK_TAB_DRAG_THRESHOLD)) and
-     (Abs(AY - FDragStart.Y) < Sc(SC_DOCK_TAB_DRAG_THRESHOLD)) then
+  if (Abs(AX - FDragStart.X) < Sc(DOCK_TAB_DRAG_THRESHOLD)) and
+     (Abs(AY - FDragStart.Y) < Sc(DOCK_TAB_DRAG_THRESHOLD)) then
   begin
     Exit;
   end;
@@ -236,13 +236,13 @@ begin
 
     if Assigned(FOnTabDragEnd) then
     begin
-      GSCDockDragCancel := True;
+      GDockDragCancel := True;
       Inc(FDispatching);
       try
         FOnTabDragEnd(Self, LIdx, Mouse.CursorPos);
       finally
         Dec(FDispatching);
-        GSCDockDragCancel := False;
+        GDockDragCancel := False;
       end;
     end;
   end

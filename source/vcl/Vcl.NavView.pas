@@ -1118,7 +1118,7 @@ const
   NAV_BADGE_GAP = 6;             // 배지와 라벨/서브 화살표 간 간격 (96DPI 기준 px)
   NAV_MIN_FONT_SIZE = 7;         // 그룹 헤더/배지 축소 폰트의 최소 크기 (pt)
   NAV_SEP_INSET = 12;            // 구분선 좌우 인셋 (96DPI 기준 px)
-  NAV_HEADER_HEIGHT = SC_PANEL_HEADER_HEIGHT;   // 상단 헤더 높이 — 패널 제목 헤더 공용 표준(Vcl.Controls)
+  NAV_HEADER_HEIGHT = PANEL_HEADER_HEIGHT;   // 상단 헤더 높이 — 패널 제목 헤더 공용 표준(Vcl.Controls)
   NAV_HEADER_BTN_ICON_SIZE = 18; // 헤더 햄버거 버튼 아이콘 크기 (96DPI 기준 px)
   NAV_SEARCH_MARGIN = 6;         // 헤더 내 검색창(자식 TSearchBox) 여백(햄버거·헤더 우측과의 간격) (96DPI 기준 px)
   NAV_SEARCH_HEIGHT = 28;        // 헤더 내 검색창(자식 TSearchBox) 높이 (96DPI 기준 px)
@@ -1209,7 +1209,7 @@ function FooterPartId(AIndex: Integer): Integer;
 begin
   if AIndex < 0 then
   begin
-    Exit(SCNoPart);
+    Exit(NO_PART);
   end;
 
   Result := NAV_FOOTER_PART_BASE + AIndex;
@@ -1626,7 +1626,7 @@ begin
   if LIndex <> FHoverIndex then
   begin
     FHoverIndex := LIndex;
-    ChangeHotPart(LIndex);   { 항목 인덱스가 곧 부분 ID — "없음"인 -1 이 SCNoPart 와 맞는다 }
+    ChangeHotPart(LIndex);   { 항목 인덱스가 곧 부분 ID — "없음"인 -1 이 NO_PART 와 맞는다 }
     Invalidate;
   end;
 end;
@@ -1662,7 +1662,7 @@ procedure TNavFlyoutContent.DoPaintD2D(ACanvas: TD2DCanvas);
 begin
   var LBodyStyle := ResolvedStyle(ssNormal);
   var LBg: TColor;
-  SCResolveColor(LBodyStyle.Bg, Theme('menu.bg'), LBg);
+  ResolveStyleColor(LBodyStyle.Bg, Theme('menu.bg'), LBg);
   D2D.Clear(LBg);
 
   var LTextLeft := MulDiv(NAV_TEXT_LEFT, CurrentPPI, 96);
@@ -1678,7 +1678,7 @@ begin
     end;
 
     var LGroupFg: TColor;
-    SCResolveColor(ResolvedPartStyle('group', ssNormal).Fg, Theme('nav.group.fg'), LGroupFg);
+    ResolveStyleColor(ResolvedPartStyle('group', ssNormal).Fg, Theme('nav.group.fg'), LGroupFg);
 
     D2D.SetFont(Font.Name, LHeaderFontSize);
     D2D.DrawTextRect(Rect(LTextLeft, 0, Width - LRightPad, LHeaderH), UpperCase(FParentItem.Caption),
@@ -1686,7 +1686,7 @@ begin
     D2D.SetFont(Font.Name, Font.Size);
 
     var LSepColor: TColor;
-    SCResolveColor(ResolvedPartStyle('separator', ssNormal).BorderColor, Theme('border.subtle'), LSepColor);
+    ResolveStyleColor(ResolvedPartStyle('separator', ssNormal).BorderColor, Theme('border.subtle'), LSepColor);
     D2D.DrawHLine(0, Width, LHeaderH - 1, LSepColor);
   end;
 
@@ -1723,15 +1723,15 @@ begin
 
       if not LSub.Enabled then
       begin
-        SCResolveColor(LItemDisabledStyle.Fg, Theme('menu.item.disabled.fg'), LFg);
+        ResolveStyleColor(LItemDisabledStyle.Fg, Theme('menu.item.disabled.fg'), LFg);
       end
       else
       if LSelected then
       begin
         var LSelBg: TColor;
-        SCResolveColor(LItemSelStyle.Bg, Theme('nav.item.selected.bg'), LSelBg);
+        ResolveStyleColor(LItemSelStyle.Bg, Theme('nav.item.selected.bg'), LSelBg);
         D2D.FillRoundRect(LSelRect, LSelRadius, LSelBg);
-        SCResolveColor(LItemSelStyle.Fg, Theme('nav.item.selected.fg'), LFg);
+        ResolveStyleColor(LItemSelStyle.Fg, Theme('nav.item.selected.fg'), LFg);
       end
       else
       begin
@@ -1746,18 +1746,18 @@ begin
         if LHoverT > 0.001 then
         begin
           var LHoverBg: TColor;
-          SCResolveColor(LItemHoverStyle.Bg, Theme('nav.item.hover.bg'), LHoverBg);
+          ResolveStyleColor(LItemHoverStyle.Bg, Theme('nav.item.hover.bg'), LHoverBg);
           D2D.FillRoundRect(LSelRect, LSelRadius, LHoverBg, LHoverT);
         end;
 
-        SCResolveColor(LItemNormStyle.Fg, Theme('nav.item.fg'), LFg);
+        ResolveStyleColor(LItemNormStyle.Fg, Theme('nav.item.fg'), LFg);
       end;
 
       var LX := LTextLeft;
       if LSub.IconName <> '' then
       begin
         { NavView 본체의 DrawItemIcon 과 같은 규칙(ImageIndex → IconName)을 따른다. }
-        var LSubIcon := SCItemIcon(FImages, LSub.ImageIndex, LSub.IconName);
+        var LSubIcon := ItemIcon(FImages, LSub.ImageIndex, LSub.IconName);
         if Assigned(LSubIcon) then
         begin
           LSubIcon.Draw(D2D, LX, LY + (LRowH - LIconSize) div 2, LIconSize, LFg);
@@ -1778,7 +1778,7 @@ begin
 
   // Windows 네이티브 룩 — 각진 모서리 + 얇은 테두리.
   var LOuterBorder: TColor;
-  SCResolveColor(LBodyStyle.BorderColor, Theme('border'), LOuterBorder);
+  ResolveStyleColor(LBodyStyle.BorderColor, Theme('border'), LOuterBorder);
   D2D.DrawRect(ClientRect, LOuterBorder, 1.0, 1.0);
 end;
 {$ENDREGION}
@@ -1902,8 +1902,8 @@ end;
 procedure TNavView.DrawItemIcon(AItem: TNavItem; AD2D: TD2DCanvas;
   AX, AY, ASize: Integer; AColor: TColor);
 begin
-  { SCItemIcon 이 ImageIndex → IconName 순으로 해석한다(다른 SC 컨트롤과 동일 규칙). }
-  var LIcon := SCItemIcon(FImagesLink.Images, AItem.ImageIndex, AItem.IconName);
+  { ItemIcon 이 ImageIndex → IconName 순으로 해석한다(다른 SC 컨트롤과 동일 규칙). }
+  var LIcon := ItemIcon(FImagesLink.Images, AItem.ImageIndex, AItem.IconName);
   if Assigned(LIcon) then
   begin
     LIcon.Draw(AD2D, AX, AY, ASize, AColor);
@@ -2053,7 +2053,7 @@ begin
   // 여기서 만든다. Parent 를 Create 직후 가장 먼저 지정한다(동적 컨트롤 생성 규칙).
   FSearchBox := TSearchBox.Create(Self);
   FSearchBox.Parent := Self;
-  FSearchBox.OnTextChanged := SCEvent(FSearchBox,
+  FSearchBox.OnTextChanged := MapEvent(FSearchBox,
     procedure(ASender: TObject; const AText: string)
     begin
       DoSearchTextChanged(AText);
@@ -2627,7 +2627,7 @@ begin
 end;
 
 { 항목 트리를 평평하게 훑는다(자기 자신 → 서브 항목). Key 가 빈 항목은 건너뛴다. }
-procedure SCNavCollectCollapsed(AItems: TNavItems; AList: TJsonArray);
+procedure NavCollectCollapsed(AItems: TNavItems; AList: TJsonArray);
 begin
   if not Assigned(AItems) then
   begin
@@ -2642,12 +2642,12 @@ begin
       AList.Add(LItem.Key);
     end;
 
-    SCNavCollectCollapsed(LItem.SubItems, AList);
+    NavCollectCollapsed(LItem.SubItems, AList);
   end;
 end;
 
 { 저장된 접힘 키 집합을 적용한다. 목록에 없으면 펼침 — 저장이 접힘만 담기 때문이다. }
-procedure SCNavApplyCollapsed(AItems: TNavItems; AKeys: TStringList);
+procedure NavApplyCollapsed(AItems: TNavItems; AKeys: TStringList);
 begin
   if not Assigned(AItems) then
   begin
@@ -2662,7 +2662,7 @@ begin
       LItem.Collapsed := AKeys.IndexOf(LItem.Key) >= 0;
     end;
 
-    SCNavApplyCollapsed(LItem.SubItems, AKeys);
+    NavApplyCollapsed(LItem.SubItems, AKeys);
   end;
 end;
 
@@ -2678,8 +2678,8 @@ begin
 
     { 접힌 것만 담는다 — 펼침이 기본이라 목록이 짧아지고, 새로 생긴 항목은 자연히 펼침이 된다. }
     var LCollapsed := LRoot.A['collapsed'];
-    SCNavCollectCollapsed(FItems, LCollapsed);
-    SCNavCollectCollapsed(FFooterItems, LCollapsed);
+    NavCollectCollapsed(FItems, LCollapsed);
+    NavCollectCollapsed(FFooterItems, LCollapsed);
 
     Result := LRoot.ToJSON;
   finally
@@ -2732,8 +2732,8 @@ begin
           end;
         end;
 
-        SCNavApplyCollapsed(FItems, LKeys);
-        SCNavApplyCollapsed(FFooterItems, LKeys);
+        NavApplyCollapsed(FItems, LKeys);
+        NavApplyCollapsed(FFooterItems, LKeys);
       finally
         LKeys.Free;
       end;
@@ -3068,7 +3068,7 @@ begin
       { 본체 배경(nav.bg) — 이 Paint 안의 다른 지점(모서리 재도장·풋터 스트립)도 같은
         값을 쓰므로 1회만 해석해 재사용한다. }
       var LNavBg: TColor;
-      SCResolveColor(ResolvedStyle(ssNormal).Bg, Theme('nav.bg'), LNavBg);
+      ResolveStyleColor(ResolvedStyle(ssNormal).Bg, Theme('nav.bg'), LNavBg);
 
       if LNavRadius > 0 then
       begin
@@ -3187,7 +3187,7 @@ begin
             ((LRow.Item.Key = '') or (LRow.Item.Key <> FSelectedKey)) then
           begin
             var LFocusBg: TColor;
-            SCResolveColor(ResolvedPartStyle('item', ssSelected).Bg,
+            ResolveStyleColor(ResolvedPartStyle('item', ssSelected).Bg,
               Theme('nav.item.selected.bg'), LFocusBg);
             D2D.FillRect(Rect(0, LRowY, ClientWidth, LRowY + LRow.H), LFocusBg, 0.45);
           end;
@@ -3299,9 +3299,9 @@ begin
   if ASelected then
   begin
     var LSelBg: TColor;
-    SCResolveColor(ResolvedPartStyle('item', ssSelected).Bg, Theme('nav.item.selected.bg'), LSelBg);
+    ResolveStyleColor(ResolvedPartStyle('item', ssSelected).Bg, Theme('nav.item.selected.bg'), LSelBg);
     AD2D.FillRoundRect(LSelRect, LSelRadius, LSelBg);
-    SCResolveColor(ResolvedPartStyle('item', ssSelected).Fg, Theme('nav.item.selected.fg'), LIconColor);
+    ResolveStyleColor(ResolvedPartStyle('item', ssSelected).Fg, Theme('nav.item.selected.fg'), LIconColor);
   end
   else
   begin
@@ -3310,11 +3310,11 @@ begin
     if AHoverAlpha > 0.001 then
     begin
       var LHoverBg: TColor;
-      SCResolveColor(ResolvedPartStyle('item', ssHover).Bg, Theme('nav.item.hover.bg'), LHoverBg);
+      ResolveStyleColor(ResolvedPartStyle('item', ssHover).Bg, Theme('nav.item.hover.bg'), LHoverBg);
       AD2D.FillRoundRect(LSelRect, LSelRadius, LHoverBg, AHoverAlpha);
     end;
 
-    SCResolveColor(LItemNormStyle.Fg, Theme('nav.item.fg'), LIconColor);
+    ResolveStyleColor(LItemNormStyle.Fg, Theme('nav.item.fg'), LIconColor);
   end;
 
   if ARow.Item.IconName = '' then
@@ -3338,7 +3338,7 @@ begin
       LIconX + LIconSize + LDotSize div 2, LIconY + LDotSize div 2);
 
     var LBadgeBg: TColor;
-    SCResolveColor(ResolvedPartStyle('chip', ssNormal).Bg, Theme('nav.badge.bg'), LBadgeBg);
+    ResolveStyleColor(ResolvedPartStyle('chip', ssNormal).Bg, Theme('nav.badge.bg'), LBadgeBg);
     AD2D.FillRoundRect(LDotRect, LDotSize div 2, LBadgeBg);
   end;
 end;
@@ -3352,11 +3352,11 @@ begin
   end;
 
   var LFooterBg: TColor;
-  SCResolveColor(ResolvedStyle(ssNormal).Bg, Theme('nav.bg'), LFooterBg);
+  ResolveStyleColor(ResolvedStyle(ssNormal).Bg, Theme('nav.bg'), LFooterBg);
   AD2D.FillRect(LRect, LFooterBg);
 
   var LFooterDivider: TColor;
-  SCResolveColor(ResolvedPartStyle('separator', ssNormal).BorderColor, Theme('border.subtle'), LFooterDivider);
+  ResolveStyleColor(ResolvedPartStyle('separator', ssNormal).BorderColor, Theme('border.subtle'), LFooterDivider);
   AD2D.DrawHLine(LRect.Left, LRect.Right, LRect.Top, LFooterDivider);
 
   for var I := 0 to FVisualFooter.Count - 1 do
@@ -3427,9 +3427,9 @@ begin
   if ASelected then
   begin
     var LSelBg: TColor;
-    SCResolveColor(ResolvedPartStyle('item', ssSelected).Bg, Theme('nav.item.selected.bg'), LSelBg);
+    ResolveStyleColor(ResolvedPartStyle('item', ssSelected).Bg, Theme('nav.item.selected.bg'), LSelBg);
     AD2D.FillRoundRect(LSelRect, LSelRadius, LSelBg);
-    SCResolveColor(ResolvedPartStyle('item', ssSelected).Fg, Theme('nav.item.selected.fg'), LTextColor);
+    ResolveStyleColor(ResolvedPartStyle('item', ssSelected).Fg, Theme('nav.item.selected.fg'), LTextColor);
   end
   else
   begin
@@ -3437,11 +3437,11 @@ begin
     if AHoverAlpha > 0.001 then
     begin
       var LHoverBg: TColor;
-      SCResolveColor(ResolvedPartStyle('item', ssHover).Bg, Theme('nav.item.hover.bg'), LHoverBg);
+      ResolveStyleColor(ResolvedPartStyle('item', ssHover).Bg, Theme('nav.item.hover.bg'), LHoverBg);
       AD2D.FillRoundRect(LSelRect, LSelRadius, LHoverBg, AHoverAlpha);
     end;
 
-    SCResolveColor(LItemNormStyle.Fg, Theme('nav.item.fg'), LTextColor);
+    ResolveStyleColor(LItemNormStyle.Fg, Theme('nav.item.fg'), LTextColor);
   end;
 
   if ASelected and FShowAccentBar then
@@ -3499,9 +3499,9 @@ begin
     { ::chip 부분 재사용 — 우측 배지 관용구. }
     var LChipStyle := ResolvedPartStyle('chip', ssNormal);
     var LChipBg: TColor;
-    SCResolveColor(LChipStyle.Bg, Theme('nav.badge.bg'), LChipBg);
+    ResolveStyleColor(LChipStyle.Bg, Theme('nav.badge.bg'), LChipBg);
     var LChipFg: TColor;
-    SCResolveColor(LChipStyle.Fg, Theme('nav.badge.fg'), LChipFg);
+    ResolveStyleColor(LChipStyle.Fg, Theme('nav.badge.fg'), LChipFg);
 
     AD2D.FillRoundRect(LBadgeRect, LBadgeH div 2, LChipBg);
     AD2D.DrawTextRect(LBadgeRect, ARow.Item.Badge, taCenter, LChipFg, 1.0, 0);
@@ -3519,8 +3519,8 @@ begin
     if LTextRight - LKeyW - LKeyGap - LX >= AD2D.TextWidth(ARow.Item.Caption) then
     begin
       var LKeyBase: TColor;
-      SCResolveColor(ResolvedPartStyle('item', ssNormal).Bg, Theme('nav.bg'), LKeyBase);
-      SCDrawKbdShortcut(AD2D, LTextRight - LKeyW, AY + (ARow.H - AD2D.KbdCapHeight) div 2, ARow.Item.Shortcut, LKeyBase);
+      ResolveStyleColor(ResolvedPartStyle('item', ssNormal).Bg, Theme('nav.bg'), LKeyBase);
+      DrawShortcutText(AD2D, LTextRight - LKeyW, AY + (ARow.H - AD2D.KbdCapHeight) div 2, ARow.Item.Shortcut, LKeyBase);
       AD2D.SetFont(Font.Name, Font.Size);
       LTextRight := LTextRight - LKeyW - LKeyGap;
     end;
@@ -3558,7 +3558,7 @@ begin
     var LLineY := AY + ARow.H div 2;
 
     var LSepColor: TColor;
-    SCResolveColor(ResolvedPartStyle('separator', ssNormal).BorderColor, Theme('border.subtle'), LSepColor);
+    ResolveStyleColor(ResolvedPartStyle('separator', ssNormal).BorderColor, Theme('border.subtle'), LSepColor);
     AD2D.DrawHLine(LInset, Width - LInset, LLineY, LSepColor);
     Exit;
   end;
@@ -3568,11 +3568,11 @@ begin
   var LChevGap := MulDiv(NAV_CHEV_GAP, CurrentPPI, 96);
   var LRightPad := MulDiv(NAV_RIGHT_PAD, CurrentPPI, 96);
   var LGroupColor: TColor;
-  SCResolveColor(ResolvedPartStyle('group', ssNormal).Fg, Theme('nav.group.fg'), LGroupColor);
+  ResolveStyleColor(ResolvedPartStyle('group', ssNormal).Fg, Theme('nav.group.fg'), LGroupColor);
 
   // 접기 단추는 항목 글자색으로 — 흐린 그룹 글자색이면 단추가 있는 줄 모른다.
   var LToggleColor: TColor;
-  SCResolveColor(ResolvedPartStyle('item', ssNormal).Fg, Theme('nav.item.fg'), LToggleColor);
+  ResolveStyleColor(ResolvedPartStyle('item', ssNormal).Fg, Theme('nav.item.fg'), LToggleColor);
   var LChevY := AY + (ARow.H - LChevSize) div 2;
   TGlyphs.DrawExpand(AD2D, Rect(LTextLeft, LChevY, LTextLeft + LChevSize, LChevY + LChevSize),
     IsVisuallyExpanded(ARow.Item), False, CurrentPPI, egkChevron, LToggleColor);
@@ -3611,7 +3611,7 @@ begin
   var LBg := FHeader.BgColor;
   if LBg = clNone then
   begin
-    SCResolveColor(LHeaderStyle.Bg, Theme('nav.bg'), LBg);
+    ResolveStyleColor(LHeaderStyle.Bg, Theme('nav.bg'), LBg);
   end;
 
   { 헤더는 테두리 안쪽에 그려지므로 반지름도 두께만큼 줄여야 테두리와 동심이 된다
@@ -3645,7 +3645,7 @@ begin
     var LDiv := FHeader.DividerColor;
     if LDiv = clNone then
     begin
-      SCResolveColor(ResolvedPartStyle('separator', ssNormal).BorderColor, Theme('border.subtle'), LDiv);
+      ResolveStyleColor(ResolvedPartStyle('separator', ssNormal).BorderColor, Theme('border.subtle'), LDiv);
     end;
 
     AD2D.DrawHLine(ARect.Left, ARect.Right, ARect.Bottom - 1, LDiv);
@@ -3669,7 +3669,7 @@ begin
     var LIconCol := FHeader.IconColor;
     if LIconCol = clNone then
     begin
-      SCResolveColor(LHeaderStyle.Fg, Theme('nav.item.fg'), LIconCol);
+      ResolveStyleColor(LHeaderStyle.Fg, Theme('nav.item.fg'), LIconCol);
     end;
 
     SvgIcons.Draw(LIconName, AD2D, LBtnIconX, LBtnIconY, LBtnIconSize, LIconCol);
@@ -3685,14 +3685,14 @@ begin
   var LLineY := AY + ARow.H div 2;
 
   var LSepColor: TColor;
-  SCResolveColor(ResolvedPartStyle('separator', ssNormal).BorderColor, Theme('border.subtle'), LSepColor);
+  ResolveStyleColor(ResolvedPartStyle('separator', ssNormal).BorderColor, Theme('border.subtle'), LSepColor);
   AD2D.DrawHLine(LInset, Width - LInset, LLineY, LSepColor);
 end;
 
 procedure TNavView.PaintScrollArrow(AD2D: TD2DCanvas; const ARect: TRect; AUp: Boolean);
 begin
   var LBg: TColor;
-  SCResolveColor(ResolvedStyle(ssNormal).Bg, Theme('nav.bg'), LBg);
+  ResolveStyleColor(ResolvedStyle(ssNormal).Bg, Theme('nav.bg'), LBg);
 
   { 3-스톱 페이드 — 존 전체(28px)를 0→1 선형으로 덮으면 존에 걸친 항목 두 줄이
     통째로 바랜 것처럼 보인다. 존 앞 60% 는 거의 투명하게 두고
@@ -3733,7 +3733,7 @@ begin
   var LChevY := ARect.Top + (ARect.Height - LChevSize) div 2;
 
   var LChevColor: TColor;
-  SCResolveColor(ResolvedPartStyle('item', ssNormal).Fg, Theme('nav.item.fg'), LChevColor);
+  ResolveStyleColor(ResolvedPartStyle('item', ssNormal).Fg, Theme('nav.item.fg'), LChevColor);
 
   if AUp then
   begin
@@ -4706,7 +4706,7 @@ begin
   if LIndex <> FHoverIndex then
   begin
     FHoverIndex := LIndex;
-    ChangeHotPart(LIndex);   { 항목 인덱스가 곧 부분 ID — "없음"인 -1 이 SCNoPart 와 맞는다 }
+    ChangeHotPart(LIndex);   { 항목 인덱스가 곧 부분 ID — "없음"인 -1 이 NO_PART 와 맞는다 }
     Invalidate;
   end;
 end;
@@ -4745,14 +4745,14 @@ begin
   if FHoverIndex >= 0 then
   begin
     FHoverIndex := -1;
-    ChangeHotPart(SCNoPart);
+    ChangeHotPart(NO_PART);
     Invalidate;
   end;
 
   if FFooterHoverIndex >= 0 then
   begin
     FFooterHoverIndex := -1;
-    ChangeHotPart(SCNoPart);
+    ChangeHotPart(NO_PART);
     Invalidate;
   end;
 end;
@@ -5605,9 +5605,9 @@ initialization
   NavViewResStrings[1].Res := @SNavViewLayoutJsonReadFailedFormat; NavViewResStrings[1].Name := 'SNavViewLayoutJsonReadFailedFormat';
   NavViewResStrings[2].Res := @SNavViewExpandCaption; NavViewResStrings[2].Name := 'SNavViewExpandCaption';
   NavViewResStrings[3].Res := @SNavViewCollapseCaption; NavViewResStrings[3].Name := 'SNavViewCollapseCaption';
-  SCRegisterResStrings('Vcl.NavView', NavViewResStrings);
+  RegisterLangStrings('Vcl.NavView', NavViewResStrings);
 
 finalization
-  SCUnregisterResStrings(NavViewResStrings);
+  UnregisterLangStrings(NavViewResStrings);
 
 end.

@@ -2,7 +2,7 @@
 ///   폼에 <b>박아 두는</b> 필터 편집기 — 조건 트리를 보이고, 누르면 편집 창을 연다.
 /// </summary>
 /// <remarks>
-///   필터 조건을 고르는 UI 는 이미 <c>SCEditFilterTree</c>(모달 다이얼로그)로 있었다. 없던 것은
+///   필터 조건을 고르는 UI 는 이미 <c>EditFilterTree</c>(모달 다이얼로그)로 있었다. 없던 것은
 ///   그것을 <b>화면 한켠에 상시로 두는</b> 형태다 — 조회 화면에서 "지금 걸린 조건"이 늘 보여야
 ///   하는 자리가 그것이다.
 ///   <para>주의: <b>편집 UI 를 다시 만들지 않는다.</b> 이 컨트롤은 조건 트리를 <b>읽어 보여 주고</b>
@@ -34,12 +34,12 @@ type
   /// </summary>
   /// <remarks>
   ///   지정하지 않으면 모든 컬럼을 글자로 보아 숫자·날짜 컬럼에도 글자 연산자가 나온다.
-  ///   코드로 람다를 걸 때는 <see cref="SCEvent"/> 로 감싼다.
+  ///   코드로 람다를 걸 때는 <see cref="MapEvent"/> 로 감싼다.
   /// </remarks>
   TFilterColumnKindEvent = procedure(ASender: TObject; ACol: Integer;
     var AKind: TFilterColumnKind) of object;
 
-  /// <summary><see cref="TFilterColumnKindEvent"/> 와 같은 인자의 익명 메서드 — <see cref="SCEvent"/> 로 건다.</summary>
+  /// <summary><see cref="TFilterColumnKindEvent"/> 와 같은 인자의 익명 메서드 — <see cref="MapEvent"/> 로 건다.</summary>
   TFilterGetColumnKindProc = reference to procedure(ASender: TObject; ACol: Integer;
     var AKind: TFilterColumnKind);
 
@@ -131,7 +131,7 @@ type
     ///   컬럼 하나의 값 종류(글자·숫자·날짜)를 알려 줍니다 — 디자이너에서 지정할 수 있습니다.
     /// </summary>
     /// <remarks>지정하지 않으면 모든 컬럼을 글자로 보아 숫자·날짜 컬럼에도 글자 연산자가 나옵니다.
-    ///   람다로 주려면 <c>SCEvent</c> 로 감싼다.</remarks>
+    ///   람다로 주려면 <c>MapEvent</c> 로 감싼다.</remarks>
     property OnGetColumnKind: TFilterColumnKindEvent read FOnGetColumnKind write FOnGetColumnKind;
 
     property Align;
@@ -149,7 +149,7 @@ type
 /// <param name="AOwner">람다를 쥔 어댑터의 주인 — 보통 필터 편집기 자신. 주인이 해제될 때 람다도 풀린다.</param>
 /// <param name="AProc">부를 람다.</param>
 /// <returns>이벤트 프로퍼티에 대입할 메서드 포인터.</returns>
-function SCEvent(AOwner: TComponent; const AProc: TFilterGetColumnKindProc): TFilterColumnKindEvent; overload;
+function MapEvent(AOwner: TComponent; const AProc: TFilterGetColumnKindProc): TFilterColumnKindEvent; overload;
 
 implementation
 
@@ -163,7 +163,7 @@ uses
 {$ENDREGION}
 
 type
-  { 람다 하나를 쥐고 TFilterColumnKindEvent 로 내놓는 어댑터 — Vcl.ControlEvents.SCEvent 와 같은 짜임(주인과 함께 해제). }
+  { 람다 하나를 쥐고 TFilterColumnKindEvent 로 내놓는 어댑터 — Vcl.ControlEvents.MapEvent 와 같은 짜임(주인과 함께 해제). }
   TFilterColumnKindAdapter = class(TComponent)
   public
     Proc: TFilterGetColumnKindProc;
@@ -177,12 +177,12 @@ begin
   LProc(ASender, ACol, AKind);
 end;
 
-function SCEvent(AOwner: TComponent; const AProc: TFilterGetColumnKindProc): TFilterColumnKindEvent;
+function MapEvent(AOwner: TComponent; const AProc: TFilterGetColumnKindProc): TFilterColumnKindEvent;
 begin
   Result := nil;
   if Assigned(AProc) then
   begin
-    SCEventCheckOwner(AOwner);
+    MapEventCheckOwner(AOwner);
     var LAdapter := TFilterColumnKindAdapter.Create(AOwner);
     LAdapter.Proc := AProc;
     Result := LAdapter.Invoke;
@@ -302,11 +302,11 @@ begin
     Exit;
   end;
 
-  { 조건 — 대화상자·필터 요약과 같은 문구(SCDescribeFilterNode)로 보인다. 주의: 따로 짜지 않는다 — 연산자와 무관하게
+  { 조건 — 대화상자·필터 요약과 같은 문구(DescribeFilterNode)로 보인다. 주의: 따로 짜지 않는다 — 연산자와 무관하게
     Value2 를 붙이면 「사이」 를 「=」 로 바꾼 조건이 「열 = 10 ~ 20」 으로, 「비어 있음」 에 값이 붙어 보여 실제와 달랐다.
     컬럼 이름을 모르면 번호로 보인다. }
   var LNames := FColumnNames;
-  Result := SCDescribeFilterNode(ANode,
+  Result := DescribeFilterNode(ANode,
     function(ACol: Integer): string
     begin
       if (ACol >= 0) and (ACol < LNames.Count) then
@@ -360,7 +360,7 @@ begin
       end;
   end;
 
-  Result := SCEditFilterTree(FRoot, FColumnNames, LGetKind);
+  Result := EditFilterTree(FRoot, FColumnNames, LGetKind);
 
   if Result then
   begin

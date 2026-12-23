@@ -59,13 +59,13 @@ initialization
   Descriptions[0].Res := @STableDescription; Descriptions[0].Name := 'STableDescription';
   Descriptions[1].Res := @SQueryDescription; Descriptions[1].Name := 'SQueryDescription';
   Descriptions[2].Res := @SDatabaseDescription; Descriptions[2].Name := 'SDatabaseDescription';
-  SCRegisterResStrings('Data.SqlReg', Descriptions);
+  RegisterLangStrings('Data.SqlReg', Descriptions);
 
 finalization
   { the strings live in this package: off the registries before it is unloaded }
   UnregisterComponentDescription(Data.Sql.Components.TTable);
   UnregisterComponentDescription(Data.Sql.Components.TQuery);
   UnregisterComponentDescription(Data.Sql.Components.TDatabase);
-  SCUnregisterResStrings(Descriptions);
+  UnregisterLangStrings(Descriptions);
 
 end.

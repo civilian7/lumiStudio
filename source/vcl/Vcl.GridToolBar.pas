@@ -86,7 +86,7 @@ type
     ///   이 툴바가 보유한 명령 매니저를 알립니다(<c>ICommandScope</c>).
     /// </summary>
     /// <remarks>
-    ///   주의: 툴바 아이템은 이름으로 명령을 되찾는다(<c>SCResolveCommand</c>). 그 탐색이
+    ///   주의: 툴바 아이템은 이름으로 명령을 되찾는다(<c>FindNamedCommand</c>). 그 탐색이
     ///   Owner 사슬의 <c>ICommandScope</c> 를 보므로, 이것을 노출하지 않으면 우리 명령이
     ///   전역에도 없어 버튼이 빈 칸이 되고 클릭이 조용히 무시된다.
     /// </remarks>

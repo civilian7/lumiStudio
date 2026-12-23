@@ -182,11 +182,11 @@ type
     ///   이 노드 위에 머물 때 뜨는 툴팁. 비어 있으면 컨트롤 자신의 <c>Hint</c> 가 뜹니다.
     /// </summary>
     /// <remarks>
-    ///   <para><see cref="THintWindow"/> 가 렌더하므로 <c>SCHintText</c> 로 지은
+    ///   <para><see cref="THintWindow"/> 가 렌더하므로 <c>HintText</c> 로 지은
     ///   「제목 + 설명」 HTML 을 그대로 넣을 수 있습니다.</para>
     ///   <para>주의: <b>줄을 나누는 일은 넣는 쪽의 몫이다</b> — 힌트 창은 스스로 접지 않고
     ///   가장 긴 줄이 폭을 정한다. 긴 글을 그대로 넣으면 화면을 가로지르는 한 줄이 된다.
-    ///   <c>SCHintText</c> 를 거치면 그 처리가 한 곳에서 끝난다.</para>
+    ///   <c>HintText</c> 를 거치면 그 처리가 한 곳에서 끝난다.</para>
     ///   <para>주의: 힌트가 뜨려면 컨트롤의 <c>ShowHint</c> 가 유효해야 한다(기본값
     ///   <c>ParentShowHint</c>=True 로 폼에서 내려온다).</para>
     /// </remarks>
@@ -2246,7 +2246,7 @@ begin
   { 주의: 이 함수는 <c>InvalidateTree</c> 마다 온다 — 노드 하나의 체크·선택이 바뀔 때마다 전 노드의 글자 폭을
     다시 재면 노드 수에 비례해 느려진다. 폭은 노드에 적어 두고, 글자가 바뀐 노드와 글꼴·배율이 바뀐 뒤에만
     다시 잰다. }
-  var LScaledPPI := ScPPI;
+  var LScaledPPI := ControlPPI;
   if (FMeasureStamp = 0) or (FMeasureFontName <> Font.Name) or (FMeasureFontSize <> Font.Size) or
     (FMeasurePPI <> LScaledPPI) then
   begin
@@ -2265,7 +2265,7 @@ begin
     var LW := LTextLeft + LNode.Depth * FNodeIndent + LCheckSpace;
 
     if Assigned(NodeIconBitmap(LNode)) or
-      (SCItemIcon(FImagesLink.Images, LNode.ImageIndex, LNode.IconName) <> nil) or
+      (ItemIcon(FImagesLink.Images, LNode.ImageIndex, LNode.IconName) <> nil) or
       ((FDefaultLeafIcon <> '') and not GetNodeHasChildren(LNode)) then
     begin
       Inc(LW, LIconSize + LIconTextGap);
@@ -2415,7 +2415,7 @@ begin
       FSearchBox := TSearchBox.Create(Self);
       FSearchBox.Parent := Self;
       FSearchBox.PlaceholderKey := 'nav.filter_hint';
-      FSearchBox.OnTextChanged := SCEvent(FSearchBox,
+      FSearchBox.OnTextChanged := MapEvent(FSearchBox,
         procedure(ASender: TObject; const AText: string)
         begin
           DoSearchTextChanged(AText);
@@ -2649,7 +2649,7 @@ begin
 
   { 아이콘이 그려지는 조건은 PaintNode 와 같다 — 비트맵·Images/IconName·잎 노드 DefaultLeafIcon. }
   if Assigned(NodeIconBitmap(ANode)) or
-    (SCItemIcon(FImagesLink.Images, ANode.ImageIndex, ANode.IconName) <> nil) or
+    (ItemIcon(FImagesLink.Images, ANode.ImageIndex, ANode.IconName) <> nil) or
     ((FDefaultLeafIcon <> '') and not GetNodeHasChildren(ANode)) then
   begin
     Inc(Result, MulDiv(TV_ICON_SIZE, CurrentPPI, 96) + MulDiv(TV_ICON_TEXT_GAP, CurrentPPI, 96));
@@ -3119,7 +3119,7 @@ begin
   FSelectedIndex := -1;
   FSelAnchor := -1;
   FHoverIndex := -1;
-  ChangeHotPart(SCNoPart);
+  ChangeHotPart(NO_PART);
   FDragNode := nil;   // FFlatNodes 원소 약참조 — dangling 방지
   FOutNode := nil;
 
@@ -3163,7 +3163,7 @@ end;
 {$REGION 'TCustomTreeView — JSON 직렬화'}
 
 { 노드 하나를 JSON 객체에 쓴다(자식은 재귀). }
-procedure SCTreeWriteNode(ANode: TTreeNode; ATarget: TJsonObject);
+procedure TreeWriteNode(ANode: TTreeNode; ATarget: TJsonObject);
 begin
   ATarget.S['text'] := ANode.Text;
 
@@ -3206,14 +3206,14 @@ begin
     for var I := 0 to ANode.Children.Count - 1 do
     begin
       // AddObject 가 만든 객체는 배열이 소유한다 — 여기서 Free 하지 않는다.
-      SCTreeWriteNode(ANode.Children[I], LChildren.AddObject);
+      TreeWriteNode(ANode.Children[I], LChildren.AddObject);
     end;
   end;
 end;
 
 { JSON 객체에서 노드를 <paramref name="ATarget"/> 에 만든다(자식은 재귀).
   주의: 깊이 인자가 없다 — Depth 는 부모 사슬로 계산한다. }
-function SCTreeReadNode(ASource: TJsonObject; ATarget: TTreeNodes): TTreeNode;
+function TreeReadNode(ASource: TJsonObject; ATarget: TTreeNodes): TTreeNode;
 begin
   if not Assigned(ASource) then
   begin
@@ -3243,7 +3243,7 @@ begin
     var LChildren := ASource.A['children'];
     for var I := 0 to LChildren.Count - 1 do
     begin
-      SCTreeReadNode(LChildren.O[I], Result.Children);
+      TreeReadNode(LChildren.O[I], Result.Children);
     end;
   end;
 end;
@@ -3254,7 +3254,7 @@ begin
   try
     for var I := 0 to FRootNodes.Count - 1 do
     begin
-      SCTreeWriteNode(FRootNodes[I], LRoot.AddObject);
+      TreeWriteNode(FRootNodes[I], LRoot.AddObject);
     end;
 
     Result := LRoot.ToJSON(False);   // Compact=False — 사람이 읽고 손볼 수 있게
@@ -3295,7 +3295,7 @@ begin
     var LArray := TJsonArray(LValue);
     for var I := 0 to LArray.Count - 1 do
     begin
-      SCTreeReadNode(LArray.O[I], FRootNodes);
+      TreeReadNode(LArray.O[I], FRootNodes);
     end;
   finally
     LValue.Free;
@@ -3327,7 +3327,7 @@ end;
 
 { ANode 의 부모. 주의: 노드가 스스로 안다(컬렉션의 주인) — 트리를 훑지 않는다.
   ANodes 인자는 호출부 호환을 위해 남겨 두었을 뿐 쓰이지 않는다. }
-function SCTreeFindParent(ANodes: TTreeNodes; ANode: TTreeNode): TTreeNode;
+function TreeFindParent(ANodes: TTreeNodes; ANode: TTreeNode): TTreeNode;
 begin
   if Assigned(ANode) then
   begin
@@ -3340,7 +3340,7 @@ begin
 end;
 
 { ANode 가 APossibleAncestor 의 후손인지. 자기 자신도 True 로 본다(이동 금지 대상이므로). }
-function SCTreeIsDescendant(ANode, APossibleAncestor: TTreeNode): Boolean;
+function TreeIsDescendant(ANode, APossibleAncestor: TTreeNode): Boolean;
 begin
   if (ANode = nil) or (APossibleAncestor = nil) then
   begin
@@ -3354,7 +3354,7 @@ begin
 
   for var I := 0 to APossibleAncestor.Children.Count - 1 do
   begin
-    if SCTreeIsDescendant(ANode, APossibleAncestor.Children[I]) then
+    if TreeIsDescendant(ANode, APossibleAncestor.Children[I]) then
     begin
       Exit(True);
     end;
@@ -3374,7 +3374,7 @@ begin
 
   { 주의: 자기 자신이나 후손으로는 옮길 수 없다. 허용하면 트리에서 떨어져 나온 고리가 생겨
     순회가 무한 루프에 빠지고, OwnsObjects 리스트가 같은 노드를 두 번 해제한다. }
-  if SCTreeIsDescendant(ANewParent, ANode) then
+  if TreeIsDescendant(ANewParent, ANode) then
   begin
     Exit;
   end;
@@ -3728,7 +3728,7 @@ begin
     Exit;   // 제자리 — 아무 일도 하지 않는다
   end;
 
-  var LNewParent := SCTreeFindParent(FRootNodes, LTargetNode);
+  var LNewParent := TreeFindParent(FRootNodes, LTargetNode);
 
   var LSiblings: TTreeNodes;
   if Assigned(LNewParent) then
@@ -3876,7 +3876,7 @@ begin
   { 아이콘 자리(IconTogglesExpand) — 토글 글리프 자리와 같은 몸가짐: 펼침만 뒤집는다. 아이콘은 글자가
     시작하는 자리(PaintNode 의 LX)에 아이콘 크기만큼 그려진다. }
   if FIconTogglesExpand and not FToggleOnNodeClick and (AButton = mbLeft) and IsExpandable(LNode) and
-    (Assigned(NodeIconBitmap(LNode)) or (SCItemIcon(FImagesLink.Images, LNode.ImageIndex, LNode.IconName) <> nil)) then
+    (Assigned(NodeIconBitmap(LNode)) or (ItemIcon(FImagesLink.Images, LNode.ImageIndex, LNode.IconName) <> nil)) then
   begin
     var LIconL := TextLeftPx + LNode.Depth * FNodeIndent - ScrollLeft + CheckBoxSpace;
     if (AX >= LIconL) and (AX < LIconL + MulDiv(TV_ICON_SIZE, CurrentPPI, 96)) then
@@ -4001,7 +4001,7 @@ begin
   if LIndex <> FHoverIndex then
   begin
     FHoverIndex := LIndex;
-    ChangeHotPart(LIndex);   { 노드 인덱스가 곧 부분 ID — "없음"인 -1 이 SCNoPart 와 맞는다 }
+    ChangeHotPart(LIndex);   { 노드 인덱스가 곧 부분 ID — "없음"인 -1 이 NO_PART 와 맞는다 }
     if HandleAllocated then
     begin
       var LR := Rect(0, EffectiveHeaderHeight, Width, Height);
@@ -4480,9 +4480,9 @@ begin
   { PaintHeader 는 Paint 당 1회만 호출되므로(핫패스 아님) 직접 해석한다. }
   var LHeaderStyle := ResolvedPartStyle('header', ssNormal);
   var LHeaderBg: TColor;
-  SCResolveColor(LHeaderStyle.Bg, Theme('tab.bar'), LHeaderBg);
+  ResolveStyleColor(LHeaderStyle.Bg, Theme('tab.bar'), LHeaderBg);
   var LHeaderBorder: TColor;
-  SCResolveColor(LHeaderStyle.BorderColor, Theme('border'), LHeaderBorder);
+  ResolveStyleColor(LHeaderStyle.BorderColor, Theme('border'), LHeaderBorder);
 
   AD2D.FillRect(ARect, LHeaderBg);
   AD2D.DrawHLine(ARect.Left, ARect.Right - 1, ARect.Bottom - 1, LHeaderBorder);
@@ -4588,7 +4588,7 @@ begin
   end
   else
   begin
-    var LIcon := SCItemIcon(FImagesLink.Images, ANode.ImageIndex, ANode.IconName);
+    var LIcon := ItemIcon(FImagesLink.Images, ANode.ImageIndex, ANode.IconName);
     if LIcon <> nil then
     begin
       LIcon.Draw(AD2D, LX, AY + (AH - LIconSize) div 2, LIconSize, LTextColor);
@@ -4754,19 +4754,19 @@ begin
     tab.bar/border 리터럴을 쓴다(값 재사용, 시각적 통일 아님). }
   var LStatusStyle := ResolvedPartStyle('header', ssNormal);
   var LStatusBg: TColor;
-  SCResolveColor(LStatusStyle.Bg, Theme('tab.bar'), LStatusBg);
+  ResolveStyleColor(LStatusStyle.Bg, Theme('tab.bar'), LStatusBg);
   var LStatusBorder: TColor;
-  SCResolveColor(LStatusStyle.BorderColor, Theme('border'), LStatusBorder);
+  ResolveStyleColor(LStatusStyle.BorderColor, Theme('border'), LStatusBorder);
 
   AD2D.FillRect(ARect, LStatusBg);
   AD2D.DrawHLine(ARect.Left, ARect.Right, ARect.Top, LStatusBorder);
   if FStatusText <> '' then
   begin
     var LPad := MulDiv(TV_STATUS_PADDING, CurrentPPI, 96);
-    SCPushPartFont(AD2D, LStatusStyle, Font.Name, Font.Size);
+    PushPartStyleFont(AD2D, LStatusStyle, Font.Name, Font.Size);
     AD2D.DrawTextRect(Rect(ARect.Left + LPad, ARect.Top, ARect.Right - LPad, ARect.Bottom),
       FStatusText, taLeftJustify, FPaintAccessoryFg);
-    SCPopPartFont(AD2D, Font.Name, Font.Size);
+    PopPartStyleFont(AD2D, Font.Name, Font.Size);
   end;
 end;
 
@@ -4861,7 +4861,7 @@ begin
         ResolvedStyle 은 노드 루프 밖에서 1회만 호출(핫패스). }
       var LStyle := ResolvedStyle(ssNormal);
       var LBgCol: TColor;
-      if not SCResolveColor(LStyle.Bg, SC_STYLE_TRANSPARENT, LBgCol) then
+      if not ResolveStyleColor(LStyle.Bg, STYLE_TRANSPARENT, LBgCol) then
       begin
         LBgCol := Color;
         { [platform] clWindow and clBtnFace (the defaults, a parent's colour taken over) are the theme's background too - the
@@ -4883,10 +4883,10 @@ begin
       { 노드 렌더 색 — PaintNode(가상, 핫패스)가 매 노드마다 다시 해석하지 않도록
         여기서 1회만 부분(part) 스타일을 읽어 필드에 캐시한다. }
       var LNodeStyle := ResolvedPartStyle('item', ssNormal);
-      SCResolveColor(LNodeStyle.Fg, Theme('text'), FPaintNodeFg);
+      ResolveStyleColor(LNodeStyle.Fg, Theme('text'), FPaintNodeFg);
 
       var LAccessoryStyle := ResolvedPartStyle('accessory', ssNormal);
-      SCResolveColor(LAccessoryStyle.Fg, Theme('text.secondary'), FPaintAccessoryFg);
+      ResolveStyleColor(LAccessoryStyle.Fg, Theme('text.secondary'), FPaintAccessoryFg);
 
       { 주의: <b>토글만 따로 진하게 할 수 있다</b>(<see cref="ExpandGlyphStrong"/>). 기본은 다른
         장식(트리 선·잎 아이콘·상태 글자)과 <b>같은 흐린 색</b>인데, 둘레 없는 꺾쇠
@@ -4896,17 +4896,17 @@ begin
 
       if FExpandGlyphStrong then
       begin
-        SCResolveColor(LNodeStyle.Fg, Theme('text'), FPaintToggleFg);
+        ResolveStyleColor(LNodeStyle.Fg, Theme('text'), FPaintToggleFg);
       end;
 
       { 주의: 선택 배경은 accent(브랜드 색)가 아니라 <c>selection</c> 토큰이다 — 탐색기·목록이
         쓰는 그 옅은 파랑(라이트 #ADD6FF)이고, 검은 글자가 그 위에서 읽힌다.
         accent 를 옅게 깔면 색이 진해 글자가 묻히고, 다른 뷰어(Vcl.HexViewer 등)와도 어긋났다. }
       var LSelStyle := ResolvedPartStyle('item', ssSelected);
-      SCResolveColor(LSelStyle.Bg, Theme('selection'), FPaintSelBg);
+      ResolveStyleColor(LSelStyle.Bg, Theme('selection'), FPaintSelBg);
 
       var LHoverStyle := ResolvedPartStyle('item', ssHover);
-      SCResolveColor(LHoverStyle.Bg, Theme('border'), FPaintHoverBg);
+      ResolveStyleColor(LHoverStyle.Bg, Theme('border'), FPaintHoverBg);
 
       { 헤더 }
       var LEffHdr := EffectiveHeaderHeight;
@@ -5026,7 +5026,7 @@ end;
 {$REGION 'TCustomTreeView (IPrintable)'}
 
 { 노드의 깊이(뿌리=0). 부모를 타고 올라가 센다. }
-function SCTreeNodeDepth(ANode: TTreeNode): Integer;
+function TreeNodeDepth(ANode: TTreeNode): Integer;
 begin
   Result := 0;
 
@@ -5082,7 +5082,7 @@ begin
   for var I := LFirst to LLast do
   begin
     var LNode := FFlatNodes[I];
-    var LX := APage.ContentRect.Left + SCTreeNodeDepth(LNode) * PRINT_INDENT;
+    var LX := APage.ContentRect.Left + TreeNodeDepth(LNode) * PRINT_INDENT;
 
     { 체크박스를 켜 두었으면 상태를 글자로 남긴다 — 종이에서는 3상태를 색으로 구분할 수 없다. }
     var LText := LNode.Text;
@@ -5493,11 +5493,11 @@ initialization
   TreeViewResStrings[2].Res := @STreeViewJsonParseFailedGeneric; TreeViewResStrings[2].Name := 'STreeViewJsonParseFailedGeneric';
   TreeViewResStrings[3].Res := @STreeViewJsonRootNotArray; TreeViewResStrings[3].Name := 'STreeViewJsonRootNotArray';
   TreeViewResStrings[4].Res := @STreeViewJsonFileNotFound; TreeViewResStrings[4].Name := 'STreeViewJsonFileNotFound';
-  SCRegisterResStrings('Vcl.TreeView', TreeViewResStrings);
+  RegisterLangStrings('Vcl.TreeView', TreeViewResStrings);
   { 폼 파일에서 클래스 이름으로 찾도록(GetClass) 등록한다 - Vcl.Labels 의 주석 참고. }
   RegisterClasses([TTreeView]);
 
 finalization
-  SCUnregisterResStrings(TreeViewResStrings);
+  UnregisterLangStrings(TreeViewResStrings);
 
 end.

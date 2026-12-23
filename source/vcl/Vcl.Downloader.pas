@@ -260,12 +260,12 @@ initialization
   DownloaderResStrings[1].Res := @SDownloadFailed; DownloaderResStrings[1].Name := 'SDownloadFailed';
   DownloaderResStrings[2].Res := @SDownloadSha256Mismatch; DownloaderResStrings[2].Name := 'SDownloadSha256Mismatch';
   DownloaderResStrings[3].Res := @SDownloadReplaceFailed; DownloaderResStrings[3].Name := 'SDownloadReplaceFailed';
-  SCRegisterResStrings('Vcl.Downloader', DownloaderResStrings);
+  RegisterLangStrings('Vcl.Downloader', DownloaderResStrings);
   GClientLock := TObject.Create;
 
 finalization
   GClient := nil;
   GClientLock.Free;
-  SCUnregisterResStrings(DownloaderResStrings);
+  UnregisterLangStrings(DownloaderResStrings);
 
 end.

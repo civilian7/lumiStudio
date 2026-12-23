@@ -263,9 +263,9 @@ type
     IPrintable, IEditTarget, IExportTarget)
   private
     { 96DPI 기준 논리 크기 상수 }
-    { 헤더 높이는 공용 표준을 쓴다(Vcl.Controls.SC_HEADER_HEIGHT) — 따로 두면 TGrid 와 나란히
+    { 헤더 높이는 공용 표준을 쓴다(Vcl.Controls.HEADER_HEIGHT) — 따로 두면 TGrid 와 나란히
       놓았을 때 어긋난다. }
-    const HEADER_HEIGHT_LOGICAL     = SC_HEADER_HEIGHT;
+    const HEADER_HEIGHT_LOGICAL     = HEADER_HEIGHT;
     const ROW_HEIGHT_LOGICAL        = 22;
     const ICON_SIZE_LOGICAL         = 16;
     const ICON_GAP_LOGICAL          = 4;
@@ -1189,7 +1189,7 @@ begin
   if FHoverIndex >= 0 then
   begin
     FHoverIndex := -1;
-    ChangeHotPart(SCNoPart);
+    ChangeHotPart(NO_PART);
     Invalidate;
   end;
 end;
@@ -1785,7 +1785,7 @@ begin
     재는 쪽과 그리는 쪽이 다른 규칙을 쓰면 폭 맞춤이 늘 어긋난다. 여기서는 그리지 않고
     자리만 계산한다. }
   if (ItemIconBitmap(AIndex) = nil) and
-     (SCItemIcon(GetImages, FItems[AIndex].ImageIndex, FItems[AIndex].IconName) = nil) then
+     (ItemIcon(GetImages, FItems[AIndex].ImageIndex, FItems[AIndex].IconName) = nil) then
   begin
     Exit;
   end;
@@ -1809,7 +1809,7 @@ begin
     Exit(ASize);
   end;
 
-  var LIcon := SCItemIcon(GetImages, FItems[AIndex].ImageIndex, FItems[AIndex].IconName);
+  var LIcon := ItemIcon(GetImages, FItems[AIndex].ImageIndex, FItems[AIndex].IconName);
   if LIcon = nil then
   begin
     Exit;
@@ -2422,7 +2422,7 @@ begin
   if LNewHover <> FHoverIndex then
   begin
     FHoverIndex := LNewHover;
-    ChangeHotPart(LNewHover);   { 행 인덱스가 곧 부분 ID — "없음"인 -1 이 SCNoPart 와 맞는다 }
+    ChangeHotPart(LNewHover);   { 행 인덱스가 곧 부분 ID — "없음"인 -1 이 NO_PART 와 맞는다 }
     Invalidate;
   end;
 end;
@@ -2540,7 +2540,7 @@ begin
     미리 풀고, 4개 뷰 모드(report/icons/list) 가 값만 공유해 쓴다. }
   var LStyle := ResolvedStyle(ssNormal);
   var LBgCol: TColor;
-  if SCResolveColor(LStyle.Bg, SC_STYLE_TRANSPARENT, LBgCol) then
+  if ResolveStyleColor(LStyle.Bg, STYLE_TRANSPARENT, LBgCol) then
   begin
     D2D.FillRect(ClientRect, LBgCol);
   end
@@ -2557,15 +2557,15 @@ begin
 
   var LLineStyle := ResolvedPartStyle('line', ssNormal);
   var LLineColor: TColor;
-  SCResolveColor(LLineStyle.BorderColor, Theme('border'), LLineColor);
+  ResolveStyleColor(LLineStyle.BorderColor, Theme('border'), LLineColor);
 
   var LAltStyle := ResolvedPartStyle('altrow', ssNormal);
   var LAltDefault: TColor;
-  SCResolveColor(LAltStyle.Bg, Theme('grid.row.alt.bg'), LAltDefault);
+  ResolveStyleColor(LAltStyle.Bg, Theme('grid.row.alt.bg'), LAltDefault);
 
   var LSelStyle := ResolvedPartStyle('item', ssSelected);
   var LSelBg: TColor;
-  SCResolveColor(LSelStyle.Bg, Theme('accent'), LSelBg);
+  ResolveStyleColor(LSelStyle.Bg, Theme('accent'), LSelBg);
 
 
   { 포커스가 없을 때 선택 강조를 죽이는 배수(Windows 표준). 주의: 진하게 남겨 두면 키보드가
@@ -2579,26 +2579,26 @@ begin
 
   var LHoverStyle := ResolvedPartStyle('item', ssHover);
   var LHoverBg: TColor;
-  SCResolveColor(LHoverStyle.Bg, Theme('accent'), LHoverBg);
+  ResolveStyleColor(LHoverStyle.Bg, Theme('accent'), LHoverBg);
 
   var LItemStyle := ResolvedPartStyle('item', ssNormal);
   var LItemFg: TColor;
-  SCResolveColor(LItemStyle.Fg, Theme('text'), LItemFg);
+  ResolveStyleColor(LItemStyle.Fg, Theme('text'), LItemFg);
   var LSelFg: TColor;
   { the selection's back is half see-through: the item's own text color, as the list box (the inverse one, white, was not
     readable on it) }
-  SCResolveColor(LSelStyle.Fg, LItemFg, LSelFg);
+  ResolveStyleColor(LSelStyle.Fg, LItemFg, LSelFg);
 
   // 아이콘 틴트 — 아이콘·목록 모드가 항목마다 쓰므로 이름 조회를 한 번으로.
   var LIconTint := Theme('text');
 
   var LHeaderStyle := ResolvedPartStyle('header', ssNormal);
   var LHeaderBg: TColor;
-  SCResolveColor(LHeaderStyle.Bg, Theme('bg.input'), LHeaderBg);
+  ResolveStyleColor(LHeaderStyle.Bg, Theme('bg.input'), LHeaderBg);
   var LHeaderFg: TColor;
-  SCResolveColor(LHeaderStyle.Fg, Theme('text'), LHeaderFg);
+  ResolveStyleColor(LHeaderStyle.Fg, Theme('text'), LHeaderFg);
   var LHeaderLine: TColor;
-  SCResolveColor(LHeaderStyle.BorderColor, Theme('border'), LHeaderLine);
+  ResolveStyleColor(LHeaderStyle.BorderColor, Theme('border'), LHeaderLine);
 
   case FViewStyle of
     lvsReport:
@@ -2611,7 +2611,7 @@ begin
 
       { ---- 컬럼 헤더 (고정 상단 — 수평 스크롤만 반영) ---- }
       D2D.FillRect(Rect(0, 0, ClientWidth, LHeaderH), LHeaderBg);
-      SCPushPartFont(D2D, LHeaderStyle, Font.Name, Font.Size);
+      PushPartStyleFont(D2D, LHeaderStyle, Font.Name, Font.Size);
 
       var LHX := RowNumberGutter - ScrollLeft;
 
@@ -2685,7 +2685,7 @@ begin
         end;
       end;
 
-      SCPopPartFont(D2D, Font.Name, Font.Size);
+      PopPartStyleFont(D2D, Font.Name, Font.Size);
 
       { 헤더 하단 경계선 }
       D2D.FillRect(Rect(0, LHeaderH - 1, ClientWidth, LHeaderH), LHeaderLine);
@@ -3252,7 +3252,7 @@ end;
 
 { 한 항목의 ACol 번째 컬럼 텍스트. 컬럼 0 은 Caption, 그 외는 SubItems[ACol-1] —
   렌더(PaintItem)와 정렬이 쓰는 규칙과 같다. }
-function SCListViewCellText(AItem: TListItem; ACol: Integer): string;
+function ListViewCellText(AItem: TListItem; ACol: Integer): string;
 begin
   if ACol <= 0 then
   begin
@@ -3270,7 +3270,7 @@ begin
 end;
 
 { CSV 한 칸 — 구분자·따옴표·줄바꿈이 있으면 감싼다(RFC 4180). }
-function SCListViewCsvCell(const AText: string; ADelimiter: Char): string;
+function ListViewCsvCell(const AText: string; ADelimiter: Char): string;
 begin
   Result := AText;
   if (Pos(ADelimiter, Result) > 0) or (Pos('"', Result) > 0) or
@@ -3281,7 +3281,7 @@ begin
 end;
 
 { HTML 본문에 넣을 수 있게 특수문자를 바꾼다. }
-function SCListViewHtmlText(const AText: string): string;
+function ListViewHtmlText(const AText: string): string;
 begin
   Result := StringReplace(AText, '&', '&amp;', [rfReplaceAll]);
   Result := StringReplace(Result, '<', '&lt;', [rfReplaceAll]);
@@ -3389,7 +3389,7 @@ begin
     for var C := 0 to FColumns.Count - 1 do
     begin
       var LW := FColumns[C].Width * LScale;
-      ACanvas.DrawText(SCListViewCellText(FItems[LItemIdx], C), LX + PRINT_PAD, LY,
+      ACanvas.DrawText(ListViewCellText(FItems[LItemIdx], C), LX + PRINT_PAD, LY,
         TColorArgb.FromColor(clBlack));
       LX := LX + LW;
     end;
@@ -3485,7 +3485,7 @@ begin
 
   for var I := 0 to FItems.Count - 1 do
   begin
-    var LKey := SCListViewCellText(FItems[I], FGroupColumn);
+    var LKey := ListViewCellText(FItems[I], FGroupColumn);
 
     { 주의: <b>연달아 같은 것</b>만 한 묶음이다 — 흩어져 있으면 같은 이름의 머리글이 여러 번
       나온다. 먼저 그 컬럼으로 정렬하라는 뜻이고, 탐색기도 같은 동작이다. }
@@ -3619,7 +3619,7 @@ begin
         LLine := LLine + ADelimiter;
       end;
 
-      LLine := LLine + SCListViewCsvCell(FColumns[C].Caption, ADelimiter);
+      LLine := LLine + ListViewCsvCell(FColumns[C].Caption, ADelimiter);
     end;
 
     LSL.Add(LLine);
@@ -3635,7 +3635,7 @@ begin
           LLine := LLine + ADelimiter;
         end;
 
-        LLine := LLine + SCListViewCsvCell(SCListViewCellText(LItem, C), ADelimiter);
+        LLine := LLine + ListViewCsvCell(ListViewCellText(LItem, C), ADelimiter);
       end;
 
       LSL.Add(LLine);
@@ -3662,7 +3662,7 @@ begin
     LSB.AppendLine('<thead><tr>');
     for var C := 0 to FColumns.Count - 1 do
     begin
-      LSB.AppendLine('<th>' + SCListViewHtmlText(FColumns[C].Caption) + '</th>');
+      LSB.AppendLine('<th>' + ListViewHtmlText(FColumns[C].Caption) + '</th>');
     end;
 
     LSB.AppendLine('</tr></thead><tbody>');
@@ -3672,7 +3672,7 @@ begin
       LSB.AppendLine('<tr>');
       for var C := 0 to FColumns.Count - 1 do
       begin
-        LSB.AppendLine('<td>' + SCListViewHtmlText(SCListViewCellText(LItem, C)) + '</td>');
+        LSB.AppendLine('<td>' + ListViewHtmlText(ListViewCellText(LItem, C)) + '</td>');
       end;
 
       LSB.AppendLine('</tr>');
@@ -3858,7 +3858,7 @@ begin
 end;
 
 { 한 단계의 비교 — 컬럼 0 은 Caption, 그 외는 SubItems[col-1]. }
-function SCListCompareLevel(const A, B: TListItem; const ALevel: TListSortLevel): Integer;
+function ListCompareLevel(const A, B: TListItem; const ALevel: TListSortLevel): Integer;
 var
   LTextA: string;
   LTextB: string;
@@ -3944,7 +3944,7 @@ begin
         { 앞 단계가 같을 때만 다음 단계를 본다. }
         for var I := 0 to High(LLevels) do
         begin
-          Result := SCListCompareLevel(A, B, LLevels[I]);
+          Result := ListCompareLevel(A, B, LLevels[I]);
           if Result <> 0 then
           begin
             Exit;
@@ -4341,7 +4341,7 @@ begin
   { 주의: 항목이 적으면 <b>전부</b> 낸다 — 스크롤 밖을 빼면 "세 번째를 고르라"가 스크롤
     위치에 따라 갈리고, 선택 통지도 반쪽이 된다. 많으면 종전대로 가시 범위만
     순회한다(전체 순회 금지 — 성능). }
-  if SCUIAEmitAll(FItems.Count) then
+  if UIAEmitAll(FItems.Count) then
   begin
     LFirst := 0;
     LLast := FItems.Count - 1;

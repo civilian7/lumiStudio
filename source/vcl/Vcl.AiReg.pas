@@ -39,11 +39,11 @@ end;
 
 initialization
   Descriptions[0].Res := @SAiChatDescription; Descriptions[0].Name := 'SAiChatDescription';
-  SCRegisterResStrings('Vcl.AiReg', Descriptions);
+  RegisterLangStrings('Vcl.AiReg', Descriptions);
 
 finalization
   { the strings live in this package: off the registries before it is unloaded }
   UnregisterComponentDescription(Vcl.AiChat.TAiChat);
-  SCUnregisterResStrings(Descriptions);
+  UnregisterLangStrings(Descriptions);
 
 end.

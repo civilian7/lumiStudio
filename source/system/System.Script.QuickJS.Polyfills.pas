@@ -103,7 +103,7 @@ uses
 
 {$REGION 'JS 폴리필 원문'}
 const
-  SC_JS_CORE =
+  JS_CORE =
     '''
     (function (g) {
       'use strict';
@@ -1359,7 +1359,7 @@ const
 
     ''';
 
-  SC_JS_EVENTS =
+  JS_EVENTS =
     '''
     (function (g) {
       'use strict';
@@ -1757,7 +1757,7 @@ const
 
     ''';
 
-  SC_JS_URL =
+  JS_URL =
     '''
     (function (g) {
       'use strict';
@@ -2807,7 +2807,7 @@ const
 
     ''';
 
-  SC_JS_FETCH =
+  JS_FETCH =
     '''
     (function (g) {
       'use strict';
@@ -3070,7 +3070,7 @@ const
 
     ''';
 
-  SC_JS_CONSOLE =
+  JS_CONSOLE =
     '''
     (function (g) {
       'use strict';
@@ -3301,7 +3301,7 @@ end;
 
 procedure InstallConsoleFormatting(ACtx: PJSContext);
 begin
-  EvalPolyfillChunk(ACtx, 'console', SC_JS_CONSOLE);
+  EvalPolyfillChunk(ACtx, 'console', JS_CONSOLE);
 end;
 
 /// <summary>
@@ -3334,10 +3334,10 @@ end;
 procedure InstallPolyfills(ACtx: PJSContext);
 begin
   InstallHostInfo(ACtx);
-  EvalPolyfillChunk(ACtx, 'core', SC_JS_CORE);
-  EvalPolyfillChunk(ACtx, 'events', SC_JS_EVENTS);
-  EvalPolyfillChunk(ACtx, 'url', SC_JS_URL);
-  EvalPolyfillChunk(ACtx, 'fetch', SC_JS_FETCH);
+  EvalPolyfillChunk(ACtx, 'core', JS_CORE);
+  EvalPolyfillChunk(ACtx, 'events', JS_EVENTS);
+  EvalPolyfillChunk(ACtx, 'url', JS_URL);
+  EvalPolyfillChunk(ACtx, 'fetch', JS_FETCH);
   InstallConsoleFormatting(ACtx);
 end;
 

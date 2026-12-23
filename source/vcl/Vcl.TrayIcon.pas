@@ -498,7 +498,7 @@ type
 
 var
   { 주의: 살아 있는 인스턴스 목록. 무너지는 순간 이 목록을 훑어 아이콘을 걷어낸다.
-    유닛 변수인 이유: 아래 SCTrayLastResort 가 <b>평범한 함수</b>여야 하는데
+    유닛 변수인 이유: 아래 TrayLastResort 가 <b>평범한 함수</b>여야 하는데
     (SetUnhandledExceptionFilter 가 stdcall 함수 포인터를 받는다) strict private
     class var 는 같은 유닛에서도 보이지 않는다. }
   GTrayInstances: TList<TTrayIcon> = nil;
@@ -512,12 +512,12 @@ procedure InstallTrayLastResort; forward;
 
 const
   { Winapi.Windows 에 없다(SDK 매크로다) }
-  SC_EXCEPTION_CONTINUE_SEARCH = LongInt(0);
+  CONTINUE_SEARCH = LongInt(0);
 
   { 트레이 아이콘이 우리 메시지 창으로 보내는 콜백 메시지 }
   WM_SC_TRAY = WM_APP + $137;
   { 아이콘이 하나뿐이라 ID 는 고정이면 된다(GUID 를 못 쓸 때만 의미가 있다) }
-  SC_TRAY_UID = 1;
+  TRAY_UID = 1;
   MAX_TIP = 127;
   MAX_INFO = 255;
   { 기본 알림 창의 모서리 반지름(96DPI 논리값). 그리기와 창 영역이 <같은 값>을 써야
@@ -854,7 +854,7 @@ end;
 
 procedure TTrayToastWindow.SetFocus;
 begin
-  if not SCCanTakeFocus(Self) then
+  if not CanTakeFocus(Self) then
   begin
     Exit;
   end;
@@ -1047,7 +1047,7 @@ end;
   주의: <b>마스크는 전부 0(=불투명)으로 둔다</b> — 32비트 아이콘의 투명도는 알파 채널이
     정하고 마스크는 쓰이지 않는다. 그래도 <b>없으면 CreateIconIndirect 가 실패</b>한다.
   주의: 실패하면 <c>0</c> 이다 — 부르는 쪽이 다음 방법으로 떨어진다. }
-function SCBufferToIcon(const ABuffer: TArray<Cardinal>; ASize: Integer): HICON;
+function BufferToIcon(const ABuffer: TArray<Cardinal>; ASize: Integer): HICON;
 begin
   Result := 0;
 
@@ -1143,7 +1143,7 @@ begin
     var LGBuf: TArray<Cardinal>;
     if LSvg.RenderBuffer(LSize, LGColor, LGBuf) then
     begin
-      Result := SCBufferToIcon(LGBuf, LSize);
+      Result := BufferToIcon(LGBuf, LSize);
 
       if Result <> 0 then
       begin
@@ -1290,7 +1290,7 @@ begin
   FillChar(AData, SizeOf(AData), 0);
   AData.cbSize := SizeOf(TNotifyIconDataW);
   AData.Wnd := FHandle;
-  AData.uID := SC_TRAY_UID;
+  AData.uID := TRAY_UID;
   AData.uFlags := AFlags;
   AData.uCallbackMessage := WM_SC_TRAY;
 
@@ -1339,7 +1339,7 @@ begin
   else
   begin
     LId.hWnd := FHandle;
-    LId.uID := SC_TRAY_UID;
+    LId.uID := TRAY_UID;
   end;
 
   try
@@ -2320,7 +2320,7 @@ end;
   finalization 은 돌지 않는다 — 그래서 이 자리가 필요하다.
   주의: 작업관리자의 "작업 끝내기"(TerminateProcess)는 <b>어떤 코드도 실행하지 않으므로</b>
   여기서도 못 막는다. 그건 다음 실행이 GUID 로 지운다(UseGuid 설명 참고). }
-function SCTrayLastResort(AInfo: Pointer): LongInt; stdcall;
+function TrayLastResort(AInfo: Pointer): LongInt; stdcall;
 begin
   if Assigned(GTrayInstances) then
   begin
@@ -2340,7 +2340,7 @@ begin
   end
   else
   begin
-    Result := SC_EXCEPTION_CONTINUE_SEARCH;
+    Result := CONTINUE_SEARCH;
   end;
 end;
 
@@ -2354,7 +2354,7 @@ begin
     Exit;
   end;
 
-  GPrevFilter := Pointer(SetUnhandledExceptionFilter(@SCTrayLastResort));
+  GPrevFilter := Pointer(SetUnhandledExceptionFilter(@TrayLastResort));
   GFilterInstalled := True;
 end;
 
@@ -2391,7 +2391,7 @@ finalization
   begin
     { 주의: 우리 뒤에 누가 필터를 걸었으면 되돌리지 않는다 — 옛 필터로 덮으면 그쪽 필터가 사라진다. }
     var LCurrent := SetUnhandledExceptionFilter(TFNTopLevelExceptionFilter(GPrevFilter));
-    if Pointer(LCurrent) <> @SCTrayLastResort then
+    if Pointer(LCurrent) <> @TrayLastResort then
     begin
       SetUnhandledExceptionFilter(LCurrent);
     end;

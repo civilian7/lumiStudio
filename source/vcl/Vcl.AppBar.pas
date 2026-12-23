@@ -33,10 +33,10 @@ const
   /// <summary>셸이 AppBar 알림(ABN_*)을 실어 보내는 콜백 메시지.</summary>
   /// <remarks>
   ///   주의: AppBar 폼은 <c>TFramelessForm</c> 파생이라 플랫폼의 메시지(WM_APP+1..15, Vcl.Base.Controls)와
-  ///   <c>Vcl.Forms</c> 의 <c>SC_WM_STARTUP</c>(WM_APP+41)을 <b>같은 창</b>이 받는다 — 그것들과 겹치지 않게 둔다
+  ///   <c>Vcl.Forms</c> 의 <c>WM_STARTUP</c>(WM_APP+41)을 <b>같은 창</b>이 받는다 — 그것들과 겹치지 않게 둔다
   ///   (WM_APP+2 였을 때 플랫폼의 WM_UI_CALL 과 겹쳤다).
   /// </remarks>
-  SC_WM_APPBAR = WM_APP + 42;
+  WM_APPBAR = WM_APP + 42;
 
   /// <summary>모니터를 지정해 자동 숨김 막대를 등록/조회한다.</summary>
   /// <remarks>
@@ -54,7 +54,7 @@ const
   ///   불투명하게 두면 바탕화면에 얹힌 것이 아니라 <b>창이 하나 더 떠 있는 것</b>으로
   ///   보인다. 반대로 너무 옅으면 벽지 무늬에 글자가 묻힌다 — 80% 가 그 사이다.
   /// </remarks>
-  SC_DESKTOP_OPACITY_DEFAULT = 204;
+  DESKTOP_OPACITY_DEFAULT = 204;
 
 type
   /// <summary>AppBar 가 붙을 화면 가장자리.</summary>
@@ -197,7 +197,7 @@ type
     procedure SetTargetMonitor(const AValue: Integer);
     procedure UpdateAutoHide;
 
-    procedure SCWMAppBar(var AMessage: TMessage); message SC_WM_APPBAR;
+    procedure WMAppBar(var AMessage: TMessage); message WM_APPBAR;
     procedure WMDisplayChange(var AMessage: TMessage); message WM_DISPLAYCHANGE;
     procedure WMEndSession(var AMessage: TWMEndSession); message WM_ENDSESSION;
     procedure WMExitSizeMove(var AMessage: TMessage); message WM_EXITSIZEMOVE;
@@ -396,7 +396,7 @@ type
     ///   주의: 0 으로 두면 <b>보이지 않으면서 마우스는 받는다</b> — 클릭만 삼키는 유령 창이
     ///   되므로, 감출 목적이라면 <c>Visible := False</c> 를 쓴다.
     /// </remarks>
-    property Opacity: Byte read FOpacity write SetOpacity default SC_DESKTOP_OPACITY_DEFAULT;
+    property Opacity: Byte read FOpacity write SetOpacity default DESKTOP_OPACITY_DEFAULT;
 
     /// <summary>놓을 모니터의 인덱스. -1 이면 주 모니터입니다.</summary>
     property TargetMonitor: Integer read FTargetMonitor write SetTargetMonitor default -1;
@@ -707,7 +707,7 @@ begin
   var LData := Default(TAppBarData);
   LData.cbSize := SizeOf(LData);
   LData.hWnd := Handle;
-  LData.uCallbackMessage := SC_WM_APPBAR;
+  LData.uCallbackMessage := WM_APPBAR;
 
   Result := SHAppBarMessage(ABM_NEW, LData) <> 0;
   FRegistered := Result;
@@ -774,7 +774,7 @@ begin
   end;
 end;
 
-procedure TAppBarForm.SCWMAppBar(var AMessage: TMessage);
+procedure TAppBarForm.WMAppBar(var AMessage: TMessage);
 begin
   case AMessage.WParam of
     ABN_POSCHANGED:
@@ -1342,7 +1342,7 @@ procedure TDesktopForm.InitializeNewForm;
 begin
   FDesktopLayer := dlBottomMost;
   FEffectiveLayer := dlBottomMost;
-  FOpacity := SC_DESKTOP_OPACITY_DEFAULT;
+  FOpacity := DESKTOP_OPACITY_DEFAULT;
   FTargetMonitor := -1;
 
   // 셸이 되살아날 때 뿌리는 메시지. 등록하지 않으면 아이콘 뒤에 붙인 창이 탐색기

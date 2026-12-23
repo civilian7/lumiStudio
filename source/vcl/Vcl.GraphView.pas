@@ -1701,7 +1701,7 @@ begin
     begin
       var LAt := ToLogical(AX, AY);
       FLayout.MoveTo(FDragNode, LAt.X, LAt.Y);
-      FLayout.Heat(SC_GRAPH_IDEAL * 0.3);
+      FLayout.Heat(GRAPH_IDEAL * 0.3);
       FUserMoved := True;
       StartLayout;
     end

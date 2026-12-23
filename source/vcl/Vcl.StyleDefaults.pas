@@ -12,18 +12,18 @@ interface
 ///   FBaseSheet.Parse 에 그대로 넘겨 1회 로드합니다.
 /// </summary>
 /// <returns>파싱 가능한 CSS-like 텍스트.</returns>
-function SCDefaultStyleSheetCss: string;
+function DefaultStyleSheetCss: string;
 
 /// <summary>
 ///   내장 프리셋 'win11'(기본 모습)의 CSS-like 텍스트. TStyleManager.Instance 가
 ///   최초 생성 직후 RegisterPreset('win11', ...) 으로 등록할 때 그대로 넘긴다.
-///   아래 라디우스 값은 <c>SCControlRadius</c> 의 오늘 기본값(radius.md=4)과 정확히 같다 —
+///   아래 라디우스 값은 <c>ControlRadius</c> 의 오늘 기본값(radius.md=4)과 정확히 같다 —
 ///   적용해도 화면이 바뀌지 않는다(무회귀 — §5). 대상 타입은 <c>ResolvedStyle(...).Radius</c> 를
-///   <c>SCControlRadius</c> 경유로 오직 한 번만 읽는다고 코드에서 직접 확인한 것들이다
+///   <c>ControlRadius</c> 경유로 오직 한 번만 읽는다고 코드에서 직접 확인한 것들이다
 ///   (TButton 은 제외 — FRadius/크기 프리셋을 쓰고 스타일 캐스케이드의 Radius 를 읽지 않는다).
 /// </summary>
 /// <returns>파싱 가능한 CSS-like 텍스트.</returns>
-function SCWin11PresetCss: string;
+function Win11PresetCss: string;
 
 /// <summary>
 ///   내장 프리셋 'flat'(라운드 없음·테두리 없음)의 CSS-like 텍스트. 분리 효과는 테두리가
@@ -31,11 +31,11 @@ function SCWin11PresetCss: string;
 ///   새로 추가하지 않는다 — 기존 bg 규칙(내장 기본 시트·앱 시트)이 그대로 담당한다.
 /// </summary>
 /// <returns>파싱 가능한 CSS-like 텍스트.</returns>
-function SCFlatPresetCss: string;
+function FlatPresetCss: string;
 
 implementation
 
-function SCDefaultStyleSheetCss: string;
+function DefaultStyleSheetCss: string;
 begin
   // 주의: 왜 TCustomControl 같은 포괄 셀렉터가 아니라 타입별로 좁게 나열하는가.
   // 브리핑 예시(모든 컨트롤에 bg/fg/border-color 를 한 번에 거는 셀렉터)를 문자 그대로
@@ -43,7 +43,7 @@ begin
   // - Bg 는 위험하다: 버튼(TButton/TIconButton)은 상태별 variant 색(LColors.Bg/BtnBgColor)을
   //   쓰고, 컨테이너(TPanel/TContentPanel/TPageControl)는 Color 프로퍼티(사용자가 커스텀할 수 있다)로
   //   폴백하며, 다수 컨트롤(Vcl.Grid·Vcl.ListBox·Vcl.LogViewer·Vcl.TreeView 등)은 기본값이
-  //   SC_STYLE_TRANSPARENT(의도적으로 안 그림)다. 게다가 같은 LStyle.Bg 필드를 한 Paint 안에서
+  //   STYLE_TRANSPARENT(의도적으로 안 그림)다. 게다가 같은 LStyle.Bg 필드를 한 Paint 안에서
   //   "본체 배경"과 "상태색 오버레이"처럼 서로 다른 의미로 두 번 읽는 컨트롤이 흔하다
   //   (TSwitch: 전체 박스=Theme('bg'), 트랙 pill=상태색 / TIconButton: 기본 배경=Theme('bg'),
   //   hover 오버레이=BtnBgColor). 이런 컨트롤에 bg 규칙을 걸면 두 번째 읽기가 첫 번째 값으로
@@ -118,7 +118,7 @@ begin
        있었을 것이다(경고 로그만 남기고 조용히 skip). */
 
     /* TCustomEdit 부분(part) — Vcl.Edit/Vcl.Samples.Spin/Vcl.ButtonEdit 이 상속해서 쓴다.
-       본체 Bg/BorderColor 는 여기서 다루지 않는다 — SCResolveInputVisual 이 상태
+       본체 Bg/BorderColor 는 여기서 다루지 않는다 — ResolveInputVisual 이 상태
        (hover/focus)×Required 2차원 규칙으로 결정하므로 캐스케이드 단일 필드로
        옮기면 필수 입력 표시가 사라진다(Vcl.Edit.pas 참조). */
     TCustomEdit::placeholder {
@@ -172,8 +172,8 @@ begin
        ★★<b>border-color 를 여기서 못 박지 않는다</b>(실측 2026-09-04 — 사용자 신고
          「호버 시 테두리색이 안 바뀐다」). 위 <c>TCustomEdit</c> 블록의 주석이 이미
          「본체 BorderColor 는 여기서 다루지 않는다」고 적어 두었는데 <b>이 블록만 어기고
-         있었다</b> — <c>Vcl.Edit.Paint</c> 가 <c>SCResolveColor(LStyle.BorderColor, …)</c> 로
-         시트 값을 먼저 보므로, 시트에 값이 있으면 <c>SCResolveInputVisual</c> 이 낸
+         있었다</b> — <c>Vcl.Edit.Paint</c> 가 <c>ResolveStyleColor(LStyle.BorderColor, …)</c> 로
+         시트 값을 먼저 보므로, 시트에 값이 있으면 <c>ResolveInputVisual</c> 이 낸
          상태색(보통·호버·포커스·비활성 × 필수)이 <b>통째로 막힌다</b>.
          실측: 에디트는 #BDBDBD→#888888 로 바뀌는데 콤보는 #BDBDBD 그대로였다.
        ★<b><c>:hover</c>·<c>:focus</c> 규칙도 함께 걷었다 — 애초에 <u>죽은 규칙</u>이었다</b>:
@@ -269,14 +269,14 @@ begin
        Task 6 — 전환 2파(버튼·선택): Vcl.Buttons·Vcl.ButtonTypes·Vcl.ButtonRender·
        Vcl.CheckControls·Vcl.ColorButton·Vcl.DropDownButton. 값 대응표 전체는
        .superpowers/sdd/2026-07-28-lookandfeel/task-6-report.md 참조.
-       ★Vcl.ButtonTypes.SCButtonColors(variant×상태 2차원 색 로직)는 옮기지 않았다 —
+       ★Vcl.ButtonTypes.ButtonColors(variant×상태 2차원 색 로직)는 옮기지 않았다 —
        TButton/TDropDownButton(TCustomDropDownButton)이 이미 Task4 에서
-       ResolvedStyle 로 읽은 LStyle.Bg/Fg/BorderColor 를 SCResolveColor/
-       StyleTextColor 로 우선하고 SCButtonColors 결과는 그 안전망 기본값으로만
+       ResolvedStyle 로 읽은 LStyle.Bg/Fg/BorderColor 를 ResolveStyleColor/
+       StyleTextColor 로 우선하고 ButtonColors 결과는 그 안전망 기본값으로만
        쓴다 — variant(Primary/Danger/Success)마다 다른 색이라 본체에 단일
        bg/fg 규칙을 걸면 그 순간 모든 variant 가 같은 색으로 뭉개진다
        (Vcl.Edit L1314 의 "이미 채워짐, 코드 변경 불필요"와 같은 부류).
-       Vcl.ButtonRender.SCBarSegmentColors 도 같은 이유로 리터럴 그대로 둔다 —
+       Vcl.ButtonRender.BarSegmentColors 도 같은 이유로 리터럴 그대로 둔다 —
        유일한 소비처 Vcl.Bar.pas(이번 파 범위 밖)가 아직 인스턴스 캐스케이드를
        넘기지 않는다. */
 
@@ -333,7 +333,7 @@ begin
     }
 
     /* TSegmentedButton — box 레벨만(항목별 루프는 핫패스라 그대로 리터럴 —
-       "루프 밖에서 상태당 1회만 해석" 주석 참조). 선택 항목 채움은 SCButtonColors
+       "루프 밖에서 상태당 1회만 해석" 주석 참조). 선택 항목 채움은 ButtonColors
        (bvPrimary, ssSelected) 의 안전망 기본값 accent 와 동일하다. */
     TSegmentedButton {
       bg: token(bg);
@@ -684,7 +684,7 @@ begin
        캡션바 안에서는 캡션바가 활성/비활성에 따라 Color 를 바꿔 준다(TCaptionBar.ApplyChildColors).
        ★여기 token(caption.bg) 를 박으면 창이 포커스를 잃어도 메뉴바만 활성 색으로 남는다. */
 
-    /* TToolBar — 아이템(::item, SCBarSegmentColors 오버레이) + 구분선(::separator).
+    /* TToolBar — 아이템(::item, BarSegmentColors 오버레이) + 구분선(::separator).
        DrawMenuBarItem/DrawMenuItem 계열(메뉴바 텍스트·드롭다운 팝업)은 이번 파 범위 밖
        (팝업 소비처가 Vcl.Bar.Popup.pas, 리포트 참조)이라 옮기지 않았다. */
     TToolBar::item:pressed,
@@ -706,12 +706,12 @@ begin
     ''';
 end;
 
-function SCWin11PresetCss: string;
+function Win11PresetCss: string;
 begin
-  // 주의: 대상은 전부 "ResolvedStyle(...).Radius 를 SCControlRadius 경유로 정확히 한 번만
+  // 주의: 대상은 전부 "ResolvedStyle(...).Radius 를 ControlRadius 경유로 정확히 한 번만
   // 읽는다"(Vcl.Edit.pas/Vcl.ComboBox.pas/Vcl.WinXCtrls.pas/Vcl.KeyCaptureEdit.pas/
   // Vcl.Buttons.pas의 TSpeedButton·TIconButton/Vcl.ColorButton.pas/Vcl.DateTimePicker.pas).
-  // border-radius 값(4px)은 SCControlRadius 내부 폴백(radius.md, 기본 4)과 같아
+  // border-radius 값(4px)은 ControlRadius 내부 폴백(radius.md, 기본 4)과 같아
   // 이 프리셋을 적용해도 이 타입들의 화면은 달라지지 않는다 — 값을 "명시적으로 고정"할
   // 뿐이다. 얇은 테두리는 각 컨트롤의 기본 두께(1px)가 그대로라 규칙이 필요 없다.
   Result := '''
@@ -722,13 +722,13 @@ begin
     ''';
 end;
 
-function SCFlatPresetCss: string;
+function FlatPresetCss: string;
 begin
   // 라디우스 0 — win11 프리셋과 같은 이유로 안전이 확인된 동일 9종(TSegmentedButton·TDateTimePicker 포함).
   // 테두리 제거 — 위 9종에, 내장 기본 시트에서 이미 border-color 를 안전하게 읽는다고
   // 확인해 둔 컨테이너 3종(TDivider/TGroupBox/TColorPalette)을 더했다.
-  // 'transparent' 는 SCParseColorValue 가 SC_STYLE_TRANSPARENT 센티넬로 해석해
-  // SCResolveColor 가 "그리지 않음"으로 처리한다 — 실제로 테두리가 사라진다.
+  // 'transparent' 는 ParseColorValue 가 STYLE_TRANSPARENT 센티넬로 해석해
+  // ResolveStyleColor 가 "그리지 않음"으로 처리한다 — 실제로 테두리가 사라진다.
   Result := '''
     TCustomEdit, TComboBox, TSearchBox, TKeyCaptureEdit,
     TSpeedButton, TIconButton, TColorButton, TDateTimePicker, TSegmentedButton {

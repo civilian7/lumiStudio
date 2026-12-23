@@ -104,7 +104,7 @@ begin
       ectInteger, ectFloat:
         begin
           // 정규 표기일 때만 원시 숫자 — '00123' 을 그대로 쓰면 JSON 이 깨진다.
-          if SCExportIsPlainNumber(LVal) then
+          if ExportIsPlainNumber(LVal) then
           begin
             Exit(LVal);
           end;

@@ -518,9 +518,9 @@ initialization
   FindDialogResStrings[17].Res := @STextEditorFindDialogBtnReplace; FindDialogResStrings[17].Name := 'STextEditorFindDialogBtnReplace';
   FindDialogResStrings[18].Res := @STextEditorFindDialogBtnReplaceAll; FindDialogResStrings[18].Name := 'STextEditorFindDialogBtnReplaceAll';
   FindDialogResStrings[19].Res := @STextEditorFindDialogMatchCountFormat; FindDialogResStrings[19].Name := 'STextEditorFindDialogMatchCountFormat';
-  SCRegisterResStrings('Vcl.TextEditor.FindDialog', FindDialogResStrings);
+  RegisterLangStrings('Vcl.TextEditor.FindDialog', FindDialogResStrings);
 
 finalization
-  SCUnregisterResStrings(FindDialogResStrings);
+  UnregisterLangStrings(FindDialogResStrings);
 
 end.

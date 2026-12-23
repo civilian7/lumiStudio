@@ -1269,9 +1269,9 @@ var
 initialization
   AsyncResStrings[0].Res := @SOperationCancelled; AsyncResStrings[0].Name := 'SOperationCancelled';
   AsyncResStrings[1].Res := @SAwaitNotAllowedOnMainThread; AsyncResStrings[1].Name := 'SAwaitNotAllowedOnMainThread';
-  SCRegisterResStrings('System.Async', AsyncResStrings);
+  RegisterLangStrings('System.Async', AsyncResStrings);
 
 finalization
-  SCUnregisterResStrings(AsyncResStrings);
+  UnregisterLangStrings(AsyncResStrings);
 
 end.

@@ -103,16 +103,16 @@ begin
   if not FileExists(AFilePath) then
     Exit;
 
-  LBook := SCXLSX_Open(PWideChar(AFilePath));
+  LBook := XLSX_Open(PWideChar(AFilePath));
   if LBook = nil then
     Exit;
 
   try
-    LSheetCount := SCXLSX_GetSheetCount(LBook);
+    LSheetCount := XLSX_GetSheetCount(LBook);
     LSheetIdx := -1;
     for var I := 0 to LSheetCount - 1 do
     begin
-      if SCXLSX_GetSheetName(LBook, I, LNameBuf, Length(LNameBuf)) = SCXLSX_OK then
+      if XLSX_GetSheetName(LBook, I, LNameBuf, Length(LNameBuf)) = XLSX_OK then
         if (ASheetName = '') or SameText(LNameBuf, ASheetName) then
         begin
           LSheetIdx := I;
@@ -123,11 +123,11 @@ begin
     if LSheetIdx < 0 then
       Exit;
 
-    LSheet := SCXLSX_OpenSheet(LBook, LSheetIdx);
+    LSheet := XLSX_OpenSheet(LBook, LSheetIdx);
     if LSheet = nil then
       Exit;
 
-    if SCXLSX_GetSheetDimension(LSheet, LRowCount, LColCount) <> SCXLSX_OK then
+    if XLSX_GetSheetDimension(LSheet, LRowCount, LColCount) <> XLSX_OK then
       Exit;
 
     if (LRowCount <= 0) or (LColCount <= 0) then
@@ -167,7 +167,7 @@ begin
       LRowList.Free;
     end;
   finally
-    SCXLSX_Close(LBook);
+    XLSX_Close(LBook);
   end;
 end;
 
@@ -667,7 +667,7 @@ begin
     Exit;
   end;
 
-  LBook := SCXLSX_Open(PWideChar(ALink.ExcelPath));
+  LBook := XLSX_Open(PWideChar(ALink.ExcelPath));
   if LBook = nil then
   begin
     Result.ErrorMessage := 'Excel 열기 실패';
@@ -675,11 +675,11 @@ begin
   end;
 
   try
-    LSheetCount := SCXLSX_GetSheetCount(LBook);
+    LSheetCount := XLSX_GetSheetCount(LBook);
     LSheetIdx := -1;
     for var I := 0 to LSheetCount - 1 do
     begin
-      if SCXLSX_GetSheetName(LBook, I, LNameBuf, Length(LNameBuf)) = SCXLSX_OK then
+      if XLSX_GetSheetName(LBook, I, LNameBuf, Length(LNameBuf)) = XLSX_OK then
         if SameText(LNameBuf, ASheet.SheetName) then
         begin
           LSheetIdx := I;
@@ -693,11 +693,11 @@ begin
       Exit;
     end;
 
-    LSheet := SCXLSX_OpenSheet(LBook, LSheetIdx);
+    LSheet := XLSX_OpenSheet(LBook, LSheetIdx);
     if LSheet = nil then
       Exit;
 
-    if SCXLSX_GetSheetDimension(LSheet, LRowCount, LColCount) <> SCXLSX_OK then
+    if XLSX_GetSheetDimension(LSheet, LRowCount, LColCount) <> XLSX_OK then
       Exit;
 
     LHr := ASheet.HeaderRow;
@@ -851,7 +851,7 @@ begin
 
     Result.Success := Result.ErrorMessage = '';
   finally
-    SCXLSX_Close(LBook);
+    XLSX_Close(LBook);
   end;
 end;
 

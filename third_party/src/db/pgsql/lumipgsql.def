@@ -1,69 +1,69 @@
 LIBRARY lumipgsql
 EXPORTS
     ; Lifecycle
-    SCPG_Open
-    SCPG_Close
-    SCPG_GetErrorMessage
-    SCPG_GetErrorCode
-    SCPG_GetSqlState
-    SCPG_Ping
-    SCPG_ServerVersion
+    LumiPgsql_Open
+    LumiPgsql_Close
+    LumiPgsql_GetErrorMessage
+    LumiPgsql_GetErrorCode
+    LumiPgsql_GetSqlState
+    LumiPgsql_Ping
+    LumiPgsql_ServerVersion
 
     ; Query Execution
-    SCPG_Execute
-    SCPG_AffectedRows
-    SCPG_LastInsertId
+    LumiPgsql_Execute
+    LumiPgsql_AffectedRows
+    LumiPgsql_LastInsertId
 
     ; Prepared Statement
-    SCPG_Prepare
-    SCPG_Step
-    SCPG_Finalize
-    SCPG_Reset
+    LumiPgsql_Prepare
+    LumiPgsql_Step
+    LumiPgsql_Finalize
+    LumiPgsql_Reset
 
     ; Column Info
-    SCPG_ColumnCount
-    SCPG_ColumnName
-    SCPG_ColumnType
-    SCPG_ColumnDeclType
-    SCPG_ColumnInt64
-    SCPG_ColumnDouble
-    SCPG_ColumnText
-    SCPG_ColumnBlob
-    SCPG_ColumnBytes
-    SCPG_ColumnIsNull
+    LumiPgsql_ColumnCount
+    LumiPgsql_ColumnName
+    LumiPgsql_ColumnType
+    LumiPgsql_ColumnDeclType
+    LumiPgsql_ColumnInt64
+    LumiPgsql_ColumnDouble
+    LumiPgsql_ColumnText
+    LumiPgsql_ColumnBlob
+    LumiPgsql_ColumnBytes
+    LumiPgsql_ColumnIsNull
 
     ; Parameter Binding
-    SCPG_BindParamCount
-    SCPG_BindInt64
-    SCPG_BindDouble
-    SCPG_BindText
-    SCPG_BindBlob
-    SCPG_BindNull
+    LumiPgsql_BindParamCount
+    LumiPgsql_BindInt64
+    LumiPgsql_BindDouble
+    LumiPgsql_BindText
+    LumiPgsql_BindBlob
+    LumiPgsql_BindNull
 
     ; Transaction
-    SCPG_Begin
-    SCPG_Commit
-    SCPG_Rollback
-    SCPG_IsAutoCommit
+    LumiPgsql_Begin
+    LumiPgsql_Commit
+    LumiPgsql_Rollback
+    LumiPgsql_IsAutoCommit
 
     ; Interrupt
-    SCPG_Cancel
+    LumiPgsql_Cancel
 
     ; Metadata (JSON)
-    SCPG_GetTables
-    SCPG_GetColumns
-    SCPG_GetIndexes
-    SCPG_GetForeignKeys
-    SCPG_GetTriggers
-    SCPG_GetDBInfo
-    SCPG_GetTableSQL
-    SCPG_GetTableInfo
+    LumiPgsql_GetTables
+    LumiPgsql_GetColumns
+    LumiPgsql_GetIndexes
+    LumiPgsql_GetForeignKeys
+    LumiPgsql_GetTriggers
+    LumiPgsql_GetDBInfo
+    LumiPgsql_GetTableSQL
+    LumiPgsql_GetTableInfo
 
     ; COPY / 알림 — 여기 빠져 있어 x86 에서만 _SCPG_Xxx@N 으로 데코레이트 export 되고 있었다
     ; (declspec 로는 나가지만 .def 를 거치지 않아 이름이 어긋난다). Delphi 는 언데코레이트
     ; 이름을 찾으므로 32비트에서 이 다섯만 GetProcAddress 실패 → $C06D007F.
-    SCPG_CopyBegin
-    SCPG_CopyData
-    SCPG_CopyEnd
-    SCPG_DrainNotices
-    SCPG_GetNoticeCount
+    LumiPgsql_CopyBegin
+    LumiPgsql_CopyData
+    LumiPgsql_CopyEnd
+    LumiPgsql_DrainNotices
+    LumiPgsql_GetNoticeCount

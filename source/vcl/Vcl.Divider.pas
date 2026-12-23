@@ -117,7 +117,7 @@ type
     ///   테두리 없음을 지정)면 선을 그리지 말아야 한다는 뜻으로 <c>ADraw</c> 를 False 로 낸다.
     /// </summary>
     /// <param name="ACascaded">스타일시트/테마 캐스케이드로 이미 해석된 색.</param>
-    /// <param name="ACascadedDraw"><c>SCResolveColor</c> 가 돌려준, 캐스케이드 색이 실제로
+    /// <param name="ACascadedDraw"><c>ResolveStyleColor</c> 가 돌려준, 캐스케이드 색이 실제로
     ///   그릴 수 있는 색인지 여부.</param>
     /// <param name="ADraw">선을 그려야 하면 True, transparent 로 생략해야 하면 False.</param>
     function  ResolvedLineColor(ACascaded: TColor; ACascadedDraw: Boolean; out ADraw: Boolean): TColor;
@@ -404,16 +404,16 @@ begin
 
   { 배경 — 스타일 Bg 가 없으면 놓인 곳의 색: 테마의 bg 는 대화상자(panel.bg) 위에서 흰 띠로 보였다 }
   var LBgCol: TColor;
-  if SCResolveColor(LStyle.Bg, ParentBgColor, LBgCol) then
+  if ResolveStyleColor(LStyle.Bg, ParentBgColor, LBgCol) then
   begin
     D2D.Clear(LBgCol);
   end;
 
   { 선 색 — LineColor(프로퍼티) > 스타일시트 BorderColor > 테마 border 순(B 축).
     스타일시트가 transparent(테두리 없음)를 지정하면 LineColor 미지정 시 선을 그리지 않는다
-    — SCResolveColor 의 불리언 반환을 반드시 봐야 한다(TGroupBox/TColorPalette 와 동일). }
+    — ResolveStyleColor 의 불리언 반환을 반드시 봐야 한다(TGroupBox/TColorPalette 와 동일). }
   var LCascaded: TColor;
-  var LCascadedDraw := SCResolveColor(LStyle.BorderColor, Theme('border'), LCascaded);
+  var LCascadedDraw := ResolveStyleColor(LStyle.BorderColor, Theme('border'), LCascaded);
   var LLineDraw: Boolean;
   var LLineColor := ResolvedLineColor(LCascaded, LCascadedDraw, LLineDraw);
 
@@ -534,7 +534,7 @@ end;
 
 function TDivider.UIAName: string;
 begin
-  Result := SCUIACaptionName(FCaption);
+  Result := UIACaptionName(FCaption);
 
   if Result = '' then
   begin

@@ -1,79 +1,79 @@
 LIBRARY lumioracle
 EXPORTS
     ; Lifecycle
-    SCORA_Open
-    SCORA_Close
-    SCORA_GetErrorMessage
-    SCORA_GetErrorCode
-    SCORA_Ping
-    SCORA_ServerVersion
+    LumiOracle_Open
+    LumiOracle_Close
+    LumiOracle_GetErrorMessage
+    LumiOracle_GetErrorCode
+    LumiOracle_Ping
+    LumiOracle_ServerVersion
 
     ; Query Execution
-    SCORA_Execute
-    SCORA_AffectedRows
+    LumiOracle_Execute
+    LumiOracle_AffectedRows
 
     ; Prepared Statement
-    SCORA_Prepare
-    SCORA_Step
-    SCORA_Finalize
-    SCORA_Reset
+    LumiOracle_Prepare
+    LumiOracle_Step
+    LumiOracle_Finalize
+    LumiOracle_Reset
 
     ; Column Info
-    SCORA_ColumnCount
-    SCORA_ColumnName
-    SCORA_ColumnType
-    SCORA_ColumnDeclType
-    SCORA_ColumnInt64
-    SCORA_ColumnDouble
-    SCORA_ColumnText
-    SCORA_ColumnBlob
-    SCORA_ColumnBytes
-    SCORA_ColumnIsNull
+    LumiOracle_ColumnCount
+    LumiOracle_ColumnName
+    LumiOracle_ColumnType
+    LumiOracle_ColumnDeclType
+    LumiOracle_ColumnInt64
+    LumiOracle_ColumnDouble
+    LumiOracle_ColumnText
+    LumiOracle_ColumnBlob
+    LumiOracle_ColumnBytes
+    LumiOracle_ColumnIsNull
 
     ; Parameter Binding
-    SCORA_BindParamCount
-    SCORA_BindInt64
-    SCORA_BindDouble
-    SCORA_BindText
-    SCORA_BindBlob
-    SCORA_BindNull
+    LumiOracle_BindParamCount
+    LumiOracle_BindInt64
+    LumiOracle_BindDouble
+    LumiOracle_BindText
+    LumiOracle_BindBlob
+    LumiOracle_BindNull
 
     ; OUT Parameter Binding (RETURNING / PL-SQL OUT)
-    SCORA_BindOutInt64
-    SCORA_BindOutDouble
-    SCORA_BindOutText
-    SCORA_GetOutIsNull
-    SCORA_GetOutInt64
-    SCORA_GetOutDouble
-    SCORA_GetOutText
+    LumiOracle_BindOutInt64
+    LumiOracle_BindOutDouble
+    LumiOracle_BindOutText
+    LumiOracle_GetOutIsNull
+    LumiOracle_GetOutInt64
+    LumiOracle_GetOutDouble
+    LumiOracle_GetOutText
 
     ; Transaction
-    SCORA_Begin
-    SCORA_Commit
-    SCORA_Rollback
-    SCORA_IsAutoCommit
+    LumiOracle_Begin
+    LumiOracle_Commit
+    LumiOracle_Rollback
+    LumiOracle_IsAutoCommit
 
     ; Interrupt
-    SCORA_Cancel
+    LumiOracle_Cancel
 
     ; LOB / PL-SQL / DBMS_OUTPUT
-    SCORA_ReadLob
-    SCORA_ExecuteBlock
-    SCORA_ReadDbmsOutput
+    LumiOracle_ReadLob
+    LumiOracle_ExecuteBlock
+    LumiOracle_ReadDbmsOutput
 
     ; Metadata (JSON)
-    SCORA_GetTables
-    SCORA_GetViews
-    SCORA_GetColumns
-    SCORA_GetIndexes
-    SCORA_GetForeignKeys
-    SCORA_GetTriggers
-    SCORA_GetSequences
-    SCORA_GetProcedures
-    SCORA_GetFunctions
-    SCORA_GetPackages
-    SCORA_GetMaterializedViews
-    SCORA_GetDBLinks
-    SCORA_GetDBInfo
-    SCORA_GetTableSQL
-    SCORA_GetTableInfo
+    LumiOracle_GetTables
+    LumiOracle_GetViews
+    LumiOracle_GetColumns
+    LumiOracle_GetIndexes
+    LumiOracle_GetForeignKeys
+    LumiOracle_GetTriggers
+    LumiOracle_GetSequences
+    LumiOracle_GetProcedures
+    LumiOracle_GetFunctions
+    LumiOracle_GetPackages
+    LumiOracle_GetMaterializedViews
+    LumiOracle_GetDBLinks
+    LumiOracle_GetDBInfo
+    LumiOracle_GetTableSQL
+    LumiOracle_GetTableInfo

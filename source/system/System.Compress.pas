@@ -20,12 +20,12 @@ uses
 resourcestring
   SCodecNotAvailable = '%s 미탑재 — lumicompress.dll 필요';
   SCodecNotBuiltIn = '코덱 미포함(빌드): algo=%d';
-  SCompressBoundFailed = 'ScCompressBound 실패';
-  SCompressFailed = 'ScCompress 실패(algo=%d)';
+  SCompressBoundFailed = 'LumiCompressBound 실패';
+  SCompressFailed = 'LumiCompress 실패(algo=%d)';
   SDllNotAvailableForDecompress = 'lumicompress.dll 미탑재 — 해제 불가';
   SDecompressOutputLimitExceeded = '해제 출력 상한 초과(%d > %d)';
   SCompressedDataCorruptEmptyPayload = '압축 데이터 손상: 원본 길이가 %d 인데 payload 가 비어 있음';
-  SDecompressFailed = 'ScDecompress 실패(algo=%d)';
+  SDecompressFailed = 'LumiDecompress 실패(algo=%d)';
   SInvalidHeaderNotSCZ1 = '잘못된 헤더(SCZ1 아님)';
   SDecompressRawOutputLimitExceeded = 'DecompressRaw 출력 상한 초과(>%d)';
   SDllNotAvailable = 'lumicompress.dll 미탑재';
@@ -244,18 +244,18 @@ uses
 
 {$REGION 'lumicompress.dll 동적 바인딩'}
 const
-  SCCompressDll = 'lumicompress.dll';   // 32/64 동일명(32비트는 dll\win32 배포)
+  CompressDll = 'lumicompress.dll';   // 32/64 동일명(32비트는 dll\win32 배포)
 
   { libarchive 포맷 }
-  SC_FMT_7Z  = 1;
-  SC_FMT_ZIP = 2;
-  SC_FMT_TAR = 3;
+  FMT_7Z  = 1;
+  FMT_ZIP = 2;
+  FMT_TAR = 3;
 
   { libarchive 필터 }
-  SC_FLT_NONE = 0;
-  SC_FLT_GZIP = 1;
-  SC_FLT_ZSTD = 2;
-  SC_FLT_XZ   = 3;
+  FLT_NONE = 0;
+  FLT_GZIP = 1;
+  FLT_ZSTD = 2;
+  FLT_XZ   = 3;
 
 type
   { 압축 함수 포인터 }
@@ -280,11 +280,11 @@ type
   이후 읽기 전용 → 호출 시점 동기화 불필요. lazy 초기화 레이스 제거(thread-safe). }
 var
   { 압축 포인터 }
-  GScCompressBound: TCompressBound = nil;
-  GScCompress: TCompressFn = nil;
-  GScDecompress: TDecompressFn = nil;
-  GScHasAlgo: THasAlgoFn = nil;
-  GScCodecOutSize: TOutSizeFn = nil;
+  GCompressBound: TCompressBound = nil;
+  GCompress: TCompressFn = nil;
+  GDecompress: TDecompressFn = nil;
+  GHasAlgo: THasAlgoFn = nil;
+  GCodecOutSize: TOutSizeFn = nil;
 
   { 아카이브(libarchive) 포인터 }
   GArc_CreateFile: TArcCreateFile = nil;
@@ -300,36 +300,36 @@ var
 procedure LoadNative;
 begin
   // 압축·아카이브 모두 같은 lumicompress.dll — LoadLibrary 1회
-  var LDll := TDllLoader.Load(SCCompressDll);
+  var LDll := TDllLoader.Load(CompressDll);
   if LDll = 0 then
     Exit;
 
   // 압축 바인딩
-  @GScCompressBound := GetProcAddress(LDll, 'ScCompressBound');
-  @GScCompress      := GetProcAddress(LDll, 'ScCompress');
-  @GScDecompress    := GetProcAddress(LDll, 'ScDecompress');
-  @GScHasAlgo       := GetProcAddress(LDll, 'ScCompressHasAlgo');
-  @GScCodecOutSize  := GetProcAddress(LDll, 'ScCodecOutSize');
+  @GCompressBound := GetProcAddress(LDll, 'LumiCompressBound');
+  @GCompress      := GetProcAddress(LDll, 'LumiCompress');
+  @GDecompress    := GetProcAddress(LDll, 'LumiDecompress');
+  @GHasAlgo       := GetProcAddress(LDll, 'LumiCompressHasAlgo');
+  @GCodecOutSize  := GetProcAddress(LDll, 'LumiCodecOutSize');
 
   // 아카이브(libarchive) 바인딩
-  @GArc_CreateFile := GetProcAddress(LDll, 'ScArc_CreateFile');
-  @GArc_AddBuffer  := GetProcAddress(LDll, 'ScArc_AddBuffer');
-  @GArc_AddFile    := GetProcAddress(LDll, 'ScArc_AddFile');
-  @GArc_Finish     := GetProcAddress(LDll, 'ScArc_Finish');
-  @GArc_OpenFile   := GetProcAddress(LDll, 'ScArc_OpenFile');
-  @GArc_OpenMem    := GetProcAddress(LDll, 'ScArc_OpenMem');
-  @GArc_Next       := GetProcAddress(LDll, 'ScArc_Next');
-  @GArc_ReadData   := GetProcAddress(LDll, 'ScArc_ReadData');
-  @GArc_Close      := GetProcAddress(LDll, 'ScArc_Close');
+  @GArc_CreateFile := GetProcAddress(LDll, 'LumiArc_CreateFile');
+  @GArc_AddBuffer  := GetProcAddress(LDll, 'LumiArc_AddBuffer');
+  @GArc_AddFile    := GetProcAddress(LDll, 'LumiArc_AddFile');
+  @GArc_Finish     := GetProcAddress(LDll, 'LumiArc_Finish');
+  @GArc_OpenFile   := GetProcAddress(LDll, 'LumiArc_OpenFile');
+  @GArc_OpenMem    := GetProcAddress(LDll, 'LumiArc_OpenMem');
+  @GArc_Next       := GetProcAddress(LDll, 'LumiArc_Next');
+  @GArc_ReadData   := GetProcAddress(LDll, 'LumiArc_ReadData');
+  @GArc_Close      := GetProcAddress(LDll, 'LumiArc_Close');
 end;
 
 function MapLibFmt(AFormat: TArchiveFormat): Integer;
 begin
   case AFormat of
-    safZip: Result := SC_FMT_ZIP;
-    safTar, safTarGz, safTarZst, safTarXz: Result := SC_FMT_TAR;
+    safZip: Result := FMT_ZIP;
+    safTar, safTarGz, safTarZst, safTarXz: Result := FMT_TAR;
   else
-    Result := SC_FMT_7Z;
+    Result := FMT_7Z;
   end;
 end;
 
@@ -337,13 +337,13 @@ function MapFilter(AFormat: TArchiveFormat): Integer;
 begin
   case AFormat of
     safTarGz:
-      Result := SC_FLT_GZIP;
+      Result := FLT_GZIP;
     safTarZst:
-      Result := SC_FLT_ZSTD;
+      Result := FLT_ZSTD;
     safTarXz:
-      Result := SC_FLT_XZ;
+      Result := FLT_XZ;
   else
-    Result := SC_FLT_NONE;
+    Result := FLT_NONE;
   end;
 end;
 
@@ -379,10 +379,10 @@ end;
 
 class function TCompress.NativeAvail(AAlgo: TCompressAlgo): Boolean;
 begin
-  Result := Assigned(GScCompress)
-    and Assigned(GScCompressBound)
-    and Assigned(GScHasAlgo)
-    and (GScHasAlgo(NativeAlgoId(AAlgo)) <> 0);
+  Result := Assigned(GCompress)
+    and Assigned(GCompressBound)
+    and Assigned(GHasAlgo)
+    and (GHasAlgo(NativeAlgoId(AAlgo)) <> 0);
 end;
 
 class function TCompress.Available(AAlgo: TCompressAlgo): Boolean;
@@ -391,7 +391,7 @@ begin
   caStore, caZlib, caGzip, caDeflate:
     Result := True;   // RTL — 항상 가능
   else
-    Result := Assigned(GScHasAlgo) and (GScHasAlgo(NativeAlgoId(AAlgo)) <> 0);
+    Result := Assigned(GHasAlgo) and (GHasAlgo(NativeAlgoId(AAlgo)) <> 0);
   end;
 end;
 
@@ -481,22 +481,22 @@ end;
 
 class function TCompress.CompressNative(const AData: TBytes; AAlgo: TCompressAlgo; ALevel, AThreads: Integer): TBytes;
 begin
-  if not (Assigned(GScCompress) and Assigned(GScCompressBound)) then
+  if not (Assigned(GCompress) and Assigned(GCompressBound)) then
     raise ECompressError.Create(SRes(@SCodecNotAvailable, [GetEnumName(TypeInfo(TCompressAlgo), Ord(AAlgo))]));
 
   var LId := NativeAlgoId(AAlgo);
-  if (Assigned(GScHasAlgo)) and (GScHasAlgo(LId) = 0) then
+  if (Assigned(GHasAlgo)) and (GHasAlgo(LId) = 0) then
     raise ECompressError.Create(SRes(@SCodecNotBuiltIn, [LId]));
 
   if Length(AData) = 0 then
     Exit(nil);
 
-  var LBound := GScCompressBound(LId, Length(AData));
+  var LBound := GCompressBound(LId, Length(AData));
   if LBound <= 0 then
     raise ECompressError.Create(SRes(@SCompressBoundFailed));
 
   SetLength(Result, LBound);
-  var LN := GScCompress(LId, ALevel, AThreads, @AData[0], Length(AData), @Result[0], LBound);
+  var LN := GCompress(LId, ALevel, AThreads, @AData[0], Length(AData), @Result[0], LBound);
   if LN < 0 then
     raise ECompressError.Create(SRes(@SCompressFailed, [LId]));
 
@@ -505,7 +505,7 @@ end;
 
 class function TCompress.DecompressNative(const APayload: TBytes; AAlgo: TCompressAlgo; AOrigLen: Int64): TBytes;
 begin
-  if not Assigned(GScDecompress) then
+  if not Assigned(GDecompress) then
     raise ECompressError.Create(SRes(@SDllNotAvailableForDecompress));
 
   // 네이티브 ADstCap 이 32-bit Integer 라 원본길이가 MaxInt 를 넘으면 narrowing 시 음수 truncation → 힙 오버플로.
@@ -523,7 +523,7 @@ begin
   if Length(APayload) = 0 then
     raise ECompressError.Create(SRes(@SCompressedDataCorruptEmptyPayload, [AOrigLen]));
 
-  var LN := GScDecompress(NativeAlgoId(AAlgo), @APayload[0], Length(APayload), @Result[0], Integer(AOrigLen));
+  var LN := GDecompress(NativeAlgoId(AAlgo), @APayload[0], Length(APayload), @Result[0], Integer(AOrigLen));
   // 원본 길이에 못 미쳐도 실패다(DecompressRtl 과 같은 판단).
   if (LN < 0) or (LN <> AOrigLen) then
     raise ECompressError.Create(SRes(@SDecompressFailed, [NativeAlgoId(AAlgo)]));
@@ -670,7 +670,7 @@ var
   LCeil: Int64;
   LN: Integer;
 begin
-  if not Assigned(GScDecompress) then
+  if not Assigned(GDecompress) then
     raise ECompressError.Create(SRes(@SDllNotAvailable));
 
   var LId := NativeAlgoId(AAlgo);
@@ -689,8 +689,8 @@ begin
 
   { 1) 가능하면 원본 크기 질의(zstd 프레임) }
   var LSize: Int64 := -1;
-  if Assigned(GScCodecOutSize) then
-    LSize := GScCodecOutSize(LId, @APayload[0], Length(APayload));
+  if Assigned(GCodecOutSize) then
+    LSize := GCodecOutSize(LId, @APayload[0], Length(APayload));
 
   if LSize > 0 then
   begin
@@ -698,7 +698,7 @@ begin
       raise ECompressLimitError.Create(SRes(@SDecompressRawOutputLimitExceededRange, [LSize, LCeil]));
 
     SetLength(Result, LSize);
-    LN := GScDecompress(LId, @APayload[0], Length(APayload), @Result[0], Integer(LSize));   // LSize <= LCeil <= MaxInt 보장됨
+    LN := GDecompress(LId, @APayload[0], Length(APayload), @Result[0], Integer(LSize));   // LSize <= LCeil <= MaxInt 보장됨
     if LN < 0 then
       raise ECompressError.Create(SRes(@SDecompressRawFailed, [LId]));
 
@@ -717,7 +717,7 @@ begin
   while LCap <= LCeil do
   begin
     SetLength(Result, LCap);
-    LN := GScDecompress(LId, @APayload[0], Length(APayload), @Result[0], Integer(LCap));   // LCap <= LCeil <= MaxInt 보장됨
+    LN := GDecompress(LId, @APayload[0], Length(APayload), @Result[0], Integer(LCap));   // LCap <= LCeil <= MaxInt 보장됨
     if LN >= 0 then
     begin
       SetLength(Result, LN);
@@ -959,7 +959,7 @@ begin
   GResStrings[20].Res := @SArchiveMemoryOpenFailed; GResStrings[20].Name := 'SArchiveMemoryOpenFailed';
   GResStrings[21].Res := @SArchiveEntryReadError; GResStrings[21].Name := 'SArchiveEntryReadError';
   GResStrings[22].Res := @SArchiveDataReadError; GResStrings[22].Name := 'SArchiveDataReadError';
-  SCRegisterResStrings('System.Compress', GResStrings);
+  RegisterLangStrings('System.Compress', GResStrings);
 end;
 
 {$ENDREGION}
@@ -969,6 +969,6 @@ initialization
   LoadNative;   // 유닛 로드 시 1회(단일스레드) — 이후 G* 포인터 읽기 전용(thread-safe)
 
 finalization
-  SCUnregisterResStrings(GResStrings);
+  UnregisterLangStrings(GResStrings);
 
 end.

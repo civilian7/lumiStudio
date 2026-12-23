@@ -588,7 +588,7 @@ type
 /// <summary>
 ///   분 단위 오프셋을 <c>+09:00</c> 형태로. 0 이면 <c>Z</c> 를 돌려줍니다.
 /// </summary>
-function SCOffsetToString(AOffsetMinutes: Integer): string;
+function OffsetToString(AOffsetMinutes: Integer): string;
 
 implementation
 
@@ -1731,7 +1731,7 @@ end;
 
 {$REGION 'TDateTimeOffset'}
 
-function SCOffsetToString(AOffsetMinutes: Integer): string;
+function OffsetToString(AOffsetMinutes: Integer): string;
 begin
   if AOffsetMinutes = 0 then
   begin
@@ -1874,7 +1874,7 @@ end;
 function TDateTimeOffset.ToString: string;
 begin
   Result := FormatDateTime('yyyy-mm-dd"T"hh":"nn":"ss"."zzz', FLocal, TFormatSettings.Invariant) +
-    SCOffsetToString(FOffsetMinutes);
+    OffsetToString(FOffsetMinutes);
 end;
 
 class operator TDateTimeOffset.Equal(const A, B: TDateTimeOffset): Boolean;
@@ -2067,9 +2067,9 @@ initialization
   DateUtilsExtResStrings[8].Res := @STimeZoneRuleReadFailed; DateUtilsExtResStrings[8].Name := 'STimeZoneRuleReadFailed';
   DateUtilsExtResStrings[9].Res := @SUtcToLocalConversionFailed; DateUtilsExtResStrings[9].Name := 'SUtcToLocalConversionFailed';
   DateUtilsExtResStrings[10].Res := @SLocalToUtcConversionFailed; DateUtilsExtResStrings[10].Name := 'SLocalToUtcConversionFailed';
-  SCRegisterResStrings('System.DateUtilsExt', DateUtilsExtResStrings);
+  RegisterLangStrings('System.DateUtilsExt', DateUtilsExtResStrings);
 
 finalization
-  SCUnregisterResStrings(DateUtilsExtResStrings);
+  UnregisterLangStrings(DateUtilsExtResStrings);
 
 end.

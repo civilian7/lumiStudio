@@ -346,7 +346,7 @@ uses
     자리</b>가 되게 한다.
   주의: 부르는 쪽이 이미 <c>Assigned(AWords)</c> 를 확인했다 — 고르지 않는 뷰어는 이 비용을
     한 번도 내지 않는다. }
-function SCMeasureStops(AD2D: TD2DCanvas; const AText: string;
+function MeasureStops(AD2D: TD2DCanvas; const AText: string;
   ALeft: Integer): TArray<Integer>;
 begin
   SetLength(Result, Length(AText));
@@ -1632,7 +1632,7 @@ var
       LWord.Text := AWord;
       LWord.Order := AWords.Count;
       LWord.Joined := AJoined;
-      LWord.Stops := SCMeasureStops(AD2D, AWord, AX);
+      LWord.Stops := MeasureStops(AD2D, AWord, AX);
       AWords.Add(LWord);
     end;
   end;
@@ -2099,7 +2099,7 @@ begin
                       LCodeHit.Text := LPieces[LPieceNo];
                       LCodeHit.Order := AWords.Count;
                       LCodeHit.Joined := LPieceNo > 0;
-                      LCodeHit.Stops := SCMeasureStops(AD2D, LPieces[LPieceNo],
+                      LCodeHit.Stops := MeasureStops(AD2D, LPieces[LPieceNo],
                         LCodeLeft + Px(CCodePad));
                       AWords.Add(LCodeHit);
                     end;

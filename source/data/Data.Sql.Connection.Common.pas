@@ -58,7 +58,7 @@ type
     ///   서버 엔진(PG/MySQL/ODBC/Oracle)의 행 페치에서 단일 셀을 디코딩합니다.
     ///   호출자는 이미 (isNull, isBlob, blobPtr, blobSize, text) 를 엔진 API 로
     ///   읽어 둔 상태로 넘긴다 — 엔진별 SCxx_BLOB 상수 차이는 AIsBlob 불리언으로 흡수.
-    ///   동작: NULL → SC_NULL_MARKER, BLOB → '(BLOB n)' 셀 + TSqlBlobData 등록
+    ///   동작: NULL → NULL_MARKER, BLOB → '(BLOB n)' 셀 + TSqlBlobData 등록
     ///   (BLOB_EAGER_LIMIT 이하만 Data 복사), 그 외 → 텍스트.
     ///   비페이징 경로는 ASourceTable/ASourceColumn/ARowKey 를 채워 lazy 조회를
     ///   가능하게 하고, 페이징 커서 경로는 rowid 메타가 없어 셋 다 비운다 — 기본값이
@@ -429,7 +429,7 @@ var
 begin
   if AIsNull then
   begin
-    ACell := SC_NULL_MARKER;
+    ACell := NULL_MARKER;
     Exit;
   end;
 

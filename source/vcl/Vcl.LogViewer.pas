@@ -2786,7 +2786,7 @@ begin
     밖에서 1회만 호출(핫패스). 헤더/라인 렌더는 기존 Theme 그대로 — 무변경. }
   var LStyle := ResolvedStyle(ssNormal);
   var LBgCol: TColor;
-  if SCResolveColor(LStyle.Bg, SC_STYLE_TRANSPARENT, LBgCol) then
+  if ResolveStyleColor(LStyle.Bg, STYLE_TRANSPARENT, LBgCol) then
   begin
     LD.FillRect(ClientRect, LBgCol);
   end
@@ -2936,7 +2936,7 @@ begin
     part 는 상태별로 1회씩만 해석해 재사용한다(행마다 최대 2회, 가시 행 수만큼만 호출되므로
     핫패스 부담은 없다). }
   var LAccessoryFg: TColor;
-  SCResolveColor(ResolvedPartStyle('accessory', ssNormal).Fg, Theme('text.secondary'), LAccessoryFg);
+  ResolveStyleColor(ResolvedPartStyle('accessory', ssNormal).Fg, Theme('text.secondary'), LAccessoryFg);
 
   LRect := Rect(0, AY, ScrollBarLeft, AY + FLineHeight);
 
@@ -2950,21 +2950,21 @@ begin
   if LIsSelected then
   begin
     var LSelBg: TColor;
-    SCResolveColor(ResolvedPartStyle('item', ssSelected).Bg, Theme('accent'), LSelBg);
+    ResolveStyleColor(ResolvedPartStyle('item', ssSelected).Bg, Theme('accent'), LSelBg);
     AD2D.FillRect(LRect, LSelBg, 0.30);
   end
   else
   if LIsSearchHit then
   begin
     var LSearchBg: TColor;
-    SCResolveColor(ResolvedPartStyle('search', ssNormal).Bg, Theme('accent'), LSearchBg);
+    ResolveStyleColor(ResolvedPartStyle('search', ssNormal).Bg, Theme('accent'), LSearchBg);
     AD2D.FillRect(LRect, LSearchBg, 0.22);
   end
   else
   if not Odd(AFilteredIdx) then
   begin
     var LAltBase: TColor;
-    SCResolveColor(ResolvedPartStyle('altrow', ssNormal).Bg, Theme('bg'), LAltBase);
+    ResolveStyleColor(ResolvedPartStyle('altrow', ssNormal).Bg, Theme('bg'), LAltBase);
     AD2D.FillRect(LRect, AltRowColor(LAltBase));
   end;
 
@@ -2974,7 +2974,7 @@ begin
   if (AFilteredIdx = FHotIndex) and not LIsSelected then
   begin
     var LHoverBg: TColor;
-    SCResolveColor(ResolvedPartStyle('item', ssHover).Bg, Theme('grid.row.hover.bg'), LHoverBg);
+    ResolveStyleColor(ResolvedPartStyle('item', ssHover).Bg, Theme('grid.row.hover.bg'), LHoverBg);
     AD2D.FillRect(LRect, LHoverBg, 0.45);
   end;
 
@@ -3093,7 +3093,7 @@ begin
   begin
     AD2D.SetFont(Font.Name, LMsgSize, False, False);
     var LItemSelFg: TColor;
-    SCResolveColor(ResolvedPartStyle('item', ssSelected).Fg, Theme('text'), LItemSelFg);
+    ResolveStyleColor(ResolvedPartStyle('item', ssSelected).Fg, Theme('text'), LItemSelFg);
     AD2D.DrawText(LMsg, LMsgX, LMsgY, LItemSelFg);
     LMsgEndX := LMsgX + AD2D.TextWidth(LMsg);
   end
@@ -3112,8 +3112,8 @@ begin
     var LBtnH := FLineHeight - Sc(4);
     var LBtnBorder: TColor;
     var LBtnFg: TColor;
-    SCResolveColor(ResolvedPartStyle('button', ssNormal).BorderColor, Theme('border'), LBtnBorder);
-    SCResolveColor(ResolvedPartStyle('button', ssNormal).Fg, Theme('accent'), LBtnFg);
+    ResolveStyleColor(ResolvedPartStyle('button', ssNormal).BorderColor, Theme('border'), LBtnBorder);
+    ResolveStyleColor(ResolvedPartStyle('button', ssNormal).Fg, Theme('accent'), LBtnFg);
     AD2D.FillRoundRect(Rect(LBtnX, AY + Sc(2), LBtnX + LBtnW, AY + Sc(2) + LBtnH),
       Sc(3), LBtnBorder);
     AD2D.DrawText('[...]', LBtnX + Sc(3), AY + Sc(2) + (LBtnH - AD2D.TextHeight('[...]')) div 2, LBtnFg);
@@ -3132,7 +3132,7 @@ begin
   LCount := FFilteredIndices.Count;
 
   var LTrackBg: TColor;
-  SCResolveColor(ResolvedPartStyle('scrollbar', ssNormal).Bg, Theme('bg'), LTrackBg);
+  ResolveStyleColor(ResolvedPartStyle('scrollbar', ssNormal).Bg, Theme('bg'), LTrackBg);
   AD2D.FillRect(Rect(LSbLeft, 0, ClientWidth, LTrackH), LTrackBg);
 
   if LTrackH < 2 then
@@ -3175,7 +3175,7 @@ begin
         Continue;
       LY := MulDiv(LFilteredIdx, LTrackH, LCount);
       var LMarkBg: TColor;
-      SCResolveColor(ResolvedPartStyle('chip', ssNormal).Bg, Theme('accent'), LMarkBg);
+      ResolveStyleColor(ResolvedPartStyle('chip', ssNormal).Bg, Theme('accent'), LMarkBg);
       AD2D.FillRect(Rect(LSbLeft + Sc(2), LY, ClientWidth - Sc(2), LY + Sc(3)),
         LMarkBg);
     end;
@@ -3215,7 +3215,7 @@ begin
   LW := FBookmarkWidth - Sc(6);
   LH := FLineHeight - Sc(4);
   LMidX := AX + LW div 2;
-  SCResolveColor(ResolvedPartStyle('chip', ssNormal).Bg, Theme('accent'), LFillColor);
+  ResolveStyleColor(ResolvedPartStyle('chip', ssNormal).Bg, Theme('accent'), LFillColor);
   LBorderColor := BookmarkBorderColor(LFillColor);
 
   // 방패(shield) 상단 사각형 (전체 너비 × 2/3 높이)

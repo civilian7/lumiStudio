@@ -29,9 +29,9 @@ uses
 
 const
   /// <summary>색상(Hue) 최대값 — Windows 색 대화상자와 동일.</summary>
-  SC_HLS_HUE_MAX = 239;
+  HLS_HUE_MAX = 239;
   /// <summary>채도·명도 최대값 — Windows 색 대화상자와 동일.</summary>
-  SC_HLS_MAX = 240;
+  HLS_MAX = 240;
 
 type
   /// <summary>Windows 모델의 HLS 값(색상 0~239, 채도·명도 0~240).</summary>
@@ -44,12 +44,12 @@ type
 /// <summary>RGB 색을 Windows 범위의 HLS 로 바꾼다.</summary>
 /// <param name="AColor">변환할 색.</param>
 /// <returns>색상 0~239, 채도·명도 0~240.</returns>
-function SCColorToHLS(AColor: TColor): THLS;
+function ColorToHLS(AColor: TColor): THLS;
 
 /// <summary>Windows 범위의 HLS 를 RGB 색으로 바꾼다.</summary>
 /// <param name="AHLS">색상 0~239, 채도·명도 0~240.</param>
 /// <returns>변환된 색.</returns>
-function SCHLSToColor(const AHLS: THLS): TColor;
+function HLSToColor(const AHLS: THLS): TColor;
 
 type
   /// <summary>색상×채도 평면. 가로가 색상, 세로가 채도(위가 진함)다.</summary>
@@ -283,7 +283,7 @@ const
 
 {$REGION 'HLS 변환'}
 
-function SCColorToHLS(AColor: TColor): THLS;
+function ColorToHLS(AColor: TColor): THLS;
 begin
   var LRGB := ColorToRGB(AColor);
   var LR := GetRValue(LRGB) / 255;
@@ -330,12 +330,12 @@ begin
     LH := LH / 6;
   end;
 
-  Result.Hue := Round(LH * SC_HLS_HUE_MAX);
-  Result.Sat := Round(LS * SC_HLS_MAX);
-  Result.Lum := Round(LL * SC_HLS_MAX);
+  Result.Hue := Round(LH * HLS_HUE_MAX);
+  Result.Sat := Round(LS * HLS_MAX);
+  Result.Lum := Round(LL * HLS_MAX);
 end;
 
-function SCHLSToColor(const AHLS: THLS): TColor;
+function HLSToColor(const AHLS: THLS): TColor;
 
   function HueToRGB(AP, AQ, AT: Double): Double;
   begin
@@ -368,9 +368,9 @@ function SCHLSToColor(const AHLS: THLS): TColor;
   end;
 
 begin
-  var LH := EnsureRange(AHLS.Hue, 0, SC_HLS_HUE_MAX) / (SC_HLS_HUE_MAX + 1);
-  var LS := EnsureRange(AHLS.Sat, 0, SC_HLS_MAX) / SC_HLS_MAX;
-  var LL := EnsureRange(AHLS.Lum, 0, SC_HLS_MAX) / SC_HLS_MAX;
+  var LH := EnsureRange(AHLS.Hue, 0, HLS_HUE_MAX) / (HLS_HUE_MAX + 1);
+  var LS := EnsureRange(AHLS.Sat, 0, HLS_MAX) / HLS_MAX;
+  var LL := EnsureRange(AHLS.Lum, 0, HLS_MAX) / HLS_MAX;
 
   var LR := LL;
   var LG := LL;
@@ -406,7 +406,7 @@ begin
   inherited;
 
   FHue := 0;
-  FSat := SC_HLS_MAX;
+  FSat := HLS_MAX;
   TabStop := True;
   Width := 176;
   Height := 190;
@@ -420,8 +420,8 @@ end;
 
 function THueSatField.MarkerPos: TPoint;
 begin
-  Result.X := Round(FHue / SC_HLS_HUE_MAX * (ClientWidth - 1));
-  Result.Y := Round((1 - FSat / SC_HLS_MAX) * (ClientHeight - 1));
+  Result.X := Round(FHue / HLS_HUE_MAX * (ClientWidth - 1));
+  Result.Y := Round((1 - FSat / HLS_MAX) * (ClientHeight - 1));
 end;
 
 procedure THueSatField.PickAt(AX, AY: Integer);
@@ -429,16 +429,16 @@ begin
   var LW := Max(1, ClientWidth - 1);
   var LH := Max(1, ClientHeight - 1);
 
-  var LHue := Round(EnsureRange(AX, 0, LW) / LW * SC_HLS_HUE_MAX);
-  var LSat := Round((1 - EnsureRange(AY, 0, LH) / LH) * SC_HLS_MAX);
+  var LHue := Round(EnsureRange(AX, 0, LW) / LW * HLS_HUE_MAX);
+  var LSat := Round((1 - EnsureRange(AY, 0, LH) / LH) * HLS_MAX);
 
   SetHueSat(LHue, LSat);
 end;
 
 procedure THueSatField.SetHueSat(AHue, ASat: Integer);
 begin
-  AHue := EnsureRange(AHue, 0, SC_HLS_HUE_MAX);
-  ASat := EnsureRange(ASat, 0, SC_HLS_MAX);
+  AHue := EnsureRange(AHue, 0, HLS_HUE_MAX);
+  ASat := EnsureRange(ASat, 0, HLS_MAX);
 
   if (FHue = AHue) and (FSat = ASat) then
   begin
@@ -483,7 +483,7 @@ begin
     VK_RIGHT: SetHueSat(FHue + LStepH, FSat);
     VK_UP:    SetHueSat(FHue, FSat + LStepS);
     VK_DOWN:  SetHueSat(FHue, FSat - LStepS);
-    VK_HOME:  SetHueSat(FHue, SC_HLS_MAX);
+    VK_HOME:  SetHueSat(FHue, HLS_MAX);
     VK_END:   SetHueSat(FHue, 0);
   else
     Exit;
@@ -546,16 +546,16 @@ begin
     가로 픽셀마다 세로 그라데이션을 그리는 편이 세로줄마다 가로로 그리는 것보다
     호출 수가 적다(폭 176 < 높이 190). }
   var LHLS: THLS;
-  LHLS.Lum := SC_HLS_MAX div 2;
+  LHLS.Lum := HLS_MAX div 2;
 
   for var X := 0 to ClientWidth - 1 do
   begin
-    LHLS.Hue := Round(X / Max(1, ClientWidth - 1) * SC_HLS_HUE_MAX);
+    LHLS.Hue := Round(X / Max(1, ClientWidth - 1) * HLS_HUE_MAX);
 
-    LHLS.Sat := SC_HLS_MAX;
-    var LTop := SCHLSToColor(LHLS);
+    LHLS.Sat := HLS_MAX;
+    var LTop := HLSToColor(LHLS);
     LHLS.Sat := 0;
-    var LBottom := SCHLSToColor(LHLS);
+    var LBottom := HLSToColor(LHLS);
 
     D2D.FillRectGradient(RectF(X, 0, X + 1, ClientHeight),
       TColorArgb.FromColor(LTop), TColorArgb.FromColor(LBottom), True);
@@ -656,7 +656,7 @@ begin
   { 2차원이라 하나로는 다 담기지 않는다 — 색상을 값으로 알린다(채도는 UIAValue 에). }
   Result.Value := FHue;
   Result.Min := 0;
-  Result.Max := SC_HLS_HUE_MAX;
+  Result.Max := HLS_HUE_MAX;
   Result.SmallChange := 3;
   Result.LargeChange := 30;
   Result.ReadOnly := False;
@@ -685,8 +685,8 @@ begin
   inherited;
 
   FHue := 0;
-  FSat := SC_HLS_MAX;
-  FLum := SC_HLS_MAX div 2;
+  FSat := HLS_MAX;
+  FLum := HLS_MAX div 2;
   TabStop := True;
   Width := 32;
   Height := 190;
@@ -707,12 +707,12 @@ end;
 procedure TLuminanceBar.PickAt(AY: Integer);
 begin
   var LH := Max(1, ClientHeight - 1);
-  SetLum(Round((1 - EnsureRange(AY, 0, LH) / LH) * SC_HLS_MAX));
+  SetLum(Round((1 - EnsureRange(AY, 0, LH) / LH) * HLS_MAX));
 end;
 
 procedure TLuminanceBar.SetHue(AValue: Integer);
 begin
-  AValue := EnsureRange(AValue, 0, SC_HLS_HUE_MAX);
+  AValue := EnsureRange(AValue, 0, HLS_HUE_MAX);
   if FHue <> AValue then
   begin
     FHue := AValue;
@@ -722,7 +722,7 @@ end;
 
 procedure TLuminanceBar.SetSat(AValue: Integer);
 begin
-  AValue := EnsureRange(AValue, 0, SC_HLS_MAX);
+  AValue := EnsureRange(AValue, 0, HLS_MAX);
   if FSat <> AValue then
   begin
     FSat := AValue;
@@ -732,7 +732,7 @@ end;
 
 procedure TLuminanceBar.SetLum(AValue: Integer);
 begin
-  AValue := EnsureRange(AValue, 0, SC_HLS_MAX);
+  AValue := EnsureRange(AValue, 0, HLS_MAX);
   if FLum = AValue then
   begin
     Exit;
@@ -762,7 +762,7 @@ begin
     VK_DOWN:  SetLum(FLum - LStep);
     VK_PRIOR: SetLum(FLum + LStep * 4);
     VK_NEXT:  SetLum(FLum - LStep * 4);
-    VK_HOME:  SetLum(SC_HLS_MAX);
+    VK_HOME:  SetLum(HLS_MAX);
     VK_END:   SetLum(0);
   else
     Exit;
@@ -830,8 +830,8 @@ begin
   var LHLS: THLS;
   LHLS.Hue := FHue;
   LHLS.Sat := FSat;
-  LHLS.Lum := SC_HLS_MAX div 2;
-  var LPure := SCHLSToColor(LHLS);
+  LHLS.Lum := HLS_MAX div 2;
+  var LPure := HLSToColor(LHLS);
 
   D2D.FillRectGradient(RectF(LBar.Left, LBar.Top, LBar.Right, LMid),
     TColorArgb.FromColor(clWhite), TColorArgb.FromColor(LPure), True);
@@ -840,7 +840,7 @@ begin
   D2D.DrawRect(LBar, Theme('border'), 1.0, 1.0);
 
   { 화살표 — 오른쪽에서 현재 명도를 가리킨다 }
-  var LY := LBar.Top + Round((1 - FLum / SC_HLS_MAX) * (LBar.Height - 1));
+  var LY := LBar.Top + Round((1 - FLum / HLS_MAX) * (LBar.Height - 1));
   var LAW := MulDiv(CArrowW, FCurrentPPI, 96);
   var LAH := MulDiv(CArrowH, FCurrentPPI, 96);
   var LX := LBar.Right + MulDiv(CBarGap, FCurrentPPI, 96);
@@ -936,7 +936,7 @@ function TLuminanceBar.UIARange: TUIARange;
 begin
   Result.Value := FLum;
   Result.Min := 0;
-  Result.Max := SC_HLS_MAX;
+  Result.Max := HLS_MAX;
   Result.SmallChange := 4;
   Result.LargeChange := 16;
   Result.ReadOnly := False;
@@ -1355,9 +1355,9 @@ initialization
   ColorPickerResStrings[0].Res := @SColorPickerUIAHueSaturationName; ColorPickerResStrings[0].Name := 'SColorPickerUIAHueSaturationName';
   ColorPickerResStrings[1].Res := @SColorPickerUIAHueSaturationValueFormat; ColorPickerResStrings[1].Name := 'SColorPickerUIAHueSaturationValueFormat';
   ColorPickerResStrings[2].Res := @SColorPickerUIABrightnessName; ColorPickerResStrings[2].Name := 'SColorPickerUIABrightnessName';
-  SCRegisterResStrings('Vcl.ColorPicker', ColorPickerResStrings);
+  RegisterLangStrings('Vcl.ColorPicker', ColorPickerResStrings);
 
 finalization
-  SCUnregisterResStrings(ColorPickerResStrings);
+  UnregisterLangStrings(ColorPickerResStrings);
 
 end.

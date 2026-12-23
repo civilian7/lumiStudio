@@ -18,11 +18,11 @@ const
   /// <summary>
   ///   DLL 메타데이터 API 기본 버퍼 크기 (64KB)
   /// </summary>
-  SC_META_BUF_SIZE = 65536;
+  META_BUF_SIZE = 65536;
   /// <summary>
   ///   DLL 메타데이터 API 대형 버퍼 크기 (128KB, GetTableInfo 등)
   /// </summary>
-  SC_META_BUF_LARGE = 131072;
+  META_BUF_LARGE = 131072;
 
 type
   /// <summary>
@@ -49,11 +49,11 @@ type
 /// <summary>
 ///   DLL 메타데이터 API를 호출하여 JSON 문자열을 반환합니다.
 /// </summary>
-function CallMetaAPI(AHandle: Pointer; AFunc: TMetaFunc; ABufSize: Integer = SC_META_BUF_SIZE): string; overload;
+function CallMetaAPI(AHandle: Pointer; AFunc: TMetaFunc; ABufSize: Integer = META_BUF_SIZE): string; overload;
 /// <summary>
 ///   DLL 메타데이터 API를 호출하여 JSON 문자열을 반환합니다 (테이블 지정).
 /// </summary>
-function CallMetaAPI(AHandle: Pointer; AFunc: TMetaTableFunc; const ATable: string; ABufSize: Integer = SC_META_BUF_SIZE): string; overload;
+function CallMetaAPI(AHandle: Pointer; AFunc: TMetaTableFunc; const ATable: string; ABufSize: Integer = META_BUF_SIZE): string; overload;
 
 type
   { ---- 레코드 타입 ---- }
@@ -169,7 +169,7 @@ type
 
   /// <summary>
   ///   파라미터 타입 — Connection 바인딩 시 Kind 별로 적절한
-  ///   SCSQL_BindText / BindInt / BindDouble / BindBlob / BindNull 디스패치.
+  ///   LumiSqlite_BindText / BindInt / BindDouble / BindBlob / BindNull 디스패치.
   /// </summary>
   TParamKind = (
     pkText,      // 기본 — Value 문자열 그대로
@@ -890,7 +890,7 @@ const
   ///   requires 했다. <see cref="TDBColor"/> 를 <c>Integer</c> 로 바꿔 인터페이스에서 화면
   ///   타입을 걷어낸 작업(그 선언의 주석)이 <b>구현 쪽에서 절반만 성립하고 있었다.</b>
   /// </remarks>
-  SCDB_COLOR_NONE = TDBColor($1FFFFFFF);
+  DB_COLOR_NONE = TDBColor($1FFFFFFF);
 
   CDBColors: array[0..7] of TDBColor = (
     $CC7832, $2E8B57, $4169E1, $8B008B,
@@ -979,7 +979,7 @@ function IsDMLStatement(const ASQL: string): Boolean;
 ///   풀 최대치의 몇 배가 서버 연결 한도를 먼저 다 쓴다(부하 시험). 긴 쿼리를 도는 동안 메타데이터를 따로
 ///   조회해야 하는 도구만 켠다.
 /// </remarks>
-function SCDbUriWantsMeta(const AURI: string): Boolean;
+function DbUriWantsMeta(const AURI: string): Boolean;
 
 implementation
 
@@ -1069,7 +1069,7 @@ end;
 
 { CallMetaAPI }
 
-function SCDbUriWantsMeta(const AURI: string): Boolean;
+function DbUriWantsMeta(const AURI: string): Boolean;
 begin
   var LQ := Pos('?', AURI);
   if LQ = 0 then
@@ -1096,7 +1096,7 @@ begin
   // 0/음수 버퍼 크기는 빈 배열 → @LBuf[0]/High(LBuf) 접근 시 AV 위험. 최소 크기 보장.
   if ABufSize <= 0 then
   begin
-    ABufSize := SC_META_BUF_SIZE;
+    ABufSize := META_BUF_SIZE;
   end;
 
   SetLength(LBuf, ABufSize);
@@ -1121,7 +1121,7 @@ begin
   // 0/음수 버퍼 크기는 빈 배열 → @LBuf[0]/High(LBuf) 접근 시 AV 위험. 최소 크기 보장.
   if ABufSize <= 0 then
   begin
-    ABufSize := SC_META_BUF_SIZE;
+    ABufSize := META_BUF_SIZE;
   end;
 
   SetLength(LBuf, ABufSize);

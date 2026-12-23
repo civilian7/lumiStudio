@@ -213,30 +213,30 @@ begin
   LSet := TDictionary<string, Boolean>.Create;
   try
     LRegex := TRegEx.Create('\{([A-Za-z_][A-Za-z0-9_.]*)\}');
-    LBook := SCXLSX_Open(PWideChar(AFilePath));
+    LBook := XLSX_Open(PWideChar(AFilePath));
     if LBook = nil then
     begin
       Exit;
     end;
 
     try
-      LSheetCount := SCXLSX_GetSheetCount(LBook);
+      LSheetCount := XLSX_GetSheetCount(LBook);
       for LSheetIdx := 0 to LSheetCount - 1 do
       begin
-        LSheet := SCXLSX_OpenSheet(LBook, LSheetIdx);
+        LSheet := XLSX_OpenSheet(LBook, LSheetIdx);
         if LSheet = nil then
           Continue;
 
-        if SCXLSX_GetSheetDimension(LSheet, LRowCount, LColCount) <> SCXLSX_OK then
+        if XLSX_GetSheetDimension(LSheet, LRowCount, LColCount) <> XLSX_OK then
           Continue;
 
         for R := 1 to LRowCount do
           for C := 1 to LColCount do
           begin
-            if SCXLSX_GetCellType(LSheet, R, C) <> SCXLSX_CELL_STRING then
+            if XLSX_GetCellType(LSheet, R, C) <> XLSX_CELL_STRING then
               Continue;
 
-            if SCXLSX_GetCellAsString(LSheet, R, C, LBuf, CMaxBuf) <> SCXLSX_OK then
+            if XLSX_GetCellAsString(LSheet, R, C, LBuf, CMaxBuf) <> XLSX_OK then
               Continue;
 
             LCellText := LBuf;
@@ -252,7 +252,7 @@ begin
           end;
       end;
     finally
-      SCXLSX_Close(LBook);
+      XLSX_Close(LBook);
     end;
 
     Result := LSet.Keys.ToArray;
@@ -272,27 +272,27 @@ var
   LBuf: array[0..CMaxBuf - 1] of WideChar;
   LCellText, LResolved: string;
 begin
-  LBook := SCXLSX_Open(PWideChar(AFilePath));
+  LBook := XLSX_Open(PWideChar(AFilePath));
   if LBook = nil then
     Exit;
 
   try
-    LSheetCount := SCXLSX_GetSheetCount(LBook);
+    LSheetCount := XLSX_GetSheetCount(LBook);
     for LSheetIdx := 0 to LSheetCount - 1 do
     begin
-      LSheet := SCXLSX_OpenSheet(LBook, LSheetIdx);
+      LSheet := XLSX_OpenSheet(LBook, LSheetIdx);
       if LSheet = nil then Continue;
 
-      if SCXLSX_GetSheetDimension(LSheet, LRowCount, LColCount) <> SCXLSX_OK then
+      if XLSX_GetSheetDimension(LSheet, LRowCount, LColCount) <> XLSX_OK then
         Continue;
 
       for R := 1 to LRowCount do
         for C := 1 to LColCount do
         begin
-          if SCXLSX_GetCellType(LSheet, R, C) <> SCXLSX_CELL_STRING then
+          if XLSX_GetCellType(LSheet, R, C) <> XLSX_CELL_STRING then
             Continue;
 
-          if SCXLSX_GetCellAsString(LSheet, R, C, LBuf, CMaxBuf) <> SCXLSX_OK then
+          if XLSX_GetCellAsString(LSheet, R, C, LBuf, CMaxBuf) <> XLSX_OK then
             Continue;
 
           LCellText := LBuf;
@@ -301,12 +301,12 @@ begin
 
           LResolved := ResolveText(LCellText, AContext.Tokens);
           if LResolved <> LCellText then
-            SCXLSX_SetCellString(LSheet, R, C, PWideChar(LResolved));
+            XLSX_SetCellString(LSheet, R, C, PWideChar(LResolved));
         end;
     end;
-    SCXLSX_Save(LBook);
+    XLSX_Save(LBook);
   finally
-    SCXLSX_Close(LBook);
+    XLSX_Close(LBook);
   end;
 end;
 
@@ -376,9 +376,9 @@ var
 
 initialization
   TemplateResStrings[0].Res := @SExcelTemplateFileNotFound; TemplateResStrings[0].Name := 'SExcelTemplateFileNotFound';
-  SCRegisterResStrings('Data.Excel.Template', TemplateResStrings);
+  RegisterLangStrings('Data.Excel.Template', TemplateResStrings);
 
 finalization
-  SCUnregisterResStrings(TemplateResStrings);
+  UnregisterLangStrings(TemplateResStrings);
 
 end.

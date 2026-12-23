@@ -33,7 +33,7 @@ type
 /// <param name="AFromIndex">옮긴 열의 원래 자리.</param>
 /// <param name="AToIndex">옮긴 열의 새 자리.</param>
 /// <returns>옮긴 뒤의 열 번호.</returns>
-function SCMovedColumnIndex(ACol, AFromIndex, AToIndex: Integer): Integer;
+function MovedColumnIndex(ACol, AFromIndex, AToIndex: Integer): Integer;
 
 type
 
@@ -145,7 +145,7 @@ begin
   inherited;
 end;
 
-function SCMovedColumnIndex(ACol, AFromIndex, AToIndex: Integer): Integer;
+function MovedColumnIndex(ACol, AFromIndex, AToIndex: Integer): Integer;
 begin
   if ACol = AFromIndex then
     Result := AToIndex
@@ -174,7 +174,7 @@ begin
     for var LChange in LAll do
     begin
       var LMoved := LChange;
-      LMoved.Row := SCMovedColumnIndex(LChange.Row, AFromRow, AToRow);
+      LMoved.Row := MovedColumnIndex(LChange.Row, AFromRow, AToRow);
       FChanges.AddOrSetValue(CellKey(LMoved.Col, LMoved.Row), LMoved);
     end;
   end;
@@ -185,7 +185,7 @@ begin
     FRowStates.Clear;
     for var LPair in LStates do
     begin
-      FRowStates.AddOrSetValue(SCMovedColumnIndex(LPair.Key, AFromRow, AToRow), LPair.Value);
+      FRowStates.AddOrSetValue(MovedColumnIndex(LPair.Key, AFromRow, AToRow), LPair.Value);
     end;
   end;
 
@@ -195,7 +195,7 @@ begin
     FModifiedRows.Clear;
     for var LPair in LModified do
     begin
-      FModifiedRows.AddOrSetValue(SCMovedColumnIndex(LPair.Key, AFromRow, AToRow), LPair.Value);
+      FModifiedRows.AddOrSetValue(MovedColumnIndex(LPair.Key, AFromRow, AToRow), LPair.Value);
     end;
   end;
 end;
@@ -246,7 +246,7 @@ begin
   for var LChange in LAll do
   begin
     var LMoved := LChange;
-    LMoved.Col := SCMovedColumnIndex(LChange.Col, AFromIndex, AToIndex);
+    LMoved.Col := MovedColumnIndex(LChange.Col, AFromIndex, AToIndex);
     FChanges.AddOrSetValue(CellKey(LMoved.Col, LMoved.Row), LMoved);
   end;
 end;

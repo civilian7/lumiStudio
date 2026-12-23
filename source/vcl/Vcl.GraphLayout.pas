@@ -134,7 +134,7 @@ type
 
 const
   /// <summary>선 하나의 바람직한 길이(논리 px) — 힘의 잣대.</summary>
-  SC_GRAPH_IDEAL = 70.0;
+  GRAPH_IDEAL = 70.0;
 
 implementation
 
@@ -151,7 +151,7 @@ const
   /// <summary>가운데로 끄는 힘 — 떨어진 무리가 화면 밖으로 흩어지지 않게.</summary>
   GRAVITY = 0.012;
   /// <summary>새로 데울 때의 온도(논리 px).</summary>
-  HOT = SC_GRAPH_IDEAL * 1.5;
+  HOT = GRAPH_IDEAL * 1.5;
 
 function EdgeKey(const AFrom, ATo: string): string;
 begin
@@ -380,7 +380,7 @@ end;
 
 procedure TGraphLayout.PlaceFresh;
 begin
-  var LSpread := SC_GRAPH_IDEAL * Sqrt(Max(1, Length(FNodes))) * 0.5;
+  var LSpread := GRAPH_IDEAL * Sqrt(Max(1, Length(FNodes))) * 0.5;
 
   for var I := 0 to High(FNodes) do
   begin
@@ -419,7 +419,7 @@ begin
     if LCount > 0 then
     begin
       // 이웃 곁에 — 부분 갱신 때 화면 전체가 흔들리지 않는다.
-      var LRadius := SC_GRAPH_IDEAL * (0.3 + 0.4 * NextRandom);
+      var LRadius := GRAPH_IDEAL * (0.3 + 0.4 * NextRandom);
       FNodes[I].X := LSumX / LCount + LRadius * Cos(LAngle);
       FNodes[I].Y := LSumY / LCount + LRadius * Sin(LAngle);
     end
@@ -549,7 +549,7 @@ begin
     Exit;
   end;
 
-  var LK := SC_GRAPH_IDEAL;
+  var LK := GRAPH_IDEAL;
   var LK2 := LK * LK;
 
   for var LIter := 1 to AIterations do

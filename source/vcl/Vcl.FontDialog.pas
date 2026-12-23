@@ -205,7 +205,7 @@ begin
   FListStyle := MakeList(LBody, LStyleX, LY, Sc(CStyleW));
   FListSize := MakeList(LBody, LSizeX, LY, Sc(CSizeW));
 
-  FListName.OnSelect := SCEvent(FListName,
+  FListName.OnSelect := MapEvent(FListName,
     procedure(ASender: TObject; AIndex: Integer)
     begin
       if FUpdating or (AIndex < 0) then
@@ -224,7 +224,7 @@ begin
       ApplyToFont;
     end);
 
-  FListStyle.OnSelect := SCEvent(FListStyle,
+  FListStyle.OnSelect := MapEvent(FListStyle,
     procedure(ASender: TObject; AIndex: Integer)
     begin
       if FUpdating or (AIndex < 0) then
@@ -242,7 +242,7 @@ begin
       ApplyToFont;
     end);
 
-  FListSize.OnSelect := SCEvent(FListSize,
+  FListSize.OnSelect := MapEvent(FListSize,
     procedure(ASender: TObject; AIndex: Integer)
     begin
       if FUpdating or (AIndex < 0) then
@@ -610,9 +610,9 @@ var
 
 initialization
   FontDialogResStrings[0].Res := @SFontDialogPreviewText; FontDialogResStrings[0].Name := 'SFontDialogPreviewText';
-  SCRegisterResStrings('Vcl.FontDialog', FontDialogResStrings);
+  RegisterLangStrings('Vcl.FontDialog', FontDialogResStrings);
 
 finalization
-  SCUnregisterResStrings(FontDialogResStrings);
+  UnregisterLangStrings(FontDialogResStrings);
 
 end.

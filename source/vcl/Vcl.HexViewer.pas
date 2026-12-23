@@ -559,14 +559,14 @@ begin
   LAscii   := Theme('accent');
 
   var LAccessoryStyle := ResolvedPartStyle('accessory', ssNormal);
-  SCResolveColor(LAccessoryStyle.Fg, Theme('text.secondary'), LAddr);
+  ResolveStyleColor(LAccessoryStyle.Fg, Theme('text.secondary'), LAddr);
 
   var LSelStyle := ResolvedPartStyle('item', ssSelected);
-  SCResolveColor(LSelStyle.Bg, Theme('selection'), LSelBg);
-  SCResolveColor(LSelStyle.Fg, Theme('selection.text'), LSelText);
+  ResolveStyleColor(LSelStyle.Bg, Theme('selection'), LSelBg);
+  ResolveStyleColor(LSelStyle.Fg, Theme('selection.text'), LSelText);
 
   var LSepStyle := ResolvedPartStyle('separator', ssNormal);
-  SCResolveColor(LSepStyle.BorderColor, Theme('border'), LSep);
+  ResolveStyleColor(LSepStyle.BorderColor, Theme('border'), LSep);
 
   { 포커스가 없을 때 선택 강조를 죽인다(Windows 표준). 주의: 그대로 진하면 키보드가 지금 어디로
     가는지 알 수 없다. 지우지는 않는다 — 어디를 골랐는지는 여전히 읽혀야 한다.

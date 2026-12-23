@@ -442,7 +442,7 @@ var
         Continue;
       end;
 
-      SCXLSX_SetCellString(LXSheet, ARow, LCi, PWideChar(ARowData[LDb]));
+      XLSX_SetCellString(LXSheet, ARow, LCi, PWideChar(ARowData[LDb]));
     end;
   end;
 
@@ -455,7 +455,7 @@ begin
     Exit;  { CSV 등 미지원 }
   end;
 
-  LBook := SCXLSX_Open(PWideChar(ALink.ExcelPath));
+  LBook := XLSX_Open(PWideChar(ALink.ExcelPath));
   if LBook = nil then
   begin
     Exit;
@@ -481,14 +481,14 @@ begin
       Exit;
     end;
 
-    LXSheet := SCXLSX_OpenSheetByName(LBook, PWideChar(ASheet.SheetName));
+    LXSheet := XLSX_OpenSheetByName(LBook, PWideChar(ASheet.SheetName));
     if LXSheet = nil then
     begin
       Exit;  { try/finally 시작 전 nil 체크 — CloseSheet(nil) 회피 }
     end;
 
     try
-      if SCXLSX_GetSheetDimension(LXSheet, LRowCount, LColCount) <> SCXLSX_OK then
+      if XLSX_GetSheetDimension(LXSheet, LRowCount, LColCount) <> XLSX_OK then
         Exit;
 
       LHr := ASheet.HeaderRow;
@@ -503,7 +503,7 @@ begin
       LPKExcelCol := -1;
       for I := 1 to LColCount do
       begin
-        if SCXLSX_GetCellAsString(LXSheet, LHr, I, @LBuf[0], Length(LBuf)) = SCXLSX_OK then
+        if XLSX_GetCellAsString(LXSheet, LHr, I, @LBuf[0], Length(LBuf)) = XLSX_OK then
         begin
           var LHdr := LBuf;
           LHeaderToCol.AddOrSetValue(LHdr, I);
@@ -522,8 +522,8 @@ begin
       { PK 값 → 행 번호 매핑 (기존 데이터) }
       for I := LDataStart to LRowCount do
       begin
-        if SCXLSX_GetCellAsString(LXSheet, I, LPKExcelCol,
-          @LBuf[0], Length(LBuf)) = SCXLSX_OK then
+        if XLSX_GetCellAsString(LXSheet, I, LPKExcelCol,
+          @LBuf[0], Length(LBuf)) = XLSX_OK then
         begin
           LPKValue := LBuf;
           if LPKValue <> '' then
@@ -583,19 +583,19 @@ begin
 
       if AWritten > 0 then
       begin
-        if SCXLSX_Save(LBook) = SCXLSX_OK then
+        if XLSX_Save(LBook) = XLSX_OK then
           Result := True;
       end
       else
         Result := True;
     finally
-      SCXLSX_CloseSheet(LXSheet);
+      XLSX_CloseSheet(LXSheet);
     end;
   finally
     LDbColToHeader.Free;
     LPKToRow.Free;
     LHeaderToCol.Free;
-    SCXLSX_Close(LBook);
+    XLSX_Close(LBook);
   end;
 
   { Excel 변경 후, 새 ExcelRows 를 다음 base 로 사용하려면 메모리 dict 도 갱신해야 하지만,

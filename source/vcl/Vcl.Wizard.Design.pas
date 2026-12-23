@@ -133,10 +133,10 @@ initialization
   Verbs[1].Res := @SVerbNextPage; Verbs[1].Name := 'SVerbNextPage';
   Verbs[2].Res := @SVerbPreviousPage; Verbs[2].Name := 'SVerbPreviousPage';
   Verbs[3].Res := @SVerbDeletePage; Verbs[3].Name := 'SVerbDeletePage';
-  SCRegisterResStrings('Vcl.Wizard.Design', Verbs);
+  RegisterLangStrings('Vcl.Wizard.Design', Verbs);
 
 finalization
   { the strings live in this package: off the registry before it is unloaded }
-  SCUnregisterResStrings(Verbs);
+  UnregisterLangStrings(Verbs);
 
 end.

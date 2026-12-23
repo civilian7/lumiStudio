@@ -135,7 +135,7 @@ end;
 
 
 { 두 토큰의 사용자 SID 가 같은가. }
-function SCTokenUsersEqual(ATokenA, ATokenB: THandle): Boolean;
+function TokenUsersEqual(ATokenA, ATokenB: THandle): Boolean;
 
   function UserSid(AToken: THandle; out ABuf: TBytes): PSID;
   begin
@@ -244,7 +244,7 @@ begin
       if Result then
       begin
         var LMine: THandle := 0;
-        Result := OpenProcessToken(GetCurrentProcess, TOKEN_QUERY, LMine) and SCTokenUsersEqual(LToken, LMine);
+        Result := OpenProcessToken(GetCurrentProcess, TOKEN_QUERY, LMine) and TokenUsersEqual(LToken, LMine);
         if LMine <> 0 then
         begin
           CloseHandle(LMine);

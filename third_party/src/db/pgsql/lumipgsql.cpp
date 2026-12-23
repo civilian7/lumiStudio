@@ -2,7 +2,7 @@
  * lumipgsql.cpp - Core implementation: lifecycle, query, bind, transaction
  *
  * Key difference from MySQL: libpq returns entire result sets at once via PQexec.
- * SCPG_Prepare executes immediately, SCPG_Step iterates rows via cursor.
+ * LumiPgsql_Prepare executes immediately, LumiPgsql_Step iterates rows via cursor.
  */
 #include "lumipgsql.h"
 #include "lumipgsql_internal.h"
@@ -73,7 +73,7 @@ static PGconn* ConnectOne(const char* AHost, int APort,
     PGconn* LConn = PQconnectdbParams(LKeys, LVals, 0);
     if (!LConn)
     {
-        SetError(AOwner, SCPG_NOMEM, "PQconnectdbParams returned NULL");
+        SetError(AOwner, LumiPgsql_NOMEM, "PQconnectdbParams returned NULL");
         return nullptr;
     }
 
@@ -97,21 +97,21 @@ static int OidToColType(int AOid)
     case PG_INT8_OID:
     case PG_OID_OID:
     case PG_BOOL_OID:
-        return SCPG_INTEGER;
+        return LumiPgsql_INTEGER;
     case PG_FLOAT4_OID:
     case PG_FLOAT8_OID:
     case PG_NUMERIC_OID:
-        return SCPG_FLOAT;
+        return LumiPgsql_FLOAT;
     case PG_BYTEA_OID:
-        return SCPG_BLOB;
+        return LumiPgsql_BLOB;
     case PG_DATE_OID:
-        return SCPG_DATE;
+        return LumiPgsql_DATE;
     case PG_TIMESTAMP_OID:
     case PG_TIMESTAMPTZ_OID:
     case PG_TIME_OID:
-        return SCPG_DATETIME;
+        return LumiPgsql_DATETIME;
     default:
-        return SCPG_TEXT;
+        return LumiPgsql_TEXT;
     }
 }
 
@@ -141,9 +141,9 @@ static void NoticeReceiver(void* AArg, const PGresult* ARes)
 
         std::lock_guard<std::mutex> LLock(LDB->noticesMutex);
         LDB->notices.push_back(LLine);
-        if (LDB->notices.size() > SCPG_NOTICE_BUF_SIZE)
+        if (LDB->notices.size() > LumiPgsql_NOTICE_BUF_SIZE)
             LDB->notices.erase(LDB->notices.begin(),
-                LDB->notices.begin() + (LDB->notices.size() - SCPG_NOTICE_BUF_SIZE));
+                LDB->notices.begin() + (LDB->notices.size() - LumiPgsql_NOTICE_BUF_SIZE));
     }
     catch (...)
     {
@@ -180,18 +180,18 @@ static std::wstring OidToDeclType(int AOid)
 
 /* ---- Lifecycle ---- */
 
-int __stdcall SCPG_Open(const wchar_t* AURI, HPgDB* AOutDB)
+int __stdcall LumiPgsql_Open(const wchar_t* AURI, HPgDB* AOutDB)
 {
-    if (!AOutDB) return SCPG_MISUSE;
+    if (!AOutDB) return LumiPgsql_MISUSE;
     *AOutDB = nullptr;
 
-    if (!AURI || !*AURI) return SCPG_MISUSE;
+    if (!AURI || !*AURI) return LumiPgsql_MISUSE;
 
     /* Parse URI: postgresql://user:password@host:port/database?sslmode=require */
     URIParams LP;
     LP.port = 0;
     if (!ParseURI(AURI, LP))
-        return SCPG_MISUSE;
+        return LumiPgsql_MISUSE;
 
     if (LP.port <= 0) LP.port = 5432;
 
@@ -246,7 +246,7 @@ int __stdcall SCPG_Open(const wchar_t* AURI, HPgDB* AOutDB)
     {
         int LCode = LDB->lastErrorCode;
         *AOutDB = static_cast<HPgDB>(LDB);
-        return LCode ? LCode : SCPG_ERROR;
+        return LCode ? LCode : LumiPgsql_ERROR;
     }
 
     /* Worker connection (queries).
@@ -265,7 +265,7 @@ int __stdcall SCPG_Open(const wchar_t* AURI, HPgDB* AOutDB)
             PQfinish(LDB->primary);
             LDB->primary = nullptr;
             *AOutDB = static_cast<HPgDB>(LDB);
-            return LCode ? LCode : SCPG_ERROR;
+            return LCode ? LCode : LumiPgsql_ERROR;
         }
     }
     else
@@ -292,43 +292,43 @@ int __stdcall SCPG_Open(const wchar_t* AURI, HPgDB* AOutDB)
     }
 
     *AOutDB = static_cast<HPgDB>(LDB);
-    return SCPG_OK;
+    return LumiPgsql_OK;
 }
 
-int __stdcall SCPG_Close(HPgDB ADB)
+int __stdcall LumiPgsql_Close(HPgDB ADB)
 {
-    if (!ADB) return SCPG_MISUSE;
+    if (!ADB) return LumiPgsql_MISUSE;
     auto* LDB = static_cast<PgDB*>(ADB);
 
     /* 주의: 기본(단일 연결)은 worker 와 primary 가 같은 연결이다 — 두 번 닫지 않는다. */
     if (LDB->worker && LDB->worker != LDB->primary) PQfinish(LDB->worker);
     if (LDB->primary) PQfinish(LDB->primary);
     delete LDB;
-    return SCPG_OK;
+    return LumiPgsql_OK;
 }
 
-const wchar_t* __stdcall SCPG_GetErrorMessage(HPgDB ADB)
+const wchar_t* __stdcall LumiPgsql_GetErrorMessage(HPgDB ADB)
 {
     if (!ADB) return L"";
     return static_cast<PgDB*>(ADB)->lastError.c_str();
 }
 
-int __stdcall SCPG_GetErrorCode(HPgDB ADB)
+int __stdcall LumiPgsql_GetErrorCode(HPgDB ADB)
 {
     if (!ADB) return 0;
     return static_cast<PgDB*>(ADB)->lastErrorCode;
 }
 
 /* 마지막 에러의 SQLSTATE (5자 ASCII, 예: "23505"). 결과 기반 에러가 아니면 빈 문자열. */
-const wchar_t* __stdcall SCPG_GetSqlState(HPgDB ADB)
+const wchar_t* __stdcall LumiPgsql_GetSqlState(HPgDB ADB)
 {
     if (!ADB) return L"";
     return static_cast<PgDB*>(ADB)->lastSqlState.c_str();
 }
 
-int __stdcall SCPG_Ping(HPgDB ADB)
+int __stdcall LumiPgsql_Ping(HPgDB ADB)
 {
-    if (!ADB) return SCPG_MISUSE;
+    if (!ADB) return LumiPgsql_MISUSE;
     auto* LDB = static_cast<PgDB*>(ADB);
 
     if (PQstatus(LDB->primary) != CONNECTION_OK)
@@ -338,13 +338,13 @@ int __stdcall SCPG_Ping(HPgDB ADB)
         if (PQstatus(LDB->primary) != CONNECTION_OK)
         {
             SetErrorFromConn(LDB, LDB->primary);
-            return SCPG_ERROR;
+            return LumiPgsql_ERROR;
         }
     }
-    return SCPG_OK;
+    return LumiPgsql_OK;
 }
 
-const wchar_t* __stdcall SCPG_ServerVersion(HPgDB ADB)
+const wchar_t* __stdcall LumiPgsql_ServerVersion(HPgDB ADB)
 {
     if (!ADB) return L"";
     return static_cast<PgDB*>(ADB)->serverVersion.c_str();
@@ -421,9 +421,9 @@ static void CapturePgLastInsertId(PgDB* ADB, const std::string& ASQL)
     }
 }
 
-int __stdcall SCPG_Execute(HPgDB ADB, const wchar_t* ASQL)
+int __stdcall LumiPgsql_Execute(HPgDB ADB, const wchar_t* ASQL)
 {
-    if (!ADB || !ASQL) return SCPG_MISUSE;
+    if (!ADB || !ASQL) return LumiPgsql_MISUSE;
     auto* LDB = static_cast<PgDB*>(ADB);
     auto LSQL = WideToUtf8(ASQL);
 
@@ -431,7 +431,7 @@ int __stdcall SCPG_Execute(HPgDB ADB, const wchar_t* ASQL)
     if (!LRes)
     {
         SetErrorFromConn(LDB, LDB->worker);
-        return SCPG_ERROR;
+        return LumiPgsql_ERROR;
     }
 
     ExecStatusType LStatus = PQresultStatus(LRes);
@@ -439,7 +439,7 @@ int __stdcall SCPG_Execute(HPgDB ADB, const wchar_t* ASQL)
     {
         SetErrorFromResult(LDB, LRes);
         PQclear(LRes);
-        return SCPG_ERROR;
+        return LumiPgsql_ERROR;
     }
 
     /* Store affected rows */
@@ -452,16 +452,16 @@ int __stdcall SCPG_Execute(HPgDB ADB, const wchar_t* ASQL)
 
     /* INSERT 면 lastval() 로 last-insert-id 캡처 */
     CapturePgLastInsertId(LDB, LSQL);
-    return SCPG_OK;
+    return LumiPgsql_OK;
 }
 
-int64_t __stdcall SCPG_AffectedRows(HPgDB ADB)
+int64_t __stdcall LumiPgsql_AffectedRows(HPgDB ADB)
 {
     if (!ADB) return 0;
     return static_cast<PgDB*>(ADB)->lastAffectedRows;
 }
 
-int64_t __stdcall SCPG_LastInsertId(HPgDB ADB)
+int64_t __stdcall LumiPgsql_LastInsertId(HPgDB ADB)
 {
     if (!ADB) return 0;
     return static_cast<PgDB*>(ADB)->lastInsertId;
@@ -520,9 +520,9 @@ static void ConsumeResults(PGconn* AConn)
         PQclear(LRes);
 }
 
-int __stdcall SCPG_Prepare(HPgDB ADB, const wchar_t* ASQL, HPgStmt* AOutStmt)
+int __stdcall LumiPgsql_Prepare(HPgDB ADB, const wchar_t* ASQL, HPgStmt* AOutStmt)
 {
-    if (!ADB || !ASQL || !AOutStmt) return SCPG_MISUSE;
+    if (!ADB || !ASQL || !AOutStmt) return LumiPgsql_MISUSE;
     *AOutStmt = nullptr;
 
     auto* LDB = static_cast<PgDB*>(ADB);
@@ -544,22 +544,22 @@ int __stdcall SCPG_Prepare(HPgDB ADB, const wchar_t* ASQL, HPgStmt* AOutStmt)
         LDeferred->paramFmts.assign(LNParams, 0);
         LDeferred->paramNull.assign(LNParams, 1);  /* 미바인딩 파라미터는 NULL 로 처리 */
         *AOutStmt = static_cast<HPgStmt>(LDeferred);
-        return SCPG_OK;
+        return LumiPgsql_OK;
     }
 
     /* Send query asynchronously + enable single-row mode for streaming */
     if (!PQsendQuery(LDB->worker, LSQL.c_str()))
     {
         SetErrorFromConn(LDB, LDB->worker);
-        return SCPG_ERROR;
+        return LumiPgsql_ERROR;
     }
 
     if (!PQsetSingleRowMode(LDB->worker))
     {
         /* Fallback: consume and report error */
         ConsumeResults(LDB->worker);
-        SetError(LDB, SCPG_ERROR, "PQsetSingleRowMode failed");
-        return SCPG_ERROR;
+        SetError(LDB, LumiPgsql_ERROR, "PQsetSingleRowMode failed");
+        return LumiPgsql_ERROR;
     }
 
     /* Get first result to determine query type and column metadata */
@@ -567,7 +567,7 @@ int __stdcall SCPG_Prepare(HPgDB ADB, const wchar_t* ASQL, HPgStmt* AOutStmt)
     if (!LFirst)
     {
         SetErrorFromConn(LDB, LDB->worker);
-        return SCPG_ERROR;
+        return LumiPgsql_ERROR;
     }
 
     ExecStatusType LStatus = PQresultStatus(LFirst);
@@ -608,11 +608,11 @@ int __stdcall SCPG_Prepare(HPgDB ADB, const wchar_t* ASQL, HPgStmt* AOutStmt)
         PQclear(LFirst);
         ConsumeResults(LDB->worker);
         delete LSt;
-        return SCPG_ERROR;
+        return LumiPgsql_ERROR;
     }
 
     *AOutStmt = static_cast<HPgStmt>(LSt);
-    return SCPG_OK;
+    return LumiPgsql_OK;
 }
 
 /* Extract row data from a single-row PGresult into the text/blob cache */
@@ -654,9 +654,9 @@ static void ExtractRow(PgStmt* ASt, PGresult* ARes)
     }
 }
 
-int __stdcall SCPG_Step(HPgStmt AStmt)
+int __stdcall LumiPgsql_Step(HPgStmt AStmt)
 {
-    if (!AStmt) return SCPG_MISUSE;
+    if (!AStmt) return LumiPgsql_MISUSE;
     auto* LSt = static_cast<PgStmt*>(AStmt);
     LSt->rowFetched = false;
 
@@ -689,7 +689,7 @@ int __stdcall SCPG_Step(HPgStmt AStmt)
         {
             SetErrorFromConn(LSt->db, LSt->db->worker);
             LSt->done = true;
-            return SCPG_ERROR;
+            return LumiPgsql_ERROR;
         }
         /* single-row 모드 활성화. 실패는 명령 순서 위반 시에만 발생하며, 그 경우 libpq 는
            스트리밍 대신 전체 결과를 한 번에 버퍼링(PGRES_TUPLES_OK)한다 — 이미 쿼리를 전송한
@@ -702,7 +702,7 @@ int __stdcall SCPG_Step(HPgStmt AStmt)
         {
             SetErrorFromConn(LSt->db, LSt->db->worker);
             LSt->done = true;
-            return SCPG_ERROR;
+            return LumiPgsql_ERROR;
         }
 
         ExecStatusType LStatus = PQresultStatus(LFirst);
@@ -734,12 +734,12 @@ int __stdcall SCPG_Step(HPgStmt AStmt)
             PQclear(LFirst);
             ConsumeResults(LSt->db->worker);
             LSt->done = true;
-            return SCPG_ERROR;
+            return LumiPgsql_ERROR;
         }
     }
 
     if (LSt->colCount == 0 || LSt->done)
-        return SCPG_DONE;
+        return LumiPgsql_DONE;
 
     /* Free previous currentResult */
     if (LSt->currentResult)
@@ -763,7 +763,7 @@ int __stdcall SCPG_Step(HPgStmt AStmt)
     if (!LRow)
     {
         LSt->done = true;
-        return SCPG_DONE;
+        return LumiPgsql_DONE;
     }
 
     ExecStatusType LStatus = PQresultStatus(LRow);
@@ -772,7 +772,7 @@ int __stdcall SCPG_Step(HPgStmt AStmt)
         LSt->currentResult = LRow;
         ExtractRow(LSt, LRow);
         LSt->rowFetched = true;
-        return SCPG_ROW;
+        return LumiPgsql_ROW;
     }
 
     /* Check for mid-stream error */
@@ -782,19 +782,19 @@ int __stdcall SCPG_Step(HPgStmt AStmt)
         PQclear(LRow);
         ConsumeResults(LSt->db->worker);
         LSt->done = true;
-        return SCPG_ERROR;
+        return LumiPgsql_ERROR;
     }
 
     /* PGRES_TUPLES_OK = end of rows; consume final NULL result */
     PQclear(LRow);
     ConsumeResults(LSt->db->worker);
     LSt->done = true;
-    return SCPG_DONE;
+    return LumiPgsql_DONE;
 }
 
-int __stdcall SCPG_Finalize(HPgStmt AStmt)
+int __stdcall LumiPgsql_Finalize(HPgStmt AStmt)
 {
-    if (!AStmt) return SCPG_MISUSE;
+    if (!AStmt) return LumiPgsql_MISUSE;
     auto* LSt = static_cast<PgStmt*>(AStmt);
 
     if (LSt->currentResult) PQclear(LSt->currentResult);
@@ -807,12 +807,12 @@ int __stdcall SCPG_Finalize(HPgStmt AStmt)
 
     FreeStmtBuffers(LSt);
     delete LSt;
-    return SCPG_OK;
+    return LumiPgsql_OK;
 }
 
-int __stdcall SCPG_Reset(HPgStmt AStmt)
+int __stdcall LumiPgsql_Reset(HPgStmt AStmt)
 {
-    if (!AStmt) return SCPG_MISUSE;
+    if (!AStmt) return LumiPgsql_MISUSE;
     auto* LSt = static_cast<PgStmt*>(AStmt);
     LSt->rowFetched = false;
 
@@ -847,18 +847,18 @@ int __stdcall SCPG_Reset(HPgStmt AStmt)
         LSt->executed = false;
         LSt->done = false;
     }
-    return SCPG_OK;
+    return LumiPgsql_OK;
 }
 
 /* ---- Column Info ---- */
 
-int __stdcall SCPG_ColumnCount(HPgStmt AStmt)
+int __stdcall LumiPgsql_ColumnCount(HPgStmt AStmt)
 {
     if (!AStmt) return 0;
     return static_cast<PgStmt*>(AStmt)->colCount;
 }
 
-const wchar_t* __stdcall SCPG_ColumnName(HPgStmt AStmt, int ACol)
+const wchar_t* __stdcall LumiPgsql_ColumnName(HPgStmt AStmt, int ACol)
 {
     if (!AStmt) return L"";
     auto* LSt = static_cast<PgStmt*>(AStmt);
@@ -866,16 +866,16 @@ const wchar_t* __stdcall SCPG_ColumnName(HPgStmt AStmt, int ACol)
     return LSt->colNames[ACol].c_str();
 }
 
-int __stdcall SCPG_ColumnType(HPgStmt AStmt, int ACol)
+int __stdcall LumiPgsql_ColumnType(HPgStmt AStmt, int ACol)
 {
-    if (!AStmt) return SCPG_NULL;
+    if (!AStmt) return LumiPgsql_NULL;
     auto* LSt = static_cast<PgStmt*>(AStmt);
-    if (!LSt->rowFetched || ACol < 0 || ACol >= LSt->colCount) return SCPG_NULL;
-    if (!LSt->currentResult || PQgetisnull(LSt->currentResult, 0, ACol)) return SCPG_NULL;
+    if (!LSt->rowFetched || ACol < 0 || ACol >= LSt->colCount) return LumiPgsql_NULL;
+    if (!LSt->currentResult || PQgetisnull(LSt->currentResult, 0, ACol)) return LumiPgsql_NULL;
     return OidToColType(LSt->colTypeOids[ACol]);
 }
 
-const wchar_t* __stdcall SCPG_ColumnDeclType(HPgStmt AStmt, int ACol)
+const wchar_t* __stdcall LumiPgsql_ColumnDeclType(HPgStmt AStmt, int ACol)
 {
     if (!AStmt) return L"";
     auto* LSt = static_cast<PgStmt*>(AStmt);
@@ -883,7 +883,7 @@ const wchar_t* __stdcall SCPG_ColumnDeclType(HPgStmt AStmt, int ACol)
     return LSt->colDeclTypes[ACol].c_str();
 }
 
-int64_t __stdcall SCPG_ColumnInt64(HPgStmt AStmt, int ACol)
+int64_t __stdcall LumiPgsql_ColumnInt64(HPgStmt AStmt, int ACol)
 {
     if (!AStmt) return 0;
     auto* LSt = static_cast<PgStmt*>(AStmt);
@@ -892,7 +892,7 @@ int64_t __stdcall SCPG_ColumnInt64(HPgStmt AStmt, int ACol)
     return _wtoi64(LSt->rowTexts[ACol].c_str());
 }
 
-double __stdcall SCPG_ColumnDouble(HPgStmt AStmt, int ACol)
+double __stdcall LumiPgsql_ColumnDouble(HPgStmt AStmt, int ACol)
 {
     if (!AStmt) return 0.0;
     auto* LSt = static_cast<PgStmt*>(AStmt);
@@ -901,7 +901,7 @@ double __stdcall SCPG_ColumnDouble(HPgStmt AStmt, int ACol)
     return _wtof(LSt->rowTexts[ACol].c_str());
 }
 
-const wchar_t* __stdcall SCPG_ColumnText(HPgStmt AStmt, int ACol)
+const wchar_t* __stdcall LumiPgsql_ColumnText(HPgStmt AStmt, int ACol)
 {
     if (!AStmt) return nullptr;
     auto* LSt = static_cast<PgStmt*>(AStmt);
@@ -910,7 +910,7 @@ const wchar_t* __stdcall SCPG_ColumnText(HPgStmt AStmt, int ACol)
     return LSt->rowTexts[ACol].c_str();
 }
 
-const void* __stdcall SCPG_ColumnBlob(HPgStmt AStmt, int ACol)
+const void* __stdcall LumiPgsql_ColumnBlob(HPgStmt AStmt, int ACol)
 {
     if (!AStmt) return nullptr;
     auto* LSt = static_cast<PgStmt*>(AStmt);
@@ -919,7 +919,7 @@ const void* __stdcall SCPG_ColumnBlob(HPgStmt AStmt, int ACol)
     return LSt->rowBlobs[ACol];
 }
 
-int __stdcall SCPG_ColumnBytes(HPgStmt AStmt, int ACol)
+int __stdcall LumiPgsql_ColumnBytes(HPgStmt AStmt, int ACol)
 {
     if (!AStmt) return 0;
     auto* LSt = static_cast<PgStmt*>(AStmt);
@@ -928,7 +928,7 @@ int __stdcall SCPG_ColumnBytes(HPgStmt AStmt, int ACol)
     return LSt->rowBlobSizes[ACol];
 }
 
-int __stdcall SCPG_ColumnIsNull(HPgStmt AStmt, int ACol)
+int __stdcall LumiPgsql_ColumnIsNull(HPgStmt AStmt, int ACol)
 {
     if (!AStmt) return 1;
     auto* LSt = static_cast<PgStmt*>(AStmt);
@@ -939,7 +939,7 @@ int __stdcall SCPG_ColumnIsNull(HPgStmt AStmt, int ACol)
 
 /* ---- Parameter Binding ---- */
 
-int __stdcall SCPG_BindParamCount(HPgStmt AStmt)
+int __stdcall LumiPgsql_BindParamCount(HPgStmt AStmt)
 {
     if (!AStmt) return 0;
     auto* LSt = static_cast<PgStmt*>(AStmt);
@@ -951,42 +951,42 @@ int __stdcall SCPG_BindParamCount(HPgStmt AStmt)
 /* deferred stmt 의 1-based 파라미터 슬롯에 텍스트 값을 저장. 범위 밖이면 무시. */
 static int BindPgText(PgStmt* ASt, int AIdx, const std::string& AVal)
 {
-    if (!ASt->deferred || AIdx < 1 || AIdx > ASt->paramCount) return SCPG_OK;
+    if (!ASt->deferred || AIdx < 1 || AIdx > ASt->paramCount) return LumiPgsql_OK;
     int LK = AIdx - 1;
     ASt->paramVals[LK] = AVal;
     ASt->paramLens[LK] = 0;
     ASt->paramFmts[LK] = 0;   /* text */
     ASt->paramNull[LK] = 0;
-    return SCPG_OK;
+    return LumiPgsql_OK;
 }
 
-int __stdcall SCPG_BindInt64(HPgStmt AStmt, int AIdx, int64_t AValue)
+int __stdcall LumiPgsql_BindInt64(HPgStmt AStmt, int AIdx, int64_t AValue)
 {
-    if (!AStmt) return SCPG_MISUSE;
+    if (!AStmt) return LumiPgsql_MISUSE;
     char LBuf[32];
     _i64toa_s(AValue, LBuf, sizeof(LBuf), 10);
     return BindPgText(static_cast<PgStmt*>(AStmt), AIdx, LBuf);
 }
 
-int __stdcall SCPG_BindDouble(HPgStmt AStmt, int AIdx, double AValue)
+int __stdcall LumiPgsql_BindDouble(HPgStmt AStmt, int AIdx, double AValue)
 {
-    if (!AStmt) return SCPG_MISUSE;
+    if (!AStmt) return LumiPgsql_MISUSE;
     char LBuf[64];
     snprintf(LBuf, sizeof(LBuf), "%.17g", AValue);
     return BindPgText(static_cast<PgStmt*>(AStmt), AIdx, LBuf);
 }
 
-int __stdcall SCPG_BindText(HPgStmt AStmt, int AIdx, const wchar_t* AValue)
+int __stdcall LumiPgsql_BindText(HPgStmt AStmt, int AIdx, const wchar_t* AValue)
 {
-    if (!AStmt) return SCPG_MISUSE;
+    if (!AStmt) return LumiPgsql_MISUSE;
     return BindPgText(static_cast<PgStmt*>(AStmt), AIdx, AValue ? WideToUtf8(AValue) : std::string());
 }
 
-int __stdcall SCPG_BindBlob(HPgStmt AStmt, int AIdx, const void* AData, int ASize)
+int __stdcall LumiPgsql_BindBlob(HPgStmt AStmt, int AIdx, const void* AData, int ASize)
 {
-    if (!AStmt) return SCPG_MISUSE;
+    if (!AStmt) return LumiPgsql_MISUSE;
     auto* LSt = static_cast<PgStmt*>(AStmt);
-    if (!LSt->deferred || AIdx < 1 || AIdx > LSt->paramCount) return SCPG_OK;
+    if (!LSt->deferred || AIdx < 1 || AIdx > LSt->paramCount) return LumiPgsql_OK;
     int LK = AIdx - 1;
     if (AData && ASize > 0)
         LSt->paramVals[LK].assign(static_cast<const char*>(AData), ASize);
@@ -995,51 +995,51 @@ int __stdcall SCPG_BindBlob(HPgStmt AStmt, int AIdx, const void* AData, int ASiz
     LSt->paramLens[LK] = ASize;
     LSt->paramFmts[LK] = 1;   /* binary */
     LSt->paramNull[LK] = 0;
-    return SCPG_OK;
+    return LumiPgsql_OK;
 }
 
-int __stdcall SCPG_BindNull(HPgStmt AStmt, int AIdx)
+int __stdcall LumiPgsql_BindNull(HPgStmt AStmt, int AIdx)
 {
-    if (!AStmt) return SCPG_MISUSE;
+    if (!AStmt) return LumiPgsql_MISUSE;
     auto* LSt = static_cast<PgStmt*>(AStmt);
-    if (!LSt->deferred || AIdx < 1 || AIdx > LSt->paramCount) return SCPG_OK;
+    if (!LSt->deferred || AIdx < 1 || AIdx > LSt->paramCount) return LumiPgsql_OK;
     LSt->paramNull[AIdx - 1] = 1;
-    return SCPG_OK;
+    return LumiPgsql_OK;
 }
 
 /* ---- Transaction ---- */
 
-int __stdcall SCPG_Begin(HPgDB ADB)
+int __stdcall LumiPgsql_Begin(HPgDB ADB)
 {
-    if (!ADB) return SCPG_MISUSE;
+    if (!ADB) return LumiPgsql_MISUSE;
     auto* LDB = static_cast<PgDB*>(ADB);
-    int LRC = SCPG_Execute(ADB, L"BEGIN");
-    if (LRC == SCPG_OK)
+    int LRC = LumiPgsql_Execute(ADB, L"BEGIN");
+    if (LRC == LumiPgsql_OK)
         LDB->inTransaction = true;
     return LRC;
 }
 
-int __stdcall SCPG_Commit(HPgDB ADB)
+int __stdcall LumiPgsql_Commit(HPgDB ADB)
 {
-    if (!ADB) return SCPG_MISUSE;
+    if (!ADB) return LumiPgsql_MISUSE;
     auto* LDB = static_cast<PgDB*>(ADB);
-    int LRC = SCPG_Execute(ADB, L"COMMIT");
-    if (LRC == SCPG_OK)
+    int LRC = LumiPgsql_Execute(ADB, L"COMMIT");
+    if (LRC == LumiPgsql_OK)
         LDB->inTransaction = false;
     return LRC;
 }
 
-int __stdcall SCPG_Rollback(HPgDB ADB)
+int __stdcall LumiPgsql_Rollback(HPgDB ADB)
 {
-    if (!ADB) return SCPG_MISUSE;
+    if (!ADB) return LumiPgsql_MISUSE;
     auto* LDB = static_cast<PgDB*>(ADB);
-    int LRC = SCPG_Execute(ADB, L"ROLLBACK");
-    if (LRC == SCPG_OK)
+    int LRC = LumiPgsql_Execute(ADB, L"ROLLBACK");
+    if (LRC == LumiPgsql_OK)
         LDB->inTransaction = false;
     return LRC;
 }
 
-int __stdcall SCPG_IsAutoCommit(HPgDB ADB)
+int __stdcall LumiPgsql_IsAutoCommit(HPgDB ADB)
 {
     if (!ADB) return 1;
     auto* LDB = static_cast<PgDB*>(ADB);
@@ -1048,16 +1048,16 @@ int __stdcall SCPG_IsAutoCommit(HPgDB ADB)
 
 /* ---- Interrupt ---- */
 
-int __stdcall SCPG_Cancel(HPgDB ADB)
+int __stdcall LumiPgsql_Cancel(HPgDB ADB)
 {
-    if (!ADB) return SCPG_MISUSE;
+    if (!ADB) return LumiPgsql_MISUSE;
     auto* LDB = static_cast<PgDB*>(ADB);
 
     PGcancel* LCancel = PQgetCancel(LDB->worker);
     if (!LCancel)
     {
-        SetError(LDB, SCPG_ERROR, "PQgetCancel returned NULL");
-        return SCPG_ERROR;
+        SetError(LDB, LumiPgsql_ERROR, "PQgetCancel returned NULL");
+        return LumiPgsql_ERROR;
     }
 
     char LErrBuf[256];
@@ -1066,16 +1066,16 @@ int __stdcall SCPG_Cancel(HPgDB ADB)
 
     if (!LRC)
     {
-        SetError(LDB, SCPG_ERROR, LErrBuf);
-        return SCPG_ERROR;
+        SetError(LDB, LumiPgsql_ERROR, LErrBuf);
+        return LumiPgsql_ERROR;
     }
 
-    return SCPG_OK;
+    return LumiPgsql_OK;
 }
 
 /* ---- Server-side notices ---- */
 
-int __stdcall SCPG_GetNoticeCount(HPgDB ADB)
+int __stdcall LumiPgsql_GetNoticeCount(HPgDB ADB)
 {
     if (!ADB) return 0;
     auto* LDB = static_cast<PgDB*>(ADB);
@@ -1090,7 +1090,7 @@ int __stdcall SCPG_GetNoticeCount(HPgDB ADB)
  *         호출자가 더 큰 버퍼로 재호출할 수 있다. 절댓값은 필요한 길이(널 포함)다.
  *         호출자의 `> 0` 성공 판정과 명확히 구분되어 미기록 버퍼 오독을 방지한다.
  * 부분 기록은 하지 않는다 — 성공 시에만 버퍼를 채우고 누적을 비운다. */
-int __stdcall SCPG_DrainNotices(HPgDB ADB, wchar_t* ABuf, int ABufLen)
+int __stdcall LumiPgsql_DrainNotices(HPgDB ADB, wchar_t* ABuf, int ABufLen)
 {
     if (!ADB) return 0;
     auto* LDB = static_cast<PgDB*>(ADB);
@@ -1118,57 +1118,57 @@ int __stdcall SCPG_DrainNotices(HPgDB ADB, wchar_t* ABuf, int ABufLen)
 
 /* ---- Bulk COPY FROM STDIN ---- */
 
-int __stdcall SCPG_CopyBegin(HPgDB ADB, const wchar_t* ASQL)
+int __stdcall LumiPgsql_CopyBegin(HPgDB ADB, const wchar_t* ASQL)
 {
-    if (!ADB || !ASQL) return SCPG_MISUSE;
+    if (!ADB || !ASQL) return LumiPgsql_MISUSE;
     auto* LDB = static_cast<PgDB*>(ADB);
 
     /* worker connection 사용 — 메타 connection 은 free 상태 유지. */
     PGconn* LConn = LDB->worker;
     if (!LConn) LConn = LDB->primary;
-    if (!LConn) return SCPG_MISUSE;
+    if (!LConn) return LumiPgsql_MISUSE;
 
     std::string LSql = WideToUtf8(ASQL);
     PGresult* LRes = PQexec(LConn, LSql.c_str());
-    if (!LRes) return SCPG_NOMEM;
+    if (!LRes) return LumiPgsql_NOMEM;
 
     ExecStatusType LStatus = PQresultStatus(LRes);
     if (LStatus != PGRES_COPY_IN)
     {
         SetErrorFromResult(LDB, LRes);
         PQclear(LRes);
-        return SCPG_ERROR;
+        return LumiPgsql_ERROR;
     }
     PQclear(LRes);
-    return SCPG_OK;
+    return LumiPgsql_OK;
 }
 
-int __stdcall SCPG_CopyData(HPgDB ADB, const char* AData, int ALen)
+int __stdcall LumiPgsql_CopyData(HPgDB ADB, const char* AData, int ALen)
 {
-    if (!ADB || !AData || ALen <= 0) return SCPG_MISUSE;
+    if (!ADB || !AData || ALen <= 0) return LumiPgsql_MISUSE;
     auto* LDB = static_cast<PgDB*>(ADB);
     PGconn* LConn = LDB->worker;
     if (!LConn) LConn = LDB->primary;
-    if (!LConn) return SCPG_MISUSE;
+    if (!LConn) return LumiPgsql_MISUSE;
 
     int LRC = PQputCopyData(LConn, AData, ALen);
     if (LRC == -1)
     {
         SetErrorFromConn(LDB, LConn);
-        return SCPG_ERROR;
+        return LumiPgsql_ERROR;
     }
     if (LRC == 0)
-        return SCPG_BUSY;  /* 비-blocking 모드에서만 발생 — 호출자가 재시도 */
-    return SCPG_OK;
+        return LumiPgsql_BUSY;  /* 비-blocking 모드에서만 발생 — 호출자가 재시도 */
+    return LumiPgsql_OK;
 }
 
-int __stdcall SCPG_CopyEnd(HPgDB ADB, const wchar_t* AErrorMsg)
+int __stdcall LumiPgsql_CopyEnd(HPgDB ADB, const wchar_t* AErrorMsg)
 {
-    if (!ADB) return SCPG_MISUSE;
+    if (!ADB) return LumiPgsql_MISUSE;
     auto* LDB = static_cast<PgDB*>(ADB);
     PGconn* LConn = LDB->worker;
     if (!LConn) LConn = LDB->primary;
-    if (!LConn) return SCPG_MISUSE;
+    if (!LConn) return LumiPgsql_MISUSE;
 
     /* AErrorMsg 가 nil 이 아니면 클라이언트 측 오류로 종료 (서버가 ROLLBACK). */
     std::string LErrUtf8;
@@ -1183,7 +1183,7 @@ int __stdcall SCPG_CopyEnd(HPgDB ADB, const wchar_t* AErrorMsg)
     if (LRC == -1)
     {
         SetErrorFromConn(LDB, LConn);
-        return SCPG_ERROR;
+        return LumiPgsql_ERROR;
     }
 
     /* 결과 수거 — 보통 PGRES_COMMAND_OK / PGRES_FATAL_ERROR. */
@@ -1197,64 +1197,64 @@ int __stdcall SCPG_CopyEnd(HPgDB ADB, const wchar_t* AErrorMsg)
             PQclear(LRes);
             /* 추가 결과 drain */
             while (PGresult* LMore = PQgetResult(LConn)) PQclear(LMore);
-            return SCPG_ERROR;
+            return LumiPgsql_ERROR;
         }
         PQclear(LRes);
         LRes = PQgetResult(LConn);
     }
-    return SCPG_OK;
+    return LumiPgsql_OK;
 }
 
 /* ---- Metadata (JSON) — delegate to lumipgsql_meta.cpp ---- */
 
-int __stdcall SCPG_GetTables(HPgDB ADB, wchar_t* ABuf, int ABufLen)
+int __stdcall LumiPgsql_GetTables(HPgDB ADB, wchar_t* ABuf, int ABufLen)
 {
     if (!ADB) return 0;
     return CopyToBuffer(MetaGetTables(static_cast<PgDB*>(ADB)), ABuf, ABufLen);
 }
 
-int __stdcall SCPG_GetColumns(HPgDB ADB, const wchar_t* ATable,
+int __stdcall LumiPgsql_GetColumns(HPgDB ADB, const wchar_t* ATable,
     wchar_t* ABuf, int ABufLen)
 {
     if (!ADB) return 0;
     return CopyToBuffer(MetaGetColumns(static_cast<PgDB*>(ADB), ATable), ABuf, ABufLen);
 }
 
-int __stdcall SCPG_GetIndexes(HPgDB ADB, const wchar_t* ATable,
+int __stdcall LumiPgsql_GetIndexes(HPgDB ADB, const wchar_t* ATable,
     wchar_t* ABuf, int ABufLen)
 {
     if (!ADB) return 0;
     return CopyToBuffer(MetaGetIndexes(static_cast<PgDB*>(ADB), ATable), ABuf, ABufLen);
 }
 
-int __stdcall SCPG_GetForeignKeys(HPgDB ADB, const wchar_t* ATable,
+int __stdcall LumiPgsql_GetForeignKeys(HPgDB ADB, const wchar_t* ATable,
     wchar_t* ABuf, int ABufLen)
 {
     if (!ADB) return 0;
     return CopyToBuffer(MetaGetForeignKeys(static_cast<PgDB*>(ADB), ATable), ABuf, ABufLen);
 }
 
-int __stdcall SCPG_GetTriggers(HPgDB ADB, const wchar_t* ATable,
+int __stdcall LumiPgsql_GetTriggers(HPgDB ADB, const wchar_t* ATable,
     wchar_t* ABuf, int ABufLen)
 {
     if (!ADB) return 0;
     return CopyToBuffer(MetaGetTriggers(static_cast<PgDB*>(ADB), ATable), ABuf, ABufLen);
 }
 
-int __stdcall SCPG_GetDBInfo(HPgDB ADB, wchar_t* ABuf, int ABufLen)
+int __stdcall LumiPgsql_GetDBInfo(HPgDB ADB, wchar_t* ABuf, int ABufLen)
 {
     if (!ADB) return 0;
     return CopyToBuffer(MetaGetDBInfo(static_cast<PgDB*>(ADB)), ABuf, ABufLen);
 }
 
-int __stdcall SCPG_GetTableSQL(HPgDB ADB, const wchar_t* ATable,
+int __stdcall LumiPgsql_GetTableSQL(HPgDB ADB, const wchar_t* ATable,
     wchar_t* ABuf, int ABufLen)
 {
     if (!ADB) return 0;
     return CopyToBuffer(MetaGetTableSQL(static_cast<PgDB*>(ADB), ATable), ABuf, ABufLen);
 }
 
-int __stdcall SCPG_GetTableInfo(HPgDB ADB, const wchar_t* ATable,
+int __stdcall LumiPgsql_GetTableInfo(HPgDB ADB, const wchar_t* ATable,
     wchar_t* ABuf, int ABufLen)
 {
     if (!ADB) return 0;

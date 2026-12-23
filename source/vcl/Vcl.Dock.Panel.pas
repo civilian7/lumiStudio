@@ -327,15 +327,15 @@ type
 
 const
   /// <summary>캡션바 기본 높이(96DPI 논리값).</summary>
-  { 주의: 공용 표준(SC_PANEL_HEADER_HEIGHT=40)을 따르지 않는다 — 그 값은 검색창(28px)을
+  { 주의: 공용 표준(PANEL_HEADER_HEIGHT=40)을 따르지 않는다 — 그 값은 검색창(28px)을
     담는 헤더(NavView·ContentPanel) 기준이고, 도크 캡션은 제목 글자와 핀/닫기 글리프뿐이라
     40 이면 띠가 과하게 두껍다.
     주의: 문서 탭 줄(Vcl.PageControl 의 TAB_BAR_H=30)과 같게 둔다 — 옆에 나란히 서므로 2px 만
     달라도 아랫선이 어긋나 보인다. 한쪽을 바꾸면 다른 쪽도 바꾼다. }
   { the title strip: the 18-pixel buttons with 3 above and below (2026-12-07: 30 was too tall) }
-  SC_DOCK_CAPTION_HEIGHT = 24;
+  DOCK_CAPTION_HEIGHT = 24;
   /// <summary>캡션 버튼 한 변(96DPI 논리값).</summary>
-  SC_DOCK_BUTTON_SIZE = 18;
+  DOCK_BUTTON_SIZE = 18;
 
 /// <summary>
 ///   컨트롤의 배율을 그것이 담긴 폼의 배율에 맞춘다. 판을 사이트·띄운 창·팝아웃 자리로
@@ -346,12 +346,12 @@ const
 ///   폼의 배율은 <c>CurrentPPI</c>(핸들이 있으면 창의 실제 DPI)로 읽고, 컨트롤 쪽은
 ///   <c>ScaleForPPI</c> 가 내부 배율과 비교해 다를 때만 다시 스케일한다.
 /// </remarks>
-procedure SCDockMatchPPI(AControl: TControl);
+procedure DockMatchPPI(AControl: TControl);
 
 var
   /// <summary>지금 끝나는 끌기는 <b>취소</b>다 — 매니저는 놓기로 처리하지 않고 표시만 거둔다.</summary>
   /// <remarks>판·탭이 캡처를 잃어 끌기를 접을 때 끌기 종료 통지를 내는 동안만 켠다(메인 스레드 전용).</remarks>
-  GSCDockDragCancel: Boolean = False;
+  GDockDragCancel: Boolean = False;
 
 implementation
 
@@ -377,13 +377,13 @@ begin
   inherited Create(AOwner);
 
   { 기본은 "어디든" — 제약은 앱이 명시할 때만 걸린다(무회귀). }
-  FAllowedAreas := SC_DOCK_ALL_AREAS;
+  FAllowedAreas := DOCK_ALL_AREAS;
   FAllowFloat := True;
   FMovable := True;
   // TPanel 과 동일한 창 설정 — csOpaque(배경 지우기 생략, 우리가 전면 페인트)
   // + csCaptureMouse(캡션 드래그·버튼 누름 추적). csDoubleClicks 로 캡션 더블클릭을 받는다.
   ControlStyle := ControlStyle + [csCaptureMouse, csOpaque, csDoubleClicks];
-  FCaptionHeight := SC_DOCK_CAPTION_HEIGHT;
+  FCaptionHeight := DOCK_CAPTION_HEIGHT;
 
   { 헤더 색 기본값 — clNone 이면 기존 테마 렌더 그대로(회귀 0). }
   FCaptionColor := clNone;
@@ -443,7 +443,7 @@ end;
   그래서 <b>보이는 것만</b> 오른쪽부터 차례로 앉힌다. }
 function TDockPanel.ButtonRect(AVisibleIndex: Integer): TRect;
 begin
-  var LSize := Scaled(SC_DOCK_BUTTON_SIZE);
+  var LSize := Scaled(DOCK_BUTTON_SIZE);
   var LMargin := Scaled(4);
   var LGap := Scaled(2);
   var LCap := CaptionRect;
@@ -1010,11 +1010,11 @@ begin
   if FDragging then
   begin
     FDragging := False;
-    GSCDockDragCancel := True;
+    GDockDragCancel := True;
     try
       DoDragEnd(Mouse.CursorPos);
     finally
-      GSCDockDragCancel := False;
+      GDockDragCancel := False;
     end;
 
     Invalidate;
@@ -1103,10 +1103,10 @@ procedure TDockPanel.DoPaintD2D(ACanvas: TD2DCanvas);
     var LD := Scaled(5);
 
     var LBox := TRect.Create(LCX - LD, LCY - LD, LCX + LD, LCY + LD);
-    D2D.DrawLine(LBox.Left, LBox.Top, LBox.Right, LBox.Top, AColor, 1.0, SC_STROKE_THIN);
-    D2D.DrawLine(LBox.Left, LBox.Bottom, LBox.Right, LBox.Bottom, AColor, 1.0, SC_STROKE_THIN);
-    D2D.DrawLine(LBox.Left, LBox.Top, LBox.Left, LBox.Bottom, AColor, 1.0, SC_STROKE_THIN);
-    D2D.DrawLine(LBox.Right, LBox.Top, LBox.Right, LBox.Bottom, AColor, 1.0, SC_STROKE_THIN);
+    D2D.DrawLine(LBox.Left, LBox.Top, LBox.Right, LBox.Top, AColor, 1.0, STROKE_THIN);
+    D2D.DrawLine(LBox.Left, LBox.Bottom, LBox.Right, LBox.Bottom, AColor, 1.0, STROKE_THIN);
+    D2D.DrawLine(LBox.Left, LBox.Top, LBox.Left, LBox.Bottom, AColor, 1.0, STROKE_THIN);
+    D2D.DrawLine(LBox.Right, LBox.Top, LBox.Right, LBox.Bottom, AColor, 1.0, STROKE_THIN);
 
     // 붙을 자리 — 왼쪽 띠를 채운다.
     var LStrip := LBox.Left + Scaled(3);
@@ -1116,9 +1116,9 @@ procedure TDockPanel.DoPaintD2D(ACanvas: TD2DCanvas);
     var LTip := LStrip + Scaled(1);
     var LTail := LBox.Right - Scaled(2);
     var LHead := Scaled(2);
-    D2D.DrawLine(LTip, LCY, LTail, LCY, AColor, 1.0, SC_STROKE_THIN);
-    D2D.DrawLine(LTip, LCY, LTip + LHead, LCY - LHead, AColor, 1.0, SC_STROKE_THIN);
-    D2D.DrawLine(LTip, LCY, LTip + LHead, LCY + LHead, AColor, 1.0, SC_STROKE_THIN);
+    D2D.DrawLine(LTip, LCY, LTail, LCY, AColor, 1.0, STROKE_THIN);
+    D2D.DrawLine(LTip, LCY, LTip + LHead, LCY - LHead, AColor, 1.0, STROKE_THIN);
+    D2D.DrawLine(LTip, LCY, LTip + LHead, LCY + LHead, AColor, 1.0, STROKE_THIN);
   end;
 
   procedure DrawButton(const ARect: TRect; AHit: TDockPanelHit);
@@ -1156,14 +1156,14 @@ procedure TDockPanel.DoPaintD2D(ACanvas: TD2DCanvas);
     if LBtnState = ssPressed then
     begin
       var LBtnBg: TColor;
-      SCResolveColor(LBtnStyle.Bg, Theme('accent'), LBtnBg);
+      ResolveStyleColor(LBtnStyle.Bg, Theme('accent'), LBtnBg);
       D2D.FillRoundRect(ARect, Scaled(3), LBtnBg, 0.35);
     end
     else
     if LBtnState = ssHover then
     begin
       var LBtnBg: TColor;
-      SCResolveColor(LBtnStyle.Bg, Theme('accent'), LBtnBg);
+      ResolveStyleColor(LBtnStyle.Bg, Theme('accent'), LBtnBg);
       D2D.FillRoundRect(ARect, Scaled(3), LBtnBg, 0.18);
     end;
 
@@ -1174,7 +1174,7 @@ procedure TDockPanel.DoPaintD2D(ACanvas: TD2DCanvas);
     end;
 
     var LColor: TColor;
-    SCResolveColor(LBtnStyle.Fg, LColorDefault, LColor);
+    ResolveStyleColor(LBtnStyle.Fg, LColorDefault, LColor);
 
     case AHit of
       dphDock:
@@ -1204,7 +1204,7 @@ begin
     리터럴 순. 캐스케이드·프로퍼티 둘 다 미지정(clNone)이면 테마 폴백. }
   var LHeaderStyle := ResolvedPartStyle('header', ssNormal);
 
-  var LCapBg := SCPickColor(LHeaderStyle.Bg, FCaptionColor);
+  var LCapBg := PickColor(LHeaderStyle.Bg, FCaptionColor);
   var LActiveTint := False;
   if LCapBg = clNone then
   begin
@@ -1223,7 +1223,7 @@ begin
   end;
 
   var LSepStyle := ResolvedPartStyle('separator', ssNormal);
-  var LCapLine := SCPickColor(LSepStyle.BorderColor, FCaptionDividerColor);
+  var LCapLine := PickColor(LSepStyle.BorderColor, FCaptionDividerColor);
   if LCapLine = clNone then
   begin
     LCapLine := Theme('border');
@@ -1234,7 +1234,7 @@ begin
     D2D.DrawLine(LCap.Left, LCap.Bottom - 1, LCap.Right, LCap.Bottom - 1, LCapLine, 1.0, 1.0);
   end;
 
-  var LCapFg := SCPickColor(LHeaderStyle.Fg, FCaptionFontColor);
+  var LCapFg := PickColor(LHeaderStyle.Fg, FCaptionFontColor);
   if LCapFg = clNone then
   begin
     LCapFg := Theme('text');
@@ -1289,7 +1289,7 @@ end;
 
 {$ENDREGION}
 
-procedure SCDockMatchPPI(AControl: TControl);
+procedure DockMatchPPI(AControl: TControl);
 begin
   if not Assigned(AControl) then
   begin

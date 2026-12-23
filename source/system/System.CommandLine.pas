@@ -17,7 +17,7 @@
 ///     <item>옵션은 GNU 꼴 — <c>--name=value</c>·<c>--name value</c>(값 옵션)·<c>--flag</c>·단축 <c>-n value</c>·<c>-abc</c>(플래그 묶음).
 ///       <c>/x</c> 꼴은 받지 않는다(경로와 헷갈린다).</item>
 ///     <item>응답 파일 <c>@args.txt</c> — 줄·공백으로 나눈 인자를 그 자리에 편다(명령줄 길이 한도·비밀값을 명령줄에 남기지 않기).</item>
-///     <item>넘길 때는 <see cref="SCBuildCommandLine"/> — 받는 쪽이 같은 규칙으로 되돌린다.</item>
+///     <item>넘길 때는 <see cref="BuildCommandLine"/> — 받는 쪽이 같은 규칙으로 되돌린다.</item>
 ///     <item>받을 것을 <see cref="TCommandLineSpec"/> 로 선언하고 <c>ParseSpec</c> 로 엄격하게 받는다 — 모르는 옵션·빠진 값·
 ///       빠진 필수 인자는 오류다. <c>--help</c>·<c>-h</c>·<c>-?</c> 는 늘 받고, 도움말은 선언에서 만든다(<c>HelpText</c>).</item>
 ///   </list>
@@ -211,9 +211,9 @@ type
 
 /// <summary>인자 하나를 Windows 표준 규칙으로 따옴표 친다 — 받는 쪽(<c>CommandLineToArgvW</c>·C 런타임)이 그대로 되돌린다.</summary>
 /// <remarks>빈 문자열은 <c>""</c>. 공백·탭·큰따옴표가 없으면 그대로.</remarks>
-function SCQuoteArg(const AArg: string): string;
+function QuoteArg(const AArg: string): string;
 /// <summary>인자들을 따옴표 쳐 한 줄로 잇는다 — 다른 프로세스에 넘길 때(관리자 도우미·이미 떠 있는 인스턴스).</summary>
-function SCBuildCommandLine(const AArgs: TArray<string>): string;
+function BuildCommandLine(const AArgs: TArray<string>): string;
 
 { ---- options read from an object (RTTI) ----
 
@@ -309,7 +309,7 @@ const
   { 응답 파일 안의 응답 파일 — 고리를 막는다. }
   RESPONSE_FILE_DEPTH = 8;
 
-function SCQuoteArg(const AArg: string): string;
+function QuoteArg(const AArg: string): string;
 begin
   if (AArg <> '') and (AArg.IndexOfAny([' ', #9, #10, #11, '"']) < 0) then
   begin
@@ -351,12 +351,12 @@ begin
   end;
 end;
 
-function SCBuildCommandLine(const AArgs: TArray<string>): string;
+function BuildCommandLine(const AArgs: TArray<string>): string;
 begin
   var LParts: TArray<string> := nil;
   for var A in AArgs do
   begin
-    LParts := LParts + [SCQuoteArg(A)];
+    LParts := LParts + [QuoteArg(A)];
   end;
 
   Result := string.Join(' ', LParts);

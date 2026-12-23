@@ -103,7 +103,7 @@ function Josa(const AWord, AParticle: string): string;
 /// <example>
 ///   <code>
 ///   // resourcestring 은 그대로 두고 <b>내보내기 직전에</b> 한 번 감싼다.
-///   SCConfirm(JosaFix(Format(SDeleteConfirm, [LName])));  // '%s을(를) 지울까요?' -> '파일을 지울까요?'
+///   ConfirmYesNo(JosaFix(Format(SDeleteConfirm, [LName])));  // '%s을(를) 지울까요?' -> '파일을 지울까요?'
 ///   </code>
 /// </example>
 /// <remarks>
@@ -123,7 +123,7 @@ function JosaFix(const AText: string): string;
 function JosaOf(const AWord, AParticle: string): string;
 
 /// <summary>초성 문자열 — 완성형 음절(가~힣)은 그 초성 자모로, 나머지는 그대로 둡니다. 예: '처방 조회' → 'ㅊㅂ ㅈㅎ'.</summary>
-function SCChosungOf(const AText: string): string;
+function ChosungOf(const AText: string): string;
 
 /// <summary>
 ///   초성 섞어 찾기 — <c>AQuery</c> 가 <c>AText</c> 의 이어진 한 부분과 맞는가(공백 무시, 영문 대소문자 무시).
@@ -134,7 +134,7 @@ function SCChosungOf(const AText: string): string;
 ///   '처방'과 맞아야 타이핑 중에도 결과가 끊기지 않습니다.
 ///   예: 'ㅊㅂ' · 'ㅊㅂㅈㅎ' · '처방ㅈ' · '처바' 는 모두 '처방 조회'와 맞습니다. 빈 질의는 모두와 맞습니다.
 /// </remarks>
-function SCHangulMatch(const AText, AQuery: string): Boolean;
+function HangulMatch(const AText, AQuery: string): Boolean;
 
 implementation
 
@@ -178,7 +178,7 @@ begin
   Result := False;
 end;
 
-function SCChosungOf(const AText: string): string;
+function ChosungOf(const AText: string): string;
 begin
   Result := AText;
   for var I := 1 to Length(Result) do
@@ -186,7 +186,7 @@ begin
       Result[I] := SyllableCho(Result[I]);
 end;
 
-function SCHangulMatch(const AText, AQuery: string): Boolean;
+function HangulMatch(const AText, AQuery: string): Boolean;
 
   function Squeeze(const S: string): string;
   begin

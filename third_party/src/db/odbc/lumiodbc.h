@@ -6,19 +6,19 @@
  *   - Strings: const wchar_t* (UTF-16LE)
  *   - Handles: opaque void* (HOdbcDB, HOdbcStmt)
  *   - Metadata: JSON wchar_t* buffer + length
- *   - Result codes: SCODBC_OK(0), SCODBC_ERROR(1), SCODBC_ROW(100), SCODBC_DONE(101)
+ *   - Result codes: LumiOdbc_OK(0), LumiOdbc_ERROR(1), LumiOdbc_ROW(100), LumiOdbc_DONE(101)
  */
-#ifndef SC_ODBC_H
-#define SC_ODBC_H
+#ifndef LUMI_ODBC_H
+#define LUMI_ODBC_H
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-#ifdef SC_ODBC_EXPORTS
-  #define SC_API __declspec(dllexport)
+#ifdef LUMI_ODBC_EXPORTS
+  #define LUMI_API __declspec(dllexport)
 #else
-  #define SC_API __declspec(dllimport)
+  #define LUMI_API __declspec(dllimport)
 #endif
 
 #include <stdint.h>
@@ -28,116 +28,116 @@ typedef void* HOdbcDB;
 typedef void* HOdbcStmt;
 
 /* ---- Result codes ---- */
-#define SCODBC_OK         0
-#define SCODBC_ERROR      1
-#define SCODBC_BUSY       5
-#define SCODBC_NOMEM      7
-#define SCODBC_MISUSE    21
-#define SCODBC_ROW      100
-#define SCODBC_DONE     101
+#define LumiOdbc_OK         0
+#define LumiOdbc_ERROR      1
+#define LumiOdbc_BUSY       5
+#define LumiOdbc_NOMEM      7
+#define LumiOdbc_MISUSE    21
+#define LumiOdbc_ROW      100
+#define LumiOdbc_DONE     101
 
 /* ---- Column types ---- */
-#define SCODBC_INTEGER    1
-#define SCODBC_FLOAT      2
-#define SCODBC_TEXT       3
-#define SCODBC_BLOB       4
-#define SCODBC_NULL       5
-#define SCODBC_DATE       6
-#define SCODBC_DATETIME   7
+#define LumiOdbc_INTEGER    1
+#define LumiOdbc_FLOAT      2
+#define LumiOdbc_TEXT       3
+#define LumiOdbc_BLOB       4
+#define LumiOdbc_NULL       5
+#define LumiOdbc_DATE       6
+#define LumiOdbc_DATETIME   7
 
 /* ---- Lifecycle ---- */
 
-SC_API int __stdcall SCODBC_Open(const wchar_t* AURI, HOdbcDB* AOutDB);
+LUMI_API int __stdcall LumiOdbc_Open(const wchar_t* AURI, HOdbcDB* AOutDB);
 
-SC_API int __stdcall SCODBC_Close(HOdbcDB ADB);
+LUMI_API int __stdcall LumiOdbc_Close(HOdbcDB ADB);
 
-SC_API const wchar_t* __stdcall SCODBC_GetErrorMessage(HOdbcDB ADB);
-SC_API int __stdcall SCODBC_GetErrorCode(HOdbcDB ADB);
+LUMI_API const wchar_t* __stdcall LumiOdbc_GetErrorMessage(HOdbcDB ADB);
+LUMI_API int __stdcall LumiOdbc_GetErrorCode(HOdbcDB ADB);
 /* 마지막 에러의 SQLSTATE (5자 ASCII, 예: "23000"). 진단 없으면 빈 문자열. */
-SC_API const wchar_t* __stdcall SCODBC_GetSqlState(HOdbcDB ADB);
-SC_API int __stdcall SCODBC_Ping(HOdbcDB ADB);
-SC_API const wchar_t* __stdcall SCODBC_ServerVersion(HOdbcDB ADB);
+LUMI_API const wchar_t* __stdcall LumiOdbc_GetSqlState(HOdbcDB ADB);
+LUMI_API int __stdcall LumiOdbc_Ping(HOdbcDB ADB);
+LUMI_API const wchar_t* __stdcall LumiOdbc_ServerVersion(HOdbcDB ADB);
 
 /* ---- Query Execution ---- */
 
-SC_API int __stdcall SCODBC_Execute(HOdbcDB ADB, const wchar_t* ASQL);
-SC_API int64_t __stdcall SCODBC_AffectedRows(HOdbcDB ADB);
-SC_API int64_t __stdcall SCODBC_LastInsertId(HOdbcDB ADB);
+LUMI_API int __stdcall LumiOdbc_Execute(HOdbcDB ADB, const wchar_t* ASQL);
+LUMI_API int64_t __stdcall LumiOdbc_AffectedRows(HOdbcDB ADB);
+LUMI_API int64_t __stdcall LumiOdbc_LastInsertId(HOdbcDB ADB);
 
 /* ---- Prepared Statement ---- */
 
-SC_API int __stdcall SCODBC_Prepare(HOdbcDB ADB, const wchar_t* ASQL,
+LUMI_API int __stdcall LumiOdbc_Prepare(HOdbcDB ADB, const wchar_t* ASQL,
     HOdbcStmt* AOutStmt);
-SC_API int __stdcall SCODBC_Step(HOdbcStmt AStmt);
-SC_API int __stdcall SCODBC_Finalize(HOdbcStmt AStmt);
-SC_API int __stdcall SCODBC_Reset(HOdbcStmt AStmt);
+LUMI_API int __stdcall LumiOdbc_Step(HOdbcStmt AStmt);
+LUMI_API int __stdcall LumiOdbc_Finalize(HOdbcStmt AStmt);
+LUMI_API int __stdcall LumiOdbc_Reset(HOdbcStmt AStmt);
 
 /* ---- Column Info ---- */
 
-SC_API int __stdcall SCODBC_ColumnCount(HOdbcStmt AStmt);
-SC_API const wchar_t* __stdcall SCODBC_ColumnName(HOdbcStmt AStmt, int ACol);
-SC_API int __stdcall SCODBC_ColumnType(HOdbcStmt AStmt, int ACol);
-SC_API const wchar_t* __stdcall SCODBC_ColumnDeclType(HOdbcStmt AStmt, int ACol);
-SC_API int64_t __stdcall SCODBC_ColumnInt64(HOdbcStmt AStmt, int ACol);
-SC_API double __stdcall SCODBC_ColumnDouble(HOdbcStmt AStmt, int ACol);
-SC_API const wchar_t* __stdcall SCODBC_ColumnText(HOdbcStmt AStmt, int ACol);
-SC_API const void* __stdcall SCODBC_ColumnBlob(HOdbcStmt AStmt, int ACol);
-SC_API int __stdcall SCODBC_ColumnBytes(HOdbcStmt AStmt, int ACol);
-SC_API int __stdcall SCODBC_ColumnIsNull(HOdbcStmt AStmt, int ACol);
+LUMI_API int __stdcall LumiOdbc_ColumnCount(HOdbcStmt AStmt);
+LUMI_API const wchar_t* __stdcall LumiOdbc_ColumnName(HOdbcStmt AStmt, int ACol);
+LUMI_API int __stdcall LumiOdbc_ColumnType(HOdbcStmt AStmt, int ACol);
+LUMI_API const wchar_t* __stdcall LumiOdbc_ColumnDeclType(HOdbcStmt AStmt, int ACol);
+LUMI_API int64_t __stdcall LumiOdbc_ColumnInt64(HOdbcStmt AStmt, int ACol);
+LUMI_API double __stdcall LumiOdbc_ColumnDouble(HOdbcStmt AStmt, int ACol);
+LUMI_API const wchar_t* __stdcall LumiOdbc_ColumnText(HOdbcStmt AStmt, int ACol);
+LUMI_API const void* __stdcall LumiOdbc_ColumnBlob(HOdbcStmt AStmt, int ACol);
+LUMI_API int __stdcall LumiOdbc_ColumnBytes(HOdbcStmt AStmt, int ACol);
+LUMI_API int __stdcall LumiOdbc_ColumnIsNull(HOdbcStmt AStmt, int ACol);
 
 /* ---- Parameter Binding ---- */
 
-SC_API int __stdcall SCODBC_BindParamCount(HOdbcStmt AStmt);
-SC_API int __stdcall SCODBC_BindInt64(HOdbcStmt AStmt, int AIdx, int64_t AValue);
-SC_API int __stdcall SCODBC_BindDouble(HOdbcStmt AStmt, int AIdx, double AValue);
-SC_API int __stdcall SCODBC_BindText(HOdbcStmt AStmt, int AIdx, const wchar_t* AValue);
-SC_API int __stdcall SCODBC_BindBlob(HOdbcStmt AStmt, int AIdx,
+LUMI_API int __stdcall LumiOdbc_BindParamCount(HOdbcStmt AStmt);
+LUMI_API int __stdcall LumiOdbc_BindInt64(HOdbcStmt AStmt, int AIdx, int64_t AValue);
+LUMI_API int __stdcall LumiOdbc_BindDouble(HOdbcStmt AStmt, int AIdx, double AValue);
+LUMI_API int __stdcall LumiOdbc_BindText(HOdbcStmt AStmt, int AIdx, const wchar_t* AValue);
+LUMI_API int __stdcall LumiOdbc_BindBlob(HOdbcStmt AStmt, int AIdx,
     const void* AData, int ASize);
-SC_API int __stdcall SCODBC_BindNull(HOdbcStmt AStmt, int AIdx);
+LUMI_API int __stdcall LumiOdbc_BindNull(HOdbcStmt AStmt, int AIdx);
 
 /* ---- Transaction ---- */
 
-SC_API int __stdcall SCODBC_Begin(HOdbcDB ADB);
-SC_API int __stdcall SCODBC_Commit(HOdbcDB ADB);
-SC_API int __stdcall SCODBC_Rollback(HOdbcDB ADB);
-SC_API int __stdcall SCODBC_IsAutoCommit(HOdbcDB ADB);
+LUMI_API int __stdcall LumiOdbc_Begin(HOdbcDB ADB);
+LUMI_API int __stdcall LumiOdbc_Commit(HOdbcDB ADB);
+LUMI_API int __stdcall LumiOdbc_Rollback(HOdbcDB ADB);
+LUMI_API int __stdcall LumiOdbc_IsAutoCommit(HOdbcDB ADB);
 
 /* ---- Cancel ---- */
 
-SC_API int __stdcall SCODBC_Cancel(HOdbcDB ADB);
+LUMI_API int __stdcall LumiOdbc_Cancel(HOdbcDB ADB);
 
 /* ---- Server-side info messages (PRINT / RAISERROR severity ≤ 10) ----
  *
  * Statement 실행 후 SQLGetDiagRec 로 SQLSTATE class '01' (warning) 항목들을 추출하여
- * 내부 ring buffer (64) 에 누적. 호출자가 SCODBC_DrainInfoMessages 로 수거.
+ * 내부 ring buffer (64) 에 누적. 호출자가 LumiOdbc_DrainInfoMessages 로 수거.
  *
  * 한 라인 형식: "<sqlstate>\t<native_code>\t<message>".
  * 모든 라인은 '\n' 으로 join. ABuf 가 nil 또는 부족하면 필요 길이 반환 (재호출). */
 
-#define SCODBC_INFO_BUF_SIZE 64
+#define LumiOdbc_INFO_BUF_SIZE 64
 
-SC_API int __stdcall SCODBC_GetInfoMessageCount(HOdbcDB ADB);
-SC_API int __stdcall SCODBC_DrainInfoMessages(HOdbcDB ADB, wchar_t* ABuf, int ABufLen);
+LUMI_API int __stdcall LumiOdbc_GetInfoMessageCount(HOdbcDB ADB);
+LUMI_API int __stdcall LumiOdbc_DrainInfoMessages(HOdbcDB ADB, wchar_t* ABuf, int ABufLen);
 
 /* ---- Metadata (JSON) ---- */
 
-SC_API int __stdcall SCODBC_GetTables(HOdbcDB ADB, wchar_t* ABuf, int ABufLen);
-SC_API int __stdcall SCODBC_GetColumns(HOdbcDB ADB, const wchar_t* ATable,
+LUMI_API int __stdcall LumiOdbc_GetTables(HOdbcDB ADB, wchar_t* ABuf, int ABufLen);
+LUMI_API int __stdcall LumiOdbc_GetColumns(HOdbcDB ADB, const wchar_t* ATable,
     wchar_t* ABuf, int ABufLen);
-SC_API int __stdcall SCODBC_GetIndexes(HOdbcDB ADB, const wchar_t* ATable,
+LUMI_API int __stdcall LumiOdbc_GetIndexes(HOdbcDB ADB, const wchar_t* ATable,
     wchar_t* ABuf, int ABufLen);
-SC_API int __stdcall SCODBC_GetForeignKeys(HOdbcDB ADB, const wchar_t* ATable,
+LUMI_API int __stdcall LumiOdbc_GetForeignKeys(HOdbcDB ADB, const wchar_t* ATable,
     wchar_t* ABuf, int ABufLen);
-SC_API int __stdcall SCODBC_GetTriggers(HOdbcDB ADB, const wchar_t* ATable,
+LUMI_API int __stdcall LumiOdbc_GetTriggers(HOdbcDB ADB, const wchar_t* ATable,
     wchar_t* ABuf, int ABufLen);
-SC_API int __stdcall SCODBC_GetDBInfo(HOdbcDB ADB, wchar_t* ABuf, int ABufLen);
-SC_API int __stdcall SCODBC_GetTableSQL(HOdbcDB ADB, const wchar_t* ATable,
+LUMI_API int __stdcall LumiOdbc_GetDBInfo(HOdbcDB ADB, wchar_t* ABuf, int ABufLen);
+LUMI_API int __stdcall LumiOdbc_GetTableSQL(HOdbcDB ADB, const wchar_t* ATable,
     wchar_t* ABuf, int ABufLen);
-SC_API int __stdcall SCODBC_GetTableInfo(HOdbcDB ADB, const wchar_t* ATable,
+LUMI_API int __stdcall LumiOdbc_GetTableInfo(HOdbcDB ADB, const wchar_t* ATable,
     wchar_t* ABuf, int ABufLen);
 
 #ifdef __cplusplus
 }
 #endif
 
-#endif /* SC_ODBC_H */
+#endif /* LUMI_ODBC_H */

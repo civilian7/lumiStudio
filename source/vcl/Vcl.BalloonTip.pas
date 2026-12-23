@@ -74,7 +74,7 @@ type
 ///   말풍선 기본 스타일을 반환합니다. 색은 clNone(테마 폴백)으로 두어
 ///   테두리·본문이 같은 색(required.border)으로 일치하고 본문만 반투명합니다.
 /// </summary>
-function SCDefaultBalloonStyle: TBalloonStyle;
+function DefaultBalloonStyle: TBalloonStyle;
 
 type
   /// <summary>
@@ -112,7 +112,7 @@ type
     /// <param name="ADurationMs">자동으로 사라질 때까지의 시간(밀리초). 0 이하면 자동 닫힘 없음.</param>
     procedure Show(const AAnchorScreenRect: TRect; const AText: string; ADurationMs: Integer = 1800);
 
-    /// <summary>말풍선 외형 스타일. 기본값은 SCDefaultBalloonStyle 입니다.</summary>
+    /// <summary>말풍선 외형 스타일. 기본값은 DefaultBalloonStyle 입니다.</summary>
     property Style: TBalloonStyle read FStyle write FStyle;
   end;
 
@@ -135,7 +135,7 @@ const
   PAD_Y = 10;           // 본문 상하 안쪽 여백
   GAP   = 2;            // 앵커와 꼭지점 끝 사이 간격
 
-function SCDefaultBalloonStyle: TBalloonStyle;
+function DefaultBalloonStyle: TBalloonStyle;
 begin
   Result.CornerRadius := 7;
   Result.ArrowSize    := 8;
@@ -194,7 +194,7 @@ constructor TBalloonTip.Create;
 begin
   inherited Create;
 
-  FStyle := SCDefaultBalloonStyle;
+  FStyle := DefaultBalloonStyle;
   EnsureClass;
   { 포커스를 절대 받지 않는 레이어드/최상위/클릭통과 팝업 }
   FHandle := CreateWindowEx(
@@ -335,12 +335,12 @@ begin
   var LBalloonStyle := TStyleManager.Instance.Resolve(TBalloonTip, '', ssNormal, nil, 0, '');
 
   if FStyle.BackColor = clNone then
-    SCResolveColor(LBalloonStyle.Bg, Theme('required.border'), LBg)
+    ResolveStyleColor(LBalloonStyle.Bg, Theme('required.border'), LBg)
   else
     LBg := FStyle.BackColor;
 
   if FStyle.BorderColor = clNone then
-    SCResolveColor(LBalloonStyle.BorderColor, Theme('required.border'), LBorder)
+    ResolveStyleColor(LBalloonStyle.BorderColor, Theme('required.border'), LBorder)
   else
     LBorder := FStyle.BorderColor;
 
@@ -400,7 +400,7 @@ begin
       AD2D.FillRoundRect(LBodyRect, LCorner, LBg, FStyle.BackAlpha);
 
       { 테두리 — 본문 외곽선 }
-      AD2D.DrawRoundRectOutline(LBodyRect, LCorner, LBorder, FStyle.BorderAlpha, SC_STROKE_THIN);
+      AD2D.DrawRoundRectOutline(LBodyRect, LCorner, LBorder, FStyle.BorderAlpha, STROKE_THIN);
 
       { 주의: <b>꼭지점은 외곽선 <u>뒤에</u> 채운다.</b> 먼저 채우면 본문 외곽선이 꼭지점
         밑변을 <b>가로질러</b> 그려져, 말풍선이 아니라 <b>사각형과 삼각형이 따로</b>
@@ -411,8 +411,8 @@ begin
         LBg, FStyle.BackAlpha);
 
       { 꼭지점 두 빗변(밑변은 본문과 이어지므로 그리지 않는다) }
-      AD2D.DrawLine(LP2.X, LP2.Y, LP1.X, LP1.Y, LBorder, FStyle.BorderAlpha, SC_STROKE_THIN);
-      AD2D.DrawLine(LP1.X, LP1.Y, LP3.X, LP3.Y, LBorder, FStyle.BorderAlpha, SC_STROKE_THIN);
+      AD2D.DrawLine(LP2.X, LP2.Y, LP1.X, LP1.Y, LBorder, FStyle.BorderAlpha, STROKE_THIN);
+      AD2D.DrawLine(LP1.X, LP1.Y, LP3.X, LP3.Y, LBorder, FStyle.BorderAlpha, STROKE_THIN);
 
       { 텍스트 — 본문 영역 중앙 정렬(가로/세로) }
       AD2D.SetFont(LFontName, FStyle.FontSize);

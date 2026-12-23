@@ -145,7 +145,7 @@ constructor TStartedProgram.Create(const AProgram: string; const AArguments: TAr
   const AEnvironment: TArray<string>; AHidden: Boolean);
 begin
   inherited Create;
-  var CommandLine := SCBuildCmdLine(AProgram, AArguments);
+  var CommandLine := BuildCmdLine(AProgram, AArguments);
   UniqueString(CommandLine);
   var Startup := Default(STARTUPINFOW);
   Startup.cb := SizeOf(Startup);

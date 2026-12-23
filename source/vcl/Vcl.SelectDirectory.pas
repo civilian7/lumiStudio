@@ -25,7 +25,7 @@ uses
 /// <returns>
 ///   사용자가 선택하면 True
 /// </returns>
-function SCSelectDir(const ATitle: string; const AInitialDir: string; out ASelectedDir: string): Boolean;
+function SelectDir(const ATitle: string; const AInitialDir: string; out ASelectedDir: string): Boolean;
 
 implementation
 
@@ -38,7 +38,7 @@ uses
   Vcl.Dialogs;
 {$ENDREGION}
 
-function SCSelectDir(const ATitle: string; const AInitialDir: string; out ASelectedDir: string): Boolean;
+function SelectDir(const ATitle: string; const AInitialDir: string; out ASelectedDir: string): Boolean;
 begin
   Result := False;
   ASelectedDir := '';

@@ -2452,5 +2452,5 @@ begin
 end;
 
 initialization
-  SCRegisterResStrings('IdeStrings', IdeStringItems);
+  RegisterLangStrings('IdeStrings', IdeStringItems);
 end.

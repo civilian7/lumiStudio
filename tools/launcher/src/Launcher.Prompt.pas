@@ -223,12 +223,12 @@ begin
   var Found := GRelease.Found and not GSkipped;
   if Found then
   begin
-    var Measured := SCMeasureBegin(CurrentPPI);
+    var Measured := MeasureBegin(CurrentPPI);
     try
       Measured.SetFont(Font.Name, 9, True);
       Width := Measured.TextWidth('v' + GRelease.Version) + Sc(20);
     finally
-      SCMeasureEnd;
+      MeasureEnd;
     end;
     Hint := '새 버전 ' + GRelease.Version + ' 사용 가능';
     ShowHint := True;
@@ -385,7 +385,7 @@ end;
 
 procedure TNotesView.Measure;
 begin
-  var Canvas := SCMeasureBegin(CurrentPPI);
+  var Canvas := MeasureBegin(CurrentPPI);
   try
     var Top := Sc(8);
     for var I := 0 to High(FLines) do
@@ -399,7 +399,7 @@ begin
     end;
     Height := Top + Sc(6);
   finally
-    SCMeasureEnd;
+    MeasureEnd;
   end;
 end;
 

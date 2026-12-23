@@ -82,13 +82,13 @@ type
 /// </remarks>
 /// <param name="AControl">시작 컨트롤. <c>nil</c> 이면 <c>Screen.ActiveControl</c> 부터.</param>
 /// <returns>찾은 계약. 없으면 <c>nil</c>.</returns>
-function SCFindEditTarget(AControl: TWinControl = nil): IEditTarget;
+function FindEditTarget(AControl: TWinControl = nil): IEditTarget;
 
-/// <summary>편집 계약을 구현한 컨트롤 자신을 찾는다 — <see cref="SCFindEditTarget"/> 와 같은 길로 거슬러 올라간다.</summary>
+/// <summary>편집 계약을 구현한 컨트롤 자신을 찾는다 — <see cref="FindEditTarget"/> 와 같은 길로 거슬러 올라간다.</summary>
 /// <remarks>같은 컨트롤에서 다른 계약(<see cref="IUndoTarget"/>)을 함께 물을 때 쓴다.</remarks>
 /// <param name="AControl">시작 컨트롤. <c>nil</c> 이면 <c>Screen.ActiveControl</c> 부터.</param>
 /// <returns>찾은 컨트롤. 없으면 <c>nil</c>.</returns>
-function SCFindEditControl(AControl: TWinControl = nil): TControl;
+function FindEditControl(AControl: TWinControl = nil): TControl;
 
 /// <summary>글자를 고치는 칸이 스스로 쓰는 키인가(글자, Del·Backspace, 캐럿 이동, Ctrl+C·X·V·A·Z·Y). 이런 키는 폼의
 ///   액션·메뉴 단축키보다 칸이 먼저 받는다.</summary>
@@ -139,7 +139,7 @@ begin
   end;
 end;
 
-function SCFindEditTarget(AControl: TWinControl): IEditTarget;
+function FindEditTarget(AControl: TWinControl): IEditTarget;
 begin
   Result := nil;
 
@@ -162,7 +162,7 @@ begin
   Result := nil;
 end;
 
-function SCFindEditControl(AControl: TWinControl): TControl;
+function FindEditControl(AControl: TWinControl): TControl;
 begin
   Result := AControl;
   if not Assigned(Result) then

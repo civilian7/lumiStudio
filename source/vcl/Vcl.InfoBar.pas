@@ -210,7 +210,7 @@ begin
   TabStop := True;
 
   FClosable := True;
-  FFocusPart := SCNoPart;
+  FFocusPart := NO_PART;
   FSeverity := isInfo;
   FTitlePlacement := ibtInline;
   Width := 360;
@@ -279,7 +279,7 @@ begin
   begin
     FHotClose := False;
     FHotAction := False;
-    ChangeHotPart(SCNoPart);
+    ChangeHotPart(NO_PART);
     Invalidate;
   end;
 end;
@@ -420,7 +420,7 @@ begin
 
   if (AKey = VK_RETURN) or (AKey = VK_SPACE) then
   begin
-    if FFocusPart <> SCNoPart then
+    if FFocusPart <> NO_PART then
     begin
       ActivatePart(FFocusPart);
     end;
@@ -521,7 +521,7 @@ begin
     end
     else
     begin
-      ChangeHotPart(SCNoPart);
+      ChangeHotPart(NO_PART);
     end;
 
     Invalidate;
@@ -542,10 +542,10 @@ begin
       (FBHtml 이 FBControls 를 requires 하므로 여기서 엔진을 직접 부르면 순환이다.)
       주의: span 엔진을 <b>직접 부르는 폴백</b>을 따로 두지 않는다 — 기본 구현과 같은 일을 하는
       코드가 두 벌이 된다. }
-    var LRich := SCRichTextRenderer;
+    var LRich := RichTextRenderer;
     if LRich <> nil then
     begin
-      LRich.Draw(D2D, FText, ARect, SCRichTextStyle(AColor, Font.Name, Font.Size));
+      LRich.Draw(D2D, FText, ARect, RichTextStyle(AColor, Font.Name, Font.Size));
       Exit;
     end;
   end;
@@ -579,7 +579,7 @@ begin
 
   { 배경 box(radius 4) + 테두리 — 미지정 시 기존 Theme 폴백 = 회귀 0 }
   StyleFillBox(ClientRect, LStyle, Theme('bg.secondary'), 4);
-  StyleDrawBorder(ClientRect, LStyle, SC_STYLE_TRANSPARENT, 1.0, 4);
+  StyleDrawBorder(ClientRect, LStyle, STYLE_TRANSPARENT, 1.0, 4);
 
   { 좌측 심각도 막대(글리프 — 기존 유지) }
   D2D.FillRect(Rect(0, 0, Sc(CBarW), Height), LSevColor);
@@ -605,7 +605,7 @@ begin
   { 제목 + 본문 — 제목은 본체 Fg, 본문(부제)은 ::description(Button::description 과
     같은 개념) 재사용. 미지정 시 기존 리터럴 = 회귀 0. }
   var LTitleFg: TColor;
-  SCResolveColor(LStyle.Fg, Theme('text'), LTitleFg);
+  ResolveStyleColor(LStyle.Fg, Theme('text'), LTitleFg);
 
   if FTitle <> '' then
   begin
@@ -625,7 +625,7 @@ begin
       begin
         var LDescStyle := ResolvedPartStyle('description', LState);
         var LDescFg: TColor;
-        SCResolveColor(LDescStyle.Fg, Theme('text.secondary'), LDescFg);
+        ResolveStyleColor(LDescStyle.Fg, Theme('text.secondary'), LDescFg);
 
         { 주의: <c>Height</c> 까지 준다 — 남은 높이만큼 접힌다. 모자라면 아래가 잘리는데,
           그것은 부른 쪽이 높이를 넉넉히 줘서 풀 문제다(컨트롤이 스스로 늘지 않는다). }
@@ -644,7 +644,7 @@ begin
       begin
         var LDescStyle := ResolvedPartStyle('description', LState);
         var LDescFg: TColor;
-        SCResolveColor(LDescStyle.Fg, Theme('text.secondary'), LDescFg);
+        ResolveStyleColor(LDescStyle.Fg, Theme('text.secondary'), LDescFg);
         DrawBody(Rect(LTitleRight + Sc(8), 0, LTextRight, Height), LDescFg);
       end;
     end;
@@ -666,21 +666,21 @@ begin
     var LHoverStyle := ResolvedPartStyle('button', ssHover);
 
     var LActBgN: TColor;
-    SCResolveColor(LNormalStyle.Bg, Theme('button.bg'), LActBgN);
+    ResolveStyleColor(LNormalStyle.Bg, Theme('button.bg'), LActBgN);
     var LActBgH: TColor;
-    SCResolveColor(LHoverStyle.Bg, Theme('button.hover'), LActBgH);
+    ResolveStyleColor(LHoverStyle.Bg, Theme('button.hover'), LActBgH);
     D2D.FillRoundRect(LAR, Sc(4), BlendPartColor(LActBgN, LActBgH, LActT));
 
     var LActBorderN: TColor;
-    SCResolveColor(LNormalStyle.BorderColor, Theme('border'), LActBorderN);
+    ResolveStyleColor(LNormalStyle.BorderColor, Theme('border'), LActBorderN);
     var LActBorderH: TColor;
-    SCResolveColor(LHoverStyle.BorderColor, Theme('border'), LActBorderH);
+    ResolveStyleColor(LHoverStyle.BorderColor, Theme('border'), LActBorderH);
     D2D.DrawRoundRectOutline(LAR, Sc(4), BlendPartColor(LActBorderN, LActBorderH, LActT), 0.5);
 
     var LActFgN: TColor;
-    SCResolveColor(LNormalStyle.Fg, Theme('button.fg'), LActFgN);
+    ResolveStyleColor(LNormalStyle.Fg, Theme('button.fg'), LActFgN);
     var LActFgH: TColor;
-    SCResolveColor(LHoverStyle.Fg, Theme('button.fg'), LActFgH);
+    ResolveStyleColor(LHoverStyle.Fg, Theme('button.fg'), LActFgH);
     var LActFg := BlendPartColor(LActFgN, LActFgH, LActT);
     D2D.DrawTextRect(LAR, FActionCaption, taCenter, LActFg);
 
@@ -705,12 +705,12 @@ begin
     begin
       var LCloseHover := ResolvedPartStyle('button', ssHover);
       var LCloseHoverBg: TColor;
-      SCResolveColor(LCloseHover.Bg, Theme('text'), LCloseHoverBg);
+      ResolveStyleColor(LCloseHover.Bg, Theme('text'), LCloseHoverBg);
       D2D.FillCircle(LCR.CenterPoint.X, LCR.CenterPoint.Y, Sc(CCloseSize) div 2 + 1, LCloseHoverBg, LCloseAlpha);
     end;
 
     var LCloseFg: TColor;
-    SCResolveColor(LCloseNormal.Fg, Theme('text.secondary'), LCloseFg);
+    ResolveStyleColor(LCloseNormal.Fg, Theme('text.secondary'), LCloseFg);
 
     var LClose := SvgIcons.Get('close');
     if LClose <> nil then

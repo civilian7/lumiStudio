@@ -334,7 +334,7 @@ begin
     Exit(False);
 
   { sqlite3_get_autocommit: 1=autocommit ON(트랜잭션 외부), 0=tx 내부. }
-  Result := SCSQL_IsAutoCommit(FDatabase.Handle) = 0;
+  Result := LumiSqlite_IsAutoCommit(FDatabase.Handle) = 0;
 end;
 
 function TSQLiteConnection.GetFilePath: string;
@@ -365,19 +365,19 @@ begin
     Exit;
   end;
 
-  var LTotalBefore := SCSQL_TotalChanges(LDb);
-  LRC := SCSQL_PreparePrimary(LDb, PWideChar(ASQL), LStmt, nil);
-  if LRC <> SCSQL_OK then
+  var LTotalBefore := LumiSqlite_TotalChanges(LDb);
+  LRC := LumiSqlite_PreparePrimary(LDb, PWideChar(ASQL), LStmt, nil);
+  if LRC <> LumiSqlite_OK then
   begin
     LResult.FSuccess := False;
-    LResult.FErrorMessage := string(SCSQL_GetErrorMessage(LDb));
-    LResult.FErrorCode := SCSQL_GetErrorCode(LDb);
+    LResult.FErrorMessage := string(LumiSqlite_GetErrorMessage(LDb));
+    LResult.FErrorCode := LumiSqlite_GetErrorCode(LDb);
     LResult.FElapsedMs := LSW.Elapsed.TotalMilliseconds;
     Exit;
   end;
 
   try
-    LColCount := SCSQL_ColumnCount(LStmt);
+    LColCount := LumiSqlite_ColumnCount(LStmt);
     LResult.FIsSelect := LColCount > 0;
     LResult.FSuccess := True;
 
@@ -391,7 +391,7 @@ begin
     SetLength(LKindResolved, LColCount);
     for var I := 0 to LColCount - 1 do
     begin
-      LResult.FColumns[I] := string(SCSQL_ColumnName(LStmt, I));
+      LResult.FColumns[I] := string(LumiSqlite_ColumnName(LStmt, I));
       LResult.FColumnKinds[I] := ckNull;
       LKindResolved[I] := False;
     end;
@@ -399,14 +399,14 @@ begin
     { 행 데이터 }
     while True do
     begin
-      LRC := SCSQL_Step(LStmt);
-      if LRC = SCSQL_DONE then
+      LRC := LumiSqlite_Step(LStmt);
+      if LRC = LumiSqlite_DONE then
         Break;
 
-      if LRC <> SCSQL_ROW then
+      if LRC <> LumiSqlite_ROW then
       begin
-        LResult.FErrorMessage := string(SCSQL_GetErrorMessage(LDb));
-        LResult.FErrorCode := SCSQL_GetErrorCode(LDb);
+        LResult.FErrorMessage := string(LumiSqlite_GetErrorMessage(LDb));
+        LResult.FErrorCode := LumiSqlite_GetErrorCode(LDb);
         LResult.FSuccess := False;
         Break;
       end;
@@ -415,15 +415,15 @@ begin
       SetLength(LRow, LColCount);
       for var I := 0 to LColCount - 1 do
       begin
-        var LColType := SCSQL_ColumnType(LStmt, I);
-        if LColType = SCSQL_NULL then
-          LRow[I] := SC_NULL_MARKER
+        var LColType := LumiSqlite_ColumnType(LStmt, I);
+        if LColType = LumiSqlite_NULL then
+          LRow[I] := NULL_MARKER
         else
-        if LColType = SCSQL_BLOB then
-          LRow[I] := Format('(BLOB %s)', [FormatHumanBytes(SCSQL_ColumnBytes(LStmt, I))])
+        if LColType = LumiSqlite_BLOB then
+          LRow[I] := Format('(BLOB %s)', [FormatHumanBytes(LumiSqlite_ColumnBytes(LStmt, I))])
         else
         begin
-          var LText := SCSQL_ColumnText(LStmt, I);
+          var LText := LumiSqlite_ColumnText(LStmt, I);
           if LText <> nil then
             LRow[I] := string(LText)
           else
@@ -432,12 +432,12 @@ begin
 
         { 컬럼 종류 — 아직 미확정인 컬럼만 비-NULL 셀로 확정한다.
           첫 행이 NULL 이어도 이후 행의 실제 타입으로 갱신된다. }
-        if (not LKindResolved[I]) and (LColType <> SCSQL_NULL) then
+        if (not LKindResolved[I]) and (LColType <> LumiSqlite_NULL) then
         begin
           case LColType of
-            SCSQL_INTEGER: LResult.FColumnKinds[I] := ckInteger;
-            SCSQL_FLOAT:   LResult.FColumnKinds[I] := ckFloat;
-            SCSQL_BLOB:    LResult.FColumnKinds[I] := ckBlob;
+            LumiSqlite_INTEGER: LResult.FColumnKinds[I] := ckInteger;
+            LumiSqlite_FLOAT:   LResult.FColumnKinds[I] := ckFloat;
+            LumiSqlite_BLOB:    LResult.FColumnKinds[I] := ckBlob;
           else
             LResult.FColumnKinds[I] := ckText;
           end;
@@ -450,7 +450,7 @@ begin
 
     LResult.FChanges := TSQLiteQuery.StatementChanges(LDb, LTotalBefore);
   finally
-    SCSQL_Finalize(LStmt);
+    LumiSqlite_Finalize(LStmt);
   end;
 
   LResult.FElapsedMs := LSW.Elapsed.TotalMilliseconds;
@@ -467,12 +467,12 @@ begin
     Exit;
   end;
 
-  if SCSQL_PreparePrimary(LDb, PWideChar(ASQL), LStmt, nil) = SCSQL_OK then
+  if LumiSqlite_PreparePrimary(LDb, PWideChar(ASQL), LStmt, nil) = LumiSqlite_OK then
   try
-    if SCSQL_Step(LStmt) = SCSQL_ROW then
-      Result := SCSQL_ColumnInt64(LStmt, 0);
+    if LumiSqlite_Step(LStmt) = LumiSqlite_ROW then
+      Result := LumiSqlite_ColumnInt64(LStmt, 0);
   finally
-    SCSQL_Finalize(LStmt);
+    LumiSqlite_Finalize(LStmt);
   end;
 end;
 
@@ -487,16 +487,16 @@ begin
     Exit;
   end;
 
-  if SCSQL_PreparePrimary(LDb, PWideChar(ASQL), LStmt, nil) = SCSQL_OK then
+  if LumiSqlite_PreparePrimary(LDb, PWideChar(ASQL), LStmt, nil) = LumiSqlite_OK then
   try
-    if SCSQL_Step(LStmt) = SCSQL_ROW then
+    if LumiSqlite_Step(LStmt) = LumiSqlite_ROW then
     begin
-      var LText := SCSQL_ColumnText(LStmt, 0);
+      var LText := LumiSqlite_ColumnText(LStmt, 0);
       if LText <> nil then
         Result := string(LText);
     end;
   finally
-    SCSQL_Finalize(LStmt);
+    LumiSqlite_Finalize(LStmt);
   end;
 end;
 
@@ -548,27 +548,27 @@ begin
 
   while True do
   begin
-    LRC := SCSQL_Step(AStmt);
-    if LRC = SCSQL_DONE then
+    LRC := LumiSqlite_Step(AStmt);
+    if LRC = LumiSqlite_DONE then
       Break;
 
-    if LRC <> SCSQL_ROW then
+    if LRC <> LumiSqlite_ROW then
     begin
-      AResult.ErrorMessage := SCSQL_GetErrorMessage(FDatabase.Handle);
+      AResult.ErrorMessage := LumiSqlite_GetErrorMessage(FDatabase.Handle);
       Break;
     end;
 
     SetLength(LRow, AColCount);
     for var I := 0 to AColCount - 1 do
     begin
-      var LColType := SCSQL_ColumnType(AStmt, I);
-      if LColType = SCSQL_NULL then
-        LRow[I] := SC_NULL_MARKER
+      var LColType := LumiSqlite_ColumnType(AStmt, I);
+      if LColType = LumiSqlite_NULL then
+        LRow[I] := NULL_MARKER
       else
-      if LColType = SCSQL_BLOB then
+      if LColType = LumiSqlite_BLOB then
       begin
-        var LBlobPtr := SCSQL_ColumnBlob(AStmt, I);
-        var LBlobSize := SCSQL_ColumnBytes(AStmt, I);
+        var LBlobPtr := LumiSqlite_ColumnBlob(AStmt, I);
+        var LBlobSize := LumiSqlite_ColumnBytes(AStmt, I);
         if (LBlobPtr <> nil) and (LBlobSize > 0) then
         begin
           LRow[I] := Format('(BLOB %s)', [FormatHumanBytes(LBlobSize)]);
@@ -590,7 +590,7 @@ begin
       end
       else
       begin
-        LText := SCSQL_ColumnText(AStmt, I);
+        LText := LumiSqlite_ColumnText(AStmt, I);
         if LText <> nil then
           LRow[I] := LText
         else
@@ -628,28 +628,28 @@ begin
     Exit;
   end;
 
-  var LTotalBefore := SCSQL_TotalChanges(LDb);
+  var LTotalBefore := LumiSqlite_TotalChanges(LDb);
   try
     try
-      LRC := SCSQL_PreparePrimary(LDb, PWideChar(ASQL), FCursorStmt, nil);
-      if LRC <> SCSQL_OK then
+      LRC := LumiSqlite_PreparePrimary(LDb, PWideChar(ASQL), FCursorStmt, nil);
+      if LRC <> LumiSqlite_OK then
       begin
-        Result.ErrorMessage := SCSQL_GetErrorMessage(LDb);
+        Result.ErrorMessage := LumiSqlite_GetErrorMessage(LDb);
         FCursorStmt := nil;
         Exit;
       end;
 
-      FCursorColCount := SCSQL_ColumnCount(FCursorStmt);
+      FCursorColCount := LumiSqlite_ColumnCount(FCursorStmt);
       SetLength(FCursorCols, FCursorColCount);
       for var I := 0 to FCursorColCount - 1 do
       begin
-        LText := SCSQL_ColumnName(FCursorStmt, I);
+        LText := LumiSqlite_ColumnName(FCursorStmt, I);
         if LText <> nil then
           FCursorCols[I].Name := LText
         else
           FCursorCols[I].Name := Format('col%d', [I]);
 
-        LText := SCSQL_ColumnDeclType(FCursorStmt, I);
+        LText := LumiSqlite_ColumnDeclType(FCursorStmt, I);
         if LText <> nil then
           FCursorCols[I].DeclType := LText
         else
@@ -669,7 +669,7 @@ begin
       if not LHasMore then
       begin
         { 모든 행을 가져옴 — 커서 닫기 }
-        SCSQL_Finalize(FCursorStmt);
+        LumiSqlite_Finalize(FCursorStmt);
         FCursorStmt := nil;
       end;
 
@@ -715,7 +715,7 @@ begin
   begin
     if FDatabase <> nil then
     begin
-      SCSQL_Finalize(FCursorStmt);
+      LumiSqlite_Finalize(FCursorStmt);
     end;
 
     FCursorStmt := nil;
@@ -741,7 +741,7 @@ begin
 
     if not LHasMore then
     begin
-      SCSQL_Finalize(FCursorStmt);
+      LumiSqlite_Finalize(FCursorStmt);
       FCursorStmt := nil;
     end;
   except
@@ -756,7 +756,7 @@ procedure TSQLiteConnection.CloseCursor;
 begin
   if FCursorStmt <> nil then
   begin
-    SCSQL_Finalize(FCursorStmt);
+    LumiSqlite_Finalize(FCursorStmt);
     FCursorStmt := nil;
   end;
 end;

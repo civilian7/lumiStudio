@@ -113,16 +113,16 @@ var
   LBuf: array[0..4095] of WideChar;
   LResult: Integer;
 begin
-  LResult := SCXLSX_GetCellAsString(ASheet, ARow, ACol, LBuf, Length(LBuf));
-  if LResult = SCXLSX_OK then
+  LResult := XLSX_GetCellAsString(ASheet, ARow, ACol, LBuf, Length(LBuf));
+  if LResult = XLSX_OK then
     Exit(string(PWideChar(@LBuf[0])));
 
-  if LResult <> SCXLSX_BUFFER_TOO_SMALL then
+  if LResult <> XLSX_BUFFER_TOO_SMALL then
     Exit('');
 
   var LBig: TArray<WideChar>;
   SetLength(LBig, BIG_LEN);
-  if SCXLSX_GetCellAsString(ASheet, ARow, ACol, @LBig[0], BIG_LEN) = SCXLSX_OK then
+  if XLSX_GetCellAsString(ASheet, ARow, ACol, @LBig[0], BIG_LEN) = XLSX_OK then
     Result := string(PWideChar(@LBig[0]))
   else
     Result := '';
@@ -174,9 +174,9 @@ begin
     for var I := 1 to LSampleRows do
     begin
       LRow := AHeaderRow + I;  // 1-based
-      LCellType := SCXLSX_GetCellType(ASheet, LRow, AColIdx + 1);
+      LCellType := XLSX_GetCellType(ASheet, LRow, AColIdx + 1);
 
-      if LCellType = SCXLSX_CELL_EMPTY then
+      if LCellType = XLSX_CELL_EMPTY then
       begin
         Inc(ACol.TypeStats.NullCount);
         Continue;
@@ -195,15 +195,15 @@ begin
 
       { 타입 분류 — 엔진의 셀 타입 우선, 텍스트는 패턴 검사 }
       case LCellType of
-        SCXLSX_CELL_INTEGER:
+        XLSX_CELL_INTEGER:
           Inc(ACol.TypeStats.IntCount);
-        SCXLSX_CELL_FLOAT:
+        XLSX_CELL_FLOAT:
           Inc(ACol.TypeStats.RealCount);
-        SCXLSX_CELL_BOOLEAN:
+        XLSX_CELL_BOOLEAN:
           Inc(ACol.TypeStats.BoolCount);
-        SCXLSX_CELL_DATE:
+        XLSX_CELL_DATE:
           Inc(ACol.TypeStats.DateCount);
-        SCXLSX_CELL_STRING, SCXLSX_CELL_FORMULA:
+        XLSX_CELL_STRING, XLSX_CELL_FORMULA:
           begin
             { 텍스트 셀이지만 숫자/Bool/날짜 패턴인지 추가 검사 }
             if IsPlainInteger(LValue) then
@@ -247,7 +247,7 @@ begin
   AMeta.Name := ASheetName;
   AMeta.SheetIndex := ASheetIndex;
 
-  if SCXLSX_GetSheetDimension(ASheet, LRowCount, LColCount) <> SCXLSX_OK then
+  if XLSX_GetSheetDimension(ASheet, LRowCount, LColCount) <> XLSX_OK then
   begin
     AMeta.Issues := AMeta.Issues + ['empty'];
     Exit;
@@ -263,7 +263,7 @@ begin
   begin
     var LAny := False;
     for var C := 1 to LColCount do
-      if SCXLSX_GetCellType(ASheet, LHeaderRow, C) <> SCXLSX_CELL_EMPTY then
+      if XLSX_GetCellType(ASheet, LHeaderRow, C) <> XLSX_CELL_EMPTY then
       begin
         LAny := True;
         Break;
@@ -317,7 +317,7 @@ begin
     Exit;
   end;
 
-  LBook := SCXLSX_Open(PWideChar(AFilePath));
+  LBook := XLSX_Open(PWideChar(AFilePath));
   if LBook = nil then
   begin
     Result.LoadError := 'Failed to open XLSX file';
@@ -325,10 +325,10 @@ begin
   end;
 
   try
-    LSheetCount := SCXLSX_GetSheetCount(LBook);
+    LSheetCount := XLSX_GetSheetCount(LBook);
     if LSheetCount <= 0 then
     begin
-      SCXLSX_GetLastError(LBook, LErrBuf, Length(LErrBuf));
+      XLSX_GetLastError(LBook, LErrBuf, Length(LErrBuf));
       Result.LoadError := 'No sheets in workbook: ' +
         WideString(PWideChar(@LErrBuf[0]));
       Exit;
@@ -337,14 +337,14 @@ begin
     SetLength(Result.Sheets, LSheetCount);
     for var I := 0 to LSheetCount - 1 do
     begin
-      if SCXLSX_GetSheetName(LBook, I, LNameBuf, Length(LNameBuf)) <> SCXLSX_OK then
+      if XLSX_GetSheetName(LBook, I, LNameBuf, Length(LNameBuf)) <> XLSX_OK then
       begin
         Result.Sheets[I].Name := Format('Sheet%d', [I + 1]);
         Continue;
       end;
       LSheetName := WideString(PWideChar(@LNameBuf[0]));
 
-      LSheet := SCXLSX_OpenSheet(LBook, I);
+      LSheet := XLSX_OpenSheet(LBook, I);
       if LSheet = nil then
       begin
         Result.Sheets[I].Name := LSheetName;
@@ -354,11 +354,11 @@ begin
       try
         AnalyzeSheet(LSheet, LSheetName, I, Result.Sheets[I]);
       finally
-        SCXLSX_CloseSheet(LSheet);
+        XLSX_CloseSheet(LSheet);
       end;
     end;
   finally
-    SCXLSX_Close(LBook);
+    XLSX_Close(LBook);
   end;
 end;
 

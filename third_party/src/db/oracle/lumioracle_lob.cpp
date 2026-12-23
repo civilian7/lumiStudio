@@ -16,18 +16,18 @@
 int LobRead(OracleStmt* AStmt, int ACol, void* ABuf, int ABufSize, int* AOutLen)
 {
     if (!AStmt || !ABuf || ABufSize <= 0 || !AOutLen)
-        return SCORA_MISUSE;
+        return LumiOracle_MISUSE;
     *AOutLen = 0;
 
     if (ACol < 0 || ACol >= AStmt->colCount)
-        return SCORA_MISUSE;
+        return LumiOracle_MISUSE;
 
     auto& LDef = AStmt->defines[ACol];
     if (!LDef.isLob || !LDef.lobLocator)
-        return SCORA_MISUSE;
+        return LumiOracle_MISUSE;
 
     if (LDef.indicator == -1)
-        return SCORA_OK;  /* NULL LOB */
+        return LumiOracle_OK;  /* NULL LOB */
 
     auto* LDB = AStmt->db;
 
@@ -38,11 +38,11 @@ int LobRead(OracleStmt* AStmt, int ACol, void* ABuf, int ABufSize, int* AOutLen)
     if (LRC != OCI_SUCCESS && LRC != OCI_SUCCESS_WITH_INFO)
     {
         SetErrorFromOCI(LDB, LDB->errWorker);
-        return SCORA_ERROR;
+        return LumiOracle_ERROR;
     }
 
     if (LLobLen == 0)
-        return SCORA_OK;
+        return LumiOracle_OK;
 
     /* Read LOB data.
        - BLOB  → byte mode (csid=0, byte amount).
@@ -85,7 +85,7 @@ int LobRead(OracleStmt* AStmt, int ACol, void* ABuf, int ABufSize, int* AOutLen)
         && LRC != OCI_NEED_DATA)
     {
         SetErrorFromOCI(LDB, LDB->errWorker);
-        return SCORA_ERROR;
+        return LumiOracle_ERROR;
     }
 
     if (LIsChar)
@@ -93,7 +93,7 @@ int LobRead(OracleStmt* AStmt, int ACol, void* ABuf, int ABufSize, int* AOutLen)
     else
         *AOutLen = (int)LByteAmt;
 
-    return SCORA_OK;
+    return LumiOracle_OK;
 }
 
 /* ================================================================ */
@@ -131,7 +131,7 @@ static bool ExecWorkerPLSQL(OracleDB* ADB, const wchar_t* ASQL)
     sword LRC = OCIHandleAlloc(ADB->env, (void**)&LStmt, OCI_HTYPE_STMT, 0, nullptr);
     if (LRC != OCI_SUCCESS)
     {
-        SetError(ADB, SCORA_NOMEM, L"OCIHandleAlloc(stmt) failed");
+        SetError(ADB, LumiOracle_NOMEM, L"OCIHandleAlloc(stmt) failed");
         return false;
     }
 
@@ -242,7 +242,7 @@ static std::wstring CaptureDbmsOutput(OracleDB* ADB)
 
 int ExecBlock(OracleDB* ADB, const wchar_t* ASQL)
 {
-    if (!ADB || !ASQL) return SCORA_MISUSE;
+    if (!ADB || !ASQL) return LumiOracle_MISUSE;
 
     /* Enable DBMS_OUTPUT */
     ExecWorkerPLSQL(ADB,
@@ -250,7 +250,7 @@ int ExecBlock(OracleDB* ADB, const wchar_t* ASQL)
 
     /* Execute the user's PL/SQL block */
     if (!ExecWorkerPLSQL(ADB, ASQL))
-        return SCORA_ERROR;
+        return LumiOracle_ERROR;
 
     /* Capture DBMS_OUTPUT (captured on the worker connection before taking the
        state lock — CaptureDbmsOutput runs OCI calls of its own). */
@@ -261,7 +261,7 @@ int ExecBlock(OracleDB* ADB, const wchar_t* ASQL)
     ADB->lastErrorCode = 0;
     ADB->lastError.clear();
     ReleaseSRWLockExclusive(&ADB->stateLock);
-    return SCORA_OK;
+    return LumiOracle_OK;
 }
 
 /* ================================================================ */

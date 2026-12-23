@@ -312,5 +312,5 @@ begin
 end;
 
 initialization
-  SCRegisterResStrings('IdeThemeStrings', ThemeStringItems);
+  RegisterLangStrings('IdeThemeStrings', ThemeStringItems);
 end.

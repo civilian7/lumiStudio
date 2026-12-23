@@ -82,7 +82,7 @@ var
   ///   없이도 관문이 제대로 걸렸는지 확인하려면 이 구분이 있어야 한다.</para>
   ///   <para>어느 스레드에서든 불릴 수 있다. UI 를 건드린다면 <c>TThread.Queue</c> 로 넘길 것.</para>
   /// </remarks>
-  SCUIANotifyLog: TUIANotifyLogProc;
+  UIANotifyLog: TUIANotifyLogProc;
 
 type
   /// <summary>
@@ -148,7 +148,7 @@ type
   TValidateInputEvent = procedure(Sender: TObject; var AError: string) of object;
 
   /// <summary>
-  ///   오류 사유가 힌트를 덮어쓰는 동안 앱의 원래 힌트를 보관하는 자리. <see cref="SCApplyErrorHint"/> 와 짝.
+  ///   오류 사유가 힌트를 덮어쓰는 동안 앱의 원래 힌트를 보관하는 자리. <see cref="ApplyErrorHint"/> 와 짝.
   /// </summary>
   TSavedHint = record
     Hint: string;
@@ -167,7 +167,7 @@ type
 /// <param name="AControl">힌트를 바꿀 컨트롤.</param>
 /// <param name="AError">세울 사유. 빈 문자열이면 되돌린다.</param>
 /// <param name="ASaved">원래 힌트 보관소(컨트롤이 필드로 든다).</param>
-procedure SCApplyErrorHint(AControl: TControl; const AError: string; var ASaved: TSavedHint);
+procedure ApplyErrorHint(AControl: TControl; const AError: string; var ASaved: TSavedHint);
 
 type
   /// <summary>
@@ -518,7 +518,7 @@ type
     /// <param name="AX">클라이언트 x.</param>
     /// <param name="AY">클라이언트 y.</param>
     /// <remarks>
-    ///   돌려주면 그 자리를 왼쪽 단추로 누를 때 요소가 Object Inspector 에 올라가고(<see cref="SCDesignHooks"/>),
+    ///   돌려주면 그 자리를 왼쪽 단추로 누를 때 요소가 Object Inspector 에 올라가고(<see cref="DesignHooks"/>),
     ///   끌어 같은 컬렉션의 다른 요소 위에 놓으면 순서가 바뀌고(<see cref="DesignMoveItem"/>), 더블클릭은
     ///   컴포넌트 편집기를 연다.
     /// </remarks>
@@ -551,7 +551,7 @@ type
     function  DesignItemRect(AItem: TPersistent): TRect; virtual;
     /// <summary>토큰(96DPI px)을 실제 픽셀로 바꿀 때 넘기는 <b>유효 PPI</b> — DPI × 앱 줌.</summary>
     /// <remarks>
-    ///   주의: <c>SCControlHeight</c>·<c>SCTypeSize</c> 같은 토큰 함수에 <c>CurrentPPI</c> 를
+    ///   주의: <c>ControlHeightFor</c>·<c>TypeScaleSize</c> 같은 토큰 함수에 <c>CurrentPPI</c> 를
     ///   그대로 넘기면 <b>앱 줌을 놓친다</b>. 더 나쁜 것은 그것이 <c>ApplyDensity</c> 에서
     ///   불린다는 점이다 — 줌으로 커진 글꼴·높이를 <b>토큰 값으로 되돌려 놓는다.</b>
     ///   실측: 갤러리 데모에서 라벨은 커지고 에디트만 원래 크기로 남았는데,
@@ -559,7 +559,7 @@ type
     ///   <para>주의: 글꼴 <b>pt</b> 에는 이것을 쓰지 않는다 — pt→px 는 캔버스가 <c>PPI</c> 로
     ///   하므로 여기서 DPI 를 또 곱하면 두 배가 된다. pt 에는 <c>ZoomFactor</c> 만 곱한다.</para>
     /// </remarks>
-    function  ScPPI: Integer;
+    function  ControlPPI: Integer;
     /// <summary>앱 줌(<c>ZoomPercent</c>) 누적 배율. 1.0 = 줌 없음.</summary>
     /// <remarks>
     ///   주의: <b>앱 줌은 <c>CurrentPPI</c> 를 바꾸지 않는다.</b> VCL 의
@@ -756,7 +756,7 @@ type
     procedure InitD2D;
     /// <summary>이 컨트롤을 창 렌더타깃(HWND)으로 그릴지.</summary>
     /// <remarks>
-    ///   전역 <see cref="SCUseHwndRenderTarget"/> 이 켜져 있어도 창 없는 자식(라벨 등)을 품은
+    ///   전역 <see cref="UseHwndRenderTarget"/> 이 켜져 있어도 창 없는 자식(라벨 등)을 품은
     ///   컨테이너는 DC 렌더타깃에 남는다 — 그래픽 자식은 부모 DC 에 따로 그려져, 부모가 창에 직접
     ///   그리면 호버마다 깜빡인다(DC 쪽은 VCL 더블 버퍼로 막는다).
     /// </remarks>
@@ -858,7 +858,7 @@ type
     /// <param name="ATo">새 상태.</param>
     /// <remarks>
     ///   <para>기본 구현은 "빠져나오는 길"(<c>ATo = ssNormal</c>)만 구분해
-    ///   <see cref="SCStateTransitionOutMs"/> 를 쓰고, 나머지는 <see cref="SCStateTransitionMs"/> 다.</para>
+    ///   <see cref="StateFadeOutMs"/> 를 쓰고, 나머지는 <see cref="StateFadeMs"/> 다.</para>
     ///
     ///   <para>컨트롤이 재정의하면 상태쌍마다 다르게 줄 수 있다 — WPF 의
     ///   <c>VisualTransition</c> 이 상태쌍별 시간을 두는 것과 같은 자리다.
@@ -900,7 +900,7 @@ type
     /// </remarks>
     function  HotPartStyle(const APart: string; APartId: Integer; ASelected: Boolean): TResolvedStyle;
 
-    /// <summary>지금 hot 인 부분의 ID. 아무 것도 hot 이 아니면 <see cref="SCNoPart"/>.</summary>
+    /// <summary>지금 hot 인 부분의 ID. 아무 것도 hot 이 아니면 <see cref="NO_PART"/>.</summary>
     property HotPart: Integer read GetHotPart;
 
     /// <summary>
@@ -1032,7 +1032,7 @@ type
     ///   대신 가상 메서드 <c>SetParent</c> 를 override 한다 — 스트리밍 중(<c>csLoading</c>)에는
     ///   <c>Loaded</c> 가 처리하므로 건너뛴다.
     ///   주의: <c>UpdateDensity(True)</c> 로 부른다 — 런타임 생성 컨트롤은 이 경로로만 부모 체인이
-    ///   생기므로, 전역 <c>SCControlDensity</c> 기본값을 적용할 유일한 지점이다(.dfm 높이가
+    ///   생기므로, 전역 <c>ControlDensity</c> 기본값을 적용할 유일한 지점이다(.dfm 높이가
     ///   없는 컨트롤이기 때문에 안전하다).
     /// </summary>
     procedure SetParent(AParent: TWinControl); override;
@@ -1321,7 +1321,7 @@ type
     ///   지정이 없으면 <b>크기를 건드리지 않는다</b> — 기존 폼 무회귀를 위해서다.
     /// </summary>
     /// <param name="AAllowGlobal">
-    ///   <b>주의: <c>SetParent</c> 에서만 <c>True</c> 를 넘긴다.</b> 전역 <c>SCControlDensity</c>
+    ///   <b>주의: <c>SetParent</c> 에서만 <c>True</c> 를 넘긴다.</b> 전역 <c>ControlDensity</c>
     ///   기본값을 크기에 적용해도 되는지 여부 — 런타임 생성 컨트롤(<c>.dfm</c> 높이가 없다)에만
     ///   허용한다. <c>Loaded</c>·<c>SetDensity</c>·<see cref="PropagateDensity"/> 경로는 이
     ///   인자 없이(기본값 <c>False</c>) 부른다 — 디자이너로 배치한 컨트롤의 <c>.dfm</c> 높이를
@@ -1407,7 +1407,7 @@ type
     ///   상태가 바뀔 때 색을 <b>서서히</b> 넘길지(마우스 올림·누름 등).
     /// </summary>
     /// <remarks>
-    ///   <para>기본값은 전역 <see cref="SCAnimateStateChangesDefault"/> 를 따릅니다 — 앱 전체를
+    ///   <para>기본값은 전역 <see cref="AnimateStateChangesDefault"/> 를 따릅니다 — 앱 전체를
     ///   한 줄로 끌 수 있습니다. Windows 의 "애니메이션 효과 표시"를 끈 환경에서는 이 값과
     ///   무관하게 전환이 생략됩니다(엔진이 판단).</para>
     ///
@@ -1562,7 +1562,7 @@ type
     function IsSCFontStored: Boolean;
     /// <summary>토큰(96DPI px)을 실제 픽셀로 바꿀 때 넘기는 <b>유효 PPI</b> — DPI × 앱 줌.</summary>
     /// <remarks>
-    ///   주의: <c>SCControlHeight</c>·<c>SCTypeSize</c> 같은 토큰 함수에 <c>CurrentPPI</c> 를
+    ///   주의: <c>ControlHeightFor</c>·<c>TypeScaleSize</c> 같은 토큰 함수에 <c>CurrentPPI</c> 를
     ///   그대로 넘기면 <b>앱 줌을 놓친다</b>. 더 나쁜 것은 그것이 <c>ApplyDensity</c> 에서
     ///   불린다는 점이다 — 줌으로 커진 글꼴·높이를 <b>토큰 값으로 되돌려 놓는다.</b>
     ///   실측: 갤러리 데모에서 라벨은 커지고 에디트만 원래 크기로 남았는데,
@@ -1570,7 +1570,7 @@ type
     ///   <para>주의: 글꼴 <b>pt</b> 에는 이것을 쓰지 않는다 — pt→px 는 캔버스가 <c>PPI</c> 로
     ///   하므로 여기서 DPI 를 또 곱하면 두 배가 된다. pt 에는 <c>ZoomFactor</c> 만 곱한다.</para>
     /// </remarks>
-    function  ScPPI: Integer;
+    function  ControlPPI: Integer;
     /// <summary>앱 줌(<c>ZoomPercent</c>) 누적 배율. 1.0 = 줌 없음.</summary>
     /// <remarks>
     ///   주의: <b>앱 줌은 <c>CurrentPPI</c> 를 바꾸지 않는다.</b> VCL 의
@@ -1939,13 +1939,13 @@ const
   ///   주의: 값을 여기 한 곳에 둔다. 컨트롤마다 상수를 따로 가지면 나란히 놓았을 때
   ///   2px 씩 어긋난다.
   ///
-  ///   주의: <b>패널 제목 헤더는 이 값이 아니라</b> <see cref="SC_PANEL_HEADER_HEIGHT"/> 를 쓴다 —
+  ///   주의: <b>패널 제목 헤더는 이 값이 아니라</b> <see cref="PANEL_HEADER_HEIGHT"/> 를 쓴다 —
   ///   머리글 띠는 행과 같은 밀도여야 하고, 제목 헤더는 아이콘·검색창을 담아야 해서 성격이 다르다.
   ///
   ///   주의: <b>일부러 맞추지 않은 것</b> — <c>TCustomTreeView</c> 30(검색 상자를 담는 스트립이라
   ///   입력 컨트롤 높이에 종속) · <c>TLogViewer</c>(줄 높이 종속).
   /// </remarks>
-  SC_HEADER_HEIGHT = 26;
+  HEADER_HEIGHT = 26;
 
   /// <summary>
   ///   <b>패널 제목 헤더</b> 표준 높이(96DPI 논리 px). 컨트롤 위쪽에 제목·아이콘·검색창을 담는
@@ -1959,7 +1959,7 @@ const
   ///   <c>TContentPanel</c> 이 폰트 기준으로 자동 계산하던 높이(12+글자높이+12 ≈ 39)와도
   ///   거의 같아 기존 화면의 시각 변화가 가장 작다.
   /// </remarks>
-  SC_PANEL_HEADER_HEIGHT = 40;
+  PANEL_HEADER_HEIGHT = 40;
 
   /// <summary>
   ///   입력 컨트롤 오른쪽에 붙는 <b>인라인 스핀/드롭다운 버튼</b> 폭의 하한·상한(96DPI 논리 px).
@@ -1973,8 +1973,8 @@ const
   ///   주의: 값을 여기 한 곳에 둔다. 컨트롤마다 따로 두면 나란히 놓았을 때 버튼 폭이 어긋난다
   ///   (DateTimePicker 가 고정 20px 을 쓰던 시절 SpinEdit(16)과 4px 씩 달랐다).
   /// </remarks>
-  SC_SPIN_BUTTON_MIN_W = 16;
-  SC_SPIN_BUTTON_MAX_W = 22;
+  SPIN_BUTTON_MIN_W = 16;
+  SPIN_BUTTON_MAX_W = 22;
 
 /// <summary>
 ///   보더 스타일별 D2D 렌더 헬퍼. 지정한 사각형(ARect)에 ABorderStyle 에 맞춰 테두리를 그립니다.
@@ -1990,7 +1990,7 @@ const
 /// <param name="APPI">현재 DPI. 논리 메트릭(파선 간격·이중선 간격·악센트바 폭 등) 스케일에 사용.</param>
 /// <param name="AFocused">포커스/활성 상태 여부. blsFocusAccent 판정에 사용.</param>
 /// <param name="AAlpha">테두리 외곽선 알파(0.0~1.0). 기본 1.0. 카드 기본 외형은 0.5 로 그린다.</param>
-procedure SCRenderBorderStyle(AD2D: TD2DCanvas; const ARect: TRect; ABorderStyle: TBorderLineStyle;
+procedure RenderBorderStyle(AD2D: TD2DCanvas; const ARect: TRect; ABorderStyle: TBorderLineStyle;
   AColor: TColor; AWidth: Single; ARadius: Integer; APPI: Integer; AFocused: Boolean; AAlpha: Single = 1.0);
 
 /// <summary>
@@ -2016,7 +2016,7 @@ procedure SCRenderBorderStyle(AD2D: TD2DCanvas; const ARect: TRect; ABorderStyle
 ///   주의: 줄 높이에 맞춰야 하는 자리(편집기 거터의 북마크 표식)에서만 값을 준다 — 까닭은
 ///   <see cref="TD2DCanvas.DrawKbdCap"/> 의 같은 인자 설명에 있다.</param>
 /// <returns>그린 전체 너비(px). 빈 문자열이면 0.</returns>
-function SCDrawKbdShortcut(AD2D: TD2DCanvas; AX, AY: Integer; const AShortcut: string;
+function DrawShortcutText(AD2D: TD2DCanvas; AX, AY: Integer; const AShortcut: string;
   ABaseColor: TColor; ATextColor: TColor = clNone; AHeight: Integer = 0): Integer;
 
 /// <summary>
@@ -2025,7 +2025,7 @@ function SCDrawKbdShortcut(AD2D: TD2DCanvas; AX, AY: Integer; const AShortcut: s
 /// <param name="AParent">
 ///   대상 부모 컨트롤
 /// </param>
-procedure SCApplyTheme(AParent: TWinControl);
+procedure ApplyThemeTo(AParent: TWinControl);
 
 /// <summary>
 ///   AParent의 모든 자식 컨트롤에 언어를 적용합니다.
@@ -2033,7 +2033,7 @@ procedure SCApplyTheme(AParent: TWinControl);
 /// <param name="AParent">
 ///   대상 부모 컨트롤
 /// </param>
-procedure SCApplyLanguage(AParent: TWinControl);
+procedure ApplyLanguageTo(AParent: TWinControl);
 
 /// <summary>
 ///   컨트롤에 포커스를 준다. <b>포커스를 받을 수 없는 상태면 조용히 넘어간다.</b>
@@ -2047,11 +2047,11 @@ procedure SCApplyLanguage(AParent: TWinControl);
 ///   <para>SC 컨트롤은 <c>SetFocus</c> 자체가 이미 조용하므로 이 함수가 필요 없다.
 ///   표준 VCL 컨트롤이나 타입을 모르는 <c>TWinControl</c> 참조에 쓴다.</para>
 ///   <code>
-///   if not SCSetFocus(FEdit) then
+///   if not FocusIfPossible(FEdit) then
 ///     TLog.Instance.Debug('편집기가 아직 보이지 않아 포커스를 건너뛴다', 'UI');
 ///   </code>
 /// </remarks>
-function SCSetFocus(AControl: TWinControl): Boolean;
+function FocusIfPossible(AControl: TWinControl): Boolean;
 
 /// <summary>경로·URL 을 <b>가운데를 생략</b>해 주어진 폭에 맞춘다.</summary>
 /// <param name="AD2D">글자 폭을 잴 캔버스. 그릴 때와 <b>같은 폰트</b>여야 한다.</param>
@@ -2068,7 +2068,7 @@ function SCSetFocus(AControl: TWinControl): Boolean;
 ///   <para>구분자(<c>\</c> <c>/</c>)가 없거나 마지막 조각조차 안 들어가면 빈 문자열을
 ///   돌려준다 — 가운데를 자를 근거가 없는 경우다.</para>
 /// </remarks>
-function SCPathEllipsisText(AD2D: TD2DCanvas; const AText: string;
+function ShortenPathText(AD2D: TD2DCanvas; const AText: string;
   AMaxWidth: Integer): string;
 
 /// <summary>컨트롤 종류를 모르는 채 표시 글자를 넣는다.</summary>
@@ -2085,7 +2085,7 @@ function SCPathEllipsisText(AD2D: TD2DCanvas; const AText: string;
 ///   주의: <b>넣지 못하면 조용히 넘어가지 않고 예외를 낸다.</b> 「글자를 넘겼는데 화면이
 ///   비어 있는」 상태는 컴파일도 게이트도 잡지 못하고, 폼을 띄워 눈으로 봐야만 드러난다.
 /// </remarks>
-procedure SCApplyDisplayText(AControl: TControl; const AText: string);
+procedure ApplyDisplayText(AControl: TControl; const AText: string);
 
 /// <summary>96DPI 기준 논리값을 주어진 배율(PPI)로 올린다.</summary>
 /// <remarks>
@@ -2099,13 +2099,13 @@ procedure SCApplyDisplayText(AControl: TControl; const AText: string);
 /// <param name="AValue">96DPI 기준 논리값.</param>
 /// <param name="APPI">목표 배율. 보통 컨트롤의 <c>CurrentPPI</c>.</param>
 /// <returns>그 배율의 픽셀 값.</returns>
-function SCScale(AValue: Integer; APPI: Integer): Integer; overload;
+function ScaleToPPI(AValue: Integer; APPI: Integer): Integer; overload;
 /// <summary>96DPI 기준 논리값을 주어진 배율로 올린다(실수 — 선 두께·반경용).</summary>
-/// <remarks>주의: <see cref="SCScale"/> 의 정수판과 같은 규칙이다.</remarks>
+/// <remarks>주의: <see cref="ScaleToPPI"/> 의 정수판과 같은 규칙이다.</remarks>
 /// <param name="AValue">96DPI 기준 논리값.</param>
 /// <param name="APPI">목표 배율.</param>
 /// <returns>그 배율의 픽셀 값.</returns>
-function SCScale(AValue: Single; APPI: Integer): Single; overload;
+function ScaleToPPI(AValue: Single; APPI: Integer): Single; overload;
 
 var
   /// <summary>
@@ -2115,10 +2115,10 @@ var
   ///   앱 전체에서 상태 전환을 끄려면 폼을 만들기 전에 False 로 두면 된다.
   ///   주의: 이미 만들어진 컨트롤에는 영향이 없다(생성 시점에 한 번 읽는다).
   /// </remarks>
-  SCAnimateStateChangesDefault: Boolean = True;
+  AnimateStateChangesDefault: Boolean = True;
 
   /// <summary>
-  ///   SC 컨트롤을 창 렌더타깃(HWND)으로 그릴지. 기본 <c>True</c>(<c>SC_USE_COMPOSITED</c> 빌드는 False).
+  ///   SC 컨트롤을 창 렌더타깃(HWND)으로 그릴지. 기본 <c>True</c>(<c>USE_COMPOSITED</c> 빌드는 False).
   /// </summary>
   /// <remarks>
   ///   DC 렌더타깃은 그릴 때마다 BeginDraw ≈1.5ms + EndDraw ≈1ms 를 고정으로 낸다 — 창 렌더타깃은
@@ -2127,25 +2127,25 @@ var
   ///   (<see cref="TCustomControl.WantsHwndCanvas"/>). 디자이너에서도 DC 다.</para>
   ///   <para>주의: <b>끄는 것이 맞는 경우</b>: 컨트롤을 VCL <c>PaintTo</c>·<c>WM_PRINTCLIENT</c> 로
   ///   비트맵에 떠 내는 코드가 있을 때(빈 그림이 된다 — <c>TD2DBitmapCanvas</c> 로 그릴 것),
-  ///   <c>SC_USE_COMPOSITED</c>(폼의 <c>WS_EX_COMPOSITED</c>)를 켠 빌드.
+  ///   <c>USE_COMPOSITED</c>(폼의 <c>WS_EX_COMPOSITED</c>)를 켠 빌드.
   ///   <c>PrintWindow(PW_RENDERFULLCONTENT)</c> 캡처는 정상이다.</para>
   ///   <para>폼을 만들기 전에 정한다. 이미 그려진 컨트롤은 다음 그리기에서 옮겨 간다.</para>
   /// </remarks>
-  SCUseHwndRenderTarget: Boolean = {$IFDEF SC_USE_COMPOSITED}False{$ELSE}True{$ENDIF};
+  UseHwndRenderTarget: Boolean = {$IFDEF USE_COMPOSITED}False{$ELSE}True{$ENDIF};
 
   /// <summary>상태 전환에 쓸 시간(밀리초).</summary>
   /// <remarks>짧아야 한다 — 길면 반응이 굼떠 보인다. 120~180ms 가 무난하다.</remarks>
-  SCStateTransitionMs: Integer = 140;
+  StateFadeMs: Integer = 140;
 
   /// <summary>
-  ///   상태에서 <b>빠져나올 때</b> 쓸 시간(밀리초). 음수(기본)면 <see cref="SCStateTransitionMs"/> 와 같습니다.
+  ///   상태에서 <b>빠져나올 때</b> 쓸 시간(밀리초). 음수(기본)면 <see cref="StateFadeMs"/> 와 같습니다.
   /// </summary>
   /// <remarks>
   ///   들어올 때는 즉각적이고 나갈 때는 여운이 남는 편이 자연스럽다 — 마우스를 올리면
   ///   바로 반응해야 하지만, 지나쳐 간 자리는 천천히 식어도 거슬리지 않는다.
   ///   주의: 상태쌍마다 더 세밀하게 나누려면 <c>TCustomControl.StateTransitionMs</c> 를 재정의한다.
   /// </remarks>
-  SCStateTransitionOutMs: Integer = -1;
+  StateFadeOutMs: Integer = -1;
 
   /// <summary>팝업·드롭다운이 나타날 때 쓸 페이드 시간(밀리초). 0 이면 즉시 나타납니다.</summary>
   /// <remarks>
@@ -2153,24 +2153,24 @@ var
   ///   사라질 때는 페이드하지 않는다: 팝업은 보통 "고르고 닫는" 흐름이라, 고른 뒤에도
   ///   창이 남아 있으면 다음 화면 갱신과 겹쳐 오히려 지저분하다.
   /// </remarks>
-  SCPopupFadeMs: Integer = 110;
+  PopupFadeMs: Integer = 110;
 
 /// <summary>
 ///   팝업 창을 투명한 상태에서 불투명으로 띄웁니다. <c>Show</c> <b>직전</b>에 부릅니다.
 /// </summary>
 /// <param name="AForm">띄울 창.</param>
 /// <remarks>
-///   <para>알파를 0 으로 낮춰 두기만 한다 — 실제로 올리는 것은 <see cref="SCFadeInPopupRun"/>
+///   <para>알파를 0 으로 낮춰 두기만 한다 — 실제로 올리는 것은 <see cref="FadeInPopupRun"/>
 ///   가 하며, 그 사이에 <c>Show</c> 를 부르면 된다. 두 단계로 나눈 것은 창이 보이기 <b>전에</b>
 ///   투명해져 있어야 첫 프레임이 번쩍이지 않기 때문이다.</para>
 ///
-///   <para><see cref="SCPopupFadeMs"/> 가 0 이거나 애니메이션이 꺼져 있으면 아무 일도 하지 않는다.</para>
+///   <para><see cref="PopupFadeMs"/> 가 0 이거나 애니메이션이 꺼져 있으면 아무 일도 하지 않는다.</para>
 /// </remarks>
-procedure SCFadeInPopupPrepare(AForm: TCustomWinForm);
+procedure FadeInPopupPrepare(AForm: TCustomWinForm);
 
 /// <summary>준비해 둔 팝업 창의 페이드를 시작합니다. <c>Show</c> <b>직후</b>에 부릅니다.</summary>
 /// <param name="AForm">띄운 창.</param>
-procedure SCFadeInPopupRun(AForm: TCustomWinForm);
+procedure FadeInPopupRun(AForm: TCustomWinForm);
 
 /// <summary>
 ///   팝업 창의 소유자를 <b>연 순간 앞에 있던 같은 프로세스의 창</b>으로 바꿉니다. <c>Show</c> <b>직전</b>에 부릅니다.
@@ -2183,7 +2183,7 @@ procedure SCFadeInPopupRun(AForm: TCustomWinForm);
 ///   않은 창(독립 최상위 창)에서 콤보·메뉴를 열면 <b>메인 폼이 그 창을 덮는다</b>.
 ///   연 창을 소유자로 두면 그 창 위에서만 뜬다. 메뉴 안의 하위 메뉴는 앞의 팝업이 소유자가 된다.
 /// </remarks>
-procedure SCAttachPopupOwner(AForm: TCustomWinForm; AForeground: HWND);
+procedure AttachPopupOwner(AForm: TCustomWinForm; AForeground: HWND);
 
 type
   /// <summary>
@@ -2199,7 +2199,7 @@ type
 /// <param name="AFunc">밴드 폭 함수. <c>nil</c> 이면 기능이 꺼진다.</param>
 /// <remarks>
 ///   <para>주의: <c>Vcl.Controls</c> 가 <c>Vcl.Forms</c> 을 알 수 없어서(반대 방향 의존) 훅으로 뒤집는다.
-///   <c>SCUIASetPlainTextFunc</c> 와 같은 방식이며, 등록은 <c>Vcl.Forms</c> 의
+///   <c>UIASetPlainTextFunc</c> 와 같은 방식이며, 등록은 <c>Vcl.Forms</c> 의
 ///   <c>initialization</c> 이 한다.</para>
 ///
 ///   <para>왜 필요한가 — 프레임리스 폼은 <c>WM_NCCALCSIZE</c> 로 비클라이언트 프레임을
@@ -2207,14 +2207,14 @@ type
 ///   있으면 히트 테스트를 그 자식이 처리하므로 <b>폼의 <c>WM_NCHITTEST</c> 가 아예 호출되지
 ///   않아</b> 리사이즈 코드가 도달하지 못했다. 자식이 가장자리에서 비켜 주어야 한다.</para>
 /// </remarks>
-procedure SCSetFramelessBandFunc(const AFunc: TFramelessBandFunc);
+procedure SetFramelessBandFunc(const AFunc: TFramelessBandFunc);
 
 /// <summary>
 ///   주어진 폼의 리사이즈 밴드 폭(px). 훅이 없거나 대상이 아니면 0.
 /// </summary>
 /// <param name="AForm">검사할 폼. <c>nil</c> 이면 0.</param>
 /// <returns>밴드 폭(px). 0 이면 가장자리 통과 처리를 하지 않는다.</returns>
-function SCFramelessResizeBand(AForm: TCustomWinForm): Integer;
+function GetFramelessBand(AForm: TCustomWinForm): Integer;
 
 /// <summary>
 ///   문자열에서 캐럿을 <b>한 글자</b> 왼쪽으로 옮긴 위치. 이모지(서로게이트 페어)와
@@ -2227,28 +2227,28 @@ function SCFramelessResizeBand(AForm: TCustomWinForm): Integer;
 ///   주의: <c>Dec(Pos)</c> 로 UTF-16 <b>코드 유닛</b> 하나를 물러서면 이모지 한가운데에 캐럿이 선다.
 ///   그 상태에서 지우면 <b>반쪽만 지워져</b> 깨진 문자가 남는다. 편집기라면 어디서든 이것을 쓴다.
 /// </remarks>
-function SCPrevTextPos(const AText: string; APos: Integer): Integer;
+function PrevTextPos(const AText: string; APos: Integer): Integer;
 
-/// <summary>캐럿을 한 글자 오른쪽으로 옮긴 위치(<see cref="SCPrevTextPos"/> 의 반대 방향).</summary>
+/// <summary>캐럿을 한 글자 오른쪽으로 옮긴 위치(<see cref="PrevTextPos"/> 의 반대 방향).</summary>
 /// <param name="AText">대상 문자열.</param>
 /// <param name="APos">현재 위치(0-based).</param>
 /// <returns>새 위치. 이미 맨 뒤면 문자열 길이.</returns>
-function SCNextTextPos(const AText: string; APos: Integer): Integer;
+function NextTextPos(const AText: string; APos: Integer): Integer;
 
 { 글자의 종류: 0 공백, 1 낱말 글자, 2 그 밖의 기호 — 낱말 이동·더블클릭 선택이 함께 쓴다 }
-function SCWordCharClass(AChar: Char): Integer;
+function WordCharClass(AChar: Char): Integer;
 
 /// <summary>Ctrl+← 가 가는 곳: 캐럿 앞 낱말의 시작(Windows 편집 상자와 같다).</summary>
 /// <param name="AText">대상 문자열.</param>
 /// <param name="APos">현재 위치(0-based).</param>
 /// <returns>새 위치. 앞의 공백을 건너뛴 뒤, 같은 종류의 글자(낱말 글자 또는 기호)가 이어지는 처음까지. 이미 맨 앞이면 0.</returns>
-function SCPrevWordPos(const AText: string; APos: Integer): Integer;
+function PrevWordStart(const AText: string; APos: Integer): Integer;
 
 /// <summary>Ctrl+→ 가 가는 곳: 다음 낱말의 시작(Windows 편집 상자와 같다).</summary>
 /// <param name="AText">대상 문자열.</param>
 /// <param name="APos">현재 위치(0-based).</param>
 /// <returns>새 위치. 지금 낱말을 지나 뒤따르는 공백까지 건너뛴 곳. 이미 맨 뒤면 문자열 길이.</returns>
-function SCNextWordPos(const AText: string; APos: Integer): Integer;
+function NextWordStart(const AText: string; APos: Integer): Integer;
 
 const
   /// <summary>"hot 인 부분이 없음"을 뜻하는 부분 ID. <see cref="TCustomControl.ChangeHotPart"/> 참조.</summary>
@@ -2256,17 +2256,17 @@ const
   ///   주의: 진행률을 실제로 굴리는 <c>TPartTransition</c> 이 정한 값을 그대로 쓴다 — 두 곳에
   ///   따로 -1 을 적어 두면 한쪽만 바뀌었을 때 조용히 어긋난다.
   /// </remarks>
-  SCNoPart = TPartTransition.NoPart;
+  NO_PART = TPartTransition.NoPart;
 
 /// <summary>
 ///   <paramref name="AMenu"/> 를 <paramref name="AControl"/> 의 컨텍스트 메뉴로 띄운다. 띄웠으면 True.
 /// </summary>
 /// <param name="AMousePos">컨트롤 클라이언트 좌표. 키보드(Shift+F10·앱 키)로 왔으면 (-1,-1) — 그때는 컨트롤 가운데에 띄운다.</param>
-function SCShowContextMenu(AControl: TControl; AMenu: TComponent; const AMousePos: TPoint): Boolean;
+function PopupContextMenu(AControl: TControl; AMenu: TComponent; const AMousePos: TPoint): Boolean;
 
 /// <summary>글꼴이 SC 컨트롤 생성자가 세우는 화면 글꼴(언어의 <c>system.font</c>, <paramref name="ABaseSize"/>pt)과 다른지 — <c>.dfm</c> 저장 판정.</summary>
 /// <param name="ABaseSize">생성자가 세우는 크기(pt). 기본 9 — <c>TCustomControl</c> 은 생성자 사슬이 끝났을 때의 크기를 넘긴다.</param>
-function SCIsFontStored(AFont: TFont; AParentFont: Boolean; ABaseSize: Integer = 9): Boolean;
+function FontNeedsStoring(AFont: TFont; AParentFont: Boolean; ABaseSize: Integer = 9): Boolean;
 
 /// <summary>
 ///   생성자가 세운 기본값을 가진 프로퍼티의 <c>stored</c> 판정 — 기본값이면 쓰지 않는다.
@@ -2279,7 +2279,7 @@ function SCIsFontStored(AFont: TFont; AParentFont: Boolean; ABaseSize: Integer =
 ///   스트리밍이 조상의 값과 비교한다. 여기서 False 를 돌려주면 조상이 바꾼 값을 자손이 기본값으로
 ///   되돌려 놓은 것이 사라지고 조상 값으로 뜬다.
 /// </remarks>
-function SCStoredUnlessDefault(AComponent: TComponent; AIsDefault: Boolean): Boolean;
+function StoredUnlessDefault(AComponent: TComponent; AIsDefault: Boolean): Boolean;
 
 type
   /// <summary>단추의 <c>ModalResult</c> 를 폼 대신 받는 자리 — 폼 안 대화상자(<c>TInlineDialog</c>)가 구현한다.</summary>
@@ -2290,7 +2290,7 @@ type
   end;
 
 /// <summary>부모를 따라 올라가며 가장 가까운 <see cref="IModalScope"/> 를 찾는다(폼에서 멈춘다). 없으면 nil.</summary>
-function SCFindModalScope(AControl: TControl): IModalScope;
+function FindModalScope(AControl: TControl): IModalScope;
 
 type
   /// <summary>
@@ -2329,18 +2329,18 @@ type
 
 var
   /// <summary>디자이너 갈고리. 디자인 패키지가 없으면 비어 있다(아무 일도 하지 않는다).</summary>
-  SCDesignHooks: TDesignHooks;
+  DesignHooks: TDesignHooks;
 
 /// <summary>내부 요소를 Object Inspector 에 올린다(디자인 중, 갈고리가 있을 때만).</summary>
 /// <param name="AControl">요소를 가진 컨트롤.</param>
 /// <param name="AItem">올릴 요소.</param>
-procedure SCDesignSelect(AControl: TControl; AItem: TPersistent);
+procedure DesignSelect(AControl: TControl; AItem: TPersistent);
 /// <summary>컴포넌트 편집기의 기본 동작을 부른다(디자인 중, 갈고리가 있을 때만).</summary>
 /// <param name="AControl">컨트롤.</param>
-procedure SCDesignEdit(AControl: TControl);
+procedure DesignEdit(AControl: TControl);
 /// <summary>디자이너에 바뀌었다고 알린다 — DFM 에 남도록.</summary>
 /// <param name="AControl">바뀐 컨트롤.</param>
-procedure SCDesignModified(AControl: TControl);
+procedure DesignModified(AControl: TControl);
 
 /// <summary>클릭을 VCL 규칙대로 나눠 보낸다 — 연결된 액션이 있으면 그것을 실행하고, 없으면 처리기를 부른다.</summary>
 /// <remarks>
@@ -2351,29 +2351,29 @@ procedure SCDesignModified(AControl: TControl);
 /// </remarks>
 /// <param name="AControl">클릭된 컨트롤.</param>
 /// <param name="AHandler">컨트롤이 들고 있는 OnClick 처리기. 비어 있어도 된다.</param>
-procedure SCDispatchClick(AControl: TControl; const AHandler: TNotifyEvent);
+procedure DispatchControlClick(AControl: TControl; const AHandler: TNotifyEvent);
 
-/// <summary>부분(part) 스타일의 글꼴(계열·크기·굵게·기울임)을 캔버스에 겹쳐 쓴다. 쓰고 나면 <c>SCPopPartFont</c> 로 되돌린다.</summary>
+/// <summary>부분(part) 스타일의 글꼴(계열·크기·굵게·기울임)을 캔버스에 겹쳐 쓴다. 쓰고 나면 <c>PopPartStyleFont</c> 로 되돌린다.</summary>
 /// <param name="ACanvas">그리는 캔버스.</param>
 /// <param name="APart">부분 스타일(<c>ResolvedPartStyle</c> 의 결과). 글꼴을 정하지 않은 항목은 컨트롤 글꼴을 따른다.</param>
 /// <param name="AFontName">컨트롤 글꼴 이름(되돌릴 때 쓴다).</param>
 /// <param name="AFontSize">컨트롤 글꼴 크기(pt).</param>
-procedure SCPushPartFont(ACanvas: TD2DCanvas; const APart: TResolvedStyle; const AFontName: string; AFontSize: Integer);
+procedure PushPartStyleFont(ACanvas: TD2DCanvas; const APart: TResolvedStyle; const AFontName: string; AFontSize: Integer);
 
-/// <summary>SCPushPartFont 로 겹친 글꼴을 벗기고 컨트롤 글꼴로 되돌린다.</summary>
-procedure SCPopPartFont(ACanvas: TD2DCanvas; const AFontName: string; AFontSize: Integer);
+/// <summary>PushPartStyleFont 로 겹친 글꼴을 벗기고 컨트롤 글꼴로 되돌린다.</summary>
+procedure PopPartStyleFont(ACanvas: TD2DCanvas; const AFontName: string; AFontSize: Integer);
 
 implementation
 
 {$REGION 'uses'}
 uses
-  System.Character,   { 서로게이트 페어·결합 문자 판정 — SCPrevTextPos/SCNextTextPos }
+  System.Character,   { 서로게이트 페어·결합 문자 판정 — PrevTextPos/NextTextPos }
   System.TypInfo,     { GetTypeData(TypeInfo(T)) — AddControl<T> 가 T 의 클래스를 얻는다 }
   System.Variants,    { VarSameValue — UIA 계측이 옛 값과 새 값을 견준다 }
   Vcl.AnimTypes,
   Winapi.D2D1,   { TD2D1Matrix3x2F — 공유 프레임의 원점 변환 }
-  Vcl.Color,      { TColorHelper.AdjustBrightness — SCDrawKbdShortcut 이 캡 배경을 뽑는다 }
-  System.CrashReport,    { TD2DHwndCanvas — SCUseHwndRenderTarget 가 켜지면 창 렌더타깃 }
+  Vcl.Color,      { TColorHelper.AdjustBrightness — DrawShortcutText 이 캡 배경을 뽑는다 }
+  System.CrashReport,    { TD2DHwndCanvas — UseHwndRenderTarget 가 켜지면 창 렌더타깃 }
   System.AppInfo,
   Vcl.StyleBridge,   { OverlayAuthoredStyle — 앱 CSS 를 SC 해석 위에 }
   Vcl.HtmlText,   { HtmlTextToPlain — 아래 initialization 이 UIA 태그 제거기로 등록한다 }
@@ -2386,7 +2386,7 @@ uses
 
 type
   { <c>TControl.Caption</c> 은 <c>protected</c> 라 밖에서 읽고 쓸 수 없다 — 파생 선언으로
-    가시성을 연다(VCL 에서 오래 쓰는 수법). <see cref="SCApplyDisplayText"/> 가 쓴다. }
+    가시성을 연다(VCL 에서 오래 쓰는 수법). <see cref="ApplyDisplayText"/> 가 쓴다. }
   TCaptionAccess = class(TControl);
 
 {$REGION '휠 배달'}
@@ -2432,7 +2432,7 @@ end;
 {$ENDREGION}
 
 
-procedure SCApplyErrorHint(AControl: TControl; const AError: string; var ASaved: TSavedHint);
+procedure ApplyErrorHint(AControl: TControl; const AError: string; var ASaved: TSavedHint);
 begin
   if not Assigned(AControl) then
   begin
@@ -2461,7 +2461,7 @@ begin
 end;
 
 { 이 문자가 앞 글자에 얹히는 결합 문자인가(베트남어 성조·태국어 모음 등). }
-function SCIsCombiningMark(AChar: Char): Boolean;
+function IsCombiningMark(AChar: Char): Boolean;
 begin
   { TCharacter 는 deprecated 다 — 같은 일을 하는 TCharHelper 로 부른다(W1000). }
   Result := AChar.GetUnicodeCategory in
@@ -2469,7 +2469,7 @@ begin
      TUnicodeCategory.ucEnclosingMark];
 end;
 
-function SCPrevTextPos(const AText: string; APos: Integer): Integer;
+function PrevTextPos(const AText: string; APos: Integer): Integer;
 begin
   Result := APos - 1;
   if Result <= 0 then
@@ -2488,7 +2488,7 @@ begin
   end;
 
   { 결합 문자 앞이면 그 묶음의 시작까지 물러선다. }
-  while (Result > 0) and (Result < Length(AText)) and SCIsCombiningMark(AText[Result + 1]) do
+  while (Result > 0) and (Result < Length(AText)) and IsCombiningMark(AText[Result + 1]) do
   begin
     Dec(Result);
   end;
@@ -2500,7 +2500,7 @@ begin
 end;
 
 { 글자의 종류: 0 공백, 1 낱말 글자(글자·숫자·밑줄, 한글 같은 비ASCII 글자), 2 그 밖의 기호 }
-function SCWordCharClass(AChar: Char): Integer;
+function WordCharClass(AChar: Char): Integer;
 begin
   if CharInSet(AChar, [' ', #9, #160, #$3000]) then
   begin
@@ -2517,25 +2517,25 @@ begin
   end;
 end;
 
-function SCPrevWordPos(const AText: string; APos: Integer): Integer;
+function PrevWordStart(const AText: string; APos: Integer): Integer;
 begin
   Result := Min(APos, Length(AText));
-  while (Result > 0) and (SCWordCharClass(AText[Result]) = 0) do
+  while (Result > 0) and (WordCharClass(AText[Result]) = 0) do
   begin
     Dec(Result);
   end;
 
   if Result > 0 then
   begin
-    var LKind := SCWordCharClass(AText[Result]);
-    while (Result > 0) and (SCWordCharClass(AText[Result]) = LKind) do
+    var LKind := WordCharClass(AText[Result]);
+    while (Result > 0) and (WordCharClass(AText[Result]) = LKind) do
     begin
       Dec(Result);
     end;
   end;
 end;
 
-function SCNextWordPos(const AText: string; APos: Integer): Integer;
+function NextWordStart(const AText: string; APos: Integer): Integer;
 begin
   var LLength := Length(AText);
   if APos >= LLength then
@@ -2544,16 +2544,16 @@ begin
   end;
 
   var LIndex := Max(APos, 0) + 1;
-  var LKind := SCWordCharClass(AText[LIndex]);
+  var LKind := WordCharClass(AText[LIndex]);
   if LKind <> 0 then
   begin
-    while (LIndex <= LLength) and (SCWordCharClass(AText[LIndex]) = LKind) do
+    while (LIndex <= LLength) and (WordCharClass(AText[LIndex]) = LKind) do
     begin
       Inc(LIndex);
     end;
   end;
 
-  while (LIndex <= LLength) and (SCWordCharClass(AText[LIndex]) = 0) do
+  while (LIndex <= LLength) and (WordCharClass(AText[LIndex]) = 0) do
   begin
     Inc(LIndex);
   end;
@@ -2561,7 +2561,7 @@ begin
   Result := LIndex - 1;
 end;
 
-function SCNextTextPos(const AText: string; APos: Integer): Integer;
+function NextTextPos(const AText: string; APos: Integer): Integer;
 begin
   Result := APos + 1;
   if Result >= Length(AText) then
@@ -2576,7 +2576,7 @@ begin
     Inc(Result);
   end;
 
-  while (Result < Length(AText)) and SCIsCombiningMark(AText[Result + 1]) do
+  while (Result < Length(AText)) and IsCombiningMark(AText[Result + 1]) do
   begin
     Inc(Result);
   end;
@@ -2593,11 +2593,11 @@ type
 /// <summary>이 창을 페이드로 띄울지 — 애니메이션이 꺼져 있거나 시간이 0 이면 하지 않는다.</summary>
 function CanFadePopup(AForm: TCustomWinForm): Boolean;
 begin
-  Result := Assigned(AForm) and (SCPopupFadeMs > 0) and
+  Result := Assigned(AForm) and (PopupFadeMs > 0) and
     TAnimEngine.GetEnabled and not TAnimEngine.ReducedMotion;
 end;
 
-procedure SCAttachPopupOwner(AForm: TCustomWinForm; AForeground: HWND);
+procedure AttachPopupOwner(AForm: TCustomWinForm; AForeground: HWND);
 begin
   if not Assigned(AForm) or (AForeground = 0) or not IsWindow(AForeground) then
   begin
@@ -2614,7 +2614,7 @@ begin
   SetWindowLongPtr(AForm.Handle, GWLP_HWNDPARENT, LONG_PTR(AForeground));
 end;
 
-procedure SCFadeInPopupPrepare(AForm: TCustomWinForm);
+procedure FadeInPopupPrepare(AForm: TCustomWinForm);
 begin
   if not CanFadePopup(AForm) then
   begin
@@ -2625,7 +2625,7 @@ begin
   TFormAlphaAccess(AForm).AlphaBlendValue := 0;
 end;
 
-procedure SCFadeInPopupRun(AForm: TCustomWinForm);
+procedure FadeInPopupRun(AForm: TCustomWinForm);
 var
   LForm: TCustomWinForm;
 begin
@@ -2638,7 +2638,7 @@ begin
 
   { 주의: 다시 그릴 필요가 없다 — 창 알파만 바뀌므로 무효화를 끈다(AInvalidateTarget=False).
     켜 두면 페이드 내내 팝업 내용 전체가 매 프레임 다시 그려진다. }
-  TAnimEngine.Start(AForm, SCPopupFadeMs, ekOutQuad,
+  TAnimEngine.Start(AForm, PopupFadeMs, ekOutQuad,
     procedure(AProgress: Single)
     begin
       TFormAlphaAccess(LForm).AlphaBlendValue := Round(255 * AProgress);
@@ -2652,15 +2652,15 @@ end;
 
 var
   { 프레임리스 폼의 리사이즈 밴드 폭 공급자. Vcl.Forms 의 initialization 이 등록한다 —
-    이 유닛은 Vcl.Forms 을 알지 않는다(SCSetFramelessBandFunc 의 remarks 참조). }
+    이 유닛은 Vcl.Forms 을 알지 않는다(SetFramelessBandFunc 의 remarks 참조). }
   GFramelessBandFunc: TFramelessBandFunc = nil;
 
-procedure SCSetFramelessBandFunc(const AFunc: TFramelessBandFunc);
+procedure SetFramelessBandFunc(const AFunc: TFramelessBandFunc);
 begin
   GFramelessBandFunc := AFunc;
 end;
 
-function SCFramelessResizeBand(AForm: TCustomWinForm): Integer;
+function GetFramelessBand(AForm: TCustomWinForm): Integer;
 begin
   if (not Assigned(GFramelessBandFunc)) or (not Assigned(AForm)) then
   begin
@@ -2766,7 +2766,7 @@ end;
 { 보더 스타일별 D2D 렌더 — TCustomControl/TGraphicControl 의 두 StyleDrawBorder 가 공유한다.
   AColor/AWidth/ARadius 는 이미 해석·DPI 스케일된 값이며, 논리 메트릭(dash 간격·이중선 간격·
   악센트바 폭·섀도 오프셋 등)만 여기서 APPI 로 스케일한다. AFocused 는 blsFocusAccent 판정용. }
-procedure SCRenderBorderStyle(AD2D: TD2DCanvas; const ARect: TRect; ABorderStyle: TBorderLineStyle;
+procedure RenderBorderStyle(AD2D: TD2DCanvas; const ARect: TRect; ABorderStyle: TBorderLineStyle;
   AColor: TColor; AWidth: Single; ARadius: Integer; APPI: Integer; AFocused: Boolean; AAlpha: Single = 1.0);
 
   function LScale(AValue: Integer): Integer;
@@ -2810,7 +2810,7 @@ begin
 
     blsDashed:
       begin
-        var LStroke := SCDashStroke([3, 3]);
+        var LStroke := DashStroke([3, 3]);
         if ARadius > 0 then
         begin
           AD2D.DrawRoundRectOutlineEx(ARect, ARadius, AColor, LStroke, AAlpha, AWidth);
@@ -2823,7 +2823,7 @@ begin
 
     blsDotted:
       begin
-        var LStroke := SCDashStroke([1, 2]);
+        var LStroke := DashStroke([1, 2]);
         LStroke.StartCap := csRound;   // 둥근 캡 → 점 느낌
         LStroke.EndCap := csRound;
         if ARadius > 0 then
@@ -2973,7 +2973,7 @@ begin
   end;
 end;
 
-function SCDrawKbdShortcut(AD2D: TD2DCanvas; AX, AY: Integer; const AShortcut: string;
+function DrawShortcutText(AD2D: TD2DCanvas; AX, AY: Integer; const AShortcut: string;
   ABaseColor: TColor; ATextColor: TColor = clNone; AHeight: Integer = 0): Integer;
 const
   { 바닥에서 틀 밝기 — 96DPI 와 무관한 색 값이다. 밝은 테마는 어둡게, 어두운 테마는
@@ -3001,7 +3001,7 @@ begin
   Result := AD2D.DrawKbdCap(AX, AY, AShortcut, LText, LBg, Theme('border'), AHeight);
 end;
 
-procedure SCApplyTheme(AParent: TWinControl);
+procedure ApplyThemeTo(AParent: TWinControl);
 var
   LThemeable: IThemeable;
 begin
@@ -3013,11 +3013,11 @@ begin
       LThemeable.ApplyTheme;
 
     if LCtrl is TWinControl then
-      SCApplyTheme(TWinControl(LCtrl));
+      ApplyThemeTo(TWinControl(LCtrl));
   end;
 end;
 
-procedure SCApplyLanguage(AParent: TWinControl);
+procedure ApplyLanguageTo(AParent: TWinControl);
 var
   LLang: ILanguage;
 begin
@@ -3029,24 +3029,24 @@ begin
       LLang.ApplyLanguage;
 
     if LCtrl is TWinControl then
-      SCApplyLanguage(TWinControl(LCtrl));
+      ApplyLanguageTo(TWinControl(LCtrl));
   end;
 end;
 
-{ SCCanTakeFocus 는 FBUIA(Vcl.UIAProvider)로 올라갔다 — FBControls 를 쓰지 않는 패키지의
+{ CanTakeFocus 는 FBUIA(Vcl.UIAProvider)로 올라갔다 — FBControls 를 쓰지 않는 패키지의
   컨트롤도 같은 판정으로 SetFocus 를 방어하기 위해서다. }
 
-function SCScale(AValue: Integer; APPI: Integer): Integer;
+function ScaleToPPI(AValue: Integer; APPI: Integer): Integer;
 begin
   Result := MulDiv(AValue, APPI, 96);
 end;
 
-function SCScale(AValue: Single; APPI: Integer): Single;
+function ScaleToPPI(AValue: Single; APPI: Integer): Single;
 begin
   Result := AValue * APPI / 96;
 end;
 
-function SCPathEllipsisText(AD2D: TD2DCanvas; const AText: string;
+function ShortenPathText(AD2D: TD2DCanvas; const AText: string;
   AMaxWidth: Integer): string;
 const
   CEllipsis = '…';
@@ -3112,7 +3112,7 @@ begin
   Result := Copy(AText, 1, LBest) + CEllipsis + LTail;
 end;
 
-procedure SCApplyDisplayText(AControl: TControl; const AText: string);
+procedure ApplyDisplayText(AControl: TControl; const AText: string);
 begin
   if not Assigned(AControl) then
   begin
@@ -3157,7 +3157,7 @@ begin
   end;
 end;
 
-function SCSetFocus(AControl: TWinControl): Boolean;
+function FocusIfPossible(AControl: TWinControl): Boolean;
 begin
   Result := False;
 
@@ -3171,7 +3171,7 @@ begin
     Exit;
   end;
 
-  if not SCCanTakeFocus(AControl) then
+  if not CanTakeFocus(AControl) then
     Exit;
 
   AControl.SetFocus;
@@ -3223,10 +3223,10 @@ begin
   { :root 의 글꼴 — 스타일이 정하지 않았고 컨트롤도 글꼴을 직접 건드리지 않았을 때만 }
   var LFamily := LStyle.FontName;
   var LSize := LStyle.FontSize;
-  if (LFamily = '') and (SCRootFontName <> '') and SameText(Font.Name, SLang('system.font')) then
-    LFamily := SCRootFontName;
-  if (LSize < 0) and (SCRootFontSize > 0) and (Font.Size = FDefaultFontSize) then
-    LSize := SCRootFontSize;
+  if (LFamily = '') and (SheetRootFontName <> '') and SameText(Font.Name, SLang('system.font')) then
+    LFamily := SheetRootFontName;
+  if (LSize < 0) and (SheetRootFontSize > 0) and (Font.Size = FDefaultFontSize) then
+    LSize := SheetRootFontSize;
   var LBase := Single(-1);
   if KeepsFontOffsets then
     LBase := Font.Size;
@@ -3249,7 +3249,7 @@ begin
   Result := False;
 end;
 
-function TCustomControl.ScPPI: Integer;
+function TCustomControl.ControlPPI: Integer;
 begin
   Result := Round(CurrentPPI * FZoomFactor);
 end;
@@ -3334,7 +3334,7 @@ end;
 
 function TCustomControl.TrySetFocus: Boolean;
 begin
-  Result := SCCanTakeFocus(Self);
+  Result := CanTakeFocus(Self);
 
   if not Result then
   begin
@@ -3383,7 +3383,7 @@ begin
   var LThemeOwner: IThemeScope := nil;
   if ThemeScopesInUse > 0 then
   begin
-    var LStyleOwner := ScOwningStyleForm(Self);
+    var LStyleOwner := OwningStyleForm(Self);
     if (LStyleOwner <> nil) and not Supports(LStyleOwner, IThemeScope, LThemeOwner) then
     begin
       LThemeOwner := nil;
@@ -3497,7 +3497,7 @@ end;
 procedure TCustomControl.LogUIANotify(AKind: TUIANotifyKind; AId: Cardinal;
   const AOld, ANew: OleVariant);
 begin
-  var LProc := SCUIANotifyLog;
+  var LProc := UIANotifyLog;
   if not Assigned(LProc) then
   begin
     Exit;
@@ -3656,7 +3656,7 @@ begin
 
   { 상태 전환은 전역 기본값을 따른다. 이미 만들어진 컨트롤에는 영향이 없도록
     생성 시점에 한 번만 읽는다. }
-  FAnimateStateChanges := SCAnimateStateChangesDefault;
+  FAnimateStateChanges := AnimateStateChangesDefault;
   FVisualState := ssNormal;
   FPrevVisualState := ssNormal;
   FStateBlend := 1;
@@ -3995,7 +3995,7 @@ function TCustomControl.WantsHwndCanvas: Boolean;
 begin
   Result := False;   { 창 없는 플랫폼: 컨트롤마다 창 렌더타깃이 없다 }
   Exit;
-  Result := SCUseHwndRenderTarget and not FHasGraphicChild and not (csDesigning in ComponentState);
+  Result := UseHwndRenderTarget and not FHasGraphicChild and not (csDesigning in ComponentState);
 
   { 주의: 창 렌더타깃은 창 전체 크기의 텍스처를 잡는다. 한 변이 장치의 최대 텍스처(16384)를 넘는 컨트롤 —
     스크롤 상자 안에 통째로 펼친 긴 컨트롤 — 은 타깃을 만들지 못해 영영 그려지지 않는다. 그런 컨트롤은
@@ -4063,14 +4063,14 @@ begin
     Exit(FD2DCanvas.TextHeight(AText));
   end;
 
-  var LMeasure := SCMeasureBegin(CurrentPPI);
+  var LMeasure := MeasureBegin(CurrentPPI);
   try
     LMeasure.Zoom := FZoomFactor;
     LMeasure.SetFont(Font.Name, Font.Size);
 
     Result := LMeasure.TextHeight(AText);
   finally
-    SCMeasureEnd;
+    MeasureEnd;
   end;
 end;
 
@@ -4089,7 +4089,7 @@ begin
   LCtl.Parent := Self;   { 주의: Parent 를 가장 먼저 — 핸들이 필요한 호출이 그 뒤에 온다 }
   LCtl.SetBounds(Sc(AX), Sc(AY), Sc(AW), Sc(AH));
 
-  SCApplyDisplayText(LCtl, AText);
+  ApplyDisplayText(LCtl, AText);
 end;
 
 function TCustomControl.AddControl<T>(const AName, AText: string;
@@ -4106,7 +4106,7 @@ begin
   LCtl.Parent := Self;
   LCtl.Align := AAlign;
 
-  SCApplyDisplayText(LCtl, AText);
+  ApplyDisplayText(LCtl, AText);
 end;
 
 function TCustomControl.SetDisplayText(const AValue: string): Boolean;
@@ -4132,14 +4132,14 @@ begin
     Exit(FD2DCanvas.TextWidth(AText));
   end;
 
-  var LMeasure := SCMeasureBegin(CurrentPPI);
+  var LMeasure := MeasureBegin(CurrentPPI);
   try
     LMeasure.Zoom := FZoomFactor;
     LMeasure.SetFont(Font.Name, Font.Size);
 
     Result := LMeasure.TextWidth(AText);
   finally
-    SCMeasureEnd;
+    MeasureEnd;
   end;
 end;
 
@@ -4233,23 +4233,23 @@ begin
   inherited;
 end;
 
-procedure SCDesignSelect(AControl: TControl; AItem: TPersistent);
+procedure DesignSelect(AControl: TControl; AItem: TPersistent);
 begin
-  if Assigned(SCDesignHooks.Select) and Assigned(AItem) then
+  if Assigned(DesignHooks.Select) and Assigned(AItem) then
   begin
-    SCDesignHooks.Select(AControl, AItem);
+    DesignHooks.Select(AControl, AItem);
   end;
 end;
 
-procedure SCDesignEdit(AControl: TControl);
+procedure DesignEdit(AControl: TControl);
 begin
-  if Assigned(SCDesignHooks.Edit) then
+  if Assigned(DesignHooks.Edit) then
   begin
-    SCDesignHooks.Edit(AControl);
+    DesignHooks.Edit(AControl);
   end;
 end;
 
-procedure SCDesignModified(AControl: TControl);
+procedure DesignModified(AControl: TControl);
 begin
   var LForm := GetParentForm(AControl);
   if Assigned(LForm) and Assigned(LForm.Designer) then
@@ -4262,7 +4262,7 @@ type
   { ActionLink(protected)를 읽는 접근자. }
   TClickControlAccess = class(TControl);
 
-procedure SCDispatchClick(AControl: TControl; const AHandler: TNotifyEvent);
+procedure DispatchControlClick(AControl: TControl; const AHandler: TNotifyEvent);
 begin
   var LLink := TClickControlAccess(AControl).ActionLink;
   var LAction := AControl.Action;
@@ -4318,8 +4318,8 @@ begin
 
   LFrom.Index := LTo.Index;
   Invalidate;
-  SCDesignModified(Self);
-  SCDesignSelect(Self, LFrom);
+  DesignModified(Self);
+  DesignSelect(Self, LFrom);
 end;
 
 function TCustomControl.DesignItemRect(AItem: TPersistent): TRect;
@@ -4428,7 +4428,7 @@ begin
           Exit;
         end;
 
-        SCDesignSelect(Self, LItem);
+        DesignSelect(Self, LItem);
         MouseCapture := True;
         DesignItemClick(LItem);
         Result := True;
@@ -4442,7 +4442,7 @@ begin
         end;
 
         { 컴포넌트 편집기를 연다 — 컴포넌트를 더블클릭한 것과 같다(열 디자이너·항목 편집기). }
-        SCDesignEdit(Self);
+        DesignEdit(Self);
         Result := True;
       end;
 
@@ -4593,23 +4593,23 @@ begin
           end;
 
           Invalidate;
-          SCDesignModified(Self);
-          SCDesignSelect(Self, LItem);
+          DesignModified(Self);
+          DesignSelect(Self, LItem);
         end;
 
       CMD_DELETE:
         begin
           { 먼저 컨트롤을 고른다 — Object Inspector 가 지워질 항목을 들고 있으면 안 된다. }
-          SCDesignSelect(Self, Self);
+          DesignSelect(Self, Self);
           FDesignLastItem := nil;
           AItem.Free;
           Invalidate;
-          SCDesignModified(Self);
+          DesignModified(Self);
         end;
 
       CMD_EDIT:
         begin
-          SCDesignEdit(Self);
+          DesignEdit(Self);
         end;
     end;
   finally
@@ -4617,7 +4617,7 @@ begin
   end;
 end;
 
-function SCShowContextMenu(AControl: TControl; AMenu: TComponent; const AMousePos: TPoint): Boolean;
+function PopupContextMenu(AControl: TControl; AMenu: TComponent; const AMousePos: TPoint): Boolean;
 var
   LMenu: IControlContextMenu;
   LPt: TPoint;
@@ -4641,7 +4641,7 @@ begin
   Result := True;
 end;
 
-function SCIsFontStored(AFont: TFont; AParentFont: Boolean; ABaseSize: Integer): Boolean;
+function FontNeedsStoring(AFont: TFont; AParentFont: Boolean; ABaseSize: Integer): Boolean;
 begin
   if AParentFont then
   begin
@@ -4662,24 +4662,24 @@ begin
   { 델파이처럼 PopupMenu 에 건 메뉴를 띄운다. }
   if not AHandled and not (csDesigning in ComponentState) then
   begin
-    AHandled := SCShowContextMenu(Self, PopupMenu, AMousePos);
+    AHandled := PopupContextMenu(Self, PopupMenu, AMousePos);
   end;
 end;
 
-function SCStoredUnlessDefault(AComponent: TComponent; AIsDefault: Boolean): Boolean;
+function StoredUnlessDefault(AComponent: TComponent; AIsDefault: Boolean): Boolean;
 begin
   Result := (csAncestor in AComponent.ComponentState) or not AIsDefault;
 end;
 
 procedure TWinControlFocusHelper.SetFocus;
 begin
-  if SCCanTakeFocus(Self) then
+  if CanTakeFocus(Self) then
   begin
     inherited SetFocus;
   end;
 end;
 
-function SCFindModalScope(AControl: TControl): IModalScope;
+function FindModalScope(AControl: TControl): IModalScope;
 begin
   Result := nil;
   if not Assigned(AControl) then
@@ -4701,7 +4701,7 @@ end;
 
 function TCustomControl.IsSCFontStored: Boolean;
 begin
-  Result := SCIsFontStored(Font, ParentFont, FDefaultFontSize);
+  Result := FontNeedsStoring(Font, ParentFont, FDefaultFontSize);
 end;
 
 procedure TCustomControl.AfterConstruction;
@@ -4716,12 +4716,12 @@ end;
 
 function TCustomControl.IsSCTabStopStored: Boolean;
 begin
-  Result := SCStoredUnlessDefault(Self, TabStop = FDefaultTabStop);
+  Result := StoredUnlessDefault(Self, TabStop = FDefaultTabStop);
 end;
 
 function TCustomControl.IsSCParentShowHintStored: Boolean;
 begin
-  Result := SCStoredUnlessDefault(Self, ParentShowHint = FDefaultParentShowHint);
+  Result := StoredUnlessDefault(Self, ParentShowHint = FDefaultParentShowHint);
 end;
 
 function TCustomControl.IsSCShowHintStored: Boolean;
@@ -4733,7 +4733,7 @@ begin
     Exit(False);
   end;
 
-  Result := SCStoredUnlessDefault(Self, (not FDefaultParentShowHint) and (ShowHint = FDefaultShowHint));
+  Result := StoredUnlessDefault(Self, (not FDefaultParentShowHint) and (ShowHint = FDefaultShowHint));
 end;
 
 procedure TCustomControl.WndProc(var AMessage: TMessage);
@@ -4770,7 +4770,7 @@ begin
     var LItem := FDesignDownItem;
     FDesignDownItem := nil;
     FDesignDragging := False;
-    SCDesignSelect(Self, LItem);
+    DesignSelect(Self, LItem);
   end;
 end;
 
@@ -4841,7 +4841,7 @@ end;
 function TCustomControl.EnsureStyleCacheFresh(out AScopeSheet: TStyleSheet; out AScopeGen: Integer): Boolean;
 begin
   // 부모 폼이 IStyleScope 면 폼-로컬 시트를 전역 위에 캐스케이드(폼 우선)
-  var LScope := ScOwningStyleForm(Self);
+  var LScope := OwningStyleForm(Self);
   AScopeSheet := nil;
   AScopeGen := 0;
 
@@ -4881,11 +4881,11 @@ begin
 end;
 
 { 테마를 따르지 않기로 한 컨트롤 — 스타일이 비워 둔 색 자리를 컨트롤 자신의 값으로
-  메운다. 그리기 코드는 전부 SCResolveColor(스타일값, Theme(...)) 꼴이라, 여기서 채워
+  메운다. 그리기 코드는 전부 ResolveStyleColor(스타일값, Theme(...)) 꼴이라, 여기서 채워
   두면 Theme(...) 폴백까지 가지 않는다. 컨트롤마다 손대지 않고 한 곳에서 끝난다.
   주의: 캐시에 넣기 전이 아니라 <b>돌려주기 직전</b>에 메운다 — Color/Font.Color 는 실행 중에
   바뀔 수 있는데, 캐시에 구워 두면 그 변경이 반영되지 않는다. }
-procedure SCApplyNoTheme(var AStyle: TResolvedStyle; AUseTheme: Boolean; ABg, AFg: TColor);
+procedure ApplyNoTheme(var AStyle: TResolvedStyle; AUseTheme: Boolean; ABg, AFg: TColor);
 begin
   if AUseTheme then
   begin
@@ -4926,7 +4926,7 @@ begin
 
   if FStyleCache.TryGetValue(LKey, Result) then
   begin
-    SCApplyNoTheme(Result, FUseTheme, Color, Font.Color);
+    ApplyNoTheme(Result, FUseTheme, Color, Font.Color);
     Exit;
   end;
 
@@ -4943,7 +4943,7 @@ begin
   OverlayAuthoredStyle(Self, APart, AState, Result);
 
   FStyleCache.Add(LKey, Result);
-  SCApplyNoTheme(Result, FUseTheme, Color, Font.Color);
+  ApplyNoTheme(Result, FUseTheme, Color, Font.Color);
 end;
 
 procedure TCustomControl.SetUseTheme(const AValue: Boolean);
@@ -5006,12 +5006,12 @@ end;
 function TCustomControl.StateTransitionMs(AFrom, ATo: TControlStyleState): Integer;
 begin
   { 빠져나오는 길만 따로 둘 수 있다 — 들어올 때는 즉각, 나갈 때는 여운. }
-  if (ATo = ssNormal) and (SCStateTransitionOutMs >= 0) then
+  if (ATo = ssNormal) and (StateFadeOutMs >= 0) then
   begin
-    Exit(SCStateTransitionOutMs);
+    Exit(StateFadeOutMs);
   end;
 
-  Result := SCStateTransitionMs;
+  Result := StateFadeMs;
 end;
 
 procedure TCustomControl.ChangeHotPart(APart: Integer);
@@ -5039,7 +5039,7 @@ begin
   end;
 
   { 부분 전환도 hover 축이다 — 들어오는 길/나가는 길로 매핑해 같은 규칙을 태운다. }
-  if APart = SCNoPart then
+  if APart = NO_PART then
   begin
     FPartTrans.ChangeTo(APart, StateTransitionMs(ssHover, ssNormal));
   end
@@ -5062,7 +5062,7 @@ begin
     Exit(AFrom);
   end;
 
-  Result := SCLerpColor(AFrom, ATo, AT);
+  Result := LerpColor(AFrom, ATo, AT);
 end;
 
 function TCustomControl.PartHoverAlpha(APart: Integer): Single;
@@ -5078,18 +5078,18 @@ end;
 
 function TCustomControl.BlendStateColor(AFrom, ATo: TColor): TColor;
 begin
-  { 주의: clNone 과 SC_STYLE_TRANSPARENT 는 색이 아니라 <b>"색 없음"을 뜻하는 표식</b>이다 —
+  { 주의: clNone 과 STYLE_TRANSPARENT 는 색이 아니라 <b>"색 없음"을 뜻하는 표식</b>이다 —
     RGB 로 알고 섞으면 검정으로 흘러간다.
-    주의: clNone 만 걸러 두었더니 SC_STYLE_TRANSPARENT($FE000001)가 그대로 섞여, subtle 버튼에서
+    주의: clNone 만 걸러 두었더니 STYLE_TRANSPARENT($FE000001)가 그대로 섞여, subtle 버튼에서
       마우스가 빠져나가는 동안(hover→normal 전이) 버튼이 <b>까맣게</b> 됐다. 표식은 하나만
       빼먹어도 증상이 똑같이 난다 — 둘 다 건다. }
   if (FStateBlend >= 1) or (AFrom = clNone) or (ATo = clNone)
-    or (AFrom = SC_STYLE_TRANSPARENT) or (ATo = SC_STYLE_TRANSPARENT) or (AFrom = ATo) then
+    or (AFrom = STYLE_TRANSPARENT) or (ATo = STYLE_TRANSPARENT) or (AFrom = ATo) then
   begin
     Exit(ATo);
   end;
 
-  Result := SCLerpColor(AFrom, ATo, FStateBlend);
+  Result := LerpColor(AFrom, ATo, FStateBlend);
 end;
 
 function TCustomControl.BlendedPartStyle(const APart: string): TResolvedStyle;
@@ -5195,13 +5195,13 @@ begin
   end;
 
   D2D.SetFont(
-    SCPickStr(AStyle.FontName, Font.Name),
-    SCPickInt(AStyle.FontSize, Font.Size),
+    PickStr(AStyle.FontName, Font.Name),
+    PickInt(AStyle.FontSize, Font.Size),
     fsBold in LFontStyle,
     fsItalic in LFontStyle);
 end;
 
-procedure SCPushPartFont(ACanvas: TD2DCanvas; const APart: TResolvedStyle; const AFontName: string; AFontSize: Integer);
+procedure PushPartStyleFont(ACanvas: TD2DCanvas; const APart: TResolvedStyle; const AFontName: string; AFontSize: Integer);
 begin
   var LBold := -1;
   var LItalic := -1;
@@ -5221,7 +5221,7 @@ begin
   ACanvas.SetFont(AFontName, AFontSize);
 end;
 
-procedure SCPopPartFont(ACanvas: TD2DCanvas; const AFontName: string; AFontSize: Integer);
+procedure PopPartStyleFont(ACanvas: TD2DCanvas; const AFontName: string; AFontSize: Integer);
 begin
   ACanvas.PopStyleFont;
   ACanvas.SetFont(AFontName, AFontSize);
@@ -5231,13 +5231,13 @@ procedure TCustomControl.StyleDrawBorder(const ARect: TRect; const AStyle: TReso
 begin
   var LColor: TColor;
 
-  if not SCResolveColor(AStyle.BorderColor, ADefColor, LColor) then
+  if not ResolveStyleColor(AStyle.BorderColor, ADefColor, LColor) then
   begin
     Exit;
   end;
 
-  var LWidth := SCPickFloat(AStyle.BorderWidth, ADefWidth);
-  var LRadius := SCPickInt(AStyle.Radius, ADefRadius);
+  var LWidth := PickFloat(AStyle.BorderWidth, ADefWidth);
+  var LRadius := PickInt(AStyle.Radius, ADefRadius);
 
   { 기본 실선은 기존 경로를 그대로 태워 픽셀 동일성을 보장한다(회귀 방지). }
   if ABorderStyle = blsSolid then
@@ -5254,7 +5254,7 @@ begin
     Exit;
   end;
 
-  SCRenderBorderStyle(D2D, ARect, ABorderStyle, LColor, LWidth, LRadius, CurrentPPI, Focused);
+  RenderBorderStyle(D2D, ARect, ABorderStyle, LColor, LWidth, LRadius, CurrentPPI, Focused);
 end;
 
 type
@@ -5312,12 +5312,12 @@ procedure TCustomControl.StyleFillBox(const ARect: TRect; const AStyle: TResolve
 begin
   var LBg: TColor;
 
-  if not SCResolveColor(AStyle.Bg, ADefBg, LBg) then
+  if not ResolveStyleColor(AStyle.Bg, ADefBg, LBg) then
   begin
     Exit;   // 투명 → 미채움
   end;
 
-  var LRadius := SCPickInt(AStyle.Radius, ADefRadius);
+  var LRadius := PickInt(AStyle.Radius, ADefRadius);
 
   if LRadius > 0 then
   begin
@@ -5333,7 +5333,7 @@ end;
 
 function TCustomControl.StyleTextColor(const AStyle: TResolvedStyle; ADefColor: TColor; out ADraw: Boolean): TColor;
 begin
-  ADraw := SCResolveColor(AStyle.Fg, ADefColor, Result);
+  ADraw := ResolveStyleColor(AStyle.Fg, ADefColor, Result);
 end;
 
 procedure TCustomControl.SetStyleClass(const AValue: string);
@@ -5467,7 +5467,7 @@ begin
   end;
 
   var LForm := GetParentForm(Self);
-  var LBand := SCFramelessResizeBand(LForm);
+  var LBand := GetFramelessBand(LForm);
   if LBand <= 0 then
   begin
     Exit;
@@ -5586,7 +5586,7 @@ begin
   { 스트리밍 중(csLoading)에는 Loaded 에서 처리하므로 건너뛴다. 런타임 생성 컨트롤은
     Loaded 가 호출되지 않으므로, 부모가 실제로 붙는 이 시점에 한 번 해석해야 한다.
     주의: AAllowGlobal=True — 이 경로로 오는 컨트롤은 .dfm 높이가 없는 런타임 생성 컨트롤뿐이라
-    전역 SCControlDensity 기본값을 크기에 적용해도 안전하다. }
+    전역 ControlDensity 기본값을 크기에 적용해도 안전하다. }
   if not (csLoading in ComponentState) then
   begin
     UpdateDensity(True);
@@ -5612,7 +5612,7 @@ begin
   end;
 
   var LExplicit := False;
-  var LDensity := SCResolveDensity(Self, LExplicit);
+  var LDensity := ResolveDensity(Self, LExplicit);
 
   { 주의: 캐시는 조기 Exit 보다 <b>먼저</b> 저장한다. 여백은 지정 여부와 무관하게
     해석된 밀도를 따라야 하고, Exit 뒤에 두면 영영 cdDefault 로 남는다. }
@@ -5646,13 +5646,13 @@ begin
   { 델파이처럼 PopupMenu 에 건 메뉴를 띄운다. }
   if not AHandled and not (csDesigning in ComponentState) then
   begin
-    AHandled := SCShowContextMenu(Self, PopupMenu, AMousePos);
+    AHandled := PopupContextMenu(Self, PopupMenu, AMousePos);
   end;
 end;
 
 function TGraphicControl.IsSCFontStored: Boolean;
 begin
-  Result := SCIsFontStored(Font, ParentFont);
+  Result := FontNeedsStoring(Font, ParentFont);
 end;
 
 
@@ -5704,15 +5704,15 @@ begin
   { :root 의 글꼴 — 스타일이 정하지 않았고 컨트롤도 글꼴을 직접 건드리지 않았을 때만 }
   var LFamily := LStyle.FontName;
   var LSize := LStyle.FontSize;
-  if (LFamily = '') and (SCRootFontName <> '') and SameText(Font.Name, SLang('system.font')) then
-    LFamily := SCRootFontName;
-  if (LSize < 0) and (SCRootFontSize > 0) and (Font.Size = 9) then
-    LSize := SCRootFontSize;
+  if (LFamily = '') and (SheetRootFontName <> '') and SameText(Font.Name, SLang('system.font')) then
+    LFamily := SheetRootFontName;
+  if (LSize < 0) and (SheetRootFontSize > 0) and (Font.Size = 9) then
+    LSize := SheetRootFontSize;
   FD2DCanvas.SetStyleFont(LFamily, LSize, LBold, LItalic);
   FD2DCanvas.SetFont(Font.Name, Font.Size);
 end;
 
-function TGraphicControl.ScPPI: Integer;
+function TGraphicControl.ControlPPI: Integer;
 begin
   Result := Round(CurrentPPI * FZoomFactor);
 end;
@@ -5789,7 +5789,7 @@ begin
   end;
 
   // 부모 폼이 IStyleScope 면 폼-로컬 시트를 전역 위에 캐스케이드(폼 우선)
-  var LScope := ScOwningStyleForm(Self);
+  var LScope := OwningStyleForm(Self);
   var LScopeSheet: TStyleSheet := nil;
   var LScopeGen := 0;
 
@@ -5818,7 +5818,7 @@ begin
 
   if FStyleCache.TryGetValue(AState, Result) then
   begin
-    SCApplyNoTheme(Result, FUseTheme, Color, Font.Color);
+    ApplyNoTheme(Result, FUseTheme, Color, Font.Color);
     Exit;
   end;
 
@@ -5834,7 +5834,7 @@ begin
   OverlayAuthoredStyle(Self, '', AState, Result);
 
   FStyleCache.Add(AState, Result);
-  SCApplyNoTheme(Result, FUseTheme, Color, Font.Color);
+  ApplyNoTheme(Result, FUseTheme, Color, Font.Color);
 end;
 
 procedure TGraphicControl.SetUseTheme(const AValue: Boolean);
@@ -5868,8 +5868,8 @@ begin
   end;
 
   D2D.SetFont(
-    SCPickStr(AStyle.FontName, Font.Name),
-    SCPickInt(AStyle.FontSize, Font.Size),
+    PickStr(AStyle.FontName, Font.Name),
+    PickInt(AStyle.FontSize, Font.Size),
     fsBold in LFontStyle,
     fsItalic in LFontStyle);
 end;
@@ -5878,13 +5878,13 @@ procedure TGraphicControl.StyleDrawBorder(const ARect: TRect; const AStyle: TRes
 begin
   var LColor: TColor;
 
-  if not SCResolveColor(AStyle.BorderColor, ADefColor, LColor) then
+  if not ResolveStyleColor(AStyle.BorderColor, ADefColor, LColor) then
   begin
     Exit;
   end;
 
-  var LWidth := SCPickFloat(AStyle.BorderWidth, ADefWidth);
-  var LRadius := SCPickInt(AStyle.Radius, ADefRadius);
+  var LWidth := PickFloat(AStyle.BorderWidth, ADefWidth);
+  var LRadius := PickInt(AStyle.Radius, ADefRadius);
 
   { 기본 실선은 기존 경로를 그대로 태워 픽셀 동일성을 보장한다(회귀 방지). }
   if ABorderStyle = blsSolid then
@@ -5902,7 +5902,7 @@ begin
   end;
 
   { TCustomWinControl 은 포커스를 가질 수 없으므로 AFocused=False. }
-  SCRenderBorderStyle(D2D, ARect, ABorderStyle, LColor, LWidth, LRadius, CurrentPPI, False);
+  RenderBorderStyle(D2D, ARect, ABorderStyle, LColor, LWidth, LRadius, CurrentPPI, False);
 end;
 
 function TGraphicControl.PaintedBgColor: TColor;
@@ -5939,12 +5939,12 @@ procedure TGraphicControl.StyleFillBox(const ARect: TRect; const AStyle: TResolv
 begin
   var LBg: TColor;
 
-  if not SCResolveColor(AStyle.Bg, ADefBg, LBg) then
+  if not ResolveStyleColor(AStyle.Bg, ADefBg, LBg) then
   begin
     Exit;   // 투명 → 미채움
   end;
 
-  var LRadius := SCPickInt(AStyle.Radius, ADefRadius);
+  var LRadius := PickInt(AStyle.Radius, ADefRadius);
 
   if LRadius > 0 then
   begin
@@ -5960,7 +5960,7 @@ end;
 
 function TGraphicControl.StyleTextColor(const AStyle: TResolvedStyle; ADefColor: TColor; out ADraw: Boolean): TColor;
 begin
-  ADraw := SCResolveColor(AStyle.Fg, ADefColor, Result);
+  ADraw := ResolveStyleColor(AStyle.Fg, ADefColor, Result);
 end;
 
 procedure TGraphicControl.SetStyleClass(const AValue: string);
@@ -6036,13 +6036,13 @@ begin
     Exit(FD2DCanvas.TextWidth(AText));
   end;
 
-  var LMeasure := SCMeasureBegin(CurrentPPI);
+  var LMeasure := MeasureBegin(CurrentPPI);
   try
     LMeasure.SetFont(Font.Name, Font.Size);
 
     Result := LMeasure.TextWidth(AText);
   finally
-    SCMeasureEnd;
+    MeasureEnd;
   end;
 end;
 
@@ -6650,19 +6650,19 @@ initialization
   ControlsResStrings[2].Res := @SBaseDesign_Delete; ControlsResStrings[2].Name := 'SBaseDesign_Delete';
   ControlsResStrings[3].Res := @SBaseDesign_Edit; ControlsResStrings[3].Name := 'SBaseDesign_Edit';
   ControlsResStrings[4].Res := @SBaseDisplayTextNotAcceptedFormat; ControlsResStrings[4].Name := 'SBaseDisplayTextNotAcceptedFormat';
-  SCRegisterResStrings('Vcl.Controls', ControlsResStrings);
+  RegisterLangStrings('Vcl.Controls', ControlsResStrings);
   { 컨트롤들의 문구 — 언어 파일이 없는 앱에서도 나오게 코드에 든다 }
   RegisterLangText('ko', ControlsLangKorean);
   RegisterLangText('en', ControlsLangEnglish);
   { 주의: Vcl.AnimEngine(core, FBCore)은 vcl370 을 non-delay 로 끌고 들어오지 않으려고 TControl 을
-    직접 참조하지 않는다 — 프레임 끝 무효화는 GSCAnimInvalidateProc 훅을 통해서만 일어난다.
+    직접 참조하지 않는다 — 프레임 끝 무효화는 GAnimInvalidateProc 훅을 통해서만 일어난다.
     이 유닛(Vcl.Controls)이 그 기본 구현을 등록한다. 등록 위치로 Vcl.Controls 를 고른 근거:
     Vcl.Animate·Vcl.Animation·Vcl.Bar.Popup·Vcl.Labels·Vcl.NavView·Vcl.RangeControls·Vcl.ScrollText 는
     전부 FBControls.dpk 안에서 Vcl.Controls 와 함께 패키지화되며(런타임 패키지는 로드 시 자신이
     포함한 모든 유닛의 initialization 을 링크 순서대로 실행한다), Vcl.Direct2D 는 오히려
     Vcl.Controls 가 uses 하는 쪽이라 Vcl.Controls 보다 먼저 링크된다. 즉 "SC 컨트롤을 쓰면" FBControls
     가 로드되고, 이 초기화 절이 앱의 첫 애니메이션보다 항상 먼저 돈다. }
-  GSCAnimInvalidateProc :=
+  GAnimInvalidateProc :=
     procedure(const AComponent: TComponent)
     begin
       if AComponent is TControl then
@@ -6674,13 +6674,13 @@ initialization
   { 주의: 같은 이유의 두 번째 훅 — Vcl.UIAProvider(FBUIA)는 Vcl.HtmlText 를 알지 않는다.
     FBUIA 가 FBControls 아래에 있어야 멀티미디어·시리얼처럼 컨트롤 라이브러리를 쓰지
     않는 패키지도 UIA 를 얹을 수 있기 때문이다. 태그 제거기는 여기서 꽂는다 —
-    위 GSCAnimInvalidateProc 와 같은 근거로 Vcl.Controls 가 등록 위치다. }
-  SCUIASetPlainTextFunc(HtmlTextToPlain);
+    위 GAnimInvalidateProc 와 같은 근거로 Vcl.Controls 가 등록 위치다. }
+  UIASetPlainTextFunc(HtmlTextToPlain);
 
 finalization
   { 주의: 훅을 건 채로 끝나지 않게 한다 — 남기면 이미 사라진 객체의 메서드가
     Application.OnMessage 에 걸린 채로 남는다. }
   FreeAndNil(GWheelDelivery);
-  SCUnregisterResStrings(ControlsResStrings);
+  UnregisterLangStrings(ControlsResStrings);
 
 end.

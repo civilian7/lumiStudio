@@ -282,7 +282,7 @@ begin
     Exit;
   end;
 
-  var LKids := SCEnumShellChildren(TShellNode(ANode.Data).PathName, True);
+  var LKids := EnumShellChildren(TShellNode(ANode.Data).PathName, True);
   FRawChildren.Add(ANode, LKids);
   FillNodes(ANode.Children, LKids);
 end;
@@ -458,7 +458,7 @@ begin
   if not FAsyncLoad then
   begin
     FLoading := False;
-    FRootRaw := SCEnumShellChildren(AFolder, True);
+    FRootRaw := EnumShellChildren(AFolder, True);
     FillNodes(RootNodes, FRootRaw);
     BuildFlatList;
     if not AResetView then
@@ -477,7 +477,7 @@ begin
   Invalidate;
 
   FLoading := True;
-  SCEnumShellChildrenAsync(AFolder, True, FAlive,
+  EnumShellChildrenAsync(AFolder, True, FAlive,
     procedure(AItems: TObjectList<TShellNode>)
     begin
       { 주의: 그 사이 더 새 요청이 있었다 — 늦게 온 옛 결과로 덮으면 화면이 뒤로 간다.
@@ -491,7 +491,7 @@ begin
 
       FLoading := False;
 
-      { 주의: AItems 는 콜백이 끝나면 SCEnumShellChildrenAsync 가 해제한다 — 오래 들고 있을
+      { 주의: AItems 는 콜백이 끝나면 EnumShellChildrenAsync 가 해제한다 — 오래 들고 있을
         캐시는 소유권을 옮겨 받아야 한다. }
       FRootRaw := TObjectList<TShellNode>.Create(True);
       AItems.OwnsObjects := False;
@@ -675,7 +675,7 @@ begin
   LNode.Children.Clear;
   FRawChildren.Remove(LNode);
 
-  var LKids := SCEnumShellChildren(APath, True);
+  var LKids := EnumShellChildren(APath, True);
   FRawChildren.Add(LNode, LKids);
   FillNodes(LNode.Children, LKids);
   BuildFlatList;

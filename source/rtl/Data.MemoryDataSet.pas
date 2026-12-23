@@ -1797,7 +1797,7 @@ type
 /// <remarks>목록에 없는 필드·빈 값은 건드리지 않는다. 필드 이름은 대소문자를 가리지 않는다.</remarks>
 /// <param name="ADataSet">대상 데이터셋.</param>
 /// <param name="ALabels">표시 이름 목록.</param>
-procedure SCApplyFieldLabels(ADataSet: TDataSet; ALabels: TStrings);
+procedure ApplyFieldLabels(ADataSet: TDataSet; ALabels: TStrings);
 
 implementation
 
@@ -1823,7 +1823,7 @@ begin
     Result := 0;
 end;
 
-procedure SCApplyFieldLabels(ADataSet: TDataSet; ALabels: TStrings);
+procedure ApplyFieldLabels(ADataSet: TDataSet; ALabels: TStrings);
 begin
   if (ADataSet = nil) or (ALabels = nil) or (ALabels.Count = 0) then
   begin
@@ -4360,13 +4360,13 @@ procedure TCustomMemoryDataSet.FieldLabelsChanged(ASender: TObject);
 begin
   if Active then
   begin
-    SCApplyFieldLabels(Self, FFieldLabels);
+    ApplyFieldLabels(Self, FFieldLabels);
   end;
 end;
 
 procedure TCustomMemoryDataSet.DoAfterOpen;
 begin
-  SCApplyFieldLabels(Self, FFieldLabels);
+  ApplyFieldLabels(Self, FFieldLabels);
 
   inherited;
 end;
@@ -8616,7 +8616,7 @@ begin
   Result := XmlReadBuf(
     procedure (B: PWideChar; L: Integer)
     begin
-      SCXML_NodeName(ANode, B, L);
+      XML_NodeName(ANode, B, L);
     end
   );
 end;
@@ -8626,7 +8626,7 @@ begin
   Result := XmlReadBuf(
     procedure (B: PWideChar; L: Integer)
     begin
-      SCXML_NodeText(ANode, B, L);
+      XML_NodeText(ANode, B, L);
     end
   );
 end;
@@ -8636,7 +8636,7 @@ begin
   Result := XmlReadBuf(
     procedure (B: PWideChar; L: Integer)
     begin
-      SCXML_GetAttr(ANode, PWideChar(AName), B, L);
+      XML_GetAttr(ANode, PWideChar(AName), B, L);
     end
   );
 
@@ -9231,17 +9231,17 @@ begin
   // schema — <field name=".." type=".." size=".."/> 순회 → SetSchema
   var LDefs := TList<TMemoryFieldDef>.Create;
   try
-    var LSchemaNode := SCXML_Child(ADatasetNode, 'schema');
-    if SCXML_NodeValid(LSchemaNode) = 0 then
+    var LSchemaNode := XML_Child(ADatasetNode, 'schema');
+    if XML_NodeValid(LSchemaNode) = 0 then
     begin
       // <schema> 노드 부재는 무음 손실(빈 데이터셋)로 이어지므로 예외로 막는다(JSON 로더와 대칭).
       raise EDatabaseError.Create(SRes(@SLoadFromXmlSchemaMissing));
     end;
 
-    var LFieldNode := SCXML_FirstChild(LSchemaNode);
-    while SCXML_NodeValid(LFieldNode) <> 0 do
+    var LFieldNode := XML_FirstChild(LSchemaNode);
+    while XML_NodeValid(LFieldNode) <> 0 do
     begin
-      if (SCXML_NodeType(LFieldNode) = SCXML_NODE_ELEMENT) and SameText(XmlNodeName(LFieldNode), 'field') then
+      if (XML_NodeType(LFieldNode) = XML_NODE_ELEMENT) and SameText(XmlNodeName(LFieldNode), 'field') then
       begin
         var LFieldName := XmlAttr(LFieldNode, 'name');
         var LTypeName := XmlAttr(LFieldNode, 'type');
@@ -9251,10 +9251,10 @@ begin
           raise EDatabaseError.Create(SRes(@SLoadFromXmlUnknownFieldType, [LFieldName, LTypeName]));
         end;
 
-        LDefs.Add(TMemoryFieldDef.Make(LFieldName, TFieldType(LTypeOrd), Integer(SCXML_GetAttrInt(LFieldNode, 'size'))));
+        LDefs.Add(TMemoryFieldDef.Make(LFieldName, TFieldType(LTypeOrd), Integer(XML_GetAttrInt(LFieldNode, 'size'))));
       end;
 
-      LFieldNode := SCXML_NextSibling(LFieldNode);
+      LFieldNode := XML_NextSibling(LFieldNode);
     end;
 
     SetSchema(LDefs.ToArray);   // Close+Clear 를 다시 하지만 이미 비어 있으므로 무해
@@ -9263,19 +9263,19 @@ begin
   end;
 
   // rows — <row><f name="..">val</f>..</row>.. 순회 → AppendRow (열지 않은 채로 둠)
-  var LRowsNode := SCXML_Child(ADatasetNode, 'rows');
-  if SCXML_NodeValid(LRowsNode) <> 0 then
+  var LRowsNode := XML_Child(ADatasetNode, 'rows');
+  if XML_NodeValid(LRowsNode) <> 0 then
   begin
-    var LRowNode := SCXML_FirstChild(LRowsNode);
-    while SCXML_NodeValid(LRowNode) <> 0 do
+    var LRowNode := XML_FirstChild(LRowsNode);
+    while XML_NodeValid(LRowNode) <> 0 do
     begin
-      if (SCXML_NodeType(LRowNode) = SCXML_NODE_ELEMENT) and SameText(XmlNodeName(LRowNode), 'row') then
+      if (XML_NodeType(LRowNode) = XML_NODE_ELEMENT) and SameText(XmlNodeName(LRowNode), 'row') then
       begin
         var LRow := MakeDefaultRow;
-        var LFNode := SCXML_FirstChild(LRowNode);
-        while SCXML_NodeValid(LFNode) <> 0 do
+        var LFNode := XML_FirstChild(LRowNode);
+        while XML_NodeValid(LFNode) <> 0 do
         begin
-          if (SCXML_NodeType(LFNode) = SCXML_NODE_ELEMENT) and SameText(XmlNodeName(LFNode), 'f') then
+          if (XML_NodeType(LFNode) = XML_NODE_ELEMENT) and SameText(XmlNodeName(LFNode), 'f') then
           begin
             var LFieldIdx := FindFieldIndex(XmlAttr(LFNode, 'name'));
             if LFieldIdx < 0 then
@@ -9292,8 +9292,8 @@ begin
               end
               else
               begin
-                var LChildDatasetNode := SCXML_Child(LFNode, 'dataset');
-                if SCXML_NodeValid(LChildDatasetNode) = 0 then
+                var LChildDatasetNode := XML_Child(LFNode, 'dataset');
+                if XML_NodeValid(LChildDatasetNode) = 0 then
                 begin
                   raise EDatabaseError.Create(SRes(@SLoadFromXmlNestedDataSetNodeMissing,
                     [XmlAttr(LFNode, 'name')]));
@@ -9316,13 +9316,13 @@ begin
             end;
           end;
 
-          LFNode := SCXML_NextSibling(LFNode);
+          LFNode := XML_NextSibling(LFNode);
         end;
 
         AppendRow(LRow);
       end;
 
-      LRowNode := SCXML_NextSibling(LRowNode);
+      LRowNode := XML_NextSibling(LRowNode);
     end;
   end;
 end;
@@ -9339,32 +9339,32 @@ begin
     end;
 
     var LXml := TEncoding.UTF8.GetString(LBytes);
-    var LDoc := SCXML_Create;
+    var LDoc := XML_Create;
     if LDoc = nil then
     begin
       raise EDatabaseError.Create(SRes(@SLoadFromXmlDocumentCreateFailed));
     end;
 
     try
-      var LRc := SCXML_ParseString(LDoc, PWideChar(LXml));
-      if LRc <> SCXML_OK then
+      var LRc := XML_ParseString(LDoc, PWideChar(LXml));
+      if LRc <> XML_OK then
       begin
         var LErrBuf: array[0..1023] of WideChar;
         // 버퍼 크기-1 만큼만 채우게 하고 마지막 원소를 #0 로 막아 over-read 차단
-        SCXML_GetLastError(LDoc, @LErrBuf[0], Length(LErrBuf) - 1);
+        XML_GetLastError(LDoc, @LErrBuf[0], Length(LErrBuf) - 1);
         LErrBuf[High(LErrBuf)] := #0;
         raise EDatabaseError.Create(SRes(@SLoadFromXmlParseError, [LRc, PWideChar(@LErrBuf[0])]));
       end;
 
-      var LRoot := SCXML_Root(LDoc);
-      if SCXML_NodeValid(LRoot) = 0 then
+      var LRoot := XML_Root(LDoc);
+      if XML_NodeValid(LRoot) = 0 then
       begin
         raise EDatabaseError.Create(SRes(@SLoadFromXmlRootElementMissing));
       end;
 
       LoadXmlDatasetNode(LRoot);
     finally
-      SCXML_Destroy(LDoc);
+      XML_Destroy(LDoc);
     end;
 
     FStore.TrimExcess;   // 적재 완료 — 기하 성장 초과 용량 회수

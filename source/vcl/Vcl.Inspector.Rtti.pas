@@ -121,9 +121,9 @@ type
 
 /// <summary>모든 인스펙터에 걸리는 분류(델파이의 RegisterPropertyInCategory 와 같은 전역 등록) — 어트리뷰트와 소스별
 ///   등록 다음에 본다. 같은 이름은 나중 것이 이긴다.</summary>
-procedure SCRegisterPropertyCategory(const ACategory, APropertyName: string);
+procedure RegisterPropertyCategory(const ACategory, APropertyName: string);
 /// <summary>어느 분류에도 없는 속성이 들어갈 분류('' 면 분류 없이 맨 위 — 지금까지와 같음). 델파이는 Miscellaneous.</summary>
-procedure SCSetDefaultPropertyCategory(const ACategory: string);
+procedure SetDefaultPropertyCategory(const ACategory: string);
 
 implementation
 
@@ -140,7 +140,7 @@ var
   GPropertyCategories: TDictionary<string, string>;
   GDefaultPropertyCategory: string;
 
-procedure SCRegisterPropertyCategory(const ACategory, APropertyName: string);
+procedure RegisterPropertyCategory(const ACategory, APropertyName: string);
 begin
   if GPropertyCategories = nil then
   begin
@@ -150,7 +150,7 @@ begin
   GPropertyCategories.AddOrSetValue(LowerCase(APropertyName), ACategory);
 end;
 
-procedure SCSetDefaultPropertyCategory(const ACategory: string);
+procedure SetDefaultPropertyCategory(const ACategory: string);
 begin
   GDefaultPropertyCategory := ACategory;
 end;
@@ -216,7 +216,7 @@ begin
         // 주의: 어트리뷰트가 먼저다 — 선언과 함께 움직이므로 문자열 등록보다 어긋날 여지가 없다.
         // 등록(RegisterPropertyInCategory)은 어트리뷰트를 붙일 수 없는 남의 클래스용으로 남는다.
         var LCatName := '';
-        var LHasCat := SCInspectorCategoryOf(LProp, LCatName) and (LCatName <> '');
+        var LHasCat := InspectorCategoryOf(LProp, LCatName) and (LCatName <> '');
         { a class's own registration (its design package's Register) }
         if not LHasCat then
         begin
@@ -339,7 +339,7 @@ begin
   Result.Caption := AProp.Name;
 
   var LCaption := '';
-  if SCInspectorCaptionOf(AProp, LCaption) and (LCaption <> '') then
+  if InspectorCaptionOf(AProp, LCaption) and (LCaption <> '') then
   begin
     Result.Caption := LCaption;
   end
@@ -350,7 +350,7 @@ begin
   end;
 
   var LLangKey := '';
-  if SCInspectorLangKeyOf(AProp, LLangKey) and (LLangKey <> '') then
+  if InspectorLangKeyOf(AProp, LLangKey) and (LLangKey <> '') then
   begin
     var LTranslated := SLangDef(LLangKey, '');
     if LTranslated <> '' then
@@ -393,7 +393,7 @@ begin
   // 컨테이너 행에 인플레이스 편집기가 열리지 않는 것은 에디터의 GetEditKind = iekNone 이
   // 이미 보장한다(TClassInspectorEditor·TFont/Strings/GraphicInspectorEditor).
   // 쓰기 가능해도 어트리뷰트로 읽기 전용을 강제할 수 있다(파생값, 편집 경로가 없는 값 등).
-  Result.ReadOnly := (not AProp.IsWritable) or SCInspectorIsReadOnly(AProp);
+  Result.ReadOnly := (not AProp.IsWritable) or InspectorIsReadOnly(AProp);
 
   if AProp.PropertyType.TypeKind = tkClass then
   begin
@@ -506,10 +506,10 @@ begin
           // 주의: 순서 어트리뷰트가 있으면 그것이 우선. 없는 것은 뒤로 보내고 이름순으로 둔다 —
           // 일부에만 순서를 붙였을 때 붙인 것들이 위에 모이는 편이 예측 가능하다.
           var LLeftOrder := 0;
-          var LHasLeft := SCInspectorOrderOf(ALeft, LLeftOrder);
+          var LHasLeft := InspectorOrderOf(ALeft, LLeftOrder);
 
           var LRightOrder := 0;
-          var LHasRight := SCInspectorOrderOf(ARight, LRightOrder);
+          var LHasRight := InspectorOrderOf(ARight, LRightOrder);
 
           if LHasLeft and LHasRight then
           begin
@@ -868,7 +868,7 @@ begin
   end;
 
   // 인스펙터에 내지 않기로 표시된 프로퍼티 — 노출 수준과 무관하게 감춘다.
-  if SCInspectorIsHidden(AProp) then
+  if InspectorIsHidden(AProp) then
   begin
     Exit;
   end;
@@ -968,10 +968,10 @@ var
 initialization
   RttiResStrings[0].Res := @SInspectorValueUnreadable; RttiResStrings[0].Name := 'SInspectorValueUnreadable';
   RttiResStrings[1].Res := @SInspectorValueNone; RttiResStrings[1].Name := 'SInspectorValueNone';
-  SCRegisterResStrings('Vcl.Inspector.Rtti', RttiResStrings);
+  RegisterLangStrings('Vcl.Inspector.Rtti', RttiResStrings);
 
 finalization
   GPropertyCategories.Free;
-  SCUnregisterResStrings(RttiResStrings);
+  UnregisterLangStrings(RttiResStrings);
 
 end.

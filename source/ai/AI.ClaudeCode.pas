@@ -439,7 +439,7 @@ begin
     Exit;
   end;
 
-  if Length(SCBuildCmdLine(Executable, AArguments)) > LongestCommandLine then
+  if Length(BuildCmdLine(Executable, AArguments)) > LongestCommandLine then
   begin
     AOnDone(TAiAttempt.Failed(aoInvalid, 'The instructions and the schema are too long for a command line'));
     Exit;

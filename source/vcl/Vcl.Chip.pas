@@ -216,7 +216,7 @@ begin
 
   { 본체 호버도 함께 지운다 — 닫기 버튼 호버만 지우면 본체에서 빠져나갈 때 강조가 남는다. }
   FHotClose := False;
-  ChangeHotPart(SCNoPart);
+  ChangeHotPart(NO_PART);
   Invalidate;
 end;
 
@@ -365,9 +365,9 @@ begin
     LBg := Theme('accent.subtle');
 
   { 칩 pill box — 스타일 Bg/Radius 지정 시 교체(미지정이면 기존 색/Height div 2) }
-  var LRadius := SCPickInt(LStyle.Radius, Height div 2);
+  var LRadius := PickInt(LStyle.Radius, Height div 2);
   var LChipBg: TColor;
-  if SCResolveColor(LStyle.Bg, LBg, LChipBg) then
+  if ResolveStyleColor(LStyle.Bg, LBg, LChipBg) then
   begin
     D2D.FillRoundRect(ClientRect, LRadius, LChipBg);
   end;
@@ -434,7 +434,7 @@ end;
 
 function TChip.UIAName: string;
 begin
-  Result := SCUIACaptionName(Caption);
+  Result := UIACaptionName(Caption);
   if Result = '' then
   begin
     Result := Hint;

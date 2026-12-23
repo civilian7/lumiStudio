@@ -614,9 +614,9 @@ var
 initialization
   PinDialogResStrings[0].Res := @SPinDialogTitle; PinDialogResStrings[0].Name := 'SPinDialogTitle';
   PinDialogResStrings[1].Res := @SPinDialogBlocked; PinDialogResStrings[1].Name := 'SPinDialogBlocked';
-  SCRegisterResStrings('Vcl.PinDialog', PinDialogResStrings);
+  RegisterLangStrings('Vcl.PinDialog', PinDialogResStrings);
 
 finalization
-  SCUnregisterResStrings(PinDialogResStrings);
+  UnregisterLangStrings(PinDialogResStrings);
 
 end.

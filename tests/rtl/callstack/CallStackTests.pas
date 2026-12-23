@@ -48,7 +48,7 @@ end;
 procedure TCallStackTests.Program_EndsAtItsOwnBegin;
 begin
   var Frames := CurrentFrames;
-  var Kept := SCWithoutStartFrames(@Frames[0], Length(Frames));
+  var Kept := WithoutStartFrames(@Frames[0], Length(Frames));
   Chk.IsTrue(Kept < Length(Frames), 'the start is left out');
   Chk.IsTrue(LineOf(Frames[Kept - 1]).Contains('CallStackTest.fpr'), 'the last one: ' + LineOf(Frames[Kept - 1]));
 end;
@@ -64,7 +64,7 @@ begin
   Thread.FreeOnTerminate := False;
   Thread.Start;
   Thread.WaitFor;
-  var Kept := SCWithoutStartFrames(@Frames[0], Length(Frames));
+  var Kept := WithoutStartFrames(@Frames[0], Length(Frames));
   Chk.AreEqual(Length(Frames) - 2, Kept, 'RtlUserThreadStart and BaseThreadInitThunk');
 end;
 
@@ -73,14 +73,14 @@ procedure TCallStackTests.OnlyWindowsFrames_AreAllKept;
 begin
   var Address := CodePointer(GetProcAddress(GetModuleHandle('ntdll.dll'), 'NtWaitForSingleObject'));
   var Frames: TFrames := [Address, Address];
-  Chk.AreEqual(2, SCWithoutStartFrames(@Frames[0], 2));
-  Chk.AreEqual(0, SCWithoutStartFrames(nil, 0), 'no frames');
+  Chk.AreEqual(2, WithoutStartFrames(@Frames[0], 2));
+  Chk.AreEqual(0, WithoutStartFrames(nil, 0), 'no frames');
 end;
 
 procedure TCallStackTests.CutStack_IsLeftAlone;
 begin
   var Frames := CurrentFrames;
-  Chk.AreEqual(3, SCWithoutStartFrames(@Frames[0], 3), 'the outer frames were not caught');
+  Chk.AreEqual(3, WithoutStartFrames(@Frames[0], 3), 'the outer frames were not caught');
 end;
 
 procedure TCallStackTests.ModulesWithoutLines_AreNamedOnce;

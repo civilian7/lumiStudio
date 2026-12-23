@@ -108,7 +108,7 @@ begin
         else
         if AOptions.CsvFormulaGuard then
         begin
-          LRow[I] := SCExportGuardFormula(ASource.Value(I));
+          LRow[I] := ExportGuardFormula(ASource.Value(I));
         end
         else
         begin

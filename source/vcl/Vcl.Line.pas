@@ -150,7 +150,7 @@ end;
 
 function TLine.IsColorTokenStored: Boolean;
 begin
-  Result := SCStoredUnlessDefault(Self, FColorToken = 'border');
+  Result := StoredUnlessDefault(Self, FColorToken = 'border');
 end;
 
 constructor TLine.Create(AOwner: TComponent);

@@ -184,7 +184,7 @@ uses
 const
   { 작업이 끝났음을 오버레이에게 알리는 우리 메시지 — 워커가 <c>PostMessage</c> 로 보낸다.
     주의: <c>WM_APP</c> 대역이라 시스템·VCL 과 부딪치지 않는다. }
-  SC_BUSY_DONE = WM_APP + 731;
+  BUSY_DONE = WM_APP + 731;
 
 type
   /// <summary>작업이 끝났음을 알리는 신호 — 워커와 <c>Run</c> 이 함께 쥔다.</summary>
@@ -245,7 +245,7 @@ type
     ///   <para>주의: <b>보낸 메시지는 그 루프가 반드시 처리한다</b> — 루프가 하는 일이 그것이다.
     ///   그래서 이 길은 <c>Idle</c> 에 기대지 않는다.</para>
     /// </remarks>
-    procedure WmBusyDone(var AMessage: TMessage); message SC_BUSY_DONE;
+    procedure WmBusyDone(var AMessage: TMessage); message BUSY_DONE;
   protected
     procedure CreateParams(var AParams: TCreateParams); override;
     procedure KeyDown(var AKey: Word; AShift: TShiftState); override;
@@ -336,7 +336,7 @@ end;
 ///   <para>주의: 기다리는 동안 <b>키보드·마우스 입력은 꺼내지 않는다</b> — 큐에 남겨 두면 끝난 뒤 그대로
 ///   처리된다. 꺼내면 작업 도중에 같은 명령을 또 누르는 재진입이 생긴다. 그리기·타이머·게시
 ///   메시지만 처리해 화면이 굳지 않게 한다.</para>
-///   <para>주의: 오버레이 창(<c>AOverlayWnd</c>)으로 온 메시지는 버린다 — 완료 알림(SC_BUSY_DONE)은
+///   <para>주의: 오버레이 창(<c>AOverlayWnd</c>)으로 온 메시지는 버린다 — 완료 알림(BUSY_DONE)은
 ///   신호를 세운 <b>뒤에</b> 게시되므로, 그것을 봤다면 이미 끝난 것이다.</para>
 /// </remarks>
 function WaitDoneWithoutModal(const ASignal: IBusyDoneSignal; const AOverlayWnd: HWND;
@@ -527,7 +527,7 @@ end;
 
 procedure TBusyOverlay.SetFocus;
 begin
-  if not SCCanTakeFocus(Self) then
+  if not CanTakeFocus(Self) then
   begin
     Exit;
   end;
@@ -753,8 +753,8 @@ begin
   var LOwner := AOptions.Owner;
   if LOwner = nil then
   begin
-    // 대화상자와 같은 곳에서 고른다(SCDialogOwner) — 덮개가 물음과 다른 창에 서면 사용자는 엉뚱한 창이 굳은 것으로 본다.
-    var LHost := SCDialogOwner;
+    // 대화상자와 같은 곳에서 고른다(DialogOwner) — 덮개가 물음과 다른 창에 서면 사용자는 엉뚱한 창이 굳은 것으로 본다.
+    var LHost := DialogOwner;
     if LHost is TWinForm then
     begin
       LOwner := TWinForm(LHost);
@@ -824,7 +824,7 @@ begin
           보여지기 전이면 <b>앱이 아예 뜨지 않는다</b>).
           주의: 보낸 메시지는 그 루프가 <b>반드시</b> 처리한다 — 루프가 하는 일이 그것이다.
           주의: <c>Queue</c> 도 함께 남긴다: 창이 어떤 까닭으로 사라졌을 때의 두 번째 끈이다. }
-        PostMessage(LWnd, SC_BUSY_DONE, 0, 0);
+        PostMessage(LWnd, BUSY_DONE, 0, 0);
 
         { 주의: <b>이 끈은 대개 오버레이가 <u>해제된 뒤에</u> 실행된다</b> — 메시지 쪽이 먼저 모달을
           닫으면 <c>Run</c> 이 곧장 <c>LOverlay.Free</c> 까지 가고, 큐는 그 다음 유휴 시점에야

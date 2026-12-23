@@ -222,7 +222,7 @@ end;
 
 function TAiHttpReading.UnfinishedAttempt(const AReply: IHttpReply): TAiAttempt;
 begin
-  if SCMediaTypeOf(AReply.ContentType) = 'text/event-stream' then
+  if MediaTypeOf(AReply.ContentType) = 'text/event-stream' then
     Result := TAiAttempt.Failed(aoOffline, 'The answer broke off', True)
   else
     Result := TAiAttempt.Failed(aoInvalid, 'Not an answer of the service: ' + AReply.ContentType);

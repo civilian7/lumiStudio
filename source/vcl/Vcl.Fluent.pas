@@ -153,7 +153,7 @@ begin
 
     Result.Parent := AParent;
     { 주의: VCL 이 이름을 캡션에 베껴 넣는다 — 이름과 같은 캡션만 지운다. }
-    SCApplyDisplayText(Result, '');
+    ApplyDisplayText(Result, '');
   except
     Result.Free;
     raise;
@@ -169,7 +169,7 @@ class procedure TFluentCore.SetText(AControl: TControl; const AValue: string);
 begin
   if (AControl is TCustomControl) or (AControl is TGraphicControl) then
   begin
-    SCApplyDisplayText(AControl, AValue);
+    ApplyDisplayText(AControl, AValue);
     Exit;
   end;
 
@@ -311,7 +311,7 @@ end;
 
 function TFluent<T>.OnClick(const AProc: TNotifyProc): TFluent<T>;
 begin
-  TFluentCore.SetOnClick(FControl, SCEvent(FControl, AProc));
+  TFluentCore.SetOnClick(FControl, MapEvent(FControl, AProc));
   Result := Self;
 end;
 
@@ -323,7 +323,7 @@ end;
 
 function TFluent<T>.OnDblClick(const AProc: TNotifyProc): TFluent<T>;
 begin
-  TFluentCore.SetOnDblClick(FControl, SCEvent(FControl, AProc));
+  TFluentCore.SetOnDblClick(FControl, MapEvent(FControl, AProc));
   Result := Self;
 end;
 

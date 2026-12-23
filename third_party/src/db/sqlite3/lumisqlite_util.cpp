@@ -85,7 +85,7 @@ void ClearError(SQLiteDB* ADB)
 {
     if (!ADB) return;
     std::lock_guard<std::mutex> LLock(ADB->errMutex);
-    ADB->lastErrorCode = SCSQL_OK;
+    ADB->lastErrorCode = LumiSqlite_OK;
     ADB->lastError.clear();
 }
 
@@ -103,7 +103,7 @@ const wchar_t* CopyErrorMessage(SQLiteDB* ADB)
 
 int GetErrorCodeSafe(SQLiteDB* ADB)
 {
-    if (!ADB) return SCSQL_MISUSE;
+    if (!ADB) return LumiSqlite_MISUSE;
     std::lock_guard<std::mutex> LLock(ADB->errMutex);
     return ADB->lastErrorCode;
 }

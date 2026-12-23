@@ -576,9 +576,9 @@ initialization
   JsonMapperResStrings[1].Res := @SJsonRequiredFieldMissing; JsonMapperResStrings[1].Name := 'SJsonRequiredFieldMissing';
   JsonMapperResStrings[2].Res := @SFromJsonTMustBeRecordOrClass; JsonMapperResStrings[2].Name := 'SFromJsonTMustBeRecordOrClass';
   JsonMapperResStrings[3].Res := @SFromJsonRootNotObject; JsonMapperResStrings[3].Name := 'SFromJsonRootNotObject';
-  SCRegisterResStrings('System.JsonMapper', JsonMapperResStrings);
+  RegisterLangStrings('System.JsonMapper', JsonMapperResStrings);
 
 finalization
-  SCUnregisterResStrings(JsonMapperResStrings);
+  UnregisterLangStrings(JsonMapperResStrings);
 
 end.

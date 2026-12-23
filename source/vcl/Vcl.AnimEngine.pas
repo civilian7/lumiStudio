@@ -48,7 +48,7 @@ type
   /// <remarks>
   ///   주의: 엔진(core, FBCore)은 <c>TComponent</c> 만 알 뿐 Vcl 을 모른다 — "다시 그리기"가
   ///   실제로 무엇을 뜻하는지(<c>TControl.Invalidate</c> 등)는 컨트롤 계층이 이 훅으로
-  ///   주입한다(<see cref="GSCAnimInvalidateProc"/>). 훅이 없으면 무효화 요청은 조용히
+  ///   주입한다(<see cref="GAnimInvalidateProc"/>). 훅이 없으면 무효화 요청은 조용히
   ///   무시된다 — 그 상황은 최초 1회만 <c>TLog</c> 로 경고한다.
   /// </remarks>
   TAnimInvalidateProc = reference to procedure(const AComponent: TComponent);
@@ -259,7 +259,7 @@ type
   ///   <para>같은 기능이 <c>TCustomControl</c> 에도 들어 있지만, 이 클래스는 상속 계층과
   ///   무관하다 — 팝업 <b>창</b>(TCustomForm 파생)처럼 그 컨트롤을 상속하지 않는 곳에서 쓴다.</para>
   ///
-  ///   <para>"hot 인 부분 없음"은 -1 로 나타낸다(Vcl.Controls 의 <c>SCNoPart</c> 와 같은 값).</para>
+  ///   <para>"hot 인 부분 없음"은 -1 로 나타낸다(Vcl.Controls 의 <c>NO_PART</c> 와 같은 값).</para>
   /// </remarks>
   TPartTransition = class
   public
@@ -306,13 +306,13 @@ var
   ///   core(FBCore)에서 Vcl 을 없애기 위한 콜백 역전이다 — 무효화의 "실제 동작"은 항상
   ///   controls 쪽 책임이고, 엔진은 훅이 있으면 부르고 없으면 아무 것도 하지 않는다.
   /// </remarks>
-  GSCAnimInvalidateProc: TAnimInvalidateProc = nil;
+  GAnimInvalidateProc: TAnimInvalidateProc = nil;
 
 resourcestring
   SAnimEngineMainThreadOnlyAssert = 'TAnimEngine 은 메인 스레드에서만 쓸 수 있습니다 — TThread.Queue 로 넘기세요.';
   SAnimEngineFinishException = '애니메이션 마무리 중 예외 (%s: %s)';
   SAnimEngineStepException = '애니메이션 진행 중 예외 (%s: %s)';
-  SAnimEngineInvalidateHookMissing = '무효화 훅(GSCAnimInvalidateProc)이 등록되지 않아 대상을 다시 그리지 못합니다';
+  SAnimEngineInvalidateHookMissing = '무효화 훅(GAnimInvalidateProc)이 등록되지 않아 대상을 다시 그리지 못합니다';
 
 implementation
 
@@ -339,7 +339,7 @@ const
   SPI_GETCLIENTAREAANIMATION_ = 4162;
 
 var
-  { GSCAnimInvalidateProc 미등록 경고를 프로세스 수명 중 1회로 제한한다. }
+  { GAnimInvalidateProc 미등록 경고를 프로세스 수명 중 1회로 제한한다. }
   GAnimInvalidateHookWarned: Boolean = False;
 
 {$REGION 'TAnimTimerTickSource'}
@@ -937,7 +937,7 @@ begin
     LT := 1 - LT;
   end;
 
-  var LProgress := SCApplyEase(ATrack.FEase, LT);
+  var LProgress := ApplyEase(ATrack.FEase, LT);
 
   if Assigned(ATrack.FOnStep) then
   begin
@@ -1026,9 +1026,9 @@ begin
 
       for var LComp in LDirty do
       begin
-        if Assigned(GSCAnimInvalidateProc) then
+        if Assigned(GAnimInvalidateProc) then
         begin
-          GSCAnimInvalidateProc(LComp);
+          GAnimInvalidateProc(LComp);
         end
         else
         begin
@@ -1161,9 +1161,9 @@ initialization
   AnimEngineResStrings[1].Res := @SAnimEngineFinishException; AnimEngineResStrings[1].Name := 'SAnimEngineFinishException';
   AnimEngineResStrings[2].Res := @SAnimEngineStepException; AnimEngineResStrings[2].Name := 'SAnimEngineStepException';
   AnimEngineResStrings[3].Res := @SAnimEngineInvalidateHookMissing; AnimEngineResStrings[3].Name := 'SAnimEngineInvalidateHookMissing';
-  SCRegisterResStrings('Vcl.AnimEngine', AnimEngineResStrings);
+  RegisterLangStrings('Vcl.AnimEngine', AnimEngineResStrings);
 
 finalization
-  SCUnregisterResStrings(AnimEngineResStrings);
+  UnregisterLangStrings(AnimEngineResStrings);
 
 end.

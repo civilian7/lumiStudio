@@ -70,10 +70,10 @@ end;
 
 initialization
   GResStrings[0].Res := @SUrlFetchNone; GResStrings[0].Name := 'SUrlFetchNone';
-  SCRegisterResStrings('System.UrlFetch', GResStrings);
+  RegisterLangStrings('System.UrlFetch', GResStrings);
 
 finalization
   GFetch := nil;
-  SCUnregisterResStrings(GResStrings);
+  UnregisterLangStrings(GResStrings);
 
 end.

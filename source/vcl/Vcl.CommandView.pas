@@ -606,7 +606,7 @@ begin
   if (LIdx <> FHoverIndex) and (LIdx >= 0) and (LIdx < FItems.Count) then
   begin
     FHoverIndex := LIdx;
-    ChangeHotPart(LIdx);   { 항목 인덱스가 곧 부분 ID — "없음"인 -1 이 SCNoPart 와 맞는다 }
+    ChangeHotPart(LIdx);   { 항목 인덱스가 곧 부분 ID — "없음"인 -1 이 NO_PART 와 맞는다 }
     Invalidate;
   end;
 end;
@@ -634,7 +634,7 @@ begin
   var LStyle := ResolvedStyle(ssNormal);
   var LBgCol: TColor;
 
-  if SCResolveColor(LStyle.Bg, SC_STYLE_TRANSPARENT, LBgCol) then
+  if ResolveStyleColor(LStyle.Bg, STYLE_TRANSPARENT, LBgCol) then
   begin
     D2D.FillRect(ClientRect, LBgCol);
   end
@@ -656,19 +656,19 @@ begin
   var LKeyFg: TColor;
   var LKeyBg: TColor;
   var LKeyBorder: TColor;
-  SCResolveColor(ResolvedPartStyle('item', ssSelected).Bg, Theme('accent.subtle'), LSelBg);
-  SCResolveColor(ResolvedPartStyle('item', ssHover).Bg, Theme('tab.hover'), LHoverBg);
-  SCResolveColor(ResolvedPartStyle('item', ssNormal).Fg, Theme('text'), LEnabledFg);
+  ResolveStyleColor(ResolvedPartStyle('item', ssSelected).Bg, Theme('accent.subtle'), LSelBg);
+  ResolveStyleColor(ResolvedPartStyle('item', ssHover).Bg, Theme('tab.hover'), LHoverBg);
+  ResolveStyleColor(ResolvedPartStyle('item', ssNormal).Fg, Theme('text'), LEnabledFg);
 
   { 매칭 강조색 — 부분 스타일(::match)로 열어 두고, 미지정이면 강조색을 쓴다. }
   var LMatchFg: TColor;
-  SCResolveColor(ResolvedPartStyle('match', ssNormal).Fg, Theme('accent'), LMatchFg);
-  SCResolveColor(ResolvedPartStyle('accessory', ssNormal).Fg, Theme('text.secondary'), LEnabledDim);
-  SCResolveColor(ResolvedPartStyle('item', ssDisabled).Fg, Theme('text.disabled'), LDisabledFg);
-  SCResolveColor(ResolvedPartStyle('key', ssNormal).Fg, Theme('text'), LKeyFg);
+  ResolveStyleColor(ResolvedPartStyle('match', ssNormal).Fg, Theme('accent'), LMatchFg);
+  ResolveStyleColor(ResolvedPartStyle('accessory', ssNormal).Fg, Theme('text.secondary'), LEnabledDim);
+  ResolveStyleColor(ResolvedPartStyle('item', ssDisabled).Fg, Theme('text.disabled'), LDisabledFg);
+  ResolveStyleColor(ResolvedPartStyle('key', ssNormal).Fg, Theme('text'), LKeyFg);
   var LKeyBgBase := Theme('bg');
-  SCResolveColor(ResolvedPartStyle('key', ssNormal).Bg, LKeyBgBase.SubtleContrast, LKeyBg);
-  SCResolveColor(ResolvedPartStyle('key', ssNormal).BorderColor, Theme('border'), LKeyBorder);
+  ResolveStyleColor(ResolvedPartStyle('key', ssNormal).Bg, LKeyBgBase.SubtleContrast, LKeyBg);
+  ResolveStyleColor(ResolvedPartStyle('key', ssNormal).BorderColor, Theme('border'), LKeyBorder);
 
   for var I := 0 to FItems.Count - 1 do
   begin
@@ -835,7 +835,7 @@ begin
       var LElement := Default(TUIAElement);
       LElement.Id := LStableId;
       LElement.Role := urListItem;
-      LElement.Name := SCUIACaptionName(FItems[I].Command.Caption);
+      LElement.Name := UIACaptionName(FItems[I].Command.Caption);
       LElement.Value := '';
       LElement.Bounds := TRect.Create(LTopLeft.X, LTopLeft.Y, LBotRight.X, LBotRight.Y);
       LElement.Patterns := [upSelectionItem, upInvoke];

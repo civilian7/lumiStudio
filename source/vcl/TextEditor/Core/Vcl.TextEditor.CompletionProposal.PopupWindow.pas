@@ -525,9 +525,9 @@ var
 
     { 주의: 칸 높이의 60% 를 글자 크기로 삼는다 — pt 로 주므로 DPI 는 캔버스가 먹인다.
       주의: 이모지는 언제나 이모지 글꼴이다(대체에 맡기면 키캡이 갈라진다). }
-    var LFamily := SC_EMOJI_FONT;
+    var LFamily := EMOJI_FONT;
 
-    if not SCSymbolNeedsEmojiFont(AText) then
+    if not SymbolNeedsEmojiFont(AText) then
     begin
       LFamily := 'Segoe UI';
     end;
@@ -554,13 +554,13 @@ var
     end;
 
     { 주의: <b>이모지는 이모지 글꼴로 직접 그린다.</b> 대체에 맡기면 키캡(1️⃣)처럼 <b>바탕 글자가
-      코드 글꼴에 있는</b> 조합이 갈라진다 — 자세한 것은 SCSymbolNeedsEmojiFont 주석 참조.
+      코드 글꼴에 있는</b> 조합이 갈라진다 — 자세한 것은 SymbolNeedsEmojiFont 주석 참조.
       주의: 그리고 <b>되돌려 놓는다</b>: 이 캔버스는 다음 칸도 그리므로 글꼴이 남으면 본문까지 바뀐다. }
-    var LEmoji := SCSymbolNeedsEmojiFont(AText);
+    var LEmoji := SymbolNeedsEmojiFont(AText);
 
     if LEmoji then
     begin
-      FD2D.SetFont(SC_EMOJI_FONT, FFontSizePt);
+      FD2D.SetFont(EMOJI_FONT, FFontSizePt);
     end;
 
     try

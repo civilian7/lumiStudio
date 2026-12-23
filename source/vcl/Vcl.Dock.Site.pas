@@ -547,7 +547,7 @@ begin
     begin
       if OwnsPanelWindow(LPanel) then
       begin
-        SCDockMatchPPI(LPanel);
+        DockMatchPPI(LPanel);
       end;
     end;
   finally
@@ -737,7 +737,7 @@ begin
   end;
 
   // 취소된 끌기는 순서 변경으로도 보지 않는다 — 매니저가 표시만 거두게 곧바로 넘긴다.
-  if GSCDockDragCancel then
+  if GDockDragCancel then
   begin
     if Assigned(FOnPanelDragEnd) then
     begin

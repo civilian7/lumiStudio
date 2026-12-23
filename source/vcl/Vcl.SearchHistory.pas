@@ -27,7 +27,7 @@ uses
 
 const
   /// <summary>Id 하나당 보관할 기본 최대 개수.</summary>
-  SC_SEARCH_HISTORY_MAX = 20;
+  SEARCH_HISTORY_MAX = 20;
 
 type
   /// <summary>
@@ -139,7 +139,7 @@ begin
   FLock := TCriticalSection.Create;
   FSaveLock := TCriticalSection.Create;
   FMap := TObjectDictionary<string, TStringList>.Create([doOwnsValues]);
-  FMaxItems := SC_SEARCH_HISTORY_MAX;
+  FMaxItems := SEARCH_HISTORY_MAX;
 end;
 
 destructor TSearchHistory.Destroy;

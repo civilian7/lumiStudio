@@ -376,9 +376,9 @@ initialization
   FormContainerResStrings[1].Res := @SClassNotRegistered; FormContainerResStrings[1].Name := 'SClassNotRegistered';
   FormContainerResStrings[2].Res := @SNotDescendantOf; FormContainerResStrings[2].Name := 'SNotDescendantOf';
   FormContainerResStrings[3].Res := @SNotFormOrFrame; FormContainerResStrings[3].Name := 'SNotFormOrFrame';
-  SCRegisterResStrings('Vcl.FormContainer', FormContainerResStrings);
+  RegisterLangStrings('Vcl.FormContainer', FormContainerResStrings);
 
 finalization
-  SCUnregisterResStrings(FormContainerResStrings);
+  UnregisterLangStrings(FormContainerResStrings);
 
 end.

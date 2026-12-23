@@ -97,7 +97,7 @@ type
 /// <returns>
 ///   사용자가 OK를 누르면 True, Cancel/ESC면 False
 /// </returns>
-function SCInputQuery(const ACaption, APrompt: string; var AValue: string): Boolean;
+function InputQuery(const ACaption, APrompt: string; var AValue: string): Boolean;
 
 /// <summary>
 ///   VCL InputBox와 동일한 사용성의 테마 적용 한 줄 입력 함수입니다.
@@ -128,7 +128,7 @@ function InputBox(const ACaption, APrompt, ADefault: string): string;
 /// <remarks>
 ///   주의: 확인은 <c>Ctrl+Enter</c> 다 — <c>Enter</c> 는 줄바꿈에 쓰인다.
 /// </remarks>
-function SCInputQueryMulti(const ACaption, APrompt: string; var AValue: string): Boolean;
+function InputQueryMulti(const ACaption, APrompt: string; var AValue: string): Boolean;
 
 implementation
 
@@ -139,12 +139,12 @@ uses
   Vcl.Color;
 {$ENDREGION}
 
-function SCInputQuery(const ACaption, APrompt: string; var AValue: string): Boolean;
+function InputQuery(const ACaption, APrompt: string; var AValue: string): Boolean;
 begin
   Result := TInputDialog.Execute(ACaption, APrompt, AValue);
 end;
 
-function SCInputQueryMulti(const ACaption, APrompt: string; var AValue: string): Boolean;
+function InputQueryMulti(const ACaption, APrompt: string; var AValue: string): Boolean;
 begin
   Result := TInputDialog.ExecuteMulti(ACaption, APrompt, AValue);
 end;
@@ -166,7 +166,7 @@ begin
   // 를 부르므로, 그 시점의 창은 아직 화면에 없다 — 숨은 창에 건 포커스는 OS 가 무시하고,
   // 그런데도 <c>ActiveControl</c> 은 채워져 <c>TDialog.WMStartUp</c> 의 <c>SelectFirst</c>
   // 폴백까지 건너뛴다. 그래서 캐럿이 보이지 않고, 마우스로 찍어야 생겼다.
-  // <c>DoStartUp</c> 은 창이 뜬 뒤 도착하는 <c>SC_WM_STARTUP</c> 에서 불린다 — 여기가 그 자리다.
+  // <c>DoStartUp</c> 은 창이 뜬 뒤 도착하는 <c>WM_STARTUP</c> 에서 불린다 — 여기가 그 자리다.
   if Assigned(FMemo) and FMemo.CanFocus then
   begin
     FMemo.SetFocus;
@@ -243,7 +243,7 @@ begin
   FPanelBody.Parent := ContentPanel;
   FPanelBody.Align := alClient;
   var LBodyBg: TColor;
-  SCResolveColor(ResolvedPartStyle('body').Bg, Theme('bg'), LBodyBg);
+  ResolveStyleColor(ResolvedPartStyle('body').Bg, Theme('bg'), LBodyBg);
   FPanelBody.Color := LBodyBg;
 
   { 주의: 자리는 Align + Margins 로 잡는다 — 좌표를 박아 두면 창 크기가 달라지거나 라벨이

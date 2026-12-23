@@ -554,13 +554,13 @@ begin
 
   if UseTheme then
   begin
-    LBg := SCPickColor(LStyle.Bg, Theme('statusbar.bg'));
-    LFg := SCPickColor(LStyle.Fg, Theme('statusbar.fg'));
+    LBg := PickColor(LStyle.Bg, Theme('statusbar.bg'));
+    LFg := PickColor(LStyle.Fg, Theme('statusbar.fg'));
   end;
 
   if LLine = clNone then
   begin
-    LLine := SCPickColor(LStyle.BorderColor, Theme('statusbar.border'));
+    LLine := PickColor(LStyle.BorderColor, Theme('statusbar.border'));
   end;
 
   ACanvas.FillRect(ClientRect, LBg);
@@ -1021,7 +1021,7 @@ end;
 
 procedure TEditorStatusBar.SetFocus;
 begin
-  if not SCCanTakeFocus(Self) then
+  if not CanTakeFocus(Self) then
   begin
     Exit;
   end;
@@ -1263,9 +1263,9 @@ initialization
   StatusBarResStrings[6].Res := @SSCEditorStatusMacroRecording; StatusBarResStrings[6].Name := 'SSCEditorStatusMacroRecording';
   StatusBarResStrings[7].Res := @SSCEditorStatusMacroPlaying; StatusBarResStrings[7].Name := 'SSCEditorStatusMacroPlaying';
   StatusBarResStrings[8].Res := @SSCEditorStatusMacroPaused; StatusBarResStrings[8].Name := 'SSCEditorStatusMacroPaused';
-  SCRegisterResStrings('Vcl.TextEditor.StatusBar', StatusBarResStrings);
+  RegisterLangStrings('Vcl.TextEditor.StatusBar', StatusBarResStrings);
 
 finalization
-  SCUnregisterResStrings(StatusBarResStrings);
+  UnregisterLangStrings(StatusBarResStrings);
 
 end.

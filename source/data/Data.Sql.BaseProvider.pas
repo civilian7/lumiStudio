@@ -286,15 +286,15 @@ begin
         try
           for var LRow in LResult.Rows do
           begin
-            if (Length(LRow) < 4) or (LRow[0] = SC_NULL_MARKER) or (LRow[1] = SC_NULL_MARKER) or
-              (LRow[2] = SC_NULL_MARKER) then
+            if (Length(LRow) < 4) or (LRow[0] = NULL_MARKER) or (LRow[1] = NULL_MARKER) or
+              (LRow[2] = NULL_MARKER) then
               Continue;
 
             var LItem := LArray.AddObject;
             LItem.S['s'] := LRow[0];
             LItem.S['t'] := LRow[1];
             LItem.S['c'] := LRow[2];
-            if LRow[3] <> SC_NULL_MARKER then
+            if LRow[3] <> NULL_MARKER then
               LItem.S['d'] := LRow[3];
           end;
 
@@ -317,7 +317,7 @@ begin
         Exit;
 
       Result := FConnection.QueryStr(LSql);
-      if Result = SC_NULL_MARKER then
+      if Result = NULL_MARKER then
         Result := '';
     end);
 
@@ -345,10 +345,10 @@ begin
             if Length(LRow) < 3 then
               Continue;
 
-            // NULL 은 표식(SC_NULL_MARKER)으로 온다 — 테이블 주석 행의 열 칸이 NULL 인 엔진이 있다.
+            // NULL 은 표식(NULL_MARKER)으로 온다 — 테이블 주석 행의 열 칸이 NULL 인 엔진이 있다.
             var LCells: TArray<string> := [LRow[0], LRow[1], LRow[2]];
             for var I := 0 to High(LCells) do
-              if LCells[I] = SC_NULL_MARKER then
+              if LCells[I] = NULL_MARKER then
                 LCells[I] := '';
 
             if LCells[2] = '' then
@@ -359,7 +359,7 @@ begin
             LItem.S['c'] := LCells[1];
             LItem.S['v'] := LCells[2];
             // 넷째 열(스키마)은 엔진이 주면 싣는다 — 두 스키마에 같은 이름의 테이블이 있을 때 가른다.
-            if (Length(LRow) >= 4) and (LRow[3] <> SC_NULL_MARKER) then
+            if (Length(LRow) >= 4) and (LRow[3] <> NULL_MARKER) then
               LItem.S['s'] := LRow[3];
           end;
 
@@ -502,7 +502,7 @@ begin
 
   var LSample := FDialect.BuildSelectLimit(
     'SELECT ' + LCol + ' FROM ' + LFrom + ' WHERE ' + LCol + ' IS NOT NULL', ASampleRows);
-  Result := 'SELECT DISTINCT ' + LCol + ' FROM (' + LSample + ') sc_sample';
+  Result := 'SELECT DISTINCT ' + LCol + ' FROM (' + LSample + ') lumi_sample';
 end;
 
 function TBaseProvider.GetDistinctValues(const ATable, AColumn: string; ALimit: Integer;

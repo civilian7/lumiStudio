@@ -112,7 +112,7 @@ type
     /// <summary>프로바이더가 데이터베이스를 해제하기 직전 — 커서를 닫고 데이터베이스 참조를 끊는다.</summary>
     procedure DetachDatabase;
 
-    { Oracle 명시적 트랜잭션 — native SCORA_Begin/Commit/Rollback 직접 호출.
+    { Oracle 명시적 트랜잭션 — native LumiOracle_Begin/Commit/Rollback 직접 호출.
       베이스의 SQL('SET TRANSACTION'/'COMMIT'/'ROLLBACK') 발행은 native autocommit 을
       끄지 못해 Rollback 이 no-op 이 되므로 override 로 대체한다. }
     /// <summary>가장 바깥 트랜잭션을 시작할 때 자동 커밋을 끄고, 중첩 호출은 깊이만 증가시킵니다.</summary>
@@ -216,18 +216,18 @@ begin
   var LStarted := TSqlTrace.Start;
   if (FDatabase = nil) or (FDatabase.Handle = nil) then
   begin
-    raise EOracleError.Create(SCORA_MISUSE, SRes(@SOracleTransactionStartFailedNoConnection));
+    raise EOracleError.Create(LumiOracle_MISUSE, SRes(@SOracleTransactionStartFailedNoConnection));
   end;
 
-  { 최초 BeginTransaction 에서만 native SCORA_Begin 으로 autocommit 을 끈다.
+  { 최초 BeginTransaction 에서만 native LumiOracle_Begin 으로 autocommit 을 끈다.
     중첩 begin 은 depth 만 증가 — Oracle 은 실제 중첩 트랜잭션이 없고 부분 롤백은
     savepoint 로 표현한다. autocommit 을 꺼야 이후 DML 이 문장단위 즉시커밋되지 않고
     Rollback 이 실제로 되돌린다. }
   if FTxDepth = 0 then
   begin
-    if SCORA_Begin(FDatabase.Handle) <> SCORA_OK then
+    if LumiOracle_Begin(FDatabase.Handle) <> LumiOracle_OK then
     begin
-      raise EOracleError.Create(SCORA_GetErrorCode(FDatabase.Handle), SCORA_GetErrorMessage(FDatabase.Handle));
+      raise EOracleError.Create(LumiOracle_GetErrorCode(FDatabase.Handle), LumiOracle_GetErrorMessage(FDatabase.Handle));
     end;
   end;
 
@@ -241,20 +241,20 @@ begin
   var LStarted := TSqlTrace.Start;
   if (FDatabase = nil) or (FDatabase.Handle = nil) then
   begin
-    raise EOracleError.Create(SCORA_MISUSE, SRes(@SOracleCommitFailedNoConnection));
+    raise EOracleError.Create(LumiOracle_MISUSE, SRes(@SOracleCommitFailedNoConnection));
   end;
 
   { 중첩 commit 은 depth 만 감소, 최외곽(또는 명시 begin 없는) commit 에서만 실제
-    native SCORA_Commit 을 발행한다. }
+    native LumiOracle_Commit 을 발행한다. }
   if FTxDepth > 1 then
   begin
     Dec(FTxDepth);
     Exit;
   end;
 
-  if SCORA_Commit(FDatabase.Handle) <> SCORA_OK then
+  if LumiOracle_Commit(FDatabase.Handle) <> LumiOracle_OK then
   begin
-    raise EOracleError.Create(SCORA_GetErrorCode(FDatabase.Handle), SCORA_GetErrorMessage(FDatabase.Handle));
+    raise EOracleError.Create(LumiOracle_GetErrorCode(FDatabase.Handle), LumiOracle_GetErrorMessage(FDatabase.Handle));
   end;
 
   FTxDepth := 0;
@@ -267,14 +267,14 @@ begin
   var LStarted := TSqlTrace.Start;
   if (FDatabase = nil) or (FDatabase.Handle = nil) then
   begin
-    raise EOracleError.Create(SCORA_MISUSE, SRes(@SOracleRollbackFailedNoConnection));
+    raise EOracleError.Create(LumiOracle_MISUSE, SRes(@SOracleRollbackFailedNoConnection));
   end;
 
-  { 롤백은 전체 트랜잭션을 되돌린다 — 중첩 depth 와 무관하게 native SCORA_Rollback 후
+  { 롤백은 전체 트랜잭션을 되돌린다 — 중첩 depth 와 무관하게 native LumiOracle_Rollback 후
     depth 를 0 으로 리셋한다. 부분 롤백이 필요하면 RollbackToSavepoint 를 사용한다. }
-  if SCORA_Rollback(FDatabase.Handle) <> SCORA_OK then
+  if LumiOracle_Rollback(FDatabase.Handle) <> LumiOracle_OK then
   begin
-    raise EOracleError.Create(SCORA_GetErrorCode(FDatabase.Handle), SCORA_GetErrorMessage(FDatabase.Handle));
+    raise EOracleError.Create(LumiOracle_GetErrorCode(FDatabase.Handle), LumiOracle_GetErrorMessage(FDatabase.Handle));
   end;
 
   FTxDepth := 0;
@@ -297,7 +297,7 @@ begin
   { FTxDepth 카운터와 native autocommit 상태를 함께 본다. 둘 중 하나라도 트랜잭션이면
     True — begin/Inc 사이 예외 등으로 카운터가 어긋나도 풀 반납 시 dangling tx 를
     놓치지 않는다. }
-  Result := (FTxDepth > 0) or (SCORA_IsAutoCommit(FDatabase.Handle) = 0);
+  Result := (FTxDepth > 0) or (LumiOracle_IsAutoCommit(FDatabase.Handle) = 0);
 end;
 
 function TOracleConnection.GetFilePath: string;
@@ -313,24 +313,24 @@ begin
   { TConnectionCommon.BindParams 와 동일한 Kind 매핑을 단건(위치 지정) 바인드로 재사용. }
   case AParam.Kind of
     pkNull:
-      SCORA_BindNull(AStmt, APos);
+      LumiOracle_BindNull(AStmt, APos);
     pkInteger, pkBoolean:
-      SCORA_BindInt64(AStmt, APos, AParam.IntValue);
+      LumiOracle_BindInt64(AStmt, APos, AParam.IntValue);
     pkFloat:
-      SCORA_BindDouble(AStmt, APos, AParam.FloatValue);
+      LumiOracle_BindDouble(AStmt, APos, AParam.FloatValue);
     pkBlob:
     begin
       if Length(AParam.BlobData) > 0 then
       begin
-        SCORA_BindBlob(AStmt, APos, @AParam.BlobData[0], Length(AParam.BlobData));
+        LumiOracle_BindBlob(AStmt, APos, @AParam.BlobData[0], Length(AParam.BlobData));
       end
       else
       begin
-        SCORA_BindNull(AStmt, APos);
+        LumiOracle_BindNull(AStmt, APos);
       end;
     end;
     pkDateTime, pkText:
-      SCORA_BindText(AStmt, APos, PWideChar(AParam.Value));
+      LumiOracle_BindText(AStmt, APos, PWideChar(AParam.Value));
   end;
 end;
 
@@ -380,18 +380,18 @@ begin
   Result := LResult;
   LSW := TStopwatch.StartNew;
 
-  LRC := SCORA_Prepare(FDatabase.Handle, PWideChar(ASQL), LStmt);
-  if LRC <> SCORA_OK then
+  LRC := LumiOracle_Prepare(FDatabase.Handle, PWideChar(ASQL), LStmt);
+  if LRC <> LumiOracle_OK then
   begin
     LResult.FSuccess := False;
-    LResult.FErrorMessage := string(SCORA_GetErrorMessage(FDatabase.Handle));
-    LResult.FErrorCode := SCORA_GetErrorCode(FDatabase.Handle);
+    LResult.FErrorMessage := string(LumiOracle_GetErrorMessage(FDatabase.Handle));
+    LResult.FErrorCode := LumiOracle_GetErrorCode(FDatabase.Handle);
     LResult.FElapsedMs := LSW.Elapsed.TotalMilliseconds;
     Exit;
   end;
 
   try
-    LColCount := SCORA_ColumnCount(LStmt);
+    LColCount := LumiOracle_ColumnCount(LStmt);
     LResult.FIsSelect := LColCount > 0;
     LResult.FSuccess := True;
 
@@ -405,7 +405,7 @@ begin
     SetLength(LKindResolved, LColCount);
     for var I := 0 to LColCount - 1 do
     begin
-      LResult.FColumns[I] := string(SCORA_ColumnName(LStmt, I));
+      LResult.FColumns[I] := string(LumiOracle_ColumnName(LStmt, I));
       LResult.FColumnKinds[I] := ckText;
       LKindResolved[I] := False;
     end;
@@ -413,14 +413,14 @@ begin
     { 행 데이터 }
     while True do
     begin
-      LRC := SCORA_Step(LStmt);
-      if LRC = SCORA_DONE then
+      LRC := LumiOracle_Step(LStmt);
+      if LRC = LumiOracle_DONE then
         Break;
 
-      if LRC <> SCORA_ROW then
+      if LRC <> LumiOracle_ROW then
       begin
-        LResult.FErrorMessage := string(SCORA_GetErrorMessage(FDatabase.Handle));
-        LResult.FErrorCode := SCORA_GetErrorCode(FDatabase.Handle);
+        LResult.FErrorMessage := string(LumiOracle_GetErrorMessage(FDatabase.Handle));
+        LResult.FErrorCode := LumiOracle_GetErrorCode(FDatabase.Handle);
         LResult.FSuccess := False;
         Break;
       end;
@@ -429,12 +429,12 @@ begin
       SetLength(LRow, LColCount);
       for var I := 0 to LColCount - 1 do
       begin
-        if SCORA_ColumnIsNull(LStmt, I) <> 0 then
-          LRow[I] := SC_NULL_MARKER
+        if LumiOracle_ColumnIsNull(LStmt, I) <> 0 then
+          LRow[I] := NULL_MARKER
         else
         begin
-          var LColType := SCORA_ColumnType(LStmt, I);
-          var LText := SCORA_ColumnText(LStmt, I);
+          var LColType := LumiOracle_ColumnType(LStmt, I);
+          var LText := LumiOracle_ColumnText(LStmt, I);
           if LText <> nil then
             LRow[I] := string(LText)
           else
@@ -445,10 +445,10 @@ begin
           if not LKindResolved[I] then
           begin
             case LColType of
-              SCORA_INTEGER: LResult.FColumnKinds[I] := ckInteger;
-              SCORA_FLOAT:   LResult.FColumnKinds[I] := ckFloat;
-              SCORA_BLOB:    LResult.FColumnKinds[I] := ckBlob;
-              SCORA_DATE, SCORA_DATETIME: LResult.FColumnKinds[I] := ckDate;
+              LumiOracle_INTEGER: LResult.FColumnKinds[I] := ckInteger;
+              LumiOracle_FLOAT:   LResult.FColumnKinds[I] := ckFloat;
+              LumiOracle_BLOB:    LResult.FColumnKinds[I] := ckBlob;
+              LumiOracle_DATE, LumiOracle_DATETIME: LResult.FColumnKinds[I] := ckDate;
             else
               LResult.FColumnKinds[I] := ckText;
             end;
@@ -461,9 +461,9 @@ begin
       LResult.FRows.Add(LRow);
     end;
 
-    LResult.FChanges := SCORA_AffectedRows(FDatabase.Handle);
+    LResult.FChanges := LumiOracle_AffectedRows(FDatabase.Handle);
   finally
-    SCORA_Finalize(LStmt);
+    LumiOracle_Finalize(LStmt);
   end;
 
   LResult.FElapsedMs := LSW.Elapsed.TotalMilliseconds;
@@ -475,12 +475,12 @@ var
 begin
   Result := 0;
 
-  if SCORA_Prepare(FDatabase.Handle, PWideChar(ASQL), LStmt) = SCORA_OK then
+  if LumiOracle_Prepare(FDatabase.Handle, PWideChar(ASQL), LStmt) = LumiOracle_OK then
   try
-    if SCORA_Step(LStmt) = SCORA_ROW then
-      Result := SCORA_ColumnInt64(LStmt, 0);
+    if LumiOracle_Step(LStmt) = LumiOracle_ROW then
+      Result := LumiOracle_ColumnInt64(LStmt, 0);
   finally
-    SCORA_Finalize(LStmt);
+    LumiOracle_Finalize(LStmt);
   end;
 end;
 
@@ -489,16 +489,16 @@ var
   LStmt: HOracleStmt;
 begin
   Result := '';
-  if SCORA_Prepare(FDatabase.Handle, PWideChar(ASQL), LStmt) = SCORA_OK then
+  if LumiOracle_Prepare(FDatabase.Handle, PWideChar(ASQL), LStmt) = LumiOracle_OK then
   try
-    if SCORA_Step(LStmt) = SCORA_ROW then
+    if LumiOracle_Step(LStmt) = LumiOracle_ROW then
     begin
-      var LText := SCORA_ColumnText(LStmt, 0);
+      var LText := LumiOracle_ColumnText(LStmt, 0);
       if LText <> nil then
         Result := string(LText);
     end;
   finally
-    SCORA_Finalize(LStmt);
+    LumiOracle_Finalize(LStmt);
   end;
 end;
 
@@ -526,8 +526,8 @@ begin
     LFinalSQL := ASQL;
 
   try
-    LRC := SCORA_Prepare(FDatabase.Handle, PWideChar(LFinalSQL), LStmt);
-    if LRC <> SCORA_OK then
+    LRC := LumiOracle_Prepare(FDatabase.Handle, PWideChar(LFinalSQL), LStmt);
+    if LRC <> LumiOracle_OK then
     begin
       if LFinalSQL <> ASQL then
       begin
@@ -535,37 +535,37 @@ begin
           드라이버가 실패 경로에서 stmt 를 nil 로 보장하지 않을 수 있어 누수를 막는다. }
         if LStmt <> nil then
         begin
-          SCORA_Finalize(LStmt);
+          LumiOracle_Finalize(LStmt);
           LStmt := nil;
         end;
 
         LFinalSQL := ASQL;
         LSourceTable := '';
-        LRC := SCORA_Prepare(FDatabase.Handle, PWideChar(LFinalSQL), LStmt);
+        LRC := LumiOracle_Prepare(FDatabase.Handle, PWideChar(LFinalSQL), LStmt);
       end;
     end;
 
-    if LRC <> SCORA_OK then
+    if LRC <> LumiOracle_OK then
     begin
-      Result.ErrorMessage := SCORA_GetErrorMessage(FDatabase.Handle);
+      Result.ErrorMessage := LumiOracle_GetErrorMessage(FDatabase.Handle);
       Exit;
     end;
 
     try
-      LColCount := SCORA_ColumnCount(LStmt);
+      LColCount := LumiOracle_ColumnCount(LStmt);
 
       { 컬럼 정보 수집 }
       var LCols: TArray<TResultColumn>;
       SetLength(LCols, LColCount);
       for var I := 0 to LColCount - 1 do
       begin
-        LText := SCORA_ColumnName(LStmt, I);
+        LText := LumiOracle_ColumnName(LStmt, I);
         if LText <> nil then
           LCols[I].Name := LText
         else
           LCols[I].Name := Format('col%d', [I]);
 
-        LText := SCORA_ColumnDeclType(LStmt, I);
+        LText := LumiOracle_ColumnDeclType(LStmt, I);
         if LText <> nil then
           LCols[I].DeclType := LText
         else
@@ -589,28 +589,28 @@ begin
       { 행 데이터 페치 }
       while True do
       begin
-        LRC := SCORA_Step(LStmt);
-        if LRC = SCORA_DONE then
+        LRC := LumiOracle_Step(LStmt);
+        if LRC = LumiOracle_DONE then
           Break;
 
-        if LRC <> SCORA_ROW then
+        if LRC <> LumiOracle_ROW then
         begin
-          Result.ErrorMessage := SCORA_GetErrorMessage(FDatabase.Handle);
+          Result.ErrorMessage := LumiOracle_GetErrorMessage(FDatabase.Handle);
           Exit;
         end;
 
         SetLength(LRow, LColCount);
         for var I := 0 to LColCount - 1 do
         begin
-          if SCORA_ColumnIsNull(LStmt, I) <> 0 then
-            LRow[I] := SC_NULL_MARKER
+          if LumiOracle_ColumnIsNull(LStmt, I) <> 0 then
+            LRow[I] := NULL_MARKER
           else
           begin
-            var LColType := SCORA_ColumnType(LStmt, I);
-            if (LColType = SCORA_BLOB) then
+            var LColType := LumiOracle_ColumnType(LStmt, I);
+            if (LColType = LumiOracle_BLOB) then
             begin
-              var LBlobPtr := SCORA_ColumnBlob(LStmt, I);
-              var LBlobSize := SCORA_ColumnBytes(LStmt, I);
+              var LBlobPtr := LumiOracle_ColumnBlob(LStmt, I);
+              var LBlobSize := LumiOracle_ColumnBytes(LStmt, I);
               if (LBlobPtr <> nil) and (LBlobSize > 0) then
               begin
                 LRow[I] := Format('(BLOB %s)', [FormatHumanBytes(LBlobSize)]);
@@ -622,7 +622,7 @@ begin
                 LBlob.SourceColumn := LCols[I].Name;
                 if (LRowIdColIdx >= 0) and (LSourceTable <> '') then
                 begin
-                  LText := SCORA_ColumnText(LStmt, LRowIdColIdx);
+                  LText := LumiOracle_ColumnText(LStmt, LRowIdColIdx);
                   if LText <> nil then
                     LBlob.RowKey := LText;
                 end;
@@ -644,7 +644,7 @@ begin
             end
             else
             begin
-              LText := SCORA_ColumnText(LStmt, I);
+              LText := LumiOracle_ColumnText(LStmt, I);
               if LText <> nil then
                 LRow[I] := LText
               else
@@ -656,16 +656,16 @@ begin
         Result.Rows.Add(LRow);
       end;
 
-      Result.Changes := SCORA_AffectedRows(FDatabase.Handle);
+      Result.Changes := LumiOracle_AffectedRows(FDatabase.Handle);
       Result.Success := True;
     finally
-      SCORA_Finalize(LStmt);
+      LumiOracle_Finalize(LStmt);
     end;
   finally
     LSW.Stop;
     Result.ElapsedMs := LSW.Elapsed.TotalMilliseconds;
 
-    { SCORA_Prepare 는 raw 핸들로 동작해 Database.Execute 를 우회하므로 DDL 무효화를
+    { LumiOracle_Prepare 는 raw 핸들로 동작해 Database.Execute 를 우회하므로 DDL 무효화를
       여기서 보장한다. 실패한 statement 도 무효화 — DDL 이 부분 적용된 뒤 에러일 수
       있어 캐시를 보수적으로 버린다. finally 에 두어 prepare/Step 실패 Exit 경로에서도
       누락 없이 호출되게 한다. }
@@ -693,10 +693,10 @@ begin
   LSW := TStopwatch.StartNew;
 
   try
-    LRC := SCORA_Prepare(FDatabase.Handle, PWideChar(LSQL), LStmt);
-    if LRC <> SCORA_OK then
+    LRC := LumiOracle_Prepare(FDatabase.Handle, PWideChar(LSQL), LStmt);
+    if LRC <> LumiOracle_OK then
     begin
-      Result.ErrorMessage := SCORA_GetErrorMessage(FDatabase.Handle);
+      Result.ErrorMessage := LumiOracle_GetErrorMessage(FDatabase.Handle);
       Exit;
     end;
 
@@ -705,38 +705,38 @@ begin
       TConnectionCommon.BindParams(LOrdered,
         procedure(AIdx: Integer)
         begin
-          SCORA_BindNull(LStmt, AIdx);
+          LumiOracle_BindNull(LStmt, AIdx);
         end,
         procedure(AIdx: Integer; AValue: Int64)
         begin
-          SCORA_BindInt64(LStmt, AIdx, AValue);
+          LumiOracle_BindInt64(LStmt, AIdx, AValue);
         end,
         procedure(AIdx: Integer; AValue: Double)
         begin
-          SCORA_BindDouble(LStmt, AIdx, AValue);
+          LumiOracle_BindDouble(LStmt, AIdx, AValue);
         end,
         procedure(AIdx: Integer; AData: TBytes)
         begin
-          SCORA_BindBlob(LStmt, AIdx, @AData[0], Length(AData));
+          LumiOracle_BindBlob(LStmt, AIdx, @AData[0], Length(AData));
         end,
         procedure(AIdx: Integer; AValue: string)
         begin
-          SCORA_BindText(LStmt, AIdx, PWideChar(AValue));
+          LumiOracle_BindText(LStmt, AIdx, PWideChar(AValue));
         end);
 
-      LColCount := SCORA_ColumnCount(LStmt);
+      LColCount := LumiOracle_ColumnCount(LStmt);
 
       var LCols: TArray<TResultColumn>;
       SetLength(LCols, LColCount);
       for var I := 0 to LColCount - 1 do
       begin
-        LText := SCORA_ColumnName(LStmt, I);
+        LText := LumiOracle_ColumnName(LStmt, I);
         if LText <> nil then
           LCols[I].Name := LText
         else
           LCols[I].Name := Format('col%d', [I]);
 
-        LText := SCORA_ColumnDeclType(LStmt, I);
+        LText := LumiOracle_ColumnDeclType(LStmt, I);
         if LText <> nil then
           LCols[I].DeclType := LText
         else
@@ -747,24 +747,24 @@ begin
 
       while True do
       begin
-        LRC := SCORA_Step(LStmt);
-        if LRC = SCORA_DONE then
+        LRC := LumiOracle_Step(LStmt);
+        if LRC = LumiOracle_DONE then
           Break;
 
-        if LRC <> SCORA_ROW then
+        if LRC <> LumiOracle_ROW then
         begin
-          Result.ErrorMessage := SCORA_GetErrorMessage(FDatabase.Handle);
+          Result.ErrorMessage := LumiOracle_GetErrorMessage(FDatabase.Handle);
           Break;
         end;
 
         SetLength(LRow, LColCount);
         for var I := 0 to LColCount - 1 do
         begin
-          if SCORA_ColumnIsNull(LStmt, I) <> 0 then
-            LRow[I] := SC_NULL_MARKER
+          if LumiOracle_ColumnIsNull(LStmt, I) <> 0 then
+            LRow[I] := NULL_MARKER
           else
           begin
-            LText := SCORA_ColumnText(LStmt, I);
+            LText := LumiOracle_ColumnText(LStmt, I);
             if LText <> nil then
               LRow[I] := LText
             else
@@ -777,10 +777,10 @@ begin
       if Result.ErrorMessage = '' then
       begin
         Result.Success := True;
-        Result.Changes := SCORA_AffectedRows(FDatabase.Handle);
+        Result.Changes := LumiOracle_AffectedRows(FDatabase.Handle);
       end;
     finally
-      SCORA_Finalize(LStmt);
+      LumiOracle_Finalize(LStmt);
     end;
   finally
     Result.ElapsedMs := LSW.Elapsed.TotalMilliseconds;
@@ -819,9 +819,9 @@ begin
   var LOrdered: TArray<TParamValue>;
   var LSQL := ReplaceNamedParams(ASQL, AParams, LOrdered);
 
-  if SCORA_Prepare(FDatabase.Handle, PWideChar(LSQL), LStmt) <> SCORA_OK then
+  if LumiOracle_Prepare(FDatabase.Handle, PWideChar(LSQL), LStmt) <> LumiOracle_OK then
   begin
-    raise EOracleError.Create(SCORA_GetErrorCode(FDatabase.Handle), SCORA_GetErrorMessage(FDatabase.Handle));
+    raise EOracleError.Create(LumiOracle_GetErrorCode(FDatabase.Handle), LumiOracle_GetErrorMessage(FDatabase.Handle));
   end;
 
   try
@@ -837,23 +837,23 @@ begin
       begin
         case LOrdered[I].Kind of
           pkInteger, pkBoolean:
-            SCORA_BindOutInt64(LStmt, LPos);
+            LumiOracle_BindOutInt64(LStmt, LPos);
           pkFloat:
-            SCORA_BindOutDouble(LStmt, LPos);
+            LumiOracle_BindOutDouble(LStmt, LPos);
         else
-          SCORA_BindOutText(LStmt, LPos, 4000);
+          LumiOracle_BindOutText(LStmt, LPos, 4000);
         end;
       end;
     end;
 
     { 실행(지연 실행 유발). RETURNING ... INTO 는 결과셋이 없는 DML 이므로 Step 1회로 충분. }
-    var LStep := SCORA_Step(LStmt);
-    if (LStep <> SCORA_DONE) and (LStep <> SCORA_ROW) then
+    var LStep := LumiOracle_Step(LStmt);
+    if (LStep <> LumiOracle_DONE) and (LStep <> LumiOracle_ROW) then
     begin
-      raise EOracleError.Create(SCORA_GetErrorCode(FDatabase.Handle), SCORA_GetErrorMessage(FDatabase.Handle));
+      raise EOracleError.Create(LumiOracle_GetErrorCode(FDatabase.Handle), LumiOracle_GetErrorMessage(FDatabase.Handle));
     end;
 
-    Result := SCORA_AffectedRows(FDatabase.Handle);
+    Result := LumiOracle_AffectedRows(FDatabase.Handle);
 
     { OUT 값 회수 → AParams 갱신(LOrdered 는 AParams 원소의 사본이므로 이름으로 원본 위치를 되찾는다). }
     for var I := 0 to High(LOrdered) do
@@ -870,7 +870,7 @@ begin
         Continue;
       end;
 
-      if SCORA_GetOutIsNull(LStmt, LPos) <> 0 then
+      if LumiOracle_GetOutIsNull(LStmt, LPos) <> 0 then
       begin
         AParams[LIdx].IsNull := True;
       end
@@ -879,12 +879,12 @@ begin
         AParams[LIdx].IsNull := False;
         case AParams[LIdx].Kind of
           pkInteger, pkBoolean:
-            AParams[LIdx].IntValue := SCORA_GetOutInt64(LStmt, LPos);
+            AParams[LIdx].IntValue := LumiOracle_GetOutInt64(LStmt, LPos);
           pkFloat:
-            AParams[LIdx].FloatValue := SCORA_GetOutDouble(LStmt, LPos);
+            AParams[LIdx].FloatValue := LumiOracle_GetOutDouble(LStmt, LPos);
         else
           begin
-            var LText := SCORA_GetOutText(LStmt, LPos);
+            var LText := LumiOracle_GetOutText(LStmt, LPos);
             if LText <> nil then
               AParams[LIdx].Value := LText
             else
@@ -894,7 +894,7 @@ begin
       end;
     end;
   finally
-    SCORA_Finalize(LStmt);
+    LumiOracle_Finalize(LStmt);
 
     { raw 핸들 우회 경로 — DDL 무효화 보장(QueryResult 파라미터 오버로드와 동일 정책). }
     if TConnectionCommon.IsDDLStatement(ASQL) then
@@ -914,34 +914,34 @@ begin
 
   while True do
   begin
-    LRC := SCORA_Step(AStmt);
-    if LRC = SCORA_DONE then
+    LRC := LumiOracle_Step(AStmt);
+    if LRC = LumiOracle_DONE then
       Break;
 
-    if LRC <> SCORA_ROW then
+    if LRC <> LumiOracle_ROW then
     begin
-      AResult.ErrorMessage := SCORA_GetErrorMessage(FDatabase.Handle);
+      AResult.ErrorMessage := LumiOracle_GetErrorMessage(FDatabase.Handle);
       Break;
     end;
 
     SetLength(LRow, AColCount);
     for var I := 0 to AColCount - 1 do
     begin
-      var LIsNull := SCORA_ColumnIsNull(AStmt, I) <> 0;
+      var LIsNull := LumiOracle_ColumnIsNull(AStmt, I) <> 0;
       var LIsBlob := False;
       var LBlobPtr: Pointer := nil;
       var LBlobSize := 0;
       LText := nil;
       if not LIsNull then
       begin
-        LIsBlob := SCORA_ColumnType(AStmt, I) = SCORA_BLOB;
+        LIsBlob := LumiOracle_ColumnType(AStmt, I) = LumiOracle_BLOB;
         if LIsBlob then
         begin
-          LBlobPtr := SCORA_ColumnBlob(AStmt, I);
-          LBlobSize := SCORA_ColumnBytes(AStmt, I);
+          LBlobPtr := LumiOracle_ColumnBlob(AStmt, I);
+          LBlobSize := LumiOracle_ColumnBytes(AStmt, I);
         end
         else
-          LText := SCORA_ColumnText(AStmt, I);
+          LText := LumiOracle_ColumnText(AStmt, I);
       end;
 
       { 페이징 커서 — rowid 메타 없음, SourceTable/RowKey 비움(기본값). }
@@ -970,25 +970,25 @@ begin
 
   try
     try
-      LRC := SCORA_Prepare(FDatabase.Handle, PWideChar(ASQL), FCursorStmt);
-      if LRC <> SCORA_OK then
+      LRC := LumiOracle_Prepare(FDatabase.Handle, PWideChar(ASQL), FCursorStmt);
+      if LRC <> LumiOracle_OK then
       begin
-        Result.ErrorMessage := SCORA_GetErrorMessage(FDatabase.Handle);
+        Result.ErrorMessage := LumiOracle_GetErrorMessage(FDatabase.Handle);
         FCursorStmt := nil;
         Exit;
       end;
 
-      FCursorColCount := SCORA_ColumnCount(FCursorStmt);
+      FCursorColCount := LumiOracle_ColumnCount(FCursorStmt);
       SetLength(FCursorCols, FCursorColCount);
       for var I := 0 to FCursorColCount - 1 do
       begin
-        LText := SCORA_ColumnName(FCursorStmt, I);
+        LText := LumiOracle_ColumnName(FCursorStmt, I);
         if LText <> nil then
           FCursorCols[I].Name := LText
         else
           FCursorCols[I].Name := Format('col%d', [I]);
 
-        LText := SCORA_ColumnDeclType(FCursorStmt, I);
+        LText := LumiOracle_ColumnDeclType(FCursorStmt, I);
         if LText <> nil then
           FCursorCols[I].DeclType := LText
         else
@@ -1006,14 +1006,14 @@ begin
 
       if not LHasMore then
       begin
-        SCORA_Finalize(FCursorStmt);
+        LumiOracle_Finalize(FCursorStmt);
         FCursorStmt := nil;
       end;
 
       if Result.ErrorMessage = '' then
       begin
         Result.Success := True;
-        Result.Changes := SCORA_AffectedRows(FDatabase.Handle);
+        Result.Changes := LumiOracle_AffectedRows(FDatabase.Handle);
       end;
     except
       { 페치 중 예외 — 커서 finalize + 부분 결과 객체 해제 후 재전파. }
@@ -1057,7 +1057,7 @@ begin
 
     if not LHasMore then
     begin
-      SCORA_Finalize(FCursorStmt);
+      LumiOracle_Finalize(FCursorStmt);
       FCursorStmt := nil;
     end;
   except
@@ -1072,7 +1072,7 @@ procedure TOracleConnection.CloseCursor;
 begin
   if FCursorStmt <> nil then
   begin
-    SCORA_Finalize(FCursorStmt);
+    LumiOracle_Finalize(FCursorStmt);
     FCursorStmt := nil;
   end;
 end;
@@ -1090,7 +1090,7 @@ begin
   if (FDatabase = nil) or not FDatabase.Connected then
     Exit;
 
-  { Oracle 은 DBMS_OUTPUT.PUT_LINE 결과를 SCORA_ReadDbmsOutput 로 폴링 (줄바꿈 구분 텍스트).
+  { Oracle 은 DBMS_OUTPUT.PUT_LINE 결과를 LumiOracle_ReadDbmsOutput 로 폴링 (줄바꿈 구분 텍스트).
     각 라인은 'NOTICE\t\t<msg>' 포맷으로 변환해 통일. }
   try
     LRaw := FDatabase.ReadDbmsOutput;
@@ -1214,7 +1214,7 @@ begin
           raise EOracleError.Create(0, SRes(@SOracleBlobChunkFetchFailedNoResult));
 
         if not LResult.Success then
-          raise EOracleError.Create(SCORA_GetErrorCode(FDatabase.Handle),
+          raise EOracleError.Create(LumiOracle_GetErrorCode(FDatabase.Handle),
             SRes(@SOracleBlobChunkFetchFailed, [LResult.ErrorMessage]));
 
         if LResult.BlobList.Count > 0 then

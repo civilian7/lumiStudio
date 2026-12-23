@@ -504,7 +504,7 @@ end;
 
 function TCustomItemGroup.UIAName: string;
 begin
-  Result := SCUIACaptionName(FCaption);
+  Result := UIACaptionName(FCaption);
 end;
 
 function TCustomItemGroup.UIAValue: string;
@@ -568,7 +568,7 @@ begin
       var LElement := Default(TUIAElement);
       LElement.Id := I;
       LElement.Role := ItemUIARole;
-      LElement.Name := SCUIACaptionName(FItems[I].Caption);
+      LElement.Name := UIACaptionName(FItems[I].Caption);
       LElement.Value := '';
       LElement.Bounds := TRect.Create(LTopLeft.X, LTopLeft.Y, LBotRight.X, LBotRight.Y);
       LElement.Patterns := ItemUIAPatterns;
@@ -683,10 +683,10 @@ begin
     Paint 안에서 여러 번 읽으므로 한 번만 해석해 재사용한다. }
   var LBg: TColor;
   { 스타일이 정하지 않으면 부모가 칠한 색 — TGroupBox 와 같은 규칙 }
-  SCResolveColor(ResolvedStyle(ssNormal).Bg, ParentBgColor, LBg);
+  ResolveStyleColor(ResolvedStyle(ssNormal).Bg, ParentBgColor, LBg);
 
   var LFg: TColor;
-  SCResolveColor(ResolvedStyle(ssNormal).Fg, Theme('text'), LFg);
+  ResolveStyleColor(ResolvedStyle(ssNormal).Fg, Theme('text'), LFg);
 
   D2D.Clear(LBg);
 
@@ -705,7 +705,7 @@ begin
   LParams.BorderColor := Border.Color;
   if LParams.BorderColor = clNone then
   begin
-    SCResolveColor(ResolvedStyle(ssNormal).BorderColor, Theme('border'), LParams.BorderColor);
+    ResolveStyleColor(ResolvedStyle(ssNormal).BorderColor, Theme('border'), LParams.BorderColor);
   end;
 
   if Border.Visible then
@@ -794,7 +794,7 @@ begin
   end;
 
   FErrorText := AValue;
-  SCApplyErrorHint(Self, FErrorText, FSavedHint);
+  ApplyErrorHint(Self, FErrorText, FSavedHint);
   Invalidate;
 end;
 
@@ -957,7 +957,7 @@ begin
   if LIdx <> FHoverIndex then
   begin
     FHoverIndex := LIdx;
-    ChangeHotPart(LIdx);   { 항목 인덱스가 곧 부분 ID — "없음"인 -1 이 SCNoPart 와 맞는다 }
+    ChangeHotPart(LIdx);   { 항목 인덱스가 곧 부분 ID — "없음"인 -1 이 NO_PART 와 맞는다 }
     Invalidate;
   end;
 end;
@@ -969,7 +969,7 @@ begin
   if FHoverIndex <> -1 then
   begin
     FHoverIndex := -1;
-    ChangeHotPart(SCNoPart);
+    ChangeHotPart(NO_PART);
     Invalidate;
   end;
 end;

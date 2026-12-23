@@ -158,7 +158,7 @@ type
     ///   설치하지 않은 앱이나 VEH 가 이 예외를 보지 못한 경로에서는 <b>엉뚱한 예외의 스택</b>이
     ///   보일 수 있다 — <c>TCrashReport</c> 의 VEH 를 설치한 앱만 켠다.
     ///   주의: <c>Vcl.ExceptionDialog</c> 의 initialization 이 등록하는 기본 콜백에만 적용된다.
-    ///   앱이 <c>SCExceptionDialogProc</c> 를 자기 함수로 덮으면 이 값은 쓰이지 않는다.
+    ///   앱이 <c>ExceptionDialogProc</c> 를 자기 함수로 덮으면 이 값은 쓰이지 않는다.
     /// </remarks>
     class property UseVEHStackFallback: Boolean read FUseVEHStackFallback write FUseVEHStackFallback;
   end;
@@ -177,7 +177,7 @@ var
   ///   네이티브 DLL(<c>lumihtml.dll</c>)이 반드시 있어야 한다면 정작 필요한 순간에 실패할
   ///   수 있다. 그래서 HTML 은 <b>더 나은 표시</b>일 뿐 필수가 아니다.
   /// </remarks>
-  SCExceptionViewFactory: TExceptionViewFactory = nil;
+  ExceptionViewFactory: TExceptionViewFactory = nil;
 
 implementation
 
@@ -728,9 +728,9 @@ begin
 
   { 주의: HTML 뷰어가 등록돼 있으면 <b>오류 제목·설명까지 한 문서로</b> 그린다 — 라벨을 따로 두면
     글꼴·줄바꿈·여백이 본문과 갈리고, 메시지가 길어질 때 높이를 손으로 재야 한다. }
-  if Assigned(SCExceptionViewFactory) then
+  if Assigned(ExceptionViewFactory) then
   begin
-    FView := SCExceptionViewFactory(Self);
+    FView := ExceptionViewFactory(Self);
   end;
 
   if FView <> nil then
@@ -850,7 +850,7 @@ begin
   { 주의: 이 창은 ContentPadding 을 0 으로 두고 본문 안쪽에서 제 여백을 넣는다 — 푸터가 본문 여백을 잴 수 없어
     그대로 두면 단추가 본문과 어긋난다. 본문 여백(16)에 맞춰 명시한다. }
   FFooter.SideMargin := 16;
-  FFooter.OnClick := SCEvent(FFooter, procedure(ABtn: TDialogButton)
+  FFooter.OnClick := MapEvent(FFooter, procedure(ABtn: TDialogButton)
     begin
       case ABtn of
         dbSave:
@@ -942,7 +942,7 @@ end;
 {$REGION 'Standalone'}
 
 { System.CrashReport 의 예외 다이얼로그 콜백 — core 가 비주얼 유닛을 직접 의존하지 않도록 역전 등록 }
-function SCCrashExceptionDialog(const AExClass, AExMessage, AStackTrace: string): Integer;
+function CrashExceptionDialog(const AExClass, AExMessage, AStackTrace: string): Integer;
 begin
   var LStack := AStackTrace;
   var LFullStack := '';
@@ -965,6 +965,6 @@ end;
 {$ENDREGION}
 
 initialization
-  System.CrashReport.SCExceptionDialogProc := SCCrashExceptionDialog;
+  System.CrashReport.ExceptionDialogProc := CrashExceptionDialog;
 
 end.

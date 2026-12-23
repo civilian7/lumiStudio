@@ -348,7 +348,7 @@ uses
   Winapi.Windows,   { MulDiv — 사이드바 폭을 96dpi 논리값으로 되돌린다 }
   Vcl.Menus,        { ShortCutToText — 도움말 단추 툴팁 }
   Vcl.Help,
-  Vcl.HintWindow,     { SCHintText }
+  Vcl.HintWindow,     { HintText }
   Vcl.ResizeGrip,
   System.Settings,
   System.CommonStrings,
@@ -729,7 +729,7 @@ procedure TMainForm.BuildHelpButton;
 begin
   FHelpButton := CaptionButtons.Add('', 'help');
   FHelpButton.Align := cbaRight;
-  FHelpButton.Hint := SCHintText(SRes(@SMainFormHelpButton), SRes(@SMainFormHelpButtonDesc),
+  FHelpButton.Hint := HintText(SRes(@SMainFormHelpButton), SRes(@SMainFormHelpButtonDesc),
     ShortCutToText(THelpMode.ShortCut));
   FHelpButton.AccessibleName := SRes(@SMainFormHelpButton);
   FHelpButton.OnClick := HelpButtonClick;
@@ -949,9 +949,9 @@ initialization
   MainFormResStrings[0].Res := @SMainFormSettingsButtonHint; MainFormResStrings[0].Name := 'SMainFormSettingsButtonHint';
   MainFormResStrings[1].Res := @SMainFormHelpButton; MainFormResStrings[1].Name := 'SMainFormHelpButton';
   MainFormResStrings[2].Res := @SMainFormHelpButtonDesc; MainFormResStrings[2].Name := 'SMainFormHelpButtonDesc';
-  SCRegisterResStrings('Vcl.MainForm', MainFormResStrings);
+  RegisterLangStrings('Vcl.MainForm', MainFormResStrings);
 
 finalization
-  SCUnregisterResStrings(MainFormResStrings);
+  UnregisterLangStrings(MainFormResStrings);
 
 end.

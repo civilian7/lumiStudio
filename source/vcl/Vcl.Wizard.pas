@@ -356,7 +356,7 @@ end;
 { 위에 놓인 라디오·체크의 글자 바탕과 둥근 컨트롤의 모서리가 이 색을 쓴다. }
 function TWizardPage.PaintedBgColor: TColor;
 begin
-  SCResolveColor(ResolvedStyle(ssNormal).Bg, Theme('bg'), Result);
+  ResolveStyleColor(ResolvedStyle(ssNormal).Bg, Theme('bg'), Result);
 end;
 
 procedure TWizardPage.SetParent(AParent: TWinControl);
@@ -972,7 +972,7 @@ begin
   end;
 
   var LBg: TColor;
-  SCResolveColor(ResolvedPartStyle('header', ssNormal).Bg, Theme('bg.card'), LBg);
+  ResolveStyleColor(ResolvedPartStyle('header', ssNormal).Bg, Theme('bg.card'), LBg);
   D2D.FillRect(ARect, LBg);
 
   var LPad := Sc(CPAD);
@@ -1096,7 +1096,7 @@ end;
 
 function TWizard.PaintedBgColor: TColor;
 begin
-  SCResolveColor(ResolvedStyle(ssNormal).Bg, Theme('bg'), Result);
+  ResolveStyleColor(ResolvedStyle(ssNormal).Bg, Theme('bg'), Result);
 end;
 
 procedure TWizard.DoPaintD2D(ACanvas: TD2DCanvas);
@@ -1124,7 +1124,7 @@ begin
     var LBottom := ClientHeight - Sc(CFOOTER_H);
 
     var LSideBg: TColor;
-    SCResolveColor(ResolvedPartStyle('steps', ssNormal).Bg, Theme('bg.card'), LSideBg);
+    ResolveStyleColor(ResolvedPartStyle('steps', ssNormal).Bg, Theme('bg.card'), LSideBg);
     D2D.FillRect(Rect(0, LTop, LW, LBottom), LSideBg);
 
     DrawSteps(Rect(0, LTop, LW, LBottom));

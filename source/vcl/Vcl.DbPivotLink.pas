@@ -104,7 +104,7 @@ end;
 
 procedure TDbPivotDataLink.DataSetChanged;
 begin
-  if SCIsScanEcho(DataSet) then
+  if IsScanEcho(DataSet) then
   begin
     Exit;
   end;

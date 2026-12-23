@@ -1563,7 +1563,7 @@ type
     /// </summary>
     /// <remarks>
     ///   폼 밖(창을 함수 하나로 짓는 다이얼로그 도우미 등)에서 람다로 받으려면
-    ///   <c>OnTabChange := SCEvent(LPages, procedure(Sender: TObject; AIndex: Integer) ...)</c>.
+    ///   <c>OnTabChange := MapEvent(LPages, procedure(Sender: TObject; AIndex: Integer) ...)</c>.
     /// </remarks>
     property OnTabChange: TPageTabChangeEvent read FOnTabChange write FOnTabChange;
 
@@ -1597,8 +1597,8 @@ uses
   System.IOUtils,
   System.Json,
   System.JsonHelpers,
-  Vcl.BitmapRaster,   { SCFillBitmap32 — GDI 없이 DIB 단색 채우기 }
-  Vcl.ButtonRender,   { SCDrawDropChevronAt — 드롭다운 꺾쇠 공용 글리프 }
+  Vcl.BitmapRaster,   { FillBitmap32 — GDI 없이 DIB 단색 채우기 }
+  Vcl.ButtonRender,   { DrawDropChevronAt — 드롭다운 꺾쇠 공용 글리프 }
   System.CrashReport,
   System.Lang,
   System.Log,
@@ -1717,7 +1717,7 @@ end;
 
 procedure TTabPreviewWindow.SetFocus;
 begin
-  if not SCCanTakeFocus(Self) then
+  if not CanTakeFocus(Self) then
   begin
     Exit;
   end;
@@ -2112,7 +2112,7 @@ end;
 function TPageTabSheet.PaintedBgColor: TColor;
 begin
   { Paint 와 <b>같은 규칙</b> — 미지정이면 기존 Color 폴백. }
-  if not SCResolveColor(ResolvedStyle(ssNormal).Bg, Color, Result) then
+  if not ResolveStyleColor(ResolvedStyle(ssNormal).Bg, Color, Result) then
   begin
     Result := ParentBgColor;
   end;
@@ -2123,7 +2123,7 @@ begin
   { 시트 콘텐츠 배경 box — 미지정 시 기존 Color 폴백 = 회귀 0 }
   var LStyle := ResolvedStyle(ssNormal);
   var LBgCol: TColor;
-  if SCResolveColor(LStyle.Bg, Color, LBgCol) then
+  if ResolveStyleColor(LStyle.Bg, Color, LBgCol) then
   begin
     D2D.Clear(LBgCol);
   end;
@@ -3413,7 +3413,7 @@ begin
   if (LIdx >= 0) and (LIdx <> FActiveTabIndex) then
   begin
     SetActiveTabIndex(LIdx);
-    SCDesignModified(Self);
+    DesignModified(Self);
   end;
 end;
 
@@ -3433,7 +3433,7 @@ begin
   end;
 
   MoveTab(LFrom, LTo);
-  SCDesignModified(Self);
+  DesignModified(Self);
 end;
 
 procedure TPageControl.Loaded;
@@ -3914,7 +3914,7 @@ begin
     LW := GetTabWidth(LTabIndex);
     LH := GetTabRowHeight;
     { 탭 바 배경(::bar 부분) — 실제 탭 바와 같은 오버레이 지점을 공유한다. }
-    SCResolveColor(ResolvedPartStyle('bar', ssNormal).Bg, Theme('tab.bar'), LBarBg);
+    ResolveStyleColor(ResolvedPartStyle('bar', ssNormal).Bg, Theme('tab.bar'), LBarBg);
 
     if IsVerticalTabBar then
     begin
@@ -4024,7 +4024,7 @@ begin
 end;
 
 { 탭을 되돌릴 때 쓸 안정 식별자. 없으면 빈 문자열(저장 대상에서 빠진다). }
-function SCPageTabKey(ATab: TPageTabSheet): string;
+function PageTabKey(ATab: TPageTabSheet): string;
 begin
   Result := ATab.GetTabId;
   if Result = '' then
@@ -4043,7 +4043,7 @@ begin
     var LTabs := LRoot.A['tabs'];
     for var I := 0 to FTabs.Count - 1 do
     begin
-      var LKey := SCPageTabKey(FTabs[I]);
+      var LKey := PageTabKey(FTabs[I]);
       if LKey = '' then
       begin
         Continue;                     { 식별할 수 없는 탭은 담지 않는다 }
@@ -4109,7 +4109,7 @@ begin
       var LFound := -1;
       for var J := 0 to FTabs.Count - 1 do
       begin
-        if SameText(SCPageTabKey(FTabs[J]), LKey) then
+        if SameText(PageTabKey(FTabs[J]), LKey) then
         begin
           LFound := J;
           Break;
@@ -4140,7 +4140,7 @@ begin
       begin
         for var J := 0 to FTabs.Count - 1 do
         begin
-          if SameText(SCPageTabKey(FTabs[J]), LActive) then
+          if SameText(PageTabKey(FTabs[J]), LActive) then
           begin
             LTab := FTabs[J];
             Break;
@@ -4898,7 +4898,7 @@ function TPageControl.PageBackgroundColor: TColor;
 begin
   { Paint 가 콘텐츠 영역을 지울 때 쓰는 것과 <b>같은 해석</b>이다 — 한쪽만 고치면
     탭과 본문 색이 다시 갈라진다. }
-  if not SCResolveColor(ResolvedStyle(ssNormal).Bg, Color, Result) then
+  if not ResolveStyleColor(ResolvedStyle(ssNormal).Bg, Color, Result) then
   begin
     Result := Theme('bg');
   end;
@@ -5074,16 +5074,16 @@ begin
     if FTabOptions.FStyle = tsPill then
       LTextColor := $FFFFFF
     else
-      SCResolveColor(LTabOverlay.Fg, Theme('text'), LTextColor);
+      ResolveStyleColor(LTabOverlay.Fg, Theme('text'), LTextColor);
   end
   else
   if LIsHover then
   begin
-    SCResolveColor(LTabOverlay.Fg, Theme('text'), LTextColor);
+    ResolveStyleColor(LTabOverlay.Fg, Theme('text'), LTextColor);
   end
   else
   begin
-    SCResolveColor(LTabOverlay.Fg, Theme('text.secondary'), LTextColor);
+    ResolveStyleColor(LTabOverlay.Fg, Theme('text.secondary'), LTextColor);
   end;
 
   { 탭 텍스트 }
@@ -5124,7 +5124,7 @@ begin
     if FTabs[AIndex].Modified then
       LMaxTextW := LMaxTextW - Sc(TAB_MODIFIED_DOT + TAB_MODIFIED_GAP);
 
-    if Assigned(SCItemIcon(FImagesLink.Images, FTabs[AIndex].ImageIndex,
+    if Assigned(ItemIcon(FImagesLink.Images, FTabs[AIndex].ImageIndex,
       FTabs[AIndex].IconName)) then
       LMaxTextW := LMaxTextW - (Sc(FTabOptions.FIconSize) + Sc(TAB_ICON_GAP)) * 2;
 
@@ -5155,7 +5155,7 @@ begin
     주의: 겹쳐도 글자를 가리지 않는다 — GetTabWidth 가 아이콘 자리를 <b>양쪽</b>에 비워 둔다. }
   var LIconSize := Sc(FTabOptions.FIconSize);
   var LCloseSize := Sc(FTabOptions.FCloseSize);
-  var LTabIcon := SCItemIcon(FImagesLink.Images, FTabs[AIndex].ImageIndex, FTabs[AIndex].IconName);
+  var LTabIcon := ItemIcon(FImagesLink.Images, FTabs[AIndex].ImageIndex, FTabs[AIndex].IconName);
   var LHasIcon := LTabIcon <> nil;
   var LBlockW := LTextW;
 
@@ -5601,7 +5601,7 @@ begin
     캡션은 탭 한가운데 서므로(PaintTab), 한쪽만 비우면 가운데가 아이콘 쪽으로 밀려
     <b>글자가 아이콘을 침범한다</b>. 양쪽을 같이 비워야 가운데가 실제 가운데가 된다.
     주의: PaintTab 의 가용 폭 계산도 <b>같은 항</b>을 뺀다 — 어긋나면 말줄임이 빗나간다. }
-  if Assigned(SCItemIcon(FImagesLink.Images, FTabs[AIndex].ImageIndex, FTabs[AIndex].IconName)) then
+  if Assigned(ItemIcon(FImagesLink.Images, FTabs[AIndex].ImageIndex, FTabs[AIndex].IconName)) then
     Result := Result + (Sc(FTabOptions.FIconSize) + Sc(TAB_ICON_GAP)) * 2;
 
   { 닫기 자리는 오른쪽 여백을 대신한다(TAB_CLOSE_GAP) }
@@ -5855,8 +5855,8 @@ begin
   { hit.min(40)까지 넓히고 싶지만 네비 버튼의 중심 간격이 BTN_DIAM + BTN_GAP 이라 그 이상
     넓히면 옆 버튼과 판정이 겹쳐 서로의 클릭을 훔친다. 겹치지 않는 최대치로 클램프하고,
     세로는 탭바 높이를 넘지 않게 한 번 더 클램프한다(넘치면 탭바 밖까지 판정이 번진다).
-    주의: 세 값 모두 96DPI 논리값을 Sc() 로 올려 화면 px 로 비교한다 — hit.min 은 SCHitMin 이
-    아니라 ThemeMetric 을 Sc() 로 올린다(SCHitMin 은 앱 줌을 모른다). }
+    주의: 세 값 모두 96DPI 논리값을 Sc() 로 올려 화면 px 로 비교한다 — hit.min 은 HitMin 이
+    아니라 ThemeMetric 을 Sc() 로 올린다(HitMin 은 앱 줌을 모른다). }
   Result := System.Math.Min(Sc(ThemeMetric('hit.min', 40)), Sc(BTN_DIAM) + Sc(BTN_GAP)) div 2;
   Result := System.Math.Min(Result, GetTabRowHeight div 2);
 end;
@@ -6345,7 +6345,7 @@ begin
     FPressScrollLeft := False;
     FPressScrollRight := False;
     FHoverTabList := False;
-    ChangeHotPart(SCNoPart);
+    ChangeHotPart(NO_PART);
     Invalidate;
   end;
   Hint := '';
@@ -6435,7 +6435,7 @@ begin
       FHoverScrollRight := LNewScrollR;
       FHoverTabList := LNewTabList;
 
-      { 탭 인덱스가 곧 부분 ID 다 — "없음"인 -1 이 SCNoPart 와 그대로 맞는다. }
+      { 탭 인덱스가 곧 부분 ID 다 — "없음"인 -1 이 NO_PART 와 그대로 맞는다. }
       ChangeHotPart(FHoverTabIndex);
 
       Invalidate;
@@ -6895,7 +6895,7 @@ begin
   var LBgCol: TColor;
   { 스타일/Color 미해결(투명 센티넬)이면 테마 배경으로 폴백 — 탭이 없을 때 콘텐츠 영역이
     D2D 타깃 초기값(흰색)으로 남는 것을 방지한다. 항상 Clear 한다. }
-  if not SCResolveColor(LStyle.Bg, Color, LBgCol) then
+  if not ResolveStyleColor(LStyle.Bg, Color, LBgCol) then
     LBgCol := Theme('bg');
   ACanvas.Clear(LBgCol);
 
@@ -6974,7 +6974,7 @@ begin
   var LSepStyle := ResolvedPartStyle('separator', ssNormal);
 
   var LBarBg: TColor;
-  SCResolveColor(LBarStyle.Bg, Theme('tab.bar'), LBarBg);
+  ResolveStyleColor(LBarStyle.Bg, Theme('tab.bar'), LBarBg);
 
   { 탭바 배경 }
   LD.FillRect(LTabBarRect, LBarBg);
@@ -6988,13 +6988,13 @@ begin
     if FPressTabList or FHoverTabList then
     begin
       var LTlHoverBg: TColor;
-      SCResolveColor(LButtonHover.Bg, Theme('accent'), LTlHoverBg);
+      ResolveStyleColor(LButtonHover.Bg, Theme('accent'), LTlHoverBg);
       LD.FillCircle(LBtnRect.CenterPoint.X, LBtnRect.CenterPoint.Y,
         Sc(BTN_DIAM) div 2, LTlHoverBg, 0.18);
     end;
 
     var LTlFg: TColor;
-    SCResolveColor(LButtonNormal.Fg, Theme('text'), LTlFg);
+    ResolveStyleColor(LButtonNormal.Fg, Theme('text'), LTlFg);
     LD.DrawArrow(LBtnRect.CenterPoint.X, LBtnRect.CenterPoint.Y, adDown, LTlFg,
       Sc(4));
   end;
@@ -7005,7 +7005,7 @@ begin
     var LTbTextH := LD.TextHeight('A');
     var LTbTextY := LTabBarTop + (GetTabRowHeight - LTbTextH) div 2;
     var LBarFg: TColor;
-    SCResolveColor(LBarStyle.Fg, Theme('text.secondary'), LBarFg);
+    ResolveStyleColor(LBarStyle.Fg, Theme('text.secondary'), LBarFg);
 
     { 목록 버튼이 있으면 그 뒤에서 시작한다 — 둘 다 좌측이라 그냥 두면 겹친다. }
     var LTbTextX := LTabBarRect.Left + Sc(10);
@@ -7203,31 +7203,31 @@ begin
     if not FAddButtonEnabled then
     begin
       var LDisabledFg: TColor;
-      SCResolveColor(LButtonDisabled.Fg, Theme('text.secondary'), LDisabledFg);
+      ResolveStyleColor(LButtonDisabled.Fg, Theme('text.secondary'), LDisabledFg);
       LD.DrawPlus(LAddCX, LAddCY, Sc(10), LDisabledFg, 0.2, 1.5);
     end
     else
     if FHoverAddBtn then
     begin
       var LHoverBg: TColor;
-      SCResolveColor(LButtonHover.Bg, Theme('accent'), LHoverBg);
+      ResolveStyleColor(LButtonHover.Bg, Theme('accent'), LHoverBg);
       LD.FillCircle(LAddCX, LAddCY, Sc(BTN_DIAM) div 2, LHoverBg, 0.25);
 
       var LHoverFg: TColor;
-      SCResolveColor(LButtonHover.Fg, Theme('text'), LHoverFg);
+      ResolveStyleColor(LButtonHover.Fg, Theme('text'), LHoverFg);
       LD.DrawPlus(LAddCX, LAddCY, Sc(10), LHoverFg, 1.0, 1.5);
     end
     else
     begin
       var LNormalFg: TColor;
-      SCResolveColor(LButtonNormal.Fg, Theme('text.secondary'), LNormalFg);
+      ResolveStyleColor(LButtonNormal.Fg, Theme('text.secondary'), LNormalFg);
       LD.DrawPlus(LAddCX, LAddCY, Sc(10), LNormalFg, 0.6, 1.5);
     end;
   end;
   if (FToolbarItems.Count > 0) and (FTabOptions.FAlignment <> taTabRight) then
   begin
     var LDividerColor: TColor;
-    SCResolveColor(LBarStyle.BorderColor, Theme('border'), LDividerColor);
+    ResolveStyleColor(LBarStyle.BorderColor, Theme('border'), LDividerColor);
     LD.DrawVLine(ToolbarItemsLeft - Sc(BTN_MARGIN) - Sc(DIVIDER_WIDTH) div 2,
       LTabBarTop + Sc(8), LTabBarTop + GetTabRowHeight - Sc(8), LDividerColor, 0.3);
   end;
@@ -7245,9 +7245,9 @@ begin
     { 왼쪽 화살표 — 호버/눌림 시 원형 배경 강조(활성일 때만).
       tsbAuto 에서는 스크롤 불가면 자리도 잡지 않고 건너뛴다. }
     var LNavHoverBg: TColor;
-    SCResolveColor(LButtonHover.Bg, Theme('accent'), LNavHoverBg);
+    ResolveStyleColor(LButtonHover.Bg, Theme('accent'), LNavHoverBg);
     var LNavFg: TColor;
-    SCResolveColor(LButtonNormal.Fg, Theme('text'), LNavFg);
+    ResolveStyleColor(LButtonNormal.Fg, Theme('text'), LNavFg);
 
     var LDrawLeft := (FScrollButtonMode = tsbAlways) or LCanScrollLeft;
 
@@ -7333,7 +7333,7 @@ begin
       if LItem.Kind = tikSeparator then
       begin
         var LToolSepColor: TColor;
-        SCResolveColor(LSepStyle.BorderColor, Theme('text.secondary'), LToolSepColor);
+        ResolveStyleColor(LSepStyle.BorderColor, Theme('text.secondary'), LToolSepColor);
         LD.DrawVLine(LToolX + LW div 2, LToolY - Sc(6), LToolY + Sc(6), LToolSepColor, 0.5);
         LToolX := LToolX + LW + Sc(BTN_MARGIN);
         Continue;
@@ -7364,18 +7364,18 @@ begin
       var LColor: TColor;
       if LItem.Enabled then
       begin
-        SCResolveColor(LButtonNormal.Fg, Theme('text'), LColor);
+        ResolveStyleColor(LButtonNormal.Fg, Theme('text'), LColor);
       end
       else
       begin
-        SCResolveColor(LButtonDisabled.Fg, Theme('border'), LColor);
+        ResolveStyleColor(LButtonDisabled.Fg, Theme('border'), LColor);
       end;
 
       { 호버 배경 }
       if (TI = FHoverToolIndex) and LItem.Enabled then
       begin
         var LToolHoverBg: TColor;
-        SCResolveColor(LButtonHover.Bg, Theme('border'), LToolHoverBg);
+        ResolveStyleColor(LButtonHover.Bg, Theme('border'), LToolHoverBg);
         LD.FillRoundRect(Rect(LToolX, LToolY - Sc(BTN_DIAM) div 2,
           LToolX + LW, LToolY + Sc(BTN_DIAM) div 2), Sc(4), LToolHoverBg, 0.5);
       end;
@@ -7400,12 +7400,12 @@ begin
 
         { 구분 }
         var LSplitSepColor: TColor;
-        SCResolveColor(LSepStyle.BorderColor, Theme('border'), LSplitSepColor);
+        ResolveStyleColor(LSepStyle.BorderColor, Theme('border'), LSplitSepColor);
         LD.DrawVLine(LToolX + Sc(BTN_DIAM), LToolY - Sc(6), LToolY + Sc(6), LSplitSepColor, 0.3);
 
         { 드롭다운 표시 — 공용 꺾쇠 글리프 }
         var LArrowCX := LToolX + Sc(BTN_DIAM) + 1 + Sc(SPLIT_ARROW_W) div 2;
-        SCDrawDropChevronAt(LD, LArrowCX, LToolY, LColor, FCurrentPPI);
+        DrawDropChevronAt(LD, LArrowCX, LToolY, LColor, FCurrentPPI);
       end
       else
       begin
@@ -7441,7 +7441,7 @@ begin
       LBorderY := LTabBarTop + GetTabRowHeight - 1;
 
     var LBottomBorderColor: TColor;
-    SCResolveColor(LBarStyle.BorderColor, Theme('border'), LBottomBorderColor);
+    ResolveStyleColor(LBarStyle.BorderColor, Theme('border'), LBottomBorderColor);
     LD.DrawHLine(0, LBarLen, LBorderY, LBottomBorderColor);
   end;
 
@@ -7971,12 +7971,12 @@ end;
 {$REGION 'TToolbarItem (Action)'}
 function TToolbarItem.GetAction: TBasicAction;
 begin
-  Result := SCItemGetAction(FActionLink);
+  Result := ItemGetAction(FActionLink);
 end;
 
 procedure TToolbarItem.SetAction(AValue: TBasicAction);
 begin
-  SCSetItemAction(FActionLink, Self, AValue, ActionChanged);
+  SetItemAction(FActionLink, Self, AValue, ActionChanged);
 end;
 
 procedure TToolbarItem.ActionChanged;
@@ -7996,7 +7996,7 @@ end;
 
 procedure TToolbarItem.InvokeClick;
 begin
-  SCItemClick(FActionLink, Self, FOnClick);
+  DispatchItemClick(FActionLink, Self, FOnClick);
 end;
 
 destructor TToolbarItem.Destroy;

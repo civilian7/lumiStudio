@@ -645,7 +645,7 @@ type
     property PanelCount: Integer read GetPanelCount;
     /// <summary>이 매니저의 패널 등록 목록에서 0부터 시작하는 인덱스로 패널을 가져온다.</summary>
     property Panels[AIndex: Integer]: TDockPanel read GetPanel;
-    /// <summary>분할 손잡이 두께(96DPI 기준 논리값). 기본 SC_DOCK_SPLITTER_SIZE. 화면에서는 호스트 배율만큼 커집니다.</summary>
+    /// <summary>분할 손잡이 두께(96DPI 기준 논리값). 기본 DOCK_SPLITTER_SIZE. 화면에서는 호스트 배율만큼 커집니다.</summary>
     property SplitterSize: Integer read FSplitterSize write FSplitterSize;
 
     /// <summary>
@@ -779,7 +779,7 @@ begin
     Exit;
   end;
 
-  Result := APanel.AllowedAreas * SC_DOCK_ALL_AREAS;
+  Result := APanel.AllowedAreas * DOCK_ALL_AREAS;
   if Result = [] then
   begin
     Exit;
@@ -879,7 +879,7 @@ begin
   inherited Create(AHost);
   FHost := AHost;
   FManagers.Add(Self);
-  FSplitterSize := SC_DOCK_SPLITTER_SIZE;
+  FSplitterSize := DOCK_SPLITTER_SIZE;
   FTabPosition := tpTop;
 
   FLayout := TDockLayout.Create;
@@ -1614,7 +1614,7 @@ begin
     { 앱이 따로 정한 값은 건드리지 않는다 — 우리가 마지막으로 넣은 값 그대로일 때만 배율을 따라간다. }
     if FLayout.MinLeafSize = FAppliedMinLeaf then
     begin
-      FAppliedMinLeaf := MulDiv(SC_DOCK_MIN_LEAF_SIZE, FHost.CurrentPPI, 96);
+      FAppliedMinLeaf := MulDiv(DOCK_MIN_LEAF_SIZE, FHost.CurrentPPI, 96);
       FLayout.MinLeafSize := FAppliedMinLeaf;
     end;
 
@@ -2266,7 +2266,7 @@ begin
     LThick := LStrip.Thickness;
   end;
 
-  var LPopSize := MulDiv(SC_DOCK_POPOUT_EXTENT, FHost.CurrentPPI, 96);
+  var LPopSize := MulDiv(DOCK_POPOUT_EXTENT, FHost.CurrentPPI, 96);
 
   { 주의: <b>호스트 안에 펼치고, 호스트가 띠 두께로 접혀 있으면 펼치는 동안만 넓혀 달라고 한다</b>(OnHostSync →
     TDockHost.HandleHostSync 가 PoppedPanelId 를 본다). 판을 폼 위로 옮겨 겹쳐 띄우지 않는다.
@@ -2278,7 +2278,7 @@ begin
 
   LPanel.Parent := FHost;
   // 같은 호스트 안이라 보통은 할 일이 없다 — 폼의 기록 배율이 창의 실제 배율과 어긋난 순간만 메운다.
-  SCDockMatchPPI(LPanel);
+  DockMatchPPI(LPanel);
   LPanel.ShowCaption := True;
   LPanel.Align := alNone;
 
@@ -3105,10 +3105,10 @@ begin
   { 커서가 캡션 안쪽에 오도록 살짝 왼쪽/위로 둔다. 치수는 논리값이라 호스트의 배율로 올린다 —
     px 로 두면 150% 화면에서 띄운 창이 기본 크기의 2/3 로 줄어든다. }
   var LPPI := FHost.CurrentPPI;
-  var LLeftTop := TPoint.Create(AScreenPos.X - MulDiv(SC_DOCK_FLOAT_GRAB_X, LPPI, 96),
-    AScreenPos.Y - MulDiv(SC_DOCK_FLOAT_GRAB_Y, LPPI, 96));
-  FloatPanel(APanelId, TRect.Create(LLeftTop, MulDiv(SC_DOCK_FLOAT_DEFAULT_W, LPPI, 96),
-    MulDiv(SC_DOCK_FLOAT_DEFAULT_H, LPPI, 96)));
+  var LLeftTop := TPoint.Create(AScreenPos.X - MulDiv(DOCK_FLOAT_GRAB_X, LPPI, 96),
+    AScreenPos.Y - MulDiv(DOCK_FLOAT_GRAB_Y, LPPI, 96));
+  FloatPanel(APanelId, TRect.Create(LLeftTop, MulDiv(DOCK_FLOAT_DEFAULT_W, LPPI, 96),
+    MulDiv(DOCK_FLOAT_DEFAULT_H, LPPI, 96)));
 end;
 
 procedure TDockManager.FloatPanel(const APanelId: string; const AScreenBounds: TRect);
@@ -3673,7 +3673,7 @@ begin
   end;
 
   // 판·탭이 캡처를 잃어 끌기를 접었다 — ESC 와 같이 취소로 끝낸다.
-  if GSCDockDragCancel then
+  if GDockDragCancel then
   begin
     FDragCancelled := True;
   end;
@@ -3866,7 +3866,7 @@ begin
       begin
         var LEntry := LHidden.AddObject;
         LEntry.S['id'] := LPair.Key;
-        LEntry.S['edge'] := SCDockAreaToStr(LPair.Value);
+        LEntry.S['edge'] := DockAreaToStr(LPair.Value);
       end;
     end;
 
@@ -4018,7 +4018,7 @@ begin
         var LId := LEntry.Str('id');
         if LId <> '' then
         begin
-          LManager.AutoHideTo(LId, SCDockStrToArea(LEntry.Str('edge')));
+          LManager.AutoHideTo(LId, DockStrToArea(LEntry.Str('edge')));
         end;
       end;
     end;
@@ -4203,9 +4203,9 @@ initialization
   ManagerResStrings[1].Res := @SDockPanelIdEmpty; ManagerResStrings[1].Name := 'SDockPanelIdEmpty';
   ManagerResStrings[2].Res := @SDockAnchorPanelNotFound; ManagerResStrings[2].Name := 'SDockAnchorPanelNotFound';
   ManagerResStrings[3].Res := @SDockLayoutsParseFailed; ManagerResStrings[3].Name := 'SDockLayoutsParseFailed';
-  SCRegisterResStrings('Vcl.Dock.Manager', ManagerResStrings);
+  RegisterLangStrings('Vcl.Dock.Manager', ManagerResStrings);
 
 finalization
-  SCUnregisterResStrings(ManagerResStrings);
+  UnregisterLangStrings(ManagerResStrings);
 
 end.

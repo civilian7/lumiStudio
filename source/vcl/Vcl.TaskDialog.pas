@@ -130,8 +130,8 @@ type
   /// </summary>
   /// <remarks>
   ///   <para>결과 값 — 공용 버튼은 <c>mrOk</c>/<c>mrYes</c>/<c>mrNo</c>/<c>mrCancel</c>/
-  ///   <c>mrRetry</c>/<c>mrClose</c>, 커스텀 버튼은 <c>SC_TD_CUSTOM_BASE + 인덱스</c>,
-  ///   커맨드 링크는 <c>SC_TD_LINK_BASE + 인덱스</c> 다.</para>
+  ///   <c>mrRetry</c>/<c>mrClose</c>, 커스텀 버튼은 <c>TD_CUSTOM_BASE + 인덱스</c>,
+  ///   커맨드 링크는 <c>TD_LINK_BASE + 인덱스</c> 다.</para>
   /// </remarks>
   TCustomTaskDialog = class(TDialog)
   private
@@ -243,8 +243,8 @@ type
 
     /// <summary>다이얼로그를 모달로 띄웁니다.</summary>
     /// <returns>
-    ///   선택 결과. 공용 버튼은 <c>mrOk</c> 등, 커스텀 버튼은 <c>SC_TD_CUSTOM_BASE + 인덱스</c>,
-    ///   커맨드 링크는 <c>SC_TD_LINK_BASE + 인덱스</c>.
+    ///   선택 결과. 공용 버튼은 <c>mrOk</c> 등, 커스텀 버튼은 <c>TD_CUSTOM_BASE + 인덱스</c>,
+    ///   커맨드 링크는 <c>TD_LINK_BASE + 인덱스</c>.
     /// </returns>
     function Execute: Integer;
 
@@ -255,7 +255,7 @@ type
     /// <param name="AButtons">표시할 공용 버튼.</param>
     /// <param name="ATimeout">
     ///   자동으로 닫힐 시간(ms). 0(기본)이면 닫히지 않습니다. 시간이 다 되면
-    ///   <c>SC_TD_TIMEOUT</c> 을 돌려줍니다(자세한 것은 <see cref="Timeout"/>).
+    ///   <c>TD_TIMEOUT</c> 을 돌려줍니다(자세한 것은 <see cref="Timeout"/>).
     /// </param>
     /// <param name="ACaption">
     ///   창 제목(캡션바). 비우면(기본) <c>Application.Title</c> 을 씁니다 — Windows TaskDialog
@@ -322,7 +322,7 @@ type
     ///   <para>남은 시간은 버튼 왼쪽에 '<c>5초 후 닫힘</c>' 으로 표시됩니다 — 예고 없이 사라지면
     ///   사용자는 자기가 뭘 잘못 눌렀다고 생각한다.</para>
     ///   <para>시간이 다 되어 닫히면 <see cref="Execute"/> 는 <see cref="TimeoutResult"/> 를
-    ///   돌려줍니다(기본 <c>SC_TD_TIMEOUT</c>) — 사용자가 직접 누른 것과 구별됩니다.</para>
+    ///   돌려줍니다(기본 <c>TD_TIMEOUT</c>) — 사용자가 직접 누른 것과 구별됩니다.</para>
     ///   <para>주의: 확인을 <b>받아야만</b> 하는 파괴적 동작에는 쓰지 마십시오. 자리를 비운 사이에
     ///   기본값으로 진행되는 것과 같습니다.</para>
     /// </remarks>
@@ -338,7 +338,7 @@ type
     property DialogWidth: Integer read FDialogWidth write FDialogWidth;
 
     /// <summary>
-    ///   시간이 다 되어 닫혔을 때 <see cref="Execute"/> 가 돌려줄 값. 기본 <c>SC_TD_TIMEOUT</c>.
+    ///   시간이 다 되어 닫혔을 때 <see cref="Execute"/> 가 돌려줄 값. 기본 <c>TD_TIMEOUT</c>.
     /// </summary>
     /// <remarks>
     ///   "기다리다 지치면 기본 버튼을 누른 것으로" 하려면 <c>mrOk</c> 처럼 원하는 값을 넣으십시오.
@@ -359,9 +359,9 @@ type
 
 const
   /// <summary>커스텀 버튼 결과의 시작값 — 결과 = 이 값 + 버튼 인덱스.</summary>
-  SC_TD_CUSTOM_BASE = 100;
+  TD_CUSTOM_BASE = 100;
   /// <summary>커맨드 링크 결과의 시작값 — 결과 = 이 값 + 링크 인덱스.</summary>
-  SC_TD_LINK_BASE = 200;
+  TD_LINK_BASE = 200;
   /// <summary>
   ///   <see cref="TTaskDialog.Timeout"/> 이 다 되어 저절로 닫혔을 때의 결과값.
   /// </summary>
@@ -369,16 +369,16 @@ const
   ///   주의: 공용 버튼(<c>mrOk</c>=1..<c>mrYesToAll</c>=13)보다 크고 커스텀/링크 시작값(100/200)보다
   ///   작은 자리를 골랐다 — 어느 쪽과도 겹치지 않는다.
   /// </remarks>
-  SC_TD_TIMEOUT = 99;
+  TD_TIMEOUT = 99;
 
 /// <summary>정보 메시지를 띄웁니다(<c>ShowMessage</c> 대체).</summary>
 /// <param name="AText">메시지 본문.</param>
-procedure SCShowMessage(const AText: string; AHost: TControl = nil); overload;
+procedure ShowInfoMessage(const AText: string; AHost: TControl = nil); overload;
 
 /// <summary>서식 문자열로 정보 메시지를 띄웁니다(<c>ShowMessageFmt</c> 대체).</summary>
 /// <param name="AText">서식 문자열(<c>Format</c> 규칙).</param>
 /// <param name="AArgs">서식 인자.</param>
-procedure SCShowMessage(const AText: string; const AArgs: array of const; AHost: TControl = nil); overload;
+procedure ShowInfoMessage(const AText: string; const AArgs: array of const; AHost: TControl = nil); overload;
 
 /// <summary>창 제목을 지정해 정보 메시지를 띄웁니다.</summary>
 /// <param name="AText">메시지 본문.</param>
@@ -388,20 +388,20 @@ procedure SCShowMessage(const AText: string; const AArgs: array of const; AHost:
 /// </param>
 /// <remarks>
 ///   주의: 서식 오버로드와 헷갈리지 않습니다 — <c>array of const</c> 는 대괄호가 필수라
-///   <c>SCShowMessage('a', ['b'])</c>(서식)와 <c>SCShowMessage('a', 'b')</c>(제목)가
+///   <c>ShowInfoMessage('a', ['b'])</c>(서식)와 <c>ShowInfoMessage('a', 'b')</c>(제목)가
 ///   컴파일 단계에서 갈립니다.
 /// </remarks>
-procedure SCShowMessage(const AText, ACaption: string; AHost: TControl = nil); overload;
+procedure ShowInfoMessage(const AText, ACaption: string; AHost: TControl = nil); overload;
 
 /// <summary>경고 메시지를 띄웁니다.</summary>
 /// <param name="AText">메시지 본문.</param>
 /// <param name="ACaption">창 제목. 비우면(기본) <c>Application.Title</c>.</param>
-procedure SCShowWarning(const AText: string; const ACaption: string = ''; AHost: TControl = nil);
+procedure ShowWarningMessage(const AText: string; const ACaption: string = ''; AHost: TControl = nil);
 
 /// <summary>오류 메시지를 띄웁니다.</summary>
 /// <param name="AText">메시지 본문.</param>
 /// <param name="ACaption">창 제목. 비우면(기본) <c>Application.Title</c>.</param>
-procedure SCShowError(const AText: string; const ACaption: string = ''; AHost: TControl = nil);
+procedure ShowErrorMessage(const AText: string; const ACaption: string = ''; AHost: TControl = nil);
 
 /// <summary>예/아니오를 묻습니다.</summary>
 /// <param name="AText">질문. 생략 인자만 쓰면 이것이 <b>주 지시문(큰 글씨)</b>이 됩니다.</param>
@@ -445,14 +445,14 @@ type
 ///   주의: <c>.fpr</c> 의 <c>InitTheme</c> 옆에서 한 번 걸어 두면 된다.
 ///   주의: 해석기 안에서 대화상자를 띄우지 말 것 — 그리는 도중에 불린다.
 /// </remarks>
-procedure SCSetTaskDialogIconResolver(const AResolver: TTaskDialogIconResolver);
+procedure SetTaskDialogIconResolver(const AResolver: TTaskDialogIconResolver);
 
 /// <summary>예/아니오를 묻는다. 기본 버튼은 「아니오」이다.</summary>
 /// <param name="AText">본문에 표시할 질문.</param>
 /// <param name="AInstruction">본문 위에 큰 글씨로 표시할 주 지시문. 비우면 본문만 나온다.</param>
 /// <param name="ACaption">창 제목. 비우면 <c>Application.Title</c> 을 쓴다.</param>
 /// <returns>결과가 <c>mrYes</c> 이면 <c>True</c>.</returns>
-function SCConfirm(const AText: string; const AInstruction: string = '';
+function ConfirmYesNo(const AText: string; const AInstruction: string = '';
   const ACaption: string = ''; AHost: TControl = nil): Boolean;
 
 /// <summary>
@@ -463,11 +463,11 @@ function SCConfirm(const AText: string; const AInstruction: string = '';
 ///   지워지고 되돌릴 방법이 없다. 기본을 「아니오」로 두면 최악의 경우가 <b>아무 일도
 ///   안 일어나는 것</b>이 된다 — 한 번 더 눌러야 하는 비용은 그것과 비교가 안 된다.
 ///   주의: <b>가르는 기준은 「잘못 눌렀을 때 되돌릴 수 있는가」</b>다. 지우기·덮어쓰기·
-///   초기화는 이쪽, 저장·적용·계속은 <see cref="SCConfirm"/> 쪽이다.
+///   초기화는 이쪽, 저장·적용·계속은 <see cref="ConfirmYesNo"/> 쪽이다.
 ///   주의: <b>아이콘도 다르다</b> — 물음표가 아니라 경고다. 「고를 수 있는 일」이 아니라
 ///   「조심할 일」이라는 뜻을 그림이 먼저 전한다.
 /// </remarks>
-function SCConfirmDanger(const AText: string; const AInstruction: string = '';
+function ConfirmDanger(const AText: string; const AInstruction: string = '';
   const ACaption: string = ''; AHost: TControl = nil): Boolean;
 
 /// <summary>예/아니오/취소를 묻습니다 — 취소를 따로 구분해야 할 때.</summary>
@@ -477,8 +477,8 @@ function SCConfirmDanger(const AText: string; const AInstruction: string = '';
 /// </param>
 /// <param name="ACaption">창 제목(캡션바). 비우면(기본) <c>Application.Title</c>.</param>
 /// <returns><c>mrYes</c> / <c>mrNo</c> / <c>mrCancel</c>.</returns>
-/// <remarks><see cref="SCConfirm"/> 과 같은 규칙입니다.</remarks>
-function SCConfirmCancel(const AText: string; const AInstruction: string = '';
+/// <remarks><see cref="ConfirmYesNo"/> 과 같은 규칙입니다.</remarks>
+function ConfirmCancel(const AText: string; const AInstruction: string = '';
   const ACaption: string = ''; AHost: TControl = nil): Integer;
 
 implementation
@@ -607,7 +607,7 @@ var
   { 앱이 걸어 둔 아이콘 해석기. nil 이면 라이브러리 기본. }
   GIconResolver: TTaskDialogIconResolver = nil;
 
-procedure SCSetTaskDialogIconResolver(const AResolver: TTaskDialogIconResolver);
+procedure SetTaskDialogIconResolver(const AResolver: TTaskDialogIconResolver);
 begin
   GIconResolver := AResolver;
 end;
@@ -665,35 +665,35 @@ end;
 
 { 주의: <b>알림 문구는 본문(보통 크기)이다.</b> 주 지시문(12pt)은 "무엇을 결정해야 하는가" 를
   한 줄로 못박는 자리이고, 그 자리에는 <b>짧은 단정문</b>만 온다(Windows 지침도 같다).
-  그런데 이 세 헬퍼(SCShowMessage·SCShowWarning·SCShowError)에 넘어오는 것은 오류 사유·
+  그런데 이 세 헬퍼(ShowInfoMessage·ShowWarningMessage·ShowErrorMessage)에 넘어오는 것은 오류 사유·
   실패 이유 같은 <b>임의의 문장</b>이라, 그것을 지시문 자리에 넣으면 여러 줄이 통째로 큰
   글씨가 되어 대화상자가 소리치는 것처럼 보인다("글꼴이 큼. 일반 크기여야
   하지 않나?").
   주의: 큰 글씨를 원하는 호출부는 <c>TTaskDialog.Show(지시문, 본문, …)</c> 를 직접 부르면
   된다 — 지시문 자리를 없앤 것이 아니라, <b>아무 문장이나 그 자리에 넣지 않는</b> 것이다.
-  주의: 질문(SCConfirm·SCConfirmCancel)은 그대로 둔다. 그쪽은 질문 <b>자체가</b> 결정 사항이라
-  주 지시문이 맞고, 대개 한 줄로 짧다(SCConfirmTexts 의 설명 참고). }
-procedure SCShowMessage(const AText: string; AHost: TControl);
+  주의: 질문(ConfirmYesNo·ConfirmCancel)은 그대로 둔다. 그쪽은 질문 <b>자체가</b> 결정 사항이라
+  주 지시문이 맞고, 대개 한 줄로 짧다(ConfirmTexts 의 설명 참고). }
+procedure ShowInfoMessage(const AText: string; AHost: TControl);
 begin
   TTaskDialog.Show('', AText, tdiInfo, [tdbOK], 0, '', AHost);
 end;
 
-procedure SCShowMessage(const AText: string; const AArgs: array of const; AHost: TControl);
+procedure ShowInfoMessage(const AText: string; const AArgs: array of const; AHost: TControl);
 begin
-  SCShowMessage(Format(AText, AArgs), AHost);
+  ShowInfoMessage(Format(AText, AArgs), AHost);
 end;
 
-procedure SCShowMessage(const AText, ACaption: string; AHost: TControl);
+procedure ShowInfoMessage(const AText, ACaption: string; AHost: TControl);
 begin
   TTaskDialog.Show('', AText, tdiInfo, [tdbOK], 0, ACaption, AHost);
 end;
 
-procedure SCShowWarning(const AText: string; const ACaption: string; AHost: TControl);
+procedure ShowWarningMessage(const AText: string; const ACaption: string; AHost: TControl);
 begin
   TTaskDialog.Show('', AText, tdiWarning, [tdbOK], 0, ACaption, AHost);
 end;
 
-procedure SCShowError(const AText: string; const ACaption: string; AHost: TControl);
+procedure ShowErrorMessage(const AText: string; const ACaption: string; AHost: TControl);
 begin
   TTaskDialog.Show('', AText, tdiError, [tdbOK], 0, ACaption, AHost);
 end;
@@ -706,7 +706,7 @@ end;
   호출부는 거의 전부 질문 하나만 넘기므로 그 모양이 기본이다.
 
   지시문을 명시한 호출은 그대로다 — 그때는 지시문이 요약, AText 가 상세다. }
-procedure SCConfirmTexts(const AText, AInstruction: string;
+procedure ConfirmTexts(const AText, AInstruction: string;
   out AMainText, ABodyText: string);
 begin
   if AInstruction = '' then
@@ -714,7 +714,7 @@ begin
     { 주의: <b>질문도 본문(보통 크기)으로 낸다.</b> 주 지시문(12pt)은 짧은 단정문 자리인데
       실제 호출부가 넘기는 것은 "바뀐 내용을 저장할까요?" 같은 <b>문장</b>이라, 그 자리에
       넣으면 대화상자가 소리치는 것처럼 보인다. 알림 헬퍼
-      (SCShowMessage·SCShowWarning·SCShowError)를 본문으로 옮긴 것과 같은 이유다.
+      (ShowInfoMessage·ShowWarningMessage·ShowErrorMessage)를 본문으로 옮긴 것과 같은 이유다.
       주의: 큰 글씨가 필요한 호출부는 AInstruction 을 <b>명시</b>하면 된다 — 그때는 지시문이
       요약, AText 가 상세로 갈린다(아래 경로). }
     AMainText := '';
@@ -727,23 +727,23 @@ begin
   ABodyText := AText;
 end;
 
-function SCConfirm(const AText: string; const AInstruction: string;
+function ConfirmYesNo(const AText: string; const AInstruction: string;
   const ACaption: string; AHost: TControl): Boolean;
 begin
   var LMain := '';
   var LBody := '';
-  SCConfirmTexts(AText, AInstruction, LMain, LBody);
+  ConfirmTexts(AText, AInstruction, LMain, LBody);
 
   Result := TTaskDialog.Show(LMain, LBody, tdiQuestion, [tdbYes, tdbNo],
     0, ACaption, AHost) = mrYes;
 end;
 
-function SCConfirmDanger(const AText: string; const AInstruction: string;
+function ConfirmDanger(const AText: string; const AInstruction: string;
   const ACaption: string; AHost: TControl): Boolean;
 begin
   var LMain := '';
   var LBody := '';
-  SCConfirmTexts(AText, AInstruction, LMain, LBody);
+  ConfirmTexts(AText, AInstruction, LMain, LBody);
 
   { 주의: <b>다섯째 인자는 <u>자동 닫힘 시간(ms)</u>이다.</b> 「기본 단추 index」로 잘못 알고
     <c>1</c> 을 넘기면 대화상자가 <b>1밀리초 만에 스스로 닫힌다</b> — 사용자에게는
@@ -753,12 +753,12 @@ begin
     0, ACaption, AHost, [tdbNo]) = mrYes;
 end;
 
-function SCConfirmCancel(const AText: string; const AInstruction: string;
+function ConfirmCancel(const AText: string; const AInstruction: string;
   const ACaption: string; AHost: TControl): Integer;
 begin
   var LMain := '';
   var LBody := '';
-  SCConfirmTexts(AText, AInstruction, LMain, LBody);
+  ConfirmTexts(AText, AInstruction, LMain, LBody);
 
   Result := TTaskDialog.Show(LMain, LBody, tdiQuestion, [tdbYes, tdbNo, tdbCancel],
     0, ACaption, AHost);
@@ -807,7 +807,7 @@ begin
   var LRadius := MulDiv(4, FCurrentPPI, 96);
 
   var LBg: TColor;
-  if SCResolveColor(LStyle.Bg, LBgDefault, LBg) then
+  if ResolveStyleColor(LStyle.Bg, LBgDefault, LBg) then
   begin
     D2D.FillRoundRect(LRect, LRadius, LBg);
   end;
@@ -822,7 +822,7 @@ begin
     end;
 
     var LBorder: TColor;
-    if SCResolveColor(LStyle.BorderColor, LBorderDefault, LBorder) then
+    if ResolveStyleColor(LStyle.BorderColor, LBorderDefault, LBorder) then
     begin
       D2D.DrawRoundRectOutline(LRect, LRadius, LBorder);
     end;
@@ -835,7 +835,7 @@ begin
 
   { 꺾쇠 — 방향(다음 단계)을 뜻하므로 삼각형이 아니라 chevron 이다. }
   var LFg: TColor;
-  if not SCResolveColor(LStyle.Fg, Theme('text'), LFg) then
+  if not ResolveStyleColor(LStyle.Fg, Theme('text'), LFg) then
   begin
     LFg := Theme('text');
   end;
@@ -1012,7 +1012,7 @@ begin
   FFooterIcon := tdiNone;
   FRadioIndex := -1;
   FTimeout := 0;
-  FTimeoutResult := SC_TD_TIMEOUT;
+  FTimeoutResult := TD_TIMEOUT;
 end;
 
 destructor TCustomTaskDialog.Destroy;
@@ -1091,7 +1091,7 @@ begin
     FPanelNote.Align := alBottom;
     FPanelNote.Height := BandH;
     FPanelNote.BorderEdges := [beTop];
-    FPanelNote.OnPaint := SCEvent(FPanelNote,
+    FPanelNote.OnPaint := MapEvent(FPanelNote,
       procedure(ASender: TObject; AD2D: TD2DCanvas)
       begin
         if AD2D = nil then
@@ -1142,7 +1142,7 @@ begin
   FPanelBody := TPanel.Create(Self);
   FPanelBody.Parent := LContent;
   FPanelBody.Align := alClient;
-  FPanelBody.OnPaint := SCEvent(FPanelBody,
+  FPanelBody.OnPaint := MapEvent(FPanelBody,
     procedure(ASender: TObject; AD2D: TD2DCanvas)
     begin
       if (FIconName = '') or (AD2D = nil) then
@@ -1163,7 +1163,7 @@ begin
     end;
 
     var LStyle := ResolvedPartStyle('taskdialog.instruction');
-    SCResolveColor(LStyle.Fg, LColor, LColor);
+    ResolveStyleColor(LStyle.Fg, LColor, LColor);
 
     FLblInstruction := TLabel.Create(Self);
     FLblInstruction.Parent := FPanelBody;
@@ -1193,7 +1193,7 @@ begin
     LLink.Parent := FPanelBody;
     LLink.Title := FCommandLinks[I];
     LLink.Note := FCommandLinkNotes[I];
-    LLink.Tag := SC_TD_LINK_BASE + I;
+    LLink.Tag := TD_LINK_BASE + I;
     LLink.OnClick := DoLinkClick;
     FLinks[I] := LLink;
   end;
@@ -1258,7 +1258,7 @@ begin
     [tdbClose, tdbCancel, tdbNo, tdbRetry, tdbYes, tdbOK];
 
   { 주의: 기본 캡션에 액셀러레이터(&O 등)를 넣지 않는다 — 라이브러리의 다른 버튼
-    (SC_BUTTON_KIND_INFO: '확인'/'취소'/'예')과 관례를 맞춘다.
+    (BUTTON_KIND_INFO: '확인'/'취소'/'예')과 관례를 맞춘다.
     .lang 에는 common.ok/cancel/close 는 있고 common.retry/yes/no 는 없으므로, 기본
     캡션에 액셀러레이터를 넣으면 <b>키가 있는 것만</b> 벗겨져 "취소" 옆에 "다시 시도(R)" 이
     서는 들쭉날쭉한 모양이 된다. }
@@ -1328,7 +1328,7 @@ begin
   { 커스텀 버튼은 공용 버튼 왼쪽에, 등록 역순으로 넣어 화면에서는 등록 순서가 된다. }
   for var I := FCustomButtons.Count - 1 downto 0 do
   begin
-    FBandButtons := FBandButtons + [MakeButton(FCustomButtons[I], SC_TD_CUSTOM_BASE + I, False)];
+    FBandButtons := FBandButtons + [MakeButton(FCustomButtons[I], TD_CUSTOM_BASE + I, False)];
   end;
 end;
 
@@ -1806,7 +1806,7 @@ begin
   if FIcon in [tdiInfo, tdiQuestion, tdiShield] then
   begin
     var LStyle := ResolvedPartStyle('taskdialog.icon');
-    SCResolveColor(LStyle.Fg, FIconColor, FIconColor);
+    ResolveStyleColor(LStyle.Fg, FIconColor, FIconColor);
   end;
 end;
 

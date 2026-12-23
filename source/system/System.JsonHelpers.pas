@@ -309,12 +309,12 @@ type
 ///   한 값을 JSON 리터럴 문자열로 변환(이스케이프/인코딩 안전).
 ///     스칼라/문자열/TJsonObject/TJsonArray 지원. JS 함수 인자 빌드용.
 /// </summary>
-function SCJsonArgLiteral(const V: TVarRec): string;
+function JsonArgLiteral(const V: TVarRec): string;
 /// <summary>
 ///   array of const 를 콤마로 연결한 JSON 인자 목록으로 변환(주입 안전).
 ///     예: [42, '홍길동', True, LObj] → '42,"홍길동",true,{...}'.
 /// </summary>
-function SCBuildJsArgs(const AArgs: array of const): string;
+function BuildJsArgs(const AArgs: array of const): string;
 
 /// <summary>
 ///   JSON 오브젝트를 간결하게 생성/파싱합니다.
@@ -353,7 +353,7 @@ uses
 
 // 주의: ExtractFilePath 는 '/' 를 구분자로 보지 않아 'docs/ui.json' 에서 '' 를 주고, ForceDirectories('') 는
 //   「Unable to create directory []」 EInOutError 를 낸다. 파일 이름만 받은 경우(현재 폴더)도 같다.
-procedure SCJsonEnsureParentDir(const APath: string);
+procedure JsonEnsureParentDir(const APath: string);
 begin
   var LDir := TPath.GetDirectoryName(APath.Replace('/', PathDelim));
 
@@ -363,7 +363,7 @@ begin
   end;
 end;
 
-function SCJsonArgLiteral(const V: TVarRec): string;
+function JsonArgLiteral(const V: TVarRec): string;
 var
   LStr: string;
   LArr: TJsonArray;
@@ -426,7 +426,7 @@ begin
   Result := Copy(Result, 2, Length(Result) - 2);
 end;
 
-function SCBuildJsArgs(const AArgs: array of const): string;
+function BuildJsArgs(const AArgs: array of const): string;
 begin
   Result := '';
 
@@ -434,7 +434,7 @@ begin
   begin
     if I > 0 then
       Result := Result + ',';
-    Result := Result + SCJsonArgLiteral(AArgs[I]);
+    Result := Result + JsonArgLiteral(AArgs[I]);
   end;
 end;
 
@@ -702,7 +702,7 @@ begin
   if (AObj = nil) or (APath = '') then
     Exit;
 
-  SCJsonEnsureParentDir(APath);
+  JsonEnsureParentDir(APath);
 
   { JsonDataObjects 의 SaveToFile 을 직접 사용 — 중간 string 생성 회피.
     대용량 JSON 시 2x 메모리 사용 회피 + 문자열 복사 1회 절약.
@@ -738,7 +738,7 @@ begin
   if (AArr = nil) or (APath = '') then
     Exit;
 
-  SCJsonEnsureParentDir(APath);
+  JsonEnsureParentDir(APath);
 
   var LTmp := APath + '.tmp';
   try

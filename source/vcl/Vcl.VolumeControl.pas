@@ -243,7 +243,7 @@ uses
   System.Math,
   Vcl.Themes,
   Vcl.Style,
-  Vcl.Canvas;   { SCDashStroke — 포커스 점선 }
+  Vcl.Canvas;   { DashStroke — 포커스 점선 }
 {$ENDREGION}
 
 const
@@ -271,7 +271,7 @@ const
 
 function TVolumeControl.IsValueFormatStored: Boolean;
 begin
-  Result := SCStoredUnlessDefault(Self, FValueFormat = '%d%%');
+  Result := StoredUnlessDefault(Self, FValueFormat = '%d%%');
 end;
 
 constructor TVolumeControl.Create(AOwner: TComponent);
@@ -820,7 +820,7 @@ begin
     D2D.FillRect(Rect(0, 0, Width, Height), FBackColor);
   end
   else
-  if SCResolveColor(LStyle.Bg, clNone, LBg) then
+  if ResolveStyleColor(LStyle.Bg, clNone, LBg) then
   begin
     D2D.FillRect(Rect(0, 0, Width, Height), LBg);
   end
@@ -896,7 +896,7 @@ begin
     var LFocus := Rect(LTrack.Left - LR - LPad, LCY - LR - LPad,
       LTrack.Right + LR + LPad, LCY + LR + LPad);
     var LFR := (LFocus.Bottom - LFocus.Top) div 2;
-    D2D.DrawRoundRectOutlineEx(LFocus, LFR, Theme('accent'), SCDashStroke([1, 1]), 0.9, 1.0);
+    D2D.DrawRoundRectOutlineEx(LFocus, LFR, Theme('accent'), DashStroke([1, 1]), 0.9, 1.0);
   end;
 end;
 

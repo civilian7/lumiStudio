@@ -431,7 +431,7 @@ begin
   if LIdx <> FHoverItem then
   begin
     FHoverItem := LIdx;
-    ChangeHotPart(LIdx);   { 항목 인덱스가 곧 부분 ID — "없음"인 -1 이 SCNoPart 와 맞는다 }
+    ChangeHotPart(LIdx);   { 항목 인덱스가 곧 부분 ID — "없음"인 -1 이 NO_PART 와 맞는다 }
     Invalidate;
   end;
 end;
@@ -444,7 +444,7 @@ begin
     밖에서 1회만 해석(핫패스). 외곽 테두리는 3변(좌/상/우) 분할선이라 box 정책 밖 — 무변경. }
   var LStyle := ResolvedStyle(ssNormal);
   var LBgCol: TColor;
-  if SCResolveColor(LStyle.Bg, SC_STYLE_TRANSPARENT, LBgCol) then
+  if ResolveStyleColor(LStyle.Bg, STYLE_TRANSPARENT, LBgCol) then
   begin
     LD.FillRect(ClientRect, LBgCol);
   end
@@ -454,25 +454,25 @@ begin
   end;
 
   var LTextColor: TColor;
-  SCResolveColor(LStyle.Fg, Theme('text'), LTextColor);
+  ResolveStyleColor(LStyle.Fg, Theme('text'), LTextColor);
   var LBorderColor: TColor;
-  SCResolveColor(LStyle.BorderColor, Theme('border'), LBorderColor);
+  ResolveStyleColor(LStyle.BorderColor, Theme('border'), LBorderColor);
 
   var LPlaceholderStyle := ResolvedPartStyle('placeholder', ssNormal);
   var LDimColor: TColor;
-  SCResolveColor(LPlaceholderStyle.Fg, Theme('text.secondary'), LDimColor);
+  ResolveStyleColor(LPlaceholderStyle.Fg, Theme('text.secondary'), LDimColor);
 
   var LCheckStyle := ResolvedPartStyle('check', ssNormal);
   var LAccent: TColor;
-  SCResolveColor(LCheckStyle.Bg, Theme('accent'), LAccent);
+  ResolveStyleColor(LCheckStyle.Bg, Theme('accent'), LAccent);
 
   var LItemHoverStyle := ResolvedPartStyle('item', ssHover);
   var LHoverBg: TColor;
-  SCResolveColor(LItemHoverStyle.Bg, Theme('bg.tertiary'), LHoverBg);
+  ResolveStyleColor(LItemHoverStyle.Bg, Theme('bg.tertiary'), LHoverBg);
 
   var LSearchStyle := ResolvedPartStyle('search', ssNormal);
   var LSearchBg: TColor;
-  SCResolveColor(LSearchStyle.Bg, Theme('bg.input'), LSearchBg);
+  ResolveStyleColor(LSearchStyle.Bg, Theme('bg.input'), LSearchBg);
 
   { 검색바 }
   LD.FillRoundRect(Rect(Sc(PAD_96), 4, Width - Sc(PAD_96), Sc(SEARCH_H_96) - 2), 3, LSearchBg);
@@ -727,7 +727,7 @@ begin
     사용자가 <b>화면에 걸친 몇 개만</b> 고를 수 있고, 에이전트가 "○○ 를 체크해"
     하면 스크롤 위치에 따라 성공/실패한다. 검색으로 걸러진 것(Visible=False)은
     수와 무관하게 언제나 뺀다 — 그건 뷰포트가 아니라 <b>논리적 가시성</b>이다. }
-  var LEmitAll := SCUIAEmitAll(FItems.Count);
+  var LEmitAll := UIAEmitAll(FItems.Count);
 
   LList := TList<TUIAElement>.Create;
   try
@@ -967,7 +967,7 @@ begin
     해석한다(핫패스 아님 — 버튼 3개 고정). 외곽 테두리는 3변 분할선이라 box 정책 밖 — 무변경. }
   var LStyle := ResolvedStyle(ssNormal);
   var LBgCol: TColor;
-  if SCResolveColor(LStyle.Bg, SC_STYLE_TRANSPARENT, LBgCol) then
+  if ResolveStyleColor(LStyle.Bg, STYLE_TRANSPARENT, LBgCol) then
   begin
     LD.FillRect(ClientRect, LBgCol);
   end
@@ -977,23 +977,23 @@ begin
   end;
 
   var LBorderColor: TColor;
-  SCResolveColor(LStyle.BorderColor, Theme('border'), LBorderColor);
+  ResolveStyleColor(LStyle.BorderColor, Theme('border'), LBorderColor);
   var LTextColor: TColor;
-  SCResolveColor(LStyle.Fg, Theme('text'), LTextColor);
+  ResolveStyleColor(LStyle.Fg, Theme('text'), LTextColor);
 
   var LPrimaryStyle := ResolvedPartStyle('primary', ssNormal);
   var LAccent: TColor;
-  SCResolveColor(LPrimaryStyle.Bg, Theme('accent'), LAccent);
+  ResolveStyleColor(LPrimaryStyle.Bg, Theme('accent'), LAccent);
   var LPrimaryHoverStyle := ResolvedPartStyle('primary', ssHover);
   var LAccentHover: TColor;
-  SCResolveColor(LPrimaryHoverStyle.Bg, Theme('accent.hover'), LAccentHover);
+  ResolveStyleColor(LPrimaryHoverStyle.Bg, Theme('accent.hover'), LAccentHover);
 
   var LSecondaryStyle := ResolvedPartStyle('secondary', ssNormal);
   var LButtonBg: TColor;
-  SCResolveColor(LSecondaryStyle.Bg, Theme('button.bg'), LButtonBg);
+  ResolveStyleColor(LSecondaryStyle.Bg, Theme('button.bg'), LButtonBg);
   var LSecondaryHoverStyle := ResolvedPartStyle('secondary', ssHover);
   var LButtonHoverBg: TColor;
-  SCResolveColor(LSecondaryHoverStyle.Bg, Theme('button.hover'), LButtonHoverBg);
+  ResolveStyleColor(LSecondaryHoverStyle.Bg, Theme('button.hover'), LButtonHoverBg);
 
   { 상단 구분선 }
   LD.DrawHLine(0, Width, 0, LBorderColor, 0.5);

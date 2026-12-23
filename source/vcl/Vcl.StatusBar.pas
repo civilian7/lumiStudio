@@ -255,7 +255,7 @@ type
     property ZoomDefault: Integer read FZoomDefault write FZoomDefault default 100;
     /// <summary><c>Kind = spkZoom</c> 일 때 이 패널이 담은 확대/축소 슬라이더. 아니면 <c>nil</c>.</summary>
     /// <remarks>
-    ///   주의: <b>값이 바뀌는 것을 알려면 여기에 건다</b> — <c>Panel.Zoom.OnChange := SCEvent(...)</c>.
+    ///   주의: <b>값이 바뀌는 것을 알려면 여기에 건다</b> — <c>Panel.Zoom.OnChange := MapEvent(...)</c>.
     ///   배율 단추의 캡션은 패널이 슬라이더의 <c>DoChange</c> 로 따로 받으므로 <c>OnChange</c> 는 앱 것이다.
     ///   주의: 범위·서식도 여기서 바꾼다(<c>Min</c>·<c>Max</c>·<c>ValueFormat</c>). 패널은 상태바에
     ///   어울리는 <b>기본값</b>만 세워 둔다: 50~300%, −/+ 단추, 오른쪽에 백분율.
@@ -284,7 +284,7 @@ type
     property Action: TBasicAction read GetAction write SetAction;
     /// <summary>좌클릭 시 발생합니다. 디자이너에서 폼의 메서드를 걸 수 있습니다.</summary>
     /// <remarks>
-    ///   코드에서 람다를 걸려면 <c>SCEvent</c> 를 쓰되 주인은 상태바로 준다 — 패널은 컴포넌트가 아니다.
+    ///   코드에서 람다를 걸려면 <c>MapEvent</c> 를 쓰되 주인은 상태바로 준다 — 패널은 컴포넌트가 아니다.
     ///   키보드 상태 패널(<c>spkCaps</c> 등)의 키 토글은 이 이벤트와 따로 돈다.
     /// </remarks>
     property OnClick: TNotifyEvent read FOnClick write FOnClick;
@@ -565,7 +565,7 @@ type
     /// </summary>
     /// <remarks>
     ///   주의: 두 갈래를 모두 잡는다 — <c>Application.OnHint</c>(VCL 컨트롤·<c>TAction</c>)와
-    ///   <c>SCBarLongHintNotify</c>(SC 메뉴바·툴바·팝업). 둘 다 <b>앞 핸들러를 체인</b>하고
+    ///   <c>BarLongHintNotify</c>(SC 메뉴바·툴바·팝업). 둘 다 <b>앞 핸들러를 체인</b>하고
     ///   소멸자에서 되돌린다.
     ///   주의: <b>앱이 이미 자기 방식으로 힌트를 다루고 있으면 끈다</b> — 켜 두면 두 곳이 같은
     ///   패널에 써서 서로 덮어쓴다.
@@ -1377,7 +1377,7 @@ begin
     var LChevron := MulDiv(CHEVRON_SIZE, LPPI, 96);
     var LChevronX := LRect.Right - LTextPad - LChevron;
     var LChevronY := LRect.Top + (LRect.Height - LChevron) div 2 + MulDiv(ICON_VALIGN_NUDGE, LPPI, 96);
-    SCDrawSegmentContent(AD2D, Rect(LChevronX, LChevronY, LChevronX + LChevron, LChevronY + LChevron),
+    DrawSegmentContent(AD2D, Rect(LChevronX, LChevronY, LChevronX + LChevron, LChevronY + LChevron),
       '', 'chevron-down', bdIcon, CHEVRON_SIZE, LBar.Colors.TextDim, LPPI, taLeftJustify);
     LRect.Right := LChevronX;
   end;
@@ -1433,7 +1433,7 @@ begin
         LIconX := LRect.Left + LTextPad;
       end;
 
-      SCDrawSegmentContent(AD2D, Rect(LIconX, LIconY, LIconX + LIconSize, LIconY + LIconSize),
+      DrawSegmentContent(AD2D, Rect(LIconX, LIconY, LIconX + LIconSize, LIconY + LIconSize),
         '', IconName, bdIcon, ICON_SIZE, LIconColor, LPPI, taLeftJustify);
     end;
 
@@ -1457,7 +1457,7 @@ begin
 
   if IconName <> '' then
   begin
-    SCDrawSegmentContent(AD2D, Rect(LStart, LIconY, LStart + LIconSize, LIconY + LIconSize),
+    DrawSegmentContent(AD2D, Rect(LStart, LIconY, LStart + LIconSize, LIconY + LIconSize),
       '', IconName, bdIcon, ICON_SIZE, LIconColor, LPPI, taLeftJustify);
     Inc(LStart, LIconSize + LIconGap);
   end;
@@ -1681,7 +1681,7 @@ begin
     Exit(False);
   end;
 
-  { SCIsFontStored 와 같은 기준이되 색은 뺀다 — ThemeChanged 가 Colors.Text 로 덮는다. }
+  { FontNeedsStoring 와 같은 기준이되 색은 뺀다 — ThemeChanged 가 Colors.Text 로 덮는다. }
   Result := not (SameText(Font.Name, SLang('system.font')) and (Font.Size = 9) and (Font.Style = [])
     and (Font.Charset = DEFAULT_CHARSET) and (Font.Pitch = TFontPitch.fpDefault));
 end;
@@ -1702,7 +1702,7 @@ begin
   end;
 end;
 
-{ 롱힌트 길잡이 — Application.OnHint 와 SCBarLongHintNotify 를 한 번만 잡고, 잡고 있는 상태 표시줄 모두에 나눠 준다.
+{ 롱힌트 길잡이 — Application.OnHint 와 BarLongHintNotify 를 한 번만 잡고, 잡고 있는 상태 표시줄 모두에 나눠 준다.
   주의: 표시줄마다 「앞 처리기를 기억해 두고 내 것을 건다」 사슬로 하지 않는다 — 표시줄은 만들어지고 풀리는 차례가
   뒤섞인다(떠 있는 창마다 표시줄이 있다). 그러면 풀린 표시줄을 가리키는 처리기가 되살아나 AV 가 나거나,
   A→B→A 처럼 서로를 가리키는 고리가 생겨 힌트 하나에 스택이 넘친다. 목록은 차례와 상관이 없다. }
@@ -1739,7 +1739,7 @@ begin
     GOrigAppHint(ASender);
   end;
 
-  RouteLongHint(SCLongHintText(Application.Hint));
+  RouteLongHint(LongHintText(Application.Hint));
 end;
 
 procedure InstallHintRouter;
@@ -1753,7 +1753,7 @@ begin
   GOrigAppHint := Application.OnHint;
   Application.OnHint := GHintRouter.AppHint;
 
-  GOrigBarHint := SCBarLongHintNotify;
+  GOrigBarHint := BarLongHintNotify;
   GBarHook :=
     procedure(const AText: string)
     begin
@@ -1764,7 +1764,7 @@ begin
 
       RouteLongHint(AText);
     end;
-  SCBarLongHintNotify := GBarHook;
+  BarLongHintNotify := GBarHook;
 end;
 
 procedure UninstallHintRouter;
@@ -1780,9 +1780,9 @@ begin
     end;
   end;
 
-  if Assigned(GBarHook) and (PPointer(@SCBarLongHintNotify)^ = PPointer(@GBarHook)^) then
+  if Assigned(GBarHook) and (PPointer(@BarLongHintNotify)^ = PPointer(@GBarHook)^) then
   begin
-    SCBarLongHintNotify := GOrigBarHint;
+    BarLongHintNotify := GOrigBarHint;
   end;
 
   GBarHook := nil;
@@ -2226,16 +2226,16 @@ begin
     같은 개념이라 재사용. 3파 Vcl.Grid.InitThemeColors 와 같은 관용구(폴백에 기존
     Theme 값을 그대로 남겨 회귀 0). }
   var LBar := ResolvedPartStyle('bar', ssNormal);
-  SCResolveColor(LBar.Bg, Theme('statusbar.bg'), FColors.Background);
-  SCResolveColor(LBar.BorderColor, Theme('statusbar.border'), FColors.Border);
-  SCResolveColor(LBar.Fg, Theme('statusbar.fg'), FColors.Text);
-  SCResolveColor(ResolvedPartStyle('accessory', ssNormal).Fg, Theme('statusbar.fg.dim'), FColors.TextDim);
-  SCResolveColor(ResolvedPartStyle('separator', ssNormal).BorderColor, Theme('statusbar.border'), FColors.Separator);
-  SCResolveColor(ResolvedPartStyle('chip', ssSelected).Bg, Theme('bg'), FColors.ChipBg);
-  SCResolveColor(ResolvedPartStyle('chip', ssSelected).BorderColor, Theme('border'), FColors.ChipBorder);
-  SCResolveColor(ResolvedPartStyle('chip', ssNormal).Bg, Theme('tab.inactive'), FColors.TabChipBg);
+  ResolveStyleColor(LBar.Bg, Theme('statusbar.bg'), FColors.Background);
+  ResolveStyleColor(LBar.BorderColor, Theme('statusbar.border'), FColors.Border);
+  ResolveStyleColor(LBar.Fg, Theme('statusbar.fg'), FColors.Text);
+  ResolveStyleColor(ResolvedPartStyle('accessory', ssNormal).Fg, Theme('statusbar.fg.dim'), FColors.TextDim);
+  ResolveStyleColor(ResolvedPartStyle('separator', ssNormal).BorderColor, Theme('statusbar.border'), FColors.Separator);
+  ResolveStyleColor(ResolvedPartStyle('chip', ssSelected).Bg, Theme('bg'), FColors.ChipBg);
+  ResolveStyleColor(ResolvedPartStyle('chip', ssSelected).BorderColor, Theme('border'), FColors.ChipBorder);
+  ResolveStyleColor(ResolvedPartStyle('chip', ssNormal).Bg, Theme('tab.inactive'), FColors.TabChipBg);
   { 호버 — 활성 칩(ssHot)의 배경을 쓴다. 없으면 눌림 칩 색으로 떨어진다. }
-  SCResolveColor(ResolvedPartStyle('chip', ssHover).Bg, Theme('tab.hover'), FColors.TabChipHot);
+  ResolveStyleColor(ResolvedPartStyle('chip', ssHover).Bg, Theme('tab.hover'), FColors.TabChipHot);
   Font.Color := FColors.Text;
 
   { 주의: spkZoom 이 담는 판은 <c>UseThemeColor</c> 를 꺼 두었으므로 테마를 스스로 따라가지
@@ -3136,12 +3136,12 @@ end;
 {$REGION 'TStatusPanel (Action)'}
 function TStatusPanel.GetAction: TBasicAction;
 begin
-  Result := SCItemGetAction(FActionLink);
+  Result := ItemGetAction(FActionLink);
 end;
 
 procedure TStatusPanel.SetAction(AValue: TBasicAction);
 begin
-  SCSetItemAction(FActionLink, Self, AValue, ActionChanged);
+  SetItemAction(FActionLink, Self, AValue, ActionChanged);
 end;
 
 procedure TStatusPanel.ActionChanged;
@@ -3161,7 +3161,7 @@ end;
 
 procedure TStatusPanel.InvokeClick;
 begin
-  SCItemClick(FActionLink, Self, FOnClick);
+  DispatchItemClick(FActionLink, Self, FOnClick);
 end;
 {$ENDREGION}
 
@@ -3171,13 +3171,13 @@ var
 initialization
   StatusBarResStrings[0].Res := @SStatusBarZoomResetToFormat; StatusBarResStrings[0].Name := 'SStatusBarZoomResetToFormat';
   StatusBarResStrings[1].Res := @SStatusBarZoomResetTo100; StatusBarResStrings[1].Name := 'SStatusBarZoomResetTo100';
-  SCRegisterResStrings('Vcl.StatusBar', StatusBarResStrings);
+  RegisterLangStrings('Vcl.StatusBar', StatusBarResStrings);
   { 폼 파일에서 클래스 이름으로 찾도록(GetClass) 등록한다 - Vcl.Labels 의 주석 참고. }
   RegisterClasses([TStatusBar]);
 
 finalization
   FreeAndNil(GHintBars);
   FreeAndNil(GHintRouter);
-  SCUnregisterResStrings(StatusBarResStrings);
+  UnregisterLangStrings(StatusBarResStrings);
 
 end.

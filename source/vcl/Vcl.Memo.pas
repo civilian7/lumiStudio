@@ -556,7 +556,7 @@ type
     ///   인플레이스 편집기가 바탕색을 그대로 이어받아야 할 때 쓴다.</para>
     ///   <para>주의: <c>UseTheme := False</c> 로 두면 <b>글자색은 <c>Font.Color</c></b> 가 되고,
     ///   선택 영역 배경도 지정이 없으면 이 <c>Color</c> 로 떨어진다(라이브러리 공통 규칙
-    ///   <c>SCApplyNoTheme</c>). 그래서 선택이 배경에 묻히지 않도록 <b>이 컨트롤은 둘이 같아지면
+    ///   <c>ApplyNoTheme</c>). 그래서 선택이 배경에 묻히지 않도록 <b>이 컨트롤은 둘이 같아지면
     ///   선택색만 테마로 되돌린다</b> — 배경만 바꾸려던 것이 글자·선택까지 지우지 않게 하기
     ///   위해서다.</para>
     /// </remarks>
@@ -853,7 +853,7 @@ begin
   end;
 
   { 포커스를 쥔 채 파괴될 수 있다 — 그때도 컨텍스트는 돌려준다. }
-  SCImeRestore(WindowHandle, FImeSavedContext);
+  ImeRestore(WindowHandle, FImeSavedContext);
 
   FreeAndNil(FUndo);
   FreeAndNil(FRedo);
@@ -1682,7 +1682,7 @@ begin
     Exit;
   end;
 
-  Result.Col := SCPrevWordPos(LineStr(APos.Line), APos.Col);
+  Result.Col := PrevWordStart(LineStr(APos.Line), APos.Col);
 end;
 
 function TCustomMemo.NextWordPos(const APos: TMemoPos): TMemoPos;
@@ -1699,7 +1699,7 @@ begin
     Exit;
   end;
 
-  Result.Col := SCNextWordPos(LineStr(APos.Line), APos.Col);
+  Result.Col := NextWordStart(LineStr(APos.Line), APos.Col);
 end;
 
 procedure TCustomMemo.DeleteWord(AForward: Boolean);
@@ -1968,7 +1968,7 @@ begin
         if FCaret.Col > 0 then
         begin
           { 코드 유닛이 아니라 <b>글자 묶음</b> 단위로 옮긴다 — 이모지 한가운데에 서지 않는다. }
-          LNew.Col := SCPrevTextPos(LineStr(FCaret.Line), FCaret.Col);
+          LNew.Col := PrevTextPos(LineStr(FCaret.Line), FCaret.Col);
         end
         else
         if FCaret.Line > 0 then
@@ -1991,7 +1991,7 @@ begin
         else
         if FCaret.Col < Length(LineStr(FCaret.Line)) then
         begin
-          LNew.Col := SCNextTextPos(LineStr(FCaret.Line), FCaret.Col);
+          LNew.Col := NextTextPos(LineStr(FCaret.Line), FCaret.Col);
         end
         else
         if FCaret.Line < FLines.Count - 1 then
@@ -2173,15 +2173,15 @@ begin
 
   { 줄 끝을 눌렀으면 마지막 글자 쪽 }
   var LAt := EnsureRange(ACol, 0, Length(LText) - 1);
-  var LKind := SCWordCharClass(LText[LAt + 1]);
+  var LKind := WordCharClass(LText[LAt + 1]);
   AStart := LAt;
-  while (AStart > 0) and (SCWordCharClass(LText[AStart]) = LKind) do
+  while (AStart > 0) and (WordCharClass(LText[AStart]) = LKind) do
   begin
     Dec(AStart);
   end;
 
   AEnd := LAt + 1;
-  while (AEnd < Length(LText)) and (SCWordCharClass(LText[AEnd + 1]) = LKind) do
+  while (AEnd < Length(LText)) and (WordCharClass(LText[AEnd + 1]) = LKind) do
   begin
     Inc(AEnd);
   end;
@@ -2320,11 +2320,11 @@ begin
     (Vcl.Edit.DoExit 의 주의: 참조). 컨텍스트를 돌려주기 <b>전</b>이어야 한다. }
   if HandleAllocated and (FImeComp <> '') then
   begin
-    SCImeComplete(Handle);
+    ImeComplete(Handle);
   end;
 
   { 떼어낸 입력 컨텍스트를 반드시 돌려준다(Vcl.Edit 와 같은 사정). }
-  SCImeRestore(WindowHandle, FImeSavedContext);
+  ImeRestore(WindowHandle, FImeSavedContext);
 
   KillTimer(Handle, CARET_TIMER_ID);
   KillTimer(Handle, SELSCROLL_TIMER_ID);
@@ -2367,11 +2367,11 @@ end;
 procedure TCustomMemo.DoPaintD2D(ACanvas: TD2DCanvas);
 begin
   // a flat look keeps its corners square, except where this memo's own style asks for round ones
-  var LSquare := SCBeginStyledCorners(ResolvedStyle(ssNormal).Radius);
+  var LSquare := BeginStyledCorners(ResolvedStyle(ssNormal).Radius);
   try
     PaintMemoD2D(ACanvas);
   finally
-    SCEndStyledCorners(LSquare);
+    EndStyledCorners(LSquare);
   end;
 end;
 
@@ -2393,12 +2393,12 @@ begin
 
   // 배경 — 미지정 시 기존 리터럴(회귀 0)
   var LBg: TColor;
-  SCResolveColor(LStyle.Bg, Theme('bg.input'), LBg);
+  ResolveStyleColor(LStyle.Bg, Theme('bg.input'), LBg);
   D2D.FillRect(ClientRect, LBg);
 
   // 테두리 — 전역 radius
   var LBorderColor: TColor;
-  SCResolveColor(LStyle.BorderColor, Theme('input.border'), LBorderColor);
+  ResolveStyleColor(LStyle.BorderColor, Theme('input.border'), LBorderColor);
 
   { 주의: 오류 상태가 다른 색을 이긴다 — 지금 사용자가 알아야 할 것은 "값이 잘못됐다"이다.
     토큰은 <c>status.danger</c>('error' 라는 토큰은 없다 — 지어내면 조용히 폴백으로 떨어진다). }
@@ -2413,7 +2413,7 @@ begin
       <b>표시 여부만</b> 본다. }
   if Border.Visible then
   begin
-    var LRadius := SCControlRadius(ResolvedStyle(ssNormal).Radius, CurrentPPI);
+    var LRadius := ControlRadius(ResolvedStyle(ssNormal).Radius, CurrentPPI);
     if LRadius > 0 then
     begin
       D2D.DrawRoundRectOutline(ClientRect, LRadius, LBorderColor, 1.0, 1.0);
@@ -2453,7 +2453,7 @@ begin
     { 본문 글자색 — 주의: <b>빈 줄 가드 밖</b>에서 해석한다. 캐럿도 이 색을 쓰는데, 캐럿은
       글자가 없을 때도 그려야 하기 때문이다(아래 참조). }
     var LFgColor: TColor;
-    SCResolveColor(LStyle.Fg, Theme('input.fg'), LFgColor);
+    ResolveStyleColor(LStyle.Fg, Theme('input.fg'), LFgColor);
 
     // FLines.Count = 0 면 센티넬 행 스킵 — 빈 메모는 텍스트 없음
     if FLines.Count > 0 then
@@ -2576,7 +2576,7 @@ begin
     if (FPlaceholder <> '') and IsEmptyText and (FImeComp = '') then
     begin
       var LDim: TColor;
-      SCResolveColor(ResolvedPartStyle('placeholder', LState).Fg, Theme('input.placeholder'), LDim);
+      ResolveStyleColor(ResolvedPartStyle('placeholder', LState).Fg, Theme('input.placeholder'), LDim);
       D2D.DrawText(FPlaceholder, LVP.Left - LScrollX + AlignOffsetX(FPlaceholder), LVP.Top, LDim);
     end;
 
@@ -2595,9 +2595,9 @@ end;
 
 function TCustomMemo.ImeHighlightColor(AState: TControlStyleState; ABg: TColor): TColor;
 begin
-  SCResolveColor(ResolvedPartStyle('selection', AState).Bg, Theme('input.border.focus'), Result);
+  ResolveStyleColor(ResolvedPartStyle('selection', AState).Bg, Theme('input.border.focus'), Result);
 
-  { 주의: <c>UseTheme := False</c> 로 두면 라이브러리 공통 규칙(<c>SCApplyNoTheme</c>)이
+  { 주의: <c>UseTheme := False</c> 로 두면 라이브러리 공통 규칙(<c>ApplyNoTheme</c>)이
     <b>지정 없는 모든 파트의 배경</b>을 <c>Color</c> 로 메운다 — 선택 배경까지 바탕색과
     같아져 <b>선택한 글이 선택되지 않은 것처럼 보인다</b>. 배경색만 바꾸려던 것이
     선택 표시를 지우면 안 되므로, 둘이 같아지면 선택색만 테마로 되돌린다. }
@@ -3055,7 +3055,7 @@ begin
     // 주의: 코드 유닛 하나가 아니라 <b>글자 묶음</b>을 지운다. 이모지는 UTF-16 2유닛이라
     //   하나만 지우면 반쪽이 남아 깨진 문자가 된다.
     LLo.Line := FCaret.Line;
-    LLo.Col := SCPrevTextPos(LineStr(FCaret.Line), FCaret.Col);
+    LLo.Col := PrevTextPos(LineStr(FCaret.Line), FCaret.Col);
     LHi := FCaret;
     LDelText := Copy(LineStr(FCaret.Line), LLo.Col + 1, FCaret.Col - LLo.Col);
   end
@@ -3122,7 +3122,7 @@ begin
     // 같은 줄 — 캐럿 위치 문자 삭제
     // 주의: 삭제 단위는 코드 유닛이 아니라 <b>글자 묶음</b>이다(이모지·결합 문자).
     LHi.Line := FCaret.Line;
-    LHi.Col := SCNextTextPos(LineStr(FCaret.Line), FCaret.Col);
+    LHi.Col := NextTextPos(LineStr(FCaret.Line), FCaret.Col);
     LDelText := Copy(LineStr(FCaret.Line), FCaret.Col + 1, LHi.Col - FCaret.Col);
   end
   else
@@ -3342,7 +3342,7 @@ end;
 
 procedure TCustomMemo.ShowEditMenu(const AScreenPos: TPoint);
 begin
-  SCShowEditMenu(AScreenPos, EditMenuCommands, ExecEditMenuCommand);
+  PopupEditMenu(AScreenPos, EditMenuCommands, ExecEditMenuCommand);
 end;
 
 procedure TCustomMemo.WMContextMenu(var AMsg: TWMContextMenu);
@@ -3512,14 +3512,14 @@ end;
 /// <summary>IME 컨텍스트에서 AType 문자열(GCS_COMPSTR/GCS_RESULTSTR)을 읽어 반환합니다.</summary>
 function TCustomMemo.GetImeStr(AType: DWORD): string;
 begin
-  Result := SCImeGetString(Handle, AType);
+  Result := ImeGetString(Handle, AType);
 end;
 
 /// <summary>조합창·후보창 위치를 현재 캐럿 픽셀 좌표로 갱신합니다.</summary>
 procedure TCustomMemo.UpdateImePosition;
 begin
   var LPix := CaretToPixel(FCaret);
-  SCImeSetCompositionPos(Handle, Point(LPix.X, LPix.Y), LineHeight, ClientRect);
+  ImeSetCompositionPos(Handle, Point(LPix.X, LPix.Y), LineHeight, ClientRect);
 end;
 
 procedure TCustomMemo.ApplyImeMode;
@@ -3529,7 +3529,7 @@ begin
     Exit;
   end;
 
-  SCImeApply(Handle, FImeMode, FImeSavedContext);
+  ImeApply(Handle, FImeMode, FImeSavedContext);
 end;
 
 procedure TCustomMemo.SetImeMode(AValue: TImeMode);
@@ -3541,7 +3541,7 @@ begin
 
   if HandleAllocated then
   begin
-    SCImeRestore(Handle, FImeSavedContext);
+    ImeRestore(Handle, FImeSavedContext);
   end;
 
   FImeMode := AValue;

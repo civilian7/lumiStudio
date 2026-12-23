@@ -64,17 +64,17 @@ type
 /// <param name="AClient">항목.</param>
 /// <param name="AValue">새 액션. nil 이면 연결을 끊는다.</param>
 /// <param name="AOnChange">링크의 값을 항목으로 옮기는 콜백.</param>
-procedure SCSetItemAction(var ALink: TItemActionLink; AClient: TObject; AValue: TBasicAction;
+procedure SetItemAction(var ALink: TItemActionLink; AClient: TObject; AValue: TBasicAction;
   const AOnChange: TProc);
 
 /// <summary>항목의 액션. 링크가 없거나 액션이 이미 풀렸으면 nil.</summary>
-function SCItemGetAction(ALink: TItemActionLink): TBasicAction;
+function ItemGetAction(ALink: TItemActionLink): TBasicAction;
 
 /// <summary>항목 클릭을 나눠 보낸다 — 처리기가 따로 있으면 그것, 아니면 액션을 실행한다(TControl.Click 과 같은 규칙).</summary>
 /// <param name="ALink">항목의 링크. nil 이어도 된다.</param>
 /// <param name="ASender">처리기에 넘길 보낸 쪽(항목).</param>
 /// <param name="AHandler">항목의 OnClick. 비어 있어도 된다.</param>
-procedure SCItemClick(ALink: TItemActionLink; ASender: TObject; const AHandler: TNotifyEvent);
+procedure DispatchItemClick(ALink: TItemActionLink; ASender: TObject; const AHandler: TNotifyEvent);
 
 implementation
 
@@ -151,7 +151,7 @@ begin
 end;
 {$ENDREGION}
 
-procedure SCSetItemAction(var ALink: TItemActionLink; AClient: TObject; AValue: TBasicAction;
+procedure SetItemAction(var ALink: TItemActionLink; AClient: TObject; AValue: TBasicAction;
   const AOnChange: TProc);
 begin
   if AValue = nil then
@@ -173,7 +173,7 @@ begin
   end;
 end;
 
-function SCItemGetAction(ALink: TItemActionLink): TBasicAction;
+function ItemGetAction(ALink: TItemActionLink): TBasicAction;
 begin
   Result := nil;
   if Assigned(ALink) then
@@ -182,9 +182,9 @@ begin
   end;
 end;
 
-procedure SCItemClick(ALink: TItemActionLink; ASender: TObject; const AHandler: TNotifyEvent);
+procedure DispatchItemClick(ALink: TItemActionLink; ASender: TObject; const AHandler: TNotifyEvent);
 begin
-  var LAction := SCItemGetAction(ALink);
+  var LAction := ItemGetAction(ALink);
 
   if Assigned(AHandler) and Assigned(LAction) and
      ((TMethod(AHandler).Code <> TMethod(LAction.OnExecute).Code) or

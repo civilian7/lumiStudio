@@ -24,10 +24,10 @@ type
   public
     /// <summary>
     ///   생성. ATypes 가 nil 이면 전 컬럼을 ectText 로 간주한다.
-    ///   ANullMarker 와 일치하는 값은 NULL 로 처리한다(기본 SC_EXPORT_NULL).
+    ///   ANullMarker 와 일치하는 값은 NULL 로 처리한다(기본 EXPORT_NULL).
     /// </summary>
     constructor Create(const AColumns: TArray<string>; const ARows: TArray<TArray<string>>;
-      const ATypes: TArray<TExportColType> = nil; const ANullMarker: string = SC_EXPORT_NULL);
+      const ATypes: TArray<TExportColType> = nil; const ANullMarker: string = EXPORT_NULL);
 
     /// <summary>컬럼 수를 돌려준다.</summary>
     function  ColumnCount: Integer;

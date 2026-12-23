@@ -39,11 +39,11 @@ end;
 
 initialization
   Descriptions[0].Res := @SObjectInspectorDescription; Descriptions[0].Name := 'SObjectInspectorDescription';
-  SCRegisterResStrings('Vcl.InspectorReg', Descriptions);
+  RegisterLangStrings('Vcl.InspectorReg', Descriptions);
 
 finalization
   { the strings live in this package: off the registries before it is unloaded }
   UnregisterComponentDescription(Vcl.Inspector.TObjectInspector);
-  SCUnregisterResStrings(Descriptions);
+  UnregisterLangStrings(Descriptions);
 
 end.

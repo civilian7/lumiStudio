@@ -288,9 +288,9 @@ initialization
   ShellLoginResStrings[5].Res := @SLoginDialogRejected; ShellLoginResStrings[5].Name := 'SLoginDialogRejected';
   ShellLoginResStrings[6].Res := @SLoginAuthenticateMissing; ShellLoginResStrings[6].Name := 'SLoginAuthenticateMissing';
   ShellLoginResStrings[7].Res := @SLoginDialogClassMissing; ShellLoginResStrings[7].Name := 'SLoginDialogClassMissing';
-  SCRegisterResStrings('Vcl.ShellLogin', ShellLoginResStrings);
+  RegisterLangStrings('Vcl.ShellLogin', ShellLoginResStrings);
 
 finalization
-  SCUnregisterResStrings(ShellLoginResStrings);
+  UnregisterLangStrings(ShellLoginResStrings);
 
 end.

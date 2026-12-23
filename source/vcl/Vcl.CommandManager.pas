@@ -317,7 +317,7 @@ type
   ///   Enabled 조건을 넣으려면 반환값을 받아 따로 대입해야 했다. 빌더는 그것을 한 문장으로 만든다
   ///   (설계서 3-5, 리뷰 6~9 "코드로 작성하는 경우 매우 불편").
   ///   <code>
-  ///   SCCmd('file.save')
+  ///   NewCommand('file.save')
   ///     .Caption('저장').Icon('save').Shortcut('Ctrl+S')
   ///     .EnabledIf(function: Boolean begin Result := IsDirty; end)
   ///     .OnExecute(procedure begin DoSave; end);
@@ -370,7 +370,7 @@ type
 /// </summary>
 /// <param name="AName">명령 이름(도트 네임스페이스 권장: <c>file.save</c>).</param>
 /// <returns>체이닝용 빌더.</returns>
-function SCCmd(const AName: string): TCommandBuilder; overload;
+function NewCommand(const AName: string): TCommandBuilder; overload;
 
 /// <summary>
 ///   <b>지정한 스코프</b>(보통 폼의 <c>Commands</c>)에 명령을 만들거나 가져와 빌더를 반환한다.
@@ -378,7 +378,7 @@ function SCCmd(const AName: string): TCommandBuilder; overload;
 /// <param name="AManager">대상 명령 매니저. nil 이면 전역을 쓴다.</param>
 /// <param name="AName">명령 이름.</param>
 /// <returns>체이닝용 빌더.</returns>
-function SCCmd(AManager: TCommandManager; const AName: string): TCommandBuilder; overload;
+function NewCommand(AManager: TCommandManager; const AName: string): TCommandBuilder; overload;
 
 /// <summary>
 ///   링크 명령 하나를 <b>SC 명령에 연결</b>한다. 원격·스크립트에서 온 요청이 UI 버튼과
@@ -391,14 +391,14 @@ function SCCmd(AManager: TCommandManager; const AName: string): TCommandBuilder;
 ///   <para>실행 결과는 <c>ALink.Handled</c> 로 알린다 — 명령이 없으면 False 로 남아
 ///   호출자가 "처리되지 않음"을 구분할 수 있다.</para>
 ///   <code>
-///   SCMapLinkToCommand(Dispatcher, 'Save', 'file.save');
+///   MapLinkToCommand(Dispatcher, 'Save', 'file.save');
 ///   </code>
 /// </remarks>
 /// <param name="ADispatcher">대상 디스패처(보통 폼의 <c>Dispatcher</c>).</param>
 /// <param name="ALinkCommand">링크에서 오는 명령 이름.</param>
 /// <param name="ACommandName">실행할 SC 명령 이름. 비우면 <c>ALinkCommand</c> 와 같은 이름을 쓴다.</param>
 /// <param name="AScope">명령을 찾을 스코프. nil 이면 전역.</param>
-procedure SCMapLinkToCommand(ADispatcher: TLinkDispatcher;
+procedure MapLinkToCommand(ADispatcher: TLinkDispatcher;
   const ALinkCommand: string; const ACommandName: string = '';
   AScope: TCommandManager = nil);
 
@@ -408,7 +408,7 @@ procedure SCMapLinkToCommand(ADispatcher: TLinkDispatcher;
 /// <param name="AOwner">해석 시작점(보통 액션 자신).</param>
 /// <param name="AName">명령 이름.</param>
 /// <returns>찾은 명령. 없으면 nil.</returns>
-function SCResolveCommand(AOwner: TComponent; const AName: string): TCommand;
+function FindNamedCommand(AOwner: TComponent; const AName: string): TCommand;
 
 resourcestring
   SCommandUnregisteredCommandFormat = '등록되지 않은 명령: %s';
@@ -424,7 +424,7 @@ uses
   System.Settings;
 {$ENDREGION}
 
-procedure SCMapLinkToCommand(ADispatcher: TLinkDispatcher;
+procedure MapLinkToCommand(ADispatcher: TLinkDispatcher;
   const ALinkCommand: string; const ACommandName: string;
   AScope: TCommandManager);
 begin
@@ -464,7 +464,7 @@ begin
     end);
 end;
 
-function SCResolveCommand(AOwner: TComponent; const AName: string): TCommand;
+function FindNamedCommand(AOwner: TComponent; const AName: string): TCommand;
 begin
   Result := nil;
 
@@ -497,7 +497,7 @@ end;
 
 {$REGION 'TCommandBuilder'}
 
-function SCCmd(AManager: TCommandManager; const AName: string): TCommandBuilder;
+function NewCommand(AManager: TCommandManager; const AName: string): TCommandBuilder;
 begin
   var LMgr := AManager;
   if not Assigned(LMgr) then
@@ -517,9 +517,9 @@ begin
   end;
 end;
 
-function SCCmd(const AName: string): TCommandBuilder;
+function NewCommand(const AName: string): TCommandBuilder;
 begin
-  Result := SCCmd(nil, AName);   // 전역 스코프
+  Result := NewCommand(nil, AName);   // 전역 스코프
 end;
 
 function TCommandBuilder.Caption(const AValue: string): TCommandBuilder;
@@ -638,7 +638,7 @@ end;
 
 function TCommandAction.ResolveCommand: TCommand;
 begin
-  Result := SCResolveCommand(Self, FCommandName);
+  Result := FindNamedCommand(Self, FCommandName);
 end;
 
 procedure TCommandAction.PullFromCommand;
@@ -1395,9 +1395,9 @@ initialization
   CommandManagerResStrings[1].Res := @SCommandAddDuplicateIgnoredFormat; CommandManagerResStrings[1].Name := 'SCommandAddDuplicateIgnoredFormat';
   CommandManagerResStrings[2].Res := @SCommandShortcutConflictFormat; CommandManagerResStrings[2].Name := 'SCommandShortcutConflictFormat';
   CommandManagerResStrings[3].Res := @SCommandSecondaryShortcutUnresolvedFormat; CommandManagerResStrings[3].Name := 'SCommandSecondaryShortcutUnresolvedFormat';
-  SCRegisterResStrings('Vcl.CommandManager', CommandManagerResStrings);
+  RegisterLangStrings('Vcl.CommandManager', CommandManagerResStrings);
 
 finalization
-  SCUnregisterResStrings(CommandManagerResStrings);
+  UnregisterLangStrings(CommandManagerResStrings);
 
 end.

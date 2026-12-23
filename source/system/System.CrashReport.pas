@@ -173,11 +173,11 @@ type
 
     /// <summary>
     ///   예외 Context 에서 콜스택을 걷어 사람이 읽을 문자열로 만듭니다. 수집은
-    ///   <c>System.StackWalk.SCCollectFrames</c>(x64=RtlVirtualUnwind+leaf pop, x86=EBP 체인+검증
+    ///   <c>System.StackWalk.CollectFrames</c>(x64=RtlVirtualUnwind+leaf pop, x86=EBP 체인+검증
     ///   스캔 — 둘 다 rtl-only)가 하고, 여기서는 해석·서식만 합니다.
     /// </summary>
     /// <param name="AContext">예외 컨텍스트. nil 이거나 쓸 수 없으면 빈 배열.</param>
-    /// <param name="AMaxFrames">최대 프레임 수. 수집 상한(<c>SC_MAX_STACK_FRAMES</c>=64)을
+    /// <param name="AMaxFrames">최대 프레임 수. 수집 상한(<c>MAX_STACK_FRAMES</c>=64)을
     ///   넘는 값은 조용히 64 로 잘립니다.</param>
     /// <returns>프레임 문자열 배열.</returns>
     /// <remarks>
@@ -335,7 +335,7 @@ var
   ///   예외 다이얼로그 콜백. 미등록(nil)이면 ShowExceptionDialog 가 MessageBox 로 폴백한다.
   ///   (core 가 비주얼 유닛 Vcl.ExceptionDialog 를 직접 의존하지 않도록 역전한 지점.)
   /// </summary>
-  SCExceptionDialogProc: TExceptionDialogProc = nil;
+  ExceptionDialogProc: TExceptionDialogProc = nil;
 
   /// <summary>
   ///   보낼 곳이 지정돼 있는지. 예외 다이얼로그가 <b>전송 단추를 보일지</b> 정하는 데 쓴다.
@@ -381,11 +381,11 @@ var
 
 const
   /// <summary>크래시 종류 — 세션 기록(SCLiveState 헤더의 CrashType)에 남기는 값.</summary>
-  SC_CRASH_NONE = 0;
-  SC_CRASH_ACCESS_VIOLATION = 1;
-  SC_CRASH_STACK_OVERFLOW = 2;
-  SC_CRASH_HANG = 3;
-  SC_CRASH_OTHER = 4;
+  CRASH_NONE = 0;
+  CRASH_ACCESS_VIOLATION = 1;
+  CRASH_STACK_OVERFLOW = 2;
+  CRASH_HANG = 3;
+  CRASH_OTHER = 4;
 
 var
   /// <summary>
@@ -594,7 +594,7 @@ begin
     _RtlLookupFunctionEntry/_RtlVirtualUnwind 와는 별개의 변수). 크래시 시점(다른 스레드를
     SuspendThread 한 채로) 최초 호출되면 GetModuleHandle/GetProcAddress 가 잡는 로더 락이
     데드락으로 이어질 수 있어, 여기 정상 실행 경로에서 미리 예열해둔다. }
-  SCStackWalkPreload;
+  StackWalkPreload;
 
   { 주의: UseDbgHelp=False 면 DLL 자체를 로드하지 않는다 — "rtl-only 로 돌아간다"를 실제로
     증명할 수 있어야 하고, 현장에서 dbghelp 를 원인에서 배제할 때도 쓴다.
@@ -1015,14 +1015,14 @@ end;
 /// <param name="ABody">풀린 본문(함수 테이블부터). 실패 시 nil</param>
 /// <returns>판이 맞고 끝까지 풀었으면 True</returns>
 /// <remarks>
-///   판이 SCDB_VERSION 이 아니면(옛 비압축 v2 등) 읽지 않고 False 를 돌려준다 — 그 모듈은
+///   판이 DB_VERSION 이 아니면(옛 비압축 v2 등) 읽지 않고 False 를 돌려준다 — 그 모듈은
 ///   심볼 없이 주소로 떨어진다. 손상된 본문은 EZDecompressionError/EReadError 를 내며
 ///   GetModuleSymbols 가 잡는다.
 /// </remarks>
 class function TCrashReport.DecodeDbg(const AStream: TStream; ALength: Int64; out ABody: TBytes): Boolean;
 const
-  SCDB_VERSION = 3;
-  SCDB_HEADER_SIZE = 12;
+  DB_VERSION = 3;
+  DB_HEADER_SIZE = 12;
   // deflate 의 이론상 최대 압축비가 약 1032:1 이다. 그보다 크다고 적힌 원래 크기는 손상이므로
   // 거대한 할당을 시도하기 전에 거른다.
   DEFLATE_MAX_RATIO = 1032;
@@ -1034,7 +1034,7 @@ var
 begin
   Result := False;
   ABody := nil;
-  if ALength <= SCDB_HEADER_SIZE then
+  if ALength <= DB_HEADER_SIZE then
   begin
     Exit;
   end;
@@ -1046,13 +1046,13 @@ begin
   end;
 
   AStream.ReadBuffer(LVersion, 4);
-  if LVersion <> SCDB_VERSION then
+  if LVersion <> DB_VERSION then
   begin
     Exit;
   end;
 
   AStream.ReadBuffer(LRawSize, 4);
-  var LPackedSize := ALength - SCDB_HEADER_SIZE;
+  var LPackedSize := ALength - DB_HEADER_SIZE;
   if (LRawSize = 0) or (LRawSize > MAX_BODY_SIZE) or (Int64(LRawSize) > LPackedSize * DEFLATE_MAX_RATIO) then
   begin
     Exit;
@@ -1606,8 +1606,8 @@ begin
   Result := nil;
 
   { 주의: 수집은 System.StackWalk 이 한다 — 무할당·rtl-only. 여기서부터는 비치명 경로라 할당해도 된다.
-    x86/x64 모두 SCCollectFrames 로 통일 — 아키텍처 차이는 System.StackWalk 안에만 있다. }
-  if not SCCollectFrames(AContext, LFrames) then
+    x86/x64 모두 CollectFrames 로 통일 — 아키텍처 차이는 System.StackWalk 안에만 있다. }
+  if not CollectFrames(AContext, LFrames) then
   begin
     Exit;
   end;
@@ -1721,15 +1721,15 @@ begin
     Exit;
   end;
 
-  var LType: Cardinal := SC_CRASH_OTHER;
+  var LType: Cardinal := CRASH_OTHER;
   if ATitle.EndsWith('ACCESS_VIOLATION') then
-    LType := SC_CRASH_ACCESS_VIOLATION
+    LType := CRASH_ACCESS_VIOLATION
   else
   if ATitle.EndsWith('STACK_OVERFLOW') then
-    LType := SC_CRASH_STACK_OVERFLOW
+    LType := CRASH_STACK_OVERFLOW
   else
   if ATitle.EndsWith('HANG') then
-    LType := SC_CRASH_HANG;
+    LType := CRASH_HANG;
 
   try
     GCrashMarkProc(LType);
@@ -2228,8 +2228,8 @@ var
   LStack: TArray<string>;
   LThreadCount: Integer;
 begin
-  { 주의: 스택 워킹은 이제 WalkStack→SCCollectFrames(System.StackWalk) 가 전담한다. x86 은 dbghelp 없이도
-    걷고, x64 의 unwind API 유무는 SCCollectFrames 가 스스로 확인하므로 여기서 dbghelp/unwind
+  { 주의: 스택 워킹은 이제 WalkStack→CollectFrames(System.StackWalk) 가 전담한다. x86 은 dbghelp 없이도
+    걷고, x64 의 unwind API 유무는 CollectFrames 가 스스로 확인하므로 여기서 dbghelp/unwind
     API 를 게이트로 앞세울 이유가 없다 — 남겨두면 --no-dbghelp 에서 전체 스레드 스택이
     통째로 사라진다. }
   LKernel := GetModuleHandle('kernel32.dll');
@@ -2567,14 +2567,14 @@ begin
   end;
 
   { 스택 워킹 — raw IP 만 (resolve 는 후처리). 크래시 컨텍스트라 무할당 필수.
-    주의: 수집은 System.StackWalk.SCCollectFrames 가 전담한다 — 무할당·rtl-only 라 이 경로의 제약을
+    주의: 수집은 System.StackWalk.CollectFrames 가 전담한다 — 무할당·rtl-only 라 이 경로의 제약을
     그대로 만족하고, 옛 인라인 워커의 두 결함을 함께 없앤다: x64 는 RtlLookupFunctionEntry 가
     nil(=unwind 정보 없는 프레임)일 때 그냥 멈춰 스택이 잘렸고, x86 은 검증 없는 EBP 체인이라
     프레임 없는 함수에서 끊겼다. 아키텍처 차이는 이제 System.StackWalk 안에만 있다. }
   begin
     var LFrames: TStackWalkFrames;
 
-    if SCCollectFrames(LCtx, LFrames) then
+    if CollectFrames(LCtx, LFrames) then
     begin
       AppendAnsi('STACK:'#13#10, LBuf, LPos);
 
@@ -2737,7 +2737,7 @@ begin
     Exit;
   end;
 
-  if SCIsUsableContext(AInfo.ContextRecord) then
+  if IsUsableContext(AInfo.ContextRecord) then
   begin
     Result := AInfo.ContextRecord;
     Exit;
@@ -2889,7 +2889,7 @@ begin
   if Assigned(GCrashMarkProc) then
   begin
     try
-      GCrashMarkProc(SC_CRASH_STACK_OVERFLOW);
+      GCrashMarkProc(CRASH_STACK_OVERFLOW);
     except
       OutputDebugString('[CrashReport] mark hook failed');
     end;
@@ -3285,9 +3285,9 @@ function HeapSetInformation(HeapHandle: THandle; HeapInformationClass: Cardinal;
 
 { ---- Exception 스택 트레이스 콜백 ---- }
 
-{ 주의: x86 Delphi raise 폴백(SCCaptureCurrentContext+SCCollectFrames) 전용 복사 헬퍼 — 이웃한
+{ 주의: x86 Delphi raise 폴백(CaptureCurrentContext+CollectFrames) 전용 복사 헬퍼 — 이웃한
   중복 주소를 걸러 TStackFrames 로 옮긴다. 실측: 이 폴백을 부르는 함수 자신의 지역 배열
-  (예: ExcGetStackInfoProc 의 40칸 LFrames)이 SCCollectFrames 의 ESP..EBP 스캔 구간에 함께
+  (예: ExcGetStackInfoProc 의 40칸 LFrames)이 CollectFrames 의 ESP..EBP 스캔 구간에 함께
   들어가, 같은 반환 주소를 이웃한 슬롯에서 중복으로 줍는 경우가 있다 — 재귀처럼 같은
   콜사이트가 실제로 반복되는 경우와 달리 이 중복은 항상 바로 이웃해서 나오므로, 인접
   중복만 접어도 안전하다(재귀 깊이가 먼 프레임끼리 우연히 같은 주소면 그건 접지 않는다). }
@@ -3299,7 +3299,7 @@ begin
   begin
     if AOut.Count > High(AOut.Frames) then
     begin
-      { 주의: TStackFrames.Frames 는 40칸, TStackWalkFrames 는 SC_MAX_STACK_FRAMES(64)칸 —
+      { 주의: TStackFrames.Frames 는 40칸, TStackWalkFrames 는 MAX_STACK_FRAMES(64)칸 —
         클램프 없이 복사하면 버퍼 오버런이다. }
       Break;
     end;
@@ -3315,7 +3315,7 @@ begin
 
   { 주의: RtlCaptureContext 가 채우는 Eip 는 호출 직후 복귀 주소와 같은 성격이라, 첫 프레임도
     다른 프레임과 똑같이 반환 주소로 취급해 -1 보정 대상에 넣는다(ExcGetStackInfoStringProc
-    참조) — SCCollectFrames 의 foContext(=폴트 지점) 의미와 다르다. }
+    참조) — CollectFrames 의 foContext(=폴트 지점) 의미와 다르다. }
   AOut.FirstIsFaultPC := False;
 
   Result := AOut.Count > 0;
@@ -3462,21 +3462,21 @@ begin
 
     if LDelphiFrameCount <= 3 then
     begin
-      { 예외 컨텍스트(ExceptionInfo.ContextRecord)를 그대로 SCCollectFrames 에 넘기면
+      { 예외 컨텍스트(ExceptionInfo.ContextRecord)를 그대로 CollectFrames 에 넘기면
         안 된다 — 위 주석 그대로 "RtlVirtualUnwind + ExceptionContext 는 Delphi raise 에서
         잘못된 결과"를 낸다(그 컨텍스트는 raise 기계가 조작한 것으로 실제 raise 지점과
         무관하다). 대신 RtlCaptureContext 로 "지금 이 VEH 콜백"의 현재 레지스터를 찍는다 —
         VEH 는 raise 와 같은 콜 체인 위에서 실행되므로 지금 스택이 곧 우리가 원하는
-        스택이다(위에서 RtlCaptureStackBackTrace 를 고른 논리와 동일). SCCollectFrames 는
+        스택이다(위에서 RtlCaptureStackBackTrace 를 고른 논리와 동일). CollectFrames 는
         EBP 체인이 끊긴 자리를 검증된 스캔으로 메워, FPO 프레임 하나 때문에 전체가 끊기지
         않는다. }
       var LCtx: TContext;
 
-      if SCCaptureCurrentContext(LCtx) then
+      if CaptureCurrentContext(LCtx) then
       begin
         var LWalk: TStackWalkFrames;
 
-        if SCCollectFrames(@LCtx, LWalk) and (LWalk.Count > LDelphiFrameCount) and
+        if CollectFrames(@LCtx, LWalk) and (LWalk.Count > LDelphiFrameCount) and
            CopyDedupFrames(LWalk, GOsExceptFrames) then
         begin
           GOsExceptValid := True;
@@ -3496,17 +3496,17 @@ begin
   end
   else
   begin
-    { Non-Delphi 예외 (AV, SO 등): System.StackWalk(SCCollectFrames) 로 워킹 — x64=RtlVirtualUnwind
+    { Non-Delphi 예외 (AV, SO 등): System.StackWalk(CollectFrames) 로 워킹 — x64=RtlVirtualUnwind
       +leaf pop, x86=EBP 체인+검증 스캔. 첫 프레임(foContext)이 예외 컨텍스트의 PC, 즉
       폴트 지점 자체다. }
     var LWalk: TStackWalkFrames;
 
-    if SCCollectFrames(PContext(ExceptionInfo.ContextRecord), LWalk) then
+    if CollectFrames(PContext(ExceptionInfo.ContextRecord), LWalk) then
     begin
       GOsExceptFrames.Count := LWalk.Count;
       if GOsExceptFrames.Count > High(GOsExceptFrames.Frames) + 1 then
       begin
-        { 주의: TStackFrames.Frames 는 40칸, TStackWalkFrames 는 SC_MAX_STACK_FRAMES(64)칸 — 클램프
+        { 주의: TStackFrames.Frames 는 40칸, TStackWalkFrames 는 MAX_STACK_FRAMES(64)칸 — 클램프
           없이 복사하면 버퍼 오버런이다. }
         GOsExceptFrames.Count := High(GOsExceptFrames.Frames) + 1;
       end;
@@ -3620,11 +3620,11 @@ begin
   begin
     var LCtx: TContext;
 
-    if SCCaptureCurrentContext(LCtx) then
+    if CaptureCurrentContext(LCtx) then
     begin
       var LWalk: TStackWalkFrames;
 
-      if SCCollectFrames(@LCtx, LWalk) and (LWalk.Count > LCount) then
+      if CollectFrames(@LCtx, LWalk) and (LWalk.Count > LCount) then
       begin
         GetMem(LData, SizeOf(TStackFrames));
 
@@ -3825,10 +3825,10 @@ begin
 
   { 커스텀 예외 다이얼로그 (controls 가 등록한 콜백) — 미등록/실패 시 MessageBox 폴백 }
   var LShown := False;
-  if Assigned(SCExceptionDialogProc) then
+  if Assigned(ExceptionDialogProc) then
   begin
     try
-      var LResult := SCExceptionDialogProc(E.ClassName, E.Message, LStack);
+      var LResult := ExceptionDialogProc(E.ClassName, E.Message, LStack);
       if LResult = mrAbort then
         Halt(1);
 
@@ -3999,7 +3999,7 @@ begin
 
   { RSP 부근 raw memory scan — stack 위 32 qword 중 module range 안의 값 = 가능한 return address.
     주의: "RtlVirtualUnwind 가 짧게 끊긴 경우"는
-    위의 SCCollectFrames(x64 leaf pop · x86 검증 스캔)가 해결한다 — 이 블록은
+    위의 CollectFrames(x64 leaf pop · x86 검증 스캔)가 해결한다 — 이 블록은
     그 워커마저 실패했을 때의 최후 증거로 남긴다. finalization 은 스택 자체가 이미 손상돼
     있을 수 있어 검증을 통과하는 프레임이 하나도 없을 수 있다. }
 {$IFDEF CPUX64}
@@ -4050,7 +4050,7 @@ begin
 {$ENDIF}
 
   { Stack walk — raise 한 caller 찾기. RaiseException 안의 Context.
-    주의: 수집은 System.StackWalk.SCCollectFrames 가 전담한다(무할당·rtl-only 라 이 경로의 제약을
+    주의: 수집은 System.StackWalk.CollectFrames 가 전담한다(무할당·rtl-only 라 이 경로의 제약을
     만족). 옛 인라인 워커는 x64 에서 RtlLookupFunctionEntry 가 nil 이면 멈춰 스택이 잘렸고
     (바로 아래 RSP_SCAN 이 그 절단을 메우려던 임시방편이다), x86 은 검증 없는 EBP 체인이라
     프레임 없는 함수에서 끊겼다. }
@@ -4058,7 +4058,7 @@ begin
   begin
     var LFrames: TStackWalkFrames;
 
-    if SCCollectFrames(PContext(ExceptionInfo.ContextRecord), LFrames) then
+    if CollectFrames(PContext(ExceptionInfo.ContextRecord), LFrames) then
     begin
       AppendAnsi(#13#10' STACK:', LBuf, LPos);
 

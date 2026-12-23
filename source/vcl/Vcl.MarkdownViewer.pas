@@ -549,15 +549,15 @@ type
 /// <remarks>
 ///   주의: <b>번들에는 미리보기 말고 다른 페이지도 들어 있다</b>(수식 편집기 등). 그것을
 ///   <b>다른 웹뷰</b>에 띄우려면 그 웹뷰에도 같은 아카이브를 실어야 한다 — 아카이브는
-///   웹뷰마다 따로 붙는다. 이 함수와 <see cref="SCMdViewPageUrl"/> 이 그 길이다.
+///   웹뷰마다 따로 붙는다. 이 함수와 <see cref="MdViewPageUrl"/> 이 그 길이다.
 ///   <para>주의: 호스트가 리소스 이름·주소 규칙을 <b>베껴 적지 않게</b> 하려고 연다. 베껴 적으면
 ///   번들 구조를 바꿀 때 조용히 어긋난다.</para>
 /// </remarks>
-function SCMdViewBundleBytes: TBytes;
+function MdViewBundleBytes: TBytes;
 
 /// <summary>번들 안의 페이지 하나를 여는 주소.</summary>
 /// <param name="APageFile">번들 뿌리 기준 파일 이름(예: <c>math.html</c>).</param>
-function SCMdViewPageUrl(const APageFile: string): string;
+function MdViewPageUrl(const APageFile: string): string;
 
 resourcestring
   SMarkdownViewerBundleReadFailedFormat = '마크다운 번들을 읽지 못했습니다: %s';
@@ -646,12 +646,12 @@ begin
   Result := MDVIEW_ARCHIVE_URL.Substring(0, MDVIEW_ARCHIVE_URL.LastIndexOf('/') + 1);
 end;
 
-function SCMdViewPageUrl(const APageFile: string): string;
+function MdViewPageUrl(const APageFile: string): string;
 begin
   Result := ArchiveRoot + APageFile;
 end;
 
-function SCMdViewBundleBytes: TBytes;
+function MdViewBundleBytes: TBytes;
 begin
   Result := nil;
 
@@ -2014,7 +2014,7 @@ begin
   GResStrings[21].Res := @SMarkdownViewerBundleDirIndexNotFoundFormat; GResStrings[21].Name := 'SMarkdownViewerBundleDirIndexNotFoundFormat';
   GResStrings[22].Res := @SMarkdownViewerReadyTimeoutFormat; GResStrings[22].Name := 'SMarkdownViewerReadyTimeoutFormat';
   GResStrings[23].Res := @SMarkdownViewerEngineTimeoutDetail; GResStrings[23].Name := 'SMarkdownViewerEngineTimeoutDetail';
-  SCRegisterResStrings('Vcl.MarkdownViewer', GResStrings);
+  RegisterLangStrings('Vcl.MarkdownViewer', GResStrings);
 end;
 
 {$ENDREGION}
@@ -2028,6 +2028,6 @@ initialization
   RegisterResStrings;
 
 finalization
-  SCUnregisterResStrings(GResStrings);
+  UnregisterLangStrings(GResStrings);
 
 end.

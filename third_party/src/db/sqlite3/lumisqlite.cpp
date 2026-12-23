@@ -14,14 +14,14 @@
 extern "C" int sqlite3_fts5icu_init(sqlite3*, char**, const sqlite3_api_routines*);
 
 /* FTS5 "mecab" 토크나이저 등록 진입점(fts5_mecab.cpp, 한국어 형태소).
-   번들 libmecab_static.a 가 x64 전용이라 32비트 빌드에서는 SC_NO_MECAB 로 제외(ICU 토크나이저는 유지). */
-#ifndef SC_NO_MECAB
+   번들 libmecab_static.a 가 x64 전용이라 32비트 빌드에서는 LUMI_NO_MECAB 로 제외(ICU 토크나이저는 유지). */
+#ifndef LUMI_NO_MECAB
 extern "C" int sqlite3_fts5mecab_init(sqlite3*, char**, const sqlite3_api_routines*);
 #endif
 
 /* ── DLL version ── */
-static const int    SC_DLL_VERSION = 1000000;  // 1.0.0
-static const wchar_t* SC_DLL_VERSION_STR = L"1.0.0";
+static const int    LUMI_DLL_VERSION = 1000000;  // 1.0.0
+static const wchar_t* LUMI_DLL_VERSION_STR = L"1.0.0";
 
 /* ── DLL Entry Point ── */
 BOOL APIENTRY DllMain(HMODULE, DWORD AReason, LPVOID AReserved)
@@ -61,9 +61,9 @@ static int OpenConnection(const char* APath, int AFlags, sqlite3** AOut)
 {
     int LFlags = 0;
 
-    if (AFlags & SCSQL_OPEN_READONLY)
+    if (AFlags & LumiSqlite_OPEN_READONLY)
         LFlags = SQLITE_OPEN_READONLY;
-    else if (AFlags & SCSQL_OPEN_CREATE)
+    else if (AFlags & LumiSqlite_OPEN_CREATE)
         LFlags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE;
     else
         LFlags = SQLITE_OPEN_READWRITE;
@@ -81,7 +81,7 @@ static int OpenConnection(const char* APath, int AFlags, sqlite3** AOut)
 
        ⚠️ 암호화된 파일을 평범한 경로로 열면 sqlite3_open_v2 가 SQLITE_NOTADB(26) 로
           실패한다. 헤더 복호화가 open 단계에서 일어나기 때문이다. 즉 "열고 나서
-          SCSQL_Key 를 부른다" 는 순서가 성립하지 않는다.
+          LumiSqlite_Key 를 부른다" 는 순서가 성립하지 않는다.
           호출자는 file:...?key=... 형태의 URI 로 열어야 하며, 그 처리는
           sqlite3mcConfigureFromUri 가 맡는다.
           파일명에 '?' 를 쓸 수 없는 Windows 에서는 일반 경로와 충돌하지 않는다. */
@@ -93,7 +93,7 @@ static int OpenConnection(const char* APath, int AFlags, sqlite3** AOut)
 /* FTS5 토크나이저를 이 연결에 등록한다.
 
    실패는 무시한다 — 암호화 DB 는 키를 주기 전이라 실패하는 것이 정상이고,
-   SCSQL_Key 가 키를 건 뒤 다시 부른다. 실패가 연결에 남긴 오류 코드는 이후 첫
+   LumiSqlite_Key 가 키를 건 뒤 다시 부른다. 실패가 연결에 남긴 오류 코드는 이후 첫
    정상 호출이 덮으므로 호출자에게 새어 나가지 않는다. */
 static void RegisterConnectionExtensions(sqlite3* ADB)
 {
@@ -101,7 +101,7 @@ static void RegisterConnectionExtensions(sqlite3* ADB)
         return;
 
     sqlite3_fts5icu_init(ADB, nullptr, nullptr);
-#ifndef SC_NO_MECAB
+#ifndef LUMI_NO_MECAB
     sqlite3_fts5mecab_init(ADB, nullptr, nullptr);
 #endif
 }
@@ -134,18 +134,18 @@ static int BusyBridge(void* AUserData, int ARetryCount)
    API — Lifecycle
    ══════════════════════════════════════════════════════════════════ */
 
-int __stdcall SCSQL_Open(const wchar_t* AFilePath, int AFlags, HSQLiteDB* AOutDB)
+int __stdcall LumiSqlite_Open(const wchar_t* AFilePath, int AFlags, HSQLiteDB* AOutDB)
 {
     if (!AFilePath || !AOutDB)
-        return SCSQL_MISUSE;
+        return LumiSqlite_MISUSE;
 
     *AOutDB = nullptr;
 
     std::string LPath = WideToUtf8(AFilePath);
     auto* LDB = new SQLiteDB();
     LDB->filePath = AFilePath;
-    LDB->readOnly = (AFlags & SCSQL_OPEN_READONLY) != 0;
-    LDB->lastErrorCode = SCSQL_OK;
+    LDB->readOnly = (AFlags & LumiSqlite_OPEN_READONLY) != 0;
+    LDB->lastErrorCode = LumiSqlite_OK;
     LDB->progressCb = nullptr;
     LDB->progressUserData = nullptr;
     LDB->busyCb = nullptr;
@@ -177,7 +177,7 @@ int __stdcall SCSQL_Open(const wchar_t* AFilePath, int AFlags, HSQLiteDB* AOutDB
             · 암호화 DB 에서 두 연결의 키 적용 순서가 어긋나 재열기가 깨지고,
             · 쓰지도 않는 두 번째 연결이 파일 핸들과 캐시를 낭비한다.
           meta 가 없으면 GetWorkerHandle 이 primary 로 폴백하므로 기능은 그대로다. */
-    if (AFlags & SCSQL_OPEN_META)
+    if (AFlags & LumiSqlite_OPEN_META)
     {
         LRC = OpenConnection(LPath.c_str(), AFlags, &LDB->meta);
         if (LRC != SQLITE_OK)
@@ -192,7 +192,7 @@ int __stdcall SCSQL_Open(const wchar_t* AFilePath, int AFlags, HSQLiteDB* AOutDB
         }
     }
 
-    /* 평문 DB 는 여기서 토크나이저가 붙는다. 암호화 DB 는 실패하고, SCSQL_Key 가
+    /* 평문 DB 는 여기서 토크나이저가 붙는다. 암호화 DB 는 실패하고, LumiSqlite_Key 가
        키를 건 뒤 다시 등록한다. */
     RegisterConnectionExtensions(LDB->primary);
     if (LDB->meta)
@@ -204,7 +204,7 @@ int __stdcall SCSQL_Open(const wchar_t* AFilePath, int AFlags, HSQLiteDB* AOutDB
         sqlite3_busy_timeout(LDB->meta, 5000);
 
     /* WAL mode if requested */
-    if (AFlags & SCSQL_OPEN_WAL)
+    if (AFlags & LumiSqlite_OPEN_WAL)
     {
         sqlite3_exec(LDB->primary, "PRAGMA journal_mode=WAL", nullptr, nullptr, nullptr);
         if (LDB->meta)
@@ -212,13 +212,13 @@ int __stdcall SCSQL_Open(const wchar_t* AFilePath, int AFlags, HSQLiteDB* AOutDB
     }
 
     *AOutDB = static_cast<HSQLiteDB>(LDB);
-    return SCSQL_OK;
+    return LumiSqlite_OK;
 }
 
-int __stdcall SCSQL_Close(HSQLiteDB ADB)
+int __stdcall LumiSqlite_Close(HSQLiteDB ADB)
 {
     if (!ADB)
-        return SCSQL_MISUSE;
+        return LumiSqlite_MISUSE;
 
     auto* LDB = static_cast<SQLiteDB*>(ADB);
 
@@ -228,36 +228,36 @@ int __stdcall SCSQL_Close(HSQLiteDB ADB)
         sqlite3_close_v2(LDB->primary);
 
     delete LDB;
-    return SCSQL_OK;
+    return LumiSqlite_OK;
 }
 
-const wchar_t* __stdcall SCSQL_GetErrorMessage(HSQLiteDB ADB)
+const wchar_t* __stdcall LumiSqlite_GetErrorMessage(HSQLiteDB ADB)
 {
     if (!ADB) return L"";
     // 락 하 스레드-로컬 버퍼 복사본 반환 — 다른 스레드의 SetError 재할당과 무관
     return CopyErrorMessage(static_cast<SQLiteDB*>(ADB));
 }
 
-int __stdcall SCSQL_GetErrorCode(HSQLiteDB ADB)
+int __stdcall LumiSqlite_GetErrorCode(HSQLiteDB ADB)
 {
-    if (!ADB) return SCSQL_MISUSE;
+    if (!ADB) return LumiSqlite_MISUSE;
     return GetErrorCodeSafe(static_cast<SQLiteDB*>(ADB));
 }
 
-int __stdcall SCSQL_Version(void)
+int __stdcall LumiSqlite_Version(void)
 {
-    return SC_DLL_VERSION;
+    return LUMI_DLL_VERSION;
 }
 
-const wchar_t* __stdcall SCSQL_VersionString(void)
+const wchar_t* __stdcall LumiSqlite_VersionString(void)
 {
-    return SC_DLL_VERSION_STR;
+    return LUMI_DLL_VERSION_STR;
 }
 
 /* SQLite engine version (sqlite3_libversion, e.g. "3.53.1"). The wrapper
-   DLL version (SCSQL_VersionString) is unrelated — the host's dialect
+   DLL version (LumiSqlite_VersionString) is unrelated — the host's dialect
    version policy must compare against the engine version. */
-const wchar_t* __stdcall SCSQL_SQLiteVersionString(void)
+const wchar_t* __stdcall LumiSqlite_SQLiteVersionString(void)
 {
     static wchar_t buf[32] = { 0 };
     if (buf[0] == 0)
@@ -272,10 +272,10 @@ const wchar_t* __stdcall SCSQL_SQLiteVersionString(void)
    API — Query Execution (simple)
    ══════════════════════════════════════════════════════════════════ */
 
-int __stdcall SCSQL_Execute(HSQLiteDB ADB, const wchar_t* ASQL)
+int __stdcall LumiSqlite_Execute(HSQLiteDB ADB, const wchar_t* ASQL)
 {
     if (!ADB || !ASQL)
-        return SCSQL_MISUSE;
+        return LumiSqlite_MISUSE;
 
     auto* LDB = static_cast<SQLiteDB*>(ADB);
     std::string LSql = WideToUtf8(ASQL);
@@ -295,24 +295,24 @@ int __stdcall SCSQL_Execute(HSQLiteDB ADB, const wchar_t* ASQL)
         sqlite3_free(LErr);
 
     ClearError(LDB);
-    return SCSQL_OK;
+    return LumiSqlite_OK;
 }
 
-int __stdcall SCSQL_Changes(HSQLiteDB ADB)
+int __stdcall LumiSqlite_Changes(HSQLiteDB ADB)
 {
     if (!ADB) return 0;
     auto* LDB = static_cast<SQLiteDB*>(ADB);
     return sqlite3_changes(LDB->primary);
 }
 
-int64_t __stdcall SCSQL_TotalChanges(HSQLiteDB ADB)
+int64_t __stdcall LumiSqlite_TotalChanges(HSQLiteDB ADB)
 {
     if (!ADB) return 0;
     auto* LDB = static_cast<SQLiteDB*>(ADB);
     return sqlite3_total_changes64(LDB->primary);
 }
 
-int64_t __stdcall SCSQL_LastInsertRowId(HSQLiteDB ADB)
+int64_t __stdcall LumiSqlite_LastInsertRowId(HSQLiteDB ADB)
 {
     if (!ADB) return 0;
     auto* LDB = static_cast<SQLiteDB*>(ADB);
@@ -323,11 +323,11 @@ int64_t __stdcall SCSQL_LastInsertRowId(HSQLiteDB ADB)
    API — Prepared Statement
    ══════════════════════════════════════════════════════════════════ */
 
-int __stdcall SCSQL_Prepare(HSQLiteDB ADB, const wchar_t* ASQL,
+int __stdcall LumiSqlite_Prepare(HSQLiteDB ADB, const wchar_t* ASQL,
                              HSQLiteStmt* AOutStmt, const wchar_t** AOutTail)
 {
     if (!ADB || !ASQL || !AOutStmt)
-        return SCSQL_MISUSE;
+        return LumiSqlite_MISUSE;
 
     *AOutStmt = nullptr;
     if (AOutTail)
@@ -350,7 +350,7 @@ int __stdcall SCSQL_Prepare(HSQLiteDB ADB, const wchar_t* ASQL,
     if (!LStmt)
     {
         /* Empty or whitespace-only SQL */
-        return SCSQL_OK;
+        return LumiSqlite_OK;
     }
 
     auto* LSt = new SQLiteStmt();
@@ -363,14 +363,14 @@ int __stdcall SCSQL_Prepare(HSQLiteDB ADB, const wchar_t* ASQL,
         *AOutTail = static_cast<const wchar_t*>(LTail);
 
     ClearError(LDB);
-    return SCSQL_OK;
+    return LumiSqlite_OK;
 }
 
-int __stdcall SCSQL_PreparePrimary(HSQLiteDB ADB, const wchar_t* ASQL,
+int __stdcall LumiSqlite_PreparePrimary(HSQLiteDB ADB, const wchar_t* ASQL,
                              HSQLiteStmt* AOutStmt, const wchar_t** AOutTail)
 {
     if (!ADB || !ASQL || !AOutStmt)
-        return SCSQL_MISUSE;
+        return LumiSqlite_MISUSE;
 
     *AOutStmt = nullptr;
     if (AOutTail)
@@ -390,7 +390,7 @@ int __stdcall SCSQL_PreparePrimary(HSQLiteDB ADB, const wchar_t* ASQL,
     }
 
     if (!LStmt)
-        return SCSQL_OK;
+        return LumiSqlite_OK;
 
     auto* LSt = new SQLiteStmt();
     LSt->stmt = LStmt;
@@ -402,12 +402,12 @@ int __stdcall SCSQL_PreparePrimary(HSQLiteDB ADB, const wchar_t* ASQL,
         *AOutTail = static_cast<const wchar_t*>(LTail);
 
     ClearError(LDB);
-    return SCSQL_OK;
+    return LumiSqlite_OK;
 }
 
-int __stdcall SCSQL_Step(HSQLiteStmt AStmt)
+int __stdcall LumiSqlite_Step(HSQLiteStmt AStmt)
 {
-    if (!AStmt) return SCSQL_MISUSE;
+    if (!AStmt) return LumiSqlite_MISUSE;
 
     auto* LSt = static_cast<SQLiteStmt*>(AStmt);
     int LRC = sqlite3_step(LSt->stmt);
@@ -418,9 +418,9 @@ int __stdcall SCSQL_Step(HSQLiteStmt AStmt)
     return LRC;
 }
 
-int __stdcall SCSQL_Finalize(HSQLiteStmt AStmt)
+int __stdcall LumiSqlite_Finalize(HSQLiteStmt AStmt)
 {
-    if (!AStmt) return SCSQL_MISUSE;
+    if (!AStmt) return LumiSqlite_MISUSE;
 
     auto* LSt = static_cast<SQLiteStmt*>(AStmt);
     int LRC = sqlite3_finalize(LSt->stmt);
@@ -428,16 +428,16 @@ int __stdcall SCSQL_Finalize(HSQLiteStmt AStmt)
     return LRC;
 }
 
-int __stdcall SCSQL_Reset(HSQLiteStmt AStmt)
+int __stdcall LumiSqlite_Reset(HSQLiteStmt AStmt)
 {
-    if (!AStmt) return SCSQL_MISUSE;
+    if (!AStmt) return LumiSqlite_MISUSE;
     auto* LSt = static_cast<SQLiteStmt*>(AStmt);
     return sqlite3_reset(LSt->stmt);
 }
 
 /* ── Column info ── */
 
-int __stdcall SCSQL_ColumnCount(HSQLiteStmt AStmt)
+int __stdcall LumiSqlite_ColumnCount(HSQLiteStmt AStmt)
 {
     if (!AStmt) return 0;
     auto* LSt = static_cast<SQLiteStmt*>(AStmt);
@@ -470,7 +470,7 @@ static void CacheColumns(SQLiteStmt* ASt)
     ASt->colsCached = true;
 }
 
-const wchar_t* __stdcall SCSQL_ColumnName(HSQLiteStmt AStmt, int ACol)
+const wchar_t* __stdcall LumiSqlite_ColumnName(HSQLiteStmt AStmt, int ACol)
 {
     if (!AStmt) return L"";
     auto* LSt = static_cast<SQLiteStmt*>(AStmt);
@@ -479,14 +479,14 @@ const wchar_t* __stdcall SCSQL_ColumnName(HSQLiteStmt AStmt, int ACol)
     return LSt->colNames[ACol].c_str();
 }
 
-int __stdcall SCSQL_ColumnType(HSQLiteStmt AStmt, int ACol)
+int __stdcall LumiSqlite_ColumnType(HSQLiteStmt AStmt, int ACol)
 {
-    if (!AStmt) return SCSQL_NULL;
+    if (!AStmt) return LumiSqlite_NULL;
     auto* LSt = static_cast<SQLiteStmt*>(AStmt);
     return sqlite3_column_type(LSt->stmt, ACol);
 }
 
-const wchar_t* __stdcall SCSQL_ColumnDeclType(HSQLiteStmt AStmt, int ACol)
+const wchar_t* __stdcall LumiSqlite_ColumnDeclType(HSQLiteStmt AStmt, int ACol)
 {
     if (!AStmt) return L"";
     auto* LSt = static_cast<SQLiteStmt*>(AStmt);
@@ -497,19 +497,19 @@ const wchar_t* __stdcall SCSQL_ColumnDeclType(HSQLiteStmt AStmt, int ACol)
 
 /* ── Column values ── */
 
-int64_t __stdcall SCSQL_ColumnInt64(HSQLiteStmt AStmt, int ACol)
+int64_t __stdcall LumiSqlite_ColumnInt64(HSQLiteStmt AStmt, int ACol)
 {
     if (!AStmt) return 0;
     return sqlite3_column_int64(static_cast<SQLiteStmt*>(AStmt)->stmt, ACol);
 }
 
-double __stdcall SCSQL_ColumnDouble(HSQLiteStmt AStmt, int ACol)
+double __stdcall LumiSqlite_ColumnDouble(HSQLiteStmt AStmt, int ACol)
 {
     if (!AStmt) return 0.0;
     return sqlite3_column_double(static_cast<SQLiteStmt*>(AStmt)->stmt, ACol);
 }
 
-const wchar_t* __stdcall SCSQL_ColumnText(HSQLiteStmt AStmt, int ACol)
+const wchar_t* __stdcall LumiSqlite_ColumnText(HSQLiteStmt AStmt, int ACol)
 {
     if (!AStmt) return L"";
     /* sqlite3_column_text16 returns UTF-16 directly — zero copy */
@@ -517,13 +517,13 @@ const wchar_t* __stdcall SCSQL_ColumnText(HSQLiteStmt AStmt, int ACol)
     return LText ? static_cast<const wchar_t*>(LText) : L"";
 }
 
-const void* __stdcall SCSQL_ColumnBlob(HSQLiteStmt AStmt, int ACol)
+const void* __stdcall LumiSqlite_ColumnBlob(HSQLiteStmt AStmt, int ACol)
 {
     if (!AStmt) return nullptr;
     return sqlite3_column_blob(static_cast<SQLiteStmt*>(AStmt)->stmt, ACol);
 }
 
-int __stdcall SCSQL_ColumnBytes(HSQLiteStmt AStmt, int ACol)
+int __stdcall LumiSqlite_ColumnBytes(HSQLiteStmt AStmt, int ACol)
 {
     if (!AStmt) return 0;
     return sqlite3_column_bytes(static_cast<SQLiteStmt*>(AStmt)->stmt, ACol);
@@ -531,21 +531,21 @@ int __stdcall SCSQL_ColumnBytes(HSQLiteStmt AStmt, int ACol)
 
 /* ── Column origin (COLUMN_METADATA) ── */
 
-const wchar_t* __stdcall SCSQL_ColumnOriginName(HSQLiteStmt AStmt, int ACol)
+const wchar_t* __stdcall LumiSqlite_ColumnOriginName(HSQLiteStmt AStmt, int ACol)
 {
     if (!AStmt) return L"";
     const void* LName = sqlite3_column_origin_name16(static_cast<SQLiteStmt*>(AStmt)->stmt, ACol);
     return LName ? static_cast<const wchar_t*>(LName) : L"";
 }
 
-const wchar_t* __stdcall SCSQL_ColumnTableName(HSQLiteStmt AStmt, int ACol)
+const wchar_t* __stdcall LumiSqlite_ColumnTableName(HSQLiteStmt AStmt, int ACol)
 {
     if (!AStmt) return L"";
     const void* LName = sqlite3_column_table_name16(static_cast<SQLiteStmt*>(AStmt)->stmt, ACol);
     return LName ? static_cast<const wchar_t*>(LName) : L"";
 }
 
-const wchar_t* __stdcall SCSQL_ColumnDatabaseName(HSQLiteStmt AStmt, int ACol)
+const wchar_t* __stdcall LumiSqlite_ColumnDatabaseName(HSQLiteStmt AStmt, int ACol)
 {
     if (!AStmt) return L"";
     const void* LName = sqlite3_column_database_name16(static_cast<SQLiteStmt*>(AStmt)->stmt, ACol);
@@ -556,13 +556,13 @@ const wchar_t* __stdcall SCSQL_ColumnDatabaseName(HSQLiteStmt AStmt, int ACol)
    API — Parameter Binding
    ══════════════════════════════════════════════════════════════════ */
 
-int __stdcall SCSQL_BindParamCount(HSQLiteStmt AStmt)
+int __stdcall LumiSqlite_BindParamCount(HSQLiteStmt AStmt)
 {
     if (!AStmt) return 0;
     return sqlite3_bind_parameter_count(static_cast<SQLiteStmt*>(AStmt)->stmt);
 }
 
-const wchar_t* __stdcall SCSQL_BindParamName(HSQLiteStmt AStmt, int AIndex)
+const wchar_t* __stdcall LumiSqlite_BindParamName(HSQLiteStmt AStmt, int AIndex)
 {
     if (!AStmt) return L"";
 
@@ -588,21 +588,21 @@ const wchar_t* __stdcall SCSQL_BindParamName(HSQLiteStmt AStmt, int AIndex)
     return LSt->paramNames[AIndex].c_str();
 }
 
-int __stdcall SCSQL_BindInt64(HSQLiteStmt AStmt, int AIndex, int64_t AValue)
+int __stdcall LumiSqlite_BindInt64(HSQLiteStmt AStmt, int AIndex, int64_t AValue)
 {
-    if (!AStmt) return SCSQL_MISUSE;
+    if (!AStmt) return LumiSqlite_MISUSE;
     return sqlite3_bind_int64(static_cast<SQLiteStmt*>(AStmt)->stmt, AIndex, AValue);
 }
 
-int __stdcall SCSQL_BindDouble(HSQLiteStmt AStmt, int AIndex, double AValue)
+int __stdcall LumiSqlite_BindDouble(HSQLiteStmt AStmt, int AIndex, double AValue)
 {
-    if (!AStmt) return SCSQL_MISUSE;
+    if (!AStmt) return LumiSqlite_MISUSE;
     return sqlite3_bind_double(static_cast<SQLiteStmt*>(AStmt)->stmt, AIndex, AValue);
 }
 
-int __stdcall SCSQL_BindText(HSQLiteStmt AStmt, int AIndex, const wchar_t* AValue)
+int __stdcall LumiSqlite_BindText(HSQLiteStmt AStmt, int AIndex, const wchar_t* AValue)
 {
-    if (!AStmt) return SCSQL_MISUSE;
+    if (!AStmt) return LumiSqlite_MISUSE;
     if (!AValue)
         return sqlite3_bind_null(static_cast<SQLiteStmt*>(AStmt)->stmt, AIndex);
 
@@ -611,28 +611,28 @@ int __stdcall SCSQL_BindText(HSQLiteStmt AStmt, int AIndex, const wchar_t* AValu
                                 AValue, -1, SQLITE_TRANSIENT);
 }
 
-int __stdcall SCSQL_BindBlob(HSQLiteStmt AStmt, int AIndex, const void* AData, int ASize)
+int __stdcall LumiSqlite_BindBlob(HSQLiteStmt AStmt, int AIndex, const void* AData, int ASize)
 {
-    if (!AStmt) return SCSQL_MISUSE;
-    // 주의: 길이 0 은 NULL 이 아니라 빈 BLOB 이다 — NULL 은 SCSQL_BindNull 로 따로 묶는다.
+    if (!AStmt) return LumiSqlite_MISUSE;
+    // 주의: 길이 0 은 NULL 이 아니라 빈 BLOB 이다 — NULL 은 LumiSqlite_BindNull 로 따로 묶는다.
     if (ASize == 0)
         return sqlite3_bind_zeroblob(static_cast<SQLiteStmt*>(AStmt)->stmt, AIndex, 0);
     if (!AData || ASize < 0)
-        return SCSQL_MISUSE;
+        return LumiSqlite_MISUSE;
 
     return sqlite3_bind_blob(static_cast<SQLiteStmt*>(AStmt)->stmt, AIndex,
                               AData, ASize, SQLITE_TRANSIENT);
 }
 
-int __stdcall SCSQL_BindNull(HSQLiteStmt AStmt, int AIndex)
+int __stdcall LumiSqlite_BindNull(HSQLiteStmt AStmt, int AIndex)
 {
-    if (!AStmt) return SCSQL_MISUSE;
+    if (!AStmt) return LumiSqlite_MISUSE;
     return sqlite3_bind_null(static_cast<SQLiteStmt*>(AStmt)->stmt, AIndex);
 }
 
-int __stdcall SCSQL_ClearBindings(HSQLiteStmt AStmt)
+int __stdcall LumiSqlite_ClearBindings(HSQLiteStmt AStmt)
 {
-    if (!AStmt) return SCSQL_MISUSE;
+    if (!AStmt) return LumiSqlite_MISUSE;
     return sqlite3_clear_bindings(static_cast<SQLiteStmt*>(AStmt)->stmt);
 }
 
@@ -640,22 +640,22 @@ int __stdcall SCSQL_ClearBindings(HSQLiteStmt AStmt)
    API — Transaction
    ══════════════════════════════════════════════════════════════════ */
 
-int __stdcall SCSQL_Begin(HSQLiteDB ADB)
+int __stdcall LumiSqlite_Begin(HSQLiteDB ADB)
 {
-    return SCSQL_Execute(ADB, L"BEGIN IMMEDIATE");
+    return LumiSqlite_Execute(ADB, L"BEGIN IMMEDIATE");
 }
 
-int __stdcall SCSQL_Commit(HSQLiteDB ADB)
+int __stdcall LumiSqlite_Commit(HSQLiteDB ADB)
 {
-    return SCSQL_Execute(ADB, L"COMMIT");
+    return LumiSqlite_Execute(ADB, L"COMMIT");
 }
 
-int __stdcall SCSQL_Rollback(HSQLiteDB ADB)
+int __stdcall LumiSqlite_Rollback(HSQLiteDB ADB)
 {
-    return SCSQL_Execute(ADB, L"ROLLBACK");
+    return LumiSqlite_Execute(ADB, L"ROLLBACK");
 }
 
-int __stdcall SCSQL_IsAutoCommit(HSQLiteDB ADB)
+int __stdcall LumiSqlite_IsAutoCommit(HSQLiteDB ADB)
 {
     if (!ADB) return 1;
     auto* LDB = static_cast<SQLiteDB*>(ADB);
@@ -666,11 +666,11 @@ int __stdcall SCSQL_IsAutoCommit(HSQLiteDB ADB)
    API — PRAGMA
    ══════════════════════════════════════════════════════════════════ */
 
-int __stdcall SCSQL_GetPragma(HSQLiteDB ADB, const wchar_t* AName,
+int __stdcall LumiSqlite_GetPragma(HSQLiteDB ADB, const wchar_t* AName,
                                wchar_t* ABuf, int ABufLen)
 {
     if (!ADB || !AName)
-        return SCSQL_MISUSE;
+        return LumiSqlite_MISUSE;
 
     auto* LDB = static_cast<SQLiteDB*>(ADB);
     std::string LSql = "PRAGMA " + WideToUtf8(AName);
@@ -695,113 +695,113 @@ int __stdcall SCSQL_GetPragma(HSQLiteDB ADB, const wchar_t* AName,
     return CopyToBuffer(LValue, ABuf, ABufLen);
 }
 
-int __stdcall SCSQL_SetPragma(HSQLiteDB ADB, const wchar_t* AName,
+int __stdcall LumiSqlite_SetPragma(HSQLiteDB ADB, const wchar_t* AName,
                                const wchar_t* AValue)
 {
     if (!ADB || !AName || !AValue)
-        return SCSQL_MISUSE;
+        return LumiSqlite_MISUSE;
 
     std::wstring LSql = L"PRAGMA ";
     LSql += AName;
     LSql += L"=";
     LSql += AValue;
 
-    return SCSQL_Execute(ADB, LSql.c_str());
+    return LumiSqlite_Execute(ADB, LSql.c_str());
 }
 
-int __stdcall SCSQL_SetBusyTimeout(HSQLiteDB ADB, int AMs)
+int __stdcall LumiSqlite_SetBusyTimeout(HSQLiteDB ADB, int AMs)
 {
-    if (!ADB) return SCSQL_MISUSE;
+    if (!ADB) return LumiSqlite_MISUSE;
     auto* LDB = static_cast<SQLiteDB*>(ADB);
     sqlite3_busy_timeout(LDB->primary, AMs);
-    /* meta 는 SCSQL_OPEN_META 로 연 DB 에만 있다 — nullptr 을 넘기면 그대로 죽는다. */
+    /* meta 는 LumiSqlite_OPEN_META 로 연 DB 에만 있다 — nullptr 을 넘기면 그대로 죽는다. */
     if (LDB->meta)
         sqlite3_busy_timeout(LDB->meta, AMs);
-    return SCSQL_OK;
+    return LumiSqlite_OK;
 }
 
-int __stdcall SCSQL_SetForeignKeys(HSQLiteDB ADB, int AEnabled)
+int __stdcall LumiSqlite_SetForeignKeys(HSQLiteDB ADB, int AEnabled)
 {
-    return SCSQL_Execute(ADB, AEnabled ? L"PRAGMA foreign_keys=ON" : L"PRAGMA foreign_keys=OFF");
+    return LumiSqlite_Execute(ADB, AEnabled ? L"PRAGMA foreign_keys=ON" : L"PRAGMA foreign_keys=OFF");
 }
 
-int __stdcall SCSQL_GetJournalMode(HSQLiteDB ADB, wchar_t* ABuf, int ABufLen)
+int __stdcall LumiSqlite_GetJournalMode(HSQLiteDB ADB, wchar_t* ABuf, int ABufLen)
 {
-    return SCSQL_GetPragma(ADB, L"journal_mode", ABuf, ABufLen);
+    return LumiSqlite_GetPragma(ADB, L"journal_mode", ABuf, ABufLen);
 }
 
-int __stdcall SCSQL_SetJournalMode(HSQLiteDB ADB, const wchar_t* AMode)
+int __stdcall LumiSqlite_SetJournalMode(HSQLiteDB ADB, const wchar_t* AMode)
 {
     if (!ADB || !AMode)
-        return SCSQL_MISUSE;
+        return LumiSqlite_MISUSE;
 
     std::wstring LSql = L"PRAGMA journal_mode=";
     LSql += AMode;
-    return SCSQL_Execute(ADB, LSql.c_str());
+    return LumiSqlite_Execute(ADB, LSql.c_str());
 }
 
 /* ══════════════════════════════════════════════════════════════════
    API — Metadata (delegates to lumisqlite_meta.cpp)
    ══════════════════════════════════════════════════════════════════ */
 
-int __stdcall SCSQL_GetTables(HSQLiteDB ADB, wchar_t* ABuf, int ABufLen)
+int __stdcall LumiSqlite_GetTables(HSQLiteDB ADB, wchar_t* ABuf, int ABufLen)
 {
-    if (!ADB) return SCSQL_MISUSE;
+    if (!ADB) return LumiSqlite_MISUSE;
     auto LJson = MetaGetTables(static_cast<SQLiteDB*>(ADB));
     return CopyToBuffer(LJson, ABuf, ABufLen);
 }
 
-int __stdcall SCSQL_GetColumns(HSQLiteDB ADB, const wchar_t* ATable,
+int __stdcall LumiSqlite_GetColumns(HSQLiteDB ADB, const wchar_t* ATable,
                                 wchar_t* ABuf, int ABufLen)
 {
-    if (!ADB || !ATable) return SCSQL_MISUSE;
+    if (!ADB || !ATable) return LumiSqlite_MISUSE;
     auto LJson = MetaGetColumns(static_cast<SQLiteDB*>(ADB), ATable);
     return CopyToBuffer(LJson, ABuf, ABufLen);
 }
 
-int __stdcall SCSQL_GetIndexes(HSQLiteDB ADB, const wchar_t* ATable,
+int __stdcall LumiSqlite_GetIndexes(HSQLiteDB ADB, const wchar_t* ATable,
                                 wchar_t* ABuf, int ABufLen)
 {
-    if (!ADB || !ATable) return SCSQL_MISUSE;
+    if (!ADB || !ATable) return LumiSqlite_MISUSE;
     auto LJson = MetaGetIndexes(static_cast<SQLiteDB*>(ADB), ATable);
     return CopyToBuffer(LJson, ABuf, ABufLen);
 }
 
-int __stdcall SCSQL_GetForeignKeys(HSQLiteDB ADB, const wchar_t* ATable,
+int __stdcall LumiSqlite_GetForeignKeys(HSQLiteDB ADB, const wchar_t* ATable,
                                     wchar_t* ABuf, int ABufLen)
 {
-    if (!ADB || !ATable) return SCSQL_MISUSE;
+    if (!ADB || !ATable) return LumiSqlite_MISUSE;
     auto LJson = MetaGetForeignKeys(static_cast<SQLiteDB*>(ADB), ATable);
     return CopyToBuffer(LJson, ABuf, ABufLen);
 }
 
-int __stdcall SCSQL_GetTriggers(HSQLiteDB ADB, const wchar_t* ATable,
+int __stdcall LumiSqlite_GetTriggers(HSQLiteDB ADB, const wchar_t* ATable,
                                  wchar_t* ABuf, int ABufLen)
 {
-    if (!ADB || !ATable) return SCSQL_MISUSE;
+    if (!ADB || !ATable) return LumiSqlite_MISUSE;
     auto LJson = MetaGetTriggers(static_cast<SQLiteDB*>(ADB), ATable);
     return CopyToBuffer(LJson, ABuf, ABufLen);
 }
 
-int __stdcall SCSQL_GetDBInfo(HSQLiteDB ADB, wchar_t* ABuf, int ABufLen)
+int __stdcall LumiSqlite_GetDBInfo(HSQLiteDB ADB, wchar_t* ABuf, int ABufLen)
 {
-    if (!ADB) return SCSQL_MISUSE;
+    if (!ADB) return LumiSqlite_MISUSE;
     auto LJson = MetaGetDBInfo(static_cast<SQLiteDB*>(ADB));
     return CopyToBuffer(LJson, ABuf, ABufLen);
 }
 
-int __stdcall SCSQL_GetTableSQL(HSQLiteDB ADB, const wchar_t* ATable,
+int __stdcall LumiSqlite_GetTableSQL(HSQLiteDB ADB, const wchar_t* ATable,
                                  wchar_t* ABuf, int ABufLen)
 {
-    if (!ADB || !ATable) return SCSQL_MISUSE;
+    if (!ADB || !ATable) return LumiSqlite_MISUSE;
     auto LJson = MetaGetTableSQL(static_cast<SQLiteDB*>(ADB), ATable);
     return CopyToBuffer(LJson, ABuf, ABufLen);
 }
 
-int __stdcall SCSQL_GetTableInfo(HSQLiteDB ADB, const wchar_t* ATable,
+int __stdcall LumiSqlite_GetTableInfo(HSQLiteDB ADB, const wchar_t* ATable,
                                   wchar_t* ABuf, int ABufLen)
 {
-    if (!ADB || !ATable) return SCSQL_MISUSE;
+    if (!ADB || !ATable) return LumiSqlite_MISUSE;
     auto LJson = MetaGetTableInfo(static_cast<SQLiteDB*>(ADB), ATable);
     return CopyToBuffer(LJson, ABuf, ABufLen);
 }
@@ -810,10 +810,10 @@ int __stdcall SCSQL_GetTableInfo(HSQLiteDB ADB, const wchar_t* ATable,
    API — Extension & Maintenance
    ══════════════════════════════════════════════════════════════════ */
 
-int __stdcall SCSQL_LoadExtension(HSQLiteDB ADB, const wchar_t* APath,
+int __stdcall LumiSqlite_LoadExtension(HSQLiteDB ADB, const wchar_t* APath,
                                    const wchar_t* AEntryPoint)
 {
-    if (!ADB || !APath) return SCSQL_MISUSE;
+    if (!ADB || !APath) return LumiSqlite_MISUSE;
 
     auto* LDB = static_cast<SQLiteDB*>(ADB);
     sqlite3_enable_load_extension(LDB->primary, 1);
@@ -832,7 +832,7 @@ int __stdcall SCSQL_LoadExtension(HSQLiteDB ADB, const wchar_t* APath,
     }
 
     if (LErr) sqlite3_free(LErr);
-    return SCSQL_OK;
+    return LumiSqlite_OK;
 }
 
 /* 문자열 리터럴('...') 안의 ' 를 '' 로 이스케이프 */
@@ -865,10 +865,10 @@ static std::wstring EscapeSqlIdent(const wchar_t* AStr)
     return LResult;
 }
 
-int __stdcall SCSQL_AttachDatabase(HSQLiteDB ADB, const wchar_t* AFilePath,
+int __stdcall LumiSqlite_AttachDatabase(HSQLiteDB ADB, const wchar_t* AFilePath,
                                     const wchar_t* AAlias)
 {
-    if (!ADB || !AFilePath || !AAlias) return SCSQL_MISUSE;
+    if (!ADB || !AFilePath || !AAlias) return LumiSqlite_MISUSE;
 
     // 경로는 문자열 리터럴('...'), 별칭은 식별자("...") 로 각각 이스케이프해 삽입(인젝션 차단)
     std::wstring LSql = L"ATTACH DATABASE '";
@@ -876,33 +876,33 @@ int __stdcall SCSQL_AttachDatabase(HSQLiteDB ADB, const wchar_t* AFilePath,
     LSql += L"' AS \"";
     LSql += EscapeSqlIdent(AAlias);
     LSql += L"\"";
-    return SCSQL_Execute(ADB, LSql.c_str());
+    return LumiSqlite_Execute(ADB, LSql.c_str());
 }
 
-int __stdcall SCSQL_DetachDatabase(HSQLiteDB ADB, const wchar_t* AAlias)
+int __stdcall LumiSqlite_DetachDatabase(HSQLiteDB ADB, const wchar_t* AAlias)
 {
-    if (!ADB || !AAlias) return SCSQL_MISUSE;
+    if (!ADB || !AAlias) return LumiSqlite_MISUSE;
 
     // ATTACH 와 동일하게 별칭을 식별자로 인용(같은 스키마명을 참조하도록 일치시킴)
     std::wstring LSql = L"DETACH DATABASE \"";
     LSql += EscapeSqlIdent(AAlias);
     LSql += L"\"";
-    return SCSQL_Execute(ADB, LSql.c_str());
+    return LumiSqlite_Execute(ADB, LSql.c_str());
 }
 
-int __stdcall SCSQL_Vacuum(HSQLiteDB ADB)
+int __stdcall LumiSqlite_Vacuum(HSQLiteDB ADB)
 {
-    return SCSQL_Execute(ADB, L"VACUUM");
+    return LumiSqlite_Execute(ADB, L"VACUUM");
 }
 
-int __stdcall SCSQL_Analyze(HSQLiteDB ADB)
+int __stdcall LumiSqlite_Analyze(HSQLiteDB ADB)
 {
-    return SCSQL_Execute(ADB, L"ANALYZE");
+    return LumiSqlite_Execute(ADB, L"ANALYZE");
 }
 
-int __stdcall SCSQL_IntegrityCheck(HSQLiteDB ADB, wchar_t* ABuf, int ABufLen)
+int __stdcall LumiSqlite_IntegrityCheck(HSQLiteDB ADB, wchar_t* ABuf, int ABufLen)
 {
-    if (!ADB) return SCSQL_MISUSE;
+    if (!ADB) return LumiSqlite_MISUSE;
 
     auto* LDB = static_cast<SQLiteDB*>(ADB);
     sqlite3_stmt* LStmt = nullptr;
@@ -933,7 +933,7 @@ int __stdcall SCSQL_IntegrityCheck(HSQLiteDB ADB, wchar_t* ABuf, int ABufLen)
    API — Callback
    ══════════════════════════════════════════════════════════════════ */
 
-void __stdcall SCSQL_SetProgressCallback(HSQLiteDB ADB, int ANOps,
+void __stdcall LumiSqlite_SetProgressCallback(HSQLiteDB ADB, int ANOps,
                                           TSQLiteProgressCallback ACb,
                                           void* AUserData)
 {
@@ -948,7 +948,7 @@ void __stdcall SCSQL_SetProgressCallback(HSQLiteDB ADB, int ANOps,
         sqlite3_progress_handler(MetaOrPrimary(LDB), 0, nullptr, nullptr);
 }
 
-void __stdcall SCSQL_SetBusyCallback(HSQLiteDB ADB, TSQLiteBusyCallback ACb,
+void __stdcall LumiSqlite_SetBusyCallback(HSQLiteDB ADB, TSQLiteBusyCallback ACb,
                                       void* AUserData)
 {
     if (!ADB) return;
@@ -972,7 +972,7 @@ void __stdcall SCSQL_SetBusyCallback(HSQLiteDB ADB, TSQLiteBusyCallback ACb,
     }
 }
 
-void __stdcall SCSQL_Interrupt(HSQLiteDB ADB)
+void __stdcall LumiSqlite_Interrupt(HSQLiteDB ADB)
 {
     if (!ADB) return;
     auto* LDB = static_cast<SQLiteDB*>(ADB);
@@ -983,13 +983,13 @@ void __stdcall SCSQL_Interrupt(HSQLiteDB ADB)
    API — Script Execution (multi-statement)
    ══════════════════════════════════════════════════════════════════ */
 
-int __stdcall SCSQL_ExecuteScript(HSQLiteDB ADB, const wchar_t* ASQL,
+int __stdcall LumiSqlite_ExecuteScript(HSQLiteDB ADB, const wchar_t* ASQL,
                                    TSQLiteScriptCallback AOnResult,
                                    TSQLiteScriptErrorCallback AOnError,
                                    void* AUserData)
 {
     if (!ADB || !ASQL)
-        return SCSQL_MISUSE;
+        return LumiSqlite_MISUSE;
 
     auto* LDB = static_cast<SQLiteDB*>(ADB);
     std::string LSql = WideToUtf8(ASQL);
@@ -1135,8 +1135,8 @@ int __stdcall SCSQL_ExecuteScript(HSQLiteDB ADB, const wchar_t* ASQL,
 
 /* 기본 cipher 이름. CMakeLists 의 CODEC_TYPE(=CODEC_TYPE_CHACHA20) 과 일치해야 한다.
    여기를 바꾸면 기존 DB 를 열 수 없게 되므로 배포 후에는 바꾸지 않는다. */
-#ifndef SC_DEFAULT_CIPHER_NAME
-#define SC_DEFAULT_CIPHER_NAME "chacha20"
+#ifndef LUMI_DEFAULT_CIPHER_NAME
+#define LUMI_DEFAULT_CIPHER_NAME "chacha20"
 #endif
 
 /* 기본 cipher 인덱스(1-based).
@@ -1155,7 +1155,7 @@ static int GetDefaultCipherIndex()
     for (int I = 1; I <= LCount; I++)
     {
         const char* LName = sqlite3mc_cipher_name(I);
-        if (LName && _stricmp(LName, SC_DEFAULT_CIPHER_NAME) == 0)
+        if (LName && _stricmp(LName, LUMI_DEFAULT_CIPHER_NAME) == 0)
         {
             LCached = I;
             return LCached;
@@ -1166,7 +1166,7 @@ static int GetDefaultCipherIndex()
     return LCached;
 }
 
-SC_API int __stdcall SCSQL_Key(HSQLiteDB ADB, const wchar_t* AKey)
+LUMI_API int __stdcall LumiSqlite_Key(HSQLiteDB ADB, const wchar_t* AKey)
 {
     auto* LDB = static_cast<SQLiteDB*>(ADB);
     if (!LDB || !LDB->primary)
@@ -1209,7 +1209,7 @@ SC_API int __stdcall SCSQL_Key(HSQLiteDB ADB, const wchar_t* AKey)
     return SQLITE_OK;
 }
 
-SC_API int __stdcall SCSQL_ReKey(HSQLiteDB ADB, const wchar_t* ANewKey)
+LUMI_API int __stdcall LumiSqlite_ReKey(HSQLiteDB ADB, const wchar_t* ANewKey)
 {
     auto* LDB = static_cast<SQLiteDB*>(ADB);
     if (!LDB || !LDB->primary)
@@ -1233,7 +1233,7 @@ SC_API int __stdcall SCSQL_ReKey(HSQLiteDB ADB, const wchar_t* ANewKey)
     return LRC;
 }
 
-SC_API int __stdcall SCSQL_IsEncrypted(const wchar_t* AFilePath)
+LUMI_API int __stdcall LumiSqlite_IsEncrypted(const wchar_t* AFilePath)
 {
     if (!AFilePath)
         return -1;
@@ -1277,7 +1277,7 @@ SC_API int __stdcall SCSQL_IsEncrypted(const wchar_t* AFilePath)
     return LResult;
 }
 
-SC_API int __stdcall SCSQL_ConfigCipher(HSQLiteDB ADB,
+LUMI_API int __stdcall LumiSqlite_ConfigCipher(HSQLiteDB ADB,
                                          const wchar_t* ACipher,
                                          const wchar_t* AParamName,
                                          int AValue)
@@ -1292,12 +1292,12 @@ SC_API int __stdcall SCSQL_ConfigCipher(HSQLiteDB ADB,
     return sqlite3mc_config_cipher(LDB->primary, LCipher.c_str(), LParam.c_str(), AValue);
 }
 
-SC_API int __stdcall SCSQL_CipherCount(void)
+LUMI_API int __stdcall LumiSqlite_CipherCount(void)
 {
     return sqlite3mc_cipher_count();
 }
 
-SC_API void __stdcall SCSQL_CipherName(int AIndex, wchar_t* ABuf, int ABufLen)
+LUMI_API void __stdcall LumiSqlite_CipherName(int AIndex, wchar_t* ABuf, int ABufLen)
 {
     const char* LName = sqlite3mc_cipher_name(AIndex + 1);  // 1-based internally
     if (LName)
@@ -1321,7 +1321,7 @@ struct SQLiteBackup {
     SQLiteDB*       srcDB;
 };
 
-HSQLiteBackup __stdcall SCSQL_BackupInit(HSQLiteDB ADB, const wchar_t* ADestPath)
+HSQLiteBackup __stdcall LumiSqlite_BackupInit(HSQLiteDB ADB, const wchar_t* ADestPath)
 {
     if (!ADB || !ADestPath)
         return nullptr;
@@ -1355,16 +1355,16 @@ HSQLiteBackup __stdcall SCSQL_BackupInit(HSQLiteDB ADB, const wchar_t* ADestPath
     return static_cast<HSQLiteBackup>(LHandle);
 }
 
-int __stdcall SCSQL_BackupStep(HSQLiteBackup ABackup, int ANPages)
+int __stdcall LumiSqlite_BackupStep(HSQLiteBackup ABackup, int ANPages)
 {
-    if (!ABackup) return SCSQL_MISUSE;
+    if (!ABackup) return LumiSqlite_MISUSE;
     auto* LBk = static_cast<SQLiteBackup*>(ABackup);
     return sqlite3_backup_step(LBk->backup, ANPages);
 }
 
-int __stdcall SCSQL_BackupFinish(HSQLiteBackup ABackup)
+int __stdcall LumiSqlite_BackupFinish(HSQLiteBackup ABackup)
 {
-    if (!ABackup) return SCSQL_MISUSE;
+    if (!ABackup) return LumiSqlite_MISUSE;
     auto* LBk = static_cast<SQLiteBackup*>(ABackup);
 
     int LRC = sqlite3_backup_finish(LBk->backup);
@@ -1373,32 +1373,32 @@ int __stdcall SCSQL_BackupFinish(HSQLiteBackup ABackup)
     return LRC;
 }
 
-int __stdcall SCSQL_BackupRemaining(HSQLiteBackup ABackup)
+int __stdcall LumiSqlite_BackupRemaining(HSQLiteBackup ABackup)
 {
     if (!ABackup) return 0;
     return sqlite3_backup_remaining(static_cast<SQLiteBackup*>(ABackup)->backup);
 }
 
-int __stdcall SCSQL_BackupPageCount(HSQLiteBackup ABackup)
+int __stdcall LumiSqlite_BackupPageCount(HSQLiteBackup ABackup)
 {
     if (!ABackup) return 0;
     return sqlite3_backup_pagecount(static_cast<SQLiteBackup*>(ABackup)->backup);
 }
 
-int __stdcall SCSQL_BackupToFile(HSQLiteDB ADB, const wchar_t* ADestPath)
+int __stdcall LumiSqlite_BackupToFile(HSQLiteDB ADB, const wchar_t* ADestPath)
 {
-    HSQLiteBackup LBk = SCSQL_BackupInit(ADB, ADestPath);
-    if (!LBk) return SCSQL_ERROR;
+    HSQLiteBackup LBk = LumiSqlite_BackupInit(ADB, ADestPath);
+    if (!LBk) return LumiSqlite_ERROR;
 
-    int LRC = SCSQL_BackupStep(LBk, -1);
-    int LFinal = SCSQL_BackupFinish(LBk);
+    int LRC = LumiSqlite_BackupStep(LBk, -1);
+    int LFinal = LumiSqlite_BackupFinish(LBk);
 
-    return (LRC == SCSQL_DONE) ? LFinal : LRC;
+    return (LRC == LumiSqlite_DONE) ? LFinal : LRC;
 }
 
-int __stdcall SCSQL_RestoreFromFile(HSQLiteDB ADB, const wchar_t* ASrcPath)
+int __stdcall LumiSqlite_RestoreFromFile(HSQLiteDB ADB, const wchar_t* ASrcPath)
 {
-    if (!ADB || !ASrcPath) return SCSQL_MISUSE;
+    if (!ADB || !ASrcPath) return LumiSqlite_MISUSE;
 
     auto* LDB = static_cast<SQLiteDB*>(ADB);
     std::string LPath = WideToUtf8(ASrcPath);
@@ -1418,7 +1418,7 @@ int __stdcall SCSQL_RestoreFromFile(HSQLiteDB ADB, const wchar_t* ASrcPath)
     {
         SetError(LDB, sqlite3_errcode(LDB->primary), sqlite3_errmsg(LDB->primary));
         sqlite3_close(LSrc);
-        return SCSQL_ERROR;
+        return LumiSqlite_ERROR;
     }
 
     LRC = sqlite3_backup_step(LBk, -1);
@@ -1432,10 +1432,10 @@ int __stdcall SCSQL_RestoreFromFile(HSQLiteDB ADB, const wchar_t* ASrcPath)
    API — WAL Checkpoint
    ══════════════════════════════════════════════════════════════════ */
 
-int __stdcall SCSQL_WalCheckpoint(HSQLiteDB ADB, int AMode,
+int __stdcall LumiSqlite_WalCheckpoint(HSQLiteDB ADB, int AMode,
                                    int* AOutLog, int* AOutCkpt)
 {
-    if (!ADB) return SCSQL_MISUSE;
+    if (!ADB) return LumiSqlite_MISUSE;
     auto* LDB = static_cast<SQLiteDB*>(ADB);
 
     int LLog = 0, LCkpt = 0;
@@ -1454,12 +1454,12 @@ int __stdcall SCSQL_WalCheckpoint(HSQLiteDB ADB, int AMode,
    API — Table Column Metadata
    ══════════════════════════════════════════════════════════════════ */
 
-int __stdcall SCSQL_TableColumnMetadata(HSQLiteDB ADB,
+int __stdcall LumiSqlite_TableColumnMetadata(HSQLiteDB ADB,
                                          const wchar_t* ATable,
                                          const wchar_t* AColumn,
                                          wchar_t* ABuf, int ABufLen)
 {
-    if (!ADB || !ATable || !AColumn) return SCSQL_MISUSE;
+    if (!ADB || !ATable || !AColumn) return LumiSqlite_MISUSE;
 
     auto* LDB = static_cast<SQLiteDB*>(ADB);
     std::string LTable = WideToUtf8(ATable);
@@ -1498,12 +1498,12 @@ int __stdcall SCSQL_TableColumnMetadata(HSQLiteDB ADB,
    API — BLOB I/O
    ══════════════════════════════════════════════════════════════════ */
 
-int __stdcall SCSQL_BlobOpen(HSQLiteDB ADB, const wchar_t* ATable,
+int __stdcall LumiSqlite_BlobOpen(HSQLiteDB ADB, const wchar_t* ATable,
                               const wchar_t* AColumn, int64_t ARowId,
                               int AWritable, HSQLiteBlob* AOutBlob)
 {
     if (!ADB || !ATable || !AColumn || !AOutBlob)
-        return SCSQL_MISUSE;
+        return LumiSqlite_MISUSE;
 
     *AOutBlob = nullptr;
     auto* LDB = static_cast<SQLiteDB*>(ADB);
@@ -1520,36 +1520,36 @@ int __stdcall SCSQL_BlobOpen(HSQLiteDB ADB, const wchar_t* ATable,
     }
 
     *AOutBlob = static_cast<HSQLiteBlob>(LBlob);
-    return SCSQL_OK;
+    return LumiSqlite_OK;
 }
 
-int __stdcall SCSQL_BlobRead(HSQLiteBlob ABlob, void* ABuf, int ASize, int AOffset)
+int __stdcall LumiSqlite_BlobRead(HSQLiteBlob ABlob, void* ABuf, int ASize, int AOffset)
 {
-    if (!ABlob || !ABuf) return SCSQL_MISUSE;
+    if (!ABlob || !ABuf) return LumiSqlite_MISUSE;
     return sqlite3_blob_read(static_cast<sqlite3_blob*>(ABlob), ABuf, ASize, AOffset);
 }
 
-int __stdcall SCSQL_BlobWrite(HSQLiteBlob ABlob, const void* AData, int ASize, int AOffset)
+int __stdcall LumiSqlite_BlobWrite(HSQLiteBlob ABlob, const void* AData, int ASize, int AOffset)
 {
-    if (!ABlob || !AData) return SCSQL_MISUSE;
+    if (!ABlob || !AData) return LumiSqlite_MISUSE;
     return sqlite3_blob_write(static_cast<sqlite3_blob*>(ABlob), AData, ASize, AOffset);
 }
 
-int __stdcall SCSQL_BlobClose(HSQLiteBlob ABlob)
+int __stdcall LumiSqlite_BlobClose(HSQLiteBlob ABlob)
 {
-    if (!ABlob) return SCSQL_MISUSE;
+    if (!ABlob) return LumiSqlite_MISUSE;
     return sqlite3_blob_close(static_cast<sqlite3_blob*>(ABlob));
 }
 
-int __stdcall SCSQL_BlobBytes(HSQLiteBlob ABlob)
+int __stdcall LumiSqlite_BlobBytes(HSQLiteBlob ABlob)
 {
     if (!ABlob) return 0;
     return sqlite3_blob_bytes(static_cast<sqlite3_blob*>(ABlob));
 }
 
-int __stdcall SCSQL_BlobReopen(HSQLiteBlob ABlob, int64_t ARowId)
+int __stdcall LumiSqlite_BlobReopen(HSQLiteBlob ABlob, int64_t ARowId)
 {
-    if (!ABlob) return SCSQL_MISUSE;
+    if (!ABlob) return LumiSqlite_MISUSE;
     return sqlite3_blob_reopen(static_cast<sqlite3_blob*>(ABlob), ARowId);
 }
 
@@ -1584,11 +1584,11 @@ static void AggFinalBridge(sqlite3_context* ACtx)
    API — User-Defined Functions
    ══════════════════════════════════════════════════════════════════ */
 
-int __stdcall SCSQL_CreateScalarFunction(HSQLiteDB ADB, const wchar_t* AName,
+int __stdcall LumiSqlite_CreateScalarFunction(HSQLiteDB ADB, const wchar_t* AName,
                                           int ANArgs, TSQLiteScalarFunc AFunc,
                                           void* AUserData)
 {
-    if (!ADB || !AName) return SCSQL_MISUSE;
+    if (!ADB || !AName) return LumiSqlite_MISUSE;
     auto* LDB = static_cast<SQLiteDB*>(ADB);
 
     auto* LData = new UserFuncData();
@@ -1607,16 +1607,16 @@ int __stdcall SCSQL_CreateScalarFunction(HSQLiteDB ADB, const wchar_t* AName,
         return LRC;
     }
 
-    return SCSQL_OK;
+    return LumiSqlite_OK;
 }
 
-int __stdcall SCSQL_CreateAggregateFunction(HSQLiteDB ADB, const wchar_t* AName,
+int __stdcall LumiSqlite_CreateAggregateFunction(HSQLiteDB ADB, const wchar_t* AName,
                                              int ANArgs,
                                              TSQLiteAggStepFunc AStep,
                                              TSQLiteAggFinalFunc AFinal,
                                              void* AUserData)
 {
-    if (!ADB || !AName) return SCSQL_MISUSE;
+    if (!ADB || !AName) return LumiSqlite_MISUSE;
     auto* LDB = static_cast<SQLiteDB*>(ADB);
 
     auto* LData = new UserFuncData();
@@ -1635,12 +1635,12 @@ int __stdcall SCSQL_CreateAggregateFunction(HSQLiteDB ADB, const wchar_t* AName,
         return LRC;
     }
 
-    return SCSQL_OK;
+    return LumiSqlite_OK;
 }
 
-int __stdcall SCSQL_DeleteFunction(HSQLiteDB ADB, const wchar_t* AName, int ANArgs)
+int __stdcall LumiSqlite_DeleteFunction(HSQLiteDB ADB, const wchar_t* AName, int ANArgs)
 {
-    if (!ADB || !AName) return SCSQL_MISUSE;
+    if (!ADB || !AName) return LumiSqlite_MISUSE;
     auto* LDB = static_cast<SQLiteDB*>(ADB);
 
     std::string LName = WideToUtf8(AName);
@@ -1652,43 +1652,43 @@ int __stdcall SCSQL_DeleteFunction(HSQLiteDB ADB, const wchar_t* AName, int ANAr
         return LRC;
     }
 
-    return SCSQL_OK;
+    return LumiSqlite_OK;
 }
 
 /* ── Value getters ── */
 
-int __stdcall SCSQL_ValueType(HSQLiteValue AVal)
+int __stdcall LumiSqlite_ValueType(HSQLiteValue AVal)
 {
-    if (!AVal) return SCSQL_NULL;
+    if (!AVal) return LumiSqlite_NULL;
     return sqlite3_value_type(static_cast<sqlite3_value*>(AVal));
 }
 
-int64_t __stdcall SCSQL_ValueInt64(HSQLiteValue AVal)
+int64_t __stdcall LumiSqlite_ValueInt64(HSQLiteValue AVal)
 {
     if (!AVal) return 0;
     return sqlite3_value_int64(static_cast<sqlite3_value*>(AVal));
 }
 
-double __stdcall SCSQL_ValueDouble(HSQLiteValue AVal)
+double __stdcall LumiSqlite_ValueDouble(HSQLiteValue AVal)
 {
     if (!AVal) return 0.0;
     return sqlite3_value_double(static_cast<sqlite3_value*>(AVal));
 }
 
-const wchar_t* __stdcall SCSQL_ValueText(HSQLiteValue AVal)
+const wchar_t* __stdcall LumiSqlite_ValueText(HSQLiteValue AVal)
 {
     if (!AVal) return L"";
     const void* LText = sqlite3_value_text16(static_cast<sqlite3_value*>(AVal));
     return LText ? static_cast<const wchar_t*>(LText) : L"";
 }
 
-const void* __stdcall SCSQL_ValueBlob(HSQLiteValue AVal)
+const void* __stdcall LumiSqlite_ValueBlob(HSQLiteValue AVal)
 {
     if (!AVal) return nullptr;
     return sqlite3_value_blob(static_cast<sqlite3_value*>(AVal));
 }
 
-int __stdcall SCSQL_ValueBytes(HSQLiteValue AVal)
+int __stdcall LumiSqlite_ValueBytes(HSQLiteValue AVal)
 {
     if (!AVal) return 0;
     return sqlite3_value_bytes(static_cast<sqlite3_value*>(AVal));
@@ -1696,25 +1696,25 @@ int __stdcall SCSQL_ValueBytes(HSQLiteValue AVal)
 
 /* ── Result setters ── */
 
-void __stdcall SCSQL_ResultNull(HSQLiteContext ACtx)
+void __stdcall LumiSqlite_ResultNull(HSQLiteContext ACtx)
 {
     if (!ACtx) return;
     sqlite3_result_null(static_cast<sqlite3_context*>(ACtx));
 }
 
-void __stdcall SCSQL_ResultInt64(HSQLiteContext ACtx, int64_t AValue)
+void __stdcall LumiSqlite_ResultInt64(HSQLiteContext ACtx, int64_t AValue)
 {
     if (!ACtx) return;
     sqlite3_result_int64(static_cast<sqlite3_context*>(ACtx), AValue);
 }
 
-void __stdcall SCSQL_ResultDouble(HSQLiteContext ACtx, double AValue)
+void __stdcall LumiSqlite_ResultDouble(HSQLiteContext ACtx, double AValue)
 {
     if (!ACtx) return;
     sqlite3_result_double(static_cast<sqlite3_context*>(ACtx), AValue);
 }
 
-void __stdcall SCSQL_ResultText(HSQLiteContext ACtx, const wchar_t* AValue)
+void __stdcall LumiSqlite_ResultText(HSQLiteContext ACtx, const wchar_t* AValue)
 {
     if (!ACtx) return;
     if (!AValue)
@@ -1726,7 +1726,7 @@ void __stdcall SCSQL_ResultText(HSQLiteContext ACtx, const wchar_t* AValue)
                            -1, SQLITE_TRANSIENT);
 }
 
-void __stdcall SCSQL_ResultBlob(HSQLiteContext ACtx, const void* AData, int ASize)
+void __stdcall LumiSqlite_ResultBlob(HSQLiteContext ACtx, const void* AData, int ASize)
 {
     if (!ACtx) return;
     if (!AData || ASize <= 0)
@@ -1737,7 +1737,7 @@ void __stdcall SCSQL_ResultBlob(HSQLiteContext ACtx, const void* AData, int ASiz
     sqlite3_result_blob(static_cast<sqlite3_context*>(ACtx), AData, ASize, SQLITE_TRANSIENT);
 }
 
-void __stdcall SCSQL_ResultError(HSQLiteContext ACtx, const wchar_t* AMsg)
+void __stdcall LumiSqlite_ResultError(HSQLiteContext ACtx, const wchar_t* AMsg)
 {
     if (!ACtx) return;
     if (!AMsg)
@@ -1750,7 +1750,7 @@ void __stdcall SCSQL_ResultError(HSQLiteContext ACtx, const wchar_t* AMsg)
 
 /* ── Aggregate context ── */
 
-void* __stdcall SCSQL_AggregateContext(HSQLiteContext ACtx, int ASize)
+void* __stdcall LumiSqlite_AggregateContext(HSQLiteContext ACtx, int ASize)
 {
     if (!ACtx) return nullptr;
     return sqlite3_aggregate_context(static_cast<sqlite3_context*>(ACtx), ASize);
@@ -1769,10 +1769,10 @@ static int CollationBridge(void* AUserData, int ALenA, const void* AA,
     return 0;
 }
 
-int __stdcall SCSQL_CreateCollation(HSQLiteDB ADB, const wchar_t* AName,
+int __stdcall LumiSqlite_CreateCollation(HSQLiteDB ADB, const wchar_t* AName,
                                      TSQLiteCollationFunc AFunc, void* AUserData)
 {
-    if (!ADB || !AName) return SCSQL_MISUSE;
+    if (!ADB || !AName) return LumiSqlite_MISUSE;
     auto* LDB = static_cast<SQLiteDB*>(ADB);
 
     auto* LData = new UserCollData();
@@ -1789,7 +1789,7 @@ int __stdcall SCSQL_CreateCollation(HSQLiteDB ADB, const wchar_t* AName,
         return LRC;
     }
 
-    return SCSQL_OK;
+    return LumiSqlite_OK;
 }
 
 /* ══════════════════════════════════════════════════════════════════
@@ -1825,7 +1825,7 @@ static void RollbackHookBridge(void* AUserData)
         LDB->rollbackCb(LDB->rollbackUserData);
 }
 
-void __stdcall SCSQL_SetUpdateHook(HSQLiteDB ADB, TSQLiteUpdateCallback ACb,
+void __stdcall LumiSqlite_SetUpdateHook(HSQLiteDB ADB, TSQLiteUpdateCallback ACb,
                                     void* AUserData)
 {
     if (!ADB) return;
@@ -1839,7 +1839,7 @@ void __stdcall SCSQL_SetUpdateHook(HSQLiteDB ADB, TSQLiteUpdateCallback ACb,
         sqlite3_update_hook(LDB->primary, nullptr, nullptr);
 }
 
-void __stdcall SCSQL_SetCommitHook(HSQLiteDB ADB, TSQLiteCommitCallback ACb,
+void __stdcall LumiSqlite_SetCommitHook(HSQLiteDB ADB, TSQLiteCommitCallback ACb,
                                     void* AUserData)
 {
     if (!ADB) return;
@@ -1853,7 +1853,7 @@ void __stdcall SCSQL_SetCommitHook(HSQLiteDB ADB, TSQLiteCommitCallback ACb,
         sqlite3_commit_hook(LDB->primary, nullptr, nullptr);
 }
 
-void __stdcall SCSQL_SetRollbackHook(HSQLiteDB ADB, TSQLiteRollbackCallback ACb,
+void __stdcall LumiSqlite_SetRollbackHook(HSQLiteDB ADB, TSQLiteRollbackCallback ACb,
                                       void* AUserData)
 {
     if (!ADB) return;
@@ -1871,7 +1871,7 @@ void __stdcall SCSQL_SetRollbackHook(HSQLiteDB ADB, TSQLiteRollbackCallback ACb,
    API — Serialize / Deserialize
    ══════════════════════════════════════════════════════════════════ */
 
-void* __stdcall SCSQL_Serialize(HSQLiteDB ADB, int64_t* AOutSize)
+void* __stdcall LumiSqlite_Serialize(HSQLiteDB ADB, int64_t* AOutSize)
 {
     if (!ADB || !AOutSize) return nullptr;
     auto* LDB = static_cast<SQLiteDB*>(ADB);
@@ -1883,16 +1883,16 @@ void* __stdcall SCSQL_Serialize(HSQLiteDB ADB, int64_t* AOutSize)
     return static_cast<void*>(LData);
 }
 
-int __stdcall SCSQL_Deserialize(HSQLiteDB ADB, const void* AData, int64_t ASize)
+int __stdcall LumiSqlite_Deserialize(HSQLiteDB ADB, const void* AData, int64_t ASize)
 {
-    if (!ADB || !AData || ASize <= 0) return SCSQL_MISUSE;
+    if (!ADB || !AData || ASize <= 0) return LumiSqlite_MISUSE;
     auto* LDB = static_cast<SQLiteDB*>(ADB);
 
     /* SQLite takes ownership of the buffer for SQLITE_DESERIALIZE_FREEONCLOSE,
        so we must allocate a copy with sqlite3_malloc64. */
     unsigned char* LCopy = static_cast<unsigned char*>(sqlite3_malloc64(ASize));
     if (!LCopy)
-        return SCSQL_NOMEM;
+        return LumiSqlite_NOMEM;
 
     memcpy(LCopy, AData, static_cast<size_t>(ASize));
 
@@ -1904,10 +1904,10 @@ int __stdcall SCSQL_Deserialize(HSQLiteDB ADB, const void* AData, int64_t ASize)
         return LRC;
     }
 
-    return SCSQL_OK;
+    return LumiSqlite_OK;
 }
 
-void __stdcall SCSQL_Free(void* APtr)
+void __stdcall LumiSqlite_Free(void* APtr)
 {
     if (APtr)
         sqlite3_free(APtr);
@@ -1917,15 +1917,15 @@ void __stdcall SCSQL_Free(void* APtr)
    Comment / Metadata
    ══════════════════════════════════════════════════════════════════ */
 
-int __stdcall SCSQL_CommentExists(HSQLiteDB ADB)
+int __stdcall LumiSqlite_CommentExists(HSQLiteDB ADB)
 {
     if (!ADB) return 0;
     return MetaCommentExists(static_cast<SQLiteDB*>(ADB)) ? 1 : 0;
 }
 
-int __stdcall SCSQL_CommentEnsure(HSQLiteDB ADB)
+int __stdcall LumiSqlite_CommentEnsure(HSQLiteDB ADB)
 {
-    if (!ADB) return SCSQL_MISUSE;
+    if (!ADB) return LumiSqlite_MISUSE;
     auto* LDB = static_cast<SQLiteDB*>(ADB);
     int LRC = MetaCommentEnsure(LDB);
     if (LRC != SQLITE_OK)
@@ -1933,11 +1933,11 @@ int __stdcall SCSQL_CommentEnsure(HSQLiteDB ADB)
     return LRC;
 }
 
-int __stdcall SCSQL_CommentSet(HSQLiteDB ADB, const wchar_t* AType,
+int __stdcall LumiSqlite_CommentSet(HSQLiteDB ADB, const wchar_t* AType,
                                 const wchar_t* AName, const wchar_t* ASubName,
                                 const wchar_t* AComment)
 {
-    if (!ADB) return SCSQL_MISUSE;
+    if (!ADB) return LumiSqlite_MISUSE;
     auto* LDB = static_cast<SQLiteDB*>(ADB);
     int LRC = MetaCommentSet(LDB, AType, AName, ASubName, AComment);
     if (LRC != SQLITE_OK)
@@ -1945,7 +1945,7 @@ int __stdcall SCSQL_CommentSet(HSQLiteDB ADB, const wchar_t* AType,
     return LRC;
 }
 
-int __stdcall SCSQL_CommentGet(HSQLiteDB ADB, const wchar_t* AType,
+int __stdcall LumiSqlite_CommentGet(HSQLiteDB ADB, const wchar_t* AType,
                                 const wchar_t* AName, const wchar_t* ASubName,
                                 wchar_t* ABuf, int ABufLen)
 {
@@ -1955,7 +1955,7 @@ int __stdcall SCSQL_CommentGet(HSQLiteDB ADB, const wchar_t* AType,
     return CopyToBuffer(LResult, ABuf, ABufLen);
 }
 
-int __stdcall SCSQL_CommentList(HSQLiteDB ADB, const wchar_t* AType,
+int __stdcall LumiSqlite_CommentList(HSQLiteDB ADB, const wchar_t* AType,
                                  const wchar_t* AName,
                                  wchar_t* ABuf, int ABufLen)
 {
@@ -1967,12 +1967,12 @@ int __stdcall SCSQL_CommentList(HSQLiteDB ADB, const wchar_t* AType,
 
 /* ── Recovery ── */
 
-int __stdcall SCSQL_Recover(const wchar_t* ASrcPath,
+int __stdcall LumiSqlite_Recover(const wchar_t* ASrcPath,
                              const wchar_t* ADestPath,
                              const wchar_t* APassword,
                              wchar_t* ABuf, int ABufLen)
 {
-    if (!ASrcPath || !ADestPath) return SCSQL_MISUSE;
+    if (!ASrcPath || !ADestPath) return LumiSqlite_MISUSE;
 
     auto LSrc = WideToUtf8(ASrcPath);
     auto LDest = WideToUtf8(ADestPath);
@@ -1992,7 +1992,7 @@ int __stdcall SCSQL_Recover(const wchar_t* ASrcPath,
     if (APassword && APassword[0]) {
         auto LPwd = WideToUtf8(APassword);
         /* 하드코딩 1 은 cipher 목록의 첫 항목(aes128cbc)을 가리켜, 기본 cipher 로
-           만든 DB 를 열지 못한다. SCSQL_Key 와 같은 값을 써야 한다. */
+           만든 DB 를 열지 못한다. LumiSqlite_Key 와 같은 값을 써야 한다. */
         sqlite3mc_config(LSrcDB, "default:cipher", GetDefaultCipherIndex());
         sqlite3_key(LSrcDB, LPwd.c_str(), (int)LPwd.size());
     }
@@ -2003,7 +2003,7 @@ int __stdcall SCSQL_Recover(const wchar_t* ASrcPath,
         auto LMsg = std::wstring(L"Failed to init recovery");
         CopyToBuffer(LMsg, ABuf, ABufLen);
         sqlite3_close(LSrcDB);
-        return SCSQL_ERROR;
+        return LumiSqlite_ERROR;
     }
 
     sqlite3_recover_config(LRecover, SQLITE_RECOVER_LOST_AND_FOUND, "lost_and_found");
@@ -2023,5 +2023,5 @@ int __stdcall SCSQL_Recover(const wchar_t* ASrcPath,
     sqlite3_close(LSrcDB);
 
     CopyToBuffer(LLog, ABuf, ABufLen);
-    return LRC == SQLITE_OK ? SCSQL_OK : SCSQL_ERROR;
+    return LRC == SQLITE_OK ? LumiSqlite_OK : LumiSqlite_ERROR;
 }

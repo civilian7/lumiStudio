@@ -51,12 +51,12 @@ end;
 initialization
   Descriptions[0].Res := @SChartDescription; Descriptions[0].Name := 'SChartDescription';
   Descriptions[1].Res := @SMapViewDescription; Descriptions[1].Name := 'SMapViewDescription';
-  SCRegisterResStrings('Vcl.ChartReg', Descriptions);
+  RegisterLangStrings('Vcl.ChartReg', Descriptions);
 
 finalization
   { the strings live in this package: off the registries before it is unloaded }
   UnregisterComponentDescription(Vcl.Chart.TChart);
   UnregisterComponentDescription(Vcl.MapView.TMapView);
-  SCUnregisterResStrings(Descriptions);
+  UnregisterLangStrings(Descriptions);
 
 end.

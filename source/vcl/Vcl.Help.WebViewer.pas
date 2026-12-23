@@ -143,7 +143,7 @@ begin
 end;
 
 { %XX 를 UTF-8 바이트로 모아 글로 되돌린다. 「+」 는 그대로 둔다(주소의 경로 부분이라 빈칸이 아니다). }
-function SCHelpPercentDecode(const AText: string): string;
+function HelpPercentDecode(const AText: string): string;
 begin
   var LBytes: TBytes;
   SetLength(LBytes, 0);
@@ -178,14 +178,14 @@ end;
 { 「자세히 →」 링크. scmanual:03-내보내기#pdf 를 설명서 창으로 보낸다. }
 procedure THelpWebPopup.ViewerLinkClick(ASender: TObject; const AHref, AKind: string; ACtrl: Boolean);
 begin
-  if not AHref.StartsWith(SC_HELP_MANUAL_SCHEME, True) then
+  if not AHref.StartsWith(HELP_MANUAL_SCHEME, True) then
   begin
     Exit;
   end;
 
   { 주의: 마크다운 렌더러가 주소의 한글·빈칸을 퍼센트로 바꿔 내보낸다 — 풀지 않으면 「03-%EB%82%B4…」 를 찾다가 절을
     못 찾는다. }
-  var LAnchor := SCHelpPercentDecode(Copy(AHref, Length(SC_HELP_MANUAL_SCHEME) + 1, MaxInt));
+  var LAnchor := HelpPercentDecode(Copy(AHref, Length(HELP_MANUAL_SCHEME) + 1, MaxInt));
 
   { 주의: 여기서 팝업을 해제하지 않는다 — 지금 이 코드는 팝업 안의 뷰어가 부른 콜백이라,
     되감기며 해제된 객체에 쓰게 된다(UAF). 닫기는 THelpMode 에 맡기고(숨기기만 한다),

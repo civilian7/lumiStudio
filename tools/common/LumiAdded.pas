@@ -5,11 +5,12 @@ unit LumiAdded;
 
     { "paths": ["$(LUMI)/tools/common"],
       "packages": [ { "source": "source/server.fpk", "imageBase": "146000000" } ],
-      "programs": [ "source/host" ] }
+      "programs": [ "source/host" ],
+      "templates": [ "templates/service" ] }
 
   A package is built as the platform's own are, against the library alone (and units in paths; $(LUMI) is the
   platform's folder); a program is a project folder, built after
-  the packages. The folders are kept in lib\added.txt, which lumi lib does not empty: it builds them again at its end. *)
+  the packages; a template is a folder for the IDE's File > New > Project (bin\data\projects). The folders are kept in lib\added.txt, which lumi lib does not empty: it builds them again at its end. *)
 
 interface
 
@@ -21,7 +22,7 @@ type
   TAddedFolder = record
     Folder: string;
     Packages: TArray<TAddedPackage>;
-    Paths, Programs: TArray<string>;
+    Paths, Programs, Templates: TArray<string>;
   end;
 
 { raises when packages.json is not there or not as above }
@@ -74,6 +75,13 @@ begin
   end;
   for var I := 0 to Root.A['programs'].Count - 1 do
     Result.Programs := Result.Programs + [ExpandFileName(Result.Folder + Root.A['programs'].S[I])];
+  for var I := 0 to Root.A['templates'].Count - 1 do
+  begin
+    var Template := ExcludeTrailingPathDelimiter(ExpandFileName(Result.Folder + Root.A['templates'].S[I]));
+    if not FileExists(TPath.Combine(Template, 'template.json')) then
+      raise Exception.CreateFmt('%s: there is no template.json in %s', [FileName, Template]);
+    Result.Templates := Result.Templates + [Template];
+  end;
 end;
 
 function KnownLines(const AListFile: string): TArray<string>;

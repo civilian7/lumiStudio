@@ -198,7 +198,7 @@ class function TExcelImportRunner.ReadCellAsString(ASheet: HXlsxSheet; ARow, ACo
 var
   LBuf: array[0..4095] of WideChar;
 begin
-  if SCXLSX_GetCellAsString(ASheet, ARow, ACol, LBuf, Length(LBuf)) = SCXLSX_OK then
+  if XLSX_GetCellAsString(ASheet, ARow, ACol, LBuf, Length(LBuf)) = XLSX_OK then
     Result := WideString(PWideChar(@LBuf[0]))
   else
     Result := '';
@@ -335,7 +335,7 @@ var
 
 begin
   ARowsInserted := 0;
-  LSheet := SCXLSX_OpenSheet(ABook, ATable.SourceSheetIndex);
+  LSheet := XLSX_OpenSheet(ABook, ATable.SourceSheetIndex);
   if LSheet = nil then
     Exit;
 
@@ -381,8 +381,8 @@ begin
 
           LFirstCol := False;
           var LSrcCol := ATable.Columns[I].SourceColumnIndex + 1;
-          LCellType := SCXLSX_GetCellType(LSheet, LXlRow, LSrcCol);
-          if LCellType = SCXLSX_CELL_EMPTY then
+          LCellType := XLSX_GetCellType(LSheet, LXlRow, LSrcCol);
+          if LCellType = XLSX_CELL_EMPTY then
           begin
             LValSB.Append('NULL');
             Continue;
@@ -416,7 +416,7 @@ begin
       LValSB.Free;
     end;
   finally
-    SCXLSX_CloseSheet(LSheet);
+    XLSX_CloseSheet(LSheet);
   end;
 end;
 
@@ -439,7 +439,7 @@ begin
     Exit;
   end;
 
-  LBook := SCXLSX_Open(PWideChar(APlan.SourceWorkbook.FilePath));
+  LBook := XLSX_Open(PWideChar(APlan.SourceWorkbook.FilePath));
   if LBook = nil then
   begin
     Result.Error := 'Failed to open XLSX file';
@@ -512,7 +512,7 @@ begin
       end;
     end;
   finally
-    SCXLSX_Close(LBook);
+    XLSX_Close(LBook);
   end;
 end;
 

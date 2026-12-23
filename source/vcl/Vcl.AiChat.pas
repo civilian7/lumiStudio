@@ -1091,7 +1091,7 @@ begin
   var IsDone := False;
   FChat.DoLinkClick(AHref, IsDone);
   if not IsDone and (AHref.StartsWith('https://', True) or AHref.StartsWith('http://', True) or AHref.StartsWith('mailto:', True)) then
-    SCShellExecute(AHref);
+    ShellOpen(AHref);
 end;
 
 procedure TAiChatView.RunSpot(AItemNo, ASpotNo: Integer);
@@ -1973,9 +1973,9 @@ initialization
   AiChatResStrings[21].Res := @SAiChatTimedOut; AiChatResStrings[21].Name := 'SAiChatTimedOut';
   AiChatResStrings[22].Res := @SAiChatCancelled; AiChatResStrings[22].Name := 'SAiChatCancelled';
   AiChatResStrings[23].Res := @SAiChatInvalid; AiChatResStrings[23].Name := 'SAiChatInvalid';
-  SCRegisterResStrings('Vcl.AiChat', AiChatResStrings);
+  RegisterLangStrings('Vcl.AiChat', AiChatResStrings);
 
 finalization
-  SCUnregisterResStrings(AiChatResStrings);
+  UnregisterLangStrings(AiChatResStrings);
 
 end.

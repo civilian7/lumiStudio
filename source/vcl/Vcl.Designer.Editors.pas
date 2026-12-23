@@ -489,9 +489,9 @@ initialization
   Verbs[11].Res := @SVerbButtonsEditor; Verbs[11].Name := 'SVerbButtonsEditor';
   Verbs[12].Res := @SVerbMarkersEditor; Verbs[12].Name := 'SVerbMarkersEditor';
   Verbs[13].Res := @SVerbFooterItemsEditor; Verbs[13].Name := 'SVerbFooterItemsEditor';
-  SCRegisterResStrings('Vcl.Designer.Editors', Verbs);
+  RegisterLangStrings('Vcl.Designer.Editors', Verbs);
 
 finalization
-  SCUnregisterResStrings(Verbs);
+  UnregisterLangStrings(Verbs);
 
 end.

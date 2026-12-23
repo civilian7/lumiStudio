@@ -40,7 +40,7 @@ type
     FCursorColCount: Integer;
 
     function FetchRows(AStmt: HOdbcStmt; AResult: TQueryResult; AColCount, AMaxRows: Integer): Boolean;
-    { SCODBC_GetSqlState 를 예외-안전하게 감싸는 헬퍼. delayed import 실패를 삼킨다. }
+    { LumiOdbc_GetSqlState 를 예외-안전하게 감싸는 헬퍼. delayed import 실패를 삼킨다. }
     function SafeGetSqlState: string;
   protected
     { TBaseConnection 훅 — 타입이 있는 FDatabase 위임. }
@@ -82,7 +82,7 @@ type
     /// <summary>SQL을 문장 단위로 실행해 결과를 순서대로 반환하며, 실패한 결과를 포함하고 실행을 중단합니다.</summary>
     function  QueryMultiResult(const ASQL: string): TArray<TQueryResult>;
 
-    { ODBC 고유 — SCODBC_Begin/Commit/Rollback 직접 호출 형태라 베이스 override. }
+    { ODBC 고유 — LumiOdbc_Begin/Commit/Rollback 직접 호출 형태라 베이스 override. }
     /// <summary>ODBC 연결의 자동 커밋을 끄고 실패하면 EOdbcError를 발생시킵니다.</summary>
     procedure BeginTransaction; override;
     /// <summary>현재 트랜잭션을 확정하고 자동 커밋 복원을 시도합니다.</summary>
@@ -94,7 +94,7 @@ type
       savepoint 를 지원하는 ODBC 백엔드와 호환. SQL Server 는 ANSI savepoint 를
       지원하지 않으므로 MSSQL 전용 TMssqlConnection(Data.Sql.SQLServer.Provider)이
       SAVE TRANSACTION / no-op release / ROLLBACK TRANSACTION 으로 override 한다. }
-    { SCODBC_IsAutoCommit(SQL_ATTR_AUTOCOMMIT) 으로 정확 추적 — MSSQL provider 도 동일. }
+    { LumiOdbc_IsAutoCommit(SQL_ATTR_AUTOCOMMIT) 으로 정확 추적 — MSSQL provider 도 동일. }
     /// <summary>ODBC 연결의 자동 커밋이 꺼져 있으면 True를 반환합니다.</summary>
     function  InTransaction: Boolean; override;
     /// <summary>ODBC 연결에 쌓인 서버 정보 메시지를 꺼냅니다.</summary>
@@ -200,12 +200,12 @@ end;
 
 function TOdbcConnection.SafeGetSqlState: string;
 begin
-  { SCODBC_GetSqlState 는 delayed import — 구버전/축소 lumiodbc.dll 에 export 가
+  { LumiOdbc_GetSqlState 는 delayed import — 구버전/축소 lumiodbc.dll 에 export 가
     없으면 EExternalException 을 던져 (1) 원래의 prepare/step 에러를 가리고,
     (2) 함수 결과로 만들던 TQueryResult 를 미대입 상태로 누수시킨다.
     try/except 로 감싸 항상 안전한 문자열(또는 '')을 반환한다. }
   try
-    Result := string(SCODBC_GetSqlState(FDatabase.Handle));
+    Result := string(LumiOdbc_GetSqlState(FDatabase.Handle));
   except
     on E: Exception do
     begin
@@ -236,19 +236,19 @@ begin
 
   CloseCursor; { 스트리밍 커서 열려 있으면 먼저 닫음 — 연결 사용 중 오류 방지 }
 
-  LRC := SCODBC_Prepare(FDatabase.Handle, PWideChar(ASQL), LStmt);
-  if LRC <> SCODBC_OK then
+  LRC := LumiOdbc_Prepare(FDatabase.Handle, PWideChar(ASQL), LStmt);
+  if LRC <> LumiOdbc_OK then
   begin
     LResult.FSuccess := False;
-    LResult.FErrorMessage := string(SCODBC_GetErrorMessage(FDatabase.Handle));
-    LResult.FErrorCode := SCODBC_GetErrorCode(FDatabase.Handle);
+    LResult.FErrorMessage := string(LumiOdbc_GetErrorMessage(FDatabase.Handle));
+    LResult.FErrorCode := LumiOdbc_GetErrorCode(FDatabase.Handle);
     LResult.FSqlState := SafeGetSqlState;
     LResult.FElapsedMs := LSW.Elapsed.TotalMilliseconds;
     Exit;
   end;
 
   try
-    LColCount := SCODBC_ColumnCount(LStmt);
+    LColCount := LumiOdbc_ColumnCount(LStmt);
     LResult.FIsSelect := LColCount > 0;
     LResult.FSuccess := True;
 
@@ -257,21 +257,21 @@ begin
     SetLength(LResult.FColumnKinds, LColCount);
     for var I := 0 to LColCount - 1 do
     begin
-      LResult.FColumns[I] := string(SCODBC_ColumnName(LStmt, I));
+      LResult.FColumns[I] := string(LumiOdbc_ColumnName(LStmt, I));
       LResult.FColumnKinds[I] := ckText;
     end;
 
     { 행 데이터 }
     while True do
     begin
-      LRC := SCODBC_Step(LStmt);
-      if LRC = SCODBC_DONE then
+      LRC := LumiOdbc_Step(LStmt);
+      if LRC = LumiOdbc_DONE then
         Break;
 
-      if LRC <> SCODBC_ROW then
+      if LRC <> LumiOdbc_ROW then
       begin
-        LResult.FErrorMessage := string(SCODBC_GetErrorMessage(FDatabase.Handle));
-        LResult.FErrorCode := SCODBC_GetErrorCode(FDatabase.Handle);
+        LResult.FErrorMessage := string(LumiOdbc_GetErrorMessage(FDatabase.Handle));
+        LResult.FErrorCode := LumiOdbc_GetErrorCode(FDatabase.Handle);
         LResult.FSqlState := SafeGetSqlState;
         LResult.FSuccess := False;
         Break;
@@ -281,12 +281,12 @@ begin
       SetLength(LRow, LColCount);
       for var I := 0 to LColCount - 1 do
       begin
-        if SCODBC_ColumnIsNull(LStmt, I) <> 0 then
-          LRow[I] := SC_NULL_MARKER
+        if LumiOdbc_ColumnIsNull(LStmt, I) <> 0 then
+          LRow[I] := NULL_MARKER
         else
         begin
-          var LColType := SCODBC_ColumnType(LStmt, I);
-          var LText := SCODBC_ColumnText(LStmt, I);
+          var LColType := LumiOdbc_ColumnType(LStmt, I);
+          var LText := LumiOdbc_ColumnText(LStmt, I);
           if LText <> nil then
             LRow[I] := string(LText)
           else
@@ -296,10 +296,10 @@ begin
           if LResult.FRows.Count = 0 then
           begin
             case LColType of
-              SCODBC_INTEGER: LResult.FColumnKinds[I] := ckInteger;
-              SCODBC_FLOAT:   LResult.FColumnKinds[I] := ckFloat;
-              SCODBC_BLOB:    LResult.FColumnKinds[I] := ckBlob;
-              SCODBC_NULL:    LResult.FColumnKinds[I] := ckNull;
+              LumiOdbc_INTEGER: LResult.FColumnKinds[I] := ckInteger;
+              LumiOdbc_FLOAT:   LResult.FColumnKinds[I] := ckFloat;
+              LumiOdbc_BLOB:    LResult.FColumnKinds[I] := ckBlob;
+              LumiOdbc_NULL:    LResult.FColumnKinds[I] := ckNull;
             else
               LResult.FColumnKinds[I] := ckText;
             end;
@@ -310,9 +310,9 @@ begin
       LResult.FRows.Add(LRow);
     end;
 
-    LResult.FChanges := SCODBC_AffectedRows(FDatabase.Handle);
+    LResult.FChanges := LumiOdbc_AffectedRows(FDatabase.Handle);
   finally
-    SCODBC_Finalize(LStmt);
+    LumiOdbc_Finalize(LStmt);
   end;
 
   LResult.FElapsedMs := LSW.Elapsed.TotalMilliseconds;
@@ -330,12 +330,12 @@ begin
 
   CloseCursor; { 스트리밍 커서 열려 있으면 먼저 닫음 — 연결 사용 중 오류 방지 }
 
-  if SCODBC_Prepare(FDatabase.Handle, PWideChar(ASQL), LStmt) = SCODBC_OK then
+  if LumiOdbc_Prepare(FDatabase.Handle, PWideChar(ASQL), LStmt) = LumiOdbc_OK then
   try
-    if SCODBC_Step(LStmt) = SCODBC_ROW then
-      Result := SCODBC_ColumnInt64(LStmt, 0);
+    if LumiOdbc_Step(LStmt) = LumiOdbc_ROW then
+      Result := LumiOdbc_ColumnInt64(LStmt, 0);
   finally
-    SCODBC_Finalize(LStmt);
+    LumiOdbc_Finalize(LStmt);
   end;
 end;
 
@@ -351,16 +351,16 @@ begin
 
   CloseCursor; { 스트리밍 커서 열려 있으면 먼저 닫음 — 연결 사용 중 오류 방지 }
 
-  if SCODBC_Prepare(FDatabase.Handle, PWideChar(ASQL), LStmt) = SCODBC_OK then
+  if LumiOdbc_Prepare(FDatabase.Handle, PWideChar(ASQL), LStmt) = LumiOdbc_OK then
   try
-    if SCODBC_Step(LStmt) = SCODBC_ROW then
+    if LumiOdbc_Step(LStmt) = LumiOdbc_ROW then
     begin
-      var LText := SCODBC_ColumnText(LStmt, 0);
+      var LText := LumiOdbc_ColumnText(LStmt, 0);
       if LText <> nil then
         Result := string(LText);
     end;
   finally
-    SCODBC_Finalize(LStmt);
+    LumiOdbc_Finalize(LStmt);
   end;
 end;
 
@@ -390,39 +390,39 @@ begin
     LFinalSQL := ASQL;
 
   try
-    LRC := SCODBC_Prepare(FDatabase.Handle, PWideChar(LFinalSQL), LStmt);
-    if LRC <> SCODBC_OK then
+    LRC := LumiOdbc_Prepare(FDatabase.Handle, PWideChar(LFinalSQL), LStmt);
+    if LRC <> LumiOdbc_OK then
     begin
       if LFinalSQL <> ASQL then
       begin
         LFinalSQL := ASQL;
         LSourceTable := '';
-        LRC := SCODBC_Prepare(FDatabase.Handle, PWideChar(LFinalSQL), LStmt);
+        LRC := LumiOdbc_Prepare(FDatabase.Handle, PWideChar(LFinalSQL), LStmt);
       end;
     end;
 
-    if LRC <> SCODBC_OK then
+    if LRC <> LumiOdbc_OK then
     begin
-      Result.ErrorMessage := SCODBC_GetErrorMessage(FDatabase.Handle);
+      Result.ErrorMessage := LumiOdbc_GetErrorMessage(FDatabase.Handle);
       Result.SqlState := SafeGetSqlState;
       Exit;
     end;
 
     try
-      LColCount := SCODBC_ColumnCount(LStmt);
+      LColCount := LumiOdbc_ColumnCount(LStmt);
 
       { 컬럼 정보 수집 }
       var LCols: TArray<TResultColumn>;
       SetLength(LCols, LColCount);
       for var I := 0 to LColCount - 1 do
       begin
-        LText := SCODBC_ColumnName(LStmt, I);
+        LText := LumiOdbc_ColumnName(LStmt, I);
         if LText <> nil then
           LCols[I].Name := LText
         else
           LCols[I].Name := Format('col%d', [I]);
 
-        LText := SCODBC_ColumnDeclType(LStmt, I);
+        LText := LumiOdbc_ColumnDeclType(LStmt, I);
         if LText <> nil then
           LCols[I].DeclType := LText
         else
@@ -445,13 +445,13 @@ begin
       { 행 데이터 페치 }
       while True do
       begin
-        LRC := SCODBC_Step(LStmt);
-        if LRC = SCODBC_DONE then
+        LRC := LumiOdbc_Step(LStmt);
+        if LRC = LumiOdbc_DONE then
           Break;
 
-        if LRC <> SCODBC_ROW then
+        if LRC <> LumiOdbc_ROW then
         begin
-          Result.ErrorMessage := SCODBC_GetErrorMessage(FDatabase.Handle);
+          Result.ErrorMessage := LumiOdbc_GetErrorMessage(FDatabase.Handle);
           Result.SqlState := SafeGetSqlState;
           Exit;
         end;
@@ -459,15 +459,15 @@ begin
         SetLength(LRow, LColCount);
         for var I := 0 to LColCount - 1 do
         begin
-          if SCODBC_ColumnIsNull(LStmt, I) <> 0 then
-            LRow[I] := SC_NULL_MARKER
+          if LumiOdbc_ColumnIsNull(LStmt, I) <> 0 then
+            LRow[I] := NULL_MARKER
           else
           begin
-            var LColType := SCODBC_ColumnType(LStmt, I);
-            if LColType = SCODBC_BLOB then
+            var LColType := LumiOdbc_ColumnType(LStmt, I);
+            if LColType = LumiOdbc_BLOB then
             begin
-              var LBlobPtr := SCODBC_ColumnBlob(LStmt, I);
-              var LBlobSize := SCODBC_ColumnBytes(LStmt, I);
+              var LBlobPtr := LumiOdbc_ColumnBlob(LStmt, I);
+              var LBlobSize := LumiOdbc_ColumnBytes(LStmt, I);
               if (LBlobPtr <> nil) and (LBlobSize > 0) then
               begin
                 LRow[I] := Format('(BLOB %s)', [FormatHumanBytes(LBlobSize)]);
@@ -479,7 +479,7 @@ begin
                 LBlob.SourceColumn := LCols[I].Name;
                 if (LRowIdColIdx >= 0) and (LSourceTable <> '') then
                 begin
-                  LText := SCODBC_ColumnText(LStmt, LRowIdColIdx);
+                  LText := LumiOdbc_ColumnText(LStmt, LRowIdColIdx);
                   if LText <> nil then
                   begin
                     LBlob.RowKey := LText;
@@ -502,7 +502,7 @@ begin
             end
             else
             begin
-              LText := SCODBC_ColumnText(LStmt, I);
+              LText := LumiOdbc_ColumnText(LStmt, I);
               if LText <> nil then
                 LRow[I] := LText
               else
@@ -514,17 +514,17 @@ begin
         Result.Rows.Add(LRow);
       end;
 
-      Result.Changes := SCODBC_AffectedRows(FDatabase.Handle);
+      Result.Changes := LumiOdbc_AffectedRows(FDatabase.Handle);
       Result.Success := True;
     finally
-      SCODBC_Finalize(LStmt);
+      LumiOdbc_Finalize(LStmt);
     end;
   finally
     LSW.Stop;
     Result.ElapsedMs := LSW.Elapsed.TotalMilliseconds;
   end;
 
-  { SCODBC_Prepare 는 raw 핸들로 동작해 Database.Execute 를 우회하므로 DDL 무효화를
+  { LumiOdbc_Prepare 는 raw 핸들로 동작해 Database.Execute 를 우회하므로 DDL 무효화를
     여기서 보장한다. 실패한 statement 도 무효화 — DDL 이 부분 적용된 뒤 에러일 수
     있어 캐시를 보수적으로 버린다. }
   if TConnectionCommon.IsDDLStatement(ASQL) then
@@ -553,10 +553,10 @@ begin
   LSW := TStopwatch.StartNew;
 
   try
-    LRC := SCODBC_Prepare(FDatabase.Handle, PWideChar(LSQL), LStmt);
-    if LRC <> SCODBC_OK then
+    LRC := LumiOdbc_Prepare(FDatabase.Handle, PWideChar(LSQL), LStmt);
+    if LRC <> LumiOdbc_OK then
     begin
-      Result.ErrorMessage := SCODBC_GetErrorMessage(FDatabase.Handle);
+      Result.ErrorMessage := LumiOdbc_GetErrorMessage(FDatabase.Handle);
       Result.SqlState := SafeGetSqlState;
       Exit;
     end;
@@ -566,38 +566,38 @@ begin
       TConnectionCommon.BindParams(LOrdered,
         procedure(AIdx: Integer)
         begin
-          SCODBC_BindNull(LStmt, AIdx);
+          LumiOdbc_BindNull(LStmt, AIdx);
         end,
         procedure(AIdx: Integer; AValue: Int64)
         begin
-          SCODBC_BindInt64(LStmt, AIdx, AValue);
+          LumiOdbc_BindInt64(LStmt, AIdx, AValue);
         end,
         procedure(AIdx: Integer; AValue: Double)
         begin
-          SCODBC_BindDouble(LStmt, AIdx, AValue);
+          LumiOdbc_BindDouble(LStmt, AIdx, AValue);
         end,
         procedure(AIdx: Integer; AData: TBytes)
         begin
-          SCODBC_BindBlob(LStmt, AIdx, @AData[0], Length(AData));
+          LumiOdbc_BindBlob(LStmt, AIdx, @AData[0], Length(AData));
         end,
         procedure(AIdx: Integer; AValue: string)
         begin
-          SCODBC_BindText(LStmt, AIdx, PWideChar(AValue));
+          LumiOdbc_BindText(LStmt, AIdx, PWideChar(AValue));
         end);
 
-      LColCount := SCODBC_ColumnCount(LStmt);
+      LColCount := LumiOdbc_ColumnCount(LStmt);
 
       var LCols: TArray<TResultColumn>;
       SetLength(LCols, LColCount);
       for var I := 0 to LColCount - 1 do
       begin
-        LText := SCODBC_ColumnName(LStmt, I);
+        LText := LumiOdbc_ColumnName(LStmt, I);
         if LText <> nil then
           LCols[I].Name := LText
         else
           LCols[I].Name := Format('col%d', [I]);
 
-        LText := SCODBC_ColumnDeclType(LStmt, I);
+        LText := LumiOdbc_ColumnDeclType(LStmt, I);
         if LText <> nil then
           LCols[I].DeclType := LText
         else
@@ -608,13 +608,13 @@ begin
 
       while True do
       begin
-        LRC := SCODBC_Step(LStmt);
-        if LRC = SCODBC_DONE then
+        LRC := LumiOdbc_Step(LStmt);
+        if LRC = LumiOdbc_DONE then
           Break;
 
-        if LRC <> SCODBC_ROW then
+        if LRC <> LumiOdbc_ROW then
         begin
-          Result.ErrorMessage := SCODBC_GetErrorMessage(FDatabase.Handle);
+          Result.ErrorMessage := LumiOdbc_GetErrorMessage(FDatabase.Handle);
           Result.SqlState := SafeGetSqlState;
           Break;
         end;
@@ -622,11 +622,11 @@ begin
         SetLength(LRow, LColCount);
         for var I := 0 to LColCount - 1 do
         begin
-          if SCODBC_ColumnIsNull(LStmt, I) <> 0 then
-            LRow[I] := SC_NULL_MARKER
+          if LumiOdbc_ColumnIsNull(LStmt, I) <> 0 then
+            LRow[I] := NULL_MARKER
           else
           begin
-            LText := SCODBC_ColumnText(LStmt, I);
+            LText := LumiOdbc_ColumnText(LStmt, I);
             if LText <> nil then
               LRow[I] := LText
             else
@@ -639,10 +639,10 @@ begin
       if Result.ErrorMessage = '' then
       begin
         Result.Success := True;
-        Result.Changes := SCODBC_AffectedRows(FDatabase.Handle);
+        Result.Changes := LumiOdbc_AffectedRows(FDatabase.Handle);
       end;
     finally
-      SCODBC_Finalize(LStmt);
+      LumiOdbc_Finalize(LStmt);
     end;
   finally
     Result.ElapsedMs := LSW.Elapsed.TotalMilliseconds;
@@ -665,13 +665,13 @@ begin
 
   while True do
   begin
-    LRC := SCODBC_Step(AStmt);
-    if LRC = SCODBC_DONE then
+    LRC := LumiOdbc_Step(AStmt);
+    if LRC = LumiOdbc_DONE then
       Break;
 
-    if LRC <> SCODBC_ROW then
+    if LRC <> LumiOdbc_ROW then
     begin
-      AResult.ErrorMessage := SCODBC_GetErrorMessage(FDatabase.Handle);
+      AResult.ErrorMessage := LumiOdbc_GetErrorMessage(FDatabase.Handle);
       AResult.SqlState := SafeGetSqlState;
       Break;
     end;
@@ -679,21 +679,21 @@ begin
     SetLength(LRow, AColCount);
     for var I := 0 to AColCount - 1 do
     begin
-      var LIsNull := SCODBC_ColumnIsNull(AStmt, I) <> 0;
+      var LIsNull := LumiOdbc_ColumnIsNull(AStmt, I) <> 0;
       var LIsBlob := False;
       var LBlobPtr: Pointer := nil;
       var LBlobSize := 0;
       LText := nil;
       if not LIsNull then
       begin
-        LIsBlob := SCODBC_ColumnType(AStmt, I) = SCODBC_BLOB;
+        LIsBlob := LumiOdbc_ColumnType(AStmt, I) = LumiOdbc_BLOB;
         if LIsBlob then
         begin
-          LBlobPtr := SCODBC_ColumnBlob(AStmt, I);
-          LBlobSize := SCODBC_ColumnBytes(AStmt, I);
+          LBlobPtr := LumiOdbc_ColumnBlob(AStmt, I);
+          LBlobSize := LumiOdbc_ColumnBytes(AStmt, I);
         end
         else
-          LText := SCODBC_ColumnText(AStmt, I);
+          LText := LumiOdbc_ColumnText(AStmt, I);
       end;
 
       { 페이징 커서 — rowid 메타 없음, SourceTable/RowKey 비움(기본값). }
@@ -722,26 +722,26 @@ begin
 
   try
     try
-      LRC := SCODBC_Prepare(FDatabase.Handle, PWideChar(ASQL), FCursorStmt);
-      if LRC <> SCODBC_OK then
+      LRC := LumiOdbc_Prepare(FDatabase.Handle, PWideChar(ASQL), FCursorStmt);
+      if LRC <> LumiOdbc_OK then
       begin
-        Result.ErrorMessage := SCODBC_GetErrorMessage(FDatabase.Handle);
+        Result.ErrorMessage := LumiOdbc_GetErrorMessage(FDatabase.Handle);
         Result.SqlState := SafeGetSqlState;
         FCursorStmt := nil;
         Exit;
       end;
 
-      FCursorColCount := SCODBC_ColumnCount(FCursorStmt);
+      FCursorColCount := LumiOdbc_ColumnCount(FCursorStmt);
       SetLength(FCursorCols, FCursorColCount);
       for var I := 0 to FCursorColCount - 1 do
       begin
-        LText := SCODBC_ColumnName(FCursorStmt, I);
+        LText := LumiOdbc_ColumnName(FCursorStmt, I);
         if LText <> nil then
           FCursorCols[I].Name := LText
         else
           FCursorCols[I].Name := Format('col%d', [I]);
 
-        LText := SCODBC_ColumnDeclType(FCursorStmt, I);
+        LText := LumiOdbc_ColumnDeclType(FCursorStmt, I);
         if LText <> nil then
           FCursorCols[I].DeclType := LText
         else
@@ -760,14 +760,14 @@ begin
 
       if not LHasMore then
       begin
-        SCODBC_Finalize(FCursorStmt);
+        LumiOdbc_Finalize(FCursorStmt);
         FCursorStmt := nil;
       end;
 
       if Result.ErrorMessage = '' then
       begin
         Result.Success := True;
-        Result.Changes := SCODBC_AffectedRows(FDatabase.Handle);
+        Result.Changes := LumiOdbc_AffectedRows(FDatabase.Handle);
       end;
     except
       { 페치 중 예외 — 커서 finalize + 부분 결과 객체 해제 후 재전파. }
@@ -805,7 +805,7 @@ begin
 
     if not LHasMore then
     begin
-      SCODBC_Finalize(FCursorStmt);
+      LumiOdbc_Finalize(FCursorStmt);
       FCursorStmt := nil;
     end;
   except
@@ -820,7 +820,7 @@ procedure TOdbcConnection.CloseCursor;
 begin
   if FCursorStmt <> nil then
   begin
-    SCODBC_Finalize(FCursorStmt);
+    LumiOdbc_Finalize(FCursorStmt);
     FCursorStmt := nil;
   end;
 end;
@@ -833,8 +833,8 @@ end;
 procedure TOdbcConnection.BeginTransaction;
 begin
   var LStarted := TSqlTrace.Start;
-  if SCODBC_Begin(FDatabase.Handle) <> SCODBC_OK then
-    raise EOdbcError.Create(SCODBC_ERROR, SCODBC_GetErrorMessage(FDatabase.Handle));
+  if LumiOdbc_Begin(FDatabase.Handle) <> LumiOdbc_OK then
+    raise EOdbcError.Create(LumiOdbc_ERROR, LumiOdbc_GetErrorMessage(FDatabase.Handle));
 
   Inc(FTxDepth);   // 풀 dangling-tx 추적
   if TSqlTrace.Enabled then
@@ -844,8 +844,8 @@ end;
 procedure TOdbcConnection.Commit;
 begin
   var LStarted := TSqlTrace.Start;
-  if SCODBC_Commit(FDatabase.Handle) <> SCODBC_OK then
-    raise EOdbcError.Create(SCODBC_ERROR, SCODBC_GetErrorMessage(FDatabase.Handle));
+  if LumiOdbc_Commit(FDatabase.Handle) <> LumiOdbc_OK then
+    raise EOdbcError.Create(LumiOdbc_ERROR, LumiOdbc_GetErrorMessage(FDatabase.Handle));
 
   if FTxDepth > 0 then
     Dec(FTxDepth);
@@ -856,8 +856,8 @@ end;
 procedure TOdbcConnection.Rollback;
 begin
   var LStarted := TSqlTrace.Start;
-  if SCODBC_Rollback(FDatabase.Handle) <> SCODBC_OK then
-    raise EOdbcError.Create(SCODBC_ERROR, SCODBC_GetErrorMessage(FDatabase.Handle));
+  if LumiOdbc_Rollback(FDatabase.Handle) <> LumiOdbc_OK then
+    raise EOdbcError.Create(LumiOdbc_ERROR, LumiOdbc_GetErrorMessage(FDatabase.Handle));
 
   if FTxDepth > 0 then
     Dec(FTxDepth);
@@ -869,7 +869,7 @@ function TOdbcConnection.InTransaction: Boolean;
 begin
   if (FDatabase = nil) or (FDatabase.Handle = nil) then
     Exit(False);
-  Result := SCODBC_IsAutoCommit(FDatabase.Handle) = 0;
+  Result := LumiOdbc_IsAutoCommit(FDatabase.Handle) = 0;
 end;
 
 function TOdbcConnection.DrainServerMessages: string;
@@ -882,12 +882,12 @@ begin
     Exit;
   end;
 
-  { lumiodbc.dll 가 SCODBC_DrainInfoMessages export 시 활성화. 미빌드 DLL 인 경우
+  { lumiodbc.dll 가 LumiOdbc_DrainInfoMessages export 시 활성화. 미빌드 DLL 인 경우
     delayed external 호출 실패를 try/except 로 보호. }
   try
     { 반환 길이(WideChar 수)를 받아 clamp 후 SetString — DLL 이 버퍼를 가득 채우고 종단
       NUL 을 안 넣으면 'Result := LBuf'(NUL 스캔) 가 스택 배열 밖을 읽는다. PG 형제와 동일. }
-    var LLen := SCODBC_DrainInfoMessages(FDatabase.Handle, @LBuf[0], Length(LBuf));
+    var LLen := LumiOdbc_DrainInfoMessages(FDatabase.Handle, @LBuf[0], Length(LBuf));
     if LLen > 0 then
     begin
       if LLen > Length(LBuf) then

@@ -443,7 +443,7 @@ type
     /// <summary>글자색. <c>clNone</c>(기본)이면 스타일시트·테마를 따른다.</summary>
     /// <remarks>
     ///   주의: <b><c>Font.Color</c> 는 이 컨트롤에서 <u>아무 뜻이 없다</u>.</b> 그리기가 색을
-    ///   <b>스타일시트 → 테마</b> 순으로 푸는데(<c>SCResolveColor</c>), 그 어느 쪽도
+    ///   <b>스타일시트 → 테마</b> 순으로 푸는데(<c>ResolveStyleColor</c>), 그 어느 쪽도
     ///   <c>Font.Color</c> 를 보지 않는다 — 그래서 <c>Font.Color := …</c> 는 <b>오류도 없이
     ///   조용히 무시</b>된다. 색을 바꾸려면 이 속성을 쓴다.
     ///   주의: <b>테마가 먼저다</b> — 기본값을 그대로 두면 테마를 바꿀 때 글자도 따라온다.
@@ -615,7 +615,7 @@ type
 ///   <c>file:</c>·UNC 경로·실행 파일·악용이 알려진 스킴(<c>javascript:</c>·<c>ms-msdt:</c>·<c>search-ms:</c> 등)은 열지 않는다.
 ///   그 밖의 주소(http·https·mailto·앱 전용 스킴·실행 파일이 아닌 로컬 경로)는 지금처럼 연다.
 /// </remarks>
-function SCIsSafeLinkTarget(const AUrl: string): Boolean;
+function IsSafeLinkTarget(const AUrl: string): Boolean;
 
 resourcestring
   SLabelsHelpKindInternalFormat = 'THelpLabel(%s): hkInternal 은 앱이 OnBeforeOpen 에서 처리해야 합니다 — 대상 %s';
@@ -674,12 +674,12 @@ begin
   Result.Assign(AFont);
   if AStyle.FontName <> '' then
     Result.Name := AStyle.FontName
-  else if (SCRootFontName <> '') and SameText(AFont.Name, SLang('system.font')) then
-    Result.Name := SCRootFontName;
+  else if (SheetRootFontName <> '') and SameText(AFont.Name, SLang('system.font')) then
+    Result.Name := SheetRootFontName;
   if AStyle.FontSize >= 0 then
     Result.Size := AStyle.FontSize
-  else if (SCRootFontSize > 0) and (AFont.Size = 9) then
-    Result.Size := SCRootFontSize;
+  else if (SheetRootFontSize > 0) and (AFont.Size = 9) then
+    Result.Size := SheetRootFontSize;
   if AStyle.FontStyleSet then
     Result.Style := AStyle.FontStyle;
 end;
@@ -689,7 +689,7 @@ end;
 ///   주의: 상태를 <b>인자로</b> 받는 것이 핵심이다 — 전환 애니메이션이 "이전 상태의 색"을
 ///   다시 얻어야 두 색을 섞을 수 있다. 분기를 Paint 안에 두면 그럴 수 없다.
 /// </remarks>
-function SCIsSafeLinkTarget(const AUrl: string): Boolean;
+function IsSafeLinkTarget(const AUrl: string): Boolean;
 const
   BLOCKED_SCHEMES: array[0..9] of string = ('file:', 'javascript:', 'vbscript:', 'ms-msdt:', 'search-ms:',
     'search:', 'ms-officecmd:', 'ms-cxh:', 'ms-cxh-full:', 'shell:');
@@ -1191,7 +1191,7 @@ function TCustomLabel.PathEllipsisText(const AText: string; AMaxWidth: Integer):
 begin
   { 로직은 Vcl.Controls 의 전역 함수에 있다 — 메뉴 부제(TMenuItem.SubCaption)도 같은 규칙으로
     경로를 줄여야 해서 올렸다. 두 벌을 두면 어느 날 한쪽만 고쳐진다. }
-  Result := SCPathEllipsisText(D2D, AText, AMaxWidth);
+  Result := ShortenPathText(D2D, AText, AMaxWidth);
 end;
 function TCustomLabel.RenderedCaption: string;
 begin
@@ -1378,7 +1378,7 @@ begin
   if FWordWrap then
   begin
     { 주의: <b>부모 창을 기다리지 않는다</b> — 아래는 VCL <c>Canvas</c> 가 아니라 재기 전용
-      <c>TD2DCanvas</c>·<c>SCRichTextSize</c> 라 핸들이 필요 없다. 기다리게 두면 화면을
+      <c>TD2DCanvas</c>·<c>RichTextSize</c> 라 핸들이 필요 없다. 기다리게 두면 화면을
       짓는 동안(부모 핸들이 아직 없다) 높이가 잡히지 않아 <b>한 줄만 보인다</b>. }
     if Width <= 0 then
     begin
@@ -1388,7 +1388,7 @@ begin
     { 주의: <b>접힌 <u>뒤의</u> 높이를 잰다</b> — 글자 안의 <c>#10</c> 만 세면 자동 접힘이
       빠져, 글이 한 줄 늘거나 창이 좁아질 때 <b>마지막 줄이 잘린다</b>. Paint 시점의 엔진은
       필요 없다 — <c>TD2DCanvas</c> 는 재기 전용으로 따로 만들 수 있고(<c>DrawTextRect</c> 와
-      같은 DirectWrite), HTML 은 <c>SCRichTextSize</c> 가 최대 폭을 받는다.
+      같은 DirectWrite), HTML 은 <c>RichTextSize</c> 가 최대 폭을 받는다.
       주의: <b>폭은 건드리지 않는다</b> — 폭이 곧 줄을 접는 기준이다. VCL <c>TLabel</c> 도
       <c>WordWrap</c> 이면 높이만 맞춘다.
       주의: 재는 폭은 <b>그리는 폭과 같아야</b> 한다 — <c>DrawTextRect</c> 는 좌우 <b>양쪽</b>에
@@ -1404,8 +1404,8 @@ begin
 
     if FUseHtml then
     begin
-      LNeedH := SCRichTextSize(FCaption, LTextW,
-        SCRichTextStyle(Theme('text'), Font.Name, Font.Size, SLang('system.font.mono')),
+      LNeedH := RichTextSize(FCaption, LTextW,
+        RichTextStyle(Theme('text'), Font.Name, Font.Size, SLang('system.font.mono')),
         CurrentPPI).cy;
     end
     else
@@ -1441,8 +1441,8 @@ begin
 
   { 주의: 재는 것과 그리는 것이 <같은 엔진>이어야 한다 — 갈리면 AutoSize 상자가 실제 렌더보다
     작게 잡혀 우측이 잘리고 세로 가운데가 음수가 되어 위가 잘린다(GDI 측정이 그렇다). 계약을 거치므로 앱이 FBHtml 을 쓰면 그리기도 재기도 litehtml 이 한다. }
-  var LSize := SCRichTextSize(FCaption, 0,
-    SCRichTextStyle(Theme('text'), Font.Name, Font.Size, SLang('system.font.mono')),
+  var LSize := RichTextSize(FCaption, 0,
+    RichTextStyle(Theme('text'), Font.Name, Font.Size, SLang('system.font.mono')),
     CurrentPPI);
   SetBounds(Left, Top, LSize.cx + 2, LSize.cy);
 end;
@@ -1617,7 +1617,7 @@ begin
   Result := FCaption;
   if FShowAccelChar then
   begin
-    Result := SCUIACaptionName(FCaption);
+    Result := UIACaptionName(FCaption);
   end;
 
   if Result = '' then
@@ -1768,7 +1768,7 @@ begin
     else
     begin
       var LBgColor: TColor;
-      if SCResolveColor(LStyle.Bg, Theme('bg'), LBgColor) then
+      if ResolveStyleColor(LStyle.Bg, Theme('bg'), LBgColor) then
       begin
         D2D.Clear(LBgColor);
       end;
@@ -1815,7 +1815,7 @@ begin
     end;
 
     { 주의: 지정한 글자색이 테마 기본을 이긴다 — 스타일시트가 <c>Fg</c> 를 정해 두었으면
-      그쪽이 다시 이긴다(아래 <c>SCResolveColor</c>). 손으로 준 값은 <b>기본값을 갈아
+      그쪽이 다시 이긴다(아래 <c>ResolveStyleColor</c>). 손으로 준 값은 <b>기본값을 갈아
       끼우는</b> 것이지 스타일을 덮는 것이 아니다. }
     if FTextColor <> clNone then
     begin
@@ -1835,17 +1835,17 @@ begin
     end;
 
     D2D.SetFont(
-      SCPickStr(LStyle.FontName, Font.Name),
-      SCPickInt(LStyle.FontSize, Font.Size),
+      PickStr(LStyle.FontName, Font.Name),
+      PickInt(LStyle.FontSize, Font.Size),
       fsBold in LFontStyle,
       fsItalic in LFontStyle);
 
     { 투명(transparent) 글자색이면 텍스트를 그리지 않는다 }
-    if SCResolveColor(LStyle.Fg, LTextColorDefault, LColor) then
+    if ResolveStyleColor(LStyle.Fg, LTextColorDefault, LColor) then
     begin
       if FUseHtml then
       begin
-        var LRich := SCRichTextRenderer;
+        var LRich := RichTextRenderer;
         if LRich <> nil then
         begin
           { 주의: <b>여백을 <c>DrawTextRect</c> 와 <u>똑같이</u> 먹인다.</b> 아래 plain 경로는
@@ -1859,7 +1859,7 @@ begin
           LRichRect.Right := LRichRect.Right - LLeftPad;
 
           LRich.Draw(D2D, FCaption, LRichRect,
-            SCRichTextStyle(LColor, Font.Name, Font.Size, SLang('system.font.mono')));
+            RichTextStyle(LColor, Font.Name, Font.Size, SLang('system.font.mono')));
         end;
       end
       else
@@ -1904,7 +1904,7 @@ begin
         LFontStyle := LStyle.FontStyle;
       end;
 
-      D2D.SetFont(SCPickStr(LStyle.FontName, Font.Name), SCPickInt(LStyle.FontSize, Font.Size),
+      D2D.SetFont(PickStr(LStyle.FontName, Font.Name), PickInt(LStyle.FontSize, Font.Size),
         fsBold in LFontStyle, fsItalic in LFontStyle);
       var LTextW := D2D.TextWidth(DisplayCaption);
       if LTextW > ClientWidth - 2 * LLeftPad then
@@ -1973,7 +1973,7 @@ begin
   D2D.Clear(ParentBgColor);
 
   { 배경 — 스타일 미지정이면 채우지 않음(위의 부모색이 그대로 = 회귀 0) }
-  StyleFillBox(ClientRect, LStyle, SC_STYLE_TRANSPARENT);
+  StyleFillBox(ClientRect, LStyle, STYLE_TRANSPARENT);
 
   { 글자색 — 상태 전환 중이면 이전 상태 색과 섞는다(링크에 마우스를 올리면 색이 흐른다). }
   LColor := LinkColorForState(LState);
@@ -2018,11 +2018,11 @@ procedure TCustomLinkLabel.Click;
 begin
   { 주의: 문서대로 OnClick 을 먼저 부르고 주소도 연다 — 둘 중 하나만 하면 기록용으로 OnClick 을 단 앱에서 링크가
     더는 열리지 않았다. 열지 않으려면 URL 을 비운다. }
-  SCDispatchClick(Self, FOnClick);
+  DispatchControlClick(Self, FOnClick);
 
-  if (FURL <> '') and SCIsSafeLinkTarget(FURL) then
+  if (FURL <> '') and IsSafeLinkTarget(FURL) then
   begin
-    System.ShellExecute.SCShellExecute(FURL);
+    System.ShellExecute.ShellOpen(FURL);
   end;
 end;
 
@@ -2237,12 +2237,12 @@ begin
       begin
         if LTarget <> '' then
         begin
-          System.ShellExecute.SCShellExecute(LTarget);
+          System.ShellExecute.ShellOpen(LTarget);
         end;
       end;
     hkExternalBrowser:
       begin
-        if not SCIsSafeLinkTarget(LTarget) then
+        if not IsSafeLinkTarget(LTarget) then
         begin
           Exit;
         end;
@@ -2251,11 +2251,11 @@ begin
           읽힐 수 있다. }
         if FBrowser <> '' then
         begin
-          System.ShellExecute.SCShellExecute(FBrowser, '"' + LTarget.Replace('"', '%22') + '"');
+          System.ShellExecute.ShellOpen(FBrowser, '"' + LTarget.Replace('"', '%22') + '"');
         end
         else
         begin
-          System.ShellExecute.SCShellExecute(LTarget);
+          System.ShellExecute.ShellOpen(LTarget);
         end;
       end;
     hkInternal:
@@ -2275,7 +2275,7 @@ var
 
 initialization
   LabelsResStrings[0].Res := @SLabelsHelpKindInternalFormat; LabelsResStrings[0].Name := 'SLabelsHelpKindInternalFormat';
-  SCRegisterResStrings('Vcl.Labels', LabelsResStrings);
+  RegisterLangStrings('Vcl.Labels', LabelsResStrings);
   { 주의: <b>필드 없는 라벨을 <c>.dfm</c> 에서 되살리려면 등록이 필요하다.</b>
     <c>TReader</c> 는 컴포넌트 클래스를 두 갈래로 찾는다:
       ① 폼의 <b>published 필드 타입</b>(<c>lblTitle: TLabel</c>) — 이름표가 필요 없다
@@ -2292,6 +2292,6 @@ initialization
   RegisterClasses([TLabel, TLinkLabel, THelpLabel]);
 
 finalization
-  SCUnregisterResStrings(LabelsResStrings);
+  UnregisterLangStrings(LabelsResStrings);
 
 end.

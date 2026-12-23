@@ -154,7 +154,7 @@ begin
 
   inherited Create;
 
-  FColor := SCDB_COLOR_NONE;
+  FColor := DB_COLOR_NONE;
   FDatabase := ADatabase;
   FOwnsDatabase := AOwnsDatabase;
   FDialect := TMssqlDialect.Create;
@@ -213,7 +213,7 @@ begin
   FCommandRouter.Add('server_version',
     function(const AParams: string): string
     begin
-      Result := string(SCODBC_ServerVersion(OdbcDatabase.Handle));
+      Result := string(LumiOdbc_ServerVersion(OdbcDatabase.Handle));
     end);
   FCommandRouter.Add('checkdb',
     function(const AParams: string): string
@@ -322,15 +322,15 @@ begin
   SetLength(Result, 4);
   Result[0].Name := 'version';
 
-  // SCODBC_ServerVersion 은 delayed external 호출. 구버전/축소 lumiodbc.dll 에서
+  // LumiOdbc_ServerVersion 은 delayed external 호출. 구버전/축소 lumiodbc.dll 에서
   // export 가 없으면 EExternalException 으로 GetProperties 전체가 실패할 수 있어
   // try/except 로 보호하고, 실패 시 @@VERSION 일반 쿼리로 폴백한다.
   try
-    Result[0].Value := string(SCODBC_ServerVersion(OdbcDatabase.Handle));
+    Result[0].Value := string(LumiOdbc_ServerVersion(OdbcDatabase.Handle));
   except
     on E: Exception do
     begin
-      TLog.Instance.Warn(Format('[MSSQL] SCODBC_ServerVersion 실패, @@VERSION 폴백: %s: %s', [E.ClassName, E.Message]), 'DB');
+      TLog.Instance.Warn(Format('[MSSQL] LumiOdbc_ServerVersion 실패, @@VERSION 폴백: %s: %s', [E.ClassName, E.Message]), 'DB');
       Result[0].Value := LConn.QueryStr('SELECT @@VERSION');
     end;
   end;
@@ -585,7 +585,7 @@ end;
 function TMssqlProviderFactory.CreateProvider(const AFilePath: string; const APassword: string): IDatabaseProvider;
 begin
   if not AFilePath.StartsWith('mssql://', True) then
-    raise EOdbcError.Create(SCODBC_MISUSE, 'Invalid MSSQL URI: ' + AFilePath);
+    raise EOdbcError.Create(LumiOdbc_MISUSE, 'Invalid MSSQL URI: ' + AFilePath);
 
   var LDB := TOdbcDatabase.Create;
   try

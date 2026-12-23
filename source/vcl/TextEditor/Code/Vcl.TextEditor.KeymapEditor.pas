@@ -76,13 +76,13 @@ type
     destructor Destroy; override;
 
     /// <summary>안에 든 재정의를 글쇠 표에 덮어 얹는다 — 전역은 건드리지 않는다.</summary>
-    /// <param name="AKeyCommands">배치가 이미 얹힌 표(<c>SCEditorKeymapApply(…, False)</c> 뒤).
+    /// <param name="AKeyCommands">배치가 이미 얹힌 표(<c>EditorKeymapApply(…, False)</c> 뒤).
     ///   <c>nil</c> 이면 아무 일도 하지 않는다.</param>
     /// <remarks>주의: 확인 전에 「이 재정의로 얹으면 무엇과 겹치는가」를 잴 때 쓴다 —
     ///   전역에 얹어 보고 재면 취소할 때 되돌릴 일이 생긴다.</remarks>
     procedure ApplyOverridesTo(AKeyCommands: TTextEditorKeyCommands);
-    /// <summary>안에 든 재정의로 <b>전역 재정의를 통째로 바꾼다</b>(<c>SCEditorKeymapSetOverride</c>).</summary>
-    /// <remarks>주의: 편집기에 얹는 것(<c>SCEditorKeymapApply</c>)과 저장(<c>SCEditorKeymapOverrideText</c>)은
+    /// <summary>안에 든 재정의로 <b>전역 재정의를 통째로 바꾼다</b>(<c>EditorKeymapSetOverride</c>).</summary>
+    /// <remarks>주의: 편집기에 얹는 것(<c>EditorKeymapApply</c>)과 저장(<c>EditorKeymapOverrideText</c>)은
     ///   부른 쪽의 몫이다. 부르지 않으면 표에서 바꾼 것은 버려진다.</remarks>
     procedure CommitOverrides;
     /// <summary>전역에 실려 있는 재정의를 읽어 와 표를 다시 그린다 — 안에서 바꾼 것은 버린다.</summary>
@@ -90,7 +90,7 @@ type
     procedure LoadOverrides;
 
     /// <summary>표가 기준으로 삼는 배치 이름. 바꾸면 그 배치로 곧바로 다시 그린다.</summary>
-    /// <remarks>빈 이름은 <c>SCEditorKeymapApply</c> 가 기본 배치로 읽는다.
+    /// <remarks>빈 이름은 <c>EditorKeymapApply</c> 가 기본 배치로 읽는다.
     ///   주의: 재정의는 배치와 무관하게 남는다 — 배치를 바꿔도 사용자가 바꾼 명령은 그대로다.</remarks>
     property KeymapName: string read FKeymapName write SetKeymapName;
     /// <summary>안에 든 재정의(명령 값 → 단축키 글자, <c>KEYMAP_NONE</c> 은 「단축키 없음」).</summary>
@@ -215,7 +215,7 @@ begin
 
     var LOff := SameText(LPair.Value, KEYMAP_NONE);
 
-    if not LOff and not SCEditorParseShortcut(LPair.Value, LKey, LShift, LKey2, LShift2) then
+    if not LOff and not EditorParseShortcut(LPair.Value, LKey, LShift, LKey2, LShift2) then
     begin
       Continue;
     end;
@@ -253,11 +253,11 @@ end;
 
 procedure TEditorKeymapEditor.CommitOverrides;
 begin
-  SCEditorKeymapClearOverrides;
+  EditorKeymapClearOverrides;
 
   for var LPair in FLocal do
   begin
-    SCEditorKeymapSetOverride(LPair.Key, LPair.Value);
+    EditorKeymapSetOverride(LPair.Key, LPair.Value);
   end;
 end;
 
@@ -288,7 +288,7 @@ begin
   if not SameText(ShortcutOf(LId), LText) then
   begin
     { 입력 칸이 비었다는 것은 <b>떼어 내라</b>는 뜻이다. 빈 글자로 담으면 「재정의 지우기」와
-      같아져 배치의 글쇠가 되살아난다(SCEditorKeymapSetOverride 의 규약). }
+      같아져 배치의 글쇠가 되살아난다(EditorKeymapSetOverride 의 규약). }
     if LText = '' then
     begin
       FLocal.AddOrSetValue(LId, KEYMAP_NONE);
@@ -353,9 +353,9 @@ procedure TEditorKeymapEditor.LoadOverrides;
 begin
   FLocal.Clear;
 
-  for var LInfo in SCEditorCommandCatalog do
+  for var LInfo in EditorCommandCatalog do
   begin
-    var LText := SCEditorKeymapOverride(LInfo.Id);
+    var LText := EditorKeymapOverride(LInfo.Id);
 
     if LText <> '' then
     begin
@@ -368,7 +368,7 @@ end;
 
 procedure TEditorKeymapEditor.Rebuild;
 begin
-  SCEditorKeymapApply(FScratch, FKeymapName, False);
+  EditorKeymapApply(FScratch, FKeymapName, False);
   ApplyOverridesTo(FScratch);
 end;
 
@@ -437,7 +437,7 @@ begin
     FRowIds.Clear;
 
     { 주의: 사전은 이미 묶음 차례다 — 묶음 머리 줄은 「연달아 같은 값」만 한 묶음으로 친다. }
-    for var LInfo in SCEditorCommandCatalog do
+    for var LInfo in EditorCommandCatalog do
     begin
       var LKeys := ShortcutOf(LInfo.Id);
 
@@ -517,7 +517,7 @@ begin
 
   var LItem := FScratch[LIndex];
 
-  Result := SCEditorShortcutText(LItem.Key, LItem.ShiftState,
+  Result := EditorShortcutText(LItem.Key, LItem.ShiftState,
     LItem.SecondaryKey, LItem.SecondaryShiftState);
 end;
 
@@ -564,7 +564,7 @@ begin
 
   { 주의: <b>막지 않고 알린다.</b> 겹침을 막으면 「A 를 B 로, B 를 A 로」 맞바꾸기가 중간
     단계에서 걸린다 — 무엇을 버릴지는 사용자가 정할 일이다. }
-  for var LInfo in SCEditorCommandCatalog do
+  for var LInfo in EditorCommandCatalog do
   begin
     if LInfo.Id = LId then
     begin
@@ -606,9 +606,9 @@ initialization
   KeymapEditorResStrings[5].Res := @SKmClear; KeymapEditorResStrings[5].Name := 'SKmClear';
   KeymapEditorResStrings[6].Res := @SKmReset; KeymapEditorResStrings[6].Name := 'SKmReset';
   KeymapEditorResStrings[7].Res := @SKmConflict; KeymapEditorResStrings[7].Name := 'SKmConflict';
-  SCRegisterResStrings('Vcl.TextEditor.KeymapEditor', KeymapEditorResStrings);
+  RegisterLangStrings('Vcl.TextEditor.KeymapEditor', KeymapEditorResStrings);
 
 finalization
-  SCUnregisterResStrings(KeymapEditorResStrings);
+  UnregisterLangStrings(KeymapEditorResStrings);
 
 end.

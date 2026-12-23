@@ -114,7 +114,7 @@ uses
 
 { 두 낱말의 편집 거리(Levenshtein). ALimit 를 넘으면 즉시 ALimit+1 을 돌려준다 —
   후보를 고르는 데 정확한 큰 값은 필요 없고, 끝까지 재면 사전 크기에 비례해 느려진다. }
-function SCEditDistance(const A, B: string; ALimit: Integer): Integer;
+function WordEditDistance(const A, B: string; ALimit: Integer): Integer;
 begin
   var LLenA := Length(A);
   var LLenB := Length(B);
@@ -378,7 +378,7 @@ begin
         Continue;
       end;
 
-      var LDist := SCEditDistance(LTarget, Normalize(LW), LLimit);
+      var LDist := WordEditDistance(LTarget, Normalize(LW), LLimit);
       if LDist <= LLimit then
       begin
         var LC: TCand;

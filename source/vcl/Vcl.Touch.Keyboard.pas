@@ -1205,7 +1205,7 @@ begin
   begin
     FHotIndex := -1;
     FClearHot := False;
-    ChangeHotPart(SCNoPart);
+    ChangeHotPart(NO_PART);
     Cursor := crDefault;
     Invalidate;
   end;
@@ -2067,7 +2067,7 @@ begin
   begin
     FHotIndex := LIndex;
     FClearHot := LClearHot;
-    ChangeHotPart(LIndex);   { 키 인덱스가 곧 부분 ID — "없음"인 -1 이 SCNoPart 와 맞는다 }
+    ChangeHotPart(LIndex);   { 키 인덱스가 곧 부분 ID — "없음"인 -1 이 NO_PART 와 맞는다 }
     if FClearHot then
     begin
       Cursor := crHandPoint;
@@ -2265,29 +2265,29 @@ begin
     키캡은 상태별로 같은 ::key 파트를 재사용한다 — 누름=pressed, 호버=hover, 토글=checked
     (MonthCalendar/Scheduler 가 "달성/현재"에 ssChecked 를 쓰는 것과 같은 매핑). }
   var LBodyStyle := ResolvedStyle(ssNormal);
-  if not SCResolveColor(SCPickColor(LBodyStyle.Bg, FBackgroundColor), Theme('panel.bg'), FrBg) then
+  if not ResolveStyleColor(PickColor(LBodyStyle.Bg, FBackgroundColor), Theme('panel.bg'), FrBg) then
   begin
     FrBg := ParentBgColor;
   end;
 
-  SCResolveColor(SCPickColor(LBodyStyle.BorderColor, FBorderColor), Theme('border'), FrBorder);
+  ResolveStyleColor(PickColor(LBodyStyle.BorderColor, FBorderColor), Theme('border'), FrBorder);
 
   var LKeyNormal := ResolvedPartStyle('key', ssNormal);
   var LKeyHover := ResolvedPartStyle('key', ssHover);
   var LKeyPressed := ResolvedPartStyle('key', ssPressed);
   var LKeyChecked := ResolvedPartStyle('key', ssChecked);
 
-  SCResolveColor(SCPickColor(LKeyHover.Bg, FHotColor), Theme('button.hover'), FrHot);
-  SCResolveColor(SCPickColor(LKeyNormal.Bg, FKeyColor), Theme('button.bg'), FrKeyFace);
-  SCResolveColor(SCPickColor(LKeyNormal.Fg, FKeyTextColor), Theme('text'), FrKeyText);
-  SCResolveColor(SCPickColor(ResolvedPartStyle('chip', ssNormal).Bg, FLedColor), Theme('accent'), FrLed);
-  SCResolveColor(SCPickColor(LKeyPressed.Bg, FPressedColor), Theme('button.pressed'), FrPressed);
+  ResolveStyleColor(PickColor(LKeyHover.Bg, FHotColor), Theme('button.hover'), FrHot);
+  ResolveStyleColor(PickColor(LKeyNormal.Bg, FKeyColor), Theme('button.bg'), FrKeyFace);
+  ResolveStyleColor(PickColor(LKeyNormal.Fg, FKeyTextColor), Theme('text'), FrKeyText);
+  ResolveStyleColor(PickColor(ResolvedPartStyle('chip', ssNormal).Bg, FLedColor), Theme('accent'), FrLed);
+  ResolveStyleColor(PickColor(LKeyPressed.Bg, FPressedColor), Theme('button.pressed'), FrPressed);
   { 특수키(Enter/Space 등) 배경은 상태 축이 아니라 키 "종류" 축이라 상태 캐스케이드로
     자연스럽게 표현되지 않는다 — 프로퍼티 폴백만 유지. }
-  SCResolveColor(FSpecialKeyColor, Theme('bg.tertiary'), FrSpecial);
-  SCResolveColor(SCPickColor(ResolvedPartStyle('accessory', ssNormal).Fg, FSubTextColor), Theme('text.secondary'), FrSubText);
-  SCResolveColor(SCPickColor(LKeyChecked.Bg, FToggledColor), Theme('accent'), FrToggled);
-  SCResolveColor(ResolvedPartStyle('box', ssNormal).Bg, Theme('bg.input'), FrInputBg);
+  ResolveStyleColor(FSpecialKeyColor, Theme('bg.tertiary'), FrSpecial);
+  ResolveStyleColor(PickColor(ResolvedPartStyle('accessory', ssNormal).Fg, FSubTextColor), Theme('text.secondary'), FrSubText);
+  ResolveStyleColor(PickColor(LKeyChecked.Bg, FToggledColor), Theme('accent'), FrToggled);
+  ResolveStyleColor(ResolvedPartStyle('box', ssNormal).Bg, Theme('bg.input'), FrInputBg);
 end;
 
 // 행 인덱스 → 키 영역 상단 오프셋(행-피치 단위). kl87 함수행 갭·함수행 숨김을 반영.
@@ -2415,7 +2415,7 @@ begin
     FLayout := AValue;
     FHotIndex := -1;
     FPressedIndex := -1;
-    ChangeHotPart(SCNoPart);
+    ChangeHotPart(NO_PART);
     Invalidate;
   end;
 end;
@@ -2760,11 +2760,11 @@ initialization
   GNumpad := BuildNumpad;
 
   { 이 유닛이 링크된 앱에서만 TEdit.KeyboardMode 가 실제로 동작한다. }
-  SCRegisterVirtualKeyboard(ShowVirtualKeyboardForEdit);
+  RegisterVirtualKeyboard(ShowVirtualKeyboardForEdit);
 
 finalization
   { 등록을 먼저 푼다 — 이 유닛이 내려간 뒤에 에디트가 여기 코드를 부르면 안 된다. }
-  SCRegisterVirtualKeyboard(nil);
+  RegisterVirtualKeyboard(nil);
 
   // 열어둔 waveOut 디바이스 정리 (재생 중단 → 준비된 헤더 해제 → 닫기).
   CloseWaveDevice;

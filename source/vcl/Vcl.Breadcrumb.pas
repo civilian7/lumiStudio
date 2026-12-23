@@ -443,7 +443,7 @@ begin
   if FHoverIndex >= 0 then
   begin
     FHoverIndex := -1;
-    ChangeHotPart(SCNoPart);
+    ChangeHotPart(NO_PART);
     Invalidate;
   end;
 end;
@@ -470,8 +470,8 @@ begin
     begin
       var LItem := FItems[I];
       var LW := D2D.TextWidth(LItem.Caption);
-      { Paint 의 SCItemIcon(Images, ImageIndex, IconName) 판정과 동일 기준 }
-      if Assigned(SCItemIcon(FImagesLink.Images, LItem.ImageIndex, LItem.IconName)) then
+      { Paint 의 ItemIcon(Images, ImageIndex, IconName) 판정과 동일 기준 }
+      if Assigned(ItemIcon(FImagesLink.Images, LItem.ImageIndex, LItem.IconName)) then
       begin
         Inc(LW, Sc(CIconSize) + Sc(CIconGap));
       end;
@@ -643,7 +643,7 @@ begin
   if LIdx <> FHoverIndex then
   begin
     FHoverIndex := LIdx;
-    ChangeHotPart(LIdx);   { 항목 인덱스가 곧 부분 ID — "없음"인 -1 이 SCNoPart 와 맞는다 }
+    ChangeHotPart(LIdx);   { 항목 인덱스가 곧 부분 ID — "없음"인 -1 이 NO_PART 와 맞는다 }
     Invalidate;
   end;
 
@@ -658,7 +658,7 @@ begin
 
   { 배경 box — 미지정 시 기존 Theme('bg') 폴백 = 회귀 0 }
   var LBgCol: TColor;
-  if SCResolveColor(LStyleNormal.Bg, Theme('bg'), LBgCol) then
+  if ResolveStyleColor(LStyleNormal.Bg, Theme('bg'), LBgCol) then
   begin
     D2D.Clear(LBgCol);
   end;
@@ -684,7 +684,7 @@ begin
     if LIsLast then
     begin
       var LSelFg: TColor;
-      if SCResolveColor(LStyleSelected.Fg, LFg, LSelFg) then
+      if ResolveStyleColor(LStyleSelected.Fg, LFg, LSelFg) then
       begin
         LFg := LSelFg;
       end;
@@ -692,7 +692,7 @@ begin
     else
     begin
       var LNormFg: TColor;
-      if SCResolveColor(LStyleNormal.Fg, LFg, LNormFg) then
+      if ResolveStyleColor(LStyleNormal.Fg, LFg, LNormFg) then
       begin
         LFg := LNormFg;
       end;
@@ -702,7 +702,7 @@ begin
     var LTextX := LX;
 
     { 아이콘 — Images/ImageIndex 우선, 미지정 시 IconName(레지스트리) }
-    var LIcon := SCItemIcon(FImagesLink.Images, LItem.ImageIndex, LItem.IconName);
+    var LIcon := ItemIcon(FImagesLink.Images, LItem.ImageIndex, LItem.IconName);
     if LIcon <> nil then
     begin
       LIcon.Draw(D2D, LTextX, (Height - Sc(CIconSize)) div 2, Sc(CIconSize), LFg);

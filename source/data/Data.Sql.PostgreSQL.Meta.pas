@@ -1,7 +1,7 @@
 ﻿/// <summary>
 ///   PostgreSQL 메타데이터 SQL 모음 (lumipgsql_meta.cpp 에서 이관).
 ///   메타 SQL 을 native 경계 밖에 두어 PG/Supabase 버전 차이 대응을 dcc64 만으로
-///   가능하게 한다. 모든 SQL 은 `$1` 위치 파라미터를 SCPG_BindText 로 바인딩.
+///   가능하게 한다. 모든 SQL 은 `$1` 위치 파라미터를 LumiPgsql_BindText 로 바인딩.
 /// </summary>
 unit Data.Sql.PostgreSQL.Meta;
 
@@ -46,7 +46,7 @@ type
 function ExecMetaSQL(AHandle: HPgDB; const ASQL: string;
   const AParams: array of string): TArray<TMetaRow>;
 
-{ ---- Nav 레코드 빌더 7종 — 이전 SCPG_GetXxx 의 1:1 대체 ---- }
+{ ---- Nav 레코드 빌더 7종 — 이전 LumiPgsql_GetXxx 의 1:1 대체 ---- }
 
 /// <summary>현재 스키마의 일반·파티션·외부 테이블과 뷰·구체화 뷰의 이름과 종류를 이름순으로 반환한다.</summary>
 function FetchTables(AHandle: HPgDB): TArray<TNavTableInfo>;
@@ -244,21 +244,21 @@ begin
   if AHandle = nil then
     Exit;
 
-  LRC := SCPG_Prepare(AHandle, PWideChar(ASQL), LStmt);
-  if LRC <> SCPG_OK then
+  LRC := LumiPgsql_Prepare(AHandle, PWideChar(ASQL), LStmt);
+  if LRC <> LumiPgsql_OK then
   begin
-    ODS('[PG.Meta] Prepare failed: %s', [string(SCPG_GetErrorMessage(AHandle))]);
+    ODS('[PG.Meta] Prepare failed: %s', [string(LumiPgsql_GetErrorMessage(AHandle))]);
     Exit;
   end;
 
   try
     for var I := 0 to High(AParams) do
     begin
-      LRC := SCPG_BindText(LStmt, I + 1, PWideChar(AParams[I]));
-      if LRC <> SCPG_OK then
+      LRC := LumiPgsql_BindText(LStmt, I + 1, PWideChar(AParams[I]));
+      if LRC <> LumiPgsql_OK then
       begin
         ODS('[PG.Meta] BindText[%d] failed: %s',
-          [I + 1, string(SCPG_GetErrorMessage(AHandle))]);
+          [I + 1, string(LumiPgsql_GetErrorMessage(AHandle))]);
         Exit;
       end;
     end;
@@ -269,20 +269,20 @@ begin
       var LFailed := False;
       while True do
       begin
-        LRC := SCPG_Step(LStmt);
-        if LRC = SCPG_DONE then
+        LRC := LumiPgsql_Step(LStmt);
+        if LRC = LumiPgsql_DONE then
           Break;
 
-        if LRC <> SCPG_ROW then
+        if LRC <> LumiPgsql_ROW then
         begin
-          ODS('[PG.Meta] Step failed: %s', [string(SCPG_GetErrorMessage(AHandle))]);
+          ODS('[PG.Meta] Step failed: %s', [string(LumiPgsql_GetErrorMessage(AHandle))]);
           LFailed := True;
           Break;
         end;
 
         // 주의: 컬럼 수는 Step 뒤에 읽는다 — $N 파라미터 문장은 네이티브가 첫 Step 에서야 실행해
         //   그 전엔 0 이다(앞에서 읽으면 행마다 빈 배열이 되어 Cell 이 전부 '' 가 된다).
-        LColCount := SCPG_ColumnCount(LStmt);
+        LColCount := LumiPgsql_ColumnCount(LStmt);
         // 컬럼 수가 음수면 native 래퍼 오류 상황 — SetLength(음수) 예외를 피하고 빈 결과 반환
         if LColCount < 0 then
         begin
@@ -295,7 +295,7 @@ begin
         SetLength(LRow, LColCount);
         for var C := 0 to LColCount - 1 do
         begin
-          if SCPG_ColumnIsNull(LStmt, C) <> 0 then
+          if LumiPgsql_ColumnIsNull(LStmt, C) <> 0 then
           begin
             LRow[C].IsNull := True;
             LRow[C].Value := '';
@@ -303,7 +303,7 @@ begin
           else
           begin
             LRow[C].IsNull := False;
-            var LText := SCPG_ColumnText(LStmt, C);
+            var LText := LumiPgsql_ColumnText(LStmt, C);
             if LText <> nil then
               LRow[C].Value := string(LText)
             else
@@ -325,7 +325,7 @@ begin
       LRows.Free;
     end;
   finally
-    SCPG_Finalize(LStmt);
+    LumiPgsql_Finalize(LStmt);
   end;
 end;
 

@@ -7,7 +7,7 @@
 ///   구현을 직접 부를 수 없다.
 ///
 ///   여기에 얇은 계약만 두고 `FBHtml` 이 자기 <c>initialization</c> 에서 구현을 등록한다.
-///   <b>등록되지 않았으면(=html 패키지를 안 쓰는 앱)</b> <see cref="SCRichTextRenderer"/> 가 nil 을
+///   <b>등록되지 않았으면(=html 패키지를 안 쓰는 앱)</b> <see cref="RichTextRenderer"/> 가 nil 을
 ///   돌려주므로 호출측은 평문으로 폴백한다 — 의존을 강요하지 않으면서 있을 때는 쓴다.
 /// </remarks>
 unit Vcl.RichText;
@@ -23,7 +23,7 @@ uses
 
 const
   /// <summary>「접지 말고 자연 크기로」를 뜻하는 폭. 실무에서 이보다 넓은 조각은 없다.</summary>
-  SC_RICHTEXT_UNBOUNDED = 1000000;
+  RICHTEXT_UNBOUNDED = 1000000;
 
 type
   /// <summary>
@@ -87,7 +87,7 @@ type
 /// <param name="AFontSize">기본 글꼴 크기(pt).</param>
 /// <param name="AMonoFontName">고정폭 글꼴. 생략하면 엔진 기본값.</param>
 /// <returns>채워진 <see cref="TRichTextStyle"/>.</returns>
-function SCRichTextStyle(ADefaultColor: TColor; const AFontName: string;
+function RichTextStyle(ADefaultColor: TColor; const AFontName: string;
   AFontSize: Integer; const AMonoFontName: string = ''): TRichTextStyle;
 
 /// <summary>
@@ -104,7 +104,7 @@ function SCRichTextStyle(ADefaultColor: TColor; const AFontName: string;
 ///   리포트 엔진이 같은 모양으로 문단 높이가 1.52배 어긋난 적이 있다.
 ///   <para>주의: 측정 전용 캔버스는 렌더 타깃이 없어도 된다 — DirectWrite 레이아웃 메트릭만 쓴다.</para>
 /// </remarks>
-function SCRichTextSize(const AHtml: string; AMaxWidth: Integer;
+function RichTextSize(const AHtml: string; AMaxWidth: Integer;
   const AStyle: TRichTextStyle; APPI: Integer = 0): TSize;
 
 /// <summary>
@@ -112,10 +112,10 @@ function SCRichTextSize(const AHtml: string; AMaxWidth: Integer;
 /// </summary>
 /// <remarks>
 ///   주의: <b>기본 구현보다 우선합니다</b> — 초기화 순서에 기대지 않으려고 자리를 둘로 나눴다.
-///   여기에 등록된 것이 있으면 <see cref="SCRichTextRenderer"/> 가 그것을 돌려준다.
+///   여기에 등록된 것이 있으면 <see cref="RichTextRenderer"/> 가 그것을 돌려준다.
 /// </remarks>
 /// <param name="ARenderer">구현체. nil 을 넘기면 등록을 해제합니다.</param>
-procedure SCRegisterRichTextRenderer(const ARenderer: IRichTextRenderer);
+procedure RegisterRichTextRenderer(const ARenderer: IRichTextRenderer);
 
 /// <summary>
 ///   <b>기본</b> 렌더러를 등록합니다. 이 유닛이 자기 초기화에서 경량 span 엔진을 넣습니다.
@@ -125,7 +125,7 @@ procedure SCRegisterRichTextRenderer(const ARenderer: IRichTextRenderer);
 ///   가진 쪽이 갈아 끼우고 싶을 때를 위해 열어 둔다.
 /// </remarks>
 /// <param name="ARenderer">구현체. nil 을 넘기면 기본 자리를 비웁니다.</param>
-procedure SCRegisterDefaultRichTextRenderer(const ARenderer: IRichTextRenderer);
+procedure RegisterDefaultRichTextRenderer(const ARenderer: IRichTextRenderer);
 
 /// <summary>
 ///   쓸 렌더러. 엔진이 등록돼 있으면 그것, 아니면 <b>내장 경량 span 엔진</b>입니다.
@@ -137,7 +137,7 @@ procedure SCRegisterDefaultRichTextRenderer(const ARenderer: IRichTextRenderer);
 ///   경우가 이론상 남아 있다.</para>
 /// </remarks>
 /// <returns>렌더러. 기본 구현까지 없으면 nil.</returns>
-function SCRichTextRenderer: IRichTextRenderer;
+function RichTextRenderer: IRichTextRenderer;
 
 /// <summary>
 ///   문자열에 HTML 태그로 보이는 것이 있는지 대략 판단합니다.
@@ -147,7 +147,7 @@ function SCRichTextRenderer: IRichTextRenderer;
 /// </remarks>
 /// <param name="AText">검사할 문자열.</param>
 /// <returns>태그가 있어 보이면 True.</returns>
-function SCLooksLikeHtml(const AText: string): Boolean;
+function LooksLikeHtml(const AText: string): Boolean;
 
 implementation
 
@@ -215,7 +215,7 @@ begin
   // 기본색이 span 의 Color 에 박히므로 키에 함께 넣는다.
   var LKey := IntToHex(Cardinal(ADefaultColor), 8) + AHtml;
 
-  // 주의: 렌더러는 전역 하나다 — SCRichTextSize 가 그리기 밖에서도 부르므로 잠근다.
+  // 주의: 렌더러는 전역 하나다 — RichTextSize 가 그리기 밖에서도 부르므로 잠근다.
   TMonitor.Enter(FCache);
   try
     if FCache.TryGetValue(LKey, Result) then
@@ -276,7 +276,7 @@ end;
 
 {$ENDREGION}
 
-function SCRichTextStyle(ADefaultColor: TColor; const AFontName: string;
+function RichTextStyle(ADefaultColor: TColor; const AFontName: string;
   AFontSize: Integer; const AMonoFontName: string = ''): TRichTextStyle;
 begin
   Result.DefaultColor := ADefaultColor;
@@ -285,13 +285,13 @@ begin
   Result.MonoFontName := AMonoFontName;
 end;
 
-function SCRichTextSize(const AHtml: string; AMaxWidth: Integer;
+function RichTextSize(const AHtml: string; AMaxWidth: Integer;
   const AStyle: TRichTextStyle; APPI: Integer): TSize;
 begin
   Result.cx := 0;
   Result.cy := 0;
 
-  var LRich := SCRichTextRenderer;
+  var LRich := RichTextRenderer;
   if (LRich = nil) or (AHtml = '') then
   begin
     Exit;
@@ -302,7 +302,7 @@ begin
   var LMax := AMaxWidth;
   if LMax <= 0 then
   begin
-    LMax := SC_RICHTEXT_UNBOUNDED;
+    LMax := RICHTEXT_UNBOUNDED;
   end;
 
   var LD2D := TD2DCanvas.Create;
@@ -320,17 +320,17 @@ begin
   end;
 end;
 
-procedure SCRegisterRichTextRenderer(const ARenderer: IRichTextRenderer);
+procedure RegisterRichTextRenderer(const ARenderer: IRichTextRenderer);
 begin
   GRichText := ARenderer;
 end;
 
-procedure SCRegisterDefaultRichTextRenderer(const ARenderer: IRichTextRenderer);
+procedure RegisterDefaultRichTextRenderer(const ARenderer: IRichTextRenderer);
 begin
   GDefaultRichText := ARenderer;
 end;
 
-function SCRichTextRenderer: IRichTextRenderer;
+function RichTextRenderer: IRichTextRenderer;
 begin
   { 주의: 초기화 순서를 믿지 않는다 — 자리가 둘이라 누가 먼저 등록하든 결과가 같다.
     한 자리에 둘이 등록하는 방식이면 링크 순서가 승자를 바꿔, 앱에 따라 다르게 그려진다. }
@@ -341,7 +341,7 @@ begin
   end;
 end;
 
-function SCLooksLikeHtml(const AText: string): Boolean;
+function LooksLikeHtml(const AText: string): Boolean;
 begin
   { '<' 와 '>' 가 그 순서로 있으면 태그로 본다. 정확한 판정이 아니라 <b>싼 거름망</b>이다 —
     잘못 걸러도 렌더러가 평문을 그대로 그리므로 손해가 없다. }
@@ -350,9 +350,9 @@ begin
 end;
 
 initialization
-  SCRegisterDefaultRichTextRenderer(TSpanRichTextRenderer.Create);
+  RegisterDefaultRichTextRenderer(TSpanRichTextRenderer.Create);
 
 finalization
-  SCRegisterDefaultRichTextRenderer(nil);
+  RegisterDefaultRichTextRenderer(nil);
 
 end.

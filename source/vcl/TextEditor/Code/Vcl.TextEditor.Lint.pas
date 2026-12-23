@@ -70,7 +70,7 @@ type
 
 /// <summary>린트 결과를 편집기가 그릴 마커로 옮긴다.</summary>
 /// <remarks>주의: 한 곳에만 둔다 — 두 벌이 되면 심각도나 좌표 셈이 언젠가 갈린다.</remarks>
-function SCLintIssuesToMarkers(const AIssues: TArray<TLintIssue>): TArray<TEditorMarker>;
+function LintIssuesToMarkers(const AIssues: TArray<TLintIssue>): TArray<TEditorMarker>;
 
 /// <summary>린터를 편집기에 물린다(<c>nil</c> 이면 뗀다).</summary>
 /// <param name="AEditor">물릴 편집기.</param>
@@ -79,11 +79,11 @@ function SCLintIssuesToMarkers(const AIssues: TArray<TLintIssue>): TArray<TEdito
 ///   주의: <b>편집기는 이 함수를 모른다</b> — 아는 쪽이 늘 이쪽이라야 유닛이 순환하지 않는다
 ///   (유닛 머리말).
 /// </remarks>
-procedure SCAttachLinter(AEditor: TCodeEditor; const ALinter: ILinter);
+procedure AttachLinter(AEditor: TCodeEditor; const ALinter: ILinter);
 
 implementation
 
-function SCLintIssuesToMarkers(const AIssues: TArray<TLintIssue>): TArray<TEditorMarker>;
+function LintIssuesToMarkers(const AIssues: TArray<TLintIssue>): TArray<TEditorMarker>;
 begin
   SetLength(Result, Length(AIssues));
 
@@ -115,7 +115,7 @@ begin
   end;
 end;
 
-procedure SCAttachLinter(AEditor: TCodeEditor; const ALinter: ILinter);
+procedure AttachLinter(AEditor: TCodeEditor; const ALinter: ILinter);
 begin
   if not Assigned(AEditor) then
   begin
@@ -135,7 +135,7 @@ begin
   AEditor.OnLint :=
     function(const ALines: TArray<string>; const ACancelled: TFunc<Boolean>): TArray<TEditorMarker>
     begin
-      Result := SCLintIssuesToMarkers(ALinter.Run(ALines, ACancelled));
+      Result := LintIssuesToMarkers(ALinter.Run(ALines, ACancelled));
     end;
 end;
 

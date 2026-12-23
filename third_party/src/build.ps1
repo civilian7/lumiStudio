@@ -1,14 +1,16 @@
-# Builds lumiwebview.dll, lumiquickjs.dll, lumicompress.dll and lumibarcode.dll from the sources beside this script
-# (webview, quickjs, compress, barcode), x64 Release, into out\native\<name>, and copies each into third_party\win64 (build-studio.ps1 copies those into bin). The database
-# drivers have their own script: db\build.ps1.
+# Builds the native libraries from the sources beside this script, x64 Release, into out\native\<name>, and copies each
+# lumi<name>.dll into third_party\win64 (build-studio.ps1 copies those into bin): webview, quickjs, compress, barcode and
+# thorvg with CMake, mermaid, shell and ripgrep with cargo (Cargo.ps1). The database drivers have their own script:
+# db\build.ps1.
 #
-#   powershell -File third_party\src\build.ps1                    all four
+#   powershell -File third_party\src\build.ps1                    all
 #   powershell -File third_party\src\build.ps1 -Only quickjs      one
 #
 # Needs: Visual Studio 2022 or later with "Desktop development with C++" (its bundled CMake is used), and for quickjs
 # its "C++ Clang tools for Windows" (clang-cl): without them the build stops rather than use cl, whose DLL is slower.
+# For mermaid, shell and ripgrep, Rust (x86_64-pc-windows-msvc).
 param(
-    [ValidateSet('webview', 'quickjs', 'compress', 'barcode')]
+    [ValidateSet('webview', 'quickjs', 'compress', 'barcode', 'thorvg', 'mermaid', 'shell', 'ripgrep')]
     [string[]]$Only
 )
 $ErrorActionPreference = 'Stop'
@@ -18,7 +20,9 @@ $Root = [IO.Path]::GetFullPath((Join-Path $Here '..\..'))
 $OutRoot = Join-Path $Root 'out\native'
 $Win64 = Join-Path $Root 'third_party\win64'
 . (Join-Path $Here 'VisualStudio.ps1')
-$Libraries = 'webview', 'quickjs', 'compress', 'barcode'
+. (Join-Path $Here 'Cargo.ps1')
+$Crates = 'mermaid', 'shell', 'ripgrep'
+$Libraries = @('webview', 'quickjs', 'compress', 'barcode', 'thorvg') + $Crates
 if ($Only) { $Libraries = $Libraries | Where-Object { $Only -contains $_ } }
 
 $vs = Find-VisualStudio
@@ -26,6 +30,12 @@ Write-Host "Visual Studio: $($vs.Path) ($($vs.Generator))"
 New-Item -ItemType Directory -Force $OutRoot, $Win64 | Out-Null
 
 foreach ($name in $Libraries) {
+    if ($Crates -contains $name) {
+        Write-Host "=== ${name}: cargo ===" -ForegroundColor Cyan
+        Build-Crate $name
+        continue
+    }
+
     $source = Join-Path $Here $name
     $out = Join-Path $OutRoot $name
     $target = "lumi$name"

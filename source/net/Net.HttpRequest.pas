@@ -139,7 +139,7 @@ type
     function Bearer(const AToken: string): IHttpRequestBuilder;
     /// <summary><c>Authorization: Basic</c>(RFC 7617, UTF-8).</summary>
     function BasicAuth(const AUser, APassword: string): IHttpRequestBuilder;
-    /// <summary>User-Agent. 주지 않으면 <c>SC_HTTP_CLIENT_NAME</c>.</summary>
+    /// <summary>User-Agent. 주지 않으면 <c>HTTP_CLIENT_NAME</c>.</summary>
     function UserAgent(const AValue: string): IHttpRequestBuilder;
     /// <summary>문자열 본문(UTF-8).</summary>
     function Body(const AValue: string): IHttpRequestBuilder;
@@ -1111,7 +1111,7 @@ begin
   Result.Assign(FHeaders);
   if (Result['User-Agent'] = '') then
   begin
-    Result['User-Agent'] := SC_HTTP_CLIENT_NAME;
+    Result['User-Agent'] := HTTP_CLIENT_NAME;
   end;
 
   var I := 0;

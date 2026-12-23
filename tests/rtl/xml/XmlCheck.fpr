@@ -142,11 +142,11 @@ end;
 procedure Engine;
 begin
   Doc('<a/>').SaveToString;
-  var Handle := SCXML_Create;
+  var Handle := XML_Create;
   try
-    Check('engine: the handle API parses', SCXML_ParseString(Handle, '<a/>') = SCXML_OK);
+    Check('engine: the handle API parses', XML_ParseString(Handle, '<a/>') = XML_OK);
   finally
-    SCXML_Destroy(Handle);
+    XML_Destroy(Handle);
   end;
   Check('engine: no lumixml.dll loaded', GetModuleHandle('lumixml.dll') = 0);
 

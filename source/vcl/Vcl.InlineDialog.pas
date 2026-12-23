@@ -328,7 +328,7 @@ begin
   { 주의: 폼이 아직 안 보이면(FormCreate 에서 띄우는 경우) SetFocus 는 예외다 — 받을 수 있을 때만 준다. }
   if Assigned(LFirst) then
   begin
-    SCSetFocus(LFirst);
+    FocusIfPossible(LFirst);
   end;
 
   if Assigned(FOnOpen) then
@@ -371,7 +371,7 @@ begin
   if Assigned(FPrevFocus) then
   begin
     FPrevFocus.RemoveFreeNotification(Self);
-    SCSetFocus(FPrevFocus);
+    FocusIfPossible(FPrevFocus);
 
     FPrevFocus := nil;
   end;

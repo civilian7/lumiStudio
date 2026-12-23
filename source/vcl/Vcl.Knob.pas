@@ -602,16 +602,16 @@ begin
         D2D.ClosePath;
         D2D.PushClipPath;
         try
-          D2D.FillGradientRect(LBox, SCBlendColor(AKnob, clWhite, 0.22),
-            SCBlendColor(AKnob, clBlack, 0.20), True);
+          D2D.FillGradientRect(LBox, BlendColor(AKnob, clWhite, 0.22),
+            BlendColor(AKnob, clBlack, 0.20), True);
         finally
           D2D.PopClip;
         end;
 
         { 위쪽은 밝게, 아래쪽은 어둡게 — 테두리 두 겹으로 도드라지게 한다. }
-        D2D.DrawEllipse(LBox, SCBlendColor(AKnob, clBlack, 0.35), 1.0, Sc(1.5));
+        D2D.DrawEllipse(LBox, BlendColor(AKnob, clBlack, 0.35), 1.0, Sc(1.5));
         D2D.DrawArc(ACenter.X, ACenter.Y, AR - Sc(1), 190, 160,
-          SCBlendColor(AKnob, clWhite, 0.45), 0.65, Sc(1.5));
+          BlendColor(AKnob, clWhite, 0.45), 0.65, Sc(1.5));
       end;
 
     kstRing:
@@ -973,7 +973,7 @@ begin
   ResolveColors(LKnob, LBorder, LIndicator, LArc, LTick, LTickLabel, LText);
 
   var LBg: TColor;
-  SCResolveColor(ResolvedStyle(ssNormal).Bg, BackgroundColor(Theme('bg')), LBg);
+  ResolveStyleColor(ResolvedStyle(ssNormal).Bg, BackgroundColor(Theme('bg')), LBg);
   D2D.Clear(LBg);
 
   D2D.SetFont(Font.Name, Font.Size, fsBold in Font.Style, fsItalic in Font.Style);
@@ -1072,14 +1072,14 @@ begin
   end
   else
   begin
-    SCResolveColor(LStyle.Bg, Theme('control.bg'), AKnob);
+    ResolveStyleColor(LStyle.Bg, Theme('control.bg'), AKnob);
   end;
 
   { 호버 — 몸통을 조금 들어 올린다. 노브는 잡아 돌리는 물건이라 "여기가 잡힌다"가
     보여야 한다. }
   if FHovering and Enabled then
   begin
-    AKnob := SCBlendColor(AKnob, clWhite, 0.12);
+    AKnob := BlendColor(AKnob, clWhite, 0.12);
   end;
 
   if FBorderColor <> clNone then
@@ -1088,7 +1088,7 @@ begin
   end
   else
   begin
-    SCResolveColor(LStyle.BorderColor, Theme('border'), ABorder);
+    ResolveStyleColor(LStyle.BorderColor, Theme('border'), ABorder);
   end;
 
   if FIndicatorColor <> clNone then
@@ -1097,7 +1097,7 @@ begin
   end
   else
   begin
-    SCResolveColor(ResolvedPartStyle('item', ssChecked).Bg, Theme('accent'), AIndicator);
+    ResolveStyleColor(ResolvedPartStyle('item', ssChecked).Bg, Theme('accent'), AIndicator);
   end;
 
   AArc := FArcColor;
@@ -1113,7 +1113,7 @@ begin
   end;
 
   ATickLabel := Theme('text.secondary');
-  SCResolveColor(LStyle.Fg, Theme('text'), AText);
+  ResolveStyleColor(LStyle.Fg, Theme('text'), AText);
 end;
 
 procedure TKnob.SetArcColor(AValue: TColor);

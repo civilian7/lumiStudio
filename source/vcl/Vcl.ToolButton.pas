@@ -217,7 +217,7 @@ procedure TToolButton.DoPaintD2D(ACanvas: TD2DCanvas);
 begin
   { 바와 같은 바탕 — 평소에는 바가 비치고, 올리거나 누르면 툴바 항목과 같은 색이 깔린다 }
   var LBarBg: TColor;
-  SCResolveColor(ResolvedStyle(ssNormal).Bg, Theme('tab.bar'), LBarBg);
+  ResolveStyleColor(ResolvedStyle(ssNormal).Bg, Theme('tab.bar'), LBarBg);
   D2D.Clear(LBarBg);
 
   if FKind = tbkDivider then
@@ -238,7 +238,7 @@ begin
 
   var LBg, LFg: TColor;
   var LOpacity: Single;
-  SCBarSegmentColors(LState, LBg, LFg, LOpacity);
+  BarSegmentColors(LState, LBg, LFg, LOpacity);
 
   if FKind = tbkSeparator then
   begin
@@ -261,10 +261,10 @@ begin
   else if IconName = '' then
     LDisplay := bdText;
 
-  SCDrawSegmentContent(D2D, LContent, Caption, IconName, LDisplay, IconSize, LFg, CurrentPPI, taCenter);
+  DrawSegmentContent(D2D, LContent, Caption, IconName, LDisplay, IconSize, LFg, CurrentPPI, taCenter);
 
   if FKind = tbkDropDown then
-    SCDrawDropChevron(D2D, Rect(Width - DropWidth, 0, Width, Height), LFg, CurrentPPI);
+    DrawDropChevron(D2D, Rect(Width - DropWidth, 0, Width, Height), LFg, CurrentPPI);
 end;
 
 initialization

@@ -170,18 +170,18 @@ type
 /// <param name="AGetValue">컬럼 값을 돌려주는 콜백.</param>
 /// <param name="AGetColumnKind">그 컬럼의 종류를 알려주는 콜백. nil 이면 모두 <c>fckText</c> 로 본다.</param>
 /// <returns>통과하면 True.</returns>
-function SCEvaluateFilterNode(ANode: TFilterNode; const AGetValue: TFilterValueProc;
+function EvaluateFilterNode(ANode: TFilterNode; const AGetValue: TFilterValueProc;
   const AGetColumnKind: TFilterColumnKindProc): Boolean;
 
 /// <summary>트리를 JSON 문자열로 만든다.</summary>
 /// <param name="ANode">루트 노드.</param>
 /// <returns>JSON. ANode 가 nil 이면 빈 문자열.</returns>
-function SCFilterNodeToJson(ANode: TFilterNode): string;
+function FilterNodeToJson(ANode: TFilterNode): string;
 
 /// <summary>연산자를 화면에 보일 글자로 바꾼다(콤보 항목·트리 요약·필터 요약 패널이 함께 쓴다).</summary>
 /// <param name="AOp">연산자.</param>
 /// <returns>표시 문자열.</returns>
-function SCFilterOpCaption(AOp: TFilterOp): string;
+function FilterOpCaption(AOp: TFilterOp): string;
 
 /// <summary>
 ///   노드 한 줄 요약 — 그룹은 결합 방식, 조건은 "컬럼 연산자 값".
@@ -193,7 +193,7 @@ function SCFilterOpCaption(AOp: TFilterOp): string;
 /// <param name="ANode">요약할 노드. nil 이면 빈 문자열.</param>
 /// <param name="AGetColumnName">컬럼 이름을 돌려주는 콜백. nil 이거나 빈 문자열이면 "(컬럼 미선택)".</param>
 /// <returns>요약 문자열.</returns>
-function SCDescribeFilterNode(ANode: TFilterNode;
+function DescribeFilterNode(ANode: TFilterNode;
   const AGetColumnName: TFilterColumnNameProc): string;
 
 /// <summary>
@@ -202,7 +202,7 @@ function SCDescribeFilterNode(ANode: TFilterNode;
 /// <param name="ANode">루트 노드. nil 이면 빈 문자열.</param>
 /// <param name="AGetColumnName">컬럼 이름을 돌려주는 콜백.</param>
 /// <returns>요약 문자열. 조건이 하나도 없으면 빈 문자열.</returns>
-function SCDescribeFilterTree(ANode: TFilterNode;
+function DescribeFilterTree(ANode: TFilterNode;
   const AGetColumnName: TFilterColumnNameProc): string;
 
 /// <summary>
@@ -218,7 +218,7 @@ function SCDescribeFilterTree(ANode: TFilterNode;
 /// <param name="AText">셀 또는 조건에 들어 있는 글자.</param>
 /// <param name="AValue">읽어 낸 날짜(시각을 포함할 수 있다).</param>
 /// <returns>읽었으면 True.</returns>
-function SCTryParseFilterDate(const AText: string; out AValue: TDateTime): Boolean;
+function TryParseFilterDate(const AText: string; out AValue: TDateTime): Boolean;
 
 /// <summary>필터가 셀·조건의 숫자를 읽는다 — 그리드가 숫자 열로 판정하는 것과 같은 규칙.</summary>
 /// <remarks>
@@ -228,14 +228,14 @@ function SCTryParseFilterDate(const AText: string; out AValue: TDateTime): Boole
 /// <param name="AText">셀 또는 조건의 글자.</param>
 /// <param name="AValue">읽어 낸 수.</param>
 /// <returns>읽었으면 True.</returns>
-function SCTryParseFilterNumber(const AText: string; out AValue: Double): Boolean;
+function TryParseFilterNumber(const AText: string; out AValue: Double): Boolean;
 
 /// <summary>
 ///   JSON 에서 트리를 만든다. 형식이 어긋나면 nil 을 돌려주고 로그를 남긴다.
 /// </summary>
 /// <param name="AJson">읽을 JSON.</param>
 /// <returns>새 루트 노드(호출자가 소유). 실패하면 nil.</returns>
-function SCFilterNodeFromJson(const AJson: string): TFilterNode;
+function FilterNodeFromJson(const AJson: string): TFilterNode;
 
 resourcestring
   SGridFilterBuilderTreeNotObject = '필터 트리 JSON 최상위가 객체가 아닙니다';
@@ -444,7 +444,7 @@ procedure TFilterNode.MoveColumn(AFromIndex, AToIndex: Integer);
 begin
   if FKind = fnkCondition then
   begin
-    FColIndex := SCMovedColumnIndex(FColIndex, AFromIndex, AToIndex);
+    FColIndex := MovedColumnIndex(FColIndex, AFromIndex, AToIndex);
   end;
 
   if Assigned(FChildren) then
@@ -464,7 +464,7 @@ end;
 
 {$ENDREGION}
 
-function SCEvaluateFilterNode(ANode: TFilterNode; const AGetValue: TFilterValueProc;
+function EvaluateFilterNode(ANode: TFilterNode; const AGetValue: TFilterValueProc;
   const AGetColumnKind: TFilterColumnKindProc): Boolean;
 
   { 주의: 중첩 파라미터 이름을 ACond 로 둔다 — ANode 로 두면 바깥 파라미터를 가려(shadow) 어느
@@ -480,13 +480,13 @@ function SCEvaluateFilterNode(ANode: TFilterNode; const AGetValue: TFilterValueP
       { 주의: 날짜 열은 날짜로 먼저 읽는다 — 수로 먼저 읽으면 「> 2024」 가 날짜 일련번호 2024(1905년)로 읽혀 거의
         모든 행이 통과했다. }
       var LDate: TDateTime := 0;
-      if (AKind = fckDate) and SCTryParseFilterDate(AInput, LDate) then
+      if (AKind = fckDate) and TryParseFilterDate(AInput, LDate) then
       begin
         AValue := LDate;
         Exit(True);
       end;
 
-      if SCTryParseFilterNumber(AInput, AValue) then
+      if TryParseFilterNumber(AInput, AValue) then
       begin
         Exit(True);
       end;
@@ -498,7 +498,7 @@ function SCEvaluateFilterNode(ANode: TFilterNode; const AGetValue: TFilterValueP
         Exit;
       end;
 
-      Result := SCTryParseFilterDate(AInput, LDate);
+      Result := TryParseFilterDate(AInput, LDate);
 
       if Result then
       begin
@@ -716,7 +716,7 @@ begin
     { 주의: 인덱스 순회다 — 이 함수는 행마다 도는 핫패스라 for-in 의 열거자 힙 할당이 그룹 수만큼 쌓인다. }
     for var I := 0 to ANode.Children.Count - 1 do
     begin
-      if not SCEvaluateFilterNode(ANode.Children[I], AGetValue, AGetColumnKind) then
+      if not EvaluateFilterNode(ANode.Children[I], AGetValue, AGetColumnKind) then
       begin
         Exit(False);
       end;
@@ -737,7 +737,7 @@ begin
 
     LConsidered := True;
 
-    if SCEvaluateFilterNode(ANode.Children[I], AGetValue, AGetColumnKind) then
+    if EvaluateFilterNode(ANode.Children[I], AGetValue, AGetColumnKind) then
     begin
       Exit(True);
     end;
@@ -747,7 +747,7 @@ begin
   Result := not LConsidered;
 end;
 
-function SCFilterNodeFromJson(const AJson: string): TFilterNode;
+function FilterNodeFromJson(const AJson: string): TFilterNode;
 
   function ReadNode(ASource: TJsonObject): TFilterNode;
   begin
@@ -821,7 +821,7 @@ function SCFilterNodeFromJson(const AJson: string): TFilterNode;
       Result.Value1 := ASource.S['v1'];
       Result.Value2 := ASource.S['v2'];
     except
-      { 주의: 자기 프레임이 만든 것은 자기가 치운다 — 바깥의 SCFilterNodeFromJson 이 잡아 봐야
+      { 주의: 자기 프레임이 만든 것은 자기가 치운다 — 바깥의 FilterNodeFromJson 이 잡아 봐야
         Result := ReadNode(...) 대입이 예외로 끊겨 이 객체에 닿을 수 없다(고아가 된다).
         이미 Children 에 붙은 자식들은 TObjectList 소유라 이 해제로 함께 정리된다. }
       FreeAndNil(Result);
@@ -874,14 +874,14 @@ begin
   end;
 end;
 
-function SCTryParseFilterNumber(const AText: string; out AValue: Double): Boolean;
+function TryParseFilterNumber(const AText: string; out AValue: Double): Boolean;
 begin
   var LText := Trim(AText);
   Result := TryStrToFloat(LText, AValue) or
     TryStrToFloat(LText.Replace(',', '', [rfReplaceAll]), AValue, TFormatSettings.Invariant);
 end;
 
-function SCTryParseFilterDate(const AText: string; out AValue: TDateTime): Boolean;
+function TryParseFilterDate(const AText: string; out AValue: TDateTime): Boolean;
 begin
   AValue := 0;
 
@@ -920,7 +920,7 @@ begin
   Result := TryStrToDate(LText, AValue, LFmt);
 end;
 
-function SCFilterOpCaption(AOp: TFilterOp): string;
+function FilterOpCaption(AOp: TFilterOp): string;
 begin
   case AOp of
     foEqual:
@@ -982,7 +982,7 @@ begin
   end;
 end;
 
-function SCDescribeFilterNode(ANode: TFilterNode;
+function DescribeFilterNode(ANode: TFilterNode;
   const AGetColumnName: TFilterColumnNameProc): string;
 begin
   Result := '';
@@ -1018,7 +1018,7 @@ begin
     LName := SLangDef('grid.filterbuilder.nocolumn', '(열 미선택)');
   end;
 
-  Result := LName + ' ' + SCFilterOpCaption(ANode.Op);
+  Result := LName + ' ' + FilterOpCaption(ANode.Op);
 
   case ANode.Op of
     foBetween:
@@ -1037,7 +1037,7 @@ begin
   end;
 end;
 
-function SCDescribeFilterTree(ANode: TFilterNode;
+function DescribeFilterTree(ANode: TFilterNode;
   const AGetColumnName: TFilterColumnNameProc): string;
 
   function Describe(ASource: TFilterNode; ATop: Boolean): string;
@@ -1058,7 +1058,7 @@ function SCDescribeFilterTree(ANode: TFilterNode;
         Exit;
       end;
 
-      Exit(SCDescribeFilterNode(ASource, AGetColumnName));
+      Exit(DescribeFilterNode(ASource, AGetColumnName));
     end;
 
     var LSep := ' AND ';
@@ -1101,7 +1101,7 @@ begin
   Result := Describe(ANode, True);
 end;
 
-function SCFilterNodeToJson(ANode: TFilterNode): string;
+function FilterNodeToJson(ANode: TFilterNode): string;
 
   { 주의: 대상 객체를 받아 채운다 — AddObject 가 만든 객체는 배열이 소유하므로, 새로 만들어
     돌려주는 방식이면 소유권이 갈린다(Vcl.Dock.Layout.WriteNode 와 같은 모양). }
@@ -1153,9 +1153,9 @@ initialization
   GridFilterBuilderResStrings[0].Res := @SGridFilterBuilderTreeNotObject; GridFilterBuilderResStrings[0].Name := 'SGridFilterBuilderTreeNotObject';
   GridFilterBuilderResStrings[1].Res := @SGridFilterBuilderTreeNoKind; GridFilterBuilderResStrings[1].Name := 'SGridFilterBuilderTreeNoKind';
   GridFilterBuilderResStrings[2].Res := @SGridFilterBuilderTreeParseFailedFormat; GridFilterBuilderResStrings[2].Name := 'SGridFilterBuilderTreeParseFailedFormat';
-  SCRegisterResStrings('Vcl.GridFilterBuilder', GridFilterBuilderResStrings);
+  RegisterLangStrings('Vcl.GridFilterBuilder', GridFilterBuilderResStrings);
 
 finalization
-  SCUnregisterResStrings(GridFilterBuilderResStrings);
+  UnregisterLangStrings(GridFilterBuilderResStrings);
 
 end.

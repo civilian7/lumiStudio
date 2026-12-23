@@ -136,9 +136,9 @@ initialization
   Strings_[3].Res := @SRestSchemaResult; Strings_[3].Name := 'SRestSchemaResult';
   Strings_[4].Res := @SRestSchemaNone; Strings_[4].Name := 'SRestSchemaNone';
   Strings_[5].Res := @SRestFailed; Strings_[5].Name := 'SRestFailed';
-  SCRegisterResStrings('Vcl.Rest.Design', Strings_);
+  RegisterLangStrings('Vcl.Rest.Design', Strings_);
 
 finalization
-  SCUnregisterResStrings(Strings_);
+  UnregisterLangStrings(Strings_);
 
 end.

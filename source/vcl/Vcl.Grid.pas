@@ -59,15 +59,15 @@ resourcestring
   SGridPasteCellsChangedFormat = '붙여넣기 — %d개 셀 변경';
   SGridFilterCommitFormat = '필터 확정 col=%d accept=%s text="%s"';
   SGridFilterInputFormat = '필터 입력 col=%d text="%s"';
-  SGridColorCountMismatch = 'SC_GRID_COLOR_COUNT 가 TGridColors 멤버 수와 다릅니다';
+  SGridColorCountMismatch = 'GRID_COLOR_COUNT 가 TGridColors 멤버 수와 다릅니다';
   SGridPasteOverflowDroppedFormat = '붙여넣기: 행이 모자라 %d 줄을 버렸습니다 (OnPasteOverflow 로 받아 처리할 수 있습니다)';
 
 const
   /// <summary>
-  ///   NULL 마커 — SCQueryResult.SC_NULL_MARKER(FBDb)와 동일 값을 유지한다.
+  ///   NULL 마커 — SCQueryResult.NULL_MARKER(FBDb)와 동일 값을 유지한다.
   ///   그리드를 FBDb 에서 독립시키기 위해 값을 직접 정의(값 변경 시 양쪽 동기 필요).
   /// </summary>
-  SCNullMarker = #1'NULL';
+  NullMarker = #1'NULL';
   WM_GRID_SHOWEDITOR = WM_USER + 100;
   /// <summary>
   ///   필터 행 편집 시작을 <b>MouseDown 이 끝난 뒤로</b> 미루는 내부 메시지.
@@ -81,7 +81,7 @@ const
   ///   멤버를 추가하면 이 값도 같이 늘린다 — 구현부 <c>initialization</c> 의
   ///   <c>Assert</c> 가 안 맞으면 잡는다.
   /// </summary>
-  SC_GRID_COLOR_COUNT = 22;
+  GRID_COLOR_COUNT = 22;
 
   /// <summary>채우기 핸들 한 변의 길이(96DPI 논리값). 실제 크기는 현재 DPI 로 스케일한다.</summary>
   FILL_HANDLE_SIZE_96 = 7;
@@ -1512,7 +1512,7 @@ type
     FItemPartStyle: TResolvedStyle;
     FGridLineWidth: Single;
     FColorOverrides: TGridColors;
-    FHasColorOverride: array[0..SC_GRID_COLOR_COUNT - 1] of Boolean;
+    FHasColorOverride: array[0..GRID_COLOR_COUNT - 1] of Boolean;
     FEditTracking: Boolean;
     FFixedCols: Integer;
     FFixedRows: Integer;
@@ -3825,7 +3825,7 @@ type
     /// <summary>푸터 줄 높이(96DPI 논리 px, 기본 24).</summary>
     property FooterHeight: Integer read FFooterHeight write SetFooterHeight default 24;
     /// <summary>머리글 줄 높이(96DPI 논리 px). 기본은 SC 공용 표준 높이입니다.</summary>
-    property HeaderHeight: Integer read FHeaderHeight write SetHeaderHeight default SC_HEADER_HEIGHT;
+    property HeaderHeight: Integer read FHeaderHeight write SetHeaderHeight default HEADER_HEIGHT;
     /// <summary>개별로 그을 가장자리 집합(기본 빈 집합 = 쓰지 않음).</summary>
     /// <remarks>
     ///   주의: <c>goBorder</c> 와 <b>직교</b>한다 — 그쪽은 네 변을 한꺼번에만 그린다.
@@ -4407,7 +4407,7 @@ type
 ///   <c>'0'</c> 을 넘기지만 머리글 전체 선택은 <c>'YES'</c>/빈값을 넘긴다. 두 경로를 한
 ///   함수로 받아야 어긋나지 않는다.
 /// </remarks>
-function SCGridIsChecked(const AText: string): Boolean;
+function GridIsChecked(const AText: string): Boolean;
 
 implementation
 
@@ -4450,7 +4450,7 @@ type
   { TGridColors 를 배열처럼 훑기 위한 뷰. 멤버가 전부 TColor 라 메모리 배치가
     TColor 배열과 같다 — 22개 멤버를 손으로 나열하지 않으려는 것이고, 멤버가
     바뀌면 아래 initialization 의 Assert 가 잡는다. }
-  TGridColorArray = array[0..SC_GRID_COLOR_COUNT - 1] of TColor;
+  TGridColorArray = array[0..GRID_COLOR_COUNT - 1] of TColor;
   PGridColorArray = ^TGridColorArray;
 
 const
@@ -4505,12 +4505,12 @@ const
   UIA_HEADER_BASE_ID = 2000000000;              { 헤더 컨테이너 요소 Id }
   UIA_HEADER_ITEM_BASE_ID = UIA_HEADER_BASE_ID + 1;  { 컬럼 헤더 아이템 = BASE + 1 + 컬럼인덱스 }
 
-/// <summary>셀 버튼의 (열, 행) 좌표를 hover 전환용 부분 ID 하나로 접는다. 없으면 SCNoPart.</summary>
+/// <summary>셀 버튼의 (열, 행) 좌표를 hover 전환용 부분 ID 하나로 접는다. 없으면 NO_PART.</summary>
 function CellBtnPartId(ACol, ARow: Integer): Integer;
 begin
   if (ACol < 0) or (ARow < 0) then
   begin
-    Exit(SCNoPart);
+    Exit(NO_PART);
   end;
 
   Result := ARow * CGridColsPerRow + ACol;
@@ -4671,7 +4671,7 @@ begin
   for var C := 0 to High(FVisCols) do
   begin
     var LValue := FGrid.GetCell(FVisCols[C], FDataRow);
-    if LValue <> SCNullMarker then
+    if LValue <> NullMarker then
     begin
       LValue := FGrid.CellTransferText(FVisCols[C], FDataRow);
     end;
@@ -4748,7 +4748,7 @@ end;
 function TGridExportSource.IsNull(AIndex: Integer): Boolean;
 begin
   EnsureRowCache;
-  Result := FRowCache[AIndex] = SCNullMarker;
+  Result := FRowCache[AIndex] = NullMarker;
 end;
 
 function TGridExportSource.CurrentKind: TDisplayRowKind;
@@ -4843,7 +4843,7 @@ function TGridExportSource.Value(AIndex: Integer): string;
 begin
   EnsureRowCache;
   { NULL 마커는 원문 노출 대신 빈 문자열 반환 — 라이터는 IsNull 을 먼저 보므로 안전 }
-  if FRowCache[AIndex] = SCNullMarker then
+  if FRowCache[AIndex] = NullMarker then
   begin
     Result := '';
   end
@@ -5625,7 +5625,7 @@ begin
   FCachedFixedRightWidth := 0;
   FFooterHeight := 24;
   FHeaderClickCol := -1;
-  FHeaderHeight := SC_HEADER_HEIGHT;
+  FHeaderHeight := HEADER_HEIGHT;
   FHintRow := -1;
   ShowHint := True;
   ParentShowHint := False;
@@ -5916,7 +5916,7 @@ begin
   for var R := 0 to LRowCount - 1 do
   begin
     var LText := GetCell(AColIndex, MapRow(R));
-    if LText = SCNullMarker then
+    if LText = NullMarker then
       LText := '<NULL>';
     if LText <> '' then
     begin
@@ -5974,7 +5974,7 @@ begin
   for var R := 0 to LRowCount - 1 do
   begin
     var LText := GetCell(AColIndex, MapRow(R));
-    if (LText = '') or (LText = SCNullMarker) then
+    if (LText = '') or (LText = NullMarker) then
     begin
       Continue;
     end;
@@ -6060,7 +6060,7 @@ begin
 
     { --- AutoFitColumn 의 셀 너비 측정 (NULL 마커는 '<NULL>' 로 치환) --- }
     var LFitText := LText;
-    if LFitText = SCNullMarker then
+    if LFitText = NullMarker then
       LFitText := '<NULL>';
 
     if LFitText <> '' then
@@ -6073,7 +6073,7 @@ begin
     { --- InferColumnType 의 타입 카운팅 (ctText 컬럼에서만) --- }
     if LDoInfer then
     begin
-      if (LText = '') or (LText = SCNullMarker) then
+      if (LText = '') or (LText = NullMarker) then
         Continue;
 
       Inc(LChecked);
@@ -7627,7 +7627,7 @@ begin
 
     if (LText <> '') then
     begin
-      if LText = SCNullMarker then
+      if LText = NullMarker then
       begin
         // nsNone 은 빈 칸이다.
         if FNullStyle <> nsNone then
@@ -9019,14 +9019,14 @@ begin
   Result := FGroupColumns[AIndex];
 end;
 
-function SCGridIsChecked(const AText: string): Boolean;
+function GridIsChecked(const AText: string): Boolean;
 begin
   Result := (AText = '1') or SameText(AText, 'true') or SameText(AText, 'YES');
 end;
 
 { 컬럼을 배치 저장에서 식별할 키. DataField 가 정본이고, 없으면 제목, 그것도 없으면
   위치로 떨어진다(위치 폴백은 컬럼 구성이 바뀌면 어긋날 수 있다 — DataField 를 권장). }
-function SCGridColumnKey(AColumn: TGridColumn; AIndex: Integer): string;
+function GridColumnKey(AColumn: TGridColumn; AIndex: Integer): string;
 begin
   if AColumn.DataField <> '' then
   begin
@@ -9063,7 +9063,7 @@ begin
     begin
       var LCol := FColumns[I];
       var LObj := LCols.AddObject;
-      LObj.S['key'] := SCGridColumnKey(LCol, I);
+      LObj.S['key'] := GridColumnKey(LCol, I);
       LObj.I['width'] := LCol.Width;
       LObj.B['visible'] := LCol.Visible;
       LObj.I['index'] := I;
@@ -9079,7 +9079,7 @@ begin
       end;
 
       var LObj := LSort.AddObject;
-      LObj.S['key'] := SCGridColumnKey(FColumns[LKey.ColIndex], LKey.ColIndex);
+      LObj.S['key'] := GridColumnKey(FColumns[LKey.ColIndex], LKey.ColIndex);
       LObj.I['order'] := Ord(LKey.Order);
     end;
 
@@ -9089,7 +9089,7 @@ begin
       var LIdx := FGroupColumns[I];
       if (LIdx >= 0) and (LIdx < FColumns.Count) then
       begin
-        LGroups.Add(SCGridColumnKey(FColumns[LIdx], LIdx));
+        LGroups.Add(GridColumnKey(FColumns[LIdx], LIdx));
       end;
     end;
 
@@ -9117,7 +9117,7 @@ begin
     try
       for var I := 0 to FColumns.Count - 1 do
       begin
-        LMap.AddOrSetValue(SCGridColumnKey(FColumns[I], I), I);
+        LMap.AddOrSetValue(GridColumnKey(FColumns[I], I), I);
       end;
 
       var LCols := LRoot.PathArr('columns');
@@ -9175,14 +9175,14 @@ begin
                 LMap.Clear;
                 for var J := 0 to FColumns.Count - 1 do
                 begin
-                  LMap.AddOrSetValue(SCGridColumnKey(FColumns[J], J), J);
+                  LMap.AddOrSetValue(GridColumnKey(FColumns[J], J), J);
                 end;
 
                 for var J := 0 to LOrder.Count - 1 do
                 begin
                   var LPair := LOrder[J];
                   var LNewIdx: Integer;
-                  if LMap.TryGetValue(SCGridColumnKey(FColumns[LPair.Value], LPair.Value), LNewIdx) then
+                  if LMap.TryGetValue(GridColumnKey(FColumns[LPair.Value], LPair.Value), LNewIdx) then
                   begin
                     LOrder[J] := TPair<Integer, Integer>.Create(LPair.Key, LNewIdx);
                   end;
@@ -9199,7 +9199,7 @@ begin
       LMap.Clear;
       for var I := 0 to FColumns.Count - 1 do
       begin
-        LMap.AddOrSetValue(SCGridColumnKey(FColumns[I], I), I);
+        LMap.AddOrSetValue(GridColumnKey(FColumns[I], I), I);
       end;
 
       { 그룹 — 저장된 순서가 곧 그룹 계층이다. }
@@ -9335,7 +9335,7 @@ type
 ///   한 번에 비교가 약 200만 번이다. 비교 결과는 셀을 직접 비교한 것과 <b>똑같이</b> 나오게
 ///   뽑으므로(같은 TryStrToFloat·같은 CompareText) 같은 정렬 알고리즘이면 순서도 같다.
 /// </remarks>
-function SCBuildSortKeyColumns(AGrid: TCustomGrid; const AKeys: TArray<TSortKey>;
+function BuildSortKeyColumns(AGrid: TCustomGrid; const AKeys: TArray<TSortKey>;
   AMap: TList<Integer>): TArray<TSortKeyColumn>;
 begin
   var LSize := 0;
@@ -9380,7 +9380,7 @@ begin
 end;
 
 /// <summary>사전 추출값으로 한 키를 비교합니다 — 방향(오름·내림)은 적용하지 않습니다.</summary>
-function SCCompareSortKey(const AKey: TSortKeyColumn; ALeft, ARight: Integer): Integer;
+function CompareRowSortKey(const AKey: TSortKeyColumn; ALeft, ARight: Integer): Integer;
 begin
   if AKey.IsNumber and AKey.HasNum[ALeft] and AKey.HasNum[ARight] then
   begin
@@ -9469,7 +9469,7 @@ begin
     end;
   end;
 
-  LKeys := SCBuildSortKeyColumns(Self, FSortKeys.ToArray, FSortMap);
+  LKeys := BuildSortKeyColumns(Self, FSortKeys.ToArray, FSortMap);
 
   LComparer := TDelegatedComparer<Integer>.Create(
     function(const ALeft, ARight: Integer): Integer
@@ -9478,7 +9478,7 @@ begin
 
       for var K := 0 to High(LKeys) do
       begin
-        Result := SCCompareSortKey(LKeys[K], ALeft, ARight);
+        Result := CompareRowSortKey(LKeys[K], ALeft, ARight);
 
         if Assigned(FOnSortCompare) then
           FOnSortCompare(Self, LKeys[K].Col, ALeft, ARight, Result);
@@ -9666,7 +9666,7 @@ begin
       end;
     end;
 
-    { 빌더 트리 — 체크리스트·필터 행과 AND 로 결합한다. 트리가 비면 SCEvaluateFilterNode 가
+    { 빌더 트리 — 체크리스트·필터 행과 AND 로 결합한다. 트리가 비면 EvaluateFilterNode 가
       곧바로 True 라 기존 경로와 같다. }
     if LPass and LTreeActive then
     begin
@@ -9704,7 +9704,7 @@ begin
   var LSaved := FFilterEvalRow;
   try
     FFilterEvalRow := ARow;
-    Result := SCEvaluateFilterNode(FFilterTree, FFilterEvalValueProc, FFilterEvalKindProc);
+    Result := EvaluateFilterNode(FFilterTree, FFilterEvalValueProc, FFilterEvalKindProc);
   finally
     FFilterEvalRow := LSaved;
   end;
@@ -9863,13 +9863,13 @@ end;
 
 function TCustomGrid.SaveFilterTree: string;
 begin
-  Result := SCFilterNodeToJson(FFilterTree);
+  Result := FilterNodeToJson(FFilterTree);
 end;
 
 procedure TCustomGrid.LoadFilterTree(const AJson: string);
 begin
   { 주의: 임시 트리로 먼저 읽는다 — 실패했을 때 걸어 둔 필터가 날아가면 안 된다. }
-  var LNew := SCFilterNodeFromJson(AJson);
+  var LNew := FilterNodeFromJson(AJson);
 
   if not Assigned(LNew) then
   begin
@@ -9904,7 +9904,7 @@ begin
       LNames.Add(FColumns[I].Title);
     end;
 
-    Result := SCEditFilterTree(FFilterTree, LNames,
+    Result := EditFilterTree(FFilterTree, LNames,
       function(ACol: Integer): TFilterColumnKind
       begin
         Result := FilterColumnKind(ACol);
@@ -10151,7 +10151,7 @@ begin
 
   { 주의: 룩업이 DisplayFormat 보다 먼저다 — 저장값(코드)을 표시값(명칭)으로 바꾼 뒤에는
     숫자 서식을 적용할 이유가 없다. 목록에 없는 코드는 그대로 둔다(값을 감추지 않는다). }
-  if (AColumn.LookupList.Count > 0) and (AValue <> '') and (AValue <> SCNullMarker) then
+  if (AColumn.LookupList.Count > 0) and (AValue <> '') and (AValue <> NullMarker) then
   begin
     var LDisplay: string;
     if AColumn.FindLookupDisplay(AValue, LDisplay) then
@@ -10174,7 +10174,7 @@ begin
     end;
   end;
 
-  if (LFormat = '') or (AValue = '') or (AValue = SCNullMarker) then
+  if (LFormat = '') or (AValue = '') or (AValue = NullMarker) then
     Exit;
 
   case AColumn.ColumnType of
@@ -10668,12 +10668,12 @@ begin
   LDataRow := MapRow(FRow);
   LOldValue := GetCell(FCol, LDataRow);
 
-  { 주의: <b>판정은 <see cref="SCGridIsChecked"/> 하나로 한다.</b> 여기 판정이 그리기·머리글보다
+  { 주의: <b>판정은 <see cref="GridIsChecked"/> 하나로 한다.</b> 여기 판정이 그리기·머리글보다
     <b>좁으면</b>, 셀 값을 'YES' 로 주는 데이터 원본에서 <b>켤 수는 있는데 끌 수가
     없다</b> — 'YES' 를 못 알아보고 매번 "꺼짐"으로 판단해 다시 '1' 을 쓴다.
     주의: 쓰는 값은 <b>'1'/'0' 그대로</b> 둔다 — 이 값을 문자 그대로 저장해 온 앱이 있을 수 있다.
     읽는 쪽만 넓다. }
-  if SCGridIsChecked(LOldValue) then
+  if GridIsChecked(LOldValue) then
     LNewValue := '0'
   else
     LNewValue := '1';
@@ -10717,7 +10717,7 @@ begin
         end;
 
         var LOtherOld := GetCell(FCol, LOtherRow);
-        if not SCGridIsChecked(LOtherOld) then
+        if not GridIsChecked(LOtherOld) then
         begin
           Continue;
         end;
@@ -11133,7 +11133,7 @@ begin
   { 테마 색·글꼴 — 그리드와 같은 글꼴이라야 툴팁이 <b>셀 글자의 연장</b>으로 읽힌다. }
   var LHintStyle := ResolvedPartStyle('hint', ssNormal);
   var LHintBg: TColor;
-  SCResolveColor(LHintStyle.Bg, Vcl.Themes.Theme('bg'), LHintBg);
+  ResolveStyleColor(LHintStyle.Bg, Vcl.Themes.Theme('bg'), LHintBg);
   FCellHint.Color := LHintBg;
   FCellHint.Font.Name := Canvas.Font.Name;
   FCellHint.Font.Size := Canvas.Font.Size;
@@ -12233,7 +12233,7 @@ procedure TCustomGrid.InitThemeColors(ATheme: TGridTheme);
 begin
   { 각 색상은 캐스케이드(부분 스타일)가 명시 지정했으면 그 값을, 아니면 기존과 똑같이
     ThemeColorOr(로드된 테마가 grid.*/scrollbar.* 토큰을 명시 정의했으면 그 값, 아니면
-    아래 기본 팔레트)를 쓴다 — SCResolveColor 의 2번째 인자(ADefault)에 원래의 ThemeColorOr
+    아래 기본 팔레트)를 쓴다 — ResolveStyleColor 의 2번째 인자(ADefault)에 원래의 ThemeColorOr
     호출을 그대로 넣어 폴백 자리에 남겨 뒀으므로, 스타일시트가 해당 부분을 지정하지 않는 한
     오늘과 정확히 같은 값이 나온다(무회귀). wave3 의 다른 유닛 40여 곳과 같은 관용구
     (task-7-findings-r1.md §1).
@@ -12266,61 +12266,61 @@ begin
   case ATheme of
     gtDark:
     begin
-      SCResolveColor(LAltRowStyle.Bg, ThemeColorOr('grid.row.alt.bg', $252525), FColors.AltRow);
-      SCResolveColor(LBodyStyle.Bg, ThemeColorOr('grid.bg', $1E1E1E), FColors.Background);
-      SCResolveColor(LItemDisabledStyle.Fg, ThemeColorOr('grid.cell.deleted.fg', $666666), FColors.DeletedFont);
-      SCResolveColor(LFocusStyle.BorderColor, ThemeColorOr('grid.focus.border', $666666), FColors.FocusRect);
-      SCResolveColor(LItemStyle.Fg, ThemeColorOr('grid.cell.fg', $CCCCCC), FColors.FontColor);
-      SCResolveColor(LLineStyle.BorderColor, ThemeColorOr('grid.line', $333333), FColors.GridLine);
+      ResolveStyleColor(LAltRowStyle.Bg, ThemeColorOr('grid.row.alt.bg', $252525), FColors.AltRow);
+      ResolveStyleColor(LBodyStyle.Bg, ThemeColorOr('grid.bg', $1E1E1E), FColors.Background);
+      ResolveStyleColor(LItemDisabledStyle.Fg, ThemeColorOr('grid.cell.deleted.fg', $666666), FColors.DeletedFont);
+      ResolveStyleColor(LFocusStyle.BorderColor, ThemeColorOr('grid.focus.border', $666666), FColors.FocusRect);
+      ResolveStyleColor(LItemStyle.Fg, ThemeColorOr('grid.cell.fg', $CCCCCC), FColors.FontColor);
+      ResolveStyleColor(LLineStyle.BorderColor, ThemeColorOr('grid.line', $333333), FColors.GridLine);
       FGridLineWidth := 1.0;
       if LLineStyle.BorderWidth > 0 then
         FGridLineWidth := LLineStyle.BorderWidth;
-      SCResolveColor(LHeaderStyle.Bg, ThemeColorOr('grid.header.bg', $333333), FColors.HeaderBg);
-      SCResolveColor(LModifiedStyle.BorderColor, ThemeColorOr('grid.indicator.modified', $0088FF), FColors.IndicatorModified);
-      SCResolveColor(LInsertedStyle.Bg, ThemeColorOr('grid.row.inserted.bg', $224400), FColors.InsertedBg);
-      SCResolveColor(LHeaderStyle.Fg, ThemeColorOr('grid.header.fg', $CCCCCC), FColors.HeaderFont);
-      SCResolveColor(LHeaderStyle.BorderColor, ThemeColorOr('grid.header.line', $444444), FColors.HeaderLine);
-      SCResolveColor(LModifiedStyle.Bg, ThemeColorOr('grid.cell.modified.bg', $002244), FColors.ModifiedBg);
-      SCResolveColor(LNavBarStyle.Bg, ThemeColorOr('grid.navbar.bg', $2D2D2D), FColors.NavBarBg);
-      SCResolveColor(LNavBarStyle.BorderColor, ThemeColorOr('grid.navbar.border', $444444), FColors.NavBarBorder);
-      SCResolveColor(LNavBarStyle.Fg, ThemeColorOr('grid.navbar.fg', $AAAAAA), FColors.NavBarText);
-      SCResolveColor(LNullStyle.Bg, ThemeColorOr('grid.cell.null.bg', $3333CC), FColors.NullBg);
-      SCResolveColor(LNullStyle.Fg, ThemeColorOr('grid.cell.null.fg', $AAAAFF), FColors.NullFont);
+      ResolveStyleColor(LHeaderStyle.Bg, ThemeColorOr('grid.header.bg', $333333), FColors.HeaderBg);
+      ResolveStyleColor(LModifiedStyle.BorderColor, ThemeColorOr('grid.indicator.modified', $0088FF), FColors.IndicatorModified);
+      ResolveStyleColor(LInsertedStyle.Bg, ThemeColorOr('grid.row.inserted.bg', $224400), FColors.InsertedBg);
+      ResolveStyleColor(LHeaderStyle.Fg, ThemeColorOr('grid.header.fg', $CCCCCC), FColors.HeaderFont);
+      ResolveStyleColor(LHeaderStyle.BorderColor, ThemeColorOr('grid.header.line', $444444), FColors.HeaderLine);
+      ResolveStyleColor(LModifiedStyle.Bg, ThemeColorOr('grid.cell.modified.bg', $002244), FColors.ModifiedBg);
+      ResolveStyleColor(LNavBarStyle.Bg, ThemeColorOr('grid.navbar.bg', $2D2D2D), FColors.NavBarBg);
+      ResolveStyleColor(LNavBarStyle.BorderColor, ThemeColorOr('grid.navbar.border', $444444), FColors.NavBarBorder);
+      ResolveStyleColor(LNavBarStyle.Fg, ThemeColorOr('grid.navbar.fg', $AAAAAA), FColors.NavBarText);
+      ResolveStyleColor(LNullStyle.Bg, ThemeColorOr('grid.cell.null.bg', $3333CC), FColors.NullBg);
+      ResolveStyleColor(LNullStyle.Fg, ThemeColorOr('grid.cell.null.fg', $AAAAFF), FColors.NullFont);
       FColors.HintFont := ThemeColorOr('text.secondary', $808080);
-      SCResolveColor(LScrollStyle.Fg, ThemeColorOr('scrollbar.thumb', $555555), FColors.ScrollThumb);
-      SCResolveColor(LScrollHoverStyle.Fg, ThemeColorOr('scrollbar.thumb.hover', $777777), FColors.ScrollThumbHover);
-      SCResolveColor(LScrollStyle.Bg, ThemeColorOr('scrollbar.track', $383838), FColors.ScrollTrack);
-      SCResolveColor(LItemSelectedStyle.Bg, ThemeColorOr('grid.row.selected.bg', $78502A), FColors.Selection);
-      SCResolveColor(LItemSelectedStyle.Fg, ThemeColorOr('grid.row.selected.fg', $FFFFFF), FColors.SelectionFont);
+      ResolveStyleColor(LScrollStyle.Fg, ThemeColorOr('scrollbar.thumb', $555555), FColors.ScrollThumb);
+      ResolveStyleColor(LScrollHoverStyle.Fg, ThemeColorOr('scrollbar.thumb.hover', $777777), FColors.ScrollThumbHover);
+      ResolveStyleColor(LScrollStyle.Bg, ThemeColorOr('scrollbar.track', $383838), FColors.ScrollTrack);
+      ResolveStyleColor(LItemSelectedStyle.Bg, ThemeColorOr('grid.row.selected.bg', $78502A), FColors.Selection);
+      ResolveStyleColor(LItemSelectedStyle.Fg, ThemeColorOr('grid.row.selected.fg', $FFFFFF), FColors.SelectionFont);
     end;
 
     gtLight:
     begin
-      SCResolveColor(LAltRowStyle.Bg, ThemeColorOr('grid.row.alt.bg', $F5F5F5), FColors.AltRow);
-      SCResolveColor(LBodyStyle.Bg, ThemeColorOr('grid.bg', $FFFFFF), FColors.Background);
-      SCResolveColor(LItemDisabledStyle.Fg, ThemeColorOr('grid.cell.deleted.fg', $AAAAAA), FColors.DeletedFont);
-      SCResolveColor(LFocusStyle.BorderColor, ThemeColorOr('grid.focus.border', $999999), FColors.FocusRect);
-      SCResolveColor(LItemStyle.Fg, ThemeColorOr('grid.cell.fg', $222222), FColors.FontColor);
-      SCResolveColor(LLineStyle.BorderColor, ThemeColorOr('grid.line', $E0E0E0), FColors.GridLine);
+      ResolveStyleColor(LAltRowStyle.Bg, ThemeColorOr('grid.row.alt.bg', $F5F5F5), FColors.AltRow);
+      ResolveStyleColor(LBodyStyle.Bg, ThemeColorOr('grid.bg', $FFFFFF), FColors.Background);
+      ResolveStyleColor(LItemDisabledStyle.Fg, ThemeColorOr('grid.cell.deleted.fg', $AAAAAA), FColors.DeletedFont);
+      ResolveStyleColor(LFocusStyle.BorderColor, ThemeColorOr('grid.focus.border', $999999), FColors.FocusRect);
+      ResolveStyleColor(LItemStyle.Fg, ThemeColorOr('grid.cell.fg', $222222), FColors.FontColor);
+      ResolveStyleColor(LLineStyle.BorderColor, ThemeColorOr('grid.line', $E0E0E0), FColors.GridLine);
       if LLineStyle.BorderWidth > 0 then
         FGridLineWidth := LLineStyle.BorderWidth;
-      SCResolveColor(LHeaderStyle.Bg, ThemeColorOr('grid.header.bg', $F0F0F0), FColors.HeaderBg);
-      SCResolveColor(LModifiedStyle.BorderColor, ThemeColorOr('grid.indicator.modified', $0066CC), FColors.IndicatorModified);
-      SCResolveColor(LInsertedStyle.Bg, ThemeColorOr('grid.row.inserted.bg', $D0FFD0), FColors.InsertedBg);
-      SCResolveColor(LHeaderStyle.Fg, ThemeColorOr('grid.header.fg', $222222), FColors.HeaderFont);
-      SCResolveColor(LHeaderStyle.BorderColor, ThemeColorOr('grid.header.line', $CCCCCC), FColors.HeaderLine);
-      SCResolveColor(LModifiedStyle.Bg, ThemeColorOr('grid.cell.modified.bg', $D0E8FF), FColors.ModifiedBg);
-      SCResolveColor(LNavBarStyle.Bg, ThemeColorOr('grid.navbar.bg', $F0F0F0), FColors.NavBarBg);
-      SCResolveColor(LNavBarStyle.BorderColor, ThemeColorOr('grid.navbar.border', $CCCCCC), FColors.NavBarBorder);
-      SCResolveColor(LNavBarStyle.Fg, ThemeColorOr('grid.navbar.fg', $444444), FColors.NavBarText);
-      SCResolveColor(LNullStyle.Bg, ThemeColorOr('grid.cell.null.bg', $8080FF), FColors.NullBg);
-      SCResolveColor(LNullStyle.Fg, ThemeColorOr('grid.cell.null.fg', $0000CC), FColors.NullFont);
+      ResolveStyleColor(LHeaderStyle.Bg, ThemeColorOr('grid.header.bg', $F0F0F0), FColors.HeaderBg);
+      ResolveStyleColor(LModifiedStyle.BorderColor, ThemeColorOr('grid.indicator.modified', $0066CC), FColors.IndicatorModified);
+      ResolveStyleColor(LInsertedStyle.Bg, ThemeColorOr('grid.row.inserted.bg', $D0FFD0), FColors.InsertedBg);
+      ResolveStyleColor(LHeaderStyle.Fg, ThemeColorOr('grid.header.fg', $222222), FColors.HeaderFont);
+      ResolveStyleColor(LHeaderStyle.BorderColor, ThemeColorOr('grid.header.line', $CCCCCC), FColors.HeaderLine);
+      ResolveStyleColor(LModifiedStyle.Bg, ThemeColorOr('grid.cell.modified.bg', $D0E8FF), FColors.ModifiedBg);
+      ResolveStyleColor(LNavBarStyle.Bg, ThemeColorOr('grid.navbar.bg', $F0F0F0), FColors.NavBarBg);
+      ResolveStyleColor(LNavBarStyle.BorderColor, ThemeColorOr('grid.navbar.border', $CCCCCC), FColors.NavBarBorder);
+      ResolveStyleColor(LNavBarStyle.Fg, ThemeColorOr('grid.navbar.fg', $444444), FColors.NavBarText);
+      ResolveStyleColor(LNullStyle.Bg, ThemeColorOr('grid.cell.null.bg', $8080FF), FColors.NullBg);
+      ResolveStyleColor(LNullStyle.Fg, ThemeColorOr('grid.cell.null.fg', $0000CC), FColors.NullFont);
       FColors.HintFont := ThemeColorOr('text.secondary', $6E6E6E);
-      SCResolveColor(LScrollStyle.Fg, ThemeColorOr('scrollbar.thumb', $BBBBBB), FColors.ScrollThumb);
-      SCResolveColor(LScrollHoverStyle.Fg, ThemeColorOr('scrollbar.thumb.hover', $999999), FColors.ScrollThumbHover);
-      SCResolveColor(LScrollStyle.Bg, ThemeColorOr('scrollbar.track', $E0E0E0), FColors.ScrollTrack);
-      SCResolveColor(LItemSelectedStyle.Bg, ThemeColorOr('grid.row.selected.bg', $F0DDC8), FColors.Selection);
-      SCResolveColor(LItemSelectedStyle.Fg, ThemeColorOr('grid.row.selected.fg', $000000), FColors.SelectionFont);
+      ResolveStyleColor(LScrollStyle.Fg, ThemeColorOr('scrollbar.thumb', $BBBBBB), FColors.ScrollThumb);
+      ResolveStyleColor(LScrollHoverStyle.Fg, ThemeColorOr('scrollbar.thumb.hover', $999999), FColors.ScrollThumbHover);
+      ResolveStyleColor(LScrollStyle.Bg, ThemeColorOr('scrollbar.track', $E0E0E0), FColors.ScrollTrack);
+      ResolveStyleColor(LItemSelectedStyle.Bg, ThemeColorOr('grid.row.selected.bg', $F0DDC8), FColors.Selection);
+      ResolveStyleColor(LItemSelectedStyle.Fg, ThemeColorOr('grid.row.selected.fg', $000000), FColors.SelectionFont);
     end;
   end;
 
@@ -12330,7 +12330,7 @@ begin
 
   { 앱이 일부러 지정한 멤버는 테마가 바뀌어도 유지한다 — FColors 를 통째로 덮어쓰면
     Colors 대입이 다음 테마 변경 때 조용히 사라진다. }
-  for var I := 0 to SC_GRID_COLOR_COUNT - 1 do
+  for var I := 0 to GRID_COLOR_COUNT - 1 do
   begin
     if FHasColorOverride[I] then
     begin
@@ -13195,7 +13195,7 @@ begin
     for var LPair in LBlobPairs do
     begin
       var LCoord := TCellCoord.FromKey(LPair.Key);
-      LCoord.Col := SCMovedColumnIndex(LCoord.Col, AFromIndex, AToIndex);
+      LCoord.Col := MovedColumnIndex(LCoord.Col, AFromIndex, AToIndex);
       FCellBlobs.AddOrSetValue(LCoord.ToKey, LPair.Value);
     end;
   end;
@@ -13208,7 +13208,7 @@ begin
   for var K := 0 to FSortKeys.Count - 1 do
   begin
     var LKey := FSortKeys[K];
-    LKey.ColIndex := SCMovedColumnIndex(LKey.ColIndex, AFromIndex, AToIndex);
+    LKey.ColIndex := MovedColumnIndex(LKey.ColIndex, AFromIndex, AToIndex);
     FSortKeys[K] := LKey;
   end;
 
@@ -13231,7 +13231,7 @@ begin
 
     for var LPair in LFilterPairs do
     begin
-      LPair.Value.ColIndex := SCMovedColumnIndex(LPair.Key, AFromIndex, AToIndex);
+      LPair.Value.ColIndex := MovedColumnIndex(LPair.Key, AFromIndex, AToIndex);
       FFilters.Add(LPair.Value.ColIndex, LPair.Value);
     end;
   end;
@@ -13243,13 +13243,13 @@ begin
     FFilterExprs.Clear;
     for var LPair in LExprPairs do
     begin
-      FFilterExprs.AddOrSetValue(SCMovedColumnIndex(LPair.Key, AFromIndex, AToIndex), LPair.Value);
+      FFilterExprs.AddOrSetValue(MovedColumnIndex(LPair.Key, AFromIndex, AToIndex), LPair.Value);
     end;
   end;
 
   if FFilterEditCol >= 0 then
   begin
-    FFilterEditCol := SCMovedColumnIndex(FFilterEditCol, AFromIndex, AToIndex);
+    FFilterEditCol := MovedColumnIndex(FFilterEditCol, AFromIndex, AToIndex);
   end;
 
   { 필터 빌더의 조건 트리 }
@@ -13264,14 +13264,14 @@ begin
     for var LRuleIndex := 0 to FStyleRules.Count - 1 do
     begin
       FStyleRules[LRuleIndex].TestColumn :=
-        SCMovedColumnIndex(FStyleRules[LRuleIndex].TestColumn, AFromIndex, AToIndex);
+        MovedColumnIndex(FStyleRules[LRuleIndex].TestColumn, AFromIndex, AToIndex);
     end;
   end;
 
   { 그룹 기준 }
   for var K := 0 to FGroupColumns.Count - 1 do
   begin
-    FGroupColumns[K] := SCMovedColumnIndex(FGroupColumns[K], AFromIndex, AToIndex);
+    FGroupColumns[K] := MovedColumnIndex(FGroupColumns[K], AFromIndex, AToIndex);
   end;
 
   { 병합 — 한 열짜리는 따라 옮긴다. 여러 열에 걸친 병합은 옮긴 구간과 겹치면 더는 한 덩어리가 아니므로 푼다. }
@@ -13282,7 +13282,7 @@ begin
     var LMerge := FMerges[K];
     if LMerge.ColSpan <= 1 then
     begin
-      LMerge.Col := SCMovedColumnIndex(LMerge.Col, AFromIndex, AToIndex);
+      LMerge.Col := MovedColumnIndex(LMerge.Col, AFromIndex, AToIndex);
       FMerges[K] := LMerge;
     end
     else
@@ -13293,8 +13293,8 @@ begin
   end;
 
   { 포커스는 같은 데이터를 따라간다. 범위 선택은 열이 섞여 뜻을 잃으므로 지운다. }
-  FCol := SCMovedColumnIndex(FCol, AFromIndex, AToIndex);
-  FSelAnchorCol := SCMovedColumnIndex(FSelAnchorCol, AFromIndex, AToIndex);
+  FCol := MovedColumnIndex(FCol, AFromIndex, AToIndex);
+  FSelAnchorCol := MovedColumnIndex(FSelAnchorCol, AFromIndex, AToIndex);
   FSelection.Clear;
 
   { 열 번호를 열쇠로 쓰는 캐시 }
@@ -13499,7 +13499,7 @@ end;
 function TCustomGrid.CellTransferText(ACol, ADataRow: Integer): string;
 begin
   Result := GetCell(ACol, ADataRow);
-  if Result = SCNullMarker then
+  if Result = NullMarker then
   begin
     Exit('');
   end;
@@ -13860,7 +13860,7 @@ begin
   begin
     FHoverBtnCol := -1;
     FHoverBtnRow := -1;
-    ChangeHotPart(SCNoPart);
+    ChangeHotPart(NO_PART);
     FPressBtnCol := -1;
     FPressBtnRow := -1;
     Invalidate;
@@ -14713,7 +14713,7 @@ begin
     LTitle := 'BLOB';
 
   var LOut: TBytes;
-  if SCShowBlobViewer(GetParentForm(Self), LTitle, LData, LReadOnly, LOut) then
+  if ShowBlobViewer(GetParentForm(Self), LTitle, LData, LReadOnly, LOut) then
   begin
     { 텍스트 편집 확정 — 새 바이트 반영 + 변경 추적 }
     var LOld := GetCell(ACol, ADataRow);
@@ -14965,19 +14965,19 @@ function TCustomGrid.MatchesFilterExpr(const AText, AExpr: string;
     들어 있어 TryStrToFloat 만으로는 늘 실패한다(그러면 그 조건이 아무 행도 통과시키지 못한다).
     셀·기준값·범위 하한상한 모두 이 함수 하나를 거치게 해 규칙을 통일한다.
     주의: 날짜 폴백은 ctDate 에서만이다 — ctNumber 까지 태우면 품번 '3-5-2024' 가 날짜로 읽힌다
-    (빌더 트리의 SCEvaluateFilterNode 와 같은 규칙). }
+    (빌더 트리의 EvaluateFilterNode 와 같은 규칙). }
   function TryParseNumericOrDate(const AInput: string; out AValue: Double): Boolean;
   begin
     // 날짜 열은 날짜로 먼저 — 「> 2024」 가 일련번호로 읽히지 않게(빌더 트리와 같은 규칙).
     var LDate: TDateTime := 0;
-    if (AColumnType = ctDate) and SCTryParseFilterDate(AInput, LDate) then
+    if (AColumnType = ctDate) and TryParseFilterDate(AInput, LDate) then
     begin
       AValue := LDate;
       Exit(True);
     end;
 
     // 숫자 열 판정(InferColumnType)과 같은 규칙으로 읽는다 — 천 단위 쉼표·점 소수.
-    if SCTryParseFilterNumber(AInput, AValue) then
+    if TryParseFilterNumber(AInput, AValue) then
     begin
       Exit(True);
     end;
@@ -14989,7 +14989,7 @@ function TCustomGrid.MatchesFilterExpr(const AText, AExpr: string;
       Exit;
     end;
 
-    Result := SCTryParseFilterDate(AInput, LDate);
+    Result := TryParseFilterDate(AInput, LDate);
 
     if Result then
     begin
@@ -15060,7 +15060,7 @@ begin
     begin
       { 주의: 기준값은 숫자인데 셀을 못 읽었다(빈 셀·문자 혼입). 어떤 비교도 만족할 수 없지만
         '같지 않다'는 참이다 — 빈 셀이 섞인 숫자 컬럼에 <> 를 걸면 그 행들이야말로 조건을
-        만족한다. ContainsText 로 떨어뜨리지 않는다(빌더 트리의 SCEvaluateFilterNode 와 같은 규칙). }
+        만족한다. ContainsText 로 떨어뜨리지 않는다(빌더 트리의 EvaluateFilterNode 와 같은 규칙). }
       Exit(LOp = '<>');
     end;
 
@@ -15213,8 +15213,8 @@ begin
 
   { 주의: 빌더 트리 요약도 넣는다 — 여기가 비면 FilterPanelHeight 가 0 이라 요약 패널 자체가
     안 뜬다. 행이 사라졌는데 이유도 되돌릴 버튼도 화면에 없게 된다.
-    문구는 다이얼로그 트리와 같은 함수(SCDescribeFilterTree)로 만든다. }
-  var LTree := SCDescribeFilterTree(FFilterTree,
+    문구는 다이얼로그 트리와 같은 함수(DescribeFilterTree)로 만든다. }
+  var LTree := DescribeFilterTree(FFilterTree,
     function(ACol: Integer): string
     begin
       Result := FilterColumnName(ACol);
@@ -16076,7 +16076,7 @@ begin
     FGroupChipCloseRects[I] := LCloseRect;
     var LChipXCX := (LCloseRect.Left + LCloseRect.Right) div 2;
     var LChipXCY := (LCloseRect.Top + LCloseRect.Bottom) div 2;
-    LD.DrawClose(LChipXCX, LChipXCY, MulDiv(6, FCurrentPPI, 96), FColors.NavBarText, 0.85, SC_STROKE_THIN);
+    LD.DrawClose(LChipXCX, LChipXCY, MulDiv(6, FCurrentPPI, 96), FColors.NavBarText, 0.85, STROKE_THIN);
 
     LX := LX + LChipW + LGapBetween;
 
@@ -16107,7 +16107,7 @@ begin
       LD.FillCircle(LCCX, LCCY, LBtnSz div 2, FColors.Selection, 0.5);
 
     { × 마크 — 원 중심에 정확히 맞춰 캔버스 헬퍼로 렌더 }
-    LD.DrawClose(LCCX, LCCY, MulDiv(6, FCurrentPPI, 96), FColors.NavBarText, 0.9, SC_STROKE_THIN);
+    LD.DrawClose(LCCX, LCCY, MulDiv(6, FCurrentPPI, 96), FColors.NavBarText, 0.9, STROKE_THIN);
   end;
 end;
 
@@ -17064,19 +17064,19 @@ begin
     var LNullError: string;
     if (LNullDataRow >= 0) and
        (not (GetEffectiveEditorKind(FCol) in [ekProgress, ekButton, ekCheckBox])) and
-       (GetCell(FCol, LNullDataRow) <> SCNullMarker) and
+       (GetCell(FCol, LNullDataRow) <> NullMarker) and
        DoValidateEdit(FCol, LNullDataRow, '', LNullError) then
     begin
       var LNullOld := GetCell(FCol, LNullDataRow);
       if FChangeTracker <> nil then
       begin
-        FChangeTracker.TrackCellChange(FCol, LNullDataRow, LNullOld, SCNullMarker);
+        FChangeTracker.TrackCellChange(FCol, LNullDataRow, LNullOld, NullMarker);
       end;
 
       BeginUndoBatch;
       try
-        SetCell(FCol, LNullDataRow, SCNullMarker);
-        DoEditCommitted(FCol, LNullDataRow, LNullOld, SCNullMarker);
+        SetCell(FCol, LNullDataRow, NullMarker);
+        DoEditCommitted(FCol, LNullDataRow, LNullOld, NullMarker);
       finally
         EndUndoBatch;
       end;
@@ -18325,7 +18325,7 @@ begin
             아님) 1회 해석한다. }
           var LHintStyle := ResolvedPartStyle('hint', ssNormal);
           var LHintBg: TColor;
-          SCResolveColor(LHintStyle.Bg, Vcl.Themes.Theme('bg'), LHintBg);
+          ResolveStyleColor(LHintStyle.Bg, Vcl.Themes.Theme('bg'), LHintBg);
           FGroupMarkerHint.Color := LHintBg;
           FGroupMarkerHint.Font.Name := SLang('system.font');
           FGroupMarkerHint.Font.Size := 9;
@@ -18852,7 +18852,7 @@ begin
       { 디자인 중 끈 것 — 열 순서가 DFM 에 남도록. }
       if csDesigning in ComponentState then
       begin
-        SCDesignModified(Self);
+        DesignModified(Self);
       end;
     end
     else if not LDragMoved and (FHeaderClickCol >= 0) and (FSelectionMode <> smRow) and
@@ -19004,7 +19004,7 @@ begin
     셀/행 렌더(PaintRow/PaintHeader 등)는 기존 Theme/FColors 그대로 — 무변경. }
   var LStyle := ResolvedStyle(ssNormal);
   var LBgCol: TColor;
-  if SCResolveColor(LStyle.Bg, SC_STYLE_TRANSPARENT, LBgCol) then
+  if ResolveStyleColor(LStyle.Bg, STYLE_TRANSPARENT, LBgCol) then
   begin
     D2D.FillRect(ClientRect, LBgCol);
   end
@@ -19342,7 +19342,7 @@ begin
     for I := 0 to LRowCount - 1 do
     begin
       LVal := GetCell(LRule.TestColumn, MapRow(I));
-      if LVal = SCNullMarker then
+      if LVal = NullMarker then
         LVal := '';
 
       if TryStrToFloat(LVal, LNum) then
@@ -19449,7 +19449,7 @@ begin
       Continue;
 
     LVal := GetCell(LRule.TestColumn, ADataRow);
-    if LVal = SCNullMarker then
+    if LVal = NullMarker then
       LVal := '';
 
     if not TryStrToFloat(LVal, LNum) then
@@ -19591,9 +19591,9 @@ begin
     if LRule.RuleType = grtDataBar then
       Continue;
 
-    { 테스트 컬럼 값 취득 — SCNullMarker는 빈 문자열로 처리 }
+    { 테스트 컬럼 값 취득 — NullMarker는 빈 문자열로 처리 }
     LTestVal := GetCell(LRule.TestColumn, ADataRow);
-    if LTestVal = SCNullMarker then
+    if LTestVal = NullMarker then
       LTestVal := '';
 
     { grtColorScale — 셀 배경을 min→max 그라데이션으로 }
@@ -19863,7 +19863,7 @@ begin
   { 체크박스 컬럼: 빈 값이어도 박스를 그려야 하므로 먼저 처리 }
   if GetEffectiveEditorKind(ACol) = ekCheckBox then
   begin
-    var LChecked := SCGridIsChecked(LText);
+    var LChecked := GridIsChecked(LText);
 
     { 주의: 글리프는 Vcl.Glyphs 가 단일 출처다 — TCheckBox 와 같은 모양이 된다(리뷰 359).
       크기도 하드코딩 14 가 아니라 DPI 로 스케일한다. }
@@ -20010,7 +20010,7 @@ begin
   { ekMemo: 셀 표시 — 줄바꿈을 공백으로 치환해 한 줄 표시 }
   if GetEffectiveEditorKind(ACol) = ekMemo then
   begin
-    if (LText <> '') and (LText <> SCNullMarker) then
+    if (LText <> '') and (LText <> NullMarker) then
     begin
       var LMemoDisp := LText.Replace(#13#10, ' ', [rfReplaceAll])
                             .Replace(#10, ' ', [rfReplaceAll])
@@ -20024,11 +20024,11 @@ begin
     Exit;
 
   { nsNone 은 「빈 칸으로」 다 — 표식 글자(#1'NULL')를 그대로 그리지 않는다. }
-  if (FNullStyle = nsNone) and (LText = SCNullMarker) then
+  if (FNullStyle = nsNone) and (LText = NullMarker) then
     Exit;
 
   { NULL 마커 감지 }
-  if (FNullStyle <> nsNone) and (LText = SCNullMarker) then
+  if (FNullStyle <> nsNone) and (LText = NullMarker) then
   begin
     LRect := Rect(AX, AY, AX + AW, AY + AH);
     if (FNullStyle = nsHighlight) and (FColors.NullBg <> 0) then
@@ -20063,7 +20063,7 @@ begin
     if (LSubCol < FColumns.Count) and (LSubCol <> ACol) then
     begin
       LSub := GetCell(LSubCol, LDataRow);
-      if LSub = SCNullMarker then
+      if LSub = NullMarker then
       begin
         LSub := '';
       end
@@ -20321,7 +20321,7 @@ begin
     end;
 
     Inc(LCountable);
-    if SCGridIsChecked(GetCell(ACol, LDataRow)) then
+    if GridIsChecked(GetCell(ACol, LDataRow)) then
       Inc(LChecked);
   end;
 
@@ -20374,7 +20374,7 @@ begin
       end;
 
       var LOld := GetCell(ACol, LDataRow);
-      if SCGridIsChecked(LOld) = SCGridIsChecked(LNewVal) then
+      if GridIsChecked(LOld) = GridIsChecked(LNewVal) then
       begin
         Continue;
       end;
@@ -21918,7 +21918,7 @@ begin
 
       { 화면에 보이는 글자를 그대로 찍는다 — 룩업 코드가 아니라 명칭이 나와야 한다. }
       var LText := FormatDisplayValue(GetCell(FPrintLayoutF.VisCols[I], LDataRow), LColumn, LDataRow);
-      if LText = SCNullMarker then
+      if LText = NullMarker then
       begin
         LText := '';
       end;
@@ -22446,7 +22446,7 @@ begin
       LC := Grid.Colors; LC.Background := clWhite; Grid.Colors := LC;
     에서 Background 하나만 고정되고 나머지 21개는 테마를 계속 따라간다. 대입값 전체를
     오버라이드로 잡으면 이 관용구가 그리드를 테마에서 통째로 떼어 놓는다. }
-  for var I := 0 to SC_GRID_COLOR_COUNT - 1 do
+  for var I := 0 to GRID_COLOR_COUNT - 1 do
   begin
     if PGridColorArray(@AValue)^[I] <> PGridColorArray(@FThemeColors)^[I] then
     begin
@@ -22704,7 +22704,7 @@ begin
   FEditDataRow := LDataRow;   { 편집 대상 데이터 행을 고정 — 커밋 시 라이브 매핑 재조회로 오행에 쓰지 않게 }
 
   LEditorText := GetCell(FCol, LDataRow);
-  if LEditorText = SCNullMarker then
+  if LEditorText = NullMarker then
   begin
     LEditorText := '';
   end;
@@ -23635,7 +23635,7 @@ begin
   begin
     { 주의: 편집기가 열리지 않았거나(체크 토글·그림 고르기·화면 밖의 칸) 글자를 받지 않는 편집기다.
       시작된 조합을 받을 곳이 없으니 버린다 — 두면 조합 창이 그리드 구석에 뜬 채 남는다. }
-    SCImeCancel(Handle);
+    ImeCancel(Handle);
     Message.Result := 0;
 
     Exit;
@@ -23700,7 +23700,7 @@ begin
     어느 쪽이든 조합 문자열을 비운다 — 편집기는 재사용되므로 남기면 다음 편집에 잔상으로 그려진다. }
   if AAccept then
   begin
-    SCImeComplete(LEdit.Handle);
+    ImeComplete(LEdit.Handle);
   end;
 
   LEdit.CancelComposition;
@@ -23870,7 +23870,7 @@ begin
     end;
 
     { FSortMap을 결합 키 순서로 재정렬 — 같은 그룹 데이터행이 인접하도록 }
-    LKeys := SCBuildSortKeyColumns(Self, LGroupCols.ToArray, FSortMap);
+    LKeys := BuildSortKeyColumns(Self, LGroupCols.ToArray, FSortMap);
 
     LComparer := TDelegatedComparer<Integer>.Create(
       function(const ALeft, ARight: Integer): Integer
@@ -23878,7 +23878,7 @@ begin
         Result := 0;
         for var K := 0 to High(LKeys) do
         begin
-          Result := SCCompareSortKey(LKeys[K], ALeft, ARight);
+          Result := CompareRowSortKey(LKeys[K], ALeft, ARight);
 
           { 주의: <b>그룹은 글자가 똑같아야 한 그룹</b>인데 정렬은 대소문자를 가리지 않고 숫자는 값으로 견준다.
             그래서 정렬이 「같다」고 한 행들 사이에 글자가 다른 행이 끼면(a, A, a / 1, 1.0, 1) 같은 그룹이
@@ -24780,7 +24780,7 @@ begin
   var LVisualRow := AVisualRow;
 
   var LText := Cells[LCol, LDataRow];
-  if LText = SCNullMarker then
+  if LText = NullMarker then
   begin
     LText := '';
   end;
@@ -24823,8 +24823,8 @@ begin
     Result.Patterns := Result.Patterns + [upToggle];
     { 주의: <b>여기가 좁았다</b> — <c>'YES'</c> 를 빠뜨려 <b>UIA 가 체크된 셀을 꺼짐으로
       보고</b>했다(스크린리더가 "선택 안 됨" 이라고 읽는다). 판정은
-      <see cref="SCGridIsChecked"/> 하나로 한다. }
-    Result.Checked := SCGridIsChecked(LText);
+      <see cref="GridIsChecked"/> 하나로 한다. }
+    Result.Checked := GridIsChecked(LText);
   end;
   // 그리드 셀은 계층 트리의 최상위(플랫) 요소 — 프래그먼트 계층 Navigate 가 형제 인접·잎으로
   // 동작하도록 ParentId=-1 로 명시(Default 는 0 이므로 반드시 설정). 트리 파생(TTreeList)은
@@ -24871,7 +24871,7 @@ begin
     주의: 그리드는 <b>셀 단위</b>라 요소 수가 행×열이다 — 행 수로 재면 열이 많을 때
     한계를 훌쩍 넘는다. 곱으로 잰다. 대용량 그리드는 종전대로 가시 행만 순회한다
     (전체 데이터셋 순회 금지 — 성능). }
-  if SCUIAEmitAll(LRowCount * LColCount) then
+  if UIAEmitAll(LRowCount * LColCount) then
   begin
     LFirst := 0;
     LLast := LRowCount;
@@ -25722,16 +25722,16 @@ initialization
   GridResStrings[10].Res := @SGridFilterInputFormat; GridResStrings[10].Name := 'SGridFilterInputFormat';
   GridResStrings[11].Res := @SGridColorCountMismatch; GridResStrings[11].Name := 'SGridColorCountMismatch';
   GridResStrings[12].Res := @SGridPasteOverflowDroppedFormat; GridResStrings[12].Name := 'SGridPasteOverflowDroppedFormat';
-  SCRegisterResStrings('Vcl.Grid', GridResStrings);
+  RegisterLangStrings('Vcl.Grid', GridResStrings);
   { 폼 파일에서 클래스 이름으로 찾도록(GetClass) 등록한다 - Vcl.Labels 의 주석 참고. }
   RegisterClasses([TGrid]);
   { TGridColors 를 TColor 배열로 훑는 코드(SetColors/InitThemeColors)가 성립하는지
-    확인한다. 멤버를 추가하고 SC_GRID_COLOR_COUNT 를 안 늘리면 여기서 걸린다 —
+    확인한다. 멤버를 추가하고 GRID_COLOR_COUNT 를 안 늘리면 여기서 걸린다 —
     안 걸리면 새 멤버가 조용히 오버라이드 대상에서 빠진다. }
-  Assert(SizeOf(TGridColors) = SC_GRID_COLOR_COUNT * SizeOf(TColor),
+  Assert(SizeOf(TGridColors) = GRID_COLOR_COUNT * SizeOf(TColor),
     SRes(@SGridColorCountMismatch));
 
 finalization
-  SCUnregisterResStrings(GridResStrings);
+  UnregisterLangStrings(GridResStrings);
 
 end.

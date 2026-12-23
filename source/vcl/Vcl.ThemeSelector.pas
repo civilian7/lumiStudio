@@ -422,7 +422,7 @@ begin
   if LIdx <> FHoverIndex then
   begin
     FHoverIndex := LIdx;
-    ChangeHotPart(LIdx);   { 항목 인덱스가 곧 부분 ID — "없음"인 -1 이 SCNoPart 와 맞는다 }
+    ChangeHotPart(LIdx);   { 항목 인덱스가 곧 부분 ID — "없음"인 -1 이 NO_PART 와 맞는다 }
     Invalidate;
   end;
 end;
@@ -433,7 +433,7 @@ begin
   if FHoverIndex <> -1 then
   begin
     FHoverIndex := -1;
-    ChangeHotPart(SCNoPart);
+    ChangeHotPart(NO_PART);
     Invalidate;
   end;
 end;
@@ -565,11 +565,11 @@ procedure TSelectorContent.DoPaintD2D(ACanvas: TD2DCanvas);
 begin
   { 시트가 값을 주면 그것을, 없으면 기존 테마 토큰 그대로(무회귀). }
   var LBg: TColor;
-  SCResolveColor(ResolvedStyle(ssNormal).Bg, Theme('bg'), LBg);
+  ResolveStyleColor(ResolvedStyle(ssNormal).Bg, Theme('bg'), LBg);
   var LText: TColor;
-  SCResolveColor(ResolvedStyle(ssNormal).Fg, Theme('text'), LText);
+  ResolveStyleColor(ResolvedStyle(ssNormal).Fg, Theme('text'), LText);
   var LBorder: TColor;
-  SCResolveColor(ResolvedStyle(ssNormal).BorderColor, Theme('border'), LBorder);
+  ResolveStyleColor(ResolvedStyle(ssNormal).BorderColor, Theme('border'), LBorder);
   var LAccent := Theme('accent');
 
   D2D.Clear(LBg);

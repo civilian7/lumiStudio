@@ -1388,7 +1388,7 @@ end;
 function BlobCellValue(AQR: TQueryResult; ARow, ACol: Integer): Variant;
 begin
   var LCell := AQR.Rows[ARow][ACol];
-  if LCell = SC_NULL_MARKER then
+  if LCell = NULL_MARKER then
   begin
     Exit(Null);
   end;
@@ -3145,7 +3145,7 @@ begin
         end;
 
         LCell := AQR.Rows[I][J];
-        if LCell = SC_NULL_MARKER then
+        if LCell = NULL_MARKER then
           LValues[LSchemaIdx] := Null
         else
           case SchemaDefs[LSchemaIdx].DataType of
@@ -3184,7 +3184,7 @@ begin
               end;
             ftDate, ftTime, ftDateTime, ftTimeStamp:
               begin
-                if SCTryParseDbDateTime(LCell, LDt) then
+                if TryParseDbDateTime(LCell, LDt) then
                   LValues[LSchemaIdx] := LDt
                 else
                   LValues[LSchemaIdx] := Null;
@@ -4439,7 +4439,7 @@ begin
     end;
 
     var LCell := LQR.Rows[0][0];
-    if LCell = SC_NULL_MARKER then
+    if LCell = NULL_MARKER then
     begin
       Exit;
     end;
@@ -4668,7 +4668,7 @@ begin
       end;
 
       var LCell := LQR.Rows[0][J];
-      if LCell = SC_NULL_MARKER then
+      if LCell = NULL_MARKER then
       begin
         LRow[LSchemaIdx] := Null;
         Continue;
@@ -4705,7 +4705,7 @@ begin
         ftDate, ftTime, ftDateTime, ftTimeStamp:
           begin
             var LDt: TDateTime;
-            if SCTryParseDbDateTime(LCell, LDt) then
+            if TryParseDbDateTime(LCell, LDt) then
               LRow[LSchemaIdx] := LDt
             else
               LRow[LSchemaIdx] := Null;

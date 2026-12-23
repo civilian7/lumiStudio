@@ -2,17 +2,17 @@
 ///   로그 중계 — 이 프로세스의 로그(<c>TLog</c>)를 이름 있는 파이프로 로그뷰어 앱에 실시간으로 보낸다.
 /// </summary>
 /// <remarks>
-///   <para>앱은 <c>.fpr</c> 에서 한 줄로 켠다: <c>TLogRelay.Install;</c>. 뷰어는 <c>SCLogRelayPipeName</c> 으로
+///   <para>앱은 <c>.fpr</c> 에서 한 줄로 켠다: <c>TLogRelay.Install;</c>. 뷰어는 <c>LogRelayPipeName</c> 으로
 ///   <c>TIpcPipeServer</c> 를 열고 메시지(JSON)를 받는다. 여러 앱이 한 뷰어에 연결된다.</para>
 ///   <para>메시지: 처음 연결할 때 <c>{"type":"hello","app","pid","exe"}</c>, 그 뒤 로그를 묶어
 ///   <c>{"type":"batch","dropped"(앞 묶음 뒤 넘쳐 버린 건수),"items":[로그…]}</c>. 로그 한 건은
 ///   <c>{"seq","time"(ISO 8601, 로컬),"level"(0..5 = TLogLevel),"tag","text","detail"·"detailType"(있을 때만)}</c>.</para>
 ///   <para>주의: <b>로그를 남기는 스레드를 늦추지 않는다.</b> 그 스레드는 로그 항목을 큐에 복사만 한다(문자열은 참조 복사) —
 ///   JSON 만들기·파이프 쓰기는 뒤 스레드가 한다. 깨우는 신호도 큐가 비어 있다가 처음 찰 때만 보낸다. 뷰어가 없으면 뒤 스레드가
-///   <c>SC_LOG_RELAY_RETRY_MS</c> 마다 한 번 연결을 시도할 뿐이다. 큐가 <c>SC_LOG_RELAY_QUEUE</c> 를 넘으면 오래된 것부터
+///   <c>LOG_RELAY_RETRY_MS</c> 마다 한 번 연결을 시도할 뿐이다. 큐가 <c>LOG_RELAY_QUEUE</c> 를 넘으면 오래된 것부터
 ///   버리고, 버린 건수는 다음 묶음의 <c>dropped</c> 로 알린다 — 뷰어를 늦게 켜도 그 직전 로그는 보인다.</para>
 ///   <para>기본은 이름 있는 파이프 <c>\\.\pipe\SCLogRelay</c>(같은 PC). 다른 PC 의 뷰어로 보내려면 UDP
-///   (<c>TLogRelayOptions</c>, 또는 환경 변수 <c>SC_LOG_RELAY=udp://호스트:포트</c>).</para>
+///   (<c>TLogRelayOptions</c>, 또는 환경 변수 <c>LUMI_LOG_RELAY=udp://호스트:포트</c>).</para>
 /// </remarks>
 unit System.Log.Relay;
 
@@ -26,18 +26,18 @@ uses
 
 const
   /// <summary>보내지 못한 로그를 붙들어 두는 최대 건수. 넘으면 오래된 것부터 버린다.</summary>
-  SC_LOG_RELAY_QUEUE = 50000;
+  LOG_RELAY_QUEUE = 50000;
   /// <summary>파이프 메시지 하나에 담는 최대 건수. 한 건씩 보내면 전송 횟수가 로그 수만큼이라 몰릴 때 따라가지 못한다.</summary>
-  SC_LOG_RELAY_BATCH = 500;
+  LOG_RELAY_BATCH = 500;
   /// <summary>파이프 메시지 하나의 대략적인 최대 크기(글자 수).</summary>
-  SC_LOG_RELAY_BATCH_CHARS = 256 * 1024;
+  LOG_RELAY_BATCH_CHARS = 256 * 1024;
   /// <summary>뷰어가 없을 때 다시 붙어 보는 간격(ms).</summary>
-  SC_LOG_RELAY_RETRY_MS = 1000;
+  LOG_RELAY_RETRY_MS = 1000;
 
   /// <summary>UDP 로 보낼 때 묶음 하나의 최대 글자 수 — 데이터그램 하나(64KB)에 들어가야 한다(UTF-8 은 글자당 최대 3바이트).</summary>
-  SC_LOG_RELAY_UDP_CHARS = 16 * 1024;
+  LOG_RELAY_UDP_CHARS = 16 * 1024;
   /// <summary>UDP 기본 포트.</summary>
-  SC_LOG_RELAY_UDP_PORT = 51515;
+  LOG_RELAY_UDP_PORT = 51515;
 
 type
   /// <summary>로그를 보내는 방식.</summary>
@@ -52,16 +52,16 @@ type
   TLogRelayOptions = record
     /// <summary>보내는 방식.</summary>
     Transport: TLogRelayTransport;
-    /// <summary>파이프 이름(접두어 없이). 비면 <see cref="SCLogRelayPipeName"/>.</summary>
+    /// <summary>파이프 이름(접두어 없이). 비면 <see cref="LogRelayPipeName"/>.</summary>
     PipeName: string;
     /// <summary>UDP 받는 쪽 호스트(이름 또는 주소). 비면 127.0.0.1.</summary>
     UdpHost: string;
-    /// <summary>UDP 포트. 0 이면 <c>SC_LOG_RELAY_UDP_PORT</c>.</summary>
+    /// <summary>UDP 포트. 0 이면 <c>LOG_RELAY_UDP_PORT</c>.</summary>
     UdpPort: Word;
     /// <summary>기본값 — 파이프, 표준 이름.</summary>
     class function Default: TLogRelayOptions; static;
     /// <summary>
-    ///   <c>pipe://이름</c>·<c>udp://호스트:포트</c> 꼴을 읽는다. 환경 변수 <c>SC_LOG_RELAY</c> 가 같은 꼴이다.
+    ///   <c>pipe://이름</c>·<c>udp://호스트:포트</c> 꼴을 읽는다. 환경 변수 <c>LUMI_LOG_RELAY</c> 가 같은 꼴이다.
     /// </summary>
     /// <returns>읽었으면 True.</returns>
     class function TryParse(const AText: string; out AOptions: TLogRelayOptions): Boolean; static;
@@ -76,10 +76,10 @@ type
     ///   켠다 — <c>TLog.Instance</c> 에 중계 핸들러를 단다. 두 번째부터는 아무 일도 하지 않는다.
     /// </summary>
     /// <param name="AAppName">뷰어에 보일 앱 이름. 비면 실행 파일 이름.</param>
-    /// <param name="APipeName">보낼 파이프 이름(접두어 없이). 비면 <see cref="SCLogRelayPipeName"/> — 시험이 바꾼다.</param>
+    /// <param name="APipeName">보낼 파이프 이름(접두어 없이). 비면 <see cref="LogRelayPipeName"/> — 시험이 바꾼다.</param>
     class procedure Install(const AAppName: string = ''; const APipeName: string = ''); overload; static;
     /// <summary>
-    ///   설정대로 켠다. 주의: 환경 변수 <c>SC_LOG_RELAY</c>(<c>pipe://이름</c>·<c>udp://호스트:포트</c>)가 있으면 그것이
+    ///   설정대로 켠다. 주의: 환경 변수 <c>LUMI_LOG_RELAY</c>(<c>pipe://이름</c>·<c>udp://호스트:포트</c>)가 있으면 그것이
     ///   이긴다 — 앱을 다시 빌드하지 않고 받는 곳을 바꾸는 길이다.
     /// </summary>
     /// <param name="AAppName">뷰어에 보일 앱 이름. 비면 실행 파일 이름.</param>
@@ -92,7 +92,7 @@ type
   end;
 
 /// <summary>뷰어가 여는 파이프 이름(접두어 <c>\\.\pipe\</c> 없이).</summary>
-function SCLogRelayPipeName: string;
+function LogRelayPipeName: string;
 
 implementation
 
@@ -109,7 +109,7 @@ uses
   System.Ipc.Pipe;
 {$ENDREGION}
 
-function SCLogRelayPipeName: string;
+function LogRelayPipeName: string;
 begin
   Result := 'SCLogRelay';
 end;
@@ -119,9 +119,9 @@ end;
 class function TLogRelayOptions.Default: TLogRelayOptions;
 begin
   Result.Transport := lrtPipe;
-  Result.PipeName := SCLogRelayPipeName;
+  Result.PipeName := LogRelayPipeName;
   Result.UdpHost := '127.0.0.1';
-  Result.UdpPort := SC_LOG_RELAY_UDP_PORT;
+  Result.UdpPort := LOG_RELAY_UDP_PORT;
 end;
 
 class function TLogRelayOptions.TryParse(const AText: string; out AOptions: TLogRelayOptions): Boolean;
@@ -147,7 +147,7 @@ begin
     var LColon := LHostPort.LastIndexOf(':');
     if LColon >= 0 then
     begin
-      AOptions.UdpPort := StrToIntDef(LHostPort.Substring(LColon + 1), SC_LOG_RELAY_UDP_PORT);
+      AOptions.UdpPort := StrToIntDef(LHostPort.Substring(LColon + 1), LOG_RELAY_UDP_PORT);
       LHostPort := LHostPort.Substring(0, LColon);
     end;
 
@@ -237,7 +237,7 @@ end;
 
 function TPipeTransport.MaxChars: Integer;
 begin
-  Result := SC_LOG_RELAY_BATCH_CHARS;
+  Result := LOG_RELAY_BATCH_CHARS;
 end;
 
 constructor TUdpTransport.Create(const AHost: string; APort: Word);
@@ -322,7 +322,7 @@ end;
 
 function TUdpTransport.MaxChars: Integer;
 begin
-  Result := SC_LOG_RELAY_UDP_CHARS;
+  Result := LOG_RELAY_UDP_CHARS;
 end;
 
 type
@@ -362,7 +362,7 @@ begin
   FOptions := AOptions;
   FAppName := AAppName;
   FLock := TCriticalSection.Create;
-  SetLength(FRing, SC_LOG_RELAY_QUEUE);
+  SetLength(FRing, LOG_RELAY_QUEUE);
   FWake := TEvent.Create(nil, False, False, '');
 
   var LHello := TJsonObject.Create;
@@ -539,7 +539,7 @@ begin
       // 뷰어가 없으면 가끔만 연결을 시도한다 — 로그가 올 때마다 찾지 않는다.
       if GetTickCount64 >= LNextTry then
       begin
-        LNextTry := GetTickCount64 + SC_LOG_RELAY_RETRY_MS;
+        LNextTry := GetTickCount64 + LOG_RELAY_RETRY_MS;
         if LTransport.Connect and not LTransport.Send(FHello) then
         begin
           LTransport.Disconnect;
@@ -550,7 +550,7 @@ begin
 
       if not LTransport.Connected then
       begin
-        FWake.WaitFor(SC_LOG_RELAY_RETRY_MS);
+        FWake.WaitFor(LOG_RELAY_RETRY_MS);
         Continue;
       end;
     end;
@@ -562,7 +562,7 @@ begin
       LNextHello := GetTickCount64 + 5000;
     end;
 
-    // 한꺼번에 가져와 묶음(최대 SC_LOG_RELAY_BATCH 건·전송 방식의 최대 글자 수)으로 보낸다.
+    // 한꺼번에 가져와 묶음(최대 LOG_RELAY_BATCH 건·전송 방식의 최대 글자 수)으로 보낸다.
     // 보내다 끊기면 그 묶음부터 큐 앞에 되돌려 다음 연결에 보낸다.
     var LBatch := TakeAll;
     var LFrom := 0;
@@ -586,7 +586,7 @@ begin
         var LItems := LMsg.A['items'];
         var LChars := 0;
         var LTo := LFrom;
-        while (LTo <= High(LBatch)) and (LTo - LFrom < SC_LOG_RELAY_BATCH) and
+        while (LTo <= High(LBatch)) and (LTo - LFrom < LOG_RELAY_BATCH) and
           ((LTo = LFrom) or (LChars < LMaxChars)) do
         begin
           var LEntry := LBatch[LTo];
@@ -656,14 +656,14 @@ begin
   end;
 
   var LOptions := AOptions;
-  if TLogRelayOptions.TryParse(GetEnvironmentVariable('SC_LOG_RELAY'), LEnv) then
+  if TLogRelayOptions.TryParse(GetEnvironmentVariable('LUMI_LOG_RELAY'), LEnv) then
   begin
     LOptions := LEnv;
   end;
 
   if LOptions.PipeName = '' then
   begin
-    LOptions.PipeName := SCLogRelayPipeName;
+    LOptions.PipeName := LogRelayPipeName;
   end;
 
   if LOptions.UdpHost = '' then
@@ -673,7 +673,7 @@ begin
 
   if LOptions.UdpPort = 0 then
   begin
-    LOptions.UdpPort := SC_LOG_RELAY_UDP_PORT;
+    LOptions.UdpPort := LOG_RELAY_UDP_PORT;
   end;
 
   FHandler := TLogRelayHandler.Create(LName, LOptions);

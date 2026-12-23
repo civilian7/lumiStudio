@@ -379,7 +379,7 @@ type
     /// <summary>
     ///   헤더 높이 (96DPI 기준 기본 36, 최소 24). 물리 픽셀로 보관됩니다.
     /// </summary>
-    property HeaderHeight: Integer read FHeaderHeight write SetHeaderHeight default SC_PANEL_HEADER_HEIGHT;
+    property HeaderHeight: Integer read FHeaderHeight write SetHeaderHeight default PANEL_HEADER_HEIGHT;
     /// <summary>
     ///   아이템 높이 (96DPI 기준 기본 28, 최소 16). 물리 픽셀로 보관됩니다.
     /// </summary>
@@ -431,12 +431,12 @@ const
       한 패널의 항목 수가 이 값을 넘으면 다른 패널과 ID 가 겹친다(현실적으로 없다). }
   CItemsPerPanel = 4096;
 
-/// <summary>(패널, 항목) 좌표를 부분 ID 하나로 접는다. 둘 중 하나라도 없으면 SCNoPart.</summary>
+/// <summary>(패널, 항목) 좌표를 부분 ID 하나로 접는다. 둘 중 하나라도 없으면 NO_PART.</summary>
 function ItemPartId(APanel, AItem: Integer): Integer;
 begin
   if (APanel < 0) or (AItem < 0) then
   begin
-    Exit(SCNoPart);
+    Exit(NO_PART);
   end;
 
   Result := APanel * CItemsPerPanel + AItem;
@@ -444,7 +444,7 @@ end;
 
 { 96DPI 기준 기본값 상수 — FHeaderHeight/FItemHeight/FItemIndent 초기화용 }
 const
-  CDefaultHeaderH = SC_PANEL_HEADER_HEIGHT;   // 패널 제목 헤더 공용 표준(Vcl.Controls)
+  CDefaultHeaderH = PANEL_HEADER_HEIGHT;   // 패널 제목 헤더 공용 표준(Vcl.Controls)
   CDefaultItemH   = 28;
   CDefaultIndent  = 24;
 
@@ -858,7 +858,7 @@ begin
   begin
     var D := TAccordionPanelDef(AItem);
     D.Expanded := not D.Expanded;
-    SCDesignModified(Self);
+    DesignModified(Self);
   end;
 end;
 
@@ -880,7 +880,7 @@ begin
   FAnimPanel := nil;
 
   FPanels.Clear;
-  ChangeHotPart(SCNoPart);
+  ChangeHotPart(NO_PART);
   FFocusPanel := -1;
   FFocusItem := -1;
   FHoverPanel := -1;
@@ -1411,7 +1411,7 @@ begin
     (TContentPanel::separator 와 같은 개념 재사용). }
   var LSepStyle := ResolvedPartStyle('separator', ssNormal);
   var LSepColor: TColor;
-  SCResolveColor(LSepStyle.BorderColor, Theme('border'), LSepColor);
+  ResolveStyleColor(LSepStyle.BorderColor, Theme('border'), LSepColor);
 
   for var I := 0 to FPanels.Count - 1 do
   begin
@@ -1436,7 +1436,7 @@ begin
     end;
 
     var LHeaderBg: TColor;
-    SCResolveColor(LHeaderStyle.Bg, LHeaderBgDefault, LHeaderBg);
+    ResolveStyleColor(LHeaderStyle.Bg, LHeaderBgDefault, LHeaderBg);
     D2D.FillRect(LHeaderRect, LHeaderBg);
 
     { 헤더 공통 부분(아이콘+제목+화살표) — DrawSectionHeader 위임.
@@ -1498,7 +1498,7 @@ begin
         var LItemBgDefault := Theme('bg').AdjustBrightness(Round(12 * LDelta * LItemHoverT));
 
         var LItemBg: TColor;
-        SCResolveColor(LItemStyle.Bg, LItemBgDefault, LItemBg);
+        ResolveStyleColor(LItemStyle.Bg, LItemBgDefault, LItemBg);
         D2D.FillRect(LItemRect, LItemBg);
 
         var LFgDefault := Theme('text');
@@ -1508,12 +1508,12 @@ begin
         end;
 
         var LFg: TColor;
-        SCResolveColor(LItemStyle.Fg, LFgDefault, LFg);
+        ResolveStyleColor(LItemStyle.Fg, LFgDefault, LFg);
 
         var LItemTextX := LPadH + FItemIndent;
 
         { 아이템 아이콘 — Images/ImageIndex 우선, 미지정 시 IconName(레지스트리) }
-        var LIcon := SCItemIcon(FImagesLink.Images, LItem.ImageIndex, LItem.IconName);
+        var LIcon := ItemIcon(FImagesLink.Images, LItem.ImageIndex, LItem.IconName);
         if LIcon <> nil then
         begin
           LIcon.Draw(D2D, LItemTextX, LItemTop + (FItemHeight - LIconSize) div 2,

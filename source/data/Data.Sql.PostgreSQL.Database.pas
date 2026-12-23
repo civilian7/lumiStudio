@@ -259,11 +259,11 @@ begin
     조회해야 하는 도구만 URI 에 meta=1 을 붙인다. 여는 동안은 락 밖이다 — Interrupt 가 연결 수립을
     기다리지 않게. 실패하면 주 연결로 대신한다. }
   LMeta := nil;
-  if SCPG_Open(PWideChar(LURI), LMeta) <> SCPG_OK then
+  if LumiPgsql_Open(PWideChar(LURI), LMeta) <> LumiPgsql_OK then
   begin
     if LMeta <> nil then
     begin
-      SCPG_Close(LMeta);
+      LumiPgsql_Close(LMeta);
       LMeta := nil;
     end;
 
@@ -273,7 +273,7 @@ begin
   begin
     if LSchemaSql <> '' then
     begin
-      SCPG_Execute(LMeta, PWideChar(LSchemaSql));
+      LumiPgsql_Execute(LMeta, PWideChar(LSchemaSql));
     end;
   end;
 
@@ -300,7 +300,7 @@ begin
   { 그 사이 닫혔거나 다른 스레드가 먼저 게시했으면 방금 연 것은 버린다. }
   if LMeta <> nil then
   begin
-    SCPG_Close(LMeta);
+    LumiPgsql_Close(LMeta);
   end;
 end;
 
@@ -315,14 +315,14 @@ begin
 
   { primary 연결은 로컬에 먼저 받고, 성공 시에만 락 안에서 필드에 게시한다. }
   LHandle := nil;
-  LRC := SCPG_Open(PWideChar(AURI), LHandle);
-  if LRC <> SCPG_OK then
+  LRC := LumiPgsql_Open(PWideChar(AURI), LHandle);
+  if LRC <> LumiPgsql_OK then
   begin
     LMsg := '';
     if LHandle <> nil then
     begin
-      LMsg := SCPG_GetErrorMessage(LHandle);
-      SCPG_Close(LHandle);
+      LMsg := LumiPgsql_GetErrorMessage(LHandle);
+      LumiPgsql_Close(LHandle);
     end;
 
     if LMsg = '' then
@@ -342,7 +342,7 @@ begin
   try
     FHandle := LHandle;
     FMetaHandle := nil;
-    FMetaEnabled := SCDbUriWantsMeta(AURI);
+    FMetaEnabled := DbUriWantsMeta(AURI);
     FOpenURI := AURI;
     FMetaTried := False;
     FSchemaSql := '';
@@ -356,7 +356,7 @@ begin
 
   { 최소 지원 버전 검증 — 등록된 콜백으로 토스트 (30일 throttle). }
   TDialectVersionPolicy.NotifyIfBelowMin('postgresql',
-    string(SCPG_ServerVersion(LHandle)));
+    string(LumiPgsql_ServerVersion(LHandle)));
 end;
 
 procedure TPgDatabase.Close;
@@ -368,8 +368,8 @@ begin
   InvalidateSchemaCache;
 
   { 핸들을 락 안에서 로컬로 떼어내고 즉시 nil 게시 — Interrupt 가 이미 해제된
-    핸들을 보지 못하게 한다. 실제 SCPG_Close 호출도 락 안에서 수행해
-    진행 중인 Interrupt 의 SCPG_Cancel 과 직렬화한다. }
+    핸들을 보지 못하게 한다. 실제 LumiPgsql_Close 호출도 락 안에서 수행해
+    진행 중인 Interrupt 의 LumiPgsql_Cancel 과 직렬화한다. }
   FHandleLock.Enter;
   try
     LMeta := FMetaHandle;
@@ -378,13 +378,13 @@ begin
     FMetaTried := False;
     FSchemaSql := '';
     if LMeta <> nil then
-      SCPG_Close(LMeta);
+      LumiPgsql_Close(LMeta);
 
     LHandle := FHandle;
     FHandle := nil;
     if LHandle <> nil then
     begin
-      SCPG_Close(LHandle);
+      LumiPgsql_Close(LHandle);
       FConnectionURI := '';
     end;
   finally
@@ -397,11 +397,11 @@ var
   LRC: Integer;
 begin
   if FHandle = nil then
-    raise EPgError.Create(SCPG_MISUSE, 'Database not connected');
+    raise EPgError.Create(LumiPgsql_MISUSE, 'Database not connected');
 
-  LRC := SCPG_Execute(FHandle, PWideChar(ASQL));
-  if LRC <> SCPG_OK then
-    raise EPgError.Create(LRC, SCPG_GetErrorMessage(FHandle));
+  LRC := LumiPgsql_Execute(FHandle, PWideChar(ASQL));
+  if LRC <> LumiPgsql_OK then
+    raise EPgError.Create(LRC, LumiPgsql_GetErrorMessage(FHandle));
 
   { DDL 이면 스키마 캐시 무효화 — Connection 계층에서도 별도 검사한다. }
   if TConnectionCommon.IsDDLStatement(ASQL) then
@@ -413,7 +413,7 @@ begin
   if FHandle = nil then
     Exit('');
 
-  Result := SCPG_GetErrorMessage(FHandle);
+  Result := LumiPgsql_GetErrorMessage(FHandle);
 end;
 
 function TPgDatabase.GetTables: TArray<TNavTableInfo>;
@@ -567,12 +567,12 @@ end;
 procedure TPgDatabase.Interrupt;
 begin
   { 취소 스레드에서 호출될 수 있음(thread-safe) — Close 가 핸들을 해제·교체하는
-    것과 직렬화해야 한다. 핸들 읽기부터 SCPG_Cancel 호출까지 락을 유지하여
-    Close 가 그 사이 SCPG_Close 로 해제한 핸들을 취소하지 못하게 한다(UAF 방지). }
+    것과 직렬화해야 한다. 핸들 읽기부터 LumiPgsql_Cancel 호출까지 락을 유지하여
+    Close 가 그 사이 LumiPgsql_Close 로 해제한 핸들을 취소하지 못하게 한다(UAF 방지). }
   FHandleLock.Enter;
   try
     if FHandle <> nil then
-      SCPG_Cancel(FHandle);
+      LumiPgsql_Cancel(FHandle);
   finally
     FHandleLock.Leave;
   end;
@@ -648,11 +648,11 @@ begin
   LSQL := Format('SET search_path TO "%s", public',
     [ASchema.Replace('"', '""')]);
 
-  LRC := SCPG_Execute(FHandle, PWideChar(LSQL));
-  if LRC <> SCPG_OK then
+  LRC := LumiPgsql_Execute(FHandle, PWideChar(LSQL));
+  if LRC <> LumiPgsql_OK then
   begin
     ODS('[PG] SetCurrentSchema(primary) failed: %s',
-      [string(SCPG_GetErrorMessage(FHandle))]);
+      [string(LumiPgsql_GetErrorMessage(FHandle))]);
     Exit;
   end;
 
@@ -665,10 +665,10 @@ begin
 
   if FMetaHandle <> nil then
   begin
-    LRC := SCPG_Execute(FMetaHandle, PWideChar(LSQL));
-    if LRC <> SCPG_OK then
+    LRC := LumiPgsql_Execute(FMetaHandle, PWideChar(LSQL));
+    if LRC <> LumiPgsql_OK then
       ODS('[PG] SetCurrentSchema(worker) failed: %s',
-        [string(SCPG_GetErrorMessage(FMetaHandle))]);
+        [string(LumiPgsql_GetErrorMessage(FMetaHandle))]);
   end;
 
   { 스키마가 바뀌면 메타 캐시가 모두 무효. }

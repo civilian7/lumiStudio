@@ -2093,7 +2093,7 @@ begin
     IndexDir(PlatformDir + 'source\rtl\win32', '', Index);
     { the units of the packages an application links: the visual library's (but the designer's), data, the rtl's Net.*
       (source\vcl, data, net and system hold the IDE's units too: by package, not by folder) }
-    var ScDirs := SourceTree(PlatformDir + 'source\vcl') + [PlatformDir + 'source\data', PlatformDir + 'source\net',
+    var IndexedDirs := SourceTree(PlatformDir + 'source\vcl') + [PlatformDir + 'source\data', PlatformDir + 'source\net',
       PlatformDir + 'source\system', PlatformDir + 'source\ai'];
     var NetUnits: TStringArray := nil;
     for var RtlUnit in PackageUnits(PlatformDir + 'source\rtl\rtl.fpk') do
@@ -2104,7 +2104,7 @@ begin
     for var Package in ControlPackages do
       if Package.Name <> 'designide' then
         ControlUnits := ControlUnits + PackageUnits(PlatformDir + 'source\vcl\' + Package.Name + '.fpk');
-    for var ScUnit in ControlUnits +
+    for var IndexedUnit in ControlUnits +
       PackageUnits(PlatformDir + 'source\data\dbsql.fpk') + PackageUnits(PlatformDir + 'source\data\dbrest.fpk') +
       PackageUnits(PlatformDir + 'source\data\dataexport.fpk') + PackageUnits(PlatformDir + 'source\data\dataexcel.fpk') +
       PackageUnits(PlatformDir + 'source\net\net.fpk') + PackageUnits(PlatformDir + 'source\net\nettls.fpk') +
@@ -2112,10 +2112,10 @@ begin
       PackageUnits(PlatformDir + 'source\rtl\compress.fpk') + PackageUnits(PlatformDir + 'source\rtl\ripgrep.fpk') +
       PackageUnits(PlatformDir + 'source\rtl\script.fpk') +
       PackageUnits(PlatformDir + 'source\ai\ai.fpk') + PackageUnits(PlatformDir + 'source\ai\aitesting.fpk') + NetUnits do
-      for var ScDir in ScDirs do
-        if FileExists(ScDir + '\' + ScUnit + '.pas') then
+      for var IndexedDir in IndexedDirs do
+        if FileExists(IndexedDir + '\' + IndexedUnit + '.pas') then
         begin
-          IndexFile(ScDir + '\' + ScUnit + '.pas', ScUnit, Index);
+          IndexFile(IndexedDir + '\' + IndexedUnit + '.pas', IndexedUnit, Index);
           Break;
         end;
     IndexRtl(Index);
@@ -2240,7 +2240,24 @@ begin
   Index.SaveToFile(LibDir + 'symbols.txt', TEncoding.UTF8);
 end;
 
-{ the packages of another repository into the library, and its programs (LumiAdded) }
+{ where the IDE looks for a project template: all of the folder, nothing of an older one }
+procedure DeleteTemplate(const ATemplate: string);
+begin
+  var Folder := RuntimeDir + 'data\projects\' + ExtractFileName(ATemplate);
+  if DirectoryExists(Folder) then
+    TDirectory.Delete(Folder, True);
+end;
+
+procedure CopyTemplate(const ATemplate: string);
+begin
+  DeleteTemplate(ATemplate);
+  var Target := RuntimeDir + 'data\projects\' + ExtractFileName(ATemplate);
+  ForceDirectories(Target);
+  for var FileName in TDirectory.GetFiles(ATemplate) do
+    TFile.Copy(FileName, TPath.Combine(Target, ExtractFileName(FileName)), True);
+end;
+
+{ the packages of another repository into the library, its programs and its templates (LumiAdded) }
 function AddFolder(const AFolder: string): Boolean;
 begin
   var Added := ReadAddedFolder(AFolder, PlatformDir);
@@ -2310,6 +2327,8 @@ begin
   KeepLine(AddedListFile, Added.Folder);
   for var Package in Names do
     KeepLine(LibDir + AddedNamesFile, Package);
+  for var Template in Added.Templates do
+    CopyTemplate(Template);
 
   for var Folder in Added.Programs do
   begin
@@ -2355,6 +2374,8 @@ begin
         Names.Delete(Names.IndexOf(Package.Name));
     end;
     IndexAddedPackages(Added.Packages, True);
+    for var Template in Added.Templates do
+      DeleteTemplate(Template);
     WriteUtf8(LibDir + AddedNamesFile, Names.Text);
     for var Folder in Added.Programs do
     begin

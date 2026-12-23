@@ -185,7 +185,7 @@ type
 
 const
   /// <summary>브로드캐스트 수신자 핸들러가 예외를 냈다(<c>ErrorMessage</c> 에 첫 예외).</summary>
-  SC_LINK_E_HANDLER = -1;
+  LINK_E_HANDLER = -1;
 
 type
   /// <summary>
@@ -495,12 +495,12 @@ threadvar
   /// <summary>현재 스레드의 Execute/Broadcast 중첩 깊이(L-8).</summary>
   GLinkDepth: Integer;
 
-procedure SCLinkModuleUnload(AInstance: THandle);
+procedure LinkModuleUnload(AInstance: THandle);
 begin
   TLinkManager.PurgeModule(HMODULE(AInstance));
 end;
 
-procedure SCLinkDebugOut(const AText: string);
+procedure LinkDebugOut(const AText: string);
 begin
 {$IFDEF MSWINDOWS}
   OutputDebugString(PChar('System.Link: ' + AText));
@@ -514,12 +514,12 @@ begin
   FIndex := TDictionary<Pointer, TEntry>.Create;
   FThreadPolicy := ltpSynchronize;
   FMaxDepth := 16;
-  AddModuleUnloadProc(SCLinkModuleUnload);
+  AddModuleUnloadProc(LinkModuleUnload);
 end;
 
 class destructor TLinkManager.Destroy;
 begin
-  RemoveModuleUnloadProc(SCLinkModuleUnload);
+  RemoveModuleUnloadProc(LinkModuleUnload);
 
   { 주의: L-4: 런타임 패키지 앱에서는 이 유닛(FBSystem)이 VCL 보다 <b>먼저</b> 정리된다. 그 뒤에
     VCL 이 남은 폼을 소멸시키며 Unregister 를 부르므로, 먼저 nil 로 만들어 두고 모든 진입점이
@@ -686,7 +686,7 @@ begin
 
   if Result > 0 then
   begin
-    SCLinkDebugOut(Format(SRes(@SLink_01),
+    LinkDebugOut(Format(SRes(@SLink_01),
       [GetModuleName(AModule), Result]));
   end;
 end;
@@ -789,7 +789,7 @@ class procedure TLinkManager.ReportHandlerError(const ALinkable: ILinkable; cons
 begin
   if ALink.ErrorCode = 0 then
   begin
-    ALink.ErrorCode := SC_LINK_E_HANDLER;
+    ALink.ErrorCode := LINK_E_HANDLER;
     ALink.ErrorMessage := Format('%s: %s: %s', [ALinkable.LinkName, AError.ClassName, AError.Message]);
   end;
 
@@ -803,7 +803,7 @@ begin
   end
   else
   begin
-    SCLinkDebugOut(Format(SRes(@SLink_04),
+    LinkDebugOut(Format(SRes(@SLink_04),
       [ALinkable.LinkName, ALink.Command, AError.ClassName, AError.Message]));
   end;
 end;

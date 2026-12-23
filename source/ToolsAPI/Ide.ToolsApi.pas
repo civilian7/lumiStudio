@@ -272,7 +272,7 @@ type
     function ExceptionRules: WideString; safecall;
     { debug.ignoreException: A rule added: the debugger goes on at an exception of this class and/or with a message this pattern finds }
     procedure IgnoreException(const AClass, AMessage: WideString); safecall;
-    { debug.log: The program's log: the System.Log entries a program run from the IDE sends (TLogRelay.Install; SC_LOG_RELAY is set for it) }
+    { debug.log: The program's log: the System.Log entries a program run from the IDE sends (TLogRelay.Install; LUMI_LOG_RELAY is set for it) }
     function Log(ASince, ALevel: Integer; const ATag, AText: WideString): WideString; safecall;
   end;
 

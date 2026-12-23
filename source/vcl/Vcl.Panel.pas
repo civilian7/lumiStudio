@@ -39,7 +39,7 @@ type
   /// </summary>
   /// <summary>패널 위에 앱이 직접 그리는 이벤트.</summary>
   /// <remarks>
-  ///   코드로 람다를 걸 때는 <c>SCEvent</c>(<c>Vcl.ControlEvents.TD2DPaintProc</c>)로 감싸 <c>OnPaint</c> 에 건다.
+  ///   코드로 람다를 걸 때는 <c>MapEvent</c>(<c>Vcl.ControlEvents.TD2DPaintProc</c>)로 감싸 <c>OnPaint</c> 에 건다.
   /// </remarks>
   TPanelPaintEvent = procedure(ASender: TObject; AD2D: TD2DCanvas) of object;
 
@@ -247,8 +247,8 @@ begin
       end;
 
       D2D.SetFont(
-        SCPickStr(LStyle.FontName, Font.Name),
-        SCPickInt(LStyle.FontSize, Font.Size),
+        PickStr(LStyle.FontName, Font.Name),
+        PickInt(LStyle.FontSize, Font.Size),
         fsBold in LFontStyle,
         fsItalic in LFontStyle);
     end
@@ -259,7 +259,7 @@ begin
 
     { 캡션 색 — transparent 면 미출력 }
     var LCaptionColor: TColor;
-    if SCResolveColor(LStyle.Fg, Theme('text'), LCaptionColor) then
+    if ResolveStyleColor(LStyle.Fg, Theme('text'), LCaptionColor) then
     begin
       { 캡션 X nudge — 96DPI 논리값 4를 현재 PPI 로 스케일 }
       var LPad := Padding.Left + MulDiv(4, CurrentPPI, 96);
@@ -364,7 +364,7 @@ end;
 
 function TCustomPanel.UIAName: string;
 begin
-  Result := SCUIACaptionName(Caption);
+  Result := UIACaptionName(Caption);
   if Result = '' then
   begin
     Result := Hint;

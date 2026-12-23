@@ -28,7 +28,7 @@ type
   Tvg_Animation = Pointer;
 
 const
-  SCThorVGDll = 'lumithorvg.dll';
+  ThorVGDll = 'lumithorvg.dll';
 
   { Tvg_Result }
   TVG_RESULT_SUCCESS = 0;
@@ -46,62 +46,62 @@ const
 {$REGION 'ThorVG capi (tvg_*)'}
 { 엔진 }
 /// <summary>ThorVG 엔진 참조를 획득한다. 최초 호출에서 threads 개의 작업 스레드로 엔진을 초기화한다.</summary>
-function tvg_engine_init(threads: Cardinal): Integer; cdecl; external SCThorVGDll delayed;
+function tvg_engine_init(threads: Cardinal): Integer; cdecl; external ThorVGDll delayed;
 /// <summary>ThorVG 엔진 참조를 해제한다. 마지막 참조 해제 시 엔진을 종료한다.</summary>
-function tvg_engine_term: Integer; cdecl; external SCThorVGDll delayed;
+function tvg_engine_term: Integer; cdecl; external ThorVGDll delayed;
 
 { SW 캔버스 }
 /// <summary>지정한 엔진 옵션으로 소프트웨어 렌더링 캔버스를 생성한다.</summary>
 /// <returns>캔버스 핸들. 엔진이 초기화되지 않았으면 nil.</returns>
-function tvg_swcanvas_create(op: Integer): Tvg_Canvas; cdecl; external SCThorVGDll delayed;
+function tvg_swcanvas_create(op: Integer): Tvg_Canvas; cdecl; external ThorVGDll delayed;
 /// <summary>호출자 소유의 32비트 픽셀 버퍼를 소프트웨어 캔버스의 출력 대상으로 지정한다.</summary>
 /// <param name="stride">버퍼에서 다음 행까지의 간격(32비트 픽셀 단위).</param>
-function tvg_swcanvas_set_target(canvas: Tvg_Canvas; buffer: PCardinal; stride, w, h: Cardinal; cs: Integer): Integer; cdecl; external SCThorVGDll delayed;
+function tvg_swcanvas_set_target(canvas: Tvg_Canvas; buffer: PCardinal; stride, w, h: Cardinal; cs: Integer): Integer; cdecl; external ThorVGDll delayed;
 /// <summary>캔버스를 파괴하고 캔버스가 보유한 페인트 참조를 해제한다.</summary>
-function tvg_canvas_destroy(canvas: Tvg_Canvas): Integer; cdecl; external SCThorVGDll delayed;
+function tvg_canvas_destroy(canvas: Tvg_Canvas): Integer; cdecl; external ThorVGDll delayed;
 /// <summary>캔버스에 있는 at 페인트 바로 앞에 target 을 삽입한다. at 이 nil 이면 오류를 반환한다.</summary>
-function tvg_canvas_insert(canvas: Tvg_Canvas; target: Tvg_Paint; at: Tvg_Paint): Integer; cdecl; external SCThorVGDll delayed;
+function tvg_canvas_insert(canvas: Tvg_Canvas; target: Tvg_Paint; at: Tvg_Paint): Integer; cdecl; external ThorVGDll delayed;
 /// <summary>캔버스에서 지정한 페인트를 제거하고 그 참조를 해제한다. paint 가 nil 이면 모두 제거한다.</summary>
-function tvg_canvas_remove(canvas: Tvg_Canvas; paint: Tvg_Paint): Integer; cdecl; external SCThorVGDll delayed;
+function tvg_canvas_remove(canvas: Tvg_Canvas; paint: Tvg_Paint): Integer; cdecl; external ThorVGDll delayed;
 /// <summary>캔버스의 페인트 변경 사항을 반영해 그리기에 필요한 데이터를 갱신한다.</summary>
-function tvg_canvas_update(canvas: Tvg_Canvas): Integer; cdecl; external SCThorVGDll delayed;
+function tvg_canvas_update(canvas: Tvg_Canvas): Integer; cdecl; external ThorVGDll delayed;
 /// <summary>캔버스의 페인트를 출력 버퍼에 그린다. clear 가 True 이면 그리기 전에 버퍼를 지운다.</summary>
-function tvg_canvas_draw(canvas: Tvg_Canvas; clear: Boolean): Integer; cdecl; external SCThorVGDll delayed;
+function tvg_canvas_draw(canvas: Tvg_Canvas; clear: Boolean): Integer; cdecl; external ThorVGDll delayed;
 /// <summary>캔버스의 렌더링이 끝날 때까지 기다려 출력 버퍼를 읽을 수 있게 한다.</summary>
-function tvg_canvas_sync(canvas: Tvg_Canvas): Integer; cdecl; external SCThorVGDll delayed;
+function tvg_canvas_sync(canvas: Tvg_Canvas): Integer; cdecl; external ThorVGDll delayed;
 // 캔버스에 페인트 추가 (tvg_canvas_insert(at=nil) 버그 우회용 append 전용)
 /// <summary>캔버스의 그리기 순서 맨 뒤에 페인트를 추가하고 그 참조를 보유한다.</summary>
-function tvg_canvas_add(canvas: Tvg_Canvas; paint: Tvg_Paint): Integer; cdecl; external SCThorVGDll delayed;
+function tvg_canvas_add(canvas: Tvg_Canvas; paint: Tvg_Paint): Integer; cdecl; external ThorVGDll delayed;
 
 { 애니메이션 (Lottie) }
 /// <summary>Lottie 재생을 제어할 애니메이션과 데이터를 로드할 픽처를 함께 생성한다.</summary>
-function tvg_animation_new: Tvg_Animation; cdecl; external SCThorVGDll delayed;
+function tvg_animation_new: Tvg_Animation; cdecl; external ThorVGDll delayed;
 /// <summary>애니메이션을 삭제하고 애니메이션이 보유한 픽처 참조를 해제한다.</summary>
-function tvg_animation_del(animation: Tvg_Animation): Integer; cdecl; external SCThorVGDll delayed;
+function tvg_animation_del(animation: Tvg_Animation): Integer; cdecl; external ThorVGDll delayed;
 /// <summary>Lottie 데이터를 로드하고 캔버스에 그릴 때 사용하는 픽처 핸들을 반환한다.</summary>
-function tvg_animation_get_picture(animation: Tvg_Animation): Tvg_Paint; cdecl; external SCThorVGDll delayed;
+function tvg_animation_get_picture(animation: Tvg_Animation): Tvg_Paint; cdecl; external ThorVGDll delayed;
 /// <summary>재생 구간 시작을 0 으로 하여 지정한 프레임으로 픽처를 갱신한다.</summary>
-function tvg_animation_set_frame(animation: Tvg_Animation; no: Single): Integer; cdecl; external SCThorVGDll delayed;
+function tvg_animation_set_frame(animation: Tvg_Animation; no: Single): Integer; cdecl; external ThorVGDll delayed;
 /// <summary>현재 재생 구간의 프레임 수를 cnt 에 기록한다.</summary>
 /// <remarks>주의: 애니메이션 데이터가 로드되지 않았거나 재생할 수 없는 픽처이면 성공을 반환하면서 cnt 에 0 을 기록한다.</remarks>
-function tvg_animation_get_total_frame(animation: Tvg_Animation; out cnt: Single): Integer; cdecl; external SCThorVGDll delayed;
+function tvg_animation_get_total_frame(animation: Tvg_Animation; out cnt: Single): Integer; cdecl; external ThorVGDll delayed;
 /// <summary>현재 재생 구간의 재생 시간(초)을 duration 에 기록한다.</summary>
 /// <remarks>주의: 애니메이션 데이터가 로드되지 않았거나 재생할 수 없는 픽처이면 성공을 반환하면서 duration 에 0 을 기록한다.</remarks>
-function tvg_animation_get_duration(animation: Tvg_Animation; out duration: Single): Integer; cdecl; external SCThorVGDll delayed;
+function tvg_animation_get_duration(animation: Tvg_Animation; out duration: Single): Integer; cdecl; external ThorVGDll delayed;
 
 { 픽처 (이미지/벡터) }
 /// <summary>지정한 경로의 이미지 파일을 픽처에 로드한다.</summary>
-function tvg_picture_load(picture: Tvg_Paint; const path: PAnsiChar): Integer; cdecl; external SCThorVGDll delayed;
+function tvg_picture_load(picture: Tvg_Paint; const path: PAnsiChar): Integer; cdecl; external ThorVGDll delayed;
 /// <summary>픽처를 렌더링할 너비와 높이를 픽셀 단위로 지정한다.</summary>
-function tvg_picture_set_size(picture: Tvg_Paint; w, h: Single): Integer; cdecl; external SCThorVGDll delayed;
+function tvg_picture_set_size(picture: Tvg_Paint; w, h: Single): Integer; cdecl; external ThorVGDll delayed;
 /// <summary>로드한 픽처에 현재 설정된 너비와 높이를 w 와 h 에 기록한다.</summary>
-function tvg_picture_get_size(picture: Tvg_Paint; out w, h: Single): Integer; cdecl; external SCThorVGDll delayed;
+function tvg_picture_get_size(picture: Tvg_Paint; out w, h: Single): Integer; cdecl; external ThorVGDll delayed;
 /// <summary>이미지 데이터를 로드할 빈 픽처를 생성한다.</summary>
-function tvg_picture_new: Tvg_Paint; cdecl; external SCThorVGDll delayed;
+function tvg_picture_new: Tvg_Paint; cdecl; external ThorVGDll delayed;
 // SVG/Lottie 문자열(메모리) 로드 — mimetype 'svg' 또는 'lottie'
 /// <summary>지정한 바이트 길이와 형식에 따라 메모리의 이미지 데이터를 픽처에 로드한다.</summary>
 /// <remarks>주의: copy 가 False 이면 엔진이 원본 데이터를 참조하므로 픽처를 사용하는 동안 원본 버퍼를 유지한다.</remarks>
-function tvg_picture_load_data(picture: Tvg_Paint; const data: PAnsiChar; size: Cardinal; const mimetype: PAnsiChar; const rpath: PAnsiChar; copy: Boolean): Integer; cdecl; external SCThorVGDll delayed;
+function tvg_picture_load_data(picture: Tvg_Paint; const data: PAnsiChar; size: Cardinal; const mimetype: PAnsiChar; const rpath: PAnsiChar; copy: Boolean): Integer; cdecl; external ThorVGDll delayed;
 
 { 페인트 — capi 에 tvg_paint_del 이 없어 tvg_paint_unref(paint, True) 래퍼로 구현. }
 /// <summary>페인트 참조를 해제하고 남은 참조가 없으면 페인트를 삭제한다.</summary>
@@ -134,7 +134,7 @@ uses
 {$ENDREGION}
 
 // tvg_paint_unref 는 내부 구현 전용 — 소비자는 tvg_paint_del 만 사용할 것
-function tvg_paint_unref(paint: Tvg_Paint; free: Boolean): Word; cdecl; external SCThorVGDll delayed;
+function tvg_paint_unref(paint: Tvg_Paint; free: Boolean): Word; cdecl; external ThorVGDll delayed;
 
 function tvg_paint_del(paint: Tvg_Paint): Integer;
 begin
@@ -165,7 +165,7 @@ begin
       if not GDllChecked then
       begin
         // 프로브 성공 시 핸들은 유지한다(FreeLibrary 금지) — delay-load 가 동일 모듈을 재사용.
-        GDllAvailable := TDllLoader.Load(SCThorVGDll) <> 0;
+        GDllAvailable := TDllLoader.Load(ThorVGDll) <> 0;
         GDllChecked := True;
       end;
     finally

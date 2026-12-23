@@ -311,7 +311,7 @@ end;
 {$REGION 'TSplitter'}
 function TSplitter.IsColorStored: Boolean;
 begin
-  Result := SCStoredUnlessDefault(Self, Color = Theme('bg'));
+  Result := StoredUnlessDefault(Self, Color = Theme('bg'));
 end;
 
 procedure TSplitter.SetDragLineColor(AValue: TColor);
@@ -1009,7 +1009,7 @@ begin
 
   { 배경 box — 미지정 시 기존 Theme('bg') 폴백 = 회귀 0 }
   var LBgCol: TColor;
-  if SCResolveColor(LStyle.Bg, Theme('bg'), LBgCol) then
+  if ResolveStyleColor(LStyle.Bg, Theme('bg'), LBgCol) then
   begin
     D2D.Clear(LBgCol);
   end;
@@ -1021,7 +1021,7 @@ begin
   var LGripStyle := ResolvedPartStyle('scrollbar', LState);
   if LState = ssNormal then
   begin
-    if not SCResolveColor(SCPickColor(LGripStyle.Bg, FGripColor), Theme('splitter.line'), LGripColor) then
+    if not ResolveStyleColor(PickColor(LGripStyle.Bg, FGripColor), Theme('splitter.line'), LGripColor) then
     begin
       LGripColor := Theme('splitter.line');
     end;
@@ -1037,7 +1037,7 @@ begin
       LStateColor := FDragColor;
     end;
 
-    if not SCResolveColor(SCPickColor(LGripStyle.Bg, LStateColor), Theme('splitter.hover'), LGripColor) then
+    if not ResolveStyleColor(PickColor(LGripStyle.Bg, LStateColor), Theme('splitter.hover'), LGripColor) then
     begin
       LGripColor := Theme('splitter.hover');
     end;
@@ -1053,7 +1053,7 @@ begin
   //   선은 겹쳐 띄운다(UpdateEdgeLine). 평상시는 그대로다.
   if (FGripStyle <> sgsNone) and (FHitExtent > 0) then
   begin
-    if not SCResolveColor(FGripColor, Theme('splitter.line'), LGripColor) then
+    if not ResolveStyleColor(FGripColor, Theme('splitter.line'), LGripColor) then
     begin
       LGripColor := Theme('splitter.line');
     end;
@@ -1233,7 +1233,7 @@ begin
         { 전체 길이 분할선 — 잡을 수 있는 동안(호버·끌기)만 같은 자리에 2px 로 굵힌다. }
         if LState <> ssNormal then
         begin
-          var LThick := Max(1, MulDiv(SC_EDGE_ACTIVE_WIDTH, CurrentPPI, 96));
+          var LThick := Max(1, MulDiv(EDGE_ACTIVE_WIDTH, CurrentPPI, 96));
           if LHorz then
           begin
             var LTop := (Height - LThick) div 2;

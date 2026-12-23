@@ -216,7 +216,7 @@ type
   /// </summary>
   /// <remarks>
   ///   <see cref="IAccessibleControl"/> 를 넓히지 않고 따로 둔 이유는 <see cref="IUIAAutomationId"/> 와 같다.
-  ///   값은 대개 <see cref="SCUIACaptionAccessKey"/> 로 만든다.
+  ///   값은 대개 <see cref="UIACaptionAccessKey"/> 로 만든다.
   /// </remarks>
   IUIAAccessKey = interface
     ['{C4E1B7A2-5D93-4F0E-9B6A-1F2D8C3E7A40}']
@@ -927,7 +927,7 @@ const
   ///   컨트롤이 <see cref="IAccessibleControl.UIAElements"/> 로 내보내는 자체 요소 Id 와 충돌하지 않도록
   ///   충분히 큰 값으로 띄운다. 컨트롤 구현자는 요소 Id 를 이 값 미만으로 유지해야 한다.
   /// </summary>
-  SC_UIA_GRAPHIC_CHILD_ID_BASE = $10000000;
+  UIA_GRAPHIC_CHILD_ID_BASE = $10000000;
 
   /// <summary>이 수 이하면 항목을 <b>전부</b> 내보낸다. 넘으면 화면에 걸친 것만 낸다.</summary>
   /// <remarks>
@@ -940,17 +940,17 @@ const
   ///   <para>정석은 <c>IItemContainerProvider</c> 로 "가상화되어 있다"고 알리고 클라이언트가
   ///   요청할 때 실체화하는 것이다 — 구현 비용이 커서 별건으로 둔다.</para>
   /// </remarks>
-  SC_UIA_FULL_EMIT_LIMIT = 1000;
+  UIA_FULL_EMIT_LIMIT = 1000;
 
 /// <summary>TUIARole 을 UIA ControlType Id 로 매핑한다.</summary>
 /// <param name="ARole">SC UIA 역할.</param>
 /// <returns>대응하는 UIA_*ControlTypeId 상수(미지정 역할은 Pane).</returns>
-function SCUIARoleToControlTypeId(ARole: TUIARole): Integer;
+function UIARoleToControlTypeId(ARole: TUIARole): Integer;
 
 /// <summary>요소를 전부 내보낼지(True) 화면에 걸친 것만 낼지(False) 정한다.</summary>
 /// <param name="ACount">컨트롤이 가진 항목의 총 수.</param>
-/// <returns>전부 내보내도 좋으면 True. 자세한 기준은 <see cref="SC_UIA_FULL_EMIT_LIMIT"/>.</returns>
-function SCUIAEmitAll(ACount: Integer): Boolean;
+/// <returns>전부 내보내도 좋으면 True. 자세한 기준은 <see cref="UIA_FULL_EMIT_LIMIT"/>.</returns>
+function UIAEmitAll(ACount: Integer): Boolean;
 
 /// <summary>
 ///   컨트롤의 현재 값을 <b>갈래에 맞게</b> 읽는다.
@@ -966,7 +966,7 @@ function SCUIAEmitAll(ACount: Integer): Boolean;
 ///   주의: 두 곳이 같은 답을 얻어야 해서 여기(계약이 있는 자리)에 둔다 — 폼을 소리로 읽는
 ///   쪽과 JSON 으로 내주는 쪽이 갈리면, 같은 화면인데 <b>듣는 값과 보내는 값이 달라진다</b>.
 /// </remarks>
-function SCUIAReadValue(const AAcc: IAccessibleControl): string;
+function UIAReadValue(const AAcc: IAccessibleControl): string;
 
 /// <summary>그 역할이 <b>장식</b>인지(구분선처럼 고를 수도 읽을 수도 없는 것).</summary>
 /// <param name="ARole">판정할 역할.</param>
@@ -975,7 +975,7 @@ function SCUIAReadValue(const AAcc: IAccessibleControl): string;
 ///   주의: 판정을 <b>한 곳</b>에 둔다. 「구분선은 빼자」가 여러 자리에 흩어지면 늘어날 때
 ///   한쪽만 고쳐진다 — 프로바이더는 빼는데 낭독은 읽는 식이 된다.
 /// </remarks>
-function SCUIARoleIsDecorative(ARole: TUIARole): Boolean;
+function UIARoleIsDecorative(ARole: TUIARole): Boolean;
 
 type
   /// <summary>표현용 태그를 걷어 평문을 돌려주는 함수의 형태.</summary>
@@ -998,7 +998,7 @@ type
 ///   <para>미등록 상태에서는 원문을 그대로 쓴다 — 태그가 없는 컨트롤에는 무해하고,
 ///   FBControls 를 링크하지 않은 앱에서 기능이 죽는 것보다 낫다.</para>
 /// </remarks>
-procedure SCUIASetPlainTextFunc(const AFunc: TUIAPlainTextFunc);
+procedure UIASetPlainTextFunc(const AFunc: TUIAPlainTextFunc);
 
 /// <summary>그 컨트롤에 포커스를 <b>실제로 줄 수 있는</b> 상태인지 판정합니다.</summary>
 /// <param name="AControl">판정할 컨트롤. <c>nil</c> 이어도 됩니다(False 를 돌려줍니다).</param>
@@ -1015,7 +1015,7 @@ procedure SCUIASetPlainTextFunc(const AFunc: TUIAPlainTextFunc);
 ///   FBControls 를 쓰지 않는 패키지의 컨트롤도 이것으로 <c>SetFocus</c> 를 방어한다.
 ///   같은 식이 유닛마다 복사되면 한쪽만 고쳐진다.</para>
 /// </remarks>
-function SCCanTakeFocus(AControl: TWinControl): Boolean;
+function CanTakeFocus(AControl: TWinControl): Boolean;
 
 /// <summary>자기를 가리키는 형제 라벨(<see cref="IUIALabelFor"/>)의 캡션을 컨트롤의 이름으로 돌려줍니다.</summary>
 /// <param name="AControl">이름을 찾을 대상 컨트롤.</param>
@@ -1024,7 +1024,7 @@ function SCCanTakeFocus(AControl: TWinControl): Boolean;
 ///   주의: <b>같은 부모 안에서만</b> 찾는다 — 폼 전체를 뒤지면 다른 그룹의 라벨이 엉뚱한 칸의
 ///   이름이 될 수 있고, 화면이 커질수록 비용도 커진다.
 /// </remarks>
-function SCUIALabelNameOf(AControl: TControl): string;
+function UIALabelNameOf(AControl: TControl): string;
 
 /// <summary>액셀러레이터 표기(<c>&amp;</c>)가 든 캡션을 UIA 이름으로 바꿉니다.</summary>
 /// <param name="ACaption">컨트롤·항목의 원문 캡션(예: <c>취소(&amp;C)</c>, <c>&amp;Open</c>, <c>A&amp;&amp;B</c>).</param>
@@ -1044,7 +1044,7 @@ function SCUIALabelNameOf(AControl: TControl): string;
 ///   통째로 지우는 것은 VCL <c>StripHotkey</c>(동아시아 로캘)·SC 메뉴 항목의 이름과 맞춘 것이다 —
 ///   괄호 속 글자는 밑줄을 칠 라틴 글자가 없어 붙인 표시일 뿐이고, 그 키는 <c>AccessKey</c> 가 따로 말한다.</para>
 /// </remarks>
-function SCUIACaptionName(const ACaption: string): string;
+function UIACaptionName(const ACaption: string): string;
 
 /// <summary>캡션의 액셀러레이터를 UIA <c>AccessKey</c> 꼴(<c>Alt+C</c>)로 돌려줍니다.</summary>
 /// <param name="ACaption">컨트롤의 원문 캡션.</param>
@@ -1053,7 +1053,7 @@ function SCUIACaptionName(const ACaption: string): string;
 ///   주의: <b>그 키를 실제로 처리하는 컨트롤만</b> 내야 한다(<c>CM_DIALOGCHAR</c>). 듣지 않는 키를
 ///   알리면 화면 읽기 프로그램이 안내한 키가 아무 일도 하지 않는다.
 /// </remarks>
-function SCUIACaptionAccessKey(const ACaption: string): string;
+function UIACaptionAccessKey(const ACaption: string): string;
 
 resourcestring
   SUIAProviderCallbackException = 'UIA 콜백 실행 중 예외 발생: %s: %s%s%s';
@@ -1071,12 +1071,12 @@ uses
   Vcl.Automation;
 {$ENDREGION}
 
-function SCUIACaptionName(const ACaption: string): string;
+function UIACaptionName(const ACaption: string): string;
 begin
   Result := StripCaptionAccelerator(ACaption);
 end;
 
-function SCUIACaptionAccessKey(const ACaption: string): string;
+function UIACaptionAccessKey(const ACaption: string): string;
 begin
   var LKey := GetCaptionAccelerator(ACaption);
   if LKey = #0 then
@@ -1089,10 +1089,10 @@ end;
 
 var
   { 표현용 태그 제거기. Vcl.Controls(FBControls) 의 initialization 이 등록한다 —
-    이 유닛은 Vcl.HtmlText 를 직접 알지 않는다(SCUIASetPlainTextFunc 의 remarks 참조). }
+    이 유닛은 Vcl.HtmlText 를 직접 알지 않는다(UIASetPlainTextFunc 의 remarks 참조). }
   GPlainTextFunc: TUIAPlainTextFunc = nil;
 
-function SCCanTakeFocus(AControl: TWinControl): Boolean;
+function CanTakeFocus(AControl: TWinControl): Boolean;
 begin
   Result := False;
 
@@ -1114,7 +1114,7 @@ begin
     AControl.Visible and AControl.Enabled;
 end;
 
-procedure SCUIASetPlainTextFunc(const AFunc: TUIAPlainTextFunc);
+procedure UIASetPlainTextFunc(const AFunc: TUIAPlainTextFunc);
 begin
   GPlainTextFunc := AFunc;
 end;
@@ -1204,7 +1204,7 @@ end;
   주의: <b>「핸들이 없다」로 판정하지 않는다</b> — 아직 안 만들어졌을 뿐 부모가 있으면
   만들 수 있고, 그때는 만들어서 제 좌표를 내는 것이 맞다. 여기서 걸러야
   하는 것은 <b>만들 수가 없는</b> 것뿐이다. }
-function SCUIACanRealizeWindow(AControl: TControl): Boolean;
+function UIACanRealizeWindow(AControl: TControl): Boolean;
 begin
   Result := False;
   if not Assigned(AControl) then
@@ -1241,7 +1241,7 @@ begin
 end;
 
 
-function SCUIARoleToControlTypeId(ARole: TUIARole): Integer;
+function UIARoleToControlTypeId(ARole: TUIARole): Integer;
 begin
   case ARole of
     urButton:
@@ -1315,18 +1315,18 @@ begin
   end;
 end;
 
-function SCUIAEmitAll(ACount: Integer): Boolean;
+function UIAEmitAll(ACount: Integer): Boolean;
 begin
-  Result := (ACount >= 0) and (ACount <= SC_UIA_FULL_EMIT_LIMIT);
+  Result := (ACount >= 0) and (ACount <= UIA_FULL_EMIT_LIMIT);
 end;
 
-function SCUIARoleIsDecorative(ARole: TUIARole): Boolean;
+function UIARoleIsDecorative(ARole: TUIARole): Boolean;
 begin
   { 지금은 구분선 하나뿐이지만, 장식 판정을 <b>한 곳</b>에 두어 늘릴 때 흩어지지 않게 한다. }
   Result := ARole = urSeparator;
 end;
 
-function SCUIAReadValue(const AAcc: IAccessibleControl): string;
+function UIAReadValue(const AAcc: IAccessibleControl): string;
 begin
   Result := '';
   if not Assigned(AAcc) then
@@ -1436,7 +1436,7 @@ begin
         Exit;
       end;
 
-      if not SCUIACanRealizeWindow(FControl) then
+      if not UIACanRealizeWindow(FControl) then
       begin
         Exit;
       end;
@@ -1506,7 +1506,7 @@ begin
         Exit;
       end;
 
-      if not SCUIACanRealizeWindow(FControl) then
+      if not UIACanRealizeWindow(FControl) then
       begin
         Exit;
       end;
@@ -1696,7 +1696,7 @@ begin
             end;
           end;
         UIA_ControlTypePropertyId:
-          LValue := SCUIARoleToControlTypeId(RootRole);
+          LValue := UIARoleToControlTypeId(RootRole);
         UIA_IsEnabledPropertyId:
           LValue := FControl.Enabled;
         UIA_HasKeyboardFocusPropertyId:
@@ -1711,9 +1711,9 @@ begin
         { 주의: 순수 장식(구분선 등)은 훑기에서 뺀다 — 의미 없는 것을 읽어 주면 정작
           중요한 것이 묻히고, 에이전트는 후보가 늘어 잘못 고른다. }
         UIA_IsControlElementPropertyId:
-          LValue := not SCUIARoleIsDecorative(RootRole);
+          LValue := not UIARoleIsDecorative(RootRole);
         UIA_IsContentElementPropertyId:
-          LValue := not SCUIARoleIsDecorative(RootRole);
+          LValue := not UIARoleIsDecorative(RootRole);
       end;
     end);
 
@@ -1861,7 +1861,7 @@ begin
   end;
 end;
 
-function SCUIALabelNameOf(AControl: TControl): string;
+function UIALabelNameOf(AControl: TControl): string;
 begin
   Result := '';
   if not Assigned(AControl) or not Assigned(AControl.Parent) then
@@ -1910,7 +1910,7 @@ begin
     Exit(LSelf);
   end;
 
-  Result := SCUIALabelNameOf(FControl);
+  Result := UIALabelNameOf(FControl);
   if Result <> '' then
   begin
     Exit(PlainText(Result));
@@ -2436,7 +2436,7 @@ begin
   end;
 
   { 자식 좌표를 스크린으로 옮기려면 이 컨트롤의 창이 필요하다 — 위 헬퍼 주석 참조. }
-  if not SCUIACanRealizeWindow(FControl) then
+  if not UIACanRealizeWindow(FControl) then
   begin
     Exit;
   end;
@@ -2462,7 +2462,7 @@ begin
     end;
 
     var LElement := Default(TUIAElement);
-    LElement.Id := SC_UIA_GRAPHIC_CHILD_ID_BASE + I;
+    LElement.Id := UIA_GRAPHIC_CHILD_ID_BASE + I;
     LElement.Role := LAcc.UIARole;
     LElement.Name := LAcc.UIAName;
     LElement.Value := LAcc.UIAValue;
@@ -3906,7 +3906,7 @@ begin
         pRetVal := PlainText(FElement.HelpText);
       end;
     UIA_ControlTypePropertyId:
-      pRetVal := SCUIARoleToControlTypeId(FElement.Role);
+      pRetVal := UIARoleToControlTypeId(FElement.Role);
     UIA_ValueValuePropertyId:
       pRetVal := FElement.Value;
     UIA_AutomationIdPropertyId:
@@ -3945,9 +3945,9 @@ begin
     { 주의: 요소 단위 장식도 뺀다 — 메뉴 구분선처럼 <b>훑기에 걸리면 안 되는 항목</b>이
       컬렉션 안에 섞여 있다. 판정은 루트와 같은 함수를 쓴다. }
     UIA_IsControlElementPropertyId:
-      pRetVal := not SCUIARoleIsDecorative(FElement.Role);
+      pRetVal := not UIARoleIsDecorative(FElement.Role);
     UIA_IsContentElementPropertyId:
-      pRetVal := not SCUIARoleIsDecorative(FElement.Role);
+      pRetVal := not UIARoleIsDecorative(FElement.Role);
   else
     pRetVal := Unassigned;
   end;
@@ -4637,7 +4637,7 @@ var
 begin
   Result := UIA_CustomControlTypeId;
   if Accessible(AControl, Found) then
-    Result := SCUIARoleToControlTypeId(Found.UIARole);
+    Result := UIARoleToControlTypeId(Found.UIARole);
 end;
 
 function TAccessibleBridge.Name(AControl: TControl): string;

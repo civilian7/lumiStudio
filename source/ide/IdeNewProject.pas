@@ -702,7 +702,7 @@ begin
       Inc(Number);
     Name := Format('Document%d.md', [Number]);
   end;
-  if not SCInputQuery(DialogCaption(SRes(@SCmdFileNewDocument)), SRes(@SNewDocumentName), Name) then
+  if not InputQuery(DialogCaption(SRes(@SCmdFileNewDocument)), SRes(@SNewDocumentName), Name) then
     Exit;
   Name := Trim(Name).Replace('/', '\');
   if Name = '' then
