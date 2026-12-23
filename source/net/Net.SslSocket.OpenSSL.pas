@@ -232,7 +232,6 @@ type
     procedure _InitSslCtx;
     procedure _FreeSslCtx;
     procedure _ApplyAlpnSelectCb;
-    procedure SweepHandshakeTimeouts;   // TLS slowloris: 멈춘 핸드셰이크 종료
 
     // https://gitlab.com/freepascal.org/fpc/source/-/issues/40403
     // FPC 컴파일러에 BUG 가 있음: 익명 함수 안에서 inherited 를 사용하여 Self 컨텍스트 객체에 올바르게 접근할 수 없다
@@ -240,6 +239,8 @@ type
     procedure _Connected(const AConnection: IConnection);
     procedure _Received(const AConnection: IConnection; const ABuf: Pointer; const ALen: Integer);
   protected
+    procedure SweepHandshakeTimeouts;   // TLS slowloris: 멈춘 핸드셰이크 종료
+
     procedure TriggerConnected(const AConnection: IConnection); override;
     procedure TriggerDisconnected(const AConnection: IConnection); override;
     procedure TriggerReceived(const AConnection: IConnection; const ABuf: Pointer; const ALen: Integer); override;
@@ -1362,7 +1363,7 @@ begin
     LObj := LConn as TOpenSslConnection;
     LStart := AtomicCmpExchange(LObj.FHandshakeStartTick, 0, 0);   // 핸드셰이크 시작 tick(원자 읽기)
     if (LStart <> 0) and (LNow - LStart > FHandshakeTimeoutMs) then
-      LConn.Disconnect;   // 데드라인 초과 → 종료(TLS slowloris)
+      LConn.Close;   // 데드라인 초과 → 종료(TLS slowloris). Disconnect 로는 상대가 닫을 때까지 남는다
   end;
 end;
 

@@ -2340,19 +2340,34 @@ begin
   if (FReqReadTimeoutMs <= 0) and (FResponseLingerMs <= 0) and (FIdleTimeoutMs <= 0)
     and (FSendStallTimeoutMs <= 0) then Exit;
 
+  // 주의: 여기서 끝내는 연결은 Disconnect(shutdown)가 아니라 Close 로 닫는다 — shutdown 은 상대가 제 소켓을 닫을
+  //   때까지 연결을 목록에 남기는데, 시한을 넘긴 상대는 바로 그것을 하지 않는 쪽이다(TServer._TimeoutClose 와 같다).
   LNow := GetTickCount64;
   LConns := Connections;
   for LConn in LConns do
   begin
-    if (LConn.ConnectStatus <> csConnected) then Continue;
     LObj := LConn as THttpConnection;
+
+    // 마지막 데이터를 보내고 Disconnect 한 연결(SSE·WebSocket 닫기, 차단)도 상대가 닫지 않으면 남는다.
+    // 처음 본 때부터 유예를 재어 닫는다 — 곧바로 닫으면 가는 중인 데이터가 잘릴 수 있다.
+    if (LConn.ConnectStatus = csDisconnected) and (FResponseLingerMs > 0) then
+    begin
+      LLinger := AtomicCmpExchange(LObj.FLingerStartTick, LNow, 0);
+      if (LLinger <> 0) and (LNow - LLinger > FResponseLingerMs) then
+      begin
+        LConn.Close;
+      end;
+      Continue;
+    end;
+
+    if (LConn.ConnectStatus <> csConnected) then Continue;
 
     if (FReqReadTimeoutMs > 0) then
     begin
       LStart := AtomicCmpExchange(LObj.FReqReadStartTick, 0, 0);   // 수신 중이면 시작 tick
       if (LStart <> 0) and (LNow - LStart > FReqReadTimeoutMs) then
       begin
-        LConn.Disconnect;   // 수신 데드라인 초과 → 종료(slowloris)
+        LConn.Close;   // 수신 데드라인 초과 → 종료(slowloris)
         Continue;
       end;
     end;
@@ -2374,7 +2389,7 @@ begin
       LStart := AtomicCmpExchange(LObj.FIdleStartTick, 0, 0);
       if (LStart <> 0) and (LNow - LStart > FIdleTimeoutMs) then
       begin
-        LConn.Disconnect;   // 요청 없이 유휴 한도 초과 → 종료
+        LConn.Close;   // 요청 없이 유휴 한도 초과 → 종료
         Continue;
       end;
     end;
@@ -2390,7 +2405,7 @@ begin
       LLinger := AtomicCmpExchange(LObj.FLingerStartTick, 0, 0);
       if (LLinger <> 0) and (LNow - LLinger > FResponseLingerMs) then
       begin
-        LConn.Disconnect;   // 유예 초과 → 강제 회수
+        LConn.Close;   // 유예 초과 → 강제 회수
       end;
     end;
   end;

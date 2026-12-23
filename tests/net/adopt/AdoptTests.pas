@@ -16,9 +16,16 @@ uses
 {$ENDREGION}
 
 type
+  { the clean-up the server's timer runs every 5 seconds }
+  TSweepServer = class(THttpServer)
+  public
+    procedure Sweep;
+    procedure SweepHandshakes;
+  end;
+
   TAdoptTests = class(TTestCase)
   strict private
-    FServer: THttpServer;
+    FServer: TSweepServer;
     FServerRef: IHttpServer;
     FListener: TSocket;
     FPort: Word;
@@ -41,6 +48,7 @@ type
     procedure Stop_WhileAdopting;
     procedure CloseIdle_ClosesOnlyWaiting;
     procedure CloseIdle_LeavesANewConnectionAMoment;
+    procedure Timeouts_DoNotWaitForThePeer;
   end;
 
 implementation
@@ -62,9 +70,19 @@ var
   SlowEntered: TEvent;
   SlowLeave: TEvent;
 
+procedure TSweepServer.Sweep;
+begin
+  SweepReadTimeouts;
+end;
+
+procedure TSweepServer.SweepHandshakes;
+begin
+  SweepHandshakeTimeouts;
+end;
+
 procedure TAdoptTests.NewServer(ASsl: Boolean);
 begin
-  FServer := THttpServer.Create(3, ASsl);
+  FServer := TSweepServer.Create(3, ASsl);
   FServerRef := FServer;
   if ASsl then
   begin
@@ -370,6 +388,66 @@ begin
   FServer.CloseIdleConnections;
   Chk.IsTrue(ClosedWithin(Fresh, 3000), 'closed when none came');
   TSocketAPI.CloseSocket(Fresh);
+end;
+
+{ the peer keeps its socket open in every case: the server's side must go all the same }
+procedure TAdoptTests.Timeouts_DoNotWaitForThePeer;
+begin
+  FServer.IdleTimeoutMs := 0;
+  FServer.RequestReadTimeoutMs := 0;
+  FServer.ResponseLingerMs := 0;
+
+  var Idle := DialAdopted;
+  SendText(Idle, HelloRequest);
+  Chk.Contains(ReadResponse(Idle), 'hello', 'served');
+  Sleep(150);
+  FServer.IdleTimeoutMs := 100;
+  FServer.Sweep;
+  Chk.IsTrue(ClosedWithin(Idle, 3000), 'idle: the peer sees the end');
+  WaitConnections(0);
+  FServer.IdleTimeoutMs := 0;
+
+  var Slow := DialAdopted;
+  SendText(Slow, 'GET /hello HTTP/1.1'#13#10'Ho');
+  Sleep(250);
+  FServer.RequestReadTimeoutMs := 100;
+  FServer.Sweep;
+  Chk.IsTrue(ClosedWithin(Slow, 3000), 'slow request: the peer sees the end');
+  WaitConnections(0);
+  FServer.RequestReadTimeoutMs := 0;
+
+  var Lingering := DialAdopted;
+  SendText(Lingering, 'GET /hello HTTP/1.1'#13#10'Host: test'#13#10'Connection: close'#13#10#13#10);
+  Chk.Contains(ReadResponse(Lingering), 'hello', 'answered before the end');
+  Sleep(250);
+  FServer.ResponseLingerMs := 100;
+  FServer.Sweep;
+  WaitConnections(0);
+
+  { ended by the server itself after its last data }
+  var Ended := DialAdopted;
+  WaitConnections(1);
+  FServer.Connections[0].Disconnect;
+  FServer.Sweep;
+  Chk.AreEqual(1, FServer.ConnectionsCount, 'left a while for the data under way');
+  Sleep(250);
+  FServer.Sweep;
+  WaitConnections(0);
+
+  { a TLS handshake that never starts }
+  NewServer(True);
+  var Silent := DialAdopted;
+  WaitConnections(1);
+  Sleep(250);
+  FServer.HandshakeTimeoutMs := 100;
+  FServer.SweepHandshakes;
+  WaitConnections(0);
+
+  TSocketAPI.CloseSocket(Ended);
+  TSocketAPI.CloseSocket(Silent);
+  TSocketAPI.CloseSocket(Idle);
+  TSocketAPI.CloseSocket(Slow);
+  TSocketAPI.CloseSocket(Lingering);
 end;
 
 initialization
