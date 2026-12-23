@@ -1,0 +1,517 @@
+﻿unit ChartRenderTests;
+
+{ What the chart pipelines draw, recorded call by call: ranges, axis labels, and where the marks land. }
+
+interface
+
+{$REGION 'uses'}
+uses
+  System.SysUtils,
+  System.Types,
+  System.Math,
+  System.Classes,
+  fpcunit,
+  testregistry,
+  Vcl.Canvas,
+  Vcl.Svg,
+  Vcl.Chart.Core.Types,
+  Vcl.Chart.Core.Trace,
+  Vcl.Chart.Core.Figure,
+  Vcl.Chart.Finance.Transforms,
+  Vcl.Chart.Traces.All,  { registers the renderers: without it nothing is drawn (LUMI0010 does not know) }
+  Vcl.Chart.Render.Pipeline,
+  Vcl.Chart.Render.Pipeline3D;
+{$ENDREGION}
+
+type
+  TDrawnText = record
+    Text: string;
+    X: Single;
+    Y: Single;
+    Angle: Single;
+    Size: TSizeF;
+    function Bounds: TRectF;
+  end;
+
+  { an SVG canvas that remembers its calls }
+  TProbeCanvas = class(TSvgCanvas)
+  public
+    Texts: TArray<TDrawnText>;
+    Circles: TArray<TPointF>;
+    Rects: TArray<TRectF>;
+    Path: TArray<TPointF>;
+    Paths: TArray<TArray<TPointF>>;
+    procedure BeginPath; override;
+    procedure MoveTo(AX, AY: Single); override;
+    procedure LineTo(AX, AY: Single); override;
+    procedure BezierTo(AX1, AY1, AX2, AY2, AX3, AY3: Single); override;
+    procedure FillPath(const AColor: TColorArgb); override;
+    procedure DrawText(const AText: string; AX, AY: Single; const AColor: TColorArgb; AAlign: TAlignment = taLeftJustify;
+      AAngle: Single = 0); override;
+    procedure FillCircle(ACX, ACY, AR: Single; const AColor: TColorArgb); override;
+    procedure FillRect(const ARect: TRectF; const AColor: TColorArgb); override;
+    function Find(const AText: string): Integer;
+  end;
+
+  TSuffixFormatter = class(TInterfacedObject, IChartValueFormatter)
+  public
+    function FormatValue(AValue: Double; AIndex: Integer; const ADefault: string): string;
+  end;
+
+  TChartRenderTests = class(TTestCase)
+  strict private
+    FFigure: TChartFigure;
+    FCanvas: TProbeCanvas;
+    FInfo: TChartPlotInfo;
+    procedure Draw;
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    procedure Waterfall_RangeFollowsTheRunningTotal;
+    procedure Area_BaseIsAPosition;
+    procedure Bar_BaseIsStillAdded;
+    procedure SecondaryAxes_FormatTheirLabels;
+    procedure Beeswarm_DotsDoNotOverlapNorDrift;
+    procedure Sankey_EveryColumnFits;
+    procedure RotatedLabels_StayBelowTheAxis;
+    procedure Scene3D_DrawsTheTitle;
+    procedure Toolbox_IconsDiffer;
+    procedure DataZoom_WindowsEveryAxis;
+    procedure ParallelCategories_RibbonsFillTheirBoxes;
+    procedure PointFigure_ColumnsStartBesideTheLast;
+    procedure Splom_NamesTheDiagonal;
+    procedure Funnel_AscendingKeepsItsWidestStage;
+    procedure TreeRadial_LeavesStandApart;
+  end;
+
+implementation
+
+const
+  CANVAS_WIDTH = 640;
+  CANVAS_HEIGHT = 400;
+
+{$REGION 'TDrawnText'}
+{ the box of a centered text turned about the middle of its top edge }
+function TDrawnText.Bounds: TRectF;
+begin
+  Result := TRectF.Create(1e9, 1e9, -1e9, -1e9);
+  var LSin := Sin(DegToRad(Angle));
+  var LCos := Cos(DegToRad(Angle));
+  for var I := 0 to 3 do
+  begin
+    var LDx := IfThen(Odd(I), 0.5, -0.5) * Size.cx;
+    var LDy := IfThen(I >= 2, 1.0, 0.0) * Size.cy;
+    var LX := X + LDx * LCos - LDy * LSin;
+    var LY := Y + LDx * LSin + LDy * LCos;
+    Result.Left := Min(Result.Left, LX);
+    Result.Right := Max(Result.Right, LX);
+    Result.Top := Min(Result.Top, LY);
+    Result.Bottom := Max(Result.Bottom, LY);
+  end;
+end;
+{$ENDREGION}
+
+{$REGION 'TProbeCanvas'}
+procedure TProbeCanvas.DrawText(const AText: string; AX, AY: Single; const AColor: TColorArgb; AAlign: TAlignment;
+  AAngle: Single);
+begin
+  inherited DrawText(AText, AX, AY, AColor, AAlign, AAngle);
+  var LDrawn := Default(TDrawnText);
+  LDrawn.Text := AText;
+  LDrawn.X := AX;
+  LDrawn.Y := AY;
+  LDrawn.Angle := AAngle;
+  var LMeasured := MeasureText(AText);
+  LDrawn.Size.cx := LMeasured.Width;
+  LDrawn.Size.cy := LMeasured.Height;
+  Texts := Texts + [LDrawn];
+end;
+
+procedure TProbeCanvas.FillCircle(ACX, ACY, AR: Single; const AColor: TColorArgb);
+begin
+  inherited FillCircle(ACX, ACY, AR, AColor);
+  Circles := Circles + [PointF(ACX, ACY)];
+end;
+
+procedure TProbeCanvas.FillRect(const ARect: TRectF; const AColor: TColorArgb);
+begin
+  inherited FillRect(ARect, AColor);
+  Rects := Rects + [ARect];
+end;
+
+procedure TProbeCanvas.BeginPath;
+begin
+  inherited BeginPath;
+  Path := nil;
+end;
+
+procedure TProbeCanvas.MoveTo(AX, AY: Single);
+begin
+  inherited MoveTo(AX, AY);
+  Path := Path + [PointF(AX, AY)];
+end;
+
+procedure TProbeCanvas.LineTo(AX, AY: Single);
+begin
+  inherited LineTo(AX, AY);
+  Path := Path + [PointF(AX, AY)];
+end;
+
+procedure TProbeCanvas.BezierTo(AX1, AY1, AX2, AY2, AX3, AY3: Single);
+begin
+  inherited BezierTo(AX1, AY1, AX2, AY2, AX3, AY3);
+  Path := Path + [PointF(AX3, AY3)];
+end;
+
+procedure TProbeCanvas.FillPath(const AColor: TColorArgb);
+begin
+  inherited FillPath(AColor);
+  Paths := Paths + [Path];
+end;
+
+function TProbeCanvas.Find(const AText: string): Integer;
+begin
+  for var I := 0 to High(Texts) do
+  begin
+    if Texts[I].Text = AText then
+    begin
+      Exit(I);
+    end;
+  end;
+
+  Result := -1;
+end;
+{$ENDREGION}
+
+function TSuffixFormatter.FormatValue(AValue: Double; AIndex: Integer; const ADefault: string): string;
+begin
+  Result := Format('#%d=%g', [AIndex, AValue]);
+end;
+
+{$REGION 'TChartRenderTests'}
+procedure TChartRenderTests.SetUp;
+begin
+  FFigure := TChartFigure.Create;
+end;
+
+procedure TChartRenderTests.TearDown;
+begin
+  FreeAndNil(FCanvas);
+  FreeAndNil(FFigure);
+end;
+
+procedure TChartRenderTests.Draw;
+begin
+  FreeAndNil(FCanvas);
+  FCanvas := TProbeCanvas.Create(CANVAS_WIDTH, CANVAS_HEIGHT);
+  FCanvas.BeginDraw;
+  try
+    if TChartPipeline3D.HasSceneTraces(FFigure) then
+    begin
+      TChartPipeline3D.Render(FFigure, FCanvas, CANVAS_WIDTH, CANVAS_HEIGHT);
+    end
+    else
+    begin
+      FInfo := TChartPipeline.Render(FFigure, FCanvas, CANVAS_WIDTH, CANVAS_HEIGHT);
+    end;
+  finally
+    FCanvas.EndDraw;
+  end;
+end;
+
+procedure TChartRenderTests.Waterfall_RangeFollowsTheRunningTotal;
+begin
+  FFigure.AddWaterfall([0, 1, 2, 3], [100, 80, -30, 50]);
+  Draw;
+  AssertTrue('top ' + FloatToStr(FInfo.YMax), (FInfo.YMax >= 200) and (FInfo.YMax < 400));
+  AssertEquals('bottom', 0.0, FInfo.YMin, 1e-9);
+end;
+
+procedure TChartRenderTests.Area_BaseIsAPosition;
+begin
+  FFigure.AddArea([0, 1, 2], [110, 120, 130]).Base := [100, 100, 100];
+  Draw;
+  AssertTrue('top ' + FloatToStr(FInfo.YMax), (FInfo.YMax >= 130) and (FInfo.YMax < 200));
+  AssertTrue('bottom ' + FloatToStr(FInfo.YMin), FInfo.YMin <= 100);
+end;
+
+procedure TChartRenderTests.Bar_BaseIsStillAdded;
+begin
+  FFigure.AddBar([0, 1, 2], [110, 120, 130]).Base := [100, 100, 100];
+  Draw;
+  AssertTrue('top ' + FloatToStr(FInfo.YMax), FInfo.YMax >= 230);
+end;
+
+procedure TChartRenderTests.SecondaryAxes_FormatTheirLabels;
+begin
+  FFigure.AddScatter([0, 1, 2], [0, 5, 10]);
+  var LSecond := FFigure.AddScatter([0, 1, 2], [0, 50, 100]);
+  LSecond.VAxis := cvaRight;
+  LSecond.HAxis := chaTop;
+  FFigure.Layout.YAxisRight.SetRange(0, 100);
+  FFigure.Layout.YAxisRight.LabelFormat := '{value} percent';
+  FFigure.Layout.XAxisTop.SetRange(0, 2);
+  FFigure.Layout.XAxisTop.LabelFormatter := TSuffixFormatter.Create;
+  Draw;
+  AssertTrue('right label', FCanvas.Find('100 percent') >= 0);
+  AssertTrue('top label', FCanvas.Find('#0=0') >= 0);
+  var LLabel := FCanvas.Texts[FCanvas.Find('100 percent')];
+  AssertTrue('right label is inside the canvas', LLabel.X + LLabel.Size.cx <= CANVAS_WIDTH);
+end;
+
+procedure TChartRenderTests.Beeswarm_DotsDoNotOverlapNorDrift;
+begin
+  var LValues: TArray<Double> := nil;
+  for var I := 0 to 119 do
+  begin
+    LValues := LValues + [I * 0.5];
+  end;
+
+  FFigure.AddBeeswarm([0, 1], [LValues, LValues]);
+  Draw;
+  AssertEquals('dots', 240, Length(FCanvas.Circles));
+  var LCenter := FCanvas.Circles[0].X;
+  for var I := 0 to 119 do
+  begin
+    var LDrift := Abs(FCanvas.Circles[I].X - LCenter);
+    AssertTrue('dot ' + IntToStr(I) + ' is ' + FloatToStr(LDrift) + ' px away', LDrift < 40);
+    for var J := 0 to I - 1 do
+    begin
+      var LDistance := Hypot(FCanvas.Circles[I].X - FCanvas.Circles[J].X, FCanvas.Circles[I].Y - FCanvas.Circles[J].Y);
+      AssertTrue(Format('dots %d and %d are %.1f px apart', [J, I, LDistance]), LDistance >= 6);
+    end;
+  end;
+end;
+
+procedure TChartRenderTests.Sankey_EveryColumnFits;
+begin
+  // one source, forty targets; two of them are tiny
+  var LSources: TArray<Double> := nil;
+  var LTargets: TArray<Double> := nil;
+  var LFlows: TArray<Double> := nil;
+  for var I := 1 to 40 do
+  begin
+    LSources := LSources + [0];
+    LTargets := LTargets + [I];
+    LFlows := LFlows + [IfThen(I <= 2, 0.001, 10.0)];
+  end;
+
+  FFigure.AddSankey(LSources, LTargets, LFlows);
+  Draw;
+  var LNodes := 0;
+  for var LRect in FCanvas.Rects do
+  begin
+    if Abs(LRect.Width - 14) < 0.01 then
+    begin
+      Inc(LNodes);
+      AssertTrue('node bottom ' + FloatToStr(LRect.Bottom), LRect.Bottom <= FInfo.PlotRect.Bottom + 0.01);
+      AssertTrue('node is visible', LRect.Height > 1);
+    end;
+  end;
+
+  AssertEquals('nodes', 41, LNodes);
+end;
+
+procedure TChartRenderTests.RotatedLabels_StayBelowTheAxis;
+const
+  ANGLES: array[0..4] of Single = (0, 45, 90, -60, 180);
+begin
+  FFigure.AddScatter([0, 1, 2], [0, 5, 10]);
+  FFigure.Layout.XAxis.SetRange(0, 2);
+  FFigure.Layout.XAxis.LabelFormat := 'category {value}';
+  FFigure.Layout.XAxis.Title := 'the title';
+  for var I := 0 to High(ANGLES) do
+  begin
+    FFigure.Layout.XAxis.LabelAngle := ANGLES[I];
+    Draw;
+    var LTitle := FCanvas.Texts[FCanvas.Find('the title')].Bounds;
+    var LLabels := 0;
+    for var LDrawn in FCanvas.Texts do
+    begin
+      if LDrawn.Text.StartsWith('category') then
+      begin
+        Inc(LLabels);
+        var LWhere := Format('%s at %g: ', [LDrawn.Text, ANGLES[I]]);
+        AssertTrue(LWhere + 'over the plot', LDrawn.Bounds.Top >= FInfo.PlotRect.Bottom);
+        AssertTrue(LWhere + 'over the title', LDrawn.Bounds.Bottom <= LTitle.Top + 0.5);
+      end;
+    end;
+
+    AssertTrue('labels', LLabels >= 3);
+    AssertTrue('title is inside the canvas', LTitle.Bottom <= CANVAS_HEIGHT);
+  end;
+end;
+
+procedure TChartRenderTests.Scene3D_DrawsTheTitle;
+begin
+  FFigure.AddSurface3D([[0, 1], [2, 3]]);
+  FFigure.Layout.Title := 'a surface';
+  FFigure.Layout.Subtitle := 'and more';
+  Draw;
+  AssertTrue('title', FCanvas.Find('a surface') >= 0);
+  AssertTrue('subtitle', FCanvas.Find('and more') >= 0);
+end;
+
+procedure TChartRenderTests.Toolbox_IconsDiffer;
+const
+  TOOLS: array[0..5] of string = ('saveAsImage', 'dataView', 'magicType', 'restore', 'dataZoom', 'brush');
+begin
+  FFigure.AddScatter([0, 1], [0, 1]);
+  var LSeen := TStringList.Create;
+  try
+    for var LTool in TOOLS do
+    begin
+      FFigure.Layout.ToolboxTools := [LTool];
+      Draw;
+      var LSvg := FCanvas.AsSvg;
+      AssertEquals(LTool + ' looks like another tool', -1, LSeen.IndexOf(LSvg));
+      LSeen.Add(LSvg);
+    end;
+  finally
+    LSeen.Free;
+  end;
+end;
+
+procedure TChartRenderTests.DataZoom_WindowsEveryAxis;
+begin
+  var LXs: TArray<Double> := nil;
+  for var I := 0 to 100 do
+  begin
+    LXs := LXs + [45000 + I];
+  end;
+
+  FFigure.AddScatter(LXs, LXs);
+  FFigure.Layout.ShowDataZoom := True;
+  FFigure.Layout.DataZoomStart := 40;
+  FFigure.Layout.DataZoomEnd := 80;
+  for var LType in [cpatDate, cpatLinear] do
+  begin
+    FFigure.Layout.XAxis.AxisType := LType;
+    { twice: the window is not taken of the window }
+    for var I := 1 to 2 do
+    begin
+      Draw;
+      AssertEquals('from', 45040.0, FInfo.XMin, 1e-6);
+      AssertEquals('to', 45080.0, FInfo.XMax, 1e-6);
+    end;
+
+    AssertTrue('Y follows', (FInfo.YMin > 45020) and (FInfo.YMax < 45100));
+    AssertTrue('the axis stays automatic', FFigure.Layout.XAxis.AutoRange);
+  end;
+
+  FFigure.Layout.XAxis.AxisType := cpatLog;
+  FFigure.Data[0].X := [1, 10, 100, 1000, 10000];
+  FFigure.Data[0].Y := [1, 2, 3, 4, 5];
+  FFigure.Layout.DataZoomStart := 25;
+  FFigure.Layout.DataZoomEnd := 75;
+  Draw;
+  AssertEquals('log from', 10.0, FInfo.XMin, 1e-6);
+  AssertEquals('log to', 1000.0, FInfo.XMax, 1e-6);
+
+  { a range set by hand, or by panning, is kept }
+  FFigure.Layout.XAxis.AxisType := cpatLinear;
+  FFigure.Layout.XAxis.SetRange(5, 50);
+  Draw;
+  AssertEquals('own from', 5.0, FInfo.XMin, 1e-6);
+  AssertEquals('own to', 50.0, FInfo.XMax, 1e-6);
+end;
+
+procedure TChartRenderTests.ParallelCategories_RibbonsFillTheirBoxes;
+begin
+  var LDims: TArray<TArray<Double>> := nil;
+  SetLength(LDims, 3);
+  for var I := 0 to 890 do
+  begin
+    LDims[0] := LDims[0] + [I mod 3];
+    LDims[1] := LDims[1] + [I mod 2];
+    LDims[2] := LDims[2] + [I mod 7];
+  end;
+
+  FFigure.AddParallelCategories(LDims, ['Class', 'Sex', 'Deck']);
+  Draw;
+  AssertEquals('ribbons', 3 * 2 + 2 * 7, Length(FCanvas.Paths));
+  var LFromBoxes := 0.0;
+  for var LRect in FCanvas.Rects do
+  begin
+    if Abs(LRect.Width - 12) < 0.01 then
+    begin
+      AssertTrue('box inside', (LRect.Bottom <= FInfo.PlotRect.Bottom + 0.01) and (LRect.Right <= FInfo.PlotRect.Right + 0.01));
+      { the ribbons that leave or enter it take up its height }
+      var LLeaving := 0.0;
+      var LEntering := 0.0;
+      for var LPath in FCanvas.Paths do
+      begin
+        AssertEquals('points', 4, Length(LPath));
+        if (Abs(LPath[0].X - LRect.Right) < 0.01) and (LPath[0].Y >= LRect.Top - 0.1) and (LPath[3].Y <= LRect.Bottom + 0.1) then
+          LLeaving := LLeaving + LPath[3].Y - LPath[0].Y;
+        if (Abs(LPath[1].X - LRect.Left) < 0.01) and (LPath[1].Y >= LRect.Top - 0.1) and (LPath[2].Y <= LRect.Bottom + 0.1) then
+          LEntering := LEntering + LPath[2].Y - LPath[1].Y;
+      end;
+
+      if LRect.Right < FInfo.PlotRect.Right - 1 then
+        AssertEquals('leaving', Double(LRect.Height), LLeaving, 0.2);
+      if LRect.Left > FInfo.PlotRect.Left + 1 then
+        AssertEquals('entering', Double(LRect.Height), LEntering, 0.2);
+      LFromBoxes := LFromBoxes + 1;
+    end;
+  end;
+
+  AssertEquals('boxes', 12.0, LFromBoxes);
+  for var LName in ['Class', 'Sex', 'Deck'] do
+    AssertTrue(LName, FCanvas.Find(LName) >= 0);
+end;
+
+procedure TChartRenderTests.PointFigure_ColumnsStartBesideTheLast;
+begin
+  { up to box 10, down to 6, up to 9 }
+  var LColumns := CPPointFigure([5.5, 10.5, 6.5, 9.5], 1);
+  AssertEquals('columns', 3, Length(LColumns));
+  AssertEquals('O top: a box below the X top', 10.0, LColumns[1].High, 1e-9);
+  AssertEquals('O bottom', 6.0, LColumns[1].Low, 1e-9);
+  AssertEquals('X bottom: a box above the O bottom', 7.0, LColumns[2].Low, 1e-9);
+  AssertEquals('X top', 10.0, LColumns[2].High, 1e-9);
+end;
+
+procedure TChartRenderTests.Splom_NamesTheDiagonal;
+begin
+  FFigure.AddSplom([[1, 2, 3], [3, 1, 2], [2, 3, 1]], ['height', 'weight', 'age']);
+  Draw;
+  for var I := 0 to 2 do
+  begin
+    AssertTrue('drawn', FCanvas.Find(FFigure.Data[0].Headers[I]) >= 0);
+    var LDrawn := FCanvas.Texts[FCanvas.Find(FFigure.Data[0].Headers[I])];
+    AssertEquals('column', I, Trunc((LDrawn.X - FInfo.PlotRect.Left) / FInfo.PlotRect.Width * 3));
+    AssertEquals('row', I, Trunc((LDrawn.Y - FInfo.PlotRect.Top) / FInfo.PlotRect.Height * 3));
+  end;
+end;
+
+procedure TChartRenderTests.Funnel_AscendingKeepsItsWidestStage;
+begin
+  FFigure.AddFunnel([30, 20, 10]).Funnel.Sort := cpfsAscending;
+  Draw;
+  AssertEquals('stages', 3, Length(FCanvas.Paths));
+  var LLast := FCanvas.Paths[2];
+  AssertEquals('bottom', Double(LLast[1].X - LLast[0].X), Double(LLast[2].X - LLast[3].X), 0.01);
+end;
+
+procedure TChartRenderTests.TreeRadial_LeavesStandApart;
+begin
+  FFigure.AddTree([-1, 0, 0, 0, 0]).TreeLayout := 'radial';
+  Draw;
+  AssertEquals('nodes', 5, Length(FCanvas.Circles));
+  for var I := 0 to 4 do
+  begin
+    for var J := 0 to I - 1 do
+    begin
+      AssertTrue(Format('nodes %d and %d', [J, I]),
+        Hypot(FCanvas.Circles[I].X - FCanvas.Circles[J].X, FCanvas.Circles[I].Y - FCanvas.Circles[J].Y) > 20);
+    end;
+  end;
+end;
+{$ENDREGION}
+
+initialization
+  RegisterTest(TChartRenderTests);
+
+end.

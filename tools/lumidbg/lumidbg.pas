@@ -41,6 +41,24 @@ function DebugSetProcessKillOnExit(KillOnExit: BOOL): BOOL; stdcall; external 'k
 function GetThreadDescription(hThread: THandle; out ppszThreadDescription: PWideChar): HRESULT; stdcall;
   external 'kernel32' name 'GetThreadDescription';
 
+type
+  TThreadBasicInformation = record
+    ExitStatus: NativeInt;
+    TebBaseAddress: UInt64;
+    ProcessId, ThreadId, AffinityMask: NativeUInt;
+    Priority, BasePriority: LongInt;
+  end;
+
+function NtQueryInformationThread(hThread: THandle; AInformationClass: LongInt; out AInformation: TThreadBasicInformation;
+  ASize: ULONG; AReturned: PULONG): LongInt; stdcall; external 'ntdll.dll' name 'NtQueryInformationThread';
+
+{ the thread's block (gs points to it): where its threadvars are found; 0 not told }
+function ThreadBlock(AThread: THandle): UInt64;
+begin
+  var Information: TThreadBasicInformation;
+  Result := if NtQueryInformationThread(AThread, 0, Information, SizeOf(Information), nil) >= 0 then Information.TebBaseAddress else 0;
+end;
+
 var
   { an elevated start (lumidbg --elevated <file> run ...): the two arguments in front; the IDE's pipe of commands
     (read directly: Input keeps reading its own handle) }
@@ -1179,6 +1197,7 @@ begin
   ARegisters[5] := Context^.Rdi;
   ARegisters[8] := Context^.R8;
   ARegisters[9] := Context^.R9;
+  ARegisters[17] := ThreadBlock(ThreadOf(StopThread));
   { where the caller's frame comes from }
   UseSourcesOf(Rip);
   EnsureVariables;

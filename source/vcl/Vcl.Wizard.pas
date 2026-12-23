@@ -66,6 +66,7 @@ type
     procedure SetTitle(const AValue: string);
   protected
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
+    function  PaintedBgColor: TColor; override;
     procedure SetParent(AParent: TWinControl); override;
   public
     constructor Create(AOwner: TComponent); override;
@@ -147,6 +148,8 @@ type
     const CICON = 32;
   private
     FActiveIndex: Integer;
+    { 폼 파일을 읽는 동안 받은 ActiveIndex — 페이지가 아직 없으므로 Loaded 에서 적용한다. }
+    FLoadedIndex: Integer;
     FBtnBack: TButton;
     FBtnCancel: TButton;
     FBtnFinish: TButton;
@@ -182,13 +185,21 @@ type
     procedure UpdateButtons;
     /// <summary>버튼·페이지 영역을 다시 배치한다.</summary>
     procedure UpdateLayout;
+    /// <summary>떠나는(해제되는) 페이지를 목록에서 빼고 활성 단계를 맞춘다.</summary>
+    procedure RemovePage(APage: TWizardPage);
+    /// <summary>활성 페이지만 보이게 한다.</summary>
+    procedure ShowActiveOnly;
+    /// <summary>단계 표시에 나오는 페이지 번호들(건너뛰는 단계는 뺀다. 지금 단계는 늘 있다).</summary>
+    function  ShownSteps: TArray<Integer>;
   protected
     /// <summary>머리말(제목·설명·아이콘)을 그린다.</summary>
     procedure DrawHeader(const ARect: TRect); virtual;
     /// <summary>단계 표시를 그린다.</summary>
     procedure DrawSteps(const ARect: TRect); virtual;
     procedure CreateWnd; override;
+    procedure Loaded; override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
+    function  PaintedBgColor: TColor; override;
     procedure Resize; override;
 
     // IAccessibleControl — 마법사 자체는 컨테이너(역할만). 안의 컨트롤이 각자 노출된다.
@@ -254,7 +265,11 @@ type
     /// <summary>페이지 수.</summary>
     property PageCount: Integer read GetPageCount;
 
-    /// <summary>완료 버튼(마지막 단계의 다음)입니다.</summary>
+    /// <summary>이전 버튼입니다.</summary>
+    property BtnBack: TButton read FBtnBack;
+    /// <summary>다음 버튼입니다. 보이는 동안 기본 단추라 Enter 로 눌립니다.</summary>
+    property BtnNext: TButton read FBtnNext;
+    /// <summary>완료 버튼(마지막 단계의 다음)입니다. 보이는 동안 기본 단추입니다.</summary>
     property BtnFinish: TButton read FBtnFinish;
     /// <summary>취소 버튼입니다.</summary>
     property BtnCancel: TButton read FBtnCancel;
@@ -314,7 +329,8 @@ begin
   inherited;
 
   { 주의: 자식 컨트롤을 받아야 한다 — TCustomControl 은 이 스타일을 넣지 않는다. }
-  ControlStyle := ControlStyle + [csAcceptsControls, csOpaque];
+  { 디자인 화면은 csNoDesignVisible 이 없으면 숨은 컨트롤도 보인다 — 단계가 모두 겹쳐 보인다. }
+  ControlStyle := ControlStyle + [csAcceptsControls, csOpaque, csNoDesignVisible];
 
   FPageVisible := True;
 
@@ -326,9 +342,7 @@ destructor TWizardPage.Destroy;
 begin
   if Assigned(FWizard) then
   begin
-    FWizard.FPages.Remove(Self);
-    FWizard.UpdateButtons;
-    FWizard := nil;
+    FWizard.RemovePage(Self);
   end;
 
   inherited;
@@ -336,9 +350,13 @@ end;
 
 procedure TWizardPage.DoPaintD2D(ACanvas: TD2DCanvas);
 begin
-  var LBg: TColor;
-  SCResolveColor(ResolvedStyle(ssNormal).Bg, Theme('bg'), LBg);
-  D2D.Clear(LBg);
+  D2D.Clear(PaintedBgColor);
+end;
+
+{ 위에 놓인 라디오·체크의 글자 바탕과 둥근 컨트롤의 모서리가 이 색을 쓴다. }
+function TWizardPage.PaintedBgColor: TColor;
+begin
+  SCResolveColor(ResolvedStyle(ssNormal).Bg, Theme('bg'), Result);
 end;
 
 procedure TWizardPage.SetParent(AParent: TWinControl);
@@ -346,9 +364,7 @@ begin
   { 마법사에서 떠나면 등록을 지운다. }
   if Assigned(FWizard) and (AParent <> FWizard) then
   begin
-    FWizard.FPages.Remove(Self);
-    FWizard.UpdateButtons;
-    FWizard := nil;
+    FWizard.RemovePage(Self);
   end;
 
   inherited;
@@ -363,7 +379,7 @@ begin
     end;
 
     { 첫 페이지면 그것이 곧 시작 단계다. }
-    if FWizard.FActiveIndex < 0 then
+    if (FWizard.FActiveIndex < 0) and not (csLoading in FWizard.ComponentState) then
     begin
       FWizard.SetActiveIndex(FWizard.FPages.IndexOf(Self));
     end
@@ -445,6 +461,7 @@ begin
 
   FPages := TList<TWizardPage>.Create;
   FActiveIndex := -1;
+  FLoadedIndex := -1;
   FButtons := [wbBack, wbNext, wbFinish, wbCancel];
   FShowHeader := True;
   FShowSteps := wsTop;
@@ -497,6 +514,93 @@ begin
   { 핸들이 생겨야 ClientWidth/ClientHeight 를 읽을 수 있다 — 생성자에서 미뤄 둔 배치를 여기서 한다. }
   UpdateButtons;
   UpdateLayout;
+end;
+
+procedure TWizard.Loaded;
+begin
+  inherited;
+
+  { 폼 파일의 페이지는 이제 모두 붙었다. 지목한 단계가 없으면 첫 단계에서 시작한다. }
+  if FPages.Count > 0 then
+  begin
+    FActiveIndex := EnsureRange(FLoadedIndex, 0, FPages.Count - 1);
+  end;
+
+  ShowActiveOnly;
+  UpdateButtons;
+  Invalidate;
+end;
+
+procedure TWizard.ShowActiveOnly;
+begin
+  for var I := 0 to FPages.Count - 1 do
+  begin
+    FPages[I].Visible := I = FActiveIndex;
+  end;
+end;
+
+procedure TWizard.RemovePage(APage: TWizardPage);
+begin
+  APage.FWizard := nil;
+
+  var LIndex := FPages.IndexOf(APage);
+  if LIndex < 0 then
+  begin
+    Exit;
+  end;
+
+  FPages.Delete(LIndex);
+  var LWasActive := LIndex = FActiveIndex;
+
+  { 앞 단계가 빠지면 지금 단계의 번호가 하나 당겨진다. }
+  if LIndex < FActiveIndex then
+  begin
+    Dec(FActiveIndex);
+  end;
+
+  if LWasActive then
+  begin
+    { 지금 단계가 빠졌다 — 그 자리에 온 다음 단계로, 없으면 앞 단계로 간다. }
+    FActiveIndex := LIndex - 1;
+    var LNear := NextPageIndex;
+    if LNear < 0 then
+    begin
+      FActiveIndex := LIndex;
+      LNear := PrevPageIndex;
+    end;
+
+    { 남은 단계가 모두 건너뛰는 단계면 가까운 것을 그대로 쓴다(하나도 없으면 -1). }
+    FActiveIndex := if LNear >= 0 then LNear else Min(LIndex, FPages.Count - 1);
+  end;
+
+  { 폼이 해제되는 중에는 페이지가 하나씩 떠난다 — 목록만 맞추고 화면은 건드리지 않는다. }
+  if csDestroying in ComponentState then
+  begin
+    Exit;
+  end;
+
+  if LWasActive then
+  begin
+    { 밀어 넣던 페이지가 사라지면 끝났다는 알림이 오지 않는다. }
+    FSliding := False;
+    ShowActiveOnly;
+  end;
+
+  UpdateButtons;
+  Invalidate;
+end;
+
+function TWizard.ShownSteps: TArray<Integer>;
+begin
+  Result := nil;
+
+  for var I := 0 to FPages.Count - 1 do
+  begin
+    if FPages[I].PageVisible or (I = FActiveIndex) then
+    begin
+      Result := Result + [I];
+    end;
+  end;
 end;
 
 function TWizard.GetPageCount: Integer;
@@ -620,9 +724,20 @@ end;
 
 procedure TWizard.SetActiveIndex(AValue: Integer);
 begin
+  if csLoading in ComponentState then
+  begin
+    FLoadedIndex := AValue;
+    Exit;
+  end;
+
   { 처음 붙는 페이지는 검증 없이 그대로 활성이 된다(아직 이동이 아니다). }
   if FActiveIndex < 0 then
   begin
+    if (AValue < 0) or (AValue >= FPages.Count) then
+    begin
+      Exit;
+    end;
+
     FActiveIndex := AValue;
 
     var LPage := GetActivePage;
@@ -642,8 +757,6 @@ begin
 end;
 
 procedure TWizard.SwitchPage(AFrom, ATo: TWizardPage; AForward: Boolean);
-var
-  LFrom: TWizardPage;
 begin
   if not Assigned(ATo) then
   begin
@@ -678,14 +791,14 @@ begin
   ATo.SetBounds(LStartX, LArea.Top, LArea.Width, LArea.Height);
   ATo.Visible := True;
 
-  LFrom := AFrom;
   FSliding := True;
 
   TAnimate.Int(ATo, 'Left', LArea.Left, FTransitionMs, ekOutCubic,
     procedure
     begin
-      LFrom.Visible := False;
+      { 떠난 페이지를 기억해 두지 않는다 — 그새 해제되었거나, 되돌아와 다시 지금 단계일 수 있다. }
       FSliding := False;
+      ShowActiveOnly;
     end);
 end;
 
@@ -704,6 +817,10 @@ begin
   { 주의: 마지막 단계에서는 "다음" 자리에 "완료"가 온다 — 둘을 동시에 보이지 않는다. }
   FBtnNext.Visible := (wbNext in FButtons) and not LLast;
   FBtnFinish.Visible := (wbFinish in FButtons) and LLast;
+
+  { Enter 는 둘 중 보이는 단추의 것이다. }
+  FBtnNext.Default := FBtnNext.Visible;
+  FBtnFinish.Default := FBtnFinish.Visible;
 
   FBtnBack.Visible := wbBack in FButtons;
   FBtnBack.Enabled := PrevPageIndex >= 0;
@@ -913,11 +1030,12 @@ begin
   var LDim := Theme('text.secondary');
   var LDotR := Sc(5);
   var LPad := Sc(CPAD);
+  var LSteps := ShownSteps;
 
   if FShowSteps = wsTop then
   begin
     { 가로 — 점을 균등 배치하고 사이를 선으로 잇는다. }
-    var LCount := FPages.Count;
+    var LCount := Integer(Length(LSteps));
     var LStep := (ARect.Width - LPad * 2) div Max(1, LCount);
     var LY := ARect.Top + ARect.Height div 2;
 
@@ -933,7 +1051,7 @@ begin
 
       { 지나온 단계와 지금 단계는 강조색, 앞으로 갈 단계는 흐리게. }
       var LColor := LDim;
-      if I <= FActiveIndex then
+      if LSteps[I] <= FActiveIndex then
       begin
         LColor := LAccent;
       end;
@@ -948,7 +1066,7 @@ begin
   var LRowH := Sc(28);
   var LY := ARect.Top + LPad;
 
-  for var I := 0 to FPages.Count - 1 do
+  for var I in LSteps do
   begin
     var LColor := LDim;
     if I = FActiveIndex then
@@ -976,11 +1094,14 @@ begin
   end;
 end;
 
+function TWizard.PaintedBgColor: TColor;
+begin
+  SCResolveColor(ResolvedStyle(ssNormal).Bg, Theme('bg'), Result);
+end;
+
 procedure TWizard.DoPaintD2D(ACanvas: TD2DCanvas);
 begin
-  var LBg: TColor;
-  SCResolveColor(ResolvedStyle(ssNormal).Bg, Theme('bg'), LBg);
-  D2D.Clear(LBg);
+  D2D.Clear(PaintedBgColor);
 
   var LTop := 0;
 
@@ -1074,7 +1195,17 @@ end;
 function TWizard.UIAValue: string;
 begin
   { 지금 몇 번째 단계인지 읽어 준다 — 화면만 보고는 알 수 없는 정보다. }
-  Result := Format('%d / %d', [FActiveIndex + 1, FPages.Count]);
+  var LSteps := ShownSteps;
+  var LPosition := 0;
+  for var LStep in LSteps do
+  begin
+    if LStep <= FActiveIndex then
+    begin
+      Inc(LPosition);
+    end;
+  end;
+
+  Result := Format('%d / %d', [LPosition, Length(LSteps)]);
 end;
 
 function TWizard.UIAPatterns: TUIAPatterns;

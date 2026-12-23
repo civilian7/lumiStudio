@@ -245,6 +245,7 @@ end;
 {$ENDREGION}
 
 initialization
-  TChartTraceRegistry.RegisterRenderer('area', TChartAreaRenderer.Create, [cptFilledSwatch]);
+  TChartTraceRegistry.RegisterRenderer('area', TChartAreaRenderer.Create,
+    [cptFilledSwatch, cptAbsoluteBase]);
 
 end.

@@ -251,6 +251,12 @@ type
     property TickFormat: string read FTickFormat write FTickFormat;
     /// <summary>라벨 템플릿(ECharts axisLabel.formatter). '{value}' 를 틱 텍스트로 치환(예 '{value} km'). 빈값=그대로.</summary>
     property LabelFormat: string read FLabelFormat write FLabelFormat;
+    /// <summary>틱에 실제로 그릴 문자열 — LabelFormat 을 적용하고, LabelFormatter 가 있으면 그 결과가 우선한다.
+    /// 네 축의 그리기와 마진 측정이 모두 이 함수를 쓴다.</summary>
+    /// <param name="AValue">틱의 숫자 값.</param>
+    /// <param name="AIndex">주 틱 인덱스(0-based).</param>
+    /// <param name="AText">스케일이 만든 틱 텍스트.</param>
+    function LabelText(AValue: Double; AIndex: Integer; const AText: string): string;
     /// <summary>숫자 틱 값 단위 축약(없음/자동/K/M/B).</summary>
     property TickUnit: TChartTickUnit read FTickUnit write FTickUnit;
     /// <summary>True 면 틱 간격을 정수(≥1)로 제한 — 정수 데이터 축의 0.5 간격 라벨 방지.</summary>
@@ -798,6 +804,20 @@ begin
   FTitleFontName := CP_DEFAULT_FONT_NAME;
   FTitleFontSize := 12;
   FTitleBold := False;
+end;
+
+function TChartAxisSpec.LabelText(AValue: Double; AIndex: Integer; const AText: string): string;
+begin
+  Result := AText;
+  if FLabelFormat <> '' then
+  begin
+    Result := StringReplace(FLabelFormat, '{value}', AText, [rfReplaceAll]);
+  end;
+
+  if Assigned(FLabelFormatter) then
+  begin
+    Result := FLabelFormatter.FormatValue(AValue, AIndex, Result);
+  end;
 end;
 
 procedure TChartAxisSpec.SetRange(AMin, AMax: Double);

@@ -137,5 +137,10 @@ foreach ($Sample in @('notepad', 'customers', 'customers-server', 'datamodule', 
   if ($LASTEXITCODE -ge 8) { throw "copying the sample $Sample failed" }
 }
 
+# nothing the compiler reads may name a folder of this PC: 0.3.1's lib\win64\base.cfg did, and it built nowhere else
+$ConfigFiles = Get-ChildItem (Join-Path $Out 'lib'), (Join-Path $Out 'toolchain') -Recurse -File -Include '*.cfg', '*.pin', '*.reslst'
+$LocalPaths = $ConfigFiles | Select-String -Pattern '^(?:[^#].*|#INCLUDE\s+)[A-Za-z]:(?:\\|/(?!/))'
+if ($LocalPaths) { throw "configuration files with paths of this PC:`n$(($LocalPaths | ForEach-Object { "$($_.Path)($($_.LineNumber)): $($_.Line)" }) -join "`n")" }
+
 $Size = (Get-ChildItem $Out -Recurse -File | Measure-Object Length -Sum).Sum
 'staged {0:N0} MB in {1}' -f ($Size / 1MB), $Out

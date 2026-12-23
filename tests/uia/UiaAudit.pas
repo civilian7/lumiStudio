@@ -71,6 +71,7 @@ uses
   Vcl.UpDown,
   Vcl.ValEdit,
   Vcl.WinXCtrls,
+  Vcl.Wizard,
   Vcl.Workbench;
 
 type
@@ -266,6 +267,7 @@ begin
   Add(TUpDown);
   Add(TValueListEditor);
   Add(TWebView);
+  Add(TWizard);
   Add(TWorkbench);
   SetSample;
   Handlers := THandlers.Create;

@@ -44,7 +44,9 @@ type
     izpZoomOut,
     izpTrack,
     izpZoomIn,
-    izpActualSize
+    izpFit,
+    izpActualSize,
+    izpWindow
   );
 
   /// <summary>이미지 표시 방식.</summary>
@@ -70,6 +72,8 @@ type
     FInfoText: string;
     FLastDeviceGen: Cardinal;
     FOffset: TPoint;           // Zoom 모드 팬 오프셋
+    FOpensWindow: Boolean;
+    FPressedBar: Boolean;      // 마지막 누름이 줌바 위였다 — 그 더블클릭은 그림의 것이 아니다
     FPanOrigin: TPoint;
     FPanStart: TPoint;
     FPanning: Boolean;
@@ -78,10 +82,16 @@ type
     FShowInfo: Boolean;
     FShowFocusRing: Boolean;
     FShowZoomBar: Boolean;
+    FStartMode: TImageDisplayMode;   // 사용자가 확대를 시작하기 전의 표시 방식(FZoomStarted 일 때)
+    FWindow: TComponent;       // OpenInWindow 로 띄운 창
+    FWindowCaption: string;
     FZoom: Double;
+    FZoomOutToFit: Boolean;
+    FZoomStarted: Boolean;     // idmZoom 이 코드가 아니라 확대 조작으로 시작됐다
     FZoomBarHot: TImageZoomPart;
     FZoomDragging: Boolean;
 
+    procedure AdoptImage(ASource: TImageBox);
     procedure ApplyEditedPixels(const APixels: TBytes; AWidth, AHeight: Integer);
     procedure DecodeData;
     procedure DrawZoomBar;
@@ -93,9 +103,18 @@ type
     procedure SetQuality(AValue: TBitmapQuality);
     procedure SetShowInfo(AValue: Boolean);
     procedure SetShowFocusRing(AValue: Boolean);
+    procedure SetOpensWindow(AValue: Boolean);
     procedure SetShowZoomBar(AValue: Boolean);
     procedure SetZoom(AValue: Double);
     procedure SetZoomCentered(AValue: Double);
+    function  FitRect: TRect;
+    function  FitZoom: Double;
+    function  GetShownZoom: Double;
+    procedure StartZoom;
+    procedure ZoomAround(AZoom: Double; const APoint: TPoint);
+    procedure ZoomBy(AFactor: Double; const APoint: TPoint);
+    function  ViewCenter: TPoint;
+    function  ZoomBarButtonRect(APart: TImageZoomPart): TRect;
     function  ZoomBarPartAt(AX, AY: Integer): TImageZoomPart;
     function  ZoomBarRect: TRect;
     function  ZoomBarVisible: Boolean;
@@ -141,6 +160,7 @@ type
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure MouseMove(AShift: TShiftState; AX, AY: Integer); override;
     procedure MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
+    procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
     /// <summary>모든 로드(불러오기/지우기/붙여넣기)가 거치는 지점. 파생(TDbImage)이 재정의해 DB 반영.</summary>
     procedure SetImageData(const ABytes: TBytes); virtual;
@@ -245,8 +265,24 @@ type
     function  CanPaste: Boolean;
     /// <summary>표시 이미지가 있는지.</summary>
     function  HasImage: Boolean;
-    /// <summary>Zoom 을 컨트롤에 맞게 초기화하고 팬을 중앙으로.</summary>
+    /// <summary>처음 보이던 상태로 되돌립니다: 확대 조작으로 바뀐 표시 방식을 되돌리고, 배율 1.0 에 가운데로.</summary>
     procedure ResetView;
+    /// <summary>한 단계(1.25배) 확대합니다. 맞춤으로 보이고 있으면 지금 보이는 크기에서 이어집니다.</summary>
+    procedure ZoomIn;
+    /// <summary>한 단계 축소합니다. <see cref="ZoomOutToFit"/> 이면 맞춤에서 멈춥니다.</summary>
+    procedure ZoomOut;
+    /// <summary>컨트롤에 맞춥니다(DisplayMode = idmProportional).</summary>
+    procedure Fit;
+    /// <summary>원본 크기(1:1)로 보입니다. 보던 자리의 가운데가 유지됩니다.</summary>
+    procedure ActualSize;
+    /// <summary>
+    ///   지금 그림을 따로 뜨는 큰 창에서 보입니다. 확대·끌기를 할 수 있고 Esc 로 닫습니다.
+    ///   그림이 없으면 아무 일도 하지 않습니다. 이미 떠 있으면 그 창에 지금 그림을 보이고 앞으로 가져옵니다.
+    /// </summary>
+    /// <remarks>창은 이 컨트롤이 놓인 폼의 것이라 폼과 함께 사라집니다.</remarks>
+    procedure OpenInWindow;
+    /// <summary>지금 화면에 보이는 배율. 표시 방식과 관계없이 그림의 가로 기준입니다. 그림이 없으면 0.</summary>
+    property ShownZoom: Double read GetShownZoom;
     /// <summary>보기 명령을 할 수 있는가(IViewTarget).</summary>
     function  CanView(ACommand: TViewCommand): Boolean;
     /// <summary>보기 명령을 수행한다(IViewTarget).</summary>
@@ -316,11 +352,14 @@ type
     /// </remarks>
     property Quality: TBitmapQuality read FQuality write SetQuality default bqLinear;
 
-    /// <summary>
-    ///   <c>DisplayMode = idmZoom</c> 일 때 아래쪽에 줌 오버레이 바(축소·슬라이더·확대·1:1)를
-    ///   띄울지 여부. 다른 표시 모드에서는 배율 개념이 없으므로 켜져 있어도 나오지 않습니다.
-    /// </summary>
+    /// <summary>아래쪽에 줌 오버레이 바(축소·슬라이더·확대·맞춤·1:1)를 띄울지 여부. 그림이 있을 때만 나옵니다.</summary>
     property ShowZoomBar: Boolean read FShowZoomBar write SetShowZoomBar default False;
+    /// <summary>맞춤보다 작게 줄이면 맞춤으로 돌아갈지. 기본 False.</summary>
+    property ZoomOutToFit: Boolean read FZoomOutToFit write FZoomOutToFit default False;
+    /// <summary>새 창에서 크게 볼 수 있게 할지: 줌바에 단추가 생기고, ReadOnly 면 더블클릭으로도 열립니다. 기본 False.</summary>
+    property OpensWindow: Boolean read FOpensWindow write SetOpensWindow default False;
+    /// <summary>OpenInWindow 로 뜨는 창의 제목. 비어 있으면 그림의 형식과 크기.</summary>
+    property WindowCaption: string read FWindowCaption write FWindowCaption;
     /// <summary>True 면 대화형 불러오기(더블클릭/붙여넣기) 차단. 기본 False.</summary>
     property ReadOnly: Boolean read FReadOnly write FReadOnly default False;
   end;
@@ -445,6 +484,7 @@ uses
   System.Lang,
   System.Math,
   Vcl.WinForms,
+  Vcl.Forms,
   Vcl.Clipbrd,
   Vcl.Dialogs,
   Vcl.Image,
@@ -518,11 +558,27 @@ const
 
   { 줌 오버레이 바 — 전부 96DPI 논리값. 사용 시점에 CurrentPPI 로 스케일한다. }
   ZOOMBAR_H       = 28;
-  ZOOMBAR_W       = 208;
+  ZOOMBAR_TRACK   = 122;  // 트랙 폭(양옆 여백 빼고)
+  ZOOMBAR_TRACK_MIN = 40; // 이보다 좁아지면 트랙 없이 단추만
   ZOOMBAR_MARGIN  = 10;   // 정보바(또는 아래 테두리) 로부터의 간격
-  ZOOMBAR_BTN     = 26;   // -, +, 1:1 버튼 폭
+  ZOOMBAR_BTN     = 26;   // 버튼 하나의 폭
   ZOOMBAR_PAD     = 4;
   ZOOMBAR_THUMB   = 10;
+
+  ZOOM_STEP       = 1.25; // 단추·키·명령 한 번
+  ZOOM_WHEEL_STEP = 1.15;
+
+type
+  { OpenInWindow 의 창: 그림 하나, Esc 로 닫힘 }
+  TImageWindow = class(TForm)
+  private
+    FBox: TImageBox;
+    procedure CloseOnEscape(Sender: TObject; var AKey: Word; AShift: TShiftState);
+    procedure FreeOnClose(Sender: TObject; var AAction: TCloseAction);
+    procedure PlaceFor(ASource: TImageBox);
+  public
+    constructor CreateNew(AOwner: TComponent; Dummy: Integer = 0); override;
+  end;
 
 { TImageBox }
 
@@ -650,20 +706,170 @@ begin
 
     else  // idmProportional
       begin
-        var LScale := Min(LViewW / FImgW, LViewH / FImgH);
-        var LW := Max(1, Round(FImgW * LScale));
-        var LH := Max(1, Round(FImgH * LScale));
-        var LX := (LViewW - LW) div 2;
-        var LY := (LViewH - LH) div 2;
-        Result := Rect(LX, LY, LX + LW, LY + LH);
+        Result := FitRect;
       end;
   end;
 end;
 
+{ 비율을 지켜 컨트롤에 맞춘 자리 }
+function TImageBox.FitRect: TRect;
+begin
+  Result := Default(TRect);
+  var LScale := FitZoom;
+  if LScale <= 0 then
+  begin
+    Exit;
+  end;
+
+  var LW := Max(1, Round(FImgW * LScale));
+  var LH := Max(1, Round(FImgH * LScale));
+  var LX := (ClientWidth - LW) div 2;
+  var LY := (ClientHeight - InfoBarHeight - LH) div 2;
+  Result := Rect(LX, LY, LX + LW, LY + LH);
+end;
+
+{ 맞춤의 배율. 그림이나 자리가 없으면 0 }
+function TImageBox.FitZoom: Double;
+begin
+  var LViewH := ClientHeight - InfoBarHeight;
+  if (FImgW <= 0) or (FImgH <= 0) or (ClientWidth <= 0) or (LViewH <= 0) then
+  begin
+    Exit(0);
+  end;
+
+  Result := Min(ClientWidth / FImgW, LViewH / FImgH);
+end;
+
+function TImageBox.GetShownZoom: Double;
+begin
+  case FDisplayMode of
+    idmZoom:
+      begin
+        Result := if HasImage then FZoom else 0;
+      end;
+
+    idmCenter:
+      begin
+        Result := if HasImage then 1 else 0;
+      end;
+
+    idmStretch:
+      begin
+        Result := if HasImage then ClientWidth / FImgW else 0;
+      end;
+
+    else
+      begin
+        Result := FitZoom;
+      end;
+  end;
+end;
+
+function TImageBox.ViewCenter: TPoint;
+begin
+  Result := Point(ClientWidth div 2, (ClientHeight - InfoBarHeight) div 2);
+end;
+
+{ 확대 조작의 시작: 지금 보이는 크기와 자리를 그대로 자유 배율로 옮긴다. 늘려 채운 그림은 가로세로 배율이
+  달라 이어받을 하나의 배율이 없으므로 맞춤에서 시작한다. }
+procedure TImageBox.StartZoom;
+begin
+  if (FDisplayMode = idmZoom) or not HasImage or (FitZoom <= 0) then
+  begin
+    Exit;
+  end;
+
+  if FDisplayMode = idmCenter then
+  begin
+    FZoom := 1;
+    FOffset := ImageRect.TopLeft;
+  end
+  else
+  begin
+    FZoom := FitZoom;
+    FOffset := FitRect.TopLeft;
+  end;
+
+  FStartMode := FDisplayMode;
+  FZoomStarted := True;
+  FDisplayMode := idmZoom;
+end;
+
+{ 화면의 한 점을 제자리에 두고 배율을 바꾼다. }
+procedure TImageBox.ZoomAround(AZoom: Double; const APoint: TPoint);
+begin
+  if not HasImage then
+  begin
+    Exit;
+  end;
+
+  StartZoom;
+  if FDisplayMode <> idmZoom then
+  begin
+    Exit;
+  end;
+
+  { 아주 큰 그림은 맞춤이 이미 최소 배율보다 작다 — 거기서 튀지 않게 맞춤까지는 허용한다. }
+  var LLowest := SC_IMAGE_ZOOM_MIN;
+  if FitZoom > 0 then
+  begin
+    LLowest := Min(LLowest, FitZoom);
+  end;
+
+  AZoom := EnsureRange(AZoom, LLowest, SC_IMAGE_ZOOM_MAX);
+  FOffset.X := Round(APoint.X - (APoint.X - FOffset.X) * (AZoom / FZoom));
+  FOffset.Y := Round(APoint.Y - (APoint.Y - FOffset.Y) * (AZoom / FZoom));
+  FZoom := AZoom;
+  Invalidate;
+end;
+
+procedure TImageBox.ZoomBy(AFactor: Double; const APoint: TPoint);
+begin
+  if not HasImage then
+  begin
+    Exit;
+  end;
+
+  var LWanted := ShownZoom * AFactor;
+  if FZoomOutToFit and (AFactor < 1) and (LWanted <= FitZoom * 1.001) then
+  begin
+    Fit;
+    Exit;
+  end;
+
+  if FDisplayMode = idmStretch then
+  begin
+    LWanted := FitZoom * AFactor;
+  end;
+
+  ZoomAround(LWanted, APoint);
+end;
+
+procedure TImageBox.ZoomIn;
+begin
+  ZoomBy(ZOOM_STEP, ViewCenter);
+end;
+
+procedure TImageBox.ZoomOut;
+begin
+  ZoomBy(1 / ZOOM_STEP, ViewCenter);
+end;
+
+procedure TImageBox.Fit;
+begin
+  FZoomStarted := False;
+  DisplayMode := idmProportional;
+end;
+
+procedure TImageBox.ActualSize;
+begin
+  ZoomAround(1, ViewCenter);
+end;
+
 function TImageBox.ZoomBarVisible: Boolean;
 begin
-  { 배율 개념이 있는 모드에서만 의미가 있다. 이미지가 없으면 조작할 대상도 없다. }
-  Result := FShowZoomBar and (FDisplayMode = idmZoom) and (FImgW > 0) and (FImgH > 0);
+  { 어느 표시 방식에서든 확대를 시작할 수 있다. 이미지가 없으면 조작할 대상이 없다. }
+  Result := FShowZoomBar and HasImage;
 end;
 
 function TImageBox.ZoomBarRect: TRect;
@@ -674,9 +880,18 @@ begin
     Exit;
   end;
 
-  var LW := MulDiv(ZOOMBAR_W, CurrentPPI, 96);
   var LH := MulDiv(ZOOMBAR_H, CurrentPPI, 96);
   var LM := MulDiv(ZOOMBAR_MARGIN, CurrentPPI, 96);
+
+  { 좁은 컨트롤에서는 트랙이 줄고, 너무 짧아지면 단추만 남는다. }
+  var LButtons := MulDiv(ZOOMBAR_BTN, CurrentPPI, 96) * (if FOpensWindow then 5 else 4);
+  var LPads := MulDiv(ZOOMBAR_PAD, CurrentPPI, 96) * 2;
+  var LTrack := Min(MulDiv(ZOOMBAR_TRACK, CurrentPPI, 96), ClientWidth - LM * 2 - LButtons - LPads);
+  var LW := LButtons;
+  if LTrack >= MulDiv(ZOOMBAR_TRACK_MIN, CurrentPPI, 96) then
+  begin
+    LW := LButtons + LPads + LTrack;
+  end;
 
   { 정보바 위에 얹는다 — 정보바를 가리면 배율 텍스트가 겹쳐 읽히지 않는다. }
   var LBottom := ClientHeight - InfoBarHeight - LM;
@@ -697,9 +912,40 @@ begin
   var LBtn := MulDiv(ZOOMBAR_BTN, CurrentPPI, 96);
   var LPad := MulDiv(ZOOMBAR_PAD, CurrentPPI, 96);
 
-  { [-] [트랙] [+] [1:1] — 트랙은 버튼 셋을 뺀 나머지 }
+  { 트랙은 [-] 와 [+] 사이 — 단추만 남은 바에서는 비어 있다. }
   Result := Rect(LBar.Left + LBtn + LPad, LBar.Top + LPad,
-    LBar.Right - LBtn * 2 - LPad, LBar.Bottom - LPad);
+    ZoomBarButtonRect(izpZoomIn).Left - LPad, LBar.Bottom - LPad);
+  if Result.Right <= Result.Left then
+  begin
+    Result := Default(TRect);
+  end;
+end;
+
+{ [-] [트랙] [+] [맞춤] [1:1] [새 창] — 새 창은 OpensWindow 일 때만 }
+function TImageBox.ZoomBarButtonRect(APart: TImageZoomPart): TRect;
+begin
+  Result := Default(TRect);
+  var LBar := ZoomBarRect;
+  if LBar.IsEmpty then
+  begin
+    Exit;
+  end;
+
+  var LBtn := MulDiv(ZOOMBAR_BTN, CurrentPPI, 96);
+  if APart = izpZoomOut then
+  begin
+    Exit(Rect(LBar.Left, LBar.Top, LBar.Left + LBtn, LBar.Bottom));
+  end;
+
+  if (APart in [izpNone, izpTrack]) or ((APart = izpWindow) and not FOpensWindow) then
+  begin
+    Exit;
+  end;
+
+  { 오른쪽 끝에서 몇 번째 }
+  var LFromRight := Ord(if FOpensWindow then izpWindow else izpActualSize) - Ord(APart);
+  var LRight := LBar.Right - LFromRight * LBtn;
+  Result := Rect(LRight - LBtn, LBar.Top, LRight, LBar.Bottom);
 end;
 
 { 배율 슬라이더는 <b>로그 눈금</b>이다. 0.05~40 을 선형으로 놓으면 1.0(100%)이 왼쪽 끝
@@ -725,46 +971,37 @@ begin
     Exit;
   end;
 
-  var LBtn := MulDiv(ZOOMBAR_BTN, CurrentPPI, 96);
-
-  if AX < LBar.Left + LBtn then
+  for var LPart in [izpZoomOut, izpZoomIn, izpFit, izpActualSize, izpWindow] do
   begin
-    Result := izpZoomOut;
-  end
-  else
-  if AX >= LBar.Right - LBtn then
-  begin
-    Result := izpActualSize;
-  end
-  else
-  if AX >= LBar.Right - LBtn * 2 then
-  begin
-    Result := izpZoomIn;
-  end
-  else
-  begin
-    Result := izpTrack;
+    if PtInRect(ZoomBarButtonRect(LPart), Point(AX, AY)) then
+    begin
+      Exit(LPart);
+    end;
   end;
+
+  Result := izpTrack;
 end;
 
 { 바로 배율을 바꿀 때는 <b>뷰 중심</b>을 기준으로 확대/축소한다. 휠은 커서 위치를 기준으로
   하지만 바에는 커서가 이미지 위에 없으므로, 중심을 잡지 않으면 화면이 튄다. }
 procedure TImageBox.SetZoomCentered(AValue: Double);
 begin
-  AValue := EnsureRange(AValue, SC_IMAGE_ZOOM_MIN, SC_IMAGE_ZOOM_MAX);
-  if SameValue(FZoom, AValue) then
+  if FZoomOutToFit and (AValue <= FitZoom * 1.001) then
   begin
+    Fit;
     Exit;
   end;
 
-  var LCX := ClientWidth div 2;
-  var LCY := (ClientHeight - InfoBarHeight) div 2;
+  ZoomAround(AValue, ViewCenter);
+end;
 
-  FOffset.X := Round(LCX - (LCX - FOffset.X) * (AValue / FZoom));
-  FOffset.Y := Round(LCY - (LCY - FOffset.Y) * (AValue / FZoom));
-  FZoom := AValue;
-
-  Invalidate;
+procedure TImageBox.SetOpensWindow(AValue: Boolean);
+begin
+  if FOpensWindow <> AValue then
+  begin
+    FOpensWindow := AValue;
+    Invalidate;
+  end;
 end;
 
 procedure TImageBox.SetShowZoomBar(AValue: Boolean);
@@ -796,7 +1033,6 @@ begin
   var LR := LBar.Height div 2;
   var LFg: TColor;
   SCResolveColor(LButtonStyle.Fg, Theme('text'), LFg);
-  var LBtn := MulDiv(ZOOMBAR_BTN, CurrentPPI, 96);
 
   { 이미지 위에 얹히므로 불투명 알약으로 깐다 — 반투명이면 밝은 사진 위에서 안 보인다. }
   var LBoxBg: TColor;
@@ -811,20 +1047,51 @@ begin
   var LSign := MulDiv(5, CurrentPPI, 96);
 
   { [-] 축소 }
-  var LOutCX := LBar.Left + LBtn div 2;
+  var LOutCX := ZoomBarButtonRect(izpZoomOut).CenterPoint.X;
   D2D.DrawLine(LOutCX - LSign, LCY, LOutCX + LSign, LCY, LFg, 1.0, SC_STROKE_THIN);
 
   { [+] 확대 }
-  var LInCX := LBar.Right - LBtn - LBtn div 2;
+  var LInCX := ZoomBarButtonRect(izpZoomIn).CenterPoint.X;
   D2D.DrawPlus(LInCX, LCY, LSign * 2, LFg, 1.0, SC_STROKE_THIN);
 
   { [1:1] 원본 크기 }
   D2D.SetFont(Font.Name, Font.Size);
-  D2D.DrawTextRect(Rect(LBar.Right - LBtn, LBar.Top, LBar.Right, LBar.Bottom),
-    '1:1', taCenter, LFg, 0.9, 0, False);
+  D2D.DrawTextRect(ZoomBarButtonRect(izpActualSize), '1:1', taCenter, LFg, 0.9, 0, False);
+
+  { [맞춤] 네 귀퉁이 }
+  var LFitCX := ZoomBarButtonRect(izpFit).CenterPoint.X;
+  var LArm := MulDiv(3, CurrentPPI, 96);
+  for var LSideX in [-1, 1] do
+  begin
+    for var LSideY in [-1, 1] do
+    begin
+      var LCornerX := LFitCX + LSideX * LSign;
+      var LCornerY := LCY + LSideY * LSign;
+      D2D.DrawLine(LCornerX, LCornerY, LCornerX - LSideX * LArm, LCornerY, LFg, 1.0, SC_STROKE_THIN);
+      D2D.DrawLine(LCornerX, LCornerY, LCornerX, LCornerY - LSideY * LArm, LFg, 1.0, SC_STROKE_THIN);
+    end;
+  end;
+
+  { [새 창] 열린 네모에서 오른쪽 위로 나가는 화살표 }
+  if FOpensWindow then
+  begin
+    var LCX := ZoomBarButtonRect(izpWindow).CenterPoint.X;
+    D2D.DrawLine(LCX - 1, LCY - LSign + 1, LCX - LSign, LCY - LSign + 1, LFg, 1.0, SC_STROKE_THIN);
+    D2D.DrawLine(LCX - LSign, LCY - LSign + 1, LCX - LSign, LCY + LSign, LFg, 1.0, SC_STROKE_THIN);
+    D2D.DrawLine(LCX - LSign, LCY + LSign, LCX + LSign - 1, LCY + LSign, LFg, 1.0, SC_STROKE_THIN);
+    D2D.DrawLine(LCX + LSign - 1, LCY + LSign, LCX + LSign - 1, LCY + 1, LFg, 1.0, SC_STROKE_THIN);
+    D2D.DrawLine(LCX, LCY, LCX + LSign, LCY - LSign, LFg, 1.0, SC_STROKE_THIN);
+    D2D.DrawLine(LCX + LSign, LCY - LSign, LCX + LSign - LArm, LCY - LSign, LFg, 1.0, SC_STROKE_THIN);
+    D2D.DrawLine(LCX + LSign, LCY - LSign, LCX + LSign, LCY - LSign + LArm, LFg, 1.0, SC_STROKE_THIN);
+  end;
 
   { 트랙 + 썸 }
   var LTrack := ZoomTrackRect;
+  if LTrack.IsEmpty then
+  begin
+    Exit;
+  end;
+
   var LMidY := LTrack.Top + LTrack.Height div 2;
   var LLineH := Max(2, MulDiv(2, CurrentPPI, 96));
 
@@ -834,7 +1101,7 @@ begin
     LLineH div 2, LTrackColor);
 
   { 배율 → 트랙 위치. ZoomFromTrackX 의 역함수다 — 한쪽만 고치면 썸이 실제 배율과 어긋난다. }
-  var LT := Ln(FZoom / SC_IMAGE_ZOOM_MIN) / Ln(SC_IMAGE_ZOOM_MAX / SC_IMAGE_ZOOM_MIN);
+  var LT := Ln(Max(ShownZoom, SC_IMAGE_ZOOM_MIN) / SC_IMAGE_ZOOM_MIN) / Ln(SC_IMAGE_ZOOM_MAX / SC_IMAGE_ZOOM_MIN);
   LT := EnsureRange(LT, 0.0, 1.0);
 
   var LThumbR := MulDiv(ZOOMBAR_THUMB, CurrentPPI, 96) div 2;
@@ -947,6 +1214,7 @@ begin
   if FDisplayMode <> AValue then
   begin
     FDisplayMode := AValue;
+    FZoomStarted := False;
     ResetView;
     Invalidate;
   end;
@@ -1185,6 +1453,13 @@ end;
 
 procedure TImageBox.ResetView;
 begin
+  if FZoomStarted then
+  begin
+    FZoomStarted := False;
+    FDisplayMode := FStartMode;
+  end;
+
+  Invalidate;
   FZoom := 1.0;
   { Zoom 모드 초기 오프셋 = 중앙 }
   if (FImgW > 0) and (FImgH > 0) then
@@ -1211,9 +1486,20 @@ end;
 procedure TImageBox.DblClick;
 begin
   inherited;
+  { 줌바 단추를 빨리 누른 것이다 — 불러오기 창을 띄우지 않는다. }
+  if FPressedBar then
+  begin
+    Exit;
+  end;
+
   if not FReadOnly then
   begin
     Execute;
+  end
+  else
+  if FOpensWindow then
+  begin
+    OpenInWindow;
   end;
 end;
 
@@ -1221,25 +1507,8 @@ function TImageBox.DoMouseWheel(AShift: TShiftState; AWheelDelta: Integer; AMous
 begin
   if HasImage then
   begin
-    { 휠 확대/축소 → idmZoom 모드로 전환(마우스 위치 기준) }
-    if FDisplayMode <> idmZoom then
-    begin
-      FDisplayMode := idmZoom;
-    end;
-
-    var LOld := FZoom;
-    var LNew := EnsureRange(FZoom * System.Math.IfThen(AWheelDelta > 0, 1.15, 1 / 1.15),
-      SC_IMAGE_ZOOM_MIN, SC_IMAGE_ZOOM_MAX);
-    if not SameValue(LOld, LNew) then
-    begin
-      { 커서 아래 지점을 고정 유지 }
-      var LP := ScreenToClient(AMousePos);
-      FOffset.X := Round(LP.X - (LP.X - FOffset.X) * (LNew / LOld));
-      FOffset.Y := Round(LP.Y - (LP.Y - FOffset.Y) * (LNew / LOld));
-      FZoom := LNew;
-      Invalidate;
-    end;
-
+    { 휠 확대/축소 — 커서 아래 지점을 고정 유지 }
+    ZoomBy(if AWheelDelta > 0 then ZOOM_WHEEL_STEP else 1 / ZOOM_WHEEL_STEP, ScreenToClient(AMousePos));
     Result := True;
   end
   else
@@ -1258,22 +1527,33 @@ begin
 
   { 주의: 줌바 판정이 먼저다. 팬이 먼저 걸리면 바를 누른 순간 이미지가 끌려간다. }
   var LPart := ZoomBarPartAt(AX, AY);
+  FPressedBar := LPart <> izpNone;
   if LPart <> izpNone then
   begin
     case LPart of
       izpZoomOut:
         begin
-          SetZoomCentered(FZoom / 1.25);
+          ZoomOut;
         end;
 
       izpZoomIn:
         begin
-          SetZoomCentered(FZoom * 1.25);
+          ZoomIn;
+        end;
+
+      izpFit:
+        begin
+          Fit;
         end;
 
       izpActualSize:
         begin
-          SetZoomCentered(1.0);
+          ActualSize;
+        end;
+
+      izpWindow:
+        begin
+          OpenInWindow;
         end;
 
       izpTrack:
@@ -1351,14 +1631,14 @@ begin
   case AKey of
     VK_ADD, VK_OEM_PLUS:
       begin
-        SetZoomCentered(FZoom * 1.25);
+        ZoomIn;
         AKey := 0;
 
         Exit;
       end;
     VK_SUBTRACT, VK_OEM_MINUS:
       begin
-        SetZoomCentered(FZoom / 1.25);
+        ZoomOut;
         AKey := 0;
 
         Exit;
@@ -1367,7 +1647,7 @@ begin
       begin
         if ssCtrl in AShift then
         begin
-          SetZoomCentered(1.0);
+          ActualSize;
           AKey := 0;
         end;
 
@@ -2328,11 +2608,111 @@ end;
 {$ENDREGION}
 
 
-{$REGION 'TImageBox (IViewTarget)'}
-const
-  { 확대·축소 한 번의 배율. }
-  IMAGE_ZOOM_STEP = 1.25;
+{$REGION 'TImageBox (새 창에서 보기)'}
+constructor TImageWindow.CreateNew(AOwner: TComponent; Dummy: Integer);
+begin
+  inherited;
+  KeyPreview := True;
+  OnKeyDown := CloseOnEscape;
+  OnClose := FreeOnClose;
 
+  FBox := TImageBox.Create(Self);
+  FBox.Parent := Self;
+  FBox.Align := alClient;
+  FBox.ReadOnly := True;
+  FBox.ShowInfo := False;
+  FBox.ShowFocusRing := False;
+  FBox.ShowZoomBar := True;
+  FBox.ZoomOutToFit := True;
+end;
+
+procedure TImageWindow.CloseOnEscape(Sender: TObject; var AKey: Word; AShift: TShiftState);
+begin
+  if (AKey = VK_ESCAPE) and (AShift = []) then
+  begin
+    AKey := 0;
+    Close;
+  end;
+end;
+
+procedure TImageWindow.FreeOnClose(Sender: TObject; var AAction: TCloseAction);
+begin
+  AAction := caFree;
+end;
+
+{ 원본 크기까지, 그 폼이 있는 모니터의 85% 안에서. 작은 그림도 단추가 들어갈 만큼은 잡는다. }
+procedure TImageWindow.PlaceFor(ASource: TImageBox);
+begin
+  var LForm := GetParentForm(ASource);
+  var LWork := if Assigned(LForm) and LForm.HandleAllocated
+    then Screen.MonitorFromWindow(LForm.Handle).WorkareaRect else Screen.WorkAreaRect;
+  var LFrameW := Width - ClientWidth;
+  var LFrameH := Height - ClientHeight;
+  var LMostW := MulDiv(LWork.Width, 85, 100);
+  var LMostH := MulDiv(LWork.Height, 85, 100);
+
+  var LScale := Min(1, Min((LMostW - LFrameW) / ASource.ImageWidth, (LMostH - LFrameH) / ASource.ImageHeight));
+  var LW := EnsureRange(Round(ASource.ImageWidth * LScale) + LFrameW, Min(Sc(480), LMostW), LMostW);
+  var LH := EnsureRange(Round(ASource.ImageHeight * LScale) + LFrameH, Min(Sc(360), LMostH), LMostH);
+
+  Position := poDesigned;
+  SetBounds(LWork.Left + (LWork.Width - LW) div 2, LWork.Top + (LWork.Height - LH) div 2, LW, LH);
+end;
+
+{ 다른 상자가 이미 푼 그림을 그대로 쓴다. 편집은 언제나 새 배열을 만들므로 함께 써도 된다. }
+procedure TImageBox.AdoptImage(ASource: TImageBox);
+begin
+  FData := ASource.FData;
+  FBgra := ASource.FBgra;
+  FImgW := ASource.FImgW;
+  FImgH := ASource.FImgH;
+  FInfoText := ASource.FInfoText;
+  FBitmap := nil;
+  ResetView;
+end;
+
+procedure TImageBox.OpenInWindow;
+begin
+  if not HasImage or (csDesigning in ComponentState) then
+  begin
+    Exit;
+  end;
+
+  var LWindow := TImageWindow(FWindow);
+  if LWindow = nil then
+  begin
+    var LForm := GetParentForm(Self);
+    LWindow := TImageWindow.CreateNew(if Assigned(LForm) then TComponent(LForm) else TComponent(Application));
+    FWindow := LWindow;
+    LWindow.FreeNotification(Self);
+    if Assigned(LForm) then
+    begin
+      LWindow.PopupMode := pmExplicit;
+      LWindow.PopupParent := LForm;
+    end;
+
+    LWindow.PlaceFor(Self);
+  end;
+
+  LWindow.FBox.AdoptImage(Self);
+  LWindow.FBox.Quality := FQuality;
+  LWindow.Caption := if FWindowCaption <> '' then FWindowCaption else FInfoText;
+  LWindow.Show;
+  LWindow.BringToFront;
+  LWindow.ActiveControl := LWindow.FBox;
+end;
+
+procedure TImageBox.Notification(AComponent: TComponent; AOperation: TOperation);
+begin
+  inherited;
+  if (AOperation = opRemove) and (AComponent = FWindow) then
+  begin
+    FWindow := nil;
+  end;
+end;
+{$ENDREGION}
+
+{$REGION 'TImageBox (IViewTarget)'}
 function TImageBox.CanView(ACommand: TViewCommand): Boolean;
 begin
   Result := HasImage and (ACommand in [vwZoomIn, vwZoomOut, vwZoomReset, vwZoomFit]);
@@ -2342,13 +2722,13 @@ procedure TImageBox.ExecuteView(ACommand: TViewCommand);
 begin
   case ACommand of
     vwZoomIn:
-      Zoom := Zoom * IMAGE_ZOOM_STEP;
+      ZoomIn;
     vwZoomOut:
-      Zoom := Zoom / IMAGE_ZOOM_STEP;
+      ZoomOut;
     vwZoomReset:
-      Zoom := 1;
+      ActualSize;
     vwZoomFit:
-      ResetView;
+      Fit;
   end;
 end;
 {$ENDREGION}

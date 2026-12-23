@@ -149,6 +149,8 @@ var
   AtStart, InEnum: Boolean;
   { "TFoo = class(TBase);" - a class (interface) whose head's brackets end it at once: nothing stays open }
   HeadBrackets: Boolean;
+  { where the last word that opened a class, an interface, a record is }
+  OpenerAt: Integer;
 
   procedure Add(const AName: string);
   begin
@@ -170,6 +172,7 @@ begin
     AtStart := True; // at the start of a declaration
     InEnum := False;
     HeadBrackets := False;
+    OpenerAt := -1;
     Prev := T;
     while True do
     begin
@@ -184,7 +187,8 @@ begin
           Dec(Bracket)
         else if T.Text = '(' then
         begin
-          if (Paren = 0) and (Depth > 0) and ((Prev.Up = 'CLASS') or (Prev.Up = 'INTERFACE') or (Prev.Up = 'OBJECT')) then
+          if (Paren = 0) and (Depth > 0) and (Prev.Up <> 'RECORD') and
+            ((Prev.Start = OpenerAt) or (Prev.Up = 'ABSTRACT') or (Prev.Up = 'SEALED')) then
             HeadBrackets := True;
           Inc(Paren);
           { "Name = (a, b, c)": an enumeration }
@@ -198,8 +202,7 @@ begin
         else if (T.Text = ';') and (Paren = 0) then
         begin
           { "IFoo = interface;", "TFoo = class;": forward, nothing opened }
-          if (Depth > 0) and ((Prev.Up = 'CLASS') or (Prev.Up = 'INTERFACE') or (Prev.Up = 'OBJECT') or
-            (Prev.Up = 'DISPINTERFACE') or (HeadBrackets and (Prev.Text = ')'))) then
+          if (Depth > 0) and ((Prev.Start = OpenerAt) or (HeadBrackets and (Prev.Text = ')'))) then
             Dec(Depth);
           HeadBrackets := False;
           if Depth = 0 then
@@ -221,13 +224,19 @@ begin
       else if (T.Up = 'RECORD') or (T.Up = 'CLASS') or (T.Up = 'OBJECT') or (T.Up = 'INTERFACE') or
         (T.Up = 'DISPINTERFACE') then
       begin
-        { "class of X" and forward "class;" open nothing }
-        if not ((T.Up = 'CLASS') and (Depth > 0)) then
+        { "TFoo = class", in a class too (its "end" is counted); not "class function", nor the constraint "<T: class>" }
+        if ((T.Up <> 'CLASS') and (T.Up <> 'INTERFACE')) or (Prev.Text = '=') or (Prev.Up = 'PACKED') then
+        begin
           Inc(Depth);
+          OpenerAt := T.Start;
+        end;
       end
+      else if (T.Up = 'HELPER') and (Prev.Up = 'TYPE') then
+        { "TStringHelper = type helper for string" }
+        Inc(Depth)
       else if (T.Up = 'END') and (Depth > 0) then
         Dec(Depth)
-      else if (T.Up = 'OF') and (Prev.Up = 'CLASS') and (Depth > 0) then
+      else if (T.Up = 'OF') and (Prev.Up = 'CLASS') and (Prev.Start = OpenerAt) and (Depth > 0) then
         Dec(Depth)   { "class of TFoo" }
       else if (Depth = 0) and (Paren = 0) then
       begin

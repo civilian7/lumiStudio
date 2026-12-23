@@ -196,6 +196,11 @@ wrong = {k: shown.get(k) for k, v in expected.items() if shown.get(k) != v}
 check(not wrong, 'debugger: locals of each kind', (wrong, shown))
 when = next((v for v in shown_full if v['name'] == 'When'), {})
 check(when.get('type') == 'TDateTime' and when.get('value') == '45351.5', 'debugger: a TDateTime with its type name (the visualizer)', when)
+threads_own = {}
+for expr in ('Asked', 'Corner.Y', 'Asked + 1'):
+    send({'cmd': 'eval', 'expr': expr, 'id': expr})
+    threads_own[expr] = (wait('value') or {}).get('value')
+check(threads_own == {'Asked': '17', 'Corner.Y': '18', 'Asked + 1': '18'}, "debugger: a threadvar's value in the stopped thread", threads_own)
 results = {}
 for expr in ('Counter', 'Box.Title', 'Point.Y', 'Numbers[2]', 'Total', 'Nothing', 'List[1]'):
     send({'cmd': 'eval', 'expr': expr, 'id': expr})
@@ -226,18 +231,19 @@ check(str(called.get('Box.Area(1, 2)')).startswith('error:') and 'takes 1' in ca
 # a hidden pointer) and as const arguments (by reference), a var argument (the variable changed, then put back)
 more = {}
 for expr in ('Scaled(2.5, 4)', 'Scaled(Ratio, 2)', 'Mixed(1, 2, 3, 4, 5)', 'MakePoint(3, 4)', 'MakeTriple(5)',
-             'PointSum(Point)', 'TripleSum(Triple)', 'Bump(Count, 2)', 'Count', 'Bump(Count, -2)'):
+             'PointSum(Point)', 'MoveBy(Point, 5)', 'Point.X', 'MoveBy(Point, -5)', 'PointSum(5)', 'TripleSum(Triple)', 'Bump(Count, 2)', 'Count', 'Bump(Count, -2)'):
     send({'cmd': 'eval', 'expr': expr, 'id': expr, 'calls': True})
     answer = wait('value')
     more[expr] = answer and (answer.get('value') if answer.get('ok') else 'error:' + answer.get('error', ''))
 expected_more = {'Scaled(2.5, 4)': '10', 'Scaled(Ratio, 2)': '3', 'Mixed(1, 2, 3, 4, 5)': '54321',
                  'MakePoint(3, 4)': '(X: 3; Y: 4)', 'MakeTriple(5)': '(X: 5; Y: 6; Z: 7)', 'TripleSum(Triple)': '6',
+                 'PointSum(Point)': '30', 'MoveBy(Point, 5)': '15', 'Point.X': '15', 'MoveBy(Point, -5)': '10',
                  'Count': '5'}
 wrong_more = {k: (more.get(k), v) for k, v in expected_more.items() if more.get(k) != v}
 check(not wrong_more, 'debugger: calls with reals, records and a var argument', wrong_more or more)
-# a record of 8 bytes as a const argument: the debug information says "by reference" though it is passed in a register
-check(str(more.get('PointSum(Point)')).startswith('error:') and 'var from const' in more['PointSum(Point)'],
-      'debugger: a small record argument refused (var or const not told)', more.get('PointSum(Point)'))
+# a record of 8 bytes: in a register as const, by reference as var (above); a number is no record
+check(str(more.get('PointSum(5)')).startswith('error:') and 'a variable' in more['PointSum(5)'],
+      'debugger: a number for a record argument is told', more.get('PointSum(5)'))
 send({'cmd': 'eval', 'expr': 'Box.Area(3)', 'id': 'nocalls'})
 nocalls = wait('value')
 check(nocalls and nocalls.get('ok') is False, 'debugger: no calls unless asked (tooltips)', nocalls)

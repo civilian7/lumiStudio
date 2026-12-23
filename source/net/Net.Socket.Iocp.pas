@@ -74,7 +74,7 @@ type
         1: (AcceptExBuffer: TAcceptExBuffer);
     end;
 
-    TIocpAction = (ioAccept, ioConnect, ioRead, ioWrite);
+    TIocpAction = (ioAccept, ioConnect, ioRead, ioWrite, ioAdopt);
 
     // TCP_INITIAL_RTO_PARAMETERS (mstcpip.h) — USHORT + UCHAR, 자연 정렬로 4바이트
     TTcpInitialRtoParameters = record
@@ -120,6 +120,8 @@ type
     FConnecting: TDictionary<TSocket, Boolean>;
     FAcceptRetryTimer: PTimer;
     FAcceptRetryNeeded: Integer;
+    // Adopt 가 완료 포트에 올렸으나 아직 처리하지 않은 소켓 수. StopLoop 가 0 이 되기를 기다린다.
+    FAdopting: Integer;
 
     function _NewIoData: PPerIoData; inline;
     procedure _FreeIoData(const P: PPerIoData); inline;
@@ -157,6 +159,9 @@ type
     function _NewReadZero(const AConnection: IConnection): Boolean;
 
     procedure _HandleAccept(const APerIoData: PPerIoData);
+    procedure _HandleAdopt(const APerIoData: PPerIoData);
+    // 수락을 마친 소켓을 완료 포트에 묶고 연결로 만든다. 실패하면 소켓을 닫는다.
+    procedure _BeginAccepted(const AClientSocket: TSocket);
     procedure _HandleConnect(const APerIoData: PPerIoData);
     procedure _HandleRead(const APerIoData: PPerIoData);
     procedure _HandleWrite(const APerIoData: PPerIoData; const ABytes: Cardinal);
@@ -182,6 +187,8 @@ type
   public
     constructor Create(const AIoThreads: Integer); override;
     destructor Destroy; override;
+
+    procedure Adopt(const ASocket: TSocket); override;
 
     /// <summary>리스너마다 미리 걸어 두는 AcceptEx 수. 0 이면 Max(IoThreads, 32).</summary>
     /// <remarks>새 연결이 몰릴 때 미리 걸린 수만큼은 커널 대기열을 거치지 않고 곧바로 수락된다.
@@ -481,7 +488,6 @@ end;
 procedure TIocpSocket._HandleAccept(const APerIoData: PPerIoData);
 var
   LListen: IListen;
-  LConnection: IConnection;
   LClientSocket, LListenSocket: TSocket;
 begin
   if (APerIoData.Data = nil) then Exit;
@@ -528,38 +534,106 @@ begin
     Exit;
   end;
 
+  _BeginAccepted(LClientSocket);
+end;
+
+procedure TIocpSocket._BeginAccepted(const AClientSocket: TSocket);
+var
+  LConnection: IConnection;
+begin
   // 주의: keepalive 는 수락이 끝난 뒤에 건다. AcceptEx 에 넘기기 전 소켓에 건 SIO_KEEPALIVE_VALS 는
   //   SO_UPDATE_ACCEPT_CONTEXT 뒤에 남지 않아(실측: 유휴 7200초·간격 1초) 끊긴 상대를 2시간 넘게 못 알아챈다.
-  SetKeepAlive(LClientSocket);
+  SetKeepAlive(AClientSocket);
 
   if FTcpNoDelay then
   begin
-    TSocketAPI.SetTcpNoDelay(LClientSocket, True);
+    TSocketAPI.SetTcpNoDelay(AClientSocket, True);
   end;
 
-  if (CreateIoCompletionPort(LClientSocket, FIocpHandle, ULONG_PTR(LClientSocket), 0) = 0) then
+  if (CreateIoCompletionPort(AClientSocket, FIocpHandle, ULONG_PTR(AClientSocket), 0) = 0) then
   begin
     {$IFDEF DEBUG}
-    _LogLastOsError('TIocpSocket._HandleAccept.CreateIoCompletionPort');
+    _LogLastOsError('TIocpSocket._BeginAccepted.CreateIoCompletionPort');
     {$ENDIF}
-    TSocketAPI.CloseSocket(LClientSocket);
+    TSocketAPI.CloseSocket(AClientSocket);
     Exit;
   end;
 
-  LConnection := CreateConnection(Self, LClientSocket, ctAccept);
+  LConnection := CreateConnection(Self, AClientSocket, ctAccept);
   try
     TriggerConnecting(LConnection);
     TriggerConnected(LConnection);
   except
     on E: Exception do
     begin
-      _HandlerFailed('_HandleAccept', LConnection, E);
+      _HandlerFailed('_BeginAccepted', LConnection, E);
       Exit;
     end;
   end;
 
   if not _NewReadZero(LConnection) then
     LConnection.Close;
+end;
+
+procedure TIocpSocket.Adopt(const ASocket: TSocket);
+var
+  LPerIoData: PPerIoData;
+  LPosted: Boolean;
+begin
+  if (ASocket = INVALID_SOCKET) then Exit;
+
+  // 처리는 IO 스레드에 맡긴다 — 부르는 스레드를 TLS 악수나 연결 이벤트로 붙잡지 않고, 수락과 같은 길을 탄다.
+  // 주의: 잠금 안에서 멈춤을 보고 올린다. StopLoop 는 깃발을 세운 뒤 같은 잠금을 지나므로, 그 뒤로는
+  //   아무도 완료 포트에 올리지 않고 앞서 올린 것은 FAdopting 이 0 이 될 때까지 기다린다.
+  LPosted := False;
+  TMonitor.Enter(FStateLock);
+  try
+    if not _IsStopping and (FIocpHandle <> 0) then
+    begin
+      LPerIoData := _NewIoData;
+      LPerIoData.Action := ioAdopt;
+      LPerIoData.Socket := ASocket;
+      AtomicIncrement(FAdopting);
+      LPosted := PostQueuedCompletionStatus(FIocpHandle, 0, 0, POverlapped(LPerIoData));
+      if not LPosted then
+      begin
+        AtomicDecrement(FAdopting);
+        _FreeIoData(LPerIoData);
+      end;
+    end;
+  finally
+    TMonitor.Exit(FStateLock);
+  end;
+
+  if not LPosted then
+  begin
+    TSocketAPI.CloseSocket(ASocket);
+  end;
+end;
+
+procedure TIocpSocket._HandleAdopt(const APerIoData: PPerIoData);
+begin
+  try
+    if _IsStopping or ((MaxConnections > 0) and (ConnectionsCount >= MaxConnections)) then
+    begin
+      TSocketAPI.CloseSocket(APerIoData.Socket);
+      Exit;
+    end;
+
+    // 읽기 루프는 넌블로킹 소켓을 전제한다 — 밖에서 만든 소켓은 어느 쪽일지 모른다.
+    if (TSocketAPI.SetNonBlock(APerIoData.Socket) < 0) then
+    begin
+      {$IFDEF DEBUG}
+      _LogLastOsError('TIocpSocket._HandleAdopt.SetNonBlock');
+      {$ENDIF}
+      TSocketAPI.CloseSocket(APerIoData.Socket);
+      Exit;
+    end;
+
+    _BeginAccepted(APerIoData.Socket);
+  finally
+    AtomicDecrement(FAdopting);
+  end;
 end;
 
 procedure TIocpSocket._HandleConnect(const APerIoData: PPerIoData);
@@ -753,7 +827,6 @@ var
 begin
   if (FIoThreads <> nil) then Exit;
 
-  AtomicExchange(FStopping, 0);
   FIocpHandle := CreateIoCompletionPort(INVALID_HANDLE_VALUE, 0, 0, 0);
   // 완료 포트 생성 실패 시 IO 스레드를 시작하지 않고 즉시 예외 발생
   if (FIocpHandle = 0) then
@@ -762,6 +835,9 @@ begin
   SetLength(FIoThreads, GetIoThreads);
   for I := 0 to Length(FIoThreads) - 1 do
     FIoThreads[I] := TIoEventThread.Create(Self);
+
+  // 완료 포트가 선 뒤에 연다 — 먼저 열면 다른 스레드의 Adopt 가 닫힌 옛 포트에 올린다.
+  AtomicExchange(FStopping, 0);
 end;
 
 procedure TIocpSocket.StopLoop;
@@ -900,7 +976,7 @@ begin
   //   주의: CloseAll 은 그 순간의 목록만 닫는다. 그 뒤에 끝난 ConnectEx·AcceptEx 나 끊김 콜백 안의
   //   Connect 가 만든 연결은 아무도 닫지 않아 수가 0 이 되지 않는다 — 기다리는 동안 다시 닫는다.
   var LSpin := 0;
-  while (ListensCount > 0) or (ConnectionsCount > 0) do
+  while (AtomicCmpExchange(FAdopting, 0, 0) > 0) or (ListensCount > 0) or (ConnectionsCount > 0) do
   begin
     Sleep(1);
     Inc(LSpin);
@@ -1517,6 +1593,7 @@ begin
       ioConnect : _HandleConnect(LPerIoData);
       ioRead    : _HandleRead(LPerIoData);
       ioWrite   : _HandleWrite(LPerIoData, LBytes);
+      ioAdopt   : _HandleAdopt(LPerIoData);
     end;
   finally
     _FreeIoData(LPerIoData);

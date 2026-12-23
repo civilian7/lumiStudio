@@ -7,6 +7,7 @@ interface
 
 {$REGION 'uses'}
 uses
+  Vcl.Chart.Core.Types,
   Vcl.Chart.Core.Figure,
   Vcl.Chart.Render.Pipeline,
   Vcl.Canvas;
@@ -26,6 +27,9 @@ type
     /// <summary>축선 + 틱 마크 + 틱 라벨 + 제목 (트레이스 이후 — plot 바깥 영역).</summary>
     class procedure DrawAxes(const ACtx: TChartRenderContext; const ACanvas: TCanvasBase;
       ALayout: TChartLayout);
+    /// <summary>X 축 라벨 행의 높이(px). 회전 라벨은 회전한 바운딩 높이이고, 라벨을 숨긴 축은 0.</summary>
+    class function LabelBandHeight(const ACanvas: TCanvasBase; AAxis: TChartAxisSpec;
+      const ATicks: TArray<TChartTick>): Single;
   end;
 
 implementation
@@ -33,8 +37,7 @@ implementation
 {$REGION 'uses'}
 uses
   System.SysUtils,
-  System.Math,
-  Vcl.Chart.Core.Types;
+  System.Math;
 {$ENDREGION}
 
 // 1px 선이 픽셀 열/행 N 을 정확히 덮도록 중심을 N+0.5 로 스냅
@@ -81,7 +84,58 @@ begin
   end;
 end;
 
+// X 축 라벨 하나 — AEdge 는 plot 쪽 변(하단 축은 라벨 위쪽, 상단 축은 아래쪽)이다.
+// 캔버스는 글자 위쪽 가운데를 축으로 돌리므로, 회전한 라벨의 바운딩 상자가 AEdge 에 닿고 틱에 가운데 오도록 옮긴다.
+procedure DrawXLabel(const ACanvas: TCanvasBase; AAxis: TChartAxisSpec; const AText: string;
+  AX, AEdge: Single; AAbove: Boolean);
+begin
+  var LSize := ACanvas.MeasureText(AText);
+  var LSin := Sin(DegToRad(AAxis.LabelAngle));
+  var LCos := Cos(DegToRad(AAxis.LabelAngle));
+  var LHalfRise := LSize.Width * 0.5 * Abs(LSin);
+  var LTextY: Single;
+  if AAbove then
+  begin
+    LTextY := AEdge - LHalfRise - Max(0, LSize.Height * LCos);
+  end
+  else
+  begin
+    LTextY := AEdge + LHalfRise - Min(0, LSize.Height * LCos);
+  end;
+
+  ACanvas.DrawText(AText, AX + LSize.Height * 0.5 * LSin, LTextY, AAxis.LabelColor, ctaCenter, AAxis.LabelAngle);
+end;
+
 {$REGION 'TChartAxisRenderer'}
+class function TChartAxisRenderer.LabelBandHeight(const ACanvas: TCanvasBase; AAxis: TChartAxisSpec;
+  const ATicks: TArray<TChartTick>): Single;
+begin
+  if not AAxis.ShowLabels then
+  begin
+    Exit(0);
+  end;
+
+  ACanvas.SetFont(AAxis.LabelFontName, AAxis.LabelFontSize, AAxis.LabelBold);
+  Result := ACanvas.MeasureText('0').Height;
+  if AAxis.LabelAngle = 0 then
+  begin
+    Exit;
+  end;
+
+  var LSin := Abs(Sin(DegToRad(AAxis.LabelAngle)));
+  var LCos := Abs(Cos(DegToRad(AAxis.LabelAngle)));
+  var LIndex := 0;
+  for var LTick in ATicks do
+  begin
+    if not LTick.IsMinor then
+    begin
+      var LSize := ACanvas.MeasureText(AAxis.LabelText(LTick.Value, LIndex, LTick.Text));
+      Result := Max(Result, LSize.Width * LSin + LSize.Height * LCos);
+      Inc(LIndex);
+    end;
+  end;
+end;
+
 class procedure TChartAxisRenderer.DrawGrid(const ACtx: TChartRenderContext;
   const ACanvas: TCanvasBase; ALayout: TChartLayout);
 begin
@@ -253,8 +307,8 @@ begin
     var LLabelY := LXBaseY + 1 + LXOuter + CP_LABEL_GAP;
     if LXAtTop then
     begin
-      // 상단 배치: 라벨을 축 위쪽에 둔다(텍스트 높이만큼 올림).
-      LLabelY := LXBaseY - 1 - LXOuter - CP_LABEL_GAP - ACanvas.MeasureText('Ag').Height;
+      // 상단 배치: 라벨 아래쪽이 축에 붙는다.
+      LLabelY := LXBaseY - 1 - LXOuter - CP_LABEL_GAP;
     end;
 
     var LXIdx := 0;
@@ -265,20 +319,8 @@ begin
         Continue;
       end;
 
-      var LXLabel := LTick.Text;
-      if LX.LabelFormat <> '' then
-      begin
-        LXLabel := StringReplace(LX.LabelFormat, '{value}', LTick.Text, [rfReplaceAll]);
-      end;
-
-      // 포매터 콜백(주입 시) — 정적 텍스트/LabelFormat 보다 우선.
-      if Assigned(LX.LabelFormatter) then
-      begin
-        LXLabel := LX.LabelFormatter.FormatValue(LTick.Value, LXIdx, LXLabel);
-      end;
-
-      ACanvas.DrawText(LXLabel, ACtx.XScale.Map(LTick.Value), LLabelY,
-        LX.LabelColor, ctaCenter, LX.LabelAngle);
+      DrawXLabel(ACanvas, LX, LX.LabelText(LTick.Value, LXIdx, LTick.Text),
+        ACtx.XScale.Map(LTick.Value), LLabelY, LXAtTop);
       Inc(LXIdx);
     end;
   end;
@@ -331,19 +373,7 @@ begin
         Continue;
       end;
 
-      var LYLabel := LTick.Text;
-      if LY.LabelFormat <> '' then
-      begin
-        LYLabel := StringReplace(LY.LabelFormat, '{value}', LTick.Text, [rfReplaceAll]);
-      end;
-
-      // 포매터 콜백(주입 시) — 정적 텍스트/LabelFormat 보다 우선.
-      if Assigned(LY.LabelFormatter) then
-      begin
-        LYLabel := LY.LabelFormatter.FormatValue(LTick.Value, LYIdx, LYLabel);
-      end;
-
-      ACanvas.DrawText(LYLabel, LLabelX, ACtx.YScale.Map(LTick.Value) - LLabelH * 0.5,
+      ACanvas.DrawText(LY.LabelText(LTick.Value, LYIdx, LTick.Text), LLabelX, ACtx.YScale.Map(LTick.Value) - LLabelH * 0.5,
         LY.LabelColor, ctaRight);
       Inc(LYIdx);
     end;
@@ -352,9 +382,16 @@ begin
   // ── 축 제목 ──
   if LX.Title <> '' then
   begin
+    // 상단 배치면 라벨 행은 위에 있으므로 제목이 plot 바로 아래에 온다.
+    var LXBand: Single := 0;
+    if not LXAtTop then
+    begin
+      LXBand := LabelBandHeight(ACanvas, LX, ACtx.XTicks);
+    end;
+
     ACanvas.SetFont(LX.TitleFontName, LX.TitleFontSize, LX.TitleBold);
     ACanvas.DrawText(LX.Title, (LPlot.Left + LPlot.Right) * 0.5,
-      ACtx.PlotRect.Bottom + 1 + LXOuter + CP_LABEL_GAP + ACanvas.MeasureText('0').Height + 4,
+      ACtx.PlotRect.Bottom + 1 + LXOuter + CP_LABEL_GAP + LXBand + 4,
       LX.TitleColor, ctaCenter);
   end;
 
@@ -412,14 +449,15 @@ begin
     if LXt.ShowLabels then
     begin
       ACanvas.SetFont(LXt.LabelFontName, LXt.LabelFontSize, LXt.LabelBold);
-      var LLH := ACanvas.MeasureText('0').Height;
-      var LLY := LPlot.Top - 1 - LTOuter - CP_LABEL_GAP - LLH;
+      var LLY := LPlot.Top - 1 - LTOuter - CP_LABEL_GAP;
+      var LTIdx := 0;
       for var LTick in ACtx.XTicksTop do
       begin
         if not LTick.IsMinor then
         begin
-          ACanvas.DrawText(LTick.Text, ACtx.XScaleTop.Map(LTick.Value), LLY,
-            LXt.LabelColor, ctaCenter, LXt.LabelAngle);
+          DrawXLabel(ACanvas, LXt, LXt.LabelText(LTick.Value, LTIdx, LTick.Text),
+            ACtx.XScaleTop.Map(LTick.Value), LLY, True);
+          Inc(LTIdx);
         end;
       end;
     end;
@@ -430,8 +468,7 @@ begin
     //   더한다. 상단 축을 쓰는 트레이스가 없으면 스케일 자체가 만들어지지 않아 여기도 안 온다.
     if LXt.Title <> '' then
     begin
-      ACanvas.SetFont(LXt.LabelFontName, LXt.LabelFontSize, LXt.LabelBold);
-      var LTLabelH := ACanvas.MeasureText('0').Height;
+      var LTLabelH := LabelBandHeight(ACanvas, LXt, ACtx.XTicksTop);
       ACanvas.SetFont(LXt.TitleFontName, LXt.TitleFontSize, LXt.TitleBold);
       var LTTitleH := ACanvas.MeasureText('0').Height;
       ACanvas.DrawText(LXt.Title, (LPlot.Left + LPlot.Right) * 0.5,
@@ -488,12 +525,14 @@ begin
       ACanvas.SetFont(LYr.LabelFontName, LYr.LabelFontSize, LYr.LabelBold);
       var LLH := ACanvas.MeasureText('0').Height;
       var LLX := LPlot.Right + 1 + LROuter + CP_LABEL_GAP;
+      var LRIdx := 0;
       for var LTick in ACtx.YTicksRight do
       begin
         if not LTick.IsMinor then
         begin
-          ACanvas.DrawText(LTick.Text, LLX, ACtx.YScaleRight.Map(LTick.Value) - LLH * 0.5,
-            LYr.LabelColor, ctaLeft);
+          ACanvas.DrawText(LYr.LabelText(LTick.Value, LRIdx, LTick.Text), LLX,
+            ACtx.YScaleRight.Map(LTick.Value) - LLH * 0.5, LYr.LabelColor, ctaLeft);
+          Inc(LRIdx);
         end;
       end;
     end;
@@ -507,11 +546,13 @@ begin
       // 일치시켜, 제목이 예약 영역 안에 그려지고 캔버스 밖으로 잘리지 않게 한다.
       ACanvas.SetFont(LYr.LabelFontName, LYr.LabelFontSize, LYr.LabelBold);
       var LRLabelW: Single := 0;
+      var LRTickIdx := 0;
       for var LTk in ACtx.YTicksRight do
       begin
         if not LTk.IsMinor then
         begin
-          var LW := ACanvas.MeasureText(LTk.Text).Width;
+          var LW := ACanvas.MeasureText(LYr.LabelText(LTk.Value, LRTickIdx, LTk.Text)).Width;
+          Inc(LRTickIdx);
           if LW > LRLabelW then
           begin
             LRLabelW := LW;

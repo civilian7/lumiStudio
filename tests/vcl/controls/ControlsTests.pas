@@ -107,6 +107,8 @@ type
     procedure Calendars_ShowTheHolidaysAdded;
     procedure DatePickers_DropTheirWeekOptions;
     procedure DatePicker_DisabledLooksIt;
+    { an empty box showed the selected row's color through, and its pale border was lost in it (2026-12-23) }
+    procedure Grid_EmptyBoxShowsOnTheSelectedRow;
     procedure SegmentItems_AreForTheFormFile;
     procedure Bitmap_ReadsAScreenShotsMasks;
     procedure HolidayColor_RedUnlessSet;
@@ -1509,6 +1511,52 @@ begin
     end;
   finally
     Host.Free;
+  end;
+end;
+
+procedure TControlsTests.Grid_EmptyBoxShowsOnTheSelectedRow;
+begin
+  var Picture := TPath.Combine(ExtractFilePath(ParamStr(0)), 'gridbox.bmp');
+  var Shot := autofree TBitmap.Create;
+  var Host := TForm.CreateNew(nil);
+  try
+    Host.SetBounds(0, 0, 360, 220);
+    var Grid := TGrid.Create(Host);
+    Grid.Parent := Host;
+    Grid.Align := alClient;
+    Grid.HideSelection := False;
+    Grid.SelectionMode := smRow;
+    for var I := 0 to 2 do
+      Grid.Columns.Add.Width := 100;
+    { a check box and a radio button }
+    for var I := 0 to 1 do
+    begin
+      Grid.Columns[I].EditorKind := ekCheckBox;
+      Grid.Columns[I].CheckMode := cmAlways;
+      Grid.Columns[I].CheckExclusive := I = 1;
+    end;
+    Grid.RowCount := 5;
+    Grid.Col := 2;
+    Grid.Row := 2;
+    Host.Show;
+    Application.ProcessMessages;
+    Host.SaveScreenshot(Picture);
+    Shot.LoadFromFile(Picture);
+
+    var Canvas := Shot.Canvas;
+    var Factor := Shot.Width / Host.ClientWidth;
+    var Pixel := function(ACol, ARow, AFromCenter: Integer): Integer
+      begin
+        var Cell := Grid.CellRect(ACol, ARow);
+        Result := Canvas.Pixels[Round((Cell.CenterPoint.X + AFromCenter) * Factor), Round(Cell.CenterPoint.Y * Factor)];
+      end;
+    Chk.IsTrue(Pixel(0, 2, 20) <> Pixel(0, 4, 20), 'the row is selected');
+    for var I := 0 to 1 do
+      Chk.AreEqual(Pixel(I, 4, 0), Pixel(I, 2, 0), if I = 0 then 'check box' else 'radio button');
+  finally
+    Host.Free;
+    if TFile.Exists(Picture) then
+      TFile.Delete(Picture);
   end;
 end;
 

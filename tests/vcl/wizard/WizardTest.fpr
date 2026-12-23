@@ -1,0 +1,15 @@
+program WizardTest;
+
+{ TWizard: its steps going away, a form file, and Enter. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  WizardTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.

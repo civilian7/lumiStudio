@@ -143,7 +143,8 @@ PACKAGES = [
         ('Chart', [('Vcl.Chart', 'TChart', 'Chart'), ('Vcl.MapView', 'TMapView', 'MapView')]),
     ]),
     ('vclx', 'source/vcl/vclx.fpk', 'Vcl.ExtraReg', [
-        ('Additional', [('Vcl.Tabs', 'TTabSet', 'TabControl'), ('Vcl.TableSizePicker', 'TTableSizePicker', 'Grid')]),
+        ('Additional', [('Vcl.Tabs', 'TTabSet', 'TabControl'), ('Vcl.TableSizePicker', 'TTableSizePicker', 'Grid'),
+                        ('Vcl.Wizard', 'TWizard', 'Wizard')]),
         ('ActiveX', [('Vcl.OleControl', 'TOleControl', 'Panel')]),
     ]),
     ('vclinspector', 'source/vcl/vclinspector.fpk', 'Vcl.InspectorReg', [
@@ -218,6 +219,8 @@ DESCRIPTIONS = {
     'TValueListEditor': ('이름=값 쌍을 표로 편집합니다.', 'Edits name=value pairs in a grid.'),
     'TOtpInput': ('인증 코드나 PIN 을 한 칸에 한 자리씩 받는 입력 칸입니다. 다 채우면 OnComplete 를 실행합니다.',
                   'A box for each digit of a code or a PIN; OnComplete runs when all are filled.'),
+    'TWizard': ('정해진 순서대로 단계를 넘기며 입력을 받습니다. 단계마다 페이지가 하나입니다.',
+                'Takes input step by step in a set order, a page for each step.'),
     'TSpinEdit': ('위아래 단추로 숫자를 바꾸는 입력 칸입니다.', 'A number box with up and down buttons.'),
     'TPaintBox': ('OnPaint 에서 직접 그리는 영역입니다.', 'An area its OnPaint draws.'),
     'TTabControl': ('탭 줄과 내용 영역 하나입니다.', 'A row of tabs over one content area.'),
@@ -389,7 +392,9 @@ EDITORS = {
     'dbrest': [('Vcl.Rest.Design', 'TRestDataSetEditor', 'Data.Rest.DataSet', 'TRestDataSet')],
     'vclchart': [('Vcl.Chart.Design', 'TChartComponentEditor', 'Vcl.Chart', 'TChart'),
                  ('Vcl.Designer.Editors', 'TMarkersEditor', 'Vcl.MapView', 'TMapView')],
-    'vclx': [('Vcl.Designer.Editors', 'TListItemsEditor', 'Vcl.Tabs', 'TTabSet'),
+    'vclx': [('Vcl.Wizard.Design', 'TWizardEditor', 'Vcl.Wizard', 'TWizard'),
+             ('Vcl.Wizard.Design', 'TWizardEditor', 'Vcl.Wizard', 'TWizardPage'),
+             ('Vcl.Designer.Editors', 'TListItemsEditor', 'Vcl.Tabs', 'TTabSet'),
              ('Vcl.OleControl.Design', 'TOleControlEditor', 'Vcl.OleControl', 'TOleControl')],
     'vclboards': [('Vcl.Std.Design', 'TCalendarEditor', 'Vcl.Scheduler', 'TScheduler')],
     'vclapp': [('Vcl.Designer.Editors', 'TNavItemsEditor', 'Vcl.NavView', 'TNavView')],
@@ -424,7 +429,8 @@ EDITOR_ELSEWHERE = {'vclboards': ['Vcl.Std.Design']}
 DESIGN_UNITS = {'vcldb': ['Vcl.FieldDefs.Design']}
 
 # classes a form file names that are not on the palette (Delphi's RegisterClasses): made by another component's editor
-CLASSES = {'vclctrls': [('Vcl.PageControl', 'TPageTabSheet')]}
+CLASSES = {'vclctrls': [('Vcl.PageControl', 'TPageTabSheet')],
+           'vclx': [('Vcl.Wizard', 'TWizardPage')]}
 
 order = []
 lang = {'ko': [], 'en': []}

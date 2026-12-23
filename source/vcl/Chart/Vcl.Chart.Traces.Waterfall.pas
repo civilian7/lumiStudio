@@ -51,7 +51,7 @@ begin
   var LRunning: Double := 0;
   for var I := 0 to LCount - 1 do
   begin
-    if IsNan(ATrace.X[I]) or IsNan(ATrace.Y[I]) then
+    if not (CPIsFinite(ATrace.X[I]) and CPIsFinite(ATrace.Y[I])) then
     begin
       Continue;
     end;
@@ -74,6 +74,7 @@ end;
 {$ENDREGION}
 
 initialization
-  TChartTraceRegistry.RegisterRenderer('waterfall', TChartWaterfallRenderer.Create, [cptFilledSwatch]);
+  TChartTraceRegistry.RegisterRenderer('waterfall', TChartWaterfallRenderer.Create, 
+    [cptFilledSwatch, cptCumulativeDomain]);
 
 end.
