@@ -536,6 +536,10 @@ type
     /// <param name="AIndex"><c>FVisual</c> 행 인덱스.</param>
     /// <returns>고를 수 있으면 True.</returns>
     function  KeyRowSelectable(AIndex: Integer): Boolean;
+    /// <summary>누를 것이 없는 선인가: 구분선, 그리고 Compact 의 그룹 헤더(이름도 화살표도 없이 선만 그린다).</summary>
+    /// <param name="AItem">볼 항목.</param>
+    /// <returns>마우스·키보드·UIA 의 대상이 아니면 True.</returns>
+    function  IsRule(AItem: TNavItem): Boolean;
     procedure WMSetCursor(var AMsg: TWMSetCursor); message WM_SETCURSOR;
     procedure WMTimer(var AMsg: TWMTimer); message WM_TIMER;
   protected
@@ -2122,7 +2126,9 @@ begin
       else
       begin
         // 이 헤더 자신은 항상 표시 — 이후 항목들의 표시 여부만 갱신한다.
-        LSectionCollapsed := LItem.Collapsed;
+        // 주의: Compact 에서는 접힘을 무시한다 — 헤더가 선으로만 보여, 접힌 섹션은 아이콘이 사라진 채 다시 펼칠
+        //   표시가 없다. Collapsed 는 그대로 두므로 Expanded 로 돌아오면 접힌 채로 보인다.
+        LSectionCollapsed := LItem.Collapsed and (FDisplayMode <> nvmCompact);
         AppendVisualRow(LItem, 0, 0, AY, ATarget);
       end;
 
@@ -3811,6 +3817,13 @@ begin
     ClearSearchFilter;
   end;
 
+  { 모드마다 보이는 행이 다르다 — 키보드 자리는 번호가 아니라 항목을 따라간다 }
+  var LKeyItem: TNavItem := nil;
+  if (FKeyIndex >= 0) and (FKeyIndex < FVisual.Count) then
+  begin
+    LKeyItem := FVisual[FKeyIndex].Item;
+  end;
+
   FDisplayMode := AValue;
 
   if AValue = nvmCompact then
@@ -3832,6 +3845,15 @@ begin
 
   // 헤더(검색창 표시 여부)·항목 렌더(아이콘/라벨 축약)가 모두 DisplayMode 에 의존하므로 재구성.
   Rebuild;
+
+  FKeyIndex := -1;
+  for var I := 0 to FVisual.Count - 1 do
+  begin
+    if (FVisual[I].Item = LKeyItem) and KeyRowSelectable(I) then
+    begin
+      FKeyIndex := I;
+    end;
+  end;
 
   // 검색 자식의 표시 여부가 DisplayMode(Compact 진입/이탈)에 직접 의존한다.
   LayoutSearchBox;
@@ -4420,7 +4442,7 @@ begin
   begin
     var LFooterItem := FVisualFooter[LFooterIndex].Item;
 
-    if not (LFooterItem.Kind in [nikSeparator]) and LFooterItem.Enabled then
+    if not IsRule(LFooterItem) and LFooterItem.Enabled then
     begin
       if LFooterItem.Kind = nikGroupHeader then
       begin
@@ -4469,7 +4491,7 @@ begin
   var LItem := FVisual[LIndex].Item;
 
   // 구분선·비활성 항목은 클릭을 무시한다.
-  if (LItem.Kind = nikSeparator) or not LItem.Enabled then
+  if IsRule(LItem) or not LItem.Enabled then
   begin
     Exit;
   end;
@@ -4637,7 +4659,7 @@ begin
   // 하단 고정 Footer 스트립 호버 — 헤더와 대칭으로 스크롤·reveal 애니와 무관하게 항상 갱신한다.
   // 구분선 위에서는 호버를 걸지 않는다(본문과 동일 규칙).
   var LFooterIndex := FooterRowIndexAtY(AY);
-  if (LFooterIndex >= 0) and (FVisualFooter[LFooterIndex].Item.Kind in [nikSeparator]) then
+  if (LFooterIndex >= 0) and IsRule(FVisualFooter[LFooterIndex].Item) then
   begin
     LFooterIndex := -1;
   end;
@@ -4675,7 +4697,7 @@ begin
   if LIndex >= 0 then
   begin
     var LHoverItem := FVisual[LIndex].Item;
-    if LHoverItem.Kind = nikSeparator then
+    if IsRule(LHoverItem) then
     begin
       LIndex := -1;
     end;
@@ -4833,13 +4855,20 @@ begin
   { 주의: 「선택됨」 처리기가 내비 항목을 다시 짜면(작업 공간·권한 전환) AItem 은 해제된다. 열쇠를 적어 두고
     두 번째 이벤트 전에 그 열쇠로 다시 찾는다. }
   var LKey := AItem.Key;
+  { 그 항목이 있던 목록에서 찾는다 — 본문과 하단에 같은 열쇠가 있을 수 있다. }
+  var LList := FItems;
+  if FindItemByKey(FFooterItems, LKey) = AItem then
+  begin
+    LList := FFooterItems;
+  end;
+
   SelectedKey := LKey;
   DoItemSelected(AItem);
 
   var LItem := AItem;
   if LKey <> '' then
   begin
-    LItem := FindItemByKey(FItems, LKey);
+    LItem := FindItemByKey(LList, LKey);
   end;
 
   if LItem <> nil then
@@ -4923,6 +4952,11 @@ begin
   AMsg.Result := AMsg.Result or DLGC_WANTCHARS or DLGC_WANTARROWS;
 end;
 
+function TNavView.IsRule(AItem: TNavItem): Boolean;
+begin
+  Result := (AItem.Kind = nikSeparator) or ((AItem.Kind = nikGroupHeader) and (FDisplayMode = nvmCompact));
+end;
+
 function TNavView.KeyRowSelectable(AIndex: Integer): Boolean;
 begin
   Result := False;
@@ -4933,7 +4967,7 @@ begin
   end;
 
   var LItem := FVisual[AIndex].Item;
-  Result := Assigned(LItem) and (LItem.Kind <> nikSeparator) and LItem.Enabled;
+  Result := Assigned(LItem) and not IsRule(LItem) and LItem.Enabled;
 end;
 
 procedure TNavView.MoveKeyIndex(ADelta: Integer);
@@ -5105,6 +5139,14 @@ begin
         begin
           var LItem := FVisual[FKeyIndex].Item;
           var LCanFold := (LItem.Kind = nikGroupHeader) or (LItem.SubItems.Count > 0);
+          if LCanFold and (FDisplayMode = nvmCompact) then
+          begin
+            if Key = VK_RIGHT then
+            begin
+              ShowSubFlyout(LItem, FVisual[FKeyIndex].Y - ScrollTop + EffectiveHeaderHeight);
+            end;
+          end
+          else
           if LCanFold and (LItem.Collapsed = (Key = VK_RIGHT)) then
           begin
             ToggleItemCollapse(LItem, FKeyIndex, LItem.Kind = nikGroupHeader);
@@ -5121,6 +5163,12 @@ begin
         if KeyRowSelectable(FKeyIndex) then
         begin
           var LItem := FVisual[FKeyIndex].Item;
+          if (FDisplayMode = nvmCompact) and (LItem.SubItems.Count > 0) then
+          begin
+            { 클릭과 같다 — 서브는 레일에 없으므로 접힘을 뒤집으면 보이는 것이 없다. }
+            ShowSubFlyout(LItem, FVisual[FKeyIndex].Y - ScrollTop + EffectiveHeaderHeight);
+          end
+          else
           if (LItem.Kind = nikGroupHeader) or (LItem.SubItems.Count > 0) then
           begin
             ToggleItemCollapse(LItem, FKeyIndex, LItem.Kind = nikGroupHeader);
@@ -5279,7 +5327,7 @@ begin
     begin
       var LRow := FVisual[I];
 
-      if LRow.Item.Kind in [nikSeparator] then
+      if IsRule(LRow.Item) then
       begin
         { 컨트롤 행은 자식 컨트롤 자신이 UIA 요소를 노출한다 — 여기서 또 내면 이중이 된다. }
         Continue;
@@ -5353,7 +5401,7 @@ begin
     begin
       var LRow := FVisualFooter[I];
 
-      if LRow.Item.Kind in [nikSeparator] then
+      if IsRule(LRow.Item) then
       begin
         { 컨트롤 행은 자식 컨트롤 자신이 UIA 요소를 노출한다 — 여기서 또 내면 이중이 된다. }
         Continue;

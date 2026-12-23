@@ -59,6 +59,7 @@ uses
   Vcl.ScrollController,
   Vcl.CheckControls,
   Vcl.RadioGroup,
+  Vcl.NavView,
   Vcl.StatusBar,
   Vcl.PrintPreview,
   Vcl.GridFilterBuilderDlg,
@@ -84,6 +85,8 @@ type
     FDialog: TForm;
     FKey: Word;
     FTicks: Integer;
+    FNavClicks: string;
+    procedure NavClicked(ASender: TObject; AItem: TNavItem);
     procedure ActionRuns(Sender: TObject);
     procedure PressKey(Sender: TObject);
     { a dialog with a list focused, an OK and a Cancel button: what the key closes it with (mrAbort: it did not) }
@@ -104,6 +107,9 @@ type
     procedure Calendars_ShowTheHolidaysAdded;
     procedure DatePickers_DropTheirWeekOptions;
     procedure HolidayColor_RedUnlessSet;
+    procedure NavView_CompactIgnoresFoldedGroups;
+    procedure NavView_FooterItemIsClicked;
+    procedure NavView_CompactKeysOpenTheSubItems;
     procedure Dialog_HasOneTitleBar;
     procedure Dialog_KeysReachItsButtons;
     procedure Tab_LeavesListsAndMemos;
@@ -1515,6 +1521,149 @@ begin
   finally
     Other.Free;
     Calendar.Free;
+  end;
+end;
+
+{ a left click at a point of the screen: the form's window takes it and hands it to the control there }
+procedure ClickOn(AForm: TForm; APoint: TPoint);
+begin
+  Winapi.Windows.ScreenToClient(AForm.Handle, APoint);
+  SendMessage(AForm.Handle, WM_LBUTTONDOWN, MK_LBUTTON, MakeLong(APoint.X, APoint.Y));
+  SendMessage(AForm.Handle, WM_LBUTTONUP, 0, MakeLong(APoint.X, APoint.Y));
+end;
+
+{ in the narrow rail a group is a line: its icons stay, and the line takes no click, key or UI Automation }
+procedure TControlsTests.NavView_CompactIgnoresFoldedGroups;
+
+  function Shown(ANav: TNavView): string;
+  begin
+    Result := '';
+    for var Element in (ANav as IAccessibleControl).UIAElements do
+      Result := Result + Element.Name + ' ';
+  end;
+
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    Host.SetBounds(0, 0, 400, 500);
+    var Nav := TNavView.Create(Host);
+    Nav.Parent := Host;
+    Nav.SetBounds(0, 0, 240, 400);
+    Nav.Header.ShowHamburger := False;
+    var Group := Nav.Items.Add;
+    Group.Kind := nikGroupHeader;
+    Group.Caption := 'Group';
+    for var ItemName in ['One', 'Two'] do
+    begin
+      var Item := Nav.Items.Add;
+      Item.Key := ItemName;
+      Item.Caption := ItemName;
+    end;
+    Nav.SelectedKey := 'Two';
+    Vcl.Base.Forms.Application.Unattended := True;
+    Host.Show;
+    Chk.AreEqual('Group One Two ', Shown(Nav), 'wide');
+    Nav.AnimateCollapse := False;
+    ClickOn(Host, (Nav as IAccessibleControl).UIAElements[0].Bounds.CenterPoint);
+    Chk.IsTrue(Group.Collapsed, 'wide: a click on the group folds it');
+    Group.Collapsed := False;
+
+    Nav.DisplayMode := nvmCompact;
+    Chk.AreEqual('One Two ', Shown(Nav), 'narrow: the line is no element');
+    { down the rail to the first icon: over the line }
+    var Elements := (Nav as IAccessibleControl).UIAElements;
+    var FirstTop := Nav.ScreenToClient(Elements[0].Bounds.TopLeft).Y;
+    for var Y := 0 to FirstTop - 1 do
+      ClickOn(Host, Nav.ClientToScreen(Point(10, Y)));
+    Chk.IsFalse(Group.Collapsed, 'a click on the line folds nothing');
+    Nav.Perform(WM_KEYDOWN, VK_HOME, 0);
+    Chk.AreEqual('One', Nav.SelectedKey, 'Home goes to the first icon');
+    Nav.Perform(WM_KEYDOWN, VK_UP, 0);
+    Nav.Perform(WM_KEYDOWN, VK_RETURN, 0);
+    Chk.IsFalse(Group.Collapsed, 'the keyboard does not reach the line');
+
+    Group.Collapsed := True;
+    Chk.AreEqual('One Two ', Shown(Nav), 'narrow: a folded group keeps its icons');
+    Nav.DisplayMode := nvmExpanded;
+    Chk.IsTrue(Group.Collapsed, 'still folded');
+    Chk.AreEqual('Group ', Shown(Nav), 'wide: folded again');
+  finally
+    Host.Free;
+  end;
+end;
+
+procedure TControlsTests.NavClicked(ASender: TObject; AItem: TNavItem);
+begin
+  FNavClicks := FNavClicks + AItem.Caption + ' ';
+end;
+
+{ OnItemClick comes for the items at the bottom too, with the item clicked when the body has one of the same key }
+procedure TControlsTests.NavView_FooterItemIsClicked;
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    var Nav := TNavView.Create(Host);
+    Nav.Parent := Host;
+    Nav.SetBounds(0, 0, 240, 400);
+    Nav.OnItemClick := NavClicked;
+    for var ItemName in ['Home', 'Both'] do
+    begin
+      var Item := Nav.Items.Add;
+      Item.Key := ItemName;
+      Item.Caption := ItemName;
+    end;
+    for var ItemName in ['Settings', 'Both'] do
+    begin
+      var Item := Nav.FooterItems.Add;
+      Item.Key := ItemName;
+      Item.Caption := 'Footer' + ItemName;
+    end;
+    Vcl.Base.Forms.Application.Unattended := True;
+    Host.Show;
+    { shown, it takes the focus and chooses the first item }
+    FNavClicks := '';
+    for var Element in (Nav as IAccessibleControl).UIAElements do
+    begin
+      ClickOn(Host, Element.Bounds.CenterPoint);
+    end;
+    Chk.AreEqual('Home Both FooterSettings FooterBoth ', FNavClicks);
+  finally
+    Host.Free;
+  end;
+end;
+
+{ the rail shows no sub items: Enter and Right drop them, as a click does, and fold nothing }
+procedure TControlsTests.NavView_CompactKeysOpenTheSubItems;
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    var Nav := TNavView.Create(Host);
+    Nav.Parent := Host;
+    Nav.SetBounds(0, 0, 240, 400);
+    var Item := Nav.Items.Add;
+    Item.Key := 'parent';
+    Item.Caption := 'Parent';
+    var Child := Item.SubItems.Add;
+    Child.Key := 'child';
+    Child.Caption := 'Child';
+    Nav.DisplayMode := nvmCompact;
+    var Before := Item.Collapsed;
+    var Dropped := 0;
+    SCPopupDriver := procedure(APopup: TPopupControl)
+      begin
+        Inc(Dropped);
+      end;
+    Nav.Perform(WM_KEYDOWN, VK_HOME, 0);
+    Nav.Perform(WM_KEYDOWN, VK_RETURN, 0);
+    Chk.AreEqual(1, Dropped, 'Enter');
+    Nav.Perform(WM_KEYDOWN, VK_RIGHT, 0);
+    Chk.AreEqual(2, Dropped, 'Right');
+    Nav.Perform(WM_KEYDOWN, VK_LEFT, 0);
+    Chk.AreEqual(2, Dropped, 'Left drops nothing');
+    Chk.IsTrue(Item.Collapsed = Before, 'nothing is folded');
+  finally
+    SCPopupDriver := nil;
+    Host.Free;
   end;
 end;
 
