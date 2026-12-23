@@ -296,6 +296,7 @@ type
 
     procedure SetBlink(AValue: Boolean);
     procedure SetEllipsis(AValue: TLabelEllipsis);
+    function  PlaceText(const ABox: TRect; ATextHeight: Integer): TRect;
     procedure SetLayout(AValue: TVertAlign);
     procedure SetRequired(AValue: Boolean);
     procedure SetRequiredPosition(AValue: TRequiredPosition);
@@ -1354,7 +1355,7 @@ begin
       Exit(inherited TextBaseline);
     end;
 
-    { DoPaint 의 DrawTextRect 는 글 전체를 세로 가운데에 놓는다 — 줄바꿈이면 접힌 높이가 기준이다. }
+    { DoPaint 의 DrawTextRect 는 글 전체를 주어진 상자의 세로 가운데에 놓고 그 상자는 Layout 이 정한다 — 줄바꿈이면 접힌 높이가 기준이다. }
     var LTextHeight := LLineHeight;
     if FWordWrap then
     begin
@@ -1365,7 +1366,12 @@ begin
       end;
     end;
 
-    Result := (Height - LTextHeight) / 2 + LBaseline;
+    case FLayout of
+      svaTop:    Result := LBaseline;
+      svaBottom: Result := Height - LTextHeight + LBaseline;
+    else
+      Result := (Height - LTextHeight) / 2 + LBaseline;
+    end;
   finally
     LD2D.Free;
   end;
@@ -1510,6 +1516,21 @@ begin
   begin
     FEllipsis := AValue;
     Invalidate;
+  end;
+end;
+
+{ 글이 설 상자 — 그리는 쪽은 받은 상자의 세로 가운데에 놓으므로, 위·아래로 붙일 때는 상자를 글 높이로 줄여 준다 }
+function TCustomLabel.PlaceText(const ABox: TRect; ATextHeight: Integer): TRect;
+begin
+  Result := ABox;
+  if (ATextHeight <= 0) or (ATextHeight >= ABox.Height) then
+  begin
+    Exit;
+  end;
+
+  case FLayout of
+    svaTop:    Result.Bottom := ABox.Top + ATextHeight;
+    svaBottom: Result.Top := ABox.Bottom - ATextHeight;
   end;
 end;
 
@@ -1864,8 +1885,13 @@ begin
           LRichRect.Left := LRichRect.Left + LLeftPad;
           LRichRect.Right := LRichRect.Right - LLeftPad;
 
-          LRich.Draw(D2D, FCaption, LRichRect,
-            RichTextStyle(LColor, Font.Name, Font.Size, SLang('system.font.mono')));
+          var LRichStyle := RichTextStyle(LColor, Font.Name, Font.Size, SLang('system.font.mono'));
+          if FLayout <> svaCenter then
+          begin
+            LRichRect := PlaceText(LRichRect, RichTextSize(FCaption, LRichRect.Width, LRichStyle, CurrentPPI).cy);
+          end;
+
+          LRich.Draw(D2D, FCaption, LRichRect, LRichStyle);
         end;
       end
       else
@@ -1885,6 +1911,13 @@ begin
             LText := LPathText;
             LTrim := False;
           end;
+        end;
+
+        if FLayout <> svaCenter then
+        begin
+          var LTextHeight := if LTrim then D2D.TextHeight(LText) else
+            D2D.TextHeightForWidth(LText, LRect.Width - 2 * LLeftPad);
+          LRect := PlaceText(LRect, LTextHeight);
         end;
 
         D2D.DrawTextRect(LRect, LText, LAlignment, LColor, 1.0, LLeftPad, LTrim, fsUnderline in LFontStyle,
