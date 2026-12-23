@@ -497,6 +497,8 @@ type
     function  IsControlValid: Boolean;
     /// <summary>요소들의 부모: 컨트롤의 UIA 요소(Vcl.Automation 의 트리)이고, 없으면 이 루트 자신.</summary>
     function  ParentFragment: IRawElementProviderFragment;
+    /// <summary>컨트롤이 담은 첫 컨트롤의 요소. 내부 요소들 다음에 온다(없으면 nil).</summary>
+    function  FirstChildControl: IRawElementProviderFragment;
     /// <summary>대상 컨트롤의 내부 요소(셀) 스냅샷을 메인 스레드에서 조회해 값복사로 반환한다.</summary>
     function  SnapshotElements: TUIAElements;
     /// <summary>캐시해 둔 요소 스냅숏을 버리게 한다 — 접근성 동작이 컨트롤을 바꾼 직후에 부른다.</summary>
@@ -2324,6 +2326,17 @@ begin
     Result := Self as IRawElementProviderFragment;
 end;
 
+function TUIAProvider.FirstChildControl: IRawElementProviderFragment;
+begin
+  Result := nil;
+  if FControl <> nil then
+  begin
+    var Element: TAutomationFragment := AutomationFirstChild(FControl);
+    if Assigned(Element) then
+      Supports(Element, IRawElementProviderFragment, Result);
+  end;
+end;
+
 function TUIAProvider.IsControlValid: Boolean;
 begin
   // 포인터 nil 검사만 수행 — Invalidate 의 단일 대입과 원자적이라 스레드 무관하게 안전.
@@ -4011,6 +4024,11 @@ begin
       begin
         LElements := FRoot.SnapshotElements;
         pRetVal := SiblingAt(LElements, 1);
+        // 마지막 최상위 요소 다음은 컨트롤이 담은 컨트롤이다(탭 다음의 페이지).
+        if (pRetVal = nil) and (FElement.ParentId < 0) then
+        begin
+          pRetVal := FRoot.FirstChildControl;
+        end;
       end;
     NavigateDirection_PreviousSibling:
       begin

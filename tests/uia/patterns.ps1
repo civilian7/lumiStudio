@@ -106,3 +106,28 @@ Check 'Grid: a cell takes a value through the Value pattern' {
   $back = (Find 'Grid').GetCurrentPattern([System.Windows.Automation.GridPattern]::Pattern).GetItem(2, 1).GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value
   if ($back -ne 'typed') { "read back '$back'" }
 }
+Check 'PageControl: the tabs, then the open page with its button' {
+  $pages = Find 'PageControl'
+  $w = [System.Windows.Automation.TreeWalker]::RawViewWalker
+  $kinds = @(); $e = $w.GetFirstChild($pages)
+  while ($e) { $kinds += "$($e.Current.ControlType.ProgrammaticName -replace '^ControlType\.', ''):$($e.Current.Name)"; $e = $w.GetNextSibling($e) }
+  if ($kinds[0] -ne 'TabItem:Open' -or $kinds[1] -ne 'TabItem:Closed') { return "children: $kinds" }
+  $button = Find 'OnOpen'
+  $up = $w.GetParent($w.GetParent($button))
+  if ($up.Current.AutomationId -ne 'PageControl') { return "the button is in $($up.Current.AutomationId)" }
+  $hidden = $root.FindFirst($P::Descendants, (New-Object System.Windows.Automation.PropertyCondition($AE::AutomationIdProperty, 'OnClosed')))
+  if ($hidden) { 'the closed page is in the tree' }
+}
+Check 'every control: its children backward are its children forward' {
+  $w = [System.Windows.Automation.TreeWalker]::RawViewWalker
+  $wrong = @()
+  foreach ($parent in $root.FindAll($P::Children, [System.Windows.Automation.Condition]::TrueCondition)) {
+    $forward = @(); $e = $w.GetFirstChild($parent)
+    while ($e -and $forward.Count -lt 200) { $forward += ($e.GetRuntimeId() -join '.'); $e = $w.GetNextSibling($e) }
+    if ($forward.Count -ge 200) { continue }
+    $backward = @(); $e = $w.GetLastChild($parent)
+    while ($e -and $backward.Count -lt 200) { $backward = @($e.GetRuntimeId() -join '.') + $backward; $e = $w.GetPreviousSibling($e) }
+    if (($forward -join ' ') -ne ($backward -join ' ')) { $wrong += "$($parent.Current.AutomationId) ($($forward.Count), $($backward.Count))" }
+  }
+  if ($wrong) { "$wrong" }
+}

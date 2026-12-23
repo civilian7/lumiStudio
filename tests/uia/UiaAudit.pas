@@ -7,15 +7,19 @@ uses
   SysUtils, Classes, System.TypInfo, Vcl.Base.Controls, Vcl.Base.Forms,
   Vcl.Bar,
   Vcl.BarContainer,
+  Vcl.Barcode,
   Vcl.Base.StdCtrls,
   Vcl.Bevel,
   Vcl.Buttons,
   Vcl.Chart,
   Vcl.CheckControls,
+  Vcl.CheckGroup,
   Vcl.ComboBox,
   Vcl.DBGrids,
   Vcl.DataControls,
   Vcl.DateTimePicker,
+  Vcl.DbBarcode,
+  Vcl.DbBoardCtrls,
   Vcl.DbLookupCombo,
   Vcl.DbNavigator,
   Vcl.Dock.Host,
@@ -23,9 +27,12 @@ uses
   Vcl.Edge,
   Vcl.Edit,
   Vcl.FlowPanel,
+  Vcl.Gantt,
+  Vcl.GraphView,
   Vcl.Grid,
   Vcl.GridPanel,
   Vcl.Inspector,
+  Vcl.Kanban,
   Vcl.Labels,
   Vcl.ListBox,
   Vcl.ListView,
@@ -36,12 +43,17 @@ uses
   Vcl.MonthCalendar,
   Vcl.NavView,
   Vcl.OleControl,
+  Vcl.OrgChart,
+  Vcl.OtpInput,
   Vcl.PageControl,
   Vcl.PaintBox,
   Vcl.Panel,
+  Vcl.PivotFieldList,
+  Vcl.PivotGrid,
   Vcl.RadioGroup,
   Vcl.RangeControls,
   Vcl.Samples.Spin,
+  Vcl.Scheduler,
   Vcl.ScrollBox,
   Vcl.Shape,
   Vcl.Shell.ShellCtrls,
@@ -110,6 +122,15 @@ begin
   TGrid(Form.FindComponent('Grid')).Columns.AddColumn('second');
   TGrid(Form.FindComponent('Grid')).RowCount := 3;
   TGrid(Form.FindComponent('Grid')).Cells[0, 1] := 'cell';
+  { two pages, a button on each: the tree has the tabs and what the open page holds }
+  for var PageName in ['Open', 'Closed'] do
+  begin
+    var Page := TPageControl(Form.FindComponent('PageControl')).AddTab(PageName);
+    var Inside := TButton.Create(Form);
+    Inside.Name := 'On' + PageName;
+    Inside.Parent := Page;
+  end;
+  TPageControl(Form.FindComponent('PageControl')).TabIndex := 0;
 end;
 
 procedure SetSample;
@@ -127,7 +148,9 @@ begin
       if (Info <> nil) and (Info^.PropType^.Kind in [tkString, tkLString, tkUString, tkWString]) then
       begin
         SetStrProp(Form.Components[I], Info, 'Sample');
-        Done.Add(Form.Components[I].ClassName + '=' + Prop);
+        { a control may refuse it: the PIN boxes take digits }
+        if GetStrProp(Form.Components[I], Info) = 'Sample' then
+          Done.Add(Form.Components[I].ClassName + '=' + Prop);
         Break;
       end;
     end;
@@ -138,16 +161,21 @@ end;
 begin
   Log := TStringList.Create;
   Application.Initialize;
+  { beside the screen and deaf to the keyboard: what the user types meanwhile stays out of the boxes }
+  Application.Unattended := True;
   Application.CreateForm(TForm, Form);
   Form.Caption := 'UiaAudit';
   Form.SetBounds(0, 0, 940, 1400);
   Add(TBarContainer);
+  Add(TBarcode);
   Add(TBevel);
   Add(TButton);
   Add(TChart);
   Add(TCheckBox);
+  Add(TCheckGroup);
   Add(TComboBox);
   Add(TDateTimePicker);
+  Add(TDbBarcode);
   Add(TDbButtonEdit);
   Add(TDbCheckBox);
   Add(TDbColorButton);
@@ -155,30 +183,38 @@ begin
   Add(TDbComboEdit);
   Add(TDbDateTimePicker);
   Add(TDbEdit);
+  Add(TDbGantt);
   Add(TDbGrid);
   Add(TDbImage);
+  Add(TDbKanban);
   Add(TDbListBox);
   Add(TDbLookupCombo);
   Add(TDbMaskEdit);
   Add(TDbMemo);
   Add(TDbMonthCalendar);
   Add(TDbNavigator);
+  Add(TDbOrgChart);
   Add(TDbRadioGroup);
   Add(TDbRating);
+  Add(TDbScheduler);
   Add(TDbSlider);
   Add(TDbSpinEdit);
   Add(TDbSwitch);
   Add(TDbText);
+  Add(TDbTreeView);
   Add(TDiffViewer);
   Add(TDockHost);
   Add(TDockPanel);
   Add(TEdit);
   Add(TEditorStatusBar);
   Add(TFlowPanel);
+  Add(TGantt);
+  Add(TGraphView);
   Add(TGrid);
   Add(TGridPanel);
   Add(TGroupBox);
   Add(TImage);
+  Add(TKanban);
   Add(TLabel);
   Add(TLinkLabel);
   Add(TListBox);
@@ -193,12 +229,17 @@ begin
   Add(TNavView);
   Add(TObjectInspector);
   Add(TOleControl);
+  Add(TOrgChart);
+  Add(TOtpInput);
   Add(TPageControl);
   Add(TPaintBox);
   Add(TPanel);
+  Add(TPivotFieldList);
+  Add(TPivotGrid);
   Add(TProgressBar);
   Add(TRadioButton);
   Add(TRadioGroup);
+  Add(TScheduler);
   Add(TScrollBar);
   Add(TScrollBox);
   Add(TSearchBox);

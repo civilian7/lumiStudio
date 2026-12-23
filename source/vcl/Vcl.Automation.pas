@@ -71,6 +71,10 @@ procedure AutomationShutdown;
   nil for no control. Takes UILock itself. }
 function AutomationFragment(AControl: TControl): IRawElementProviderFragment;
 
+{ The element of a control's first visible child control; nil when it has none. The inner elements of a hosted control
+  come before its child controls (the tabs, then the page), so this is what follows the last of them. }
+function AutomationFirstChild(AControl: TControl): IRawElementProviderFragment;
+
 implementation
 
 uses
@@ -97,6 +101,8 @@ type
     FId: Integer;
     FHosted: IInterface;  // the bridge's provider of the inner elements and container patterns (made on first use)
     function Alive(out AControl: TControl): Boolean;
+    { the first or last of the control's inner elements, nil without any; called outside UILock }
+    function HostedEdge(AFirst: Boolean): IRawElementProviderFragment;
   public
     constructor Create(AControl: TControl);
     function Element: TElement;
@@ -215,6 +221,31 @@ begin
   UILock;
   try
     Result := Fragment(AControl);
+  finally
+    UIUnlock;
+  end;
+end;
+
+function VisibleChild(AParent: TControl; AFirst: Boolean): TControl;
+begin
+  Result := nil;
+  if AFirst then
+  begin
+    for var I := 0 to AParent.ChildCount - 1 do
+      if AParent.Children[I].Visible then
+        Exit(AParent.Children[I]);
+  end
+  else
+    for var I := AParent.ChildCount - 1 downto 0 do
+      if AParent.Children[I].Visible then
+        Exit(AParent.Children[I]);
+end;
+
+function AutomationFirstChild(AControl: TControl): IRawElementProviderFragment;
+begin
+  UILock;
+  try
+    Result := Fragment(VisibleChild(AControl, True));
   finally
     UIUnlock;
   end;
@@ -434,22 +465,30 @@ begin
   Result := S_OK;
 end;
 
-function TElement.Navigate(aDirection: NavigateDirection; out pRetVal: IRawElementProviderFragment): HRESULT; stdcall;
-
-  function VisibleChild(AParent: TControl; AFirst: Boolean): TControl;
-  var
-    I: Integer;
-  begin
-    Result := nil;
-    if AFirst then
+function TElement.HostedEdge(AFirst: Boolean): IRawElementProviderFragment;
+var
+  C: TControl;
+begin
+  Result := nil;
+  var Hosted: IInterface := nil;
+  UILock;
+  try
+    if Alive(C) and Bridged(C) and AutomationBridge.WantsHosted(C) then
     begin
-      for I := 0 to AParent.ChildCount - 1 do
-        if AParent.Children[I].Visible then Exit(AParent.Children[I]);
-    end
-    else
-      for I := AParent.ChildCount - 1 downto 0 do
-        if AParent.Children[I].Visible then Exit(AParent.Children[I]);
+      if FHosted = nil then
+        FHosted := AutomationBridge.CreateHosted(C);
+      Hosted := FHosted;
+    end;
+  finally
+    UIUnlock;
   end;
+  { outside the lock: the inner elements ask the UI thread }
+  if Hosted <> nil then
+    Result := AutomationBridge.HostedChild(Hosted, AFirst);
+end;
+
+{ The children of an element: the control's inner elements (tabs, list items, cells), then its visible child controls. }
+function TElement.Navigate(aDirection: NavigateDirection; out pRetVal: IRawElementProviderFragment): HRESULT; stdcall;
 
   function Sibling(C: TControl; AStep: Integer): TControl;
   var
@@ -472,31 +511,16 @@ function TElement.Navigate(aDirection: NavigateDirection; out pRetVal: IRawEleme
 
 var
   C, T: TControl;
-  Hosted: IInterface;
 begin
   Pointer(pRetVal) := nil;
-  Hosted := nil;
-  { a control with inner elements: they are its first and last child (outside the lock: they ask the UI thread) }
-  if aDirection in [NavigateDirection_FirstChild, NavigateDirection_LastChild] then
+  if aDirection = NavigateDirection_FirstChild then
   begin
-    UILock;
-    try
-      if Alive(C) and Bridged(C) and AutomationBridge.WantsHosted(C) then
-      begin
-        if FHosted = nil then
-          FHosted := AutomationBridge.CreateHosted(C);
-        Hosted := FHosted;
-      end;
-    finally
-      UIUnlock;
-    end;
-    if Hosted <> nil then
-    begin
-      pRetVal := AutomationBridge.HostedChild(Hosted, aDirection = NavigateDirection_FirstChild);
-      if Assigned(pRetVal) then
-        Exit(S_OK);
-    end;
+    pRetVal := HostedEdge(True);
+    if Assigned(pRetVal) then
+      Exit(S_OK);
   end;
+  { the element whose inner elements come before this place: the control itself, or this one's parent }
+  var Before: IElement := nil;
   UILock;
   try
     if not Alive(C) then
@@ -510,9 +534,16 @@ begin
       NavigateDirection_LastChild: T := VisibleChild(C, False);
     end;
     pRetVal := Fragment(T);
+    if T = nil then
+      case aDirection of
+        NavigateDirection_LastChild: Before := Self;
+        NavigateDirection_PreviousSibling: if Assigned(C.Parent) then Before := Fragment(C.Parent) as IElement;
+      end;
   finally
     UIUnlock;
   end;
+  if Before <> nil then
+    pRetVal := Before.Element.HostedEdge(False);
   Result := S_OK;
 end;
 
