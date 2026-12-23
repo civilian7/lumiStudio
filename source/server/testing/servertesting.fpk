@@ -1,0 +1,22 @@
+package servertesting;
+
+{ The host a service is tested with, without a network (Server.TestHost). Not for a program that is delivered. Run-only. }
+{$RUNONLY}
+{$I package.inc}
+
+requires
+  rtlwin,
+  rtl,
+  rtlwinx,
+  dbrtl,
+  dbsql,
+  net,
+  nettls,
+  nethttp,
+  netserver,
+  server;
+
+contains
+  Server.TestHost;
+
+end.

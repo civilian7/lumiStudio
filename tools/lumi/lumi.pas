@@ -45,7 +45,7 @@
 {$R lumi.res}
 
 uses
-  Windows, Winsock2, SysUtils, Classes, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe, LumiDproj, LumiRun, LumiAbi, LumiProjectFile, System.SqlMapper, LumiDeploy, LumiInstaller, LumiDocs, LumiManual, LumiManualShot, LumiLint, LumiFormat, LumiTestRun, LumiApiChanges, LumiApiClient, Insight.Inspections, Insight.Format;
+  Windows, Winsock2, SysUtils, Classes, System.IOUtils, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe, LumiDproj, LumiRun, LumiAbi, LumiProjectFile, System.SqlMapper, LumiDeploy, LumiInstaller, Server.Releases, LumiDocs, LumiManual, LumiManualShot, LumiLint, LumiFormat, LumiTestRun, LumiApiChanges, LumiApiClient, Insight.Inspections, Insight.Format;
 
 type
   TDiag = record
@@ -80,9 +80,9 @@ const
     and archives (lumicompress.dll); ripgrep searching many files (lumiripgrep.dll); script JavaScript without the screen (lumiquickjs.dll); net the sockets, nettls TLS (OpenSSL), nethttp the
     clients (TCP, HTTP, REST, WebSocket), netserver the HTTP and WebSocket servers, netapiclient the API client tool's, scriptnet a script's WebSocket
     (over script and nethttp); ai asking an AI service (over nethttp), aitesting the pretended one for tests; server the service contract and the server that runs services, serveradmin its
-    administration (lumiserverctl), serverconsole that one's web pages and serveropenapi the services' OpenAPI document; rtlwinx the Windows-only units
+    administration (lumiserverctl), serverconsole that one's web pages, serveropenapi the services' OpenAPI document and servertesting the host for their tests; rtlwinx the Windows-only units
     over rtl (registry, COM, shell interfaces, WinRT) }
-  PlatformPackages: array[0..49] of string = ('rtlwin', 'rtl', 'rtlwinx', 'dbrtl', 'dbsql', 'dataexport', 'dataexcel', 'compress', 'ripgrep', 'script', 'net', 'nettls', 'nethttp', 'netserver', 'netapiclient', 'scriptnet', 'ai', 'aitesting', 'dbrest', 'server', 'serveradmin', 'serverconsole', 'serveropenapi', 'vcl', 'vclctrls', 'vclgrid', 'vcldb',
+  PlatformPackages: array[0..50] of string = ('rtlwin', 'rtl', 'rtlwinx', 'dbrtl', 'dbsql', 'dataexport', 'dataexcel', 'compress', 'ripgrep', 'script', 'net', 'nettls', 'nethttp', 'netserver', 'netapiclient', 'scriptnet', 'ai', 'aitesting', 'dbrest', 'server', 'serveradmin', 'serverconsole', 'serveropenapi', 'servertesting', 'vcl', 'vclctrls', 'vclgrid', 'vcldb',
     'vclpivot', 'vclbarcode', 'vclboards', 'vcldock', 'vcleditor',
     'vcleditorcode', 'vcleditordiff', 'vcleditorsql', 'vcleditormd', 'vcleditordb', 'vcllottie', 'vclwebview', 'vclterminal', 'vclmermaid', 'vclscript', 'vclchart', 'vclx',
     'vclinspector', 'vclapp', 'vclxweb', 'vclai', 'designide', 'testing');
@@ -134,9 +134,6 @@ var
   { --progress: the program's compile tells each unit and its result as it goes ("progress: " lines on
     stdout, before the report) - an IDE's Compiling window reads them }
   ProgressMode: Boolean;
-  { the package being built has a thread variable: with full debug information it does not link (docs\compiler-backlog.md),
-    so it gets its lines only - breakpoints and steps, no variables }
-  PackageHasThreadVar: Boolean;
   { lumi lib is compiling the platform's own units (Compile adds their line tables) }
   BuildingLib: Boolean;
   { --debug: line information for this build whatever .lumiproj says (the IDE's debugger needs it) }
@@ -908,12 +905,7 @@ begin
     begin
       AddCodeOptions;
       { the lines are found in the package itself, by the debugger }
-      if ProjectDebugInfo and PackageHasThreadVar then
-      begin
-        Args.Add('-gw3');
-        Args.Add('-goDWARFLINETABLESONLY');
-      end
-      else if ProjectDebugInfo then
+      if ProjectDebugInfo then
         Args.Add('-gw');
     end;
     for P in AExtra do
@@ -1598,7 +1590,7 @@ end;
 { the source of a package of the platform's (source\rtl, vcl, testing) }
 function PlatformDpk(const APackage: string): string;
 begin
-  for var Folder in ['rtl', 'data', 'net', 'ai', 'server', 'server\admin', 'server\console', 'server\openapi', 'vcl', 'testing'] do
+  for var Folder in ['rtl', 'data', 'net', 'ai', 'server', 'server\admin', 'server\console', 'server\openapi', 'server\testing', 'vcl', 'testing'] do
   begin
     Result := PlatformDir + 'source\' + Folder + '\' + APackage + '.fpk';
     if FileExists(Result) then
@@ -1936,7 +1928,7 @@ begin
   { and the RTL's units: a unit no longer built must not stay to be found }
   ClearDir(LibDir + 'rtl\');
   ClearDir(RedistDir);
-  Say('  lib: rtlwin, rtl, rtlwinx, dbrtl, dbsql, dataexport, dataexcel, compress, ripgrep, script, net, nettls, nethttp, netserver, netapiclient, scriptnet, ai, aitesting, dbrest, server, serveradmin, serverconsole, serveropenapi, vcl, vclctrls, vclgrid, vcldb, vcleditor*, vcllottie, vclwebview, vclterminal, vclmermaid, vclscript, vclchart, vclx, vclai, designide, testing -> ' + LibDir);
+  Say('  lib: rtlwin, rtl, rtlwinx, dbrtl, dbsql, dataexport, dataexcel, compress, ripgrep, script, net, nettls, nethttp, netserver, netapiclient, scriptnet, ai, aitesting, dbrest, server, serveradmin, serverconsole, serveropenapi, servertesting, vcl, vclctrls, vclgrid, vcldb, vcleditor*, vcllottie, vclwebview, vclterminal, vclmermaid, vclscript, vclchart, vclx, vclai, designide, testing -> ' + LibDir);
   { first the RTL's units (source\rtl) with the Windows API bindings (source\rtl\win32) they call through winrtl }
   Result := BuildRtl;
   if not Result then
@@ -2054,6 +2046,9 @@ begin
   if Result then
     Result := BuildPackage(PlatformDir + 'source\server\openapi\serveropenapi.fpk', '147C00000',
       ['@' + NetDir + '\net.cfg'], [LibDir, PlatformDir + 'source\server\openapi', NetDir]);
+  if Result then
+    Result := BuildPackage(PlatformDir + 'source\server\testing\servertesting.fpk', '147E00000',
+      ['@' + NetDir + '\net.cfg'], [LibDir, PlatformDir + 'source\server\testing', NetDir]);
   { the visual library: ui (the base), data, controls }
   if Result then
     Result := BuildControls;
@@ -2422,10 +2417,8 @@ begin
   ProjectDefines := JStrings(Project, 'defines');
   ProjectOptimize := JFlag(Project, 'optimize', False);
   { on by default: the platform's units bring their line tables into the program anyway, this adds the program's own and
-    the reader (a small form program 2026-12-23: 27.9 -> 28.0 MB). Not where the symbols are stripped, and not for a
-    package: with full DWARF one that holds a threadvar does not link (docs\compiler-backlog.md) }
-  ProjectDebugInfo := JFlag(Project, 'debugInfo', not JFlag(Project, 'stripSymbols', False) and
-    not SameText(ExtractFileExt(JStr(Project, 'main')), '.fpk'));
+    the reader (a small form program 2026-12-23: 27.9 -> 28.0 MB). Not where the symbols are stripped }
+  ProjectDebugInfo := JFlag(Project, 'debugInfo', not JFlag(Project, 'stripSymbols', False));
   ProjectReportExceptions := JFlag(Project, 'reportExceptions', False);
   if ProjectReportExceptions then
     ProjectUses := ProjectUses + ['System.ExceptionReport.Enable'];
@@ -3588,19 +3581,6 @@ begin
       finally
         Free;
       end;
-      PackageHasThreadVar := False;
-      for var Name in Contained do
-      begin
-        var UnitFile := FileSearch(Name + '.pas', string.Join(';', ProjectPaths));
-        if UnitFile = '' then
-          Continue;
-        var UnitLines := autofree TStringList.Create;
-        UnitLines.LoadFromFile(UnitFile, TEncoding.UTF8);
-        for var Line in UnitLines do
-          PackageHasThreadVar := PackageHasThreadVar or SameText(Trim(Line), 'threadvar');
-      end;
-      if ProjectDebugInfo and PackageHasThreadVar then
-        Say('  a thread variable: lines only in the debug information');
       Say('  compile the package''s units');
       { as a package's units: against the library's units, not linked to its packages (requires does that) }
       if not Compile(Driver, ['-Fu' + LibDir], DcuDir, DcuDir, ProjectPaths, False) then
@@ -4118,6 +4098,11 @@ begin
   Result := MatchesFrom(1, 1);
 end;
 
+function IsServiceProject: Boolean;
+begin
+  Result := JStr(Project, 'server') <> '';
+end;
+
 function PackageSection: TJsonObject;
 begin
   Result := if Project.Types['package'] = jdtObject then Project.O['package'] else nil;
@@ -4186,6 +4171,11 @@ end;
 function EjectPackageScript: Boolean;
 begin
   var Target := ProjectDir + OwnScriptName;
+  if IsServiceProject then
+  begin
+    AddDiag(ProjectFileFor(ProjectDir), 0, 0, 'error', 'LUMI0040', 'a service project has no installer: its package is a folder');
+    Exit(False);
+  end;
   if FileExists(Target) then
   begin
     AddDiag(Target, 0, 0, 'error', 'LUMI0040', OwnScriptName + ' is there already: it is the project''s, not made again');
@@ -4263,6 +4253,40 @@ begin
   end;
 end;
 
+{ "files" of the project's "package", by the project folder's layout: "files": ["data\*.json", "README.md"] }
+procedure AddPackageFiles(const AFolder: string);
+begin
+  for var Pattern in JStrings(PackageSection, 'files') do
+  begin
+    var Folder := ExtractFilePath(ExpandFileName(ProjectDir + Pattern));
+    var Mask := ExtractFileName(Pattern);
+    var Matched := False;
+    for var FileName in FilesUnder(Folder) do
+      if (ExtractFilePath(FileName) = Folder) and NameMatches(ExtractFileName(FileName), Mask) then
+      begin
+        var Target := AFolder + Copy(FileName, Length(ProjectDir) + 1, MaxInt);
+        ForceDirectories(ExtractFilePath(Target));
+        CopyFile(PChar(FileName), PChar(Target), False);
+        Matched := True;
+      end;
+    if not Matched then
+      AddDiag(ProjectFileFor(ProjectDir), 0, 0, 'warning', 'LUMI0040', '"files": nothing matches ' + Pattern);
+  end;
+end;
+
+{ "exclude": a pattern against the path under AFolder, or the file's name }
+procedure DropExcludedFiles(const AFolder: string);
+begin
+  for var Pattern in JStrings(PackageSection, 'exclude') do
+    for var FileName in FilesUnder(AFolder) do
+    begin
+      var Relative := Copy(FileName, Length(AFolder) + 1, MaxInt);
+      if NameMatches(Relative, Pattern.Replace('/', '\', [rfReplaceAll])) or
+        NameMatches(ExtractFileName(FileName), Pattern) then
+        DeleteFile(FileName);
+    end;
+end;
+
 { the dist folder: the program with what it runs on, the project's more files, its exclusions gone }
 function GatherDist: Boolean;
 begin
@@ -4279,34 +4303,119 @@ begin
   DeployFiles(OutputExe, Files, PackageDist, True);
   if Assigned(Section) then
   begin
-    { more files, by the project folder's layout: "files": ["data\*.json", "README.md"] }
-    for var Pattern in JStrings(Section, 'files') do
-    begin
-      var Folder := ExtractFilePath(ExpandFileName(ProjectDir + Pattern));
-      var Mask := ExtractFileName(Pattern);
-      var Matched := False;
-      for var FileName in FilesUnder(Folder) do
-        if (ExtractFilePath(FileName) = Folder) and NameMatches(ExtractFileName(FileName), Mask) then
-        begin
-          var Target := PackageDist + Copy(FileName, Length(ProjectDir) + 1, MaxInt);
-          ForceDirectories(ExtractFilePath(Target));
-          CopyFile(PChar(FileName), PChar(Target), False);
-          Matched := True;
-        end;
-      if not Matched then
-        AddDiag(ProjectFileFor(ProjectDir), 0, 0, 'warning', 'LUMI0040', '"files": nothing matches ' + Pattern);
-    end;
-    { left out: a pattern against the path under dist (or its name) }
-    for var Pattern in JStrings(Section, 'exclude') do
-      for var FileName in FilesUnder(PackageDist) do
-      begin
-        var Relative := Copy(FileName, Length(PackageDist) + 1, MaxInt);
-        if NameMatches(Relative, Pattern.Replace('/', '\', [rfReplaceAll])) or
-          NameMatches(ExtractFileName(FileName), Pattern) then
-          DeleteFile(FileName);
-      end;
+    AddPackageFiles(PackageDist);
+    DropExcludedFiles(PackageDist);
   end;
   Say('  dist ' + PackageDist + ' (' + IntToStr(Length(FilesUnder(PackageDist))) + ' files)');
+  Result := True;
+end;
+
+{ the dist's own files signed when the project signs; ASignTool and AArguments for the installer. False: told why }
+function SignPackage(out ASignTool: string; out AArguments: TArray<string>): Boolean;
+begin
+  Result := False;
+  ASignTool := '';
+  AArguments := nil;
+  var Sign := SignSection;
+  if Assigned(Sign) and not PackageCheck then
+  begin
+    ASignTool := FindSignTool;
+    if ASignTool = '' then
+    begin
+      AddDiag(ProjectFileFor(ProjectDir), 0, 0, 'error', 'LUMI0041', 'signtool.exe not found (Windows SDK; or LUMI_SIGNTOOL)');
+      Exit;
+    end;
+    AArguments := SignArguments(Sign);
+    if (Length(AArguments) = 0) or not SignDist(ASignTool, AArguments) then
+      Exit;
+    Say('  signed ' + IntToStr(PackageSigned) + ' files');
+  end
+  else if not Assigned(Sign) then
+    Say('  not signed (no "sign" in the project)');
+  Result := True;
+end;
+
+{ ---- a service project's package: an installation of lumiserver with this release in it (Server.Releases) ---- }
+
+const
+  { what a server is administered with, besides what lumiserver itself runs on }
+  ServerTools: array[0..1] of string = ('lumiserverctl.exe', 'serverconsole.fpl');
+
+{ the modules AProgram runs on: those of bin into AFolder, a package built beside it into its services. False: one is
+  not to be found, or was built from other sources }
+function GatherModules(const AProgram: string; const ALoads: TArray<string>; const AFolder: string): Boolean;
+begin
+  Result := True;
+  for var Module in RuntimeModules(AProgram, RuntimeDir, ALoads) do
+  begin
+    { a database's own client (OCI.dll) is the machine's: wanted when such a database is used }
+    if (Module.Kind = rmWindows) or (not Module.Found and Module.OnDemand and (Module.Kind = rmNative)) then
+      Continue;
+    if not Module.Found or (Module.MissingNames > 0) then
+    begin
+      AddDiag(AProgram, 0, 0, 'error', 'LUMI0040', Module.Name + (if Module.Found then ' was built from other sources'
+        else ' is not found') + ' (needed by ' + string.Join(', ', Module.NeededBy) + ')');
+      Result := False;
+      Continue;
+    end;
+    var IsOfPlatform := SameText(ExtractFilePath(Module.FileName), RuntimeDir);
+    var Target := AFolder + (if IsOfPlatform then '' else 'services\') + ExtractFileName(Module.FileName);
+    if not CopyFile(PChar(Module.FileName), PChar(Target), False) then
+    begin
+      AddDiag(Target, 0, 0, 'error', 'LUMI0040', SysErrorMessage(GetLastError));
+      Result := False;
+    end;
+  end;
+end;
+
+function MakeServerPackage: Boolean;
+begin
+  Result := False;
+  var Config := ExpandFileName(ProjectDir + JStr(Project, 'server'));
+  if not FileExists(Config) then
+  begin
+    AddDiag(Config, 0, 0, 'error', 'LUMI0040', 'the server''s configuration ("server" of the project) is not there');
+    Exit;
+  end;
+
+  PackageDist := BuildDir + 'dist\';
+  if DirectoryExists(PackageDist) then
+    TDirectory.Delete(PackageDist, True);
+  var Name := PackageVersion;
+  var Release := PackageDist + 'releases\' + Name + '\';
+  ForceDirectories(Release + 'services');
+  ForceDirectories(PackageDist + 'config');
+
+  var Loads: TArray<string> := nil;
+  for var Tool in ServerTools do
+    Loads := Loads + [Tool];
+  if PackageSection <> nil then
+    Loads := Loads + TArray<string>(JStrings(PackageSection, 'loads'));
+  if not GatherModules(RuntimeDir + 'lumiserver.exe', Loads, Release) or not GatherModules(OutputExe, nil, Release) then
+    Exit;
+  for var Copied in [RuntimeDir + 'lumiserver.exe', OutputExe] do
+  begin
+    var Target := Release + (if Copied = OutputExe then 'services\' else '') + ExtractFileName(Copied);
+    if not CopyFile(PChar(Copied), PChar(Target), False) then
+    begin
+      AddDiag(Target, 0, 0, 'error', 'LUMI0040', SysErrorMessage(GetLastError));
+      Exit;
+    end;
+  end;
+  if PackageSection <> nil then
+  begin
+    AddPackageFiles(Release + 'services\');
+    DropExcludedFiles(Release);
+  end;
+
+  var SignTool: string;
+  var SignArgs: TArray<string>;
+  if not SignPackage(SignTool, SignArgs) then
+    Exit;
+  WriteReleaseManifest(Release, Name);
+  WriteUtf8(PackageDist + 'current.txt', Name + #13#10);
+  CopyFile(PChar(Config), PChar(PackageDist + 'config\server.json'), False);
+  Say('  release ' + Release + ' (' + IntToStr(Length(FilesUnder(Release))) + ' files)');
   Result := True;
 end;
 
@@ -4314,6 +4423,8 @@ function MakePackage: Boolean;
 begin
   Result := False;
   PackageSigned := 0;
+  if IsServiceProject then
+    Exit(MakeServerPackage);
   if not SameText(ExtractFileExt(OutputExe), '.exe') then
   begin
     AddDiag(ProjectFileFor(ProjectDir), 0, 0, 'error', 'LUMI0040', 'a program is packaged, not ' + ExtractFileName(OutputExe));
@@ -4322,24 +4433,10 @@ begin
   if not GatherDist then
     Exit;
   { signed: the dist's own files first, then the installer and its uninstaller (ISCC's SignTool) }
-  var Sign := SignSection;
-  var SignTool := '';
-  var SignArgs: TArray<string> := nil;
-  if Assigned(Sign) and not PackageCheck then
-  begin
-    SignTool := FindSignTool;
-    if SignTool = '' then
-    begin
-      AddDiag(ProjectFileFor(ProjectDir), 0, 0, 'error', 'LUMI0041', 'signtool.exe not found (Windows SDK; or LUMI_SIGNTOOL)');
-      Exit;
-    end;
-    SignArgs := SignArguments(Sign);
-    if (Length(SignArgs) = 0) or not SignDist(SignTool, SignArgs) then
-      Exit;
-    Say('  signed ' + IntToStr(PackageSigned) + ' files');
-  end
-  else if not Assigned(Sign) then
-    Say('  not signed (no "sign" in the project)');
+  var SignTool: string;
+  var SignArgs: TArray<string>;
+  if not SignPackage(SignTool, SignArgs) then
+    Exit;
   { the script: the project's own, else made now (out\installer\<project>.iss) }
   var Iscc := FindIscc(ExtractFilePath(ParamStr(0)));
   if Iscc = '' then
@@ -5085,11 +5182,6 @@ end;
 const
   { the document the clients out there were made for; kept with the sources }
   PublishedApi = 'openapi.json';
-
-function IsServiceProject: Boolean;
-begin
-  Result := JStr(Project, 'server') <> '';
-end;
 
 function ReadJsonFile(const AFileName: string): TJsonObject;
 begin

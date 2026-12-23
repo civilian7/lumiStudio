@@ -25,6 +25,12 @@ def check(ok, name, detail=''):
 
 environment = dict(os.environ)
 environment['PATH'] = os.pathsep.join([str(ROOT / 'bin'), str(ROOT / 'third_party' / 'win64'), os.environ['PATH']])
+# a thread variable in the package: it links with full debug information all the same
+source = (PROJECT / SOURCE).read_text(encoding='utf-8')
+if 'AskedTimes' not in source:
+    source = source.replace('implementation\n', 'implementation\n\nthreadvar\n  AskedTimes: Integer;\n', 1)
+    source = source.replace('  Query.Open;\n', '  AskedTimes := 41;\n  Query.Open;\n', 1)
+    (PROJECT / SOURCE).write_text(source, encoding='utf-8')
 built = subprocess.run([str(ROOT / 'bin' / 'lumi.exe'), 'build', str(PROJECT), '--debug'], capture_output=True, env=environment, timeout=300)
 check(built.returncode == 0, 'the project builds', built.stdout.decode('utf-8', 'replace')[-600:])
 config = PROJECT / 'config' / 'server.json'
@@ -91,6 +97,9 @@ try:
         send(cmd='eval', expr='ACall.User.Name', frame=0, id='name')
         value = wait_for(lambda event: event.get('id') == 'name', 10)
         check(value is not None and 'developer' in str(value.get('value')), 'its values', str(value))
+        send(cmd='eval', expr='AskedTimes', frame=0, id='times')
+        value = wait_for(lambda event: event.get('id') == 'times', 10)
+        check(value is not None and str(value.get('value')) == '41', 'a thread variable of the package', str(value))
         send(cmd='stack')
         stack = wait_for(lambda event: event.get('event') == 'stack', 10)
         check('FindItems' in str(stack) and 'Server.Pipeline' in str(stack), 'the stack goes on into the server', str(stack)[:600])

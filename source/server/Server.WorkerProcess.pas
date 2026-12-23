@@ -10,6 +10,7 @@ interface
 {$REGION 'uses'}
 uses
   System.SysUtils,
+  Win32.System.Threading,
   Winapi.Windows;
 {$ENDREGION}
 
@@ -27,6 +28,9 @@ type
     FStarted: UInt64;
     function GetExitCode: Integer;
   public
+    { its owner's: the time (GetTickCount64) it has to be up, or gone; it was given what it listens on }
+    Deadline: UInt64;
+    HasSockets: Boolean;
     { ALevel: the level it gets, no higher than this process's own. AOutput: where it writes to, one it may inherit; 0:
       where this program does }
     constructor Create(const ACommandLine, AFolder: string; ALevel: Cardinal = MediumLevel; AOutput: THandle = 0);
@@ -130,6 +134,32 @@ begin
   Win32Check(SetInformationJobObject(Result, JobObjectExtendedLimitInformation, @Limits, SizeOf(Limits)));
 end;
 
+{ starts it as a part of AJob from its first moment: put there afterwards, it would stay for ever when this program was
+  ended in between }
+function StartInJob(AJob, AToken: THandle; const ACommandLine, AFolder: string; AFlags: Cardinal;
+  const AStartup: TStartupInfo): TProcessInformation;
+begin
+  var Size: NativeUInt := 0;
+  InitializeProcThreadAttributeList(nil, 1, 0, @Size);
+  var Attributes: TBytes;
+  SetLength(Attributes, Size);
+  Win32Check(InitializeProcThreadAttributeList(@Attributes[0], 1, 0, @Size));
+  try
+    Win32Check(UpdateProcThreadAttribute(@Attributes[0], 0, PROC_THREAD_ATTRIBUTE_JOB_LIST, @AJob, SizeOf(AJob)));
+    var Startup := Default(STARTUPINFOEXW);
+    Startup.StartupInfo := AStartup;
+    Startup.StartupInfo.cb := SizeOf(Startup);
+    Startup.lpAttributeList := @Attributes[0];
+    { CreateProcess writes into the text }
+    var CommandLine := ACommandLine;
+    UniqueString(CommandLine);
+    Win32Check(CreateProcessAsUser(AToken, nil, PChar(CommandLine), nil, nil, True, AFlags or
+      EXTENDED_STARTUPINFO_PRESENT, nil, PChar(AFolder), PStartupInfo(@Startup), PProcessInformation(@Result)));
+  finally
+    DeleteProcThreadAttributeList(@Attributes[0]);
+  end;
+end;
+
 constructor TWorkerProcess.Create(const ACommandLine, AFolder: string; ALevel: Cardinal; AOutput: THandle);
 begin
   inherited Create;
@@ -149,25 +179,12 @@ begin
 
   var Token := LowerToken(ALevel);
   try
-    { CreateProcess writes into the text }
-    var CommandLine := ACommandLine;
-    UniqueString(CommandLine);
     { a console of this program's is the worker's too; without one Windows would open a window }
-    var Flags: Cardinal := CREATE_SUSPENDED;
-    if GetConsoleCP = 0 then
-      Flags := Flags or CREATE_NO_WINDOW;
-    var Information: TProcessInformation;
-    Win32Check(CreateProcessAsUser(Token, nil, PChar(CommandLine), nil, nil, True, Flags, nil, PChar(AFolder),
-      Startup, Information));
+    var Flags: Cardinal := if GetConsoleCP = 0 then CREATE_NO_WINDOW else 0;
+    var Information := StartInJob(FJob, Token, ACommandLine, AFolder, Flags, Startup);
     FProcess := Information.hProcess;
     FProcessId := Information.dwProcessId;
-    try
-      { before its first instruction: nothing of it runs outside the job }
-      Win32Check(AssignProcessToJobObject(FJob, FProcess));
-      ResumeThread(Information.hThread);
-    finally
-      CloseHandle(Information.hThread);
-    end;
+    CloseHandle(Information.hThread);
   finally
     CloseHandle(Token);
   end;

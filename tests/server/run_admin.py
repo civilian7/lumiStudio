@@ -201,8 +201,8 @@ def test_taken_back():
         second = server.wait_for_worker()
         check(code == 2 and answer['result'] == 'taken back' and answer['errors'] and answer['server'] == 'as before',
               'back: a port that is taken', str(answer))
-        check(server.state() == before and second != first and server.call('GET', '/customers')[0] == 200,
-              'back: it serves with the configuration of before')
+        check(server.state() == before and second == first and server.call('GET', '/customers')[0] == 200,
+              'back: it went on serving with the configuration of before')
 
         code, answer = server.control('service', 'add', NOTES, '--settings', settings_file(server.folder, 'broken'))
         server.wait_for_worker()

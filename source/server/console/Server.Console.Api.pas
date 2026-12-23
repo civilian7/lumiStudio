@@ -77,6 +77,10 @@ type
     procedure PostDiscard(const AUser: string; AInput, AAnswer: TJsonObject);
     procedure PostCheck(const AUser: string; AInput, AAnswer: TJsonObject);
     procedure PostApply(const AUser: string; AInput, AAnswer: TJsonObject);
+    procedure GetReleases(const AUser: string; AInput, AAnswer: TJsonObject);
+    procedure PostRelease(const AUser: string; AInput, AAnswer: TJsonObject);
+    { a job that changes the configuration's file: not beside changes that wait }
+    procedure RequireNoChanges;
     procedure PostRollback(const AUser: string; AInput, AAnswer: TJsonObject);
     procedure PostServer(const AUser: string; AInput, AAnswer: TJsonObject);
   public
@@ -93,9 +97,11 @@ implementation
 uses
   System.IOUtils,
   System.DateUtils,
+  System.Log,
   Server.Admin.Files,
   Server.Admin.Log,
   Server.Config,
+  Server.Releases,
   Server.Secrets;
 {$ENDREGION}
 
@@ -145,6 +151,8 @@ begin
   AddRoute('POST draft/discard', PostDiscard);
   AddRoute('POST draft/check', PostCheck);
   AddRoute('POST draft/apply', PostApply);
+  AddRoute('GET releases', GetReleases);
+  AddRoute('POST release', PostRelease);
   AddRoute('POST rollback', PostRollback);
   AddRoute('POST server', PostServer);
 end;
@@ -183,7 +191,11 @@ begin
             raise EApiError.Create(400, HideSecrets(E.Message));
           { whoever is here is the administrator: they get the reason }
           on E: Exception do
+          begin
+            TLog.Instance.Error(HideSecrets(Format('%s %s failed: %s: %s', [AMethod, APath, E.ClassName, E.Message])),
+              'console');
             raise EApiError.Create(500, HideSecrets(E.Message));
+          end;
         end;
   raise EApiError.Create(404, 'there is nothing at this address');
 end;
@@ -422,10 +434,12 @@ begin
   end;
 end;
 
-{ the folder beside the services where an administrator lays new packages: a page cannot bring one }
+{ the folder beside the services, or in the installation, where an administrator lays new packages: a page cannot bring
+  one }
 function TConsoleApi.IncomingFolder: string;
 begin
-  Result := TPath.Combine(ExtractFilePath(ExcludeTrailingPathDelimiter(FServicesFolder)), 'incoming');
+  Result := TPath.Combine(if IsInstallation(FServicesFolder) then FServicesFolder
+    else ExtractFilePath(ExcludeTrailingPathDelimiter(FServicesFolder)), 'incoming');
 end;
 
 function TConsoleApi.IncomingFile(const AName: string): string;
@@ -519,7 +533,7 @@ begin
     end);
 end;
 
-procedure TConsoleApi.PostRollback(const AUser: string; AInput, AAnswer: TJsonObject);
+procedure TConsoleApi.RequireNoChanges;
 begin
   FGuard.Enter;
   try
@@ -529,6 +543,33 @@ begin
   finally
     FGuard.Leave;
   end;
+end;
+
+{ none for a server without }
+procedure TConsoleApi.GetReleases(const AUser: string; AInput, AAnswer: TJsonObject);
+begin
+  AAnswer.A['releases'];
+  if not IsInstallation(FServicesFolder) then
+    Exit;
+  var Admin := autofree NewAdmin(AUser);
+  var Found := autofree Admin.Releases;
+  AAnswer.Assign(Found);
+end;
+
+procedure TConsoleApi.PostRelease(const AUser: string; AInput, AAnswer: TJsonObject);
+begin
+  RequireNoChanges;
+  var Name := AInput.S['name'];
+  StartJob('release', AUser,
+    procedure(AAdmin: TServerAdmin)
+    begin
+      AAdmin.UseRelease(Name);
+    end);
+end;
+
+procedure TConsoleApi.PostRollback(const AUser: string; AInput, AAnswer: TJsonObject);
+begin
+  RequireNoChanges;
   var Stamp := AInput.S['time'];
   StartJob('rollback', AUser,
     procedure(AAdmin: TServerAdmin)

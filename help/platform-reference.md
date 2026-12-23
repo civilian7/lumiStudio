@@ -336,6 +336,23 @@ A project whose `.lumiproj` names a server's configuration, `"server": "config/s
   a document instead of a project, it writes the unit alone.
 - `lumi check` compares the routes with that `openapi.json`. What breaks a client is an error; what is only added is not
   told.
+- `lumi package` makes `out\dist`, a folder that runs where it is copied to: `releases\<version>\` has lumiserver with
+  what it runs on, `services\` with the package, `lumiserverctl`, the console and a `manifest.json` with the SHA-256 of
+  every file; `current.txt` names the release, `config\server.json` is the project's. The version is that of
+  `versionInfo`. `package.files` go into `services\`, `package.exclude` and `package.loads` work as for a program, `sign`
+  signs the files before the manifest is written. There is no installer. On the server:
+  `releases\<version>\lumiserver.exe supervise config\server.json --installation .`; a release whose files are not
+  those of its manifest does not start. For another version copy its folder into `releases\` and
+  `lumiserverctl release use <version>` (or History in the console): it is compared with its manifest and checked with
+  the configuration by its own lumiserver, and takes over from the one that runs without a request lost. When it does
+  not come up the one of before has never stopped. `release list` shows them, `rollback` takes the last change back. Changing a service there makes a release of
+  its own, `1.2.0+1`; releases nobody needs any more are deleted by hand. The supervisor and the console stay those of
+  the release they were started from until they are started again. The `config\server.json` on the server is its own: leave it there.
+- A supervised server is not stopped for another configuration, another release or a restart: a second process starts
+  beside the first, gets the connections once it is ready, and the first answers what it was asked, for
+  `limits.drainSeconds` at the most. Both run for that time: each has its own database connections (`maxPool`), and what
+  a service keeps in memory or does by itself is there twice. A server on a plain `--services` folder is still stopped
+  when its packages change, since it has their files open.
 - Tools > Service Routes lists the routes; a double click goes to where one is registered, and Open in API Client makes a
   request of each.
 

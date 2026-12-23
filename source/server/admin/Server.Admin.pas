@@ -70,16 +70,21 @@ type
     { the way of every change; the result is in the report }
     procedure Apply(const AChange: TChange);
     procedure CheckChange(const AChange: TChange; AWithDatabases: Boolean = False);
-    { stops the server, puts the files in their places and starts it; takes all back when it does not come up }
+    { puts the files in their places and another worker in that of the one that serves; takes all back when that one
+      does not come up. A services folder the server has open needs the server stopped for it: one without releases }
     procedure PutInPlace(const AChange: TChange; const ABefore: string; const APaths: TArray<string>);
     procedure ReplaceFiles(const AChange: TChange; const ABefore: string);
     procedure RecordChange(const AChange: TChange; const AStamp: string; const APaths: TArray<string>);
     procedure UndoSecret;
+    function IsServing: Boolean;
     { waits until the worker has stopped }
     procedure StopServer;
     { starts it and waits until it is ready; '' or why it is not }
     function StartServer: string;
     function TryStart: string;
+    { another worker for the one that serves, which goes on until then; '' or why it still does }
+    function ExchangeServer: string;
+    function TryExchange: string;
     { around the work of a change: one at a time, a refusal into the report }
     procedure Change(const AAction: string; const AWork: TProc);
     procedure ApplyRoot(ARoot: TJsonObject; AHasServices: Boolean);
@@ -89,9 +94,12 @@ type
     { the build of the service there is, against ANew }
     procedure CompareService(const APackage, AName: string; ANew: TJsonObject);
     { AText as a change, with the folder to come when packages come or go }
+    { the release that is to come; refused when it is not in order }
+    procedure ChooseRelease(const AName: string);
     function PrepareDraft(const AText: string; const APackages: TArray<string>): TChange;
   public
-    { AServicesFolder: '' for the supervisor's, or the one beside this program }
+    { AServicesFolder: of the services, or an installation with releases; '' for the supervisor's, or the one this
+      program is in }
     constructor Create(const AConfigFile, AServicesFolder: string);
     destructor Destroy; override;
 
@@ -103,7 +111,7 @@ type
     function Databases: TJsonObject;
     { an address that lets this user into the console, once and soon }
     function ConsoleAddress: string;
-    { stops or starts the server and waits for it }
+    { stops or starts the server and waits for it. A restart of one that serves loses no request }
     procedure Start;
     procedure Stop;
     procedure Restart;
@@ -129,6 +137,10 @@ type
 
     { a whole configuration, and with AFolder a whole folder of services }
     procedure ApplyFile(const AFileName, AFolder: string);
+    { an installation's releases: "releases" with name, current and complete. The caller's to free }
+    function Releases: TJsonObject;
+    { runs a release that is there, with the configuration as it is }
+    procedure UseRelease(const AName: string);
     { back to a configuration of the history; '' takes the last change back, its services as well }
     procedure Rollback(const AStamp: string);
 
@@ -165,6 +177,7 @@ uses
   Server.Config,
   Server.Control,
   Server.Inspection,
+  Server.Releases,
   Server.Secrets,
   Server.Supervisor,
   Server.Admin.Log;
@@ -176,6 +189,8 @@ const
   { the supervisor gives a worker its drainSeconds and 15 more }
   StopSeconds = 60;
   StartSeconds = 30;
+  { the supervisor gives a worker StartSeconds of its own }
+  ExchangeSeconds = 60;
   PollMs = 100;
   EmptyConfig = '{}';
 
@@ -207,10 +222,15 @@ begin
   if (Folder = '') and HasSupervisor then
   begin
     var Answer := autofree Status;
-    Folder := Answer.S['services'];
+    Folder := if Answer.Contains('installation') then Answer.S['installation'] else Answer.S['services'];
   end;
   if Folder = '' then
-    Folder := ExtractFilePath(ParamStr(0)) + 'services';
+  begin
+    { <installation>\releases\<name>\lumiserverctl.exe }
+    Folder := ExpandFileName(ExtractFilePath(ParamStr(0)) + '..\..');
+    if not IsInstallation(Folder) then
+      Folder := ExtractFilePath(ParamStr(0)) + 'services';
+  end;
   FServices := TServicesFolder.Create(ExpandFileName(Folder));
 end;
 
@@ -297,6 +317,12 @@ begin
   finally
     Pools.Free;
   end;
+end;
+
+function TServerAdmin.IsServing: Boolean;
+begin
+  var Answer := autofree Status;
+  Result := Answer.S['state'] = 'running';
 end;
 
 procedure TServerAdmin.StopServer;
@@ -387,8 +413,47 @@ begin
   StopServer;
 end;
 
+function TServerAdmin.TryExchange: string;
+begin
+  var Started := Now;
+  var Asked := autofree Ask('exchange');
+  var Deadline := GetTickCount64 + ExchangeSeconds * 1000;
+  repeat
+    { one that was asked for after this one has the same files }
+    var Answer := autofree Status;
+    var Exchange := Answer.O['exchange'];
+    if (Exchange.I['number'] >= Asked.I['exchange']) and Exchange.B['over'] then
+    begin
+      if Exchange.S['error'] = '' then
+        Exit('');
+      var Errors := ErrorsSince(LogFolder, Started);
+      Exit(if Errors = '' then Exchange.S['error'] else Errors);
+    end;
+    if GetTickCount64 > Deadline then
+      Exit(Format('no other worker serves after %d seconds', [ExchangeSeconds]));
+    Sleep(PollMs);
+  until False;
+end;
+
+function TServerAdmin.ExchangeServer: string;
+begin
+  try
+    Result := TryExchange;
+  except
+    on E: Exception do
+      Result := E.Message;
+  end;
+end;
+
 procedure TServerAdmin.Restart;
 begin
+  if IsServing then
+  begin
+    var Fault := ExchangeServer;
+    if Fault <> '' then
+      raise Exception.Create('the server goes on as it was: ' + Fault);
+    Exit;
+  end;
   StopServer;
   Start;
 end;
@@ -400,12 +465,16 @@ begin
   if not HasSupervisor then
   begin
     var Folder := if AQuestion.B['next'] then FServices.Next else FServices.Current;
+    var ProgramFile := FServices.ProgramFile(AQuestion.B['next']);
     var FileName := AQuestion.S['file'];
     if AQuestion.S['command'] = 'describe' then
-      Exit(InspectPackage(TPath.Combine(Folder, FileName), Folder));
-    Exit(InspectConfig(TPath.Combine(ExtractFilePath(FConfigFile), FileName), Folder, AQuestion.B['databases']));
+      Exit(InspectPackage(TPath.Combine(Folder, FileName), Folder, ProgramFile));
+    Exit(InspectConfig(TPath.Combine(ExtractFilePath(FConfigFile), FileName), Folder, AQuestion.B['databases'],
+      ProgramFile));
   end;
 
+  if AQuestion.B['next'] and (FServices.Installation <> '') then
+    AQuestion.S['release'] := FServices.NextRelease;
   var Answer := autofree AskSupervisor(FConfigFile, AQuestion, InspectMs);
   if Answer = nil then
     raise Exception.Create('the supervisor does not answer');
@@ -528,6 +597,8 @@ begin
   { the configuration before it }
   Entry.S['before'] := AStamp;
   Entry.B['services'] := AChange.HasServices;
+  if AChange.HasServices and (FServices.Installation <> '') then
+    Entry.S['release'] := FServices.ReleaseBefore;
   { what a rollback can take back: a secret is not kept anywhere }
   Entry.B['configuration'] := AChange.SecretName = '';
   FHistory.AddChange(Entry);
@@ -606,22 +677,24 @@ begin
   { one that was stopped because it had nothing to serve starts with its first service }
   var MustRestart := (IsActive or ((State = 'stopped') and HasServices and not ServesSomething(ABefore))) and
     not FNoRestart;
+  var GoesOn := (State = 'running') and MustRestart and HasServices and
+    (not AChange.HasServices or (FServices.Installation <> ''));
 
   var HadFile := FileExists(FConfigFile);
   var Stamp := if HadFile then FHistory.Keep(ABefore) else '';
   try
-    if IsActive and MustRestart then
+    if IsActive and MustRestart and not GoesOn then
       StopServer;
     ReplaceFiles(AChange, ABefore);
   except
     { it has taken back what it did }
     UndoSecret;
-    if IsActive and MustRestart then
+    if IsActive and MustRestart and not GoesOn then
       Ask('start').Free;
     raise;
   end;
 
-  var Fault := if MustRestart and HasServices then StartServer else '';
+  var Fault := if GoesOn then ExchangeServer else if MustRestart and HasServices then StartServer else '';
   if Fault = '' then
   begin
     FSecretFile := '';
@@ -638,7 +711,10 @@ begin
   FReport.A['errors'].Add(HideSecrets(Fault));
   FReport.S['result'] := ResultTakenBack;
   try
-    StopServer;
+    { not when another address of the same port was the change: the server had to leave its own for it }
+    GoesOn := GoesOn and IsServing;
+    if not GoesOn then
+      StopServer;
     if AChange.HasServices then
       FServices.PutPreviousBack;
     if HadFile then
@@ -648,9 +724,9 @@ begin
     UndoSecret;
     { one that did not run before is tried as it was, and not waited for }
     Fault := '';
-    if State = 'running' then
+    if (State = 'running') and not GoesOn then
       Fault := StartServer
-    else if IsActive then
+    else if IsActive and not GoesOn then
       Ask('start').Free;
     FReport.S['server'] := if Fault = '' then 'as before' else 'does not run as before either: ' + Fault;
   except
@@ -672,7 +748,7 @@ begin
   if AChange.SecretName <> '' then
     Paths := Paths + ['secret ' + AChange.SecretName];
   if AChange.HasServices then
-    Paths := Paths + ['the services folder'];
+    Paths := Paths + [if FServices.Installation <> '' then 'release ' + FServices.NextRelease else 'the services folder'];
   for var Path in Paths do
     FReport.A['changed'].Add(Path);
   if Length(Paths) = 0 then
@@ -699,6 +775,8 @@ begin
     end;
     if ReadText <> Text then
       raise ERefusedChange.CreateFmt('%s was changed by somebody else meanwhile', [FConfigFile]);
+    if AChange.HasServices then
+      FServices.Seal;
     PutInPlace(AChange, Text, Paths);
   finally
     { nothing to do after a change that was made }
@@ -1008,6 +1086,42 @@ begin
     end);
 end;
 
+function TServerAdmin.Releases: TJsonObject;
+begin
+  if FServices.Installation = '' then
+    raise ERefusedChange.Create('this server has no releases: it was started without --installation');
+  Result := TJsonObject.Create;
+  FServices.ListReleases(Result.A['releases']);
+end;
+
+procedure TServerAdmin.ChooseRelease(const AName: string);
+begin
+  var Fault := FServices.Choose(AName);
+  if Fault <> '' then
+    raise ERefusedChange.CreateFmt('release %s: %s', [AName, Fault]);
+end;
+
+procedure TServerAdmin.UseRelease(const AName: string);
+begin
+  Change('release use ' + AName,
+    procedure
+    begin
+      if FServices.Installation = '' then
+        raise ERefusedChange.Create('this server has no releases: it was started without --installation');
+      if SameText(AName, CurrentRelease(FServices.Installation)) then
+      begin
+        FReport.S['result'] := ResultDone;
+        FReport.S['server'] := 'nothing to change';
+        Exit;
+      end;
+      ChooseRelease(AName);
+      var Coming := Default(TChange);
+      Coming.Text := ReadText;
+      Coming.HasServices := True;
+      Apply(Coming);
+    end);
+end;
+
 procedure TServerAdmin.Rollback(const AStamp: string);
 begin
   Change('rollback' + (if AStamp = '' then '' else ' ' + AStamp),
@@ -1028,7 +1142,9 @@ begin
           raise ERefusedChange.Create('there is no change to take back');
         Coming.Text := if Last.S['before'] = '' then EmptyConfig else FHistory.TextOf(Last.S['before']);
         Coming.HasServices := Last.B['services'];
-        if Coming.HasServices then
+        if Coming.HasServices and (FServices.Installation <> '') then
+          ChooseRelease(Last.S['release'])
+        else if Coming.HasServices then
         begin
           if not DirectoryExists(FServices.Previous) then
             raise ERefusedChange.CreateFmt('the services of before are not in %s any more', [FServices.Previous]);

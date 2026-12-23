@@ -5,6 +5,7 @@ Needs lumi, the platform library and lumiserver (source/server/host) built.
 """
 from concurrent.futures import ThreadPoolExecutor
 import copy
+import hashlib
 import http.client
 import json
 import os
@@ -175,6 +176,64 @@ def test_run(project):
     check(process.returncode == 0 and 'run: ok' in text, 'Ctrl+Break ends both in order', f'{process.returncode} {text[-400:]}')
 
 
+def test_package(project):
+    """what lumi package makes runs somewhere else, without anything of bin"""
+    stray = project / 'out' / 'dist' / 'releases' / '0.9' / 'old.fpl'
+    stray.parent.mkdir(parents=True)
+    stray.write_bytes(b'old')
+    settings = json.loads((project / 'Stock.lumiproj').read_text(encoding='utf-8'))
+    settings['versionInfo'] = {'version': '1.2.0'}
+    settings['package'] = {'files': ['README.md', 'config/*.json'], 'exclude': ['services/config/*']}
+    (project / 'Stock.lumiproj').write_text(json.dumps(settings), encoding='utf-8')
+    code, report = lumi('package', project)
+    dist = project / 'out' / 'dist'
+    check(code == 0 and Path(report['package']['dist']) == dist, 'package: made', str(errors(report)))
+    if code != 0:
+        return
+    release = dist / 'releases' / '1.2.0'
+    files = {path.relative_to(release).as_posix(): path for path in release.rglob('*') if path.is_file()}
+    listed = json.loads(files.pop('manifest.json').read_text(encoding='utf-8'))
+    check(listed == {'release': '1.2.0', 'files': {name: hashlib.sha256(path.read_bytes()).hexdigest()
+                                                   for name, path in files.items()}}, 'package: the manifest has every file')
+    check({'lumiserver.exe', 'lumiserverctl.exe', 'serverconsole.fpl', 'server.fpl', 'lumisqlite.dll', 'services/Stock.fpl',
+           'services/README.md'} <= set(files) and not {'services/config/server.json', 'vcl.fpl', 'servertesting.fpl'} & set(files),
+          'package: the files of a server', str(sorted(files)))
+    check(not stray.parent.exists() and (dist / 'current.txt').read_text(encoding='utf-8').strip() == '1.2.0',
+          'package: nothing of a release before')
+    code, report = lumi('package', project, '--eject')
+    check(code == 1 and 'LUMI0040' in str(errors(report)), 'package: no installer script', str(errors(report)))
+
+    root = WORK / 'my server'
+    shutil.move(dist, root)
+    config = root / 'config' / 'server.json'
+    config.write_text(config.read_text(encoding='utf-8').replace('8080', '0'), encoding='utf-8')
+    release = root / 'releases' / '1.2.0'
+    environment = dict(os.environ, PATH=os.path.join(os.environ['SystemRoot'], 'System32'))
+    output = WORK / 'package.txt'
+    with open(output, 'wb') as written:
+        server = subprocess.Popen([str(release / 'lumiserver.exe'), 'supervise', str(config), '--installation', str(root)],
+                                  stdout=written, stderr=subprocess.STDOUT, env=environment,
+                                  creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
+    try:
+        status, end = {}, time.time() + 30
+        while time.time() < end and not status.get('worker', {}).get('ready'):
+            time.sleep(0.2)
+            run = subprocess.run([str(release / 'lumiserverctl.exe'), 'status', '--config', str(config), '--json'],
+                                 capture_output=True, env=environment, timeout=30)
+            status = json.loads(run.stdout) if run.returncode == 0 else {}
+        check(status.get('release') == '1.2.0' and status.get('state') == 'running', 'package: runs where it was put',
+              str(status) + output.read_text(encoding='utf-8', errors='replace')[-600:])
+        if status.get('worker'):
+            connection = http.client.HTTPConnection('127.0.0.1', status['worker']['port'], timeout=10)
+            connection.request('GET', '/stock')
+            check(connection.getresponse().status == 401, 'package: nobody comes in without a token')
+            connection.close()
+    finally:
+        if server.poll() is None:
+            server.send_signal(signal.CTRL_BREAK_EVENT)
+            server.wait(30)
+
+
 def test_changes(project):
     """the published document is made to say what the service does not do (any more)"""
     published = project / 'openapi.json'
@@ -272,14 +331,16 @@ def main():
     check(code == 0 and (project / 'openapi.json').exists(), 'the template builds, its client is made', str(errors(report)))
     if code != 0:
         return
-    changed = WORK / 'Changed'
+    changed, packed = WORK / 'Changed', WORK / 'Packed'
     shutil.copytree(project, changed / 'Stock')
+    shutil.copytree(project, packed / 'Stock')
 
     def test_tests():
         code, report = lumi('tests', project / 'tests')
         check(code == 0, "the template's tests", str(report)[:600])
-    with ThreadPoolExecutor(5) as pool:
+    with ThreadPoolExecutor(6) as pool:
         for result in [pool.submit(test) for test in (test_tests, lambda: test_run(project), lambda: test_changes(changed / 'Stock'),
+                                                      lambda: test_package(packed / 'Stock'),
                                                       test_document, test_broken)]:
             try:
                 result.result()

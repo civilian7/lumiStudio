@@ -12,19 +12,34 @@ uses
 {$ENDREGION}
 
 type
-  { the services folder with the one to come and the one of before beside it }
+  { The services folder with the one to come and the one of before beside it. In an installation with releases
+    (Server.Releases) a change makes another release, <name>+1, and the one of before stays as it is }
   TServicesFolder = record
   strict private
-    FCurrent: string;
+    FFolder: string;
+    { '' for a server without releases }
+    FInstallation: string;
+    FNextRelease, FReleaseBefore: string;
+    { the release this change made: gone again unless it runs }
+    FMadeRelease: string;
+    function ServicesOf(const ARelease: string): string;
+    procedure PrepareRelease(const ASource: string);
+    procedure NameRelease(const AName: string);
+    function GetCurrent: string;
     function GetNext: string;
     function GetPrevious: string;
     { the one before Previous while a change is made: a change that is taken back must not cost it }
     function Older: string;
     procedure PutOlderBack;
   public
+    { AFolder: of the services, or an installation }
     constructor Create(const AFolder: string);
     { the folder to come: the files of ASource, with the permissions and the label of the one that runs }
     procedure Prepare(const ASource: string);
+    { a release that is there as the one to come; '' or what is wrong with it }
+    function Choose(const ARelease: string): string;
+    { nothing changes in the folder to come after this }
+    procedure Seal;
     { what a change leaves behind when it is over }
     procedure DropRest;
     { the server must not run: its files are in use. A folder kept busy by somebody (a virus scanner) is tried again }
@@ -33,7 +48,15 @@ type
     procedure PutPreviousBack;
     { a change broken off between its two renames left no folder }
     procedure Repair;
-    property Current: string read FCurrent;
+    { the lumiserver.exe that belongs to the folder, '' for the one beside this program }
+    function ProgramFile(ANext: Boolean): string;
+    { name, current, complete (it has a manifest) }
+    procedure ListReleases(AEntries: TJsonArray);
+    property Installation: string read FInstallation;
+    property NextRelease: string read FNextRelease;
+    { the one PutNextInPlace took out of its place }
+    property ReleaseBefore: string read FReleaseBefore;
+    property Current: string read GetCurrent;
     property Next: string read GetNext;
     property Previous: string read GetPrevious;
   end;
@@ -70,7 +93,8 @@ uses
   System.IOUtils,
   Winapi.Windows,
   Winapi.AclAPI,
-  Server.Inspection;
+  Server.Inspection,
+  Server.Releases;
 {$ENDREGION}
 
 const
@@ -125,17 +149,29 @@ begin
     TDirectory.Delete(AFolder, True);
 end;
 
-{ with what is in the folders below }
-procedure CopyFiles(const ASource, ATarget: string);
+{ with what is in the folders below; ASkipped: a folder that is not taken along }
+procedure CopyFiles(const ASource, ATarget: string; const ASkipped: string = '');
 begin
   for var FileName in TDirectory.GetFiles(ASource) do
     TFile.Copy(FileName, TPath.Combine(ATarget, ExtractFileName(FileName)));
   for var Folder in TDirectory.GetDirectories(ASource) do
   begin
-    var Target := TPath.Combine(ATarget, ExtractFileName(ExcludeTrailingPathDelimiter(Folder)));
+    var Name := ExtractFileName(ExcludeTrailingPathDelimiter(Folder));
+    if SameText(Name, ASkipped) then
+      Continue;
+    var Target := TPath.Combine(ATarget, Name);
     TDirectory.CreateDirectory(Target);
     CopyFiles(Folder, Target);
   end;
+end;
+
+{ a new folder with the permissions and the label of AModel }
+procedure MakeFolderLike(const AModel, AFolder: string);
+begin
+  if not CreateDir(AFolder) then
+    raise EInOutError.CreateFmt('%s cannot be made: %s', [AFolder, SysErrorMessage(GetLastError)]);
+  { before the files: they take theirs from the folder }
+  CopyAccess(AModel, AFolder);
 end;
 
 procedure ReplaceText(const AFileName, AText: string);
@@ -154,17 +190,92 @@ end;
 
 constructor TServicesFolder.Create(const AFolder: string);
 begin
-  FCurrent := ExcludeTrailingPathDelimiter(AFolder);
+  FFolder := ExcludeTrailingPathDelimiter(AFolder);
+  if IsInstallation(FFolder) then
+    FInstallation := FFolder;
+end;
+
+function TServicesFolder.ServicesOf(const ARelease: string): string;
+begin
+  Result := TPath.Combine(ReleaseFolder(FInstallation, ARelease), ReleaseServices);
+end;
+
+function TServicesFolder.GetCurrent: string;
+begin
+  Result := if FInstallation <> '' then ServicesOf(CurrentRelease(FInstallation)) else FFolder;
+end;
+
+function TServicesFolder.ProgramFile(ANext: Boolean): string;
+begin
+  Result := '';
+  if FInstallation <> '' then
+    Result := TPath.Combine(ReleaseFolder(FInstallation, if ANext then FNextRelease else CurrentRelease(FInstallation)),
+      ServerProgram);
+end;
+
+procedure TServicesFolder.ListReleases(AEntries: TJsonArray);
+begin
+  var Running := CurrentRelease(FInstallation);
+  for var Folder in TDirectory.GetDirectories(TPath.Combine(FInstallation, ReleasesFolder)) do
+  begin
+    var Entry := AEntries.AddObject;
+    Entry.S['name'] := ExtractFileName(ExcludeTrailingPathDelimiter(Folder));
+    Entry.B['current'] := SameText(Entry.S['name'], Running);
+    Entry.B['complete'] := FileExists(TPath.Combine(Folder, ReleaseManifest));
+  end;
+end;
+
+procedure TServicesFolder.PrepareRelease(const ASource: string);
+begin
+  DropRest;
+  var Running := CurrentRelease(FInstallation);
+  var Base := Running.Split(['+'])[0];
+  var Number := 1;
+  while DirectoryExists(ReleaseFolder(FInstallation, Format('%s+%d', [Base, Number]))) do
+    Inc(Number);
+  FNextRelease := Format('%s+%d', [Base, Number]);
+
+  var Model := ReleaseFolder(FInstallation, Running);
+  var Folder := ReleaseFolder(FInstallation, FNextRelease);
+  MakeFolderLike(Model, Folder);
+  FMadeRelease := FNextRelease;
+  CopyFiles(Model, Folder, ReleaseServices);
+  { until Seal it is none that could run }
+  System.SysUtils.DeleteFile(TPath.Combine(Folder, ReleaseManifest));
+  MakeFolderLike(Current, Next);
+  CopyFiles(ASource, Next);
+end;
+
+function TServicesFolder.Choose(const ARelease: string): string;
+begin
+  try
+    Result := FindReleaseFault(ReleaseFolder(FInstallation, ARelease));
+    FNextRelease := ARelease;
+  except
+    on E: EArgumentException do
+      Result := E.Message;
+  end;
+end;
+
+procedure TServicesFolder.Seal;
+begin
+  if FMadeRelease <> '' then
+    WriteReleaseManifest(ReleaseFolder(FInstallation, FMadeRelease), FMadeRelease);
+end;
+
+procedure TServicesFolder.NameRelease(const AName: string);
+begin
+  ReplaceText(TPath.Combine(FInstallation, CurrentReleaseFile), AName + sLineBreak);
 end;
 
 function TServicesFolder.GetNext: string;
 begin
-  Result := FCurrent + NextFolder;
+  Result := if FInstallation <> '' then ServicesOf(FNextRelease) else FFolder + NextFolder;
 end;
 
 function TServicesFolder.GetPrevious: string;
 begin
-  Result := FCurrent + PreviousFolder;
+  Result := FFolder + PreviousFolder;
 end;
 
 function TServicesFolder.Older: string;
@@ -174,23 +285,32 @@ end;
 
 procedure TServicesFolder.Repair;
 begin
-  if not DirectoryExists(FCurrent) and DirectoryExists(Previous) then
-    RenameFolder(Previous, FCurrent);
+  if (FInstallation = '') and not DirectoryExists(FFolder) and DirectoryExists(Previous) then
+    RenameFolder(Previous, FFolder);
 end;
 
 procedure TServicesFolder.Prepare(const ASource: string);
 begin
+  if FInstallation <> '' then
+  begin
+    PrepareRelease(ASource);
+    Exit;
+  end;
   DropFolder(Next);
-  ForceDirectories(FCurrent);
-  if not CreateDir(Next) then
-    raise EInOutError.CreateFmt('%s cannot be made: %s', [Next, SysErrorMessage(GetLastError)]);
-  { before the files: they take theirs from the folder }
-  CopyAccess(FCurrent, Next);
+  ForceDirectories(FFolder);
+  MakeFolderLike(FFolder, Next);
   CopyFiles(ASource, Next);
 end;
 
 procedure TServicesFolder.DropRest;
 begin
+  if FInstallation <> '' then
+  begin
+    if (FMadeRelease <> '') and not SameText(FMadeRelease, CurrentRelease(FInstallation)) then
+      DropFolder(ReleaseFolder(FInstallation, FMadeRelease));
+    FMadeRelease := '';
+    Exit;
+  end;
   DropFolder(Next);
   DropFolder(Older);
 end;
@@ -203,15 +323,21 @@ end;
 
 procedure TServicesFolder.PutNextInPlace;
 begin
+  if FInstallation <> '' then
+  begin
+    FReleaseBefore := CurrentRelease(FInstallation);
+    NameRelease(FNextRelease);
+    Exit;
+  end;
   DropFolder(Older);
   if DirectoryExists(Previous) then
     RenameFolder(Previous, Older);
   try
-    RenameFolder(FCurrent, Previous);
+    RenameFolder(FFolder, Previous);
     try
-      RenameFolder(Next, FCurrent);
+      RenameFolder(Next, FFolder);
     except
-      RenameFolder(Previous, FCurrent);
+      RenameFolder(Previous, FFolder);
       raise;
     end;
   except
@@ -222,8 +348,13 @@ end;
 
 procedure TServicesFolder.PutPreviousBack;
 begin
-  RenameFolder(FCurrent, Next);
-  RenameFolder(Previous, FCurrent);
+  if FInstallation <> '' then
+  begin
+    NameRelease(FReleaseBefore);
+    Exit;
+  end;
+  RenameFolder(FFolder, Next);
+  RenameFolder(Previous, FFolder);
   PutOlderBack;
 end;
 

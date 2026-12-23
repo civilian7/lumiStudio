@@ -3,8 +3,8 @@ program lumiserver;
 { Runs the services of a configuration, each in a package (.fpl) of the services folder.
 
     lumiserver run       [server.json] [--services <folder>] [--developer]
-    lumiserver supervise [server.json] [--services <folder>]
-    lumiserver service   [server.json] [--services <folder>]
+    lumiserver supervise [server.json] [--services <folder> | --installation <folder>]
+    lumiserver service   [server.json] [--services <folder> | --installation <folder>]
     lumiserver check     [server.json] [--services <folder>] [--databases] [--json] [--openapi <file>]
     lumiserver describe  <package.fpl> [--services <folder>] [--json] [--openapi <file>]
 
@@ -13,7 +13,8 @@ program lumiserver;
   process of its own, starts it again when it dies and answers over its pipe; service is the same under the service
   manager of Windows. check looks at the configuration and the services without serving, --databases asks each database
   too; describe shows what a package has, without a configuration; both write the services' OpenAPI document. (worker is how the supervisor starts the server.)
-  The services folder is services\ beside this program. Exit codes: 0 stopped or in order, 1 nothing started, 2 requests
+  The services folder is services\ beside this program; an installation has a folder for each release and runs the one its
+  current.txt names (Server.Releases). Exit codes: 0 stopped or in order, 1 nothing started, 2 requests
   cut off at the stop, 3 wrong command line. }
 
 uses
@@ -23,6 +24,7 @@ uses
   Server.Host,
   Server.Log,
   Server.OpenApi,
+  Server.Releases,
   Server.Supervisor,
   Server.WindowsService,
   Server.Loader;
@@ -35,8 +37,8 @@ const
   Usage =
     '''
     lumiserver run       [server.json] [--services <folder>] [--developer]
-    lumiserver supervise [server.json] [--services <folder>]
-    lumiserver service   [server.json] [--services <folder>]
+    lumiserver supervise [server.json] [--services <folder> | --installation <folder>]
+    lumiserver service   [server.json] [--services <folder> | --installation <folder>]
     lumiserver check     [server.json] [--services <folder>] [--databases] [--json] [--openapi <file>]
     lumiserver describe  <package.fpl> [--services <folder>] [--json] [--openapi <file>]
     ''';
@@ -44,7 +46,7 @@ const
 type
   TCommandLine = record
     Command, FileName, LogFolder, OpenApiFile, ServicesFolder: string;
-    AsJson, ForDeveloper, WithDatabases: Boolean;
+    AsJson, ForDeveloper, TakesSockets, WithDatabases: Boolean;
     { False: it is not one of the usage's }
     function Read: Boolean;
   end;
@@ -67,6 +69,15 @@ begin
       Inc(Place);
       ServicesFolder := ExpandFileName(ParamStr(Place));
     end
+    else if (Argument = '--installation') and ((Command = 'supervise') or (Command = 'service')) and
+      (Place < ParamCount) then
+    begin
+      Inc(Place);
+      ServicesFolder := ExpandFileName(ParamStr(Place));
+      { without its current.txt it would be taken for a services folder }
+      if not IsInstallation(ServicesFolder) then
+        Result := False;
+    end
     else if (Argument = '--log') and (Command = 'worker') and (Place < ParamCount) then
     begin
       Inc(Place);
@@ -79,6 +90,8 @@ begin
     end
     else if (Argument = '--json') and ((Command = 'check') or (Command = 'describe')) then
       AsJson := True
+    else if (Argument = '--sockets') and (Command = 'worker') then
+      TakesSockets := True
     else if (Argument = '--developer') and (Command = 'run') then
       ForDeveloper := True
     else if (Argument = '--databases') and (Command = 'check') then
@@ -132,7 +145,7 @@ begin
         Result := LoadPackageFile(FileName, ServicesFolder);
       end, Line.OpenApiFile)
   else if Line.Command = 'worker' then
-    Result := RunWorker(ExpandFileName(FileName), ServicesFolder, Line.LogFolder, Load)
+    Result := RunWorker(ExpandFileName(FileName), ServicesFolder, Line.LogFolder, Load, Line.TakesSockets)
   else if Line.Command = 'supervise' then
     Result := RunSupervisor(ExpandFileName(FileName), ServicesFolder, LoadConsole)
   else

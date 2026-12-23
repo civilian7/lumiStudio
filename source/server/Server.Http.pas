@@ -8,7 +8,8 @@ interface
 uses
   System.SysUtils,
   Server.Config,
-  Server.Pipeline;
+  Server.Pipeline,
+  Server.Sockets;
 {$ENDREGION}
 
 type
@@ -19,14 +20,21 @@ type
     FServer: TObject;
     { what keeps it: it counts its references, and the first connection to let go of one would free it }
     FServerLife: IInterface;
+    { of the sockets it was given }
+    FAccepting: TArray<TAcceptThread>;
   public
     { both stay the caller's and must outlive the listener }
     constructor Create(AConfig: TServerConfig; APipeline: TServicePipeline);
     destructor Destroy; override;
     { takes the address; raises when it cannot }
     procedure Open;
+    { the address is taken: serves on duplicates of its sockets (TListenSockets.ShareWith) }
+    procedure Accept(const ASockets: TArray<string>);
     { no new connection; what is connected stays }
     procedure StopListening;
+    { closes the connections nothing is asked on; how many there are }
+    function CloseIdle: Integer;
+    function Connections: Integer;
     { True when every answer made has left }
     function WaitUntilSent(ASeconds: Integer): Boolean;
     procedure Close;
@@ -183,8 +191,33 @@ begin
       [FConfig.Listen.address, FConfig.Listen.port]);
 end;
 
+procedure THttpListener.Accept(const ASockets: TArray<string>);
+begin
+  var Server := FServer as TPipelineHttpServer;
+  for var Shared in ASockets do
+    FAccepting := FAccepting + [TAcceptThread.Create(Shared,
+      procedure(ASocket: TSocketHandle)
+      begin
+        Server.Adopt(ASocket);
+      end)];
+end;
+
+function THttpListener.Connections: Integer;
+begin
+  Result := (FServer as TPipelineHttpServer).ConnectionsCount;
+end;
+
+function THttpListener.CloseIdle: Integer;
+begin
+  (FServer as TPipelineHttpServer).CloseIdleConnections;
+  Result := Connections;
+end;
+
 procedure THttpListener.StopListening;
 begin
+  for var Thread in FAccepting do
+    Thread.Free;
+  FAccepting := nil;
   (FServer as TPipelineHttpServer).CloseAllListens;
 end;
 
@@ -199,13 +232,15 @@ end;
 
 procedure THttpListener.Close;
 begin
-  if FServer <> nil then
-    (FServer as TPipelineHttpServer).Stop;
+  if FServer = nil then
+    Exit;
+  StopListening;
+  (FServer as TPipelineHttpServer).Stop;
 end;
 
 function THttpListener.Port: Integer;
 begin
-  Result := (FServer as TPipelineHttpServer).Port;
+  Result := if Length(FAccepting) > 0 then FAccepting[0].Port else (FServer as TPipelineHttpServer).Port;
 end;
 
 end.

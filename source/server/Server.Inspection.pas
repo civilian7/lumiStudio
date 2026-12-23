@@ -17,9 +17,11 @@ const
   PreviousFolder = '.prev';
   ServerProgram = 'lumiserver.exe';
 
-{ the report, the caller's to free. Raises when the process gives none }
-function InspectConfig(const AConfigFile, AServicesFolder: string; AWithDatabases: Boolean): TJsonObject;
-function InspectPackage(const APackageFile, AServicesFolder: string): TJsonObject;
+{ the report, the caller's to free. Raises when the process gives none. AProgram: the lumiserver.exe that will run it, ''
+  for the one beside this program }
+function InspectConfig(const AConfigFile, AServicesFolder: string; AWithDatabases: Boolean;
+  const AProgram: string = ''): TJsonObject;
+function InspectPackage(const APackageFile, AServicesFolder: string; const AProgram: string = ''): TJsonObject;
 
 implementation
 
@@ -33,10 +35,10 @@ const
   LongestMs = 60000;
 
 { lumiserver itself, or the one beside this program }
-function RunInspection(const AArguments, AFolder: string): TJsonObject;
+function RunInspection(const AProgram, AArguments, AFolder: string): TJsonObject;
 begin
   var Output := '';
-  var ProgramFile := ExtractFilePath(ParamStr(0)) + ServerProgram;
+  var ProgramFile := if AProgram <> '' then AProgram else ExtractFilePath(ParamStr(0)) + ServerProgram;
   var Code := RunLowered('"' + ProgramFile + '" ' + AArguments + ' --json', AFolder, LongestMs, Output);
 
   { what a service writes to the console by itself comes before the report }
@@ -57,16 +59,17 @@ begin
     raise Exception.CreateFmt('the check broke off with %d: %s', [Code, Output.Trim]);
 end;
 
-function InspectConfig(const AConfigFile, AServicesFolder: string; AWithDatabases: Boolean): TJsonObject;
+function InspectConfig(const AConfigFile, AServicesFolder: string; AWithDatabases: Boolean;
+  const AProgram: string): TJsonObject;
 begin
-  Result := RunInspection(Format('check "%s" --services "%s"%s', [AConfigFile,
+  Result := RunInspection(AProgram, Format('check "%s" --services "%s"%s', [AConfigFile,
     ExcludeTrailingPathDelimiter(AServicesFolder), if AWithDatabases then ' --databases' else '']),
     ExtractFilePath(AConfigFile));
 end;
 
-function InspectPackage(const APackageFile, AServicesFolder: string): TJsonObject;
+function InspectPackage(const APackageFile, AServicesFolder: string; const AProgram: string): TJsonObject;
 begin
-  Result := RunInspection(Format('describe "%s" --services "%s"', [APackageFile,
+  Result := RunInspection(AProgram, Format('describe "%s" --services "%s"', [APackageFile,
     ExcludeTrailingPathDelimiter(AServicesFolder)]), ExtractFilePath(APackageFile));
 end;
 

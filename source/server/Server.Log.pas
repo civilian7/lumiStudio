@@ -25,17 +25,19 @@ uses
   System.SyncObjs,
   System.IOUtils,
   System.Log,
+  Winapi.Windows,
   Server.Secrets;
 {$ENDREGION}
 
 type
   TServerLogHandler = class(TInterfacedObject, ILogHandler)
   strict private
-    FFile: TFileStream;
+    FFile: THandleStream;
     FFileName: string;
     FFolder: string;
     FGuard: TCriticalSection;
     FName: string;
+    procedure CloseFile;
     procedure WriteToFile(const ALine: string; ATime: TDateTime);
   public
     constructor Create(const AFolder, AName: string);
@@ -69,12 +71,19 @@ begin
   inherited Destroy;
 end;
 
+procedure TServerLogHandler.CloseFile;
+begin
+  if FFile <> nil then
+    CloseHandle(FFile.Handle);
+  FreeAndNil(FFile);
+  FFileName := '';
+end;
+
 procedure TServerLogHandler.Close;
 begin
   FGuard.Enter;
   try
-    FreeAndNil(FFile);
-    FFileName := '';
+    CloseFile;
   finally
     FGuard.Leave;
   end;
@@ -90,11 +99,14 @@ begin
   var FileName := TPath.Combine(FFolder, FName + '-' + FormatDateTime('yyyy-mm-dd', ATime) + '.log');
   if FileName <> FFileName then
   begin
-    FreeAndNil(FFile);
+    CloseFile;
     ForceDirectories(FFolder);
-    FFile := TFileStream.Create(FileName, if FileExists(FileName) then fmOpenWrite or fmShareDenyWrite
-      else fmCreate or fmShareDenyWrite);
-    FFile.Seek(0, soEnd);
+    { opened to append: while one worker follows another both write, each line at the end the file has by then }
+    var Opened := CreateFile(PChar(FileName), FILE_APPEND_DATA, FILE_SHARE_READ or FILE_SHARE_WRITE, nil, OPEN_ALWAYS,
+      FILE_ATTRIBUTE_NORMAL, 0);
+    if Opened = INVALID_HANDLE_VALUE then
+      RaiseLastOSError;
+    FFile := THandleStream.Create(Opened);
     FFileName := FileName;
   end;
   var Bytes := TEncoding.UTF8.GetBytes(ALine + sLineBreak);

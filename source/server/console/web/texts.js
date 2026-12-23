@@ -38,6 +38,7 @@ const TEXTS = {
   lastMinutes: ['최근 10분', 'Last 10 minutes'], lastHour: ['최근 1시간', 'Last hour'], lastDay: ['최근 하루', 'Last day'], lastWeek: ['최근 7일', 'Last 7 days'],
 
   action: ['작업', 'Action'], changed: ['바뀐 항목', 'Changed'], result: ['결과', 'Result'], noHistory: ['아직 바꾼 것이 없습니다', 'No changes yet'],
+  releases: ['판', 'Releases'], useRelease: ['이 판으로', 'Use this one'], noManifest: ['배포 목록 없음', 'No manifest'],
   undoLast: ['마지막 변경 되돌리기', 'Undo the last change'], backBefore: ['이 변경 전 설정으로', 'Back to before this'],
   done: ['적용됨', 'Applied'], checked: ['이상 없음', 'In order'], refused: ['거절됨', 'Refused'], 'taken back': ['되돌림', 'Taken back'], broken: ['되돌리지 못함', 'Not taken back'], failed: ['실패', 'Failed'],
 

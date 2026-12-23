@@ -31,6 +31,8 @@ const
     lumiserverctl service add <file.fpl> [--settings <file.json>] [--with <shared.fpl>]
     lumiserverctl service replace <file.fpl> [--with <shared.fpl>]
     lumiserverctl service enable | disable | remove <name>
+    lumiserverctl release list
+    lumiserverctl release use <name>             a server started with --installation
     lumiserverctl db list
     lumiserverctl db test [<name>]
     lumiserverctl db set <name> [--uri <address>] [--max-pool <count>] [--secret <name>]
@@ -79,6 +81,7 @@ type
     procedure RunConsole;
     procedure RunServerCommand;
     procedure RunService;
+    procedure RunRelease;
     procedure RunDatabase;
     procedure RunSecret;
     procedure RunLog;
@@ -232,6 +235,8 @@ begin
   var Status := autofree FAdmin.Status;
   Status.Remove('ok');
   var Text := Status.S['state'] + '  ' + Status.S['config'];
+  if Status.Contains('release') then
+    Text := Text + '  release ' + Status.S['release'];
   if Status.Contains('worker') then
   begin
     var Worker := Status.O['worker'];
@@ -394,6 +399,30 @@ begin
   SayChange;
 end;
 
+procedure TControlProgram.RunRelease;
+begin
+  if Word(1) = 'use' then
+  begin
+    Expect(3, 3, ['--dry-run', '--no-restart']);
+    FAdmin.UseRelease(Word(2));
+    SayChange;
+    Exit;
+  end;
+  if Word(1) <> 'list' then
+    raise EUsage.Create('release ' + Word(1) + ' is no command');
+
+  Expect(2, 2, []);
+  var Listed := autofree FAdmin.Releases;
+  var Text := '';
+  for var I := 0 to Listed.A['releases'].Count - 1 do
+  begin
+    var Release := Listed.A['releases'].O[I];
+    Text := Text + (if Text = '' then '' else sLineBreak) + (if Release.B['current'] then '* ' else '  ') +
+      Release.S['name'] + (if Release.B['complete'] then '' else '  no manifest: it does not run');
+  end;
+  Say(Listed, Text);
+end;
+
 procedure TControlProgram.RunDatabase;
 begin
   var Command := Word(1);
@@ -534,7 +563,8 @@ function TControlProgram.ConfigFile: string;
 begin
   if Has('--config') then
     Exit(Option('--config'));
-  for var FileName in ['server.json', ExtractFilePath(ParamStr(0)) + 'config\server.json'] do
+  var Own := ExtractFilePath(ParamStr(0));
+  for var FileName in ['server.json', Own + 'config\server.json', Own + '..\..\config\server.json'] do
     if FileExists(FileName) then
       Exit(FileName);
   raise EUsage.Create('there is no server.json here: --config <server.json>');
@@ -544,8 +574,8 @@ function TControlProgram.Run: Integer;
 begin
   ReadCommandLine;
   var Command := Word(0);
-  if not Contains(['console', 'status', 'start', 'stop', 'restart', 'check', 'service', 'db', 'secret', 'log', 'history', 'rollback',
-    'apply'], Command) then
+  if not Contains(['console', 'status', 'start', 'stop', 'restart', 'check', 'service', 'release', 'db', 'secret', 'log',
+    'history', 'rollback', 'apply'], Command) then
     raise EUsage.Create(if Command = '' then 'a command is needed' else Command + ' is no command');
 
   FAdmin := TServerAdmin.Create(ConfigFile, Option('--services'));
@@ -554,6 +584,7 @@ begin
   case Command of
     'console': RunConsole;
     'service': RunService;
+    'release': RunRelease;
     'db': RunDatabase;
     'secret': RunSecret;
     'log': RunLog;
