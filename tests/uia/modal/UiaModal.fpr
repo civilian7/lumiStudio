@@ -1,7 +1,8 @@
 program UiaModal;
 
 { A button, a tool bar's and a menu's item that each open a modal dialog, for modal.ps1: UI Automation's Invoke comes
-  back at once and the program goes on answering while the dialog is open. }
+  back at once and the program goes on answering while the dialog is open. And lists shown inside the window: a tool
+  bar's drop-down and a combo box's. }
 
 uses
   System.SysUtils,
@@ -10,6 +11,7 @@ uses
   Vcl.Themes,
   Vcl.Bar,
   Vcl.Buttons,
+  Vcl.ComboBox,
   Vcl.Labels;
 
 type
@@ -19,6 +21,8 @@ type
     FToolBar: TToolBar;
     FButton: TButton;
     FResultLabel: TLabel;
+    FCombo: TComboBox;
+    procedure ComboChanged(ASender: TObject);
     procedure OpenDialog(ASender: TObject);
     procedure SayQuick(ASender: TObject);
   public
@@ -46,6 +50,17 @@ begin
       OpenDialog(nil);
     end);
   DialogTool.Caption := 'ToolDialog';
+  var Choices := FToolBar.AddDropdown('Choices');
+  Choices.SubItems.Add('FirstChoice',
+    procedure
+    begin
+      FResultLabel.Caption := 'chose first';
+    end);
+  Choices.SubItems.Add('ChoiceDialog',
+    procedure
+    begin
+      OpenDialog(nil);
+    end);
 
   FButton := TButton.Create(Self);
   FButton.Parent := Self;
@@ -53,10 +68,25 @@ begin
   FButton.Caption := 'ButtonDialog';
   FButton.OnClick := OpenDialog;
 
+  FCombo := TComboBox.Create(Self);
+  FCombo.Parent := Self;
+  FCombo.Name := 'Fruit';
+  FCombo.SetBounds(160, 90, 160, 26);
+  FCombo.Items.Add('Apple');
+  FCombo.Items.Add('Pear');
+  FCombo.Items.Add('Plum');
+  FCombo.ItemIndex := 0;
+  FCombo.OnChange := ComboChanged;
+
   FResultLabel := TLabel.Create(Self);
   FResultLabel.Parent := Self;
   FResultLabel.SetBounds(20, 130, 200, 24);
   FResultLabel.Caption := 'nothing yet';
+end;
+
+procedure TMainWindow.ComboChanged(ASender: TObject);
+begin
+  FResultLabel.Caption := 'fruit ' + IntToStr(FCombo.ItemIndex) + ' ' + FCombo.Text;
 end;
 
 procedure TMainWindow.SayQuick(ASender: TObject);
