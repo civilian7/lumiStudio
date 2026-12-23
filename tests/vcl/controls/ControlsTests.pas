@@ -38,6 +38,7 @@ uses
   Vcl.Edit,
   Vcl.GridPanel,
   Vcl.OtpInput,
+  Vcl.Breadcrumb,
   Vcl.CalendarOptions,
   Vcl.MonthCalendar,
   Vcl.DateTimePicker,
@@ -102,7 +103,8 @@ type
     procedure PressKey(Sender: TObject);
     { a dialog with a list focused, an OK and a Cancel button: what the key closes it with (mrAbort: it did not) }
     function ClosedBy(AFocused: TControlClass; AKey: Word): Integer;
-    { an event, not a test }
+    { events, not tests }
+    procedure PathClicked(ASender: TObject; AIndex: Integer; AItem: TBreadcrumbItem);
     procedure RefuseCell(ASender: TObject; AItem: TGridPlacementItem; var AText: string; var AAccept: Boolean);
   published
     procedure DataText_KeepsAmpersand;
@@ -150,6 +152,8 @@ type
     procedure GridPanel_ControlStaysInItsCell;
     { a cell with an EditClass makes its editor when it is edited; a control placed before stays (2026-12-24) }
     procedure GridPanel_EditorMadeForTheCell;
+    { a press comes while nothing is painted: the items were measured only while the form paints, so none was hit (2026-12-24) }
+    procedure Breadcrumb_ClickHitsTheItem;
     procedure NavView_CompactKeysOpenTheSubItems;
     procedure Dialog_HasOneTitleBar;
     procedure Dialog_KeysReachItsButtons;
@@ -2465,6 +2469,45 @@ procedure TControlsTests.RefuseCell(ASender: TObject; AItem: TGridPlacementItem;
 begin
   AAccept := AText <> 'no';
   AText := AText.ToUpper;
+end;
+
+procedure TControlsTests.PathClicked(ASender: TObject; AIndex: Integer; AItem: TBreadcrumbItem);
+begin
+  FNavClicks := FNavClicks + IntToStr(AIndex) + ';';
+end;
+
+procedure TControlsTests.Breadcrumb_ClickHitsTheItem;
+begin
+  FNavClicks := '';
+  var Host := TForm.CreateNew(nil);
+  try
+    Host.Position := poDesigned;
+    Host.SetBounds(-20000, 0, 500, 300);
+    var Path := TBreadcrumb.Create(Host);
+    Path.Parent := Host;
+    Path.SetBounds(0, 0, 400, 30);
+    { an icon without a text, as a file window's first one }
+    Path.Items.Add('', 'home');
+    Path.Items.Add('Documents');
+    Path.Items.Add('Reports');
+    Path.OnItemClick := PathClicked;
+    Host.Show;
+
+    { across the strip: each item in turn, nothing between them or after the last }
+    for var X := 0 to 399 do
+      if X mod 4 = 0 then
+      begin
+        SendMessage(Host.Handle, WM_LBUTTONDOWN, MK_LBUTTON, (15 shl 16) or X);
+        SendMessage(Host.Handle, WM_LBUTTONUP, 0, (15 shl 16) or X);
+      end;
+    var Runs := '';
+    for var Part in FNavClicks.Split([';']) do
+      if (Part <> '') and not Runs.EndsWith(Part) then
+        Runs := Runs + Part;
+    Chk.AreEqual('012', Runs, FNavClicks);
+  finally
+    Host.Free;
+  end;
 end;
 
 procedure TControlsTests.GridPanel_EditorMadeForTheCell;
