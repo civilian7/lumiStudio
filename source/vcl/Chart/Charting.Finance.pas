@@ -58,7 +58,7 @@ type
 /// <param name="ABoxSize">벽돌 1개의 가격 폭. 0 이하면 빈 결과.</param>
 /// <returns>시간 순서의 벽돌 배열.</returns>
 /// <remarks>반전에 추가 폭을 요구하지 않는 기본 Renko(브릭 경계 기준 1박스).</remarks>
-function CPRenko(const APrices: TArray<Double>; ABoxSize: Double): TArray<TChartRenkoBrick>;
+function RenkoBricks(const APrices: TArray<Double>; ABoxSize: Double): TArray<TChartRenkoBrick>;
 
 /// <summary>
 ///   가격 시계열을 Kagi 선 정점들로 변환한다. 방향과 반대로 AReversal 이상 움직이면
@@ -68,7 +68,7 @@ function CPRenko(const APrices: TArray<Double>; ABoxSize: Double): TArray<TChart
 /// <param name="AReversal">방향 전환에 필요한 최소 반전 폭. 0 이하·비유한이면 빈 결과.</param>
 /// <remarks>NaN·±Inf 가격은 건너뛴다.</remarks>
 /// <returns>꺾임 정점 배열(선으로 연결해 그린다).</returns>
-function CPKagi(const APrices: TArray<Double>; AReversal: Double): TArray<TChartKagiPoint>;
+function KagiLines(const APrices: TArray<Double>; AReversal: Double): TArray<TChartKagiPoint>;
 
 /// <summary>
 ///   가격 시계열을 Point&amp;Figure 컬럼들로 변환한다. 같은 방향이면 컬럼을 연장하고,
@@ -80,7 +80,7 @@ function CPKagi(const APrices: TArray<Double>; AReversal: Double): TArray<TChart
 /// <remarks>NaN·±Inf 가격과 가격/박스폭이 1e15 를 넘는 값은 건너뛴다. 가격 범위가 박스
 /// 100000 칸을 넘으면(박스폭이 너무 작으면) 그릴 수 없는 양이라 빈 결과.</remarks>
 /// <returns>컬럼 배열(좌→우 순서).</returns>
-function CPPointFigure(const APrices: TArray<Double>; ABoxSize: Double;
+function PointFigureColumns(const APrices: TArray<Double>; ABoxSize: Double;
   AReversal: Integer = 3): TArray<TChartPnFColumn>;
 
 /// <summary>
@@ -89,7 +89,7 @@ function CPPointFigure(const APrices: TArray<Double>; ABoxSize: Double;
 /// </summary>
 /// <param name="APrices">종가 시계열.</param>
 /// <returns>겹치지 않는 박스 배열(좌→우).</returns>
-function CPDarvas(const APrices: TArray<Double>): TArray<TChartDarvasBox>;
+function DarvasBoxes(const APrices: TArray<Double>): TArray<TChartDarvasBox>;
 
 implementation
 
@@ -98,7 +98,7 @@ uses
   System.Math;
 {$ENDREGION}
 
-function CPRenko(const APrices: TArray<Double>; ABoxSize: Double): TArray<TChartRenkoBrick>;
+function RenkoBricks(const APrices: TArray<Double>; ABoxSize: Double): TArray<TChartRenkoBrick>;
 const
   // 브릭 수 안전 상한 — 오염 데이터(Inf/1e300)나 극소 boxSize 로 인한 무한루프/OOM 차단.
   MAX_BRICKS = 1000000;
@@ -190,7 +190,7 @@ begin
   end;
 end;
 
-function CPKagi(const APrices: TArray<Double>; AReversal: Double): TArray<TChartKagiPoint>;
+function KagiLines(const APrices: TArray<Double>; AReversal: Double): TArray<TChartKagiPoint>;
 begin
   Result := nil;
   if (Length(APrices) < 2) or not (AReversal > 0) or IsInfinite(AReversal) then
@@ -306,7 +306,7 @@ begin
   SetLength(Result, LCount);
 end;
 
-function CPPointFigure(const APrices: TArray<Double>; ABoxSize: Double;
+function PointFigureColumns(const APrices: TArray<Double>; ABoxSize: Double;
   AReversal: Integer): TArray<TChartPnFColumn>;
 const
   // 박스 인덱스(가격/박스폭)의 안전 한계 — Int64·Double 정밀도 안에서만 센다.
@@ -441,7 +441,7 @@ begin
   SetLength(Result, LCount);
 end;
 
-function CPDarvas(const APrices: TArray<Double>): TArray<TChartDarvasBox>;
+function DarvasBoxes(const APrices: TArray<Double>): TArray<TChartDarvasBox>;
 begin
   Result := nil;
   var LN := Length(APrices);

@@ -15,7 +15,7 @@ uses
 /// font-family, font-size, font-weight. 알 수 없는 셀렉터·속성은 조용히 무시한다(향후 호환).</summary>
 /// <param name="ACss">CSS 스타일시트 문자열. 빈 문자열이면 아무 동작도 하지 않는다.</param>
 /// <param name="AFigure">스타일을 적용할 대상 figure.</param>
-procedure CPApplyCss(const ACss: string; AFigure: TChartFigure);
+procedure ApplyCss(const ACss: string; AFigure: TChartFigure);
 
 implementation
 
@@ -88,7 +88,7 @@ end;
 // color/background-color 값 파싱 — 실패 시 ADefault 유지
 function ParseCssColor(const AValue: string; ADefault: TChartColor): TChartColor;
 begin
-  Result := CPParseColor(AValue, ADefault);
+  Result := ParseColor(AValue, ADefault);
 end;
 
 // 길이 값 파싱 — 'px'/'pt' 접미어 제거, 로케일 무관 숫자 파싱(콤마→점).
@@ -344,7 +344,7 @@ begin
   // 그 외 셀렉터는 미지원 — 향후 호환을 위해 조용히 무시
 end;
 
-procedure CPApplyCss(const ACss: string; AFigure: TChartFigure);
+procedure ApplyCss(const ACss: string; AFigure: TChartFigure);
 begin
   if ACss.Trim = '' then
   begin

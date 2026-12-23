@@ -92,7 +92,7 @@ begin
   for var F := 0 to LNF - 1 do
   begin
       // 주의: NaN·무한·정수 범위 밖 인덱스는 건너뛴다 — Round 가 EInvalidOp 를 내 렌더가 멈춘다.
-      if not (CPIsFinite(ATrace.U[F]) and CPIsFinite(ATrace.V[F]) and CPIsFinite(ATrace.W[F])) or
+      if not (IsFinite(ATrace.U[F]) and IsFinite(ATrace.V[F]) and IsFinite(ATrace.W[F])) or
         (Abs(ATrace.U[F]) > MaxInt) or (Abs(ATrace.V[F]) > MaxInt) or (Abs(ATrace.W[F]) > MaxInt) then
       begin
         Continue;
@@ -114,7 +114,7 @@ begin
       var LNj := AScene.Normalize(LPj);
       var LNk := AScene.Normalize(LPk);
       var LNormal := (LNj - LNi).Cross(LNk - LNi).Normalize;
-      var LShade := CPSurfaceShade(LNormal);
+      var LShade := SurfaceShade(LNormal);
 
       var LPri := AScene.ProjectData(LPi);
       var LPrj := AScene.ProjectData(LPj);
@@ -135,10 +135,10 @@ begin
       begin
         // 면의 최대 정점 Z(막대 윗면 높이) 로 색 — 한 막대의 모든 면이 같은 값 색.
         var LZc := Max(ATrace.ZValues[LI], Max(ATrace.ZValues[LJ], ATrace.ZValues[LK]));
-        LFace := CPColorscale(LScale, LZc / LZMax);
+        LFace := ColorscaleAt(LScale, LZc / LZMax);
       end;
 
-      var LShaded := CPScaleBrightness(LFace, LShade);
+      var LShaded := ScaleBrightness(LFace, LShade);
       // 면색의 알파를 base(Fill.Color) 알파로 통일 — colorscale 반투명 지원.
       LShaded := SCArgb((LShaded.Value and $00FFFFFF) or LBaseAlpha);
       APrims.AddTriangle(LPri.Screen, LPrj.Screen, LPrk.Screen,

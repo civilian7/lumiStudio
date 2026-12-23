@@ -60,10 +60,10 @@ uses
 {$ENDREGION}
 
 const
-  CP_GAUGE_BG: TChartColor = (Value: $FFE0E0E0);
-  CP_GAUGE_VAL: TChartColor = (Value: $FF1F77B4);
-  CP_GAUGE_NEEDLE: TChartColor = (Value: $FF333333);
-  CP_GAUGE_TICK: TChartColor = (Value: $FF999999);
+  GAUGE_BG: TChartColor = (Value: $FFE0E0E0);
+  GAUGE_VAL: TChartColor = (Value: $FF1F77B4);
+  GAUGE_NEEDLE: TChartColor = (Value: $FF333333);
+  GAUGE_TICK: TChartColor = (Value: $FF999999);
 
 // 각도(라디안)의 반지름 AR 지점(화면 좌표, y 반전).
 function ArcPt(ACx, ACy, AR: Single; AAngleRad: Double): TPointF;
@@ -94,12 +94,12 @@ begin
   Result := EnsureRange((AValue - AMin) / (AMax - AMin), 0, 1);
 end;
 
-// 분율 AFrac 에서의 색 — Segments 정지점 조회. 비면 CP_GAUGE_VAL.
+// 분율 AFrac 에서의 색 — Segments 정지점 조회. 비면 GAUGE_VAL.
 function SegColorAt(const ASegs: TArray<TChartGaugeSegment>; AFrac: Double): TChartColor;
 begin
   if Length(ASegs) = 0 then
   begin
-    Result := CP_GAUGE_VAL;
+    Result := GAUGE_VAL;
     Exit;
   end;
 
@@ -204,7 +204,7 @@ begin
   end
   else
   begin
-    StrokeArc(ACanvas, LCx, LCy, LBandR, LStartR, LEndR, CP_GAUGE_BG, LThick);
+    StrokeArc(ACanvas, LCx, LCy, LBandR, LStartR, LEndR, GAUGE_BG, LThick);
   end;
 
   // 2) 눈금(스플릿라인 + 보조 틱).
@@ -221,7 +221,7 @@ begin
     begin
       var LP1 := ArcPt(LCx, LCy, LInner, LA);
       var LP2 := ArcPt(LCx, LCy, LInner - LSplitLen, LA);
-      ACanvas.DrawLine(LP1.X, LP1.Y, LP2.X, LP2.Y, CP_GAUGE_TICK, Max(1, LScale * 2));
+      ACanvas.DrawLine(LP1.X, LP1.Y, LP2.X, LP2.Y, GAUGE_TICK, Max(1, LScale * 2));
     end;
 
     // 보조 틱 — 이 주 눈금과 다음 주 눈금 사이.
@@ -233,7 +233,7 @@ begin
         var LTa := LStartR + (LEndR - LStartR) * LTf;
         var LT1 := ArcPt(LCx, LCy, LInner, LTa);
         var LT2 := ArcPt(LCx, LCy, LInner - LTickLen, LTa);
-        ACanvas.DrawLine(LT1.X, LT1.Y, LT2.X, LT2.Y, CP_GAUGE_TICK, Max(1, LScale));
+        ACanvas.DrawLine(LT1.X, LT1.Y, LT2.X, LT2.Y, GAUGE_TICK, Max(1, LScale));
       end;
     end;
   end;
@@ -267,7 +267,7 @@ begin
     var LValAngle := LStartR + (LEndR - LStartR) * LFrac;
 
     // 항목 색 — itemStyle.color > 구간색 > colorway/테마.
-    var LItemCol := CP_GAUGE_VAL;
+    var LItemCol := GAUGE_VAL;
     if LG.HasItemColor then
     begin
       LItemCol := LG.ItemColor;
@@ -280,7 +280,7 @@ begin
     else
     if Length(LVals) > 1 then
     begin
-      LItemCol := CPColorwayAt(Vi);
+      LItemCol := ColorwayAt(Vi);
     end;
 
     if LG.ShowProgress then
@@ -297,7 +297,7 @@ begin
 
     if LG.ShowPointer then
     begin
-      var LNeedleCol := CP_GAUGE_NEEDLE;
+      var LNeedleCol := GAUGE_NEEDLE;
       if LG.HasItemColor or (Length(LG.Segments) > 0) or (Length(LVals) > 1) then
       begin
         LNeedleCol := LItemCol;
@@ -311,7 +311,7 @@ begin
   // 5) 중앙 허브.
   if LG.ShowPointer then
   begin
-    ACanvas.FillCircle(LCx, LCy, Max(3, LR * 0.04), CP_GAUGE_NEEDLE);
+    ACanvas.FillCircle(LCx, LCy, Max(3, LR * 0.04), GAUGE_NEEDLE);
   end;
 
   // 6) detail(값) + title(이름).
@@ -320,7 +320,7 @@ begin
   begin
     var LFrac := GaugeFrac(LVals[Vi], LMin, LMax);
 
-    var LDetCol := CP_GAUGE_NEEDLE;
+    var LDetCol := GAUGE_NEEDLE;
     if LG.HasItemColor then
     begin
       LDetCol := LG.ItemColor;
@@ -333,7 +333,7 @@ begin
     else
     if LMulti then
     begin
-      LDetCol := CPColorwayAt(Vi);
+      LDetCol := ColorwayAt(Vi);
     end;
 
     // 위치 — 항목별 offsetCenter 우선, 없으면 다중=수평 분산 / 단일=시리즈 기본.
@@ -421,13 +421,13 @@ begin
   var LEnd := -Pi * 0.25;
   var LValAngle := LStart + (LEnd - LStart) * LFrac;
 
-  StrokeArc(ACanvas, LCx, LCy, LR, LStart, LEnd, CP_GAUGE_BG, LThick);
-  StrokeArc(ACanvas, LCx, LCy, LR, LStart, LValAngle, CP_GAUGE_VAL, LThick);
+  StrokeArc(ACanvas, LCx, LCy, LR, LStart, LEnd, GAUGE_BG, LThick);
+  StrokeArc(ACanvas, LCx, LCy, LR, LStart, LValAngle, GAUGE_VAL, LThick);
 
   // 바늘
   var LTip := ArcPt(LCx, LCy, LR, LValAngle);
-  ACanvas.DrawLine(LCx, LCy, LTip.X, LTip.Y, CP_GAUGE_NEEDLE, 3);
-  ACanvas.FillCircle(LCx, LCy, 5, CP_GAUGE_NEEDLE);
+  ACanvas.DrawLine(LCx, LCy, LTip.X, LTip.Y, GAUGE_NEEDLE, 3);
+  ACanvas.FillCircle(LCx, LCy, 5, GAUGE_NEEDLE);
 end;
 {$ENDREGION}
 
@@ -459,12 +459,12 @@ begin
   var LBot := LTop + LThick;
 
   // 배경 트랙 + 값 채움
-  ACanvas.FillRect(TRectF.Create(LLeft, LTop, LLeft + LTrackW, LBot), CP_GAUGE_BG);
-  ACanvas.FillRect(TRectF.Create(LLeft, LTop, LLeft + LTrackW * LFrac, LBot), CP_GAUGE_VAL);
+  ACanvas.FillRect(TRectF.Create(LLeft, LTop, LLeft + LTrackW, LBot), GAUGE_BG);
+  ACanvas.FillRect(TRectF.Create(LLeft, LTop, LLeft + LTrackW * LFrac, LBot), GAUGE_VAL);
 
   // 값 위치 마커(세로선)
   var LMx := LLeft + LTrackW * LFrac;
-  ACanvas.DrawLine(LMx, LTop - LThick * 0.3, LMx, LBot + LThick * 0.3, CP_GAUGE_NEEDLE, 3);
+  ACanvas.DrawLine(LMx, LTop - LThick * 0.3, LMx, LBot + LThick * 0.3, GAUGE_NEEDLE, 3);
 end;
 {$ENDREGION}
 
@@ -512,13 +512,13 @@ begin
   end
   else
   begin
-    ACanvas.FillRect(TRectF.Create(LLeft, LTop, LLeft + LTrackW, LBot), CP_GAUGE_BG);
+    ACanvas.FillRect(TRectF.Create(LLeft, LTop, LLeft + LTrackW, LBot), GAUGE_BG);
   end;
 
   // measure 값 막대 — 트랙 중앙 얇게(두께 40%), min~measure.
   var LMeasureFrac := GaugeFrac(LMeasure, LMin, LMax);
   var LBarThick := LThick * 0.40;
-  var LBarColor := CP_GAUGE_VAL;
+  var LBarColor := GAUGE_VAL;
   if LG.HasItemColor then
   begin
     LBarColor := LG.ItemColor;
@@ -532,7 +532,7 @@ begin
   begin
     var LTargetFrac := GaugeFrac(ATrace.Y[1], LMin, LMax);
     var LTx := LLeft + LTrackW * LTargetFrac;
-    ACanvas.DrawLine(LTx, LTop - LThick * 0.25, LTx, LBot + LThick * 0.25, CP_GAUGE_NEEDLE, 3);
+    ACanvas.DrawLine(LTx, LTop - LThick * 0.25, LTx, LBot + LThick * 0.25, GAUGE_NEEDLE, 3);
   end;
 end;
 {$ENDREGION}

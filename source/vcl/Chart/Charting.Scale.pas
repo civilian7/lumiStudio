@@ -16,7 +16,7 @@ uses
 ///   기본 '#,##0.######'). AUnit 으로 K/M/B 축약(값을 나누고 접미사 부착; cptuAuto 는 크기 자동).
 ///   천 단위 구분자 ',' · 소수점 '.' 고정.
 /// </summary>
-function CPFormatAxisValue(AValue: Double; const AMask: string; AUnit: TChartTickUnit): string;
+function FormatAxisValue(AValue: Double; const AMask: string; AUnit: TChartTickUnit): string;
 
 type
   /// <summary>
@@ -146,9 +146,9 @@ end;
 
 const
   // 픽셀 좌표의 절댓값 상한 — Single 이 담을 수 있는 크기 안쪽.
-  CP_MAX_PIXEL = 3.0e38;
+  MAX_PIXEL = 3.0e38;
   // 이보다 좁은 반폭 도메인은 퇴화로 본다(픽셀/폭 계수가 Double 을 넘친다).
-  CP_MIN_HALF_SPAN = 1e-300;
+  MIN_HALF_SPAN = 1e-300;
 
 { 주의: Map 이 Double 을 Single 로 줄일 때 3.4e38 을 넘으면 Inf 가 된다(부동소수 예외를 켠
   호스트에서는 EOverflow 로 그리기가 멎는다). 깊이 줌한 축에 먼 값 하나만 있어도 그 점·막대가
@@ -161,14 +161,14 @@ begin
     Result := AValue;
   end
   else
-  if AValue > CP_MAX_PIXEL then
+  if AValue > MAX_PIXEL then
   begin
-    Result := CP_MAX_PIXEL;
+    Result := MAX_PIXEL;
   end
   else
-  if AValue < -CP_MAX_PIXEL then
+  if AValue < -MAX_PIXEL then
   begin
-    Result := -CP_MAX_PIXEL;
+    Result := -MAX_PIXEL;
   end
   else
   begin
@@ -197,7 +197,7 @@ var
   // (틱마다 TFormatSettings 레코드를 재구성하던 비용 제거)
   GAxisFmt: TFormatSettings;
 
-function CPFormatAxisValue(AValue: Double; const AMask: string; AUnit: TChartTickUnit): string;
+function FormatAxisValue(AValue: Double; const AMask: string; AUnit: TChartTickUnit): string;
 begin
   var LDivisor := 1.0;
   var LSuffix := '';
@@ -286,7 +286,7 @@ begin
   // 반폭으로 잰다 — ±1e308 양끝이면 DomainMax - DomainMin 이 넘쳐 Inf, 계수가 0 이 된다.
   // 비정규 수 크기의 폭은 계수 계산(픽셀/폭)이 넘치므로 퇴화로 본다.
   var LHalfSpan := DomainMax * 0.5 - DomainMin * 0.5;
-  FDegenerate := Abs(LHalfSpan) < CP_MIN_HALF_SPAN;
+  FDegenerate := Abs(LHalfSpan) < MIN_HALF_SPAN;
   if FDegenerate then
   begin
     FFactor := 0;
@@ -383,16 +383,16 @@ begin
     var LTooFar: Boolean;
     if LAbsF <= 1 then
     begin
-      LTooFar := Abs(LHalfDelta) * LAbsF > CP_MAX_PIXEL * 0.5;
+      LTooFar := Abs(LHalfDelta) * LAbsF > MAX_PIXEL * 0.5;
     end
     else
     begin
-      LTooFar := Abs(LHalfDelta) > CP_MAX_PIXEL / (2 * LAbsF);
+      LTooFar := Abs(LHalfDelta) > MAX_PIXEL / (2 * LAbsF);
     end;
 
     if LTooFar then
     begin
-      Exit(Sign(LHalfDelta) * Sign(FFactor) * CP_MAX_PIXEL);
+      Exit(Sign(LHalfDelta) * Sign(FFactor) * MAX_PIXEL);
     end;
   end;
 

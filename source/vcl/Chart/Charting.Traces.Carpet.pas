@@ -30,8 +30,8 @@ uses
 {$ENDREGION}
 
 const
-  CP_CARPET_LINE: TChartColor = (Value: $FF4C78A8);
-  CP_CARPET_WIDTH = 1.2;
+  CARPET_LINE: TChartColor = (Value: $FF4C78A8);
+  CARPET_WIDTH = 1.2;
 
 {$REGION 'TChartCarpetRenderer'}
 procedure TChartCarpetRenderer.Render(const ATrace: TChartTrace; const ACtx: TChartRenderContext;
@@ -75,7 +75,7 @@ begin
       end;
     end;
 
-    ACanvas.StrokePath(CP_CARPET_LINE, CP_CARPET_WIDTH);
+    ACanvas.StrokePath(CARPET_LINE, CARPET_WIDTH);
   end;
 
   // 상수 b 격자선 — 각 b열을 a 방향으로 잇는다
@@ -96,7 +96,7 @@ begin
       end;
     end;
 
-    ACanvas.StrokePath(CP_CARPET_LINE, CP_CARPET_WIDTH);
+    ACanvas.StrokePath(CARPET_LINE, CARPET_WIDTH);
   end;
 end;
 {$ENDREGION}

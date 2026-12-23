@@ -199,12 +199,12 @@ begin
         var LN10 := AScene.Normalize(LP10);
         var LN01 := AScene.Normalize(LP01);
         var LNormal := (LN10 - LN00).Cross(LN01 - LN00).Normalize;
-        var LShade := CPSurfaceShade(LNormal);
+        var LShade := SurfaceShade(LNormal);
 
         // 셀 평균값 색
         var LAvgZ := (LZ00 + LZ10 + LZ11 + LZ01) * 0.25;
-        var LBase := CPColorscale(ATrace.Colorscale, (LAvgZ - LZMin) / (LZMax - LZMin));
-        var LColor := CPScaleBrightness(LBase, LShade);
+        var LBase := ColorscaleAt(ATrace.Colorscale, (LAvgZ - LZMin) / (LZMax - LZMin));
+        var LColor := ScaleBrightness(LBase, LShade);
 
         var LPr00 := AScene.ProjectData(LP00);
         var LPr10 := AScene.ProjectData(LP10);

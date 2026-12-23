@@ -42,7 +42,7 @@ begin
     Exit;
   end;
 
-  var LHalf := CPBandPx(ACtx.XScale, ATrace.X, LCount) * 0.4;
+  var LHalf := BandPx(ACtx.XScale, ATrace.X, LCount) * 0.4;
   if LHalf < 1 then
   begin
     LHalf := 1;
@@ -51,22 +51,22 @@ begin
   var LRunning: Double := 0;
   for var I := 0 to LCount - 1 do
   begin
-    if not (CPIsFinite(ATrace.X[I]) and CPIsFinite(ATrace.Y[I])) then
+    if not (IsFinite(ATrace.X[I]) and IsFinite(ATrace.Y[I])) then
     begin
       Continue;
     end;
 
     var LStart := LRunning;
     var LEnd := LRunning + ATrace.Y[I];
-    var LColor := CP_DOWN_COLOR;
+    var LColor := DOWN_COLOR;
     if ATrace.Y[I] >= 0 then
     begin
-      LColor := CP_UP_COLOR;
+      LColor := UP_COLOR;
     end;
 
     var LCx := ACtx.XScale.Map(ATrace.X[I]);
-    var LY0 := CPBaselinePx(ACtx.YScale, LStart);
-    var LY1 := CPBaselinePx(ACtx.YScale, LEnd);
+    var LY0 := BaselinePx(ACtx.YScale, LStart);
+    var LY1 := BaselinePx(ACtx.YScale, LEnd);
     ACanvas.FillRect(TRectF.Create(LCx - LHalf, Min(LY0, LY1), LCx + LHalf, Max(LY0, LY1)), LColor);
     LRunning := LEnd;
   end;

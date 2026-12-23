@@ -94,8 +94,8 @@ begin
 
       var LTr := LLineFig.AddScatter(LX, LY, LNames[LRowIdx]);
       LTr.Mode := cptmLinesMarkers;
-      LTr.Line.Color := CPColorwayAt(LRowIdx);
-      LTr.Marker.Color := CPColorwayAt(LRowIdx);
+      LTr.Line.Color := ColorwayAt(LRowIdx);
+      LTr.Marker.Color := ColorwayAt(LRowIdx);
       LTr.Smooth := JBoolOrDef(LSV.ObjectValue, 'smooth', False);
       Inc(LRowIdx);
     end;
@@ -129,7 +129,7 @@ begin
 end;
 
 // 점(px,py)이 삼각형(a,b,c) 내부인가 — barycentric 부호.
-function CPPointInTri(APx, APy, AAx, AAy, ABx, ABy, ACx, ACy: Double): Boolean;
+function PointInTri(APx, APy, AAx, AAy, ABx, ABy, ACx, ACy: Double): Boolean;
 begin
   var LD := (ABy - ACy) * (AAx - ACx) + (ACx - ABx) * (AAy - ACy);
   if Abs(LD) < 1e-12 then
@@ -144,7 +144,7 @@ begin
 end;
 
 // 링(단순 폴리곤, xy)을 ear clipping 으로 삼각분할 → 삼각형 정점 인덱스(0-based, 링 내) 트리플.
-function CPTriangulateRing(const ARing: TArray<TPointF>; ACount: Integer): TArray<Integer>;
+function TriangulateRing(const ARing: TArray<TPointF>; ACount: Integer): TArray<Integer>;
 begin
   Result := nil;
   if ACount < 3 then
@@ -204,7 +204,7 @@ begin
             Continue;
           end;
 
-          if CPPointInTri(ARing[Im].X, ARing[Im].Y, ARing[Ia].X, ARing[Ia].Y,
+          if PointInTri(ARing[Im].X, ARing[Im].Y, ARing[Ia].X, ARing[Ia].Y,
             ARing[Ib].X, ARing[Ib].Y, ARing[Ic].X, ARing[Ic].Y) then
           begin
             LInside := True;
@@ -247,7 +247,7 @@ begin
 end;
 
 // 투영된 링(xy)을 z=0..h 프리즘으로 압출 — mesh 정점/면 배열에 누적(윗면 삼각분할 + 측벽).
-procedure CPExtrudeRing(const ARing: TArray<TPointF>; AHeight: Double;
+procedure ExtrudeRing(const ARing: TArray<TPointF>; AHeight: Double;
   var AVX, AVY, AVZ, AFI, AFJ, AFK: TArray<Double>);
 begin
   var LN := Length(ARing);
@@ -279,7 +279,7 @@ begin
   end;
 
   // 윗면 삼각분할 + 측벽(엣지마다 2 삼각형).
-  var LTris := CPTriangulateRing(ARing, LN);
+  var LTris := TriangulateRing(ARing, LN);
   var LTriN := Length(LTris) div 3;
   var LF := Length(AFI);
   SetLength(AFI, LF + LTriN + 2 * LN);
@@ -380,7 +380,7 @@ begin
         var LH := 0.03 * LHScale;   // 값 없으면 얇은 바닥
         if LHasThis then
         begin
-          LColor := CPColorscale('Viridis', LtNorm);
+          LColor := ColorscaleAt('Viridis', LtNorm);
           LH := (0.05 + 0.95 * LtNorm) * LHScale;
         end;
 
@@ -400,7 +400,7 @@ begin
             LProj[Pi] := PointF(LRaw[Pi].X * LCos, LRaw[Pi].Y);
           end;
 
-          CPExtrudeRing(LProj, LH, LVX, LVY, LVZ, LFcI, LFcJ, LFcK);
+          ExtrudeRing(LProj, LH, LVX, LVY, LVZ, LFcI, LFcJ, LFcK);
         end;
 
         if Length(LVX) > 0 then
@@ -485,7 +485,7 @@ begin
         LProj[Pi] := PointF(LRaw[Pi].X * ACos, LRaw[Pi].Y);
       end;
 
-      CPExtrudeRing(LProj, 0.015 * AMaxSpan, LBVX, LBVY, LBVZ, LBFI, LBFJ, LBFK);
+      ExtrudeRing(LProj, 0.015 * AMaxSpan, LBVX, LBVY, LBVZ, LBFI, LBFJ, LBFK);
     end;
 
     if Length(LBVX) > 0 then
@@ -527,7 +527,7 @@ begin
         end
         else
         if (AData.Values[R].Typ = jdtArray) and (AData.Values[R].ArrayValue.Count >= 3)
-          and (AData.Values[R].ArrayValue.Values[2].Typ in CP_JSON_NUMERIC) then
+          and (AData.Values[R].ArrayValue.Values[2].Typ in JSON_NUMERIC) then
         begin
           Lv := (AData.Values[R].ArrayValue.Values[2]).FloatValue;
         end;
@@ -555,7 +555,7 @@ begin
         if (AData.Values[R].Typ = jdtArray) and (AData.Values[R].ArrayValue.Count >= 3) then
         begin
           var LA := AData.Values[R].ArrayValue;
-          if (LA.Values[0].Typ in CP_JSON_NUMERIC) and (LA.Values[1].Typ in CP_JSON_NUMERIC) and (LA.Values[2].Typ in CP_JSON_NUMERIC) then
+          if (LA.Values[0].Typ in JSON_NUMERIC) and (LA.Values[1].Typ in JSON_NUMERIC) and (LA.Values[2].Typ in JSON_NUMERIC) then
           begin
             Lx := LA.Values[0].FloatValue * LCos;
             Ly := LA.Values[1].FloatValue;
@@ -593,10 +593,10 @@ begin
           var LCFI: TArray<Double>;
           var LCFJ: TArray<Double>;
           var LCFK: TArray<Double>;
-          CPExtrudeRing(LRing, LH, LCVX, LCVY, LCVZ, LCFI, LCFJ, LCFK);
+          ExtrudeRing(LRing, LH, LCVX, LCVY, LCVZ, LCFI, LCFJ, LCFK);
           if Length(LCVX) > 0 then
           begin
-            AFigure.AddMesh3D(LCVX, LCVY, LCVZ, LCFI, LCFJ, LCFK, '').Fill.Color := CPColorscale('Jet', LtNorm);
+            AFigure.AddMesh3D(LCVX, LCVY, LCVZ, LCFI, LCFJ, LCFK, '').Fill.Color := ColorscaleAt('Jet', LtNorm);
           end;
         end;
       end;
@@ -671,14 +671,14 @@ begin
         end;
 
         var LPt := LCoords.Values[K].ArrayValue;
-        if (LPt.Count < Max(2, ADims)) or not (LPt.Values[0].Typ in CP_JSON_NUMERIC)
-          or not (LPt.Values[1].Typ in CP_JSON_NUMERIC) then
+        if (LPt.Count < Max(2, ADims)) or not (LPt.Values[0].Typ in JSON_NUMERIC)
+          or not (LPt.Values[1].Typ in JSON_NUMERIC) then
         begin
           Continue;
         end;
 
         var LZv := 0.0;
-        if (ADims >= 3) and (LPt.Values[2].Typ in CP_JSON_NUMERIC) then
+        if (ADims >= 3) and (LPt.Values[2].Typ in JSON_NUMERIC) then
         begin
           LZv := LPt.Values[2].FloatValue;
         end;
@@ -735,12 +735,12 @@ begin
         if (AData.Values[R].Typ = jdtArray) and (AData.Values[R].ArrayValue.Count >= 2) then
         begin
           var LA := AData.Values[R].ArrayValue;
-          if (LA.Values[0].Typ in CP_JSON_NUMERIC) and (LA.Values[1].Typ in CP_JSON_NUMERIC) then
+          if (LA.Values[0].Typ in JSON_NUMERIC) and (LA.Values[1].Typ in JSON_NUMERIC) then
           begin
             LPx := LA.Values[0].FloatValue * LCos;
             LPy := LA.Values[1].FloatValue;
             LHasPos := True;
-            if (LA.Count >= 3) and (LA.Values[2].Typ in CP_JSON_NUMERIC) then
+            if (LA.Count >= 3) and (LA.Values[2].Typ in JSON_NUMERIC) then
             begin
               Lval := LA.Values[2].FloatValue;
             end;
@@ -814,7 +814,7 @@ begin
           LZ[I] := (0.08 + 0.7 * LtNorm) * LHScale;
           if LHasAnyVal then
           begin
-            LColors[I] := CPColorscale('Jet', LtNorm);
+            LColors[I] := ColorscaleAt('Jet', LtNorm);
           end;
         end;
       end;
@@ -907,8 +907,8 @@ begin
         var LB := LCoords.Values[Si + 1].ArrayValue;
         // 주의: 숫자가 아닌 칸(문자열·null)에 FloatValue 를 쓰면 변환 예외다 — 그 구간은 건너뛴다.
         if (LA.Count < 2) or (LB.Count < 2)
-          or not (LA.Values[0].Typ in CP_JSON_NUMERIC) or not (LA.Values[1].Typ in CP_JSON_NUMERIC)
-          or not (LB.Values[0].Typ in CP_JSON_NUMERIC) or not (LB.Values[1].Typ in CP_JSON_NUMERIC) then
+          or not (LA.Values[0].Typ in JSON_NUMERIC) or not (LA.Values[1].Typ in JSON_NUMERIC)
+          or not (LB.Values[0].Typ in JSON_NUMERIC) or not (LB.Values[1].Typ in JSON_NUMERIC) then
         begin
           Continue;
         end;
@@ -958,7 +958,7 @@ end;
 function ResolveGeo3DJson(ASeries, ARoot: TJsonObject): string;
 begin
   Result := JStrOrDef(ASeries, 'geoJson', JStrOrDef(ARoot, 'geoJson', ''));
-  if (Result = '') and Assigned(GCPGeoJsonResolver) then
+  if (Result = '') and Assigned(GGeoJsonResolver) then
   begin
     var LName := JStrOrDef(ASeries, 'map', '');
     if LName = '' then
@@ -972,7 +972,7 @@ begin
 
     if LName <> '' then
     begin
-      Result := GCPGeoJsonResolver(LName);
+      Result := GGeoJsonResolver(LName);
     end;
   end;
 end;
@@ -1074,8 +1074,8 @@ begin
     end;
 
     var LP := AData.Values[I].ArrayValue;
-    if (LP.Count < 3) or not (LP.Values[0].Typ in CP_JSON_NUMERIC)
-      or not (LP.Values[1].Typ in CP_JSON_NUMERIC) or not (LP.Values[2].Typ in CP_JSON_NUMERIC) then
+    if (LP.Count < 3) or not (LP.Values[0].Typ in JSON_NUMERIC)
+      or not (LP.Values[1].Typ in JSON_NUMERIC) or not (LP.Values[2].Typ in JSON_NUMERIC) then
     begin
       Continue;
     end;
@@ -1103,7 +1103,7 @@ begin
   end;
 
   var LV := AEncode.Values[AKey];
-  if LV.Typ in CP_JSON_NUMERIC then
+  if LV.Typ in JSON_NUMERIC then
   begin
     Result := LV.IntValue;
   end
@@ -1189,7 +1189,7 @@ begin
         var LCS := JStrOrDef(LIS.ObjectValue, 'color', '');
         if LCS <> '' then
         begin
-          LColor := CPParseColor(LCS, SCArgb(0));
+          LColor := ParseColor(LCS, SCArgb(0));
           Result := True;
         end;
       end;
@@ -1200,8 +1200,8 @@ begin
       Continue;
     end;
 
-    if (LArr.Count < 3) or not (LArr.Values[0].Typ in CP_JSON_NUMERIC)
-      or not (LArr.Values[1].Typ in CP_JSON_NUMERIC) or not (LArr.Values[2].Typ in CP_JSON_NUMERIC) then
+    if (LArr.Count < 3) or not (LArr.Values[0].Typ in JSON_NUMERIC)
+      or not (LArr.Values[1].Typ in JSON_NUMERIC) or not (LArr.Values[2].Typ in JSON_NUMERIC) then
     begin
       Continue;
     end;
@@ -1381,7 +1381,7 @@ begin
 
       var LTr := LSub.AddScatter(LX, LY);
       LTr.Mode := cptmLines;
-      LTr.Line.Color := CPColorwayAt(LCi);
+      LTr.Line.Color := ColorwayAt(LCi);
       AFigure.SubPlots.Add(LSub);
     end;
   end;
@@ -1445,7 +1445,7 @@ begin
   Result := False;
   AMargin := Default(TChartMargin);
 
-  if AVal.Typ in CP_JSON_NUMERIC then
+  if AVal.Typ in JSON_NUMERIC then
   begin
     var LN := AVal.FloatValue;
     AMargin.Top := LN;
@@ -1460,7 +1460,7 @@ begin
     var LVals: TArray<Double> := [];
     for var LE in AVal.ArrayValue do
     begin
-      if LE.Typ in CP_JSON_NUMERIC then
+      if LE.Typ in JSON_NUMERIC then
       begin
         LVals := LVals + [LE.FloatValue];
       end;
@@ -1520,7 +1520,7 @@ const
   CMaxEpochMs = 253402300800000.0;
 begin
   Result := False;
-  if AVal.Typ in CP_JSON_NUMERIC then
+  if AVal.Typ in JSON_NUMERIC then
   begin
     var LMs := AVal.FloatValue;
     { 주의: TDateTime 범위 안의 숫자는 <b>이미 날짜</b>로 보고 그대로 둔다 — 변환해 둔 option(일 단위 X)을
@@ -1593,7 +1593,7 @@ begin
     var LBg := JStrOrDef(LChart, 'backgroundColor', '');
     if LBg <> '' then
     begin
-      AFigure.Layout.PaperColor := CPParseColor(LBg, AFigure.Layout.PaperColor);
+      AFigure.Layout.PaperColor := ParseColor(LBg, AFigure.Layout.PaperColor);
     end;
 
     // 외부마진 → OuterMargin
@@ -1615,7 +1615,7 @@ begin
     var LBorderColor := JStrOrDef(LChart, 'borderColor', '');
     if LBorderColor <> '' then
     begin
-      AFigure.Layout.BorderColor := CPParseColor(LBorderColor, AFigure.Layout.BorderColor);
+      AFigure.Layout.BorderColor := ParseColor(LBorderColor, AFigure.Layout.BorderColor);
       AFigure.Layout.ShowBorder := True;
     end;
 
@@ -1663,7 +1663,7 @@ begin
       var LTColor := JStrOrDef(LTS, 'color', '');
       if LTColor <> '' then
       begin
-        AFigure.Layout.TitleColor := CPParseColor(LTColor, AFigure.Layout.TitleColor);
+        AFigure.Layout.TitleColor := ParseColor(LTColor, AFigure.Layout.TitleColor);
       end;
 
       var LTSize: Double;
@@ -1702,7 +1702,7 @@ begin
       var LSColor := JStrOrDef(LSS, 'color', '');
       if LSColor <> '' then
       begin
-        AFigure.Layout.SubtitleColor := CPParseColor(LSColor, AFigure.Layout.SubtitleColor);
+        AFigure.Layout.SubtitleColor := ParseColor(LSColor, AFigure.Layout.SubtitleColor);
       end;
 
       var LSSize: Double;
@@ -1848,7 +1848,7 @@ begin
           var LSpRow := LSpSrc.Values[R].ArrayValue;
           for var C := 0 to High(LSpDims) do
           begin
-            if (C < LSpRow.Count) and (LSpRow.Values[C].Typ in CP_JSON_NUMERIC) then
+            if (C < LSpRow.Count) and (LSpRow.Values[C].Typ in JSON_NUMERIC) then
             begin
               LSpCols[C][R] := LSpRow.Values[C].FloatValue;
             end
@@ -1867,10 +1867,10 @@ begin
   end;
 
   // geo-svg — 루트 geosvg:'<name>' → SVG 리졸버로 XML 해석 후 rasterize.
-  if (ARoot.Values['geosvg'].Typ = jdtString) and Assigned(GCPSvgResolver) then
+  if (ARoot.Values['geosvg'].Typ = jdtString) and Assigned(GSvgResolver) then
   begin
     var LSvgName := ARoot.Values['geosvg'].Value;
-    var LSvgXml := GCPSvgResolver(LSvgName);
+    var LSvgXml := GSvgResolver(LSvgName);
     if LSvgXml <> '' then
     begin
       AFigure.AddGeoSvg(LSvgXml, LSvgName);
@@ -2236,7 +2236,7 @@ begin
   // 차트 배경(root backgroundColor) → PaperColor. 파이프라인이 전체를 이 색으로 Clear.
   if ARoot.Values['backgroundColor'].Typ = jdtString then
   begin
-    AFigure.Layout.PaperColor := CPParseColor(ARoot.Values['backgroundColor'].Value, AFigure.Layout.PaperColor);
+    AFigure.Layout.PaperColor := ParseColor(ARoot.Values['backgroundColor'].Value, AFigure.Layout.PaperColor);
   end;
 
   // 로드 애니메이션(라인/영역 왼→오 reveal) — 기본 off, 차트가 "animation":true 로 명시할 때만 켠다.
@@ -2309,12 +2309,12 @@ begin
   // geo 컴포넌트(베이스 맵) — coordinateSystem='geo' 산점/라인 오버레이용
   var LGeoMapTrace: TChartTrace := nil;
   var LGeoComp := ARoot.Values['geo'];
-  if (JIsObj(LGeoComp)) and Assigned(GCPGeoJsonResolver) then
+  if (JIsObj(LGeoComp)) and Assigned(GGeoJsonResolver) then
   begin
     var LGeoMapName := JStrOrDef(LGeoComp.ObjectValue, 'map', '');
     if LGeoMapName <> '' then
     begin
-      var LGeoJson := GCPGeoJsonResolver(LGeoMapName);
+      var LGeoJson := GGeoJsonResolver(LGeoMapName);
       if LGeoJson <> '' then
       begin
         LGeoMapTrace := AFigure.AddMap(LGeoJson, nil, nil, 'Viridis');
@@ -2368,7 +2368,7 @@ begin
         begin
           var LTF := AFigure.AddScatter(LFX, LFY, JStrOrDef(LS, 'name', ''));
           LTF.Mode := cptmLines;
-          LTF.Line.Color := CPColorwayAt(Si);
+          LTF.Line.Color := ColorwayAt(Si);
           Continue;
         end;
       end;
@@ -2556,7 +2556,7 @@ begin
                 var LYRows: TArray<Integer>;
                 // 리프/비리프 라벨 모두 커버 인덱스로 확장(비리프 = 하위 리프 전체).
                 if LCoverX.TryGetValue(LMt.Values[0].Value, LXCols) and LCoverY.TryGetValue(LMt.Values[1].Value, LYRows)
-                  and (LMt.Values[2].Typ in CP_JSON_NUMERIC) then
+                  and (LMt.Values[2].Typ in JSON_NUMERIC) then
                 begin
                   var LMVal := LMt.Values[2].FloatValue;
                   for var Cx in LXCols do
@@ -2628,8 +2628,8 @@ begin
                 var LP1 := LCoords.Values[P].ArrayValue;
                 var LP2 := LCoords.Values[P + 1].ArrayValue;
                 if (LP1.Count >= 2) and (LP2.Count >= 2)
-                  and (LP1.Values[0].Typ in CP_JSON_NUMERIC) and (LP1.Values[1].Typ in CP_JSON_NUMERIC)
-                  and (LP2.Values[0].Typ in CP_JSON_NUMERIC) and (LP2.Values[1].Typ in CP_JSON_NUMERIC) then
+                  and (LP1.Values[0].Typ in JSON_NUMERIC) and (LP1.Values[1].Typ in JSON_NUMERIC)
+                  and (LP2.Values[0].Typ in JSON_NUMERIC) and (LP2.Values[1].Typ in JSON_NUMERIC) then
                 begin
                   LFlat[LFn] := LP1.Values[0].FloatValue;
                   LFlat[LFn + 1] := LP1.Values[1].FloatValue;
@@ -2713,7 +2713,7 @@ begin
         LPolarStacks.AddOrSetValue(LStackName, LPBBaseArr);
 
         // itemStyle.color 'transparent' → 알파 0(스페이서, 렌더 스킵)
-        var LPBColor := CPColorwayAt(LPolarColor);
+        var LPBColor := ColorwayAt(LPolarColor);
         var LIS := LS.Values['itemStyle'];
         if (JIsObj(LIS)) and SameText(JStrOrDef(LIS.ObjectValue, 'color', ''), 'transparent') then
         begin
@@ -2799,7 +2799,7 @@ begin
 
           L3Tr.Marker.Color := LRec.Color;
           // 고정 symbolSize 숫자 → 균일 크기.
-          if LS.Values['symbolSize'].Typ in CP_JSON_NUMERIC then
+          if LS.Values['symbolSize'].Typ in JSON_NUMERIC then
           begin
             L3Tr.Marker.Size := LS.Values['symbolSize'].FloatValue;
           end;
@@ -3007,7 +3007,7 @@ begin
           LM3Geo := JStrOrDef(ARoot, 'geoJson', '');
         end;
 
-        if (LM3Geo = '') and Assigned(GCPGeoJsonResolver) then
+        if (LM3Geo = '') and Assigned(GGeoJsonResolver) then
         begin
           var LM3Name := JStrOrDef(LS, 'map', '');
           if LM3Name = '' then
@@ -3021,7 +3021,7 @@ begin
 
           if LM3Name <> '' then
           begin
-            LM3Geo := GCPGeoJsonResolver(LM3Name);
+            LM3Geo := GGeoJsonResolver(LM3Name);
           end;
         end;
 
@@ -3057,7 +3057,7 @@ begin
               LGStart[R] := JNumOrDef(LGo, 'start', 0);
               LGEnd[R] := JNumOrDef(LGo, 'end', 0);
               LGLabel[R] := JStrOrDef(LGo, 'label', '');
-              if LGo.Values['mid'].Typ in CP_JSON_NUMERIC then
+              if LGo.Values['mid'].Typ in JSON_NUMERIC then
               begin
                 LGMid[R] := LGo.Values['mid'].FloatValue;
                 LHasMid := True;
@@ -3215,10 +3215,10 @@ begin
             if LBandArr.Values[R].Typ = jdtArray then
             begin
               var LB := LBandArr.Values[R].ArrayValue;
-              if (LB.Count >= 2) and (LB.Values[0].Typ in CP_JSON_NUMERIC) then
+              if (LB.Count >= 2) and (LB.Values[0].Typ in JSON_NUMERIC) then
               begin
                 LSegs[R].Stop := LB.Values[0].FloatValue;
-                LSegs[R].Color := CPParseColor(LB.Values[1].Value, SCArgb($FFDDDDDD));
+                LSegs[R].Color := ParseColor(LB.Values[1].Value, SCArgb($FFDDDDDD));
               end;
             end;
           end;
@@ -3432,13 +3432,13 @@ begin
               if (LRow.Typ = jdtArray) and (LRow.ArrayValue.Count >= 2) then
               begin
                 var LVArr := LRow.ArrayValue;
-                if LVArr.Values[0].Typ in CP_JSON_NUMERIC then
+                if LVArr.Values[0].Typ in JSON_NUMERIC then
                 begin
                   LCuX[LCuNx] := LVArr.Values[0].FloatValue;
                   Inc(LCuNx);
                 end;
 
-                if LVArr.Values[1].Typ in CP_JSON_NUMERIC then
+                if LVArr.Values[1].Typ in JSON_NUMERIC then
                 begin
                   LCuY[LCuNy] := LVArr.Values[1].FloatValue;
                   Inc(LCuNy);
@@ -3486,7 +3486,7 @@ begin
               end;
 
               LAMin := JNumOrDef(LAng, 'min', 0);
-              if LAng.Values['max'].Typ in CP_JSON_NUMERIC then
+              if LAng.Values['max'].Typ in JSON_NUMERIC then
               begin
                 LAMax := LAng.Values['max'].FloatValue;
               end;
@@ -3495,7 +3495,7 @@ begin
             if Assigned(LRad) then
             begin
               LRMin := JNumOrDef(LRad, 'min', 0);
-              if LRad.Values['max'].Typ in CP_JSON_NUMERIC then
+              if LRad.Values['max'].Typ in JSON_NUMERIC then
               begin
                 LRMax := LRad.Values['max'].FloatValue;
               end;
@@ -3573,7 +3573,7 @@ begin
           begin
             var LVmMin := JNumOrDef(LVmObj, 'min', 0);
             var LVmMax := -1.0;
-            if LVmObj.Values['max'].Typ in CP_JSON_NUMERIC then
+            if LVmObj.Values['max'].Typ in JSON_NUMERIC then
             begin
               LVmMax := LVmObj.Values['max'].FloatValue;
             end;
@@ -3649,7 +3649,7 @@ begin
                     var LTi: Integer;
                     if LNameIdx.TryGetValue(LTr.Values[2].Value, LSi)
                       and LTimeIdx.TryGetValue(LTr.Values[0].Value, LTi)
-                      and (LTr.Values[1].Typ in CP_JSON_NUMERIC) then
+                      and (LTr.Values[1].Typ in JSON_NUMERIC) then
                     begin
                       LSeries[LSi][LTi] := LTr.Values[1].FloatValue;
                     end;
@@ -3682,7 +3682,7 @@ begin
         // 무경고 폴백은 지원 착시를 만든다 — 파서 등록 누락/미지원 타입을 가시화.
         if (LTy <> '') and (LTy <> 'line') then
         begin
-          CPWarn(Format('ECharts 미인식 시리즈 타입 ''%s'' — line 으로 폴백 렌더', [LTy]));
+          ChartWarn(Format('ECharts 미인식 시리즈 타입 ''%s'' — line 으로 폴백 렌더', [LTy]));
         end;
 
         if (LRec.Stack = '') and EChartsIsPairData(LDataArr) then
@@ -3854,7 +3854,7 @@ begin
       var LColorText := LItem.Value;
       if LColorText <> '' then
       begin
-        Result := Result + [CPParseColor(LColorText, SCArgb($FF000000))];
+        Result := Result + [ParseColor(LColorText, SCArgb($FF000000))];
       end;
     end;
   end;
@@ -3874,25 +3874,25 @@ begin
     var LPalette := ParseColorArray(ARoot.Values['color']);
     AFigure.Layout.Colorway := LPalette;
 
-    var LPrevColorway := CPGetColorwayOverride;
+    var LPrevColorway := GetColorwayOverride;
     if Length(LPalette) > 0 then
     begin
-      CPSetColorwayOverride(LPalette);
+      SetColorwayOverride(LPalette);
     end;
 
     try
       ParseOption(AFigure, ARoot);
     finally
-      CPSetColorwayOverride(LPrevColorway);
+      SetColorwayOverride(LPrevColorway);
     end;
   end;
 end;
 
 // 배선은 파서 제공 유닛 자신의 initialization 에 — 본 유닛이 링크되면 훅도 반드시 설정된다.
 initialization
-  GCPOptionParser := EChartsOptionHook;
+  GOptionParser := EChartsOptionHook;
 
 finalization
-  GCPOptionParser := nil;
+  GOptionParser := nil;
 
 end.

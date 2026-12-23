@@ -28,7 +28,7 @@ uses
 {$ENDREGION}
 
 const
-  CP_CAP_HALF = 4;   // 오차막대 캡 절반 폭(px)
+  CAP_HALF = 4;   // 오차막대 캡 절반 폭(px)
 
 {$REGION 'TChartErrorBarRenderer'}
 procedure TChartErrorBarRenderer.Render(const ATrace: TChartTrace; const ACtx: TChartRenderContext;
@@ -57,8 +57,8 @@ begin
       var LTop := ACtx.YScale.Map(ATrace.Y[I] + LErr[I]);
       var LBot := ACtx.YScale.Map(ATrace.Y[I] - LErr[I]);
       ACanvas.DrawLine(LPx, LTop, LPx, LBot, ATrace.Line.Color, ATrace.Line.Width);
-      ACanvas.DrawLine(LPx - CP_CAP_HALF, LTop, LPx + CP_CAP_HALF, LTop, ATrace.Line.Color, ATrace.Line.Width);
-      ACanvas.DrawLine(LPx - CP_CAP_HALF, LBot, LPx + CP_CAP_HALF, LBot, ATrace.Line.Color, ATrace.Line.Width);
+      ACanvas.DrawLine(LPx - CAP_HALF, LTop, LPx + CAP_HALF, LTop, ATrace.Line.Color, ATrace.Line.Width);
+      ACanvas.DrawLine(LPx - CAP_HALF, LBot, LPx + CAP_HALF, LBot, ATrace.Line.Color, ATrace.Line.Width);
     end;
   end;
 

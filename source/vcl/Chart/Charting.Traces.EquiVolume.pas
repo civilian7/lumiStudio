@@ -69,10 +69,10 @@ begin
 
     var LW := LPlot.Width * (LVol / LTotalVol);
     var LUp := ATrace.Finance.Close[I] >= ATrace.Finance.Open[I];
-    var LColor := CP_DOWN_COLOR;
+    var LColor := DOWN_COLOR;
     if LUp then
     begin
-      LColor := CP_UP_COLOR;
+      LColor := UP_COLOR;
     end;
 
     // 박스: 고저(H~L) 세로, 폭은 거래량 비례

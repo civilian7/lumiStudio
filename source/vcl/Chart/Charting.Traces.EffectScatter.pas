@@ -32,8 +32,8 @@ uses
 {$ENDREGION}
 
 const
-  CP_ES_RINGS = 3;     // 동시 표시 링 수
-  CP_ES_MAXR = 18;     // 최대 확장 반경(px)
+  ES_RINGS = 3;     // 동시 표시 링 수
+  ES_MAXR = 18;     // 최대 확장 반경(px)
 
 {$REGION 'TChartEffectScatterRenderer'}
 procedure TChartEffectScatterRenderer.Render(const ATrace: TChartTrace; const ACtx: TChartRenderContext;
@@ -66,13 +66,13 @@ begin
     var LPy := ACtx.YScale.Map(ATrace.Y[I]);
 
     // 확장 링(위상 차) — 안쪽이 진하고 바깥이 옅게
-    for var K := 0 to CP_ES_RINGS - 1 do
+    for var K := 0 to ES_RINGS - 1 do
     begin
-      var LFrac := Frac(LPhase + K / CP_ES_RINGS);
-      var LRR := LR0 + LFrac * CP_ES_MAXR;
+      var LFrac := Frac(LPhase + K / ES_RINGS);
+      var LRR := LR0 + LFrac * ES_MAXR;
       var LAlpha := Round((1 - LFrac) * 180);
       var LRingColor := SCArgb((Cardinal(LAlpha) shl 24) or LRgb);
-      CPStrokeCircle(ACanvas, LPx, LPy, LRR, LRingColor, 1.5);
+      StrokeCircle(ACanvas, LPx, LPy, LRR, LRingColor, 1.5);
     end;
 
     // 베이스 마커

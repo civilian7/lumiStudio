@@ -49,13 +49,13 @@ begin
   for var I := 0 to LCount - 1 do
   begin
     // NaN 이 섞이면 정렬 순서가 깨져 사분위가 엉뚱해지므로 유한한 값만 쓴다.
-    var LValues := CPFiniteValues(ATrace.Z[I]);
-    if (Length(LValues) = 0) or not CPIsFinite(ATrace.X[I]) then
+    var LValues := FiniteValues(ATrace.Z[I]);
+    if (Length(LValues) = 0) or not IsFinite(ATrace.X[I]) then
     begin
       Continue;
     end;
 
-    var LS := CPBoxStats(LValues);
+    var LS := BoxStats(LValues);
 
     if LHoriz then
     begin
@@ -68,7 +68,7 @@ begin
       var LXmax := ACtx.XScale.Map(LS.Max);
 
       ACanvas.FillRect(TRectF.Create(Min(LXq1, LXq3), LCy - LHalf, Max(LXq1, LXq3), LCy + LHalf),
-        CPColorwayAt(I));
+        ColorwayAt(I));
       ACanvas.StrokeRect(TRectF.Create(Min(LXq1, LXq3), LCy - LHalf, Max(LXq1, LXq3), LCy + LHalf),
         LLine, 1);
 
@@ -91,7 +91,7 @@ begin
 
     // 상자 (IQR)
     ACanvas.FillRect(TRectF.Create(LCx - LHalf, Min(LYq1, LYq3), LCx + LHalf, Max(LYq1, LYq3)),
-      CPColorwayAt(I));
+      ColorwayAt(I));
     ACanvas.StrokeRect(TRectF.Create(LCx - LHalf, Min(LYq1, LYq3), LCx + LHalf, Max(LYq1, LYq3)),
       LLine, 1);
 

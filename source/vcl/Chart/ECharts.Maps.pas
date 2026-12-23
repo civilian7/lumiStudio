@@ -32,7 +32,7 @@ begin
     LGeo := JStrOrDef(ACtx.Root, 'geoJson', '');
   end;
 
-  if (LGeo = '') and Assigned(GCPGeoJsonResolver) then
+  if (LGeo = '') and Assigned(GGeoJsonResolver) then
   begin
     var LMapName := JStrOrDef(ASeries, 'map', '');
     if LMapName = '' then
@@ -46,7 +46,7 @@ begin
 
     if LMapName <> '' then
     begin
-      LGeo := GCPGeoJsonResolver(LMapName);
+      LGeo := GGeoJsonResolver(LMapName);
     end;
   end;
 

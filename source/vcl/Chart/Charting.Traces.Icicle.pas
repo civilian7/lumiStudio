@@ -66,7 +66,7 @@ begin
     end;
 
     var LW := LPlot.Width * (ATrace.Y[I] / LTotal);
-    ACanvas.FillRect(TRectF.Create(LX + 1, LTop, LX + LW - 1, LBot), CPColorwayAt(I));
+    ACanvas.FillRect(TRectF.Create(LX + 1, LTop, LX + LW - 1, LBot), ColorwayAt(I));
     LX := LX + LW;
   end;
 end;

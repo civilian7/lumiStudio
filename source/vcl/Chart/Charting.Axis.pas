@@ -15,7 +15,7 @@ uses
 
 const
   /// <summary>틱 마크와 라벨 사이 간격(px).</summary>
-  CP_LABEL_GAP = 2;
+  LABEL_GAP = 2;
 
 type
   /// <summary>축/격자 렌더러 — 상태 없음, 클래스 메서드.</summary>
@@ -304,11 +304,11 @@ begin
   if LX.ShowLabels then
   begin
     ACanvas.SetFont(LX.LabelFontName, LX.LabelFontSize, LX.LabelBold);
-    var LLabelY := LXBaseY + 1 + LXOuter + CP_LABEL_GAP;
+    var LLabelY := LXBaseY + 1 + LXOuter + LABEL_GAP;
     if LXAtTop then
     begin
       // 상단 배치: 라벨 아래쪽이 축에 붙는다.
-      LLabelY := LXBaseY - 1 - LXOuter - CP_LABEL_GAP;
+      LLabelY := LXBaseY - 1 - LXOuter - LABEL_GAP;
     end;
 
     var LXIdx := 0;
@@ -364,7 +364,7 @@ begin
   begin
     ACanvas.SetFont(LY.LabelFontName, LY.LabelFontSize, LY.LabelBold);
     var LLabelH := ACanvas.MeasureText('0').Height;
-    var LLabelX := LPlot.Left - 1 - LYOuter - CP_LABEL_GAP;
+    var LLabelX := LPlot.Left - 1 - LYOuter - LABEL_GAP;
     var LYIdx := 0;
     for var LTick in ACtx.YTicks do
     begin
@@ -391,7 +391,7 @@ begin
 
     ACanvas.SetFont(LX.TitleFontName, LX.TitleFontSize, LX.TitleBold);
     ACanvas.DrawText(LX.Title, (LPlot.Left + LPlot.Right) * 0.5,
-      ACtx.PlotRect.Bottom + 1 + LXOuter + CP_LABEL_GAP + LXBand + 4,
+      ACtx.PlotRect.Bottom + 1 + LXOuter + LABEL_GAP + LXBand + 4,
       LX.TitleColor, ctaCenter);
   end;
 
@@ -449,7 +449,7 @@ begin
     if LXt.ShowLabels then
     begin
       ACanvas.SetFont(LXt.LabelFontName, LXt.LabelFontSize, LXt.LabelBold);
-      var LLY := LPlot.Top - 1 - LTOuter - CP_LABEL_GAP;
+      var LLY := LPlot.Top - 1 - LTOuter - LABEL_GAP;
       var LTIdx := 0;
       for var LTick in ACtx.XTicksTop do
       begin
@@ -472,7 +472,7 @@ begin
       ACanvas.SetFont(LXt.TitleFontName, LXt.TitleFontSize, LXt.TitleBold);
       var LTTitleH := ACanvas.MeasureText('0').Height;
       ACanvas.DrawText(LXt.Title, (LPlot.Left + LPlot.Right) * 0.5,
-        LPlot.Top - 1 - LTOuter - CP_LABEL_GAP - LTLabelH - 4 - LTTitleH,
+        LPlot.Top - 1 - LTOuter - LABEL_GAP - LTLabelH - 4 - LTTitleH,
         LXt.TitleColor, ctaCenter);
     end;
   end;
@@ -524,7 +524,7 @@ begin
     begin
       ACanvas.SetFont(LYr.LabelFontName, LYr.LabelFontSize, LYr.LabelBold);
       var LLH := ACanvas.MeasureText('0').Height;
-      var LLX := LPlot.Right + 1 + LROuter + CP_LABEL_GAP;
+      var LLX := LPlot.Right + 1 + LROuter + LABEL_GAP;
       var LRIdx := 0;
       for var LTick in ACtx.YTicksRight do
       begin
@@ -564,7 +564,7 @@ begin
       var LRTitleH := ACanvas.MeasureText('0').Height;
       // 90° 회전 제목 — 라벨 오른쪽에서 글자높이만큼 더 띄워 라벨과 겹치지 않게(예약 마진 +12 로 잘림 방지).
       ACanvas.DrawText(LYr.Title,
-        LPlot.Right + 1 + LROuter + CP_LABEL_GAP + LRLabelW + CP_LABEL_GAP + LRTitleH,
+        LPlot.Right + 1 + LROuter + LABEL_GAP + LRLabelW + LABEL_GAP + LRTitleH,
         (LPlot.Top + LPlot.Bottom) * 0.5, LYr.TitleColor, ctaCenter, 90);
     end;
   end;

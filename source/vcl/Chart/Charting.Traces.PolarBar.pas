@@ -35,7 +35,7 @@ uses
 {$ENDREGION}
 
 const
-  CP_GRID: TChartColor = (Value: $FFDDDDDD);
+  GRID: TChartColor = (Value: $FFDDDDDD);
 
 {$REGION 'TChartPolarBarRenderer'}
 // 부채꼴(링 세그먼트) 채움 — 각도 [AA0,AA1], 반지름 [AR0,AR1]. 각도는 라디안.
@@ -72,7 +72,7 @@ begin
   var LAngN := 1;
   for var I := 0 to High(ATrace.X) do
   begin
-    LAngN := Max(LAngN, CPIndexOf(ATrace.X[I]) + 1);
+    LAngN := Max(LAngN, IndexFromValue(ATrace.X[I]) + 1);
   end;
 
   // 반지름 최대 — 공유값(PolarRMax) 우선, 없으면 자체 Y 최대.
@@ -107,7 +107,7 @@ begin
     for var R := 1 to LRingCount do
     begin
       var LRingPx := LMaxPx * R / LRingCount;
-      CPStrokeCircle(ACanvas, LCx, LCy, LRingPx, CP_GRID, 1);
+      StrokeCircle(ACanvas, LCx, LCy, LRingPx, GRID, 1);
     end;
 
     // 반경 눈금 라벨(상단 12시 spoke, 0..LRMax)
@@ -148,7 +148,7 @@ begin
   var LHalfW := (2 * Pi / LAngN) * 0.35;   // 막대 각폭의 절반(70% 점유)
   for var I := 0 to LN - 1 do
   begin
-    var LIdx := CPIndexOf(ATrace.X[I]);
+    var LIdx := IndexFromValue(ATrace.X[I]);
     if IsNan(ATrace.Y[I]) or (LIdx < 0) then
     begin
       Continue;

@@ -45,7 +45,7 @@ begin
   var LSz := ACanvas.MeasureText(AText);
   var LPx := ACx + Cos(AMidAngle) * AMidR;
   var LPy := ACy + Sin(AMidAngle) * AMidR;
-  ACanvas.DrawText(AText, LPx, LPy - LSz.cy * 0.5, CPContrastText(ABgColor), ctaCenter);
+  ACanvas.DrawText(AText, LPx, LPy - LSz.cy * 0.5, ContrastText(ABgColor), ctaCenter);
 end;
 // 계층 sunburst — X=부모인덱스(-1=루트), Y=값. 중첩 링(depth 별)으로 렌더.
 // NaN·범위 밖·자기 자신을 가리키는 부모는 루트로 보고, 고리에 든 노드는 어느 루트에서도 닿지 않아 그리지 않는다.
@@ -53,9 +53,9 @@ procedure RenderHierarchy(const ATrace: TChartTrace; const ACtx: TChartRenderCon
 begin
   var LN := Length(ATrace.X);
   var LVal := ATrace.Y;
-  var LParents := CPParentIndices(ATrace.X);
-  var LChildren := CPChildLists(LParents);
-  var LOrder := CPTreeOrder(LParents, LChildren);
+  var LParents := ParentIndices(ATrace.X);
+  var LChildren := ChildLists(LParents);
+  var LOrder := TreeOrder(LParents, LChildren);
 
   // 깊이 — 위→아래 순서라 부모가 먼저 정해져 있다.
   var LDepth: TArray<Integer>;
@@ -75,7 +75,7 @@ begin
   SetLength(LSub, LN);
   for var I := 0 to LN - 1 do
   begin
-    if (I < Length(LVal)) and CPIsFinite(LVal[I]) and (LVal[I] > 0) then
+    if (I < Length(LVal)) and IsFinite(LVal[I]) and (LVal[I] > 0) then
     begin
       LSub[I] := LVal[I];
     end;
@@ -166,7 +166,7 @@ begin
     ACanvas.PathArc(LCx, LCy, LRout, LStart[I], LEnd[I] - LStart[I]);
     ACanvas.PathArc(LCx, LCy, LRin, LEnd[I], LStart[I] - LEnd[I]);
     ACanvas.ClosePath;
-    var LSegCol := CPColorwayAt(I);
+    var LSegCol := ColorwayAt(I);
     ACanvas.FillPath(LSegCol);
     ACanvas.StrokePath(SCArgb($FFFFFFFF), 1);
 
@@ -203,7 +203,7 @@ begin
   var LTotal: Double := 0;
   for var LV in ATrace.Y do
   begin
-    if CPIsFinite(LV) and (LV > 0) then
+    if IsFinite(LV) and (LV > 0) then
     begin
       LTotal := LTotal + LV;
     end;
@@ -223,7 +223,7 @@ begin
   var LAngle := -Pi / 2;
   for var I := 0 to LN - 1 do
   begin
-    if not (CPIsFinite(ATrace.Y[I]) and (ATrace.Y[I] > 0)) then
+    if not (IsFinite(ATrace.Y[I]) and (ATrace.Y[I] > 0)) then
     begin
       Continue;
     end;
@@ -235,7 +235,7 @@ begin
     ACanvas.PathArc(LCx, LCy, LRout, LAngle, LSweep);
     ACanvas.PathArc(LCx, LCy, LRin, LAngle + LSweep, -LSweep);
     ACanvas.ClosePath;
-    var LSegCol := CPColorwayAt(I);
+    var LSegCol := ColorwayAt(I);
     ACanvas.FillPath(LSegCol);
 
     // 세그먼트 라벨 — 호가 충분히 클 때만.

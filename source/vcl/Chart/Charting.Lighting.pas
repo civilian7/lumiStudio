@@ -11,7 +11,7 @@ uses
 {$ENDREGION}
 
 /// <summary>법선으로부터 표면 밝기 계수(0..1)를 계산. surface/mesh3d 공용.</summary>
-function CPSurfaceShade(const ANormal: TChartVec3): Single;
+function SurfaceShade(const ANormal: TChartVec3): Single;
 
 implementation
 
@@ -21,14 +21,14 @@ uses
 {$ENDREGION}
 
 const
-  CP_AMBIENT = 0.30;        // 환경광 바닥
-  CP_DIFFUSE = 0.55;        // 확산 강도
-  CP_KEY_W = 0.70;          // 키 라이트 비중
-  CP_FILL_W = 0.30;         // 필 라이트 비중
-  CP_SPECULAR = 0.18;       // 하이라이트 강도
-  CP_SHININESS = 24;        // 하이라이트 집중도
+  AMBIENT = 0.30;        // 환경광 바닥
+  DIFFUSE = 0.55;        // 확산 강도
+  KEY_W = 0.70;          // 키 라이트 비중
+  FILL_W = 0.30;         // 필 라이트 비중
+  SPECULAR = 0.18;       // 하이라이트 강도
+  SHININESS = 24;        // 하이라이트 집중도
 
-function CPSurfaceShade(const ANormal: TChartVec3): Single;
+function SurfaceShade(const ANormal: TChartVec3): Single;
 begin
   var LKey := Vec3(0.4, 0.3, 0.85).Normalize;
   var LFill := Vec3(-0.5, -0.2, 0.6).Normalize;
@@ -36,12 +36,12 @@ begin
   // 양면 diffuse (면 winding 무관) — 키/필 두 광의 가중 합
   var LNdKey := Abs(ANormal.Dot(LKey));
   var LNdFill := Abs(ANormal.Dot(LFill));
-  var LDiffuse := CP_DIFFUSE * (CP_KEY_W * LNdKey + CP_FILL_W * LNdFill);
+  var LDiffuse := DIFFUSE * (KEY_W * LNdKey + FILL_W * LNdFill);
 
   // 헤드라이트 근사 specular — 키 라이트 정면일수록 좁고 강한 하이라이트
-  var LSpec := CP_SPECULAR * Power(LNdKey, CP_SHININESS);
+  var LSpec := SPECULAR * Power(LNdKey, SHININESS);
 
-  Result := EnsureRange(CP_AMBIENT + LDiffuse + LSpec, 0, 1);
+  Result := EnsureRange(AMBIENT + LDiffuse + LSpec, 0, 1);
 end;
 
 end.

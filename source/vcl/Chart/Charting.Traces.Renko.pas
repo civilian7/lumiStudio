@@ -35,7 +35,7 @@ uses
 procedure TChartRenkoRenderer.Render(const ATrace: TChartTrace; const ACtx: TChartRenderContext;
   const ACanvas: TCanvasBase);
 begin
-  var LBricks := CPRenko(ATrace.Y, ATrace.Finance.BoxSize);
+  var LBricks := RenkoBricks(ATrace.Y, ATrace.Finance.BoxSize);
   if Length(LBricks) = 0 then
   begin
     Exit;
@@ -47,10 +47,10 @@ begin
   for var I := 0 to High(LBricks) do
   begin
     var LCx := ACtx.XScale.Map(I);
-    var LColor := CP_DOWN_COLOR;
+    var LColor := DOWN_COLOR;
     if LBricks[I].Up then
     begin
-      LColor := CP_UP_COLOR;
+      LColor := UP_COLOR;
     end;
 
     ACanvas.FillRect(TRectF.Create(LCx - LHalf, ACtx.YScale.Map(LBricks[I].Top),

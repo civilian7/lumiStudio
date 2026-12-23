@@ -34,7 +34,7 @@ uses
 {$ENDREGION}
 
 const
-  CP_TREE_EDGE: TChartColor = (Value: $FFB8B8B8);
+  TREE_EDGE: TChartColor = (Value: $FFB8B8B8);
 
 {$REGION 'TChartTreeRenderer'}
 procedure TChartTreeRenderer.Render(const ATrace: TChartTrace; const ACtx: TChartRenderContext;
@@ -113,8 +113,8 @@ begin
   SetLength(LYPos, LN);
 
   // NaN·무한·범위 밖·자기 자신을 가리키는 부모는 루트(-1)다.
-  LParents := CPParentIndices(ATrace.X);
-  LChildren := CPChildLists(LParents);
+  LParents := ParentIndices(ATrace.X);
+  LChildren := ChildLists(LParents);
 
   // 루트부터 깊이·y 배치. 고리에 든 노드(어느 루트에서도 닿지 않음)는 깊이 0·y 0 으로 남는다.
   LNextLeaf := 0;
@@ -230,7 +230,7 @@ begin
       ACanvas.BezierTo(LMidX, LPy[LP], LMidX, LPy[I], LPx[I], LPy[I]);
     end;
 
-    ACanvas.StrokePath(CP_TREE_EDGE, 1.5);
+    ACanvas.StrokePath(TREE_EDGE, 1.5);
   end;
 
   // 노드 + 라벨
@@ -238,7 +238,7 @@ begin
   var LHasLabels := Length(ATrace.Headers) > 0;
   for var I := 0 to LN - 1 do
   begin
-    var LColor := CPColorwayAt(LDepth[I]);
+    var LColor := ColorwayAt(LDepth[I]);
     ACanvas.FillCircle(LPx[I], LPy[I], 5, LColor);
     if LHasLabels and (I < Length(ATrace.Headers)) then
     begin

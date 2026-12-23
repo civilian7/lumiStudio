@@ -37,7 +37,7 @@ begin
     Exit;
   end;
 
-  if AVal.Typ in CP_JSON_NUMERIC then
+  if AVal.Typ in JSON_NUMERIC then
   begin
     Result := AVal.FloatValue;
     Exit;
@@ -77,7 +77,7 @@ begin
       // 분율이 문자열 숫자("0.3")로 오는 생성기 관용 처리 — as 캐스트는 EInvalidCast.
       var LStopVal: Double;
       var LItem0 := LPair.ArrayValue.Values[0];
-      if LItem0.Typ in CP_JSON_NUMERIC then
+      if LItem0.Typ in JSON_NUMERIC then
       begin
         LStopVal := LItem0.FloatValue;
       end
@@ -89,7 +89,7 @@ begin
 
       var LSeg: TChartGaugeSegment;
       LSeg.Stop := LStopVal;
-      LSeg.Color := CPParseColor(LPair.ArrayValue.Values[1].Value, SCArgb($FFCCCCCC));
+      LSeg.Color := ParseColor(LPair.ArrayValue.Values[1].Value, SCArgb($FFCCCCCC));
       LSegs := LSegs + [LSeg];
     end;
   end;
@@ -106,7 +106,7 @@ begin
     Exit;
   end;
 
-  if AVal.Typ in CP_JSON_NUMERIC then
+  if AVal.Typ in JSON_NUMERIC then
   begin
     Result := AVal.FloatValue / 200;
     Exit;
@@ -214,7 +214,7 @@ begin
   if (LItemCol <> '') and not SameText(LItemCol, 'auto') and not SameText(LItemCol, 'inherit') then
   begin
     LG.HasItemColor := True;
-    LG.ItemColor := CPParseColor(LItemCol, SCArgb($FF1F77B4));
+    LG.ItemColor := ParseColor(LItemCol, SCArgb($FF1F77B4));
   end;
 
   // center/radius.
@@ -319,8 +319,8 @@ begin
     end;
 
     // 겹침 → 반투명 채움 + 불투명 외곽선.
-    LRadTr.Fill.Color := SCArgb((CPColorwayAt(Ri).Value and $00FFFFFF) or $50000000);
-    LRadTr.Line.Color := CPColorwayAt(Ri);
+    LRadTr.Fill.Color := SCArgb((ColorwayAt(Ri).Value and $00FFFFFF) or $50000000);
+    LRadTr.Line.Color := ColorwayAt(Ri);
   end;
 end;
 

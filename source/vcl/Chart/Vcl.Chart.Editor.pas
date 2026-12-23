@@ -241,7 +241,7 @@ uses
 
 {$REGION '색 변환 헬퍼'}
 // SCArgb($AARRGGBB) → VCL TColor($00BBGGRR)
-function CPToTColor(AColor: TChartColor): TColor;
+function ToTColor(AColor: TChartColor): TColor;
 begin
   var LR := AColor.R;
   var LG := AColor.G;
@@ -512,14 +512,14 @@ end;
 
 procedure TChartEditorForm.SetSwatch(ASwatch: TColorButton; AColor: TChartColor);
 begin
-  ASwatch.Color := CPToTColor(AColor);
+  ASwatch.Color := ToTColor(AColor);
 end;
 
 function TChartEditorForm.SwatchColor(ASwatch: TColorButton; AOld: TChartColor): TChartColor;
 begin
   { 주의: 견본은 RGB 만 든다 — 바꾸지 않은 색은 알파까지 그대로 두고(폭포 차트의 투명 받침, 반투명 영역 채움),
     바꾼 색도 원래 알파를 잇는다. 원래가 완전 투명이면 고른 색이 보이도록 불투명으로 한다. }
-  if ASwatch.Color = CPToTColor(AOld) then
+  if ASwatch.Color = ToTColor(AOld) then
   begin
     Exit(AOld);
   end;

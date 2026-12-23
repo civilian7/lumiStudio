@@ -44,7 +44,7 @@ begin
   // 무한 값은 NaN 처럼 빈 날로 둔다 — 범위에 넣으면 Inf/Inf 가 EInvalidOp 를 낸다.
   var LMin: Double;
   var LMax: Double;
-  CPFiniteRange(ATrace.Y, -1, LMin, LMax);
+  FiniteRange(ATrace.Y, -1, LMin, LMax);
   var LSpan := LMax - LMin;
   if LSpan <= 0 then
   begin
@@ -61,9 +61,9 @@ begin
     var LWeek := I div 7;
     var LDay := I mod 7;
     var LColor := SCArgb($FFEEEEEE);
-    if CPIsFinite(ATrace.Y[I]) then
+    if IsFinite(ATrace.Y[I]) then
     begin
-      LColor := CPColorscale(ATrace.Colorscale, (ATrace.Y[I] - LMin) / LSpan);
+      LColor := ColorscaleAt(ATrace.Colorscale, (ATrace.Y[I] - LMin) / LSpan);
     end;
 
     var LX := LPlot.Left + LWeek * LCell;

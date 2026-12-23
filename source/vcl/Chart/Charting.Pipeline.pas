@@ -26,7 +26,7 @@ type
 
 var
   /// <summary>custom 도메인 계산 훅. nil 이면(엔진 미탑재) custom 축은 플레이스홀더.</summary>
-  GCPCustomDomainProc: TChartCustomDomainProc = nil;
+  GCustomDomainProc: TChartCustomDomainProc = nil;
 
 type
   /// <summary>트레이스 위에 적을 글 1개. Y 는 글자 위쪽.</summary>
@@ -135,7 +135,7 @@ type
     cptCumulativeDomain,
     /// <summary>Base 가 띠 아래쪽의 절대 위치(area) — 없으면 Y 를 Base 위에 쌓는 길이로 본다(누적 막대).</summary>
     cptAbsoluteBase,
-    /// <summary>X/Y 가 비어 있으면 엔진 훅(GCPCustomDomainProc)으로 도메인 계산(custom).</summary>
+    /// <summary>X/Y 가 비어 있으면 엔진 훅(GCustomDomainProc)으로 도메인 계산(custom).</summary>
     cptCustomDomain,
     /// <summary>범례 스와치 색 = Fill.Color(막대/영역형). 없으면 Mode 에 따라 Marker/Line 색.</summary>
     cptFilledSwatch,
@@ -165,7 +165,7 @@ type
       ATraits: TChartTraceTraits = []);
     /// <summary>타입의 trait 집합. 미등록 타입은 [].</summary>
     class function  TraitsOf(const ATraceType: string): TChartTraceTraits;
-    /// <summary>미등록 타입을 CPWarn 으로 알린다 — 타입당 1회(렌더 프레임마다 반복 방지).
+    /// <summary>미등록 타입을 ChartWarn 으로 알린다 — 타입당 1회(렌더 프레임마다 반복 방지).
     /// 시리즈 유닛 uses 누락 시 트레이스가 조용히 사라지는 것을 가시화.</summary>
     class procedure WarnUnregistered(const ATraceType: string);
   end;
@@ -251,7 +251,7 @@ uses
   Charting.TimeScale,
   Charting.Color,
   Charting.Stats,
-  Charting.Traces.Common,  // CPIsFinite — 유한값 판정은 한 곳에 둔다(render·traces 공용)
+  Charting.Traces.Common,  // IsFinite — 유한값 판정은 한 곳에 둔다(render·traces 공용)
   Charting.Axis,    // 인터페이스 순환 회피 — Charting.Axis 가 본 유닛의 타입을 interface 에서 사용
   Charting.Legend,
   Charting.Marks,
@@ -347,7 +347,7 @@ begin
   begin
     if not ATicks[I].IsMinor then
     begin
-      ATicks[I].Text := CPFormatAxisValue(ATicks[I].Value, LMask, LUnit);
+      ATicks[I].Text := FormatAxisValue(ATicks[I].Value, LMask, LUnit);
     end;
   end;
 end;
@@ -495,7 +495,7 @@ end;
 
 class procedure TChartTraceRegistry.WarnUnregistered(const ATraceType: string);
 begin
-  CPWarnOnce('renderer2d:' + ATraceType,
+  ChartWarnOnce('renderer2d:' + ATraceType,
     Format('렌더러 미등록 트레이스 타입 ''%s'' — 트레이스가 그려지지 않습니다(시리즈 유닛 uses 누락 여부 확인)', [ATraceType]));
 end;
 {$ENDREGION}
@@ -577,7 +577,7 @@ begin
       var LStartTotal := LRunning;
       if LCumulative then
       begin
-        if (I > High(LXFilter)) or not (CPIsFinite(LXFilter[I]) and CPIsFinite(LValues[I])) then
+        if (I > High(LXFilter)) or not (IsFinite(LXFilter[I]) and IsFinite(LValues[I])) then
         begin
           Continue;
         end;
@@ -593,7 +593,7 @@ begin
 
       // 주의: 무한대도 결측처럼 버린다 — 하나만 섞여도 도메인이 무한대가 되어 Nice·틱 계산이 깨진다.
       var LValue := LValues[I];
-      if not CPIsFinite(LValue) then
+      if not IsFinite(LValue) then
       begin
         Continue;
       end;
@@ -610,7 +610,7 @@ begin
         LValue := LRunning;
       end;
 
-      if LHasBase and not CPIsFinite(LTrace.Base[I]) then
+      if LHasBase and not IsFinite(LTrace.Base[I]) then
       begin
         Continue;
       end;
@@ -660,18 +660,18 @@ begin
       begin
         // 렌더러와 같은 함수로 잰다 — 따로 재면 칸이 반 칸 어긋나거나 잘린다.
         var LRows := Length(LTrace.Z);
-        var LCols := CPGridColumns(LTrace.Z);
+        var LCols := GridColumns(LTrace.Z);
         if (LRows > 0) and (LCols > 0) then
         begin
           var LLo: Double;
           var LHi: Double;
           if AUseX then
           begin
-            CPGridAxisExtent(LTrace.X, LCols, cptGridCells in LTraits, LLo, LHi);
+            GridAxisExtent(LTrace.X, LCols, cptGridCells in LTraits, LLo, LHi);
           end
           else
           begin
-            CPGridAxisExtent(LTrace.Y, LRows, cptGridCells in LTraits, LLo, LHi);
+            GridAxisExtent(LTrace.Y, LRows, cptGridCells in LTraits, LLo, LHi);
           end;
 
           LMin := Min(LMin, Min(LLo, LHi));
@@ -684,7 +684,7 @@ begin
       begin
         for var I := 0 to High(LTrace.Finance.Low) do
         begin
-          if CPIsFinite(LTrace.Finance.Low[I]) then
+          if IsFinite(LTrace.Finance.Low[I]) then
           begin
             LMin := Min(LMin, LTrace.Finance.Low[I]);
             if LTrace.Finance.Low[I] > 0 then
@@ -698,7 +698,7 @@ begin
 
         for var I := 0 to High(LTrace.Finance.High) do
         begin
-          if CPIsFinite(LTrace.Finance.High[I]) then
+          if IsFinite(LTrace.Finance.High[I]) then
           begin
             LMax := Max(LMax, LTrace.Finance.High[I]);
             LHadData := True;
@@ -714,7 +714,7 @@ begin
         begin
           for var I := 0 to High(LTrace.X) do
           begin
-            if not CPIsFinite(LTrace.X[I]) then
+            if not IsFinite(LTrace.X[I]) then
             begin
               Continue;
             end;
@@ -730,7 +730,7 @@ begin
           begin
             for var Vj := 0 to High(LTrace.Z[Gi]) do
             begin
-              if CPIsFinite(LTrace.Z[Gi][Vj]) then
+              if IsFinite(LTrace.Z[Gi][Vj]) then
               begin
                 LMin := Min(LMin, LTrace.Z[Gi][Vj]);
                 LMax := Max(LMax, LTrace.Z[Gi][Vj]);
@@ -747,7 +747,7 @@ begin
       end
       else
       if (cptCustomDomain in LTraits) and (Length(LTrace.X) = 0)
-        and Assigned(GCPCustomDomainProc) then
+        and Assigned(GCustomDomainProc) then
       begin
         // custom 트레이스는 renderItem 데이터가 preamble 에서 생성돼 X/Y 가 비어 있다.
         // 엔진 훅으로 실제 x/y 도메인을 계산해 축에 반영(비면 0~1 플레이스홀더가 됨).
@@ -755,7 +755,7 @@ begin
         var LcMxX: Double;
         var LcMnY: Double;
         var LcMxY: Double;
-        if GCPCustomDomainProc(LTrace, LcMnX, LcMxX, LcMnY, LcMxY) then
+        if GCustomDomainProc(LTrace, LcMnX, LcMxX, LcMnY, LcMxY) then
         begin
           if AUseX and (LcMxX > LcMnX) then
           begin
@@ -904,19 +904,19 @@ begin
       var LN := 0;
       for var LP in LPos do
       begin
-        if CPIsFinite(LP) and (LP > 0) then
+        if IsFinite(LP) and (LP > 0) then
         begin
           LLogPos[LN] := Log10(LP);
           Inc(LN);
         end;
       end;
 
-      LBarPad := Max(LBarPad, CPMinAdjacentSpacing(LLogPos, LN) * 0.5);
+      LBarPad := Max(LBarPad, MinAdjacentSpacing(LLogPos, LN) * 0.5);
     end
     else
     begin
       // 막대 렌더러와 동일: 반폭 = 0.4 × 최소간격. 여기에 약간 여유.
-      LBarPad := Max(LBarPad, CPMinAdjacentSpacing(LPos) * 0.5);
+      LBarPad := Max(LBarPad, MinAdjacentSpacing(LPos) * 0.5);
     end;
   end;
 
@@ -967,7 +967,7 @@ begin
     LTickLen := AAxis.TickLength;
   end;
 
-  Result := LLabel + 1 + LTickLen + 2 {CP_LABEL_GAP} + 4;
+  Result := LLabel + 1 + LTickLen + 2 {LABEL_GAP} + 4;
 
   if AAxis.Title <> '' then
   begin
@@ -1011,7 +1011,7 @@ begin
     begin
       for var LValue in LTrace.X do
       begin
-        if CPIsFinite(LValue) and ((not LLog) or (LValue > 0)) then
+        if IsFinite(LValue) and ((not LLog) or (LValue > 0)) then
         begin
           LFirst := Min(LFirst, LValue);
           LLast := Max(LLast, LValue);
@@ -1059,7 +1059,7 @@ begin
   begin
     for var LV in ATrace.Y do
     begin
-      if CPIsFinite(LV) then
+      if IsFinite(LV) then
       begin
         LMinV := Min(LMinV, LV);
         LMaxV := Max(LMaxV, LV);
@@ -1079,7 +1079,7 @@ begin
     ACanvas.MoveTo(ARect.Left, ARect.Bottom);
     for var I := 0 to LNn - 1 do
     begin
-      if not CPIsFinite(ATrace.Y[I]) then
+      if not IsFinite(ATrace.Y[I]) then
       begin
         Continue;
       end;
@@ -1123,10 +1123,10 @@ class function TChartPipeline.Render(AFigure: TChartFigure; const ACanvas: TCanv
 begin
   // 피겨-스코프 colorway 오버라이드 — 렌더 동안 범례·per-item 트레이스 색을 커스텀 팔레트로 순환.
   // 렌더 종료(예외 포함) 시 이전 값으로 복원한다.
-  var LPrevColorway := CPGetColorwayOverride;
+  var LPrevColorway := GetColorwayOverride;
   if (AFigure <> nil) and (Length(AFigure.Layout.Colorway) > 0) then
   begin
-    CPSetColorwayOverride(AFigure.Layout.Colorway);
+    SetColorwayOverride(AFigure.Layout.Colorway);
   end;
 
   try
@@ -1139,7 +1139,7 @@ begin
     Result := RenderPlot(AFigure, ACanvas, TRectF.Create(0, 0, AWidth, AHeight),
       True, True, AAnimPhase, AEmphasisIndex, AReveal);
   finally
-    CPSetColorwayOverride(LPrevColorway);
+    SetColorwayOverride(LPrevColorway);
   end;
 end;
 
@@ -1681,7 +1681,7 @@ begin
     var LTitleH: Single := 0;
     if LLayout.Title <> '' then
     begin
-      LTitleH := CPTitleBandHeight(ACanvas, LLayout);
+      LTitleH := TitleBandHeight(ACanvas, LLayout);
       LMargin.Top := LMargin.Top + LTitleH + LLayout.TitleTop;
     end;
 
@@ -1804,7 +1804,7 @@ begin
     end;
 
     // 표시영역(markArea) — Charting.Marks 로 이동(순수 분리)
-    CPDrawMarkAreas(ACanvas, LLayout, LXScale, LPlotRect);
+    DrawMarkAreas(ACanvas, LLayout, LXScale, LPlotRect);
 
     // 그룹 막대: 같은 X 눈금에 나란히 그릴 세로(비누적) 막대 트레이스 수를 미리 센다.
     var LBarGroupTotal := 0;
@@ -1893,17 +1893,17 @@ begin
             end
             else
             begin
-              LTrace.Line.Color := CPDimAlpha(LSaveLineColor, 0.2);
-              LTrace.Fill.Color := CPDimAlpha(LSaveFillColor, 0.2);
-              LTrace.Fill.Color2 := CPDimAlpha(LSaveFillColor2, 0.2);
-              LTrace.Marker.Color := CPDimAlpha(LSaveMarkerColor, 0.2);
+              LTrace.Line.Color := DimAlpha(LSaveLineColor, 0.2);
+              LTrace.Fill.Color := DimAlpha(LSaveFillColor, 0.2);
+              LTrace.Fill.Color2 := DimAlpha(LSaveFillColor2, 0.2);
+              LTrace.Marker.Color := DimAlpha(LSaveMarkerColor, 0.2);
               if Length(LSaveMarkerArr) > 0 then
               begin
                 var LDimArr: TArray<TChartColor>;
                 SetLength(LDimArr, Length(LSaveMarkerArr));
                 for var K := 0 to High(LSaveMarkerArr) do
                 begin
-                  LDimArr[K] := CPDimAlpha(LSaveMarkerArr[K], 0.2);
+                  LDimArr[K] := DimAlpha(LSaveMarkerArr[K], 0.2);
                 end;
 
                 LTrace.Marker.ColorArray := LDimArr;
@@ -2017,10 +2017,10 @@ begin
     end;
 
     // 기준선(markLine) — Charting.Marks 로 이동(순수 분리)
-    CPDrawMarkLines(ACanvas, LLayout, LXScale, LYScale, LPlotRect, ABase);
+    DrawMarkLines(ACanvas, LLayout, LXScale, LYScale, LPlotRect, ABase);
 
     // 표시점(markPoint) — Charting.Marks 로 이동(순수 분리)
-    CPDrawMarkPoints(ACanvas, LLayout, LXScale, LYScale);
+    DrawMarkPoints(ACanvas, LLayout, LXScale, LYScale);
 
     if LLayout.ShowAxes then
     begin
@@ -2030,7 +2030,7 @@ begin
     // visualMap piecewise 범례 — Charting.Decor 로 이동(순수 분리)
     if ADrawDecor then
     begin
-      CPDrawVisualMapPieces(ACanvas, LLayout, ABase, LTitleBandTop);
+      DrawVisualMapPieces(ACanvas, LLayout, ABase, LTitleBandTop);
     end;
 
     if ADrawDecor and LLayout.ShowLegend then
@@ -2055,19 +2055,19 @@ begin
     // 제목/부제 — Charting.Decor 로 이동(순수 분리)
     if ADrawDecor then
     begin
-      CPDrawTitle(ACanvas, LLayout, ABase, LMargin.Left, LTitleBandTop);
+      DrawTitle(ACanvas, LLayout, ABase, LMargin.Left, LTitleBandTop);
     end;
 
     // toolbox 아이콘 — Charting.Decor 로 이동(순수 분리)
     if ADrawDecor then
     begin
-      CPDrawToolbox(ACanvas, LLayout, ABase, LMargin.Right, LTitleBandTop);
+      DrawToolbox(ACanvas, LLayout, ABase, LMargin.Right, LTitleBandTop);
     end;
 
     // graphic 요소 — Charting.Decor 로 이동(순수 분리)
     if ADrawDecor then
     begin
-      CPDrawGraphics(ACanvas, LLayout, ABase);
+      DrawGraphics(ACanvas, LLayout, ABase);
     end;
 
     // 차트 테두리(chart.borderWidth) — 외부마진 안쪽 콘텐츠 사각형에 그린다(맨 위, 기본 off).

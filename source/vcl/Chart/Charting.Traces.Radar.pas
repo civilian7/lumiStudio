@@ -37,7 +37,7 @@ uses
 // 없으면 트레이스 자신의 최댓값 AOwnMax 로 잰다.
 function RadarFrac(const ATrace: TChartTrace; AIndex: Integer; AValue, AOwnMax: Double): Double;
 begin
-  if not CPIsFinite(AValue) then
+  if not IsFinite(AValue) then
   begin
     Exit(0);
   end;
@@ -51,7 +51,7 @@ begin
       LLo := ATrace.Base[AIndex];
     end;
 
-    if not (CPIsFinite(LHi) and CPIsFinite(LLo)) or (LHi <= LLo) then
+    if not (IsFinite(LHi) and IsFinite(LLo)) or (LHi <= LLo) then
     begin
       Exit(0);
     end;
@@ -73,8 +73,8 @@ begin
 end;
 
 const
-  CP_RADAR_RINGS = 4;                    // 동심 그리드 링 수
-  CP_RADAR_GRID: TChartColor = (Value: $FFD8D8D8);   // 그리드/스포크 색
+  RADAR_RINGS = 4;                    // 동심 그리드 링 수
+  RADAR_GRID: TChartColor = (Value: $FFD8D8D8);   // 그리드/스포크 색
 
 {$REGION 'TChartRadarRenderer'}
 procedure TChartRadarRenderer.Render(const ATrace: TChartTrace; const ACtx: TChartRenderContext;
@@ -90,7 +90,7 @@ begin
   var LMax: Double := 0;
   for var I := 0 to LN - 1 do
   begin
-    if CPIsFinite(ATrace.Y[I]) and (ATrace.Y[I] > LMax) then
+    if IsFinite(ATrace.Y[I]) and (ATrace.Y[I] > LMax) then
     begin
       LMax := ATrace.Y[I];
     end;
@@ -108,9 +108,9 @@ begin
   var LR := Min(LPlot.Width, LPlot.Height) * 0.5 * 0.72;
 
   // 동심 다각형 그리드
-  for var LRing := 1 to CP_RADAR_RINGS do
+  for var LRing := 1 to RADAR_RINGS do
   begin
-    var LRR := LR * LRing / CP_RADAR_RINGS;
+    var LRR := LR * LRing / RADAR_RINGS;
     ACanvas.BeginPath;
     for var I := 0 to LN - 1 do
     begin
@@ -128,7 +128,7 @@ begin
     end;
 
     ACanvas.ClosePath;
-    ACanvas.StrokePath(CP_RADAR_GRID, 1.0);
+    ACanvas.StrokePath(RADAR_GRID, 1.0);
   end;
 
   // 스포크 + 축 라벨
@@ -137,7 +137,7 @@ begin
   for var I := 0 to LN - 1 do
   begin
     var LA := -Pi / 2 + I * 2 * Pi / LN;
-    ACanvas.DrawLine(LCx, LCy, LCx + Cos(LA) * LR, LCy + Sin(LA) * LR, CP_RADAR_GRID, 1.0);
+    ACanvas.DrawLine(LCx, LCy, LCx + Cos(LA) * LR, LCy + Sin(LA) * LR, RADAR_GRID, 1.0);
 
     if LHasLabels and (I < Length(ATrace.Headers)) then
     begin
@@ -187,7 +187,7 @@ begin
   for var I := 0 to LN - 1 do
   begin
     var LV := ATrace.Y[I];
-    if not CPIsFinite(LV) then
+    if not IsFinite(LV) then
     begin
       Continue;
     end;

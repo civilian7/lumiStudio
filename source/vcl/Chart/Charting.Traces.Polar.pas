@@ -32,9 +32,9 @@ uses
 {$ENDREGION}
 
 const
-  CP_POLAR_RINGS = 5;
-  CP_GRID: TChartColor = (Value: $FFE0E0E0);
-  CP_AXISLBL: TChartColor = (Value: $FF888888);
+  POLAR_RINGS = 5;
+  GRID: TChartColor = (Value: $FFE0E0E0);
+  AXISLBL: TChartColor = (Value: $FF888888);
 
 // 값 이상 최소 nice 수(1-2-5-10 진행). 6.28 → 10.
 function NiceCeil(AValue: Double): Double;
@@ -97,7 +97,7 @@ begin
   var LRMaxData: Double := 0;
   for var LV in ATrace.Y do
   begin
-    if CPIsFinite(LV) and (LV > LRMaxData) then
+    if IsFinite(LV) and (LV > LRMaxData) then
     begin
       LRMaxData := LV;
     end;
@@ -119,16 +119,16 @@ begin
   var LTH := ACanvas.MeasureText('0').Height;
 
   // 동심원 + 반지름 라벨(0° 축=오른쪽)
-  for var R := 1 to CP_POLAR_RINGS do
+  for var R := 1 to POLAR_RINGS do
   begin
-    var LRingPx := LMaxPx * R / CP_POLAR_RINGS;
-    CPStrokeCircle(ACanvas, LCx, LCy, LRingPx, CP_GRID, 1);
+    var LRingPx := LMaxPx * R / POLAR_RINGS;
+    StrokeCircle(ACanvas, LCx, LCy, LRingPx, GRID, 1);
     // 반지름 라벨은 0° 축선 살짝 위에 배치(0° 각도 라벨과 겹침 방지)
-    ACanvas.DrawText(FmtR(LRMax * R / CP_POLAR_RINGS), LCx + LRingPx + 3, LCy - LTH - 1,
-      CP_AXISLBL, ctaLeft);
+    ACanvas.DrawText(FmtR(LRMax * R / POLAR_RINGS), LCx + LRingPx + 3, LCy - LTH - 1,
+      AXISLBL, ctaLeft);
   end;
 
-  ACanvas.DrawText('0', LCx + 3, LCy - LTH - 1, CP_AXISLBL, ctaLeft);
+  ACanvas.DrawText('0', LCx + 3, LCy - LTH - 1, AXISLBL, ctaLeft);
 
   // 각도 스포크 + 라벨(30° 간격)
   for var A := 0 to 11 do
@@ -137,10 +137,10 @@ begin
     var LRad := DegToRad(LDeg);
     var LEx := LCx + Cos(LRad) * LMaxPx;
     var LEy := LCy - Sin(LRad) * LMaxPx;
-    ACanvas.DrawLine(LCx, LCy, LEx, LEy, CP_GRID, 1);
+    ACanvas.DrawLine(LCx, LCy, LEx, LEy, GRID, 1);
     var LLx := LCx + Cos(LRad) * (LMaxPx + 16);
     var LLy := LCy - Sin(LRad) * (LMaxPx + 16) - LTH * 0.5;
-    ACanvas.DrawText(IntToStr(LDeg), LLx, LLy, CP_AXISLBL, ctaCenter);
+    ACanvas.DrawText(IntToStr(LDeg), LLx, LLy, AXISLBL, ctaCenter);
   end;
 
   // 데이터 라인(열린 폴리라인 — 각도 순서대로). NaN·무한 점은 건너뛰고 이웃끼리 잇는다.
@@ -148,7 +148,7 @@ begin
   var LFirstPt := True;
   for var I := 0 to LCount - 1 do
   begin
-    if not (CPIsFinite(ATrace.X[I]) and CPIsFinite(ATrace.Y[I])) then
+    if not (IsFinite(ATrace.X[I]) and IsFinite(ATrace.Y[I])) then
     begin
       Continue;
     end;
@@ -176,7 +176,7 @@ begin
     var LMR := Max(3.0, ATrace.Marker.Size * 0.5);
     for var I := 0 to LCount - 1 do
     begin
-      if not (CPIsFinite(ATrace.X[I]) and CPIsFinite(ATrace.Y[I])) then
+      if not (IsFinite(ATrace.X[I]) and IsFinite(ATrace.Y[I])) then
       begin
         Continue;
       end;

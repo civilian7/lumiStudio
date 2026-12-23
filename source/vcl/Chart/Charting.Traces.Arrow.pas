@@ -28,8 +28,8 @@ uses
 {$ENDREGION}
 
 const
-  CP_HEAD_LEN = 8;      // 화살촉 길이(px)
-  CP_HEAD_ANG = 0.5;    // 화살촉 반각(rad)
+  HEAD_LEN = 8;      // 화살촉 길이(px)
+  HEAD_ANG = 0.5;    // 화살촉 반각(rad)
 
 {$REGION 'TChartArrowRenderer'}
 procedure TChartArrowRenderer.Render(const ATrace: TChartTrace; const ACtx: TChartRenderContext;
@@ -58,11 +58,11 @@ begin
 
     // 화살촉 — 끝점에서 화살 방향 반대로 두 날개
     var LAngle := ArcTan2(LY1 - LY0, LX1 - LX0);
-    var LWa := LAngle + Pi - CP_HEAD_ANG;
-    var LWb := LAngle + Pi + CP_HEAD_ANG;
-    ACanvas.DrawLine(LX1, LY1, LX1 + Cos(LWa) * CP_HEAD_LEN, LY1 + Sin(LWa) * CP_HEAD_LEN,
+    var LWa := LAngle + Pi - HEAD_ANG;
+    var LWb := LAngle + Pi + HEAD_ANG;
+    ACanvas.DrawLine(LX1, LY1, LX1 + Cos(LWa) * HEAD_LEN, LY1 + Sin(LWa) * HEAD_LEN,
       ATrace.Line.Color, ATrace.Line.Width);
-    ACanvas.DrawLine(LX1, LY1, LX1 + Cos(LWb) * CP_HEAD_LEN, LY1 + Sin(LWb) * CP_HEAD_LEN,
+    ACanvas.DrawLine(LX1, LY1, LX1 + Cos(LWb) * HEAD_LEN, LY1 + Sin(LWb) * HEAD_LEN,
       ATrace.Line.Color, ATrace.Line.Width);
   end;
 end;

@@ -55,17 +55,17 @@ type
   end;
 
 const
-  CP_SEC = 1.0;
-  CP_MIN = 60.0;
-  CP_HOUR = 3600.0;
-  CP_DAY = 86400.0;
-  CP_MONTH = CP_DAY * 30;
-  CP_YEAR = CP_DAY * 365;
+  ONE_SECOND = 1.0;
+  ONE_MINUTE = 60.0;
+  ONE_HOUR = 3600.0;
+  ONE_DAY = 86400.0;
+  ONE_MONTH = ONE_DAY * 30;
+  ONE_YEAR = ONE_DAY * 365;
 
   // 간격 사다리 — 사람이 읽기 좋은 단위 배수 (초~천 년)
   // 주의: 년 단위를 2 년에서 끊으면 수십·수백 년 도메인에 틱이 목표의 수십~수백 배로 쏟아져
   //   라벨이 겹치고 그릴 때마다 그만큼 만든다. 그래서 1-2-5 배수로 천 년까지 잇는다.
-  CP_LADDER: array[0..32] of TChartLadderEntry = (
+  LADDER: array[0..32] of TChartLadderEntry = (
     (Unit_: ctuSecond; Step: 1;  Seconds: 1),
     (Unit_: ctuSecond; Step: 2;  Seconds: 2),
     (Unit_: ctuSecond; Step: 5;  Seconds: 5),
@@ -84,34 +84,34 @@ const
     (Unit_: ctuHour;   Step: 4;  Seconds: 14400),
     (Unit_: ctuHour;   Step: 6;  Seconds: 21600),
     (Unit_: ctuHour;   Step: 12; Seconds: 43200),
-    (Unit_: ctuDay;    Step: 1;  Seconds: CP_DAY),
-    (Unit_: ctuDay;    Step: 2;  Seconds: CP_DAY * 2),
-    (Unit_: ctuMonth;  Step: 1;  Seconds: CP_MONTH),
-    (Unit_: ctuMonth;  Step: 3;  Seconds: CP_MONTH * 3),
-    (Unit_: ctuMonth;  Step: 6;  Seconds: CP_MONTH * 6),
-    (Unit_: ctuYear;   Step: 1;  Seconds: CP_YEAR),
-    (Unit_: ctuYear;   Step: 2;  Seconds: CP_YEAR * 2),
-    (Unit_: ctuYear;   Step: 5;  Seconds: CP_YEAR * 5),
-    (Unit_: ctuYear;   Step: 10; Seconds: CP_YEAR * 10),
-    (Unit_: ctuYear;   Step: 20; Seconds: CP_YEAR * 20),
-    (Unit_: ctuYear;   Step: 50; Seconds: CP_YEAR * 50),
-    (Unit_: ctuYear;   Step: 100; Seconds: CP_YEAR * 100),
-    (Unit_: ctuYear;   Step: 200; Seconds: CP_YEAR * 200),
-    (Unit_: ctuYear;   Step: 500; Seconds: CP_YEAR * 500),
-    (Unit_: ctuYear;   Step: 1000; Seconds: CP_YEAR * 1000)
+    (Unit_: ctuDay;    Step: 1;  Seconds: ONE_DAY),
+    (Unit_: ctuDay;    Step: 2;  Seconds: ONE_DAY * 2),
+    (Unit_: ctuMonth;  Step: 1;  Seconds: ONE_MONTH),
+    (Unit_: ctuMonth;  Step: 3;  Seconds: ONE_MONTH * 3),
+    (Unit_: ctuMonth;  Step: 6;  Seconds: ONE_MONTH * 6),
+    (Unit_: ctuYear;   Step: 1;  Seconds: ONE_YEAR),
+    (Unit_: ctuYear;   Step: 2;  Seconds: ONE_YEAR * 2),
+    (Unit_: ctuYear;   Step: 5;  Seconds: ONE_YEAR * 5),
+    (Unit_: ctuYear;   Step: 10; Seconds: ONE_YEAR * 10),
+    (Unit_: ctuYear;   Step: 20; Seconds: ONE_YEAR * 20),
+    (Unit_: ctuYear;   Step: 50; Seconds: ONE_YEAR * 50),
+    (Unit_: ctuYear;   Step: 100; Seconds: ONE_YEAR * 100),
+    (Unit_: ctuYear;   Step: 200; Seconds: ONE_YEAR * 200),
+    (Unit_: ctuYear;   Step: 500; Seconds: ONE_YEAR * 500),
+    (Unit_: ctuYear;   Step: 1000; Seconds: ONE_YEAR * 1000)
   );
 
 class function TChartDateScale.PickInterval(ASpanDays: Double; ATargetCount: Integer): TChartTimeInterval;
 begin
   var LTarget := Max(1, ATargetCount);
-  var LIdealSec := Max(1e-6, (ASpanDays * CP_DAY) / LTarget);   // 틱 1개당 희망 길이(초)
+  var LIdealSec := Max(1e-6, (ASpanDays * ONE_DAY) / LTarget);   // 틱 1개당 희망 길이(초)
 
   // ideal 에 로그 비율로 가장 가까운 항목 — 큰 간격 편향 없이 target 근사 (d3 방식)
   var LBest := 0;
   var LBestDist := Infinity;
-  for var I := 0 to High(CP_LADDER) do
+  for var I := 0 to High(LADDER) do
   begin
-    var LDist := Abs(Ln(CP_LADDER[I].Seconds / LIdealSec));
+    var LDist := Abs(Ln(LADDER[I].Seconds / LIdealSec));
     if LDist < LBestDist then
     begin
       LBestDist := LDist;
@@ -119,8 +119,8 @@ begin
     end;
   end;
 
-  Result.Unit_ := CP_LADDER[LBest].Unit_;
-  Result.Step := CP_LADDER[LBest].Step;
+  Result.Unit_ := LADDER[LBest].Unit_;
+  Result.Step := LADDER[LBest].Step;
 end;
 
 class function TChartDateScale.FormatFor(const AInterval: TChartTimeInterval): string;

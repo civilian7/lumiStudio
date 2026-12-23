@@ -432,7 +432,7 @@ type
     property AutoMargin: Boolean read FAutoMargin write FAutoMargin;
     /// <summary>축선·틱 마크 색.</summary>
     property AxisColor: TChartColor read FAxisColor write FAxisColor;
-    /// <summary>계열 순환 팔레트 오버라이드. 비어있으면 기본 CP_COLORWAY 사용. ECharts 루트 color 배열이 채운다.</summary>
+    /// <summary>계열 순환 팔레트 오버라이드. 비어있으면 기본 COLORWAY 사용. ECharts 루트 color 배열이 채운다.</summary>
     property Colorway: TArray<TChartColor> read FColorway write FColorway;
     /// <summary>격자선 색.</summary>
     property GridColor: TChartColor read FGridColor write FGridColor;
@@ -755,7 +755,7 @@ type
 
 /// <summary>누적 막대의 시리즈별 바닥값 계산 — bases[s][i] = sum(series[0..s-1][i]).
 /// 첫 시리즈의 base 는 전부 0. 음수도 그대로 누적.</summary>
-function CPStackBases(const ASeries: TArray<TArray<Double>>): TArray<TArray<Double>>;
+function StackBases(const ASeries: TArray<TArray<Double>>): TArray<TArray<Double>>;
 
 implementation
 
@@ -803,8 +803,8 @@ begin
   // 라벨 — 맑은 고딕 9, layout.LabelColor
   FShowLabels := True;
   FLabelColor := SCArgb($FF444444);
-  FLabelFontName := CP_DEFAULT_FONT_NAME;
-  FLabelFontSize := CP_DEFAULT_FONT_SIZE;
+  FLabelFontName := DEFAULT_FONT_NAME;
+  FLabelFontSize := DEFAULT_FONT_SIZE;
   FLabelBold := False;
   FLabelAngle := 0;
   FLabelInterval := -1;
@@ -812,7 +812,7 @@ begin
   // 제목 — 기본 없음
   FTitle := '';
   FTitleColor := SCArgb($FF444444);
-  FTitleFontName := CP_DEFAULT_FONT_NAME;
+  FTitleFontName := DEFAULT_FONT_NAME;
   FTitleFontSize := 12;
   FTitleBold := False;
 end;
@@ -857,19 +857,19 @@ begin
   FShowLegend := True;
   FTitleAlign := ctaCenter;
   FTitleColor := SCArgb($FF222222);
-  FTitleFontName := CP_DEFAULT_FONT_NAME;
+  FTitleFontName := DEFAULT_FONT_NAME;
   FTitleFontSize := 15;
   FTitleBold := True;
   FTitleItemGap := 2;
   FTitleTop := 0;
   FSubtitleColor := SCArgb($FF888888);
-  FSubtitleFontName := CP_DEFAULT_FONT_NAME;
+  FSubtitleFontName := DEFAULT_FONT_NAME;
   FSubtitleFontSize := 10;
   FCss := '';
   FLegendPosition := cplpTopLeft;
   FLegendOrientation := cploHorizontal;
   FLegendColor := SCArgb($FF444444);        // LabelColor 기본과 같다
-  FLegendFontName := CP_DEFAULT_FONT_NAME;
+  FLegendFontName := DEFAULT_FONT_NAME;
   FLegendFontSize := 11;
   FLegendBorderColor := SCArgb($FFE5E5E5);  // GridColor 기본과 같다
   FLegendBorderWidth := 1;
@@ -1005,7 +1005,7 @@ begin
   var LSlope: Double;
   var LIntercept: Double;
   var LR2: Double;
-  CPLinearRegression(AX, AY, LSlope, LIntercept, LR2);
+  LinearRegression(AX, AY, LSlope, LIntercept, LR2);
 
   // 데이터 X 범위 [min, max] — NaN 제외
   var LMinX := Infinity;
@@ -1139,7 +1139,7 @@ begin
   FData.Add(Result);
 end;
 
-function CPStackBases(const ASeries: TArray<TArray<Double>>): TArray<TArray<Double>>;
+function StackBases(const ASeries: TArray<TArray<Double>>): TArray<TArray<Double>>;
 begin
   SetLength(Result, Length(ASeries));
   if Length(ASeries) = 0 then
@@ -1176,7 +1176,7 @@ end;
 function TChartFigure.AddBarStacked(const AX: TArray<Double>; const ASeries: TArray<TArray<Double>>;
   const ANames: TArray<string>; AHorizontal: Boolean): TArray<TChartTrace>;
 begin
-  var LBases := CPStackBases(ASeries);
+  var LBases := StackBases(ASeries);
   SetLength(Result, Length(ASeries));
   for var S := 0 to High(ASeries) do
   begin
@@ -1194,7 +1194,7 @@ begin
     end;
 
     LTrace.Base := Copy(LBases[S]);
-    LTrace.Fill.Color := CPColorwayAt(S);
+    LTrace.Fill.Color := ColorwayAt(S);
     if S < Length(ANames) then
     begin
       LTrace.Name := ANames[S];
@@ -1229,7 +1229,7 @@ function TChartFigure.AddBellCurve(const AData: TArray<Double>; const AName: str
 begin
   var LMean: Double;
   var LStd: Double;
-  CPMeanStd(AData, LMean, LStd);
+  MeanStd(AData, LMean, LStd);
   if LStd <= 0 then
   begin
     LStd := 1;
@@ -1246,7 +1246,7 @@ begin
   for var I := 0 to CN - 1 do
   begin
     LX[I] := LLo + (LHi - LLo) * I / (CN - 1);
-    LY[I] := CPNormalPdf(LX[I], LMean, LStd);
+    LY[I] := NormalPdf(LX[I], LMean, LStd);
   end;
 
   Result := TChartTrace.Create('area');
@@ -2183,7 +2183,7 @@ begin
   Result.Name := AName;
   FData.Add(Result);
 
-  var LCount := Length(CPRenko(APrices, ABoxSize));
+  var LCount := Length(RenkoBricks(APrices, ABoxSize));
   FLayout.XAxis.SetRange(-1, LCount);
   SetPriceRange(FLayout, APrices);
 end;
@@ -2197,7 +2197,7 @@ begin
   Result.Name := AName;
   FData.Add(Result);
 
-  var LCount := Length(CPKagi(APrices, AReversal));
+  var LCount := Length(KagiLines(APrices, AReversal));
   FLayout.XAxis.SetRange(-1, LCount);
   SetPriceRange(FLayout, APrices);
 end;
@@ -2211,7 +2211,7 @@ begin
   Result.Name := AName;
   FData.Add(Result);
 
-  var LCount := Length(CPPointFigure(APrices, ABoxSize));
+  var LCount := Length(PointFigureColumns(APrices, ABoxSize));
   FLayout.XAxis.SetRange(-1, LCount);
   SetPriceRange(FLayout, APrices);
 end;

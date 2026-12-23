@@ -58,12 +58,12 @@ begin
       begin
         var Lva := ATrace.Y[A];
         var LvB := ATrace.Y[B];
-        if not CPIsFinite(Lva) then
+        if not IsFinite(Lva) then
         begin
           Lva := -1.0E308;
         end;
 
-        if not CPIsFinite(LvB) then
+        if not IsFinite(LvB) then
         begin
           LvB := -1.0E308;
         end;
@@ -95,7 +95,7 @@ begin
   var LMax: Double := 0;
   for var LV in LYs do
   begin
-    if CPIsFinite(LV) and (LV > LMax) then
+    if IsFinite(LV) and (LV > LMax) then
     begin
       LMax := LV;
     end;
@@ -133,7 +133,7 @@ begin
   SetLength(LW, LCount);
   for var K := 0 to LCount - 1 do
   begin
-    if not (CPIsFinite(LYs[K]) and (LYs[K] > 0)) then
+    if not (IsFinite(LYs[K]) and (LYs[K] > 0)) then
     begin
       LW[K] := 0;
     end
@@ -146,7 +146,7 @@ begin
   ACanvas.SetFont(ACtx.FontName, 10);
   for var I := 0 to LCount - 1 do
   begin
-    if not (CPIsFinite(LYs[I]) and (LYs[I] > 0)) then
+    if not (IsFinite(LYs[I]) and (LYs[I] > 0)) then
     begin
       Continue;
     end;
@@ -207,7 +207,7 @@ begin
     ACanvas.LineTo(LxBotR, LBot);
     ACanvas.LineTo(LxBotL, LBot);
     ACanvas.ClosePath;
-    ACanvas.FillPath(CPColorwayAt(LIdx[I]));   // 원본 인덱스 색 → 정렬 무관·범례 일치
+    ACanvas.FillPath(ColorwayAt(LIdx[I]));   // 원본 인덱스 색 → 정렬 무관·범례 일치
 
     // 라벨(이름) — 사다리꼴 상단 가로 중앙.
     if LNames[I] <> '' then

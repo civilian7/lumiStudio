@@ -35,8 +35,8 @@ uses
 {$ENDREGION}
 
 const
-  CP_MAP_BORDER: TChartColor = (Value: $FF9AA0A6);
-  CP_MAP_EMPTY: TChartColor = (Value: $FFE4E6E8);
+  MAP_BORDER: TChartColor = (Value: $FF9AA0A6);
+  MAP_EMPTY: TChartColor = (Value: $FFE4E6E8);
 
 {$REGION 'TChartMapRenderer'}
 procedure TChartMapRenderer.Render(const ATrace: TChartTrace; const ACtx: TChartRenderContext;
@@ -59,8 +59,8 @@ begin
       for var I := 0 to Min(High(ATrace.Y), High(ATrace.Headers)) do
       begin
         // 주의: NaN·무한은 범위에도 사전에도 넣지 않는다 — Min/Max 가 NaN 을 물고 놓지 않아 모든 피처가 끝 색이 된다.
-        // 빠진 피처는 빈 색(CP_MAP_EMPTY)으로 남는다.
-        if not CPIsFinite(ATrace.Y[I]) then
+        // 빠진 피처는 빈 색(MAP_EMPTY)으로 남는다.
+        if not IsFinite(ATrace.Y[I]) then
         begin
           Continue;
         end;
@@ -120,11 +120,11 @@ begin
     begin
       var LFeat := LGeo.Features[Fi];
 
-      var LColor := CP_MAP_EMPTY;
+      var LColor := MAP_EMPTY;
       var LVal: Double;
       if LHasVals and LVals.TryGetValue(LFeat.Name, LVal) then
       begin
-        LColor := CPColorscale(LScaleName, (LVal - LVMin) / (LVMax - LVMin));
+        LColor := ColorscaleAt(LScaleName, (LVal - LVMin) / (LVMax - LVMin));
       end;
 
       // 라벨용 최대 링 추적
@@ -162,7 +162,7 @@ begin
 
         ACanvas.ClosePath;
         ACanvas.FillPath(LColor);
-        ACanvas.StrokePath(CP_MAP_BORDER, 0.6);
+        ACanvas.StrokePath(MAP_BORDER, 0.6);
 
         if Length(LRing) > LBestLen then
         begin
@@ -202,7 +202,7 @@ begin
       begin
         for var I := 0 to LPtN - 1 do
         begin
-          if CPIsFinite(ATrace.Geo.PtVal[I]) then
+          if IsFinite(ATrace.Geo.PtVal[I]) then
           begin
             LPMin := Min(LPMin, ATrace.Geo.PtVal[I]);
             LPMax := Max(LPMax, ATrace.Geo.PtVal[I]);
@@ -212,7 +212,7 @@ begin
 
       for var I := 0 to LPtN - 1 do
       begin
-        if not (CPIsFinite(ATrace.Geo.PtLon[I]) and CPIsFinite(ATrace.Geo.PtLat[I])) then
+        if not (IsFinite(ATrace.Geo.PtLon[I]) and IsFinite(ATrace.Geo.PtLat[I])) then
         begin
           Continue;
         end;
@@ -221,11 +221,11 @@ begin
         var LSy := LOffY + (-ATrace.Geo.PtLat[I] - LPMinY) * LScale;
         var LR := 4.0;
         var LC := SCArgb($FFEE6666);
-        if LHasPV and (LPMax > LPMin) and CPIsFinite(ATrace.Geo.PtVal[I]) then
+        if LHasPV and (LPMax > LPMin) and IsFinite(ATrace.Geo.PtVal[I]) then
         begin
           var LT := (ATrace.Geo.PtVal[I] - LPMin) / (LPMax - LPMin);
           LR := 3 + LT * 12;
-          LC := CPColorscale(LScaleName, LT);
+          LC := ColorscaleAt(LScaleName, LT);
         end;
 
         ACanvas.FillCircle(LSx, LSy, LR, LC);

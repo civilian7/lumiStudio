@@ -84,7 +84,7 @@ begin
         if JIsObj(LData.Values[I]) then
         begin
           var LNode := LData.Values[I].ObjectValue;
-          if (LNode.Values['x'].Typ in CP_JSON_NUMERIC) and (LNode.Values['y'].Typ in CP_JSON_NUMERIC) then
+          if (LNode.Values['x'].Typ in JSON_NUMERIC) and (LNode.Values['y'].Typ in JSON_NUMERIC) then
           begin
             LNX[I] := LNode.Values['x'].FloatValue;
             LNY[I] := LNode.Values['y'].FloatValue;
@@ -130,7 +130,7 @@ begin
         for var D := 0 to LNDim - 1 do
         begin
           var LDv := NaN;
-          if (D < LRow.Count) and (LRow.Values[D].Typ in CP_JSON_NUMERIC) then
+          if (D < LRow.Count) and (LRow.Values[D].Typ in JSON_NUMERIC) then
           begin
             LDv := LRow.Values[D].FloatValue;
           end;

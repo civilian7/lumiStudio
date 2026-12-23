@@ -30,8 +30,8 @@ uses
 {$ENDREGION}
 
 const
-  CP_GRID: TChartColor = (Value: $FFDDDDDD);
-  CP_AXIS: TChartColor = (Value: $FFAAAAAA);
+  GRID: TChartColor = (Value: $FFDDDDDD);
+  AXIS: TChartColor = (Value: $FFAAAAAA);
 
 {$REGION 'TChartSmithRenderer'}
 procedure TChartSmithRenderer.Render(const ATrace: TChartTrace; const ACtx: TChartRenderContext;
@@ -45,16 +45,16 @@ begin
   var LR := Min(LPlot.Width, LPlot.Height) * 0.5 * 0.9;
 
   // 단위원 경계
-  CPStrokeCircle(ACanvas, LCx, LCy, LR, CP_AXIS, 1);
+  StrokeCircle(ACanvas, LCx, LCy, LR, AXIS, 1);
   // 실축
-  ACanvas.DrawLine(LCx - LR, LCy, LCx + LR, LCy, CP_AXIS, 1);
+  ACanvas.DrawLine(LCx - LR, LCy, LCx + LR, LCy, AXIS, 1);
 
   // 등저항 원: 중심 (r/(1+r), 0), 반지름 1/(1+r) (Γ 공간)
   for var R in CRValues do
   begin
     var LGCx := R / (1 + R);
     var LGRad := 1 / (1 + R);
-    CPStrokeCircle(ACanvas, LCx + LGCx * LR, LCy, LGRad * LR, CP_GRID, 1);
+    StrokeCircle(ACanvas, LCx + LGCx * LR, LCy, LGRad * LR, GRID, 1);
   end;
 
   // 데이터 점 — Γ=(z-1)/(z+1)

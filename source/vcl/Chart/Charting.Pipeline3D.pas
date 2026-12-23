@@ -3,7 +3,7 @@
 /// 트레이스 렌더러는 IChartTrace3DRenderer 로 레지스트리에 등록 — 2D(TChartTraceRegistry)와 대칭.
 /// 주의: 링크 계약: 2D 와 마찬가지로 렌더러 등록은 각 트레이스 유닛(Charting.Traces.Surface3D 등)의
 /// initialization 자가 등록 — 소비자(dpr/dpk)가 사용할 트레이스 유닛을 직접 링크해야 한다.
-/// 미링크 타입은 그려지지 않고 CPWarn 으로 알린다(타입당 1회).</summary>
+/// 미링크 타입은 그려지지 않고 ChartWarn 으로 알린다(타입당 1회).</summary>
 unit Charting.Pipeline3D;
 
 interface
@@ -62,7 +62,7 @@ type
     class function  IsRegistered(const ATraceType: string): Boolean;
     /// <summary>타입 문자열에 렌더러를 등록한다. 같은 타입이면 기존 등록을 덮어쓴다.</summary>
     class procedure RegisterRenderer(const ATraceType: string; const ARenderer: IChartTrace3DRenderer);
-    /// <summary>미등록 3D 타입을 CPWarn 으로 알린다 — 타입당 1회(2D WarnUnregistered 와 대칭).</summary>
+    /// <summary>미등록 3D 타입을 ChartWarn 으로 알린다 — 타입당 1회(2D WarnUnregistered 와 대칭).</summary>
     class procedure WarnUnregistered(const ATraceType: string);
   end;
 
@@ -156,7 +156,7 @@ end;
 
 class procedure TChartTrace3DRegistry.WarnUnregistered(const ATraceType: string);
 begin
-  CPWarnOnce('renderer3d:' + ATraceType,
+  ChartWarnOnce('renderer3d:' + ATraceType,
     Format('3D 렌더러 미등록 트레이스 타입 ''%s'' — 트레이스가 그려지지 않습니다(3D 트레이스 유닛 uses 누락 여부 확인)', [ATraceType]));
 end;
 {$ENDREGION}
@@ -211,7 +211,7 @@ begin
   var LPlotTop := LPad;
   if LLayout.Title <> '' then
   begin
-    LPlotTop := LTitleBandTop + CPTitleBandHeight(ACanvas, LLayout);
+    LPlotTop := LTitleBandTop + TitleBandHeight(ACanvas, LLayout);
   end;
 
   var LPlotRect := TRectF.Create(LPad, LPlotTop, AWidth - LPad, AHeight - LPad);
@@ -294,7 +294,7 @@ begin
   end;
 
   // 6) 제목/부제 — 2D 와 같은 자리(씬은 그 아래에서 시작한다)
-  CPDrawTitle(ACanvas, LLayout, TRectF.Create(0, 0, AWidth, AHeight), LPad, LTitleBandTop);
+  DrawTitle(ACanvas, LLayout, TRectF.Create(0, 0, AWidth, AHeight), LPad, LTitleBandTop);
 end;
 {$ENDREGION}
 

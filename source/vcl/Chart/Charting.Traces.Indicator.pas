@@ -30,10 +30,10 @@ uses
 {$ENDREGION}
 
 const
-  CP_IND_VALUE: TChartColor = (Value: $FF222222);
-  CP_IND_TITLE: TChartColor = (Value: $FF888888);
-  CP_IND_UP: TChartColor = (Value: $FF2CA02C);
-  CP_IND_DOWN: TChartColor = (Value: $FFD62728);
+  IND_VALUE: TChartColor = (Value: $FF222222);
+  IND_TITLE: TChartColor = (Value: $FF888888);
+  IND_UP: TChartColor = (Value: $FF2CA02C);
+  IND_DOWN: TChartColor = (Value: $FFD62728);
 
 // 숫자 포맷 — 불필요한 0 제거
 function FormatVal(AValue: Double): string;
@@ -67,31 +67,31 @@ begin
     ACanvas.SetFont(ACtx.FontName, LValueSize * 0.35);
     var LTitleH := ACanvas.MeasureText(ATrace.Name).Height;
     ACanvas.DrawText(ATrace.Name, LCx, LCy - LValueSize * 0.5 - LTitleH - 2,
-      CP_IND_TITLE, ctaCenter);
+      IND_TITLE, ctaCenter);
   end;
 
   // 큰 값
   ACanvas.SetFont(ACtx.FontName, LValueSize, True);
   var LValText := FormatVal(ATrace.Y[0]);
   var LValH := ACanvas.MeasureText(LValText).Height;
-  ACanvas.DrawText(LValText, LCx, LCy - LValH * 0.5, CP_IND_VALUE, ctaCenter);
+  ACanvas.DrawText(LValText, LCx, LCy - LValH * 0.5, IND_VALUE, ctaCenter);
 
   // 증감 (기준값 있을 때)
   if Length(ATrace.Y) >= 2 then
   begin
     var LDelta := ATrace.Y[0] - ATrace.Y[1];
     var LArrow := '';
-    var LColor := CP_IND_TITLE;
+    var LColor := IND_TITLE;
     if LDelta > 0 then
     begin
       LArrow := '▲ ';
-      LColor := CP_IND_UP;
+      LColor := IND_UP;
     end
     else
     if LDelta < 0 then
     begin
       LArrow := '▼ ';
-      LColor := CP_IND_DOWN;
+      LColor := IND_DOWN;
     end;
 
     ACanvas.SetFont(ACtx.FontName, LValueSize * 0.4);

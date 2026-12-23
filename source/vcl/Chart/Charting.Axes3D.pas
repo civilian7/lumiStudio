@@ -33,14 +33,14 @@ uses
 {$ENDREGION}
 
 const
-  CP_BOX: TChartColor = (Value: $FFBBBBBB);
+  BOX: TChartColor = (Value: $FFBBBBBB);
   // 큐브 8 꼭짓점 (정규화 전 0/1 격자 — Normalize 가 [-0.5,0.5]×aspect 로 변환하도록
   // 여기선 데이터 코너를 직접 normalize 큐브 좌표로 줄 수 없으니 ProjectNorm 에 [-0.5,0.5]×aspect 전달)
-  CP_CORNERS: array[0..7, 0..2] of Single = (
+  CORNERS: array[0..7, 0..2] of Single = (
     (-0.5, -0.5, -0.5), (0.5, -0.5, -0.5), (0.5, 0.5, -0.5), (-0.5, 0.5, -0.5),
     (-0.5, -0.5, 0.5), (0.5, -0.5, 0.5), (0.5, 0.5, 0.5), (-0.5, 0.5, 0.5));
   // 12 모서리 (꼭짓점 인덱스 쌍)
-  CP_EDGES: array[0..11, 0..1] of Integer = (
+  EDGES: array[0..11, 0..1] of Integer = (
     (0, 1), (1, 2), (2, 3), (3, 0),      // 아랫면
     (4, 5), (5, 6), (6, 7), (7, 4),      // 윗면
     (0, 4), (1, 5), (2, 6), (3, 7));     // 기둥
@@ -53,22 +53,22 @@ begin
   for var I := 0 to 7 do
   begin
     var LNorm := Vec3(
-      CP_CORNERS[I, 0] * AScene.AspectX,
-      CP_CORNERS[I, 1] * AScene.AspectY,
-      CP_CORNERS[I, 2] * AScene.AspectZ);
+      CORNERS[I, 0] * AScene.AspectX,
+      CORNERS[I, 1] * AScene.AspectY,
+      CORNERS[I, 2] * AScene.AspectZ);
     LScreen[I] := AScene.ProjectNorm(LNorm);
   end;
 
   for var E := 0 to 11 do
   begin
-    var LA := LScreen[CP_EDGES[E, 0]];
-    var LB := LScreen[CP_EDGES[E, 1]];
+    var LA := LScreen[EDGES[E, 0]];
+    var LB := LScreen[EDGES[E, 1]];
     if LA.Behind or LB.Behind then
     begin
       Continue;
     end;
 
-    ACanvas.DrawLine(LA.Screen.X, LA.Screen.Y, LB.Screen.X, LB.Screen.Y, CP_BOX, 1);
+    ACanvas.DrawLine(LA.Screen.X, LA.Screen.Y, LB.Screen.X, LB.Screen.Y, BOX, 1);
   end;
 end;
 
@@ -106,7 +106,7 @@ type
           Continue;
         end;
 
-        ACanvas.FillCircle(LP.Screen.X, LP.Screen.Y, 1.5, CP_BOX);
+        ACanvas.FillCircle(LP.Screen.X, LP.Screen.Y, 1.5, BOX);
         ACanvas.DrawText(LTick.Text, LP.Screen.X + 3, LP.Screen.Y - 6, SCArgb($FF777777));
       end;
     finally

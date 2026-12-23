@@ -31,7 +31,7 @@ uses
 {$ENDREGION}
 
 const
-  CP_CELL_BORDER: TChartColor = (Value: $FFCCCCCC);
+  CELL_BORDER: TChartColor = (Value: $FFCCCCCC);
 
 {$REGION 'TChartSplomRenderer'}
 procedure TChartSplomRenderer.Render(const ATrace: TChartTrace; const ACtx: TChartRenderContext;
@@ -63,7 +63,7 @@ begin
   for var D := 0 to LD - 1 do
   begin
     // 무한 값은 NaN 처럼 빼고 잰다 — 범위에 넣으면 Inf/Inf 가 EInvalidOp 를 낸다.
-    CPFiniteRange(ATrace.Z[D], LN, LMin[D], LMax[D]);
+    FiniteRange(ATrace.Z[D], LN, LMin[D], LMax[D]);
     if LMax[D] <= LMin[D] then
     begin
       LMax[D] := LMin[D] + 1;
@@ -78,7 +78,7 @@ begin
       var LL := LPlot.Left + C * LCellW;
       var LT := LPlot.Top + R * LCellH;
       ACanvas.StrokeRect(TRectF.Create(LL + 1, LT + 1, LL + LCellW - 1, LT + LCellH - 1),
-        CP_CELL_BORDER, 1);
+        CELL_BORDER, 1);
 
       if R = C then
       begin
@@ -99,7 +99,7 @@ begin
           Continue;
         end;
 
-        if not (CPIsFinite(ATrace.Z[C][I]) and CPIsFinite(ATrace.Z[R][I])) then
+        if not (IsFinite(ATrace.Z[C][I]) and IsFinite(ATrace.Z[R][I])) then
         begin
           Continue;
         end;

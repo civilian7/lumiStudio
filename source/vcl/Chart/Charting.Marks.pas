@@ -14,21 +14,21 @@ uses
 {$ENDREGION}
 
 /// <summary>표시영역(markArea) — 트레이스 뒤 음영 밴드 + 상단 중앙 라벨. plot 에 클립.</summary>
-procedure CPDrawMarkAreas(const ACanvas: TCanvasBase; ALayout: TChartLayout;
+procedure DrawMarkAreas(const ACanvas: TCanvasBase; ALayout: TChartLayout;
   AXScale: TChartScale; const APlotRect: TRectF);
 
 /// <summary>기준선(markLine) — 선 + 끝 화살표 + 위치 지정 라벨. 라벨은 여백까지 나올 수 있어 비클립이되,
 /// ABounds(차트 전체)를 벗어나면 안으로 당긴다.</summary>
-procedure CPDrawMarkLines(const ACanvas: TCanvasBase; ALayout: TChartLayout;
+procedure DrawMarkLines(const ACanvas: TCanvasBase; ALayout: TChartLayout;
   AXScale, AYScale: TChartScale; const APlotRect, ABounds: TRectF);
 
 /// <summary>표시점(markPoint) — 데이터 좌표에 핀. 물방울이 plot 위로 넘칠 수 있어 클립하지 않는다.</summary>
-procedure CPDrawMarkPoints(const ACanvas: TCanvasBase; ALayout: TChartLayout;
+procedure DrawMarkPoints(const ACanvas: TCanvasBase; ALayout: TChartLayout;
   AXScale, AYScale: TChartScale);
 
 /// <summary>표시점 핀 — (APx,APy) 를 뾰족한 끝(데이터 좌표)으로, 위쪽 물방울 안에 값 라벨.
 /// 라벨 폭에 맞춰 물방울 크기를 넓힌다. 폰트는 호출 전에 설정됨(라벨 측정에 사용).</summary>
-procedure CPDrawMarkPin(const ACanvas: TCanvasBase; APx, APy: Single; const AText: string; AColor: TChartColor);
+procedure DrawMarkPin(const ACanvas: TCanvasBase; APx, APy: Single; const AText: string; AColor: TChartColor);
 
 implementation
 
@@ -38,7 +38,7 @@ uses
   Charting.Trace;
 {$ENDREGION}
 
-procedure CPDrawMarkAreas(const ACanvas: TCanvasBase; ALayout: TChartLayout;
+procedure DrawMarkAreas(const ACanvas: TCanvasBase; ALayout: TChartLayout;
   AXScale: TChartScale; const APlotRect: TRectF);
 begin
   if ALayout.MarkAreas.Count = 0 then
@@ -151,7 +151,7 @@ begin
   end;
 end;
 
-procedure CPDrawMarkLines(const ACanvas: TCanvasBase; ALayout: TChartLayout;
+procedure DrawMarkLines(const ACanvas: TCanvasBase; ALayout: TChartLayout;
   AXScale, AYScale: TChartScale; const APlotRect, ABounds: TRectF);
 begin
   if ALayout.MarkLines.Count = 0 then
@@ -398,7 +398,7 @@ begin
   end;
 end;
 
-procedure CPDrawMarkPoints(const ACanvas: TCanvasBase; ALayout: TChartLayout;
+procedure DrawMarkPoints(const ACanvas: TCanvasBase; ALayout: TChartLayout;
   AXScale, AYScale: TChartScale);
 begin
   if ALayout.MarkPoints.Count = 0 then
@@ -411,11 +411,11 @@ begin
   begin
     var LPx := AXScale.Map(LMP.X);
     var LPy := AYScale.Map(LMP.Y);
-    CPDrawMarkPin(ACanvas, LPx, LPy, LMP.Text, LMP.Color);
+    DrawMarkPin(ACanvas, LPx, LPy, LMP.Text, LMP.Color);
   end;
 end;
 
-procedure CPDrawMarkPin(const ACanvas: TCanvasBase; APx, APy: Single; const AText: string; AColor: TChartColor);
+procedure DrawMarkPin(const ACanvas: TCanvasBase; APx, APy: Single; const AText: string; AColor: TChartColor);
 begin
   var LSize := ACanvas.MeasureText(AText);
   var LR := System.Math.Max(13, LSize.Width / 2 + 6);   // 물방울 반지름

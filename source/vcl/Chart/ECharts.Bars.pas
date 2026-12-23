@@ -44,7 +44,7 @@ begin
   LT.Marker.Color := ARec.Color;
 
   // symbolSize 숫자 → 단일 크기
-  if ASeries.Values['symbolSize'].Typ in CP_JSON_NUMERIC then
+  if ASeries.Values['symbolSize'].Typ in JSON_NUMERIC then
   begin
     LT.Marker.Size := ASeries.Values['symbolSize'].FloatValue;
   end;
@@ -104,7 +104,7 @@ begin
   if JBoolOrDef(ASeries, 'showBackground', False) then
   begin
     LRec.ShowBackground := True;
-    LRec.BackgroundColor := CPParseColor(
+    LRec.BackgroundColor := ParseColor(
       JStrOrDef(ASeries, 'backgroundStyle.color', 'rgba(180,180,180,0.2)'),
       SCArgb($33B4B4B4));
   end;

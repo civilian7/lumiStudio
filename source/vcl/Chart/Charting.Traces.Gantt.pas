@@ -32,8 +32,8 @@ uses
 {$ENDREGION}
 
 const
-  CP_GANTT_C1: TChartColor = (Value: $FFE6A817);   // 주작업(금색)
-  CP_GANTT_C2: TChartColor = (Value: $FF5470C6);   // 버퍼/실제(파랑)
+  GANTT_C1: TChartColor = (Value: $FFE6A817);   // 주작업(금색)
+  GANTT_C2: TChartColor = (Value: $FF5470C6);   // 버퍼/실제(파랑)
 
 {$REGION 'TChartGanttRenderer'}
 procedure TChartGanttRenderer.Render(const ATrace: TChartTrace; const ACtx: TChartRenderContext;
@@ -52,15 +52,15 @@ begin
 
   // 막대 색 — 기본은 Fill.Color(미지정 muted blue 면 금색으로), 2색 세그먼트 색은 Fill.Color2.
   var LC1 := ATrace.Fill.Color;
-  if LC1 = CP_DEFAULT_SERIES_COLOR then
+  if LC1 = DEFAULT_SERIES_COLOR then
   begin
-    LC1 := CP_GANTT_C1;
+    LC1 := GANTT_C1;
   end;
 
   var LC2 := ATrace.Fill.Color2;
   if LC2 = SCArgb(0) then
   begin
-    LC2 := CP_GANTT_C2;
+    LC2 := GANTT_C2;
   end;
 
   // 행 1단위 픽셀 높이의 60% 가 막대 높이

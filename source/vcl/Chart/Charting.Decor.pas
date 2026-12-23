@@ -13,22 +13,22 @@ uses
 {$ENDREGION}
 
 /// <summary>visualMap piecewise 범례 — 우상단에 색 견본 + 라벨(높은 구간이 위).</summary>
-procedure CPDrawVisualMapPieces(const ACanvas: TCanvasBase; ALayout: TChartLayout;
+procedure DrawVisualMapPieces(const ACanvas: TCanvasBase; ALayout: TChartLayout;
   const ABase: TRectF; ATitleBandTop: Single);
 
 /// <summary>제목/부제 밴드의 높이(px) — 실제 글꼴 높이로 재며, 제목이 없으면 0. TitleTop 은 들어 있지 않다.</summary>
-function CPTitleBandHeight(const ACanvas: TCanvasBase; ALayout: TChartLayout): Single;
+function TitleBandHeight(const ACanvas: TCanvasBase; ALayout: TChartLayout): Single;
 
 /// <summary>제목/부제 — 최상단 밴드에 정렬(가운데 기본).</summary>
-procedure CPDrawTitle(const ACanvas: TCanvasBase; ALayout: TChartLayout;
+procedure DrawTitle(const ACanvas: TCanvasBase; ALayout: TChartLayout;
   const ABase: TRectF; AMarginLeft, ATitleBandTop: Single);
 
 /// <summary>toolbox 툴 아이콘 — plot 우상단에 정적 스트로크 글리프(ECharts toolbox). 우→좌 배치.</summary>
-procedure CPDrawToolbox(const ACanvas: TCanvasBase; ALayout: TChartLayout;
+procedure DrawToolbox(const ACanvas: TCanvasBase; ALayout: TChartLayout;
   const ABase: TRectF; AMarginRight, ATitleBandTop: Single);
 
 /// <summary>graphic 요소 — 임의 위치 텍스트 블록/회전 리본(모든 것 위에).</summary>
-procedure CPDrawGraphics(const ACanvas: TCanvasBase; ALayout: TChartLayout; const ABase: TRectF);
+procedure DrawGraphics(const ACanvas: TCanvasBase; ALayout: TChartLayout; const ABase: TRectF);
 
 implementation
 
@@ -39,7 +39,7 @@ uses
   Charting.Color;
 {$ENDREGION}
 
-procedure CPDrawVisualMapPieces(const ACanvas: TCanvasBase; ALayout: TChartLayout;
+procedure DrawVisualMapPieces(const ACanvas: TCanvasBase; ALayout: TChartLayout;
   const ABase: TRectF; ATitleBandTop: Single);
 begin
   if Length(ALayout.VisualMapPieces) = 0 then
@@ -62,7 +62,7 @@ begin
   end;
 end;
 
-function CPTitleBandHeight(const ACanvas: TCanvasBase; ALayout: TChartLayout): Single;
+function TitleBandHeight(const ACanvas: TCanvasBase; ALayout: TChartLayout): Single;
 begin
   if ALayout.Title = '' then
   begin
@@ -81,7 +81,7 @@ begin
   Result := Result + 8;
 end;
 
-procedure CPDrawTitle(const ACanvas: TCanvasBase; ALayout: TChartLayout;
+procedure DrawTitle(const ACanvas: TCanvasBase; ALayout: TChartLayout;
   const ABase: TRectF; AMarginLeft, ATitleBandTop: Single);
 begin
   if ALayout.Title = '' then
@@ -108,7 +108,7 @@ begin
   end;
 end;
 
-procedure CPDrawToolbox(const ACanvas: TCanvasBase; ALayout: TChartLayout;
+procedure DrawToolbox(const ACanvas: TCanvasBase; ALayout: TChartLayout;
   const ABase: TRectF; AMarginRight, ATitleBandTop: Single);
 begin
   if Length(ALayout.ToolboxTools) = 0 then
@@ -203,7 +203,7 @@ begin
   end;
 end;
 
-procedure CPDrawGraphics(const ACanvas: TCanvasBase; ALayout: TChartLayout; const ABase: TRectF);
+procedure DrawGraphics(const ACanvas: TCanvasBase; ALayout: TChartLayout; const ABase: TRectF);
 begin
   if Length(ALayout.Graphics) = 0 then
   begin
@@ -214,9 +214,9 @@ begin
   begin
     ACanvas.SetFont(ALayout.XAxis.LabelFontName, LGr.FontSize, LGr.FontBold);
     // 불투명도 — 색 알파에 곱한다.
-    var LGColor := CPDimAlpha(LGr.Color, LGr.Opacity);
-    var LGBg := CPDimAlpha(LGr.BgColor, LGr.Opacity);
-    var LGBorder := CPDimAlpha(LGr.BorderColor, LGr.Opacity);
+    var LGColor := DimAlpha(LGr.Color, LGr.Opacity);
+    var LGBg := DimAlpha(LGr.BgColor, LGr.Opacity);
+    var LGBorder := DimAlpha(LGr.BorderColor, LGr.Opacity);
     var LAx := ABase.Left + LGr.X01 * ABase.Width;
     var LAy := ABase.Top + LGr.Y01 * ABase.Height;
     // CRLF 를 한 줄바꿈으로 — #10·#13 을 따로 가르면 CRLF 마다 빈 줄이 하나 더 생긴다.

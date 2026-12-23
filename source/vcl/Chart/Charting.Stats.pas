@@ -19,22 +19,22 @@ type
   end;
 
 /// <summary>AData 의 정렬 사본을 반환.</summary>
-function CPSorted(const AData: TArray<Double>): TArray<Double>;
+function SortedCopy(const AData: TArray<Double>): TArray<Double>;
 /// <summary>정렬된 배열에서 분위수(0..1) — 선형 보간(R-7, Excel PERCENTILE.INC). AP 가 NaN 이면 NaN.</summary>
-function CPQuantileSorted(const ASorted: TArray<Double>; AP: Double): Double;
+function QuantileSorted(const ASorted: TArray<Double>; AP: Double): Double;
 /// <summary>박스 5수 요약 계산. NaN(결측)·±Inf 는 제외하고, 남는 값이 없으면 전부 0.</summary>
-function CPBoxStats(const AData: TArray<Double>): TChartBoxStats;
+function BoxStats(const AData: TArray<Double>): TChartBoxStats;
 /// <summary>가우시안 KDE — AEval 각 지점의 밀도. 대역폭은 Silverman 경험식. NaN(결측)·±Inf 표본은 제외.</summary>
-function CPKde(const AData, AEval: TArray<Double>): TArray<Double>;
+function Kde(const AData, AEval: TArray<Double>): TArray<Double>;
 /// <summary>인접 위치값의 최소 간격(도메인). ACount<0 이면 전체. 유효 간격이 없으면 1.0
 /// (막대/캔들 폭 산출용 — Bar/Candlestick/OHLC/Waterfall/파이프라인 공용).</summary>
-function CPMinAdjacentSpacing(const AArr: TArray<Double>; ACount: Integer = -1): Double;
+function MinAdjacentSpacing(const AArr: TArray<Double>; ACount: Integer = -1): Double;
 /// <summary>평균과 표준편차(모표준편차, N 분모). NaN 은 제외. 데이터 없으면 μ=0/σ=0.</summary>
-procedure CPMeanStd(const AData: TArray<Double>; out AMean, AStd: Double);
+procedure MeanStd(const AData: TArray<Double>; out AMean, AStd: Double);
 /// <summary>정규분포 확률밀도 N(μ,σ)의 AX 지점 값. σ≤0 이면 0.</summary>
-function CPNormalPdf(AX, AMean, AStd: Double): Double;
+function NormalPdf(AX, AMean, AStd: Double): Double;
 /// <summary>최소제곱 선형회귀 y=ASlope·x+AIntercept. NaN 쌍 제외. 점<2 면 slope=0. R²=결정계수.</summary>
-procedure CPLinearRegression(const AX, AY: TArray<Double>; out ASlope, AIntercept, ARSquared: Double);
+procedure LinearRegression(const AX, AY: TArray<Double>; out ASlope, AIntercept, ARSquared: Double);
 
 implementation
 
@@ -44,13 +44,13 @@ uses
   System.Math;
 {$ENDREGION}
 
-function CPSorted(const AData: TArray<Double>): TArray<Double>;
+function SortedCopy(const AData: TArray<Double>): TArray<Double>;
 begin
   Result := Copy(AData);
   TArray.Sort<Double>(Result);
 end;
 
-function CPQuantileSorted(const ASorted: TArray<Double>; AP: Double): Double;
+function QuantileSorted(const ASorted: TArray<Double>; AP: Double): Double;
 begin
   var LN := Length(ASorted);
   if LN = 0 then
@@ -93,9 +93,9 @@ begin
   SetLength(Result, LN);
 end;
 
-function CPBoxStats(const AData: TArray<Double>): TChartBoxStats;
+function BoxStats(const AData: TArray<Double>): TChartBoxStats;
 begin
-  var LS := CPSorted(FiniteValues(AData));
+  var LS := SortedCopy(FiniteValues(AData));
   Result := Default(TChartBoxStats);
   if Length(LS) = 0 then
   begin
@@ -104,12 +104,12 @@ begin
 
   Result.Min := LS[0];
   Result.Max := LS[High(LS)];
-  Result.Q1 := CPQuantileSorted(LS, 0.25);
-  Result.Median := CPQuantileSorted(LS, 0.5);
-  Result.Q3 := CPQuantileSorted(LS, 0.75);
+  Result.Q1 := QuantileSorted(LS, 0.25);
+  Result.Median := QuantileSorted(LS, 0.5);
+  Result.Q3 := QuantileSorted(LS, 0.75);
 end;
 
-function CPKde(const AData, AEval: TArray<Double>): TArray<Double>;
+function Kde(const AData, AEval: TArray<Double>): TArray<Double>;
 begin
   Result := nil;
   var LData := FiniteValues(AData);
@@ -158,7 +158,7 @@ begin
   end;
 end;
 
-function CPMinAdjacentSpacing(const AArr: TArray<Double>; ACount: Integer): Double;
+function MinAdjacentSpacing(const AArr: TArray<Double>; ACount: Integer): Double;
 begin
   var LN := ACount;
   if (LN < 0) or (LN > Length(AArr)) then
@@ -182,7 +182,7 @@ begin
   end;
 end;
 
-procedure CPMeanStd(const AData: TArray<Double>; out AMean, AStd: Double);
+procedure MeanStd(const AData: TArray<Double>; out AMean, AStd: Double);
 begin
   AMean := 0;
   AStd := 0;
@@ -215,7 +215,7 @@ begin
   AStd := Sqrt(LVar / LN);
 end;
 
-function CPNormalPdf(AX, AMean, AStd: Double): Double;
+function NormalPdf(AX, AMean, AStd: Double): Double;
 begin
   if AStd <= 0 then
   begin
@@ -226,7 +226,7 @@ begin
   Result := Exp(-0.5 * LU * LU) / (AStd * Sqrt(2 * Pi));
 end;
 
-procedure CPLinearRegression(const AX, AY: TArray<Double>; out ASlope, AIntercept, ARSquared: Double);
+procedure LinearRegression(const AX, AY: TArray<Double>; out ASlope, AIntercept, ARSquared: Double);
 begin
   ASlope := 0;
   AIntercept := 0;

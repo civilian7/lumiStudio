@@ -35,10 +35,10 @@ uses
 {$ENDREGION}
 
 const
-  CP_GGL_NODES = 2200;
-  CP_GGL_CLUSTERS = 7;
-  CP_GGL_EDGES = 4200;
-  CP_GGL_EDGE_COLOR: TChartColor = (Value: $FF7090C0);
+  GGL_NODES = 2200;
+  GGL_CLUSTERS = 7;
+  GGL_EDGES = 4200;
+  GGL_EDGE_COLOR: TChartColor = (Value: $FF7090C0);
 
 {$REGION 'TChartGraphGLRenderer'}
 procedure TChartGraphGLRenderer.Render(const ATrace: TChartTrace; const ACtx: TChartRenderContext;
@@ -79,9 +79,9 @@ begin
   // 클러스터 중심
   var LCx: TArray<Double>;
   var LCy: TArray<Double>;
-  SetLength(LCx, CP_GGL_CLUSTERS);
-  SetLength(LCy, CP_GGL_CLUSTERS);
-  for var C := 0 to CP_GGL_CLUSTERS - 1 do
+  SetLength(LCx, GGL_CLUSTERS);
+  SetLength(LCy, GGL_CLUSTERS);
+  for var C := 0 to GGL_CLUSTERS - 1 do
   begin
     LCx[C] := 0.12 + 0.76 * NextF;
     LCy[C] := 0.12 + 0.76 * NextF;
@@ -91,12 +91,12 @@ begin
   var LNx: TArray<Double>;
   var LNy: TArray<Double>;
   var LNc: TArray<Integer>;
-  SetLength(LNx, CP_GGL_NODES);
-  SetLength(LNy, CP_GGL_NODES);
-  SetLength(LNc, CP_GGL_NODES);
-  for var N := 0 to CP_GGL_NODES - 1 do
+  SetLength(LNx, GGL_NODES);
+  SetLength(LNy, GGL_NODES);
+  SetLength(LNc, GGL_NODES);
+  for var N := 0 to GGL_NODES - 1 do
   begin
-    var LC := N mod CP_GGL_CLUSTERS;
+    var LC := N mod GGL_CLUSTERS;
     LNc[N] := LC;
     LNx[N] := EnsureRange(LCx[LC] + Gauss * 0.06, 0.01, 0.99);
     LNy[N] := EnsureRange(LCy[LC] + Gauss * 0.06, 0.01, 0.99);
@@ -106,32 +106,32 @@ begin
   var LNodeBuf := TChartPixelBuffer.Create(LW, LH);
   try
     // 엣지 — 대부분 같은 클러스터 내(커뮤니티), 가끔 클러스터 간
-    for var E := 0 to CP_GGL_EDGES - 1 do
+    for var E := 0 to GGL_EDGES - 1 do
     begin
-      var LA := Round(NextF * (CP_GGL_NODES - 1));
+      var LA := Round(NextF * (GGL_NODES - 1));
       var LB: Integer;
       if NextF < 0.85 then
       begin
         // 같은 클러스터의 다른 노드
         repeat
-          LB := Round(NextF * (CP_GGL_NODES - 1));
+          LB := Round(NextF * (GGL_NODES - 1));
         until LNc[LB] = LNc[LA];
       end
       else
       begin
-        LB := Round(NextF * (CP_GGL_NODES - 1));
+        LB := Round(NextF * (GGL_NODES - 1));
       end;
 
       LEdgeBuf.AddLine(LNx[LA] * LW, LNy[LA] * LH, LNx[LB] * LW, LNy[LB] * LH, 1);
     end;
 
     // 노드
-    for var N := 0 to CP_GGL_NODES - 1 do
+    for var N := 0 to GGL_NODES - 1 do
     begin
       LNodeBuf.AddPoint(LNx[N] * LW, LNy[N] * LH, 6);
     end;
 
-    ACanvas.DrawPixels(LPlot, LEdgeBuf.ToRgba(CP_GGL_EDGE_COLOR, 28), LW, LH, False);
+    ACanvas.DrawPixels(LPlot, LEdgeBuf.ToRgba(GGL_EDGE_COLOR, 28), LW, LH, False);
     ACanvas.DrawPixels(LPlot, LNodeBuf.ToRgba(ATrace.Marker.Color, 40), LW, LH, False);
   finally
     LNodeBuf.Free;

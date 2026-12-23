@@ -43,7 +43,7 @@ begin
   end;
 
   // 막대 두께 — 위치축(Y) 인접 간격의 80%
-  var LHalfPx := CPBandPx(ACtx.YScale, ATrace.Y, LCount) * 0.4;
+  var LHalfPx := BandPx(ACtx.YScale, ATrace.Y, LCount) * 0.4;
   if LHalfPx < 1 then
   begin
     LHalfPx := 1;

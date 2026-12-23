@@ -33,9 +33,9 @@ uses
 {$ENDREGION}
 
 const
-  CP_CAT_W = 12;        // 범주 박스 폭(px)
-  CP_GAP = 4;           // 같은 축 범주 사이 간격(px)
-  CP_HEADER_H = 20;     // 축 이름 줄 높이(px)
+  CAT_W = 12;        // 범주 박스 폭(px)
+  CATEGORY_GAP = 4;           // 같은 축 범주 사이 간격(px)
+  HEADER_H = 20;     // 축 이름 줄 높이(px)
 
 {$REGION 'TChartParCatsRenderer'}
 procedure TChartParCatsRenderer.Render(const ATrace: TChartTrace; const ACtx: TChartRenderContext;
@@ -57,7 +57,7 @@ begin
   var LHeaderTop := LPlot.Top;
   if Length(ATrace.Headers) > 0 then
   begin
-    LPlot.Top := LPlot.Top + CP_HEADER_H;
+    LPlot.Top := LPlot.Top + HEADER_H;
   end;
 
   // 차원별 카테고리 수 + 각 카테고리 레코드 수. 번호가 NaN·음수·상한 밖인 레코드는 범주가 없다.
@@ -68,8 +68,8 @@ begin
     var LMaxCat := 0;
     for var I := 0 to Min(LRecords, Length(ATrace.Z[D])) - 1 do
     begin
-      var LC := CPIndexOf(ATrace.Z[D][I]);
-      if LC < CP_MAX_INDEX_COUNT then
+      var LC := IndexFromValue(ATrace.Z[D][I]);
+      if LC < MAX_INDEX_COUNT then
       begin
         LMaxCat := Max(LMaxCat, LC + 1);
       end;
@@ -91,7 +91,7 @@ begin
 
   for var D := 0 to LDims - 1 do
   begin
-    LAxisX[D] := LPlot.Left + (LPlot.Width - CP_CAT_W) * D / (LDims - 1);
+    LAxisX[D] := LPlot.Left + (LPlot.Width - CAT_W) * D / (LDims - 1);
     SetLength(LCatTop[D], LCatCount[D]);
     SetLength(LCatH[D], LCatCount[D]);
 
@@ -99,7 +99,7 @@ begin
     SetLength(LCounts, LCatCount[D]);
     for var I := 0 to Min(LRecords, Length(ATrace.Z[D])) - 1 do
     begin
-      var LC := CPIndexOf(ATrace.Z[D][I]);
+      var LC := IndexFromValue(ATrace.Z[D][I]);
       if (LC >= 0) and (LC < LCatCount[D]) then
       begin
         Inc(LCounts[LC]);
@@ -107,13 +107,13 @@ begin
     end;
 
     LCatRecords[D] := LCounts;
-    var LAvail := LPlot.Height - CP_GAP * (LCatCount[D] + 1);
-    var LPenY := LPlot.Top + CP_GAP;
+    var LAvail := LPlot.Height - CATEGORY_GAP * (LCatCount[D] + 1);
+    var LPenY := LPlot.Top + CATEGORY_GAP;
     for var Cc := 0 to LCatCount[D] - 1 do
     begin
       LCatTop[D][Cc] := LPenY;
       LCatH[D][Cc] := Max(2, LAvail * LCounts[Cc] / LRecords);
-      LPenY := LPenY + LCatH[D][Cc] + CP_GAP;
+      LPenY := LPenY + LCatH[D][Cc] + CATEGORY_GAP;
     end;
   end;
 
@@ -130,8 +130,8 @@ begin
         Continue;
       end;
 
-      var LCa := CPIndexOf(ATrace.Z[D][I]);
-      var LCb := CPIndexOf(ATrace.Z[D + 1][I]);
+      var LCa := IndexFromValue(ATrace.Z[D][I]);
+      var LCb := IndexFromValue(ATrace.Z[D + 1][I]);
       if (LCa < 0) or (LCa >= LCatCount[D]) or (LCb < 0) or (LCb >= LCatCount[D + 1]) then
       begin
         Continue;
@@ -164,7 +164,7 @@ begin
       var LCb := Integer(LPairs[LFirst] mod LCatCount[D + 1]);
       var LThickFrom: Single := LCatH[D][LCa] * (LNext - LFirst) / LCatRecords[D][LCa];
       var LThickTo: Single := LCatH[D + 1][LCb] * (LNext - LFirst) / LCatRecords[D + 1][LCb];
-      var LX0 := LAxisX[D] + CP_CAT_W;
+      var LX0 := LAxisX[D] + CAT_W;
       var LX1 := LAxisX[D + 1];
       var LY0 := LCatTop[D][LCa] + LFillFrom[LCa];
       var LY1 := LCatTop[D + 1][LCb] + LFillTo[LCb];
@@ -179,7 +179,7 @@ begin
       ACanvas.LineTo(LX1, LY1 + LThickTo);
       ACanvas.BezierTo(LMx, LY1 + LThickTo, LMx, LY0 + LThickFrom, LX0, LY0 + LThickFrom);
       ACanvas.ClosePath;
-      ACanvas.FillPath(SCArgb($50000000 or (CPColorwayAt(LCa).Value and $FFFFFF)));
+      ACanvas.FillPath(SCArgb($50000000 or (ColorwayAt(LCa).Value and $FFFFFF)));
     end;
   end;
 
@@ -188,8 +188,8 @@ begin
   begin
     for var Cc := 0 to LCatCount[D] - 1 do
     begin
-      ACanvas.FillRect(TRectF.Create(LAxisX[D], LCatTop[D][Cc], LAxisX[D] + CP_CAT_W,
-        LCatTop[D][Cc] + LCatH[D][Cc]), CPColorwayAt(Cc));
+      ACanvas.FillRect(TRectF.Create(LAxisX[D], LCatTop[D][Cc], LAxisX[D] + CAT_W,
+        LCatTop[D][Cc] + LCatH[D][Cc]), ColorwayAt(Cc));
     end;
   end;
 
@@ -214,7 +214,7 @@ begin
       end
       else
       begin
-        ACanvas.DrawText(ATrace.Cells[D][Cc], LAxisX[D] + CP_CAT_W + 4, LTextY, ACtx.LabelColor, ctaLeft);
+        ACanvas.DrawText(ATrace.Cells[D][Cc], LAxisX[D] + CAT_W + 4, LTextY, ACtx.LabelColor, ctaLeft);
       end;
 
       LFreeFrom := LTextY + LTextH;
@@ -232,11 +232,11 @@ begin
     else
     if D = LDims - 1 then
     begin
-      ACanvas.DrawText(ATrace.Headers[D], LAxisX[D] + CP_CAT_W, LHeaderTop, ACtx.LabelColor, ctaRight);
+      ACanvas.DrawText(ATrace.Headers[D], LAxisX[D] + CAT_W, LHeaderTop, ACtx.LabelColor, ctaRight);
     end
     else
     begin
-      ACanvas.DrawText(ATrace.Headers[D], LAxisX[D] + CP_CAT_W * 0.5, LHeaderTop, ACtx.LabelColor, ctaCenter);
+      ACanvas.DrawText(ATrace.Headers[D], LAxisX[D] + CAT_W * 0.5, LHeaderTop, ACtx.LabelColor, ctaCenter);
     end;
   end;
 end;

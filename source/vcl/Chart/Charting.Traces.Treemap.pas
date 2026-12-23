@@ -64,7 +64,7 @@ begin
   end;
 
   ACanvas.DrawText(AText, (ARect.Left + ARect.Right) * 0.5,
-    (ARect.Top + ARect.Bottom) * 0.5 - LSz.cy * 0.5, CPContrastText(ABgColor), ctaCenter);
+    (ARect.Top + ARect.Bottom) * 0.5 - LSz.cy * 0.5, ContrastText(ABgColor), ctaCenter);
 end;
 // 계층 treemap — X=부모인덱스, Y=값. 부모 사각을 자식 값 비례로 나누고(긴 변 방향) 잎만 칠한다.
 // NaN·범위 밖·자기 자신을 가리키는 부모는 루트로 보고, 고리에 든 노드는 어느 루트에서도 닿지 않아 그리지 않는다.
@@ -76,9 +76,9 @@ type
   end;
 begin
   var LN := Length(ATrace.X);
-  var LParents := CPParentIndices(ATrace.X);
-  var LChildren := CPChildLists(LParents);
-  var LOrder := CPTreeOrder(LParents, LChildren);
+  var LParents := ParentIndices(ATrace.X);
+  var LChildren := ChildLists(LParents);
+  var LOrder := TreeOrder(LParents, LChildren);
   var LRoots: TArray<Integer>;
   SetLength(LRoots, LN);
   var LRootCount := 0;
@@ -98,7 +98,7 @@ begin
   SetLength(LSub, LN);
   for var I := 0 to LN - 1 do
   begin
-    if (I < Length(ATrace.Y)) and CPIsFinite(ATrace.Y[I]) and (ATrace.Y[I] > 0) then
+    if (I < Length(ATrace.Y)) and IsFinite(ATrace.Y[I]) and (ATrace.Y[I] > 0) then
     begin
       LSub[I] := ATrace.Y[I];
     end;
@@ -142,7 +142,7 @@ begin
       if (LRect.Width > 1) and (LRect.Height > 1) then
       begin
         var LTileRect := TRectF.Create(LRect.Left + 1, LRect.Top + 1, LRect.Right - 1, LRect.Bottom - 1);
-        var LTileCol := CPColorwayAt(LJob.Node);
+        var LTileCol := ColorwayAt(LJob.Node);
         ACanvas.FillRect(LTileRect, LTileCol);
         if LJob.Node < Length(ATrace.Headers) then
         begin
@@ -224,7 +224,7 @@ begin
   begin
     // 0·음수·NaN·무한은 빈 타일 — NaN 하나가 남은 합을 NaN 으로 만들면 타일이 하나도 그려지지 않는다.
     LTiles[I].Value := 0;
-    if CPIsFinite(ATrace.Y[I]) and (ATrace.Y[I] > 0) then
+    if IsFinite(ATrace.Y[I]) and (ATrace.Y[I] > 0) then
     begin
       LTiles[I].Value := ATrace.Y[I];
     end;
@@ -278,7 +278,7 @@ begin
       begin
         var LW := LRect.Width * (LTiles[K].Value / LRowSum);
         var LCellRect := TRectF.Create(LX + 1, LRect.Top + 1, LX + LW - 1, LRect.Top + LRowH - 1);
-        var LCellCol := CPColorwayAt(LTiles[K].ColorIdx);
+        var LCellCol := ColorwayAt(LTiles[K].ColorIdx);
         ACanvas.FillRect(LCellRect, LCellCol);
         if LTiles[K].ColorIdx < Length(ATrace.Headers) then
         begin
@@ -298,7 +298,7 @@ begin
       begin
         var LH := LRect.Height * (LTiles[K].Value / LRowSum);
         var LCellRect := TRectF.Create(LRect.Left + 1, LY + 1, LRect.Left + LRowW - 1, LY + LH - 1);
-        var LCellCol := CPColorwayAt(LTiles[K].ColorIdx);
+        var LCellCol := ColorwayAt(LTiles[K].ColorIdx);
         ACanvas.FillRect(LCellRect, LCellCol);
         if LTiles[K].ColorIdx < Length(ATrace.Headers) then
         begin

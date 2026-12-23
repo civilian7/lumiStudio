@@ -681,7 +681,7 @@ type
 const
   /// <summary>기본 colorway 첫 색 (Plotly muted blue).</summary>
   { const 섹션에서는 함수 호출을 쓸 수 없으므로 레코드 typed-constant 형태로 적는다. }
-  CP_DEFAULT_SERIES_COLOR: TChartColor = (Value: $FF1F77B4);
+  DEFAULT_SERIES_COLOR: TChartColor = (Value: $FF1F77B4);
 
 implementation
 
@@ -689,7 +689,7 @@ implementation
 constructor TChartMarkerStyle.Create;
 begin
   inherited Create;
-  FColor := CP_DEFAULT_SERIES_COLOR;
+  FColor := DEFAULT_SERIES_COLOR;
   FSize := 6;
 end;
 {$ENDREGION}
@@ -698,7 +698,7 @@ end;
 constructor TChartLineStyle.Create;
 begin
   inherited Create;
-  FColor := CP_DEFAULT_SERIES_COLOR;
+  FColor := DEFAULT_SERIES_COLOR;
   FWidth := 2;
 end;
 {$ENDREGION}
@@ -707,7 +707,7 @@ end;
 constructor TChartFillStyle.Create;
 begin
   inherited Create;
-  FColor := CP_DEFAULT_SERIES_COLOR;
+  FColor := DEFAULT_SERIES_COLOR;
 end;
 {$ENDREGION}
 

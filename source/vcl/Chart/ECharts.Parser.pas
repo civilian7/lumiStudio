@@ -181,7 +181,7 @@ begin
   for var I := 0 to AArr.Count - 1 do
   begin
     var LItem := AArr.Values[I];
-    if LItem.Typ in CP_JSON_NUMERIC then
+    if LItem.Typ in JSON_NUMERIC then
     begin
       Result[I] := LItem.FloatValue;
     end
@@ -189,7 +189,7 @@ begin
     if JIsObj(LItem) then
     begin
       var LV := LItem.ObjectValue.Values['value'];
-      if LV.Typ in CP_JSON_NUMERIC then
+      if LV.Typ in JSON_NUMERIC then
       begin
         Result[I] := LV.FloatValue;
       end
@@ -203,7 +203,7 @@ begin
     begin
       // [라벨, 값] 또는 [x, y] 쌍 — 값(2번째 원소)이 숫자면 사용(category/time 축 라인)
       var LPair := LItem.ArrayValue;
-      if (LPair.Count >= 2) and (LPair.Values[1].Typ in CP_JSON_NUMERIC) then
+      if (LPair.Count >= 2) and (LPair.Values[1].Typ in JSON_NUMERIC) then
       begin
         Result[I] := LPair.Values[1].FloatValue;
       end
@@ -240,7 +240,7 @@ begin
         var LC := JStrOrDef(LIS.ObjectValue, 'color', '');
         if (LC <> '') and not SameText(LC, 'transparent') then
         begin
-          Result[I] := CPParseColor(LC, SCArgb(0));
+          Result[I] := ParseColor(LC, SCArgb(0));
           if Result[I] <> SCArgb(0) then
           begin
             LAny := True;
@@ -277,7 +277,7 @@ begin
       ALabels[I] := JStrOrDef(LItem.ObjectValue, 'name', '');
     end
     else
-    if LItem.Typ in CP_JSON_NUMERIC then
+    if LItem.Typ in JSON_NUMERIC then
     begin
       AValues[I] := LItem.FloatValue;
     end;
@@ -306,7 +306,7 @@ begin
       LItem := JValOf(LItem.ObjectValue, 'value');
     end;
 
-    if LItem.Typ in CP_JSON_NUMERIC then
+    if LItem.Typ in JSON_NUMERIC then
     begin
       AX[I] := I;
       AY[I] := LItem.FloatValue;
@@ -315,12 +315,12 @@ begin
     if (LItem.Typ = jdtArray) and (LItem.ArrayValue.Count >= 2) then
     begin
       var LPair := LItem.ArrayValue;
-      if LPair.Values[0].Typ in CP_JSON_NUMERIC then
+      if LPair.Values[0].Typ in JSON_NUMERIC then
       begin
         AX[I] := LPair.Values[0].FloatValue;
       end;
 
-      if LPair.Values[1].Typ in CP_JSON_NUMERIC then
+      if LPair.Values[1].Typ in JSON_NUMERIC then
       begin
         AY[I] := LPair.Values[1].FloatValue;
       end;
@@ -343,7 +343,7 @@ begin
     if AArr.Values[I].Typ = jdtArray then
     begin
       var LP := AArr.Values[I].ArrayValue;
-      if (ACol >= 0) and (ACol < LP.Count) and (LP.Values[ACol].Typ in CP_JSON_NUMERIC) then
+      if (ACol >= 0) and (ACol < LP.Count) and (LP.Values[ACol].Typ in JSON_NUMERIC) then
       begin
         Result[I] := LP.Values[ACol].FloatValue;
       end;
@@ -423,8 +423,8 @@ begin
   end;
 
   if (AArr.Values[0].Typ = jdtArray) and (AArr.Values[0].ArrayValue.Count >= 2)
-    and (AArr.Values[0].ArrayValue.Values[0].Typ in CP_JSON_NUMERIC)
-    and (AArr.Values[0].ArrayValue.Values[1].Typ in CP_JSON_NUMERIC) then
+    and (AArr.Values[0].ArrayValue.Values[0].Typ in JSON_NUMERIC)
+    and (AArr.Values[0].ArrayValue.Values[1].Typ in JSON_NUMERIC) then
   begin
     Result := True;
   end;
@@ -509,22 +509,22 @@ begin
         LOff := 1;
       end;
 
-      if LD.Values[LOff].Typ in CP_JSON_NUMERIC then
+      if LD.Values[LOff].Typ in JSON_NUMERIC then
       begin
         AO[I] := LD.Values[LOff].FloatValue;
       end;
 
-      if LD.Values[LOff + 1].Typ in CP_JSON_NUMERIC then
+      if LD.Values[LOff + 1].Typ in JSON_NUMERIC then
       begin
         AC[I] := LD.Values[LOff + 1].FloatValue;
       end;
 
-      if LD.Values[LOff + 2].Typ in CP_JSON_NUMERIC then
+      if LD.Values[LOff + 2].Typ in JSON_NUMERIC then
       begin
         AL[I] := LD.Values[LOff + 2].FloatValue;
       end;
 
-      if LD.Values[LOff + 3].Typ in CP_JSON_NUMERIC then
+      if LD.Values[LOff + 3].Typ in JSON_NUMERIC then
       begin
         AH[I] := LD.Values[LOff + 3].FloatValue;
       end;
@@ -548,7 +548,7 @@ begin
       Result[I] := JNumOrDef(AArr.Values[I].ObjectValue, 'value', 0);
     end
     else
-    if AArr.Values[I].Typ in CP_JSON_NUMERIC then
+    if AArr.Values[I].Typ in JSON_NUMERIC then
     begin
       Result[I] := AArr.Values[I].FloatValue;
     end;
@@ -638,7 +638,7 @@ end;
 function ResolveNode(AVal: TJsonDataValueHelper; ADict: TDictionary<string, Integer>; ACount: Integer): Integer;
 begin
   Result := -1;
-  if AVal.Typ in CP_JSON_NUMERIC then
+  if AVal.Typ in JSON_NUMERIC then
   begin
     // 노드 수 밖의 인덱스는 없는 노드다 — 렌더러가 그 인덱스로 노드 배열을 읽는다.
     var LIdx := EChartsRoundOr(AVal.FloatValue, -1);
@@ -701,7 +701,7 @@ begin
     end;
 
     var LO := LInd.Values[I].ObjectValue;
-    if not (LO.Values['max'].Typ in CP_JSON_NUMERIC) then
+    if not (LO.Values['max'].Typ in JSON_NUMERIC) then
     begin
       Exit;
     end;
@@ -918,7 +918,7 @@ end;
 function DatasetDimIndex(const AHeader: TArray<string>; AVal: TJsonDataValueHelper; ADefault: Integer): Integer;
 begin
   Result := ADefault;
-  if AVal.Typ in CP_JSON_NUMERIC then
+  if AVal.Typ in JSON_NUMERIC then
   begin
     Result := EChartsRoundOr(AVal.FloatValue, ADefault);
   end
@@ -942,7 +942,7 @@ begin
   for var I := 0 to High(ARows) do
   begin
     Result[I] := NaN;
-    if (ACol >= 0) and (ACol < Length(ARows[I])) and (ARows[I][ACol].Typ in CP_JSON_NUMERIC) then
+    if (ACol >= 0) and (ACol < Length(ARows[I])) and (ARows[I][ACol].Typ in JSON_NUMERIC) then
     begin
       Result[I] := (ARows[I][ACol]).FloatValue;
     end;
@@ -979,7 +979,7 @@ begin
   for var C := LStart to High(LRow) do
   begin
     Result[C - LStart] := NaN;
-    if LRow[C].Typ in CP_JSON_NUMERIC then
+    if LRow[C].Typ in JSON_NUMERIC then
     begin
       Result[C - LStart] := LRow[C].FloatValue;
     end;
@@ -989,7 +989,7 @@ end;
 function ResolveXAxisIndex(AVal: TJsonDataValueHelper; const ACats: TArray<string>): Double;
 begin
   Result := 0;
-  if AVal.Typ in CP_JSON_NUMERIC then
+  if AVal.Typ in JSON_NUMERIC then
   begin
     Result := AVal.FloatValue;
     Exit;
@@ -1026,7 +1026,7 @@ begin
       AX := ResolveXAxisIndex(LC.Values[0], ACats);
     end;
 
-    if (LC.Count >= 2) and (LC.Values[1].Typ in CP_JSON_NUMERIC) then
+    if (LC.Count >= 2) and (LC.Values[1].Typ in JSON_NUMERIC) then
     begin
       AY := LC.Values[1].FloatValue;
     end;
@@ -1274,7 +1274,7 @@ begin
     end;
   end
   else
-  if AVal.Typ in CP_JSON_NUMERIC then
+  if AVal.Typ in JSON_NUMERIC then
   begin
     Result := AVal.FloatValue / ANominal;
   end
@@ -1303,7 +1303,7 @@ begin
   if JIsObj(ASeries.Values['areaStyle']) then
   begin
     var LOpVal := JValOf(ASeries, 'areaStyle.opacity');
-    if LOpVal.Typ in CP_JSON_NUMERIC then
+    if LOpVal.Typ in JSON_NUMERIC then
     begin
       Result.AreaOpacity := LOpVal.FloatValue;
     end;
@@ -1323,7 +1323,7 @@ begin
     Result.Smooth := LSmoothVal.BoolValue;
   end
   else
-  if LSmoothVal.Typ in CP_JSON_NUMERIC then
+  if LSmoothVal.Typ in JSON_NUMERIC then
   begin
     Result.Smooth := not SameValue(LSmoothVal.FloatValue, 0);
   end;
@@ -1344,7 +1344,7 @@ begin
     Result.Transparent := JStrOrDef(JObjOrNil(ASeries, 'itemStyle'), 'color', '') = 'transparent';
   end;
 
-  Result.Color := CPColorwayAt(ASeriesIndex);
+  Result.Color := ColorwayAt(ASeriesIndex);
 
   // itemStyle.color 선형 그라디언트(막대) — {colorStops:[{color:A},...,{color:B}]}
   if JIsObj(ASeries.Values['itemStyle']) then
@@ -1360,8 +1360,8 @@ begin
         if (LIC0 <> '') and (LIC1 <> '') then
         begin
           Result.Gradient := True;
-          Result.Color := CPParseColor(LIC0, Result.Color);
-          Result.GradColor2 := CPParseColor(LIC1, Result.Color);
+          Result.Color := ParseColor(LIC0, Result.Color);
+          Result.GradColor2 := ParseColor(LIC1, Result.Color);
         end;
       end;
     end
@@ -1369,7 +1369,7 @@ begin
     if (LItemColor.Typ = jdtString) and (LItemColor.Value <> 'transparent') then
     begin
       // itemStyle.color 단색 문자열(예: '#e6a817') — 시리즈 대표색으로.
-      Result.Color := CPParseColor(LItemColor.Value, Result.Color);
+      Result.Color := ParseColor(LItemColor.Value, Result.Color);
     end;
   end;
 
@@ -1387,8 +1387,8 @@ begin
         if (LC0 <> '') and (LC1 <> '') then
         begin
           Result.Gradient := True;
-          Result.Color := CPParseColor(LC0, Result.Color);
-          Result.GradColor2 := CPParseColor(LC1, Result.Color);
+          Result.Color := ParseColor(LC0, Result.Color);
+          Result.GradColor2 := ParseColor(LC1, Result.Color);
         end;
       end;
     end;
@@ -1410,8 +1410,8 @@ begin
         if (LC0 <> '') and (LC1 <> '') then
         begin
           Result.LineGradient := True;
-          Result.Color := CPParseColor(LC0, Result.Color);
-          Result.LineGradColor2 := CPParseColor(LC1, Result.Color);
+          Result.Color := ParseColor(LC0, Result.Color);
+          Result.LineGradColor2 := ParseColor(LC1, Result.Color);
           // 방향: |x2-x| > |y2-y| 면 가로(x축), 아니면 세로(y축).
           var LGx := JNumOrDef(LGObj, 'x', 0);
           var LGx2 := JNumOrDef(LGObj, 'x2', 0);
@@ -1424,7 +1424,7 @@ begin
     else
     if LLineColor.Typ = jdtString then
     begin
-      Result.Color := CPParseColor(LLineColor.Value, Result.Color);
+      Result.Color := ParseColor(LLineColor.Value, Result.Color);
     end;
   end;
 
@@ -1434,7 +1434,7 @@ begin
   if JIsObj(ASeries.Values['lineStyle']) then
   begin
     var LLS := JObjOrNil(ASeries, 'lineStyle');
-    if LLS.Values['width'].Typ in CP_JSON_NUMERIC then
+    if LLS.Values['width'].Typ in JSON_NUMERIC then
     begin
       Result.LineWidth := LLS.Values['width'].FloatValue;
       Result.HasLineWidth := True;
@@ -1459,7 +1459,7 @@ begin
       Result.LabelFormat := LLabel.Values['formatter'].Value;
     end;
 
-    Result.LabelColor := CPParseColor(JStrOrDef(LLabel, 'color', ''), SCArgb(0));
+    Result.LabelColor := ParseColor(JStrOrDef(LLabel, 'color', ''), SCArgb(0));
     Result.LabelFontSize := JNumOrDef(LLabel, 'fontSize', 0);
   end;
 
@@ -1469,7 +1469,7 @@ begin
   // symbol / symbolSize / itemStyle(마커 채움·테두리)
   Result.SymbolShape := SymbolShape(JStrOrDef(ASeries, 'symbol', ''));
   Result.HasSymbolSize := False;
-  if ASeries.Values['symbolSize'].Typ in CP_JSON_NUMERIC then
+  if ASeries.Values['symbolSize'].Typ in JSON_NUMERIC then
   begin
     Result.SymbolSize := ASeries.Values['symbolSize'].FloatValue;
     Result.HasSymbolSize := True;
@@ -1483,16 +1483,16 @@ begin
     var LICol := JStrOrDef(LItS, 'color', '');
     if (LICol <> '') and (LICol <> 'transparent') then
     begin
-      Result.MarkerColor := CPParseColor(LICol, Result.Color);
+      Result.MarkerColor := ParseColor(LICol, Result.Color);
       Result.HasMarkerColor := True;
     end;
 
-    if LItS.Values['borderWidth'].Typ in CP_JSON_NUMERIC then
+    if LItS.Values['borderWidth'].Typ in JSON_NUMERIC then
     begin
       Result.BorderWidth := LItS.Values['borderWidth'].FloatValue;
     end;
 
-    Result.BorderColor := CPParseColor(JStrOrDef(LItS, 'borderColor', ''), Result.Color);
+    Result.BorderColor := ParseColor(JStrOrDef(LItS, 'borderColor', ''), Result.Color);
   end;
 end;
 
@@ -1864,7 +1864,7 @@ begin
   // value 는 스칼라 또는 [값, ...] 배열(첫 숫자 사용) 모두 허용
   var LVal := 0.0;
   var LValNode := ANode.Values['value'];
-  if LValNode.Typ in CP_JSON_NUMERIC then
+  if LValNode.Typ in JSON_NUMERIC then
   begin
     LVal := LValNode.FloatValue;
   end
@@ -1872,7 +1872,7 @@ begin
   if LValNode.Typ = jdtArray then
   begin
     var LVArr := LValNode.ArrayValue;
-    if (LVArr.Count > 0) and (LVArr.Values[0].Typ in CP_JSON_NUMERIC) then
+    if (LVArr.Count > 0) and (LVArr.Values[0].Typ in JSON_NUMERIC) then
     begin
       LVal := LVArr.Values[0].FloatValue;
     end;

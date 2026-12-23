@@ -497,7 +497,7 @@ end;
 procedure TChartRenderTests.PointFigure_ColumnsStartBesideTheLast;
 begin
   { up to box 10, down to 6, up to 9 }
-  var LColumns := CPPointFigure([5.5, 10.5, 6.5, 9.5], 1);
+  var LColumns := PointFigureColumns([5.5, 10.5, 6.5, 9.5], 1);
   AssertEquals('columns', 3, Length(LColumns));
   AssertEquals('O top: a box below the X top', 10.0, LColumns[1].High, 1e-9);
   AssertEquals('O bottom', 6.0, LColumns[1].Low, 1e-9);

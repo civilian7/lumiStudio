@@ -32,9 +32,9 @@ uses
 {$ENDREGION}
 
 const
-  CP_NODE_W = 14;       // 노드 사각형 폭(px)
-  CP_NODE_GAP = 8;      // 같은 컬럼 노드 사이 간격(px) — 자리가 모자라면 줄인다
-  CP_NODE_MIN = 2;      // 흐름이 작은 노드도 보이게 하는 최소 크기(px)
+  NODE_W = 14;       // 노드 사각형 폭(px)
+  NODE_GAP = 8;      // 같은 컬럼 노드 사이 간격(px) — 자리가 모자라면 줄인다
+  NODE_MIN = 2;      // 흐름이 작은 노드도 보이게 하는 최소 크기(px)
 
 // 한 컬럼이 ARoom 픽셀에 들어가는 가장 큰 스케일. 최소 크기로 그리는 노드의 몫을 먼저 뺀다.
 // 흐름이 없는 컬럼은 스케일을 제한하지 않으므로 Infinity.
@@ -94,11 +94,11 @@ begin
   var LNodeCount := Length(ATrace.Headers);
   for var L := 0 to LRawLinks - 1 do
   begin
-    var LS := CPIndexOf(ATrace.X[L]);
-    var LT := CPIndexOf(ATrace.Y[L]);
+    var LS := IndexFromValue(ATrace.X[L]);
+    var LT := IndexFromValue(ATrace.Y[L]);
     var LV := ATrace.U[L];
-    if (LS < 0) or (LT < 0) or (LS >= CP_MAX_INDEX_COUNT) or (LT >= CP_MAX_INDEX_COUNT)
-      or not (CPIsFinite(LV) and (LV >= 0)) then
+    if (LS < 0) or (LT < 0) or (LS >= MAX_INDEX_COUNT) or (LT >= MAX_INDEX_COUNT)
+      or not (IsFinite(LV) and (LV >= 0)) then
     begin
       Continue;
     end;
@@ -242,8 +242,8 @@ begin
   end;
 
   // 간격은 노드가 가장 많은 컬럼에서도 교차축의 절반을 넘지 않는다.
-  var LGap: Single := Min(CP_NODE_GAP, LCrossLen * 0.5 / (LMostNodes + 1));
-  var LMinExtent: Single := Min(CP_NODE_MIN, LCrossLen * 0.25 / LMostNodes);
+  var LGap: Single := Min(NODE_GAP, LCrossLen * 0.5 / (LMostNodes + 1));
+  var LMinExtent: Single := Min(NODE_MIN, LCrossLen * 0.25 / LMostNodes);
   var LScale: Double := Infinity;
   for var LColumn in LColumns do
   begin
@@ -276,7 +276,7 @@ begin
     var LFpos := LFlowStart;
     if LMaxCol > 0 then
     begin
-      LFpos := LFlowStart + (LFlowLen - CP_NODE_W) * LCol[N] / LMaxCol;
+      LFpos := LFlowStart + (LFlowLen - NODE_W) * LCol[N] / LMaxCol;
     end;
 
     LNodeFlow[N] := LFpos;
@@ -295,7 +295,7 @@ begin
     var LS := LSrc[L];
     var LT := LTgt[L];
     var LThick := LVal[L] * LScale;
-    var LF0 := LNodeFlow[LS] + CP_NODE_W;   // 소스 far edge(흐름축)
+    var LF0 := LNodeFlow[LS] + NODE_W;   // 소스 far edge(흐름축)
     var LF1 := LNodeFlow[LT];                // 타겟 near edge
     var LC0 := LNodeCross[LS] + LSrcOff[LS];
     var LC1 := LNodeCross[LT] + LTgtOff[LT];
@@ -303,7 +303,7 @@ begin
     LTgtOff[LT] := LTgtOff[LT] + LThick;
 
     var LFm := (LF0 + LF1) * 0.5;
-    var LRibbon := SCArgb($60000000 or (CPColorwayAt(LS).Value and $FFFFFF));
+    var LRibbon := SCArgb($60000000 or (ColorwayAt(LS).Value and $FFFFFF));
     ACanvas.BeginPath;
     if LVert then
     begin
@@ -332,14 +332,14 @@ begin
     var LRect: TRectF;
     if LVert then
     begin
-      LRect := TRectF.Create(LNodeCross[N], LNodeFlow[N], LNodeCross[N] + LNodeExtent[N], LNodeFlow[N] + CP_NODE_W);
+      LRect := TRectF.Create(LNodeCross[N], LNodeFlow[N], LNodeCross[N] + LNodeExtent[N], LNodeFlow[N] + NODE_W);
     end
     else
     begin
-      LRect := TRectF.Create(LNodeFlow[N], LNodeCross[N], LNodeFlow[N] + CP_NODE_W, LNodeCross[N] + LNodeExtent[N]);
+      LRect := TRectF.Create(LNodeFlow[N], LNodeCross[N], LNodeFlow[N] + NODE_W, LNodeCross[N] + LNodeExtent[N]);
     end;
 
-    ACanvas.FillRect(LRect, CPColorwayAt(N));
+    ACanvas.FillRect(LRect, ColorwayAt(N));
   end;
 
   // 노드 라벨 — 가로: 노드 우측(마지막 컬럼 좌측). 세로: 노드 아래(마지막 컬럼 위).
@@ -367,7 +367,7 @@ begin
       end
       else
       begin
-        ACanvas.DrawText(LLbl, LLx, LNodeFlow[N] + CP_NODE_W + 3, ACtx.LabelColor, ctaCenter);
+        ACanvas.DrawText(LLbl, LLx, LNodeFlow[N] + NODE_W + 3, ACtx.LabelColor, ctaCenter);
       end;
     end
     else
@@ -379,7 +379,7 @@ begin
       end
       else
       begin
-        ACanvas.DrawText(LLbl, LNodeFlow[N] + CP_NODE_W + 4, LLy, ACtx.LabelColor, ctaLeft);
+        ACanvas.DrawText(LLbl, LNodeFlow[N] + NODE_W + 4, LLy, ACtx.LabelColor, ctaLeft);
       end;
     end;
   end;

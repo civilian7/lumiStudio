@@ -15,7 +15,7 @@ type
   /// <summary>darvas 트레이스의 IChartTraceRenderer 구현.</summary>
   TChartDarvasRenderer = class(TInterfacedObject, IChartTraceRenderer)
   public
-    /// <summary>Y 값의 가격 선을 그린 뒤 CPDarvas 가 찾은 박스 외곽선을 덧그린다.</summary>
+    /// <summary>Y 값의 가격 선을 그린 뒤 DarvasBoxes 가 찾은 박스 외곽선을 덧그린다.</summary>
     procedure Render(const ATrace: TChartTrace; const ACtx: TChartRenderContext;
       const ACanvas: TCanvasBase);
   end;
@@ -31,8 +31,8 @@ uses
 {$ENDREGION}
 
 const
-  CP_LINE: TChartColor = (Value: $FF1F77B4);
-  CP_BOX: TChartColor = (Value: $FFD62728);
+  LINE_COLOR: TChartColor = (Value: $FF1F77B4);
+  BOX: TChartColor = (Value: $FFD62728);
 
 {$REGION 'TChartDarvasRenderer'}
 procedure TChartDarvasRenderer.Render(const ATrace: TChartTrace; const ACtx: TChartRenderContext;
@@ -60,17 +60,17 @@ begin
     end;
   end;
 
-  ACanvas.StrokePath(CP_LINE, 2);
+  ACanvas.StrokePath(LINE_COLOR, 2);
 
   // Darvas 박스 외곽선
-  var LBoxes := CPDarvas(ATrace.Y);
+  var LBoxes := DarvasBoxes(ATrace.Y);
   for var B in LBoxes do
   begin
     var LL := ACtx.XScale.Map(B.StartIdx);
     var LR := ACtx.XScale.Map(B.EndIdx);
     var LT := ACtx.YScale.Map(B.Top);
     var LBt := ACtx.YScale.Map(B.Bottom);
-    ACanvas.StrokeRect(TRectF.Create(LL, LT, LR, LBt), CP_BOX, 1.5);
+    ACanvas.StrokeRect(TRectF.Create(LL, LT, LR, LBt), BOX, 1.5);
   end;
 end;
 {$ENDREGION}

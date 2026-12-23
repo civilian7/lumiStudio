@@ -69,7 +69,7 @@ procedure ParseEChartsMarkLine(AFigure: TChartFigure; ASeries: TJsonObject; cons
     var LStyle := JObjOrNil(AOwner, 'lineStyle');
     if LStyle.Values['color'].Typ = jdtString then
     begin
-      AMark.Color := CPParseColor(LStyle.Values['color'].Value, AMark.Color);
+      AMark.Color := ParseColor(LStyle.Values['color'].Value, AMark.Color);
     end;
 
     AMark.Width := JNumOrDef(LStyle, 'width', AMark.Width);
@@ -371,7 +371,7 @@ begin
   var LIS := LMA.ObjectValue.Values['itemStyle'];
   if JIsObj(LIS) then
   begin
-    LColor := CPParseColor(JStrOrDef(LIS.ObjectValue, 'color', ''), LColor);
+    LColor := ParseColor(JStrOrDef(LIS.ObjectValue, 'color', ''), LColor);
   end;
 
   var LDataArr := JArrOrNil(LMA.ObjectValue, 'data');
@@ -407,7 +407,7 @@ begin
     var LItemColor := LColor;
     if JIsObj(LStart.Values['itemStyle']) then
     begin
-      LItemColor := CPParseColor(JStrOrDef(JObjOrNil(LStart, 'itemStyle'), 'color', ''), LColor);
+      LItemColor := ParseColor(JStrOrDef(JObjOrNil(LStart, 'itemStyle'), 'color', ''), LColor);
     end;
 
     AFigure.Layout.AddMarkArea(LX0, LX1, LName, LItemColor);

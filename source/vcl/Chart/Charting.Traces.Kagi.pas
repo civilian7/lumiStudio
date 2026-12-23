@@ -15,7 +15,7 @@ type
   /// <summary>kagi 트레이스의 IChartTraceRenderer 구현.</summary>
   TChartKagiRenderer = class(TInterfacedObject, IChartTraceRenderer)
   public
-    /// <summary>CPKagi 로 만든 점열을 계단형 선으로 잇는다. 굵은 구간은 두께 3, 나머지는 1 로 그린다.</summary>
+    /// <summary>KagiLines 로 만든 점열을 계단형 선으로 잇는다. 굵은 구간은 두께 3, 나머지는 1 로 그린다.</summary>
     procedure Render(const ATrace: TChartTrace; const ACtx: TChartRenderContext;
       const ACanvas: TCanvasBase);
   end;
@@ -29,13 +29,13 @@ uses
 {$ENDREGION}
 
 const
-  CP_KAGI: TChartColor = (Value: $FF333333);
+  KAGI_COLOR: TChartColor = (Value: $FF333333);
 
 {$REGION 'TChartKagiRenderer'}
 procedure TChartKagiRenderer.Render(const ATrace: TChartTrace; const ACtx: TChartRenderContext;
   const ACanvas: TCanvasBase);
 begin
-  var LPts := CPKagi(ATrace.Y, ATrace.Finance.BoxSize);
+  var LPts := KagiLines(ATrace.Y, ATrace.Finance.BoxSize);
   if Length(LPts) < 2 then
   begin
     Exit;
@@ -55,8 +55,8 @@ begin
     end;
 
     // 수직 (현재 x 에서 다음 가격까지) + 수평 (다음 x 로)
-    ACanvas.DrawLine(LX0, LY0, LX0, LY1, CP_KAGI, LWidth);
-    ACanvas.DrawLine(LX0, LY1, LX1, LY1, CP_KAGI, LWidth);
+    ACanvas.DrawLine(LX0, LY0, LX0, LY1, KAGI_COLOR, LWidth);
+    ACanvas.DrawLine(LX0, LY1, LX1, LY1, KAGI_COLOR, LWidth);
   end;
 end;
 {$ENDREGION}

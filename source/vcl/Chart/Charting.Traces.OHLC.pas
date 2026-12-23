@@ -43,7 +43,7 @@ begin
   end;
 
   // 틱 길이 = 인접 X 최소 간격의 30% (픽셀)
-  var LTick := CPBandPx(ACtx.XScale, ATrace.X, LCount) * 0.3;
+  var LTick := BandPx(ACtx.XScale, ATrace.X, LCount) * 0.3;
   if LTick < 2 then
   begin
     LTick := 2;
@@ -60,16 +60,16 @@ begin
     // crisp: 1px 세로선이 정확한 픽셀 열을 덮도록 +0.5 스냅.
     // 주의: Round 는 무한·Int64 밖 값에 EInvalidOp 를 낸다 — 화면에서 한참 먼 X 는 그리지 않는다.
     var LPx := ACtx.XScale.Map(ATrace.X[I]);
-    if not CPIsFinite(LPx) or (Abs(LPx) > 1E7) then
+    if not IsFinite(LPx) or (Abs(LPx) > 1E7) then
     begin
       Continue;
     end;
 
     var LCx := Round(LPx) + 0.5;
-    var LColor := CP_DOWN_COLOR;
+    var LColor := DOWN_COLOR;
     if ATrace.Finance.Close[I] >= ATrace.Finance.Open[I] then
     begin
-      LColor := CP_UP_COLOR;
+      LColor := UP_COLOR;
     end;
 
     var LYh := ACtx.YScale.Map(ATrace.Finance.High[I]);

@@ -31,8 +31,8 @@ uses
 {$ENDREGION}
 
 const
-  CP_WC_MINFONT = 13;   // 최소 폰트(px)
-  CP_WC_MAXFONT = 52;   // 최대 폰트(px)
+  WC_MINFONT = 13;   // 최소 폰트(px)
+  WC_MAXFONT = 52;   // 최대 폰트(px)
 
 // 두 AABB 가 겹치는지(약간의 패딩 포함)
 function RectsOverlap(const A, B: TRectF): Boolean;
@@ -99,7 +99,7 @@ begin
 
     // 가중치 → 폰트 크기(sqrt 스케일로 시각적 균형)
     var LFrac := Sqrt((ATrace.Y[LWi] - LMinW) / (LMaxW - LMinW));
-    var LFontSize := CP_WC_MINFONT + (CP_WC_MAXFONT - CP_WC_MINFONT) * LFrac;
+    var LFontSize := WC_MINFONT + (WC_MAXFONT - WC_MINFONT) * LFrac;
     ACanvas.SetFont(ACtx.FontName, LFontSize, True);
     var LSz := ACanvas.MeasureText(LWord);
 
@@ -152,7 +152,7 @@ begin
     LPlaced[LPn] := LRect;
     Inc(LPn);
 
-    var LColor := CPColorwayAt(K);
+    var LColor := ColorwayAt(K);
     ACanvas.DrawText(LWord, (LRect.Left + LRect.Right) * 0.5, LRect.Top, LColor, ctaCenter);
   end;
 end;

@@ -117,8 +117,8 @@ begin
   end;
 
   var LPlot := ACtx.PlotRect;
-  if not (CPIsFinite(LValue) and CPIsFinite(ABox.Left) and CPIsFinite(ABox.Right)
-    and CPIsFinite(ABox.Top) and CPIsFinite(ABox.Bottom)) then
+  if not (IsFinite(LValue) and IsFinite(ABox.Left) and IsFinite(ABox.Right)
+    and IsFinite(ABox.Top) and IsFinite(ABox.Bottom)) then
   begin
     Exit;
   end;
@@ -139,7 +139,7 @@ begin
   if ATrace.Bar.LabelFormat <> '' then
   begin
     var LCategories := if LHorizontal then ACtx.YCategories else ACtx.XCategories;
-    var LCategory := CPIndexOf(LAt);
+    var LCategory := IndexFromValue(LAt);
     var LCategoryName := if (LCategory >= 0) and (LCategory < Length(LCategories)) then LCategories[LCategory] else '';
     LNew.Text := ATrace.Bar.LabelFormat.Replace('{c}', LNew.Text).Replace('{b}', LCategoryName).Replace('{a}', ATrace.Name);
   end;
@@ -207,7 +207,7 @@ begin
   LNew.Color := ATrace.Bar.LabelColor;
   if LNew.Color = SCArgb(0) then
   begin
-    LNew.Color := if LPosition in [blpTop, blpBottom, blpLeft, blpRight] then ACtx.LabelColor else CPContrastText(ABarColor);
+    LNew.Color := if LPosition in [blpTop, blpBottom, blpLeft, blpRight] then ACtx.LabelColor else ContrastText(ABarColor);
   end;
 
   ACtx.AddTopText(LNew);
@@ -227,7 +227,7 @@ begin
   if ATrace.Orientation = cpoHorizontal then
   begin
     // 가로 막대: Y=위치(범주), X=값. bottom=Base[i](기본 0) → top=Base+값, 두께는 Y 간격
-    var LHalfPx := CPBandPx(ACtx.YScale, ATrace.Y, LCount) * 0.4;
+    var LHalfPx := BandPx(ACtx.YScale, ATrace.Y, LCount) * 0.4;
     if LHalfPx < 1 then
     begin
       LHalfPx := 1;
@@ -255,7 +255,7 @@ begin
           ACtx.PlotRect.Right, LCy + LHalfPx), ATrace.Bar.BackgroundColor);
       end;
 
-      var LStartPx := CPBaselinePx(ACtx.XScale, LBaseVal);
+      var LStartPx := BaselinePx(ACtx.XScale, LBaseVal);
       var LEndPx := ACtx.XScale.Map(LBaseVal + ATrace.X[I]);
       var LBarColor := ATrace.Fill.Color;
       if (I <= High(ATrace.Marker.ColorArray)) and (ATrace.Marker.ColorArray[I] <> SCArgb(0)) then
@@ -276,7 +276,7 @@ begin
 
   // 세로 막대 (기본): X=위치, Y=값. bottom=Base[i](기본 0) → top=Base+값
   // 그룹 막대: 한 범주 밴드(폭의 80%)를 BarGroupCount 슬롯으로 나눠 시리즈별로 나란히 배치.
-  var LBandPx := CPBandPx(ACtx.XScale, ATrace.X, LCount);
+  var LBandPx := BandPx(ACtx.XScale, ATrace.X, LCount);
   var LGroupN := ACtx.BarGroupCount;
   if LGroupN < 1 then
   begin
@@ -329,7 +329,7 @@ begin
         LCx + LHalfPx, ACtx.PlotRect.Bottom), ATrace.Bar.BackgroundColor);
     end;
 
-    var LBottom := CPBaselinePx(ACtx.YScale, LBaseVal);
+    var LBottom := BaselinePx(ACtx.YScale, LBaseVal);
     var LTop := ACtx.YScale.Map(LBaseVal + ATrace.Y[I]);
     var LRect := TRectF.Create(LCx - LHalfPx, Min(LTop, LBottom),
       LCx + LHalfPx, Max(LTop, LBottom));

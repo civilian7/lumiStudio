@@ -12,7 +12,7 @@ uses
 
 /// <summary>화면 점 배열을 ATargetColumns(보통 plot 폭 px) 기준으로 min/max 데시메이션.
 /// 점 수가 충분히 적으면(2×열 이하) 원본 복사본을 반환. 첫·끝 점은 항상 보존.</summary>
-function CPDecimateMinMax(const APts: TArray<TPointF>; ATargetColumns: Integer): TArray<TPointF>;
+function DecimateMinMax(const APts: TArray<TPointF>; ATargetColumns: Integer): TArray<TPointF>;
 
 implementation
 
@@ -21,7 +21,7 @@ uses
   System.Math;
 {$ENDREGION}
 
-function CPDecimateMinMax(const APts: TArray<TPointF>; ATargetColumns: Integer): TArray<TPointF>;
+function DecimateMinMax(const APts: TArray<TPointF>; ATargetColumns: Integer): TArray<TPointF>;
 begin
   var LN := Length(APts);
   var LCols := Max(1, ATargetColumns);

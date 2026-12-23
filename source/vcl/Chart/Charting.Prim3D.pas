@@ -195,12 +195,12 @@ begin
     if LDoCue then
     begin
       // 가까울수록(깊이 큼) 1, 멀수록 (1-LCue) 까지 어두워짐
-      // 주의: 투영이 w≈0 에서 무한대·NaN 깊이를 낼 수 있다 — NaN 계수는 CPScaleBrightness 의 Round 를 거쳐
+      // 주의: 투영이 w≈0 에서 무한대·NaN 깊이를 낼 수 있다 — NaN 계수는 ScaleBrightness 의 Round 를 거쳐
       //   엉뚱한 색이 되므로 NaN 깊이는 어둡게 하지 않고, 무한대는 범위 끝으로 자른다.
       var LNorm := (LP.Depth - LDMin) / LDSpan;
       if not IsNan(LNorm) then
       begin
-        LColor := CPScaleBrightness(LColor, 1 - LCue * (1 - EnsureRange(LNorm, 0.0, 1.0)));
+        LColor := ScaleBrightness(LColor, 1 - LCue * (1 - EnsureRange(LNorm, 0.0, 1.0)));
       end;
     end;
 
@@ -227,10 +227,10 @@ begin
           begin
             // 좌상단 광원 가정: 림(어둡게, 하단 그림자) → 몸통(원색, 중심 보존) → 하이라이트(좌상, 밝게).
             var LMOff := LMR * 0.32;
-            ACanvas.FillCircle(LP.P0.X, LP.P0.Y, LMR, CPScaleBrightness(LColor, 0.6));
+            ACanvas.FillCircle(LP.P0.X, LP.P0.Y, LMR, ScaleBrightness(LColor, 0.6));
             ACanvas.FillCircle(LP.P0.X - LMOff * 0.5, LP.P0.Y - LMOff * 0.5, LMR * 0.80, LColor);
             ACanvas.FillCircle(LP.P0.X - LMOff, LP.P0.Y - LMOff, LMR * 0.42,
-              CPScaleBrightness(LColor, 1.45));
+              ScaleBrightness(LColor, 1.45));
           end;
         end;
 

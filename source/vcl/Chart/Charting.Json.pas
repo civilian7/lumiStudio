@@ -27,13 +27,13 @@ type
 
 var
   /// <summary>ECharts map 시리즈의 GeoJSON 을 map 이름으로 해석하는 훅(nil 가능).</summary>
-  GCPGeoJsonResolver: TChartGeoJsonResolver = nil;
+  GGeoJsonResolver: TChartGeoJsonResolver = nil;
   /// <summary>geo-svg 지도의 SVG XML 을 이름으로 해석하는 훅(nil 가능).</summary>
-  GCPSvgResolver: TChartSvgResolver = nil;
+  GSvgResolver: TChartSvgResolver = nil;
   /// <summary>series.functionPlot 의 JS 식을 평가하는 훅(nil 가능 — 미설정 시 함수플롯 무시).</summary>
-  GCPFunctionEval: TChartFunctionEval = nil;
+  GFunctionEval: TChartFunctionEval = nil;
   /// <summary>대체 option 스키마 파서(nil 가능 — 미설정 시 Plotly 스키마만 인식).</summary>
-  GCPOptionParser: TChartOptionParser = nil;
+  GOptionParser: TChartOptionParser = nil;
 
 type
   /// <summary>figure ↔ Plotly JSON 변환기 (클래스 메서드).</summary>
@@ -61,7 +61,7 @@ uses
 
 const
   // histogram bins 상한 — 화면 폭보다 훨씬 많은 구간은 그려도 구별되지 않는다.
-  CP_JSON_MAX_HISTOGRAM_BINS = 10000;
+  JSON_MAX_HISTOGRAM_BINS = 10000;
 
 // marker/line/fillcolor/colorscale 공통 스타일 적용
 procedure ApplyStyle(ATrace: TChartTrace; AObj: TJsonObject);
@@ -77,7 +77,7 @@ begin
     var LMc: string;
     if JTryStr(LMarker, 'color', LMc) then
     begin
-      ATrace.Marker.Color := CPParseColor(LMc, ATrace.Marker.Color);
+      ATrace.Marker.Color := ParseColor(LMc, ATrace.Marker.Color);
     end;
 
     var LMs: Double;
@@ -93,7 +93,7 @@ begin
     var LLc: string;
     if JTryStr(LLine, 'color', LLc) then
     begin
-      ATrace.Line.Color := CPParseColor(LLc, ATrace.Line.Color);
+      ATrace.Line.Color := ParseColor(LLc, ATrace.Line.Color);
     end;
 
     var LLw: Double;
@@ -106,7 +106,7 @@ begin
   var LFc: string;
   if JTryStr(AObj, 'fillcolor', LFc) then
   begin
-    ATrace.Fill.Color := CPParseColor(LFc, ATrace.Fill.Color);
+    ATrace.Fill.Color := ParseColor(LFc, ATrace.Fill.Color);
   end;
 end;
 
@@ -219,7 +219,7 @@ begin
     // 주의: bins 는 바깥 입력이다 — 그대로 Round 하면 1e30 은 Integer 밖 엉뚱한 값, 1e9 는 구간 배열
     //   수 GB 를 잡는다. JIntOrDef 가 정수 범위로 자르고 여기서 구간 수 상한을 건다.
     LTrace := AFigure.AddHistogram(LValues,
-      EnsureRange(JIntOrDef(AObj, 'bins', 20), 1, CP_JSON_MAX_HISTOGRAM_BINS), LName);
+      EnsureRange(JIntOrDef(AObj, 'bins', 20), 1, JSON_MAX_HISTOGRAM_BINS), LName);
   end
   else
   if LType = 'errorbar' then
@@ -464,8 +464,8 @@ begin
   // range 가 숫자 배열이 아니면(예: Plotly 날짜 문자열 range) 관용 무시 — as 는 EInvalidCast.
   var LRangeVal := AAxis.Values['range'];
   if (LRangeVal.Typ = jdtArray) and (LRangeVal.ArrayValue.Count = 2)
-    and (LRangeVal.ArrayValue.Values[0].Typ in CP_JSON_NUMERIC)
-    and (LRangeVal.ArrayValue.Values[1].Typ in CP_JSON_NUMERIC) then
+    and (LRangeVal.ArrayValue.Values[0].Typ in JSON_NUMERIC)
+    and (LRangeVal.ArrayValue.Values[1].Typ in JSON_NUMERIC) then
   begin
     ASpec.SetRange(LRangeVal.ArrayValue.Values[0].FloatValue,
       LRangeVal.ArrayValue.Values[1].FloatValue);
@@ -498,7 +498,7 @@ begin
       // 대체 option 스키마(예: ECharts) — 등록된 파서 훅이 인식하면 위임(트레이스/레이아웃
       // 코어 파싱은 건너뛴다). 스키마 감지·파싱 지식은 어댑터 소유(코어는 어댑터 유닛을 uses 하지 않는다).
       // css 는 두 스키마 공통으로 적용해야 하므로 즉시 Exit 하지 않고 아래로 흘려보낸다.
-      var LHandledByAdapter := Assigned(GCPOptionParser) and GCPOptionParser(Result, LRoot);
+      var LHandledByAdapter := Assigned(GOptionParser) and GOptionParser(Result, LRoot);
       if not LHandledByAdapter then
       begin
         var LData := JArrOrNil(LRoot, 'data');
@@ -561,7 +561,7 @@ begin
       // 주의: 「모델 기본값과 같은」 기본 스타일시트를 여기서 다시 적용하지 않는다 — 옵션 파서가
       //   채운 배경·제목·축 스타일(ECharts backgroundColor·title.textStyle 등)을 기본값으로
       //   되돌려 버린다. 기본값은 TChartLayout 생성자가 이미 들고 있다.
-      CPApplyCss(Result.Layout.Css, Result);
+      ApplyCss(Result.Layout.Css, Result);
     except
       { 주의: <b>이 except 가 결함을 통째로 숨긴다.</b> 파싱 중 어떤 예외가 나도 「빈 figure」가
         되어 나가므로, 접근 위반이 나도 <b>화면에는 빈 차트만</b> 보이고 오류는 어디에도
@@ -620,7 +620,7 @@ begin
         end;
 
         var LLine := LObj.O['line'];
-        LLine.S['color'] := CPColorToString(LTrace.Line.Color);
+        LLine.S['color'] := ChartColorToString(LTrace.Line.Color);
         LLine.F['width'] := LTrace.Line.Width;
       end;
     end;

@@ -98,7 +98,7 @@ begin
   var LXOk := True;
   for var J := 0 to LM - 1 do
   begin
-    if not CPIsFinite(ATrace.X[J]) then
+    if not IsFinite(ATrace.X[J]) then
     begin
       LXOk := False;
       Break;
@@ -137,7 +137,7 @@ begin
 
   for var I := 0 to LS - 1 do
   begin
-    var LColor := CPColorwayAt(I);
+    var LColor := ColorwayAt(I);
 
     ACanvas.BeginPath;
     // 상단 경계(정방향)

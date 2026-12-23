@@ -1,5 +1,5 @@
 ﻿/// <summary>ECharts option 어댑터 — 축 스타일·멀티그리드(서브플롯)·functionPlot 평가.
-/// functionPlot 평가 훅(GCPFunctionEval)이 Charting.Json 에 있어 그 유닛을 참조한다.</summary>
+/// functionPlot 평가 훅(GFunctionEval)이 Charting.Json 에 있어 그 유닛을 참조한다.</summary>
 unit ECharts.Axes;
 
 interface
@@ -12,7 +12,7 @@ uses
 
 /// <summary>ECharts 축 객체의 제목·제목 글꼴 등 스타일을 ASpec 에 옮긴다. AObj 가 nil 이면 아무것도 하지 않는다.</summary>
 procedure ApplyEChartsAxisStyle(ASpec: TChartAxisSpec; AObj: TJsonObject);
-/// <summary>functionPlot 객체의 expr 을 xMin..xMax 구간에서 평가해 AX/AY 를 채운다. 평가 훅(GCPFunctionEval)이 없으면 False.
+/// <summary>functionPlot 객체의 expr 을 xMin..xMax 구간에서 평가해 AX/AY 를 채운다. 평가 훅(GFunctionEval)이 없으면 False.
 /// 주의: easing 이 있으면 expr 은 무시되고 구간은 [0,1] 로 고정된다.</summary>
 function EvalFunctionPlotObj(AFP: TJsonObject; out AX, AY: TArray<Double>): Boolean;
 /// <summary>grid 배열(2개 이상)을 세로 밴드 SubPlots 로 바꾸고 전역 legend 표시 여부를 정한다.
@@ -56,8 +56,8 @@ begin
     Exit;
   end;
 
-  var LHasMin := AObj.Values['min'].Typ in CP_JSON_NUMERIC;
-  var LHasMax := AObj.Values['max'].Typ in CP_JSON_NUMERIC;
+  var LHasMin := AObj.Values['min'].Typ in JSON_NUMERIC;
+  var LHasMax := AObj.Values['max'].Typ in JSON_NUMERIC;
   if not (LHasMin or LHasMax) then
   begin
     Exit;
@@ -212,7 +212,7 @@ begin
     var LNColor := JStrOrDef(LNTS, 'color', '');
     if LNColor <> '' then
     begin
-      ASpec.TitleColor := CPParseColor(LNColor, ASpec.TitleColor);
+      ASpec.TitleColor := ParseColor(LNColor, ASpec.TitleColor);
     end;
 
     var LNFont := JStrOrDef(LNTS, 'fontFamily', '');
@@ -273,7 +273,7 @@ begin
     var LLblColor := JStrOrDef(LLbl, 'color', '');
     if LLblColor <> '' then
     begin
-      ASpec.LabelColor := CPParseColor(LLblColor, ASpec.LabelColor);
+      ASpec.LabelColor := ParseColor(LLblColor, ASpec.LabelColor);
     end;
 
     var LLblSize: Double;
@@ -321,7 +321,7 @@ begin
       var LC := JStrOrDef(LLS, 'color', '');
       if LC <> '' then
       begin
-        ASpec.LineColor := CPParseColor(LC, ASpec.LineColor);
+        ASpec.LineColor := ParseColor(LC, ASpec.LineColor);
       end;
 
       var LW: Double;
@@ -350,7 +350,7 @@ begin
       var LTC := JStrOrDef(JObjOrNil(LAxTick, 'lineStyle'), 'color', '');
       if LTC <> '' then
       begin
-        ASpec.TickColor := CPParseColor(LTC, ASpec.TickColor);
+        ASpec.TickColor := ParseColor(LTC, ASpec.TickColor);
       end;
     end;
   end;
@@ -367,7 +367,7 @@ begin
       var LGC := JStrOrDef(LGLS, 'color', '');
       if LGC <> '' then
       begin
-        ASpec.GridColor := CPParseColor(LGC, ASpec.GridColor);
+        ASpec.GridColor := ParseColor(LGC, ASpec.GridColor);
       end;
 
       var LGW: Double;
@@ -412,13 +412,13 @@ begin
   end;
 end;
 
-// functionPlot 오브젝트(expr 또는 easing) → X/Y 데이터. GCPFunctionEval 훅 경유.
+// functionPlot 오브젝트(expr 또는 easing) → X/Y 데이터. GFunctionEval 훅 경유.
 function EvalFunctionPlotObj(AFP: TJsonObject; out AX, AY: TArray<Double>): Boolean;
 begin
   Result := False;
   AX := nil;
   AY := nil;
-  if not Assigned(GCPFunctionEval) then
+  if not Assigned(GFunctionEval) then
   begin
     Exit;
   end;
@@ -437,7 +437,7 @@ begin
     LStep := 0.02;
   end;
 
-  Result := GCPFunctionEval(LExpr, LXMin, LXMax, LStep, AX, AY) and (Length(AX) > 0);
+  Result := GFunctionEval(LExpr, LXMin, LXMax, LStep, AX, AY) and (Length(AX) > 0);
 end;
 
 // 멀티그리드(grid 배열 ≥2) → SubPlots. 각 grid 를 세로 밴드 단일 plot 으로.
@@ -686,7 +686,7 @@ begin
         begin
           var LTF := LSub.AddScatter(LFX, LFY, JStrOrDef(LS, 'name', ''));
           LTF.Mode := cptmLines;
-          LTF.Line.Color := CPColorwayAt(Si);
+          LTF.Line.Color := ColorwayAt(Si);
           Continue;
         end;
       end;
@@ -702,7 +702,7 @@ begin
 
         // x 열이 문자열(범주)이면 범주 인덱스로 매핑 + 서브플롯 X 범주축.
         var LxIsCat := (LxCol >= 0) and (Length(LDs.Rows) > 0)
-          and (LxCol <= High(LDs.Rows[0])) and not (LDs.Rows[0][LxCol].Typ in CP_JSON_NUMERIC);
+          and (LxCol <= High(LDs.Rows[0])) and not (LDs.Rows[0][LxCol].Typ in JSON_NUMERIC);
         if LxIsCat then
         begin
           var LStr := DatasetColStr(LDs.Rows, LxCol);
@@ -736,7 +736,7 @@ begin
 
         var LScTr := LSub.AddScatter(LSX, LSY, JStrOrDef(LS, 'name', ''));
         LScTr.Mode := cptmMarkers;
-        LScTr.Marker.Color := CPColorwayAt(Si);
+        LScTr.Marker.Color := ColorwayAt(Si);
         LScTr.Marker.Size := 4;
         Continue;
       end;
@@ -763,12 +763,12 @@ begin
         LRec.Smooth := LSmoothVal.BoolValue;
       end
       else
-      if LSmoothVal.Typ in CP_JSON_NUMERIC then
+      if LSmoothVal.Typ in JSON_NUMERIC then
       begin
         LRec.Smooth := not SameValue(LSmoothVal.FloatValue, 0);
       end;
 
-      LRec.Color := CPColorwayAt(Si);
+      LRec.Color := ColorwayAt(Si);
       LRec.Gradient := False;
       LRec.LineGradient := False;
       LRec.XBands := nil;
@@ -779,7 +779,7 @@ begin
         var LLC := JValOf(LS, 'lineStyle.color');
         if LLC.Typ = jdtString then
         begin
-          LRec.Color := CPParseColor(LLC.Value, LRec.Color);
+          LRec.Color := ParseColor(LLC.Value, LRec.Color);
         end;
       end;
 

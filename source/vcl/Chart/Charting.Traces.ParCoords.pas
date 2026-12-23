@@ -32,7 +32,7 @@ uses
 {$ENDREGION}
 
 const
-  CP_AXIS_COLOR: TChartColor = (Value: $FF888888);
+  AXIS_COLOR: TChartColor = (Value: $FF888888);
 
 {$REGION 'TChartParCoordsRenderer'}
 procedure TChartParCoordsRenderer.Render(const ATrace: TChartTrace; const ACtx: TChartRenderContext;
@@ -66,7 +66,7 @@ begin
   begin
     LAxisX[D] := LPlot.Left + LPlot.Width * D / (LDims - 1);
     // 무한 값은 NaN 처럼 빼고 잰다 — 범위에 넣으면 Inf/Inf 가 EInvalidOp 를 낸다.
-    CPFiniteRange(ATrace.Z[D], LRecords, LMin[D], LMax[D]);
+    FiniteRange(ATrace.Z[D], LRecords, LMin[D], LMax[D]);
     if LMax[D] <= LMin[D] then
     begin
       LMax[D] := LMin[D] + 1;
@@ -76,12 +76,12 @@ begin
   // 레코드 폴리라인 (값 → 축 y 픽셀은 인라인)
   for var I := 0 to LRecords - 1 do
   begin
-    var LColor := CPColorwayAt(I);
+    var LColor := ColorwayAt(I);
     ACanvas.BeginPath;
     var LFirst := True;
     for var D := 0 to LDims - 1 do
     begin
-      if (I >= Length(ATrace.Z[D])) or not CPIsFinite(ATrace.Z[D][I]) then
+      if (I >= Length(ATrace.Z[D])) or not IsFinite(ATrace.Z[D][I]) then
       begin
         Continue;
       end;
@@ -106,7 +106,7 @@ begin
   var LHasNames := Length(ATrace.Headers) >= LDims;
   for var D := 0 to LDims - 1 do
   begin
-    ACanvas.DrawLine(LAxisX[D], LTop, LAxisX[D], LBot, CP_AXIS_COLOR, 1);
+    ACanvas.DrawLine(LAxisX[D], LTop, LAxisX[D], LBot, AXIS_COLOR, 1);
 
     // 축 상단 min/max·차원명, 하단 min.
     ACanvas.DrawText(FormatFloat('0.##', LMax[D]), LAxisX[D] + 3, LTop - 6, ACtx.LabelColor, ctaLeft);

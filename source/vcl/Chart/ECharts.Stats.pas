@@ -73,7 +73,7 @@ begin
                 if (LY > 0) and (LMo >= 1) and (LMo <= 12) and (LDy >= 1) and (LDy <= 31) then
                 begin
                   var LVv := 0.0;
-                  if LDP.Values[1].Typ in CP_JSON_NUMERIC then
+                  if LDP.Values[1].Typ in JSON_NUMERIC then
                   begin
                     LVv := LDP.Values[1].FloatValue;
                   end;
@@ -140,8 +140,8 @@ begin
         if (LDataArr.Values[R].Typ = jdtArray) and (LDataArr.Values[R].ArrayValue.Count >= 3) then
         begin
           var LTriple := LDataArr.Values[R].ArrayValue;
-          if (LTriple.Values[0].Typ in CP_JSON_NUMERIC) and (LTriple.Values[1].Typ in CP_JSON_NUMERIC)
-            and (LTriple.Values[2].Typ in CP_JSON_NUMERIC) then
+          if (LTriple.Values[0].Typ in JSON_NUMERIC) and (LTriple.Values[1].Typ in JSON_NUMERIC)
+            and (LTriple.Values[2].Typ in JSON_NUMERIC) then
           begin
             var LCx := EChartsRoundOr(LTriple.Values[0].FloatValue, -1);
             var LCy := EChartsRoundOr(LTriple.Values[1].FloatValue, -1);
@@ -166,7 +166,7 @@ begin
   var LN := 0;
   for var LV in ACells do
   begin
-    if LV.Typ in CP_JSON_NUMERIC then
+    if LV.Typ in JSON_NUMERIC then
     begin
       Result[LN] := LV.FloatValue;
       Inc(LN);

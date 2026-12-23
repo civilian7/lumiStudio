@@ -30,7 +30,7 @@ uses
 {$ENDREGION}
 
 const
-  CP_LEVELS = 7;
+  LEVELS = 7;
 
 {$REGION 'TChartContourRenderer'}
 procedure TChartContourRenderer.Render(const ATrace: TChartTrace; const ACtx: TChartRenderContext;
@@ -122,10 +122,10 @@ begin
     Exit;
   end;
 
-  for var L := 1 to CP_LEVELS do
+  for var L := 1 to LEVELS do
   begin
-    LLevel := LMin + (LMax - LMin) * L / (CP_LEVELS + 1);
-    LColor := CPColorscale(ATrace.Colorscale, L / (CP_LEVELS + 1));
+    LLevel := LMin + (LMax - LMin) * L / (LEVELS + 1);
+    LColor := ColorscaleAt(ATrace.Colorscale, L / (LEVELS + 1));
 
     for var R := 0 to LRows - 2 do
     begin

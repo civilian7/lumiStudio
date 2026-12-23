@@ -44,13 +44,13 @@ begin
   var LRadius: Single := 3;
   var LDiam := LRadius * 2 + 1;
   // 그룹 띠의 90% 안에 들어가는 자리 수(가운데 하나 + 좌우 같은 수)
-  var LSlotCount := 1 + 2 * Max(0, Trunc((CPBandPx(ACtx.XScale, ATrace.X, LCount) * 0.45 - LRadius) / LDiam));
+  var LSlotCount := 1 + 2 * Max(0, Trunc((BandPx(ACtx.XScale, ATrace.X, LCount) * 0.45 - LRadius) / LDiam));
 
   for var I := 0 to LCount - 1 do
   begin
-    var LSorted := CPSorted(ATrace.Z[I]);
+    var LSorted := SortedCopy(ATrace.Z[I]);
     var LCx := ACtx.XScale.Map(ATrace.X[I]);
-    var LColor := CPColorwayAt(I);
+    var LColor := ColorwayAt(I);
 
     // 가로 자리를 점 지름 간격으로 나누고, 자리마다 마지막 점의 높이를 기억한다. 값 순서로 놓으므로
     // 그 점과 지름만큼 떨어졌으면 그 자리의 모든 점과 떨어진 것이다. 가운데에서 가까운 빈 자리에 놓는다.
@@ -64,7 +64,7 @@ begin
     for var K := 0 to High(LSorted) do
     begin
       var LY := ACtx.YScale.Map(LSorted[K]);
-      if not CPIsFinite(LY) then
+      if not IsFinite(LY) then
       begin
         Continue;
       end;

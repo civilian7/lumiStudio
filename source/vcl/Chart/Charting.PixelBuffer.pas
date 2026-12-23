@@ -55,7 +55,7 @@ procedure TChartPixelBuffer.AddPoint(AX, AY: Single; AWeight: Single);
 begin
   { 주의: 축 변환이 NaN(로그 축의 0 이하 값)이나 아주 먼 좌표를 낼 수 있다 — Floor 가 예외를 내거나
     정수 범위를 넘기 전에 버퍼 밖의 점은 버린다. }
-  if not (CPIsFinite(AX) and CPIsFinite(AY)) or (AX < -2) or (AY < -2) or (AX > FW + 1) or (AY > FH + 1) then
+  if not (IsFinite(AX) and IsFinite(AY)) or (AX < -2) or (AY < -2) or (AX > FW + 1) or (AY > FH + 1) then
   begin
     Exit;
   end;
@@ -144,7 +144,7 @@ end;
 
 procedure TChartPixelBuffer.AddLine(AX1, AY1, AX2, AY2: Single; AWeight: Single);
 begin
-  if not (CPIsFinite(AX1) and CPIsFinite(AY1) and CPIsFinite(AX2) and CPIsFinite(AY2)) then
+  if not (IsFinite(AX1) and IsFinite(AY1) and IsFinite(AX2) and IsFinite(AY2)) then
   begin
     Exit;
   end;

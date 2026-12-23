@@ -32,8 +32,8 @@ uses
 {$ENDREGION}
 
 const
-  CP_VIOLIN_PTS = 40;
-  CP_VIOLIN_HALF = 24;   // 최대 절반 폭(px)
+  VIOLIN_PTS = 40;
+  VIOLIN_HALF = 24;   // 최대 절반 폭(px)
 
 {$REGION 'TChartViolinRenderer'}
 procedure TChartViolinRenderer.Render(const ATrace: TChartTrace; const ACtx: TChartRenderContext;
@@ -48,13 +48,13 @@ begin
   for var I := 0 to LCount - 1 do
   begin
     // NaN 은 정렬·평균·대역폭을 모두 흐리므로 유한한 값만 쓴다.
-    var LData := CPFiniteValues(ATrace.Z[I]);
-    if (Length(LData) < 2) or not CPIsFinite(ATrace.X[I]) then
+    var LData := FiniteValues(ATrace.Z[I]);
+    if (Length(LData) < 2) or not IsFinite(ATrace.X[I]) then
     begin
       Continue;
     end;
 
-    var LStats := CPBoxStats(LData);
+    var LStats := BoxStats(LData);
     var LRange := LStats.Max - LStats.Min;
     if LRange <= 0 then
     begin
@@ -63,13 +63,13 @@ begin
 
     // 평가 지점 (값 도메인)
     var LEval: TArray<Double> := nil;
-    SetLength(LEval, CP_VIOLIN_PTS);
-    for var K := 0 to CP_VIOLIN_PTS - 1 do
+    SetLength(LEval, VIOLIN_PTS);
+    for var K := 0 to VIOLIN_PTS - 1 do
     begin
-      LEval[K] := LStats.Min + LRange * K / (CP_VIOLIN_PTS - 1);
+      LEval[K] := LStats.Min + LRange * K / (VIOLIN_PTS - 1);
     end;
 
-    var LDens := CPKde(LData, LEval);
+    var LDens := Kde(LData, LEval);
     var LMaxD: Double := 0;
     for var LD in LDens do
     begin
@@ -86,20 +86,20 @@ begin
     // 닫힌 형상: 오른쪽 위→아래, 왼쪽 아래→위
     ACanvas.BeginPath;
     ACanvas.MoveTo(LCx, ACtx.YScale.Map(LEval[0]));
-    for var K := 0 to CP_VIOLIN_PTS - 1 do
+    for var K := 0 to VIOLIN_PTS - 1 do
     begin
-      var LW := (LDens[K] / LMaxD) * CP_VIOLIN_HALF;
+      var LW := (LDens[K] / LMaxD) * VIOLIN_HALF;
       ACanvas.LineTo(LCx + LW, ACtx.YScale.Map(LEval[K]));
     end;
 
-    for var K := CP_VIOLIN_PTS - 1 downto 0 do
+    for var K := VIOLIN_PTS - 1 downto 0 do
     begin
-      var LW := (LDens[K] / LMaxD) * CP_VIOLIN_HALF;
+      var LW := (LDens[K] / LMaxD) * VIOLIN_HALF;
       ACanvas.LineTo(LCx - LW, ACtx.YScale.Map(LEval[K]));
     end;
 
     ACanvas.ClosePath;
-    ACanvas.FillPath(CPColorwayAt(I));
+    ACanvas.FillPath(ColorwayAt(I));
   end;
 end;
 {$ENDREGION}

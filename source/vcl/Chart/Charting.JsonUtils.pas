@@ -31,7 +31,7 @@ const
   ///   정수·롱·언사인드롱·실수로 갈린다 — <c>jdtFloat</c> 만 보면 <b>정수로 파싱된
   ///   값이 통째로 결측(NaN)</b>이 되고, 증상은 「어떤 차트만 비어 보인다」다.
   /// </remarks>
-  CP_JSON_NUMERIC = [jdtInt, jdtLong, jdtULong, jdtFloat];
+  JSON_NUMERIC = [jdtInt, jdtLong, jdtULong, jdtFloat];
 
 /// <summary>숫자 배열 읽기. null 등 비숫자 원소는 NaN(결측). AArr=nil 이면 nil.</summary>
 function ReadNumArray(AArr: TJsonArray): TArray<Double>;
@@ -191,7 +191,7 @@ begin
   SetLength(Result, AArr.Count);
   for var I := 0 to AArr.Count - 1 do
   begin
-    if AArr.Types[I] in CP_JSON_NUMERIC then
+    if AArr.Types[I] in JSON_NUMERIC then
     begin
       Result[I] := AArr.F[I];
     end
@@ -294,7 +294,7 @@ begin
     Exit;
   end;
 
-  if LParent.Types[LKey] in CP_JSON_NUMERIC then
+  if LParent.Types[LKey] in JSON_NUMERIC then
   begin
     Result := LParent.F[LKey];
   end;
@@ -351,7 +351,7 @@ begin
     Exit;
   end;
 
-  if LParent.Types[LKey] in CP_JSON_NUMERIC then
+  if LParent.Types[LKey] in JSON_NUMERIC then
   begin
     { 주의: 바깥 입력이라 Integer 범위 밖 수(1e30 등)가 온다. 그대로 Round 하면 엉뚱한 정수가
       되고, 부동소수 예외를 켠 호스트에서는 EInvalidOp 를 관용 파싱의 except 가 삼켜
@@ -381,7 +381,7 @@ function JTryNum(AObj: TJsonObject; const APath: string; var AValue: Double): Bo
 begin
   var LParent: TJsonObject;
   var LKey: string;
-  Result := JResolve(AObj, APath, LParent, LKey) and (LParent.Types[LKey] in CP_JSON_NUMERIC);
+  Result := JResolve(AObj, APath, LParent, LKey) and (LParent.Types[LKey] in JSON_NUMERIC);
   if Result then
   begin
     AValue := LParent.F[LKey];

@@ -26,7 +26,7 @@ uses
 function ParsePieDim(AVal: TJsonDataValueHelper): Double;
 begin
   Result := 0;
-  if AVal.Typ in CP_JSON_NUMERIC then
+  if AVal.Typ in JSON_NUMERIC then
   begin
     Result := AVal.FloatValue;
   end
@@ -109,12 +109,12 @@ begin
 
   // startAngle / endAngle → 스윕 각. 렌더러는 +스윕=화면 시계방향(startAngle 위치에서 시작).
   // half-donut(start 180·end 360)은 endAngle-startAngle=+180 → 위로 볼록한 아치(∩).
-  if ASeries.Values['startAngle'].Typ in CP_JSON_NUMERIC then
+  if ASeries.Values['startAngle'].Typ in JSON_NUMERIC then
   begin
     LPieTr.Pie.StartAngleDeg := ASeries.Values['startAngle'].FloatValue;
   end;
 
-  if ASeries.Values['endAngle'].Typ in CP_JSON_NUMERIC then
+  if ASeries.Values['endAngle'].Typ in JSON_NUMERIC then
   begin
     LPieTr.Pie.SweepDeg := ASeries.Values['endAngle'].FloatValue - LPieTr.Pie.StartAngleDeg;
   end;
@@ -123,12 +123,12 @@ begin
   if JIsObj(ASeries.Values['itemStyle']) then
   begin
     var LIs := JObjOrNil(ASeries, 'itemStyle');
-    if LIs.Values['borderRadius'].Typ in CP_JSON_NUMERIC then
+    if LIs.Values['borderRadius'].Typ in JSON_NUMERIC then
     begin
       LPieTr.Pie.BorderRadius := LIs.Values['borderRadius'].FloatValue;
     end;
 
-    if LIs.Values['borderWidth'].Typ in CP_JSON_NUMERIC then
+    if LIs.Values['borderWidth'].Typ in JSON_NUMERIC then
     begin
       LPieTr.Pie.BorderWidth := LIs.Values['borderWidth'].FloatValue;
     end;
@@ -136,12 +136,12 @@ begin
     var LBc := JStrOrDef(LIs, 'borderColor', '');
     if LBc <> '' then
     begin
-      LPieTr.Pie.BorderColor := CPParseColor(LBc, SCArgb($FFFFFFFF));
+      LPieTr.Pie.BorderColor := ParseColor(LBc, SCArgb($FFFFFFFF));
     end;
   end;
 
   // padAngle — 슬라이스 간 각도 간격.
-  if ASeries.Values['padAngle'].Typ in CP_JSON_NUMERIC then
+  if ASeries.Values['padAngle'].Typ in JSON_NUMERIC then
   begin
     LPieTr.Pie.PadAngleDeg := ASeries.Values['padAngle'].FloatValue;
   end;

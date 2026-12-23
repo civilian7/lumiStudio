@@ -43,7 +43,7 @@ begin
   end;
 
   // 막대 폭 — 인접 X 최소 간격의 80%(반폭 0.4)
-  var LHalfPx := CPBandPx(ACtx.XScale, ATrace.X, LCount) * 0.4;
+  var LHalfPx := BandPx(ACtx.XScale, ATrace.X, LCount) * 0.4;
   if LHalfPx < 1 then
   begin
     LHalfPx := 1;

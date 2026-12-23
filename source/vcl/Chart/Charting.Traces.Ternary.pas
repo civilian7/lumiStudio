@@ -30,7 +30,7 @@ uses
 {$ENDREGION}
 
 const
-  CP_TRI_EDGE: TChartColor = (Value: $FF888888);
+  TRI_EDGE: TChartColor = (Value: $FF888888);
 
 {$REGION 'TChartTernaryRenderer'}
 procedure TChartTernaryRenderer.Render(const ATrace: TChartTrace; const ACtx: TChartRenderContext;
@@ -58,7 +58,7 @@ begin
   ACanvas.LineTo(LBlX, LBlY);
   ACanvas.LineTo(LBrX, LBrY);
   ACanvas.ClosePath;
-  ACanvas.StrokePath(CP_TRI_EDGE, 1);
+  ACanvas.StrokePath(TRI_EDGE, 1);
 
   var LRadius := ATrace.Marker.Size * 0.5;
   if LRadius < 2 then
@@ -73,7 +73,7 @@ begin
     var LC := ATrace.U[I];
     // NaN·무한 성분은 합도 NaN·무한이 된다 — 그 점은 놓을 자리가 없으므로 뺀다(Inf/Inf 는 EInvalidOp).
     var LSum := LA + LB + LC;
-    if not (CPIsFinite(LSum) and (LSum > 0)) then
+    if not (IsFinite(LSum) and (LSum > 0)) then
     begin
       Continue;
     end;

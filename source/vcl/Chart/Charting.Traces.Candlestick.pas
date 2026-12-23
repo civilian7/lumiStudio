@@ -44,7 +44,7 @@ begin
   end;
 
   // 몸통 절반 폭(px) — 인접 X 최소 간격의 30%
-  var LHalf := CPBandPx(ACtx.XScale, ATrace.X, LCount) * 0.3;
+  var LHalf := BandPx(ACtx.XScale, ATrace.X, LCount) * 0.3;
   if LHalf < 1 then
   begin
     LHalf := 1;
@@ -60,10 +60,10 @@ begin
 
     var LCx := ACtx.XScale.Map(ATrace.X[I]);
     var LUp := ATrace.Finance.Close[I] >= ATrace.Finance.Open[I];
-    var LColor := CP_DOWN_COLOR;
+    var LColor := DOWN_COLOR;
     if LUp then
     begin
-      LColor := CP_UP_COLOR;
+      LColor := UP_COLOR;
     end;
 
     // 심지 H~L

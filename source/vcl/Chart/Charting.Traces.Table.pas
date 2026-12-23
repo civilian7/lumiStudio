@@ -30,10 +30,10 @@ uses
 {$ENDREGION}
 
 const
-  CP_HDR_BG: TChartColor = (Value: $FF3D6587);
-  CP_HDR_FG: TChartColor = (Value: $FFFFFFFF);
-  CP_CELL_FG: TChartColor = (Value: $FF333333);
-  CP_GRID: TChartColor = (Value: $FFCCCCCC);
+  HDR_BG: TChartColor = (Value: $FF3D6587);
+  HDR_FG: TChartColor = (Value: $FFFFFFFF);
+  CELL_FG: TChartColor = (Value: $FF333333);
+  GRID: TChartColor = (Value: $FFCCCCCC);
 
 {$REGION 'TChartTableRenderer'}
 procedure TChartTableRenderer.Render(const ATrace: TChartTrace; const ACtx: TChartRenderContext;
@@ -54,13 +54,13 @@ begin
   ACanvas.SetFont(ACtx.FontName, 11);
 
   // 헤더 배경
-  ACanvas.FillRect(TRectF.Create(LPlot.Left, LPlot.Top, LPlot.Right, LPlot.Top + LRowH), CP_HDR_BG);
+  ACanvas.FillRect(TRectF.Create(LPlot.Left, LPlot.Top, LPlot.Right, LPlot.Top + LRowH), HDR_BG);
 
   // 헤더 텍스트
   for var C := 0 to LCols - 1 do
   begin
     ACanvas.DrawText(ATrace.Headers[C], LPlot.Left + C * LColW + LColW * 0.5,
-      LPlot.Top + LRowH * 0.5 - 7, CP_HDR_FG, ctaCenter);
+      LPlot.Top + LRowH * 0.5 - 7, HDR_FG, ctaCenter);
   end;
 
   // 셀 텍스트
@@ -71,7 +71,7 @@ begin
     for var C := 0 to Min(LCols, Length(LRowCells)) - 1 do
     begin
       ACanvas.DrawText(LRowCells[C], LPlot.Left + C * LColW + LColW * 0.5,
-        LRowY + LRowH * 0.5 - 7, CP_CELL_FG, ctaCenter);
+        LRowY + LRowH * 0.5 - 7, CELL_FG, ctaCenter);
     end;
   end;
 
@@ -79,13 +79,13 @@ begin
   for var R := 0 to LTotalRows do
   begin
     var LY := LPlot.Top + R * LRowH;
-    ACanvas.DrawLine(LPlot.Left, LY, LPlot.Right, LY, CP_GRID, 1);
+    ACanvas.DrawLine(LPlot.Left, LY, LPlot.Right, LY, GRID, 1);
   end;
 
   for var C := 0 to LCols do
   begin
     var LX := LPlot.Left + C * LColW;
-    ACanvas.DrawLine(LX, LPlot.Top, LX, LPlot.Bottom, CP_GRID, 1);
+    ACanvas.DrawLine(LX, LPlot.Top, LX, LPlot.Bottom, GRID, 1);
   end;
 end;
 {$ENDREGION}

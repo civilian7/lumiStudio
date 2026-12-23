@@ -77,17 +77,17 @@ type
 
 var
   /// <summary>Chart 내부 경고 훅(nil 가능). 렌더러 미등록·미인식 타입 폴백 등
-  /// "조용한 실패" 지점이 CPWarn 으로 알린다. 미설정 시 공통 로거(System.Log)에 'Chart' 범주로 남긴다.</summary>
-  GCPWarnProc: TChartWarnProc = nil;
+  /// "조용한 실패" 지점이 ChartWarn 으로 알린다. 미설정 시 공통 로거(System.Log)에 'Chart' 범주로 남긴다.</summary>
+  GWarnProc: TChartWarnProc = nil;
 
-/// <summary>내부 경고 발신 — GCPWarnProc 호출, 미설정 시 공통 로거(System.Log)에 경고로 남긴다.
+/// <summary>내부 경고 발신 — GWarnProc 호출, 미설정 시 공통 로거(System.Log)에 경고로 남긴다.
 /// 렌더 핫패스에서 반복 호출될 수 있으므로 호출부가 중복 억제를 책임진다
-/// (반복 경로에서는 CPWarnOnce 사용).</summary>
-procedure CPWarn(const AMessage: string);
+/// (반복 경로에서는 ChartWarnOnce 사용).</summary>
+procedure ChartWarn(const AMessage: string);
 
 /// <summary>키당 1회만 발화하는 경고 — 반복 경로(WM_PAINT·렌더 프레임 루프)의 로그 폭주 방지.
 /// 같은 AKey 로는 프로세스 수명 동안 다시 발화하지 않는다. 메인 스레드 전용.</summary>
-procedure CPWarnOnce(const AKey, AMessage: string);
+procedure ChartWarnOnce(const AKey, AMessage: string);
 
 implementation
 
@@ -100,12 +100,12 @@ uses
 var
   GWarnedKeys: TDictionary<string, Boolean>;
 
-procedure CPWarn(const AMessage: string);
+procedure ChartWarn(const AMessage: string);
 begin
   // 앱이 훅을 지정했으면 그쪽 우선 — 호스트가 자체 로거로 가져갈 수 있게 유지한다.
-  if Assigned(GCPWarnProc) then
+  if Assigned(GWarnProc) then
   begin
-    GCPWarnProc(AMessage);
+    GWarnProc(AMessage);
     Exit;
   end;
 
@@ -114,7 +114,7 @@ begin
   TLog.Instance.Warn(AMessage, 'Chart');
 end;
 
-procedure CPWarnOnce(const AKey, AMessage: string);
+procedure ChartWarnOnce(const AKey, AMessage: string);
 begin
   if GWarnedKeys.ContainsKey(AKey) then
   begin
@@ -122,7 +122,7 @@ begin
   end;
 
   GWarnedKeys.Add(AKey, True);
-  CPWarn(AMessage);
+  ChartWarn(AMessage);
 end;
 
 initialization

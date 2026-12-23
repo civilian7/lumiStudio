@@ -37,16 +37,16 @@ uses
 {$ENDREGION}
 
 const
-  CP_SWATCH = 12;
-  CP_PAD = 6;
-  CP_ROW_GAP = 4;
+  SWATCH = 12;
+  LEGEND_PAD = 6;
+  ROW_GAP = 4;
 
 // 트레이스 타입별 대표 범례색 — 타입 특성은 레지스트리 trait 로 질의(하드코딩 금지)
 function LegendColor(ATrace: TChartTrace; AIndex: Integer): TChartColor;
 begin
   if TChartTraceRegistry.HasTrait(ATrace.TraceType, cptItemLegend) then
   begin
-    Result := CPColorwayAt(AIndex);
+    Result := ColorwayAt(AIndex);
   end
   else
   if TChartTraceRegistry.HasTrait(ATrace.TraceType, cptFilledSwatch) then
@@ -81,7 +81,7 @@ begin
         for var S := 0 to High(LFirst.Headers) do
         begin
           ALabels := ALabels + [LFirst.Headers[S]];
-          AColors := AColors + [CPColorwayAt(S)];
+          AColors := AColors + [ColorwayAt(S)];
         end;
 
         Exit;
@@ -144,7 +144,7 @@ begin
 
   ACanvas.SetFont(AFigure.Layout.LegendFontName, AFigure.Layout.LegendFontSize);
   var LTextH := Round(ACanvas.MeasureText('Ag').Height);
-  var LRowH := Max(CP_SWATCH, LTextH);
+  var LRowH := Max(SWATCH, LTextH);
 
   // 각 항목 폭(견본 + 간격 + 이름)
   var LItemW: TArray<Single> := nil;
@@ -152,7 +152,7 @@ begin
   var LSumItemW: Single := 0;
   for var K := 0 to High(LLabels) do
   begin
-    var LW := CP_SWATCH + CP_PAD + ACanvas.MeasureText(LLabels[K]).Width;
+    var LW := SWATCH + LEGEND_PAD + ACanvas.MeasureText(LLabels[K]).Width;
     LItemW := LItemW + [LW];
     LMaxItemW := Max(LMaxItemW, LW);
     LSumItemW := LSumItemW + LW;
@@ -166,13 +166,13 @@ begin
   var LBoxH: Single;
   if LHorz then
   begin
-    LBoxW := CP_PAD + LSumItemW + (LCount - 1) * (CP_PAD * 2) + CP_PAD;
-    LBoxH := CP_PAD + LRowH + CP_PAD;
+    LBoxW := LEGEND_PAD + LSumItemW + (LCount - 1) * (LEGEND_PAD * 2) + LEGEND_PAD;
+    LBoxH := LEGEND_PAD + LRowH + LEGEND_PAD;
   end
   else
   begin
-    LBoxW := CP_PAD + LMaxItemW + CP_PAD;
-    LBoxH := CP_PAD + LCount * LRowH + (LCount - 1) * CP_ROW_GAP + CP_PAD;
+    LBoxW := LEGEND_PAD + LMaxItemW + LEGEND_PAD;
+    LBoxH := LEGEND_PAD + LCount * LRowH + (LCount - 1) * ROW_GAP + LEGEND_PAD;
   end;
 
   // 위치(모서리 기준)
@@ -215,25 +215,25 @@ begin
 
   if LHorz then
   begin
-    var LX := LBoxL + CP_PAD;
-    var LRowY := LBoxT + CP_PAD;
-    var LSwatchY := LRowY + (LRowH - CP_SWATCH) * 0.5;
+    var LX := LBoxL + LEGEND_PAD;
+    var LRowY := LBoxT + LEGEND_PAD;
+    var LSwatchY := LRowY + (LRowH - SWATCH) * 0.5;
     for var R := 0 to High(LLabels) do
     begin
-      ACanvas.FillRect(TRectF.Create(LX, LSwatchY, LX + CP_SWATCH, LSwatchY + CP_SWATCH), LColors[R]);
-      ACanvas.DrawText(LLabels[R], LX + CP_SWATCH + CP_PAD, LRowY, LText);
-      LX := LX + LItemW[R] + CP_PAD * 2;
+      ACanvas.FillRect(TRectF.Create(LX, LSwatchY, LX + SWATCH, LSwatchY + SWATCH), LColors[R]);
+      ACanvas.DrawText(LLabels[R], LX + SWATCH + LEGEND_PAD, LRowY, LText);
+      LX := LX + LItemW[R] + LEGEND_PAD * 2;
     end;
   end
   else
   begin
     for var R := 0 to High(LLabels) do
     begin
-      var LRowY := LBoxT + CP_PAD + R * (LRowH + CP_ROW_GAP);
-      var LSwatchY := LRowY + (LRowH - CP_SWATCH) * 0.5;
-      ACanvas.FillRect(TRectF.Create(LBoxL + CP_PAD, LSwatchY,
-        LBoxL + CP_PAD + CP_SWATCH, LSwatchY + CP_SWATCH), LColors[R]);
-      ACanvas.DrawText(LLabels[R], LBoxL + CP_PAD + CP_SWATCH + CP_PAD, LRowY, LText);
+      var LRowY := LBoxT + LEGEND_PAD + R * (LRowH + ROW_GAP);
+      var LSwatchY := LRowY + (LRowH - SWATCH) * 0.5;
+      ACanvas.FillRect(TRectF.Create(LBoxL + LEGEND_PAD, LSwatchY,
+        LBoxL + LEGEND_PAD + SWATCH, LSwatchY + SWATCH), LColors[R]);
+      ACanvas.DrawText(LLabels[R], LBoxL + LEGEND_PAD + SWATCH + LEGEND_PAD, LRowY, LText);
     end;
   end;
 end;
@@ -263,16 +263,16 @@ begin
 
   ACanvas.SetFont(AFigure.Layout.LegendFontName, AFigure.Layout.LegendFontSize);
   var LTextH := Round(ACanvas.MeasureText('Ag').Height);
-  var LRowH := Max(CP_SWATCH, LTextH);
+  var LRowH := Max(SWATCH, LTextH);
 
   var LBoxH: Single;
   if AFigure.Layout.LegendOrientation = cploHorizontal then
   begin
-    LBoxH := CP_PAD + LRowH + CP_PAD;
+    LBoxH := LEGEND_PAD + LRowH + LEGEND_PAD;
   end
   else
   begin
-    LBoxH := CP_PAD + LCount * LRowH + (LCount - 1) * CP_ROW_GAP + CP_PAD;
+    LBoxH := LEGEND_PAD + LCount * LRowH + (LCount - 1) * ROW_GAP + LEGEND_PAD;
   end;
 
   Result := LBoxH + 12;   // 박스 + 위/아래 여백(4+8)

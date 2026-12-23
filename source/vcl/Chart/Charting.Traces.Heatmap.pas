@@ -38,7 +38,7 @@ procedure TChartHeatmapRenderer.Render(const ATrace: TChartTrace; const ACtx: TC
 begin
   var LRows := Length(ATrace.Z);
   // 컬럼 수 = 전 행의 최소 길이 — jagged 입력(행 길이 불일치)의 범위 밖 접근 방지.
-  var LCols := CPGridColumns(ATrace.Z);
+  var LCols := GridColumns(ATrace.Z);
   if (LRows = 0) or (LCols = 0) then
   begin
     Exit;
@@ -52,7 +52,7 @@ begin
     for var C := 0 to LCols - 1 do
     begin
       var LV := ATrace.Z[R][C];
-      if CPIsFinite(LV) then
+      if IsFinite(LV) then
       begin
         LMin := Min(LMin, LV);
         LMax := Max(LMax, LV);
@@ -76,13 +76,13 @@ begin
   var LXHi: Double;
   var LYLo: Double;
   var LYHi: Double;
-  CPGridAxisExtent(ATrace.X, LCols, True, LXLo, LXHi);
-  CPGridAxisExtent(ATrace.Y, LRows, True, LYLo, LYHi);
+  GridAxisExtent(ATrace.X, LCols, True, LXLo, LXHi);
+  GridAxisExtent(ATrace.Y, LRows, True, LYLo, LYHi);
   var LPxLo := ACtx.XScale.Map(LXLo);
   var LPxHi := ACtx.XScale.Map(LXHi);
   var LPyLo := ACtx.YScale.Map(LYLo);
   var LPyHi := ACtx.YScale.Map(LYHi);
-  if not (CPIsFinite(LPxLo) and CPIsFinite(LPxHi) and CPIsFinite(LPyLo) and CPIsFinite(LPyHi)) then
+  if not (IsFinite(LPxLo) and IsFinite(LPxHi) and IsFinite(LPyLo) and IsFinite(LPyHi)) then
   begin
     Exit;
   end;
@@ -109,13 +109,13 @@ begin
       end;
 
       var LV := ATrace.Z[LZRow][LZCol];
-      if not CPIsFinite(LV) then
+      if not IsFinite(LV) then
       begin
         LRgba[ScreenR * LCols + ScreenC] := SCArgb(0);   // 투명
       end
       else
       begin
-        LRgba[ScreenR * LCols + ScreenC] := CPColorscale(ATrace.Colorscale, (LV - LMin) / LSpan);
+        LRgba[ScreenR * LCols + ScreenC] := ColorscaleAt(ATrace.Colorscale, (LV - LMin) / LSpan);
       end;
     end;
   end;

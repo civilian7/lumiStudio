@@ -98,7 +98,7 @@ end;
 // 조각이 될 값인지 — 0·음수·NaN·무한은 빠진다(무한 하나가 합계를 무한으로 만들어 모든 각도가 NaN 이 된다).
 function IsSliceValue(AValue: Double): Boolean; inline;
 begin
-  Result := CPIsFinite(AValue) and (AValue > 0);
+  Result := IsFinite(AValue) and (AValue > 0);
 end;
 
 // 조각의 각도 폭(반환)과 바깥 반지름(ASliceR). 채우기·안쪽 라벨·바깥 라벨이 모두 이것을 써야 라벨이 조각에 붙는다.
@@ -207,7 +207,7 @@ begin
     var LSliceR: Double;
     var LSweep := PieSlice(ATrace.Y[I], LTotal, LMaxY, LPosCount, LRose, LFullSweep, LRadius, LSliceR);
 
-    var LColor := CPColorwayAt(I);
+    var LColor := ColorwayAt(I);
 
     // padAngle — 슬라이스를 양쪽에서 좁혀 간격(간격이 슬라이스보다 크면 무시).
     var LSignS: Double := 1;

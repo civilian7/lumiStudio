@@ -37,7 +37,7 @@ procedure TChartPointFigureRenderer.Render(const ATrace: TChartTrace; const ACtx
   const ACanvas: TCanvasBase);
 begin
   var LBox := ATrace.Finance.BoxSize;
-  var LCols := CPPointFigure(ATrace.Y, LBox);
+  var LCols := PointFigureColumns(ATrace.Y, LBox);
   if (Length(LCols) = 0) or (LBox <= 0) then
   begin
     Exit;
@@ -49,10 +49,10 @@ begin
   for var C := 0 to High(LCols) do
   begin
     var LCx := ACtx.XScale.Map(C);
-    var LColor := CP_DOWN_COLOR;
+    var LColor := DOWN_COLOR;
     if LCols[C].IsX then
     begin
-      LColor := CP_UP_COLOR;
+      LColor := UP_COLOR;
     end;
 
     // 컬럼의 각 박스마다 글리프
@@ -69,7 +69,7 @@ begin
       else
       begin
         // O: 원 외곽
-        CPStrokeCircle(ACanvas, LCx, LCy, LHalf, LColor, 2);
+        StrokeCircle(ACanvas, LCx, LCy, LHalf, LColor, 2);
       end;
     end;
   end;

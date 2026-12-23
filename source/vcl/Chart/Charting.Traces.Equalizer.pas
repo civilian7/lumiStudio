@@ -31,8 +31,8 @@ uses
 {$ENDREGION}
 
 const
-  CP_SEG_H = 11;    // 세그먼트(칸) 높이(px)
-  CP_SEG_GAP = 3;   // 칸 사이 간격(px)
+  SEG_H = 11;    // 세그먼트(칸) 높이(px)
+  SEG_GAP = 3;   // 칸 사이 간격(px)
 
 {$REGION 'TChartEqualizerRenderer'}
 procedure TChartEqualizerRenderer.Render(const ATrace: TChartTrace; const ACtx: TChartRenderContext;
@@ -44,7 +44,7 @@ begin
     Exit;
   end;
 
-  var LHalfPx := CPBandPx(ACtx.XScale, ATrace.X, LCount) * 0.4;
+  var LHalfPx := BandPx(ACtx.XScale, ATrace.X, LCount) * 0.4;
   if LHalfPx < 1 then
   begin
     LHalfPx := 1;
@@ -61,7 +61,7 @@ begin
 
     var LCx := ACtx.XScale.Map(ATrace.X[I]);
     var LTopPx := ACtx.YScale.Map(ATrace.Y[I]);
-    if not (CPIsFinite(LCx) and CPIsFinite(LTopPx) and CPIsFinite(LBaselinePx)) then
+    if not (IsFinite(LCx) and IsFinite(LTopPx) and IsFinite(LBaselinePx)) then
     begin
       Continue;
     end;
@@ -76,18 +76,18 @@ begin
     end;
 
     // 아래(baseline)에서 위(값)로 칸을 쌓는다. 값 높이를 넘는 칸은 그리지 않는다.
-    var LSegTop := LBaselinePx - CP_SEG_H;
+    var LSegTop := LBaselinePx - SEG_H;
     if LSegTop > ACtx.PlotRect.Bottom then
     begin
       // 기준선이 plot 아래 멀리 있으면 보이지 않는 칸을 건너뛴다(칸 격자는 기준선에 맞춘 채로).
-      LSegTop := LSegTop - Floor((LSegTop - ACtx.PlotRect.Bottom) / (CP_SEG_H + CP_SEG_GAP)) * (CP_SEG_H + CP_SEG_GAP);
+      LSegTop := LSegTop - Floor((LSegTop - ACtx.PlotRect.Bottom) / (SEG_H + SEG_GAP)) * (SEG_H + SEG_GAP);
     end;
 
     while LSegTop >= LTopPx do
     begin
-      ACanvas.FillRect(TRectF.Create(LCx - LHalfPx, LSegTop, LCx + LHalfPx, LSegTop + CP_SEG_H),
+      ACanvas.FillRect(TRectF.Create(LCx - LHalfPx, LSegTop, LCx + LHalfPx, LSegTop + SEG_H),
         LBarColor);
-      LSegTop := LSegTop - (CP_SEG_H + CP_SEG_GAP);
+      LSegTop := LSegTop - (SEG_H + SEG_GAP);
     end;
   end;
 end;

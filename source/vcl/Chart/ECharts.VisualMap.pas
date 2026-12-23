@@ -12,7 +12,7 @@ uses
 {$ENDREGION}
 
 /// <summary>두 색을 T 비율로 채널별 선형 보간한다. T 는 0..1 로 클램프된다.</summary>
-function CPLerpColor(A, B: TChartColor; T: Double): TChartColor;
+function LerpColor(A, B: TChartColor; T: Double): TChartColor;
 /// <summary>visualMap 에서 포인트별 색을 만든다. visualMap 이 없거나 실패하면 nil.</summary>
 function ParseVisualMapColors(ARoot: TJsonObject; ADataArr: TJsonArray; const AFallback: TArray<Double>): TArray<TChartColor>;
 /// <summary>visualMap inRange.symbolSize 에서 포인트별 마커 지름을 만든다. 없으면 nil.</summary>
@@ -43,7 +43,7 @@ uses
 function PieceBound(APiece: TJsonObject; const AKey: string): TJsonDataValueHelper;
 begin
   Result := APiece.Values[AKey];
-  if Result.Typ in CP_JSON_NUMERIC then
+  if Result.Typ in JSON_NUMERIC then
   begin
     Exit;
   end;
@@ -59,7 +59,7 @@ begin
   end;
 end;
 
-function CPLerpColor(A, B: TChartColor; T: Double): TChartColor;
+function LerpColor(A, B: TChartColor; T: Double): TChartColor;
 begin
   var LT := Max(0.0, Min(1.0, T));
   var LA := A;
@@ -95,7 +95,7 @@ begin
   // 대상 값: visualMap.dimension 열, 없으면 fallback(보통 y)
   var LValues := AFallback;
   var LDimVal := LVM.Values['dimension'];
-  if LDimVal.Typ in CP_JSON_NUMERIC then
+  if LDimVal.Typ in JSON_NUMERIC then
   begin
     var LCol := EChartsScatterCol(ADataArr, EChartsRoundOr(LDimVal.FloatValue, -1));
     var LAny := False;
@@ -125,7 +125,7 @@ begin
   var LPieces := JArrOrNil(LVM, 'pieces');
   if LPieces <> nil then
   begin
-    var LOut := CPParseColor(JStrOrDef(LVM, 'outOfRange.color', '#999999'), SCArgb($FF999999));
+    var LOut := ParseColor(JStrOrDef(LVM, 'outOfRange.color', '#999999'), SCArgb($FF999999));
     for var I := 0 to High(LValues) do
     begin
       Result[I] := LOut;
@@ -143,34 +143,34 @@ begin
 
         var LPc := LPieces.Values[P].ObjectValue;
         var LOk := True;
-        if (LPc.Values['gt'].Typ in CP_JSON_NUMERIC) and (LValues[I] <= LPc.Values['gt'].FloatValue) then
+        if (LPc.Values['gt'].Typ in JSON_NUMERIC) and (LValues[I] <= LPc.Values['gt'].FloatValue) then
         begin
           LOk := False;
         end;
 
-        if (PieceBound(LPc, 'gte').Typ in CP_JSON_NUMERIC) and (LValues[I] < PieceBound(LPc, 'gte').FloatValue) then
+        if (PieceBound(LPc, 'gte').Typ in JSON_NUMERIC) and (LValues[I] < PieceBound(LPc, 'gte').FloatValue) then
         begin
           LOk := False;
         end;
 
-        if (PieceBound(LPc, 'lte').Typ in CP_JSON_NUMERIC) and (LValues[I] > PieceBound(LPc, 'lte').FloatValue) then
+        if (PieceBound(LPc, 'lte').Typ in JSON_NUMERIC) and (LValues[I] > PieceBound(LPc, 'lte').FloatValue) then
         begin
           LOk := False;
         end;
 
-        if (LPc.Values['lt'].Typ in CP_JSON_NUMERIC) and (LValues[I] >= LPc.Values['lt'].FloatValue) then
+        if (LPc.Values['lt'].Typ in JSON_NUMERIC) and (LValues[I] >= LPc.Values['lt'].FloatValue) then
         begin
           LOk := False;
         end;
 
-        if (LPc.Values['value'].Typ in CP_JSON_NUMERIC) and (LValues[I] <> LPc.Values['value'].FloatValue) then
+        if (LPc.Values['value'].Typ in JSON_NUMERIC) and (LValues[I] <> LPc.Values['value'].FloatValue) then
         begin
           LOk := False;
         end;
 
         if LOk then
         begin
-          Result[I] := CPParseColor(JStrOrDef(LPc, 'color', '#5470c6'), SCArgb($FF5470C6));
+          Result[I] := ParseColor(JStrOrDef(LPc, 'color', '#5470c6'), SCArgb($FF5470C6));
           Break;
         end;
       end;
@@ -196,7 +196,7 @@ begin
       begin
         if not (LColArr.Values[C].Typ in [jdtArray, jdtObject]) then
         begin
-          LColors[LNc] := CPParseColor(LColArr.Values[C].Value, SCArgb($FF5470C6));
+          LColors[LNc] := ParseColor(LColArr.Values[C].Value, SCArgb($FF5470C6));
           Inc(LNc);
         end;
       end;
@@ -254,7 +254,7 @@ begin
     end
     else
     begin
-      Result[I] := CPLerpColor(LColors[LIdx], LColors[LIdx + 1], LPos - LIdx);
+      Result[I] := LerpColor(LColors[LIdx], LColors[LIdx + 1], LPos - LIdx);
     end;
   end;
 end;
@@ -299,7 +299,7 @@ begin
   // 대상 값: dimension 열, 없으면 fallback.
   var LValues := AFallback;
   var LDimVal := LVM.Values['dimension'];
-  if LDimVal.Typ in CP_JSON_NUMERIC then
+  if LDimVal.Typ in JSON_NUMERIC then
   begin
     var LCol := EChartsScatterCol(ADataArr, EChartsRoundOr(LDimVal.FloatValue, -1));
     if Length(LCol) > 0 then
@@ -318,7 +318,7 @@ begin
   var LSzMax := 30.0;
   var LSzArr := JArrOrNil(LVM, 'inRange.symbolSize');
   if (LSzArr <> nil) and (LSzArr.Count >= 2)
-    and (LSzArr.Values[0].Typ in CP_JSON_NUMERIC) and (LSzArr.Values[1].Typ in CP_JSON_NUMERIC) then
+    and (LSzArr.Values[0].Typ in JSON_NUMERIC) and (LSzArr.Values[1].Typ in JSON_NUMERIC) then
   begin
     LSzMin := LSzArr.Values[0].FloatValue;
     LSzMax := LSzArr.Values[1].FloatValue;
@@ -399,7 +399,7 @@ begin
   end;
 
   // 명시적 dimension 0(X)만 X-밴드로 처리. dimension 미지정/1 은 Y 값 색상 경로.
-  if not (LVM.Values['dimension'].Typ in CP_JSON_NUMERIC)
+  if not (LVM.Values['dimension'].Typ in JSON_NUMERIC)
     or (EChartsRoundOr(LVM.Values['dimension'].FloatValue, -1) <> 0) then
   begin
     Exit;
@@ -424,34 +424,34 @@ begin
     var LBand: TChartXBand;
     LBand.XMin := -1.0e30;
     LBand.XMax := 1.0e30;
-    if LPc.Values['gt'].Typ in CP_JSON_NUMERIC then
+    if LPc.Values['gt'].Typ in JSON_NUMERIC then
     begin
       LBand.XMin := LPc.Values['gt'].FloatValue;
     end;
 
-    if PieceBound(LPc, 'gte').Typ in CP_JSON_NUMERIC then
+    if PieceBound(LPc, 'gte').Typ in JSON_NUMERIC then
     begin
       LBand.XMin := PieceBound(LPc, 'gte').FloatValue;
     end;
 
-    if LPc.Values['lt'].Typ in CP_JSON_NUMERIC then
+    if LPc.Values['lt'].Typ in JSON_NUMERIC then
     begin
       LBand.XMax := LPc.Values['lt'].FloatValue;
     end;
 
-    if PieceBound(LPc, 'lte').Typ in CP_JSON_NUMERIC then
+    if PieceBound(LPc, 'lte').Typ in JSON_NUMERIC then
     begin
       LBand.XMax := PieceBound(LPc, 'lte').FloatValue;
     end;
 
-    if LPc.Values['value'].Typ in CP_JSON_NUMERIC then
+    if LPc.Values['value'].Typ in JSON_NUMERIC then
     begin
       var LV := LPc.Values['value'].FloatValue;
       LBand.XMin := LV - 0.5;
       LBand.XMax := LV + 0.5;
     end;
 
-    LBand.Color := CPParseColor(JStrOrDef(LPc, 'color', '#5470c6'), SCArgb($FF5470C6));
+    LBand.Color := ParseColor(JStrOrDef(LPc, 'color', '#5470c6'), SCArgb($FF5470C6));
     Result := Result + [LBand];
   end;
 end;
@@ -504,22 +504,22 @@ begin
     var LLte := PieceBound(LPc, 'lte');
     var LLo := '';
     var LHi := '';
-    if LGt.Typ in CP_JSON_NUMERIC then
+    if LGt.Typ in JSON_NUMERIC then
     begin
       LLo := FormatMarkValue(LGt.FloatValue);
     end
     else
-    if LGte.Typ in CP_JSON_NUMERIC then
+    if LGte.Typ in JSON_NUMERIC then
     begin
       LLo := FormatMarkValue(LGte.FloatValue);
     end;
 
-    if LLt.Typ in CP_JSON_NUMERIC then
+    if LLt.Typ in JSON_NUMERIC then
     begin
       LHi := FormatMarkValue(LLt.FloatValue);
     end
     else
-    if LLte.Typ in CP_JSON_NUMERIC then
+    if LLte.Typ in JSON_NUMERIC then
     begin
       LHi := FormatMarkValue(LLte.FloatValue);
     end;
@@ -546,7 +546,7 @@ begin
     end;
 
     var LPiece: TChartVisualMapPiece;
-    LPiece.Color := CPParseColor(JStrOrDef(LPc, 'color', '#5470c6'), SCArgb($FF5470C6));
+    LPiece.Color := ParseColor(JStrOrDef(LPc, 'color', '#5470c6'), SCArgb($FF5470C6));
     LPiece.Text := LText;
     Result := Result + [LPiece];
   end;
@@ -567,7 +567,7 @@ begin
     if LType = 'group' then
     begin
       // 그룹 회전 + 첫 text child 를 회전 텍스트로.
-      if LItem.Values['rotation'].Typ in CP_JSON_NUMERIC then
+      if LItem.Values['rotation'].Typ in JSON_NUMERIC then
       begin
         LRot := LItem.Values['rotation'].FloatValue * 180 / Pi;
       end;
@@ -602,7 +602,7 @@ begin
     LG.RotationDeg := LRot;
     LG.FontSize := JNumOrDef(LStyle, 'fontSize', 12);
     LG.FontBold := JStrOrDef(LStyle, 'fontWeight', '') = 'bold';
-    LG.Color := CPParseColor(JStrOrDef(LStyle, 'fill', '#333333'), SCArgb($FF333333));
+    LG.Color := ParseColor(JStrOrDef(LStyle, 'fill', '#333333'), SCArgb($FF333333));
     // 불투명도 — style.opacity(또는 요소 opacity), 기본 1.
     LG.Opacity := JNumOrDef(LStyle, 'opacity', JNumOrDef(LItem, 'opacity', 1));
 

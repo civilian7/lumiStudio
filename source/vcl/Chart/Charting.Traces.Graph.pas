@@ -34,8 +34,8 @@ uses
 {$ENDREGION}
 
 const
-  CP_GRAPH_ITERS = 250;                   // 시뮬레이션 반복
-  CP_GRAPH_EDGE: TChartColor = (Value: $FFC4C4C4);    // 엣지 색
+  GRAPH_ITERS = 250;                   // 시뮬레이션 반복
+  GRAPH_EDGE: TChartColor = (Value: $FFC4C4C4);    // 엣지 색
 
 {$REGION 'TChartGraphRenderer'}
 procedure TChartGraphRenderer.Render(const ATrace: TChartTrace; const ACtx: TChartRenderContext;
@@ -49,8 +49,8 @@ begin
   begin
     for var E := 0 to LE - 1 do
     begin
-      var LHi := Max(CPIndexOf(ATrace.X[E]), CPIndexOf(ATrace.Y[E]));
-      if LHi < CP_MAX_INDEX_COUNT then
+      var LHi := Max(IndexFromValue(ATrace.X[E]), IndexFromValue(ATrace.Y[E]));
+      if LHi < MAX_INDEX_COUNT then
       begin
         LNodes := Max(LNodes, LHi + 1);
       end;
@@ -89,7 +89,7 @@ begin
 
     var LK := Sqrt(1.0 / LNodes);   // 이상 간격
     // 반발이 O(N²)/반복 이므로 대형 그래프는 반복수를 줄여 총 연산량을 제한(캐시로 1회만 실행).
-    var LIters := Max(40, Min(CP_GRAPH_ITERS, 25000 div LNodes));
+    var LIters := Max(40, Min(GRAPH_ITERS, 25000 div LNodes));
 
     for var LIter := 0 to LIters - 1 do
     begin
@@ -126,8 +126,8 @@ begin
       // 인력(엣지 스프링)
       for var E := 0 to LE - 1 do
       begin
-        var LA := CPIndexOf(ATrace.X[E]);
-        var LB := CPIndexOf(ATrace.Y[E]);
+        var LA := IndexFromValue(ATrace.X[E]);
+        var LB := IndexFromValue(ATrace.Y[E]);
         if (LA < 0) or (LB < 0) or (LA >= LNodes) or (LB >= LNodes) or (LA = LB) then
         begin
           Continue;
@@ -201,14 +201,14 @@ begin
   // 엣지
   for var E := 0 to LE - 1 do
   begin
-    var LA := CPIndexOf(ATrace.X[E]);
-    var LB := CPIndexOf(ATrace.Y[E]);
+    var LA := IndexFromValue(ATrace.X[E]);
+    var LB := IndexFromValue(ATrace.Y[E]);
     if (LA < 0) or (LB < 0) or (LA >= LNodes) or (LB >= LNodes) then
     begin
       Continue;
     end;
 
-    ACanvas.DrawLine(LSX[LA], LSY[LA], LSX[LB], LSY[LB], CP_GRAPH_EDGE, 1.2);
+    ACanvas.DrawLine(LSX[LA], LSY[LA], LSX[LB], LSY[LB], GRAPH_EDGE, 1.2);
   end;
 
   // 노드 + 라벨. 라벨은 노드가 적을 때만(밀집 그래프는 겹침 → ECharts graph label 기본 off 와 동일).
@@ -232,7 +232,7 @@ begin
 
   for var I := 0 to LNodes - 1 do
   begin
-    ACanvas.FillCircle(LSX[I], LSY[I], LNodeR, CPColorwayAt(I));
+    ACanvas.FillCircle(LSX[I], LSY[I], LNodeR, ColorwayAt(I));
     if LShowLabels and (I < Length(ATrace.Headers)) then
     begin
       ACanvas.DrawText(ATrace.Headers[I], LSX[I] + LNodeR + 3, LSY[I] - 7, ACtx.LabelColor, ctaLeft);

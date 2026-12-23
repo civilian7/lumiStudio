@@ -55,7 +55,7 @@ begin
   var LU := ATrace.U[AIndex];
   var LV := ATrace.V[AIndex];
   var LW := ATrace.W[AIndex];
-  if not (CPIsFinite(LU) and CPIsFinite(LV) and CPIsFinite(LW)) then
+  if not (IsFinite(LU) and IsFinite(LV) and IsFinite(LW)) then
   begin
     Exit(NaN);
   end;
@@ -70,7 +70,7 @@ begin
   for var I := 0 to ConeCount(ATrace) - 1 do
   begin
     var LMag := ConeMag(ATrace, I);
-    if CPIsFinite(LMag) and (LMag > Result) then
+    if IsFinite(LMag) and (LMag > Result) then
     begin
       Result := LMag;
     end;
@@ -114,7 +114,7 @@ begin
 
     // 크기가 0 이거나 유한하지 않은 벡터는 그리지 않는다 — 0 벡터는 방향이 없어 밑점에 엉뚱한 화살촉이 생긴다.
     var LMag := ConeMag(ATrace, I);
-    if not (CPIsFinite(LMag) and (LMag > 0)) then
+    if not (IsFinite(LMag) and (LMag > 0)) then
     begin
       Continue;
     end;
@@ -133,7 +133,7 @@ begin
     end;
 
     var LDepth := (LP0.Depth + LP1.Depth) * 0.5;
-    var LColor := CPColorscale(ATrace.Colorscale, LMag / LMaxMag);
+    var LColor := ColorscaleAt(ATrace.Colorscale, LMag / LMaxMag);
 
     // 화살대 + 화살촉 2선 — 같은 깊이로 통합 수집기에 추가
     APrims.AddLine(LP0.Screen, LP1.Screen, 1.5, LDepth, LColor);

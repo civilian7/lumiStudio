@@ -149,7 +149,7 @@ procedure TChartScatterRenderer.Render(const ATrace: TChartTrace; const ACtx: TC
     var LDraw := Copy(ABuf, 0, ACount);
     if ATrace.Decimate then
     begin
-      LDraw := CPDecimateMinMax(LDraw, Round(ACtx.PlotRect.Width));
+      LDraw := DecimateMinMax(LDraw, Round(ACtx.PlotRect.Width));
     end;
 
     // 계단식(step) — 각 구간에 수평/수직 꺾임점 삽입.
@@ -380,7 +380,7 @@ begin
       end;
 
       // 크기 0·음수·NaN 인 거품은 그리지 않는다 — 음수 반지름을 캔버스에 넘기면 뒤집힌 원이 된다.
-      if not (CPIsFinite(LRadius) and (LRadius > 0)) then
+      if not (IsFinite(LRadius) and (LRadius > 0)) then
       begin
         Continue;
       end;
