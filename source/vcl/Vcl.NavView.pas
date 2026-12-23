@@ -1147,8 +1147,7 @@ const
   NAV_RESIZE_BAR_WIDTH = 3;      // 리사이즈 드래그 중 강조 막대 두께 (96DPI 기준 px)
   NAV_SCROLL_ARROW_HEIGHT = 28;    // 스크롤 화살표 존(그라디언트+chevron) 높이 (96DPI 기준 px)
   NAV_SCROLL_ARROW_CHEV_SIZE = 12; // 스크롤 화살표 chevron 아이콘 크기 (96DPI 기준 px)
-  NAV_SCROLL_FADE_MAX = 0.82;      // 화살표 존 가장자리 페이드 최대 알파(1.0=완전히 가림)
-  NAV_SCROLL_FADE_MID = 0.18;      // 존 중간 지점 알파 — 앞 구간을 거의 투명하게 유지
+  NAV_SCROLL_ARROW_BAND = 0.5;     // 존에서 화살표가 놓이는 띠의 몫 — 가장자리 쪽 절반은 배경으로 덮는다
   NAV_SCROLL_JUMP = 140;           // 화살표 클릭 시 한 번에 스크롤할 거리 (96DPI 기준 px)
   NAV_SCROLL_HOLD_STEP = 14;       // 화살표 호버 유지 연속 스크롤 1틱당 이동 거리 (96DPI 기준 px)
   NAV_SCROLL_HOLD_INTERVAL = 50;   // 화살표 호버 유지 연속 스크롤 타이머 간격 (ms, DPI 무관)
@@ -3725,43 +3724,35 @@ begin
   var LBg: TColor;
   ResolveStyleColor(ResolvedStyle(ssNormal).Bg, Theme('nav.bg'), LBg);
 
-  { 3-스톱 페이드 — 존 전체(28px)를 0→1 선형으로 덮으면 존에 걸친 항목 두 줄이
-    통째로 바랜 것처럼 보인다. 존 앞 60% 는 거의 투명하게 두고
-    가장자리 근처에서만 빠르게 불투명해지도록 중간 스톱을 넣는다. 가장자리도 완전
-    불투명(1.0) 대신 NAV_SCROLL_FADE_MAX 로 낮춰 글자가 완전히 지워지지 않게 한다. }
+  { 화살표가 놓이는 가장자리 띠는 배경으로 완전히 덮고, 나머지 앞쪽에서만 옅어진다. 띠까지 비치게 두면 화살표가 그 밑
+    항목의 글자와 겹쳐 둘 다 읽히지 않는다. 존 전체를 덮지 않는 것은 걸친 항목 두 줄이 바랜 듯 보이기 때문이다. }
   var LStops: TArray<TGradientStop>;
   SetLength(LStops, 3);
   for var I := 0 to 2 do
   begin
     LStops[I].Color := LBg;
+    LStops[I].Alpha := 1.0;
   end;
 
+  LStops[0].Offset := 0.0;
+  LStops[2].Offset := 1.0;
   if AUp then
   begin
-    // 위쪽 화살표 — 뷰포트 상단 가장자리(불투명)에서 콘텐츠 방향(투명)으로 페이드.
-    LStops[0].Alpha := NAV_SCROLL_FADE_MAX;
-    LStops[0].Offset := 0.0;
-    LStops[1].Alpha := NAV_SCROLL_FADE_MID;
-    LStops[1].Offset := 0.4;
+    LStops[1].Offset := NAV_SCROLL_ARROW_BAND;
     LStops[2].Alpha := 0.0;
-    LStops[2].Offset := 1.0;
   end
   else
   begin
-    // 아래쪽 화살표 — 콘텐츠 방향(투명)에서 뷰포트 하단 가장자리(불투명)로 페이드.
     LStops[0].Alpha := 0.0;
-    LStops[0].Offset := 0.0;
-    LStops[1].Alpha := NAV_SCROLL_FADE_MID;
-    LStops[1].Offset := 0.6;
-    LStops[2].Alpha := NAV_SCROLL_FADE_MAX;
-    LStops[2].Offset := 1.0;
+    LStops[1].Offset := 1.0 - NAV_SCROLL_ARROW_BAND;
   end;
 
   AD2D.FillGradientRectEx(ARect, LStops, 90);   // 90=위→아래 축
 
   var LChevSize := MulDiv(NAV_SCROLL_ARROW_CHEV_SIZE, CurrentPPI, 96);
   var LChevX := ARect.Left + (ARect.Width - LChevSize) div 2;
-  var LChevY := ARect.Top + (ARect.Height - LChevSize) div 2;
+  var LBand := Round(ARect.Height * NAV_SCROLL_ARROW_BAND);
+  var LChevY := (if AUp then ARect.Top else ARect.Bottom - LBand) + (LBand - LChevSize) div 2;
 
   var LChevColor: TColor;
   ResolveStyleColor(ResolvedPartStyle('item', ssNormal).Fg, Theme('nav.item.fg'), LChevColor);
@@ -3786,7 +3777,14 @@ function TNavView.ItemFrame(AY, AHeight: Integer): TRect;
 begin
   var LSide := BorderThickness + MulDiv(FItemInset, CurrentPPI, 96);
   var LGap := if FItemInset > 0 then MulDiv(1, CurrentPPI, 96) else 0;
-  Result := Rect(LSide, AY + LGap, Width - LSide, AY + AHeight - LGap);
+  var LRight := Width - LSide;
+  { 띄운 배경은 스크롤 막대 앞에서 끝난다 — 막대가 둥근 오른쪽 모서리를 덮는다 }
+  if (FItemInset > 0) and HasVScroll then
+  begin
+    LRight := Min(LRight, ScrollBarBoundsRect.Right - EffectiveScrollBarWidth - MulDiv(2, CurrentPPI, 96));
+  end;
+
+  Result := Rect(LSide, AY + LGap, LRight, AY + AHeight - LGap);
 end;
 
 procedure TNavView.SetItemInset(const AValue: Integer);
