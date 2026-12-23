@@ -47,7 +47,7 @@
 {$R lumi.res}
 
 uses
-  Windows, Winsock2, SysUtils, Classes, System.IOUtils, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe, LumiDproj, LumiRun, LumiAbi, LumiProjectFile, System.SqlMapper, LumiDeploy, LumiInstaller, LumiAdded, Server.Releases, LumiDocs, LumiManual, LumiManualShot, LumiLint, LumiFormat, LumiTestRun, LumiApiChanges, LumiApiClient, Insight.Inspections, Insight.Format;
+  Windows, Winsock2, SysUtils, Classes, System.IOUtils, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe, LumiDproj, LumiRun, LumiAbi, LumiProjectFile, System.SqlMapper, LumiDeploy, LumiInstaller, LumiAdded, Server.Releases, LumiDocs, LumiManual, LumiManualShot, LumiLint, LumiFormat, LumiTestRun, LumiApiChanges, LumiApiClient, LumiCi, Insight.Inspections, Insight.Format;
 
 type
   TDiag = record
@@ -202,6 +202,10 @@ begin
   if AMessage.StartsWith('(') and (Pos(')', AMessage) > 2) then
     Result := Copy(AMessage, 2, Pos(')', AMessage) - 2);
 end;
+
+const
+  { this lumi's release (IdeVersion in source\ide\IdeShell.pas) }
+  LumiVersion = '0.4.0';
 
 procedure AddDiag(const AFile: string; ALine, ACol: Integer; const ASeverity, ACode, AMessage: string);
 var
@@ -4322,6 +4326,8 @@ var
   PackageSigned: Integer;
   { lumi package --eject: the generated script made the project's own; --check: the script compiled, no installer }
   PackageEject, PackageCheck: Boolean;
+  { lumi ci init --force: over the workflow that is there }
+  CiForce: Boolean;
 
 { a file name against a pattern of * and ? (case ignored) }
 function NameMatches(const AName, APattern: string): Boolean;
@@ -5104,6 +5110,54 @@ begin
   end;
 end;
 
+{ ---- lumi ci: a build server's file ---- }
+
+{ lumi ci init [folder] [--force]: .github\workflows\lumi.yml for the projects in the folder and below, in the
+  repository it is in. One there already is the user's: kept, unless --force }
+function CiCommand: Boolean;
+begin
+  Result := False;
+  var Folder := ExcludeTrailingPathDelimiter(ProjectDir);
+  if not DirectoryExists(Folder) then
+    raise Exception.Create('no such folder: ' + Folder);
+  var Repository := RepositoryOf(Folder);
+  var Workflow := WorkflowFileOf(Repository);
+  if FileExists(Workflow) and not CiForce then
+  begin
+    AddDiag(Workflow, 0, 0, 'error', 'LUMI0090', ExtractFileName(Workflow) + ' is there already (--force writes over it)');
+    Exit;
+  end;
+
+  var Projects: TArray<TCiProject> := nil;
+  for var Found in CiProjectsIn(Folder, Repository) do
+  begin
+    var ProjectFolder := IncludeTrailingPathDelimiter(Repository) + Found.Folder.Replace('/', '\');
+    { lumiServer is not in the release a runner installs }
+    if Found.Kind = cpService then
+    begin
+      AddDiag(ProjectFileFor(ProjectFolder), 0, 0, 'warning', 'LUMI0091',
+        'a service is left out: it needs lumiServer, which the runner does not have');
+      Continue;
+    end;
+    if Found.Signs and (Found.Kind = cpProgram) then
+      AddDiag(ProjectFileFor(ProjectFolder), 0, 0, 'warning', 'LUMI0092',
+        'built, not packaged: its installer is signed, and the certificate is not on the runner');
+    Projects := Projects + [Found];
+    Say('  ' + (if Found.Kind = cpTests then 'tests ' else 'build ') + Found.Folder);
+  end;
+  if Length(Projects) = 0 then
+  begin
+    AddDiag(Folder, 0, 0, 'error', 'LUMI0090', 'no project to build here (*' + ProjectFileExtension + ')');
+    Exit;
+  end;
+
+  ForceDirectories(ExtractFilePath(Workflow));
+  WriteUtf8(Workflow, WorkflowText(Projects, LumiVersion));
+  OutputExe := Workflow;
+  Say('  wrote ' + Workflow);
+  Result := True;
+end;
+
 { ---- lumi format: the sources' white space (Insight.Format, .formatter.json) ---- }
 
 { lumi format [project folder | folder | file]: the IDE's Format Project Sources; --check writes nothing, a source not
@@ -5644,7 +5698,7 @@ begin
       end
       else if Method = 'initialize' then
         Write(Output, '{"jsonrpc":"2.0","id":' + Id + ',"result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},' +
-          '"serverInfo":{"name":"lumi","version":"0.4.0"}}}' + #10)
+          '"serverInfo":{"name":"lumi","version":"' + LumiVersion + '"}}}' + #10)
       else if Method = 'ping' then
         Write(Output, '{"jsonrpc":"2.0","id":' + Id + ',"result":{}}' + #10)
       else if Method = 'tools/list' then
@@ -5805,9 +5859,15 @@ begin
   if Command = 'form' then
     FormCommand;
   ProjectDir := '';
+  { ci init: the only one there is }
+  if (Command = 'ci') and not SameText(ParamStr(2), 'init') then
+  begin
+    WriteLn('usage: lumi ci init [folder] [--force] [--json]');
+    Halt(2);
+  end;
   if Command = 'manual' then
     ReadManualArguments
-  else for I := 2 to ParamCount do
+  else for I := (if Command = 'ci' then 3 else 2) to ParamCount do
   begin
     Arg := ParamStr(I);
     if Arg = '--json' then JsonOut := True
@@ -5834,6 +5894,7 @@ begin
     else if Arg = '--debug' then DebugBuild := True
     else if Arg.StartsWith('--config=') then ConfigName := Copy(Arg, Length('--config=') + 1, MaxInt)
     else if Arg = '--eject' then PackageEject := True
+    else if (Command = 'ci') and (Arg = '--force') then CiForce := True
     else if Arg = '--check' then PackageCheck := True
     { a project file: its folder (Explorer and the IDE hand one over) }
     else if IsProjectFileName(Arg) and FileExists(Arg) then
@@ -5969,10 +6030,10 @@ begin
     Report(Command, Ok and (ErrorCount = 0));
     if Ok and (ErrorCount = 0) then Halt(0) else Halt(1);
   end;
-  if (Command = 'lint') or (Command = 'format') then
+  if (Command = 'lint') or (Command = 'format') or (Command = 'ci') then
   begin
     try
-      Ok := if Command = 'lint' then LintCommand else FormatCommand;
+      Ok := if Command = 'lint' then LintCommand else if Command = 'ci' then CiCommand else FormatCommand;
     except
       on E: Exception do
       begin
@@ -6008,7 +6069,8 @@ begin
       'lumi tests [test project dir] [--timeout=seconds] [--coverage] [--junit=file] [--cobertura=file] | lumi ide commands|call ... | ' +
       'lumi form schema|check|fmt ... | lumi manual [facts|check|set|accept|rename|page] ... | lumi sqlmapper <folder> [out.xml] | ' +
       'lumi client [service project dir|openapi.json] [--out=file] | ' +
-      'lumi package [project dir] [--config=name] [--check] [--eject]');
+      'lumi package [project dir] [--config=name] [--check] [--eject] | ' +
+      'lumi ci init [folder] [--force]');
     Halt(2);
   end;
   try

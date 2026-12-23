@@ -36,6 +36,7 @@ bin\lumi manual <project> [--lang=ko] [--form=TForm]
                                    --no-shots: no pictures of the forms);
                                    also manual facts|check|set|accept|rename|page
 bin\lumi test  <project> [--json]   build the app and its test server, run the self-test
+bin\lumi ci init [folder] [--force]            a GitHub Actions workflow for the projects there
 bin\lumi tests <test project> [--timeout=seconds] [--coverage] [--junit=file] [--cobertura=file]
                                    build and run the unit tests (LumiTests); exit 3 when a test fails. A test that
                                    says nothing for 120 seconds (--timeout, or "testTimeout" in .lumiproj; 0: no
@@ -466,6 +467,25 @@ makes its installer with Inno Setup: `out\installer\<name>-setup-<version>.exe`.
   "package": { "files": ["readme.txt"], "desktopIcon": true },
   "sign": { "certificate": "auto", "timestamp": "http://timestamp.digicert.com" } }
 ```
+
+## GitHub Actions
+
+`lumi ci init [folder] [--force]` writes `.github/workflows/lumi.yml` for the
+projects in the folder and below, at the top of the Git repository they are in.
+On a push and a pull request the runner (`windows-latest`) installs the lumi
+release of this version, builds each program and package, and runs each test
+project (`LumiTests`); errors and failed tests show at their lines. A pushed
+tag `v*` also makes the installers (`lumi package`) and a draft release with
+them, which you publish on GitHub.
+
+- The file is yours to change: it is not written again without `--force`. New
+  projects are added by hand, or by writing it again.
+- A service project is left out (LUMI0091): lumiServer is not on the runner.
+- A project with a `"sign"` section is built but not packaged (LUMI0092): its
+  certificate is not on the runner. Package it on your PC.
+
+`help\github-actions.md` is the guide: releases, changing the workflow,
+troubleshooting.
 
 ## A project
 
