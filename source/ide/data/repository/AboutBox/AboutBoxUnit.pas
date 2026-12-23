@@ -21,8 +21,9 @@ type
 implementation
 
 uses
-  System.SysUtils,
-  System.AppInfo;
+  System.AppInfo,
+  System.Utils,
+  Vcl.AboutDialog;
 
 {$R *.form}
 
@@ -30,10 +31,9 @@ procedure TAboutBox.FormCreate(Sender: TObject);
 begin
   TitleLabel.Caption := TAppInfo.Title;
   CompanyLabel.Caption := TAppInfo.Company;
-  { the version the build put in the program (Project Options > Version Info) }
-  var Version := GetFileVersion(ParamStr(0));
-  if Version <> Cardinal(-1) then
-    VersionLabel.Caption := Format('%d.%d', [Version shr 16, Version and $FFFF]);
+  { the version the build put in the program (Project Options > Version Info). A window that needs no design of its own:
+    Vcl.AboutDialog's TAboutDialog.Execute }
+  VersionLabel.Caption := ShortVersion(GetAppVersion);
 end;
 
 end.

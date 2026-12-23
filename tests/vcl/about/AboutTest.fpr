@@ -1,0 +1,15 @@
+program AboutTest;
+
+{ TAboutDialog: what it says by itself, its rows, Enter and Esc. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  AboutTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.

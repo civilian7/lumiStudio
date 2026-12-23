@@ -865,3 +865,7 @@ nav.post=저장
 nav.cancel=취소
 nav.refresh=새로 고침
 nav.delete.confirm=이 레코드를 지울까요?
+
+# 정보 창
+about.title=%s 정보
+about.version=버전 %s

@@ -743,8 +743,14 @@ begin
     Result := Theme('accent');
   end
   else
+  if AState = ssDisabled then
   begin
     Result := Theme('text.secondary');
+  end
+  else
+  begin
+    { 링크는 마우스를 올리기 전에도 링크로 보여야 한다 }
+    Result := Theme('text.link');
   end;
 end;
 

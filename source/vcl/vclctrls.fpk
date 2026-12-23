@@ -49,6 +49,7 @@ contains
   Vcl.FontStyleGroup,
   Vcl.FontTypes,
   Vcl.Forms,
+  Vcl.AboutDialog,
   Vcl.InputDialog,
   Vcl.PinDialog,
   Vcl.GridPanel,

@@ -856,3 +856,7 @@ nav.post=Post edit
 nav.cancel=Cancel edit
 nav.refresh=Refresh data
 nav.delete.confirm=Delete record?
+
+# About window
+about.title=About %s
+about.version=Version %s
