@@ -19,18 +19,18 @@ uses
   Vcl.ExtCtrls,
   Vcl.Graphics,
   Vcl.Clipbrd,
-  Vcl.Chart.Core.Types,
-  Vcl.Chart.Core.Trace,
-  Vcl.Chart.Core.Figure,
-  Vcl.Chart.Core.Json,
-  Vcl.Chart.Interaction,
+  Charting.Types,
+  Charting.Trace,
+  Charting.Figure,
+  Charting.Json,
+  Charting.Interaction,
   Vcl.Themes,
   Vcl.UIAProvider,
   Vcl.Canvas,
   Vcl.Direct2D,
   Vcl.Svg,
-  Vcl.Chart.Render.Pipeline,
-  Vcl.Chart.Render.Pipeline3D;
+  Charting.Pipeline,
+  Charting.Pipeline3D;
 {$ENDREGION}
 
 type
@@ -271,10 +271,10 @@ implementation
 uses
   // FigureJson 은 ECharts option JSON 을 받는 계약 — 정적 링크(-U)에서도 어댑터의
   // GCPOptionParser 배선(initialization)이 dead-strip 되지 않도록 여기서 링크를 보장한다.
-  Vcl.Chart.Adapter.ECharts,
+  Charting.ECharts,
   // the trace renderers register themselves in their initialization: a program that uses only TChart (a form
   // with one dropped on it) had none linked, and every figure drew empty
-  Vcl.Chart.Traces.All;
+  Charting.Traces.All;
 {$ENDREGION}
 
 {$REGION 'TChart'}

@@ -25,9 +25,9 @@ uses
   Vcl.PageControl,
   Vcl.Panel,
   Vcl.RangeControls,
-  Vcl.Chart.Core.Types,
-  Vcl.Chart.Core.Trace,
-  Vcl.Chart.Core.Figure,
+  Charting.Types,
+  Charting.Trace,
+  Charting.Figure,
   Vcl.Chart,
   Vcl.Color,
   System.Generics.Collections;

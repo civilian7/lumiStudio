@@ -24,7 +24,7 @@ uses
   Winapi.Windows,   { VK_* · DLGC_WANTARROWS }
   Winapi.Messages,
   Vcl.Controls,
-  Vcl.Chart.Core.GeoJson,
+  Charting.GeoJson,
   Vcl.Canvas,       { TColorArgb — 패스 API 가 받는 색 타입 }
   Vcl.Direct2D,
   Vcl.UIAProvider,

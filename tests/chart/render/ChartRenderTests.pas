@@ -14,15 +14,15 @@ uses
   testregistry,
   Vcl.Canvas,
   Vcl.Svg,
-  Vcl.Chart.Core.Types,
-  Vcl.Chart.Core.Trace,
-  Vcl.Chart.Core.Figure,
-  Vcl.Chart.Core.Json,
-  Vcl.Chart.Adapter.ECharts,  { registers the ECharts reader }
-  Vcl.Chart.Finance.Transforms,
-  Vcl.Chart.Traces.All,  { registers the renderers: without it nothing is drawn (LUMI0010 does not know) }
-  Vcl.Chart.Render.Pipeline,
-  Vcl.Chart.Render.Pipeline3D;
+  Charting.Types,
+  Charting.Trace,
+  Charting.Figure,
+  Charting.Json,
+  Charting.ECharts,  { registers the ECharts reader }
+  Charting.Finance,
+  Charting.Traces.All,  { registers the renderers: without it nothing is drawn (LUMI0010 does not know) }
+  Charting.Pipeline,
+  Charting.Pipeline3D;
 {$ENDREGION}
 
 type
