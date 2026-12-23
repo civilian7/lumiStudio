@@ -28,6 +28,7 @@ type
   published
     procedure Request_IsWhatTheServiceReads;
     procedure Request_WithoutExtrasNamesNone;
+    procedure Request_WithEarlierTurns;
     procedure Request_BigPicture;
     procedure Stream_GathersTextModelAndUsage;
     procedure Stream_KoreanCutInsideALetter;
@@ -171,8 +172,23 @@ begin
   Ask;
   var Body := autofree ParseJsonObject(FServer.Body(0));
   CheckFalse(Body.Contains('system'));
+  CheckFalse(Body.Contains('cache_control'));
   CheckFalse(Body.O['output_config'].Contains('format'));
   CheckEquals('medium', Body.O['output_config'].S['effort']);
+end;
+
+procedure TClaudeTests.Request_WithEarlierTurns;
+begin
+  var Earlier: TArray<TAiTurn>;
+  SetLength(Earlier, 2);
+  Earlier[0].Parts := [TAiPart.OfText('하나')];
+  Earlier[1].FromModel := True;
+  Earlier[1].Parts := [TAiPart.OfText('둘')];
+  AddStopped('end_turn', 'x');
+  FClient.NewRequest.Earlier(Earlier).Text('셋').Ask;
+  CheckTrue(FServer.Body(0).EndsWith(',"cache_control":{"type":"ephemeral"},"messages":[' +
+    '{"role":"user","content":[{"type":"text","text":"하나"}]},{"role":"assistant","content":[{"type":"text","text":"둘"}]},' +
+    '{"role":"user","content":[{"type":"text","text":"셋"}]}]}'), FServer.Body(0));
 end;
 
 procedure TClaudeTests.Request_BigPicture;

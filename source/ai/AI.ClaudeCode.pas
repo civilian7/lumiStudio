@@ -471,22 +471,40 @@ begin
     end).Start;
 end;
 
+{ Claude Code takes one user's message and would keep a conversation only on disk, in a session of its own: what was said
+  before goes in front of the question, told apart by tags }
+function PartsWithEarlier(const AQuestion: TAiQuestion): TArray<TAiPart>;
+begin
+  if AQuestion.Earlier = nil then
+    Exit(AQuestion.Parts);
+
+  Result := [TAiPart.OfText('This conversation goes on. <earlier> holds what was said so far, the oldest first; ' +
+    'answer <message> only, without the tags.' + #10#10 + '<earlier>')];
+  for var Turn in AQuestion.Earlier do
+  begin
+    var Tag := if Turn.FromModel then 'you' else 'user';
+    Result := Result + [TAiPart.OfText('<' + Tag + '>')] + Turn.Parts + [TAiPart.OfText('</' + Tag + '>')];
+  end;
+  Result := Result + [TAiPart.OfText('</earlier>' + #10#10 + '<message>')] + AQuestion.Parts + [TAiPart.OfText('</message>')];
+end;
+
 function TClaudeCodeProvider.Send(const AQuestion: TAiQuestion; const AOnText: TAiTextProc;
   const AOnDone: TAiAttemptProc): IAiSending;
 begin
   var Input := autofree TStringBuilder.Create;
   Input.Append('{"type":"user","message":{"role":"user","content":[');
-  for var I := 0 to High(AQuestion.Parts) do
+  var Parts := PartsWithEarlier(AQuestion);
+  for var I := 0 to High(Parts) do
   begin
     if I > 0 then
       Input.Append(',');
-    if AQuestion.Parts[I].Kind = apText then
-      Input.Append('{"type":"text","text":' + JsonValueText(AQuestion.Parts[I].Text) + '}')
+    if Parts[I].Kind = apText then
+      Input.Append('{"type":"text","text":' + JsonValueText(Parts[I].Text) + '}')
     else
     begin
-      Input.Append('{"type":"' + (if AQuestion.Parts[I].Kind = apPdf then 'document' else 'image') +
-        '","source":{"type":"base64","media_type":"' + AQuestion.Parts[I].MediaType + '","data":"');
-      Input.Append(TEncoding.ASCII.GetString(TBase64.EncodeToBytes(AQuestion.Parts[I].Data, False, True)));
+      Input.Append('{"type":"' + (if Parts[I].Kind = apPdf then 'document' else 'image') +
+        '","source":{"type":"base64","media_type":"' + Parts[I].MediaType + '","data":"');
+      Input.Append(TEncoding.ASCII.GetString(TBase64.EncodeToBytes(Parts[I].Data, False, True)));
       Input.Append('"}}');
     end;
   end;

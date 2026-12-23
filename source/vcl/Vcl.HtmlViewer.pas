@@ -724,7 +724,8 @@ begin
         Continue;
       end;
 
-      if LSb.Length > 0 then
+      { 붙은 조각은 띄우지 않는다 — 다음 줄에 그려졌어도 한 낱말, 한 코드 줄이다. }
+      if (LSb.Length > 0) and not LW.Joined then
       begin
         { 주의: <b>줄이 바뀌었는지는 <c>Top</c> 으로 본다</b> — 렌더러가 낱말을 왼쪽부터
           채우므로 같은 줄이면 <c>Top</c> 이 같다. }

@@ -129,6 +129,9 @@ PACKAGES = [
     ('vclwebview', 'source/vcl/vclwebview.fpk', 'Vcl.WebViewReg', [
         ('Internet', [('Vcl.Edge', 'TWebView', None)]),
     ]),
+    ('vclai', 'source/vcl/vclai.fpk', 'Vcl.AiReg', [
+        ('AI', [('Vcl.AiChat', 'TAiChat', 'AiChat')]),
+    ]),
     ('vclterminal', 'source/vcl/vclterminal.fpk', 'Vcl.TerminalReg', [
         ('System', [('Vcl.Terminal', 'TTerminal', None)]),
     ]),
@@ -274,6 +277,8 @@ DESCRIPTIONS = {
     'TLottieButton': ('로티 애니메이션이 든 단추입니다.', 'A button with a Lottie animation.'),
     # vclwebview
     'TWebView': ('웹 페이지를 보여 줍니다(Edge WebView2).', 'Shows web pages (Edge WebView2).'),
+    # vclai
+    'TAiChat': ('AI와 주고받는 대화 창입니다. Provider 에 서비스를 넣으면 됩니다.', 'A chat with an AI service: the one given to Provider.'),
     # vclscript
     'TFormScript': ('폼과 폼의 컨트롤을 자바스크립트로 다룹니다.', 'Runs JavaScript over its form and the form\'s controls.'),
     # vclchart

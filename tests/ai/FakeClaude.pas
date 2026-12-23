@@ -101,7 +101,15 @@ begin
     var CommandLine := '"' + ParamStr(0) + '"';
     UniqueString(CommandLine);
     CreateProcessW(nil, PWideChar(CommandLine), nil, nil, False, 0, nil, nil, Startup, Child);
-    TFile.WriteAllText(GetEnvironmentVariable(RecordVariable), IntToStr(Child.dwProcessId));
+    { the test reads the same file over and over: no writing while it is open there }
+    for var I := 1 to 200 do
+      try
+        TFile.WriteAllText(GetEnvironmentVariable(RecordVariable), IntToStr(Child.dwProcessId));
+        Break;
+      except
+        on EStreamError do
+          Sleep(10);
+      end;
     Sleep(20000);
   end
   else if Script = 'broken' then

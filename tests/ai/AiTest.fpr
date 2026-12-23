@@ -11,7 +11,9 @@ uses
   LumiTests,
   ScriptedServer,
   AiClientTests,
+  ConversationTests,
   ClaudeTests,
+  LocalTests,
   FakeClaude,
   ClaudeCodeTests;
 {$ENDREGION}

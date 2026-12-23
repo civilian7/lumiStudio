@@ -44,6 +44,8 @@ type
     procedure AddDocument(AStatus: Integer; const ABody: string; const AHeaders: string = '');
     { a stream of events, each its own piece }
     procedure AddEvents(const AEvents: array of string; ABreaksOff: Boolean = False; APauseMs: Integer = 0);
+    { a stream of data lines without names, as the OpenAI chat protocol has it }
+    procedure AddData(const ALines: array of string);
     function RequestCount: Integer;
     function Head(ARequestNo: Integer): string;
     function Body(ARequestNo: Integer): string;
@@ -253,6 +255,16 @@ begin
     Answer.Pieces := Answer.Pieces + [TEncoding.UTF8.GetBytes(EventText(Event))];
   Answer.BreaksOff := ABreaksOff;
   Answer.PauseMs := APauseMs;
+  Add(Answer);
+end;
+
+procedure TScriptedServer.AddData(const ALines: array of string);
+begin
+  var Answer := Default(TScriptedAnswer);
+  Answer.Status := 200;
+  Answer.ContentType := 'text/event-stream';
+  for var Line in ALines do
+    Answer.Pieces := Answer.Pieces + [TEncoding.UTF8.GetBytes('data: ' + Line + #10#10)];
   Add(Answer);
 end;
 

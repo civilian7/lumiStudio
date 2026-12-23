@@ -1,0 +1,15 @@
+program AiChatTest;
+
+{ The chat with an AI service (TAiChat) over the pretended provider: sending, the answer as it comes, failures. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  AiChatTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.

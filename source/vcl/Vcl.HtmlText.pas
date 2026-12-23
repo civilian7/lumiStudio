@@ -140,6 +140,8 @@ type
   /// </summary>
   THtmlCell = record
     IsHeader: Boolean;
+    /// <summary><c>align</c> 속성이나 <c>text-align</c> 스타일. 한 줄에 들어가는 셀에만 적용한다.</summary>
+    Alignment: TAlignment;
     Runs: TArray<THtmlRun>;
   end;
 
@@ -211,6 +213,9 @@ type
     Text: string;
     /// <summary>문서 순서(0부터).</summary>
     Order: Integer;
+    /// <summary>앞 조각과 <b>붙은 글자</b>다 — 사이에 공백도 줄바꿈도 없다(굵은 글자 뒤의 쉼표, 폭에서 끊긴 긴 낱말과 코드 줄).</summary>
+    /// <remarks>주의: 이 조각이 다음 줄에 그려졌어도 글로는 이어진다 — 복사할 때 띄우지 않는다.</remarks>
+    Joined: Boolean;
     /// <summary>
     ///   <b>글자 경계의 화면 X</b> — <c>Stops[i]</c> 는 앞에서 <c>i+1</c> 글자까지의 오른쪽 끝.
     ///   길이는 <c>Length(Text)</c> 와 같다.
@@ -309,6 +314,8 @@ type
     ///   <para>주의: <c>ALinks</c> 는 <b>측정 패스에서는 채워지지 않는다</b>
     ///   (<c>AMeasureOnly</c>). 측정과 렌더를 잇달아 부르는 쪽이 두 번 담아 <b>같은
     ///   링크가 두 배로 쌓이는</b> 것을 막으려는 것이다.</para>
+    ///   <para><c>AHitsOnly</c> 는 <c>AMeasureOnly = False</c> 와 함께 쓴다 — 낱말과 링크의 자리만 담고 <b>아무것도
+    ///   그리지 않으므로</b> 그리기(BeginDraw) 밖에서 불러도 된다.</para>
     /// </remarks>
     class function  RenderDoc(AD2D: TD2DCanvas; const ABlocks: TArray<THtmlBlock>;
       const AContentRect: TRect; AScrollY: Integer; const AFont: string;
@@ -317,7 +324,8 @@ type
       const AGetImage: TFunc<string, ID2D1Bitmap> = nil;
       AMarginX: Integer = -1; AMarginY: Integer = -1;
       ALinks: TList<THtmlLinkHit> = nil;
-      AWords: TList<THtmlWordHit> = nil): Integer; static;
+      AWords: TList<THtmlWordHit> = nil;
+      AHitsOnly: Boolean = False): Integer; static;
   end;
 
 implementation
@@ -1105,6 +1113,12 @@ end;
 
 { ---- HTML(부분집합) → 블록 ---- }
 
+type
+  TOpenList = record
+    Ordered: Boolean;
+    Index: Integer;
+  end;
+
 function HtmlParseDoc(const AHtml: string;
   const AColors: THtmlDocColors): TArray<THtmlBlock>;
 var
@@ -1114,8 +1128,10 @@ var
   LBold, LItalic, LMono: Boolean;
   LColor: TColor;
   LHref: string;
-  LListOrdered: Boolean;
-  LListIdx, LIndent: Integer;
+  { 열린 목록들 — 안쪽 목록이 끝나면 바깥 목록의 번호가 이어진다. 깊이가 곧 들여쓰기다. }
+  LLists: TArray<TOpenList>;
+  LIndent, LQuotes: Integer;
+  LInItem: Boolean;
   LPos, LLen: Integer;
   LRow: THtmlRow;
   LCell: THtmlCell;
@@ -1126,7 +1142,36 @@ var
     LCur := Default(THtmlBlock);
     LCur.Kind := AKind;
     LCur.Indent := LIndent;
+    { 항목 안의 둘째 문단·코드는 항목의 <b>글</b>에 맞춘다(항목은 글머리만큼 더 들어가 있다). }
+    if LInItem and (AKind in [hbkPara, hbkCode]) then
+    begin
+      LCur.Indent := LIndent + 1;
+    end;
+
     LHasCur := True;
+  end;
+
+  { 태그 이름 없는 글이 놓일 블록 — 인용 안에서는 인용이다. }
+  procedure NewTextBlock;
+  begin
+    if LQuotes > 0 then
+    begin
+      NewBlock(hbkQuote);
+    end
+    else
+    begin
+      NewBlock(hbkPara);
+    end;
+  end;
+
+  procedure OpenList(AOrdered: Boolean; AFirst: Integer);
+  begin
+    var LList: TOpenList;
+    LList.Ordered := AOrdered;
+    LList.Index := AFirst - 1;
+    LLists := LLists + [LList];
+    LIndent := Length(LLists);
+    LInItem := False;
   end;
 
   procedure Flush;
@@ -1164,7 +1209,7 @@ var
     begin
       if not LHasCur then
       begin
-        NewBlock(hbkPara);
+        NewTextBlock;
       end;
 
       LCur.Runs := LCur.Runs + [LRun];
@@ -1187,7 +1232,7 @@ var
         AddRun 과 같은 규칙이라야 둘의 결과가 갈리지 않는다. }
       if not LHasCur then
       begin
-        NewBlock(hbkPara);
+        NewTextBlock;
       end;
 
       LCur.Runs := LCur.Runs + [LRun];
@@ -1199,7 +1244,7 @@ begin
   try
     LBold := False; LItalic := False; LMono := False;
     LColor := AColors.Text; LHref := '';
-    LListOrdered := False; LListIdx := 0; LIndent := 0;
+    LLists := nil; LIndent := 0; LQuotes := 0; LInItem := False;
     LHasCur := False; LInCell := False;
     LRow := Default(THtmlRow); LCell := Default(THtmlCell);
     LPos := 1; LLen := Length(AHtml);
@@ -1218,7 +1263,22 @@ begin
         var LTag := LRawTag.ToLower;
         LPos := LTagEnd + 1;
 
-        if (LTag = 'p') then begin Flush; NewBlock(hbkPara); end
+        { 속성이 붙은 블록 태그(<td style=…>, <h2 id=…>)도 같은 태그다. }
+        if not LTag.StartsWith('a') and not LTag.StartsWith('img') and not LTag.StartsWith('span') and
+           (Pos(' ', LTag) > 0) then
+        begin
+          LTag := Copy(LTag, 1, Pos(' ', LTag) - 1);
+        end;
+
+        if (LTag = 'p') then
+        begin
+          { <li><p> — 항목의 첫 문단이다. 새 블록을 만들면 글머리만 남는다. }
+          if not (LHasCur and (LCur.Kind = hbkList) and (Length(LCur.Runs) = 0)) then
+          begin
+            Flush;
+            NewTextBlock;
+          end;
+        end
         else if (LTag = '/p') then Flush
         else
         if (Length(LTag) = 2) and (LTag[1] = 'h') and CharInSet(LTag[2], ['1'..'6']) then
@@ -1226,15 +1286,52 @@ begin
         else
         if (Length(LTag) = 3) and (LTag[1] = '/') and (LTag[2] = 'h') and CharInSet(LTag[3], ['1'..'6']) then
           Flush
-        else if (LTag = 'ul') then begin Flush; LListOrdered := False; LListIdx := 0; Inc(LIndent); end
-        else if (LTag = 'ol') then begin Flush; LListOrdered := True; LListIdx := 0; Inc(LIndent); end
-        else if (LTag = '/ul') or (LTag = '/ol') then begin Flush; if LIndent > 0 then Dec(LIndent); end
+        else if (LTag = 'ul') then begin Flush; OpenList(False, 1); end
+        else
+        if (LTag = 'ol') then
+        begin
+          Flush;
+          var LFirst := 1;
+          var LStartPos := Pos('start="', LRawTag.ToLower);
+          if LStartPos > 0 then
+          begin
+            LFirst := StrToIntDef(Copy(LRawTag, LStartPos + 7, PosEx('"', LRawTag, LStartPos + 7) - LStartPos - 7), 1);
+          end;
+
+          OpenList(True, LFirst);
+        end
+        else
+        if (LTag = '/ul') or (LTag = '/ol') then
+        begin
+          Flush;
+          if LLists <> nil then
+          begin
+            SetLength(LLists, High(LLists));
+          end;
+
+          { 안쪽 목록이 끝나면 다시 바깥 항목 안이다. }
+          LIndent := Length(LLists);
+          LInItem := LIndent > 0;
+        end
         else
         if (LTag = 'li') then
-          begin Flush; Inc(LListIdx); NewBlock(hbkList); LCur.Ordered := LListOrdered; LCur.ListIndex := LListIdx; end
-        else if (LTag = '/li') then Flush
-        else if (LTag = 'blockquote') then begin Flush; NewBlock(hbkQuote); end
-        else if (LTag = '/blockquote') then Flush
+        begin
+          Flush;
+          { <ul> 없이 온 항목 }
+          if LLists = nil then
+          begin
+            OpenList(False, 1);
+          end;
+
+          Inc(LLists[High(LLists)].Index);
+          NewBlock(hbkList);
+          LCur.Ordered := LLists[High(LLists)].Ordered;
+          LCur.ListIndex := LLists[High(LLists)].Index;
+          LInItem := True;
+        end
+        else if (LTag = '/li') then begin Flush; LInItem := False; end
+        else if (LTag = 'blockquote') then begin Flush; Inc(LQuotes); end
+        else if (LTag = '/blockquote') then begin Flush; if LQuotes > 0 then Dec(LQuotes); end
         else if (LTag = 'hr') or (LTag = 'hr/') then begin Flush; NewBlock(hbkRule); Flush; end
         else if (LTag = 'br') or (LTag = 'br/') then AddLineBreak
         else
@@ -1248,6 +1345,17 @@ begin
           end;
 
           var LCode := Copy(AHtml, LPos, LEndPre - LPos);
+          { <pre><code> — 안쪽 태그는 글이 아니다. }
+          if LCode.StartsWith('<code', True) and (Pos('>', LCode) > 0) then
+          begin
+            LCode := Copy(LCode, Pos('>', LCode) + 1);
+            if LCode.TrimRight.EndsWith('</code>', True) then
+            begin
+              LCode := LCode.TrimRight;
+              LCode := Copy(LCode, 1, Length(LCode) - Length('</code>'));
+            end;
+          end;
+
           LCode := HtmlDecodeEntities(LCode);
           while LCode.EndsWith(#10) do
           begin
@@ -1277,6 +1385,11 @@ begin
         begin
           LCell := Default(THtmlCell);
           LCell.IsHeader := (LTag = 'th');
+          var LCellTag := LRawTag.ToLower.Replace(' ', '');
+          if LCellTag.Contains('text-align:right') or LCellTag.Contains('align="right"') then
+            LCell.Alignment := taRightJustify
+          else if LCellTag.Contains('text-align:center') or LCellTag.Contains('align="center"') then
+            LCell.Alignment := taCenter;
           LInCell := True;
         end
         else
@@ -1295,7 +1408,7 @@ begin
             var LSQ := PosEx('"', LRawTag, LSP + 5);
             if LSQ > 0 then
             begin
-              LCur.ImgSrc := Copy(LRawTag, LSP + 5, LSQ - LSP - 5);
+              LCur.ImgSrc := HtmlDecodeEntities(Copy(LRawTag, LSP + 5, LSQ - LSP - 5));
             end;
 
           end;
@@ -1305,7 +1418,7 @@ begin
             var LAQ := PosEx('"', LRawTag, LAP + 5);
             if LAQ > 0 then
             begin
-              LCur.ImgAlt := Copy(LRawTag, LAP + 5, LAQ - LAP - 5);
+              LCur.ImgAlt := HtmlDecodeEntities(Copy(LRawTag, LAP + 5, LAQ - LAP - 5));
             end;
 
           end;
@@ -1329,7 +1442,7 @@ begin
               var LQ2 := PosEx('"', LRawTag, LQ1 + 1);
               if LQ2 > 0 then
               begin
-                LHref := Copy(LRawTag, LQ1 + 1, LQ2 - LQ1 - 1);
+                LHref := HtmlDecodeEntities(Copy(LRawTag, LQ1 + 1, LQ2 - LQ1 - 1));
               end;
 
             end;
@@ -1384,7 +1497,7 @@ class function THtmlRenderer.RenderDoc(AD2D: TD2DCanvas; const ABlocks: TArray<T
   AFontSize: Integer; const AMonoFont: string; const AColors: THtmlDocColors;
   AMeasureOnly: Boolean; const AGetImage: TFunc<string, ID2D1Bitmap>;
   AMarginX: Integer; AMarginY: Integer; ALinks: TList<THtmlLinkHit>;
-  AWords: TList<THtmlWordHit>): Integer;
+  AWords: TList<THtmlWordHit>; AHitsOnly: Boolean): Integer;
 const
   CMargin = 14; CParaGap = 10; CHeadGapTop = 16; CListIndent = 24;
   { 주의: 목록이 끝난 뒤의 간격. <b>문단 사이(10)보다 넓다</b> — 항목끼리는 붙어 있으므로
@@ -1421,11 +1534,52 @@ var
     end;
   end;
 
+  { 폭에 안 들어가는 글을 <b>글자에서</b> 끊는다 — 공백 없는 긴 주소·코드 줄·붙여 쓴 글. 들어가면 그대로 한 조각이다.
+    글꼴이 이미 맞춰져 있어야 한다. }
+  function PiecesToFit(const AText: string; AWidth: Integer): TArray<string>;
+  begin
+    { 재지 않고도 들어갈 것이 분명한 글 — 한 글자는 가장 큰 제목에서도 글꼴 크기의 세 배를 넘지 않는다. }
+    if (Length(AText) * Px(AFontSize) * 3 <= AWidth) or (AD2D.TextWidth(AText) <= AWidth) then
+    begin
+      Exit([AText]);
+    end;
+
+    Result := nil;
+    var LRest := AText;
+    while LRest <> '' do
+    begin
+      { 들어가는 가장 긴 앞부분 }
+      var LFits := 1;
+      var LTooLong := Length(LRest) + 1;
+      while LTooLong - LFits > 1 do
+      begin
+        var LTry := (LFits + LTooLong) div 2;
+        if AD2D.TextWidth(Copy(LRest, 1, LTry)) <= AWidth then
+        begin
+          LFits := LTry;
+        end
+        else
+        begin
+          LTooLong := LTry;
+        end;
+      end;
+
+      { 주의: 서로게이트 쌍을 가르지 않는다. }
+      if (LFits < Length(LRest)) and (LRest[LFits] >= #$D800) and (LRest[LFits] <= #$DBFF) then
+      begin
+        LFits := if LFits > 1 then LFits - 1 else 2;
+      end;
+
+      Result := Result + [Copy(LRest, 1, LFits)];
+      Delete(LRest, 1, LFits);
+    end;
+  end;
+
   { <param name="AUnderFrom">밑줄을 <b>여기서부터</b> 긋는다(<c>-1</c> 이면 낱말 왼끝).
       주의: <b>낱말 사이 공백을 메우는 값</b>이다 — 아래 <c>FlowRuns</c> 주석 참조. }
   procedure DrawWordIfVisible(const AWord: string; AX, AContentY, ALineH: Integer;
     AColor: TColor; AUnderline: Boolean; const AHref: string = '';
-    AUnderFrom: Integer = -1);
+    AUnderFrom: Integer = -1; AJoined: Boolean = False);
   begin
     if AMeasureOnly then
     begin
@@ -1435,7 +1589,8 @@ var
     var LScreenY := AContentRect.Top + AContentY - AScrollY;
     if (LScreenY + ALineH < AContentRect.Top) or (LScreenY > AContentRect.Bottom) then
       Exit;
-    AD2D.DrawText(AWord, AX, LScreenY, AColor);
+    if not AHitsOnly then
+      AD2D.DrawText(AWord, AX, LScreenY, AColor);
 
     var LW := AD2D.TextWidth(AWord);
 
@@ -1449,7 +1604,7 @@ var
       LFrom := AUnderFrom;
     end;
 
-    if AUnderline then
+    if AUnderline and not AHitsOnly then
     begin
       AD2D.DrawLine(LFrom, LScreenY + ALineH - Px(2), AX + LW,
         LScreenY + ALineH - Px(2), AColor, 0.7);
@@ -1476,6 +1631,7 @@ var
       LWord.Rect := Rect(AX, LScreenY, AX + LW, LScreenY + ALineH);
       LWord.Text := AWord;
       LWord.Order := AWords.Count;
+      LWord.Joined := AJoined;
       LWord.Stops := SCMeasureStops(AD2D, AWord, AX);
       AWords.Add(LWord);
     end;
@@ -1493,6 +1649,8 @@ var
     var LPrevRight := -1;
     var LPrevY := -1;
     var LPrevHref := '';
+    { 앞 조각에 공백 없이 이어지는가 — 굵은 글자 바로 뒤의 쉼표처럼 런이 바뀌는 자리다. }
+    var LJoined := False;
     for var R := 0 to High(ARuns) do
     begin
       var LRun := ARuns[R];
@@ -1519,6 +1677,7 @@ var
       begin
         LCY := LCY + LLineH;
         LX := AL;
+        LJoined := False;
 
         Continue;
       end;
@@ -1531,47 +1690,50 @@ var
           { 단어 사이 공백 }
           var LSpaceW := AD2D.TextWidth(' ');
           LX := LX + LSpaceW;
+          LJoined := False;
         end;
         if LWords[W] = '' then
         begin
           Continue;
         end;
 
-        var LWW := AD2D.TextWidth(LWords[W]);
-        if (LX + LWW > AR) and (LX > AL) then
+        for var LPiece in PiecesToFit(LWords[W], AR - AL) do
         begin
-          LCY := LCY + LLineH;
-          LX := AL;
+          var LWW := AD2D.TextWidth(LPiece);
+          if (LX + LWW > AR) and (LX > AL) then
+          begin
+            LCY := LCY + LLineH;
+            LX := AL;
+          end;
+
+          { 앞 낱말과 <b>같은 줄·같은 링크</b>일 때만 그 사이를 메운다. }
+          var LUnderFrom := -1;
+          if (LRun.Href <> '') and (LPrevRight >= 0) and (LPrevY = LCY) and
+             (LPrevHref = LRun.Href) then
+          begin
+            LUnderFrom := LPrevRight;
+          end;
+
+          DrawWordIfVisible(LPiece, LX, LCY, LLineH, LCol, LRun.Href <> '',
+            LRun.Href, LUnderFrom, LJoined);
+          LX := LX + LWW;
+          LJoined := True;
+
+          if LRun.Href <> '' then
+          begin
+            { 주의: <c>LX</c> 는 <b>이미</b> 낱말 끝이다 — 여기서 <c>LWW</c> 를 다시 더하면
+              오른끕이 한 낱말만큼 밀려 <b>다음 낱말보다 뒤</b>가 되고, 그럼
+              「앞 낱말이 왼쪽에 있다」는 검사가 거짓이 되어 <b>밑줄이 그대로 끕긴다</b>. }
+            LPrevRight := LX;
+            LPrevY := LCY;
+            LPrevHref := LRun.Href;
+          end
+          else
+          begin
+            LPrevRight := -1;
+            LPrevHref := '';
+          end;
         end;
-
-        { 앞 낱말과 <b>같은 줄·같은 링크</b>일 때만 그 사이를 메운다. }
-        var LUnderFrom := -1;
-        if (LRun.Href <> '') and (LPrevRight >= 0) and (LPrevY = LCY) and
-           (LPrevHref = LRun.Href) then
-        begin
-          LUnderFrom := LPrevRight;
-        end;
-
-        DrawWordIfVisible(LWords[W], LX, LCY, LLineH, LCol, LRun.Href <> '',
-          LRun.Href, LUnderFrom);
-        LX := LX + LWW;
-
-        if LRun.Href <> '' then
-        begin
-          { 주의: <c>LX</c> 는 <b>이미</b> 낱말 끝이다 — 여기서 <c>LWW</c> 를 다시 더하면
-            오른끕이 한 낱말만큼 밀려 <b>다음 낱말보다 뒤</b>가 되고, 그럼
-            「앞 낱말이 왼쪽에 있다」는 검사가 거짓이 되어 <b>밑줄이 그대로 끕긴다</b>. }
-          LPrevRight := LX;
-          LPrevY := LCY;
-          LPrevHref := LRun.Href;
-        end
-        else
-        begin
-          LPrevRight := -1;
-          LPrevHref := '';
-        end;
-
-
       end;
     end;
     LCY := LCY + LLineH;
@@ -1590,6 +1752,8 @@ var
     var LPrevRight := -1;
     var LPrevY := -1;
     var LPrevHref := '';
+    { 앞 조각에 공백 없이 이어지는가 — 굵은 글자 바로 뒤의 쉼표처럼 런이 바뀌는 자리다. }
+    var LJoined := False;
     for var R := 0 to High(ARuns) do
     begin
       var LRun := ARuns[R];
@@ -1617,6 +1781,7 @@ var
       begin
         LY := LY + LLineH;
         LX := AL;
+        LJoined := False;
 
         Continue;
       end;
@@ -1627,6 +1792,7 @@ var
         if W > 0 then
         begin
           LX := LX + AD2D.TextWidth(' ');
+          LJoined := False;
         end;
 
         if LWords[W] = '' then
@@ -1634,45 +1800,47 @@ var
           Continue;
         end;
 
-        var LWW := AD2D.TextWidth(LWords[W]);
-        if (LX + LWW > AR) and (LX > AL) then
+        for var LPiece in PiecesToFit(LWords[W], AR - AL) do
         begin
-          LY := LY + LLineH;
-          LX := AL;
+          var LWW := AD2D.TextWidth(LPiece);
+          if (LX + LWW > AR) and (LX > AL) then
+          begin
+            LY := LY + LLineH;
+            LX := AL;
+          end;
+
+          { 앞 낱말과 <b>같은 줄·같은 링크</b>일 때만 그 사이를 메운다. }
+          var LUnderFrom := -1;
+          if (LRun.Href <> '') and (LPrevRight >= 0) and (LPrevY = LY) and
+             (LPrevHref = LRun.Href) then
+          begin
+            LUnderFrom := LPrevRight;
+          end;
+
+          if ADraw then
+          begin
+            DrawWordIfVisible(LPiece, LX, LY, LLineH, LCol, LRun.Href <> '',
+              LRun.Href, LUnderFrom, LJoined);
+          end;
+
+          LX := LX + LWW;
+          LJoined := True;
+
+          if LRun.Href <> '' then
+          begin
+            { 주의: <c>LX</c> 는 <b>이미</b> 낱말 끝이다 — 여기서 <c>LWW</c> 를 다시 더하면
+              오른끕이 한 낱말만큼 밀려 <b>다음 낱말보다 뒤</b>가 되고, 그럼
+              「앞 낱말이 왼쪽에 있다」는 검사가 거짓이 되어 <b>밑줄이 그대로 끕긴다</b>. }
+            LPrevRight := LX;
+            LPrevY := LY;
+            LPrevHref := LRun.Href;
+          end
+          else
+          begin
+            LPrevRight := -1;
+            LPrevHref := '';
+          end;
         end;
-
-        { 앞 낱말과 <b>같은 줄·같은 링크</b>일 때만 그 사이를 메운다. }
-        var LUnderFrom := -1;
-        if (LRun.Href <> '') and (LPrevRight >= 0) and (LPrevY = LY) and
-           (LPrevHref = LRun.Href) then
-        begin
-          LUnderFrom := LPrevRight;
-        end;
-
-        if ADraw then
-        begin
-          DrawWordIfVisible(LWords[W], LX, LY, LLineH, LCol, LRun.Href <> '',
-            LRun.Href, LUnderFrom);
-        end;
-
-        LX := LX + LWW;
-
-        if LRun.Href <> '' then
-        begin
-          { 주의: <c>LX</c> 는 <b>이미</b> 낱말 끝이다 — 여기서 <c>LWW</c> 를 다시 더하면
-            오른끕이 한 낱말만큼 밀려 <b>다음 낱말보다 뒤</b>가 되고, 그럼
-            「앞 낱말이 왼쪽에 있다」는 검사가 거짓이 되어 <b>밑줄이 그대로 끕긴다</b>. }
-          LPrevRight := LX;
-          LPrevY := LY;
-          LPrevHref := LRun.Href;
-        end
-        else
-        begin
-          LPrevRight := -1;
-          LPrevHref := '';
-        end;
-
-
       end;
     end;
     Result := (LY - AStartCY) + LLineH + Px(CCellPad);
@@ -1709,6 +1877,18 @@ var
     end;
 
     Result := Max(Result, LLine);
+  end;
+
+  { 가운데, 오른쪽 맞춤인 셀의 글이 왼끝에서 얼마나 밀려나는가. 한 줄에 안 들어가면 0. }
+  function CellShift(const ACell: THtmlCell; AWidth: Integer): Integer;
+  begin
+    if ACell.Alignment = taLeftJustify then
+      Exit(0);
+
+    { 낱말마다 따로 잰 폭을 더해 그리므로 한 번에 잰 폭보다 조금 넓을 수 있다. }
+    Result := Max(0, AWidth - CellNaturalWidth(ACell.Runs) - Px(2));
+    if ACell.Alignment = taCenter then
+      Result := Result div 2;
   end;
 
   { 열 경계 x 좌표 <c>ACols + 1</c> 개를 낸다(<c>[0]=AL</c>, <c>[ACols]=AR</c>).
@@ -1854,7 +2034,7 @@ begin
       hbkRule:
         begin
           LCY := LCY + Px(CParaGap) div 2;
-          if not AMeasureOnly then
+          if not AMeasureOnly and not AHitsOnly then
           begin
             var LSy := AContentRect.Top + LCY - AScrollY;
             if (LSy >= AContentRect.Top - 2) and (LSy <= AContentRect.Bottom) then
@@ -1876,31 +2056,56 @@ begin
         begin
           AD2D.SetFont(AMonoFont, AFontSize, False);
           var LLineH := AD2D.TextHeight('Ag') + Px(2);
-          var LBlockH := Length(LBlk.CodeLines) * LLineH + Px(CCodePad) * 2;
+          var LCodeLeft := LLeft + LIndentPx;
+          var LCodeWidth := LRight - LCodeLeft - Px(CCodePad) * 2;
+
+          { 폭을 넘는 줄은 접는다 — 가로로 굴릴 자리가 없어, 접지 않으면 잘린 뒤를 읽을 길이 없다. }
+          var LCodeRows: TArray<TArray<string>>;
+          SetLength(LCodeRows, Length(LBlk.CodeLines));
+          var LRowCount := 0;
+          for var L := 0 to High(LBlk.CodeLines) do
+          begin
+            LCodeRows[L] := PiecesToFit(LBlk.CodeLines[L], LCodeWidth);
+            LRowCount := LRowCount + Length(LCodeRows[L]);
+          end;
+
+          var LBlockH := LRowCount * LLineH + Px(CCodePad) * 2;
           if not AMeasureOnly then
           begin
             var LSy := AContentRect.Top + LCY - AScrollY;
             if (LSy + LBlockH >= AContentRect.Top) and (LSy <= AContentRect.Bottom) then
             begin
-              AD2D.FillRect(Rect(LLeft, LSy, LRight, LSy + LBlockH), AColors.CodeBg);
-              for var L := 0 to High(LBlk.CodeLines) do
+              if not AHitsOnly then
+                AD2D.FillRect(Rect(LCodeLeft, LSy, LRight, LSy + LBlockH), AColors.CodeBg);
+              var LCodeY := LSy + Px(CCodePad);
+              for var LPieces in LCodeRows do
               begin
-                var LCodeY := LSy + Px(CCodePad) + L * LLineH;
-                AD2D.DrawText(LBlk.CodeLines[L], LLeft + Px(CCodePad), LCodeY, AColors.Code);
-
-                { 주의: 코드 줄도 <b>고를 수 있어야 한다</b> — 오히려 여기가 가장 자주 복사되는
-                  자리다. 낱말로 쪼개지 않고 <b>줄째로</b> 담는다(코드는 공백이 뜻이라
-                  쪼갰다가 이어 붙이면 들여쓰기가 사라진다). }
-                if Assigned(AWords) then
+                for var LPieceNo := 0 to High(LPieces) do
                 begin
-                  var LCodeHit: THtmlWordHit;
-                  LCodeHit.Rect := Rect(LLeft + Px(CCodePad), LCodeY,
-                    LLeft + Px(CCodePad) + AD2D.TextWidth(LBlk.CodeLines[L]), LCodeY + LLineH);
-                  LCodeHit.Text := LBlk.CodeLines[L];
-                  LCodeHit.Order := AWords.Count;
-                  LCodeHit.Stops := SCMeasureStops(AD2D, LBlk.CodeLines[L],
-                    LLeft + Px(CCodePad));
-                  AWords.Add(LCodeHit);
+                  { 보이는 줄만 — 긴 코드에서 안 보이는 수백 줄까지 재고 그리지 않는다. }
+                  if (LCodeY + LLineH >= AContentRect.Top) and (LCodeY <= AContentRect.Bottom) then
+                  begin
+                    if not AHitsOnly then
+                      AD2D.DrawText(LPieces[LPieceNo], LCodeLeft + Px(CCodePad), LCodeY, AColors.Code);
+
+                    { 주의: 코드 줄도 <b>고를 수 있어야 한다</b> — 오히려 여기가 가장 자주 복사되는
+                      자리다. 낱말로 쪼개지 않고 <b>줄째로</b> 담는다(코드는 공백이 뜻이라
+                      쪼갰다가 이어 붙이면 들여쓰기가 사라진다). }
+                    if Assigned(AWords) then
+                    begin
+                      var LCodeHit: THtmlWordHit;
+                      LCodeHit.Rect := Rect(LCodeLeft + Px(CCodePad), LCodeY,
+                        LCodeLeft + Px(CCodePad) + AD2D.TextWidth(LPieces[LPieceNo]), LCodeY + LLineH);
+                      LCodeHit.Text := LPieces[LPieceNo];
+                      LCodeHit.Order := AWords.Count;
+                      LCodeHit.Joined := LPieceNo > 0;
+                      LCodeHit.Stops := SCMeasureStops(AD2D, LPieces[LPieceNo],
+                        LCodeLeft + Px(CCodePad));
+                      AWords.Add(LCodeHit);
+                    end;
+                  end;
+
+                  LCodeY := LCodeY + LLineH;
                 end;
               end;
             end;
@@ -1914,13 +2119,14 @@ begin
           var LStartY := LCY;
           FlowRuns(LBlk.Runs, LLeft + Px(CQuoteIndent) + LIndentPx, LRight,
             AFontSize, False, AColors.Secondary);
-          if not AMeasureOnly then
+          if not AMeasureOnly and not AHitsOnly then
           begin
             var LSy := AContentRect.Top + LStartY - AScrollY;
             AD2D.FillRect(Rect(LLeft, LSy - Px(2), LLeft + Px(3), AContentRect.Top + LCY - AScrollY),
               AColors.QuoteBar);
           end;
           LCY := LCY + Px(CParaGap) div 2;
+          LTailGap := Px(CParaGap) div 2;
         end;
 
       hbkList:
@@ -1935,7 +2141,7 @@ begin
             LBullet := '•';
           end;
 
-          if not AMeasureOnly then
+          if not AMeasureOnly and not AHitsOnly then
           begin
             AD2D.SetFont(AFont, AFontSize, False);
             var LSy := AContentRect.Top + LCY - AScrollY;
@@ -1987,7 +2193,7 @@ begin
               LDrawH := Round(LDrawH * LMaxW / LDrawW);
               LDrawW := LMaxW;
             end;
-            if not AMeasureOnly then
+            if not AMeasureOnly and not AHitsOnly then
             begin
               var LSy := AContentRect.Top + LCY - AScrollY;
               if (LSy + LDrawH >= AContentRect.Top) and (LSy <= AContentRect.Bottom) then
@@ -2040,16 +2246,18 @@ begin
                 if (LSy + LRowH >= AContentRect.Top) and (LSy <= AContentRect.Bottom) then
                 begin
                   var LHdr := (Length(LRow2.Cells) > 0) and LRow2.Cells[0].IsHeader;
-                  if LHdr then
+                  if LHdr and not AHitsOnly then
                     AD2D.FillRect(Rect(LColX[0], LSy, LColX[LNCols], LSy + LRowH),
                       AColors.CodeBg);
                   for var C := 0 to LNCols - 1 do
                   begin
-                    AD2D.DrawRect(Rect(LColX[C], LSy,
-                      LColX[C + 1], LSy + LRowH), AColors.Rule, 0.4);
+                    if not AHitsOnly then
+                      AD2D.DrawRect(Rect(LColX[C], LSy,
+                        LColX[C + 1], LSy + LRowH), AColors.Rule, 0.4);
                     if C <= High(LRow2.Cells) then
                       CellFlow(LRow2.Cells[C].Runs,
-                        LColX[C] + Px(CCellPad), LColX[C + 1] - Px(CCellPad),
+                        LColX[C] + Px(CCellPad) + CellShift(LRow2.Cells[C], LColX[C + 1] - LColX[C] - Px(CCellPad) * 2),
+                        LColX[C + 1] - Px(CCellPad),
                         LRowTop + Px(CCellPad), True);
                   end;
                 end;
