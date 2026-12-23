@@ -39,6 +39,7 @@ contains
   Vcl.DateTimePicker,
   Vcl.DialogFooter,
   Vcl.Dialogs,
+  Vcl.EditMessages,
   Vcl.Edit,
   Vcl.EditMenu,
   Vcl.EditTarget,

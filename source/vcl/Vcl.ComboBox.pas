@@ -339,6 +339,8 @@ type
     ///   것과 같은 함정). 그래서 베이스의 통지만 부른다.
     /// </remarks>
     procedure NotifyPicked;
+    /// <summary>WM_SETTEXT — 목록에서만 고르는 콤보는 이름이 같은 항목을 고른다.</summary>
+    procedure SetMessageText(const AValue: string); override;
     procedure Notification(AComponent: TComponent; Operation: TOperation); override;
   public
     constructor Create(AOwner: TComponent); override;
@@ -408,6 +410,12 @@ type
     ///   (Expand → 목록 항목 Select)이 그대로 성립합니다.
     /// </remarks>
     function  UIARole: TUIARole; override;
+
+    /// <summary>
+    ///   <c>cbsDropDownList</c> 면 이름이 같은 항목을 고른다(대소문자 무시). 그런 항목이 없으면
+    ///   아무것도 바꾸지 않는다 — 목록에 없는 글이 칸에 들어가지 않는다.
+    /// </summary>
+    procedure UIASetValue(const AValue: string); override;
 
     /// <summary>고를 수 있는 값 — <see cref="Items"/> 를 그대로 낸다.</summary>
     /// <remarks>
@@ -1241,6 +1249,23 @@ begin
   inherited;
 end;
 
+procedure TCustomComboBox.SetMessageText(const AValue: string);
+begin
+  if FStyle = cbsDropDownList then
+  begin
+    UIASetValue(AValue);
+
+    Exit;
+  end;
+
+  if Text <> AValue then
+  begin
+    Text := AValue;
+    NotifyPicked;
+    Modified := False;
+  end;
+end;
+
 procedure TCustomComboBox.NotifyPicked;
 begin
   inherited DoChange;
@@ -1483,6 +1508,32 @@ end;
 function TCustomComboBox.UIARole: TUIARole;
 begin
   Result := urComboBox;
+end;
+
+procedure TCustomComboBox.UIASetValue(const AValue: string);
+begin
+  if FStyle <> cbsDropDownList then
+  begin
+    inherited;
+
+    Exit;
+  end;
+
+  for var I := 0 to Count - 1 do
+  begin
+    if SameText(Item[I].Name, AValue) then
+    begin
+      { 글자 키로 고른 것과 같은 규칙으로 알린다(KeyPress 의 주의 참조). }
+      if I <> ItemIndex then
+      begin
+        ItemIndex := I;
+        NotifyPicked;
+        DoConfirm;
+      end;
+
+      Exit;
+    end;
+  end;
 end;
 
 function TCustomComboBox.AgentOptions: TArray<string>;

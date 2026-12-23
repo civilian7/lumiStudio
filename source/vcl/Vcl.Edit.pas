@@ -30,6 +30,7 @@ uses
   System.Async,          { IAliveToken — 예약한 콜백의 UAF 가드 }
   Vcl.BalloonTip,
   Vcl.Themes,
+  Vcl.EditMessages,   { Win32 에디트의 메시지(EM_SETSEL …) }
   Vcl.EditTarget,     { IEditTarget — 바깥에서 표준 편집을 시킬 수 있게 }
   Vcl.UIAProvider,
   Vcl.UITypes;
@@ -132,12 +133,13 @@ type
   ///   <para>배경·글자색은 <b>테마</b>에서 옵니다. <c>Color</c>/<c>Font</c> 는 Win32 <c>TEdit</c>
   ///   호환으로 노출한 것입니다.</para>
   /// </remarks>
-  TCustomEdit = class(TCustomControl, IAccessibleControl, IErrorState, IEditTarget, IUndoTarget, IValidatable)
+  TCustomEdit = class(TCustomControl, IAccessibleControl, IErrorState, IEditTarget, IEditMessageTarget, IUndoTarget, IValidatable)
   private
     type
       TEditUndoRec = record
         FBefore: string;
         FCaretBefore: Integer;
+        FAnchorBefore: Integer;   { 고른 자리의 다른 끝 — 되돌리면 선택도 돌아온다. 없으면 -1 }
       end;
   protected
     { 주의: 큐에 예약한 코드가 이 컨트롤이 파괴된 뒤 실행될 수 있다 — 표식을 함께 넘겨
@@ -149,6 +151,7 @@ type
     FScrollX: Single;         // 가로 스크롤(px)
     FCaretOn: Boolean;        // 깜빡임 표시 상태
     FReadOnly: Boolean;
+    FByProgram: Boolean;       { SelText·EM_REPLACESEL 이 바꾸는 중 — 읽기 전용이어도 된다 }
     FMaxLength: Integer;      // 0=무제한
     FPasswordChar: Char;      // #0=일반
 
@@ -256,7 +259,36 @@ type
       OnChange 를 낸다. 프로그램이 세우는 Text 대입(조용하고 실행 취소를 비운다)과 가른다. }
     procedure ReplaceTextByUser(const AValue: string);
     function  ProcessChar(var AChar: Char; APos: Integer): Boolean; virtual;
-    procedure ClearSelection;
+    procedure Deselect;
+    procedure WndProc(var AMessage: TMessage); override;
+    { IEditMessageTarget: the messages of Win32's edit control (Vcl.EditMessages) }
+    function  MessageText: string; virtual;
+    procedure SetMessageText(const AValue: string); virtual;
+    procedure SelectRange(AStart, AEnd: Integer);
+    procedure ReplaceSelection(const AText: string);
+    function  GetModified: Boolean;
+    procedure SetModified(AValue: Boolean);
+    function  GetMaxLength: Integer;
+    procedure SetMaxLength(AValue: Integer);
+    function  GetPasswordChar: Char;
+    procedure SetPasswordChar(AValue: Char);
+    function  GetTextHint: string;
+    procedure SetTextHint(const AValue: string);
+    function  GetMargins: TPoint;
+    procedure SetMargins(ALeft, ARight: Integer);
+    function  IsMultiLine: Boolean;
+    function  RowCount: Integer;
+    function  RowStart(ARow: Integer): Integer;
+    function  RowLength(ARow: Integer): Integer;
+    function  RowOfOffset(AOffset: Integer): Integer;
+    function  FirstVisible: Integer;
+    procedure ScrollRows(AColumns, ARows: Integer);
+    function  RowsInView: Integer;
+    procedure ScrollCaretIntoView;
+    function  OffsetToPoint(AOffset: Integer): TPoint;
+    function  PointToOffset(const APoint: TPoint): Integer;
+    function  TextArea: TRect;
+    procedure PrepareMeasuring;
     procedure MoveCaret(ANew: Integer; AExtend: Boolean);
     procedure EnsureCaretVisible;
     procedure DoChange; virtual;
@@ -271,7 +303,7 @@ type
     function  GetSelectedText: string;
     procedure SetText(const AValue: string);
     procedure SetReadOnly(AValue: Boolean);
-    procedure SetPasswordChar(AValue: Char);
+    procedure SetSelText(const AValue: string);
     procedure SetPlaceholder(const AValue: string);
     procedure SetSelStart(AValue: Integer);
     procedure SetSelLength(AValue: Integer);
@@ -559,6 +591,11 @@ type
     procedure EditSelectAll;
 
     /// <summary>문자열을 한 문자씩 ProcessChar 필터를 통과시킨 뒤 현재 캐럿 위치에 삽입합니다. ReadOnly 시 무시. 붙여넣기·IME 확정·테스트의 공용 입력 경로.</summary>
+    /// <summary>고른 글을 지운다(VCL 과 같다). 고른 것이 없으면 아무것도 하지 않는다.</summary>
+    procedure ClearSelection;
+    /// <summary>고른 글을 <c>ABuffer</c> 에 담는다(끝의 #0 까지 <c>ABufSize</c> 자). 담은 글자 수를 돌려준다.</summary>
+    function  GetSelTextBuf(ABuffer: PChar; ABufSize: Integer): Integer;
+    procedure SetSelTextBuf(ABuffer: PChar);
     procedure InsertText(const AStr: string); virtual;
     /// <summary>편집 영역을 재계산합니다. D2D 자체 레이아웃이라 실제 동작은 캐럿 가시화 + 무효화이며, Win32 EM_SETRECT 호환용입니다.</summary>
     procedure UpdateEditRect;
@@ -610,7 +647,8 @@ type
     /// <summary>선택 길이(문자 수). 0 이하면 선택을 해제하고, 양수면 SelStart 기준으로 선택을 확장합니다.</summary>
     property SelLength: Integer read GetSelLength write SetSelLength;
     /// <summary>현재 선택된 텍스트(선택 없으면 빈 문자열).</summary>
-    property SelText: string read GetSelectedText;
+    /// <summary>고른 글. 값을 넣으면 고른 자리를 바꿔 쓴다(고른 것이 없으면 캐럿 자리에 넣는다).</summary>
+    property SelText: string read GetSelectedText write SetSelText;
     /// <summary>현재 선택된 텍스트(SelText 별칭, Win32 TEdit 호환).</summary>
     property SelectedText: string read GetSelectedText;
     /// <summary>사용자 편집 발생 여부. 편집 시 True, SetText 로 텍스트 교체 시 False 로 초기화됩니다.
@@ -1014,7 +1052,7 @@ begin
 
     { 주의: <b>마우스로 들어온 경우는 그것만으로 안 된다.</b> 큐에 넣은 <c>SelectAll</c> 이
       <c>WM_LBUTTONUP</c> <b>앞에</b> 실행될 수 있고, 그 <c>MouseUp</c> 이 「단순 클릭」으로 보고
-      <c>ClearSelection</c> 을 불러 <b>선택을 도로 지운다</b>(클릭하면 캐럿만 서고 선택이
+      <c>Deselect</c> 을 불러 <b>선택을 도로 지운다</b>(클릭하면 캐럿만 서고 선택이
       없어 글자를 이어 쓰게 된다). 그래서 <b>버튼을 뗄 때</b> 한 번 더 고른다. }
     FAutoSelPending := True;
   end;
@@ -1414,9 +1452,208 @@ begin
   Result := (FSelAnchor >= 0) and (FSelAnchor <> FCaret);
 end;
 
-procedure TCustomEdit.ClearSelection;
+procedure TCustomEdit.Deselect;
 begin
   FSelAnchor := -1;
+end;
+
+{ ---- Win32 에디트의 메시지 ---- }
+
+procedure TCustomEdit.WndProc(var AMessage: TMessage);
+begin
+  if not HandleEditMessage(Self, AMessage) then
+    inherited;
+end;
+
+{ 가린 값은 다른 스레드·프로세스가 보낸 메시지에는 내주지 않는다. }
+function TCustomEdit.MessageText: string;
+begin
+  Result := if (FPasswordChar <> #0) and InSendMessage then '' else FText;
+end;
+
+{ Win32 는 글을 바꾸면 알리고(EN_CHANGE), 바뀜 표시는 내린다. }
+procedure TCustomEdit.SetMessageText(const AValue: string);
+begin
+  if FText = AValue then
+    Exit;
+  Text := AValue;
+  DoChange;
+  FModified := False;
+end;
+
+procedure TCustomEdit.SelectRange(AStart, AEnd: Integer);
+begin
+  var LPrevStart := GetSelStart;
+  var LPrevLen := GetSelLength;
+  FCaret := EnsureRange(AEnd, 0, Length(FText));
+  FSelAnchor := EnsureRange(AStart, 0, Length(FText));
+  if FSelAnchor = FCaret then
+    Deselect;
+  FCaretOn := True;
+  EnsureCaretVisible;
+  Invalidate;
+  if (GetSelStart <> LPrevStart) or (GetSelLength <> LPrevLen) then
+    DoSelect;
+end;
+
+{ 읽기 전용은 사람의 입력만 막는다 — 프로그램은 SelText·EM_REPLACESEL 로 바꿀 수 있다(Win32 와 같다). }
+procedure TCustomEdit.ReplaceSelection(const AText: string);
+begin
+  var LOuter := FByProgram;
+  FByProgram := True;
+  try
+    { 앞서 친 글자와 한 단계로 합쳐지지 않게 }
+    FLastUndoWasSingleChar := False;
+    if AText = '' then
+      EditDelete
+    else
+      InsertText(AText);
+    FLastUndoWasSingleChar := False;
+  finally
+    FByProgram := LOuter;
+  end;
+end;
+
+procedure TCustomEdit.SetSelText(const AValue: string);
+begin
+  ReplaceSelection(AValue);
+end;
+
+procedure TCustomEdit.ClearSelection;
+begin
+  EditDelete;
+end;
+
+function TCustomEdit.GetPasswordChar: Char;
+begin
+  Result := FPasswordChar;
+end;
+
+function TCustomEdit.GetModified: Boolean;
+begin
+  Result := FModified;
+end;
+
+procedure TCustomEdit.SetModified(AValue: Boolean);
+begin
+  FModified := AValue;
+end;
+
+function TCustomEdit.GetMaxLength: Integer;
+begin
+  Result := FMaxLength;
+end;
+
+procedure TCustomEdit.SetMaxLength(AValue: Integer);
+begin
+  FMaxLength := AValue;
+end;
+
+function TCustomEdit.GetTextHint: string;
+begin
+  Result := FPlaceholder;
+end;
+
+procedure TCustomEdit.SetTextHint(const AValue: string);
+begin
+  SetPlaceholder(AValue);
+end;
+
+function TCustomEdit.GetMargins: TPoint;
+begin
+  Result := Point(MulDiv(FLeftMargin, CurrentPPI, 96), MulDiv(FRightMargin, CurrentPPI, 96));
+end;
+
+procedure TCustomEdit.SetMargins(ALeft, ARight: Integer);
+begin
+  LeftMargin := MulDiv(ALeft, 96, CurrentPPI);
+  RightMargin := MulDiv(ARight, 96, CurrentPPI);
+end;
+
+function TCustomEdit.GetSelTextBuf(ABuffer: PChar; ABufSize: Integer): Integer;
+begin
+  if ABufSize <= 0 then
+    Exit(0);
+  var LChosen := Copy(SelText, 1, ABufSize - 1);
+  Result := Length(LChosen);
+  if Result > 0 then
+    Move(PChar(LChosen)^, ABuffer^, Result * SizeOf(Char));
+  ABuffer[Result] := #0;
+end;
+
+procedure TCustomEdit.SetSelTextBuf(ABuffer: PChar);
+begin
+  ReplaceSelection(string(ABuffer));
+end;
+
+function TCustomEdit.IsMultiLine: Boolean;
+begin
+  Result := False;
+end;
+
+function TCustomEdit.RowCount: Integer;
+begin
+  Result := 1;
+end;
+
+function TCustomEdit.RowStart(ARow: Integer): Integer;
+begin
+  Result := 0;
+end;
+
+function TCustomEdit.RowLength(ARow: Integer): Integer;
+begin
+  Result := Length(FText);
+end;
+
+function TCustomEdit.RowOfOffset(AOffset: Integer): Integer;
+begin
+  Result := 0;
+end;
+
+function TCustomEdit.FirstVisible: Integer;
+begin
+  Result := if FScrollX <= 0 then 0 else PointToOffset(GetEditContentRect.TopLeft);
+end;
+
+procedure TCustomEdit.ScrollRows(AColumns, ARows: Integer);
+begin
+  { 한 줄이다 }
+end;
+
+function TCustomEdit.RowsInView: Integer;
+begin
+  Result := 1;
+end;
+
+procedure TCustomEdit.ScrollCaretIntoView;
+begin
+  EnsureCaretVisible;
+  Invalidate;
+end;
+
+procedure TCustomEdit.PrepareMeasuring;
+begin
+  InitD2D;
+  if D2D <> nil then
+    D2D.SetFont(Font.Name, Font.Size, fsBold in Font.Style, fsItalic in Font.Style);
+end;
+
+function TCustomEdit.OffsetToPoint(AOffset: Integer): TPoint;
+begin
+  PrepareMeasuring;
+  Result := Point(Round(TextLeft + MeasureUpTo(ShownText, AOffset)), (Height - TextLineHeight) div 2);
+end;
+
+function TCustomEdit.PointToOffset(const APoint: TPoint): Integer;
+begin
+  PrepareMeasuring;
+  Result := EnsureRange(PosAtX(APoint.X), 0, Length(FText));
+end;
+
+function TCustomEdit.TextArea: TRect;
+begin
+  Result := GetEditContentRect;
 end;
 
 procedure TCustomEdit.DeleteSelection;
@@ -1430,7 +1667,7 @@ begin
   var LHi := SelHi;
   Delete(FText, LLo + 1, LHi - LLo);
   FCaret := LLo;
-  ClearSelection;
+  Deselect;
 end;
 
 procedure TCustomEdit.InsertStr(const AStr: string);
@@ -1484,7 +1721,7 @@ begin
 
   Insert(LStr, FText, FCaret + 1);
   Inc(FCaret, Length(LStr));
-  ClearSelection;
+  Deselect;
   EnsureCaretVisible;
   DoChange;
   Invalidate;
@@ -1542,7 +1779,7 @@ begin
   end
   else
   begin
-    ClearSelection;
+    Deselect;
   end;
 
   FCaret := ANew;
@@ -1667,7 +1904,7 @@ end;
 
 function TCustomEdit.IsReadOnly: Boolean;
 begin
-  Result := FReadOnly;
+  Result := FReadOnly and not FByProgram;
 end;
 
 function TCustomEdit.EditMenuCommands: TEditMenuCommands;
@@ -2158,7 +2395,7 @@ begin
     var LHit := PosAtX(AX);
     if (LHit < SelLo) or (LHit > SelHi) then
     begin
-      ClearSelection;
+      Deselect;
       FSelAnchor := LHit;
       FCaret := LHit;
       FCaretOn := True;
@@ -2186,7 +2423,7 @@ begin
   end
   else
   begin
-    ClearSelection;
+    Deselect;
     FSelAnchor := LPos;
     FCaret := LPos;
     FCaretOn := True;
@@ -2257,7 +2494,7 @@ begin
   // 앵커와 캐럿이 같으면 선택 해제(단순 클릭)
   if FSelAnchor = FCaret then
   begin
-    ClearSelection;
+    Deselect;
   end;
 end;
 
@@ -2948,7 +3185,7 @@ begin
     FCaret := 0;
   end;
 
-  ClearSelection;
+  Deselect;
   FScrollX := 0;
   FModified := False;
   ClearUndo;
@@ -2992,7 +3229,7 @@ procedure TCustomEdit.SetSelStart(AValue: Integer);
 begin
   var LPrevStart := GetSelStart;
   FCaret := EnsureRange(AValue, 0, Length(FText));
-  ClearSelection;
+  Deselect;
   EnsureCaretVisible;
   Invalidate;
   if GetSelStart <> LPrevStart then
@@ -3012,7 +3249,7 @@ begin
   var LPrevLen := GetSelLength;
   if AValue <= 0 then
   begin
-    ClearSelection;
+    Deselect;
   end
   else
   begin
@@ -3064,7 +3301,7 @@ begin
   PushUndo(Length(AValue));
   FText := AValue;
   FCaret := EnsureRange(FCaret, 0, Length(FText));
-  ClearSelection;
+  Deselect;
   FModified := True;
   EnsureCaretVisible;
   Invalidate;
@@ -3085,6 +3322,7 @@ begin
 
   LRec.FBefore := FText;
   LRec.FCaretBefore := FCaret;
+  LRec.FAnchorBefore := FSelAnchor;
   FUndoStack.Add(LRec);
 
   if FUndoStack.Count > 100 then
@@ -3137,6 +3375,7 @@ begin
 
   LCurrent.FBefore := FText;
   LCurrent.FCaretBefore := FCaret;
+  LCurrent.FAnchorBefore := FSelAnchor;
   FRedoStack.Add(LCurrent);
 
   LPrev := FUndoStack[FUndoStack.Count - 1];
@@ -3146,7 +3385,7 @@ begin
   FCaret := EnsureRange(LPrev.FCaretBefore, 0, Length(FText));
   FLastUndoWasSingleChar := False;
   FLastUndoCaretAfter := -1;
-  ClearSelection;
+  FSelAnchor := Min(LPrev.FAnchorBefore, Length(FText));
   EnsureCaretVisible;
   Invalidate;
   DoChange;
@@ -3174,6 +3413,7 @@ begin
 
   LCurrent.FBefore := FText;
   LCurrent.FCaretBefore := FCaret;
+  LCurrent.FAnchorBefore := FSelAnchor;
   FUndoStack.Add(LCurrent);
 
   LNext := FRedoStack[FRedoStack.Count - 1];
@@ -3183,7 +3423,7 @@ begin
   FCaret := EnsureRange(LNext.FCaretBefore, 0, Length(FText));
   FLastUndoWasSingleChar := False;
   FLastUndoCaretAfter := -1;
-  ClearSelection;
+  FSelAnchor := Min(LNext.FAnchorBefore, Length(FText));
   EnsureCaretVisible;
   Invalidate;
   DoChange;

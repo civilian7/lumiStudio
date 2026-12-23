@@ -527,6 +527,9 @@ type
     procedure SetPassword(const AValue: string);
     procedure SyncMaskedDisplay;
   protected
+    function  MessageText: string; override;
+    procedure SetMessageText(const AValue: string); override;
+  protected
     procedure DoChange; override;
     /// <summary>언제나 False — 화면 버퍼는 가림 글자(●)라 <c>.dfm</c> 에 쓸 값이 아니다.</summary>
     /// <returns>False.</returns>
@@ -1997,6 +2000,21 @@ begin
   begin
     inherited;
   end;
+end;
+
+{ 가린 값은 다른 스레드·프로세스가 보낸 메시지에는 내주지 않는다 — 점만 보인다. }
+function TPasswordEdit.MessageText: string;
+begin
+  Result := if InSendMessage then inherited MessageText else Text;
+end;
+
+procedure TPasswordEdit.SetMessageText(const AValue: string);
+begin
+  if Text = AValue then
+    Exit;
+  Text := AValue;
+  DoChange;
+  Modified := False;
 end;
 
 function TPasswordEdit.GetPassword: string;

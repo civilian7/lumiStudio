@@ -1,0 +1,15 @@
+program EditsTest;
+
+{ TEdit and TMemo beside Win32's edit control: the same messages, the same text, selection and answers. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  EditsTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.
