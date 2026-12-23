@@ -1,15 +1,15 @@
 # The chart's golden test: builds ChartGolden into out\chartgolden and checks every ECharts sample's figure hash
-# against tests\chart\golden-figure.txt. The samples are the gallery's (..\samples\chartgallery\echarts).
+# against tests\chart\golden-figure.txt. The samples are in ..\testdata\chart\echarts.
 #   tests\chart\run_golden.ps1            build and verify (exit 1 when a hash differs)
 #   tests\chart\run_golden.ps1 -Update    build and write the hashes anew (after a change meant to alter figures)
-# A sample that differs: dump both sides with --full (ChartGolden.exe dump.txt --full --from=..\samples\chartgallery) and diff.
+# A sample that differs: dump both sides with --full (ChartGolden.exe dump.txt --full --from=..\testdata\chart) and diff.
 param([switch]$Update)
 
 $ErrorActionPreference = 'Stop'
 $Root = Resolve-Path (Join-Path $PSScriptRoot '..\..')
 $Out = Join-Path $Root 'out\chartgolden'
 $Log = Join-Path $Root 'out\chartgolden.log'
-$Samples = Join-Path $Root '..\samples\chartgallery'
+$Samples = Join-Path $Root '..\testdata\chart'
 
 Push-Location $Root
 try {
