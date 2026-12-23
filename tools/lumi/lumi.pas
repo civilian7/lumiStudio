@@ -6,6 +6,8 @@
     lumi lib                     build the platform library from source:
                                 units (.ppu/.o) and package symbols (.fcp)
                                 into lib\win64, packages (.fpl) into redist\win64
+    lumi lib add <folder>        the packages of another repository into the library (its packages.json); lumi lib
+                                builds them again from then on, until lumi lib remove <folder>
     lumi build [dir] [--json]    mode check, compile, form check
     lumi check [dir] [--json]    mode check and form check only
     lumi lint  [dir|file] [--json] code that compiles but is likely wrong (LUMI4001.., nothing is built)
@@ -45,7 +47,7 @@
 {$R lumi.res}
 
 uses
-  Windows, Winsock2, SysUtils, Classes, System.IOUtils, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe, LumiDproj, LumiRun, LumiAbi, LumiProjectFile, System.SqlMapper, LumiDeploy, LumiInstaller, Server.Releases, LumiDocs, LumiManual, LumiManualShot, LumiLint, LumiFormat, LumiTestRun, LumiApiChanges, LumiApiClient, Insight.Inspections, Insight.Format;
+  Windows, Winsock2, SysUtils, Classes, System.IOUtils, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe, LumiDproj, LumiRun, LumiAbi, LumiProjectFile, System.SqlMapper, LumiDeploy, LumiInstaller, LumiAdded, Server.Releases, LumiDocs, LumiManual, LumiManualShot, LumiLint, LumiFormat, LumiTestRun, LumiApiChanges, LumiApiClient, Insight.Inspections, Insight.Format;
 
 type
   TDiag = record
@@ -79,10 +81,9 @@ const
     dataexcel Excel and a database (import, link, sync, XLReport); compress the codecs
     and archives (lumicompress.dll); ripgrep searching many files (lumiripgrep.dll); script JavaScript without the screen (lumiquickjs.dll); net the sockets, nettls TLS (OpenSSL), nethttp the
     clients (TCP, HTTP, REST, WebSocket), netserver the HTTP and WebSocket servers, netapiclient the API client tool's, scriptnet a script's WebSocket
-    (over script and nethttp); ai asking an AI service (over nethttp), aitesting the pretended one for tests; server the service contract and the server that runs services, serveradmin its
-    administration (lumiserverctl), serverconsole that one's web pages, serveropenapi the services' OpenAPI document and servertesting the host for their tests; rtlwinx the Windows-only units
+    (over script and nethttp); ai asking an AI service (over nethttp), aitesting the pretended one for tests; rtlwinx the Windows-only units
     over rtl (registry, COM, shell interfaces, WinRT) }
-  PlatformPackages: array[0..50] of string = ('rtlwin', 'rtl', 'rtlwinx', 'dbrtl', 'dbsql', 'dataexport', 'dataexcel', 'compress', 'ripgrep', 'script', 'net', 'nettls', 'nethttp', 'netserver', 'netapiclient', 'scriptnet', 'ai', 'aitesting', 'dbrest', 'server', 'serveradmin', 'serverconsole', 'serveropenapi', 'servertesting', 'vcl', 'vclctrls', 'vclgrid', 'vcldb',
+  PlatformPackages: array[0..45] of string = ('rtlwin', 'rtl', 'rtlwinx', 'dbrtl', 'dbsql', 'dataexport', 'dataexcel', 'compress', 'ripgrep', 'script', 'net', 'nettls', 'nethttp', 'netserver', 'netapiclient', 'scriptnet', 'ai', 'aitesting', 'dbrest', 'vcl', 'vclctrls', 'vclgrid', 'vcldb',
     'vclpivot', 'vclbarcode', 'vclboards', 'vcldock', 'vcleditor',
     'vcleditorcode', 'vcleditordiff', 'vcleditorsql', 'vcleditormd', 'vcleditordb', 'vcllottie', 'vclwebview', 'vclterminal', 'vclmermaid', 'vclscript', 'vclchart', 'vclx',
     'vclinspector', 'vclapp', 'vclxweb', 'vclai', 'designide', 'testing');
@@ -120,6 +121,9 @@ const
 
 var
   PackageSuffix: string;
+  { those of lumi lib add that are in the library; their sources, for lumi lib alone (an installation has none) }
+  AddedNames: TArray<string>;
+  AddedPackages: TArray<TAddedPackage>;
   PlatformDir, ToolchainDir, ProjectDir, BuildDir, OutDir, DcuDir, LibDir, RedistDir, RuntimeDir: string;
   Diags: array of TDiag;
   Checks: TJsonArray;
@@ -898,8 +902,12 @@ begin
       end;
       Args.Add('-Fu' + LibDir);
       if ProjectRuntimePackages and ALinkPackages then
+      begin
         for P in PlatformPackages do
           Args.Add('-FP' + P);
+        for var Package in AddedNames do
+          Args.Add('-FP' + Package);
+      end;
     end
     else if not BuildingLib then
     begin
@@ -1587,10 +1595,13 @@ begin
   Result := PackageClause(ADpk, 'requires');
 end;
 
-{ the source of a package of the platform's (source\rtl, vcl, testing) }
+{ the source of a package of the platform's (source\rtl, vcl, testing) or of one added to it }
 function PlatformDpk(const APackage: string): string;
 begin
-  for var Folder in ['rtl', 'data', 'net', 'ai', 'server', 'server\admin', 'server\console', 'server\openapi', 'server\testing', 'vcl', 'testing'] do
+  for var Package in AddedPackages do
+    if SameText(Package.Name, APackage) then
+      Exit(Package.Source);
+  for var Folder in ['rtl', 'data', 'net', 'ai', 'vcl', 'testing'] do
   begin
     Result := PlatformDir + 'source\' + Folder + '\' + APackage + '.fpk';
     if FileExists(Result) then
@@ -1716,14 +1727,14 @@ end;
 
 { the platform's packages stamped with their binary interface (LumiAbi): each one's from its units' ppus, then
   each one's with the ones of the packages it requires }
-function StampPlatformPackages(const APackages: array of string): Boolean;
+function StampPlatformPackages(const APackages, AWritten: array of string): Boolean;
 begin
   Result := True;
   var Own := TStringList.Create;
   try
     for var Package in APackages do
       Own.Values[Package] := UnitsAbi(PackageUnits(PlatformDpk(Package)), [LibDir, LibDir + 'rtl', LibDir + 'base']);
-    for var Package in APackages do
+    for var Package in AWritten do
     begin
       var Abi := Default(TPackageAbi);
       Abi.Own := Own.Values[Package];
@@ -1901,6 +1912,8 @@ begin
   DeleteFile(Driver);
 end;
 
+function LibReady: Boolean; forward;
+
 function BuildLib: Boolean;
 var
   UIDir, DataDir, RtlDir, Win32Dir, DesignDir, ToolsApiDir, NetDir, WinDir, TestingDir, P, Src: string;
@@ -1928,7 +1941,7 @@ begin
   { and the RTL's units: a unit no longer built must not stay to be found }
   ClearDir(LibDir + 'rtl\');
   ClearDir(RedistDir);
-  Say('  lib: rtlwin, rtl, rtlwinx, dbrtl, dbsql, dataexport, dataexcel, compress, ripgrep, script, net, nettls, nethttp, netserver, netapiclient, scriptnet, ai, aitesting, dbrest, server, serveradmin, serverconsole, serveropenapi, servertesting, vcl, vclctrls, vclgrid, vcldb, vcleditor*, vcllottie, vclwebview, vclterminal, vclmermaid, vclscript, vclchart, vclx, vclai, designide, testing -> ' + LibDir);
+  Say('  lib: rtlwin, rtl, rtlwinx, dbrtl, dbsql, dataexport, dataexcel, compress, ripgrep, script, net, nettls, nethttp, netserver, netapiclient, scriptnet, ai, aitesting, dbrest, vcl, vclctrls, vclgrid, vcldb, vcleditor*, vcllottie, vclwebview, vclterminal, vclmermaid, vclscript, vclchart, vclx, vclai, designide, testing -> ' + LibDir);
   { first the RTL's units (source\rtl) with the Windows API bindings (source\rtl\win32) they call through winrtl }
   Result := BuildRtl;
   if not Result then
@@ -2033,22 +2046,6 @@ begin
   if Result then
     Result := BuildPackage(PlatformDir + 'source\ai\aitesting.fpk', '149800000', ['@' + NetDir + '\net.cfg'],
       [LibDir, PlatformDir + 'source\ai', NetDir]);
-  { the server's contract and what runs services (source\server): over netserver and dbsql }
-  if Result then
-    Result := BuildPackage(PlatformDir + 'source\server\server.fpk', '146000000', ['@' + NetDir + '\net.cfg'],
-      [LibDir, PlatformDir + 'source\server', NetDir]);
-  if Result then
-    Result := BuildPackage(PlatformDir + 'source\server\admin\serveradmin.fpk', '147000000', ['@' + NetDir + '\net.cfg'],
-      [LibDir, PlatformDir + 'source\server\admin', NetDir]);
-  if Result then
-    Result := BuildPackage(PlatformDir + 'source\server\console\serverconsole.fpk', '147800000',
-      ['@' + NetDir + '\net.cfg'], [LibDir, PlatformDir + 'source\server\console', NetDir]);
-  if Result then
-    Result := BuildPackage(PlatformDir + 'source\server\openapi\serveropenapi.fpk', '147C00000',
-      ['@' + NetDir + '\net.cfg'], [LibDir, PlatformDir + 'source\server\openapi', NetDir]);
-  if Result then
-    Result := BuildPackage(PlatformDir + 'source\server\testing\servertesting.fpk', '147E00000',
-      ['@' + NetDir + '\net.cfg'], [LibDir, PlatformDir + 'source\server\testing', NetDir]);
   { the visual library: ui (the base), data, controls }
   if Result then
     Result := BuildControls;
@@ -2097,7 +2094,7 @@ begin
     { the units of the packages an application links: the visual library's (but the designer's), data, the rtl's Net.*
       (source\vcl, data, net and system hold the IDE's units too: by package, not by folder) }
     var IndexedDirs := SourceTree(PlatformDir + 'source\vcl') + [PlatformDir + 'source\data', PlatformDir + 'source\net',
-      PlatformDir + 'source\system', PlatformDir + 'source\server', PlatformDir + 'source\ai'];
+      PlatformDir + 'source\system', PlatformDir + 'source\ai'];
     var NetUnits: TStringArray := nil;
     for var RtlUnit in PackageUnits(PlatformDir + 'source\rtl\rtl.fpk') do
       if FileExists(PlatformDir + 'source\net\' + RtlUnit + '.pas') or
@@ -2113,7 +2110,7 @@ begin
       PackageUnits(PlatformDir + 'source\net\net.fpk') + PackageUnits(PlatformDir + 'source\net\nettls.fpk') +
       PackageUnits(PlatformDir + 'source\net\nethttp.fpk') + PackageUnits(PlatformDir + 'source\net\netserver.fpk') +
       PackageUnits(PlatformDir + 'source\rtl\compress.fpk') + PackageUnits(PlatformDir + 'source\rtl\ripgrep.fpk') +
-      PackageUnits(PlatformDir + 'source\rtl\script.fpk') + PackageUnits(PlatformDir + 'source\server\server.fpk') +
+      PackageUnits(PlatformDir + 'source\rtl\script.fpk') +
       PackageUnits(PlatformDir + 'source\ai\ai.fpk') + PackageUnits(PlatformDir + 'source\ai\aitesting.fpk') + NetUnits do
       for var IndexedDir in IndexedDirs do
         if FileExists(IndexedDir + '\' + IndexedUnit + '.pas') then
@@ -2146,7 +2143,7 @@ begin
       SlimDebugFile(RedistDir + ChangeFileExt(FplName(P), '.dbg'), Before, After);
     end;
   end;
-  if not StampPlatformPackages(All) then
+  if not StampPlatformPackages(All, All) then
     Result := False;
   { every package finds what it imports from the others }
   for P in All do
@@ -2172,6 +2169,254 @@ begin
       CopyFile(PChar(RedistDir + ChangeFileExt(FplName(P), '.dbg')), PChar(RuntimeDir + ChangeFileExt(FplName(P), '.dbg')), False);
   end;
   CopyNativeLibraries(RuntimeDir);
+end;
+
+const
+  AddedNamesFile = 'added.packages';
+
+procedure WriteUtf8(const AFile, AText: string); forward;
+
+function AddedListFile: string;
+begin
+  Result := PlatformDir + 'lib\added.txt';
+end;
+
+procedure LoadAddedPackages;
+begin
+  AddedPackages := nil;
+  for var Folder in KnownLines(AddedListFile) do
+  try
+    for var Package in ReadAddedFolder(Folder, PlatformDir).Packages do
+      if FileExists(LibDir + Package.Name + '.fcp') then
+        AddedPackages := AddedPackages + [Package];
+  except
+    { gone, or being written: what is built from it says so }
+  end;
+end;
+
+procedure DeleteAddedPackage(const APackage: TAddedPackage);
+begin
+  for var UnitName in PackageUnits(APackage.Source) do
+    for var Extension in ['.ppu', '.o'] do
+      DeleteFile(LibDir + UnitName + Extension);
+  for var Extension in ['.fcp', '.a', '.o', '.ppu', '_all.o', '_all.ppu'] do
+    DeleteFile(LibDir + APackage.Name + Extension);
+  for var Folder in [RedistDir, RuntimeDir] do
+    for var Extension in ['.fpl', '.dbg'] do
+      DeleteFile(Folder + ChangeFileExt(FplName(APackage.Name), Extension));
+end;
+
+{ no other package of the library where this one wants to be: Windows would move it at each start }
+function CheckImageBase(const APackage: TAddedPackage; const AOthers: array of string): Boolean;
+begin
+  Result := True;
+  var First, Behind, OtherFirst, OtherBehind: UInt64;
+  if ImageRange(RedistDir + FplName(APackage.Name), First, Behind) then
+    for var Other in AOthers do
+      if (Other <> APackage.Name) and ImageRange(RedistDir + FplName(Other), OtherFirst, OtherBehind) and
+        (First < OtherBehind) and (OtherFirst < Behind) then
+      begin
+        AddDiag(APackage.Source, 0, 0, 'error', 'LUMI0085', Format('its place in memory (%x to %x) is also the one of ' +
+          '%s (%x to %x): another imageBase in packages.json', [First, Behind, Other, OtherFirst, OtherBehind]));
+        Result := False;
+      end;
+end;
+
+procedure IndexAddedPackages(const APackages: TArray<TAddedPackage>; AIsOut: Boolean = False);
+begin
+  var Index := autofree TStringList.Create;
+  Index.LoadFromFile(LibDir + 'symbols.txt', TEncoding.UTF8);
+  for var Package in APackages do
+    for var UnitName in PackageUnits(Package.Source) do
+    begin
+      for var I := Index.Count - 1 downto 0 do
+        if Index[I].EndsWith(#9 + UnitName, True) then
+          Index.Delete(I);
+      if not AIsOut and FileExists(ExtractFilePath(Package.Source) + UnitName + '.pas') then
+        IndexFile(ExtractFilePath(Package.Source) + UnitName + '.pas', UnitName, Index);
+    end;
+  Index.Sorted := True;
+  Index.WriteBOM := False;
+  Index.SaveToFile(LibDir + 'symbols.txt', TEncoding.UTF8);
+end;
+
+{ where the IDE looks for a project template: all of the folder, nothing of an older one }
+procedure DeleteTemplate(const ATemplate: string);
+begin
+  var Folder := RuntimeDir + 'data\projects\' + ExtractFileName(ATemplate);
+  if DirectoryExists(Folder) then
+    TDirectory.Delete(Folder, True);
+end;
+
+procedure CopyTemplate(const ATemplate: string);
+begin
+  DeleteTemplate(ATemplate);
+  var Target := RuntimeDir + 'data\projects\' + ExtractFileName(ATemplate);
+  ForceDirectories(Target);
+  for var FileName in TDirectory.GetFiles(ATemplate) do
+    TFile.Copy(FileName, TPath.Combine(Target, ExtractFileName(FileName)), True);
+end;
+
+{ the packages of another repository into the library, its programs and its templates (LumiAdded) }
+function AddFolder(const AFolder: string): Boolean;
+begin
+  var Added := ReadAddedFolder(AFolder, PlatformDir);
+  BuildingLib := True;
+  for var Package in Added.Packages do
+    DeleteAddedPackage(Package);
+  LoadAddedPackages;
+  var Others: TArray<TAddedPackage> := nil;
+  var Names: TArray<string> := nil;
+  for var Package in Added.Packages do
+  begin
+    Say('  add ' + Package.Name);
+    if not BuildPackage(Package.Source, Package.ImageBase, ['@' + PlatformDir + 'source\net\net.cfg'],
+      TStringArray([LibDir, ExcludeTrailingPathDelimiter(ExtractFilePath(Package.Source))]) + TStringArray(Added.Paths)) then
+      Exit(False);
+    for var Extension in ['.fpl', '.dbg'] do
+    begin
+      var FileName := ChangeFileExt(FplName(Package.Name), Extension);
+      if FileExists(LibDir + FileName) and not RenameFile(LibDir + FileName, RedistDir + FileName) then
+      begin
+        AddDiag(LibDir + FileName, 0, 0, 'error', 'LUMI0007', 'cannot move the package to ' + RedistDir);
+        Exit(False);
+      end;
+    end;
+    var Before, After: Int64;
+    var DebugFile := RedistDir + ChangeFileExt(FplName(Package.Name), '.dbg');
+    if FileExists(DebugFile) then
+      SlimDebugFile(DebugFile, Before, After);
+    Names := Names + [Package.Name];
+  end;
+  for var Package in AddedPackages do
+    if not string.Join(',', Names).Contains(Package.Name) then
+      Others := Others + [Package];
+  AddedPackages := Others + Added.Packages;
+
+  var All: TArray<string> := nil;
+  for var Package in PlatformPackages do
+    All := All + [Package];
+  for var Package in DesignPackages do
+    All := All + [Package];
+  for var Package in AddedPackages do
+    All := All + [Package.Name];
+  Result := StampPlatformPackages(All, Names) and CheckDuplicateUnits(All);
+  for var Package in Added.Packages do
+  begin
+    Result := CheckPackageImports(RedistDir + FplName(Package.Name), RedistDir) and Result;
+    Result := CheckImageBase(Package, All) and Result;
+    for var Extension in ['.fpl', '.dbg'] do
+    begin
+      var FileName := ChangeFileExt(FplName(Package.Name), Extension);
+      if FileExists(RedistDir + FileName) and
+        not CopyFile(PChar(RedistDir + FileName), PChar(RuntimeDir + FileName), False) then
+      begin
+        AddDiag(RuntimeDir + FileName, 0, 0, 'error', 'LUMI0007', 'not replaced (in use - close the program running on bin)');
+        Result := False;
+      end;
+    end;
+  end;
+  if not Result then
+  begin
+    { not half of it }
+    for var Package in Added.Packages do
+      DeleteAddedPackage(Package);
+    Exit;
+  end;
+  IndexAddedPackages(Added.Packages);
+  KeepLine(AddedListFile, Added.Folder);
+  for var Package in Names do
+    KeepLine(LibDir + AddedNamesFile, Package);
+  for var Template in Added.Templates do
+    CopyTemplate(Template);
+
+  for var Folder in Added.Programs do
+  begin
+    Say('  build ' + Folder);
+    var Output := '';
+    if RunTool(ParamStr(0), ['build', Folder], Folder, Output) <> 0 then
+    begin
+      AddDiag(Folder, 0, 0, 'error', 'LUMI0086', Trim(Output));
+      Result := False;
+    end;
+  end;
+end;
+
+{ one that does not build leaves the platform's library as it is: said for the folder it is in }
+function AddFolderSafely(const AFolder: string): Boolean;
+begin
+  try
+    Result := AddFolder(AFolder);
+  except
+    on E: Exception do
+    begin
+      AddDiag(AFolder, 0, 0, 'error', 'LUMI0086', E.Message);
+      Result := False;
+    end;
+  end;
+  if not Result then
+    AddDiag(AFolder, 0, 0, 'error', 'LUMI0086', 'not added to the library (again: lumi lib add ' + AFolder +
+      '; no longer wanted: lumi lib remove ' + AFolder + ')');
+end;
+
+{ the packages of a folder out of the library, and its programs out of bin: for a distribution without them }
+function RemoveFolder(const AFolder: string): Boolean;
+begin
+  Result := True;
+  try
+    var Added := ReadAddedFolder(AFolder, PlatformDir);
+    var Names := autofree TStringList.Create;
+    Names.AddStrings(KnownLines(LibDir + AddedNamesFile));
+    for var Package in Added.Packages do
+    begin
+      DeleteAddedPackage(Package);
+      if Names.IndexOf(Package.Name) >= 0 then
+        Names.Delete(Names.IndexOf(Package.Name));
+    end;
+    IndexAddedPackages(Added.Packages, True);
+    for var Template in Added.Templates do
+      DeleteTemplate(Template);
+    WriteUtf8(LibDir + AddedNamesFile, Names.Text);
+    for var Folder in Added.Programs do
+    begin
+      var ProgramProject := autofree ParseJsonObject(TFile.ReadAllText(ProjectFileOf(Folder), TEncoding.UTF8));
+      for var Extension in ['.exe', '.dbg'] do
+        DeleteFile(RuntimeDir + ChangeFileExt(ExtractFileName(ProgramProject.S['main']), Extension));
+    end;
+    var Folders := autofree TStringList.Create;
+    Folders.AddStrings(KnownLines(AddedListFile));
+    if Folders.IndexOf(Added.Folder) >= 0 then
+      Folders.Delete(Folders.IndexOf(Added.Folder));
+    WriteUtf8(AddedListFile, Folders.Text);
+  except
+    on E: Exception do
+    begin
+      AddDiag(AFolder, 0, 0, 'error', 'LUMI0086', E.Message);
+      Result := False;
+    end;
+  end;
+end;
+
+{ lumi lib: the library, then what was added to it before }
+function LibCommand: Boolean;
+begin
+  if SameText(ParamStr(2), 'add') or SameText(ParamStr(2), 'remove') then
+  begin
+    if (ParamCount < 3) or ParamStr(3).StartsWith('--') then
+    begin
+      WriteLn('usage: lumi lib add|remove <folder with packages.json> [--json]');
+      Halt(2);
+    end;
+    Exit(if SameText(ParamStr(2), 'remove') then RemoveFolder(ParamStr(3)) else LibReady and AddFolderSafely(ParamStr(3)));
+  end;
+  LoadAddedPackages;
+  for var Package in AddedPackages do
+    DeleteAddedPackage(Package);
+  AddedPackages := nil;
+  Result := BuildLib;
+  if Result then
+    for var Folder in KnownLines(AddedListFile) do
+      Result := AddFolderSafely(Folder) and Result;
 end;
 
 function LibReady: Boolean;
@@ -2219,6 +2464,8 @@ begin
   Result := 'compiler=' + IntToStr(FileTime(Compiler)) + ' base=' + IntToStr(FileTime(LibDir + 'base.cfg'));
   for P in PlatformPackages do
     Result := Result + ' ' + P + '=' + IntToStr(FileTime(LibDir + P + '.fcp'));
+  for var Package in AddedNames do
+    Result := Result + ' ' + Package + '=' + IntToStr(FileTime(LibDir + Package + '.fcp'));
 end;
 
 { The project's options a compiled unit carries (its code, checks, debug information, the packages it is linked
@@ -2353,6 +2600,14 @@ begin
   Result := if O.Types[AName] in [jdtInt, jdtLong, jdtULong, jdtFloat] then O.I[AName] else ADefault;
 end;
 
+{ a path of the project file: relative to it, or to the platform's folder: $(LUMI)/tools/common }
+function ProjectPath(const APath: string): string;
+begin
+  var Text := APath.Replace('$(LUMI)', ExcludeTrailingPathDelimiter(PlatformDir), [rfIgnoreCase]);
+  var IsRooted := ((Length(Text) > 1) and (Text[2] = ':')) or Text.StartsWith('\\') or Text.StartsWith('/');
+  Result := ExpandFileName(if IsRooted then Text else ProjectDir + Text);
+end;
+
 function ProjectPaths: TStringArray;
 begin
   Result := [ProjectDir];
@@ -2360,7 +2615,7 @@ begin
   if not Assigned(Project) then
     Exit;
   for var Path in JStrings(Project, 'paths') do
-    Result := Result + [ExpandFileName(ProjectDir + Path)];
+    Result := Result + [ProjectPath(Path)];
 end;
 
 procedure LoadProject;
@@ -2446,11 +2701,7 @@ begin
   var OutputSetting := JStr(Project, 'outputDir').Replace('$(CONFIG)', BuiltConfig, [rfReplaceAll, rfIgnoreCase])
     .Replace('$(Config)', BuiltConfig, [rfReplaceAll]);
   if Trim(OutputSetting) <> '' then
-  begin
-    var Rooted := ((Length(OutputSetting) > 1) and (OutputSetting[2] = ':')) or OutputSetting.StartsWith('\\') or
-      OutputSetting.StartsWith('/');
-    OutDir := IncludeTrailingPathDelimiter(ExpandFileName(if Rooted then OutputSetting else ProjectDir + OutputSetting));
-  end;
+    OutDir := IncludeTrailingPathDelimiter(ProjectPath(OutputSetting));
 end;
 
 { The library's symbol index plus the project's own units (marked *). }
@@ -3863,7 +4114,7 @@ begin
     var Folders: TArray<string> := [ExcludeTrailingPathDelimiter(ProjectDir)];
     for var Path in JStrings(Project, 'paths') do
     begin
-      var Folder := ExcludeTrailingPathDelimiter(ExpandFileName(ProjectDir + Path));
+      var Folder := ExcludeTrailingPathDelimiter(ProjectPath(Path));
       if DirectoryExists(Folder) and not (#1 + string.Join(#1, Folders).ToLower + #1).Contains(#1 + Folder.ToLower + #1) then
         Folders := Folders + [Folder];
     end;
@@ -5601,16 +5852,20 @@ begin
   LibDir := PlatformDir + 'lib\win64\';
   RedistDir := PlatformDir + 'redist\win64\';
   RuntimeDir := PlatformDir + 'bin\';
+  AddedNames := KnownLines(LibDir + AddedNamesFile);
   { a program built here runs on bin's packages and native libraries: nothing is copied beside it (that is
     for a distribution). bin first on the path of every program lumi starts }
   SetEnvironmentVariable('PATH', PChar(RuntimeDir + ';' + GetEnvironmentVariable('PATH')));
   ApplyEnvironmentOverrides;
   { what a build makes: out\ in the project's folder. A project of the platform's own tests builds under the
-    platform's out\tests\<its folder> instead, so that tests\ holds sources only }
+    platform's out\tests\<its folder> instead, so that tests\ holds sources only; one of an added folder's likewise }
   BuildDir := ProjectDir + 'out\';
-  var TestsDir := PlatformDir + 'tests\';
-  if (Length(ProjectDir) > Length(TestsDir)) and SameText(Copy(ProjectDir, 1, Length(TestsDir)), TestsDir) then
-    BuildDir := PlatformDir + 'out\tests\' + Copy(ProjectDir, Length(TestsDir) + 1, MaxInt);
+  for var Folder in [PlatformDir] + KnownLines(AddedListFile) do
+  begin
+    var TestsDir := Folder + 'tests\';
+    if (Length(ProjectDir) > Length(TestsDir)) and SameText(Copy(ProjectDir, 1, Length(TestsDir)), TestsDir) then
+      BuildDir := Folder + 'out\tests\' + Copy(ProjectDir, Length(TestsDir) + 1, MaxInt);
+  end;
   OutDir := BuildDir;
   DcuDir := OutDir + 'dcu\';
   if Command = 'import' then
@@ -5694,7 +5949,7 @@ begin
   end;
   if Command = 'lib' then
   begin
-    Ok := BuildLib;
+    Ok := LibCommand;
     Report(Command, Ok and (ErrorCount = 0));
     if Ok and (ErrorCount = 0) then Halt(0) else Halt(1);
   end;
@@ -5774,6 +6029,14 @@ begin
       DcuDir := BuildDir + 'dcu-debug\';
     if Rebuild then
       ClearDir(DcuDir);
+
+    if IsServiceProject and not FileExists(RuntimeDir + 'lumiserver.exe') then
+    begin
+      AddDiag(ProjectFileFor(ProjectDir), 0, 0, 'error', 'LUMI0084', 'a service needs lumiServer, a product of its own, ' +
+        'which is not in this platform: lumi lib add <the folder of lumiServer>');
+      Report(Command, False);
+      Halt(1);
+    end;
 
     { nothing changed since the last build that succeeded: not built again }
     Phase('');

@@ -1,7 +1,0 @@
-{
-	"main": "lumiserverctl.fpr",
-	"title": "lumiserverctl",
-	"appType": "console",
-	"runtimePackages": true,
-	"outputDir": "../../../bin"
-}

@@ -97,7 +97,7 @@ foreach ($tool in 'lumi', 'lumilsp', 'lumidbg') {
   $log = & (Join-Path $Bin 'ppcx64.exe') -n "@$toolsCfg" "@$(Join-Path $Root 'platform.cfg')" `
     -B "-FU$Out" "-FE$(Join-Path $Root 'bin')" "-Fu$(Join-Path $Root 'tools\common')" `
     "-Fu$(Join-Path $Root 'source\net')" "-Fu$(Join-Path $Root 'source\system')" `
-    "-Fu$(Join-Path $Root 'source\ide\insight')" "-Fu$(Join-Path $Root 'source\server')" $src 2>&1 | ForEach-Object { "$_" }
+    "-Fu$(Join-Path $Root 'source\ide\insight')" $src 2>&1 | ForEach-Object { "$_" }
   if ($LASTEXITCODE -ne 0) {
     $log | Select-String 'Error|Fatal' | ForEach-Object { "  $_" }
     throw "$tool did not compile"
@@ -128,11 +128,3 @@ if ($LASTEXITCODE -ne 0) {
 }
 # the packages it runs on (with their debug information) are in bin already: lumi lib puts them there
 Write-Host '  [OK] bin\lumidesign.exe'
-
-# the server that runs services (docs\design\server-architecture.md), an application on the platform's packages
-& (Join-Path $Root 'bin\lumi.exe') build (Join-Path $Root 'source\server\host')
-if ($LASTEXITCODE -ne 0) { throw 'lumiserver did not build' }
-Write-Host '  [OK] bin\lumiserver.exe'
-& (Join-Path $Root 'bin\lumi.exe') build (Join-Path $Root 'source\server\ctl')
-if ($LASTEXITCODE -ne 0) { throw 'lumiserverctl did not build' }
-Write-Host '  [OK] bin\lumiserverctl.exe'
