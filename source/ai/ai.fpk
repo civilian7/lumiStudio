@@ -1,0 +1,24 @@
+package ai;
+
+{ Asking an AI service (source\ai): questions with text, pictures and PDF, answers in words or in a named shape, one at a
+  time or several (AI.Client), and Claude behind it, with an API key
+  (AI.Claude) or through the user's own Claude Code (AI.ClaudeCode). No window and no component: an application's or a
+  server's. What pretends to be a service in tests is aitesting. Run-only. }
+{$RUNONLY}
+{$I package.inc}
+
+requires
+  rtlwin,
+  rtl,
+  rtlwinx,
+  compress,
+  net,
+  nettls,
+  nethttp;
+
+contains
+  AI.Client,
+  AI.Claude,
+  AI.ClaudeCode;
+
+end.

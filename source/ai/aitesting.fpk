@@ -1,0 +1,15 @@
+package aitesting;
+
+{ An AI service for an application's tests (AI.Testing): the answers are the test's. Not for a program that ships. }
+{$RUNONLY}
+{$I package.inc}
+
+requires
+  rtlwin,
+  rtl,
+  ai;
+
+contains
+  AI.Testing;
+
+end.

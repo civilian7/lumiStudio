@@ -1,0 +1,23 @@
+program AiTest;
+
+{ Asking an AI service (source\ai): the client over the pretended service - turns, retries, cancelling, threads - and
+  Claude's provider against a server in this program that says word for word what it is told to, and through
+  claude -p with this program as claude. No real service. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  ScriptedServer,
+  AiClientTests,
+  ClaudeTests,
+  FakeClaude,
+  ClaudeCodeTests;
+{$ENDREGION}
+
+begin
+  { started again by the provider under test, as claude }
+  if not RanAsClaude then
+    RunTests;
+end.

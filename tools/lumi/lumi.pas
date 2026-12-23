@@ -74,10 +74,10 @@ const
     dataexcel Excel and a database (import, link, sync, XLReport); compress the codecs
     and archives (lumicompress.dll); ripgrep searching many files (lumiripgrep.dll); script JavaScript without the screen (lumiquickjs.dll); net the sockets, nettls TLS (OpenSSL), nethttp the
     clients (TCP, HTTP, REST, WebSocket), netserver the HTTP and WebSocket servers, netapiclient the API client tool's, scriptnet a script's WebSocket
-    (over script and nethttp); server the service contract and the server that runs services, serveradmin its
+    (over script and nethttp); ai asking an AI service (over nethttp), aitesting the pretended one for tests; server the service contract and the server that runs services, serveradmin its
     administration (lumiserverctl) and serverconsole that one's web pages; rtlwinx the Windows-only units
     over rtl (registry, COM, shell interfaces, WinRT) }
-  PlatformPackages: array[0..45] of string = ('rtlwin', 'rtl', 'rtlwinx', 'dbrtl', 'dbsql', 'dataexport', 'dataexcel', 'compress', 'ripgrep', 'script', 'net', 'nettls', 'nethttp', 'netserver', 'netapiclient', 'scriptnet', 'dbrest', 'server', 'serveradmin', 'serverconsole', 'vcl', 'vclctrls', 'vclgrid', 'vcldb',
+  PlatformPackages: array[0..47] of string = ('rtlwin', 'rtl', 'rtlwinx', 'dbrtl', 'dbsql', 'dataexport', 'dataexcel', 'compress', 'ripgrep', 'script', 'net', 'nettls', 'nethttp', 'netserver', 'netapiclient', 'scriptnet', 'ai', 'aitesting', 'dbrest', 'server', 'serveradmin', 'serverconsole', 'vcl', 'vclctrls', 'vclgrid', 'vcldb',
     'vclpivot', 'vclbarcode', 'vclboards', 'vcldock', 'vcleditor',
     'vcleditorcode', 'vcleditordiff', 'vcleditorsql', 'vcleditormd', 'vcleditordb', 'vcllottie', 'vclwebview', 'vclterminal', 'vclmermaid', 'vclscript', 'vclchart', 'vclx',
     'vclinspector', 'vclapp', 'vclxweb', 'designide', 'testing');
@@ -1564,7 +1564,7 @@ end;
 { the source of a package of the platform's (source\rtl, vcl, testing) }
 function PlatformDpk(const APackage: string): string;
 begin
-  for var Folder in ['rtl', 'data', 'net', 'server', 'server\admin', 'server\console', 'vcl', 'testing'] do
+  for var Folder in ['rtl', 'data', 'net', 'ai', 'server', 'server\admin', 'server\console', 'vcl', 'testing'] do
   begin
     Result := PlatformDir + 'source\' + Folder + '\' + APackage + '.fpk';
     if FileExists(Result) then
@@ -1902,7 +1902,7 @@ begin
   { and the RTL's units: a unit no longer built must not stay to be found }
   ClearDir(LibDir + 'rtl\');
   ClearDir(RedistDir);
-  Say('  lib: rtlwin, rtl, rtlwinx, dbrtl, dbsql, dataexport, dataexcel, compress, ripgrep, script, net, nettls, nethttp, netserver, netapiclient, scriptnet, dbrest, server, serveradmin, serverconsole, vcl, vclctrls, vclgrid, vcldb, vcleditor*, vcllottie, vclwebview, vclterminal, vclmermaid, vclscript, vclchart, vclx, designide, testing -> ' + LibDir);
+  Say('  lib: rtlwin, rtl, rtlwinx, dbrtl, dbsql, dataexport, dataexcel, compress, ripgrep, script, net, nettls, nethttp, netserver, netapiclient, scriptnet, ai, aitesting, dbrest, server, serveradmin, serverconsole, vcl, vclctrls, vclgrid, vcldb, vcleditor*, vcllottie, vclwebview, vclterminal, vclmermaid, vclscript, vclchart, vclx, designide, testing -> ' + LibDir);
   { first the RTL's units (source\rtl) with the Windows API bindings (source\rtl\win32) they call through winrtl }
   Result := BuildRtl;
   if not Result then
@@ -2000,6 +2000,13 @@ begin
   { the REST data components (source\data's Data.Rest.*): over net and dbrtl }
   if Result then
     Result := BuildPackage(DataDir + '\dbrest.fpk', '11D000000', ['@' + NetDir + '\net.cfg'], [LibDir, DataDir, NetDir]);
+  { asking an AI service (source\ai): over nethttp; and the pretended service for tests }
+  if Result then
+    Result := BuildPackage(PlatformDir + 'source\ai\ai.fpk', '149000000', ['@' + NetDir + '\net.cfg'],
+      [LibDir, PlatformDir + 'source\ai', NetDir]);
+  if Result then
+    Result := BuildPackage(PlatformDir + 'source\ai\aitesting.fpk', '149800000', ['@' + NetDir + '\net.cfg'],
+      [LibDir, PlatformDir + 'source\ai', NetDir]);
   { the server's contract and what runs services (source\server): over netserver and dbsql }
   if Result then
     Result := BuildPackage(PlatformDir + 'source\server\server.fpk', '146000000', ['@' + NetDir + '\net.cfg'],
@@ -2058,7 +2065,7 @@ begin
     { the units of the packages an application links: the visual library's (but the designer's), data, the rtl's Net.*
       (source\vcl, data, net and system hold the IDE's units too: by package, not by folder) }
     var ScDirs := SourceTree(PlatformDir + 'source\vcl') + [PlatformDir + 'source\data', PlatformDir + 'source\net',
-      PlatformDir + 'source\system', PlatformDir + 'source\server'];
+      PlatformDir + 'source\system', PlatformDir + 'source\server', PlatformDir + 'source\ai'];
     var NetUnits: TStringArray := nil;
     for var RtlUnit in PackageUnits(PlatformDir + 'source\rtl\rtl.fpk') do
       if FileExists(PlatformDir + 'source\net\' + RtlUnit + '.pas') or
@@ -2075,7 +2082,7 @@ begin
       PackageUnits(PlatformDir + 'source\net\nethttp.fpk') + PackageUnits(PlatformDir + 'source\net\netserver.fpk') +
       PackageUnits(PlatformDir + 'source\rtl\compress.fpk') + PackageUnits(PlatformDir + 'source\rtl\ripgrep.fpk') +
       PackageUnits(PlatformDir + 'source\rtl\script.fpk') + PackageUnits(PlatformDir + 'source\server\server.fpk') +
-      NetUnits do
+      PackageUnits(PlatformDir + 'source\ai\ai.fpk') + PackageUnits(PlatformDir + 'source\ai\aitesting.fpk') + NetUnits do
       for var ScDir in ScDirs do
         if FileExists(ScDir + '\' + ScUnit + '.pas') then
         begin
