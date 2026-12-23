@@ -17,6 +17,8 @@ uses
   Vcl.Chart.Core.Types,
   Vcl.Chart.Core.Trace,
   Vcl.Chart.Core.Figure,
+  Vcl.Chart.Core.Json,
+  Vcl.Chart.Adapter.ECharts,  { registers the ECharts reader }
   Vcl.Chart.Finance.Transforms,
   Vcl.Chart.Traces.All,  { registers the renderers: without it nothing is drawn (LUMI0010 does not know) }
   Vcl.Chart.Render.Pipeline,
@@ -29,8 +31,16 @@ type
     X: Single;
     Y: Single;
     Angle: Single;
+    Align: TAlignment;
     Size: TSizeF;
     function Bounds: TRectF;
+  end;
+
+  TDrawnLine = record
+    FromPoint: TPointF;
+    ToPoint: TPointF;
+    Color: TColorArgb;
+    Width: Single;
   end;
 
   { an SVG canvas that remembers its calls }
@@ -39,8 +49,10 @@ type
     Texts: TArray<TDrawnText>;
     Circles: TArray<TPointF>;
     Rects: TArray<TRectF>;
+    Lines: TArray<TDrawnLine>;
     Path: TArray<TPointF>;
     Paths: TArray<TArray<TPointF>>;
+    procedure DrawLine(AX1, AY1, AX2, AY2: Single; const AColor: TColorArgb; AWidth: Single); override;
     procedure BeginPath; override;
     procedure MoveTo(AX, AY: Single); override;
     procedure LineTo(AX, AY: Single); override;
@@ -83,6 +95,8 @@ type
     procedure Splom_NamesTheDiagonal;
     procedure Funnel_AscendingKeepsItsWidestStage;
     procedure TreeRadial_LeavesStandApart;
+    procedure MarkLine_TakesItsStyle;
+    procedure MarkLine_LabelsStayInside;
   end;
 
 implementation
@@ -122,6 +136,7 @@ begin
   LDrawn.X := AX;
   LDrawn.Y := AY;
   LDrawn.Angle := AAngle;
+  LDrawn.Align := AAlign;
   var LMeasured := MeasureText(AText);
   LDrawn.Size.cx := LMeasured.Width;
   LDrawn.Size.cy := LMeasured.Height;
@@ -138,6 +153,17 @@ procedure TProbeCanvas.FillRect(const ARect: TRectF; const AColor: TColorArgb);
 begin
   inherited FillRect(ARect, AColor);
   Rects := Rects + [ARect];
+end;
+
+procedure TProbeCanvas.DrawLine(AX1, AY1, AX2, AY2: Single; const AColor: TColorArgb; AWidth: Single);
+begin
+  inherited DrawLine(AX1, AY1, AX2, AY2, AColor, AWidth);
+  var LDrawn: TDrawnLine;
+  LDrawn.FromPoint := PointF(AX1, AY1);
+  LDrawn.ToPoint := PointF(AX2, AY2);
+  LDrawn.Color := AColor;
+  LDrawn.Width := AWidth;
+  Lines := Lines + [LDrawn];
 end;
 
 procedure TProbeCanvas.BeginPath;
@@ -508,6 +534,79 @@ begin
         Hypot(FCanvas.Circles[I].X - FCanvas.Circles[J].X, FCanvas.Circles[I].Y - FCanvas.Circles[J].Y) > 20);
     end;
   end;
+end;
+
+const
+  MARK_LINE_OPTION = '{"xAxis":{"type":"category","data":["a","b"]},"yAxis":{"type":"value"},"series":[{"type":"line",'
+    + '"data":[5,-3],"markLine":{%s"data":[%s]}}]}';
+
+procedure TChartRenderTests.MarkLine_TakesItsStyle;
+
+  { the lines of the color #123456: strokes and arrow }
+  function Marked(const AStyle, AItem: string): TArray<TDrawnLine>;
+  begin
+    FFigure.Free;
+    FFigure := TChartJson.FromJson(Format(MARK_LINE_OPTION, [AStyle, AItem]));
+    Draw;
+    Result := nil;
+    for var LLine in FCanvas.Lines do
+    begin
+      if LLine.Color.Value = $FF123456 then
+      begin
+        Result := Result + [LLine];
+      end;
+    end;
+  end;
+
+const
+  COLORED = '"lineStyle":{"color":"#123456"%s},';
+begin
+  var LSolid := Marked('"symbol":"none",' + Format(COLORED, [',"type":"solid","width":3']), '{"yAxis":2}');
+  AssertEquals('one stroke, no arrow', 1, Length(LSolid));
+  AssertEquals('width', 3.0, LSolid[0].Width, 1e-6);
+  AssertEquals('from', Double(FInfo.PlotRect.Left), LSolid[0].FromPoint.X, 0.01);
+  AssertEquals('to the edge', Double(FInfo.PlotRect.Right), LSolid[0].ToPoint.X, 0.01);
+
+  var LDashed := Marked(Format(COLORED, ['']), '{"yAxis":2}');
+  var LBare := Marked('"symbol":["none","none"],' + Format(COLORED, ['']), '{"yAxis":2}');
+  AssertTrue('dashes', Length(LBare) > 10);
+  AssertEquals('an arrow has two lines', 1.5, LDashed[High(LDashed)].Width, 1e-6);
+  AssertEquals('dash', 6.0, LBare[0].ToPoint.X - LBare[0].FromPoint.X, 0.01);
+  AssertEquals('no arrow', 1.0, LBare[High(LBare)].Width, 1e-6);
+  AssertTrue('dots', Length(Marked('"symbol":"none",' + Format(COLORED, [',"type":"dotted"']), '{"yAxis":2}')) > Length(LBare));
+
+  { an item's own style comes before the mark line's }
+  AssertEquals('item', 1, Length(Marked('"lineStyle":{"color":"#ff0000"},',
+    '{"yAxis":2,"symbol":"none","lineStyle":{"color":"#123456","type":"solid"}}')));
+  AssertEquals('vertical', 1, Length(Marked('"symbol":"none",' + Format(COLORED, [',"type":"solid"']), '{"xAxis":"b"}')));
+  AssertEquals('segment', 1, Length(Marked('"symbol":"none",' + Format(COLORED, [',"type":"solid"']),
+    '[{"coord":["a",0]},{"coord":["b",4]}]')));
+end;
+
+procedure TChartRenderTests.MarkLine_LabelsStayInside;
+const
+  LONG_NAME = 'a rather long name of a mark line';
+begin
+  for var LItem in ['{"yAxis":2,"name":"%s"}', '{"yAxis":2,"name":"%s","label":{"position":"start"}}', '{"xAxis":"b","name":"%s"}'] do
+  begin
+    FFigure.Free;
+    FFigure := TChartJson.FromJson(Format(MARK_LINE_OPTION, ['', Format(LItem, [LONG_NAME])]));
+    Draw;
+    AssertTrue('drawn', FCanvas.Find(LONG_NAME) >= 0);
+    var LDrawn := FCanvas.Texts[FCanvas.Find(LONG_NAME)];
+    var LLeft := if LDrawn.Align = taRightJustify then LDrawn.X - LDrawn.Size.cx else LDrawn.X;
+    AssertTrue(LItem + ' left ' + FloatToStr(LLeft), LLeft >= 0);
+    AssertTrue(LItem + ' right ' + FloatToStr(LLeft + LDrawn.Size.cx), LLeft + LDrawn.Size.cx <= CANVAS_WIDTH);
+  end;
+
+  { one the margin has room for stands beside the plot, as before }
+  FFigure.Free;
+  FFigure := TChartJson.FromJson(Format(MARK_LINE_OPTION, ['', '{"yAxis":2,"name":"x"}']));
+  var LMargin := FFigure.Layout.OuterMargin;
+  LMargin.Right := 40;
+  FFigure.Layout.OuterMargin := LMargin;
+  Draw;
+  AssertEquals('short', Double(FInfo.PlotRect.Right) + 6, FCanvas.Texts[FCanvas.Find('x')].X, 0.01);
 end;
 {$ENDREGION}
 

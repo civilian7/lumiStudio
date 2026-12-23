@@ -1957,7 +1957,7 @@ begin
     LCtx.YScale := LYScale;
 
     // 기준선(markLine) — Render.Marks 로 이동(순수 분리)
-    CPDrawMarkLines(ACanvas, LLayout, LXScale, LYScale, LPlotRect);
+    CPDrawMarkLines(ACanvas, LLayout, LXScale, LYScale, LPlotRect, ABase);
 
     // 표시점(markPoint) — Render.Marks 로 이동(순수 분리)
     CPDrawMarkPoints(ACanvas, LLayout, LXScale, LYScale);

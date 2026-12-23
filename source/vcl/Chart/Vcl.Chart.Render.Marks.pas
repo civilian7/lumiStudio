@@ -17,9 +17,10 @@ uses
 procedure CPDrawMarkAreas(const ACanvas: TCanvasBase; ALayout: TChartLayout;
   AXScale: TChartScale; const APlotRect: TRectF);
 
-/// <summary>기준선(markLine) — 파선 + 끝 화살표 + 위치 지정 라벨. 라벨은 여백까지 나올 수 있어 비클립.</summary>
+/// <summary>기준선(markLine) — 선 + 끝 화살표 + 위치 지정 라벨. 라벨은 여백까지 나올 수 있어 비클립이되,
+/// ABounds(차트 전체)를 벗어나면 안으로 당긴다.</summary>
 procedure CPDrawMarkLines(const ACanvas: TCanvasBase; ALayout: TChartLayout;
-  AXScale, AYScale: TChartScale; const APlotRect: TRectF);
+  AXScale, AYScale: TChartScale; const APlotRect, ABounds: TRectF);
 
 /// <summary>표시점(markPoint) — 데이터 좌표에 핀. 물방울이 plot 위로 넘칠 수 있어 클립하지 않는다.</summary>
 procedure CPDrawMarkPoints(const ACanvas: TCanvasBase; ALayout: TChartLayout;
@@ -33,7 +34,8 @@ implementation
 
 {$REGION 'uses'}
 uses
-  System.Math;
+  System.Math,
+  Vcl.Chart.Core.Trace;
 {$ENDREGION}
 
 procedure CPDrawMarkAreas(const ACanvas: TCanvasBase; ALayout: TChartLayout;
@@ -118,8 +120,39 @@ begin
   AT1 := LT1;
 end;
 
+{ (AX, AY)에서 단위 방향(AUx, AUy)으로 AFrom..ATo 구간을 AMark 의 모양으로 긋는다. 파선은 6-4, 점선은 2-3 px. }
+procedure DrawMarkStroke(const ACanvas: TCanvasBase; const AMark: TChartMarkLine; AX, AY, AUx, AUy, AFrom, ATo: Double);
+begin
+  if (AMark.Width <= 0) or not (AFrom < ATo) then
+  begin
+    Exit;
+  end;
+
+  var LOn: Double := ATo - AFrom;
+  var LStep: Double := LOn;
+  if AMark.Dash = cpldDashed then
+  begin
+    LOn := 6;
+    LStep := 10;
+  end
+  else
+  if AMark.Dash = cpldDotted then
+  begin
+    LOn := 2;
+    LStep := 5;
+  end;
+
+  var LAt: Double := AFrom;
+  while LAt < ATo do
+  begin
+    var LEnd: Double := Min(LAt + LOn, ATo);
+    ACanvas.DrawLine(AX + AUx * LAt, AY + AUy * LAt, AX + AUx * LEnd, AY + AUy * LEnd, AMark.Color, AMark.Width);
+    LAt := LAt + LStep;
+  end;
+end;
+
 procedure CPDrawMarkLines(const ACanvas: TCanvasBase; ALayout: TChartLayout;
-  AXScale, AYScale: TChartScale; const APlotRect: TRectF);
+  AXScale, AYScale: TChartScale; const APlotRect, ABounds: TRectF);
 begin
   if ALayout.MarkLines.Count = 0 then
   begin
@@ -127,9 +160,10 @@ begin
   end;
 
   ACanvas.SetFont(ALayout.XAxis.LabelFontName, 9);
-  var LArrowW: Single := 8;
   for var LMark in ALayout.MarkLines do
   begin
+    var LArrowW: Single := if LMark.HasArrow then 8 else 0;
+    var LArrowStroke: Single := Max(1.5, LMark.Width);
     if LMark.Dir = cpmlHorizontal then
     begin
       var LPy := AYScale.Map(LMark.Value);
@@ -138,18 +172,16 @@ begin
         Continue;
       end;
 
-      // 파선(화살표 자리 남기고)
+      // 선(화살표 자리 남기고)
       var LTipX := APlotRect.Right;
-      var LX := APlotRect.Left;
-      while LX < LTipX - LArrowW do
-      begin
-        ACanvas.DrawLine(LX, LPy, Min(LX + 6, LTipX - LArrowW), LPy, LMark.Color, 1);
-        LX := LX + 10;
-      end;
+      DrawMarkStroke(ACanvas, LMark, APlotRect.Left, LPy, 1, 0, 0, APlotRect.Width - LArrowW);
 
       // 끝 화살표(→)
-      ACanvas.DrawLine(LTipX, LPy, LTipX - LArrowW, LPy - 4, LMark.Color, 1.5);
-      ACanvas.DrawLine(LTipX, LPy, LTipX - LArrowW, LPy + 4, LMark.Color, 1.5);
+      if LMark.HasArrow then
+      begin
+        ACanvas.DrawLine(LTipX, LPy, LTipX - LArrowW, LPy - 4, LMark.Color, LArrowStroke);
+        ACanvas.DrawLine(LTipX, LPy, LTipX - LArrowW, LPy + 4, LMark.Color, LArrowStroke);
+      end;
 
       if LMark.Text <> '' then
       begin
@@ -214,6 +246,22 @@ begin
           LLy := LPy - LTH - 1;
         end;
 
+        // 여백보다 긴 라벨은 차트 안으로 당긴다(이때 y 는 선 위라 선과 겹치지 않는다).
+        var LTextW := ACanvas.MeasureText(LMark.Text).Width;
+        if (LAlign = ctaLeft) and (LLx + LTextW > ABounds.Right - 2) then
+        begin
+          LLx := Max(ABounds.Left + 2, ABounds.Right - 2 - LTextW);
+          if LMark.HasArrow then
+          begin
+            LLy := LLy - 4;   // 화살촉 위로
+          end;
+        end
+        else
+        if (LAlign = ctaRight) and (LLx - LTextW < ABounds.Left + 2) then
+        begin
+          LLx := Min(ABounds.Right - 2, ABounds.Left + 2 + LTextW);
+        end;
+
         ACanvas.DrawText(LMark.Text, LLx, LLy, LMark.Color, LAlign);
       end;
     end
@@ -227,20 +275,26 @@ begin
       end;
 
       var LTipY := APlotRect.Top;
-      var LY := APlotRect.Bottom;
-      while LY > LTipY + LArrowW do
-      begin
-        ACanvas.DrawLine(LPx, LY, LPx, Max(LY - 6, LTipY + LArrowW), LMark.Color, 1);
-        LY := LY - 10;
-      end;
+      DrawMarkStroke(ACanvas, LMark, LPx, APlotRect.Bottom, 0, -1, 0, APlotRect.Height - LArrowW);
 
       // 끝 화살표(↑)
-      ACanvas.DrawLine(LPx, LTipY, LPx - 4, LTipY + LArrowW, LMark.Color, 1.5);
-      ACanvas.DrawLine(LPx, LTipY, LPx + 4, LTipY + LArrowW, LMark.Color, 1.5);
+      if LMark.HasArrow then
+      begin
+        ACanvas.DrawLine(LPx, LTipY, LPx - 4, LTipY + LArrowW, LMark.Color, LArrowStroke);
+        ACanvas.DrawLine(LPx, LTipY, LPx + 4, LTipY + LArrowW, LMark.Color, LArrowStroke);
+      end;
 
       if LMark.Text <> '' then
       begin
-        ACanvas.DrawText(LMark.Text, LPx + 4, LTipY + 2, LMark.Color, ctaLeft);
+        // 오른쪽에 자리가 없으면 선의 왼쪽에
+        if LPx + 4 + ACanvas.MeasureText(LMark.Text).Width > ABounds.Right - 2 then
+        begin
+          ACanvas.DrawText(LMark.Text, LPx - 4, LTipY + 2, LMark.Color, ctaRight);
+        end
+        else
+        begin
+          ACanvas.DrawText(LMark.Text, LPx + 4, LTipY + 2, LMark.Color, ctaLeft);
+        end;
       end;
     end
     else
@@ -293,17 +347,14 @@ begin
         LSegEnd := Min(LSegEnd, LT1 * LLen + 10);
       end;
 
-      while LSeg < LSegEnd do
-      begin
-        var LSegB := Min(LSeg + 6, LSegEnd);
-        ACanvas.DrawLine(LOx + LUx * LSeg, LOy + LUy * LSeg,
-          LOx + LUx * LSegB, LOy + LUy * LSegB, LMark.Color, 1);
-        LSeg := LSeg + 10;
-      end;
+      DrawMarkStroke(ACanvas, LMark, LOx, LOy, LUx, LUy, LSeg, LSegEnd);
 
       // 끝 화살표(→ 선분 방향)
-      ACanvas.DrawLine(LBx, LBy, LBx - LUx * LArrowW + LNx * 4, LBy - LUy * LArrowW + LNy * 4, LMark.Color, 1.5);
-      ACanvas.DrawLine(LBx, LBy, LBx - LUx * LArrowW - LNx * 4, LBy - LUy * LArrowW - LNy * 4, LMark.Color, 1.5);
+      if LMark.HasArrow then
+      begin
+        ACanvas.DrawLine(LBx, LBy, LBx - LUx * LArrowW + LNx * 4, LBy - LUy * LArrowW + LNy * 4, LMark.Color, LArrowStroke);
+        ACanvas.DrawLine(LBx, LBy, LBx - LUx * LArrowW - LNx * 4, LBy - LUy * LArrowW - LNy * 4, LMark.Color, LArrowStroke);
+      end;
 
       if LMark.Text <> '' then
       begin

@@ -37,6 +37,58 @@ uses
 
 procedure ParseEChartsMarkLine(AFigure: TChartFigure; ASeries: TJsonObject; const AData: TArray<Double>; AColor: TChartColor;
   const ACats: TArray<string>);
+
+  { AOwner 의 symbol(문자열 또는 [시작, 끝])·lineStyle 을 AMark 에 덮는다 — markLine 의 것 뒤에 항목의 것. }
+  procedure ApplyStyle(var AMark: TChartMarkLine; AOwner: TJsonObject);
+  begin
+    var LSymbol := AOwner.Values['symbol'];
+    var LEnd := '';
+    if LSymbol.Typ = jdtString then
+    begin
+      LEnd := LSymbol.Value;
+    end
+    else
+    if (LSymbol.Typ = jdtArray) and (LSymbol.ArrayValue.Count >= 2) then
+    begin
+      LEnd := LSymbol.ArrayValue.Values[1].Value;
+    end;
+
+    if LEnd <> '' then
+    begin
+      AMark.HasArrow := LEnd <> 'none';
+    end;
+
+    if JIsObj(AOwner.Values['lineStyle']) then
+    begin
+      var LStyle := JObjOrNil(AOwner, 'lineStyle');
+      if LStyle.Values['color'].Typ = jdtString then
+      begin
+        AMark.Color := CPParseColor(LStyle.Values['color'].Value, AMark.Color);
+      end;
+
+      AMark.Width := JNumOrDef(LStyle, 'width', AMark.Width);
+      if LStyle.Values['type'].Typ = jdtString then
+      begin
+        AMark.Dash := LineDashOf(LStyle.Values['type'].Value);
+      end;
+    end;
+  end;
+
+  { 방금 더한 기준선의 모양. AEndItem 은 선분의 끝점 항목(끝 기호를 갖는다). }
+  procedure StyleLast(AMarkLine, AItem, AEndItem: TJsonObject);
+  begin
+    var LLast := AFigure.Layout.MarkLines.Count - 1;
+    var LMark := AFigure.Layout.MarkLines[LLast];
+    ApplyStyle(LMark, AMarkLine);
+    ApplyStyle(LMark, AItem);
+    if AEndItem <> nil then
+    begin
+      ApplyStyle(LMark, AEndItem);
+    end;
+
+    AFigure.Layout.MarkLines[LLast] := LMark;
+  end;
+
 begin
   var LML := ASeries.Values['markLine'];
   if not (JIsObj(LML)) then
@@ -79,6 +131,7 @@ begin
         end;
 
         AFigure.Layout.AddMarkSegment(LSX1, LSY1, LSX2, LSY2, LSName, AColor, LSPos);
+        StyleLast(LML.ObjectValue, LP0, LP1);
       end;
 
       Continue;
@@ -126,6 +179,7 @@ begin
         end;
 
         AFigure.Layout.AddMarkLine(cpmlHorizontal, LSum / LCnt, LName, AColor, LPos);
+        StyleLast(LML.ObjectValue, LItem, nil);
       end;
     end
     else
@@ -162,17 +216,20 @@ begin
         end;
 
         AFigure.Layout.AddMarkLine(cpmlHorizontal, LBest, LName, AColor, LPos);
+        StyleLast(LML.ObjectValue, LItem, nil);
       end;
     end
     else
     if LItem.Values['yAxis'].Typ <> jdtNone then
     begin
       AFigure.Layout.AddMarkLine(cpmlHorizontal, JNumOrDef(LItem, 'yAxis', 0), LName, AColor, LPos);
+      StyleLast(LML.ObjectValue, LItem, nil);
     end
     else
     if LItem.Values['xAxis'].Typ <> jdtNone then
     begin
       AFigure.Layout.AddMarkLine(cpmlVertical, ResolveXAxisIndex(LItem.Values['xAxis'], ACats), LName, AColor, LPos);
+      StyleLast(LML.ObjectValue, LItem, nil);
     end;
   end;
 end;

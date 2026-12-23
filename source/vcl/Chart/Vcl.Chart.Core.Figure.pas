@@ -69,6 +69,9 @@ type
     Text: string;
     Color: TChartColor;
     LabelPos: TChartMarkLabelPos;
+    Width: Single;          // 선 굵기(기본 1)
+    Dash: TChartLineDash;   // 선 모양(기본 파선)
+    HasArrow: Boolean;      // 끝 화살표(기본 True)
   end;
 
   /// <summary>표시점(markPoint) 1개 — 데이터 좌표에 핀(물방울) 모양 마커 + 값 라벨.
@@ -916,6 +919,9 @@ begin
   LMark.Text := AText;
   LMark.Color := AColor;
   LMark.LabelPos := APos;
+  LMark.Width := 1;
+  LMark.Dash := cpldDashed;
+  LMark.HasArrow := True;
   FMarkLines.Add(LMark);
 end;
 
@@ -932,6 +938,9 @@ begin
   LMark.Text := AText;
   LMark.Color := AColor;
   LMark.LabelPos := APos;
+  LMark.Width := 1;
+  LMark.Dash := cpldDashed;
+  LMark.HasArrow := True;
   FMarkLines.Add(LMark);
 end;
 
