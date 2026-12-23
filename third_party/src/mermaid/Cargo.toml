@@ -1,0 +1,26 @@
+[package]
+name = "lumimermaid"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# 산출물 이름이 곧 배포 이름이다 — 이름을 바꾸는 단계를 두지 않는다.
+[lib]
+name = "lumimermaid"
+crate-type = ["cdylib"]
+
+# 주의: merman 의 기본 기능을 그대로 쓴다 — 다이어그램 전 종류 + Cytoscape·ELK 배치(complete-svg-elk).
+#   ELK 는 EPL-2.0 이다(고지: VENDOR.md). 문서가 `layout: elk` 를 요청하면 merman 은 엔진이 없을 때
+#   다른 엔진으로 바꾸지 않고 오류를 내므로, 빼면 그런 다이어그램이 그려지지 않는다(사용자 결정 2026-10-12: 넣는다).
+[dependencies]
+merman = { version = "=0.8.0", features = ["png"] }
+png = "0.18"
+serde_json = "1"
+
+[profile.release]
+# 주의: 크기 우선(2026-10-13): 3 → "s" + codegen-units=1. panic="abort" 는 넣지 않는다 —
+#   lib.rs 가 catch_unwind 로 패닉을 FFI 경계에서 잡는데 abort 면 그 자리에서 프로세스가 죽는다.
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true

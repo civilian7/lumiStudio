@@ -9,7 +9,7 @@ What it reads
     each row points at the original license (a file, or the license block of a source file's header).
   * The Rust crates in a Rust DLL: `cargo metadata --format-version 1 --filter-platform x86_64-pc-windows-msvc`
     of its crate (run it in a copy of the crate), given as --crates <dll>=<json> (--merge: the other DLLs' rows kept): lumimermaid.dll
-    (LUMI_MERMAID_SOURCE), lumishell.dll (LUMI_RATASHELL_SOURCE). Only the
+    (third_party\src\mermaid), lumishell.dll (third_party\src\shell). Only the
     normal dependencies reachable from it, no build or dev ones, no proc-macros (they do not reach the DLL).
     Without --crates the crates' part of the last run (licenses\rust-crates.json) is kept.
   * tools\licenses\upstream: texts fetched from a project's repository where its crate carries none (named in
@@ -28,14 +28,12 @@ ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / 'docs' / 'licenses'
 # where the originals are, on the machine that regenerates (environment variables; a missing one lists its rows under "to check"):
 #   LUMI_MD_LICENSES        the markdown editor's licenses folder (verbatim copies made from the originals)
-#   LUMI_MERMAID_SOURCE     the mermaid DLL's source folder (its licenses folder)
-#   LUMI_RATASHELL_SOURCE   the RataShell checkout
 LUMIMD = Path(os.environ.get('LUMI_MD_LICENSES', 'missing-LUMI_MD_LICENSES'))
-PORT = Path(os.environ.get('LUMI_MERMAID_SOURCE', 'missing-LUMI_MERMAID_SOURCE'))
-RATASHELL = Path(os.environ.get('LUMI_RATASHELL_SOURCE', 'missing-LUMI_RATASHELL_SOURCE'))
 MOON = ROOT.parent / 'MoonCompiler'   # the checkout beside this one
 DB = ROOT / 'third_party' / 'src' / 'db'   # the database drivers' sources, the license texts beside them
-NATIVE = ROOT / 'third_party' / 'src'   # lumiwebview's and lumiquickjs's sources (build.ps1 there)
+NATIVE = ROOT / 'third_party' / 'src'   # the other native libraries' sources (build.ps1 there)
+PORT = NATIVE / 'mermaid'
+RATASHELL = NATIVE / 'shell'
 
 # (name, version, license, where it is, file under docs\licenses, homepage, original: a path, or (path, first line
 #  regex, last line regex) for the license block of a source file)
@@ -93,9 +91,9 @@ FIXED = [
     ('zxing-cpp (readers)', '2.3.0', 'Apache-2.0', 'lumibarcode.dll', 'zxing-cpp.txt', 'https://github.com/zxing-cpp/zxing-cpp',
      NATIVE / 'barcode' / 'zxing-cpp' / 'LICENSE'),
     # --- lumithorvg.dll ---
-    ('ThorVG', '1.0.7', 'MIT', 'lumithorvg.dll', 'thorvg.txt', 'https://www.thorvg.org', LUMIMD / 'thorvg.txt'),
+    ('ThorVG', '1.0.7', 'MIT', 'lumithorvg.dll', 'thorvg.txt', 'https://www.thorvg.org', NATIVE / 'thorvg' / 'LICENSE'),
     ('RapidJSON (in ThorVG\'s Lottie loader)', 'ThorVG 1.0.7', 'MIT', 'lumithorvg.dll', 'rapidjson.txt',
-     'https://rapidjson.org', LUMIMD / 'rapidjson.txt'),
+     'https://rapidjson.org', NATIVE / 'thorvg' / 'src' / 'loaders' / 'lottie' / 'rapidjson' / 'LICENSE'),
     # --- lumimermaid.dll: the two its crates carry no text of (the crates themselves: --crates) ---
     ('ELK Layered port (merman-elk-layered)', '0.8.0', 'EPL-2.0', 'lumimermaid.dll', 'elk-EPL-2.0.txt',
      'https://github.com/Latias94/merman', PORT / 'licenses' / 'EPL-2.0.txt'),
