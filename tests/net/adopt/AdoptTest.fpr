@@ -1,0 +1,15 @@
+﻿program AdoptTest;
+
+{ The HTTP server on sockets accepted elsewhere (Adopt), and closing the connections that only wait (CloseIdleConnections). }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  AdoptTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.

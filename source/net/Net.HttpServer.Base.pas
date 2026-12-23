@@ -981,6 +981,13 @@ type
   /// <summary>린 HTTP 서버 코어 인터페이스. 라우팅·세션 없이 바디 한도·압축·스토리지·요청 이벤트만 노출한다.</summary>
   IHttpServerCore = interface(IInterface)
   ['{0F3B0C0E-2C2A-4E0B-9C2E-7B7E1A2D4F10}']
+    /// <summary>요청을 기다리기만 하는 연결을 닫는다. 요청을 받는 중이거나 처리·응답 중인 연결은 둔다.</summary>
+    /// <remarks>
+    ///   서버를 교대할 때 keep-alive 연결을 비우는 데 쓴다. 어느 스레드에서나 부를 수 있고 기다리지 않는다.
+    ///   주의: 접속한 지 1초가 안 됐고 요청을 한 번도 보내지 않은 연결은 남긴다 — 첫 요청이 오는 길일 수 있다.
+    ///   모두 비우려면 연결이 없어질 때까지 되풀이해 부른다. WebSocket·SSE 연결은 대상이 아니다.
+    /// </remarks>
+    procedure CloseIdleConnections;
     /// <summary>저장 디렉터리를 돌려준다.</summary>
     function GetStoragePath: string;
     /// <summary>임시 파일 자동 삭제 설정을 돌려준다.</summary>
@@ -1131,6 +1138,8 @@ type
     procedure ParseRecvData(var ABuf: Pointer; var ALen: Integer); virtual;
     /// <summary>유휴 타임아웃 대상인가. 요청·응답 주기를 벗어난 연결(WebSocket 으로 올라간 연결)은 False 를 돌려준다.</summary>
     function IdleSweepable: Boolean; virtual;
+    /// <summary>지금 요청을 기다리기만 하는 상태면 연결을 닫는다. 다른 스레드가 연결을 쓰는 중이면 그냥 둔다.</summary>
+    procedure CloseIfIdle;
 
     procedure ReleaseRequest; virtual;
     procedure ReleaseResponse; virtual;
@@ -1561,6 +1570,7 @@ type
   protected
     function  CreateConnection(const AOwner: TSocketBase; const AClientSocket: TSocket; const AConnectType: TConnectType; const AConnectCb: TConnectionCallback): IConnection; override;
     procedure LogicReceived(const AConnection: IConnection; const ABuf: Pointer; const ALen: Integer); override;
+    procedure LogicConnected(const AConnection: IConnection); override;
     procedure LogicDisconnected(const AConnection: IConnection); override;
     procedure DoOnRequestBegin(const AConnection: IHttpConnection); virtual;
     procedure DoOnRequest(const AConnection: IHttpConnection); virtual;
@@ -1575,6 +1585,14 @@ type
   public
     constructor Create(const AIoThreads: Integer; const ASsl: Boolean); override;
     destructor Destroy; override;
+
+    /// <summary>요청을 기다리기만 하는 연결을 닫는다. 요청을 받는 중이거나 처리·응답 중인 연결은 둔다.</summary>
+    /// <remarks>
+    ///   서버를 교대할 때 keep-alive 연결을 비우는 데 쓴다. 어느 스레드에서나 부를 수 있고 기다리지 않는다.
+    ///   주의: 접속한 지 1초가 안 됐고 요청을 한 번도 보내지 않은 연결은 남긴다 — 첫 요청이 오는 길일 수 있다.
+    ///   모두 비우려면 연결이 없어질 때까지 되풀이해 부른다. WebSocket·SSE 연결은 대상이 아니다.
+    /// </remarks>
+    procedure CloseIdleConnections;
 
     /// <summary>요청(헤더+바디) 수신 데드라인(ms). 초과 시 연결 종료(slowloris 방어). 0=비활성. 기본 30000.
     ///   수신 단계에만 적용 — 핸들러/SSE/스트리밍은 영향 없음.</summary>
@@ -1988,6 +2006,42 @@ begin
   Result := not FDetachedStream;
 end;
 
+procedure THttpConnection.CloseIfIdle;
+const
+  // 요청을 한 번도 보내지 않은 연결을 이만큼은 둔다 — 갓 접속한 상대의 첫 요청이 오는 길일 수 있다.
+  FIRST_REQUEST_GRACE_MS = 1000;
+var
+  LIdleStart: Int64;
+  LSocket: TSocket;
+begin
+  // 요청 처리 중인 연결은 락을 건드리기 전에 거른다
+  if (AtomicCmpExchange(FIdleStartTick, 0, 0) = 0) or not _TryLock then Exit;
+  try
+    // 주의: 수신·파싱은 이 락 아래에서 돈다 — 여기서 다시 보면 그새 시작된 요청을 끊지 않는다.
+    LIdleStart := AtomicCmpExchange(FIdleStartTick, 0, 0);
+    if (LIdleStart = 0) or (ConnectStatus <> csConnected) or not IdleSweepable then Exit;
+    if not FHttpParser.IsIdle or FInputPaused or (_OutstandingResponses > 0) then Exit;
+    // 반종료한 연결은 ResponseLingerMs 가 거둔다 — 지금 끊으면 보낸 응답이 잘릴 수 있다
+    if (AtomicCmpExchange(FLingerStartTick, 0, 0) <> 0) then Exit;
+
+    if (FRespSeqIssued = 0) and (Int64(GetTickCount64) - LIdleStart < FIRST_REQUEST_GRACE_MS) then Exit;
+
+    // 다음 요청이 이미 도착해 읽히기를 기다리고 있으면 둔다
+    if not AcquireSocket(LSocket) then Exit;
+    try
+      if (TSocketAPI.RecvdCount(LSocket) > 0) then Exit;
+    finally
+      ReleaseSocket;
+    end;
+
+    // 주의: Disconnect(shutdown)로는 상대가 닫을 때까지 연결이 목록에 남는다 — 비우는 쪽이 기다리지 않게 닫는다.
+    //   읽지 않은 데이터가 없으므로 닫아도 RST 가 나가지 않고, 보낸 응답은 커널이 마저 보낸다.
+    Close;
+  finally
+    _Unlock;
+  end;
+end;
+
 procedure THttpConnection.ReleaseRequest;
 begin
   // 주의: 객체 참조를 먼저 지운다 — 인터페이스를 놓는 순간 객체가 해제될 수 있으므로
@@ -2263,6 +2317,14 @@ begin
     FReqSweepTimer := nil;
   end;
   inherited;
+end;
+
+procedure THttpServerBase.CloseIdleConnections;
+begin
+  for var LConnection in Connections do
+  begin
+    (LConnection as THttpConnection).CloseIfIdle;
+  end;
 end;
 
 procedure THttpServerBase.SweepReadTimeouts;
@@ -2557,6 +2619,14 @@ begin
   end;
 
   LConnObj._FeedInput(LBuf, LLen);
+end;
+
+procedure THttpServerBase.LogicConnected(const AConnection: IConnection);
+begin
+  // TLS 는 악수가 끝난 지금부터 첫 요청을 기다린다
+  AtomicExchange((AConnection as THttpConnection).FIdleStartTick, Int64(GetTickCount64));
+
+  inherited;
 end;
 
 procedure THttpServerBase.LogicDisconnected(const AConnection: IConnection);

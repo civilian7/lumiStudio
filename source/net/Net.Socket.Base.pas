@@ -677,6 +677,14 @@ type
     /// </remarks>
     procedure DisconnectAll;
 
+    /// <summary>밖에서 accept 로 받은 소켓을 넘겨받아, 리스너가 수락한 연결과 똑같이 처리한다.</summary>
+    /// <remarks>
+    ///   부르는 순간부터 소켓은 라이브러리 것이다 — 멈춘 뒤이거나 MaxConnections 를 넘거나 실패하면 라이브러리가 닫는다.
+    ///   어느 스레드에서나 부를 수 있고 기다리지 않는다(연결 이벤트는 IO 스레드에서 온다). Listen 은 필요 없다.
+    ///   주의: 이미 다른 완료 포트에 묶였거나 WSA_FLAG_OVERLAPPED 없이 만든 소켓은 쓸 수 없다.
+    /// </remarks>
+    procedure Adopt(const ASocket: TSocket);
+
     /// <summary>현재 연결 목록의 스냅샷을 반환한다.</summary>
     function GetConnections: TArray<IConnection>;
     /// <summary>현재 리스닝 목록의 스냅샷을 반환한다.</summary>
@@ -1243,6 +1251,14 @@ type
     procedure AfterConstruction; override;
     /// <summary>소멸 전에 IO 루프를 중지한다.</summary>
     procedure BeforeDestruction; override;
+
+    /// <summary>밖에서 accept 로 받은 소켓을 넘겨받아, 리스너가 수락한 연결과 똑같이 처리한다.</summary>
+    /// <remarks>
+    ///   부르는 순간부터 소켓은 라이브러리 것이다 — 멈춘 뒤이거나 MaxConnections 를 넘거나 실패하면 라이브러리가 닫는다.
+    ///   어느 스레드에서나 부를 수 있고 기다리지 않는다(연결 이벤트는 IO 스레드에서 온다). Listen 은 필요 없다.
+    ///   주의: 이미 다른 완료 포트에 묶였거나 WSA_FLAG_OVERLAPPED 없이 만든 소켓은 쓸 수 없다.
+    /// </remarks>
+    procedure Adopt(const ASocket: TSocket); virtual; abstract;
 
     /// <summary>IO 스레드 수.</summary>
     property IoThreads: Integer read GetIoThreads;
