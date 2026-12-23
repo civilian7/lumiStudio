@@ -17,6 +17,7 @@ requires
   designide;
 
 contains
+  Vcl.Wizard.Design,
   Vcl.OleControl.Design,
   Vcl.ExtraReg;
 

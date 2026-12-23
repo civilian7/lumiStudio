@@ -1880,7 +1880,7 @@ begin
       AddCommandButton(ADesign, 'edit.sendToBack', 'arrow-double-down');
     end;
     { a page has its editor's Delete Page }
-    if Component.ClassName <> 'TPageTabSheet' then
+    if (Component.ClassName <> 'TPageTabSheet') and (Component.ClassName <> 'TWizardPage') then
     begin
       if ADesign.Actions.Items.Count > 0 then
         ADesign.Actions.AddSeparator;
