@@ -576,7 +576,7 @@ begin
           LBlob.Row := AResult.Rows.Count;
           LBlob.Col := I;
           LBlob.Size := LBlobSize;
-          if LBlobSize <= BLOB_EAGER_LIMIT then
+          if KeepsBlobBytes(LBlobSize) then
           begin
             SetLength(LBlob.Data, LBlobSize);
             Move(LBlobPtr^, LBlob.Data[0], LBlobSize);

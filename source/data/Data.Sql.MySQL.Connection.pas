@@ -557,7 +557,7 @@ begin
                   항상 전체 바이트를 채운다. FInternalQuery 모드에는 rowid 메타가 없어
                   lazy 재조회가 불가하므로, 5MB 초과 청크에서도 .Data 가 비지 않도록
                   게이트를 우회한다. }
-                if FInternalQuery or (LBlobSize <= BLOB_EAGER_LIMIT) then
+                if FInternalQuery or (KeepsBlobBytes(LBlobSize)) then
                 begin
                   SetLength(LBlob.Data, LBlobSize);
                   Move(LBlobPtr^, LBlob.Data[0], LBlobSize);

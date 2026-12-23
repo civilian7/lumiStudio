@@ -774,6 +774,7 @@ SCDb.Components.SExecSqlConnectionNotSpecified=TQuery.ExecSQL: Connection 이 �
 SCDb.Components.SExecSqlFailed=TQuery.ExecSQL: 실행 실패: %s
 SCDb.Components.SExecSqlNoResult=TQuery.ExecSQL: 실행 결과가 없습니다
 SCDb.Components.SFetchMoreConnectionNotSpecified=TQuery.FetchMore: Connection 이 지정되지 않았습니다
+SCDb.Components.SQueryBlobNotRead=TQuery: %s 컬럼의 BLOB 바이트를 읽지 못했습니다 %s
 SCDb.Components.SFetchMoreCursorInvalidatedByOtherExecution=FetchMore: 부분 페치 커서가 같은 연결의 다른 SQL 실행으로 무효화되었습니다 — 재조회(Close/Open)하거나 FetchAll=True 를 사용하세요
 SCDb.Components.SFetchMoreQueryFailed=TQuery.FetchMore: 조회 실패: %s
 SCDb.Components.SImmediateFlushConnectionNil=DoImmediateFlush: Connection.Connection 이 nil 입니다

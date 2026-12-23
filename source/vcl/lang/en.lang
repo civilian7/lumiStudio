@@ -774,6 +774,7 @@ SCDb.Components.SExecSqlConnectionNotSpecified=TQuery.ExecSQL: Connection is not
 SCDb.Components.SExecSqlFailed=TQuery.ExecSQL: execution failed: %s
 SCDb.Components.SExecSqlNoResult=TQuery.ExecSQL: no execution result
 SCDb.Components.SFetchMoreConnectionNotSpecified=TQuery.FetchMore: Connection is not specified
+SCDb.Components.SQueryBlobNotRead=TQuery: the BLOB bytes of column %s could not be read %s
 SCDb.Components.SFetchMoreCursorInvalidatedByOtherExecution=FetchMore: partial-fetch cursor was invalidated by another SQL execution on the same connection — requery (Close/Open) or use FetchAll=True
 SCDb.Components.SFetchMoreQueryFailed=TQuery.FetchMore: query failed: %s
 SCDb.Components.SImmediateFlushConnectionNil=DoImmediateFlush: Connection.Connection is nil

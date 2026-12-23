@@ -42,6 +42,136 @@ begin
   end;
 end;
 
+function CountRows(ADatabase: TDatabase; const ASql: string): Integer; forward;
+
+function SameBytes(const A, B: TBytes): Boolean;
+begin
+  Result := (Length(A) = Length(B)) and ((Length(A) = 0) or CompareMem(@A[0], @B[0], Length(A)));
+end;
+
+{ a BLOB field holds the stored bytes, of any size: not the result's '(BLOB 300 bytes)' }
+procedure CheckBlobs(const AFile: string);
+begin
+  var LDatabase := TDatabase.Create(nil);
+  var LQuery := TQuery.Create(nil);
+  try
+    LDatabase.Driver := dbSQLite;
+    LDatabase.DatabaseName := AFile;
+    LDatabase.Connected := True;
+    LQuery.Database := LDatabase;
+    LQuery.SQL.Text := 'CREATE TABLE attachment (id INTEGER PRIMARY KEY, content BLOB)';
+    LQuery.ExecSQL;
+
+    { over the limit up to which a result keeps the bytes by itself (5 MB) }
+    var LSizes: TArray<Integer> := [300, 6 * 1024 * 1024 + 7, 0];
+    var LStored: TArray<TBytes> := [];
+    for var I := 0 to High(LSizes) do
+    begin
+      var LBytes: TBytes;
+      SetLength(LBytes, LSizes[I]);
+      for var J := 0 to High(LBytes) do
+        LBytes[J] := Byte(J * 7 + J div 251 + I);
+      LStored := LStored + [LBytes];
+      LQuery.SQL.Text := 'INSERT INTO attachment VALUES (:id, :content)';
+      LQuery.ParamByName('id').AsInteger := I + 1;
+      LQuery.ParamByName('content').AsBytes := LBytes;
+      LQuery.ExecSQL;
+    end;
+    LQuery.SQL.Text := 'INSERT INTO attachment VALUES (4, NULL)';
+    LQuery.ExecSQL;
+
+    for var LAll in [True, False] do
+    begin
+      var LHow := if LAll then ' (all rows)' else ' (row by row)';
+      LQuery.Close;
+      LQuery.FetchAll := LAll;
+      LQuery.FetchRows := 1;
+      LQuery.SQL.Text := 'SELECT id, content FROM attachment ORDER BY id';
+      LQuery.Open;
+      while not LAll and (LQuery.RecordCount < 4) and (LQuery.FetchMore > 0) do
+        ;
+      LQuery.First;
+      var LField := LQuery.FieldByName('content');
+      Check(LField is TBlobField, 'blob: a blob field' + LHow);
+      for var I := 0 to High(LStored) do
+      begin
+        Check(SameBytes(LField.AsBytes, LStored[I]), Format('blob: %d bytes%s', [LSizes[I], LHow]));
+        var LStream := TBytesStream.Create;
+        try
+          TBlobField(LField).SaveToStream(LStream);
+          Check(SameBytes(Copy(LStream.Bytes, 0, LStream.Size), LStored[I]), Format('blob: %d bytes to a stream%s', [LSizes[I], LHow]));
+        finally
+          LStream.Free;
+        end;
+        if LSizes[I] > 0 then
+          Check(not LField.IsNull, 'blob: not null' + LHow);
+        LQuery.Next;
+      end;
+      Check(LField.IsNull and (Length(LField.AsBytes) = 0), 'blob: null' + LHow);
+    end;
+
+    LQuery.Close;
+    LQuery.FetchAll := True;
+    LQuery.SQL.Text := 'SELECT substr(content, 1, 10) AS head FROM attachment WHERE id = 1';
+    LQuery.Open;
+    Check(SameBytes(LQuery.Fields[0].AsBytes, Copy(LStored[0], 0, 10)), 'blob: of an expression, no declared type');
+    LQuery.Close;
+    LQuery.SQL.Text := 'SELECT id, content FROM attachment WHERE id = :id';
+    LQuery.ParamByName('id').AsInteger := 2;
+    LQuery.Open;
+    Check(SameBytes(LQuery.FieldByName('content').AsBytes, LStored[1]), 'blob: with a parameter');
+  finally
+    LQuery.Free;
+    LDatabase.Free;
+  end;
+
+  { a row edited in another column writes the same bytes back }
+  LDatabase := TDatabase.Create(nil);
+  var LTable := TTable.Create(nil);
+  try
+    LDatabase.Driver := dbSQLite;
+    LDatabase.DatabaseName := AFile;
+    LDatabase.Connected := True;
+    LTable.Database := LDatabase;
+    LQuery := TQuery.Create(nil);
+    try
+      LQuery.Database := LDatabase;
+      LQuery.SQL.Text := 'ALTER TABLE attachment ADD COLUMN note TEXT';
+      LQuery.ExecSQL;
+      LQuery.SQL.Text := 'CREATE TABLE original AS SELECT * FROM attachment';
+      LQuery.ExecSQL;
+    finally
+      LQuery.Free;
+    end;
+
+    LTable.TableName := 'attachment';
+    LTable.KeyFields := 'id';
+    LTable.Open;
+    LTable.First;
+    while not LTable.Eof do
+    begin
+      LTable.Edit;
+      LTable.FieldByName('note').AsString := 'edited';
+      LTable.Post;
+      LTable.Next;
+    end;
+    Check(CountRows(LDatabase, 'SELECT count(*) FROM attachment WHERE note = ''edited''') = 4, 'blob: rows edited');
+    for var I := 1 to 4 do
+      Check(CountRows(LDatabase, Format('SELECT count(*) FROM attachment a JOIN original o ON o.id = a.id WHERE a.id = %d ' +
+        'AND typeof(a.content) = typeof(o.content) AND a.content IS o.content', [I])) = 1,
+        Format('blob: row %d kept when another column is edited', [I]));
+
+    LTable.First;
+    LTable.Edit;
+    LTable.FieldByName('content').AsBytes := [1, 0, 255];
+    LTable.Post;
+    Check(CountRows(LDatabase, 'SELECT count(*) FROM attachment WHERE id = 1 AND content = x''0100FF''') = 1, 'blob: new bytes saved');
+  finally
+    LTable.Free;
+    LDatabase.Free;
+  end;
+end;
+
 function CountRows(ADatabase: TDatabase; const ASql: string): Integer;
 begin
   var LQuery := TQuery.Create(nil);
@@ -920,6 +1050,10 @@ begin
     if TFile.Exists(LTraceFile) then
       TFile.Delete(LTraceFile);
     CheckTrace(LTraceFile);
+    var LBlobFile := TPath.Combine(TPath.GetDirectoryName(ParamStr(0)), 'dbsqlblob.db');
+    if TFile.Exists(LBlobFile) then
+      TFile.Delete(LBlobFile);
+    CheckBlobs(LBlobFile);
 
     CheckMapperEngine;
     var LMapperFile := TPath.Combine(TPath.GetDirectoryName(ParamStr(0)), 'dbsqlmapper.db');

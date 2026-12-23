@@ -16,6 +16,16 @@ const
   BLOB_EAGER_LIMIT = 5 * 1024 * 1024;
 
 /// <summary>
+///   이 스레드가 지금부터 읽는 결과는 크기와 상관없이 BLOB 바이트를 모두 담습니다(데이터셋이 쓴다 — 필드 값은 온전해야 한다).
+///   <see cref="EndFullBlobs"/> 와 짝을 맞추며, 겹쳐 부를 수 있습니다.
+/// </summary>
+procedure BeginFullBlobs;
+/// <summary><see cref="BeginFullBlobs"/> 를 끝냅니다.</summary>
+procedure EndFullBlobs;
+/// <summary>이 크기의 BLOB 을 결과에 바로 담을지: 임계값 이하이거나 BeginFullBlobs 안이면 True.</summary>
+function KeepsBlobBytes(ASize: Int64): Boolean;
+
+/// <summary>
 ///   SQL 이 단일 테이블 SELECT 인지 보수적으로 감지.
 ///   SELECT 절: 괄호/JOIN/FROM 키워드 미포함 (서브쿼리/JOIN 차단).
 ///   FROM 절: 단일 식별자 + 옵션 alias.
@@ -48,6 +58,25 @@ uses
   System.SysUtils,
   System.RegularExpressions;
 {$ENDREGION}
+
+threadvar
+  { 0 에서 시작한다 — 이 유닛에는 초기화가 없다. }
+  FullBlobDepth: Integer;
+
+procedure BeginFullBlobs;
+begin
+  Inc(FullBlobDepth);
+end;
+
+procedure EndFullBlobs;
+begin
+  Dec(FullBlobDepth);
+end;
+
+function KeepsBlobBytes(ASize: Int64): Boolean;
+begin
+  Result := (ASize <= BLOB_EAGER_LIMIT) or (FullBlobDepth > 0);
+end;
 
 const
   // DISTINCT 는 의사컬럼 주입 시 의미가 바뀌므로(행마다 고유 → 중복제거 무력화)

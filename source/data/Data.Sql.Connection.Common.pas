@@ -445,7 +445,7 @@ begin
       LBlob.SourceTable := ASourceTable;
       LBlob.SourceColumn := ASourceColumn;
       LBlob.RowKey := ARowKey;
-      if ABlobSize <= BLOB_EAGER_LIMIT then
+      if KeepsBlobBytes(ABlobSize) then
       begin
         SetLength(LBlob.Data, ABlobSize);
         Move(ABlobPtr^, LBlob.Data[0], ABlobSize);

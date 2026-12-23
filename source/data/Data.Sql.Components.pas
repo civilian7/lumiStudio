@@ -49,6 +49,7 @@ resourcestring
   SParamNotFound = '파라미터 "%s" 없음';
   SParamValueNotSet = '파라미터 "%s" 값 미설정';
   SSetParamListMapperModeOnly = 'SetParamList 는 매퍼 모드 전용입니다(Mapper.Active=True 필요)';
+  SQueryBlobNotRead = 'TQuery: %s 컬럼의 BLOB 바이트를 읽지 못했습니다 %s';
   SQueryFetchAllFalseParamBindingNotSupported =
     'TQuery: FetchAll=False 는 파라미터 바인딩 SQL(Params/Macros)을 지원하지 않습니다 — ' +
     'provider QueryResultPaged 가 파라미터 바인딩을 받지 않습니다';
@@ -1223,6 +1224,7 @@ uses
   System.RegularExpressions,
   System.Log,
   System.Lang,
+  Data.Sql.BlobLazy,
   { the drivers: each one registers its factory, so TDatabase.Driver opens any of them }
   Data.Sql.SQLite.Provider,
   Data.Sql.PostgreSQL.Provider,
@@ -1357,13 +1359,121 @@ begin
   if (LT = 'DATETIME') or (LT = 'TIMESTAMP') or LT.StartsWith('TIMESTAMP') then
     Result := ftDateTime
   else
-  if (LT = 'BLOB') or (LT = 'BYTEA') or LT.StartsWith('VARBINARY') then
+  if LT.Contains('BLOB') or (LT = 'BYTEA') or LT.StartsWith('VARBINARY') then
     Result := ftBlob
   else
   begin
     Result := ftString;
     AFieldSize := 255;   // 기본 string 크기
   end;
+end;
+
+{ BLOB 이 든 컬럼인지 — 식(SELECT substr(content, 1, 10))에는 선언 타입이 없어 받은 값으로 안다. }
+function HasBlobColumn(AQR: TQueryResult; ACol: Integer): Boolean;
+begin
+  for var LBlob in AQR.BlobList do
+  begin
+    if LBlob.Col = ACol then
+    begin
+      Exit(True);
+    end;
+  end;
+
+  Result := False;
+end;
+
+{ BLOB 필드에 넣을 값. 결과의 칸에는 「(BLOB 300 bytes)」 라는 표시만 있고 바이트는 BlobList 에 있다.
+  주의: 바이트를 담지 않은 큰 값이면 예외를 낸다 — 표시나 빈 값을 넣으면 그림·파일이 말없이 깨지고, 저장하면 그 깨진
+    값이 DB 에 쓰인다. }
+function BlobCellValue(AQR: TQueryResult; ARow, ACol: Integer): Variant;
+begin
+  var LCell := AQR.Rows[ARow][ACol];
+  if LCell = SC_NULL_MARKER then
+  begin
+    Exit(Null);
+  end;
+
+  var LBytes: TBytes := nil;
+  if AQR.HasBlob(ARow, ACol) then
+  begin
+    LBytes := AQR.GetBlobData(ARow, ACol);
+    if Length(LBytes) = 0 then
+    begin
+      raise EDatabaseError.Create(SRes(@SQueryBlobNotRead, [AQR.Columns[ACol].Name, LCell]));
+    end;
+  end
+  else
+  { 길이 0 인 BLOB 의 표시. 그 밖에는 BLOB 컬럼에 글자로 저장된 값이다(SQLite 는 값마다 타입이 다를 수 있다). }
+  if (LCell <> '(BLOB)') and (LCell <> '(BLOB 0 B)') then
+  begin
+    LBytes := TEncoding.UTF8.GetBytes(LCell);
+  end;
+
+  Result := VarArrayCreate([0, High(LBytes)], varByte);
+  if Length(LBytes) > 0 then
+  begin
+    var LData := VarArrayLock(Result);
+    try
+      Move(LBytes[0], LData^, Length(LBytes));
+    finally
+      VarArrayUnlock(Result);
+    end;
+  end;
+end;
+
+{ BLOB 값이 그대로인지. 둘 다 NULL 이어도 그대로다. }
+function SameBlob(const ABefore, AAfter: Variant): Boolean;
+begin
+  if not VarIsArray(ABefore) or not VarIsArray(AAfter) then
+  begin
+    Exit((VarIsNull(ABefore) or VarIsEmpty(ABefore)) and (VarIsNull(AAfter) or VarIsEmpty(AAfter)));
+  end;
+
+  var LSize := VarArrayHighBound(ABefore, 1) - VarArrayLowBound(ABefore, 1) + 1;
+  if LSize <> VarArrayHighBound(AAfter, 1) - VarArrayLowBound(AAfter, 1) + 1 then
+  begin
+    Exit(False);
+  end;
+
+  if LSize = 0 then
+  begin
+    Exit(True);
+  end;
+
+  var LBefore := VarArrayLock(ABefore);
+  try
+    var LAfter := VarArrayLock(AAfter);
+    try
+      Result := CompareMem(LBefore, LAfter, LSize);
+    finally
+      VarArrayUnlock(AAfter);
+    end;
+  finally
+    VarArrayUnlock(ABefore);
+  end;
+end;
+
+{ BLOB 필드의 값(바이트 배열)을 바인딩할 값으로. 글자로 바꾸면 예외가 나거나 깨진 값이 저장된다. }
+function BlobParam(const AName: string; const AValue: Variant): TParamValue;
+begin
+  if not VarIsArray(AValue) then
+  begin
+    Exit(TParamValue.FromBlob(AName, TEncoding.UTF8.GetBytes(VarToStr(AValue))));
+  end;
+
+  var LBytes: TBytes := nil;
+  SetLength(LBytes, VarArrayHighBound(AValue, 1) - VarArrayLowBound(AValue, 1) + 1);
+  if Length(LBytes) > 0 then
+  begin
+    var LData := VarArrayLock(AValue);
+    try
+      Move(LData^, LBytes[0], Length(LBytes));
+    finally
+      VarArrayUnlock(AValue);
+    end;
+  end;
+
+  Result := TParamValue.FromBlob(AName, LBytes);
 end;
 
 { 문자열 컬럼의 필드 크기를 실제 값에 맞춘다.
@@ -2511,6 +2621,8 @@ function TCustomQuery.CustomModifySQL(ASQL: TStrings; const ADelta: TDeltaRecord
           AParams[LIndex] := TParamValue.FromBool(AParamName, Boolean(AValue));
         ftDate, ftTime, ftDateTime, ftTimeStamp:
           AParams[LIndex] := TParamValue.FromDateTime(AParamName, TDateTime(AValue));
+        ftBlob, ftBytes, ftVarBytes, ftGraphic:
+          AParams[LIndex] := BlobParam(AParamName, AValue);
       else
         AParams[LIndex] := TParamValue.FromText(AParamName, VarToStr(AValue));
       end;
@@ -3077,6 +3189,8 @@ begin
                 else
                   LValues[LSchemaIdx] := Null;
               end;
+            ftBlob, ftBytes, ftVarBytes, ftGraphic:
+              LValues[LSchemaIdx] := BlobCellValue(AQR, I, J);
           else
             LValues[LSchemaIdx] := LCell;
           end;
@@ -3142,6 +3256,12 @@ begin
       end;
     end;
 
+    if (LFt = ftString) and HasBlobColumn(AQR, I) then
+    begin
+      LFt := ftBlob;
+      LSize := 0;
+    end;
+
     if (LFt = ftString) and (LSize > 0) then
     begin
       FitStringField(AQR, I, LFt, LSize);
@@ -3166,10 +3286,15 @@ begin
     raise EDatabaseError.Create('TQuery: Connection.Connection is nil');
 
   LSQL := BuildExecutionSQL(LParams);
-  if Length(LParams) > 0 then
-    Result := LConn.QueryResult(LSQL, LParams)
-  else
-    Result := LConn.QueryResult(LSQL);
+  BeginFullBlobs;
+  try
+    if Length(LParams) > 0 then
+      Result := LConn.QueryResult(LSQL, LParams)
+    else
+      Result := LConn.QueryResult(LSQL);
+  finally
+    EndFullBlobs;
+  end;
 end;
 
 function TCustomQuery.ExecutePagedSQLToResult: TQueryResult;
@@ -3188,7 +3313,12 @@ begin
   if Length(LParams) > 0 then
     raise EDatabaseError.Create(SRes(@SQueryFetchAllFalseParamBindingNotSupported));
 
-  Result := LConn.QueryResultPaged(LSQL, FFetchRows);
+  BeginFullBlobs;
+  try
+    Result := LConn.QueryResultPaged(LSQL, FFetchRows);
+  finally
+    EndFullBlobs;
+  end;
 end;
 
 procedure TCustomQuery.CloseServerCursor;
@@ -3444,7 +3574,12 @@ begin
     raise EDatabaseError.Create('TQuery.FetchMore: Connection.Connection is nil');
   end;
 
-  LQR := LConn.FetchMore(ACount);
+  BeginFullBlobs;
+  try
+    LQR := LConn.FetchMore(ACount);
+  finally
+    EndFullBlobs;
+  end;
   try
     if (LQR <> nil) and (not LQR.Success) then
     begin
@@ -3683,6 +3818,8 @@ var
           LParams[High(LParams)] := TParamValue.FromBool(LPName, Boolean(AValue));
         ftDate, ftTime, ftDateTime, ftTimeStamp:
           LParams[High(LParams)] := TParamValue.FromDateTime(LPName, TDateTime(AValue));
+        ftBlob, ftBytes, ftVarBytes, ftGraphic:
+          LParams[High(LParams)] := BlobParam(LPName, AValue);
       else
         LParams[High(LParams)] := TParamValue.FromText(LPName, VarToStr(AValue));
       end;
@@ -3777,6 +3914,14 @@ begin
           begin
             LName := ADelta.FieldNames[I];
             if IsKey(LName) then
+            begin
+              Continue;
+            end;
+
+            // 바뀌지 않은 BLOB 은 쓰지 않는다 — 다른 열만 고쳐도 큰 값이 매번 다시 쓰인다. 또 메모리 데이터셋은
+            //   길이 0 인 BLOB 을 NULL 과 같게 다루므로, 쓰면 빈 값이 NULL 로 바뀐다.
+            if (FieldTypeOf(LName) in [ftBlob, ftBytes, ftVarBytes, ftGraphic]) and
+               SameBlob(ADelta.OriginalValues[I], ADelta.CurrentValues[I]) then
             begin
               Continue;
             end;
@@ -4469,7 +4614,14 @@ begin
   InvalidatePartialCursor;
 
   var LSQL := Format('SELECT * FROM %s WHERE %s', [LDialect.QuoteIdentifier(FTableName), LWherePart]);
-  var LQR := LConn.QueryResult(LSQL, LParams);
+  var LQR: TQueryResult := nil;
+  BeginFullBlobs;
+  try
+    LQR := LConn.QueryResult(LSQL, LParams);
+  finally
+    EndFullBlobs;
+  end;
+
   try
     if (LQR = nil) or (not LQR.Success) then
     begin
@@ -4558,6 +4710,8 @@ begin
             else
               LRow[LSchemaIdx] := Null;
           end;
+        ftBlob, ftBytes, ftVarBytes, ftGraphic:
+          LRow[LSchemaIdx] := BlobCellValue(LQR, 0, J);
       else
         LRow[LSchemaIdx] := LCell;
       end;

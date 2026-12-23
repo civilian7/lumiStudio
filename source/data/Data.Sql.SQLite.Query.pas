@@ -194,7 +194,7 @@ begin
               else
                 LBlob.RowKey := '';
 
-              if LBlobSize <= BLOB_EAGER_LIMIT then
+              if KeepsBlobBytes(LBlobSize) then
               begin
                 { 작은 BLOB — 즉시 캐싱 }
                 SetLength(LBlob.Data, LBlobSize);
@@ -390,7 +390,7 @@ begin
               else
                 LBlob.RowKey := '';
 
-              if LBlobSize <= BLOB_EAGER_LIMIT then
+              if KeepsBlobBytes(LBlobSize) then
               begin
                 SetLength(LBlob.Data, LBlobSize);
                 Move(LBlobPtr^, LBlob.Data[0], LBlobSize);
