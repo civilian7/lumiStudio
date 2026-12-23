@@ -6558,8 +6558,10 @@ begin
   if not AQuiet then
   begin
     if FileFilter.Text <> '' then
-      FileFilter.Text := '';
-    RefreshFileExplorer;
+      { its OnChange fills the list again }
+      FileFilter.Text := ''
+    else
+      RefreshFileExplorer;
     ShowDockPanel('files');
   end;
   var Search: TFunc<TTreeNode, TTreeNode> := nil;

@@ -341,6 +341,8 @@ type
     ///   앱이 <c>OnChange</c> 를 아예 쓸 수 없다. 가상 디스패처를 override 하는 것이 규칙이다.
     /// </remarks>
     procedure DoChange; override;
+    { 델파이의 콤보처럼 코드가 바꾼 Text·ItemIndex 는 OnChange 를 내지 않는다 }
+    procedure TextAssigned; override;
     /// <summary>목록에서 고른 값 확정을 앱에 알린다.</summary>
     /// <remarks>
     ///   주의: 필터를 <b>거치지 않는다</b>. 우리 DoChange 는 타이핑에 맞춰 목록을 다시 여는데,
@@ -1055,7 +1057,7 @@ begin
 
   { 주의: 키보드(위/아래)·휠로 옮긴 것도 <b>값이 바뀐 것</b>이다 — 목록에서 고른 경로
     (ListSelect)와 같은 규칙으로 앱의 OnChange 를 낸다.
-    SetText 는 통지하지 않으므로(타이핑 경로만 DoChange 를 거친다) 이걸 빼면
+    콤보의 SetText 는 통지하지 않으므로(타이핑 경로만 DoChange 를 거친다) 이걸 빼면
     <b>칸에 보이는 값만 바뀌고 앱은 옛 값을 그대로 쓴다</b> — 예외도 로그도 없는
     조용한 불일치라 눈으로 보고도 지나친다(LumiCamera 소스 콤보에서 실측:
     휠 한 칸에 이름은 B 카메라로 바뀌는데 A 카메라가 계속 송출됐다). }
@@ -1369,6 +1371,10 @@ end;
 procedure TCustomComboBox.NotifyPicked;
 begin
   inherited DoChange;
+end;
+
+procedure TCustomComboBox.TextAssigned;
+begin
 end;
 
 procedure TCustomComboBox.DoChange;
@@ -1743,7 +1749,7 @@ begin
   SelStart := Length(Text);
 
   { 주의: 목록에서 고른 것도 <b>값이 바뀐 것</b>이다 — 앱의 OnChange 를 여기서 낸다.
-    SetText 는 통지하지 않으므로(타이핑 경로만 DoChange 를 거친다), 이걸 빼면
+    콤보의 SetText 는 통지하지 않으므로(타이핑 경로만 DoChange 를 거친다), 이걸 빼면
     "콤보에서 골랐는데 아무 일도 일어나지 않는" 상태가 된다. }
   // 글자가 같아도 다른 항목을 골랐으면 값이 바뀐 것이다.
   if (LOld <> Text) or (LOldIndex <> CurrentItemIndex) then
