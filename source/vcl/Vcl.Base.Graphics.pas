@@ -112,7 +112,8 @@ implementation
 
 {$REGION 'uses'}
 uses
-  Vcl.Direct2D;
+  Vcl.Direct2D,
+  Vcl.Wic;
 {$ENDREGION}
 
 type
@@ -199,7 +200,7 @@ begin
   if Failed(Factory.CreateStream(Stream)) or Failed(Stream.InitializeFromMemory(@FData[0], Length(FData))) or
     Failed(Factory.CreateDecoderFromStream(Stream, NoVendor, WICDecodeMetadataCacheOnLoad, Decoder)) or
     Failed(Decoder.GetFrame(0, Frame)) or Failed(Factory.CreateFormatConverter(Converter)) or
-    Failed(Converter.Initialize(Frame, GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, nil, 0,
+    Failed(Converter.Initialize(TWic.Upright(Frame, TWic.OrientationOf(Frame)), GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone, nil, 0,
       WICBitmapPaletteTypeMedianCut)) then
     raise Exception.CreateFmt('%s is not a picture WIC can read', [if FSourceName <> '' then FSourceName else 'the data']);
   var PixelWidth, PixelHeight: Cardinal;

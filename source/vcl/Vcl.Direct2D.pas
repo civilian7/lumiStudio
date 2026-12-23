@@ -5979,7 +5979,7 @@ begin
   end;
 
   { D2D 가 받는 형식으로 통일 — 프리멀티플라이드 BGRA. }
-  if LConv.Initialize(LFrame, GUID_WICPixelFormat32bppPBGRA,
+  if LConv.Initialize(TWic.Upright(LFrame, TWic.OrientationOf(LFrame)), GUID_WICPixelFormat32bppPBGRA,
        WICBitmapDitherTypeNone, nil, 0.0, WICBitmapPaletteTypeCustom) <> S_OK then
   begin
     Exit;
@@ -7613,7 +7613,7 @@ begin
     Exit;
   end;
 
-  if LConv.Initialize(LSource, GUID_WICPixelFormat32bppPBGRA,
+  if LConv.Initialize(TWic.Upright(LSource, TWic.OrientationOf(LFrame)), GUID_WICPixelFormat32bppPBGRA,
        WICBitmapDitherTypeNone, nil, 0.0, WICBitmapPaletteTypeCustom) <> S_OK then
   begin
     Exit;

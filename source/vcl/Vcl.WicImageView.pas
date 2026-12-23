@@ -111,8 +111,10 @@ begin
     Exit;
   end;
 
-  AWidth := LW;
-  AHeight := LH;
+  { the size it is drawn in: a photo is turned upright }
+  var Turned := TWic.OrientationOf(LFrame) >= 5;
+  AWidth := if Turned then LH else LW;
+  AHeight := if Turned then LW else LH;
   Result := True;
 end;
 
