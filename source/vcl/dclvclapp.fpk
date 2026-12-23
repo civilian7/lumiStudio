@@ -11,6 +11,7 @@ requires
   rtlwin,
   rtl,
   rtlwinx,
+  net,
   nethttp,
   netserver,
   vcl,

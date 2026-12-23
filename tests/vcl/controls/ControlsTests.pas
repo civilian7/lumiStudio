@@ -36,10 +36,12 @@ uses
   Vcl.GridStyleRules,
   Vcl.Labels,
   Vcl.Edit,
+  Vcl.GridPanel,
   Vcl.OtpInput,
   Vcl.CalendarOptions,
   Vcl.MonthCalendar,
   Vcl.DateTimePicker,
+  Vcl.Samples.Spin,
   Vcl.DateRangePicker,
   System.Holiday,
   Vcl.PinDialog,
@@ -100,6 +102,8 @@ type
     procedure PressKey(Sender: TObject);
     { a dialog with a list focused, an OK and a Cancel button: what the key closes it with (mrAbort: it did not) }
     function ClosedBy(AFocused: TControlClass; AKey: Word): Integer;
+    { an event, not a test }
+    procedure RefuseCell(ASender: TObject; AItem: TGridPlacementItem; var AText: string; var AAccept: Boolean);
   published
     procedure DataText_KeepsAmpersand;
     procedure Label_AutoSizeFollowsStyle;
@@ -142,6 +146,10 @@ type
     procedure NavView_ItemInset;
     procedure NavView_KeyRowFollowsItsItem;
     procedure CheckBox_AlignmentIsStreamed;
+    procedure GridPanel_CellsLikeATable;
+    procedure GridPanel_ControlStaysInItsCell;
+    { a cell with an EditClass makes its editor when it is edited; a control placed before stays (2026-12-24) }
+    procedure GridPanel_EditorMadeForTheCell;
     procedure NavView_CompactKeysOpenTheSubItems;
     procedure Dialog_HasOneTitleBar;
     procedure Dialog_KeysReachItsButtons;
@@ -2374,6 +2382,310 @@ begin
     Radio.Free;
     Box.Free;
     Stream.Free;
+  end;
+end;
+
+procedure TControlsTests.GridPanel_CellsLikeATable;
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    var Grid := TGridPanel.Create(Host);
+    Grid.Parent := Host;
+    Grid.SetBounds(0, 0, 400, 200);
+    Grid.SetGridSize(4, 3);
+    Chk.AreEqual(4, Grid.ColumnCollection.Count);
+    Chk.AreEqual(3, Grid.RowCollection.Count);
+
+    Grid.SetLabel(0, 0, 'title').BackColor := clRed;
+    Grid.SetLabel(2, 0, 'more');
+    Grid.SetLabel(3, 2, 'last');
+    var Title := Grid.MergeCells(0, 0, 3, 1);
+    Chk.AreEqual('title more', Title.Caption);
+    Chk.AreEqual(3, Title.ColSpan);
+    Chk.IsTrue(Grid.CellItemAt(2, 0) = Title);
+    Chk.AreEqual(2, Grid.ControlCollection.Count);
+
+    { a table is copied whole: its columns' sizes too }
+    Grid.ColumnCollection[1].SizeStyle := gssAbsolute;
+    Grid.ColumnCollection[1].Value := 96;
+    var Copied := TGridPanel.Create(Host);
+    Copied.ColumnCollection := Grid.ColumnCollection;
+    Chk.AreEqual(4, Copied.ColumnCollection.Count);
+    Chk.IsTrue(Copied.ColumnCollection[1].SizeStyle = gssAbsolute);
+    Chk.IsTrue(Copied.ColumnCollection[1].Value = 96);
+
+    { a range that cuts the title takes the whole of it }
+    var Col := 2;
+    var Row := 0;
+    var ColSpan := 2;
+    var RowSpan := 2;
+    Grid.ExpandRange(Col, Row, ColSpan, RowSpan);
+    Chk.AreEqual(0, Col);
+    Chk.AreEqual(4, ColSpan);
+    Chk.AreEqual(2, RowSpan);
+
+    { inside the title: it grows; what is right of it moves }
+    Grid.InsertColumn(1);
+    Chk.AreEqual(4, Title.ColSpan);
+    Chk.AreEqual('last', Grid.CellItemAt(4, 2).Caption);
+    Grid.DeleteColumn(0);
+    Chk.AreEqual(3, Title.ColSpan);
+    Chk.AreEqual(0, Title.Col);
+    Grid.InsertRow(0);
+    Chk.AreEqual(1, Title.Row);
+    Grid.DeleteRow(0);
+
+    Grid.UnmergeCells(1, 0);
+    Chk.AreEqual(1, Title.ColSpan);
+    Chk.IsTrue(Grid.CellItemAt(1, 0) = nil);
+
+    { two controls are not one cell; one keeps the text beside it }
+    var First := TEdit.Create(Host);
+    First.Parent := Grid;
+    Grid.SetCell(First, 0, 1);
+    var Second := TEdit.Create(Host);
+    Second.Parent := Grid;
+    Grid.SetCell(Second, 1, 1);
+    Chk.IsTrue(Grid.MergeCells(0, 1, 2, 1) = nil);
+    Chk.IsTrue(Grid.MergeCells(0, 0, 1, 2).Control = First);
+
+    { a column goes: its text too, its control flows to a free cell }
+    Grid.DeleteColumn(1);
+    Chk.IsTrue(Grid.ControlCollection.FindByControl(Second).Col = -1);
+    Grid.SetGridSize(1, 1);
+    Chk.AreEqual(1, Grid.ColumnCollection.Count);
+    Chk.AreEqual(1, Grid.RowCollection.Count);
+  finally
+    Host.Free;
+  end;
+end;
+
+procedure TControlsTests.RefuseCell(ASender: TObject; AItem: TGridPlacementItem; var AText: string;
+  var AAccept: Boolean);
+begin
+  AAccept := AText <> 'no';
+  AText := AText.ToUpper;
+end;
+
+procedure TControlsTests.GridPanel_EditorMadeForTheCell;
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    Host.Position := poDesigned;
+    Host.SetBounds(-20000, 0, 500, 300);
+    var Grid := TGridPanel.Create(Host);
+    Grid.Parent := Host;
+    Grid.SetBounds(0, 0, 400, 200);
+    Grid.SetGridSize(3, 3);
+    var Before := TEdit.Create(Host);
+    Before.Parent := Host;
+    Before.SetBounds(0, 210, 80, 24);
+    Before.TabOrder := 0;
+    Grid.TabOrder := 1;
+
+    var NameCell := Grid.SetLabel(0, 0, 'kim');
+    NameCell.EditClass := 'TEdit';
+    NameCell.Margins.SetBounds(3, 3, 3, 3);
+    Grid.SetLabel(1, 0, 'fixed');
+    var Save := TButton.Create(Host);
+    Save.Parent := Grid;
+    Grid.SetCell(Save, 2, 0);
+    var PartCell := Grid.SetLabel(0, 1, 'B');
+    PartCell.EditClass := 'TComboBox';
+    PartCell.PickList.Add('A');
+    PartCell.PickList.Add('B');
+    var DayCell := Grid.SetLabel(1, 1, '2026-08-14');
+    DayCell.EditClass := 'TDateTimePicker';
+    var CountCell := Grid.SetLabel(2, 1, '1,250.5');
+    CountCell.EditClass := 'TSpinEdit';
+    Host.Show;
+
+    { until it is edited: text and nothing else }
+    Chk.AreEqual(1, Integer(Grid.ControlCount), 'the button alone');
+    Chk.IsTrue(Grid.TabStop, 'Tab gets in');
+    Chk.IsFalse(Grid.EditCell(1, 0), 'a cell without a class');
+
+    { a click }
+    var Area := Grid.CellRect(0, 0);
+    SendMessage(Host.Handle, WM_LBUTTONDOWN, MK_LBUTTON, (Area.CenterPoint.Y shl 16) or Area.CenterPoint.X);
+    SendMessage(Host.Handle, WM_LBUTTONUP, 0, (Area.CenterPoint.Y shl 16) or Area.CenterPoint.X);
+    Chk.IsTrue(Grid.Editor is Vcl.Edit.TEdit, 'made by the click');
+    Chk.IsTrue(Grid.Editor.Focused, 'and focused');
+    Chk.AreEqual('kim', TEdit(Grid.Editor).Text, 'the text in it');
+    Chk.AreEqual(Integer(Area.Left + 3), Integer(Grid.Editor.Left), 'the margin');
+    Chk.IsTrue(Grid.Editor.Left + Grid.Editor.Width <= Area.Right - 3, 'inside the cell');
+
+    { Tab: the button placed before, then the next cell to edit; the text goes into the cell }
+    TEdit(Grid.Editor).Text := 'lee';
+    SendMessage(Host.Handle, WM_KEYDOWN, VK_TAB, 0);
+    Chk.AreEqual('lee', NameCell.Caption, 'taken');
+    Chk.IsTrue(Save.Focused, 'the button');
+    Chk.IsTrue(Grid.Editor = nil, 'the editor is gone');
+    SendMessage(Host.Handle, WM_KEYDOWN, VK_TAB, 0);
+    Chk.IsTrue(Grid.Editor is TComboBox, 'the combo');
+    Chk.AreEqual(1, TComboBox(Grid.Editor).ItemIndex, 'its item');
+    TComboBox(Grid.Editor).ItemIndex := 0;
+    SendMessage(Host.Handle, WM_KEYDOWN, VK_RETURN, 0);
+    Chk.AreEqual('A', PartCell.Caption, 'Enter takes it');
+    Chk.IsTrue(Grid.Editor is TDateTimePicker, 'and goes on');
+
+    { not touched: the text stays as it was written }
+    Grid.EditCell(2, 1);
+    Chk.AreEqual('2026-08-14', DayCell.Caption, 'the date');
+    Chk.AreEqual(1250.5, Double(TSpinEdit(Grid.Editor).Value), 0.001, 'the number');
+    SendMessage(Host.Handle, WM_KEYDOWN, VK_TAB, 0);
+    Chk.AreEqual('1,250.5', CountCell.Caption, 'the number stays');
+    Chk.IsTrue(Before.Focused, 'Tab leaves after the last cell');
+
+    { Tab comes in at the first cell; Esc drops what was typed }
+    SendMessage(Host.Handle, WM_KEYDOWN, VK_TAB, 0);
+    Chk.IsTrue(Grid.Editor is Vcl.Edit.TEdit, 'in at the first cell');
+    TEdit(Grid.Editor).Text := 'park';
+    SendMessage(Host.Handle, WM_KEYDOWN, VK_ESCAPE, 0);
+    Chk.IsTrue(Grid.Editor = nil, 'Esc ends it');
+    Chk.AreEqual('lee', NameCell.Caption, 'Esc drops it');
+    SendMessage(Host.Handle, WM_KEYDOWN, VK_F2, 0);
+    Chk.IsTrue(Grid.Editor is Vcl.Edit.TEdit, 'F2 edits the same cell');
+
+    { a refused value keeps the editor }
+    Grid.OnCellEdited := RefuseCell;
+    TEdit(Grid.Editor).Text := 'no';
+    Chk.IsFalse(Grid.EndEdit, 'refused');
+    Chk.IsTrue(Grid.Editor <> nil, 'still there');
+    SendMessage(Host.Handle, WM_KEYDOWN, VK_TAB, 0);
+    Chk.IsTrue(Assigned(Grid.Editor) and Grid.Editor.Focused, 'Tab does not leave it');
+    TEdit(Grid.Editor).Text := 'choi';
+    Chk.IsTrue(Grid.EndEdit, 'accepted');
+    Chk.AreEqual('CHOI', NameCell.Caption, 'as the event made it');
+
+    { every editor that needs no registration }
+    Grid.OnCellEdited := nil;
+    for var EditorName in GridCellEditClasses do
+    begin
+      var Any := Grid.SetLabel(2, 2, '');
+      Any.EditClass := EditorName;
+      Chk.IsTrue(Grid.EditCell(2, 2), EditorName);
+      Chk.AreEqual(EditorName, string(Grid.Editor.ClassName));
+      Chk.IsTrue(Grid.Editor.Focused, EditorName + ' focused');
+      if Grid.Editor is TCheckBox then
+        TCheckBox(Grid.Editor).Checked := True;
+      Chk.IsTrue(Grid.EndEdit, EditorName + ' ended');
+      Chk.AreEqual(if EditorName = 'TCheckBox' then 'True' else '', Any.Caption, EditorName);
+    end;
+
+    { the cell deleted while it is edited, and the panel freed while a cell is edited }
+    Grid.EditCell(0, 0);
+    NameCell.Free;
+    Chk.IsTrue(Grid.Editor = nil, 'the cell is gone');
+    PartCell.EditClass := 'TNoSuchEditor';
+    var Raised := False;
+    try
+      Grid.EditCell(0, 1);
+    except
+      on EClassNotFound do
+        Raised := True;
+    end;
+    Chk.IsTrue(Raised, 'an unknown class is told');
+    Grid.EditCell(1, 1);
+    Grid.Free;
+  finally
+    Host.Free;
+  end;
+end;
+
+procedure TControlsTests.GridPanel_ControlStaysInItsCell;
+
+  procedure Inside(AGrid: TGridPanel; AControl: TControl; ACol, ARow: Integer; const AWhat: string);
+  begin
+    var Cell := AGrid.CellRect(ACol, ARow);
+    Chk.IsTrue((AControl.Left >= Cell.Left) and (AControl.Top >= Cell.Top) and
+      (AControl.Left + AControl.Width <= Cell.Right) and (AControl.Top + AControl.Height <= Cell.Bottom),
+      Format('%s: %d,%d %dx%d', [AWhat, Integer(AControl.Left), Integer(AControl.Top), Integer(AControl.Width),
+      Integer(AControl.Height)]));
+  end;
+
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    var Grid := TGridPanel.Create(Host);
+    Grid.Parent := Host;
+    Grid.SetBounds(0, 0, 400, 200);
+    { nothing is laid out before its window }
+    Host.HandleNeeded;
+    Grid.HandleNeeded;
+    Grid.SetGridSize(4, 4);
+
+    var Box := TEdit.Create(Host);
+    Box.Parent := Grid;
+    Grid.SetCell(Box, 1, 1);
+    var Whole := Grid.CellRect(1, 1);
+    var Taken := Box.BoundsRect;
+    Chk.IsTrue(Taken = Whole, Format('the whole cell: %d,%d,%d,%d for %d,%d,%d,%d', [Taken.Left, Taken.Top, Taken.Right,
+      Taken.Bottom, Whole.Left, Whole.Top, Whole.Right, Whole.Bottom]));
+
+    var Item := Grid.ControlCollection.FindByControl(Box);
+    Item.Margins.SetBounds(4, 5, 6, 7);
+    var Cell := Grid.CellRect(1, 1);
+    Chk.IsTrue(Box.BoundsRect = Rect(Cell.Left + MulDiv(4, Grid.CurrentPPI, 96), Cell.Top + MulDiv(5, Grid.CurrentPPI, 96),
+      Cell.Right - MulDiv(6, Grid.CurrentPPI, 96), Cell.Bottom - MulDiv(7, Grid.CurrentPPI, 96)), 'the margins');
+    Item.Margins.SetBounds(1000, 0, 1000, 500);
+    Inside(Grid, Box, 1, 1, 'margins larger than the cell');
+    Item.Margins.SetBounds(-50, -50, -50, -50);
+    Inside(Grid, Box, 1, 1, 'negative margins');
+    Item.Margins.SetBounds(0, 0, 0, 0);
+
+    { moved and sized by code: it stays }
+    Box.SetBounds(-30, 150, 900, 900);
+    Inside(Grid, Box, 1, 1, 'SetBounds');
+    Item.ControlAlign := gcaCenter;
+    Box.SetBounds(300, 0, 900, 20);
+    Inside(Grid, Box, 1, 1, 'centered');
+
+    { its own size comes back when the cell is wide enough again }
+    Box.Width := 60;
+    Chk.AreEqual(60, Integer(Box.Width));
+    Grid.Width := 100;
+    Chk.IsTrue(Box.Width <= 25);
+    Grid.Width := 400;
+    Chk.AreEqual(60, Integer(Box.Width));
+
+    { a label that grows with its text, an aligned panel }
+    var Text := TLabel.Create(Host);
+    Text.Parent := Grid;
+    Grid.SetCell(Text, 2, 2);
+    Text.Caption := StringOfChar('W', 200);
+    Inside(Grid, Text, 2, 2, 'label');
+    var Panel := TPanel.Create(Host);
+    Panel.Parent := Grid;
+    Panel.Align := alClient;
+    Grid.SetCell(Panel, 3, 3);
+    Inside(Grid, Panel, 3, 3, 'an aligned child');
+
+    { the lines stay seen around it }
+    Grid.GridLines := True;
+    Chk.IsTrue(Panel.Left > Grid.CellRect(3, 3).Left, 'the line on the left');
+    Chk.IsTrue(Panel.Left + Panel.Width < Grid.CellRect(3, 3).Right,
+      Format('the line on the right: %d+%d, %d', [Integer(Panel.Left), Integer(Panel.Width),
+      Integer(Grid.CellRect(3, 3).Right)]));
+
+    { the designer puts a control into the cell it was dropped on; a cell in use changes places; a cell with a color
+      stays when its control goes }
+    var Cells: IDesignCells;
+    Chk.IsTrue(Supports(Grid, IDesignCells, Cells), 'the designer finds cells');
+    Grid.SetLabel(0, 0, '').BackColor := clRed;
+    var At := Grid.CellRect(0, 0).CenterPoint;
+    Cells.DesignPlaceChild(Box, At.X, At.Y);
+    Inside(Grid, Box, 0, 0, 'dropped');
+    Chk.IsTrue(Grid.CellItemAt(0, 0).BackColor = clRed, 'the color stays under it');
+    At := Grid.CellRect(3, 3).CenterPoint;
+    Cells.DesignPlaceChild(Box, At.X, At.Y);
+    Inside(Grid, Box, 3, 3, 'swapped');
+    Inside(Grid, Panel, 0, 0, 'swapped with');
+    Panel.Free;
+    Chk.IsTrue(Grid.CellItemAt(0, 0).BackColor = clRed, 'and after it went');
+    Chk.IsTrue(Grid.CellItemAt(0, 0).Control = nil, 'no control left');
+  finally
+    Host.Free;
   end;
 end;
 

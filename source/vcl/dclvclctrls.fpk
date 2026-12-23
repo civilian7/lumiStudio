@@ -17,6 +17,7 @@ requires
 
 contains
   Vcl.Std.Design,
+  Vcl.GridPanel.Design,
   Vcl.ControlsReg;
 
 end.

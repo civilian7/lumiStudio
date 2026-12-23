@@ -274,6 +274,8 @@ type
     procedure Invalidate; virtual;
     { The window this control is drawn into (itself for a TWinControl). }
     function WindowControl: TWinControl;
+    { AControl is this control or somewhere inside it }
+    function HoldsControl(AControl: TControl): Boolean;
     function Focused: Boolean;
     procedure SetFocus; virtual;
     function CanFocus: Boolean;
@@ -461,6 +463,24 @@ var
 { LUMI_INPUT_TRACE=<file>: the mouse presses and releases windows get, and where they go, appended to the file }
 procedure InputTrace(const ALine: string);
 function InputTracing: Boolean;
+
+type
+  { A container that gives each child a cell of its own (TGridPanel), asked by the form designer: AChild was put at
+    AX, AY (the container's units) - it goes into the cell there; -1, -1: back into the cell it has. }
+  IDesignCells = interface
+    ['{6B0E7D1C-3C57-4B0D-9A43-1D5E0A7C52F8}']
+    procedure DesignPlaceChild(AChild: TControl; AX, AY: Integer);
+  end;
+
+  { A container whose Tab goes from cell to cell, a cell to edit no control yet (TGridPanel). }
+  ITabCells = interface
+    ['{0C9E5B52-7D0B-4A5E-8E7C-2B3B1B0E9D64}']
+    { False: it has no cells to edit, Tab goes by the tab order as everywhere }
+    function HasTabCells: Boolean;
+    { from AFrom inside it (nil: Tab comes in from outside) to the next stop; AStops: the window's stops in order.
+      False: there is none that way - Tab goes on past the container }
+    function MoveTab(AFrom: TControl; AStops: TList; ABackwards: Boolean): Boolean;
+  end;
 
 implementation
 
@@ -831,6 +851,14 @@ end;
 function TControl.FocusOnClick: Boolean;
 begin
   Result := True;
+end;
+
+function TControl.HoldsControl(AControl: TControl): Boolean;
+begin
+  var Around := AControl;
+  while Assigned(Around) and (Around <> Self) do
+    Around := Around.FParent;
+  Result := Assigned(Around);
 end;
 
 function TControl.CanFocus: Boolean;
@@ -1963,16 +1991,45 @@ begin
     CollectTabStops(if Assigned(FModalScope) then FModalScope else Self, L);
     if L.Count = 0 then
       Exit;
-    I := L.IndexOf(FFocused);
-    if ABackwards then
+    var Cells: ITabCells;
+    var From := FFocused;
+    I := L.IndexOf(From);
+    { from the innermost out: a container without a next stop leaves it to the one around it }
+    var Inside: TControl := nil;
+    var Around := From;
+    while Assigned(Around) do
     begin
-      if I <= 0 then I := L.Count - 1 else Dec(I);
-    end
-    else if (I < 0) or (I >= L.Count - 1) then
-      I := 0
-    else
-      Inc(I);
-    TControl(L[I]).SetFocus;
+      if Supports(Around, ITabCells, Cells) and Cells.HasTabCells then
+      begin
+        Inside := Around;
+        if Cells.MoveTab(From, L, ABackwards) then
+          Exit;
+      end;
+      Around := Around.FParent;
+    end;
+    for var Tried := 1 to L.Count do
+    begin
+      if ABackwards then
+      begin
+        if I <= 0 then I := L.Count - 1 else Dec(I);
+      end
+      else if (I < 0) or (I >= L.Count - 1) then
+        I := 0
+      else
+        Inc(I);
+      { past the container it leaves }
+      if not Assigned(Inside) or not Inside.HoldsControl(TControl(L[I])) then
+        Break;
+    end;
+    var Target := TControl(L[I]);
+    Around := Target;
+    while Assigned(Around) do
+    begin
+      if Supports(Around, ITabCells, Cells) and Cells.HasTabCells and Cells.MoveTab(nil, L, ABackwards) then
+        Exit;
+      Around := Around.FParent;
+    end;
+    Target.SetFocus;
   finally
     L.Free;
   end;
