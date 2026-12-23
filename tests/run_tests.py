@@ -213,7 +213,10 @@ for script, name, marker in [('rtl/math/run_math.py', 'math', 'MATH SUITE OK'), 
                              ('server/run_server.py', 'server', 'SERVER OK'),
                              ('server/run_supervisor.py', 'server supervisor', 'SUPERVISOR OK'),
                              ('server/run_admin.py', 'server administration', 'ADMIN OK'),
-                             ('server/run_console.py', 'server console', 'CONSOLE OK')]:
+                             ('server/run_console.py', 'server console', 'CONSOLE OK'),
+                             ('server/run_release.py', 'server releases', 'RELEASE OK'),
+                             ('server/run_project.py', 'service project', 'PROJECT OK'),
+                             ('server/run_debug.py', 'service project in the debugger', 'DEBUG OK')]:
     run = subprocess.run([sys.executable, '-I', str(ROOT / 'tests' / script)], capture_output=True, timeout=900,
                          creationflags=FLAGS)
     script_out = run.stdout.decode('utf-8', 'replace')

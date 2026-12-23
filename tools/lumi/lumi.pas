@@ -80,9 +80,9 @@ const
     and archives (lumicompress.dll); ripgrep searching many files (lumiripgrep.dll); script JavaScript without the screen (lumiquickjs.dll); net the sockets, nettls TLS (OpenSSL), nethttp the
     clients (TCP, HTTP, REST, WebSocket), netserver the HTTP and WebSocket servers, netapiclient the API client tool's, scriptnet a script's WebSocket
     (over script and nethttp); ai asking an AI service (over nethttp), aitesting the pretended one for tests; server the service contract and the server that runs services, serveradmin its
-    administration (lumiserverctl), serverconsole that one's web pages and serveropenapi the services' OpenAPI document; rtlwinx the Windows-only units
+    administration (lumiserverctl), serverconsole that one's web pages, serveropenapi the services' OpenAPI document and servertesting the host for their tests; rtlwinx the Windows-only units
     over rtl (registry, COM, shell interfaces, WinRT) }
-  PlatformPackages: array[0..49] of string = ('rtlwin', 'rtl', 'rtlwinx', 'dbrtl', 'dbsql', 'dataexport', 'dataexcel', 'compress', 'ripgrep', 'script', 'net', 'nettls', 'nethttp', 'netserver', 'netapiclient', 'scriptnet', 'ai', 'aitesting', 'dbrest', 'server', 'serveradmin', 'serverconsole', 'serveropenapi', 'vcl', 'vclctrls', 'vclgrid', 'vcldb',
+  PlatformPackages: array[0..50] of string = ('rtlwin', 'rtl', 'rtlwinx', 'dbrtl', 'dbsql', 'dataexport', 'dataexcel', 'compress', 'ripgrep', 'script', 'net', 'nettls', 'nethttp', 'netserver', 'netapiclient', 'scriptnet', 'ai', 'aitesting', 'dbrest', 'server', 'serveradmin', 'serverconsole', 'serveropenapi', 'servertesting', 'vcl', 'vclctrls', 'vclgrid', 'vcldb',
     'vclpivot', 'vclbarcode', 'vclboards', 'vcldock', 'vcleditor',
     'vcleditorcode', 'vcleditordiff', 'vcleditorsql', 'vcleditormd', 'vcleditordb', 'vcllottie', 'vclwebview', 'vclterminal', 'vclmermaid', 'vclscript', 'vclchart', 'vclx',
     'vclinspector', 'vclapp', 'vclxweb', 'vclai', 'designide', 'testing');
@@ -1594,7 +1594,7 @@ end;
 { the source of a package of the platform's (source\rtl, vcl, testing) }
 function PlatformDpk(const APackage: string): string;
 begin
-  for var Folder in ['rtl', 'data', 'net', 'ai', 'server', 'server\admin', 'server\console', 'server\openapi', 'vcl', 'testing'] do
+  for var Folder in ['rtl', 'data', 'net', 'ai', 'server', 'server\admin', 'server\console', 'server\openapi', 'server\testing', 'vcl', 'testing'] do
   begin
     Result := PlatformDir + 'source\' + Folder + '\' + APackage + '.fpk';
     if FileExists(Result) then
@@ -1932,7 +1932,7 @@ begin
   { and the RTL's units: a unit no longer built must not stay to be found }
   ClearDir(LibDir + 'rtl\');
   ClearDir(RedistDir);
-  Say('  lib: rtlwin, rtl, rtlwinx, dbrtl, dbsql, dataexport, dataexcel, compress, ripgrep, script, net, nettls, nethttp, netserver, netapiclient, scriptnet, ai, aitesting, dbrest, server, serveradmin, serverconsole, serveropenapi, vcl, vclctrls, vclgrid, vcldb, vcleditor*, vcllottie, vclwebview, vclterminal, vclmermaid, vclscript, vclchart, vclx, vclai, designide, testing -> ' + LibDir);
+  Say('  lib: rtlwin, rtl, rtlwinx, dbrtl, dbsql, dataexport, dataexcel, compress, ripgrep, script, net, nettls, nethttp, netserver, netapiclient, scriptnet, ai, aitesting, dbrest, server, serveradmin, serverconsole, serveropenapi, servertesting, vcl, vclctrls, vclgrid, vcldb, vcleditor*, vcllottie, vclwebview, vclterminal, vclmermaid, vclscript, vclchart, vclx, vclai, designide, testing -> ' + LibDir);
   { first the RTL's units (source\rtl) with the Windows API bindings (source\rtl\win32) they call through winrtl }
   Result := BuildRtl;
   if not Result then
@@ -2050,6 +2050,9 @@ begin
   if Result then
     Result := BuildPackage(PlatformDir + 'source\server\openapi\serveropenapi.fpk', '147C00000',
       ['@' + NetDir + '\net.cfg'], [LibDir, PlatformDir + 'source\server\openapi', NetDir]);
+  if Result then
+    Result := BuildPackage(PlatformDir + 'source\server\testing\servertesting.fpk', '147E00000',
+      ['@' + NetDir + '\net.cfg'], [LibDir, PlatformDir + 'source\server\testing', NetDir]);
   { the visual library: ui (the base), data, controls }
   if Result then
     Result := BuildControls;

@@ -137,7 +137,7 @@ class Server:
     """a server process of this test's own; only it is ever stopped"""
 
     def __init__(self, name, program=SERVER, package='customers.fpl', limits=None, databases=None, settings=None, auth=None,
-                 mode='run', services_folder=None, openapi=None):
+                 mode='run', services_folder=None, openapi=None, installation=None):
         self.folder = WORK / name
         self.folder.mkdir(parents=True)
         self.database = self.folder / 'erp.db'
@@ -159,7 +159,8 @@ class Server:
         self.config = self.folder / 'server.json'
         self.config.write_text(json.dumps(config), encoding='utf-8')
         command = [str(program), str(self.config)] if program == STATIC else \
-            [str(program), mode, str(self.config), '--services', str(services_folder or OUT / 'service')]
+            [str(program), mode, str(self.config), *(['--installation', str(installation)] if installation else
+                                                     ['--services', str(services_folder or OUT / 'service')])]
         self.output = self.folder / 'output.txt'
         with open(self.output, 'wb') as output:
             self.process = subprocess.Popen(command, stdout=output, stderr=subprocess.STDOUT, env=ENVIRONMENT,

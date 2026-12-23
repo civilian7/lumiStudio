@@ -37,6 +37,8 @@ type
     { no worker is started any more }
     FIsEnding: Boolean;
     FConfigFile, FLogFolder, FServicesFolder: string;
+    { the folder of the releases, '' for a server without; the one that was started last, its program }
+    FInstallation, FRelease, FProgram: string;
     FControl: TControlServer;
     { what the pipe's threads and the loop share }
     FGuard: TCriticalSection;
@@ -57,6 +59,10 @@ type
     procedure WriteStatus(AAnswer: TJsonObject);
     { the worker's own answer into AAnswer; False when it gives none }
     function AskWorker(const ACommand: string; AAnswer: TJsonObject; ATimeoutMs: Cardinal = 1000): Boolean;
+    { what current.txt names is what runs from here on; raises when that is not in order }
+    procedure ChooseRelease;
+    { its services folder; the pipe's threads ask while the loop chooses }
+    function Services: string;
     procedure DelayStart(ASeconds: Integer);
     { what the pipe asked for }
     procedure ReadWishes(out AMustStop, AMayStart: Boolean);
@@ -65,7 +71,8 @@ type
     procedure WorkerEnded(AWasStopped: Boolean);
     procedure WaitForChange;
   public
-    { raises when the configuration already has a supervisor }
+    { AServicesFolder may be an installation with releases (Server.Releases): the services are the release's then. Raises
+      when the configuration already has a supervisor }
     constructor Create(const AConfigFile, AServicesFolder, ALogFolder: string);
     destructor Destroy; override;
     { without a console the server runs all the same: the log says why }
@@ -96,6 +103,7 @@ uses
   Winapi.Windows,
   Server.Inspection,
   Server.Log,
+  Server.Releases,
   Server.Secrets,
   Server.StopSignal;
 {$ENDREGION}
@@ -163,6 +171,13 @@ begin
   inherited Create;
   FConfigFile := AConfigFile;
   FServicesFolder := AServicesFolder;
+  FProgram := ParamStr(0);
+  if IsInstallation(AServicesFolder) then
+  begin
+    FInstallation := AServicesFolder;
+    { one that is not in order is told when it is to start }
+    FServicesFolder := TPath.Combine(ReleaseFolder(FInstallation, CurrentRelease(FInstallation)), ReleaseServices);
+  end;
   FLogFolder := ALogFolder;
   FIsWanted := True;
   FGuard := TCriticalSection.Create;
@@ -200,7 +215,7 @@ begin
     if Fault <> '' then
       raise Exception.Create(Fault);
     if ConsoleClass <> nil then
-      FConsole := ConsoleClass.Create(FConfigFile, FServicesFolder);
+      FConsole := ConsoleClass.Create(FConfigFile, Services);
   except
     on E: Exception do
       TLog.Instance.Error('there is no console: ' + E.Message, LogTag);
@@ -243,6 +258,11 @@ begin
     AAnswer.L['processId'] := GetCurrentProcessId;
     AAnswer.S['config'] := FConfigFile;
     AAnswer.S['services'] := FServicesFolder;
+    if FInstallation <> '' then
+    begin
+      AAnswer.S['installation'] := FInstallation;
+      AAnswer.S['release'] := FRelease;
+    end;
     AAnswer.S['log'] := FLogFolder;
     AAnswer.I['restarts'] := FRestarts;
     if FHasEnded then
@@ -265,7 +285,7 @@ begin
   var FileName := AQuestion.S['file'];
   if (FileName = '') or (FileName <> ExtractFileName(FileName)) or FileName.Contains(':') then
     raise EArgumentException.Create('"file" must be a name without a path');
-  var Folder := ExcludeTrailingPathDelimiter(FServicesFolder) + (if AQuestion.B['next'] then NextFolder else '');
+  var Folder := ExcludeTrailingPathDelimiter(Services) + (if AQuestion.B['next'] then NextFolder else '');
 
   var Report := autofree (if ACommand = 'describe' then InspectPackage(TPath.Combine(Folder, FileName), Folder)
     else InspectConfig(TPath.Combine(ExtractFilePath(FConfigFile), FileName), Folder, AQuestion.B['databases']));
@@ -312,10 +332,42 @@ end;
 
 { the loop }
 
+function TSupervisor.Services: string;
+begin
+  FGuard.Enter;
+  try
+    Result := FServicesFolder;
+  finally
+    FGuard.Leave;
+  end;
+end;
+
+procedure TSupervisor.ChooseRelease;
+begin
+  var Name := CurrentRelease(FInstallation);
+  var Folder := ReleaseFolder(FInstallation, Name);
+  var Fault := FindReleaseFault(Folder);
+  if Fault <> '' then
+    raise Exception.CreateFmt('release %s: %s', [Name, Fault]);
+
+  FGuard.Enter;
+  try
+    FRelease := Name;
+    FServicesFolder := TPath.Combine(Folder, ReleaseServices);
+  finally
+    FGuard.Leave;
+  end;
+  { with a new release its base is new as well: this program stays the old one until it is started again }
+  FProgram := TPath.Combine(Folder, ServerProgram);
+  TLog.Instance.Info('release ' + Name, LogTag);
+end;
+
 procedure TSupervisor.StartWorker;
 begin
-  var CommandLine := Format('"%s" worker "%s" --services "%s"', [ParamStr(0), FConfigFile,
-    ExcludeTrailingPathDelimiter(FServicesFolder)]);
+  if FInstallation <> '' then
+    ChooseRelease;
+  var CommandLine := Format('"%s" worker "%s" --services "%s"', [FProgram, FConfigFile,
+    ExcludeTrailingPathDelimiter(Services)]);
   if FLogFolder <> '' then
     CommandLine := CommandLine + Format(' --log "%s"', [ExcludeTrailingPathDelimiter(FLogFolder)]);
   FWorker := TWorkerProcess.Create(CommandLine, ExtractFilePath(FConfigFile));
