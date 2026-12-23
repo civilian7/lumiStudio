@@ -116,6 +116,7 @@ type
     ///   해싱하므로 무엇이 들어와도 역참조하지 않는다.
     /// </remarks>
     FOwnData: TDictionary<NativeUInt, Boolean>;
+    FPlaceSorted: Boolean;
   protected
     /// <summary>이 인덱스의 부가 정보만 해제한다(남의 객체는 건드리지 않는다).</summary>
     procedure FreeOwnData(AIndex: Integer);
@@ -123,6 +124,11 @@ type
     constructor Create;
     destructor Destroy; override;
 
+    /// <summary>항목을 추가한다. 콤보의 <c>Sorted</c> 가 켜져 있으면 끝이 아니라 <b>제 순서 자리</b>에 넣는다.</summary>
+    /// <returns>실제로 들어간 인덱스.</returns>
+    function  AddObject(const AName: string; AObject: TObject): Integer; override;
+    /// <summary><see cref="AddObject"/> 와 같되 딸린 객체가 없다.</summary>
+    function  Add(const AName: string): Integer; override;
     /// <summary>이 목록이 소유할 부가 정보와 함께 항목을 추가한다.</summary>
     /// <param name="AName">표시 문자열.</param>
     /// <param name="AData">이 목록이 소유할 부가 정보. <c>nil</c> 이면 소유 등록을 하지 않는다.</param>
@@ -214,6 +220,8 @@ type
       const ARect: TRect; ASelected, AHover: Boolean; var AHandled: Boolean);
     procedure SetOwnerDraw(AValue: Boolean);
     procedure SetItems(AValue: TComboStrings);
+    function  GetSorted: Boolean;
+    procedure SetSorted(AValue: Boolean);
     procedure SetDropDownColumns(AValue: TStringList);
     procedure SetStyle(AValue: TComboStyle);
     procedure SetDropDownItemHeight(AValue: Integer);
@@ -452,6 +460,12 @@ type
     { Items(TStringList)는 세터가 있어야 스트리밍된다 — 디자이너에서 목록을 넣을 수 있게 한다. }
     /// <summary>항목 목록. <c>AddObject</c> 로 앱 객체를 함께 담아도 안전합니다.</summary>
     property Items: TComboStrings read FItems write SetItems stored IsItemsStored;
+    /// <summary>항목을 글자 순서로 둘지(기본 <c>False</c>). 켜면 있던 항목을 정렬하고, 뒤에 추가하는 항목도 제자리에 넣는다.</summary>
+    /// <remarks>
+    ///   고른 항목은 자리가 바뀌어도 그대로 골라져 있다. 대소문자는 가리지 않는다.
+    ///   주의: <c>Items.Insert</c> 와 <c>Items[I] := …</c> 는 준 자리를 그대로 지킨다(델파이와 같다).
+    /// </remarks>
+    property Sorted: Boolean read GetSorted write SetSorted default False;
     /// <summary>선택된 항목의 인덱스. 목록에 없는 값이 들어 있으면 -1.</summary>
     /// <remarks>
     ///   대입하면 그 항목의 <b>이름</b>이 Text 가 됩니다. -1 이면 Text 를 비웁니다.
@@ -588,6 +602,30 @@ begin
   FOwnData.Free;
 
   inherited;
+end;
+
+function TComboStrings.Add(const AName: string): Integer;
+begin
+  Result := AddObject(AName, nil);
+end;
+
+function TComboStrings.AddObject(const AName: string; AObject: TObject): Integer;
+begin
+  if not FPlaceSorted then
+    Exit(inherited AddObject(AName, AObject));
+
+  { 같은 글자 뒤에 — 넣은 순서가 남는다 }
+  Result := 0;
+  var After := Count;
+  while Result < After do
+  begin
+    var Middle := (Result + After) div 2;
+    if DoCompareText(Strings[Middle], AName) <= 0 then
+      Result := Middle + 1
+    else
+      After := Middle;
+  end;
+  InsertItem(Result, AName, AObject);
 end;
 
 function TComboStrings.AddOwnData(const AName: string; AData: TComboItemData): Integer;
@@ -730,6 +768,21 @@ end;
 procedure TCustomComboBox.SetItems(AValue: TComboStrings);
 begin
   FItems.Assign(AValue);
+end;
+
+function TCustomComboBox.GetSorted: Boolean;
+begin
+  Result := FItems.FPlaceSorted;
+end;
+
+procedure TCustomComboBox.SetSorted(AValue: Boolean);
+begin
+  if FItems.FPlaceSorted = AValue then
+    Exit;
+
+  FItems.FPlaceSorted := AValue;
+  if AValue then
+    FItems.Sort;
 end;
 
 function TCustomComboBox.IsItemsStored: Boolean;

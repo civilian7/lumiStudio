@@ -31,6 +31,7 @@ uses
   Vcl.ItemSearch,
   Vcl.Themes,
   Vcl.EditTarget,     { IEditTarget }
+  Vcl.Edit,
   Vcl.UIAProvider,
   Vcl.Color;
 {$ENDREGION}
@@ -209,6 +210,11 @@ type
     property Seq: Integer read FSeq;
   end;
 
+  /// <summary>항목 이름을 고치기 직전. <c>AAllowEdit</c> 를 <c>False</c> 로 주면 편집기가 뜨지 않는다.</summary>
+  TListViewEditingEvent = procedure(ASender: TObject; AItem: TListItem; var AAllowEdit: Boolean) of object;
+  /// <summary>항목 이름을 고친 뒤, <c>Caption</c> 에 넣기 전. <c>AText</c> 를 바꾸면 그 글자가 들어간다.</summary>
+  TListViewEditedEvent = procedure(ASender: TObject; AItem: TListItem; var AText: string) of object;
+
   /// <summary>
   ///   <see cref="TListItem"/> 의 컬렉션. 폼 디자이너에서 항목을 만들고 편집할 수 있습니다.
   /// </summary>
@@ -323,8 +329,17 @@ type
 
     FOnItemDblClick: TListItemEvent;
     FOnItemMoved: TListItemEvent;
+    FAllowItemEdit: Boolean;
+    FEditItem: TListItem;          { 이름을 고치는 중인 항목(nil=없음) }
+    FItemEditor: TEdit;            { 처음 고칠 때 만든다 }
+    FOnEdited: TListViewEditedEvent;
+    FOnEditing: TListViewEditingEvent;
     FOnSelect: TNotifyEvent;
 
+    procedure FinishItemEdit(AAccept, ARefocus: Boolean);
+    function  ItemCaptionRect(AIndex: Integer): TRect;
+    procedure ItemEditorExit(Sender: TObject);
+    procedure ItemEditorKeyDown(Sender: TObject; var AKey: Word; AShift: TShiftState);
     procedure CMMouseLeave(var AMsg: TMessage); message CM_MOUSELEAVE;
     function  ColAtX(AX: Integer): Integer;
     function  GetCellColCount: Integer;
@@ -457,6 +472,7 @@ type
     procedure MouseMove(AShift: TShiftState; AX, AY: Integer); override;
     procedure MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure Resize; override;
+    procedure Scrolled; override;
     function  ScrollViewportRect: TRect; override;
 
     /// <summary>
@@ -468,6 +484,14 @@ type
     function  ItemIconBitmap(AIndex: Integer): ID2D1Bitmap; virtual;
   public
     constructor Create(AOwner: TComponent); override;
+    /// <summary>항목 이름을 그 자리에서 고치기 시작한다(F2 와 같다). <see cref="AllowItemEdit"/> 가 꺼져 있으면 아무 일도 없다.</summary>
+    /// <param name="AIndex">고칠 항목. 화면 밖이면 보이게 스크롤한다.</param>
+    procedure BeginItemEdit(AIndex: Integer);
+    /// <summary>이름 편집을 끝낸다.</summary>
+    /// <param name="AAccept"><c>True</c> 면 고친 이름을 넣고, <c>False</c> 면 버린다.</param>
+    procedure EndItemEdit(AAccept: Boolean);
+    /// <summary>항목 이름을 고치는 중인가.</summary>
+    function  IsEditing: Boolean;
     destructor Destroy; override;
 
     /// <summary>
@@ -801,6 +825,13 @@ type
     ///   사용자가 끌어서 항목을 옮긴 <b>뒤</b> 발생합니다. 인자는 <b>놓인 자리</b>입니다.
     /// </summary>
     property OnItemMoved: TListItemEvent read FOnItemMoved write FOnItemMoved;
+    /// <summary>F2 로 항목 이름(첫 칸)을 그 자리에서 고칠 수 있는지(기본 <c>False</c>).</summary>
+    /// <remarks>Enter 나 다른 곳을 누르면 넣고 Esc 면 버린다. 코드에서는 <see cref="BeginItemEdit"/>.</remarks>
+    property AllowItemEdit: Boolean read FAllowItemEdit write FAllowItemEdit default False;
+    /// <summary>이름을 고치기 직전. 막을 수 있다.</summary>
+    property OnEditing: TListViewEditingEvent read FOnEditing write FOnEditing;
+    /// <summary>이름을 고친 뒤, 넣기 전. 글자를 바꿀 수 있다.</summary>
+    property OnEdited: TListViewEditedEvent read FOnEdited write FOnEdited;
   end;
 
   [ComponentPlatforms(pfidWindows)]
@@ -1125,6 +1156,7 @@ end;
 
 destructor TCustomListView.Destroy;
 begin
+  FEditItem := nil;
   FreeAndNil(FImagesLink);
   FreeAndNil(FItems);
   FreeAndNil(FColumns);
@@ -1965,6 +1997,14 @@ begin
       FOnItemDblClick(Self, FSelectedIndex);
     end;
     AKey := 0;
+
+    Exit;
+  end;
+
+  if (AKey = VK_F2) and FAllowItemEdit and (FSelectedIndex >= 0) then
+  begin
+    AKey := 0;
+    BeginItemEdit(FSelectedIndex);
 
     Exit;
   end;
@@ -3158,9 +3198,126 @@ begin
   DrawBorder;
 end;
 
+function TCustomListView.ItemCaptionRect(AIndex: Integer): TRect;
+begin
+  Result := ItemClientRect(AIndex);
+  var LPad := MulDiv(TEXT_PAD_LOGICAL, CurrentPPI, 96);
+  case FViewStyle of
+    lvsReport:
+    begin
+      if FColumns.Count = 0 then
+        Exit(TRect.Empty);
+
+      var LLeft := RowNumberGutter - ScrollLeft;
+      Result.Right := Min(ClientWidth, LLeft + MulDiv(FColumns[0].Width, CurrentPPI, 96));
+      Result.Left := Max(0, LLeft + LPad + CheckBoxWidth + ItemIconWidth(AIndex));
+    end;
+    lvsLargeIcon:
+      Result.Top := Result.Top + GetLargeIconSize + MulDiv(CELL_PAD_LOGICAL, CurrentPPI, 96) * 2;
+  else
+    Result.Left := Result.Left + LPad + ItemIconWidth(AIndex);
+  end;
+end;
+
+procedure TCustomListView.BeginItemEdit(AIndex: Integer);
+begin
+  { 고치던 것이 있으면 먼저 넣는다 — 그 이벤트가 목록을 바꿀 수 있으므로 번호는 그 뒤에 본다 }
+  EndItemEdit(True);
+  if not FAllowItemEdit or (AIndex < 0) or (AIndex >= FItems.Count) then
+    Exit;
+
+  var LItem := FItems[AIndex];
+  var LAllowed := True;
+  if Assigned(FOnEditing) then
+    FOnEditing(Self, LItem, LAllowed);
+  if not LAllowed or (AIndex >= FItems.Count) or (FItems[AIndex] <> LItem) then
+    Exit;
+
+  EnsureVisible(AIndex);
+  var LPlace := ItemCaptionRect(AIndex);
+  if LPlace.IsEmpty then
+    Exit;
+
+  if FItemEditor = nil then
+  begin
+    FItemEditor := TEdit.Create(Self);
+    FItemEditor.Visible := False;
+    FItemEditor.Parent := Self;
+    FItemEditor.Standalone := False;
+    FItemEditor.ShowClearButton := False;
+    { 폼의 기본 단추·취소 단추가 먼저 가져가지 않게 }
+    FItemEditor.SpecialKeys := [eskReturn, eskEscape];
+    FItemEditor.OnExit := ItemEditorExit;
+    FItemEditor.OnKeyDown := ItemEditorKeyDown;
+  end;
+
+  FItemEditor.Text := LItem.Caption;
+  FItemEditor.BoundsRect := LPlace;
+  FItemEditor.Visible := True;
+  FEditItem := LItem;
+  if FItemEditor.CanFocus then
+    FItemEditor.SetFocus;
+  FItemEditor.SelectAll;
+end;
+
+procedure TCustomListView.EndItemEdit(AAccept: Boolean);
+begin
+  FinishItemEdit(AAccept, Assigned(FItemEditor) and FItemEditor.Focused);
+end;
+
+procedure TCustomListView.FinishItemEdit(AAccept, ARefocus: Boolean);
+begin
+  if FEditItem = nil then
+    Exit;
+
+  { 먼저 뗀다 — 편집기를 감추면 OnExit 가 여기로 다시 온다. 버릴 때는 항목이 이미 없을 수 있어 건드리지 않는다 }
+  var LItem := FEditItem;
+  FEditItem := nil;
+  var LText := FItemEditor.Text;
+  FItemEditor.Visible := False;
+
+  if AAccept and (LText <> LItem.Caption) then
+  begin
+    if Assigned(FOnEdited) then
+      FOnEdited(Self, LItem, LText);
+    LItem.Caption := LText;
+  end;
+
+  { 다른 컨트롤로 옮겨 가는 중이면 포커스를 도로 뺏지 않는다 }
+  if ARefocus and CanFocus then
+    SetFocus;
+end;
+
+function TCustomListView.IsEditing: Boolean;
+begin
+  Result := Assigned(FEditItem);
+end;
+
+procedure TCustomListView.ItemEditorExit(Sender: TObject);
+begin
+  FinishItemEdit(True, False);
+end;
+
+procedure TCustomListView.ItemEditorKeyDown(Sender: TObject; var AKey: Word; AShift: TShiftState);
+begin
+  if (AKey <> VK_RETURN) and (AKey <> VK_ESCAPE) then
+    Exit;
+
+  var LAccept := AKey = VK_RETURN;
+  AKey := 0;
+  EndItemEdit(LAccept);
+end;
+
+procedure TCustomListView.Scrolled;
+begin
+  inherited;
+  EndItemEdit(True);
+end;
+
 procedure TCustomListView.Resize;
 begin
   inherited;
+  EndItemEdit(True);
   UpdateLayout;
 end;
 
@@ -3997,6 +4154,9 @@ begin
     Invalidate;
     Exit;
   end;
+
+  { 항목이 늘거나 줄거나 옮겨졌다 — 편집기 자리도, 고치던 항목이 남아 있는지도 알 수 없다 }
+  EndItemEdit(False);
 
   { 주의: 현재 항목은 <b>번호</b>로 들고, 강조는 항목의 Selected 표시를 본다. 앞쪽 항목을 지우거나 끼우면 표시는 항목을
     따라가는데 번호는 그대로라, 강조는 C 에 있는데 Selected 는 D 를 돌려준다(앱의 「선택 항목 삭제」 가 D 를 지운다).

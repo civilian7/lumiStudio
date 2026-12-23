@@ -33,6 +33,8 @@ type
   TCustomCheckBox = class(TButtonControl, IAccessibleControl, IErrorState, IValidatable)
   private
     FAllowGrayed: Boolean;
+    FAlignment: TLeftRight;
+    FWordWrap: Boolean;
     { 주의: <c>Caption</c> 의 <b>캐시</b>다 — 여기에 직접 쓰지 마라. 값의 주인은
       <c>TControl.Caption</c> 이고 갱신은 <see cref="CMTextChanged"/> 한 곳뿐이다.
       그리기 경로가 프레임마다 <c>WM_GETTEXT</c> 왕복을 하지 않게 두는 것이 전부다. }
@@ -56,6 +58,8 @@ type
 
     procedure CMTextChanged(var AMsg: TMessage); message CM_TEXTCHANGED;
     procedure FocusBorderChanged(ASender: TObject);
+    procedure SetAlignment(AValue: TLeftRight);
+    procedure SetWordWrap(AValue: Boolean);
     function  GetChecked: Boolean;
     function  GetShowFocusRect: Boolean;
     procedure SetChecked(AValue: Boolean);
@@ -126,6 +130,10 @@ type
     ///   옆에 표시할 텍스트. <c>LangKey</c> 를 지정하면 언어 전환 때 덮어쓰입니다.
     /// </summary>
     property Caption;
+    /// <summary>글자를 표식의 어느 쪽에 둘지. 기본 <c>taRightJustify</c>(글자가 오른쪽) — 델파이와 같다.</summary>
+    property Alignment: TLeftRight read FAlignment write SetAlignment default taRightJustify;
+    /// <summary>긴 글자를 여러 줄로 그릴지. 높이는 저절로 늘지 않는다 — <c>Height</c> 를 넉넉히 준다.</summary>
+    property WordWrap: Boolean read FWordWrap write SetWordWrap default False;
     /// <summary>
     ///   부분 선택(<c>cbGrayed</c>)을 허용할지. <c>True</c> 면 클릭이 3단으로 순환합니다.
     /// </summary>
@@ -204,6 +212,8 @@ type
     { 주의: <c>Caption</c> 의 캐시 — 주인은 <c>TControl.Caption</c>, 갱신은 <see cref="CMTextChanged"/> 뿐. }
     FCaption: string;
     FChecked: Boolean;
+    FAlignment: TLeftRight;
+    FWordWrap: Boolean;
     FFocusBorder: TBorder;
     FGroupIndex: Integer;
     FLangKey: string;
@@ -211,6 +221,8 @@ type
 
     procedure CMTextChanged(var AMsg: TMessage); message CM_TEXTCHANGED;
     procedure FocusBorderChanged(ASender: TObject);
+    procedure SetAlignment(AValue: TLeftRight);
+    procedure SetWordWrap(AValue: Boolean);
     function  GetShowFocusRect: Boolean;
     procedure SetChecked(AValue: Boolean);
     procedure SetFocusBorder(const AValue: TBorder);
@@ -285,6 +297,10 @@ type
     ///   옆에 표시할 텍스트. <c>LangKey</c> 를 지정하면 언어 전환 때 덮어쓰입니다.
     /// </summary>
     property Caption;
+    /// <summary>글자를 표식의 어느 쪽에 둘지. 기본 <c>taRightJustify</c>(글자가 오른쪽) — 델파이와 같다.</summary>
+    property Alignment: TLeftRight read FAlignment write SetAlignment default taRightJustify;
+    /// <summary>긴 글자를 여러 줄로 그릴지. 높이는 저절로 늘지 않는다 — <c>Height</c> 를 넉넉히 준다.</summary>
+    property WordWrap: Boolean read FWordWrap write SetWordWrap default False;
     /// <summary>
     ///   선택 상태. True 로 만들면 같은 <see cref="GroupIndex"/> 의 형제가 모두 꺼집니다.
     /// </summary>
@@ -613,6 +629,7 @@ begin
 
   { 포커스 테두리 — <see cref="FocusBorder"/> 로 모양·표시 여부를 바꿀 수 있다. }
   FFocusBorder := TBorder.Create(Self);
+  FAlignment := taRightJustify;
   { 주의: <b>키보드 포커스 표시는 기본으로 켠다</b>. 꺼 두면 Tab 으로 와도
     <b>화면이 한 점도 안 바뀌어</b> 「탭스톱이 안 된다」로 오해된다 — 포커스는 정상적으로
     오는데 보이지만 않는 것이다. 눈에 안 보이는 포커스는 키보드로 쓰는 사람에게 없는 것과 같다.
@@ -631,6 +648,24 @@ begin
   { inherited 소멸 중 FFocusBorder 접근 가능성에 대비해 inherited 이후에 해제한다
     (TBorderedControl 과 같은 순서). }
   FreeAndNil(FFocusBorder);
+end;
+
+procedure TCustomCheckBox.SetAlignment(AValue: TLeftRight);
+begin
+  if FAlignment = AValue then
+    Exit;
+
+  FAlignment := AValue;
+  Invalidate;
+end;
+
+procedure TCustomCheckBox.SetWordWrap(AValue: Boolean);
+begin
+  if FWordWrap = AValue then
+    Exit;
+
+  FWordWrap := AValue;
+  Invalidate;
 end;
 
 procedure TCustomCheckBox.FocusBorderChanged(ASender: TObject);
@@ -810,7 +845,7 @@ begin
   var LBox := MulDiv(LGlyphBase, FCurrentPPI, 96);
   var LGap := MulDiv(CHK_TEXT_GAP, FCurrentPPI, 96);
 
-  LBoxX := 0;
+  LBoxX := if FAlignment = taLeftJustify then Width - LBox else 0;
   LBoxY := (Height - LBox) div 2;
   LBoxRect := Rect(LBoxX, LBoxY, LBoxX + LBox, LBoxY + LBox);
 
@@ -831,13 +866,13 @@ begin
   if FCaption <> '' then
   begin
     StyleApplyFont(LStyle);
-    LTextRect := Rect(LBox + LGap, 0, Width, Height);
+    LTextRect := if FAlignment = taLeftJustify then Rect(0, 0, Width - LBox - LGap, Height) else Rect(LBox + LGap, 0, Width, Height);
 
     var LTextDraw: Boolean;
     var LTextCol := StyleTextColor(LStyle, Theme('text'), LTextDraw);
     if LTextDraw then
     begin
-      D2D.DrawTextRect(LTextRect, FCaption, taLeftJustify, LTextCol);
+      D2D.DrawTextRect(LTextRect, FCaption, taLeftJustify, LTextCol, 1.0, 4, not FWordWrap);
     end;
   end;
 
@@ -861,7 +896,7 @@ begin
 
     if FCaption <> '' then
     begin
-      var LFocusRect := Rect(LBox + LGap - 2, 1, Width - 1, Height - 1);
+      var LFocusRect := if FAlignment = taLeftJustify then Rect(1, 1, Width - LBox - LGap + 2, Height - 1) else Rect(LBox + LGap - 2, 1, Width - 1, Height - 1);
       { 주의: 기본(실선 1px)이면 가는 점선 초점 사각으로 그린다 — 키보드로 옮겨 다닐 때 "여기"임을 알리는
         표식이지 테두리가 아니다. 실선은 입력칸 테두리와 같은 무게라 눈에 띄지 않는다.
         앱이 FocusBorder.Style 을 바꿨으면 그대로 따른다. }
@@ -1099,6 +1134,7 @@ begin
 
   { 포커스 테두리 — <see cref="FocusBorder"/> 로 모양·표시 여부를 바꿀 수 있다. }
   FFocusBorder := TBorder.Create(Self);
+  FAlignment := taRightJustify;
   { 주의: <b>키보드 포커스 표시는 기본으로 켠다</b>. 꺼 두면 Tab 으로 와도
     <b>화면이 한 점도 안 바뀌어</b> 「탭스톱이 안 된다」로 오해된다 — 포커스는 정상적으로
     오는데 보이지만 않는 것이다. 눈에 안 보이는 포커스는 키보드로 쓰는 사람에게 없는 것과 같다.
@@ -1124,6 +1160,24 @@ end;
 procedure TRadioButton.SetShowFocusRect(AValue: Boolean);
 begin
   FFocusBorder.Visible := AValue;
+end;
+
+procedure TRadioButton.SetAlignment(AValue: TLeftRight);
+begin
+  if FAlignment = AValue then
+    Exit;
+
+  FAlignment := AValue;
+  Invalidate;
+end;
+
+procedure TRadioButton.SetWordWrap(AValue: Boolean);
+begin
+  if FWordWrap = AValue then
+    Exit;
+
+  FWordWrap := AValue;
+  Invalidate;
 end;
 
 procedure TRadioButton.FocusBorderChanged(ASender: TObject);
@@ -1281,7 +1335,7 @@ begin
   var LGap := MulDiv(RB_TEXT_GAP, FCurrentPPI, 96);
 
   LR := LCircle div 2;
-  LCX := LR;
+  LCX := if FAlignment = taLeftJustify then Width - LCircle + LR else LR;
   LCY := Height div 2;
 
   { 주의: 글리프는 Vcl.Glyphs 가 단일 출처다 — 체크박스와 같은 규칙(채움 + 흰 표식)을 따른다. }
@@ -1292,13 +1346,13 @@ begin
   if FCaption <> '' then
   begin
     StyleApplyFont(LStyle);
-    LTextRect := Rect(LCircle + LGap, 0, Width, Height);
+    LTextRect := if FAlignment = taLeftJustify then Rect(0, 0, Width - LCircle - LGap, Height) else Rect(LCircle + LGap, 0, Width, Height);
 
     var LTextDraw: Boolean;
     var LTextCol := StyleTextColor(LStyle, Theme('text'), LTextDraw);
     if LTextDraw then
     begin
-      D2D.DrawTextRect(LTextRect, FCaption, taLeftJustify, LTextCol);
+      D2D.DrawTextRect(LTextRect, FCaption, taLeftJustify, LTextCol, 1.0, 4, not FWordWrap);
     end;
   end;
 
@@ -1319,7 +1373,7 @@ begin
       LFbR := MulDiv(FFocusBorder.CornerRadius, FCurrentPPI, 96);
     end;
 
-    var LFocusRect := Rect(LCircle + LGap - 2, 1, Width - 1, Height - 1);
+    var LFocusRect := if FAlignment = taLeftJustify then Rect(1, 1, Width - LCircle - LGap + 2, Height - 1) else Rect(LCircle + LGap - 2, 1, Width - 1, Height - 1);
     { 기본(실선 1px)이면 가는 점선 초점 사각 — 체크박스와 같은 규칙(그쪽 주석 참조). }
     if (FFocusBorder.Style = blsSolid) and (FFocusBorder.Width <= 1) then
     begin

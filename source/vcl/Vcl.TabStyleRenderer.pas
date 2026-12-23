@@ -66,6 +66,9 @@ type
     tpRight
   );
 
+  /// <summary>사용자가 다른 탭으로 옮기기 직전. <c>AAllowChange</c> 를 <c>False</c> 로 주면 옮기지 않는다.</summary>
+  TTabChangingEvent = procedure(ASender: TObject; var AAllowChange: Boolean) of object;
+
   /// <summary>
   ///   모양을 그리는 데 필요한 수치. 컨트롤마다 프로퍼티 이름이 달라 레코드로 받는다.
   /// </summary>
