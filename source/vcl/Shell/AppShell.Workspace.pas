@@ -372,6 +372,8 @@ type
     FShellIntf: IAppShell;
     FShowNewHosts: Boolean;
     FTearOff: Boolean;
+    FTabListButton: Boolean;
+    FTabMarginStart: Integer;
     FViews: TObjectDictionary<Integer, TWorkspaceHostView>;
     FWindows: TDictionary<Integer, TWorkspaceWindow>;
     FOnCreateScreen: TWorkspaceCreateScreenEvent;
@@ -382,6 +384,10 @@ type
     FOnStatusText: TWorkspaceStatusEvent;
     FOnWindowCreated: TWorkspaceWindowEvent;
     FOnWindowDestroying: TWorkspaceWindowEvent;
+    procedure SetTabListButton(AValue: Boolean);
+    procedure SetTabMarginStart(AValue: Integer);
+    procedure StyleGroup(AGroup: TWorkspaceGroup);
+    procedure StyleGroups;
     procedure AddCommands;
     procedure ApplyDrop(AView: TWorkspaceHostView; const AKey: string; const ADrop: TDropSpec);
     procedure ApplyLanguage;
@@ -588,6 +594,10 @@ type
     property FloatingStatusBar: Boolean read FFloatingStatusBar write FFloatingStatusBar default True;
     /// <summary>워크스페이스 방식(기본 <c>wsmSplit</c>).</summary>
     property Mode: TWorkspaceMode read FMode write FMode default wsmSplit;
+    /// <summary>탭이 넘칠 때 목록 단추를 보인다(기본 True).</summary>
+    property TabListButton: Boolean read FTabListButton write SetTabListButton default True;
+    /// <summary>첫 탭 앞의 여백(96DPI 논리 픽셀, 기본 8).</summary>
+    property TabMarginStart: Integer read FTabMarginStart write SetTabMarginStart default 8;
     /// <summary>탭을 떼어 떠 있는 창으로 만들 수 있는가(기본 True).</summary>
     property TearOff: Boolean read FTearOff write FTearOff default True;
     /// <summary>열지 못한 패키지 화면을 싣는 손(패키지 관리자).</summary>
@@ -671,6 +681,7 @@ uses
   System.Lang,
   System.Log,
   Vcl.PopupControl,
+  Vcl.Themes,
   AppShell.Api.Vcl;
 {$ENDREGION}
 
@@ -1023,7 +1034,7 @@ begin
   { 탭마다 닫기(활성·마우스가 올라간 탭) — 닫기는 DoBeforeTabClose 를 거쳐 화면의 CanClose 를 묻는다.
     넘치면 목록 단추로 고른다. }
   TabCloseStyle := tcsActiveOrHover;
-  ShowTabListButton := True;
+  TabListOnOverflow := True;
   FNormalStyle := TabStyle;
   if AView.SingleScreen then
   begin
@@ -1650,6 +1661,10 @@ begin
         begin
           LGroup := TWorkspaceGroup.CreateGroup(Self);
           LGroup.Parent := FBody;
+          if Assigned(FWorkspace) then
+          begin
+            FWorkspace.StyleGroup(LGroup);
+          end;
         end;
 
         LGroup.FGroupId := LId;
@@ -2347,6 +2362,8 @@ begin
   inherited Create(AOwner);
   FMode := wsmSplit;
   FTearOff := True;
+  FTabListButton := True;
+  FTabMarginStart := 8;
   FFloatingCloseReturnsScreens := True;
   FFloatingStatusBar := True;
   FShowNewHosts := True;
@@ -3208,10 +3225,46 @@ begin
     LSheet.FMenuId := FPending.MenuId;
   end;
 
+  { 바탕은 TPageControl.AddTab 이 주는 것과 같다 — 여기서는 시트를 직접 만들어 붙이므로 스스로 준다. }
+  LSheet.Color := Theme('bg');
   LSheet.Caption := AScreenId;
   LView.FSheets.Add(LKey, LSheet);
   Result := TWorkspaceScreenHost.Create(Self, AWindowId, LSheet);
   LView.SyncFromTree;
+end;
+
+procedure TShellWorkspace.StyleGroup(AGroup: TWorkspaceGroup);
+begin
+  AGroup.ShowTabListButton := FTabListButton;
+  AGroup.TabMarginStart := FTabMarginStart;
+end;
+
+procedure TShellWorkspace.StyleGroups;
+begin
+  { 메인은 목록에 자리만 있다(nil) — ViewOf 가 자신을 돌려준다 }
+  for var LId in FViews.Keys do
+  begin
+    var LView := ViewOf(LId);
+    if Assigned(LView) then
+    begin
+      for var LGroup in LView.FGroups.Values do
+      begin
+        StyleGroup(LGroup);
+      end;
+    end;
+  end;
+end;
+
+procedure TShellWorkspace.SetTabListButton(AValue: Boolean);
+begin
+  FTabListButton := AValue;
+  StyleGroups;
+end;
+
+procedure TShellWorkspace.SetTabMarginStart(AValue: Integer);
+begin
+  FTabMarginStart := AValue;
+  StyleGroups;
 end;
 
 procedure TShellWorkspace.ShowNotification(const AText: string; AKind: TNotifyKind);

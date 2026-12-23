@@ -77,6 +77,7 @@ type
     procedure Close_ReturnsScreensToMain;
     procedure Close_WithScreens_CanCloseVetoKeepsHost;
     procedure Empty_FloatingHost_AutoCloses;
+    procedure Looks_SheetTabsAndSearchBox;
     procedure Main_CloseQuery_AsksAllHosts;
     procedure Merge_WholeTreeIntoOtherHost;
     procedure Drop_Resolve_StripBodyEdgesOutside;
@@ -110,6 +111,7 @@ uses
   AppShell.Api,
   AppShell.Api.Contrib,
   AppShell.Workspace.Window,
+  Vcl.Themes,
   Vcl.PageControl;
 {$ENDREGION}
 
@@ -448,6 +450,31 @@ begin
   Assert.IsNull(FWs.ViewOf(LHost));
   Assert.AreEqual(0, FWs.HostOf(A));
   Assert.AreEqual(0, Integer(Length(FWs.AllScreens)));
+end;
+
+{ a sheet has the page control's colour, the tabs follow the workspace's options, and a window has a search box only for
+  a command palette }
+procedure TShellWorkspaceTests.Looks_SheetTabsAndSearchBox;
+begin
+  FWs.TabMarginStart := 0;
+  var A := FWs.OpenScreen('STATE');
+  var B := FWs.OpenScreen('PLAIN');
+  var LGroup := FWs.Group(FWs.Tree.GroupIds[0]);
+  Assert.IsNotNull(LGroup, '그룹');
+  Assert.IsNotNull(LGroup.ActiveSheet, '시트');
+  Assert.AreEqual(Integer(Theme('bg')), Integer(LGroup.ActiveSheet.Color), '시트의 바탕');
+  Assert.AreEqual(0, LGroup.TabMarginStart);
+  Assert.IsTrue(LGroup.ShowTabListButton and LGroup.TabListOnOverflow);
+  FWs.TabListButton := False;
+  Assert.IsFalse(LGroup.ShowTabListButton, '이미 있는 그룹도 따른다');
+
+  FWs.MoveScreen(B, 0, TDropSpec.NewHost(-1));
+  var LWindow := FWs.WindowOf(FWs.HostOf(B));
+  Assert.IsTrue(LWindow.CaptionBar.SearchBox.Visible, '팔레트가 있으면 검색 상자가 있다');
+  LWindow.PaletteBox := False;
+  LWindow.SingleScreen := False;
+  Assert.IsFalse(LWindow.CaptionBar.SearchBox.Visible, '팔레트가 없으면 검색 상자도 없다');
+  Assert.AreEqual(FWs.HostId, FWs.HostOf(A));
 end;
 
 procedure TShellWorkspaceTests.Empty_FloatingHost_AutoCloses;

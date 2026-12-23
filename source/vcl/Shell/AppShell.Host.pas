@@ -100,6 +100,8 @@ type
     FLayoutSection: string;
     FMenuBarPlacement: TMenuBarPlacement;
     FPersistLayout: Boolean;
+    FTabListButton: Boolean;
+    FTabMarginStart: Integer;
     FTearOff: Boolean;
     FWorkspaceMode: TWorkspaceMode;
     function  IsCommandPaletteShortcutStored: Boolean;
@@ -132,6 +134,10 @@ type
     /// </summary>
     /// <remarks>주의: <c>BuildFrame</c> 전에 정해야 읽기에도 반영된다.</remarks>
     property PersistLayout: Boolean read FPersistLayout write FPersistLayout default True;
+    /// <summary>워크스페이스의 탭이 넘칠 때 목록 단추를 보인다(기본 True).</summary>
+    property TabListButton: Boolean read FTabListButton write FTabListButton default True;
+    /// <summary>워크스페이스의 첫 탭 앞 여백(96DPI 논리 픽셀, 기본 8).</summary>
+    property TabMarginStart: Integer read FTabMarginStart write FTabMarginStart default 8;
     /// <summary>탭을 떼어 떠 있는 창으로 만들 수 있는가(기본 True).</summary>
     property TearOff: Boolean read FTearOff write FTearOff default True;
     /// <summary>워크스페이스 방식(기본 <c>wsmSplit</c>).</summary>
@@ -521,6 +527,8 @@ begin
   FKeyMenuActivatesMenuBar := True;
   FLayoutSection := SHELL_LAYOUT_SECTION;
   FPersistLayout := True;
+  FTabListButton := True;
+  FTabMarginStart := 8;
   FTearOff := True;
   FWorkspaceMode := wsmSplit;
 end;
@@ -538,6 +546,8 @@ begin
     FLayoutSection := LSource.FLayoutSection;
     FMenuBarPlacement := LSource.FMenuBarPlacement;
     FPersistLayout := LSource.FPersistLayout;
+    FTabListButton := LSource.FTabListButton;
+    FTabMarginStart := LSource.FTabMarginStart;
     FTearOff := LSource.FTearOff;
     FWorkspaceMode := LSource.FWorkspaceMode;
     Exit;
@@ -1242,6 +1252,8 @@ begin
   FWorkspaceLink.Align := alClient;
   FWorkspaceLink.Mode := FWorkspaceMode;
   FWorkspaceLink.TearOff := FTearOff;
+  FWorkspaceLink.TabListButton := FShellOptions.TabListButton;
+  FWorkspaceLink.TabMarginStart := FShellOptions.TabMarginStart;
   FWorkspaceLink.OnNotify := WorkspaceNotify;
   FWorkspaceLink.OnStatusText := WorkspaceStatusText;
   FWorkspaceLink.OnPalette := WorkspacePalette;
@@ -1284,6 +1296,7 @@ begin
   if FPaletteEnabled and Assigned(FServices) and Assigned(FServices.PaletteImpl) then
   begin
     FServices.PaletteImpl.AttachBox(AWindow.CaptionBar.SearchBox, SRes(@SShellHostPalette));
+    AWindow.PaletteBox := True;
   end;
 end;
 

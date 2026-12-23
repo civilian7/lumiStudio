@@ -78,6 +78,8 @@ type
     procedure Theme_NotifierFires;
     procedure Settings_AddOnSection;
     procedure InfoBar_AppearsAndVanishes;
+    procedure Caption_SetLater_ShowsInCaptionBar;
+    procedure Workspace_TabOptions;
   end;
 
 implementation
@@ -971,6 +973,31 @@ begin
   Assert.AreEqual(LBefore + 1, FShell.WorkspaceHost.ControlCount, '워크스페이스 위에 정보 막대');
   LBar.Revoke;
   Assert.AreEqual(LBefore, FShell.WorkspaceHost.ControlCount, '되돌리면 사라진다');
+end;
+
+{ the caption bar draws the form's Caption: one set after the frame was built was not shown }
+procedure TShellHostTests.Caption_SetLater_ShowsInCaptionBar;
+begin
+  FShell := NewProbe;
+  FShell.Caption := 'Another title';
+  Assert.AreEqual('Another title', FShell.CaptionBar.Title);
+end;
+
+procedure TShellHostTests.Workspace_TabOptions;
+begin
+  FShell := NewProbe;
+  Assert.IsTrue(FShell.Workspace.TabListButton, '목록 단추는 기본으로 있다');
+  Assert.AreEqual(8, FShell.Workspace.TabMarginStart);
+  var LCopy := TShellOptions.Create;
+  try
+    FShell.ShellOptions.TabListButton := False;
+    FShell.ShellOptions.TabMarginStart := 0;
+    LCopy.Assign(FShell.ShellOptions);
+    Assert.IsFalse(LCopy.TabListButton);
+    Assert.AreEqual(0, LCopy.TabMarginStart);
+  finally
+    LCopy.Free;
+  end;
 end;
 {$ENDREGION}
 

@@ -643,6 +643,7 @@ type
 
     { 탭 목록 드롭다운 — 좌측 고정 버튼. 스크롤과 무관하게 늘 같은 자리에 있다. }
     FShowTabListButton: Boolean;
+    FTabListOnOverflow: Boolean;
     FHoverTabList: Boolean;
     FPressTabList: Boolean;
     FTabListGroupSize: Integer;
@@ -765,6 +766,8 @@ type
     procedure SetShowAddButton(AValue: Boolean);
     procedure SetShowTabListButton(AValue: Boolean);
     function  HasTabListButton: Boolean;
+    function  TabsOverflow: Boolean;
+    procedure SetTabListOnOverflow(AValue: Boolean);
     function  TabListButtonRect: TRect;
     function  HitTestTabListButton(AX, AY: Integer): Boolean;
     procedure ShowTabListPopup;
@@ -1299,6 +1302,8 @@ type
     ///   그래서 파일과 무관한 페이지 컨트롤에도 그대로 쓸 수 있습니다.</para>
     /// </remarks>
     property ShowTabListButton: Boolean read FShowTabListButton write SetShowTabListButton default False;
+    /// <summary>목록 버튼을 탭이 넘칠 때만 보인다(기본 False — 늘 보인다). <see cref="ShowTabListButton"/> 이 켜져 있어야 한다.</summary>
+    property TabListOnOverflow: Boolean read FTabListOnOverflow write SetTabListOnOverflow default False;
     /// <summary>
     ///   탭 목록에서 <b>몇 개마다</b> 점선 구분선을 넣을지. 기본 5. <c>0</c> 이면 넣지 않습니다.
     /// </summary>
@@ -3755,7 +3760,29 @@ end;
 function TPageControl.HasTabListButton: Boolean;
 begin
   { 탭이 없으면 보여 줄 목록도 없다 — 빈 자리만 차지한다. }
-  Result := FShowTabListButton and (FTabs.Count > 0);
+  Result := FShowTabListButton and (FTabs.Count > 0) and (not FTabListOnOverflow or TabsOverflow);
+end;
+
+{ 탭이 다 보이지 않는가. 주의: 목록 버튼이 없을 때의 자리로 잰다 — 버튼 몫을 빼고 재면 버튼이 나온 탓에 넘쳐
+  버튼이 나왔다 들어갔다 한다. }
+function TPageControl.TabsOverflow: Boolean;
+begin
+  if FTabOptions.FPosition in [tpLeft, tpRight] then
+    Exit(False);
+  var LRoom := TabBarLength - GetToolbarAreaWidth - Sc(FTabOptions.FMarginStart);
+  if HasAddButton then
+    Dec(LRoom, Sc(BTN_DIAM + 4));
+  Result := GetTotalTabsWidth > LRoom;
+end;
+
+procedure TPageControl.SetTabListOnOverflow(AValue: Boolean);
+begin
+  if FTabListOnOverflow <> AValue then
+  begin
+    FTabListOnOverflow := AValue;
+    Realign;
+    Invalidate;
+  end;
 end;
 
 function TPageControl.TabListButtonRect: TRect;

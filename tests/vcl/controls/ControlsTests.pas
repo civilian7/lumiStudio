@@ -60,6 +60,7 @@ uses
   Vcl.CheckControls,
   Vcl.RadioGroup,
   Vcl.NavView,
+  Vcl.UpDown,
   Vcl.StatusBar,
   Vcl.PrintPreview,
   Vcl.GridFilterBuilderDlg,
@@ -86,6 +87,7 @@ type
     FKey: Word;
     FTicks: Integer;
     FNavClicks: string;
+    procedure NavChosen(ASender: TObject; AItem: TNavItem);
     procedure NavClicked(ASender: TObject; AItem: TNavItem);
     procedure ActionRuns(Sender: TObject);
     procedure PressKey(Sender: TObject);
@@ -114,6 +116,8 @@ type
     procedure HolidayColor_RedUnlessSet;
     procedure NavView_CompactIgnoresFoldedGroups;
     procedure NavView_FooterItemIsClicked;
+    procedure NavView_FocusChoosesNothing;
+    procedure UpDown_WritesItsEdit;
     procedure NavView_CompactKeysOpenTheSubItems;
     procedure Dialog_HasOneTitleBar;
     procedure Dialog_KeysReachItsButtons;
@@ -1786,6 +1790,54 @@ begin
     Chk.IsTrue(Item.Collapsed = Before, 'nothing is folded');
   finally
     PopupDriver := nil;
+    Host.Free;
+  end;
+end;
+
+type
+  TFocusedNav = class(TNavView)
+  end;
+
+procedure TControlsTests.NavChosen(ASender: TObject; AItem: TNavItem);
+begin
+  Inc(FRuns);
+end;
+
+{ taking the focus - the window's first control when it opens - is not choosing: an application opened a page for it }
+procedure TControlsTests.NavView_FocusChoosesNothing;
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    var Nav := TFocusedNav.Create(Host);
+    Nav.Parent := Host;
+    Nav.SetBounds(0, 0, 200, 300);
+    FRuns := 0;
+    Nav.OnItemSelected := NavChosen;
+    Nav.AddItem('one', 'One');
+    Nav.AddItem('two', 'Two');
+    Nav.DoEnter;
+    Chk.AreEqual(0, FRuns, 'the focus chooses nothing');
+    Chk.AreEqual('', Nav.SelectedKey, 'nothing is selected');
+    Nav.Perform(WM_KEYDOWN, VK_DOWN, 0);
+    Chk.AreEqual(1, FRuns, 'an arrow key does');
+  finally
+    Host.Free;
+  end;
+end;
+
+{ it writes with WM_SETTEXT }
+procedure TControlsTests.UpDown_WritesItsEdit;
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    var Number := TEdit.Create(Host);
+    Number.Parent := Host;
+    var Arrows := TUpDown.Create(Host);
+    Arrows.Parent := Host;
+    Arrows.Associate := Number;
+    Arrows.Position := 42;
+    Chk.AreEqual('42', Number.Text);
+  finally
     Host.Free;
   end;
 end;

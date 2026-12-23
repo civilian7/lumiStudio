@@ -54,6 +54,7 @@ type
     FMoveStart: TRect;
     FPinned: Boolean;
     FSingleScreen: Boolean;
+    FPaletteBox: Boolean;
     FSizing: Boolean;
     FStatus: TStatusBar;
     FOnActivated: TNotifyEvent;
@@ -69,6 +70,7 @@ type
     procedure SetModalOwner(AValue: TCustomWinForm);
     procedure SetPinned(AValue: Boolean);
     procedure SetSingleScreen(AValue: Boolean);
+    procedure SetPaletteBox(AValue: Boolean);
     procedure SetStatusVisible(AValue: Boolean);
     procedure WMActivate(var AMessage: TWMActivate); message WM_ACTIVATE;
     procedure WMEnterSizeMove(var AMessage: TMessage); message WM_ENTERSIZEMOVE;
@@ -102,6 +104,8 @@ type
 
     /// <summary>호스트 ID.</summary>
     property HostId: Integer read FHostId;
+    /// <summary>캡션바에 명령 팔레트 검색 상자를 둔다(기본 False) — 팔레트를 붙이는 쪽이 켠다.</summary>
+    property PaletteBox: Boolean read FPaletteBox write SetPaletteBox;
     /// <summary>메인 폼.</summary>
     property MainForm: TCustomWinForm read FMainForm;
     /// <summary>
@@ -166,7 +170,7 @@ begin
   FBtnMain.OnClick := ButtonMainClick;
   FBtnPin := CaptionButtons.Add('', 'pin');
   FBtnPin.OnClick := ButtonPinClick;
-  CaptionBar.SearchBox.Visible := True;
+  CaptionBar.SearchBox.Visible := False;
   ApplyLanguage;
 
   FStatus := TStatusBar.Create(Self);
@@ -222,7 +226,13 @@ begin
   FSingleScreen := AValue;
   FBtnMain.Visible := not AValue;
   FBtnPin.Visible := not AValue;
-  CaptionBar.SearchBox.Visible := not AValue;
+  CaptionBar.SearchBox.Visible := FPaletteBox and not AValue;
+end;
+
+procedure TWorkspaceWindow.SetPaletteBox(AValue: Boolean);
+begin
+  FPaletteBox := AValue;
+  CaptionBar.SearchBox.Visible := AValue and not FSingleScreen;
 end;
 
 procedure TWorkspaceWindow.ApplyLanguage;

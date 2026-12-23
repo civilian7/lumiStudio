@@ -531,6 +531,7 @@ type
     procedure WMGetDlgCode(var AMsg: TWMGetDlgCode); message WM_GETDLGCODE;
     /// <summary>키보드 포커스를 <c>ADelta</c> 방향의 <b>고를 수 있는</b> 행으로 옮긴다.</summary>
     /// <param name="ADelta">+1 다음, -1 이전, 0 이면 지금 자리를 다시 잡는다.</param>
+    { ADelta 0: 자리만 잡고 고르지 않는다(포커스를 받을 때) }
     procedure MoveKeyIndex(ADelta: Integer);
     /// <summary>그 행이 키보드로 고를 수 있는 행인가(구분선·비활성 제외).</summary>
     /// <param name="AIndex"><c>FVisual</c> 행 인덱스.</param>
@@ -5065,12 +5066,15 @@ begin
     주의: <b>펼치고 접는 항목은 고르지 않는다</b> — 그룹 머리에서 고르면 본문이 없다. 그때는
     자리만 옮기고 <c>→</c>·<c>Enter</c> 가 펼친다.
     주의: <b>마우스와 <u>같은 경로</u></b>(<c>SelectLeafItem</c>)라 선택 갱신·이벤트·검색 종료가
-    한 번에 맞는다. 이미 고른 것이면 그 안에서 되돌아 나온다. }
-  if KeyRowSelectable(FKeyIndex) then
+    한 번에 맞는다. 이미 고른 것이면 다시 고르지 않는다.
+    주의: <b>포커스를 받기만 한 것은 고른 것이 아니다</b>(ADelta = 0) — 창이 활성화될 때 첫 항목이 저절로 골라져
+    앱이 화면을 하나 더 열었다. }
+  if (ADelta <> 0) and KeyRowSelectable(FKeyIndex) then
   begin
     var LItem := FVisual[FKeyIndex].Item;
 
-    if (LItem.Kind <> nikGroupHeader) and (LItem.SubItems.Count = 0) then
+    if (LItem.Kind <> nikGroupHeader) and (LItem.SubItems.Count = 0) and
+       ((LItem.Key = '') or (LItem.Key <> FSelectedKey)) then
     begin
       SelectLeafItem(LItem);
     end;
