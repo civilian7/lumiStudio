@@ -12,8 +12,16 @@ unit LumiMigrate;
     { "style": "css-name" }   a color, in the control's Style
     { "css": { a: "x: y" } }  the declaration for a value, in Style
     { "dropIf": [a, b] }      dropped with these values, else on with the rest of the rule
+    { "items": "P", "as": "V" }  the lines are a value of each item of the collection P
+    { "flags": { a: "P.b" } } a set's names: into another set, "P=x" a property's value, "" nothing; "without": the
+                              same for a name that is not in it
+    { "text": true }          a name written as a text
     { "check": "text" }       kept and told: it may work differently
     { "report": "text" }      left out and told, unless a value above took it
+
+  "Columns[].Title.Caption" is a property of a collection's items. A class may have "like", another class whose rules it
+  has too (its counterpart's always). In "classes" a name may have a *: TFDPhys*. "use" is the class of the library a
+  person would take - it is told, not written. "palette" lists Delphi's components for the table (--list).
 
   "defaults" names what Delphi does not write - a property at its default - where the platform's default is another.
 
@@ -52,6 +60,60 @@ type
     Data: TBytes;
   end;
 
+  { a class of components as the rules see it }
+  TCounterpart = record
+    { its rule in "classes"; nil: none }
+    Rule: TJsonObject;
+    Dropped: Boolean;
+    { the class in the form file and its schema; nil: not known }
+    Name: string;
+    Schema: TJsonObject;
+    { the classes whose rules hold, the first the nearest }
+    Chain: TArray<string>;
+    { one of "known": a component that is not in the schema (TAction) }
+    Listed: Boolean;
+    { declared by the project, on the class before it in Chain }
+    Own: Boolean;
+    function Known: Boolean;
+    { same, renamed, own (the project's), by hand (a class of the library a person takes), none, dropped, unknown }
+    function State: string;
+  end;
+
+  { the rules with the schema: what becomes of a class }
+  TMigrateRules = class
+  private
+    FRules, FClasses: TJsonObject;
+    FDeclared: TDictionary<string, string>;
+    FKnown: TDictionary<string, TCounterpart>;
+    { what is said once in a run: a class of the project's, a property of it }
+    FSaid: TStringList;
+    function Find(const AClass: string): TCounterpart;
+    function ClassRule(const AClass: string): string;
+  public
+    { ADeclared: the classes the project's units declare (nil: none) }
+    constructor Create(ARules, ASchema: TJsonObject; ADeclared: TDictionary<string, string>);
+    destructor Destroy; override;
+    function SchemaOf(const AClass: string; out AName: string): TJsonObject;
+    function Resolve(const AClass: string): TCounterpart;
+    { AText has not been said yet; it has now }
+    function First(const AText: string): Boolean;
+    { AClass is ABase or comes from it }
+    function Descends(const AClass, ABase: string): Boolean;
+    { a class of ours for one nobody knows, by its name: TcxDBTextEdit; '' none }
+    function Suggest(const AClass: string): string;
+  end;
+
+  { the components a project has, with what becomes of them }
+  TComponentCount = class
+  public
+    Name: string;
+    Count, Forms: Integer;
+    LastForm: string;
+    Properties: TStringList;
+    constructor Create;
+    destructor Destroy; override;
+  end;
+
   TFormMigration = class
   private type
     TFont = record
@@ -60,7 +122,12 @@ type
       Size: Double;
     end;
   private
-    FRules, FSchema: TJsonObject;
+    FRules: TJsonObject;
+    FResolver: TMigrateRules;
+    FChain: TArray<string>;
+    FOwn: Boolean;
+    { the class of the project's a form comes from, '' none }
+    FRootBase: string;
     FProjectClasses: TStrings;
     FLines: TStringList;
     FSource, FTarget, FStem: string;
@@ -75,6 +142,10 @@ type
     function PropertyOf(ASchema: TJsonObject; const AName: string): TJsonObject;
     function PathOf(ASchema: TJsonObject; const APath: string): TJsonObject;
     function HasRule(const AClass, AName: string): Boolean;
+    function FindRule(const AName: string; out AClass, AKey: string): Boolean;
+    procedure Normalize(AObject: TDfmObject; ASchema: TJsonObject);
+    procedure NormalizeItems(AObject: TDfmObject; AProperty: TDfmProperty);
+    procedure SplitFlags(AObject: TDfmObject; AIndex: Integer; ARule: TJsonObject);
     function Scaled(const AName: string; AValue: TDfmValue): string;
     function PlainValue(const AComponent, AName: string; AValue: TDfmValue; AIndent: Integer): string;
     function CheckedValue(AObject: TDfmObject; AProperty: TDfmProperty; const AName: string; AKind: TJsonObject;
@@ -88,12 +159,14 @@ type
     procedure WriteChildren(AObject: TDfmObject; AIndent: Integer);
     procedure WriteUnknown(AObject: TDfmObject; AIndent: Integer);
   public
-    Notes: TArray<TMigrateNote>;
+    Notes: TList<TMigrateNote>;
     Files: TArray<TMigrateFile>;
+    { properties of the project's own base form, kept: the design host does not know them }
+    RootKept: TArray<string>;
     { properties and components carried over, and those left out without a word }
     Carried, Dropped: Integer;
     { ASchema: lumi form schema's answer; AProjectClasses: the project's own forms and frames }
-    constructor Create(ARules, ASchema: TJsonObject; AProjectClasses: TStrings);
+    constructor Create(ARules: TJsonObject; AResolver: TMigrateRules; AProjectClasses: TStrings);
     destructor Destroy; override;
     { the form's text. AAncestor: the class its own comes from in the unit ('': not known) }
     function Convert(ARoot: TDfmObject; const ASource, ATarget, AAncestor: string): string;
@@ -104,6 +177,16 @@ procedure MergeRules(AInto, AFrom: TJsonObject);
 
 { the class AClass comes from in the unit's text ('': not declared there) }
 function AncestorIn(const AUnitText, AClass: string): string;
+
+{ the classes a unit's text declares: the name in small letters, the base }
+procedure ReadDeclarations(const AUnitText: string; ADeclared: TDictionary<string, string>);
+
+{ the components of a form, counted by class into AComponents (TComponentCount by name) }
+procedure CountComponents(ARoot: TDfmObject; const AForm: string; AComponents: TObjectDictionary<string, TComponentCount>);
+
+{ a project's table: "classes" those nobody decided about yet, for a person to fill in "to"; "components" all of them.
+  AOwn: the table as it is (nil: none); what is decided there stays }
+function ProjectTable(AComponents: TObjectDictionary<string, TComponentCount>; AResolver: TMigrateRules; AProjectClasses: TStrings; AOwn: TJsonObject): TJsonObject;
 
 { a color of a .dfm (a name or a number) as CSS; '' none (clNone, clDefault) }
 function CssColorOf(const AColor: string): string;
@@ -211,6 +294,23 @@ begin
   Result := LowerCase(Format('#%.2x%.2x%.2x', [Value and $FF, (Value shr 8) and $FF, (Value shr 16) and $FF]));
 end;
 
+procedure ReadDeclarations(const AUnitText: string; ADeclared: TDictionary<string, string>);
+begin
+  var Tokens := Tokenize(AUnitText);
+  for var I := 0 to High(Tokens) - 4 do
+    if Tokens[I + 2].IsWord('class') and Tokens[I + 1].IsWord('=') and Tokens[I + 3].IsWord('(') and
+      not SameText(Tokens[I].Text, Tokens[I + 4].Text) then
+    begin
+      { Vcl.StdCtrls.TEdit: the last name }
+      var Last := I + 4;
+      while (Last + 2 <= High(Tokens)) and Tokens[Last + 1].IsWord('.') do
+        Inc(Last, 2);
+      { the first says it: a later one of the same name is another unit's, for itself }
+      if not SameText(Tokens[I].Text, Tokens[Last].Text) and not ADeclared.ContainsKey(LowerCase(Tokens[I].Text)) then
+        ADeclared.Add(LowerCase(Tokens[I].Text), Tokens[Last].Text);
+    end;
+end;
+
 function AncestorIn(const AUnitText, AClass: string): string;
 begin
   var Tokens := Tokenize(AUnitText);
@@ -218,6 +318,12 @@ begin
     if Tokens[I].IsWord(AClass) and Tokens[I + 1].IsWord('=') and Tokens[I + 2].IsWord('class') and Tokens[I + 3].IsWord('(') then
       Exit(Tokens[I + 4].Text);
   Result := '';
+end;
+
+{ an entry of a project's table that is not decided yet says nothing }
+function Undecided(AEntry: TJsonObject): Boolean;
+begin
+  Result := (AEntry.S['to'] = '') and (AEntry.S['report'] = '') and (AEntry.S['like'] = '');
 end;
 
 procedure MergeRules(AInto, AFrom: TJsonObject);
@@ -242,6 +348,8 @@ begin
             else
               Into.O[Key].S[Properties.Names[K]] := Properties.S[Properties.Names[K]];
         end
+        else if SameText(Name, 'classes') and (From.Types[Key] = jdtObject) and Undecided(From.O[Key]) then
+          Continue
         else if From.Types[Key] = jdtObject then
           Into.O[Key] := From.O[Key].Clone
         else
@@ -355,22 +463,292 @@ begin
     (if (ACode and $8000) <> 0 then 'Alt+' else '') + Name;
 end;
 
-{ ---- the form ---- }
+{ ---- classes ---- }
 
-constructor TFormMigration.Create(ARules, ASchema: TJsonObject; AProjectClasses: TStrings);
+function TCounterpart.Known: Boolean;
+begin
+  Result := Assigned(Schema);
+end;
+
+function TCounterpart.State: string;
+begin
+  if Dropped then
+    Exit('dropped');
+  if Assigned(Rule) and (Rule.S['report'] <> '') then
+    Exit(if Rule.S['use'] <> '' then 'by hand' else 'none');
+  if (Schema = nil) and not Listed then
+    Exit('unknown');
+  if Own then
+    Exit('own');
+  Result := if SameText(Name, Chain[0]) then 'same' else 'renamed';
+end;
+
+constructor TMigrateRules.Create(ARules, ASchema: TJsonObject; ADeclared: TDictionary<string, string>);
 begin
   inherited Create;
   FRules := ARules;
-  FSchema := ASchema.O['classes'];
+  FClasses := ASchema.O['classes'];
+  FDeclared := ADeclared;
+  FKnown := TDictionary<string, TCounterpart>.Create;
+  FSaid := TStringList.Create;
+  FSaid.Sorted := True;
+end;
+
+destructor TMigrateRules.Destroy;
+begin
+  FKnown.Free;
+  FSaid.Free;
+  inherited;
+end;
+
+function TMigrateRules.First(const AText: string): Boolean;
+begin
+  Result := FSaid.IndexOf(AText) < 0;
+  if Result then
+    FSaid.Add(AText);
+end;
+
+function TMigrateRules.Descends(const AClass, ABase: string): Boolean;
+begin
+  var Current := AClass;
+  for var Depth := 0 to 20 do
+  begin
+    if SameText(Current, ABase) then
+      Exit(True);
+    var Declared: string;
+    if not Assigned(FDeclared) or not FDeclared.TryGetValue(LowerCase(Current), Declared) then
+      Exit(False);
+    Current := Declared;
+  end;
+  Result := False;
+end;
+
+function TMigrateRules.Resolve(const AClass: string): TCounterpart;
+begin
+  if not FKnown.TryGetValue(AClass, Result) then
+  begin
+    Result := Find(AClass);
+    FKnown.Add(AClass, Result);
+  end;
+end;
+
+{ the class in the form files' schema whatever its case (TDBEdit is TDbEdit); AName: as it is spelled there }
+function TMigrateRules.SchemaOf(const AClass: string; out AName: string): TJsonObject;
+begin
+  AName := AClass;
+  for var I := 0 to FClasses.Count - 1 do
+    if SameText(FClasses.Names[I], AClass) then
+    begin
+      AName := FClasses.Names[I];
+      Exit(FClasses.O[AName]);
+    end;
+  Result := nil;
+end;
+
+{ the entry of "classes" for AClass: its own, else the longest pattern (one * in it); '' none }
+function TMigrateRules.ClassRule(const AClass: string): string;
+begin
+  var Classes := FRules.O['classes'];
+  if Classes.Contains(AClass) then
+    Exit(AClass);
+  Result := '';
+  for var I := 0 to Classes.Count - 1 do
+  begin
+    var Pattern := Classes.Names[I];
+    var Star := Pos('*', Pattern);
+    if (Star = 0) or (Length(AClass) < Length(Pattern) - 1) or (Length(Pattern) <= Length(Result)) then
+      Continue;
+    if AClass.StartsWith(Copy(Pattern, 1, Star - 1)) and AClass.EndsWith(Copy(Pattern, Star + 1, MaxInt)) then
+      Result := Pattern;
+  end;
+end;
+
+function TMigrateRules.Find(const AClass: string): TCounterpart;
+begin
+  Result := Default(TCounterpart);
+  Result.Name := AClass;
+  Result.Chain := [AClass];
+  { a rule of the base's (a check, a report) is about the base }
+  var Current := AClass;
+  for var Depth := 0 to 20 do
+  begin
+    var Declared := '';
+    if Assigned(FDeclared) and not FDeclared.TryGetValue(LowerCase(Current), Declared) then
+      Declared := '';
+    var Key := ClassRule(Current);
+    { a pattern is a guess by the name: the project's own class is what its unit says }
+    if (Declared <> '') and Key.Contains('*') then
+      Key := '';
+    if Key <> '' then
+    begin
+      if FRules.O['classes'].Types[Key] <> jdtObject then
+      begin
+        Result.Dropped := FRules.O['classes'].S[Key] = 'drop';
+        Exit;
+      end;
+      Result.Rule := FRules.O['classes'].O[Key];
+      if Result.Rule.S['to'] <> '' then
+      begin
+        Current := Result.Rule.S['to'];
+        Result.Chain := Result.Chain + [Current];
+      end;
+    end;
+    var Name: string;
+    var Schema := SchemaOf(Current, Name);
+    if Assigned(Schema) and Schema.B['component'] then
+    begin
+      Result.Schema := Schema;
+      { a class of the project keeps its name: its unit declares it }
+      Result.Name := if Result.Own then AClass else Name;
+      Exit;
+    end;
+    for var I := 0 to FRules.A['known'].Count - 1 do
+      if SameText(FRules.A['known'].S[I], Current) then
+      begin
+        Result.Listed := True;
+        Exit;
+      end;
+    if (Key <> '') or (Declared = '') then
+    begin
+      { its source leads nowhere here (a report component's TCustomControl): what the name says }
+      if Result.Own and (Key = '') then
+      begin
+        Key := ClassRule(AClass);
+        if (Key <> '') and (FRules.O['classes'].Types[Key] = jdtObject) and (FRules.O['classes'].O[Key].S['to'] = '') then
+          Result.Rule := FRules.O['classes'].O[Key];
+      end;
+      if Result.Rule <> nil then
+        Result.Name := Current;
+      Exit;
+    end;
+    Result.Own := True;
+    Current := Declared;
+    Result.Chain := Result.Chain + [Current];
+  end;
+end;
+
+function TMigrateRules.Suggest(const AClass: string): string;
+const
+  { what other makers call the controls }
+  Words: array[0..23] of array[0..1] of string = (('Grid', 'TGrid'), ('TextEdit', 'TEdit'), ('Memo', 'TMemo'), ('Navigator', 'TDbNavigator'),
+    ('LookupCombo', 'TDbLookupCombo'), ('ComboBox', 'TComboBox'), ('Combo', 'TComboBox'), ('DateEdit', 'TDateTimePicker'), ('Date', 'TDateTimePicker'),
+    ('SpinEdit', 'TSpinEdit'), ('CurrencyEdit', 'TSpinEdit'), ('CalcEdit', 'TSpinEdit'), ('NumberEdit', 'TSpinEdit'), ('Edit', 'TEdit'),
+    ('PageControl', 'TPageControl'), ('TabSheet', 'TPageTabSheet'), ('GroupBox', 'TGroupBox'), ('Button', 'TButton'), ('Btn', 'TButton'), ('Label', 'TLabel'),
+    ('Panel', 'TPanel'), ('TreeList', 'TTreeView'), ('Image', 'TImage'), ('Query', 'TQuery'));
+begin
+  Result := '';
+  { the longest name of ours at the end of theirs: TcxCheckBox }
+  for var I := 0 to FClasses.Count - 1 do
+  begin
+    var Name := FClasses.Names[I];
+    if FClasses.O[Name].B['component'] and (Length(Name) > 4) and (Length(Name) > Length(Result)) and
+      LowerCase(AClass).EndsWith(LowerCase(Copy(Name, 2, MaxInt))) then
+      Result := Name;
+  end;
+  if Result = '' then
+    for var I := 0 to High(Words) do
+      if (Result = '') and (Pos(LowerCase(Words[I][0]), LowerCase(AClass)) > 0) then
+        Result := Words[I][1];
+  { a data control: TcxDBTextEdit is a TDbEdit }
+  if (Result <> '') and (Pos('DB', AClass) > 0) and not Result.StartsWith('TDb') then
+  begin
+    var Name: string;
+    if Assigned(SchemaOf('TDb' + Copy(Result, 2, MaxInt), Name)) then
+      Result := Name;
+  end;
+end;
+
+{ ---- a project's table ---- }
+
+constructor TComponentCount.Create;
+begin
+  inherited;
+  Properties := TStringList.Create;
+end;
+
+destructor TComponentCount.Destroy;
+begin
+  Properties.Free;
+  inherited;
+end;
+
+procedure CountComponents(ARoot: TDfmObject; const AForm: string; AComponents: TObjectDictionary<string, TComponentCount>);
+begin
+  for var Child in ARoot.Children do
+  begin
+    var Count: TComponentCount;
+    if not AComponents.TryGetValue(Child.TypeName, Count) then
+    begin
+      Count := TComponentCount.Create;
+      Count.Name := Child.TypeName;
+      AComponents.Add(Child.TypeName, Count);
+    end;
+    Inc(Count.Count);
+    if Count.LastForm <> AForm then
+      Inc(Count.Forms);
+    Count.LastForm := AForm;
+    for var Item in Child.Properties do
+      if not Item.Name.StartsWith('Explicit') then
+        Count.Properties.Values[Item.Name] := IntToStr(StrToIntDef(Count.Properties.Values[Item.Name], 0) + 1);
+    CountComponents(Child, AForm, AComponents);
+  end;
+end;
+
+function ProjectTable(AComponents: TObjectDictionary<string, TComponentCount>; AResolver: TMigrateRules; AProjectClasses: TStrings; AOwn: TJsonObject): TJsonObject;
+begin
+  Result := TJsonObject.Create;
+  Result.S['about'] := 'lumi migrate --table: fill in "to" (a class of lumi form schema), "drop" in place of an entry for one ' +
+    'that is not needed, or leave it to be reported; then run the same command again';
+  { what a person wrote stays, whole }
+  if Assigned(AOwn) then
+    for var Name in ['classes', 'props', 'defaults'] do
+      if AOwn.Types[Name] = jdtObject then
+        Result.O[Name] := AOwn.O[Name].Clone;
+  var Order := autofree TStringList.Create;
+  for var Item in AComponents.Values do
+    Order.AddObject(Format('%.6d %s', [999999 - Item.Count, Item.Name]), Item);
+  Order.Sort;
+  for var I := 0 to Order.Count - 1 do
+  begin
+    var Item := TComponentCount(Order.Objects[I]);
+    { an item of a menu, a form or a frame of the project }
+    if IsIn(Item.Name, ['TMenuItem', 'TAction']) or (AProjectClasses.IndexOf(Item.Name) >= 0) then
+      Continue;
+    var Found := AResolver.Resolve(Item.Name);
+    var State := Found.State;
+    Result.A['components'].Add(JsonObjectOf(['class', Item.Name, 'count', Item.Count, 'forms', Item.Forms, 'state', State,
+      'from', if Length(Found.Chain) > 1 then string.Join(' < ', Copy(Found.Chain, 1, MaxInt)) else '',
+      'to', if Found.Known or Found.Listed then Found.Chain[High(Found.Chain)] else if Assigned(Found.Rule) then Found.Rule.S['use'] else '']));
+    if IsIn(State, ['same', 'renamed', 'own', 'dropped']) or Result.O['classes'].Contains(Item.Name) then
+      Continue;
+    var Names: TArray<string> := nil;
+    for var J := 0 to Item.Properties.Count - 1 do
+      if not IsIn(Item.Properties.Names[J], ['Left', 'Top', 'Width', 'Height', 'TabOrder']) and (Length(Names) < 30) then
+        Names := Names + [Item.Properties.Names[J]];
+    var Entry := JsonObjectOf(['to', '', 'suggest', if Assigned(Found.Rule) and (Found.Rule.S['use'] <> '') then Found.Rule.S['use'] else AResolver.Suggest(Item.Name),
+      'note', if Assigned(Found.Rule) then Found.Rule.S['report'] else '', 'count', Item.Count, 'forms', Item.Forms, 'properties', string.Join(', ', Names)]);
+    Result.O['classes'].O[Item.Name] := Entry;
+  end;
+end;
+
+{ ---- the form ---- }
+
+constructor TFormMigration.Create(ARules: TJsonObject; AResolver: TMigrateRules; AProjectClasses: TStrings);
+begin
+  inherited Create;
+  FRules := ARules;
+  FResolver := AResolver;
   FProjectClasses := AProjectClasses;
   FLines := TStringList.Create;
   FNames := TStringList.Create;
+  Notes := TList<TMigrateNote>.Create;
 end;
 
 destructor TFormMigration.Destroy;
 begin
   FLines.Free;
   FNames.Free;
+  Notes.Free;
   inherited;
 end;
 
@@ -385,20 +763,12 @@ begin
   Item.Component := FComponent;
   Item.Subject := ASubject;
   Item.Text := AText;
-  Notes := Notes + [Item];
+  Notes.Add(Item);
 end;
 
-{ the class in the form files' schema whatever its case (TDBEdit is TDbEdit); AName: as it is spelled there }
 function TFormMigration.SchemaOf(const AClass: string; out AName: string): TJsonObject;
 begin
-  AName := AClass;
-  for var I := 0 to FSchema.Count - 1 do
-    if SameText(FSchema.Names[I], AClass) then
-    begin
-      AName := FSchema.Names[I];
-      Exit(FSchema.O[AName]);
-    end;
-  Result := nil;
+  Result := FResolver.SchemaOf(AClass, AName);
 end;
 
 function TFormMigration.PropertyOf(ASchema: TJsonObject; const AName: string): TJsonObject;
@@ -431,6 +801,218 @@ end;
 function TFormMigration.HasRule(const AClass, AName: string): Boolean;
 begin
   Result := FRules.O['props'].Contains(AClass) and FRules.O['props'].O[AClass].Contains(AName);
+end;
+
+{ the rule for a property of the component being written: its class's, then those it is like; AName whole before its
+  first part }
+function TFormMigration.FindRule(const AName: string; out AClass, AKey: string): Boolean;
+begin
+  var Classes := FChain;
+  var Next := 0;
+  while Next < Length(Classes) do
+  begin
+    var Rules := FRules.O['props'];
+    if Rules.Types[Classes[Next]] = jdtObject then
+    begin
+      for var Key in [AName, if Pos('[].', AName) > 0 then Copy(AName, 1, Pos('[].', AName) + 2) + Copy(AName, Pos('[].', AName) + 3, MaxInt).Split(['.'])[0]
+        else AName.Split(['.'])[0]] do
+        if Rules.O[Classes[Next]].Contains(Key) then
+        begin
+          AClass := Classes[Next];
+          AKey := Key;
+          Exit(True);
+        end;
+      if Rules.O[Classes[Next]].Types['like'] = jdtString then
+        if Length(Classes) < 12 then
+          Classes := Classes + [Rules.O[Classes[Next]].S['like']];
+    end;
+    Inc(Next);
+  end;
+  Result := False;
+end;
+
+{ a set of Delphi's that is more than one property here }
+procedure TFormMigration.SplitFlags(AObject: TDfmObject; AIndex: Integer; ARule: TJsonObject);
+
+  procedure Put(const ATarget: string);
+  begin
+    if ATarget = '' then
+      Exit;
+    if Pos('=', ATarget) > 0 then
+    begin
+      var Parts := ATarget.Split(['=']);
+      AObject.Properties.Add(TDfmProperty.Create(Parts[0], TDfmValue.Create(dvName, Parts[1]), AObject.Properties[AIndex].Line));
+      Exit;
+    end;
+    var Parts := ATarget.Split(['.']);
+    var Value: TDfmValue := nil;
+    { its place is above what was there: Options itself is among the targets }
+    for var I := AIndex + 1 to AObject.Properties.Count - 1 do
+      if SameText(AObject.Properties[I].Name, Parts[0]) then
+        Value := AObject.Properties[I].Value;
+    if Value = nil then
+    begin
+      Value := TDfmValue.Create(dvSet);
+      AObject.Properties.Add(TDfmProperty.Create(Parts[0], Value, AObject.Properties[AIndex].Line));
+    end;
+    if not IsIn(Parts[1], Value.Names) then
+      Value.Names := Value.Names + [Parts[1]];
+  end;
+
+begin
+  var Item := AObject.Properties[AIndex];
+  for var Name in Item.Value.Names do
+    if ARule.O['flags'].Contains(Name) then
+      Put(ARule.O['flags'].S[Name])
+    else
+      Note(mgTodo, Item.Line, AObject.TypeName + '.' + Item.Name + ' ' + Name, 'no value ' + Name + ' here');
+  if ARule.Types['without'] = jdtObject then
+    for var I := 0 to ARule.O['without'].Count - 1 do
+      if not IsIn(ARule.O['without'].Names[I], Item.Value.Names) then
+        Put(ARule.O['without'].S[ARule.O['without'].Names[I]]);
+  AObject.Properties.Delete(AIndex);
+end;
+
+{ the properties of a collection's items by their rules }
+procedure TFormMigration.NormalizeItems(AObject: TDfmObject; AProperty: TDfmProperty);
+begin
+  var Told := autofree TStringList.Create;
+  for var Item in AProperty.Value.Items do
+  begin
+    { what Delphi leaves out of an item }
+    for var ClassName_ in FChain do
+      if FRules.O['defaults'].Types[ClassName_] = jdtObject then
+      begin
+        var Defaults := FRules.O['defaults'].O[ClassName_];
+        for var I := 0 to Defaults.Count - 1 do
+          if Defaults.Names[I].StartsWith(AProperty.Name + '[].') then
+          begin
+            var Name := Copy(Defaults.Names[I], Length(AProperty.Name) + 4, MaxInt);
+            var There := False;
+            for var Inner in Item.Properties do
+              There := There or SameText(Inner.Name, Name);
+            if not There then
+              Item.Properties.Add(TDfmProperty.Create(Name, TDfmValue.Create(dvNumber, Defaults.S[Defaults.Names[I]]), AProperty.Line));
+          end;
+      end;
+    for var I := Item.Properties.Count - 1 downto 0 do
+    begin
+      var Inner := Item.Properties[I];
+      var RuleClass, Key: string;
+      if not FindRule(AProperty.Name + '[].' + Inner.Name, RuleClass, Key) then
+        Continue;
+      var Subject := AObject.TypeName + '.' + Key;
+      var Rules := FRules.O['props'].O[RuleClass];
+      var Drop := Rules.Types[Key] <> jdtObject;
+      if not Drop then
+      begin
+        var Rule := Rules.O[Key];
+        for var J := 0 to Rule.A['dropIf'].Count - 1 do
+          Drop := Drop or Inner.Value.IsWord(Rule.A['dropIf'].S[J]);
+        if not Drop then
+        begin
+          if (Rule.Types['values'] = jdtObject) and Rule.O['values'].Contains(Inner.Value.Text) then
+            Inner.Value.Text := Rule.O['values'].S[Inner.Value.Text]
+          else if Rule.S['report'] <> '' then
+          begin
+            Drop := True;
+            if Told.IndexOf(Key) < 0 then
+              Note(mgTodo, Inner.Line, Subject, Rule.S['report']);
+            Told.Add(Key);
+          end;
+          if Rule.S['to'] <> '' then
+            Inner.Name := Rule.S['to'];
+          if Rule.B['text'] then
+            Inner.Value.Kind := dvText;
+        end;
+      end;
+      if Drop then
+      begin
+        Item.Properties.Delete(I);
+        Inc(Dropped);
+      end;
+    end;
+  end;
+end;
+
+{ what is another kind of value here, before the properties are written: lines that are items, a set that is several }
+procedure TFormMigration.Normalize(AObject: TDfmObject; ASchema: TJsonObject);
+
+  function ItemsOf(const AName: string; ACount: Integer): TDfmValue;
+  begin
+    Result := nil;
+    for var Item in AObject.Properties do
+      if SameText(Item.Name, AName) then
+        Result := Item.Value;
+    if Result = nil then
+    begin
+      Result := TDfmValue.Create(dvCollection);
+      AObject.Properties.Add(TDfmProperty.Create(AName, Result, AObject.Line));
+    end;
+    while Result.Items.Count < ACount do
+      Result.Items.Add(TDfmValue.Create(dvItem));
+  end;
+
+begin
+  for var I := AObject.Properties.Count - 1 downto 0 do
+  begin
+    var Item := AObject.Properties[I];
+    if Item.Value.Kind = dvCollection then
+    begin
+      NormalizeItems(AObject, Item);
+      Continue;
+    end;
+    var RuleClass, Key: string;
+    var Rule: TJsonObject := nil;
+    if FindRule(Item.Name, RuleClass, Key) and (FRules.O['props'].O[RuleClass].Types[Key] = jdtObject) then
+      Rule := FRules.O['props'].O[RuleClass].O[Key];
+    if Assigned(Rule) and (Rule.Types['flags'] = jdtObject) and (Item.Value.Kind = dvSet) then
+      SplitFlags(AObject, I, Rule);
+  end;
+  { from the first on: Items before Values }
+  for var I := 0 to AObject.Properties.Count - 1 do
+  begin
+    var Item := AObject.Properties[I];
+    if (Item.Value.Kind <> dvList) or not Item.Name.EndsWith('.Strings') then
+      Continue;
+    var Name := Copy(Item.Name, 1, Length(Item.Name) - Length('.Strings'));
+    var RuleClass, Key: string;
+    var Part := 'Caption';
+    if FindRule(Name, RuleClass, Key) and (FRules.O['props'].O[RuleClass].Types[Key] = jdtObject) then
+    begin
+      var Rule := FRules.O['props'].O[RuleClass].O[Key];
+      if Rule.S['items'] <> '' then
+      begin
+        Name := Rule.S['items'];
+        Part := Rule.S['as'];
+      end
+      else if Rule.S['to'] <> '' then
+        Name := Rule.S['to'];
+    end;
+    var Entry := PropertyOf(ASchema, Name);
+    if (Entry = nil) or (Entry.S['kind'] <> 'collection') then
+      Continue;
+    var Values: TArray<string> := nil;
+    for var Line in Item.Value.Items do
+      Values := Values + [Line.Text];
+    var Line := Item.Line;
+    Item.Name := '';
+    var Target := ItemsOf(Name, Length(Values));
+    for var J := 0 to High(Values) do
+      { a line of a value list: key=value }
+      if SameText(Entry.S['class'], 'TValueItems') then
+      begin
+        var Split := Pos('=', Values[J]);
+        Target.Items[J].Properties.Add(TDfmProperty.Create('Key', TDfmValue.Create(dvText, if Split > 0 then Copy(Values[J], 1, Split - 1) else Values[J]), Line));
+        if Split > 0 then
+          Target.Items[J].Properties.Add(TDfmProperty.Create('Value', TDfmValue.Create(dvText, Copy(Values[J], Split + 1, MaxInt)), Line));
+      end
+      else
+        Target.Items[J].Properties.Add(TDfmProperty.Create(Part, TDfmValue.Create(dvText, Values[J]), Line));
+  end;
+  for var I := AObject.Properties.Count - 1 downto 0 do
+    if AObject.Properties[I].Name = '' then
+      AObject.Properties.Delete(I);
 end;
 
 function TFormMigration.Scaled(const AName: string; AValue: TDfmValue): string;
@@ -586,7 +1168,7 @@ end;
 procedure TFormMigration.ReadMenus(AParent: TDfmObject);
 begin
   for var Child in AParent.Children do
-    if (Child.Kind = doObject) and IsIn(Child.TypeName, ['TPopupMenu', 'TMainMenu']) then
+    if (Child.Kind = doObject) and (FResolver.Descends(Child.TypeName, 'TPopupMenu') or FResolver.Descends(Child.TypeName, 'TMainMenu') or SameText(Child.TypeName, 'TPopupActionBar')) then
     begin
       var Items := TDfmValue.Create(dvCollection);
       for var Item in Child.Children do
@@ -596,11 +1178,11 @@ begin
         if not SameText(Child.Properties[I].Name, 'OnPopup') then
         begin
           FComponent := Child.Name;
-          if not IsIn(Child.Properties[I].Name, ['Left', 'Top']) then
+          if not IsIn(Child.Properties[I].Name, ['Left', 'Top', 'AutoHotkeys', 'AutoLineReduction', 'MenuAnimation', 'TrackButton', 'OwnerDraw', 'AutoPopup', 'ParentBiDiMode']) then
             Note(mgTodo, Child.Properties[I].Line, Child.TypeName + '.' + Child.Properties[I].Name, 'a menu has no ' + Child.Properties[I].Name);
           Child.Properties.Delete(I);
         end;
-      if SameText(Child.TypeName, 'TMainMenu') then
+      if FResolver.Descends(Child.TypeName, 'TMainMenu') then
       begin
         { a menu bar is a control on the form, not a component it names }
         FComponent := Child.Name;
@@ -677,25 +1259,30 @@ end;
 { what Delphi left out: its default, which is not the platform's }
 procedure TFormMigration.AddDefaults(AObject: TDfmObject);
 begin
-  if FRules.O['defaults'].Types[AObject.TypeName] <> jdtObject then
-    Exit;
-  var Defaults := FRules.O['defaults'].O[AObject.TypeName];
-  for var I := 0 to Defaults.Count - 1 do
+  for var ClassName_ in FChain do
   begin
-    var Name := Defaults.Names[I];
-    var Text := '';
-    if Defaults.Types[Name] = jdtObject then
-    begin
-      if Assigned(AObject.Find(Defaults.O[Name].S['with'])) then
-        Text := Defaults.O[Name].S['value'];
-    end
-    else
-      Text := Defaults.S[Name];
-    if (Text = '') or Assigned(AObject.Find(Name)) then
+    if FRules.O['defaults'].Types[ClassName_] <> jdtObject then
       Continue;
-    var Number: Integer;
-    AObject.Properties.Add(TDfmProperty.Create(Name,
-      TDfmValue.Create(if TryStrToInt(Text, Number) then dvNumber else dvName, Text), AObject.Line));
+    var Defaults := FRules.O['defaults'].O[ClassName_];
+    for var I := 0 to Defaults.Count - 1 do
+    begin
+      var Name := Defaults.Names[I];
+      if Pos('[].', Name) > 0 then
+        Continue;
+      var Text := '';
+      if Defaults.Types[Name] = jdtObject then
+      begin
+        if Assigned(AObject.Find(Defaults.O[Name].S['with'])) then
+          Text := Defaults.O[Name].S['value'];
+      end
+      else
+        Text := Defaults.S[Name];
+      if (Text = '') or Assigned(AObject.Find(Name)) then
+        Continue;
+      var Number: Integer;
+      AObject.Properties.Add(TDfmProperty.Create(Name,
+        TDfmValue.Create(if TryStrToInt(Text, Number) then dvNumber else dvName, Text), AObject.Line));
+    end;
   end;
 end;
 
@@ -753,16 +1340,15 @@ begin
     var First := Name.Split(['.'])[0];
     var RuleClass := '';
     var RuleName := '';
-    for var Candidate in [DelphiClass, '*'] do
+    if not FindRule(Name, RuleClass, RuleName) then
+      { "*" is for what the class does not have }
       for var Key in [Name, First] do
-        if (RuleClass = '') and HasRule(Candidate, Key) and
-          { "*" is for what the class does not have }
-          ((Candidate <> '*') or (PathOf(ASchema, Name) = nil) or (FRules.O['props'].O['*'].Types[Key] = jdtObject)) and
+        if (RuleClass = '') and HasRule('*', Key) and ((PathOf(ASchema, Name) = nil) or (FRules.O['props'].O['*'].Types[Key] = jdtObject)) and
           { a place on a form of a class that has one, a Style of the same kind }
-          not ((Candidate = '*') and ((IsIn(Key, ['Left', 'Top']) and (Assigned(PropertyOf(ASchema, Key)) or (ASchema = nil))) or
-            (SameText(Key, 'Style') and Assigned(StyleEntry) and not HasStyle))) then
+          not ((IsIn(Key, ['Left', 'Top']) and (Assigned(PropertyOf(ASchema, Key)) or (ASchema = nil))) or
+            (SameText(Key, 'Style') and Assigned(StyleEntry) and not HasStyle)) then
         begin
-          RuleClass := Candidate;
+          RuleClass := '*';
           RuleName := Key;
         end;
 
@@ -856,17 +1442,34 @@ begin
 
     var Subject := DelphiClass + '.' + First;
     var Text: string;
+    if FOwn and not AIsRoot and (ASchema = nil) and FResolver.First(Subject) then
+      Note(mgCheck, Item.Line, Subject, 'a property of the project''s ' + DelphiClass + ', kept: its unit has to have it');
     if Assigned(ASchema) then
     begin
       var Entry := PathOf(ASchema, Written);
-      if Entry = nil then
+      if (Entry = nil) and FOwn then
+      begin
+        { a property the project's class adds: its unit declares it, so the value stays }
+        if FResolver.First(DelphiClass + '.' + First) then
+          Note(mgCheck, Item.Line, Subject, 'a property of the project''s ' + DelphiClass + ', kept: its unit has to have it');
+        if Item.Value.Kind = dvBinary then
+        begin
+          Note(mgTodo, Item.Line, Subject, 'binary data');
+          Continue;
+        end;
+        Text := PlainValue(AObject.Name, Written, Item.Value, AIndent);
+        var Number: Integer;
+        if (Item.Value.Kind = dvName) and (NumberNamed(Item.Value.Text, Colors, Number) or NumberNamed(Item.Value.Text, Cursors, Number)) then
+          Text := IntToStr(Number);
+      end
+      else if Entry = nil then
       begin
         if Told.IndexOf(First) < 0 then
           Note(mgTodo, Item.Line, Subject, AClass + ' has no ' + Written);
         Told.Add(First);
         Continue;
       end;
-      if not CheckedValue(AObject, Item, Written, Entry, Subject, AIndent, Text) then
+      if Assigned(Entry) and not CheckedValue(AObject, Item, Written, Entry, Subject, AIndent, Text) then
         Continue;
     end
     else
@@ -876,7 +1479,13 @@ begin
         var Known := False;
         for var I := 0 to FRules.A['form'].Count - 1 do
           Known := Known or SameText(FRules.A['form'].S[I], First);
-        if not Known then
+        if not Known and FOwn then
+        begin
+          if FResolver.First(FRootBase + '.' + First) then
+            Note(mgCheck, Item.Line, FRootBase + '.' + First, 'a property of the project''s ' + FRootBase + ', kept: its unit has to have it');
+          RootKept := RootKept + [First];
+        end
+        else if not Known then
         begin
           if Told.IndexOf(First) < 0 then
             Note(mgTodo, Item.Line, Subject, 'a form has no ' + Written);
@@ -1020,39 +1629,37 @@ begin
   FComponent := Name;
   FComponentLine := FLines.Count + 1;
 
-  var ClassName_ := AObject.TypeName;
-  var Classes := FRules.O['classes'];
-  var Told := False;
-  if Classes.Contains(ClassName_) then
+  var Found := FResolver.Resolve(AObject.TypeName);
+  if Found.Dropped then
   begin
-    if Classes.Types[ClassName_] <> jdtObject then
-    begin
-      Inc(Dropped);
-      Exit;
-    end;
-    var Rule := Classes.O[ClassName_];
-    var Why := if Rule.S['report'] <> '' then Rule.S['report'] else Rule.S['check'];
-    if Why <> '' then
-      Note(if Rule.S['report'] <> '' then mgTodo else mgCheck, AObject.Line, ClassName_, Why);
-    Told := Rule.S['report'] <> '';
-    if Rule.S['to'] <> '' then
-      ClassName_ := Rule.S['to'];
+    Inc(Dropped);
+    Exit;
   end;
+  var Why := '';
+  if Assigned(Found.Rule) then
+    Why := if Found.Rule.S['report'] <> '' then Found.Rule.S['report'] else Found.Rule.S['check'];
+  var ByHand := Assigned(Found.Rule) and (Found.Rule.S['report'] <> '');
+  if ByHand and (Found.Rule.S['use'] <> '') then
+    Why := Why + ' (' + Found.Rule.S['use'] + ')';
+  { the base's own check is about code that uses the base }
+  if (Why <> '') and (ByHand or not Found.Own) then
+    Note(if ByHand then mgTodo else mgCheck, AObject.Line, AObject.TypeName, Why);
+  if Found.Own and (Found.Known or Found.Listed) and FResolver.First(AObject.TypeName) then
+    Note(mgCheck, AObject.Line, AObject.TypeName, 'the project''s own, on ' + Found.Chain[High(Found.Chain)] + ': its unit is converted or written anew, on that class');
 
-  var Canonical: string;
-  var Schema := SchemaOf(ClassName_, Canonical);
-  if Assigned(Schema) and not Schema.B['component'] then
-    Schema := nil;
-  var Known := Assigned(Schema) or (FProjectClasses.IndexOf(ClassName_) >= 0);
-  for var I := 0 to FRules.A['known'].Count - 1 do
-    Known := Known or SameText(FRules.A['known'].S[I], ClassName_);
-  if (Told or not Known) and (AObject.Kind <> doInherited) then
+  var Canonical := Found.Name;
+  var Schema := Found.Schema;
+  var Known := Found.Known or (FProjectClasses.IndexOf(AObject.TypeName) >= 0);
+  Known := Known or Found.Listed;
+  if (ByHand or not Known) and (AObject.Kind <> doInherited) then
   begin
-    if not Told then
-      Note(mgTodo, AObject.Line, AObject.TypeName, 'an unknown component: name its counterpart in --rules');
+    if Why = '' then
+      Note(mgTodo, AObject.Line, AObject.TypeName, 'an unknown component: name its counterpart in the project''s table (--table)');
     WriteUnknown(AObject, AIndent);
     Exit;
   end;
+  FChain := Found.Chain;
+  FOwn := Found.Own;
 
   if AObject.Kind = doInherited then
     FLines.Add(Pad(AIndent) + 'inherited ' + Name + ' {')
@@ -1060,6 +1667,7 @@ begin
     FLines.Add(Pad(AIndent) + Name + ': ' + Canonical + ' {');
   if AObject.Kind <> doInherited then
     AddDefaults(AObject);
+  Normalize(AObject, Schema);
   WriteProperties(AObject, Canonical, Schema, False, AIndent + 1);
   WriteChildren(AObject, AIndent + 1);
   FLines.Add(Pad(AIndent) + '}');
@@ -1096,6 +1704,10 @@ begin
   if IsIn(AAncestor, ['TFrame', 'TDataModule']) then
     Schema := SchemaOf(AAncestor, Name);
   FormSize(ARoot);
+  FChain := if Assigned(Schema) then [ARoot.TypeName, Name] else ['TForm'];
+  { a form class of the project's under this one: its properties stay, as a component's do }
+  FOwn := (Schema = nil) and (AAncestor <> '') and not SameText(AAncestor, 'TForm') and (FProjectClasses.IndexOf(AAncestor) < 0);
+  FRootBase := if FOwn then AAncestor else '';
   WriteProperties(ARoot, Name, Schema, True, 1);
   WriteChildren(ARoot, 1);
   FLines.Add('}');

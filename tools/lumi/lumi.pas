@@ -4329,7 +4329,10 @@ var
   { lumi ci init --force: over the workflow that is there }
   CiForce: Boolean;
   { lumi migrate: where to, a project's own rules, the code page of texts that are not Unicode; its report (--json) }
-  MigrateOut, MigrateRules: string;
+  { MigrateLib: the folders of the components' sources, with ; - read for what their classes descend from, not converted }
+  MigrateOut, MigrateRules, MigrateTable, MigrateLib: string;
+  { lumi migrate --list: Delphi's components and what becomes of them }
+  MigrateList: Boolean;
   MigrateCodePage: Integer;
   MigrateReport: TJsonObject;
 
@@ -5168,8 +5171,8 @@ function ReadJsonFile(const AFileName: string): TJsonObject; forward;
 
 { ---- lumi migrate: a Delphi project's forms as the platform's (LumiMigrate; docs\design\delphi-migrate.md) ---- }
 
-{ the .dfm files under AFolder; Delphi's own folders, build output and hidden ones are not looked at }
-procedure FindDelphiForms(const AFolder: string; AFiles: TStringList);
+{ the files of a kind under AFolder; Delphi's own folders, build output and hidden ones are not looked at }
+procedure FindDelphiFiles(const AFolder, AExtension: string; AFiles: TStringList);
 begin
   var Found: TSearchRec;
   if FindFirst(IncludeTrailingPathDelimiter(AFolder) + '*', faAnyFile, Found) = 0 then
@@ -5180,9 +5183,9 @@ begin
         begin
           if not Found.Name.StartsWith('.') and not Found.Name.StartsWith('__') and not SameText(Found.Name, 'Win32') and
             not SameText(Found.Name, 'Win64') and not SameText(Found.Name, 'out') then
-            FindDelphiForms(Name, AFiles);
+            FindDelphiFiles(Name, AExtension, AFiles);
         end
-        else if SameText(ExtractFileExt(Found.Name), '.dfm') then
+        else if SameText(ExtractFileExt(Found.Name), AExtension) then
           AFiles.Add(Name);
       until FindNext(Found) <> 0;
     finally
@@ -5206,35 +5209,72 @@ begin
   Result := if AGrade = mgTodo then 'todo' else 'check';
 end;
 
-function HasComponent(AObject: TDfmObject; const AName: string): Boolean;
+{ the names of the components on it, each between line ends }
+function ComponentNames(AObject: TDfmObject): string;
 begin
+  Result := #10;
   for var Child in AObject.Children do
-    if SameText(Child.Name, AName) or HasComponent(Child, AName) then
-      Exit(True);
-  Result := False;
+    Result := Result + LowerCase(Child.Name) + ComponentNames(Child);
 end;
 
 { the notes by what they are about, the most frequent first }
-function MigrateSummary(const ANotes: TArray<TMigrateNote>): TStringList;
+function MigrateSummary(ANotes: TList<TMigrateNote>): TStringList;
 begin
   Result := TStringList.Create;
-  var Counts := autofree TStringList.Create;
+  var Counts := autofree TDictionary<string, Integer>.Create;
   for var Item in ANotes do
   begin
     var Key := GradeName(Item.Grade) + #9 + Item.Subject + ': ' + Item.Text;
-    var Index := Counts.IndexOfName(Key.Replace('=', ' '));
-    if Index < 0 then
-      Counts.Add(Key.Replace('=', ' ') + '=1')
-    else
-      Counts.ValueFromIndex[Index] := IntToStr(StrToInt(Counts.ValueFromIndex[Index]) + 1);
+    var Count := 0;
+    Counts.TryGetValue(Key, Count);
+    Counts.AddOrSetValue(Key, Count + 1);
   end;
-  for var I := 0 to Counts.Count - 1 do
+  for var Pair in Counts do
     { todo before check }
-    Result.Add(Format('%s%.6d'#9'%s', [if Counts.Names[I].StartsWith('todo') then '1' else '0',
-      StrToInt(Counts.ValueFromIndex[I]), Counts.Names[I]]));
+    Result.Add(Format('%s%.6d'#9'%s', [if Pair.Key.StartsWith('todo') then '1' else '0', Pair.Value, Pair.Key]));
   Result.Sort;
   for var I := 0 to Result.Count div 2 - 1 do
     Result.Exchange(I, Result.Count - 1 - I);
+end;
+
+{ the rules: bin\data\migrate, in a checkout the source's }
+function ReadMigrateRules: TJsonObject;
+begin
+  var FileName := PlatformDir + 'source\ide\data\migrate\vcl.json';
+  if not FileExists(FileName) then
+    FileName := ExtractFilePath(ParamStr(0)) + 'data\migrate\vcl.json';
+  Result := ReadJsonFile(FileName);
+end;
+
+{ lumi migrate --list: the whole table as Markdown }
+procedure ListCounterparts;
+const
+  States: array[0..4] of array[0..1] of string = (('same', 'automatic'), ('renamed', 'automatic'), ('by hand', 'by hand'), ('none', 'none'), ('dropped', 'not needed'));
+begin
+  var Rules := autofree ReadMigrateRules;
+  var Schema := autofree AskDesignHost(['schema']);
+  var Resolver := autofree TMigrateRules.Create(Rules, Schema, nil);
+  var Palette := Rules.O['palette'];
+  for var I := 0 to Palette.Count - 1 do
+  begin
+    WriteLn('## ', Palette.Names[I]);
+    WriteLn;
+    WriteLn('| Delphi | lumi | | |');
+    WriteLn('|---|---|---|---|');
+    var Names := Palette.A[Palette.Names[I]];
+    for var J := 0 to Names.Count - 1 do
+    begin
+      var Found := Resolver.Resolve(Names.S[J]);
+      var State := Found.State;
+      for var K := 0 to High(States) do
+        if States[K][0] = State then
+          State := States[K][1];
+      var Target := if Found.Known and (State = 'automatic') then Found.Name else if Assigned(Found.Rule) then Found.Rule.S['use'] else '';
+      var Text := if Assigned(Found.Rule) then Found.Rule.S['report'] + Found.Rule.S['check'] else '';
+      WriteLn('| ', Names.S[J], ' | ', Target, ' | ', State, ' | ', Text, ' |');
+    end;
+    WriteLn;
+  end;
 end;
 
 { lumi migrate <.dproj | .dfm | folder> --out=<new folder> [--check] [--rules=file.json] [--codepage=n]: nothing in the
@@ -5253,7 +5293,7 @@ begin
   else if not DirectoryExists(Source) then
     raise Exception.Create('no such file or folder: ' + Source);
   if Files.Count = 0 then
-    FindDelphiForms(Source, Files);
+    FindDelphiFiles(Source, '.dfm', Files);
   Files.Sort;
   if Files.Count = 0 then
     raise Exception.Create('no Delphi form (*.dfm) in ' + Source);
@@ -5263,7 +5303,7 @@ begin
   if PackageCheck then
     Target := TPath.Combine(TPath.GetTempPath, 'lumi-migrate-' + IntToStr(GetCurrentProcessId))
   else if Target = '' then
-    raise Exception.Create('where to? --out=<new folder>, or --check to look only')
+    raise Exception.Create('where to? --out=<new folder>, or --check to look only (--table=file.json for the components)')
   else
   begin
     Target := ExcludeTrailingPathDelimiter(ExpandFileName(Target));
@@ -5271,27 +5311,30 @@ begin
       raise Exception.Create('not empty: ' + Target);
   end;
 
-  { the rules: bin\data\migrate, in a checkout the source's }
-  var RulesFile := ExtractFilePath(ParamStr(0)) + 'data\migrate\vcl.json';
-  if not FileExists(RulesFile) then
-    RulesFile := PlatformDir + 'source\ide\data\migrate\vcl.json';
-  var Rules := autofree ReadJsonFile(RulesFile);
+  var Rules := autofree ReadMigrateRules;
   if MigrateRules <> '' then
   begin
     var Own := autofree ReadJsonFile(ExpandFileName(MigrateRules));
     MergeRules(Rules, Own);
   end;
+  { the project's table: what is decided in it holds, the rest is written into it again below }
+  var TableFile := if MigrateTable <> '' then ExpandFileName(MigrateTable) else '';
+  var OwnTable := autofree (if (TableFile <> '') and FileExists(TableFile) then ReadJsonFile(TableFile) else TJsonObject.Create);
+  MergeRules(Rules, OwnTable);
   var Schema := autofree AskDesignHost(['schema']);
 
   { every form is read first: a frame on a form is another file's class }
-  var Forms := autofree TObjectList<TDfmObject>.Create(True);
+  { their trees are not kept: thousands of forms with their pictures are gigabytes }
+  var Names: TArray<string> := nil;
+  var Components := autofree TObjectDictionary<string, TComponentCount>.Create([doOwnsValues]);
   var Classes := autofree TStringList.Create;
   Classes.CaseSensitive := False;
   var Read: TArray<string> := nil;
   for var FileName in Files do
     try
-      var Root := ReadDfm(FileName, MigrateCodePage);
-      Forms.Add(Root);
+      var Root := autofree ReadDfm(FileName, MigrateCodePage);
+      Names := Names + [ComponentNames(Root)];
+      CountComponents(Root, FileName, Components);
       Classes.Add(Root.TypeName);
       Read := Read + [FileName];
     except
@@ -5299,26 +5342,51 @@ begin
         AddDiag(FileName, 0, 0, 'error', 'LUMI0095', 'not read: ' + E.Message);
     end;
 
-  var Notes: TArray<TMigrateNote> := nil;
+  { the classes the project's units declare: a component of its own is what it descends from }
+  var Declared := autofree TDictionary<string, string>.Create;
+  var Units := autofree TStringList.Create;
+  FindDelphiFiles(Source, '.pas', Units);
+  for var Folder in MigrateLib.Split([';']) do
+    if Trim(Folder) <> '' then
+    begin
+      if not DirectoryExists(ExpandFileName(Trim(Folder))) then
+        raise Exception.Create('--lib: no such folder: ' + Folder);
+      FindDelphiFiles(ExpandFileName(Trim(Folder)), '.pas', Units);
+    end;
+  for var FileName in Units do
+    ReadDeclarations(ReadSourceText(FileName, MigrateCodePage), Declared);
+  var Resolver := autofree TMigrateRules.Create(Rules, Schema, Declared);
+  if TableFile <> '' then
+  begin
+    var Table := autofree ProjectTable(Components, Resolver, Classes, OwnTable);
+    WriteUtf8(TableFile, Table.ToJSON(False));
+    Say(Format('  the components: %s (%d classes)', [TableFile, Table.A['components'].Count]));
+  end;
+
+  var Notes := autofree TList<TMigrateNote>.Create;
   var Written: TArray<string> := nil;
   { the class each form comes from }
   var Ancestors: TArray<string> := nil;
+  { the properties of its own base form each form keeps }
+  var Kept: TArray<TArray<string>> := nil;
   var Carried := 0;
   var Dropped := 0;
   try
     for var I := 0 to High(Read) do
     begin
       var UnitFile := ChangeFileExt(Read[I], '.pas');
-      var Ancestor := if FileExists(UnitFile) then AncestorIn(ReadSourceText(UnitFile, MigrateCodePage), Forms[I].TypeName) else '';
+      var Ancestor := if FileExists(UnitFile) then AncestorIn(ReadSourceText(UnitFile, MigrateCodePage), Classes[I]) else '';
+      var Root := autofree ReadDfm(Read[I], MigrateCodePage);
       Ancestors := Ancestors + [Ancestor];
       var FormFile := IncludeTrailingPathDelimiter(Target) +
         ChangeFileExt(ExtractRelativePath(IncludeTrailingPathDelimiter(Source), Read[I]), '.form');
       ForceDirectories(ExtractFilePath(FormFile));
-      var Migration := autofree TFormMigration.Create(Rules, Schema, Classes);
-      WriteUtf8(FormFile, Migration.Convert(Forms[I], Read[I], FormFile, Ancestor));
+      var Migration := autofree TFormMigration.Create(Rules, Resolver, Classes);
+      WriteUtf8(FormFile, Migration.Convert(Root, Read[I], FormFile, Ancestor));
       for var Extracted in Migration.Files do
         TFile.WriteAllBytes(ExtractFilePath(FormFile) + Extracted.Name, Extracted.Data);
-      Notes := Notes + Migration.Notes;
+      Kept := Kept + [Migration.RootKept];
+      Notes.AddRange(Migration.Notes);
       Written := Written + [FormFile];
       Inc(Carried, Migration.Carried);
       Inc(Dropped, Migration.Dropped);
@@ -5343,6 +5411,15 @@ begin
         if Fault.S['code'] = 'LUMI1001' then
           for var Name in Classes do
             Ours := Ours or (Pos('"' + Name + '"', Fault.S['message']) > 0);
+        if (Fault.S['code'] = 'LUMI1001') and not Ours then
+          Ours := Declared.ContainsKey(LowerCase(Fault.S['message'].Split(['"'])[1]));
+        { what a base form of the project's own adds }
+        if Fault.I['line'] > 0 then
+          for var J := 0 to High(Written) do
+            if (Length(Kept[J]) > 0) and SameText(Written[J], Fault.S['file']) then
+              for var Name in Kept[J] do
+                Ours := Ours or (Pos('TForm has no published property "' + Name, Fault.S['message']) > 0) or
+                  (Pos('TForm.' + Name + ' ', Fault.S['message']) > 0);
         { a base form in another folder: the design host looks beside the form alone }
         if (Fault.S['code'] = 'LUMI1014') and (Pos('"', Fault.S['message']) > 0) then
         begin
@@ -5354,7 +5431,7 @@ begin
           for var Depth := 1 to 20 do
             if (Base >= 0) and not Ours then
             begin
-              Ours := HasComponent(Forms[Base], Component);
+              Ours := Pos(#10 + LowerCase(Component) + #10, Names[Base]) > 0;
               Base := Classes.IndexOf(Ancestors[Base]);
             end;
         end;
@@ -5369,7 +5446,7 @@ begin
         Left.TargetLine := Fault.I['line'];
         Left.Subject := Fault.S['code'];
         Left.Text := Fault.S['message'];
-        Notes := Notes + [Left];
+        Notes.Add(Left);
         if Faulty.IndexOf(Left.Target) < 0 then
           Faulty.Add(Left.Target);
       end;
@@ -5387,7 +5464,7 @@ begin
         'subject', Item.Subject, 'text', Item.Text]));
     end;
     MigrateReport.I['todo'] := Todo;
-    MigrateReport.I['check'] := Length(Notes) - Todo;
+    MigrateReport.I['check'] := Notes.Count - Todo;
     ATodo := (Todo > 0) or (Length(Read) < Files.Count);
 
     var Summary := autofree MigrateSummary(Notes);
@@ -5395,7 +5472,7 @@ begin
     begin
       WriteUtf8(IncludeTrailingPathDelimiter(Target) + 'migrate-report.json', MigrateReport.ToJSON(False));
       var Text := '# lumi migrate' + #10#10 + Format('%d forms read of %d, %d load in the designer. %d things to do, %d to check.',
-        [Length(Read), Files.Count, Clean, Todo, Length(Notes) - Todo]) + #10#10 + '## By kind' + #10#10 + '| | Times | What |' + #10 + '|---|---|---|' + #10;
+        [Length(Read), Files.Count, Clean, Todo, Notes.Count - Todo]) + #10#10 + '## By kind' + #10#10 + '| | Times | What |' + #10 + '|---|---|---|' + #10;
       for var Line in Summary do
       begin
         var Parts := Line.Split([#9]);
@@ -5417,7 +5494,7 @@ begin
     if not JsonOut then
     begin
       WriteLn(Format('  forms: %d of %d read, %d load in the designer', [Length(Read), Files.Count, Clean]));
-      WriteLn(Format('  properties: %d carried over, %d dropped, %d to do, %d to check', [Carried, Dropped, Todo, Length(Notes) - Todo]));
+      WriteLn(Format('  properties: %d carried over, %d dropped, %d to do, %d to check', [Carried, Dropped, Todo, Notes.Count - Todo]));
       for var I := 0 to Min(Summary.Count, 15) - 1 do
       begin
         var Parts := Summary[I].Split([#9]);
@@ -6173,6 +6250,9 @@ begin
     else if Arg = '--eject' then PackageEject := True
     else if (Command = 'ci') and (Arg = '--force') then CiForce := True
     else if (Command = 'migrate') and Arg.StartsWith('--rules=') then MigrateRules := Copy(Arg, Length('--rules=') + 1, MaxInt)
+    else if (Command = 'migrate') and Arg.StartsWith('--table=') then MigrateTable := Copy(Arg, Length('--table=') + 1, MaxInt)
+    else if (Command = 'migrate') and Arg.StartsWith('--lib=') then MigrateLib := Copy(Arg, Length('--lib=') + 1, MaxInt)
+    else if (Command = 'migrate') and (Arg = '--list') then MigrateList := True
     else if (Command = 'migrate') and Arg.StartsWith('--codepage=') then
       MigrateCodePage := StrToIntDef(Copy(Arg, Length('--codepage=') + 1, MaxInt), 0)
     else if (Command = 'migrate') and Arg.StartsWith('--out=') then MigrateOut := Copy(Arg, Length('--out=') + 1, MaxInt)
@@ -6315,6 +6395,11 @@ begin
   begin
     var Todo := False;
     try
+      if MigrateList then
+      begin
+        ListCounterparts;
+        Halt(0);
+      end;
       Ok := MigrateCommand(Todo);
     except
       on E: Exception do
@@ -6368,7 +6453,7 @@ begin
       'lumi client [service project dir|openapi.json] [--out=file] | ' +
       'lumi package [project dir] [--config=name] [--check] [--eject] | ' +
       'lumi ci init [folder] [--force] | ' +
-      'lumi migrate <.dproj|.dfm|folder> --out=<new folder> [--check] [--rules=file.json] [--codepage=n]');
+      'lumi migrate <.dproj|.dfm|folder> --out=<new folder> [--check] [--lib=folder;..] [--table=file.json] [--rules=file.json] [--codepage=n] | lumi migrate --list');
     Halt(2);
   end;
   try

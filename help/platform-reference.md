@@ -37,7 +37,8 @@ bin\lumi manual <project> [--lang=ko] [--form=TForm]
                                    also manual facts|check|set|accept|rename|page
 bin\lumi test  <project> [--json]   build the app and its test server, run the self-test
 bin\lumi ci init [folder] [--force]            a GitHub Actions workflow for the projects there
-bin\lumi migrate <.dproj|.dfm|folder> --out=<new folder> [--check] [--rules=file.json] [--codepage=n]
+bin\lumi migrate <.dproj|.dfm|folder> --out=<new folder> [--check] [--lib=folder;..]
+                                              [--table=file.json] [--rules=file.json] [--codepage=n]; lumi migrate --list
                                               Delphi's forms (.dfm) as form files, with a report
 bin\lumi tests <test project> [--timeout=seconds] [--coverage] [--junit=file] [--cobertura=file]
                                    build and run the unit tests (LumiTests); exit 3 when a test fails. A test that
@@ -484,9 +485,14 @@ converted yet.
 - Colors and fonts go to the control's `Style`. There they win over `Font`:
   code that sets `X.Font.Color` at run time has to set the style instead.
 - A component without a counterpart stays in the form as a comment, and the
-  controls on it move to its parent. `--rules=file.json` names counterparts for
-  your own and bought components, in the format of `bin\data\migrate\vcl.json`:
-  `{ "classes": { "TOldBox": { "to": "TPanel" } } }`.
+  controls on it move to its parent. `lumi migrate --list` shows what becomes of
+  each of Delphi's components.
+- Components of others: `--lib` names the folders with their sources, which tell
+  what they descend from. `--table=file.json` writes the project's components
+  with the ones you have to decide; fill it in and run the command again.
+  `help\delphi-components.md` explains both.
+- `--rules=file.json` lays rules over those of `bin\data\migrate\vcl.json`, in
+  the same format, for all your projects.
 - `--codepage=949` reads texts that are not Unicode; the default is this PC's.
 - Exit codes: 0 nothing left, 1 an error (LUMI0095), 2 usage, 3 converted with
   something left to do or to read.
