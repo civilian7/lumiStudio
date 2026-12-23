@@ -66,9 +66,11 @@ uses
   System.IOUtils,
   System.Json,
   System.Hash,
+  System.Lang,
   Winapi.Windows,
   Winapi.ShellAPI,
   Launcher.Install,
+  Launcher.Texts,
   Launcher.Progress,
   Launcher.Releases;
 {$ENDREGION}
@@ -465,7 +467,7 @@ begin
     { an update that was cut off is finished or undone }
     if RunRaised('recover', var Code) and FInstallation.Installed then
       Exit(True);
-    ShowProblem(FSettings.Title, '이 폴더에 설치할 수 없습니다.', FRoot);
+    ShowProblem(FSettings.Title, SRes(@SLauncherFolderReadOnly), FRoot);
     Exit;
   end;
   ForceDirectories(FInstallation.UpdateFolder);
@@ -490,7 +492,7 @@ begin
     if not Result then
     begin
       Log('install: ' + Problem);
-      ShowProblem(FSettings.Title, '설치하지 못했습니다.', Problem);
+      ShowProblem(FSettings.Title, SRes(@SLauncherInstallFailed), Problem);
     end;
   finally
     LetGo(Mutex);
@@ -585,7 +587,7 @@ begin
   end;
   if Process = 0 then
   begin
-    ShowProblem(FSettings.Title, '프로그램을 시작하지 못했습니다.', FInstallation.ProgramFile);
+    ShowProblem(FSettings.Title, SRes(@SLauncherStartFailed), FInstallation.ProgramFile);
     ExitCode := 1;
     Exit;
   end;
@@ -596,6 +598,8 @@ end;
 
 procedure RunLauncher(const ASettings: TLauncherSettings);
 begin
+  { the launcher does not know the application's language: Windows' }
+  ChangeLanguage(ResolveLanguage(''));
   var Launcher := TLauncher.Create(ASettings);
   try
     try

@@ -19,9 +19,11 @@ implementation
 uses
   System.SysUtils,
   System.Classes,
+  System.Lang,
   Winapi.Windows,
   Win32.Core.Shell,
-  Win32.UI.Controls;
+  Win32.UI.Controls,
+  Launcher.Texts;
 {$ENDREGION}
 
 type
@@ -75,12 +77,14 @@ begin
   try
     Thread.FWork := AWork;
     Thread.Start;
+    { Config has only its address }
+    var Instruction := SRes(@SLauncherDownloading);
     var Config := Default(TASKDIALOGCONFIG);
     Config.cbSize := SizeOf(Config);
     Config.dwFlags := TDF_SHOW_PROGRESS_BAR or TDF_CALLBACK_TIMER or TDF_ALLOW_DIALOG_CANCELLATION;
     Config.dwCommonButtons := TDCBF_CANCEL_BUTTON;
     Config.pszWindowTitle := PWideChar(ATitle);
-    Config.pszMainInstruction := '다운로드 중';
+    Config.pszMainInstruction := PWideChar(Instruction);
     Config.pfCallback := @ProgressCallback;
     Config.lpCallbackData := NativeInt(Thread);
     TaskDialogIndirect(Config, nil, nil, nil);
