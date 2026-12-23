@@ -38,8 +38,8 @@ uses
 procedure ParseEChartsMarkLine(AFigure: TChartFigure; ASeries: TJsonObject; const AData: TArray<Double>; AColor: TChartColor;
   const ACats: TArray<string>);
 
-  { AOwner 의 symbol(문자열 또는 [시작, 끝])·lineStyle 을 AMark 에 덮는다 — markLine 의 것 뒤에 항목의 것. }
-  procedure ApplyStyle(var AMark: TChartMarkLine; AOwner: TJsonObject);
+  { AOwner 의 symbol(문자열 또는 [시작, 끝])에서 끝 기호를 읽어 화살표 유무를 정한다. }
+  procedure ApplySymbol(var AMark: TChartMarkLine; AOwner: TJsonObject);
   begin
     var LSymbol := AOwner.Values['symbol'];
     var LEnd := '';
@@ -57,33 +57,99 @@ procedure ParseEChartsMarkLine(AFigure: TChartFigure; ASeries: TJsonObject; cons
     begin
       AMark.HasArrow := LEnd <> 'none';
     end;
+  end;
 
-    if JIsObj(AOwner.Values['lineStyle']) then
+  procedure ApplyLineStyle(var AMark: TChartMarkLine; AOwner: TJsonObject);
+  begin
+    if not JIsObj(AOwner.Values['lineStyle']) then
     begin
-      var LStyle := JObjOrNil(AOwner, 'lineStyle');
-      if LStyle.Values['color'].Typ = jdtString then
-      begin
-        AMark.Color := CPParseColor(LStyle.Values['color'].Value, AMark.Color);
-      end;
+      Exit;
+    end;
 
-      AMark.Width := JNumOrDef(LStyle, 'width', AMark.Width);
-      if LStyle.Values['type'].Typ = jdtString then
-      begin
-        AMark.Dash := LineDashOf(LStyle.Values['type'].Value);
-      end;
+    var LStyle := JObjOrNil(AOwner, 'lineStyle');
+    if LStyle.Values['color'].Typ = jdtString then
+    begin
+      AMark.Color := CPParseColor(LStyle.Values['color'].Value, AMark.Color);
+    end;
+
+    AMark.Width := JNumOrDef(LStyle, 'width', AMark.Width);
+    if LStyle.Values['type'].Typ = jdtString then
+    begin
+      AMark.Dash := LineDashOf(LStyle.Values['type'].Value);
     end;
   end;
 
-  { 방금 더한 기준선의 모양. AEndItem 은 선분의 끝점 항목(끝 기호를 갖는다). }
+  { label 의 show·position·formatter. 적힌 것만 덮는다. }
+  procedure ApplyLabel(var AMark: TChartMarkLine; AOwner: TJsonObject; var AShow: Boolean; var AFormatter: string);
+  begin
+    if not JIsObj(AOwner.Values['label']) then
+    begin
+      Exit;
+    end;
+
+    var LLabel := JObjOrNil(AOwner, 'label');
+    AShow := JBoolOrDef(LLabel, 'show', AShow);
+    if LLabel.Values['position'].Typ = jdtString then
+    begin
+      AMark.LabelPos := MarkLabelPos(LLabel.Values['position'].Value);
+    end;
+
+    if LLabel.Values['formatter'].Typ = jdtString then
+    begin
+      AFormatter := LLabel.Values['formatter'].Value;
+    end;
+  end;
+
+  { 라벨에 적을 값 — 소수 둘째 자리까지, 범주 축의 세로선이면 범주 이름. }
+  function ValueText(const AMark: TChartMarkLine): string;
+  begin
+    if (AMark.Dir = cpmlSegment) or IsNan(AMark.Value) or IsInfinite(AMark.Value) then
+    begin
+      Exit('');
+    end;
+
+    if (AMark.Dir = cpmlVertical) and (AMark.Value >= 0) and (AMark.Value < Length(ACats)) then
+    begin
+      Exit(ACats[Round(Int(AMark.Value))]);
+    end;
+
+    Result := FormatFloat('0.##', AMark.Value);
+  end;
+
+  { 방금 더한 기준선의 모양과 라벨 — markLine 의 것을 항목의 것이 덮는다.
+    선분은 시작점 항목(AItem)이 끝점 항목(AEndItem)에 앞서되, 끝 기호는 끝점 항목의 것이다. }
   procedure StyleLast(AMarkLine, AItem, AEndItem: TJsonObject);
   begin
     var LLast := AFigure.Layout.MarkLines.Count - 1;
     var LMark := AFigure.Layout.MarkLines[LLast];
-    ApplyStyle(LMark, AMarkLine);
-    ApplyStyle(LMark, AItem);
+    var LShow := True;
+    var LFormatter := '';
+    ApplySymbol(LMark, AMarkLine);
+    ApplyLineStyle(LMark, AMarkLine);
+    ApplyLabel(LMark, AMarkLine, LShow, LFormatter);
     if AEndItem <> nil then
     begin
-      ApplyStyle(LMark, AEndItem);
+      ApplySymbol(LMark, AEndItem);
+      ApplyLineStyle(LMark, AEndItem);
+      ApplyLabel(LMark, AEndItem, LShow, LFormatter);
+    end
+    else
+    begin
+      ApplySymbol(LMark, AItem);
+    end;
+
+    ApplyLineStyle(LMark, AItem);
+    ApplyLabel(LMark, AItem, LShow, LFormatter);
+
+    if LFormatter <> '' then
+    begin
+      // {b}=이름, {c}=값(선분은 값이 없다)
+      LMark.Text := LFormatter.Replace('{b}', LMark.Text).Replace('{c}', ValueText(LMark));
+    end;
+
+    if not LShow then
+    begin
+      LMark.Text := '';
     end;
 
     AFigure.Layout.MarkLines[LLast] := LMark;
@@ -119,18 +185,7 @@ begin
         ResolveMarkCoord(LP0, AFigure.Layout.XAxis.Categories, LSX1, LSY1);
         ResolveMarkCoord(LP1, AFigure.Layout.XAxis.Categories, LSX2, LSY2);
         var LSName := JStrOrDef(LP0, 'name', '');
-        var LSPos := mlpEnd;
-        if JIsObj(LP0.Values['label']) then
-        begin
-          var LSLbl := JObjOrNil(LP0, 'label');
-          LSPos := MarkLabelPos(JStrOrDef(LSLbl, 'position', ''));
-          if LSLbl.Values['formatter'].Typ = jdtString then
-          begin
-            LSName := LSLbl.Values['formatter'].Value;
-          end;
-        end;
-
-        AFigure.Layout.AddMarkSegment(LSX1, LSY1, LSX2, LSY2, LSName, AColor, LSPos);
+        AFigure.Layout.AddMarkSegment(LSX1, LSY1, LSX2, LSY2, LSName, AColor);
         StyleLast(LML.ObjectValue, LP0, LP1);
       end;
 
@@ -145,18 +200,6 @@ begin
     var LItem := LDataArr.Values[I].ObjectValue;
     var LType := JStrOrDef(LItem, 'type', '');
     var LName := JStrOrDef(LItem, 'name', '');
-
-    // label.position/formatter — 라벨 위치·텍스트
-    var LPos := mlpEnd;
-    if JIsObj(LItem.Values['label']) then
-    begin
-      var LLbl := JObjOrNil(LItem, 'label');
-      LPos := MarkLabelPos(JStrOrDef(LLbl, 'position', ''));
-      if LLbl.Values['formatter'].Typ = jdtString then
-      begin
-        LName := LLbl.Values['formatter'].Value;
-      end;
-    end;
 
     if LType = 'average' then
     begin
@@ -178,7 +221,7 @@ begin
           LName := 'avg';
         end;
 
-        AFigure.Layout.AddMarkLine(cpmlHorizontal, LSum / LCnt, LName, AColor, LPos);
+        AFigure.Layout.AddMarkLine(cpmlHorizontal, LSum / LCnt, LName, AColor);
         StyleLast(LML.ObjectValue, LItem, nil);
       end;
     end
@@ -215,20 +258,20 @@ begin
           LName := LType;
         end;
 
-        AFigure.Layout.AddMarkLine(cpmlHorizontal, LBest, LName, AColor, LPos);
+        AFigure.Layout.AddMarkLine(cpmlHorizontal, LBest, LName, AColor);
         StyleLast(LML.ObjectValue, LItem, nil);
       end;
     end
     else
     if LItem.Values['yAxis'].Typ <> jdtNone then
     begin
-      AFigure.Layout.AddMarkLine(cpmlHorizontal, JNumOrDef(LItem, 'yAxis', 0), LName, AColor, LPos);
+      AFigure.Layout.AddMarkLine(cpmlHorizontal, JNumOrDef(LItem, 'yAxis', 0), LName, AColor);
       StyleLast(LML.ObjectValue, LItem, nil);
     end
     else
     if LItem.Values['xAxis'].Typ <> jdtNone then
     begin
-      AFigure.Layout.AddMarkLine(cpmlVertical, ResolveXAxisIndex(LItem.Values['xAxis'], ACats), LName, AColor, LPos);
+      AFigure.Layout.AddMarkLine(cpmlVertical, ResolveXAxisIndex(LItem.Values['xAxis'], ACats), LName, AColor);
       StyleLast(LML.ObjectValue, LItem, nil);
     end;
   end;

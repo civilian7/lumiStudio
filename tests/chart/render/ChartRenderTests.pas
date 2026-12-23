@@ -97,6 +97,8 @@ type
     procedure TreeRadial_LeavesStandApart;
     procedure MarkLine_TakesItsStyle;
     procedure MarkLine_LabelsStayInside;
+    procedure MarkLine_SharesItsLabel;
+    procedure MarkLine_SegmentEnds;
   end;
 
 implementation
@@ -607,6 +609,57 @@ begin
   FFigure.Layout.OuterMargin := LMargin;
   Draw;
   AssertEquals('short', Double(FInfo.PlotRect.Right) + 6, FCanvas.Texts[FCanvas.Find('x')].X, 0.01);
+end;
+
+procedure TChartRenderTests.MarkLine_SharesItsLabel;
+
+  function First(const AShared, AItem: string): TChartMarkLine;
+  begin
+    FFigure.Free;
+    FFigure := TChartJson.FromJson(Format(MARK_LINE_OPTION, [AShared, AItem]));
+    Result := FFigure.Layout.MarkLines[0];
+  end;
+
+const
+  SHARED = '"label":{"position":"insideStartTop","formatter":"{b} = {c}"},';
+begin
+  var LMark := First(SHARED, '{"yAxis":2,"name":"goal"}');
+  AssertEquals('formatter', 'goal = 2', LMark.Text);
+  AssertTrue('position', LMark.LabelPos = mlpInsideStartTop);
+
+  LMark := First(SHARED, '{"yAxis":2,"name":"goal","label":{"position":"middle"}}');
+  AssertTrue('the item places it', LMark.LabelPos = mlpMiddle);
+  AssertEquals('and keeps the formatter', 'goal = 2', LMark.Text);
+
+  AssertEquals('hidden', '', First('"label":{"show":false},', '{"yAxis":2,"name":"goal"}').Text);
+  AssertEquals('hidden average', '', First('"label":{"show":false},', '{"type":"average"}').Text);
+  AssertEquals('shown by the item', 'goal',
+    First('"label":{"show":false},', '{"yAxis":2,"name":"goal","label":{"show":true}}').Text);
+
+  AssertEquals('a fraction', 'low 2.25', First('', '{"yAxis":2.25,"name":"low","label":{"formatter":"{b} {c}"}}').Text);
+  AssertEquals('a category', 'b', First('"label":{"formatter":"{c}"},', '{"xAxis":"b"}').Text);
+
+  LMark := First('', '{"yAxis":2,"name":"goal"}');
+  AssertEquals('as before', 'goal', LMark.Text);
+  AssertTrue('at the end', LMark.LabelPos = mlpEnd);
+end;
+
+procedure TChartRenderTests.MarkLine_SegmentEnds;
+
+  function Segment(const AStart, AEnd: string): TChartMarkLine;
+  begin
+    FFigure.Free;
+    FFigure := TChartJson.FromJson(Format(MARK_LINE_OPTION, ['',
+      '[{"coord":["a",0]' + AStart + '},{"coord":["b",4]' + AEnd + '}]']));
+    Result := FFigure.Layout.MarkLines[0];
+  end;
+
+begin
+  AssertTrue('the start has no say in the arrow', Segment(',"symbol":"none"', '').HasArrow);
+  AssertFalse('the end has', Segment('', ',"symbol":"none"').HasArrow);
+  AssertEquals('the start comes first', 3.0, Segment(',"lineStyle":{"width":3}', ',"lineStyle":{"width":5}').Width, 1e-6);
+  AssertEquals('the end fills in', 5.0, Segment('', ',"lineStyle":{"width":5}').Width, 1e-6);
+  AssertEquals('label of the end', 'top', Segment('', ',"label":{"formatter":"top"}').Text);
 end;
 {$ENDREGION}
 
