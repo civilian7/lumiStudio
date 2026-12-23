@@ -25,8 +25,10 @@ implementation
 {$REGION 'uses'}
 uses
   System.Types,
+  System.SysUtils,
   System.Math,
   Vcl.Chart.Core.Types,
+  Vcl.Chart.Core.Color,
   Vcl.Chart.Traces.Common;
 {$ENDREGION}
 
@@ -98,6 +100,119 @@ begin
   end;
 end;
 
+{ 막대 1개(ABox)의 값 라벨을 맡긴다. AIndex=막대 번호, ACenter=막대가 선 자리의 픽셀(X 또는 Y).
+  plot 밖의 막대에는 적지 않고, 일부만 보이면 보이는 부분에 맞춘다. }
+procedure AddBarLabel(const ACanvas: TCanvasBase; const ACtx: TChartRenderContext; const ATrace: TChartTrace;
+  AIndex: Integer; const ABox: TRectF; ACenter: Single; ABarColor: TChartColor);
+const
+  GAP = 4;   // 막대와 글 사이(px)
+begin
+  var LHorizontal := ATrace.Orientation = cpoHorizontal;
+  var LValue := if LHorizontal then ATrace.X[AIndex] else ATrace.Y[AIndex];
+  var LAt := if LHorizontal then ATrace.Y[AIndex] else ATrace.X[AIndex];
+  var LGrows := LValue >= 0;
+  if Length(ATrace.Bar.LabelValues) > 0 then
+  begin
+    LValue := if AIndex <= High(ATrace.Bar.LabelValues) then ATrace.Bar.LabelValues[AIndex] else NaN;
+  end;
+
+  var LPlot := ACtx.PlotRect;
+  if not (CPIsFinite(LValue) and CPIsFinite(ABox.Left) and CPIsFinite(ABox.Right)
+    and CPIsFinite(ABox.Top) and CPIsFinite(ABox.Bottom)) then
+  begin
+    Exit;
+  end;
+
+  var LSeen := if LHorizontal
+    then (ACenter >= LPlot.Top) and (ACenter <= LPlot.Bottom) and (ABox.Right >= LPlot.Left) and (ABox.Left <= LPlot.Right)
+    else (ACenter >= LPlot.Left) and (ACenter <= LPlot.Right) and (ABox.Bottom >= LPlot.Top) and (ABox.Top <= LPlot.Bottom);
+  if not LSeen then
+  begin
+    Exit;
+  end;
+
+  var LBox := TRectF.Create(Max(ABox.Left, LPlot.Left), Max(ABox.Top, LPlot.Top),
+    Min(ABox.Right, LPlot.Right), Min(ABox.Bottom, LPlot.Bottom));
+
+  var LNew := Default(TChartTopText);
+  LNew.Text := FormatFloat(if ATrace.Bar.LabelMask <> '' then ATrace.Bar.LabelMask else '0.######', LValue);
+  if ATrace.Bar.LabelFormat <> '' then
+  begin
+    var LCategories := if LHorizontal then ACtx.YCategories else ACtx.XCategories;
+    var LCategory := CPIndexOf(LAt);
+    var LCategoryName := if (LCategory >= 0) and (LCategory < Length(LCategories)) then LCategories[LCategory] else '';
+    LNew.Text := ATrace.Bar.LabelFormat.Replace('{c}', LNew.Text).Replace('{b}', LCategoryName).Replace('{a}', ATrace.Name);
+  end;
+
+  LNew.FontSize := ATrace.Bar.LabelFontSize;
+  ACanvas.SetFont(ACtx.FontName, LNew.FontSize);
+  var LTextH := ACanvas.MeasureText('Ag').Height;
+
+  var LPosition := ATrace.Bar.LabelPosition;
+  if LPosition = blpOutside then
+  begin
+    if LHorizontal then
+    begin
+      LPosition := if LGrows then blpRight else blpLeft;
+    end
+    else
+    begin
+      LPosition := if LGrows then blpTop else blpBottom;
+    end;
+  end;
+
+  // 가운데가 기본이고, 자리마다 한 축만 옮긴다
+  LNew.X := (LBox.Left + LBox.Right) * 0.5;
+  LNew.Y := (LBox.Top + LBox.Bottom - LTextH) * 0.5;
+  LNew.Align := ctaCenter;
+  case LPosition of
+    blpInsideTop:
+      begin
+        LNew.Y := LBox.Top + GAP;
+      end;
+    blpInsideBottom:
+      begin
+        LNew.Y := LBox.Bottom - GAP - LTextH;
+      end;
+    blpInsideLeft:
+      begin
+        LNew.X := LBox.Left + GAP;
+        LNew.Align := ctaLeft;
+      end;
+    blpInsideRight:
+      begin
+        LNew.X := LBox.Right - GAP;
+        LNew.Align := ctaRight;
+      end;
+    blpTop:
+      begin
+        LNew.Y := LBox.Top - 2 - LTextH;
+      end;
+    blpBottom:
+      begin
+        LNew.Y := LBox.Bottom + 2;
+      end;
+    blpLeft:
+      begin
+        LNew.X := LBox.Left - GAP;
+        LNew.Align := ctaRight;
+      end;
+    blpRight:
+      begin
+        LNew.X := LBox.Right + GAP;
+        LNew.Align := ctaLeft;
+      end;
+  end;
+
+  LNew.Color := ATrace.Bar.LabelColor;
+  if LNew.Color = SCArgb(0) then
+  begin
+    LNew.Color := if LPosition in [blpTop, blpBottom, blpLeft, blpRight] then ACtx.LabelColor else CPContrastText(ABarColor);
+  end;
+
+  ACtx.AddTopText(LNew);
+end;
+
 procedure TChartBarRenderer.Render(const ATrace: TChartTrace; const ACtx: TChartRenderContext;
   const ACanvas: TCanvasBase);
 begin
@@ -148,8 +263,12 @@ begin
         LBarColor := ATrace.Marker.ColorArray[I];
       end;
 
-      ACanvas.FillRect(TRectF.Create(Min(LStartPx, LEndPx), LCy - LHalfPx,
-        Max(LStartPx, LEndPx), LCy + LHalfPx), LBarColor);
+      var LRect := TRectF.Create(Min(LStartPx, LEndPx), LCy - LHalfPx, Max(LStartPx, LEndPx), LCy + LHalfPx);
+      ACanvas.FillRect(LRect, LBarColor);
+      if ATrace.Bar.ShowLabels then
+      begin
+        AddBarLabel(ACanvas, ACtx, ATrace, I, LRect, LCy, LBarColor);
+      end;
     end;
 
     Exit;
@@ -236,6 +355,11 @@ begin
     else
     begin
       DrawPictorial(ACanvas, LRect, ATrace.Bar.PictorialSymbol, LBarColor);
+    end;
+
+    if ATrace.Bar.ShowLabels then
+    begin
+      AddBarLabel(ACanvas, ACtx, ATrace, I, LRect, LCx, LBarColor);
     end;
   end;
 end;

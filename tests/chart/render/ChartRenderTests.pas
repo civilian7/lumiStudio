@@ -101,6 +101,8 @@ type
     procedure MarkLine_SegmentEnds;
     procedure BarH_NamesEveryCategory;
     procedure ParallelCategories_NamesItsBoxes;
+    procedure Bar_WritesItsValues;
+    procedure Bar_LabelsInAStack;
   end;
 
 implementation
@@ -722,6 +724,106 @@ begin
   FFigure := TChartJson.FromJson('{"data":[{"type":"parcats","dims":[[0,1],[0,0]],"categories":[["yes","no"],["all"]]}]}');
   Draw;
   AssertTrue('json', (FCanvas.Find('yes') >= 0) and (FCanvas.Find('no') >= 0) and (FCanvas.Find('all') >= 0));
+end;
+
+procedure TChartRenderTests.Bar_WritesItsValues;
+
+  procedure Show(AHorizontal: Boolean; const ALabel: string);
+  const
+    CATEGORY = '{"type":"category","data":["a","b","c"]}';
+    VALUE = '{"type":"value"}';
+  begin
+    FFigure.Free;
+    FFigure := TChartJson.FromJson(Format('{"xAxis":%s,"yAxis":%s,"series":[{"name":"s","type":"bar","data":[71.25,-43.5,null]%s},'
+      + '{"type":"line","data":[1,1,1]}]}',
+      [if AHorizontal then VALUE else CATEGORY, if AHorizontal then CATEGORY else VALUE, ALabel]));
+    Draw;
+  end;
+
+  function Drawn(const AText: string): TDrawnText;
+  begin
+    AssertTrue(AText + ' is drawn', FCanvas.Find(AText) >= 0);
+    Result := FCanvas.Texts[FCanvas.Find(AText)];
+  end;
+
+  { the bar of a category: the filled boxes in the series color, in their order }
+  function Bar(AIndex: Integer): TRectF;
+  begin
+    var LFound := -1;
+    for var LRect in FCanvas.Rects do
+    begin
+      if (LRect.Width > 20) and (LRect.Height > 20) and (LRect.Width < FInfo.PlotRect.Width - 1)
+        and (LRect.Height < FInfo.PlotRect.Height - 1) then
+      begin
+        Inc(LFound);
+        if LFound = AIndex then
+        begin
+          Exit(LRect);
+        end;
+      end;
+    end;
+
+    Fail('no bar ' + IntToStr(AIndex));
+  end;
+
+begin
+  Show(False, '');
+  AssertEquals('none unless asked for', -1, FCanvas.Find('71.25'));
+  Show(False, ',"label":{"show":false}');
+  AssertEquals('hidden', -1, FCanvas.Find('71.25'));
+
+  Show(False, ',"label":{"show":true}');
+  var LText := Drawn('71.25');
+  AssertEquals('middle x', Double(Bar(0).CenterPoint.X), LText.X, 0.1);
+  AssertEquals('middle y', Double(Bar(0).CenterPoint.Y), LText.Y + LText.Size.cy / 2, 1);
+  Drawn('-43.5');
+
+  Show(False, ',"label":{"show":true,"position":"top"}');
+  LText := Drawn('71.25');
+  AssertTrue('above', LText.Y + LText.Size.cy <= Bar(0).Top);
+
+  Show(False, ',"label":{"show":true,"position":"outside"}');
+  AssertTrue('a negative one below', Drawn('-43.5').Y >= Bar(1).Bottom);
+
+  Show(True, ',"label":{"show":true,"position":"outside","formatter":"{a} {b}: {c}"}');
+  AssertTrue('right of it', Drawn('s a: 71.25').X >= Bar(0).Right);
+  LText := Drawn('s b: -43.5');
+  AssertTrue('left of it', (LText.X <= Bar(1).Left) and (LText.Align = taRightJustify));
+
+  { from code, with a mask }
+  FFigure.Free;
+  FFigure := TChartFigure.Create;
+  var LTrace := FFigure.AddBar([0, 1], [1234567, 20]);
+  LTrace.Bar.ShowLabels := True;
+  LTrace.Bar.LabelMask := '#,##0';
+  Draw;
+  Drawn('1,234,567');
+end;
+
+procedure TChartRenderTests.Bar_LabelsInAStack;
+begin
+  FFigure.Free;
+  FFigure := TChartJson.FromJson('{"xAxis":{"type":"category","data":["a","b"]},"yAxis":{"type":"value"},"series":['
+    + '{"type":"bar","stack":"t","label":{"show":true},"data":[41,"-"]},'
+    + '{"type":"bar","stack":"t","label":{"show":true},"data":[52,63]}]}');
+  Draw;
+  for var LText in ['41', '52', '63'] do
+  begin
+    AssertTrue(LText + ' its own value', FCanvas.Find(LText) >= 0);
+  end;
+
+  AssertTrue('the upper one above', FCanvas.Texts[FCanvas.Find('52')].Y < FCanvas.Texts[FCanvas.Find('41')].Y);
+  { the only 0 is the axis's }
+  var LZeros := 0;
+  for var LDrawn in FCanvas.Texts do
+  begin
+    if LDrawn.Text = '0' then
+    begin
+      Inc(LZeros);
+    end;
+  end;
+
+  AssertEquals('nothing for a missing value', 1, LZeros);
 end;
 {$ENDREGION}
 

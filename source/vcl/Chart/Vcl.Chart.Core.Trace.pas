@@ -469,12 +469,33 @@ type
     property RMax: Double read FRMax write FRMax;
   end;
 
+  /// <summary>막대 값 라벨의 자리(ECharts label.position). Outside 는 값이 자란 쪽 바깥이다.</summary>
+  TChartBarLabelPos = (
+    blpInside,
+    blpInsideTop,
+    blpInsideBottom,
+    blpInsideLeft,
+    blpInsideRight,
+    blpTop,
+    blpBottom,
+    blpLeft,
+    blpRight,
+    blpOutside
+  );
+
   /// <summary>막대(bar) 확장 스타일 — 배경 트랙·픽토그램. 'bar' 트레이스가 지연 소유.</summary>
   TChartBarStyle = class
   private
     FBackgroundColor: TChartColor;
+    FLabelColor: TChartColor;
+    FLabelFontSize: Single;
+    FLabelFormat: string;
+    FLabelMask: string;
+    FLabelPosition: TChartBarLabelPos;
+    FLabelValues: TArray<Double>;
     FPictorialSymbol: TChartPictorialSymbol;
     FShowBackground: Boolean;
+    FShowLabels: Boolean;
   public
     constructor Create;
 
@@ -484,6 +505,20 @@ type
     property PictorialSymbol: TChartPictorialSymbol read FPictorialSymbol write FPictorialSymbol;
     /// <summary>막대 뒤에 축 전체 높이(가로 막대는 전체 너비) 배경 트랙을 칠한다. ECharts showBackground.</summary>
     property ShowBackground: Boolean read FShowBackground write FShowBackground;
+    /// <summary>막대마다 값을 적는다(기본 False). ECharts label.show.</summary>
+    property ShowLabels: Boolean read FShowLabels write FShowLabels;
+    /// <summary>값 라벨의 자리. 기본은 막대 안 가운데.</summary>
+    property LabelPosition: TChartBarLabelPos read FLabelPosition write FLabelPosition;
+    /// <summary>값 라벨의 글 — {a}=트레이스 이름, {b}=범주 이름, {c}=값. 비면 값만 적는다. ECharts label.formatter.</summary>
+    property LabelFormat: string read FLabelFormat write FLabelFormat;
+    /// <summary>값의 숫자 모양(FormatFloat 마스크, 예 '#,##0'). 비면 있는 그대로.</summary>
+    property LabelMask: string read FLabelMask write FLabelMask;
+    /// <summary>값 라벨 색. 0(기본)이면 안쪽 글은 막대 색과 대비되게, 바깥 글은 레이아웃의 라벨 색.</summary>
+    property LabelColor: TChartColor read FLabelColor write FLabelColor;
+    /// <summary>값 라벨 글꼴 크기(기본 9).</summary>
+    property LabelFontSize: Single read FLabelFontSize write FLabelFontSize;
+    /// <summary>적을 값이 막대 길이와 다를 때의 값. 비면 막대의 값이고, NaN 인 막대에는 적지 않는다.</summary>
+    property LabelValues: TArray<Double> read FLabelValues write FLabelValues;
   end;
 
   /// <summary>
@@ -689,6 +724,7 @@ constructor TChartBarStyle.Create;
 begin
   inherited Create;
   FBackgroundColor := SCArgb($33B4B4B4);   // rgba(180,180,180,0.2) 기본
+  FLabelFontSize := 9;
 end;
 {$ENDREGION}
 

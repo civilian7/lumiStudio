@@ -29,11 +29,24 @@ var
   GCPCustomDomainProc: TChartCustomDomainProc = nil;
 
 type
+  /// <summary>트레이스 위에 적을 글 1개. Y 는 글자 위쪽.</summary>
+  TChartTopText = record
+    Text: string;
+    X: Single;
+    Y: Single;
+    Color: TChartColor;
+    Align: TChartTextAlign;
+    FontSize: Single;
+  end;
+
   /// <summary>파이프라인 산출물 — 트레이스 렌더러가 받는 컨텍스트.
   /// 스케일 객체는 파이프라인(RenderPlot)이 생성·해제하며 컨텍스트는 참조만 보유한다
   /// — 렌더러가 스케일을 해제하거나 렌더 후에 보관하면 안 된다.</summary>
   TChartRenderContext = class
   private
+    FTopTexts: TArray<TChartTopText>;
+    FXCategories: TArray<string>;
+    FYCategories: TArray<string>;
     FAnimPhase: Single;
     FBarGroupCount: Integer;
     FBarGroupIndex: Integer;
@@ -80,6 +93,16 @@ type
     property YScaleRight: TChartScale read FYScaleRight write FYScaleRight;
     /// <summary>우측 보조축 틱 목록.</summary>
     property YTicksRight: TArray<TChartTick> read FYTicksRight write FYTicksRight;
+    /// <summary>X 축이 범주 축이면 그 이름들, 아니면 nil.</summary>
+    property XCategories: TArray<string> read FXCategories write FXCategories;
+    /// <summary>Y 축이 범주 축이면 그 이름들, 아니면 nil.</summary>
+    property YCategories: TArray<string> read FYCategories write FYCategories;
+
+    /// <summary>트레이스를 모두 그린 뒤 맨 위에 적을 글을 맡긴다 — 뒤에 그리는 트레이스가 덮지 않고,
+    /// plot 에서 잘리지도 않는다.</summary>
+    procedure AddTopText(const AText: TChartTopText);
+    /// <summary>맡은 글들.</summary>
+    property TopTexts: TArray<TChartTopText> read FTopTexts;
   end;
 
   /// <summary>트레이스 렌더러 계약 — 타입별 1개, 레지스트리에 등록.</summary>
@@ -327,6 +350,11 @@ begin
       ATicks[I].Text := CPFormatAxisValue(ATicks[I].Value, LMask, LUnit);
     end;
   end;
+end;
+
+procedure TChartRenderContext.AddTopText(const AText: TChartTopText);
+begin
+  FTopTexts := FTopTexts + [AText];
 end;
 
 // 값 라벨용 정수 표기. 주의: IntToStr(Round(x)) 는 NaN·무한대·Int64 밖에서 예외 없이 Int64 최솟값
@@ -1462,6 +1490,16 @@ begin
   var LCtx := TChartRenderContext.Create;
   LCtx.AnimPhase := AAnimPhase;
   LCtx.RevealFrac := AReveal;
+  if LLayout.XAxis.AxisType = cpatCategory then
+  begin
+    LCtx.XCategories := LLayout.XAxis.Categories;
+  end;
+
+  if LLayout.YAxis.AxisType = cpatCategory then
+  begin
+    LCtx.YCategories := LLayout.YAxis.Categories;
+  end;
+
   var LXScale := CreateScaleFor(LLayout.XAxis.AxisType);
   var LYScale := CreateScaleFor(LLayout.YAxis.AxisType);
   LXScale.IntegerTicks := LLayout.XAxis.IntegerTicks;
@@ -1967,6 +2005,16 @@ begin
     // 축/범례는 기본축 스케일 기준
     LCtx.XScale := LXScale;
     LCtx.YScale := LYScale;
+
+    // 트레이스가 맡긴 글(막대 값) — 모든 트레이스 위에. reveal 중이면 드러난 데까지만
+    for var LTopText in LCtx.TopTexts do
+    begin
+      if LTopText.X <= LTraceClip.Right + 0.5 then
+      begin
+        ACanvas.SetFont(LCtx.FontName, LTopText.FontSize);
+        ACanvas.DrawText(LTopText.Text, LTopText.X, Max(ABase.Top, LTopText.Y), LTopText.Color, LTopText.Align);
+      end;
+    end;
 
     // 기준선(markLine) — Render.Marks 로 이동(순수 분리)
     CPDrawMarkLines(ACanvas, LLayout, LXScale, LYScale, LPlotRect, ABase);

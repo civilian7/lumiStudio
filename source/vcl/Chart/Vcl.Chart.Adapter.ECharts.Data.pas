@@ -53,6 +53,11 @@ type
     BackgroundColor: TChartColor;    // backgroundStyle.color
     PointColors: TArray<TChartColor>;  // 데이터 포인트별 itemStyle.color(막대 개별 색). nil/0=시리즈 기본색.
     Color: TChartColor;
+    ShowLabels: Boolean;          // label.show — 막대에 값을 적는다
+    LabelPosition: TChartBarLabelPos;  // label.position
+    LabelFormat: string;          // label.formatter({a}·{b}·{c}). 함수는 무시
+    LabelColor: TChartColor;         // label.color. 0=자동
+    LabelFontSize: Double;        // label.fontSize. 0=기본
   end;
 
   // 셀은 원본 DOM 을 참조(소유하지 않음). 배열 행·객체 행 모두 헤더 순서로 정규화.
@@ -1092,6 +1097,24 @@ begin
   Result := cpldSolid;
 end;
 
+{ 모르는 이름과 [x, y] 꼴은 막대 안 가운데(ECharts 의 막대 기본). 모서리 이름은 위·아래로 본다. }
+function BarLabelPos(const S: string): TChartBarLabelPos;
+begin
+  case S of
+    'insideTop', 'insideTopLeft', 'insideTopRight': Result := blpInsideTop;
+    'insideBottom', 'insideBottomLeft', 'insideBottomRight': Result := blpInsideBottom;
+    'insideLeft': Result := blpInsideLeft;
+    'insideRight': Result := blpInsideRight;
+    'top': Result := blpTop;
+    'bottom': Result := blpBottom;
+    'left': Result := blpLeft;
+    'right': Result := blpRight;
+    'outside': Result := blpOutside;
+  else
+    Result := blpInside;
+  end;
+end;
+
 function StepModeOf(AVal: TJsonDataValueHelper): TChartStepMode;
 begin
   Result := cpsmNone;
@@ -1420,6 +1443,26 @@ begin
     Result.LineDash := LineDashOf(JStrOrDef(LLS, 'type', ''));
   end;
 
+  // label — 값 표시(막대)
+  Result.ShowLabels := False;
+  Result.LabelPosition := blpInside;
+  Result.LabelFormat := '';
+  Result.LabelColor := SCArgb(0);
+  Result.LabelFontSize := 0;
+  if JIsObj(ASeries.Values['label']) then
+  begin
+    var LLabel := JObjOrNil(ASeries, 'label');
+    Result.ShowLabels := JBoolOrDef(LLabel, 'show', False);
+    Result.LabelPosition := BarLabelPos(JStrOrDef(LLabel, 'position', ''));
+    if LLabel.Values['formatter'].Typ = jdtString then
+    begin
+      Result.LabelFormat := LLabel.Values['formatter'].Value;
+    end;
+
+    Result.LabelColor := CPParseColor(JStrOrDef(LLabel, 'color', ''), SCArgb(0));
+    Result.LabelFontSize := JNumOrDef(LLabel, 'fontSize', 0);
+  end;
+
   // step(계단식 라인)
   Result.Step := StepModeOf(ASeries.Values['step']);
 
@@ -1605,6 +1648,24 @@ end;
 
 // bar 방출 — 비스택은 그룹, 동일 stack 은 Base 누적(세로). 렌더러는 Base(하단)+Y(증분).
 procedure EmitEChartsBars(AFigure: TChartFigure; ABars: TList<TChartESeries>; AHoriz: Boolean);
+
+  procedure SetLabels(ATrace: TChartTrace; const ARec: TChartESeries);
+  begin
+    if not ARec.ShowLabels then
+    begin
+      Exit;
+    end;
+
+    ATrace.Bar.ShowLabels := True;
+    ATrace.Bar.LabelPosition := ARec.LabelPosition;
+    ATrace.Bar.LabelFormat := ARec.LabelFormat;
+    ATrace.Bar.LabelColor := ARec.LabelColor;
+    if ARec.LabelFontSize > 0 then
+    begin
+      ATrace.Bar.LabelFontSize := ARec.LabelFontSize;
+    end;
+  end;
+
 begin
   var LDone: TArray<Boolean>;
   SetLength(LDone, ABars.Count);
@@ -1629,6 +1690,7 @@ begin
       begin
         var LBH := AFigure.AddBarH(LX, ABars[I].Data, ABars[I].Name);
         LBH.Fill.Color := ABars[I].Color;
+        SetLabels(LBH, ABars[I]);
         LBH.Marker.ColorArray := ABars[I].PointColors;   // 데이터별 itemStyle.color(개별 막대 색)
         if ABars[I].ShowBackground then
         begin
@@ -1640,6 +1702,7 @@ begin
       begin
         var LB := AFigure.AddBar(LX, ABars[I].Data, ABars[I].Name);
         LB.Fill.Color := ABars[I].Color;
+        SetLabels(LB, ABars[I]);
         LB.Marker.ColorArray := ABars[I].PointColors;    // 데이터별 itemStyle.color(개별 막대 색)
         if ABars[I].Gradient then
         begin
@@ -1719,6 +1782,12 @@ begin
       end;
 
       LB.Base := LBase;              // 하단(가로면 좌측) = 이전 누적
+      SetLabels(LB, LRec);
+      if LRec.ShowLabels then
+      begin
+        LB.Bar.LabelValues := Copy(LRec.Data);   // 막대는 결측을 0 으로 쌓지만 0 이라고 적지는 않는다
+      end;
+
       if LRec.Transparent then
       begin
         LB.Fill.Color := SCArgb(LRec.Color.Value and $00FFFFFF);   // 투명(waterfall placeholder)
