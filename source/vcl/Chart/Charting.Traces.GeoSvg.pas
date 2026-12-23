@@ -62,7 +62,7 @@ begin
   SetLength(LPixels, Length(LBuffer));
   for var I := 0 to High(LBuffer) do
   begin
-    LPixels[I] := SCArgb(LBuffer[I]);
+    LPixels[I] := Argb(LBuffer[I]);
   end;
 
   ACanvas.DrawPixels(TRectF.Create(LPlot.Left, LPlot.Top, LPlot.Left + LW, LPlot.Top + LH),

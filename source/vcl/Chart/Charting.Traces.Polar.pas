@@ -186,7 +186,7 @@ begin
       var LPx := LCx + Cos(LA) * LR;
       var LPy := LCy - Sin(LA) * LR;
       ACanvas.FillCircle(LPx, LPy, LMR, ATrace.Line.Color);
-      ACanvas.FillCircle(LPx, LPy, Max(1.0, LMR - 1.6), SCArgb($FFFFFFFF));
+      ACanvas.FillCircle(LPx, LPy, Max(1.0, LMR - 1.6), Argb($FFFFFFFF));
     end;
   end;
 end;

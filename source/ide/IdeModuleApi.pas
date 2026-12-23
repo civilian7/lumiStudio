@@ -1289,7 +1289,7 @@ begin
       on E: Exception do
         raise Exception.Create(SRes(@SPasteJsonNone, [E.Message]));
     end;
-    if not SCInputQuery(SRes(@SEditorPasteJson), SRes(@SPasteJsonName), RootName) then
+    if not InputQuery(SRes(@SEditorPasteJson), SRes(@SPasteJsonName), RootName) then
       Exit;
     RootName := Trim(RootName);
   end;
@@ -1457,8 +1457,8 @@ begin
       Viewer.Align := alClient;
       Viewer.LeftTitle := OldTitle;
       Viewer.RightTitle := NewTitle;
-      var LeftSyntax := SCFindHighlighterFile(HighlighterFor(Left));
-      var RightSyntax := if Right = '' then LeftSyntax else SCFindHighlighterFile(HighlighterFor(Right));
+      var LeftSyntax := FindHighlighterFile(HighlighterFor(Left));
+      var RightSyntax := if Right = '' then LeftSyntax else FindHighlighterFile(HighlighterFor(Right));
       if LeftSyntax <> '' then
         Viewer.LeftEditor.Highlighter.LoadFromFile(LeftSyntax);
       if RightSyntax <> '' then

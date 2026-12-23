@@ -136,7 +136,7 @@ begin
     var LBc := JStrOrDef(LIs, 'borderColor', '');
     if LBc <> '' then
     begin
-      LPieTr.Pie.BorderColor := ParseColor(LBc, SCArgb($FFFFFFFF));
+      LPieTr.Pie.BorderColor := ParseColor(LBc, Argb($FFFFFFFF));
     end;
   end;
 

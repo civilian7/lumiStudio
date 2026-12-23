@@ -1,7 +1,7 @@
 /**
  * lumiodbc_util.cpp - UTF conversion, JSON helpers, error handling, URI parsing
  */
-#include "lumiodbc.h"            /* SCODBC_INFO_BUF_SIZE 등 — lumiodbc.cpp 와 동일 포함 */
+#include "lumiodbc.h"            /* LumiOdbc_INFO_BUF_SIZE 등 — lumiodbc.cpp 와 동일 포함 */
 #include "lumiodbc_internal.h"
 
 /* ---- URL decode helper ---- */
@@ -318,10 +318,10 @@ void CollectInfoMessages(OdbcDB* ADB, SQLSMALLINT AHandleType, SQLHANDLE AHandle
             std::to_wstring((int)LNativeErr) + L"\t" +
             std::wstring(LMsg, LMsgLen);
         ADB->infoMessages.push_back(LLine);
-        if (ADB->infoMessages.size() > SCODBC_INFO_BUF_SIZE)
+        if (ADB->infoMessages.size() > LumiOdbc_INFO_BUF_SIZE)
             ADB->infoMessages.erase(ADB->infoMessages.begin(),
                 ADB->infoMessages.begin() +
-                (ADB->infoMessages.size() - SCODBC_INFO_BUF_SIZE));
+                (ADB->infoMessages.size() - LumiOdbc_INFO_BUF_SIZE));
     }
 }
 

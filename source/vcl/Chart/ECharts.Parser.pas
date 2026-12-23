@@ -231,7 +231,7 @@ begin
   SetLength(Result, AArr.Count);
   for var I := 0 to AArr.Count - 1 do
   begin
-    Result[I] := SCArgb(0);
+    Result[I] := Argb(0);
     if JIsObj(AArr.Values[I]) then
     begin
       var LIS := AArr.Values[I].ObjectValue.Values['itemStyle'];
@@ -240,8 +240,8 @@ begin
         var LC := JStrOrDef(LIS.ObjectValue, 'color', '');
         if (LC <> '') and not SameText(LC, 'transparent') then
         begin
-          Result[I] := ParseColor(LC, SCArgb(0));
-          if Result[I] <> SCArgb(0) then
+          Result[I] := ParseColor(LC, Argb(0));
+          if Result[I] <> Argb(0) then
           begin
             LAny := True;
           end;
@@ -1447,7 +1447,7 @@ begin
   Result.ShowLabels := False;
   Result.LabelPosition := blpInside;
   Result.LabelFormat := '';
-  Result.LabelColor := SCArgb(0);
+  Result.LabelColor := Argb(0);
   Result.LabelFontSize := 0;
   if JIsObj(ASeries.Values['label']) then
   begin
@@ -1459,7 +1459,7 @@ begin
       Result.LabelFormat := LLabel.Values['formatter'].Value;
     end;
 
-    Result.LabelColor := ParseColor(JStrOrDef(LLabel, 'color', ''), SCArgb(0));
+    Result.LabelColor := ParseColor(JStrOrDef(LLabel, 'color', ''), Argb(0));
     Result.LabelFontSize := JNumOrDef(LLabel, 'fontSize', 0);
   end;
 
@@ -1520,8 +1520,8 @@ begin
     var LT := AFigure.AddArea(LX, LYv, ARec.Name);
     // areaStyle.opacity 를 채움 알파로(기본 0.7 반투명). 선은 불투명.
     var LAlpha := Round(EnsureRange(ARec.AreaOpacity, 0, 1) * 255);
-    LT.Fill.Color := SCArgb((ARec.Color.Value and $00FFFFFF) or (Cardinal(LAlpha) shl 24));
-    LT.Line.Color := SCArgb((ARec.Color.Value and $00FFFFFF) or $FF000000);
+    LT.Fill.Color := Argb((ARec.Color.Value and $00FFFFFF) or (Cardinal(LAlpha) shl 24));
+    LT.Line.Color := Argb((ARec.Color.Value and $00FFFFFF) or $FF000000);
     LT.Smooth := ARec.Smooth;
     if ARec.LineGradient then
     begin
@@ -1627,10 +1627,10 @@ begin
   begin
     var LT := AFigure.AddArea(LX, ATop, ARec.Name);
     LT.Base := Copy(ABase);
-    LT.Fill.Color := SCArgb((ARec.Color.Value and $00FFFFFF) or $C0000000);   // 반투명 밴드
+    LT.Fill.Color := Argb((ARec.Color.Value and $00FFFFFF) or $C0000000);   // 반투명 밴드
     if ARec.HideLine then
     begin
-      LT.Line.Color := SCArgb(ARec.Color.Value and $00FFFFFF);   // 윤곽 투명
+      LT.Line.Color := Argb(ARec.Color.Value and $00FFFFFF);   // 윤곽 투명
     end
     else
     begin
@@ -1642,7 +1642,7 @@ begin
     // 투명 base 라인 — alpha 0(안 보이나 autorange 반영)
     var LT := AFigure.AddScatter(LX, ATop, ARec.Name);
     LT.Mode := cptmLines;
-    LT.Line.Color := SCArgb(ARec.Color.Value and $00FFFFFF);
+    LT.Line.Color := Argb(ARec.Color.Value and $00FFFFFF);
   end;
 end;
 
@@ -1790,7 +1790,7 @@ begin
 
       if LRec.Transparent then
       begin
-        LB.Fill.Color := SCArgb(LRec.Color.Value and $00FFFFFF);   // 투명(waterfall placeholder)
+        LB.Fill.Color := Argb(LRec.Color.Value and $00FFFFFF);   // 투명(waterfall placeholder)
       end
       else
       begin

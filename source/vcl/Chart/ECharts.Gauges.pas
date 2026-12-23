@@ -89,7 +89,7 @@ begin
 
       var LSeg: TChartGaugeSegment;
       LSeg.Stop := LStopVal;
-      LSeg.Color := ParseColor(LPair.ArrayValue.Values[1].Value, SCArgb($FFCCCCCC));
+      LSeg.Color := ParseColor(LPair.ArrayValue.Values[1].Value, Argb($FFCCCCCC));
       LSegs := LSegs + [LSeg];
     end;
   end;
@@ -214,7 +214,7 @@ begin
   if (LItemCol <> '') and not SameText(LItemCol, 'auto') and not SameText(LItemCol, 'inherit') then
   begin
     LG.HasItemColor := True;
-    LG.ItemColor := ParseColor(LItemCol, SCArgb($FF1F77B4));
+    LG.ItemColor := ParseColor(LItemCol, Argb($FF1F77B4));
   end;
 
   // center/radius.
@@ -319,7 +319,7 @@ begin
     end;
 
     // 겹침 → 반투명 채움 + 불투명 외곽선.
-    LRadTr.Fill.Color := SCArgb((ColorwayAt(Ri).Value and $00FFFFFF) or $50000000);
+    LRadTr.Fill.Color := Argb((ColorwayAt(Ri).Value and $00FFFFFF) or $50000000);
     LRadTr.Line.Color := ColorwayAt(Ri);
   end;
 end;

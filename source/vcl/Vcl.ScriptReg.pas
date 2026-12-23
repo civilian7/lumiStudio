@@ -39,11 +39,11 @@ end;
 
 initialization
   Descriptions[0].Res := @SFormScriptDescription; Descriptions[0].Name := 'SFormScriptDescription';
-  SCRegisterResStrings('Vcl.ScriptReg', Descriptions);
+  RegisterLangStrings('Vcl.ScriptReg', Descriptions);
 
 finalization
   { the strings live in this package: off the registries before it is unloaded }
   UnregisterComponentDescription(Vcl.Script.TFormScript);
-  SCUnregisterResStrings(Descriptions);
+  UnregisterLangStrings(Descriptions);
 
 end.

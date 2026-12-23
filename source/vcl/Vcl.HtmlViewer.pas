@@ -42,7 +42,7 @@ type
   THtmlLinkClickEvent = procedure(ASender: TObject; const AHref: string;
     var ADone: Boolean) of object;
 
-  /// <summary><see cref="THtmlLinkClickEvent"/> 와 같은 인자의 익명 메서드 — <see cref="SCEvent"/> 로 건다.</summary>
+  /// <summary><see cref="THtmlLinkClickEvent"/> 와 같은 인자의 익명 메서드 — <see cref="MapEvent"/> 로 건다.</summary>
   /// <param name="ASender">링크가 눌린 뷰어.</param>
   /// <param name="AHref"><c>&lt;a href&gt;</c> 에 적힌 주소.</param>
   /// <param name="ADone">
@@ -271,7 +271,7 @@ type
 /// <param name="AOwner">람다를 쥔 어댑터의 주인 — 보통 뷰어 자신. 주인이 해제될 때 람다도 풀린다.</param>
 /// <param name="AProc">부를 람다.</param>
 /// <returns>이벤트 프로퍼티에 대입할 메서드 포인터.</returns>
-function SCEvent(AOwner: TComponent; const AProc: THtmlLinkClickProc): THtmlLinkClickEvent; overload;
+function MapEvent(AOwner: TComponent; const AProc: THtmlLinkClickProc): THtmlLinkClickEvent; overload;
 
 implementation
 
@@ -293,7 +293,7 @@ uses
 {$ENDREGION}
 
 type
-  { 람다 하나를 쥐고 THtmlLinkClickEvent 로 내놓는 어댑터 — Vcl.ControlEvents.SCEvent 와 같은 짜임(주인과 함께 해제). }
+  { 람다 하나를 쥐고 THtmlLinkClickEvent 로 내놓는 어댑터 — Vcl.ControlEvents.MapEvent 와 같은 짜임(주인과 함께 해제). }
   THtmlLinkClickAdapter = class(TComponent)
   public
     Proc: THtmlLinkClickProc;
@@ -307,12 +307,12 @@ begin
   LProc(ASender, AHref, ADone);
 end;
 
-function SCEvent(AOwner: TComponent; const AProc: THtmlLinkClickProc): THtmlLinkClickEvent;
+function MapEvent(AOwner: TComponent; const AProc: THtmlLinkClickProc): THtmlLinkClickEvent;
 begin
   Result := nil;
   if Assigned(AProc) then
   begin
-    SCEventCheckOwner(AOwner);
+    MapEventCheckOwner(AOwner);
     var LAdapter := THtmlLinkClickAdapter.Create(AOwner);
     LAdapter.Proc := AProc;
     Result := LAdapter.Invoke;
@@ -398,7 +398,7 @@ begin
   // 주의: 기본 프로그램에 맡긴다 — 어느 브라우저를 쓸지는 컴포넌트가 정할 일이 아니다.
   //   실패해도 <b>조용히 넘어간다</b>: 링크 하나가 안 열리는 것과 문서를 읽던 흐름이
   //   오류 상자로 끊기는 것 중 뒤가 더 나쁘다.
-  System.ShellExecute.SCShellExecute(AHref);
+  System.ShellExecute.ShellOpen(AHref);
 end;
 
 procedure THtmlViewer.MouseDown(AButton: TMouseButton; AShift: TShiftState;

@@ -158,7 +158,7 @@ begin
   TValidationRules.Register('email',
     function(const AText, AArg: string; out AError: string): Boolean
     begin
-      Result := SCIsValidEmail(AText);
+      Result := IsValidEmail(AText);
       AError := SLangDef('input.rule.email', '이메일 형식이 아닙니다.');
     end);
 

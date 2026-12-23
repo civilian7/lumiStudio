@@ -230,7 +230,7 @@ begin
     var LPr := Cardinal(LR) * Cardinal(LA) div 255;
     var LPg := Cardinal(LG) * Cardinal(LA) div 255;
     var LPb := Cardinal(LB) * Cardinal(LA) div 255;
-    Result[I] := SCArgb((Cardinal(LA) shl 24) or (LPr shl 16) or (LPg shl 8) or LPb);
+    Result[I] := Argb((Cardinal(LA) shl 24) or (LPr shl 16) or (LPg shl 8) or LPb);
   end;
 end;
 {$ENDREGION}

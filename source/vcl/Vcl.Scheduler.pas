@@ -1292,17 +1292,17 @@ end;
 
 function TScheduler.IsViewDateStored: Boolean;
 begin
-  Result := SCStoredUnlessDefault(Self, not FViewDateAssigned);
+  Result := StoredUnlessDefault(Self, not FViewDateAssigned);
 end;
 
 function TScheduler.IsEventsStored: Boolean;
 begin
-  Result := SCStoredUnlessDefault(Self, FEvents.Count = 0);
+  Result := StoredUnlessDefault(Self, FEvents.Count = 0);
 end;
 
 function TScheduler.IsResourcesStored: Boolean;
 begin
-  Result := SCStoredUnlessDefault(Self, FResources.Count = 0);
+  Result := StoredUnlessDefault(Self, FResources.Count = 0);
 end;
 
 procedure TScheduler.SetShowLunar(AValue: Boolean);
@@ -1672,7 +1672,7 @@ begin
   if Result = clNone then
   begin
     { 일정별 색을 지정하지 않으면 ::chip(배지 개념 재사용) 우선, 없으면 테마 accent }
-    SCResolveColor(ResolvedPartStyle('chip', ssNormal).Bg, Theme('accent'), Result);
+    ResolveStyleColor(ResolvedPartStyle('chip', ssNormal).Bg, Theme('accent'), Result);
   end;
 end;
 
@@ -1932,7 +1932,7 @@ begin
   { 본체 배경 — 미지정 시 기존 Theme('bg') = 회귀 0(3파 Vcl.Grid/Vcl.LogViewer 와 같은 관용구). }
   var LStyle := ResolvedStyle(ssNormal);
   var LBgCol: TColor;
-  if SCResolveColor(LStyle.Bg, SC_STYLE_TRANSPARENT, LBgCol) then
+  if ResolveStyleColor(LStyle.Bg, STYLE_TRANSPARENT, LBgCol) then
   begin
     D2D.Clear(LBgCol);
   end
@@ -1949,9 +1949,9 @@ begin
     var LHdrBg: TColor;
     var LHdrFg: TColor;
     var LHdrBorder: TColor;
-    SCResolveColor(ResolvedPartStyle('header', ssNormal).Bg, Theme('surface'), LHdrBg);
-    SCResolveColor(ResolvedPartStyle('header', ssNormal).Fg, Theme('text'), LHdrFg);
-    SCResolveColor(ResolvedPartStyle('header', ssNormal).BorderColor, Theme('border'), LHdrBorder);
+    ResolveStyleColor(ResolvedPartStyle('header', ssNormal).Bg, Theme('surface'), LHdrBg);
+    ResolveStyleColor(ResolvedPartStyle('header', ssNormal).Fg, Theme('text'), LHdrFg);
+    ResolveStyleColor(ResolvedPartStyle('header', ssNormal).BorderColor, Theme('border'), LHdrBorder);
     D2D.FillRect(LHdr, LHdrBg);
     D2D.DrawTextRect(LHdr, PeriodCaption, taCenter, LHdrFg);
     D2D.DrawHLine(0, ClientWidth, LHdr.Bottom - 1, LHdrBorder);
@@ -1969,7 +1969,7 @@ begin
   end;
 
   var LOuterBorder: TColor;
-  SCResolveColor(LStyle.BorderColor, Theme('border'), LOuterBorder);
+  ResolveStyleColor(LStyle.BorderColor, Theme('border'), LOuterBorder);
   D2D.DrawRect(ClientRect, LOuterBorder, 0.6);
 end;
 
@@ -2003,15 +2003,15 @@ begin
   var LCellBorder: TColor;
   var LLunarAccent: TColor;
   var LChipTextFg: TColor;
-  SCResolveColor(ResolvedPartStyle('accessory', ssNormal).Fg, Theme('text.secondary'), LAccessoryFg);
-  SCResolveColor(ResolvedPartStyle('separator', ssNormal).BorderColor, Theme('border'), LGridLine);
-  SCResolveColor(ResolvedPartStyle('item', ssNormal).Fg, Theme('text'), LItemFg);
-  SCResolveColor(ResolvedPartStyle('item', ssDisabled).Fg, Theme('text.disabled'), LItemDisabledFg);
-  SCResolveColor(ResolvedPartStyle('item', ssDisabled).Bg, Theme('surface'), LItemDisabledBg);
-  SCResolveColor(ResolvedPartStyle('item', ssChecked).Bg, Theme('accent'), LTodayBg);
-  SCResolveColor(ResolvedPartStyle('item', ssNormal).BorderColor, Theme('border'), LCellBorder);
-  SCResolveColor(ResolvedPartStyle('accessory', ssChecked).Fg, Theme('accent'), LLunarAccent);
-  SCResolveColor(ResolvedPartStyle('item', ssNormal).Fg, Theme('text'), LChipTextFg);
+  ResolveStyleColor(ResolvedPartStyle('accessory', ssNormal).Fg, Theme('text.secondary'), LAccessoryFg);
+  ResolveStyleColor(ResolvedPartStyle('separator', ssNormal).BorderColor, Theme('border'), LGridLine);
+  ResolveStyleColor(ResolvedPartStyle('item', ssNormal).Fg, Theme('text'), LItemFg);
+  ResolveStyleColor(ResolvedPartStyle('item', ssDisabled).Fg, Theme('text.disabled'), LItemDisabledFg);
+  ResolveStyleColor(ResolvedPartStyle('item', ssDisabled).Bg, Theme('surface'), LItemDisabledBg);
+  ResolveStyleColor(ResolvedPartStyle('item', ssChecked).Bg, Theme('accent'), LTodayBg);
+  ResolveStyleColor(ResolvedPartStyle('item', ssNormal).BorderColor, Theme('border'), LCellBorder);
+  ResolveStyleColor(ResolvedPartStyle('accessory', ssChecked).Fg, Theme('accent'), LLunarAccent);
+  ResolveStyleColor(ResolvedPartStyle('item', ssNormal).Fg, Theme('text'), LChipTextFg);
 
   { 포커스가 없으면 고른 일정의 테두리를 죽인다(Windows 표준). 주의: 그대로 진하면 키보드가 지금
     어디로 가는지 알 수 없다. 지우지는 않는다 — 무엇을 골랐는지는 여전히 읽혀야 한다. }
@@ -2147,7 +2147,7 @@ begin
 
         if LEvent = FSelectedEvent then
         begin
-          D2D.DrawRoundRectOutline(LBar, LRadius, LColor, LSelAlpha, SC_STROKE_THIN);
+          D2D.DrawRoundRectOutline(LBar, LRadius, LColor, LSelAlpha, STROKE_THIN);
         end;
 
         { 제목은 이 주 구간에 <b>한 번만</b> 쓴다 — 이어진 막대의 의미가 여기에 있다. }
@@ -2218,9 +2218,9 @@ begin
         IntToStr(DayOf(LDate)), taRightJustify, LTextColor);
 
       { 음력은 날짜 숫자 <b>왼쪽</b>에 작게. 오른쪽은 양력 자리라 겹친다. }
-      if FShowLunar and SCIsLunarConvertible(LDate) then
+      if FShowLunar and IsLunarConvertible(LDate) then
       begin
-        var LLunar := SCSolarToLunar(LDate);
+        var LLunar := SolarToLunar(LDate);
         var LLunarText := IntToStr(LLunar.Day);
         var LLunarColor := LAccessoryFg;
 
@@ -2292,7 +2292,7 @@ begin
 
         if LEvent = FSelectedEvent then
         begin
-          D2D.DrawRoundRectOutline(LChip, LRadius, LColor, LSelAlpha, SC_STROKE_THIN);
+          D2D.DrawRoundRectOutline(LChip, LRadius, LColor, LSelAlpha, STROKE_THIN);
         end;
 
         var LText := LEvent.Caption;
@@ -2327,10 +2327,10 @@ begin
   var LTodayFg: TColor;
   var LGridLine: TColor;
   var LItemFg: TColor;
-  SCResolveColor(ResolvedPartStyle('accessory', ssNormal).Fg, Theme('text.secondary'), LAccessoryFg);
-  SCResolveColor(ResolvedPartStyle('accessory', ssChecked).Fg, Theme('accent'), LTodayFg);
-  SCResolveColor(ResolvedPartStyle('separator', ssNormal).BorderColor, Theme('border'), LGridLine);
-  SCResolveColor(ResolvedPartStyle('item', ssNormal).Fg, Theme('text'), LItemFg);
+  ResolveStyleColor(ResolvedPartStyle('accessory', ssNormal).Fg, Theme('text.secondary'), LAccessoryFg);
+  ResolveStyleColor(ResolvedPartStyle('accessory', ssChecked).Fg, Theme('accent'), LTodayFg);
+  ResolveStyleColor(ResolvedPartStyle('separator', ssNormal).BorderColor, Theme('border'), LGridLine);
+  ResolveStyleColor(ResolvedPartStyle('item', ssNormal).Fg, Theme('text'), LItemFg);
 
   { 포커스가 없으면 고른 일정의 테두리를 죽인다(Windows 표준). 주의: 그대로 진하면 키보드가 지금
     어디로 가는지 알 수 없다. 지우지는 않는다 — 무엇을 골랐는지는 여전히 읽혀야 한다. }
@@ -2561,7 +2561,7 @@ begin
 
       if LEvent = FSelectedEvent then
       begin
-        D2D.DrawRoundRectOutline(LR, LRadius, LColor, LSelAlpha, SC_STROKE_THICK);
+        D2D.DrawRoundRectOutline(LR, LRadius, LColor, LSelAlpha, STROKE_THICK);
       end;
 
       { 칸이 좁으면 글자 대신 아이콘 하나 — 내용은 힌트(시간 + 내용)가 대신한다. }

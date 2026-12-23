@@ -371,7 +371,7 @@ type
     /// <summary>모든 항목과 캐시를 비웁니다.</summary>
     procedure Clear;
     /// <summary>
-    ///   디렉토리를 스캔해 lumiimage 지원 확장자(<see cref="SC_THUMB_EXTENSIONS"/>) 파일을
+    ///   디렉토리를 스캔해 lumiimage 지원 확장자(<see cref="THUMB_EXTENSIONS"/>) 파일을
     ///   tsFile 항목으로 채웁니다. 경로가 없거나 접근 불가여도 예외 없이 빈 그리드로 둡니다.
     /// </summary>
     /// <param name="APath">스캔할 폴더 경로.</param>
@@ -557,7 +557,7 @@ type
 
 const
   /// <summary>디렉토리 스캔·판별에 사용하는 lumiimage 디코딩 확장자(소문자, 세미콜론 구분).</summary>
-  SC_THUMB_EXTENSIONS = 'jpg;jpeg;png;bmp;tga;gif;webp;tiff;tif;avif;svg';
+  THUMB_EXTENSIONS = 'jpg;jpeg;png;bmp;tga;gif;webp;tiff;tif;avif;svg';
 
   /// <summary>
   ///   내장 썸네일을 찾을 때 파일 앞에서 읽어 볼 바이트 수. EXIF APP1 은 파일 머리에 있어
@@ -579,7 +579,7 @@ const
 /// <param name="AJpeg">JPEG 원본 바이트(앞부분만 있어도 된다 — APP1 은 파일 머리에 있다).</param>
 /// <param name="AThumb">찾으면 그 자체로 완결된 JPEG 바이트가 담깁니다.</param>
 /// <returns>내장 썸네일을 찾았으면 True.</returns>
-function SCExtractJpegThumbnail(const AJpeg: TBytes; out AThumb: TBytes): Boolean;
+function ExtractJpegThumbnail(const AJpeg: TBytes; out AThumb: TBytes): Boolean;
 
 resourcestring
   SThumbViewDecodeFailedFormat = '썸네일 디코드 실패: %s (%s: %s)';
@@ -735,7 +735,7 @@ end;
 
 { 디코드 요청을 처리해 결과 레코드를 만든다. 워커 스레드/메인 스레드 양쪽에서 안전
   (lumiimage 는 스레드-로컬 안전, D2D 를 건드리지 않는 순수 CPU 경로). }
-function SCExtractJpegThumbnail(const AJpeg: TBytes; out AThumb: TBytes): Boolean;
+function ExtractJpegThumbnail(const AJpeg: TBytes; out AThumb: TBytes): Boolean;
 
   { TIFF 는 바이트 순서가 파일마다 다르다(II=리틀, MM=빅). 한 곳에서 흡수한다. }
   function ReadU16(const ABuf: TBytes; AOfs: Integer; ALittle: Boolean): Integer;
@@ -937,7 +937,7 @@ begin
       end;
 
       var LEmbedded: TBytes;
-      if (Length(LHead) > 0) and SCExtractJpegThumbnail(LHead, LEmbedded) then
+      if (Length(LHead) > 0) and ExtractJpegThumbnail(LHead, LEmbedded) then
       begin
         LImg := Vcl.Image.TImageData.FromBytes(LEmbedded);
       end;
@@ -1402,7 +1402,7 @@ begin
   if FHoverIndex >= 0 then
   begin
     FHoverIndex := -1;
-    ChangeHotPart(SCNoPart);
+    ChangeHotPart(NO_PART);
     Invalidate;
   end;
 end;
@@ -1916,7 +1916,7 @@ begin
         LExt := LExt.Substring(1).ToLower;   // '.JPG' → 'jpg'
       end;
 
-      if (LExt <> '') and (Pos(';' + LExt + ';', ';' + SC_THUMB_EXTENSIONS + ';') > 0) then
+      if (LExt <> '') and (Pos(';' + LExt + ';', ';' + THUMB_EXTENSIONS + ';') > 0) then
       begin
         AddFile(LFile, TPath.GetFileName(LFile));
       end;
@@ -2095,7 +2095,7 @@ begin
   if LNew <> FHoverIndex then
   begin
     FHoverIndex := LNew;
-    ChangeHotPart(LNew);   { 항목 인덱스가 곧 부분 ID — "없음"인 -1 이 SCNoPart 와 맞는다 }
+    ChangeHotPart(LNew);   { 항목 인덱스가 곧 부분 ID — "없음"인 -1 이 NO_PART 와 맞는다 }
     Invalidate;
   end;
 end;
@@ -2187,7 +2187,7 @@ begin
 
     { 시트가 값을 주면 그것을, 없으면 기존 테마 토큰 그대로(무회귀). }
     var LBg: TColor;
-    SCResolveColor(ResolvedStyle(ssNormal).Bg, Theme('bg'), LBg);
+    ResolveStyleColor(ResolvedStyle(ssNormal).Bg, Theme('bg'), LBg);
     D2D.Clear(LBg);
 
     var LCount := GetCount;
@@ -2337,7 +2337,7 @@ begin
           if Focused and FMultiSelect and (LIndex = FSelectedIndex) then
           begin
             var LCursorFg: TColor;
-            SCResolveColor(ResolvedStyle(ssNormal).Fg, Theme('text'), LCursorFg);
+            ResolveStyleColor(ResolvedStyle(ssNormal).Fg, Theme('text'), LCursorFg);
             D2D.DrawFocusRect(Rect(LX - 1, LY - 1, LX + LCellW + 1, LY + LFullH + 1),
               LCursorFg, 0.55);
           end;
@@ -2353,7 +2353,7 @@ begin
           begin
             var LCapRect := Rect(LX, LY + LCellH, LX + LCellW, LY + LFullH);
             var LTextColor: TColor;
-            SCResolveColor(ResolvedStyle(ssNormal).Fg, Theme('text'), LTextColor);
+            ResolveStyleColor(ResolvedStyle(ssNormal).Fg, Theme('text'), LTextColor);
             if IsSelected(LIndex) then
             begin
               LTextColor := LSelColor;
@@ -3349,7 +3349,7 @@ begin
 
   { 주의: 항목이 적으면 전부 낸다 — 스크롤 밖을 빼면 같은 지시가 화면 상태에 따라
     다르게 동작하고, 선택 통지도 반쪽이 된다. }
-  var LEmitAll := SCUIAEmitAll(LCount);
+  var LEmitAll := UIAEmitAll(LCount);
 
   var LList := TList<TUIAElement>.Create;
   try
@@ -3472,9 +3472,9 @@ var
 initialization
   ThumbViewResStrings[0].Res := @SThumbViewDecodeFailedFormat; ThumbViewResStrings[0].Name := 'SThumbViewDecodeFailedFormat';
   ThumbViewResStrings[1].Res := @SThumbViewDirScanFailedFormat; ThumbViewResStrings[1].Name := 'SThumbViewDirScanFailedFormat';
-  SCRegisterResStrings('Vcl.ThumbView', ThumbViewResStrings);
+  RegisterLangStrings('Vcl.ThumbView', ThumbViewResStrings);
 
 finalization
-  SCUnregisterResStrings(ThumbViewResStrings);
+  UnregisterLangStrings(ThumbViewResStrings);
 
 end.

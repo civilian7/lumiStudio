@@ -39,11 +39,11 @@ end;
 
 initialization
   Descriptions[0].Res := @SDataSourceDescription; Descriptions[0].Name := 'SDataSourceDescription';
-  SCRegisterResStrings('Data.DBReg', Descriptions);
+  RegisterLangStrings('Data.DBReg', Descriptions);
 
 finalization
   { the strings live in this package: off the registries before it is unloaded }
   UnregisterComponentDescription(Data.DB.TDataSource);
-  SCUnregisterResStrings(Descriptions);
+  UnregisterLangStrings(Descriptions);
 
 end.

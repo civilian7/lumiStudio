@@ -85,7 +85,7 @@ type
     { MySQL 은 START TRANSACTION 으로 트랜잭션 시작. }
     function  BeginTransactionSQL: string; override;
     { InTransaction 은 베이스(FTxDepth>0)를 그대로 사용한다. MySQL 의 START
-      TRANSACTION 은 세션 @@autocommit 을 0 으로 바꾸지 않으므로 SCMY_IsAutoCommit
+      TRANSACTION 은 세션 @@autocommit 을 0 으로 바꾸지 않으므로 LumiMysql_IsAutoCommit
       은 트랜잭션 중에도 항상 1(autocommit)을 반환 → 과거 override 는 InTransaction
       이 항상 False 가 되어 풀 반납 시 미커밋 트랜잭션이 누출됐다. 베이스는
       BeginTransaction/Commit/Rollback 이 FTxDepth 를 정확히 증감하므로 신뢰 가능. }
@@ -276,19 +276,19 @@ begin
   Result := LResult;
   LSW := TStopwatch.StartNew;
 
-  LRC := SCMY_Prepare(FDatabase.Handle, PWideChar(ASQL), LStmt);
-  if LRC <> SCMY_OK then
+  LRC := LumiMysql_Prepare(FDatabase.Handle, PWideChar(ASQL), LStmt);
+  if LRC <> LumiMysql_OK then
   begin
     LResult.FSuccess := False;
-    LResult.FErrorMessage := string(SCMY_GetErrorMessage(FDatabase.Handle));
-    LResult.FErrorCode := SCMY_GetErrorCode(FDatabase.Handle);
-    LResult.FSqlState := string(SCMY_GetSqlState(FDatabase.Handle));
+    LResult.FErrorMessage := string(LumiMysql_GetErrorMessage(FDatabase.Handle));
+    LResult.FErrorCode := LumiMysql_GetErrorCode(FDatabase.Handle);
+    LResult.FSqlState := string(LumiMysql_GetSqlState(FDatabase.Handle));
     LResult.FElapsedMs := LSW.Elapsed.TotalMilliseconds;
     Exit;
   end;
 
   try
-    LColCount := SCMY_ColumnCount(LStmt);
+    LColCount := LumiMysql_ColumnCount(LStmt);
     LResult.FIsSelect := LColCount > 0;
     LResult.FSuccess := True;
 
@@ -303,7 +303,7 @@ begin
     SetLength(LResult.FColumnKinds, LColCount);
     for var I := 0 to LColCount - 1 do
     begin
-      LResult.FColumns[I] := string(SCMY_ColumnName(LStmt, I));
+      LResult.FColumns[I] := string(LumiMysql_ColumnName(LStmt, I));
       LResult.FColumnKinds[I] := ckText;
       LKindResolved[I] := False;
     end;
@@ -311,15 +311,15 @@ begin
     { 행 데이터 }
     while True do
     begin
-      LRC := SCMY_Step(LStmt);
-      if LRC = SCMY_DONE then
+      LRC := LumiMysql_Step(LStmt);
+      if LRC = LumiMysql_DONE then
         Break;
 
-      if LRC <> SCMY_ROW then
+      if LRC <> LumiMysql_ROW then
       begin
-        LResult.FErrorMessage := string(SCMY_GetErrorMessage(FDatabase.Handle));
-        LResult.FErrorCode := SCMY_GetErrorCode(FDatabase.Handle);
-        LResult.FSqlState := string(SCMY_GetSqlState(FDatabase.Handle));
+        LResult.FErrorMessage := string(LumiMysql_GetErrorMessage(FDatabase.Handle));
+        LResult.FErrorCode := LumiMysql_GetErrorCode(FDatabase.Handle);
+        LResult.FSqlState := string(LumiMysql_GetSqlState(FDatabase.Handle));
         LResult.FSuccess := False;
         Break;
       end;
@@ -328,12 +328,12 @@ begin
       SetLength(LRow, LColCount);
       for var I := 0 to LColCount - 1 do
       begin
-        if SCMY_ColumnIsNull(LStmt, I) <> 0 then
-          LRow[I] := SC_NULL_MARKER
+        if LumiMysql_ColumnIsNull(LStmt, I) <> 0 then
+          LRow[I] := NULL_MARKER
         else
         begin
-          var LColType := SCMY_ColumnType(LStmt, I);
-          var LText := SCMY_ColumnText(LStmt, I);
+          var LColType := LumiMysql_ColumnType(LStmt, I);
+          var LText := LumiMysql_ColumnText(LStmt, I);
           if LText <> nil then
             LRow[I] := string(LText)
           else
@@ -344,13 +344,13 @@ begin
           begin
             LKindResolved[I] := True;
             case LColType of
-              SCMY_INTEGER:
+              LumiMysql_INTEGER:
                 LResult.FColumnKinds[I] := ckInteger;
-              SCMY_FLOAT:
+              LumiMysql_FLOAT:
                 LResult.FColumnKinds[I] := ckFloat;
-              SCMY_BLOB:
+              LumiMysql_BLOB:
                 LResult.FColumnKinds[I] := ckBlob;
-              SCMY_NULL:
+              LumiMysql_NULL:
                 LResult.FColumnKinds[I] := ckNull;
             else
               LResult.FColumnKinds[I] := ckText;
@@ -362,9 +362,9 @@ begin
       LResult.FRows.Add(LRow);
     end;
 
-    LResult.FChanges := SCMY_AffectedRows(FDatabase.Handle);
+    LResult.FChanges := LumiMysql_AffectedRows(FDatabase.Handle);
   finally
-    SCMY_Finalize(LStmt);
+    LumiMysql_Finalize(LStmt);
   end;
 
   LResult.FElapsedMs := LSW.Elapsed.TotalMilliseconds;
@@ -377,19 +377,19 @@ begin
   Result := 0;
   CloseCursor; { 스트리밍 커서 열려 있으면 먼저 닫음 — CR_COMMANDS_OUT_OF_SYNC 방지 }
 
-  if SCMY_Prepare(FDatabase.Handle, PWideChar(ASQL), LStmt) <> SCMY_OK then
+  if LumiMysql_Prepare(FDatabase.Handle, PWideChar(ASQL), LStmt) <> LumiMysql_OK then
   begin
     { 무음 실패 방지 — prepare 실패를 0 반환과 구분 못 하므로 최소한 경고 로깅. }
     TLog.Instance.Warn(Format('QueryInt prepare 실패: %s (%s)',
-      [string(SCMY_GetErrorMessage(FDatabase.Handle)), ASQL]), 'DB');
+      [string(LumiMysql_GetErrorMessage(FDatabase.Handle)), ASQL]), 'DB');
     Exit;
   end;
 
   try
-    if SCMY_Step(LStmt) = SCMY_ROW then
-      Result := SCMY_ColumnInt64(LStmt, 0);
+    if LumiMysql_Step(LStmt) = LumiMysql_ROW then
+      Result := LumiMysql_ColumnInt64(LStmt, 0);
   finally
-    SCMY_Finalize(LStmt);
+    LumiMysql_Finalize(LStmt);
   end;
 end;
 
@@ -400,23 +400,23 @@ begin
   Result := '';
   CloseCursor; { 스트리밍 커서 열려 있으면 먼저 닫음 — CR_COMMANDS_OUT_OF_SYNC 방지 }
 
-  if SCMY_Prepare(FDatabase.Handle, PWideChar(ASQL), LStmt) <> SCMY_OK then
+  if LumiMysql_Prepare(FDatabase.Handle, PWideChar(ASQL), LStmt) <> LumiMysql_OK then
   begin
     { 무음 실패 방지 — prepare 실패를 빈 결과와 구분 못 하므로 최소한 경고 로깅. }
     TLog.Instance.Warn(Format('QueryStr prepare 실패: %s (%s)',
-      [string(SCMY_GetErrorMessage(FDatabase.Handle)), ASQL]), 'DB');
+      [string(LumiMysql_GetErrorMessage(FDatabase.Handle)), ASQL]), 'DB');
     Exit;
   end;
 
   try
-    if SCMY_Step(LStmt) = SCMY_ROW then
+    if LumiMysql_Step(LStmt) = LumiMysql_ROW then
     begin
-      var LText := SCMY_ColumnText(LStmt, 0);
+      var LText := LumiMysql_ColumnText(LStmt, 0);
       if LText <> nil then
         Result := string(LText);
     end;
   finally
-    SCMY_Finalize(LStmt);
+    LumiMysql_Finalize(LStmt);
   end;
 end;
 
@@ -455,39 +455,39 @@ begin
     LSourceTable := '';
 
   try
-    LRC := SCMY_Prepare(FDatabase.Handle, PWideChar(LFinalSQL), LStmt);
-    if LRC <> SCMY_OK then
+    LRC := LumiMysql_Prepare(FDatabase.Handle, PWideChar(LFinalSQL), LStmt);
+    if LRC <> LumiMysql_OK then
     begin
       if LFinalSQL <> ASQL then
       begin
         LFinalSQL := ASQL;
         LSourceTable := '';
-        LRC := SCMY_Prepare(FDatabase.Handle, PWideChar(LFinalSQL), LStmt);
+        LRC := LumiMysql_Prepare(FDatabase.Handle, PWideChar(LFinalSQL), LStmt);
       end;
     end;
 
-    if LRC <> SCMY_OK then
+    if LRC <> LumiMysql_OK then
     begin
-      Result.ErrorMessage := SCMY_GetErrorMessage(FDatabase.Handle);
-      Result.SqlState := string(SCMY_GetSqlState(FDatabase.Handle));
+      Result.ErrorMessage := LumiMysql_GetErrorMessage(FDatabase.Handle);
+      Result.SqlState := string(LumiMysql_GetSqlState(FDatabase.Handle));
       Exit;
     end;
 
     try
-      LColCount := SCMY_ColumnCount(LStmt);
+      LColCount := LumiMysql_ColumnCount(LStmt);
 
       { 컬럼 정보 수집 }
       var LCols: TArray<TResultColumn>;
       SetLength(LCols, LColCount);
       for var I := 0 to LColCount - 1 do
       begin
-        LText := SCMY_ColumnName(LStmt, I);
+        LText := LumiMysql_ColumnName(LStmt, I);
         if LText <> nil then
           LCols[I].Name := LText
         else
           LCols[I].Name := Format('col%d', [I]);
 
-        LText := SCMY_ColumnDeclType(LStmt, I);
+        LText := LumiMysql_ColumnDeclType(LStmt, I);
         if LText <> nil then
           LCols[I].DeclType := LText
         else
@@ -511,29 +511,29 @@ begin
       { 행 데이터 페치 }
       while True do
       begin
-        LRC := SCMY_Step(LStmt);
-        if LRC = SCMY_DONE then
+        LRC := LumiMysql_Step(LStmt);
+        if LRC = LumiMysql_DONE then
           Break;
 
-        if LRC <> SCMY_ROW then
+        if LRC <> LumiMysql_ROW then
         begin
-          Result.ErrorMessage := SCMY_GetErrorMessage(FDatabase.Handle);
-          Result.SqlState := string(SCMY_GetSqlState(FDatabase.Handle));
+          Result.ErrorMessage := LumiMysql_GetErrorMessage(FDatabase.Handle);
+          Result.SqlState := string(LumiMysql_GetSqlState(FDatabase.Handle));
           Exit;
         end;
 
         SetLength(LRow, LColCount);
         for var I := 0 to LColCount - 1 do
         begin
-          if SCMY_ColumnIsNull(LStmt, I) <> 0 then
-            LRow[I] := SC_NULL_MARKER
+          if LumiMysql_ColumnIsNull(LStmt, I) <> 0 then
+            LRow[I] := NULL_MARKER
           else
           begin
-            var LColType := SCMY_ColumnType(LStmt, I);
-            if LColType = SCMY_BLOB then
+            var LColType := LumiMysql_ColumnType(LStmt, I);
+            if LColType = LumiMysql_BLOB then
             begin
-              var LBlobPtr := SCMY_ColumnBlob(LStmt, I);
-              var LBlobSize := SCMY_ColumnBytes(LStmt, I);
+              var LBlobPtr := LumiMysql_ColumnBlob(LStmt, I);
+              var LBlobSize := LumiMysql_ColumnBytes(LStmt, I);
               if (LBlobPtr <> nil) and (LBlobSize > 0) then
               begin
                 LRow[I] := Format('(BLOB %s)', [FormatHumanBytes(LBlobSize)]);
@@ -545,7 +545,7 @@ begin
                 LBlob.SourceColumn := LCols[I].Name;
                 if (LRowIdColIdx >= 0) and (LSourceTable <> '') then
                 begin
-                  LText := SCMY_ColumnText(LStmt, LRowIdColIdx);
+                  LText := LumiMysql_ColumnText(LStmt, LRowIdColIdx);
                   if LText <> nil then
                   begin
                     LBlob.RowKey := LText;
@@ -570,7 +570,7 @@ begin
             end
             else
             begin
-              LText := SCMY_ColumnText(LStmt, I);
+              LText := LumiMysql_ColumnText(LStmt, I);
               if LText <> nil then
                 LRow[I] := LText
               else
@@ -582,17 +582,17 @@ begin
         Result.Rows.Add(LRow);
       end;
 
-      Result.Changes := SCMY_AffectedRows(FDatabase.Handle);
+      Result.Changes := LumiMysql_AffectedRows(FDatabase.Handle);
       Result.Success := True;
     finally
-      SCMY_Finalize(LStmt);
+      LumiMysql_Finalize(LStmt);
     end;
   finally
     LSW.Stop;
     Result.ElapsedMs := LSW.Elapsed.TotalMilliseconds;
   end;
 
-  { SCMY_Prepare 는 raw 핸들로 동작해 Database.Execute 를 우회하므로 DDL 무효화를
+  { LumiMysql_Prepare 는 raw 핸들로 동작해 Database.Execute 를 우회하므로 DDL 무효화를
     여기서 보장한다. 실패한 statement 도 무효화 — DDL 이 부분 적용된 뒤 에러일 수
     있어 캐시를 보수적으로 버린다. }
   if TConnectionCommon.IsDDLStatement(ASQL) then
@@ -621,11 +621,11 @@ begin
   LSW := TStopwatch.StartNew;
 
   try
-    LRC := SCMY_Prepare(FDatabase.Handle, PWideChar(LSQL), LStmt);
-    if LRC <> SCMY_OK then
+    LRC := LumiMysql_Prepare(FDatabase.Handle, PWideChar(LSQL), LStmt);
+    if LRC <> LumiMysql_OK then
     begin
-      Result.ErrorMessage := SCMY_GetErrorMessage(FDatabase.Handle);
-      Result.SqlState := string(SCMY_GetSqlState(FDatabase.Handle));
+      Result.ErrorMessage := LumiMysql_GetErrorMessage(FDatabase.Handle);
+      Result.SqlState := string(LumiMysql_GetSqlState(FDatabase.Handle));
       Exit;
     end;
 
@@ -634,38 +634,38 @@ begin
       TConnectionCommon.BindParams(LOrdered,
         procedure(AIdx: Integer)
         begin
-          SCMY_BindNull(LStmt, AIdx);
+          LumiMysql_BindNull(LStmt, AIdx);
         end,
         procedure(AIdx: Integer; AValue: Int64)
         begin
-          SCMY_BindInt64(LStmt, AIdx, AValue);
+          LumiMysql_BindInt64(LStmt, AIdx, AValue);
         end,
         procedure(AIdx: Integer; AValue: Double)
         begin
-          SCMY_BindDouble(LStmt, AIdx, AValue);
+          LumiMysql_BindDouble(LStmt, AIdx, AValue);
         end,
         procedure(AIdx: Integer; AData: TBytes)
         begin
-          SCMY_BindBlob(LStmt, AIdx, @AData[0], Length(AData));
+          LumiMysql_BindBlob(LStmt, AIdx, @AData[0], Length(AData));
         end,
         procedure(AIdx: Integer; AValue: string)
         begin
-          SCMY_BindText(LStmt, AIdx, PWideChar(AValue));
+          LumiMysql_BindText(LStmt, AIdx, PWideChar(AValue));
         end);
 
-      LColCount := SCMY_ColumnCount(LStmt);
+      LColCount := LumiMysql_ColumnCount(LStmt);
 
       var LCols: TArray<TResultColumn>;
       SetLength(LCols, LColCount);
       for var I := 0 to LColCount - 1 do
       begin
-        LText := SCMY_ColumnName(LStmt, I);
+        LText := LumiMysql_ColumnName(LStmt, I);
         if LText <> nil then
           LCols[I].Name := LText
         else
           LCols[I].Name := Format('col%d', [I]);
 
-        LText := SCMY_ColumnDeclType(LStmt, I);
+        LText := LumiMysql_ColumnDeclType(LStmt, I);
         if LText <> nil then
           LCols[I].DeclType := LText
         else
@@ -677,25 +677,25 @@ begin
 
       while True do
       begin
-        LRC := SCMY_Step(LStmt);
-        if LRC = SCMY_DONE then
+        LRC := LumiMysql_Step(LStmt);
+        if LRC = LumiMysql_DONE then
           Break;
 
-        if LRC <> SCMY_ROW then
+        if LRC <> LumiMysql_ROW then
         begin
-          Result.ErrorMessage := SCMY_GetErrorMessage(FDatabase.Handle);
-          Result.SqlState := string(SCMY_GetSqlState(FDatabase.Handle));
+          Result.ErrorMessage := LumiMysql_GetErrorMessage(FDatabase.Handle);
+          Result.SqlState := string(LumiMysql_GetSqlState(FDatabase.Handle));
           Break;
         end;
 
         SetLength(LRow, LColCount);
         for var I := 0 to LColCount - 1 do
         begin
-          if SCMY_ColumnIsNull(LStmt, I) = 1 then
-            LRow[I] := SC_NULL_MARKER
+          if LumiMysql_ColumnIsNull(LStmt, I) = 1 then
+            LRow[I] := NULL_MARKER
           else
           begin
-            LText := SCMY_ColumnText(LStmt, I);
+            LText := LumiMysql_ColumnText(LStmt, I);
             if LText <> nil then
               LRow[I] := LText
             else
@@ -709,10 +709,10 @@ begin
       if Result.ErrorMessage = '' then
       begin
         Result.Success := True;
-        Result.Changes := SCMY_AffectedRows(FDatabase.Handle);
+        Result.Changes := LumiMysql_AffectedRows(FDatabase.Handle);
       end;
     finally
-      SCMY_Finalize(LStmt);
+      LumiMysql_Finalize(LStmt);
     end;
   finally
     Result.ElapsedMs := LSW.Elapsed.TotalMilliseconds;
@@ -735,21 +735,21 @@ begin
 
   while True do
   begin
-    LRC := SCMY_Step(AStmt);
-    if LRC = SCMY_DONE then
+    LRC := LumiMysql_Step(AStmt);
+    if LRC = LumiMysql_DONE then
       Break;
 
-    if LRC <> SCMY_ROW then
+    if LRC <> LumiMysql_ROW then
     begin
-      AResult.ErrorMessage := SCMY_GetErrorMessage(FDatabase.Handle);
-      AResult.SqlState := string(SCMY_GetSqlState(FDatabase.Handle));
+      AResult.ErrorMessage := LumiMysql_GetErrorMessage(FDatabase.Handle);
+      AResult.SqlState := string(LumiMysql_GetSqlState(FDatabase.Handle));
       Break;
     end;
 
     SetLength(LRow, AColCount);
     for var I := 0 to AColCount - 1 do
     begin
-      var LIsNull := SCMY_ColumnIsNull(AStmt, I) <> 0;
+      var LIsNull := LumiMysql_ColumnIsNull(AStmt, I) <> 0;
       var LIsBlob := False;
       var LBlobPtr: Pointer := nil;
       var LBlobSize := 0;
@@ -757,14 +757,14 @@ begin
       LText := nil;
       if not LIsNull then
       begin
-        LIsBlob := SCMY_ColumnType(AStmt, I) = SCMY_BLOB;
+        LIsBlob := LumiMysql_ColumnType(AStmt, I) = LumiMysql_BLOB;
         if LIsBlob then
         begin
-          LBlobPtr := SCMY_ColumnBlob(AStmt, I);
-          LBlobSize := SCMY_ColumnBytes(AStmt, I);
+          LBlobPtr := LumiMysql_ColumnBlob(AStmt, I);
+          LBlobSize := LumiMysql_ColumnBytes(AStmt, I);
         end
         else
-          LText := SCMY_ColumnText(AStmt, I);
+          LText := LumiMysql_ColumnText(AStmt, I);
       end;
 
       { 페이징 커서 — rowid 메타 없음, SourceTable/RowKey 비움(기본값). }
@@ -793,26 +793,26 @@ begin
 
   try
     try
-      LRC := SCMY_Prepare(FDatabase.Handle, PWideChar(ASQL), FCursorStmt);
-      if LRC <> SCMY_OK then
+      LRC := LumiMysql_Prepare(FDatabase.Handle, PWideChar(ASQL), FCursorStmt);
+      if LRC <> LumiMysql_OK then
       begin
-        Result.ErrorMessage := SCMY_GetErrorMessage(FDatabase.Handle);
-        Result.SqlState := string(SCMY_GetSqlState(FDatabase.Handle));
+        Result.ErrorMessage := LumiMysql_GetErrorMessage(FDatabase.Handle);
+        Result.SqlState := string(LumiMysql_GetSqlState(FDatabase.Handle));
         FCursorStmt := nil;
         Exit;
       end;
 
-      FCursorColCount := SCMY_ColumnCount(FCursorStmt);
+      FCursorColCount := LumiMysql_ColumnCount(FCursorStmt);
       SetLength(FCursorCols, FCursorColCount);
       for var I := 0 to FCursorColCount - 1 do
       begin
-        LText := SCMY_ColumnName(FCursorStmt, I);
+        LText := LumiMysql_ColumnName(FCursorStmt, I);
         if LText <> nil then
           FCursorCols[I].Name := LText
         else
           FCursorCols[I].Name := Format('col%d', [I]);
 
-        LText := SCMY_ColumnDeclType(FCursorStmt, I);
+        LText := LumiMysql_ColumnDeclType(FCursorStmt, I);
         if LText <> nil then
           FCursorCols[I].DeclType := LText
         else
@@ -832,14 +832,14 @@ begin
       if not LHasMore then
       begin
         { 모든 행을 가져옴 — 커서 닫기 }
-        SCMY_Finalize(FCursorStmt);
+        LumiMysql_Finalize(FCursorStmt);
         FCursorStmt := nil;
       end;
 
       if Result.ErrorMessage = '' then
       begin
         Result.Success := True;
-        Result.Changes := SCMY_AffectedRows(FDatabase.Handle);
+        Result.Changes := LumiMysql_AffectedRows(FDatabase.Handle);
       end;
     except
       { 페치 중 예외 — 커서 finalize + 부분 결과 객체 해제 후 재전파. }
@@ -884,7 +884,7 @@ begin
 
     if not LHasMore then
     begin
-      SCMY_Finalize(FCursorStmt);
+      LumiMysql_Finalize(FCursorStmt);
       FCursorStmt := nil;
     end;
   except
@@ -899,7 +899,7 @@ procedure TMySQLConnection.CloseCursor;
 begin
   if FCursorStmt <> nil then
   begin
-    SCMY_Finalize(FCursorStmt);
+    LumiMysql_Finalize(FCursorStmt);
     FCursorStmt := nil;
   end;
 end;
@@ -928,15 +928,15 @@ begin
     예외가 나면 LStmt 가 finalize 되지 않고 누수된다. }
   var LSB := TStringBuilder.Create;
   try
-    if SCMY_Prepare(FDatabase.Handle, 'SHOW WARNINGS', LStmt) <> SCMY_OK then
+    if LumiMysql_Prepare(FDatabase.Handle, 'SHOW WARNINGS', LStmt) <> LumiMysql_OK then
       Exit;
     try
       var LFirst := True;
-      while SCMY_Step(LStmt) = SCMY_ROW do
+      while LumiMysql_Step(LStmt) = LumiMysql_ROW do
       begin
-        LLevel := string(SCMY_ColumnText(LStmt, 0));
-        LCode  := string(SCMY_ColumnText(LStmt, 1));
-        LMsg   := string(SCMY_ColumnText(LStmt, 2));
+        LLevel := string(LumiMysql_ColumnText(LStmt, 0));
+        LCode  := string(LumiMysql_ColumnText(LStmt, 1));
+        LMsg   := string(LumiMysql_ColumnText(LStmt, 2));
         if not LFirst then
           LSB.Append(#10);
 
@@ -945,7 +945,7 @@ begin
       end;
       Result := LSB.ToString;
     finally
-      SCMY_Finalize(LStmt);
+      LumiMysql_Finalize(LStmt);
     end;
   finally
     LSB.Free;

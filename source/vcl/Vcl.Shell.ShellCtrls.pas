@@ -133,10 +133,10 @@ type
 ///   폴더 우선 · 이름순으로 정렬된 TShellNode 소유 리스트.
 ///   호출자가 Free 해야 한다.
 /// </returns>
-function SCEnumShellChildren(const APath: string; AIncludeFiles: Boolean): TObjectList<TShellNode>;
+function EnumShellChildren(const APath: string; AIncludeFiles: Boolean): TObjectList<TShellNode>;
 
 type
-  /// <summary><see cref="SCEnumShellChildrenAsync"/> 의 결과를 받는 콜백. 메인 스레드에서 불린다.</summary>
+  /// <summary><see cref="EnumShellChildrenAsync"/> 의 결과를 받는 콜백. 메인 스레드에서 불린다.</summary>
   /// <remarks>
   ///   주의: <b>리스트를 <c>Free</c> 하지 않는다</b> — 콜백이 끝나면 호출한 쪽이 해제한다.
   ///   노드를 컨트롤로 넘길 거면 동기 판과 똑같이 <c>OwnsObjects := False</c> 로 내리고 옮긴다.
@@ -144,7 +144,7 @@ type
   TShellEnumDoneProc = reference to procedure(AItems: TObjectList<TShellNode>);
 
 /// <summary>
-///   <see cref="SCEnumShellChildren"/> 을 <b>워커 스레드</b>에서 돌리고, 결과를 메인 스레드의
+///   <see cref="EnumShellChildren"/> 을 <b>워커 스레드</b>에서 돌리고, 결과를 메인 스레드의
 ///   <paramref name="AOnDone"/> 으로 넘깁니다. 폴더를 여는 동안 UI 가 멈추지 않습니다.
 /// </summary>
 /// <param name="APath">열거할 폴더 경로. 빈 문자열이면 바탕화면 루트.</param>
@@ -165,7 +165,7 @@ type
 ///   <para>주의: 결과 리스트는 콜백이 돌아온 뒤 <b>이 함수가</b> 해제한다. 버려질 때(표식이 내려간
 ///   경우)도 해제하므로 누수가 없다.</para>
 /// </remarks>
-procedure SCEnumShellChildrenAsync(const APath: string; AIncludeFiles: Boolean;
+procedure EnumShellChildrenAsync(const APath: string; AIncludeFiles: Boolean;
   const AAlive: IAliveToken; const AOnDone: TShellEnumDoneProc);
 
 /// <summary>
@@ -182,7 +182,7 @@ procedure SCEnumShellChildrenAsync(const APath: string; AIncludeFiles: Boolean;
 ///   <para>그래서 절대 PIDL 의 <b>마지막 SHITEMID 하나</b>만 떼어 부모를 구한다 — 가상 폴더·
 ///   드라이브·라이브러리에서 탐색기와 같은 한 단계가 된다.</para>
 /// </remarks>
-function SCShellParentOf(const APath: string): string;
+function ShellParentOf(const APath: string): string;
 
 /// <summary>
 ///   셸 항목을 기본 동작으로 엽니다(탐색기에서 더블클릭한 것과 같습니다) —
@@ -194,7 +194,7 @@ function SCShellParentOf(const APath: string): string;
 /// </remarks>
 /// <param name="APath">파일 또는 폴더의 전체 경로. 가상 폴더("::{GUID}")는 열 수 없습니다.</param>
 /// <returns>셸이 실행을 받아들였으면 True.</returns>
-function SCShellExecuteItem(const APath: string): Boolean;
+function ShellExecuteItem(const APath: string): Boolean;
 
 /// <summary>
 ///   셸 항목의 <b>윈도우 기본 컨텍스트 메뉴</b>를 화면 좌표에 띄우고, 사용자가 고른
@@ -209,7 +209,7 @@ function SCShellExecuteItem(const APath: string): Boolean;
 /// <param name="AX">화면 X 좌표.</param>
 /// <param name="AY">화면 Y 좌표.</param>
 /// <returns>메뉴가 떴으면 True(명령을 골랐는지와 무관).</returns>
-function SCShowShellContextMenu(AOwner: HWND; const APath: string; AX, AY: Integer): Boolean;
+function ShowShellContextMenu(AOwner: HWND; const APath: string; AX, AY: Integer): Boolean;
 
 /// <summary>
 ///   시스템 이미지 리스트 핸들을 반환합니다.
@@ -259,7 +259,7 @@ type
   ///   셸 폴더 내용을 표시하는 D2D 리스트 컨트롤.
   ///   TListView 를 확장해 시스템 아이콘 표시, 폴더 더블클릭 진입,
   ///   이름/크기/종류/수정일 4컬럼 상세 뷰를 제공한다.
-  ///   RootFolder 가 변경되면 SCEnumShellChildren 으로 자식 항목을 열거한다.
+  ///   RootFolder 가 변경되면 EnumShellChildren 으로 자식 항목을 열거한다.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
   TShellListView = class(TListView)
@@ -792,7 +792,7 @@ begin
 end;
 
 const
-  SC_IID_IImageList: TGUID = '{46EB5926-582E-4017-9FDF-E8998DAA0950}';
+  IID_IImageList: TGUID = '{46EB5926-582E-4017-9FDF-E8998DAA0950}';
 
 // 요청 픽셀 크기에 맞는 시스템 이미지 리스트(SMALL/LARGE/EXTRALARGE/JUMBO)에서
 // 아이콘 핸들을 추출한다. 고DPI(150/200%)에서 16/32 고정 아이콘 업스케일로 흐려지는
@@ -827,7 +827,7 @@ begin
   // SHGetImageList 의 out 은 Pointer 형 — 원시 포인터로 받고 사용 후 _Release.
   // IImageList 인터페이스 포인터는 HIMAGELIST 와 호환되어 ImageList_GetIcon 에 그대로 전달.
   LListPtr := nil;
-  if Succeeded(SHGetImageList(LShil, SC_IID_IImageList, LListPtr)) and (LListPtr <> nil) then
+  if Succeeded(SHGetImageList(LShil, IID_IImageList, LListPtr)) and (LListPtr <> nil) then
   begin
     try
       Result := ImageList_GetIcon(HIMAGELIST(LListPtr), AIndex, ILD_TRANSPARENT);
@@ -1172,7 +1172,7 @@ begin
   end;
 end;
 
-function SCEnumShellChildren(const APath: string; AIncludeFiles: Boolean): TObjectList<TShellNode>;
+function EnumShellChildren(const APath: string; AIncludeFiles: Boolean): TObjectList<TShellNode>;
 var
   LFolder: TShellFolder;
   LHolder: TShellFolder;
@@ -1321,7 +1321,7 @@ begin
     end));
 end;
 
-procedure SCEnumShellChildrenAsync(const APath: string; AIncludeFiles: Boolean;
+procedure EnumShellChildrenAsync(const APath: string; AIncludeFiles: Boolean;
   const AAlive: IAliveToken; const AOnDone: TShellEnumDoneProc);
 var
   { 워커·메인 양쪽 클로저가 캡처한다 — 인라인 변수는 캡처할 수 없다. }
@@ -1351,7 +1351,7 @@ begin
       var LCo := CoInitializeEx(nil, COINIT_APARTMENTTHREADED);
       try
         try
-          LItems := SCEnumShellChildren(LPath, LIncludeFiles);
+          LItems := EnumShellChildren(LPath, LIncludeFiles);
         except
           on E: Exception do
           begin
@@ -1391,7 +1391,7 @@ begin
     end);
 end;
 
-function SCShellParentOf(const APath: string): string;
+function ShellParentOf(const APath: string): string;
 var
   LDesktop: IShellFolder;
   LPidl: PItemIDList;
@@ -1438,13 +1438,13 @@ begin
   end;
 end;
 
-function SCShellExecuteItem(const APath: string): Boolean;
+function ShellExecuteItem(const APath: string): Boolean;
 begin
-  // 빈 대상·가상 폴더 방어와 「32 이하는 오류」 판정은 전부 SCShellExecute 안에 있다.
-  Result := System.ShellExecute.SCShellExecute(APath);
+  // 빈 대상·가상 폴더 방어와 「32 이하는 오류」 판정은 전부 ShellOpen 안에 있다.
+  Result := System.ShellExecute.ShellOpen(APath);
 end;
 
-function SCShowShellContextMenu(AOwner: HWND; const APath: string; AX, AY: Integer): Boolean;
+function ShowShellContextMenu(AOwner: HWND; const APath: string; AX, AY: Integer): Boolean;
 var
   LDesktop: IShellFolder;
   LParent: IShellFolder;
@@ -1619,7 +1619,7 @@ begin
     LDefault := (LCol.Caption = SLang(CKeys[I])) and (LCol.Width = CWidths[I]) and (LCol.Alignment = LAlign);
   end;
 
-  Result := SCStoredUnlessDefault(Self, LDefault);
+  Result := StoredUnlessDefault(Self, LDefault);
 end;
 
 destructor TShellListView.Destroy;
@@ -1690,7 +1690,7 @@ begin
   begin
     FLoading := False;
 
-    var LKids := SCEnumShellChildren(FRootFolder, FShowFiles);
+    var LKids := EnumShellChildren(FRootFolder, FShowFiles);
     try
       FillItems(LKids);
     finally
@@ -1703,7 +1703,7 @@ begin
   end;
 
   FLoading := True;
-  SCEnumShellChildrenAsync(FRootFolder, FShowFiles, FAlive,
+  EnumShellChildrenAsync(FRootFolder, FShowFiles, FAlive,
     procedure(AItems: TObjectList<TShellNode>)
     begin
       { 주의: 그 사이 더 새 요청이 있었다 — 늦게 온 옛 결과로 덮으면 화면이 뒤로 간다. }
@@ -1914,7 +1914,7 @@ function TShellListView.HasParentFolder: Boolean;
 begin
   { 주의: 셸 네임스페이스에 물어야 한다 — 드라이브 루트('C:\')의 부모는 「내 PC」이지 없음이
     아니다. 경로 문자열을 자르는 옛 판정은 거기서 False 를 주어 <c>..</c> 줄을 내지 않았다. }
-  Result := (FRootFolder <> '') and (SCShellParentOf(FRootFolder) <> '');
+  Result := (FRootFolder <> '') and (ShellParentOf(FRootFolder) <> '');
 end;
 
 procedure TShellListView.SetShowFiles(AValue: Boolean);
@@ -2028,8 +2028,8 @@ begin
   { 주의: <b>한 단계는 셸 네임스페이스가 정한다</b>. 경로 문자열을 자르면
     <c>C:\</c> 에서 「내 PC」를 건너뛰고 바탕화면으로 <b>두 단계</b> 올라간다
     (<c>C:\Users</c> → <c>C:\</c> → <b>바탕화면</b>). 자세한 근거는
-    <see cref="SCShellParentOf"/> 의 설명에 있다. }
-  RootFolder := SCShellParentOf(FRootFolder);
+    <see cref="ShellParentOf"/> 의 설명에 있다. }
+  RootFolder := ShellParentOf(FRootFolder);
 end;
 
 procedure TShellListView.RefreshFolder;
@@ -2074,7 +2074,7 @@ begin
   end;
 
   var LPt := ClientToScreen(Point(AX, AY));
-  SCShowShellContextMenu(Handle, LPath, LPt.X, LPt.Y);
+  ShowShellContextMenu(Handle, LPath, LPt.X, LPt.Y);
 end;
 
 procedure TShellListView.DblClick;
@@ -2112,7 +2112,7 @@ begin
       end;
 
       { 파일 실행은 opt-in 이다. 꺼져 있으면 OnItemDblClick 만 발생시킨다. }
-      if FAllowExecute and SCShellExecuteItem(LNode.PathName) then
+      if FAllowExecute and ShellExecuteItem(LNode.PathName) then
       begin
         Exit;
       end;
@@ -2215,7 +2215,7 @@ begin
   end;
 
   var LPt := ClientToScreen(Point(AX, AY));
-  SCShowShellContextMenu(Handle, LPath, LPt.X, LPt.Y);
+  ShowShellContextMenu(Handle, LPath, LPt.X, LPt.Y);
 end;
 
 function TShellTreeView.CheckedPaths: TArray<string>;
@@ -2482,7 +2482,7 @@ begin
   begin
     FLoading := False;
 
-    var LKids := SCEnumShellChildren(AValue, False);
+    var LKids := EnumShellChildren(AValue, False);
     try
       FillRootNodes(LKids);
     finally
@@ -2499,7 +2499,7 @@ begin
   Invalidate;
 
   FLoading := True;
-  SCEnumShellChildrenAsync(AValue, False, FAlive,
+  EnumShellChildrenAsync(AValue, False, FAlive,
     procedure(AItems: TObjectList<TShellNode>)
     begin
       { 주의: 그 사이 더 새 요청이 있었다 — 늦게 온 옛 결과로 덮으면 화면이 뒤로 간다. }
@@ -2697,7 +2697,7 @@ begin
 
     FEnumerated.AddOrSetValue(LPath, True);
 
-    var LKids := SCEnumShellChildren(LPath, False);
+    var LKids := EnumShellChildren(LPath, False);
     try
       LKids.OwnsObjects := False;
 
@@ -2831,7 +2831,7 @@ var
 
 initialization
   ShellCtrlsResStrings[0].Res := @SShellCoreEnumFailedFormat; ShellCtrlsResStrings[0].Name := 'SShellCoreEnumFailedFormat';
-  SCRegisterResStrings('Vcl.Shell.ShellCtrls', ShellCtrlsResStrings);
+  RegisterLangStrings('Vcl.Shell.ShellCtrls', ShellCtrlsResStrings);
   { Vcl.Shell.ShellCtrls }
 
   { 형식 이름 캐시는 처음 쓸 때 만든다(ShellTypeNameOf). 여기서는 할 일이 없지만
@@ -2846,6 +2846,6 @@ finalization
 
   FreeAndNil(GTypeNameCache);
   FreeAndNil(GTypeNameLock);
-  SCUnregisterResStrings(ShellCtrlsResStrings);
+  UnregisterLangStrings(ShellCtrlsResStrings);
 
 end.

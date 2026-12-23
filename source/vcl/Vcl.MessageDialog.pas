@@ -227,7 +227,7 @@ begin
     LDlg.SetTitle(Application.Title);
 
     { 주의: 제목을 줬으면 그것이 주 지시문(큰 글씨)이고 본문이 그 아래에 붙는다. 안 줬으면
-      메시지 자체가 주 지시문이다 — SCShowMessage·SCConfirm 과 같은 규칙이다. }
+      메시지 자체가 주 지시문이다 — ShowInfoMessage·ConfirmYesNo 과 같은 규칙이다. }
     if ATitle = '' then
     begin
       LDlg.Instruction := AText;

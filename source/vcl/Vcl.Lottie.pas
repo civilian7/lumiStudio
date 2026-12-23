@@ -1335,7 +1335,7 @@ end;
 
 function TLottieButton.UIAName: string;
 begin
-  Result := SCUIACaptionName(FCaption);
+  Result := UIACaptionName(FCaption);
   if Result = '' then
   begin
     Result := Hint;

@@ -30,7 +30,7 @@ type
   EXmlError = class(Exception);
 
   /// <summary>
-  ///   노드 종류. <c>SCXML_NODE_*</c> 와 일대일.
+  ///   노드 종류. <c>XML_NODE_*</c> 와 일대일.
   /// </summary>
   TXmlNodeKind = (
     xnkNull,
@@ -939,7 +939,7 @@ procedure TXMLDocument.LoadFromString(const AXml: string);
 begin
   if not FDoc.Parse(AXml) then
   begin
-    raise EXmlError.Create(SRes(@SXmlParseFailed, [SCXML_PARSE_ERROR, FDoc.LastError]));
+    raise EXmlError.Create(SRes(@SXmlParseFailed, [XML_PARSE_ERROR, FDoc.LastError]));
   end;
 end;
 
@@ -982,13 +982,13 @@ begin
     begin
       FDoc.Clear;
       FDoc.LastError := E.Message;
-      raise EXmlError.Create(SRes(@SXmlFileLoadFailed, [SCXML_FILE_ERROR, AFileName, E.Message]));
+      raise EXmlError.Create(SRes(@SXmlFileLoadFailed, [XML_FILE_ERROR, AFileName, E.Message]));
     end;
   end;
 
   if not FDoc.Parse(XmlDecodeBytes(LBytes)) then
   begin
-    raise EXmlError.Create(SRes(@SXmlFileLoadFailed, [SCXML_PARSE_ERROR, AFileName, FDoc.LastError]));
+    raise EXmlError.Create(SRes(@SXmlFileLoadFailed, [XML_PARSE_ERROR, AFileName, FDoc.LastError]));
   end;
 end;
 
@@ -1013,7 +1013,7 @@ begin
   except
     on E: Exception do
     begin
-      raise EXmlError.Create(SRes(@SXmlFileSaveFailed, [SCXML_FILE_ERROR, AFileName]));
+      raise EXmlError.Create(SRes(@SXmlFileSaveFailed, [XML_FILE_ERROR, AFileName]));
     end;
   end;
 end;
@@ -1103,9 +1103,9 @@ initialization
   XmlResStrings[1].Res := @SXmlFileLoadFailed; XmlResStrings[1].Name := 'SXmlFileLoadFailed';
   XmlResStrings[2].Res := @SXmlFileSaveFailed; XmlResStrings[2].Name := 'SXmlFileSaveFailed';
   XmlResStrings[3].Res := @SXmlSchemaUnavailable; XmlResStrings[3].Name := 'SXmlSchemaUnavailable';
-  SCRegisterResStrings('System.Xml', XmlResStrings);
+  RegisterLangStrings('System.Xml', XmlResStrings);
 
 finalization
-  SCUnregisterResStrings(XmlResStrings);
+  UnregisterLangStrings(XmlResStrings);
 
 end.

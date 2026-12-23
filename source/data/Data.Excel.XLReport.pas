@@ -763,9 +763,9 @@ var
 
 initialization
   XLReportResStrings[0].Res := @SXLRJsonParse; XLReportResStrings[0].Name := 'SXLRJsonParse';
-  SCRegisterResStrings('Data.Excel.XLReport', XLReportResStrings);
+  RegisterLangStrings('Data.Excel.XLReport', XLReportResStrings);
 
 finalization
-  SCUnregisterResStrings(XLReportResStrings);
+  UnregisterLangStrings(XLReportResStrings);
 
 end.

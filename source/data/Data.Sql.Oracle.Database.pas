@@ -31,7 +31,7 @@ type
     FConnectionURI: string;
     FHandle: HOracleDB;
     { Interrupt(타 스레드) 와 Close 가 FHandle 수명을 두고 경합하는 것을 직렬화.
-      cross-thread 안전한 SCORA_Cancel 호출 중 Close 가 핸들을 free 하지 못하도록 보호. }
+      cross-thread 안전한 LumiOracle_Cancel 호출 중 Close 가 핸들을 free 하지 못하도록 보호. }
     FHandleLock: TObject;
     FMetaHandle: HOracleDB;
     FServerMajor: Integer;
@@ -299,14 +299,14 @@ begin
   LHandle := nil;
   LMeta := nil;
 
-  LRC := SCORA_Open(PWideChar(AURI), LHandle);
-  if LRC <> SCORA_OK then
+  LRC := LumiOracle_Open(PWideChar(AURI), LHandle);
+  if LRC <> LumiOracle_OK then
   begin
     LMsg := '';
     if LHandle <> nil then
     begin
-      LMsg := SCORA_GetErrorMessage(LHandle);
-      SCORA_Close(LHandle);
+      LMsg := LumiOracle_GetErrorMessage(LHandle);
+      LumiOracle_Close(LHandle);
       LHandle := nil;
     end;
 
@@ -330,13 +330,13 @@ begin
   end;
 
   { Meta handle for metadata queries — failure is non-fatal }
-  { 주의: 메타 연결은 URI 에 meta=1 일 때만 연다(SCDbUriWantsMeta) — 기본은 연결 하나다.
+  { 주의: 메타 연결은 URI 에 meta=1 일 때만 연다(DbUriWantsMeta) — 기본은 연결 하나다.
     없으면 메타데이터 조회가 주 연결로 간다(GetMetaHandle 폴백). }
-  if SCDbUriWantsMeta(AURI) and (SCORA_Open(PWideChar(AURI), LMeta) <> SCORA_OK) then
+  if DbUriWantsMeta(AURI) and (LumiOracle_Open(PWideChar(AURI), LMeta) <> LumiOracle_OK) then
   begin
     if LMeta <> nil then
     begin
-      SCORA_Close(LMeta);
+      LumiOracle_Close(LMeta);
       LMeta := nil;
     end;
 
@@ -352,7 +352,7 @@ begin
     TMonitor.Exit(FHandleLock);
   end;
 
-  var LBanner := string(SCORA_ServerVersion(LHandle));
+  var LBanner := string(LumiOracle_ServerVersion(LHandle));
   FServerMajor := OracleMajorFromBanner(LBanner);
 
   { 최소 지원 버전 검증 — 등록된 콜백으로 토스트 (30일 throttle). }
@@ -369,21 +369,21 @@ begin
 
   { 핸들 read/write/native-close 를 한 락으로 직렬화 — Interrupt(타 스레드)/GetMetaHandle 와 경합 방지.
     락 안에서 핸들을 로컬로 떼어내고 즉시 nil 게시한 뒤 native close 도 락 안에서 호출
-    → 취소(SCORA_Cancel) 진행 중 핸들이 free 되는 TOCTOU/UAF 방지. }
+    → 취소(LumiOracle_Cancel) 진행 중 핸들이 free 되는 TOCTOU/UAF 방지. }
   TMonitor.Enter(FHandleLock);
   try
     LMeta := FMetaHandle;
     FMetaHandle := nil;
     if LMeta <> nil then
     begin
-      SCORA_Close(LMeta);
+      LumiOracle_Close(LMeta);
     end;
 
     LHandle := FHandle;
     FHandle := nil;
     if LHandle <> nil then
     begin
-      SCORA_Close(LHandle);
+      LumiOracle_Close(LHandle);
       FConnectionURI := '';
     end;
 
@@ -398,11 +398,11 @@ var
   LRC: Integer;
 begin
   if FHandle = nil then
-    raise EOracleError.Create(SCORA_MISUSE, 'Database not connected');
+    raise EOracleError.Create(LumiOracle_MISUSE, 'Database not connected');
 
-  LRC := SCORA_Execute(FHandle, PWideChar(ASQL));
-  if LRC <> SCORA_OK then
-    raise EOracleError.Create(LRC, SCORA_GetErrorMessage(FHandle));
+  LRC := LumiOracle_Execute(FHandle, PWideChar(ASQL));
+  if LRC <> LumiOracle_OK then
+    raise EOracleError.Create(LRC, LumiOracle_GetErrorMessage(FHandle));
 
   { DDL 이면 스키마 캐시 무효화 — Connection 계층에서도 별도 검사한다. }
   if TConnectionCommon.IsDDLStatement(ASQL) then
@@ -414,11 +414,11 @@ var
   LRC: Integer;
 begin
   if FHandle = nil then
-    raise EOracleError.Create(SCORA_MISUSE, 'Database not connected');
+    raise EOracleError.Create(LumiOracle_MISUSE, 'Database not connected');
 
-  LRC := SCORA_ExecuteBlock(FHandle, PWideChar(ASQL));
-  if LRC <> SCORA_OK then
-    raise EOracleError.Create(LRC, SCORA_GetErrorMessage(FHandle));
+  LRC := LumiOracle_ExecuteBlock(FHandle, PWideChar(ASQL));
+  if LRC <> LumiOracle_OK then
+    raise EOracleError.Create(LRC, LumiOracle_GetErrorMessage(FHandle));
 
   { PL/SQL 블록은 EXECUTE IMMEDIATE 등으로 임의의 DDL 을 수행할 수 있어
     내용을 토큰 검사로 판별할 수 없다 — 보수적으로 무조건 스키마 캐시 무효화. }
@@ -433,13 +433,13 @@ begin
   if FHandle = nil then
     Exit('');
 
-  SetLength(LBuf, SC_META_BUF_SIZE);
-  LNeeded := SCORA_ReadDbmsOutput(FHandle, @LBuf[0], SC_META_BUF_SIZE);
+  SetLength(LBuf, META_BUF_SIZE);
+  LNeeded := LumiOracle_ReadDbmsOutput(FHandle, @LBuf[0], META_BUF_SIZE);
 
-  if LNeeded >= SC_META_BUF_SIZE then
+  if LNeeded >= META_BUF_SIZE then
   begin
     SetLength(LBuf, LNeeded + 1);
-    SCORA_ReadDbmsOutput(FHandle, @LBuf[0], LNeeded + 1);
+    LumiOracle_ReadDbmsOutput(FHandle, @LBuf[0], LNeeded + 1);
   end;
 
   { DLL 이 NUL 종단을 빠뜨려도 PChar 변환이 버퍼를 넘어 스캔하지 않도록 보장. }
@@ -452,7 +452,7 @@ begin
   if FHandle = nil then
     Exit('');
 
-  Result := SCORA_GetErrorMessage(FHandle);
+  Result := LumiOracle_GetErrorMessage(FHandle);
 end;
 
 function TOracleDatabase.GetTables: TArray<TNavTableInfo>;
@@ -470,7 +470,7 @@ begin
       AResult := nil;
       try
         { Parse 결과를 base 변수로 받아 무조건 Free 보장 — 하드캐스트 누수 방지. }
-        var LBase := TJsonBaseObject.Parse(CallMetaAPI(MetaHandle, @SCORA_GetTables));
+        var LBase := TJsonBaseObject.Parse(CallMetaAPI(MetaHandle, @LumiOracle_GetTables));
         if LBase = nil then
         begin
           Exit;
@@ -517,7 +517,7 @@ begin
       AResult := nil;
       try
         { Parse 결과를 base 변수로 받아 무조건 Free 보장 — 하드캐스트 누수 방지. }
-        var LBase := TJsonBaseObject.Parse(CallMetaAPI(MetaHandle, @SCORA_GetColumns, ATable));
+        var LBase := TJsonBaseObject.Parse(CallMetaAPI(MetaHandle, @LumiOracle_GetColumns, ATable));
         if LBase = nil then
         begin
           Exit;
@@ -572,7 +572,7 @@ begin
       try
         { Parse 결과를 base 변수로 받아 무조건 Free 보장 — 하드캐스트 누수 방지. }
         var LBase := TJsonBaseObject.Parse(
-          CallMetaAPI(MetaHandle, @SCORA_GetIndexes, ATable));
+          CallMetaAPI(MetaHandle, @LumiOracle_GetIndexes, ATable));
         if LBase = nil then
         begin
           Exit;
@@ -628,7 +628,7 @@ begin
       try
         { Parse 결과를 base 변수로 받아 무조건 Free 보장 — 하드캐스트 누수 방지. }
         var LBase := TJsonBaseObject.Parse(
-          CallMetaAPI(MetaHandle, @SCORA_GetForeignKeys, ATable));
+          CallMetaAPI(MetaHandle, @LumiOracle_GetForeignKeys, ATable));
         if LBase = nil then
         begin
           Exit;
@@ -679,7 +679,7 @@ begin
       try
         { Parse 결과를 base 변수로 받아 무조건 Free 보장 — 하드캐스트 누수 방지. }
         var LBase := TJsonBaseObject.Parse(
-          CallMetaAPI(MetaHandle, @SCORA_GetTriggers, ATable));
+          CallMetaAPI(MetaHandle, @LumiOracle_GetTriggers, ATable));
         if LBase = nil then
         begin
           Exit;
@@ -720,7 +720,7 @@ begin
   { 다른 메타데이터 getter 와 동일하게 예외를 삼켜 빈 배열을 반환한다.
     Parse 결과를 base 변수로 받아 무조건 Free 보장 — 하드캐스트 누수 방지. }
   try
-    var LBase := TJsonBaseObject.Parse(CallMetaAPI(MetaHandle, @SCORA_GetSequences));
+    var LBase := TJsonBaseObject.Parse(CallMetaAPI(MetaHandle, @LumiOracle_GetSequences));
     if LBase = nil then
     begin
       Exit;
@@ -750,7 +750,7 @@ begin
   if FHandle = nil then
     Exit('');
 
-  Result := CallMetaAPI(MetaHandle, @SCORA_GetTableSQL, ATable);
+  Result := CallMetaAPI(MetaHandle, @LumiOracle_GetTableSQL, ATable);
 end;
 
 function TOracleDatabase.GetTableInfo(const ATable: string): TNavTableDetail;
@@ -766,7 +766,7 @@ begin
       Result := False;
       AResult := Default(TNavTableDetail);
       try
-        var LJSON := CallMetaAPI(MetaHandle, @SCORA_GetTableInfo, ATable, SC_META_BUF_LARGE);
+        var LJSON := CallMetaAPI(MetaHandle, @LumiOracle_GetTableInfo, ATable, META_BUF_LARGE);
         if LJSON = '' then
         begin
           Exit;
@@ -843,13 +843,13 @@ end;
 
 procedure TOracleDatabase.Interrupt;
 begin
-  { Close 와 직렬화 — nil 검사~SCORA_Cancel 사이에 핸들이 free 되는 TOCTOU/UAF 방지.
-    SCORA_Cancel(OCIBreak) 은 cross-thread 안전하므로 락 보유 중 호출해도 무방. }
+  { Close 와 직렬화 — nil 검사~LumiOracle_Cancel 사이에 핸들이 free 되는 TOCTOU/UAF 방지.
+    LumiOracle_Cancel(OCIBreak) 은 cross-thread 안전하므로 락 보유 중 호출해도 무방. }
   TMonitor.Enter(FHandleLock);
   try
     if FHandle <> nil then
     begin
-      SCORA_Cancel(FHandle);
+      LumiOracle_Cancel(FHandle);
     end;
   finally
     TMonitor.Exit(FHandleLock);

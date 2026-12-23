@@ -89,10 +89,10 @@ type
 /// </remarks>
 /// <example>
 ///   <code>
-///   FScrollTop := FScrollTop - SCWheelNotches(FWheelRem, AWheelDelta) * RowHeightPx;
+///   FScrollTop := FScrollTop - WheelNotches(FWheelRem, AWheelDelta) * RowHeightPx;
 ///   </code>
 /// </example>
-function SCWheelNotches(var ARem: Integer; AWheelDelta: Integer): Integer;
+function WheelNotches(var ARem: Integer; AWheelDelta: Integer): Integer;
 
 /// <summary>
 ///   TJsonObject 자동 생명주기 래퍼. PostWebMessage 등의 일회성 JSON 빌더 단순화.
@@ -352,7 +352,7 @@ uses
   System.Lang;
 {$ENDREGION}
 
-function SCWheelNotches(var ARem: Integer; AWheelDelta: Integer): Integer;
+function WheelNotches(var ARem: Integer; AWheelDelta: Integer): Integer;
 const
   { one notch of a mouse wheel (Windows' WHEEL_DELTA) }
   WHEEL_DELTA = 120;
@@ -1330,9 +1330,9 @@ var
 initialization
   UtilsResStrings[0].Res := @SRandomStrCharSetEmpty; UtilsResStrings[0].Name := 'SRandomStrCharSetEmpty';
   UtilsResStrings[1].Res := @SRandomStrRngFailed; UtilsResStrings[1].Name := 'SRandomStrRngFailed';
-  SCRegisterResStrings('System.Utils', UtilsResStrings);
+  RegisterLangStrings('System.Utils', UtilsResStrings);
 
 finalization
-  SCUnregisterResStrings(UtilsResStrings);
+  UnregisterLangStrings(UtilsResStrings);
 
 end.

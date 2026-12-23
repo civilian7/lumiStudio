@@ -1,167 +1,167 @@
 LIBRARY lumisqlite
 EXPORTS
     ; Lifecycle
-    SCSQL_Open
-    SCSQL_Close
-    SCSQL_GetErrorMessage
-    SCSQL_GetErrorCode
-    SCSQL_Version
-    SCSQL_VersionString
-    SCSQL_SQLiteVersionString
+    LumiSqlite_Open
+    LumiSqlite_Close
+    LumiSqlite_GetErrorMessage
+    LumiSqlite_GetErrorCode
+    LumiSqlite_Version
+    LumiSqlite_VersionString
+    LumiSqlite_SQLiteVersionString
 
     ; Query Execution
-    SCSQL_Execute
-    SCSQL_Changes
-    SCSQL_TotalChanges
-    SCSQL_LastInsertRowId
-    SCSQL_Prepare
-    SCSQL_PreparePrimary
-    SCSQL_Step
-    SCSQL_Finalize
-    SCSQL_Reset
+    LumiSqlite_Execute
+    LumiSqlite_Changes
+    LumiSqlite_TotalChanges
+    LumiSqlite_LastInsertRowId
+    LumiSqlite_Prepare
+    LumiSqlite_PreparePrimary
+    LumiSqlite_Step
+    LumiSqlite_Finalize
+    LumiSqlite_Reset
 
     ; Column Info
-    SCSQL_ColumnCount
-    SCSQL_ColumnName
-    SCSQL_ColumnType
-    SCSQL_ColumnDeclType
-    SCSQL_ColumnInt64
-    SCSQL_ColumnDouble
-    SCSQL_ColumnText
-    SCSQL_ColumnBlob
-    SCSQL_ColumnBytes
-    SCSQL_ColumnOriginName
-    SCSQL_ColumnTableName
-    SCSQL_ColumnDatabaseName
+    LumiSqlite_ColumnCount
+    LumiSqlite_ColumnName
+    LumiSqlite_ColumnType
+    LumiSqlite_ColumnDeclType
+    LumiSqlite_ColumnInt64
+    LumiSqlite_ColumnDouble
+    LumiSqlite_ColumnText
+    LumiSqlite_ColumnBlob
+    LumiSqlite_ColumnBytes
+    LumiSqlite_ColumnOriginName
+    LumiSqlite_ColumnTableName
+    LumiSqlite_ColumnDatabaseName
 
     ; Parameter Binding
-    SCSQL_BindParamCount
-    SCSQL_BindParamName
-    SCSQL_BindInt64
-    SCSQL_BindDouble
-    SCSQL_BindText
-    SCSQL_BindBlob
-    SCSQL_BindNull
-    SCSQL_ClearBindings
+    LumiSqlite_BindParamCount
+    LumiSqlite_BindParamName
+    LumiSqlite_BindInt64
+    LumiSqlite_BindDouble
+    LumiSqlite_BindText
+    LumiSqlite_BindBlob
+    LumiSqlite_BindNull
+    LumiSqlite_ClearBindings
 
     ; Transaction
-    SCSQL_Begin
-    SCSQL_Commit
-    SCSQL_Rollback
-    SCSQL_IsAutoCommit
+    LumiSqlite_Begin
+    LumiSqlite_Commit
+    LumiSqlite_Rollback
+    LumiSqlite_IsAutoCommit
 
     ; PRAGMA
-    SCSQL_GetPragma
-    SCSQL_SetPragma
-    SCSQL_SetBusyTimeout
-    SCSQL_SetForeignKeys
-    SCSQL_GetJournalMode
-    SCSQL_SetJournalMode
+    LumiSqlite_GetPragma
+    LumiSqlite_SetPragma
+    LumiSqlite_SetBusyTimeout
+    LumiSqlite_SetForeignKeys
+    LumiSqlite_GetJournalMode
+    LumiSqlite_SetJournalMode
 
     ; Metadata
-    SCSQL_GetTables
-    SCSQL_GetColumns
-    SCSQL_GetIndexes
-    SCSQL_GetForeignKeys
-    SCSQL_GetTriggers
-    SCSQL_GetDBInfo
-    SCSQL_GetTableSQL
-    SCSQL_GetTableInfo
+    LumiSqlite_GetTables
+    LumiSqlite_GetColumns
+    LumiSqlite_GetIndexes
+    LumiSqlite_GetForeignKeys
+    LumiSqlite_GetTriggers
+    LumiSqlite_GetDBInfo
+    LumiSqlite_GetTableSQL
+    LumiSqlite_GetTableInfo
 
     ; Extension & Maintenance
-    SCSQL_LoadExtension
-    SCSQL_AttachDatabase
-    SCSQL_DetachDatabase
-    SCSQL_Vacuum
-    SCSQL_Analyze
-    SCSQL_IntegrityCheck
+    LumiSqlite_LoadExtension
+    LumiSqlite_AttachDatabase
+    LumiSqlite_DetachDatabase
+    LumiSqlite_Vacuum
+    LumiSqlite_Analyze
+    LumiSqlite_IntegrityCheck
 
     ; Callback
-    SCSQL_SetProgressCallback
-    SCSQL_SetBusyCallback
-    SCSQL_Interrupt
+    LumiSqlite_SetProgressCallback
+    LumiSqlite_SetBusyCallback
+    LumiSqlite_Interrupt
 
     ; Script Execution
-    SCSQL_ExecuteScript
+    LumiSqlite_ExecuteScript
 
     ; Encryption
-    SCSQL_Key
-    SCSQL_ReKey
-    SCSQL_IsEncrypted
-    SCSQL_ConfigCipher
-    SCSQL_CipherCount
-    SCSQL_CipherName
+    LumiSqlite_Key
+    LumiSqlite_ReKey
+    LumiSqlite_IsEncrypted
+    LumiSqlite_ConfigCipher
+    LumiSqlite_CipherCount
+    LumiSqlite_CipherName
 
     ; Online Backup
-    SCSQL_BackupInit
-    SCSQL_BackupStep
-    SCSQL_BackupFinish
-    SCSQL_BackupRemaining
-    SCSQL_BackupPageCount
-    SCSQL_BackupToFile
-    SCSQL_RestoreFromFile
+    LumiSqlite_BackupInit
+    LumiSqlite_BackupStep
+    LumiSqlite_BackupFinish
+    LumiSqlite_BackupRemaining
+    LumiSqlite_BackupPageCount
+    LumiSqlite_BackupToFile
+    LumiSqlite_RestoreFromFile
 
     ; WAL Checkpoint
-    SCSQL_WalCheckpoint
+    LumiSqlite_WalCheckpoint
 
     ; Table Column Metadata
-    SCSQL_TableColumnMetadata
+    LumiSqlite_TableColumnMetadata
 
     ; BLOB I/O
-    SCSQL_BlobOpen
-    SCSQL_BlobRead
-    SCSQL_BlobWrite
-    SCSQL_BlobClose
-    SCSQL_BlobBytes
-    SCSQL_BlobReopen
+    LumiSqlite_BlobOpen
+    LumiSqlite_BlobRead
+    LumiSqlite_BlobWrite
+    LumiSqlite_BlobClose
+    LumiSqlite_BlobBytes
+    LumiSqlite_BlobReopen
 
     ; User-Defined Functions
-    SCSQL_CreateScalarFunction
-    SCSQL_CreateAggregateFunction
-    SCSQL_DeleteFunction
+    LumiSqlite_CreateScalarFunction
+    LumiSqlite_CreateAggregateFunction
+    LumiSqlite_DeleteFunction
 
     ; Value Getters
-    SCSQL_ValueType
-    SCSQL_ValueInt64
-    SCSQL_ValueDouble
-    SCSQL_ValueText
-    SCSQL_ValueBlob
-    SCSQL_ValueBytes
+    LumiSqlite_ValueType
+    LumiSqlite_ValueInt64
+    LumiSqlite_ValueDouble
+    LumiSqlite_ValueText
+    LumiSqlite_ValueBlob
+    LumiSqlite_ValueBytes
 
     ; Result Setters
-    SCSQL_ResultNull
-    SCSQL_ResultInt64
-    SCSQL_ResultDouble
-    SCSQL_ResultText
-    SCSQL_ResultBlob
-    SCSQL_ResultError
+    LumiSqlite_ResultNull
+    LumiSqlite_ResultInt64
+    LumiSqlite_ResultDouble
+    LumiSqlite_ResultText
+    LumiSqlite_ResultBlob
+    LumiSqlite_ResultError
 
     ; Aggregate Context
-    SCSQL_AggregateContext
+    LumiSqlite_AggregateContext
 
     ; Collation
-    SCSQL_CreateCollation
+    LumiSqlite_CreateCollation
 
     ; Hooks
-    SCSQL_SetUpdateHook
-    SCSQL_SetCommitHook
-    SCSQL_SetRollbackHook
+    LumiSqlite_SetUpdateHook
+    LumiSqlite_SetCommitHook
+    LumiSqlite_SetRollbackHook
 
     ; Serialize / Deserialize
-    SCSQL_Serialize
-    SCSQL_Deserialize
-    SCSQL_Free
+    LumiSqlite_Serialize
+    LumiSqlite_Deserialize
+    LumiSqlite_Free
 
     ; Comments
-    SCSQL_CommentExists
-    SCSQL_CommentEnsure
-    SCSQL_CommentSet
-    SCSQL_CommentGet
-    SCSQL_CommentList
+    LumiSqlite_CommentExists
+    LumiSqlite_CommentEnsure
+    LumiSqlite_CommentSet
+    LumiSqlite_CommentGet
+    LumiSqlite_CommentList
 
     ; Recovery
-    SCSQL_Recover
+    LumiSqlite_Recover
 
     ; Virtual Table Bridge
-    SCSQL_RegisterVTab
-    SCSQL_UnregisterVTab
+    LumiSqlite_RegisterVTab
+    LumiSqlite_UnregisterVTab

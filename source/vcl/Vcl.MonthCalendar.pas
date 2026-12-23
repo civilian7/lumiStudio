@@ -906,12 +906,12 @@ end;
 
 function TMonthCalendar.IsMarksStored: Boolean;
 begin
-  Result := SCStoredUnlessDefault(Self, FMarks.Count = 0);
+  Result := StoredUnlessDefault(Self, FMarks.Count = 0);
 end;
 
 function TMonthCalendar.IsDateStored: Boolean;
 begin
-  Result := SCStoredUnlessDefault(Self, not FDateAssigned);
+  Result := StoredUnlessDefault(Self, not FDateAssigned);
 end;
 
 procedure TMonthCalendar.SetMarkSize(AValue: Integer);
@@ -1486,10 +1486,10 @@ begin
     end;
   end
   else
-  if FShowLunar and SCIsLunarConvertible(ADate) then
+  if FShowLunar and IsLunarConvertible(ADate) then
   begin
     { 기본값 ② 음력. 초하루에만 달을 적는다 — 매 칸에 '8.15' 를 다 쓰면 숫자가 두 벌이라 읽기 어렵다. }
-    var LLunar := SCSolarToLunar(ADate);
+    var LLunar := SolarToLunar(ADate);
     Result := IntToStr(LLunar.Day);
 
     if LLunar.Day = 1 then
@@ -1506,7 +1506,7 @@ begin
         end;
       end;
 
-      SCResolveColor(FLunar.AccentColor, Theme('accent'), AColor);
+      ResolveStyleColor(FLunar.AccentColor, Theme('accent'), AColor);
     end;
   end;
 
@@ -1555,9 +1555,9 @@ begin
   var LStyle := ResolvedPartStyle('info', ssNormal);
 
   var LBg: TColor;
-  if SCResolveColor(LStyle.Bg, Theme('bg.subtle'), LBg) then
+  if ResolveStyleColor(LStyle.Bg, Theme('bg.subtle'), LBg) then
   begin
-    AD2D.FillRoundRect(LRect, SCControlRadius(LStyle.Radius, CurrentPPI), LBg);
+    AD2D.FillRoundRect(LRect, ControlRadius(LStyle.Radius, CurrentPPI), LBg);
   end;
 
   var LPad := MulDiv(CAL_PAD_96, CurrentPPI, 96);
@@ -1568,7 +1568,7 @@ begin
   LBig.Inflate(-LPad, -LPad);
 
   var LBigFg: TColor;
-  SCResolveColor(LStyle.Fg, Theme('text'), LBigFg);
+  ResolveStyleColor(LStyle.Fg, Theme('text'), LBigFg);
 
   AD2D.SetFont(Font.Name, Font.Size + 8, True, False);
   AD2D.DrawTextRect(LBig, IntToStr(DayOf(FDate)), taCenter, LBigFg, 1.0, 0);
@@ -1597,10 +1597,10 @@ begin
   end;
 
   var LFg: TColor;
-  SCResolveColor(ResolvedPartStyle('status', ssNormal).Fg, Theme('text.secondary'), LFg);
+  ResolveStyleColor(ResolvedPartStyle('status', ssNormal).Fg, Theme('text.secondary'), LFg);
 
   var LBorder: TColor;
-  SCResolveColor(ResolvedStyle(ssNormal).BorderColor, Theme('border'), LBorder);
+  ResolveStyleColor(ResolvedStyle(ssNormal).BorderColor, Theme('border'), LBorder);
   AD2D.DrawHLine(LRect.Left, LRect.Right, LRect.Top, LBorder, 0.5);
 
   AD2D.SetFont(Font.Name, Font.Size);
@@ -1633,7 +1633,7 @@ begin
   for var I := 0 to LCount - 1 do
   begin
     var LColor: TColor;
-    SCResolveColor(LColors[I], Theme('accent'), LColor);
+    ResolveStyleColor(LColors[I], Theme('accent'), LColor);
 
     var LDot := Rect(LRight - LSize, LTop, LRight, LTop + LSize);
     AD2D.FillEllipse(LDot, LColor);
@@ -1660,8 +1660,8 @@ begin
     ::footer(3파 Vcl.ContentPanel/Vcl.SplitPanel 재사용) 개념과 정확히 일치한다. }
   var LFooterBorder: TColor;
   var LFooterFg: TColor;
-  SCResolveColor(ResolvedPartStyle('footer', ssNormal).BorderColor, Theme('border'), LFooterBorder);
-  SCResolveColor(ResolvedPartStyle('footer', ssNormal).Fg, Theme('text'), LFooterFg);
+  ResolveStyleColor(ResolvedPartStyle('footer', ssNormal).BorderColor, Theme('border'), LFooterBorder);
+  ResolveStyleColor(ResolvedPartStyle('footer', ssNormal).Fg, Theme('text'), LFooterFg);
   AD2D.DrawHLine(LR.Left, LR.Right, LR.Top, LFooterBorder);
 
   var LColor := LFooterFg;
@@ -1670,8 +1670,8 @@ begin
     { 호버 배경 — 구분선을 덮지 않도록 한 줄 아래부터 채운다. }
     var LFooterHoverBg: TColor;
     var LFooterHoverFg: TColor;
-    SCResolveColor(ResolvedPartStyle('footer', ssHover).Bg, Theme('accent.subtle'), LFooterHoverBg);
-    SCResolveColor(ResolvedPartStyle('footer', ssHover).Fg, Theme('accent'), LFooterHoverFg);
+    ResolveStyleColor(ResolvedPartStyle('footer', ssHover).Bg, Theme('accent.subtle'), LFooterHoverBg);
+    ResolveStyleColor(ResolvedPartStyle('footer', ssHover).Fg, Theme('accent'), LFooterHoverFg);
     AD2D.FillRect(Rect(LR.Left, LR.Top + 1, LR.Right, LR.Bottom), LFooterHoverBg);
     LColor := LFooterHoverFg;
   end;
@@ -1831,7 +1831,7 @@ begin
   end;
 
   var LHotBg: TColor;
-  SCResolveColor(ResolvedPartStyle('button', ssHover).Bg, Theme('button.hover'), LHotBg);
+  ResolveStyleColor(ResolvedPartStyle('button', ssHover).Bg, Theme('button.hover'), LHotBg);
 
   var LHdr := HeaderRect;
   var LBtnW := LHdr.Height;
@@ -1849,7 +1849,7 @@ begin
       end;
   end;
 
-  AD2D.FillRoundRect(LRect, SCControlRadius(-1, CurrentPPI), LHotBg);
+  AD2D.FillRoundRect(LRect, ControlRadius(-1, CurrentPPI), LHotBg);
 end;
 
 procedure TMonthCalendar.PaintMonth(AD2D: TD2DCanvas);
@@ -1868,15 +1868,15 @@ begin
   var LTodayBorder: TColor;
   var LLunarFg: TColor;
   var LLunarAccent: TColor;
-  SCResolveColor(ResolvedPartStyle('button', ssNormal).Fg, Theme('text.secondary'), LNavFg);
-  SCResolveColor(ResolvedPartStyle('header', ssNormal).Fg, Theme('input.fg'), LHeaderFg);
-  SCResolveColor(ResolvedPartStyle('accessory', ssNormal).Fg, Theme('text.secondary'), LAccessoryFg);
-  SCResolveColor(ResolvedPartStyle('item', ssNormal).Fg, Theme('input.fg'), LItemFg);
-  SCResolveColor(ResolvedPartStyle('item', ssDisabled).Fg, Theme('text.secondary'), LItemDisabledFg);
-  SCResolveColor(ResolvedPartStyle('item', ssSelected).Bg, Theme('input.border.focus'), LSelBg);
-  SCResolveColor(ResolvedPartStyle('item', ssChecked).BorderColor, Theme('accent'), LTodayBorder);
-  SCResolveColor(ResolvedPartStyle('accessory', ssNormal).Fg, Theme('text.secondary'), LLunarFg);
-  SCResolveColor(ResolvedPartStyle('accessory', ssChecked).Fg, Theme('accent'), LLunarAccent);
+  ResolveStyleColor(ResolvedPartStyle('button', ssNormal).Fg, Theme('text.secondary'), LNavFg);
+  ResolveStyleColor(ResolvedPartStyle('header', ssNormal).Fg, Theme('input.fg'), LHeaderFg);
+  ResolveStyleColor(ResolvedPartStyle('accessory', ssNormal).Fg, Theme('text.secondary'), LAccessoryFg);
+  ResolveStyleColor(ResolvedPartStyle('item', ssNormal).Fg, Theme('input.fg'), LItemFg);
+  ResolveStyleColor(ResolvedPartStyle('item', ssDisabled).Fg, Theme('text.secondary'), LItemDisabledFg);
+  ResolveStyleColor(ResolvedPartStyle('item', ssSelected).Bg, Theme('input.border.focus'), LSelBg);
+  ResolveStyleColor(ResolvedPartStyle('item', ssChecked).BorderColor, Theme('accent'), LTodayBorder);
+  ResolveStyleColor(ResolvedPartStyle('accessory', ssNormal).Fg, Theme('text.secondary'), LLunarFg);
+  ResolveStyleColor(ResolvedPartStyle('accessory', ssChecked).Fg, Theme('accent'), LLunarAccent);
 
   { 앱이 직접 지정한 색이 시트/테마보다 우선한다(프로퍼티 > 시트 > 테마). }
   if FLunar.Color <> clNone then
@@ -1970,7 +1970,7 @@ begin
 
   // 6주 × 7일 일 셀 렌더링
   var LStart  := GridStartDate;
-  var LRadius := SCControlRadius(-1, CurrentPPI);
+  var LRadius := ControlRadius(-1, CurrentPPI);
 
   for var LRow := 0 to 5 do
   begin
@@ -2125,11 +2125,11 @@ begin
   var LItemFg: TColor;
   var LSelBg: TColor;
   var LCursorBorder: TColor;
-  SCResolveColor(ResolvedPartStyle('button', ssNormal).Fg, Theme('text.secondary'), LNavFg);
-  SCResolveColor(ResolvedPartStyle('header', ssNormal).Fg, Theme('input.fg'), LHeaderFg);
-  SCResolveColor(ResolvedPartStyle('item', ssNormal).Fg, Theme('input.fg'), LItemFg);
-  SCResolveColor(ResolvedPartStyle('item', ssSelected).Bg, Theme('input.border.focus'), LSelBg);
-  SCResolveColor(ResolvedPartStyle('item', ssFocus).BorderColor, Theme('accent'), LCursorBorder);
+  ResolveStyleColor(ResolvedPartStyle('button', ssNormal).Fg, Theme('text.secondary'), LNavFg);
+  ResolveStyleColor(ResolvedPartStyle('header', ssNormal).Fg, Theme('input.fg'), LHeaderFg);
+  ResolveStyleColor(ResolvedPartStyle('item', ssNormal).Fg, Theme('input.fg'), LItemFg);
+  ResolveStyleColor(ResolvedPartStyle('item', ssSelected).Bg, Theme('input.border.focus'), LSelBg);
+  ResolveStyleColor(ResolvedPartStyle('item', ssFocus).BorderColor, Theme('accent'), LCursorBorder);
 
   var LHdr         := HeaderRect;
   var LBtnW        := LHdr.Height;
@@ -2162,7 +2162,7 @@ begin
     0
   );
 
-  var LRadius := SCControlRadius(-1, CurrentPPI);
+  var LRadius := ControlRadius(-1, CurrentPPI);
 
   // 12개 월 셀 (4행×3열)
   for var I := 0 to 11 do
@@ -2203,12 +2203,12 @@ begin
   var LItemDisabledFg: TColor;
   var LSelBg: TColor;
   var LCursorBorder: TColor;
-  SCResolveColor(ResolvedPartStyle('button', ssNormal).Fg, Theme('text.secondary'), LNavFg);
-  SCResolveColor(ResolvedPartStyle('header', ssNormal).Fg, Theme('input.fg'), LHeaderFg);
-  SCResolveColor(ResolvedPartStyle('item', ssNormal).Fg, Theme('input.fg'), LItemFg);
-  SCResolveColor(ResolvedPartStyle('item', ssDisabled).Fg, Theme('text.secondary'), LItemDisabledFg);
-  SCResolveColor(ResolvedPartStyle('item', ssSelected).Bg, Theme('input.border.focus'), LSelBg);
-  SCResolveColor(ResolvedPartStyle('item', ssFocus).BorderColor, Theme('accent'), LCursorBorder);
+  ResolveStyleColor(ResolvedPartStyle('button', ssNormal).Fg, Theme('text.secondary'), LNavFg);
+  ResolveStyleColor(ResolvedPartStyle('header', ssNormal).Fg, Theme('input.fg'), LHeaderFg);
+  ResolveStyleColor(ResolvedPartStyle('item', ssNormal).Fg, Theme('input.fg'), LItemFg);
+  ResolveStyleColor(ResolvedPartStyle('item', ssDisabled).Fg, Theme('text.secondary'), LItemDisabledFg);
+  ResolveStyleColor(ResolvedPartStyle('item', ssSelected).Bg, Theme('input.border.focus'), LSelBg);
+  ResolveStyleColor(ResolvedPartStyle('item', ssFocus).BorderColor, Theme('accent'), LCursorBorder);
 
   var LHdr         := HeaderRect;
   var LBtnW        := LHdr.Height;
@@ -2242,7 +2242,7 @@ begin
     0
   );
 
-  var LRadius := SCControlRadius(-1, CurrentPPI);
+  var LRadius := ControlRadius(-1, CurrentPPI);
 
   // 12개 연도 셀: (DecadeStart-1) .. (DecadeStart+10)
   // I=0: lead(흐림), I=1..10: 본 년대, I=11: trail(흐림)
@@ -2287,16 +2287,16 @@ end;
 
 procedure TMonthCalendar.DoPaintD2D(ACanvas: TD2DCanvas);
 begin
-  var LRadius := SCControlRadius(-1, CurrentPPI);
+  var LRadius := ControlRadius(-1, CurrentPPI);
 
   { 본체 배경/테두리 — 미지정 시 기존 Theme 값 = 회귀 0(3파 Vcl.Grid 와 같은 관용구). }
   var LStyle := ResolvedStyle(ssNormal);
   var LBgCol: TColor;
-  SCResolveColor(LStyle.Bg, Theme('bg.input'), LBgCol);
+  ResolveStyleColor(LStyle.Bg, Theme('bg.input'), LBgCol);
   D2D.FillRect(ClientRect, LBgCol);
 
   var LBorderCol: TColor;
-  SCResolveColor(LStyle.BorderColor, Theme('input.border'), LBorderCol);
+  ResolveStyleColor(LStyle.BorderColor, Theme('input.border'), LBorderCol);
   D2D.DrawRoundRectOutline(ClientRect, LRadius, LBorderCol);
 
   case FView of
@@ -2914,11 +2914,11 @@ initialization
   MonthCalendarResStrings[11].Res := @SMonthCalendarWeekDayThu; MonthCalendarResStrings[11].Name := 'SMonthCalendarWeekDayThu';
   MonthCalendarResStrings[12].Res := @SMonthCalendarWeekDayFri; MonthCalendarResStrings[12].Name := 'SMonthCalendarWeekDayFri';
   MonthCalendarResStrings[13].Res := @SMonthCalendarWeekDaySat; MonthCalendarResStrings[13].Name := 'SMonthCalendarWeekDaySat';
-  SCRegisterResStrings('Vcl.MonthCalendar', MonthCalendarResStrings);
+  RegisterLangStrings('Vcl.MonthCalendar', MonthCalendarResStrings);
   { 폼 파일에서 클래스 이름으로 찾도록(GetClass) 등록한다 - Vcl.Labels 의 주석 참고. }
   RegisterClasses([TMonthCalendar]);
 
 finalization
-  SCUnregisterResStrings(MonthCalendarResStrings);
+  UnregisterLangStrings(MonthCalendarResStrings);
 
 end.

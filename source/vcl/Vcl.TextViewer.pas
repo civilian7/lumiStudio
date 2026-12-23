@@ -361,7 +361,7 @@ begin
     D2D.SetFont(Font.Name, Font.Size, False);
 
     var LTrailing: Boolean;
-    var LPos := D2D.HitTestPoint(LLine, SC_NOWRAP_WIDTH, LRelX, 0, LTrailing);
+    var LPos := D2D.HitTestPoint(LLine, NOWRAP_WIDTH, LRelX, 0, LTrailing);
 
     { 반환값은 0-based 삽입 위치이고 trailing 보정이 이미 되어 있다(다시 더하면 안 됨).
       ColAtX 의 반환 규약(0..Length)과 동일하다. }
@@ -639,7 +639,7 @@ begin
     밖에서 1회만 호출(핫패스). 라인/선택 렌더는 기존 색 그대로 — 무변경. }
   var LStyle := ResolvedStyle(ssNormal);
   var LBgCol: TColor;
-  if SCResolveColor(LStyle.Bg, SC_STYLE_TRANSPARENT, LBgCol) then
+  if ResolveStyleColor(LStyle.Bg, STYLE_TRANSPARENT, LBgCol) then
   begin
     D2D.FillRect(ClientRect, LBgCol);
   end

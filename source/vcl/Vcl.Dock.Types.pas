@@ -75,22 +75,22 @@ const
   /// <summary>
   ///   실제로 도킹 가능한 네 방향 + 탭 합류. <c>daNone</c> 은 "대상 없음" 신호라 제외한다.
   /// </summary>
-  SC_DOCK_ALL_AREAS: TDockAreas = [daLeft, daRight, daTop, daBottom, daCenter];
+  DOCK_ALL_AREAS: TDockAreas = [daLeft, daRight, daTop, daBottom, daCenter];
 
 /// <summary>분할 방향에 대한 표시 문자열(직렬화용).</summary>
-function SCDockOrientationToStr(AValue: TDockOrientation): string;
+function DockOrientationToStr(AValue: TDockOrientation): string;
 /// <summary>표시 문자열 → 분할 방향. 미인식이면 doHorizontal.</summary>
-function SCDockStrToOrientation(const AText: string): TDockOrientation;
+function DockStrToOrientation(const AText: string): TDockOrientation;
 /// <summary>도킹 영역에 대한 표시 문자열(직렬화용): none/left/right/top/bottom/center.</summary>
-function SCDockAreaToStr(AValue: TDockArea): string;
+function DockAreaToStr(AValue: TDockArea): string;
 /// <summary>표시 문자열 → 도킹 영역. 미인식이면 daNone.</summary>
-function SCDockStrToArea(const AText: string): TDockArea;
+function DockStrToArea(const AText: string): TDockArea;
 
 implementation
 
 const
   // TDockArea 의 선언 순서와 같아야 한다.
-  SC_DOCK_AREA_NAMES: array[TDockArea] of string = (
+  DOCK_AREA_NAMES: array[TDockArea] of string = (
     'none',
     'left',
     'right',
@@ -189,7 +189,7 @@ end;
 
 {$ENDREGION}
 
-function SCDockOrientationToStr(AValue: TDockOrientation): string;
+function DockOrientationToStr(AValue: TDockOrientation): string;
 begin
   if AValue = doVertical then
   begin
@@ -201,7 +201,7 @@ begin
   end;
 end;
 
-function SCDockStrToOrientation(const AText: string): TDockOrientation;
+function DockStrToOrientation(const AText: string): TDockOrientation;
 begin
   if SameText(Trim(AText), 'vertical') then
   begin
@@ -213,18 +213,18 @@ begin
   end;
 end;
 
-function SCDockAreaToStr(AValue: TDockArea): string;
+function DockAreaToStr(AValue: TDockArea): string;
 begin
-  Result := SC_DOCK_AREA_NAMES[AValue];
+  Result := DOCK_AREA_NAMES[AValue];
 end;
 
-function SCDockStrToArea(const AText: string): TDockArea;
+function DockStrToArea(const AText: string): TDockArea;
 begin
   Result := daNone;
   var LText := Trim(AText);
   for var LArea := Low(TDockArea) to High(TDockArea) do
   begin
-    if SameText(LText, SC_DOCK_AREA_NAMES[LArea]) then
+    if SameText(LText, DOCK_AREA_NAMES[LArea]) then
     begin
       Exit(LArea);
     end;

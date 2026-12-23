@@ -357,7 +357,7 @@ begin
   var LTarget := LowerCase(AInfo.Str('target', 'window'));
   if LTarget = 'external' then
   begin
-    if not SCShellExecute(LUrl) then
+    if not ShellOpen(LUrl) then
     begin
       raise EMenuError.Create(SRes(@SMenuWebExternalFailedFormat, [AInfo.Id, LUrl]));
     end;

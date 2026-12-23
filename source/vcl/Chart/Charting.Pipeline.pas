@@ -1048,8 +1048,8 @@ end;
 class procedure TChartPipeline.DrawSlider(const ACanvas: TCanvasBase; const ARect: TRectF;
   ATrace: TChartTrace; AStart, AEnd: Double; var AInfo: TChartPlotInfo);
 begin
-  ACanvas.FillRect(ARect, SCArgb($FFF6F6F6));
-  ACanvas.StrokeRect(ARect, SCArgb($FFD8D8D8), 1);
+  ACanvas.FillRect(ARect, Argb($FFF6F6F6));
+  ACanvas.StrokeRect(ARect, Argb($FFD8D8D8), 1);
 
   // 미니 프리뷰 — 트레이스 값 곡선을 채움 영역으로.
   // 주의: 결측(NaN)·무한대는 범위에도 경로에도 넣지 않는다 — Min/Max 가 NaN 을 퍼뜨려 경로 전체가 NaN 좌표가 된다.
@@ -1092,23 +1092,23 @@ begin
 
     ACanvas.LineTo(ARect.Right, ARect.Bottom);
     ACanvas.ClosePath;
-    ACanvas.FillPath(SCArgb($FFDCDCDC));
+    ACanvas.FillPath(Argb($FFDCDCDC));
   end;
 
   // 선택 창
   var LWL := ARect.Left + (AStart / 100) * ARect.Width;
   var LWR := ARect.Left + (AEnd / 100) * ARect.Width;
-  ACanvas.FillRect(TRectF.Create(LWL, ARect.Top, LWR, ARect.Bottom), SCArgb($334662D9));
-  ACanvas.StrokeRect(TRectF.Create(LWL, ARect.Top, LWR, ARect.Bottom), SCArgb($FF8A9BE0), 1);
+  ACanvas.FillRect(TRectF.Create(LWL, ARect.Top, LWR, ARect.Bottom), Argb($334662D9));
+  ACanvas.StrokeRect(TRectF.Create(LWL, ARect.Top, LWR, ARect.Bottom), Argb($FF8A9BE0), 1);
 
   // 좌우 핸들 — 트랙보다 약간 크고 둥근 바 + 그립 라인.
   for var LHx in [LWL, LWR] do
   begin
     var LHRect := TRectF.Create(LHx - 5, ARect.Top - 3, LHx + 5, ARect.Bottom + 3);
-    ACanvas.FillRect(LHRect, SCArgb($FFEDEFF7));
-    ACanvas.StrokeRect(LHRect, SCArgb($FF8A9BE0), 1);
-    ACanvas.DrawLine(LHx - 1.5, ARect.Top + 4, LHx - 1.5, ARect.Bottom - 4, SCArgb($FF8A9BE0), 1);
-    ACanvas.DrawLine(LHx + 1.5, ARect.Top + 4, LHx + 1.5, ARect.Bottom - 4, SCArgb($FF8A9BE0), 1);
+    ACanvas.FillRect(LHRect, Argb($FFEDEFF7));
+    ACanvas.StrokeRect(LHRect, Argb($FF8A9BE0), 1);
+    ACanvas.DrawLine(LHx - 1.5, ARect.Top + 4, LHx - 1.5, ARect.Bottom - 4, Argb($FF8A9BE0), 1);
+    ACanvas.DrawLine(LHx + 1.5, ARect.Top + 4, LHx + 1.5, ARect.Bottom - 4, Argb($FF8A9BE0), 1);
   end;
 
   AInfo.HasSlider := True;
@@ -1192,7 +1192,7 @@ begin
     var LMGridTop := LTitleH;
     var LMCellW := (AWidth - LMLabelW) / LMC;
     var LMCellH := (LPlotSpan - LMHeaderH) / LMR;
-    var LMGrid := SCArgb($FFE0E0E0);
+    var LMGrid := Argb($FFE0E0E0);
 
     ACanvas.SetFont(LLayout.XAxis.LabelFontName, 10);
 
@@ -1237,7 +1237,7 @@ begin
       if LLr = LLayout.MatrixBreakRow then
       begin
         ACanvas.DrawText('Break', LMLabelW + (AWidth - LMLabelW) * 0.5, LLy,
-          SCArgb($FF999999), ctaCenter);
+          Argb($FF999999), ctaCenter);
       end;
     end;
   end;
@@ -1286,7 +1286,7 @@ begin
   if LLayout.MatrixMode then
   begin
     ACanvas.SetFont(LLayout.XAxis.LabelFontName, 8);
-    var LMLbl := SCArgb($FF888888);
+    var LMLbl := Argb($FF888888);
     for var LSub in AFigure.SubPlots do
     begin
       if LSub.Data.Count = 0 then
@@ -1793,7 +1793,7 @@ begin
         if I mod 2 = 1 then
         begin
           ACanvas.FillRect(TRectF.Create(LEdges[I], LPlotRect.Top, LEdges[I + 1], LPlotRect.Bottom),
-            SCArgb($14000000));
+            Argb($14000000));
         end;
       end;
     end;

@@ -70,7 +70,7 @@ procedure THtmlTextTests.Collect(const AMarkdown: string; AWidth: Integer; AWord
   ALinks: TList<THtmlLinkHit>; out AHeight: Integer);
 begin
   var Blocks := BlocksOf(AMarkdown);
-  var Canvas := SCMeasureBegin(96);
+  var Canvas := MeasureBegin(96);
   try
     AHeight := THtmlRenderer.RenderDoc(Canvas, Blocks, Rect(0, 0, AWidth, 10000), 0, 'Segoe UI', 9, 'Consolas', Colors, True,
       nil, 0, 0, ALinks, AWords);
@@ -78,7 +78,7 @@ begin
     THtmlRenderer.RenderDoc(Canvas, Blocks, Rect(0, 0, AWidth, 10000), 0, 'Segoe UI', 9, 'Consolas', Colors, False,
       nil, 0, 0, ALinks, AWords, True);
   finally
-    SCMeasureEnd;
+    MeasureEnd;
   end;
 end;
 

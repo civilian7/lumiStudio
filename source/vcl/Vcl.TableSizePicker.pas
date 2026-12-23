@@ -44,7 +44,7 @@ type
 
   /// <summary>
   ///   <see cref="TTableSizePickEvent"/>·<see cref="TTableSizeResizeEvent"/> 와 같은 인자의 익명 메서드 —
-  ///   <see cref="SCEvent"/> 로 감싸 <c>OnPick</c>·<c>OnResized</c> 어느 쪽에도 건다(두 이벤트는 인자가 같다).
+  ///   <see cref="MapEvent"/> 로 감싸 <c>OnPick</c>·<c>OnResized</c> 어느 쪽에도 건다(두 이벤트는 인자가 같다).
   /// </summary>
   TTableSizePickProc = reference to procedure(ASender: TObject; ARows, ACols: Integer);
 
@@ -178,7 +178,7 @@ type
 ///   스레드를 붙잡는다. 그 자리에서는 <c>PostMessage</c> 로 메인 스레드에 미룬다
 ///   (<c>TColorButton</c> 의 <c>CM_SCUIA_INVOKE</c> 와 같은 이유).</para>
 /// </remarks>
-function SCPickTableSize(const AAnchor: TRect; out ARows, ACols: Integer;
+function PickTableSize(const AAnchor: TRect; out ARows, ACols: Integer;
   AMaxRows: Integer = 8; AMaxCols: Integer = 10): Boolean;
 
 resourcestring
@@ -190,7 +190,7 @@ resourcestring
 /// <param name="AOwner">람다를 쥔 어댑터의 주인 — 보통 격자 자신. 주인이 해제될 때 람다도 풀린다.</param>
 /// <param name="AProc">부를 람다.</param>
 /// <returns>이벤트 프로퍼티에 대입할 메서드 포인터.</returns>
-function SCEvent(AOwner: TComponent; const AProc: TTableSizePickProc): TTableSizePickEvent; overload;
+function MapEvent(AOwner: TComponent; const AProc: TTableSizePickProc): TTableSizePickEvent; overload;
 
 implementation
 
@@ -207,7 +207,7 @@ uses
 {$ENDREGION}
 
 type
-  { 람다 하나를 쥐고 TTableSizePickEvent 로 내놓는 어댑터 — Vcl.ControlEvents.SCEvent 와 같은 짜임(주인과 함께 해제). }
+  { 람다 하나를 쥐고 TTableSizePickEvent 로 내놓는 어댑터 — Vcl.ControlEvents.MapEvent 와 같은 짜임(주인과 함께 해제). }
   TTableSizePickAdapter = class(TComponent)
   public
     Proc: TTableSizePickProc;
@@ -221,12 +221,12 @@ begin
   LProc(ASender, ARows, ACols);
 end;
 
-function SCEvent(AOwner: TComponent; const AProc: TTableSizePickProc): TTableSizePickEvent;
+function MapEvent(AOwner: TComponent; const AProc: TTableSizePickProc): TTableSizePickEvent;
 begin
   Result := nil;
   if Assigned(AProc) then
   begin
-    SCEventCheckOwner(AOwner);
+    MapEventCheckOwner(AOwner);
     var LAdapter := TTableSizePickAdapter.Create(AOwner);
     LAdapter.Proc := AProc;
     Result := LAdapter.Invoke;
@@ -808,7 +808,7 @@ end;
 
 {$ENDREGION}
 
-function SCPickTableSize(const AAnchor: TRect; out ARows, ACols: Integer;
+function PickTableSize(const AAnchor: TRect; out ARows, ACols: Integer;
   AMaxRows: Integer = 8; AMaxCols: Integer = 10): Boolean;
 var
   { 주의: <b>익명 메서드가 캡처하는 변수는 인라인으로 선언하지 않는다</b>(전역 규칙).
@@ -831,7 +831,7 @@ begin
 
     LPopup := TPopupControl.CreatePopup(LPicker);
     try
-      LPicker.OnPick := SCEvent(LPicker,
+      LPicker.OnPick := MapEvent(LPicker,
         procedure(ASender: TObject; APickRows, APickCols: Integer)
         begin
           LPickedRows := APickRows;
@@ -842,7 +842,7 @@ begin
       { 주의: <b>끌어서 격자가 자라면 팝업 창도 함께 커져야 한다.</b> 격자는 <c>alClient</c> 라
         스스로 커질 수 없다 — 담고 있는 창이 커져야 그만큼 자리가 난다.
         주의: 커진 뒤 화면 밖으로 나가면 왼쪽·위로 되민다. }
-      LPicker.OnResized := SCEvent(LPicker,
+      LPicker.OnResized := MapEvent(LPicker,
         procedure(ASender: TObject; AWidth, AHeight: Integer)
         begin
           LPopup.ClientWidth := AWidth;
@@ -905,9 +905,9 @@ initialization
   TableSizePickerResStrings[0].Res := @STableSizePickerTitle; TableSizePickerResStrings[0].Name := 'STableSizePickerTitle';
   TableSizePickerResStrings[1].Res := @STableSizePickerSizeFormat; TableSizePickerResStrings[1].Name := 'STableSizePickerSizeFormat';
   TableSizePickerResStrings[2].Res := @STableSizePickerUIAName; TableSizePickerResStrings[2].Name := 'STableSizePickerUIAName';
-  SCRegisterResStrings('Vcl.TableSizePicker', TableSizePickerResStrings);
+  RegisterLangStrings('Vcl.TableSizePicker', TableSizePickerResStrings);
 
 finalization
-  SCUnregisterResStrings(TableSizePickerResStrings);
+  UnregisterLangStrings(TableSizePickerResStrings);
 
 end.

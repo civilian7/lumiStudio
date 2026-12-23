@@ -240,7 +240,7 @@ uses
 {$ENDREGION}
 
 {$REGION '색 변환 헬퍼'}
-// SCArgb($AARRGGBB) → VCL TColor($00BBGGRR)
+// Argb($AARRGGBB) → VCL TColor($00BBGGRR)
 function ToTColor(AColor: TChartColor): TColor;
 begin
   var LR := AColor.R;
@@ -256,7 +256,7 @@ begin
   var LR := LRgb and $FF;
   var LG := (LRgb shr 8) and $FF;
   var LB := (LRgb shr 16) and $FF;
-  Result := SCArgb($FF000000 or Cardinal(LR shl 16) or Cardinal(LG shl 8) or Cardinal(LB));
+  Result := Argb($FF000000 or Cardinal(LR shl 16) or Cardinal(LG shl 8) or Cardinal(LB));
 end;
 {$ENDREGION}
 

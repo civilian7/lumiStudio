@@ -31,4 +31,4 @@ add_library(lumipgsql SHARED
 
 target_include_directories(lumipgsql PRIVATE "${LIBPQ_ROOT}/include")
 target_link_libraries(lumipgsql PRIVATE "${LIBPQ_ROOT}/lib/libpq.lib")
-target_compile_definitions(lumipgsql PRIVATE SC_PGSQL_EXPORTS)
+target_compile_definitions(lumipgsql PRIVATE LUMI_PGSQL_EXPORTS)

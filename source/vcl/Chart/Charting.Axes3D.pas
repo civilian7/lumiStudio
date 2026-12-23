@@ -107,7 +107,7 @@ type
         end;
 
         ACanvas.FillCircle(LP.Screen.X, LP.Screen.Y, 1.5, BOX);
-        ACanvas.DrawText(LTick.Text, LP.Screen.X + 3, LP.Screen.Y - 6, SCArgb($FF777777));
+        ACanvas.DrawText(LTick.Text, LP.Screen.X + 3, LP.Screen.Y - 6, Argb($FF777777));
       end;
     finally
       LScale.Free;

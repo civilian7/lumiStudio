@@ -1,4 +1,4 @@
-/* sc_barcode 인코딩·판독 스모크 — GUI 없이 도는 콘솔 하네스.
+/* lumi_barcode 인코딩·판독 스모크 — GUI 없이 도는 콘솔 하네스.
  *
  * 확인하는 것:
  *   1) 대표 심볼로지가 오류 없이 인코딩되는가
@@ -17,7 +17,7 @@
 #include <fcntl.h>
 
 #include "zint.h"
-#include "sc_barcode.h"
+#include "lumi_barcode.h"
 
 static int g_pass = 0, g_fail = 0;
 
@@ -39,9 +39,9 @@ static int is_integral(float v) {
 
 static void test_symbology(int sym, const char *data, const wchar_t *label,
                            int expect_module_grid) {
-    sc_bc_result *r = NULL;
-    char err[SC_BC_ERRMSG_LEN];
-    int rc = sc_bc_encode(sym, (const unsigned char *)data, (int)strlen(data),
+    lumi_bc_result *r = NULL;
+    char err[LUMI_BC_ERRMSG_LEN];
+    int rc = lumi_bc_encode(sym, (const unsigned char *)data, (int)strlen(data),
                           NULL, &r, err, (int)sizeof(err));
 
     if (rc >= ZINT_ERROR || !r) {
@@ -55,7 +55,7 @@ static void test_symbology(int sym, const char *data, const wchar_t *label,
             label, r->rect_count, r->width, r->height, r->rows, r->columns);
 
     /* 주의: 성공했으면 errmsg 는 비어 있어야 한다. 이걸 아무도 단정하지 않아, 초기화용
-       sc_set_err(.., "") 이 폴백 문구에 걸려 <b>모든 성공 호출에</b> "알 수 없는 오류"가
+       lumi_set_err(.., "") 이 폴백 문구에 걸려 <b>모든 성공 호출에</b> "알 수 없는 오류"가
        붙어 있었다. 갤러리 상태 줄에 오류로 나타나서야 드러났다 —
        실패 경로만 보고 성공 경로의 불변식을 보지 않은 결과다. */
     ok(rc == 0 ? err[0] == '\0' : 1, L"  └ 성공이면 errmsg 비어 있음");
@@ -75,20 +75,20 @@ static void test_symbology(int sym, const char *data, const wchar_t *label,
         ok(bad == 0, L"  └ 모듈 격자 정수성");
     }
 
-    sc_bc_free(r);
+    lumi_bc_free(r);
 }
 
 #define SMOKE_QUIET 4   /* 여백(모듈). 없으면 판독기가 심볼 경계를 못 잡는다 */
 
-/* 모듈 격자(sc_bc_result)를 px 픽셀/모듈로 이미 있는 버퍼의 (ox,oy) 에 칠한다.
+/* 모듈 격자(lumi_bc_result)를 px 픽셀/모듈로 이미 있는 버퍼의 (ox,oy) 에 칠한다.
    주의: 이 함수가 왕복 시험의 핵심이다: 인코딩 결과가 <b>모듈 격자</b>(1 모듈 = 1.0)라
      이렇게 직접 칠할 수 있고, 그 덕에 이미지 코덱 없이 시험 이미지가 생긴다.
    ox/oy 는 <b>심볼 좌상단</b>의 픽셀 위치다(여백은 부르는 쪽이 잡는다). */
 static void paint_modules(unsigned char *buf, int bufW, int bufH,
-                          int ox, int oy, const sc_bc_result *r, int px) {
+                          int ox, int oy, const lumi_bc_result *r, int px) {
     int i;
     for (i = 0; i < r->rect_count; i++) {
-        const sc_bc_rect *q = &r->rects[i];
+        const lumi_bc_rect *q = &r->rects[i];
         const int x0 = ox + (int)(q->x * px);
         const int y0 = oy + (int)(q->y * px);
         const int x1 = ox + (int)((q->x + q->w) * px);
@@ -105,7 +105,7 @@ static void paint_modules(unsigned char *buf, int bufW, int bufH,
 }
 
 /* 심볼 하나를 여백까지 붙여 새 버퍼에 칠한다. */
-static unsigned char *render_modules(const sc_bc_result *r, int px, int *out_w, int *out_h) {
+static unsigned char *render_modules(const lumi_bc_result *r, int px, int *out_w, int *out_h) {
     const int w = (int)(r->width  + SMOKE_QUIET * 2) * px;
     const int h = (int)(r->height + SMOKE_QUIET * 2) * px;
     unsigned char *buf = (unsigned char *)malloc((size_t)w * h);
@@ -139,11 +139,11 @@ static void test_read_roundtrip(void) {
          잡음 없이 정확히 정렬된 합성본이라 1px 에서도 읽힌다(실측 2026-09-02).
          이 표가 0 으로 바뀌면 판독이 나빠진 것이니 원인을 찾을 것. */
     const int expect[4] = { 1, 1, 1, 1 };
-    char err[SC_BC_ERRMSG_LEN];
-    sc_bc_result *enc = NULL;
+    char err[LUMI_BC_ERRMSG_LEN];
+    lumi_bc_result *enc = NULL;
     int rc, px;
 
-    rc = sc_bc_encode(BARCODE_DATAMATRIX, payload, 16, NULL, &enc, err, (int)sizeof(err));
+    rc = lumi_bc_encode(BARCODE_DATAMATRIX, payload, 16, NULL, &enc, err, (int)sizeof(err));
     ok(rc < ZINT_ERROR && enc != NULL, L"DataMatrix 이진 16바이트 인코딩");
     if (!enc) {
         return;
@@ -156,7 +156,7 @@ static void test_read_roundtrip(void) {
         int w = 0, h = 0, got = 0;
         wchar_t what[80];
         unsigned char *img = render_modules(enc, px, &w, &h);
-        sc_bc_read_result *rd = NULL;
+        lumi_bc_read_result *rd = NULL;
         int rr;
 
         ok(img != NULL, L"  └ 시험 이미지 생성");
@@ -164,8 +164,8 @@ static void test_read_roundtrip(void) {
             continue;
         }
 
-        rr = sc_bc_read(img, w, h, w, SC_BC_SYM_DATAMATRIX,
-                        SC_BC_READ_TRY_HARDER | SC_BC_READ_RETURN_ERRORS,
+        rr = lumi_bc_read(img, w, h, w, LUMI_BC_SYM_DATAMATRIX,
+                        LUMI_BC_READ_TRY_HARDER | LUMI_BC_READ_RETURN_ERRORS,
                         &rd, err, (int)sizeof(err));
         if (rr == 0 && rd && rd->count > 0 && rd->symbols[0].ok) {
             got = (rd->symbols[0].bytes_len == 16
@@ -208,20 +208,20 @@ static void test_read_roundtrip(void) {
 
             ok(rd->symbols[0].w == enc->columns * px - 1
                && rd->symbols[0].h == enc->rows * px - 1, L"  └ 바운딩 박스 = 코너 간격");
-            ok(rd->symbols[0].symbology == SC_BC_SYM_DATAMATRIX, L"  └ symbology 되돌림");
+            ok(rd->symbols[0].symbology == LUMI_BC_SYM_DATAMATRIX, L"  └ symbology 되돌림");
             ok(rd->symbols[0].angle == 0.0f, L"  └ 정렬된 심볼은 angle=0");
         }
 
-        sc_bc_read_free(rd);
+        lumi_bc_read_free(rd);
         free(img);
     }
 
-    sc_bc_free(enc);
+    lumi_bc_free(enc);
 }
 
 /* 주의: 심볼 <b>둘</b>을 나란히 칠해 읽는다.
    이것이 없으면 브리프가 가장 걱정한 것들이 한 번도 실행되지 않는다:
-   SC_BC_READ_MULTI 경로, 그리고 reserve 로 지킨 blobs/texts <b>포인터 안정성</b>
+   LUMI_BC_READ_MULTI 경로, 그리고 reserve 로 지킨 blobs/texts <b>포인터 안정성</b>
    (심볼이 하나면 재할당이 없어 결함이 있어도 통과한다). */
 static void test_read_multi(void) {
     const unsigned char pa[16] = {
@@ -233,19 +233,19 @@ static void test_read_multi(void) {
         0x5F,0x5E,0x5D,0x5C,0x5B,0x5A,0x59,0x58
     };
     const int px = 4;
-    char err[SC_BC_ERRMSG_LEN];
-    sc_bc_result *ea = NULL;
-    sc_bc_result *eb = NULL;
-    sc_bc_read_result *rd = NULL;
+    char err[LUMI_BC_ERRMSG_LEN];
+    lumi_bc_result *ea = NULL;
+    lumi_bc_result *eb = NULL;
+    lumi_bc_read_result *rd = NULL;
     unsigned char *img;
     int w, h, rr, i, seen_a = 0, seen_b = 0;
 
-    sc_bc_encode(BARCODE_DATAMATRIX, pa, 16, NULL, &ea, err, (int)sizeof(err));
-    sc_bc_encode(BARCODE_DATAMATRIX, pb, 16, NULL, &eb, err, (int)sizeof(err));
+    lumi_bc_encode(BARCODE_DATAMATRIX, pa, 16, NULL, &ea, err, (int)sizeof(err));
+    lumi_bc_encode(BARCODE_DATAMATRIX, pb, 16, NULL, &eb, err, (int)sizeof(err));
     ok(ea != NULL && eb != NULL, L"두 심볼 인코딩");
     if (!ea || !eb) {
-        sc_bc_free(ea);
-        sc_bc_free(eb);
+        lumi_bc_free(ea);
+        lumi_bc_free(eb);
         return;
     }
 
@@ -254,8 +254,8 @@ static void test_read_multi(void) {
     img = (unsigned char *)malloc((size_t)w * h);
     ok(img != NULL, L"  └ 두 심볼 이미지 생성");
     if (!img) {
-        sc_bc_free(ea);
-        sc_bc_free(eb);
+        lumi_bc_free(ea);
+        lumi_bc_free(eb);
         return;
     }
 
@@ -263,14 +263,14 @@ static void test_read_multi(void) {
     paint_modules(img, w, h, SMOKE_QUIET * px, SMOKE_QUIET * px, ea, px);
     paint_modules(img, w, h, (int)(ea->width + SMOKE_QUIET * 3) * px, SMOKE_QUIET * px, eb, px);
 
-    rr = sc_bc_read(img, w, h, w, SC_BC_SYM_DATAMATRIX,
-                    SC_BC_READ_TRY_HARDER | SC_BC_READ_MULTI, &rd, err, (int)sizeof(err));
+    rr = lumi_bc_read(img, w, h, w, LUMI_BC_SYM_DATAMATRIX,
+                    LUMI_BC_READ_TRY_HARDER | LUMI_BC_READ_MULTI, &rd, err, (int)sizeof(err));
     wprintf(L"  · 두 심볼 %dx%d  rc=%d  count=%d\n", w, h, rr, rd ? rd->count : 0);
     ok(rr == 0 && rd != NULL && rd->count == 2, L"  └ MULTI 로 둘 다 찾음");
 
     if (rd) {
         for (i = 0; i < rd->count; i++) {
-            const sc_bc_symbol *s = &rd->symbols[i];
+            const lumi_bc_symbol *s = &rd->symbols[i];
             wprintf(L"    [%d] ok=%d bytes=%d box=%d,%d %dx%d module_px=%.3f text_len=%d\n",
                     i, s->ok, s->bytes_len, s->x, s->y, s->w, s->h,
                     s->module_px, (int)strlen(s->text));
@@ -285,13 +285,13 @@ static void test_read_multi(void) {
         ok(seen_a == 1 && seen_b == 1, L"  └ 두 페이로드가 각각 하나씩(포인터 안정성)");
     }
 
-    sc_bc_read_free(rd);
+    lumi_bc_read_free(rd);
     free(img);
-    sc_bc_free(ea);
-    sc_bc_free(eb);
+    lumi_bc_free(ea);
+    lumi_bc_free(eb);
 }
 
-/* 주의: 모듈을 뭉개 <b>ok=0 분기</b>를 태운다(SC_BC_READ_RETURN_ERRORS).
+/* 주의: 모듈을 뭉개 <b>ok=0 분기</b>를 태운다(LUMI_BC_READ_RETURN_ERRORS).
    결과가 정정될지 실패할지는 zxing 이 정하므로 <b>불변식</b>만 단언한다 —
    기대값을 박으면 라이브러리를 올릴 때마다 거짓 실패가 난다. */
 static void test_read_damaged(void) {
@@ -300,13 +300,13 @@ static void test_read_damaged(void) {
         0xFE,0xDC,0xBA,0x98,0x76,0x54,0x32,0x10
     };
     const int px = 4;
-    char err[SC_BC_ERRMSG_LEN];
-    sc_bc_result *enc = NULL;
-    sc_bc_read_result *rd = NULL;
+    char err[LUMI_BC_ERRMSG_LEN];
+    lumi_bc_result *enc = NULL;
+    lumi_bc_read_result *rd = NULL;
     unsigned char *img;
     int w = 0, h = 0, rr, x, y, x0, y0, x1, y1;
 
-    sc_bc_encode(BARCODE_DATAMATRIX, payload, 16, NULL, &enc, err, (int)sizeof(err));
+    lumi_bc_encode(BARCODE_DATAMATRIX, payload, 16, NULL, &enc, err, (int)sizeof(err));
     if (!enc) {
         ok(0, L"손상 시험용 인코딩");
         return;
@@ -315,7 +315,7 @@ static void test_read_damaged(void) {
     img = render_modules(enc, px, &w, &h);
     if (!img) {
         ok(0, L"손상 시험용 이미지");
-        sc_bc_free(enc);
+        lumi_bc_free(enc);
         return;
     }
 
@@ -331,8 +331,8 @@ static void test_read_damaged(void) {
         }
     }
 
-    rr = sc_bc_read(img, w, h, w, SC_BC_SYM_DATAMATRIX,
-                    SC_BC_READ_TRY_HARDER | SC_BC_READ_RETURN_ERRORS,
+    rr = lumi_bc_read(img, w, h, w, LUMI_BC_SYM_DATAMATRIX,
+                    LUMI_BC_READ_TRY_HARDER | LUMI_BC_READ_RETURN_ERRORS,
                     &rd, err, (int)sizeof(err));
     wprintf(L"  · 손상 심볼  rc=%d  count=%d", rr, rd ? rd->count : 0);
     if (rd && rd->count > 0) {
@@ -349,7 +349,7 @@ static void test_read_damaged(void) {
     ok(rr == 0 && rd != NULL && rd->count > 0,
        L"손상 심볼도 rc=0 + 찾기는 찾는다(못 읽은 것은 오류가 아니다)");
     if (rd && rd->count > 0) {
-        const sc_bc_symbol *s = &rd->symbols[0];
+        const lumi_bc_symbol *s = &rd->symbols[0];
         if (s->ok) {
             ok(s->bytes_len == 16 && memcmp(s->bytes, payload, 16) == 0,
                L"  └ 정정됐으면 바이트가 원본과 같다");
@@ -362,76 +362,76 @@ static void test_read_damaged(void) {
         ok(s->text != NULL, L"  └ text 는 언제나 NULL 이 아니다");
     }
 
-    sc_bc_read_free(rd);
+    lumi_bc_read_free(rd);
     free(img);
-    sc_bc_free(enc);
+    lumi_bc_free(enc);
 }
 
-/* 주의: sc_bc_symbol 의 <b>메모리 배치</b>를 고정한다.
+/* 주의: lumi_bc_symbol 의 <b>메모리 배치</b>를 고정한다.
    델파이(Task 4)·러스트(Task 5)가 이 구조체를 레코드로 물어야 하는데, FFI 습관대로
    packed 로 선언하면 x64 에서 bytes_len 뒤 4바이트 구멍이 사라져 <b>text 부터 전부
    밀린다</b>. 헤더에 배치표를 적어 뒀고, 이 시험이 그 표가 실제와 맞는지 양 플랫폼에서
    확인한다 — 구조체를 고치면 여기서 먼저 깨져 표를 갱신하게 된다. */
 static void test_read_layout(void) {
-    wprintf(L"  · sc_bc_symbol sizeof=%d  ok=%d symbology=%d bytes=%d bytes_len=%d "
+    wprintf(L"  · lumi_bc_symbol sizeof=%d  ok=%d symbology=%d bytes=%d bytes_len=%d "
             L"text=%d x=%d corner_x=%d corner_y=%d angle=%d module_px=%d\n",
-            (int)sizeof(sc_bc_symbol),
-            (int)offsetof(sc_bc_symbol, ok),        (int)offsetof(sc_bc_symbol, symbology),
-            (int)offsetof(sc_bc_symbol, bytes),     (int)offsetof(sc_bc_symbol, bytes_len),
-            (int)offsetof(sc_bc_symbol, text),      (int)offsetof(sc_bc_symbol, x),
-            (int)offsetof(sc_bc_symbol, corner_x),  (int)offsetof(sc_bc_symbol, corner_y),
-            (int)offsetof(sc_bc_symbol, angle),     (int)offsetof(sc_bc_symbol, module_px));
+            (int)sizeof(lumi_bc_symbol),
+            (int)offsetof(lumi_bc_symbol, ok),        (int)offsetof(lumi_bc_symbol, symbology),
+            (int)offsetof(lumi_bc_symbol, bytes),     (int)offsetof(lumi_bc_symbol, bytes_len),
+            (int)offsetof(lumi_bc_symbol, text),      (int)offsetof(lumi_bc_symbol, x),
+            (int)offsetof(lumi_bc_symbol, corner_x),  (int)offsetof(lumi_bc_symbol, corner_y),
+            (int)offsetof(lumi_bc_symbol, angle),     (int)offsetof(lumi_bc_symbol, module_px));
 
-    ok(offsetof(sc_bc_symbol, ok) == 0 && offsetof(sc_bc_symbol, symbology) == 4,
+    ok(offsetof(lumi_bc_symbol, ok) == 0 && offsetof(lumi_bc_symbol, symbology) == 4,
        L"레이아웃 — 머리 두 필드");
 
     if (sizeof(void *) == 8) {
-        ok(offsetof(sc_bc_symbol, bytes) == 8 && offsetof(sc_bc_symbol, bytes_len) == 16
-           && offsetof(sc_bc_symbol, text) == 24 && offsetof(sc_bc_symbol, x) == 32
-           && offsetof(sc_bc_symbol, corner_x) == 48 && offsetof(sc_bc_symbol, corner_y) == 64
-           && offsetof(sc_bc_symbol, angle) == 80 && offsetof(sc_bc_symbol, module_px) == 84
-           && sizeof(sc_bc_symbol) == 88,
+        ok(offsetof(lumi_bc_symbol, bytes) == 8 && offsetof(lumi_bc_symbol, bytes_len) == 16
+           && offsetof(lumi_bc_symbol, text) == 24 && offsetof(lumi_bc_symbol, x) == 32
+           && offsetof(lumi_bc_symbol, corner_x) == 48 && offsetof(lumi_bc_symbol, corner_y) == 64
+           && offsetof(lumi_bc_symbol, angle) == 80 && offsetof(lumi_bc_symbol, module_px) == 84
+           && sizeof(lumi_bc_symbol) == 88,
            L"레이아웃 x64 — 헤더 배치표와 일치(bytes_len 뒤 4바이트 구멍)");
     } else {
-        ok(offsetof(sc_bc_symbol, bytes) == 8 && offsetof(sc_bc_symbol, bytes_len) == 12
-           && offsetof(sc_bc_symbol, text) == 16 && offsetof(sc_bc_symbol, x) == 20
-           && offsetof(sc_bc_symbol, corner_x) == 36 && offsetof(sc_bc_symbol, corner_y) == 52
-           && offsetof(sc_bc_symbol, angle) == 68 && offsetof(sc_bc_symbol, module_px) == 72
-           && sizeof(sc_bc_symbol) == 76,
+        ok(offsetof(lumi_bc_symbol, bytes) == 8 && offsetof(lumi_bc_symbol, bytes_len) == 12
+           && offsetof(lumi_bc_symbol, text) == 16 && offsetof(lumi_bc_symbol, x) == 20
+           && offsetof(lumi_bc_symbol, corner_x) == 36 && offsetof(lumi_bc_symbol, corner_y) == 52
+           && offsetof(lumi_bc_symbol, angle) == 68 && offsetof(lumi_bc_symbol, module_px) == 72
+           && sizeof(lumi_bc_symbol) == 76,
            L"레이아웃 x86 — 헤더 배치표와 일치(구멍 없음)");
     }
 
     /* 주의: 구멍이 실제로 있는지 직접 본다. 이 차가 0 이면 packed 로 선언해도 우연히
        맞아떨어져, 하류가 잘못 선언한 것을 아무도 못 잡는 상태가 된다. */
     ok(sizeof(void *) != 8
-       || offsetof(sc_bc_symbol, text) - offsetof(sc_bc_symbol, bytes_len) == 8,
+       || offsetof(lumi_bc_symbol, text) - offsetof(lumi_bc_symbol, bytes_len) == 8,
        L"  └ x64 에는 bytes_len 뒤 4바이트 구멍이 실재한다");
 
     /* 주의: DLL 이 밖으로 말하는 크기가 이 빌드의 크기와 같아야 한다. 하류(러스트·
        델파이)는 이 값 하나로 「낡은 exe + 새 DLL」을 잡는다 — 소스에 박힌 표만으로는
        양쪽 다 자기 숫자로 통과한다. */
-    ok(sc_bc_symbol_size() == (unsigned int)sizeof(sc_bc_symbol),
-       L"  └ sc_bc_symbol_size() 가 이 빌드의 sizeof 와 같다");
+    ok(lumi_bc_symbol_size() == (unsigned int)sizeof(lumi_bc_symbol),
+       L"  └ lumi_bc_symbol_size() 가 이 빌드의 sizeof 와 같다");
 }
 
 /* 판독 API 의 FFI 계약 — 잘못된 인자로 죽지 않고, 못 찾은 것은 오류가 아니다. */
 static void test_read_contract(void) {
-    char err[SC_BC_ERRMSG_LEN];
-    sc_bc_read_result *rd = NULL;
+    char err[LUMI_BC_ERRMSG_LEN];
+    lumi_bc_read_result *rd = NULL;
     unsigned char blank[64 * 64];
 
-    ok(sc_bc_read(NULL, 10, 10, 0, 0, 0, &rd, err, (int)sizeof(err)) == -1 && err[0] != '\0',
+    ok(lumi_bc_read(NULL, 10, 10, 0, 0, 0, &rd, err, (int)sizeof(err)) == -1 && err[0] != '\0',
        L"판독 오류 경로(gray=NULL)");
-    ok(sc_bc_read(blank, 0, 10, 0, 0, 0, &rd, err, (int)sizeof(err)) == -1,
+    ok(lumi_bc_read(blank, 0, 10, 0, 0, 0, &rd, err, (int)sizeof(err)) == -1,
        L"판독 오류 경로(width=0)");
 
     memset(blank, 0xFF, sizeof(blank));
     rd = NULL;
-    ok(sc_bc_read(blank, 64, 64, 64, 0, 0, &rd, err, (int)sizeof(err)) == 0
+    ok(lumi_bc_read(blank, 64, 64, 64, 0, 0, &rd, err, (int)sizeof(err)) == 0
        && rd != NULL && rd->count == 0,
        L"빈 이미지는 실패가 아니라 0개");
-    sc_bc_read_free(rd);
-    sc_bc_read_free(NULL);   /* NULL 허용 */
+    lumi_bc_read_free(rd);
+    lumi_bc_read_free(NULL);   /* NULL 허용 */
 }
 
 int main(void) {
@@ -439,8 +439,8 @@ int main(void) {
        (setlocale 은 콘솔 코드페이지에 기대므로 쓰지 않는다 — sc_smoke.c 와 같은 판단) */
     _setmode(_fileno(stdout), _O_U8TEXT);
 
-    wprintf(L"sc_barcode 스모크 — zint %hs / zxing %hs\n\n",
-            sc_bc_version(), sc_bc_reader_version());
+    wprintf(L"lumi_barcode 스모크 — zint %hs / zxing %hs\n\n",
+            lumi_bc_version(), lumi_bc_reader_version());
 
     test_symbology(BARCODE_CODE128,  "SC-BARCODE-1234", L"Code128",     1);
     test_symbology(BARCODE_CODE39,   "ABC123",          L"Code39",      1);
@@ -461,27 +461,27 @@ int main(void) {
 
     /* 오류 경로 — 잘못된 데이터는 rc>=ZINT_ERROR 와 errmsg 를 내야 한다 */
     {
-        sc_bc_result *r = NULL;
-        char err[SC_BC_ERRMSG_LEN];
-        int rc = sc_bc_encode(BARCODE_EAN13, (const unsigned char *)"XYZ", 3, NULL, &r,
+        lumi_bc_result *r = NULL;
+        char err[LUMI_BC_ERRMSG_LEN];
+        int rc = lumi_bc_encode(BARCODE_EAN13, (const unsigned char *)"XYZ", 3, NULL, &r,
                               err, (int)sizeof(err));
         ok(rc >= ZINT_ERROR && r == NULL && err[0] != '\0', L"오류 경로(EAN 에 문자)");
     }
 
     /* 소유권 — free 뒤 재호출이 멀쩡한가 */
     {
-        sc_bc_result *a = NULL, *b = NULL;
-        char err[SC_BC_ERRMSG_LEN];
-        sc_bc_encode(BARCODE_CODE128, (const unsigned char *)"A", 1, NULL, &a, err, (int)sizeof(err));
-        sc_bc_free(a);
-        sc_bc_encode(BARCODE_CODE128, (const unsigned char *)"B", 1, NULL, &b, err, (int)sizeof(err));
+        lumi_bc_result *a = NULL, *b = NULL;
+        char err[LUMI_BC_ERRMSG_LEN];
+        lumi_bc_encode(BARCODE_CODE128, (const unsigned char *)"A", 1, NULL, &a, err, (int)sizeof(err));
+        lumi_bc_free(a);
+        lumi_bc_encode(BARCODE_CODE128, (const unsigned char *)"B", 1, NULL, &b, err, (int)sizeof(err));
         ok(b != NULL && b->rect_count > 0, L"free 후 재인코딩");
-        sc_bc_free(b);
-        sc_bc_free(NULL);   /* NULL 허용 */
+        lumi_bc_free(b);
+        lumi_bc_free(NULL);   /* NULL 허용 */
     }
 
-    ok(sc_bc_symbology_supported(BARCODE_CODE128) == 1, L"symbology_supported(Code128)");
-    ok(sc_bc_symbology_supported(9999) == 0,            L"symbology_supported(없는 값)");
+    ok(lumi_bc_symbology_supported(BARCODE_CODE128) == 1, L"symbology_supported(Code128)");
+    ok(lumi_bc_symbology_supported(9999) == 0,            L"symbology_supported(없는 값)");
 
     wprintf(L"\n--- 판독(zxing) ---\n");
     test_read_layout();

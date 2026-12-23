@@ -767,9 +767,9 @@ var
 
 initialization
   FormatResStrings[0].Res := @SFormatStrIndexOutOfRange; FormatResStrings[0].Name := 'SFormatStrIndexOutOfRange';
-  SCRegisterResStrings('System.Format', FormatResStrings);
+  RegisterLangStrings('System.Format', FormatResStrings);
 
 finalization
-  SCUnregisterResStrings(FormatResStrings);
+  UnregisterLangStrings(FormatResStrings);
 
 end.

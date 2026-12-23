@@ -171,7 +171,7 @@ procedure MoveEntryColumn(var AEntry: TGridUndoEntry; AFromIndex, AToIndex: Inte
 begin
   for var I := 0 to High(AEntry.Cells) do
   begin
-    AEntry.Cells[I].Col := SCMovedColumnIndex(AEntry.Cells[I].Col, AFromIndex, AToIndex);
+    AEntry.Cells[I].Col := MovedColumnIndex(AEntry.Cells[I].Col, AFromIndex, AToIndex);
   end;
 
   for var I := 0 to High(AEntry.Rows) do

@@ -213,7 +213,7 @@ begin
     if LNames[I] <> '' then
     begin
       ACanvas.DrawText(LNames[I], (LxTopL + LxTopR) * 0.5, (LTop + LBot) * 0.5 - 7,
-        SCArgb($FFFFFFFF), ctaCenter);
+        Argb($FFFFFFFF), ctaCenter);
     end;
   end;
 end;

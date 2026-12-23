@@ -242,7 +242,7 @@ begin
       var LBy := LPlot.Top;
       while LBy < LPlot.Bottom do
       begin
-        ACanvas.DrawLine(LBx, LBy, LBx, Min(LBy + 3, LPlot.Bottom), SCArgb($FFCCCCCC), 1);
+        ACanvas.DrawLine(LBx, LBy, LBx, Min(LBy + 3, LPlot.Bottom), Argb($FFCCCCCC), 1);
         LBy := LBy + 6;
       end;
 

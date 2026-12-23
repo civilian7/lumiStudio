@@ -40,7 +40,7 @@ function RunThemedFileDialog(ADialog: TOpenDialog; ASave: Boolean): Boolean;
 ///   앱 전체 다크 모드를 활성화합니다. 앱 시작 시 1회 호출.
 ///   공통 다이얼로그, 스크롤바, 컨텍스트 메뉴 등에 다크 테마를 적용합니다.
 /// </summary>
-procedure SCInitDarkMode;
+procedure InitDarkMode;
 
 /// <summary>
 ///   OS 공통 다이얼로그의 밝기를 <b>현재 SC 테마</b>에 맞춥니다.
@@ -53,7 +53,7 @@ procedure SCInitDarkMode;
 ///   <para>이건 <b>프로세스 전체</b>에 걸리므로, 이 유닛을 거치지 않는 VCL 의 순정
 ///   <c>TOpenDialog</c> 까지 함께 밝기를 따른다.</para>
 /// </remarks>
-procedure SCApplyAppMode;
+procedure ApplyAppMode;
 
 implementation
 
@@ -104,7 +104,7 @@ begin
   @RefreshImmersiveColorPolicyState := GetProcAddress(LLib, MAKEINTRESOURCEA(104));
 end;
 
-procedure SCInitDarkMode;
+procedure InitDarkMode;
 begin
   LoadDarkModeAPIs;
 
@@ -115,7 +115,7 @@ begin
     RefreshImmersiveColorPolicyState;
 end;
 
-procedure SCApplyAppMode;
+procedure ApplyAppMode;
 begin
   LoadDarkModeAPIs;
 
@@ -285,10 +285,10 @@ begin
   Result := CallNextHookEx(GCbtHook, ACode, AWParam, ALParam);
 end;
 
-procedure SCBeginNativeDialogTheming(ATint: Boolean);
+procedure BeginNativeDialogTheming(ATint: Boolean);
 begin
   // 다이얼로그를 열기 직전 — 프로세스 앱 모드를 지금 테마에 맞추는 자리가 여기다(initialization 이 아니다).
-  SCApplyAppMode;
+  ApplyAppMode;
 
   Inc(GCbtDepth);
 
@@ -309,7 +309,7 @@ begin
   GCbtHook := SetWindowsHookEx(WH_CBT, @DialogCbtProc, 0, GetCurrentThreadId);
 end;
 
-procedure SCEndNativeDialogTheming;
+procedure EndNativeDialogTheming;
 begin
   if GCbtDepth > 0 then
   begin
@@ -346,7 +346,7 @@ begin
   // 한 번도 정한 적 없으면 건드리지 않는다 — 대화상자를 쓰지 않는 앱의 앱 모드는 앱의 것이다.
   if GAppModeApplied then
   begin
-    SCApplyAppMode;
+    ApplyAppMode;
   end;
 end;
 
@@ -493,11 +493,11 @@ function RunThemedFileDialog(ADialog: TOpenDialog; ASave: Boolean): Boolean;
 begin
   { 주의: 파일 대화상자는 칠하지 않는다(ATint=False) — 셸 뷰가 우리 색을 못 받아
     한 창 안에서 색이 갈라진다. 여기서는 밝게/어둡게까지가 상한이다. }
-  SCBeginNativeDialogTheming(False);
+  BeginNativeDialogTheming(False);
   try
     Result := RunNativeFileDialog(ADialog, ASave);
   finally
-    SCEndNativeDialogTheming;
+    EndNativeDialogTheming;
   end;
 end;
 
@@ -509,7 +509,7 @@ initialization
   { 주의: 여기서 앱 모드를 정하지 않는다 — SetPreferredAppMode 는 프로세스 전역(메뉴·스크롤바까지)인데
     이 유닛은 Vcl.Grid 를 비롯해 40여 유닛이 물고 있어, 링크만 해도 모든 SC 앱과 디자인 패키지를
     올린 IDE 의 앱 모드가 바뀌었다. 게다가 이 시점엔 InitTheme 전이라 늘 Light 로 정해졌다.
-    대화상자를 열기 직전(SCBeginNativeDialogTheming)에 정하고, 그 뒤로는 관찰자가 따라간다. }
+    대화상자를 열기 직전(BeginNativeDialogTheming)에 정하고, 그 뒤로는 관찰자가 따라간다. }
   GThemeObserver := TDialogThemeObserver.Create;
   RegisterThemeObserver(GThemeObserver);
 

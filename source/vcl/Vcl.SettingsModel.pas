@@ -493,9 +493,9 @@ var
 
 initialization
   SettingsModelResStrings[0].Res := @SSettingsBuilderSectionRequiredBeforeField; SettingsModelResStrings[0].Name := 'SSettingsBuilderSectionRequiredBeforeField';
-  SCRegisterResStrings('Vcl.SettingsModel', SettingsModelResStrings);
+  RegisterLangStrings('Vcl.SettingsModel', SettingsModelResStrings);
 
 finalization
-  SCUnregisterResStrings(SettingsModelResStrings);
+  UnregisterLangStrings(SettingsModelResStrings);
 
 end.

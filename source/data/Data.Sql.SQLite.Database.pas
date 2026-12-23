@@ -74,9 +74,9 @@ type
     ///   Path to .db file
     /// </param>
     /// <param name="AFlags">
-    ///   Open flags (SCSQL_OPEN_*)
+    ///   Open flags (LumiSqlite_OPEN_*)
     /// </param>
-    procedure Open(const AFilePath: string; AFlags: Integer = SCSQL_OPEN_READWRITE or SCSQL_OPEN_CREATE or SCSQL_OPEN_WAL);
+    procedure Open(const AFilePath: string; AFlags: Integer = LumiSqlite_OPEN_READWRITE or LumiSqlite_OPEN_CREATE or LumiSqlite_OPEN_WAL);
 
     /// <summary>
     ///   Close the database connection
@@ -272,9 +272,9 @@ type
     ///   Run WAL checkpoint.
     /// </summary>
     /// <param name="AMode">
-    ///   Checkpoint mode (SCSQL_CHECKPOINT_*)
+    ///   Checkpoint mode (LumiSqlite_CHECKPOINT_*)
     /// </param>
-    procedure WalCheckpoint(AMode: Integer = SCSQL_CHECKPOINT_PASSIVE);
+    procedure WalCheckpoint(AMode: Integer = LumiSqlite_CHECKPOINT_PASSIVE);
 
     /// <summary>
     ///   Get column metadata as JSON string.
@@ -415,7 +415,7 @@ type
     procedure SetRollbackHook(ACb: TSQLiteRollbackCallback; AUserData: Pointer = nil);
 
     /// <summary>
-    ///   Serialize database to memory. Caller must free with SCSQL_Free.
+    ///   Serialize database to memory. Caller must free with LumiSqlite_Free.
     /// </summary>
     /// <param name="AOutSize">
     ///   Receives byte count
@@ -587,14 +587,14 @@ var
 begin
   Close;
 
-  LRC := SCSQL_Open(PWideChar(AFilePath), AFlags, FHandle);
-  if LRC <> SCSQL_OK then
+  LRC := LumiSqlite_Open(PWideChar(AFilePath), AFlags, FHandle);
+  if LRC <> LumiSqlite_OK then
   begin
     LMsg := '';
     if FHandle <> nil then
     begin
-      LMsg := SCSQL_GetErrorMessage(FHandle);
-      SCSQL_Close(FHandle);
+      LMsg := LumiSqlite_GetErrorMessage(FHandle);
+      LumiSqlite_Close(FHandle);
       FHandle := nil;
     end;
 
@@ -612,12 +612,12 @@ begin
        백그라운드 메타데이터 조회가 동시에 도는 앱에서만 필요하다. 일반 앱까지
        두 벌을 열면 암호화 DB 에서 두 연결의 키 적용이 엇갈려 재열기가 깨진다.
        worker 가 없으면 GetMetaHandle 이 primary 로 폴백하므로 기능은 그대로다. }
-  if (AFlags and SCSQL_OPEN_META) = 0 then
+  if (AFlags and LumiSqlite_OPEN_META) = 0 then
   begin
     FMetaHandle := nil;
   end
 
-  { 인메모리 DB(:memory:)는 SCSQL_Open 호출마다 독립된 DB 가 생성된다 —
+  { 인메모리 DB(:memory:)는 LumiSqlite_Open 호출마다 독립된 DB 가 생성된다 —
     메타 핸들을 따로 열면 primary 와 다른 DB 가 되어 한 핸들에서 만든
     테이블이 다른 핸들에 보이지 않는다. worker 를 열지 않고 primary 로
     통일한다 (GetMetaHandle 가 FMetaHandle=nil 시 FHandle 로 폴백). }
@@ -629,11 +629,11 @@ begin
 
   { Meta handle for metadata queries — failure is non-fatal }
   else
-  if SCSQL_Open(PWideChar(AFilePath), AFlags, FMetaHandle) <> SCSQL_OK then
+  if LumiSqlite_Open(PWideChar(AFilePath), AFlags, FMetaHandle) <> LumiSqlite_OK then
   begin
     if FMetaHandle <> nil then
     begin
-      SCSQL_Close(FMetaHandle);
+      LumiSqlite_Close(FMetaHandle);
       FMetaHandle := nil;
     end;
 
@@ -643,10 +643,10 @@ begin
   end;
 
   { 최소 지원 버전 검증 — 등록된 콜백으로 토스트 (30일 throttle).
-    SCSQL_VersionString 은 래퍼 DLL 버전("1.0.0")이므로 SQLite 엔진 버전을
-    반환하는 SCSQL_SQLiteVersionString 을 사용해야 한다 (그렇지 않으면 항상
+    LumiSqlite_VersionString 은 래퍼 DLL 버전("1.0.0")이므로 SQLite 엔진 버전을
+    반환하는 LumiSqlite_SQLiteVersionString 을 사용해야 한다 (그렇지 않으면 항상
     "1.0.0 < 최소 3.40.0" 로 오판해 매번 경고). }
-  TDialectVersionPolicy.NotifyIfBelowMin('sqlite', string(SCSQL_SQLiteVersionString));
+  TDialectVersionPolicy.NotifyIfBelowMin('sqlite', string(LumiSqlite_SQLiteVersionString));
 
   { 초기화 완료 후 hook — 메타 핸들 open·버전 검증까지 끝난 뒤에 호출한다.
     (primary open 직후에 부르면 메타 핸들이 아직 없어 반쪽 초기화 상태이고,
@@ -679,7 +679,7 @@ begin
   try
     if FMetaHandle <> nil then
     begin
-      SCSQL_Close(FMetaHandle);
+      LumiSqlite_Close(FMetaHandle);
       FMetaHandle := nil;
     end;
   finally
@@ -691,7 +691,7 @@ begin
     상위 계층에서 Interrupt 완료 후 Close 순서를 보장해야 한다. }
   if FHandle <> nil then
   begin
-    SCSQL_Close(FHandle);
+    LumiSqlite_Close(FHandle);
     FHandle := nil;
     FFilePath := '';
   end;
@@ -702,11 +702,11 @@ var
   LRC: Integer;
 begin
   if FHandle = nil then
-    raise ESQLiteError.Create(SCSQL_MISUSE, 'Database not open');
+    raise ESQLiteError.Create(LumiSqlite_MISUSE, 'Database not open');
 
-  LRC := SCSQL_Execute(FHandle, PWideChar(ASQL));
-  if LRC <> SCSQL_OK then
-    raise ESQLiteError.Create(LRC, SCSQL_GetErrorMessage(FHandle));
+  LRC := LumiSqlite_Execute(FHandle, PWideChar(ASQL));
+  if LRC <> LumiSqlite_OK then
+    raise ESQLiteError.Create(LRC, LumiSqlite_GetErrorMessage(FHandle));
 
   { DDL 이면 스키마 캐시 무효화 — provider command router 의 직접 Execute(VACUUM 등)
     경로까지 포함하는 belt-and-suspenders. Connection 계층에서도 별도 검사한다. }
@@ -719,7 +719,7 @@ begin
   if FHandle = nil then
     Exit(0);
 
-  Result := SCSQL_Changes(FHandle);
+  Result := LumiSqlite_Changes(FHandle);
 end;
 
 function TSQLiteDatabase.LastInsertRowId: Int64;
@@ -727,7 +727,7 @@ begin
   if FHandle = nil then
     Exit(0);
 
-  Result := SCSQL_LastInsertRowId(FHandle);
+  Result := LumiSqlite_LastInsertRowId(FHandle);
 end;
 
 function TSQLiteDatabase.ErrorMessage: string;
@@ -735,7 +735,7 @@ begin
   if FHandle = nil then
     Exit('');
 
-  Result := SCSQL_GetErrorMessage(FHandle);
+  Result := LumiSqlite_GetErrorMessage(FHandle);
 end;
 
 procedure TSQLiteDatabase.BeginTransaction;
@@ -758,7 +758,7 @@ begin
   if FHandle = nil then
     Exit(True);
 
-  Result := SCSQL_IsAutoCommit(FHandle) <> 0;
+  Result := LumiSqlite_IsAutoCommit(FHandle) <> 0;
 end;
 
 function TSQLiteDatabase.GetPragma(const AName: string): string;
@@ -768,7 +768,7 @@ begin
   if FHandle = nil then
     Exit('');
 
-  SCSQL_GetPragma(FHandle, PWideChar(AName), @LBuf[0], Length(LBuf));
+  LumiSqlite_GetPragma(FHandle, PWideChar(AName), @LBuf[0], Length(LBuf));
   { DLL 이 NUL 종단을 빠뜨려도 버퍼를 넘어 스캔하지 않도록 보장. }
   LBuf[High(LBuf)] := #0;
   Result := LBuf;
@@ -779,11 +779,11 @@ var
   LRC: Integer;
 begin
   if FHandle = nil then
-    raise ESQLiteError.Create(SCSQL_MISUSE, 'Database not open');
+    raise ESQLiteError.Create(LumiSqlite_MISUSE, 'Database not open');
 
-  LRC := SCSQL_SetPragma(FHandle, PWideChar(AName), PWideChar(AValue));
-  if LRC <> SCSQL_OK then
-    raise ESQLiteError.Create(LRC, SCSQL_GetErrorMessage(FHandle));
+  LRC := LumiSqlite_SetPragma(FHandle, PWideChar(AName), PWideChar(AValue));
+  if LRC <> LumiSqlite_OK then
+    raise ESQLiteError.Create(LRC, LumiSqlite_GetErrorMessage(FHandle));
 end;
 
 function TSQLiteDatabase.GetJournalMode: string;
@@ -793,7 +793,7 @@ begin
   if FHandle = nil then
     Exit('');
 
-  SCSQL_GetJournalMode(FHandle, @LBuf[0], Length(LBuf));
+  LumiSqlite_GetJournalMode(FHandle, @LBuf[0], Length(LBuf));
   { DLL 이 NUL 종단을 빠뜨려도 버퍼를 넘어 스캔하지 않도록 보장. }
   LBuf[High(LBuf)] := #0;
   Result := LBuf;
@@ -804,11 +804,11 @@ var
   LRC: Integer;
 begin
   if FHandle = nil then
-    raise ESQLiteError.Create(SCSQL_MISUSE, 'Database not open');
+    raise ESQLiteError.Create(LumiSqlite_MISUSE, 'Database not open');
 
-  LRC := SCSQL_SetJournalMode(FHandle, PWideChar(AMode));
-  if LRC <> SCSQL_OK then
-    raise ESQLiteError.Create(LRC, SCSQL_GetErrorMessage(FHandle));
+  LRC := LumiSqlite_SetJournalMode(FHandle, PWideChar(AMode));
+  if LRC <> LumiSqlite_OK then
+    raise ESQLiteError.Create(LRC, LumiSqlite_GetErrorMessage(FHandle));
 end;
 
 function TSQLiteDatabase.GetTables: TTableInfoArray;
@@ -832,7 +832,7 @@ begin
     try
       { Parse 는 TJsonBaseObject 를 먼저 생성하므로, as 캐스트 실패 시 누수를
         막기 위해 기반 타입으로 받아 try 로 보호한 뒤 is 로 안전 분기한다. }
-      var LBase := TJsonBaseObject.Parse(CallMetaAPI(MetaHandle, @SCSQL_GetTables));
+      var LBase := TJsonBaseObject.Parse(CallMetaAPI(MetaHandle, @LumiSqlite_GetTables));
       if LBase = nil then
         Exit;
 
@@ -886,7 +886,7 @@ begin
     try
       { Parse 는 TJsonBaseObject 를 먼저 생성하므로, as 캐스트 실패 시 누수를
         막기 위해 기반 타입으로 받아 try 로 보호한 뒤 is 로 안전 분기한다. }
-      var LBase := TJsonBaseObject.Parse(CallMetaAPI(MetaHandle, @SCSQL_GetColumns, ATable));
+      var LBase := TJsonBaseObject.Parse(CallMetaAPI(MetaHandle, @LumiSqlite_GetColumns, ATable));
       if LBase = nil then
         Exit;
 
@@ -944,7 +944,7 @@ begin
     try
       { Parse 는 TJsonBaseObject 를 먼저 생성하므로, as 캐스트 실패 시 누수를
         막기 위해 기반 타입으로 받아 try 로 보호한 뒤 is 로 안전 분기한다. }
-      var LBase := TJsonBaseObject.Parse(CallMetaAPI(MetaHandle, @SCSQL_GetIndexes, ATable));
+      var LBase := TJsonBaseObject.Parse(CallMetaAPI(MetaHandle, @LumiSqlite_GetIndexes, ATable));
       if LBase = nil then
         Exit;
 
@@ -1005,7 +1005,7 @@ begin
     try
       { Parse 는 TJsonBaseObject 를 먼저 생성하므로, as 캐스트 실패 시 누수를
         막기 위해 기반 타입으로 받아 try 로 보호한 뒤 is 로 안전 분기한다. }
-      var LBase := TJsonBaseObject.Parse(CallMetaAPI(MetaHandle, @Data.Sql.SQLite.Api.SCSQL_GetForeignKeys, ATable));
+      var LBase := TJsonBaseObject.Parse(CallMetaAPI(MetaHandle, @Data.Sql.SQLite.Api.LumiSqlite_GetForeignKeys, ATable));
       if LBase = nil then
         Exit;
 
@@ -1061,7 +1061,7 @@ begin
     try
       { Parse 는 TJsonBaseObject 를 먼저 생성하므로, as 캐스트 실패 시 누수를
         막기 위해 기반 타입으로 받아 try 로 보호한 뒤 is 로 안전 분기한다. }
-      var LBase := TJsonBaseObject.Parse(CallMetaAPI(MetaHandle, @Data.Sql.SQLite.Api.SCSQL_GetTriggers, ATable));
+      var LBase := TJsonBaseObject.Parse(CallMetaAPI(MetaHandle, @Data.Sql.SQLite.Api.LumiSqlite_GetTriggers, ATable));
       if LBase = nil then
         Exit;
 
@@ -1110,7 +1110,7 @@ begin
       Exit;
     end;
 
-    SCSQL_GetDBInfo(MetaHandle, @LBuf[0], Length(LBuf));
+    LumiSqlite_GetDBInfo(MetaHandle, @LBuf[0], Length(LBuf));
     { DLL 이 NUL 종단을 빠뜨려도 PChar 변환이 버퍼를 넘어 스캔하지 않도록 보장. }
     LBuf[High(LBuf)] := #0;
 
@@ -1157,7 +1157,7 @@ begin
       Exit('');
     end;
 
-    Result := CallMetaAPI(MetaHandle, @SCSQL_GetTableSQL, ATable);
+    Result := CallMetaAPI(MetaHandle, @LumiSqlite_GetTableSQL, ATable);
   finally
     FMetaCS.Leave;
   end;
@@ -1186,7 +1186,7 @@ begin
       Exit;
 
     try
-      var LJSON := CallMetaAPI(MetaHandle, @SCSQL_GetTableInfo, ATable, SC_META_BUF_LARGE);
+      var LJSON := CallMetaAPI(MetaHandle, @LumiSqlite_GetTableInfo, ATable, META_BUF_LARGE);
       if LJSON = '' then
         Exit;
 
@@ -1285,12 +1285,12 @@ begin
       Exit('');
     end;
 
-    SetLength(LBuf, SC_META_BUF_SIZE);
-    var LNeeded := SCSQL_IntegrityCheck(MetaHandle, @LBuf[0], SC_META_BUF_SIZE);
-    if LNeeded >= SC_META_BUF_SIZE then
+    SetLength(LBuf, META_BUF_SIZE);
+    var LNeeded := LumiSqlite_IntegrityCheck(MetaHandle, @LBuf[0], META_BUF_SIZE);
+    if LNeeded >= META_BUF_SIZE then
     begin
       SetLength(LBuf, LNeeded + 1);
-      SCSQL_IntegrityCheck(MetaHandle, @LBuf[0], LNeeded + 1);
+      LumiSqlite_IntegrityCheck(MetaHandle, @LBuf[0], LNeeded + 1);
     end;
 
     { DLL 이 NUL 종단을 빠뜨려도 PChar 변환이 버퍼를 넘어 스캔하지 않도록 보장. }
@@ -1305,7 +1305,7 @@ function TSQLiteDatabase.CommentTableExists: Boolean;
 begin
   if FHandle = nil then
     Exit(False);
-  Result := SCSQL_CommentExists(FHandle) = 1;
+  Result := LumiSqlite_CommentExists(FHandle) = 1;
 end;
 
 procedure TSQLiteDatabase.CommentTableEnsure;
@@ -1315,9 +1315,9 @@ begin
   if FHandle = nil then
     Exit;
 
-  LRC := SCSQL_CommentEnsure(FHandle);
-  if LRC <> SCSQL_OK then
-    raise ESQLiteError.Create(LRC, SCSQL_GetErrorMessage(FHandle));
+  LRC := LumiSqlite_CommentEnsure(FHandle);
+  if LRC <> LumiSqlite_OK then
+    raise ESQLiteError.Create(LRC, LumiSqlite_GetErrorMessage(FHandle));
 end;
 
 procedure TSQLiteDatabase.SetComment(const AType, AName, ASubName, AComment: string);
@@ -1327,9 +1327,9 @@ begin
   if FHandle = nil then
     Exit;
 
-  LRC := SCSQL_CommentSet(FHandle, PWideChar(AType), PWideChar(AName), PWideChar(ASubName), PWideChar(AComment));
-  if LRC <> SCSQL_OK then
-    raise ESQLiteError.Create(LRC, SCSQL_GetErrorMessage(FHandle));
+  LRC := LumiSqlite_CommentSet(FHandle, PWideChar(AType), PWideChar(AName), PWideChar(ASubName), PWideChar(AComment));
+  if LRC <> LumiSqlite_OK then
+    raise ESQLiteError.Create(LRC, LumiSqlite_GetErrorMessage(FHandle));
 end;
 
 function TSQLiteDatabase.GetComment(const AType, AName, ASubName: string): string;
@@ -1339,7 +1339,7 @@ begin
   if FHandle = nil then
     Exit('');
 
-  SCSQL_CommentGet(FHandle, PWideChar(AType), PWideChar(AName), PWideChar(ASubName), @LBuf[0], Length(LBuf));
+  LumiSqlite_CommentGet(FHandle, PWideChar(AType), PWideChar(AName), PWideChar(ASubName), @LBuf[0], Length(LBuf));
   { DLL 이 NUL 종단을 빠뜨려도 버퍼를 넘어 스캔하지 않도록 보장. }
   LBuf[High(LBuf)] := #0;
   Result := LBuf;
@@ -1348,7 +1348,7 @@ end;
 procedure TSQLiteDatabase.Interrupt;
 begin
   if FHandle <> nil then
-    SCSQL_Interrupt(FHandle);
+    LumiSqlite_Interrupt(FHandle);
 end;
 
 procedure TSQLiteDatabase.SetKey(const AKey: string);
@@ -1356,11 +1356,11 @@ var
   LRC: Integer;
 begin
   if FHandle = nil then
-    raise ESQLiteError.Create(SCSQL_MISUSE, 'Database not open');
+    raise ESQLiteError.Create(LumiSqlite_MISUSE, 'Database not open');
 
-  LRC := SCSQL_Key(FHandle, PWideChar(AKey));
-  if LRC <> SCSQL_OK then
-    raise ESQLiteError.Create(LRC, SCSQL_GetErrorMessage(FHandle));
+  LRC := LumiSqlite_Key(FHandle, PWideChar(AKey));
+  if LRC <> LumiSqlite_OK then
+    raise ESQLiteError.Create(LRC, LumiSqlite_GetErrorMessage(FHandle));
 
   { 메타 핸들 — 새 키 적용, 실패 시 닫기. 메타 핸들 close 는 메타 조회와 같은
     FMetaCS 로 직렬화해야 해제된 sqlite3* 접근(UAF)을 막는다. }
@@ -1368,10 +1368,10 @@ begin
   try
     if FMetaHandle <> nil then
     begin
-      LRC := SCSQL_Key(FMetaHandle, PWideChar(AKey));
-      if LRC <> SCSQL_OK then
+      LRC := LumiSqlite_Key(FMetaHandle, PWideChar(AKey));
+      if LRC <> LumiSqlite_OK then
       begin
-        SCSQL_Close(FMetaHandle);
+        LumiSqlite_Close(FMetaHandle);
         FMetaHandle := nil;
       end;
     end;
@@ -1385,11 +1385,11 @@ var
   LRC: Integer;
 begin
   if FHandle = nil then
-    raise ESQLiteError.Create(SCSQL_MISUSE, 'Database not open');
+    raise ESQLiteError.Create(LumiSqlite_MISUSE, 'Database not open');
 
-  LRC := SCSQL_ReKey(FHandle, PWideChar(ANewKey));
-  if LRC <> SCSQL_OK then
-    raise ESQLiteError.Create(LRC, SCSQL_GetErrorMessage(FHandle));
+  LRC := LumiSqlite_ReKey(FHandle, PWideChar(ANewKey));
+  if LRC <> LumiSqlite_OK then
+    raise ESQLiteError.Create(LRC, LumiSqlite_GetErrorMessage(FHandle));
 
   { 메타 연결도 새 키로 갱신 — 닫고 재연결. 메타 핸들 close/재open 은 메타 조회와
     같은 FMetaCS 로 직렬화해야 해제된 sqlite3* 접근(UAF)을 막는다. }
@@ -1397,15 +1397,15 @@ begin
   try
     if FMetaHandle <> nil then
     begin
-      SCSQL_Close(FMetaHandle);
+      LumiSqlite_Close(FMetaHandle);
       FMetaHandle := nil;
-      LRC := SCSQL_Open(PWideChar(FilePath), SCSQL_OPEN_READWRITE or SCSQL_OPEN_WAL, FMetaHandle);
-      if (LRC = SCSQL_OK) and (FMetaHandle <> nil) then
+      LRC := LumiSqlite_Open(PWideChar(FilePath), LumiSqlite_OPEN_READWRITE or LumiSqlite_OPEN_WAL, FMetaHandle);
+      if (LRC = LumiSqlite_OK) and (FMetaHandle <> nil) then
       begin
-        LRC := SCSQL_Key(FMetaHandle, PWideChar(ANewKey));
-        if LRC <> SCSQL_OK then
+        LRC := LumiSqlite_Key(FMetaHandle, PWideChar(ANewKey));
+        if LRC <> LumiSqlite_OK then
         begin
-          SCSQL_Close(FMetaHandle);
+          LumiSqlite_Close(FMetaHandle);
           FMetaHandle := nil;
         end;
       end
@@ -1416,7 +1416,7 @@ begin
           메타 조회는 primary 로 폴백. }
         if FMetaHandle <> nil then
         begin
-          SCSQL_Close(FMetaHandle);
+          LumiSqlite_Close(FMetaHandle);
         end;
 
         FMetaHandle := nil;
@@ -1432,11 +1432,11 @@ var
   LRC: Integer;
 begin
   if FHandle = nil then
-    raise ESQLiteError.Create(SCSQL_MISUSE, 'Database not open');
+    raise ESQLiteError.Create(LumiSqlite_MISUSE, 'Database not open');
 
-  LRC := SCSQL_BackupToFile(FHandle, PWideChar(ADestPath));
-  if LRC <> SCSQL_OK then
-    raise ESQLiteError.Create(LRC, SCSQL_GetErrorMessage(FHandle));
+  LRC := LumiSqlite_BackupToFile(FHandle, PWideChar(ADestPath));
+  if LRC <> LumiSqlite_OK then
+    raise ESQLiteError.Create(LRC, LumiSqlite_GetErrorMessage(FHandle));
 end;
 
 function TSQLiteDatabase.GetColumnMetadata(const ATable, AColumn: string): string;
@@ -1457,8 +1457,8 @@ begin
       Exit('');
     end;
 
-    LRC := SCSQL_TableColumnMetadata(MetaHandle, PWideChar(ATable), PWideChar(AColumn), @LBuf[0], Length(LBuf));
-    if LRC <> SCSQL_OK then
+    LRC := LumiSqlite_TableColumnMetadata(MetaHandle, PWideChar(ATable), PWideChar(AColumn), @LBuf[0], Length(LBuf));
+    if LRC <> LumiSqlite_OK then
       Exit('');
 
     { DLL 이 NUL 종단을 빠뜨려도 버퍼를 넘어 스캔하지 않도록 보장. }
@@ -1474,11 +1474,11 @@ var
   LRC: Integer;
 begin
   if FHandle = nil then
-    raise ESQLiteError.Create(SCSQL_MISUSE, 'Database not open');
+    raise ESQLiteError.Create(LumiSqlite_MISUSE, 'Database not open');
 
-  LRC := SCSQL_RestoreFromFile(FHandle, PWideChar(ASrcPath));
-  if LRC <> SCSQL_OK then
-    raise ESQLiteError.Create(LRC, SCSQL_GetErrorMessage(FHandle));
+  LRC := LumiSqlite_RestoreFromFile(FHandle, PWideChar(ASrcPath));
+  if LRC <> LumiSqlite_OK then
+    raise ESQLiteError.Create(LRC, LumiSqlite_GetErrorMessage(FHandle));
 end;
 
 procedure TSQLiteDatabase.WalCheckpoint(AMode: Integer);
@@ -1486,11 +1486,11 @@ var
   LRC: Integer;
 begin
   if FHandle = nil then
-    raise ESQLiteError.Create(SCSQL_MISUSE, 'Database not open');
+    raise ESQLiteError.Create(LumiSqlite_MISUSE, 'Database not open');
 
-  LRC := SCSQL_WalCheckpoint(FHandle, AMode, nil, nil);
-  if LRC <> SCSQL_OK then
-    raise ESQLiteError.Create(LRC, SCSQL_GetErrorMessage(FHandle));
+  LRC := LumiSqlite_WalCheckpoint(FHandle, AMode, nil, nil);
+  if LRC <> LumiSqlite_OK then
+    raise ESQLiteError.Create(LRC, LumiSqlite_GetErrorMessage(FHandle));
 end;
 
 function TSQLiteDatabase.BlobOpen(const ATable, AColumn: string; ARowId: Int64; AWritable: Integer): HSQLiteBlob;
@@ -1498,19 +1498,19 @@ var
   LRC: Integer;
 begin
   if FHandle = nil then
-    raise ESQLiteError.Create(SCSQL_MISUSE, 'Database not open');
+    raise ESQLiteError.Create(LumiSqlite_MISUSE, 'Database not open');
 
-  LRC := SCSQL_BlobOpen(FHandle, PWideChar(ATable), PWideChar(AColumn), ARowId, AWritable, Result);
-  if LRC <> SCSQL_OK then
-    raise ESQLiteError.Create(LRC, SCSQL_GetErrorMessage(FHandle));
+  LRC := LumiSqlite_BlobOpen(FHandle, PWideChar(ATable), PWideChar(AColumn), ARowId, AWritable, Result);
+  if LRC <> LumiSqlite_OK then
+    raise ESQLiteError.Create(LRC, LumiSqlite_GetErrorMessage(FHandle));
 end;
 
 procedure TSQLiteDatabase.BlobRead(ABlob: HSQLiteBlob; ABuf: Pointer; ASize, AOffset: Integer);
 var
   LRC: Integer;
 begin
-  LRC := SCSQL_BlobRead(ABlob, ABuf, ASize, AOffset);
-  if LRC <> SCSQL_OK then
+  LRC := LumiSqlite_BlobRead(ABlob, ABuf, ASize, AOffset);
+  if LRC <> LumiSqlite_OK then
     raise ESQLiteError.Create(LRC, 'BLOB read failed');
 end;
 
@@ -1518,27 +1518,27 @@ procedure TSQLiteDatabase.BlobWrite(ABlob: HSQLiteBlob; AData: Pointer; ASize, A
 var
   LRC: Integer;
 begin
-  LRC := SCSQL_BlobWrite(ABlob, AData, ASize, AOffset);
-  if LRC <> SCSQL_OK then
+  LRC := LumiSqlite_BlobWrite(ABlob, AData, ASize, AOffset);
+  if LRC <> LumiSqlite_OK then
     raise ESQLiteError.Create(LRC, 'BLOB write failed');
 end;
 
 procedure TSQLiteDatabase.BlobClose(ABlob: HSQLiteBlob);
 begin
-  SCSQL_BlobClose(ABlob);
+  LumiSqlite_BlobClose(ABlob);
 end;
 
 function TSQLiteDatabase.BlobBytes(ABlob: HSQLiteBlob): Integer;
 begin
-  Result := SCSQL_BlobBytes(ABlob);
+  Result := LumiSqlite_BlobBytes(ABlob);
 end;
 
 procedure TSQLiteDatabase.BlobReopen(ABlob: HSQLiteBlob; ARowId: Int64);
 var
   LRC: Integer;
 begin
-  LRC := SCSQL_BlobReopen(ABlob, ARowId);
-  if LRC <> SCSQL_OK then
+  LRC := LumiSqlite_BlobReopen(ABlob, ARowId);
+  if LRC <> LumiSqlite_OK then
     raise ESQLiteError.Create(LRC, 'BLOB reopen failed');
 end;
 
@@ -1547,11 +1547,11 @@ var
   LRC: Integer;
 begin
   if FHandle = nil then
-    raise ESQLiteError.Create(SCSQL_MISUSE, 'Database not open');
+    raise ESQLiteError.Create(LumiSqlite_MISUSE, 'Database not open');
 
-  LRC := SCSQL_CreateAggregateFunction(FHandle, PWideChar(AName), ANArgs, AStep, AFinal, AUserData);
-  if LRC <> SCSQL_OK then
-    raise ESQLiteError.Create(LRC, SCSQL_GetErrorMessage(FHandle));
+  LRC := LumiSqlite_CreateAggregateFunction(FHandle, PWideChar(AName), ANArgs, AStep, AFinal, AUserData);
+  if LRC <> LumiSqlite_OK then
+    raise ESQLiteError.Create(LRC, LumiSqlite_GetErrorMessage(FHandle));
 end;
 
 procedure TSQLiteDatabase.CreateCollation(const AName: string; AFunc: TSQLiteCollationFunc; AUserData: Pointer);
@@ -1559,11 +1559,11 @@ var
   LRC: Integer;
 begin
   if FHandle = nil then
-    raise ESQLiteError.Create(SCSQL_MISUSE, 'Database not open');
+    raise ESQLiteError.Create(LumiSqlite_MISUSE, 'Database not open');
 
-  LRC := SCSQL_CreateCollation(FHandle, PWideChar(AName), AFunc, AUserData);
-  if LRC <> SCSQL_OK then
-    raise ESQLiteError.Create(LRC, SCSQL_GetErrorMessage(FHandle));
+  LRC := LumiSqlite_CreateCollation(FHandle, PWideChar(AName), AFunc, AUserData);
+  if LRC <> LumiSqlite_OK then
+    raise ESQLiteError.Create(LRC, LumiSqlite_GetErrorMessage(FHandle));
 end;
 
 procedure TSQLiteDatabase.CreateScalarFunction(const AName: string; ANArgs: Integer; AFunc: TSQLiteScalarFunc; AUserData: Pointer);
@@ -1571,11 +1571,11 @@ var
   LRC: Integer;
 begin
   if FHandle = nil then
-    raise ESQLiteError.Create(SCSQL_MISUSE, 'Database not open');
+    raise ESQLiteError.Create(LumiSqlite_MISUSE, 'Database not open');
 
-  LRC := SCSQL_CreateScalarFunction(FHandle, PWideChar(AName), ANArgs, AFunc, AUserData);
-  if LRC <> SCSQL_OK then
-    raise ESQLiteError.Create(LRC, SCSQL_GetErrorMessage(FHandle));
+  LRC := LumiSqlite_CreateScalarFunction(FHandle, PWideChar(AName), ANArgs, AFunc, AUserData);
+  if LRC <> LumiSqlite_OK then
+    raise ESQLiteError.Create(LRC, LumiSqlite_GetErrorMessage(FHandle));
 end;
 
 procedure TSQLiteDatabase.DeleteFunction(const AName: string; ANArgs: Integer);
@@ -1583,11 +1583,11 @@ var
   LRC: Integer;
 begin
   if FHandle = nil then
-    raise ESQLiteError.Create(SCSQL_MISUSE, 'Database not open');
+    raise ESQLiteError.Create(LumiSqlite_MISUSE, 'Database not open');
 
-  LRC := SCSQL_DeleteFunction(FHandle, PWideChar(AName), ANArgs);
-  if LRC <> SCSQL_OK then
-    raise ESQLiteError.Create(LRC, SCSQL_GetErrorMessage(FHandle));
+  LRC := LumiSqlite_DeleteFunction(FHandle, PWideChar(AName), ANArgs);
+  if LRC <> LumiSqlite_OK then
+    raise ESQLiteError.Create(LRC, LumiSqlite_GetErrorMessage(FHandle));
 end;
 
 procedure TSQLiteDatabase.Deserialize(AData: Pointer; ASize: Int64);
@@ -1595,48 +1595,48 @@ var
   LRC: Integer;
 begin
   if FHandle = nil then
-    raise ESQLiteError.Create(SCSQL_MISUSE, 'Database not open');
+    raise ESQLiteError.Create(LumiSqlite_MISUSE, 'Database not open');
 
-  LRC := SCSQL_Deserialize(FHandle, AData, ASize);
-  if LRC <> SCSQL_OK then
-    raise ESQLiteError.Create(LRC, SCSQL_GetErrorMessage(FHandle));
+  LRC := LumiSqlite_Deserialize(FHandle, AData, ASize);
+  if LRC <> LumiSqlite_OK then
+    raise ESQLiteError.Create(LRC, LumiSqlite_GetErrorMessage(FHandle));
 end;
 
 function TSQLiteDatabase.Serialize(out AOutSize: Int64): Pointer;
 begin
   if FHandle = nil then
-    raise ESQLiteError.Create(SCSQL_MISUSE, 'Database not open');
+    raise ESQLiteError.Create(LumiSqlite_MISUSE, 'Database not open');
 
-  Result := SCSQL_Serialize(FHandle, @AOutSize);
+  Result := LumiSqlite_Serialize(FHandle, @AOutSize);
 end;
 
 procedure TSQLiteDatabase.SetCommitHook(ACb: TSQLiteCommitCallback; AUserData: Pointer);
 begin
   if FHandle = nil then
-    raise ESQLiteError.Create(SCSQL_MISUSE, 'Database not open');
+    raise ESQLiteError.Create(LumiSqlite_MISUSE, 'Database not open');
 
-  SCSQL_SetCommitHook(FHandle, ACb, AUserData);
+  LumiSqlite_SetCommitHook(FHandle, ACb, AUserData);
 end;
 
 procedure TSQLiteDatabase.SetRollbackHook(ACb: TSQLiteRollbackCallback; AUserData: Pointer);
 begin
   if FHandle = nil then
-    raise ESQLiteError.Create(SCSQL_MISUSE, 'Database not open');
+    raise ESQLiteError.Create(LumiSqlite_MISUSE, 'Database not open');
 
-  SCSQL_SetRollbackHook(FHandle, ACb, AUserData);
+  LumiSqlite_SetRollbackHook(FHandle, ACb, AUserData);
 end;
 
 procedure TSQLiteDatabase.SetUpdateHook(ACb: TSQLiteUpdateCallback; AUserData: Pointer);
 begin
   if FHandle = nil then
-    raise ESQLiteError.Create(SCSQL_MISUSE, 'Database not open');
+    raise ESQLiteError.Create(LumiSqlite_MISUSE, 'Database not open');
 
-  SCSQL_SetUpdateHook(FHandle, ACb, AUserData);
+  LumiSqlite_SetUpdateHook(FHandle, ACb, AUserData);
 end;
 
 class function TSQLiteDatabase.IsEncrypted(const AFilePath: string): Boolean;
 begin
-  Result := SCSQL_IsEncrypted(PWideChar(AFilePath)) = 1;
+  Result := LumiSqlite_IsEncrypted(PWideChar(AFilePath)) = 1;
 end;
 
 class function TSQLiteDatabase.GetCipherNames: TArray<string>;
@@ -1644,12 +1644,12 @@ var
   LCount: Integer;
   LBuf: array[0..255] of WideChar;
 begin
-  LCount := SCSQL_CipherCount;
+  LCount := LumiSqlite_CipherCount;
   SetLength(Result, LCount);
 
   for var I := 0 to LCount - 1 do
   begin
-    SCSQL_CipherName(I, @LBuf[0], Length(LBuf));
+    LumiSqlite_CipherName(I, @LBuf[0], Length(LBuf));
     Result[I] := LBuf;
   end;
 end;

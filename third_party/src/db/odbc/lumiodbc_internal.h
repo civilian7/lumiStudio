@@ -1,8 +1,8 @@
 /**
  * lumiodbc_internal.h - Internal structures and helpers
  */
-#ifndef SC_ODBC_INTERNAL_H
-#define SC_ODBC_INTERNAL_H
+#ifndef LUMI_ODBC_INTERNAL_H
+#define LUMI_ODBC_INTERNAL_H
 
 #include <windows.h>
 #include <sql.h>
@@ -108,4 +108,4 @@ std::wstring MetaGetDBInfo(OdbcDB* ADB);
 std::wstring MetaGetTableSQL(OdbcDB* ADB, const wchar_t* ATable);
 std::wstring MetaGetTableInfo(OdbcDB* ADB, const wchar_t* ATable);
 
-#endif /* SC_ODBC_INTERNAL_H */
+#endif /* LUMI_ODBC_INTERNAL_H */

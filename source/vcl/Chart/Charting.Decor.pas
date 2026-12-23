@@ -117,7 +117,7 @@ begin
   end;
 
   var LIcS: Single := 15;
-  var LIcColor := SCArgb($FF6E7079);
+  var LIcColor := Argb($FF6E7079);
   var LIcY := ATitleBandTop + 3;
   var LIcX := ABase.Right - AMarginRight - LIcS;
   for var LTi := High(ALayout.ToolboxTools) downto 0 do

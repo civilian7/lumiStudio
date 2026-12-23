@@ -60,7 +60,7 @@ begin
   begin
     var LWeek := I div 7;
     var LDay := I mod 7;
-    var LColor := SCArgb($FFEEEEEE);
+    var LColor := Argb($FFEEEEEE);
     if IsFinite(ATrace.Y[I]) then
     begin
       LColor := ColorscaleAt(ATrace.Colorscale, (ATrace.Y[I] - LMin) / LSpan);

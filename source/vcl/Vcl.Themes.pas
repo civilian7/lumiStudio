@@ -24,7 +24,7 @@ unit Vcl.Themes;
   - again whenever the styles change (a sheet, the scheme, Windows' theme or
     accent color): Vcl.Styles' style listener.
 
-  SCFollowPlatformTheme := False leaves the SC theme to the application. }
+  FollowPlatformTheme := False leaves the SC theme to the application. }
 
 interface
 
@@ -319,7 +319,7 @@ function ThemeMetricStr(const AKey, ADefault: string): string;
 /// <param name="ATo">섞을 색(AT=1 일 때의 결과).</param>
 /// <param name="AT">섞는 비율(0..1). 범위 밖은 재단한다.</param>
 /// <returns>혼합된 색.</returns>
-function SCBlendColor(AFrom, ATo: TColor; AT: Single): TColor;
+function BlendColor(AFrom, ATo: TColor; AT: Single): TColor;
 
 /// <summary>
 ///   에디터/입력 컨트롤 공통 코너 반지름(device px)을 반환합니다. 모든 에디터가 이
@@ -327,15 +327,15 @@ function SCBlendColor(AFrom, ATo: TColor; AT: Single): TColor;
 ///   AStyleRadius 가 0 이상이면 그 96DPI 논리값(스타일 override)을, 음수(미지정)면
 ///   전역 테마 metric 'radius.md' 를 사용하며 현재 DPI(APPI)로 스케일합니다.
 /// </summary>
-function SCControlRadius(AStyleRadius, APPI: Integer): Integer;
+function ControlRadius(AStyleRadius, APPI: Integer): Integer;
 
 /// <summary>
 ///   In a flat look (radius.md 0: GD2DSquareCorners) a control whose own style gives a border-radius is still drawn
 ///   round: its author asked for it. Call before painting with the style's Radius (negative: none given), and
-///   <see cref="SCEndStyledCorners"/> with the result after.
+///   <see cref="EndStyledCorners"/> with the result after.
 /// </summary>
-function SCBeginStyledCorners(AStyleRadius: Integer): Boolean;
-procedure SCEndStyledCorners(ASavedSquareCorners: Boolean);
+function BeginStyledCorners(AStyleRadius: Integer): Boolean;
+procedure EndStyledCorners(ASavedSquareCorners: Boolean);
 
 type
   /// <summary>컨트롤 높이 단계.</summary>
@@ -397,7 +397,7 @@ type
 /// <param name="AKind">높이 단계. 기본은 <c>csMedium</c>(32).</param>
 /// <param name="APPI">현재 DPI.</param>
 /// <returns>컨트롤 높이(device px).</returns>
-function SCControlHeight(AKind: TControlSize; APPI: Integer): Integer;
+function ControlHeightFor(AKind: TControlSize; APPI: Integer): Integer;
 
 /// <summary>
 ///   클릭 판정 최소 변(device px). <b>시각 크기가 아니라 히트 영역</b>에 쓰는 값입니다.
@@ -408,7 +408,7 @@ function SCControlHeight(AKind: TControlSize; APPI: Integer): Integer;
 /// </remarks>
 /// <param name="APPI">현재 DPI.</param>
 /// <returns>히트 영역 최소 변(device px).</returns>
-function SCHitMin(APPI: Integer): Integer;
+function HitMin(APPI: Integer): Integer;
 
 /// <summary>
 ///   타입 램프 글자 크기(device px). VCL <c>Font.Size</c>(pt)에 넣으려면 72/96 을 곱합니다.
@@ -416,7 +416,7 @@ function SCHitMin(APPI: Integer): Integer;
 /// <param name="AKind">램프 단계.</param>
 /// <param name="APPI">현재 DPI.</param>
 /// <returns>글자 크기(device px).</returns>
-function SCTypeSize(AKind: TTypeScale; APPI: Integer): Integer;
+function TypeScaleSize(AKind: TTypeScale; APPI: Integer): Integer;
 
 /// <summary>
 ///   모션 지속 시간(밀리초). 호버·포커스처럼 짧은 전이는 <c>msFast</c>(160),
@@ -425,7 +425,7 @@ function SCTypeSize(AKind: TTypeScale; APPI: Integer): Integer;
 /// <remarks>주의: DPI 로 스케일하지 않는다 — 시간은 화면 배율과 무관하다.</remarks>
 /// <param name="AKind">지속 시간 단계.</param>
 /// <returns>지속 시간(밀리초).</returns>
-function SCMotionDuration(AKind: TMotionSpeed): Integer;
+function MotionDuration(AKind: TMotionSpeed): Integer;
 
 var
   /// <summary>
@@ -439,10 +439,10 @@ var
   ///   <para>주의: 이 값을 실행 중에 바꿔도 <b>이미 만들어진 폼은 갱신되지 않는다</b> —
   ///   앱 시작 시 한 번 정하는 값이다. 실행 중 전환은 폼의 <c>Density</c> 를 바꾼다.</para>
   /// </remarks>
-  SCControlDensity: TDensity = cdCompact;
+  ControlDensity: TDensity = cdCompact;
 
 /// <summary>밀도를 높이 단계로 옮긴다. <c>cdDefault</c> 는 <c>csMedium</c> 으로 떨어진다.</summary>
-function SCDensityToSize(ADensity: TDensity): TControlSize;
+function DensityToSize(ADensity: TDensity): TControlSize;
 
 /// <summary>
 ///   컨트롤에 적용될 밀도를 3단으로 해석한다 — 자신 → 부모 체인 → 전역.
@@ -453,10 +453,10 @@ function SCDensityToSize(ADensity: TDensity): TControlSize;
 ///   주의: 호출자는 이 값으로 "밀도를 적용할지"를 가른다 — False 면 기존 크기를 건드리지 않는다.
 /// </param>
 /// <returns>적용할 밀도. <c>cdDefault</c> 는 절대 반환하지 않는다.</returns>
-function SCResolveDensity(AControl: TControl; out AExplicit: Boolean): TDensity;
+function ResolveDensity(AControl: TControl; out AExplicit: Boolean): TDensity;
 
 /// <summary>컨트롤 좌우 안쪽 여백(device px). metric <c>pad.control.*</c> 를 DPI 로 스케일.</summary>
-function SCControlPadding(AKind: TControlSize; APPI: Integer): Integer;
+function ControlPadding(AKind: TControlSize; APPI: Integer): Integer;
 
 /// <summary>
 ///   [Deprecated] 기존 레코드 기반 접근. 신규 코드는 Theme(key) 사용.
@@ -530,7 +530,7 @@ procedure RegisterThemeVariant(const AName, ABaseName, APresetName: string);
 ///   빈 문자열이 오면 "프리셋 해제" 를 뜻한다.
 /// </remarks>
 var
-  SCThemeStylePresetApplier: TProc<string> = nil;
+  ThemeStylePresetApplier: TProc<string> = nil;
 
 /// <summary>공유 테마 매니저에 테마 변경 통지를 받을 옵저버를 등록한다.</summary>
 /// <remarks>주의: 같은 옵저버를 여러 번 등록하면 변경 통지가 중복된다.</remarks>
@@ -722,7 +722,7 @@ resourcestring
 
 
 var
-  SCFollowPlatformTheme: Boolean = True;
+  FollowPlatformTheme: Boolean = True;
 
 { Apply the platform's styles to the SC theme now (done at start and on every
   style change). }
@@ -1065,7 +1065,7 @@ const
 
     { 차트 (TCPChart 의 TCPLayout 색 매핑).
       주의: 데이터 계열 색(colorway)은 여기 없다 — 계열 구분은 테마가 아니라 데이터 표현의
-      일부이고, 팔레트는 CP_COLORWAY / Layout.Colorway 가 소유한다. 테마가 바꾸는 것은
+      일부이고, 팔레트는 COLORWAY / Layout.Colorway 가 소유한다. 테마가 바꾸는 것은
       차트를 '감싸는' 색(배경·축·격자·라벨)뿐이다. }
     (Key: 'chart.paper.bg'; Fallback: 'panel.bg'; Desc: @SThemeTokenChartPaperBg),
     (Key: 'chart.plot.bg'; Fallback: 'chart.paper.bg'; Desc: @SThemeTokenChartPlotBg),
@@ -1982,9 +1982,9 @@ begin
       { 테마가 지목한 모양 프리셋을 함께 적용한다 — 색과 모양이 한 벌로 움직인다.
         주의: NotifyChanged <b>앞</b>에서 바꿔야 한다. 관찰자들이 그 통지를 받아 다시 그리는데,
           그때 스타일 시트가 아직 옛 프리셋이면 한 프레임 동안 색만 바뀐 화면이 보인다. }
-      if Assigned(SCThemeStylePresetApplier) then
+      if Assigned(ThemeStylePresetApplier) then
       begin
-        SCThemeStylePresetApplier(LData.StylePreset);
+        ThemeStylePresetApplier(LData.StylePreset);
       end;
 
       NotifyChanged;
@@ -2054,15 +2054,15 @@ begin
   var Saved: TScopeSaved;
   Saved.Scope := GScope;
   Saved.SquareCorners := GD2DSquareCorners;
-  Saved.RootFontName := SCRootFontName;
-  Saved.RootFontSize := SCRootFontSize;
+  Saved.RootFontName := SheetRootFontName;
+  Saved.RootFontSize := SheetRootFontSize;
   GScopeSaved := GScopeSaved + [Saved];
   if AScope = nil then
     Exit;
   GScope := AScope;
   GD2DSquareCorners := AScope.SquareCorners;
-  SCRootFontName := AScope.RootFontName;
-  SCRootFontSize := AScope.RootFontSize;
+  SheetRootFontName := AScope.RootFontName;
+  SheetRootFontSize := AScope.RootFontSize;
 end;
 
 procedure PopThemeScope;
@@ -2073,8 +2073,8 @@ begin
   SetLength(GScopeSaved, Length(GScopeSaved) - 1);
   GScope := Saved.Scope;
   GD2DSquareCorners := Saved.SquareCorners;
-  SCRootFontName := Saved.RootFontName;
-  SCRootFontSize := Saved.RootFontSize;
+  SheetRootFontName := Saved.RootFontName;
+  SheetRootFontSize := Saved.RootFontSize;
 end;
 
 { ---- Public wrapper functions (하위 호환) ---- }
@@ -2155,9 +2155,9 @@ end;
 
 // 구현은 Vcl.Color 에 있다. 부르던 코드가 깨지지 않게 여기서 다시 열어 둘 뿐이다 —
 // 주의: 새 코드는 Vcl.Color 를 직접 uses 한다. 그리고 유닛 한정이 없으면 자기를 불러 스택이 터진다.
-function SCBlendColor(AFrom, ATo: TColor; AT: Single): TColor;
+function BlendColor(AFrom, ATo: TColor; AT: Single): TColor;
 begin
-  Result := Vcl.Color.SCBlendColor(AFrom, ATo, AT);
+  Result := Vcl.Color.BlendColor(AFrom, ATo, AT);
 end;
 
 
@@ -2242,7 +2242,7 @@ begin
   end;
 end;
 
-function SCControlRadius(AStyleRadius, APPI: Integer): Integer;
+function ControlRadius(AStyleRadius, APPI: Integer): Integer;
 begin
   var LLogical := AStyleRadius;
   if LLogical < 0 then
@@ -2254,19 +2254,19 @@ begin
   Result := MulDiv(LLogical, APPI, 96);
 end;
 
-function SCBeginStyledCorners(AStyleRadius: Integer): Boolean;
+function BeginStyledCorners(AStyleRadius: Integer): Boolean;
 begin
   Result := GD2DSquareCorners;
   if AStyleRadius > 0 then
     GD2DSquareCorners := False;
 end;
 
-procedure SCEndStyledCorners(ASavedSquareCorners: Boolean);
+procedure EndStyledCorners(ASavedSquareCorners: Boolean);
 begin
   GD2DSquareCorners := ASavedSquareCorners;
 end;
 
-function SCControlHeight(AKind: TControlSize; APPI: Integer): Integer;
+function ControlHeightFor(AKind: TControlSize; APPI: Integer): Integer;
 begin
   var LKey := 'control.height.md';
   var LDefault := 32;
@@ -2288,12 +2288,12 @@ begin
   Result := MulDiv(ThemeMetric(LKey, LDefault), APPI, 96);
 end;
 
-function SCHitMin(APPI: Integer): Integer;
+function HitMin(APPI: Integer): Integer;
 begin
   Result := MulDiv(ThemeMetric('hit.min', 40), APPI, 96);
 end;
 
-function SCTypeSize(AKind: TTypeScale; APPI: Integer): Integer;
+function TypeScaleSize(AKind: TTypeScale; APPI: Integer): Integer;
 begin
   var LKey := 'type.body';
   var LDefault := 14;
@@ -2339,7 +2339,7 @@ begin
   Result := MulDiv(ThemeMetric(LKey, LDefault), APPI, 96);
 end;
 
-function SCMotionDuration(AKind: TMotionSpeed): Integer;
+function MotionDuration(AKind: TMotionSpeed): Integer;
 begin
   var LKey := 'motion.duration.normal';
   var LDefault := 200;
@@ -2353,7 +2353,7 @@ begin
   Result := ThemeMetric(LKey, LDefault);
 end;
 
-function SCDensityToSize(ADensity: TDensity): TControlSize;
+function DensityToSize(ADensity: TDensity): TControlSize;
 begin
   case ADensity of
     cdCompact:
@@ -2370,10 +2370,10 @@ begin
   end;
 end;
 
-function SCResolveDensity(AControl: TControl; out AExplicit: Boolean): TDensity;
+function ResolveDensity(AControl: TControl; out AExplicit: Boolean): TDensity;
 begin
   AExplicit := False;
-  Result := SCControlDensity;
+  Result := ControlDensity;
 
   var LNode: TControl := AControl;
   while Assigned(LNode) do
@@ -2398,7 +2398,7 @@ begin
   end;
 end;
 
-function SCControlPadding(AKind: TControlSize; APPI: Integer): Integer;
+function ControlPadding(AKind: TControlSize; APPI: Integer): Integer;
 begin
   var LKey := 'pad.control.md';
   var LDefault := 8;
@@ -2561,7 +2561,7 @@ end;
 { ---- SCPlatformTheme ---- }
 
 
-{ SCStyleTypeNames: generated from SC's sources (tools\screname\styletypes.py) }
+{ StyleTypeNames: generated from SC's sources (tools\screname\styletypes.py) }
 {$I Vcl.StyleTypes.inc}
 
 type
@@ -2671,7 +2671,7 @@ end;
 
 procedure ApplyPlatformTheme;
 begin
-  if not SCFollowPlatformTheme then
+  if not FollowPlatformTheme then
     Exit;
   var Manager := TThemeManager.Instance;
   if Manager = nil then
@@ -2728,7 +2728,7 @@ begin
     { the application's :root font: SC controls whose Font is untouched follow it }
     var RootFamily, RootSize: string;
     AppRootFont(RootFamily, RootSize);
-    SCSetRootFont(RootFamily, RootSize);
+    SetRootFont(RootFamily, RootSize);
     Rules := Rules + '/*root-font ' + RootFamily + '|' + RootSize + '*/';
     { nothing to do when the values are what was set last }
     var Signature := Manager.GetCurrentName + '|' + Values.CommaText + '|' + Metrics.CommaText + '|' + Rules;
@@ -2825,14 +2825,14 @@ begin
   end;
   var RadiusMd: string;
   Result.SquareCorners := Result.Metrics.TryGetValue('radius.md', RadiusMd) and (RadiusMd = '0');
-  { the :root font, parsed as SCSetRootFont does; what was set is put back }
-  var SavedName := SCRootFontName;
-  var SavedSize := SCRootFontSize;
-  SCSetRootFont(Family, Size);
-  Result.RootFontName := SCRootFontName;
-  Result.RootFontSize := SCRootFontSize;
-  SCRootFontName := SavedName;
-  SCRootFontSize := SavedSize;
+  { the :root font, parsed as SetRootFont does; what was set is put back }
+  var SavedName := SheetRootFontName;
+  var SavedSize := SheetRootFontSize;
+  SetRootFont(Family, Size);
+  Result.RootFontName := SheetRootFontName;
+  Result.RootFontSize := SheetRootFontSize;
+  SheetRootFontName := SavedName;
+  SheetRootFontSize := SavedSize;
 end;
 
 function ThemeColorsOf(ADark: Boolean; const ASheets: array of string): TDictionary<string, TColor>;
@@ -2995,13 +2995,13 @@ initialization
   ThemesResStrings[128].Res := @SThemeTokenEditorSelectionBg; ThemesResStrings[128].Name := 'SThemeTokenEditorSelectionBg';
   ThemesResStrings[129].Res := @SThemeTokenEditorSelectionFg; ThemesResStrings[129].Name := 'SThemeTokenEditorSelectionFg';
   ThemesResStrings[130].Res := @SThemeTokenSyntaxComment; ThemesResStrings[130].Name := 'SThemeTokenSyntaxComment';
-  SCRegisterResStrings('Vcl.Themes', ThemesResStrings);
+  RegisterLangStrings('Vcl.Themes', ThemesResStrings);
   { Vcl.Themes }
 
   { SC types in the application's CSS are Vcl.Style's: the build check leaves them to it }
   RegisterForeignStyleTypes('SC');
   { and by name: with 'SC' dropped from most names (TBevel) a prefix no longer tells them apart }
-  RegisterForeignStyleTypeNames('SC', SCStyleTypeNames);
+  RegisterForeignStyleTypeNames('SC', StyleTypeNames);
   AddStyleListener(ApplyPlatformTheme);
   ApplyPlatformTheme;
 
@@ -3010,6 +3010,6 @@ finalization
   { Vcl.Themes }
 
   RemoveStyleListener(ApplyPlatformTheme);
-  SCUnregisterResStrings(ThemesResStrings);
+  UnregisterLangStrings(ThemesResStrings);
 
 end.

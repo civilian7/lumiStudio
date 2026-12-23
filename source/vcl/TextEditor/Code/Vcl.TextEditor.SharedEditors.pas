@@ -583,9 +583,9 @@ initialization
   SharedEditorsResStrings[1].Res := @STextEditorSharedNoPrimary; SharedEditorsResStrings[1].Name := 'STextEditorSharedNoPrimary';
   SharedEditorsResStrings[2].Res := @STextEditorSharedPrimaryAsView; SharedEditorsResStrings[2].Name := 'STextEditorSharedPrimaryAsView';
   SharedEditorsResStrings[3].Res := @STextEditorSharedViewAsPrimary; SharedEditorsResStrings[3].Name := 'STextEditorSharedViewAsPrimary';
-  SCRegisterResStrings('Vcl.TextEditor.SharedEditors', SharedEditorsResStrings);
+  RegisterLangStrings('Vcl.TextEditor.SharedEditors', SharedEditorsResStrings);
 
 finalization
-  SCUnregisterResStrings(SharedEditorsResStrings);
+  UnregisterLangStrings(SharedEditorsResStrings);
 
 end.

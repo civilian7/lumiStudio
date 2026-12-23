@@ -287,10 +287,10 @@ function RegDeleteTreeW(hKey: HKEY; lpSubKey: LPCWSTR): Longint; stdcall;
 
 const
   // 대부분의 값은 이 안에 들어온다 — 한 번의 RegQueryValueEx 로 끝난다.
-  SC_REG_INLINE_BUF = 512;
+  REG_INLINE_BUF = 512;
 
   // 이름 길이 상한(Win32 규약).
-  SC_REG_MAX_NAME = 16383;
+  REG_MAX_NAME = 16383;
 
 {$REGION 'TRegValueKindHelper'}
 function TRegValueKindHelper.ToString: string;
@@ -607,7 +607,7 @@ end;
 
 function TRegistryExt.GetKeyNames: TArray<string>;
 var
-  LName: array[0..SC_REG_MAX_NAME] of Char;
+  LName: array[0..REG_MAX_NAME] of Char;
   LLen: DWORD;
 begin
   Result := nil;
@@ -657,7 +657,7 @@ end;
 
 function TRegistryExt.GetValueNames: TArray<string>;
 var
-  LName: array[0..SC_REG_MAX_NAME] of Char;
+  LName: array[0..REG_MAX_NAME] of Char;
   LLen: DWORD;
 begin
   Result := nil;
@@ -852,7 +852,7 @@ function TRegistryExt.TryGetRaw(const AName: string; out AKind: TRegValueKind;
 var
   LType: DWORD;
   LSize: DWORD;
-  LInline: array[0..SC_REG_INLINE_BUF - 1] of Byte;
+  LInline: array[0..REG_INLINE_BUF - 1] of Byte;
 begin
   AKind := rvkUnknown;
   AData := nil;
@@ -1113,9 +1113,9 @@ var
 
 initialization
   RegistryExtResStrings[0].Res := @SRegistryLastErrorFormat; RegistryExtResStrings[0].Name := 'SRegistryLastErrorFormat';
-  SCRegisterResStrings('System.Win.RegistryExt', RegistryExtResStrings);
+  RegisterLangStrings('System.Win.RegistryExt', RegistryExtResStrings);
 
 finalization
-  SCUnregisterResStrings(RegistryExtResStrings);
+  UnregisterLangStrings(RegistryExtResStrings);
 
 end.

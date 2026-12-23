@@ -120,7 +120,7 @@ type
     /// <summary>이 호스트가 붙을 가장자리. <c>deNone</c>(기본)이면 떠 있는 창입니다.</summary>
     property DockEdge: TDockEdge read FDockEdge write SetDockEdge default deNone;
     /// <summary>리사이즈 그립 두께(96DPI 논리값). 기본 5.</summary>
-    property GripSize: Integer read FGripSize write SetGripSize default SC_DOCK_SPLITTER_SIZE;
+    property GripSize: Integer read FGripSize write SetGripSize default DOCK_SPLITTER_SIZE;
     /// <summary>
     ///   리사이즈 손잡이의 드래그 방식. <c>drsDeferred</c> 면 드래그 중에는 위치 바만 움직이고
     ///   버튼을 뗄 때 한 번만 재배치한다(패널이 많을 때 깜빡임 억제 — 리뷰 458).
@@ -141,7 +141,7 @@ type
     ///   판이 하나도 없으면 붙은 변 방향 크기를 0 으로 접는다(기본 False).
     /// </summary>
     /// <remarks>
-    ///   어디서든 판을 끄는 동안에는 놓일 자리로 쓰도록 좁은 띠(<c>SC_DOCK_EMPTY_DROP_EXTENT</c>)만큼
+    ///   어디서든 판을 끄는 동안에는 놓일 자리로 쓰도록 좁은 띠(<c>DOCK_EMPTY_DROP_EXTENT</c>)만큼
     ///   펼치고, 끌기가 끝나면 다시 접는다. 판이 다시 붙으면 <see cref="ExpandedExtent"/> 로 펼친다.
     ///   자동 숨김으로 접힌 판이 남아 있으면 그 가장자리 탭을 보여야 하므로 접지 않는다.
     ///   <c>DockEdge</c> 가 <c>deNone</c> 이면 아무 일도 하지 않는다.
@@ -151,7 +151,7 @@ type
 
 const
   /// <summary>끄는 동안 빈 호스트가 펼치는 놓일 띠의 두께(96DPI 논리값).</summary>
-  SC_DOCK_EMPTY_DROP_EXTENT = 40;
+  DOCK_EMPTY_DROP_EXTENT = 40;
 
 implementation
 
@@ -191,7 +191,7 @@ constructor TDockHost.Create(AOwner: TComponent);
 begin
   inherited Create(AOwner);
   Caption := '';
-  FGripSize := SC_DOCK_SPLITTER_SIZE;
+  FGripSize := DOCK_SPLITTER_SIZE;
   FMinExtent := 120;
   FWorkspaceMin := 160;
   FDockEdge := deNone;
@@ -377,18 +377,18 @@ begin
       begin
         if FManager.ShowAutoHideStrips then
         begin
-          LKeep := Scaled(SC_AUTOHIDE_THICKNESS);
+          LKeep := Scaled(AUTOHIDE_THICKNESS);
         end;
 
         if FManager.PoppedPanelId <> '' then
         begin
-          Inc(LKeep, Scaled(SC_DOCK_POPOUT_EXTENT));
+          Inc(LKeep, Scaled(DOCK_POPOUT_EXTENT));
         end;
       end;
 
       if TDockManager.DragSessionActive then
       begin
-        SetAxisExtent(System.Math.Max(LKeep, Scaled(SC_DOCK_EMPTY_DROP_EXTENT)));
+        SetAxisExtent(System.Math.Max(LKeep, Scaled(DOCK_EMPTY_DROP_EXTENT)));
       end
       else
       begin

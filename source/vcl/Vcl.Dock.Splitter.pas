@@ -125,14 +125,14 @@ type
 const
   /// <summary>
   ///   분할 손잡이의 <b>보이는</b> 두께(96DPI 논리값) — 선 하나다. 잡는 범위는
-  ///   <see cref="SC_DOCK_SPLITTER_HIT"/> 가 양옆으로 넓힌다.
+  ///   <see cref="DOCK_SPLITTER_HIT"/> 가 양옆으로 넓힌다.
   /// </summary>
   /// <remarks>
   ///   주의: 바탕색 띠 가운데 1px 선(예: 5px)으로 두면 판 사이가 비어 <b>넓어 보인다</b>.
   /// </remarks>
-  SC_DOCK_SPLITTER_SIZE = 1;
+  DOCK_SPLITTER_SIZE = 1;
   /// <summary>보이는 선 밖으로 더 잡히는 폭(양쪽 각각, 96DPI 논리값).</summary>
-  SC_DOCK_SPLITTER_HIT = 3;
+  DOCK_SPLITTER_HIT = 3;
 
 implementation
 
@@ -150,8 +150,8 @@ begin
   FOrientation := doHorizontal;
   FResizeStyle := FDefaultResizeStyle;
   Cursor := crSizeWE;
-  Width := SC_DOCK_SPLITTER_SIZE;
-  Height := SC_DOCK_SPLITTER_SIZE;
+  Width := DOCK_SPLITTER_SIZE;
+  Height := DOCK_SPLITTER_SIZE;
 
   // 선 하나짜리라 몸통만으로는 잡기 어렵다 — 이웃 위 양옆까지 마우스 훅으로 넓힌다(TSplitter 와 같다).
   FEdgeHit := TEdgeHit.Create(Self,
@@ -161,7 +161,7 @@ begin
     end,
     function: Integer
     begin
-      Result := Sc(SC_DOCK_SPLITTER_HIT);
+      Result := Sc(DOCK_SPLITTER_HIT);
     end,
     function: Boolean
     begin
@@ -272,7 +272,7 @@ end;
 
 function TDockSplitter.HitMargin: Single;
 begin
-  Result := SC_DOCK_SPLITTER_HIT;
+  Result := DOCK_SPLITTER_HIT;
 end;
 
 procedure TDockSplitter.StartDrag;
@@ -409,7 +409,7 @@ begin
   // 주의: 몸통은 호버·끌기에도 그대로다(강조색으로 물들이지 않는다) — 잡을 수 있다는 표시는 겹쳐 띄우는
   //   회색 2px 선(UpdateEdgeLine)이 맡는다.
   var LColor: TColor;
-  SCResolveColor(ResolvedStyle(ssNormal).BorderColor, Theme('border'), LColor);
+  ResolveStyleColor(ResolvedStyle(ssNormal).BorderColor, Theme('border'), LColor);
 
   // 몸통이 곧 선이다 — 통째로 칠한다(가운데 선을 긋는 방식은 두께가 1px 이면 반 픽셀씩 번진다).
   D2D.Clear(LColor);

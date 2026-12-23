@@ -163,7 +163,7 @@ type
     /// <summary>96DPI 논리값을 이 토스트가 놓인 모니터 배율로 환산한다.</summary>
     /// <remarks>
     ///   주의: 이 창은 <c>TWinForm</c> 파생이라 <c>TCustomForm.Sc</c> 를 상속받지 못한다.
-    ///   이름만 SC 관례에 맞추고 셈은 전역 <see cref="SCScale"/> 에 맡긴다.
+    ///   이름만 SC 관례에 맞추고 셈은 전역 <see cref="ScaleToPPI"/> 에 맡긴다.
     ///   주의: <c>FPPI</c> 는 <b>이 토스트가 뜬 모니터</b>의 DPI 다 — 폼의 CurrentPPI 가 아니다.
     /// </remarks>
     function  Sc(AValue: Integer): Integer;
@@ -333,18 +333,18 @@ begin
   if FInfo.Image <> '' then
   begin
     var LBytes: TBytes;
-    if SCLoadImageSource(FInfo.Image, LBytes) then
+    if LoadImageSource(FInfo.Image, LBytes) then
     begin
-      SCDecodeImageToBuffer(LBytes, FImageW, FImageH, FImageBuf);
+      DecodeImageToBuffer(LBytes, FImageW, FImageH, FImageBuf);
     end;
   end;
 
   if FInfo.InlineImage <> '' then
   begin
     var LBytes: TBytes;
-    if SCLoadImageSource(FInfo.InlineImage, LBytes) then
+    if LoadImageSource(FInfo.InlineImage, LBytes) then
     begin
-      SCDecodeImageToBuffer(LBytes, FInlineW, FInlineH, FInlineBuf);
+      DecodeImageToBuffer(LBytes, FInlineW, FInlineH, FInlineBuf);
     end;
   end;
 
@@ -393,7 +393,7 @@ end;
 
 function TToastWindow.Sc(AValue: Integer): Integer;
 begin
-  Result := SCScale(AValue, FPPI);
+  Result := ScaleToPPI(AValue, FPPI);
 end;
 
 function TToastWindow.IconSlot: Integer;
@@ -470,7 +470,7 @@ end;
 
 procedure TToastWindow.SetFocus;
 begin
-  if not SCCanTakeFocus(Self) then
+  if not CanTakeFocus(Self) then
   begin
     Exit;
   end;
@@ -687,36 +687,36 @@ begin
   { 본문(부분 없음) — 타입 단위 캐스케이드 조회. Paint 마다 1회만 호출되므로(항목 루프 아님)
     핫패스 부담 없이 바로 써도 된다. }
   var LBaseStyle := TStyleManager.Instance.Resolve(TToastWindow, '', ssNormal, nil, 0, '');
-  SCResolveColor(LBaseStyle.Bg, Theme('surface'), ABg);
-  SCResolveColor(LBaseStyle.Fg, Theme('text'), AText);
+  ResolveStyleColor(LBaseStyle.Bg, Theme('surface'), ABg);
+  ResolveStyleColor(LBaseStyle.Fg, Theme('text'), AText);
 
   { 종류별 색 띠 — 버튼 variant(§7.1)와 같은 관용구: 종류 이름 자체를 부분(part)으로 써서
     한 겹 더 조회한다. }
   case FInfo.Kind of
     tkSuccess:
       begin
-        SCResolveColor(TStyleManager.Instance.Resolve(TToastWindow, '', ssNormal, nil, 0, 'success').BorderColor,
+        ResolveStyleColor(TStyleManager.Instance.Resolve(TToastWindow, '', ssNormal, nil, 0, 'success').BorderColor,
           Theme('status.success'), ABorder);
         AGlyph := string(#$2713);
       end;
 
     tkWarn:
       begin
-        SCResolveColor(TStyleManager.Instance.Resolve(TToastWindow, '', ssNormal, nil, 0, 'warning').BorderColor,
+        ResolveStyleColor(TStyleManager.Instance.Resolve(TToastWindow, '', ssNormal, nil, 0, 'warning').BorderColor,
           Theme('status.warning'), ABorder);
         AGlyph := '!';
       end;
 
     tkError:
       begin
-        SCResolveColor(TStyleManager.Instance.Resolve(TToastWindow, '', ssNormal, nil, 0, 'danger').BorderColor,
+        ResolveStyleColor(TStyleManager.Instance.Resolve(TToastWindow, '', ssNormal, nil, 0, 'danger').BorderColor,
           Theme('status.danger'), ABorder);
         AGlyph := string(#$2715);
       end;
 
     else  // tkInfo
       begin
-        SCResolveColor(TStyleManager.Instance.Resolve(TToastWindow, '', ssNormal, nil, 0, 'info').BorderColor,
+        ResolveStyleColor(TStyleManager.Instance.Resolve(TToastWindow, '', ssNormal, nil, 0, 'info').BorderColor,
           Theme('accent'), ABorder);
         AGlyph := 'i';
       end;
@@ -804,7 +804,7 @@ begin
     { Windows 11 알림 모양 — 배경 + 중립색 1px 테두리. 종류는 아이콘 색으로만 알린다.
       주의: 왼쪽 색 띠·종류색 테두리를 쓰지 않는다. 모서리는 창 영역(UpdateRegion)이 이미 잘라 놨다. }
     var LFrameColor: TColor;
-    SCResolveColor(TStyleManager.Instance.Resolve(TToastWindow, '', ssNormal, nil, 0, '').BorderColor,
+    ResolveStyleColor(TStyleManager.Instance.Resolve(TToastWindow, '', ssNormal, nil, 0, '').BorderColor,
       Theme('border'), LFrameColor);
     var LRadius := Sc(TToast.CornerRadius);
     if LRadius > 0 then
@@ -889,7 +889,7 @@ begin
       var LUrlW := System.Math.Min(LD2D.TextWidth(UrlCaption), LTextRight - LTextLeft);
       FUrlRect := Rect(LTextLeft, LY, LTextLeft + LUrlW, LY + LUrlH);
       var LUrlFg: TColor;
-      SCResolveColor(TStyleManager.Instance.Resolve(TToastWindow, '', ssNormal, nil, 0, 'action').Fg,
+      ResolveStyleColor(TStyleManager.Instance.Resolve(TToastWindow, '', ssNormal, nil, 0, 'action').Fg,
         Theme('accent'), LUrlFg);
       LD2D.DrawTextRect(FUrlRect, UrlCaption, taLeftJustify, LUrlFg, 1.0, 0, True);
       if FUrlHot then
@@ -925,7 +925,7 @@ begin
       FActionRect := Rect(LTextRight - LLinkW, LY + Sc(6), LTextRight, LY + Sc(6) + LLinkH);
 
       var LActionFg: TColor;
-      SCResolveColor(TStyleManager.Instance.Resolve(TToastWindow, '', ssNormal, nil, 0, 'action').Fg,
+      ResolveStyleColor(TStyleManager.Instance.Resolve(TToastWindow, '', ssNormal, nil, 0, 'action').Fg,
         Theme('accent'), LActionFg);
       LD2D.DrawTextRect(FActionRect, FInfo.ActionText, taLeftJustify, LActionFg, 1.0, 0, False);
 

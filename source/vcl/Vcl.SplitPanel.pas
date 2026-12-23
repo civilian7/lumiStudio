@@ -72,7 +72,7 @@ type
     /// <summary>헤더 스트립 표시 여부(기본 False).</summary>
     property Show: Boolean read GetShow write SetShow default False;
     /// <summary>헤더 스트립 높이(96DPI 논리 px). 기본값은 패널 제목 헤더 공용 표준(Vcl.Controls).</summary>
-    property Height: Integer read GetHeight write SetHeight default SC_PANEL_HEADER_HEIGHT;
+    property Height: Integer read GetHeight write SetHeight default PANEL_HEADER_HEIGHT;
     /// <summary>헤더 캡션 텍스트. CaptionKey 가 지정되면 언어 전환 시 덮어써집니다.</summary>
     property Caption: string read GetCaption write SetCaption;
     /// <summary>헤더 캡션 다국어 키(SLangDef). 지정 시 캡션이 지역화 문자열로 대체됩니다.</summary>
@@ -424,7 +424,7 @@ begin
   FMinPaneSize := 40;
   FBarHotZone := 8;
   FShowHeader := False;
-  FHeaderHeight := SC_PANEL_HEADER_HEIGHT;   // 패널 제목 헤더 공용 표준(Vcl.Controls)
+  FHeaderHeight := PANEL_HEADER_HEIGHT;   // 패널 제목 헤더 공용 표준(Vcl.Controls)
   FShowFooter := False;
   FFooterHeight := 24;
   FSubdivideFirst := False;
@@ -965,7 +965,7 @@ begin
   var LFooterStyle := ResolvedPartStyle('footer', ssNormal);
 
   var LFooterBg: TColor;
-  SCResolveColor(LFooterStyle.Bg, Theme('splitpanel.footer.bg'), LFooterBg);
+  ResolveStyleColor(LFooterStyle.Bg, Theme('splitpanel.footer.bg'), LFooterBg);
   AD2D.FillRect(LRect, LFooterBg);
 
   if FFooterCaption <> '' then
@@ -973,13 +973,13 @@ begin
     var LPad := MulDiv(CPadH, CurrentPPI, 96);
     AD2D.SetFont(Font.Name, Font.Size);
     var LFooterFg: TColor;
-    SCResolveColor(LFooterStyle.Fg, Theme('splitpanel.footer.fg'), LFooterFg);
+    ResolveStyleColor(LFooterStyle.Fg, Theme('splitpanel.footer.fg'), LFooterFg);
     AD2D.DrawTextRect(LRect, FFooterCaption, taLeftJustify, LFooterFg, 1.0, LPad);
   end;
 
   { 상단 divider — ::separator 오버레이 }
   var LFooterDivider: TColor;
-  SCResolveColor(ResolvedPartStyle('separator', ssNormal).BorderColor, Theme('splitpanel.divider'), LFooterDivider);
+  ResolveStyleColor(ResolvedPartStyle('separator', ssNormal).BorderColor, Theme('splitpanel.divider'), LFooterDivider);
   AD2D.DrawHLine(0, ClientWidth, LTop, LFooterDivider);
 end;
 
@@ -997,7 +997,7 @@ begin
   var LHeaderStyle := ResolvedPartStyle('header', ssNormal);
 
   var LHeaderBg: TColor;
-  SCResolveColor(LHeaderStyle.Bg, Theme('splitpanel.header.bg'), LHeaderBg);
+  ResolveStyleColor(LHeaderStyle.Bg, Theme('splitpanel.header.bg'), LHeaderBg);
   AD2D.FillRect(LRect, LHeaderBg);
 
   if FHeaderCaption <> '' then
@@ -1006,13 +1006,13 @@ begin
     AD2D.SetFont(Font.Name, Font.Size, True);
     { DrawTextRect 는 세로 중앙(PARAGRAPH_ALIGNMENT_CENTER) 정렬 — 전체 스트립 rect 전달로 중앙 배치 }
     var LHeaderFg: TColor;
-    SCResolveColor(LHeaderStyle.Fg, Theme('splitpanel.header.fg'), LHeaderFg);
+    ResolveStyleColor(LHeaderStyle.Fg, Theme('splitpanel.header.fg'), LHeaderFg);
     AD2D.DrawTextRect(LRect, FHeaderCaption, taLeftJustify, LHeaderFg, 1.0, LPad);
   end;
 
   { 하단 divider — ::separator 오버레이 }
   var LHeaderDivider: TColor;
-  SCResolveColor(ResolvedPartStyle('separator', ssNormal).BorderColor, Theme('splitpanel.divider'), LHeaderDivider);
+  ResolveStyleColor(ResolvedPartStyle('separator', ssNormal).BorderColor, Theme('splitpanel.divider'), LHeaderDivider);
   AD2D.DrawHLine(0, ClientWidth, LH - 1, LHeaderDivider);
 end;
 

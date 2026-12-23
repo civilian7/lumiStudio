@@ -39,11 +39,11 @@ end;
 
 initialization
   Descriptions[0].Res := @SDBTextEditorDescription; Descriptions[0].Name := 'SDBTextEditorDescription';
-  SCRegisterResStrings('Vcl.DBTextEditorReg', Descriptions);
+  RegisterLangStrings('Vcl.DBTextEditorReg', Descriptions);
 
 finalization
   { the strings live in this package: off the registries before it is unloaded }
   UnregisterComponentDescription(Vcl.TextEditor.DB.TDBTextEditor);
-  SCUnregisterResStrings(Descriptions);
+  UnregisterLangStrings(Descriptions);
 
 end.

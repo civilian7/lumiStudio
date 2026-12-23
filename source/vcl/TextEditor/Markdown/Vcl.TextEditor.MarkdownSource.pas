@@ -33,7 +33,7 @@ uses
 
 const
   /// <summary>마크다운 제목의 가장 깊은 단계.</summary>
-  SC_MD_HEADING_LEVELS = 6;
+  MD_HEADING_LEVELS = 6;
 
 type
   /// <summary>접기 명령의 갈래.</summary>
@@ -51,7 +51,7 @@ type
   );
 
   /// <summary>제목 단계별 색 — 인덱스 1~6.</summary>
-  TMdHeadingColors = array[1..SC_MD_HEADING_LEVELS] of TColor;
+  TMdHeadingColors = array[1..MD_HEADING_LEVELS] of TColor;
 
   /// <summary>마크다운 원문을 다루는 코드 편집기.</summary>
   /// <remarks>유닛 머리말 참조.</remarks>
@@ -70,7 +70,7 @@ type
     FFenceRoles: TArray<TMdFenceRole>;
     /// <summary><see cref="FFenceLines"/> 를 만들 때 본 원문 — 그대로면 다시 훑지 않는다.</summary>
     FFenceText: string;
-    /// <summary>앞머리가 차지한 줄 수(<see cref="SCMdFrontMatterEnd"/>). 0 = 없음.</summary>
+    /// <summary>앞머리가 차지한 줄 수(<see cref="MdFrontMatterEnd"/>). 0 = 없음.</summary>
     FFrontMatterEnd: Integer;
     FHeadingColors: TMdHeadingColors;
     /// <summary><see cref="CanFold"/>·<see cref="HasHeadings"/> 의 답(0 = 모름, 1 = 아니다, 2 = 그렇다).</summary>
@@ -312,8 +312,8 @@ uses
   System.Math,
   Winapi.Windows,       { VK_LEFT 등 }
   Vcl.WinControls,         { [SC] mbLeft — System.UITypes 의 것은 범위 열거라 이름만으로는 못 부른다 }
-  Vcl.TextEditor.BoxTable,  { SCExpandTabs·SCAlignBoxTable }
-  Vcl.Themes;              { SCBlendColor — 코드 블록 배경을 테마에서 뽑는다 }
+  Vcl.TextEditor.BoxTable,  { ExpandTabs·AlignBoxTableLines }
+  Vcl.Themes;              { BlendColor — 코드 블록 배경을 테마에서 뽑는다 }
 {$ENDREGION}
 
 const
@@ -361,7 +361,7 @@ begin
   end;
 
   { <c>#</c> 뒤에 공백이 없으면 제목이 아니다(<c>#태그</c> 같은 글자). }
-  if (Result = 0) or (Result > SC_MD_HEADING_LEVELS) or
+  if (Result = 0) or (Result > MD_HEADING_LEVELS) or
     ((Result < Length(LText)) and (LText[Result + 1] <> ' ')) then
   begin
     Result := 0;
@@ -498,7 +498,7 @@ begin
   FSyntaxHighlight := True;
   FCaretFenceOpen := -1;
 
-  for var I := 1 to SC_MD_HEADING_LEVELS do
+  for var I := 1 to MD_HEADING_LEVELS do
   begin
     FHeadingColors[I] := TColors.SysNone;
   end;
@@ -547,7 +547,7 @@ begin
   for var I := LFirst to LLast do
   begin
     var LSource := Lines[I];
-    var LFlat := SCExpandTabs(LSource, Tabs.Width);
+    var LFlat := ExpandTabs(LSource, Tabs.Width);
 
     if LFlat <> LSource then
     begin
@@ -558,7 +558,7 @@ begin
   end;
 
   var LChanged := False;
-  LLines := SCAlignBoxTable(LLines, LChanged);
+  LLines := AlignBoxTableLines(LLines, LChanged);
 
   { 탭을 편 것만으로도 바뀐 것이다 — 그대로 두면 다음에 또 어긋난다. }
   if not LChanged and not LExpanded then
@@ -935,7 +935,7 @@ begin
   { 주의: <b>되읽은 뒤 <u>이웃이 받쳐 주는 것만</u> 남기고 시작한다.</b> <c>─</c> 는 「좌우 둘 다」로
     읽히므로 — 한쪽만 그은 칸을 나타낼 글자가 유니코드에 없다 — 그대로 두면 오른쪽으로 긋고
     아래로 꺾을 때 <c>┌</c> 가 아니라 <c>┬</c> 가 서고, <b>지우기가 되돌아오지 않는다</b>. }
-  var LDirs := SCSupportedDirs(SCLineDirsOf(SCCharAtColumn(LText, ACol)),
+  var LDirs := SupportedDirs(LineDirsOf(CharAtColumn(LText, ACol)),
     BoxDrawCharAt(ALine, ACol - 1), BoxDrawCharAt(ALine, ACol + 1),
     BoxDrawCharAt(ALine - 1, ACol), BoxDrawCharAt(ALine + 1, ACol));
 
@@ -948,7 +948,7 @@ begin
     Exclude(LDirs, ADir);
   end;
 
-  var LNew := SCPutAtColumn(LText, ACol, SCLineCharOf(LDirs));
+  var LNew := PutAtColumn(LText, ACol, LineCharOf(LDirs));
 
   if LNew = LText then
   begin
@@ -979,7 +979,7 @@ begin
 
   if (ALine >= 0) and (ALine < Lines.Count) and (ACol >= 0) then
   begin
-    Result := SCCharAtColumn(Lines[ALine], ACol);
+    Result := CharAtColumn(Lines[ALine], ACol);
   end;
 end;
 
@@ -1018,7 +1018,7 @@ begin
     Exit;
   end;
 
-  var LCol := SCColumnOfCharIndex(Lines[LPos.Line], LPos.Char);
+  var LCol := ColumnOfCharIndex(Lines[LPos.Line], LPos.Char);
   var LToLine := LPos.Line;
   var LToCol := LCol;
 
@@ -1064,7 +1064,7 @@ begin
       end;
 
       BoxDrawCell(LPos.Line, LCol, ADir, not AErase);
-      BoxDrawCell(LToLine, LToCol, SCOppositeDir(ADir), not AErase);
+      BoxDrawCell(LToLine, LToCol, OppositeDir(ADir), not AErase);
     finally
       EndUndoBlock;
     end;
@@ -1075,7 +1075,7 @@ begin
 
     var LNext := TextPosition;
     LNext.Line := LToLine;
-    LNext.Char := SCCharIndexAtColumn(Lines[LToLine], LToCol);
+    LNext.Char := CharIndexAtColumn(Lines[LToLine], LToCol);
     TextPosition := LNext;
   finally
     FBoxDrawBusy := False;
@@ -1142,7 +1142,7 @@ begin
 
   if FProbeFold = 0 then
   begin
-    FProbeFold := 1 + Ord(Length(SCMdScanFoldRanges(FProbeText)) > 0);
+    FProbeFold := 1 + Ord(Length(MdScanFoldRanges(FProbeText)) > 0);
   end;
 
   Result := FProbeFold = 2;
@@ -1239,7 +1239,7 @@ begin
 
   for var I := LCaret downto 0 do
   begin
-    if SCMdIsFenceLine(Lines[I]) then
+    if MdIsFenceLine(Lines[I]) then
     begin
       LOpen := I;
 
@@ -1257,7 +1257,7 @@ begin
 
   for var I := LOpen + 1 to Lines.Count - 1 do
   begin
-    if SCMdIsFenceLine(Lines[I]) then
+    if MdIsFenceLine(Lines[I]) then
     begin
       LClose := I;
 
@@ -1297,7 +1297,7 @@ end;
 
 function TMarkdownSourceEditor.GetHeadingColor(ALevel: Integer): TColor;
 begin
-  if (ALevel < 1) or (ALevel > SC_MD_HEADING_LEVELS) then
+  if (ALevel < 1) or (ALevel > MD_HEADING_LEVELS) then
   begin
     Exit(TColors.SysNone);
   end;
@@ -1309,7 +1309,7 @@ function TMarkdownSourceEditor.GoToHeading(ANext: Boolean): Boolean;
 begin
   Result := False;
 
-  var LHeadings := SCMdScanHeadings(Text);
+  var LHeadings := MdScanHeadings(Text);
 
   if Length(LHeadings) = 0 then
   begin
@@ -1412,7 +1412,7 @@ begin
 
   { 주의: <b>편집기의 제 배경에서 뽑는다</b> — 상수 회색을 박으면 어두운 테마에서 코드 블록만
     허옇게 뜬다. 본문 색 쪽으로 아주 조금 당겨 「같은 종이에 살짝 눌린 자리」로 보이게 한다. }
-  ABackground := SCBlendColor(Colors.EditorBackground, Colors.EditorForeground, CODE_BLOCK_TINT);
+  ABackground := BlendColor(Colors.EditorBackground, Colors.EditorForeground, CODE_BLOCK_TINT);
 end;
 
 function TMarkdownSourceEditor.HasHeadings: Boolean;
@@ -1421,7 +1421,7 @@ begin
 
   if FProbeHead = 0 then
   begin
-    FProbeHead := 1 + Ord(Length(SCMdScanHeadings(FProbeText)) > 0);
+    FProbeHead := 1 + Ord(Length(MdScanHeadings(FProbeText)) > 0);
   end;
 
   Result := FProbeHead = 2;
@@ -1429,7 +1429,7 @@ end;
 
 function TMarkdownSourceEditor.Headings: TMdHeadings;
 begin
-  Result := SCMdScanHeadings(Text);
+  Result := MdScanHeadings(Text);
 end;
 
 function TMarkdownSourceEditor.InsertTable(ARows, ACols: Integer): Boolean;
@@ -1572,7 +1572,7 @@ begin
 
   FFenceText := LText;
   // [SC] 갈래까지 한 번에 훑고 「블록 안인가」는 거기서 뽑는다 — 같은 원문을 두 번 훑지 않는다.
-  FFenceRoles := SCMdScanFenceRoles(LText);
+  FFenceRoles := MdScanFenceRoles(LText);
   SetLength(FFenceLines, Length(FFenceRoles));
 
   for var I := 0 to High(FFenceRoles) do
@@ -1582,8 +1582,8 @@ begin
 
   { 주의: 밑줄식 제목도 같은 걸음에 훑는다 — 둘 다 <b>다음 줄을 봐야</b> 아는 것이라 강조 정의로는
     못 하고, 원문이 바뀌는 시점도 똑같다(두 번 훑을 이유가 없다). }
-  FSetextLines := SCMdScanSetextLines(LText);
-  FFrontMatterEnd := SCMdFrontMatterEnd(LText);
+  FSetextLines := MdScanSetextLines(LText);
+  FFrontMatterEnd := MdFrontMatterEnd(LText);
 
   { 접을 구간도 같은 원문 변화에 반응한다. }
   RebuildFoldRanges;
@@ -1608,7 +1608,7 @@ begin
       사이에 편집기가 한 글자 더 받았을 수 있다. }
     var LMax := Lines.Count - 1;
 
-    for var LRange in SCMdScanFoldRanges(FFenceText) do
+    for var LRange in MdScanFoldRanges(FFenceText) do
     begin
       if LRange.ToLine <= LMax then
       begin
@@ -1692,7 +1692,7 @@ end;
 
 procedure TMarkdownSourceEditor.SetHeadingColor(ALevel: Integer; AValue: TColor);
 begin
-  if (ALevel < 1) or (ALevel > SC_MD_HEADING_LEVELS) or (FHeadingColors[ALevel] = AValue) then
+  if (ALevel < 1) or (ALevel > MD_HEADING_LEVELS) or (FHeadingColors[ALevel] = AValue) then
   begin
     Exit;
   end;
@@ -1728,7 +1728,7 @@ begin
     으로 물을 수 있고, 밑줄 줄을 제목으로 칠하거나 가로줄로 읽는 일이 없다. }
   var LLevel: Integer;
   if (ALine > 0) and (FSetextLines[ALine - 1] > 0) and (ALine < Lines.Count) and
-    SCMdIsSetextUnderline(Lines[ALine], LLevel) then
+    MdIsSetextUnderline(Lines[ALine], LLevel) then
   begin
     Exit;
   end;
@@ -1745,7 +1745,7 @@ begin
 
   var LLevel: Integer;
 
-  if not SCMdIsSetextUnderline(Lines[ALine + 1], LLevel) then
+  if not MdIsSetextUnderline(Lines[ALine + 1], LLevel) then
   begin
     Exit;
   end;

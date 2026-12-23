@@ -95,7 +95,7 @@ type
     /// <remarks>
     ///   주의: <c>bkFrame</c>(사각 테두리)에만 적용된다 — 3D 음각/양각 모양은 두 톤의 선 쌍으로
     ///   입체를 만드는 것이라 파선을 섞으면 입체가 깨진다. 그쪽은 실선으로 그린다.
-    ///   렌더는 공용 <c>SCRenderBorderStyle</c> 을 거치므로 다른 컨트롤의 테두리와 모양이
+    ///   렌더는 공용 <c>RenderBorderStyle</c> 을 거치므로 다른 컨트롤의 테두리와 모양이
     ///   어긋나지 않는다.
     /// </remarks>
     property LineStyle: TBorderLineStyle read FLineStyle write SetLineStyle default blsSolid;
@@ -172,7 +172,7 @@ procedure TBevel.DoPaintD2D(ACanvas: TD2DCanvas);
 begin
   { 시트가 값을 주면 그것을, 없으면 기존 테마 토큰 그대로(무회귀). }
   var LBg: TColor;
-  SCResolveColor(ResolvedStyle(ssNormal).Bg, Theme('bg'), LBg);
+  ResolveStyleColor(ResolvedStyle(ssNormal).Bg, Theme('bg'), LBg);
   D2D.Clear(LBg);
 
   if FShape = bkSpacer then
@@ -182,7 +182,7 @@ begin
 
   { 2톤 색상 — 음각: 상/좌=Shadow 하/우=High. 양각: 반대 }
   var LShadow: TColor;
-  SCResolveColor(ResolvedStyle(ssNormal).BorderColor, Theme('border'), LShadow);
+  ResolveStyleColor(ResolvedStyle(ssNormal).BorderColor, Theme('border'), LShadow);
   var LHigh   := Theme('bg.input');
 
   var LTopLeft: TColor;
@@ -224,7 +224,7 @@ begin
     bkFrame:
     begin
       { 공용 렌더러를 거친다 — 다른 컨트롤의 테두리와 같은 모양(파선 간격 등)이 된다. }
-      SCRenderBorderStyle(D2D, CR, FLineStyle, LTopLeft, LW, 0, CurrentPPI, False);
+      RenderBorderStyle(D2D, CR, FLineStyle, LTopLeft, LW, 0, CurrentPPI, False);
     end;
 
     bkTopLine:

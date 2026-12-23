@@ -600,7 +600,7 @@ begin
   Result := XmlReadBuf(
     procedure (B: PWideChar; L: Integer)
     begin
-      SCXML_NodeName(ANode, B, L);
+      XML_NodeName(ANode, B, L);
     end
   );
 end;
@@ -610,7 +610,7 @@ begin
   Result := XmlReadBuf(
     procedure (B: PWideChar; L: Integer)
     begin
-      SCXML_NodeText(ANode, B, L);
+      XML_NodeText(ANode, B, L);
     end
   );
 end;
@@ -620,7 +620,7 @@ begin
   Result := XmlReadBuf(
     procedure (B: PWideChar; L: Integer)
     begin
-      SCXML_GetAttr(ANode, PWideChar(AName), B, L);
+      XML_GetAttr(ANode, PWideChar(AName), B, L);
       end
   );
 
@@ -1054,18 +1054,18 @@ var
   LText: TNode;
   LCompiled: TNode;
 begin
-  LChild := SCXML_FirstChild(AXmlParent);
-  while SCXML_NodeValid(LChild) <> 0 do
+  LChild := XML_FirstChild(AXmlParent);
+  while XML_NodeValid(LChild) <> 0 do
   begin
-    LType := SCXML_NodeType(LChild);
+    LType := XML_NodeType(LChild);
     case LType of
-      SCXML_NODE_PCDATA, SCXML_NODE_CDATA:
+      XML_NODE_PCDATA, XML_NODE_CDATA:
         begin
           LText := TNode.Create(nkText);
           LText.Text := XmlNodeText(LChild);
           ATargetParent.Children.Add(LText);
         end;
-      SCXML_NODE_ELEMENT:
+      XML_NODE_ELEMENT:
         begin
           LCompiled := CompileXmlNode(LChild);
           if LCompiled <> nil then
@@ -1076,7 +1076,7 @@ begin
         end;
       // COMMENT/PI/DECLARATION 무시
     end;
-    LChild := SCXML_NextSibling(LChild);
+    LChild := XML_NextSibling(LChild);
   end;
 end;
 
@@ -1749,10 +1749,10 @@ var
 begin
   LList := TList<TResultMapping>.Create;
   try
-    LChild := SCXML_FirstChild(ANode);
-    while SCXML_NodeValid(LChild) <> 0 do
+    LChild := XML_FirstChild(ANode);
+    while XML_NodeValid(LChild) <> 0 do
     begin
-      if (SCXML_NodeType(LChild) = SCXML_NODE_ELEMENT) and SameText(XmlNodeName(LChild), 'result') then
+      if (XML_NodeType(LChild) = XML_NODE_ELEMENT) and SameText(XmlNodeName(LChild), 'result') then
       begin
         var LMapping: TResultMapping;
         LMapping.Column := XmlAttr(LChild, 'column');
@@ -1760,7 +1760,7 @@ begin
         LMapping.FieldType := MapJavaType(XmlAttr(LChild, 'javaType'));
         LList.Add(LMapping);
       end;
-      LChild := SCXML_NextSibling(LChild);
+      LChild := XML_NextSibling(LChild);
     end;
 
     Result := LList.ToArray;
@@ -1919,23 +1919,23 @@ var
   LRc: Integer;
   LErrBuf: array[0..1023] of WideChar;
 begin
-  LDoc := SCXML_Create;
+  LDoc := XML_Create;
   if LDoc = nil then
     raise EMyBatisError.Create(SRes(@SXmlDocumentCreateFailed));
 
   try
-    LRc := SCXML_ParseString(LDoc, PWideChar(AXml));
-    if LRc <> SCXML_OK then
+    LRc := XML_ParseString(LDoc, PWideChar(AXml));
+    if LRc <> XML_OK then
     begin
       // 버퍼 크기-1 만큼만 채우게 하고 마지막 원소를 #0 로 막아 over-read 차단
-      SCXML_GetLastError(LDoc, @LErrBuf[0], Length(LErrBuf) - 1);
+      XML_GetLastError(LDoc, @LErrBuf[0], Length(LErrBuf) - 1);
       LErrBuf[High(LErrBuf)] := #0;
       raise EMyBatisError.Create(SRes(@SXmlParseError,
         [LRc, PWideChar(@LErrBuf[0])]));
     end;
 
-    LRoot := SCXML_Root(LDoc);
-    if SCXML_NodeValid(LRoot) = 0 then
+    LRoot := XML_Root(LDoc);
+    if XML_NodeValid(LRoot) = 0 then
       raise EMyBatisError.Create(SRes(@SMapperXmlRootElementMissing));
 
     LName := LowerCase(XmlNodeName(LRoot));
@@ -1943,10 +1943,10 @@ begin
     if LName = 'mapper' then
     begin
       LNamespace := XmlAttr(LRoot, 'namespace');
-      LChild := SCXML_FirstChild(LRoot);
-      while SCXML_NodeValid(LChild) <> 0 do
+      LChild := XML_FirstChild(LRoot);
+      while XML_NodeValid(LChild) <> 0 do
       begin
-        if SCXML_NodeType(LChild) = SCXML_NODE_ELEMENT then
+        if XML_NodeType(LChild) = XML_NODE_ELEMENT then
         begin
           LName := LowerCase(XmlNodeName(LChild));
           LId := XmlAttr(LChild, 'id');
@@ -1967,7 +1967,7 @@ begin
             FResultMaps.AddOrSetValue(ResolveId(LNamespace, LId), ParseResultMappings(LChild));
           end;
         end;
-        LChild := SCXML_NextSibling(LChild);
+        LChild := XML_NextSibling(LChild);
       end;
     end
     else
@@ -1975,13 +1975,13 @@ begin
     begin
       // <mapper> 래퍼 없는 단일 statement 루트 — id 는 빈 문자열(namespace 없음).
       // 최상위에 statement 엘리먼트가 하나 더 있으면 파스 오류(공백/주석 형제는 허용).
-      LSibling := SCXML_NextSibling(LRoot);
-      while (SCXML_NodeValid(LSibling) <> 0) and (SCXML_NodeType(LSibling) <> SCXML_NODE_ELEMENT) do
+      LSibling := XML_NextSibling(LRoot);
+      while (XML_NodeValid(LSibling) <> 0) and (XML_NodeType(LSibling) <> XML_NODE_ELEMENT) do
       begin
-        LSibling := SCXML_NextSibling(LSibling);
+        LSibling := XML_NextSibling(LSibling);
       end;
 
-      if SCXML_NodeValid(LSibling) <> 0 then
+      if XML_NodeValid(LSibling) <> 0 then
         raise EMyBatisError.Create(SRes(@SSingleStatementMapperMultipleRoots));
 
       LNode := TNode.Create(nkRoot);
@@ -1998,7 +1998,7 @@ begin
       raise EMyBatisError.Create(SRes(@SRootElementMustBeMapper, [XmlNodeName(LRoot)]));
     end;
   finally
-    SCXML_Destroy(LDoc);
+    XML_Destroy(LDoc);
   end;
 end;
 

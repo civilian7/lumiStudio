@@ -9,7 +9,7 @@
   자동 완성에는 없는」 문자가 반드시 생긴다.
 
   주의: <b>파일을 못 찾아도 죽지 않는다.</b> 목록이 비면 창이 빈 채로 뜰 뿐이고 편집은 그대로 된다.
-  다만 <see cref="SCSymbolDataFile"/> 로 어디를 봤는지 물어볼 수 있게 해 두었다 — 「왜 비었나」를
+  다만 <see cref="SymbolDataFile"/> 로 어디를 봤는지 물어볼 수 있게 해 두었다 — 「왜 비었나」를
   코드를 뒤지지 않고 알 수 있어야 한다.
 
   주의: <b>최근 쓴 것을 스스로 저장하지 않는다.</b> 컴포넌트가 특정 앱의 설정 저장소를 알면 그 앱
@@ -36,7 +36,7 @@ type
     Name: string;
     /// <summary>찾을 때 쓰는 낱말들(공백으로 나뉜 소문자). 이름에 없는 말을 여기에 담는다.</summary>
     Keys: string;
-    /// <summary>갈래 번호 — <see cref="SCSymbolGroupNames"/> 의 자리.</summary>
+    /// <summary>갈래 번호 — <see cref="SymbolGroupNames"/> 의 자리.</summary>
     Group: Integer;
   end;
 
@@ -56,29 +56,29 @@ type
 ///   주의: 읽기로 물으면 <b>실제로 읽은(또는 찾다 실패한) 경로</b>가 나온다 — 목록이 비었을 때
 ///   어디를 봤는지 알 수 있어야 한다.
 /// </remarks>
-function  SCSymbolDataFile: string;
+function  SymbolDataFile: string;
 
-procedure SCSymbolSetDataFile(const AValue: string);
+procedure SymbolSetDataFile(const AValue: string);
 
 /// <summary>갈래 이름들. 순서가 곧 갈래 번호다.</summary>
-function SCSymbolGroupNames: TArray<string>;
+function SymbolGroupNames: TArray<string>;
 
 /// <summary>담긴 문자 전부(갈래 순서대로).</summary>
-function SCSymbolAll: TSymbolItems;
+function SymbolAll: TSymbolItems;
 
 /// <summary>검색어와 갈래로 걸러낸 것.</summary>
 /// <param name="AFilter">공백으로 나눈 낱말 <b>전부</b>가 이름·검색어·글자 어딘가에 있어야 걸린다.
 ///   순서는 보지 않으므로 「빨강 하트」와 「하트 빨강」이 같다. 비우면 거르지 않는다.</param>
 /// <param name="AGroup">갈래 번호. 음수면 모든 갈래.</param>
-function SCSymbolMatch(const AFilter: string; AGroup: Integer = -1): TSymbolItems;
+function SymbolMatch(const AFilter: string; AGroup: Integer = -1): TSymbolItems;
 
 /// <summary>글자로 목록에서 찾는다.</summary>
 /// <returns>목록에 없으면 False(그때 <paramref name="AItem"/> 은 비어 있다).</returns>
-function SCSymbolFind(const AText: string; out AItem: TSymbolItem): Boolean;
+function SymbolFind(const AText: string; out AItem: TSymbolItem): Boolean;
 
 const
   /// <summary>이모지를 그릴 때 쓰는 글꼴. 윈도우에 늘 있는 것이라 없을 걱정은 하지 않는다.</summary>
-  SC_EMOJI_FONT = 'Segoe UI Emoji';
+  EMOJI_FONT = 'Segoe UI Emoji';
 
 /// <summary>이 글자를 <b>이모지 글꼴로 직접</b> 그려야 하는가.</summary>
 /// <remarks>
@@ -89,27 +89,27 @@ const
 ///   <para>주의: 변형 선택자(FE0F)도 같은 이유다: <c>⚠</c> 는 코드 글꼴에 있어 대체가 안 일어나고,
 ///   그림으로 그리라는 표시만 무시된다.</para>
 /// </remarks>
-function SCSymbolNeedsEmojiFont(const AText: string): Boolean;
+function SymbolNeedsEmojiFont(const AText: string): Boolean;
 
 /// <summary>모노스페이스 격자에서 <b>두 칸</b>을 차지하는 코드포인트 구간들.</summary>
 /// <remarks>
 ///   주의: 한글·한자 같은 전각과 이모지가 함께 들어 있다. <c>Vcl.TextEditor.Utils.IsWideChar</c> 가
 ///   이것으로 조회표를 짓는다 — 폭 계산이 한 곳에서 나와야 그리기·캐럿·히트테스트가 어긋나지 않는다.
 /// </remarks>
-function SCSymbolWideRanges: TCodeRanges;
+function SymbolWideRanges: TCodeRanges;
 
 /// <summary>이 글자를 방금 썼다고 알린다 — 최근 목록의 맨 앞으로 온다.</summary>
 /// <remarks>목록에 없는 글자는 무시한다.</remarks>
-procedure SCSymbolTouch(const AText: string);
+procedure SymbolTouch(const AText: string);
 
 /// <summary>최근 쓴 순서대로(가장 최근이 앞).</summary>
-function SCSymbolRecent: TSymbolItems;
+function SymbolRecent: TSymbolItems;
 
 /// <summary>최근 목록을 <b>한 문자열로</b> 꺼내고 되돌린다 — 앱이 제 설정에 저장하는 통로.</summary>
 /// <remarks>모양은 정하지 않은 것으로 다룬다. 사람이 읽거나 손으로 고칠 것이 아니다.</remarks>
-function SCSymbolRecentText: string;
+function SymbolRecentText: string;
 
-procedure SCSymbolSetRecentText(const AValue: string);
+procedure SymbolSetRecentText(const AValue: string);
 
 implementation
 
@@ -141,7 +141,7 @@ var
   { 최근 목록은 <b>글자만</b> 담는다. 항목 통째로 담으면 데이터를 고칠 때 옛 사본이 남는다. }
   GRecent: TArray<string>;
 
-{ 사전 파일을 찾는다 — 강조 정의(SCFindHighlighterFile)와 같은 차례를 따른다. }
+{ 사전 파일을 찾는다 — 강조 정의(FindHighlighterFile)와 같은 차례를 따른다. }
 function LocateDataFile: string;
 
   function Probe(const APath: string): string;
@@ -325,41 +325,41 @@ begin
   end;
 end;
 
-function SCSymbolDataFile: string;
+function SymbolDataFile: string;
 begin
   EnsureData;
 
   Result := GFile;
 end;
 
-procedure SCSymbolSetDataFile(const AValue: string);
+procedure SymbolSetDataFile(const AValue: string);
 begin
   GFile := AValue;
   GReady := False;
 end;
 
-function SCSymbolGroupNames: TArray<string>;
+function SymbolGroupNames: TArray<string>;
 begin
   EnsureData;
 
   Result := GGroups;
 end;
 
-function SCSymbolAll: TSymbolItems;
+function SymbolAll: TSymbolItems;
 begin
   EnsureData;
 
   Result := GItems;
 end;
 
-function SCSymbolWideRanges: TCodeRanges;
+function SymbolWideRanges: TCodeRanges;
 begin
   EnsureData;
 
   Result := GWide;
 end;
 
-function SCSymbolNeedsEmojiFont(const AText: string): Boolean;
+function SymbolNeedsEmojiFont(const AText: string): Boolean;
 begin
   Result := False;
 
@@ -382,7 +382,7 @@ begin
   end;
 end;
 
-function SCSymbolMatch(const AFilter: string; AGroup: Integer = -1): TSymbolItems;
+function SymbolMatch(const AFilter: string; AGroup: Integer = -1): TSymbolItems;
 begin
   EnsureData;
 
@@ -417,7 +417,7 @@ begin
   end;
 end;
 
-function SCSymbolFind(const AText: string; out AItem: TSymbolItem): Boolean;
+function SymbolFind(const AText: string; out AItem: TSymbolItem): Boolean;
 begin
   EnsureData;
 
@@ -436,13 +436,13 @@ begin
   Result := False;
 end;
 
-procedure SCSymbolTouch(const AText: string);
+procedure SymbolTouch(const AText: string);
 begin
   EnsureData;
 
   var LItem := Default(TSymbolItem);
 
-  if not SCSymbolFind(AText, LItem) then
+  if not SymbolFind(AText, LItem) then
   begin
     Exit;
   end;
@@ -460,7 +460,7 @@ begin
   GRecent := LNew;
 end;
 
-function SCSymbolRecent: TSymbolItems;
+function SymbolRecent: TSymbolItems;
 begin
   EnsureData;
 
@@ -471,19 +471,19 @@ begin
     var LItem := Default(TSymbolItem);
 
     { 사전에서 빠진 글자는 내지 않는다 — 옛 설정에 남아 있을 수 있다. }
-    if SCSymbolFind(LText, LItem) then
+    if SymbolFind(LText, LItem) then
     begin
       Result := Result + [LItem];
     end;
   end;
 end;
 
-function SCSymbolRecentText: string;
+function SymbolRecentText: string;
 begin
   Result := string.Join(RECENT_SEP, GRecent);
 end;
 
-procedure SCSymbolSetRecentText(const AValue: string);
+procedure SymbolSetRecentText(const AValue: string);
 begin
   GRecent := nil;
 

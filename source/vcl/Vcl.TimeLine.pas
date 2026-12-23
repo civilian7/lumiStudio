@@ -928,7 +928,7 @@ begin
   if FHoverIndex >= 0 then
   begin
     FHoverIndex := -1;
-    ChangeHotPart(SCNoPart);
+    ChangeHotPart(NO_PART);
     Invalidate;
   end;
 end;
@@ -1024,7 +1024,7 @@ begin
             비쳐 링이 아니라 옅은 원이 된다. }
         D2D.FillCircle(ACX, ACY, LR, AColor, AAlpha);
         var LRingBg: TColor;
-        SCResolveColor(ResolvedStyle(ssNormal).Bg, Theme('bg'), LRingBg);
+        ResolveStyleColor(ResolvedStyle(ssNormal).Bg, Theme('bg'), LRingBg);
         D2D.FillCircle(ACX, ACY, LR - Max(1, LR div 2), LRingBg);
       end;
   else
@@ -1069,7 +1069,7 @@ begin
   { Color.Value=0 → 캐스케이드 ::chip(마커 점도 배지와 같은 개념) 우선, 미지정 시 테마 accent }
   if AItem.Color.Value = 0 then
   begin
-    SCResolveColor(ResolvedPartStyle('chip', ssNormal).Bg, Theme('accent'), Result);
+    ResolveStyleColor(ResolvedPartStyle('chip', ssNormal).Bg, Theme('accent'), Result);
   end
   else
   begin
@@ -1173,7 +1173,7 @@ begin
   if LNewHover <> FHoverIndex then
   begin
     FHoverIndex := LNewHover;
-    ChangeHotPart(LNewHover);   { 항목 인덱스가 곧 부분 ID — "없음"인 -1 이 SCNoPart 와 맞는다 }
+    ChangeHotPart(LNewHover);   { 항목 인덱스가 곧 부분 ID — "없음"인 -1 이 NO_PART 와 맞는다 }
     Invalidate;
 
     var LHandler := FOnItemHover;
@@ -1193,7 +1193,7 @@ begin
   { 콘텐츠 배경 — 스타일 Bg 우선, 미지정 시 Theme('bg') }
   var LStyle := ResolvedStyle(ssNormal);
   var LBgCol: TColor;
-  if SCResolveColor(LStyle.Bg, SC_STYLE_TRANSPARENT, LBgCol) then
+  if ResolveStyleColor(LStyle.Bg, STYLE_TRANSPARENT, LBgCol) then
   begin
     D2D.FillRect(ClientRect, LBgCol);
   end
@@ -1227,7 +1227,7 @@ begin
 
   { 테두리 — 본체 Bg 를 해석할 때 쓴 LStyle 을 재사용 }
   var LBorderCol: TColor;
-  SCResolveColor(LStyle.BorderColor, Theme('border'), LBorderCol);
+  ResolveStyleColor(LStyle.BorderColor, Theme('border'), LBorderCol);
   D2D.DrawRect(ClientRect, LBorderCol, 0.6);
 
   { 오버레이 스크롤바 }
@@ -1275,14 +1275,14 @@ begin
   { 제목/보조 텍스트 색 — 행마다 상태가 같으므로 1회씩만 해석해 재사용 }
   var LTitleFg: TColor;
   var LDescFg: TColor;
-  SCResolveColor(ResolvedPartStyle('item', ssNormal).Fg, Theme('text'), LTitleFg);
-  SCResolveColor(ResolvedPartStyle('accessory', ssNormal).Fg, Theme('text.secondary'), LDescFg);
+  ResolveStyleColor(ResolvedPartStyle('item', ssNormal).Fg, Theme('text'), LTitleFg);
+  ResolveStyleColor(ResolvedPartStyle('accessory', ssNormal).Fg, Theme('text.secondary'), LDescFg);
 
   { 선택/호버 행 배경(옅게) }
   if AIndex = FSelectedIndex then
   begin
     var LSelBg: TColor;
-    SCResolveColor(ResolvedPartStyle('item', ssSelected).Bg, Theme('accent'), LSelBg);
+    ResolveStyleColor(ResolvedPartStyle('item', ssSelected).Bg, Theme('accent'), LSelBg);
 
     { 주의: 포커스가 없으면 강조를 죽인다(Windows 표준) — 그대로 진하면 키보드가 지금 어디로
       가는지 알 수 없다. 지우지는 않는다(선택 자리는 여전히 읽혀야 한다). }
@@ -1307,7 +1307,7 @@ begin
     if LHoverT > 0.001 then
     begin
       var LHoverBg: TColor;
-      SCResolveColor(ResolvedPartStyle('item', ssHover).Bg, Theme('accent'), LHoverBg);
+      ResolveStyleColor(ResolvedPartStyle('item', ssHover).Bg, Theme('accent'), LHoverBg);
       D2D.FillRect(Rect(1, ATop, LRight, LBottom), LHoverBg, 0.08 * LHoverT);
     end;
   end;
@@ -1326,7 +1326,7 @@ begin
   PaintMarker(LAxisX, LCenterY, LMarkerCol, LItem.Shape, LAlpha);
   if LItem.IconName <> '' then
   begin
-    var LIcon := SCItemIcon(nil, -1, LItem.IconName);
+    var LIcon := ItemIcon(nil, -1, LItem.IconName);
     if LIcon <> nil then
     begin
       var LIconSz := FMarkerRadius * 2;
@@ -1741,7 +1741,7 @@ begin
       다르게 동작하고, 선택 통지도 반쪽이 된다. }
     var LFirst := 0;
     var LLast := LCount - 1;
-    if not SCUIAEmitAll(LCount) then
+    if not UIAEmitAll(LCount) then
     begin
       LFirst := RowIndexAt(ScrollTop);
       if LFirst < 0 then

@@ -277,7 +277,7 @@ begin
 
   { 배경 — transparent 스타일이면 채우지 않음(미설정이면 Color 폴백 = 회귀 0) }
   var LBg: TColor;
-  if SCResolveColor(LStyle.Bg, Color, LBg) then
+  if ResolveStyleColor(LStyle.Bg, Color, LBg) then
   begin
     { 라운드 테두리면 배경도 라운드로 채운다. 사각으로 채우면 반지름 바깥의
       모서리 삼각형까지 배경색이 덮어, 부모색이 다를 때 모서리가 각져 보이고
@@ -314,10 +314,10 @@ begin
     end;
 
     var LBorderCol: TColor;
-    if SCResolveColor(LStyle.BorderColor, LFallback, LBorderCol) then
+    if ResolveStyleColor(LStyle.BorderColor, LFallback, LBorderCol) then
     begin
       DrawBorderEdgeLines(LBorderCol,
-        SCPickFloat(LStyle.BorderWidth, MulDiv(Border.Width, CurrentPPI, 96)));
+        PickFloat(LStyle.BorderWidth, MulDiv(Border.Width, CurrentPPI, 96)));
     end;
   end;
 end;
@@ -465,7 +465,7 @@ begin
   { 스타일 시트 Bg 지정 시 교체(미지정이면 LBg 폴백) }
   var LStyle := ResolvedStyle(ssNormal);
   var LBgOut: TColor;
-  if SCResolveColor(LStyle.Bg, LBg, LBgOut) then
+  if ResolveStyleColor(LStyle.Bg, LBg, LBgOut) then
   begin
     D2D.Clear(LBgOut);
   end;

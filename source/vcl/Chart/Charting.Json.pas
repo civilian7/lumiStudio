@@ -568,7 +568,7 @@ begin
         남지 않는다. 실제로 System.Json 전환 때 표본 두 개가 그렇게 조용히 죽어 있었고,
         황금 기준선이 아니었으면 못 찾았다.
         원인을 볼 때는 <c>-DCP_JSON_DEBUG_RAISE</c> 로 빌드해 예외를 그대로 올린다. }
-      {$IFDEF CP_JSON_DEBUG_RAISE}
+      {$IFDEF CHART_JSON_DEBUG_RAISE}
       raise;
       {$ENDIF}
       // 관용 파싱 계약("미지원/비정형 속성은 무시, 실패 시 빈 figure") — 편집 중인 JSON 이

@@ -478,7 +478,7 @@ begin
   if LIdx <> FTabIndex then
   begin
     TabIndex := LIdx;
-    SCDesignModified(Self);
+    DesignModified(Self);
   end;
 end;
 
@@ -836,7 +836,7 @@ begin
   begin
     FHotIndex := -1;
     FHotBtn := -1;
-    ChangeHotPart(SCNoPart);
+    ChangeHotPart(NO_PART);
     { 주의: 나가면 힌트도 거둔다 — 남겨 두면 다른 컨트롤 위에서 옛 탭 이름이 뜬다. }
     UpdateHotHint;
     Invalidate;
@@ -853,7 +853,7 @@ begin
 
   { 배경 box — 미지정 시 기존 Theme('tab.bar') 폴백 = 회귀 0 }
   var LCtrlBg: TColor;
-  if SCResolveColor(LStyleNormal.Bg, Theme('tab.bar'), LCtrlBg) then
+  if ResolveStyleColor(LStyleNormal.Bg, Theme('tab.bar'), LCtrlBg) then
   begin
     D2D.FillRect(ClientRect, LCtrlBg);
   end;
@@ -933,7 +933,7 @@ begin
       begin
         { 활성 탭 텍스트 — ssSelected 스타일(미지정 시 테마 text 폴백) }
         var LSelFg: TColor;
-        if not SCResolveColor(LStyleSelected.Fg, Theme('text'), LSelFg) then
+        if not ResolveStyleColor(LStyleSelected.Fg, Theme('text'), LSelFg) then
         begin
           LSelFg := Theme('text');
         end;
@@ -944,7 +944,7 @@ begin
           주의: 이 호출이 없으면 tsFlat/tsUnderline 에서 선택 탭이 글자색으로만 갈려 사실상
             표시되지 않는다. }
         var LAccent: TColor;
-        SCResolveColor(LStyleSelected.BorderColor, Theme('accent'), LAccent);
+        ResolveStyleColor(LStyleSelected.BorderColor, Theme('accent'), LAccent);
         TTabStyleRenderer.PaintAccent(D2D, LRect, FTabStyle, LShape, LAccent, Sc(FTabPadding));
 
         { 켜 두면 키보드로 왔을 때 어느 탭에 있는지 점선으로 보여 준다. 기본은 끔
@@ -960,7 +960,7 @@ begin
       begin
         { 비활성 탭 — ssNormal 텍스트색(미지정 시 기존 Theme('text') 폴백 = 회귀 0) }
         var LNormFg: TColor;
-        if not SCResolveColor(LStyleNormal.Fg, Theme('text.secondary'), LNormFg) then
+        if not ResolveStyleColor(LStyleNormal.Fg, Theme('text.secondary'), LNormFg) then
         begin
           LNormFg := Theme('text.secondary');
         end;
@@ -979,7 +979,7 @@ begin
      or ((FTabStyle in [tsRounded, tsCompact, tsTrapezoid]) and FBaseLine) then
   begin
     var LBaseClr: TColor;
-    SCResolveColor(LStyleNormal.BorderColor, Theme('border'), LBaseClr);
+    ResolveStyleColor(LStyleNormal.BorderColor, Theme('border'), LBaseClr);
 
     { 콘텐츠와 맞닿는 변 — 띠가 아래에 있으면 위쪽이다. }
     var LBaseY := 0;
@@ -1130,7 +1130,7 @@ begin
   begin
     FHotIndex := LNewHot;
     FHotBtn := LNewBtn;
-    ChangeHotPart(LNewHot);   { 탭 인덱스가 곧 부분 ID — "없음"인 -1 이 SCNoPart 와 맞는다 }
+    ChangeHotPart(LNewHot);   { 탭 인덱스가 곧 부분 ID — "없음"인 -1 이 NO_PART 와 맞는다 }
     UpdateHotHint;
     Invalidate;
   end;

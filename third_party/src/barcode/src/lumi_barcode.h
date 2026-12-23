@@ -1,4 +1,4 @@
-/* sc_barcode — libzint 얇은 셰임의 공개 헤더.
+/* lumi_barcode — libzint 얇은 셰임의 공개 헤더.
  *
  * 설계: docs/superpowers/specs/2026-08-10-barcode-zint-design.md
  *
@@ -11,41 +11,41 @@
  *   즉 기본 scale=1.0 에서 1 모듈 = 2 단위다. 이 셰임이 2 로 나눠 모듈 격자로 정규화한다.
  *   델파이가 "모듈 몇 개짜리 바"인지 정수로 알아야 정수 픽셀 스냅이 성립하기 때문이다.
  */
-#ifndef SC_BARCODE_H
-#define SC_BARCODE_H
+#ifndef LUMI_BARCODE_H
+#define LUMI_BARCODE_H
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-#ifdef SC_BARCODE_EXPORTS
-#  define SC_BC_API __declspec(dllexport)
+#ifdef LUMI_BARCODE_EXPORTS
+#  define LUMI_BC_API __declspec(dllexport)
 #else
-#  define SC_BC_API __declspec(dllimport)
+#  define LUMI_BC_API __declspec(dllimport)
 #endif
 
-#define SC_BC_ERRMSG_LEN 256
+#define LUMI_BC_ERRMSG_LEN 256
 
 /* --- 기하(전부 모듈 단위) ------------------------------------------------ */
 
 typedef struct {
     float x, y;         /* 좌상단 */
     float w, h;
-} sc_bc_rect;
+} lumi_bc_rect;
 
 /* MaxiCode 전용 — 육각형 모듈 */
 typedef struct {
     float cx, cy;       /* 중심 */
     float diameter;     /* 짧은(최소) 지름 */
     int   rotation;     /* 0/90/180/270 */
-} sc_bc_hexagon;
+} lumi_bc_hexagon;
 
 /* MaxiCode 중앙 과녁 등 */
 typedef struct {
     float cx, cy;
     float diameter;
     float width;        /* 둘레 두께. 0 이면 채움 */
-} sc_bc_circle;
+} lumi_bc_circle;
 
 /* HRT(사람이 읽는 텍스트) */
 typedef struct {
@@ -54,7 +54,7 @@ typedef struct {
     int   halign;       /* 0=가운데 1=왼쪽 2=오른쪽 */
     int   rotation;
     int   text_offset;  /* 아래 text_pool 안의 바이트 오프셋(UTF-8, NUL 종결) */
-} sc_bc_text;
+} lumi_bc_text;
 
 typedef struct {
     float width, height;        /* 전체 크기(모듈 단위) */
@@ -64,15 +64,15 @@ typedef struct {
     int circle_count;
     int text_count;
 
-    const sc_bc_rect*    rects;
-    const sc_bc_hexagon* hexagons;
-    const sc_bc_circle*  circles;
-    const sc_bc_text*    texts;
-    const char*          text_pool;   /* sc_bc_text.text_offset 이 가리키는 UTF-8 풀 */
+    const lumi_bc_rect*    rects;
+    const lumi_bc_hexagon* hexagons;
+    const lumi_bc_circle*  circles;
+    const lumi_bc_text*    texts;
+    const char*          text_pool;   /* lumi_bc_text.text_offset 이 가리키는 UTF-8 풀 */
 
     int rows, columns;          /* 2D 모듈 격자. 1D 는 rows=1 */
     int encoded_len;            /* zint 가 실제로 인코딩한 바이트 수 */
-} sc_bc_result;
+} lumi_bc_result;
 
 /* --- 입력 옵션 ------------------------------------------------------------ */
 
@@ -100,36 +100,36 @@ typedef struct {
      * zint 의 symbol->primary 는 128바이트 고정이라 그보다 길면 잘리는 대신 오류로 낸다 —
      * 조용히 자르면 다른 코드가 인코딩되고도 성공으로 보인다. */
     const char* primary;
-} sc_bc_options;
+} lumi_bc_options;
 
 /* --- API ------------------------------------------------------------------ */
 
 /* 인코딩. 성공 0, 그 외 zint 오류코드(>= 2 는 실패, 1~4 경고).
  * 실패해도 errmsg 는 채운다(비어 있지 않음). *out 은 성공 시에만 설정된다. */
-SC_BC_API int __cdecl sc_bc_encode(int symbology,
+LUMI_BC_API int __cdecl lumi_bc_encode(int symbology,
                                    const unsigned char* data, int len,
-                                   const sc_bc_options* opt,
-                                   sc_bc_result** out,
+                                   const lumi_bc_options* opt,
+                                   lumi_bc_result** out,
                                    char* errmsg, int errmsg_len);
 
-/* sc_bc_encode 가 돌려준 결과를 해제한다. NULL 허용. */
-SC_BC_API void __cdecl sc_bc_free(sc_bc_result* r);
+/* lumi_bc_encode 가 돌려준 결과를 해제한다. NULL 허용. */
+LUMI_BC_API void __cdecl lumi_bc_free(lumi_bc_result* r);
 
 /* 이 DLL 이 감싼 zint 버전 문자열("2.16.0"). 정적 저장소 — 해제 금지. */
-SC_BC_API const char* __cdecl sc_bc_version(void);
+LUMI_BC_API const char* __cdecl lumi_bc_version(void);
 
 /* 지정 zint 심볼로지 id 를 이 빌드가 지원하는지. 지원하면 1. */
-SC_BC_API int __cdecl sc_bc_symbology_supported(int symbology);
+LUMI_BC_API int __cdecl lumi_bc_symbology_supported(int symbology);
 
 /* 심볼로지 능력 비트(ZINT_CAP_* 를 그대로 돌려준다). 지원하지 않는 id 면 0.
    주의: "이 심볼로지가 매트릭스인가" 같은 판정을 호출부가 목록으로 갖지 않게 하려는 것이다 —
    zint 가 아는 것을 zint 에게 묻는다. */
-SC_BC_API unsigned int __cdecl sc_bc_symbology_caps(int symbology);
+LUMI_BC_API unsigned int __cdecl lumi_bc_symbology_caps(int symbology);
 
 /* --- 판독 (zxing-cpp) ------------------------------------------------------ */
 
 /* 이 DLL 이 감싼 zxing-cpp 버전 문자열("2.3.0"). 정적 저장소 — 해제 금지. */
-SC_BC_API const char* __cdecl sc_bc_reader_version(void);
+LUMI_BC_API const char* __cdecl lumi_bc_reader_version(void);
 
 /* 찾을 심볼로지 비트마스크. 0 이면 DataMatrix 만 본다(우리 기본 용도).
    주의: 전부 켜면 느려지고 <b>오탐이 생긴다</b> — 본문 글자 뭉치를 1D 로 읽는 일이 있다.
@@ -137,23 +137,23 @@ SC_BC_API const char* __cdecl sc_bc_reader_version(void);
      떨어진다. 빈 집합을 그대로 넘기면 zxing 이 "제한 없음"으로 읽어 전 심볼로지를
      뒤지기 때문이다 — 잘못 부른 호출을 가장 느리고 오탐 많은 경로로 보내느니
      기본 용도로 떨어뜨린다. */
-#define SC_BC_SYM_DATAMATRIX 0x0001u
-#define SC_BC_SYM_QRCODE     0x0002u
-#define SC_BC_SYM_AZTEC      0x0004u
-#define SC_BC_SYM_PDF417     0x0008u
-#define SC_BC_SYM_CODE128    0x0010u
-#define SC_BC_SYM_CODE39     0x0020u
-#define SC_BC_SYM_EAN13      0x0040u
-#define SC_BC_SYM_EAN8       0x0080u
+#define LUMI_BC_SYM_DATAMATRIX 0x0001u
+#define LUMI_BC_SYM_QRCODE     0x0002u
+#define LUMI_BC_SYM_AZTEC      0x0004u
+#define LUMI_BC_SYM_PDF417     0x0008u
+#define LUMI_BC_SYM_CODE128    0x0010u
+#define LUMI_BC_SYM_CODE39     0x0020u
+#define LUMI_BC_SYM_EAN13      0x0040u
+#define LUMI_BC_SYM_EAN8       0x0080u
 
 /* 판독 옵션 플래그. */
 /* 회전·반전까지 뒤진다. 느리지만 사진 판정에는 켠다. */
-#define SC_BC_READ_TRY_HARDER   0x0001u
+#define LUMI_BC_READ_TRY_HARDER   0x0001u
 /* 한 장에서 여러 개를 찾는다. 끄면 처음 하나에서 멈춘다. */
-#define SC_BC_READ_MULTI        0x0002u
+#define LUMI_BC_READ_MULTI        0x0002u
 /* 주의: <b>찾았으나 못 푼</b> 심볼도 돌려준다(ok=0, 위치는 채워짐).
    이것이 있어야 "모듈이 1.4픽셀이라 못 읽었다"를 말할 수 있다. */
-#define SC_BC_READ_RETURN_ERRORS 0x0004u
+#define LUMI_BC_READ_RETURN_ERRORS 0x0004u
 
 /* 읽힌 심볼 하나.
  *
@@ -181,9 +181,9 @@ SC_BC_API const char* __cdecl sc_bc_reader_version(void);
  *     sizeof         88     76
  */
 typedef struct {
-    /* 성공하면 1. SC_BC_READ_RETURN_ERRORS 로 돌려받은 실패 심볼은 0. */
+    /* 성공하면 1. LUMI_BC_READ_RETURN_ERRORS 로 돌려받은 실패 심볼은 0. */
     int          ok;
-    /* SC_BC_SYM_* 중 하나. 위 목록에 없는 심볼로지면 0. */
+    /* LUMI_BC_SYM_* 중 하나. 위 목록에 없는 심볼로지면 0. */
     unsigned int symbology;
     /* 주의: 원시 바이트 — <b>UUID 는 16바이트 이진</b>이라 문자열로만 주면 못 쓴다.
        ok=0 이면 len=0. 결과 블록이 소유한다. */
@@ -224,32 +224,32 @@ typedef struct {
          0 이 나왔는데 모듈 픽셀이 필요하면 corner 두 점 거리를 <b>발행 때 쓴
          모듈 수</b>로 부르는 쪽이 나눈다. */
     float        module_px;
-} sc_bc_symbol;
+} lumi_bc_symbol;
 
-/* 판독 결과. sc_bc_read_free 로 해제한다. */
+/* 판독 결과. lumi_bc_read_free 로 해제한다. */
 typedef struct {
     int                 count;
-    const sc_bc_symbol* symbols;
-} sc_bc_read_result;
+    const lumi_bc_symbol* symbols;
+} lumi_bc_read_result;
 
 /* 회색조 버퍼에서 심볼을 읽는다.
  *   gray    : 8비트 회색조. 0=검정.
  *   stride  : 한 행의 바이트 수. 0 이면 width 로 본다.
- *   symbologies : SC_BC_SYM_* 비트마스크. 0 이면 DataMatrix 만.
- *   flags   : SC_BC_READ_* 비트마스크.
+ *   symbologies : LUMI_BC_SYM_* 비트마스크. 0 이면 DataMatrix 만.
+ *   flags   : LUMI_BC_READ_* 비트마스크.
  * 성공(0개를 찾은 것 포함) 0, 인자 오류 -1, 내부 실패 -2.
  * *out 은 성공 시에만 설정된다. 실패해도 errmsg 는 채운다. */
-SC_BC_API int __cdecl sc_bc_read(const unsigned char* gray,
+LUMI_BC_API int __cdecl lumi_bc_read(const unsigned char* gray,
                                  int width, int height, int stride,
                                  unsigned int symbologies,
                                  unsigned int flags,
-                                 sc_bc_read_result** out,
+                                 lumi_bc_read_result** out,
                                  char* errmsg, int errmsg_len);
 
-/* sc_bc_read 가 돌려준 결과를 해제한다. NULL 허용. */
-SC_BC_API void __cdecl sc_bc_read_free(sc_bc_read_result* r);
+/* lumi_bc_read 가 돌려준 결과를 해제한다. NULL 허용. */
+LUMI_BC_API void __cdecl lumi_bc_read_free(lumi_bc_read_result* r);
 
-/* 이 DLL 이 쓰는 sc_bc_symbol 의 sizeof (x64 88, x86 76).
+/* 이 DLL 이 쓰는 lumi_bc_symbol 의 sizeof (x64 88, x86 76).
  *
  * 주의: <b>호출자가 로드 직후 자기 것과 대조하라고 둔 것이다.</b> 위 오프셋 표는
  *   <b>소스에 박힌 숫자</b>라, 호출자가 컴파일 때 그것과 자기 레이아웃을 맞춰 봐야
@@ -261,10 +261,10 @@ SC_BC_API void __cdecl sc_bc_read_free(sc_bc_read_result* r);
  *
  * 주의: <b>옛 DLL 에는 없는 export 다.</b> 동적 로드하는 호출자는 이름이 없으면 그냥
  *   건너뛴다(필수가 아니다). 있으면 다르면 <b>한 번이라도 부르기 전에</b> 멈춘다. */
-SC_BC_API unsigned int __cdecl sc_bc_symbol_size(void);
+LUMI_BC_API unsigned int __cdecl lumi_bc_symbol_size(void);
 
 #ifdef __cplusplus
 }
 #endif
 
-#endif /* SC_BARCODE_H */
+#endif /* LUMI_BARCODE_H */

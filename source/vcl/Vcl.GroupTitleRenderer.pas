@@ -123,15 +123,15 @@ type
 
 const
   /// <summary>캡션 좌우 안쪽 여백(96DPI 논리 px) — 정렬이 왼쪽/오른쪽일 때 가장자리와의 간격.</summary>
-  SC_GROUP_TITLE_PAD = 10;
+  GROUP_TITLE_PAD = 10;
   /// <summary>캡션 배경이 테두리 선을 끊을 때 텍스트 좌우로 더 칠하는 여유(96DPI 논리 px).</summary>
-  SC_GROUP_TITLE_GAP = 4;
+  GROUP_TITLE_GAP = 4;
   /// <summary>글꼴 메트릭을 못 구할 때 쓰는 띠 높이 기본값(96DPI 논리 px).</summary>
-  SC_GROUP_TITLE_H = 18;
+  GROUP_TITLE_H = 18;
   /// <summary><c>gtsDivider</c> 의 선 굵기(96DPI 논리 px). 점선이라 1px 은 안 보이고 3px 은 무겁다.</summary>
-  SC_GROUP_DIVIDER_WIDTH = 2;
+  GROUP_DIVIDER_WIDTH = 2;
   /// <summary><c>gtsDivider</c> 의 선 불투명도 — 입력칸 테두리보다 흐리게.</summary>
-  SC_GROUP_DIVIDER_ALPHA = 0.35;
+  GROUP_DIVIDER_ALPHA = 0.35;
 
 implementation
 
@@ -184,7 +184,7 @@ begin
   end
   else
   begin
-    Result := MulDiv(SC_GROUP_TITLE_H, AParams.PPI, 96);
+    Result := MulDiv(GROUP_TITLE_H, AParams.PPI, 96);
   end;
 end;
 
@@ -225,7 +225,7 @@ begin
   end;
 
   { 다른 입력 컨트롤(에디트·콤보)과 같은 모서리 반경 — 테마 metric(radius.md) }
-  AD2D.DrawRoundRectOutline(LRect, SCControlRadius(-1, AParams.PPI), AParams.BorderColor, 1.0, ABorderWidth);
+  AD2D.DrawRoundRectOutline(LRect, ControlRadius(-1, AParams.PPI), AParams.BorderColor, 1.0, ABorderWidth);
 end;
 
 class procedure TGroupTitleRenderer.PaintTitle(AD2D: TD2DCanvas; const ABounds: TRect;
@@ -244,8 +244,8 @@ begin
   AD2D.SetFont(AParams.FontName, AParams.FontSize, AParams.Bold);
 
   var LBandH := BandHeight(AD2D, AParams);
-  var LPad := MulDiv(SC_GROUP_TITLE_PAD, AParams.PPI, 96);
-  var LGap := MulDiv(SC_GROUP_TITLE_GAP, AParams.PPI, 96);
+  var LPad := MulDiv(GROUP_TITLE_PAD, AParams.PPI, 96);
+  var LGap := MulDiv(GROUP_TITLE_GAP, AParams.PPI, 96);
   var LTextW := AD2D.TextWidth(AParams.Text);
 
   { 캡션 x — 정렬에 따라 결정. 가운데/오른쪽은 텍스트 폭이 있어야 계산되므로 여기서 처리한다. }
@@ -308,19 +308,19 @@ begin
           LLeft := ABounds.Left;
           LRight := ABounds.Right;
         end;
-        var LWidth := MulDiv(SC_GROUP_DIVIDER_WIDTH, AParams.PPI, 96);
-        var LStroke := SCDashStroke([1, 1.5]);
+        var LWidth := MulDiv(GROUP_DIVIDER_WIDTH, AParams.PPI, 96);
+        var LStroke := DashStroke([1, 1.5]);
         LStroke.StartCap := csRound;
         LStroke.EndCap := csRound;
         if LX - LGap > LLeft then
         begin
-          AD2D.DrawLineEx(LLeft, LY, LX - LGap, LY, AParams.BorderColor, LStroke, SC_GROUP_DIVIDER_ALPHA, LWidth);
+          AD2D.DrawLineEx(LLeft, LY, LX - LGap, LY, AParams.BorderColor, LStroke, GROUP_DIVIDER_ALPHA, LWidth);
         end;
 
         if LX + LTextW + LGap < LRight then
         begin
           AD2D.DrawLineEx(LX + LTextW + LGap, LY, LRight, LY, AParams.BorderColor, LStroke,
-            SC_GROUP_DIVIDER_ALPHA, LWidth);
+            GROUP_DIVIDER_ALPHA, LWidth);
         end;
       end;
   end;

@@ -245,7 +245,7 @@ static std::wstring SafeToWide(const char* AMsg)
 
 void SetErrorFromConn(PgDB* ADB, PGconn* AConn)
 {
-    ADB->lastErrorCode = SCPG_ERROR;
+    ADB->lastErrorCode = LumiPgsql_ERROR;
     const char* LMsg = PQerrorMessage(AConn);
     ADB->lastError = SafeToWide(LMsg);
     /* Trim trailing newline */
@@ -256,7 +256,7 @@ void SetErrorFromConn(PgDB* ADB, PGconn* AConn)
 
 void SetErrorFromResult(PgDB* ADB, PGresult* ARes)
 {
-    ADB->lastErrorCode = SCPG_ERROR;
+    ADB->lastErrorCode = LumiPgsql_ERROR;
     const char* LMsg = PQresultErrorMessage(ARes);
     ADB->lastError = SafeToWide(LMsg);
     while (!ADB->lastError.empty() && (ADB->lastError.back() == L'\n' || ADB->lastError.back() == L'\r'))

@@ -106,7 +106,7 @@ begin
     LRec.ShowBackground := True;
     LRec.BackgroundColor := ParseColor(
       JStrOrDef(ASeries, 'backgroundStyle.color', 'rgba(180,180,180,0.2)'),
-      SCArgb($33B4B4B4));
+      Argb($33B4B4B4));
   end;
 
   ACtx.BarList.Add(LRec);   // bar 는 스택 처리 위해 지연
@@ -128,8 +128,8 @@ begin
       var LTA := ACtx.Figure.AddArea(LPX, LPY, LRec.Name);
       // areaStyle.opacity(기본 0.7) 를 채움 알파로. 선은 불투명.
       var LAlphaP := Round(EnsureRange(LRec.AreaOpacity, 0, 1) * 255);
-      LTA.Fill.Color := SCArgb((LRec.Color.Value and $00FFFFFF) or (Cardinal(LAlphaP) shl 24));
-      LTA.Line.Color := SCArgb((LRec.Color.Value and $00FFFFFF) or $FF000000);
+      LTA.Fill.Color := Argb((LRec.Color.Value and $00FFFFFF) or (Cardinal(LAlphaP) shl 24));
+      LTA.Line.Color := Argb((LRec.Color.Value and $00FFFFFF) or $FF000000);
       LTA.Smooth := LRec.Smooth;
       if LRec.Gradient then
       begin

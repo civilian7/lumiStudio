@@ -222,7 +222,7 @@ type
     ///   이 항목을 고를 때 발생합니다. 디자이너에서 붙일 수 있습니다.
     /// </summary>
     /// <remarks>
-    ///   코드로 람다를 걸 때는 <c>SCEvent</c> 를 쓰되, 주인은 목록 컨트롤로 준다 — 항목은
+    ///   코드로 람다를 걸 때는 <c>MapEvent</c> 를 쓰되, 주인은 목록 컨트롤로 준다 — 항목은
     ///   컴포넌트가 아니라 주인이 될 수 없다.
     /// </remarks>
     property OnSelect: TNotifyEvent read FOnSelect write FOnSelect;
@@ -897,7 +897,7 @@ type
     property ShowCheckMarks: Boolean read FShowCheckMarks write SetShowCheckMarks default False;
 
     /// <summary>
-    ///   목록 위에 머리글 띠를 표시합니다. 기본 False. 높이는 공통값 <c>SC_HEADER_HEIGHT</c>.
+    ///   목록 위에 머리글 띠를 표시합니다. 기본 False. 높이는 공통값 <c>HEADER_HEIGHT</c>.
     /// </summary>
     /// <remarks>
     ///   머리글은 스크롤에 딸려 가지 않고 늘 맨 위에 붙어 있습니다. <c>ShowCheckBoxes</c> 가
@@ -913,7 +913,7 @@ type
     property HeaderCaption: string read FHeaderCaption write SetHeaderCaption;
 
     /// <summary>
-    ///   목록 아래에 상태 띠를 표시합니다. 기본 False. 높이는 <c>SC_HEADER_HEIGHT</c>.
+    ///   목록 아래에 상태 띠를 표시합니다. 기본 False. 높이는 <c>HEADER_HEIGHT</c>.
     /// </summary>
     /// <remarks>
     ///   주의: 선택 개수는 <b>여기 오른쪽 끝</b>에 둔다 — 머리글에 캡션·사용자 버튼과 함께
@@ -1334,12 +1334,12 @@ end;
 
 function TCustomListBox.IsItemHeightStored: Boolean;
 begin
-  Result := SCStoredUnlessDefault(Self, FItemHeight = MulDiv(CItemHeightLogical, CurrentPPI, 96));
+  Result := StoredUnlessDefault(Self, FItemHeight = MulDiv(CItemHeightLogical, CurrentPPI, 96));
 end;
 
 function TCustomListBox.IsIconSizeStored: Boolean;
 begin
-  Result := SCStoredUnlessDefault(Self, FIconSize = MulDiv(CIconSizeLogical, CurrentPPI, 96));
+  Result := StoredUnlessDefault(Self, FIconSize = MulDiv(CIconSizeLogical, CurrentPPI, 96));
 end;
 
 procedure TCustomListBox.SetIconSize(AValue: Integer);
@@ -2156,7 +2156,7 @@ procedure TCustomListBox.Clear;
 begin
   FItems.Clear;
   FHoverIndex := -1;
-  ChangeHotPart(SCNoPart);
+  ChangeHotPart(NO_PART);
   FSelectedIndex := -1;
   ScrollTop := 0;
   UpdateContentSize;
@@ -2170,7 +2170,7 @@ begin
   if FHoverIndex >= 0 then
   begin
     FHoverIndex := -1;
-    ChangeHotPart(SCNoPart);
+    ChangeHotPart(NO_PART);
     Invalidate;
   end;
 
@@ -2270,7 +2270,7 @@ begin
   if FShowHeader then
   begin
     { 주의: 공통 상수 — 머리글을 가진 컨트롤끼리 높이가 어긋나면 나란히 놨을 때 바로 티가 난다. }
-    Result := MulDiv(SC_HEADER_HEIGHT, CurrentPPI, 96);
+    Result := MulDiv(HEADER_HEIGHT, CurrentPPI, 96);
   end
   else
   begin
@@ -2282,7 +2282,7 @@ function TCustomListBox.EffectiveFooterHeight: Integer;
 begin
   if FShowFooter then
   begin
-    Result := MulDiv(SC_HEADER_HEIGHT, CurrentPPI, 96);
+    Result := MulDiv(HEADER_HEIGHT, CurrentPPI, 96);
   end
   else
   begin
@@ -2660,7 +2660,7 @@ begin
   for var I := 0 to ItemCount - 1 do
   begin
     var LItem := ItemAt(I);
-    if SCItemIcon(FImagesLink.Images, LItem.ImageIndex, LItem.IconName) <> nil then
+    if ItemIcon(FImagesLink.Images, LItem.ImageIndex, LItem.IconName) <> nil then
     begin
       Result := True;
       Break;
@@ -3066,7 +3066,7 @@ begin
       end;
 
       FHoverIndex := -1;
-      ChangeHotPart(SCNoPart);
+      ChangeHotPart(NO_PART);
       UpdateContentSize;
       Invalidate;
     end;
@@ -3165,7 +3165,7 @@ begin
   if LNewHover <> FHoverIndex then
   begin
     FHoverIndex := LNewHover;
-    ChangeHotPart(LNewHover);   { 항목 인덱스가 곧 부분 ID — -1 이 SCNoPart 와 맞는다 }
+    ChangeHotPart(LNewHover);   { 항목 인덱스가 곧 부분 ID — -1 이 NO_PART 와 맞는다 }
 
     var LNewHint := '';
     if LNewHover >= 0 then
@@ -3250,8 +3250,8 @@ begin
   var LBgCol: TColor;
   { background-color: transparent (said, not left unset): nothing painted - what is under the list shows (About's
     picture behind its packages) }
-  if LStyle.Bg = SC_STYLE_TRANSPARENT then
-  else if SCResolveColor(LStyle.Bg, SC_STYLE_TRANSPARENT, LBgCol) then
+  if LStyle.Bg = STYLE_TRANSPARENT then
+  else if ResolveStyleColor(LStyle.Bg, STYLE_TRANSPARENT, LBgCol) then
   begin
     D2D.FillRect(ClientRect, LBgCol);
   end
@@ -3262,33 +3262,33 @@ begin
 
   var LSepStyle := ResolvedPartStyle('separator', ssNormal);
   var LSepColor: TColor;
-  SCResolveColor(LSepStyle.BorderColor, Theme('border'), LSepColor);
+  ResolveStyleColor(LSepStyle.BorderColor, Theme('border'), LSepColor);
 
   var LAltStyle := ResolvedPartStyle('altrow', ssNormal);
   var LAltDefault: TColor;
-  SCResolveColor(LAltStyle.Bg, Theme('grid.row.alt.bg'), LAltDefault);
+  ResolveStyleColor(LAltStyle.Bg, Theme('grid.row.alt.bg'), LAltDefault);
 
   var LSelStyle := ResolvedPartStyle('item', ssSelected);
   var LSelBg: TColor;
-  SCResolveColor(LSelStyle.Bg, Theme('accent'), LSelBg);
+  ResolveStyleColor(LSelStyle.Bg, Theme('accent'), LSelBg);
 
   var LHoverStyle := ResolvedPartStyle('item', ssHover);
   var LHoverBg: TColor;
-  SCResolveColor(LHoverStyle.Bg, Theme('accent'), LHoverBg);
+  ResolveStyleColor(LHoverStyle.Bg, Theme('accent'), LHoverBg);
 
   var LItemStyle := ResolvedPartStyle('item', ssNormal);
   var LItemFg: TColor;
-  SCResolveColor(LItemStyle.Fg, Theme('text'), LItemFg);
+  ResolveStyleColor(LItemStyle.Fg, Theme('text'), LItemFg);
 
   { 설명 글자색 — 제목보다 한 단계 흐리게(부연이라는 것이 색으로 읽히게). }
   var LDescFg := Theme('text.secondary');
 
   var LDisabledStyle := ResolvedPartStyle('item', ssDisabled);
   var LDisabledFg: TColor;
-  SCResolveColor(LDisabledStyle.Fg, Theme('text.secondary'), LDisabledFg);
+  ResolveStyleColor(LDisabledStyle.Fg, Theme('text.secondary'), LDisabledFg);
 
   var LBorderColor: TColor;
-  SCResolveColor(LStyle.BorderColor, Theme('border'), LBorderColor);
+  ResolveStyleColor(LStyle.BorderColor, Theme('border'), LBorderColor);
 
   { 포커스가 없을 때 선택 강조를 죽이는 배수(Windows 표준). 주의: 진하게 남겨 두면 키보드가
     지금 어디로 가는지 알 수 없고, 탭으로 들어와도 화면이 달라지지 않는다. 완전히 지우지는
@@ -3365,7 +3365,7 @@ begin
       색은 SeparatorColor 가 이긴다(clNone 이면 종전처럼 스타일→Theme('border')).
       주의: 항목 사이 구분선(NeedsSeparatorAfter)과 <b>같은 프로퍼티</b>를 본다 — 이름은 하나인데
       한쪽에만 듣던 것을 맞춘 것이다. 이 줄은 스타일시트 말고는 색을 정할 길이 아예 없었다:
-      UseTheme:=False 는 Bg/Fg 만 메우고(Vcl.Controls.SCApplyNoTheme) BorderColor 는 건드리지 않는다. }
+      UseTheme:=False 는 Bg/Fg 만 메우고(Vcl.Controls.ApplyNoTheme) BorderColor 는 건드리지 않는다. }
     if LItem.IsSeparator then
     begin
       var LItemSep := FSeparatorColor;
@@ -3499,7 +3499,7 @@ begin
     end;
 
     { 아이콘 — Images/ImageIndex 우선, 미지정 시 IconName(레지스트리) }
-    var LIcon := SCItemIcon(FImagesLink.Images, LItem.ImageIndex, LItem.IconName);
+    var LIcon := ItemIcon(FImagesLink.Images, LItem.ImageIndex, LItem.IconName);
     if LIcon <> nil then
     begin
       { 주의: 아이콘은 <b>제목 줄</b>을 기준으로 세로 가운데다 — 행 전체 기준으로 잡으면
@@ -3562,11 +3562,11 @@ begin
         그 항목 아래로 넘쳐 다음 항목 위에 겹쳤다. 항목의 설명 칸 안으로 자른다. }
       D2D.PushClip(LDescRect);
       try
-        var LRich := SCRichTextRenderer;
+        var LRich := RichTextRenderer;
         if LRich <> nil then
         begin
           LRich.Draw(D2D, LItem.Description, LDescRect,
-            SCRichTextStyle(LDescFg, Font.Name, LDescSize, SLang('system.font.mono')));
+            RichTextStyle(LDescFg, Font.Name, LDescSize, SLang('system.font.mono')));
         end;
       finally
         D2D.PopClip;
@@ -3622,15 +3622,15 @@ begin
   if FShowHeader then
   begin
     var LHeaderStyle := ResolvedPartStyle('header', ssNormal);
-    SCPushPartFont(D2D, LHeaderStyle, Font.Name, Font.Size);
+    PushPartStyleFont(D2D, LHeaderStyle, Font.Name, Font.Size);
     var LHeaderBg: TColor;
-    SCResolveColor(LHeaderStyle.Bg, Theme('grid.header.bg'), LHeaderBg);
+    ResolveStyleColor(LHeaderStyle.Bg, Theme('grid.header.bg'), LHeaderBg);
 
     var LHeaderFg: TColor;
-    SCResolveColor(LHeaderStyle.Fg, Theme('text'), LHeaderFg);
+    ResolveStyleColor(LHeaderStyle.Fg, Theme('text'), LHeaderFg);
 
     var LHeaderBorder: TColor;
-    SCResolveColor(LHeaderStyle.BorderColor, Theme('border'), LHeaderBorder);
+    ResolveStyleColor(LHeaderStyle.BorderColor, Theme('border'), LHeaderBorder);
 
     D2D.FillRect(Rect(0, 0, ClientWidth, LHdrH), LHeaderBg);
     D2D.DrawLine(0, LHdrH - 1, ClientWidth, LHdrH - 1, LHeaderBorder, 1.0, 1.0);
@@ -3682,22 +3682,22 @@ begin
     { 주의: 캡션이 머리글의 남은 폭을 <b>전부</b> 쓴다 — 선택 개수는 바닥글에 둔다. 셋(캡션·
       개수·버튼)이 한 줄을 나눠 가지면 서로 폭을 빼앗아 전부 말줄임표가 된다. }
     D2D.DrawTextRect(Rect(LCapLeft, 0, LRightEdge, LHdrH), LCap, taLeftJustify, LHeaderFg);
-    SCPopPartFont(D2D, Font.Name, Font.Size);
+    PopPartStyleFont(D2D, Font.Name, Font.Size);
   end;
 
   { 바닥글 — 선택 개수 등 상태 문구. 머리글과 같은 부분 스타일 어휘를 쓴다. }
   if FShowFooter then
   begin
     var LFooterStyle := ResolvedPartStyle('footer', ssNormal);
-    SCPushPartFont(D2D, LFooterStyle, Font.Name, Font.Size);
+    PushPartStyleFont(D2D, LFooterStyle, Font.Name, Font.Size);
     var LFooterBg: TColor;
-    SCResolveColor(LFooterStyle.Bg, Theme('grid.header.bg'), LFooterBg);
+    ResolveStyleColor(LFooterStyle.Bg, Theme('grid.header.bg'), LFooterBg);
 
     var LFooterFg: TColor;
-    SCResolveColor(LFooterStyle.Fg, Theme('text.secondary'), LFooterFg);
+    ResolveStyleColor(LFooterStyle.Fg, Theme('text.secondary'), LFooterFg);
 
     var LFooterBorder: TColor;
-    SCResolveColor(LFooterStyle.BorderColor, Theme('border'), LFooterBorder);
+    ResolveStyleColor(LFooterStyle.BorderColor, Theme('border'), LFooterBorder);
 
     var LFtrTop := ContentBottom;
     D2D.FillRect(Rect(0, LFtrTop, ClientWidth, ClientHeight), LFooterBg);
@@ -3715,7 +3715,7 @@ begin
 
     D2D.DrawTextRect(Rect(LFtrPad, LFtrTop, ClientWidth - LFtrPad, ClientHeight),
       FooterCountText, taRightJustify, LFooterFg);
-    SCPopPartFont(D2D, Font.Name, Font.Size);
+    PopPartStyleFont(D2D, Font.Name, Font.Size);
   end;
 
   { 테두리 — Border.Color 를 정해 두면 그 색이 이긴다(스타일시트·Theme('border') 폴백보다
@@ -4182,7 +4182,7 @@ begin
     { 주의: 항목이 적으면 <b>전부</b> 낸다 — 스크롤 밖을 빼면 "세 번째를 고르라"가
       스크롤 위치에 따라 갈리고, 선택 통지도 반쪽이 된다(통지는 가는데 클라이언트가
       그 항목을 못 찾는다). 많으면 종전대로 화면에 걸친 것만 — 성능 때문이다. }
-    var LEmitAll := SCUIAEmitAll(ItemCount);
+    var LEmitAll := UIAEmitAll(ItemCount);
 
     var LHdrH := EffectiveHeaderHeight;
     var LY := ContentTop;

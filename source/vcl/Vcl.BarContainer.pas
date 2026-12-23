@@ -1987,9 +1987,9 @@ var
 
 initialization
   BarContainerResStrings[0].Res := @SBarContainerToolbarNoNameExcludedFormat; BarContainerResStrings[0].Name := 'SBarContainerToolbarNoNameExcludedFormat';
-  SCRegisterResStrings('Vcl.BarContainer', BarContainerResStrings);
+  RegisterLangStrings('Vcl.BarContainer', BarContainerResStrings);
 
 finalization
-  SCUnregisterResStrings(BarContainerResStrings);
+  UnregisterLangStrings(BarContainerResStrings);
 
 end.

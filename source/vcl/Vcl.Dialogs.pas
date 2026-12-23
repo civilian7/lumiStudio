@@ -277,7 +277,7 @@ end;
 
 function TOpenDialog.TaskModalDialog(DialogFunc: Pointer; var DialogData): Bool;
 begin
-  SCApplyAppMode;
+  ApplyAppMode;
   Result := inherited Execute(FParentWnd);
 end;
 

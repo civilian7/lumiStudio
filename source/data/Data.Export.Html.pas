@@ -60,7 +60,7 @@ begin
       var LCss := AOptions.Html.Css;
       if LCss = '' then
       begin
-        LCss := SC_EXPORT_HTML_CSS;
+        LCss := EXPORT_HTML_CSS;
       end;
 
       LSb.Append('<!DOCTYPE html>').Append(sLineBreak);

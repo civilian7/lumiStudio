@@ -245,8 +245,8 @@ begin
     end;
 
     var X := AX + Column * COLUMN_W;
-    var Info := SCFieldControlInfoEx(Spec.DataType, Spec.Size, Spec.ReadOnly);
-    var Ident := SCFieldIdent(Spec.Name);
+    var Info := FieldControlInfoEx(Spec.DataType, Spec.Size, Spec.ReadOnly);
+    var Ident := FieldIdent(Spec.Name);
     var Caption: TLabel := nil;
     { a check box's caption is its label: no label before it }
     if not Info.CaptionIsLabel then
@@ -260,7 +260,7 @@ begin
     { the label to its input: the access key goes to it, a screen reader reads the label as its name }
     if Assigned(Caption) and (Input is TWinControl) then
       Caption.FocusControl := TWinControl(Input);
-    SCBindFieldControl(Input, ASource, Spec.Name);
+    BindFieldControl(Input, ASource, Spec.Name);
     if Info.CaptionIsLabel and IsPublishedProp(Input, 'Caption') then
       SetStrProp(Input, 'Caption', AnsiString(Spec.DisplayName));
     if Info.Height > RowHeight then
@@ -419,7 +419,7 @@ begin
   var Specs := CheckedSpecs;
   if Length(Specs) = 0 then
     Exit;
-  var Box := NewControl(FDesigner, TScrollBox, FDesigner.Form, 'sb' + SCFieldIdent(FSource.DataSet.Name), 0, 0,
+  var Box := NewControl(FDesigner, TScrollBox, FDesigner.Form, 'sb' + FieldIdent(FSource.DataSet.Name), 0, 0,
     FDesigner.Form.ClientWidth, 300) as TScrollBox;
   Box.Align := alClient;
   PlaceFields(FDesigner, Box, FSource, Specs, 16, 16, 1);
@@ -546,7 +546,7 @@ procedure MakeScreen(ADesigner: TFormDesigner; ASource: TDataSource; ATemplate: 
   const AFieldNames: TArray<string>; ANavigator: Boolean; AColumns: Integer);
 begin
   var Form := ADesigner.Form;
-  var Ident := SCFieldIdent(ASource.DataSet.Name);
+  var Ident := FieldIdent(ASource.DataSet.Name);
   var Top := 0;
   var Specs: TFieldSpecs := nil;
   for var Spec in FieldSpecsOf(ASource.DataSet) do
@@ -692,9 +692,9 @@ initialization
   Strings_[20].Res := @STwoColumns; Strings_[20].Name := 'STwoColumns';
   Strings_[21].Res := @SNoCaptionStore; Strings_[21].Name := 'SNoCaptionStore';
   Strings_[22].Res := @SPlaced; Strings_[22].Name := 'SPlaced';
-  SCRegisterResStrings('Vcl.Db.Design', Strings_);
+  RegisterLangStrings('Vcl.Db.Design', Strings_);
 
 finalization
-  SCUnregisterResStrings(Strings_);
+  UnregisterLangStrings(Strings_);
 
 end.

@@ -128,7 +128,7 @@ begin
 
   FillChar(GWide, SizeOf(GWide), 0);
 
-  var LRanges := SCSymbolWideRanges;
+  var LRanges := SymbolWideRanges;
 
   if Length(LRanges) = 0 then
   begin

@@ -30,18 +30,18 @@ static bool SqlExecOk(SQLRETURN ARC)
 
 /* ---- Lifecycle ---- */
 
-int __stdcall SCODBC_Open(const wchar_t* AURI, HOdbcDB* AOutDB)
+int __stdcall LumiOdbc_Open(const wchar_t* AURI, HOdbcDB* AOutDB)
 {
-    if (!AOutDB) return SCODBC_MISUSE;
+    if (!AOutDB) return LumiOdbc_MISUSE;
     *AOutDB = nullptr;
 
-    if (!AURI || !*AURI) return SCODBC_MISUSE;
+    if (!AURI || !*AURI) return LumiOdbc_MISUSE;
 
     /* Parse URI: odbc://user:password@host:port/database?driver=ODBC+Driver+18+for+SQL+Server */
     URIParams LP;
     LP.port = 0;
     if (!ParseURI(AURI, LP))
-        return SCODBC_MISUSE;
+        return LumiOdbc_MISUSE;
 
     if (LP.port <= 0) LP.port = 1433;
 
@@ -62,9 +62,9 @@ int __stdcall SCODBC_Open(const wchar_t* AURI, HOdbcDB* AOutDB)
     LRC = SQLAllocHandle(SQL_HANDLE_ENV, SQL_NULL_HANDLE, &LDB->hEnv);
     if (!SqlOk(LRC))
     {
-        SetError(LDB, SCODBC_ERROR, L"SQLAllocHandle(ENV) failed");
+        SetError(LDB, LumiOdbc_ERROR, L"SQLAllocHandle(ENV) failed");
         *AOutDB = static_cast<HOdbcDB>(LDB);  /* 에러 시에도 반환 — 호출자가 Close로 해제 */
-        return SCODBC_ERROR;
+        return LumiOdbc_ERROR;
     }
 
     /* ODBC 3.0 */
@@ -76,7 +76,7 @@ int __stdcall SCODBC_Open(const wchar_t* AURI, HOdbcDB* AOutDB)
     {
         SetOdbcError(LDB, SQL_HANDLE_ENV, LDB->hEnv);
         *AOutDB = static_cast<HOdbcDB>(LDB);
-        return SCODBC_ERROR;
+        return LumiOdbc_ERROR;
     }
 
     /* Set connection timeout */
@@ -94,7 +94,7 @@ int __stdcall SCODBC_Open(const wchar_t* AURI, HOdbcDB* AOutDB)
     {
         SetOdbcError(LDB, SQL_HANDLE_DBC, LDB->hDbc);
         *AOutDB = static_cast<HOdbcDB>(LDB);
-        return SCODBC_ERROR;
+        return LumiOdbc_ERROR;
     }
 
     /* AutoCommit ON by default */
@@ -114,12 +114,12 @@ int __stdcall SCODBC_Open(const wchar_t* AURI, HOdbcDB* AOutDB)
         LDB->driverName = std::wstring(LDrvBuf, LDrvLen / sizeof(SQLWCHAR));
 
     *AOutDB = static_cast<HOdbcDB>(LDB);
-    return SCODBC_OK;
+    return LumiOdbc_OK;
 }
 
-int __stdcall SCODBC_Close(HOdbcDB ADB)
+int __stdcall LumiOdbc_Close(HOdbcDB ADB)
 {
-    if (!ADB) return SCODBC_MISUSE;
+    if (!ADB) return LumiOdbc_MISUSE;
     auto* LDB = static_cast<OdbcDB*>(ADB);
 
     if (LDB->hDbc != SQL_NULL_HDBC)
@@ -131,31 +131,31 @@ int __stdcall SCODBC_Close(HOdbcDB ADB)
         SQLFreeHandle(SQL_HANDLE_ENV, LDB->hEnv);
 
     delete LDB;
-    return SCODBC_OK;
+    return LumiOdbc_OK;
 }
 
-const wchar_t* __stdcall SCODBC_GetErrorMessage(HOdbcDB ADB)
+const wchar_t* __stdcall LumiOdbc_GetErrorMessage(HOdbcDB ADB)
 {
     if (!ADB) return L"";
     return static_cast<OdbcDB*>(ADB)->lastError.c_str();
 }
 
-int __stdcall SCODBC_GetErrorCode(HOdbcDB ADB)
+int __stdcall LumiOdbc_GetErrorCode(HOdbcDB ADB)
 {
     if (!ADB) return 0;
     return static_cast<OdbcDB*>(ADB)->lastErrorCode;
 }
 
 /* 마지막 에러의 SQLSTATE (5자 ASCII, 예: "23000"). 진단 레코드가 없으면 빈 문자열. */
-const wchar_t* __stdcall SCODBC_GetSqlState(HOdbcDB ADB)
+const wchar_t* __stdcall LumiOdbc_GetSqlState(HOdbcDB ADB)
 {
     if (!ADB) return L"";
     return static_cast<OdbcDB*>(ADB)->lastSqlState.c_str();
 }
 
-int __stdcall SCODBC_Ping(HOdbcDB ADB)
+int __stdcall LumiOdbc_Ping(HOdbcDB ADB)
 {
-    if (!ADB) return SCODBC_MISUSE;
+    if (!ADB) return LumiOdbc_MISUSE;
     auto* LDB = static_cast<OdbcDB*>(ADB);
 
     /* Execute a lightweight query to check connectivity */
@@ -164,7 +164,7 @@ int __stdcall SCODBC_Ping(HOdbcDB ADB)
     if (!SqlOk(LRC))
     {
         SetOdbcError(LDB, SQL_HANDLE_DBC, LDB->hDbc);
-        return SCODBC_ERROR;
+        return LumiOdbc_ERROR;
     }
 
     LRC = SQLExecDirectW(LStmt, (SQLWCHAR*)L"SELECT 1", SQL_NTS);
@@ -173,14 +173,14 @@ int __stdcall SCODBC_Ping(HOdbcDB ADB)
         /* 진단 레코드는 STMT 에 붙으므로 free 전에 조회해야 실제 오류가 보존된다. */
         SetOdbcError(LDB, SQL_HANDLE_STMT, LStmt);
         SQLFreeHandle(SQL_HANDLE_STMT, LStmt);
-        return SCODBC_ERROR;
+        return LumiOdbc_ERROR;
     }
 
     SQLFreeHandle(SQL_HANDLE_STMT, LStmt);
-    return SCODBC_OK;
+    return LumiOdbc_OK;
 }
 
-const wchar_t* __stdcall SCODBC_ServerVersion(HOdbcDB ADB)
+const wchar_t* __stdcall LumiOdbc_ServerVersion(HOdbcDB ADB)
 {
     if (!ADB) return L"";
     return static_cast<OdbcDB*>(ADB)->serverVersion.c_str();
@@ -188,9 +188,9 @@ const wchar_t* __stdcall SCODBC_ServerVersion(HOdbcDB ADB)
 
 /* ---- Query Execution (simple, no result set) ---- */
 
-int __stdcall SCODBC_Execute(HOdbcDB ADB, const wchar_t* ASQL)
+int __stdcall LumiOdbc_Execute(HOdbcDB ADB, const wchar_t* ASQL)
 {
-    if (!ADB || !ASQL) return SCODBC_MISUSE;
+    if (!ADB || !ASQL) return LumiOdbc_MISUSE;
     auto* LDB = static_cast<OdbcDB*>(ADB);
 
     SQLHSTMT LStmt;
@@ -198,7 +198,7 @@ int __stdcall SCODBC_Execute(HOdbcDB ADB, const wchar_t* ASQL)
     if (!SqlOk(LRC))
     {
         SetOdbcError(LDB, SQL_HANDLE_DBC, LDB->hDbc);
-        return SCODBC_ERROR;
+        return LumiOdbc_ERROR;
     }
 
     LRC = SQLExecDirectW(LStmt, (SQLWCHAR*)ASQL, SQL_NTS);
@@ -207,7 +207,7 @@ int __stdcall SCODBC_Execute(HOdbcDB ADB, const wchar_t* ASQL)
         SetOdbcError(LDB, SQL_HANDLE_STMT, LStmt);
         CollectInfoMessages(LDB, SQL_HANDLE_STMT, LStmt);
         SQLFreeHandle(SQL_HANDLE_STMT, LStmt);
-        return SCODBC_ERROR;
+        return LumiOdbc_ERROR;
     }
 
     /* SQL_SUCCESS_WITH_INFO 또는 PRINT 가 있는 경우 정보 메시지 채집. */
@@ -222,16 +222,16 @@ int __stdcall SCODBC_Execute(HOdbcDB ADB, const wchar_t* ASQL)
 
     LDB->lastErrorCode = 0;
     LDB->lastError.clear();
-    return SCODBC_OK;
+    return LumiOdbc_OK;
 }
 
-int64_t __stdcall SCODBC_AffectedRows(HOdbcDB ADB)
+int64_t __stdcall LumiOdbc_AffectedRows(HOdbcDB ADB)
 {
     if (!ADB) return 0;
     return static_cast<OdbcDB*>(ADB)->lastAffectedRows;
 }
 
-int64_t __stdcall SCODBC_LastInsertId(HOdbcDB ADB)
+int64_t __stdcall LumiOdbc_LastInsertId(HOdbcDB ADB)
 {
     if (!ADB) return 0;
     auto* LDB = static_cast<OdbcDB*>(ADB);
@@ -314,24 +314,24 @@ static int MapSqlTypeToCategory(SQLSMALLINT AType)
     case SQL_INTEGER:
     case SQL_BIGINT:
     case SQL_BIT:
-        return SCODBC_INTEGER;
+        return LumiOdbc_INTEGER;
     case SQL_REAL:
     case SQL_FLOAT:
     case SQL_DOUBLE:
     case SQL_DECIMAL:
     case SQL_NUMERIC:
-        return SCODBC_FLOAT;
+        return LumiOdbc_FLOAT;
     case SQL_BINARY:
     case SQL_VARBINARY:
     case SQL_LONGVARBINARY:
-        return SCODBC_BLOB;
+        return LumiOdbc_BLOB;
     case SQL_TYPE_DATE:
-        return SCODBC_DATE;
+        return LumiOdbc_DATE;
     case SQL_TYPE_TIME:
     case SQL_TYPE_TIMESTAMP:
-        return SCODBC_DATETIME;
+        return LumiOdbc_DATETIME;
     default:
-        return SCODBC_TEXT;
+        return LumiOdbc_TEXT;
     }
 }
 
@@ -377,9 +377,9 @@ static void SetupOdbcColumns(OdbcStmt* LSt)
     LSt->db->lastAffectedRows = LRows;
 }
 
-int __stdcall SCODBC_Prepare(HOdbcDB ADB, const wchar_t* ASQL, HOdbcStmt* AOutStmt)
+int __stdcall LumiOdbc_Prepare(HOdbcDB ADB, const wchar_t* ASQL, HOdbcStmt* AOutStmt)
 {
-    if (!ADB || !ASQL || !AOutStmt) return SCODBC_MISUSE;
+    if (!ADB || !ASQL || !AOutStmt) return LumiOdbc_MISUSE;
     *AOutStmt = nullptr;
 
     auto* LDB = static_cast<OdbcDB*>(ADB);
@@ -389,7 +389,7 @@ int __stdcall SCODBC_Prepare(HOdbcDB ADB, const wchar_t* ASQL, HOdbcStmt* AOutSt
     if (!SqlOk(LRC))
     {
         SetOdbcError(LDB, SQL_HANDLE_DBC, LDB->hDbc);
-        return SCODBC_ERROR;
+        return LumiOdbc_ERROR;
     }
 
     /* Prepare */
@@ -398,7 +398,7 @@ int __stdcall SCODBC_Prepare(HOdbcDB ADB, const wchar_t* ASQL, HOdbcStmt* AOutSt
     {
         SetOdbcError(LDB, SQL_HANDLE_STMT, LStmt);
         SQLFreeHandle(SQL_HANDLE_STMT, LStmt);
-        return SCODBC_ERROR;
+        return LumiOdbc_ERROR;
     }
 
     auto* LSt = new OdbcStmt();
@@ -425,7 +425,7 @@ int __stdcall SCODBC_Prepare(HOdbcDB ADB, const wchar_t* ASQL, HOdbcStmt* AOutSt
         LSt->paramIsNull.assign(LNumParams, 1);   /* 미바인딩 파라미터는 NULL */
         LSt->paramInd.assign(LNumParams, 0);
         *AOutStmt = static_cast<HOdbcStmt>(LSt);
-        return SCODBC_OK;
+        return LumiOdbc_OK;
     }
 
     /* 무파라미터: 즉시 실행 + 컬럼 메타데이터 (기존 스트리밍 경로 무변경) */
@@ -441,13 +441,13 @@ int __stdcall SCODBC_Prepare(HOdbcDB ADB, const wchar_t* ASQL, HOdbcStmt* AOutSt
             SQLFreeHandle(SQL_HANDLE_STMT, LStmt);
         }
         delete LSt;
-        return SCODBC_ERROR;
+        return LumiOdbc_ERROR;
     }
     LSt->executed = true;
     SetupOdbcColumns(LSt);
 
     *AOutStmt = static_cast<HOdbcStmt>(LSt);
-    return SCODBC_OK;
+    return LumiOdbc_OK;
 }
 
 /* deferred stmt 를 첫 Step 에서 실행: 저장된 파라미터를 SQLBindParameter 후 SQLExecute.
@@ -484,23 +484,23 @@ static int ExecuteDeferredOdbcStmt(OdbcStmt* LSt)
         if (!SqlOk(LBindRC))
         {
             SetOdbcError(LSt->db, SQL_HANDLE_STMT, LSt->hStmt);
-            return SCODBC_ERROR;
+            return LumiOdbc_ERROR;
         }
     }
 
     if (!SqlExecOk(SQLExecute(LSt->hStmt)))   /* SQL_NO_DATA(0행 UPDATE/DELETE)는 성공 */
     {
         SetOdbcError(LSt->db, SQL_HANDLE_STMT, LSt->hStmt);
-        return SCODBC_ERROR;
+        return LumiOdbc_ERROR;
     }
 
     SetupOdbcColumns(LSt);
-    return SCODBC_OK;
+    return LumiOdbc_OK;
 }
 
-int __stdcall SCODBC_Step(HOdbcStmt AStmt)
+int __stdcall LumiOdbc_Step(HOdbcStmt AStmt)
 {
-    if (!AStmt) return SCODBC_MISUSE;
+    if (!AStmt) return LumiOdbc_MISUSE;
     auto* LSt = static_cast<OdbcStmt*>(AStmt);
 
     /* 행 텍스트 누적 시 std::bad_alloc 등이 extern "C" 경계를 넘지 않도록 방어 */
@@ -512,21 +512,21 @@ int __stdcall SCODBC_Step(HOdbcStmt AStmt)
     if (LSt->deferred && !LSt->executed)
     {
         LSt->executed = true;
-        if (ExecuteDeferredOdbcStmt(LSt) != SCODBC_OK)
-            return SCODBC_ERROR;
+        if (ExecuteDeferredOdbcStmt(LSt) != LumiOdbc_OK)
+            return LumiOdbc_ERROR;
     }
 
     if (LSt->colCount == 0)
-        return SCODBC_DONE;
+        return LumiOdbc_DONE;
 
     SQLRETURN LRC = SQLFetch(LSt->hStmt);
     if (LRC == SQL_NO_DATA)
-        return SCODBC_DONE;
+        return LumiOdbc_DONE;
 
     if (!SqlOk(LRC))
     {
         SetOdbcError(LSt->db, SQL_HANDLE_STMT, LSt->hStmt);
-        return SCODBC_ERROR;
+        return LumiOdbc_ERROR;
     }
 
     /* Fetch each column via SQLGetData (1-based!) */
@@ -589,19 +589,19 @@ int __stdcall SCODBC_Step(HOdbcStmt AStmt)
     }
 
     LSt->rowFetched = true;
-    return SCODBC_ROW;
+    return LumiOdbc_ROW;
     }
     catch (...)
     {
         if (LSt->db)
-            SetError(LSt->db, SCODBC_ERROR, L"Step: 예외 발생");
-        return SCODBC_ERROR;
+            SetError(LSt->db, LumiOdbc_ERROR, L"Step: 예외 발생");
+        return LumiOdbc_ERROR;
     }
 }
 
-int __stdcall SCODBC_Finalize(HOdbcStmt AStmt)
+int __stdcall LumiOdbc_Finalize(HOdbcStmt AStmt)
 {
-    if (!AStmt) return SCODBC_MISUSE;
+    if (!AStmt) return LumiOdbc_MISUSE;
     auto* LSt = static_cast<OdbcStmt*>(AStmt);
 
     /* activeStmt 클리어와 핸들 free 를 한 락 구간에서 처리 — Cancel 이 그 사이에
@@ -620,12 +620,12 @@ int __stdcall SCODBC_Finalize(HOdbcStmt AStmt)
 
     FreeStmtBuffers(LSt);
     delete LSt;
-    return SCODBC_OK;
+    return LumiOdbc_OK;
 }
 
-int __stdcall SCODBC_Reset(HOdbcStmt AStmt)
+int __stdcall LumiOdbc_Reset(HOdbcStmt AStmt)
 {
-    if (!AStmt) return SCODBC_MISUSE;
+    if (!AStmt) return LumiOdbc_MISUSE;
     auto* LSt = static_cast<OdbcStmt*>(AStmt);
 
     SQLCloseCursor(LSt->hStmt);
@@ -643,22 +643,22 @@ int __stdcall SCODBC_Reset(HOdbcStmt AStmt)
         if (!SqlExecOk(SQLExecute(LSt->hStmt)))   /* SQL_NO_DATA 는 성공 */
         {
             SetOdbcError(LSt->db, SQL_HANDLE_STMT, LSt->hStmt);
-            return SCODBC_ERROR;
+            return LumiOdbc_ERROR;
         }
     }
     LSt->rowFetched = false;
-    return SCODBC_OK;
+    return LumiOdbc_OK;
 }
 
 /* ---- Column Info ---- */
 
-int __stdcall SCODBC_ColumnCount(HOdbcStmt AStmt)
+int __stdcall LumiOdbc_ColumnCount(HOdbcStmt AStmt)
 {
     if (!AStmt) return 0;
     return static_cast<OdbcStmt*>(AStmt)->colCount;
 }
 
-const wchar_t* __stdcall SCODBC_ColumnName(HOdbcStmt AStmt, int ACol)
+const wchar_t* __stdcall LumiOdbc_ColumnName(HOdbcStmt AStmt, int ACol)
 {
     if (!AStmt) return L"";
     auto* LSt = static_cast<OdbcStmt*>(AStmt);
@@ -666,16 +666,16 @@ const wchar_t* __stdcall SCODBC_ColumnName(HOdbcStmt AStmt, int ACol)
     return LSt->colNames[ACol].c_str();
 }
 
-int __stdcall SCODBC_ColumnType(HOdbcStmt AStmt, int ACol)
+int __stdcall LumiOdbc_ColumnType(HOdbcStmt AStmt, int ACol)
 {
-    if (!AStmt) return SCODBC_NULL;
+    if (!AStmt) return LumiOdbc_NULL;
     auto* LSt = static_cast<OdbcStmt*>(AStmt);
-    if (!LSt->rowFetched || ACol < 0 || ACol >= LSt->colCount) return SCODBC_NULL;
-    if (LSt->indicators[ACol] == SQL_NULL_DATA) return SCODBC_NULL;
+    if (!LSt->rowFetched || ACol < 0 || ACol >= LSt->colCount) return LumiOdbc_NULL;
+    if (LSt->indicators[ACol] == SQL_NULL_DATA) return LumiOdbc_NULL;
     return MapSqlTypeToCategory(LSt->colSqlTypes[ACol]);
 }
 
-const wchar_t* __stdcall SCODBC_ColumnDeclType(HOdbcStmt AStmt, int ACol)
+const wchar_t* __stdcall LumiOdbc_ColumnDeclType(HOdbcStmt AStmt, int ACol)
 {
     if (!AStmt) return L"";
     auto* LSt = static_cast<OdbcStmt*>(AStmt);
@@ -683,7 +683,7 @@ const wchar_t* __stdcall SCODBC_ColumnDeclType(HOdbcStmt AStmt, int ACol)
     return LSt->colDeclTypes[ACol].c_str();
 }
 
-int64_t __stdcall SCODBC_ColumnInt64(HOdbcStmt AStmt, int ACol)
+int64_t __stdcall LumiOdbc_ColumnInt64(HOdbcStmt AStmt, int ACol)
 {
     if (!AStmt) return 0;
     auto* LSt = static_cast<OdbcStmt*>(AStmt);
@@ -692,7 +692,7 @@ int64_t __stdcall SCODBC_ColumnInt64(HOdbcStmt AStmt, int ACol)
     return _wtoi64(LSt->rowTexts[ACol].c_str());
 }
 
-double __stdcall SCODBC_ColumnDouble(HOdbcStmt AStmt, int ACol)
+double __stdcall LumiOdbc_ColumnDouble(HOdbcStmt AStmt, int ACol)
 {
     if (!AStmt) return 0.0;
     auto* LSt = static_cast<OdbcStmt*>(AStmt);
@@ -701,7 +701,7 @@ double __stdcall SCODBC_ColumnDouble(HOdbcStmt AStmt, int ACol)
     return _wtof(LSt->rowTexts[ACol].c_str());
 }
 
-const wchar_t* __stdcall SCODBC_ColumnText(HOdbcStmt AStmt, int ACol)
+const wchar_t* __stdcall LumiOdbc_ColumnText(HOdbcStmt AStmt, int ACol)
 {
     if (!AStmt) return nullptr;
     auto* LSt = static_cast<OdbcStmt*>(AStmt);
@@ -710,7 +710,7 @@ const wchar_t* __stdcall SCODBC_ColumnText(HOdbcStmt AStmt, int ACol)
     return LSt->rowTexts[ACol].c_str();
 }
 
-const void* __stdcall SCODBC_ColumnBlob(HOdbcStmt AStmt, int ACol)
+const void* __stdcall LumiOdbc_ColumnBlob(HOdbcStmt AStmt, int ACol)
 {
     if (!AStmt) return nullptr;
     auto* LSt = static_cast<OdbcStmt*>(AStmt);
@@ -720,7 +720,7 @@ const void* __stdcall SCODBC_ColumnBlob(HOdbcStmt AStmt, int ACol)
     return LSt->rowTexts[ACol].c_str();
 }
 
-int __stdcall SCODBC_ColumnBytes(HOdbcStmt AStmt, int ACol)
+int __stdcall LumiOdbc_ColumnBytes(HOdbcStmt AStmt, int ACol)
 {
     if (!AStmt) return 0;
     auto* LSt = static_cast<OdbcStmt*>(AStmt);
@@ -729,7 +729,7 @@ int __stdcall SCODBC_ColumnBytes(HOdbcStmt AStmt, int ACol)
     return (int)(LSt->rowTexts[ACol].size() * sizeof(wchar_t));
 }
 
-int __stdcall SCODBC_ColumnIsNull(HOdbcStmt AStmt, int ACol)
+int __stdcall LumiOdbc_ColumnIsNull(HOdbcStmt AStmt, int ACol)
 {
     if (!AStmt) return 1;
     auto* LSt = static_cast<OdbcStmt*>(AStmt);
@@ -739,7 +739,7 @@ int __stdcall SCODBC_ColumnIsNull(HOdbcStmt AStmt, int ACol)
 
 /* ---- Parameter Binding ---- */
 
-int __stdcall SCODBC_BindParamCount(HOdbcStmt AStmt)
+int __stdcall LumiOdbc_BindParamCount(HOdbcStmt AStmt)
 {
     if (!AStmt) return 0;
     auto* LSt = static_cast<OdbcStmt*>(AStmt);
@@ -748,37 +748,37 @@ int __stdcall SCODBC_BindParamCount(HOdbcStmt AStmt)
     return (int)LCount;
 }
 
-int __stdcall SCODBC_BindInt64(HOdbcStmt AStmt, int AIdx, int64_t AValue)
+int __stdcall LumiOdbc_BindInt64(HOdbcStmt AStmt, int AIdx, int64_t AValue)
 {
     wchar_t LBuf[32];
     swprintf_s(LBuf, L"%lld", AValue);
-    return SCODBC_BindText(AStmt, AIdx, LBuf);
+    return LumiOdbc_BindText(AStmt, AIdx, LBuf);
 }
 
-int __stdcall SCODBC_BindDouble(HOdbcStmt AStmt, int AIdx, double AValue)
+int __stdcall LumiOdbc_BindDouble(HOdbcStmt AStmt, int AIdx, double AValue)
 {
     wchar_t LBuf[64];
     swprintf_s(LBuf, L"%.17g", AValue);
-    return SCODBC_BindText(AStmt, AIdx, LBuf);
+    return LumiOdbc_BindText(AStmt, AIdx, LBuf);
 }
 
-int __stdcall SCODBC_BindText(HOdbcStmt AStmt, int AIdx, const wchar_t* AValue)
+int __stdcall LumiOdbc_BindText(HOdbcStmt AStmt, int AIdx, const wchar_t* AValue)
 {
-    if (!AStmt || AIdx < 1) return SCODBC_MISUSE;
+    if (!AStmt || AIdx < 1) return LumiOdbc_MISUSE;
     auto* LSt = static_cast<OdbcStmt*>(AStmt);
-    if (!LSt->deferred || AIdx > LSt->paramCount) return SCODBC_OK;
+    if (!LSt->deferred || AIdx > LSt->paramCount) return LumiOdbc_OK;
     int LK = AIdx - 1;
     LSt->paramText[LK] = AValue ? AValue : L"";
     LSt->paramIsNull[LK] = 0;
     LSt->paramIsBlob[LK] = 0;
-    return SCODBC_OK;
+    return LumiOdbc_OK;
 }
 
-int __stdcall SCODBC_BindBlob(HOdbcStmt AStmt, int AIdx, const void* AData, int ASize)
+int __stdcall LumiOdbc_BindBlob(HOdbcStmt AStmt, int AIdx, const void* AData, int ASize)
 {
-    if (!AStmt || AIdx < 1) return SCODBC_MISUSE;
+    if (!AStmt || AIdx < 1) return LumiOdbc_MISUSE;
     auto* LSt = static_cast<OdbcStmt*>(AStmt);
-    if (!LSt->deferred || AIdx > LSt->paramCount) return SCODBC_OK;
+    if (!LSt->deferred || AIdx > LSt->paramCount) return LumiOdbc_OK;
     int LK = AIdx - 1;
     if (AData && ASize > 0)
         LSt->paramBin[LK].assign(static_cast<const char*>(AData), ASize);
@@ -786,23 +786,23 @@ int __stdcall SCODBC_BindBlob(HOdbcStmt AStmt, int AIdx, const void* AData, int 
         LSt->paramBin[LK].clear();
     LSt->paramIsNull[LK] = 0;
     LSt->paramIsBlob[LK] = 1;
-    return SCODBC_OK;
+    return LumiOdbc_OK;
 }
 
-int __stdcall SCODBC_BindNull(HOdbcStmt AStmt, int AIdx)
+int __stdcall LumiOdbc_BindNull(HOdbcStmt AStmt, int AIdx)
 {
-    if (!AStmt || AIdx < 1) return SCODBC_MISUSE;
+    if (!AStmt || AIdx < 1) return LumiOdbc_MISUSE;
     auto* LSt = static_cast<OdbcStmt*>(AStmt);
-    if (!LSt->deferred || AIdx > LSt->paramCount) return SCODBC_OK;
+    if (!LSt->deferred || AIdx > LSt->paramCount) return LumiOdbc_OK;
     LSt->paramIsNull[AIdx - 1] = 1;
-    return SCODBC_OK;
+    return LumiOdbc_OK;
 }
 
 /* ---- Transaction ---- */
 
-int __stdcall SCODBC_Begin(HOdbcDB ADB)
+int __stdcall LumiOdbc_Begin(HOdbcDB ADB)
 {
-    if (!ADB) return SCODBC_MISUSE;
+    if (!ADB) return LumiOdbc_MISUSE;
     auto* LDB = static_cast<OdbcDB*>(ADB);
 
     SQLRETURN LRC = SQLSetConnectAttr(LDB->hDbc, SQL_ATTR_AUTOCOMMIT,
@@ -810,48 +810,48 @@ int __stdcall SCODBC_Begin(HOdbcDB ADB)
     if (!SqlOk(LRC))
     {
         SetOdbcError(LDB, SQL_HANDLE_DBC, LDB->hDbc);
-        return SCODBC_ERROR;
+        return LumiOdbc_ERROR;
     }
-    return SCODBC_OK;
+    return LumiOdbc_OK;
 }
 
-int __stdcall SCODBC_Commit(HOdbcDB ADB)
+int __stdcall LumiOdbc_Commit(HOdbcDB ADB)
 {
-    if (!ADB) return SCODBC_MISUSE;
+    if (!ADB) return LumiOdbc_MISUSE;
     auto* LDB = static_cast<OdbcDB*>(ADB);
 
     SQLRETURN LRC = SQLEndTran(SQL_HANDLE_DBC, LDB->hDbc, SQL_COMMIT);
     if (!SqlOk(LRC))
     {
         SetOdbcError(LDB, SQL_HANDLE_DBC, LDB->hDbc);
-        return SCODBC_ERROR;
+        return LumiOdbc_ERROR;
     }
 
     /* Restore autocommit */
     SQLSetConnectAttr(LDB->hDbc, SQL_ATTR_AUTOCOMMIT,
         (SQLPOINTER)SQL_AUTOCOMMIT_ON, 0);
-    return SCODBC_OK;
+    return LumiOdbc_OK;
 }
 
-int __stdcall SCODBC_Rollback(HOdbcDB ADB)
+int __stdcall LumiOdbc_Rollback(HOdbcDB ADB)
 {
-    if (!ADB) return SCODBC_MISUSE;
+    if (!ADB) return LumiOdbc_MISUSE;
     auto* LDB = static_cast<OdbcDB*>(ADB);
 
     SQLRETURN LRC = SQLEndTran(SQL_HANDLE_DBC, LDB->hDbc, SQL_ROLLBACK);
     if (!SqlOk(LRC))
     {
         SetOdbcError(LDB, SQL_HANDLE_DBC, LDB->hDbc);
-        return SCODBC_ERROR;
+        return LumiOdbc_ERROR;
     }
 
     /* Restore autocommit */
     SQLSetConnectAttr(LDB->hDbc, SQL_ATTR_AUTOCOMMIT,
         (SQLPOINTER)SQL_AUTOCOMMIT_ON, 0);
-    return SCODBC_OK;
+    return LumiOdbc_OK;
 }
 
-int __stdcall SCODBC_IsAutoCommit(HOdbcDB ADB)
+int __stdcall LumiOdbc_IsAutoCommit(HOdbcDB ADB)
 {
     if (!ADB) return 1;
     auto* LDB = static_cast<OdbcDB*>(ADB);
@@ -864,9 +864,9 @@ int __stdcall SCODBC_IsAutoCommit(HOdbcDB ADB)
 
 /* ---- Cancel ---- */
 
-int __stdcall SCODBC_Cancel(HOdbcDB ADB)
+int __stdcall LumiOdbc_Cancel(HOdbcDB ADB)
 {
-    if (!ADB) return SCODBC_MISUSE;
+    if (!ADB) return LumiOdbc_MISUSE;
     auto* LDB = static_cast<OdbcDB*>(ADB);
 
     /* Finalize 와 직렬화 — 락 안에서 핸들을 읽고 SQLCancel 까지 마쳐야
@@ -875,19 +875,19 @@ int __stdcall SCODBC_Cancel(HOdbcDB ADB)
     if (LDB->activeStmt != SQL_NULL_HSTMT)
         SQLCancel(LDB->activeStmt);
 
-    return SCODBC_OK;
+    return LumiOdbc_OK;
 }
 
 /* ---- Server-side info messages (PRINT / RAISERROR severity ≤ 10) ---- */
 
-int __stdcall SCODBC_GetInfoMessageCount(HOdbcDB ADB)
+int __stdcall LumiOdbc_GetInfoMessageCount(HOdbcDB ADB)
 {
     if (!ADB) return 0;
     auto* LDB = static_cast<OdbcDB*>(ADB);
     return static_cast<int>(LDB->infoMessages.size());
 }
 
-int __stdcall SCODBC_DrainInfoMessages(HOdbcDB ADB, wchar_t* ABuf, int ABufLen)
+int __stdcall LumiOdbc_DrainInfoMessages(HOdbcDB ADB, wchar_t* ABuf, int ABufLen)
 {
     if (!ADB) return 0;
     auto* LDB = static_cast<OdbcDB*>(ADB);
@@ -918,14 +918,14 @@ int __stdcall SCODBC_DrainInfoMessages(HOdbcDB ADB, wchar_t* ABuf, int ABufLen)
 
 /* 메타데이터 export 는 JSON wstring 을 대량 할당하므로 std::bad_alloc/length_error
    가 extern "C" 경계를 넘지 않도록 try/catch 로 감싼다(경계 밖 예외는 UB). */
-int __stdcall SCODBC_GetTables(HOdbcDB ADB, wchar_t* ABuf, int ABufLen)
+int __stdcall LumiOdbc_GetTables(HOdbcDB ADB, wchar_t* ABuf, int ABufLen)
 {
     if (!ADB) return 0;
     try { return CopyToBuffer(MetaGetTables(static_cast<OdbcDB*>(ADB)), ABuf, ABufLen); }
     catch (...) { return 0; }
 }
 
-int __stdcall SCODBC_GetColumns(HOdbcDB ADB, const wchar_t* ATable,
+int __stdcall LumiOdbc_GetColumns(HOdbcDB ADB, const wchar_t* ATable,
     wchar_t* ABuf, int ABufLen)
 {
     if (!ADB) return 0;
@@ -933,7 +933,7 @@ int __stdcall SCODBC_GetColumns(HOdbcDB ADB, const wchar_t* ATable,
     catch (...) { return 0; }
 }
 
-int __stdcall SCODBC_GetIndexes(HOdbcDB ADB, const wchar_t* ATable,
+int __stdcall LumiOdbc_GetIndexes(HOdbcDB ADB, const wchar_t* ATable,
     wchar_t* ABuf, int ABufLen)
 {
     if (!ADB) return 0;
@@ -941,7 +941,7 @@ int __stdcall SCODBC_GetIndexes(HOdbcDB ADB, const wchar_t* ATable,
     catch (...) { return 0; }
 }
 
-int __stdcall SCODBC_GetForeignKeys(HOdbcDB ADB, const wchar_t* ATable,
+int __stdcall LumiOdbc_GetForeignKeys(HOdbcDB ADB, const wchar_t* ATable,
     wchar_t* ABuf, int ABufLen)
 {
     if (!ADB) return 0;
@@ -949,7 +949,7 @@ int __stdcall SCODBC_GetForeignKeys(HOdbcDB ADB, const wchar_t* ATable,
     catch (...) { return 0; }
 }
 
-int __stdcall SCODBC_GetTriggers(HOdbcDB ADB, const wchar_t* ATable,
+int __stdcall LumiOdbc_GetTriggers(HOdbcDB ADB, const wchar_t* ATable,
     wchar_t* ABuf, int ABufLen)
 {
     if (!ADB) return 0;
@@ -957,14 +957,14 @@ int __stdcall SCODBC_GetTriggers(HOdbcDB ADB, const wchar_t* ATable,
     catch (...) { return 0; }
 }
 
-int __stdcall SCODBC_GetDBInfo(HOdbcDB ADB, wchar_t* ABuf, int ABufLen)
+int __stdcall LumiOdbc_GetDBInfo(HOdbcDB ADB, wchar_t* ABuf, int ABufLen)
 {
     if (!ADB) return 0;
     try { return CopyToBuffer(MetaGetDBInfo(static_cast<OdbcDB*>(ADB)), ABuf, ABufLen); }
     catch (...) { return 0; }
 }
 
-int __stdcall SCODBC_GetTableSQL(HOdbcDB ADB, const wchar_t* ATable,
+int __stdcall LumiOdbc_GetTableSQL(HOdbcDB ADB, const wchar_t* ATable,
     wchar_t* ABuf, int ABufLen)
 {
     if (!ADB) return 0;
@@ -972,7 +972,7 @@ int __stdcall SCODBC_GetTableSQL(HOdbcDB ADB, const wchar_t* ATable,
     catch (...) { return 0; }
 }
 
-int __stdcall SCODBC_GetTableInfo(HOdbcDB ADB, const wchar_t* ATable,
+int __stdcall LumiOdbc_GetTableInfo(HOdbcDB ADB, const wchar_t* ATable,
     wchar_t* ABuf, int ABufLen)
 {
     if (!ADB) return 0;

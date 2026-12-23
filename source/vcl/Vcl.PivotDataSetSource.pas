@@ -265,9 +265,9 @@ var
 initialization
   PivotDataSetSourceResStrings[0].Res := @SPivotSourceNoDataSet; PivotDataSetSourceResStrings[0].Name := 'SPivotSourceNoDataSet';
   PivotDataSetSourceResStrings[1].Res := @SPivotSourceClosed; PivotDataSetSourceResStrings[1].Name := 'SPivotSourceClosed';
-  SCRegisterResStrings('Vcl.PivotDataSetSource', PivotDataSetSourceResStrings);
+  RegisterLangStrings('Vcl.PivotDataSetSource', PivotDataSetSourceResStrings);
 
 finalization
-  SCUnregisterResStrings(PivotDataSetSourceResStrings);
+  UnregisterLangStrings(PivotDataSetSourceResStrings);
 
 end.

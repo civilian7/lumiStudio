@@ -87,7 +87,7 @@ uses
 ///   주의: 서로게이트 쌍(이모지·CJK 확장 B)은 <b>한 글자</b>로 세고 두 칸으로 친다.
 ///   주의: <c>─│┌┘</c>(U+2500 블록)는 <b>한 칸</b>이다 — 이 편집기가 그렇게 그린다(유닛 머리말 참조).
 /// </remarks>
-function SCDisplayWidth(const AText: string): Integer;
+function TextDisplayWidth(const AText: string): Integer;
 
 /// <summary>탭을 <b>탭 자리</b>까지의 공백으로 편다.</summary>
 /// <param name="AText">펼 글.</param>
@@ -99,7 +99,7 @@ function SCDisplayWidth(const AText: string): Integer;
 ///   테두리가 엉뚱한 자리에 선다.
 ///   주의: 탭 자리는 <b>칸</b>으로 센다(한글은 두 칸) — 이 유닛이 폭을 재는 방식 그대로다.
 /// </remarks>
-function SCExpandTabs(const AText: string; ATabWidth: Integer): string;
+function ExpandTabs(const AText: string; ATabWidth: Integer): string;
 
 /// <summary>박스 표의 <b>세로 테두리를 열 단위로</b> 맞춘다.</summary>
 /// <param name="ALines">맞출 줄들(들여쓰기를 포함한 원문 그대로).</param>
@@ -115,7 +115,7 @@ function SCExpandTabs(const AText: string; ATabWidth: Integer): string;
 ///   주의: 그다음 <b>왼쪽 끝이 같은 칸에 선 이어진 줄들</b>을 한 구역으로 보아 닫는 테두리를
 ///   모으고, <b>한 겹 안으로 들어가 되풀이한다</b>(유닛 머리말 참조).
 /// </remarks>
-function SCAlignBoxTable(const ALines: TArray<string>; out AChanged: Boolean): TArray<string>;
+function AlignBoxTableLines(const ALines: TArray<string>; out AChanged: Boolean): TArray<string>;
 
 implementation
 
@@ -209,7 +209,7 @@ begin
     ((ACode >= $20000) and (ACode <= $3FFFD));      // CJK 확장 B 이상
 end;
 
-function SCDisplayWidth(const AText: string): Integer;
+function TextDisplayWidth(const AText: string): Integer;
 begin
   Result := 0;
 
@@ -239,7 +239,7 @@ begin
   end;
 end;
 
-function SCExpandTabs(const AText: string; ATabWidth: Integer): string;
+function ExpandTabs(const AText: string; ATabWidth: Integer): string;
 begin
   Result := AText;
 
@@ -276,7 +276,7 @@ begin
     var LChunk := Copy(AText, I, LLen);
 
     Result := Result + LChunk;
-    Inc(LCol, SCDisplayWidth(LChunk));
+    Inc(LCol, TextDisplayWidth(LChunk));
     Inc(I, LLen);
   end;
 end;
@@ -369,7 +369,7 @@ begin
       LSeg := LSeg + ALine[I];
     end;
 
-    Inc(LCol, SCDisplayWidth(ALine[I]));
+    Inc(LCol, TextDisplayWidth(ALine[I]));
   end;
 
   ASegments := ASegments + [LSeg];
@@ -416,7 +416,7 @@ function SegmentNeed(const ASegment: string; AIsFirst: Boolean): Integer;
 begin
   if AIsFirst then
   begin
-    Exit(SCDisplayWidth(ASegment));
+    Exit(TextDisplayWidth(ASegment));
   end;
 
   { 가로줄 토막 — 채움은 늘고 줄지만 <b>앞에 붙은 글자는 들어가야 한다</b>.
@@ -424,7 +424,7 @@ begin
       돌려주면 그 글자가 뒤 칸을 밀어 <b>그 줄만</b> 튀어나온다. }
   if FillCharOf(ASegment) <> ' ' then
   begin
-    Exit(SCDisplayWidth(TrimFill(ASegment)));
+    Exit(TextDisplayWidth(TrimFill(ASegment)));
   end;
 
   var LCore := TrimFill(ASegment);
@@ -434,11 +434,11 @@ begin
     나란한 상자 여섯짜리 그림이 그렇게 뭉갰다). 틈도 <b>내용</b>이다. }
   if LCore = '' then
   begin
-    Exit(SCDisplayWidth(ASegment));
+    Exit(TextDisplayWidth(ASegment));
   end;
 
   { 글자로 끝나는 토막 — 선에 달라붙지 않게 한 칸을 더한다. }
-  Result := SCDisplayWidth(LCore) + 1;
+  Result := TextDisplayWidth(LCore) + 1;
 end;
 
 { 이 줄이 어느 묶음에 들 <b>후보</b>인가 — 세로줄 개수만 본다. 자리는 <c>SameWalls</c> 가 본다.
@@ -463,7 +463,7 @@ begin
 
   for var I := 0 to AIndex do
   begin
-    Inc(Result, SCDisplayWidth(ASegments[I]));
+    Inc(Result, TextDisplayWidth(ASegments[I]));
   end;
 end;
 
@@ -551,7 +551,7 @@ begin
       Result := Result + [LCol];
     end;
 
-    Inc(LCol, SCDisplayWidth(Copy(ALine, I, LLen)));
+    Inc(LCol, TextDisplayWidth(Copy(ALine, I, LLen)));
     Inc(I, LLen);
   end;
 end;
@@ -593,7 +593,7 @@ begin
 end;
 
 { <b>구역</b>마다 닫는 테두리를 한 칸으로 모으고, 한 겹 안으로 들어가 되풀이한다.
-  묶음 맞추기(<c>SCAlignBoxTable</c> 의 ①②)가 끝난 뒤에 돈다.
+  묶음 맞추기(<c>AlignBoxTableLines</c> 의 ①②)가 끝난 뒤에 돈다.
 
   주의: <b>구역은 「왼쪽 끝이 같은 칸에 선 이어진 줄들」이다.</b> 세로줄 개수로 묶어서는
     <c>│ … │</c>(둘)과 <c>│ ┌─┐ ┌─┐ … │</c>(열둘)가 <b>영영 다른 묶음</b>이라, 같은 바깥
@@ -741,7 +741,7 @@ begin
         LFills[M] := FillCharOf(LInner[M]);
         LInner[M] := TrimFill(LInner[M]);
 
-        var LWant := SCDisplayWidth(LHeads[M]) + SCDisplayWidth(LInner[M]);
+        var LWant := TextDisplayWidth(LHeads[M]) + TextDisplayWidth(LInner[M]);
 
         { 주의: 글자로 끝나는 안쪽에는 <b>한 칸</b>을 남긴다 — 털어 낸 공백을 그대로 두면
           <c>│ ERP 시스템│</c> 처럼 글자가 벽에 달라붙는다. 가로줄은 붙어도 된다. }
@@ -758,7 +758,7 @@ begin
 
       for var M := 0 to High(LMembers) do
       begin
-        var LPad := LRight - (SCDisplayWidth(LHeads[M]) + SCDisplayWidth(LInner[M]));
+        var LPad := LRight - (TextDisplayWidth(LHeads[M]) + TextDisplayWidth(LInner[M]));
 
         ALines[LMembers[M]] := LHeads[M] + LInner[M] + StringOfChar(LFills[M], LPad) + LTails[M];
       end;
@@ -1414,7 +1414,7 @@ begin
           LSeg := TrimFill(LSeg);
         end;
 
-        var LPad := LTarget[K] - (LCol + SCDisplayWidth(LSeg));
+        var LPad := LTarget[K] - (LCol + TextDisplayWidth(LSeg));
 
         { 주의: <b>줄이지 않는다</b> — 글자를 잘라 내는 것은 맞추기가 아니라 훼손이다.
           그 줄만 튀어나온 채로 두고 뒤따르는 칸이 그만큼 밀린다. }
@@ -1465,7 +1465,7 @@ begin
         end;
 
         LOut := LOut + LSeg + StringOfChar(LFill, LPad) + LBorders[LIdx][K];
-        LCol := LCol + SCDisplayWidth(LSeg) + LPad + 1;
+        LCol := LCol + TextDisplayWidth(LSeg) + LPad + 1;
       end;
 
       { 마지막 테두리 뒤의 꼬리 — 뒤쪽 공백은 털어 낸다. }
@@ -1500,7 +1500,7 @@ begin
     Exit;
   end;
 
-  var LWidth := SCDisplayWidth(ASegment);
+  var LWidth := TextDisplayWidth(ASegment);
 
   if LWidth = 0 then
   begin
@@ -1653,24 +1653,24 @@ begin
       Continue;
     end;
 
-    if SCDisplayWidth(LIndents[I]) > LIndentWidth then
+    if TextDisplayWidth(LIndents[I]) > LIndentWidth then
     begin
-      LIndentWidth := SCDisplayWidth(LIndents[I]);
+      LIndentWidth := TextDisplayWidth(LIndents[I]);
     end;
 
     for var J := 0 to LColumns - 1 do
     begin
-      if SCDisplayWidth(LDone[J][I]) > LWidth[J] then
+      if TextDisplayWidth(LDone[J][I]) > LWidth[J] then
       begin
-        LWidth[J] := SCDisplayWidth(LDone[J][I]);
+        LWidth[J] := TextDisplayWidth(LDone[J][I]);
       end;
     end;
 
     for var J := 0 to LColumns - 2 do
     begin
-      if SCDisplayWidth(LGaps[I][J]) > LGapWidth[J] then
+      if TextDisplayWidth(LGaps[I][J]) > LGapWidth[J] then
       begin
-        LGapWidth[J] := SCDisplayWidth(LGaps[I][J]);
+        LGapWidth[J] := TextDisplayWidth(LGaps[I][J]);
       end;
     end;
   end;
@@ -1692,13 +1692,13 @@ begin
     begin
       var LText := LDone[J][I];
 
-      LOut := LOut + LText + StringOfChar(' ', LWidth[J] - SCDisplayWidth(LText));
+      LOut := LOut + LText + StringOfChar(' ', LWidth[J] - TextDisplayWidth(LText));
 
       if J < LColumns - 1 then
       begin
         var LGap := LGaps[I][J];
 
-        LOut := LOut + LGap + StringOfChar(' ', LGapWidth[J] - SCDisplayWidth(LGap));
+        LOut := LOut + LGap + StringOfChar(' ', LGapWidth[J] - TextDisplayWidth(LGap));
       end;
     end;
 
@@ -1722,7 +1722,7 @@ begin
   Result := AlignPlain(ALines);
 end;
 
-function SCAlignBoxTable(const ALines: TArray<string>; out AChanged: Boolean): TArray<string>;
+function AlignBoxTableLines(const ALines: TArray<string>; out AChanged: Boolean): TArray<string>;
 begin
   AChanged := False;
   Result := Copy(ALines);

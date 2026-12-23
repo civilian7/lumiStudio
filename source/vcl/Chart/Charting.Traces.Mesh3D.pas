@@ -140,7 +140,7 @@ begin
 
       var LShaded := ScaleBrightness(LFace, LShade);
       // 면색의 알파를 base(Fill.Color) 알파로 통일 — colorscale 반투명 지원.
-      LShaded := SCArgb((LShaded.Value and $00FFFFFF) or LBaseAlpha);
+      LShaded := Argb((LShaded.Value and $00FFFFFF) or LBaseAlpha);
       APrims.AddTriangle(LPri.Screen, LPrj.Screen, LPrk.Screen,
         (LPri.Depth + LPrj.Depth + LPrk.Depth) / 3, LShaded);
     end;

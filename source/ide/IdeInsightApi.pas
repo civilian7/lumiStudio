@@ -143,7 +143,7 @@ begin
   inherited Create;
   ShellForm := AShell;
   { the editor finds a registered language's highlighter here }
-  SCHighlighterLookup := function(const ALangId: string): string
+  HighlighterLookup := function(const ALangId: string): string
     begin
       Result := '';
       for var Language in GLanguages do
@@ -456,7 +456,7 @@ begin
             Builtin.Add(Kind[1], Kind[0]);
         for var Pair in Builtin do
           Languages.Add(JsonObjectOf(['name', Pair.Key, 'extensions', Pair.Value, 'highlighter',
-            SCFindHighlighterFile(Pair.Key), 'registered', False]));
+            FindHighlighterFile(Pair.Key), 'registered', False]));
       finally
         Builtin.Free;
       end;

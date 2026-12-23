@@ -1,14 +1,14 @@
-/* sc_bcread — zxing-cpp 판독 셰임.
+/* lumi_bcread — zxing-cpp 판독 셰임.
  *
  * 설계: LumiPDFPublisher/docs/superpowers/specs/2026-09-02-raster-barcode-design.md
  *
- * 주의: <b>인코딩 셰임(sc_barcode.c)과 파일을 나눈 이유</b>: 그쪽은 C 이고 여기는 C++ 다.
+ * 주의: <b>인코딩 셰임(lumi_barcode.c)과 파일을 나눈 이유</b>: 그쪽은 C 이고 여기는 C++ 다.
  *   한 파일로 합치면 zint 소스까지 C++ 로 컴파일되거나 extern "C" 범벅이 된다.
  *
  * 주의: <b>이미지 코덱을 넣지 않는다.</b> 픽셀 버퍼만 받는다 — 코덱이 들어오면 32비트
  *   빌드까지 그 의존을 지고, 생성만 쓰는 앱도 부피를 문다.
  */
-#include "sc_barcode.h"
+#include "lumi_barcode.h"
 
 /* ZXVersion.h 는 deprecated 래퍼(Version.h 를 include)라 빌드 시 pragma message 가
    찍히지만 매크로 ZXING_VERSION_STR 은 그대로 유효하다. */
@@ -34,30 +34,30 @@ using namespace ZXing;
 
 namespace {
 
-/* 주의: 결과를 <b>한 블록</b>으로 낸다 — sc_bc_encode 와 같은 소유권 규칙이라
-   sc_bc_read_free 도 해제 한 번이다. 호출자가 조각마다 해제하지 않게 한다. */
+/* 주의: 결과를 <b>한 블록</b>으로 낸다 — lumi_bc_encode 와 같은 소유권 규칙이라
+   lumi_bc_read_free 도 해제 한 번이다. 호출자가 조각마다 해제하지 않게 한다. */
 struct ReadBlock {
-    sc_bc_read_result head;
-    std::vector<sc_bc_symbol> syms;
+    lumi_bc_read_result head;
+    std::vector<lumi_bc_symbol> syms;
     std::vector<std::string>  texts;
     std::vector<std::vector<unsigned char>> blobs;
 };
 
-/* 주의: sc_bc_read_free 가 돌려받은 head 포인터를 블록 포인터로 되돌리는 근거.
+/* 주의: lumi_bc_read_free 가 돌려받은 head 포인터를 블록 포인터로 되돌리는 근거.
    "표준 레이아웃이라 첫 멤버가 오프셋 0" 이라고 <b>말만</b> 하면 std::vector 멤버
    때문에 근거가 성립하지 않는다 — 여기서 실제로 검사한다. */
 static_assert(offsetof(ReadBlock, head) == 0, "head 는 ReadBlock 의 오프셋 0 이어야 한다");
 
 BarcodeFormats to_formats(unsigned int mask) {
     BarcodeFormats f = BarcodeFormat::None;
-    if (mask & SC_BC_SYM_DATAMATRIX) { f |= BarcodeFormat::DataMatrix; }
-    if (mask & SC_BC_SYM_QRCODE)     { f |= BarcodeFormat::QRCode; }
-    if (mask & SC_BC_SYM_AZTEC)      { f |= BarcodeFormat::Aztec; }
-    if (mask & SC_BC_SYM_PDF417)     { f |= BarcodeFormat::PDF417; }
-    if (mask & SC_BC_SYM_CODE128)    { f |= BarcodeFormat::Code128; }
-    if (mask & SC_BC_SYM_CODE39)     { f |= BarcodeFormat::Code39; }
-    if (mask & SC_BC_SYM_EAN13)      { f |= BarcodeFormat::EAN13; }
-    if (mask & SC_BC_SYM_EAN8)       { f |= BarcodeFormat::EAN8; }
+    if (mask & LUMI_BC_SYM_DATAMATRIX) { f |= BarcodeFormat::DataMatrix; }
+    if (mask & LUMI_BC_SYM_QRCODE)     { f |= BarcodeFormat::QRCode; }
+    if (mask & LUMI_BC_SYM_AZTEC)      { f |= BarcodeFormat::Aztec; }
+    if (mask & LUMI_BC_SYM_PDF417)     { f |= BarcodeFormat::PDF417; }
+    if (mask & LUMI_BC_SYM_CODE128)    { f |= BarcodeFormat::Code128; }
+    if (mask & LUMI_BC_SYM_CODE39)     { f |= BarcodeFormat::Code39; }
+    if (mask & LUMI_BC_SYM_EAN13)      { f |= BarcodeFormat::EAN13; }
+    if (mask & LUMI_BC_SYM_EAN8)       { f |= BarcodeFormat::EAN8; }
 
     /* 주의: 비어 있으면 DataMatrix 로 떨어뜨린다. 빈 집합을 그대로 넘기면 zxing 은
        "제한 없음"으로 읽어 <b>전 심볼로지를 뒤진다</b> — 알 수 없는 비트만 켜서
@@ -71,14 +71,14 @@ BarcodeFormats to_formats(unsigned int mask) {
 
 unsigned int from_format(BarcodeFormat f) {
     switch (f) {
-        case BarcodeFormat::DataMatrix: return SC_BC_SYM_DATAMATRIX;
-        case BarcodeFormat::QRCode:     return SC_BC_SYM_QRCODE;
-        case BarcodeFormat::Aztec:      return SC_BC_SYM_AZTEC;
-        case BarcodeFormat::PDF417:     return SC_BC_SYM_PDF417;
-        case BarcodeFormat::Code128:    return SC_BC_SYM_CODE128;
-        case BarcodeFormat::Code39:     return SC_BC_SYM_CODE39;
-        case BarcodeFormat::EAN13:      return SC_BC_SYM_EAN13;
-        case BarcodeFormat::EAN8:       return SC_BC_SYM_EAN8;
+        case BarcodeFormat::DataMatrix: return LUMI_BC_SYM_DATAMATRIX;
+        case BarcodeFormat::QRCode:     return LUMI_BC_SYM_QRCODE;
+        case BarcodeFormat::Aztec:      return LUMI_BC_SYM_AZTEC;
+        case BarcodeFormat::PDF417:     return LUMI_BC_SYM_PDF417;
+        case BarcodeFormat::Code128:    return LUMI_BC_SYM_CODE128;
+        case BarcodeFormat::Code39:     return LUMI_BC_SYM_CODE39;
+        case BarcodeFormat::EAN13:      return LUMI_BC_SYM_EAN13;
+        case BarcodeFormat::EAN8:       return LUMI_BC_SYM_EAN8;
         default:                        return 0u;
     }
 }
@@ -188,21 +188,21 @@ void set_err(char* errmsg, int len, const char* src) {
 
 } // namespace
 
-extern "C" SC_BC_API const char* __cdecl sc_bc_reader_version(void) {
+extern "C" LUMI_BC_API const char* __cdecl lumi_bc_reader_version(void) {
     return ZXING_VERSION_STR;
 }
 
-extern "C" SC_BC_API unsigned int __cdecl sc_bc_symbol_size(void) {
+extern "C" LUMI_BC_API unsigned int __cdecl lumi_bc_symbol_size(void) {
     /* 주의: 소스에 박은 숫자를 되돌려주지 않는다 — 컴파일러가 이 빌드에서 실제로 쓰는
-       크기를 묻는다. 그래야 호출자의 대조가 뜻을 갖는다(sc_barcode.h 주석). */
-    return (unsigned int)sizeof(sc_bc_symbol);
+       크기를 묻는다. 그래야 호출자의 대조가 뜻을 갖는다(lumi_barcode.h 주석). */
+    return (unsigned int)sizeof(lumi_bc_symbol);
 }
 
-extern "C" SC_BC_API int __cdecl sc_bc_read(const unsigned char* gray,
+extern "C" LUMI_BC_API int __cdecl lumi_bc_read(const unsigned char* gray,
                                             int width, int height, int stride,
                                             unsigned int symbologies,
                                             unsigned int flags,
-                                            sc_bc_read_result** out,
+                                            lumi_bc_read_result** out,
                                             char* errmsg, int errmsg_len) {
     if (errmsg && errmsg_len > 0) {
         errmsg[0] = '\0';
@@ -231,12 +231,12 @@ extern "C" SC_BC_API int __cdecl sc_bc_read(const unsigned char* gray,
     try {
         ReaderOptions opts;
         opts.setFormats(to_formats(symbologies));
-        const bool hard = (flags & SC_BC_READ_TRY_HARDER) != 0;
+        const bool hard = (flags & LUMI_BC_READ_TRY_HARDER) != 0;
         opts.setTryHarder(hard);
         opts.setTryRotate(hard);
         opts.setTryInvert(hard);
-        opts.setReturnErrors((flags & SC_BC_READ_RETURN_ERRORS) != 0);
-        opts.setMaxNumberOfSymbols(uint8_t((flags & SC_BC_READ_MULTI) ? 8 : 1));
+        opts.setReturnErrors((flags & LUMI_BC_READ_RETURN_ERRORS) != 0);
+        opts.setMaxNumberOfSymbols(uint8_t((flags & LUMI_BC_READ_MULTI) ? 8 : 1));
 
         const ImageView view(gray, width, height, ImageFormat::Lum, stride);
         const Barcodes found = ReadBarcodes(view, opts);
@@ -281,7 +281,7 @@ extern "C" SC_BC_API int __cdecl sc_bc_read(const unsigned char* gray,
                 y1 = ys[i] > y1 ? ys[i] : y1;
             }
 
-            sc_bc_symbol s{};
+            lumi_bc_symbol s{};
             s.ok         = valid ? 1 : 0;
             s.symbology  = from_format(b.format());
             s.bytes      = blk->blobs.back().empty() ? nullptr : blk->blobs.back().data();
@@ -320,7 +320,7 @@ extern "C" SC_BC_API int __cdecl sc_bc_read(const unsigned char* gray,
     }
 }
 
-extern "C" SC_BC_API void __cdecl sc_bc_read_free(sc_bc_read_result* r) {
+extern "C" LUMI_BC_API void __cdecl lumi_bc_read_free(lumi_bc_read_result* r) {
     if (!r) {
         return;
     }

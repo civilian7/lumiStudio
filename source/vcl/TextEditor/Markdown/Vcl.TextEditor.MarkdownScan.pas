@@ -20,7 +20,7 @@ const
   /// <summary>제목이 아닌 덩이(코드 블록·표·앞맺음)의 접기 수준.</summary>
   /// <remarks>주의: 제목의 최대 단계(6)보다 크게 둔다 — 「제목 6까지 접기」에도 함께 접히도록.
   ///   덩이는 본문의 일부이지 <b>구역의 경계</b>가 아니므로 언제나 가장 안쪽이다.</remarks>
-  SC_MD_FOLD_LEVEL_BLOCK = 7;
+  MD_FOLD_LEVEL_BLOCK = 7;
 
 type
   /// <summary>목차 한 줄 — 원문에서 찾은 제목 하나.</summary>
@@ -43,7 +43,7 @@ type
     FromLine: Integer;
     /// <summary>구간의 마지막 줄(포함).</summary>
     ToLine: Integer;
-    /// <summary>제목이면 단계(1~6), 그 밖의 덩이는 <see cref="SC_MD_FOLD_LEVEL_BLOCK"/>.</summary>
+    /// <summary>제목이면 단계(1~6), 그 밖의 덩이는 <see cref="MD_FOLD_LEVEL_BLOCK"/>.</summary>
     Level: Integer;
   end;
 
@@ -110,7 +110,7 @@ type
 ///   <para>주의: <c>===</c> 는 1단계, <c>---</c> 는 2단계다. 밑줄 바로 위가 <b>비어 있지 않은
 ///   보통 글</b>일 때만이고, ATX 제목·울타리·목록 위에서는 밑줄이 아니다.</para>
 /// </remarks>
-function SCMdScanHeadings(const AText: string): TMdHeadings;
+function MdScanHeadings(const AText: string): TMdHeadings;
 
 /// <summary>접을 수 있는 구간을 훑는다 — 제목 구역·울타리 코드 블록·표·앞맺음.</summary>
 /// <param name="AText">문서 원문(마크다운).</param>
@@ -126,7 +126,7 @@ function SCMdScanHeadings(const AText: string): TMdHeadings;
 ///   <para>주의: 한 줄짜리는 내지 않는다(<c>ToLine &gt; FromLine</c>). 접어도 숨을 것이 없는데 표시만
 ///   생기면 거터가 지저분해진다.</para>
 /// </remarks>
-function SCMdScanFoldRanges(const AText: string): TMdFoldRanges;
+function MdScanFoldRanges(const AText: string): TMdFoldRanges;
 
 /// <summary>밑줄식(Setext) 제목이 차지한 줄을 <b>줄 번호마다</b> 표시한다.</summary>
 /// <param name="AText">문서 원문(마크다운).</param>
@@ -137,26 +137,26 @@ function SCMdScanFoldRanges(const AText: string): TMdFoldRanges;
 ///   그려 두 화면이 서로 다른 것을 말했다(사용자 신고 2026-09-09).
 ///   주의: 밑줄 줄에도 같은 값을 넣는다 — 두 줄이 <b>한 제목</b>이므로 색이 갈리면 오히려 이상하다.
 /// </remarks>
-function SCMdScanSetextLines(const AText: string): TArray<Byte>;
+function MdScanSetextLines(const AText: string): TArray<Byte>;
 
 /// <summary>[SC] 문서 머리의 YAML 앞머리(<c>---</c> … <c>---</c> 또는 <c>...</c>)가 차지한 줄 수.</summary>
 /// <param name="AText">문서 원문(마크다운).</param>
 /// <returns>앞머리가 없으면 0. 있으면 닫는 줄까지 센 줄 수 — 곧 본문 첫 줄의 0-based 번호.</returns>
 /// <remarks>주의: 닫는 줄이 없으면 앞머리가 아니다(0). 그때 첫 줄의 <c>---</c> 는 구분선이다.</remarks>
-function SCMdFrontMatterEnd(const AText: string): Integer;
+function MdFrontMatterEnd(const AText: string): Integer;
 
 /// <summary>밑줄식(Setext) 제목의 <b>밑줄 줄</b>인가 — <c>===</c> 또는 <c>---</c>.</summary>
 /// <param name="ALine">검사할 줄.</param>
 /// <param name="ALevel">맞으면 1(<c>=</c>) 또는 2(<c>-</c>).</param>
 /// <remarks>주의: <b>글자 하나만으로는 알 수 없다</b> — <c>---</c> 는 윗줄이 보통 글일 때만
 ///   밑줄이고, 그렇지 않으면 구분선이다. 윗줄 판정은 부르는 쪽의 몫이다.</remarks>
-function SCMdIsSetextUnderline(const ALine: string; out ALevel: Integer): Boolean;
+function MdIsSetextUnderline(const ALine: string; out ALevel: Integer): Boolean;
 
 /// <summary>그 줄이 울타리(<c>```</c> 또는 <c>~~~</c>)인가.</summary>
 /// <param name="ALine">검사할 줄.</param>
 /// <remarks>주의: 앞 공백 세 칸까지는 허용된다(CommonMark). 여는 것인지 닫는 것인지는 <b>줄만
-///   보아서는 알 수 없다</b> — 위에서부터 세어야 한다(<see cref="SCMdScanFenceLines"/>).</remarks>
-function SCMdIsFenceLine(const ALine: string): Boolean;
+///   보아서는 알 수 없다</b> — 위에서부터 세어야 한다(<see cref="MdScanFenceLines"/>).</remarks>
+function MdIsFenceLine(const ALine: string): Boolean;
 
 /// <summary>울타리 코드 블록이 차지한 줄을 <b>줄 번호마다</b> 표시한다.</summary>
 /// <param name="AText">문서 원문(마크다운).</param>
@@ -168,24 +168,24 @@ function SCMdIsFenceLine(const ALine: string): Boolean;
 ///   주의: 닫히지 않은 울타리는 <b>문서 끝까지</b> 코드로 친다 — 편집 중에는 늘 그 상태가 된다
 ///   (열자마자 닫는 사람은 없다). CommonMark 도 같은 규칙이다.
 /// </remarks>
-function SCMdScanFenceLines(const AText: string): TArray<Boolean>;
+function MdScanFenceLines(const AText: string): TArray<Boolean>;
 
 /// <summary>[SC] 울타리 코드 블록이 차지한 줄마다 <b>여는 줄·내용·닫는 줄</b>을 표시한다.</summary>
 /// <param name="AText">문서 원문(마크다운).</param>
-/// <returns>줄 수만큼의 배열. <see cref="SCMdScanFenceLines"/> 가 True 인 줄은 <c>mfrNone</c> 이 아니다.</returns>
+/// <returns>줄 수만큼의 배열. <see cref="MdScanFenceLines"/> 가 True 인 줄은 <c>mfrNone</c> 이 아니다.</returns>
 /// <remarks>주의: 실시간 미리보기가 울타리 줄을 감추고 블록에 테두리를 두르려면 여는 줄과 닫는 줄을 갈라야
-///   한다 — 줄 모양만으로는 알 수 없다(<see cref="SCMdIsFenceLine"/>). 닫히지 않은 블록은 닫는 줄이 없다.</remarks>
-function SCMdScanFenceRoles(const AText: string): TArray<TMdFenceRole>;
+///   한다 — 줄 모양만으로는 알 수 없다(<see cref="MdIsFenceLine"/>). 닫히지 않은 블록은 닫는 줄이 없다.</remarks>
+function MdScanFenceRoles(const AText: string): TArray<TMdFenceRole>;
 
 /// <summary>원문을 훑어 문서 정보를 낸다.</summary>
 /// <param name="AText">문서 원문(마크다운).</param>
-function SCMdScanStats(const AText: string): TMdDocStats;
+function MdScanStats(const AText: string): TMdDocStats;
 
 /// <summary>읽는 데 걸릴 만한 시간(분). <b>0 이면 1분 미만</b>.</summary>
 /// <param name="AStats">앞서 잰 값.</param>
 /// <remarks>주의: 한글은 분당 500자쯤으로 잡는다 — 낱말로 세면 띄어쓰기가 적은 글이 실제보다
 ///   짧게 나온다. 어림값이라 창에도 「약」을 붙여 적는다.</remarks>
-function SCMdReadingMinutes(const AStats: TMdDocStats): Integer;
+function MdReadingMinutes(const AStats: TMdDocStats): Integer;
 
 implementation
 
@@ -326,7 +326,7 @@ begin
   Result := mfsInside;
 end;
 
-function SCMdIsFenceLine(const ALine: string): Boolean;
+function MdIsFenceLine(const ALine: string): Boolean;
 begin
   { 주의: <b>줄 모양만</b> 본다 — 여는 것인지 닫는 것인지는 위에서부터 세어야 알 수 있다
     (선언부 설명). 상태를 아는 자리에서는 <see cref="StepFence"/> 를 쓴다. }
@@ -501,7 +501,7 @@ begin
   Result := True;
 end;
 
-function SCMdIsSetextUnderline(const ALine: string; out ALevel: Integer): Boolean;
+function MdIsSetextUnderline(const ALine: string; out ALevel: Integer): Boolean;
 begin
   Result := False;
   ALevel := 0;
@@ -577,12 +577,12 @@ begin
     Exit(False);
   end;
 
-  if SCMdIsSetextUnderline(ALine, LLevel) then
+  if MdIsSetextUnderline(ALine, LLevel) then
   begin
     Exit(False);
   end;
 
-  if SCMdIsFenceLine(ALine) or IsListItem(ALine) or LTrim.StartsWith('>') then
+  if MdIsFenceLine(ALine) or IsListItem(ALine) or LTrim.StartsWith('>') then
   begin
     Exit(False);
   end;
@@ -640,7 +640,7 @@ begin
   Result[LN] := Copy(AText, LStart, MaxInt);
 end;
 
-function SCMdScanFenceLines(const AText: string): TArray<Boolean>;
+function MdScanFenceLines(const AText: string): TArray<Boolean>;
 begin
   var LLines := SplitLines(AText);
 
@@ -660,8 +660,8 @@ begin
   end;
 end;
 
-// [SC] 실시간 미리보기 — SCMdScanFenceLines 와 같은 걸음에 갈래만 더 남긴다.
-function SCMdScanFenceRoles(const AText: string): TArray<TMdFenceRole>;
+// [SC] 실시간 미리보기 — MdScanFenceLines 와 같은 걸음에 갈래만 더 남긴다.
+function MdScanFenceRoles(const AText: string): TArray<TMdFenceRole>;
 begin
   var LLines := SplitLines(AText);
 
@@ -691,7 +691,7 @@ begin
   end;
 end;
 
-function SCMdFrontMatterEnd(const AText: string): Integer;
+function MdFrontMatterEnd(const AText: string): Integer;
 begin
   Result := FrontMatterEnd(SplitLines(AText));
 end;
@@ -729,7 +729,7 @@ begin
   end;
 end;
 
-function SCMdScanFoldRanges(const AText: string): TMdFoldRanges;
+function MdScanFoldRanges(const AText: string): TMdFoldRanges;
 var
   LOpenLine: TArray<Integer>;    { 아직 닫히지 않은 제목 구역의 시작 줄 }
   LOpenLevel: TArray<Integer>;   { 그 구역의 수준 }
@@ -744,7 +744,7 @@ begin
   end;
 
   var LMax := High(LLines);
-  var LSetext := SCMdScanSetextLines(AText);
+  var LSetext := MdScanSetextLines(AText);
 
   LResult := nil;
   LCount := 0;
@@ -761,7 +761,7 @@ begin
 
       if (LEnd = '---') or (LEnd = '...') then
       begin
-        AddFoldRange(LResult, LCount, 0, I, SC_MD_FOLD_LEVEL_BLOCK, LMax);
+        AddFoldRange(LResult, LCount, 0, I, MD_FOLD_LEVEL_BLOCK, LMax);
         LScanFrom := I + 1;
 
         Break;
@@ -792,7 +792,7 @@ begin
       else
       if LStep = mfsClose then
       begin
-        AddFoldRange(LResult, LCount, LFenceStart, LI, SC_MD_FOLD_LEVEL_BLOCK, LMax);
+        AddFoldRange(LResult, LCount, LFenceStart, LI, MD_FOLD_LEVEL_BLOCK, LMax);
         LFenceStart := -1;
         LTableRule := -1;
       end;
@@ -829,7 +829,7 @@ begin
         Continue;
       end;
 
-      AddFoldRange(LResult, LCount, LTableRule, LI - 1, SC_MD_FOLD_LEVEL_BLOCK, LMax);
+      AddFoldRange(LResult, LCount, LTableRule, LI - 1, MD_FOLD_LEVEL_BLOCK, LMax);
       LTableRule := -1;
     end;
 
@@ -846,7 +846,7 @@ begin
       var LUnderline: Integer;
 
       if (LI <= High(LSetext)) and (LSetext[LI] > 0) and
-        not SCMdIsSetextUnderline(LLines[LI], LUnderline) then
+        not MdIsSetextUnderline(LLines[LI], LUnderline) then
       begin
         LLevel := LSetext[LI];
       end;
@@ -875,14 +875,14 @@ begin
   { ── 문서 끝에서 남은 것들을 닫는다 ── }
   if LTableRule >= 0 then
   begin
-    AddFoldRange(LResult, LCount, LTableRule, LMax, SC_MD_FOLD_LEVEL_BLOCK, LMax);
+    AddFoldRange(LResult, LCount, LTableRule, LMax, MD_FOLD_LEVEL_BLOCK, LMax);
   end;
 
   { 주의: 닫히지 않은 울타리는 <b>문서 끝까지</b> 코드로 친다 — 글을 쓰는 동안에는 늘 그 상태다
-    (SCMdScanFenceLines 와 같은 규칙). }
+    (MdScanFenceLines 와 같은 규칙). }
   if LFenceStart >= 0 then
   begin
-    AddFoldRange(LResult, LCount, LFenceStart, LMax, SC_MD_FOLD_LEVEL_BLOCK, LMax);
+    AddFoldRange(LResult, LCount, LFenceStart, LMax, MD_FOLD_LEVEL_BLOCK, LMax);
   end;
 
   while Length(LOpenLevel) > 0 do
@@ -900,7 +900,7 @@ begin
   Result := LResult;
 end;
 
-function SCMdScanSetextLines(const AText: string): TArray<Byte>;
+function MdScanSetextLines(const AText: string): TArray<Byte>;
 begin
   var LLines := SplitLines(AText);
 
@@ -923,7 +923,7 @@ begin
 
     var LLevel: Integer;
 
-    if CanTakeSetextUnderline(LLines[I]) and SCMdIsSetextUnderline(LLines[I + 1], LLevel) then
+    if CanTakeSetextUnderline(LLines[I]) and MdIsSetextUnderline(LLines[I + 1], LLevel) then
     begin
       Result[I] := LLevel;
       Result[I + 1] := LLevel;
@@ -931,7 +931,7 @@ begin
   end;
 end;
 
-function SCMdScanHeadings(const AText: string): TMdHeadings;
+function MdScanHeadings(const AText: string): TMdHeadings;
 begin
   var LLines := SplitLines(AText);
   var LResult: TMdHeadings := nil;
@@ -972,7 +972,7 @@ begin
     { 주의: 밑줄식 — 제목은 <b>이 줄</b>이고 밑줄은 다음 줄이다. 그래서 <b>앞을 보는</b> 것이
       아니라 <b>뒤를 본다</b>: 목차가 가리켜야 하는 자리는 글이 있는 줄이지 밑줄이 아니다. }
     if (I < High(LLines)) and CanTakeSetextUnderline(LLines[I]) and
-      SCMdIsSetextUnderline(LLines[I + 1], LLevel) then
+      MdIsSetextUnderline(LLines[I + 1], LLevel) then
     begin
       LResult[LCount].Level := LLevel;
       LResult[LCount].Title := LLines[I].Trim;
@@ -986,7 +986,7 @@ begin
   Result := LResult;
 end;
 
-function SCMdScanStats(const AText: string): TMdDocStats;
+function MdScanStats(const AText: string): TMdDocStats;
 begin
   Result := Default(TMdDocStats);
 
@@ -1121,7 +1121,7 @@ begin
   end;
 end;
 
-function SCMdReadingMinutes(const AStats: TMdDocStats): Integer;
+function MdReadingMinutes(const AStats: TMdDocStats): Integer;
 begin
   Result := AStats.CharsNoSpace div READ_CHARS_PER_MIN;
 end;

@@ -18,7 +18,7 @@ uses
   Vcl.WinControls,
   Vcl.Graphics,
   Vcl.WinForms,
-  Vcl.AnimTypes,      { SCLerpSingle — 상태 전환에서 오버레이 세기를 섞는다 }
+  Vcl.AnimTypes,      { LerpSingle — 상태 전환에서 오버레이 세기를 섞는다 }
   Vcl.Controls,
   Vcl.Direct2D,
   Vcl.Bar,
@@ -353,7 +353,7 @@ type
     /// <remarks>
     ///   주의: 코드로 만든 버튼은 캡션 폭이 자동 보정되지 않습니다 — <c>PreferredWidth</c> 로
     ///   물어 <c>SetBounds</c> 하십시오. <c>.dfm</c> 로 올린 버튼은 <c>Loaded</c> 에서
-    ///   <c>SCButtonAutoFitCaption</c> 이 잘림을 보정합니다.
+    ///   <c>ButtonAutoFitCaption</c> 이 잘림을 보정합니다.
     /// </remarks>
     property Caption;
     /// <summary>
@@ -1107,7 +1107,7 @@ var
   ///   넓힌다.</para>
   ///   <para>폭을 정확히 고정해야 하는 화면에서는 이 값을 False 로 두십시오.</para>
   /// </remarks>
-  SCButtonAutoFitCaption: Boolean = True;
+  ButtonAutoFitCaption: Boolean = True;
 
 /// <summary>여러 단추를 <b>가장 넓은 것에 맞춘</b> 공통 폭(px)을 돌려준다.</summary>
 /// <param name="AButtons">같은 줄·같은 화면에 서는 단추들.</param>
@@ -1121,7 +1121,7 @@ var
 ///   x 를 계산할 수 있는 배치가 있어서, 여기서 <c>Width</c> 를 대신 정해 버리면
 ///   부르는 쪽의 계산과 어긋난다.
 /// </remarks>
-function SCUniformButtonWidth(const AButtons: array of TButton;
+function UniformButtonWidth(const AButtons: array of TButton;
   AMinWidth: Integer = 0): Integer;
 
 resourcestring
@@ -1163,7 +1163,7 @@ var
   { SC 폼이 아닌 폼의 단추가 쓰는 검증기 — 말풍선을 쥐고 있어 바로 풀면 말풍선이 함께 사라진다. }
   GButtonValidator: TValidator;
 
-function SCUniformButtonWidth(const AButtons: array of TButton;
+function UniformButtonWidth(const AButtons: array of TButton;
   AMinWidth: Integer): Integer;
 begin
   Result := AMinWidth;
@@ -1358,11 +1358,11 @@ procedure TCustomSpeedButton.DoPaintD2D(ACanvas: TD2DCanvas);
 begin
   // a flat look keeps its corners square, except where this button's own radius (the property, or a style sheet's
   // border-radius) asks for round ones
-  var LSquare := SCBeginStyledCorners(ResolvedStyle(ssNormal).Radius);
+  var LSquare := BeginStyledCorners(ResolvedStyle(ssNormal).Radius);
   try
     PaintSpeedButtonD2D(ACanvas);
   finally
-    SCEndStyledCorners(LSquare);
+    EndStyledCorners(LSquare);
   end;
 end;
 
@@ -1384,7 +1384,7 @@ begin
 
   { 기본 box 배경(미지정 시 BtnBgColor 평소색 = 회귀 0) }
   var LBaseBg: TColor;
-  if SCResolveColor(LStyle.Bg, BtnBgColor(False, False, True), LBaseBg) then
+  if ResolveStyleColor(LStyle.Bg, BtnBgColor(False, False, True), LBaseBg) then
   begin
     D2D.Clear(LBaseBg);
   end;
@@ -1395,17 +1395,17 @@ begin
     스타일 미지정 시 기존 LBg 그대로(회귀 0). }
   var LOverlayStyle := ResolvedPartStyle('box', ButtonState);
   var LOverlay: TColor;
-  if SCResolveColor(LOverlayStyle.Bg, LBg, LOverlay) then
+  if ResolveStyleColor(LOverlayStyle.Bg, LBg, LOverlay) then
   begin
     { radius 는 전역 노브(테마 radius.md)를 따른다 — 숫자를 박으면 테마를 바꿔도 안 따라온다 }
-    var LOvRadius := SCControlRadius(LStyle.Radius, FCurrentPPI);
+    var LOvRadius := ControlRadius(LStyle.Radius, FCurrentPPI);
 
     { 주의: 세기도 함께 흐르게 한다 — 색만 섞고 이 값을 단계로 두면 오버레이가 뚝 나타났다
       사라져 전환이 반쯤만 된 느낌이 난다. }
     var LOvAlpha := BtnOverlayAlpha(ButtonState);
     if StateBlend < 1 then
     begin
-      LOvAlpha := SCLerpSingle(BtnOverlayAlpha(PrevVisualState), LOvAlpha, StateBlend);
+      LOvAlpha := LerpSingle(BtnOverlayAlpha(PrevVisualState), LOvAlpha, StateBlend);
     end;
 
     if LOvAlpha > 0.01 then
@@ -1628,10 +1628,10 @@ begin
   { StyleClass Bg/Fg 지정 시 그 색(미지정이면 기존 BtnBgColor/BtnFgColor = 회귀 0) }
   var LStyle := ResolvedStyle(ButtonState);
   var LBoxBg: TColor;
-  SCResolveColor(LStyle.Bg, LBg, LBoxBg);
+  ResolveStyleColor(LStyle.Bg, LBg, LBoxBg);
   LBg := LBoxBg;
   var LFgOut: TColor;
-  SCResolveColor(LStyle.Fg, LFg, LFgOut);
+  ResolveStyleColor(LStyle.Fg, LFg, LFgOut);
   LFg := LFgOut;
 
   D2D.Clear(LBg);
@@ -1779,10 +1779,10 @@ begin
   { StyleClass Bg/Fg 지정 시 그 색(미지정이면 기존 BtnBgColor/BtnFgColor = 회귀 0) }
   var LStyle := ResolvedStyle(ButtonState);
   var LBoxBg: TColor;
-  SCResolveColor(LStyle.Bg, LBg, LBoxBg);
+  ResolveStyleColor(LStyle.Bg, LBg, LBoxBg);
   LBg := LBoxBg;
   var LFgOut: TColor;
-  SCResolveColor(LStyle.Fg, LFg, LFgOut);
+  ResolveStyleColor(LStyle.Fg, LFg, LFgOut);
   LFg := LFgOut;
 
   D2D.Clear(LBg);
@@ -1818,7 +1818,7 @@ begin
   end;
 
   { 드롭다운 화살표 — 캐스케이드 밖(범위 밖, unify 후보) }
-  SCDrawDropChevron(D2D, ClientRect, Theme('text.secondary'), CurrentPPI);
+  DrawDropChevron(D2D, ClientRect, Theme('text.secondary'), CurrentPPI);
 
   DrawFocusIndicator(ClientRect, LFg);
 end;
@@ -2009,11 +2009,11 @@ function TToggleButton.UIAName: string;
 begin
   if FChecked then
   begin
-    Result := SCUIACaptionName(FTextOn);
+    Result := UIACaptionName(FTextOn);
   end
   else
   begin
-    Result := SCUIACaptionName(FTextOff);
+    Result := UIACaptionName(FTextOff);
   end;
 end;
 
@@ -2277,15 +2277,15 @@ begin
     읽지 않는다, 이중 읽기 오염 방지). }
   var LStyle := ResolvedStyle(ButtonState);
   var LBaseBg: TColor;
-  SCResolveColor(LStyle.Bg, Theme('bg'), LBaseBg);
+  ResolveStyleColor(LStyle.Bg, Theme('bg'), LBaseBg);
   var LFgOut: TColor;
-  SCResolveColor(LStyle.Fg, LFg, LFgOut);
+  ResolveStyleColor(LStyle.Fg, LFg, LFgOut);
   LFg := LFgOut;
 
   D2D.Clear(LBaseBg);
 
   { radius 는 전역 노브를 따른다 }
-  var LZoneRadius := SCControlRadius(-1, FCurrentPPI);
+  var LZoneRadius := ControlRadius(-1, FCurrentPPI);
 
   { 메인 영역 배경 }
   if Pressed and (FHotZone = 1) then
@@ -2303,7 +2303,7 @@ begin
 
   { 구분선 }
   var LBorderCol: TColor;
-  SCResolveColor(LStyle.BorderColor, Theme('border'), LBorderCol);
+  ResolveStyleColor(LStyle.BorderColor, Theme('border'), LBorderCol);
   D2D.DrawVLine(LDropLeft, Sc(4), Height - Sc(4), LBorderCol);
 
   LX := Sc(CPadH);
@@ -2327,7 +2327,7 @@ begin
   end;
 
   { 드롭다운 화살표 }
-  SCDrawDropChevron(D2D, Rect(LDropLeft, 0, Width, Height), Theme('text.secondary'), CurrentPPI);
+  DrawDropChevron(D2D, Rect(LDropLeft, 0, Width, Height), Theme('text.secondary'), CurrentPPI);
 
   DrawFocusIndicator(ClientRect, LFg);
 end;
@@ -2388,11 +2388,11 @@ procedure TIconButton.DoPaintD2D(ACanvas: TD2DCanvas);
 begin
   // a flat look keeps its corners square, except where this button's own radius (the property, or a style sheet's
   // border-radius) asks for round ones
-  var LSquare := SCBeginStyledCorners(ResolvedStyle(ssNormal).Radius);
+  var LSquare := BeginStyledCorners(ResolvedStyle(ssNormal).Radius);
   try
     PaintIconButtonD2D(ACanvas);
   finally
-    SCEndStyledCorners(LSquare);
+    EndStyledCorners(LSquare);
   end;
 end;
 
@@ -2414,7 +2414,7 @@ begin
 
   { 기본 box 배경(미지정 시 Theme('bg') 폴백 = 회귀 0) }
   var LBaseBg: TColor;
-  if SCResolveColor(LStyle.Bg, Theme('bg'), LBaseBg) then
+  if ResolveStyleColor(LStyle.Bg, Theme('bg'), LBaseBg) then
   begin
     D2D.Clear(LBaseBg);
   end;
@@ -2425,9 +2425,9 @@ begin
     캡션 없으면 테두리 생략. 스타일 미지정 시 기존 LBg 그대로(회귀 0). }
   var LOverlayStyle := ResolvedPartStyle('box', ButtonState);
   var LOverlay: TColor;
-  if SCResolveColor(LOverlayStyle.Bg, LBg, LOverlay) then
+  if ResolveStyleColor(LOverlayStyle.Bg, LBg, LOverlay) then
   begin
-    var LOvRadius := SCControlRadius(LStyle.Radius, FCurrentPPI);
+    var LOvRadius := ControlRadius(LStyle.Radius, FCurrentPPI);
     if Pressed then
       D2D.FillRoundRect(Rect(1, 1, Width - 1, Height - 1), LOvRadius, LOverlay, 0.8)
     else
@@ -2438,10 +2438,10 @@ begin
   if FCaption <> '' then
   begin
     var LBorderCol: TColor;
-    if SCResolveColor(LStyle.BorderColor, Theme('border'), LBorderCol) then
+    if ResolveStyleColor(LStyle.BorderColor, Theme('border'), LBorderCol) then
     begin
       D2D.DrawRoundRectOutline(Rect(1, 1, Width - 1, Height - 1),
-        SCControlRadius(LStyle.Radius, FCurrentPPI), LBorderCol, 0.4);
+        ControlRadius(LStyle.Radius, FCurrentPPI), LBorderCol, 0.4);
     end;
   end;
 
@@ -2500,7 +2500,7 @@ begin
     { 설명(description) 보조텍스트 — ::description 부분 스타일(미지정 시 기존 = 회귀 0) }
     var LDescStyle := ResolvedPartStyle('description', ButtonState);
     var LDescFg: TColor;
-    SCResolveColor(LDescStyle.Fg, Theme('text.secondary'), LDescFg);
+    ResolveStyleColor(LDescStyle.Fg, Theme('text.secondary'), LDescFg);
     D2D.DrawText(FDescription, LTextLeft, LTextTop + LCaptionH + Sc(2), LDescFg);
 
     D2D.SetFont(Font.Name, Font.Size);
@@ -2695,7 +2695,7 @@ begin
     Exit;
   end;
 
-  var LM := SCButtonMetrics(FSize);
+  var LM := ButtonMetrics(FSize);
   FApplyingSize := True;
   try
     Height := MulDiv(LM.Height, FCurrentPPI, 96);
@@ -2914,7 +2914,7 @@ begin
 
   { 배경 — 컨트롤 전체 box(미지정 시 Theme('bg') 폴백 = 회귀 0) }
   var LBgCol: TColor;
-  if SCResolveColor(LStyleNorm.Bg, Theme('bg'), LBgCol) then
+  if ResolveStyleColor(LStyleNorm.Bg, Theme('bg'), LBgCol) then
   begin
     D2D.Clear(LBgCol);
   end;
@@ -2924,7 +2924,7 @@ begin
 
   { 컨트롤 반지름 — 테두리와 세그먼트 채움이 <b>같은 값</b>을 써야 모양이 맞는다.
     높이 절반을 넘지 않게 잘라 캡슐까지만 허용한다. }
-  var LRadius := SCControlRadius(LStyleNorm.Radius, FCurrentPPI);
+  var LRadius := ControlRadius(LStyleNorm.Radius, FCurrentPPI);
   if LRadius > Height div 2 then
   begin
     LRadius := Height div 2;
@@ -2932,7 +2932,7 @@ begin
 
   { 외곽 테두리 }
   var LOuterBorder: TColor;
-  if SCResolveColor(LStyleNorm.BorderColor, Theme('border'), LOuterBorder) then
+  if ResolveStyleColor(LStyleNorm.BorderColor, Theme('border'), LOuterBorder) then
   begin
     D2D.DrawRoundRectOutline(Rect(0, 0, Width, Height), LRadius, LOuterBorder, 0.5);
   end;
@@ -2950,7 +2950,7 @@ begin
     if I = FSelectedIndex then
     begin
       var LSelFill: TColor;
-      if SCResolveColor(LStyleSel.Bg, SCButtonColors(bvPrimary, ssSelected, True).Bg, LSelFill) then
+      if ResolveStyleColor(LStyleSel.Bg, ButtonColors(bvPrimary, ssSelected, True).Bg, LSelFill) then
       begin
         { 1px 안쪽으로 채우므로 반지름도 1 줄여야 테두리 곡선과 나란히 간다. }
         FillSegment(I, Rect(LR.Left + 1, LR.Top + 1, LR.Right - 1, LR.Bottom - 1),
@@ -2987,7 +2987,7 @@ begin
     if (LItem.IconName <> '') or (LItem.ImageIndex >= 0) then
     begin
       { Images/ImageIndex 가 유효하면 그쪽이 우선 — 다른 SC 컨트롤과 같은 관용구. }
-      var LIcon := SCItemIcon(FImages, LItem.ImageIndex, LItem.IconName);
+      var LIcon := ItemIcon(FImages, LItem.ImageIndex, LItem.IconName);
       if LIcon <> nil then
       begin
         var LContentW := LIconSize;
@@ -3200,7 +3200,7 @@ begin
       var LElement := Default(TUIAElement);
       LElement.Id := I;
       LElement.Role := urTabItem;
-      LElement.Name := SCUIACaptionName(FItems[I].Caption);
+      LElement.Name := UIACaptionName(FItems[I].Caption);
       LElement.Value := '';
       LElement.Bounds := TRect.Create(LTopLeft.X, LTopLeft.Y, LBotRight.X, LBotRight.Y);
       LElement.Patterns := [upSelectionItem, upInvoke];
@@ -3333,7 +3333,7 @@ begin
     Exit;
   end;
 
-  var LM := SCButtonMetrics(FSize);
+  var LM := ButtonMetrics(FSize);
   FApplyingSize := True;
   try
     Font.Size := LM.FontSize;
@@ -3430,9 +3430,9 @@ begin
 
   { 뱃지 pill box — 스타일 Bg/Radius 지정 시 교체(미지정이면 기존 색/Height div 2) }
   var LBadgeBg: TColor;
-  if SCResolveColor(LStyle.Bg, LBg, LBadgeBg) then
+  if ResolveStyleColor(LStyle.Bg, LBg, LBadgeBg) then
   begin
-    LD.FillRoundRect(ClientRect, SCPickInt(LStyle.Radius, Height div 2), LBadgeBg);
+    LD.FillRoundRect(ClientRect, PickInt(LStyle.Radius, Height div 2), LBadgeBg);
   end;
 
   { 텍스트 — 폰트/색 스타일 적용(미지정 시 기존 유지) }
@@ -3662,7 +3662,7 @@ end;
 
 function TBadge.UIAName: string;
 begin
-  Result := SCUIACaptionName(Caption);
+  Result := UIACaptionName(Caption);
   if Result = '' then
   begin
     Result := Hint;
@@ -3975,8 +3975,8 @@ end;
 
 procedure TFlatButton.DoClick;
 begin
-  { 연결된 액션이 있으면 그것을 실행한다(SCDispatchClick 참조). }
-  SCDispatchClick(Self, FOnClick);
+  { 연결된 액션이 있으면 그것을 실행한다(DispatchControlClick 참조). }
+  DispatchControlClick(Self, FOnClick);
 end;
 
 function TFlatButton.UIARole: TUIARole;
@@ -3988,7 +3988,7 @@ function TFlatButton.UIAName: string;
 begin
   // 아이콘 전용 툴바 버튼은 캡션이 없다 — Hint(툴팁) → 컴포넌트 Name 순으로 폴백해
   // 자동화가 지목할 이름을 항상 갖게 한다.
-  Result := SCUIACaptionName(ButtonCaption);
+  Result := UIACaptionName(ButtonCaption);
 
   if Result = '' then
   begin
@@ -4128,7 +4128,7 @@ begin
     Exit;
   end;
 
-  var LM := SCButtonMetrics(FSize);
+  var LM := ButtonMetrics(FSize);
   FApplyingSize := True;
   try
     Height := MulDiv(LM.Height, FCurrentPPI, 96);
@@ -4182,8 +4182,8 @@ end;
 
 procedure TButtonControl.DoClick;
 begin
-  { 연결된 액션이 있으면 그것을 실행한다(SCDispatchClick 참조). }
-  SCDispatchClick(Self, FOnClick);
+  { 연결된 액션이 있으면 그것을 실행한다(DispatchControlClick 참조). }
+  DispatchControlClick(Self, FOnClick);
 end;
 
 procedure TButtonControl.DoEnter;
@@ -4301,7 +4301,7 @@ begin
     Exit(inherited TextBaseline);
   end;
 
-  Result := SCCenteredTextBaseline(Font.Name, Font.Size, fsBold in Font.Style, fsItalic in Font.Style, CurrentPPI, Height);
+  Result := CenteredTextBaseline(Font.Name, Font.Size, fsBold in Font.Style, fsItalic in Font.Style, CurrentPPI, Height);
 end;
 
 constructor TCustomButton.Create(AOwner: TComponent);
@@ -4378,7 +4378,7 @@ end;
   버튼들의 폭이 캡션 길이에 따라 들쭉날쭉해진다. }
 procedure TCustomButton.FitCaptionWidth;
 begin
-  if not SCButtonAutoFitCaption then
+  if not ButtonAutoFitCaption then
   begin
     Exit;
   end;
@@ -4539,7 +4539,7 @@ type
   end;
 
 const
-  SC_BUTTON_KIND_INFO: array[TButtonKind] of TButtonKindInfo = (
+  BUTTON_KIND_INFO: array[TButtonKind] of TButtonKindInfo = (
     (Icon: '';          LangKey: '';             Default: nil;                       DlgResult: mrNone),    // bkNone
     (Icon: 'check';     LangKey: 'btn.ok';       Default: @SButtonKindOkDefault;       DlgResult: mrOk),      // bkOK
     (Icon: 'close';     LangKey: 'btn.cancel';   Default: @SButtonKindCancelDefault;   DlgResult: mrCancel),  // bkCancel
@@ -4564,7 +4564,7 @@ begin
   { Kind 버튼: 앱이 LangKey 를 정의하면 그 값, 없으면 컴포넌트 내장 기본 캡션(SLangDef).
     이로써 .lang 키가 없는 앱에서도 동작하고, 앱이 키를 주면 오버라이드된다. }
   if FKind <> bkNone then
-    Caption := SLangDef(SC_BUTTON_KIND_INFO[FKind].LangKey, SRes(SC_BUTTON_KIND_INFO[FKind].Default))
+    Caption := SLangDef(BUTTON_KIND_INFO[FKind].LangKey, SRes(BUTTON_KIND_INFO[FKind].Default))
   else
   if FLangKey <> '' then
     Caption := SLang(FLangKey);
@@ -4572,7 +4572,7 @@ end;
 
 function TCustomButton.PreferredWidth: Integer;
 begin
-  var LM := SCButtonMetrics(Size);
+  var LM := ButtonMetrics(Size);
   var LPadH := MulDiv(LM.PadH, FCurrentPPI, 96);
 
   { 주의: 자기 D2D 는 <b>화면에 붙기 전에는 없다</b>. 그때 현재 Width 로 물러나면 "폭을 물어봤는데
@@ -4594,11 +4594,11 @@ begin
       작아져, 폭을 넓혔는데도 글자가 잘린다. }
     var LStyle := ResolvedStyle(ssNormal);
 
-    Result := SCMeasureButtonContentWidth(LCanvas, FDisplay, FIconName, FCaption,
+    Result := MeasureButtonContentWidth(LCanvas, FDisplay, FIconName, FCaption,
       MulDiv(LM.IconSize, FCurrentPPI, 96),
       MulDiv(LM.Gap, FCurrentPPI, 96),
-      Rect(SCPickInt(MulDiv(LStyle.PadLeft, FCurrentPPI, 96), LPadH), 0, SCPickInt(MulDiv(LStyle.PadRight, FCurrentPPI, 96), LPadH), 0),
-      SCPickStr(LStyle.FontName, Font.Name), SCPickInt(LStyle.FontSize, Font.Size),
+      Rect(PickInt(MulDiv(LStyle.PadLeft, FCurrentPPI, 96), LPadH), 0, PickInt(MulDiv(LStyle.PadRight, FCurrentPPI, 96), LPadH), 0),
+      PickStr(LStyle.FontName, Font.Name), PickInt(LStyle.FontSize, Font.Size),
       LStyle.FontStyleSet and (fsBold in LStyle.FontStyle));
 
     { 주의: 여유를 <b>한 글자분</b> 둔다. 딱 맞게 주면 트리밍이 마지막 글자를 먹는데, 실측값이
@@ -4628,7 +4628,7 @@ begin
   end;
 
   var LRoot: TWinControl := LForm;
-  var LScope := SCFindModalScope(Self);
+  var LScope := FindModalScope(Self);
   if Assigned(LScope) and ((LScope as TObject) is TWinControl) then
   begin
     LRoot := TWinControl(LScope as TObject);
@@ -4636,7 +4636,7 @@ begin
 
   if LForm is TCustomForm then
   begin
-    Exit(SCValidateInputs(LRoot, TCustomForm(LForm).Validator));
+    Exit(ValidateInputsIn(LRoot, TCustomForm(LForm).Validator));
   end;
 
   if GButtonValidator = nil then
@@ -4644,7 +4644,7 @@ begin
     GButtonValidator := TValidator.Create;
   end;
 
-  Result := SCValidateInputs(LRoot, GButtonValidator);
+  Result := ValidateInputsIn(LRoot, GButtonValidator);
 end;
 
 procedure TCustomButton.DoClick;
@@ -4676,7 +4676,7 @@ begin
   if FModalResult <> mrNone then
   begin
     { 폼 안 대화상자에 들어 있으면 그 대화상자가 결과를 받는다 — 폼이 아니라. }
-    var LScope := SCFindModalScope(Self);
+    var LScope := FindModalScope(Self);
     if Assigned(LScope) then
     begin
       LScope.SetScopeModalResult(FModalResult);
@@ -4722,11 +4722,11 @@ begin
   FKind := AValue;
   if AValue <> bkNone then
   begin
-    SetIconName(SC_BUTTON_KIND_INFO[AValue].Icon);
-    SetLangKey(SC_BUTTON_KIND_INFO[AValue].LangKey);
-    if SC_BUTTON_KIND_INFO[AValue].DlgResult <> mrNone then
+    SetIconName(BUTTON_KIND_INFO[AValue].Icon);
+    SetLangKey(BUTTON_KIND_INFO[AValue].LangKey);
+    if BUTTON_KIND_INFO[AValue].DlgResult <> mrNone then
     begin
-      FModalResult := SC_BUTTON_KIND_INFO[AValue].DlgResult;
+      FModalResult := BUTTON_KIND_INFO[AValue].DlgResult;
     end;
 
     { 다이얼로그 키 동작: 확인/저장 = 기본버튼(Enter), 취소/닫기/아니오 = 취소버튼(ESC) }
@@ -4766,11 +4766,11 @@ procedure TCustomButton.DoPaintD2D(ACanvas: TD2DCanvas);
 begin
   // a flat look keeps its corners square, except where this button's own radius (the property, or a style sheet's
   // border-radius) asks for round ones
-  var LSquare := SCBeginStyledCorners(if FRadius >= 0 then FRadius else ResolvedStyle(ssNormal).Radius);
+  var LSquare := BeginStyledCorners(if FRadius >= 0 then FRadius else ResolvedStyle(ssNormal).Radius);
   try
     PaintButtonD2D(ACanvas);
   finally
-    SCEndStyledCorners(LSquare);
+    EndStyledCorners(LSquare);
   end;
 end;
 
@@ -4794,13 +4794,13 @@ begin
     튀는 덩어리</b>가 된다. 기본 단추는 「Enter 를 누르면 이것」이라는
     <u>안내</u>이지 「이걸 누르라」는 <u>권유</u>가 아니다. 색은 다른 단추와 같고, 아래의
     점선 사각형으로만 표시한다(TakesEnter). }
-  var LColors := SCButtonColors(LVariant, LState, Enabled);
+  var LColors := ButtonColors(LVariant, LState, Enabled);
 
   { 주의: 상태 전환 중이면 이전 상태 색과 섞는다 — 마우스를 올리고 내릴 때 색이 흐른다.
-    SCButtonColors 가 상태를 인자로 받으므로 이전 상태 색을 그대로 다시 얻을 수 있다. }
+    ButtonColors 가 상태를 인자로 받으므로 이전 상태 색을 그대로 다시 얻을 수 있다. }
   if StateBlend < 1 then
   begin
-    var LPrevColors := SCButtonColors(LVariant, PrevVisualState, Enabled);
+    var LPrevColors := ButtonColors(LVariant, PrevVisualState, Enabled);
 
     LColors.Bg := BlendStateColor(LPrevColors.Bg, LColors.Bg);
     LColors.Fg := BlendStateColor(LPrevColors.Fg, LColors.Fg);
@@ -4811,11 +4811,11 @@ begin
 
   { variant 자체를 파트 축으로 노출 — StyleClass 축과 별개로 프리셋이
     variant 별로(::primary/::danger 등) 색을 지정할 수 있다. 미지정 시
-    SCButtonColors 리터럴 그대로 폴백(회귀 0). }
+    ButtonColors 리터럴 그대로 폴백(회귀 0). }
   var LVariantStyle := ResolvedPartStyle(LowerCase(LVariant.ToString), LState);
 
   { 크기 메트릭 — Size 프리셋(bsCustom 이면 Medium 폴백) + DPI 스케일 }
-  var LM := SCButtonMetrics(Size);
+  var LM := ButtonMetrics(Size);
   var LRadiusLogical: Integer;
   if FRadius >= 0 then
   begin
@@ -4834,7 +4834,7 @@ begin
 
   { 배경 — StyleClass Bg 우선, 그다음 variant 파트, 미지정 시 Variant 색 }
   var LBg: TColor;
-  if SCResolveColor(LStyle.Bg, SCPickColor(LVariantStyle.Bg, LColors.Bg), LBg) then
+  if ResolveStyleColor(LStyle.Bg, PickColor(LVariantStyle.Bg, LColors.Bg), LBg) then
   begin
     if LRadius > 0 then
     begin
@@ -4847,9 +4847,9 @@ begin
   end;
 
   { 테두리 — StyleClass BorderColor 우선, 그다음 variant 파트, 미지정 시 Variant 색 }
-  var LBorderWidth := SCPickFloat(LStyle.BorderWidth, 1.0);
+  var LBorderWidth := PickFloat(LStyle.BorderWidth, 1.0);
   var LBorderColor: TColor;
-  if SCResolveColor(LStyle.BorderColor, SCPickColor(LVariantStyle.BorderColor, LColors.Border), LBorderColor) then
+  if ResolveStyleColor(LStyle.BorderColor, PickColor(LVariantStyle.BorderColor, LColors.Border), LBorderColor) then
   begin
     if LRadius > 0 then
     begin
@@ -4863,7 +4863,7 @@ begin
 
   { 텍스트 색 — StyleClass Fg 우선, 그다음 variant 파트, 미지정 시 Variant 색 }
   var LFgDraw: Boolean;
-  var LFg := StyleTextColor(LStyle, SCPickColor(LVariantStyle.Fg, LColors.Fg), LFgDraw);
+  var LFg := StyleTextColor(LStyle, PickColor(LVariantStyle.Fg, LColors.Fg), LFgDraw);
 
   { 콘텐츠 — 공용 엔진. 메트릭은 DPI 스케일해 전달.
     주의: 캡션은 <b>원문 그대로</b> 넘긴다 — '&' 를 떼고 밑줄을 긋는 것은 캔버스의 몫이다. }
@@ -4880,7 +4880,7 @@ begin
     if LStyle.PadRight >= 0 then LPad.Right := MulDiv(LStyle.PadRight, FCurrentPPI, 96);
     if LStyle.PadBottom >= 0 then LPad.Bottom := MulDiv(LStyle.PadBottom, FCurrentPPI, 96);
 
-    { Images/ImageIndex 우선 — 유효하면 해당 아이콘을 SCDrawButtonContent 에 직접 전달 }
+    { Images/ImageIndex 우선 — 유효하면 해당 아이콘을 DrawButtonContent 에 직접 전달 }
     var LImgIcon: TSvgIcon := nil;
     if Assigned(FImages) and FImages.IsValidIndex(FImageIndex) then
     begin
@@ -4890,12 +4890,12 @@ begin
     { 설명(description) 보조텍스트 — ::description 부분 스타일(미지정 시 기존 = 회귀 0) }
     var LDescStyle := ResolvedPartStyle('description', LState);
     var LDescFg: TColor;
-    SCResolveColor(LDescStyle.Fg, Theme('text.secondary'), LDescFg);
+    ResolveStyleColor(LDescStyle.Fg, Theme('text.secondary'), LDescFg);
 
-    SCDrawButtonContent(D2D, LRect, FDisplay, FIconPosition,
+    DrawButtonContent(D2D, LRect, FDisplay, FIconPosition,
       FIconName, FCaption, FDescription,
       LIconSz, LGap, LPad, LFg, LDescFg,
-      SCPickStr(LStyle.FontName, Font.Name), SCPickInt(LStyle.FontSize, Font.Size), LImgIcon,
+      PickStr(LStyle.FontName, Font.Name), PickInt(LStyle.FontSize, Font.Size), LImgIcon,
       LStyle.FontStyleSet and (fsBold in LStyle.FontStyle));
   end;
 
@@ -4968,12 +4968,12 @@ end;
 
 function TCustomButton.UIAAccessKey: string;
 begin
-  Result := SCUIACaptionAccessKey(FCaption);
+  Result := UIACaptionAccessKey(FCaption);
 end;
 
 function TCustomButton.UIAName: string;
 begin
-  Result := SCUIACaptionName(FCaption);
+  Result := UIACaptionName(FCaption);
 end;
 
 function TCustomButton.UIAValue: string;
@@ -5106,7 +5106,7 @@ initialization
   ButtonsResStrings[13].Res := @SButtonKindCopyDefault; ButtonsResStrings[13].Name := 'SButtonKindCopyDefault';
   ButtonsResStrings[14].Res := @SButtonKindSettingsDefault; ButtonsResStrings[14].Name := 'SButtonKindSettingsDefault';
   ButtonsResStrings[15].Res := @SButtonKindHelpDefault; ButtonsResStrings[15].Name := 'SButtonKindHelpDefault';
-  SCRegisterResStrings('Vcl.Buttons', ButtonsResStrings);
+  RegisterLangStrings('Vcl.Buttons', ButtonsResStrings);
   { 주의: 필드 없이 <c>.dfm</c> 에만 있는 단추를 되살리려면 등록이 필요하다 —
     <c>TReader</c> 는 폼의 published 필드 타입으로 먼저 찾고, 없으면
     <c>GetClass</c> 로 간다(등록 안 돼 있으면 <c>EClassNotFound</c>).
@@ -5118,6 +5118,6 @@ initialization
 
 finalization
   FreeAndNil(GButtonValidator);
-  SCUnregisterResStrings(ButtonsResStrings);
+  UnregisterLangStrings(ButtonsResStrings);
 
 end.

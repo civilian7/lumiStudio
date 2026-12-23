@@ -34,11 +34,11 @@ uses
 
 const
   /// <summary>이 호스트가 아는 C ABI 판. 플러그인이 이 값을 내지 않으면 싣지 않는다.</summary>
-  SC_EDITOR_PLUGIN_ABI = 1;
+  EDITOR_PLUGIN_ABI = 1;
 
   { C ABI 의 자리 비트 — <see cref="TTextEditorPluginSlot"/> 와 짝이다. }
-  SC_EDIT_SLOT_PASTE = 1;
-  SC_EDIT_SLOT_SELECTION = 2;
+  EDIT_SLOT_PASTE = 1;
+  EDIT_SLOT_SELECTION = 2;
 
 type
   /// <summary>플러그인이 끼어들 자리.</summary>
@@ -136,16 +136,16 @@ resourcestring
   STextEditorPluginsStatusFailed = '안에서 실패했다';
   STextEditorPluginsStatusNoMemory = '메모리가 모자라다';
   STextEditorPluginsStatusUnknownFormat = '모르는 상태(%d)';
-  STextEditorPluginsNilInfo = 'sc_editor_plugin_info 가 nil 을 돌려주었습니다.';
+  STextEditorPluginsNilInfo = 'lumi_editor_plugin_info 가 nil 을 돌려주었습니다.';
   STextEditorPluginsNoId = '플러그 인이 id 를 내지 않았습니다.';
   STextEditorPluginsMissingFunctions = '필수 함수가 없습니다(transform·free): %s';
   STextEditorPluginsShutdownFailed = '플러그 인 %s 를 닫다 실패: %s';
   STextEditorPluginsFreeBufferFailed = '플러그 인 %s 의 버퍼를 풀다 실패: %s';
   STextEditorPluginsRegistered = '플러그 인 등록: %s (%s %s · 우선 %d)';
   STextEditorPluginsLoadFailed = '플러그 인을 싣지 못했습니다(오류 %d): %s';
-  STextEditorPluginsNotAPlugin = '플러그 인이 아닙니다(sc_editor_plugin_abi 없음): %s';
+  STextEditorPluginsNotAPlugin = '플러그 인이 아닙니다(lumi_editor_plugin_abi 없음): %s';
   STextEditorPluginsAbiMismatch = 'ABI 가 다릅니다(플러그 인 %d · 호스트 %d): %s';
-  STextEditorPluginsInfoFuncMissing = 'sc_editor_plugin_info 가 없습니다: %s';
+  STextEditorPluginsInfoFuncMissing = 'lumi_editor_plugin_info 가 없습니다: %s';
   STextEditorPluginsInitFailed = '플러그 인 초기화가 실패했습니다(%s): %s';
   STextEditorPluginsLoadException = '플러그 인을 읽다 실패했습니다(%s): %s';
   STextEditorPluginsTransformFailed = '플러그 인 %s 가 옮기지 못했습니다: %s';
@@ -199,26 +199,26 @@ type
   TLastErrorFunc = function: PAnsiChar; cdecl;
 
 const
-  { <c>sc_editor_plugin_transform</c> 의 답. }
-  SC_OK = 0;
-  SC_NOT_MINE = 1;
-  SC_BAD_INPUT = 2;
-  SC_FAILED = 3;
-  SC_NO_MEMORY = 4;
+  { <c>lumi_editor_plugin_transform</c> 의 답. }
+  PLUGIN_OK = 0;
+  PLUGIN_NOT_MINE = 1;
+  PLUGIN_BAD_INPUT = 2;
+  PLUGIN_FAILED = 3;
+  PLUGIN_NO_MEMORY = 4;
 
 { 상태 코드를 사람이 읽을 한 줄로. 주의: 코드만 적어 두면 로그를 보고도 무슨 일인지 모른다. }
 function StatusText(AStatus: Int32): string;
 begin
   case AStatus of
-    SC_OK:
+    PLUGIN_OK:
       Result := SRes(@STextEditorPluginsStatusOk);
-    SC_NOT_MINE:
+    PLUGIN_NOT_MINE:
       Result := SRes(@STextEditorPluginsStatusNotMine);
-    SC_BAD_INPUT:
+    PLUGIN_BAD_INPUT:
       Result := SRes(@STextEditorPluginsStatusBadInput);
-    SC_FAILED:
+    PLUGIN_FAILED:
       Result := SRes(@STextEditorPluginsStatusFailed);
-    SC_NO_MEMORY:
+    PLUGIN_NO_MEMORY:
       Result := SRes(@STextEditorPluginsStatusNoMemory);
   else
     Result := SRes(@STextEditorPluginsStatusUnknownFormat, [AStatus]);
@@ -229,10 +229,10 @@ function SlotBit(ASlot: TTextEditorPluginSlot): UInt32;
 begin
   if ASlot = epsPaste then
   begin
-    Exit(SC_EDIT_SLOT_PASTE);
+    Exit(EDIT_SLOT_PASTE);
   end;
 
-  Result := SC_EDIT_SLOT_SELECTION;
+  Result := EDIT_SLOT_SELECTION;
 end;
 
 { 플러그인이 <c>log</c> 로 부르는 자리. 주의: <b>여기서 예외가 나가면 플러그인이 죽는다</b> —
@@ -331,7 +331,7 @@ var
 begin
   inherited Create;
 
-  LInfoFunc := TInfoFunc(GetProcAddress(AModule, 'sc_editor_plugin_info'));
+  LInfoFunc := TInfoFunc(GetProcAddress(AModule, 'lumi_editor_plugin_info'));
   LInfo := LInfoFunc();
 
   if not Assigned(LInfo) then
@@ -357,12 +357,12 @@ begin
 
   FSlots := [];
 
-  if LInfo.Slots and SC_EDIT_SLOT_PASTE <> 0 then
+  if LInfo.Slots and EDIT_SLOT_PASTE <> 0 then
   begin
     Include(FSlots, epsPaste);
   end;
 
-  if LInfo.Slots and SC_EDIT_SLOT_SELECTION <> 0 then
+  if LInfo.Slots and EDIT_SLOT_SELECTION <> 0 then
   begin
     Include(FSlots, epsSelection);
   end;
@@ -376,10 +376,10 @@ begin
     FFormats := LFormats.Split([';'], TStringSplitOptions.ExcludeEmpty);
   end;
 
-  FTransform := TTransformFunc(GetProcAddress(AModule, 'sc_editor_plugin_transform'));
-  FFree := TFreeProc(GetProcAddress(AModule, 'sc_editor_plugin_free'));
-  FShutdown := TShutdownProc(GetProcAddress(AModule, 'sc_editor_plugin_shutdown'));
-  FLastError := TLastErrorFunc(GetProcAddress(AModule, 'sc_editor_plugin_last_error'));
+  FTransform := TTransformFunc(GetProcAddress(AModule, 'lumi_editor_plugin_transform'));
+  FFree := TFreeProc(GetProcAddress(AModule, 'lumi_editor_plugin_free'));
+  FShutdown := TShutdownProc(GetProcAddress(AModule, 'lumi_editor_plugin_shutdown'));
+  FLastError := TLastErrorFunc(GetProcAddress(AModule, 'lumi_editor_plugin_last_error'));
 
   if not Assigned(FTransform) or not Assigned(FFree) then
   begin
@@ -526,7 +526,7 @@ begin
   end;
 
   try
-    if LStatus <> SC_OK then
+    if LStatus <> PLUGIN_OK then
     begin
       AError := StatusText(LStatus);
 
@@ -737,7 +737,7 @@ begin
 
   LOk := False;
   try
-    LAbiFunc := TAbiFunc(GetProcAddress(LModule, 'sc_editor_plugin_abi'));
+    LAbiFunc := TAbiFunc(GetProcAddress(LModule, 'lumi_editor_plugin_abi'));
 
     if not Assigned(LAbiFunc) then
     begin
@@ -749,22 +749,22 @@ begin
 
     LAbi := LAbiFunc();
 
-    if LAbi <> SC_EDITOR_PLUGIN_ABI then
+    if LAbi <> EDITOR_PLUGIN_ABI then
     begin
       TLog.Instance.Warn(SRes(@STextEditorPluginsAbiMismatch,
-        [LAbi, SC_EDITOR_PLUGIN_ABI, AFileName]), '플러그 인');
+        [LAbi, EDITOR_PLUGIN_ABI, AFileName]), '플러그 인');
 
       Exit;
     end;
 
-    if not Assigned(GetProcAddress(LModule, 'sc_editor_plugin_info')) then
+    if not Assigned(GetProcAddress(LModule, 'lumi_editor_plugin_info')) then
     begin
       TLog.Instance.Warn(SRes(@STextEditorPluginsInfoFuncMissing, [AFileName]), '플러그 인');
 
       Exit;
     end;
 
-    LInitFunc := TInitFunc(GetProcAddress(LModule, 'sc_editor_plugin_init'));
+    LInitFunc := TInitFunc(GetProcAddress(LModule, 'lumi_editor_plugin_init'));
 
     if Assigned(LInitFunc) then
     begin
@@ -774,7 +774,7 @@ begin
 
       LStatus := LInitFunc(@LHost);
 
-      if LStatus <> SC_OK then
+      if LStatus <> PLUGIN_OK then
       begin
         TLog.Instance.Warn(SRes(@STextEditorPluginsInitFailed,
           [StatusText(LStatus), AFileName]), '플러그 인');
@@ -893,9 +893,9 @@ initialization
   PluginsResStrings[16].Res := @STextEditorPluginsInitFailed; PluginsResStrings[16].Name := 'STextEditorPluginsInitFailed';
   PluginsResStrings[17].Res := @STextEditorPluginsLoadException; PluginsResStrings[17].Name := 'STextEditorPluginsLoadException';
   PluginsResStrings[18].Res := @STextEditorPluginsTransformFailed; PluginsResStrings[18].Name := 'STextEditorPluginsTransformFailed';
-  SCRegisterResStrings('Vcl.TextEditor.Plugins', PluginsResStrings);
+  RegisterLangStrings('Vcl.TextEditor.Plugins', PluginsResStrings);
 
 finalization
-  SCUnregisterResStrings(PluginsResStrings);
+  UnregisterLangStrings(PluginsResStrings);
 
 end.

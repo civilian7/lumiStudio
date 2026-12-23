@@ -17,7 +17,7 @@ const
   ///   그리드에서 NULL 스타일 적용 시 이 값으로 판별합니다.
   ///   모든 DB Provider (SQLite/MySQL/PostgreSQL)에서 동일하게 사용.
   /// </summary>
-  SC_NULL_MARKER = #1'NULL';
+  NULL_MARKER = #1'NULL';
 
 type
   /// <summary>
@@ -104,7 +104,7 @@ type
     property IsSelect: Boolean read FIsSelect write FIsSelect;
     /// <summary>현재 Rows에 담긴 결과 행 수.</summary>
     property RowCount: Integer read GetRowCount;
-    /// <summary>각 결과 행을 열 순서의 문자열 배열로 저장한 목록. SQL NULL은 SC_NULL_MARKER로 표시.</summary>
+    /// <summary>각 결과 행을 열 순서의 문자열 배열로 저장한 목록. SQL NULL은 NULL_MARKER로 표시.</summary>
     property Rows: TList<TArray<string>> read FRows;
     /// <summary>마지막 오류의 SQLSTATE 코드 (예: '42601'). 성공 시 빈 문자열.</summary>
     property SqlState: string read FSqlState write FSqlState;
@@ -129,11 +129,11 @@ function ExtractSQLParams(const ASQL: string): TArray<string>;
 /// <param name="AText">드라이버가 준 글자.</param>
 /// <param name="AValue">읽은 값.</param>
 /// <returns>읽었으면 True.</returns>
-function SCTryParseDbDateTime(const AText: string; out AValue: TDateTime): Boolean;
+function TryParseDbDateTime(const AText: string; out AValue: TDateTime): Boolean;
 
 implementation
 
-{$REGION 'SCTryParseDbDateTime'}
+{$REGION 'TryParseDbDateTime'}
 
 /// 숫자 ACount 자리를 읽는다. 자리가 모자라거나 숫자가 아니면 False.
 function ReadDigits(const AText: string; var APos: Integer; ACount: Integer; out AValue: Integer): Boolean;
@@ -202,7 +202,7 @@ begin
   Result := TryEncodeTime(LHour, LMin, LSec, LMSec, ATime);
 end;
 
-function SCTryParseDbDateTime(const AText: string; out AValue: TDateTime): Boolean;
+function TryParseDbDateTime(const AText: string; out AValue: TDateTime): Boolean;
 var
   LYear, LMonth, LDay: Integer;
   LDate, LTime: TDateTime;

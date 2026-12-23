@@ -283,7 +283,7 @@ begin
           LIname := ATrace.Headers[I];
         end;
 
-        ACanvas.DrawText(LIname, LIx, LIy - 7, SCArgb($FFFFFFFF), ctaCenter);
+        ACanvas.DrawText(LIname, LIx, LIy - 7, Argb($FFFFFFFF), ctaCenter);
         LA := LA + LSweep;
       end;
     end

@@ -205,11 +205,11 @@ type
 
 const
   /// <summary>새 워크북의 날짜 서식(cellXfs 1, 내장 14) — <c>SetCellDate</c> 가 시각 없는 값에 건다.</summary>
-  SC_XLSX_XF_DATE = 1;
+  XLSX_XF_DATE = 1;
   /// <summary>새 워크북의 날짜·시각 서식(cellXfs 2, 내장 22).</summary>
-  SC_XLSX_XF_DATETIME = 2;
-  SC_XLSX_MAX_ROW = 1048576;
-  SC_XLSX_MAX_COL = 16384;
+  XLSX_XF_DATETIME = 2;
+  XLSX_MAX_ROW = 1048576;
+  XLSX_MAX_COL = 16384;
 
 /// <summary>"B12" 를 열·행으로 푼다(1부터). 꼴이 틀리면 False.</summary>
 function XlsxParseRef(const ARef: string; out ARow, ACol: Integer): Boolean;
@@ -325,7 +325,7 @@ begin
   while (I <= LLen) and CharInSet(ARef[I], ['A'..'Z', 'a'..'z']) do
   begin
     ACol := ACol * 26 + (Ord(UpCase(ARef[I])) - Ord('A') + 1);
-    if ACol > SC_XLSX_MAX_COL then
+    if ACol > XLSX_MAX_COL then
     begin
       Exit(False);
     end;
@@ -342,7 +342,7 @@ begin
   while (I <= LLen) and CharInSet(ARef[I], ['0'..'9']) do
   begin
     ARow := ARow * 10 + (Ord(ARef[I]) - Ord('0'));
-    if ARow > SC_XLSX_MAX_ROW then
+    if ARow > XLSX_MAX_ROW then
     begin
       Exit(False);
     end;
@@ -1580,7 +1580,7 @@ begin
             var LRef: string;
             LRow.HasRef := R.TryAttr('r', LRef);
             LRow.Row := StrToIntDef(LRef, 0);
-            if (LRow.Row <= 0) or (LRow.Row > SC_XLSX_MAX_ROW) then
+            if (LRow.Row <= 0) or (LRow.Row > XLSX_MAX_ROW) then
             begin
               LRow.Row := LNextRow;
             end;
@@ -1682,7 +1682,7 @@ end;
 
 function TXlsxSheet.CellForWrite(ARow, ACol: Integer): PXlsxCell;
 begin
-  if (ARow < 1) or (ARow > SC_XLSX_MAX_ROW) or (ACol < 1) or (ACol > SC_XLSX_MAX_COL) then
+  if (ARow < 1) or (ARow > XLSX_MAX_ROW) or (ACol < 1) or (ACol > XLSX_MAX_COL) then
   begin
     raise EXlsxError.CreateResFmt(@SXlsxBadCellRef, [ARow, ACol]);
   end;
@@ -2628,10 +2628,10 @@ initialization
   BookResStrings[5].Res := @SXlsxLastSheet; BookResStrings[5].Name := 'SXlsxLastSheet';
   BookResStrings[6].Res := @SXlsxStructureReadOnly; BookResStrings[6].Name := 'SXlsxStructureReadOnly';
   BookResStrings[7].Res := @SXlsxBadCellRef; BookResStrings[7].Name := 'SXlsxBadCellRef';
-  SCRegisterResStrings('Data.Excel.Xlsx.Book', BookResStrings);
+  RegisterLangStrings('Data.Excel.Xlsx.Book', BookResStrings);
   InitPow10;
 
 finalization
-  SCUnregisterResStrings(BookResStrings);
+  UnregisterLangStrings(BookResStrings);
 
 end.

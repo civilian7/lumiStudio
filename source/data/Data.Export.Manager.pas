@@ -123,9 +123,9 @@ var
 
 initialization
   ManagerResStrings[0].Res := @SExportUnsupportedFormat; ManagerResStrings[0].Name := 'SExportUnsupportedFormat';
-  SCRegisterResStrings('Data.Export.Manager', ManagerResStrings);
+  RegisterLangStrings('Data.Export.Manager', ManagerResStrings);
 
 finalization
-  SCUnregisterResStrings(ManagerResStrings);
+  UnregisterLangStrings(ManagerResStrings);
 
 end.

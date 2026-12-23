@@ -30,10 +30,10 @@ uses
 
 const
   /// <summary>제안 항목 한 줄 높이(96DPI 논리 px).</summary>
-  SC_SUGGEST_ITEM_HEIGHT = 24;
+  SUGGEST_ITEM_HEIGHT = 24;
 
   /// <summary>한 번에 보일 최대 항목 수(넘으면 스크롤).</summary>
-  SC_SUGGEST_MAX_VISIBLE = 8;
+  SUGGEST_MAX_VISIBLE = 8;
 
 type
   /// <summary>제안 항목을 골랐을 때의 콜백.</summary>
@@ -335,10 +335,10 @@ begin
     LPPI := 96;
   end;
 
-  Result := MulDiv(SC_SUGGEST_ITEM_HEIGHT, LPPI, 96);
+  Result := MulDiv(SUGGEST_ITEM_HEIGHT, LPPI, 96);
   if Result < 1 then
   begin
-    Result := SC_SUGGEST_ITEM_HEIGHT;
+    Result := SUGGEST_ITEM_HEIGHT;
   end;
 end;
 
@@ -361,7 +361,7 @@ begin
   if LIndex <> FHoverIndex then
   begin
     FHoverIndex := LIndex;
-    ChangeHotPart(LIndex);   { 항목 인덱스가 곧 부분 ID — "없음"인 -1 이 SCNoPart 와 맞는다 }
+    ChangeHotPart(LIndex);   { 항목 인덱스가 곧 부분 ID — "없음"인 -1 이 NO_PART 와 맞는다 }
     Invalidate;
   end;
 end;
@@ -370,9 +370,9 @@ procedure TSuggestView.DoPaintD2D(ACanvas: TD2DCanvas);
 begin
   { 시트가 값을 주면 그것을, 없으면 기존 테마 토큰 그대로(무회귀). }
   var LBg: TColor;
-  SCResolveColor(ResolvedStyle(ssNormal).Bg, Theme('bg'), LBg);
+  ResolveStyleColor(ResolvedStyle(ssNormal).Bg, Theme('bg'), LBg);
   var LFg: TColor;
-  SCResolveColor(ResolvedStyle(ssNormal).Fg, Theme('text'), LFg);
+  ResolveStyleColor(ResolvedStyle(ssNormal).Fg, Theme('text'), LFg);
   D2D.Clear(LBg);
 
   var LH := ItemHeightPx;
@@ -518,7 +518,7 @@ begin
   end;
 
   var LPt := AAnchor.ClientToScreen(Point(0, AAnchor.Height));
-  var LH := Min(RowCount, SC_SUGGEST_MAX_VISIBLE) * ItemHeightPx + MulDiv(4, FAnchorPPI, 96);
+  var LH := Min(RowCount, SUGGEST_MAX_VISIBLE) * ItemHeightPx + MulDiv(4, FAnchorPPI, 96);
   var LW := Max(AAnchor.Width, MulDiv(160, FAnchorPPI, 96));
 
   // 핸들을 먼저 확보한 뒤 SetBounds 한다 — 핸들 생성 전에는 필드만 바뀌고 실제 창 위치가
@@ -708,9 +708,9 @@ var
 
 initialization
   SearchSuggestResStrings[0].Res := @SSearchSuggestPopupShowDebugFormat; SearchSuggestResStrings[0].Name := 'SSearchSuggestPopupShowDebugFormat';
-  SCRegisterResStrings('Vcl.SearchSuggest', SearchSuggestResStrings);
+  RegisterLangStrings('Vcl.SearchSuggest', SearchSuggestResStrings);
 
 finalization
-  SCUnregisterResStrings(SearchSuggestResStrings);
+  UnregisterLangStrings(SearchSuggestResStrings);
 
 end.

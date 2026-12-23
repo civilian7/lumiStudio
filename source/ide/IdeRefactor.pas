@@ -1699,7 +1699,7 @@ begin
     end;
   if Name = '' then
     Name := 'Value';
-  if SCInputQuery(DialogCaption(SRes(@SCmdRefactorExtractConstant)), SRes(@SPromptConstantName), Name) and GoodName(Trim(Name)) then
+  if InputQuery(DialogCaption(SRes(@SCmdRefactorExtractConstant)), SRes(@SPromptConstantName), Name) and GoodName(Trim(Name)) then
     Settle(ExtractResourceString(Editor, Trim(Name), 'const'), '');
 end;
 
@@ -1781,7 +1781,7 @@ begin
   if Literal = '' then
     Exit;
   var Name := ResourceNameOf(Literal);
-  if SCInputQuery(DialogCaption(SRes(@SCmdRefactorExtractResourceString)), SRes(@SPromptResourceName), Name) and GoodName(Trim(Name)) then
+  if InputQuery(DialogCaption(SRes(@SCmdRefactorExtractResourceString)), SRes(@SPromptResourceName), Name) and GoodName(Trim(Name)) then
     Settle(ExtractResourceString(Editor, Trim(Name)), '');
 end;
 
@@ -2431,7 +2431,7 @@ begin
   if Editor = nil then
     Exit;
   var Target := '';
-  if SCInputQuery(DialogCaption(SRes(@SCmdRefactorMove)), SRes(@SPromptTargetUnit), Target) then
+  if InputQuery(DialogCaption(SRes(@SCmdRefactorMove)), SRes(@SPromptTargetUnit), Target) then
   begin
     var TargetFile := Trim(Target);
     if not TargetFile.EndsWith('.pas', True) then
@@ -2451,7 +2451,7 @@ begin
   if Editor = nil then
     Exit;
   var Params := Shell.RoutineParamsAt(Editor);
-  if SCInputQuery(DialogCaption(SRes(@SCmdRefactorChangeParams)), SRes(@SPromptParameters), Params) then
+  if InputQuery(DialogCaption(SRes(@SCmdRefactorChangeParams)), SRes(@SPromptParameters), Params) then
     Settle(ChangeParams(Editor, Params), '');
 end;
 
@@ -2578,7 +2578,7 @@ begin
   if (Editor = nil) or not Editor.SelectionAvailable then
     Exit;
   var Name := 'NewMethod';
-  if SCInputQuery(DialogCaption(SRes(@SCmdRefactorExtractMethod)), SRes(@SPromptMethodName), Name) and GoodName(Trim(Name)) then
+  if InputQuery(DialogCaption(SRes(@SCmdRefactorExtractMethod)), SRes(@SPromptMethodName), Name) and GoodName(Trim(Name)) then
     Settle(ExtractMethod(Editor, Trim(Name)), '');
 end;
 

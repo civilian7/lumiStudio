@@ -502,19 +502,19 @@ begin
     Exit;
   end;
 
-  { TColor(테마) → TColorArgb(차트) 변환은 SCToArgb 가 유일한 경계다 — 시스템 색 해석과
+  { TColor(테마) → TColorArgb(차트) 변환은 ToArgb 가 유일한 경계다 — 시스템 색 해석과
     바이트 순서 스왑을 여기서만 처리한다(Vcl.Canvas 의 색 모델 주석 참조). }
   var LLayout := FFigure.Layout;
-  LLayout.PaperColor := SCToArgb(Theme('chart.paper.bg'));
-  LLayout.PlotColor := SCToArgb(Theme('chart.plot.bg'));
-  LLayout.AxisColor := SCToArgb(Theme('chart.axis'));
-  LLayout.GridColor := SCToArgb(Theme('chart.grid'));
-  LLayout.LabelColor := SCToArgb(Theme('chart.label'));
-  LLayout.TitleColor := SCToArgb(Theme('chart.title'));
-  LLayout.SubtitleColor := SCToArgb(Theme('chart.subtitle'));
-  LLayout.BorderColor := SCToArgb(Theme('chart.border'));
-  LLayout.LegendColor := SCToArgb(Theme('chart.legend.fg'));
-  LLayout.LegendBorderColor := SCToArgb(Theme('chart.legend.border'));
+  LLayout.PaperColor := ToArgb(Theme('chart.paper.bg'));
+  LLayout.PlotColor := ToArgb(Theme('chart.plot.bg'));
+  LLayout.AxisColor := ToArgb(Theme('chart.axis'));
+  LLayout.GridColor := ToArgb(Theme('chart.grid'));
+  LLayout.LabelColor := ToArgb(Theme('chart.label'));
+  LLayout.TitleColor := ToArgb(Theme('chart.title'));
+  LLayout.SubtitleColor := ToArgb(Theme('chart.subtitle'));
+  LLayout.BorderColor := ToArgb(Theme('chart.border'));
+  LLayout.LegendColor := ToArgb(Theme('chart.legend.fg'));
+  LLayout.LegendBorderColor := ToArgb(Theme('chart.legend.border'));
 end;
 
 procedure TChart.SetThemeColors(AValue: Boolean);
@@ -1257,14 +1257,14 @@ begin
         LBandR := FLastInfo.PlotRect.Right;
       end;
 
-      ACanvas.FillRect(TRectF.Create(LBandL, LApTop, LBandR, LApBot), SCArgb($30909090));
+      ACanvas.FillRect(TRectF.Create(LBandL, LApTop, LBandR, LApBot), Argb($30909090));
     end
     else
     begin
       var LApY := LApTop;
       while LApY < LApBot do
       begin
-        ACanvas.DrawLine(LPx, LApY, LPx, Min(LApY + 4, LApBot), SCArgb($FF999999), 1);
+        ACanvas.DrawLine(LPx, LApY, LPx, Min(LApY + 4, LApBot), Argb($FF999999), 1);
         LApY := LApY + 7;
       end;
     end;
@@ -1291,14 +1291,14 @@ begin
       var LCbH := LCatSz.Height + 6;
       var LCbL := LPx - LCbW / 2;
       var LCbT := LApBot + 2;
-      ACanvas.FillRect(TRectF.Create(LCbL, LCbT, LCbL + LCbW, LCbT + LCbH), SCArgb($FF7581BD));
-      ACanvas.DrawText(LCatTxt, LCbL + 6, LCbT + 3, SCArgb($FFFFFFFF));
+      ACanvas.FillRect(TRectF.Create(LCbL, LCbT, LCbL + LCbW, LCbT + LCbH), Argb($FF7581BD));
+      ACanvas.DrawText(LCatTxt, LCbL + 6, LCbT + 3, Argb($FFFFFFFF));
     end;
   end;
 
   // 강조 마커
-  ACanvas.FillCircle(LPx, LPy, 5, SCArgb($FF333333));
-  ACanvas.FillCircle(LPx, LPy, 3, SCArgb($FFFFFFFF));
+  ACanvas.FillCircle(LPx, LPy, 5, Argb($FF333333));
+  ACanvas.FillCircle(LPx, LPy, 3, Argb($FFFFFFFF));
 
   ACanvas.SetFont(FFigure.Layout.XAxis.LabelFontName, 11);
   var LPrefix := '';
@@ -1323,8 +1323,8 @@ begin
     LBoxT := LPy + 8;
   end;
 
-  ACanvas.FillRect(TRectF.Create(LBoxL, LBoxT, LBoxL + LBoxW, LBoxT + LBoxH), SCArgb($F0333333));
-  ACanvas.DrawText(LText, LBoxL + 6, LBoxT + 4, SCArgb($FFFFFFFF));
+  ACanvas.FillRect(TRectF.Create(LBoxL, LBoxT, LBoxL + LBoxW, LBoxT + LBoxH), Argb($F0333333));
+  ACanvas.DrawText(LText, LBoxL + 6, LBoxT + 4, Argb($FFFFFFFF));
 end;
 
 function TChart.PixelToDomainX(APx: Single; ATopAxis: Boolean): Double;

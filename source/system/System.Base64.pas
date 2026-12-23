@@ -1726,9 +1726,9 @@ var
 
 initialization
   Base64ResStrings[0].Res := @SInvalidBase64Char; Base64ResStrings[0].Name := 'SInvalidBase64Char';
-  SCRegisterResStrings('System.Base64', Base64ResStrings);
+  RegisterLangStrings('System.Base64', Base64ResStrings);
 
 finalization
-  SCUnregisterResStrings(Base64ResStrings);
+  UnregisterLangStrings(Base64ResStrings);
 
 end.

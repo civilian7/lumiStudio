@@ -50,10 +50,10 @@ type
   TSearchSuggestEvent = procedure(ASender: TObject; const APrefix: string;
     AItems: TStrings) of object;
 
-  /// <summary><see cref="TSearchTextEvent"/> 와 같은 인자의 익명 메서드 — <see cref="SCEvent"/> 로 건다.</summary>
+  /// <summary><see cref="TSearchTextEvent"/> 와 같은 인자의 익명 메서드 — <see cref="MapEvent"/> 로 건다.</summary>
   TSearchTextProc = reference to procedure(ASender: TObject; const AText: string);
 
-  /// <summary><see cref="TSearchSuggestEvent"/> 와 같은 인자의 익명 메서드 — <see cref="SCEvent"/> 로 건다.</summary>
+  /// <summary><see cref="TSearchSuggestEvent"/> 와 같은 인자의 익명 메서드 — <see cref="MapEvent"/> 로 건다.</summary>
   TSearchSuggestProc = reference to procedure(ASender: TObject; const APrefix: string;
     AItems: TStrings);
 
@@ -326,12 +326,12 @@ type
 /// <param name="AOwner">람다를 쥔 어댑터의 주인 — 보통 검색 상자 자신. 주인이 해제될 때 람다도 풀린다.</param>
 /// <param name="AProc">부를 람다.</param>
 /// <returns>이벤트 프로퍼티에 대입할 메서드 포인터.</returns>
-function SCEvent(AOwner: TComponent; const AProc: TSearchTextProc): TSearchTextEvent; overload;
+function MapEvent(AOwner: TComponent; const AProc: TSearchTextProc): TSearchTextEvent; overload;
 /// <summary>람다를 <see cref="TSearchSuggestEvent"/>(<c>OnGetSuggestions</c>) 로 바꾼다.</summary>
 /// <param name="AOwner">어댑터의 주인.</param>
 /// <param name="AProc">부를 람다.</param>
 /// <returns>이벤트 프로퍼티에 대입할 메서드 포인터.</returns>
-function SCEvent(AOwner: TComponent; const AProc: TSearchSuggestProc): TSearchSuggestEvent; overload;
+function MapEvent(AOwner: TComponent; const AProc: TSearchSuggestProc): TSearchSuggestEvent; overload;
 
 resourcestring
   SSearchBoxAutoCompleteDebugFormat = '자동완성: 입력=''%s'' 후보=%d 정적=%d 히스토리Id=''%s''';
@@ -717,7 +717,7 @@ implementation
 {$REGION 'uses'}
 uses
   Vcl.ControlEvents,
-  { SCEventCheckOwner }
+  { MapEventCheckOwner }
   Vcl.UIAutomation,
   Vcl.AnimTypes;
 {$ENDREGION}
@@ -729,7 +729,7 @@ uses
 type
   TControlAccess = class(TControl);
 
-  { 람다 하나를 쥐고 검색 상자의 이벤트로 내놓는 어댑터 — Vcl.ControlEvents.SCEvent 와 같은 짜임(주인과 함께 해제). }
+  { 람다 하나를 쥐고 검색 상자의 이벤트로 내놓는 어댑터 — Vcl.ControlEvents.MapEvent 와 같은 짜임(주인과 함께 해제). }
   TSearchEventAdapter = class(TComponent)
   public
     TextProc: TSearchTextProc;
@@ -752,24 +752,24 @@ begin
   LProc(ASender, APrefix, AItems);
 end;
 
-function SCEvent(AOwner: TComponent; const AProc: TSearchTextProc): TSearchTextEvent;
+function MapEvent(AOwner: TComponent; const AProc: TSearchTextProc): TSearchTextEvent;
 begin
   Result := nil;
   if Assigned(AProc) then
   begin
-    SCEventCheckOwner(AOwner);
+    MapEventCheckOwner(AOwner);
     var LAdapter := TSearchEventAdapter.Create(AOwner);
     LAdapter.TextProc := AProc;
     Result := LAdapter.Text;
   end;
 end;
 
-function SCEvent(AOwner: TComponent; const AProc: TSearchSuggestProc): TSearchSuggestEvent;
+function MapEvent(AOwner: TComponent; const AProc: TSearchSuggestProc): TSearchSuggestEvent;
 begin
   Result := nil;
   if Assigned(AProc) then
   begin
-    SCEventCheckOwner(AOwner);
+    MapEventCheckOwner(AOwner);
     var LAdapter := TSearchEventAdapter.Create(AOwner);
     LAdapter.SuggestProc := AProc;
     Result := LAdapter.Suggest;
@@ -840,12 +840,12 @@ end;
 
 function TSearchBox.IsPlaceholderKeyStored: Boolean;
 begin
-  Result := SCStoredUnlessDefault(Self, FPlaceholderKey = CDefaultPlaceholderKey);
+  Result := StoredUnlessDefault(Self, FPlaceholderKey = CDefaultPlaceholderKey);
 end;
 
 function TSearchBox.IsPlaceholderStored: Boolean;
 begin
-  Result := SCStoredUnlessDefault(Self, FPlaceholderKey <> '');
+  Result := StoredUnlessDefault(Self, FPlaceholderKey <> '');
 end;
 
 constructor TSearchBox.Create(AOwner: TComponent);
@@ -868,7 +868,7 @@ begin
   FSuggestions := TStringList.Create;
   FPlaceholderKey := CDefaultPlaceholderKey;
   FPlaceholder := SLangDef(FPlaceholderKey, '검색...');
-  Height := SCControlHeight(csMedium, ScPPI);
+  Height := ControlHeightFor(csMedium, ControlPPI);
   { 팔레트에서 끌지 않고 눌러 놓으면 생성자의 크기가 그대로 쓰인다 — 폭이 0 이면 폼에서 보이지 않는다. }
   Width := 200;
 
@@ -934,8 +934,8 @@ procedure TSearchBox.ApplyDensity(ADensity: TDensity);
 begin
   inherited;
 
-  var LSize := SCDensityToSize(ADensity);
-  Height := SCControlHeight(LSize, ScPPI);
+  var LSize := DensityToSize(ADensity);
+  Height := ControlHeightFor(LSize, ControlPPI);
 
   { 주의: 현재 크기가 라이브러리가 정한 값과 다르면 개발자가 손댄 것이다. 비켜준다. }
   if Font.Size <> BaseFontSize then
@@ -954,7 +954,7 @@ begin
   { 토큰은 px, VCL Font.Size 는 pt. 96DPI 기준으로 환산한다(DPI 스케일은 VCL 몫). }
   { 주의: 줌만 곱한다 — pt→px 는 캔버스가 PPI 로 하므로 DPI 를 여기서 또 곱하면 두 배다.
     이 곱을 빠뜨리면 ApplyDensity 가 줌으로 커진 글꼴을 <b>원래 크기로 되돌린다</b>. }
-  var LPt := Round(MulDiv(SCTypeSize(LScale, 96), 72, 96) * ZoomFactor);
+  var LPt := Round(MulDiv(TypeScaleSize(LScale, 96), 72, 96) * ZoomFactor);
   if Font.Size <> LPt then
   begin
     Font.Size := LPt;
@@ -1136,7 +1136,7 @@ begin
   begin
     FHoverClear := False;
     FHoverDrop := False;
-    ChangeHotPart(SCNoPart);
+    ChangeHotPart(NO_PART);
     Invalidate;
   end;
 
@@ -1395,8 +1395,8 @@ end;
 procedure TSearchBox.LayoutEdit;
 begin
   { DPI 스케일 — 96DPI 논리값을 현재 DPI 로 변환. 좌측 여백은 밀도를 따른다
-    (SCControlPadding 은 이미 device px 를 반환하므로 다시 스케일하지 않는다). }
-  var LPadLeft := SCControlPadding(SCDensityToSize(ResolvedDensity), CurrentPPI);
+    (ControlPadding 은 이미 device px 를 반환하므로 다시 스케일하지 않는다). }
+  var LPadLeft := ControlPadding(DensityToSize(ResolvedDensity), CurrentPPI);
   var LIconSize := MulDiv(CICON_SIZE, CurrentPPI, 96);
   var LIconGap := MulDiv(CICON_GAP, CurrentPPI, 96);
   var LPadRight := MulDiv(CPAD_RIGHT, CurrentPPI, 96);
@@ -1494,7 +1494,7 @@ begin
     else
     begin
       Cursor := crDefault;
-      ChangeHotPart(SCNoPart);
+      ChangeHotPart(NO_PART);
     end;
 
     Invalidate;
@@ -1538,7 +1538,7 @@ begin
     편집 중이거나 검색어 있을 때는 배경만. }
   var LR := Rect(1, 1, Width - 1, Height - 1);
   { 코너 반지름은 전역 설정(radius.md)을 따른다 — 다른 에디터와 동일(이전엔 알약형). device px }
-  var LRadius := SCControlRadius(LStyle.Radius, CurrentPPI);
+  var LRadius := ControlRadius(LStyle.Radius, CurrentPPI);
 
   { FillOnFocusOnly(기본 True)면 포커스를 가졌을 때만 배경을 채운다. 비포커스에서는
     backdrop(호스트 색)이 그대로 보여, 배경색이 있는 헤더/툴바에 얹어도 검색창만
@@ -1551,7 +1551,7 @@ begin
       D2D.FillRoundRect(LR, LRadius, FBackColor);
     end
     else
-    if SCResolveColor(LStyle.Bg, Theme('bg.secondary'), LBoxBg) then
+    if ResolveStyleColor(LStyle.Bg, Theme('bg.secondary'), LBoxBg) then
     begin
       D2D.FillRoundRect(LR, LRadius, LBoxBg);
     end;
@@ -1563,17 +1563,17 @@ begin
   if not FEditing or not FFillOnFocusOnly then
   begin
     var LBorderCol: TColor;
-    if SCResolveColor(LStyle.BorderColor, Theme('border'), LBorderCol) then
+    if ResolveStyleColor(LStyle.BorderColor, Theme('border'), LBorderCol) then
     begin
-      SCRenderBorderStyle(D2D, LR, FBorderStyle, LBorderCol, 1.0, LRadius,
+      RenderBorderStyle(D2D, LR, FBorderStyle, LBorderCol, 1.0, LRadius,
         CurrentPPI, FEditing, 0.25);
     end;
   end;
 
-  { 검색 아이콘 — DPI 스케일. 좌측 여백은 밀도를 따른다(SCControlPadding 은 이미
+  { 검색 아이콘 — DPI 스케일. 좌측 여백은 밀도를 따른다(ControlPadding 은 이미
     device px 를 반환하므로 다시 스케일하지 않는다). 색은 부분(part) 스타일 'icon'. }
   var LIconSize := MulDiv(CICON_SIZE, CurrentPPI, 96);
-  var LPadLeft := SCControlPadding(SCDensityToSize(ResolvedDensity), CurrentPPI);
+  var LPadLeft := ControlPadding(DensityToSize(ResolvedDensity), CurrentPPI);
   var LIconGap := MulDiv(CICON_GAP, CurrentPPI, 96);
   var LIconX := LPadLeft;
   if FIconAtRight then
@@ -1583,7 +1583,7 @@ begin
 
   var LIconY := (Height - LIconSize) div 2;
   var LIconColor: TColor;
-  SCResolveColor(ResolvedPartStyle('icon', LState).Fg, Theme('text.secondary'), LIconColor);
+  ResolveStyleColor(ResolvedPartStyle('icon', LState).Fg, Theme('text.secondary'), LIconColor);
   if not (FIconAtRight and HasText) then
   begin
     SvgIcons.Draw('search', D2D, LIconX, LIconY, LIconSize, LIconColor);
@@ -1632,7 +1632,7 @@ begin
       begin
         { placeholder 색 — 부분(part) 스타일 'placeholder'. }
         var LPlaceholderColor: TColor;
-        SCResolveColor(ResolvedPartStyle('placeholder', LState).Fg, Theme('text.secondary'), LPlaceholderColor);
+        ResolveStyleColor(ResolvedPartStyle('placeholder', LState).Fg, Theme('text.secondary'), LPlaceholderColor);
         D2D.DrawText(FPlaceholder, LTextX, LTextY, LPlaceholderColor, 0.6);
       end;
     finally
@@ -1654,14 +1654,14 @@ begin
     if LClearAlpha > 0.001 then
     begin
       var LClearBgColor: TColor;
-      SCResolveColor(LClearPartStyle.Bg, Theme('button.bg'), LClearBgColor);
+      ResolveStyleColor(LClearPartStyle.Bg, Theme('button.bg'), LClearBgColor);
       D2D.FillCircle(LCR.Left + LClearHalf, LCR.Top + LClearHalf,
         LClearHalf, LClearBgColor, LClearAlpha);
     end;
 
     { × 아이콘 }
     var LClearFgColor: TColor;
-    SCResolveColor(LClearPartStyle.Fg, Theme('text.secondary'), LClearFgColor);
+    ResolveStyleColor(LClearPartStyle.Fg, Theme('text.secondary'), LClearFgColor);
     var LCX := LCR.Left + LClearHalf;
     var LCY := LCR.Top + LClearHalf;
     var LS := MulDiv(3, CurrentPPI, 96);
@@ -1679,12 +1679,12 @@ begin
     if LDropAlpha > 0.001 then
     begin
       var LDropBgColor: TColor;
-      SCResolveColor(LDropPartStyle.Bg, Theme('button.bg'), LDropBgColor);
+      ResolveStyleColor(LDropPartStyle.Bg, Theme('button.bg'), LDropBgColor);
       D2D.FillCircle(LDR.Left + LDropHalf, LDR.Top + LDropHalf, LDropHalf, LDropBgColor, LDropAlpha);
     end;
 
     var LDropFgColor: TColor;
-    SCResolveColor(LDropPartStyle.Fg, Theme('text.secondary'), LDropFgColor);
+    ResolveStyleColor(LDropPartStyle.Fg, Theme('text.secondary'), LDropFgColor);
     var LDX := LDR.Left + LDropHalf;
     var LDY := LDR.Top + LDropHalf;
     var LW := MulDiv(4, CurrentPPI, 96);
@@ -2110,7 +2110,7 @@ begin
   end;
 
   var LBgCol: TColor;
-  if SCResolveColor(LStyle.Bg, LDefBg, LBgCol) then
+  if ResolveStyleColor(LStyle.Bg, LDefBg, LBgCol) then
   begin
     D2D.Clear(LBgCol);
   end;
@@ -2257,7 +2257,7 @@ procedure TSpinner.DrawClock(ACX, ACY, AR: Single; AColor: TColor; AAlpha: Singl
 
   procedure LHand(ADeg, ALenRatio, AWidth: Single);
   begin
-    var LStroke := SCDashStroke([]);   // 실선 + 둥근 캡
+    var LStroke := DashStroke([]);   // 실선 + 둥근 캡
     LStroke.StartCap := csRound;
     LStroke.EndCap := csRound;
 
@@ -2345,7 +2345,7 @@ procedure TSpinner.DrawBars(ACX, ACY, AR: Single; AColor: TColor);
 const
   BAR_COUNT = 12;
 begin
-  var LStroke := SCDashStroke([]);   // 실선 + 둥근 캡
+  var LStroke := DashStroke([]);   // 실선 + 둥근 캡
   LStroke.StartCap := csRound;
   LStroke.EndCap := csRound;
 
@@ -2748,7 +2748,7 @@ begin
 
   { 배경 — 컨트롤 전체 box(미지정 시 Theme('bg') 폴백). }
   var LBgCol: TColor;
-  if SCResolveColor(LStyle.Bg, BackgroundColor(Theme('bg')), LBgCol) then
+  if ResolveStyleColor(LStyle.Bg, BackgroundColor(Theme('bg')), LBgCol) then
   begin
     D2D.Clear(LBgCol);
   end;
@@ -2837,7 +2837,7 @@ begin
 
     var LFocusStyle := ResolvedPartStyle('focus', LState);
     var LFocusCol: TColor;
-    SCResolveColor(LFocusStyle.BorderColor, LFocusDefault, LFocusCol);
+    ResolveStyleColor(LFocusStyle.BorderColor, LFocusDefault, LFocusCol);
 
     { 주의: 슬림은 트랙이 가늘어 그 위에 링을 그리면 보이지 않는다 — 썸을 두른다. }
     if FTrackShape = stsSlim then
@@ -2876,19 +2876,19 @@ begin
 
   { 주의: 썸이 흐르는 동안 트랙 색도 함께 건너간다 — 색만 즉시 바뀌면 썸이 도착하기도 전에
     상태가 바뀐 것처럼 보여 애니메이션이 어색해진다. }
-  ATrack := SCLerpColor(LOff, LOn, FThumbPos);
+  ATrack := LerpColor(LOff, LOn, FThumbPos);
 
   { 호버 — 트랙을 조금 들어 올린다. 회색 트랙(꺼짐)과 강조색 트랙(켜짐) 어디서나
     같은 방향으로 밝아져야 하므로 흰색 쪽으로 섞는다. }
   if FHovering and Enabled then
   begin
-    ATrack := SCBlendColor(ATrack, clWhite, 0.14);
+    ATrack := BlendColor(ATrack, clWhite, 0.14);
   end;
 
   { 트랙 pill 은 본체 배경과 다른 두 번째 배경이라 전용 파트(::box)로 분리한다
     (본체에 bg 규칙을 걸면 트랙까지 같은 색으로 덮이는 함정을 피한다). }
   var LTrackStyle := ResolvedPartStyle('box', AState);
-  SCResolveColor(LTrackStyle.Bg, ATrack, ATrack);
+  ResolveStyleColor(LTrackStyle.Bg, ATrack, ATrack);
 
   { 썸: 항상 흰빛(표준 스위치 thumb). 비활성만 흐리게.
     작은 원형 마커라는 점에서 배지·마커 점을 가리키는 기존 ::chip 부분을 재사용. }
@@ -2903,7 +2903,7 @@ begin
   end;
 
   var LThumbStyle := ResolvedPartStyle('chip', AState);
-  SCResolveColor(LThumbStyle.Bg, LThumbDefault, AThumb);
+  ResolveStyleColor(LThumbStyle.Bg, LThumbDefault, AThumb);
 
   { 트랙 안 아이콘은 <b>썸 색</b>으로 — 트랙 위에 놓이므로 그래야 대비가 남는다. }
   AGlyph := FGlyphColor;
@@ -3011,7 +3011,7 @@ begin
   FAnim := TAnimEngine.Start(Self, FAnimateMs, ekOutCubic,
     procedure(AProgress: Single)
     begin
-      LSelf.FThumbPos := SCLerpSingle(LFrom, LTo, AProgress);
+      LSelf.FThumbPos := LerpSingle(LFrom, LTo, AProgress);
     end);
 end;
 
@@ -3351,7 +3351,7 @@ var
 initialization
   WinXCtrlsResStrings[0].Res := @SSearchBoxAutoCompleteDebugFormat; WinXCtrlsResStrings[0].Name := 'SSearchBoxAutoCompleteDebugFormat';
   WinXCtrlsResStrings[1].Res := @SSearchBoxAutoCompleteShowFailedFormat; WinXCtrlsResStrings[1].Name := 'SSearchBoxAutoCompleteShowFailedFormat';
-  SCRegisterResStrings('Vcl.WinXCtrls', WinXCtrlsResStrings);
+  RegisterLangStrings('Vcl.WinXCtrls', WinXCtrlsResStrings);
   { Vcl.WinXCtrls }
 
   { 폼 파일에서 클래스 이름으로 찾도록(GetClass) 등록한다 - Vcl.Labels 의 주석 참고. }
@@ -3363,6 +3363,6 @@ initialization
   RegisterClasses([TSwitch]);
 
 finalization
-  SCUnregisterResStrings(WinXCtrlsResStrings);
+  UnregisterLangStrings(WinXCtrlsResStrings);
 
 end.

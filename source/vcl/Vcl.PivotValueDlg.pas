@@ -124,7 +124,7 @@ begin
 
   var LFooter := TDialogFooter.Create(Self, [dbOK, dbCancel]);
   LFooter.Parent := ContentPanel;
-  LFooter.OnClick := SCEvent(LFooter,
+  LFooter.OnClick := MapEvent(LFooter,
     procedure(AButton: TDialogButton)
     begin
       case AButton of

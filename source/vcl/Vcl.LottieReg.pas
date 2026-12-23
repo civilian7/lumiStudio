@@ -42,12 +42,12 @@ end;
 initialization
   Descriptions[0].Res := @SLottieViewerDescription; Descriptions[0].Name := 'SLottieViewerDescription';
   Descriptions[1].Res := @SLottieButtonDescription; Descriptions[1].Name := 'SLottieButtonDescription';
-  SCRegisterResStrings('Vcl.LottieReg', Descriptions);
+  RegisterLangStrings('Vcl.LottieReg', Descriptions);
 
 finalization
   { the strings live in this package: off the registries before it is unloaded }
   UnregisterComponentDescription(Vcl.Lottie.TLottieViewer);
   UnregisterComponentDescription(Vcl.Lottie.TLottieButton);
-  SCUnregisterResStrings(Descriptions);
+  UnregisterLangStrings(Descriptions);
 
 end.

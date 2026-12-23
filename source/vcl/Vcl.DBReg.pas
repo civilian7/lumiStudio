@@ -155,7 +155,7 @@ initialization
   Descriptions[19].Res := @SDbSliderDescription; Descriptions[19].Name := 'SDbSliderDescription';
   Descriptions[20].Res := @SDbRatingDescription; Descriptions[20].Name := 'SDbRatingDescription';
   Descriptions[21].Res := @SDbColorButtonDescription; Descriptions[21].Name := 'SDbColorButtonDescription';
-  SCRegisterResStrings('Vcl.DBReg', Descriptions);
+  RegisterLangStrings('Vcl.DBReg', Descriptions);
 
 finalization
   { the strings live in this package: off the registries before it is unloaded }
@@ -181,6 +181,6 @@ finalization
   UnregisterComponentDescription(Vcl.DataControls.TDbSlider);
   UnregisterComponentDescription(Vcl.DataControls.TDbRating);
   UnregisterComponentDescription(Vcl.DataControls.TDbColorButton);
-  SCUnregisterResStrings(Descriptions);
+  UnregisterLangStrings(Descriptions);
 
 end.

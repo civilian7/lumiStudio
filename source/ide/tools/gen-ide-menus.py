@@ -922,7 +922,7 @@ def main():
     out.append(',\n'.join(f"    (Res: @{n}; Name: '{n}')" for n in names) + ');')
     out.append('')
     out.append('initialization')
-    out.append("  SCRegisterResStrings('IdeMenus', IdeMenuItems);")
+    out.append("  RegisterLangStrings('IdeMenus', IdeMenuItems);")
     out.append('')
     out.append('end.')
     (here / 'IdeMenus.pas').write_text('\n'.join(out) + '\n', encoding='utf-8-sig', newline='\n')

@@ -308,7 +308,7 @@ function ColorToString(AColor: TColor): string;
 /// <param name="ATo">끝 색.</param>
 /// <param name="AT">0 이면 <paramref name="AFrom"/>, 1 이면 <paramref name="ATo"/>.</param>
 /// <returns>섞인 색.</returns>
-function SCBlendColor(AFrom, ATo: TColor; AT: Single): TColor;
+function BlendColor(AFrom, ATo: TColor; AT: Single): TColor;
 
 /// <summary>색 이름 또는 16진 문자열을 <c>TColor</c> 로 바꿉니다.</summary>
 /// <param name="AName"><c>'clRed'</c> 같은 이름이나 16진 문자열.</param>
@@ -355,7 +355,7 @@ begin
   Result := System.UIConsts.ColorToString(AColor);
 end;
 
-function SCBlendColor(AFrom, ATo: TColor; AT: Single): TColor;
+function BlendColor(AFrom, ATo: TColor; AT: Single): TColor;
 begin
   if AT <= 0 then
   begin
@@ -423,7 +423,7 @@ end;
 
 function TColorHelper.Blend(ATo: TColor; AT: Single): TColor;
 begin
-  Result := SCBlendColor(Self, ATo, AT);
+  Result := BlendColor(Self, ATo, AT);
 end;
 
 function TColorHelper.SubtleContrast(ADelta: Integer = 22): TColor;

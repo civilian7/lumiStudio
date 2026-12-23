@@ -238,11 +238,11 @@ uses
 
 const
   // 96DPI 논리 px 기준 "사실상 무제한" 폭·높이 (DWrite maxWidth/maxHeight 로 사용)
-  SC_TB_UNBOUNDED = 1E6;
+  TB_UNBOUNDED = 1E6;
   // 줄 맞춤 판정 허용 오차(px) — 부동소수 누적 오차로 마지막 줄이 밀려나는 것을 막는다
-  SC_TB_FIT_EPSILON = 0.5;
+  TB_FIT_EPSILON = 0.5;
   // sub/sup 크기 근사 배율
-  SC_TB_SUBSUP_SCALE = 0.7;
+  TB_SUBSUP_SCALE = 0.7;
 
 {$REGION 'TTextBlock'}
 constructor TTextBlock.Create;
@@ -376,7 +376,7 @@ begin
   var LTempBox := FMaxWidth <= 0;
   if LTempBox then
   begin
-    FLayout.SetMaxSize(LBoxW, SC_TB_UNBOUNDED);
+    FLayout.SetMaxSize(LBoxW, TB_UNBOUNDED);
   end;
 
   try
@@ -415,7 +415,7 @@ begin
   finally
     if LTempBox then
     begin
-      FLayout.SetMaxSize(SC_TB_UNBOUNDED, SC_TB_UNBOUNDED);
+      FLayout.SetMaxSize(TB_UNBOUNDED, TB_UNBOUNDED);
     end;
   end;
 end;
@@ -502,7 +502,7 @@ begin
     if LRun.SubScript or LRun.SuperScript then
     begin
       // TODO: 베이스라인 이동(위/아래 첨자 위치) 미구현 — 크기 축소로만 근사
-      LSizePt := LSizePt * SC_TB_SUBSUP_SCALE;
+      LSizePt := LSizePt * TB_SUBSUP_SCALE;
     end;
 
     var LRunWeight := LWeight;
@@ -545,13 +545,13 @@ begin
   end;
 
   // 박스·랩·정렬
-  var LBoxW: Single := SC_TB_UNBOUNDED;
+  var LBoxW: Single := TB_UNBOUNDED;
   if FMaxWidth > 0 then
   begin
     LBoxW := FMaxWidth;
   end;
 
-  FLayout.SetMaxSize(LBoxW, SC_TB_UNBOUNDED);
+  FLayout.SetMaxSize(LBoxW, TB_UNBOUNDED);
   FLayout.SetWordWrap(FWordWrap and (FMaxWidth > 0));
   FLayout.SetAlignment(FAlignment);
   FLayout.SetRTL(FRTL);
@@ -612,7 +612,7 @@ begin
 
   for var I := 0 to High(FLineMetricsCache) do
   begin
-    if FLineMetricsCache[I].Top + FLineMetricsCache[I].Height <= AHeight + SC_TB_FIT_EPSILON then
+    if FLineMetricsCache[I].Top + FLineMetricsCache[I].Height <= AHeight + TB_FIT_EPSILON then
     begin
       Inc(Result);
     end

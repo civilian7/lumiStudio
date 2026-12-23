@@ -31,7 +31,7 @@ type
   ///   D2D 페인트 이벤트 — <b>디자이너에서 붙이는</b> 메서드 판.
   /// </summary>
   /// <remarks>
-  ///   코드로 람다를 걸 때는 <c>SCEvent</c>(<c>Vcl.ControlEvents.TD2DPaintProc</c>)로 감싸 <c>OnPaint</c> 에 건다.
+  ///   코드로 람다를 걸 때는 <c>MapEvent</c>(<c>Vcl.ControlEvents.TD2DPaintProc</c>)로 감싸 <c>OnPaint</c> 에 건다.
   /// </remarks>
   TPaintBoxPaintEvent = procedure(ASender: TObject; AD2D: TD2DCanvas) of object;
 
@@ -153,7 +153,7 @@ begin
     화면과 달라진다. }
   { 시트가 값을 주면 그것을, 없으면 기존 테마 토큰 그대로(무회귀). }
   var LBg: TColor;
-  SCResolveColor(ResolvedStyle(ssNormal).Bg, Theme('bg'), LBg);
+  ResolveStyleColor(ResolvedStyle(ssNormal).Bg, Theme('bg'), LBg);
   AD2D.Clear(LBg);
 
   if Assigned(FOnPaint) then
@@ -374,11 +374,11 @@ var
 initialization
   PaintBoxResStrings[0].Res := @SPaintBoxOffscreenRenderFailed; PaintBoxResStrings[0].Name := 'SPaintBoxOffscreenRenderFailed';
   PaintBoxResStrings[1].Res := @SPaintBoxPixelReadFailed; PaintBoxResStrings[1].Name := 'SPaintBoxPixelReadFailed';
-  SCRegisterResStrings('Vcl.PaintBox', PaintBoxResStrings);
+  RegisterLangStrings('Vcl.PaintBox', PaintBoxResStrings);
   { 폼 파일에서 클래스 이름으로 찾도록(GetClass) 등록한다 - Vcl.Labels 의 주석 참고. }
   RegisterClasses([TPaintBox]);
 
 finalization
-  SCUnregisterResStrings(PaintBoxResStrings);
+  UnregisterLangStrings(PaintBoxResStrings);
 
 end.

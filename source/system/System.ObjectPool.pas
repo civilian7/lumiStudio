@@ -325,9 +325,9 @@ var
 
 initialization
   ObjectPoolResStrings[0].Res := @SObjectPoolFactoryRequired; ObjectPoolResStrings[0].Name := 'SObjectPoolFactoryRequired';
-  SCRegisterResStrings('System.ObjectPool', ObjectPoolResStrings);
+  RegisterLangStrings('System.ObjectPool', ObjectPoolResStrings);
 
 finalization
-  SCUnregisterResStrings(ObjectPoolResStrings);
+  UnregisterLangStrings(ObjectPoolResStrings);
 
 end.

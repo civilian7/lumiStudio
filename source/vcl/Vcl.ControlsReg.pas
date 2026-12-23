@@ -337,7 +337,7 @@ initialization
   Descriptions[41].Res := @SShellTreeViewDescription; Descriptions[41].Name := 'SShellTreeViewDescription';
   Descriptions[42].Res := @SShellListViewDescription; Descriptions[42].Name := 'SShellListViewDescription';
   Descriptions[43].Res := @SShellTreeComboBoxDescription; Descriptions[43].Name := 'SShellTreeComboBoxDescription';
-  SCRegisterResStrings('Vcl.ControlsReg', Descriptions);
+  RegisterLangStrings('Vcl.ControlsReg', Descriptions);
 
 finalization
   { the strings live in this package: off the registries before it is unloaded }
@@ -385,6 +385,6 @@ finalization
   UnregisterComponentDescription(Vcl.Shell.ShellCtrls.TShellTreeView);
   UnregisterComponentDescription(Vcl.Shell.ShellCtrls.TShellListView);
   UnregisterComponentDescription(Vcl.Shell.ShellCtrls.TShellTreeComboBox);
-  SCUnregisterResStrings(Descriptions);
+  UnregisterLangStrings(Descriptions);
 
 end.

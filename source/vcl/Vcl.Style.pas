@@ -1,7 +1,7 @@
 ﻿/// <summary>
 ///   CSS-like 스타일 시스템 — 해석된 스타일 모델 + 값 파서.
 ///   TResolvedStyle 레코드로 컨트롤 상태별 시각 속성을 표현하고,
-///   SCParseColorValue / SCMergeStyle 로 CSS 캐스케이드를 지원한다.
+///   ParseColorValue / MergeStyle 로 CSS 캐스케이드를 지원한다.
 ///   TStyleSheet 로 CSS-like 텍스트를 파싱해 규칙 목록을 얻는다.
 /// </summary>
 unit Vcl.Style;
@@ -20,7 +20,7 @@ uses
 
 const
   /// <summary>명시적 transparent 센티넬(미설정 clNone 과 구분). 그리지 않음을 의미.</summary>
-  SC_STYLE_TRANSPARENT = TColor($FE000001);
+  STYLE_TRANSPARENT = TColor($FE000001);
 
 type
   /// <summary>컨트롤 상태 — 스타일 우선순위 결정에 사용.</summary>
@@ -158,7 +158,7 @@ type
     class destructor Destroy;
   private
     /// <summary>
-    ///   내장 기본 시트(Vcl.StyleDefaults.SCDefaultStyleSheetCss). 생성 시 1회 로드되고
+    ///   내장 기본 시트(Vcl.StyleDefaults.DefaultStyleSheetCss). 생성 시 1회 로드되고
     ///   이후 다시 채워지지 않는다 — FSheet(앱 전역 시트)와 별도 슬롯이라 앱이
     ///   LoadFromText 로 FSheet 를 교체해도(TStyleSheet.Parse 는 FRules.Clear 로
     ///   기존 내용을 지운다) 기본값이 함께 지워지지 않는다.
@@ -241,7 +241,7 @@ type
     /// <remarks>
     ///   주의: 폼 디자이너는 앱 프로세스가 아니다 — 앱이 시작할 때 부르는 <c>SetThemeByName</c>/
     ///   <c>ApplyPreset</c> 은 IDE 안에서 실행되지 않는다. 그래서 디자이너에서 실제 모양을 보려면
-    ///   IDE 쪽에도 같은 선택을 알려 줘야 한다. 이 값(또는 환경변수 <c>SC_DESIGN_THEME</c>,
+    ///   IDE 쪽에도 같은 선택을 알려 줘야 한다. 이 값(또는 환경변수 <c>LUMI_DESIGN_THEME</c>,
     ///   레지스트리 <c>HKCU\Software\SuperCom\Vcl.Style\DesignTheme</c>)이 그 통로다.
     ///   테마가 모양 프리셋을 지목하므로(Vcl.Themes 참조) <b>색과 모양이 함께</b> 반영된다.
     /// </remarks>
@@ -251,12 +251,12 @@ type
     /// </summary>
     /// <remarks>
     ///   주의: 밀도는 <b>배치하는 순간</b>의 크기를 정한다 — 컨트롤이 부모에 붙을 때
-    ///   <c>UpdateDensity(True)</c> 가 전역 <c>SCControlDensity</c> 를 읽어 높이를 잡고,
+    ///   <c>UpdateDensity(True)</c> 가 전역 <c>ControlDensity</c> 를 읽어 높이를 잡고,
     ///   디자이너는 그 높이를 그대로 <c>.dfm</c> 에 저장한다. 그래서 IDE 쪽 전역값을 미리
     ///   맞춰 두면 <b>새로 놓는 컨트롤이 처음부터 그 밀도로</b> 나온다.
     ///
     ///   이미 놓인 컨트롤은 바뀌지 않는다 — <c>.dfm</c> 에 적힌 높이가 우선이다(무회귀 규칙).
-    ///   지정 경로는 테마와 같다: 이 값 → <c>SC_DESIGN_DENSITY</c> → 레지스트리 <c>DesignDensity</c>.
+    ///   지정 경로는 테마와 같다: 이 값 → <c>LUMI_DESIGN_DENSITY</c> → 레지스트리 <c>DesignDensity</c>.
     /// </remarks>
     class var DesignDensityName: string;
     constructor Create;
@@ -266,7 +266,7 @@ type
     class function Instance: TStyleManager;
     /// <summary>
     ///   디자인 시점에 전역 스타일시트를 1회 로드한다(이미 로드면 즉시 반환).
-    ///   경로 우선순위: DesignStyleSheetPath → 환경변수 SC_DESIGN_STYLESHEET →
+    ///   경로 우선순위: DesignStyleSheetPath → 환경변수 LUMI_DESIGN_STYLESHEET →
     ///   레지스트리 HKCU\Software\SuperCom\Vcl.Style\DesignStyleSheet.
     ///   파일이 존재하면 LoadFromFile, 어떤 경우든 로드 시도 플래그를 세워 재시도를 막는다.
     ///   런타임(csDesigning=False)에서는 호출되지 않아 회귀가 없다.
@@ -289,7 +289,7 @@ type
     property SheetGeneration: Integer read FSheetGen;
     /// <summary>
     ///   타입명·클래스 목록(공백 구분)·상태로 캐스케이드 병합된 스타일을 반환.
-    ///   매칭 규칙이 없으면 SCEmptyStyle 반환.
+    ///   매칭 규칙이 없으면 EmptyStyle 반환.
     /// </summary>
     /// <param name="ATypeName">컨트롤 타입명(예: 'TButton').</param>
     /// <param name="AClasses">공백으로 구분된 스타일 클래스 목록(예: 'primary large').</param>
@@ -363,25 +363,25 @@ type
 /// </summary>
 /// <param name="AControl">스코프를 조회할 컨트롤.</param>
 /// <returns>부모 폼의 IStyleScope. 없으면 nil.</returns>
-function ScOwningStyleForm(AControl: TControl): IStyleScope;
+function OwningStyleForm(AControl: TControl): IStyleScope;
 
 /// <summary>모든 필드가 미설정인 빈 스타일을 반환한다.</summary>
-function SCEmptyStyle: TResolvedStyle;
+function EmptyStyle: TResolvedStyle;
 
 var
   /// <summary>애플리케이션 시트의 :root 글꼴. 컨트롤이 글꼴을 직접 정하지 않았을 때 쓴다. '' / -1 = 없음.</summary>
-  SCRootFontName: string;
-  SCRootFontSize: Integer = -1;
+  SheetRootFontName: string;
+  SheetRootFontSize: Integer = -1;
 
-/// <summary>:root 의 font-family(목록 가능)와 font-size(px, pt)를 SCRootFontName/Size 로 바꾼다.</summary>
-procedure SCSetRootFont(const AFamily, ASize: string);
+/// <summary>:root 의 font-family(목록 가능)와 font-size(px, pt)를 SheetRootFontName/Size 로 바꾼다.</summary>
+procedure SetRootFont(const AFamily, ASize: string);
 
 /// <summary>
 ///   유틸리티 클래스 시트의 CSS 텍스트(Tailwind 이름·팔레트, SC 가 그리는 속성만).
 ///   모든 앱에 들어 있다 — StyleClass := 'bg-blue-600 text-white rounded-lg'.
 ///   IDE 의 StyleClass 목록이 여기서 클래스 이름을 읽는다.
 /// </summary>
-function SCUtilityStyleSheetCss: string;
+function UtilityStyleSheetCss: string;
 
 /// <summary>
 ///   범위 시트의 새 세대 번호(프로세스 안에서 유일). IStyleScope 를 구현하는 쪽이 시트를
@@ -393,35 +393,35 @@ function NextScopeStyleGen: Integer;
 /// <param name="AStyle">스타일에서 읽은 색. clNone·clDefault 이면 미설정.</param>
 /// <param name="ADefault">스타일 미설정 시 사용할 기본색(보통 Theme 토큰 값).</param>
 /// <returns>AStyle 이 clNone·clDefault 가 아니면 AStyle, 그렇지 않으면 ADefault.</returns>
-function SCPickColor(AStyle, ADefault: TColor): TColor;
+function PickColor(AStyle, ADefault: TColor): TColor;
 
 /// <summary>스타일 정수가 설정(>=0)됐으면 그것을, 아니면 기본을 반환.</summary>
 /// <param name="AStyle">스타일에서 읽은 정수. 음수이면 미설정.</param>
 /// <param name="ADefault">스타일 미설정 시 사용할 기본 정수.</param>
 /// <returns>AStyle >= 0 이면 AStyle, 그렇지 않으면 ADefault.</returns>
-function SCPickInt(AStyle, ADefault: Integer): Integer;
+function PickInt(AStyle, ADefault: Integer): Integer;
 
 /// <summary>스타일 실수가 설정(>=0)됐으면 그것을, 아니면 기본을 반환.</summary>
 /// <param name="AStyle">스타일에서 읽은 실수. 음수이면 미설정.</param>
 /// <param name="ADefault">스타일 미설정 시 사용할 기본 실수.</param>
 /// <returns>AStyle >= 0 이면 AStyle, 그렇지 않으면 ADefault.</returns>
-function SCPickFloat(AStyle, ADefault: Single): Single;
+function PickFloat(AStyle, ADefault: Single): Single;
 
 /// <summary>스타일 문자열이 '' 가 아니면 그 값, 아니면 ADefault.</summary>
 /// <param name="AStyle">스타일에서 읽은 문자열. '' 이면 미설정.</param>
 /// <param name="ADefault">스타일 미설정 시 사용할 기본 문자열.</param>
 /// <returns>AStyle 이 '' 가 아니면 AStyle, 그렇지 않으면 ADefault.</returns>
-function SCPickStr(const AStyle, ADefault: string): string;
+function PickStr(const AStyle, ADefault: string): string;
 
 /// <summary>
-///   색 속성 해석 + 투명 처리. AStyle 이 SC_STYLE_TRANSPARENT 면 False(그리지 말 것),
-///   아니면 SCPickColor 결과를 AOut 에 담고 True.
+///   색 속성 해석 + 투명 처리. AStyle 이 STYLE_TRANSPARENT 면 False(그리지 말 것),
+///   아니면 PickColor 결과를 AOut 에 담고 True.
 /// </summary>
-/// <param name="AStyle">스타일에서 읽은 색. SC_STYLE_TRANSPARENT 면 투명, clNone 이면 미설정.</param>
+/// <param name="AStyle">스타일에서 읽은 색. STYLE_TRANSPARENT 면 투명, clNone 이면 미설정.</param>
 /// <param name="ADefault">스타일 미설정 시 사용할 기본색(보통 Theme 토큰 값).</param>
 /// <param name="AOut">해석된 색. 투명이면 clNone.</param>
 /// <returns>그려야 하면 True, 투명이면 False.</returns>
-function SCResolveColor(AStyle, ADefault: TColor; out AOut: TColor): Boolean;
+function ResolveStyleColor(AStyle, ADefault: TColor; out AOut: TColor): Boolean;
 
 /// <summary>
 ///   CSS 색 값 문자열을 TColor 로 해석한다.
@@ -434,7 +434,7 @@ function SCResolveColor(AStyle, ADefault: TColor; out AOut: TColor): Boolean;
 /// <param name="AValue">파싱할 색 값 문자열.</param>
 /// <param name="AColor">파싱 성공 시 결과 TColor. 실패 시 미정의.</param>
 /// <returns>파싱에 성공하면 True, 실패하면 False.</returns>
-function SCParseColorValue(const AValue: string; out AColor: TColor): Boolean;
+function ParseColorValue(const AValue: string; out AColor: TColor): Boolean;
 
 /// <summary>
 ///   AOver 의 설정된 필드만 ABase 에 병합(캐스케이드).
@@ -442,7 +442,7 @@ function SCParseColorValue(const AValue: string; out AColor: TColor): Boolean;
 /// </summary>
 /// <param name="ABase">기반 스타일(병합 대상). 인라인 수정됨.</param>
 /// <param name="AOver">덮어쓸 스타일.</param>
-procedure SCMergeStyle(var ABase: TResolvedStyle; const AOver: TResolvedStyle);
+procedure MergeStyle(var ABase: TResolvedStyle; const AOver: TResolvedStyle);
 
 resourcestring
   SStylePartAlphaUnsupportedFormat = 'Vcl.Style: 부분 알파 미지원, 불투명 처리 "%s"';
@@ -492,12 +492,12 @@ uses
   System.Lang;
 {$ENDREGION}
 
-{ SCUtilitySheet: generated (source/vcl/tools/gen-utility-css.py) }
+{ UtilitySheet: generated (source/vcl/tools/gen-utility-css.py) }
 {$I Vcl.StyleUtility.inc}
 
-function SCUtilityStyleSheetCss: string;
+function UtilityStyleSheetCss: string;
 begin
-  Result := SCUtilitySheet;
+  Result := UtilitySheet;
 end;
 
 var
@@ -569,7 +569,7 @@ begin
 end;
 
 // rgb(r,g,b) / rgba(r,g,b,a) 형식을 파싱한다. AHasAlpha=True 면 알파 4번째 인자 필수.
-// a==0 → SC_STYLE_TRANSPARENT, a∈(0,1) → 색 + Warn(부분 알파 미지원), a==1 → 색.
+// a==0 → STYLE_TRANSPARENT, a∈(0,1) → 색 + Warn(부분 알파 미지원), a==1 → 색.
 function TryParseRgbFunc(const AValue: string; AHasAlpha: Boolean; out AColor: TColor): Boolean;
 begin
   Result := False;
@@ -642,7 +642,7 @@ begin
     if LAlpha = 0 then
     begin
       // 완전 투명 → 명시적 투명 센티넬
-      AColor := SC_STYLE_TRANSPARENT;
+      AColor := STYLE_TRANSPARENT;
       Exit(True);
     end;
 
@@ -800,10 +800,10 @@ begin
 end;
 
 // ---------------------------------------------------------------------------
-// SCEmptyStyle
+// EmptyStyle
 // ---------------------------------------------------------------------------
 
-function SCEmptyStyle: TResolvedStyle;
+function EmptyStyle: TResolvedStyle;
 begin
   Result.Bg := clNone;
   Result.BgToken := '';
@@ -828,10 +828,10 @@ begin
 end;
 
 // ---------------------------------------------------------------------------
-// SCPickColor / SCPickInt / SCPickFloat
+// PickColor / PickInt / PickFloat
 // ---------------------------------------------------------------------------
 
-function SCPickColor(AStyle, ADefault: TColor): TColor;
+function PickColor(AStyle, ADefault: TColor): TColor;
 begin
   { 주의: clDefault 도 미설정이다 — 컨트롤 속성의 기본값(예: TShape.FillColor = clDefault,
     「테마 색」)이 그대로 넘어온다. 실제 색으로 쓰면 검정으로 칠해진다. }
@@ -845,7 +845,7 @@ begin
   end;
 end;
 
-function SCPickInt(AStyle, ADefault: Integer): Integer;
+function PickInt(AStyle, ADefault: Integer): Integer;
 begin
   if AStyle >= 0 then
   begin
@@ -857,7 +857,7 @@ begin
   end;
 end;
 
-function SCPickFloat(AStyle, ADefault: Single): Single;
+function PickFloat(AStyle, ADefault: Single): Single;
 begin
   if AStyle >= 0 then
   begin
@@ -869,7 +869,7 @@ begin
   end;
 end;
 
-function SCPickStr(const AStyle, ADefault: string): string;
+function PickStr(const AStyle, ADefault: string): string;
 begin
   if AStyle <> '' then
   begin
@@ -880,15 +880,15 @@ begin
   Result := ADefault;
 end;
 
-function SCResolveColor(AStyle, ADefault: TColor; out AOut: TColor): Boolean;
+function ResolveStyleColor(AStyle, ADefault: TColor; out AOut: TColor): Boolean;
 begin
   { 먼저 스타일/기본값을 해석한 뒤, 해석 결과가 투명 센티넬이면 '그리지 않음'(False).
-    이렇게 해야: ADefault 로 SC_STYLE_TRANSPARENT 를 넘긴 호출부에서도 미설정(clNone)이
+    이렇게 해야: ADefault 로 STYLE_TRANSPARENT 를 넘긴 호출부에서도 미설정(clNone)이
     센티넬로 해석돼 False 가 되어, 호출부의 else(원본 Theme 폴백) 가지로 정상 분기한다.
     (과거엔 AStyle 만 검사해 미설정+투명-default 가 True+센티넬색으로 칠해져 검정이 됐다.) }
-  AOut := SCPickColor(AStyle, ADefault);
+  AOut := PickColor(AStyle, ADefault);
 
-  if AOut = SC_STYLE_TRANSPARENT then
+  if AOut = STYLE_TRANSPARENT then
   begin
     AOut := clNone;
     Result := False;
@@ -899,10 +899,10 @@ begin
 end;
 
 // ---------------------------------------------------------------------------
-// SCParseColorValue
+// ParseColorValue
 // ---------------------------------------------------------------------------
 
-function SCParseColorValue(const AValue: string; out AColor: TColor): Boolean;
+function ParseColorValue(const AValue: string; out AColor: TColor): Boolean;
 begin
   var LTrimmed := Trim(AValue);
 
@@ -914,7 +914,7 @@ begin
   // transparent → 명시적 투명 센티넬(미설정 clNone 과 구분)
   if SameText(LTrimmed, 'transparent') then
   begin
-    AColor := SC_STYLE_TRANSPARENT;
+    AColor := STYLE_TRANSPARENT;
     Exit(True);
   end;
 
@@ -1015,10 +1015,10 @@ begin
 end;
 
 // ---------------------------------------------------------------------------
-// SCMergeStyle
+// MergeStyle
 // ---------------------------------------------------------------------------
 
-procedure SCMergeStyle(var ABase: TResolvedStyle; const AOver: TResolvedStyle);
+procedure MergeStyle(var ABase: TResolvedStyle; const AOver: TResolvedStyle);
 begin
   { 색 4필드는 리터럴 색과 token() 참조가 서로 배타적이다. 나중에 지정된 쪽이
     이겨야 하므로, 한쪽을 채우면 같은 필드의 반대쪽은 지운다(색↔토큰 양방향). }
@@ -1126,10 +1126,10 @@ begin
 end;
 
 // ---------------------------------------------------------------------------
-// ScOwningStyleForm
+// OwningStyleForm
 // ---------------------------------------------------------------------------
 
-function ScOwningStyleForm(AControl: TControl): IStyleScope;
+function OwningStyleForm(AControl: TControl): IStyleScope;
 begin
   Result := nil;
 
@@ -1241,15 +1241,15 @@ begin
   Result := LFallback;
 end;
 
-procedure SCSetRootFont(const AFamily, ASize: string);
+procedure SetRootFont(const AFamily, ASize: string);
 begin
-  SCRootFontName := '';
-  SCRootFontSize := -1;
+  SheetRootFontName := '';
+  SheetRootFontSize := -1;
   if AFamily <> '' then
-    SCRootFontName := FirstFontFamily(AFamily);
+    SheetRootFontName := FirstFontFamily(AFamily);
   var LPoints: Integer;
   if (ASize <> '') and TryParseFontSizePt(ASize, LPoints) then
-    SCRootFontSize := LPoints;
+    SheetRootFontSize := LPoints;
 end;
 
 // 선언 블록 문자열을 파싱해 AStyle 에 반영한다.
@@ -1304,7 +1304,7 @@ begin
       begin
         var LColor: TColor;
 
-        if SCParseColorValue(LVal, LColor) then
+        if ParseColorValue(LVal, LColor) then
         begin
           AStyle.Bg := LColor;
           AStyle.BgToken := '';
@@ -1329,7 +1329,7 @@ begin
       begin
         var LColor: TColor;
 
-        if SCParseColorValue(LVal, LColor) then
+        if ParseColorValue(LVal, LColor) then
         begin
           AStyle.Fg := LColor;
           AStyle.FgToken := '';
@@ -1354,7 +1354,7 @@ begin
       begin
         var LColor: TColor;
 
-        if SCParseColorValue(LVal, LColor) then
+        if ParseColorValue(LVal, LColor) then
         begin
           AStyle.BorderColor := LColor;
           AStyle.BorderColorToken := '';
@@ -1588,7 +1588,7 @@ begin
           AStyle.BorderColorToken := LTokenName;
           AStyle.BorderColor := clNone;
         end
-        else if SCParseColorValue(LToken, LColor) then
+        else if ParseColorValue(LToken, LColor) then
         begin
           AStyle.BorderColor := LColor;
           AStyle.BorderColorToken := '';
@@ -1652,7 +1652,7 @@ begin
     if SameText(LProp, 'caret-color') then
     begin
       var LColor: TColor;
-      if SCParseColorValue(LVal, LColor) then
+      if ParseColorValue(LVal, LColor) then
       begin
         AStyle.CaretColor := LColor;
       end
@@ -1981,7 +1981,7 @@ begin
     end;
 
     // 선언부 파싱(공유 스타일 — 콤마 셀렉터 모두 동일)
-    var LStyle := SCEmptyStyle;
+    var LStyle := EmptyStyle;
     ParseDeclarations(LDeclPart, LStyle);
 
     // 콤마 분리 셀렉터 처리
@@ -2029,14 +2029,14 @@ begin
   // LoadFromText 가 FSheet 를 통째로 교체(Parse 는 FRules.Clear 로 시작)해도
   // 기본값이 함께 사라지지 않는다.
   FBaseSheet := TStyleSheet.Create;
-  FBaseSheet.Parse(SCDefaultStyleSheetCss);
+  FBaseSheet.Parse(DefaultStyleSheetCss);
 
   // 프리셋 시트 — ApplyPreset 이 호출되기 전까지는 비어 있다.
   FPresetSheet := TStyleSheet.Create;
   FPresets := TDictionary<string, TPresetEntry>.Create;
 
   FUtilitySheet := TStyleSheet.Create;
-  FUtilitySheet.Parse(SCUtilitySheet);
+  FUtilitySheet.Parse(UtilitySheet);
 
   FSheet := TStyleSheet.Create;
   FCache := TDictionary<string, TResolvedStyle>.Create;
@@ -2065,8 +2065,8 @@ begin
     { 주의: 프리셋은 <b>모양 규칙</b>만 담는다 — 색은 테마 몫이다. 최종 사용자에게 보이는
       'Windows 11 Dark' 같은 한 벌 항목은 <b>테마</b>가 이 프리셋을 지목해 만든다
       (Vcl.Themes 의 테마 변형 참조). 그래서 선택 목록은 테마 하나뿐이다. }
-    RegisterPreset('win11', 'Windows 11', SCWin11PresetCss);
-    RegisterPreset('flat', 'Flat', SCFlatPresetCss);
+    RegisterPreset('win11', 'Windows 11', Win11PresetCss);
+    RegisterPreset('flat', 'Flat', FlatPresetCss);
   end;
 
   Result := FInstance;
@@ -2203,7 +2203,7 @@ begin
 
   if LTheme = '' then
   begin
-    LTheme := GetEnvironmentVariable('SC_DESIGN_THEME');
+    LTheme := GetEnvironmentVariable('LUMI_DESIGN_THEME');
   end;
 
   if LTheme = '' then
@@ -2223,7 +2223,7 @@ begin
 
   if LDensityName = '' then
   begin
-    LDensityName := GetEnvironmentVariable('SC_DESIGN_DENSITY');
+    LDensityName := GetEnvironmentVariable('LUMI_DESIGN_DENSITY');
   end;
 
   if LDensityName = '' then
@@ -2234,7 +2234,7 @@ begin
   var LDensity := TDensity.FromString(LDensityName);
   if LDensity <> cdDefault then
   begin
-    SCControlDensity := LDensity;
+    ControlDensity := LDensity;
   end;
 
   // 경로 우선순위: DesignStyleSheetPath → env → 레지스트리
@@ -2242,7 +2242,7 @@ begin
 
   if LPath = '' then
   begin
-    LPath := GetEnvironmentVariable('SC_DESIGN_STYLESHEET');
+    LPath := GetEnvironmentVariable('LUMI_DESIGN_STYLESHEET');
   end;
 
   if LPath = '' then
@@ -2427,7 +2427,7 @@ begin
     // 단계 1: normal 규칙 누적
     for var LPair in LNormalRules do
     begin
-      SCMergeStyle(ABase, ASheet.Rules[LPair.Value].Style);
+      MergeStyle(ABase, ASheet.Rules[LPair.Value].Style);
     end;
 
     // 단계 2: 상태 규칙 누적(ssNormal 이 아닐 때만)
@@ -2448,7 +2448,7 @@ begin
 
       for var LPair in LStateRules do
       begin
-        SCMergeStyle(ABase, ASheet.Rules[LPair.Value].Style);
+        MergeStyle(ABase, ASheet.Rules[LPair.Value].Style);
       end;
     end;
   finally
@@ -2518,8 +2518,8 @@ begin
   end;
 
   // 빈 스타일에서 시작 — 캐스케이드 순서: 내장 기본 시트 → 프리셋(현재 비어있음) →
-  // 앱 전역 시트 → 폼-로컬 스코프 시트. 뒤가 앞을 이긴다(SCMergeStyle 이 설정된 필드만 덮어씀).
-  Result := SCEmptyStyle;
+  // 앱 전역 시트 → 폼-로컬 스코프 시트. 뒤가 앞을 이긴다(MergeStyle 이 설정된 필드만 덮어씀).
+  Result := EmptyStyle;
   MergeSheetInto(Result, FBaseSheet, ATypeNames, LClassList, AState, APart);
   MergeSheetInto(Result, FPresetSheet, ATypeNames, LClassList, AState, APart);
   { 유틸리티 규칙은 모두 클래스 하나짜리: 클래스가 없으면 볼 것이 없다 }
@@ -2597,12 +2597,12 @@ initialization
   StyleResStrings[22].Res := @SStyleInvalidTypeNameFormat; StyleResStrings[22].Name := 'SStyleInvalidTypeNameFormat';
   StyleResStrings[23].Res := @SStyleInvalidClassNameFormat; StyleResStrings[23].Name := 'SStyleInvalidClassNameFormat';
   StyleResStrings[24].Res := @SStyleUnregisteredPresetFormat; StyleResStrings[24].Name := 'SStyleUnregisteredPresetFormat';
-  SCRegisterResStrings('Vcl.Style', StyleResStrings);
+  RegisterLangStrings('Vcl.Style', StyleResStrings);
   { 주의: 테마가 지목한 모양 프리셋을 적용하는 훅을 꽂는다.
     `Vcl.Style` 이 `Vcl.Themes` 을 uses 하므로 반대 방향 호출은 순환이다 — 그래서 테마는 신호만
     보내고 실제 적용은 여기서 한다(후기 바인딩). 이 유닛이 링크되지 않은 앱에서는 훅이 nil 이라
     테마가 색만 바꾸고 조용히 넘어간다. }
-  SCThemeStylePresetApplier :=
+  ThemeStylePresetApplier :=
     procedure(AName: string)
     begin
       if AName = '' then
@@ -2616,7 +2616,7 @@ initialization
     end;
 
 finalization
-  SCThemeStylePresetApplier := nil;
-  SCUnregisterResStrings(StyleResStrings);
+  ThemeStylePresetApplier := nil;
+  UnregisterLangStrings(StyleResStrings);
 
 end.

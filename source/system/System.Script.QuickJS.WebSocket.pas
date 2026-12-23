@@ -172,7 +172,7 @@ const
 
 {$REGION 'JS 폴리필 원문'}
 const
-  SC_JS_WEBSOCKET =
+  JS_WEBSOCKET =
     '''
     (function (g) {
       'use strict';
@@ -717,7 +717,7 @@ begin
   // RegisterClass 는 idempotent(이미 등록됐으면 무시) — 런타임 1회 + 컨텍스트 설치
   TQuickJSBridge.RegisterClass(JS_GetRuntime(ACtx), TJSWebSocket);
   TQuickJSBridge.InstallClass(ACtx, TJSWebSocket);
-  EvalPolyfillChunk(ACtx, 'websocket', SC_JS_WEBSOCKET);
+  EvalPolyfillChunk(ACtx, 'websocket', JS_WEBSOCKET);
 end;
 
 initialization

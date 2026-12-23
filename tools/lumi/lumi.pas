@@ -2096,7 +2096,7 @@ begin
     IndexDir(PlatformDir + 'source\rtl\win32', '', Index);
     { the units of the packages an application links: the visual library's (but the designer's), data, the rtl's Net.*
       (source\vcl, data, net and system hold the IDE's units too: by package, not by folder) }
-    var ScDirs := SourceTree(PlatformDir + 'source\vcl') + [PlatformDir + 'source\data', PlatformDir + 'source\net',
+    var IndexedDirs := SourceTree(PlatformDir + 'source\vcl') + [PlatformDir + 'source\data', PlatformDir + 'source\net',
       PlatformDir + 'source\system', PlatformDir + 'source\server', PlatformDir + 'source\ai'];
     var NetUnits: TStringArray := nil;
     for var RtlUnit in PackageUnits(PlatformDir + 'source\rtl\rtl.fpk') do
@@ -2107,7 +2107,7 @@ begin
     for var Package in ControlPackages do
       if Package.Name <> 'designide' then
         ControlUnits := ControlUnits + PackageUnits(PlatformDir + 'source\vcl\' + Package.Name + '.fpk');
-    for var ScUnit in ControlUnits +
+    for var IndexedUnit in ControlUnits +
       PackageUnits(PlatformDir + 'source\data\dbsql.fpk') + PackageUnits(PlatformDir + 'source\data\dbrest.fpk') +
       PackageUnits(PlatformDir + 'source\data\dataexport.fpk') + PackageUnits(PlatformDir + 'source\data\dataexcel.fpk') +
       PackageUnits(PlatformDir + 'source\net\net.fpk') + PackageUnits(PlatformDir + 'source\net\nettls.fpk') +
@@ -2115,10 +2115,10 @@ begin
       PackageUnits(PlatformDir + 'source\rtl\compress.fpk') + PackageUnits(PlatformDir + 'source\rtl\ripgrep.fpk') +
       PackageUnits(PlatformDir + 'source\rtl\script.fpk') + PackageUnits(PlatformDir + 'source\server\server.fpk') +
       PackageUnits(PlatformDir + 'source\ai\ai.fpk') + PackageUnits(PlatformDir + 'source\ai\aitesting.fpk') + NetUnits do
-      for var ScDir in ScDirs do
-        if FileExists(ScDir + '\' + ScUnit + '.pas') then
+      for var IndexedDir in IndexedDirs do
+        if FileExists(IndexedDir + '\' + IndexedUnit + '.pas') then
         begin
-          IndexFile(ScDir + '\' + ScUnit + '.pas', ScUnit, Index);
+          IndexFile(IndexedDir + '\' + IndexedUnit + '.pas', IndexedUnit, Index);
           Break;
         end;
     IndexRtl(Index);

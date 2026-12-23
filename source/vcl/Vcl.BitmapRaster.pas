@@ -13,7 +13,7 @@
 ///   <c>SCGenogram.Export.Image</c> 가 이것을 부른다). 자리마다 베끼면 배경색·<c>Canvas.Lock</c>·
 ///   <c>Brush.Style</c> 가 조금씩 달라져 무엇이 의도인지 가릴 수 없게 된다.</para>
 ///
-///   <para>주의: <b>단색 채우기(<see cref="SCFillBitmap32"/>)에는 GDI 가 필요 없다.</b> DIB 에
+///   <para>주의: <b>단색 채우기(<see cref="FillBitmap32"/>)에는 GDI 가 필요 없다.</b> DIB 에
 ///   직접 쓰는 쪽이 빠르고, D2D 렌더타깃을 열지 못하는 상황에서도 결과가 보장된다.</para>
 /// </remarks>
 unit Vcl.BitmapRaster;
@@ -38,7 +38,7 @@ uses
 ///   주의: <c>pf32bit</c> 가 아니면 <b>아무것도 하지 않습니다</b> — <c>ScanLine</c> 의 화소 폭이
 ///   달라 조용히 엉뚱한 곳을 덮어씁니다. 부르기 전에 <c>PixelFormat</c> 을 맞추십시오.
 /// </remarks>
-procedure SCFillBitmap32(ABitmap: TBitmap; AColor: TColor; AOpaque: Boolean = False);
+procedure FillBitmap32(ABitmap: TBitmap; AColor: TColor; AOpaque: Boolean = False);
 
 /// <summary>
 ///   그림을 <b>불투명 배경 위에</b> 구워 새 <c>pf32bit</c> 비트맵으로 돌려줍니다.
@@ -52,7 +52,7 @@ procedure SCFillBitmap32(ABitmap: TBitmap; AColor: TColor; AOpaque: Boolean = Fa
 ///   주의: 원본 크기와 다르면 <c>StretchDraw</c> 로 늘립니다 — <b>비율은 맞추지 않습니다</b>.
 ///   맞춰야 하면 부르는 쪽이 크기를 계산해 넘깁니다.
 /// </remarks>
-function SCRasterizeGraphic(AGraphic: TGraphic; AWidth, AHeight: Integer;
+function RasterizeGraphic(AGraphic: TGraphic; AWidth, AHeight: Integer;
   ABackColor: TColor): TBitmap;
 
 /// <summary>이미 만들어 둔 비트맵에 배경을 깔고 그림을 굽습니다.</summary>
@@ -61,14 +61,14 @@ function SCRasterizeGraphic(AGraphic: TGraphic; AWidth, AHeight: Integer;
 /// <param name="ABackColor">배경색.</param>
 /// <remarks>
 ///   <para>주의: 크기·포맷을 건드리지 않으므로 <b>부르기 전에</b> 맞춰 두십시오 —
-///   <see cref="SCRasterizeGraphic"/> 과 달리 이쪽은 남이 쥔 비트맵을 받는 자리용이고,
+///   <see cref="RasterizeGraphic"/> 과 달리 이쪽은 남이 쥔 비트맵을 받는 자리용이고,
 ///   받는 쪽이 <c>pf24bit</c> 같은 포맷을 <b>의도해서</b> 고른 경우가 있습니다
 ///   (<c>SCReport.Graphics.PictureGraphics.ConvertToBitmapSize</c>).</para>
 ///
 ///   <para>주의: 그래서 배경 채우기도 갈립니다 — <c>pf32bit</c> 이면 DIB 에 직접 쓰고,
 ///   그 밖에는 <c>Canvas.FillRect</c> 로 칠합니다.</para>
 /// </remarks>
-procedure SCRasterizeGraphicTo(ABitmap: TBitmap; AGraphic: TGraphic; ABackColor: TColor);
+procedure RasterizeGraphicTo(ABitmap: TBitmap; AGraphic: TGraphic; ABackColor: TColor);
 
 implementation
 
@@ -77,7 +77,7 @@ uses
   System.Math;
 {$ENDREGION}
 
-procedure SCFillBitmap32(ABitmap: TBitmap; AColor: TColor; AOpaque: Boolean);
+procedure FillBitmap32(ABitmap: TBitmap; AColor: TColor; AOpaque: Boolean);
 begin
   if not Assigned(ABitmap) or (ABitmap.PixelFormat <> pf32bit) then
   begin
@@ -108,7 +108,7 @@ begin
   end;
 end;
 
-procedure SCRasterizeGraphicTo(ABitmap: TBitmap; AGraphic: TGraphic; ABackColor: TColor);
+procedure RasterizeGraphicTo(ABitmap: TBitmap; AGraphic: TGraphic; ABackColor: TColor);
 begin
   if not Assigned(ABitmap) or (ABitmap.Width <= 0) or (ABitmap.Height <= 0) then
   begin
@@ -119,7 +119,7 @@ begin
 
   if ABitmap.PixelFormat = pf32bit then
   begin
-    SCFillBitmap32(ABitmap, ABackColor);
+    FillBitmap32(ABitmap, ABackColor);
   end
   else
   begin
@@ -150,7 +150,7 @@ begin
   end;
 end;
 
-function SCRasterizeGraphic(AGraphic: TGraphic; AWidth, AHeight: Integer;
+function RasterizeGraphic(AGraphic: TGraphic; AWidth, AHeight: Integer;
   ABackColor: TColor): TBitmap;
 begin
   Result := nil;
@@ -163,7 +163,7 @@ begin
   try
     Result.PixelFormat := pf32bit;
     Result.SetSize(Max(1, AWidth), Max(1, AHeight));
-    SCRasterizeGraphicTo(Result, AGraphic, ABackColor);
+    RasterizeGraphicTo(Result, AGraphic, ABackColor);
   except
     FreeAndNil(Result);
     raise;

@@ -117,7 +117,7 @@ uses
 
 function TCustomFlowPanel.IsPaddingStored: Boolean;
 begin
-  Result := SCStoredUnlessDefault(Self, (Padding.Left = 8) and (Padding.Top = 8) and
+  Result := StoredUnlessDefault(Self, (Padding.Left = 8) and (Padding.Top = 8) and
     (Padding.Right = 8) and (Padding.Bottom = 8));
 end;
 

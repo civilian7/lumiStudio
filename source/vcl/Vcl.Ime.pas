@@ -41,7 +41,7 @@ type
 ///   주의: 네이티브 모드를 걸기 전에 반드시 물어본다. 영문 레이아웃에서 NATIVE 비트를 세우면
 ///   입력기가 없어 무시되거나(다행) 엉뚱한 입력기의 모국어 모드가 켜진다.
 /// </remarks>
-function SCImeIsCjkLayout: Boolean;
+function ImeIsCjkLayout: Boolean;
 
 /// <summary>
 ///   창에 입력기 모드를 적용합니다. 포커스를 받는 시점에 호출합니다.
@@ -53,16 +53,16 @@ function SCImeIsCjkLayout: Boolean;
 /// </param>
 /// <remarks>
 ///   주의: <c>imDisable</c> 는 컨텍스트를 <b>떼어내는</b> 것이라 반드시
-///   <see cref="SCImeRestore"/> 로 되돌려야 한다 — 안 그러면 그 창이 다시 쓰일 때
+///   <see cref="ImeRestore"/> 로 되돌려야 한다 — 안 그러면 그 창이 다시 쓰일 때
 ///   입력기가 영영 죽어 있다.
 /// </remarks>
-procedure SCImeApply(AHandle: HWND; AMode: TImeMode; var ASavedContext: HIMC);
+procedure ImeApply(AHandle: HWND; AMode: TImeMode; var ASavedContext: HIMC);
 
 /// <summary>
-///   <see cref="SCImeApply"/> 가 떼어낸 입력 컨텍스트를 되돌립니다.
+///   <see cref="ImeApply"/> 가 떼어낸 입력 컨텍스트를 되돌립니다.
 ///   포커스를 잃을 때·창을 없앨 때 호출합니다.
 /// </summary>
-procedure SCImeRestore(AHandle: HWND; var ASavedContext: HIMC);
+procedure ImeRestore(AHandle: HWND; var ASavedContext: HIMC);
 
 /// <summary>
 ///   조합창과 후보창의 위치를 캐럿 자리에 맞춥니다.
@@ -75,7 +75,7 @@ procedure SCImeRestore(AHandle: HWND; var ASavedContext: HIMC);
 ///   주의: 조합창만 잡으면 <b>일본어·중국어에서 후보 목록이 입력 지점을 덮는다</b>.
 ///   후보창 위치(<c>CFS_CANDIDATEPOS</c>)와 제외 영역(<c>CFS_EXCLUDE</c>)을 함께 준다.
 /// </remarks>
-procedure SCImeSetCompositionPos(AHandle: HWND; const ACaret: TPoint;
+procedure ImeSetCompositionPos(AHandle: HWND; const ACaret: TPoint;
   ALineHeight: Integer; const AClient: TRect);
 
 /// <summary>
@@ -88,7 +88,7 @@ procedure SCImeSetCompositionPos(AHandle: HWND; const ACaret: TPoint;
 ///   주의: <c>ImmGetCompositionString</c> 이 돌려주는 것은 <b>글자 수가 아니라 바이트 수</b>다.
 ///   그대로 <c>SetLength</c> 에 넣으면 문자열이 두 배로 늘어나 뒤쪽이 쓰레기로 찬다.
 /// </remarks>
-function SCImeGetString(AHandle: HWND; AType: DWORD): string;
+function ImeGetString(AHandle: HWND; AType: DWORD): string;
 
 /// <summary>
 ///   조합 중인 글자를 본문과 같은 글꼴로 보이게 합니다.
@@ -102,7 +102,7 @@ function SCImeGetString(AHandle: HWND; AType: DWORD): string;
 ///   주의: 이것이 없으면 입력기가 조합 중인 글자를 <b>기본 UI 글꼴</b>(보통 9pt 맑은 고딕)로
 ///   그려, 본문 글꼴이 크거나 작은 자리에서 조합 중에만 글자 크기가 튄다.
 /// </remarks>
-procedure SCImeSetCompositionFont(AHandle: HWND; const AFamily: string;
+procedure ImeSetCompositionFont(AHandle: HWND; const AFamily: string;
   AHeightPx: Integer; ABold, AItalic: Boolean);
 
 /// <summary>
@@ -113,7 +113,7 @@ procedure SCImeSetCompositionFont(AHandle: HWND; const AFamily: string;
 ///   주의: 완료(<c>CPS_COMPLETE</c>)시키면 확정 문자열이 <c>WM_IME_COMPOSITION</c> 으로
 ///   되돌아와 <b>이미 읽어 간 텍스트 뒤에 한 글자가 더 붙는다</b>.
 /// </remarks>
-procedure SCImeCancel(AHandle: HWND);
+procedure ImeCancel(AHandle: HWND);
 
 /// <summary>
 ///   진행 중인 조합을 <b>확정</b>합니다. 포커스를 잃기 직전에 부릅니다.
@@ -127,7 +127,7 @@ procedure SCImeCancel(AHandle: HWND);
 ///   <para>확정 문자열은 <c>WM_IME_COMPOSITION</c>(<c>GCS_RESULTSTR</c>)으로 <b>동기로</b>
 ///   되돌아오므로, 이 호출이 끝난 시점에는 이미 본문에 들어가 있다.</para>
 /// </remarks>
-procedure SCImeComplete(AHandle: HWND);
+procedure ImeComplete(AHandle: HWND);
 
 implementation
 
@@ -155,7 +155,7 @@ end;
 
 {$ENDREGION}
 
-function SCImeIsCjkLayout: Boolean;
+function ImeIsCjkLayout: Boolean;
 begin
   var LHkl := GetKeyboardLayout(0);
   if LHkl = 0 then
@@ -217,7 +217,7 @@ begin
   end;
 end;
 
-procedure SCImeApply(AHandle: HWND; AMode: TImeMode; var ASavedContext: HIMC);
+procedure ImeApply(AHandle: HWND; AMode: TImeMode; var ASavedContext: HIMC);
 begin
   AHandle := ImeWindow(AHandle);
   if AHandle = 0 then
@@ -229,7 +229,7 @@ begin
     Disabled 였다가 다른 모드로 바뀌는 경우가 있다. }
   if (AMode <> imDisable) and (ASavedContext <> 0) then
   begin
-    SCImeRestore(AHandle, ASavedContext);
+    ImeRestore(AHandle, ASavedContext);
   end;
 
   case AMode of
@@ -250,7 +250,7 @@ begin
     imOpen, imHira, imSKata, imKata, imChinese, imSHanguel, imHanguel:
       begin
         { 주의: CJK 입력기일 때만. 그 밖에서는 요구를 무시하는 것이 옳다. }
-        if SCImeIsCjkLayout then
+        if ImeIsCjkLayout then
         begin
           SetNativeBit(AHandle, True);
         end;
@@ -258,7 +258,7 @@ begin
   end;
 end;
 
-procedure SCImeRestore(AHandle: HWND; var ASavedContext: HIMC);
+procedure ImeRestore(AHandle: HWND; var ASavedContext: HIMC);
 begin
   AHandle := ImeWindow(AHandle);
   if (AHandle = 0) or (ASavedContext = 0) then
@@ -272,7 +272,7 @@ end;
 
 procedure SetCompositionPosAt(AHandle: HWND; const ACaret: TPoint; ALineHeight: Integer; const AClient: TRect); forward;
 
-procedure SCImeSetCompositionPos(AHandle: HWND; const ACaret: TPoint;
+procedure ImeSetCompositionPos(AHandle: HWND; const ACaret: TPoint;
   ALineHeight: Integer; const AClient: TRect);
 begin
   { a control without a window: the caret and its client area as the drawing window's pixels }
@@ -325,7 +325,7 @@ end;
 
 {$REGION '조합 문자열·글꼴·확정'}
 
-function SCImeGetString(AHandle: HWND; AType: DWORD): string;
+function ImeGetString(AHandle: HWND; AType: DWORD): string;
 begin
   AHandle := ImeWindow(AHandle);
   Result := '';
@@ -357,7 +357,7 @@ begin
   end;
 end;
 
-procedure SCImeSetCompositionFont(AHandle: HWND; const AFamily: string;
+procedure ImeSetCompositionFont(AHandle: HWND; const AFamily: string;
   AHeightPx: Integer; ABold, AItalic: Boolean);
 begin
   AHandle := ImeWindow(AHandle);
@@ -431,12 +431,12 @@ begin
   end;
 end;
 
-procedure SCImeCancel(AHandle: HWND);
+procedure ImeCancel(AHandle: HWND);
 begin
   NotifyComposition(AHandle, CPS_CANCEL);
 end;
 
-procedure SCImeComplete(AHandle: HWND);
+procedure ImeComplete(AHandle: HWND);
 begin
   NotifyComposition(AHandle, CPS_COMPLETE);
 end;

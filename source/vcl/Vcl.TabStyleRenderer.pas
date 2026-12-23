@@ -106,7 +106,7 @@ type
     /// <param name="AOverlay">호출측이 <c>ResolvedPartStyle('tab', 상태)</c> 로 미리 해석해 둔
     ///   스타일. 스타일시트가 <c>::tab</c> 부분을 지정하지 않으면 이 레코드는 미설정 상태이고,
     ///   그 경우 아래 각 분기의 <c>Theme(...)</c> 리터럴이 그대로 쓰여 오늘과 동일하게 렌더된다
-    ///   (오버레이 관용구 — SCResolveColor 참조).</param>
+    ///   (오버레이 관용구 — ResolveStyleColor 참조).</param>
     class procedure PaintBackground(AD2D: TD2DCanvas; const ARect: TRect;
       AStyle: TTabStyle; AActive, AHover: Boolean;
       const AParams: TTabShapeParams; const AOverlay: TResolvedStyle); static;
@@ -403,14 +403,14 @@ begin
         if AActive then
         begin
           var LBg: TColor;
-          SCResolveColor(AOverlay.Bg, Theme('tab.active'), LBg);
+          ResolveStyleColor(AOverlay.Bg, Theme('tab.active'), LBg);
           AD2D.FillRect(ARect, LBg);
         end
         else
         if AHover then
         begin
           var LBg: TColor;
-          SCResolveColor(AOverlay.Bg, Theme('tab.active'), LBg);
+          ResolveStyleColor(AOverlay.Bg, Theme('tab.active'), LBg);
           AD2D.FillRect(ARect, LBg, 0.3);
         end;
       end;
@@ -446,12 +446,12 @@ begin
         begin
           { 선택된 탭: 밝은 색(tab.inactive)으로 채워 도드라지게 한다(기본색↔선택색 스왑). }
           var LBg: TColor;
-          SCResolveColor(AOverlay.Bg, Theme('tab.inactive'), LBg);
+          ResolveStyleColor(AOverlay.Bg, Theme('tab.inactive'), LBg);
           AD2D.FillTabShape(LR, AParams.Px(AParams.CornerRadius), AParams.Px(AParams.ShoulderWidth), LBg, 1.0, LFlip);
 
           { 콘텐츠와 맞닿는 변만 열어 삼면만 그리는 외곽선 → 탭이 콘텐츠로 이어진다. }
           var LBorder: TColor;
-          SCResolveColor(AOverlay.BorderColor, Theme('border'), LBorder);
+          ResolveStyleColor(AOverlay.BorderColor, Theme('border'), LBorder);
 
           { 주의: <b>반 픽셀 옮겨 그린다</b>. 길은 정수 좌표라 1px
             선이 두 픽셀에 걸쳐 번지고, 어깨 끝이 탭 줄 가로선(픽셀 가운데에 긋는다 — 위 배치는 Bottom-1,
@@ -475,7 +475,7 @@ begin
         if AHover then
         begin
           var LBg: TColor;
-          SCResolveColor(AOverlay.Bg, Theme('tab.hover'), LBg);
+          ResolveStyleColor(AOverlay.Bg, Theme('tab.hover'), LBg);
           AD2D.FillTabShape(LR, AParams.Px(AParams.CornerRadius), AParams.Px(AParams.ShoulderWidth), LBg, 1.0, LFlip);
         end
         else
@@ -483,7 +483,7 @@ begin
         begin
           { 기본(비활성) 탭: 콘텐츠 배경색으로 채워 뒤로 물러나게 한다. }
           var LBg: TColor;
-          SCResolveColor(AOverlay.Bg, Theme('bg'), LBg);
+          ResolveStyleColor(AOverlay.Bg, Theme('bg'), LBg);
           AD2D.FillTabShape(LR, AParams.Px(AParams.CornerRadius), AParams.Px(AParams.ShoulderWidth), LBg, 1.0, LFlip);
         end;
       end;
@@ -507,11 +507,11 @@ begin
         if AActive then
         begin
           var LBg: TColor;
-          SCResolveColor(AOverlay.Bg, Theme('tab.inactive'), LBg);
+          ResolveStyleColor(AOverlay.Bg, Theme('tab.inactive'), LBg);
           AD2D.FillTrapezoidTab(LR, AParams.Px(AParams.ShoulderWidth), LOpenTop, LBg);
 
           var LBorder: TColor;
-          SCResolveColor(AOverlay.BorderColor, Theme('border'), LBorder);
+          ResolveStyleColor(AOverlay.BorderColor, Theme('border'), LBorder);
           AD2D.DrawTrapezoidTabOutline(LR, AParams.Px(AParams.ShoulderWidth), LOpenTop,
             LBorder, 1.0, 1.0, False);
         end
@@ -519,13 +519,13 @@ begin
         if AHover then
         begin
           var LBg: TColor;
-          SCResolveColor(AOverlay.Bg, Theme('tab.hover'), LBg);
+          ResolveStyleColor(AOverlay.Bg, Theme('tab.hover'), LBg);
           AD2D.FillTrapezoidTab(LR, AParams.Px(AParams.ShoulderWidth), LOpenTop, LBg);
         end
         else
         begin
           var LBg: TColor;
-          SCResolveColor(AOverlay.Bg, Theme('bg'), LBg);
+          ResolveStyleColor(AOverlay.Bg, Theme('bg'), LBg);
           AD2D.FillTrapezoidTab(LR, AParams.Px(AParams.ShoulderWidth), LOpenTop, LBg);
         end;
       end;
@@ -537,18 +537,18 @@ begin
         if AActive then
         begin
           var LBg: TColor;
-          SCResolveColor(AOverlay.Bg, Theme('tab.active'), LBg);
+          ResolveStyleColor(AOverlay.Bg, Theme('tab.active'), LBg);
           AD2D.FillRoundRect(LR, AParams.Px(4), LBg);
 
           var LBorder: TColor;
-          SCResolveColor(AOverlay.BorderColor, Theme('border'), LBorder);
+          ResolveStyleColor(AOverlay.BorderColor, Theme('border'), LBorder);
           AD2D.DrawRoundRectOutline(LR, AParams.Px(4), LBorder, 0.5);
         end
         else
         if AHover then
         begin
           var LBg: TColor;
-          SCResolveColor(AOverlay.Bg, Theme('tab.active'), LBg);
+          ResolveStyleColor(AOverlay.Bg, Theme('tab.active'), LBg);
           AD2D.FillRoundRect(LR, AParams.Px(4), LBg, 0.2);
         end;
       end;
@@ -560,14 +560,14 @@ begin
         if AActive then
         begin
           var LBg: TColor;
-          SCResolveColor(AOverlay.Bg, Theme('accent'), LBg);
+          ResolveStyleColor(AOverlay.Bg, Theme('accent'), LBg);
           AD2D.FillRoundRect(LR, (LR.Bottom - LR.Top) div 2, LBg, 0.8);
         end
         else
         if AHover then
         begin
           var LBg: TColor;
-          SCResolveColor(AOverlay.Bg, Theme('tab.active'), LBg);
+          ResolveStyleColor(AOverlay.Bg, Theme('tab.active'), LBg);
           AD2D.FillRoundRect(LR, (LR.Bottom - LR.Top) div 2, LBg, 0.3);
         end;
       end;
@@ -579,14 +579,14 @@ begin
         if AActive then
         begin
           var LBg: TColor;
-          SCResolveColor(AOverlay.Bg, Theme('control.bg'), LBg);
+          ResolveStyleColor(AOverlay.Bg, Theme('control.bg'), LBg);
           AD2D.FillRoundRect(LR, AParams.Px(3), LBg);
         end
         else
         if AHover then
         begin
           var LBg: TColor;
-          SCResolveColor(AOverlay.Bg, Theme('tab.hover'), LBg);
+          ResolveStyleColor(AOverlay.Bg, Theme('tab.hover'), LBg);
           AD2D.FillRoundRect(LR, AParams.Px(3), LBg);
         end;
       end;
@@ -599,27 +599,27 @@ begin
         if AActive then
         begin
           var LBg: TColor;
-          SCResolveColor(AOverlay.Bg, Theme('control.bg'), LBg);
+          ResolveStyleColor(AOverlay.Bg, Theme('control.bg'), LBg);
           AD2D.FillRect(ARect, LBg);
         end
         else
         if AHover then
         begin
           var LBg: TColor;
-          SCResolveColor(AOverlay.Bg, Theme('tab.hover'), LBg);
+          ResolveStyleColor(AOverlay.Bg, Theme('tab.hover'), LBg);
           AD2D.FillRect(ARect, LBg);
         end
         else
         begin
           var LBg: TColor;
-          SCResolveColor(AOverlay.Bg, Theme('tab.active'), LBg);
+          ResolveStyleColor(AOverlay.Bg, Theme('tab.active'), LBg);
           AD2D.FillRect(ARect, LBg, 0.35);
         end;
 
         if not AActive then
         begin
           var LBorder: TColor;
-          SCResolveColor(AOverlay.BorderColor, Theme('border'), LBorder);
+          ResolveStyleColor(AOverlay.BorderColor, Theme('border'), LBorder);
           AD2D.DrawLine(ARect.Right - 1, ARect.Top + AParams.Px(4),
             ARect.Right - 1, ARect.Bottom - AParams.Px(4), LBorder, 0.5, 1.0);
         end;

@@ -210,7 +210,7 @@ type
 ///   아이템 아이콘을 해석한다: AImages[AImageIndex] 가 유효하면 그 아이콘을, 아니면 AIconName 을
 ///   전역 레지스트리(SvgIcons)에서 찾는다. 둘 다 없으면 nil. 아이템 컨트롤의 아이콘 그리기 공통.
 /// </summary>
-function SCItemIcon(AImages: TImageList; AImageIndex: Integer; const AIconName: string): TSvgIcon;
+function ItemIcon(AImages: TImageList; AImageIndex: Integer; const AIconName: string): TSvgIcon;
 
 
 type
@@ -560,7 +560,7 @@ begin
 end;
 {$ENDREGION}
 
-function SCItemIcon(AImages: TImageList; AImageIndex: Integer; const AIconName: string): TSvgIcon;
+function ItemIcon(AImages: TImageList; AImageIndex: Integer; const AIconName: string): TSvgIcon;
 begin
   if Assigned(AImages) and AImages.IsValidIndex(AImageIndex) then
   begin

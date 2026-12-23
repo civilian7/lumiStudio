@@ -2273,13 +2273,13 @@ begin
   var RuleCount := Length(ProjectExceptionRules(RulesFolder));
   TDirectory.Delete(RulesFolder, True);
   Check('debugger: the project''s exception rules', RulesRight and (RuleCount = 2), $'{RulesRight} {RuleCount}');
-  { the program's log: an entry sent with TLogRelay (here, as a program run from the IDE would: SC_LOG_RELAY) comes
+  { the program's log: an entry sent with TLogRelay (here, as a program run from the IDE would: LUMI_LOG_RELAY) comes
     into the Program Log and debug.log }
   var RelayEnvironment := Shell.ProgramLog.RelayEnvironment;
   var RelaySeen := False;
   if Length(RelayEnvironment) = 1 then
   begin
-    SetEnvironmentVariable('SC_LOG_RELAY', PChar(Copy(RelayEnvironment[0], Pos('=', RelayEnvironment[0]) + 1, MaxInt)));
+    SetEnvironmentVariable('LUMI_LOG_RELAY', PChar(Copy(RelayEnvironment[0], Pos('=', RelayEnvironment[0]) + 1, MaxInt)));
     TLogRelay.Install('selftest');
     try
       TLog.Instance.Log('relayed to the IDE', llWarning, 'selftest');
@@ -2294,7 +2294,7 @@ begin
       end;
     finally
       TLogRelay.Uninstall;
-      SetEnvironmentVariable('SC_LOG_RELAY', nil);
+      SetEnvironmentVariable('LUMI_LOG_RELAY', nil);
     end;
   end;
   var LogAnswer := ExecuteCommand('debug.log', '{"tag":"selftest","level":3}');
@@ -3037,7 +3037,7 @@ begin
                 ValueInspector.CommitEdit;
                 Break;
               end;
-            SCCloseUnrelatedPopups(nil);
+            CloseUnrelatedPopups(nil);
           end);
         ValueInspector.MouseDown(mbLeft, [], (Arrow.Left + Arrow.Right) div 2, (Arrow.Top + Arrow.Bottom) div 2);
         Pump;
@@ -3755,7 +3755,7 @@ begin
                     TListBoxAccess(MenuBoolList).MouseDown(mbLeft, [], MenuBoolList.ClientWidth div 2,
                       MenuBoolList.ItemHeight div 2);
                   end;
-                  SCCloseUnrelatedPopups(nil);
+                  CloseUnrelatedPopups(nil);
                 end);
               InspectorAccess.MouseDown(mbLeft, [], (MenuBoolArrow.Left + MenuBoolArrow.Right) div 2, (MenuBoolArrow.Top + MenuBoolArrow.Bottom) div 2);
               Pump;
@@ -5882,7 +5882,7 @@ begin
         ListPlace := PopupControlsPlaces;
         ListInside := PopupControlsShownInside;
         Shell.SaveScreenshot(ExtractFilePath(ExpandFileName(ParamStr(1))) + 'dropdown.bmp');
-        SCCloseUnrelatedPopups(nil);
+        CloseUnrelatedPopups(nil);
       end);
     Bar.Types.ShowDropdown;
     Pump;
@@ -5903,7 +5903,7 @@ begin
         Vcl.Base.Forms.Queue(procedure
           begin
             EnterLeftOpen := HasActivePopupControl;
-            SCCloseUnrelatedPopups(nil);
+            CloseUnrelatedPopups(nil);
           end);
       end);
     Bar.Types.ShowDropdown;
@@ -5918,7 +5918,7 @@ begin
         Vcl.Base.Forms.Queue(procedure
           begin
             DropLeftOpen := HasActivePopupControl;
-            SCCloseUnrelatedPopups(nil);
+            CloseUnrelatedPopups(nil);
           end);
       end);
     Bar.Types.ShowDropdown;
@@ -8338,7 +8338,7 @@ begin
             DropDetail := 'inside=' + BoolToStr(PopupControlsShownInside, True) + ' at ' + PopupControlsPlaces;
             { what the mouse hook decides for a press on the window: outside the list, it closes }
             DropClosed := ClosePopupsOnPress(Shell.Handle);
-            SCCloseUnrelatedPopups(nil);
+            CloseUnrelatedPopups(nil);
           end);
         ModuleDesign.Actions.Items[I].ShowDropdown;
         Pump;
@@ -10139,10 +10139,10 @@ begin
       (ProbeStyle.BorderWidth = 0), 'border ' + FloatToStr(CssProbe.BorderWidth) + ' opacity ' + FloatToStr(CssProbe.Opacity) +
       ' bc ' + IntToHex(CssProbe.BorderColor, 8) + ' caret ' + IntToHex(CssProbe.CaretColor, 8) + ' font [' + CssProbe.FontName + '] set ' + BoolToStr(CssProbe.FontStyleSet, True) + ' none ' + FloatToStr(ProbeNone.BorderWidth) + '/' + FloatToStr(ProbeStyle.BorderWidth) + ' pads ' + IntToStr(CssProbe.PadTop) + IntToStr(CssProbe.PadRight) + IntToStr(CssProbe.PadBottom) + ' align ' + IntToStr(CssProbe.TextAlign) + ' cursor ' + CssProbe.CursorName + ' pad ' + IntToStr(CssProbe.PadLeft));
     { the application's :root font reaches the SC controls' defaults }
-    SCSetRootFont('"Consolas", monospace', '16px');
-    var RootFontOk := (SCRootFontName = 'Consolas') and (SCRootFontSize = 12);
-    SCSetRootFont('', '');
-    Check('css reaches SC controls: :root font', RootFontOk and (SCRootFontName = '') and (SCRootFontSize = -1), '');
+    SetRootFont('"Consolas", monospace', '16px');
+    var RootFontOk := (SheetRootFontName = 'Consolas') and (SheetRootFontSize = 12);
+    SetRootFont('', '');
+    Check('css reaches SC controls: :root font', RootFontOk and (SheetRootFontName = '') and (SheetRootFontSize = -1), '');
     Check('css reaches SC controls: label underline', UpdateLink.FontStyleSet and (fsUnderline in UpdateLink.FontStyle), '');
     { the parts of the complex controls carry the font and the line width }
     TStyleManager.Instance.LoadFromText('TGrid::header { font-family: "Georgia", serif; font-size: 16px; font-weight: 700; } ' +
@@ -11871,7 +11871,7 @@ begin
     Shell.Settings.ApplyOptions;
     { 주의: 인터페이스 변수는 여기서 바로 놓는다 — 프로시저 끝까지 두면 디자인 표면(폼)이 닫힌 뒤에
       해제된 폼의 _Release 를 부른다(종료 코드 217) }
-    var DesignScope := ScOwningStyleForm(NewDesign.Surface);
+    var DesignScope := OwningStyleForm(NewDesign.Surface);
     var HasDesignScope := Assigned(DesignScope);
     DesignScope := nil;
     var InDesign := TStyleManager.Instance.Resolve('TPanel', 'brand', TControlStyleState.ssNormal,
@@ -11895,7 +11895,7 @@ begin
     { the utility classes (Tailwind's names) every program has, in the inspector's StyleClass list too }
     var Utility := TStyleManager.Instance.Resolve('TPanel', 'bg-blue-600 rounded-lg text-white', TControlStyleState.ssNormal);
     Check('utility classes', (Utility.Bg = TColor($EB6325)) and (Utility.Radius = 8) and (Utility.Fg = TColor($FFFFFF)) and
-      (Pos('.text-2xl {', SCUtilityStyleSheetCss) > 0), IntToHex(Utility.Bg, 6) + ' ' + IntToStr(Utility.Radius));
+      (Pos('.text-2xl {', UtilityStyleSheetCss) > 0), IntToHex(Utility.Bg, 6) + ' ' + IntToStr(Utility.Radius));
     TestFindInFiles;
     TestBookmarks;
     TestReplaceInFiles;

@@ -1,6 +1,6 @@
 unit System.RipGrep;
 
-// Many files searched at once: lumiripgrep.dll (SC's sc_ripgrep: the crates ripgrep is made of - grep-searcher,
+// Many files searched at once: lumiripgrep.dll (SC's lumi_ripgrep: the crates ripgrep is made of - grep-searcher,
 // grep-regex, ignore). The folders are walked in parallel, .gitignore is followed, binary files are left out, and
 // files with no BOM that are not UTF-8 are read in the system's ANSI code page (old Delphi sources: CP949).
 //
@@ -163,9 +163,9 @@ begin
     DllHandle := TDllLoader.Load(RipGrepDll);
     if DllHandle = 0 then
       Exit(False);
-    @NativeVersion := GetProcAddress(DllHandle, 'sc_ripgrep_version');
-    @NativeLastError := GetProcAddress(DllHandle, 'sc_ripgrep_last_error');
-    @NativeSearch := GetProcAddress(DllHandle, 'sc_ripgrep_search');
+    @NativeVersion := GetProcAddress(DllHandle, 'lumi_ripgrep_version');
+    @NativeLastError := GetProcAddress(DllHandle, 'lumi_ripgrep_last_error');
+    @NativeSearch := GetProcAddress(DllHandle, 'lumi_ripgrep_search');
     // one missing: an old DLL - not half usable
     if not Assigned(NativeVersion) or not Assigned(NativeLastError) or not Assigned(NativeSearch) then
     begin

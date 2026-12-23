@@ -14,8 +14,8 @@ uses
 {$ENDREGION}
 
 resourcestring
-  /// <summary>「자세히 →」 링크의 글자. 번역을 받으려면 <c>SRes(@SC_HELP_SEE_CAPTION)</c> 로 읽는다.</summary>
-  SC_HELP_SEE_CAPTION = '자세히 →';
+  /// <summary>「자세히 →」 링크의 글자. 번역을 받으려면 <c>SRes(@HELP_SEE_CAPTION)</c> 로 읽는다.</summary>
+  HELP_SEE_CAPTION = '자세히 →';
   SHelpDocReadFailedFormat = '도움말 문서를 읽지 못했습니다: %s';
   SHelpDocNoEntriesFormat = '도움말 문서에 entries 가 없습니다: %s';
   SHelpDocEntryNotObjectFormat = '도움말 항목 "%s" 가 객체가 아닙니다 — 건너뜁니다';
@@ -27,7 +27,7 @@ resourcestring
 
 const
   /// <summary>「자세히 →」 링크가 쓰는 스킴. 표시기가 이것을 보고 설명서를 연다.</summary>
-  SC_HELP_MANUAL_SCHEME = 'scmanual:';
+  HELP_MANUAL_SCHEME = 'scmanual:';
 
 type
   /// <summary>도움말 본문이 어느 계층에서 왔는지.</summary>
@@ -142,7 +142,7 @@ type
     ///   링크는 <c>scmanual:</c> 스킴이라 <b>표시기가 가로채야</b> 동작한다
     ///   (<c>Vcl.Help.WebViewer</c> 가 그렇게 한다). 가로채는 표시기가 없으면 안 눌리는
     ///   글자로 남을 뿐 깨지지 않는다.
-    ///   <para><see cref="SCHelpUseDocs"/> 가 조회기로 이것을 꽂으므로 앱이 따로 부를 일은 없다.</para>
+    ///   <para><see cref="HelpUseDocs"/> 가 조회기로 이것을 꽂으므로 앱이 따로 부를 일은 없다.</para>
     /// </remarks>
     class function  TextWithSee(const AKey: string): string;
     /// <summary>항목 전체를 돌려줍니다.</summary>
@@ -166,7 +166,7 @@ type
 /// <summary>표준 현장 폴더 <c>%APPDATA%\&lt;앱이름&gt;\help</c> 를 돌려줍니다.</summary>
 /// <returns><c>APPDATA</c> 환경변수가 비어 있으면(서비스 계정 등) 빈 문자열 —
 ///   상대경로를 CWD 기준으로 잘못 조합하지 않기 위해서다.</returns>
-function SCHelpDefaultUserDir(const AAppName: string): string;
+function HelpDefaultUserDir(const AAppName: string): string;
 
 /// <summary>
 ///   <c>THelpMode.OnResolve</c> 를 <see cref="THelpDoc"/> 에 잇습니다.
@@ -174,11 +174,11 @@ function SCHelpDefaultUserDir(const AAppName: string): string;
 /// <remarks>
 ///   주의: 앱은 <c>THelpDoc.Load</c> 와 이 함수 두 줄이면 끝난다.
 ///   <para>키는 이 순서로 정해진다 — 컨트롤에 <c>HelpKeyword</c> 가 있으면 <b>그것이 키</b>이고,
-///   없으면 <c>SCHelpAutoKey</c> 가 만드는 <c>&lt;폼클래스&gt;.&lt;컨트롤이름&gt;</c> 로 떨어진다
+///   없으면 <c>HelpAutoKey</c> 가 만드는 <c>&lt;폼클래스&gt;.&lt;컨트롤이름&gt;</c> 로 떨어진다
 ///   (프레임 안이면 프레임 이름이 가운데 낀다). <c>Name</c> 이 없는 런타임 생성 컨트롤은
 ///   키가 없어 도움말이 붙지 않는다 — 붙이려면 <c>Name</c> 이나 <c>HelpKeyword</c> 를 준다.</para>
 /// </remarks>
-procedure SCHelpUseDocs;
+procedure HelpUseDocs;
 
 implementation
 
@@ -421,7 +421,7 @@ begin
     꺾쇠 안에서 끝을 뜻하는 <·> 만 퍼센트로 바꾼다(받는 쪽이 풀어 쓴다). }
   var LSee := LEntry.See.Replace('<', '%3C').Replace('>', '%3E');
   Result := Result + sLineBreak + sLineBreak +
-    Format('[%s](<%s%s>)', [SRes(@SC_HELP_SEE_CAPTION), SC_HELP_MANUAL_SCHEME, LSee]);
+    Format('[%s](<%s%s>)', [SRes(@HELP_SEE_CAPTION), HELP_MANUAL_SCHEME, LSee]);
 end;
 
 class function THelpDoc.Text(const AKey: string): string;
@@ -471,7 +471,7 @@ begin
 end;
 {$ENDREGION}
 
-function SCHelpDefaultUserDir(const AAppName: string): string;
+function HelpDefaultUserDir(const AAppName: string): string;
 begin
   var LAppData := GetEnvironmentVariable('APPDATA');
   if LAppData = '' then
@@ -483,7 +483,7 @@ begin
   Result := TPath.Combine(TPath.Combine(LAppData, AAppName), 'help');
 end;
 
-procedure SCHelpUseDocs;
+procedure HelpUseDocs;
 begin
   THelpMode.OnResolve :=
     function(AControl: TControl; const AKeyword: string; AContext: Integer): string
@@ -491,7 +491,7 @@ begin
       var LKey := AKeyword;
       if LKey = '' then
       begin
-        LKey := SCHelpAutoKey(AControl);
+        LKey := HelpAutoKey(AControl);
       end;
 
       Result := THelpDoc.TextWithSee(LKey);
@@ -502,7 +502,7 @@ var
   DocResStrings: array[0..8] of TResStringItem;
 
 initialization
-  DocResStrings[0].Res := @SC_HELP_SEE_CAPTION; DocResStrings[0].Name := 'SC_HELP_SEE_CAPTION';
+  DocResStrings[0].Res := @HELP_SEE_CAPTION; DocResStrings[0].Name := 'HELP_SEE_CAPTION';
   DocResStrings[1].Res := @SHelpDocReadFailedFormat; DocResStrings[1].Name := 'SHelpDocReadFailedFormat';
   DocResStrings[2].Res := @SHelpDocNoEntriesFormat; DocResStrings[2].Name := 'SHelpDocNoEntriesFormat';
   DocResStrings[3].Res := @SHelpDocEntryNotObjectFormat; DocResStrings[3].Name := 'SHelpDocEntryNotObjectFormat';
@@ -511,9 +511,9 @@ initialization
   DocResStrings[6].Res := @SHelpDocEntryUpdatedNotStringFormat; DocResStrings[6].Name := 'SHelpDocEntryUpdatedNotStringFormat';
   DocResStrings[7].Res := @SHelpDocEntryUnknownStateFormat; DocResStrings[7].Name := 'SHelpDocEntryUnknownStateFormat';
   DocResStrings[8].Res := @SHelpDocEntryUnknownSourceFormat; DocResStrings[8].Name := 'SHelpDocEntryUnknownSourceFormat';
-  SCRegisterResStrings('Vcl.Help.Doc', DocResStrings);
+  RegisterLangStrings('Vcl.Help.Doc', DocResStrings);
 
 finalization
-  SCUnregisterResStrings(DocResStrings);
+  UnregisterLangStrings(DocResStrings);
 
 end.

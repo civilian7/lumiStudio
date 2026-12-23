@@ -63,7 +63,7 @@ static MYSQL* ConnectOne(const char* AHost, int APort,
     MYSQL* LConn = mysql_init(nullptr);
     if (!LConn)
     {
-        SetError(AOwner, SCMY_NOMEM, "mysql_init failed");
+        SetError(AOwner, LumiMysql_NOMEM, "mysql_init failed");
         return nullptr;
     }
 
@@ -82,7 +82,7 @@ static MYSQL* ConnectOne(const char* AHost, int APort,
          끔: 되면 TLS, 안 되면 평문(MySQL 클라이언트의 PREFERRED).
          끔: 먼저 3.4 기본(TLS·검증)으로 붙고, 서버가 TLS 를 못 한다고 할 때만(CR_SSL_CONNECTION_ERROR) 평문으로
              다시 붙는다 — 처음부터 검증을 끄면 TLS 를 할 수 있는 서버에도 평문으로 붙는다(실측). */
-    if (AFlags & SCMY_FLAG_SSL)
+    if (AFlags & LumiMysql_FLAG_SSL)
     {
         my_bool LEnforce = 1;
         mysql_options(LConn, MYSQL_OPT_SSL_ENFORCE, &LEnforce);
@@ -92,13 +92,13 @@ static MYSQL* ConnectOne(const char* AHost, int APort,
     {
         const bool LNoTls = mysql_errno(LConn) == 2026 /* CR_SSL_CONNECTION_ERROR */ &&
             std::strstr(mysql_error(LConn), "does not support") != nullptr;
-        if (!(AFlags & SCMY_FLAG_SSL) && LNoTls)
+        if (!(AFlags & LumiMysql_FLAG_SSL) && LNoTls)
         {
             mysql_close(LConn);
             LConn = mysql_init(nullptr);
             if (!LConn)
             {
-                SetError(AOwner, SCMY_NOMEM, "mysql_init failed");
+                SetError(AOwner, LumiMysql_NOMEM, "mysql_init failed");
                 return nullptr;
             }
 
@@ -126,24 +126,24 @@ static MYSQL* ConnectOne(const char* AHost, int APort,
 
 /* ---- Lifecycle ---- */
 
-int __stdcall SCMY_Open(const wchar_t* AURI, HMySQLDB* AOutDB)
+int __stdcall LumiMysql_Open(const wchar_t* AURI, HMySQLDB* AOutDB)
 {
-    if (!AOutDB) return SCMY_MISUSE;
+    if (!AOutDB) return LumiMysql_MISUSE;
     *AOutDB = nullptr;
 
-    if (!AURI || !*AURI) return SCMY_MISUSE;
+    if (!AURI || !*AURI) return LumiMysql_MISUSE;
 
     /* Parse URI: mysql://user:password@host:port/database?ssl=1 */
     URIParams LP;
     LP.port = 0;
     if (!ParseURI(AURI, LP))
-        return SCMY_MISUSE;
+        return LumiMysql_MISUSE;
 
     if (LP.port <= 0) LP.port = 3306;
 
     int LFlags = 0;
     if (LP.options.count("ssl") && LP.options["ssl"] == "1")
-        LFlags |= SCMY_FLAG_SSL;
+        LFlags |= LumiMysql_FLAG_SSL;
 
     auto* LDB = new MySQLDB();
     LDB->host = Utf8ToWide(LP.host.c_str());
@@ -158,10 +158,10 @@ int __stdcall SCMY_Open(const wchar_t* AURI, HMySQLDB* AOutDB)
     if (!LDB->primary)
     {
         /* 실패해도 핸들을 반환한다 — Delphi(SCMySQL.Database.pas Open)는 실패 시 반환 핸들에서
-           SCMY_GetErrorMessage 로 원인을 조회한 뒤 SCMY_Close 로 해제한다.
+           LumiMysql_GetErrorMessage 로 원인을 조회한 뒤 LumiMysql_Close 로 해제한다.
            lastError/lastErrorCode 는 ConnectOne→SetErrorFromConn 이 이미 채웠다. */
         *AOutDB = static_cast<HMySQLDB>(LDB);
-        return LDB->lastErrorCode ? LDB->lastErrorCode : SCMY_ERROR;
+        return LDB->lastErrorCode ? LDB->lastErrorCode : LumiMysql_ERROR;
     }
 
     LDB->connHost = LP.host;
@@ -181,10 +181,10 @@ int __stdcall SCMY_Open(const wchar_t* AURI, HMySQLDB* AOutDB)
             LP.user.c_str(), LP.password.c_str(), LP.database.c_str(), LFlags, LDB);
         if (!LDB->worker)
         {
-            /* primary 는 열려 있으나 worker 실패 — 핸들 반환(SCMY_Close 가 primary 를 정리).
+            /* primary 는 열려 있으나 worker 실패 — 핸들 반환(LumiMysql_Close 가 primary 를 정리).
                에러 메시지는 반환 핸들에서 조회 가능하다. */
             *AOutDB = static_cast<HMySQLDB>(LDB);
-            return LDB->lastErrorCode ? LDB->lastErrorCode : SCMY_ERROR;
+            return LDB->lastErrorCode ? LDB->lastErrorCode : LumiMysql_ERROR;
         }
     }
     else
@@ -199,53 +199,53 @@ int __stdcall SCMY_Open(const wchar_t* AURI, HMySQLDB* AOutDB)
     LDB->serverVersion = LVer ? Utf8ToWide(LVer) : L"";
 
     *AOutDB = static_cast<HMySQLDB>(LDB);
-    return SCMY_OK;
+    return LumiMysql_OK;
 }
 
-int __stdcall SCMY_Close(HMySQLDB ADB)
+int __stdcall LumiMysql_Close(HMySQLDB ADB)
 {
-    if (!ADB) return SCMY_MISUSE;
+    if (!ADB) return LumiMysql_MISUSE;
     auto* LDB = static_cast<MySQLDB*>(ADB);
 
     /* 주의: 기본(단일 연결)은 worker 와 primary 가 같은 연결이다 — 두 번 닫지 않는다. */
     if (LDB->worker && LDB->worker != LDB->primary) mysql_close(LDB->worker);
     if (LDB->primary) mysql_close(LDB->primary);
     delete LDB;
-    return SCMY_OK;
+    return LumiMysql_OK;
 }
 
-const wchar_t* __stdcall SCMY_GetErrorMessage(HMySQLDB ADB)
+const wchar_t* __stdcall LumiMysql_GetErrorMessage(HMySQLDB ADB)
 {
     if (!ADB) return L"";
     return static_cast<MySQLDB*>(ADB)->lastError.c_str();
 }
 
-int __stdcall SCMY_GetErrorCode(HMySQLDB ADB)
+int __stdcall LumiMysql_GetErrorCode(HMySQLDB ADB)
 {
     if (!ADB) return 0;
     return static_cast<MySQLDB*>(ADB)->lastErrorCode;
 }
 
 /* 마지막 에러의 SQLSTATE (5자 ANSI, 예: "23000"). 핸들 없는 에러면 빈 문자열. */
-const wchar_t* __stdcall SCMY_GetSqlState(HMySQLDB ADB)
+const wchar_t* __stdcall LumiMysql_GetSqlState(HMySQLDB ADB)
 {
     if (!ADB) return L"";
     return static_cast<MySQLDB*>(ADB)->lastSqlState.c_str();
 }
 
-int __stdcall SCMY_Ping(HMySQLDB ADB)
+int __stdcall LumiMysql_Ping(HMySQLDB ADB)
 {
-    if (!ADB) return SCMY_MISUSE;
+    if (!ADB) return LumiMysql_MISUSE;
     auto* LDB = static_cast<MySQLDB*>(ADB);
     if (mysql_ping(LDB->primary) != 0)
     {
         SetErrorFromConn(LDB, LDB->primary);
-        return SCMY_ERROR;
+        return LumiMysql_ERROR;
     }
-    return SCMY_OK;
+    return LumiMysql_OK;
 }
 
-const wchar_t* __stdcall SCMY_ServerVersion(HMySQLDB ADB)
+const wchar_t* __stdcall LumiMysql_ServerVersion(HMySQLDB ADB)
 {
     if (!ADB) return L"";
     return static_cast<MySQLDB*>(ADB)->serverVersion.c_str();
@@ -253,16 +253,16 @@ const wchar_t* __stdcall SCMY_ServerVersion(HMySQLDB ADB)
 
 /* ---- Query Execution (simple, on worker) ---- */
 
-int __stdcall SCMY_Execute(HMySQLDB ADB, const wchar_t* ASQL)
+int __stdcall LumiMysql_Execute(HMySQLDB ADB, const wchar_t* ASQL)
 {
-    if (!ADB || !ASQL) return SCMY_MISUSE;
+    if (!ADB || !ASQL) return LumiMysql_MISUSE;
     auto* LDB = static_cast<MySQLDB*>(ADB);
     auto LSQL = WideToUtf8(ASQL);
 
     if (mysql_real_query(LDB->worker, LSQL.c_str(), (unsigned long)LSQL.size()) != 0)
     {
         SetErrorFromConn(LDB, LDB->worker);
-        return SCMY_ERROR;
+        return LumiMysql_ERROR;
     }
 
     /* 영향 행수를 drain 전에 캡처 — 아래 mysql_next_result 드레인이 끝나면
@@ -283,7 +283,7 @@ int __stdcall SCMY_Execute(HMySQLDB ADB, const wchar_t* ASQL)
         if (LNext > 0)
         {
             SetErrorFromConn(LDB, LDB->worker);
-            return SCMY_ERROR;
+            return LumiMysql_ERROR;
         }
 
         if (LNext < 0)
@@ -292,16 +292,16 @@ int __stdcall SCMY_Execute(HMySQLDB ADB, const wchar_t* ASQL)
 
     LDB->lastErrorCode = 0;
     LDB->lastError.clear();
-    return SCMY_OK;
+    return LumiMysql_OK;
 }
 
-int64_t __stdcall SCMY_AffectedRows(HMySQLDB ADB)
+int64_t __stdcall LumiMysql_AffectedRows(HMySQLDB ADB)
 {
     if (!ADB) return 0;
     return static_cast<MySQLDB*>(ADB)->lastAffectedRows;
 }
 
-int64_t __stdcall SCMY_LastInsertId(HMySQLDB ADB)
+int64_t __stdcall LumiMysql_LastInsertId(HMySQLDB ADB)
 {
     if (!ADB) return 0;
     return (int64_t)mysql_insert_id(static_cast<MySQLDB*>(ADB)->worker);
@@ -399,9 +399,9 @@ static void SetupStmtResultBinds(MySQLStmt* LSt)
     }
 }
 
-int __stdcall SCMY_Prepare(HMySQLDB ADB, const wchar_t* ASQL, HMySQLStmt* AOutStmt)
+int __stdcall LumiMysql_Prepare(HMySQLDB ADB, const wchar_t* ASQL, HMySQLStmt* AOutStmt)
 {
-    if (!ADB || !ASQL || !AOutStmt) return SCMY_MISUSE;
+    if (!ADB || !ASQL || !AOutStmt) return LumiMysql_MISUSE;
     *AOutStmt = nullptr;
 
     auto* LDB = static_cast<MySQLDB*>(ADB);
@@ -410,15 +410,15 @@ int __stdcall SCMY_Prepare(HMySQLDB ADB, const wchar_t* ASQL, HMySQLStmt* AOutSt
     MYSQL_STMT* LStmt = mysql_stmt_init(LDB->worker);
     if (!LStmt)
     {
-        SetError(LDB, SCMY_NOMEM, "mysql_stmt_init failed");
-        return SCMY_NOMEM;
+        SetError(LDB, LumiMysql_NOMEM, "mysql_stmt_init failed");
+        return LumiMysql_NOMEM;
     }
 
     if (mysql_stmt_prepare(LStmt, LSQL.c_str(), (unsigned long)LSQL.size()) != 0)
     {
         SetErrorFromStmt(LDB, LStmt);
         mysql_stmt_close(LStmt);
-        return SCMY_ERROR;
+        return LumiMysql_ERROR;
     }
 
     auto* LSt = new MySQLStmt();
@@ -437,7 +437,7 @@ int __stdcall SCMY_Prepare(HMySQLDB ADB, const wchar_t* ASQL, HMySQLStmt* AOutSt
         LSt->paramNull.assign(LSt->paramCount, 1);   /* 미바인딩 파라미터는 NULL */
         LSt->paramIsBlob.assign(LSt->paramCount, 0);
         *AOutStmt = static_cast<HMySQLStmt>(LSt);
-        return SCMY_OK;
+        return LumiMysql_OK;
     }
 
     /* 무파라미터: 기존처럼 메타데이터 구성 후 즉시 실행 (스트리밍 SELECT 경로 무변경) */
@@ -449,7 +449,7 @@ int __stdcall SCMY_Prepare(HMySQLDB ADB, const wchar_t* ASQL, HMySQLStmt* AOutSt
         FreeStmtBuffers(LSt);
         mysql_stmt_close(LStmt);
         delete LSt;
-        return SCMY_ERROR;
+        return LumiMysql_ERROR;
     }
     LSt->executed = true;
 
@@ -457,7 +457,7 @@ int __stdcall SCMY_Prepare(HMySQLDB ADB, const wchar_t* ASQL, HMySQLStmt* AOutSt
        mysql_stmt_fetch() will stream rows from server on demand. */
 
     *AOutStmt = static_cast<HMySQLStmt>(LSt);
-    return SCMY_OK;
+    return LumiMysql_OK;
 }
 
 /* deferred stmt 를 첫 Step 에서 실행: 저장된 파라미터를 bind_param 후 execute.
@@ -485,7 +485,7 @@ static int ExecuteDeferredStmt(MySQLStmt* LSt)
     if (mysql_stmt_bind_param(LSt->stmt, LBinds.data()) != 0)
     {
         SetErrorFromStmt(LSt->db, LSt->stmt);
-        return SCMY_ERROR;
+        return LumiMysql_ERROR;
     }
 
     /* 메타데이터/result bind 구성 (SELECT면 컬럼, INSERT면 colCount=0).
@@ -498,16 +498,16 @@ static int ExecuteDeferredStmt(MySQLStmt* LSt)
     if (mysql_stmt_execute(LSt->stmt) != 0)
     {
         SetErrorFromStmt(LSt->db, LSt->stmt);
-        return SCMY_ERROR;
+        return LumiMysql_ERROR;
     }
 
     LSt->db->lastAffectedRows = (int64_t)mysql_stmt_affected_rows(LSt->stmt);
-    return SCMY_OK;
+    return LumiMysql_OK;
 }
 
-int __stdcall SCMY_Step(HMySQLStmt AStmt)
+int __stdcall LumiMysql_Step(HMySQLStmt AStmt)
 {
-    if (!AStmt) return SCMY_MISUSE;
+    if (!AStmt) return LumiMysql_MISUSE;
     auto* LSt = static_cast<MySQLStmt*>(AStmt);
     LSt->rowFetched = false;
 
@@ -515,12 +515,12 @@ int __stdcall SCMY_Step(HMySQLStmt AStmt)
     if (LSt->deferred && !LSt->executed)
     {
         LSt->executed = true;
-        if (ExecuteDeferredStmt(LSt) != SCMY_OK)
-            return SCMY_ERROR;
+        if (ExecuteDeferredStmt(LSt) != LumiMysql_OK)
+            return LumiMysql_ERROR;
     }
 
     if (LSt->colCount == 0)
-        return SCMY_DONE;  /* Non-SELECT */
+        return LumiMysql_DONE;  /* Non-SELECT */
 
     int LRC = mysql_stmt_fetch(LSt->stmt);
     if (LRC == 0 || LRC == MYSQL_DATA_TRUNCATED)
@@ -562,35 +562,35 @@ int __stdcall SCMY_Step(HMySQLStmt AStmt)
             mysql_stmt_bind_result(LSt->stmt, LSt->resultBinds);
 
         LSt->rowFetched = true;
-        return SCMY_ROW;
+        return LumiMysql_ROW;
     }
     if (LRC == MYSQL_NO_DATA)
-        return SCMY_DONE;
+        return LumiMysql_DONE;
 
     SetErrorFromStmt(LSt->db, LSt->stmt);
-    return SCMY_ERROR;
+    return LumiMysql_ERROR;
 }
 
-int __stdcall SCMY_Finalize(HMySQLStmt AStmt)
+int __stdcall LumiMysql_Finalize(HMySQLStmt AStmt)
 {
-    if (!AStmt) return SCMY_MISUSE;
+    if (!AStmt) return LumiMysql_MISUSE;
     auto* LSt = static_cast<MySQLStmt*>(AStmt);
 
     if (LSt->metaResult) mysql_free_result(LSt->metaResult);
     if (LSt->stmt) mysql_stmt_close(LSt->stmt);
     FreeStmtBuffers(LSt);
     delete LSt;
-    return SCMY_OK;
+    return LumiMysql_OK;
 }
 
-int __stdcall SCMY_Reset(HMySQLStmt AStmt)
+int __stdcall LumiMysql_Reset(HMySQLStmt AStmt)
 {
-    if (!AStmt) return SCMY_MISUSE;
+    if (!AStmt) return LumiMysql_MISUSE;
     auto* LSt = static_cast<MySQLStmt*>(AStmt);
     if (mysql_stmt_reset(LSt->stmt) != 0)
     {
         SetErrorFromStmt(LSt->db, LSt->stmt);
-        return SCMY_ERROR;
+        return LumiMysql_ERROR;
     }
 
     if (LSt->deferred)
@@ -606,22 +606,22 @@ int __stdcall SCMY_Reset(HMySQLStmt AStmt)
         if (mysql_stmt_execute(LSt->stmt) != 0)
         {
             SetErrorFromStmt(LSt->db, LSt->stmt);
-            return SCMY_ERROR;
+            return LumiMysql_ERROR;
         }
     }
     LSt->rowFetched = false;
-    return SCMY_OK;
+    return LumiMysql_OK;
 }
 
 /* ---- Column Info ---- */
 
-int __stdcall SCMY_ColumnCount(HMySQLStmt AStmt)
+int __stdcall LumiMysql_ColumnCount(HMySQLStmt AStmt)
 {
     if (!AStmt) return 0;
     return static_cast<MySQLStmt*>(AStmt)->colCount;
 }
 
-const wchar_t* __stdcall SCMY_ColumnName(HMySQLStmt AStmt, int ACol)
+const wchar_t* __stdcall LumiMysql_ColumnName(HMySQLStmt AStmt, int ACol)
 {
     if (!AStmt) return L"";
     auto* LSt = static_cast<MySQLStmt*>(AStmt);
@@ -629,15 +629,15 @@ const wchar_t* __stdcall SCMY_ColumnName(HMySQLStmt AStmt, int ACol)
     return LSt->colNames[ACol].c_str();
 }
 
-int __stdcall SCMY_ColumnType(HMySQLStmt AStmt, int ACol)
+int __stdcall LumiMysql_ColumnType(HMySQLStmt AStmt, int ACol)
 {
-    if (!AStmt) return SCMY_NULL;
+    if (!AStmt) return LumiMysql_NULL;
     auto* LSt = static_cast<MySQLStmt*>(AStmt);
-    if (!LSt->rowFetched || ACol < 0 || ACol >= LSt->colCount) return SCMY_NULL;
-    if (LSt->isNulls[ACol]) return SCMY_NULL;
+    if (!LSt->rowFetched || ACol < 0 || ACol >= LSt->colCount) return LumiMysql_NULL;
+    if (LSt->isNulls[ACol]) return LumiMysql_NULL;
 
     /* Derive from metaResult field type */
-    if (!LSt->metaResult) return SCMY_TEXT;
+    if (!LSt->metaResult) return LumiMysql_TEXT;
     MYSQL_FIELD* LFields = mysql_fetch_fields(LSt->metaResult);
     switch (LFields[ACol].type)
     {
@@ -646,30 +646,30 @@ int __stdcall SCMY_ColumnType(HMySQLStmt AStmt, int ACol)
     case MYSQL_TYPE_LONG:
     case MYSQL_TYPE_LONGLONG:
     case MYSQL_TYPE_INT24:
-        return SCMY_INTEGER;
+        return LumiMysql_INTEGER;
     case MYSQL_TYPE_FLOAT:
     case MYSQL_TYPE_DOUBLE:
     case MYSQL_TYPE_DECIMAL:
     case MYSQL_TYPE_NEWDECIMAL:
-        return SCMY_FLOAT;
+        return LumiMysql_FLOAT;
     case MYSQL_TYPE_BLOB:
     case MYSQL_TYPE_TINY_BLOB:
     case MYSQL_TYPE_MEDIUM_BLOB:
     case MYSQL_TYPE_LONG_BLOB:
         if (LFields[ACol].charsetnr == 63) /* binary */
-            return SCMY_BLOB;
-        return SCMY_TEXT;
+            return LumiMysql_BLOB;
+        return LumiMysql_TEXT;
     case MYSQL_TYPE_DATE:
-        return SCMY_DATE;
+        return LumiMysql_DATE;
     case MYSQL_TYPE_DATETIME:
     case MYSQL_TYPE_TIMESTAMP:
-        return SCMY_DATETIME;
+        return LumiMysql_DATETIME;
     default:
-        return SCMY_TEXT;
+        return LumiMysql_TEXT;
     }
 }
 
-const wchar_t* __stdcall SCMY_ColumnDeclType(HMySQLStmt AStmt, int ACol)
+const wchar_t* __stdcall LumiMysql_ColumnDeclType(HMySQLStmt AStmt, int ACol)
 {
     if (!AStmt) return L"";
     auto* LSt = static_cast<MySQLStmt*>(AStmt);
@@ -677,7 +677,7 @@ const wchar_t* __stdcall SCMY_ColumnDeclType(HMySQLStmt AStmt, int ACol)
     return LSt->colDeclTypes[ACol].c_str();
 }
 
-int64_t __stdcall SCMY_ColumnInt64(HMySQLStmt AStmt, int ACol)
+int64_t __stdcall LumiMysql_ColumnInt64(HMySQLStmt AStmt, int ACol)
 {
     if (!AStmt) return 0;
     auto* LSt = static_cast<MySQLStmt*>(AStmt);
@@ -686,7 +686,7 @@ int64_t __stdcall SCMY_ColumnInt64(HMySQLStmt AStmt, int ACol)
     return _wtoi64(LSt->rowTexts[ACol].c_str());
 }
 
-double __stdcall SCMY_ColumnDouble(HMySQLStmt AStmt, int ACol)
+double __stdcall LumiMysql_ColumnDouble(HMySQLStmt AStmt, int ACol)
 {
     if (!AStmt) return 0.0;
     auto* LSt = static_cast<MySQLStmt*>(AStmt);
@@ -695,7 +695,7 @@ double __stdcall SCMY_ColumnDouble(HMySQLStmt AStmt, int ACol)
     return _wtof(LSt->rowTexts[ACol].c_str());
 }
 
-const wchar_t* __stdcall SCMY_ColumnText(HMySQLStmt AStmt, int ACol)
+const wchar_t* __stdcall LumiMysql_ColumnText(HMySQLStmt AStmt, int ACol)
 {
     if (!AStmt) return nullptr;
     auto* LSt = static_cast<MySQLStmt*>(AStmt);
@@ -704,7 +704,7 @@ const wchar_t* __stdcall SCMY_ColumnText(HMySQLStmt AStmt, int ACol)
     return LSt->rowTexts[ACol].c_str();
 }
 
-const void* __stdcall SCMY_ColumnBlob(HMySQLStmt AStmt, int ACol)
+const void* __stdcall LumiMysql_ColumnBlob(HMySQLStmt AStmt, int ACol)
 {
     if (!AStmt) return nullptr;
     auto* LSt = static_cast<MySQLStmt*>(AStmt);
@@ -713,7 +713,7 @@ const void* __stdcall SCMY_ColumnBlob(HMySQLStmt AStmt, int ACol)
     return LSt->buffers[ACol];
 }
 
-int __stdcall SCMY_ColumnBytes(HMySQLStmt AStmt, int ACol)
+int __stdcall LumiMysql_ColumnBytes(HMySQLStmt AStmt, int ACol)
 {
     if (!AStmt) return 0;
     auto* LSt = static_cast<MySQLStmt*>(AStmt);
@@ -722,7 +722,7 @@ int __stdcall SCMY_ColumnBytes(HMySQLStmt AStmt, int ACol)
     return (int)LSt->lengths[ACol];
 }
 
-int __stdcall SCMY_ColumnIsNull(HMySQLStmt AStmt, int ACol)
+int __stdcall LumiMysql_ColumnIsNull(HMySQLStmt AStmt, int ACol)
 {
     if (!AStmt) return 1;
     auto* LSt = static_cast<MySQLStmt*>(AStmt);
@@ -732,7 +732,7 @@ int __stdcall SCMY_ColumnIsNull(HMySQLStmt AStmt, int ACol)
 
 /* ---- Parameter Binding ---- */
 
-int __stdcall SCMY_BindParamCount(HMySQLStmt AStmt)
+int __stdcall LumiMysql_BindParamCount(HMySQLStmt AStmt)
 {
     if (!AStmt) return 0;
     return (int)mysql_stmt_param_count(static_cast<MySQLStmt*>(AStmt)->stmt);
@@ -741,38 +741,38 @@ int __stdcall SCMY_BindParamCount(HMySQLStmt AStmt)
 /* Note: Bind functions use a simple approach - store params and re-bind before execute.
    For the initial version, we bind text for all types (MySQL converts automatically). */
 
-int __stdcall SCMY_BindInt64(HMySQLStmt AStmt, int AIdx, int64_t AValue)
+int __stdcall LumiMysql_BindInt64(HMySQLStmt AStmt, int AIdx, int64_t AValue)
 {
     /* Convert to text and bind as text - simple but effective */
     wchar_t LBuf[32];
     swprintf_s(LBuf, L"%lld", AValue);
-    return SCMY_BindText(AStmt, AIdx, LBuf);
+    return LumiMysql_BindText(AStmt, AIdx, LBuf);
 }
 
-int __stdcall SCMY_BindDouble(HMySQLStmt AStmt, int AIdx, double AValue)
+int __stdcall LumiMysql_BindDouble(HMySQLStmt AStmt, int AIdx, double AValue)
 {
     wchar_t LBuf[64];
     swprintf_s(LBuf, L"%.17g", AValue);
-    return SCMY_BindText(AStmt, AIdx, LBuf);
+    return LumiMysql_BindText(AStmt, AIdx, LBuf);
 }
 
-int __stdcall SCMY_BindText(HMySQLStmt AStmt, int AIdx, const wchar_t* AValue)
+int __stdcall LumiMysql_BindText(HMySQLStmt AStmt, int AIdx, const wchar_t* AValue)
 {
-    if (!AStmt || AIdx < 1) return SCMY_MISUSE;
+    if (!AStmt || AIdx < 1) return LumiMysql_MISUSE;
     auto* LSt = static_cast<MySQLStmt*>(AStmt);
-    if (!LSt->deferred || AIdx > LSt->paramCount) return SCMY_OK;
+    if (!LSt->deferred || AIdx > LSt->paramCount) return LumiMysql_OK;
     int LK = AIdx - 1;
     LSt->paramVals[LK] = AValue ? WideToUtf8(AValue) : std::string();
     LSt->paramNull[LK] = 0;
     LSt->paramIsBlob[LK] = 0;
-    return SCMY_OK;
+    return LumiMysql_OK;
 }
 
-int __stdcall SCMY_BindBlob(HMySQLStmt AStmt, int AIdx, const void* AData, int ASize)
+int __stdcall LumiMysql_BindBlob(HMySQLStmt AStmt, int AIdx, const void* AData, int ASize)
 {
-    if (!AStmt || AIdx < 1) return SCMY_MISUSE;
+    if (!AStmt || AIdx < 1) return LumiMysql_MISUSE;
     auto* LSt = static_cast<MySQLStmt*>(AStmt);
-    if (!LSt->deferred || AIdx > LSt->paramCount) return SCMY_OK;
+    if (!LSt->deferred || AIdx > LSt->paramCount) return LumiMysql_OK;
     int LK = AIdx - 1;
     if (AData && ASize > 0)
         LSt->paramVals[LK].assign(static_cast<const char*>(AData), ASize);
@@ -780,46 +780,46 @@ int __stdcall SCMY_BindBlob(HMySQLStmt AStmt, int AIdx, const void* AData, int A
         LSt->paramVals[LK].clear();
     LSt->paramNull[LK] = 0;
     LSt->paramIsBlob[LK] = 1;
-    return SCMY_OK;
+    return LumiMysql_OK;
 }
 
-int __stdcall SCMY_BindNull(HMySQLStmt AStmt, int AIdx)
+int __stdcall LumiMysql_BindNull(HMySQLStmt AStmt, int AIdx)
 {
-    if (!AStmt || AIdx < 1) return SCMY_MISUSE;
+    if (!AStmt || AIdx < 1) return LumiMysql_MISUSE;
     auto* LSt = static_cast<MySQLStmt*>(AStmt);
-    if (!LSt->deferred || AIdx > LSt->paramCount) return SCMY_OK;
+    if (!LSt->deferred || AIdx > LSt->paramCount) return LumiMysql_OK;
     LSt->paramNull[AIdx - 1] = 1;
-    return SCMY_OK;
+    return LumiMysql_OK;
 }
 
 /* ---- Transaction ---- */
 
-int __stdcall SCMY_Begin(HMySQLDB ADB)
+int __stdcall LumiMysql_Begin(HMySQLDB ADB)
 {
-    if (!ADB) return SCMY_MISUSE;
-    int LRC = SCMY_Execute(ADB, L"START TRANSACTION");
-    if (LRC == SCMY_OK)
+    if (!ADB) return LumiMysql_MISUSE;
+    int LRC = LumiMysql_Execute(ADB, L"START TRANSACTION");
+    if (LRC == LumiMysql_OK)
         static_cast<MySQLDB*>(ADB)->inTransaction = true;
     return LRC;
 }
 
-int __stdcall SCMY_Commit(HMySQLDB ADB)
+int __stdcall LumiMysql_Commit(HMySQLDB ADB)
 {
-    if (!ADB) return SCMY_MISUSE;
-    int LRC = SCMY_Execute(ADB, L"COMMIT");
+    if (!ADB) return LumiMysql_MISUSE;
+    int LRC = LumiMysql_Execute(ADB, L"COMMIT");
     static_cast<MySQLDB*>(ADB)->inTransaction = false;
     return LRC;
 }
 
-int __stdcall SCMY_Rollback(HMySQLDB ADB)
+int __stdcall LumiMysql_Rollback(HMySQLDB ADB)
 {
-    if (!ADB) return SCMY_MISUSE;
-    int LRC = SCMY_Execute(ADB, L"ROLLBACK");
+    if (!ADB) return LumiMysql_MISUSE;
+    int LRC = LumiMysql_Execute(ADB, L"ROLLBACK");
     static_cast<MySQLDB*>(ADB)->inTransaction = false;
     return LRC;
 }
 
-int __stdcall SCMY_IsAutoCommit(HMySQLDB ADB)
+int __stdcall LumiMysql_IsAutoCommit(HMySQLDB ADB)
 {
     if (!ADB) return 1;
     auto* LDB = static_cast<MySQLDB*>(ADB);
@@ -848,9 +848,9 @@ int __stdcall SCMY_IsAutoCommit(HMySQLDB ADB)
 
 /* ---- Interrupt ---- */
 
-int __stdcall SCMY_Kill(HMySQLDB ADB)
+int __stdcall LumiMysql_Kill(HMySQLDB ADB)
 {
-    if (!ADB) return SCMY_MISUSE;
+    if (!ADB) return LumiMysql_MISUSE;
     auto* LDB = static_cast<MySQLDB*>(ADB);
 
     /* Use primary connection to kill worker's query.
@@ -874,16 +874,16 @@ int __stdcall SCMY_Kill(HMySQLDB ADB)
         {
             LDB->lastError = LTmp.lastError;
             LDB->lastErrorCode = LTmp.lastErrorCode;
-            return SCMY_ERROR;
+            return LumiMysql_ERROR;
         }
 
-        int LRC = SCMY_OK;
+        int LRC = LumiMysql_OK;
         if (mysql_real_query(LKill, LBuf, (unsigned long)strlen(LBuf)) != 0)
         {
             SetErrorFromConn(&LTmp, LKill);
             LDB->lastError = LTmp.lastError;
             LDB->lastErrorCode = LTmp.lastErrorCode;
-            LRC = SCMY_ERROR;
+            LRC = LumiMysql_ERROR;
         }
 
         mysql_close(LKill);
@@ -893,61 +893,61 @@ int __stdcall SCMY_Kill(HMySQLDB ADB)
     if (mysql_real_query(LDB->primary, LBuf, (unsigned long)strlen(LBuf)) != 0)
     {
         SetErrorFromConn(LDB, LDB->primary);
-        return SCMY_ERROR;
+        return LumiMysql_ERROR;
     }
-    return SCMY_OK;
+    return LumiMysql_OK;
 }
 
 /* ---- Metadata (JSON) — delegate to lumimysql_meta.cpp ---- */
 
-int __stdcall SCMY_GetTables(HMySQLDB ADB, wchar_t* ABuf, int ABufLen)
+int __stdcall LumiMysql_GetTables(HMySQLDB ADB, wchar_t* ABuf, int ABufLen)
 {
     if (!ADB) return 0;
     return CopyToBuffer(MetaGetTables(static_cast<MySQLDB*>(ADB)), ABuf, ABufLen);
 }
 
-int __stdcall SCMY_GetColumns(HMySQLDB ADB, const wchar_t* ATable,
+int __stdcall LumiMysql_GetColumns(HMySQLDB ADB, const wchar_t* ATable,
     wchar_t* ABuf, int ABufLen)
 {
     if (!ADB) return 0;
     return CopyToBuffer(MetaGetColumns(static_cast<MySQLDB*>(ADB), ATable), ABuf, ABufLen);
 }
 
-int __stdcall SCMY_GetIndexes(HMySQLDB ADB, const wchar_t* ATable,
+int __stdcall LumiMysql_GetIndexes(HMySQLDB ADB, const wchar_t* ATable,
     wchar_t* ABuf, int ABufLen)
 {
     if (!ADB) return 0;
     return CopyToBuffer(MetaGetIndexes(static_cast<MySQLDB*>(ADB), ATable), ABuf, ABufLen);
 }
 
-int __stdcall SCMY_GetForeignKeys(HMySQLDB ADB, const wchar_t* ATable,
+int __stdcall LumiMysql_GetForeignKeys(HMySQLDB ADB, const wchar_t* ATable,
     wchar_t* ABuf, int ABufLen)
 {
     if (!ADB) return 0;
     return CopyToBuffer(MetaGetForeignKeys(static_cast<MySQLDB*>(ADB), ATable), ABuf, ABufLen);
 }
 
-int __stdcall SCMY_GetTriggers(HMySQLDB ADB, const wchar_t* ATable,
+int __stdcall LumiMysql_GetTriggers(HMySQLDB ADB, const wchar_t* ATable,
     wchar_t* ABuf, int ABufLen)
 {
     if (!ADB) return 0;
     return CopyToBuffer(MetaGetTriggers(static_cast<MySQLDB*>(ADB), ATable), ABuf, ABufLen);
 }
 
-int __stdcall SCMY_GetDBInfo(HMySQLDB ADB, wchar_t* ABuf, int ABufLen)
+int __stdcall LumiMysql_GetDBInfo(HMySQLDB ADB, wchar_t* ABuf, int ABufLen)
 {
     if (!ADB) return 0;
     return CopyToBuffer(MetaGetDBInfo(static_cast<MySQLDB*>(ADB)), ABuf, ABufLen);
 }
 
-int __stdcall SCMY_GetTableSQL(HMySQLDB ADB, const wchar_t* ATable,
+int __stdcall LumiMysql_GetTableSQL(HMySQLDB ADB, const wchar_t* ATable,
     wchar_t* ABuf, int ABufLen)
 {
     if (!ADB) return 0;
     return CopyToBuffer(MetaGetTableSQL(static_cast<MySQLDB*>(ADB), ATable), ABuf, ABufLen);
 }
 
-int __stdcall SCMY_GetTableInfo(HMySQLDB ADB, const wchar_t* ATable,
+int __stdcall LumiMysql_GetTableInfo(HMySQLDB ADB, const wchar_t* ATable,
     wchar_t* ABuf, int ABufLen)
 {
     if (!ADB) return 0;

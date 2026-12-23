@@ -103,7 +103,7 @@ begin
   end;
 
   var LDotColor := ATrace.Marker.Color;
-  if LDotColor = SCArgb(0) then
+  if LDotColor = Argb(0) then
   begin
     LDotColor := ATrace.Line.Color;
   end;

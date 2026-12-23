@@ -21,7 +21,7 @@ uses
 ///   <para>주의: <c>Name</c> 이 비어 있으면(런타임 생성) <b>빈 문자열</b>을 돌려준다 — 키를 지어내지
 ///   않는다. 지어내면 덤프와 문서가 맞아 보이는데 실제로는 아무 데도 안 닿는다.</para>
 /// </remarks>
-function SCHelpAutoKey(AControl: TControl): string;
+function HelpAutoKey(AControl: TControl): string;
 
 type
   /// <summary>
@@ -66,7 +66,7 @@ type
     ///   <para><c>menus[].path</c> 는 <c>&amp;</c> 를 걷어낸 <b>사람이 읽는 경로</b>다 —
     ///   설명서 산문과 글자 그대로 대조하기 위해서다(«파일 &gt; 새 문서»).</para>
     ///   <para>주의: <b>화면에 있는 값은 담지 않는다</b> — 이 파일은 통째로 AI 에게 넘어간다.
-    ///   <see cref="SCHelpMapFillControl"/> 이 편집칸의 <c>Text</c> 를 빼는 것과 같은 이유다.</para>
+    ///   <see cref="HelpMapFillControl"/> 이 편집칸의 <c>Text</c> 를 빼는 것과 같은 이유다.</para>
     /// </remarks>
     class procedure ExportUI(const AFileName: string);
   end;
@@ -91,7 +91,7 @@ uses
   Vcl.UIAProvider;
 {$ENDREGION}
 
-function SCHelpAutoKey(AControl: TControl): string;
+function HelpAutoKey(AControl: TControl): string;
 begin
   Result := '';
 
@@ -145,7 +145,7 @@ begin
 end;
 
 // 앱이 Application.Title 을 안 정했을 때의 폴백 — 덤프의 app 필드가 비지 않게 실행파일명을 쓴다.
-function SCHelpMapAppName: string;
+function HelpMapAppName: string;
 begin
   Result := Application.Title;
   if Result = '' then
@@ -155,7 +155,7 @@ begin
 end;
 
 // 폼 바로 아래부터 컨트롤 바로 위까지의 부모 이름을 순서대로 이어 붙인다(폼·컨트롤 자신 제외).
-function SCHelpMapControlPath(AControl: TControl; AForm: TCustomWinForm): string;
+function HelpMapControlPath(AControl: TControl; AForm: TCustomWinForm): string;
 begin
   var LNames := TList<string>.Create;
   try
@@ -175,7 +175,7 @@ end;
 { TControl 에는 Caption 이 없어 RTTI 로 있는지부터 확인한다 — 없는 갈래(예: 편집칸)는 빈 문자열.
   주의: 편집칸의 Text 를 대신 담지 <b>않는다</b>. 그 자리에는 화면에 들어 있던 실제 값(환자 이름 등)이
   담기는데, 이 파일은 AI 에게 통째로 넘어간다. 편집칸의 뜻은 옆 라벨(label)이 담는다. }
-function SCHelpMapControlCaption(AControl: TControl): string;
+function HelpMapControlCaption(AControl: TControl): string;
 begin
   Result := '';
 
@@ -186,7 +186,7 @@ begin
 end;
 
 // TUIARole 이름의 "ur" 접두어를 뗀 값을 role 필드로 쓴다(urEdit → Edit).
-function SCHelpMapRoleName(ARole: TUIARole): string;
+function HelpMapRoleName(ARole: TUIARole): string;
 begin
   Result := GetEnumName(TypeInfo(TUIARole), Ord(ARole));
   if Copy(Result, 1, 2) = 'ur' then
@@ -195,29 +195,29 @@ begin
   end;
 end;
 
-procedure SCHelpMapFillControl(ANode: TJsonObject; AControl: TControl; AForm: TCustomWinForm);
+procedure HelpMapFillControl(ANode: TJsonObject; AControl: TControl; AForm: TCustomWinForm);
 begin
   var LKey := AControl.HelpKeyword;
   if LKey = '' then
   begin
-    LKey := SCHelpAutoKey(AControl);
+    LKey := HelpAutoKey(AControl);
   end;
 
   ANode.S['key'] := LKey;
   ANode.S['name'] := AControl.Name;
   ANode.S['type'] := AControl.ClassName;
-  ANode.S['path'] := SCHelpMapControlPath(AControl, AForm);
-  ANode.S['caption'] := SCHelpMapControlCaption(AControl);
+  ANode.S['path'] := HelpMapControlPath(AControl, AForm);
+  ANode.S['caption'] := HelpMapControlCaption(AControl);
   { 주의: 긴 힌트를 담는다 — 「짧은|긴」 형식이면 Hint 원문은 두 쪽이 붙은 문자열이다.
     도움말 표시 경로도 GetLongHint 를 쓰므로, 원문을 담으면 덤프의 값과 사용자가 실제로
     보는 값이 달라져 편집기가 엉뚱한 것을 참고하게 된다. }
   ANode.S['hint'] := GetLongHint(AControl.Hint);
-  ANode.S['label'] := SCUIALabelNameOf(AControl);
+  ANode.S['label'] := UIALabelNameOf(AControl);
 
   var LAcc: IAccessibleControl;
   if Supports(AControl, IAccessibleControl, LAcc) then
   begin
-    ANode.S['role'] := SCHelpMapRoleName(LAcc.UIARole);
+    ANode.S['role'] := HelpMapRoleName(LAcc.UIARole);
     ANode.B['enabled'] := LAcc.UIAEnabled;
     ANode.B['readOnly'] := LAcc.UIAReadOnly;
   end
@@ -230,26 +230,26 @@ begin
   end;
 end;
 
-procedure SCHelpMapAddControls(AControls: TJsonArray; AParent: TWinControl; AForm: TCustomWinForm);
+procedure HelpMapAddControls(AControls: TJsonArray; AParent: TWinControl; AForm: TCustomWinForm);
 begin
   for var I := 0 to AParent.ControlCount - 1 do
   begin
     var LControl := AParent.Controls[I];
-    SCHelpMapFillControl(AControls.AddObject, LControl, AForm);
+    HelpMapFillControl(AControls.AddObject, LControl, AForm);
 
     if LControl is TWinControl then
     begin
-      SCHelpMapAddControls(AControls, TWinControl(LControl), AForm);
+      HelpMapAddControls(AControls, TWinControl(LControl), AForm);
     end;
   end;
 end;
 
-procedure SCHelpMapFillForm(ANode: TJsonObject; AForm: TCustomWinForm);
+procedure HelpMapFillForm(ANode: TJsonObject; AForm: TCustomWinForm);
 begin
   ANode.S['class'] := AForm.ClassName;
   ANode.S['caption'] := AForm.Caption;
 
-  SCHelpMapAddControls(ANode.A['controls'], AForm, AForm);
+  HelpMapAddControls(ANode.A['controls'], AForm, AForm);
 end;
 
 { 캡션에서 가속키 표시를 걷어내 '사람이 부르는 이름'만 남긴다.
@@ -258,7 +258,7 @@ end;
   남는데, 설명서 산문은 «파일» 이라고 쓴다. 그대로 두면 게이트가 <b>모든 메뉴에서</b>
   「앱에 없는 메뉴」라고 실패한다.
   그래서 «(&X)» 꼴은 앞의 공백까지 통째로 뗀다. 영문 «&File» 은 '&' 만 떼면 된다. }
-function SCHelpMapPlainCaption(const ACaption: string): string;
+function HelpMapPlainCaption(const ACaption: string): string;
 begin
   Result := ACaption;
 
@@ -296,7 +296,7 @@ end;
 { 메뉴 항목을 경로와 함께 평평하게 편다.
   설명서는 트리가 아니라 「파일 > 새 문서」라는 한 줄을 쓰므로, 읽는 쪽이 다시 이어붙이지
   않게 여기서 완성해 준다. }
-procedure SCHelpMapAddMenuItems(AArr: TJsonArray; AItems: TMenuItems; const APrefix: string);
+procedure HelpMapAddMenuItems(AArr: TJsonArray; AItems: TMenuItems; const APrefix: string);
 begin
   if not Assigned(AItems) then
   begin
@@ -312,7 +312,7 @@ begin
       Continue;
     end;
 
-    var LCaption := SCHelpMapPlainCaption(LItem.Caption);
+    var LCaption := HelpMapPlainCaption(LItem.Caption);
 
     if LCaption = '' then
     begin
@@ -349,12 +349,12 @@ begin
 
     if LHasChildren then
     begin
-      SCHelpMapAddMenuItems(AArr, LItem.Items, LPath);
+      HelpMapAddMenuItems(AArr, LItem.Items, LPath);
     end;
   end;
 end;
 
-procedure SCHelpMapAddToolItems(AArr: TJsonArray; ABar: TToolBar);
+procedure HelpMapAddToolItems(AArr: TJsonArray; ABar: TToolBar);
 begin
   if not Assigned(ABar) or not Assigned(ABar.Items) then
   begin
@@ -368,7 +368,7 @@ begin
     var LNode := AArr.AddObject;
     LNode.S['bar'] := ABar.Name;
     LNode.S['name'] := LItem.Name;
-    LNode.S['caption'] := SCHelpMapPlainCaption(LItem.Caption);
+    LNode.S['caption'] := HelpMapPlainCaption(LItem.Caption);
     { 아이콘만 있는 단추는 캡션이 비고 Hint 가 유일한 설명이다 — 설명서가 그것을 쓴다. }
     LNode.S['hint'] := GetLongHint(LItem.Hint);
     LNode.S['icon'] := LItem.IconName;
@@ -386,7 +386,7 @@ begin
   end;
 end;
 
-procedure SCHelpMapAddActions(AArr: TJsonArray; AOwner: TComponent);
+procedure HelpMapAddActions(AArr: TJsonArray; AOwner: TComponent);
 begin
   for var I := 0 to AOwner.ComponentCount - 1 do
   begin
@@ -408,7 +408,7 @@ begin
       if LAct is TCustomAction then
       begin
         var LCustom := TCustomAction(LAct);
-        LNode.S['caption'] := SCHelpMapPlainCaption(LCustom.Caption);
+        LNode.S['caption'] := HelpMapPlainCaption(LCustom.Caption);
         LNode.S['hint'] := GetLongHint(LCustom.Hint);
         LNode.S['shortcut'] := ShortCutToText(LCustom.ShortCut);
         LNode.B['enabled'] := LCustom.Enabled;
@@ -426,7 +426,7 @@ end;
 
 { 컨트롤 트리를 내려가며 메뉴바·툴바를 찾는다.
   주의: 바 자체는 컨트롤이라 트리에 있지만 그 '항목'은 컬렉션이라 없다 — 그래서 여기서 판다. }
-procedure SCHelpMapCollectBars(AParent: TWinControl; AMenus, ATools: TJsonArray);
+procedure HelpMapCollectBars(AParent: TWinControl; AMenus, ATools: TJsonArray);
 begin
   for var I := 0 to AParent.ControlCount - 1 do
   begin
@@ -434,17 +434,17 @@ begin
 
     if LControl is TMenuBar then
     begin
-      SCHelpMapAddMenuItems(AMenus, TMenuBar(LControl).Items, '');
+      HelpMapAddMenuItems(AMenus, TMenuBar(LControl).Items, '');
     end
     else
     if LControl is TToolBar then
     begin
-      SCHelpMapAddToolItems(ATools, TToolBar(LControl));
+      HelpMapAddToolItems(ATools, TToolBar(LControl));
     end;
 
     if LControl is TWinControl then
     begin
-      SCHelpMapCollectBars(TWinControl(LControl), AMenus, ATools);
+      HelpMapCollectBars(TWinControl(LControl), AMenus, ATools);
     end;
   end;
 end;
@@ -459,10 +459,10 @@ begin
 
   var LRoot := TJsonObject.Create;
   try
-    LRoot.S['app'] := SCHelpMapAppName;
+    LRoot.S['app'] := HelpMapAppName;
     LRoot.S['generated'] := DateToISO8601(Now, False);
 
-    SCHelpMapFillForm(LRoot.A['forms'].AddObject, AForm);
+    HelpMapFillForm(LRoot.A['forms'].AddObject, AForm);
 
     TJsonHelper.SaveObjectToFile(LRoot, AFileName, True);
   finally
@@ -474,13 +474,13 @@ class procedure THelpMap.ExportToFile(const AFileName: string);
 begin
   var LRoot := TJsonObject.Create;
   try
-    LRoot.S['app'] := SCHelpMapAppName;
+    LRoot.S['app'] := HelpMapAppName;
     LRoot.S['generated'] := DateToISO8601(Now, False);
 
     var LForms := LRoot.A['forms'];
     for var I := 0 to Screen.FormCount - 1 do
     begin
-      SCHelpMapFillForm(LForms.AddObject, Screen.Forms[I]);
+      HelpMapFillForm(LForms.AddObject, Screen.Forms[I]);
     end;
 
     TJsonHelper.SaveObjectToFile(LRoot, AFileName, True);
@@ -493,7 +493,7 @@ class procedure THelpMap.ExportUI(const AFileName: string);
 begin
   var LRoot := TJsonObject.Create;
   try
-    LRoot.S['app'] := SCHelpMapAppName;
+    LRoot.S['app'] := HelpMapAppName;
     LRoot.S['generated'] := DateToISO8601(Now, False);
 
     var LForms := LRoot.A['forms'];
@@ -505,16 +505,16 @@ begin
     begin
       var LForm := Screen.Forms[I];
 
-      SCHelpMapFillForm(LForms.AddObject, LForm);
-      SCHelpMapAddActions(LActions, LForm);
-      SCHelpMapCollectBars(LForm, LMenus, LTools);
+      HelpMapFillForm(LForms.AddObject, LForm);
+      HelpMapAddActions(LActions, LForm);
+      HelpMapCollectBars(LForm, LMenus, LTools);
     end;
 
     { 주의: 액션 목록은 데이터 모듈에 두는 일이 흔하다 — 폼만 보면 메뉴 노드의 action 이 actions[] 에 없어 설명서 검사가
       단축키·분류를 찾지 못한다. }
     for var I := 0 to Screen.DataModuleCount - 1 do
     begin
-      SCHelpMapAddActions(LActions, Screen.DataModules[I]);
+      HelpMapAddActions(LActions, Screen.DataModules[I]);
     end;
 
     TJsonHelper.SaveObjectToFile(LRoot, AFileName, True);

@@ -307,7 +307,7 @@ begin
       APopup.AddItem(SRes(@SMacroLibraryRepeat), procedure(ASender: TObject)
         begin
           var Count := '2';
-          if SCInputQuery(DialogCaption(SRes(@SMacroLibraryRepeat)), SRes(@SPromptMacroCount), Count) then
+          if InputQuery(DialogCaption(SRes(@SMacroLibraryRepeat)), SRes(@SPromptMacroCount), Count) then
             Play(Name, StrToIntDef(Count, 0));
         end).Enabled := (Name <> '') and Assigned(Editor);
       APopup.AddSeparator;
@@ -315,13 +315,13 @@ begin
       APopup.AddItem(SRes(@SMacroLibrarySave), procedure(ASender: TObject)
         begin
           var NewName := '';
-          if SCInputQuery(DialogCaption(SRes(@SMacroLibrarySave)), SRes(@SPromptMacroName), NewName) then
+          if InputQuery(DialogCaption(SRes(@SMacroLibrarySave)), SRes(@SPromptMacroName), NewName) then
             Save(Trim(NewName));
         end).Enabled := Assigned(Editor) and not Editor.MacroIsEmpty;
       APopup.AddItem(SRes(@SMacroLibraryRename), procedure(ASender: TObject)
         begin
           var NewName := Name;
-          if SCInputQuery(DialogCaption(SRes(@SMacroLibraryRename)), SRes(@SPromptMacroName), NewName) then
+          if InputQuery(DialogCaption(SRes(@SMacroLibraryRename)), SRes(@SPromptMacroName), NewName) then
             Rename(Name, Trim(NewName));
         end).Enabled := Name <> '';
       APopup.AddItem(SRes(@SMenuDeleteItem), procedure(ASender: TObject) begin Delete(Name); end).Enabled := Name <> '';

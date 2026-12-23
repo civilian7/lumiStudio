@@ -723,7 +723,7 @@ end;
 constructor TChartBarStyle.Create;
 begin
   inherited Create;
-  FBackgroundColor := SCArgb($33B4B4B4);   // rgba(180,180,180,0.2) 기본
+  FBackgroundColor := Argb($33B4B4B4);   // rgba(180,180,180,0.2) 기본
   FLabelFontSize := 9;
 end;
 {$ENDREGION}

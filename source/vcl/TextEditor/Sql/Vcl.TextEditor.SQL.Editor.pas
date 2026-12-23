@@ -2534,9 +2534,9 @@ initialization
   EditorResStrings[0].Res := @STextEditorSQLEditorUsageLoadFailed; EditorResStrings[0].Name := 'STextEditorSQLEditorUsageLoadFailed';
   EditorResStrings[1].Res := @STextEditorSQLEditorInsertCountMismatch; EditorResStrings[1].Name := 'STextEditorSQLEditorInsertCountMismatch';
   EditorResStrings[2].Res := @STextEditorSQLEditorUnavailable; EditorResStrings[2].Name := 'STextEditorSQLEditorUnavailable';
-  SCRegisterResStrings('Vcl.TextEditor.SQL.Editor', EditorResStrings);
+  RegisterLangStrings('Vcl.TextEditor.SQL.Editor', EditorResStrings);
 
 finalization
-  SCUnregisterResStrings(EditorResStrings);
+  UnregisterLangStrings(EditorResStrings);
 
 end.

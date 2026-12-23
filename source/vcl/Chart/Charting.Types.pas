@@ -17,7 +17,7 @@ type
   /// <summary>색 — AARRGGBB. 알파를 내장하므로 별도 알파 파라미터를 쓰지 않는다.
   ///   <para><c>TColorArgb</c> 의 <b>별칭</b>이다 — 캔버스 추상 계층이 controls 로 승격되면서
   ///   두 트리가 같은 색 표현을 쓰게 됐고, 이름만 Chart 도메인 어휘로 남겼다.
-  ///   원시 값에서 만들 때는 <c>SCArgb($AARRGGBB)</c>, VCL 색에서는 <c>SCToArgb</c> 를 쓴다.</para></summary>
+  ///   원시 값에서 만들 때는 <c>Argb($AARRGGBB)</c>, VCL 색에서는 <c>ToArgb</c> 를 쓴다.</para></summary>
   TChartColor = Vcl.Canvas.TColorArgb;
 
   /// <summary>축 스케일 종류.</summary>

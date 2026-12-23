@@ -540,7 +540,7 @@ begin
 
   { CornerRadius 는 96DPI 논리값 — 쓰는 자리에서 현재 DPI 로 스케일한다(전역 노브와 같은 경로).
     반경이 버튼의 절반을 넘으면 호 끝점이 교차해 지오메트리가 깨지므로 클램프한다. }
-  LR := System.Math.Min(SCControlRadius(FCornerRadius, CurrentPPI),
+  LR := System.Math.Min(ControlRadius(FCornerRadius, CurrentPPI),
     System.Math.Min(ARect.Width, ARect.Height) div 2);
   L := ARect.Left;
   T := ARect.Top;
@@ -813,7 +813,7 @@ begin
 
   { 배경 — 컨트롤 전체 box(미지정 시 Theme('bg') 폴백 = 회귀 0) }
   var LBgCol: TColor;
-  if SCResolveColor(LStyleNorm.Bg, Theme('bg'), LBgCol) then
+  if ResolveStyleColor(LStyleNorm.Bg, Theme('bg'), LBgCol) then
   begin
     D2D.Clear(LBgCol);
   end;
@@ -825,7 +825,7 @@ begin
 
   { 테두리/구분선 색 — 스타일 BorderColor 지정 시 교체(미지정이면 border) }
   var LBorder := Theme('border');
-  SCResolveColor(LStyleNorm.BorderColor, Theme('border'), LBorder);
+  ResolveStyleColor(LStyleNorm.BorderColor, Theme('border'), LBorder);
 
   StyleApplyFont(LStyleNorm);
 
@@ -845,16 +845,16 @@ begin
       hover/selected 강조가 보이지 않게 된다(3파 리뷰에서 지적된 함정과 동일). 리터럴 그대로. }
     var LBg := Theme('button.bg');
     if not LItem.Enabled then
-      SCResolveColor(LStyleDisabled.Bg, Theme('bg.disabled'), LBg)
+      ResolveStyleColor(LStyleDisabled.Bg, Theme('bg.disabled'), LBg)
     else
     if (FMode <> bgmActions) and LItem.FDown then
     begin
       LBg := Theme('accent');
-      SCResolveColor(LStyleSel.Bg, Theme('accent'), LBg);
+      ResolveStyleColor(LStyleSel.Bg, Theme('accent'), LBg);
     end
     else
     if I = FPressedIndex then
-      SCResolveColor(LStylePressed.Bg, Theme('button.pressed'), LBg)
+      ResolveStyleColor(LStylePressed.Bg, Theme('button.pressed'), LBg)
     else
     begin
       { hover 배경색은 진행률만큼 옮겨간다. }
@@ -862,7 +862,7 @@ begin
       if LHoverT > 0.001 then
       begin
         var LBgHover: TColor;
-        SCResolveColor(LStyleHover.Bg, Theme('button.hover'), LBgHover);
+        ResolveStyleColor(LStyleHover.Bg, Theme('button.hover'), LBgHover);
         LBg := BlendPartColor(LBg, LBgHover, LHoverT);
       end;
     end;
@@ -912,7 +912,7 @@ begin
     { 전경색 — down(선택) 항목은 ssSelected 스타일 Fg 로 교체(미지정이면 기존 text.inverse) }
     var LFg := Theme('button.fg');
     if not LItem.Enabled then
-      SCResolveColor(LStyleDisabled.Fg, Theme('text.disabled'), LFg)
+      ResolveStyleColor(LStyleDisabled.Fg, Theme('text.disabled'), LFg)
     else
     if (FMode <> bgmActions) and LItem.FDown then
     begin
@@ -938,7 +938,7 @@ begin
     { 아이콘 + 텍스트 (가운데 정렬) }
     var LContentW: Integer;
     { 아이콘 — Images/ImageIndex 우선, 미지정 시 IconName(레지스트리) }
-    var LIcon: TSvgIcon := SCItemIcon(FImagesLink.Images, LItem.ImageIndex, LItem.IconName);
+    var LIcon: TSvgIcon := ItemIcon(FImagesLink.Images, LItem.ImageIndex, LItem.IconName);
     var LHasIcon := LIcon <> nil;
 
     var LTextW := 0;
@@ -977,12 +977,12 @@ begin
   end;
 
   { 외곽 둥근 테두리 — RoundedEnds 면 CornerRadius(사용자 지정), 아니면 전역 노브를 따른다.
-    주의: 둘 다 SCControlRadius 를 거쳐 DPI 스케일된다 — 논리값을 device px 로 그대로 쓰면
+    주의: 둘 다 ControlRadius 를 거쳐 DPI 스케일된다 — 논리값을 device px 로 그대로 쓰면
       150% 에서 모서리만 덜 둥글다. }
   if FRoundedEnds then
-    D2D.DrawRoundRectOutline(ClientRect, SCControlRadius(FCornerRadius, CurrentPPI), LBorder, 0.6)
+    D2D.DrawRoundRectOutline(ClientRect, ControlRadius(FCornerRadius, CurrentPPI), LBorder, 0.6)
   else
-    D2D.DrawRoundRectOutline(ClientRect, SCControlRadius(-1, CurrentPPI), LBorder, 0.6);
+    D2D.DrawRoundRectOutline(ClientRect, ControlRadius(-1, CurrentPPI), LBorder, 0.6);
 end;
 
 function TButtonGroup.UIARole: TUIARole;
@@ -1071,7 +1071,7 @@ begin
 
       var LElement := Default(TUIAElement);
       LElement.Id := I;
-      LElement.Name := SCUIACaptionName(LItem.Caption);
+      LElement.Name := UIACaptionName(LItem.Caption);
       LElement.Value := '';
       LElement.Bounds := TRect.Create(LTopLeft.X, LTopLeft.Y, LBotRight.X, LBotRight.Y);
       LElement.Row := -1;

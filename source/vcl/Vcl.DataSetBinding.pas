@@ -287,44 +287,44 @@ type
 /// </summary>
 /// <param name="AType">VCL 필드 타입.</param>
 /// <returns>대응하는 논리 타입. 모르는 타입은 <c>dtUnknown</c>.</returns>
-function SCFieldTypeToDataType(AType: TFieldType): TDataType;
+function FieldTypeToDataType(AType: TFieldType): TDataType;
 
 /// <summary>지금 받는 「데이터셋이 바뀌었다」 통지가 그리드의 읽기 스캔이 끝나며 나간 메아리인가.</summary>
 /// <param name="ADataSet">통지를 보낸 데이터셋.</param>
 /// <returns>메아리면 True — 내용은 그대로이므로 다시 읽거나 그릴 것이 없다.</returns>
 /// <remarks>데이터 링크의 <c>DataSetChanged</c> 맨 앞에서 본다. 통지는 보내는 스레드에서 동기로 오므로 그 안에서만 참이다.</remarks>
-function SCIsScanEcho(ADataSet: TDataSet): Boolean;
+function IsScanEcho(ADataSet: TDataSet): Boolean;
 
 /// <summary>나눠 가져오는 데이터셋이면 남은 행을 마저 가져온다. 전 레코드를 한 번에 보여야 하는 컨트롤이 읽기 전에 부른다.</summary>
 /// <param name="ADataSet">대상 데이터셋. 닫혀 있거나 편집 중이면 아무 일도 하지 않는다.</param>
 /// <remarks>주의: 부르지 않으면 FireDAC 의 기본 설정에서 첫 묶음(50행)까지만 목록에 나온다. 행이 아주 많은 질의에서는 이 호출이 오래 걸린다.</remarks>
-procedure SCFetchAllRows(ADataSet: TDataSet);
+procedure FetchAllRows(ADataSet: TDataSet);
 
 /// <summary>필드 값을 참·거짓으로 읽는다. 불리언 필드가 아니어도 된다(숫자는 0 이 아니면 참, 글자는 true/y/yes/t/1).</summary>
 /// <param name="AField">읽을 필드(nil 이 아니고 NULL 이 아니어야 한다).</param>
 /// <returns>참·거짓.</returns>
-function SCFieldAsBoolean(AField: TField): Boolean;
+function FieldAsBoolean(AField: TField): Boolean;
 /// <summary>참·거짓을 필드의 형에 맞춰 쓴다(불리언·숫자 0/1·글자는 지금 든 표기를 따른다).</summary>
 /// <param name="AField">쓸 필드.</param>
 /// <param name="AValue">쓸 값.</param>
-procedure SCFieldSetBoolean(AField: TField; AValue: Boolean);
+procedure FieldSetBoolean(AField: TField; AValue: Boolean);
 /// <summary>필드 값을 날짜·시각으로 읽는다. 날짜 필드가 아니어도 된다(숫자는 날짜 값, 글자는 ISO 8601 이나 지역 형식).</summary>
 /// <param name="AField">읽을 필드(nil 이 아니고 NULL 이 아니어야 한다).</param>
 /// <returns>날짜·시각. 읽지 못한 글자는 0.</returns>
-function SCFieldAsDateTime(AField: TField): TDateTime;
+function FieldAsDateTime(AField: TField): TDateTime;
 /// <summary>날짜·시각을 필드의 형에 맞춰 쓴다(날짜 필드·숫자·ISO 8601 글자).</summary>
 /// <param name="AField">쓸 필드.</param>
 /// <param name="AValue">쓸 값.</param>
-procedure SCFieldSetDateTime(AField: TField; const AValue: TDateTime);
+procedure FieldSetDateTime(AField: TField; const AValue: TDateTime);
 
 /// <summary>지금 놓인 레코드의 지문 — BLOB 이 아닌 필드 값을 이어 낸 해시.</summary>
 /// <param name="ADataSet">열려 있는 데이터셋.</param>
 /// <returns>지문. 같은 레코드를 다시 읽으면 같은 값이고, 값이 하나라도 달라지면 (거의 언제나) 달라진다.</returns>
 /// <remarks>레코드 목록 컨트롤이 「화면의 그 항목이 아직 그 레코드인가」를 커서를 옮기지 않고 확인하는 데 쓴다.</remarks>
-function SCRecordFingerprint(ADataSet: TDataSet): Cardinal;
+function RecordFingerprint(ADataSet: TDataSet): Cardinal;
 
 /// <summary>데이터셋 커서가 놓인 행(0부터). 삽입 중이라 레코드 번호가 없으면 맨 끝 다음 줄.</summary>
-function SCCurrentRow(ADataSet: TDataSet): Integer;
+function DataSetCurrentRow(ADataSet: TDataSet): Integer;
 
 implementation
 
@@ -363,7 +363,7 @@ const
     (Src: ftDateTime;     Dst: dtDateTime)
   );
 
-function SCFieldTypeToDataType(AType: TFieldType): TDataType;
+function FieldTypeToDataType(AType: TFieldType): TDataType;
 begin
   Result := dtUnknown;
 
@@ -389,12 +389,12 @@ end;
 
 { 요청 행으로 옮긴다(이미 그 행이면 움직이지 않는다). 커서와 행 바인딩이 같은 규칙을
   쓰도록 유닛 함수로 둔다 — 두 벌이 되면 한쪽만 고쳐지고 미묘하게 갈린다. }
-function SCIsScanEcho(ADataSet: TDataSet): Boolean;
+function IsScanEcho(ADataSet: TDataSet): Boolean;
 begin
   Result := (ADataSet <> nil) and (GScanEchoDataSet = ADataSet);
 end;
 
-function SCCurrentRow(ADataSet: TDataSet): Integer;
+function DataSetCurrentRow(ADataSet: TDataSet): Integer;
 begin
   Result := -1;
   if (ADataSet = nil) or not ADataSet.Active then
@@ -412,7 +412,7 @@ begin
   end;
 end;
 
-procedure SCFetchAllRows(ADataSet: TDataSet);
+procedure FetchAllRows(ADataSet: TDataSet);
 begin
   if (ADataSet = nil) or not ADataSet.Active or (ADataSet.State in [dsEdit, dsInsert]) then
   begin
@@ -445,7 +445,7 @@ end;
 { 주의: 참·거짓을 <b>불리언 필드가 아닌 필드</b>에 두는 DB 가 흔하다 — SQLite 에는 불리언 형이 없어 정수로 오고,
   오래된 스키마는 'Y'/'N' 글자를 쓴다. 그런 필드에 TField.AsBoolean 을 쓰면 변환 예외가 나, 체크박스·스위치·토글을
   묶는 순간 폼이 죽는다. 숫자는 0 이 아니면 참, 글자는 흔한 표기로 읽고, 쓸 때는 그 필드의 형에 맞춰 쓴다. }
-function SCFieldAsBoolean(AField: TField): Boolean;
+function FieldAsBoolean(AField: TField): Boolean;
 begin
   if AField.DataType = ftBoolean then
   begin
@@ -462,7 +462,7 @@ begin
     SameText(LText, 't') or (LText = '1');
 end;
 
-procedure SCFieldSetBoolean(AField: TField; AValue: Boolean);
+procedure FieldSetBoolean(AField: TField; AValue: Boolean);
 begin
   if AField.DataType = ftBoolean then
   begin
@@ -507,7 +507,7 @@ const
 { 주의: 날짜를 <b>날짜 필드가 아닌 필드</b>에 두는 DB 도 흔하다 — SQLite 는 날짜를 글자(ISO 8601)나 숫자로 둔다.
   그런 필드에 TField.AsDateTime 을 쓰면 변환 예외가 나 날짜 컨트롤을 묶는 순간 폼이 죽는다. 숫자는 날짜 값으로,
   글자는 ISO 8601 → 지역 형식 순으로 읽고(읽지 못하면 0), 쓸 때는 그 필드의 형에 맞춰 쓴다. }
-function SCFieldAsDateTime(AField: TField): TDateTime;
+function FieldAsDateTime(AField: TField): TDateTime;
 begin
   if AField.DataType in DateTimeFieldTypes then
   begin
@@ -531,7 +531,7 @@ begin
   end;
 end;
 
-procedure SCFieldSetDateTime(AField: TField; const AValue: TDateTime);
+procedure FieldSetDateTime(AField: TField; const AValue: TDateTime);
 begin
   if AField.DataType in DateTimeFieldTypes then
   begin
@@ -553,7 +553,7 @@ begin
   end;
 end;
 
-function SCRecordFingerprint(ADataSet: TDataSet): Cardinal;
+function RecordFingerprint(ADataSet: TDataSet): Cardinal;
 begin
   Result := 0;
   if (ADataSet = nil) or not ADataSet.Active then
@@ -587,7 +587,7 @@ begin
   Result := Cardinal(LHash.HashAsInteger);
 end;
 
-function SCSeekRow(ADataSet: TDataSet; ARecNo: Integer): Boolean;
+function DataSetSeekRow(ADataSet: TDataSet; ARecNo: Integer): Boolean;
 begin
   Result := False;
   if (ADataSet = nil) or not ADataSet.Active or (ARecNo < 0) then
@@ -596,7 +596,7 @@ begin
   end;
 
   { 주의: 이미 그 행이면 움직이지 않는다 — 이 한 줄이 그리드 스크롤 비용을 좌우한다. }
-  if SCCurrentRow(ADataSet) = ARecNo then
+  if DataSetCurrentRow(ADataSet) = ARecNo then
   begin
     Exit(True);
   end;
@@ -621,7 +621,7 @@ end;
 
 { TDataSetState → 계약의 상태. 컨트롤이 구분해야 하는 셋 외에는 전부 dstBrowse 다 —
   dsFilter·dsSetKey 등은 "미확정 편집이 있는가" 물음에 영향을 주지 않는다. }
-function SCDataSetStateOf(ADataSet: TDataSet): TDataState;
+function DataSetStateOf(ADataSet: TDataSet): TDataState;
 begin
   if (ADataSet = nil) or not ADataSet.Active then
   begin
@@ -674,7 +674,7 @@ end;
 
 function TDataSetCursor.EnsureRow(ARecNo: Integer): Boolean;
 begin
-  Result := SCSeekRow(FDataSet, ARecNo);
+  Result := DataSetSeekRow(FDataSet, ARecNo);
 
   if Result and Assigned(FOnRowEntered) and (FScanDepth > 0) and (ARecNo <> FEnteredRow) then
   begin
@@ -704,7 +704,7 @@ begin
   end;
 
   Result.Name := LField.FieldName;
-  Result.DataType := SCFieldTypeToDataType(LField.DataType);
+  Result.DataType := FieldTypeToDataType(LField.DataType);
   Result.Size := LField.Size;
   Result.ReadOnly := LField.ReadOnly;
   Result.DisplayLabel := LField.DisplayLabel;
@@ -744,8 +744,8 @@ begin
     Exit(-1);
   end;
 
-  { 데이터셋은 1-based, 계약은 0-based. 삽입 중인 레코드는 SCCurrentRow 가 자리를 정한다. }
-  Result := SCCurrentRow(FDataSet);
+  { 데이터셋은 1-based, 계약은 0-based. 삽입 중인 레코드는 DataSetCurrentRow 가 자리를 정한다. }
+  Result := DataSetCurrentRow(FDataSet);
 end;
 
 procedure TDataSetCursor.MoveTo(ARecNo: Integer);
@@ -833,7 +833,7 @@ end;
 
 function TDataSetCursor.State: TDataState;
 begin
-  Result := SCDataSetStateOf(FDataSet);
+  Result := DataSetStateOf(FDataSet);
 end;
 
 procedure TDataSetCursor.BeginScan;
@@ -858,7 +858,7 @@ begin
   { 주의: 훑기 전 위치를 기억하고, 훑는 동안 같은 DataSource 에 붙은 컨트롤이 스캔 커서를
     따라다니지 않게 막는다. 안 막으면 화면은 1행을 고른 채인데 편집기에는 마지막으로
     그린 레코드가 떠 있다. }
-  { 주의: 편집·삽입 중에는 컨트롤을 끄지 않는다. 그 상태에서는 커서를 옮기지 않으므로(SCSeekRow) 끌 까닭이 없고,
+  { 주의: 편집·삽입 중에는 컨트롤을 끄지 않는다. 그 상태에서는 커서를 옮기지 않으므로(DataSetSeekRow) 끌 까닭이 없고,
     껐다 켜면 데이터셋이 「전부 바뀌었다」고 알려 같은 데이터 소스의 입력 칸이 치고 있던 글자를 필드 값으로 덮는다. }
   if FDataSet.State in [dsEdit, dsInsert] then
   begin
@@ -923,7 +923,7 @@ begin
       { 주의: EnableControls 는 커서가 제자리로 돌아왔어도 「전부 바뀌었다」(deDataSetChange)를 무조건 보낸다.
         그릴 때마다 나가는 이 통지는 메아리다 — 받는 쪽이 그대로 믿으면 같은 데이터셋의 그리드 둘이 서로를
         끝없이 다시 그리고, 목록 콤보는 그릴 때마다 전 레코드를 다시 읽는다. 보내는 동안 표시를 세워
-        우리 쪽 링크들이 SCIsScanEcho 로 걸러 내게 한다. }
+        우리 쪽 링크들이 IsScanEcho 로 걸러 내게 한다. }
       var LPrevEcho := GScanEchoDataSet;
       GScanEchoDataSet := FDataSet;
       try
@@ -996,7 +996,7 @@ begin
   end;
 
   Result.Name := LField.FieldName;
-  Result.DataType := SCFieldTypeToDataType(LField.DataType);
+  Result.DataType := FieldTypeToDataType(LField.DataType);
   Result.Size := LField.Size;
   Result.ReadOnly := LField.ReadOnly;
   Result.DisplayLabel := LField.DisplayLabel;
@@ -1103,7 +1103,7 @@ begin
     Exit(False);
   end;
 
-  Result := SCFieldAsBoolean(LField);
+  Result := FieldAsBoolean(LField);
 end;
 
 procedure TDataSetFieldBinding.SetAsBoolean(const AValue: Boolean);
@@ -1111,7 +1111,7 @@ begin
   var LField := Field;
   if (LField <> nil) and CanModify then
   begin
-    SCFieldSetBoolean(LField, AValue);
+    FieldSetBoolean(LField, AValue);
   end;
 end;
 
@@ -1123,7 +1123,7 @@ begin
     Exit(0);
   end;
 
-  Result := SCFieldAsDateTime(LField);
+  Result := FieldAsDateTime(LField);
 end;
 
 procedure TDataSetFieldBinding.SetAsDateTime(const AValue: TDateTime);
@@ -1131,7 +1131,7 @@ begin
   var LField := Field;
   if (LField <> nil) and CanModify then
   begin
-    SCFieldSetDateTime(LField, AValue);
+    FieldSetDateTime(LField, AValue);
   end;
 end;
 
@@ -1250,7 +1250,7 @@ end;
 function TDataSetRowBinding.Field: TField;
 begin
   Result := nil;
-  if not SCSeekRow(FDataSet, FRecNo) then
+  if not DataSetSeekRow(FDataSet, FRecNo) then
   begin
     Exit;
   end;
@@ -1266,7 +1266,7 @@ begin
     Exit;
   end;
 
-  if not SCSeekRow(FDataSet, FRecNo) then
+  if not DataSetSeekRow(FDataSet, FRecNo) then
   begin
     Exit;
   end;
@@ -1299,7 +1299,7 @@ begin
   { 주의: 삽입 중인 레코드는 <c>RecordCount</c> 밖일 수 있다(데이터셋마다 다르다). 그리드의
     하단 append 행이 정확히 이 경우다 — 여기서 미바인딩으로 답하면 첫 컬럼을 채운 뒤
     나머지 컬럼 입력이 <b>조용히 사라진다</b>. }
-  Result := (FDataSet.State in [dsEdit, dsInsert]) and (SCCurrentRow(FDataSet) = FRecNo);
+  Result := (FDataSet.State in [dsEdit, dsInsert]) and (DataSetCurrentRow(FDataSet) = FRecNo);
 end;
 
 function TDataSetRowBinding.FieldName: string;
@@ -1324,7 +1324,7 @@ begin
   end;
 
   Result.Name := LField.FieldName;
-  Result.DataType := SCFieldTypeToDataType(LField.DataType);
+  Result.DataType := FieldTypeToDataType(LField.DataType);
   Result.Size := LField.Size;
   Result.ReadOnly := LField.ReadOnly;
   Result.DisplayLabel := LField.DisplayLabel;
@@ -1430,7 +1430,7 @@ begin
     Exit(False);
   end;
 
-  Result := SCFieldAsBoolean(LField);
+  Result := FieldAsBoolean(LField);
 end;
 
 procedure TDataSetRowBinding.SetAsBoolean(const AValue: Boolean);
@@ -1440,7 +1440,7 @@ begin
     Exit;
   end;
 
-  SCFieldSetBoolean(FieldObject, AValue);
+  FieldSetBoolean(FieldObject, AValue);
 end;
 
 function TDataSetRowBinding.GetAsDateTime: TDateTime;
@@ -1451,7 +1451,7 @@ begin
     Exit(0);
   end;
 
-  Result := SCFieldAsDateTime(LField);
+  Result := FieldAsDateTime(LField);
 end;
 
 procedure TDataSetRowBinding.SetAsDateTime(const AValue: TDateTime);
@@ -1461,7 +1461,7 @@ begin
     Exit;
   end;
 
-  SCFieldSetDateTime(FieldObject, AValue);
+  FieldSetDateTime(FieldObject, AValue);
 end;
 
 function TDataSetRowBinding.GetAsBytes: TBytes;

@@ -1294,9 +1294,9 @@ var
 initialization
   LogResStrings[0].Res := @SLogSubscriberException; LogResStrings[0].Name := 'SLogSubscriberException';
   LogResStrings[1].Res := @SLogHandlerException; LogResStrings[1].Name := 'SLogHandlerException';
-  SCRegisterResStrings('System.Log', LogResStrings);
+  RegisterLangStrings('System.Log', LogResStrings);
 
 finalization
-  SCUnregisterResStrings(LogResStrings);
+  UnregisterLangStrings(LogResStrings);
 
 end.

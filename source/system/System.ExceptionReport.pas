@@ -87,7 +87,7 @@ begin
   var Windows := IncludeTrailingPathDelimiter(string(PWideChar(@WindowsFolder[0])));
   var Without := autofree TStringList.Create;
   var WithLines := autofree TStringList.Create;
-  for var Index := 0 to SCWithoutStartFrames(PCodePointer(AAddresses), Length(AAddresses)) - 1 do
+  for var Index := 0 to WithoutStartFrames(PCodePointer(AAddresses), Length(AAddresses)) - 1 do
   begin
     var Module: HMODULE := 0;
     var Name: array[0..MAX_PATH] of WideChar;
@@ -224,7 +224,7 @@ begin
                   ALines.Add('');
                   ALines.Add(Format('Thread %d:', [Entry.th32ThreadID]));
                   var Frames: TStackWalkFrames;
-                  if SCCollectFrames(Context, Frames) then
+                  if CollectFrames(Context, Frames) then
                     for var Index := 0 to Frames.Count - 1 do
                       ALines.Add('  ' + PlaceOf(CodePointer(Frames.Addrs[Index])))
                   else
@@ -282,7 +282,7 @@ begin
     Lines.Add(Format('Thread %d (raised the exception):', [GetCurrentThreadId]));
     Lines.Add('  ' + PlaceOf(AAddress));
     var Addresses: TArray<CodePointer> := [AAddress];
-    for var Index := 0 to SCWithoutStartFrames(AFrames, AFrameCount) - 1 do
+    for var Index := 0 to WithoutStartFrames(AFrames, AFrameCount) - 1 do
     begin
       Lines.Add('  ' + PlaceOf(AFrames[Index]));
       Addresses := Addresses + [AFrames[Index]];

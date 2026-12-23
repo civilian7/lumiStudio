@@ -383,10 +383,10 @@ var
 
 initialization
   CacheResStrings[0].Res := @SCacheCapacityMustBeNonNegative; CacheResStrings[0].Name := 'SCacheCapacityMustBeNonNegative';
-  SCRegisterResStrings('System.Cache', CacheResStrings);
+  RegisterLangStrings('System.Cache', CacheResStrings);
   IsMultiThread := True;   // 동시 사용 대비(Delphi MM 락 보장)
 
 finalization
-  SCUnregisterResStrings(CacheResStrings);
+  UnregisterLangStrings(CacheResStrings);
 
 end.

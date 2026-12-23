@@ -763,7 +763,7 @@ begin
   if LIdx <> FTabIndex then
   begin
     TabIndex := LIdx;
-    SCDesignModified(Self);
+    DesignModified(Self);
   end;
 end;
 
@@ -792,7 +792,7 @@ procedure TCustomTabControl.DoPaintD2D(ACanvas: TD2DCanvas);
 begin
   { 전체 배경 — 컨테이너(미지정 시 기존 Theme('bg') 폴백 = 회귀 0) }
   var LCtrlBg: TColor;
-  if SCResolveColor(ResolvedStyle(ssNormal).Bg, Theme('bg'), LCtrlBg) then
+  if ResolveStyleColor(ResolvedStyle(ssNormal).Bg, Theme('bg'), LCtrlBg) then
   begin
     ACanvas.Clear(LCtrlBg);
   end;
@@ -833,12 +833,12 @@ begin
   { 탭 바 배경(::bar 부분 — Vcl.PageControl 과 같은 부분 이름을 쓴다) }
   var LBarStyle := ResolvedPartStyle('bar', ssNormal);
   var LBarBg: TColor;
-  SCResolveColor(LBarStyle.Bg, Theme('tab.bar'), LBarBg);
+  ResolveStyleColor(LBarStyle.Bg, Theme('tab.bar'), LBarBg);
   ACanvas.FillRect(Rect(0, LTop, LLen, LTop + LTabH), LBarBg);
 
   { 탭 바와 내용 사이 구분선 — 아래쪽 탭 줄이면 줄의 윗변이 내용 쪽이다. }
   var LBarBorder: TColor;
-  SCResolveColor(LBarStyle.BorderColor, Theme('border'), LBarBorder);
+  ResolveStyleColor(LBarStyle.BorderColor, Theme('border'), LBarBorder);
   if LAtBottom then
   begin
     ACanvas.DrawHLine(0, LLen, LTop, LBarBorder);
@@ -893,14 +893,14 @@ begin
     var LTabFg: TColor;
     if LActive then
     begin
-      if not SCResolveColor(LStyleSelected.Fg, LFg, LTabFg) then
+      if not ResolveStyleColor(LStyleSelected.Fg, LFg, LTabFg) then
       begin
         LTabFg := LFg;
       end;
     end
     else
     begin
-      if not SCResolveColor(LStyleNormal.Fg, LFg, LTabFg) then
+      if not ResolveStyleColor(LStyleNormal.Fg, LFg, LTabFg) then
       begin
         LTabFg := LFg;
       end;
@@ -1109,7 +1109,7 @@ begin
   if LNew <> FHoverIndex then
   begin
     FHoverIndex := LNew;
-    ChangeHotPart(LNew);   { 탭 인덱스가 곧 부분 ID — "없음"인 -1 이 SCNoPart 와 맞는다 }
+    ChangeHotPart(LNew);   { 탭 인덱스가 곧 부분 ID — "없음"인 -1 이 NO_PART 와 맞는다 }
     Invalidate;
   end;
 end;
@@ -1127,7 +1127,7 @@ begin
   if FHoverIndex >= 0 then
   begin
     FHoverIndex := -1;
-    ChangeHotPart(SCNoPart);
+    ChangeHotPart(NO_PART);
     Invalidate;
   end;
 end;

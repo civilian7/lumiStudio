@@ -44,7 +44,7 @@ begin
   if LFill.A = 255 then
   begin
     // 불투명 채움색이면 밴드는 반투명(0.4)으로 — 겹침·기준선 가독
-    LFill := SCArgb((LFill.Value and $00FFFFFF) or $66000000);
+    LFill := Argb((LFill.Value and $00FFFFFF) or $66000000);
   end;
 
   // 밴드 채움 — X·High·Low 가 모두 있는 연속 구간마다 상단(High) 정방향 + 하단(Low) 역순으로 닫는다.

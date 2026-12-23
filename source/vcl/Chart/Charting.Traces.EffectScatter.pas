@@ -71,7 +71,7 @@ begin
       var LFrac := Frac(LPhase + K / ES_RINGS);
       var LRR := LR0 + LFrac * ES_MAXR;
       var LAlpha := Round((1 - LFrac) * 180);
-      var LRingColor := SCArgb((Cardinal(LAlpha) shl 24) or LRgb);
+      var LRingColor := Argb((Cardinal(LAlpha) shl 24) or LRgb);
       StrokeCircle(ACanvas, LPx, LPy, LRR, LRingColor, 1.5);
     end;
 

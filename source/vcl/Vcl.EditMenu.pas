@@ -56,7 +56,7 @@ type
 ///   메뉴가 닫힐 때까지 반환하지 않습니다(모달). <paramref name="AExec"/> 는 메뉴가
 ///   닫힌 <b>뒤에</b> 호출되므로, 안에서 다시 모달 창을 띄워도 안전합니다.
 /// </remarks>
-procedure SCShowEditMenu(const AScreenPos: TPoint;
+procedure PopupEditMenu(const AScreenPos: TPoint;
   const AEnabled: TEditMenuCommands; const AExec: TEditMenuExecEvent);
 
 implementation
@@ -78,7 +78,7 @@ begin
   LItem.Enabled := ACommand in AEnabled;
 end;
 
-procedure SCShowEditMenu(const AScreenPos: TPoint;
+procedure PopupEditMenu(const AScreenPos: TPoint;
   const AEnabled: TEditMenuCommands; const AExec: TEditMenuExecEvent);
 var
   { 주의: 클로저가 캡처할 것은 var 블록에 둔다 — 인라인 변수는 캡처할 수 없다. }
@@ -132,9 +132,9 @@ initialization
   EditMenuResStrings[3].Res := @SEditMenuPaste; EditMenuResStrings[3].Name := 'SEditMenuPaste';
   EditMenuResStrings[4].Res := @SEditMenuDelete; EditMenuResStrings[4].Name := 'SEditMenuDelete';
   EditMenuResStrings[5].Res := @SEditMenuSelectAll; EditMenuResStrings[5].Name := 'SEditMenuSelectAll';
-  SCRegisterResStrings('Vcl.EditMenu', EditMenuResStrings);
+  RegisterLangStrings('Vcl.EditMenu', EditMenuResStrings);
 
 finalization
-  SCUnregisterResStrings(EditMenuResStrings);
+  UnregisterLangStrings(EditMenuResStrings);
 
 end.

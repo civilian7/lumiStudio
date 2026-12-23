@@ -56,7 +56,7 @@ type
 ///   주의: <c>1</c>/<c>0</c> 은 <b>일부러 뺐습니다</b> — 정수와 구분할 방법이 없어서, 값이 1 인
 ///   숫자 설정이 토글로 바뀌어 버립니다.
 /// </remarks>
-function SCBooleanPartner(const AValue: string; out APartner: string): Boolean;
+function BooleanPartner(const AValue: string; out APartner: string): Boolean;
 
 type
   TValueItems = class;
@@ -154,7 +154,7 @@ type
     FRowHeight: Integer;
     FScrollHover: Boolean;   // 스크롤바 띠 위 호버 — 공용 규격의 확장(2단계) 조건
     FScrollPos: Integer;
-    { 고해상도 휠에서 아직 한 칸을 못 채운 델타. <c>SCWheelNotches</c> 가 쓴다. }
+    { 고해상도 휠에서 아직 한 칸을 못 채운 델타. <c>WheelNotches</c> 가 쓴다. }
     FWheelRem: Integer;
     FSelectedRow: Integer;
     FOnSelectionChanged: TNotifyEvent;
@@ -399,7 +399,7 @@ const
     ('on', 'off'),
     ('예', '아니오'));
 
-function SCBooleanPartner(const AValue: string; out APartner: string): Boolean;
+function BooleanPartner(const AValue: string; out APartner: string): Boolean;
 
   { 원래 값의 대소문자 모양을 따라간다 — 'TRUE' 를 끄면 'FALSE' 가 되어야지
     'false' 가 되면 안 된다. 설정 파일에서 그 차이가 눈에 띈다. }
@@ -463,12 +463,12 @@ end;
 
 function TValueListEditor.IsRowHeightStored: Boolean;
 begin
-  Result := SCStoredUnlessDefault(Self, FRowHeight = MulDiv(ROW_H_BASE, CurrentPPI, 96));
+  Result := StoredUnlessDefault(Self, FRowHeight = MulDiv(ROW_H_BASE, CurrentPPI, 96));
 end;
 
 function TValueListEditor.IsKeyWidthStored: Boolean;
 begin
-  Result := SCStoredUnlessDefault(Self, FKeyWidth = MulDiv(KEY_W_BASE, CurrentPPI, 96));
+  Result := StoredUnlessDefault(Self, FKeyWidth = MulDiv(KEY_W_BASE, CurrentPPI, 96));
 end;
 
 procedure TValueListEditor.SetSelectedRow(AValue: Integer);
@@ -545,7 +545,7 @@ end;
 
 function TValueListEditor.IsCheckedTextStored: Boolean;
 begin
-  Result := SCStoredUnlessDefault(Self, FCheckedText = 'Yes');
+  Result := StoredUnlessDefault(Self, FCheckedText = 'Yes');
 end;
 
 procedure TValueListEditor.SetCheckedText(const AValue: string);
@@ -910,9 +910,9 @@ begin
   { ShowEditor 는 편집 진입마다(핫패스 아님) 1회 호출되므로 직접 해석한다. }
   var LEditorStyle := ResolvedPartStyle('editor', ssNormal);
   var LEditorBg: TColor;
-  SCResolveColor(LEditorStyle.Bg, Theme('control.bg'), LEditorBg);
+  ResolveStyleColor(LEditorStyle.Bg, Theme('control.bg'), LEditorBg);
   var LEditorFg: TColor;
-  SCResolveColor(LEditorStyle.Fg, Theme('control.text'), LEditorFg);
+  ResolveStyleColor(LEditorStyle.Fg, Theme('control.text'), LEditorFg);
 
   FEditControl.Color := LEditorBg;
   FEditControl.Font.Color := LEditorFg;
@@ -972,7 +972,7 @@ begin
       begin
         { 편집기 없이 즉시 토글한다 — 체크 한 칸을 위해 창을 띄우는 것은 과하다. }
         var LPartner: string;
-        if SCBooleanPartner(LItem.Value, LPartner) then
+        if BooleanPartner(LItem.Value, LPartner) then
         begin
           { 주의: 그 행이 쓰던 어휘 안에서 뒤집는다. true 를 'Yes' 로 바꿔 버리면 값을 읽는
             쪽(설정 파일·DB)이 갑자기 다른 낱말을 받는다 — 자동 판정이 어휘를 바꾸면
@@ -1108,7 +1108,7 @@ begin
   end;
 
   var LPartner: string;
-  if SCBooleanPartner(LText, LPartner) then
+  if BooleanPartner(LText, LPartner) then
   begin
     Result := vekCheck;
 
@@ -1327,7 +1327,7 @@ begin
   if LRow <> FHoverRow then
   begin
     FHoverRow := LRow;
-    ChangeHotPart(LRow);   { 행 인덱스가 곧 부분 ID — "없음"인 -1 이 SCNoPart 와 맞는다 }
+    ChangeHotPart(LRow);   { 행 인덱스가 곧 부분 ID — "없음"인 -1 이 NO_PART 와 맞는다 }
     Invalidate;
   end;
 
@@ -1378,7 +1378,7 @@ begin
     WheelDelta > 0 → 위로 스크롤 → FScrollPos 감소.
     WheelDelta < 0 → 아래로 스크롤 → FScrollPos 증가.
     한 노치(120단위)당 행 높이(FRowHeight)만큼 이동. }
-  FScrollPos := FScrollPos - SCWheelNotches(FWheelRem, WheelDelta) * FRowHeight;
+  FScrollPos := FScrollPos - WheelNotches(FWheelRem, WheelDelta) * FRowHeight;
   UpdateScrollRange;
   if FEditControl.Visible then
     ShowEditor(FEditRow, 1);
@@ -1437,23 +1437,23 @@ begin
   StyleFillBox(ClientRect, LStyle, Theme('bg'));
 
   var LBorderColor: TColor;
-  SCResolveColor(LStyle.BorderColor, Theme('border'), LBorderColor);
+  ResolveStyleColor(LStyle.BorderColor, Theme('border'), LBorderColor);
 
   var LHeaderStyle := ResolvedPartStyle('header', ssNormal);
   var LHeaderBg: TColor;
-  SCResolveColor(LHeaderStyle.Bg, Theme('tab.bar'), LHeaderBg);
+  ResolveStyleColor(LHeaderStyle.Bg, Theme('tab.bar'), LHeaderBg);
   var LHeaderFg: TColor;
-  SCResolveColor(LHeaderStyle.Fg, Theme('text.secondary'), LHeaderFg);
+  ResolveStyleColor(LHeaderStyle.Fg, Theme('text.secondary'), LHeaderFg);
   var LHeaderBorder: TColor;
-  SCResolveColor(LHeaderStyle.BorderColor, Theme('border'), LHeaderBorder);
+  ResolveStyleColor(LHeaderStyle.BorderColor, Theme('border'), LHeaderBorder);
 
   var LLineStyle := ResolvedPartStyle('line', ssNormal);
   var LLineColor: TColor;
-  SCResolveColor(LLineStyle.BorderColor, Theme('border'), LLineColor);
+  ResolveStyleColor(LLineStyle.BorderColor, Theme('border'), LLineColor);
 
   var LSelStyle := ResolvedPartStyle('item', ssSelected);
   var LSelBg: TColor;
-  SCResolveColor(LSelStyle.Bg, Theme('accent'), LSelBg);
+  ResolveStyleColor(LSelStyle.Bg, Theme('accent'), LSelBg);
 
   { 포커스가 없을 때 선택 강조를 죽인다(Windows 표준). 주의: 그대로 진하면 키보드가 지금 어디로
     가는지 알 수 없고, 탭으로 들어와도 화면이 달라지지 않는다. 지우지는 않는다 —
@@ -1470,15 +1470,15 @@ begin
 
   var LHoverStyle := ResolvedPartStyle('item', ssHover);
   var LHoverBg: TColor;
-  SCResolveColor(LHoverStyle.Bg, Theme('border'), LHoverBg);
+  ResolveStyleColor(LHoverStyle.Bg, Theme('border'), LHoverBg);
 
   var LKeyStyle := ResolvedPartStyle('key', ssNormal);
   var LKeyFg: TColor;
-  SCResolveColor(LKeyStyle.Fg, Theme('text.secondary'), LKeyFg);
+  ResolveStyleColor(LKeyStyle.Fg, Theme('text.secondary'), LKeyFg);
 
   var LValueStyle := ResolvedPartStyle('value', ssNormal);
   var LValueFg: TColor;
-  SCResolveColor(LValueStyle.Fg, Theme('text'), LValueFg);
+  ResolveStyleColor(LValueStyle.Fg, Theme('text'), LValueFg);
 
   { 헤더 — 순번 열이 켜져 있으면 맨 왼쪽에 '#' 열이 하나 더 붙는다. }
   var LNumW := NumWidth;

@@ -214,9 +214,9 @@ initialization
   ActionsResStrings[3].Res := @SEdAct_Undo; ActionsResStrings[3].Name := 'SEdAct_Undo';
   ActionsResStrings[4].Res := @SEdAct_Redo; ActionsResStrings[4].Name := 'SEdAct_Redo';
   ActionsResStrings[5].Res := @SEdAct_SelectAll; ActionsResStrings[5].Name := 'SEdAct_SelectAll';
-  SCRegisterResStrings('Vcl.TextEditor.Actions', ActionsResStrings);
+  RegisterLangStrings('Vcl.TextEditor.Actions', ActionsResStrings);
 
 finalization
-  SCUnregisterResStrings(ActionsResStrings);
+  UnregisterLangStrings(ActionsResStrings);
 
 end.

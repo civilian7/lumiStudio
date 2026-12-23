@@ -194,7 +194,7 @@ type
     ///   실행 중인 쿼리를 중단합니다.
     /// </summary>
     /// <remarks>
-    ///   FHandle(primary) 접근과 SCODBC_Cancel 호출은 핸들 락(FHandleLock)으로
+    ///   FHandle(primary) 접근과 LumiOdbc_Cancel 호출은 핸들 락(FHandleLock)으로
     ///   보호되어 Close 와 직렬화됩니다 — 해제된 핸들 cancel 로 인한
     ///   use-after-free 가 차단됩니다. 메타데이터 조회(GetTables/GetColumns 등)는
     ///   AcquireMetaHandle/ReleaseMetaHandle 쌍으로 사용 구간을 표시해
@@ -238,7 +238,7 @@ const
     Close/애플리케이션 종료가 무기한 멎는 것을 막기 위함이다. 상한 초과 시에도
     native close 는 강제 진행되므로, 그 경우 in-flight 호출측은 stale-handle
     오류를 받을 수 있다(완화이지 완전한 차단이 아님 — I-3 백로그 참조). }
-  SC_ODBC_CLOSE_DRAIN_TIMEOUT_MS = 5000;
+  ODBC_CLOSE_DRAIN_TIMEOUT_MS = 5000;
 
 {$REGION 'TOdbcDatabase'}
 
@@ -404,14 +404,14 @@ begin
 
   { native open 은 락 밖에서 수행하고(블로킹 가능), 성공한 핸들만 락 안에서 게시한다. }
   LHandle := nil;
-  LRC := SCODBC_Open(PWideChar(AURI), LHandle);
-  if LRC <> SCODBC_OK then
+  LRC := LumiOdbc_Open(PWideChar(AURI), LHandle);
+  if LRC <> LumiOdbc_OK then
   begin
     LMsg := '';
     if LHandle <> nil then
     begin
-      LMsg := SCODBC_GetErrorMessage(LHandle);
-      SCODBC_Close(LHandle);
+      LMsg := LumiOdbc_GetErrorMessage(LHandle);
+      LumiOdbc_Close(LHandle);
     end;
 
     if LMsg = '' then
@@ -427,16 +427,16 @@ begin
     FConnectionURI := AURI;
 
   { Meta handle for metadata queries — failure is non-fatal }
-  { 주의: 메타 연결은 URI 에 meta=1 일 때만 연다(SCDbUriWantsMeta) — 기본은 연결 하나다.
+  { 주의: 메타 연결은 URI 에 meta=1 일 때만 연다(DbUriWantsMeta) — 기본은 연결 하나다.
     없으면 메타데이터 조회가 주 연결로 간다(GetMetaHandle 폴백). }
   LMeta := nil;
-  if SCDbUriWantsMeta(AURI) then
+  if DbUriWantsMeta(AURI) then
   begin
-    if SCODBC_Open(PWideChar(AURI), LMeta) <> SCODBC_OK then
+    if LumiOdbc_Open(PWideChar(AURI), LMeta) <> LumiOdbc_OK then
     begin
       if LMeta <> nil then
       begin
-        SCODBC_Close(LMeta);
+        LumiOdbc_Close(LMeta);
         LMeta := nil;
       end;
 
@@ -458,7 +458,7 @@ begin
     버전 검사는 비치명적이므로 예외 발생 시 로깅만 하고 연결은 유지한다
     (이미 열린 primary/메타 핸들 누수 방지 — Open 실패로 오인되지 않게 함). }
   try
-    var LRaw := string(SCODBC_ServerVersion(FHandle));
+    var LRaw := string(LumiOdbc_ServerVersion(FHandle));
     if (Pos('SQL Server', LRaw) > 0) or (Pos('Microsoft', LRaw) > 0) then
     begin
       TDialectVersionPolicy.NotifyIfBelowMin('mssql', LRaw);
@@ -496,11 +496,11 @@ begin
   { AcquireMetaHandle~ReleaseMetaHandle 구간(진행 중인 메타 조회)이 끝나길
     대기한다 — I-3 완화: 완전한 차단(native pin)은 아니고, 이 유닛 내부에서
     Acquire/Release 쌍을 지키는 호출부에 한해 native close 와의 use-after-free
-    창을 좁힌다. 상한(SC_ODBC_CLOSE_DRAIN_TIMEOUT_MS) 초과 시에는 대기를
+    창을 좁힌다. 상한(ODBC_CLOSE_DRAIN_TIMEOUT_MS) 초과 시에는 대기를
     포기하고 강제로 native close 를 진행한다. }
   var LWaitStartTick := TThread.GetTickCount;
   while (TInterlocked.CompareExchange(FMetaBusy, 0, 0) <> 0) and
-        (TThread.GetTickCount - LWaitStartTick < SC_ODBC_CLOSE_DRAIN_TIMEOUT_MS) do
+        (TThread.GetTickCount - LWaitStartTick < ODBC_CLOSE_DRAIN_TIMEOUT_MS) do
   begin
     Sleep(5);
   end;
@@ -513,13 +513,13 @@ begin
     LMeta := FMetaHandle;
     FMetaHandle := nil;
     if LMeta <> nil then
-      SCODBC_Close(LMeta);
+      LumiOdbc_Close(LMeta);
 
     LHandle := FHandle;
     FHandle := nil;
     if LHandle <> nil then
     begin
-      SCODBC_Close(LHandle);
+      LumiOdbc_Close(LHandle);
       FConnectionURI := '';
     end;
 
@@ -535,11 +535,11 @@ var
   LRC: Integer;
 begin
   if FHandle = nil then
-    raise EOdbcError.Create(SCODBC_MISUSE, 'Database not connected');
+    raise EOdbcError.Create(LumiOdbc_MISUSE, 'Database not connected');
 
-  LRC := SCODBC_Execute(FHandle, PWideChar(ASQL));
-  if LRC <> SCODBC_OK then
-    raise EOdbcError.Create(LRC, SCODBC_GetErrorMessage(FHandle));
+  LRC := LumiOdbc_Execute(FHandle, PWideChar(ASQL));
+  if LRC <> LumiOdbc_OK then
+    raise EOdbcError.Create(LRC, LumiOdbc_GetErrorMessage(FHandle));
 
   { DDL 이면 스키마 캐시 무효화 — Connection 계층에서도 별도 검사한다. }
   if TConnectionCommon.IsDDLStatement(ASQL) then
@@ -551,7 +551,7 @@ begin
   if FHandle = nil then
     Exit('');
 
-  Result := SCODBC_GetErrorMessage(FHandle);
+  Result := LumiOdbc_GetErrorMessage(FHandle);
 end;
 
 function TOdbcDatabase.GetTables: TArray<TNavTableInfo>;
@@ -578,7 +578,7 @@ begin
         try
           { 무캐스트 base 로 받아 try..finally 해제 보장 후 타입 검사 (배열 아닌 응답에
             'as TJsonArray' 하드캐스트 시 캐스트 예외로 파싱 객체 누수 — 형제 엔진과 동일 패턴) }
-          var LBase := TJsonBaseObject.Parse(CallMetaAPI(LMetaHandle, @SCODBC_GetTables));
+          var LBase := TJsonBaseObject.Parse(CallMetaAPI(LMetaHandle, @LumiOdbc_GetTables));
           if not (LBase is TJsonArray) then
           begin
             LBase.Free;
@@ -631,7 +631,7 @@ begin
 
       try
         try
-          var LBase := TJsonBaseObject.Parse(CallMetaAPI(LMetaHandle, @SCODBC_GetColumns, ATable));
+          var LBase := TJsonBaseObject.Parse(CallMetaAPI(LMetaHandle, @LumiOdbc_GetColumns, ATable));
           if not (LBase is TJsonArray) then
           begin
             LBase.Free;
@@ -691,7 +691,7 @@ begin
 
       try
         try
-          var LBase := TJsonBaseObject.Parse(CallMetaAPI(LMetaHandle, @SCODBC_GetIndexes, ATable));
+          var LBase := TJsonBaseObject.Parse(CallMetaAPI(LMetaHandle, @LumiOdbc_GetIndexes, ATable));
           if not (LBase is TJsonArray) then
           begin
             LBase.Free;
@@ -750,7 +750,7 @@ begin
 
       try
         try
-          var LBase := TJsonBaseObject.Parse(CallMetaAPI(LMetaHandle, @SCODBC_GetForeignKeys, ATable));
+          var LBase := TJsonBaseObject.Parse(CallMetaAPI(LMetaHandle, @LumiOdbc_GetForeignKeys, ATable));
           if not (LBase is TJsonArray) then
           begin
             LBase.Free;
@@ -806,7 +806,7 @@ begin
 
       try
         try
-          var LBase := TJsonBaseObject.Parse(CallMetaAPI(LMetaHandle, @SCODBC_GetTriggers, ATable));
+          var LBase := TJsonBaseObject.Parse(CallMetaAPI(LMetaHandle, @LumiOdbc_GetTriggers, ATable));
           if not (LBase is TJsonArray) then
           begin
             LBase.Free;
@@ -854,7 +854,7 @@ begin
 
   try
     try
-      Result := CallMetaAPI(LMetaHandle, @SCODBC_GetTableSQL, ATable);
+      Result := CallMetaAPI(LMetaHandle, @LumiOdbc_GetTableSQL, ATable);
     except
       on E: Exception do
       begin
@@ -888,7 +888,7 @@ begin
 
       try
         try
-          var LJSON := CallMetaAPI(LMetaHandle, @SCODBC_GetTableInfo, ATable, SC_META_BUF_LARGE);
+          var LJSON := CallMetaAPI(LMetaHandle, @LumiOdbc_GetTableInfo, ATable, META_BUF_LARGE);
           if LJSON = '' then
             Exit;
 
@@ -966,12 +966,12 @@ var
 begin
   { Cancel 의 핸들 접근도 같은 락으로 보호 — Close 가 핸들을 떼어내고 native
     close 하는 사이에 이미 해제된 FHandle 을 cancel 하는 레이스를 차단한다.
-    native SCODBC_Cancel 호출까지 락 안에서 수행해 Close 와 직렬화한다. }
+    native LumiOdbc_Cancel 호출까지 락 안에서 수행해 Close 와 직렬화한다. }
   FHandleLock.Enter;
   try
     LHandle := FHandle;
     if LHandle <> nil then
-      SCODBC_Cancel(LHandle);
+      LumiOdbc_Cancel(LHandle);
   finally
     FHandleLock.Leave;
   end;

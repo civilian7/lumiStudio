@@ -738,7 +738,7 @@ end;
 
 procedure TDbTreeListDataLink.DataSetChanged;
 begin
-  if SCIsScanEcho(DataSet) then
+  if IsScanEcho(DataSet) then
   begin
     Exit;
   end;
@@ -1000,7 +1000,7 @@ begin
   // ctBoolean 은 빈값을 NULL 이 아니라 False 로 저장(체크박스 미체크 = False).
   if AColumnType = ctBoolean then
   begin
-    SCFieldSetBoolean(AField, SameText(AText, 'True') or (AText = '1') or SameText(AText, 'Y'));
+    FieldSetBoolean(AField, SameText(AText, 'True') or (AText = '1') or SameText(AText, 'Y'));
     Exit;
   end;
 
@@ -1739,7 +1739,7 @@ end;
 
 procedure TDbVertGridDataLink.DataSetChanged;
 begin
-  if SCIsScanEcho(DataSet) then
+  if IsScanEcho(DataSet) then
   begin
     Exit;
   end;

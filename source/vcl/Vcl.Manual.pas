@@ -140,14 +140,14 @@ const
   ///   주의: 제품 이름이 박힌 유일한 자리다. 다른 이름으로 배포하는 앱은
   ///   <see cref="TManual.ViewerPath"/> 로 직접 지정하면 된다.
   /// </remarks>
-  SC_MANUAL_VIEWER_EXE = 'LumiHelpViewer.exe';
+  MANUAL_VIEWER_EXE = 'LumiHelpViewer.exe';
 
   /// <summary>인스턴스 열쇠로 만드는 창 클래스 이름의 앞머리.</summary>
   /// <remarks>
   ///   주의: 뷰어 exe 이름과 같이 둔다 — 창 클래스는 사용자에게 안 보이지만, Spy++ 로 창을
   ///   뒤질 때 이름이 어긋나 있으면 <b>어느 프로세스의 창인지 헷갈린다</b>.
   /// </remarks>
-  SC_MANUAL_IPC_CLASS_PREFIX = 'LumiHelpViewerIPC_';
+  MANUAL_IPC_CLASS_PREFIX = 'LumiHelpViewerIPC_';
 
 resourcestring
   SManualAnchorMapReadFailedFormat = '설명서 앵커 맵을 읽지 못했습니다: %s';
@@ -189,7 +189,7 @@ var
 
 { 뷰어에 넘길 배색 이름. 색 하나하나를 넘기지 않는다 — 페이지 쪽 배색은 material 의
   두 갈래(light/slate)뿐이고, 그 둘 중 어느 쪽인지만 알면 된다. }
-function SCManualThemeName: string;
+function ManualThemeName: string;
 begin
   if IsDarkTheme then
   begin
@@ -204,7 +204,7 @@ end;
 { 폼 클래스 이름 -> 설명서 앵커. 없으면 빈 문자열(첫 장을 연다 — 오류가 아니다).
   주의: 파일이 없거나 깨져도 예외를 올리지 않는다. F1 이 눌린 자리에서 오류 창이 뜨는 것보다
   첫 장이라도 열리는 편이 낫다. }
-function SCManualAnchorForForm(const AFormClass: string): string;
+function ManualAnchorForForm(const AFormClass: string): string;
 begin
   Result := '';
 
@@ -483,7 +483,7 @@ begin
 
   { 주의: exe 옆을 먼저 본다 — 배포물은 거기 함께 놓인다(설명서 빌드가 복사한다).
     개발 기계에서는 라이브러리 출력 폴더에만 있을 수 있어 그다음으로 본다. }
-  Result := TPath.Combine(ExtractFilePath(ParamStr(0)), SC_MANUAL_VIEWER_EXE);
+  Result := TPath.Combine(ExtractFilePath(ParamStr(0)), MANUAL_VIEWER_EXE);
 
   if TFile.Exists(Result) then
   begin
@@ -494,7 +494,7 @@ begin
 
   if LEnv <> '' then
   begin
-    Result := TPath.Combine(LEnv, SC_MANUAL_VIEWER_EXE);
+    Result := TPath.Combine(LEnv, MANUAL_VIEWER_EXE);
 
     if TFile.Exists(Result) then
     begin
@@ -510,7 +510,7 @@ end;
 class procedure TManual.Send(const ARequest: TManualRequest);
 begin
   { ①이미 뜬 뷰어가 있나 — 창 클래스에 인스턴스 열쇠가 박혀 있어 정확히 그것만 찾는다. }
-  var LClass := SC_MANUAL_IPC_CLASS_PREFIX + ARequest.InstanceKey;
+  var LClass := MANUAL_IPC_CLASS_PREFIX + ARequest.InstanceKey;
   var LHwnd := Winapi.Windows.FindWindow(PChar(LClass), nil);
 
   if LHwnd <> 0 then
@@ -591,7 +591,7 @@ begin
   LRequest.Title := ProductTitle;
 
   { 앱의 지금 배색을 그대로 물려준다 — 어두운 앱에서 흰 설명서가 튀어 나오지 않게. }
-  LRequest.Theme := SCManualThemeName;
+  LRequest.Theme := ManualThemeName;
 
   if Assigned(Application.MainForm) and Application.MainForm.HandleAllocated then
   begin
@@ -611,7 +611,7 @@ begin
   LRequest.Lang := Lang;
   LRequest.Keyword := AKeyword;
   LRequest.Title := ProductTitle;
-  LRequest.Theme := SCManualThemeName;
+  LRequest.Theme := ManualThemeName;
 
   if Assigned(Application.MainForm) and Application.MainForm.HandleAllocated then
   begin
@@ -629,7 +629,7 @@ begin
     Exit;
   end;
 
-  Show(SCManualAnchorForForm(AForm.ClassName));
+  Show(ManualAnchorForForm(AForm.ClassName));
 end;
 {$ENDREGION}
 
@@ -643,11 +643,11 @@ initialization
   ManualResStrings[3].Res := @SManualNoViewerOpenBrowser; ManualResStrings[3].Name := 'SManualNoViewerOpenBrowser';
   ManualResStrings[4].Res := @SManualOpenFormat; ManualResStrings[4].Name := 'SManualOpenFormat';
   ManualResStrings[5].Res := @SManualFindFormat; ManualResStrings[5].Name := 'SManualFindFormat';
-  SCRegisterResStrings('Vcl.Manual', ManualResStrings);
+  RegisterLangStrings('Vcl.Manual', ManualResStrings);
   { 비어 있지만 지울 수 없다 — 델파이는 initialization 없는 finalization 을 거부한다. }
 
 finalization
   FreeAndNil(GFormAnchors);
-  SCUnregisterResStrings(ManualResStrings);
+  UnregisterLangStrings(ManualResStrings);
 
 end.

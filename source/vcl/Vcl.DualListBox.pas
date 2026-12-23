@@ -695,7 +695,7 @@ procedure TDualListBox.DoPaintD2D(ACanvas: TD2DCanvas);
 begin
   { 시트가 값을 주면 그것을, 없으면 기존 테마 토큰 그대로(무회귀). }
   var LBg: TColor;
-  SCResolveColor(ResolvedStyle(ssNormal).Bg, Theme('bg'), LBg);
+  ResolveStyleColor(ResolvedStyle(ssNormal).Bg, Theme('bg'), LBg);
   D2D.Clear(LBg);
 
   if not FShowCaptions then

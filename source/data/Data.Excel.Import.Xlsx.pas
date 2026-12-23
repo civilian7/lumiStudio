@@ -79,7 +79,7 @@ type
 
 const
   /// <summary>한 번에 읽을 셀 수의 한도 — 넘으면 조용히 메모리를 삼키는 대신 실패한다.</summary>
-  SC_XLSX_MAX_CELLS = 4 * 1000 * 1000;
+  XLSX_MAX_CELLS = 4 * 1000 * 1000;
 
 implementation
 
@@ -127,7 +127,7 @@ begin
 
     var LRet := AProc(PWideChar(@LBuf[0]), LSize);
 
-    if LRet = SCXLSX_BUFFER_TOO_SMALL then
+    if LRet = XLSX_BUFFER_TOO_SMALL then
     begin
       LSize := LSize * 4;
       Continue;
@@ -147,16 +147,16 @@ class function TXlsxImport.CellText(ASheet: Pointer; ARow, ACol: Integer): strin
 begin
   Result := '';
 
-  var LKind := SCXLSX_GetCellType(ASheet, ARow, ACol);
-  if LKind = SCXLSX_CELL_EMPTY then
+  var LKind := XLSX_GetCellType(ASheet, ARow, ACol);
+  if LKind = XLSX_CELL_EMPTY then
   begin
     Exit;
   end;
 
   { 주의: 날짜만 값으로 푼다. 직렬 숫자를 그대로 내면 '45678' 이 되어 사람이 읽을 수 없다. }
-  if LKind = SCXLSX_CELL_DATE then
+  if LKind = XLSX_CELL_DATE then
   begin
-    var LSerial := SCXLSX_GetCellAsDate(ASheet, ARow, ACol);
+    var LSerial := XLSX_GetCellAsDate(ASheet, ARow, ACol);
     if LSerial > 0 then
     begin
       Result := DateTimeToStr(TDateTime(LSerial));
@@ -167,7 +167,7 @@ begin
   Result := HandleText(
     function(ABuf: PWideChar; ALen: Integer): Integer
     begin
-      Result := SCXLSX_GetCellAsString(ASheet, ARow, ACol, ABuf, ALen);
+      Result := XLSX_GetCellAsString(ASheet, ARow, ACol, ABuf, ALen);
     end);
 end;
 
@@ -178,7 +178,7 @@ begin
     raise EXlsxImportError.CreateFmt(SRes(@SXlsxFileNotFound), [AFileName]);
   end;
 
-  Result := SCXLSX_Open(PWideChar(AFileName));
+  Result := XLSX_Open(PWideChar(AFileName));
 
   if Result = nil then
   begin
@@ -186,7 +186,7 @@ begin
     var LReason := HandleText(
       function(ABuf: PWideChar; ALen: Integer): Integer
       begin
-        Result := SCXLSX_GetLastError(nil, ABuf, ALen);
+        Result := XLSX_GetLastError(nil, ABuf, ALen);
       end);
 
     if LReason <> '' then
@@ -204,7 +204,7 @@ begin
 
   var LBook := OpenBook(AFileName);
   try
-    var LCount := SCXLSX_GetSheetCount(LBook);
+    var LCount := XLSX_GetSheetCount(LBook);
     if LCount <= 0 then
     begin
       Exit;
@@ -216,11 +216,11 @@ begin
       Result[I] := HandleText(
         function(ABuf: PWideChar; ALen: Integer): Integer
         begin
-          Result := SCXLSX_GetSheetName(LBook, I, ABuf, ALen);
+          Result := XLSX_GetSheetName(LBook, I, ABuf, ALen);
         end);
     end;
   finally
-    SCXLSX_Close(LBook);
+    XLSX_Close(LBook);
   end;
 end;
 
@@ -231,7 +231,7 @@ begin
 
   var LBook := OpenBook(AFileName);
   try
-    var LSheet := SCXLSX_OpenSheet(LBook, ASheetIndex);
+    var LSheet := XLSX_OpenSheet(LBook, ASheetIndex);
     if LSheet = nil then
     begin
       raise EXlsxImportError.CreateFmt(SRes(@SXlsxSheetNotFound), [IntToStr(ASheetIndex)]);
@@ -241,12 +241,12 @@ begin
       Result.Name := HandleText(
         function(ABuf: PWideChar; ALen: Integer): Integer
         begin
-          Result := SCXLSX_GetSheetName(LBook, ASheetIndex, ABuf, ALen);
+          Result := XLSX_GetSheetName(LBook, ASheetIndex, ABuf, ALen);
         end);
 
       var LRows := 0;
       var LCols := 0;
-      if SCXLSX_GetSheetDimension(LSheet, LRows, LCols) <> SCXLSX_OK then
+      if XLSX_GetSheetDimension(LSheet, LRows, LCols) <> XLSX_OK then
       begin
         Exit;
       end;
@@ -256,7 +256,7 @@ begin
         Exit;
       end;
 
-      if Int64(LRows) * LCols > SC_XLSX_MAX_CELLS then
+      if Int64(LRows) * LCols > XLSX_MAX_CELLS then
       begin
         raise EXlsxImportError.CreateFmt(SRes(@SXlsxTooManyCells), [LRows, LCols]);
       end;
@@ -275,7 +275,7 @@ begin
         end;
       end;
 
-      var LMerges := SCXLSX_GetMergedCellCount(LSheet);
+      var LMerges := XLSX_GetMergedCellCount(LSheet);
       if LMerges > 0 then
       begin
         SetLength(Result.Merges, LMerges);
@@ -288,7 +288,7 @@ begin
           var LR2 := 0;
           var LC2 := 0;
 
-          if SCXLSX_GetMergedCell(LSheet, I, LR1, LC1, LR2, LC2) <> SCXLSX_OK then
+          if XLSX_GetMergedCell(LSheet, I, LR1, LC1, LR2, LC2) <> XLSX_OK then
           begin
             Continue;
           end;
@@ -303,10 +303,10 @@ begin
         SetLength(Result.Merges, LKept);
       end;
     finally
-      SCXLSX_CloseSheet(LSheet);
+      XLSX_CloseSheet(LSheet);
     end;
   finally
-    SCXLSX_Close(LBook);
+    XLSX_Close(LBook);
   end;
 end;
 
@@ -335,9 +335,9 @@ initialization
   XlsxResStrings[2].Res := @SXlsxFileNotFound; XlsxResStrings[2].Name := 'SXlsxFileNotFound';
   XlsxResStrings[3].Res := @SXlsxSheetNotFound; XlsxResStrings[3].Name := 'SXlsxSheetNotFound';
   XlsxResStrings[4].Res := @SXlsxTooManyCells; XlsxResStrings[4].Name := 'SXlsxTooManyCells';
-  SCRegisterResStrings('Data.Excel.Import.Xlsx', XlsxResStrings);
+  RegisterLangStrings('Data.Excel.Import.Xlsx', XlsxResStrings);
 
 finalization
-  SCUnregisterResStrings(XlsxResStrings);
+  UnregisterLangStrings(XlsxResStrings);
 
 end.

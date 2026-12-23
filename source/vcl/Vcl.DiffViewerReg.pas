@@ -35,11 +35,11 @@ end;
 
 initialization
   Descriptions[0].Res := @SDiffViewerDescription; Descriptions[0].Name := 'SDiffViewerDescription';
-  SCRegisterResStrings('Vcl.DiffViewerReg', Descriptions);
+  RegisterLangStrings('Vcl.DiffViewerReg', Descriptions);
 
 finalization
   { the strings live in this package: off the registries before it is unloaded }
   UnregisterComponentDescription(Vcl.TextEditor.DiffViewer.TDiffViewer);
-  SCUnregisterResStrings(Descriptions);
+  UnregisterLangStrings(Descriptions);
 
 end.

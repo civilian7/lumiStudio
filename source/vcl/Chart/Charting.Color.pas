@@ -157,7 +157,7 @@ begin
   end;
 
   var LA := Cardinal(Round(AColor.A * LF));
-  Result := SCArgb((AColor.Value and $00FFFFFF) or (LA shl 24));
+  Result := Argb((AColor.Value and $00FFFFFF) or (LA shl 24));
 end;
 
 function ContrastText(AColor: TChartColor): TChartColor;
@@ -165,11 +165,11 @@ begin
   var LLum := 0.299 * AColor.R + 0.587 * AColor.G + 0.114 * AColor.B;
   if LLum > 150 then
   begin
-    Result := SCArgb($FF303030);
+    Result := Argb($FF303030);
   end
   else
   begin
-    Result := SCArgb($FFFFFFFF);
+    Result := Argb($FFFFFFFF);
   end;
 end;
 
@@ -189,12 +189,12 @@ begin
   var LR := Cardinal(Round(Min(255.0, AColor.R * LF)));
   var LG := Cardinal(Round(Min(255.0, AColor.G * LF)));
   var LB := Cardinal(Round(Min(255.0, AColor.B * LF)));
-  Result := SCArgb(LA or (LR shl 16) or (LG shl 8) or LB);
+  Result := Argb(LA or (LR shl 16) or (LG shl 8) or LB);
 end;
 
 function MakeRgb(AR, AG, AB: Byte): TChartColor;
 begin
-  Result := SCArgb($FF000000 or (Cardinal(AR) shl 16) or (Cardinal(AG) shl 8) or AB);
+  Result := Argb($FF000000 or (Cardinal(AR) shl 16) or (Cardinal(AG) shl 8) or AB);
 end;
 
 function InterpStops(const AStops: array of TChartColorStop; AT: Double): TChartColor;
@@ -202,13 +202,13 @@ begin
   // 빈 정지점 배열 방어 — AStops[0] 접근 전 검사(릴리스에서 범위 밖 읽기 방지)
   if Length(AStops) = 0 then
   begin
-    Exit(SCArgb($FF000000));
+    Exit(Argb($FF000000));
   end;
 
   // 결측은 칠하지 않는다 — NaN 은 모든 비교가 거짓이라 그대로 두면 마지막 정지점 색이 된다.
   if IsNan(AT) then
   begin
-    Exit(SCArgb($00000000));
+    Exit(Argb($00000000));
   end;
 
   var LT := EnsureRange(AT, 0, 1);
@@ -299,47 +299,47 @@ begin
   var LLower := LowerCase(LS);
   if LLower = 'red' then
   begin
-    Exit(SCArgb($FFFF0000));
+    Exit(Argb($FFFF0000));
   end;
 
   if LLower = 'green' then
   begin
-    Exit(SCArgb($FF008000));
+    Exit(Argb($FF008000));
   end;
 
   if LLower = 'blue' then
   begin
-    Exit(SCArgb($FF0000FF));
+    Exit(Argb($FF0000FF));
   end;
 
   if LLower = 'black' then
   begin
-    Exit(SCArgb($FF000000));
+    Exit(Argb($FF000000));
   end;
 
   if LLower = 'white' then
   begin
-    Exit(SCArgb($FFFFFFFF));
+    Exit(Argb($FFFFFFFF));
   end;
 
   if LLower = 'orange' then
   begin
-    Exit(SCArgb($FFFFA500));
+    Exit(Argb($FFFFA500));
   end;
 
   if LLower = 'gray' then
   begin
-    Exit(SCArgb($FF808080));
+    Exit(Argb($FF808080));
   end;
 
   if LLower = 'grey' then
   begin
-    Exit(SCArgb($FF808080));
+    Exit(Argb($FF808080));
   end;
 
   if LLower = 'transparent' then
   begin
-    Exit(SCArgb($00000000));
+    Exit(Argb($00000000));
   end;
 
   // #rgb / #rgba / #rrggbb / #rrggbbaa
@@ -384,7 +384,7 @@ begin
       end;
     end;
 
-    Exit(SCArgb((Cardinal(LA) shl 24) or (Cardinal(LR) shl 16) or (Cardinal(LG) shl 8) or Cardinal(LB)));
+    Exit(Argb((Cardinal(LA) shl 24) or (Cardinal(LR) shl 16) or (Cardinal(LG) shl 8) or Cardinal(LB)));
   end;
 
   // rgb(...) / rgba(...) — 쉼표 꼴과 CSS4 공백 꼴(rgb(255 0 0 / 50%)), 채널의 백분율·소수
@@ -434,7 +434,7 @@ begin
           LCh[3] := Round(ClampChannel(LAlpha, 0, 1) * 255);
         end;
 
-        Exit(SCArgb((Cardinal(LCh[3]) shl 24) or (Cardinal(LCh[0]) shl 16)
+        Exit(Argb((Cardinal(LCh[3]) shl 24) or (Cardinal(LCh[0]) shl 16)
           or (Cardinal(LCh[1]) shl 8) or Cardinal(LCh[2])));
       end;
     end;

@@ -43,10 +43,10 @@ type
     /// <param name="AKeymapName">기준 배치 이름. 이 창은 배치를 고르지 않으므로 그대로 돌아온다.</param>
     /// <returns>확인을 눌렀으면 True. 그때만 전역 재정의가 바뀐다.</returns>
     /// <remarks>
-    ///   주의: <b>편집기에 얹는 것은 부른 쪽의 몫이다</b> — <c>SCEditorKeymapApply</c> 를 부른다.
-    ///   저장도 마찬가지다(<c>SCEditorKeymapOverrideText</c> 를 앱 설정에 넣는다).
+    ///   주의: <b>편집기에 얹는 것은 부른 쪽의 몫이다</b> — <c>EditorKeymapApply</c> 를 부른다.
+    ///   저장도 마찬가지다(<c>EditorKeymapOverrideText</c> 를 앱 설정에 넣는다).
     ///   주의: 들어갈 때의 재정의는 <b>전역에 이미 실려 있는 것</b>을 읽어 온다 — 앱이 기동에서
-    ///   <c>SCEditorKeymapSetOverrideText</c> 로 넣어 두었을 것이다.
+    ///   <c>EditorKeymapSetOverrideText</c> 로 넣어 두었을 것이다.
     /// </remarks>
     class function Execute(var AKeymapName: string): Boolean; static;
   end;
@@ -119,7 +119,7 @@ begin
   var LDlg := TEditorKeymapDialog.CreateNew(nil);
   try
     { 주의: <b>받은 배치를 그대로 쓴다</b> — 고르는 일은 부르는 쪽(설정 창)의 몫이다.
-      빈 이름은 <c>SCEditorKeymapApply</c> 가 기본 배치로 읽는다. }
+      빈 이름은 <c>EditorKeymapApply</c> 가 기본 배치로 읽는다. }
     LDlg.FEditor.KeymapName := AKeymapName;
     LDlg.FEditor.LoadOverrides;
 
@@ -136,9 +136,9 @@ var
 
 initialization
   KeymapDialogResStrings[0].Res := @SKmTitle; KeymapDialogResStrings[0].Name := 'SKmTitle';
-  SCRegisterResStrings('Vcl.TextEditor.KeymapDialog', KeymapDialogResStrings);
+  RegisterLangStrings('Vcl.TextEditor.KeymapDialog', KeymapDialogResStrings);
 
 finalization
-  SCUnregisterResStrings(KeymapDialogResStrings);
+  UnregisterLangStrings(KeymapDialogResStrings);
 
 end.

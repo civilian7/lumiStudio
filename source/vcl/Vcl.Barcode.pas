@@ -37,7 +37,7 @@ const
   ///   단위로 블록마다 한도가 있는데, 로고는 오류를 흩뿌리지 않고 <b>한 덩어리로 뭉쳐</b>
   ///   특정 블록을 통째로 날린다. 인터리빙이 완화해 주지만 한계가 있다.
   /// </remarks>
-  SC_BARCODE_LOGO_SAFE_COVERAGE = 0.20;
+  BARCODE_LOGO_SAFE_COVERAGE = 0.20;
 
   /// <summary>모듈과 배경 사이에 요구되는 최소 명암비.</summary>
   /// <remarks>
@@ -46,7 +46,7 @@ const
   ///   WCAG 본문 대비 기준과 같은 4.5:1 을 쓴다 — 별도 QR 규격 수치가 아니라, 업계가
   ///   공통으로 권하는 값이다. 검정/흰색은 21:1 로 여유가 크다.
   /// </remarks>
-  SC_BARCODE_MIN_CONTRAST = 4.5;
+  BARCODE_MIN_CONTRAST = 4.5;
 
 type
   /// <summary>
@@ -146,7 +146,7 @@ type
     ///   검정/흰색이면 21, 같은 색이면 1 이다.
     /// </remarks>
     property ContrastRatio: Single read GetContrastRatio;
-    /// <summary>명암비가 <c>SC_BARCODE_MIN_CONTRAST</c> 미만인지.</summary>
+    /// <summary>명암비가 <c>BARCODE_MIN_CONTRAST</c> 미만인지.</summary>
     /// <remarks>
     ///   주의: 참이어도 그리기를 막지 않는다 — 실제 판독은 인쇄·조명·기기에 달려 있어
     ///   컨트롤이 단정할 수 없다. 호스트가 사용자에게 알릴 수 있게 노출만 한다.
@@ -165,7 +165,7 @@ type
     property RenderedModuleWidth: Single read FRenderedModuleWidth;
     /// <summary>로고(+여백)가 심볼 면적에서 차지하는 비율(0~1). 로고가 없으면 0.</summary>
     property LogoCoverage: Single read GetLogoCoverage;
-    /// <summary>로고 면적이 안전 상한(<c>SC_BARCODE_LOGO_SAFE_COVERAGE</c>)을 넘었는지.</summary>
+    /// <summary>로고 면적이 안전 상한(<c>BARCODE_LOGO_SAFE_COVERAGE</c>)을 넘었는지.</summary>
     /// <remarks>
     ///   주의: 넘어도 그리기를 막지 않는다 — 판독 여부는 리더·인쇄 품질·거리에 달려 있어
     ///   컨트롤이 단정할 수 없다. 호스트가 사용자에게 알릴 수 있게 노출만 한다.
@@ -410,7 +410,7 @@ implementation
 uses
   System.Math,
   Vcl.Barcode.Engine,
-  Vcl.BitmapRaster,   { SCRasterizeGraphic — 옮길 수 없는 GDI 가 모여 있는 자리 }
+  Vcl.BitmapRaster,   { RasterizeGraphic — 옮길 수 없는 GDI 가 모여 있는 자리 }
   System.Lang,
   System.Log,
   Vcl.Style,
@@ -429,12 +429,12 @@ const
   BARCODE_HRT_FONT = 'Consolas';
 
   { MaxiCode 육각형을 명목 크기의 몇 배로 그릴지. 1.0 이면 이웃과 맞닿아 뭉친다. }
-  SC_MAXICODE_HEX_INSET = 0.9;
+  MAXICODE_HEX_INSET = 0.9;
 
   { 육각형 정점 — 짧은/긴 반지름의 배수다. zint 의 육각형은 <b>뾰족한 위</b> 방향이다.
     주의: 유닛 상수로 둔다 — 타입 있는 배열은 인라인 const 로 선언할 수 없다. }
-  SC_MAXICODE_HEX_X: array[0..5] of Single = (0, 1, 1, 0, -1, -1);
-  SC_MAXICODE_HEX_Y: array[0..5] of Single = (-1, -0.5, 0.5, 1, 0.5, -0.5);
+  MAXICODE_HEX_X: array[0..5] of Single = (0, 1, 1, 0, -1, -1);
+  MAXICODE_HEX_Y: array[0..5] of Single = (-1, -0.5, 0.5, 1, 0.5, -0.5);
 
 {$REGION 'TBarcode'}
 
@@ -601,32 +601,32 @@ begin
   { 주의: 심볼로지 계열에 맞는 설정 객체가 있으면 그것이 Option1~3·Eci 의 원천이다.
     없으면 Options 레코드를 그대로 쓴다 — 그래야 Code128 계열의 Height·BorderWidth
     같은 값이 살아남는다. }
-  if SCBarcodeIsComposite(FSymbology) then
+  if BarcodeIsComposite(FSymbology) then
   begin
     Result := FComposite.ToOptions;
   end
   else
-  if SCBarcodeIsQRFamily(FSymbology) then
+  if BarcodeIsQRFamily(FSymbology) then
   begin
     Result := FQR.ToOptions;
   end
   else
-  if SCBarcodeIsPdf417Family(FSymbology) then
+  if BarcodeIsPdf417Family(FSymbology) then
   begin
     Result := FPdf417.ToOptions;
   end
   else
-  if SCBarcodeIsDataMatrixFamily(FSymbology) then
+  if BarcodeIsDataMatrixFamily(FSymbology) then
   begin
     Result := FDataMatrix.ToOptions;
   end
   else
-  if SCBarcodeIsAztecFamily(FSymbology) then
+  if BarcodeIsAztecFamily(FSymbology) then
   begin
     Result := FAztec.ToOptions;
   end
   else
-  if SCBarcodeIsMaxiCodeFamily(FSymbology) then
+  if BarcodeIsMaxiCodeFamily(FSymbology) then
   begin
     Result := FMaxiCode.ToOptions;
   end
@@ -755,7 +755,7 @@ end;
 
 function TBarcode.GetContrastTooLow: Boolean;
 begin
-  Result := GetContrastRatio < SC_BARCODE_MIN_CONTRAST;
+  Result := GetContrastRatio < BARCODE_MIN_CONTRAST;
 end;
 
 function TBarcode.GetLogoCoverage: Single;
@@ -773,7 +773,7 @@ end;
 
 function TBarcode.GetLogoCoverageExceeded: Boolean;
 begin
-  Result := GetLogoCoverage > SC_BARCODE_LOGO_SAFE_COVERAGE;
+  Result := GetLogoCoverage > BARCODE_LOGO_SAFE_COVERAGE;
 end;
 
 { TPicture 를 DrawPixels 가 받는 RGBA 배열로 옮긴다. 한 번 만들어 두고 로고가 바뀔 때만 다시 만든다. }
@@ -798,7 +798,7 @@ begin
 
   { 배경을 흰색으로 까는 까닭 — 알파가 없는 그림(BMP·JPEG)은 넷째 바이트가 0 으로 남아
     아래 RGBA 변환에서 통째로 투명해진다. }
-  var LBmp := SCRasterizeGraphic(FLogo.Graphic, FLogo.Width, FLogo.Height, clWhite);
+  var LBmp := RasterizeGraphic(FLogo.Graphic, FLogo.Width, FLogo.Height, clWhite);
   if LBmp = nil then
   begin
     Result := nil;
@@ -848,23 +848,23 @@ begin
 
     { 주의: Composite 는 언제나 GS1 이고 괄호 표기를 Composite.GS1Syntax 가 정한다 —
       여기서 다시 세우면 두 프로퍼티가 싸워, 어느 쪽을 고쳐도 안 듣는 자리가 생긴다. }
-    if FGS1 and not SCBarcodeIsComposite(FSymbology) then
+    if FGS1 and not BarcodeIsComposite(FSymbology) then
     begin
-      SCBarcodeSetGS1(LOpt, FGS1Syntax);
+      BarcodeSetGS1(LOpt, FGS1Syntax);
     end;
 
     { quiet zone 은 published 프로퍼티가 결정한다 — 두 비트가 동시에 서면 zint 가
       어느 쪽을 택할지 우리가 보증할 수 없으므로 반대 비트를 먼저 지운다. }
     LOpt.OutputOptions := LOpt.OutputOptions and
-      not (SC_BC_OUT_QUIET_ZONES or SC_BC_OUT_NO_QUIET_ZONES);
+      not (BC_OUT_QUIET_ZONES or BC_OUT_NO_QUIET_ZONES);
 
     if FQuietZones then
     begin
-      LOpt.OutputOptions := LOpt.OutputOptions or SC_BC_OUT_QUIET_ZONES;
+      LOpt.OutputOptions := LOpt.OutputOptions or BC_OUT_QUIET_ZONES;
     end
     else
     begin
-      LOpt.OutputOptions := LOpt.OutputOptions or SC_BC_OUT_NO_QUIET_ZONES;
+      LOpt.OutputOptions := LOpt.OutputOptions or BC_OUT_NO_QUIET_ZONES;
     end;
 
     { 주의: 로고를 얹으면 오류정정 여유가 필요하다. QR 기본은 약 7%뿐이라 그대로 두면
@@ -876,7 +876,7 @@ begin
     if FLogoAutoErrorLevel and HasLogo and (FSymbology = bcsQrcode) and
        (FQR.ErrorLevel = qelMedium) then
     begin
-      LOpt.Option1 := SC_BARCODE_QR_ECC[qelHigh];
+      LOpt.Option1 := BARCODE_QR_ECC[qelHigh];
     end;
 
     FGeometry := TBarcodeEngine.Encode(FSymbology, FData, LOpt);
@@ -884,7 +884,7 @@ begin
     if (not FGeometry.IsValid) and (FData <> '') then
     begin
       TLog.Instance.Warn(Format('바코드 인코딩 실패 [%s] "%s": %s',
-        [SCBarcodeName(FSymbology), FData, FGeometry.ErrorText]), 'Barcode');
+        [BarcodeName(FSymbology), FData, FGeometry.ErrorText]), 'Barcode');
     end;
 
     { 크기가 바뀌면 다시 판정해야 하므로 "너무 작다" 로그 래치도 같이 푼다. }
@@ -920,7 +920,7 @@ end;
 procedure TBarcode.DoPaintD2D(ACanvas: TD2DCanvas);
 begin
   var LBg: TColor;
-  SCResolveColor(ResolvedStyle(ssNormal).Bg, Theme('bg'), LBg);
+  ResolveStyleColor(ResolvedStyle(ssNormal).Bg, Theme('bg'), LBg);
   D2D.Clear(LBg);
 
   { 주의: 안티앨리어싱을 끈다. 바 경계가 회색으로 번지면 리더의 이진화가 모듈 폭을
@@ -1018,12 +1018,12 @@ begin
     정사각으로 고정하면 <b>PDF417 이 세로로 안 늘어난다</b> — 규격상 늘여도
     되는 것이 거부된다.
 
-    주의: 가르는 기준은 <c>SCBarcodeIsStacked</c> 다. <b>기하에서 행 높이를 재는 방법은
+    주의: 가르는 기준은 <c>BarcodeIsStacked</c> 다. <b>기하에서 행 높이를 재는 방법은
     쓰지 않는다</b> — <c>LGeo.Height</c> 에 HRT 띠·여백·테두리가 섞여 있어
     <c>Height / Rows</c> 가 1 보다 커지고, 행 수가 적은 매트릭스(DotCode 등)에서는
     그 몫이 PDF417 의 3 에 가까워져 <b>적층형으로 오분류</b>된다. }
   var LScaleY: Single;
-  if (LGeo.Rows > 1) and not SCBarcodeIsStacked(FSymbology) then
+  if (LGeo.Rows > 1) and not BarcodeIsStacked(FSymbology) then
   begin
     LScaleY := LScaleX;
     var LFitY := LAvailH / LGeo.Height;
@@ -1057,7 +1057,7 @@ begin
     begin
       FTooSmallLogged := True;
       TLog.Instance.Warn(Format(SRes(@SBarcodeTooSmall),
-        [Round(LAvailW), LGeo.Width, SCBarcodeName(FSymbology)]), 'Barcode');
+        [Round(LAvailW), LGeo.Width, BarcodeName(FSymbology)]), 'Barcode');
     end;
 
     Exit;
@@ -1184,14 +1184,14 @@ begin
 
     { 반지름은 <b>모듈 단위</b>로 잡아 두고 정점마다 방향을 옮긴다 — 그래야 회전해도
       육각형이 같이 돌아간다. 캔버스 픽셀로 먼저 바꾸면 90도에서 눕지 않는다. }
-    var LRX := LHex.Diameter / 2 * SC_MAXICODE_HEX_INSET;              // 짧은 반지름
-    var LRY := LHex.Diameter / 2 * 1.1547 * SC_MAXICODE_HEX_INSET;     // 긴 반지름
+    var LRX := LHex.Diameter / 2 * MAXICODE_HEX_INSET;              // 짧은 반지름
+    var LRY := LHex.Diameter / 2 * 1.1547 * MAXICODE_HEX_INSET;     // 긴 반지름
 
     ACanvas.BeginPath;
     for var V := 0 to 5 do
     begin
-      var LDX := SC_MAXICODE_HEX_X[V] * LRX;
-      var LDY := SC_MAXICODE_HEX_Y[V] * LRY;
+      var LDX := MAXICODE_HEX_X[V] * LRX;
+      var LDY := MAXICODE_HEX_Y[V] * LRY;
       var LPX := LCX + LKXX * LDX + LKXY * LDY;
       var LPY := LCY + LKYX * LDX + LKYY * LDY;
 
@@ -1435,7 +1435,7 @@ begin
   Result := Hint;
   if Result = '' then
   begin
-    Result := Format('%s 바코드', [SCBarcodeName(FSymbology)]);
+    Result := Format('%s 바코드', [BarcodeName(FSymbology)]);
   end;
 end;
 

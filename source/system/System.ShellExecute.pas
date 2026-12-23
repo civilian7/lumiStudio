@@ -1,5 +1,5 @@
 ﻿/// <summary>
-///   문서·URL·실행 파일을 셸에 넘겨 연결된 프로그램으로 엽니다(<c>SCShellExecute</c>).
+///   문서·URL·실행 파일을 셸에 넘겨 연결된 프로그램으로 엽니다(<c>ShellOpen</c>).
 /// </summary>
 /// <remarks>
 ///   Windows 셸의 것(동사·<c>SW_*</c>·소유 창)이라 rtl 이 아니라 rtlwinx 에 있습니다 — rtl 은 어느 OS 에서나 같은 소스다
@@ -38,7 +38,7 @@ type
   end;
 
   /// <summary>
-  ///   <c>SCShellExecute</c> 의 상세 결과. 성공 여부뿐 아니라 <b>왜 실패했는지</b>와
+  ///   <c>ShellOpen</c> 의 상세 결과. 성공 여부뿐 아니라 <b>왜 실패했는지</b>와
   ///   셸이 돌려준 원시 코드를 함께 담습니다.
   /// </summary>
   TShellExecuteResult = record
@@ -73,12 +73,12 @@ type
 ///   성공하면 32 를 넘는 인스턴스 핸들이다). 그 판정이 호출부마다 흩어져 있었고
 ///   더러는 아예 없었다. 이제 여기 한 곳에만 있다.</para>
 /// </remarks>
-function SCShellExecute(const ATarget: string; const AParams: string = '';
+function ShellOpen(const ATarget: string; const AParams: string = '';
   const ADirectory: string = ''; const AVerb: string = 'open';
   AShowCmd: Integer = SW_SHOWNORMAL; AOwner: HWND = 0): Boolean; overload;
 
 /// <summary>
-///   <c>SCShellExecute</c> 와 같되 <b>실패 사유</b>를 함께 돌려줍니다.
+///   <c>ShellOpen</c> 와 같되 <b>실패 사유</b>를 함께 돌려줍니다.
 /// </summary>
 /// <param name="ATarget">열 대상(파일 경로·URL 등).</param>
 /// <param name="AResult">결과 구분과 셸 원시 코드.</param>
@@ -88,7 +88,7 @@ function SCShellExecute(const ATarget: string; const AParams: string = '';
 /// <param name="AShowCmd">창 표시 방식(<c>SW_*</c>).</param>
 /// <param name="AOwner">오류 상자의 소유 창.</param>
 /// <returns>열기에 성공했으면 True.</returns>
-function SCShellExecute(const ATarget: string; out AResult: TShellExecuteResult;
+function ShellOpen(const ATarget: string; out AResult: TShellExecuteResult;
   const AParams: string = ''; const ADirectory: string = ''; const AVerb: string = 'open';
   AShowCmd: Integer = SW_SHOWNORMAL; AOwner: HWND = 0): Boolean; overload;
 
@@ -137,16 +137,16 @@ begin
   end;
 end;
 
-function SCShellExecute(const ATarget: string; const AParams: string;
+function ShellOpen(const ATarget: string; const AParams: string;
   const ADirectory: string; const AVerb: string;
   AShowCmd: Integer; AOwner: HWND): Boolean;
 var
   LResult: TShellExecuteResult;
 begin
-  Result := SCShellExecute(ATarget, LResult, AParams, ADirectory, AVerb, AShowCmd, AOwner);
+  Result := ShellOpen(ATarget, LResult, AParams, ADirectory, AVerb, AShowCmd, AOwner);
 end;
 
-function SCShellExecute(const ATarget: string; out AResult: TShellExecuteResult;
+function ShellOpen(const ATarget: string; out AResult: TShellExecuteResult;
   const AParams: string; const ADirectory: string; const AVerb: string;
   AShowCmd: Integer; AOwner: HWND): Boolean;
 
@@ -208,9 +208,9 @@ initialization
   ShellExecuteResStrings[2].Res := @SShellExecVirtualFolder; ShellExecuteResStrings[2].Name := 'SShellExecVirtualFolder';
   ShellExecuteResStrings[3].Res := @SShellExecFailed; ShellExecuteResStrings[3].Name := 'SShellExecFailed';
   ShellExecuteResStrings[4].Res := @SUtilsShellExecuteCodeFormat; ShellExecuteResStrings[4].Name := 'SUtilsShellExecuteCodeFormat';
-  SCRegisterResStrings('System.ShellExecute', ShellExecuteResStrings);
+  RegisterLangStrings('System.ShellExecute', ShellExecuteResStrings);
 
 finalization
-  SCUnregisterResStrings(ShellExecuteResStrings);
+  UnregisterLangStrings(ShellExecuteResStrings);
 
 end.

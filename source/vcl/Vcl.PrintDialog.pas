@@ -126,7 +126,7 @@ type
 ///   고른 프린터를 <c>Vcl.Printers.Printer</c> 에 반영한 뒤 돌아온다 —
 ///   <c>TPrintJob.Print</c> 가 인쇄를 시작하기 전에 부른다.
 /// </remarks>
-function SCPrintConfirmPrinter(AMaxPage: Integer; out AResult: TPrintResult): Boolean;
+function PrintConfirmPrinter(AMaxPage: Integer; out AResult: TPrintResult): Boolean;
 
 implementation
 
@@ -499,7 +499,7 @@ begin
   end;
 end;
 
-procedure SCApplyPrinterSetup(const ASetup: TPrinterSetupResult);
+procedure ApplyPrinterSetup(const ASetup: TPrinterSetupResult);
 begin
   if Printer.Printers.Count = 0 then
   begin
@@ -552,7 +552,7 @@ begin
   var LSetup := TPrinterSetupDialog.Execute;
   if LSetup.Confirmed then
   begin
-    SCApplyPrinterSetup(LSetup);
+    ApplyPrinterSetup(LSetup);
     UpdatePrinterInfo;
   end;
 end;
@@ -668,7 +668,7 @@ end;
 
 { 주의: 인쇄 잡(TPrintJob.Print)이 인쇄 직전에 부른다. 고른 프린터를 여기서 Printer 에
   반영한다 — 대화상자는 고른 값을 돌려줄 뿐 프린터를 바꾸지 않는다. }
-function SCPrintConfirmPrinter(AMaxPage: Integer; out AResult: TPrintResult): Boolean;
+function PrintConfirmPrinter(AMaxPage: Integer; out AResult: TPrintResult): Boolean;
 begin
   var LResult := TPrintDialog.Execute(AMaxPage);
   AResult := LResult;

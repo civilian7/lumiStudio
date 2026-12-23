@@ -732,9 +732,9 @@ var
 initialization
   SplitHostResStrings[0].Res := @STextEditorSplitNoEditor; SplitHostResStrings[0].Name := 'STextEditorSplitNoEditor';
   SplitHostResStrings[1].Res := @STextEditorSplitForeignGroup; SplitHostResStrings[1].Name := 'STextEditorSplitForeignGroup';
-  SCRegisterResStrings('Vcl.TextEditor.SplitHost', SplitHostResStrings);
+  RegisterLangStrings('Vcl.TextEditor.SplitHost', SplitHostResStrings);
 
 finalization
-  SCUnregisterResStrings(SplitHostResStrings);
+  UnregisterLangStrings(SplitHostResStrings);
 
 end.

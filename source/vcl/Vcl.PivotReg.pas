@@ -52,13 +52,13 @@ initialization
   Descriptions[0].Res := @SPivotGridDescription; Descriptions[0].Name := 'SPivotGridDescription';
   Descriptions[1].Res := @SPivotFieldListDescription; Descriptions[1].Name := 'SPivotFieldListDescription';
   Descriptions[2].Res := @SDbPivotLinkDescription; Descriptions[2].Name := 'SDbPivotLinkDescription';
-  SCRegisterResStrings('Vcl.PivotReg', Descriptions);
+  RegisterLangStrings('Vcl.PivotReg', Descriptions);
 
 finalization
   { the strings live in this package: off the registries before it is unloaded }
   UnregisterComponentDescription(Vcl.PivotGrid.TPivotGrid);
   UnregisterComponentDescription(Vcl.PivotFieldList.TPivotFieldList);
   UnregisterComponentDescription(Vcl.DbPivotLink.TDbPivotLink);
-  SCUnregisterResStrings(Descriptions);
+  UnregisterLangStrings(Descriptions);
 
 end.

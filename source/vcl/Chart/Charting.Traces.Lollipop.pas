@@ -51,7 +51,7 @@ begin
   end;
 
   var LMarkerColor := ATrace.Marker.Color;
-  if LMarkerColor = SCArgb(0) then
+  if LMarkerColor = Argb(0) then
   begin
     LMarkerColor := ATrace.Fill.Color;
   end;
@@ -69,7 +69,7 @@ begin
     var LCy := ACtx.YScale.Map(ATrace.Y[I]);
 
     var LDotColor := LMarkerColor;
-    if (I <= High(ATrace.Marker.ColorArray)) and (ATrace.Marker.ColorArray[I] <> SCArgb(0)) then
+    if (I <= High(ATrace.Marker.ColorArray)) and (ATrace.Marker.ColorArray[I] <> Argb(0)) then
     begin
       LDotColor := ATrace.Marker.ColorArray[I];
     end;

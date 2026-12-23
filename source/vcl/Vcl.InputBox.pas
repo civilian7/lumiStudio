@@ -117,7 +117,7 @@ begin
 
     { 푸터 }
     LFooter := TDialogFooter.Create(LContent, [dbOK, dbCancel]);
-    LFooter.OnClick := SCEvent(LFooter,
+    LFooter.OnClick := MapEvent(LFooter,
       procedure(AButton: TDialogButton)
       begin
         case AButton of

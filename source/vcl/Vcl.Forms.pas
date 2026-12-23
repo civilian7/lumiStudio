@@ -44,12 +44,12 @@ const
   ///   DoStartUp 호출을 위한 내부 메시지
   /// </summary>
   { not WM_APP + 1 .. 15: the platform's (Vcl.Base.Controls.WM_UI_PAINT) }
-  SC_WM_STARTUP = WM_APP + 41;
+  WM_STARTUP = WM_APP + 41;
   /// <summary>
   ///   모니터 배치가 바뀐 <b>뒤</b> 창이 화면 안에 있는지 다시 보게 하는 내부 메시지
   ///   (<see cref="TCustomForm.EnsureOnScreen"/>).
   /// </summary>
-  SC_WM_ENSUREONSCREEN = WM_APP + 40;
+  WM_ENSUREONSCREEN = WM_APP + 40;
 
 type
   /// <summary>설정 팝업에 포함할 섹션 종류.</summary>
@@ -139,9 +139,9 @@ type
     procedure WMUpdateUIState(var AMessage: TMessage); message WM_UPDATEUISTATE;
     /// <summary>모니터가 붙거나 빠졌다 — 창이 사라진 모니터에 남지 않게 <see cref="EnsureOnScreen"/> 을 미뤄 부른다.</summary>
     procedure WMDisplayChange(var AMessage: TMessage); message WM_DISPLAYCHANGE;
-    procedure WMEnsureOnScreen(var AMessage: TMessage); message SC_WM_ENSUREONSCREEN;
+    procedure WMEnsureOnScreen(var AMessage: TMessage); message WM_ENSUREONSCREEN;
   protected
-    procedure WMStartUp(var AMessage: TMessage); message SC_WM_STARTUP;
+    procedure WMStartUp(var AMessage: TMessage); message WM_STARTUP;
   protected
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
     /// <summary>
@@ -193,7 +193,7 @@ type
     procedure InitializeNewForm; override;
     /// <summary>
     ///   StyleClass + 상태로 해석된 스타일을 반환합니다. 미설정 필드는 호출부가
-    ///   SCPickColor/SCPickInt 등으로 기존 Theme 값으로 폴백합니다.
+    ///   PickColor/PickInt 등으로 기존 Theme 값으로 폴백합니다.
     /// </summary>
     function  ResolvedStyle(AState: TControlStyleState = ssNormal): TResolvedStyle;
     /// <summary>
@@ -400,7 +400,7 @@ type
     ///   드러내(숨은 탭 펼치기·스크롤) 포커스와 말풍선을 줍니다. 문구의 항목 이름은 그 칸을
     ///   <c>FocusControl</c> 로 가리키는 <c>TLabel</c> 의 캡션에서 가져옵니다.
     ///   <para><see cref="Validator"/> 에 미리 <c>Add</c> 한 앱 규칙(칸 둘을 견주는 것 등)은 선언 규칙
-    ///   뒤에 함께 평가됩니다. 페이지 하나만 보려면 <c>SCValidateInputs(패널, Validator)</c>.</para>
+    ///   뒤에 함께 평가됩니다. 페이지 하나만 보려면 <c>ValidateInputsIn(패널, Validator)</c>.</para>
     ///   <code>
     ///   procedure TfrmEdit.SaveClick(Sender: TObject);
     ///   begin
@@ -522,7 +522,7 @@ type
     ///   주의: <b><c>ActiveControl</c> 대신 이것을 쓴다.</b> <c>ActiveControl</c> 은 VCL 의 기록만
     ///   바꾸고, 창이 아직 안 떴으면 <c>SetFocus</c> 가 실패해도 그 사실을 남기지 않는다 — 그러면
     ///   칸은 「활성」인데 글자가 들어가지 않는다(<see cref="SyncKeyboardFocus"/> 참고).
-    ///   이 프로퍼티는 창이 떠 있으면 <b>즉시</b>, 아니면 <b>뜬 직후</b>(<c>SC_WM_STARTUP</c>)
+    ///   이 프로퍼티는 창이 떠 있으면 <b>즉시</b>, 아니면 <b>뜬 직후</b>(<c>WM_STARTUP</c>)
     ///   Win32 포커스까지 실제로 건다.
     ///   <para>주의: <c>CreateControls</c> 에서 그대로 지정하면 된다. 읽으면 아직 걸지 못한 대상,
     ///   걸었으면 지금 활성인 SC 컨트롤(아니면 <c>nil</c>)을 돌려준다.</para>
@@ -710,7 +710,7 @@ type
     procedure CMDialogKey(var AMsg: TCMDialogKey); message CM_DIALOGKEY;
     procedure SetContentPadding(AValue: Integer);
     procedure WMSetCursor(var AMessage: TWMSetCursor); message WM_SETCURSOR;
-    procedure WMStartUp(var AMessage: TMessage); message SC_WM_STARTUP;
+    procedure WMStartUp(var AMessage: TMessage); message WM_STARTUP;
   protected
     function WantsDialogTitleBar: Boolean; override;
     /// <summary>창이 보인 뒤 주인 창을 <b>바로 아래</b>로 끌어올립니다.</summary>
@@ -731,11 +731,11 @@ type
     /// </summary>
     /// <returns>주인 창. 고를 것이 없으면 <c>nil</c>.</returns>
     /// <remarks>
-    ///   차례는 <see cref="HostForm"/> → 이미 지정된 <c>PopupParent</c> → <see cref="SCDialogOwner"/>(활성 모달 →
+    ///   차례는 <see cref="HostForm"/> → 이미 지정된 <c>PopupParent</c> → <see cref="DialogOwner"/>(활성 모달 →
     ///   호스트 창 → <c>Application.MainForm</c>)이다. <c>CreateParams</c> 가 핸들을 만들며 스스로 세운
     ///   <c>PopupParent</c> 는 「지정」으로 치지 않는다.
     ///   주의: 창이 하나뿐인 앱에서는 호스트 창 = 메인 폼이라 <b>메인 폼 가운데</b>에 뜬다. 창이 여럿이면 사용자가 일하던
-    ///   창 위에 뜬다 — 종전 동작은 <see cref="SCDialogOwnerFollowsActiveHost"/> 로 되돌린다.
+    ///   창 위에 뜬다 — 종전 동작은 <see cref="DialogOwnerFollowsActiveHost"/> 로 되돌린다.
     /// </remarks>
     function  ResolveHostForm: TCustomWinForm;
     procedure ApplyDwmTheme; override;
@@ -817,7 +817,7 @@ type
 ///   주의: <b>2열 배치에는 맞지 않는다</b> — 「왼쪽 열을 다 내려간 뒤 오른쪽 열」이 자연스러운
 ///     폼이라면 부르지 말고 손으로 둔다. 한 열짜리 설정 폼이 이 함수의 자리다.
 /// </remarks>
-procedure SCApplyVisualTabOrder(AParent: TWinControl; ARecursive: Boolean = True);
+procedure ApplyVisualTabOrder(AParent: TWinControl; ARecursive: Boolean = True);
 
 /// <summary>작업 영역 좌표(<c>GetWindowPlacement</c> 의 <c>rcNormalPosition</c>)를 화면 좌표로 바꾼다.</summary>
 /// <param name="ARect">작업 영역 좌표의 사각형.</param>
@@ -828,7 +828,7 @@ procedure SCApplyVisualTabOrder(AParent: TWinControl; ARecursive: Boolean = True
 ///   주의: <c>rcNormalPosition</c> 은 화면 좌표가 아니다 — 그대로 <c>Left</c>·<c>Top</c> 에 넣으면 작업 표시줄이 위나
 ///   왼쪽에 있을 때 창을 열 때마다 그 두께만큼 밀린다.
 /// </remarks>
-function SCWorkspaceToScreen(const ARect, AWork, AMonitor: TRect): TRect;
+function WorkspaceToScreen(const ARect, AWork, AMonitor: TRect): TRect;
 
 /// <summary>위에 모달 다이얼로그(TDialog)가 떠 있는 동안 True 를 반환합니다.
 ///   메인 폼의 NC(테두리/캡션) 활성화 깜빡임 가드에서 사용합니다.</summary>
@@ -856,7 +856,7 @@ type
 ///   다른 창 안에 박힌 폼(워크벤치 판·탭 안의 폼)이 활성이면 그것을 품은 창을 돌려준다 — 박힌 폼을 주인으로 삼으면
 ///   대화상자가 그 조각 가운데에 뜬다.
 /// </remarks>
-function SCDefaultActiveHostWindow: TCustomWinForm;
+function DefaultActiveHostWindow: TCustomWinForm;
 
 /// <summary>
 ///   대화상자·바쁨 덮개처럼 <b>주인을 지정받지 않은 창</b>이 기본 주인을 고르는 한 곳.
@@ -864,24 +864,24 @@ function SCDefaultActiveHostWindow: TCustomWinForm;
 /// <param name="AExclude">고르지 않을 창(대개 고르는 대화상자 자신). nil 이면 빼지 않는다.</param>
 /// <returns>주인 창. 고를 것이 없으면 <c>nil</c>.</returns>
 /// <remarks>
-///   차례: 활성 모달 창(그 위에서 연 물음은 그 모달이 주인이다) → <see cref="SCActiveHostWindow"/> → <c>Application.MainForm</c>.
+///   차례: 활성 모달 창(그 위에서 연 물음은 그 모달이 주인이다) → <see cref="ActiveHostWindow"/> → <c>Application.MainForm</c>.
 ///   주의: <b>동작이 바뀐 자리다</b> — 창을 여럿 띄우는 앱에서 대화상자가 메인 폼이 아니라 <b>사용자가 일하던 창과 그
-///   모니터</b> 위에 뜬다. 종전대로(<c>Screen.ActiveForm</c> → 메인 폼) 두려면 <see cref="SCDialogOwnerFollowsActiveHost"/> 를 끈다.
+///   모니터</b> 위에 뜬다. 종전대로(<c>Screen.ActiveForm</c> → 메인 폼) 두려면 <see cref="DialogOwnerFollowsActiveHost"/> 를 끈다.
 /// </remarks>
-function SCDialogOwner(AExclude: TCustomWinForm = nil): TCustomWinForm;
+function DialogOwner(AExclude: TCustomWinForm = nil): TCustomWinForm;
 
 var
   /// <summary>
-  ///   호스트 창을 고르는 손. 기본은 <see cref="SCDefaultActiveHostWindow"/>. 창을 여럿 거느리는 셸은 제 「지금 창」을 돌려주는
+  ///   호스트 창을 고르는 손. 기본은 <see cref="DefaultActiveHostWindow"/>. 창을 여럿 거느리는 셸은 제 「지금 창」을 돌려주는
   ///   함수로 갈아 끼운다. <c>nil</c> 이면 메인 폼이다.
   /// </summary>
-  SCActiveHostWindow: TActiveHostWindowFunc = SCDefaultActiveHostWindow;
+  ActiveHostWindow: TActiveHostWindowFunc = DefaultActiveHostWindow;
   /// <summary>
-  ///   True(기본)면 주인 없는 대화상자가 <see cref="SCDialogOwner"/> 의 호스트 창을 따른다. False 면 종전대로
+  ///   True(기본)면 주인 없는 대화상자가 <see cref="DialogOwner"/> 의 호스트 창을 따른다. False 면 종전대로
   ///   <c>Screen.ActiveForm</c> → <c>Application.MainForm</c> 이다.
   /// </summary>
   /// <remarks>주의: 대화상자가 활성 창·그 모니터 위에 뜨는 것이 기본이다 — 늘 메인 폼 위에 떠야 하는 앱만 끈다.</remarks>
-  SCDialogOwnerFollowsActiveHost: Boolean = True;
+  DialogOwnerFollowsActiveHost: Boolean = True;
 
 resourcestring
   SFormAccMoreItemsFormat = ' 외 %d개';
@@ -921,7 +921,7 @@ uses
 const
   ONSCREEN_MIN_GRAB_96 = 120;
 
-function SCWorkspaceToScreen(const ARect, AWork, AMonitor: TRect): TRect;
+function WorkspaceToScreen(const ARect, AWork, AMonitor: TRect): TRect;
 begin
   Result := ARect;
   Result.Offset(AWork.Left - AMonitor.Left, AWork.Top - AMonitor.Top);
@@ -1016,7 +1016,7 @@ var
   나란히 서면(24px 콤보 옆 22px 버튼) 세로 가운데를 맞추느라 <c>Top</c> 이 1~2px
   어긋나는데, 그것을 「윗줄·아랫줄」로 읽으면 <b>왼→오른쪽 규칙이 그 줄에서만 깨진다</b>.
   주의: <b>세로 중심</b>이 서로의 높이 안에 들면 같은 줄로 본다 — 눈이 한 줄로 읽는 기준과 같다. }
-function SCTabOrderComesAfter(A, B: TWinControl): Boolean;
+function TabOrderComesAfter(A, B: TWinControl): Boolean;
 begin
   var LCA := A.Top + A.Height div 2;
   var LCB := B.Top + B.Height div 2;
@@ -1039,7 +1039,7 @@ begin
   Result := LCA > LCB;
 end;
 
-procedure SCApplyVisualTabOrder(AParent: TWinControl; ARecursive: Boolean);
+procedure ApplyVisualTabOrder(AParent: TWinControl; ARecursive: Boolean);
 begin
   if not Assigned(AParent) then
   begin
@@ -1061,7 +1061,7 @@ begin
       탭 페이지를 넘나들며 한 줄로 세우면 안 된다. }
     if ARecursive then
     begin
-      SCApplyVisualTabOrder(LWin, True);
+      ApplyVisualTabOrder(LWin, True);
     end;
 
     if not LWin.TabStop then
@@ -1084,7 +1084,7 @@ begin
     var LCur := LKids[I];
     var J := I - 1;
 
-    while (J >= 0) and SCTabOrderComesAfter(LKids[J], LCur) do
+    while (J >= 0) and TabOrderComesAfter(LKids[J], LCur) do
     begin
       LKids[J + 1] := LKids[J];
       Dec(J);
@@ -1104,7 +1104,7 @@ begin
   Result := GModalDialogCount > 0;
 end;
 
-function SCDefaultActiveHostWindow: TCustomWinForm;
+function DefaultActiveHostWindow: TCustomWinForm;
 begin
   var LForm := Screen.ActiveCustomForm;
   if Assigned(LForm) then
@@ -1121,9 +1121,9 @@ begin
   Result := Application.MainForm;
 end;
 
-function SCDialogOwner(AExclude: TCustomWinForm): TCustomWinForm;
+function DialogOwner(AExclude: TCustomWinForm): TCustomWinForm;
 begin
-  if not SCDialogOwnerFollowsActiveHost then
+  if not DialogOwnerFollowsActiveHost then
   begin
     if Assigned(Screen.ActiveForm) and (Screen.ActiveForm <> AExclude) then
     begin
@@ -1142,9 +1142,9 @@ begin
   end;
 
   Result := nil;
-  if Assigned(SCActiveHostWindow) then
+  if Assigned(ActiveHostWindow) then
   begin
-    Result := SCActiveHostWindow();
+    Result := ActiveHostWindow();
   end;
 
   if not Assigned(Result) or (Result = AExclude) then
@@ -1176,7 +1176,7 @@ var
 ///   주의: <c>GetVersionEx</c>·<c>TOSVersion</c> 을 쓰지 않는 까닭: 그쪽은 <b>매니페스트에 선언한
 ///   호환성</b>에 따라 낮은 버전을 돌려주도록 OS 가 속인다. <c>RtlGetVersion</c> 은 속지 않는다.
 /// </remarks>
-function SCDwmBorderColorSupported: Boolean;
+function DwmBorderColorSupported: Boolean;
 begin
   if GDwmBorderColorOk < 0 then
   begin
@@ -1312,7 +1312,7 @@ end;
 
 function TCustomForm.ValidateInputs: Boolean;
 begin
-  Result := SCValidateInputs(Self, Validator);
+  Result := ValidateInputsIn(Self, Validator);
 end;
 
 constructor TCustomForm.CreateNew(AOwner: TComponent; Dummy: Integer);
@@ -1440,7 +1440,7 @@ begin
   LCtl.Parent := Self;   { 주의: Parent 를 가장 먼저 — 핸들이 필요한 호출이 그 뒤에 온다 }
   LCtl.SetBounds(Sc(AX), Sc(AY), Sc(AW), Sc(AH));
 
-  SCApplyDisplayText(LCtl, AText);
+  ApplyDisplayText(LCtl, AText);
 end;
 
 function TCustomForm.AddControl<T>(const AName, AText: string;
@@ -1457,17 +1457,17 @@ begin
   LCtl.Parent := Self;
   LCtl.Align := AAlign;
 
-  SCApplyDisplayText(LCtl, AText);
+  ApplyDisplayText(LCtl, AText);
 end;
 
 function TCustomForm.Sc(AValue: Integer): Integer;
 begin
-  Result := SCScale(AValue, FCurrentPPI);
+  Result := ScaleToPPI(AValue, FCurrentPPI);
 end;
 
 function TCustomForm.Sc(AValue: Single): Single;
 begin
-  Result := SCScale(AValue, FCurrentPPI);
+  Result := ScaleToPPI(AValue, FCurrentPPI);
 end;
 
 function TCustomForm.ScopeDensity: TDensity;
@@ -1509,7 +1509,7 @@ begin
   end;
 
   var LExplicit := False;
-  SCResolveDensity(Self, LExplicit);
+  ResolveDensity(Self, LExplicit);
 
   { 주의: 아무도 지정하지 않았으면 아무것도 하지 않는다. 기존 폼 무회귀의 핵심. }
   if not LExplicit then
@@ -1615,14 +1615,14 @@ begin
     if GetWindowPlacement(Handle, @LPlacement) then
     begin
       { 주의: rcNormalPosition 은 작업 영역 좌표다(도구 창 제외) — 화면 좌표로 바꿔 둬야 읽을 때 Left·Top 에 그대로
-        넣을 수 있다(SCWorkspaceToScreen 참조). }
+        넣을 수 있다(WorkspaceToScreen 참조). }
       if (GetWindowLong(Handle, GWL_EXSTYLE) and WS_EX_TOOLWINDOW) = 0 then
       begin
         var LMonInfo: TMonitorInfo;
         LMonInfo.cbSize := SizeOf(LMonInfo);
         if GetMonitorInfo(MonitorFromWindow(Handle, MONITOR_DEFAULTTONEAREST), @LMonInfo) then
         begin
-          LPlacement.rcNormalPosition := SCWorkspaceToScreen(LPlacement.rcNormalPosition, LMonInfo.rcWork,
+          LPlacement.rcNormalPosition := WorkspaceToScreen(LPlacement.rcNormalPosition, LMonInfo.rcWork,
             LMonInfo.rcMonitor);
         end;
       end;
@@ -1819,7 +1819,7 @@ const
 
     for var LEl in AAcc.UIAElements do
     begin
-      if SCUIARoleIsDecorative(LEl.Role) or (LEl.Name = '') then
+      if UIARoleIsDecorative(LEl.Role) or (LEl.Name = '') then
       begin
         Continue;
       end;
@@ -1916,8 +1916,8 @@ const
       begin
         { 주의: UIAValue 를 직접 읽으면 안 된다 — 값(Value) 패턴은 글상자 계열만 쓴다.
           체크상자·목록·라디오는 그것이 <b>언제나 빈 문자열</b>이라 「흡연: 비어 있음」
-          으로 읽힌다. 갈래에 맞게 읽는 것은 SCUIAReadValue 가 안다. }
-        LValue := SCUIAReadValue(LAcc);
+          으로 읽힌다. 갈래에 맞게 읽는 것은 UIAReadValue 가 안다. }
+        LValue := UIAReadValue(LAcc);
       end;
 
       { 참·거짓은 그대로 읽으면 「true」가 된다 — 소리로 들을 말로 바꾼다. }
@@ -2197,7 +2197,7 @@ begin
     AutoScroll:=False(InitializeNewForm) 와 함께 WS_HSCROLL/WS_VSCROLL 을 제거해
     리사이즈 중 Realign 이 토글하는 두꺼운 시스템 스크롤바 번쩍임을 원천 제거한다. }
   Params.Style := (Params.Style or WS_CLIPCHILDREN) and not (WS_HSCROLL or WS_VSCROLL);
-  {$IFDEF SC_USE_COMPOSITED}
+  {$IFDEF USE_COMPOSITED}
   { 자식 컨트롤 paint 를 메모리에서 합성 후 한 번에 화면 commit —
     다중 자식 영역의 마이크로 플리킹 제거. 입력 지연 가능성 있어 옵트인. }
   Params.ExStyle := Params.ExStyle or WS_EX_COMPOSITED;
@@ -2215,7 +2215,7 @@ begin
     Exit;
   end;
 
-  var LShow := SCShowAccelerators;
+  var LShow := ShowAccelerators;
   case LoWord(AMessage.WParam) of
     UIS_CLEAR:
       begin
@@ -2228,12 +2228,12 @@ begin
       end;
   end;
 
-  if LShow = SCShowAccelerators then
+  if LShow = ShowAccelerators then
   begin
     Exit;
   end;
 
-  SCShowAccelerators := LShow;
+  ShowAccelerators := LShow;
 
   { 우리 컨트롤은 D2D 자체 렌더라 OS 가 대신 다시 그려 주지 않는다 — 자식까지 무효화한다. }
   if HandleAllocated then
@@ -2367,7 +2367,7 @@ begin
   var LStyle := ResolvedStyle;
 
   { Windows 11: DWM 테두리 색상 — border-color 우선, 아니면 파생이 정한 기본색. }
-  LBorderColor := ColorToRGB(SCPickColor(LStyle.BorderColor, DwmBorderColor));
+  LBorderColor := ColorToRGB(PickColor(LStyle.BorderColor, DwmBorderColor));
 
   DwmSetWindowAttribute(Handle, 34 {DWMWA_BORDER_COLOR}, @LBorderColor, SizeOf(LBorderColor));
 
@@ -2376,7 +2376,7 @@ begin
     Windows 10/Server 는 silently ignored → 호환 안전.
     radius: 미설정(<0)=기존 둥글게(2), 0=각짐(1), >0=둥글게(2).
     DWM corner 는 4단계뿐이라 radius 픽셀값은 round/sharp 만 반영. }
-  var LRadiusVal := SCPickInt(LStyle.Radius, -1);
+  var LRadiusVal := PickInt(LStyle.Radius, -1);
   var LCornerPref: DWORD := 2 {DWMWCP_ROUND};
   if LRadiusVal = 0 then
   begin
@@ -2422,14 +2422,14 @@ begin
   end;
 
   { 폼 배경(1px 마진이 테두리로 보임) = border-color 우선, 아니면 window.border.
-    폼은 투명 무의미하므로 SCPickColor 로 단순 폴백. }
-  Color := SCPickColor(LStyle.BorderColor, Theme('window.border'));
+    폼은 투명 무의미하므로 PickColor 로 단순 폴백. }
+  Color := PickColor(LStyle.BorderColor, Theme('window.border'));
   Font.Color := Theme('text');
 
   ApplyDwmTheme;
 
   { 콘텐츠 배경 = background 우선, 아니면 bg. }
-  FPanelMain.Color := SCPickColor(LStyle.Bg, Theme('bg'));
+  FPanelMain.Color := PickColor(LStyle.Bg, Theme('bg'));
 
   { 자식 컨트롤 IThemeable 모두 ApplyTheme 호출 — TEdit 상속 컨트롤 (TEdit 등)은
     자동 옵저버 등록이 안 되어 있어 폼 측에서 일괄 처리 필요. }
@@ -2448,7 +2448,7 @@ begin
   { 주의: <c>HandleAllocated</c>·<c>Handle</c> 로 가르지 않는다 — 창 안에 뜬 폼에는 호환 도우미(TControlHelper)가
     <b>주인 창</b>의 핸들을 돌려주어, 시작 메시지가 주인 창으로 가고 이 폼의 DoStartUp 은 불리지 않았다(구성 관리자에서
     연 이름 물음의 입력칸에 포커스가 없던 원인). MessageHandle 은 제 창이 있으면 그 창, 없으면 제 메시지 전용 창이다. }
-  PostMessage(MessageHandle, SC_WM_STARTUP, 0, 0);
+  PostMessage(MessageHandle, WM_STARTUP, 0, 0);
 end;
 
 procedure TCustomForm.DoStartUp;
@@ -2464,7 +2464,7 @@ begin
     그것이 끝난 자리를 보고, 그래도 밖에 있을 때만 손댄다. }
   if HandleAllocated then
   begin
-    PostMessage(Handle, SC_WM_ENSUREONSCREEN, 0, 0);
+    PostMessage(Handle, WM_ENSUREONSCREEN, 0, 0);
   end;
 end;
 
@@ -2846,7 +2846,7 @@ begin
     그래서 <b>DWM 이 못 그리는 곳에서만</b> 1px 여백을 둔다.
     주의: 위의 두 가지 반대 이유는 Win10 에 해당하지 않는다: 그쪽 창은 <b>모서리가 직각</b>이라
     어긋날 것이 없고, 그려지는 테두리가 이 하나뿐이라 색이 갈릴 일도 없다. }
-  if SCDwmBorderColorSupported then
+  if DwmBorderColorSupported then
   begin
     CaptionBar.Margins.SetBounds(0, 0, 0, 0);
     ContentPanel.Margins.SetBounds(0, 0, 0, 0);
@@ -3383,7 +3383,7 @@ end;
   TFileEdit 처럼 내부 FEdit 를 자식으로 두는 컨테이너)은 컨테이너 자신이
   TabStop 이어도 실제 입력은 내부 자식이 받는다. TAB 순회에서 컨테이너 자체에
   멈추면 "보이지 않는 정류장"이 생기므로, 자식이 순회되는 컨테이너는 제외한다. }
-function ScHasFocusableChild(const AParent: TWinControl): Boolean;
+function HasFocusableChild(const AParent: TWinControl): Boolean;
 begin
   Result := False;
   for var I := 0 to AParent.ControlCount - 1 do
@@ -3416,7 +3416,7 @@ begin
     begin
       var LCtrl := TWinControl(LAll[I]);
       { 포커스 가능한 자식을 가진 컨테이너는 제외 — 자식이 대신 순회된다 }
-      if LCtrl.TabStop and LCtrl.CanFocus and not ScHasFocusableChild(LCtrl) then
+      if LCtrl.TabStop and LCtrl.CanFocus and not HasFocusableChild(LCtrl) then
       begin
         LTabs.Add(LCtrl);
       end;
@@ -3509,7 +3509,7 @@ end;
 
 function TDialog.ResolveHostForm: TCustomWinForm;
 begin
-  { 주의: 고르는 차례: 명시된 HostForm → 이미 지정된 PopupParent → SCDialogOwner(활성 모달 → 호스트 창 → 메인 폼).
+  { 주의: 고르는 차례: 명시된 HostForm → 이미 지정된 PopupParent → DialogOwner(활성 모달 → 호스트 창 → 메인 폼).
     창이 하나뿐인 앱에서는 호스트 창 = 메인 폼이라 메인 폼 가운데에 뜬다. }
   if Assigned(FHostForm) then
   begin
@@ -3522,7 +3522,7 @@ begin
     Exit(PopupParent);
   end;
 
-  Result := SCDialogOwner(Self);
+  Result := DialogOwner(Self);
 end;
 
 function TDialog.ShowModal: Integer;
@@ -3589,7 +3589,7 @@ end;
   포인터가 사라진다. 숨김에는 두 갈래가 있다. ① 타자 중 숨김(Windows 「입력 중 포인터 숨기기」)은
   <b>마우스가 움직여야</b> 풀리는데 모달이 뜬 직후엔 움직임이 이 창으로 안 온다 → 보이는 상태가 아니면 1픽셀 흔들고 되돌려 푼다.
   ② 웹뷰가 남긴 <c>SetCursor(0)</c> → 대화상자 위에서 커서가 비어 있으면 화살표로 채운다(<c>WMSetCursor</c>). }
-procedure SCRestorePointer;
+procedure RestorePointer;
 begin
   var LInfo := Default(TCursorInfo);
   LInfo.cbSize := SizeOf(LInfo);
@@ -3624,7 +3624,7 @@ procedure TDialog.DoShow;
 begin
   inherited;
 
-  SCRestorePointer;
+  RestorePointer;
 
   var LHost := PopupParent;
   if not (Assigned(LHost) and LHost.HandleAllocated and HandleAllocated) then
@@ -3742,13 +3742,13 @@ begin
   var LStyle := ResolvedStyle;
 
   { 다이얼로그: DWM 테두리 — border-color 우선, 아니면 DialogBorder(border.strong) 통일 }
-  LBorderColor := ColorToRGB(SCPickColor(LStyle.BorderColor, Theme('border.strong')));
+  LBorderColor := ColorToRGB(PickColor(LStyle.BorderColor, Theme('border.strong')));
   DwmSetWindowAttribute(Handle, 34 {DWMWA_BORDER_COLOR}, @LBorderColor, SizeOf(LBorderColor));
 
   { Windows 11: 다이얼로그는 살짝만 둥글게 (3=RoundSmall) — 메인 폼과 톤 구분.
     radius: 미설정(<0)=기존 RoundSmall(3), 0=각짐(1), >0=RoundSmall(3) 유지.
     DWM corner 는 4단계뿐이라 radius 픽셀값은 sharp 여부만 반영. }
-  var LRadiusVal := SCPickInt(LStyle.Radius, -1);
+  var LRadiusVal := PickInt(LStyle.Radius, -1);
   var LCornerPref: DWORD := 3 {DWMWCP_ROUNDSMALL};
   if LRadiusVal = 0 then
   begin
@@ -3763,12 +3763,12 @@ begin
     미지정 시 기존 리터럴 = 회귀 0. }
   var LCaptionStyle := ResolvedPartStyle('caption');
   var LCapColorVal: TColor;
-  SCResolveColor(LCaptionStyle.Bg, Theme('caption.bg'), LCapColorVal);
+  ResolveStyleColor(LCaptionStyle.Bg, Theme('caption.bg'), LCapColorVal);
   var LCapColor := ColorToRGB(LCapColorVal);
   DwmSetWindowAttribute(Handle, 35 {DWMWA_CAPTION_COLOR}, @LCapColor, SizeOf(LCapColor));
 
   var LTxtColorVal: TColor;
-  SCResolveColor(LCaptionStyle.Fg, Theme('text'), LTxtColorVal);
+  ResolveStyleColor(LCaptionStyle.Fg, Theme('text'), LTxtColorVal);
   var LTxtColor := ColorToRGB(LTxtColorVal);
   DwmSetWindowAttribute(Handle, 36 {DWMWA_TEXT_COLOR}, @LTxtColor, SizeOf(LTxtColor));
 end;
@@ -3809,13 +3809,13 @@ initialization
   FormsResStrings[1].Res := @SFormAccValueNo; FormsResStrings[1].Name := 'SFormAccValueNo';
   FormsResStrings[2].Res := @SFormAccValueEmpty; FormsResStrings[2].Name := 'SFormAccValueEmpty';
   FormsResStrings[3].Res := @SFormCaptionButtonsUnsupportedFormat; FormsResStrings[3].Name := 'SFormCaptionButtonsUnsupportedFormat';
-  SCRegisterResStrings('Vcl.Forms', FormsResStrings);
+  RegisterLangStrings('Vcl.Forms', FormsResStrings);
   { 주의: Vcl.Controls 는 Vcl.Forms 을 알 수 없다(반대 방향 의존). 프레임리스 폼 쪽에서 자기 밴드 폭을
-    등록해 준다 — SCUIASetPlainTextFunc 와 같은 방식이다. }
-  SCSetFramelessBandFunc(FramelessResizeBand);
+    등록해 준다 — UIASetPlainTextFunc 와 같은 방식이다. }
+  SetFramelessBandFunc(FramelessResizeBand);
 
 finalization
-  SCSetFramelessBandFunc(nil);
-  SCUnregisterResStrings(FormsResStrings);
+  SetFramelessBandFunc(nil);
+  UnregisterLangStrings(FormsResStrings);
 
 end.

@@ -150,9 +150,9 @@ var
 
 initialization
   UuidResStrings[0].Res := @SUuidSecureRandomFailed; UuidResStrings[0].Name := 'SUuidSecureRandomFailed';
-  SCRegisterResStrings('System.Uuid', UuidResStrings);
+  RegisterLangStrings('System.Uuid', UuidResStrings);
 
 finalization
-  SCUnregisterResStrings(UuidResStrings);
+  UnregisterLangStrings(UuidResStrings);
 
 end.

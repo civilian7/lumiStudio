@@ -367,7 +367,7 @@ begin
     Exit;
   end;
 
-  var LColor := SCArgb($66FFADB1);   // 기본 반투명 분홍
+  var LColor := Argb($66FFADB1);   // 기본 반투명 분홍
   var LIS := LMA.ObjectValue.Values['itemStyle'];
   if JIsObj(LIS) then
   begin

@@ -20,7 +20,7 @@ interface
 ///   비어 있지 않고 하이픈으로 시작·끝나지 않을 것.
 ///   <para>주의: <b>보낼 수 있는 주소라는 뜻은 아니다</b> — 그것은 실제로 보내 봐야 안다.</para>
 /// </remarks>
-function SCIsValidEmail(const AValue: string): Boolean;
+function IsValidEmail(const AValue: string): Boolean;
 
 /// <summary>이메일 주소를 정규화합니다(공백 제거 + 도메인 소문자).</summary>
 /// <param name="AValue">주소.</param>
@@ -30,7 +30,7 @@ function SCIsValidEmail(const AValue: string): Boolean;
 ///   대부분의 서비스가 구분하지 않을 뿐이고, 그 관행에 기대어 값을 바꾸면 구분하는
 ///   서버에서 로그인이 안 된다. 도메인만 소문자로 만든다.
 /// </remarks>
-function SCNormalizeEmail(const AValue: string): string;
+function NormalizeEmail(const AValue: string): string;
 {$ENDREGION}
 
 implementation
@@ -69,7 +69,7 @@ begin
   Result := True;
 end;
 
-function SCIsValidEmail(const AValue: string): Boolean;
+function IsValidEmail(const AValue: string): Boolean;
 begin
   Result := False;
 
@@ -141,7 +141,7 @@ begin
   Result := True;
 end;
 
-function SCNormalizeEmail(const AValue: string): string;
+function NormalizeEmail(const AValue: string): string;
 begin
   Result := AValue.Trim;
 

@@ -101,7 +101,7 @@ const
 
 { 툴팁 문자열에서 <b>제목만</b> 뽑아 평문으로 돌려준다.
 
-  주의: <b>힌트는 평문이 아니라 마크업이다</b>(<c>SCHintText</c> 가 만든다). 그대로 목록에 내면
+  주의: <b>힌트는 평문이 아니라 마크업이다</b>(<c>HintText</c> 가 만든다). 그대로 목록에 내면
   <c>&lt;b&gt;새로 만들기&lt;/b&gt;  &lt;right&gt;&lt;kbd&gt;Ctrl+N&lt;/kbd&gt;&lt;/right&gt;</c> 이
   <b>글자 그대로</b> 나온다.
 
@@ -516,9 +516,9 @@ initialization
   BarCustomizeResStrings[3].Res := @SBarCustomizeUpButtonHint; BarCustomizeResStrings[3].Name := 'SBarCustomizeUpButtonHint';
   BarCustomizeResStrings[4].Res := @SBarCustomizeDownButtonHint; BarCustomizeResStrings[4].Name := 'SBarCustomizeDownButtonHint';
   BarCustomizeResStrings[5].Res := @SBarCustomizeRightCapCaption; BarCustomizeResStrings[5].Name := 'SBarCustomizeRightCapCaption';
-  SCRegisterResStrings('Vcl.BarCustomize', BarCustomizeResStrings);
+  RegisterLangStrings('Vcl.BarCustomize', BarCustomizeResStrings);
 
 finalization
-  SCUnregisterResStrings(BarCustomizeResStrings);
+  UnregisterLangStrings(BarCustomizeResStrings);
 
 end.

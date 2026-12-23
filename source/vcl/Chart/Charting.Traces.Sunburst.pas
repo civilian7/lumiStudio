@@ -168,7 +168,7 @@ begin
     ACanvas.ClosePath;
     var LSegCol := ColorwayAt(I);
     ACanvas.FillPath(LSegCol);
-    ACanvas.StrokePath(SCArgb($FFFFFFFF), 1);
+    ACanvas.StrokePath(Argb($FFFFFFFF), 1);
 
     // 세그먼트 라벨 — 호가 충분히 크고 링 폭이 넉넉할 때만.
     if I < Length(ATrace.Headers) then

@@ -1525,6 +1525,6 @@ const
     (Res: @SCmdRunParameters; Name: 'SCmdRunParameters'));
 
 initialization
-  SCRegisterResStrings('IdeMenus', IdeMenuItems);
+  RegisterLangStrings('IdeMenus', IdeMenuItems);
 
 end.

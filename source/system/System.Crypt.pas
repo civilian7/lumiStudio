@@ -848,9 +848,9 @@ initialization
   CryptResStrings[11].Res := @SSecretboxKeyNonceSizeRequired; CryptResStrings[11].Name := 'SSecretboxKeyNonceSizeRequired';
   CryptResStrings[12].Res := @SArgumentError; CryptResStrings[12].Name := 'SArgumentError';
   CryptResStrings[13].Res := @SSecretboxDecryptFailedAuthFailed; CryptResStrings[13].Name := 'SSecretboxDecryptFailedAuthFailed';
-  SCRegisterResStrings('System.Crypt', CryptResStrings);
+  RegisterLangStrings('System.Crypt', CryptResStrings);
 
 finalization
-  SCUnregisterResStrings(CryptResStrings);
+  UnregisterLangStrings(CryptResStrings);
 
 end.

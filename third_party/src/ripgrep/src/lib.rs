@@ -1,4 +1,4 @@
-//! lumiripgrep — 여러 파일에서 한꺼번에 찾는다(ripgrep 엔진). SC 의 sc_ripgrep 에서 가져왔다(내보내는 이름 sc_ripgrep_* 은 그대로).
+//! lumiripgrep — 여러 파일에서 한꺼번에 찾는다(ripgrep 엔진). SC 의 lumi_ripgrep 에서 가져왔다(내보내는 이름 lumi_ripgrep_* 은 그대로).
 //!
 //! 주의: <b>파일 이름 조건(globs)은 걸러내기다</b> — ripgrep 의 override 로 넘기면 그것이 .gitignore 를 <b>이겨서</b>
 //!   `*.pas` 로 찾을 때 무시한 폴더(out 같은)의 .pas 까지 나왔다. 순회는 무시 규칙대로 하고, 남은 파일의 이름만 맞춘다.
@@ -40,7 +40,7 @@ use grep_searcher::{BinaryDetection, Searcher, SearcherBuilder, Sink, SinkMatch}
 use globset::{GlobSet, GlobSetBuilder};
 use ignore::{WalkBuilder, WalkState};
 
-const VERSION: &str = concat!("sc_ripgrep 0.1.0 (rg engine)\0");
+const VERSION: &str = concat!("lumi_ripgrep 0.1.0 (rg engine)\0");
 
 /// 한 건의 결과. <b>콜백이 도는 동안만</b> 유효하다(계약 ②).
 #[repr(C)]
@@ -299,7 +299,7 @@ impl<'a> Sink for HitSink<'a> {
 /// # Safety
 /// 돌려준 포인터는 프로세스가 사는 동안 유효하다.
 #[no_mangle]
-pub extern "C" fn sc_ripgrep_version() -> *const c_char {
+pub extern "C" fn lumi_ripgrep_version() -> *const c_char {
     VERSION.as_ptr() as *const c_char
 }
 
@@ -308,7 +308,7 @@ pub extern "C" fn sc_ripgrep_version() -> *const c_char {
 /// # Safety
 /// 돌려준 포인터는 <b>같은 스레드에서 다음 호출을 하기 전까지만</b> 유효하다.
 #[no_mangle]
-pub extern "C" fn sc_ripgrep_last_error() -> *const c_char {
+pub extern "C" fn lumi_ripgrep_last_error() -> *const c_char {
     LAST_ERROR.with(|slot| match slot.borrow().as_ref() {
         Some(s) => s.as_ptr(),
         None => std::ptr::null(),
@@ -333,7 +333,7 @@ pub extern "C" fn sc_ripgrep_last_error() -> *const c_char {
 /// 않아 <b>조용히 건너뛴다</b>. 마크다운은 거의 UTF-8 이라 지금은 문제되지 않지만,
 /// 옛 문서를 찾아야 하면 `encoding_rs_io` 를 얹어야 한다.
 #[no_mangle]
-pub unsafe extern "C" fn sc_ripgrep_search(
+pub unsafe extern "C" fn lumi_ripgrep_search(
     options: *const ScRgOptions,
     callback: ScRgHitCallback,
     user_data: *mut c_void,
@@ -346,7 +346,7 @@ pub unsafe extern "C" fn sc_ripgrep_search(
         Ok(n) => n,
         Err(_) => {
             // 주의: 패닉을 여기서 삼킨다 — 넘어가면 정의되지 않은 동작이다(계약 ③).
-            set_error("sc_ripgrep: 내부 오류(패닉)");
+            set_error("lumi_ripgrep: 내부 오류(패닉)");
 
             -4
         }

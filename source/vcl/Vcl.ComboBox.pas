@@ -35,7 +35,7 @@ type
   /// </summary>
   TComboDropDownEvent = procedure(Sender: TObject; AItems: TStrings) of object;
 
-  /// <summary><see cref="TComboDropDownEvent"/> 와 같은 인자의 익명 메서드 — <see cref="SCEvent"/> 로 건다.</summary>
+  /// <summary><see cref="TComboDropDownEvent"/> 와 같은 인자의 익명 메서드 — <see cref="MapEvent"/> 로 건다.</summary>
   TComboDropDownProc = reference to procedure(Sender: TObject; AItems: TStrings);
 
   /// <summary>선택이 바뀌었을 때의 핸들러. <c>TNotifyEvent</c> 와 같은 인자를 받습니다.</summary>
@@ -515,14 +515,14 @@ type
 /// <param name="AOwner">람다를 쥔 어댑터의 주인 — 보통 콤보 자신. 주인이 해제될 때 람다도 풀린다.</param>
 /// <param name="AProc">부를 람다.</param>
 /// <returns>이벤트 프로퍼티에 대입할 메서드 포인터.</returns>
-function SCEvent(AOwner: TComponent; const AProc: TComboDropDownProc): TComboDropDownEvent; overload;
+function MapEvent(AOwner: TComponent; const AProc: TComboDropDownProc): TComboDropDownEvent; overload;
 
 implementation
 
 {$REGION 'uses'}
 uses
   System.Math,
-  Vcl.ControlEvents;   { SCEventCheckOwner }
+  Vcl.ControlEvents;   { MapEventCheckOwner }
 {$ENDREGION}
 
 const
@@ -530,7 +530,7 @@ const
   CB_ICON_GAP  = 4;    { 아이콘과 글자 사이(96DPI 논리값) }
 
 type
-  { 람다 하나를 쥐고 TComboDropDownEvent 로 내놓는 어댑터 — Vcl.ControlEvents.SCEvent 와 같은 짜임(주인과 함께 해제). }
+  { 람다 하나를 쥐고 TComboDropDownEvent 로 내놓는 어댑터 — Vcl.ControlEvents.MapEvent 와 같은 짜임(주인과 함께 해제). }
   TComboDropDownAdapter = class(TComponent)
   public
     Proc: TComboDropDownProc;
@@ -544,12 +544,12 @@ begin
   LProc(Sender, AItems);
 end;
 
-function SCEvent(AOwner: TComponent; const AProc: TComboDropDownProc): TComboDropDownEvent;
+function MapEvent(AOwner: TComponent; const AProc: TComboDropDownProc): TComboDropDownEvent;
 begin
   Result := nil;
   if Assigned(AProc) then
   begin
-    SCEventCheckOwner(AOwner);
+    MapEventCheckOwner(AOwner);
     var LAdapter := TComboDropDownAdapter.Create(AOwner);
     LAdapter.Proc := AProc;
     Result := LAdapter.Invoke;
@@ -1420,7 +1420,7 @@ begin
   end;
 
   var LInfo := Item[ItemIndex];
-  Result := SCItemIcon(Images, LInfo.ImageIndex, LInfo.IconName);
+  Result := ItemIcon(Images, LInfo.ImageIndex, LInfo.IconName);
 end;
 
 function TCustomComboBox.GetEditContentRect: TRect;
@@ -1641,8 +1641,8 @@ begin
   var LHasIcon := False;
   var LMax := 0;
 
-  { 주의: 잰 값을 지역변수에 담고 나서 잠금을 놓는다 — SCMeasureBegin 의 계약. }
-  var LMeasure := SCMeasureBegin(CurrentPPI);
+  { 주의: 잰 값을 지역변수에 담고 나서 잠금을 놓는다 — MeasureBegin 의 계약. }
+  var LMeasure := MeasureBegin(CurrentPPI);
   try
     LMeasure.SetFont(Font.Name, Font.Size, False, False);
 
@@ -1660,7 +1660,7 @@ begin
       end;
     end;
   finally
-    SCMeasureEnd;
+    MeasureEnd;
   end;
 
   { 좌우 여백(목록 항목의 글자 들여쓰기 + 오른쪽 여유)과 팝업 테두리. }

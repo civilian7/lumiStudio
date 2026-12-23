@@ -22,7 +22,7 @@ type
   ///   저장되므로, 중간에 끼워 넣거나 정렬하면 기존 폼의 바코드 종류가 조용히 바뀐다.
   ///   새 심볼로지는 <b>반드시 끝에 추가</b>한다 — zint id 순서와 어긋나도 그렇게 한다.
   ///   <para>zint 상수를 그대로 노출하지 않는 이유도 같다: zint 업그레이드로 번호가
-  ///   바뀌어도 우리 서수는 고정이어야 한다. 대응은 <see cref="SC_BARCODE_ZINT_ID"/>
+  ///   바뀌어도 우리 서수는 고정이어야 한다. 대응은 <see cref="BARCODE_ZINT_ID"/>
   ///   표 하나가 맡는다.</para>
   /// </remarks>
   TBarcodeSymbology = (
@@ -135,12 +135,12 @@ const
   { zint output_options 비트 — vendor/backend/zint.h 와 짝이다.
     주의: 값을 여기 두는 이유: 호출부가 매직 넘버를 쓰면 zint 업그레이드 때 어디를 고쳐야
     하는지 알 수 없다. 바뀌는 값은 한 곳에만 있어야 한다. }
-  SC_BC_OUT_BIND            = $00002;   // 위아래 경계 바(스택형 사이 포함)
-  SC_BC_OUT_BOX             = $00004;   // 심볼 둘레 상자
-  SC_BC_OUT_QUIET_ZONES     = $00800;   // 규격 quiet zone 추가(지정 여백에 더해서)
-  SC_BC_OUT_NO_QUIET_ZONES  = $01000;   // 기본 quiet zone 까지 없앤다
+  BC_OUT_BIND            = $00002;   // 위아래 경계 바(스택형 사이 포함)
+  BC_OUT_BOX             = $00004;   // 심볼 둘레 상자
+  BC_OUT_QUIET_ZONES     = $00800;   // 규격 quiet zone 추가(지정 여백에 더해서)
+  BC_OUT_NO_QUIET_ZONES  = $01000;   // 기본 quiet zone 까지 없앤다
 
-  SC_BARCODE_ZINT_ID: array[TBarcodeSymbology] of Integer = (
+  BARCODE_ZINT_ID: array[TBarcodeSymbology] of Integer = (
     1,                           // BARCODE_CODE11
     2,                           // BARCODE_C25STANDARD
     3,                           // BARCODE_C25INTER
@@ -246,7 +246,7 @@ const
     149   // BARCODE_EAN13_CC
   );
 
-  SC_BARCODE_NAME: array[TBarcodeSymbology] of string = (
+  BARCODE_NAME: array[TBarcodeSymbology] of string = (
     'Code 11',
     '2 of 5 Standard (Matrix)',
     '2 of 5 Interleaved',
@@ -487,12 +487,12 @@ type
 /// <summary>심볼로지의 사람이 읽는 이름.</summary>
 /// <param name="ASymbology">대상 심볼로지.</param>
 /// <returns>표시 이름(영문 — zint 원문 주석에서 왔다).</returns>
-function SCBarcodeName(ASymbology: TBarcodeSymbology): string;
+function BarcodeName(ASymbology: TBarcodeSymbology): string;
 
 /// <summary>zint 능력 비트를 델파이 집합으로 옮긴다.</summary>
 /// <param name="ABits">네이티브가 돌려준 ZINT_CAP_* 비트.</param>
 /// <returns>대응하는 능력 집합.</returns>
-function SCBarcodeCapsFromBits(ABits: Cardinal): TBarcodeCaps;
+function BarcodeCapsFromBits(ABits: Cardinal): TBarcodeCaps;
 
 implementation
 
@@ -525,12 +525,12 @@ begin
 end;
 {$ENDREGION}
 
-function SCBarcodeName(ASymbology: TBarcodeSymbology): string;
+function BarcodeName(ASymbology: TBarcodeSymbology): string;
 begin
-  Result := SC_BARCODE_NAME[ASymbology];
+  Result := BARCODE_NAME[ASymbology];
 end;
 
-function SCBarcodeCapsFromBits(ABits: Cardinal): TBarcodeCaps;
+function BarcodeCapsFromBits(ABits: Cardinal): TBarcodeCaps;
 const
   { ZINT_CAP_* — vendor/backend/zint.h 와 짝이다. 값이 바뀌면 여기도 바꿔야 한다. }
   CBits: array[TBarcodeCap] of Cardinal = (

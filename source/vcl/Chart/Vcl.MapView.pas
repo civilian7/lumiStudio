@@ -127,7 +127,7 @@ type
   TMapShapeColorEvent = procedure(ASender: TObject; AIndex: Integer; const AName: string;
     var AColor: TColor) of object;
 
-  /// <summary><see cref="TMapShapeColorEvent"/> 와 같은 인자의 익명 메서드 — <see cref="SCEvent"/> 로 건다.</summary>
+  /// <summary><see cref="TMapShapeColorEvent"/> 와 같은 인자의 익명 메서드 — <see cref="MapEvent"/> 로 건다.</summary>
   TMapShapeColorProc = reference to procedure(ASender: TObject; AIndex: Integer; const AName: string;
     var AColor: TColor);
 
@@ -136,7 +136,7 @@ type
   ///   주의: <b>접근성</b>: 구역을 <c>urList</c>/<c>urListItem</c> 으로 낸다. 지도는 <b>자리와
   ///   색으로만</b> 말하는 화면이라, 계약을 안 내면 낭독기 사용자에게는 <b>아무것도 없는
   ///   네모</b>다 — 어떤 구역이 있는지도, 무엇이 골라져 있는지도 알 길이 없다.
-  ///   <para>주의: 구역 수가 <see cref="SC_UIA_FULL_EMIT_LIMIT"/> 를 넘으면(읍면동 5천 개)
+  ///   <para>주의: 구역 수가 <see cref="UIA_FULL_EMIT_LIMIT"/> 를 넘으면(읍면동 5천 개)
   ///   <b>화면에 보이는 것만</b> 낸다 — 집의 관례다.</para>
   /// </remarks>
   [ComponentPlatforms(pfidWindows)]
@@ -348,7 +348,7 @@ type
 /// <param name="AOwner">람다를 쥔 어댑터의 주인 — 보통 지도 뷰 자신. 주인이 해제될 때 람다도 풀린다.</param>
 /// <param name="AProc">부를 람다.</param>
 /// <returns>이벤트 프로퍼티에 대입할 메서드 포인터.</returns>
-function SCEvent(AOwner: TComponent; const AProc: TMapShapeColorProc): TMapShapeColorEvent; overload;
+function MapEvent(AOwner: TComponent; const AProc: TMapShapeColorProc): TMapShapeColorEvent; overload;
 
 implementation
 
@@ -361,7 +361,7 @@ uses
 {$ENDREGION}
 
 type
-  { 람다 하나를 쥐고 TMapShapeColorEvent 로 내놓는 어댑터 — SCEvents.SCEvent 와 같은 짜임(주인과 함께 해제). }
+  { 람다 하나를 쥐고 TMapShapeColorEvent 로 내놓는 어댑터 — SCEvents.MapEvent 와 같은 짜임(주인과 함께 해제). }
   TMapShapeColorAdapter = class(TComponent)
   public
     Proc: TMapShapeColorProc;
@@ -375,12 +375,12 @@ begin
   LProc(ASender, AIndex, AName, AColor);
 end;
 
-function SCEvent(AOwner: TComponent; const AProc: TMapShapeColorProc): TMapShapeColorEvent;
+function MapEvent(AOwner: TComponent; const AProc: TMapShapeColorProc): TMapShapeColorEvent;
 begin
   Result := nil;
   if Assigned(AProc) then
   begin
-    SCEventCheckOwner(AOwner);
+    MapEventCheckOwner(AOwner);
     var LAdapter := TMapShapeColorAdapter.Create(AOwner);
     LAdapter.Proc := AProc;
     Result := LAdapter.Invoke;
@@ -1577,7 +1577,7 @@ begin
 
   { 주의: 읍면동은 5천 개다. 전부 내면 낭독기가 훑는 데만 몇 초가 걸리고, 어차피 화면 밖의
     구역은 짚어 줄 자리도 없다 — 많으면 <b>보이는 것만</b> 낸다(집의 관례). }
-  var LAll := SCUIAEmitAll(LCount);
+  var LAll := UIAEmitAll(LCount);
   var LClient := ClientRect;
 
   for var I := 0 to LCount - 1 do

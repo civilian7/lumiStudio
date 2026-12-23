@@ -648,11 +648,11 @@ var
 
 initialization
   CsvResStrings[0].Res := @SCsvColumnNotFound; CsvResStrings[0].Name := 'SCsvColumnNotFound';
-  SCRegisterResStrings('System.Csv', CsvResStrings);
+  RegisterLangStrings('System.Csv', CsvResStrings);
   GUtf8NoBom := TUTF8NoBomEncoding.Create;
 
 finalization
   FreeAndNil(GUtf8NoBom);
-  SCUnregisterResStrings(CsvResStrings);
+  UnregisterLangStrings(CsvResStrings);
 
 end.

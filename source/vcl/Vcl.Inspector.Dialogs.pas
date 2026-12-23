@@ -851,7 +851,7 @@ begin
   FList.Align := alClient;
   FList.TabStop := True;
   FList.TabOrder := 0;
-  FList.OnSelect := SCEvent(FList,
+  FList.OnSelect := MapEvent(FList,
     procedure(ASender: TObject; AIndex: Integer)
     begin
       SetInspectorTarget(AIndex);
@@ -1400,9 +1400,9 @@ initialization
   DialogsResStrings[9].Res := @SInspectorCollectionDown; DialogsResStrings[9].Name := 'SInspectorCollectionDown';
   DialogsResStrings[10].Res := @SInspectorTreeTitle; DialogsResStrings[10].Name := 'SInspectorTreeTitle';
   DialogsResStrings[11].Res := @SInspectorTreeAddChild; DialogsResStrings[11].Name := 'SInspectorTreeAddChild';
-  SCRegisterResStrings('Vcl.Inspector.Dialogs', DialogsResStrings);
+  RegisterLangStrings('Vcl.Inspector.Dialogs', DialogsResStrings);
 
 finalization
-  SCUnregisterResStrings(DialogsResStrings);
+  UnregisterLangStrings(DialogsResStrings);
 
 end.

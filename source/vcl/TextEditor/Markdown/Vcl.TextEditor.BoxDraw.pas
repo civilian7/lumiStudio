@@ -35,7 +35,7 @@ type
 /// <param name="AChar">볼 글자.</param>
 /// <returns>이어지는 쪽들. 선 글자가 아니면 빈 집합.</returns>
 /// <remarks>주의: 공백도 빈 집합이다 — 「아무 데로도 안 이어짐」이 곧 「선이 없음」이다.</remarks>
-function SCLineDirsOf(AChar: Char): TLineDirs;
+function LineDirsOf(AChar: Char): TLineDirs;
 
 /// <summary>그 방향들을 가진 <b>선 글자</b>.</summary>
 /// <param name="ADirs">이어질 쪽들.</param>
@@ -44,23 +44,23 @@ function SCLineDirsOf(AChar: Char): TLineDirs;
 ///   주의: 한쪽으로만 이어지는 것은 <b>그 축의 줄</b>로 그린다 — 오른쪽 하나면 <c>─</c> 다.
 ///   막 그리기 시작한 칸이 그렇다.
 /// </remarks>
-function SCLineCharOf(ADirs: TLineDirs): Char;
+function LineCharOf(ADirs: TLineDirs): Char;
 
 /// <summary>맞은편 쪽.</summary>
-function SCOppositeDir(ADir: TLineDir): TLineDir;
+function OppositeDir(ADir: TLineDir): TLineDir;
 
 /// <summary>그 줄의 <b>화면 칸</b> <paramref name="ACol"/> 에 있는 글자.</summary>
 /// <param name="ALine">볼 줄.</param>
 /// <param name="ACol">화면 칸(0부터).</param>
 /// <returns>그 칸의 글자. 줄이 짧거나 넓은 글자 한가운데면 공백.</returns>
-function SCCharAtColumn(const ALine: string; ACol: Integer): Char;
+function CharAtColumn(const ALine: string; ACol: Integer): Char;
 
 /// <summary>그 줄의 화면 칸 <paramref name="ACol"/> 에 해당하는 <b>글자 자리</b>(1부터).</summary>
 /// <param name="ALine">볼 줄.</param>
 /// <param name="ACol">화면 칸(0부터).</param>
 /// <returns>글자 자리. 줄이 더 짧으면 끝 다음 자리.</returns>
 /// <remarks>주의: 캐럿을 옮길 때 쓴다 — 편집기의 <c>TextPosition.Char</c> 가 글자 자리이기 때문이다.</remarks>
-function SCCharIndexAtColumn(const ALine: string; ACol: Integer): Integer;
+function CharIndexAtColumn(const ALine: string; ACol: Integer): Integer;
 
 /// <summary>그 줄의 화면 칸 <paramref name="ACol"/> 에 <paramref name="AChar"/> 를 <b>놓는다</b>.</summary>
 /// <param name="ALine">고칠 줄.</param>
@@ -74,7 +74,7 @@ function SCCharIndexAtColumn(const ALine: string; ACol: Integer): Integer;
 ///     반쪽에 선을 그을 수 없다. 통째로 비우면 <b>뒤따르는 칸이 그대로 있는다</b> —
 ///     한 칸만 지우면 그 줄부터 오른쪽이 전부 한 칸씩 당겨져 그림이 무너진다.
 /// </remarks>
-function SCPutAtColumn(const ALine: string; ACol: Integer; AChar: Char): string;
+function PutAtColumn(const ALine: string; ACol: Integer; AChar: Char): string;
 
 /// <summary><b>이웃이 받쳐 주는</b> 방향만 남긴다.</summary>
 /// <param name="ADirs">지금 방향들.</param>
@@ -90,20 +90,20 @@ function SCPutAtColumn(const ALine: string; ACol: Integer; AChar: Char): string;
 ///   그 방향을 털어 <c>┌</c> 로 세우는 것이 이 함수다(실측 2026-09-10).
 ///   주의: <b>지우기도 이것으로 완성된다</b> — 방향을 뺀 뒤 남은 것이 허공을 가리키면 함께 사라진다.
 /// </remarks>
-function SCSupportedDirs(ADirs: TLineDirs; ALeft, ARight, AUp, ADown: Char): TLineDirs;
+function SupportedDirs(ADirs: TLineDirs; ALeft, ARight, AUp, ADown: Char): TLineDirs;
 
 /// <summary>그 줄에서 <b>글자 자리</b> <paramref name="AIndex"/> 가 몇째 화면 칸인가.</summary>
 /// <param name="ALine">볼 줄.</param>
 /// <param name="AIndex">글자 자리(1부터).</param>
 /// <returns>화면 칸(0부터).</returns>
-function SCColumnOfCharIndex(const ALine: string; AIndex: Integer): Integer;
+function ColumnOfCharIndex(const ALine: string; AIndex: Integer): Integer;
 
 implementation
 
 {$REGION 'uses'}
 uses
   System.SysUtils,
-  Vcl.TextEditor.BoxTable;   { SCDisplayWidth — 화면 칸을 재는 자 }
+  Vcl.TextEditor.BoxTable;   { TextDisplayWidth — 화면 칸을 재는 자 }
 {$ENDREGION}
 
 const
@@ -127,7 +127,7 @@ const
     [sldLeft, sldRight, sldUp, sldDown]         // ┼
   );
 
-function SCLineDirsOf(AChar: Char): TLineDirs;
+function LineDirsOf(AChar: Char): TLineDirs;
 begin
   Result := [];
 
@@ -140,7 +140,7 @@ begin
   end;
 end;
 
-function SCLineCharOf(ADirs: TLineDirs): Char;
+function LineCharOf(ADirs: TLineDirs): Char;
 begin
   if ADirs = [] then
   begin
@@ -179,32 +179,32 @@ begin
   Result := ' ';
 end;
 
-function SCSupportedDirs(ADirs: TLineDirs; ALeft, ARight, AUp, ADown: Char): TLineDirs;
+function SupportedDirs(ADirs: TLineDirs; ALeft, ARight, AUp, ADown: Char): TLineDirs;
 begin
   Result := ADirs;
 
-  if not (sldRight in SCLineDirsOf(ALeft)) then
+  if not (sldRight in LineDirsOf(ALeft)) then
   begin
     Exclude(Result, sldLeft);
   end;
 
-  if not (sldLeft in SCLineDirsOf(ARight)) then
+  if not (sldLeft in LineDirsOf(ARight)) then
   begin
     Exclude(Result, sldRight);
   end;
 
-  if not (sldDown in SCLineDirsOf(AUp)) then
+  if not (sldDown in LineDirsOf(AUp)) then
   begin
     Exclude(Result, sldUp);
   end;
 
-  if not (sldUp in SCLineDirsOf(ADown)) then
+  if not (sldUp in LineDirsOf(ADown)) then
   begin
     Exclude(Result, sldDown);
   end;
 end;
 
-function SCOppositeDir(ADir: TLineDir): TLineDir;
+function OppositeDir(ADir: TLineDir): TLineDir;
 begin
   case ADir of
     sldLeft:
@@ -218,7 +218,7 @@ begin
   end;
 end;
 
-function SCColumnOfCharIndex(const ALine: string; AIndex: Integer): Integer;
+function ColumnOfCharIndex(const ALine: string; AIndex: Integer): Integer;
 begin
   Result := 0;
 
@@ -226,7 +226,7 @@ begin
 
   while (I <= High(ALine)) and (I < AIndex) do
   begin
-    Inc(Result, SCDisplayWidth(ALine[I]));
+    Inc(Result, TextDisplayWidth(ALine[I]));
     Inc(I);
   end;
 
@@ -248,7 +248,7 @@ begin
 
   while Result <= High(ALine) do
   begin
-    var LWidth := SCDisplayWidth(ALine[Result]);
+    var LWidth := TextDisplayWidth(ALine[Result]);
 
     if (ACol >= LCol) and (ACol < LCol + LWidth) then
     begin
@@ -264,7 +264,7 @@ begin
   AStart := LCol;
 end;
 
-function SCCharAtColumn(const ALine: string; ACol: Integer): Char;
+function CharAtColumn(const ALine: string; ACol: Integer): Char;
 begin
   Result := ' ';
 
@@ -282,7 +282,7 @@ begin
   end;
 
   { 넓은 글자는 선 글자가 아니다 — 굳이 돌려줘도 방향이 나오지 않는다. }
-  if SCDisplayWidth(ALine[LIndex]) <> 1 then
+  if TextDisplayWidth(ALine[LIndex]) <> 1 then
   begin
     Exit;
   end;
@@ -290,7 +290,7 @@ begin
   Result := ALine[LIndex];
 end;
 
-function SCCharIndexAtColumn(const ALine: string; ACol: Integer): Integer;
+function CharIndexAtColumn(const ALine: string; ACol: Integer): Integer;
 begin
   if ACol <= 0 then
   begin
@@ -309,7 +309,7 @@ begin
   Result := LIndex;
 end;
 
-function SCPutAtColumn(const ALine: string; ACol: Integer; AChar: Char): string;
+function PutAtColumn(const ALine: string; ACol: Integer; AChar: Char): string;
 begin
   Result := ALine;
 
@@ -330,7 +330,7 @@ begin
   end;
 
   { 넓은 글자에 걸렸다 — 통째로 공백 둘로 바꾸고 그 자리에 놓는다(뒤 칸이 그대로 있는다). }
-  if SCDisplayWidth(ALine[LIndex]) <> 1 then
+  if TextDisplayWidth(ALine[LIndex]) <> 1 then
   begin
     var LPair := '  ';
 

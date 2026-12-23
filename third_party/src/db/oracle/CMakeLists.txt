@@ -38,7 +38,7 @@ add_library(lumioracle SHARED
 
 target_include_directories(lumioracle PRIVATE "${OCI_DIR}/sdk/include")
 target_link_libraries(lumioracle PRIVATE "${OCI_DIR}/sdk/lib/msvc/oci.lib")
-target_compile_definitions(lumioracle PRIVATE SC_ORACLE_EXPORTS)
+target_compile_definitions(lumioracle PRIVATE LUMI_ORACLE_EXPORTS)
 
 # oci.dll delay-loaded: lumioracle.dll loads without an Instant Client; OCI binds at the first OCI call
 if(MSVC)

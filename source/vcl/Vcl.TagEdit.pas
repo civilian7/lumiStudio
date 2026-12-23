@@ -250,7 +250,7 @@ const
 
 function TTagEdit.IsDelimitersStored: Boolean;
 begin
-  Result := SCStoredUnlessDefault(Self, FDelimiters = ',;');
+  Result := StoredUnlessDefault(Self, FDelimiters = ',;');
 end;
 
 constructor TTagEdit.Create(AOwner: TComponent);
@@ -717,11 +717,11 @@ begin
 
   { 시트가 값을 주면 그것을, 없으면 기존 테마 토큰 그대로(무회귀). }
   var LBg: TColor;
-  SCResolveColor(ResolvedStyle(ssNormal).Bg, Theme('control.bg'), LBg);
+  ResolveStyleColor(ResolvedStyle(ssNormal).Bg, Theme('control.bg'), LBg);
   var LBorder: TColor;
-  SCResolveColor(ResolvedStyle(ssNormal).BorderColor, Theme('border'), LBorder);
+  ResolveStyleColor(ResolvedStyle(ssNormal).BorderColor, Theme('border'), LBorder);
   var LFg: TColor;
-  SCResolveColor(ResolvedStyle(ssNormal).Fg, Theme('text'), LFg);
+  ResolveStyleColor(ResolvedStyle(ssNormal).Fg, Theme('text'), LFg);
 
   D2D.Clear(LBg);
   D2D.DrawRect(ClientRect, LBorder, 0.8);
@@ -779,7 +779,7 @@ begin
       LAlpha := 1.0;
     end;
 
-    D2D.DrawClose(LCX, LCY, LCloseSize, LColor, LAlpha, SC_STROKE_THIN);
+    D2D.DrawClose(LCX, LCY, LCloseSize, LColor, LAlpha, STROKE_THIN);
   end;
 
   { 키보드 커서 — 보기 전용에서 호스트가 탭 스톱이 되므로(SetReadOnly 주석) 여기가

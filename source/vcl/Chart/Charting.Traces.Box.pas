@@ -43,7 +43,7 @@ begin
   end;
 
   var LHalf: Single := 18;   // 박스 절반 폭(px)
-  var LLine := SCArgb($FF333333);
+  var LLine := Argb($FF333333);
   var LHoriz := ATrace.Orientation = cpoHorizontal;
 
   for var I := 0 to LCount - 1 do

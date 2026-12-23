@@ -205,7 +205,7 @@ begin
   end;
 
   LNew.Color := ATrace.Bar.LabelColor;
-  if LNew.Color = SCArgb(0) then
+  if LNew.Color = Argb(0) then
   begin
     LNew.Color := if LPosition in [blpTop, blpBottom, blpLeft, blpRight] then ACtx.LabelColor else ContrastText(ABarColor);
   end;
@@ -258,7 +258,7 @@ begin
       var LStartPx := BaselinePx(ACtx.XScale, LBaseVal);
       var LEndPx := ACtx.XScale.Map(LBaseVal + ATrace.X[I]);
       var LBarColor := ATrace.Fill.Color;
-      if (I <= High(ATrace.Marker.ColorArray)) and (ATrace.Marker.ColorArray[I] <> SCArgb(0)) then
+      if (I <= High(ATrace.Marker.ColorArray)) and (ATrace.Marker.ColorArray[I] <> Argb(0)) then
       begin
         LBarColor := ATrace.Marker.ColorArray[I];
       end;
@@ -335,7 +335,7 @@ begin
       LCx + LHalfPx, Max(LTop, LBottom));
 
     var LBarColor := ATrace.Fill.Color;
-    if (I <= High(ATrace.Marker.ColorArray)) and (ATrace.Marker.ColorArray[I] <> SCArgb(0)) then
+    if (I <= High(ATrace.Marker.ColorArray)) and (ATrace.Marker.ColorArray[I] <> Argb(0)) then
     begin
       LBarColor := ATrace.Marker.ColorArray[I];
     end;

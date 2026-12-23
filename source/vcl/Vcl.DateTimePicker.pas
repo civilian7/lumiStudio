@@ -322,8 +322,8 @@ implementation
 {$REGION 'uses'}
 uses
   System.Math,
-  Vcl.ButtonRender,   { SCDrawDropChevronAt — 드롭다운 꺾쇠 공용 글리프 }
-  Vcl.Style,          { SCPickFloat — 테두리 두께 해석(FrameInset) }
+  Vcl.ButtonRender,   { DrawDropChevronAt — 드롭다운 꺾쇠 공용 글리프 }
+  Vcl.Style,          { PickFloat — 테두리 두께 해석(FrameInset) }
   Vcl.UIAutomation,   { UIA_ValueValuePropertyId }
   Vcl.MonthCalendar,
   System.Lang;
@@ -382,7 +382,7 @@ begin
   FRepeater.OnRepeat := DoSpinRepeat;
   TabStop      := True;
   Width        := 160;
-  Height       := SCControlHeight(csMedium, ScPPI);   // TCustomEdit 기본 높이와 동일하게(다른 에디터와 높이 일치)
+  Height       := ControlHeightFor(csMedium, ControlPPI);   // TCustomEdit 기본 높이와 동일하게(다른 에디터와 높이 일치)
   FDateTime    := System.SysUtils.Now;
   RebuildSegments;
   FFocusedSeg := FirstEditableSeg;
@@ -639,8 +639,8 @@ begin
     인라인 버튼 폭이 어긋나지 않아야 한다. 고정 폭(20px)이면 흔한 높이 26 에서 SpinEdit(16)
     보다 4px 넓어 보인다. 하한·상한의 근거는 Vcl.Controls 의 상수 주석 참조. }
   Result := EnsureRange(Height div 2,
-    MulDiv(SC_SPIN_BUTTON_MIN_W, CurrentPPI, 96),
-    MulDiv(SC_SPIN_BUTTON_MAX_W, CurrentPPI, 96));
+    MulDiv(SPIN_BUTTON_MIN_W, CurrentPPI, 96),
+    MulDiv(SPIN_BUTTON_MAX_W, CurrentPPI, 96));
 end;
 
 function TDateTimePicker.FrameInset: Integer;
@@ -655,7 +655,7 @@ begin
   { 구분선이 외곽 테두리 선을 가로지르지 않도록 들여 놓을 두께.
     TCustomEdit.FrameInset 과 같은 규칙 — 스타일이 지정한 테두리 두께를 따르므로
     두꺼운 테두리 스타일이나 고DPI 에서도 침범하지 않는다. }
-  Result := Ceil(SCPickFloat(ResolvedStyle(ssNormal).BorderWidth, 1.0));
+  Result := Ceil(PickFloat(ResolvedStyle(ssNormal).BorderWidth, 1.0));
 end;
 
 function TDateTimePicker.ButtonsRect: TRect;
@@ -702,7 +702,7 @@ begin
     Exit;
   end;
 
-  var LWant := System.Math.Max(Result.Width, SCHitMin(CurrentPPI) * LCount);
+  var LWant := System.Math.Max(Result.Width, HitMin(CurrentPPI) * LCount);
 
   // 세그먼트 텍스트의 실제 오른쪽 끝(SegmentRect 와 동일한 누적 측정)
   var LTextRight := FieldRect.Left;
@@ -730,8 +730,8 @@ function TDateTimePicker.FieldRect: TRect;
 var
   LPadX: Integer;
 begin
-  // 좌우 여백은 밀도를 따른다(SCControlPadding 은 이미 device px 를 반환하므로 다시 스케일하지 않는다).
-  LPadX  := SCControlPadding(SCDensityToSize(ResolvedDensity), CurrentPPI);
+  // 좌우 여백은 밀도를 따른다(ControlPadding 은 이미 device px 를 반환하므로 다시 스케일하지 않는다).
+  LPadX  := ControlPadding(DensityToSize(ResolvedDensity), CurrentPPI);
   Result := Rect(LPadX, 0, ButtonsRect.Left - LPadX, Height);
 end;
 
@@ -801,8 +801,8 @@ procedure TDateTimePicker.ApplyDensity(ADensity: TDensity);
 begin
   inherited;
 
-  var LSize := SCDensityToSize(ADensity);
-  Height := SCControlHeight(LSize, ScPPI);
+  var LSize := DensityToSize(ADensity);
+  Height := ControlHeightFor(LSize, ControlPPI);
 
   { 주의: 현재 크기가 라이브러리가 정한 값과 다르면 개발자가 손댄 것이다. 비켜준다. }
   if Font.Size <> BaseFontSize then
@@ -821,7 +821,7 @@ begin
   { 토큰은 px, VCL Font.Size 는 pt. 96DPI 기준으로 환산한다(DPI 스케일은 VCL 몫). }
   { 주의: 줌만 곱한다 — pt→px 는 캔버스가 PPI 로 하므로 DPI 를 여기서 또 곱하면 두 배다.
     이 곱을 빠뜨리면 ApplyDensity 가 줌으로 커진 글꼴을 <b>원래 크기로 되돌린다</b>. }
-  var LPt := Round(MulDiv(SCTypeSize(LScale, 96), 72, 96) * ZoomFactor);
+  var LPt := Round(MulDiv(TypeScaleSize(LScale, 96), 72, 96) * ZoomFactor);
   if Font.Size <> LPt then
   begin
     Font.Size := LPt;
@@ -1151,7 +1151,7 @@ end;
 
 function TDateTimePicker.IsDateTimeStored: Boolean;
 begin
-  Result := SCStoredUnlessDefault(Self, not FDateTimeAssigned);
+  Result := StoredUnlessDefault(Self, not FDateTimeAssigned);
 end;
 
 procedure TDateTimePicker.SetKind(AValue: TDtKind);
@@ -1629,11 +1629,11 @@ end;
 procedure TDateTimePicker.DoPaintD2D(ACanvas: TD2DCanvas);
 begin
   // a flat look keeps its corners square, except where this picker's own style asks for round ones
-  var LSquare := SCBeginStyledCorners(ResolvedStyle(ssNormal).Radius);
+  var LSquare := BeginStyledCorners(ResolvedStyle(ssNormal).Radius);
   try
     PaintPickerD2D(ACanvas);
   finally
-    SCEndStyledCorners(LSquare);
+    EndStyledCorners(LSquare);
   end;
 end;
 
@@ -1677,7 +1677,7 @@ var
     end;
 
     var LColor: TColor;
-    if SCResolveColor(ResolvedPartStyle('button', LPartState).Bg, LDefault, LColor) then
+    if ResolveStyleColor(ResolvedPartStyle('button', LPartState).Bg, LDefault, LColor) then
     begin
       D2D.FillRoundRectCorners(ARect, ARadius, ACorners, LColor);
     end;
@@ -1706,14 +1706,14 @@ begin
 
   var LStyle := ResolvedStyle(LState);
 
-  LRadius := SCControlRadius(LStyle.Radius, CurrentPPI);
+  LRadius := ControlRadius(LStyle.Radius, CurrentPPI);
   LBW     := ButtonWidth;
   LBR     := ButtonsRect;
   LFR     := FieldRect;
 
   // 1. 배경 채우기 — 둥근 모서리면 부모색으로 코너 삼각 메움 후 라운드 채우기
   var LBg: TColor;
-  SCResolveColor(LStyle.Bg, if Enabled then Theme('bg.input') else Theme('bg.disabled'), LBg);
+  ResolveStyleColor(LStyle.Bg, if Enabled then Theme('bg.input') else Theme('bg.disabled'), LBg);
   if LRadius > 0 then
   begin
     D2D.FillRect(ClientRect, ParentBgColor);
@@ -1731,7 +1731,7 @@ begin
   begin
     LBorderDefault := Theme('input.border.focus');
   end;
-  SCResolveColor(LStyle.BorderColor, LBorderDefault, LBorderColor);
+  ResolveStyleColor(LStyle.BorderColor, LBorderDefault, LBorderColor);
 
   if FShowBorder then
   begin
@@ -1750,12 +1750,12 @@ begin
 
   { 포커스 강조 배경/리터럴(구분자) 색 — 부분(part) 스타일. 편집 가능 세그먼트는 본체 Fg. }
   var LSelectionColor: TColor;
-  SCResolveColor(ResolvedPartStyle('selection', LState).Bg, Theme('input.border.focus'), LSelectionColor);
+  ResolveStyleColor(ResolvedPartStyle('selection', LState).Bg, Theme('input.border.focus'), LSelectionColor);
   var LLiteralColor: TColor;
-  SCResolveColor(ResolvedPartStyle('literal', LState).Fg,
+  ResolveStyleColor(ResolvedPartStyle('literal', LState).Fg,
     if Enabled then Theme('text.secondary') else Theme('text.disabled'), LLiteralColor);
   var LEditableColor: TColor;
-  SCResolveColor(LStyle.Fg, if Enabled then Theme('input.fg') else Theme('text.disabled'), LEditableColor);
+  ResolveStyleColor(LStyle.Fg, if Enabled then Theme('input.fg') else Theme('text.disabled'), LEditableColor);
 
   var LX := LFR.Left;
   for var I := 0 to FSegments.Count - 1 do
@@ -1804,9 +1804,9 @@ begin
 
   var LButtonPartStyle := ResolvedPartStyle('button', if Enabled then ssNormal else ssDisabled);
   var LButtonBorderColor: TColor;
-  SCResolveColor(LButtonPartStyle.BorderColor, Theme('border'), LButtonBorderColor);
+  ResolveStyleColor(LButtonPartStyle.BorderColor, Theme('border'), LButtonBorderColor);
   var LButtonGlyphColor: TColor;
-  SCResolveColor(LButtonPartStyle.Fg, if Enabled then Theme('text') else Theme('text.disabled'), LButtonGlyphColor);
+  ResolveStyleColor(LButtonPartStyle.Fg, if Enabled then Theme('text') else Theme('text.disabled'), LButtonGlyphColor);
 
   { 버튼의 오른쪽 경계 — 마지막 버튼은 컨트롤 가장자리라 테두리만큼 안쪽이 실제 영역이다.
     이걸 빼고 폭의 절반으로만 중심을 잡으면 화살표가 인셋의 절반만큼 오른쪽으로 치우친다
@@ -1819,7 +1819,7 @@ begin
 
   { 호버/눌림 배경 — 글리프보다 먼저 깔아 화살표가 위에 얹히게 한다.
     주의: TSpinEdit·TButtonEdit 과 같은 캔버스 메서드(FillRoundRectCorners)를 쓴다. }
-  var LRad := SCControlRadius(LStyle.Radius, CurrentPPI);
+  var LRad := ControlRadius(LStyle.Radius, CurrentPPI);
   if FShowSpinButtons then
   begin
     var LSpinBgRight := LSpinLeft + LBW;
@@ -1870,7 +1870,7 @@ begin
     { 드롭다운 표시 — 공용 꺾쇠 글리프. 스핀 ▲▼ 는 방향 표시라 삼각형이 맞지만,
       "펼침"을 뜻하는 이 표시는 다른 드롭다운 컨트롤과 같은 꺾쇠여야 한다. }
     LCX := (LDropLeft + (Width - LInset)) div 2;
-    SCDrawDropChevronAt(D2D, LCX, LMidY, LButtonGlyphColor, CurrentPPI);
+    DrawDropChevronAt(D2D, LCX, LMidY, LButtonGlyphColor, CurrentPPI);
   end;
 
   { 검증 실패 — 테두리를 오류색으로 덧그린다. 색만이 아니라 힌트에도 사유가 있다. }
@@ -1888,7 +1888,7 @@ begin
   end;
 
   FErrorText := AValue;
-  SCApplyErrorHint(Self, FErrorText, FSavedHint);
+  ApplyErrorHint(Self, FErrorText, FSavedHint);
   Invalidate;
 end;
 
@@ -2214,11 +2214,11 @@ initialization
   DateTimePickerResStrings[3].Res := @SDateTimePickerSegHour; DateTimePickerResStrings[3].Name := 'SDateTimePickerSegHour';
   DateTimePickerResStrings[4].Res := @SDateTimePickerSegMinute; DateTimePickerResStrings[4].Name := 'SDateTimePickerSegMinute';
   DateTimePickerResStrings[5].Res := @SDateTimePickerSegSecond; DateTimePickerResStrings[5].Name := 'SDateTimePickerSegSecond';
-  SCRegisterResStrings('Vcl.DateTimePicker', DateTimePickerResStrings);
+  RegisterLangStrings('Vcl.DateTimePicker', DateTimePickerResStrings);
   { 폼 파일에서 클래스 이름으로 찾도록(GetClass) 등록한다 - Vcl.Labels 의 주석 참고. }
   RegisterClasses([TDateTimePicker]);
 
 finalization
-  SCUnregisterResStrings(DateTimePickerResStrings);
+  UnregisterLangStrings(DateTimePickerResStrings);
 
 end.

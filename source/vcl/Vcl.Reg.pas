@@ -77,7 +77,7 @@ initialization
   Descriptions[4].Res := @SLinkLabelDescription; Descriptions[4].Name := 'SLinkLabelDescription';
   Descriptions[5].Res := @STitleBarDescription; Descriptions[5].Name := 'STitleBarDescription';
   Descriptions[6].Res := @STimerDescription; Descriptions[6].Name := 'STimerDescription';
-  SCRegisterResStrings('Vcl.Reg', Descriptions);
+  RegisterLangStrings('Vcl.Reg', Descriptions);
 
 finalization
   { the strings live in this package: off the registries before it is unloaded }
@@ -88,6 +88,6 @@ finalization
   UnregisterComponentDescription(Vcl.Labels.TLinkLabel);
   UnregisterComponentDescription(Vcl.Base.Forms.TTitleBar);
   UnregisterComponentDescription(Vcl.Timers.TTimer);
-  SCUnregisterResStrings(Descriptions);
+  UnregisterLangStrings(Descriptions);
 
 end.

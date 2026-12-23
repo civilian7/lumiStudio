@@ -303,7 +303,7 @@ begin
     LTgtOff[LT] := LTgtOff[LT] + LThick;
 
     var LFm := (LF0 + LF1) * 0.5;
-    var LRibbon := SCArgb($60000000 or (ColorwayAt(LS).Value and $FFFFFF));
+    var LRibbon := Argb($60000000 or (ColorwayAt(LS).Value and $FFFFFF));
     ACanvas.BeginPath;
     if LVert then
     begin

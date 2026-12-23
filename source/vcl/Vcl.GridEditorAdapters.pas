@@ -139,7 +139,7 @@ uses
 { 셀 문자열을 색으로 읽는다. 읽을 수 없으면 ADefault.
   주의: StringToColor 는 알 수 없는 문자열에서 예외를 던진다 — 셀에는 사용자가 무엇이든
   넣을 수 있으므로 반드시 감싼다. }
-function SCGridCellToColor(const AText: string; ADefault: TColor): TColor;
+function GridCellToColor(const AText: string; ADefault: TColor): TColor;
 begin
   Result := ADefault;
   if Trim(AText) = '' then
@@ -182,7 +182,7 @@ end;
 procedure TGridColorInplaceEdit.Activate(const ACellRect: TRect;
   const AContext: TInplaceEditContext; const AText: string);
 begin
-  Color := SCGridCellToColor(AText, clBlack);
+  Color := GridCellToColor(AText, clBlack);
 
   SetBounds(ACellRect.Left, ACellRect.Top, ACellRect.Width + 1, ACellRect.Height + 1);
   Visible := True;

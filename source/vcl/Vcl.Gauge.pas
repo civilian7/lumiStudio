@@ -596,12 +596,12 @@ end;
 {$REGION 'TGauge'}
 function TGauge.IsValueFormatStored: Boolean;
 begin
-  Result := SCStoredUnlessDefault(Self, FValueFormat = '%.0f');
+  Result := StoredUnlessDefault(Self, FValueFormat = '%.0f');
 end;
 
 function TGauge.IsTickLabelFormatStored: Boolean;
 begin
-  Result := SCStoredUnlessDefault(Self, FTickLabelFormat = '%g');
+  Result := StoredUnlessDefault(Self, FTickLabelFormat = '%g');
 end;
 
 function TGauge.IsMaximumStored: Boolean;
@@ -987,7 +987,7 @@ begin
     var LMidR := (LBandOuter + LBandInner) / 2;
     var LWidth := ScF(FRangeThickness);
 
-    var LStroke := SCSolidStroke;
+    var LStroke := SolidStroke;
     LStroke.StartCap := csRound;
     LStroke.EndCap := csRound;
 
@@ -1006,11 +1006,11 @@ begin
       D2D.PathArc(LCX, LCY, LMidR, DegToRad(LT0), DegToRad(LT1 - LT0));
       if FRoundCaps then
       begin
-        D2D.StrokePathEx(SCToArgb(LTrackC, 0.22), LWidth, LStroke);
+        D2D.StrokePathEx(ToArgb(LTrackC, 0.22), LWidth, LStroke);
       end
       else
       begin
-        D2D.StrokePath(SCToArgb(LTrackC, 0.22), LWidth);
+        D2D.StrokePath(ToArgb(LTrackC, 0.22), LWidth);
       end;
     end;
 
@@ -1037,25 +1037,25 @@ begin
         begin
           D2D.BeginPath;
           D2D.PathArc(LCX, LCY, LMidR, DegToRad(LA0), DegToRad(LA1 - LA0));
-          D2D.StrokePathEx(SCToArgb(LRng.Color, 0.15 * FGlowIntensity),
+          D2D.StrokePathEx(ToArgb(LRng.Color, 0.15 * FGlowIntensity),
             LWidth + ScF(8), LStroke);
 
           D2D.BeginPath;
           D2D.PathArc(LCX, LCY, LMidR, DegToRad(LA0), DegToRad(LA1 - LA0));
-          D2D.StrokePathEx(SCToArgb(LRng.Color, 0.28 * FGlowIntensity),
+          D2D.StrokePathEx(ToArgb(LRng.Color, 0.28 * FGlowIntensity),
             LWidth + ScF(4), LStroke);
         end;
 
         D2D.BeginPath;
         D2D.PathArc(LCX, LCY, LMidR, DegToRad(LA0), DegToRad(LA1 - LA0));
-        D2D.StrokePathEx(SCToArgb(LRng.Color, 1.0), LWidth, LStroke);
+        D2D.StrokePathEx(ToArgb(LRng.Color, 1.0), LWidth, LStroke);
       end
       else
       begin
         D2D.BeginPath;
         D2D.PathArcBand(LCX, LCY, LBandOuter, LBandInner,
           DegToRad(LA0), DegToRad(LA1 - LA0));
-        D2D.FillPath(SCToArgb(LRng.Color, 1.0));
+        D2D.FillPath(ToArgb(LRng.Color, 1.0));
       end;
     end;
 
@@ -1083,7 +1083,7 @@ begin
     D2D.BeginPath;
     D2D.MoveTo(LCX + LOuter * Cos(LA), LCY + LOuter * Sin(LA));
     D2D.LineTo(LCX + LIn * Cos(LA), LCY + LIn * Sin(LA));
-    D2D.StrokePath(SCToArgb(LTickColor, 1.0), ScF(CTICK_MAJOR_W));
+    D2D.StrokePath(ToArgb(LTickColor, 1.0), ScF(CTICK_MAJOR_W));
 
     { 작은 눈금은 큰 눈금 사이에 넣는다 — 마지막 큰 눈금 뒤에는 없다. }
     if (FMinorTicks > 0) and (I < LMajor) then
@@ -1097,7 +1097,7 @@ begin
         D2D.BeginPath;
         D2D.MoveTo(LCX + LOuter * Cos(LMa), LCY + LOuter * Sin(LMa));
         D2D.LineTo(LCX + LMi * Cos(LMa), LCY + LMi * Sin(LMa));
-        D2D.StrokePath(SCToArgb(LTickColor, 0.55), ScF(CTICK_MINOR_W));
+        D2D.StrokePath(ToArgb(LTickColor, 0.55), ScF(CTICK_MINOR_W));
       end;
     end;
   end;
@@ -1161,7 +1161,7 @@ begin
         D2D.BeginPath;
         D2D.MoveTo(LCX - LTail * LCos, LCY - LTail * LSin);
         D2D.LineTo(LCX + LLen * LCos, LCY + LLen * LSin);
-        D2D.StrokePath(SCToArgb(LColor, 1.0), ScF(Max(1, FNeedleWidth div 2)));
+        D2D.StrokePath(ToArgb(LColor, 1.0), ScF(Max(1, FNeedleWidth div 2)));
       end;
 
     gnArrow:
@@ -1172,7 +1172,7 @@ begin
         D2D.BeginPath;
         D2D.MoveTo(LCX - LTail * LCos, LCY - LTail * LSin);
         D2D.LineTo(LCX + (LLen - LHeadLen) * LCos, LCY + (LLen - LHeadLen) * LSin);
-        D2D.StrokePath(SCToArgb(LColor, 1.0), ScF(Max(1, FNeedleWidth div 2)));
+        D2D.StrokePath(ToArgb(LColor, 1.0), ScF(Max(1, FNeedleWidth div 2)));
 
         { 화살촉 }
         D2D.BeginPath;
@@ -1184,7 +1184,7 @@ begin
           LCX + (LLen - LHeadLen) * LCos - LHalf * 2 * LPX,
           LCY + (LLen - LHeadLen) * LSin - LHalf * 2 * LPY);
         D2D.ClosePath;
-        D2D.FillPath(SCToArgb(LColor, 1.0));
+        D2D.FillPath(ToArgb(LColor, 1.0));
       end;
   else
     { gnTaper — 뿌리가 넓고 끝이 뾰족하다. 꼬리는 반대쪽으로 조금 나온다. }
@@ -1197,7 +1197,7 @@ begin
       LCY - LTail * LSin - LHalf * 0.6 * LPY);
     D2D.LineTo(LCX - LHalf * LPX, LCY - LHalf * LPY);
     D2D.ClosePath;
-    D2D.FillPath(SCToArgb(LColor, 1.0));
+    D2D.FillPath(ToArgb(LColor, 1.0));
   end;
 
   { 중심 캡 }
@@ -1209,8 +1209,8 @@ begin
       LCap := LColor;
     end;
 
-    D2D.FillCircle(LCX, LCY, ScF(FCapRadius), SCToArgb(LCap, 1.0));
-    D2D.FillCircle(LCX, LCY, ScF(FCapRadius) * 0.45, SCToArgb(Theme('bg.card'), 1.0));
+    D2D.FillCircle(LCX, LCY, ScF(FCapRadius), ToArgb(LCap, 1.0));
+    D2D.FillCircle(LCX, LCY, ScF(FCapRadius) * 0.45, ToArgb(Theme('bg.card'), 1.0));
   end;
 end;
 

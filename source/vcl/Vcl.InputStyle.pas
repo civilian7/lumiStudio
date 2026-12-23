@@ -57,7 +57,7 @@ type
 /// <param name="AState">현재 시각 상태.</param>
 /// <param name="ARequired">필수 입력 항목이면 True. 포커스와 <b>함께</b> 유지된다.</param>
 /// <returns>그대로 그리면 되는 색·두께 묶음.</returns>
-function SCResolveInputVisual(AState: TInputState;
+function ResolveInputVisual(AState: TInputState;
   ARequired: Boolean = False): TInputVisual;
 
 /// <summary>
@@ -68,7 +68,7 @@ function SCResolveInputVisual(AState: TInputState;
 /// <param name="AFocused">포커스 보유 여부.</param>
 /// <param name="AHover">마우스 호버 여부.</param>
 /// <returns>해석된 상태.</returns>
-function SCInputStateOf(AEnabled, AFocused, AHover: Boolean): TInputState;
+function InputStateOf(AEnabled, AFocused, AHover: Boolean): TInputState;
 
 implementation
 
@@ -93,7 +93,7 @@ const
     1.5 는 125%=1.875 · 200%=3.0 으로 거의 정수에 떨어져 번짐이 눈에 띄지 않는다. }
   BORDER_W_FOCUS  = 1.5;
 
-function SCInputStateOf(AEnabled, AFocused, AHover: Boolean): TInputState;
+function InputStateOf(AEnabled, AFocused, AHover: Boolean): TInputState;
 begin
   if not AEnabled then
   begin
@@ -113,7 +113,7 @@ begin
   Result := isNormal;
 end;
 
-function SCResolveInputVisual(AState: TInputState; ARequired: Boolean): TInputVisual;
+function ResolveInputVisual(AState: TInputState; ARequired: Boolean): TInputVisual;
 begin
   Result.BorderWidth := BORDER_W_NORMAL;
   Result.BgColor := Theme('input.bg');

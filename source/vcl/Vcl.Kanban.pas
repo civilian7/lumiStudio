@@ -512,7 +512,7 @@ type
   TKanbanGetHtmlEvent = procedure(ASender: TObject; ACard: TKanbanCard;
     var AHtml: string) of object;
 
-  /// <summary><see cref="TKanbanGetHtmlEvent"/> 와 같은 인자의 익명 메서드 — <see cref="SCEvent"/> 로 건다.</summary>
+  /// <summary><see cref="TKanbanGetHtmlEvent"/> 와 같은 인자의 익명 메서드 — <see cref="MapEvent"/> 로 건다.</summary>
   TKanbanGetHtmlProc = reference to procedure(ASender: TObject; ACard: TKanbanCard;
     var AHtml: string);
 
@@ -1021,7 +1021,7 @@ type
 /// <param name="AOwner">람다를 쥔 어댑터의 주인 — 보통 칸반 자신. 주인이 해제될 때 람다도 풀린다.</param>
 /// <param name="AProc">부를 람다.</param>
 /// <returns>이벤트 프로퍼티에 대입할 메서드 포인터.</returns>
-function SCEvent(AOwner: TComponent; const AProc: TKanbanGetHtmlProc): TKanbanGetHtmlEvent; overload;
+function MapEvent(AOwner: TComponent; const AProc: TKanbanGetHtmlProc): TKanbanGetHtmlEvent; overload;
 
 implementation
 
@@ -1037,7 +1037,7 @@ uses
 {$ENDREGION}
 
 type
-  { 람다 하나를 쥐고 TKanbanGetHtmlEvent 로 내놓는 어댑터 — Vcl.ControlEvents.SCEvent 와 같은 짜임(주인과 함께 해제). }
+  { 람다 하나를 쥐고 TKanbanGetHtmlEvent 로 내놓는 어댑터 — Vcl.ControlEvents.MapEvent 와 같은 짜임(주인과 함께 해제). }
   TKanbanGetHtmlAdapter = class(TComponent)
   public
     Proc: TKanbanGetHtmlProc;
@@ -1051,12 +1051,12 @@ begin
   LProc(ASender, ACard, AHtml);
 end;
 
-function SCEvent(AOwner: TComponent; const AProc: TKanbanGetHtmlProc): TKanbanGetHtmlEvent;
+function MapEvent(AOwner: TComponent; const AProc: TKanbanGetHtmlProc): TKanbanGetHtmlEvent;
 begin
   Result := nil;
   if Assigned(AProc) then
   begin
-    SCEventCheckOwner(AOwner);
+    MapEventCheckOwner(AOwner);
     var LAdapter := TKanbanGetHtmlAdapter.Create(AOwner);
     LAdapter.Proc := AProc;
     Result := LAdapter.Invoke;
@@ -2422,16 +2422,16 @@ begin
   var LHtml := CardHtmlOf(ACard);
   if LHtml <> '' then
   begin
-    var LRenderer := SCRichTextRenderer;
+    var LRenderer := RichTextRenderer;
     if Assigned(LRenderer) then
     begin
       LRenderer.Draw(D2D, LHtml, LInner,
-        SCRichTextStyle(Theme('text'), Font.Name, Round(Font.Size)));
+        RichTextStyle(Theme('text'), Font.Name, Round(Font.Size)));
       Exit;
     end;
 
     { 주의: 여기 오지 않는다 — Vcl.RichText 가 자기 초기화에서 경량 span 엔진을 <b>기본</b>으로
-      등록하므로 SCRichTextRenderer 는 nil 이 아니다. 그래도 와야 한다면
+      등록하므로 RichTextRenderer 는 nil 이 아니다. 그래도 와야 한다면
       아래 Caption/Text 경로가 글자를 그린다.
       주의: 여기에 태그를 손으로 걷어내는 폴백을 두지 않는다 — HTML 파서를 또 하나 만드는 셈이다. }
   end;
@@ -3338,7 +3338,7 @@ begin
   if (LBg = clNone) or (LBg = clDefault) then
   begin
     { 시트(background-color)가 값을 주면 그것을, 없으면 기존 테마 토큰 그대로 }
-    SCResolveColor(ResolvedStyle(ssNormal).Bg, Theme('bg'), LBg);
+    ResolveStyleColor(ResolvedStyle(ssNormal).Bg, Theme('bg'), LBg);
   end;
 
   D2D.FillRect(ClientRect, LBg);
@@ -3560,10 +3560,10 @@ begin
 
             if LB = kcbDelete then
             begin
-              { 주의: 두께는 3단계(SC_STROKE_THIN/THICK/THICKER) 중에서 고른다 — 1.2 같은
+              { 주의: 두께는 3단계(STROKE_THIN/THICK/THICKER) 중에서 고른다 — 1.2 같은
                 임의값을 쓰지 않는다. 강약은 두께가 아니라 알파(LGlyphAlpha)의 몫이다.
                 같은 역할의 닫기 글리프(Vcl.Grid 칩 ×, SCDock 패널 ×)도 THIN 을 쓴다. }
-              D2D.DrawClose(LBCX, LBCY, MulDiv(5, CurrentPPI, 96), LGlyph, LGlyphAlpha, SC_STROKE_THIN);
+              D2D.DrawClose(LBCX, LBCY, MulDiv(5, CurrentPPI, 96), LGlyph, LGlyphAlpha, STROKE_THIN);
             end
             else
             begin

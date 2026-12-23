@@ -99,9 +99,9 @@ initialization
   LanguageResStrings[20].Res := @STextEditorCannotResume; LanguageResStrings[20].Name := 'STextEditorCannotResume';
   LanguageResStrings[21].Res := @STextEditorMacroNameUnnamed; LanguageResStrings[21].Name := 'STextEditorMacroNameUnnamed';
   LanguageResStrings[22].Res := @STextEditorShortcutAlreadyExists; LanguageResStrings[22].Name := 'STextEditorShortcutAlreadyExists';
-  SCRegisterResStrings('Vcl.TextEditor.Language', LanguageResStrings);
+  RegisterLangStrings('Vcl.TextEditor.Language', LanguageResStrings);
 
 finalization
-  SCUnregisterResStrings(LanguageResStrings);
+  UnregisterLangStrings(LanguageResStrings);
 
 end.

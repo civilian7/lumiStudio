@@ -376,7 +376,7 @@ begin
           LtNorm := (LVal - LVMin) / ((LVMax - LVMin) + 1e-12);
         end;
 
-        var LColor := SCArgb($FFCCCCCC);
+        var LColor := Argb($FFCCCCCC);
         var LH := 0.03 * LHScale;   // 값 없으면 얇은 바닥
         if LHasThis then
         begin
@@ -490,7 +490,7 @@ begin
 
     if Length(LBVX) > 0 then
     begin
-      AFigure.AddMesh3D(LBVX, LBVY, LBVZ, LBFI, LBFJ, LBFK, LFeat.Name).Fill.Color := SCArgb($FFD8DCE0);
+      AFigure.AddMesh3D(LBVX, LBVY, LBVZ, LBFI, LBFJ, LBFK, LFeat.Name).Fill.Color := Argb($FFD8DCE0);
     end;
   end;
 end;
@@ -1169,7 +1169,7 @@ begin
   begin
     var LItem := AData.Values[I];
     var LArr: TJsonArray := nil;
-    var LColor := SCArgb(0);
+    var LColor := Argb(0);
     if LItem.Typ = jdtArray then
     begin
       LArr := LItem.ArrayValue;
@@ -1189,7 +1189,7 @@ begin
         var LCS := JStrOrDef(LIS.ObjectValue, 'color', '');
         if LCS <> '' then
         begin
-          LColor := ParseColor(LCS, SCArgb(0));
+          LColor := ParseColor(LCS, Argb(0));
           Result := True;
         end;
       end;
@@ -1243,7 +1243,7 @@ begin
         end
         else
         begin
-          AColors[Iy][Ix] := SCArgb(0);
+          AColors[Iy][Ix] := Argb(0);
         end;
       end;
     end;
@@ -2717,7 +2717,7 @@ begin
         var LIS := LS.Values['itemStyle'];
         if (JIsObj(LIS)) and SameText(JStrOrDef(LIS.ObjectValue, 'color', ''), 'transparent') then
         begin
-          LPBColor := SCArgb(0);
+          LPBColor := Argb(0);
         end
         else
         begin
@@ -2949,7 +2949,7 @@ begin
             if LBar3DOpacity < 1.0 then
             begin
               var LBar3DA := Round(EnsureRange(LBar3DOpacity, 0, 1) * 255);
-              LBar3DTr.Fill.Color := SCArgb((Cardinal(LBar3DA) shl 24)
+              LBar3DTr.Fill.Color := Argb((Cardinal(LBar3DA) shl 24)
                 or (LBar3DTr.Fill.Color.Value and $00FFFFFF));
             end;
           end
@@ -3175,8 +3175,8 @@ begin
       begin
         // 원본 데이터 → 정규분포 곡선(내부에서 μ/σ 계산).
         var LBcT := AFigure.AddBellCurve(EChartsNumData(LDataArr), LRec.Name);
-        LBcT.Fill.Color := SCArgb((LRec.Color.Value and $00FFFFFF) or $66000000);
-        LBcT.Line.Color := SCArgb((LRec.Color.Value and $00FFFFFF) or $FF000000);
+        LBcT.Fill.Color := Argb((LRec.Color.Value and $00FFFFFF) or $66000000);
+        LBcT.Line.Color := Argb((LRec.Color.Value and $00FFFFFF) or $FF000000);
       end
       else
       if LTy = 'pareto' then
@@ -3218,7 +3218,7 @@ begin
               if (LB.Count >= 2) and (LB.Values[0].Typ in JSON_NUMERIC) then
               begin
                 LSegs[R].Stop := LB.Values[0].FloatValue;
-                LSegs[R].Color := ParseColor(LB.Values[1].Value, SCArgb($FFDDDDDD));
+                LSegs[R].Color := ParseColor(LB.Values[1].Value, Argb($FFDDDDDD));
               end;
             end;
           end;
@@ -3696,8 +3696,8 @@ begin
             var LTA := AFigure.AddArea(LPX, LPY, LRec.Name);
             // areaStyle.opacity(기본 0.7) 를 채움 알파로. 선은 불투명.
             var LAlphaP := Round(EnsureRange(LRec.AreaOpacity, 0, 1) * 255);
-            LTA.Fill.Color := SCArgb((LRec.Color.Value and $00FFFFFF) or (Cardinal(LAlphaP) shl 24));
-            LTA.Line.Color := SCArgb((LRec.Color.Value and $00FFFFFF) or $FF000000);
+            LTA.Fill.Color := Argb((LRec.Color.Value and $00FFFFFF) or (Cardinal(LAlphaP) shl 24));
+            LTA.Line.Color := Argb((LRec.Color.Value and $00FFFFFF) or $FF000000);
             LTA.Smooth := LRec.Smooth;
             if LRec.Gradient then
             begin
@@ -3854,7 +3854,7 @@ begin
       var LColorText := LItem.Value;
       if LColorText <> '' then
       begin
-        Result := Result + [ParseColor(LColorText, SCArgb($FF000000))];
+        Result := Result + [ParseColor(LColorText, Argb($FF000000))];
       end;
     end;
   end;

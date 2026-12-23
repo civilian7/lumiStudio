@@ -371,7 +371,7 @@ begin
   FRegisteredText := CDefaultRegisteredText;
   FUnregisteredText := CDefaultUnregisteredText;
   Width := 160;
-  Height := SCControlHeight(csMedium, ScPPI);
+  Height := ControlHeightFor(csMedium, ControlPPI);
   TabStop := True;
 end;
 
@@ -532,18 +532,18 @@ end;
 
 function TKeyCaptureEdit.IsEmptyTextStored: Boolean;
 begin
-  Result := SCStoredUnlessDefault(Self, FEmptyText = CDefaultEmptyText);
+  Result := StoredUnlessDefault(Self, FEmptyText = CDefaultEmptyText);
 end;
 
 function TKeyCaptureEdit.IsStatusTextStored(AIndex: Integer): Boolean;
 begin
   if AIndex = 0 then
   begin
-    Result := SCStoredUnlessDefault(Self, FRegisteredText = CDefaultRegisteredText);
+    Result := StoredUnlessDefault(Self, FRegisteredText = CDefaultRegisteredText);
   end
   else
   begin
-    Result := SCStoredUnlessDefault(Self, FUnregisteredText = CDefaultUnregisteredText);
+    Result := StoredUnlessDefault(Self, FUnregisteredText = CDefaultUnregisteredText);
   end;
 end;
 
@@ -552,7 +552,7 @@ begin
   { 주의: 다 비운 목록은 기본값이 아니다 — 써야 다시 읽을 때 생성자의 Tab·Shift+Tab 이 지워진다. }
   var LDefault := (FRejected.Count = 2) and SameText(FRejected[0].Shortcut, CDefaultRejected0) and
     SameText(FRejected[1].Shortcut, CDefaultRejected1);
-  Result := SCStoredUnlessDefault(Self, LDefault);
+  Result := StoredUnlessDefault(Self, LDefault);
 end;
 
 procedure TKeyCaptureEdit.SetRejectedKeys(AValue: TRejectedKeys);
@@ -678,8 +678,8 @@ procedure TKeyCaptureEdit.ApplyDensity(ADensity: TDensity);
 begin
   inherited;
 
-  var LSize := SCDensityToSize(ADensity);
-  Height := SCControlHeight(LSize, ScPPI);
+  var LSize := DensityToSize(ADensity);
+  Height := ControlHeightFor(LSize, ControlPPI);
 
   { 주의: 현재 크기가 라이브러리가 정한 값과 다르면 개발자가 손댄 것이다. 비켜준다. }
   if Font.Size <> BaseFontSize then
@@ -698,7 +698,7 @@ begin
   { 토큰은 px, VCL Font.Size 는 pt. 96DPI 기준으로 환산한다(DPI 스케일은 VCL 몫). }
   { 주의: 줌만 곱한다 — pt→px 는 캔버스가 PPI 로 하므로 DPI 를 여기서 또 곱하면 두 배다.
     이 곱을 빠뜨리면 ApplyDensity 가 줌으로 커진 글꼴을 <b>원래 크기로 되돌린다</b>. }
-  var LPt := Round(MulDiv(SCTypeSize(LScale, 96), 72, 96) * ZoomFactor);
+  var LPt := Round(MulDiv(TypeScaleSize(LScale, 96), 72, 96) * ZoomFactor);
   if Font.Size <> LPt then
   begin
     Font.Size := LPt;
@@ -900,7 +900,7 @@ begin
     오염된다(Vcl.StyleDefaults.pas 상단 주석과 같은 함정). box 는 대신 부분(::box) 으로
     분리했다. 여기는 항상 미설정 폴백(Theme('bg') = 회귀 0)만 탄다. }
   var LBgCol: TColor;
-  if SCResolveColor(LStyle.Bg, Theme('bg'), LBgCol) then
+  if ResolveStyleColor(LStyle.Bg, Theme('bg'), LBgCol) then
   begin
     D2D.Clear(LBgCol);
   end;
@@ -922,13 +922,13 @@ begin
 
   { box 배경 — 코너 반지름은 전역 설정(radius.md)을 따른다(모든 에디터 동일). device px.
     부분(part) 스타일 'box' — 위 backdrop 과 같은 필드를 공유하지 않도록 분리했다. }
-  var LRadius := SCControlRadius(LStyle.Radius, CurrentPPI);
+  var LRadius := ControlRadius(LStyle.Radius, CurrentPPI);
   { 주의: 이 색이 아래 <b>키 캡의 바닥</b>이 된다 — 캡 배경을 여기서 뽑아야 스타일이 box 색을
-    바꿔도 대비가 따라온다. 칠하지 않는(투명) 경우엔 <c>SCResolveColor</c> 가 센티넬을
+    바꿔도 대비가 따라온다. 칠하지 않는(투명) 경우엔 <c>ResolveStyleColor</c> 가 센티넬을
     돌려주므로 그 값을 쓰면 안 되고, 폴백을 그대로 둔다. }
   var LCapBase := Theme('control.bg');
   var LBoxBg: TColor;
-  if SCResolveColor(ResolvedPartStyle('box', LState).Bg, Theme('control.bg'), LBoxBg) then
+  if ResolveStyleColor(ResolvedPartStyle('box', LState).Bg, Theme('control.bg'), LBoxBg) then
   begin
     D2D.FillRoundRect(ClientRect, LRadius, LBoxBg);
     LCapBase := LBoxBg;
@@ -936,9 +936,9 @@ begin
 
   { 테두리 — 스타일 BorderColor 지정 시 교체(미지정이면 상태색) }
   var LBorderStyled: TColor;
-  if SCResolveColor(LStyle.BorderColor, LBorder, LBorderStyled) then
+  if ResolveStyleColor(LStyle.BorderColor, LBorder, LBorderStyled) then
   begin
-    SCRenderBorderStyle(D2D, ClientRect, FBorderStyle, LBorderStyled, 1.0, LRadius,
+    RenderBorderStyle(D2D, ClientRect, FBorderStyle, LBorderStyled, 1.0, LRadius,
       CurrentPPI, FCapturing, LAlpha);
   end;
 
@@ -968,8 +968,8 @@ begin
   { 텍스트 — 폰트/색 스타일 적용(미지정 시 기존 유지) }
   StyleApplyFont(LStyle);
 
-  { 좌우 여백은 밀도를 따른다(SCControlPadding 은 이미 device px 를 반환하므로 다시 스케일하지 않는다). }
-  var LPad := SCControlPadding(SCDensityToSize(ResolvedDensity), CurrentPPI);
+  { 좌우 여백은 밀도를 따른다(ControlPadding 은 이미 device px 를 반환하므로 다시 스케일하지 않는다). }
+  var LPad := ControlPadding(DensityToSize(ResolvedDensity), CurrentPPI);
 
   { ── 단축키는 <b>키 캡</b>으로 그린다 ──────────────────────────────────────
     주의: <b>메뉴가 단축키를 보여 주는 방식과 같게</b> 한다 — 같은 것을 두 군데서 다르게
@@ -993,7 +993,7 @@ begin
   end;
 
   { ── 상태 배지 ──────────────────────────────────────────────────────────
-    주의: 수치는 96DPI 논리값을 <c>MulDiv</c> 로 올린다(<c>SCControlPadding</c> 은 이미
+    주의: 수치는 96DPI 논리값을 <c>MulDiv</c> 로 올린다(<c>ControlPadding</c> 은 이미
       device px 라 다시 스케일하지 않는다 — 섞지 말 것). }
   var LRight := Width - LPad;
 
@@ -1012,7 +1012,7 @@ begin
 
     if FClearHot then
     begin
-      D2D.FillRoundRect(FClearRect, SCControlRadius(LStyle.Radius, CurrentPPI) div 2,
+      D2D.FillRoundRect(FClearRect, ControlRadius(LStyle.Radius, CurrentPPI) div 2,
         Theme('text.secondary'), 0.15);
     end;
 
@@ -1075,7 +1075,7 @@ begin
         LEdge := 0.45;
       end;
 
-      var LChipR := SCControlRadius(LStyle.Radius, CurrentPPI) div 2;
+      var LChipR := ControlRadius(LStyle.Radius, CurrentPPI) div 2;
       { 주의: <b>배경은 같은 색을 옅게</b> 깐다 — 별도 토큰을 만들면 테마마다 손봐야 한다. }
       D2D.FillRoundRect(LChip, LChipR, LTone, LFill);
       D2D.DrawRoundRectOutline(LChip, LChipR, LTone, LEdge);
@@ -1098,10 +1098,10 @@ begin
   begin
     if LAsCaps then
     begin
-      { 주의: 캡 바닥은 <b>칸 자신의 색</b>이다 — 색을 뽑는 식은 <c>SCDrawKbdShortcut</c> 한
+      { 주의: 캡 바닥은 <b>칸 자신의 색</b>이다 — 색을 뽑는 식은 <c>DrawShortcutText</c> 한
         곳에 있다(메뉴도 같은 것을 쓴다).
         주의: 높이는 캔버스에 묻는다 — 캡은 고정 pt 라 배율을 손으로 계산하면 어긋난다. }
-      SCDrawKbdShortcut(D2D, LPad, (Height - D2D.KbdCapHeight) div 2, LText,
+      DrawShortcutText(D2D, LPad, (Height - D2D.KbdCapHeight) div 2, LText,
         LCapBase, LTextCol);
     end
     else

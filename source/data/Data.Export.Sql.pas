@@ -75,7 +75,7 @@ begin
     ectInteger, ectFloat:
       begin
         // 정규 표기일 때만 숫자 리터럴 — '00123' 을 따옴표 없이 쓰면 0 이 사라진다.
-        if SCExportIsPlainNumber(LVal) then
+        if ExportIsPlainNumber(LVal) then
         begin
           Exit(LVal);
         end;

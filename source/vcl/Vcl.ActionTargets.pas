@@ -159,7 +159,7 @@ type
 /// <param name="AControl">시작 컨트롤. nil 이면 nil.</param>
 /// <param name="AIID">찾을 계약.</param>
 /// <returns>찾은 컨트롤. 없으면 nil.</returns>
-function SCFindActionTarget(AControl: TControl; const AIID: TGUID): TControl;
+function FindActionTarget(AControl: TControl; const AIID: TGUID): TControl;
 
 implementation
 
@@ -168,7 +168,7 @@ uses
   System.SysUtils;
 {$ENDREGION}
 
-function SCFindActionTarget(AControl: TControl; const AIID: TGUID): TControl;
+function FindActionTarget(AControl: TControl; const AIID: TGUID): TControl;
 begin
   Result := AControl;
   while Assigned(Result) do

@@ -116,7 +116,7 @@ begin
     begin
       var LRv := LRMax * R / LRingCount;
       var LRy := LCy - LMaxPx * R / LRingCount;
-      ACanvas.DrawText(FormatFloat('#,##0', LRv), LCx + 4, LRy - 6, SCArgb($FF999999), ctaLeft);
+      ACanvas.DrawText(FormatFloat('#,##0', LRv), LCx + 4, LRy - 6, Argb($FF999999), ctaLeft);
     end;
 
     // 둘레 카테고리 라벨(각 섹터 중앙 각도, 링 바깥).
@@ -139,7 +139,7 @@ begin
           LAlign := ctaRight;
         end;
 
-        ACanvas.DrawText(ATrace.Headers[I], LLx, LLy - 6, SCArgb($FF666666), LAlign);
+        ACanvas.DrawText(ATrace.Headers[I], LLx, LLy - 6, Argb($FF666666), LAlign);
       end;
     end;
   end;

@@ -2,7 +2,7 @@
 {                                                                              }
 {       Delphi network library                                                          }
 {                                                                              }
-{       HTTP 콘텐츠 압축 코덱 (플러그인 구조, sc_compress.dll 백엔드)            }
+{       HTTP 콘텐츠 압축 코덱 (플러그인 구조, lumicompress.dll 백엔드)            }
 {                                                                              }
 {******************************************************************************}
 unit Net.HttpCompress;
@@ -135,10 +135,10 @@ uses
   System.Lang;
 {$ENDREGION}
 
-{$REGION 'TContentCodec (모든 코덱 via sc_compress.dll)'}
+{$REGION 'TContentCodec (모든 코덱 via lumicompress.dll)'}
 
 type
-  /// <summary>sc_compress 기반 인코더(원샷). 평문 청크를 모두 모아 1회 압축 후 청크로 방출.</summary>
+  /// <summary>lumicompress 기반 인코더(원샷). 평문 청크를 모두 모아 1회 압축 후 청크로 방출.</summary>
   TContentEncoder = class(TInterfacedObject, IHttpContentEncoder)
   private
     FSource: THttpChunkDataFunc;
@@ -154,7 +154,7 @@ type
     function Read(const AData: PPointer; const ACount: PNativeInt): Boolean;
   end;
 
-  /// <summary>sc_compress 기반 디코더(원샷). 입력을 누적하고, 본문 끝(Finish)에서 1회 해제 방출.</summary>
+  /// <summary>lumicompress 기반 디코더(원샷). 입력을 누적하고, 본문 끝(Finish)에서 1회 해제 방출.</summary>
   TContentDecoder = class(TInterfacedObject, IHttpContentDecoder)
   private
     FAlgo: TCompressAlgo;
@@ -170,7 +170,7 @@ type
     procedure SetMaxOutput(const AMaxOutput: Int64);
   end;
 
-  /// <summary>sc_compress 기반 코덱. DLL/코덱 미가용 시 인코더/디코더 생성이 nil.</summary>
+  /// <summary>lumicompress 기반 코덱. DLL/코덱 미가용 시 인코더/디코더 생성이 nil.</summary>
   TContentCodec = class(TInterfacedObject, IHttpContentCodec)
   private
     FAlgo: TCompressAlgo;
@@ -368,7 +368,7 @@ begin
   FCodecs := TList<IHttpContentCodec>.Create;
   FLock := TCriticalSection.Create;
 
-  // 모든 코덱을 sc_compress.dll 로 통일(RTL 미사용). DLL/코덱 가용 시에만 등록.
+  // 모든 코덱을 lumicompress.dll 로 통일(RTL 미사용). DLL/코덱 가용 시에만 등록.
   // 동률 q-value 시 먼저 등록된 코덱이 우선 → br > zstd > gzip > deflate.
   // HTTP 'deflate' 는 관례상 zlib 컨테이너(caZlib), 'gzip' 은 caGzip.
   if TCompress.Available(caBrotli) then

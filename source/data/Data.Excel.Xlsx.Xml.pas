@@ -795,9 +795,9 @@ var
 
 initialization
   XmlResStrings[0].Res := @SXmlBroken; XmlResStrings[0].Name := 'SXmlBroken';
-  SCRegisterResStrings('Data.Excel.Xlsx.Xml', XmlResStrings);
+  RegisterLangStrings('Data.Excel.Xlsx.Xml', XmlResStrings);
 
 finalization
-  SCUnregisterResStrings(XmlResStrings);
+  UnregisterLangStrings(XmlResStrings);
 
 end.

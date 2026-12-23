@@ -4,7 +4,7 @@
   판(Win+.)</b>밖에 없다. 그것은 한국어로 찾을 수 없고 화살표·괘선 같은 <b>문장 기호</b>는 아예
   담고 있지 않다. 이 창은 그 둘을 한자리에 <b>갈래별로</b> 모아 둔다.
   주의: 찾는 칸은 걷어냈다(LumiMD 사용자 지시 2026-09-23 — 삽입 창에서 효용이 낮다). 사전의
-  찾을 말(<c>SCSymbolMatch</c>)은 다른 쓰임을 위해 남아 있다.
+  찾을 말(<c>SymbolMatch</c>)은 다른 쓰임을 위해 남아 있다.
 
   주의: <b>격자를 새로 그린다.</b> <c>TSwatchGrid</c> 는 색 배열 전용이고 스크롤이 없다. 여기는
   646개를 담아야 하므로 스크롤·거르기·글자 그리기가 필요하다 — 다만 칸 계산(CellRect/IndexAt)과
@@ -160,14 +160,14 @@ type
     /// <param name="AText">담은 글자를 이어 붙인 것. 취소하면 손대지 않습니다.</param>
     /// <returns>확인을 눌렀으면 True.</returns>
     /// <remarks>
-    ///   주의: 고른 글자는 <see cref="SCSymbolTouch"/> 로 최근 목록 맨 앞에 온다. 그 목록을
-    ///   <b>저장하는 것은 부른 쪽의 몫</b>이다(<see cref="SCSymbolRecentText"/>).
+    ///   주의: 고른 글자는 <see cref="SymbolTouch"/> 로 최근 목록 맨 앞에 온다. 그 목록을
+    ///   <b>저장하는 것은 부른 쪽의 몫</b>이다(<see cref="SymbolRecentText"/>).
     /// </remarks>
     class function Execute(out AText: string): Boolean; static;
   end;
 
 /// <summary>이모지·기호를 하나 고른다 — <see cref="TSymbolDialog.Execute"/> 의 짧은 이름.</summary>
-function SCPickSymbol(out AText: string): Boolean;
+function PickSymbol(out AText: string): Boolean;
 
 resourcestring
   STextEditorSymbolDialogCaption = '기호 넣기';
@@ -184,7 +184,7 @@ uses
   Winapi.Windows,
   Vcl.WinForms,       { Application.CancelHint - 칸을 옮길 때 말풍선을 새로 띄운다 }
   Vcl.Graphics,
-  Vcl.HintWindow,    { SCHintText - 제목 + 설명 두 줄 }
+  Vcl.HintWindow,    { HintText - 제목 + 설명 두 줄 }
   Vcl.Themes,
   System.Lang;
 {$ENDREGION}
@@ -514,7 +514,7 @@ begin
     눈은 <b>가리킨 것</b>을 보고 있다(FHoverIndex) — 격자를 훑는 동안 손은 아직 아무것도
     고르지 않았으므로, 훑어보는 내내 설명 줄은 딴 글자를 말하고 있다.
     주의: 그래서 <b>가리킨 칸</b>의 이름과 찾을 말을 말풍선으로 낸다(사용자 지시 2026-09-13).
-    주의: <c>SCHintText</c> 로 <b>제목 + 설명</b> 두 줄을 만든다 — 이 저장소의 다른 힌트와
+    주의: <c>HintText</c> 로 <b>제목 + 설명</b> 두 줄을 만든다 — 이 저장소의 다른 힌트와
       같은 모양이라야 같은 물건으로 읽힌다. }
   var LHint := '';
 
@@ -523,7 +523,7 @@ begin
     var LItem := FItems[FHoverIndex];
 
     { 주의: 찾을 말이 없으면 제목만 낸다 — 빈 설명 줄이 붙은 말풍선은 뭔가 빠진 것처럼 보인다. }
-    LHint := SCHintText(LItem.Text + '   ' + LItem.Name, LItem.Keys.Trim);
+    LHint := HintText(LItem.Text + '   ' + LItem.Name, LItem.Keys.Trim);
   end;
 
   if Hint <> LHint then
@@ -572,10 +572,10 @@ begin
     var LText := FItems[I].Text;
 
     { 키캡·변형 선택자가 붙은 것은 <b>이모지 글꼴로 직접</b> 그려야 갈라지지 않는다
-      (SCSymbolNeedsEmojiFont 주석 참조). 재는 것도 같은 글꼴이라야 가운데가 맞는다. }
-    if SCSymbolNeedsEmojiFont(LText) then
+      (SymbolNeedsEmojiFont 주석 참조). 재는 것도 같은 글꼴이라야 가운데가 맞는다. }
+    if SymbolNeedsEmojiFont(LText) then
     begin
-      D2D.SetFont(SC_EMOJI_FONT, CGlyphPt * ZoomFactor);
+      D2D.SetFont(EMOJI_FONT, CGlyphPt * ZoomFactor);
     end
     else
     begin
@@ -651,15 +651,15 @@ begin
   FGroups.Margins.SetBounds(0, 0, Sc(CGap), 0);
   FGroups.OnSelect := DoGroupSelect;
 
-  FGroups.Add(SRes(@STextEditorSymbolDialogAllTabFormat, [Length(SCSymbolAll)]));
+  FGroups.Add(SRes(@STextEditorSymbolDialogAllTabFormat, [Length(SymbolAll)]));
   FGroups.Add(SRes(@STextEditorSymbolDialogRecentTab));
 
-  var LNames := SCSymbolGroupNames;
+  var LNames := SymbolGroupNames;
   var LCounts: TArray<Integer>;
 
   SetLength(LCounts, Length(LNames));
 
-  for var LItem in SCSymbolAll do
+  for var LItem in SymbolAll do
   begin
     if (LItem.Group >= 0) and (LItem.Group < Length(LCounts)) then
     begin
@@ -752,7 +752,7 @@ begin
 
   if FGroups.SelectedIndex = LIST_RECENT then
   begin
-    FGrid.SetItems(SCSymbolRecent);
+    FGrid.SetItems(SymbolRecent);
     SyncBar;
 
     Exit;
@@ -763,7 +763,7 @@ begin
     LGroup := FGroups.SelectedIndex - LIST_FIRST_GROUP;
   end;
 
-  FGrid.SetItems(SCSymbolMatch('', LGroup));
+  FGrid.SetItems(SymbolMatch('', LGroup));
   SyncBar;
 end;
 
@@ -864,7 +864,7 @@ begin
   FGroups.SelectedIndex := LIST_RECENT;
 
   { 최근이 비어 있으면 볼 것이 없다 — 처음 쓰는 사람이 빈 화면을 만나지 않게 한다. }
-  if Length(SCSymbolRecent) = 0 then
+  if Length(SymbolRecent) = 0 then
   begin
     FGroups.SelectedIndex := LIST_FIRST_GROUP;
   end;
@@ -922,7 +922,7 @@ begin
         { 칸에서 지운 것은 최근 목록에 올리지 않는다. }
         if AText.Contains(LDlg.FPicked[LI]) then
         begin
-          SCSymbolTouch(LDlg.FPicked[LI]);
+          SymbolTouch(LDlg.FPicked[LI]);
         end;
       end;
     end;
@@ -933,7 +933,7 @@ end;
 
 {$ENDREGION}
 
-function SCPickSymbol(out AText: string): Boolean;
+function PickSymbol(out AText: string): Boolean;
 begin
   Result := TSymbolDialog.Execute(AText);
 end;
@@ -951,9 +951,9 @@ initialization
   SymbolDialogResStrings[1].Res := @STextEditorSymbolDialogBasketPlaceholder; SymbolDialogResStrings[1].Name := 'STextEditorSymbolDialogBasketPlaceholder';
   SymbolDialogResStrings[2].Res := @STextEditorSymbolDialogAllTabFormat; SymbolDialogResStrings[2].Name := 'STextEditorSymbolDialogAllTabFormat';
   SymbolDialogResStrings[3].Res := @STextEditorSymbolDialogRecentTab; SymbolDialogResStrings[3].Name := 'STextEditorSymbolDialogRecentTab';
-  SCRegisterResStrings('Vcl.TextEditor.SymbolDialog', SymbolDialogResStrings);
+  RegisterLangStrings('Vcl.TextEditor.SymbolDialog', SymbolDialogResStrings);
 
 finalization
-  SCUnregisterResStrings(SymbolDialogResStrings);
+  UnregisterLangStrings(SymbolDialogResStrings);
 
 end.

@@ -434,7 +434,7 @@ begin
   ACanvas.FillPath(AColor);
 
   // 값 라벨 — 물방울 중앙에 흰색
-  ACanvas.DrawText(AText, LCx, LCy - LSize.Height / 2, SCArgb($FFFFFFFF), ctaCenter);
+  ACanvas.DrawText(AText, LCx, LCy - LSize.Height / 2, Argb($FFFFFFFF), ctaCenter);
 end;
 
 end.

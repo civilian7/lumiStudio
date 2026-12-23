@@ -187,7 +187,7 @@ begin
       var LY1 := LOffY + (-ATrace.Geo.Lines[LLi + 1] - LPMinY) * LScale;
       var LX2 := LOffX + (ATrace.Geo.Lines[LLi + 2] * LSLon - LPMinX) * LScale;
       var LY2 := LOffY + (-ATrace.Geo.Lines[LLi + 3] - LPMinY) * LScale;
-      ACanvas.DrawLine(LX1, LY1, LX2, LY2, SCArgb($A0EE6666), 1);
+      ACanvas.DrawLine(LX1, LY1, LX2, LY2, Argb($A0EE6666), 1);
       LLi := LLi + 4;
     end;
 
@@ -220,7 +220,7 @@ begin
         var LSx := LOffX + (ATrace.Geo.PtLon[I] * LSLon - LPMinX) * LScale;
         var LSy := LOffY + (-ATrace.Geo.PtLat[I] - LPMinY) * LScale;
         var LR := 4.0;
-        var LC := SCArgb($FFEE6666);
+        var LC := Argb($FFEE6666);
         if LHasPV and (LPMax > LPMin) and IsFinite(ATrace.Geo.PtVal[I]) then
         begin
           var LT := (ATrace.Geo.PtVal[I] - LPMin) / (LPMax - LPMin);

@@ -117,7 +117,7 @@ begin
 
   inherited Create;
 
-  FColor := SCDB_COLOR_NONE;
+  FColor := DB_COLOR_NONE;
   FDatabase := ADatabase;
   FOwnsDatabase := AOwnsDatabase;
   // 방언은 접속 전에 만들어진다 — 버전은 쓸 때마다 지금 연결에 묻는다(11g 는 FETCH FIRST 가 없다).
@@ -177,7 +177,7 @@ begin
   FCommandRouter.Add('server_version',
     function(const AParams: string): string
     begin
-      Result := string(SCORA_ServerVersion(OraDatabase.Handle));
+      Result := string(LumiOracle_ServerVersion(OraDatabase.Handle));
     end);
   FCommandRouter.Add('analyze',
     function(const AParams: string): string
@@ -314,7 +314,7 @@ begin
   var LConn := FConnection;
   SetLength(Result, 4);
   Result[0].Name := 'version';
-  Result[0].Value := string(SCORA_ServerVersion(OraDatabase.Handle));
+  Result[0].Value := string(LumiOracle_ServerVersion(OraDatabase.Handle));
   Result[1].Name := 'character_set';
   Result[1].Value := LConn.QueryStr('SELECT VALUE FROM NLS_DATABASE_PARAMETERS WHERE PARAMETER = ''NLS_CHARACTERSET''');
   Result[2].Name := 'nls_language';
@@ -559,7 +559,7 @@ var
   LDB: TOracleDatabase;
 begin
   if not AFilePath.StartsWith('oracle://', True) then
-    raise EOracleError.Create(SCORA_MISUSE, 'Invalid Oracle URI: ' + AFilePath);
+    raise EOracleError.Create(LumiOracle_MISUSE, 'Invalid Oracle URI: ' + AFilePath);
 
   LDB := TOracleDatabase.Create;
   try

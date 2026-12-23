@@ -29,11 +29,11 @@ unit System.EnumHelper;
 
 interface
 
-{$UNDEF SC_ENUM_ASSERTS}
+{$UNDEF ENUM_ASSERTS}
 
 {$IFDEF DEBUG}
   {$IFOPT C+}
-    {$DEFINE SC_ENUM_ASSERTS}
+    {$DEFINE ENUM_ASSERTS}
   {$ENDIF}
 {$ENDIF}
 
@@ -170,7 +170,7 @@ class procedure TEnumHelper.CheckEnumType<T>;
 begin
   CheckHasTypeInfo<T>;
 
-{$IFDEF SC_ENUM_ASSERTS}
+{$IFDEF ENUM_ASSERTS}
   Assert(PTypeInfo(TypeInfo(T))^.Kind = tkEnumeration, '열거형만 지원한다');
 {$ENDIF}
 end;
@@ -179,7 +179,7 @@ class procedure TEnumHelper.CheckSetType<TSet>;
 begin
   CheckHasTypeInfo<TSet>;
 
-{$IFDEF SC_ENUM_ASSERTS}
+{$IFDEF ENUM_ASSERTS}
   Assert(PTypeInfo(TypeInfo(TSet))^.Kind = tkSet, '집합형만 지원한다');
 {$ENDIF}
 
@@ -572,9 +572,9 @@ initialization
   EnumHelperResStrings[1].Res := @SEnumHelperSetOfEnumOnly; EnumHelperResStrings[1].Name := 'SEnumHelperSetOfEnumOnly';
   EnumHelperResStrings[2].Res := @SEnumHelperBadOrdinalFmt; EnumHelperResStrings[2].Name := 'SEnumHelperBadOrdinalFmt';
   EnumHelperResStrings[3].Res := @SEnumHelperBadValueFmt; EnumHelperResStrings[3].Name := 'SEnumHelperBadValueFmt';
-  SCRegisterResStrings('System.EnumHelper', EnumHelperResStrings);
+  RegisterLangStrings('System.EnumHelper', EnumHelperResStrings);
 
 finalization
-  SCUnregisterResStrings(EnumHelperResStrings);
+  UnregisterLangStrings(EnumHelperResStrings);
 
 end.

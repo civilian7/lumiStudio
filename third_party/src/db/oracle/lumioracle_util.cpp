@@ -216,7 +216,7 @@ void SetErrorFromOCI(OracleDB* ADB, OCIError* AErr)
 {
     if (!AErr)
     {
-        SetError(ADB, SCORA_ERROR, L"Unknown OCI error (no error handle)");
+        SetError(ADB, LumiOracle_ERROR, L"Unknown OCI error (no error handle)");
         return;
     }
 
@@ -240,7 +240,7 @@ void SetErrorFromOCI(OracleDB* ADB, OCIError* AErr)
     }
     else
     {
-        ADB->lastErrorCode = SCORA_ERROR;
+        ADB->lastErrorCode = LumiOracle_ERROR;
         ADB->lastError = L"Failed to retrieve OCI error message";
     }
 }

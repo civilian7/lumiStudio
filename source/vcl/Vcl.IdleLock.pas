@@ -498,7 +498,7 @@ end;
 
 procedure TIdleLockCover.SetFocus;
 begin
-  if not SCCanTakeFocus(Self) then
+  if not CanTakeFocus(Self) then
   begin
     Exit;
   end;

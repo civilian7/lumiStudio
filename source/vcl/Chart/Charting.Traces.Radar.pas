@@ -160,7 +160,7 @@ begin
 
   // 값 폴리곤 — 반투명 채움 + 외곽선
   var LColor := ATrace.Line.Color;
-  var LFill := SCArgb((LColor.Value and $00FFFFFF) or $55000000);
+  var LFill := Argb((LColor.Value and $00FFFFFF) or $55000000);
 
   ACanvas.BeginPath;
   for var I := 0 to LN - 1 do

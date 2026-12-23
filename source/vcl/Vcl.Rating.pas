@@ -400,7 +400,7 @@ begin
 
   { 배경 — 스타일 Bg 지정 시 교체(미지정이면 Theme('bg') = 회귀 0) }
   var LBgCol: TColor;
-  if SCResolveColor(LStyle.Bg, BackgroundColor(Theme('bg')), LBgCol) then
+  if ResolveStyleColor(LStyle.Bg, BackgroundColor(Theme('bg')), LBgCol) then
   begin
     D2D.Clear(LBgCol);
   end;

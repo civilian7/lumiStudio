@@ -5147,9 +5147,9 @@ initialization
   EngineResStrings[2].Res := @SXLRBandMismatch; EngineResStrings[2].Name := 'SXLRBandMismatch';
   EngineResStrings[3].Res := @SXLRTooManyRows; EngineResStrings[3].Name := 'SXLRTooManyRows';
   EngineResStrings[4].Res := @SXLRSaveFailed; EngineResStrings[4].Name := 'SXLRSaveFailed';
-  SCRegisterResStrings('Data.Excel.XLReport.Engine', EngineResStrings);
+  RegisterLangStrings('Data.Excel.XLReport.Engine', EngineResStrings);
 
 finalization
-  SCUnregisterResStrings(EngineResStrings);
+  UnregisterLangStrings(EngineResStrings);
 
 end.

@@ -129,7 +129,7 @@ type
     /// <summary>
     ///   <see cref="TTreeList.Images"/> 의 아이콘 인덱스(-1=미지정).
     ///   지정하면 <see cref="ImageName"/> 보다 <b>우선</b>한다 — 공용 규칙
-    ///   <c>SCItemIcon(Images, ImageIndex, IconName)</c> 과 동일.
+    ///   <c>ItemIcon(Images, ImageIndex, IconName)</c> 과 동일.
     /// </summary>
     property ImageIndex: Integer read FImageIndex write FImageIndex;
     /// <summary>SVG 아이콘명(선택). Images/ImageIndex 가 없을 때의 폴백.</summary>
@@ -617,7 +617,7 @@ type
     ///   노드 아이콘을 공급할 이미지 리스트. 지정하면 노드의
     ///   <see cref="TTreeListNode.ImageIndex"/> 로 아이콘을 찾고, 없거나 -1 이면
     ///   <see cref="TTreeListNode.ImageName"/>(전역 SVG 레지스트리)로 폴백한다.
-    ///   판정은 공용 <c>SCItemIcon</c> 규칙이라 Vcl.TreeView·Vcl.Breadcrumb 와 동작이 같다.
+    ///   판정은 공용 <c>ItemIcon</c> 규칙이라 Vcl.TreeView·Vcl.Breadcrumb 와 동작이 같다.
     /// </summary>
     property Images: TImageList read GetImages write SetImages;
     /// <summary>
@@ -1384,7 +1384,7 @@ begin
   var LTextGap := MulDiv(TL_TEXT_GAP_96, CurrentPPI, 96);
   var LUsed := (LNode.Level + 1) * FIndentWidth + CheckBoxSpace + LTextGap;
 
-  if SCItemIcon(FImagesLink.Images, LNode.ImageIndex, LNode.ImageName) <> nil then
+  if ItemIcon(FImagesLink.Images, LNode.ImageIndex, LNode.ImageName) <> nil then
   begin
     LUsed := LUsed + MulDiv(TL_ICON_96, CurrentPPI, 96) + LTextGap;
   end;
@@ -1414,7 +1414,7 @@ begin
   var LUsed := (LNode.Level + 1) * FIndentWidth + CheckBoxSpace + LTextGap;
 
   { 아이콘이 있으면 그만큼 더 먹는다. }
-  if SCItemIcon(FImagesLink.Images, LNode.ImageIndex, LNode.ImageName) <> nil then
+  if ItemIcon(FImagesLink.Images, LNode.ImageIndex, LNode.ImageName) <> nil then
   begin
     LUsed := LUsed + MulDiv(TL_ICON_96, CurrentPPI, 96) + LTextGap;
   end;
@@ -1646,9 +1646,9 @@ begin
 
   // 아이콘(ImageName 지정 시) — Vcl.TreeView.pas 와 동일하게 SvgIcons(전역 레지스트리)로 그린다
   var LTextLeft := ARect.Left + LIndent + CheckBoxSpace;
-  { 공용 규칙 SCItemIcon(Images, ImageIndex, IconName) — Images/ImageIndex 우선, 없으면
+  { 공용 규칙 ItemIcon(Images, ImageIndex, IconName) — Images/ImageIndex 우선, 없으면
     ImageName(전역 SVG 레지스트리) 폴백. Vcl.TreeView·Vcl.Breadcrumb 와 동작이 같다. }
-  var LIcon := SCItemIcon(FImagesLink.Images, LNode.ImageIndex, LNode.ImageName);
+  var LIcon := ItemIcon(FImagesLink.Images, LNode.ImageIndex, LNode.ImageName);
   if LIcon <> nil then
   begin
     { 노드가 색을 정했으면 그것으로 — 안 정했으면 글자색을 따른다(ImageColor 설명 참고). }
@@ -2563,7 +2563,7 @@ end;
 {$REGION 'TTreeList — JSON 직렬화'}
 
 { 노드 하나를 JSON 객체에 쓴다(자식은 재귀). }
-procedure SCTreeListWriteNode(ANode: TTreeListNode; ATarget: TJsonObject; AColCount: Integer);
+procedure TreeListWriteNode(ANode: TTreeListNode; ATarget: TJsonObject; AColCount: Integer);
 begin
   var LCells := ATarget.A['cells'];
   for var I := 0 to AColCount - 1 do
@@ -2604,13 +2604,13 @@ begin
     for var I := 0 to ANode.Children.Count - 1 do
     begin
       // AddObject 가 만든 객체는 배열이 소유한다 — 여기서 Free 하지 않는다.
-      SCTreeListWriteNode(ANode.Children[I], LChildren.AddObject, AColCount);
+      TreeListWriteNode(ANode.Children[I], LChildren.AddObject, AColCount);
     end;
   end;
 end;
 
 { JSON 객체에서 노드를 만든다. AParent 가 nil 이면 루트에 추가한다. }
-function SCTreeListReadNode(ATree: TTreeList; ASource: TJsonObject;
+function TreeListReadNode(ATree: TTreeList; ASource: TJsonObject;
   AParent: TTreeListNode): TTreeListNode;
 begin
   if not Assigned(ASource) then
@@ -2658,7 +2658,7 @@ begin
     var LChildren := ASource.A['children'];
     for var I := 0 to LChildren.Count - 1 do
     begin
-      SCTreeListReadNode(ATree, LChildren.O[I], Result);
+      TreeListReadNode(ATree, LChildren.O[I], Result);
     end;
   end;
 
@@ -2680,7 +2680,7 @@ begin
 
     for var I := 0 to FNodes.Count - 1 do
     begin
-      SCTreeListWriteNode(FNodes[I], LRoot.AddObject, LColCount);
+      TreeListWriteNode(FNodes[I], LRoot.AddObject, LColCount);
     end;
 
     Result := LRoot.ToJSON(False);   // Compact=False — 사람이 읽고 손볼 수 있게
@@ -2722,7 +2722,7 @@ begin
       var LArray := TJsonArray(LValue);
       for var I := 0 to LArray.Count - 1 do
       begin
-        SCTreeListReadNode(Self, LArray.O[I], nil);
+        TreeListReadNode(Self, LArray.O[I], nil);
       end;
     finally
       EndUpdate;
@@ -3012,9 +3012,9 @@ initialization
   TreeListResStrings[2].Res := @STreeListJsonParseFailedGeneric; TreeListResStrings[2].Name := 'STreeListJsonParseFailedGeneric';
   TreeListResStrings[3].Res := @STreeListJsonRootNotArray; TreeListResStrings[3].Name := 'STreeListJsonRootNotArray';
   TreeListResStrings[4].Res := @STreeListJsonFileNotFound; TreeListResStrings[4].Name := 'STreeListJsonFileNotFound';
-  SCRegisterResStrings('Vcl.TreeList', TreeListResStrings);
+  RegisterLangStrings('Vcl.TreeList', TreeListResStrings);
 
 finalization
-  SCUnregisterResStrings(TreeListResStrings);
+  UnregisterLangStrings(TreeListResStrings);
 
 end.

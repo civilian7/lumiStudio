@@ -42,7 +42,7 @@ var
   ///   <para>디자인타임에는 이 값과 무관하게 적용되지 않는다 — 디자이너에서 항목이
   ///   전부 회색이면 작업할 수 없다.</para>
   /// </remarks>
-  SCAutoDisableDeadItems: Boolean = False;
+  AutoDisableDeadItems: Boolean = False;
 
 type
   /// <summary>
@@ -170,7 +170,7 @@ type
     /// </summary>
     /// <returns>연결된 명령이 해석되거나 클릭 핸들러가 붙어 있으면 True</returns>
     /// <remarks>
-    ///   <see cref="SCAutoDisableDeadItems"/> 가 켜졌을 때 활성 여부 판정에 쓴다.
+    ///   <see cref="AutoDisableDeadItems"/> 가 켜졌을 때 활성 여부 판정에 쓴다.
     ///   베이스에는 클릭 수단이 없으므로 <c>CommandName</c> 해석 결과만 본다 —
     ///   자체 핸들러를 갖는 파생(<c>TToolItem</c>)이 오버라이드해 채운다.
     /// </remarks>
@@ -252,7 +252,7 @@ type
     /// </summary>
     /// <remarks>
     ///   해석 순서는 <b>이 아이템이 속한 폼의 스코프 우선 → 전역 폴백</b>입니다
-    ///   (<c>SCResolveCommand</c>). 주의: 전역 싱글턴만 보면 같은 이름이라도
+    ///   (<c>FindNamedCommand</c>). 주의: 전역 싱글턴만 보면 같은 이름이라도
     ///   액션(<c>TCommandAction</c>)과 툴바가 <b>서로 다른 명령</b>으로 풀립니다.
     /// </remarks>
     property CommandName: string read FCommandName write SetCommandName;
@@ -301,7 +301,7 @@ type
     /// <summary>
     ///   소유 바의 <see cref="TCustomBar.Images"/> 아이콘 인덱스(-1=미지정).
     ///   지정하면 <see cref="IconName"/> 보다 <b>우선</b>한다 — 공용 규칙
-    ///   <c>SCItemIcon(Images, ImageIndex, IconName)</c> 과 동일.
+    ///   <c>ItemIcon(Images, ImageIndex, IconName)</c> 과 동일.
     /// </summary>
     property ImageIndex: Integer read FImageIndex write SetImageIndex default -1;
 
@@ -672,7 +672,7 @@ type
 ///   주의: 태그를 남기면 상태 표시줄에 <c>&lt;br&gt;</c> 가 글자로 보인다. 줄바꿈 태그는
 ///   공백으로 바꾸고 나머지는 걷는다 — 상태 표시줄은 한 줄이다.
 /// </remarks>
-function SCLongHintText(const AHint: string): string;
+function LongHintText(const AHint: string): string;
 
 /// <summary>
 ///   <c>ASource</c> 의 <b>published 프로퍼티 전부</b>를 <c>ADest</c> 로 복사합니다.
@@ -688,14 +688,14 @@ function SCLongHintText(const AHint: string): string;
 ///   주의: <c>public</c> 에만 있는 것(익명 메서드 핸들러 <c>OnExecute</c> 등)은 들어오지
 ///   않는다 — 필요한 클래스가 자기 <c>Assign</c> 에서 따로 옮긴다.
 /// </remarks>
-procedure SCCopyPublished(ADest, ASource: TPersistent);
+procedure CopyPublished(ADest, ASource: TPersistent);
 
 var
   /// <summary>메뉴 롱힌트 전역 통지. 앱이 한 번 걸어 둔다(<c>nil</c> 이면 아무 일도 없음).</summary>
   /// <remarks>주의: <c>var</c> 는 <b>type 블록 밖</b>에 둔다 — 안에 끼우면 그 자리에서 type
   ///   섹션이 끝나 <c>TCustomBar</c> 의 전방 선언과 본선언이 다른 섹션으로 갈린다
   ///   (E2086/E2004). </remarks>
-  SCBarLongHintNotify: TBarLongHintNotify = nil;
+  BarLongHintNotify: TBarLongHintNotify = nil;
 
 resourcestring
   SBarBaseCommandNotFoundClickIgnoredFormat = '명령 "%s" 를 찾지 못해 항목 "%s" 클릭이 무시되었습니다';
@@ -708,8 +708,8 @@ uses
   System.Lang;
 {$ENDREGION}
 
-{$REGION 'SCCopyPublished'}
-function SCLongHintText(const AHint: string): string;
+{$REGION 'CopyPublished'}
+function LongHintText(const AHint: string): string;
 begin
   Result := GetLongHint(AHint);
 
@@ -759,7 +759,7 @@ begin
   Result := Trim(LOut);
 end;
 
-procedure SCCopyPublished(ADest, ASource: TPersistent);
+procedure CopyPublished(ADest, ASource: TPersistent);
 begin
   if not (Assigned(ADest) and Assigned(ASource)) then
   begin
@@ -850,7 +850,7 @@ procedure TBarItem.Assign(ASource: TPersistent);
 begin
   if ASource is TBarItem then
   begin
-    SCCopyPublished(Self, ASource);
+    CopyPublished(Self, ASource);
     Exit;
   end;
 
@@ -902,7 +902,7 @@ begin
     LOwner := TBarItems(Collection).GetBarOwner;
   end;
 
-  Result := SCResolveCommand(LOwner, FCommandName);
+  Result := FindNamedCommand(LOwner, FCommandName);
 end;
 
 function TBarItem.GetDisplayVisible: Boolean;
@@ -975,7 +975,7 @@ begin
   { 주의: 명령을 못 찾았다 — 그대로 True 를 돌려주면 오타 난 CommandName 이 오히려
     "활성"으로 그려진다(눌러도 아무 일 없는 버튼). 정책이 켜져 있으면 정직하게 회색으로.
     디자인타임은 제외 — 디자이너에서 전부 회색이면 작업할 수 없다. }
-  if SCAutoDisableDeadItems and not IsDesigning and not HasExecutableTarget then
+  if AutoDisableDeadItems and not IsDesigning and not HasExecutableTarget then
   begin
     Exit(False);
   end;
@@ -1683,7 +1683,7 @@ begin
     <b>투명 자식</b>(체크박스·라벨)이 제 배경으로 <c>Color</c> 를 받으면 <b>저만 색이 다른
     네모</b>로 떠오른다.
     주의: 칠하는 식과 <b>같은 식</b>을 쓴다 — 두 곳이 갈리면 시트를 준 앱에서만 다시 어긋난다. }
-  if not SCResolveColor(ResolvedStyle(ssNormal).Bg, Theme('tab.bar'), Result) then
+  if not ResolveStyleColor(ResolvedStyle(ssNormal).Bg, Theme('tab.bar'), Result) then
   begin
     Result := inherited PaintedBgColor;
   end;
@@ -1692,11 +1692,11 @@ end;
 procedure TCustomBar.DoPaintD2D(ACanvas: TD2DCanvas);
 begin
   // a flat look keeps the items' shades square, except where the sheet gives the items a radius (ToolBar::item)
-  var LSquare := SCBeginStyledCorners(ResolvedPartStyle('item', ssNormal).Radius);
+  var LSquare := BeginStyledCorners(ResolvedPartStyle('item', ssNormal).Radius);
   try
     PaintBarD2D(ACanvas);
   finally
-    SCEndStyledCorners(LSquare);
+    EndStyledCorners(LSquare);
   end;
 end;
 
@@ -1711,7 +1711,7 @@ begin
   // 배경 렌더링 (기존 툴바 배경색 'tab.bar' 사용)
   { 시트가 값을 주면 그것을, 없으면 기존 테마 토큰 그대로(무회귀). }
   var LBg: TColor;
-  SCResolveColor(ResolvedStyle(ssNormal).Bg, Theme('tab.bar'), LBg);
+  ResolveStyleColor(ResolvedStyle(ssNormal).Bg, Theme('tab.bar'), LBg);
   D2D.FillRect(ClientRect, LBg);
 
   // 레이아웃이 무효화된 경우 재계산 (D2D 캔버스로 CalcWidth 호출 가능)
@@ -1868,7 +1868,7 @@ begin
     툴팁은 <c>GetShortHint</c>(앞), 상태 표시줄은 <c>GetLongHint</c>(뒤)를 쓴다.
     구분자가 없으면 둘 다 문자열 전체를 돌려주므로 기존 힌트는 그대로 동작한다. }
   if Assigned(AItem) then
-    FOnLongHint(Self, SCLongHintText(AItem.Hint))
+    FOnLongHint(Self, LongHintText(AItem.Hint))
   else
     FOnLongHint(Self, '');
 end;
@@ -1909,9 +1909,9 @@ var
 
 initialization
   BarBaseResStrings[0].Res := @SBarBaseCommandNotFoundClickIgnoredFormat; BarBaseResStrings[0].Name := 'SBarBaseCommandNotFoundClickIgnoredFormat';
-  SCRegisterResStrings('Vcl.BarBase', BarBaseResStrings);
+  RegisterLangStrings('Vcl.BarBase', BarBaseResStrings);
 
 finalization
-  SCUnregisterResStrings(BarBaseResStrings);
+  UnregisterLangStrings(BarBaseResStrings);
 
 end.

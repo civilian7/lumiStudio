@@ -161,7 +161,7 @@ uses
   Vcl.Buttons,
   Vcl.ButtonTypes,     { bvSubtle }
   Vcl.Direct2D,
-  Vcl.HintWindow,      { SCHintText }
+  Vcl.HintWindow,      { HintText }
   Vcl.Labels,
   Vcl.Panel,
   Vcl.PopupControl,
@@ -223,7 +223,7 @@ procedure TLoginAvatar.DoPaintD2D(ACanvas: TD2DCanvas);
 begin
   { 원 바깥을 부모색으로 먼저 덮는다 — 안 덮으면 귀퉁이에 직전 내용이 남는다. }
   ACanvas.Clear(ParentBgColor);
-  ACanvas.FillEllipse(ClientRect, SCAvatarColor(FKey));
+  ACanvas.FillEllipse(ClientRect, AvatarColor(FKey));
 
   if FText <> '' then
   begin
@@ -325,7 +325,7 @@ var
     LAlive := AAlive;
     Result := AParent.AddControl<TButton>(AName, ACaption, CARD_PAD, AY, CARD_W - CARD_PAD * 2, ACTION_H);
     Result.Variant := AVariant;
-    Result.OnClick := SCEvent(Result,
+    Result.OnClick := MapEvent(Result,
       procedure(ASender: TObject)
       begin
         LCloseProc();
@@ -382,7 +382,7 @@ begin
     AddAction(LCard, LY, 'btnManage', SRes(@SLoginCaptionManageButton), bvSubtle,
       procedure
       begin
-        SCShellExecute(LManageUrl);
+        ShellOpen(LManageUrl);
       end, LClose, LLive);
   end;
 
@@ -574,7 +574,7 @@ begin
 
     if FSignInHint <> '' then
     begin
-      FItem.Hint := SCHintText(SRes(@SLoginCaptionSignInItem), FSignInHint);
+      FItem.Hint := HintText(SRes(@SLoginCaptionSignInItem), FSignInHint);
     end
     else
     begin
@@ -608,7 +608,7 @@ begin
   begin
     FItem.AvatarText := AvatarInitial(LName);
   end;
-  FItem.Hint := SCHintText(LName, FUser.Email);
+  FItem.Hint := HintText(LName, FUser.Email);
   FItem.AccessibleName := SRes(@SLoginCaptionAccountKeyFormat, [LName]);
 end;
 
@@ -627,9 +627,9 @@ initialization
   CaptionResStrings[1].Res := @SLoginCaptionManageButton; CaptionResStrings[1].Name := 'SLoginCaptionManageButton';
   CaptionResStrings[2].Res := @SLoginCaptionLogoutButton; CaptionResStrings[2].Name := 'SLoginCaptionLogoutButton';
   CaptionResStrings[3].Res := @SLoginCaptionAccountKeyFormat; CaptionResStrings[3].Name := 'SLoginCaptionAccountKeyFormat';
-  SCRegisterResStrings('Vcl.ShellLogin.Caption', CaptionResStrings);
+  RegisterLangStrings('Vcl.ShellLogin.Caption', CaptionResStrings);
 
 finalization
-  SCUnregisterResStrings(CaptionResStrings);
+  UnregisterLangStrings(CaptionResStrings);
 
 end.

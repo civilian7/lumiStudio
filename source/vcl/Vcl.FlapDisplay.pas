@@ -282,12 +282,12 @@ const
 {$REGION 'TFlapDisplay'}
 function TFlapDisplay.IsTimeFormatStored: Boolean;
 begin
-  Result := SCStoredUnlessDefault(Self, FTimeFormat = 'hh:nn:ss');
+  Result := StoredUnlessDefault(Self, FTimeFormat = 'hh:nn:ss');
 end;
 
 function TFlapDisplay.IsFlapSetStored: Boolean;
 begin
-  Result := SCStoredUnlessDefault(Self, FFlapSet = '0123456789');
+  Result := StoredUnlessDefault(Self, FFlapSet = '0123456789');
 end;
 
 constructor TFlapDisplay.Create(AOwner: TComponent);

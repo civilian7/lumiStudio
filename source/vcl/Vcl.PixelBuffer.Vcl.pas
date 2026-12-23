@@ -28,7 +28,7 @@ uses
 ///   주의: <b>bottom-up 은 <c>TPixelBuffer.CopyFrom</c> 이 처리한다</b> — 여기서 다시 다루지 않는다.
 ///   그 지식이 두 곳에 있으면 언젠가 한 곳이 틀린다.
 /// </remarks>
-function SCPixelBufferFromBitmap(ABuffer: TPixelBuffer; ABitmap: TBitmap): Boolean;
+function PixelBufferFromBitmap(ABuffer: TPixelBuffer; ABitmap: TBitmap): Boolean;
 
 /// <summary>버퍼의 화소를 VCL 비트맵에 씁니다.</summary>
 /// <param name="ABuffer">원본 버퍼.</param>
@@ -38,7 +38,7 @@ function SCPixelBufferFromBitmap(ABuffer: TPixelBuffer; ABitmap: TBitmap): Boole
 ///   주의: <b>알파는 손대지 않는다.</b> VCL 이 그 넷째 바이트를 어떻게 볼지는 받는 쪽 사정이다 —
 ///   여기서 255 로 채우거나 곱하면 <b>「알파가 있는 그림」을 조용히 망가뜨린다</b>.
 /// </remarks>
-function SCPixelBufferToBitmap(ABuffer: TPixelBuffer; ABitmap: TBitmap): Boolean;
+function PixelBufferToBitmap(ABuffer: TPixelBuffer; ABitmap: TBitmap): Boolean;
 
 implementation
 
@@ -61,7 +61,7 @@ begin
   end;
 end;
 
-function SCPixelBufferFromBitmap(ABuffer: TPixelBuffer; ABitmap: TBitmap): Boolean;
+function PixelBufferFromBitmap(ABuffer: TPixelBuffer; ABitmap: TBitmap): Boolean;
 var
   LSrc: TBitmap;
   LOwned: Boolean;
@@ -103,7 +103,7 @@ begin
   end;
 end;
 
-function SCPixelBufferToBitmap(ABuffer: TPixelBuffer; ABitmap: TBitmap): Boolean;
+function PixelBufferToBitmap(ABuffer: TPixelBuffer; ABitmap: TBitmap): Boolean;
 begin
   Result := False;
 

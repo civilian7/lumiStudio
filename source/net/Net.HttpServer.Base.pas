@@ -46,7 +46,7 @@ uses
   System.TimerQueue,
   System.DateUtilsExt;
 const
-  SC_HTTP_SERVER_NAME = 'SCHttpServer/3.0';
+  HTTP_SERVER_NAME = 'SCHttpServer/3.0';
   MIN_COMPRESS_SIZE = 512;
 
 type
@@ -4195,7 +4195,7 @@ begin
   end;
 
   if (FHeader[HEADER_SC_HTTP_SERVER] = '') then
-    FHeader[HEADER_SC_HTTP_SERVER] := SC_HTTP_SERVER_NAME;
+    FHeader[HEADER_SC_HTTP_SERVER] := HTTP_SERVER_NAME;
 
   if (FStatusText <> '') then
     LStatusText := FStatusText

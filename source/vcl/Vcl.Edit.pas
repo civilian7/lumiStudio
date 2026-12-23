@@ -69,7 +69,7 @@ type
 ///   대신 상위가 자기를 등록하고, 하위는 등록된 것이 있을 때만 쓴다.
 ///   등록이 없으면 <c>ShowKeyboard</c> 는 조용히 False 를 돌려준다.
 /// </remarks>
-procedure SCRegisterVirtualKeyboard(AProc: TVirtualKeyboardShowProc);
+procedure RegisterVirtualKeyboard(AProc: TVirtualKeyboardShowProc);
 
 type
   /// <summary>가상 키보드를 언제 띄울지.</summary>
@@ -829,7 +829,7 @@ var
   { 등록된 가상 키보드 구현. 상위 패키지가 링크되면 채워지고, 아니면 nil 로 남는다. }
   GVirtualKeyboardShow: TVirtualKeyboardShowProc = nil;
 
-procedure SCRegisterVirtualKeyboard(AProc: TVirtualKeyboardShowProc);
+procedure RegisterVirtualKeyboard(AProc: TVirtualKeyboardShowProc);
 begin
   GVirtualKeyboardShow := AProc;
 end;
@@ -856,7 +856,7 @@ begin
   ControlStyle := ControlStyle + [csOpaque];
   TabStop := True;
   Width := 200;
-  Height := SCControlHeight(csMedium, ScPPI);
+  Height := ControlHeightFor(csMedium, ControlPPI);
   FCaret := 0;
   FSelAnchor := -1;
   FScrollX := 0;
@@ -892,7 +892,7 @@ begin
   FreeAndNil(FBalloon);
 
   { 포커스를 쥔 채 파괴되는 경우가 있다 — 그때도 컨텍스트는 돌려준다. }
-  SCImeRestore(WindowHandle, FImeSavedContext);
+  ImeRestore(WindowHandle, FImeSavedContext);
 
   inherited Destroy;
 end;
@@ -917,7 +917,7 @@ begin
   HideRequiredWarning;
 
   { 창이 재생성될 수 있다(부모 변경 등) — 옛 핸들에 붙은 컨텍스트를 먼저 돌려준다. }
-  SCImeRestore(WindowHandle, FImeSavedContext);
+  ImeRestore(WindowHandle, FImeSavedContext);
 
   inherited DestroyWnd;
 end;
@@ -926,8 +926,8 @@ procedure TCustomEdit.ApplyDensity(ADensity: TDensity);
 begin
   inherited;
 
-  var LSize := SCDensityToSize(ADensity);
-  Height := SCControlHeight(LSize, ScPPI);
+  var LSize := DensityToSize(ADensity);
+  Height := ControlHeightFor(LSize, ControlPPI);
 
   { 주의: 현재 크기가 라이브러리가 정한 값과 다르면 개발자가 손댄 것이다. 비켜준다. }
   if Font.Size <> BaseFontSize then
@@ -946,7 +946,7 @@ begin
   { 토큰은 px, VCL Font.Size 는 pt. 96DPI 기준으로 환산한다(DPI 스케일은 VCL 몫). }
   { 주의: 줌만 곱한다 — pt→px 는 캔버스가 PPI 로 하므로 DPI 를 여기서 또 곱하면 두 배다.
     이 곱을 빠뜨리면 ApplyDensity 가 줌으로 커진 글꼴을 <b>원래 크기로 되돌린다</b>. }
-  var LPt := Round(MulDiv(SCTypeSize(LScale, 96), 72, 96) * ZoomFactor);
+  var LPt := Round(MulDiv(TypeScaleSize(LScale, 96), 72, 96) * ZoomFactor);
 
   { 주의: <b>디자인 중 전역 기본 밀도로는 글자를 바꾸지 않는다.</b> .dfm 으로 읽은 에디트는 전역 밀도를
     적용받지 않아(UpdateDensity) 생성자 크기로 뜬다 — 놓을 때만 줄이면 디자이너에서 9pt 로 보이던 것이
@@ -966,7 +966,7 @@ end;
 
 function TCustomEdit.IsTextStored: Boolean;
 begin
-  Result := SCStoredUnlessDefault(Self, FText = '');
+  Result := StoredUnlessDefault(Self, FText = '');
 end;
 
 procedure TCustomEdit.AfterConstruction;
@@ -983,7 +983,7 @@ begin
     Exit(csAncestor in ComponentState);
   end;
 
-  Result := SCStoredUnlessDefault(Self, FPlaceholder = FDefaultPlaceholder);
+  Result := StoredUnlessDefault(Self, FPlaceholder = FDefaultPlaceholder);
 end;
 
 procedure TCustomEdit.ApplyLanguage;
@@ -1049,7 +1049,7 @@ begin
 
   { 주의: 떼어낸 입력 컨텍스트를 반드시 돌려준다 — 안 그러면 이 창이 다시 쓰일 때
     입력기가 영영 죽어 있다(Vcl.Ime 의 remarks 참조). }
-  SCImeRestore(WindowHandle, FImeSavedContext);
+  ImeRestore(WindowHandle, FImeSavedContext);
 
   FMouseSel := False;
 
@@ -1127,9 +1127,9 @@ end;
 
 function TCustomEdit.GetEditContentRect: TRect;
 begin
-  // 좌우 여백은 밀도를 따른다(SCControlPadding 은 이미 device px 를 반환하므로 다시 스케일하지 않는다).
+  // 좌우 여백은 밀도를 따른다(ControlPadding 은 이미 device px 를 반환하므로 다시 스케일하지 않는다).
   // embedded(그리드 셀 등) 모드는 셀 렌더와 맞추기 위해 좁은 패딩(논리 4px) 유지.
-  var LPad := SCControlPadding(SCDensityToSize(ResolvedDensity), CurrentPPI);
+  var LPad := ControlPadding(DensityToSize(ResolvedDensity), CurrentPPI);
   if not FStandalone then
   begin
     LPad := MulDiv(4, CurrentPPI, 96);
@@ -1198,10 +1198,10 @@ begin
 
   { 테마 스타일이 두께를 명시하면 그 값, 아니면 상태별 표준 두께(Vcl.InputStyle)를 쓴다.
     주의: 색은 hover 로 섞이지만 두께는 섞지 않으므로 여기서 hover 보정은 필요 없다. }
-  var LVisual := SCResolveInputVisual(
-    SCInputStateOf(Enabled, Focused, FMouseInside), FRequired);
+  var LVisual := ResolveInputVisual(
+    InputStateOf(Enabled, Focused, FMouseInside), FRequired);
 
-  Result := SCPickFloat(ResolvedStyle(LState).BorderWidth,
+  Result := PickFloat(ResolvedStyle(LState).BorderWidth,
     LVisual.BorderWidth * CurrentPPI / 96);
 end;
 
@@ -1222,7 +1222,7 @@ begin
   end;
 
   // 전역 설정(radius.md)을 따른다 — 테두리·버튼 모서리 일관 (device px)
-  Result := SCControlRadius(ResolvedStyle(ssNormal).Radius, CurrentPPI);
+  Result := ControlRadius(ResolvedStyle(ssNormal).Radius, CurrentPPI);
 end;
 
 function TCustomEdit.ContentRect: TRect;
@@ -1295,12 +1295,12 @@ end;
 function TCustomEdit.PrevCaretPos(APos: Integer): Integer;
 begin
   { 판정은 Vcl.Controls 의 공용 함수에 둔다 — 같은 규칙을 Vcl.Memo 도 쓴다(두 벌 금지). }
-  Result := SCPrevTextPos(FText, APos);
+  Result := PrevTextPos(FText, APos);
 end;
 
 function TCustomEdit.NextCaretPos(APos: Integer): Integer;
 begin
-  Result := SCNextTextPos(FText, APos);
+  Result := NextTextPos(FText, APos);
 end;
 
 function TCustomEdit.EffectiveAlignment: TAlignment;
@@ -1757,7 +1757,7 @@ end;
 
 procedure TCustomEdit.ShowEditMenu(const AScreenPos: TPoint);
 begin
-  SCShowEditMenu(AScreenPos, EditMenuCommands, ExecEditMenuCommand);
+  PopupEditMenu(AScreenPos, EditMenuCommands, ExecEditMenuCommand);
 end;
 
 procedure TCustomEdit.WMContextMenu(var AMsg: TWMContextMenu);
@@ -1806,7 +1806,7 @@ begin
     end
     else
     begin
-      LTarget := if AForward then SCNextWordPos(FText, FCaret) else SCPrevWordPos(FText, FCaret);
+      LTarget := if AForward then NextWordStart(FText, FCaret) else PrevWordStart(FText, FCaret);
     end;
 
     if LTarget = FCaret then
@@ -1896,7 +1896,7 @@ begin
           Ctrl 이면 낱말 단위(암호 상자는 낱말 경계를 드러내지 않으니 한 글자씩). }
         if (ssCtrl in Shift) and (FPasswordChar = #0) then
         begin
-          MoveCaret(SCPrevWordPos(FText, FCaret), LExtend);
+          MoveCaret(PrevWordStart(FText, FCaret), LExtend);
         end
         else
         if HasSel and (not LExtend) then
@@ -1913,7 +1913,7 @@ begin
       begin
         if (ssCtrl in Shift) and (FPasswordChar = #0) then
         begin
-          MoveCaret(SCNextWordPos(FText, FCaret), LExtend);
+          MoveCaret(NextWordStart(FText, FCaret), LExtend);
         end
         else
         if HasSel and (not LExtend) then
@@ -2271,15 +2271,15 @@ begin
   end;
 
   var LAt := EnsureRange(PosAtX(AMsg.XPos), 0, LLen - 1);
-  var LKind := SCWordCharClass(FText[LAt + 1]);
+  var LKind := WordCharClass(FText[LAt + 1]);
   var LStart := LAt;
-  while (LStart > 0) and (SCWordCharClass(FText[LStart]) = LKind) do
+  while (LStart > 0) and (WordCharClass(FText[LStart]) = LKind) do
   begin
     Dec(LStart);
   end;
 
   var LEnd := LAt + 1;
-  while (LEnd < LLen) and (SCWordCharClass(FText[LEnd + 1]) = LKind) do
+  while (LEnd < LLen) and (WordCharClass(FText[LEnd + 1]) = LKind) do
   begin
     Inc(LEnd);
   end;
@@ -2342,11 +2342,11 @@ procedure TCustomEdit.DoPaintD2D(ACanvas: TD2DCanvas);
 begin
   // a flat look keeps its corners square, except where this edit's own style (a border-radius in a style sheet) asks for
   // round ones
-  var LSquare := SCBeginStyledCorners(ResolvedStyle(ssNormal).Radius);
+  var LSquare := BeginStyledCorners(ResolvedStyle(ssNormal).Radius);
   try
     PaintEditD2D(ACanvas);
   finally
-    SCEndStyledCorners(LSquare);
+    EndStyledCorners(LSquare);
   end;
 end;
 
@@ -2367,7 +2367,7 @@ begin
   var LStyle := ResolvedStyle(LState);
 
   { 외형 — 코너 반지름은 전역 설정(radius.md)을 따른다(모든 에디터 동일). device px }
-  var LRadius := SCControlRadius(LStyle.Radius, CurrentPPI);
+  var LRadius := ControlRadius(LStyle.Radius, CurrentPPI);
   { embedded(비-standalone) 모드는 컨테이너를 사각으로 꽉 채운다 — 라운드 없음 }
   if not FStandalone then
   begin
@@ -2376,16 +2376,16 @@ begin
 
   { 상태(보통·호버·포커스·비활성) + 필수 여부 → 색·두께. 규칙은 Vcl.InputStyle 이 소유한다.
     포커스를 두께로 표현하므로 필수 색이 포커스 중에도 유지된다(리뷰 62). }
-  var LVisual := SCResolveInputVisual(
-    SCInputStateOf(Enabled, Focused, FMouseInside), FRequired);
+  var LVisual := ResolveInputVisual(
+    InputStateOf(Enabled, Focused, FMouseInside), FRequired);
 
   { hover 전환 — 색이 서서히 넘어가게 한다. 포커스·비활성 상태는 hover 와 무관하게
     색이 정해지므로 그때는 섞지 않는다(섞으면 포커스 색이 흐려진다). }
   var LHoverT := HoverAlpha;
   if (LHoverT > 0) and (LHoverT < 1) and Enabled and not Focused then
   begin
-    var LVisualNormal := SCResolveInputVisual(SCInputStateOf(True, False, False), FRequired);
-    var LVisualHover := SCResolveInputVisual(SCInputStateOf(True, False, True), FRequired);
+    var LVisualNormal := ResolveInputVisual(InputStateOf(True, False, False), FRequired);
+    var LVisualHover := ResolveInputVisual(InputStateOf(True, False, True), FRequired);
 
     LVisual.BgColor := BlendPartColor(LVisualNormal.BgColor, LVisualHover.BgColor, LHoverT);
     LVisual.BorderColor := BlendPartColor(LVisualNormal.BorderColor, LVisualHover.BorderColor, LHoverT);
@@ -2398,7 +2398,7 @@ begin
 
   { 배경 — 직사각형(기존)이면 FillRect, radius 지정 시에만 FillRoundRect }
   var LBg: TColor;
-  if SCResolveColor(LStyle.Bg, LVisual.BgColor, LBg) then
+  if ResolveStyleColor(LStyle.Bg, LVisual.BgColor, LBg) then
   begin
     if LRadius > 0 then
     begin
@@ -2418,7 +2418,7 @@ begin
   if FStandalone then
   begin
     var LBorderColor: TColor;
-    if SCResolveColor(LStyle.BorderColor, LVisual.BorderColor, LBorderColor) then
+    if ResolveStyleColor(LStyle.BorderColor, LVisual.BorderColor, LBorderColor) then
     begin
       { 주의: 오류 상태가 <b>모든 것을 이긴다</b> — 필수·호버·포커스 색보다 우선이다.
         지금 사용자가 알아야 할 것은 "필수 항목이다"가 아니라 "값이 잘못됐다"이기 때문이다.
@@ -2430,7 +2430,7 @@ begin
         LBorderColor := Theme('status.danger');
       end;
 
-      SCRenderBorderStyle(D2D, ClientRect, FBorderStyle, LBorderColor, LBorderWidth, LRadius,
+      RenderBorderStyle(D2D, ClientRect, FBorderStyle, LBorderColor, LBorderWidth, LRadius,
         CurrentPPI, Focused, 1.0);
     end;
   end;
@@ -2445,8 +2445,8 @@ begin
     end;
 
     D2D.SetFont(
-      SCPickStr(LStyle.FontName, Font.Name),
-      SCPickInt(LStyle.FontSize, Font.Size),
+      PickStr(LStyle.FontName, Font.Name),
+      PickInt(LStyle.FontSize, Font.Size),
       fsBold in LFontStyle,
       fsItalic in LFontStyle);
   end;
@@ -2471,7 +2471,7 @@ begin
   begin
     { placeholder 색 — 부분(part) 스타일. 미설정이면 기존과 동일한 토큰으로 폴백. }
     var LPlaceholderColor: TColor;
-    SCResolveColor(ResolvedPartStyle('placeholder', LState).Fg, Theme('input.placeholder'), LPlaceholderColor);
+    ResolveStyleColor(ResolvedPartStyle('placeholder', LState).Fg, Theme('input.placeholder'), LPlaceholderColor);
     D2D.DrawText(FPlaceholder, LCR.Left, (Height - D2D.TextHeight(FPlaceholder)) div 2, LPlaceholderColor);
   end
   else
@@ -2487,7 +2487,7 @@ begin
     { 선택/조합 강조 배경 색 — 부분(part) 스타일. 선택 영역과 IME 조합 밑줄이 같은 색을
       서로 다른 alpha 로 함께 쓴다(원래도 같은 토큰이었다). }
     var LSelectionColor: TColor;
-    SCResolveColor(ResolvedPartStyle('selection', LState).Bg, Theme('input.border.focus'), LSelectionColor);
+    ResolveStyleColor(ResolvedPartStyle('selection', LState).Bg, Theme('input.border.focus'), LSelectionColor);
 
     { 주의: <b>목록 전용 칸은 <u>고른 글자가 없어도</u> 칠한다.</b> 여기서 선택은 「글자 일부를
       골랐다」가 아니라 <b>「이 칸이 지금 대상이다」</b>라는 뜻인데, 그 컨트롤은 타이핑이
@@ -2536,7 +2536,7 @@ begin
 
     { 텍스트 색 — transparent 면 텍스트/캐럿 미출력 }
     var LFgColor: TColor;
-    if SCResolveColor(LStyle.Fg, Theme('input.fg'), LFgColor) then
+    if ResolveStyleColor(LStyle.Fg, Theme('input.fg'), LFgColor) then
     begin
       // Draw the same literal text used for caret and selection positions, including ampersands.
       D2D.DrawText(LDisp, TextLeft, Single(LTextY), TColorArgb.FromColor(LFgColor));
@@ -2546,7 +2546,7 @@ begin
       if Focused and FCaretOn and ((not IsReadOnly) or ReadOnly) then
       begin
         var LCx := Round(TextLeft + MeasureUpTo(LDisp, DisplayCaret));
-        D2D.FillRect(Rect(LCx, LTextY, LCx + 2, LTextY + LTextH), SCPickColor(LStyle.CaretColor, LFgColor));
+        D2D.FillRect(Rect(LCx, LTextY, LCx + 2, LTextY + LTextH), PickColor(LStyle.CaretColor, LFgColor));
       end;
     end;
   end;
@@ -2578,7 +2578,7 @@ begin
     { 지우기 버튼 원 배경/아이콘 색 — 부분(part) 스타일. }
     var LClearPartStyle := ResolvedPartStyle('clearbutton', LState);
     var LClearBgColor: TColor;
-    SCResolveColor(LClearPartStyle.Bg, Theme('text.secondary'), LClearBgColor);
+    ResolveStyleColor(LClearPartStyle.Bg, Theme('text.secondary'), LClearBgColor);
     D2D.FillCircle(LCircleCX, LCircleCY, LCircleR, LClearBgColor, LBgAlpha);
 
     // X 글리프 — hover 시 더 선명
@@ -2589,7 +2589,7 @@ begin
     end;
 
     var LFgColor: TColor;
-    if SCResolveColor(LClearPartStyle.Fg, Theme('input.fg'), LFgColor) then
+    if ResolveStyleColor(LClearPartStyle.Fg, Theme('input.fg'), LFgColor) then
     begin
       if SvgIcons.Contains('close') then
       begin
@@ -2626,11 +2626,11 @@ begin
 
     var LKbPartStyle := ResolvedPartStyle('clearbutton', LState);
     var LKbBgColor: TColor;
-    SCResolveColor(LKbPartStyle.Bg, Theme('text.secondary'), LKbBgColor);
+    ResolveStyleColor(LKbPartStyle.Bg, Theme('text.secondary'), LKbBgColor);
     D2D.FillCircle(LKbCX, LKbCY, MulDiv(8, CurrentPPI, 96), LKbBgColor, LKbBgAlpha);
 
     var LKbFgColor: TColor;
-    if SCResolveColor(LKbPartStyle.Fg, Theme('input.fg'), LKbFgColor) then
+    if ResolveStyleColor(LKbPartStyle.Fg, Theme('input.fg'), LKbFgColor) then
     begin
       if SvgIcons.Contains('keyboard') then
       begin
@@ -2698,7 +2698,7 @@ begin
     Exit;
   end;
 
-  SCImeApply(Handle, FImeMode, FImeSavedContext);
+  ImeApply(Handle, FImeMode, FImeSavedContext);
 end;
 
 procedure TCustomEdit.SetImeMode(AValue: TImeMode);
@@ -2711,7 +2711,7 @@ begin
   { 모드를 바꾸기 전에 이전 모드가 떼어낸 것을 되돌린다. }
   if HandleAllocated then
   begin
-    SCImeRestore(Handle, FImeSavedContext);
+    ImeRestore(Handle, FImeSavedContext);
   end;
 
   FImeMode := AValue;
@@ -2735,7 +2735,7 @@ end;
 
 function TCustomEdit.GetImeStr(AType: DWORD): string;
 begin
-  Result := SCImeGetString(Handle, AType);
+  Result := ImeGetString(Handle, AType);
 end;
 
 function TCustomEdit.TextBaseline: Single;
@@ -2799,7 +2799,7 @@ begin
   var LLineH := TextLineHeight;
 
   var LCx := Round(TextLeft + MeasureUpTo(ShownText, FCaret));
-  SCImeSetCompositionPos(Handle, Point(LCx, (Height - LLineH) div 2), LLineH, ClientRect);
+  ImeSetCompositionPos(Handle, Point(LCx, (Height - LLineH) div 2), LLineH, ClientRect);
 end;
 
 function TCustomEdit.GetImeComposing: Boolean;
@@ -2837,7 +2837,7 @@ begin
     아직 Parent 가 없으면 거기서 EInvalidOperation 으로 죽는다. }
   if HandleAllocated then
   begin
-    SCImeCancel(Handle);
+    ImeCancel(Handle);
   end;
 
   if FImeComp = '' then
@@ -3395,7 +3395,7 @@ begin
     Exit;
   end;
 
-  var LPad := SCControlPadding(SCDensityToSize(ResolvedDensity), CurrentPPI);
+  var LPad := ControlPadding(DensityToSize(ResolvedDensity), CurrentPPI);
   if not FStandalone then
   begin
     LPad := MulDiv(4, CurrentPPI, 96);

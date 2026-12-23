@@ -225,9 +225,9 @@ var
 
 initialization
   AtomicFileResStrings[0].Res := @SAtomicFileTempDeleteFailed; AtomicFileResStrings[0].Name := 'SAtomicFileTempDeleteFailed';
-  SCRegisterResStrings('System.AtomicFile', AtomicFileResStrings);
+  RegisterLangStrings('System.AtomicFile', AtomicFileResStrings);
 
 finalization
-  SCUnregisterResStrings(AtomicFileResStrings);
+  UnregisterLangStrings(AtomicFileResStrings);
 
 end.

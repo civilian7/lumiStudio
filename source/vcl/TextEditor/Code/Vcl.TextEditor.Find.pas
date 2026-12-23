@@ -475,9 +475,9 @@ var
 initialization
   FindResStrings[0].Res := @STextEditorFindNotFoundFormat; FindResStrings[0].Name := 'STextEditorFindNotFoundFormat';
   FindResStrings[1].Res := @STextEditorFindReplacedCountFormat; FindResStrings[1].Name := 'STextEditorFindReplacedCountFormat';
-  SCRegisterResStrings('Vcl.TextEditor.Find', FindResStrings);
+  RegisterLangStrings('Vcl.TextEditor.Find', FindResStrings);
 
 finalization
-  SCUnregisterResStrings(FindResStrings);
+  UnregisterLangStrings(FindResStrings);
 
 end.

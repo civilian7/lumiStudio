@@ -3391,9 +3391,9 @@ var
 
 initialization
   PivotEngineResStrings[0].Res := @SPivotBlankCaption; PivotEngineResStrings[0].Name := 'SPivotBlankCaption';
-  SCRegisterResStrings('System.Pivot.Engine', PivotEngineResStrings);
+  RegisterLangStrings('System.Pivot.Engine', PivotEngineResStrings);
 
 finalization
-  SCUnregisterResStrings(PivotEngineResStrings);
+  UnregisterLangStrings(PivotEngineResStrings);
 
 end.

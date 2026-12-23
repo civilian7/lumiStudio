@@ -98,7 +98,7 @@ uses
 {$ENDREGION}
 
 
-procedure SCContextModuleUnload(AInstance: THandle);
+procedure ContextModuleUnload(AInstance: THandle);
 begin
   TContextRegistry.PurgeModule(HMODULE(AInstance));
 end;
@@ -106,12 +106,12 @@ end;
 class constructor TContextRegistry.Create;
 begin
   FItems := TDictionary<TGUID, TEntry>.Create;
-  AddModuleUnloadProc(SCContextModuleUnload);
+  AddModuleUnloadProc(ContextModuleUnload);
 end;
 
 class destructor TContextRegistry.Destroy;
 begin
-  RemoveModuleUnloadProc(SCContextModuleUnload);
+  RemoveModuleUnloadProc(ContextModuleUnload);
 
   { 런타임 패키지 앱에서는 FBCore 가 다른 패키지보다 먼저 정리될 수 있다(System.Link L-4 와 같은
     순서 문제). 먼저 nil 로 만들어 두고, 모든 진입점은 nil 이면 물러선다. }
@@ -339,9 +339,9 @@ initialization
   ContextRegistryResStrings[1].Res := @SContextRegistry_02; ContextRegistryResStrings[1].Name := 'SContextRegistry_02';
   ContextRegistryResStrings[2].Res := @SContextRegistry_03; ContextRegistryResStrings[2].Name := 'SContextRegistry_03';
   ContextRegistryResStrings[3].Res := @SContextRegistry_04; ContextRegistryResStrings[3].Name := 'SContextRegistry_04';
-  SCRegisterResStrings('System.ContextRegistry', ContextRegistryResStrings);
+  RegisterLangStrings('System.ContextRegistry', ContextRegistryResStrings);
 
 finalization
-  SCUnregisterResStrings(ContextRegistryResStrings);
+  UnregisterLangStrings(ContextRegistryResStrings);
 
 end.

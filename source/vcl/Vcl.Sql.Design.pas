@@ -335,7 +335,7 @@ begin
   var Opened := TSQLiteDatabase.Create;
   try
     var OpenName := if ADatabase.URI = '' then SQLitePathWithOptions(Name, ADatabase.Params, True) else Name;
-    Opened.Open(OpenName, SCSQL_OPEN_READONLY);
+    Opened.Open(OpenName, LumiSqlite_OPEN_READONLY);
     if ADatabase.Password <> '' then
       Opened.SetKey(ADatabase.Password);
   except
@@ -1941,7 +1941,7 @@ initialization
   Strings_[47].Res := @SMapperNoStatement; Strings_[47].Name := 'SMapperNoStatement';
   Strings_[48].Res := @SMapperMakeUnit; Strings_[48].Name := 'SMapperMakeUnit';
   Strings_[49].Res := @SMapperUnitMade; Strings_[49].Name := 'SMapperUnitMade';
-  SCRegisterResStrings('Vcl.Sql.Design', Strings_);
+  RegisterLangStrings('Vcl.Sql.Design', Strings_);
   DataPreviewProvider := PreviewQueryData;
   DataPreviewClass := TQuery;
   RegisterPropertyDialog(TQuery, 'SQL', EditQuerySqlProperty);
@@ -1953,6 +1953,6 @@ finalization
   DataPreviewClass := nil;
   UnregisterPropertyDialog(EditQuerySqlProperty);
   UnregisterPropertyDialog(EditDatabaseProperty);
-  SCUnregisterResStrings(Strings_);
+  UnregisterLangStrings(Strings_);
 
 end.

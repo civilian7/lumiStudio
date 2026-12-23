@@ -1,16 +1,16 @@
 ﻿/*
- * ScArchive.cpp - libarchive 래퍼 (sc_archive.dll). 7z/zip/tar 읽기·쓰기.
+ * LumiArchive.cpp - libarchive 래퍼 (sc_archive.dll). 7z/zip/tar 읽기·쓰기.
  */
 
 #define LIBARCHIVE_STATIC
-#include "ScArchive.h"
+#include "LumiArchive.h"
 #include <archive.h>
 #include <archive_entry.h>
 #include <vector>
 #include <string>
 #include <cstdio>
 
-struct ScArc {
+struct LumiArc {
     struct archive* a = nullptr;
     bool writing = false;
     std::vector<unsigned char> memIn;   /* read-from-memory 입력 보존 */
@@ -18,21 +18,21 @@ struct ScArc {
 
 static void ApplyFormatWrite(struct archive* a, int format, int filter, int level) {
     switch (format) {
-        case SC_FMT_ZIP:
+        case LUMI_FMT_ZIP:
             archive_write_set_format_zip(a);
             archive_write_set_options(a, "zip:compression=deflate");
             break;
-        case SC_FMT_TAR:
+        case LUMI_FMT_TAR:
             archive_write_set_format_pax_restricted(a);
             /* tar 압축 필터(.tar.gz/.tar.zst/.tar.xz) */
             switch (filter) {
-                case SC_FLT_GZIP: archive_write_add_filter_gzip(a); break;
-                case SC_FLT_ZSTD: archive_write_add_filter_zstd(a); break;
-                case SC_FLT_XZ:   archive_write_add_filter_xz(a);   break;
+                case LUMI_FLT_GZIP: archive_write_add_filter_gzip(a); break;
+                case LUMI_FLT_ZSTD: archive_write_add_filter_zstd(a); break;
+                case LUMI_FLT_XZ:   archive_write_add_filter_xz(a);   break;
                 default: break;   /* none */
             }
             break;
-        case SC_FMT_7Z:
+        case LUMI_FMT_7Z:
         default:
             archive_write_set_format_7zip(a);
             archive_write_set_options(a, "7zip:compression=lzma2");
@@ -40,12 +40,12 @@ static void ApplyFormatWrite(struct archive* a, int format, int filter, int leve
     }
     if (level > 0) {
         char opt[64];
-        if (format == SC_FMT_ZIP)
+        if (format == LUMI_FMT_ZIP)
             std::snprintf(opt, sizeof(opt), "zip:compression-level=%d", level);
-        else if (format == SC_FMT_TAR) {
-            const char* fn = (filter == SC_FLT_GZIP) ? "gzip" :
-                             (filter == SC_FLT_ZSTD) ? "zstd" :
-                             (filter == SC_FLT_XZ)   ? "xz"   : nullptr;
+        else if (format == LUMI_FMT_TAR) {
+            const char* fn = (filter == LUMI_FLT_GZIP) ? "gzip" :
+                             (filter == LUMI_FLT_ZSTD) ? "zstd" :
+                             (filter == LUMI_FLT_XZ)   ? "xz"   : nullptr;
             if (fn) std::snprintf(opt, sizeof(opt), "%s:compression-level=%d", fn, level);
             else opt[0] = 0;
         }
@@ -57,15 +57,15 @@ static void ApplyFormatWrite(struct archive* a, int format, int filter, int leve
 
 extern "C" {
 
-int __stdcall ScArc_Version(void) {
+int __stdcall LumiArc_Version(void) {
     return archive_version_number();
 }
 
 /* ---------- 쓰기 ---------- */
 
-HScArc __stdcall ScArc_CreateFile(const wchar_t* path, int format, int filter, int level) {
+HLumiArc __stdcall LumiArc_CreateFile(const wchar_t* path, int format, int filter, int level) {
     if (!path) return nullptr;
-    ScArc* h = new ScArc();
+    LumiArc* h = new LumiArc();
     h->writing = true;
     h->a = archive_write_new();
     if (!h->a) { delete h; return nullptr; }
@@ -80,9 +80,9 @@ HScArc __stdcall ScArc_CreateFile(const wchar_t* path, int format, int filter, i
     return h;
 }
 
-int __stdcall ScArc_AddBuffer(HScArc handle, const wchar_t* name,
+int __stdcall LumiArc_AddBuffer(HLumiArc handle, const wchar_t* name,
     const void* data, long long size) {
-    ScArc* h = (ScArc*)handle;
+    LumiArc* h = (LumiArc*)handle;
     if (!h || !h->writing || !name) return -1;
 
     struct archive_entry* e = archive_entry_new();
@@ -102,8 +102,8 @@ int __stdcall ScArc_AddBuffer(HScArc handle, const wchar_t* name,
     return rc;
 }
 
-int __stdcall ScArc_AddFile(HScArc handle, const wchar_t* name, const wchar_t* srcPath) {
-    ScArc* h = (ScArc*)handle;
+int __stdcall LumiArc_AddFile(HLumiArc handle, const wchar_t* name, const wchar_t* srcPath) {
+    LumiArc* h = (LumiArc*)handle;
     if (!h || !h->writing || !name || !srcPath) return -1;
 
     FILE* f = _wfopen(srcPath, L"rb");
@@ -117,21 +117,21 @@ int __stdcall ScArc_AddFile(HScArc handle, const wchar_t* name, const wchar_t* s
     }
     fclose(f);
 
-    return ScArc_AddBuffer(handle, name,
+    return LumiArc_AddBuffer(handle, name,
         buf.empty() ? nullptr : buf.data(), (long long)buf.size());
 }
 
-int __stdcall ScArc_Finish(HScArc handle) {
-    ScArc* h = (ScArc*)handle;
+int __stdcall LumiArc_Finish(HLumiArc handle) {
+    LumiArc* h = (LumiArc*)handle;
     if (!h || !h->writing) return -1;
     return (archive_write_close(h->a) == ARCHIVE_OK) ? 0 : -2;
 }
 
 /* ---------- 읽기 ---------- */
 
-HScArc __stdcall ScArc_OpenFile(const wchar_t* path) {
+HLumiArc __stdcall LumiArc_OpenFile(const wchar_t* path) {
     if (!path) return nullptr;
-    ScArc* h = new ScArc();
+    LumiArc* h = new LumiArc();
     h->writing = false;
     h->a = archive_read_new();
     if (!h->a) { delete h; return nullptr; }
@@ -145,9 +145,9 @@ HScArc __stdcall ScArc_OpenFile(const wchar_t* path) {
     return h;
 }
 
-HScArc __stdcall ScArc_OpenMem(const void* data, long long size) {
+HLumiArc __stdcall LumiArc_OpenMem(const void* data, long long size) {
     if (!data || size <= 0) return nullptr;
-    ScArc* h = new ScArc();
+    LumiArc* h = new LumiArc();
     h->writing = false;
     h->memIn.assign((const unsigned char*)data, (const unsigned char*)data + size);
     h->a = archive_read_new();
@@ -162,8 +162,8 @@ HScArc __stdcall ScArc_OpenMem(const void* data, long long size) {
     return h;
 }
 
-int __stdcall ScArc_Next(HScArc handle, wchar_t* nameBuf, int nameBufLen, long long* outSize) {
-    ScArc* h = (ScArc*)handle;
+int __stdcall LumiArc_Next(HLumiArc handle, wchar_t* nameBuf, int nameBufLen, long long* outSize) {
+    LumiArc* h = (LumiArc*)handle;
     if (!h || h->writing) return -1;
 
     struct archive_entry* e = nullptr;
@@ -185,8 +185,8 @@ int __stdcall ScArc_Next(HScArc handle, wchar_t* nameBuf, int nameBufLen, long l
     return 1;
 }
 
-long long __stdcall ScArc_ReadData(HScArc handle, void* buf, long long bufCap) {
-    ScArc* h = (ScArc*)handle;
+long long __stdcall LumiArc_ReadData(HLumiArc handle, void* buf, long long bufCap) {
+    LumiArc* h = (LumiArc*)handle;
     if (!h || h->writing || !buf || bufCap <= 0) return -1;
     la_ssize_t total = 0;
     while (total < bufCap) {
@@ -198,8 +198,8 @@ long long __stdcall ScArc_ReadData(HScArc handle, void* buf, long long bufCap) {
     return (long long)total;
 }
 
-void __stdcall ScArc_Close(HScArc handle) {
-    ScArc* h = (ScArc*)handle;
+void __stdcall LumiArc_Close(HLumiArc handle) {
+    LumiArc* h = (LumiArc*)handle;
     if (!h) return;
     if (h->a) {
         if (h->writing)

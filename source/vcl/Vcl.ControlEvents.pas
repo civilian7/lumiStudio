@@ -1,15 +1,15 @@
 ﻿/// <summary>
-///   이벤트에 람다를 거는 어댑터 <see cref="SCEvent"/> 와 공용 이벤트 타입.
+///   이벤트에 람다를 거는 어댑터 <see cref="MapEvent"/> 와 공용 이벤트 타입.
 /// </summary>
 /// <remarks>
 ///   컨트롤의 이벤트는 <c>of object</c> 하나뿐이다 — 디자이너는 그것을 더블클릭해 붙이고,
-///   코드는 <see cref="SCEvent"/> 로 람다를 메서드 포인터로 바꿔 같은 자리에 건다:
-///   <c>LLabel.OnClick := SCEvent(LLabel, procedure(Sender: TObject) begin ... end);</c>
+///   코드는 <see cref="MapEvent"/> 로 람다를 메서드 포인터로 바꿔 같은 자리에 건다:
+///   <c>LLabel.OnClick := MapEvent(LLabel, procedure(Sender: TObject) begin ... end);</c>
 ///   VCL·서드파티 이벤트에도 똑같이 쓴다.
 ///
 ///   <para>주의: 컨트롤에 <c>OnXxxProc</c> 같은 람다판 이벤트를 따로 두지 않는다 — 쏘는 경로가 둘이 되면
 ///   한쪽 경로(키보드·UIA 등)에서 람다가 빠지는 결함이 생긴다. 여기 없는 이벤트 타입은 그 컨트롤의 유닛에
-///   같은 인자의 <c>reference to</c> 타입과 <c>SCEvent</c> 오버로드를 하나 더한다. 인자가 같은 타입이
+///   같은 인자의 <c>reference to</c> 타입과 <c>MapEvent</c> 오버로드를 하나 더한다. 인자가 같은 타입이
 ///   이미 있으면(유닛이 달라도) 새로 짓지 않고 그것을 쓴다 — 람다 인자가 같은 오버로드가 둘 보이면
 ///   호출이 모호해져 컴파일되지 않는다.</para>
 /// </remarks>
@@ -137,53 +137,53 @@ type
 /// </remarks>
 /// <example>
 ///   <code>
-///   LOk.OnClick := SCEvent(LOk, procedure(Sender: TObject) begin ModalResult := mrOk; end);
-///   LEdit.OnKeyDown := SCEvent(LEdit,
+///   LOk.OnClick := MapEvent(LOk, procedure(Sender: TObject) begin ModalResult := mrOk; end);
+///   LEdit.OnKeyDown := MapEvent(LEdit,
 ///     procedure(Sender: TObject; var Key: Word; Shift: TShiftState)
 ///     begin
 ///       if Key = VK_RETURN then Search;
 ///     end);
 ///   </code>
 /// </example>
-function SCEvent(AOwner: TComponent; const AProc: TNotifyProc): TNotifyEvent; overload;
+function MapEvent(AOwner: TComponent; const AProc: TNotifyProc): TNotifyEvent; overload;
 /// <summary>람다를 <c>TKeyEvent</c>(OnKeyDown·OnKeyUp) 로 바꾼다. 수명 규칙은 TNotifyEvent 판과 같다.</summary>
 /// <param name="AOwner">어댑터의 주인.</param>
 /// <param name="AProc">부를 람다.</param>
 /// <returns>이벤트 프로퍼티에 대입할 메서드 포인터.</returns>
-function SCEvent(AOwner: TComponent; const AProc: TKeyEventProc): TKeyEvent; overload;
+function MapEvent(AOwner: TComponent; const AProc: TKeyEventProc): TKeyEvent; overload;
 /// <summary>람다를 <c>TKeyPressEvent</c>(OnKeyPress) 로 바꾼다.</summary>
 /// <param name="AOwner">어댑터의 주인.</param>
 /// <param name="AProc">부를 람다.</param>
 /// <returns>이벤트 프로퍼티에 대입할 메서드 포인터.</returns>
-function SCEvent(AOwner: TComponent; const AProc: TKeyPressProc): TKeyPressEvent; overload;
+function MapEvent(AOwner: TComponent; const AProc: TKeyPressProc): TKeyPressEvent; overload;
 /// <summary>람다를 <c>TMouseEvent</c>(OnMouseDown·OnMouseUp) 로 바꾼다.</summary>
 /// <param name="AOwner">어댑터의 주인.</param>
 /// <param name="AProc">부를 람다.</param>
 /// <returns>이벤트 프로퍼티에 대입할 메서드 포인터.</returns>
-function SCEvent(AOwner: TComponent; const AProc: TMouseProc): TMouseEvent; overload;
+function MapEvent(AOwner: TComponent; const AProc: TMouseProc): TMouseEvent; overload;
 /// <summary>람다를 <c>TMouseMoveEvent</c>(OnMouseMove) 로 바꾼다.</summary>
 /// <param name="AOwner">어댑터의 주인.</param>
 /// <param name="AProc">부를 람다.</param>
 /// <returns>이벤트 프로퍼티에 대입할 메서드 포인터.</returns>
-function SCEvent(AOwner: TComponent; const AProc: TMouseMoveProc): TMouseMoveEvent; overload;
+function MapEvent(AOwner: TComponent; const AProc: TMouseMoveProc): TMouseMoveEvent; overload;
 /// <summary>람다를 <see cref="TIndexEvent"/>(목록 선택·탭 전환 등) 로 바꾼다.</summary>
 /// <param name="AOwner">어댑터의 주인.</param>
 /// <param name="AProc">부를 람다.</param>
 /// <returns>이벤트 프로퍼티에 대입할 메서드 포인터.</returns>
-function SCEvent(AOwner: TComponent; const AProc: TIndexProc): TIndexEvent; overload;
+function MapEvent(AOwner: TComponent; const AProc: TIndexProc): TIndexEvent; overload;
 /// <summary>람다를 <see cref="TD2DPaintEvent"/>(패널·페인트박스의 그리기) 로 바꾼다.</summary>
 /// <param name="AOwner">어댑터의 주인.</param>
 /// <param name="AProc">부를 람다.</param>
 /// <returns>이벤트 프로퍼티에 대입할 메서드 포인터.</returns>
-function SCEvent(AOwner: TComponent; const AProc: TD2DPaintProc): TD2DPaintEvent; overload;
+function MapEvent(AOwner: TComponent; const AProc: TD2DPaintProc): TD2DPaintEvent; overload;
 
 /// <summary>
-///   <see cref="SCEvent"/> 어댑터의 주인을 검사한다 — 다른 유닛이 자기 이벤트 타입의 <c>SCEvent</c> 오버로드를
+///   <see cref="MapEvent"/> 어댑터의 주인을 검사한다 — 다른 유닛이 자기 이벤트 타입의 <c>MapEvent</c> 오버로드를
 ///   지을 때 같은 규칙을 따르게 하는 공용 관문.
 /// </summary>
 /// <param name="AOwner">어댑터의 주인.</param>
 /// <exception cref="EArgumentNilException">AOwner 가 nil 이면.</exception>
-procedure SCEventCheckOwner(AOwner: TComponent);
+procedure MapEventCheckOwner(AOwner: TComponent);
 
 implementation
 
@@ -257,21 +257,21 @@ end;
 
 {$ENDREGION}
 
-procedure SCEventCheckOwner(AOwner: TComponent);
+procedure MapEventCheckOwner(AOwner: TComponent);
 begin
   if not Assigned(AOwner) then
   begin
-    raise EArgumentNilException.Create('SCEvent: AOwner');
+    raise EArgumentNilException.Create('MapEvent: AOwner');
   end;
 end;
 
 function NewAdapter(AOwner: TComponent): TEventAdapter;
 begin
-  SCEventCheckOwner(AOwner);
+  MapEventCheckOwner(AOwner);
   Result := TEventAdapter.Create(AOwner);
 end;
 
-function SCEvent(AOwner: TComponent; const AProc: TNotifyProc): TNotifyEvent;
+function MapEvent(AOwner: TComponent; const AProc: TNotifyProc): TNotifyEvent;
 begin
   Result := nil;
   if Assigned(AProc) then
@@ -282,7 +282,7 @@ begin
   end;
 end;
 
-function SCEvent(AOwner: TComponent; const AProc: TKeyEventProc): TKeyEvent;
+function MapEvent(AOwner: TComponent; const AProc: TKeyEventProc): TKeyEvent;
 begin
   Result := nil;
   if Assigned(AProc) then
@@ -293,7 +293,7 @@ begin
   end;
 end;
 
-function SCEvent(AOwner: TComponent; const AProc: TKeyPressProc): TKeyPressEvent;
+function MapEvent(AOwner: TComponent; const AProc: TKeyPressProc): TKeyPressEvent;
 begin
   Result := nil;
   if Assigned(AProc) then
@@ -304,7 +304,7 @@ begin
   end;
 end;
 
-function SCEvent(AOwner: TComponent; const AProc: TMouseProc): TMouseEvent;
+function MapEvent(AOwner: TComponent; const AProc: TMouseProc): TMouseEvent;
 begin
   Result := nil;
   if Assigned(AProc) then
@@ -315,7 +315,7 @@ begin
   end;
 end;
 
-function SCEvent(AOwner: TComponent; const AProc: TMouseMoveProc): TMouseMoveEvent;
+function MapEvent(AOwner: TComponent; const AProc: TMouseMoveProc): TMouseMoveEvent;
 begin
   Result := nil;
   if Assigned(AProc) then
@@ -326,7 +326,7 @@ begin
   end;
 end;
 
-function SCEvent(AOwner: TComponent; const AProc: TIndexProc): TIndexEvent;
+function MapEvent(AOwner: TComponent; const AProc: TIndexProc): TIndexEvent;
 begin
   Result := nil;
   if Assigned(AProc) then
@@ -337,7 +337,7 @@ begin
   end;
 end;
 
-function SCEvent(AOwner: TComponent; const AProc: TD2DPaintProc): TD2DPaintEvent;
+function MapEvent(AOwner: TComponent; const AProc: TD2DPaintProc): TD2DPaintEvent;
 begin
   Result := nil;
   if Assigned(AProc) then

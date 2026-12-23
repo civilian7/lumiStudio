@@ -125,7 +125,7 @@ begin
     end;
 
     var LMarkerColor := ATrace.Marker.Color;
-    if LHasColors and (LColors[I] <> SCArgb(0)) then
+    if LHasColors and (LColors[I] <> Argb(0)) then
     begin
       LMarkerColor := LColors[I];
     end;

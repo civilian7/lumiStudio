@@ -36,12 +36,12 @@ end;
 
 initialization
   GResStrings[0].Res := @SUrlFetchHttpStatus; GResStrings[0].Name := 'SUrlFetchHttpStatus';
-  SCRegisterResStrings('Net.UrlFetch', GResStrings);
+  RegisterLangStrings('Net.UrlFetch', GResStrings);
   TUrlFetch.Register(FetchOverHttp);
 
 finalization
   { the function is this package's code: away before the package is }
   TUrlFetch.Register(nil);
-  SCUnregisterResStrings(GResStrings);
+  UnregisterLangStrings(GResStrings);
 
 end.

@@ -271,7 +271,7 @@ type
     FHoverIndex: Integer;
     FScrollHover: Boolean;   // 스크롤바 띠 위 호버 — 공용 규격의 확장(2단계) 조건
     FScrollTop: Integer;
-    { 고해상도 휠에서 아직 한 칸을 못 채운 델타. <c>SCWheelNotches</c> 가 쓴다. }
+    { 고해상도 휠에서 아직 한 칸을 못 채운 델타. <c>WheelNotches</c> 가 쓴다. }
     FWheelRem: Integer;
     FSourceItems: TDropDownItems;
     FVisibleRows: Integer;
@@ -422,7 +422,7 @@ type
     FCommittedRow: Integer;
     FHoverRow: Integer;
     FScrollTop: Integer;
-    { 고해상도 휠에서 아직 한 칸을 못 채운 델타. <c>SCWheelNotches</c> 가 쓴다. }
+    { 고해상도 휠에서 아직 한 칸을 못 채운 델타. <c>WheelNotches</c> 가 쓴다. }
     FWheelRem: Integer;
     FShowHeader: Boolean;
     FSourceColumns: TListColumns;
@@ -577,7 +577,7 @@ type
     FHoverIndex: Integer;
     FScrollHover: Boolean;   // 스크롤바 띠 위 호버 — 공용 규격의 확장(2단계) 조건
     FScrollTop: Integer;
-    { 고해상도 휠에서 아직 한 칸을 못 채운 델타. <c>SCWheelNotches</c> 가 쓴다. }
+    { 고해상도 휠에서 아직 한 칸을 못 채운 델타. <c>WheelNotches</c> 가 쓴다. }
     FWheelRem: Integer;
     FSourceItems: TDropDownItems;
     FVisibleRows: Integer;
@@ -993,20 +993,20 @@ begin
 
   var LRect := ClientRect;
   var LState := ButtonState;
-  var LColors := SCButtonColors(FVariant, LState, Enabled);
+  var LColors := ButtonColors(FVariant, LState, Enabled);
   var LStyle := ResolvedStyle(LState);
 
   { variant 자체를 파트 축으로 노출 — StyleClass 축과 별개로 프리셋이
     variant 별로(::primary/::danger 등) 색을 지정할 수 있다. 미지정 시
-    SCButtonColors 리터럴 그대로 폴백(회귀 0). }
+    ButtonColors 리터럴 그대로 폴백(회귀 0). }
   var LVariantStyle := ResolvedPartStyle(LowerCase(FVariant.ToString), LState);
 
-  var LM := SCButtonMetrics(Size);
+  var LM := ButtonMetrics(Size);
   var LRadius := MulDiv(LM.Radius, FCurrentPPI, 96);
 
   { 배경 — StyleClass Bg 우선, 그다음 variant 파트, 미지정 시 Variant 색 }
   var LBg: TColor;
-  if SCResolveColor(LStyle.Bg, SCPickColor(LVariantStyle.Bg, LColors.Bg), LBg) then
+  if ResolveStyleColor(LStyle.Bg, PickColor(LVariantStyle.Bg, LColors.Bg), LBg) then
   begin
     if LRadius > 0 then
     begin
@@ -1020,7 +1020,7 @@ begin
 
   { 테두리 — StyleClass BorderColor 우선, 그다음 variant 파트, 미지정 시 Variant 색 }
   var LBorder: TColor;
-  if SCResolveColor(LStyle.BorderColor, SCPickColor(LVariantStyle.BorderColor, LColors.Border), LBorder) then
+  if ResolveStyleColor(LStyle.BorderColor, PickColor(LVariantStyle.BorderColor, LColors.Border), LBorder) then
   begin
     if LRadius > 0 then
     begin
@@ -1034,7 +1034,7 @@ begin
 
   { 텍스트색 + 콘텐츠 + 화살표 — StyleClass Fg 우선, 그다음 variant 파트, 미지정 시 Variant 색 }
   var LFgDraw: Boolean;
-  var LFg := StyleTextColor(LStyle, SCPickColor(LVariantStyle.Fg, LColors.Fg), LFgDraw);
+  var LFg := StyleTextColor(LStyle, PickColor(LVariantStyle.Fg, LColors.Fg), LFgDraw);
   if LFgDraw then
   begin
     var LArrowW := 0;
@@ -1050,15 +1050,15 @@ begin
     var LContentRect := Rect(LRect.Left, LRect.Top, LRect.Right - LArrowW, LRect.Bottom);
 
     { Images/ImageIndex 우선 — 유효하면 해당 아이콘을 직접 전달 }
-    var LBtnIcon := SCItemIcon(FImagesLink.Images, FImageIndex, FIconName);
-    SCDrawButtonContent(D2D, LContentRect, bdIconText, ipLeft,
+    var LBtnIcon := ItemIcon(FImagesLink.Images, FImageIndex, FIconName);
+    DrawButtonContent(D2D, LContentRect, bdIconText, ipLeft,
       FIconName, FCaption, '',
       LIconSz, LGap, Rect(LPadH, LPadV, LPadH, LPadV), LFg, LFg,
-      Font.Name, SCPickInt(LStyle.FontSize, Font.Size), LBtnIcon);
+      Font.Name, PickInt(LStyle.FontSize, Font.Size), LBtnIcon);
 
     if FShowArrow then
     begin
-      SCDrawDropChevron(D2D, LRect, Theme('text.secondary'), FCurrentPPI);
+      DrawDropChevron(D2D, LRect, Theme('text.secondary'), FCurrentPPI);
     end;
 
     { 포커스 — TButton·TToggleButton 과 <b>같은</b> 표시(글자색 점선).
@@ -1129,7 +1129,7 @@ end;
 
 function TCustomDropDownButton.UIAName: string;
 begin
-  Result := SCUIACaptionName(FCaption);
+  Result := UIACaptionName(FCaption);
   if Result = '' then
   begin
     Result := Hint;
@@ -1488,7 +1488,7 @@ begin
 
   if LMax > 0 then
   begin
-    FScrollTop := FScrollTop - SCWheelNotches(FWheelRem, AWheelDelta) * RowHeightPx;
+    FScrollTop := FScrollTop - WheelNotches(FWheelRem, AWheelDelta) * RowHeightPx;
 
     if FScrollTop < 0 then
     begin
@@ -1520,7 +1520,7 @@ begin
   if FHoverIndex >= 0 then
   begin
     FHoverIndex := -1;
-    ChangeHotPart(SCNoPart);
+    ChangeHotPart(NO_PART);
     Invalidate;
   end;
 end;
@@ -1550,7 +1550,7 @@ begin
   if LIdx <> FHoverIndex then
   begin
     FHoverIndex := LIdx;
-    ChangeHotPart(LIdx);   { 항목 인덱스가 곧 부분 ID — "없음"인 -1 이 SCNoPart 와 맞는다 }
+    ChangeHotPart(LIdx);   { 항목 인덱스가 곧 부분 ID — "없음"인 -1 이 NO_PART 와 맞는다 }
     Invalidate;
   end;
 end;
@@ -1575,7 +1575,7 @@ procedure TDropDownList.DoPaintD2D(ACanvas: TD2DCanvas);
 begin
   var LStyle := ResolvedStyle(ssNormal);
   var LBg: TColor;
-  SCResolveColor(LStyle.Bg, Theme('menu.bg'), LBg);
+  ResolveStyleColor(LStyle.Bg, Theme('menu.bg'), LBg);
   D2D.Clear(LBg);
 
   var LRowH   := RowHeightPx;
@@ -1588,13 +1588,13 @@ begin
   { 항목 색 — 루프 밖에서 상태당 1회만 해석(핫패스, TSegmentedButton 과 동일 패턴) }
   var LItemStyle := ResolvedPartStyle('item', ssNormal);
   var LFgNormal: TColor;
-  SCResolveColor(LItemStyle.Fg, Theme('menu.item.fg'), LFgNormal);
+  ResolveStyleColor(LItemStyle.Fg, Theme('menu.item.fg'), LFgNormal);
   var LItemDisabledStyle := ResolvedPartStyle('item', ssDisabled);
   var LFgDisabled: TColor;
-  SCResolveColor(LItemDisabledStyle.Fg, Theme('menu.item.disabled.fg'), LFgDisabled);
+  ResolveStyleColor(LItemDisabledStyle.Fg, Theme('menu.item.disabled.fg'), LFgDisabled);
   var LItemHoverStyle := ResolvedPartStyle('item', ssHover);
   var LHoverBg: TColor;
-  SCResolveColor(LItemHoverStyle.Bg, Theme('menu.item.hover.bg'), LHoverBg);
+  ResolveStyleColor(LItemHoverStyle.Bg, Theme('menu.item.hover.bg'), LHoverBg);
 
   { 행 렌더링 — 클립 영역 안에서 FScrollTop 오프셋 적용 }
   var LClipRect := Rect(0, LTop, Width, Height - LTop);
@@ -1637,7 +1637,7 @@ begin
       else
       begin
         { 아이콘 — Images/ImageIndex 우선, 미지정 시 IconName(레지스트리) }
-        var LIcon := SCItemIcon(Images, LItem.ImageIndex, LItem.IconName);
+        var LIcon := ItemIcon(Images, LItem.ImageIndex, LItem.IconName);
         if LIcon <> nil then
         begin
           LIcon.Draw(D2D, LX, LCY, LIconSz, LFg);
@@ -1684,8 +1684,8 @@ begin
   end;
 
   var LOuterBorder: TColor;
-  SCResolveColor(LStyle.BorderColor, Theme('border'), LOuterBorder);
-  D2D.DrawRoundRectOutline(ClientRect, SCControlRadius(ThemeMetric('radius.lg', 8), FCurrentPPI), LOuterBorder, 0.5);
+  ResolveStyleColor(LStyle.BorderColor, Theme('border'), LOuterBorder);
+  D2D.DrawRoundRectOutline(ClientRect, ControlRadius(ThemeMetric('radius.lg', 8), FCurrentPPI), LOuterBorder, 0.5);
 end;
 
 function TDropDownList.UIAElements: TUIAElements;
@@ -1711,7 +1711,7 @@ begin
       var LElement := Default(TUIAElement);
       LElement.Id := I;
       LElement.Role := urListItem;
-      LElement.Name := SCUIACaptionName(FSourceItems[I].Caption);
+      LElement.Name := UIACaptionName(FSourceItems[I].Caption);
       LElement.Value := '';
       LElement.Bounds := TRect.Create(LTopLeft.X, LTopLeft.Y, LBotRight.X, LBotRight.Y);
       LElement.Patterns := [upSelectionItem, upInvoke];
@@ -1836,7 +1836,7 @@ procedure TDropDownButton.ShowAsMenu;
       end
       else
       begin
-        LDst.OnClick := SCEvent(AHandlers, MenuPick(LSrc));
+        LDst.OnClick := MapEvent(AHandlers, MenuPick(LSrc));
       end;
     end;
   end;
@@ -2117,7 +2117,7 @@ begin
 
   if LMax > 0 then
   begin
-    FScrollTop := FScrollTop - SCWheelNotches(FWheelRem, AWheelDelta) * RowHeightPx;
+    FScrollTop := FScrollTop - WheelNotches(FWheelRem, AWheelDelta) * RowHeightPx;
 
     if FScrollTop < 0 then
     begin
@@ -2149,7 +2149,7 @@ begin
   if FHoverRow >= 0 then
   begin
     FHoverRow := -1;
-    ChangeHotPart(SCNoPart);
+    ChangeHotPart(NO_PART);
     Invalidate;
   end;
 end;
@@ -2179,7 +2179,7 @@ begin
   if LRow <> FHoverRow then
   begin
     FHoverRow := LRow;
-    ChangeHotPart(LRow);   { 행 인덱스가 곧 부분 ID — "없음"인 -1 이 SCNoPart 와 맞는다 }
+    ChangeHotPart(LRow);   { 행 인덱스가 곧 부분 ID — "없음"인 -1 이 NO_PART 와 맞는다 }
     Invalidate;
   end;
 end;
@@ -2204,10 +2204,10 @@ procedure TMultiColumnList.DoPaintD2D(ACanvas: TD2DCanvas);
 begin
   var LStyle := ResolvedStyle(ssNormal);
   var LBg: TColor;
-  SCResolveColor(LStyle.Bg, Theme('menu.bg'), LBg);
+  ResolveStyleColor(LStyle.Bg, Theme('menu.bg'), LBg);
   D2D.Clear(LBg);
   var LBorderCol: TColor;
-  SCResolveColor(LStyle.BorderColor, Theme('border'), LBorderCol);
+  ResolveStyleColor(LStyle.BorderColor, Theme('border'), LBorderCol);
 
   var LPad     := MulDiv(CMCPadH, FCurrentPPI, 96);
   var LHeaderH := HeaderHeightPx;
@@ -2221,7 +2221,7 @@ begin
   begin
     var LHeaderStyle := ResolvedPartStyle('header', ssNormal);
     var LHeaderFg: TColor;
-    SCResolveColor(LHeaderStyle.Fg, Theme('text.secondary'), LHeaderFg);
+    ResolveStyleColor(LHeaderStyle.Fg, Theme('text.secondary'), LHeaderFg);
 
     if FSourceColumns <> nil then
     begin
@@ -2244,10 +2244,10 @@ begin
   { 항목 색 — 루프 밖에서 1회만 해석(핫패스) }
   var LItemStyle := ResolvedPartStyle('item', ssNormal);
   var LItemFg: TColor;
-  SCResolveColor(LItemStyle.Fg, Theme('menu.item.fg'), LItemFg);
+  ResolveStyleColor(LItemStyle.Fg, Theme('menu.item.fg'), LItemFg);
   var LItemHoverStyle := ResolvedPartStyle('item', ssHover);
   var LHoverBg: TColor;
-  SCResolveColor(LItemHoverStyle.Bg, Theme('menu.item.hover.bg'), LHoverBg);
+  ResolveStyleColor(LItemHoverStyle.Bg, Theme('menu.item.hover.bg'), LHoverBg);
 
   { 행 렌더링 — 헤더 아래 클립 영역, FScrollTop 오프셋 적용 }
   var LClipRect := Rect(0, LHeaderH, Width, Height - LPadBot);
@@ -2315,7 +2315,7 @@ begin
     TScrollBarRenderer.Paint(D2D, LState);
   end;
 
-  D2D.DrawRoundRectOutline(ClientRect, SCControlRadius(ThemeMetric('radius.lg', 8), FCurrentPPI), LBorderCol, 0.5);
+  D2D.DrawRoundRectOutline(ClientRect, ControlRadius(ThemeMetric('radius.lg', 8), FCurrentPPI), LBorderCol, 0.5);
 end;
 
 function TMultiColumnList.UIARole: TUIARole;
@@ -2531,11 +2531,11 @@ procedure TTreeDropContent.DoPaintD2D(ACanvas: TD2DCanvas);
 begin
   var LStyle := ResolvedStyle(ssNormal);
   var LBg: TColor;
-  SCResolveColor(LStyle.Bg, Theme('menu.bg'), LBg);
+  ResolveStyleColor(LStyle.Bg, Theme('menu.bg'), LBg);
   D2D.Clear(LBg);
   var LBorderCol: TColor;
-  SCResolveColor(LStyle.BorderColor, Theme('border'), LBorderCol);
-  D2D.DrawRoundRectOutline(ClientRect, SCControlRadius(ThemeMetric('radius.lg', 8), FCurrentPPI), LBorderCol, 0.5);
+  ResolveStyleColor(LStyle.BorderColor, Theme('border'), LBorderCol);
+  D2D.DrawRoundRectOutline(ClientRect, ControlRadius(ThemeMetric('radius.lg', 8), FCurrentPPI), LBorderCol, 0.5);
 end;
 
 procedure TTreeDropContent.TreeNodeDblClick(ANode: TTreeNode);
@@ -2781,7 +2781,7 @@ begin
 
   if LMax > 0 then
   begin
-    FScrollTop := FScrollTop - SCWheelNotches(FWheelRem, AWheelDelta) * RowHeightPx;
+    FScrollTop := FScrollTop - WheelNotches(FWheelRem, AWheelDelta) * RowHeightPx;
 
     if FScrollTop < 0 then
     begin
@@ -2814,7 +2814,7 @@ begin
   begin
     FHoverIndex := -1;
     FFooterHover := -1;
-    ChangeHotPart(SCNoPart);
+    ChangeHotPart(NO_PART);
     Invalidate;
   end;
 end;
@@ -2860,7 +2860,7 @@ begin
   if LIdx <> FHoverIndex then
   begin
     FHoverIndex := LIdx;
-    ChangeHotPart(LIdx);   { 항목 인덱스가 곧 부분 ID — "없음"인 -1 이 SCNoPart 와 맞는다 }
+    ChangeHotPart(LIdx);   { 항목 인덱스가 곧 부분 ID — "없음"인 -1 이 NO_PART 와 맞는다 }
     LNeedInvalidate := True;
   end;
 
@@ -2912,7 +2912,7 @@ procedure TCheckDropList.DoPaintD2D(ACanvas: TD2DCanvas);
 begin
   var LStyle := ResolvedStyle(ssNormal);
   var LBg: TColor;
-  SCResolveColor(LStyle.Bg, Theme('menu.bg'), LBg);
+  ResolveStyleColor(LStyle.Bg, Theme('menu.bg'), LBg);
   D2D.Clear(LBg);
 
   var LRowH := RowHeightPx;
@@ -2925,13 +2925,13 @@ begin
   { 항목 색 — 루프 밖에서 상태당 1회만 해석(핫패스) }
   var LItemStyle := ResolvedPartStyle('item', ssNormal);
   var LFgNormal: TColor;
-  SCResolveColor(LItemStyle.Fg, Theme('menu.item.fg'), LFgNormal);
+  ResolveStyleColor(LItemStyle.Fg, Theme('menu.item.fg'), LFgNormal);
   var LItemDisabledStyle := ResolvedPartStyle('item', ssDisabled);
   var LFgDisabled: TColor;
-  SCResolveColor(LItemDisabledStyle.Fg, Theme('menu.item.disabled.fg'), LFgDisabled);
+  ResolveStyleColor(LItemDisabledStyle.Fg, Theme('menu.item.disabled.fg'), LFgDisabled);
   var LItemHoverStyle := ResolvedPartStyle('item', ssHover);
   var LHoverBg: TColor;
-  SCResolveColor(LItemHoverStyle.Bg, Theme('menu.item.hover.bg'), LHoverBg);
+  ResolveStyleColor(LItemHoverStyle.Bg, Theme('menu.item.hover.bg'), LHoverBg);
 
   if FSourceItems <> nil then
   begin
@@ -3044,8 +3044,8 @@ begin
   end;
 
   var LOuterBorder: TColor;
-  SCResolveColor(LStyle.BorderColor, Theme('border'), LOuterBorder);
-  D2D.DrawRoundRectOutline(ClientRect, SCControlRadius(ThemeMetric('radius.lg', 8), FCurrentPPI), LOuterBorder, 0.5);
+  ResolveStyleColor(LStyle.BorderColor, Theme('border'), LOuterBorder);
+  D2D.DrawRoundRectOutline(ClientRect, ControlRadius(ThemeMetric('radius.lg', 8), FCurrentPPI), LOuterBorder, 0.5);
 end;
 
 function TCheckDropList.UIAElements: TUIAElements;
@@ -3072,7 +3072,7 @@ begin
       var LElement := Default(TUIAElement);
       LElement.Id := I;
       LElement.Role := urListItem;
-      LElement.Name := SCUIACaptionName(FSourceItems[I].Caption);
+      LElement.Name := UIACaptionName(FSourceItems[I].Caption);
       LElement.Value := '';
       LElement.Bounds := TRect.Create(LTopLeft.X, LTopLeft.Y, LBotRight.X, LBotRight.Y);
       LElement.Patterns := [upSelectionItem, upToggle, upInvoke];

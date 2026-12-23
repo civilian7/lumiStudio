@@ -674,10 +674,10 @@ var
 initialization
   ResilienceResStrings[0].Res := @SRetryUnreachable; ResilienceResStrings[0].Name := 'SRetryUnreachable';
   ResilienceResStrings[1].Res := @SCircuitBreakerOpen; ResilienceResStrings[1].Name := 'SCircuitBreakerOpen';
-  SCRegisterResStrings('System.Resilience', ResilienceResStrings);
+  RegisterLangStrings('System.Resilience', ResilienceResStrings);
   IsMultiThread := True;   // 동시 사용 + Debounce 타이머 스레드 콜백 대비(Delphi MM 락 보장)
 
 finalization
-  SCUnregisterResStrings(ResilienceResStrings);
+  UnregisterLangStrings(ResilienceResStrings);
 
 end.

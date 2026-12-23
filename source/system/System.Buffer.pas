@@ -652,9 +652,9 @@ initialization
   BufferResStrings[2].Res := @SByteBufferPositionOutOfRange; BufferResStrings[2].Name := 'SByteBufferPositionOutOfRange';
   BufferResStrings[3].Res := @SRingBufferCapacityMustBePositive; BufferResStrings[3].Name := 'SRingBufferCapacityMustBePositive';
   BufferResStrings[4].Res := @SRingBufferEmpty; BufferResStrings[4].Name := 'SRingBufferEmpty';
-  SCRegisterResStrings('System.Buffer', BufferResStrings);
+  RegisterLangStrings('System.Buffer', BufferResStrings);
 
 finalization
-  SCUnregisterResStrings(BufferResStrings);
+  UnregisterLangStrings(BufferResStrings);
 
 end.

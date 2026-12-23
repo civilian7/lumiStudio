@@ -434,9 +434,9 @@ initialization
   GResStrings[1].Res := @SFormScriptContextFailed; GResStrings[1].Name := 'SFormScriptContextFailed';
   GResStrings[2].Res := @SFormScriptNoFunction; GResStrings[2].Name := 'SFormScriptNoFunction';
   GResStrings[3].Res := @SFormScriptUnknownError; GResStrings[3].Name := 'SFormScriptUnknownError';
-  SCRegisterResStrings('Vcl.Script', GResStrings);
+  RegisterLangStrings('Vcl.Script', GResStrings);
 
 finalization
-  SCUnregisterResStrings(GResStrings);
+  UnregisterLangStrings(GResStrings);
 
 end.

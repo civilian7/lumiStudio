@@ -32,7 +32,7 @@ type
 
   /// <summary>
   ///   Bulk COPY 지원 마커. SCDb.Import 등이 Supports() 로 감지 후
-  ///   SCPG_CopyBegin/Data/End 직접 호출.
+  ///   LumiPgsql_CopyBegin/Data/End 직접 호출.
   /// </summary>
   IPgBulkCopySupport = interface
     ['{B83A4F71-9C0E-4D2C-9EC1-58D6A56F9821}']
@@ -84,7 +84,7 @@ type
     /// <param name="AMaxRows">페이지당 최대 행 수이다. 0 이하면 전체 행을 읽는다.</param>
     /// <remarks>HasMore는 행 제한에 도달했음을 나타낸다. 다음 페이지는 비어 있을 수 있다.</remarks>
     function DoQueryResultPaged(const ASQL: string; AMaxRows: Integer): TQueryResult; override;
-    { SCPG_IsAutoCommit(PQtransactionStatus 기반) 으로 정확 추적. }
+    { LumiPgsql_IsAutoCommit(PQtransactionStatus 기반) 으로 정확 추적. }
     function InTransaction: Boolean; override;
   public
     constructor Create(ADatabase: TPgDatabase; AOwnsDatabase: Boolean = False);
@@ -231,7 +231,7 @@ begin
   if (FDatabase = nil) or (FDatabase.Handle = nil) then
     Exit(False);
 
-  Result := SCPG_IsAutoCommit(FDatabase.Handle) = 0;
+  Result := LumiPgsql_IsAutoCommit(FDatabase.Handle) = 0;
 end;
 
 function TPgConnection.GetFilePath: string;
@@ -253,13 +253,13 @@ begin
   Result := LResult;
   LSW := TStopwatch.StartNew;
 
-  LRC := SCPG_Prepare(FDatabase.Handle, PWideChar(ASQL), LStmt);
-  if LRC <> SCPG_OK then
+  LRC := LumiPgsql_Prepare(FDatabase.Handle, PWideChar(ASQL), LStmt);
+  if LRC <> LumiPgsql_OK then
   begin
     LResult.FSuccess := False;
-    LResult.FErrorMessage := string(SCPG_GetErrorMessage(FDatabase.Handle));
-    LResult.FErrorCode := SCPG_GetErrorCode(FDatabase.Handle);
-    LResult.FSqlState := string(SCPG_GetSqlState(FDatabase.Handle));
+    LResult.FErrorMessage := string(LumiPgsql_GetErrorMessage(FDatabase.Handle));
+    LResult.FErrorCode := LumiPgsql_GetErrorCode(FDatabase.Handle);
+    LResult.FSqlState := string(LumiPgsql_GetSqlState(FDatabase.Handle));
     LResult.FElapsedMs := LSW.Elapsed.TotalMilliseconds;
     Exit;
   end;
@@ -267,9 +267,9 @@ begin
   try
     // 주의: 첫 Step 뒤에 컬럼을 읽는다 — 네이티브는 SQL 에 $<숫자> 가 보이면(리터럴·주석 안이라도)
     //   Prepare 에서 실행하지 않고 첫 Step 에서 실행한다. 앞에서 읽으면 컬럼 0개로 굳는다.
-    LRC := SCPG_Step(LStmt);
+    LRC := LumiPgsql_Step(LStmt);
 
-    LColCount := SCPG_ColumnCount(LStmt);
+    LColCount := LumiPgsql_ColumnCount(LStmt);
     LResult.FIsSelect := LColCount > 0;
     LResult.FSuccess := True;
 
@@ -278,21 +278,21 @@ begin
     SetLength(LResult.FColumnKinds, LColCount);
     for var I := 0 to LColCount - 1 do
     begin
-      LResult.FColumns[I] := string(SCPG_ColumnName(LStmt, I));
+      LResult.FColumns[I] := string(LumiPgsql_ColumnName(LStmt, I));
       LResult.FColumnKinds[I] := ckText;
     end;
 
     { 행 데이터 — LRC 는 직전 Step 의 결과(첫 바퀴는 위의 첫 Step) }
     while True do
     begin
-      if LRC = SCPG_DONE then
+      if LRC = LumiPgsql_DONE then
         Break;
 
-      if LRC <> SCPG_ROW then
+      if LRC <> LumiPgsql_ROW then
       begin
-        LResult.FErrorMessage := string(SCPG_GetErrorMessage(FDatabase.Handle));
-        LResult.FErrorCode := SCPG_GetErrorCode(FDatabase.Handle);
-        LResult.FSqlState := string(SCPG_GetSqlState(FDatabase.Handle));
+        LResult.FErrorMessage := string(LumiPgsql_GetErrorMessage(FDatabase.Handle));
+        LResult.FErrorCode := LumiPgsql_GetErrorCode(FDatabase.Handle);
+        LResult.FSqlState := string(LumiPgsql_GetSqlState(FDatabase.Handle));
         LResult.FSuccess := False;
         Break;
       end;
@@ -301,12 +301,12 @@ begin
       SetLength(LRow, LColCount);
       for var I := 0 to LColCount - 1 do
       begin
-        if SCPG_ColumnIsNull(LStmt, I) <> 0 then
-          LRow[I] := SC_NULL_MARKER
+        if LumiPgsql_ColumnIsNull(LStmt, I) <> 0 then
+          LRow[I] := NULL_MARKER
         else
         begin
-          var LColType := SCPG_ColumnType(LStmt, I);
-          var LText := SCPG_ColumnText(LStmt, I);
+          var LColType := LumiPgsql_ColumnType(LStmt, I);
+          var LText := LumiPgsql_ColumnText(LStmt, I);
           if LText <> nil then
             LRow[I] := string(LText)
           else
@@ -316,10 +316,10 @@ begin
           if LResult.FRows.Count = 0 then
           begin
             case LColType of
-              SCPG_INTEGER: LResult.FColumnKinds[I] := ckInteger;
-              SCPG_FLOAT:   LResult.FColumnKinds[I] := ckFloat;
-              SCPG_BLOB:    LResult.FColumnKinds[I] := ckBlob;
-              SCPG_NULL:    LResult.FColumnKinds[I] := ckNull;
+              LumiPgsql_INTEGER: LResult.FColumnKinds[I] := ckInteger;
+              LumiPgsql_FLOAT:   LResult.FColumnKinds[I] := ckFloat;
+              LumiPgsql_BLOB:    LResult.FColumnKinds[I] := ckBlob;
+              LumiPgsql_NULL:    LResult.FColumnKinds[I] := ckNull;
             else
               LResult.FColumnKinds[I] := ckText;
             end;
@@ -329,17 +329,17 @@ begin
 
       LResult.FRows.Add(LRow);
 
-      LRC := SCPG_Step(LStmt);
+      LRC := LumiPgsql_Step(LStmt);
     end;
 
-    LResult.FChanges := SCPG_AffectedRows(FDatabase.Handle);
+    LResult.FChanges := LumiPgsql_AffectedRows(FDatabase.Handle);
   finally
-    SCPG_Finalize(LStmt);
+    LumiPgsql_Finalize(LStmt);
   end;
 
   LResult.FElapsedMs := LSW.Elapsed.TotalMilliseconds;
 
-  { SCPG_Prepare 는 raw 핸들로 동작해 Database.Execute 를 우회하므로 DDL 무효화를
+  { LumiPgsql_Prepare 는 raw 핸들로 동작해 Database.Execute 를 우회하므로 DDL 무효화를
     여기서 보장한다. 성공/실패 무관하게 보수적으로 캐시를 버린다(다른 경로와 동일). }
   if TConnectionCommon.IsDDLStatement(ASQL) then
     FDatabase.InvalidateSchemaCache;
@@ -350,12 +350,12 @@ var
   LStmt: HPgStmt;
 begin
   Result := 0;
-  if SCPG_Prepare(FDatabase.Handle, PWideChar(ASQL), LStmt) = SCPG_OK then
+  if LumiPgsql_Prepare(FDatabase.Handle, PWideChar(ASQL), LStmt) = LumiPgsql_OK then
   try
-    if SCPG_Step(LStmt) = SCPG_ROW then
-      Result := SCPG_ColumnInt64(LStmt, 0);
+    if LumiPgsql_Step(LStmt) = LumiPgsql_ROW then
+      Result := LumiPgsql_ColumnInt64(LStmt, 0);
   finally
-    SCPG_Finalize(LStmt);
+    LumiPgsql_Finalize(LStmt);
   end;
 end;
 
@@ -364,16 +364,16 @@ var
   LStmt: HPgStmt;
 begin
   Result := '';
-  if SCPG_Prepare(FDatabase.Handle, PWideChar(ASQL), LStmt) = SCPG_OK then
+  if LumiPgsql_Prepare(FDatabase.Handle, PWideChar(ASQL), LStmt) = LumiPgsql_OK then
   try
-    if SCPG_Step(LStmt) = SCPG_ROW then
+    if LumiPgsql_Step(LStmt) = LumiPgsql_ROW then
     begin
-      var LText := SCPG_ColumnText(LStmt, 0);
+      var LText := LumiPgsql_ColumnText(LStmt, 0);
       if LText <> nil then
         Result := string(LText);
     end;
   finally
-    SCPG_Finalize(LStmt);
+    LumiPgsql_Finalize(LStmt);
   end;
 end;
 
@@ -402,44 +402,44 @@ begin
     LFinalSQL := ASQL;
 
   try
-    LRC := SCPG_Prepare(FDatabase.Handle, PWideChar(LFinalSQL), LStmt);
-    if LRC <> SCPG_OK then
+    LRC := LumiPgsql_Prepare(FDatabase.Handle, PWideChar(LFinalSQL), LStmt);
+    if LRC <> LumiPgsql_OK then
     begin
       { 변환 SQL Prepare 실패 시 원본으로 폴백 }
       if LFinalSQL <> ASQL then
       begin
         LFinalSQL := ASQL;
         LSourceTable := '';
-        LRC := SCPG_Prepare(FDatabase.Handle, PWideChar(LFinalSQL), LStmt);
+        LRC := LumiPgsql_Prepare(FDatabase.Handle, PWideChar(LFinalSQL), LStmt);
       end;
     end;
 
-    if LRC <> SCPG_OK then
+    if LRC <> LumiPgsql_OK then
     begin
-      Result.ErrorMessage := SCPG_GetErrorMessage(FDatabase.Handle);
-      Result.SqlState := string(SCPG_GetSqlState(FDatabase.Handle));
+      Result.ErrorMessage := LumiPgsql_GetErrorMessage(FDatabase.Handle);
+      Result.SqlState := string(LumiPgsql_GetSqlState(FDatabase.Handle));
       Exit;
     end;
 
     try
       // 주의: 첫 Step 뒤에 컬럼을 읽는다 — 네이티브는 SQL 에 $<숫자> 가 보이면(리터럴·주석 안이라도)
       //   Prepare 에서 실행하지 않고 첫 Step 에서 실행한다. 앞에서 읽으면 컬럼 0개로 굳는다.
-      LRC := SCPG_Step(LStmt);
+      LRC := LumiPgsql_Step(LStmt);
 
-      LColCount := SCPG_ColumnCount(LStmt);
+      LColCount := LumiPgsql_ColumnCount(LStmt);
 
       { 컬럼 정보 수집 }
       var LCols: TArray<TResultColumn>;
       SetLength(LCols, LColCount);
       for var I := 0 to LColCount - 1 do
       begin
-        LText := SCPG_ColumnName(LStmt, I);
+        LText := LumiPgsql_ColumnName(LStmt, I);
         if LText <> nil then
           LCols[I].Name := LText
         else
           LCols[I].Name := Format('col%d', [I]);
 
-        LText := SCPG_ColumnDeclType(LStmt, I);
+        LText := LumiPgsql_ColumnDeclType(LStmt, I);
         if LText <> nil then
           LCols[I].DeclType := LText
         else
@@ -462,28 +462,28 @@ begin
       { 행 데이터 페치 — LRC 는 직전 Step 의 결과(첫 바퀴는 위의 첫 Step) }
       while True do
       begin
-        if LRC = SCPG_DONE then
+        if LRC = LumiPgsql_DONE then
           Break;
 
-        if LRC <> SCPG_ROW then
+        if LRC <> LumiPgsql_ROW then
         begin
-          Result.ErrorMessage := SCPG_GetErrorMessage(FDatabase.Handle);
-          Result.SqlState := string(SCPG_GetSqlState(FDatabase.Handle));
+          Result.ErrorMessage := LumiPgsql_GetErrorMessage(FDatabase.Handle);
+          Result.SqlState := string(LumiPgsql_GetSqlState(FDatabase.Handle));
           Exit;
         end;
 
         SetLength(LRow, LColCount);
         for var I := 0 to LColCount - 1 do
         begin
-          if SCPG_ColumnIsNull(LStmt, I) <> 0 then
-            LRow[I] := SC_NULL_MARKER
+          if LumiPgsql_ColumnIsNull(LStmt, I) <> 0 then
+            LRow[I] := NULL_MARKER
           else
           begin
-            var LColType := SCPG_ColumnType(LStmt, I);
-            if LColType = SCPG_BLOB then
+            var LColType := LumiPgsql_ColumnType(LStmt, I);
+            if LColType = LumiPgsql_BLOB then
             begin
-              var LBlobPtr := SCPG_ColumnBlob(LStmt, I);
-              var LBlobSize := SCPG_ColumnBytes(LStmt, I);
+              var LBlobPtr := LumiPgsql_ColumnBlob(LStmt, I);
+              var LBlobSize := LumiPgsql_ColumnBytes(LStmt, I);
               if (LBlobPtr <> nil) and (LBlobSize > 0) then
               begin
                 LRow[I] := Format('(BLOB %s)', [FormatHumanBytes(LBlobSize)]);
@@ -495,7 +495,7 @@ begin
                 LBlob.SourceColumn := LCols[I].Name;
                 if (LRowIdColIdx >= 0) and (LSourceTable <> '') then
                 begin
-                  LText := SCPG_ColumnText(LStmt, LRowIdColIdx);
+                  LText := LumiPgsql_ColumnText(LStmt, LRowIdColIdx);
                   if LText <> nil then
                     LBlob.RowKey := LText;
                 end;
@@ -516,7 +516,7 @@ begin
             end
             else
             begin
-              LText := SCPG_ColumnText(LStmt, I);
+              LText := LumiPgsql_ColumnText(LStmt, I);
               if LText <> nil then
                 LRow[I] := LText
               else
@@ -527,20 +527,20 @@ begin
 
         Result.Rows.Add(LRow);
 
-        LRC := SCPG_Step(LStmt);
+        LRC := LumiPgsql_Step(LStmt);
       end;
 
-      Result.Changes := SCPG_AffectedRows(FDatabase.Handle);
+      Result.Changes := LumiPgsql_AffectedRows(FDatabase.Handle);
       Result.Success := True;
     finally
-      SCPG_Finalize(LStmt);
+      LumiPgsql_Finalize(LStmt);
     end;
   finally
     LSW.Stop;
     Result.ElapsedMs := LSW.Elapsed.TotalMilliseconds;
   end;
 
-  { SCPG_Prepare 는 raw 핸들로 동작해 Database.Execute 를 우회하므로 DDL 무효화를
+  { LumiPgsql_Prepare 는 raw 핸들로 동작해 Database.Execute 를 우회하므로 DDL 무효화를
     여기서 보장한다. 실패한 statement 도 무효화 — DDL 이 부분 적용된 뒤 에러일 수
     있어 캐시를 보수적으로 버린다. }
   if TConnectionCommon.IsDDLStatement(ASQL) then
@@ -571,11 +571,11 @@ begin
   LSW := TStopwatch.StartNew;
 
   try
-    LRC := SCPG_Prepare(FDatabase.Handle, PWideChar(LSQL), LStmt);
-    if LRC <> SCPG_OK then
+    LRC := LumiPgsql_Prepare(FDatabase.Handle, PWideChar(LSQL), LStmt);
+    if LRC <> LumiPgsql_OK then
     begin
-      Result.ErrorMessage := SCPG_GetErrorMessage(FDatabase.Handle);
-      Result.SqlState := string(SCPG_GetSqlState(FDatabase.Handle));
+      Result.ErrorMessage := LumiPgsql_GetErrorMessage(FDatabase.Handle);
+      Result.SqlState := string(LumiPgsql_GetSqlState(FDatabase.Handle));
       Exit;
     end;
 
@@ -584,44 +584,44 @@ begin
       TConnectionCommon.BindParams(AParams,
         procedure(AIdx: Integer)
         begin
-          SCPG_BindNull(LStmt, AIdx);
+          LumiPgsql_BindNull(LStmt, AIdx);
         end,
         procedure(AIdx: Integer; AValue: Int64)
         begin
-          SCPG_BindInt64(LStmt, AIdx, AValue);
+          LumiPgsql_BindInt64(LStmt, AIdx, AValue);
         end,
         procedure(AIdx: Integer; AValue: Double)
         begin
-          SCPG_BindDouble(LStmt, AIdx, AValue);
+          LumiPgsql_BindDouble(LStmt, AIdx, AValue);
         end,
         procedure(AIdx: Integer; AData: TBytes)
         begin
-          SCPG_BindBlob(LStmt, AIdx, @AData[0], Length(AData));
+          LumiPgsql_BindBlob(LStmt, AIdx, @AData[0], Length(AData));
         end,
         procedure(AIdx: Integer; AValue: string)
         begin
-          SCPG_BindText(LStmt, AIdx, PWideChar(AValue));
+          LumiPgsql_BindText(LStmt, AIdx, PWideChar(AValue));
         end);
 
       // 주의: 첫 Step 이 컬럼을 읽기보다 먼저다. 네이티브는 $N 문장을 Prepare 에서 실행하지 않고
-      //   (deferred) 첫 SCPG_Step 에서 PQsendQueryParams 로 실행하며 그때 컬럼 메타를 채운다.
+      //   (deferred) 첫 LumiPgsql_Step 에서 PQsendQueryParams 로 실행하며 그때 컬럼 메타를 채운다.
       //   먼저 읽으면 0 이 굳어 「성공·행 수는 맞음·컬럼 0개·빈 행」이 조용히 나온다.
       //   0행 SELECT 도 첫 Step 이 PGRES_TUPLES_OK 로 메타를 채운 뒤 DONE 을 돌려준다.
-      LRC := SCPG_Step(LStmt);
+      LRC := LumiPgsql_Step(LStmt);
 
-      LColCount := SCPG_ColumnCount(LStmt);
+      LColCount := LumiPgsql_ColumnCount(LStmt);
 
       var LCols: TArray<TResultColumn>;
       SetLength(LCols, LColCount);
       for var I := 0 to LColCount - 1 do
       begin
-        LText := SCPG_ColumnName(LStmt, I);
+        LText := LumiPgsql_ColumnName(LStmt, I);
         if LText <> nil then
           LCols[I].Name := LText
         else
           LCols[I].Name := Format('col%d', [I]);
 
-        LText := SCPG_ColumnDeclType(LStmt, I);
+        LText := LumiPgsql_ColumnDeclType(LStmt, I);
         if LText <> nil then
           LCols[I].DeclType := LText
         else
@@ -630,16 +630,16 @@ begin
       Result.Columns := LCols;
       Result.IsSelect := LColCount > 0;
 
-      while LRC = SCPG_ROW do
+      while LRC = LumiPgsql_ROW do
       begin
         SetLength(LRow, LColCount);
         for var I := 0 to LColCount - 1 do
         begin
-          if SCPG_ColumnIsNull(LStmt, I) <> 0 then
-            LRow[I] := SC_NULL_MARKER
+          if LumiPgsql_ColumnIsNull(LStmt, I) <> 0 then
+            LRow[I] := NULL_MARKER
           else
           begin
-            LText := SCPG_ColumnText(LStmt, I);
+            LText := LumiPgsql_ColumnText(LStmt, I);
             if LText <> nil then
               LRow[I] := LText
             else
@@ -648,22 +648,22 @@ begin
         end;
         Result.Rows.Add(LRow);
 
-        LRC := SCPG_Step(LStmt);
+        LRC := LumiPgsql_Step(LStmt);
       end;
 
-      if LRC <> SCPG_DONE then
+      if LRC <> LumiPgsql_DONE then
       begin
-        Result.ErrorMessage := SCPG_GetErrorMessage(FDatabase.Handle);
-        Result.SqlState := string(SCPG_GetSqlState(FDatabase.Handle));
+        Result.ErrorMessage := LumiPgsql_GetErrorMessage(FDatabase.Handle);
+        Result.SqlState := string(LumiPgsql_GetSqlState(FDatabase.Handle));
       end;
 
       if Result.ErrorMessage = '' then
       begin
         Result.Success := True;
-        Result.Changes := SCPG_AffectedRows(FDatabase.Handle);
+        Result.Changes := LumiPgsql_AffectedRows(FDatabase.Handle);
       end;
     finally
-      SCPG_Finalize(LStmt);
+      LumiPgsql_Finalize(LStmt);
     end;
   finally
     Result.ElapsedMs := LSW.Elapsed.TotalMilliseconds;
@@ -688,34 +688,34 @@ begin
   LRC := AFirstRC;
   while True do
   begin
-    if LRC = SCPG_DONE then
+    if LRC = LumiPgsql_DONE then
       Break;
 
-    if LRC <> SCPG_ROW then
+    if LRC <> LumiPgsql_ROW then
     begin
-      AResult.ErrorMessage := SCPG_GetErrorMessage(FDatabase.Handle);
-      AResult.SqlState := string(SCPG_GetSqlState(FDatabase.Handle));
+      AResult.ErrorMessage := LumiPgsql_GetErrorMessage(FDatabase.Handle);
+      AResult.SqlState := string(LumiPgsql_GetSqlState(FDatabase.Handle));
       Break;
     end;
 
     SetLength(LRow, AColCount);
     for var I := 0 to AColCount - 1 do
     begin
-      var LIsNull := SCPG_ColumnIsNull(AStmt, I) <> 0;
+      var LIsNull := LumiPgsql_ColumnIsNull(AStmt, I) <> 0;
       var LIsBlob := False;
       var LBlobPtr: Pointer := nil;
       var LBlobSize := 0;
       LText := nil;
       if not LIsNull then
       begin
-        LIsBlob := SCPG_ColumnType(AStmt, I) = SCPG_BLOB;
+        LIsBlob := LumiPgsql_ColumnType(AStmt, I) = LumiPgsql_BLOB;
         if LIsBlob then
         begin
-          LBlobPtr := SCPG_ColumnBlob(AStmt, I);
-          LBlobSize := SCPG_ColumnBytes(AStmt, I);
+          LBlobPtr := LumiPgsql_ColumnBlob(AStmt, I);
+          LBlobSize := LumiPgsql_ColumnBytes(AStmt, I);
         end
         else
-          LText := SCPG_ColumnText(AStmt, I);
+          LText := LumiPgsql_ColumnText(AStmt, I);
       end;
       { 페이징 커서 — rowid 메타 없음, SourceTable/RowKey 비움(기본값). }
       TConnectionCommon.DecodeCell(AResult, LRow[I], I, LIsNull, LIsBlob, LBlobPtr, LBlobSize, LText);
@@ -729,7 +729,7 @@ begin
       Break;
     end;
 
-    LRC := SCPG_Step(AStmt);
+    LRC := LumiPgsql_Step(AStmt);
   end;
 end;
 
@@ -745,30 +745,30 @@ begin
 
   try
     try
-      LRC := SCPG_Prepare(FDatabase.Handle, PWideChar(ASQL), FCursorStmt);
-      if LRC <> SCPG_OK then
+      LRC := LumiPgsql_Prepare(FDatabase.Handle, PWideChar(ASQL), FCursorStmt);
+      if LRC <> LumiPgsql_OK then
       begin
-        Result.ErrorMessage := SCPG_GetErrorMessage(FDatabase.Handle);
-        Result.SqlState := string(SCPG_GetSqlState(FDatabase.Handle));
+        Result.ErrorMessage := LumiPgsql_GetErrorMessage(FDatabase.Handle);
+        Result.SqlState := string(LumiPgsql_GetSqlState(FDatabase.Handle));
         FCursorStmt := nil;
         Exit;
       end;
 
       // 주의: 첫 Step 뒤에 컬럼을 읽는다 — 네이티브는 SQL 에 $<숫자> 가 보이면(리터럴·주석 안이라도)
       //   Prepare 에서 실행하지 않고 첫 Step 에서 실행한다. 그 행은 FetchRows 가 첫 행으로 쓴다.
-      var LFirstRC := SCPG_Step(FCursorStmt);
+      var LFirstRC := LumiPgsql_Step(FCursorStmt);
 
-      FCursorColCount := SCPG_ColumnCount(FCursorStmt);
+      FCursorColCount := LumiPgsql_ColumnCount(FCursorStmt);
       SetLength(FCursorCols, FCursorColCount);
       for var I := 0 to FCursorColCount - 1 do
       begin
-        LText := SCPG_ColumnName(FCursorStmt, I);
+        LText := LumiPgsql_ColumnName(FCursorStmt, I);
         if LText <> nil then
           FCursorCols[I].Name := LText
         else
           FCursorCols[I].Name := Format('col%d', [I]);
 
-        LText := SCPG_ColumnDeclType(FCursorStmt, I);
+        LText := LumiPgsql_ColumnDeclType(FCursorStmt, I);
         if LText <> nil then
           FCursorCols[I].DeclType := LText
         else
@@ -786,14 +786,14 @@ begin
 
       if not LHasMore then
       begin
-        SCPG_Finalize(FCursorStmt);
+        LumiPgsql_Finalize(FCursorStmt);
         FCursorStmt := nil;
       end;
 
       if Result.ErrorMessage = '' then
       begin
         Result.Success := True;
-        Result.Changes := SCPG_AffectedRows(FDatabase.Handle);
+        Result.Changes := LumiPgsql_AffectedRows(FDatabase.Handle);
       end;
     except
       { 페치 중 예외 — 커서 finalize + 부분 결과 객체 해제 후 재전파. }
@@ -824,7 +824,7 @@ begin
   Result.IsSelect := True;
 
   try
-    var LHasMore := FetchRows(FCursorStmt, Result, FCursorColCount, AMaxRows, SCPG_Step(FCursorStmt));
+    var LHasMore := FetchRows(FCursorStmt, Result, FCursorColCount, AMaxRows, LumiPgsql_Step(FCursorStmt));
     Result.HasMore := LHasMore;
 
     { FetchRows 가 페치 도중 오류를 만나면 ErrorMessage 만 채우고 반환하므로,
@@ -839,7 +839,7 @@ begin
 
     if not LHasMore then
     begin
-      SCPG_Finalize(FCursorStmt);
+      LumiPgsql_Finalize(FCursorStmt);
       FCursorStmt := nil;
     end;
   except
@@ -854,7 +854,7 @@ procedure TPgConnection.CloseCursor;
 begin
   if FCursorStmt <> nil then
   begin
-    SCPG_Finalize(FCursorStmt);
+    LumiPgsql_Finalize(FCursorStmt);
     FCursorStmt := nil;
   end;
 end;
@@ -875,12 +875,12 @@ begin
     Exit;
   end;
 
-  { lumipgsql.dll 가 SCPG_DrainNotices export 시 활성화. 미빌드 DLL 인 경우
+  { lumipgsql.dll 가 LumiPgsql_DrainNotices export 시 활성화. 미빌드 DLL 인 경우
     delayed external 호출 실패를 try/except 로 보호. }
   try
     { 반환된 글자 수만큼만 정확히 변환 — 널 종료/잔여 쓰레기 문자에 의존하지 않는다.
       DLL 이 버퍼 크기를 초과해 보고해도 Length(LBuf) 로 clamp. }
-    var LLen := SCPG_DrainNotices(FDatabase.Handle, @LBuf[0], Length(LBuf));
+    var LLen := LumiPgsql_DrainNotices(FDatabase.Handle, @LBuf[0], Length(LBuf));
     if LLen > 0 then
     begin
       if LLen > Length(LBuf) then
@@ -1082,7 +1082,7 @@ begin
     Exit(True);
   end;
 
-  Result := SCPG_CopyData(FBulkHandle, PAnsiChar(LBytes), Length(LBytes)) = SCPG_OK;
+  Result := LumiPgsql_CopyData(FBulkHandle, PAnsiChar(LBytes), Length(LBytes)) = LumiPgsql_OK;
 end;
 
 function TPgConnection.BulkBegin(const ATableName, AColumnList: string): Boolean;
@@ -1111,18 +1111,18 @@ begin
 
   var LRC: Integer;
   try
-    LRC := SCPG_CopyBegin(FBulkHandle, PWideChar(LSQL));
+    LRC := LumiPgsql_CopyBegin(FBulkHandle, PWideChar(LSQL));
   except
     on E: EExternalException do
     begin
       { DLL 미빌드/export 부재(delay-load 실패)만 폴백 — COPY 미시작, 호출자가 INSERT 폴백.
         그 외 예외(프로그래밍 오류 등)는 삼키지 않고 전파한다. }
-      ODS('[PG] BulkBegin: SCPG_CopyBegin 사용 불가(%s) — 폴백', [E.Message]);
+      ODS('[PG] BulkBegin: LumiPgsql_CopyBegin 사용 불가(%s) — 폴백', [E.Message]);
       Exit;
     end;
   end;
 
-  if LRC <> SCPG_OK then
+  if LRC <> LumiPgsql_OK then
   begin
     Exit;
   end;
@@ -1173,7 +1173,7 @@ begin
     begin
       { 에러 메시지를 먼저 확보(CopyEnd 가 상태를 리셋할 수 있음) 후 세션 중단·정리.
         BulkAbort 가 FBulkStarted 를 내리므로 호출자 예외 경로의 BulkAbort 재호출은 no-op. }
-      var LErr := string(SCPG_GetErrorMessage(FBulkHandle));
+      var LErr := string(LumiPgsql_GetErrorMessage(FBulkHandle));
       BulkAbort;
       raise Exception.Create(SRes(@SPgCopyDataSendFailed, [LErr]));
     end;
@@ -1193,15 +1193,15 @@ begin
     begin
       { 에러 메시지를 CopyEnd 호출 전에 선확보한다 — CopyEnd 가 연결 에러 상태를
         덮어써 실제 실패 원인이 사라질 수 있다. }
-      var LErr := string(SCPG_GetErrorMessage(FBulkHandle));
-      SCPG_CopyEnd(FBulkHandle, 'aborted');
+      var LErr := string(LumiPgsql_GetErrorMessage(FBulkHandle));
+      LumiPgsql_CopyEnd(FBulkHandle, 'aborted');
       raise Exception.Create(SRes(@SPgCopyDataSendFailed, [LErr]));
     end;
 
-    if SCPG_CopyEnd(FBulkHandle, nil) <> SCPG_OK then
+    if LumiPgsql_CopyEnd(FBulkHandle, nil) <> LumiPgsql_OK then
     begin
       raise Exception.Create(SRes(@SPgCopyCompleteFailed,
-        [string(SCPG_GetErrorMessage(FBulkHandle))]));
+        [string(LumiPgsql_GetErrorMessage(FBulkHandle))]));
     end;
   finally
     FreeAndNil(FBulkSb);
@@ -1221,7 +1221,7 @@ begin
   { 핸들이 이미 무효(연결 Close 등)면 서버 호출 없이 상태만 리셋한다(no-op). }
   if FBulkHandle <> nil then
   begin
-    SCPG_CopyEnd(FBulkHandle, 'aborted');   { 결과 무시 — 이미 실패 경로, 서버측 세션 정리 시도만 }
+    LumiPgsql_CopyEnd(FBulkHandle, 'aborted');   { 결과 무시 — 이미 실패 경로, 서버측 세션 정리 시도만 }
   end;
 
   FreeAndNil(FBulkSb);

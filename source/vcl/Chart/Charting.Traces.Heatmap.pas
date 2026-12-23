@@ -111,7 +111,7 @@ begin
       var LV := ATrace.Z[LZRow][LZCol];
       if not IsFinite(LV) then
       begin
-        LRgba[ScreenR * LCols + ScreenC] := SCArgb(0);   // 투명
+        LRgba[ScreenR * LCols + ScreenC] := Argb(0);   // 투명
       end
       else
       begin

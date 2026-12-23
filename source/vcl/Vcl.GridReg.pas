@@ -43,11 +43,11 @@ end;
 
 initialization
   Descriptions[0].Res := @SGridDescription; Descriptions[0].Name := 'SGridDescription';
-  SCRegisterResStrings('Vcl.GridReg', Descriptions);
+  RegisterLangStrings('Vcl.GridReg', Descriptions);
 
 finalization
   { the strings live in this package: off the registries before it is unloaded }
   UnregisterComponentDescription(Vcl.Grid.TGrid);
-  SCUnregisterResStrings(Descriptions);
+  UnregisterLangStrings(Descriptions);
 
 end.

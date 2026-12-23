@@ -503,11 +503,11 @@ type
 /// <param name="AIndex">계열 인덱스(음수도 허용, 길이로 순환한다).</param>
 /// <returns>계열 색.</returns>
 /// <remarks>
-///   Chart 의 <c>CP_COLORWAY</c> 와 같은 값이다 — 한 앱에서 두 차트를 섞어 써도
+///   Chart 의 <c>COLORWAY</c> 와 같은 값이다 — 한 앱에서 두 차트를 섞어 써도
 ///   계열 색이 어긋나지 않게 하려는 것이다. 테마 토큰이 아닌 이유는 계열 색이
 ///   테마가 아니라 데이터 표현의 일부이기 때문이다(Vcl.Themes 의 chart.* 주석 참조).
 /// </remarks>
-function SCMiniChartColor(AIndex: Integer): TColor;
+function MiniChartColor(AIndex: Integer): TColor;
 
 implementation
 
@@ -525,7 +525,7 @@ const
   { UIA 요소 Id 는 '계열 인덱스 * SPAN + 값 인덱스' 로 만든다. }
   CUIA_SERIES_SPAN = 10000;
 
-  { 계열 순환 팔레트 — Chart CP_COLORWAY 와 동일한 색(ARGB -> TColor 로 바이트 순서만 뒤집었다). }
+  { 계열 순환 팔레트 — Chart COLORWAY 와 동일한 색(ARGB -> TColor 로 바이트 순서만 뒤집었다). }
   CMINI_COLORWAY: array[0..8] of TColor = (
     $00C67054,
     $0075CC91,
@@ -556,7 +556,7 @@ const
     아예 없는 것처럼 보인다. 옅게라도 남겨 형태를 유지한다. }
   CAREA_FADE = 0.05;
 
-function SCMiniChartColor(AIndex: Integer): TColor;
+function MiniChartColor(AIndex: Integer): TColor;
 begin
   var LLen := Length(CMINI_COLORWAY);
   var LIdx := AIndex mod LLen;
@@ -810,7 +810,7 @@ end;
 {$REGION 'TMiniChart'}
 function TMiniChart.IsValueFormatStored: Boolean;
 begin
-  Result := SCStoredUnlessDefault(Self, FValueFormat = '%.0f');
+  Result := StoredUnlessDefault(Self, FValueFormat = '%.0f');
 end;
 
 function TMiniChart.IsSeriesStored: Boolean;
@@ -1123,7 +1123,7 @@ begin
   end
   else
   begin
-    Result := SCMiniChartColor(ASeries.Index);
+    Result := MiniChartColor(ASeries.Index);
   end;
 end;
 
@@ -2074,13 +2074,13 @@ begin
       D2D.PathArcBand(LCX, LCY, AL.Outer, AL.Inner,
         DegToRad(LAngle), DegToRad(LDraw));
 
-      var LColor := SCMiniChartColor(I);
+      var LColor := MiniChartColor(I);
       if LSer.Color <> clNone then
       begin
         LColor := LSer.Color;
       end;
 
-      D2D.FillPath(SCToArgb(LColor, 1.0));
+      D2D.FillPath(ToArgb(LColor, 1.0));
     end;
 
     LAngle := LAngle + LSweep;
@@ -2260,14 +2260,14 @@ begin
         if LSer.GradientFill then
         begin
           D2D.FillPathGradient(
-            SCToArgb(LColor, LSer.FillAlpha),
-            SCToArgb(LColor, LSer.FillAlpha * CAREA_FADE),
+            ToArgb(LColor, LSer.FillAlpha),
+            ToArgb(LColor, LSer.FillAlpha * CAREA_FADE),
             RectF(AL.Plot.Left, AL.Plot.Top, AL.Plot.Right, AL.Plot.Bottom),
             True);
         end
         else
         begin
-          D2D.FillPath(SCToArgb(LColor, LSer.FillAlpha));
+          D2D.FillPath(ToArgb(LColor, LSer.FillAlpha));
         end;
 
         Continue;
@@ -2276,13 +2276,13 @@ begin
       { --- 선 --- }
       D2D.BeginPath;
       D2D.PathPolyline(LTop, LSer.Smooth);
-      D2D.StrokePath(SCToArgb(LColor, 1.0), ScF(LSer.LineWidth));
+      D2D.StrokePath(ToArgb(LColor, 1.0), ScF(LSer.LineWidth));
 
       if LSer.ShowMarkers then
       begin
         for var P := 0 to LN - 1 do
         begin
-          D2D.FillCircle(LTop[P].X, LTop[P].Y, ScF(CMARKER_R), SCToArgb(LColor, 1.0));
+          D2D.FillCircle(LTop[P].X, LTop[P].Y, ScF(CMARKER_R), ToArgb(LColor, 1.0));
         end;
       end;
 
@@ -2290,9 +2290,9 @@ begin
       if (FocusSeries = I) and (FocusPoint >= 0) and (FocusPoint < LN) then
       begin
         D2D.FillCircle(LTop[FocusPoint].X, LTop[FocusPoint].Y,
-          ScF(CMARKER_R + 2), SCToArgb(Theme('bg'), 1.0));
+          ScF(CMARKER_R + 2), ToArgb(Theme('bg'), 1.0));
         D2D.FillCircle(LTop[FocusPoint].X, LTop[FocusPoint].Y,
-          ScF(CMARKER_R + 1), SCToArgb(LColor, 1.0));
+          ScF(CMARKER_R + 1), ToArgb(LColor, 1.0));
       end;
 
       if FShowValues then

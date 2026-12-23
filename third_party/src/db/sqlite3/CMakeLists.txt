@@ -67,7 +67,7 @@ target_include_directories(lumisqlite PRIVATE
 )
 
 target_compile_definitions(lumisqlite PRIVATE
-    SC_SQLITE3_EXPORTS
+    LUMI_SQLITE3_EXPORTS
     UNICODE
     _UNICODE
     SQLITE_CORE=1   # engine linked in: sqlite-vec.h uses sqlite3.h, not sqlite3ext.h

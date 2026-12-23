@@ -41,7 +41,7 @@ Arguments: `name: type`, `?` when optional.
 | `debug.exceptionRules` | The project's rules for exceptions not to stop at (.lumi/debug.json ignoreExceptions) |  | rules: array? |
 | `debug.ignoreException` | A rule added: the debugger goes on at an exception of this class and/or with a message this pattern finds | class: string?, message: string? |  |
 | `debug.locals` | The paused frame's local variables |  | locals: array? |
-| `debug.log` | The program's log: the System.Log entries a program run from the IDE sends (TLogRelay.Install; SC_LOG_RELAY is set for it) | since: integer?, level: integer?, tag: string?, text: string? | entries: array?, count: integer?, pipe: string? |
+| `debug.log` | The program's log: the System.Log entries a program run from the IDE sends (TLogRelay.Install; LUMI_LOG_RELAY is set for it) | since: integer?, level: integer?, tag: string?, text: string? | entries: array?, count: integer?, pipe: string? |
 | `debug.logClear` | The program's log emptied |  |  |
 | `debug.pause` | Pause the running program |  |  |
 | `debug.removeBreakpoint` | Remove a source breakpoint | path: string, line: integer |  |

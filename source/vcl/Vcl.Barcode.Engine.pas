@@ -3,7 +3,7 @@
 /// </summary>
 /// <remarks>
 ///   주의: 네이티브 포인터를 들고 있지 않는다. 인코딩 직후 <b>값 복사</b>하고 즉시 해제한다 —
-///   그래야 결과를 캐시하거나 스레드 사이로 옮겨도 안전하다(sc_html·sc_quickjs 에서
+///   그래야 결과를 캐시하거나 스레드 사이로 옮겨도 안전하다(HTML·QuickJS DLL 에서
 ///   콜백 수명 문제를 겪은 전례를 따르지 않는다).
 /// </remarks>
 unit Vcl.Barcode.Engine;
@@ -79,47 +79,47 @@ end;
 
 class function TBarcodeEngine.IsAvailable: Boolean;
 begin
-  Result := SCBarcodeApiAvailable;
+  Result := BarcodeApiAvailable;
 end;
 
 class function TBarcodeEngine.UnavailableReason: string;
 begin
-  if SCBarcodeApiAvailable then
+  if BarcodeApiAvailable then
   begin
     Result := '';
   end
   else
   begin
-    Result := SCBarcodeApiLoadError;
+    Result := BarcodeApiLoadError;
   end;
 end;
 
 class function TBarcodeEngine.ZintVersion: string;
 begin
-  if not SCBarcodeApiAvailable then
+  if not BarcodeApiAvailable then
   begin
     Exit('');
   end;
 
   { 버전 문자열은 ASCII 지만 시스템 코드페이지를 타지 않도록 UTF-8 로 해석한다 —
     다른 문자열 경로(오류 메시지·HRT)와 규칙을 하나로 맞춘다. }
-  Result := UTF8ToString(RawByteString(sc_bc_version));
+  Result := UTF8ToString(RawByteString(lumi_bc_version));
 end;
 
 class function TBarcodeEngine.IsSupported(ASymbology: TBarcodeSymbology): Boolean;
 begin
-  Result := SCBarcodeApiAvailable and
-    (sc_bc_symbology_supported(SC_BARCODE_ZINT_ID[ASymbology]) <> 0);
+  Result := BarcodeApiAvailable and
+    (lumi_bc_symbology_supported(BARCODE_ZINT_ID[ASymbology]) <> 0);
 end;
 
 class function TBarcodeEngine.Caps(ASymbology: TBarcodeSymbology): TBarcodeCaps;
 begin
-  if not SCBarcodeApiAvailable then
+  if not BarcodeApiAvailable then
   begin
     Exit([]);
   end;
 
-  Result := SCBarcodeCapsFromBits(sc_bc_symbology_caps(SC_BARCODE_ZINT_ID[ASymbology]));
+  Result := BarcodeCapsFromBits(lumi_bc_symbology_caps(BARCODE_ZINT_ID[ASymbology]));
 end;
 
 class function TBarcodeEngine.EncodeDefault(ASymbology: TBarcodeSymbology;
@@ -131,24 +131,24 @@ end;
 class function TBarcodeEngine.Encode(ASymbology: TBarcodeSymbology;
   const AData: string; const AOptions: TBarcodeOptions): TBarcodeGeometry;
 var
-  LNative: PSCBcNativeResult;
+  LNative: PBcNativeResult;
   LOpt: TBcNativeOptions;
-  LErr: array[0..SC_BC_ERRMSG_LEN - 1] of AnsiChar;
+  LErr: array[0..BC_ERRMSG_LEN - 1] of AnsiChar;
   LUtf8: RawByteString;
   LPrimary: RawByteString;
 begin
   Result := Default(TBarcodeGeometry);
 
-  if not SCBarcodeApiAvailable then
+  if not BarcodeApiAvailable then
   begin
-    Result.ErrorCode := SC_BC_ERROR;
-    Result.ErrorText := Format(SRes(@SBarcodeApiUnavailable), [SCBarcodeApiLoadError]);
+    Result.ErrorCode := BC_ERROR;
+    Result.ErrorText := Format(SRes(@SBarcodeApiUnavailable), [BarcodeApiLoadError]);
     Exit;
   end;
 
   if AData = '' then
   begin
-    Result.ErrorCode := SC_BC_ERROR;
+    Result.ErrorCode := BC_ERROR;
     Result.ErrorText := SRes(@SBarcodeEmptyData);
     Exit;
   end;
@@ -184,11 +184,11 @@ begin
   FillChar(LErr, SizeOf(LErr), 0);
   LNative := nil;
 
-  Result.ErrorCode := sc_bc_encode(SC_BARCODE_ZINT_ID[ASymbology],
+  Result.ErrorCode := lumi_bc_encode(BARCODE_ZINT_ID[ASymbology],
     PByte(PAnsiChar(LUtf8)), Length(LUtf8), @LOpt, LNative, @LErr[0], SizeOf(LErr));
   Result.ErrorText := UTF8ToString(RawByteString(PAnsiChar(@LErr[0])));
 
-  if (LNative = nil) or (Result.ErrorCode >= SC_BC_ERROR) then
+  if (LNative = nil) or (Result.ErrorCode >= BC_ERROR) then
   begin
     { 실패면 기하가 없다. 네이티브가 *out 을 설정하지 않으므로 해제할 것도 없다. }
     Exit;
@@ -203,7 +203,7 @@ begin
     SetLength(Result.Rects, LNative^.RectCount);
     for var I := 0 to LNative^.RectCount - 1 do
     begin
-      var LR := PSCBcNativeRect(PByte(LNative^.Rects) + I * SizeOf(TBcNativeRect));
+      var LR := PBcNativeRect(PByte(LNative^.Rects) + I * SizeOf(TBcNativeRect));
       Result.Rects[I].X := LR^.X;
       Result.Rects[I].Y := LR^.Y;
       Result.Rects[I].W := LR^.W;
@@ -213,7 +213,7 @@ begin
     SetLength(Result.Hexagons, LNative^.HexagonCount);
     for var I := 0 to LNative^.HexagonCount - 1 do
     begin
-      var LH := PSCBcNativeHexagon(PByte(LNative^.Hexagons) + I * SizeOf(TBcNativeHexagon));
+      var LH := PBcNativeHexagon(PByte(LNative^.Hexagons) + I * SizeOf(TBcNativeHexagon));
       Result.Hexagons[I].CX := LH^.CX;
       Result.Hexagons[I].CY := LH^.CY;
       Result.Hexagons[I].Diameter := LH^.Diameter;
@@ -223,7 +223,7 @@ begin
     SetLength(Result.Circles, LNative^.CircleCount);
     for var I := 0 to LNative^.CircleCount - 1 do
     begin
-      var LC := PSCBcNativeCircle(PByte(LNative^.Circles) + I * SizeOf(TBcNativeCircle));
+      var LC := PBcNativeCircle(PByte(LNative^.Circles) + I * SizeOf(TBcNativeCircle));
       Result.Circles[I].CX := LC^.CX;
       Result.Circles[I].CY := LC^.CY;
       Result.Circles[I].Diameter := LC^.Diameter;
@@ -233,7 +233,7 @@ begin
     SetLength(Result.Texts, LNative^.TextCount);
     for var I := 0 to LNative^.TextCount - 1 do
     begin
-      var LT := PSCBcNativeText(PByte(LNative^.Texts) + I * SizeOf(TBcNativeText));
+      var LT := PBcNativeText(PByte(LNative^.Texts) + I * SizeOf(TBcNativeText));
       Result.Texts[I].X := LT^.X;
       Result.Texts[I].Y := LT^.Y;
       Result.Texts[I].FontSize := LT^.FontSize;
@@ -243,7 +243,7 @@ begin
     end;
   finally
     { 주의: 값 복사가 끝나면 즉시 해제한다 — 포인터를 들고 나가지 않는다. }
-    sc_bc_free(LNative);
+    lumi_bc_free(LNative);
   end;
 end;
 

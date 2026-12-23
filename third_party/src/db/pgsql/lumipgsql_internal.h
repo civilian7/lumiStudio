@@ -1,8 +1,8 @@
 /**
  * lumipgsql_internal.h - Internal structures and helpers
  */
-#ifndef SC_PGSQL_INTERNAL_H
-#define SC_PGSQL_INTERNAL_H
+#ifndef LUMI_PGSQL_INTERNAL_H
+#define LUMI_PGSQL_INTERNAL_H
 
 #include <libpq-fe.h>
 #include <string>
@@ -110,4 +110,4 @@ std::wstring MetaGetDBInfo(PgDB* ADB);
 std::wstring MetaGetTableSQL(PgDB* ADB, const wchar_t* ATable);
 std::wstring MetaGetTableInfo(PgDB* ADB, const wchar_t* ATable);
 
-#endif /* SC_PGSQL_INTERNAL_H */
+#endif /* LUMI_PGSQL_INTERNAL_H */

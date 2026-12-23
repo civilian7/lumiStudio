@@ -428,9 +428,9 @@ initialization
   SyncObjsExtResStrings[1].Res := @SSyncObjsLockNotOwnedAssert; SyncObjsExtResStrings[1].Name := 'SSyncObjsLockNotOwnedAssert';
   SyncObjsExtResStrings[2].Res := @SSyncObjsLockReadWhileExclusiveAssert; SyncObjsExtResStrings[2].Name := 'SSyncObjsLockReadWhileExclusiveAssert';
   SyncObjsExtResStrings[3].Res := @SSyncObjsLockNoCopy; SyncObjsExtResStrings[3].Name := 'SSyncObjsLockNoCopy';
-  SCRegisterResStrings('System.SyncObjsExt', SyncObjsExtResStrings);
+  RegisterLangStrings('System.SyncObjsExt', SyncObjsExtResStrings);
 
 finalization
-  SCUnregisterResStrings(SyncObjsExtResStrings);
+  UnregisterLangStrings(SyncObjsExtResStrings);
 
 end.

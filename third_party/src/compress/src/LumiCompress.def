@@ -1,0 +1,21 @@
+LIBRARY lumicompress
+EXPORTS
+    ; ---- Codec API (단일 버퍼 in/out) ----
+    LumiCompressBound
+    LumiCompress
+    LumiDecompress
+    LumiCodecOutSize
+    LumiCompressHasAlgo
+    LumiCompressVersion
+
+    ; ---- Archive API (libarchive: tar/zip/7z/cpio/ar 등) ----
+    LumiArc_Version
+    LumiArc_CreateFile
+    LumiArc_AddBuffer
+    LumiArc_AddFile
+    LumiArc_Finish
+    LumiArc_OpenFile
+    LumiArc_OpenMem
+    LumiArc_Next
+    LumiArc_ReadData
+    LumiArc_Close

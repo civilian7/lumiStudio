@@ -323,25 +323,25 @@ type
 
 const
   /// <summary>QR 오류정정 수준 → zint <c>Option1</c>.</summary>
-  SC_BARCODE_QR_ECC: array[TBarcodeQRErrorLevel] of Integer = (1, 2, 3, 4);
+  BARCODE_QR_ECC: array[TBarcodeQRErrorLevel] of Integer = (1, 2, 3, 4);
 
   /// <summary>Aztec 오류정정 수준 → zint <c>Option1</c>. 자동은 0(지정하지 않음).</summary>
-  SC_BARCODE_AZTEC_ECC: array[TBarcodeAztecErrorLevel] of Integer = (0, 1, 2, 3, 4);
+  BARCODE_AZTEC_ECC: array[TBarcodeAztecErrorLevel] of Integer = (0, 1, 2, 3, 4);
 
   /// <summary>MaxiCode 모드 → zint <c>Option1</c>.</summary>
-  SC_BARCODE_MAXICODE_MODE: array[TBarcodeMaxiCodeMode] of Integer = (2, 3, 4, 5, 6);
+  BARCODE_MAXICODE_MODE: array[TBarcodeMaxiCodeMode] of Integer = (2, 3, 4, 5, 6);
 
   /// <summary>Composite 2D 성분 방식 → zint <c>Option1</c>. 자동은 0(지정하지 않음).</summary>
-  SC_BARCODE_COMPOSITE_MODE: array[TBarcodeCompositeMode] of Integer = (0, 1, 2, 3);
+  BARCODE_COMPOSITE_MODE: array[TBarcodeCompositeMode] of Integer = (0, 1, 2, 3);
 
   /// <summary>zint <c>input_mode</c> — 데이터를 GS1 로 해석한다.</summary>
-  SC_BARCODE_GS1_MODE = 2;
+  BARCODE_GS1_MODE = 2;
   /// <summary>zint <c>input_mode</c> 비트 — AI 를 소괄호로 적는다.</summary>
-  SC_BARCODE_GS1PARENS_MODE = $0010;
+  BARCODE_GS1PARENS_MODE = $0010;
   /// <summary>zint <c>input_mode</c> — 데이터가 UTF-8 이다.</summary>
-  SC_BARCODE_UNICODE_MODE = 1;
+  BARCODE_UNICODE_MODE = 1;
   /// <summary>zint <c>input_mode</c> 비트 — <c>Height</c> 를 <b>행 하나</b>의 높이로 읽는다.</summary>
-  SC_BARCODE_HEIGHTPERROW_MODE = $0040;
+  BARCODE_HEIGHTPERROW_MODE = $0040;
   /// <summary>
   ///   zint <c>input_mode</c> 의 <b>낮은 세 비트</b> — 자료 해석 방식(Data/Unicode/GS1).
   /// </summary>
@@ -350,17 +350,17 @@ const
   ///   그 위(<c>$0008</c> 이상)는 플래그다. 해석 방식을 바꿀 때 <c>InputMode</c> 를
   ///   통째로 대입하면 위쪽 <b>플래그가 함께 지워진다</b>.
   /// </remarks>
-  SC_BARCODE_INPUT_MODE_MASK = $0007;
+  BARCODE_INPUT_MODE_MASK = $0007;
 
   /// <summary>zint <c>Option3</c> — 한자·가나 압축을 켠다.</summary>
-  SC_BARCODE_FULL_MULTIBYTE = 200;
+  BARCODE_FULL_MULTIBYTE = 200;
   /// <summary>zint <c>Option3</c> — DataMatrix 자동 선택에서 정사각만 본다.</summary>
-  SC_BARCODE_DM_SQUARE = 100;
+  BARCODE_DM_SQUARE = 100;
   /// <summary>zint <c>Option3</c> — DataMatrix 자동 선택에 DMRE 를 넣는다.</summary>
-  SC_BARCODE_DM_DMRE = 101;
+  BARCODE_DM_DMRE = 101;
 
   /// <summary>UTF-8 을 뜻하는 ECI 번호.</summary>
-  SC_BARCODE_ECI_UTF8 = 26;
+  BARCODE_ECI_UTF8 = 26;
 
 type
 {$REGION 'published 설정 객체'}
@@ -626,18 +626,18 @@ type
 ///   선형 성분은 <c>TBarcodeOptions.Primary</c> 로 넣는다. 선형 성분을 비우면
 ///   zint 가 <c>No primary (linear component)</c> 로 실패한다.
 /// </remarks>
-function SCBarcodeIsComposite(ASymbology: TBarcodeSymbology): Boolean;
+function BarcodeIsComposite(ASymbology: TBarcodeSymbology): Boolean;
 
 /// <summary>이 심볼로지가 <c>TBarcodeQROptions</c> 를 쓰는지.</summary>
-function SCBarcodeIsQRFamily(ASymbology: TBarcodeSymbology): Boolean;
+function BarcodeIsQRFamily(ASymbology: TBarcodeSymbology): Boolean;
 /// <summary>이 심볼로지가 <c>TBarcodePdf417Options</c> 를 쓰는지.</summary>
-function SCBarcodeIsPdf417Family(ASymbology: TBarcodeSymbology): Boolean;
+function BarcodeIsPdf417Family(ASymbology: TBarcodeSymbology): Boolean;
 /// <summary>이 심볼로지가 <c>TBarcodeDataMatrixOptions</c> 를 쓰는지.</summary>
-function SCBarcodeIsDataMatrixFamily(ASymbology: TBarcodeSymbology): Boolean;
+function BarcodeIsDataMatrixFamily(ASymbology: TBarcodeSymbology): Boolean;
 /// <summary>이 심볼로지가 <c>TBarcodeAztecOptions</c> 를 쓰는지.</summary>
-function SCBarcodeIsAztecFamily(ASymbology: TBarcodeSymbology): Boolean;
+function BarcodeIsAztecFamily(ASymbology: TBarcodeSymbology): Boolean;
 /// <summary>이 심볼로지가 <c>TBarcodeMaxiCodeOptions</c> 를 쓰는지.</summary>
-function SCBarcodeIsMaxiCodeFamily(ASymbology: TBarcodeSymbology): Boolean;
+function BarcodeIsMaxiCodeFamily(ASymbology: TBarcodeSymbology): Boolean;
 
 /// <summary>
 ///   이 심볼로지가 <b>적층형</b>인지 — 선형 코드를 여러 줄로 쌓은 것.
@@ -658,7 +658,7 @@ function SCBarcodeIsMaxiCodeFamily(ASymbology: TBarcodeSymbology): Boolean;
 ///   (<c>vendor/backend/common.c</c> 의 <c>z_is_fixed_ratio</c>). 그래서 여기서 목록으로
 ///   든다 — zint 를 올리면 심볼로지 추가와 함께 이 목록도 대조할 것.</para>
 /// </remarks>
-function SCBarcodeIsStacked(ASymbology: TBarcodeSymbology): Boolean;
+function BarcodeIsStacked(ASymbology: TBarcodeSymbology): Boolean;
 
 /// <summary>GS1 데이터를 담을 수 있게 <c>input_mode</c> 를 세운다.</summary>
 /// <param name="AOptions">고칠 옵션. 나머지 값은 건드리지 않는다.</param>
@@ -667,7 +667,7 @@ function SCBarcodeIsStacked(ASymbology: TBarcodeSymbology): Boolean;
 ///   주의: AI 표를 우리가 들고 있지 않다 — zint 가 검증한다. AI 표를 직접 들면
 ///   GS1 명세가 바뀔 때 그 표만 낡는다.
 /// </remarks>
-procedure SCBarcodeSetGS1(var AOptions: TBarcodeOptions;
+procedure BarcodeSetGS1(var AOptions: TBarcodeOptions;
   ASyntax: TBarcodeGS1Syntax = gsParenthesis);
 
 implementation
@@ -682,12 +682,12 @@ end;
 function TBarcodeQROptions.ToOptions: TBarcodeOptions;
 begin
   Result := TBarcodeOptions.Create;
-  Result.Option1 := SC_BARCODE_QR_ECC[ErrorLevel];
+  Result.Option1 := BARCODE_QR_ECC[ErrorLevel];
   Result.Option2 := Version;
   Result.Eci := Eci;
   if FullMultibyte then
   begin
-    Result.Option3 := SC_BARCODE_FULL_MULTIBYTE;
+    Result.Option3 := BARCODE_FULL_MULTIBYTE;
   end;
 end;
 {$ENDREGION}
@@ -721,7 +721,7 @@ begin
   if RowHeight > 0 then
   begin
     Result.Height := RowHeight;
-    Result.InputMode := Result.InputMode or SC_BARCODE_HEIGHTPERROW_MODE;
+    Result.InputMode := Result.InputMode or BARCODE_HEIGHTPERROW_MODE;
   end;
 end;
 {$ENDREGION}
@@ -742,11 +742,11 @@ begin
   case Shape of
     dmshSquare:
       begin
-        Result.Option3 := SC_BARCODE_DM_SQUARE;
+        Result.Option3 := BARCODE_DM_SQUARE;
       end;
     dmshDmre:
       begin
-        Result.Option3 := SC_BARCODE_DM_DMRE;
+        Result.Option3 := BARCODE_DM_DMRE;
       end;
   end;
 end;
@@ -761,12 +761,12 @@ end;
 function TBarcodeAztecOptions.ToOptions: TBarcodeOptions;
 begin
   Result := TBarcodeOptions.Create;
-  Result.Option1 := SC_BARCODE_AZTEC_ECC[ErrorLevel];
+  Result.Option1 := BARCODE_AZTEC_ECC[ErrorLevel];
   Result.Option2 := Size;
   Result.Eci := Eci;
   if FullMultibyte then
   begin
-    Result.Option3 := SC_BARCODE_FULL_MULTIBYTE;
+    Result.Option3 := BARCODE_FULL_MULTIBYTE;
   end;
 end;
 {$ENDREGION}
@@ -781,7 +781,7 @@ end;
 function TBarcodeMaxiCodeOptions.ToOptions: TBarcodeOptions;
 begin
   Result := TBarcodeOptions.Create;
-  Result.Option1 := SC_BARCODE_MAXICODE_MODE[Mode];
+  Result.Option1 := BARCODE_MAXICODE_MODE[Mode];
   Result.Eci := Eci;
 end;
 {$ENDREGION}
@@ -1259,11 +1259,11 @@ end;
 function TBarcodeCompositeOptions.ToOptions: TBarcodeOptions;
 begin
   Result := TBarcodeOptions.Create;
-  Result.Option1 := SC_BARCODE_COMPOSITE_MODE[Mode];
+  Result.Option1 := BARCODE_COMPOSITE_MODE[Mode];
   Result.Primary := Linear;
 
   { Composite 는 언제나 GS1 데이터다 — 사용자가 따로 켜지 않아도 된다. }
-  SCBarcodeSetGS1(Result, GS1Syntax);
+  BarcodeSetGS1(Result, GS1Syntax);
 end;
 {$ENDREGION}
 
@@ -1335,43 +1335,43 @@ begin
 end;
 {$ENDREGION}
 
-function SCBarcodeIsComposite(ASymbology: TBarcodeSymbology): Boolean;
+function BarcodeIsComposite(ASymbology: TBarcodeSymbology): Boolean;
 begin
   Result := ASymbology in [bcsGS1128Cc, bcsDBAROmnCc, bcsDBARLtdCc, bcsDBARExpCc,
     bcsUpcaCc, bcsUpceCc, bcsDBARStkCc, bcsDBAROmnstkCc, bcsDBARExpstkCc,
     bcsEan8Cc, bcsEan13Cc];
 end;
 
-function SCBarcodeIsQRFamily(ASymbology: TBarcodeSymbology): Boolean;
+function BarcodeIsQRFamily(ASymbology: TBarcodeSymbology): Boolean;
 begin
   { 주의: UPNQR 은 규격이 오류정정·버전을 못박아 두어 옵션을 받지 않는다 — 여기에 넣으면
     사용자가 고른 값이 조용히 무시된다. }
   Result := ASymbology in [bcsQrcode, bcsMicroqr, bcsRmqr, bcsHIBCQR];
 end;
 
-function SCBarcodeIsPdf417Family(ASymbology: TBarcodeSymbology): Boolean;
+function BarcodeIsPdf417Family(ASymbology: TBarcodeSymbology): Boolean;
 begin
   Result := ASymbology in [bcsPdf417, bcsPdf417Comp, bcsMicropdf417,
     bcsHIBCPdf, bcsHIBCMicpdf];
 end;
 
-function SCBarcodeIsDataMatrixFamily(ASymbology: TBarcodeSymbology): Boolean;
+function BarcodeIsDataMatrixFamily(ASymbology: TBarcodeSymbology): Boolean;
 begin
   Result := ASymbology in [bcsDatamatrix, bcsHIBCDm];
 end;
 
-function SCBarcodeIsAztecFamily(ASymbology: TBarcodeSymbology): Boolean;
+function BarcodeIsAztecFamily(ASymbology: TBarcodeSymbology): Boolean;
 begin
   { 주의: Aztec Rune 는 0~255 한 바이트만 담는 고정 심볼이라 옵션이 없다. }
   Result := ASymbology in [bcsAztec, bcsHIBCAztec];
 end;
 
-function SCBarcodeIsMaxiCodeFamily(ASymbology: TBarcodeSymbology): Boolean;
+function BarcodeIsMaxiCodeFamily(ASymbology: TBarcodeSymbology): Boolean;
 begin
   Result := ASymbology = bcsMaxicode;
 end;
 
-function SCBarcodeIsStacked(ASymbology: TBarcodeSymbology): Boolean;
+function BarcodeIsStacked(ASymbology: TBarcodeSymbology): Boolean;
 begin
   Result := ASymbology in [
     { PDF417 계열 — 규격 행 높이 3X(MicroPDF417 은 2X), 상한 없음. }
@@ -1385,18 +1385,18 @@ begin
   ];
 end;
 
-procedure SCBarcodeSetGS1(var AOptions: TBarcodeOptions;
+procedure BarcodeSetGS1(var AOptions: TBarcodeOptions;
   ASyntax: TBarcodeGS1Syntax);
 begin
   { 주의: <b>낮은 세 비트만 갈아 끼운다.</b> <c>InputMode</c> 를 통째로 대입하면 위쪽
     <b>플래그까지 지워진다</b> — 이 함수는 옵션이 다 만들어진 뒤에 불리므로,
     앞서 세워 둔 것(PDF417 의 행당 높이 모드 같은)이 조용히 사라진다.
     증상은 "GS1 을 켜면 다른 설정 하나가 안 듣는다" 라 원인에서 멀다. }
-  AOptions.InputMode := (AOptions.InputMode and not SC_BARCODE_INPUT_MODE_MASK) or
-    SC_BARCODE_GS1_MODE;
+  AOptions.InputMode := (AOptions.InputMode and not BARCODE_INPUT_MODE_MASK) or
+    BARCODE_GS1_MODE;
   if ASyntax = gsParenthesis then
   begin
-    AOptions.InputMode := AOptions.InputMode or SC_BARCODE_GS1PARENS_MODE;
+    AOptions.InputMode := AOptions.InputMode or BARCODE_GS1PARENS_MODE;
   end;
 end;
 

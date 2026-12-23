@@ -25,7 +25,7 @@ unit Vcl.WinControls;
   Geometry is in DIPs; the render target scales to the monitor. }
 
 {$MACRO ON}
-{$DEFINE SC_SURFACE_CLASS := TCustomWinControl}
+{$DEFINE CONTROL_SURFACE_CLASS := TCustomWinControl}
 
 interface
 
@@ -479,9 +479,9 @@ type
 
   { the base SC's controls derive from }
   TCustomWinControl = class(Vcl.Base.Controls.TControl)
-    {$DEFINE SC_SURFACE_DECL}
+    {$DEFINE CONTROL_SURFACE_DECL}
     {$I Vcl.VclSurface.inc}
-    {$UNDEF SC_SURFACE_DECL}
+    {$UNDEF CONTROL_SURFACE_DECL}
   private
     FActionLink: TControlActionLink;
     FCaption: TCaption;
@@ -1847,9 +1847,9 @@ begin
 end;
 { ---- TCustomWinControl ---- }
 
-{$DEFINE SC_SURFACE_IMPL}
+{$DEFINE CONTROL_SURFACE_IMPL}
 {$I Vcl.VclSurface.inc}
-{$UNDEF SC_SURFACE_IMPL}
+{$UNDEF CONTROL_SURFACE_IMPL}
 
 
 constructor TCustomWinControl.Create(AOwner: TComponent);

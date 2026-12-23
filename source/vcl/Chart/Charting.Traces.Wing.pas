@@ -51,9 +51,9 @@ begin
 
   var LZeroPx := ACtx.XScale.Map(0);
   var LRightColor := ATrace.Fill.Color2;
-  if LRightColor = SCArgb(0) then
+  if LRightColor = Argb(0) then
   begin
-    LRightColor := SCArgb($FFEE6666);
+    LRightColor := Argb($FFEE6666);
   end;
 
   for var I := 0 to LCount - 1 do

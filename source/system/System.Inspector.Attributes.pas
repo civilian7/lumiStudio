@@ -105,35 +105,35 @@ type
 /// <param name="AProp">대상 프로퍼티. <c>nil</c> 이면 False.</param>
 /// <param name="ACategory">찾았을 때 카테고리 이름. 못 찾으면 빈 문자열.</param>
 /// <returns>어트리뷰트가 있으면 True.</returns>
-function SCInspectorCategoryOf(AProp: TRttiProperty; out ACategory: string): Boolean;
+function InspectorCategoryOf(AProp: TRttiProperty; out ACategory: string): Boolean;
 /// <summary>프로퍼티에 붙은 정렬 순서를 읽는다.</summary>
 /// <param name="AProp">대상 프로퍼티. <c>nil</c> 이면 False.</param>
 /// <param name="AOrder">찾았을 때 순서 값. 못 찾으면 0.</param>
 /// <returns>어트리뷰트가 있으면 True.</returns>
-function SCInspectorOrderOf(AProp: TRttiProperty; out AOrder: Integer): Boolean;
+function InspectorOrderOf(AProp: TRttiProperty; out AOrder: Integer): Boolean;
 /// <summary>프로퍼티에 붙은 캡션을 읽는다.</summary>
 /// <param name="AProp">대상 프로퍼티. <c>nil</c> 이면 False.</param>
 /// <param name="ACaption">찾았을 때 캡션. 못 찾으면 빈 문자열.</param>
 /// <returns>어트리뷰트가 있으면 True.</returns>
-function SCInspectorCaptionOf(AProp: TRttiProperty; out ACaption: string): Boolean;
+function InspectorCaptionOf(AProp: TRttiProperty; out ACaption: string): Boolean;
 /// <summary>프로퍼티에 붙은 번역 키를 읽는다.</summary>
 /// <param name="AProp">대상 프로퍼티. <c>nil</c> 이면 False.</param>
 /// <param name="AKey">찾았을 때 번역 키. 못 찾으면 빈 문자열.</param>
 /// <returns>어트리뷰트가 있으면 True.</returns>
-function SCInspectorLangKeyOf(AProp: TRttiProperty; out AKey: string): Boolean;
+function InspectorLangKeyOf(AProp: TRttiProperty; out AKey: string): Boolean;
 /// <summary>프로퍼티에 붙은 설명을 읽는다.</summary>
 /// <param name="AProp">대상 프로퍼티. <c>nil</c> 이면 False.</param>
 /// <param name="AHint">찾았을 때 설명. 못 찾으면 빈 문자열.</param>
 /// <returns>어트리뷰트가 있으면 True.</returns>
-function SCInspectorHintOf(AProp: TRttiProperty; out AHint: string): Boolean;
+function InspectorHintOf(AProp: TRttiProperty; out AHint: string): Boolean;
 /// <summary>인스펙터에서 감출 프로퍼티인가.</summary>
 /// <param name="AProp">대상 프로퍼티. <c>nil</c> 이면 False.</param>
 /// <returns><c>InspectorHidden</c> 이 붙어 있으면 True.</returns>
-function SCInspectorIsHidden(AProp: TRttiProperty): Boolean;
+function InspectorIsHidden(AProp: TRttiProperty): Boolean;
 /// <summary>인스펙터에서 읽기 전용으로 둘 프로퍼티인가.</summary>
 /// <param name="AProp">대상 프로퍼티. <c>nil</c> 이면 False.</param>
 /// <returns><c>InspectorReadOnly</c> 가 붙어 있으면 True.</returns>
-function SCInspectorIsReadOnly(AProp: TRttiProperty): Boolean;
+function InspectorIsReadOnly(AProp: TRttiProperty): Boolean;
 
 /// <summary>
 ///   등록으로 카테고리를 준다 — 어트리뷰트를 붙일 수 없는 클래스용(델파이의
@@ -337,7 +337,7 @@ begin
   end;
 end;
 
-function SCInspectorCategoryOf(AProp: TRttiProperty; out ACategory: string): Boolean;
+function InspectorCategoryOf(AProp: TRttiProperty; out ACategory: string): Boolean;
 begin
   ACategory := '';
 
@@ -349,7 +349,7 @@ begin
   end;
 end;
 
-function SCInspectorOrderOf(AProp: TRttiProperty; out AOrder: Integer): Boolean;
+function InspectorOrderOf(AProp: TRttiProperty; out AOrder: Integer): Boolean;
 begin
   AOrder := 0;
 
@@ -361,7 +361,7 @@ begin
   end;
 end;
 
-function SCInspectorCaptionOf(AProp: TRttiProperty; out ACaption: string): Boolean;
+function InspectorCaptionOf(AProp: TRttiProperty; out ACaption: string): Boolean;
 begin
   ACaption := '';
 
@@ -373,7 +373,7 @@ begin
   end;
 end;
 
-function SCInspectorLangKeyOf(AProp: TRttiProperty; out AKey: string): Boolean;
+function InspectorLangKeyOf(AProp: TRttiProperty; out AKey: string): Boolean;
 begin
   AKey := '';
 
@@ -385,7 +385,7 @@ begin
   end;
 end;
 
-function SCInspectorHintOf(AProp: TRttiProperty; out AHint: string): Boolean;
+function InspectorHintOf(AProp: TRttiProperty; out AHint: string): Boolean;
 begin
   AHint := '';
 
@@ -397,12 +397,12 @@ begin
   end;
 end;
 
-function SCInspectorIsHidden(AProp: TRttiProperty): Boolean;
+function InspectorIsHidden(AProp: TRttiProperty): Boolean;
 begin
   Result := Assigned(FindAttr(AProp, InspectorHiddenAttribute));
 end;
 
-function SCInspectorIsReadOnly(AProp: TRttiProperty): Boolean;
+function InspectorIsReadOnly(AProp: TRttiProperty): Boolean;
 begin
   Result := Assigned(FindAttr(AProp, InspectorReadOnlyAttribute));
 end;

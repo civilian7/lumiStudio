@@ -23,4 +23,4 @@ add_library(lumiodbc SHARED
 )
 
 target_link_libraries(lumiodbc PRIVATE odbc32 odbccp32)
-target_compile_definitions(lumiodbc PRIVATE SC_ODBC_EXPORTS)
+target_compile_definitions(lumiodbc PRIVATE LUMI_ODBC_EXPORTS)

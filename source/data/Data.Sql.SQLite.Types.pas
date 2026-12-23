@@ -12,7 +12,7 @@ uses
 
 type
   /// <summary>
-  ///   Table/View info from SCSQL_GetTables
+  ///   Table/View info from LumiSqlite_GetTables
   /// </summary>
   TTableInfo = record
     Name: string;
@@ -22,7 +22,7 @@ type
   TTableInfoArray = TArray<TTableInfo>;
 
   /// <summary>
-  ///   Column info from SCSQL_GetColumns
+  ///   Column info from LumiSqlite_GetColumns
   /// </summary>
   TColumnInfo = record
     Name: string;
@@ -37,7 +37,7 @@ type
   TColumnInfoArray = TArray<TColumnInfo>;
 
   /// <summary>
-  ///   Index info from SCSQL_GetIndexes
+  ///   Index info from LumiSqlite_GetIndexes
   /// </summary>
   TIndexInfo = record
     Name: string;
@@ -48,7 +48,7 @@ type
   TIndexInfoArray = TArray<TIndexInfo>;
 
   /// <summary>
-  ///   Foreign key info from SCSQL_GetForeignKeys
+  ///   Foreign key info from LumiSqlite_GetForeignKeys
   /// </summary>
   TForeignKeyInfo = record
     FromColumn: string;
@@ -61,7 +61,7 @@ type
   TForeignKeyInfoArray = TArray<TForeignKeyInfo>;
 
   /// <summary>
-  ///   Trigger info from SCSQL_GetTriggers
+  ///   Trigger info from LumiSqlite_GetTriggers
   /// </summary>
   TTriggerInfo = record
     Name: string;
@@ -71,7 +71,7 @@ type
   TTriggerInfoArray = TArray<TTriggerInfo>;
 
   /// <summary>
-  ///   Database info from SCSQL_GetDBInfo
+  ///   Database info from LumiSqlite_GetDBInfo
   /// </summary>
   TDBInfo = record
     PageSize: Int64;

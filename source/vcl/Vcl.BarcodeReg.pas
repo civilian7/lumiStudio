@@ -45,12 +45,12 @@ end;
 initialization
   Descriptions[0].Res := @SBarcodeDescription; Descriptions[0].Name := 'SBarcodeDescription';
   Descriptions[1].Res := @SDbBarcodeDescription; Descriptions[1].Name := 'SDbBarcodeDescription';
-  SCRegisterResStrings('Vcl.BarcodeReg', Descriptions);
+  RegisterLangStrings('Vcl.BarcodeReg', Descriptions);
 
 finalization
   { the strings live in this package: off the registries before it is unloaded }
   UnregisterComponentDescription(Vcl.Barcode.TBarcode);
   UnregisterComponentDescription(Vcl.DbBarcode.TDbBarcode);
-  SCUnregisterResStrings(Descriptions);
+  UnregisterLangStrings(Descriptions);
 
 end.

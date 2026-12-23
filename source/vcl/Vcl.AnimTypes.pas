@@ -71,22 +71,22 @@ type
 /// <remarks>
 ///   주의: <c>ekInBack</c>·<c>ekOutElastic</c> 계열은 <b>0..1 을 벗어나는 값</b>을 낸다(되튐·처짐이
 ///   그 효과의 본질이다). 결과를 좌표·색에 그대로 쓸 때는 호출측이 범위를 감안해야 한다 —
-///   색은 <see cref="SCLerpColor"/> 가 내부에서 clamp 하므로 안전하다.
+///   색은 <see cref="LerpColor"/> 가 내부에서 clamp 하므로 안전하다.
 /// </remarks>
-function SCApplyEase(AKind: TEaseKind; AT: Single): Single;
+function ApplyEase(AKind: TEaseKind; AT: Single): Single;
 
 /// <summary>두 값을 선형 보간합니다.</summary>
 /// <param name="AFrom">시작값.</param>
 /// <param name="ATo">끝값.</param>
 /// <param name="AT">진행률(범위 제한 없음 — 되튐 이징을 그대로 통과시키기 위해).</param>
-function SCLerpSingle(AFrom, ATo, AT: Single): Single; inline;
+function LerpSingle(AFrom, ATo, AT: Single): Single; inline;
 
 /// <summary>두 정수를 선형 보간합니다(반올림).</summary>
-function SCLerpInt(AFrom, ATo: Integer; AT: Single): Integer; inline;
+function LerpInt(AFrom, ATo: Integer; AT: Single): Integer; inline;
 
 /// <summary>두 바이트를 선형 보간합니다(0..255 클램프).</summary>
 /// <remarks><c>Opacity</c> 처럼 바이트 프로퍼티에 쓴다.</remarks>
-function SCLerpByte(AFrom, ATo: Byte; AT: Single): Byte;
+function LerpByte(AFrom, ATo: Byte; AT: Single): Byte;
 
 /// <summary>두 색을 채널별로 보간합니다.</summary>
 /// <param name="AFrom">시작색. <c>clNone</c> 이면 끝색의 투명한 형태로 다룹니다.</param>
@@ -100,13 +100,13 @@ function SCLerpByte(AFrom, ATo: Byte; AT: Single): Byte;
 ///   <para>주의: <b>sRGB 직선 보간</b>이다. 감마 보정을 하면 중간색이 더 자연스럽지만, UI 상태
 ///   전환처럼 두 색이 가까운 경우에는 차이가 거의 없고 비용만 든다.</para>
 /// </remarks>
-function SCLerpColor(AFrom, ATo: TColor; AT: Single): TColor;
+function LerpColor(AFrom, ATo: TColor; AT: Single): TColor;
 
 /// <summary>두 사각형의 각 변을 보간합니다.</summary>
-function SCLerpRect(const AFrom, ATo: TRect; AT: Single): TRect;
+function LerpRect(const AFrom, ATo: TRect; AT: Single): TRect;
 
 /// <summary>두 점을 보간합니다.</summary>
-function SCLerpPoint(const AFrom, ATo: TPoint; AT: Single): TPoint;
+function LerpPoint(const AFrom, ATo: TPoint; AT: Single): TPoint;
 
 type
   /// <summary>
@@ -129,7 +129,7 @@ type
 /// <param name="ATime">전체 시간 중 위치(0..1).</param>
 /// <param name="AValue">이 시점의 값.</param>
 /// <param name="AEase">직전 프레임에서 여기까지의 이징.</param>
-function SCKeyframe(ATime, AValue: Single; AEase: TEaseKind = ekLinear): TAnimKeyframe;
+function Keyframe(ATime, AValue: Single; AEase: TEaseKind = ekLinear): TAnimKeyframe;
 
 /// <summary>
 ///   진행률 <paramref name="AT"/> 에서의 키프레임 값을 구합니다.
@@ -142,7 +142,7 @@ function SCKeyframe(ATime, AValue: Single; AEase: TEaseKind = ekLinear): TAnimKe
 ///
 ///   범위 밖(첫 프레임 이전·마지막 이후)은 양 끝 값으로 자른다.
 /// </remarks>
-function SCEvalKeyframes(const AFrames: TArray<TAnimKeyframe>; AT: Single): Single;
+function EvalKeyframes(const AFrames: TArray<TAnimKeyframe>; AT: Single): Single;
 
 implementation
 
@@ -150,7 +150,7 @@ implementation
 uses
   System.Math,
   System.SysUtils,
-  Winapi.Windows;   { RGB / GetRValue 계열, GetSysColor — 아래 SCColorToRGB }
+  Winapi.Windows;   { RGB / GetRValue 계열, GetSysColor — 아래 ToRGBColor }
 {$ENDREGION}
 
 const
@@ -208,7 +208,7 @@ begin
   Result := N1 * LT * LT + 0.984375;
 end;
 
-function SCApplyEase(AKind: TEaseKind; AT: Single): Single;
+function ApplyEase(AKind: TEaseKind; AT: Single): Single;
 begin
   var LT := Clamp01(AT);
 
@@ -449,17 +449,17 @@ end;
 
 {$REGION '보간'}
 
-function SCLerpSingle(AFrom, ATo, AT: Single): Single;
+function LerpSingle(AFrom, ATo, AT: Single): Single;
 begin
   Result := AFrom + (ATo - AFrom) * AT;
 end;
 
-function SCLerpInt(AFrom, ATo: Integer; AT: Single): Integer;
+function LerpInt(AFrom, ATo: Integer; AT: Single): Integer;
 begin
   Result := Round(AFrom + (ATo - AFrom) * AT);
 end;
 
-function SCLerpByte(AFrom, ATo: Byte; AT: Single): Byte;
+function LerpByte(AFrom, ATo: Byte; AT: Single): Byte;
 begin
   var LValue := Round(AFrom + (Integer(ATo) - Integer(AFrom)) * AT);
 
@@ -494,7 +494,7 @@ end;
 ///   end;
 ///   </code>
 /// </remarks>
-function SCColorToRGB(AColor: TColor): Longint;
+function ToRGBColor(AColor: TColor): Longint;
 begin
   if AColor < 0 then
   begin
@@ -506,7 +506,7 @@ begin
   end;
 end;
 
-function SCLerpColor(AFrom, ATo: TColor; AT: Single): TColor;
+function LerpColor(AFrom, ATo: TColor; AT: Single): TColor;
 begin
   { 주의: clNone·clDefault 는 색이 아니다 — 문서대로 맞은편 색의 투명판으로 본다. 그대로 섞으면 clNone 은 흰색,
     clDefault 는 검정이 되어 투명에서 강조색으로 가는 호버가 먼저 하얗게 번쩍였다. }
@@ -517,44 +517,44 @@ begin
     ATo := AFrom;
 
   { 주의: 시스템 색(clBtnFace 등)은 인덱스라 그대로 섞으면 엉뚱한 색이 된다. }
-  var LFrom := SCColorToRGB(AFrom);
-  var LTo := SCColorToRGB(ATo);
+  var LFrom := ToRGBColor(AFrom);
+  var LTo := ToRGBColor(ATo);
 
   var LT := Clamp01(AT);
 
-  var LR := SCLerpByte(GetRValue(LFrom), GetRValue(LTo), LT);
-  var LG := SCLerpByte(GetGValue(LFrom), GetGValue(LTo), LT);
-  var LB := SCLerpByte(GetBValue(LFrom), GetBValue(LTo), LT);
+  var LR := LerpByte(GetRValue(LFrom), GetRValue(LTo), LT);
+  var LG := LerpByte(GetGValue(LFrom), GetGValue(LTo), LT);
+  var LB := LerpByte(GetBValue(LFrom), GetBValue(LTo), LT);
 
   Result := TColor(RGB(LR, LG, LB));
 end;
 
-function SCLerpRect(const AFrom, ATo: TRect; AT: Single): TRect;
+function LerpRect(const AFrom, ATo: TRect; AT: Single): TRect;
 begin
-  Result.Left := SCLerpInt(AFrom.Left, ATo.Left, AT);
-  Result.Top := SCLerpInt(AFrom.Top, ATo.Top, AT);
-  Result.Right := SCLerpInt(AFrom.Right, ATo.Right, AT);
-  Result.Bottom := SCLerpInt(AFrom.Bottom, ATo.Bottom, AT);
+  Result.Left := LerpInt(AFrom.Left, ATo.Left, AT);
+  Result.Top := LerpInt(AFrom.Top, ATo.Top, AT);
+  Result.Right := LerpInt(AFrom.Right, ATo.Right, AT);
+  Result.Bottom := LerpInt(AFrom.Bottom, ATo.Bottom, AT);
 end;
 
-function SCLerpPoint(const AFrom, ATo: TPoint; AT: Single): TPoint;
+function LerpPoint(const AFrom, ATo: TPoint; AT: Single): TPoint;
 begin
-  Result.X := SCLerpInt(AFrom.X, ATo.X, AT);
-  Result.Y := SCLerpInt(AFrom.Y, ATo.Y, AT);
+  Result.X := LerpInt(AFrom.X, ATo.X, AT);
+  Result.Y := LerpInt(AFrom.Y, ATo.Y, AT);
 end;
 
 {$ENDREGION}
 
 {$REGION '키프레임'}
 
-function SCKeyframe(ATime, AValue: Single; AEase: TEaseKind): TAnimKeyframe;
+function Keyframe(ATime, AValue: Single; AEase: TEaseKind): TAnimKeyframe;
 begin
   Result.Time := ATime;
   Result.Value := AValue;
   Result.Ease := AEase;
 end;
 
-function SCEvalKeyframes(const AFrames: TArray<TAnimKeyframe>; AT: Single): Single;
+function EvalKeyframes(const AFrames: TArray<TAnimKeyframe>; AT: Single): Single;
 begin
   if Length(AFrames) = 0 then
   begin
@@ -589,8 +589,8 @@ begin
       Exit(AFrames[I].Value);
     end;
 
-    Exit(SCLerpSingle(AFrames[I - 1].Value, AFrames[I].Value,
-      SCApplyEase(AFrames[I].Ease, (AT - AFrames[I - 1].Time) / LSpan)));
+    Exit(LerpSingle(AFrames[I - 1].Value, AFrames[I].Value,
+      ApplyEase(AFrames[I].Ease, (AT - AFrames[I - 1].Time) / LSpan)));
   end;
 
   Result := AFrames[LLast].Value;

@@ -70,7 +70,7 @@ begin
     LTopPx := Max(LTopPx, ACtx.PlotRect.Top);
 
     var LBarColor := ATrace.Fill.Color;
-    if (I <= High(ATrace.Marker.ColorArray)) and (ATrace.Marker.ColorArray[I] <> SCArgb(0)) then
+    if (I <= High(ATrace.Marker.ColorArray)) and (ATrace.Marker.ColorArray[I] <> Argb(0)) then
     begin
       LBarColor := ATrace.Marker.ColorArray[I];
     end;

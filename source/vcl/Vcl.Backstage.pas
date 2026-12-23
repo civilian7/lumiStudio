@@ -998,7 +998,7 @@ begin
       var LBe := Default(TUIAElement);
       LBe.Id := CUIA_BACK;
       LBe.Role := urButton;
-      LBe.Name := SCUIACaptionName(FBackCaption);
+      LBe.Name := UIACaptionName(FBackCaption);
       LBe.Bounds := TRect.Create(LBackTL.X, LBackTL.Y, LBackBR.X, LBackBR.Y);
       LBe.Patterns := [upInvoke];
       LBe.Row := -1;
@@ -1024,7 +1024,7 @@ begin
 
       var LE := Default(TUIAElement);
       LE.Id := CUIA_ITEM + I;
-      LE.Name := SCUIACaptionName(LItem.Caption);
+      LE.Name := UIACaptionName(LItem.Caption);
       LE.Bounds := TRect.Create(LTopLeft.X, LTopLeft.Y, LBotRight.X, LBotRight.Y);
       LE.Row := -1;
       LE.Col := -1;
@@ -1330,7 +1330,7 @@ begin
 
     { 주의: 아이콘이 있는 항목과 없는 항목이 섞여도 글자는 같은 세로선에서 시작해야 한다
       (Word 도 아래쪽 '정보/저장/인쇄' 는 아이콘 없이 같은 열에 맞춰져 있다). }
-    var LIcon := SCItemIcon(FImages, LItem.ImageIndex, LItem.IconName);
+    var LIcon := ItemIcon(FImages, LItem.ImageIndex, LItem.IconName);
     var LSz := Sc(CICON);
     var LIconX := LR.Left + Sc(CPAD) - Sc(CITEM_PAD);
     var LTextX := LIconX + LSz + Sc(10);
@@ -1366,12 +1366,12 @@ end;
 {$REGION 'TBackstageItem (Action)'}
 function TBackstageItem.GetAction: TBasicAction;
 begin
-  Result := SCItemGetAction(FActionLink);
+  Result := ItemGetAction(FActionLink);
 end;
 
 procedure TBackstageItem.SetAction(AValue: TBasicAction);
 begin
-  SCSetItemAction(FActionLink, Self, AValue, ActionChanged);
+  SetItemAction(FActionLink, Self, AValue, ActionChanged);
 end;
 
 procedure TBackstageItem.ActionChanged;
@@ -1394,7 +1394,7 @@ end;
 
 procedure TBackstageItem.InvokeClick;
 begin
-  SCItemClick(FActionLink, Self, FOnClick);
+  DispatchItemClick(FActionLink, Self, FOnClick);
 end;
 
 destructor TBackstageItem.Destroy;

@@ -2,11 +2,11 @@
   platform's TControl: font, color, canvas, the input in VCL's virtual methods,
   painting through Paint, VCL layout, the VCL events and data properties.
   Included twice: by Vcl.WinControls.TCustomWinControl and by
-  Vcl.WinForms.TCustomWinForm (SC_SURFACE_FORM), the class name being the
-  macro SC_SURFACE_CLASS. Generated from TCustomWinControl by
+  Vcl.WinForms.TCustomWinForm (CONTROL_SURFACE_FORM), the class name being the
+  macro CONTROL_SURFACE_CLASS. Generated from TCustomWinControl by
   sc-probe\split_surface.py; edit here from now on. }
 
-{$IFDEF SC_SURFACE_DECL}
+{$IFDEF CONTROL_SURFACE_DECL}
   protected
     { VCL's: the scale the control is measured at (DIPs: 96) }
     FCurrentPPI: Integer;
@@ -54,7 +54,7 @@
     FDoubleBuffered: Boolean;
     FParentDoubleBuffered: Boolean;
     FParentBackground: Boolean;
-{$IFNDEF SC_SURFACE_FORM}
+{$IFNDEF CONTROL_SURFACE_FORM}
     FConstraints: TSizeConstraints;
 {$ENDIF}
     FMargins: TMargins;
@@ -99,7 +99,7 @@
     function GetCurrentPPI: Integer;
     procedure SpacingChanged(Sender: TObject);
     procedure SetAlignWithMargins(AValue: Boolean);
-{$IFNDEF SC_SURFACE_FORM}
+{$IFNDEF CONTROL_SURFACE_FORM}
     procedure SetConstraints(AValue: TSizeConstraints);
 {$ENDIF}
     procedure SurfaceCreate;
@@ -205,7 +205,7 @@
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
     procedure KeyUp(var Key: Word; Shift: TShiftState); override;
     procedure KeyPress(var Key: Char); virtual;
-{$IFNDEF SC_SURFACE_FORM}
+{$IFNDEF CONTROL_SURFACE_FORM}
     { VCL: a typed character arrives as WM_CHAR - a control's own handler
       (TextEditor's) comes first; this default one calls KeyPress. Not on a
       form: its window's WM_CHAR goes on to the focused control }
@@ -265,7 +265,7 @@
     property OnExit: TNotifyEvent read FOnExit write FOnExit;
     property OnResize: TNotifyEvent read FOnResize write FOnResize;
     property OnContextPopup: TContextPopupEvent read FOnContextPopup write FOnContextPopup;
-{$IFNDEF SC_SURFACE_FORM}
+{$IFNDEF CONTROL_SURFACE_FORM}
     property Constraints: TSizeConstraints read FConstraints write SetConstraints;
 {$ENDIF}
     property Margins: TMargins read FMargins write FMargins;
@@ -325,15 +325,15 @@
     function CanFocus: Boolean; virtual;
     { VCL: the character message to OnKeyPress; True when it took the key (#0) }
     function DoKeyPress(var Message: TWMKey): Boolean;
-{$IFNDEF SC_SURFACE_FORM}
+{$IFNDEF CONTROL_SURFACE_FORM}
     { VCL: Visible := True / False }
     procedure Show;
     procedure Hide;
 {$ENDIF}
 {$ENDIF}
 
-{$IFDEF SC_SURFACE_IMPL}
-procedure SC_SURFACE_CLASS.SurfaceCreate;
+{$IFDEF CONTROL_SURFACE_IMPL}
+procedure CONTROL_SURFACE_CLASS.SurfaceCreate;
 begin
   FCurrentPPI := USER_DEFAULT_SCREEN_DPI;
   FParentBiDiMode := True;
@@ -350,7 +350,7 @@ begin
   FParentColor := True;
   FParentShowHint := True;
   FControlStyle := [csCaptureMouse, csClickEvents, csSetCaption, csDoubleClicks];
-{$IFNDEF SC_SURFACE_FORM}
+{$IFNDEF CONTROL_SURFACE_FORM}
   FConstraints := TSizeConstraints.Create;
 {$ENDIF}
   FMargins := TMargins.Create;
@@ -360,42 +360,42 @@ begin
   FDragCursor := crDrag;
 end;
 
-function SC_SURFACE_CLASS.GetClientRectI: TRect;
+function CONTROL_SURFACE_CLASS.GetClientRectI: TRect;
 begin
   Result := Vcl.Base.Controls.TControl(Self).ClientRect;
 end;
 
-function SC_SURFACE_CLASS.GetClientWidthI: Integer;
+function CONTROL_SURFACE_CLASS.GetClientWidthI: Integer;
 begin
   Result := Vcl.Base.Controls.TControl(Self).ClientWidth;
 end;
 
-function SC_SURFACE_CLASS.GetClientHeightI: Integer;
+function CONTROL_SURFACE_CLASS.GetClientHeightI: Integer;
 begin
   Result := Vcl.Base.Controls.TControl(Self).ClientHeight;
 end;
 
-procedure SC_SURFACE_CLASS.SetClientWidthI(AValue: Integer);
+procedure CONTROL_SURFACE_CLASS.SetClientWidthI(AValue: Integer);
 begin
   Vcl.Base.Controls.TControl(Self).ClientWidth := AValue;
 end;
 
-procedure SC_SURFACE_CLASS.SetClientHeightI(AValue: Integer);
+procedure CONTROL_SURFACE_CLASS.SetClientHeightI(AValue: Integer);
 begin
   Vcl.Base.Controls.TControl(Self).ClientHeight := AValue;
 end;
 
-function SC_SURFACE_CLASS.ScaleValue(AValue: Integer): Integer;
+function CONTROL_SURFACE_CLASS.ScaleValue(AValue: Integer): Integer;
 begin
   Result := AValue;
 end;
 
-function SC_SURFACE_CLASS.ScaleValue(AValue: Double): Double;
+function CONTROL_SURFACE_CLASS.ScaleValue(AValue: Double): Double;
 begin
   Result := AValue;
 end;
 
-procedure SC_SURFACE_CLASS.ScrollBy(DeltaX, DeltaY: Integer);
+procedure CONTROL_SURFACE_CLASS.ScrollBy(DeltaX, DeltaY: Integer);
 begin
   DisableAlign;
   try
@@ -410,41 +410,41 @@ begin
   Invalidate;
 end;
 
-procedure SC_SURFACE_CLASS.DragOver(Source: TObject; X, Y: Integer; State: TDragState; var Accept: Boolean);
+procedure CONTROL_SURFACE_CLASS.DragOver(Source: TObject; X, Y: Integer; State: TDragState; var Accept: Boolean);
 begin
   Accept := Assigned(FOnDragOver);
   if Accept then
     FOnDragOver(Self, Source, X, Y, State, Accept);
 end;
 
-procedure SC_SURFACE_CLASS.DragDrop(Source: TObject; X, Y: Integer);
+procedure CONTROL_SURFACE_CLASS.DragDrop(Source: TObject; X, Y: Integer);
 begin
   if Assigned(FOnDragDrop) then
     FOnDragDrop(Self, Source, X, Y);
 end;
 
-procedure SC_SURFACE_CLASS.BeginDrag(Immediate: Boolean; Threshold: Integer);
+procedure CONTROL_SURFACE_CLASS.BeginDrag(Immediate: Boolean; Threshold: Integer);
 begin
 end;
 
-function SC_SURFACE_CLASS.Dragging: Boolean;
+function CONTROL_SURFACE_CLASS.Dragging: Boolean;
 begin
   Result := False;
 end;
 
-function SC_SURFACE_CLASS.GetTouch: TTouchManager;
+function CONTROL_SURFACE_CLASS.GetTouch: TTouchManager;
 begin
   if FTouch = nil then
     FTouch := TTouchManager.Create;
   Result := FTouch;
 end;
 
-procedure SC_SURFACE_CLASS.SetTouch(AValue: TTouchManager);
+procedure CONTROL_SURFACE_CLASS.SetTouch(AValue: TTouchManager);
 begin
   GetTouch.Assign(AValue);
 end;
 
-function SC_SURFACE_CLASS.DoKeyPress(var Message: TWMKey): Boolean;
+function CONTROL_SURFACE_CLASS.DoKeyPress(var Message: TWMKey): Boolean;
 begin
   var Key: Char := Char(Message.CharCode);
   KeyPress(Key);
@@ -452,37 +452,37 @@ begin
   Result := Key = #0;
 end;
 
-{$IFNDEF SC_SURFACE_FORM}
-procedure SC_SURFACE_CLASS.Show;
+{$IFNDEF CONTROL_SURFACE_FORM}
+procedure CONTROL_SURFACE_CLASS.Show;
 begin
   Visible := True;
 end;
 
-procedure SC_SURFACE_CLASS.Hide;
+procedure CONTROL_SURFACE_CLASS.Hide;
 begin
   Visible := False;
 end;
 {$ENDIF}
 
-procedure SC_SURFACE_CLASS.DragCanceled;
+procedure CONTROL_SURFACE_CLASS.DragCanceled;
 begin
 end;
 
-procedure SC_SURFACE_CLASS.DoGetGestureOptions(var Gestures: TInteractiveGestures; var Options: TInteractiveGestureOptions);
+procedure CONTROL_SURFACE_CLASS.DoGetGestureOptions(var Gestures: TInteractiveGestures; var Options: TInteractiveGestureOptions);
 begin
 end;
 
-function SC_SURFACE_CLASS.CanFocus: Boolean;
+function CONTROL_SURFACE_CLASS.CanFocus: Boolean;
 begin
   Result := inherited CanFocus;
 end;
 
-procedure SC_SURFACE_CLASS.DisableAlign;
+procedure CONTROL_SURFACE_CLASS.DisableAlign;
 begin
   Inc(FAlignLevel);
 end;
 
-procedure SC_SURFACE_CLASS.EnableAlign;
+procedure CONTROL_SURFACE_CLASS.EnableAlign;
 begin
   if FAlignLevel > 0 then
   begin
@@ -492,7 +492,7 @@ begin
   end;
 end;
 
-procedure SC_SURFACE_CLASS.SurfaceDestroy;
+procedure CONTROL_SURFACE_CLASS.SurfaceDestroy;
 begin
   if Assigned(FCanvas) then
   begin
@@ -505,14 +505,14 @@ begin
   FWindowText := nil;
   end;
   FreeAndNil(FFont);
-{$IFNDEF SC_SURFACE_FORM}
+{$IFNDEF CONTROL_SURFACE_FORM}
   FreeAndNil(FConstraints);
 {$ENDIF}
   FreeAndNil(FMargins);
   FreeAndNil(FPadding);
 end;
 
-function SC_SURFACE_CLASS.GetCanvas: Vcl.Graphics.TCanvas;
+function CONTROL_SURFACE_CLASS.GetCanvas: Vcl.Graphics.TCanvas;
 begin
   if not Assigned(FCanvas) then
   begin
@@ -523,22 +523,22 @@ begin
   Result := FCanvas;
 end;
 
-function SC_SURFACE_CLASS.GetCurrentPPI: Integer;
+function CONTROL_SURFACE_CLASS.GetCurrentPPI: Integer;
 begin
   Result := FCurrentPPI;
 end;
 
-function SC_SURFACE_CLASS.UseRightToLeftAlignment: Boolean;
+function CONTROL_SURFACE_CLASS.UseRightToLeftAlignment: Boolean;
 begin
   Result := FBiDiMode = bdRightToLeft;
 end;
 
-function SC_SURFACE_CLASS.UseRightToLeftReading: Boolean;
+function CONTROL_SURFACE_CLASS.UseRightToLeftReading: Boolean;
 begin
   Result := FBiDiMode <> bdLeftToRight;
 end;
 
-procedure SC_SURFACE_CLASS.SetAutoSize(AValue: Boolean);
+procedure CONTROL_SURFACE_CLASS.SetAutoSize(AValue: Boolean);
 begin
   if FAutoSize <> AValue then
   begin
@@ -547,19 +547,19 @@ begin
   end;
 end;
 
-procedure SC_SURFACE_CLASS.FontChanged(Sender: TObject);
+procedure CONTROL_SURFACE_CLASS.FontChanged(Sender: TObject);
 begin
   FParentFont := False;
   Perform(CM_FONTCHANGED, 0, 0);
   Invalidate;
 end;
 
-procedure SC_SURFACE_CLASS.SetFont(AValue: TFont);
+procedure CONTROL_SURFACE_CLASS.SetFont(AValue: TFont);
 begin
   FFont.Assign(AValue);
 end;
 
-procedure SC_SURFACE_CLASS.SetColor(AValue: TColor);
+procedure CONTROL_SURFACE_CLASS.SetColor(AValue: TColor);
 begin
   if FColor <> AValue then
   begin
@@ -570,7 +570,7 @@ begin
   end;
 end;
 
-procedure SC_SURFACE_CLASS.SetParentFont(AValue: Boolean);
+procedure CONTROL_SURFACE_CLASS.SetParentFont(AValue: Boolean);
 begin
   if FParentFont <> AValue then
   begin
@@ -583,7 +583,7 @@ begin
   end;
 end;
 
-procedure SC_SURFACE_CLASS.SetParentColor(AValue: Boolean);
+procedure CONTROL_SURFACE_CLASS.SetParentColor(AValue: Boolean);
 begin
   if FParentColor <> AValue then
   begin
@@ -596,7 +596,7 @@ begin
   end;
 end;
 
-procedure SC_SURFACE_CLASS.MouseButtonDown(AButton: TMouseButton; X, Y: Single; AShift: TShiftState);
+procedure CONTROL_SURFACE_CLASS.MouseButtonDown(AButton: TMouseButton; X, Y: Single; AShift: TShiftState);
 begin
   if AButton = mbLeft then
   begin
@@ -606,7 +606,7 @@ begin
   MouseDown(AButton, AShift, Round(X), Round(Y));
 end;
 
-procedure SC_SURFACE_CLASS.MouseButtonUp(AButton: TMouseButton; X, Y: Single; AShift: TShiftState);
+procedure CONTROL_SURFACE_CLASS.MouseButtonUp(AButton: TMouseButton; X, Y: Single; AShift: TShiftState);
 begin
   var WasDown := FMouseDownInside and (AButton = mbLeft);
   if AButton = mbLeft then
@@ -620,26 +620,26 @@ begin
     Click;
 end;
 
-procedure SC_SURFACE_CLASS.MouseMove(X, Y: Single; AShift: TShiftState);
+procedure CONTROL_SURFACE_CLASS.MouseMove(X, Y: Single; AShift: TShiftState);
 begin
   MouseMove(AShift, Round(X), Round(Y));
 end;
 
-procedure SC_SURFACE_CLASS.MouseEnter;
+procedure CONTROL_SURFACE_CLASS.MouseEnter;
 begin
   Perform(CM_MOUSEENTER, 0, LPARAM(Self));
   if Assigned(FOnMouseEnter) then
     FOnMouseEnter(Self);
 end;
 
-procedure SC_SURFACE_CLASS.MouseLeave;
+procedure CONTROL_SURFACE_CLASS.MouseLeave;
 begin
   Perform(CM_MOUSELEAVE, 0, LPARAM(Self));
   if Assigned(FOnMouseLeave) then
     FOnMouseLeave(Self);
 end;
 
-procedure SC_SURFACE_CLASS.MouseWheel(ADelta: Integer);
+procedure CONTROL_SURFACE_CLASS.MouseWheel(ADelta: Integer);
 var
   Shift: TShiftState;
   Pos: TPoint;
@@ -655,7 +655,7 @@ begin
     DoMouseWheel(Shift, ADelta, Pos);
 end;
 
-procedure SC_SURFACE_CLASS.DoubleClick(X, Y: Single);
+procedure CONTROL_SURFACE_CLASS.DoubleClick(X, Y: Single);
 begin
   if not (csDoubleClicks in FControlStyle) then
     Exit;
@@ -668,7 +668,7 @@ begin
   end;
 end;
 
-function SC_SURFACE_CLASS.DblClickPos: TPoint;
+function CONTROL_SURFACE_CLASS.DblClickPos: TPoint;
 begin
   if FDblClickKnown then
     Result := FDblClickAt
@@ -676,41 +676,41 @@ begin
     Result := ScreenToClient(Mouse.CursorPos);
 end;
 
-procedure SC_SURFACE_CLASS.KeyChar(AChar: WideChar);
+procedure CONTROL_SURFACE_CLASS.KeyChar(AChar: WideChar);
 begin
   Perform(WM_CHAR, WPARAM(Ord(AChar)), 0);
 end;
 
-{$IFNDEF SC_SURFACE_FORM}
-procedure SC_SURFACE_CLASS.WMChar(var Message: TWMChar);
+{$IFNDEF CONTROL_SURFACE_FORM}
+procedure CONTROL_SURFACE_CLASS.WMChar(var Message: TWMChar);
 begin
   var Key: Char := Char(Message.CharCode);
   KeyPress(Key);
   Message.CharCode := Ord(Key);
 end;
 
-function SC_SURFACE_CLASS.KeyMessage(AMsg: Cardinal; AWParam: NativeUInt; ALParam: NativeInt): Boolean;
+function CONTROL_SURFACE_CLASS.KeyMessage(AMsg: Cardinal; AWParam: NativeUInt; ALParam: NativeInt): Boolean;
 begin
   var Handled := Perform(AMsg, AWParam, ALParam);
   { WM_SYSKEYDOWN a control did not take goes on to the window (Alt+F4, menus) }
   Result := (AMsg <> WM_SYSKEYDOWN) or (Handled <> 0);
 end;
 
-function SC_SURFACE_CLASS.ImeMessage(AMsg: Cardinal; AWParam: NativeUInt; ALParam: NativeInt; out AResult: NativeInt): Boolean;
+function CONTROL_SURFACE_CLASS.ImeMessage(AMsg: Cardinal; AWParam: NativeUInt; ALParam: NativeInt; out AResult: NativeInt): Boolean;
 begin
   FDefaultReached := False;
   AResult := Perform(AMsg, AWParam, ALParam);
   Result := not FDefaultReached;
 end;
 
-procedure SC_SURFACE_CLASS.WMKeyDown(var Message: TWMKeyDown);
+procedure CONTROL_SURFACE_CLASS.WMKeyDown(var Message: TWMKeyDown);
 begin
   var Key: Word := Message.CharCode;
   KeyDown(Key, KeyDataToShiftState(Message.KeyData));
   Message.CharCode := Key;
 end;
 
-procedure SC_SURFACE_CLASS.WMSysKeyDown(var Message: TWMKeyDown);
+procedure CONTROL_SURFACE_CLASS.WMSysKeyDown(var Message: TWMKeyDown);
 begin
   var Key: Word := Message.CharCode;
   KeyDown(Key, KeyDataToShiftState(Message.KeyData) + [ssAlt]);
@@ -719,7 +719,7 @@ begin
   Message.Result := if Key = 0 then 1 else 0;
 end;
 
-procedure SC_SURFACE_CLASS.WMKeyUp(var Message: TWMKeyUp);
+procedure CONTROL_SURFACE_CLASS.WMKeyUp(var Message: TWMKeyUp);
 begin
   var Key: Word := Message.CharCode;
   KeyUp(Key, KeyDataToShiftState(Message.KeyData));
@@ -727,7 +727,7 @@ begin
 end;
 {$ENDIF}
 
-procedure SC_SURFACE_CLASS.FocusChanged(AFocused: Boolean);
+procedure CONTROL_SURFACE_CLASS.FocusChanged(AFocused: Boolean);
 begin
   if AFocused then
   begin
@@ -744,7 +744,7 @@ begin
   Invalidate;
 end;
 
-procedure SC_SURFACE_CLASS.ContextPopup(X, Y: Single; var AHandled: Boolean);
+procedure CONTROL_SURFACE_CLASS.ContextPopup(X, Y: Single; var AHandled: Boolean);
 var
   Pos: TPoint;
 begin
@@ -755,7 +755,7 @@ begin
   DoContextPopup(Pos, AHandled);
 end;
 
-function SC_SURFACE_CLASS.WantKeys: TWantKeys;
+function CONTROL_SURFACE_CLASS.WantKeys: TWantKeys;
 begin
   var Code := Perform(WM_GETDLGCODE, 0, 0);
   Result := [];
@@ -769,25 +769,25 @@ begin
   if Perform(CM_WANTSPECIALKEY, VK_ESCAPE, 0) <> 0 then Include(Result, wkEscape);
 end;
 
-procedure SC_SURFACE_CLASS.EnabledChanged;
+procedure CONTROL_SURFACE_CLASS.EnabledChanged;
 begin
   Perform(CM_ENABLEDCHANGED, 0, 0);
 end;
 
-procedure SC_SURFACE_CLASS.VisibleChanged;
+procedure CONTROL_SURFACE_CLASS.VisibleChanged;
 begin
   Perform(CM_VISIBLECHANGED, Ord(Visible), 0);
   Perform(CM_SHOWINGCHANGED, 0, 0);
 end;
 
-function SC_SURFACE_CLASS.AcceptsControls: Boolean;
+function CONTROL_SURFACE_CLASS.AcceptsControls: Boolean;
 begin
   Result := csAcceptsControls in FControlStyle;
 end;
 
-procedure SC_SURFACE_CLASS.Resize;
+procedure CONTROL_SURFACE_CLASS.Resize;
 begin
-  {$IFNDEF SC_SURFACE_FORM}
+  {$IFNDEF CONTROL_SURFACE_FORM}
   { VCL: a window that changed size gets WM_SIZE first - controls recompute
     their layout there (TextEditor's visible line count). A form's window
     gets the real one from Windows. Not before the control has a parent: a
@@ -800,11 +800,11 @@ begin
     FOnResize(Self);
 end;
 
-procedure SC_SURFACE_CLASS.Paint(ACanvas: Vcl.Base.Graphics.TCanvas);
+procedure CONTROL_SURFACE_CLASS.Paint(ACanvas: Vcl.Base.Graphics.TCanvas);
 var
   Old: D2D_MATRIX_3X2_F;
 begin
-  {$IFDEF SC_SURFACE_FORM}
+  {$IFDEF CONTROL_SURFACE_FORM}
   inherited Paint(ACanvas);
   {$ELSE}
   EnsureWindowCreated;
@@ -837,7 +837,7 @@ begin
   end;
 end;
 
-function SC_SURFACE_CLASS.AlignRect: TRectF;
+function CONTROL_SURFACE_CLASS.AlignRect: TRectF;
 begin
   var R := Rect(0, 0, Round(inherited Width), Round(inherited Height));
   AdjustClientRect(R);
@@ -846,7 +846,7 @@ begin
     R.Bottom - FPadding.Bottom);
 end;
 
-function SC_SURFACE_CLASS.AlignMargins: TRectF;
+function CONTROL_SURFACE_CLASS.AlignMargins: TRectF;
 begin
   Result := Default(TRectF);
   if FAlignWithMargins and Assigned(FMargins) then
@@ -858,7 +858,7 @@ begin
   end;
 end;
 
-procedure SC_SURFACE_CLASS.LayoutChildren;
+procedure CONTROL_SURFACE_CLASS.LayoutChildren;
 begin
   if FAlignLevel > 0 then
     Exit;
@@ -877,21 +877,21 @@ begin
   end;
 end;
 
-procedure SC_SURFACE_CLASS.SpacingChanged(Sender: TObject);
+procedure CONTROL_SURFACE_CLASS.SpacingChanged(Sender: TObject);
 begin
   if Assigned(Parent) then
     Parent.Realign;
   Realign;
 end;
 
-{$IFNDEF SC_SURFACE_FORM}
-procedure SC_SURFACE_CLASS.SetConstraints(AValue: TSizeConstraints);
+{$IFNDEF CONTROL_SURFACE_FORM}
+procedure CONTROL_SURFACE_CLASS.SetConstraints(AValue: TSizeConstraints);
 begin
   FConstraints.Assign(AValue);
 end;
 
 {$ENDIF}
-procedure SC_SURFACE_CLASS.SetAlignWithMargins(AValue: Boolean);
+procedure CONTROL_SURFACE_CLASS.SetAlignWithMargins(AValue: Boolean);
 begin
   if FAlignWithMargins <> AValue then
   begin
@@ -900,54 +900,54 @@ begin
   end;
 end;
 
-procedure SC_SURFACE_CLASS.AdjustClientRect(var Rect: TRect);
+procedure CONTROL_SURFACE_CLASS.AdjustClientRect(var Rect: TRect);
 begin
   Rect.Inflate(-FBorderWidth, -FBorderWidth);
 end;
 
 { a form's: its own (in a designer's area the typed place, not where it is drawn) }
-function SC_SURFACE_CLASS.GetLeftI: Integer;
+function CONTROL_SURFACE_CLASS.GetLeftI: Integer;
 begin
-  Result := Round({$IFDEF SC_SURFACE_FORM}Vcl.Base.Forms.TForm{$ELSE}Vcl.Base.Controls.TControl{$ENDIF}(Self).Left);
+  Result := Round({$IFDEF CONTROL_SURFACE_FORM}Vcl.Base.Forms.TForm{$ELSE}Vcl.Base.Controls.TControl{$ENDIF}(Self).Left);
 end;
 
-procedure SC_SURFACE_CLASS.SetLeftI(AValue: Integer);
+procedure CONTROL_SURFACE_CLASS.SetLeftI(AValue: Integer);
 begin
-  {$IFDEF SC_SURFACE_FORM}Vcl.Base.Forms.TForm{$ELSE}Vcl.Base.Controls.TControl{$ENDIF}(Self).Left := AValue;
+  {$IFDEF CONTROL_SURFACE_FORM}Vcl.Base.Forms.TForm{$ELSE}Vcl.Base.Controls.TControl{$ENDIF}(Self).Left := AValue;
 end;
 
 { a form's: its own (in a designer's area the typed place, not where it is drawn) }
-function SC_SURFACE_CLASS.GetTopI: Integer;
+function CONTROL_SURFACE_CLASS.GetTopI: Integer;
 begin
-  Result := Round({$IFDEF SC_SURFACE_FORM}Vcl.Base.Forms.TForm{$ELSE}Vcl.Base.Controls.TControl{$ENDIF}(Self).Top);
+  Result := Round({$IFDEF CONTROL_SURFACE_FORM}Vcl.Base.Forms.TForm{$ELSE}Vcl.Base.Controls.TControl{$ENDIF}(Self).Top);
 end;
 
-procedure SC_SURFACE_CLASS.SetTopI(AValue: Integer);
+procedure CONTROL_SURFACE_CLASS.SetTopI(AValue: Integer);
 begin
-  {$IFDEF SC_SURFACE_FORM}Vcl.Base.Forms.TForm{$ELSE}Vcl.Base.Controls.TControl{$ENDIF}(Self).Top := AValue;
+  {$IFDEF CONTROL_SURFACE_FORM}Vcl.Base.Forms.TForm{$ELSE}Vcl.Base.Controls.TControl{$ENDIF}(Self).Top := AValue;
 end;
 
-function SC_SURFACE_CLASS.GetWidthI: Integer;
+function CONTROL_SURFACE_CLASS.GetWidthI: Integer;
 begin
   Result := Vcl.Base.Controls.TControl(Self).Width;
 end;
 
-procedure SC_SURFACE_CLASS.SetWidthI(AValue: Integer);
+procedure CONTROL_SURFACE_CLASS.SetWidthI(AValue: Integer);
 begin
   Vcl.Base.Controls.TControl(Self).Width := AValue;
 end;
 
-function SC_SURFACE_CLASS.GetHeightI: Integer;
+function CONTROL_SURFACE_CLASS.GetHeightI: Integer;
 begin
   Result := Vcl.Base.Controls.TControl(Self).Height;
 end;
 
-procedure SC_SURFACE_CLASS.SetHeightI(AValue: Integer);
+procedure CONTROL_SURFACE_CLASS.SetHeightI(AValue: Integer);
 begin
   Vcl.Base.Controls.TControl(Self).Height := AValue;
 end;
 
-procedure SC_SURFACE_CLASS.SetBorderWidth(AValue: Integer);
+procedure CONTROL_SURFACE_CLASS.SetBorderWidth(AValue: Integer);
 begin
   if FBorderWidth <> AValue then
   begin
@@ -957,7 +957,7 @@ begin
   end;
 end;
 
-procedure SC_SURFACE_CLASS.SetPopupMenu(AValue: TComponent);
+procedure CONTROL_SURFACE_CLASS.SetPopupMenu(AValue: TComponent);
 begin
   if FPopupMenu = AValue then
     Exit;
@@ -969,7 +969,7 @@ begin
     FPopupMenu.FreeNotification(Self);
 end;
 
-procedure SC_SURFACE_CLASS.AlignControls(AControl: Vcl.Base.Controls.TControl; var Rect: TRect);
+procedure CONTROL_SURFACE_CLASS.AlignControls(AControl: Vcl.Base.Controls.TControl; var Rect: TRect);
 begin
   { re-enters LayoutChildren, which (FInAlign) runs the platform's layout }
   if FInAlign then
@@ -985,47 +985,47 @@ begin
   end;
 end;
 
-procedure SC_SURFACE_CLASS.MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+procedure CONTROL_SURFACE_CLASS.MouseDown(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
 begin
   if Assigned(FOnMouseDown) then
     FOnMouseDown(Self, Button, Shift, X, Y);
 end;
 
-procedure SC_SURFACE_CLASS.MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
+procedure CONTROL_SURFACE_CLASS.MouseUp(Button: TMouseButton; Shift: TShiftState; X, Y: Integer);
 begin
   if Assigned(FOnMouseUp) then
     FOnMouseUp(Self, Button, Shift, X, Y);
 end;
 
-procedure SC_SURFACE_CLASS.MouseMove(Shift: TShiftState; X, Y: Integer);
+procedure CONTROL_SURFACE_CLASS.MouseMove(Shift: TShiftState; X, Y: Integer);
 begin
   if Assigned(FOnMouseMove) then
     FOnMouseMove(Self, Shift, X, Y);
 end;
 
-procedure SC_SURFACE_CLASS.KeyDown(var Key: Word; Shift: TShiftState);
+procedure CONTROL_SURFACE_CLASS.KeyDown(var Key: Word; Shift: TShiftState);
 begin
   if Assigned(FOnKeyDown) then
     FOnKeyDown(Self, Key, Shift);
 end;
 
-procedure SC_SURFACE_CLASS.KeyUp(var Key: Word; Shift: TShiftState);
+procedure CONTROL_SURFACE_CLASS.KeyUp(var Key: Word; Shift: TShiftState);
 begin
   if Assigned(FOnKeyUp) then
     FOnKeyUp(Self, Key, Shift);
 end;
 
-procedure SC_SURFACE_CLASS.KeyPress(var Key: Char);
+procedure CONTROL_SURFACE_CLASS.KeyPress(var Key: Char);
 begin
   if Assigned(FOnKeyPress) then
     FOnKeyPress(Self, Key);
 end;
 
-procedure SC_SURFACE_CLASS.Click;
+procedure CONTROL_SURFACE_CLASS.Click;
 begin
   { the control's own OnClick, unless it is only the action's OnExecute
     copied there: then the action runs (its list, then OnExecute) }
-  {$IFNDEF SC_SURFACE_FORM}
+  {$IFNDEF CONTROL_SURFACE_FORM}
   if Assigned(FActionLink) and FActionLink.IsOnExecuteLinked then
     FActionLink.Execute(Self)
   else
@@ -1034,42 +1034,42 @@ begin
     FOnClick(Self);
 end;
 
-procedure SC_SURFACE_CLASS.DblClick;
+procedure CONTROL_SURFACE_CLASS.DblClick;
 begin
   if Assigned(FOnDblClick) then
     FOnDblClick(Self);
 end;
 
-procedure SC_SURFACE_CLASS.DoEnter;
+procedure CONTROL_SURFACE_CLASS.DoEnter;
 begin
   if Assigned(FOnEnter) then
     FOnEnter(Self);
 end;
 
-procedure SC_SURFACE_CLASS.DoExit;
+procedure CONTROL_SURFACE_CLASS.DoExit;
 begin
   if Assigned(FOnExit) then
     FOnExit(Self);
 end;
 
-function SC_SURFACE_CLASS.DoMouseWheel(Shift: TShiftState; WheelDelta: Integer; MousePos: TPoint): Boolean;
+function CONTROL_SURFACE_CLASS.DoMouseWheel(Shift: TShiftState; WheelDelta: Integer; MousePos: TPoint): Boolean;
 begin
   Result := False;
   if Assigned(FOnMouseWheel) then
     FOnMouseWheel(Self, Shift, WheelDelta, MousePos, Result);
 end;
 
-procedure SC_SURFACE_CLASS.DoContextPopup(MousePos: TPoint; var Handled: Boolean);
+procedure CONTROL_SURFACE_CLASS.DoContextPopup(MousePos: TPoint; var Handled: Boolean);
 begin
   if Assigned(FOnContextPopup) then
     FOnContextPopup(Self, MousePos, Handled);
 end;
 
-procedure SC_SURFACE_CLASS.Paint;
+procedure CONTROL_SURFACE_CLASS.Paint;
 begin
 end;
 
-procedure SC_SURFACE_CLASS.PaintWindow(DC: HDC);
+procedure CONTROL_SURFACE_CLASS.PaintWindow(DC: HDC);
 begin
   { SC controls paint D2D on the frame in Paint itself; only a GDI painter
     goes through a bitmap }
@@ -1079,12 +1079,12 @@ begin
     Paint;
 end;
 
-function SC_SURFACE_CLASS.PaintsWithGdi: Boolean;
+function CONTROL_SURFACE_CLASS.PaintsWithGdi: Boolean;
 begin
   Result := False;
 end;
 
-procedure SC_SURFACE_CLASS.PaintGdiOnTarget;
+procedure CONTROL_SURFACE_CLASS.PaintGdiOnTarget;
 begin
   var PaintWidth := ClientWidth;
   var PaintHeight := ClientHeight;
@@ -1137,7 +1137,7 @@ begin
   end;
 end;
 
-procedure SC_SURFACE_CLASS.ChangeScale(M, D: Integer; isDpiChange: Boolean);
+procedure CONTROL_SURFACE_CLASS.ChangeScale(M, D: Integer; isDpiChange: Boolean);
 begin
 end;
 

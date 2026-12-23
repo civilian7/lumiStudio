@@ -97,14 +97,14 @@ type
   end;
 
 /// <summary>크기 프리셋의 메트릭을 반환합니다. bsCustom 은 bsMedium 값을 폴백으로 반환합니다.</summary>
-function SCButtonMetrics(ASize: TButtonSize): TButtonMetrics;
+function ButtonMetrics(ASize: TButtonSize): TButtonMetrics;
 /// <summary>variant×상태×활성 으로 해석된 버튼 색을 반환합니다.
-///   미설정/투명은 SC_STYLE_TRANSPARENT 로 반환합니다(소비측이 미렌더 처리).
+///   미설정/투명은 STYLE_TRANSPARENT 로 반환합니다(소비측이 미렌더 처리).
 ///   이 함수 자체는 컨트롤 인스턴스가 없어 캐스케이드에 직접 접근하지 않는다 — variant 별
 ///   오버라이드는 호출측(`TButton`/`TCustomDropDownButton`)이
 ///   `ResolvedPartStyle(LowerCase(AVariant.ToString), AState)` 로 별도 파트 축을 해석해
 ///   이 결과 위에 얹는다(`TButton::primary`처럼 variant 이름 자체가 파트 셀렉터).</summary>
-function SCButtonColors(AVariant: TButtonVariant; AState: TControlStyleState; AEnabled: Boolean): TButtonColors;
+function ButtonColors(AVariant: TButtonVariant; AState: TControlStyleState; AEnabled: Boolean): TButtonColors;
 
 implementation
 
@@ -159,7 +159,7 @@ begin
   end;
 end;
 
-function SCButtonMetrics(ASize: TButtonSize): TButtonMetrics;
+function ButtonMetrics(ASize: TButtonSize): TButtonMetrics;
 begin
   case ASize of
     bsSmall:
@@ -196,7 +196,7 @@ begin
   end;
 end;
 
-function SCButtonColors(AVariant: TButtonVariant; AState: TControlStyleState; AEnabled: Boolean): TButtonColors;
+function ButtonColors(AVariant: TButtonVariant; AState: TControlStyleState; AEnabled: Boolean): TButtonColors;
 var
   LDelta: Integer;
 begin
@@ -211,8 +211,8 @@ begin
       회색 상자로 바뀌었다. 글자만 흐리게 한다. }
     if AVariant in [bvSubtle, bvGhost] then
     begin
-      Result.Bg := SC_STYLE_TRANSPARENT;
-      Result.Border := SC_STYLE_TRANSPARENT;
+      Result.Bg := STYLE_TRANSPARENT;
+      Result.Border := STYLE_TRANSPARENT;
     end;
 
     Exit;
@@ -254,14 +254,14 @@ begin
     begin
       Result.Fg := Theme('text');
       // Subtle 은 테두리가 항상 투명 — 상태 분기 전 고정
-      Result.Border := SC_STYLE_TRANSPARENT;
+      Result.Border := STYLE_TRANSPARENT;
       case AState of
         ssHover:
           Result.Bg := Theme('button.hover');
         ssPressed:
           Result.Bg := Theme('button.pressed');
       else
-        Result.Bg := SC_STYLE_TRANSPARENT;
+        Result.Bg := STYLE_TRANSPARENT;
       end;
     end;
 
@@ -300,8 +300,8 @@ begin
           Result.Border := Theme('button.border');
         end;
       else
-        Result.Bg := SC_STYLE_TRANSPARENT;
-        Result.Border := SC_STYLE_TRANSPARENT;
+        Result.Bg := STYLE_TRANSPARENT;
+        Result.Border := STYLE_TRANSPARENT;
       end;
     end;
 

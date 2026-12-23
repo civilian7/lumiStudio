@@ -85,7 +85,7 @@ var
 ///   주의: 새 메뉴 루프를 시작할 때 부른다. 메뉴를 연 키(F10 뒤 ↓, 닫은 Esc)를 아직 누르고 있으면, 키를 폴링하는
 ///   루프가 그것을 막 눌린 키로 보고 한 번 더 처리한다. 자동반복 시각도 함께 정한다.
 /// </remarks>
-procedure SCMenuSyncKeyEdges;
+procedure MenuSyncKeyEdges;
 
 /// <summary>
 ///   열린 팝업이 모두 연 창 안의 오버레이로 떠 있는가(제 창 없이). 열린 것이 없으면 False.
@@ -102,7 +102,7 @@ var
   /// <summary>
   ///   메뉴바 추적 콜백. True를 반환하면 팝업을 닫습니다.
   /// </summary>
-  GSCPopupTrackFunc: function: Boolean;
+  GPopupTrackFunc: function: Boolean;
 
   /// <summary>
   ///   메뉴 hover 앵커(스크린 좌표). 마우스가 물리적으로 이동했을 때만 hover-select
@@ -119,7 +119,7 @@ implementation
 uses
   Vcl.Bar,
   Vcl.BarBase,
-  Vcl.Controls,        // SCStateTransitionMs — 전환 시간은 라이브러리 전체가 같은 값을 쓴다
+  Vcl.Controls,        // StateFadeMs — 전환 시간은 라이브러리 전체가 같은 값을 쓴다
   Vcl.Direct2D,
   System.Lang,
   Vcl.PopupControl,   // HasActivePopupControl — 호스팅한 컨트롤이 연 드롭다운을 알아본다
@@ -183,7 +183,7 @@ type
     FClosing: Boolean;
     FScrollOffset: Integer;
     FScrollTimer: NativeUInt;
-    { 고해상도 휠에서 아직 한 칸을 못 채운 델타. <c>SCWheelNotches</c> 가 쓴다. }
+    { 고해상도 휠에서 아직 한 칸을 못 채운 델타. <c>WheelNotches</c> 가 쓴다. }
     FWheelRem: Integer;
     FTotalHeight: Integer;
     FMaxHeight: Integer;
@@ -418,7 +418,7 @@ begin
   end;
 end;
 
-procedure SCMenuSyncKeyEdges;
+procedure MenuSyncKeyEdges;
 begin
   for var LVk := 0 to 255 do
     if IsMenuKey(LVk) then
@@ -549,7 +549,7 @@ begin
 
   { 전역 정책: 액셀러레이터가 없는 항목에 자동 부여(OnUpdate 로 캡션이 바뀐 뒤 수행).
     모든 팝업/드롭다운/서브메뉴 항목이 기본적으로 액셀러레이터를 갖게 된다. }
-  SCAssignMenuAccelerators(FItems);
+  AssignMenuAccelerators(FItems);
 
   BorderStyle := bsNone;
   FormStyle := fsStayOnTop;
@@ -587,7 +587,7 @@ begin
   { 항목 인덱스가 곧 부분 ID — "없음"인 -1 이 전환 클래스의 규약과 맞는다. }
   if Assigned(FHotTrans) then
   begin
-    FHotTrans.ChangeTo(AValue, SCStateTransitionMs);
+    FHotTrans.ChangeTo(AValue, StateFadeMs);
   end;
 
   { 주의: <b>키보드 이동</b>을 위한 통지다 — 방향키에는 MouseMove 같은 짝이 없어 여기서
@@ -608,24 +608,24 @@ end;
   주의: 구분선·컨트롤 줄은 설명할 것이 없으므로 비운다. }
 procedure TPopupWindow.NotifyLongHint(AIndex: Integer);
 begin
-  if not Assigned(SCBarLongHintNotify) then
+  if not Assigned(BarLongHintNotify) then
   begin
     Exit;
   end;
 
   if Assigned(FItems) and (AIndex >= 0) and (AIndex < FItems.Count)
     and not FItems[AIndex].IsSeparator and not FItems[AIndex].IsControl then
-    SCBarLongHintNotify(SCLongHintText(FItems[AIndex].Hint))
+    BarLongHintNotify(LongHintText(FItems[AIndex].Hint))
   else
-    SCBarLongHintNotify('');
+    BarLongHintNotify('');
 end;
 
 destructor TPopupWindow.Destroy;
 begin
   { 주의: 닫히면 설명도 사라져야 한다 — 안 그러면 없어진 메뉴의 설명이 상태 표시줄에 남는다. }
-  if Assigned(SCBarLongHintNotify) then
+  if Assigned(BarLongHintNotify) then
   begin
-    SCBarLongHintNotify('');
+    BarLongHintNotify('');
   end;
 
   FreeAndNil(FHotTrans);
@@ -712,7 +712,7 @@ begin
 
   FMaxShortcutWidth := LMaxShortcut;
 
-  { 주의: 여백은 TBarRenderer.DrawMenuItem 이 캔버스 배율(ScPx)로 올려 쓰는 값과 같아야 한다 —
+  { 주의: 여백은 TBarRenderer.DrawMenuItem 이 캔버스 배율(ScaledPx)로 올려 쓰는 값과 같아야 한다 —
     한쪽만 올리면 고배율에서 캡션이 말줄임되거나 키 캡이 캡션과 겹친다. }
   Result := Sc(CBarMenuGutterWidth) + Sc(6) + LMaxCaption;
   if LMaxShortcut > 0 then
@@ -975,7 +975,7 @@ end;
 
 function TPopupWindow.ScopeDensity: TDensity;
 begin
-  { 주의: 밀도 해석은 부모 체인을 타고 올라온다(SCResolveDensity) — 컨트롤이 이 창을 부모로
+  { 주의: 밀도 해석은 부모 체인을 타고 올라온다(ResolveDensity) — 컨트롤이 이 창을 부모로
     잡는 순간(SetParent → UpdateDensity) 여기 값이 적용돼 높이 24 · 글자 9pt 가 된다. }
   Result := cdCompact;
 end;
@@ -1100,7 +1100,7 @@ begin
 
   var LDividerStyle := TStyleManager.Instance.Resolve(TPopupWindow, '', ssNormal, nil, 0, 'separator');
   var LDividerColor: TColor;
-  SCResolveColor(LDividerStyle.BorderColor, Theme('border'), LDividerColor);
+  ResolveStyleColor(LDividerStyle.BorderColor, Theme('border'), LDividerColor);
 
   for var T := 0 to FToolItems.Count - 1 do
   begin
@@ -1125,11 +1125,11 @@ begin
     var LColor: TColor;
     if not LItem.Enabled then
     begin
-      SCResolveColor(LDisabledStyle.Fg, Theme('text.secondary'), LColor);
+      ResolveStyleColor(LDisabledStyle.Fg, Theme('text.secondary'), LColor);
     end
     else
     begin
-      SCResolveColor(LNormalStyle.Fg, Theme('text'), LColor);
+      ResolveStyleColor(LNormalStyle.Fg, Theme('text'), LColor);
     end;
 
     if LItem.IconName <> '' then
@@ -1426,7 +1426,7 @@ begin
       end;
 
   { 이 팝업을 연 키를 아직 누르고 있으면 루프가 그것을 새로 눌린 키로 보지 않게 한다 }
-  SCMenuSyncKeyEdges;
+  MenuSyncKeyEdges;
 
   { VCL Show 대신 Win32 직접 표시 — "Cannot change Visible" 재진입 방지.
     주의: <b>활성화하지 않고</b> 띄운다(SW_SHOWNOACTIVATE) — 윈도우 메뉴처럼 연 폼이 활성 창으로 남고 포커스도
@@ -1444,14 +1444,14 @@ begin
   if not ShowInsideOpener(LRequestedX, LRequestedY) then
   begin
     HandleNeeded;
-    // 소유자를 연 창으로 — 메인 폼 소유로 두면 독립 창에서 연 메뉴가 메인 폼을 끌어올린다(SCAttachPopupOwner).
-    SCAttachPopupOwner(Self, GetForegroundWindow);
+    // 소유자를 연 창으로 — 메인 폼 소유로 두면 독립 창에서 연 메뉴가 메인 폼을 끌어올린다(AttachPopupOwner).
+    AttachPopupOwner(Self, GetForegroundWindow);
 
     { 등장 페이드 — 보이기 전에 투명하게 만들어 두어야 첫 프레임이 번쩍이지 않는다. }
-    SCFadeInPopupPrepare(Self);
+    FadeInPopupPrepare(Self);
     ShowWindow(Handle, SW_SHOWNOACTIVATE);
     Visible := True;
-    SCFadeInPopupRun(Self);
+    FadeInPopupRun(Self);
   end;
 
   var LMouseReleased := False;
@@ -1552,7 +1552,7 @@ begin
       if not Visible or FClosing then
         Break;
 
-      if Assigned(GSCPopupTrackFunc) and GSCPopupTrackFunc then
+      if Assigned(GPopupTrackFunc) and GPopupTrackFunc then
       begin
         ClosePopup;
         Break;
@@ -1622,7 +1622,7 @@ end;
 
 procedure TPopupWindow.SetFocus;
 begin
-  if not SCCanTakeFocus(Self) then
+  if not CanTakeFocus(Self) then
   begin
     Exit;
   end;
@@ -1850,11 +1850,11 @@ begin
           var LIconAlpha: Single := 1.0;
           if bisDisabled in LItem.State then
           begin
-            SCResolveColor(LItemDisabledStyle.Fg, Theme('text.secondary'), LIconColor);
+            ResolveStyleColor(LItemDisabledStyle.Fg, Theme('text.secondary'), LIconColor);
             LIconAlpha := 0.4;
           end
           else
-            SCResolveColor(LItemNormalStyle.Fg, Theme('text'), LIconColor);
+            ResolveStyleColor(LItemNormalStyle.Fg, Theme('text'), LIconColor);
 
           { 항목 색이 지정돼 있으면 테마 색 대신 그것으로 그린다. }
           if LItem.Color <> clNone then
@@ -1885,9 +1885,9 @@ begin
         var LArrCX := ClientWidth div 2;
         var LScrollStyle := TStyleManager.Instance.Resolve(TPopupWindow, '', ssNormal, nil, 0, 'scrollbar');
         var LScrollBg: TColor;
-        SCResolveColor(LScrollStyle.Bg, Theme('bg'), LScrollBg);
+        ResolveStyleColor(LScrollStyle.Bg, Theme('bg'), LScrollBg);
         var LScrollFg: TColor;
-        SCResolveColor(LScrollStyle.Fg, Theme('text.secondary'), LScrollFg);
+        ResolveStyleColor(LScrollStyle.Fg, Theme('text.secondary'), LScrollFg);
 
         if FScrollOffset > 0 then
         begin
@@ -2440,7 +2440,7 @@ begin
     { 주의: <b>휠 델타를 <u>누적</u>해서 칸을 센다.</b> 작은 델타마다 한 칸씩
       움직이면 정밀 터치패드에서 <b>너무 빨리 굴러간다</b> — 손가락을 조금 움직였을
       뿐인데 메뉴가 훌쩍 지나간다. 다른 컨트롤과 같은 셈법을 쓴다. }
-    DoScroll(-SCWheelNotches(FWheelRem, AWheelDelta) * Sc(MenuMetrics.ItemHeight));
+    DoScroll(-WheelNotches(FWheelRem, AWheelDelta) * Sc(MenuMetrics.ItemHeight));
   end;
 end;
 
@@ -2776,7 +2776,7 @@ begin
       var LElement := Default(TUIAElement);
       LElement.Id := I;
       LElement.Role := urMenuItem;
-      LElement.Name := SCUIACaptionName(FItems[I].Caption);
+      LElement.Name := UIACaptionName(FItems[I].Caption);
       LElement.Value := '';
       LElement.Bounds := TRect.Create(LTopLeft.X, LTopLeft.Y, LBotRight.X, LBotRight.Y);
       LElement.Patterns := [upInvoke];
@@ -2902,7 +2902,7 @@ end;
 
 initialization
   GActivePopups := nil;
-  GSCPopupTrackFunc := nil;
+  GPopupTrackFunc := nil;
   { 플랫폼 폼(Vcl.Base.Forms)도 메뉴·드롭다운이 열린 동안 활성 모양을 유지(TForm 의 WMNCActivate 와 같은 가드) }
   RegisterPopupOpenQuery(MenuOrDropDownOpen);
 

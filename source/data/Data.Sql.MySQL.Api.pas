@@ -11,25 +11,25 @@ const
   MySQLDll = 'lumimysql.dll';
 
   { Result codes }
-  SCMY_OK      = 0;
-  SCMY_ERROR   = 1;
-  SCMY_BUSY    = 5;
-  SCMY_NOMEM   = 7;
-  SCMY_MISUSE  = 21;
-  SCMY_ROW     = 100;
-  SCMY_DONE    = 101;
+  LumiMysql_OK      = 0;
+  LumiMysql_ERROR   = 1;
+  LumiMysql_BUSY    = 5;
+  LumiMysql_NOMEM   = 7;
+  LumiMysql_MISUSE  = 21;
+  LumiMysql_ROW     = 100;
+  LumiMysql_DONE    = 101;
 
   { Column types }
-  SCMY_INTEGER  = 1;
-  SCMY_FLOAT    = 2;
-  SCMY_TEXT     = 3;
-  SCMY_BLOB     = 4;
-  SCMY_NULL     = 5;
-  SCMY_DATE     = 6;
-  SCMY_DATETIME = 7;
+  LumiMysql_INTEGER  = 1;
+  LumiMysql_FLOAT    = 2;
+  LumiMysql_TEXT     = 3;
+  LumiMysql_BLOB     = 4;
+  LumiMysql_NULL     = 5;
+  LumiMysql_DATE     = 6;
+  LumiMysql_DATETIME = 7;
 
   { Flags }
-  SCMY_FLAG_SSL = $0001;
+  LumiMysql_FLAG_SSL = $0001;
 
 type
   HMySQLDB   = type Pointer;
@@ -38,145 +38,145 @@ type
 { ---- Lifecycle ---- }
 
 /// <summary>URI로 메타데이터 조회용 연결과 SQL 실행용 연결을 열고 AOutDB에 핸들을 저장한다.</summary>
-/// <remarks>연결에 실패해도 오류 정보가 담긴 핸들이 반환될 수 있다. 오류를 읽은 뒤 SCMY_Close로 해제한다.</remarks>
-function SCMY_Open(AURI: PWideChar; out AOutDB: HMySQLDB): Integer; stdcall; external MySQLDll delayed;
+/// <remarks>연결에 실패해도 오류 정보가 담긴 핸들이 반환될 수 있다. 오류를 읽은 뒤 LumiMysql_Close로 해제한다.</remarks>
+function LumiMysql_Open(AURI: PWideChar; out AOutDB: HMySQLDB): Integer; stdcall; external MySQLDll delayed;
 /// <summary>열려 있는 메타데이터 연결과 작업 연결을 닫고 데이터베이스 핸들을 해제한다.</summary>
-function SCMY_Close(ADB: HMySQLDB): Integer; stdcall; external MySQLDll delayed;
+function LumiMysql_Close(ADB: HMySQLDB): Integer; stdcall; external MySQLDll delayed;
 /// <summary>데이터베이스 핸들에 저장된 오류 메시지를 UTF-16 문자열 포인터로 반환한다.</summary>
-function SCMY_GetErrorMessage(ADB: HMySQLDB): PWideChar; stdcall; external MySQLDll delayed;
+function LumiMysql_GetErrorMessage(ADB: HMySQLDB): PWideChar; stdcall; external MySQLDll delayed;
 /// <summary>데이터베이스 핸들에 저장된 MySQL 오류 번호 또는 래퍼 오류 코드를 반환한다.</summary>
-function SCMY_GetErrorCode(ADB: HMySQLDB): Integer; stdcall; external MySQLDll delayed;
+function LumiMysql_GetErrorCode(ADB: HMySQLDB): Integer; stdcall; external MySQLDll delayed;
 /// <summary>연결 또는 준비된 문장의 오류에서 저장한 5자리 SQLSTATE를 반환한다.</summary>
-/// <remarks>주의: SCMY_Execute가 성공해 오류 코드와 메시지가 지워져도 SQLSTATE는 남을 수 있다.</remarks>
-function SCMY_GetSqlState(ADB: HMySQLDB): PWideChar; stdcall; external MySQLDll delayed;
+/// <remarks>주의: LumiMysql_Execute가 성공해 오류 코드와 메시지가 지워져도 SQLSTATE는 남을 수 있다.</remarks>
+function LumiMysql_GetSqlState(ADB: HMySQLDB): PWideChar; stdcall; external MySQLDll delayed;
 /// <summary>메타데이터 연결에 응답을 요청하고, 실패하면 연결 오류를 저장한다.</summary>
-function SCMY_Ping(ADB: HMySQLDB): Integer; stdcall; external MySQLDll delayed;
+function LumiMysql_Ping(ADB: HMySQLDB): Integer; stdcall; external MySQLDll delayed;
 /// <summary>메타데이터 연결을 열 때 저장한 서버 버전 문자열을 반환한다.</summary>
-function SCMY_ServerVersion(ADB: HMySQLDB): PWideChar; stdcall; external MySQLDll delayed;
+function LumiMysql_ServerVersion(ADB: HMySQLDB): PWideChar; stdcall; external MySQLDll delayed;
 
 { ---- Query Execution ---- }
 
 /// <summary>작업 연결에서 SQL을 실행하고 첫 문장의 영향 행 수를 저장한 뒤 모든 결과 집합을 폐기한다.</summary>
-function SCMY_Execute(ADB: HMySQLDB; ASQL: PWideChar): Integer; stdcall; external MySQLDll delayed;
+function LumiMysql_Execute(ADB: HMySQLDB; ASQL: PWideChar): Integer; stdcall; external MySQLDll delayed;
 /// <summary>직접 실행의 첫 문장 또는 매개변수 있는 준비된 문장이 실행될 때 저장한 영향 행 수를 반환한다.</summary>
 /// <remarks>주의: 매개변수 없는 준비된 문장의 실행은 이 값을 갱신하지 않는다.</remarks>
-function SCMY_AffectedRows(ADB: HMySQLDB): Int64; stdcall; external MySQLDll delayed;
+function LumiMysql_AffectedRows(ADB: HMySQLDB): Int64; stdcall; external MySQLDll delayed;
 /// <summary>작업 연결에서 mysql_insert_id로 자동 생성 ID를 조회한다.</summary>
-function SCMY_LastInsertId(ADB: HMySQLDB): Int64; stdcall; external MySQLDll delayed;
+function LumiMysql_LastInsertId(ADB: HMySQLDB): Int64; stdcall; external MySQLDll delayed;
 
 { ---- Prepared Statement ---- }
 
 /// <summary>작업 연결에서 SQL을 준비하고 AOutStmt에 문장 핸들을 저장한다.</summary>
-/// <remarks>주의: 매개변수가 없으면 즉시 실행한다. 매개변수가 있으면 첫 SCMY_Step에서 실행하며, 바인딩하지 않은 매개변수는 SQL NULL로 전달한다.</remarks>
-function SCMY_Prepare(ADB: HMySQLDB; ASQL: PWideChar; out AOutStmt: HMySQLStmt): Integer; stdcall; external MySQLDll delayed;
+/// <remarks>주의: 매개변수가 없으면 즉시 실행한다. 매개변수가 있으면 첫 LumiMysql_Step에서 실행하며, 바인딩하지 않은 매개변수는 SQL NULL로 전달한다.</remarks>
+function LumiMysql_Prepare(ADB: HMySQLDB; ASQL: PWideChar; out AOutStmt: HMySQLStmt): Integer; stdcall; external MySQLDll delayed;
 /// <summary>실행이 보류된 문장을 먼저 실행하고 다음 결과 행을 읽어 현재 행으로 설정한다.</summary>
-/// <returns>행을 읽으면 SCMY_ROW, 결과가 없거나 끝났으면 SCMY_DONE, 실행이나 읽기에 실패하면 SCMY_ERROR를 반환한다.</returns>
-function SCMY_Step(AStmt: HMySQLStmt): Integer; stdcall; external MySQLDll delayed;
+/// <returns>행을 읽으면 LumiMysql_ROW, 결과가 없거나 끝났으면 LumiMysql_DONE, 실행이나 읽기에 실패하면 LumiMysql_ERROR를 반환한다.</returns>
+function LumiMysql_Step(AStmt: HMySQLStmt): Integer; stdcall; external MySQLDll delayed;
 /// <summary>준비된 문장을 닫고 결과 메타데이터와 버퍼, 문장 핸들을 해제한다.</summary>
-function SCMY_Finalize(AStmt: HMySQLStmt): Integer; stdcall; external MySQLDll delayed;
-/// <summary>문장을 초기화하고 현재 행을 무효화한다. 매개변수가 있는 문장은 다음 SCMY_Step에서 다시 실행한다.</summary>
+function LumiMysql_Finalize(AStmt: HMySQLStmt): Integer; stdcall; external MySQLDll delayed;
+/// <summary>문장을 초기화하고 현재 행을 무효화한다. 매개변수가 있는 문장은 다음 LumiMysql_Step에서 다시 실행한다.</summary>
 /// <remarks>주의: 매개변수가 없는 문장은 즉시 재실행하므로 데이터 변경도 반복될 수 있다.</remarks>
-function SCMY_Reset(AStmt: HMySQLStmt): Integer; stdcall; external MySQLDll delayed;
+function LumiMysql_Reset(AStmt: HMySQLStmt): Integer; stdcall; external MySQLDll delayed;
 
 { ---- Column Info ---- }
 
 /// <summary>준비된 문장에 저장된 결과 열의 수를 반환한다.</summary>
-/// <remarks>매개변수가 있는 문장의 결과 열 정보는 첫 SCMY_Step에서 실행할 때 구성한다.</remarks>
-function SCMY_ColumnCount(AStmt: HMySQLStmt): Integer; stdcall; external MySQLDll delayed;
+/// <remarks>매개변수가 있는 문장의 결과 열 정보는 첫 LumiMysql_Step에서 실행할 때 구성한다.</remarks>
+function LumiMysql_ColumnCount(AStmt: HMySQLStmt): Integer; stdcall; external MySQLDll delayed;
 /// <summary>0부터 시작하는 ACol 위치의 결과 열 이름을 반환한다.</summary>
-function SCMY_ColumnName(AStmt: HMySQLStmt; ACol: Integer): PWideChar; stdcall; external MySQLDll delayed;
+function LumiMysql_ColumnName(AStmt: HMySQLStmt; ACol: Integer): PWideChar; stdcall; external MySQLDll delayed;
 /// <summary>현재 행에서 0부터 시작하는 ACol의 열 메타데이터를 SCMY 유형 코드로 변환한다.</summary>
-/// <returns>현재 행이나 열이 유효하지 않거나 값이 SQL NULL이면 SCMY_NULL을 반환한다.</returns>
-function SCMY_ColumnType(AStmt: HMySQLStmt; ACol: Integer): Integer; stdcall; external MySQLDll delayed;
+/// <returns>현재 행이나 열이 유효하지 않거나 값이 SQL NULL이면 LumiMysql_NULL을 반환한다.</returns>
+function LumiMysql_ColumnType(AStmt: HMySQLStmt; ACol: Integer): Integer; stdcall; external MySQLDll delayed;
 /// <summary>0부터 시작하는 ACol 위치의 결과 열 유형을 래퍼가 매핑한 SQL 유형 이름으로 반환한다.</summary>
-function SCMY_ColumnDeclType(AStmt: HMySQLStmt; ACol: Integer): PWideChar; stdcall; external MySQLDll delayed;
+function LumiMysql_ColumnDeclType(AStmt: HMySQLStmt; ACol: Integer): PWideChar; stdcall; external MySQLDll delayed;
 /// <summary>현재 행에서 0부터 시작하는 ACol의 텍스트 값을 64비트 정수로 변환한다.</summary>
 /// <returns>현재 행이나 열이 유효하지 않거나 값이 SQL NULL이면 0을 반환한다.</returns>
-function SCMY_ColumnInt64(AStmt: HMySQLStmt; ACol: Integer): Int64; stdcall; external MySQLDll delayed;
+function LumiMysql_ColumnInt64(AStmt: HMySQLStmt; ACol: Integer): Int64; stdcall; external MySQLDll delayed;
 /// <summary>현재 행에서 0부터 시작하는 ACol의 텍스트 값을 배정밀도 실수로 변환한다.</summary>
 /// <returns>현재 행이나 열이 유효하지 않거나 값이 SQL NULL이면 0을 반환한다.</returns>
-function SCMY_ColumnDouble(AStmt: HMySQLStmt; ACol: Integer): Double; stdcall; external MySQLDll delayed;
+function LumiMysql_ColumnDouble(AStmt: HMySQLStmt; ACol: Integer): Double; stdcall; external MySQLDll delayed;
 /// <summary>현재 행에서 0부터 시작하는 ACol의 값을 UTF-16 내부 버퍼 포인터로 반환한다.</summary>
 /// <returns>현재 행이나 열이 유효하지 않거나 값이 SQL NULL이면 nil을 반환한다.</returns>
 /// <remarks>문장을 진행, 초기화 또는 해제하기 전에 문자열을 복사한다.</remarks>
-function SCMY_ColumnText(AStmt: HMySQLStmt; ACol: Integer): PWideChar; stdcall; external MySQLDll delayed;
+function LumiMysql_ColumnText(AStmt: HMySQLStmt; ACol: Integer): PWideChar; stdcall; external MySQLDll delayed;
 /// <summary>현재 행에서 0부터 시작하는 ACol의 원시 결과 버퍼 포인터를 반환한다.</summary>
 /// <returns>현재 행이나 열이 유효하지 않거나 값이 SQL NULL이면 nil을 반환한다.</returns>
-/// <remarks>길이는 SCMY_ColumnBytes로 확인하고, 문장을 진행, 초기화 또는 해제하기 전에 데이터를 복사한다.</remarks>
-function SCMY_ColumnBlob(AStmt: HMySQLStmt; ACol: Integer): Pointer; stdcall; external MySQLDll delayed;
+/// <remarks>길이는 LumiMysql_ColumnBytes로 확인하고, 문장을 진행, 초기화 또는 해제하기 전에 데이터를 복사한다.</remarks>
+function LumiMysql_ColumnBlob(AStmt: HMySQLStmt; ACol: Integer): Pointer; stdcall; external MySQLDll delayed;
 /// <summary>현재 행에서 0부터 시작하는 ACol의 원시 결과 값 길이를 바이트 단위로 반환한다.</summary>
 /// <returns>현재 행이나 열이 유효하지 않거나 값이 SQL NULL이면 0을 반환한다.</returns>
-function SCMY_ColumnBytes(AStmt: HMySQLStmt; ACol: Integer): Integer; stdcall; external MySQLDll delayed;
+function LumiMysql_ColumnBytes(AStmt: HMySQLStmt; ACol: Integer): Integer; stdcall; external MySQLDll delayed;
 /// <summary>현재 행에서 0부터 시작하는 ACol의 값이 SQL NULL이면 1, 값이 있으면 0을 반환한다.</summary>
 /// <returns>현재 행이나 열이 유효하지 않아도 1을 반환한다.</returns>
-function SCMY_ColumnIsNull(AStmt: HMySQLStmt; ACol: Integer): Integer; stdcall; external MySQLDll delayed;
+function LumiMysql_ColumnIsNull(AStmt: HMySQLStmt; ACol: Integer): Integer; stdcall; external MySQLDll delayed;
 
 { ---- Parameter Binding ---- }
 
 /// <summary>준비된 SQL에서 서버가 인식한 물음표 매개변수의 수를 반환한다.</summary>
-function SCMY_BindParamCount(AStmt: HMySQLStmt): Integer; stdcall; external MySQLDll delayed;
+function LumiMysql_BindParamCount(AStmt: HMySQLStmt): Integer; stdcall; external MySQLDll delayed;
 /// <summary>64비트 정수를 십진 문자열로 변환해 1부터 시작하는 AIdx 매개변수에 저장한다.</summary>
-/// <remarks>주의: AIdx가 매개변수 수보다 크면 값을 저장하지 않고 SCMY_OK를 반환한다.</remarks>
-function SCMY_BindInt64(AStmt: HMySQLStmt; AIdx: Integer; AValue: Int64): Integer; stdcall; external MySQLDll delayed;
+/// <remarks>주의: AIdx가 매개변수 수보다 크면 값을 저장하지 않고 LumiMysql_OK를 반환한다.</remarks>
+function LumiMysql_BindInt64(AStmt: HMySQLStmt; AIdx: Integer; AValue: Int64): Integer; stdcall; external MySQLDll delayed;
 /// <summary>배정밀도 실수를 유효 숫자 최대 17자리의 문자열로 변환해 1부터 시작하는 AIdx 매개변수에 저장한다.</summary>
-/// <remarks>주의: AIdx가 매개변수 수보다 크면 값을 저장하지 않고 SCMY_OK를 반환한다.</remarks>
-function SCMY_BindDouble(AStmt: HMySQLStmt; AIdx: Integer; AValue: Double): Integer; stdcall; external MySQLDll delayed;
+/// <remarks>주의: AIdx가 매개변수 수보다 크면 값을 저장하지 않고 LumiMysql_OK를 반환한다.</remarks>
+function LumiMysql_BindDouble(AStmt: HMySQLStmt; AIdx: Integer; AValue: Double): Integer; stdcall; external MySQLDll delayed;
 /// <summary>UTF-16 입력을 UTF-8로 변환해 1부터 시작하는 AIdx 매개변수에 저장한다. nil은 빈 문자열로 저장한다.</summary>
-/// <remarks>주의: AIdx가 매개변수 수보다 크면 값을 저장하지 않고 SCMY_OK를 반환한다.</remarks>
-function SCMY_BindText(AStmt: HMySQLStmt; AIdx: Integer; AValue: PWideChar): Integer; stdcall; external MySQLDll delayed;
+/// <remarks>주의: AIdx가 매개변수 수보다 크면 값을 저장하지 않고 LumiMysql_OK를 반환한다.</remarks>
+function LumiMysql_BindText(AStmt: HMySQLStmt; AIdx: Integer; AValue: PWideChar): Integer; stdcall; external MySQLDll delayed;
 /// <summary>AData에서 ASize 바이트를 복사해 1부터 시작하는 AIdx 매개변수에 저장한다. AData가 nil이거나 ASize가 0 이하면 빈 바이너리 값을 저장한다.</summary>
-/// <remarks>주의: AIdx가 매개변수 수보다 크면 값을 저장하지 않고 SCMY_OK를 반환한다.</remarks>
-function SCMY_BindBlob(AStmt: HMySQLStmt; AIdx: Integer; AData: Pointer; ASize: Integer): Integer; stdcall; external MySQLDll delayed;
+/// <remarks>주의: AIdx가 매개변수 수보다 크면 값을 저장하지 않고 LumiMysql_OK를 반환한다.</remarks>
+function LumiMysql_BindBlob(AStmt: HMySQLStmt; AIdx: Integer; AData: Pointer; ASize: Integer): Integer; stdcall; external MySQLDll delayed;
 /// <summary>1부터 시작하는 AIdx 매개변수에 SQL NULL을 지정한다.</summary>
-/// <remarks>주의: AIdx가 매개변수 수보다 크면 값을 저장하지 않고 SCMY_OK를 반환한다.</remarks>
-function SCMY_BindNull(AStmt: HMySQLStmt; AIdx: Integer): Integer; stdcall; external MySQLDll delayed;
+/// <remarks>주의: AIdx가 매개변수 수보다 크면 값을 저장하지 않고 LumiMysql_OK를 반환한다.</remarks>
+function LumiMysql_BindNull(AStmt: HMySQLStmt; AIdx: Integer): Integer; stdcall; external MySQLDll delayed;
 
 { ---- Transaction ---- }
 
 /// <summary>작업 연결에서 START TRANSACTION을 실행하고 성공하면 트랜잭션 진행 상태를 기록한다.</summary>
-function SCMY_Begin(ADB: HMySQLDB): Integer; stdcall; external MySQLDll delayed;
+function LumiMysql_Begin(ADB: HMySQLDB): Integer; stdcall; external MySQLDll delayed;
 /// <summary>작업 연결에서 COMMIT을 실행하고 래퍼의 트랜잭션 진행 상태를 해제한다.</summary>
 /// <remarks>주의: SQL 실행에 실패해도 래퍼의 트랜잭션 진행 상태는 해제된다.</remarks>
-function SCMY_Commit(ADB: HMySQLDB): Integer; stdcall; external MySQLDll delayed;
+function LumiMysql_Commit(ADB: HMySQLDB): Integer; stdcall; external MySQLDll delayed;
 /// <summary>작업 연결에서 ROLLBACK을 실행하고 래퍼의 트랜잭션 진행 상태를 해제한다.</summary>
 /// <remarks>주의: SQL 실행에 실패해도 래퍼의 트랜잭션 진행 상태는 해제된다.</remarks>
-function SCMY_Rollback(ADB: HMySQLDB): Integer; stdcall; external MySQLDll delayed;
+function LumiMysql_Rollback(ADB: HMySQLDB): Integer; stdcall; external MySQLDll delayed;
 /// <summary>래퍼에 기록된 트랜잭션이 진행 중이면 0을 반환하고, 그 외에는 메타데이터 연결에서 @@autocommit을 조회한다.</summary>
 /// <returns>트랜잭션 진행 중이거나 조회한 자동 커밋 설정이 꺼져 있으면 0을 반환한다. 설정이 켜져 있거나 조회에 실패하면 1을 반환한다.</returns>
 /// <remarks>주의: 작업 연결에서 SQL로 직접 바꾼 트랜잭션이나 자동 커밋 상태는 반영되지 않을 수 있다.</remarks>
-function SCMY_IsAutoCommit(ADB: HMySQLDB): Integer; stdcall; external MySQLDll delayed;
+function LumiMysql_IsAutoCommit(ADB: HMySQLDB): Integer; stdcall; external MySQLDll delayed;
 
 { ---- Interrupt ---- }
 
 /// <summary>메타데이터 연결에서 KILL QUERY를 실행해 작업 연결의 현재 쿼리 취소를 요청한다.</summary>
-function SCMY_Kill(ADB: HMySQLDB): Integer; stdcall; external MySQLDll delayed;
+function LumiMysql_Kill(ADB: HMySQLDB): Integer; stdcall; external MySQLDll delayed;
 
 { ---- Metadata (JSON) ---- }
 
 /// <summary>현재 스키마의 테이블과 뷰 이름 및 유형을 JSON 배열로 ABuf에 쓴다.</summary>
 /// <returns>널 문자를 뺀 전체 UTF-16 코드 단위 수를 반환한다. ABufLen이 부족하면 출력만 잘린다.</returns>
-function SCMY_GetTables(ADB: HMySQLDB; ABuf: PWideChar; ABufLen: Integer): Integer; stdcall; external MySQLDll delayed;
+function LumiMysql_GetTables(ADB: HMySQLDB; ABuf: PWideChar; ABufLen: Integer): Integer; stdcall; external MySQLDll delayed;
 /// <summary>현재 스키마의 ATable 열 이름, 타입, 기본값과 제약 정보를 선언 순서대로 JSON 배열에 담아 ABuf에 쓴다.</summary>
 /// <returns>널 문자를 뺀 전체 UTF-16 코드 단위 수를 반환한다. ABufLen이 부족하면 출력만 잘린다.</returns>
-function SCMY_GetColumns(ADB: HMySQLDB; ATable: PWideChar; ABuf: PWideChar; ABufLen: Integer): Integer; stdcall; external MySQLDll delayed;
+function LumiMysql_GetColumns(ADB: HMySQLDB; ATable: PWideChar; ABuf: PWideChar; ABufLen: Integer): Integer; stdcall; external MySQLDll delayed;
 /// <summary>ATable의 기본 키를 제외한 인덱스 이름, 고유 여부와 구성 열을 JSON 배열로 ABuf에 쓴다.</summary>
 /// <returns>널 문자를 뺀 전체 UTF-16 코드 단위 수를 반환한다. ABufLen이 부족하면 출력만 잘린다.</returns>
-function SCMY_GetIndexes(ADB: HMySQLDB; ATable: PWideChar; ABuf: PWideChar; ABufLen: Integer): Integer; stdcall; external MySQLDll delayed;
+function LumiMysql_GetIndexes(ADB: HMySQLDB; ATable: PWideChar; ABuf: PWideChar; ABufLen: Integer): Integer; stdcall; external MySQLDll delayed;
 /// <summary>ATable의 외래 키별 참조 테이블과 열, 갱신 및 삭제 규칙을 JSON 배열로 ABuf에 쓴다.</summary>
 /// <returns>널 문자를 뺀 전체 UTF-16 코드 단위 수를 반환한다. ABufLen이 부족하면 출력만 잘린다.</returns>
-function SCMY_GetForeignKeys(ADB: HMySQLDB; ATable: PWideChar; ABuf: PWideChar; ABufLen: Integer): Integer; stdcall; external MySQLDll delayed;
+function LumiMysql_GetForeignKeys(ADB: HMySQLDB; ATable: PWideChar; ABuf: PWideChar; ABufLen: Integer): Integer; stdcall; external MySQLDll delayed;
 /// <summary>ATable의 트리거 이름을 JSON 배열로 ABuf에 쓴다. ATable이 nil이거나 비어 있으면 현재 스키마 전체를 조회한다.</summary>
 /// <returns>널 문자를 뺀 전체 UTF-16 코드 단위 수를 반환한다. ABufLen이 부족하면 출력만 잘린다.</returns>
-function SCMY_GetTriggers(ADB: HMySQLDB; ATable: PWideChar; ABuf: PWideChar; ABufLen: Integer): Integer; stdcall; external MySQLDll delayed;
+function LumiMysql_GetTriggers(ADB: HMySQLDB; ATable: PWideChar; ABuf: PWideChar; ABufLen: Integer): Integer; stdcall; external MySQLDll delayed;
 /// <summary>현재 스키마의 데이터와 인덱스 크기 합계, 테이블 수, 문자셋 및 서버 버전을 JSON 객체로 ABuf에 쓴다.</summary>
 /// <returns>널 문자를 뺀 전체 UTF-16 코드 단위 수를 반환한다. ABufLen이 부족하면 출력만 잘린다.</returns>
-function SCMY_GetDBInfo(ADB: HMySQLDB; ABuf: PWideChar; ABufLen: Integer): Integer; stdcall; external MySQLDll delayed;
+function LumiMysql_GetDBInfo(ADB: HMySQLDB; ABuf: PWideChar; ABufLen: Integer): Integer; stdcall; external MySQLDll delayed;
 /// <summary>SHOW CREATE TABLE로 ATable의 테이블 또는 뷰 생성 SQL을 조회해 ABuf에 쓴다.</summary>
 /// <returns>널 문자를 뺀 전체 UTF-16 코드 단위 수를 반환한다. ABufLen이 부족하면 출력만 잘린다.</returns>
-function SCMY_GetTableSQL(ADB: HMySQLDB; ATable: PWideChar; ABuf: PWideChar; ABufLen: Integer): Integer; stdcall; external MySQLDll delayed;
+function LumiMysql_GetTableSQL(ADB: HMySQLDB; ATable: PWideChar; ABuf: PWideChar; ABufLen: Integer): Integer; stdcall; external MySQLDll delayed;
 /// <summary>ATable의 열 정의와 기본값, 키, 생성 열 및 정렬 규칙 정보를 JSON 객체로 ABuf에 쓴다.</summary>
 /// <returns>널 문자를 뺀 전체 UTF-16 코드 단위 수를 반환한다. ABufLen이 부족하면 출력만 잘린다.</returns>
-function SCMY_GetTableInfo(ADB: HMySQLDB; ATable: PWideChar; ABuf: PWideChar; ABufLen: Integer): Integer; stdcall; external MySQLDll delayed;
+function LumiMysql_GetTableInfo(ADB: HMySQLDB; ATable: PWideChar; ABuf: PWideChar; ABufLen: Integer): Integer; stdcall; external MySQLDll delayed;
 
 implementation
 

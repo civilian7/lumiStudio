@@ -49,13 +49,13 @@ initialization
   Descriptions[0].Res := @SCodeEditorDescription; Descriptions[0].Name := 'SCodeEditorDescription';
   Descriptions[1].Res := @SEditorStatusBarDescription; Descriptions[1].Name := 'SEditorStatusBarDescription';
   Descriptions[2].Res := @SHighlighterLibraryDescription; Descriptions[2].Name := 'SHighlighterLibraryDescription';
-  SCRegisterResStrings('Vcl.CodeEditorReg', Descriptions);
+  RegisterLangStrings('Vcl.CodeEditorReg', Descriptions);
 
 finalization
   { the strings live in this package: off the registries before it is unloaded }
   UnregisterComponentDescription(Vcl.TextEditor.CodeEditor.TCodeEditor);
   UnregisterComponentDescription(Vcl.TextEditor.StatusBar.TEditorStatusBar);
   UnregisterComponentDescription(Vcl.TextEditor.HighlighterLibrary.THighlighterLibrary);
-  SCUnregisterResStrings(Descriptions);
+  UnregisterLangStrings(Descriptions);
 
 end.

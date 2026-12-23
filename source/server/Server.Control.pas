@@ -94,7 +94,7 @@ begin
   FPipe.OnMessage :=
     procedure(const AConnection: UInt64; const AData: TBytes)
     begin
-      FPipe.Send(AConnection, AnswerTo(SCIpcBytesToText(AData)));
+      FPipe.Send(AConnection, AnswerTo(IpcBytesToText(AData)));
     end;
   FPipe.Start;
 end;
@@ -171,7 +171,7 @@ end;
 { APipe: open while the state is csThere. As long as it is, nobody else can take the name }
 function OpenSupervisor(const AConfigFile: string; out APipe: THandle): TControlState;
 begin
-  var PipeName := SC_IPC_PIPE_PREFIX + SupervisorPipe(AConfigFile);
+  var PipeName := IPC_PIPE_PREFIX + SupervisorPipe(AConfigFile);
   var Deadline := GetTickCount64 + 5000;
   repeat
     APipe := CreateFile(PChar(PipeName), GENERIC_READ or GENERIC_WRITE, 0, nil, OPEN_EXISTING, 0, 0);
@@ -229,7 +229,7 @@ begin
   Pipe.OnMessage :=
     procedure(const AData: TBytes)
     begin
-      Text := SCIpcBytesToText(AData);
+      Text := IpcBytesToText(AData);
       Answered.SetEvent;
     end;
   { it ended instead of answering }

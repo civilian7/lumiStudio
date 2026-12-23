@@ -202,7 +202,7 @@ begin
   end;
 
   // 배경은 테마 기반(반투명), 테두리·글자색은 범례 전용 설정(CSS .legend 로 조정 가능).
-  var LBg := SCArgb((AFigure.Layout.PaperColor.Value and $00FFFFFF) or $E6000000);   // 반투명 배경
+  var LBg := Argb((AFigure.Layout.PaperColor.Value and $00FFFFFF) or $E6000000);   // 반투명 배경
   var LBorder := AFigure.Layout.LegendBorderColor;
   var LText := AFigure.Layout.LegendColor;
 

@@ -12,7 +12,7 @@ uses
 {$ENDREGION}
 
 /// <summary>두 색을 T 비율로 채널별 선형 보간한다. T 는 0..1 로 클램프된다.</summary>
-function LerpColor(A, B: TChartColor; T: Double): TChartColor;
+function LerpChartColor(A, B: TChartColor; T: Double): TChartColor;
 /// <summary>visualMap 에서 포인트별 색을 만든다. visualMap 이 없거나 실패하면 nil.</summary>
 function ParseVisualMapColors(ARoot: TJsonObject; ADataArr: TJsonArray; const AFallback: TArray<Double>): TArray<TChartColor>;
 /// <summary>visualMap inRange.symbolSize 에서 포인트별 마커 지름을 만든다. 없으면 nil.</summary>
@@ -59,7 +59,7 @@ begin
   end;
 end;
 
-function LerpColor(A, B: TChartColor; T: Double): TChartColor;
+function LerpChartColor(A, B: TChartColor; T: Double): TChartColor;
 begin
   var LT := Max(0.0, Min(1.0, T));
   var LA := A;
@@ -68,7 +68,7 @@ begin
   var LR := Round(LA.R + (Integer(LB.R) - Integer(LA.R)) * LT);
   var LG := Round(LA.G + (Integer(LB.G) - Integer(LA.G)) * LT);
   var LBl := Round(LA.B + (Integer(LB.B) - Integer(LA.B)) * LT);
-  Result := SCArgb((Cardinal(LAlpha) shl 24) or (Cardinal(LR) shl 16) or (Cardinal(LG) shl 8) or Cardinal(LBl));
+  Result := Argb((Cardinal(LAlpha) shl 24) or (Cardinal(LR) shl 16) or (Cardinal(LG) shl 8) or Cardinal(LBl));
 end;
 
 // visualMap(piecewise/continuous) → 포인트별 색. 실패/미존재 시 nil.
@@ -125,7 +125,7 @@ begin
   var LPieces := JArrOrNil(LVM, 'pieces');
   if LPieces <> nil then
   begin
-    var LOut := ParseColor(JStrOrDef(LVM, 'outOfRange.color', '#999999'), SCArgb($FF999999));
+    var LOut := ParseColor(JStrOrDef(LVM, 'outOfRange.color', '#999999'), Argb($FF999999));
     for var I := 0 to High(LValues) do
     begin
       Result[I] := LOut;
@@ -170,7 +170,7 @@ begin
 
         if LOk then
         begin
-          Result[I] := ParseColor(JStrOrDef(LPc, 'color', '#5470c6'), SCArgb($FF5470C6));
+          Result[I] := ParseColor(JStrOrDef(LPc, 'color', '#5470c6'), Argb($FF5470C6));
           Break;
         end;
       end;
@@ -196,7 +196,7 @@ begin
       begin
         if not (LColArr.Values[C].Typ in [jdtArray, jdtObject]) then
         begin
-          LColors[LNc] := ParseColor(LColArr.Values[C].Value, SCArgb($FF5470C6));
+          LColors[LNc] := ParseColor(LColArr.Values[C].Value, Argb($FF5470C6));
           Inc(LNc);
         end;
       end;
@@ -207,7 +207,7 @@ begin
 
   if Length(LColors) = 0 then
   begin
-    LColors := [SCArgb($FF313695), SCArgb($FFA50026)];   // 기본 파랑→빨강
+    LColors := [Argb($FF313695), Argb($FFA50026)];   // 기본 파랑→빨강
   end;
 
   if Length(LColors) = 1 then
@@ -254,7 +254,7 @@ begin
     end
     else
     begin
-      Result[I] := LerpColor(LColors[LIdx], LColors[LIdx + 1], LPos - LIdx);
+      Result[I] := LerpChartColor(LColors[LIdx], LColors[LIdx + 1], LPos - LIdx);
     end;
   end;
 end;
@@ -451,7 +451,7 @@ begin
       LBand.XMax := LV + 0.5;
     end;
 
-    LBand.Color := ParseColor(JStrOrDef(LPc, 'color', '#5470c6'), SCArgb($FF5470C6));
+    LBand.Color := ParseColor(JStrOrDef(LPc, 'color', '#5470c6'), Argb($FF5470C6));
     Result := Result + [LBand];
   end;
 end;
@@ -546,7 +546,7 @@ begin
     end;
 
     var LPiece: TChartVisualMapPiece;
-    LPiece.Color := ParseColor(JStrOrDef(LPc, 'color', '#5470c6'), SCArgb($FF5470C6));
+    LPiece.Color := ParseColor(JStrOrDef(LPc, 'color', '#5470c6'), Argb($FF5470C6));
     LPiece.Text := LText;
     Result := Result + [LPiece];
   end;
@@ -602,7 +602,7 @@ begin
     LG.RotationDeg := LRot;
     LG.FontSize := JNumOrDef(LStyle, 'fontSize', 12);
     LG.FontBold := JStrOrDef(LStyle, 'fontWeight', '') = 'bold';
-    LG.Color := ParseColor(JStrOrDef(LStyle, 'fill', '#333333'), SCArgb($FF333333));
+    LG.Color := ParseColor(JStrOrDef(LStyle, 'fill', '#333333'), Argb($FF333333));
     // 불투명도 — style.opacity(또는 요소 opacity), 기본 1.
     LG.Opacity := JNumOrDef(LStyle, 'opacity', JNumOrDef(LItem, 'opacity', 1));
 
@@ -636,15 +636,15 @@ begin
     if LType = 'group' then
     begin
       LG.HasBg := True;
-      LG.BgColor := SCArgb($FFBDBDBD);   // 회색 리본
-      LG.BorderColor := SCArgb($00000000);
-      LG.Color := SCArgb($FFFFFFFF);
+      LG.BgColor := Argb($FFBDBDBD);   // 회색 리본
+      LG.BorderColor := Argb($00000000);
+      LG.Color := Argb($FFFFFFFF);
     end
     else
     begin
       LG.HasBg := True;
-      LG.BgColor := SCArgb($F5FFFFFF);   // 반투명 흰 배경
-      LG.BorderColor := SCArgb($FFCCCCCC);
+      LG.BgColor := Argb($F5FFFFFF);   // 반투명 흰 배경
+      LG.BorderColor := Argb($FFCCCCCC);
     end;
 
     LResult := LResult + [LG];

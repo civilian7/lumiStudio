@@ -379,8 +379,8 @@ begin
   var LOld := CommandCaption(FCommand);
   var LOldIcon := CommandIcon(FCommand);
   FCommand := AValue;
-  SCApplyDefaultCaption(Self, LOld, CommandCaption(FCommand));
-  SCApplyDefaultIcon(Self, LOldIcon, CommandIcon(FCommand));
+  ApplyDefaultCaption(Self, LOld, CommandCaption(FCommand));
+  ApplyDefaultIcon(Self, LOldIcon, CommandIcon(FCommand));
 end;
 
 function TGridAction.ResolveCommand(ATarget: TObject): TCommand;
@@ -430,10 +430,10 @@ end;
 class function TGridAction.Bind(AClient: TObject; AGrid: TCustomGrid;
   ACommand: TGridActionCommand): TGridAction;
 begin
-  Result := TGridAction.Create(SCActionOwner(AClient, AGrid));
+  Result := TGridAction.Create(ActionOwner(AClient, AGrid));
   Result.Control := AGrid;
   Result.Command := ACommand;
-  SCLinkAction(AClient, Result);
+  LinkAction(AClient, Result);
 end;
 
 {$ENDREGION}

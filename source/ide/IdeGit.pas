@@ -204,7 +204,7 @@ end;
 procedure TIdeGit.NewBranchClick(ASender: TObject);
 begin
   var Name := '';
-  if SCInputQuery(DialogCaption(SRes(@SGitNewBranch)), SRes(@SGitBranchName), Name) then
+  if InputQuery(DialogCaption(SRes(@SGitNewBranch)), SRes(@SGitBranchName), Name) then
     SwitchBranch(Name, True);
 end;
 
@@ -692,7 +692,7 @@ begin
   Shell.SaveAll;
   { a commit that failed (a hook, no name set): what git said, and the message again }
   var Message := '';
-  while SCInputQueryMulti(SRes(@SGitCommit), SRes(@SGitMessage), Message) do
+  while InputQueryMulti(SRes(@SGitCommit), SRes(@SGitMessage), Message) do
   begin
     if (Trim(Message) = '') or GitCommit(Message) then
       Break;

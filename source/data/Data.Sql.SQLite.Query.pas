@@ -41,10 +41,10 @@ type
 
     /// <summary>방금 끝난 문이 직접 바꾼 행 수. 아무 행도 바꾸지 않았으면 0.</summary>
     /// <param name="ADB">문을 실행한 연결</param>
-    /// <param name="ATotalBefore">문을 준비하기 전에 읽은 <c>SCSQL_TotalChanges</c></param>
+    /// <param name="ATotalBefore">문을 준비하기 전에 읽은 <c>LumiSqlite_TotalChanges</c></param>
     /// <returns>바꾼 행 수(트리거가 바꾼 행은 빼고 센다)</returns>
     /// <remarks>
-    ///   주의: <c>SCSQL_Changes</c> 만 보면 SELECT·DDL 이 앞 문(UPDATE 등)의 수를 이어받는다 — 그 값은
+    ///   주의: <c>LumiSqlite_Changes</c> 만 보면 SELECT·DDL 이 앞 문(UPDATE 등)의 수를 이어받는다 — 그 값은
     ///   행을 바꾸는 문이 끝날 때만 갱신된다. 누적값이 그대로면 이 문은 아무 행도 바꾸지 않은 것이다.
     /// </remarks>
     class function StatementChanges(ADB: HSQLiteDB; ATotalBefore: Int64): Integer; static;
@@ -63,12 +63,12 @@ uses
 {$REGION 'TSQLiteQuery'}
 class function TSQLiteQuery.StatementChanges(ADB: HSQLiteDB; ATotalBefore: Int64): Integer;
 begin
-  if SCSQL_TotalChanges(ADB) = ATotalBefore then
+  if LumiSqlite_TotalChanges(ADB) = ATotalBefore then
   begin
     Exit(0);
   end;
 
-  Result := SCSQL_Changes(ADB);
+  Result := LumiSqlite_Changes(ADB);
 end;
 
 class function TSQLiteQuery.Execute(ADB: HSQLiteDB; const ASQL: string): TQueryResult;
@@ -85,7 +85,7 @@ var
 begin
   Result := TQueryResult.Create;
   LSW := TStopwatch.StartNew;
-  var LTotalBefore := SCSQL_TotalChanges(ADB);
+  var LTotalBefore := LumiSqlite_TotalChanges(ADB);
 
   { BLOB Lazy 로드 인프라 — 단일 테이블 SELECT 면 rowid 컬럼 자동 부가.
     실패 시 RowIdColIdx = -1 (Lazy 불가, 안전 폴백). }
@@ -97,39 +97,39 @@ begin
     LFinalSQL := ASQL;
 
   try
-    LRC := SCSQL_PreparePrimary(ADB, PWideChar(LFinalSQL), LStmt, nil);
-    if LRC <> SCSQL_OK then
+    LRC := LumiSqlite_PreparePrimary(ADB, PWideChar(LFinalSQL), LStmt, nil);
+    if LRC <> LumiSqlite_OK then
     begin
       { rowid 부가 변환이 SQL 파서를 깨뜨릴 가능성 — 원본 SQL 로 재시도. }
       if LFinalSQL <> ASQL then
       begin
         LFinalSQL := ASQL;
         LSourceTable := '';
-        LRC := SCSQL_PreparePrimary(ADB, PWideChar(LFinalSQL), LStmt, nil);
+        LRC := LumiSqlite_PreparePrimary(ADB, PWideChar(LFinalSQL), LStmt, nil);
       end;
     end;
 
-    if LRC <> SCSQL_OK then
+    if LRC <> LumiSqlite_OK then
     begin
-      Result.ErrorMessage := SCSQL_GetErrorMessage(ADB);
+      Result.ErrorMessage := LumiSqlite_GetErrorMessage(ADB);
       Exit;
     end;
 
     try
-      LColCount := SCSQL_ColumnCount(LStmt);
+      LColCount := LumiSqlite_ColumnCount(LStmt);
 
       { 컬럼 정보 수집 }
       var LCols: TArray<TResultColumn>;
       SetLength(LCols, LColCount);
       for var I := 0 to LColCount - 1 do
       begin
-        LText := SCSQL_ColumnName(LStmt, I);
+        LText := LumiSqlite_ColumnName(LStmt, I);
         if LText <> nil then
           LCols[I].Name := LText
         else
           LCols[I].Name := Format('col%d', [I]);
 
-        LText := SCSQL_ColumnDeclType(LStmt, I);
+        LText := LumiSqlite_ColumnDeclType(LStmt, I);
         if LText <> nil then
           LCols[I].DeclType := LText
         else
@@ -155,31 +155,31 @@ begin
       { 행 데이터 페치 }
       while True do
       begin
-        LRC := SCSQL_Step(LStmt);
-        if LRC = SCSQL_DONE then
+        LRC := LumiSqlite_Step(LStmt);
+        if LRC = LumiSqlite_DONE then
           Break;
 
-        if LRC <> SCSQL_ROW then
+        if LRC <> LumiSqlite_ROW then
         begin
-          Result.ErrorMessage := SCSQL_GetErrorMessage(ADB);
+          Result.ErrorMessage := LumiSqlite_GetErrorMessage(ADB);
           Exit;
         end;
 
         SetLength(LRow, LColCount);
         for var I := 0 to LColCount - 1 do
         begin
-          LColType := SCSQL_ColumnType(LStmt, I);
-          if LColType = SCSQL_NULL then
-            LRow[I] := SC_NULL_MARKER
+          LColType := LumiSqlite_ColumnType(LStmt, I);
+          if LColType = LumiSqlite_NULL then
+            LRow[I] := NULL_MARKER
           else
-          if LColType = SCSQL_BLOB then
+          if LColType = LumiSqlite_BLOB then
           begin
             { 실제 저장 타입(LColType)만으로 분기. SQLite 의 동적 타입 특성상
               DeclType 가 'BLOB' 이어도 실제 값은 TEXT/INT 일 수 있으므로
               DeclType 기반 추가 조건은 두지 않는다(비-BLOB 값을 '(BLOB)' 로 가림 방지).
               파라미터 버전과 동일한 분기. }
-            var LBlobPtr := SCSQL_ColumnBlob(LStmt, I);
-            var LBlobSize := SCSQL_ColumnBytes(LStmt, I);
+            var LBlobPtr := LumiSqlite_ColumnBlob(LStmt, I);
+            var LBlobSize := LumiSqlite_ColumnBytes(LStmt, I);
             if (LBlobPtr <> nil) and (LBlobSize > 0) then
             begin
               LRow[I] := Format('(BLOB %s)', [FormatHumanBytes(LBlobSize)]);
@@ -190,7 +190,7 @@ begin
               LBlob.SourceTable := LSourceTable;
               LBlob.SourceColumn := LCols[I].Name;
               if (LRowIdColIdx >= 0) and (LSourceTable <> '') then
-                LBlob.RowKey := IntToStr(SCSQL_ColumnInt64(LStmt, LRowIdColIdx))
+                LBlob.RowKey := IntToStr(LumiSqlite_ColumnInt64(LStmt, LRowIdColIdx))
               else
                 LBlob.RowKey := '';
 
@@ -208,7 +208,7 @@ begin
           end
           else
           begin
-            LText := SCSQL_ColumnText(LStmt, I);
+            LText := LumiSqlite_ColumnText(LStmt, I);
             if LText <> nil then
               LRow[I] := LText
             else
@@ -222,7 +222,7 @@ begin
       Result.Changes := StatementChanges(ADB, LTotalBefore);
       Result.Success := True;
     finally
-      SCSQL_Finalize(LStmt);
+      LumiSqlite_Finalize(LStmt);
     end;
   finally
     LSW.Stop;
@@ -239,7 +239,7 @@ var
 begin
   Result := TQueryResult.Create;
   var LSW := TStopwatch.StartNew;
-  var LTotalBefore := SCSQL_TotalChanges(ADB);
+  var LTotalBefore := LumiSqlite_TotalChanges(ADB);
 
   { BLOB Lazy 인프라 — 단일 테이블 SELECT 면 rowid 컬럼 자동 부가. }
   LSourceTable := '';
@@ -250,82 +250,82 @@ begin
     LFinalSQL := ASQL;
 
   try
-    LRC := SCSQL_PreparePrimary(ADB, PWideChar(LFinalSQL), LStmt, nil);
-    if LRC <> SCSQL_OK then
+    LRC := LumiSqlite_PreparePrimary(ADB, PWideChar(LFinalSQL), LStmt, nil);
+    if LRC <> LumiSqlite_OK then
     begin
       if LFinalSQL <> ASQL then
       begin
         LFinalSQL := ASQL;
         LSourceTable := '';
-        LRC := SCSQL_PreparePrimary(ADB, PWideChar(LFinalSQL), LStmt, nil);
+        LRC := LumiSqlite_PreparePrimary(ADB, PWideChar(LFinalSQL), LStmt, nil);
       end;
     end;
 
-    if LRC <> SCSQL_OK then
+    if LRC <> LumiSqlite_OK then
     begin
-      Result.ErrorMessage := SCSQL_GetErrorMessage(ADB);
+      Result.ErrorMessage := LumiSqlite_GetErrorMessage(ADB);
       Exit;
     end;
 
     try
       { 파라미터 개수 검증 — AParams 길이가 statement 의 플레이스홀더 개수와
         다르면 인덱스 범위 초과/누락 바인딩으로 조용히 잘못된 데이터가 실행된다. }
-      if Length(AParams) <> SCSQL_BindParamCount(LStmt) then
+      if Length(AParams) <> LumiSqlite_BindParamCount(LStmt) then
       begin
         Result.ErrorMessage := Format(
           '파라미터 개수 불일치: 전달 %d개, 필요 %d개',
-          [Length(AParams), SCSQL_BindParamCount(LStmt)]);
+          [Length(AParams), LumiSqlite_BindParamCount(LStmt)]);
         Exit;
       end;
 
       { 파라미터 바인딩 — Kind 별 디스패치. pkText 가 기본이며 빈 문자열은 빈 텍스트.
         명시적 NULL 은 FromNull 로 Kind=pkNull. BLOB/Int/Float/DateTime 은 native 바인딩.
-        각 Bind 의 RC 를 검사해 실패 시(SCSQL_RANGE/SCSQL_NOMEM 등) 즉시 중단한다 —
+        각 Bind 의 RC 를 검사해 실패 시(LumiSqlite_RANGE/LumiSqlite_NOMEM 등) 즉시 중단한다 —
         검사하지 않으면 NULL/이전값으로 잘못된 쿼리가 성공으로 은폐된다. }
       for var I := 0 to High(AParams) do
       begin
         LParamIdx := I + 1;
         case AParams[I].Kind of
           pkNull:
-            LRC := SCSQL_BindNull(LStmt, LParamIdx);
+            LRC := LumiSqlite_BindNull(LStmt, LParamIdx);
           pkInteger, pkBoolean:
-            LRC := SCSQL_BindInt64(LStmt, LParamIdx, AParams[I].IntValue);
+            LRC := LumiSqlite_BindInt64(LStmt, LParamIdx, AParams[I].IntValue);
           pkFloat:
-            LRC := SCSQL_BindDouble(LStmt, LParamIdx, AParams[I].FloatValue);
+            LRC := LumiSqlite_BindDouble(LStmt, LParamIdx, AParams[I].FloatValue);
           pkBlob:
             // 주의: 빈 바이트는 NULL 이 아니라 길이 0 인 BLOB 이다(NULL 은 pkNull).
             if Length(AParams[I].BlobData) > 0 then
-              LRC := SCSQL_BindBlob(LStmt, LParamIdx, @AParams[I].BlobData[0], Length(AParams[I].BlobData))
+              LRC := LumiSqlite_BindBlob(LStmt, LParamIdx, @AParams[I].BlobData[0], Length(AParams[I].BlobData))
             else
-              LRC := SCSQL_BindBlob(LStmt, LParamIdx, nil, 0);
+              LRC := LumiSqlite_BindBlob(LStmt, LParamIdx, nil, 0);
           pkDateTime, pkText:
-            LRC := SCSQL_BindText(LStmt, LParamIdx, PWideChar(AParams[I].Value));
+            LRC := LumiSqlite_BindText(LStmt, LParamIdx, PWideChar(AParams[I].Value));
         else
-          LRC := SCSQL_OK;
+          LRC := LumiSqlite_OK;
         end;
 
-        if LRC <> SCSQL_OK then
+        if LRC <> LumiSqlite_OK then
         begin
           Result.ErrorMessage := Format('파라미터 %d 바인딩 실패 (RC=%d): %s',
-            [LParamIdx, LRC, SCSQL_GetErrorMessage(ADB)]);
+            [LParamIdx, LRC, LumiSqlite_GetErrorMessage(ADB)]);
           Exit;
         end;
       end;
 
-      var LColCount := SCSQL_ColumnCount(LStmt);
+      var LColCount := LumiSqlite_ColumnCount(LStmt);
 
       { 컬럼 정보 }
       var LCols: TArray<TResultColumn>;
       SetLength(LCols, LColCount);
       for var I := 0 to LColCount - 1 do
       begin
-        var LName := SCSQL_ColumnName(LStmt, I);
+        var LName := LumiSqlite_ColumnName(LStmt, I);
         if LName <> nil then
           LCols[I].Name := LName
         else
           LCols[I].Name := Format('col%d', [I]);
 
-        var LDeclType := SCSQL_ColumnDeclType(LStmt, I);
+        var LDeclType := LumiSqlite_ColumnDeclType(LStmt, I);
         if LDeclType <> nil then
           LCols[I].DeclType := LDeclType
         else
@@ -349,18 +349,18 @@ begin
       { 행 데이터 }
       while True do
       begin
-        LRC := SCSQL_Step(LStmt);
-        if LRC = SCSQL_DONE then
+        LRC := LumiSqlite_Step(LStmt);
+        if LRC = LumiSqlite_DONE then
         begin
           Break;
         end;
 
-        if LRC <> SCSQL_ROW then
+        if LRC <> LumiSqlite_ROW then
         begin
           { Step 오류 — 파라미터 없는 버전과 동일하게 Exit 하여
             아래의 Result.Success := True 대입을 건너뛴다.
             finally 가 Finalize 처리. }
-          Result.ErrorMessage := SCSQL_GetErrorMessage(ADB);
+          Result.ErrorMessage := LumiSqlite_GetErrorMessage(ADB);
           Exit;
         end;
 
@@ -368,14 +368,14 @@ begin
         SetLength(LRow, LColCount);
         for var I := 0 to LColCount - 1 do
         begin
-          var LColType := SCSQL_ColumnType(LStmt, I);
-          if LColType = SCSQL_NULL then
-            LRow[I] := SC_NULL_MARKER
+          var LColType := LumiSqlite_ColumnType(LStmt, I);
+          if LColType = LumiSqlite_NULL then
+            LRow[I] := NULL_MARKER
           else
-          if LColType = SCSQL_BLOB then
+          if LColType = LumiSqlite_BLOB then
           begin
-            var LBlobPtr := SCSQL_ColumnBlob(LStmt, I);
-            var LBlobSize := SCSQL_ColumnBytes(LStmt, I);
+            var LBlobPtr := LumiSqlite_ColumnBlob(LStmt, I);
+            var LBlobSize := LumiSqlite_ColumnBytes(LStmt, I);
             if (LBlobPtr <> nil) and (LBlobSize > 0) then
             begin
               LRow[I] := Format('(BLOB %s)', [FormatHumanBytes(LBlobSize)]);
@@ -386,7 +386,7 @@ begin
               LBlob.SourceTable := LSourceTable;
               LBlob.SourceColumn := LCols[I].Name;
               if (LRowIdColIdx >= 0) and (LSourceTable <> '') then
-                LBlob.RowKey := IntToStr(SCSQL_ColumnInt64(LStmt, LRowIdColIdx))
+                LBlob.RowKey := IntToStr(LumiSqlite_ColumnInt64(LStmt, LRowIdColIdx))
               else
                 LBlob.RowKey := '';
 
@@ -402,7 +402,7 @@ begin
           end
           else
           begin
-            var LText := SCSQL_ColumnText(LStmt, I);
+            var LText := LumiSqlite_ColumnText(LStmt, I);
             if LText <> nil then
               LRow[I] := LText
             else
@@ -415,7 +415,7 @@ begin
       Result.Changes := StatementChanges(ADB, LTotalBefore);
       Result.Success := True;
     finally
-      SCSQL_Finalize(LStmt);
+      LumiSqlite_Finalize(LStmt);
     end;
   finally
     LSW.Stop;

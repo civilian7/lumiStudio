@@ -61,7 +61,7 @@ type
   public
     /// <summary>표를 짓는다. 배열 넷은 줄 수만큼. 숨은 줄(접힘)은 행이 없다.</summary>
     /// <param name="ALineLengths">줄마다 글자 수.</param>
-    /// <param name="ABreaks">줄마다 <c>SCWrapBreaks</c> 결과(nil = 한 행).</param>
+    /// <param name="ABreaks">줄마다 <c>WrapBreaks</c> 결과(nil = 한 행).</param>
     /// <param name="AIndents">줄마다 이어지는 행 들여쓰기(px).</param>
     /// <param name="AHidden">줄마다 숨김 여부.</param>
     procedure Build(const ALineLengths: TArray<Integer>; const ABreaks: TArray<TArray<Integer>>;
@@ -98,9 +98,9 @@ type
 /// <param name="AIndentPx">이어지는 행 들여쓰기(px) — 그 행 한도는 AMaxWidth - AIndentPx.</param>
 /// <remarks>공백 뒤·한자/가나 사이에서 끊고, 끊을 자리가 없으면 글자 단위. 결합 문자·서로게이트 쌍은 쪼개지
 ///   않는다. 한 행에는 최소 한 클러스터.</remarks>
-function SCWrapBreaks(const AText: string; const AOffsets: TArray<Integer>; const AMaxWidth, AIndentPx: Integer): TArray<Integer>;
+function WrapBreaks(const AText: string; const AOffsets: TArray<Integer>; const AMaxWidth, AIndentPx: Integer): TArray<Integer>;
 /// <summary>이어지는 행 들여쓰기 — 앞 공백·탭의 폭. 한도의 절반을 넘으면 0.</summary>
-function SCWrapIndent(const AText: string; const AOffsets: TArray<Integer>; const AMaxWidth: Integer): Integer;
+function WrapIndent(const AText: string; const AOffsets: TArray<Integer>; const AMaxWidth: Integer): Integer;
 /// <summary>줄별 기록을 새 줄 수에 맞춘다 — 앞 <paramref name="APrefix"/> 개와 뒤 <paramref name="ASuffix"/> 개는
 ///   그대로 두고(뒤쪽은 새 끝으로 옮긴다) 그 사이는 빈 기록으로 바꾼다.</summary>
 /// <param name="ASlots">줄별 기록. 길이는 옛 줄 수.</param>
@@ -108,7 +108,7 @@ function SCWrapIndent(const AText: string; const AOffsets: TArray<Integer>; cons
 /// <param name="ASuffix">뒤에서부터 그대로인 줄 수. APrefix + ASuffix 는 옛·새 줄 수를 넘지 않는다.</param>
 /// <param name="ANewCount">새 줄 수.</param>
 /// <remarks>뒤쪽은 비트째 옮긴다 — 기록마다 참조를 늘렸다 줄이지 않으므로 줄 수가 아니라 옮기는 바이트에만 비례한다.</remarks>
-procedure SCSpliceWrapSlots(var ASlots: TArray<TWrapLineSlot>; const APrefix, ASuffix, ANewCount: Integer);
+procedure SpliceWrapSlots(var ASlots: TArray<TWrapLineSlot>; const APrefix, ASuffix, ANewCount: Integer);
 
 implementation
 
@@ -160,7 +160,7 @@ begin
   Result := Result and IsClusterStart(AText, AIndex);
 end;
 
-function SCWrapBreaks(const AText: string; const AOffsets: TArray<Integer>; const AMaxWidth, AIndentPx: Integer): TArray<Integer>;
+function WrapBreaks(const AText: string; const AOffsets: TArray<Integer>; const AMaxWidth, AIndentPx: Integer): TArray<Integer>;
 begin
   Result := nil;
   var LLength := Length(AText);
@@ -234,7 +234,7 @@ begin
   end;
 end;
 
-function SCWrapIndent(const AText: string; const AOffsets: TArray<Integer>; const AMaxWidth: Integer): Integer;
+function WrapIndent(const AText: string; const AOffsets: TArray<Integer>; const AMaxWidth: Integer): Integer;
 begin
   var LCount := 0;
   while (LCount < Length(AText)) and ((AText[LCount + 1] = ' ') or (AText[LCount + 1] = #9)) do
@@ -249,7 +249,7 @@ begin
   end;
 end;
 
-procedure SCSpliceWrapSlots(var ASlots: TArray<TWrapLineSlot>; const APrefix, ASuffix, ANewCount: Integer);
+procedure SpliceWrapSlots(var ASlots: TArray<TWrapLineSlot>; const APrefix, ASuffix, ANewCount: Integer);
 begin
   var LOldCount := Length(ASlots);
   for var I := APrefix to LOldCount - ASuffix - 1 do

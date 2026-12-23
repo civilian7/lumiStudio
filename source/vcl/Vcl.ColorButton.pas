@@ -37,7 +37,7 @@ const
 type
   /// <summary>팔레트에서 색을 골랐을 때(또는 미리 볼 때) 불리는 이벤트.</summary>
   TColorSelectEvent = procedure(ASender: TObject; AColor: TColor) of object;
-  /// <summary><see cref="TColorSelectEvent"/> 와 같은 인자의 익명 메서드 — <see cref="SCEvent"/> 로 건다.</summary>
+  /// <summary><see cref="TColorSelectEvent"/> 와 같은 인자의 익명 메서드 — <see cref="MapEvent"/> 로 건다.</summary>
   TColorSelectProc = reference to procedure(ASender: TObject; AColor: TColor);
 
   /// <summary>
@@ -323,7 +323,7 @@ type
 /// <param name="AOwner">람다를 쥔 어댑터의 주인 — 보통 팔레트 자신. 주인이 해제될 때 람다도 풀린다.</param>
 /// <param name="AProc">부를 람다.</param>
 /// <returns>이벤트 프로퍼티에 대입할 메서드 포인터.</returns>
-function SCEvent(AOwner: TComponent; const AProc: TColorSelectProc): TColorSelectEvent; overload;
+function MapEvent(AOwner: TComponent; const AProc: TColorSelectProc): TColorSelectEvent; overload;
 
 implementation
 
@@ -331,7 +331,7 @@ implementation
 uses
   Vcl.Clipbrd,
   Vcl.ButtonRender,
-  Vcl.ControlEvents,         { SCEventCheckOwner }
+  Vcl.ControlEvents,         { MapEventCheckOwner }
   Vcl.Style,
   Vcl.Svg,
   Vcl.UIAutomation,   { UIA_ValueValuePropertyId }
@@ -378,7 +378,7 @@ begin
 end;
 
 type
-  { 람다 하나를 쥐고 TColorSelectEvent 로 내놓는 어댑터 — Vcl.ControlEvents.SCEvent 와 같은 짜임(주인과 함께 해제). }
+  { 람다 하나를 쥐고 TColorSelectEvent 로 내놓는 어댑터 — Vcl.ControlEvents.MapEvent 와 같은 짜임(주인과 함께 해제). }
   TColorSelectAdapter = class(TComponent)
   public
     Proc: TColorSelectProc;
@@ -392,12 +392,12 @@ begin
   LProc(ASender, AColor);
 end;
 
-function SCEvent(AOwner: TComponent; const AProc: TColorSelectProc): TColorSelectEvent;
+function MapEvent(AOwner: TComponent; const AProc: TColorSelectProc): TColorSelectEvent;
 begin
   Result := nil;
   if Assigned(AProc) then
   begin
-    SCEventCheckOwner(AOwner);
+    MapEventCheckOwner(AOwner);
     var LAdapter := TColorSelectAdapter.Create(AOwner);
     LAdapter.Proc := AProc;
     Result := LAdapter.Invoke;
@@ -695,7 +695,7 @@ begin
   if FHoverIndex >= 0 then
   begin
     FHoverIndex := -1;
-    ChangeHotPart(SCNoPart);
+    ChangeHotPart(NO_PART);
     Invalidate;
   end;
 end;
@@ -762,7 +762,7 @@ begin
   if LIdx <> FHoverIndex then
   begin
     FHoverIndex := LIdx;
-    ChangeHotPart(LIdx);   { 항목 인덱스가 곧 부분 ID — "없음"인 -1 이 SCNoPart 와 맞는다 }
+    ChangeHotPart(LIdx);   { 항목 인덱스가 곧 부분 ID — "없음"인 -1 이 NO_PART 와 맞는다 }
     Invalidate;
   end;
 end;
@@ -780,15 +780,15 @@ begin
   var LStyle := ResolvedStyle(ssNormal);
 
   var LBgCol: TColor;
-  if SCResolveColor(LStyle.Bg, Theme('bg'), LBgCol) then
+  if ResolveStyleColor(LStyle.Bg, Theme('bg'), LBgCol) then
   begin
     D2D.Clear(LBgCol);
   end;
 
   var LBorderCol: TColor;
-  if SCResolveColor(LStyle.BorderColor, Theme('border'), LBorderCol) then
+  if ResolveStyleColor(LStyle.BorderColor, Theme('border'), LBorderCol) then
   begin
-    D2D.DrawRoundRectOutline(ClientRect, SCControlRadius(LStyle.Radius, FCurrentPPI), LBorderCol, 0.8);
+    D2D.DrawRoundRectOutline(ClientRect, ControlRadius(LStyle.Radius, FCurrentPPI), LBorderCol, 0.8);
   end;
 
   { ── 스와치 그리드 ── }
@@ -1092,7 +1092,7 @@ end;
 {$REGION 'TColorButton'}
 
 { 알려진 VCL 색이면 'clRed' 같은 식별자를, 아니면 빈 문자열을 돌려준다. }
-function SCKnownColorIdent(AColor: TColor): string;
+function KnownColorIdent(AColor: TColor): string;
 begin
   Result := ColorToString(AColor);
 
@@ -1104,9 +1104,9 @@ begin
 end;
 
 { 사람이 읽는 색 이름. 'clRed' → 'Red'. 알려지지 않은 색이면 빈 문자열. }
-function SCColorDisplayName(AColor: TColor): string;
+function ColorDisplayName(AColor: TColor): string;
 begin
-  Result := SCKnownColorIdent(AColor);
+  Result := KnownColorIdent(AColor);
   if Result.StartsWith('cl') then
   begin
     Result := Result.Substring(2);
@@ -1114,7 +1114,7 @@ begin
 end;
 
 { 웹 표기 #RRGGBB. }
-function SCColorWebHex(AColor: TColor): string;
+function ColorWebHex(AColor: TColor): string;
 begin
   var LRGB := ColorToRGB(AColor);
   Result := Format('#%.2X%.2X%.2X', [GetRValue(LRGB), GetGValue(LRGB), GetBValue(LRGB)]);
@@ -1124,23 +1124,23 @@ function TColorButton.GetColorText: string;
 begin
   case FTextMode of
     ctmHex:
-      Result := SCColorWebHex(FColor);
+      Result := ColorWebHex(FColor);
 
     ctmName:
       begin
-        Result := SCColorDisplayName(FColor);
+        Result := ColorDisplayName(FColor);
         // 이름을 모르면 헥스로 대체한다 — 빈 칸을 보여 주는 것보다 낫다.
         if Result = '' then
         begin
-          Result := SCColorWebHex(FColor);
+          Result := ColorWebHex(FColor);
         end;
       end;
   else
     begin
-      Result := SCColorDisplayName(FColor);
+      Result := ColorDisplayName(FColor);
       if Result = '' then
       begin
-        Result := SCColorWebHex(FColor);
+        Result := ColorWebHex(FColor);
       end;
     end;
   end;
@@ -1166,7 +1166,7 @@ begin
   end
   else
   begin
-    LText := SCColorWebHex(FColor);
+    LText := ColorWebHex(FColor);
   end;
 
   Clipboard.AsText := LText;
@@ -1274,14 +1274,14 @@ begin
 
     LPopup := TPopupControl.CreatePopup(LPalette);
     try
-      LPalette.OnPick := SCEvent(LPalette,
+      LPalette.OnPick := MapEvent(LPalette,
         procedure(ASender: TObject; AColor: TColor)
         begin
           Color := AColor;
           LPopup.ClosePopup;
         end);
 
-      LPalette.OnPreview := SCEvent(LPalette,
+      LPalette.OnPreview := MapEvent(LPalette,
         procedure(ASender: TObject; AColor: TColor)
         begin
           { 팝업을 닫지 않고 색만 반영 (라이브 미리보기) }
@@ -1344,15 +1344,15 @@ begin
     LBg := Theme('button.hover');
 
   { box 배경/테두리 — 스타일 지정 시 교체(미지정이면 기존 색). radius 스타일 적용. }
-  var LRadius := SCPickInt(LStyle.Radius, 5);
+  var LRadius := PickInt(LStyle.Radius, 5);
   var LBoxBg: TColor;
-  if SCResolveColor(LStyle.Bg, LBg, LBoxBg) then
+  if ResolveStyleColor(LStyle.Bg, LBg, LBoxBg) then
   begin
     D2D.FillRoundRect(ClientRect, LRadius, LBoxBg);
   end;
 
   var LBorderCol: TColor;
-  if SCResolveColor(LStyle.BorderColor, Theme('border'), LBorderCol) then
+  if ResolveStyleColor(LStyle.BorderColor, Theme('border'), LBorderCol) then
   begin
     D2D.DrawRoundRectOutline(ClientRect, LRadius, LBorderCol, 0.6);
   end;
@@ -1407,13 +1407,13 @@ begin
   end;
 
   { 드롭다운 화살표 }
-  SCDrawDropChevron(D2D, ClientRect, Theme('text.secondary'), FCurrentPPI);
+  DrawDropChevron(D2D, ClientRect, Theme('text.secondary'), FCurrentPPI);
 
   { 포커스 — 배경이 회색(button.bg)이라 accent 테두리가 묻히지 않는다 }
   if Focused then
     { 포커스 링은 외곽 테두리보다 1px(논리) 크게 — 겹쳐 보이지 않게 한다 }
     D2D.DrawRoundRectOutline(ClientRect,
-      SCControlRadius(-1, FCurrentPPI) + MulDiv(1, FCurrentPPI, 96), Theme('accent'), 1.5);
+      ControlRadius(-1, FCurrentPPI) + MulDiv(1, FCurrentPPI, 96), Theme('accent'), 1.5);
 end;
 
 function TColorButton.UIARole: TUIARole;

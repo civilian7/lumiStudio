@@ -545,7 +545,7 @@ type
     ///   <see cref="Text"/>(<c>FPlainText</c>)로 <b>가리고</b> 화면에는 ● 를 채운다. 그래서 조상
     ///   경로로 들어온 글자는 ● 로 바뀌지 않고 <c>FPlainText</c> 도 비어 있어, <b>화면에는 평문이
     ///   보이는데 <c>Text</c> 는 빈</b> 어긋난 상태가 된다. 조상이 True 를 돌려주므로
-    ///   <c>SCApplyDisplayText</c> 는 성공으로 보고 넘어간다.
+    ///   <c>ApplyDisplayText</c> 는 성공으로 보고 넘어간다.
     /// </remarks>
     function  SetDisplayText(const AValue: string): Boolean; override;
     // IAccessibleControl — 평문 비밀번호(FPlainText) 노출 금지. 마스크 토글 상태와 무관하게
@@ -579,7 +579,7 @@ implementation
 {$REGION 'uses'}
 uses
   Vcl.WinForms,
-  Vcl.ButtonRender,   { SCDrawDropChevronAt — 드롭다운 꺾쇠 공용 글리프 }
+  Vcl.ButtonRender,   { DrawDropChevronAt — 드롭다운 꺾쇠 공용 글리프 }
   Vcl.HtmlText,       { HtmlTextToPlain — 힌트 태그를 걷어 접근성 이름으로 }
   Vcl.SelectDirectory;
 {$ENDREGION}
@@ -716,7 +716,7 @@ begin
   inherited;
 
   Width := 200;
-  Height := SCControlHeight(csMedium, ScPPI);
+  Height := ControlHeightFor(csMedium, ControlPPI);
   FHotIndex := -1;
   FPressedIndex := -1;
   FButtons := TButtonEditItems.Create(Self, TButtonEditItem);
@@ -1127,7 +1127,7 @@ begin
   if LNewHot <> FHotIndex then
   begin
     FHotIndex := LNewHot;
-    ChangeHotPart(LNewHot);   { 버튼 인덱스가 곧 부분 ID — "없음"인 -1 이 SCNoPart 와 맞는다 }
+    ChangeHotPart(LNewHot);   { 버튼 인덱스가 곧 부분 ID — "없음"인 -1 이 NO_PART 와 맞는다 }
     Invalidate;
   end;
 
@@ -1218,7 +1218,7 @@ begin
   if FHotIndex >= 0 then
   begin
     FHotIndex := -1;
-    ChangeHotPart(SCNoPart);
+    ChangeHotPart(NO_PART);
     Invalidate;
   end;
 end;
@@ -1273,7 +1273,7 @@ begin
     end;
 
     var LBgColor: TColor;
-    if SCResolveColor(ResolvedPartStyle('button', LPartState).Bg, LDefault, LBgColor) then
+    if ResolveStyleColor(ResolvedPartStyle('button', LPartState).Bg, LDefault, LBgColor) then
     begin
       FillButtonBg(ARect, LItem.FPosition = bpRight, LBgColor, AD2D, LFillAlpha);
     end;
@@ -1288,7 +1288,7 @@ begin
   end;
 
   var LIconColor: TColor;
-  SCResolveColor(ResolvedPartStyle('button', LIconState).Fg, LIconDefault, LIconColor);
+  ResolveStyleColor(ResolvedPartStyle('button', LIconState).Fg, LIconDefault, LIconColor);
 
   { 아이콘 크기: 96DPI 기준 14px → 현재 DPI 로 스케일 }
   var LIconSize := MulDiv(ICON_SIZE_96, CurrentPPI, 96);
@@ -1482,7 +1482,7 @@ begin
       end;
 
       var LBgColor: TColor;
-      if SCResolveColor(ResolvedPartStyle('button', LPartState).Bg, LBgDefault, LBgColor) then
+      if ResolveStyleColor(ResolvedPartStyle('button', LPartState).Bg, LBgDefault, LBgColor) then
       begin
         FillButtonBg(ARect, LItem.FPosition = bpRight, LBgColor, AD2D, LFillAlpha);
       end;
@@ -1499,10 +1499,10 @@ begin
     end;
 
     var LArrowColor: TColor;
-    SCResolveColor(ResolvedPartStyle('button', LArrowState).Fg, LArrowDefault, LArrowColor);
+    ResolveStyleColor(ResolvedPartStyle('button', LArrowState).Fg, LArrowDefault, LArrowColor);
 
     { 드롭다운 표시 — 공용 꺾쇠 글리프(Vcl.ButtonRender). 삼각형을 직접 찍지 않는다. }
-    SCDrawDropChevronAt(AD2D, LCX, LCY, LArrowColor, CurrentPPI);
+    DrawDropChevronAt(AD2D, LCX, LCY, LArrowColor, CurrentPPI);
   end
   else
   begin
@@ -1541,8 +1541,8 @@ begin
     end;
   end;
 
-  { 주의: 드롭다운은 한 번에 하나 — 이 에디트를 담지 않은 다른 팝업을 먼저 닫는다(SCCloseUnrelatedPopups). }
-  SCCloseUnrelatedPopups(Self);
+  { 주의: 드롭다운은 한 번에 하나 — 이 에디트를 담지 않은 다른 팝업을 먼저 닫는다(CloseUnrelatedPopups). }
+  CloseUnrelatedPopups(Self);
 
   var LPt := ClientToScreen(Point(0, Height));
 
@@ -1667,10 +1667,10 @@ end;
   FileTypes 컬렉션으로 옮긴다. 홀수 인덱스=표시명, 짝수=마스크 쌍이다. }
 function TFileEdit.IsFilterStored: Boolean;
 begin
-  Result := SCStoredUnlessDefault(Self, FFilter = CFileEditDefaultFilter);
+  Result := StoredUnlessDefault(Self, FFilter = CFileEditDefaultFilter);
 end;
 
-procedure SCApplyFilterToFileDialog(ADialog: TCustomFileDialog; const AFilter: string);
+procedure SetFileDialogFilter(ADialog: TCustomFileDialog; const AFilter: string);
 begin
   ADialog.FileTypes.Clear;
   if AFilter = '' then
@@ -1711,7 +1711,7 @@ begin
       LDlg.Title := FDialogTitle;
     end;
 
-    SCApplyFilterToFileDialog(LDlg, FFilter);
+    SetFileDialogFilter(LDlg, FFilter);
     LDlg.DefaultExtension := FDefaultExt;
 
     { FileName 은 파일명 칸에만 넣고, 경로는 시작 폴더로 분리해 넘긴다 —
@@ -1771,7 +1771,7 @@ begin
     LTitle := SLangDef('dialog.select_folder', '폴더 선택');
   end;
 
-  if SCSelectDir(LTitle, Text, LDir) then
+  if SelectDir(LTitle, Text, LDir) then
   begin
     Text := LDir;
     if Assigned(FOnDirectorySelected) then
@@ -1958,7 +1958,7 @@ begin
       end;
 
       var LBgColor: TColor;
-      if SCResolveColor(ResolvedPartStyle('button', LPartState).Bg, LBgDefault, LBgColor) then
+      if ResolveStyleColor(ResolvedPartStyle('button', LPartState).Bg, LBgDefault, LBgColor) then
       begin
         FillButtonBg(ARect, Buttons[0].FPosition = bpRight, LBgColor, AD2D, LFillAlpha);
       end;
@@ -1985,7 +1985,7 @@ begin
     end;
 
     var LIconColor: TColor;
-    SCResolveColor(ResolvedPartStyle('button', LIconPartState).Fg, LIconDefault, LIconColor);
+    ResolveStyleColor(ResolvedPartStyle('button', LIconPartState).Fg, LIconDefault, LIconColor);
 
     { 아이콘 크기: 96DPI 기준 14px → 현재 DPI 로 스케일 }
     var LIconSize := MulDiv(ICON_SIZE_96, CurrentPPI, 96);
@@ -2093,12 +2093,12 @@ end;
 {$REGION 'TButtonEditItem (Action)'}
 function TButtonEditItem.GetAction: TBasicAction;
 begin
-  Result := SCItemGetAction(FActionLink);
+  Result := ItemGetAction(FActionLink);
 end;
 
 procedure TButtonEditItem.SetAction(AValue: TBasicAction);
 begin
-  SCSetItemAction(FActionLink, Self, AValue, ActionChanged);
+  SetItemAction(FActionLink, Self, AValue, ActionChanged);
 end;
 
 procedure TButtonEditItem.ActionChanged;
@@ -2121,7 +2121,7 @@ end;
 
 procedure TButtonEditItem.InvokeClick;
 begin
-  SCItemClick(FActionLink, Self, FOnClick);
+  DispatchItemClick(FActionLink, Self, FOnClick);
 end;
 
 destructor TButtonEditItem.Destroy;
@@ -2137,9 +2137,9 @@ var
 
 initialization
   ButtonEditResStrings[0].Res := @SButtonEditPasswordSyncAssumptionViolated; ButtonEditResStrings[0].Name := 'SButtonEditPasswordSyncAssumptionViolated';
-  SCRegisterResStrings('Vcl.ButtonEdit', ButtonEditResStrings);
+  RegisterLangStrings('Vcl.ButtonEdit', ButtonEditResStrings);
 
 finalization
-  SCUnregisterResStrings(ButtonEditResStrings);
+  UnregisterLangStrings(ButtonEditResStrings);
 
 end.

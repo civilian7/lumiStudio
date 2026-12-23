@@ -1,64 +1,64 @@
 LIBRARY lumiodbc
 EXPORTS
     ; Lifecycle
-    SCODBC_Open
-    SCODBC_Close
-    SCODBC_GetErrorMessage
-    SCODBC_GetErrorCode
-    SCODBC_GetSqlState
-    SCODBC_Ping
-    SCODBC_ServerVersion
+    LumiOdbc_Open
+    LumiOdbc_Close
+    LumiOdbc_GetErrorMessage
+    LumiOdbc_GetErrorCode
+    LumiOdbc_GetSqlState
+    LumiOdbc_Ping
+    LumiOdbc_ServerVersion
 
     ; Query Execution
-    SCODBC_Execute
-    SCODBC_AffectedRows
-    SCODBC_LastInsertId
+    LumiOdbc_Execute
+    LumiOdbc_AffectedRows
+    LumiOdbc_LastInsertId
 
     ; Prepared Statement
-    SCODBC_Prepare
-    SCODBC_Step
-    SCODBC_Finalize
-    SCODBC_Reset
+    LumiOdbc_Prepare
+    LumiOdbc_Step
+    LumiOdbc_Finalize
+    LumiOdbc_Reset
 
     ; Column Info
-    SCODBC_ColumnCount
-    SCODBC_ColumnName
-    SCODBC_ColumnType
-    SCODBC_ColumnDeclType
-    SCODBC_ColumnInt64
-    SCODBC_ColumnDouble
-    SCODBC_ColumnText
-    SCODBC_ColumnBlob
-    SCODBC_ColumnBytes
-    SCODBC_ColumnIsNull
+    LumiOdbc_ColumnCount
+    LumiOdbc_ColumnName
+    LumiOdbc_ColumnType
+    LumiOdbc_ColumnDeclType
+    LumiOdbc_ColumnInt64
+    LumiOdbc_ColumnDouble
+    LumiOdbc_ColumnText
+    LumiOdbc_ColumnBlob
+    LumiOdbc_ColumnBytes
+    LumiOdbc_ColumnIsNull
 
     ; Parameter Binding
-    SCODBC_BindParamCount
-    SCODBC_BindInt64
-    SCODBC_BindDouble
-    SCODBC_BindText
-    SCODBC_BindBlob
-    SCODBC_BindNull
+    LumiOdbc_BindParamCount
+    LumiOdbc_BindInt64
+    LumiOdbc_BindDouble
+    LumiOdbc_BindText
+    LumiOdbc_BindBlob
+    LumiOdbc_BindNull
 
     ; Transaction
-    SCODBC_Begin
-    SCODBC_Commit
-    SCODBC_Rollback
-    SCODBC_IsAutoCommit
+    LumiOdbc_Begin
+    LumiOdbc_Commit
+    LumiOdbc_Rollback
+    LumiOdbc_IsAutoCommit
 
     ; Cancel
-    SCODBC_Cancel
+    LumiOdbc_Cancel
 
     ; Server-side info messages
-    SCODBC_GetInfoMessageCount
-    SCODBC_DrainInfoMessages
+    LumiOdbc_GetInfoMessageCount
+    LumiOdbc_DrainInfoMessages
 
     ; Metadata (JSON)
-    SCODBC_GetTables
-    SCODBC_GetColumns
-    SCODBC_GetIndexes
-    SCODBC_GetForeignKeys
-    SCODBC_GetTriggers
-    SCODBC_GetDBInfo
-    SCODBC_GetTableSQL
-    SCODBC_GetTableInfo
+    LumiOdbc_GetTables
+    LumiOdbc_GetColumns
+    LumiOdbc_GetIndexes
+    LumiOdbc_GetForeignKeys
+    LumiOdbc_GetTriggers
+    LumiOdbc_GetDBInfo
+    LumiOdbc_GetTableSQL
+    LumiOdbc_GetTableInfo

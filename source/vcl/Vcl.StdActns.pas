@@ -394,7 +394,7 @@ type
 /// <param name="AClient">액션을 받을 쪽.</param>
 /// <param name="AAction">이을 액션.</param>
 /// <exception cref="EArgumentException"><c>Action</c> 속성이 없는 쪽을 준 경우.</exception>
-procedure SCLinkAction(AClient: TObject; AAction: TBasicAction);
+procedure LinkAction(AClient: TObject; AAction: TBasicAction);
 
 /// <summary>코드로 만든 액션의 주인을 정한다 — 받는 쪽의 주인(폼), 없으면 대상의 주인.</summary>
 /// <remarks>주의: 주인 없는 액션은 아무도 풀지 않는다. 그래서 둘 다 없으면 예외로 알린다.</remarks>
@@ -402,20 +402,20 @@ procedure SCLinkAction(AClient: TObject; AAction: TBasicAction);
 /// <param name="ATarget">액션의 대상(컨트롤·데이터소스 등). 없어도 된다.</param>
 /// <returns>액션을 소유할 컴포넌트.</returns>
 /// <exception cref="EArgumentException">둘 다 주인을 찾지 못한 경우.</exception>
-function SCActionOwner(AClient: TObject; ATarget: TComponent): TComponent;
+function ActionOwner(AClient: TObject; ATarget: TComponent): TComponent;
 
 /// <summary>캡션·힌트를 명령의 기본값으로 바꿀지 — 사용자가 고친 값은 지키고, 비었거나 이전 명령의 기본값일 때만 바꾼다.</summary>
 /// <param name="AAction">액션.</param>
 /// <param name="AOldDefault">이전 명령의 기본 캡션.</param>
 /// <param name="ANewDefault">새 명령의 기본 캡션.</param>
-procedure SCApplyDefaultCaption(AAction: TCustomAction; const AOldDefault, ANewDefault: string);
+procedure ApplyDefaultCaption(AAction: TCustomAction; const AOldDefault, ANewDefault: string);
 
 /// <summary>아이콘(<c>ImageName</c>, SVG 레지스트리 이름)을 명령의 기본값으로 바꿀지 — 비었거나 이전 명령의 기본값일 때만 바꾼다.</summary>
 /// <remarks>SC 툴바·메뉴 항목은 자기 아이콘이 없으면 액션의 <c>ImageName</c> 을 그린다.</remarks>
 /// <param name="AAction">액션.</param>
 /// <param name="AOldDefault">이전 명령의 기본 아이콘.</param>
 /// <param name="ANewDefault">새 명령의 기본 아이콘.</param>
-procedure SCApplyDefaultIcon(AAction: TCustomAction; const AOldDefault, ANewDefault: string);
+procedure ApplyDefaultIcon(AAction: TCustomAction; const AOldDefault, ANewDefault: string);
 
 
 { ---- SCStdCommands ---- }
@@ -435,11 +435,11 @@ type
 
 const
   /// <summary>표준 편집 명령의 이름 — 툴바·메뉴가 <c>CommandName</c> 에 적는다.</summary>
-  SC_CMD_EDIT_CUT       = 'edit.cut';
-  SC_CMD_EDIT_COPY      = 'edit.copy';
-  SC_CMD_EDIT_PASTE     = 'edit.paste';
-  SC_CMD_EDIT_DELETE    = 'edit.delete';
-  SC_CMD_EDIT_SELECTALL = 'edit.selectall';
+  CMD_EDIT_CUT       = 'edit.cut';
+  CMD_EDIT_COPY      = 'edit.copy';
+  CMD_EDIT_PASTE     = 'edit.paste';
+  CMD_EDIT_DELETE    = 'edit.delete';
+  CMD_EDIT_SELECTALL = 'edit.selectall';
 
 
 implementation
@@ -467,8 +467,8 @@ type
   { GetOwner(protected)를 읽는 접근자 — 컬렉션 항목에서 그것을 품은 컴포넌트를 찾는다. }
   TPersistentAccess = class(TPersistent);
 
-{$REGION 'SCLinkAction'}
-procedure SCLinkAction(AClient: TObject; AAction: TBasicAction);
+{$REGION 'LinkAction'}
+procedure LinkAction(AClient: TObject; AAction: TBasicAction);
 begin
   if AClient is TControl then
   begin
@@ -507,7 +507,7 @@ begin
   end;
 end;
 
-function SCActionOwner(AClient: TObject; ATarget: TComponent): TComponent;
+function ActionOwner(AClient: TObject; ATarget: TComponent): TComponent;
 begin
   Result := nil;
 
@@ -528,7 +528,7 @@ begin
   end;
 end;
 
-procedure SCApplyDefaultCaption(AAction: TCustomAction; const AOldDefault, ANewDefault: string);
+procedure ApplyDefaultCaption(AAction: TCustomAction; const AOldDefault, ANewDefault: string);
 begin
   if csLoading in AAction.ComponentState then
   begin
@@ -546,7 +546,7 @@ begin
   end;
 end;
 
-procedure SCApplyDefaultIcon(AAction: TCustomAction; const AOldDefault, ANewDefault: string);
+procedure ApplyDefaultIcon(AAction: TCustomAction; const AOldDefault, ANewDefault: string);
 begin
   if csLoading in AAction.ComponentState then
   begin
@@ -781,8 +781,8 @@ begin
   var LOld := EditCaption(FCommand);
   var LOldIcon := EditIcon(FCommand);
   FCommand := AValue;
-  SCApplyDefaultCaption(Self, LOld, EditCaption(FCommand));
-  SCApplyDefaultIcon(Self, LOldIcon, EditIcon(FCommand));
+  ApplyDefaultCaption(Self, LOld, EditCaption(FCommand));
+  ApplyDefaultIcon(Self, LOldIcon, EditIcon(FCommand));
 end;
 
 function TEditAction.EditControl(ATarget: TObject): TControl;
@@ -792,7 +792,7 @@ begin
   begin
     if Control is TWinControl then
     begin
-      Exit(SCFindEditControl(TWinControl(Control)));
+      Exit(FindEditControl(TWinControl(Control)));
     end;
 
     Exit(nil);
@@ -800,7 +800,7 @@ begin
 
   if ATarget is TWinControl then
   begin
-    Exit(SCFindEditControl(TWinControl(ATarget)));
+    Exit(FindEditControl(TWinControl(ATarget)));
   end;
 
   Result := nil;
@@ -867,10 +867,10 @@ end;
 class function TEditAction.Bind(AClient: TObject; ACommand: TEditCommand;
   AControl: TControl): TEditAction;
 begin
-  Result := TEditAction.Create(SCActionOwner(AClient, AControl));
+  Result := TEditAction.Create(ActionOwner(AClient, AControl));
   Result.Control := AControl;
   Result.Command := ACommand;
-  SCLinkAction(AClient, Result);
+  LinkAction(AClient, Result);
 end;
 
 {$ENDREGION}
@@ -887,13 +887,13 @@ begin
   { 고정 대상이 있으면 포커스와 무관하게 그것(과 그 부모)만 본다. }
   if Assigned(Control) then
   begin
-    Exit(SCFindActionTarget(Control, TargetIID));
+    Exit(FindActionTarget(Control, TargetIID));
   end;
 
   Result := nil;
   if ATarget is TControl then
   begin
-    Result := SCFindActionTarget(TControl(ATarget), TargetIID);
+    Result := FindActionTarget(TControl(ATarget), TargetIID);
   end;
 end;
 
@@ -941,8 +941,8 @@ begin
   var LOld := CommandCaption(FCommand);
   var LOldIcon := ViewIcon(FCommand);
   FCommand := AValue;
-  SCApplyDefaultCaption(Self, LOld, CommandCaption(FCommand));
-  SCApplyDefaultIcon(Self, LOldIcon, ViewIcon(FCommand));
+  ApplyDefaultCaption(Self, LOld, CommandCaption(FCommand));
+  ApplyDefaultIcon(Self, LOldIcon, ViewIcon(FCommand));
 end;
 
 procedure TViewAction.UpdateTarget(Target: TObject);
@@ -963,10 +963,10 @@ end;
 class function TViewAction.Bind(AClient: TObject; AControl: TControl;
   ACommand: TViewCommand): TViewAction;
 begin
-  Result := TViewAction.Create(SCActionOwner(AClient, AControl));
+  Result := TViewAction.Create(ActionOwner(AClient, AControl));
   Result.Control := AControl;
   Result.Command := ACommand;
-  SCLinkAction(AClient, Result);
+  LinkAction(AClient, Result);
 end;
 
 {$ENDREGION}
@@ -1008,8 +1008,8 @@ begin
   var LOld := CommandCaption(FCommand);
   var LOldIcon := NavigateIcon(FCommand);
   FCommand := AValue;
-  SCApplyDefaultCaption(Self, LOld, CommandCaption(FCommand));
-  SCApplyDefaultIcon(Self, LOldIcon, NavigateIcon(FCommand));
+  ApplyDefaultCaption(Self, LOld, CommandCaption(FCommand));
+  ApplyDefaultIcon(Self, LOldIcon, NavigateIcon(FCommand));
 end;
 
 procedure TNavigateAction.UpdateTarget(Target: TObject);
@@ -1030,10 +1030,10 @@ end;
 class function TNavigateAction.Bind(AClient: TObject; AControl: TControl;
   ACommand: TNavigateCommand): TNavigateAction;
 begin
-  Result := TNavigateAction.Create(SCActionOwner(AClient, AControl));
+  Result := TNavigateAction.Create(ActionOwner(AClient, AControl));
   Result.Control := AControl;
   Result.Command := ACommand;
-  SCLinkAction(AClient, Result);
+  LinkAction(AClient, Result);
 end;
 
 {$ENDREGION}
@@ -1072,8 +1072,8 @@ begin
   var LOld := CommandCaption(FCommand);
   var LOldIcon := FindIcon(FCommand);
   FCommand := AValue;
-  SCApplyDefaultCaption(Self, LOld, CommandCaption(FCommand));
-  SCApplyDefaultIcon(Self, LOldIcon, FindIcon(FCommand));
+  ApplyDefaultCaption(Self, LOld, CommandCaption(FCommand));
+  ApplyDefaultIcon(Self, LOldIcon, FindIcon(FCommand));
 end;
 
 procedure TFindAction.UpdateTarget(Target: TObject);
@@ -1094,10 +1094,10 @@ end;
 class function TFindAction.Bind(AClient: TObject; AControl: TControl;
   ACommand: TFindCommand): TFindAction;
 begin
-  Result := TFindAction.Create(SCActionOwner(AClient, AControl));
+  Result := TFindAction.Create(ActionOwner(AClient, AControl));
   Result.Control := AControl;
   Result.Command := ACommand;
-  SCLinkAction(AClient, Result);
+  LinkAction(AClient, Result);
 end;
 
 {$ENDREGION}
@@ -1136,8 +1136,8 @@ begin
   var LOld := CommandCaption(FCommand);
   var LOldIcon := MediaIcon(FCommand);
   FCommand := AValue;
-  SCApplyDefaultCaption(Self, LOld, CommandCaption(FCommand));
-  SCApplyDefaultIcon(Self, LOldIcon, MediaIcon(FCommand));
+  ApplyDefaultCaption(Self, LOld, CommandCaption(FCommand));
+  ApplyDefaultIcon(Self, LOldIcon, MediaIcon(FCommand));
 end;
 
 procedure TMediaAction.SetPlayer(AValue: TComponent);
@@ -1204,10 +1204,10 @@ end;
 class function TMediaAction.Bind(AClient: TObject; AControl: TControl;
   ACommand: TMediaCommand): TMediaAction;
 begin
-  Result := TMediaAction.Create(SCActionOwner(AClient, AControl));
+  Result := TMediaAction.Create(ActionOwner(AClient, AControl));
   Result.Control := AControl;
   Result.Command := ACommand;
-  SCLinkAction(AClient, Result);
+  LinkAction(AClient, Result);
 end;
 
 {$ENDREGION}
@@ -1308,8 +1308,8 @@ begin
   var LOld := CommandCaption(FCommand);
   var LOldIcon := ExportIcon(FCommand);
   FCommand := AValue;
-  SCApplyDefaultCaption(Self, LOld, CommandCaption(FCommand));
-  SCApplyDefaultIcon(Self, LOldIcon, ExportIcon(FCommand));
+  ApplyDefaultCaption(Self, LOld, CommandCaption(FCommand));
+  ApplyDefaultIcon(Self, LOldIcon, ExportIcon(FCommand));
 end;
 
 procedure TExportAction.UpdateTarget(Target: TObject);
@@ -1354,10 +1354,10 @@ end;
 class function TExportAction.Bind(AClient: TObject; AControl: TControl;
   ACommand: TExportFormat): TExportAction;
 begin
-  Result := TExportAction.Create(SCActionOwner(AClient, AControl));
+  Result := TExportAction.Create(ActionOwner(AClient, AControl));
   Result.Control := AControl;
   Result.Command := ACommand;
-  SCLinkAction(AClient, Result);
+  LinkAction(AClient, Result);
 end;
 
 {$ENDREGION}
@@ -1418,8 +1418,8 @@ begin
   var LOld := CommandCaption(FCommand);
   var LOldIcon := ContentIcon(FCommand);
   FCommand := AValue;
-  SCApplyDefaultCaption(Self, LOld, CommandCaption(FCommand));
-  SCApplyDefaultIcon(Self, LOldIcon, ContentIcon(FCommand));
+  ApplyDefaultCaption(Self, LOld, CommandCaption(FCommand));
+  ApplyDefaultIcon(Self, LOldIcon, ContentIcon(FCommand));
 end;
 
 procedure TContentAction.UpdateTarget(Target: TObject);
@@ -1438,7 +1438,7 @@ begin
 
   { 주의: 지우기는 되돌릴 수 없는 컨트롤이 많다 — 기본 단추가 「아니오」인 위험 확인으로 묻는다. }
   if (FCommand = ccClear) and FConfirmClear and
-     not SCConfirmDanger(SLangDef('action.content.clear.confirm', '모두 지울까요?')) then
+     not ConfirmDanger(SLangDef('action.content.clear.confirm', '모두 지울까요?')) then
   begin
     Exit;
   end;
@@ -1449,10 +1449,10 @@ end;
 class function TContentAction.Bind(AClient: TObject; AControl: TControl;
   ACommand: TContentCommand): TContentAction;
 begin
-  Result := TContentAction.Create(SCActionOwner(AClient, AControl));
+  Result := TContentAction.Create(ActionOwner(AClient, AControl));
   Result.Control := AControl;
   Result.Command := ACommand;
-  SCLinkAction(AClient, Result);
+  LinkAction(AClient, Result);
 end;
 
 {$ENDREGION}
@@ -1490,8 +1490,8 @@ begin
   var LOld := CommandCaption(FCommand);
   var LOldIcon := PrintIcon(FCommand);
   FCommand := AValue;
-  SCApplyDefaultCaption(Self, LOld, CommandCaption(FCommand));
-  SCApplyDefaultIcon(Self, LOldIcon, PrintIcon(FCommand));
+  ApplyDefaultCaption(Self, LOld, CommandCaption(FCommand));
+  ApplyDefaultIcon(Self, LOldIcon, PrintIcon(FCommand));
 end;
 
 function TPrintAction.DocumentTitle(ATarget: TControl): string;
@@ -1529,17 +1529,17 @@ begin
   case FCommand of
     prPrint: TPrintJob.Print(LDoc, LOptions);
     prPreview: TPrintPreviewForm.Execute(LDoc, LOptions);
-    prExport: SCExportPrintable(LDoc, LOptions, Owner);
+    prExport: ExportPrintable(LDoc, LOptions, Owner);
   end;
 end;
 
 class function TPrintAction.Bind(AClient: TObject; AControl: TControl;
   ACommand: TPrintCommand): TPrintAction;
 begin
-  Result := TPrintAction.Create(SCActionOwner(AClient, AControl));
+  Result := TPrintAction.Create(ActionOwner(AClient, AControl));
   Result.Control := AControl;
   Result.Command := ACommand;
-  SCLinkAction(AClient, Result);
+  LinkAction(AClient, Result);
 end;
 
 {$ENDREGION}
@@ -1682,12 +1682,12 @@ begin
     주의: 이미 있는 이름은 건드리지 않는다 — 매니저는 중복 Add 에 있던 명령을 돌려주는데, 그것의 캡션·술어·힌트를 덮으면
     앱이 제 실행기로 등록해 둔 edit.copy 가 표준 술어에 묶여, 편집 대상에 포커스가 없을 때마다 꺼졌다. }
 
-  if LMgr.Get(SC_CMD_EDIT_CUT) = nil then
+  if LMgr.Get(CMD_EDIT_CUT) = nil then
   begin
-    var LCut := LMgr.Add(SC_CMD_EDIT_CUT, '', 'cut',
+    var LCut := LMgr.Add(CMD_EDIT_CUT, '', 'cut',
       procedure
       begin
-        var LTarget := SCFindEditTarget;
+        var LTarget := FindEditTarget;
         if Assigned(LTarget) and LTarget.CanCut then
         begin
           LTarget.EditCut;
@@ -1698,13 +1698,13 @@ begin
     LCut.EnabledPredicate :=
       function: Boolean
       begin
-        var LTarget := SCFindEditTarget;
+        var LTarget := FindEditTarget;
         Result := Assigned(LTarget) and LTarget.CanCut;
       end;
     LCut.OnUpdate :=
       procedure(ACommand: TCommand)
       begin
-        var LTarget := SCFindEditTarget;
+        var LTarget := FindEditTarget;
         if not Assigned(LTarget) then
         begin
           ACommand.DisabledHint := SRes(@SStdNoTarget);
@@ -1721,12 +1721,12 @@ begin
       end;
   end;
 
-  if LMgr.Get(SC_CMD_EDIT_COPY) = nil then
+  if LMgr.Get(CMD_EDIT_COPY) = nil then
   begin
-    var LCopy := LMgr.Add(SC_CMD_EDIT_COPY, '', 'copy',
+    var LCopy := LMgr.Add(CMD_EDIT_COPY, '', 'copy',
       procedure
       begin
-        var LTarget := SCFindEditTarget;
+        var LTarget := FindEditTarget;
         if Assigned(LTarget) and LTarget.CanCopy then
         begin
           LTarget.EditCopy;
@@ -1737,13 +1737,13 @@ begin
     LCopy.EnabledPredicate :=
       function: Boolean
       begin
-        var LTarget := SCFindEditTarget;
+        var LTarget := FindEditTarget;
         Result := Assigned(LTarget) and LTarget.CanCopy;
       end;
     LCopy.OnUpdate :=
       procedure(ACommand: TCommand)
       begin
-        var LTarget := SCFindEditTarget;
+        var LTarget := FindEditTarget;
         if Assigned(LTarget) then
         begin
           ACommand.DisabledHint := SRes(@SStdNoSel);
@@ -1755,12 +1755,12 @@ begin
       end;
   end;
 
-  if LMgr.Get(SC_CMD_EDIT_PASTE) = nil then
+  if LMgr.Get(CMD_EDIT_PASTE) = nil then
   begin
-    var LPaste := LMgr.Add(SC_CMD_EDIT_PASTE, '', 'edit-paste',
+    var LPaste := LMgr.Add(CMD_EDIT_PASTE, '', 'edit-paste',
       procedure
       begin
-        var LTarget := SCFindEditTarget;
+        var LTarget := FindEditTarget;
         if Assigned(LTarget) and LTarget.CanPaste then
         begin
           LTarget.EditPaste;
@@ -1771,13 +1771,13 @@ begin
     LPaste.EnabledPredicate :=
       function: Boolean
       begin
-        var LTarget := SCFindEditTarget;
+        var LTarget := FindEditTarget;
         Result := Assigned(LTarget) and LTarget.CanPaste;
       end;
     LPaste.OnUpdate :=
       procedure(ACommand: TCommand)
       begin
-        var LTarget := SCFindEditTarget;
+        var LTarget := FindEditTarget;
         if Assigned(LTarget) and not Clipboard.HasFormat(CF_UNICODETEXT) then
         begin
           ACommand.DisabledHint := SRes(@SStdNoClip);
@@ -1795,12 +1795,12 @@ begin
       end;
   end;
 
-  if LMgr.Get(SC_CMD_EDIT_DELETE) = nil then
+  if LMgr.Get(CMD_EDIT_DELETE) = nil then
   begin
-    var LDelete := LMgr.Add(SC_CMD_EDIT_DELETE, '', 'trash',
+    var LDelete := LMgr.Add(CMD_EDIT_DELETE, '', 'trash',
       procedure
       begin
-        var LTarget := SCFindEditTarget;
+        var LTarget := FindEditTarget;
         if Assigned(LTarget) and LTarget.CanDelete then
         begin
           LTarget.EditDelete;
@@ -1811,18 +1811,18 @@ begin
     LDelete.EnabledPredicate :=
       function: Boolean
       begin
-        var LTarget := SCFindEditTarget;
+        var LTarget := FindEditTarget;
         Result := Assigned(LTarget) and LTarget.CanDelete;
       end;
     LDelete.DisabledHint := SRes(@SStdNoSel);
   end;
 
-  if LMgr.Get(SC_CMD_EDIT_SELECTALL) = nil then
+  if LMgr.Get(CMD_EDIT_SELECTALL) = nil then
   begin
-    var LAll := LMgr.Add(SC_CMD_EDIT_SELECTALL, '', 'check',
+    var LAll := LMgr.Add(CMD_EDIT_SELECTALL, '', 'check',
       procedure
       begin
-        var LTarget := SCFindEditTarget;
+        var LTarget := FindEditTarget;
         if Assigned(LTarget) and LTarget.CanSelectAll then
         begin
           LTarget.EditSelectAll;
@@ -1833,7 +1833,7 @@ begin
     LAll.EnabledPredicate :=
       function: Boolean
       begin
-        var LTarget := SCFindEditTarget;
+        var LTarget := FindEditTarget;
         Result := Assigned(LTarget) and LTarget.CanSelectAll;
       end;
     LAll.DisabledHint := SRes(@SStdEmpty);

@@ -179,7 +179,7 @@ begin
       ACanvas.LineTo(LX1, LY1 + LThickTo);
       ACanvas.BezierTo(LMx, LY1 + LThickTo, LMx, LY0 + LThickFrom, LX0, LY0 + LThickFrom);
       ACanvas.ClosePath;
-      ACanvas.FillPath(SCArgb($50000000 or (ColorwayAt(LCa).Value and $FFFFFF)));
+      ACanvas.FillPath(Argb($50000000 or (ColorwayAt(LCa).Value and $FFFFFF)));
     end;
   end;
 

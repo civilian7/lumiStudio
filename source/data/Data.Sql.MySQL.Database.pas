@@ -205,7 +205,7 @@ type
     ///   실행 중인 쿼리를 중단합니다.
     /// </summary>
     /// <remarks>
-    ///   FHandle(primary) 접근과 SCMY_Kill 호출은 핸들 락(FHandleLock)으로
+    ///   FHandle(primary) 접근과 LumiMysql_Kill 호출은 핸들 락(FHandleLock)으로
     ///   보호되어 Close 와 직렬화됩니다 — 해제된 핸들 kill 로 인한
     ///   use-after-free 가 차단됩니다. 메타데이터 조회(GetTables/GetColumns 등)는
     ///   AcquireMetaHandle/ReleaseMetaHandle 쌍으로 사용 구간을 표시해
@@ -294,7 +294,7 @@ const
     Close/애플리케이션 종료가 무기한 멎는 것을 막기 위함이다. 상한 초과 시에도
     native close 는 강제 진행되므로, 그 경우 in-flight 호출측은 stale-handle
     오류를 받을 수 있다(완화이지 완전한 차단이 아님, ODBC 와 동일 정책). }
-  SC_MYSQL_CLOSE_DRAIN_TIMEOUT_MS = 5000;
+  MYSQL_CLOSE_DRAIN_TIMEOUT_MS = 5000;
 
 {$REGION 'TMySQLDatabase'}
 constructor TMySQLDatabase.Create;
@@ -461,14 +461,14 @@ begin
   LHandle := nil;
   LMeta := nil;
 
-  LRC := SCMY_Open(PWideChar(AURI), LHandle);
-  if LRC <> SCMY_OK then
+  LRC := LumiMysql_Open(PWideChar(AURI), LHandle);
+  if LRC <> LumiMysql_OK then
   begin
     LMsg := '';
     if LHandle <> nil then
     begin
-      LMsg := SCMY_GetErrorMessage(LHandle);
-      SCMY_Close(LHandle);
+      LMsg := LumiMysql_GetErrorMessage(LHandle);
+      LumiMysql_Close(LHandle);
       LHandle := nil;
     end;
 
@@ -486,21 +486,21 @@ begin
 
   { Meta handle for metadata queries — failure is non-fatal but observable.
     실패 원인(권한/maxconn 등) 추적을 위해 핸들을 닫기 '전에' 에러 메시지를 수집한다. }
-  { 주의: 메타 연결은 URI 에 meta=1 일 때만 연다(SCDbUriWantsMeta) — 기본은 연결 하나다.
+  { 주의: 메타 연결은 URI 에 meta=1 일 때만 연다(DbUriWantsMeta) — 기본은 연결 하나다.
     없으면 메타데이터 조회가 주 연결로 간다(GetMetaHandle 폴백). }
-  var LMetaRC := SCMY_OK;
-  if SCDbUriWantsMeta(AURI) then
+  var LMetaRC := LumiMysql_OK;
+  if DbUriWantsMeta(AURI) then
   begin
-    LMetaRC := SCMY_Open(PWideChar(AURI), LMeta);
+    LMetaRC := LumiMysql_Open(PWideChar(AURI), LMeta);
   end;
 
-  if LMetaRC <> SCMY_OK then
+  if LMetaRC <> LumiMysql_OK then
   begin
     var LMetaMsg := '';
     if LMeta <> nil then
     begin
-      LMetaMsg := SCMY_GetErrorMessage(LMeta);
-      SCMY_Close(LMeta);
+      LMetaMsg := LumiMysql_GetErrorMessage(LMeta);
+      LumiMysql_Close(LMeta);
       LMeta := nil;
     end;
 
@@ -542,15 +542,15 @@ begin
     Exit;
   end;
 
-  if SCMY_Prepare(FHandle, 'SELECT VERSION()', LStmt) <> SCMY_OK then
+  if LumiMysql_Prepare(FHandle, 'SELECT VERSION()', LStmt) <> LumiMysql_OK then
   begin
     Exit;
   end;
 
   try
-    if SCMY_Step(LStmt) = SCMY_ROW then
+    if LumiMysql_Step(LStmt) = LumiMysql_ROW then
     begin
-      LVer := string(SCMY_ColumnText(LStmt, 0));
+      LVer := string(LumiMysql_ColumnText(LStmt, 0));
 
       { 종류 판정 — version 문자열에 'mariadb' 포함 시 MariaDB. TiDB / Percona 도 이름 포함. }
       var LLow := LowerCase(LVer);
@@ -592,7 +592,7 @@ begin
         FServerVersionPatch := StrToIntDef(LParts[2], 0);
     end;
   finally
-    SCMY_Finalize(LStmt);
+    LumiMysql_Finalize(LStmt);
   end;
 end;
 
@@ -675,31 +675,31 @@ begin
   { AcquireMetaHandle~ReleaseMetaHandle 구간(진행 중인 메타 조회)이 끝나길
     대기한다 — 완전한 차단(native pin)은 아니고, 이 유닛 내부에서 Acquire/Release
     쌍을 지키는 호출부에 한해 native close 와의 use-after-free 창을 좁힌다.
-    상한(SC_MYSQL_CLOSE_DRAIN_TIMEOUT_MS) 초과 시에는 대기를 포기하고 강제로
+    상한(MYSQL_CLOSE_DRAIN_TIMEOUT_MS) 초과 시에는 대기를 포기하고 강제로
     native close 를 진행한다. }
   var LWaitStartTick := TThread.GetTickCount;
   while (TInterlocked.CompareExchange(FMetaBusy, 0, 0) <> 0) and
-        (TThread.GetTickCount - LWaitStartTick < SC_MYSQL_CLOSE_DRAIN_TIMEOUT_MS) do
+        (TThread.GetTickCount - LWaitStartTick < MYSQL_CLOSE_DRAIN_TIMEOUT_MS) do
   begin
     Sleep(5);
   end;
 
   { 핸들을 락 안에서 로컬로 떼어내고 즉시 nil 게시 + native close 도 락 안에서.
-    진행 중 Interrupt(SCMY_Kill) 와 직렬화되어 use-after-free 를 차단한다. }
+    진행 중 Interrupt(LumiMysql_Kill) 와 직렬화되어 use-after-free 를 차단한다. }
   FHandleLock.Enter;
   try
     LMeta := FMetaHandle;
     FMetaHandle := nil;
     if LMeta <> nil then
     begin
-      SCMY_Close(LMeta);
+      LumiMysql_Close(LMeta);
     end;
 
     LHandle := FHandle;
     FHandle := nil;
     if LHandle <> nil then
     begin
-      SCMY_Close(LHandle);
+      LumiMysql_Close(LHandle);
     end;
 
     { 다음 Open 에서 AcquireMetaHandle 이 다시 정상 동작하도록 리셋. }
@@ -725,11 +725,11 @@ begin
   NotifyCursorClosers;
 
   if FHandle = nil then
-    raise EMySQLError.Create(SCMY_MISUSE, 'Database not connected');
+    raise EMySQLError.Create(LumiMysql_MISUSE, 'Database not connected');
 
-  LRC := SCMY_Execute(FHandle, PWideChar(ASQL));
-  if LRC <> SCMY_OK then
-    raise EMySQLError.Create(LRC, SCMY_GetErrorMessage(FHandle));
+  LRC := LumiMysql_Execute(FHandle, PWideChar(ASQL));
+  if LRC <> LumiMysql_OK then
+    raise EMySQLError.Create(LRC, LumiMysql_GetErrorMessage(FHandle));
 
   { DDL 이면 스키마 캐시 무효화 — Connection 계층에서도 별도 검사한다. }
   if TConnectionCommon.IsDDLStatement(ASQL) then
@@ -741,7 +741,7 @@ begin
   if FHandle = nil then
     Exit('');
 
-  Result := SCMY_GetErrorMessage(FHandle);
+  Result := LumiMysql_GetErrorMessage(FHandle);
 end;
 
 function TMySQLDatabase.GetTables: TArray<TNavTableInfo>;
@@ -769,7 +769,7 @@ begin
           { Parse 는 입력 첫 문자에 따라 배열/객체/원시값 인스턴스를 생성해 반환하므로,
             먼저 무캐스트 base 로 받아 try..finally 로 해제를 보장한 뒤 타입을 검사한다.
             (배열이 아닌 응답에 'as TJsonArray' 하드캐스트를 쓰면 캐스트 예외 시 누수) }
-          var LBase := TJsonBaseObject.Parse(CallMetaAPI(LMetaHandle, @SCMY_GetTables));
+          var LBase := TJsonBaseObject.Parse(CallMetaAPI(LMetaHandle, @LumiMysql_GetTables));
           if LBase = nil then
           begin
             Exit;
@@ -827,7 +827,7 @@ begin
       try
         try
           { 무캐스트 base 로 받아 try..finally 해제 보장 후 타입 검사 (누수 방지). }
-          var LBase := TJsonBaseObject.Parse(CallMetaAPI(LMetaHandle, @SCMY_GetColumns, ATable));
+          var LBase := TJsonBaseObject.Parse(CallMetaAPI(LMetaHandle, @LumiMysql_GetColumns, ATable));
           if LBase = nil then
           begin
             Exit;
@@ -892,7 +892,7 @@ begin
       try
         try
           { 무캐스트 base 로 받아 try..finally 해제 보장 후 타입 검사 (누수 방지). }
-          var LBase := TJsonBaseObject.Parse(CallMetaAPI(LMetaHandle, @SCMY_GetIndexes, ATable));
+          var LBase := TJsonBaseObject.Parse(CallMetaAPI(LMetaHandle, @LumiMysql_GetIndexes, ATable));
           if LBase = nil then
           begin
             Exit;
@@ -962,7 +962,7 @@ begin
       try
         try
           { 무캐스트 base 로 받아 try..finally 해제 보장 후 타입 검사 (누수 방지). }
-          var LBase := TJsonBaseObject.Parse(CallMetaAPI(LMetaHandle, @SCMY_GetForeignKeys, ATable));
+          var LBase := TJsonBaseObject.Parse(CallMetaAPI(LMetaHandle, @LumiMysql_GetForeignKeys, ATable));
           if LBase = nil then
           begin
             Exit;
@@ -1023,7 +1023,7 @@ begin
       try
         try
           { 무캐스트 base 로 받아 try..finally 해제 보장 후 타입 검사 (누수 방지). }
-          var LBase := TJsonBaseObject.Parse(CallMetaAPI(LMetaHandle, @SCMY_GetTriggers, ATable));
+          var LBase := TJsonBaseObject.Parse(CallMetaAPI(LMetaHandle, @LumiMysql_GetTriggers, ATable));
           if LBase = nil then
           begin
             Exit;
@@ -1076,7 +1076,7 @@ begin
 
   try
     try
-      Result := CallMetaAPI(LMetaHandle, @SCMY_GetTableSQL, ATable);
+      Result := CallMetaAPI(LMetaHandle, @LumiMysql_GetTableSQL, ATable);
     except
       on E: Exception do
       begin
@@ -1110,7 +1110,7 @@ begin
 
       try
         try
-          var LJSON := CallMetaAPI(LMetaHandle, @SCMY_GetTableInfo, ATable, SC_META_BUF_LARGE);
+          var LJSON := CallMetaAPI(LMetaHandle, @LumiMysql_GetTableInfo, ATable, META_BUF_LARGE);
           if LJSON = '' then
           begin
             Exit;
@@ -1185,12 +1185,12 @@ end;
 procedure TMySQLDatabase.Interrupt;
 begin
   { 핸들 접근/native 호출을 Close 와 같은 락으로 직렬화 — Close 의 native close 와 경쟁 시
-    이미 해제된 핸들에 SCMY_Kill 하는 use-after-free 를 차단한다. }
+    이미 해제된 핸들에 LumiMysql_Kill 하는 use-after-free 를 차단한다. }
   FHandleLock.Enter;
   try
     if FHandle <> nil then
     begin
-      SCMY_Kill(FHandle);
+      LumiMysql_Kill(FHandle);
     end;
   finally
     FHandleLock.Leave;

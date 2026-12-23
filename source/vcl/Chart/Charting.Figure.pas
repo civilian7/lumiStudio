@@ -781,12 +781,12 @@ begin
 
   // 축선 — layout.AxisColor 기본과 같다
   FShowLine := True;
-  FLineColor := SCArgb($FF444444);
+  FLineColor := Argb($FF444444);
   FLineWidth := 1;
 
   // 틱 — 길이 4, 바깥쪽
   FShowTicks := True;
-  FTickColor := SCArgb($FF444444);
+  FTickColor := Argb($FF444444);
   FTickWidth := 1;
   FTickLength := 4;
   FTicksInner := False;
@@ -795,14 +795,14 @@ begin
 
   // 격자 — layout.GridColor 기본과 같다
   FShowGrid := True;
-  FGridColor := SCArgb($FFE5E5E5);
+  FGridColor := Argb($FFE5E5E5);
   FGridWidth := 1;
   FGridStyle := gsSolid;
   FShowMinorGrid := False;
 
   // 라벨 — 맑은 고딕 9, layout.LabelColor
   FShowLabels := True;
-  FLabelColor := SCArgb($FF444444);
+  FLabelColor := Argb($FF444444);
   FLabelFontName := DEFAULT_FONT_NAME;
   FLabelFontSize := DEFAULT_FONT_SIZE;
   FLabelBold := False;
@@ -811,7 +811,7 @@ begin
 
   // 제목 — 기본 없음
   FTitle := '';
-  FTitleColor := SCArgb($FF444444);
+  FTitleColor := Argb($FF444444);
   FTitleFontName := DEFAULT_FONT_NAME;
   FTitleFontSize := 12;
   FTitleBold := False;
@@ -844,34 +844,34 @@ constructor TChartLayout.Create;
 begin
   inherited Create;
   FAutoMargin := True;
-  FAxisColor := SCArgb($FF444444);
-  FGridColor := SCArgb($FFE5E5E5);
-  FLabelColor := SCArgb($FF444444);
-  FPaperColor := SCArgb($FFFFFFFF);
-  FPlotColor := SCArgb($FFFFFFFF);
+  FAxisColor := Argb($FF444444);
+  FGridColor := Argb($FFE5E5E5);
+  FLabelColor := Argb($FF444444);
+  FPaperColor := Argb($FFFFFFFF);
+  FPlotColor := Argb($FFFFFFFF);
   FOuterMargin := Default(TChartMargin);   // 0,0,0,0
   FShowBorder := False;
-  FBorderColor := SCArgb($FFCCCCCC);
+  FBorderColor := Argb($FFCCCCCC);
   FBorderWidth := 1;
   FShowAxes := True;
   FShowLegend := True;
   FTitleAlign := ctaCenter;
-  FTitleColor := SCArgb($FF222222);
+  FTitleColor := Argb($FF222222);
   FTitleFontName := DEFAULT_FONT_NAME;
   FTitleFontSize := 15;
   FTitleBold := True;
   FTitleItemGap := 2;
   FTitleTop := 0;
-  FSubtitleColor := SCArgb($FF888888);
+  FSubtitleColor := Argb($FF888888);
   FSubtitleFontName := DEFAULT_FONT_NAME;
   FSubtitleFontSize := 10;
   FCss := '';
   FLegendPosition := cplpTopLeft;
   FLegendOrientation := cploHorizontal;
-  FLegendColor := SCArgb($FF444444);        // LabelColor 기본과 같다
+  FLegendColor := Argb($FF444444);        // LabelColor 기본과 같다
   FLegendFontName := DEFAULT_FONT_NAME;
   FLegendFontSize := 11;
-  FLegendBorderColor := SCArgb($FFE5E5E5);  // GridColor 기본과 같다
+  FLegendBorderColor := Argb($FFE5E5E5);  // GridColor 기본과 같다
   FLegendBorderWidth := 1;
   FScene3D := DefaultScene3DSpec;
   FMarkLines := TList<TChartMarkLine>.Create;
@@ -1333,8 +1333,8 @@ begin
   var LLine := AddScatter(LX, LCumPct, '누적 %');
   LLine.Mode := cptmLinesMarkers;
   LLine.VAxis := cvaRight;
-  LLine.Line.Color := SCArgb($FFEE6666);
-  LLine.Marker.Color := SCArgb($FFEE6666);
+  LLine.Line.Color := Argb($FFEE6666);
+  LLine.Marker.Color := Argb($FFEE6666);
 
   // 우측 축 0~100% 고정, 범주 라벨.
   FLayout.YAxisRight.SetRange(0, 105);
@@ -1782,7 +1782,7 @@ begin
   Result.X := Copy(AThetaDeg);
   Result.Y := Copy(ARadius);
   Result.Name := AName;
-  Result.Fill.Color := SCArgb($601F77B4);   // 반투명 채움 (격자가 비치게)
+  Result.Fill.Color := Argb($601F77B4);   // 반투명 채움 (격자가 비치게)
   FData.Add(Result);
   FLayout.ShowAxes := False;
 end;
@@ -2111,7 +2111,7 @@ begin
   Result := TChartTrace.Create('splom');
   Result.Z := ADims;
   Result.Headers := Copy(ALabels);
-  Result.Marker.Color := SCArgb($FF1F77B4);
+  Result.Marker.Color := Argb($FF1F77B4);
   Result.Name := AName;
   FData.Add(Result);
   FLayout.ShowAxes := False;
@@ -2137,7 +2137,7 @@ begin
   Result := TChartTrace.Create('smith');
   Result.X := Copy(AResistance);
   Result.Y := Copy(AReactance);
-  Result.Marker.Color := SCArgb($FFD62728);
+  Result.Marker.Color := Argb($FFD62728);
   Result.Marker.Size := 8;
   Result.Name := AName;
   FData.Add(Result);
@@ -2360,7 +2360,7 @@ begin
         Continue;
       end;
 
-      var LClr := SCArgb(0);
+      var LClr := Argb(0);
       if (R <= High(AColors)) and (C <= High(AColors[R])) then
       begin
         LClr := AColors[R][C];

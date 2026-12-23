@@ -596,9 +596,9 @@ initialization
   FileAssocResStrings[2].Res := @SFileAssocChangeFailed; FileAssocResStrings[2].Name := 'SFileAssocChangeFailed';
   FileAssocResStrings[3].Res := @SFileAssocRegistryWriteFailedFormat; FileAssocResStrings[3].Name := 'SFileAssocRegistryWriteFailedFormat';
   FileAssocResStrings[4].Res := @SFileAssocUrlProtocolChangeFailed; FileAssocResStrings[4].Name := 'SFileAssocUrlProtocolChangeFailed';
-  SCRegisterResStrings('System.FileAssoc', FileAssocResStrings);
+  RegisterLangStrings('System.FileAssoc', FileAssocResStrings);
 
 finalization
-  SCUnregisterResStrings(FileAssocResStrings);
+  UnregisterLangStrings(FileAssocResStrings);
 
 end.

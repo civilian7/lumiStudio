@@ -1,4 +1,4 @@
-/* sc_barcode — libzint 얇은 셰임.
+/* lumi_barcode — libzint 얇은 셰임.
  *
  * 하는 일은 셋뿐이다.
  *   1) zint 링크드리스트 출력을 평탄 배열로 옮긴다(FFI 친화)
@@ -12,38 +12,38 @@
 #include <stdio.h>
 
 #include "zint.h"
-#include "sc_barcode.h"
+#include "lumi_barcode.h"
 
 /* 주의: libzint vector.c 가 scale 에 곱하는 고정 승수. 이 값으로 나눠 1 모듈 = 1.0 을 만든다.
    (`float scale = symbol->scale * 2.0f;` — third_party/backend/vector.c) */
-#define SC_BC_UNITS_PER_MODULE 2.0f
+#define LUMI_BC_UNITS_PER_MODULE 2.0f
 
 /* 결과 블록 배치:
-     [sc_bc_result][rects][hexagons][circles][texts][text_pool]
-   한 번에 malloc 하므로 sc_bc_free 는 free 한 번이다. */
+     [lumi_bc_result][rects][hexagons][circles][texts][text_pool]
+   한 번에 malloc 하므로 lumi_bc_free 는 free 한 번이다. */
 
-static int sc_count_rects(const struct zint_vector *v) {
+static int lumi_count_rects(const struct zint_vector *v) {
     int n = 0;
     const struct zint_vector_rect *p;
     for (p = v->rectangles; p; p = p->next) n++;
     return n;
 }
 
-static int sc_count_hexagons(const struct zint_vector *v) {
+static int lumi_count_hexagons(const struct zint_vector *v) {
     int n = 0;
     const struct zint_vector_hexagon *p;
     for (p = v->hexagons; p; p = p->next) n++;
     return n;
 }
 
-static int sc_count_circles(const struct zint_vector *v) {
+static int lumi_count_circles(const struct zint_vector *v) {
     int n = 0;
     const struct zint_vector_circle *p;
     for (p = v->circles; p; p = p->next) n++;
     return n;
 }
 
-static void sc_count_strings(const struct zint_vector *v, int *count, size_t *pool_bytes) {
+static void lumi_count_strings(const struct zint_vector *v, int *count, size_t *pool_bytes) {
     int n = 0;
     size_t bytes = 0;
     const struct zint_vector_string *p;
@@ -55,9 +55,9 @@ static void sc_count_strings(const struct zint_vector *v, int *count, size_t *po
     *pool_bytes = bytes;
 }
 
-/* 주의: errmsg 를 "오류 없음"으로 만든다. sc_set_err 로 대신하면 안 된다 —
+/* 주의: errmsg 를 "오류 없음"으로 만든다. lumi_set_err 로 대신하면 안 된다 —
    빈 문자열은 폴백 문구에 걸려 성공한 호출에도 오류가 붙는다(실제로 그랬다). */
-static void sc_clear_err(char *errmsg, int errmsg_len) {
+static void lumi_clear_err(char *errmsg, int errmsg_len) {
     if (errmsg && errmsg_len > 0) {
         errmsg[0] = '\0';
     }
@@ -65,7 +65,7 @@ static void sc_clear_err(char *errmsg, int errmsg_len) {
 
 /* 실패·경고 경로 전용. zint 가 문구를 안 준 경우에만 폴백을 쓴다.
    주의: 성공 경로에서 부르지 않는다 — 부르면 폴백이 붙어 rc=0 인데 오류 문구가 생긴다. */
-static void sc_set_err(char *errmsg, int errmsg_len, const char *src) {
+static void lumi_set_err(char *errmsg, int errmsg_len, const char *src) {
     if (!errmsg || errmsg_len <= 0) {
         return;
     }
@@ -80,10 +80,10 @@ static void sc_set_err(char *errmsg, int errmsg_len, const char *src) {
 #endif
 }
 
-SC_BC_API int __cdecl sc_bc_encode(int symbology,
+LUMI_BC_API int __cdecl lumi_bc_encode(int symbology,
                                    const unsigned char *data, int len,
-                                   const sc_bc_options *opt,
-                                   sc_bc_result **out,
+                                   const lumi_bc_options *opt,
+                                   lumi_bc_result **out,
                                    char *errmsg, int errmsg_len) {
     struct zint_symbol *symbol;
     const struct zint_vector *v;
@@ -91,26 +91,26 @@ SC_BC_API int __cdecl sc_bc_encode(int symbology,
     int n_rect, n_hex, n_circ, n_text;
     size_t pool_bytes, total;
     unsigned char *block;
-    sc_bc_result *res;
-    sc_bc_rect *rects;
-    sc_bc_hexagon *hexes;
-    sc_bc_circle *circs;
-    sc_bc_text *texts;
+    lumi_bc_result *res;
+    lumi_bc_rect *rects;
+    lumi_bc_hexagon *hexes;
+    lumi_bc_circle *circs;
+    lumi_bc_text *texts;
     char *pool;
 
     if (out) {
         *out = NULL;
     }
-    sc_clear_err(errmsg, errmsg_len);
+    lumi_clear_err(errmsg, errmsg_len);
 
     if (!data || len < 0 || !out) {
-        sc_set_err(errmsg, errmsg_len, "잘못된 인자입니다.");
+        lumi_set_err(errmsg, errmsg_len, "잘못된 인자입니다.");
         return ZINT_ERROR_INVALID_DATA;
     }
 
     symbol = ZBarcode_Create();
     if (!symbol) {
-        sc_set_err(errmsg, errmsg_len, "zint 심볼을 만들지 못했습니다(메모리 부족).");
+        lumi_set_err(errmsg, errmsg_len, "zint 심볼을 만들지 못했습니다(메모리 부족).");
         return ZINT_ERROR_MEMORY;
     }
 
@@ -141,7 +141,7 @@ SC_BC_API int __cdecl sc_bc_encode(int symbology,
         if (opt->primary && opt->primary[0]) {
             size_t plen = strlen(opt->primary);
             if (plen >= sizeof(symbol->primary)) {
-                sc_set_err(errmsg, errmsg_len,
+                lumi_set_err(errmsg, errmsg_len,
                     "primary(1차 메시지)가 너무 깁니다 — 127바이트까지입니다.");
                 ZBarcode_Delete(symbol);
                 return ZINT_ERROR_INVALID_DATA;
@@ -152,7 +152,7 @@ SC_BC_API int __cdecl sc_bc_encode(int symbology,
 
     rc = ZBarcode_Encode(symbol, data, len);
     if (rc >= ZINT_ERROR) {
-        sc_set_err(errmsg, errmsg_len, symbol->errtxt);
+        lumi_set_err(errmsg, errmsg_len, symbol->errtxt);
         ZBarcode_Delete(symbol);
         return rc;
     }
@@ -161,45 +161,45 @@ SC_BC_API int __cdecl sc_bc_encode(int symbology,
        주의: 문구가 없으면 지어내지 않는다. 경고에 "알 수 없는 오류"가 붙으면 호출부가
        실패로 오해한다 — 판정은 rc 로 하고 문구는 있을 때만 준다. */
     if (rc != 0 && symbol->errtxt[0]) {
-        sc_set_err(errmsg, errmsg_len, symbol->errtxt);
+        lumi_set_err(errmsg, errmsg_len, symbol->errtxt);
     }
 
     if (ZBarcode_Buffer_Vector(symbol, 0) >= ZINT_ERROR || !symbol->vector) {
-        sc_set_err(errmsg, errmsg_len,
+        lumi_set_err(errmsg, errmsg_len,
                    symbol->errtxt[0] ? symbol->errtxt : "벡터 출력을 만들지 못했습니다.");
         ZBarcode_Delete(symbol);
         return ZINT_ERROR_ENCODING_PROBLEM;
     }
 
     v = symbol->vector;
-    n_rect = sc_count_rects(v);
-    n_hex  = sc_count_hexagons(v);
-    n_circ = sc_count_circles(v);
-    sc_count_strings(v, &n_text, &pool_bytes);
+    n_rect = lumi_count_rects(v);
+    n_hex  = lumi_count_hexagons(v);
+    n_circ = lumi_count_circles(v);
+    lumi_count_strings(v, &n_text, &pool_bytes);
 
-    total = sizeof(sc_bc_result)
-          + (size_t)n_rect * sizeof(sc_bc_rect)
-          + (size_t)n_hex  * sizeof(sc_bc_hexagon)
-          + (size_t)n_circ * sizeof(sc_bc_circle)
-          + (size_t)n_text * sizeof(sc_bc_text)
+    total = sizeof(lumi_bc_result)
+          + (size_t)n_rect * sizeof(lumi_bc_rect)
+          + (size_t)n_hex  * sizeof(lumi_bc_hexagon)
+          + (size_t)n_circ * sizeof(lumi_bc_circle)
+          + (size_t)n_text * sizeof(lumi_bc_text)
           + pool_bytes + 1;
 
     block = (unsigned char *)calloc(1, total);
     if (!block) {
-        sc_set_err(errmsg, errmsg_len, "결과 버퍼를 할당하지 못했습니다.");
+        lumi_set_err(errmsg, errmsg_len, "결과 버퍼를 할당하지 못했습니다.");
         ZBarcode_Delete(symbol);
         return ZINT_ERROR_MEMORY;
     }
 
-    res   = (sc_bc_result *)block;
-    rects = (sc_bc_rect *)(block + sizeof(sc_bc_result));
-    hexes = (sc_bc_hexagon *)(rects + n_rect);
-    circs = (sc_bc_circle *)(hexes + n_hex);
-    texts = (sc_bc_text *)(circs + n_circ);
+    res   = (lumi_bc_result *)block;
+    rects = (lumi_bc_rect *)(block + sizeof(lumi_bc_result));
+    hexes = (lumi_bc_hexagon *)(rects + n_rect);
+    circs = (lumi_bc_circle *)(hexes + n_hex);
+    texts = (lumi_bc_text *)(circs + n_circ);
     pool  = (char *)(texts + n_text);
 
     {
-        const float u = SC_BC_UNITS_PER_MODULE;
+        const float u = LUMI_BC_UNITS_PER_MODULE;
         const struct zint_vector_rect *r;
         const struct zint_vector_hexagon *h;
         const struct zint_vector_circle *c;
@@ -271,12 +271,12 @@ SC_BC_API int __cdecl sc_bc_encode(int symbology,
     return rc;
 }
 
-SC_BC_API void __cdecl sc_bc_free(sc_bc_result *r) {
+LUMI_BC_API void __cdecl lumi_bc_free(lumi_bc_result *r) {
     /* 단일 블록이라 free 한 번. 내부 포인터는 전부 그 블록 안이다. */
     free(r);
 }
 
-SC_BC_API const char *__cdecl sc_bc_version(void) {
+LUMI_BC_API const char *__cdecl lumi_bc_version(void) {
     static char s_ver[32];
     if (!s_ver[0]) {
         int v = ZBarcode_Version();   /* MAJOR*10000 + MINOR*100 + RELEASE */
@@ -285,11 +285,11 @@ SC_BC_API const char *__cdecl sc_bc_version(void) {
     return s_ver;
 }
 
-SC_BC_API int __cdecl sc_bc_symbology_supported(int symbology) {
+LUMI_BC_API int __cdecl lumi_bc_symbology_supported(int symbology) {
     return ZBarcode_ValidID(symbology) ? 1 : 0;
 }
 
-SC_BC_API unsigned int __cdecl sc_bc_symbology_caps(int symbology) {
+LUMI_BC_API unsigned int __cdecl lumi_bc_symbology_caps(int symbology) {
     if (!ZBarcode_ValidID(symbology)) {
         return 0u;
     }

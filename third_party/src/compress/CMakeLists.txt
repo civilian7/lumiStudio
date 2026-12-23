@@ -79,9 +79,9 @@ endforeach()
 add_subdirectory(${TP}/libarchive libarchive EXCLUDE_FROM_ALL)
 
 # ---------- the DLL ----------
-add_library(lumicompress SHARED src/ScCompress.cpp src/ScArchive.cpp src/ScCompress.def)
+add_library(lumicompress SHARED src/LumiCompress.cpp src/LumiArchive.cpp src/LumiCompress.def)
 target_include_directories(lumicompress PRIVATE src "${TP}/libarchive/libarchive" "${TP}/xz/src/liblzma/api"
     "${TP}/zlib-ng" "${CMAKE_CURRENT_BINARY_DIR}/zlib-ng")
 target_compile_definitions(lumicompress PRIVATE SCCOMPRESS_EXPORTS SCARCHIVE_EXPORTS LIBARCHIVE_STATIC LZMA_API_STATIC
-    SC_HAVE_ZSTD SC_HAVE_BROTLI SC_HAVE_LZ4 SC_HAVE_LZMA SC_HAVE_ZLIB SC_HAVE_ARCHIVE)
+    LUMI_HAVE_ZSTD LUMI_HAVE_BROTLI LUMI_HAVE_LZ4 LUMI_HAVE_LZMA LUMI_HAVE_ZLIB LUMI_HAVE_ARCHIVE)
 target_link_libraries(lumicompress PRIVATE lumi_zstd lumi_lz4 lumi_brotli liblzma zlibstatic archive_static)

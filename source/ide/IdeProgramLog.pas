@@ -1,7 +1,7 @@
 unit IdeProgramLog;
 
 { the program's log (CnPack's CnDebug, CodeSite): a program run from the IDE sends its System.Log entries -
-  level, tag, text, detail - with TLogRelay.Install; the IDE takes them on a pipe of its own (SC_LOG_RELAY in the
+  level, tag, text, detail - with TLogRelay.Install; the IDE takes them on a pipe of its own (LUMI_LOG_RELAY in the
   program's environment) and shows them in a TLogViewer }
 
 interface
@@ -33,7 +33,7 @@ type
     OnConnected: TProc<string, Integer>;
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
-    { what a program started from the IDE gets in its environment (SC_LOG_RELAY): the pipe opened the first
+    { what a program started from the IDE gets in its environment (LUMI_LOG_RELAY): the pipe opened the first
       time, the entries of the run before cleared }
     function RelayEnvironment: TArray<string>;
     procedure Clear;
@@ -98,7 +98,7 @@ begin
     FTimer.Enabled := True;
   end;
   Clear;
-  Result := ['SC_LOG_RELAY=pipe://' + FPipeName];
+  Result := ['LUMI_LOG_RELAY=pipe://' + FPipeName];
 end;
 
 procedure TIdeProgramLog.Clear;

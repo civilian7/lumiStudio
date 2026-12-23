@@ -58,7 +58,7 @@ begin
   end;
 
   var LC2 := ATrace.Fill.Color2;
-  if LC2 = SCArgb(0) then
+  if LC2 = Argb(0) then
   begin
     LC2 := GANTT_C2;
   end;
@@ -93,7 +93,7 @@ begin
 
     // 막대별 개별 색(ColorArray) 우선, 없으면 기본 2색 체계
     var LBarC1 := LC1;
-    if (I <= High(ATrace.Marker.ColorArray)) and (ATrace.Marker.ColorArray[I] <> SCArgb(0)) then
+    if (I <= High(ATrace.Marker.ColorArray)) and (ATrace.Marker.ColorArray[I] <> Argb(0)) then
     begin
       LBarC1 := ATrace.Marker.ColorArray[I];
     end;
@@ -118,7 +118,7 @@ begin
       ACanvas.PushClip(LRect);
       try
         ACanvas.DrawText(ATrace.Headers[I], (LLeft + LRight) * 0.5, LYc - 7,
-          SCArgb($FFFFFFFF), ctaCenter);
+          Argb($FFFFFFFF), ctaCenter);
       finally
         ACanvas.PopClip;
       end;

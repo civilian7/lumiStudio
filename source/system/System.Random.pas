@@ -229,9 +229,9 @@ var
 
 initialization
   RandomResStrings[0].Res := @SRandomNextIntBoundMustBePositive; RandomResStrings[0].Name := 'SRandomNextIntBoundMustBePositive';
-  SCRegisterResStrings('System.Random', RandomResStrings);
+  RegisterLangStrings('System.Random', RandomResStrings);
 
 finalization
-  SCUnregisterResStrings(RandomResStrings);
+  UnregisterLangStrings(RandomResStrings);
 
 end.

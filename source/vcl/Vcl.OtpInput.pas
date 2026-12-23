@@ -281,7 +281,7 @@ end;
 destructor TOtpInput.Destroy;
 begin
   { 포커스를 쥔 채 파괴되는 경우가 있다. }
-  SCImeRestore(WindowHandle, FImeSavedContext);
+  ImeRestore(WindowHandle, FImeSavedContext);
 
   inherited;
 end;
@@ -408,7 +408,7 @@ end;
 procedure TOtpInput.DestroyWnd;
 begin
   KillTimer(Handle, 1);
-  SCImeRestore(WindowHandle, FImeSavedContext);
+  ImeRestore(WindowHandle, FImeSavedContext);
 
   inherited DestroyWnd;
 end;
@@ -417,14 +417,14 @@ procedure TOtpInput.DoEnter;
 begin
   inherited;
 
-  SCImeApply(Handle, imDisable, FImeSavedContext);
+  ImeApply(Handle, imDisable, FImeSavedContext);
 end;
 
 procedure TOtpInput.DoExit;
 begin
   inherited;
 
-  SCImeRestore(WindowHandle, FImeSavedContext);
+  ImeRestore(WindowHandle, FImeSavedContext);
 end;
 
 procedure TOtpInput.DoBackspace;
@@ -659,11 +659,11 @@ begin
   var LFgColor: TColor;
   if Enabled then
   begin
-    SCResolveColor(LItemNormal.Fg, Theme('input.fg'), LFgColor);
+    ResolveStyleColor(LItemNormal.Fg, Theme('input.fg'), LFgColor);
   end
   else
   begin
-    SCResolveColor(LItemDisabled.Fg, Theme('text.disabled'), LFgColor);
+    ResolveStyleColor(LItemDisabled.Fg, Theme('text.disabled'), LFgColor);
   end;
 
   for var I := 0 to FDigits - 1 do
@@ -679,16 +679,16 @@ begin
     var LBoxBg: TColor;
     if not Enabled then
     begin
-      SCResolveColor(LItemDisabled.Bg, Theme('bg.disabled'), LBoxBg);
+      ResolveStyleColor(LItemDisabled.Bg, Theme('bg.disabled'), LBoxBg);
     end
     else
     if LHot then
     begin
-      SCResolveColor(LItemHoverStyle.Bg, Theme('button.hover'), LBoxBg);
+      ResolveStyleColor(LItemHoverStyle.Bg, Theme('button.hover'), LBoxBg);
     end
     else
     begin
-      SCResolveColor(LItemNormal.Bg, Theme('control.bg'), LBoxBg);
+      ResolveStyleColor(LItemNormal.Bg, Theme('control.bg'), LBoxBg);
     end;
 
     D2D.FillRoundRect(LBox, LLayout.Radius, LBoxBg);
@@ -700,7 +700,7 @@ begin
     if not Enabled then
     begin
       // 비활성은 글자와 동일한 톤(text.disabled)의 테두리로 전체를 무디게
-      SCResolveColor(LItemDisabled.BorderColor, Theme('text.disabled'), LBorderColor);
+      ResolveStyleColor(LItemDisabled.BorderColor, Theme('text.disabled'), LBorderColor);
     end
     else
     if FShowError then
@@ -711,17 +711,17 @@ begin
     else
     if Focused and (I = FActiveIndex) then
     begin
-      SCResolveColor(LItemFocusStyle.BorderColor, Theme('input.border.focus'), LBorderColor);
+      ResolveStyleColor(LItemFocusStyle.BorderColor, Theme('input.border.focus'), LBorderColor);
       LBorderWidth := LLayout.BorderThick;
     end
     else
     if LHot then
     begin
-      SCResolveColor(LItemHoverStyle.BorderColor, Theme('input.border.hover'), LBorderColor);
+      ResolveStyleColor(LItemHoverStyle.BorderColor, Theme('input.border.hover'), LBorderColor);
     end
     else
     begin
-      SCResolveColor(LItemNormal.BorderColor, Theme('input.border'), LBorderColor);
+      ResolveStyleColor(LItemNormal.BorderColor, Theme('input.border'), LBorderColor);
     end;
 
     D2D.DrawRoundRectOutline(LBox, LLayout.Radius, LBorderColor, 1.0, LBorderWidth);
@@ -749,7 +749,7 @@ begin
       var LCaretW := Max(2, MulDiv(CARET_WIDTH_LOGICAL, CurrentPPI, 96));
       var LCaretX := (LBox.Left + LBox.Right - LCaretW) div 2;
       var LCaretColor: TColor;
-      SCResolveColor(LItemFocusStyle.BorderColor, Theme('input.border.focus'), LCaretColor);
+      ResolveStyleColor(LItemFocusStyle.BorderColor, Theme('input.border.focus'), LCaretColor);
       D2D.FillRect(Rect(LCaretX, LCaretY, LCaretX + LCaretW, LCaretY + LCaretH), LCaretColor);
     end;
   end;

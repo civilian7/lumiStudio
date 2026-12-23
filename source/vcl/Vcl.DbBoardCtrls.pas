@@ -41,7 +41,7 @@ type
     Key: Variant;
     /// <summary>항목을 만들 때의 레코드 번호(1부터).</summary>
     RecNo: Integer;
-    /// <summary>항목을 만들 때 읽은 레코드의 지문(<c>SCRecordFingerprint</c>).</summary>
+    /// <summary>항목을 만들 때 읽은 레코드의 지문(<c>RecordFingerprint</c>).</summary>
     Hash: Cardinal;
   end;
 
@@ -665,7 +665,7 @@ type
   { 항목 하나를 만든다. AParent 는 부모 항목(뿌리면 nil), ARow 는 행 배열의 인덱스. }
   TDbHierAddFunc = reference to function(AParent: TObject; ARow: Integer): TObject;
 
-function SCDbReadHierarchy(ABinder: TDbBoardBinder; const ACursor: IDataCursor;
+function DbReadHierarchy(ABinder: TDbBoardBinder; const ACursor: IDataCursor;
   const AParentField, ACaptionField, ASubTextField: string): TArray<TDbHierRow>;
 begin
   var LParentIdx := ACursor.IndexOfField(AParentField);
@@ -699,7 +699,7 @@ end;
 { 부모가 먼저 만들어지도록 너비 우선으로 항목을 만든다. 형제 순서는 데이터셋 순서다.
   주의: 재귀하지 않는다 — 깊은 사슬에서도 스택이 넘치지 않는다.
   주의: 뿌리에서 닿지 않는 레코드(서로를 부모로 가리키는 고리)는 뿌리로 올린다. 버리면 레코드가 화면에서 사라진다. }
-procedure SCDbBuildHierarchy(const ARows: TArray<TDbHierRow>; const AAdd: TDbHierAddFunc);
+procedure DbBuildHierarchy(const ARows: TArray<TDbHierRow>; const AAdd: TDbHierAddFunc);
 begin
   var LCount := Length(ARows);
   if LCount = 0 then
@@ -826,7 +826,7 @@ procedure TDbBoardDataLink.DataSetChanged;
 begin
   { 주의: 읽기 스캔이 끝나며 나가는 EnableControls 의 메아리다 — 내용은 그대로다. 이것을 믿으면 다시 만들기가
     스캔을 부르고 스캔이 다시 만들기를 불러 끝나지 않는다. }
-  if SCIsScanEcho(DataSet) then
+  if IsScanEcho(DataSet) then
   begin
     Exit;
   end;
@@ -1020,7 +1020,7 @@ begin
      (LDs.RecordCount = FLoadedCount) then
   begin
     var LKnown: Cardinal;
-    LOnlyMoved := FRowHashes.TryGetValue(SCCurrentRow(LDs), LKnown) and (LKnown = SCRecordFingerprint(LDs));
+    LOnlyMoved := FRowHashes.TryGetValue(DataSetCurrentRow(LDs), LKnown) and (LKnown = RecordFingerprint(LDs));
   end;
 
   if not LOnlyMoved then
@@ -1078,7 +1078,7 @@ begin
   end;
 
   // 그 자리의 지문을 적어 둔다 — LinkDataChanged 와 Seek 가 「아직 그 레코드인가」를 본다.
-  ARecord.Hash := SCRecordFingerprint(GetDataSet);
+  ARecord.Hash := RecordFingerprint(GetDataSet);
   FRowHashes.AddOrSetValue(ARow, ARecord.Hash);
 
   if (FKeyIndex >= 0) and not ACursor.IsNull(FKeyIndex) then
@@ -1130,7 +1130,7 @@ begin
     if LActive then
     begin
       // 전 레코드를 한 번에 보인다 — 나눠 가져오는 데이터셋이면 남은 행을 마저 가져온 뒤에 읽는다.
-      SCFetchAllRows(LDs);
+      FetchAllRows(LDs);
 
       var LCursor: IDataCursor := TDataSetCursor.Create(LDs);
       if FKeyField <> '' then
@@ -1186,7 +1186,7 @@ begin
         ADataSet.RecNo := ARecord.RecNo;
       end;
 
-      Exit((ADataSet.RecNo = ARecord.RecNo) and (SCRecordFingerprint(ADataSet) = ARecord.Hash));
+      Exit((ADataSet.RecNo = ARecord.RecNo) and (RecordFingerprint(ADataSet) = ARecord.Hash));
     end;
 
     { 이미 그 레코드 위면 움직이지 않는다. 아니면 키로 찾고, 찾은 것이 정말 그 키인지 확인한다. }
@@ -1379,9 +1379,9 @@ begin
 
       if ACursor <> nil then
       begin
-        var LRows := SCDbReadHierarchy(FBinder, ACursor, FParentField, FCaptionField, FSubTextField);
+        var LRows := DbReadHierarchy(FBinder, ACursor, FParentField, FCaptionField, FSubTextField);
 
-        SCDbBuildHierarchy(LRows,
+        DbBuildHierarchy(LRows,
           function(AParent: TObject; ARow: Integer): TObject
           begin
             var LNode: TTreeNode;
@@ -1706,9 +1706,9 @@ begin
 
     if ACursor <> nil then
     begin
-      var LRows := SCDbReadHierarchy(FBinder, ACursor, FParentField, FCaptionField, FSubTextField);
+      var LRows := DbReadHierarchy(FBinder, ACursor, FParentField, FCaptionField, FSubTextField);
 
-      SCDbBuildHierarchy(LRows,
+      DbBuildHierarchy(LRows,
         function(AParent: TObject; ARow: Integer): TObject
         begin
           var LNode: TOrgNode;
@@ -2410,11 +2410,11 @@ begin
   FBinder.WriteRecord(ATask,
     procedure(ADataSet: TDataSet)
     begin
-      SCFieldSetDateTime(ADataSet.FieldByName(LStartField), LStart);
+      FieldSetDateTime(ADataSet.FieldByName(LStartField), LStart);
 
       if LFinishField <> '' then
       begin
-        SCFieldSetDateTime(ADataSet.FieldByName(LFinishField), LFinish);
+        FieldSetDateTime(ADataSet.FieldByName(LFinishField), LFinish);
       end;
     end);
 
@@ -2788,11 +2788,11 @@ begin
   Result := FBinder.WriteRecord(AEvent,
     procedure(ADataSet: TDataSet)
     begin
-      SCFieldSetDateTime(ADataSet.FieldByName(FStartField), LStart);
+      FieldSetDateTime(ADataSet.FieldByName(FStartField), LStart);
 
       if FFinishField <> '' then
       begin
-        SCFieldSetDateTime(ADataSet.FieldByName(FFinishField), LFinish);
+        FieldSetDateTime(ADataSet.FieldByName(FFinishField), LFinish);
       end;
     end);
 end;

@@ -895,7 +895,7 @@ end;
 
 procedure TTerminal.SetFocus;
 begin
-  if not SCCanTakeFocus(Self) then
+  if not CanTakeFocus(Self) then
   begin
     Exit;
   end;
@@ -1165,7 +1165,7 @@ begin
         var LUri := HyperlinkUri(LHl);
         if IsSafeHyperlink(LUri) then
         begin
-          System.ShellExecute.SCShellExecute(LUri);
+          System.ShellExecute.ShellOpen(LUri);
           Exit;
         end;
       end;
@@ -2086,13 +2086,13 @@ begin
 
   var LPos := Point(FLastCursorX * FPainter.CellW, FLastCursorY * FPainter.CellH);
 
-  { 주의: SCImeSetCompositionPos 로 조합창과 후보창 제외 영역을 함께 준다 — 조합창만 잡으면
+  { 주의: ImeSetCompositionPos 로 조합창과 후보창 제외 영역을 함께 준다 — 조합창만 잡으면
     일본어·중국어에서 후보 목록이 입력 지점을 덮는다. }
-  SCImeSetCompositionPos(Handle, LPos, FPainter.CellH, ClientRect);
+  ImeSetCompositionPos(Handle, LPos, FPainter.CellH, ClientRect);
 
   // 조합 폰트를 터미널 폰트에 맞춘다. 이게 없으면 IME 가 조합 중인 글자를 기본 UI 폰트
   // (보통 12pt Segoe UI)로 그려, 주변 셀보다 눈에 띄게 크게 보인다.
-  SCImeSetCompositionFont(Handle, Font.Name, FPainter.CellH,
+  ImeSetCompositionFont(Handle, Font.Name, FPainter.CellH,
     TFontStyle.fsBold in Font.Style, TFontStyle.fsItalic in Font.Style);
 end;
 
@@ -2132,7 +2132,7 @@ begin
     시점에는 이미 SendText 로 셸에 흘러가 있다. }
   if FComposing and HandleAllocated then
   begin
-    SCImeComplete(Handle);
+    ImeComplete(Handle);
   end;
 
   inherited;
@@ -2159,7 +2159,7 @@ begin
   //    윈도우가 올바른 셀에 놓인다.
   if (AMessage.LParam and GCS_RESULTSTR) <> 0 then
   begin
-    LText := SCImeGetString(Handle, GCS_RESULTSTR);
+    LText := ImeGetString(Handle, GCS_RESULTSTR);
     if (LText <> '') and (not FReadOnly) and (FSession <> nil) then
     begin
       SendText(LText);
@@ -3589,7 +3589,7 @@ begin
   GResStrings[0].Res := @STerminalShellDllLoadFailed; GResStrings[0].Name := 'STerminalShellDllLoadFailed';
   GResStrings[1].Res := @STerminalSessionCreateFailed; GResStrings[1].Name := 'STerminalSessionCreateFailed';
   GResStrings[2].Res := @STerminalSessionStartFailed; GResStrings[2].Name := 'STerminalSessionStartFailed';
-  SCRegisterResStrings('Vcl.Terminal', GResStrings);
+  RegisterLangStrings('Vcl.Terminal', GResStrings);
 end;
 
 {$ENDREGION}
@@ -3613,7 +3613,7 @@ initialization
   GFormWheelHooks := TObjectDictionary<TCustomWinForm, TFormWheelHook>.Create([doOwnsValues]);
 
 finalization
-  SCUnregisterResStrings(GResStrings);
+  UnregisterLangStrings(GResStrings);
   // 정상 경로에서는 마지막 터미널이 빠질 때 훅이 이미 제거된다. 여기 남아 있다면 폼이 먼저
   // 소멸해 참조가 끊긴 훅들이다(FForm=nil 이라 WindowProc 복원 없이 그냥 해제된다).
   FreeAndNil(GFormWheelHooks);

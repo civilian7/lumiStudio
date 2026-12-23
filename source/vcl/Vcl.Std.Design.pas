@@ -333,10 +333,10 @@ initialization
   Verbs[11].Res := @SVerbNewLabel; Verbs[11].Name := 'SVerbNewLabel';
   Verbs[12].Res := @SVerbConvertItems; Verbs[12].Name := 'SVerbConvertItems';
   Verbs[13].Res := @SVerbKoreanHolidays; Verbs[13].Name := 'SVerbKoreanHolidays';
-  SCRegisterResStrings('Vcl.Std.Design', Verbs);
+  RegisterLangStrings('Vcl.Std.Design', Verbs);
 
 finalization
   { the strings live in this package: off the registry before it is unloaded }
-  SCUnregisterResStrings(Verbs);
+  UnregisterLangStrings(Verbs);
 
 end.

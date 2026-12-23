@@ -69,7 +69,7 @@ initialization
   Descriptions[1].Res := @STableSizePickerDescription; Descriptions[1].Name := 'STableSizePickerDescription';
   Descriptions[2].Res := @SWizardDescription; Descriptions[2].Name := 'SWizardDescription';
   Descriptions[3].Res := @SOleControlDescription; Descriptions[3].Name := 'SOleControlDescription';
-  SCRegisterResStrings('Vcl.ExtraReg', Descriptions);
+  RegisterLangStrings('Vcl.ExtraReg', Descriptions);
 
 finalization
   { the strings live in this package: off the registries before it is unloaded }
@@ -77,6 +77,6 @@ finalization
   UnregisterComponentDescription(Vcl.TableSizePicker.TTableSizePicker);
   UnregisterComponentDescription(Vcl.Wizard.TWizard);
   UnregisterComponentDescription(Vcl.OleControl.TOleControl);
-  SCUnregisterResStrings(Descriptions);
+  UnregisterLangStrings(Descriptions);
 
 end.

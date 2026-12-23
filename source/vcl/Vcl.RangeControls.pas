@@ -957,7 +957,7 @@ begin
   FValueAnim := TAnimEngine.Start(Self, FValueAnimMs, ekOutCubic,
     procedure(AProgress: Single)
     begin
-      LSelf.FShownFraction := SCLerpSingle(LFrom, LTo, AProgress);
+      LSelf.FShownFraction := LerpSingle(LFrom, LTo, AProgress);
     end);
 end;
 
@@ -1300,7 +1300,7 @@ begin
   end
   else
   begin
-    SCResolveColor(ResolvedPartStyle('item', ssChecked).Bg, Theme('accent'), LAccent);
+    ResolveStyleColor(ResolvedPartStyle('item', ssChecked).Bg, Theme('accent'), LAccent);
   end;
 
   if FIndeterminate then
@@ -1348,7 +1348,7 @@ begin
       begin
         var LSpan := System.Math.Max(1, ARect.Width);
         D2D.FillRect(LBlockRect,
-          SCLerpColor(LAccent, FFillColor2, (LX - ARect.Left + LBlock / 2) / LSpan));
+          LerpColor(LAccent, FFillColor2, (LX - ARect.Left + LBlock / 2) / LSpan));
       end;
     end;
   end
@@ -1385,9 +1385,9 @@ begin
   var LTrackColor: TColor;
   var LFillColor: TColor;
   var LRingTextFg: TColor;
-  SCResolveColor(ResolvedPartStyle('item', ssNormal).Bg, Theme('control.bg'), LTrackColor);
-  SCResolveColor(ResolvedPartStyle('item', ssChecked).Bg, Theme('accent'), LFillColor);
-  SCResolveColor(ResolvedPartStyle('item', ssNormal).Fg, Theme('text'), LRingTextFg);
+  ResolveStyleColor(ResolvedPartStyle('item', ssNormal).Bg, Theme('control.bg'), LTrackColor);
+  ResolveStyleColor(ResolvedPartStyle('item', ssChecked).Bg, Theme('accent'), LFillColor);
+  ResolveStyleColor(ResolvedPartStyle('item', ssNormal).Fg, Theme('text'), LRingTextFg);
 
   D2D.DrawArc(LCX, LCY, LR, 0, 360, LTrackColor, 1.0, LThick);
 
@@ -1428,7 +1428,7 @@ begin
     <c>pbkBar</c> 는 트랙이 전부를 덮어 드러나지 않을 뿐이다.
     주의: 비용은 없다시피 하다 — 채우기 한 번이고, 어차피 그 위에 트랙을 덮는다. }
   var LBg: TColor;
-  SCResolveColor(ResolvedStyle(ssNormal).Bg, Theme('bg'), LBg);
+  ResolveStyleColor(ResolvedStyle(ssNormal).Bg, Theme('bg'), LBg);
   D2D.Clear(LBg);
 
   if FKind = pbkRing then
@@ -1443,7 +1443,7 @@ begin
     begin
       D2D.SetFont(Font.Name, Font.Size);
       var LTrackTextFg: TColor;
-      SCResolveColor(ResolvedPartStyle('item', ssNormal).Fg, Theme('text'), LTrackTextFg);
+      ResolveStyleColor(ResolvedPartStyle('item', ssNormal).Fg, Theme('text'), LTrackTextFg);
       D2D.DrawTextRect(LRect, LText, taCenter, LTrackTextFg);
     end;
   end;
@@ -1610,7 +1610,7 @@ const
 
 function TSlider.IsValueFormatStored: Boolean;
 begin
-  Result := SCStoredUnlessDefault(Self, FValueFormat = '%d');
+  Result := StoredUnlessDefault(Self, FValueFormat = '%d');
 end;
 
 constructor TSlider.Create(AOwner: TComponent);
@@ -1709,11 +1709,11 @@ begin
   Result.ValueTipDir := FValueTipDir;
 
   var LValueStyle := ResolvedPartStyle('value', ssNormal);
-  SCResolveColor(LValueStyle.Bg, Theme('tooltip.bg'), Result.ValueBg);
-  SCResolveColor(LValueStyle.BorderColor, Theme('tooltip.border'), Result.ValueBorder);
-  SCResolveColor(LValueStyle.Fg, Theme('tooltip.fg'), Result.ValueFg);
+  ResolveStyleColor(LValueStyle.Bg, Theme('tooltip.bg'), Result.ValueBg);
+  ResolveStyleColor(LValueStyle.BorderColor, Theme('tooltip.border'), Result.ValueBorder);
+  ResolveStyleColor(LValueStyle.Fg, Theme('tooltip.fg'), Result.ValueFg);
 
-  SCResolveColor(ResolvedStyle(ssNormal).Fg, Theme('text'), Result.TextColor);
+  ResolveStyleColor(ResolvedStyle(ssNormal).Fg, Theme('text'), Result.TextColor);
   Result.ButtonColor := Result.TextColor;
 
   Result.TickColor := FTickColor;
@@ -2303,7 +2303,7 @@ begin
     주의: Transparent 면 부모가 그 자리에 칠한 색을 쓴다 — 폼이 Theme('bg') 와 다른 토큰으로
       칠할 때 슬라이더 자리에 색이 다른 네모가 남던 것을 없앤다. }
   var LBodyBg: TColor;
-  SCResolveColor(ResolvedStyle(ssNormal).Bg, Theme('bg'), LBodyBg);
+  ResolveStyleColor(ResolvedStyle(ssNormal).Bg, Theme('bg'), LBodyBg);
   D2D.Clear(BackgroundColor(LBodyBg));
 
   var LMargin := TrackMargin;
@@ -2408,7 +2408,7 @@ begin
     end;
 
     { 채움도 부분 스타일 경유 — 시트가 TSlider::fill 을 주면 그 색, 없으면 기존 폴백. }
-    SCResolveColor(ResolvedPartStyle('fill', LState).Bg, LFillCol, LFillCol);
+    ResolveStyleColor(ResolvedPartStyle('fill', LState).Bg, LFillCol, LFillCol);
     if FTrackStyle = trkGradient then
     begin
       { 밝은 쪽 → 본색. 세로 슬라이더는 위아래로, 가로는 좌우로 흐른다 — 값이 커지는
@@ -2437,7 +2437,7 @@ begin
   end;
 
   var LThumbStyle := ResolvedPartStyle('thumb', LState);
-  SCResolveColor(LThumbStyle.Bg, LThumbCol, LThumbCol);
+  ResolveStyleColor(LThumbStyle.Bg, LThumbCol, LThumbCol);
 
   { 모양별 렌더. 테두리는 한 픽셀 큰 도형을 먼저 깔아 표현한다
     (Vcl.Direct2D 에 도형 stroke 가 없어 DrawColorDot 과 같은 패턴).
@@ -2445,7 +2445,7 @@ begin
     호버/눌림/포커스 상태를 그대로 반영해야 하므로 본체와 같은 스타일을 쓴다. }
   var LEdge := MulDiv(1, FCurrentPPI, 96);
   var LThumbBorder: TColor;
-  SCResolveColor(LThumbStyle.BorderColor, Theme('border'), LThumbBorder);
+  ResolveStyleColor(LThumbStyle.BorderColor, Theme('border'), LThumbBorder);
 
   { 주의: 썸 <b>바깥</b> 표현(헤일로·링·그림자·포커스 링)은 그릴 자리가 있는 만큼만 그린다.
     가로는 TrackMargin 이 양끝을 비워 두지만 <b>세로는 컨트롤 높이가 곧 한계</b>다 —
@@ -2565,7 +2565,7 @@ begin
   if Focused and (FThumbShape <> stsCircle) then
   begin
     var LFocusRing: TColor;
-    SCResolveColor(ResolvedPartStyle('item', ssFocus).Bg, Theme('accent'), LFocusRing);
+    ResolveStyleColor(ResolvedPartStyle('item', ssFocus).Bg, Theme('accent'), LFocusRing);
     D2D.FillCircle(LThumbCX, LThumbCY,
       System.Math.Min(LThumbR + MulDiv(2, FCurrentPPI, 96), LOuterMax), LFocusRing);
     D2D.FillCircle(LThumbCX, LThumbCY, LThumbR, LThumbCol);
@@ -3379,7 +3379,7 @@ begin
 
   { 트랙 배경 box — 미지정 시 기존 Theme('bg') 폴백 = 회귀 0. }
   var LBgCol: TColor;
-  if SCResolveColor(LStyle.Bg, Theme('bg'), LBgCol) then
+  if ResolveStyleColor(LStyle.Bg, Theme('bg'), LBgCol) then
   begin
     D2D.Clear(LBgCol);
   end;

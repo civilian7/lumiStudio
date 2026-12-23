@@ -1,9 +1,9 @@
 ﻿/*
- * ScCompress.cpp - 통일 압축 코덱 디스패치 (sc_compress.dll)
- *   코덱별 SC_HAVE_* 매크로(CMake 옵션)로 컴파일 포함 제어.
+ * LumiCompress.cpp - 통일 압축 코덱 디스패치 (sc_compress.dll)
+ *   코덱별 LUMI_HAVE_* 매크로(CMake 옵션)로 컴파일 포함 제어.
  */
 
-#include "ScCompress.h"
+#include "LumiCompress.h"
 #include <string.h>
 #include <thread>
 
@@ -17,27 +17,27 @@ static int ResolveThreads(int threads) {
     return 1;
 }
 
-#ifdef SC_HAVE_ZSTD
+#ifdef LUMI_HAVE_ZSTD
   #include <zstd.h>
 #endif
-#ifdef SC_HAVE_BROTLI
+#ifdef LUMI_HAVE_BROTLI
   #include <brotli/encode.h>
   #include <brotli/decode.h>
 #endif
-#ifdef SC_HAVE_LZ4
+#ifdef LUMI_HAVE_LZ4
   #include <lz4.h>
   #include <lz4hc.h>
 #endif
-#ifdef SC_HAVE_LZMA
+#ifdef LUMI_HAVE_LZMA
   #include <lzma.h>
 #endif
-#ifdef SC_HAVE_ZLIB
+#ifdef LUMI_HAVE_ZLIB
   #include <zlib.h>   /* zlib-ng (ZLIB_COMPAT) */
 
 static int ZlibWindowBits(int algo) {
     switch (algo) {
-        case SC_ALGO_GZIP:    return 31;   /* gzip 컨테이너 */
-        case SC_ALGO_DEFLATE: return -15;  /* raw deflate */
+        case LUMI_ALGO_GZIP:    return 31;   /* gzip 컨테이너 */
+        case LUMI_ALGO_DEFLATE: return -15;  /* raw deflate */
         default:              return 15;   /* zlib 컨테이너 */
     }
 }
@@ -79,9 +79,9 @@ static int ZlibDecompressBuf(int algo,
 }
 #endif
 
-#define SC_COMPRESS_VERSION 10001   /* 1.00.01 (multicore) */
+#define LUMI_COMPRESS_VERSION 10001   /* 1.00.01 (multicore) */
 
-#ifdef SC_HAVE_LZMA
+#ifdef LUMI_HAVE_LZMA
 /* xz 멀티스레드 버퍼 인코딩(스트림 API). 로컬 stream — thread-safe. 실패 시 <0. */
 static int LzmaEncodeMt(uint32_t preset, int threads,
     const uint8_t* src, size_t srcLen, uint8_t* dst, size_t dstCap) {
@@ -110,37 +110,37 @@ static int LzmaEncodeMt(uint32_t preset, int threads,
 
 extern "C" {
 
-int __stdcall ScCompressHasAlgo(int algo) {
+int __stdcall LumiCompressHasAlgo(int algo) {
     switch (algo) {
-#ifdef SC_HAVE_ZSTD
-        case SC_ALGO_ZSTD:   return 1;
+#ifdef LUMI_HAVE_ZSTD
+        case LUMI_ALGO_ZSTD:   return 1;
 #endif
-#ifdef SC_HAVE_BROTLI
-        case SC_ALGO_BROTLI: return 1;
+#ifdef LUMI_HAVE_BROTLI
+        case LUMI_ALGO_BROTLI: return 1;
 #endif
-#ifdef SC_HAVE_LZ4
-        case SC_ALGO_LZ4:    return 1;
+#ifdef LUMI_HAVE_LZ4
+        case LUMI_ALGO_LZ4:    return 1;
 #endif
-#ifdef SC_HAVE_LZMA
-        case SC_ALGO_LZMA:   return 1;
+#ifdef LUMI_HAVE_LZMA
+        case LUMI_ALGO_LZMA:   return 1;
 #endif
-#ifdef SC_HAVE_ZLIB
-        case SC_ALGO_DEFLATE:
-        case SC_ALGO_ZLIB:
-        case SC_ALGO_GZIP:   return 1;
+#ifdef LUMI_HAVE_ZLIB
+        case LUMI_ALGO_DEFLATE:
+        case LUMI_ALGO_ZLIB:
+        case LUMI_ALGO_GZIP:   return 1;
 #endif
         default: return 0;
     }
 }
 
-int __stdcall ScCompressVersion(void) {
-    return SC_COMPRESS_VERSION;
+int __stdcall LumiCompressVersion(void) {
+    return LUMI_COMPRESS_VERSION;
 }
 
-long long __stdcall ScCodecOutSize(int algo, const void* src, int srcLen) {
+long long __stdcall LumiCodecOutSize(int algo, const void* src, int srcLen) {
     if (!src || srcLen <= 0) return -1;
-#ifdef SC_HAVE_ZSTD
-    if (algo == SC_ALGO_ZSTD) {
+#ifdef LUMI_HAVE_ZSTD
+    if (algo == LUMI_ALGO_ZSTD) {
         unsigned long long s = ZSTD_getFrameContentSize(src, (size_t)srcLen);
         if (s == ZSTD_CONTENTSIZE_UNKNOWN || s == ZSTD_CONTENTSIZE_ERROR) return -1;
         return (long long)s;
@@ -149,39 +149,39 @@ long long __stdcall ScCodecOutSize(int algo, const void* src, int srcLen) {
     return -1;   /* 기타 코덱: 미상 → 호출측 grow-retry */
 }
 
-int __stdcall ScCompressBound(int algo, int srcLen) {
+int __stdcall LumiCompressBound(int algo, int srcLen) {
     if (srcLen < 0) return 0;
     switch (algo) {
-#ifdef SC_HAVE_ZSTD
-        case SC_ALGO_ZSTD:   return (int)ZSTD_compressBound((size_t)srcLen);
+#ifdef LUMI_HAVE_ZSTD
+        case LUMI_ALGO_ZSTD:   return (int)ZSTD_compressBound((size_t)srcLen);
 #endif
-#ifdef SC_HAVE_BROTLI
-        case SC_ALGO_BROTLI: return (int)BrotliEncoderMaxCompressedSize((size_t)srcLen);
+#ifdef LUMI_HAVE_BROTLI
+        case LUMI_ALGO_BROTLI: return (int)BrotliEncoderMaxCompressedSize((size_t)srcLen);
 #endif
-#ifdef SC_HAVE_LZ4
-        case SC_ALGO_LZ4:    return LZ4_compressBound(srcLen);
+#ifdef LUMI_HAVE_LZ4
+        case LUMI_ALGO_LZ4:    return LZ4_compressBound(srcLen);
 #endif
-#ifdef SC_HAVE_LZMA
-        case SC_ALGO_LZMA:   return (int)lzma_stream_buffer_bound((size_t)srcLen);
+#ifdef LUMI_HAVE_LZMA
+        case LUMI_ALGO_LZMA:   return (int)lzma_stream_buffer_bound((size_t)srcLen);
 #endif
-#ifdef SC_HAVE_ZLIB
-        case SC_ALGO_DEFLATE:
-        case SC_ALGO_ZLIB:
-        case SC_ALGO_GZIP:   return (int)compressBound((uLong)srcLen) + 64;  /* gzip 헤더 여유 */
+#ifdef LUMI_HAVE_ZLIB
+        case LUMI_ALGO_DEFLATE:
+        case LUMI_ALGO_ZLIB:
+        case LUMI_ALGO_GZIP:   return (int)compressBound((uLong)srcLen) + 64;  /* gzip 헤더 여유 */
 #endif
         default: return 0;
     }
 }
 
-int __stdcall ScCompress(int algo, int level, int threads,
+int __stdcall LumiCompress(int algo, int level, int threads,
     const void* src, int srcLen, void* dst, int dstCap) {
     if (!src || !dst || srcLen < 0 || dstCap <= 0) return -1;
 
     int nthreads = ResolveThreads(threads);
 
     switch (algo) {
-#ifdef SC_HAVE_ZSTD
-        case SC_ALGO_ZSTD: {
+#ifdef LUMI_HAVE_ZSTD
+        case LUMI_ALGO_ZSTD: {
             int lv = (level > 0) ? level : ZSTD_defaultCLevel();
             if (nthreads <= 1) {
                 size_t r = ZSTD_compress(dst, (size_t)dstCap, src, (size_t)srcLen, lv);
@@ -197,8 +197,8 @@ int __stdcall ScCompress(int algo, int level, int threads,
             return ZSTD_isError(r) ? -1 : (int)r;
         }
 #endif
-#ifdef SC_HAVE_BROTLI
-        case SC_ALGO_BROTLI: {
+#ifdef LUMI_HAVE_BROTLI
+        case LUMI_ALGO_BROTLI: {
             /* 기본 q5 — BROTLI_DEFAULT_QUALITY(11)는 너무 느림(실용 불가). */
             int q = (level > 0) ? level : 5;
             if (q > BROTLI_MAX_QUALITY) q = BROTLI_MAX_QUALITY;
@@ -209,8 +209,8 @@ int __stdcall ScCompress(int algo, int level, int threads,
             return ok ? (int)outLen : -1;   /* 내장 MT 없음 — threads 무시 */
         }
 #endif
-#ifdef SC_HAVE_LZ4
-        case SC_ALGO_LZ4: {
+#ifdef LUMI_HAVE_LZ4
+        case LUMI_ALGO_LZ4: {
             int r;
             if (level > 0)
                 r = LZ4_compress_HC((const char*)src, (char*)dst, srcLen, dstCap, level);
@@ -219,8 +219,8 @@ int __stdcall ScCompress(int algo, int level, int threads,
             return (r > 0) ? r : -1;        /* 내장 MT 없음 — threads 무시 */
         }
 #endif
-#ifdef SC_HAVE_LZMA
-        case SC_ALGO_LZMA: {
+#ifdef LUMI_HAVE_LZMA
+        case LUMI_ALGO_LZMA: {
             uint32_t preset = (level > 0) ? (uint32_t)level : 6u;
             if (nthreads > 1) {
                 int r = LzmaEncodeMt(preset, nthreads,
@@ -234,10 +234,10 @@ int __stdcall ScCompress(int algo, int level, int threads,
             return (r == LZMA_OK) ? (int)outPos : -1;
         }
 #endif
-#ifdef SC_HAVE_ZLIB
-        case SC_ALGO_DEFLATE:
-        case SC_ALGO_ZLIB:
-        case SC_ALGO_GZIP:   /* threads 무시(zlib 단일스레드) */
+#ifdef LUMI_HAVE_ZLIB
+        case LUMI_ALGO_DEFLATE:
+        case LUMI_ALGO_ZLIB:
+        case LUMI_ALGO_GZIP:   /* threads 무시(zlib 단일스레드) */
             return ZlibCompressBuf(algo, level, (const uint8_t*)src, (uLong)srcLen,
                 (uint8_t*)dst, (uLong)dstCap);
 #endif
@@ -245,19 +245,19 @@ int __stdcall ScCompress(int algo, int level, int threads,
     }
 }
 
-int __stdcall ScDecompress(int algo,
+int __stdcall LumiDecompress(int algo,
     const void* src, int srcLen, void* dst, int dstCap) {
     if (!src || !dst || srcLen < 0 || dstCap <= 0) return -1;
 
     switch (algo) {
-#ifdef SC_HAVE_ZSTD
-        case SC_ALGO_ZSTD: {
+#ifdef LUMI_HAVE_ZSTD
+        case LUMI_ALGO_ZSTD: {
             size_t r = ZSTD_decompress(dst, (size_t)dstCap, src, (size_t)srcLen);
             return ZSTD_isError(r) ? -1 : (int)r;
         }
 #endif
-#ifdef SC_HAVE_BROTLI
-        case SC_ALGO_BROTLI: {
+#ifdef LUMI_HAVE_BROTLI
+        case LUMI_ALGO_BROTLI: {
             /* 일회성 BrotliDecoderDecompress 는 출력 부족도 ERROR 로 반환하므로
                호출측 grow-retry 가 동작하지 못함. 스트리밍 API 로 NEEDS_MORE_OUTPUT
                을 분리해 -3 으로 매핑. */
@@ -276,8 +276,8 @@ int __stdcall ScDecompress(int algo,
             return -1;
         }
 #endif
-#ifdef SC_HAVE_LZ4
-        case SC_ALGO_LZ4: {
+#ifdef LUMI_HAVE_LZ4
+        case LUMI_ALGO_LZ4: {
             int r = LZ4_decompress_safe((const char*)src, (char*)dst, srcLen, dstCap);
             if (r >= 0) return r;
             /* LZ4 는 출력버퍼 부족과 손상을 구분하지 못함 → 호출측 grow-retry 에 맡김(-3).
@@ -285,8 +285,8 @@ int __stdcall ScDecompress(int algo,
             return -3;
         }
 #endif
-#ifdef SC_HAVE_LZMA
-        case SC_ALGO_LZMA: {
+#ifdef LUMI_HAVE_LZMA
+        case LUMI_ALGO_LZMA: {
             uint64_t memlimit = UINT64_MAX;
             size_t inPos = 0, outPos = 0;
             lzma_ret r = lzma_stream_buffer_decode(&memlimit, 0, NULL,
@@ -296,10 +296,10 @@ int __stdcall ScDecompress(int algo,
             return (r == LZMA_BUF_ERROR) ? -3 : -1;   /* -3=출력버퍼 부족 */
         }
 #endif
-#ifdef SC_HAVE_ZLIB
-        case SC_ALGO_DEFLATE:
-        case SC_ALGO_ZLIB:
-        case SC_ALGO_GZIP:
+#ifdef LUMI_HAVE_ZLIB
+        case LUMI_ALGO_DEFLATE:
+        case LUMI_ALGO_ZLIB:
+        case LUMI_ALGO_GZIP:
             return ZlibDecompressBuf(algo, (const uint8_t*)src, (uLong)srcLen,
                 (uint8_t*)dst, (uLong)dstCap);
 #endif

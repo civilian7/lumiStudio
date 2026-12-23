@@ -30,7 +30,7 @@ uses
 {$ENDREGION}
 
 type
-  /// <summary>필터 트리 편집 다이얼로그. <see cref="SCEditFilterTree"/> 로만 쓴다.</summary>
+  /// <summary>필터 트리 편집 다이얼로그. <see cref="EditFilterTree"/> 로만 쓴다.</summary>
   TFilterBuilderForm = class(TDialog)
     tree: TTreeList;
     pnlEdit: TPanel;
@@ -119,7 +119,7 @@ type
 /// <param name="AGetColumnKind">그 컬럼의 종류 — 연산자 목록을 가른다.</param>
 /// <param name="AIsSelectable">드롭다운에 넣을 컬럼인지. nil 이면 전부 넣는다.</param>
 /// <returns>확인을 눌렀으면 True.</returns>
-function SCEditFilterTree(ATree: TFilterNode; AColumnNames: TStrings;
+function EditFilterTree(ATree: TFilterNode; AColumnNames: TStrings;
   const AGetColumnKind: TFilterColumnKindProc;
   const AIsSelectable: TFilterColumnFlagProc = nil): Boolean;
 
@@ -135,7 +135,7 @@ uses
 
 {$R *.form}
 
-function SCEditFilterTree(ATree: TFilterNode; AColumnNames: TStrings;
+function EditFilterTree(ATree: TFilterNode; AColumnNames: TStrings;
   const AGetColumnKind: TFilterColumnKindProc;
   const AIsSelectable: TFilterColumnFlagProc): Boolean;
 begin
@@ -210,7 +210,7 @@ begin
     변수로만 쓴다(재사용할 일이 없다). }
   var LFooter := TDialogFooter.Create(Self, [dbOK, dbCancel]);
   LFooter.Parent := ContentPanel;
-  LFooter.OnClick := SCEvent(LFooter,
+  LFooter.OnClick := MapEvent(LFooter,
     procedure(AButton: TDialogButton)
     begin
       case AButton of
@@ -270,7 +270,7 @@ end;
 
 function TFilterBuilderForm.ColumnName(AColIndex: Integer): string;
 begin
-  { 못 찾으면 빈 문자열 — "(컬럼 미선택)" 표기는 SCDescribeFilterNode 가 한 곳에서 붙인다.
+  { 못 찾으면 빈 문자열 — "(컬럼 미선택)" 표기는 DescribeFilterNode 가 한 곳에서 붙인다.
     주의: 콤보가 아니라 전체 이름 목록을 본다 — 콤보에는 고를 수 있는 컬럼만 들어 있어서,
     이미 숨은 컬럼을 보고 있는 조건이 이름을 잃는다. }
   Result := '';
@@ -311,7 +311,7 @@ function TFilterBuilderForm.DescribeNode(ANode: TFilterNode): string;
 begin
   { 주의: 요약 문구는 모델 유닛에 한 벌만 둔다 — 그리드의 필터 요약 패널도 같은 함수를 쓴다.
     여기서 따로 만들면 같은 조건이 두 화면에서 다르게 보인다. }
-  Result := SCDescribeFilterNode(ANode,
+  Result := DescribeFilterNode(ANode,
     function(ACol: Integer): string
     begin
       Result := ColumnName(ACol);
@@ -699,24 +699,24 @@ begin
     (FGetColumnKind(LNode.ColIndex) in [fckNumber, fckDate]);
 
   { 비교·범위·빈값은 모든 타입에 둔다. }
-  cmbOp.AddItem(SCFilterOpCaption(foEqual), IntToStr(Ord(foEqual)));
-  cmbOp.AddItem(SCFilterOpCaption(foNotEqual), IntToStr(Ord(foNotEqual)));
-  cmbOp.AddItem(SCFilterOpCaption(foGreater), IntToStr(Ord(foGreater)));
-  cmbOp.AddItem(SCFilterOpCaption(foGreaterEqual), IntToStr(Ord(foGreaterEqual)));
-  cmbOp.AddItem(SCFilterOpCaption(foLess), IntToStr(Ord(foLess)));
-  cmbOp.AddItem(SCFilterOpCaption(foLessEqual), IntToStr(Ord(foLessEqual)));
-  cmbOp.AddItem(SCFilterOpCaption(foBetween), IntToStr(Ord(foBetween)));
-  cmbOp.AddItem(SCFilterOpCaption(foIsEmpty), IntToStr(Ord(foIsEmpty)));
-  cmbOp.AddItem(SCFilterOpCaption(foIsNotEmpty), IntToStr(Ord(foIsNotEmpty)));
+  cmbOp.AddItem(FilterOpCaption(foEqual), IntToStr(Ord(foEqual)));
+  cmbOp.AddItem(FilterOpCaption(foNotEqual), IntToStr(Ord(foNotEqual)));
+  cmbOp.AddItem(FilterOpCaption(foGreater), IntToStr(Ord(foGreater)));
+  cmbOp.AddItem(FilterOpCaption(foGreaterEqual), IntToStr(Ord(foGreaterEqual)));
+  cmbOp.AddItem(FilterOpCaption(foLess), IntToStr(Ord(foLess)));
+  cmbOp.AddItem(FilterOpCaption(foLessEqual), IntToStr(Ord(foLessEqual)));
+  cmbOp.AddItem(FilterOpCaption(foBetween), IntToStr(Ord(foBetween)));
+  cmbOp.AddItem(FilterOpCaption(foIsEmpty), IntToStr(Ord(foIsEmpty)));
+  cmbOp.AddItem(FilterOpCaption(foIsNotEmpty), IntToStr(Ord(foIsNotEmpty)));
 
   { 주의: 문자열 연산자는 숫자·날짜에서 뺀다 — 고를 수 있게 두면 결과를 보고 "필터가
     고장났다"고 여긴다. }
   if not LNumeric then
   begin
-    cmbOp.AddItem(SCFilterOpCaption(foContains), IntToStr(Ord(foContains)));
-    cmbOp.AddItem(SCFilterOpCaption(foNotContains), IntToStr(Ord(foNotContains)));
-    cmbOp.AddItem(SCFilterOpCaption(foStartsWith), IntToStr(Ord(foStartsWith)));
-    cmbOp.AddItem(SCFilterOpCaption(foEndsWith), IntToStr(Ord(foEndsWith)));
+    cmbOp.AddItem(FilterOpCaption(foContains), IntToStr(Ord(foContains)));
+    cmbOp.AddItem(FilterOpCaption(foNotContains), IntToStr(Ord(foNotContains)));
+    cmbOp.AddItem(FilterOpCaption(foStartsWith), IntToStr(Ord(foStartsWith)));
+    cmbOp.AddItem(FilterOpCaption(foEndsWith), IntToStr(Ord(foEndsWith)));
   end;
 end;
 

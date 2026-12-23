@@ -38,19 +38,19 @@ uses
 
 const
   /// <summary>이름 있는 파이프의 로컬 접두어.</summary>
-  SC_IPC_PIPE_PREFIX = '\\.\pipe\';
+  IPC_PIPE_PREFIX = '\\.\pipe\';
 
   /// <summary>파이프 인스턴스의 입·출력 버퍼 크기이자 한 번에 읽는 덩어리 크기(바이트).</summary>
-  SC_IPC_BUFFER_SIZE = 65536;
+  IPC_BUFFER_SIZE = 65536;
 
   /// <summary>한 메시지로 받아들이는 최대 크기(바이트). 넘으면 그 메시지를 버린다.</summary>
-  SC_IPC_DEFAULT_MAX_MESSAGE = 32 * 1024 * 1024;
+  IPC_DEFAULT_MAX_MESSAGE = 32 * 1024 * 1024;
 
   /// <summary>Send 가 완료를 기다리는 기본 상한(ms). 0 이면 무한 대기.</summary>
-  SC_IPC_DEFAULT_SEND_TIMEOUT_MS = 30000;
+  IPC_DEFAULT_SEND_TIMEOUT_MS = 30000;
 
   /// <summary>Connect 가 서버를 기다리며 도는 간격(ms).</summary>
-  SC_IPC_CONNECT_SLICE_MS = 50;
+  IPC_CONNECT_SLICE_MS = 50;
 
   /// <summary>
   ///   기본 보안 서술자(SDDL). SYSTEM·Administrators 전체 권한 +
@@ -80,7 +80,7 @@ const
   ///   실측 요약(비관리자 계정): AU 만으로는 인스턴스 추가 거부(5) · OW 가 있으면 서버
   ///   자신은 추가 가능 · 클라이언트 열기·왕복은 세 경우 모두 정상.
   /// </remarks>
-  SC_IPC_SDDL_AUTH_USERS = 'D:(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;OW)(A;;0x0012019b;;;AU)';
+  IPC_SDDL_AUTH_USERS = 'D:(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;OW)(A;;0x0012019b;;;AU)';
 
 type
   /// <summary>파이프 서버 이름이 비었거나, 이미 시작했거나, 보안 서술자나 첫 파이프 인스턴스를 만들지 못했을 때 발생하는 예외.</summary>
@@ -275,7 +275,7 @@ type
     /// <summary>생성자에 준 파이프 이름.</summary>
     property PipeName: string read FPipeName;
     /// <summary>
-    ///   파이프에 걸 보안 서술자를 SDDL 로 지정한다. 기본값 <c>SC_IPC_SDDL_AUTH_USERS</c>,
+    ///   파이프에 걸 보안 서술자를 SDDL 로 지정한다. 기본값 <c>IPC_SDDL_AUTH_USERS</c>,
     ///   빈 문자열이면 프로세스 기본 DACL 로 만든다. <c>Start</c> 이전에만 뜻이 있다.
     /// </summary>
     property SecuritySddl: string read FSecuritySddl write FSecuritySddl;
@@ -377,7 +377,7 @@ type
 /// <summary>글을 UTF-8 바이트열로 바꾼다(BOM 없음).</summary>
 /// <param name="AText">바꿀 글</param>
 /// <returns>UTF-8 바이트열</returns>
-function SCIpcTextToBytes(const AText: string): TBytes;
+function IpcTextToBytes(const AText: string): TBytes;
 
 /// <summary>UTF-8 바이트열을 글로 바꾼다.</summary>
 /// <param name="AData">바꿀 바이트열</param>
@@ -387,7 +387,7 @@ function SCIpcTextToBytes(const AText: string): TBytes;
 ///   정상 경로</b>다. <c>TEncoding.UTF8</c> 은 <c>MB_ERR_INVALID_CHARS</c> 로 만들어져
 ///   잘못된 시퀀스 하나에 버퍼 전체를 버리므로 쓰지 않는다.
 /// </remarks>
-function SCIpcBytesToText(const AData: TBytes): string;
+function IpcBytesToText(const AData: TBytes): string;
 
 implementation
 
@@ -464,12 +464,12 @@ function ConvertStringSecurityDescriptorToSecurityDescriptorW(AStringSD: LPCWSTR
   var ASD: PSECURITY_DESCRIPTOR; ASDSize: PULONG): BOOL; stdcall;
   external 'advapi32.dll' name 'ConvertStringSecurityDescriptorToSecurityDescriptorW';
 
-function SCIpcTextToBytes(const AText: string): TBytes;
+function IpcTextToBytes(const AText: string): TBytes;
 begin
   Result := TEncoding.UTF8.GetBytes(AText);
 end;
 
-function SCIpcBytesToText(const AData: TBytes): string;
+function IpcBytesToText(const AData: TBytes): string;
 begin
   if (Length(AData) = 0) then
   begin
@@ -918,14 +918,14 @@ begin
   end;
 
   FPipeName := APipeName;
-  FFullName := SC_IPC_PIPE_PREFIX + APipeName;
+  FFullName := IPC_PIPE_PREFIX + APipeName;
   FLock := TCriticalSection.Create;
   FConnections := TDictionary<UInt64, TIpcPipeConnection>.Create;
   FFirstPipe := INVALID_HANDLE_VALUE;
-  FMaxMessageSize := SC_IPC_DEFAULT_MAX_MESSAGE;
+  FMaxMessageSize := IPC_DEFAULT_MAX_MESSAGE;
   FNextConnId := 1;
-  FSecuritySddl := SC_IPC_SDDL_AUTH_USERS;
-  FSendTimeoutMs := SC_IPC_DEFAULT_SEND_TIMEOUT_MS;
+  FSecuritySddl := IPC_SDDL_AUTH_USERS;
+  FSendTimeoutMs := IPC_DEFAULT_SEND_TIMEOUT_MS;
   FStopEvent := CreateEvent(nil, True, False, nil);
   FReadersDone := CreateEvent(nil, True, True, nil);
 end;
@@ -978,7 +978,7 @@ end;
 
 procedure TIpcPipeServer.Broadcast(const AText: string);
 begin
-  Broadcast(SCIpcTextToBytes(AText));
+  Broadcast(IpcTextToBytes(AText));
 end;
 
 function TIpcPipeServer.ConnectionCount: Integer;
@@ -1004,7 +1004,7 @@ begin
 
   Result := CreateNamedPipeW(PWideChar(WideString(FFullName)), LOpenMode,
     PIPE_TYPE_MESSAGE or PIPE_READMODE_MESSAGE or PIPE_WAIT or PIPE_REJECT_REMOTE_CLIENTS,
-    PIPE_UNLIMITED_INSTANCES, SC_IPC_BUFFER_SIZE, SC_IPC_BUFFER_SIZE, 0, FSecAttrsPtr);
+    PIPE_UNLIMITED_INSTANCES, IPC_BUFFER_SIZE, IPC_BUFFER_SIZE, 0, FSecAttrsPtr);
 
   if (Result = INVALID_HANDLE_VALUE) then
   begin
@@ -1232,7 +1232,7 @@ var
 begin
   GIpcWorkerServer := Pointer(Self);
   try
-    SetLength(LBuffer, SC_IPC_BUFFER_SIZE);
+    SetLength(LBuffer, IPC_BUFFER_SIZE);
     FillChar(LOverlapped, SizeOf(LOverlapped), 0);
     LOverlapped.hEvent := CreateEvent(nil, True, False, nil);
     try
@@ -1467,7 +1467,7 @@ end;
 
 function TIpcPipeServer.Send(const AConnId: UInt64; const AText: string): Boolean;
 begin
-  Result := Send(AConnId, SCIpcTextToBytes(AText));
+  Result := Send(AConnId, IpcTextToBytes(AText));
 end;
 
 procedure TIpcPipeServer.SetLastErrorText(const AText: string);
@@ -1616,14 +1616,14 @@ begin
   end
   else
   begin
-    FFullName := SC_IPC_PIPE_PREFIX + APipeName;
+    FFullName := IPC_PIPE_PREFIX + APipeName;
   end;
 
   FErrorLock := TCriticalSection.Create;
   FHandle := INVALID_HANDLE_VALUE;
   FIoLock := TCriticalSection.Create;
-  FMaxMessageSize := SC_IPC_DEFAULT_MAX_MESSAGE;
-  FSendTimeoutMs := SC_IPC_DEFAULT_SEND_TIMEOUT_MS;
+  FMaxMessageSize := IPC_DEFAULT_MAX_MESSAGE;
+  FSendTimeoutMs := IPC_DEFAULT_SEND_TIMEOUT_MS;
   FStopEvent := CreateEvent(nil, True, False, nil);
 end;
 
@@ -1675,7 +1675,7 @@ begin
   //   기다리면 붙는데도 그랬다.
   LDeadline := GetTickCount64 + ATimeoutMs;
   repeat
-    WaitNamedPipeW(PWideChar(WideString(FFullName)), SC_IPC_CONNECT_SLICE_MS);
+    WaitNamedPipeW(PWideChar(WideString(FFullName)), IPC_CONNECT_SLICE_MS);
 
     LHandle := CreateFileW(PWideChar(WideString(FFullName)), GENERIC_READ or GENERIC_WRITE,
       0, nil, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, 0);
@@ -1695,7 +1695,7 @@ begin
       Exit;
     end;
 
-    Sleep(SC_IPC_CONNECT_SLICE_MS);
+    Sleep(IPC_CONNECT_SLICE_MS);
   until False;
 
   FHandle := LHandle;
@@ -1751,7 +1751,7 @@ var
   LOverlapped: TOverlapped;
   LRes: Integer;
 begin
-  SetLength(LBuffer, SC_IPC_BUFFER_SIZE);
+  SetLength(LBuffer, IPC_BUFFER_SIZE);
   FillChar(LOverlapped, SizeOf(LOverlapped), 0);
   LOverlapped.hEvent := CreateEvent(nil, True, False, nil);
   try
@@ -1888,7 +1888,7 @@ end;
 
 function TIpcPipeClient.Send(const AText: string): Boolean;
 begin
-  Result := Send(SCIpcTextToBytes(AText));
+  Result := Send(IpcTextToBytes(AText));
 end;
 
 procedure TIpcPipeClient.SetLastErrorText(const AText: string);

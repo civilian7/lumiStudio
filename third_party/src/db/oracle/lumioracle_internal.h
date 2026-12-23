@@ -4,8 +4,8 @@
  * OCI UTF-16 mode: OCIEnvNlsCreate with OCI_UTF16ID.
  * All OCI string operations use wchar_t* with byte lengths.
  */
-#ifndef SC_ORACLE_INTERNAL_H
-#define SC_ORACLE_INTERNAL_H
+#ifndef LUMI_ORACLE_INTERNAL_H
+#define LUMI_ORACLE_INTERNAL_H
 
 /* Windows headers must come before OCI to avoid BOOLEAN redefinition */
 #ifndef WIN32_LEAN_AND_MEAN
@@ -27,7 +27,7 @@
 static const int ORA_COL_BUF_SIZE = 32768;    /* wchar_t units per column */
 static const int ORA_LOB_PREFETCH = 1048576;   /* 1MB LOB prefetch bytes */
 static const int ORA_DBMS_OUTPUT_SIZE = 100000; /* DBMS_OUTPUT buffer lines */
-/* SCORA_ColumnBlob eager cache cap: LOBs up to this size are read whole into
+/* LumiOracle_ColumnBlob eager cache cap: LOBs up to this size are read whole into
    lobCache (matches the Delphi BLOB_EAGER_LIMIT = 5MB). Larger LOBs are left
    uncached and served lazily via ReadBlobChunk (DBMS_LOB.SUBSTR). */
 static const int ORA_LOB_EAGER_CAP = 5 * 1024 * 1024;
@@ -50,7 +50,7 @@ struct OracleDB {
     OCISvcCtx*  svcWorker = nullptr;
     OCISession* sesWorker = nullptr;
 
-    /* Dedicated error handle for SCORA_Cancel (OCIBreak/OCIReset from UI
+    /* Dedicated error handle for LumiOracle_Cancel (OCIBreak/OCIReset from UI
        thread must NOT share errWorker, which the worker uses concurrently). */
     OCIError*   errCancel = nullptr;
 
@@ -66,7 +66,7 @@ struct OracleDB {
     /* Error state (guarded by stateLock) */
     std::wstring lastError;
     int          lastErrorCode = 0;
-    /* Stable return buffer for SCORA_GetErrorMessage (filled under lock so the
+    /* Stable return buffer for LumiOracle_GetErrorMessage (filled under lock so the
        returned pointer is not invalidated by a concurrent SetError). */
     wchar_t      lastErrorBuf[2048] = {};
 
@@ -98,7 +98,7 @@ struct OraColDef {
     OCILobLocator* lobLocator = nullptr; /* LOB locator (if isLob) */
     ub1          csForm = SQLCS_IMPLICIT; /* SQLCS_NCHAR for NCLOB, else IMPLICIT */
 
-    /* LOB cache: SCORA_ColumnBlob reads the whole LOB into this buffer so it can
+    /* LOB cache: LumiOracle_ColumnBlob reads the whole LOB into this buffer so it can
        return a real data pointer (not the locator) and ColumnBytes the length. */
     std::vector<char> lobCache;
     int          lobCacheLen = 0; /* valid byte length in lobCache */
@@ -201,4 +201,4 @@ int LobRead(OracleStmt* AStmt, int ACol, void* ABuf, int ABufSize, int* AOutLen)
 int ExecBlock(OracleDB* ADB, const wchar_t* ASQL);
 int ReadDbmsOutput(OracleDB* ADB, wchar_t* ABuf, int ABufLen);
 
-#endif /* SC_ORACLE_INTERNAL_H */
+#endif /* LUMI_ORACLE_INTERNAL_H */

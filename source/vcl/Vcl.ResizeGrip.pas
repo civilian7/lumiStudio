@@ -25,7 +25,7 @@ uses
 
 const
   /// <summary>분할선을 잡을 수 있을 때(호버·끌기) 띄우는 선의 두께 — <b>96DPI 기준 논리값</b>.</summary>
-  SC_EDGE_ACTIVE_WIDTH = 2;
+  EDGE_ACTIVE_WIDTH = 2;
 
 type
   /// <summary>
@@ -455,7 +455,7 @@ begin
     Parent := AControl.Parent;
   end;
 
-  var LThick := MulDiv(SC_EDGE_ACTIVE_WIDTH, AControl.CurrentPPI, 96);
+  var LThick := MulDiv(EDGE_ACTIVE_WIDTH, AControl.CurrentPPI, 96);
 
   if AVertical then
   begin
@@ -766,7 +766,7 @@ begin
     칠하면 회색 판 끝에 흰 띠가 끼어 그립 폭 전체가 두툼한 경계로 보인다. 선은 가운데가 아니라
     이웃과 맞닿는 쪽 가장자리에 긋는다. 그립은 판 <b>안</b>에 서므로 그 가장자리가 곧 판의 테두리다. }
   var LBgCol: TColor;
-  if not SCResolveColor(LStyle.Bg, ParentBgColor, LBgCol) then
+  if not ResolveStyleColor(LStyle.Bg, ParentBgColor, LBgCol) then
   begin
     LBgCol := ParentBgColor;
   end;

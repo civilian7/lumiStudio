@@ -12,7 +12,7 @@
 ///   TAnimate.Run(Self, 300, ekOutBack,                          // 직접 계산
 ///     procedure(AProgress: Single)
 ///     begin
-///       FScale := SCLerpSingle(1.0, 1.2, AProgress);
+///       FScale := LerpSingle(1.0, 1.2, AProgress);
 ///     end);
 ///   </code>
 ///
@@ -278,7 +278,7 @@ begin
   Result := TAnimEngine.Start(ATarget, ADurationMs, AEase,
     procedure(AProgress: Single)
     begin
-      SetOrdProp(LTarget, LProp, SCLerpInt(LFrom, ATo, AProgress));
+      SetOrdProp(LTarget, LProp, LerpInt(LFrom, ATo, AProgress));
     end,
     AOnDone, AOptions);
 
@@ -311,7 +311,7 @@ begin
   Result := TAnimEngine.Start(ATarget, ADurationMs, AEase,
     procedure(AProgress: Single)
     begin
-      SetOrdProp(LTarget, LProp, SCLerpByte(LFrom, ATo, AProgress));
+      SetOrdProp(LTarget, LProp, LerpByte(LFrom, ATo, AProgress));
     end,
     AOnDone, AOptions);
 
@@ -343,7 +343,7 @@ begin
   Result := TAnimEngine.Start(ATarget, ADurationMs, AEase,
     procedure(AProgress: Single)
     begin
-      SetOrdProp(LTarget, LProp, SCLerpColor(LFrom, ATo, AProgress));
+      SetOrdProp(LTarget, LProp, LerpColor(LFrom, ATo, AProgress));
     end,
     AOnDone, AOptions);
 
@@ -375,7 +375,7 @@ begin
   Result := TAnimEngine.Start(ATarget, ADurationMs, AEase,
     procedure(AProgress: Single)
     begin
-      SetFloatProp(LTarget, LProp, SCLerpSingle(LFrom, ATo, AProgress));
+      SetFloatProp(LTarget, LProp, LerpSingle(LFrom, ATo, AProgress));
     end,
     AOnDone, AOptions);
 
@@ -457,10 +457,10 @@ initialization
   AnimateResStrings[1].Res := @SAnimPropByteNotFound; AnimateResStrings[1].Name := 'SAnimPropByteNotFound';
   AnimateResStrings[2].Res := @SAnimPropColorNotFound; AnimateResStrings[2].Name := 'SAnimPropColorNotFound';
   AnimateResStrings[3].Res := @SAnimPropFloatNotFound; AnimateResStrings[3].Name := 'SAnimPropFloatNotFound';
-  SCRegisterResStrings('Vcl.Animate', AnimateResStrings);
+  RegisterLangStrings('Vcl.Animate', AnimateResStrings);
 
 finalization
   FreeAndNil(GActive);
-  SCUnregisterResStrings(AnimateResStrings);
+  UnregisterLangStrings(AnimateResStrings);
 
 end.
