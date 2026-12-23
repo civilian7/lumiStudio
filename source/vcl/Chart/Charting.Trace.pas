@@ -302,6 +302,7 @@ type
     FBorderWidth: Double;
     FCenterX01: Double;
     FCenterY01: Double;
+    FLabelFontSize: Single;
     FLabelInside: Boolean;
     FPadAngleDeg: Double;
     FRadiusInner: Double;
@@ -323,6 +324,9 @@ type
     property CenterX01: Double read FCenterX01 write FCenterX01;
     /// <summary>중심 Y 위치(plot rect 정규화 0..1, 기본 0.5). ECharts center[1].</summary>
     property CenterY01: Double read FCenterY01 write FCenterY01;
+    /// <summary>라벨 글꼴 크기(기본 9). 줄 간격과 인입선의 자리도 따라가고, 바깥 라벨이 plot 밖으로 나가면 비율로 준
+    ///   외경을 그만큼 줄인다.</summary>
+    property LabelFontSize: Single read FLabelFontSize write FLabelFontSize;
     /// <summary>라벨을 슬라이스 안쪽에 표시(인입선 없이). ECharts label.position='inner'/'center'.</summary>
     property LabelInside: Boolean read FLabelInside write FLabelInside;
     /// <summary>슬라이스 간 간격(도). ECharts padAngle. 각 슬라이스를 이만큼 좁혀 흰 틈.</summary>
@@ -339,6 +343,17 @@ type
     property StartAngleDeg: Double read FStartAngleDeg write FStartAngleDeg;
     /// <summary>총 스윕 각(도, 기본 360=전체). half-donut 등은 startAngle-endAngle. 음수=반대방향.</summary>
     property SweepDeg: Double read FSweepDeg write FSweepDeg;
+  end;
+
+  /// <summary>treemap 스타일 — 'treemap' 트레이스가 지연 소유.</summary>
+  TChartTreemapStyle = class
+  private
+    FLabelFontSize: Single;
+  public
+    constructor Create;
+
+    /// <summary>타일 이름의 글꼴 크기(기본 11). 타일에 들어가지 않는 이름은 적지 않는다.</summary>
+    property LabelFontSize: Single read FLabelFontSize write FLabelFontSize;
   end;
 
   /// <summary>funnel(깔때기) 배치·정렬 — 'funnel' 트레이스가 지연 소유. ECharts funnel series 필드 대응.</summary>
@@ -574,6 +589,7 @@ type
     FSegColors: TArray<TChartColor>;
     FStep: TChartStepMode;
     FTraceType: string;
+    FTreemap: TChartTreemapStyle;
     FVisible: Boolean;
     FX: TArray<Double>;
     FXBands: TArray<TChartXBand>;
@@ -588,6 +604,7 @@ type
     function GetGeo: TChartGeoData;
     function GetPie: TChartPieStyle;
     function GetPolar: TChartPolarSpec;
+    function GetTreemap: TChartTreemapStyle;
   public
     constructor Create(const ATraceType: string);
     destructor Destroy; override;
@@ -610,6 +627,8 @@ type
     property Pie: TChartPieStyle read GetPie;
     /// <summary>극좌표 막대 설정 — 최초 접근 시 지연 생성. 트레이스가 소유·해제.</summary>
     property Polar: TChartPolarSpec read GetPolar;
+    /// <summary>treemap 스타일 — 최초 접근 시 지연 생성. 트레이스가 소유·해제.</summary>
+    property Treemap: TChartTreemapStyle read GetTreemap;
     /// <summary>tree 배치 방향 — ''/'LR'(좌→우 기본)·'RL'·'TB'(위→아래)·'BT'·'radial'(방사). ECharts orient/layout.</summary>
     property TreeLayout: string read FTreeLayout write FTreeLayout;
     /// <summary>pie 의 도넛 구멍 비율 0..1 (0=꽉 찬 pie). bar 폭 등 타입별 의미.</summary>
@@ -743,11 +762,20 @@ begin
   inherited Create;
   FCenterX01 := 0.5;
   FCenterY01 := 0.5;
+  FLabelFontSize := 9;
   FRadiusInner := 0;
   FRadiusOuter := 0.75;
   FStartAngleDeg := 90;
   FSweepDeg := 360;
   FShowLabels := True;
+end;
+{$ENDREGION}
+
+{$REGION 'TChartTreemapStyle'}
+constructor TChartTreemapStyle.Create;
+begin
+  inherited Create;
+  FLabelFontSize := 11;
 end;
 {$ENDREGION}
 
@@ -815,6 +843,7 @@ begin
   FreeAndNil(FFinance);
   FreeAndNil(FFunnel);
   FreeAndNil(FPie);
+  FreeAndNil(FTreemap);
   FreeAndNil(FPolar);
   FreeAndNil(FGauge);
   FreeAndNil(FGeo);
@@ -902,6 +931,16 @@ begin
   end;
 
   Result := FPolar;
+end;
+
+function TChartTrace.GetTreemap: TChartTreemapStyle;
+begin
+  if not Assigned(FTreemap) then
+  begin
+    FTreemap := TChartTreemapStyle.Create;
+  end;
+
+  Result := FTreemap;
 end;
 {$ENDREGION}
 

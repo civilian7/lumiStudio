@@ -108,6 +108,8 @@ type
     procedure Bar_SeriesSideBySide;
     procedure Bar_LabelsInAStack;
     procedure Bar_WidthRatio;
+    procedure Pie_LabelFontSize;
+    procedure Treemap_LabelFontSize;
     procedure Box_LineColor;
     procedure Scatter_TranslucentFillKeepsItsBorder;
     procedure DateTicks_ByTheWeek;
@@ -838,6 +840,98 @@ begin
   AssertEquals('the default is 0.8', LDefault, BarWidth(0.8), 0.1);
   AssertEquals('half the default', LDefault / 2, BarWidth(0.4), 0.5);
   AssertEquals('at most the whole band', BarWidth(1), BarWidth(3), 0.1);
+end;
+
+procedure TChartRenderTests.Pie_LabelFontSize;
+var
+  LLabels: TArray<TDrawnText>;
+
+  { the labels of a pie with that size (0: none given) and a name as long }
+  procedure DrawPie(ASize: Single; const AName: string; AInside: Boolean = False);
+  begin
+    FFigure.Free;
+    FFigure := TChartFigure.Create;
+    var LTrace := FFigure.AddPie([50, 2, 2, 2, 2, 2, 40], [AName, 'b', 'c', 'd', 'e', 'f', 'g']);
+    LTrace.Pie.LabelInside := AInside;
+    if ASize > 0 then
+    begin
+      LTrace.Pie.LabelFontSize := ASize;
+    end;
+    Draw;
+    LLabels := nil;
+    for var LText in FCanvas.Texts do
+    begin
+      if AInside or LText.Text.EndsWith('%') then
+      begin
+        LLabels := LLabels + [LText];
+      end;
+    end;
+  end;
+
+begin
+  DrawPie(0, 'a');
+  AssertEquals('every slice has a label', 7, Length(LLabels));
+  var LDefault := LLabels;
+  DrawPie(9, 'a');
+  for var I := 0 to 6 do
+  begin
+    AssertEquals('the default is 9: x', LDefault[I].X, LLabels[I].X, 0.001);
+    AssertEquals('the default is 9: y', LDefault[I].Y, LLabels[I].Y, 0.001);
+  end;
+
+  { twice as large: no label over another of its side, and its line at its middle }
+  DrawPie(18, 'a');
+  AssertEquals('twice the height', LDefault[0].Size.cy * 2, LLabels[0].Size.cy, 2);
+  for var I := 0 to 6 do
+  begin
+    for var J := I + 1 to 6 do
+    begin
+      if LLabels[I].Align = LLabels[J].Align then
+      begin
+        AssertTrue(LLabels[I].Text + ' over ' + LLabels[J].Text, Abs(LLabels[I].Y - LLabels[J].Y) >= 13 * 2 - 0.01);
+      end;
+    end;
+    var LMiddle := False;
+    for var LLine in FCanvas.Lines do
+    begin
+      if Abs(LLine.ToPoint.Y - (LLabels[I].Y + 14)) < 0.01 then
+      begin
+        LMiddle := True;
+      end;
+    end;
+    AssertTrue('its line at its middle: ' + LLabels[I].Text, LMiddle);
+  end;
+
+  { a long name in large letters: the pie makes room }
+  DrawPie(16, 'a rather long name');
+  AssertTrue('inside the plot', LLabels[0].X + LLabels[0].Size.cx <= FInfo.PlotRect.Right + 1);
+  DrawPie(18, 'inside', True);
+  AssertTrue('inside a slice, larger', LLabels[0].Size.cy > LDefault[0].Size.cy * 1.8);
+end;
+
+procedure TChartRenderTests.Treemap_LabelFontSize;
+
+  function LabelHeight(ASize: Single; const AText: string): Single;
+  begin
+    FFigure.Free;
+    FFigure := TChartFigure.Create;
+    var LTrace := FFigure.AddTreemap([60, 40]);
+    LTrace.Headers := ['large', 'small'];
+    if ASize > 0 then
+    begin
+      LTrace.Treemap.LabelFontSize := ASize;
+    end;
+    Draw;
+    var LIndex := FCanvas.Find(AText);
+    Result := if LIndex >= 0 then FCanvas.Texts[LIndex].Size.cy else 0;
+  end;
+
+begin
+  var LDefault := LabelHeight(0, 'large');
+  AssertTrue('drawn', LDefault > 0);
+  AssertEquals('the default is 11', LDefault, LabelHeight(11, 'large'), 0.001);
+  AssertEquals('twice as large', LDefault * 2, LabelHeight(22, 'large'), 2);
+  AssertEquals('one that does not fit is left out', 0, LabelHeight(300, 'large'), 0);
 end;
 
 procedure TChartRenderTests.Box_LineColor;

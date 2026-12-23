@@ -44,19 +44,19 @@ type
 // 배경색 명도에 따라 가독 텍스트 색(밝으면 진회색, 어두우면 흰색).
 // 타일 중앙에 라벨(맞을 때만). ARect 는 이미 여백 반영된 셀 사각.
 procedure DrawTileLabel(const ACanvas: TCanvasBase; const ACtx: TChartRenderContext;
-  const ARect: TRectF; const AText: string; ABgColor: TChartColor);
+  const ARect: TRectF; const AText: string; ABgColor: TChartColor; AFontSize: Single);
 begin
-  if AText = '' then
+  if (AText = '') or (AFontSize <= 0) then
   begin
     Exit;
   end;
 
-  if (ARect.Width < 24) or (ARect.Height < 14) then
+  if (ARect.Width < 24) or (ARect.Height < 14 * AFontSize / 11) then
   begin
     Exit;
   end;
 
-  ACanvas.SetFont(ACtx.FontName, 11);
+  ACanvas.SetFont(ACtx.FontName, AFontSize);
   var LSz := ACanvas.MeasureText(AText);
   if LSz.cx > ARect.Width - 4 then
   begin
@@ -146,7 +146,7 @@ begin
         ACanvas.FillRect(LTileRect, LTileCol);
         if LJob.Node < Length(ATrace.Headers) then
         begin
-          DrawTileLabel(ACanvas, ACtx, LTileRect, ATrace.Headers[LJob.Node], LTileCol);
+          DrawTileLabel(ACanvas, ACtx, LTileRect, ATrace.Headers[LJob.Node], LTileCol, ATrace.Treemap.LabelFontSize);
         end;
       end;
 
@@ -282,7 +282,7 @@ begin
         ACanvas.FillRect(LCellRect, LCellCol);
         if LTiles[K].ColorIdx < Length(ATrace.Headers) then
         begin
-          DrawTileLabel(ACanvas, ACtx, LCellRect, ATrace.Headers[LTiles[K].ColorIdx], LCellCol);
+          DrawTileLabel(ACanvas, ACtx, LCellRect, ATrace.Headers[LTiles[K].ColorIdx], LCellCol, ATrace.Treemap.LabelFontSize);
         end;
 
         LX := LX + LW;
@@ -302,7 +302,7 @@ begin
         ACanvas.FillRect(LCellRect, LCellCol);
         if LTiles[K].ColorIdx < Length(ATrace.Headers) then
         begin
-          DrawTileLabel(ACanvas, ACtx, LCellRect, ATrace.Headers[LTiles[K].ColorIdx], LCellCol);
+          DrawTileLabel(ACanvas, ACtx, LCellRect, ATrace.Headers[LTiles[K].ColorIdx], LCellCol, ATrace.Treemap.LabelFontSize);
         end;
 
         LY := LY + LH;

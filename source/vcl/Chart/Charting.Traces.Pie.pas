@@ -33,6 +33,10 @@ uses
   Charting.Traces.Common;
 {$ENDREGION}
 
+const
+  // 자리들이 이 크기에 맞춰져 있다 — 다른 크기에서는 비례한다.
+  DEFAULT_LABEL_SIZE = 9;
+
 type
   // 바깥 라벨 배치 정보(겹침 회피용)
   TChartPieLbl = record
@@ -124,6 +128,49 @@ begin
   Result := AFullSweep / APosCount;
 end;
 
+// 바깥 라벨의 글 — 이름과 비율.
+function OutsideLabel(const ATrace: TChartTrace; AIndex: Integer; ATotal: Double): string;
+begin
+  Result := '';
+  if AIndex < Length(ATrace.Headers) then
+  begin
+    Result := ATrace.Headers[AIndex] + '  ' + FormatFloat('0.#', ATrace.Y[AIndex] / ATotal * 100) + '%';
+  end;
+end;
+
+// 기본보다 큰 글자가 밀어내는 만큼 줄인 외경. 기본 크기에서도 넘치던 것까지 줄이지는 않는다.
+function RadiusForLabels(const ATrace: TChartTrace; const ACtx: TChartRenderContext; const ACanvas: TCanvasBase;
+  ATotal, ACenterX, ARadius, AColumnGap: Double): Double;
+const
+  CKeepRatio = 0.3;
+begin
+  Result := ARadius;
+  if ATrace.Pie.LabelFontSize <= DEFAULT_LABEL_SIZE then
+  begin
+    Exit;
+  end;
+
+  var LWidest: array[0..1] of Double := [0, 0];
+  for var LPass := 0 to 1 do
+  begin
+    ACanvas.SetFont(ACtx.FontName, if LPass = 0 then DEFAULT_LABEL_SIZE else ATrace.Pie.LabelFontSize);
+    for var I := 0 to High(ATrace.Y) do
+    begin
+      if IsSliceValue(ATrace.Y[I]) then
+      begin
+        LWidest[LPass] := Max(LWidest[LPass], ACanvas.MeasureText(OutsideLabel(ATrace, I, ATotal)).cx);
+      end;
+    end;
+  end;
+
+  var LRoom := Min(ACenterX - ACtx.PlotRect.Left, ACtx.PlotRect.Right - ACenterX);
+  var LOver := ARadius + AColumnGap + LWidest[1] - LRoom;
+  if LOver > 0 then
+  begin
+    Result := Max(ARadius * CKeepRatio, ARadius - Min(LOver, LWidest[1] - LWidest[0]));
+  end;
+end;
+
 {$REGION 'TChartPieRenderer'}
 procedure TChartPieRenderer.Render(const ATrace: TChartTrace; const ACtx: TChartRenderContext;
   const ACanvas: TCanvasBase);
@@ -157,7 +204,8 @@ begin
   var LPlot := ACtx.PlotRect;
   var LCx := LPlot.Left + ATrace.Pie.CenterX01 * LPlot.Width;
   var LCy := LPlot.Top + ATrace.Pie.CenterY01 * LPlot.Height;
-  var LHasLabels := (Length(ATrace.Headers) > 0) and ATrace.Pie.ShowLabels;
+  var LHasLabels := (Length(ATrace.Headers) > 0) and ATrace.Pie.ShowLabels and (ATrace.Pie.LabelFontSize > 0);
+  var LScale: Double := ATrace.Pie.LabelFontSize / DEFAULT_LABEL_SIZE;
 
   var LHalfMin := Min(LPlot.Width, LPlot.Height) * 0.5;
   // 외경 — ≤1 이면 (min/2) 비율, >1 이면 px. 라벨 있으면 바깥 공간 확보 위해 약간 축소.
@@ -171,6 +219,10 @@ begin
     end;
 
     LRadius := LHalfMin * LFrac;
+    if LHasLabels and not ATrace.Pie.LabelInside then
+    begin
+      LRadius := RadiusForLabels(ATrace, ACtx, ACanvas, LTotal, LCx, LRadius, 28);
+    end;
   end
   else
   begin
@@ -252,7 +304,7 @@ begin
   // 인입선(leader line) + 항목 이름 라벨
   if LHasLabels then
   begin
-    ACanvas.SetFont(ACtx.FontName, 9);
+    ACanvas.SetFont(ACtx.FontName, ATrace.Pie.LabelFontSize);
 
     // 안쪽 라벨 — 슬라이스 중간 반경에 이름 중앙 표시(겹침 회피 불필요).
     if ATrace.Pie.LabelInside then
@@ -283,7 +335,7 @@ begin
           LIname := ATrace.Headers[I];
         end;
 
-        ACanvas.DrawText(LIname, LIx, LIy - 7, Argb($FFFFFFFF), ctaCenter);
+        ACanvas.DrawText(LIname, LIx, LIy - 7 * LScale, Argb($FFFFFFFF), ctaCenter);
         LA := LA + LSweep;
       end;
     end
@@ -310,12 +362,7 @@ begin
         LRec.Mid := LMid;
         LRec.SliceR := LSliceR;
         LRec.Y := LCy + Sin(LMid) * (LSliceR + 10);
-        LRec.Txt := '';
-        if I < Length(ATrace.Headers) then
-        begin
-          LRec.Txt := ATrace.Headers[I] + '  ' +
-            FormatFloat('0.#', ATrace.Y[I] / LTotal * 100) + '%';
-        end;
+        LRec.Txt := OutsideLabel(ATrace, I, LTotal);
 
         if Cos(LMid) >= 0 then
         begin
@@ -327,9 +374,9 @@ begin
         end;
       end;
 
-      // 수직 겹침 해소(최소 간격 13px, plot 세로 범위 안).
-      ResolvePieLabels(LRightArr, LPlot.Top + 4, LPlot.Bottom - 4, 13);
-      ResolvePieLabels(LLeftArr, LPlot.Top + 4, LPlot.Bottom - 4, 13);
+      // 수직 겹침 해소(기본 글자에서 최소 간격 13px, plot 세로 범위 안).
+      ResolvePieLabels(LRightArr, LPlot.Top + 4 * LScale, LPlot.Bottom - 4 * LScale, 13 * LScale);
+      ResolvePieLabels(LLeftArr, LPlot.Top + 4 * LScale, LPlot.Bottom - 4 * LScale, 13 * LScale);
 
       // 라벨 컬럼 X(고정) — 좌/우 각각 반지름 바깥.
       var LColRX := LCx + LRadius + 24;
@@ -344,7 +391,7 @@ begin
         var LBx := LCx + Cos(LRec.Mid) * (LRec.SliceR + 12);
         ACanvas.DrawLine(LEx, LEy, LBx, LRec.Y, ACtx.LabelColor, 1.0);
         ACanvas.DrawLine(LBx, LRec.Y, LColRX, LRec.Y, ACtx.LabelColor, 1.0);
-        ACanvas.DrawText(LRec.Txt, LColRX + 4, LRec.Y - 7, ACtx.LabelColor, ctaLeft);
+        ACanvas.DrawText(LRec.Txt, LColRX + 4, LRec.Y - 7 * LScale, ACtx.LabelColor, ctaLeft);
       end;
 
       // 왼쪽
@@ -356,7 +403,7 @@ begin
         var LBx := LCx + Cos(LRec.Mid) * (LRec.SliceR + 12);
         ACanvas.DrawLine(LEx, LEy, LBx, LRec.Y, ACtx.LabelColor, 1.0);
         ACanvas.DrawLine(LBx, LRec.Y, LColLX, LRec.Y, ACtx.LabelColor, 1.0);
-        ACanvas.DrawText(LRec.Txt, LColLX - 4, LRec.Y - 7, ACtx.LabelColor, ctaRight);
+        ACanvas.DrawText(LRec.Txt, LColLX - 4, LRec.Y - 7 * LScale, ACtx.LabelColor, ctaRight);
       end;
     end;
   end;
