@@ -46,7 +46,7 @@ const
 type
   TCommandLine = record
     Command, FileName, LogFolder, OpenApiFile, ServicesFolder: string;
-    AsJson, ForDeveloper, WithDatabases: Boolean;
+    AsJson, ForDeveloper, TakesSockets, WithDatabases: Boolean;
     { False: it is not one of the usage's }
     function Read: Boolean;
   end;
@@ -90,6 +90,8 @@ begin
     end
     else if (Argument = '--json') and ((Command = 'check') or (Command = 'describe')) then
       AsJson := True
+    else if (Argument = '--sockets') and (Command = 'worker') then
+      TakesSockets := True
     else if (Argument = '--developer') and (Command = 'run') then
       ForDeveloper := True
     else if (Argument = '--databases') and (Command = 'check') then
@@ -143,7 +145,7 @@ begin
         Result := LoadPackageFile(FileName, ServicesFolder);
       end, Line.OpenApiFile)
   else if Line.Command = 'worker' then
-    Result := RunWorker(ExpandFileName(FileName), ServicesFolder, Line.LogFolder, Load)
+    Result := RunWorker(ExpandFileName(FileName), ServicesFolder, Line.LogFolder, Load, Line.TakesSockets)
   else if Line.Command = 'supervise' then
     Result := RunSupervisor(ExpandFileName(FileName), ServicesFolder, LoadConsole)
   else

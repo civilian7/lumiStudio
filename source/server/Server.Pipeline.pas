@@ -101,7 +101,7 @@ type
     FConfig: TServerConfig;
     FCounts: TRequestCounts;
     FDescribing: Boolean;
-    FDraining: Boolean;
+    FDraining, FRetiring: Boolean;
     FOpenApi: string;
     FReady: Boolean;
     FRoutes: TObjectList<TPipelineRoute>;
@@ -159,6 +159,10 @@ type
     property ActiveRequests: Integer read FActive;
     { of all requests but those for the health addresses }
     property Counts: TRequestCounts read FCounts;
+    { another worker takes the new connections: those there are answered as ever, and closed with their next answer }
+    procedure BeginRetire;
+    { the keys the tokens are checked with are there }
+    function HasKeys: Boolean;
     property Draining: Boolean read FDraining;
     { it serves: started, with the keys of the tokens, not stopping }
     property Ready: Boolean read GetReady;
@@ -184,7 +188,7 @@ uses
 {$ENDREGION}
 
 const
-  LogTag = 'server';
+  LogTag = 'request';
   AccessTag = 'access';
   RetrySeconds = '1';
   RequestIdHeader = 'X-Request-Id';
@@ -542,7 +546,17 @@ end;
 
 function TServicePipeline.GetReady: Boolean;
 begin
-  Result := FReady and not FDraining and ((FTokens = nil) or FTokens.IsReady);
+  Result := FReady and not FDraining and HasKeys;
+end;
+
+procedure TServicePipeline.BeginRetire;
+begin
+  FRetiring := True;
+end;
+
+function TServicePipeline.HasKeys: Boolean;
+begin
+  Result := (FTokens = nil) or FTokens.IsReady;
 end;
 
 function TServicePipeline.WaitUntilIdle(ASeconds: Integer): Boolean;
@@ -864,7 +878,7 @@ begin
     AAnswer.SetHeader('WWW-Authenticate', 'Bearer');
   if AAnswer.Status = 503 then
     AAnswer.SetHeader('Retry-After', RetrySeconds);
-  if FDraining then
+  if FDraining or FRetiring then
     AAnswer.ClosesConnection := True;
 
   var Microseconds := Watch.ElapsedTicks * 1000000 div TStopwatch.Frequency;

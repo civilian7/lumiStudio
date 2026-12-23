@@ -70,16 +70,21 @@ type
     { the way of every change; the result is in the report }
     procedure Apply(const AChange: TChange);
     procedure CheckChange(const AChange: TChange; AWithDatabases: Boolean = False);
-    { stops the server, puts the files in their places and starts it; takes all back when it does not come up }
+    { puts the files in their places and another worker in that of the one that serves; takes all back when that one
+      does not come up. A services folder the server has open needs the server stopped for it: one without releases }
     procedure PutInPlace(const AChange: TChange; const ABefore: string; const APaths: TArray<string>);
     procedure ReplaceFiles(const AChange: TChange; const ABefore: string);
     procedure RecordChange(const AChange: TChange; const AStamp: string; const APaths: TArray<string>);
     procedure UndoSecret;
+    function IsServing: Boolean;
     { waits until the worker has stopped }
     procedure StopServer;
     { starts it and waits until it is ready; '' or why it is not }
     function StartServer: string;
     function TryStart: string;
+    { another worker for the one that serves, which goes on until then; '' or why it still does }
+    function ExchangeServer: string;
+    function TryExchange: string;
     { around the work of a change: one at a time, a refusal into the report }
     procedure Change(const AAction: string; const AWork: TProc);
     procedure ApplyRoot(ARoot: TJsonObject; AHasServices: Boolean);
@@ -106,7 +111,7 @@ type
     function Databases: TJsonObject;
     { an address that lets this user into the console, once and soon }
     function ConsoleAddress: string;
-    { stops or starts the server and waits for it }
+    { stops or starts the server and waits for it. A restart of one that serves loses no request }
     procedure Start;
     procedure Stop;
     procedure Restart;
@@ -184,6 +189,8 @@ const
   { the supervisor gives a worker its drainSeconds and 15 more }
   StopSeconds = 60;
   StartSeconds = 30;
+  { the supervisor gives a worker StartSeconds of its own }
+  ExchangeSeconds = 60;
   PollMs = 100;
   EmptyConfig = '{}';
 
@@ -312,6 +319,12 @@ begin
   end;
 end;
 
+function TServerAdmin.IsServing: Boolean;
+begin
+  var Answer := autofree Status;
+  Result := Answer.S['state'] = 'running';
+end;
+
 procedure TServerAdmin.StopServer;
 begin
   Ask('stop').Free;
@@ -400,8 +413,47 @@ begin
   StopServer;
 end;
 
+function TServerAdmin.TryExchange: string;
+begin
+  var Started := Now;
+  var Asked := autofree Ask('exchange');
+  var Deadline := GetTickCount64 + ExchangeSeconds * 1000;
+  repeat
+    { one that was asked for after this one has the same files }
+    var Answer := autofree Status;
+    var Exchange := Answer.O['exchange'];
+    if (Exchange.I['number'] >= Asked.I['exchange']) and Exchange.B['over'] then
+    begin
+      if Exchange.S['error'] = '' then
+        Exit('');
+      var Errors := ErrorsSince(LogFolder, Started);
+      Exit(if Errors = '' then Exchange.S['error'] else Errors);
+    end;
+    if GetTickCount64 > Deadline then
+      Exit(Format('no other worker serves after %d seconds', [ExchangeSeconds]));
+    Sleep(PollMs);
+  until False;
+end;
+
+function TServerAdmin.ExchangeServer: string;
+begin
+  try
+    Result := TryExchange;
+  except
+    on E: Exception do
+      Result := E.Message;
+  end;
+end;
+
 procedure TServerAdmin.Restart;
 begin
+  if IsServing then
+  begin
+    var Fault := ExchangeServer;
+    if Fault <> '' then
+      raise Exception.Create('the server goes on as it was: ' + Fault);
+    Exit;
+  end;
   StopServer;
   Start;
 end;
@@ -625,22 +677,24 @@ begin
   { one that was stopped because it had nothing to serve starts with its first service }
   var MustRestart := (IsActive or ((State = 'stopped') and HasServices and not ServesSomething(ABefore))) and
     not FNoRestart;
+  var GoesOn := (State = 'running') and MustRestart and HasServices and
+    (not AChange.HasServices or (FServices.Installation <> ''));
 
   var HadFile := FileExists(FConfigFile);
   var Stamp := if HadFile then FHistory.Keep(ABefore) else '';
   try
-    if IsActive and MustRestart then
+    if IsActive and MustRestart and not GoesOn then
       StopServer;
     ReplaceFiles(AChange, ABefore);
   except
     { it has taken back what it did }
     UndoSecret;
-    if IsActive and MustRestart then
+    if IsActive and MustRestart and not GoesOn then
       Ask('start').Free;
     raise;
   end;
 
-  var Fault := if MustRestart and HasServices then StartServer else '';
+  var Fault := if GoesOn then ExchangeServer else if MustRestart and HasServices then StartServer else '';
   if Fault = '' then
   begin
     FSecretFile := '';
@@ -657,7 +711,10 @@ begin
   FReport.A['errors'].Add(HideSecrets(Fault));
   FReport.S['result'] := ResultTakenBack;
   try
-    StopServer;
+    { not when another address of the same port was the change: the server had to leave its own for it }
+    GoesOn := GoesOn and IsServing;
+    if not GoesOn then
+      StopServer;
     if AChange.HasServices then
       FServices.PutPreviousBack;
     if HadFile then
@@ -667,9 +724,9 @@ begin
     UndoSecret;
     { one that did not run before is tried as it was, and not waited for }
     Fault := '';
-    if State = 'running' then
+    if (State = 'running') and not GoesOn then
       Fault := StartServer
-    else if IsActive then
+    else if IsActive and not GoesOn then
       Ask('start').Free;
     FReport.S['server'] := if Fault = '' then 'as before' else 'does not run as before either: ' + Fault;
   except

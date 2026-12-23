@@ -35,7 +35,7 @@ const freePort = () => new Promise(resolve => { const server = net.createServer(
 
 const profile = path.join(WORK, 'profile');
 const browser = spawn(EDGE, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--disable-renderer-backgrounding',
-  '--disable-backgrounding-occluded-windows', '--disable-background-timer-throttling', '--lang=ko', 'about:blank'], { stdio: 'ignore' });
+  '--disable-backgrounding-occluded-windows', '--disable-background-timer-throttling', '--disable-features=CalculateNativeWinOcclusion', '--lang=ko', 'about:blank'], { stdio: 'ignore' });
 
 async function connect() {
   const file = path.join(profile, 'DevToolsActivePort');
@@ -83,7 +83,10 @@ try {
   const click = async label => {
     const find = () => run(`(() => { const where = [...document.querySelectorAll('dialog')].at(-1) ?? document;
       const found = [...where.querySelectorAll('button')].find(one => one.textContent === ${text(label)} && !one.disabled && one.offsetParent);
-      if (!found) return null; found.scrollIntoView({ block: 'nearest' }); const box = found.getBoundingClientRect(); return [box.x + box.width / 2, box.y + box.height / 2]; })()`);
+      if (!found) return null;
+      // drawn anew between the two halves of a click it would miss it: one that has stood there for a moment
+      if (window.lastFound !== found) { window.lastFound = found; return null; }
+      found.scrollIntoView({ block: 'nearest' }); const box = found.getBoundingClientRect(); return [box.x + box.width / 2, box.y + box.height / 2]; })()`);
     let place = null;
     for (let turn = 0; !(place = await find()) && turn < 50; turn++) await wait(100);
     if (!place) return check(false, `click: ${label}`, 'there is none');
@@ -100,6 +103,8 @@ try {
   const picture = async name => { await wait(200); fs.writeFileSync(path.join(WORK, name + '.png'), Buffer.from((await send('Page.captureScreenshot')).data, 'base64')); };
   const dark = isDark => send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: isDark ? 'dark' : 'light' }] });
 
+  // the console rests while nobody sees it, and Edge may take this page for one that is covered
+  await send('Emulation.setFocusEmulationEnabled', { enabled: true });
   await size(1200, 800);
   await dark(false);
   await send('Page.navigate', { url: address.split('#')[0] });

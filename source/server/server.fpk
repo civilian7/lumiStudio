@@ -27,6 +27,7 @@ contains
   Server.Databases,
   Server.Auth,
   Server.Pipeline,
+  Server.Sockets,
   Server.Http,
   Server.Log,
   Server.StopSignal,

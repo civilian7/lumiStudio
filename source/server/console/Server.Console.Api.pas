@@ -97,6 +97,7 @@ implementation
 uses
   System.IOUtils,
   System.DateUtils,
+  System.Log,
   Server.Admin.Files,
   Server.Admin.Log,
   Server.Config,
@@ -190,7 +191,11 @@ begin
             raise EApiError.Create(400, HideSecrets(E.Message));
           { whoever is here is the administrator: they get the reason }
           on E: Exception do
+          begin
+            TLog.Instance.Error(HideSecrets(Format('%s %s failed: %s: %s', [AMethod, APath, E.ClassName, E.Message])),
+              'console');
             raise EApiError.Create(500, HideSecrets(E.Message));
+          end;
         end;
   raise EApiError.Create(404, 'there is nothing at this address');
 end;

@@ -134,9 +134,6 @@ var
   { --progress: the program's compile tells each unit and its result as it goes ("progress: " lines on
     stdout, before the report) - an IDE's Compiling window reads them }
   ProgressMode: Boolean;
-  { the package being built has a thread variable: with full debug information it does not link (docs\compiler-backlog.md),
-    so it gets its lines only - breakpoints and steps, no variables }
-  PackageHasThreadVar: Boolean;
   { lumi lib is compiling the platform's own units (Compile adds their line tables) }
   BuildingLib: Boolean;
   { --debug: line information for this build whatever .lumiproj says (the IDE's debugger needs it) }
@@ -908,12 +905,7 @@ begin
     begin
       AddCodeOptions;
       { the lines are found in the package itself, by the debugger }
-      if ProjectDebugInfo and PackageHasThreadVar then
-      begin
-        Args.Add('-gw3');
-        Args.Add('-goDWARFLINETABLESONLY');
-      end
-      else if ProjectDebugInfo then
+      if ProjectDebugInfo then
         Args.Add('-gw');
     end;
     for P in AExtra do
@@ -2425,10 +2417,8 @@ begin
   ProjectDefines := JStrings(Project, 'defines');
   ProjectOptimize := JFlag(Project, 'optimize', False);
   { on by default: the platform's units bring their line tables into the program anyway, this adds the program's own and
-    the reader (a small form program 2026-12-23: 27.9 -> 28.0 MB). Not where the symbols are stripped, and not for a
-    package: with full DWARF one that holds a threadvar does not link (docs\compiler-backlog.md) }
-  ProjectDebugInfo := JFlag(Project, 'debugInfo', not JFlag(Project, 'stripSymbols', False) and
-    not SameText(ExtractFileExt(JStr(Project, 'main')), '.fpk'));
+    the reader (a small form program 2026-12-23: 27.9 -> 28.0 MB). Not where the symbols are stripped }
+  ProjectDebugInfo := JFlag(Project, 'debugInfo', not JFlag(Project, 'stripSymbols', False));
   ProjectReportExceptions := JFlag(Project, 'reportExceptions', False);
   if ProjectReportExceptions then
     ProjectUses := ProjectUses + ['System.ExceptionReport.Enable'];
@@ -3591,19 +3581,6 @@ begin
       finally
         Free;
       end;
-      PackageHasThreadVar := False;
-      for var Name in Contained do
-      begin
-        var UnitFile := FileSearch(Name + '.pas', string.Join(';', ProjectPaths));
-        if UnitFile = '' then
-          Continue;
-        var UnitLines := autofree TStringList.Create;
-        UnitLines.LoadFromFile(UnitFile, TEncoding.UTF8);
-        for var Line in UnitLines do
-          PackageHasThreadVar := PackageHasThreadVar or SameText(Trim(Line), 'threadvar');
-      end;
-      if ProjectDebugInfo and PackageHasThreadVar then
-        Say('  a thread variable: lines only in the debug information');
       Say('  compile the package''s units');
       { as a package's units: against the library's units, not linked to its packages (requires does that) }
       if not Compile(Driver, ['-Fu' + LibDir], DcuDir, DcuDir, ProjectPaths, False) then

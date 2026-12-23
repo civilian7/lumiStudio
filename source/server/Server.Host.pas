@@ -43,8 +43,9 @@ function RunServer(const AConfigFile: string; const ALoad: TServiceLoader = nil;
 procedure StopServer;
 
 { the server as the supervisor starts it: asked over its pipe, stopped by it. ALogFolder: where the log goes until the
-  configuration says }
-function RunWorker(const AConfigFile, AServicesFolder, ALogFolder: string; const ALoad: TServiceLoader): Integer;
+  configuration says. ATakesSockets: the supervisor listens and gives it the sockets (Server.Sockets) }
+function RunWorker(const AConfigFile, AServicesFolder, ALogFolder: string; const ALoad: TServiceLoader;
+  ATakesSockets: Boolean = False): Integer;
 
 { the configuration and the services looked at without serving: what is wrong, the services with their settings and
   routes. AWithDatabases: and whether each database answers. AJson: as one JSON object. AOpenApiFile: the file the OpenAPI
@@ -60,6 +61,8 @@ implementation
 {$REGION 'uses'}
 uses
   Winapi.Windows,
+  System.SyncObjs,
+  System.Diagnostics,
   System.IOUtils,
   System.Json,
   System.Log,
@@ -79,6 +82,11 @@ const
   NoService = 'there is no service to serve';
   { for the last answers to leave after their requests ended }
   SendSeconds = 5;
+  { a worker that retires: a client that asks this often is told with an answer that its connection closes, and never
+    finds it closed as it asks. Half of limits.drainSeconds at the most }
+  QuietSeconds = 10;
+  { what was accepted last is a connection by then }
+  SettleMs = 1000;
 
 var
   OpenApiText: TOpenApiText;
@@ -191,23 +199,66 @@ begin
   WarnAboutTokens(AConfig, APipeline, AWarnings);
 end;
 
-{ the listener's life; the caller owns the rest. AWorkerFile: the configuration file of a worker, which answers its
-  supervisor while it serves; '' for a server by itself }
+type
+  { how a server runs under a supervisor; empty for one by itself }
+  TWorkerPlace = record
+    ConfigFile, ServicesFolder, LogFolder: string;
+    IsDeveloper, TakesSockets: Boolean;
+  end;
+
+{ the time a worker has beside the one that follows it: until its connections are gone, drainSeconds at the most. The
+  seconds left of them }
+function Retire(AConfig: TServerConfig; APipeline: TServicePipeline; AListener: THttpListener;
+  AControl: TWorkerControl): Integer;
+begin
+  TLog.Instance.Info(Format('another worker takes over: %d connections, %d requests under way', [AListener.Connections,
+    APipeline.ActiveRequests]), LogTag);
+  APipeline.BeginRetire;
+  AListener.StopListening;
+  AControl.HasLeft;
+
+  var Longest := AConfig.Limits.drainSeconds;
+  var Quiet := if Longest < 2 * QuietSeconds then Longest div 2 else QuietSeconds;
+  var Watch := TStopwatch.StartNew;
+  repeat
+    var Elapsed := Watch.ElapsedMilliseconds;
+    var Count := if Elapsed >= Quiet * 1000 then AListener.CloseIdle else AListener.Connections;
+    if (Count = 0) and (Elapsed >= SettleMs) then
+      Break;
+  until (StopEvent.WaitFor(50) = wrSignaled) or (Watch.ElapsedMilliseconds >= Int64(Longest) * 1000);
+  var Left := Longest - Integer(Watch.ElapsedMilliseconds div 1000);
+  Result := if Left > 0 then Left else 0;
+end;
+
+{ the listener's life; the caller owns the rest }
 function Serve(AConfig: TServerConfig; APipeline: TServicePipeline; ADatabases: TDatabasePools;
-  const AWorkerFile: string; const AWarnings: TArray<string>): Integer;
+  const APlace: TWorkerPlace; const AWarnings: TArray<string>): Integer;
 begin
   var Listener := autofree THttpListener.Create(AConfig, APipeline);
-  Listener.Open;
-  APipeline.SetReady;
+  var Control := autofree TWorkerControl.Create(APlace.ConfigFile, AConfig, APipeline, ADatabases, AWarnings);
+  if APlace.TakesSockets then
+  begin
+    var Sockets := Control.WaitForSockets;
+    if Sockets = nil then
+      Exit(ExitStopped);
+    APipeline.SetReady;
+    Listener.Accept(Sockets);
+  end
+  else
+  begin
+    Listener.Open;
+    APipeline.SetReady;
+  end;
+  Control.Port := Listener.Port;
   TLog.Instance.Info(Format('listening on %s:%d', [AConfig.Listen.address, Listener.Port]), LogTag);
 
-  var Control := autofree TWorkerControl.Create(AWorkerFile, AConfig, APipeline, ADatabases, Listener.Port, AWarnings);
-  StopEvent.WaitFor(INFINITE);
+  var DrainSeconds := if Control.WaitForEnd then Retire(AConfig, APipeline, Listener, Control) else
+    AConfig.Limits.drainSeconds;
   TLog.Instance.Info(Format('stopping: %d requests under way', [APipeline.ActiveRequests]), LogTag);
   APipeline.BeginDrain;
   Listener.StopListening;
 
-  if not APipeline.WaitUntilIdle(AConfig.Limits.drainSeconds) then
+  if not APipeline.WaitUntilIdle(DrainSeconds) then
   begin
     { their threads use everything there is to free: end here and now }
     TLog.Instance.Error(Format('%d requests cut off after %d seconds', [APipeline.ActiveRequests,
@@ -221,12 +272,6 @@ begin
 end;
 
 type
-  { how a server runs under a supervisor; empty for one by itself }
-  TWorkerPlace = record
-    ConfigFile, ServicesFolder, LogFolder: string;
-    IsDeveloper: Boolean;
-  end;
-
   { who comes without a token is the developer }
   TDeveloperPipeline = class(TServicePipeline)
   protected
@@ -297,7 +342,7 @@ begin
     Pipeline.OpenApi := OpenApiOf(Pipeline, Config.OpenApi.title, Config.OpenApi.version);
   { a database that is down now may be up in a minute: told, not fatal }
   Databases.FindUnreachable;
-  Result := Serve(Config, Pipeline, Databases, APlace.ConfigFile, Warnings);
+  Result := Serve(Config, Pipeline, Databases, APlace, Warnings);
   TLog.Instance.Info('stopped', LogTag);
 end;
 
@@ -328,9 +373,11 @@ begin
   Result := RunIn(AConfigFile, Place, ALoad);
 end;
 
-function RunWorker(const AConfigFile, AServicesFolder, ALogFolder: string; const ALoad: TServiceLoader): Integer;
+function RunWorker(const AConfigFile, AServicesFolder, ALogFolder: string; const ALoad: TServiceLoader;
+  ATakesSockets: Boolean): Integer;
 begin
-  var Place: TWorkerPlace;
+  var Place := Default(TWorkerPlace);
+  Place.TakesSockets := ATakesSockets;
   Place.ConfigFile := AConfigFile;
   Place.ServicesFolder := AServicesFolder;
   Place.LogFolder := ALogFolder;

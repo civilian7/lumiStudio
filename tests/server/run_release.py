@@ -9,15 +9,17 @@ import os
 from pathlib import Path
 import shutil
 import sys
+import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import run_server as base
 import run_supervisor as supervisor
 import run_admin as admin
 import run_console as console
+import run_exchange as exchange
 from run_server import check, wait_for
 
-WORK = base.WORK = supervisor.WORK = admin.WORK = console.WORK = base.OUT / 'release'
+WORK = base.WORK = supervisor.WORK = admin.WORK = console.WORK = exchange.WORK = base.OUT / 'release'
 BIN = base.ROOT / 'bin'
 PACKAGES = ['rtlwin', 'rtl', 'rtlwinx', 'dbrtl', 'dbsql', 'compress', 'net', 'nettls', 'nethttp', 'netserver', 'server',
             'serveropenapi', 'serveradmin', 'serverconsole']
@@ -87,6 +89,24 @@ def test_releases():
     finally:
         code = server.stop()
     check(code == 0, 'release: stops with 0', str(code))
+
+
+def test_load():
+    """another release, the one before and a restart while clients ask"""
+    server = Installed('load', ['1.0', '1.1'])
+    try:
+        server.wait_for_worker()
+        with exchange.Load(server) as load:
+            time.sleep(0.5)
+            for words, release in [(('release', 'use', '1.1'), '1.1'), (('rollback',), '1.0'), (('restart',), '1.0'),
+                                   (('db', 'set', 'main', '--max-pool', '6'), '1.0')]:
+                code, answer = admin.control(server.config, *words)
+                check(code == 0 and server.ask('status')['release'] == release, f'load: {" ".join(words)}', f'{code} {answer}')
+            time.sleep(0.5)
+        check(not load.faults and load.answers > 500, f'load: {load.answers} requests, none failed',
+              f'{len(load.faults)}: {load.faults[:3]}')
+    finally:
+        server.stop()
 
 
 def valid(folder):
@@ -195,7 +215,7 @@ def test_console():
 def test_refusals():
     server = Installed('bad', ['good', 'changed', 'missing', 'added', 'bare'])
     try:
-        server.wait_for_worker()
+        first = server.wait_for_worker()
         releases = server.releases
         with open(releases['changed'] / 'services' / 'customers.fpl', 'ab') as package:
             package.write(b'\0')
@@ -208,8 +228,13 @@ def test_refusals():
                                ('nowhere', 'is not there')]:
             server.use(release)
             server.ask('restart')
-            check(wait_for(lambda: fault in server.log()) and server.ask('status')['state'] == 'waiting',
-                  f'release: {release} is refused', server.log()[-400:])
+            check(wait_for(lambda: fault in server.log()) and server.wait_for_worker() == first,
+                  f'release: {release} is refused, the good one goes on', server.log()[-400:])
+        server.ask('stop')
+        wait_for(lambda: server.ask('status')['state'] == 'stopped')
+        server.ask('start')
+        check(wait_for(lambda: 'cannot be started: release nowhere' in server.log()) and server.ask('status')['state'] == 'waiting',
+              'release: nor is it started when none runs', server.log()[-400:])
         server.use('good')
         server.ask('start')
         server.wait_for_worker()
@@ -230,7 +255,8 @@ def main():
     WORK.mkdir(parents=True)
     base.ENVIRONMENT['PATH'] = SYSTEM_PATH
     with supervisor.ThreadPoolExecutor(4) as pool:
-        for test, result in [(test, pool.submit(test)) for test in (test_releases, test_refusals, test_commands, test_console)]:
+        for test, result in [(test, pool.submit(test)) for test in (test_releases, test_load, test_refusals, test_commands,
+                                                                    test_console)]:
             try:
                 result.result()
             except Exception as error:

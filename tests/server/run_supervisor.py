@@ -191,6 +191,11 @@ def test_broken_configuration():
         good = server.config.read_text(encoding='utf-8')
         server.config.write_text('{"listen": ', encoding='utf-8')
         server.ask('restart')
+        check(wait_for(lambda: server.ask('status').get('exchange', {}).get('error')) and server.wait_for_worker() == first,
+              'broken: a restart leaves the server that serves alone', str(server.ask('status')))
+        server.ask('stop')
+        wait_for(lambda: server.ask('status')['state'] == 'stopped')
+        server.ask('start')
         check(wait_for(lambda: server.ask('status').get('state') == 'waiting' and server.ask('status')['restarts'] >= 2),
               'broken: the supervisor stays and tries less and less often', str(server.ask('status')))
         check(server.ask('status')['lastExitCode'] == 1 and not is_running(first), 'broken: the exit code tells')

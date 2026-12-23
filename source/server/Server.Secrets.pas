@@ -61,6 +61,7 @@ const
 var
   Guard: TCriticalSection;
   Known: TArray<string>;
+  { the console's requests set it and read it at the same time }
   SecretFolder: string;
 
 function IsSecretReference(const AText: string): Boolean;
@@ -76,6 +77,26 @@ begin
     Result := Result or AName.ToLower.EndsWith(SecretWord);
 end;
 
+procedure SetSecretFolder(const AFolder: string);
+begin
+  Guard.Enter;
+  try
+    SecretFolder := AFolder;
+  finally
+    Guard.Leave;
+  end;
+end;
+
+function InSecretFolder(const AName: string): string;
+begin
+  Guard.Enter;
+  try
+    Result := TPath.Combine(SecretFolder, AName);
+  finally
+    Guard.Leave;
+  end;
+end;
+
 { of letters, digits, - and _: nothing that leads out of the folder }
 function SecretFile(const AName: string): string;
 begin
@@ -84,7 +105,7 @@ begin
     IsGood := IsGood and CharInSet(Character, ['0'..'9', 'a'..'z', 'A'..'Z', '-', '_']);
   if not IsGood then
     raise ESecretError.CreateFmt('"%s" is no name of a secret: letters, digits, - and _', [AName]);
-  Result := TPath.Combine(TPath.Combine(SecretFolder, ProtectedFolder), AName);
+  Result := TPath.Combine(InSecretFolder(ProtectedFolder), AName);
 end;
 
 procedure WriteSecret(const AName, AValue: string);
@@ -108,11 +129,6 @@ begin
     on E: ECryptError do
       raise ESecretError.CreateFmt('the secret %s cannot be read on this machine: set it again', [AName]);
   end;
-end;
-
-procedure SetSecretFolder(const AFolder: string);
-begin
-  SecretFolder := AFolder;
 end;
 
 procedure RememberSecret(const ASecret: string);
@@ -164,7 +180,7 @@ begin
   begin
     var FileName := AText.Substring(Length(FilePrefix));
     if TPath.IsRelativePath(FileName) then
-      FileName := TPath.Combine(SecretFolder, FileName);
+      FileName := InSecretFolder(FileName);
     if not FileExists(FileName) then
       raise ESecretError.CreateFmt('the file %s is not there', [FileName]);
     { an editor ends a file with a line break: not the secret's }
