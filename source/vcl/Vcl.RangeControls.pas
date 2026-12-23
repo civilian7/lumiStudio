@@ -67,6 +67,7 @@ type
     FShowShine: Boolean;
     FMax: Integer;
     FMin: Integer;
+    FStep: Integer;
     FPosition: Integer;
     FShowText: Boolean;
 
@@ -104,6 +105,10 @@ type
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
     procedure ThemeChanged; override;
   public
+    /// <summary><see cref="Step"/> 만큼 나아간다. 끝을 넘으면 처음부터 다시 간다(PBM_STEPIT).</summary>
+    procedure StepIt;
+    /// <summary><c>ADelta</c> 만큼 나아간다. 끝을 넘지 않는다(PBM_DELTAPOS).</summary>
+    procedure StepBy(ADelta: Integer);
     constructor Create(AOwner: TComponent); override;
 
     // IAccessibleControl — 진행바는 UIA RangeValue 패턴만 지원(읽기 전용).
@@ -178,6 +183,8 @@ type
     property TrackColor: TColor read FTrackColor write SetTrackColor default clNone;
 
     /// <summary>진행 완료로 볼 값.</summary>
+    /// <summary><see cref="StepIt"/> 가 한 번에 나아가는 값(기본 10).</summary>
+    property Step: Integer read FStep write FStep default 10;
     property Max: Integer read FMax write SetMax default 100;
     /// <summary>진행 시작으로 볼 값.</summary>
     property Min: Integer read FMin write SetMin default 0;
@@ -740,6 +747,8 @@ type
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
+    /// <summary>자리와 범위를 한 번에 정한다. 자리는 새 범위 안으로 맞춘다(SBM_SETRANGE·SBM_SETPOS).</summary>
+    procedure SetParams(APosition, AMin, AMax: Integer);
 
     // IAccessibleControl — 스크롤바는 UIA RangeValue 패턴(값 조정 가능)을 지원.
     function  UIARole: TUIARole;
@@ -860,6 +869,7 @@ begin
   Width := 200;
   Height := 20;
   FMin := 0;
+  FStep := 10;
   FMax := 100;
   FPosition := 0;
   FShownFraction := 0;
@@ -915,6 +925,22 @@ begin
     FShownFraction := TargetFraction;
     Invalidate;
   end;
+end;
+
+procedure TProgressBar.StepIt;
+begin
+  var LNext := FPosition + FStep;
+  if (LNext > FMax) and (FMax > FMin) then
+  begin
+    LNext := FMin + (LNext - FMin) mod (FMax - FMin);
+  end;
+
+  Position := LNext;
+end;
+
+procedure TProgressBar.StepBy(ADelta: Integer);
+begin
+  Position := FPosition + ADelta;
 end;
 
 procedure TProgressBar.SetPosition(AValue: Integer);
@@ -3277,6 +3303,20 @@ begin
     FPageSize := System.Math.Max(1, AValue);
     Invalidate;
   end;
+end;
+
+procedure TScrollBar.SetParams(APosition, AMin, AMax: Integer);
+begin
+  if AMax < AMin then
+  begin
+    raise EArgumentOutOfRangeException.CreateFmt('%d < %d', [AMax, AMin]);
+  end;
+
+  FMin := AMin;
+  FMax := AMax;
+  { 자리가 그대로여도 새 범위로 다시 그린다 }
+  Invalidate;
+  Position := APosition;
 end;
 
 procedure TScrollBar.SetPosition(AValue: Integer);

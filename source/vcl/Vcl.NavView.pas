@@ -340,6 +340,8 @@ type
     FAnimProgress: Single;          // 자식 블록 reveal 진행률(0=완전 접힘, 1=완전 펼침)
     FCompactWidth: Integer;
     FIndent: Integer;
+    FItemInset: Integer;
+    FItemRadius: Integer;
     FContextMenu: TPopupMenu;  // 우클릭 컨텍스트 메뉴(지연 생성, Owner=Self 로 자동 해제)
     FDisplayMode: TNavDisplayMode;
     FFlyoutAliveFlag: PBoolean;   // ShowSubFlyout 모달 루프 중 본체 파괴 감지용 스택 생존 플래그(nil=루프 밖)
@@ -470,6 +472,9 @@ type
     procedure SetAnimateCollapse(const AValue: Boolean);
     procedure SetCompactWidth(const AValue: Integer);
     procedure SetIndent(const AValue: Integer);
+    procedure SetItemInset(const AValue: Integer);
+    procedure SetItemRadius(const AValue: Integer);
+    function  ItemFrame(AY, AHeight: Integer): TRect;
     procedure SetDisplayMode(const AValue: TNavDisplayMode);
     procedure SetMaxWidth(const AValue: Integer);
     procedure SetMinWidth(const AValue: Integer);
@@ -531,6 +536,7 @@ type
     procedure WMGetDlgCode(var AMsg: TWMGetDlgCode); message WM_GETDLGCODE;
     /// <summary>키보드 포커스를 <c>ADelta</c> 방향의 <b>고를 수 있는</b> 행으로 옮긴다.</summary>
     /// <param name="ADelta">+1 다음, -1 이전, 0 이면 지금 자리를 다시 잡는다.</param>
+    { ADelta 0: 자리만 잡고 고르지 않는다(포커스를 받을 때) }
     procedure MoveKeyIndex(ADelta: Integer);
     /// <summary>그 행이 키보드로 고를 수 있는 행인가(구분선·비활성 제외).</summary>
     /// <param name="AIndex"><c>FVisual</c> 행 인덱스.</param>
@@ -1016,6 +1022,19 @@ type
     property CompactWidth: Integer read FCompactWidth write SetCompactWidth default 50;
     /// <summary>한 단계 들여쓰기 폭(96DPI 논리값) — 섹션 아래 항목과 하위 항목에 쓴다. 기본 10.</summary>
     property Indent: Integer read FIndent write SetIndent default 10;
+    /// <summary>선택·호버 배경을 메뉴 가장자리에서 띄우는 여백(96DPI 논리값). 기본 0 — 배경이 양쪽 끝까지 닿는다.</summary>
+    /// <remarks>
+    ///   <para>글자·아이콘도 그만큼 들어가고, 항목 사이와 목록의 위아래에도 틈이 생긴다. 누를 수 있는 자리는 행 전체 그대로다.</para>
+    ///   <para>메뉴 전체를 카드로 보이려면 바깥 여백은 <c>AlignWithMargins</c>·<c>Margins</c>, 테두리와 둥근 모서리는
+    ///     <c>Border</c>(<c>Visible</c>, <c>Shape = bscRounded</c>, <c>CornerRadius</c>)와 함께 쓴다.</para>
+    /// </remarks>
+    property ItemInset: Integer read FItemInset write SetItemInset default 0;
+    /// <summary>선택·호버 배경의 모서리 반지름(96DPI 논리값). 기본 0.</summary>
+    property ItemRadius: Integer read FItemRadius write SetItemRadius default 0;
+    /// <summary>정렬할 때 <c>Margins</c> 만큼 바깥을 비운다 — 그 자리에는 부모의 바탕이 보인다.</summary>
+    property AlignWithMargins;
+    /// <summary>바깥 여백(<c>AlignWithMargins</c> 일 때).</summary>
+    property Margins;
     /// <summary>컨트롤 테두리(표시/색/두께/모양/모서리 반경). Visible 기본 False.
     ///   TScrollControl 이 TBorderedControl 을 상속하면서 제공된다.</summary>
     property Border;
@@ -1102,7 +1121,8 @@ const
   NAV_ICON_TEXT_GAP = 8;         // 아이콘-라벨 간격 (96DPI 기준 px)
   NAV_RIGHT_PAD = 8;             // 항목 우측 여백 (96DPI 기준 px)
   NAV_ACCENT_WIDTH = 3;          // 선택 accent bar 두께 (96DPI 기준 px)
-  { 주의: <b>선택 배경은 <u>행 전체</u>를 채운다</b>. 좌우를 비워 알약 모양으로 그리면 사이드바가
+  { 아래 다섯 상수는 접힌 메뉴의 하위 항목 팝업이 쓴다. 본체는 ItemInset·ItemRadius(기본 0, 같은 모양)를 쓴다.
+    주의: <b>선택 배경은 <u>행 전체</u>를 채운다</b>. 좌우를 비워 알약 모양으로 그리면 사이드바가
     좁을 때 그 여백이 <b>덜 칠해진 것</b>처럼 보인다.
     주의: 인셋을 0 으로 두면 모서리 반지름도 0 이라야 한다 — 폭을 꽉 채운 막대의 끝만 둥글면
     가장자리에서 배경이 비쳐 오히려 어설프다(VS Code·탐색기의 사이드바가 각진 막대다). }
@@ -2600,6 +2620,15 @@ begin
     FAnimItem := nil;
   end;
 
+  { 보이는 행이 달라진다 — 키보드 자리는 번호가 아니라 항목을 따라간다. 번호로 두면 숨긴 항목의 표시가 그 자리로 올라온
+    다른 항목에 남는다. 항목은 이미 해제됐을 수 있어 같은 것인지만 견준다. }
+  var LKeyItem: TNavItem := nil;
+  if (FKeyIndex >= 0) and (FKeyIndex < FVisual.Count) then
+  begin
+    LKeyItem := FVisual[FKeyIndex].Item;
+  end;
+
+  FKeyIndex := -1;
   FVisual.Clear;
   FVisualFooter.Clear;
 
@@ -2607,12 +2636,27 @@ begin
   // (AApplyFilter=False) 항상 전체를 표시하며, 높이(FFooterHeight)를 먼저 확정해야 이어지는
   // SetContentSize/UpdateScrollArrows 가 참조하는 ScrollViewportRect(하단이 이 높이만큼 줄어듦)가
   // 올바르게 계산된다.
-  var LFooterY := 0;
+  // 항목을 가장자리에서 띄웠으면(ItemInset) 목록의 위아래도 같은 만큼 띄운다.
+  var LRoom := MulDiv(FItemInset, CurrentPPI, 96);
+  var LFooterY := LRoom;
   AppendVisualList(FFooterItems, LFooterY, FVisualFooter, False);
-  FFooterHeight := LFooterY;
+  FFooterHeight := if FVisualFooter.Count > 0 then LFooterY + LRoom else 0;
 
-  var LY := 0;
+  var LY := LRoom;
   AppendVisualList(FItems, LY, FVisual, True);
+  if Assigned(LKeyItem) then
+  begin
+    for var I := 0 to FVisual.Count - 1 do
+    begin
+      if (FVisual[I].Item = LKeyItem) and KeyRowSelectable(I) then
+      begin
+        FKeyIndex := I;
+        Break;
+      end;
+    end;
+  end;
+
+  Inc(LY, LRoom);
 
   SetContentSize(Width, LY);
   UpdateScrollArrows;
@@ -3156,6 +3200,24 @@ begin
             D2D.PushClip(Rect(0, LRowY, Width, Min(LRowY + LRow.H, LAnimClipBottom)));
           end;
 
+          { 주의: 키보드 포커스 표시 — 마우스 호버와 <b>구분되어야 한다</b>. 호버는
+            "가리키는 중", 포커스는 "Enter 를 누르면 이것이 실행된다" 로 뜻이 다르다.
+            포커스가 어디 있는지 보이지 않으면 화살표를 눌러도 무엇이 움직이는지 알 수 없다.
+            주의: <b>테두리를 그리지 않는다</b> — 점선 사각형은 선택 배경 위에
+            겹쳐 그려져 <b>항목이 두 겹으로</b> 보인다. 대신 <b>선택 배경을 옅게</b> 깐다:
+            호버(더 옅다)보다 진하고 선택(불투명)보다 옅어 셋이 눈으로 갈린다.
+            주의: 이미 선택된 행이면 덧그리지 않는다 — 선택 배경이 이미 그 자리를 말하고 있고,
+            겹쳐 칠하면 그 행만 색이 짙어져 <b>다른 상태처럼</b> 보인다.
+            주의: 행보다 먼저 그린다 — 뒤에 덮으면 글자까지 흐려진다. }
+          if (I = FKeyIndex) and Focused and
+            ((LRow.Item.Key = '') or (LRow.Item.Key <> FSelectedKey)) then
+          begin
+            var LFocusBg: TColor;
+            ResolveStyleColor(ResolvedPartStyle('item', ssSelected).Bg,
+              Theme('nav.item.selected.bg'), LFocusBg);
+            D2D.FillRoundRect(ItemFrame(LRowY, LRow.H), MulDiv(FItemRadius, CurrentPPI, 96), LFocusBg, 0.45);
+          end;
+
           case LRow.Item.Kind of
             nikGroupHeader:
             begin
@@ -3173,23 +3235,6 @@ begin
 
               PaintItemRow(D2D, LRow, LRowY, LSelected, PartHoverAlpha(I));
             end;
-          end;
-
-          { 주의: 키보드 포커스 표시 — 마우스 호버와 <b>구분되어야 한다</b>. 호버는
-            "가리키는 중", 포커스는 "Enter 를 누르면 이것이 실행된다" 로 뜻이 다르다.
-            포커스가 어디 있는지 보이지 않으면 화살표를 눌러도 무엇이 움직이는지 알 수 없다.
-            주의: <b>테두리를 그리지 않는다</b> — 점선 사각형은 선택 배경 위에
-            겹쳐 그려져 <b>항목이 두 겹으로</b> 보인다. 대신 <b>선택 배경을 옅게</b> 깐다:
-            호버(더 옅다)보다 진하고 선택(불투명)보다 옅어 셋이 눈으로 갈린다.
-            주의: 이미 선택된 행이면 덧그리지 않는다 — 선택 배경이 이미 그 자리를 말하고 있고,
-            겹쳐 칠하면 그 행만 색이 짙어져 <b>다른 상태처럼</b> 보인다. }
-          if (I = FKeyIndex) and Focused and
-            ((LRow.Item.Key = '') or (LRow.Item.Key <> FSelectedKey)) then
-          begin
-            var LFocusBg: TColor;
-            ResolveStyleColor(ResolvedPartStyle('item', ssSelected).Bg,
-              Theme('nav.item.selected.bg'), LFocusBg);
-            D2D.FillRect(Rect(0, LRowY, ClientWidth, LRowY + LRow.H), LFocusBg, 0.45);
           end;
 
           if LClipReveal then
@@ -3281,15 +3326,8 @@ procedure TNavView.PaintCompactItemRow(AD2D: TD2DCanvas; const ARow: TNavVisualR
   ASelected: Boolean; AHoverAlpha: Single);
 begin
   var LIconSize := MulDiv(NAV_ICON_SIZE, CurrentPPI, 96);
-  var LSelRadius := MulDiv(NAV_SEL_RADIUS, CurrentPPI, 96);
-  { 인셋은 테두리 안쪽 기준 — BorderThickness 는 테두리가 없으면 0 이라 무변경. }
-  var LBT := BorderThickness;
-  var LSelLeftInset := LBT + MulDiv(NAV_SEL_LEFT_INSET, CurrentPPI, 96);
-  var LSelRightInset := LBT + MulDiv(NAV_SEL_RIGHT_INSET, CurrentPPI, 96);
-  var LSelTopInset := MulDiv(NAV_SEL_TOP_INSET, CurrentPPI, 96);
-  var LSelBtmInset := MulDiv(NAV_SEL_BTM_INSET, CurrentPPI, 96);
-
-  var LSelRect := Rect(LSelLeftInset, AY + LSelTopInset, Width - LSelRightInset, AY + ARow.H - LSelBtmInset);
+  var LSelRadius := MulDiv(FItemRadius, CurrentPPI, 96);
+  var LSelRect := ItemFrame(AY, ARow.H);
 
   { ::item 부분 — 기본(ssNormal) fg 는 selected/hover 분기에서도 같은 값을 쓰므로
     항상 1회 해석해 공유하고, selected/hover 는 필요할 때만 추가 해석한다. }
@@ -3403,21 +3441,13 @@ begin
   end;
 
   var LIconSize := MulDiv(NAV_ICON_SIZE, CurrentPPI, 96);
-  var LTextLeft := MulDiv(NAV_TEXT_LEFT, CurrentPPI, 96);
+  var LTextLeft := MulDiv(NAV_TEXT_LEFT + FItemInset, CurrentPPI, 96);
   var LIndent := MulDiv(FIndent, CurrentPPI, 96);
   var LIconTextGap := MulDiv(NAV_ICON_TEXT_GAP, CurrentPPI, 96);
-  var LRightPad := MulDiv(NAV_RIGHT_PAD, CurrentPPI, 96);
+  var LRightPad := MulDiv(NAV_RIGHT_PAD + FItemInset, CurrentPPI, 96);
   var LAccentWidth := MulDiv(NAV_ACCENT_WIDTH, CurrentPPI, 96);
-  var LSelRadius := MulDiv(NAV_SEL_RADIUS, CurrentPPI, 96);
-  { 인셋은 테두리 안쪽 기준 — 더하지 않으면 테두리를 켰을 때 선택/호버 배경이
-    테두리에 바짝 붙는다. 테두리가 없으면 0 이다. }
-  var LBT := BorderThickness;
-  var LSelLeftInset := LBT + MulDiv(NAV_SEL_LEFT_INSET, CurrentPPI, 96);
-  var LSelRightInset := LBT + MulDiv(NAV_SEL_RIGHT_INSET, CurrentPPI, 96);
-  var LSelTopInset := MulDiv(NAV_SEL_TOP_INSET, CurrentPPI, 96);
-  var LSelBtmInset := MulDiv(NAV_SEL_BTM_INSET, CurrentPPI, 96);
-
-  var LSelRect := Rect(LSelLeftInset, AY + LSelTopInset, Width - LSelRightInset, AY + ARow.H - LSelBtmInset);
+  var LSelRadius := MulDiv(FItemRadius, CurrentPPI, 96);
+  var LSelRect := ItemFrame(AY, ARow.H);
 
   { ::item 부분 — 기본(ssNormal) fg 는 selected/hover 분기에서도 같은 값을 쓰므로
     항상 1회 해석해 공유하고, selected/hover 는 필요할 때만 추가 해석한다(행마다 최대 2회). }
@@ -3446,7 +3476,8 @@ begin
 
   if ASelected and FShowAccentBar then
   begin
-    AD2D.FillRect(Rect(0, AY, LAccentWidth, AY + ARow.H), Theme('nav.accent'));
+    var LBarLeft := if FItemInset > 0 then LSelRect.Left else 0;
+    AD2D.FillRect(Rect(LBarLeft, AY + LSelRadius, LBarLeft + LAccentWidth, AY + ARow.H - LSelRadius), Theme('nav.accent'));
   end;
 
   var LX := LTextLeft + ARow.Indent * LIndent;
@@ -3564,9 +3595,9 @@ begin
   end;
 
   var LChevSize := MulDiv(NAV_CHEV_SIZE, CurrentPPI, 96);
-  var LTextLeft := MulDiv(NAV_TEXT_LEFT, CurrentPPI, 96);
+  var LTextLeft := MulDiv(NAV_TEXT_LEFT + FItemInset, CurrentPPI, 96);
   var LChevGap := MulDiv(NAV_CHEV_GAP, CurrentPPI, 96);
-  var LRightPad := MulDiv(NAV_RIGHT_PAD, CurrentPPI, 96);
+  var LRightPad := MulDiv(NAV_RIGHT_PAD + FItemInset, CurrentPPI, 96);
   var LGroupColor: TColor;
   ResolveStyleColor(ResolvedPartStyle('group', ssNormal).Fg, Theme('nav.group.fg'), LGroupColor);
 
@@ -3750,6 +3781,34 @@ begin
   FAnimateCollapse := AValue;
 end;
 
+{ 선택·호버·키보드 자리의 배경이 채우는 사각 — 테두리 안쪽에서 ItemInset 만큼 띄운다 }
+function TNavView.ItemFrame(AY, AHeight: Integer): TRect;
+begin
+  var LSide := BorderThickness + MulDiv(FItemInset, CurrentPPI, 96);
+  var LGap := if FItemInset > 0 then MulDiv(1, CurrentPPI, 96) else 0;
+  Result := Rect(LSide, AY + LGap, Width - LSide, AY + AHeight - LGap);
+end;
+
+procedure TNavView.SetItemInset(const AValue: Integer);
+begin
+  var LInset := Max(0, AValue);
+  if FItemInset <> LInset then
+  begin
+    FItemInset := LInset;
+    Rebuild;
+  end;
+end;
+
+procedure TNavView.SetItemRadius(const AValue: Integer);
+begin
+  var LRadius := Max(0, AValue);
+  if FItemRadius <> LRadius then
+  begin
+    FItemRadius := LRadius;
+    Invalidate;
+  end;
+end;
+
 procedure TNavView.SetIndent(const AValue: Integer);
 begin
   if FIndent = AValue then
@@ -3817,13 +3876,6 @@ begin
     ClearSearchFilter;
   end;
 
-  { 모드마다 보이는 행이 다르다 — 키보드 자리는 번호가 아니라 항목을 따라간다 }
-  var LKeyItem: TNavItem := nil;
-  if (FKeyIndex >= 0) and (FKeyIndex < FVisual.Count) then
-  begin
-    LKeyItem := FVisual[FKeyIndex].Item;
-  end;
-
   FDisplayMode := AValue;
 
   if AValue = nvmCompact then
@@ -3845,15 +3897,6 @@ begin
 
   // 헤더(검색창 표시 여부)·항목 렌더(아이콘/라벨 축약)가 모두 DisplayMode 에 의존하므로 재구성.
   Rebuild;
-
-  FKeyIndex := -1;
-  for var I := 0 to FVisual.Count - 1 do
-  begin
-    if (FVisual[I].Item = LKeyItem) and KeyRowSelectable(I) then
-    begin
-      FKeyIndex := I;
-    end;
-  end;
 
   // 검색 자식의 표시 여부가 DisplayMode(Compact 진입/이탈)에 직접 의존한다.
   LayoutSearchBox;
@@ -5065,12 +5108,15 @@ begin
     주의: <b>펼치고 접는 항목은 고르지 않는다</b> — 그룹 머리에서 고르면 본문이 없다. 그때는
     자리만 옮기고 <c>→</c>·<c>Enter</c> 가 펼친다.
     주의: <b>마우스와 <u>같은 경로</u></b>(<c>SelectLeafItem</c>)라 선택 갱신·이벤트·검색 종료가
-    한 번에 맞는다. 이미 고른 것이면 그 안에서 되돌아 나온다. }
-  if KeyRowSelectable(FKeyIndex) then
+    한 번에 맞는다. 이미 고른 것이면 다시 고르지 않는다.
+    주의: <b>포커스를 받기만 한 것은 고른 것이 아니다</b>(ADelta = 0) — 창이 활성화될 때 첫 항목이 저절로 골라져
+    앱이 화면을 하나 더 열었다. }
+  if (ADelta <> 0) and KeyRowSelectable(FKeyIndex) then
   begin
     var LItem := FVisual[FKeyIndex].Item;
 
-    if (LItem.Kind <> nikGroupHeader) and (LItem.SubItems.Count = 0) then
+    if (LItem.Kind <> nikGroupHeader) and (LItem.SubItems.Count = 0) and
+       ((LItem.Key = '') or (LItem.Key <> FSelectedKey)) then
     begin
       SelectLeafItem(LItem);
     end;

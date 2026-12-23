@@ -14,6 +14,7 @@ uses
   System.Classes,
   System.Types,
   System.Generics.Collections,
+  System.Generics.Defaults,
   Winapi.Windows,
   Winapi.Messages,
   Vcl.WinControls,
@@ -25,6 +26,7 @@ uses
   Vcl.Printers,           { IPrintable — 인쇄 계약 }
   Vcl.ImgList,
   Vcl.ScrollControl,
+  Vcl.ItemSearch,
   Vcl.Svg,
   Vcl.Themes,
   Vcl.UIAProvider,
@@ -306,6 +308,9 @@ type
     /// <summary>항목 하나를 지웁니다.</summary>
     /// <param name="AIndex">지울 항목의 인덱스.</param>
     procedure Delete(AIndex: Integer); override;
+    /// <summary>항목을 추가한다. 목록의 <c>Sorted</c> 가 켜져 있으면 제 순서 자리에 들어간다.</summary>
+    /// <returns>실제로 들어간 인덱스.</returns>
+    function  Add(const AValue: string): Integer; override;
     /// <summary>지정한 자리에 항목을 끼워 넣습니다.</summary>
     /// <param name="AIndex">끼워 넣을 자리. 뒤의 항목들이 한 칸씩 밀립니다.</param>
     /// <param name="AValue">항목 텍스트.</param>
@@ -384,6 +389,7 @@ type
     FItems: TListItems;
     FStrings: TListBoxStrings;
     FMultiSelect: Boolean;
+    FSorted: Boolean;
     { 가상 모드 — 항목 객체 없이 개수만 두고 내용은 그릴 때마다 이벤트로 채운다.
       주의: 선택·체크는 그림과 무관하게 <b>남아 있어야</b> 하므로 컨트롤이 배열로 보관한다. }
     FVirtualCount: Integer;
@@ -464,6 +470,10 @@ type
     function  SwitchReserveWidth: Integer;
     procedure SetSeparatorEvery(const AValue: Integer);
     procedure SetSeparatorMode(const AValue: TListSeparatorMode);
+    procedure MoveItem(AItem: TListItem; ATo: Integer);
+    procedure PlaceSorted(AItem: TListItem);
+    procedure SetSorted(AValue: Boolean);
+    procedure SortItems;
     procedure SetItems(AValue: TListItems);
     procedure SetImages(AValue: TImageList);
     procedure SetSelectionColor(AValue: TColor);
@@ -480,6 +490,8 @@ type
     /// <summary>누적 높이 캐시를 쓸 수 있게 맞춥니다. 가상 모드면 False — 호출자는 누적 루프로 갑니다.</summary>
     function  EnsureItemTops: Boolean;
     /// <summary>콘텐츠 Y 에 걸린 항목(캐시 이분 탐색). 항목 밖이면 -1.</summary>
+    function  GetTopIndex: Integer;
+    procedure SetTopIndex(AValue: Integer);
     function  ItemIndexAtContentY(AContentY: Integer): Integer;
     /// <summary>콘텐츠 크기를 스크롤 컨트롤러에 알립니다 — 캐시는 <b>무효화하지 않는다</b>.</summary>
     /// <remarks>
@@ -572,6 +584,7 @@ type
     function  ArrowKeysMoveSelection: Boolean; override;
 
     procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); override;
+    procedure Loaded; override;
     procedure KeyDown(var AKey: Word; AShift: TShiftState); override;
     procedure KeyPress(var AKey: Char); override;
     procedure DblClick; override;
@@ -647,6 +660,20 @@ type
     ///   <para>주의: X 는 보지 않는다 — 줄 전체가 항목이므로 가로 위치는 판정에 쓰이지 않는다.</para>
     /// </remarks>
     function  ItemAtY(AY: Integer): Integer;
+    /// <summary><c>AText</c> 로 시작하는 항목. 대소문자를 가리지 않고 <c>AStart</c> 다음부터 한 바퀴 돈다. 없으면 -1(LB_FINDSTRING).</summary>
+    function  FindItem(const AText: string; AStart: Integer = -1): Integer;
+    /// <summary>글자가 <c>AText</c> 와 같은 항목. 대소문자를 가리지 않고 <c>AStart</c> 다음부터 한 바퀴 돈다. 없으면 -1(LB_FINDSTRINGEXACT).</summary>
+    function  FindExact(const AText: string; AStart: Integer = -1): Integer;
+    /// <summary><c>AText</c> 로 시작하는 항목을 찾아 고른다. 없으면 고른 것을 그대로 두고 False(LB_SELECTSTRING).</summary>
+    function  SelectString(const AText: string): Boolean;
+    /// <summary>항목이 놓인 자리, 컨트롤 기준. 보이지 않는 항목은 보이는 영역 밖의 자리다(LB_GETITEMRECT).</summary>
+    function  ItemRect(AIndex: Integer): TRect;
+    /// <summary><c>AFrom</c> 부터 <c>ATo</c> 까지 고르거나 푼다. <see cref="MultiSelect"/> 일 때만(LB_SELITEMRANGE).</summary>
+    procedure SelectRange(AFrom, ATo: Integer; AValue: Boolean = True);
+    /// <summary>고른 항목들의 번호(LB_GETSELITEMS).</summary>
+    function  SelectedIndices: TArray<Integer>;
+    /// <summary>맨 위에 보이는 항목. 넣으면 그 항목이 맨 위로 오게 굴린다(LB_GETTOPINDEX·LB_SETTOPINDEX).</summary>
+    property TopIndex: Integer read GetTopIndex write SetTopIndex;
 
     { IPrintable — 보이는 항목을 한 줄씩 인쇄한다. }
     /// <summary>
@@ -818,6 +845,13 @@ type
     ///   <c>SelectedIndex</c> 가 어긋난다.
     /// </remarks>
     property MultiSelect: Boolean read FMultiSelect write SetMultiSelect default False;
+    /// <summary>항목을 글자 순서로 둘지(기본 <c>False</c>). 켜면 있던 항목을 정렬하고, 뒤에 추가하는 항목도 제자리에 넣는다.</summary>
+    /// <remarks>
+    ///   그룹 머리글과 구분선은 제자리에 있고 <b>그 사이의 항목끼리</b> 정렬한다. 고른 항목은 자리가 바뀌어도 그대로
+    ///   골라져 있다. 대소문자는 가리지 않는다.
+    ///   주의: 있는 항목의 <c>Caption</c> 을 고치거나 <c>Strings.Insert</c> 로 끼우면 그 자리에 둔다(델파이와 같다).
+    /// </remarks>
+    property Sorted: Boolean read FSorted write SetSorted default False;
     /// <summary>
     ///   <b>가상 모드</b> — 항목 객체를 만들지 않고 이 개수만큼의 줄을 그립니다.
     ///   <c>0</c>(기본)이면 보통 모드(<c>Items</c> 를 씁니다).
@@ -1267,8 +1301,13 @@ procedure TListItem.SetCaption(const AValue: string);
 begin
   if FCaption <> AValue then
   begin
+    var LNamed := FCaption = '';
     FCaption := AValue;
     Changed(False);   { 컬렉션이 소유 컨트롤에 알려 다시 그린다 }
+
+    { 이름을 처음 얻은 항목만 자리를 찾는다 — 이름을 고칠 때마다 옮기면 항목을 돌며 고치는 코드가 건너뛰거나 두 번 본다 }
+    if LNamed and Assigned(Collection) and (Collection.Owner is TCustomListBox) then
+      TCustomListBox(Collection.Owner).PlaceSorted(Self);
   end;
 end;
 
@@ -1623,6 +1662,102 @@ begin
   Invalidate;
 end;
 
+procedure TCustomListBox.Loaded;
+begin
+  inherited;
+
+  if FSorted then
+    SortItems;
+end;
+
+procedure TCustomListBox.SetSorted(AValue: Boolean);
+begin
+  if FSorted = AValue then
+    Exit;
+
+  FSorted := AValue;
+  if FSorted and not (csLoading in ComponentState) then
+    SortItems;
+end;
+
+{ the chosen item stays the chosen one, whatever its number becomes }
+procedure TCustomListBox.MoveItem(AItem: TListItem; ATo: Integer);
+begin
+  var LChosen: TListItem := nil;
+  if (FSelectedIndex >= 0) and (FSelectedIndex < FItems.Count) then
+    LChosen := FItems[FSelectedIndex];
+  AItem.Index := ATo;
+  if Assigned(LChosen) then
+    FSelectedIndex := LChosen.Index;
+end;
+
+{ an item added to a sorted list: to its place among the items between the headers and the lines around it }
+procedure TCustomListBox.PlaceSorted(AItem: TListItem);
+begin
+  if not FSorted or (csLoading in ComponentState) or AItem.IsGroupHeader or AItem.IsSeparator then
+    Exit;
+
+  var LAt := AItem.Index;
+  var LFirst := LAt;
+  while (LFirst > 0) and not (FItems[LFirst - 1].IsGroupHeader or FItems[LFirst - 1].IsSeparator) do
+    Dec(LFirst);
+  var LLast := LAt;
+  while (LLast < FItems.Count - 1) and not (FItems[LLast + 1].IsGroupHeader or FItems[LLast + 1].IsSeparator) do
+    Inc(LLast);
+
+  { among the others: after those equal to it }
+  var LPlace := LFirst;
+  var LAfter := LLast;
+  while LPlace < LAfter do
+  begin
+    var LMiddle := (LPlace + LAfter) div 2;
+    var LOther := FItems[if LMiddle < LAt then LMiddle else LMiddle + 1];
+    if AnsiCompareText(LOther.Caption, AItem.Caption) <= 0 then
+      LPlace := LMiddle + 1
+    else
+      LAfter := LMiddle;
+  end;
+
+  if LPlace <> LAt then
+    MoveItem(AItem, LPlace);
+end;
+
+procedure TCustomListBox.SortItems;
+begin
+  var LChosen: TListItem := nil;
+  if (FSelectedIndex >= 0) and (FSelectedIndex < FItems.Count) then
+    LChosen := FItems[FSelectedIndex];
+
+  FItems.BeginUpdate;
+  try
+    var LFirst := 0;
+    while LFirst < FItems.Count do
+    begin
+      var LRun := TList<TListItem>.Create;
+      try
+        while (LFirst + LRun.Count < FItems.Count) and not FItems[LFirst + LRun.Count].IsGroupHeader and
+          not FItems[LFirst + LRun.Count].IsSeparator do
+          LRun.Add(FItems[LFirst + LRun.Count]);
+        LRun.Sort(TComparer<TListItem>.Construct(function(const ALeft, ARight: TListItem): Integer
+          begin
+            Result := AnsiCompareText(ALeft.Caption, ARight.Caption);
+            if Result = 0 then
+              Result := ALeft.ID - ARight.ID;
+          end));
+        for var I := 0 to LRun.Count - 1 do
+          LRun[I].Index := LFirst + I;
+        LFirst := LFirst + LRun.Count + 1;
+      finally
+        LRun.Free;
+      end;
+    end;
+    if Assigned(LChosen) then
+      FSelectedIndex := LChosen.Index;
+  finally
+    FItems.EndUpdate;
+  end;
+end;
+
 procedure TCustomListBox.SetItems(AValue: TListItems);
 begin
   FItems.Assign(AValue);
@@ -1636,9 +1771,12 @@ end;
 
 function TCustomListBox.AddGroupHeader(const ACaption: string): TListItem;
 begin
-  Result := Add(ACaption);
+  { 머리글인 것을 먼저 — 이름을 얻을 때 정렬한 목록이 항목으로 보고 옮기지 않게 }
+  Result := FItems.Add;
   Result.IsGroupHeader := True;
+  Result.Caption := ACaption;
   Result.Enabled := False;   { 키보드 이동에서도 건너뛴다 }
+  UpdateContentSize;
 end;
 
 function TCustomListBox.AddSeparator: TListItem;
@@ -1712,11 +1850,19 @@ begin
   FOwner.Invalidate;
 end;
 
+function TListBoxStrings.Add(const AValue: string): Integer;
+begin
+  Result := FOwner.Items.Add(AValue).Index;
+  FOwner.Invalidate;
+end;
+
 procedure TListBoxStrings.Insert(AIndex: Integer; const AValue: string);
 begin
   { 주의: TCollection.Insert 는 <b>그 자리에</b> 새 항목을 만든다 — Add 후 Move 가 아니다. }
   var LItem := FOwner.Items.Insert(AIndex) as TListItem;
-  LItem.Caption := AValue;
+  { 준 자리를 지킨다 — Sorted 여도 }
+  LItem.FCaption := AValue;
+  LItem.Changed(False);
   FOwner.Invalidate;
 end;
 {$ENDREGION}
@@ -3867,6 +4013,90 @@ begin
   { OnCancel 을 단 목록(드롭다운·팝업 안)은 Esc 를 스스로 쓴다 }
   if (AMsg.CharCode = VK_ESCAPE) and Assigned(FOnCancel) then
     AMsg.Result := 1;
+end;
+
+function TCustomListBox.FindItem(const AText: string; AStart: Integer): Integer;
+begin
+  Result := FindItemText(ItemCount, AStart, AText, False,
+    function(AIndex: Integer): string
+    begin
+      Result := ItemAt(AIndex).Caption;
+    end);
+end;
+
+function TCustomListBox.FindExact(const AText: string; AStart: Integer): Integer;
+begin
+  Result := FindItemText(ItemCount, AStart, AText, True,
+    function(AIndex: Integer): string
+    begin
+      Result := ItemAt(AIndex).Caption;
+    end);
+end;
+
+function TCustomListBox.SelectString(const AText: string): Boolean;
+begin
+  var LIndex := FindItem(AText);
+  Result := LIndex >= 0;
+  if Result then
+  begin
+    SelectedIndex := LIndex;
+  end;
+end;
+
+function TCustomListBox.ItemRect(AIndex: Integer): TRect;
+begin
+  Result := ItemClientRect(AIndex);
+end;
+
+procedure TCustomListBox.SelectRange(AFrom, ATo: Integer; AValue: Boolean);
+begin
+  if not FMultiSelect then
+  begin
+    Exit;
+  end;
+
+  for var I := Max(0, Min(AFrom, ATo)) to Min(ItemCount - 1, Max(AFrom, ATo)) do
+  begin
+    if not AValue or IsPickable(I) then
+    begin
+      SetItemSelected(I, AValue);
+    end;
+  end;
+
+  Invalidate;
+end;
+
+function TCustomListBox.SelectedIndices: TArray<Integer>;
+begin
+  SetLength(Result, ItemCount);
+  var LCount := 0;
+  for var I := 0 to ItemCount - 1 do
+  begin
+    if GetSelected(I) then
+    begin
+      Result[LCount] := I;
+      Inc(LCount);
+    end;
+  end;
+
+  SetLength(Result, LCount);
+end;
+
+function TCustomListBox.GetTopIndex: Integer;
+begin
+  EnsureItemTops;
+  Result := Max(0, ItemIndexAtContentY(ScrollTop));
+end;
+
+procedure TCustomListBox.SetTopIndex(AValue: Integer);
+begin
+  if (AValue < 0) or (AValue >= ItemCount) then
+  begin
+    Exit;
+  end;
+
+  EnsureItemTops;
+  ScrollTop := FItemTops[AValue];
 end;
 
 function TCustomListBox.ItemClientRect(AIndex: Integer): TRect;

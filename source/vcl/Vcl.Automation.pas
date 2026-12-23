@@ -198,9 +198,20 @@ end;
 { The element of a control, made on first use. Caller holds UILock. }
 function ElementOf(AControl: TControl): TElement;
 begin
+  var IsWindow := (AControl is TWinControl) and not Assigned(AControl.Parent);
+  { a drop-down shown inside a window one time and in a window of its own the next: another kind of element }
+  if Assigned(AControl.AutomationProvider) then
+  begin
+    var Known := (AControl.AutomationProvider as IElement).Element;
+    if (Known is TRootElement) <> IsWindow then
+    begin
+      Known.FControl := nil;
+      AControl.AutomationProvider := nil;
+    end;
+  end;
   if not Assigned(AControl.AutomationProvider) then
   begin
-    if (AControl is TWinControl) and not Assigned(AControl.Parent) then
+    if IsWindow then
       AControl.AutomationProvider := TRootElement.Create(AControl) as IRawElementProviderSimple
     else
       AControl.AutomationProvider := TElement.Create(AControl) as IRawElementProviderSimple;
@@ -226,19 +237,50 @@ begin
   end;
 end;
 
+{ What is under AParent in the tree: its child controls, then what is shown over them inside its window (a drop-down's
+  list, a menu, a dialog - TWinControl.AddOverlay). A hint or a drag mark, which the mouse goes through, is not. }
+function TreeChildCount(AParent: TControl): Integer;
+begin
+  Result := AParent.ChildCount;
+  if AParent is TWinControl then
+    Inc(Result, TWinControl(AParent).OverlayCount);
+end;
+
+{ the child at AIndex when a client may see it, else nil }
+function TreeChild(AParent: TControl; AIndex: Integer): TControl;
+begin
+  var OverlayIndex := AIndex - AParent.ChildCount;
+  if OverlayIndex < 0 then
+    Result := AParent.Children[AIndex]
+  else
+  begin
+    Result := TWinControl(AParent).OverlayItem(OverlayIndex);
+    if not Result.OverlayHitTest then
+      Exit(nil);
+  end;
+  if not Result.Visible then
+    Result := nil;
+end;
+
 function VisibleChild(AParent: TControl; AFirst: Boolean): TControl;
 begin
   Result := nil;
   if AFirst then
   begin
-    for var I := 0 to AParent.ChildCount - 1 do
-      if AParent.Children[I].Visible then
-        Exit(AParent.Children[I]);
+    for var I := 0 to TreeChildCount(AParent) - 1 do
+    begin
+      Result := TreeChild(AParent, I);
+      if Assigned(Result) then
+        Exit;
+    end;
   end
   else
-    for var I := AParent.ChildCount - 1 downto 0 do
-      if AParent.Children[I].Visible then
-        Exit(AParent.Children[I]);
+    for var I := TreeChildCount(AParent) - 1 downto 0 do
+    begin
+      Result := TreeChild(AParent, I);
+      if Assigned(Result) then
+        Exit;
+    end;
 end;
 
 function AutomationFirstChild(AControl: TControl): IRawElementProviderFragment;
@@ -500,11 +542,18 @@ function TElement.Navigate(aDirection: NavigateDirection; out pRetVal: IRawEleme
     if not Assigned(P) then
       Exit;
     I := 0;
-    while (I < P.ChildCount) and (P.Children[I] <> C) do Inc(I);
-    Inc(I, AStep);
-    while (I >= 0) and (I < P.ChildCount) do
+    if (P is TWinControl) and TWinControl(P).IsOverlay(C) then
     begin
-      if P.Children[I].Visible then Exit(P.Children[I]);
+      I := P.ChildCount;
+      while (I < TreeChildCount(P)) and (TWinControl(P).OverlayItem(I - P.ChildCount) <> C) do Inc(I);
+    end
+    else
+      while (I < P.ChildCount) and (P.Children[I] <> C) do Inc(I);
+    Inc(I, AStep);
+    while (I >= 0) and (I < TreeChildCount(P)) do
+    begin
+      Result := TreeChild(P, I);
+      if Assigned(Result) then Exit;
       Inc(I, AStep);
     end;
   end;

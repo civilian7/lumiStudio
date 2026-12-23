@@ -29,6 +29,7 @@ uses
   Vcl.ScrollControl,
   Vcl.Style,          { TControlStyleState — ImeHighlightColor 의 인자 }
   Vcl.Themes,
+  Vcl.EditMessages,   { Win32 에디트의 메시지(EM_SETSEL …) }
   Vcl.EditTarget,     { IEditTarget }
   Vcl.UIAProvider,
   Vcl.UITypes;
@@ -99,7 +100,7 @@ type
   ///   Task 1 범위: TStrings 저장소, 읽기전용 표시, 수직 스크롤, 가시행 가상화.
   ///   Task 2 범위: 캐럿/선택 필드, 좌표 변환, 키보드 내비, 마우스 hit-test, 깜빡임.
   /// </summary>
-  TCustomMemo = class(TScrollControl, IAccessibleControl, IErrorState, IEditTarget, IUndoTarget, IValidatable)
+  TCustomMemo = class(TScrollControl, IAccessibleControl, IErrorState, IEditTarget, IEditMessageTarget, IUndoTarget, IValidatable)
   private
     FLines: TMemoStrings;
     FPlaceholder: string;
@@ -118,6 +119,12 @@ type
     FRequired: Boolean;       // 필수 입력 — ValidateInput 이 빈 값을 잡는다
     FOnValidate: TValidateInputEvent;
     FReadOnly: Boolean;
+    FByProgram: Boolean;       { SelText·EM_REPLACESEL 이 바꾸는 중 — 읽기 전용이어도 된다 }
+    FWantReturns: Boolean;
+    FCharCase: TEditCharCase;
+    FHideSelection: Boolean;
+    FLeftMargin: Integer;
+    FRightMargin: Integer;
     FImeMode: TImeMode;
     /// imDisable 로 떼어낸 입력 컨텍스트(복원용)
     FImeSavedContext: HIMC;
@@ -169,6 +176,10 @@ type
     /// <summary>정렬을 반영해 <c>AText</c> 한 줄이 뷰포트 안에서 밀려나는 픽셀 수를 돌려줍니다.</summary>
     function  AlignOffsetX(const AText: string): Integer;
     procedure SetReadOnly(AValue: Boolean);
+    function  IsLocked: Boolean;
+    procedure SetLeftMargin(AValue: Integer);
+    procedure SetRightMargin(AValue: Integer);
+    procedure SetHideSelection(AValue: Boolean);
     procedure SetScrollStyle(AValue: System.UITypes.TScrollStyle);
     procedure ApplyScrollBars;
 
@@ -247,8 +258,20 @@ type
 
     /// <summary>현재 DPI 기준 폰트 행 높이(device px).</summary>
     function  LineHeight: Integer;
-    /// <summary>현재 시각행 수.</summary>
-    function  RowCount: Integer;
+    { IEditMessageTarget: the messages of Win32's edit control (Vcl.EditMessages) }
+    function  MessageText: string;
+    procedure SetMessageText(const AValue: string);
+    function  GetModified: Boolean;
+    procedure SetModified(AValue: Boolean);
+    function  GetMaxLength: Integer;
+    procedure SetMaxLength(AValue: Integer);
+    function  GetPasswordChar: Char;
+    procedure SetPasswordChar(AValue: Char);
+    function  GetTextHint: string;
+    procedure SetTextHint(const AValue: string);
+    function  GetMargins: TPoint;
+    procedure SetMargins(ALeft, ARight: Integer);
+    function  IsMultiLine: Boolean;
     /// <summary>가장 긴 시각행의 폭(device px).</summary>
     function  ContentTextWidth: Integer;
     /// <summary>FRows 재계산 + SetContentSize 호출.</summary>
@@ -398,6 +421,40 @@ type
     procedure InsertText(const AStr: string);
     /// <summary>현재 선택 영역을 삭제합니다. 선택이 없으면 아무 동작도 하지 않습니다.</summary>
     procedure DeleteSelection;
+    /// <summary>고른 글을 지운다(VCL 과 같다). 고른 것이 없으면 아무것도 하지 않는다.</summary>
+    procedure ClearSelection;
+    /// <summary>고른 글을 <c>ABuffer</c> 에 담는다(끝의 #0 까지 <c>ABufSize</c> 자). 담은 글자 수를 돌려준다.</summary>
+    function  GetSelTextBuf(ABuffer: PChar; ABufSize: Integer): Integer;
+    procedure SetSelTextBuf(ABuffer: PChar);
+    /// <summary><c>AStart</c> 에서 <c>AEnd</c> 까지 고른다. 캐럿은 <c>AEnd</c> 에 선다 — 앞쪽에 두려면 거꾸로 넣는다. 둘이 같으면 캐럿만 옮긴다(EM_SETSEL).</summary>
+    procedure SelectRange(AStart, AEnd: Integer);
+    /// <summary>고른 글을 <c>AText</c> 로 바꾼다. 고른 것이 없으면 캐럿 자리에 넣는다. 읽기 전용이어도 바꾸고, 되돌릴 수 있다(EM_REPLACESEL).</summary>
+    procedure ReplaceSelection(const AText: string);
+    /// <summary>화면의 행 수. 접힌 줄은 여러 행이다 — 글의 줄 수는 <c>Lines.Count</c>(EM_GETLINECOUNT).</summary>
+    function  RowCount: Integer;
+    /// <summary>행의 첫 글자 자리(<c>SelStart</c> 와 같은 셈, EM_LINEINDEX).</summary>
+    function  RowStart(ARow: Integer): Integer;
+    /// <summary>행의 글자 수(EM_LINELENGTH).</summary>
+    function  RowLength(ARow: Integer): Integer;
+    /// <summary>행의 글, 줄바꿈은 빼고(EM_GETLINE).</summary>
+    function  RowText(ARow: Integer): string;
+    /// <summary>그 글자 자리가 든 행. 캐럿의 행은 <c>RowOfOffset(SelStart)</c>(EM_LINEFROMCHAR).</summary>
+    function  RowOfOffset(AOffset: Integer): Integer;
+    /// <summary>보이는 첫 행(EM_GETFIRSTVISIBLELINE).</summary>
+    function  FirstVisible: Integer;
+    /// <summary>글자 폭·행 단위로 굴린다. 캐럿은 그대로다(EM_LINESCROLL).</summary>
+    procedure ScrollRows(AColumns, ARows: Integer);
+    /// <summary>한 화면에 드는 행 수.</summary>
+    function  RowsInView: Integer;
+    /// <summary>캐럿이 보이게 굴린다(EM_SCROLLCARET).</summary>
+    procedure ScrollCaretIntoView;
+    /// <summary>글자 자리의 왼쪽 위 점, 컨트롤 기준(EM_POSFROMCHAR).</summary>
+    function  OffsetToPoint(AOffset: Integer): TPoint;
+    /// <summary>그 점에 가장 가까운 글자 자리(EM_CHARFROMPOS).</summary>
+    function  PointToOffset(const APoint: TPoint): Integer;
+    /// <summary>글이 보이는 영역, 컨트롤 기준(EM_GETRECT).</summary>
+    function  TextArea: TRect;
+    procedure ClearUndo;
     /// <summary>캐럿 앞 문자를 삭제합니다(Backspace). 선택이 있으면 선택 영역을 삭제합니다.</summary>
     procedure DeleteBackward;
     /// <summary>캐럿 뒤 문자를 삭제합니다(Delete). 선택이 있으면 선택 영역을 삭제합니다.</summary>
@@ -619,6 +676,14 @@ type
     ///   구현은 <c>WM_GETDLGCODE</c> 의 <c>DLGC_WANTTAB</c> 이다 — VCL 이 Tab 을 폼 이동으로 돌릴지 이 비트로
     ///   묻는다. Enter 는 여전히 메모가 받는다(<c>DLGC_WANTALLKEYS</c> 는 그대로).
     /// </remarks>
+    /// <summary>끄면 Enter 는 대화상자의 기본 단추로 가고, 줄은 Ctrl+Enter 로 바꾼다.</summary>
+    property WantReturns: Boolean read FWantReturns write FWantReturns default True;
+    property CharCase: TEditCharCase read FCharCase write FCharCase default ecNormal;
+    /// <summary>끄면 포커스가 없을 때도 고른 자리가 보인다.</summary>
+    property HideSelection: Boolean read FHideSelection write SetHideSelection default True;
+    /// <summary>글의 왼쪽·오른쪽에 더 두는 자리(96DPI 논리 픽셀).</summary>
+    property LeftMargin: Integer read FLeftMargin write SetLeftMargin default 0;
+    property RightMargin: Integer read FRightMargin write SetRightMargin default 0;
     property WantTabs: Boolean read FWantTabs write FWantTabs default False;
     /// <summary>
     ///   줄 사이에 <b>더</b> 벌릴 여백(96DPI 논리 px). 기본 0 — 글꼴 높이 그대로.
@@ -817,6 +882,8 @@ begin
   Border.InitDefaults(True, bscRounded, clNone, 0);
 
   FLines := TMemoStrings.Create(Self);
+  FWantReturns := True;
+  FHideSelection := True;
   FRows := TList<TMemoRow>.Create;
   FWrapCache := TDictionary<string, TArray<TMemoRow>>.Create;
   FWidthCache := TDictionary<string, Integer>.Create;
@@ -898,7 +965,7 @@ end;
 
 function TCustomMemo.GetText: string;
 begin
-  Result := FLines.Text;
+  Result := MessageText;
 end;
 
 function TCustomMemo.SetDisplayText(const AValue: string): Boolean;
@@ -909,7 +976,11 @@ end;
 
 procedure TCustomMemo.SetText(const AValue: string);
 begin
-  FLines.Text := AValue;
+  { 줄바꿈으로 끝나는 글은 빈 줄 하나로 끝난다 — 넣은 글을 그대로 돌려주고, 캐럿도 그 줄에 설 수 있다. }
+  if (AValue <> '') and CharInSet(AValue[Length(AValue)], [#10, #13]) then
+    FLines.Text := AValue + #13#10
+  else
+    FLines.Text := AValue;
 end;
 
 procedure TCustomMemo.SetLines(const AValue: TStrings);
@@ -1428,6 +1499,8 @@ begin
   var LPadX := MulDiv(MEMO_PAD_X_96, CurrentPPI, 96);
   var LPadY := MulDiv(MEMO_PAD_Y_96, CurrentPPI, 96);
   InflateRect(Result, -LPadX, -LPadY);
+  Inc(Result.Left, MulDiv(FLeftMargin, CurrentPPI, 96));
+  Dec(Result.Right, MulDiv(FRightMargin, CurrentPPI, 96));
 end;
 
 function TCustomMemo.ScrollBarBoundsRect: TRect;
@@ -1815,6 +1888,12 @@ begin
   case Key of
     VK_RETURN:
       begin
+        { WantReturns 를 끄면 Enter 는 남겨 둔다 — 창이 기본 단추로 돌린다. }
+        if not FWantReturns and not (ssCtrl in Shift) then
+        begin
+          Exit;
+        end;
+
         if not FReadOnly then
         begin
           InsertText(#13#10);
@@ -2463,7 +2542,7 @@ begin
       var LSelColor := ImeHighlightColor(LState, LBg);
 
       // 선택 정규화(루프 밖에서 1회 계산)
-      var LHasSel := HasSel and Focused;
+      var LHasSel := HasSel and (Focused or not FHideSelection);
       var LLo: TMemoPos;
       var LHi: TMemoPos;
       if LHasSel then
@@ -2864,19 +2943,14 @@ end;
 
 procedure TCustomMemo.SetSelText(const AStr: string);
 begin
-  if FReadOnly then
-  begin
-    Exit;
-  end;
-
-  InsertText(AStr);
+  ReplaceSelection(AStr);
 end;
 
 // ---- Task 3: 사용자 편집 진입점 (undo 기록 포함) ----
 
 procedure TCustomMemo.DeleteSelection;
 begin
-  if FReadOnly then
+  if IsLocked then
   begin
     Exit;
   end;
@@ -2911,13 +2985,17 @@ end;
 
 procedure TCustomMemo.InsertText(const AStr: string);
 begin
-  if FReadOnly then
+  if IsLocked then
   begin
     Exit;
   end;
 
   // MaxLength 적용 — 0이면 무제한
   var LToInsert := AStr;
+  case FCharCase of
+    ecUpperCase: LToInsert := AnsiUpperCase(LToInsert);
+    ecLowerCase: LToInsert := AnsiLowerCase(LToInsert);
+  end;
   if FMaxLength > 0 then
   begin
     var LDocLen: Integer;
@@ -2987,6 +3065,15 @@ begin
           LMerged := True;
         end;
       end;
+    end;
+
+    { 고른 글을 바꿔 쓴 것은 한 단계다 — 지운 기록에 넣은 글을 함께 적는다. }
+    if LHadSel and (FUndo.Count > 0) then
+    begin
+      var LReplaced := FUndo.Last;
+      LReplaced.InsertedText := LToInsert;
+      FUndo[FUndo.Count - 1] := LReplaced;
+      LMerged := True;
     end;
 
     if not LMerged then
@@ -3627,30 +3714,256 @@ end;
 /// </summary>
 procedure TCustomMemo.WndProc(var AMessage: TMessage);
 begin
-  case AMessage.Msg of
-    EM_LINESCROLL:
-      begin
-        // LParam = 수직 줄 수. 소비처 패턴: Perform(EM_LINESCROLL, 0, Lines.Count) → 하단 스크롤
-        ScrollTop := ScrollTop + Integer(AMessage.LParam) * LineHeight;
-        Invalidate;
-        AMessage.Result := 1;
-        Exit;
-      end;
-    EM_SCROLLCARET:
-      begin
-        EnsureCaretVisible;
-        Invalidate;
-        AMessage.Result := 0;
-        Exit;
-      end;
-    EM_GETLINECOUNT:
-      begin
-        AMessage.Result := FLines.Count;
-        Exit;
-      end;
-  end;
+  if not HandleEditMessage(Self, AMessage) then
+    inherited;
+end;
 
-  inherited;
+{ 끝에 줄바꿈을 붙이지 않는다 — Lines.Text 와 다른 점이고, Win32 에디트·VCL 의 Text 와 같다. }
+function TCustomMemo.MessageText: string;
+begin
+  Result := '';
+  if FLines.Count = 0 then
+    Exit;
+  var LSB := TStringBuilder.Create;
+  try
+    LSB.Append(FLines[0]);
+    for var I := 1 to FLines.Count - 1 do
+      LSB.Append(#13#10).Append(FLines[I]);
+    Result := LSB.ToString;
+  finally
+    LSB.Free;
+  end;
+end;
+
+procedure TCustomMemo.SetMessageText(const AValue: string);
+begin
+  if MessageText = AValue then
+    Exit;
+  SetText(AValue);
+  FModified := False;
+end;
+
+procedure TCustomMemo.SelectRange(AStart, AEnd: Integer);
+begin
+  FCaret := ClampPos(TextOffsetToPos(AEnd));
+  FSelAnchor := ClampPos(TextOffsetToPos(AStart));
+  if (FSelAnchor.Line = FCaret.Line) and (FSelAnchor.Col = FCaret.Col) then
+    FSelAnchor.Line := -1;
+  FCaretOn := True;
+  FTypingRun := False;
+  FDesiredX := -1;
+  Invalidate;
+end;
+
+{ 읽기 전용은 사람의 입력만 막는다 — 프로그램은 SelText·EM_REPLACESEL 로 바꿀 수 있다(Win32 와 같다). }
+procedure TCustomMemo.ReplaceSelection(const AText: string);
+begin
+  var LOuter := FByProgram;
+  FByProgram := True;
+  try
+    { 앞서 친 글자와 한 단계로 합쳐지지 않게 }
+    FTypingRun := False;
+    if AText = '' then
+      DeleteSelection
+    else
+      InsertText(AText);
+    FTypingRun := False;
+  finally
+    FByProgram := LOuter;
+  end;
+end;
+
+procedure TCustomMemo.ClearSelection;
+begin
+  DeleteSelection;
+end;
+
+function TCustomMemo.IsLocked: Boolean;
+begin
+  Result := FReadOnly and not FByProgram;
+end;
+
+procedure TCustomMemo.ClearUndo;
+begin
+  FUndo.Clear;
+  FRedo.Clear;
+  FTypingRun := False;
+end;
+
+{ 여러 줄에는 가리는 글자가 없다. }
+function TCustomMemo.GetPasswordChar: Char;
+begin
+  Result := #0;
+end;
+
+procedure TCustomMemo.SetPasswordChar(AValue: Char);
+begin
+end;
+
+procedure TCustomMemo.SetLeftMargin(AValue: Integer);
+begin
+  if FLeftMargin <> AValue then
+  begin
+    FLeftMargin := AValue;
+    RebuildLayout;
+    Invalidate;
+  end;
+end;
+
+procedure TCustomMemo.SetRightMargin(AValue: Integer);
+begin
+  if FRightMargin <> AValue then
+  begin
+    FRightMargin := AValue;
+    RebuildLayout;
+    Invalidate;
+  end;
+end;
+
+procedure TCustomMemo.SetHideSelection(AValue: Boolean);
+begin
+  if FHideSelection <> AValue then
+  begin
+    FHideSelection := AValue;
+    Invalidate;
+  end;
+end;
+
+function TCustomMemo.GetModified: Boolean;
+begin
+  Result := FModified;
+end;
+
+procedure TCustomMemo.SetModified(AValue: Boolean);
+begin
+  FModified := AValue;
+end;
+
+function TCustomMemo.GetMaxLength: Integer;
+begin
+  Result := FMaxLength;
+end;
+
+procedure TCustomMemo.SetMaxLength(AValue: Integer);
+begin
+  FMaxLength := AValue;
+end;
+
+function TCustomMemo.GetTextHint: string;
+begin
+  Result := FPlaceholder;
+end;
+
+procedure TCustomMemo.SetTextHint(const AValue: string);
+begin
+  SetPlaceholder(AValue);
+end;
+
+function TCustomMemo.GetMargins: TPoint;
+begin
+  Result := Point(MulDiv(FLeftMargin, CurrentPPI, 96), MulDiv(FRightMargin, CurrentPPI, 96));
+end;
+
+procedure TCustomMemo.SetMargins(ALeft, ARight: Integer);
+begin
+  LeftMargin := MulDiv(ALeft, 96, CurrentPPI);
+  RightMargin := MulDiv(ARight, 96, CurrentPPI);
+end;
+
+function TCustomMemo.GetSelTextBuf(ABuffer: PChar; ABufSize: Integer): Integer;
+begin
+  if ABufSize <= 0 then
+    Exit(0);
+  var LChosen := Copy(SelText, 1, ABufSize - 1);
+  Result := Length(LChosen);
+  if Result > 0 then
+    Move(PChar(LChosen)^, ABuffer^, Result * SizeOf(Char));
+  ABuffer[Result] := #0;
+end;
+
+procedure TCustomMemo.SetSelTextBuf(ABuffer: PChar);
+begin
+  ReplaceSelection(string(ABuffer));
+end;
+
+function TCustomMemo.IsMultiLine: Boolean;
+begin
+  Result := True;
+end;
+
+function TCustomMemo.RowStart(ARow: Integer): Integer;
+begin
+  if (ARow < 0) or (ARow >= FRows.Count) then
+    Exit(0);
+  Result := PosToTextOffset(MakePos(FRows[ARow].Line, FRows[ARow].StartCol));
+end;
+
+function TCustomMemo.RowLength(ARow: Integer): Integer;
+begin
+  Result := if (ARow < 0) or (ARow >= FRows.Count) then 0 else FRows[ARow].Len;
+end;
+
+function TCustomMemo.RowText(ARow: Integer): string;
+begin
+  Result := if (ARow < 0) or (ARow >= FRows.Count) then ''
+    else Copy(LineStr(FRows[ARow].Line), FRows[ARow].StartCol + 1, FRows[ARow].Len);
+end;
+
+{ 접힌 줄의 경계에 있는 자리는 뒤 행의 처음이다(Win32 와 같다) — 캐럿을 그릴 때(CaretToRow)는 앞 행의 끝으로 본다. }
+function TCustomMemo.RowOfOffset(AOffset: Integer): Integer;
+begin
+  Result := CaretToRow(ClampPos(TextOffsetToPos(AOffset)));
+  while (Result + 1 < FRows.Count) and (FRows[Result + 1].Line = FRows[Result].Line) and
+    (RowStart(Result + 1) <= AOffset) do
+    Inc(Result);
+  { CR 과 LF 사이는 그 줄바꿈이 끝내는 행이다 }
+  if (Result > 0) and (AOffset >= 0) and (RowStart(Result) > AOffset) then
+    Dec(Result);
+end;
+
+function TCustomMemo.FirstVisible: Integer;
+begin
+  Result := ScrollTop div LineHeight;
+end;
+
+procedure TCustomMemo.ScrollRows(AColumns, ARows: Integer);
+begin
+  if ARows <> 0 then
+    ScrollTop := ScrollTop + ARows * LineHeight;
+  if AColumns <> 0 then
+  begin
+    InitD2D;
+    ScrollLeft := ScrollLeft + AColumns * LineWidth('x');
+  end;
+  Invalidate;
+end;
+
+function TCustomMemo.RowsInView: Integer;
+begin
+  Result := Max(1, ScrollViewportRect.Height div LineHeight);
+end;
+
+procedure TCustomMemo.ScrollCaretIntoView;
+begin
+  EnsureCaretVisible;
+  Invalidate;
+end;
+
+function TCustomMemo.OffsetToPoint(AOffset: Integer): TPoint;
+begin
+  InitD2D;
+  Result := CaretToPixel(ClampPos(TextOffsetToPos(AOffset)));
+end;
+
+function TCustomMemo.PointToOffset(const APoint: TPoint): Integer;
+begin
+  InitD2D;
+  Result := PosToTextOffset(PixelToCaret(APoint.X, APoint.Y));
+end;
+
+function TCustomMemo.TextArea: TRect;
+begin
+  Result := ScrollViewportRect;
 end;
 
 function TCustomMemo.UIARole: TUIARole;

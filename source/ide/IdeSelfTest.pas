@@ -2869,6 +2869,7 @@ begin
       if RowIndex >= 0 then
       begin
         ValueInspector.SelectedItem := ValueInspector.VisibleItems[RowIndex];
+        ValueInspector.EnsureVisible(RowIndex);
         Pump;
         var Button := ValueInspector.DialogButtonRect(RowIndex);
         Seen := if Button.IsEmpty then 'no button' else 'nothing opened';

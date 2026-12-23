@@ -90,6 +90,10 @@ type
     procedure Beeswarm_DotsDoNotOverlapNorDrift;
     procedure Sankey_EveryColumnFits;
     procedure RotatedLabels_StayBelowTheAxis;
+    procedure RotatedLabels_BesideTheVerticalAxis;
+    procedure RotatedLabels_KeepMoreCategories;
+    procedure DataLabels_TakeTheirFont;
+    procedure VerticalAxis_AtTheRight;
     procedure Scene3D_DrawsTheTitle;
     procedure Toolbox_IconsDiffer;
     procedure DataZoom_WindowsEveryAxis;
@@ -384,6 +388,148 @@ begin
     AssertTrue('labels', LLabels >= 3);
     AssertTrue('title is inside the canvas', LTitle.Bottom <= CANVAS_HEIGHT);
   end;
+end;
+
+{ the angle of a vertical axis was ignored, by the labels and by the room kept for them }
+procedure TChartRenderTests.RotatedLabels_BesideTheVerticalAxis;
+const
+  ANGLES: array[0..4] of Single = (0, 45, 90, -60, 180);
+begin
+  FFigure.AddScatter([0, 1, 2], [0, 5, 10]);
+  FFigure.AddScatter([0, 1, 2], [0, 5, 10]).VAxis := cvaRight;
+  FFigure.Layout.YAxisRight.SetRange(0, 10);
+  FFigure.Layout.YAxis.LabelFormat := 'left side {value}';
+  FFigure.Layout.YAxisRight.LabelFormat := 'right side {value}';
+  for var I := 0 to High(ANGLES) do
+  begin
+    FFigure.Layout.YAxis.LabelAngle := ANGLES[I];
+    FFigure.Layout.YAxisRight.LabelAngle := ANGLES[I];
+    Draw;
+    var LLabels := 0;
+    for var LDrawn in FCanvas.Texts do
+    begin
+      if (ANGLES[I] <> 0) and LDrawn.Text.Contains(' side ') then
+      begin
+        Inc(LLabels);
+        var LWhere := Format('%s at %g: ', [LDrawn.Text, ANGLES[I]]);
+        AssertEquals(LWhere + 'angle', ANGLES[I], LDrawn.Angle, 0.01);
+        AssertTrue(LWhere + 'over the plot', (LDrawn.Bounds.Right <= FInfo.PlotRect.Left + 0.5) or
+          (LDrawn.Bounds.Left >= FInfo.PlotRect.Right - 0.5));
+        AssertTrue(LWhere + 'outside the canvas', (LDrawn.Bounds.Left >= 0) and (LDrawn.Bounds.Right <= CANVAS_WIDTH));
+      end;
+    end;
+
+    AssertTrue('labels', (ANGLES[I] = 0) or (LLabels >= 4));
+  end;
+end;
+
+{ as many names were left out as if they were not turned }
+procedure TChartRenderTests.RotatedLabels_KeepMoreCategories;
+
+  function Named(AAngle: Single): Integer;
+  begin
+    FFigure.Layout.XAxis.LabelAngle := AAngle;
+    Draw;
+    Result := 0;
+    var LLast: Single := -1e9;
+    for var LDrawn in FCanvas.Texts do
+    begin
+      if LDrawn.Text.StartsWith('a long name') then
+      begin
+        Inc(Result);
+        if AAngle = -90 then
+        begin
+          AssertTrue('one over the other', LDrawn.Bounds.Left >= LLast - 0.5);
+          LLast := LDrawn.Bounds.Right;
+        end;
+      end;
+    end;
+  end;
+
+begin
+  var LNames: TArray<string> := nil;
+  var LPlaces: TArray<Double> := nil;
+  var LValues: TArray<Double> := nil;
+  for var I := 1 to 30 do
+  begin
+    LNames := LNames + ['a long name of a category ' + IntToStr(I)];
+    LPlaces := LPlaces + [I - 1];
+    LValues := LValues + [I];
+  end;
+
+  FFigure.AddBar(LPlaces, LValues);
+  FFigure.Layout.XAxis.AxisType := cpatCategory;
+  FFigure.Layout.XAxis.Categories := LNames;
+  AssertTrue('level: only some fit', Named(0) < 10);
+  AssertEquals('upright: every one', 30, Named(-90));
+  AssertTrue('slanted: more than level', Named(45) >= 15);
+end;
+
+{ YAxis.Position was not looked at; the second axis goes to the side left free }
+procedure TChartRenderTests.VerticalAxis_AtTheRight;
+
+  procedure Check(const AWhat, AText: string; AAtRight: Boolean);
+  begin
+    var LAt := FCanvas.Find(AText);
+    AssertTrue(AWhat + ': drawn', LAt >= 0);
+    var LDrawn := FCanvas.Texts[LAt];
+    // Bounds knows centered texts only
+    var LFrom := LDrawn.X;
+    var LTo := LDrawn.X;
+    case LDrawn.Align of
+      taLeftJustify:  LTo := LDrawn.X + LDrawn.Size.cx;
+      taRightJustify: LFrom := LDrawn.X - LDrawn.Size.cx;
+    else
+      LFrom := LDrawn.Bounds.Left;
+      LTo := LDrawn.Bounds.Right;
+    end;
+
+    if AAtRight then
+      AssertTrue(AWhat + ': at the right', (LFrom >= FInfo.PlotRect.Right) and (LTo <= CANVAS_WIDTH))
+    else
+      AssertTrue(AWhat + ': at the left', (LTo <= FInfo.PlotRect.Left) and (LFrom >= 0));
+  end;
+
+begin
+  FFigure.AddScatter([0, 1, 2], [0, 5, 10]);
+  FFigure.Layout.YAxis.SetRange(0, 10);
+  FFigure.Layout.YAxis.LabelFormat := 'main {value}';
+  FFigure.Layout.YAxis.Title := 'main title';
+  FFigure.Layout.YAxisRight.LabelFormat := 'other {value}';
+  FFigure.Layout.YAxisRight.Title := 'other title';
+  for var LRight := False to True do
+  begin
+    FFigure.Layout.YAxis.Position := if LRight then cpapRight else cpapLeft;
+    Draw;
+    Check('main', 'main 10', LRight);
+    Check('main', 'main title', LRight);
+  end;
+
+  FFigure.AddScatter([0, 1, 2], [0, 50, 100]).VAxis := cvaRight;
+  FFigure.Layout.YAxisRight.SetRange(0, 100);
+  Draw;
+  Check('main of two', 'main 10', True);
+  Check('second', 'other 100', False);
+  Check('second', 'other title', False);
+
+  // categories, from the top down
+  FFigure.Free;
+  FFigure := TChartJson.FromJson('{"yAxis":{"type":"category","inverse":true,"data":["first name","last name"]},' +
+    '"xAxis":{"type":"value"},"series":[{"type":"bar","data":[1,2]}]}');
+  FFigure.Layout.YAxis.Position := cpapRight;
+  Draw;
+  Check('category', 'first name', True);
+  AssertTrue('inverse', FCanvas.Texts[FCanvas.Find('first name')].Y < FCanvas.Texts[FCanvas.Find('last name')].Y);
+end;
+
+procedure TChartRenderTests.DataLabels_TakeTheirFont;
+begin
+  FFigure.AddPie([1, 2], ['a', 'b']);
+  Draw;
+  AssertFalse(FCanvas.AsSvg.Contains('Courier New'));
+  FFigure.Layout.LabelFontName := 'Courier New';
+  Draw;
+  AssertTrue(FCanvas.AsSvg.Contains('Courier New'));
 end;
 
 procedure TChartRenderTests.Scene3D_DrawsTheTitle;

@@ -301,6 +301,8 @@ type
     { On a window's overlay layer with the mouse (a drop-down): a soft shadow under it. True by default; a menu
       says False (the user: no shadow under menus). }
     function OverlayShadow: Boolean; virtual;
+    { on the overlay layer: the mouse goes to it (a menu), not through it (a hint) }
+    property OverlayHitTest: Boolean read FOverlayHitTest;
     { The mouse is meant for it: False for a mark over others (a drag line, a progress spinner) - the press goes
       to what is under it, as a window that answers WM_NCHITTEST with HTTRANSPARENT had it. }
     function HitTestVisible: Boolean; virtual;
@@ -406,6 +408,9 @@ type
     procedure AddOverlay(AControl: TControl; AHitTest: Boolean);
     procedure RemoveOverlay(AControl: TControl);
     function IsOverlay(AControl: TControl): Boolean;
+    { the overlays, the lowest first }
+    function OverlayCount: Integer;
+    function OverlayItem(AIndex: Integer): TControl;
     { draws into a window of its own: it has one, or it is not inside another (not yet made) }
     function OwnsWindow: Boolean;
     { Move the focus to the next (previous) tab stop - inside ModalScope while that is set. }
@@ -1526,6 +1531,16 @@ end;
 function TWinControl.IsOverlay(AControl: TControl): Boolean;
 begin
   Result := Assigned(FOverlays) and (FOverlays.IndexOf(AControl) >= 0);
+end;
+
+function TWinControl.OverlayCount: Integer;
+begin
+  Result := if Assigned(FOverlays) then FOverlays.Count else 0;
+end;
+
+function TWinControl.OverlayItem(AIndex: Integer): TControl;
+begin
+  Result := TControl(FOverlays[AIndex]);
 end;
 
 function TWinControl.OverlayAt(X, Y: Single): TControl;

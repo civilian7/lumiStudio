@@ -1,4 +1,4 @@
-/// <summary>Regressions of the standard controls, one test per defect an application met (2026-12-22).</summary>
+﻿/// <summary>Regressions of the standard controls, one test per defect an application met (2026-12-22).</summary>
 unit ControlsTests;
 
 interface
@@ -60,6 +60,10 @@ uses
   Vcl.CheckControls,
   Vcl.RadioGroup,
   Vcl.NavView,
+  Vcl.UpDown,
+  Vcl.RangeControls,
+  Vcl.TabControl,
+  Vcl.PageControl,
   Vcl.StatusBar,
   Vcl.PrintPreview,
   Vcl.GridFilterBuilderDlg,
@@ -86,6 +90,11 @@ type
     FKey: Word;
     FTicks: Integer;
     FNavClicks: string;
+    procedure NavChosen(ASender: TObject; AItem: TNavItem);
+    procedure Counted(ASender: TObject);
+    procedure Refuse(ASender: TObject; var AAllowChange: Boolean);
+    procedure RefuseEdit(ASender: TObject; AItem: TListItem; var AAllowEdit: Boolean);
+    procedure Edited(ASender: TObject; AItem: TListItem; var AText: string);
     procedure NavClicked(ASender: TObject; AItem: TNavItem);
     procedure ActionRuns(Sender: TObject);
     procedure PressKey(Sender: TObject);
@@ -114,6 +123,25 @@ type
     procedure HolidayColor_RedUnlessSet;
     procedure NavView_CompactIgnoresFoldedGroups;
     procedure NavView_FooterItemIsClicked;
+    procedure NavView_FocusChoosesNothing;
+    procedure UpDown_WritesItsEdit;
+    procedure ListBox_FindsAndScrolls;
+    procedure ListView_FindsAndScrolls;
+    procedure ListView_GroupedItemRect;
+    procedure TreeView_FindsSortsAndScrolls;
+    procedure Combo_FindsAndDrops;
+    procedure Picker_Drops;
+    procedure Progress_Steps;
+    procedure ScrollBar_SetParams;
+    procedure TabControl_HitTest;
+    procedure Combo_Sorted;
+    procedure ListBox_Sorted;
+    procedure ListView_EditsInPlace;
+    procedure Pages_AskBeforeChanging;
+    procedure Label_Layout;
+    procedure NavView_ItemInset;
+    procedure NavView_KeyRowFollowsItsItem;
+    procedure CheckBox_AlignmentIsStreamed;
     procedure NavView_CompactKeysOpenTheSubItems;
     procedure Dialog_HasOneTitleBar;
     procedure Dialog_KeysReachItsButtons;
@@ -1787,6 +1815,565 @@ begin
   finally
     PopupDriver := nil;
     Host.Free;
+  end;
+end;
+
+type
+  TFocusedNav = class(TNavView)
+  end;
+
+procedure TControlsTests.NavChosen(ASender: TObject; AItem: TNavItem);
+begin
+  Inc(FRuns);
+end;
+
+{ taking the focus - the window's first control when it opens - is not choosing: an application opened a page for it }
+procedure TControlsTests.NavView_FocusChoosesNothing;
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    var Nav := TFocusedNav.Create(Host);
+    Nav.Parent := Host;
+    Nav.SetBounds(0, 0, 200, 300);
+    FRuns := 0;
+    Nav.OnItemSelected := NavChosen;
+    Nav.AddItem('one', 'One');
+    Nav.AddItem('two', 'Two');
+    Nav.DoEnter;
+    Chk.AreEqual(0, FRuns, 'the focus chooses nothing');
+    Chk.AreEqual('', Nav.SelectedKey, 'nothing is selected');
+    Nav.Perform(WM_KEYDOWN, VK_DOWN, 0);
+    Chk.AreEqual(1, FRuns, 'an arrow key does');
+  finally
+    Host.Free;
+  end;
+end;
+
+{ it writes with WM_SETTEXT }
+procedure TControlsTests.UpDown_WritesItsEdit;
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    var Number := TEdit.Create(Host);
+    Number.Parent := Host;
+    var Arrows := TUpDown.Create(Host);
+    Arrows.Parent := Host;
+    Arrows.Associate := Number;
+    Arrows.Position := 42;
+    Chk.AreEqual('42', Number.Text);
+  finally
+    Host.Free;
+  end;
+end;
+
+procedure TControlsTests.Counted(ASender: TObject);
+begin
+  Inc(FRuns);
+end;
+
+{ what an application did with LB_, CB_, LVM_, TVM_ messages, by methods }
+procedure TControlsTests.ListBox_FindsAndScrolls;
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    var List := TListBox.Create(Host);
+    List.Parent := Host;
+    List.SetBounds(0, 0, 200, 120);
+    for var I := 0 to 39 do
+      List.Add('Item ' + IntToStr(I));
+    Chk.AreEqual(1, List.FindItem('item 1'), 'the first that begins so');
+    Chk.AreEqual(10, List.FindItem('item 1', 1), 'the next');
+    Chk.AreEqual(1, List.FindItem('item 1', 19), 'and round again');
+    Chk.AreEqual(-1, List.FindItem('none'));
+    Chk.AreEqual(-1, List.FindExact('Item'));
+    Chk.AreEqual(12, List.FindExact('ITEM 12'));
+    Chk.IsTrue(List.SelectString('Item 30'));
+    Chk.AreEqual(30, List.SelectedIndex);
+    Chk.IsFalse(List.SelectString('none'));
+    Chk.AreEqual(30, List.SelectedIndex, 'the choice stays');
+
+    List.TopIndex := 5;
+    Chk.AreEqual(5, List.TopIndex);
+    Chk.AreEqual(5, List.ItemAtY(List.ItemRect(5).Top + 1));
+    Chk.IsTrue(List.ItemRect(4).Top < List.ItemRect(5).Top);
+    Chk.IsTrue(List.ItemRect(40).IsEmpty, 'past the last');
+
+    List.MultiSelect := True;
+    List.ClearSelection;
+    List.SelectRange(4, 2);
+    Chk.AreEqual(3, Integer(Length(List.SelectedIndices)));
+    Chk.AreEqual(2, List.SelectedIndices[0]);
+    List.SelectRange(3, 3, False);
+    Chk.AreEqual(2, Integer(Length(List.SelectedIndices)));
+  finally
+    Host.Free;
+  end;
+end;
+
+procedure TControlsTests.ListView_FindsAndScrolls;
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    var List := TListView.Create(Host);
+    List.Parent := Host;
+    List.SetBounds(0, 0, 240, 160);
+    List.ViewStyle := lvsReport;
+    List.Columns.Add.Width := 100;
+    for var I := 0 to 59 do
+      List.AddItem('Row ' + IntToStr(I));
+    Chk.AreEqual(2, List.FindItem('row 2'));
+    Chk.AreEqual(20, List.FindItem('row 2', 2));
+    Chk.AreEqual(25, List.FindExact('row 25'));
+    Chk.IsTrue(List.SelectString('row 7'));
+    Chk.AreEqual(7, List.SelectedIndex);
+    List.TopIndex := 12;
+    Chk.AreEqual(12, List.TopIndex);
+    var Place := List.ItemRect(13);
+    Chk.AreEqual(13, List.ItemAtPos(Place.Left + 5, Place.Top + 1));
+    Chk.IsTrue((List.VisibleRowCount > 1) and (List.VisibleRowCount < 60), 'rows in view: ' + IntToStr(List.VisibleRowCount));
+  finally
+    Host.Free;
+  end;
+end;
+
+{ the group headers are rows too: the item's place was that of a row above it }
+procedure TControlsTests.ListView_GroupedItemRect;
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    var List := TListView.Create(Host);
+    List.Parent := Host;
+    List.SetBounds(0, 0, 240, 260);
+    List.ViewStyle := lvsReport;
+    List.Columns.Add.Width := 100;
+    for var Name in TArray<string>.Create('A', 'B', 'C') do
+      List.AddItem(Name);
+    List.GroupColumn := 0;
+    Chk.IsTrue(List.RowCount > 3, 'the groups have headers');
+    for var I := 0 to 2 do
+      Chk.AreEqual(I, List.ItemAtPos(5, List.ItemRect(I).Top + 1));
+    Chk.AreEqual(List.RowItemIndex(1), List.TopIndex, 'the first item under the first header');
+  finally
+    Host.Free;
+  end;
+end;
+
+procedure TControlsTests.TreeView_FindsSortsAndScrolls;
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    var Tree := TTreeView.Create(Host);
+    Tree.Parent := Host;
+    Tree.SetBounds(0, 0, 200, 120);
+    var Pear := Tree.AddNode('Pear');
+    var Seed := Pear.AddChild('Seed');
+    Pear.AddChild('Core');
+    var Apple := Tree.AddNode('Apple');
+    Apple.AddChild('Seed');
+    for var I := 0 to 29 do
+      Tree.AddNode('Z' + IntToStr(I + 10));
+    Chk.IsTrue(Tree.FindNode('seed') = Seed, 'in a closed branch too');
+    Chk.IsTrue(Tree.FindNode('seed', Seed) = Apple.Children[0], 'the next one');
+    Chk.IsTrue(Tree.FindNode('see') = nil);
+    Chk.IsTrue(Tree.FindNode('see', nil, False) = Seed);
+    Chk.IsTrue(Tree.NodeRect(Seed).IsEmpty, 'no row for it');
+    Chk.AreEqual(32, Tree.RowCount);
+
+    Tree.SelectNode(Pear);
+    Tree.SortNodes;
+    Chk.AreEqual('Apple', Tree.RootNodes[0].Text);
+    Chk.AreEqual('Core', Pear.Children[0].Text, 'the children too');
+    Chk.IsTrue(Tree.SelectedNode = Pear, 'the chosen node stays chosen');
+
+    Tree.TopNode := Tree.RootNodes[8];
+    Chk.IsTrue(Tree.TopNode = Tree.RootNodes[8]);
+    Tree.SortNodes(function(ALeft, ARight: TTreeNode): Integer
+      begin
+        Result := CompareText(ARight.Text, ALeft.Text);
+      end);
+    Chk.AreEqual('Z39', Tree.RootNodes[0].Text);
+  finally
+    Host.Free;
+  end;
+end;
+
+procedure TControlsTests.Combo_FindsAndDrops;
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    Host.SetBounds(-20000, 0, 400, 300);
+    var Combo := TComboBox.Create(Host);
+    Combo.Parent := Host;
+    Combo.SetBounds(10, 10, 150, 26);
+    for var Name in TArray<string>.Create('Apple', 'Apricot', 'Pear') do
+      Combo.Items.Add(Name);
+    Chk.AreEqual(1, Combo.FindItem('ap', 0));
+    Chk.AreEqual(-1, Combo.FindExact('ap'));
+    Chk.IsTrue(Combo.SelectString('pe'));
+    Chk.AreEqual(2, Combo.ItemIndex);
+    Combo.DeleteSelected;
+    Chk.AreEqual(2, Combo.Items.Count);
+    Chk.AreEqual(-1, Combo.ItemIndex);
+
+    Host.Show;
+    FRuns := 0;
+    Combo.OnCloseUp := Counted;
+    Combo.DroppedDown := True;
+    Chk.IsFalse(Combo.DroppedDown, 'it returns at once');
+    var Opened := False;
+    Vcl.Base.Forms.Queue(procedure
+      begin
+        Opened := Combo.DroppedDown;
+        Combo.DroppedDown := False;
+      end);
+    for var I := 1 to 50 do
+    begin
+      Application.ProcessMessages;
+      if FRuns > 0 then
+        Break;
+      Sleep(5);
+    end;
+    Chk.IsTrue(Opened, 'the list was open');
+    Chk.AreEqual(1, FRuns, 'OnCloseUp');
+    Chk.IsFalse(Combo.DroppedDown);
+  finally
+    Host.Free;
+  end;
+end;
+
+procedure TControlsTests.Picker_Drops;
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    Host.SetBounds(-20000, 0, 400, 300);
+    var Picker := TDateTimePicker.Create(Host);
+    Picker.Parent := Host;
+    Picker.SetBounds(10, 10, 150, 26);
+    Host.Show;
+    Picker.DroppedDown := True;
+    var Opened := False;
+    Vcl.Base.Forms.Queue(procedure
+      begin
+        Opened := Picker.DroppedDown;
+        Picker.DroppedDown := False;
+      end);
+    for var I := 1 to 20 do
+    begin
+      Application.ProcessMessages;
+      Sleep(5);
+    end;
+    Chk.IsTrue(Opened, 'the calendar was open');
+    Chk.IsFalse(Picker.DroppedDown);
+  finally
+    Host.Free;
+  end;
+end;
+
+procedure TControlsTests.Progress_Steps;
+begin
+  var Bar := TProgressBar.Create(nil);
+  try
+    Bar.Position := 85;
+    Bar.StepIt;
+    Chk.AreEqual(95, Bar.Position);
+    Bar.StepIt;
+    Chk.AreEqual(5, Bar.Position, 'round again');
+    Bar.StepBy(500);
+    Chk.AreEqual(100, Bar.Position, 'no further than the end');
+    Bar.Step := 3;
+    Bar.Position := 0;
+    Bar.StepIt;
+    Chk.AreEqual(3, Bar.Position);
+  finally
+    Bar.Free;
+  end;
+end;
+
+procedure TControlsTests.ScrollBar_SetParams;
+begin
+  var Bar := TScrollBar.Create(nil);
+  try
+    Bar.SetParams(150, 100, 200);
+    Chk.AreEqual(150, Bar.Position);
+    Bar.SetParams(500, 0, 50);
+    Chk.AreEqual(50, Bar.Position);
+    Chk.AreEqual(50, Bar.Max);
+  finally
+    Bar.Free;
+  end;
+end;
+
+procedure TControlsTests.TabControl_HitTest;
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    var Tabs := TTabControl.Create(Host);
+    Tabs.Parent := Host;
+    Tabs.SetBounds(0, 0, 300, 100);
+    Tabs.Tabs.Add('One');
+    Tabs.Tabs.Add('Two');
+    var Place := Tabs.TabRect(1).CenterPoint;
+    Chk.AreEqual(1, Tabs.TabAtPos(Place.X, Place.Y));
+    Chk.AreEqual(-1, Tabs.TabAtPos(290, Place.Y), 'beside the tabs');
+    Chk.AreEqual(-1, Tabs.TabAtPos(Place.X, 90), 'below them');
+  finally
+    Host.Free;
+  end;
+end;
+
+procedure TControlsTests.Refuse(ASender: TObject; var AAllowChange: Boolean);
+begin
+  Inc(FRuns);
+  AAllowChange := False;
+end;
+
+procedure TControlsTests.RefuseEdit(ASender: TObject; AItem: TListItem; var AAllowEdit: Boolean);
+begin
+  AAllowEdit := False;
+end;
+
+procedure TControlsTests.Edited(ASender: TObject; AItem: TListItem; var AText: string);
+begin
+  AText := AText + '!';
+end;
+
+procedure TControlsTests.Combo_Sorted;
+begin
+  var Combo := TComboBox.Create(nil);
+  try
+    for var Name in TArray<string>.Create('pear', 'Apple', 'fig') do
+      Combo.Items.Add(Name);
+    Combo.ItemIndex := 0;
+    Combo.Sorted := True;
+    Chk.AreEqual('Apple,fig,pear', Combo.Items.CommaText);
+    Chk.AreEqual(2, Combo.ItemIndex, 'pear stays chosen');
+    Chk.AreEqual(1, Combo.Items.AddObject('Banana', Combo));
+    Chk.IsTrue(Combo.Items.Objects[1] = Combo);
+    Chk.AreEqual(3, Combo.ItemIndex);
+    Combo.Items.Add('fig');
+    Chk.AreEqual('Apple,Banana,fig,fig,pear', Combo.Items.CommaText, 'two of the same');
+    Combo.Items[0] := 'zoo';
+    Combo.Items.Insert(0, 'yak');
+    Chk.AreEqual('yak', Combo.Items[0], 'where it was put');
+    Chk.AreEqual(1, Combo.Items.IndexOf('zoo'));
+  finally
+    Combo.Free;
+  end;
+end;
+
+procedure TControlsTests.ListBox_Sorted;
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    var List := TListBox.Create(Host);
+    List.Parent := Host;
+    for var Name in TArray<string>.Create('pear', 'Apple', 'fig') do
+      List.Add(Name);
+    List.SelectedIndex := 0;
+    List.Sorted := True;
+    Chk.AreEqual('Apple,fig,pear', List.Strings.CommaText);
+    Chk.AreEqual(2, List.SelectedIndex, 'pear stays chosen');
+    Chk.AreEqual(1, List.Add('Banana').Index);
+    Chk.AreEqual(3, List.SelectedIndex);
+    Chk.AreEqual(2, List.Strings.AddObject('cat', Host));
+    Chk.IsTrue(List.Items[2].Data = Host, 'its own object');
+    List.AddGroupHeader('More');
+    List.Add('zoo');
+    List.Add('ant');
+    Chk.AreEqual('Apple,Banana,cat,fig,pear,More,ant,zoo', List.Strings.CommaText, 'each group by itself');
+    List.Strings.Insert(0, 'yak');
+    Chk.AreEqual('yak', List.Items[0].Caption, 'where it was put');
+  finally
+    Host.Free;
+  end;
+end;
+
+procedure TControlsTests.ListView_EditsInPlace;
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    Host.SetBounds(-20000, 0, 400, 300);
+    var List := TListView.Create(Host);
+    List.Parent := Host;
+    List.SetBounds(0, 0, 240, 160);
+    List.Columns.Add.Width := 100;
+    for var Name in TArray<string>.Create('A', 'B', 'C') do
+      List.AddItem(Name);
+    Host.Show;
+    for var Style := Low(TListViewStyle) to High(TListViewStyle) do
+    begin
+      List.ViewStyle := Style;
+      List.AllowItemEdit := False;
+      List.BeginItemEdit(1);
+      Chk.IsFalse(List.IsEditing, 'not allowed');
+      List.AllowItemEdit := True;
+      List.Items[1].Caption := 'B';
+      List.OnEdited := Edited;
+      List.BeginItemEdit(1);
+      Chk.IsTrue(List.IsEditing);
+      var Editor: TEdit := nil;
+      for var I := 0 to List.ComponentCount - 1 do
+        if List.Components[I] is Vcl.Edit.TEdit then
+          Editor := TEdit(List.Components[I]);
+      Chk.AreEqual('B', Editor.Text);
+      Chk.IsTrue(List.ItemRect(1).IntersectsWith(Editor.BoundsRect), 'over its item');
+      Editor.Text := 'New';
+      List.EndItemEdit(True);
+      Chk.AreEqual('New!', List.Items[1].Caption);
+      Chk.IsFalse(Editor.Visible);
+      List.BeginItemEdit(1);
+      Editor.Text := 'Other';
+      List.EndItemEdit(False);
+      Chk.AreEqual('New!', List.Items[1].Caption, 'dropped');
+    end;
+    List.BeginItemEdit(1);
+    List.Items.Delete(1);
+    Chk.IsFalse(List.IsEditing, 'its item is gone');
+    List.OnEditing := RefuseEdit;
+    List.BeginItemEdit(0);
+    Chk.IsFalse(List.IsEditing, 'refused');
+  finally
+    Host.Free;
+  end;
+end;
+
+procedure TControlsTests.Pages_AskBeforeChanging;
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    Host.SetBounds(-20000, 0, 400, 300);
+    var Pages := TPageControl.Create(Host);
+    Pages.Parent := Host;
+    Pages.SetBounds(0, 0, 300, 100);
+    Pages.AddTab('One');
+    Pages.AddTab('Two');
+    Pages.ActiveTabIndex := 0;
+    FRuns := 0;
+    Pages.OnChanging := Refuse;
+    Pages.SelectNextPage(True);
+    Chk.AreEqual(0, Pages.ActiveTabIndex);
+    Chk.AreEqual(1, FRuns);
+    (Pages as IAccessibleControl).UIAElementSelect(1);
+    Chk.AreEqual(0, Pages.ActiveTabIndex);
+    Pages.ActiveTabIndex := 1;
+    Chk.AreEqual(1, Pages.ActiveTabIndex, 'the code is not asked');
+    Chk.AreEqual(2, FRuns);
+
+    var Tabs := TTabControl.Create(Host);
+    Tabs.Parent := Host;
+    Tabs.SetBounds(0, 100, 300, 100);
+    Tabs.Tabs.Add('One');
+    Tabs.Tabs.Add('Two');
+    Tabs.TabIndex := 0;
+    Tabs.OnChanging := Refuse;
+    Host.Show;
+    var Place := Tabs.TabRect(1).CenterPoint;
+    ClickOn(Host, Tabs.ClientToScreen(Place));
+    Chk.AreEqual(3, FRuns);
+    Chk.AreEqual(0, Tabs.TabIndex);
+    Tabs.OnChanging := nil;
+    ClickOn(Host, Tabs.ClientToScreen(Place));
+    Chk.AreEqual(1, Tabs.TabIndex);
+  finally
+    Host.Free;
+  end;
+end;
+
+{ Layout was kept and never used: the text stood in the middle whatever it said }
+procedure TControlsTests.Label_Layout;
+begin
+  var Caption := TLabel.Create(nil);
+  try
+    Caption.AutoSize := False;
+    Caption.WordWrap := True;
+    Caption.Caption := 'One line';
+    Caption.SetBounds(0, 0, 200, 60);
+    var Middle := Caption.TextBaseline;
+    Caption.Layout := svaTop;
+    var Top := Caption.TextBaseline;
+    Caption.Layout := svaBottom;
+    var Bottom := Caption.TextBaseline;
+    Chk.IsTrue((Top < 25) and (Bottom > 40), Format('%.1f %.1f', [Top, Bottom]));
+    Chk.IsTrue(Abs(Top + Bottom - 2 * Middle) < 1.5, 'the middle is between them');
+  finally
+    Caption.Free;
+  end;
+end;
+
+{ the mark of the keyboard's row stayed at its number: hiding the item gave it to the next one }
+procedure TControlsTests.NavView_KeyRowFollowsItsItem;
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    Host.SetBounds(-20000, 0, 400, 300);
+    var Nav := TNavView.Create(Host);
+    Nav.Parent := Host;
+    Nav.SetBounds(0, 0, 200, 300);
+    for var Name in TArray<string>.Create('A', 'B', 'C', 'D') do
+      Nav.AddItem(Name, Name);
+    Nav.SelectedKey := 'B';
+    Host.Show;
+    Nav.SetFocus;
+    Nav.Items[1].Visible := False;
+    SendMessage(Host.Handle, WM_KEYDOWN, VK_DOWN, 0);
+    SendMessage(Host.Handle, WM_KEYDOWN, VK_RETURN, 0);
+    Chk.AreEqual('A', Nav.SelectedKey, 'no row was the keyboard''s: it starts at the first');
+    SendMessage(Host.Handle, WM_KEYDOWN, VK_DOWN, 0);
+    Nav.Items[0].Visible := False;
+    SendMessage(Host.Handle, WM_KEYDOWN, VK_RETURN, 0);
+    Chk.AreEqual('C', Nav.SelectedKey, 'the row above went, the mark stays with its item');
+  finally
+    Host.Free;
+  end;
+end;
+
+{ room around the rows: the first one starts lower, and a row is taken where it is drawn }
+procedure TControlsTests.NavView_ItemInset;
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    var Nav := TNavView.Create(Host);
+    Nav.Parent := Host;
+    Nav.SetBounds(0, 0, 200, 300);
+    Nav.Items.Add.Caption := 'One';
+    Nav.FooterItems.Add.Caption := 'Below';
+    Host.HandleNeeded;
+    var Plain := (Nav as IAccessibleControl).UIAElements;
+    Nav.ItemInset := 6;
+    Nav.ItemRadius := 6;
+    var Card := (Nav as IAccessibleControl).UIAElements;
+    var Room := MulDiv(6, Nav.CurrentPPI, 96);
+    Chk.AreEqual(Integer(Length(Plain)), Integer(Length(Card)));
+    Chk.AreEqual(Plain[0].Bounds.Top + Room, Card[0].Bounds.Top, 'the first row');
+    Chk.AreEqual(Plain[High(Plain)].Bounds.Top - Room, Card[High(Card)].Bounds.Top, 'the one at the bottom');
+    Nav.ItemInset := 0;
+    Chk.AreEqual(Plain[0].Bounds.Top, (Nav as IAccessibleControl).UIAElements[0].Bounds.Top);
+  finally
+    Host.Free;
+  end;
+end;
+
+procedure TControlsTests.CheckBox_AlignmentIsStreamed;
+begin
+  var Stream := TMemoryStream.Create;
+  var Box := TCheckBox.Create(nil);
+  var Radio := TRadioButton.Create(nil);
+  var Again := TCheckBox.Create(nil);
+  try
+    Chk.IsTrue(Box.Alignment = taRightJustify);
+    Chk.IsTrue(Radio.Alignment = taRightJustify);
+    Box.Alignment := taLeftJustify;
+    Box.WordWrap := True;
+    Stream.WriteComponent(Box);
+    Stream.Position := 0;
+    Stream.ReadComponent(Again);
+    Chk.IsTrue(Again.Alignment = taLeftJustify);
+    Chk.IsTrue(Again.WordWrap);
+  finally
+    Again.Free;
+    Radio.Free;
+    Box.Free;
+    Stream.Free;
   end;
 end;
 

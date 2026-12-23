@@ -315,6 +315,8 @@ type
     procedure SaveAs(const APath: string); virtual;
     procedure Reload; virtual;
     function CanClose: Boolean; virtual;
+    /// <summary>고정한 탭에 압정을 그리고 풀 수 있게 할지. 늘 고정인 탭(워크스페이스의 홈)은 False 를 돌려준다.</summary>
+    function ShowsPin: Boolean; virtual;
 
     { ── 통합 Save 프로토콜 ── 파생 클래스 책임:
       - 동기 저장 가능 (텍스트/JSON/바이너리 즉시 쓰기) → SaveToPath 안에서 Modified := False
@@ -643,6 +645,7 @@ type
 
     { 탭 목록 드롭다운 — 좌측 고정 버튼. 스크롤과 무관하게 늘 같은 자리에 있다. }
     FShowTabListButton: Boolean;
+    FTabListOnOverflow: Boolean;
     FHoverTabList: Boolean;
     FPressTabList: Boolean;
     FTabListGroupSize: Integer;
@@ -681,6 +684,7 @@ type
     FOnBeforeTabClose: TBeforeTabCloseEvent;
     FOnDrawTab: TTabDrawEvent;
     FOnTabChange: TPageTabChangeEvent;
+    FOnChanging: TTabChangingEvent;
     FOnTabClose: TPageTabChangeEvent;
     FOnTabModifiedChanged: TNotifyEvent;  { Sender = TPageTabSheet }
     FPendingActivePage: TPageTabSheet;  { 스트리밍 중 받은 ActivePage — Loaded 에서 적용 }
@@ -765,6 +769,8 @@ type
     procedure SetShowAddButton(AValue: Boolean);
     procedure SetShowTabListButton(AValue: Boolean);
     function  HasTabListButton: Boolean;
+    function  TabsOverflow: Boolean;
+    procedure SetTabListOnOverflow(AValue: Boolean);
     function  TabListButtonRect: TRect;
     function  HitTestTabListButton(AX, AY: Integer): Boolean;
     procedure ShowTabListPopup;
@@ -809,6 +815,7 @@ type
     function  PageBackgroundColor: TColor;
     procedure SetActiveTabColor(AValue: TColor);
     procedure SetActiveTabIndex(AValue: Integer);
+    function  ChooseTab(AIndex: Integer): Boolean;
     function  IsColorStored: Boolean;
     procedure SetAddButtonEnabled(AValue: Boolean);
     procedure SetShowNavButtons(AValue: Boolean);
@@ -1299,6 +1306,8 @@ type
     ///   그래서 파일과 무관한 페이지 컨트롤에도 그대로 쓸 수 있습니다.</para>
     /// </remarks>
     property ShowTabListButton: Boolean read FShowTabListButton write SetShowTabListButton default False;
+    /// <summary>목록 버튼을 탭이 넘칠 때만 보인다(기본 False — 늘 보인다). <see cref="ShowTabListButton"/> 이 켜져 있어야 한다.</summary>
+    property TabListOnOverflow: Boolean read FTabListOnOverflow write SetTabListOnOverflow default False;
     /// <summary>
     ///   탭 목록에서 <b>몇 개마다</b> 점선 구분선을 넣을지. 기본 5. <c>0</c> 이면 넣지 않습니다.
     /// </summary>
@@ -1566,6 +1575,9 @@ type
     ///   <c>OnTabChange := MapEvent(LPages, procedure(Sender: TObject; AIndex: Integer) ...)</c>.
     /// </remarks>
     property OnTabChange: TPageTabChangeEvent read FOnTabChange write FOnTabChange;
+    /// <summary>사용자가 다른 탭으로 옮기기 <b>직전</b>(마우스·글쇠·접근성). <c>AAllowChange := False</c> 로 막는다.</summary>
+    /// <remarks>아직 옛 탭이 골라져 있다 — 입력을 검사하기 좋은 자리다. 코드로 옮길 때는 발생하지 않는다(델파이와 같다).</remarks>
+    property OnChanging: TTabChangingEvent read FOnChanging write FOnChanging;
 
     /// <summary>
     ///   임의 탭의 Modified 가 변경되면 발생. Sender = TPageTabSheet 인스턴스.
@@ -2396,6 +2408,11 @@ end;
 procedure TPageTabSheet.Reload;
 begin
   { 기본: no-op }
+end;
+
+function TPageTabSheet.ShowsPin: Boolean;
+begin
+  Result := True;
 end;
 
 function TPageTabSheet.CanClose: Boolean;
@@ -3291,7 +3308,7 @@ begin
     TAB_ACT_ACTIVATE:
       if (AMessage.LParam >= 0) and (AMessage.LParam < FTabs.Count) then
       begin
-        ActiveTabIndex := AMessage.LParam;
+        ChooseTab(AMessage.LParam);
       end;
   end;
 end;
@@ -3755,7 +3772,29 @@ end;
 function TPageControl.HasTabListButton: Boolean;
 begin
   { 탭이 없으면 보여 줄 목록도 없다 — 빈 자리만 차지한다. }
-  Result := FShowTabListButton and (FTabs.Count > 0);
+  Result := FShowTabListButton and (FTabs.Count > 0) and (not FTabListOnOverflow or TabsOverflow);
+end;
+
+{ 탭이 다 보이지 않는가. 주의: 목록 버튼이 없을 때의 자리로 잰다 — 버튼 몫을 빼고 재면 버튼이 나온 탓에 넘쳐
+  버튼이 나왔다 들어갔다 한다. }
+function TPageControl.TabsOverflow: Boolean;
+begin
+  if FTabOptions.FPosition in [tpLeft, tpRight] then
+    Exit(False);
+  var LRoom := TabBarLength - GetToolbarAreaWidth - Sc(FTabOptions.FMarginStart);
+  if HasAddButton then
+    Dec(LRoom, Sc(BTN_DIAM + 4));
+  Result := GetTotalTabsWidth > LRoom;
+end;
+
+procedure TPageControl.SetTabListOnOverflow(AValue: Boolean);
+begin
+  if FTabListOnOverflow <> AValue then
+  begin
+    FTabListOnOverflow := AValue;
+    Realign;
+    Invalidate;
+  end;
 end;
 
 function TPageControl.TabListButtonRect: TRect;
@@ -4922,6 +4961,19 @@ begin
   end;
 end;
 
+{ the user's own change of tab: OnChanging may refuse it }
+function TPageControl.ChooseTab(AIndex: Integer): Boolean;
+begin
+  if AIndex = FActiveTabIndex then
+    Exit(True);
+
+  Result := (AIndex >= 0) and (AIndex < FTabs.Count);
+  if Result and Assigned(FOnChanging) then
+    FOnChanging(Self, Result);
+  if Result then
+    ActiveTabIndex := AIndex;
+end;
+
 procedure TPageControl.SetActiveTabIndex(AValue: Integer);
 var
   I: Integer;
@@ -5251,7 +5303,8 @@ begin
       LPinAlpha := 1.0;
     end;
 
-    AD2D.DrawPin(LCloseCX, LCloseCY, LTextColor, LPinAlpha, Sc(11));
+    if FTabs[AIndex].ShowsPin then
+      AD2D.DrawPin(LCloseCX, LCloseCY, LTextColor, LPinAlpha, Sc(11));
   end
   else
   if ShouldShowCloseButton(AIndex) then
@@ -5667,7 +5720,7 @@ begin
     begin
       if FTabs[I].TabVisible then
       begin
-        ActiveTabIndex := I;
+        ChooseTab(I);
 
         Exit;
       end;
@@ -5679,7 +5732,7 @@ begin
     begin
       if FTabs[I].TabVisible then
       begin
-        ActiveTabIndex := I;
+        ChooseTab(I);
 
         Exit;
       end;
@@ -6189,6 +6242,7 @@ begin
         FCtxPin.Caption := SLangDef('tab.unpin', '고정 해제')
       else
         FCtxPin.Caption := SLangDef('tab.pin', '고정');
+      FCtxPin.Enabled := FTabs[LTabIdx].ShowsPin;
 
       { 고정 탭은 닫기 불가 }
       FCtxClose.Enabled := not FTabs[LTabIdx].Pinned and FTabs[LTabIdx].CanClose;
@@ -6309,7 +6363,8 @@ begin
       SetFocus;
     end;
 
-    SetActiveTabIndex(LTabIdx);
+    if not ChooseTab(LTabIdx) then
+      Exit;
 
     { 드래그 준비 }
     if pcoAllowTabDrag in FOptions then
@@ -6779,7 +6834,7 @@ begin
       LNewIndex := NextSelectableTab(FActiveTabIndex, 1);
       if LNewIndex >= 0 then
       begin
-        SetActiveTabIndex(LNewIndex);
+        ChooseTab(LNewIndex);
       end;
 
       AMessage.Result := 1;
@@ -6794,7 +6849,7 @@ begin
       LNewIndex := NextSelectableTab(FActiveTabIndex, -1);
       if LNewIndex >= 0 then
       begin
-        SetActiveTabIndex(LNewIndex);
+        ChooseTab(LNewIndex);
       end;
 
       AMessage.Result := 1;
@@ -6837,7 +6892,7 @@ begin
 
     if LEdge >= 0 then
     begin
-      SetActiveTabIndex(LEdge);
+      ChooseTab(LEdge);
     end;
 
     AKey := 0;
@@ -6874,7 +6929,7 @@ begin
   var LNext := NextSelectableTab(FActiveTabIndex, LDelta);
   if LNext >= 0 then
   begin
-    SetActiveTabIndex(LNext);
+    ChooseTab(LNext);
   end;
 
   AKey := 0;
@@ -7915,12 +7970,12 @@ begin
   end;
 
   // 탭시트 활성화: ActiveTabIndex 설정과 동일(탭은 클릭 즉시 전환).
-  ActiveTabIndex := AId;
+  ChooseTab(AId);
 end;
 
 procedure TPageControl.UIAElementSelect(const AId: Integer);
 begin
-  ActiveTabIndex := AId;
+  ChooseTab(AId);
 end;
 
 procedure TPageControl.UIAElementExpand(const AId: Integer; AExpand: Boolean);

@@ -92,6 +92,7 @@ type
     FTabs: TTabItems;
 
     FOnChange: TNotifyEvent;
+    FOnChanging: TTabChangingEvent;
     FOnCloseTab: TTabCloseEvent;
     procedure SetShowCloseButton(AValue: Boolean);
     procedure SetShowFocusRect(AValue: Boolean);
@@ -137,6 +138,7 @@ type
     /// <summary>탭 줄 전체를 탭 줄 좌표로 그린다. 세로 띠면 <see cref="DoPaintD2D"/> 가 변환을 씌워 부른다.</summary>
     procedure PaintTabBar(ACanvas: TD2DCanvas);
     procedure SetTabIndex(AValue: Integer);
+    procedure ChooseTab(AIndex: Integer);
     procedure SetTabPosition(AValue: TTabPosition);
     procedure SetTabStyle(AValue: TTabStyle);
     procedure SetTabs(AValue: TTabItems);
@@ -180,8 +182,6 @@ type
     procedure UIARangeSetValue(const AValue: Double);
     function  UIAExpanded: Boolean;
     procedure UIAExpandSelf(const AExpand: Boolean);
-    /// <summary>지정 탭의 클라이언트 좌표 사각형(탭 헤더 영역 기준). 범위 밖이면 빈 사각형.</summary>
-    function  TabRect(AIndex: Integer): TRect;
 
     procedure AdjustClientRect(var Rect: TRect); override;
     /// <summary>
@@ -201,6 +201,11 @@ type
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
+
+    /// <summary>지정 탭의 클라이언트 좌표 사각형(탭 헤더 영역 기준). 범위 밖이면 빈 사각형.</summary>
+    function  TabRect(AIndex: Integer): TRect;
+    /// <summary>그 점의 탭. 없으면 -1(TCM_HITTEST).</summary>
+    function  TabAtPos(AX, AY: Integer): Integer;
 
     /// <summary>지금 보이는(<c>Visible</c>) 탭의 수.</summary>
     /// <remarks>주의: <c>Tabs.Count</c> 는 숨은 것까지 센다. 화면에 몇 개가 있는지는 이쪽이다.</remarks>
@@ -268,6 +273,9 @@ type
 
     /// <summary>탭이 바뀐 <b>뒤</b>에 발생합니다. <see cref="TabIndex"/> 는 이미 새 값입니다.</summary>
     property OnChange: TNotifyEvent read FOnChange write FOnChange;
+    /// <summary>사용자가 다른 탭으로 옮기기 <b>직전</b>(마우스·글쇠·접근성). <c>AAllowChange := False</c> 로 막는다.</summary>
+    /// <remarks>아직 옛 탭이 골라져 있다 — 입력을 검사하기 좋은 자리다. 코드로 옮길 때는 발생하지 않는다(델파이와 같다).</remarks>
+    property OnChanging: TTabChangingEvent read FOnChanging write FOnChanging;
 
     /// <summary>닫기 글리프를 눌렀을 때 발생합니다(<see cref="ShowCloseButton"/> 이 켜져 있을 때만).</summary>
     property OnCloseTab: TTabCloseEvent read FOnCloseTab write FOnCloseTab;
@@ -612,6 +620,19 @@ begin
 
   FTabStyle := AValue;
   Invalidate;
+end;
+
+{ the user's own change of tab: OnChanging may refuse it }
+procedure TCustomTabControl.ChooseTab(AIndex: Integer);
+begin
+  if AIndex = FTabIndex then
+    Exit;
+
+  var LAllowed := True;
+  if Assigned(FOnChanging) then
+    FOnChanging(Self, LAllowed);
+  if LAllowed then
+    TabIndex := AIndex;
 end;
 
 procedure TCustomTabControl.SetTabIndex(AValue: Integer);
@@ -1049,7 +1070,7 @@ begin
   end;
 
   Key := 0;   // 먹은 키는 넘기지 않는다
-  TabIndex := LNew;
+  ChooseTab(LNew);
 end;
 
 procedure TCustomTabControl.MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer);
@@ -1076,7 +1097,7 @@ begin
 
     LIdx := TabAtX(LBar.X);
     if LIdx >= 0 then
-      TabIndex := LIdx;
+      ChooseTab(LIdx);
   end;
   inherited;
 end;
@@ -1135,6 +1156,12 @@ end;
 procedure TCustomTabControl.ThemeChanged;
 begin
   Invalidate;
+end;
+
+function TCustomTabControl.TabAtPos(AX, AY: Integer): Integer;
+begin
+  var LBar: TPoint;
+  Result := if HitBar(AX, AY, LBar) then TabAtX(LBar.X) else -1;
 end;
 
 function TCustomTabControl.TabRect(AIndex: Integer): TRect;
@@ -1295,7 +1322,7 @@ begin
     Exit;
   end;
 
-  TabIndex := AId;
+  ChooseTab(AId);
 end;
 
 procedure TCustomTabControl.UIAElementSelect(const AId: Integer);
@@ -1305,7 +1332,7 @@ begin
     Exit;
   end;
 
-  TabIndex := AId;
+  ChooseTab(AId);
 end;
 
 procedure TCustomTabControl.UIAElementExpand(const AId: Integer; AExpand: Boolean);

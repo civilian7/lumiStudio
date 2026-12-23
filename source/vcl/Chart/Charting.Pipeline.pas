@@ -947,18 +947,8 @@ begin
     LLabel := TChartAxisRenderer.LabelBandHeight(ACanvas, AAxis, ATicks);
   end
   else
-  if AAxis.ShowLabels then
   begin
-    ACanvas.SetFont(AAxis.LabelFontName, AAxis.LabelFontSize, AAxis.LabelBold);
-    var LIndex := 0;
-    for var LTick in ATicks do
-    begin
-      if not LTick.IsMinor then
-      begin
-        LLabel := Max(LLabel, ACanvas.MeasureText(AAxis.LabelText(LTick.Value, LIndex, LTick.Text)).Width);
-        Inc(LIndex);
-      end;
-    end;
+    LLabel := TChartAxisRenderer.LabelBandWidth(ACanvas, AAxis, ATicks);
   end;
 
   var LTickLen: Single := 0;
@@ -1617,27 +1607,11 @@ begin
     if LLayout.ShowAxes then
     begin
       // X 틱 목표 개수: 범주 축은 실제 라벨 폭 기준(날짜 등 넓은 라벨 겹침 방지),
-      // 그 외 축은 80px 기준. 범주는 최장 문자열 1회만 측정(전체 측정 비용 회피).
+      // 그 외 축은 80px 기준.
       var LXTarget := Max(2, Round(LPlotW / 80));
       if LLayout.XAxis.AxisType = cpatCategory then
       begin
-        var LLongest := '';
-        for var LCat in LLayout.XAxis.Categories do
-        begin
-          if Length(LCat) > Length(LLongest) then
-          begin
-            LLongest := LCat;
-          end;
-        end;
-
-        ACanvas.SetFont(LLayout.XAxis.LabelFontName, LLayout.XAxis.LabelFontSize, LLayout.XAxis.LabelBold);
-        var LMaxLW := ACanvas.MeasureText(LLongest).Width;
-        if LMaxLW < 10 then
-        begin
-          LMaxLW := 10;
-        end;
-
-        LXTarget := Max(2, Trunc(LPlotW / (LMaxLW + 14)));
+        LXTarget := Max(2, Trunc(LPlotW / TChartAxisRenderer.CategoryPitch(ACanvas, LLayout.XAxis, True)));
       end;
 
       LCtx.XTicks := LXScale.Ticks(LXTarget);
@@ -1646,8 +1620,7 @@ begin
       var LYTarget := Max(2, Round(LPlotH / 50));
       if LLayout.YAxis.AxisType = cpatCategory then
       begin
-        ACanvas.SetFont(LLayout.YAxis.LabelFontName, LLayout.YAxis.LabelFontSize, LLayout.YAxis.LabelBold);
-        LYTarget := Max(2, Trunc(LPlotH / (ACanvas.MeasureText('Ag').Height + 2)));
+        LYTarget := Max(2, Trunc(LPlotH / TChartAxisRenderer.CategoryPitch(ACanvas, LLayout.YAxis, False)));
       end;
 
       LCtx.YTicks := LYScale.Ticks(LYTarget);
@@ -1673,7 +1646,6 @@ begin
       // 3) 자동 마진 — 4변 각각 축 라벨/틱/제목으로 산출
       if LLayout.AutoMargin then
       begin
-        LMargin.Left := AxisExtent(ACanvas, LLayout.YAxis, LCtx.YTicks, False);
         var LXExtent := AxisExtent(ACanvas, LLayout.XAxis, LCtx.XTicks, True);
         // X 축이 상단이면 라벨 공간을 위쪽으로(하단은 최소).
         if LLayout.XAxis.Position = cpapTop then
@@ -1694,14 +1666,17 @@ begin
           end;
         end;
 
+        // 주 Y축이 오른쪽이면 보조 Y축은 왼쪽으로 간다.
+        var LMainExtent := AxisExtent(ACanvas, LLayout.YAxis, LCtx.YTicks, False);
+        var LOtherExtent: Single := 8;
         if LUseRight then
         begin
-          LMargin.Right := AxisExtent(ACanvas, LLayout.YAxisRight, LCtx.YTicksRight, False);
-        end
-        else
-        begin
-          LMargin.Right := 8;
+          LOtherExtent := AxisExtent(ACanvas, LLayout.YAxisRight, LCtx.YTicksRight, False);
         end;
+
+        var LMainAtRight := LLayout.YAxis.Position = cpapRight;
+        LMargin.Left := if LMainAtRight then LOtherExtent else LMainExtent;
+        LMargin.Right := if LMainAtRight then LMainExtent else LOtherExtent;
 
         // visualMap 우측 범례 공간 확보
         if Length(LLayout.VisualMapPieces) > 0 then
@@ -1756,7 +1731,8 @@ begin
       ABase.Right - LMargin.Right, ABase.Bottom - LMargin.Bottom);
     LCtx.PlotRect := LPlotRect;
     LCtx.LabelColor := LLayout.LabelColor;
-    LCtx.FontName := LLayout.XAxis.LabelFontName;   // 트레이스 라벨 폰트(커스터마이즈 가능)
+    // 트레이스 라벨 폰트 — 따로 정하지 않았으면 X 축 라벨과 같다
+    LCtx.FontName := if LLayout.LabelFontName <> '' then LLayout.LabelFontName else LLayout.XAxis.LabelFontName;
     LXScale.SetRange(LPlotRect.Left, LPlotRect.Right);
     // Y 는 기본적으로 (아래=최소, 위=최대). inverse 면 뒤집는다.
     if LLayout.YAxis.Inverse then

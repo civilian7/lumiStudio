@@ -303,6 +303,7 @@ type
     FColorway: TArray<TChartColor>;
     FGridColor: TChartColor;
     FLabelColor: TChartColor;
+    FLabelFontName: string;
     FMargin: TChartMargin;
     FPaperColor: TChartColor;
     FPlotColor: TChartColor;
@@ -438,6 +439,8 @@ type
     property GridColor: TChartColor read FGridColor write FGridColor;
     /// <summary>틱 라벨 색.</summary>
     property LabelColor: TChartColor read FLabelColor write FLabelColor;
+    /// <summary>자료에 붙는 이름표(막대 값·파이·트리맵 등)의 글꼴. 비어 있으면 <c>XAxis.LabelFontName</c>.</summary>
+    property LabelFontName: string read FLabelFontName write FLabelFontName;
     /// <summary>plot 영역 바깥 여백(좌·상·우·하).</summary>
     property Margin: TChartMargin read FMargin write FMargin;
     /// <summary>plot 영역 바깥(전체 배경) 색.</summary>

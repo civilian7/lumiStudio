@@ -24,6 +24,7 @@ uses
   Vcl.ButtonEdit,
   Vcl.Direct2D,
   Vcl.ImgList,
+  Vcl.ItemSearch,
   Vcl.ListBox,
   Vcl.Svg,          { TSvgIcon — 항목 아이콘 }
   Vcl.UIAProvider;
@@ -115,6 +116,7 @@ type
     ///   해싱하므로 무엇이 들어와도 역참조하지 않는다.
     /// </remarks>
     FOwnData: TDictionary<NativeUInt, Boolean>;
+    FPlaceSorted: Boolean;
   protected
     /// <summary>이 인덱스의 부가 정보만 해제한다(남의 객체는 건드리지 않는다).</summary>
     procedure FreeOwnData(AIndex: Integer);
@@ -122,6 +124,11 @@ type
     constructor Create;
     destructor Destroy; override;
 
+    /// <summary>항목을 추가한다. 콤보의 <c>Sorted</c> 가 켜져 있으면 끝이 아니라 <b>제 순서 자리</b>에 넣는다.</summary>
+    /// <returns>실제로 들어간 인덱스.</returns>
+    function  AddObject(const AName: string; AObject: TObject): Integer; override;
+    /// <summary><see cref="AddObject"/> 와 같되 딸린 객체가 없다.</summary>
+    function  Add(const AName: string): Integer; override;
     /// <summary>이 목록이 소유할 부가 정보와 함께 항목을 추가한다.</summary>
     /// <param name="AName">표시 문자열.</param>
     /// <param name="AData">이 목록이 소유할 부가 정보. <c>nil</c> 이면 소유 등록을 하지 않는다.</param>
@@ -213,6 +220,8 @@ type
       const ARect: TRect; ASelected, AHover: Boolean; var AHandled: Boolean);
     procedure SetOwnerDraw(AValue: Boolean);
     procedure SetItems(AValue: TComboStrings);
+    function  GetSorted: Boolean;
+    procedure SetSorted(AValue: Boolean);
     procedure SetDropDownColumns(AValue: TStringList);
     procedure SetStyle(AValue: TComboStyle);
     procedure SetDropDownItemHeight(AValue: Integer);
@@ -339,6 +348,8 @@ type
     ///   것과 같은 함정). 그래서 베이스의 통지만 부른다.
     /// </remarks>
     procedure NotifyPicked;
+    /// <summary>WM_SETTEXT — 목록에서만 고르는 콤보는 이름이 같은 항목을 고른다.</summary>
+    procedure SetMessageText(const AValue: string); override;
     procedure Notification(AComponent: TComponent; Operation: TOperation); override;
   public
     constructor Create(AOwner: TComponent); override;
@@ -365,6 +376,14 @@ type
     /// <summary>저장값으로 항목을 찾아 선택합니다.</summary>
     /// <returns>찾아서 선택했으면 True.</returns>
     function SelectByValue(const AValue: string): Boolean;
+    /// <summary><c>AText</c> 로 시작하는 항목. 대소문자를 가리지 않고 <c>AStart</c> 다음부터 한 바퀴 돈다. 없으면 -1(CB_FINDSTRING).</summary>
+    function  FindItem(const AText: string; AStart: Integer = -1): Integer;
+    /// <summary>글자가 <c>AText</c> 와 같은 항목. 대소문자를 가리지 않고 <c>AStart</c> 다음부터 한 바퀴 돈다. 없으면 -1(CB_FINDSTRINGEXACT).</summary>
+    function  FindExact(const AText: string; AStart: Integer = -1): Integer;
+    /// <summary><c>AText</c> 로 시작하는 항목을 찾아 고른다. 없으면 고른 것을 그대로 두고 False(CB_SELECTSTRING).</summary>
+    function  SelectString(const AText: string): Boolean;
+    /// <summary>고른 항목을 목록에서 지운다. 고른 것이 없으면 아무것도 하지 않는다(CB_DELETESTRING).</summary>
+    procedure DeleteSelected;
     /// <summary>목록과 선택을 함께 비웁니다.</summary>
     /// <remarks>
     ///   주의: <c>Clear</c> 와 <b>다르다</b>. <c>Clear</c> 는 에디트에서 물려받은 것이라 글자만
@@ -409,6 +428,12 @@ type
     /// </remarks>
     function  UIARole: TUIARole; override;
 
+    /// <summary>
+    ///   <c>cbsDropDownList</c> 면 이름이 같은 항목을 고른다(대소문자 무시). 그런 항목이 없으면
+    ///   아무것도 바꾸지 않는다 — 목록에 없는 글이 칸에 들어가지 않는다.
+    /// </summary>
+    procedure UIASetValue(const AValue: string); override;
+
     /// <summary>고를 수 있는 값 — <see cref="Items"/> 를 그대로 낸다.</summary>
     /// <remarks>
     ///   주의: 위 <c>UIARole</c> 주석대로 <b>항목을 UIA 로는 내지 않는다</b>. 그래서 도구
@@ -435,6 +460,12 @@ type
     { Items(TStringList)는 세터가 있어야 스트리밍된다 — 디자이너에서 목록을 넣을 수 있게 한다. }
     /// <summary>항목 목록. <c>AddObject</c> 로 앱 객체를 함께 담아도 안전합니다.</summary>
     property Items: TComboStrings read FItems write SetItems stored IsItemsStored;
+    /// <summary>항목을 글자 순서로 둘지(기본 <c>False</c>). 켜면 있던 항목을 정렬하고, 뒤에 추가하는 항목도 제자리에 넣는다.</summary>
+    /// <remarks>
+    ///   고른 항목은 자리가 바뀌어도 그대로 골라져 있다. 대소문자는 가리지 않는다.
+    ///   주의: <c>Items.Insert</c> 와 <c>Items[I] := …</c> 는 준 자리를 그대로 지킨다(델파이와 같다).
+    /// </remarks>
+    property Sorted: Boolean read GetSorted write SetSorted default False;
     /// <summary>선택된 항목의 인덱스. 목록에 없는 값이 들어 있으면 -1.</summary>
     /// <remarks>
     ///   대입하면 그 항목의 <b>이름</b>이 Text 가 됩니다. -1 이면 Text 를 비웁니다.
@@ -571,6 +602,30 @@ begin
   FOwnData.Free;
 
   inherited;
+end;
+
+function TComboStrings.Add(const AName: string): Integer;
+begin
+  Result := AddObject(AName, nil);
+end;
+
+function TComboStrings.AddObject(const AName: string; AObject: TObject): Integer;
+begin
+  if not FPlaceSorted then
+    Exit(inherited AddObject(AName, AObject));
+
+  { 같은 글자 뒤에 — 넣은 순서가 남는다 }
+  Result := 0;
+  var After := Count;
+  while Result < After do
+  begin
+    var Middle := (Result + After) div 2;
+    if DoCompareText(Strings[Middle], AName) <= 0 then
+      Result := Middle + 1
+    else
+      After := Middle;
+  end;
+  InsertItem(Result, AName, AObject);
 end;
 
 function TComboStrings.AddOwnData(const AName: string; AData: TComboItemData): Integer;
@@ -713,6 +768,21 @@ end;
 procedure TCustomComboBox.SetItems(AValue: TComboStrings);
 begin
   FItems.Assign(AValue);
+end;
+
+function TCustomComboBox.GetSorted: Boolean;
+begin
+  Result := FItems.FPlaceSorted;
+end;
+
+procedure TCustomComboBox.SetSorted(AValue: Boolean);
+begin
+  if FItems.FPlaceSorted = AValue then
+    Exit;
+
+  FItems.FPlaceSorted := AValue;
+  if AValue then
+    FItems.Sort;
 end;
 
 function TCustomComboBox.IsItemsStored: Boolean;
@@ -906,6 +976,44 @@ begin
 
       Exit;
     end;
+  end;
+end;
+
+function TCustomComboBox.FindItem(const AText: string; AStart: Integer): Integer;
+begin
+  Result := FindItemText(FItems.Count, AStart, AText, False,
+    function(AIndex: Integer): string
+    begin
+      Result := FItems[AIndex];
+    end);
+end;
+
+function TCustomComboBox.FindExact(const AText: string; AStart: Integer): Integer;
+begin
+  Result := FindItemText(FItems.Count, AStart, AText, True,
+    function(AIndex: Integer): string
+    begin
+      Result := FItems[AIndex];
+    end);
+end;
+
+function TCustomComboBox.SelectString(const AText: string): Boolean;
+begin
+  var LIndex := FindItem(AText);
+  Result := LIndex >= 0;
+  if Result then
+  begin
+    ItemIndex := LIndex;
+  end;
+end;
+
+procedure TCustomComboBox.DeleteSelected;
+begin
+  var LIndex := ItemIndex;
+  if LIndex >= 0 then
+  begin
+    FItems.Delete(LIndex);
+    ItemIndex := -1;
   end;
 end;
 
@@ -1241,6 +1349,23 @@ begin
   inherited;
 end;
 
+procedure TCustomComboBox.SetMessageText(const AValue: string);
+begin
+  if FStyle = cbsDropDownList then
+  begin
+    UIASetValue(AValue);
+
+    Exit;
+  end;
+
+  if Text <> AValue then
+  begin
+    Text := AValue;
+    NotifyPicked;
+    Modified := False;
+  end;
+end;
+
 procedure TCustomComboBox.NotifyPicked;
 begin
   inherited DoChange;
@@ -1483,6 +1608,32 @@ end;
 function TCustomComboBox.UIARole: TUIARole;
 begin
   Result := urComboBox;
+end;
+
+procedure TCustomComboBox.UIASetValue(const AValue: string);
+begin
+  if FStyle <> cbsDropDownList then
+  begin
+    inherited;
+
+    Exit;
+  end;
+
+  for var I := 0 to Count - 1 do
+  begin
+    if SameText(Item[I].Name, AValue) then
+    begin
+      { 글자 키로 고른 것과 같은 규칙으로 알린다(KeyPress 의 주의 참조). }
+      if I <> ItemIndex then
+      begin
+        ItemIndex := I;
+        NotifyPicked;
+        DoConfirm;
+      end;
+
+      Exit;
+    end;
+  end;
 end;
 
 function TCustomComboBox.AgentOptions: TArray<string>;

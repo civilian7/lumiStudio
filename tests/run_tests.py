@@ -257,7 +257,7 @@ for script, name, marker in [('rtl/math/run_math.py', 'math', 'MATH SUITE OK'), 
     check(run.returncode == 0 and marker in script_out, name + ': ' + marker, script_out[-600:])
 for project in ['ai', 'net/adopt', 'net/pipe', 'db/jsondataset', 'db/restdataset', 'rtl/global', 'rtl/callstack', 'rtl/maskutils', 'rtl/markdown', 'rtl/utilities', 'script/quickjsbridge', 'script/quickjsengine', 'script/websocket', 'script/formscript',
                 'vcl/cssbridge', 'vcl/hint', 'vcl/toast', 'vcl/fontcombo', 'vcl/controls', 'vcl/htmltext', 'vcl/aichat',
-                'vcl/photos', 'vcl/imagebox', 'vcl/wizard', 'vcl/about', 'chart/render']:
+                'vcl/photos', 'vcl/imagebox', 'vcl/wizard', 'vcl/about', 'vcl/edits', 'chart/render']:
     run = subprocess.run([str(ROOT / 'bin' / 'lumi.exe'), 'tests', str(ROOT / 'tests' / project)], capture_output=True,
                          timeout=600, creationflags=FLAGS)
     tests_out = run.stdout.decode('utf-8', 'replace')

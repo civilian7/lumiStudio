@@ -100,6 +100,9 @@ type
     FLayoutSection: string;
     FMenuBarPlacement: TMenuBarPlacement;
     FPersistLayout: Boolean;
+    FTabListButton: Boolean;
+    FTabMarginStart: Integer;
+    FTabMove: Boolean;
     FTearOff: Boolean;
     FWorkspaceMode: TWorkspaceMode;
     function  IsCommandPaletteShortcutStored: Boolean;
@@ -132,6 +135,16 @@ type
     /// </summary>
     /// <remarks>주의: <c>BuildFrame</c> 전에 정해야 읽기에도 반영된다.</remarks>
     property PersistLayout: Boolean read FPersistLayout write FPersistLayout default True;
+    /// <summary>워크스페이스의 탭 줄 맨 왼쪽에 열린 탭을 골라 가는 드롭다운 단추를 둔다(기본 True).</summary>
+    property TabListButton: Boolean read FTabListButton write FTabListButton default True;
+    /// <summary>워크스페이스의 첫 탭 앞 여백(96DPI 논리 픽셀, 기본 8).</summary>
+    property TabMarginStart: Integer read FTabMarginStart write FTabMarginStart default 8;
+    /// <summary>사용자가 탭을 옮길 수 있는가(기본 True) — 줄 안에서 차례 바꾸기, 다른 그룹·창으로 끌기, 나누기.</summary>
+    /// <remarks>
+    ///   떼어내기는 <see cref="TearOff"/>, 나누기만 막으려면 <c>WorkspaceMode := wsmTabs</c>. 끄더라도 코드의 <c>MoveScreen</c> 과
+    ///   떼어 낸 창을 메인으로 돌려보내는 것은 된다.
+    /// </remarks>
+    property TabMove: Boolean read FTabMove write FTabMove default True;
     /// <summary>탭을 떼어 떠 있는 창으로 만들 수 있는가(기본 True).</summary>
     property TearOff: Boolean read FTearOff write FTearOff default True;
     /// <summary>워크스페이스 방식(기본 <c>wsmSplit</c>).</summary>
@@ -170,10 +183,17 @@ type
   /// <summary>워크스페이스 빌더.</summary>
   IShellWorkspaceBuilder = interface
     ['{5E0C8A43-1B8D-4E2A-9F6C-77D3A2E1B8C4}']
-    /// <summary>화면이 하나도 없을 때 보일 뷰.</summary>
+    /// <summary>
+    ///   홈 탭으로 쓸 클래스를 등록한다 — 셸이 워크스페이스 맨 앞에 닫히지 않는 홈 탭을 만든다
+    ///   (<c>TShellWorkspace.RegisterHome</c>). 화면 코드 <c>home</c> 을 열면 그리로 간다.
+    /// </summary>
+    function  Home(AViewClass: TWinControlClass; const ACaption: string = ''; const AIconName: string = ''): IShellWorkspaceBuilder;
+    /// <summary>화면이 하나도 없을 때 보일 뷰. 홈 탭을 등록했으면 보일 일이 없다.</summary>
     function  Welcome(AViewClass: TWinControlClass): IShellWorkspaceBuilder;
     /// <summary>워크스페이스 방식(<c>ShellOptions.WorkspaceMode</c> 를 덮는다).</summary>
     function  Mode(AMode: TWorkspaceMode): IShellWorkspaceBuilder;
+    /// <summary>탭 옮기기를 켜고 끈다(<c>ShellOptions.TabMove</c> 를 덮는다).</summary>
+    function  TabMove(AEnabled: Boolean): IShellWorkspaceBuilder;
     /// <summary>떼어내기를 켜고 끈다(<c>ShellOptions.TearOff</c> 를 덮는다).</summary>
     function  TearOff(AEnabled: Boolean): IShellWorkspaceBuilder;
   end;
@@ -249,7 +269,11 @@ type
     FToolBarsLink: TBarContainer;
     FAddOnLinkIndex: Integer;
     FRestoreQueued: Boolean;
+    FTabMove: Boolean;
     FTearOff: Boolean;
+    FHomeCaption: string;
+    FHomeClass: TWinControlClass;
+    FHomeIcon: string;
     FWelcomeClass: TWinControlClass;
     FWorkbenchLink: TWorkbench;
     FWorkspaceLink: TShellWorkspace;
@@ -490,8 +514,10 @@ type
     FForm: TShellForm;
   public
     constructor Create(AForm: TShellForm);
+    function  Home(AViewClass: TWinControlClass; const ACaption: string; const AIconName: string): IShellWorkspaceBuilder;
     function  Welcome(AViewClass: TWinControlClass): IShellWorkspaceBuilder;
     function  Mode(AMode: TWorkspaceMode): IShellWorkspaceBuilder;
+    function  TabMove(AEnabled: Boolean): IShellWorkspaceBuilder;
     function  TearOff(AEnabled: Boolean): IShellWorkspaceBuilder;
   end;
 
@@ -521,6 +547,9 @@ begin
   FKeyMenuActivatesMenuBar := True;
   FLayoutSection := SHELL_LAYOUT_SECTION;
   FPersistLayout := True;
+  FTabListButton := True;
+  FTabMarginStart := 8;
+  FTabMove := True;
   FTearOff := True;
   FWorkspaceMode := wsmSplit;
 end;
@@ -538,6 +567,9 @@ begin
     FLayoutSection := LSource.FLayoutSection;
     FMenuBarPlacement := LSource.FMenuBarPlacement;
     FPersistLayout := LSource.FPersistLayout;
+    FTabListButton := LSource.FTabListButton;
+    FTabMarginStart := LSource.FTabMarginStart;
+    FTabMove := LSource.FTabMove;
     FTearOff := LSource.FTearOff;
     FWorkspaceMode := LSource.FWorkspaceMode;
     Exit;
@@ -619,6 +651,14 @@ begin
   FForm := AForm;
 end;
 
+function TShellWorkspaceBuilder.Home(AViewClass: TWinControlClass; const ACaption, AIconName: string): IShellWorkspaceBuilder;
+begin
+  FForm.FHomeClass := AViewClass;
+  FForm.FHomeCaption := ACaption;
+  FForm.FHomeIcon := AIconName;
+  Result := Self;
+end;
+
 function TShellWorkspaceBuilder.Welcome(AViewClass: TWinControlClass): IShellWorkspaceBuilder;
 begin
   FForm.FWelcomeClass := AViewClass;
@@ -628,6 +668,12 @@ end;
 function TShellWorkspaceBuilder.Mode(AMode: TWorkspaceMode): IShellWorkspaceBuilder;
 begin
   FForm.FWorkspaceMode := AMode;
+  Result := Self;
+end;
+
+function TShellWorkspaceBuilder.TabMove(AEnabled: Boolean): IShellWorkspaceBuilder;
+begin
+  FForm.FTabMove := AEnabled;
   Result := Self;
 end;
 
@@ -1102,6 +1148,7 @@ begin
     FStandardPanels := [Low(TShellStandardPanel)..High(TShellStandardPanel)];
     FWorkspaceMode := FShellOptions.WorkspaceMode;
     FTearOff := FShellOptions.TearOff;
+    FTabMove := FShellOptions.TabMove;
     FPaletteShortcut := FShellOptions.CommandPaletteShortcut;
     FPaletteEnabled := FShellOptions.CommandPalette;
     FRailEnabled[waLeft] := FShellOptions.ActivityRail;
@@ -1242,6 +1289,9 @@ begin
   FWorkspaceLink.Align := alClient;
   FWorkspaceLink.Mode := FWorkspaceMode;
   FWorkspaceLink.TearOff := FTearOff;
+  FWorkspaceLink.TabMove := FTabMove;
+  FWorkspaceLink.TabListButton := FShellOptions.TabListButton;
+  FWorkspaceLink.TabMarginStart := FShellOptions.TabMarginStart;
   FWorkspaceLink.OnNotify := WorkspaceNotify;
   FWorkspaceLink.OnStatusText := WorkspaceStatusText;
   FWorkspaceLink.OnPalette := WorkspacePalette;
@@ -1249,6 +1299,11 @@ begin
   FWorkspaceLink.OnWindowDestroying := WorkspaceWindowDestroying;
   FContext.Workspace := FWorkspaceLink;
   FWorkspaceLink.Build(Self);
+  if Assigned(FHomeClass) then
+  begin
+    FWorkspaceLink.RegisterHome(FHomeClass, FHomeCaption, FHomeIcon);
+  end;
+
   if Assigned(FWelcomeClass) then
   begin
     FWorkspaceLink.SetWelcome(TViewFactory.FromClass(FWelcomeClass).CreateView(Self, nil));
@@ -1284,6 +1339,7 @@ begin
   if FPaletteEnabled and Assigned(FServices) and Assigned(FServices.PaletteImpl) then
   begin
     FServices.PaletteImpl.AttachBox(AWindow.CaptionBar.SearchBox, SRes(@SShellHostPalette));
+    AWindow.PaletteBox := True;
   end;
 end;
 
@@ -1297,6 +1353,11 @@ end;
 
 procedure TShellForm.RestoreWorkspaces;
 begin
+  if Assigned(FWorkspaceLink) then
+  begin
+    FWorkspaceLink.EnsureHome;
+  end;
+
   if not Assigned(FLayout) or not FShellOptions.PersistLayout or not Assigned(FWorkspaceLink) or
     (FLayout.Workspaces = '') then
   begin

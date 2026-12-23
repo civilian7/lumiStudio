@@ -89,6 +89,8 @@ type
     procedure SetCaption(const AValue: string);
     procedure CreateHandle;
   protected
+    { the Caption is another one: a form that draws it itself shows it. UI thread }
+    procedure CaptionChanged; virtual;
     { a dialog draws its own title bar, as the main window does (Windows' caption is lower and its height is the
       system's, the same for every window): a top-level dialog frame (bsDialog). A form that draws a caption of its
       own another way says False }
@@ -1017,13 +1019,27 @@ procedure TForm.SetCaption(const AValue: string);
 begin
   UILock; try FCaption := AValue; finally UIUnlock; end;
   if FHandle = 0 then
+  begin
+    CaptionChanged;
     Exit;
+  end;
   { from another thread: later, unless the form is gone by then (a call left in the application's queue read the
     freed form) }
   if GetCurrentThreadId = FOwnerThread then
-    SetWindowTextW(FHandle, PWideChar(UnicodeString(AValue)))
+  begin
+    SetWindowTextW(FHandle, PWideChar(UnicodeString(AValue)));
+    CaptionChanged;
+  end
   else
-    FUiCalls.RunOnUi(procedure begin SetWindowTextW(FHandle, PWideChar(UnicodeString(GetCaption))); end);
+    FUiCalls.RunOnUi(procedure
+      begin
+        SetWindowTextW(FHandle, PWideChar(UnicodeString(GetCaption)));
+        CaptionChanged;
+      end);
+end;
+
+procedure TForm.CaptionChanged;
+begin
 end;
 
 procedure TForm.CreateHandle;

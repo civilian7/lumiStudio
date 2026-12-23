@@ -106,6 +106,8 @@ type
     procedure IconChanged(Sender: TObject);
     procedure PlaceOnShow;
   protected
+    { CM_TEXTCHANGED, as the VCL sends it }
+    procedure CaptionChanged; override;
     { ---- the platform's form, in VCL's terms ---- }
     procedure CreateWindowParams(var AParams: TWindowParams); override;
     procedure HandleCreated; override;
@@ -425,6 +427,12 @@ end;
 {$DEFINE CONTROL_SURFACE_IMPL}
 {$I Vcl.VclSurface.inc}
 {$UNDEF CONTROL_SURFACE_IMPL}
+
+procedure TCustomWinForm.CaptionChanged;
+begin
+  inherited;
+  Perform(CM_TEXTCHANGED, 0, 0);
+end;
 
 constructor TCustomWinForm.Create(AOwner: TComponent);
 begin

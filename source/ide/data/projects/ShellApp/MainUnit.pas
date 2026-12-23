@@ -49,8 +49,10 @@ uses
 
 procedure TMainWindow.ConfigureShellEx(const AShell: IShellBuilder2);
 begin
-  { the screens, by code: a frame or form class each }
-  TScreenRegistry.RegisterNative('home', THomeScreen);
+  { the home tab: first in the workspace, never closed; opening the screen 'home' goes to it }
+  AShell.Workspace.Home(THomeScreen, '$(home)');
+  { the other screens, by code, a frame or form class each:
+    TScreenRegistry.RegisterNative('orders', TOrdersScreen); }
   AShell.Status.Standard([sspMessage, sspProgress]);
   AShell.Commands.Palette('Ctrl+Shift+P');
 end;
