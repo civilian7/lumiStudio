@@ -259,7 +259,7 @@ for script, name, marker in [('rtl/math/run_math.py', 'math', 'MATH SUITE OK'), 
                          creationflags=FLAGS)
     script_out = run.stdout.decode('utf-8', 'replace')
     check(run.returncode == 0 and marker in script_out, name + ': ' + marker, script_out[-600:])
-for project in ['ai', 'net/adopt', 'db/jsondataset', 'db/restdataset', 'server/contract', 'rtl/global', 'rtl/callstack', 'rtl/maskutils', 'rtl/markdown', 'rtl/utilities', 'script/quickjsbridge', 'script/quickjsengine', 'script/websocket', 'script/formscript',
+for project in ['ai', 'net/adopt', 'net/pipe', 'db/jsondataset', 'db/restdataset', 'server/contract', 'rtl/global', 'rtl/callstack', 'rtl/maskutils', 'rtl/markdown', 'rtl/utilities', 'script/quickjsbridge', 'script/quickjsengine', 'script/websocket', 'script/formscript',
                 'vcl/cssbridge', 'vcl/hint', 'vcl/toast', 'vcl/fontcombo', 'vcl/controls', 'vcl/htmltext', 'vcl/aichat',
                 'vcl/photos', 'vcl/imagebox', 'vcl/wizard', 'chart/render']:
     run = subprocess.run([str(ROOT / 'bin' / 'lumi.exe'), 'tests', str(ROOT / 'tests' / project)], capture_output=True,

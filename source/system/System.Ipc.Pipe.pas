@@ -1033,6 +1033,7 @@ var
   LConnection: TIpcPipeConnection;
   LErr: DWORD;
   LFailures: Integer;
+  LNextPipe: THandle;
   LOverlapped: TOverlapped;
   LPipe: THandle;
   LRes: Integer;
@@ -1051,6 +1052,21 @@ var
     end;
 
     Result := WaitForSingleObject(FStopEvent, IPC_ACCEPT_RETRY_MS) <> WAIT_OBJECT_0;
+  end;
+
+  // 연결을 받지 못한 인스턴스를 되돌려 같은 것으로 다시 기다린다. 계속 돌아도 되면 True.
+  // 주의: 닫고 새로 만들면 그 사이 파이프 <b>이름이 사라져</b> 클라이언트가 ERROR_FILE_NOT_FOUND 를
+  //   받는다 — 서버가 없는 것으로 보인다. 붙었다가 곧바로 떠난 상대는 실패로 세지 않는다.
+  function Recycle(const AError: DWORD): Boolean;
+  begin
+    DisconnectNamedPipe(LPipe);
+    if (AError = ERROR_NO_DATA) or (AError = ERROR_BROKEN_PIPE) or (AError = ERROR_PIPE_NOT_CONNECTED) then
+    begin
+      Exit(True);
+    end;
+
+    ReportError('ConnectNamedPipe', AError);
+    Result := BackOff;
   end;
 
 begin
@@ -1088,16 +1104,20 @@ begin
           if (LErr = ERROR_IO_PENDING) then
           begin
             LRes := _OverlappedWait(LPipe, FStopEvent, LOverlapped, LTransferred);
+            if (LRes = IPC_WAIT_STOP) then
+            begin
+              Break;
+            end;
+
             if (LRes <> IPC_WAIT_OK) then
             begin
-              CloseHandle(LPipe);
-              LPipe := INVALID_HANDLE_VALUE;
-              if (LRes = IPC_WAIT_STOP) then
+              LErr := ERROR_SUCCESS;
+              if not GetOverlappedResult(LPipe, LOverlapped, LTransferred, False) then
               begin
-                Break;
+                LErr := GetLastError;
               end;
 
-              if not BackOff then
+              if not Recycle(LErr) then
               begin
                 Break;
               end;
@@ -1107,10 +1127,7 @@ begin
           end
           else
           begin
-            ReportError('ConnectNamedPipe', LErr);
-            CloseHandle(LPipe);
-            LPipe := INVALID_HANDLE_VALUE;
-            if not BackOff then
+            if not Recycle(LErr) then
             begin
               Break;
             end;
@@ -1123,6 +1140,11 @@ begin
         begin
           Break;
         end;
+
+        // 주의: 다음 인스턴스는 이 연결을 넘기기 <b>전에</b> 만든다. 넘긴 뒤에는 상대가 먼저 끊어
+        //   읽기 스레드가 핸들을 닫을 수 있고, 그것이 마지막 인스턴스면 이름이 사라진다.
+        //   실패하면 루프 머리에서 한 번 더 만들어 보고 거기서 알린다.
+        LNextPipe := CreatePipeInstance(False, LErr);
 
         // 주의: 연결 등록에서 예외가 새면 accept 스레드가 통째로 죽는다 — 이 연결 하나만
         //   버리고 계속 돈다.
@@ -1150,7 +1172,7 @@ begin
               CloseHandle(LPipe);
             end;
 
-            LPipe := INVALID_HANDLE_VALUE;
+            LPipe := LNextPipe;
             if not BackOff then
             begin
               Break;
@@ -1160,7 +1182,7 @@ begin
           end;
         end;
 
-        LPipe := INVALID_HANDLE_VALUE;
+        LPipe := LNextPipe;
         LFailures := 0;
 
         if Assigned(FOnConnection) then

@@ -1,0 +1,15 @@
+program PipeTest;
+
+{ The named pipe server (System.Ipc.Pipe) with clients that come and go. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  PipeTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.
