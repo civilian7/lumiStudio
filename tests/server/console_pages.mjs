@@ -26,7 +26,8 @@ const control = (...words) => execFileSync(path.join(ROOT, 'bin', 'lumiserverctl
 const freePort = () => new Promise(resolve => { const server = net.createServer().listen(0, '127.0.0.1', () => { const { port } = server.address(); server.close(() => resolve(port)); }); });
 
 const profile = path.join(WORK, 'profile');
-const browser = spawn(EDGE, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--lang=ko', 'about:blank'], { stdio: 'ignore' });
+const browser = spawn(EDGE, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--disable-renderer-backgrounding',
+  '--disable-backgrounding-occluded-windows', '--disable-background-timer-throttling', '--lang=ko', 'about:blank'], { stdio: 'ignore' });
 
 async function connect() {
   const file = path.join(profile, 'DevToolsActivePort');
@@ -46,7 +47,9 @@ async function connect() {
     else if (message.method === 'Log.entryAdded' && message.params.entry.level === 'error') faults.push(message.params.entry.text + ' ' + message.params.entry.url);
   });
   const send = (method, params = {}) => new Promise((resolve, reject) => {
-    waiting.set(++number, message => message.error ? reject(new Error(message.error.message)) : resolve(message.result));
+    // a browser that stands still is told apart from a page that is wrong
+    const timer = setTimeout(() => reject(new Error(`the browser does not answer: ${method}`)), 20000);
+    waiting.set(++number, message => { clearTimeout(timer); return message.error ? reject(new Error(message.error.message)) : resolve(message.result); });
     socket.send(JSON.stringify({ id: number, method, params }));
   });
   for (const domain of ['Page', 'Runtime', 'Log']) await send(domain + '.enable');
@@ -65,7 +68,7 @@ try {
   const until = async (expression, what, time = 15000) => {
     const end = Date.now() + time;
     while (Date.now() < end) { if (await run(`Boolean(${expression})`).catch(() => false)) return check(true, what); await wait(100); }
-    check(false, what, await run('document.body.innerText').catch(String));
+    check(false, what, await run('`hidden ${document.hidden}, lost ${isLost}, ${JSON.stringify(state)}\\n${document.body.innerText}`').catch(String));
   };
   const text = value => JSON.stringify(value);
   // a real click at the middle of the button, in the dialog when there is one
