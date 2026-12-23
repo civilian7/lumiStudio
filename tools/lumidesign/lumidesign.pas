@@ -51,7 +51,7 @@ uses
   System.Json,
   Windows, SysUtils, Classes, TypInfo,
   Win32.Foundation, Win32.UI.WindowsAndMessaging, Win32.Macros,
-  Vcl.Styles, Vcl.Base.Graphics, Vcl.Base.Controls, Vcl.Base.Forms, Vcl.Base.StdCtrls, Vcl.FormFile, Vcl.FormFile.Design, Vcl.FormFile.Check,
+  Vcl.Styles, Vcl.Base.Graphics, Vcl.Base.Controls, Vcl.Base.Forms, Vcl.Base.StdCtrls, Vcl.FormFile, Vcl.FormFile.Design, Vcl.FormFile.Surface, Vcl.FormFile.Check,
   Vcl.Buttons, DesignShot;
 
 type
@@ -454,6 +454,13 @@ begin
   end;
 end;
 
+function SurfaceClassFor(const AText: string; const ABaseTexts: array of string): TFormSurfaceClass;
+begin
+  Result := TFormSurface;
+  if NeedsFrameSurface(AText, ABaseTexts) then
+    Result := TFrameSurface;
+end;
+
 function FormCheck: Boolean;
 begin
   Result := True;
@@ -464,9 +471,10 @@ begin
       for var FileName in FileArguments do
       begin
         var Text := ReadUtf8(FileName);
-        var Surface := Vcl.Base.Forms.TForm.Create(nil);
+        var BaseTexts := BaseFormTexts(FileName, Text);
+        var Surface := SurfaceClassFor(Text, BaseTexts).Create(nil);
         try
-          var Designed := TDesignedForm.Create(Surface, Text, FileName, BaseFormTexts(FileName, Text));
+          var Designed := TDesignedForm.Create(Surface, Text, FileName, BaseTexts);
           try
             for var Diagnostic in Designed.Diagnostics do
             begin
@@ -503,9 +511,10 @@ begin
     for var FileName in FileArguments do
     begin
       var Text := ReadUtf8(FileName);
-      var Surface := Vcl.Base.Forms.TForm.Create(nil);
+      var BaseTexts := BaseFormTexts(FileName, Text);
+      var Surface := SurfaceClassFor(Text, BaseTexts).Create(nil);
       try
-        var Designed := TDesignedForm.Create(Surface, Text, FileName, BaseFormTexts(FileName, Text));
+        var Designed := TDesignedForm.Create(Surface, Text, FileName, BaseTexts);
         try
           if Length(Designed.Diagnostics) > 0 then
           begin
