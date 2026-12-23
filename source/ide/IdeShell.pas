@@ -1,4 +1,4 @@
-unit IdeShell;
+﻿unit IdeShell;
 
 { lumiStudio's shell: the main window (TIdeShell) and what it is made of - moved out of lumiStudio.fpr,
   which keeps the start and the self-check }
@@ -158,7 +158,7 @@ const
     compares it with the latest GitHub release's tag (vX.Y.Z) }
   IdeVersion = '0.4.0';
   { the project's home (About links it) }
-  IdeHomeUrl = 'https://github.com/civilian7/lumiStudio';
+  IdeHomeUrl = 'https://lumistudio.dev';
   { where its releases are }
   IdeReleasesUrl = 'https://api.github.com/repos/civilian7/lumiStudio/releases/latest';
   { Help > What's New: the releases' notes }
