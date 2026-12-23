@@ -496,6 +496,7 @@ type
     FPictorialSymbol: TChartPictorialSymbol;
     FShowBackground: Boolean;
     FShowLabels: Boolean;
+    FStackGroup: string;
   public
     constructor Create;
 
@@ -519,6 +520,9 @@ type
     property LabelFontSize: Single read FLabelFontSize write FLabelFontSize;
     /// <summary>적을 값이 막대 길이와 다를 때의 값. 비면 막대의 값이고, NaN 인 막대에는 적지 않는다.</summary>
     property LabelValues: TArray<Double> read FLabelValues write FLabelValues;
+    /// <summary>쌓은 막대(Base)의 묶음 이름. 이름이 같은 막대끼리 한 자리를 쓰고, 다른 묶음·쌓지 않은 막대와는 나란히
+    ///   선다. 비면(기본) Base 있는 막대는 범주 폭 전체를 쓴다. ECharts stack.</summary>
+    property StackGroup: string read FStackGroup write FStackGroup;
   end;
 
   /// <summary>

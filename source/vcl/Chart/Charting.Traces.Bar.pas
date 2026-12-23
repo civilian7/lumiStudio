@@ -213,6 +213,17 @@ begin
   ACtx.AddTopText(LNew);
 end;
 
+{ 막대가 설 자리 - 범주 폭(ABandPx)의 80%를 BarGroupCount 로 나눈 것 중 BarGroupIndex 번째.
+  결과는 범주 가운데에서의 거리(px)이고, AHalfPx 는 막대 두께의 반. 첫 자리는 왼쪽(가로 막대는 위)이다. }
+function BarSlotPx(ABandPx: Single; const ACtx: TChartRenderContext; out AHalfPx: Single): Single;
+begin
+  var LCount := Max(1, ACtx.BarGroupCount);
+  var LSlotPx := ABandPx * 0.8 / LCount;
+  // 여럿이면 자리의 92%(막대 사이 약간의 간격), 하나면 자리 전체
+  AHalfPx := Max(1, if LCount = 1 then ABandPx * 0.4 else LSlotPx * 0.46);
+  Result := (ACtx.BarGroupIndex - (LCount - 1) / 2) * LSlotPx;
+end;
+
 procedure TChartBarRenderer.Render(const ATrace: TChartTrace; const ACtx: TChartRenderContext;
   const ACanvas: TCanvasBase);
 begin
@@ -227,11 +238,8 @@ begin
   if ATrace.Orientation = cpoHorizontal then
   begin
     // 가로 막대: Y=위치(범주), X=값. bottom=Base[i](기본 0) → top=Base+값, 두께는 Y 간격
-    var LHalfPx := BandPx(ACtx.YScale, ATrace.Y, LCount) * 0.4;
-    if LHalfPx < 1 then
-    begin
-      LHalfPx := 1;
-    end;
+    var LHalfPx: Single;
+    var LOffsetPx := BarSlotPx(BandPx(ACtx.YScale, ATrace.Y, LCount), ACtx, LHalfPx);
 
     for var I := 0 to LCount - 1 do
     begin
@@ -246,7 +254,7 @@ begin
         LBaseVal := ATrace.Base[I];
       end;
 
-      var LCy := ACtx.YScale.Map(ATrace.Y[I]);
+      var LCy := ACtx.YScale.Map(ATrace.Y[I]) + LOffsetPx;
 
       // 배경 트랙 — 막대 두께로 축 전체 너비(plot 좌~우)를 칠한다(ECharts showBackground).
       if ATrace.Bar.ShowBackground then
@@ -275,28 +283,8 @@ begin
   end;
 
   // 세로 막대 (기본): X=위치, Y=값. bottom=Base[i](기본 0) → top=Base+값
-  // 그룹 막대: 한 범주 밴드(폭의 80%)를 BarGroupCount 슬롯으로 나눠 시리즈별로 나란히 배치.
-  var LBandPx := BandPx(ACtx.XScale, ATrace.X, LCount);
-  var LGroupN := ACtx.BarGroupCount;
-  if LGroupN < 1 then
-  begin
-    LGroupN := 1;
-  end;
-
-  var LSlotPx := (LBandPx * 0.8) / LGroupN;
-  var LHalfPx := LSlotPx * 0.46;   // 슬롯의 92% (시리즈 간 약간의 간격)
-  if LGroupN = 1 then
-  begin
-    LHalfPx := LBandPx * 0.4;      // 단일 시리즈는 기존 폭(밴드의 80%) 유지
-  end;
-
-  if LHalfPx < 1 then
-  begin
-    LHalfPx := 1;
-  end;
-
-  // 슬롯 중심 오프셋(px) — 그룹의 가운데를 기준으로 좌우 배치
-  var LOffsetPx := (ACtx.BarGroupIndex - (LGroupN - 1) / 2) * LSlotPx;
+  var LHalfPx: Single;
+  var LOffsetPx := BarSlotPx(BandPx(ACtx.XScale, ATrace.X, LCount), ACtx, LHalfPx);
 
   // 전체 데이터를 받되 가시 X 범위 밖 막대는 건너뛴다(뷰포트 스크롤 시 성능).
   var LViewMin := ACtx.XScale.DomainMin - 1;

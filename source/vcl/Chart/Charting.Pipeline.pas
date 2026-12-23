@@ -67,7 +67,7 @@ type
     property AnimPhase: Single read FAnimPhase write FAnimPhase;
     /// <summary>라인/영역 그리기 진행률 0..1(왼→오 reveal). 1=완전히 그림(기본).</summary>
     property RevealFrac: Single read FRevealFrac write FRevealFrac;
-    /// <summary>그룹 막대: 같은 X 눈금에 나란히 그릴 세로 막대 트레이스 총수(1=그룹 없음).</summary>
+    /// <summary>그룹 막대: 한 범주에 나란히 설 자리의 수(1=그룹 없음). 쌓은 막대는 묶음마다 한 자리.</summary>
     property BarGroupCount: Integer read FBarGroupCount write FBarGroupCount;
     /// <summary>그룹 막대: 현재 트레이스의 슬롯 인덱스(0..BarGroupCount-1).</summary>
     property BarGroupIndex: Integer read FBarGroupIndex write FBarGroupIndex;
@@ -1424,6 +1424,59 @@ begin
   Result.Valid := False;   // 멀티그리드는 hover 히트테스트 미지원(정적 렌더)
 end;
 
+{ 막대가 나란히 설 자리 - 트레이스마다 몇 번째인지(결과)와 모두 몇인지(ACounts). 가로와 세로는 따로 센다.
+  쌓지 않은 막대는 저마다 한 자리, 쌓은 막대(Base)는 같은 StackGroup 끼리 한 자리다. StackGroup 없이 Base 만 있는
+  막대(간트·워터폴)와 막대가 아닌 트레이스는 혼자 범주 폭 전체를 쓴다. }
+function AssignBarSlots(AFigure: TChartFigure; out ACounts: TArray<Integer>): TArray<Integer>;
+begin
+  SetLength(Result, AFigure.Data.Count);
+  SetLength(ACounts, AFigure.Data.Count);
+  for var I := 0 to High(ACounts) do
+  begin
+    ACounts[I] := 1;
+  end;
+
+  for var LOrientation := Low(TChartOrientation) to High(TChartOrientation) do
+  begin
+    var LMembers: TArray<Integer>;
+    var LGroups: TArray<string>;   // 자리마다 그 묶음의 이름('' = 쌓지 않은 막대)
+    for var I := 0 to AFigure.Data.Count - 1 do
+    begin
+      var LTrace := AFigure.Data[I];
+      if not LTrace.Visible or (LTrace.Orientation <> LOrientation)
+        or not TChartTraceRegistry.HasTrait(LTrace.TraceType, cptBarLike) then
+      begin
+        Continue;
+      end;
+
+      var LGroup := '';
+      if Length(LTrace.Base) > 0 then
+      begin
+        LGroup := LTrace.Bar.StackGroup;
+        if LGroup = '' then
+        begin
+          Continue;
+        end;
+      end;
+
+      var LSlot := if LGroup = '' then -1 else TArray.IndexOf<string>(LGroups, LGroup);
+      if LSlot < 0 then
+      begin
+        LSlot := Length(LGroups);
+        LGroups := LGroups + [LGroup];
+      end;
+
+      Result[I] := LSlot;
+      LMembers := LMembers + [I];
+    end;
+
+    for var LMember in LMembers do
+    begin
+      ACounts[LMember] := Length(LGroups);
+    end;
+  end;
+end;
+
 class function TChartPipeline.RenderPlot(AFigure: TChartFigure; const ACanvas: TCanvasBase;
   const ABase: TRectF; AClearBg, ADrawDecor: Boolean;
   AAnimPhase: Single; AEmphasisIndex: Integer; AReveal: Single): TChartPlotInfo;
@@ -1806,17 +1859,8 @@ begin
     // 표시영역(markArea) — Charting.Marks 로 이동(순수 분리)
     DrawMarkAreas(ACanvas, LLayout, LXScale, LPlotRect);
 
-    // 그룹 막대: 같은 X 눈금에 나란히 그릴 세로(비누적) 막대 트레이스 수를 미리 센다.
-    var LBarGroupTotal := 0;
-    for var LBT in AFigure.Data do
-    begin
-      if LBT.Visible and TChartTraceRegistry.HasTrait(LBT.TraceType, cptBarLike)
-        and (LBT.Orientation <> cpoHorizontal) and (Length(LBT.Base) = 0) then
-      begin
-        Inc(LBarGroupTotal);
-      end;
-    end;
-    var LBarGroupRun := 0;
+    var LBarSlotCounts: TArray<Integer>;
+    var LBarSlots := AssignBarSlots(AFigure, LBarSlotCounts);
 
     // 트레이스 클립 — reveal(<1) 이면 왼쪽 진행률 만큼만 노출(라인이 왼→오 로 그려지는 효과).
     var LTraceClip := LPlotRect;
@@ -1839,19 +1883,8 @@ begin
         var LRenderer := TChartTraceRegistry.Find(LTrace.TraceType);
         if LRenderer <> nil then
         begin
-          // 그룹 막대 슬롯 배정(세로·비누적 막대만)
-          if TChartTraceRegistry.HasTrait(LTrace.TraceType, cptBarLike)
-            and (LTrace.Orientation <> cpoHorizontal) and (Length(LTrace.Base) = 0) then
-          begin
-            LCtx.BarGroupCount := LBarGroupTotal;
-            LCtx.BarGroupIndex := LBarGroupRun;
-            Inc(LBarGroupRun);
-          end
-          else
-          begin
-            LCtx.BarGroupCount := 1;
-            LCtx.BarGroupIndex := 0;
-          end;
+          LCtx.BarGroupCount := LBarSlotCounts[LTraceIdx];
+          LCtx.BarGroupIndex := LBarSlots[LTraceIdx];
 
           // 트레이스가 배정한 축의 스케일로 교체 후 렌더
           if (LTrace.HAxis = chaTop) and (LXScaleTop <> nil) then

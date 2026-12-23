@@ -102,6 +102,7 @@ type
     procedure BarH_NamesEveryCategory;
     procedure ParallelCategories_NamesItsBoxes;
     procedure Bar_WritesItsValues;
+    procedure Bar_SeriesSideBySide;
     procedure Bar_LabelsInAStack;
   end;
 
@@ -798,6 +799,57 @@ begin
   LTrace.Bar.LabelMask := '#,##0';
   Draw;
   Drawn('1,234,567');
+end;
+
+procedure TChartRenderTests.Bar_SeriesSideBySide;
+
+  { the bars of ASeries over two categories, in their order }
+  function Bars(AHorizontal: Boolean; const ASeries: string): TArray<TRectF>;
+  const
+    CATEGORY = '{"type":"category","data":["a","b"]}';
+    VALUE = '{"type":"value"}';
+  begin
+    Result := nil;
+    FFigure.Free;
+    FFigure := TChartJson.FromJson(Format('{"xAxis":%s,"yAxis":%s,"series":[%s]}', [if AHorizontal then VALUE else CATEGORY,
+      if AHorizontal then CATEGORY else VALUE, ASeries]));
+    Draw;
+    for var LRect in FCanvas.Rects do
+    begin
+      if (LRect.Width > 12) and (LRect.Height > 12) and (LRect.Width < FInfo.PlotRect.Width - 1)
+        and (LRect.Height < FInfo.PlotRect.Height - 1) then
+      begin
+        Result := Result + [LRect];
+      end;
+    end;
+  end;
+
+const
+  PLAIN = '{"type":"bar","data":[40,50]}';
+  STACK = '{"type":"bar","stack":"%s","data":[30,40]}';
+begin
+  { lying: the first series above the second }
+  var LBars := Bars(True, PLAIN + ',' + PLAIN);
+  AssertEquals('lying bars', 4, Length(LBars));
+  AssertTrue('one above the other', LBars[0].Bottom <= LBars[2].Top);
+  AssertEquals('as thick', LBars[0].Height, LBars[2].Height, 0.1);
+
+  { a plain one beside a stack, whose two are in one place }
+  LBars := Bars(False, PLAIN + ',' + Format(STACK, ['s']) + ',' + Format(STACK, ['s']));
+  AssertEquals('a bar and a stack', 6, Length(LBars));
+  AssertTrue('the stack beside the bar', LBars[0].Right <= LBars[2].Left);
+  AssertEquals('one stack, one place', LBars[2].Left, LBars[4].Left, 0.1);
+  AssertTrue('and one on the other', LBars[4].Bottom <= LBars[2].Top + 0.1);
+
+  { two stacks }
+  LBars := Bars(False, Format(STACK, ['s']) + ',' + Format(STACK, ['t']));
+  AssertTrue('two stacks side by side', LBars[0].Right <= LBars[2].Left);
+  LBars := Bars(True, Format(STACK, ['s']) + ',' + Format(STACK, ['t']));
+  AssertTrue('and lying', LBars[0].Bottom <= LBars[2].Top);
+
+  { a stack alone keeps the whole width }
+  LBars := Bars(False, Format(STACK, ['s']) + ',' + Format(STACK, ['s']));
+  AssertEquals('a stack alone', FInfo.PlotRect.Width / 2 * 0.8, LBars[0].Width, 0.5);
 end;
 
 procedure TChartRenderTests.Bar_LabelsInAStack;

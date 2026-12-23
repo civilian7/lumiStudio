@@ -1782,6 +1782,7 @@ begin
       end;
 
       LB.Base := LBase;              // 하단(가로면 좌측) = 이전 누적
+      LB.Bar.StackGroup := LRec.Stack;
       SetLabels(LB, LRec);
       if LRec.ShowLabels then
       begin
