@@ -145,7 +145,8 @@ var
   UnitScopes: TStringArray;
   { .lumiproj "uses": units every unit of the project uses (--project-uses) }
   ProjectUses: TStringArray;
-  { the project file's compiler options: "defines" (-d), "optimize" (-O2), "debugInfo" (-gw) }
+  { the project file's compiler options: "defines" (-d), "optimize" (-O2), "debugInfo" (-gw;
+    a program has it unless the file says false: its call stacks have files and lines) }
   ProjectDefines: TStringArray;
   ProjectOptimize, ProjectDebugInfo: Boolean;
   { "reportExceptions": System.ExceptionReport.Enable in the program, its line information kept (the report's places) }
@@ -2384,7 +2385,11 @@ begin
   ProjectUses := JStrings(Project, 'uses');
   ProjectDefines := JStrings(Project, 'defines');
   ProjectOptimize := JFlag(Project, 'optimize', False);
-  ProjectDebugInfo := JFlag(Project, 'debugInfo', False);
+  { on by default: the platform's units bring their line tables into the program anyway, this adds the program's own and
+    the reader (a small form program 2026-12-23: 27.9 -> 28.0 MB). Not where the symbols are stripped, and not for a
+    package: with full DWARF one that holds a threadvar does not link (docs\compiler-backlog.md) }
+  ProjectDebugInfo := JFlag(Project, 'debugInfo', not JFlag(Project, 'stripSymbols', False) and
+    not SameText(ExtractFileExt(JStr(Project, 'main')), '.fpk'));
   ProjectReportExceptions := JFlag(Project, 'reportExceptions', False);
   if ProjectReportExceptions then
     ProjectUses := ProjectUses + ['System.ExceptionReport.Enable'];

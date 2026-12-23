@@ -4563,9 +4563,12 @@ begin
   var ProjectOut := TPath.Combine(ExtractFilePath(MainFile), 'out');
   ForceDirectories(TPath.Combine(ProjectOut, 'dcu'));
   TFile.WriteAllText(TPath.Combine(ProjectOut, 'dcu\probe.ppu'), 'x');
+  ForceDirectories(TPath.Combine(ProjectOut, 'dcu-debug'));
+  TFile.WriteAllText(TPath.Combine(ProjectOut, 'dcu-debug\probe.ppu'), 'x');
   TFile.WriteAllText(TPath.Combine(ProjectOut, 'probe.exe'), 'x');
   ExecuteCommand('project.clearUnitCache');
-  var UnitsGone := not DirectoryExists(TPath.Combine(ProjectOut, 'dcu')) and FileExists(TPath.Combine(ProjectOut, 'probe.exe'));
+  var UnitsGone := not DirectoryExists(TPath.Combine(ProjectOut, 'dcu')) and
+    not DirectoryExists(TPath.Combine(ProjectOut, 'dcu-debug')) and FileExists(TPath.Combine(ProjectOut, 'probe.exe'));
   ExecuteCommand('project.clean');
   var CleanGone := not DirectoryExists(ProjectOut) and FileExists(MainFile);
   var Delphi132Ids := True;
@@ -4909,6 +4912,18 @@ begin
     (Shell.ProjectArea.ReadProjectSetting(ProjectFolder, 'keep') = '1') and (Shell.ProjectArea.ReadProjectSetting(ProjectFolder, 'defines') = 'DEMO;TRACE') and
     Shell.ProjectArea.ReadProjectFlag(ProjectFolder, 'optimize') and not Shell.ProjectArea.ReadProjectFlag(ProjectFolder, 'debugInfo'),
     TFile.ReadAllText(ProjectFileFor(ProjectFolder)));
+  { debug information: on where the file does not say it, not for a stripped program nor a package }
+  var UnsaidDebug := '';
+  for var Said in ['"main":"Hello.pas"', '"main":"Hello.pas","stripSymbols":true', '"main":"Hello.fpk"',
+    '"main":"Hello.pas","debugInfo":false'] do
+  begin
+    TFile.WriteAllText(ProjectFileFor(ProjectFolder), '{' + Said + '}', TEncoding.UTF8);
+    var Details := Shell.ProjectArea.ReadProjectDetails(ProjectFolder);
+    Shell.ProjectArea.WriteProjectDetails(ProjectFolder, Details);
+    UnsaidDebug := UnsaidDebug + (if Details.DebugInfo then '+' else '-') +
+      (if TFile.ReadAllText(ProjectFileFor(ProjectFolder)).Contains('debugInfo') then 'w' else '');
+  end;
+  Check('debug information by default', UnsaidDebug = '+---w', UnsaidDebug);
   { build configurations inherit (Delphi's): a file of the old form (Debug with every key) - the project's range
     checks turned on reach Debug, which did not set them itself; Debug's own optimization stays its own, and only
     what differs is left in it }
@@ -4929,7 +4944,7 @@ begin
     DebugKeys.Free;
   end;
   Check('build configurations inherit', InheritDebug.RangeChecks and (InheritDebug.Optimization = 0) and
-    InheritDebug.DebugInfo and (InheritDebug.Defines = 'DEBUG') and (DebugOwn = 'defines,optimization,optimize,debugInfo,'),
+    InheritDebug.DebugInfo and (InheritDebug.Defines = 'DEBUG') and (DebugOwn = 'defines,optimization,optimize,'),
     DebugOwn + ' ' + InheritText);
   { Application and Version Info: written into .lumiproj (defaults left out, an unknown version string kept) and
     read back }

@@ -1114,6 +1114,12 @@ begin
   end;
 end;
 
+{ "debugInfo" where the project file does not say it: as lumi build has it }
+function DefaultDebugInfo(const AMain: string; AStripSymbols: Boolean): Boolean;
+begin
+  Result := not AStripSymbols and not SameText(ExtractFileExt(AMain), '.fpk');
+end;
+
 procedure TIdeProject.WriteCompilerOptions(const AFolder, ADefines: string; AOptimize, ADebugInfo: Boolean);
 begin
   var ProjectFile := ProjectFileFor(AFolder);
@@ -1136,9 +1142,13 @@ begin
       for var Item in Items do
         List.Add(Trim(Item));
     end;
-    { false is the default: left out }
+    { the defaults are left out }
     if AOptimize then Doc.B['optimize'] := True else if Doc.Contains('optimize') then Doc.Remove('optimize');
-    if ADebugInfo then Doc.B['debugInfo'] := True else if Doc.Contains('debugInfo') then Doc.Remove('debugInfo');
+    var StripSymbols := Doc.Contains('stripSymbols') and Doc.B['stripSymbols'];
+    if ADebugInfo <> DefaultDebugInfo(Doc.S['main'], StripSymbols) then
+      Doc.B['debugInfo'] := ADebugInfo
+    else if Doc.Contains('debugInfo') then
+      Doc.Remove('debugInfo');
     TFile.WriteAllText(ProjectFile, Doc.ToJSON(False), TEncoding.UTF8);
   finally
     Doc.Free;
@@ -1382,7 +1392,8 @@ begin
       for var Index := 0 to Items.Count - 1 do
         Result.Defines := Result.Defines + (if Index > 0 then ';' else '') + Items.S[Index];
     end;
-    Result.DebugInfo := Flag('debugInfo');
+    Result.DebugInfo := if Has('debugInfo') then Flag('debugInfo') else
+      DefaultDebugInfo(Root.S['main'], Flag('stripSymbols'));
     Result.Optimization := if Has('optimization') then EnsureRange(Doc('optimization').I['optimization'], 0, 4)
       else if Flag('optimize') then 2 else 0;
     Result.RangeChecks := Flag('rangeChecks');
@@ -1593,7 +1604,13 @@ begin
       end;
     { the defines: a configuration's are its own, added to the project's (Delphi's) - none: no key }
     SetItems('defines', ListOf(ADetails.Defines), Explicit and (Trim(ADetails.Defines) = ''));
-    SetFlag('debugInfo', ADetails.DebugInfo, ADetails.DebugInfo = Base.DebugInfo);
+    { on unless the file says otherwise: the project's false is written, a configuration's differing value too }
+    var DebugInfoIsKnown := if Explicit then ADetails.DebugInfo = Base.DebugInfo else
+      ADetails.DebugInfo = DefaultDebugInfo(Root.S['main'], ADetails.StripSymbols);
+    if not DebugInfoIsKnown then
+      Doc.B['debugInfo'] := ADetails.DebugInfo
+    else if Doc.Contains('debugInfo') then
+      Doc.Remove('debugInfo');
     SetNumber('optimization', ADetails.Optimization, ADetails.Optimization = Base.Optimization);
     { the old switch (-O2) follows: lumi build reads "optimization" first }
     SetFlag('optimize', ADetails.Optimization > 0, ADetails.Optimization = Base.Optimization);
@@ -2337,6 +2354,23 @@ begin
   begin
     DeleteFile(Shell.LastOutput);
     Shell.Log(SRes(@SProjectCleaned, [Shell.LastOutput]));
+  end;
+  { the units of a build with debug information are apart; the record of the last build is with them }
+  if AUnitsOnly then
+  begin
+    var DebugUnits := TPath.Combine(Shell.FFolder, 'out\dcu-debug');
+    if DirectoryExists(DebugUnits) then
+    begin
+      try
+        TDirectory.Delete(DebugUnits, True);
+        Shell.Log(SRes(@SProjectCleaned, [DebugUnits]));
+      except
+        on E: Exception do
+          Shell.Log(SRes(@SProjectCleanFailed, [DebugUnits, E.Message]));
+      end;
+      if not DirectoryExists(TPath.Combine(Shell.FFolder, 'out\dcu')) then
+        Exit;
+    end;
   end;
   { only the project's own build output (lumi build: out\, its units out\dcu\) }
   var Target := TPath.Combine(TPath.Combine(Shell.FFolder, 'out'), if AUnitsOnly then 'dcu' else '');

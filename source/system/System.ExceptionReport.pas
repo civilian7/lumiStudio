@@ -24,6 +24,9 @@ function WriteExceptionReport(AObject: TObject; AAddress: CodePointer; AFrameCou
 function ExceptionReportText(AObject: TObject; AAddress: CodePointer; AFrameCount: Integer; AFrames: PCodePointer): string;
 { where the report goes: <program>.crash.txt }
 function ExceptionReportFile: string;
+{ the files of these addresses that none was found a line in: built without debug information. Windows' own are left
+  out, and so are the frames that only start the program: they have no lines in any build }
+function ModulesWithoutLines(const AAddresses: TArray<CodePointer>): TArray<string>;
 
 implementation
 
@@ -73,6 +76,35 @@ begin
       NativeUInt(AAddress) - NativeUInt(Module)])
   else if Result = '' then
     Result := Format('$%p', [AAddress]);
+end;
+
+function ModulesWithoutLines(const AAddresses: TArray<CodePointer>): TArray<string>;
+begin
+  Result := nil;
+  var WindowsFolder: array[0..MAX_PATH] of WideChar;
+  WindowsFolder[0] := #0;
+  GetWindowsDirectoryW(WindowsFolder, MAX_PATH);
+  var Windows := IncludeTrailingPathDelimiter(string(PWideChar(@WindowsFolder[0])));
+  var Without := autofree TStringList.Create;
+  var WithLines := autofree TStringList.Create;
+  for var Index := 0 to SCWithoutStartFrames(PCodePointer(AAddresses), Length(AAddresses)) - 1 do
+  begin
+    var Module: HMODULE := 0;
+    var Name: array[0..MAX_PATH] of WideChar;
+    if not GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS or GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+      PWideChar(AAddresses[Index]), Module) or (GetModuleFileNameW(Module, Name, MAX_PATH) = 0) then
+      Continue;
+    var FileName := string(PWideChar(@Name[0]));
+    if FileName.StartsWith(Windows, True) or (WithLines.IndexOf(FileName) >= 0) then
+      Continue;
+    if Pos(' line ', string(BackTraceStrFunc(AAddresses[Index]))) > 0 then
+      WithLines.Add(FileName)
+    else if Without.IndexOf(FileName) < 0 then
+      Without.Add(FileName);
+  end;
+  for var FileName in Without do
+    if WithLines.IndexOf(FileName) < 0 then
+      Result := Result + [ExtractFileName(FileName)];
 end;
 
 { a raise remembered once (a system that tells both RaiseProc and ExceptionContextProc: the same object twice) }
@@ -249,8 +281,14 @@ begin
     Lines.Add('');
     Lines.Add(Format('Thread %d (raised the exception):', [GetCurrentThreadId]));
     Lines.Add('  ' + PlaceOf(AAddress));
-    for var Index := 0 to AFrameCount - 1 do
+    var Addresses: TArray<CodePointer> := [AAddress];
+    for var Index := 0 to SCWithoutStartFrames(AFrames, AFrameCount) - 1 do
+    begin
       Lines.Add('  ' + PlaceOf(AFrames[Index]));
+      Addresses := Addresses + [AFrames[Index]];
+    end;
+    for var FileName in ModulesWithoutLines(Addresses) do
+      Lines.Add('  (' + FileName + ' was built without debug information: no lines)');
     AddOtherThreads(Lines);
     { the raises before it, the latest last (this one left out) }
     Lines.Add('');

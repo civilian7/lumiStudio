@@ -569,12 +569,13 @@ uses
   Win32.UI.Shell, Win32.Security, Win32.System.DataExchange, Win32.Graphics.Dwm, Win32.System.Console, Win32.Storage.FileSystem, System.CommandLine,
   Win32.UI.HiDpi, Win32.UI.Input, Win32.UI.Input.KeyboardAndMouse, Win32.UI.Accessibility, Win32.System.Com, Win32.System.Threading, Win32.Graphics.Gdi, Win32.Storage.Xps, Win32.System.LibraryLoader, Win32.System.Registry, Win32.Macros, Vcl.FormFile, Vcl.ActionList,
   Vcl.Automation,  { linked with every form: answers UI Automation clients }
-  Win32.UI.Controls, Win32.System.Diagnostics.Debug, Vcl.Clipbrd, System.ExceptionReport;
+  Win32.UI.Controls, Win32.System.Diagnostics.Debug, Vcl.Clipbrd, System.ExceptionReport, System.StackWalk;
 
 resourcestring
   SErrorTitle = '오류';
   SErrorWhere = '위치: %s';
   SErrorNoPlace = '위치: 줄 정보가 없는 코드 (%s)';
+  SErrorNoDebugInfo = '디버그 정보 없이 빌드됨: %s';
   SErrorContinue = '계속';
   SErrorQuit = '프로그램 끝내기';
   SErrorClose = '닫기';
@@ -2996,9 +2997,11 @@ begin
           Result := Trim(string(BackTraceStrFunc(AFrame)));
       end;
     Frames.Add(FrameText(RaisedAt));
-    for var Index := 0 to AFrameCount - 1 do
+    var Addresses: TArray<CodePointer> := [RaisedAt];
+    for var Index := 0 to SCWithoutStartFrames(AFrames, AFrameCount) - 1 do
     begin
       var Frame := AFrames[Index];
+      Addresses := Addresses + [Frame];
       Frames.Add(FrameText(Frame));
       if Place = '' then
         Place := ErrorPlace(Frame);
@@ -3008,6 +3011,10 @@ begin
     var Where := if Place <> '' then Format(SErrorWhere, [Place]) else
       Format(SErrorNoPlace, [ExtractFileName(ParamStr(0)) + ' $' + HexStr(AAddress)]);
     var Kind := if E is Exception then string(E.ClassName) + ': ' + Exception(E).Message else string(E.ClassName);
+    { why the stack has no lines: said, so that a list of addresses is not taken for the whole truth }
+    var Unknown := ModulesWithoutLines(Addresses);
+    if Length(Unknown) > 0 then
+      Kind := Kind + sLineBreak + Format(SErrorNoDebugInfo, [string.Join(', ', Unknown)]);
     GErrorReportText := Cause + sLineBreak + Where + sLineBreak + sLineBreak + Kind + sLineBreak +
       Frames.Text + sLineBreak + ParamStr(0) + sLineBreak + DateTimeToStr(Now);
     { kept too: errors.log in the application's logs folder (TAppInfo.Paths.Logs), the newest at the end (the last

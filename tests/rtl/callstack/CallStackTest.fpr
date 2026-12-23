@@ -1,0 +1,15 @@
+program CallStackTest;
+
+{ What a call stack is shown as: without the frames that only started the program, and saying what has no lines. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  CallStackTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.

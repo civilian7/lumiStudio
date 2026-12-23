@@ -105,6 +105,19 @@ procedure SCStackWalkPreload;
 /// <returns>RtlCaptureContext 해석·호출에 성공하면 True.</returns>
 function SCCaptureCurrentContext(out AContext: TContext): Boolean;
 
+/// <summary>
+///   호출 스택에서 프로그램이나 스레드를 <b>시작하기만 한</b> 바깥쪽 프레임을 뺀 개수입니다
+///   (<c>RtlUserThreadStart</c>·<c>BaseThreadInitThunk</c>, 실행 파일의 진입점과 그것이 거치는 RTL 둘).
+/// </summary>
+/// <remarks>
+///   주의: 이름이 아니라 모듈과 진입점 주소로 가린다 — 디버그 정보가 없는 프로그램에서도 같은 것을 빼야 한다.
+///   모두 그런 프레임이면(기다리기만 하는 스레드) 원래 개수를 돌려준다.
+/// </remarks>
+/// <param name="AFrames">반환 주소들. 안쪽(부른 곳에 가까운 쪽)이 먼저다.</param>
+/// <param name="ACount">프레임 수.</param>
+/// <returns>앞에서부터 남길 개수.</returns>
+function SCWithoutStartFrames(AFrames: PCodePointer; ACount: Integer): Integer;
+
 implementation
 
 { 읽기 전에 그 주소가 커밋된 읽기 가능 페이지인지 확인한다. 손상된 스택에서 임의 주소를
@@ -387,6 +400,52 @@ procedure SCStackWalkPreload;
 begin
   LoadUnwindApi;
   LoadCaptureContextApi;
+end;
+
+function ModuleAt(AAddress: CodePointer): HMODULE;
+begin
+  Result := 0;
+  if not GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS or GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+    PWideChar(AAddress), Result) then
+    Result := 0;
+end;
+
+{ in the function the program's file names as its entry point }
+function IsInEntryPoint(AAddress: CodePointer): Boolean;
+begin
+  Result := False;
+  LoadUnwindApi;
+  var Module := GetModuleHandle(nil);
+  if not Assigned(GLookupFn) or (ModuleAt(AAddress) <> Module) then
+    Exit;
+  var ImageBase: UInt64 := 0;
+  var FunctionEntry := GLookupFn(UInt64(AAddress) - 1, ImageBase, nil);
+  if FunctionEntry = nil then
+    Exit;
+  { IMAGE_NT_HEADERS64: AddressOfEntryPoint is 16 bytes into the optional header, which follows 24 }
+  var NtHeaders := PByte(Module) + PInteger(PByte(Module) + $3C)^;
+  Result := PCardinal(FunctionEntry)^ = PCardinal(NtHeaders + 24 + 16)^;
+end;
+
+function SCWithoutStartFrames(AFrames: PCodePointer; ACount: Integer): Integer;
+const
+  { the entry point, Exe_entry and main_wrapper: the way to the program's own begin }
+  ProgramStartFrames = 3;
+begin
+  Result := ACount;
+  var Kernel := GetModuleHandle('kernel32.dll');
+  var NtDll := GetModuleHandle('ntdll.dll');
+  while Result > 0 do
+  begin
+    var Module := ModuleAt(AFrames[Result - 1]);
+    if (Module = 0) or ((Module <> Kernel) and (Module <> NtDll)) then
+      Break;
+    Dec(Result);
+  end;
+  if (Result > ProgramStartFrames) and IsInEntryPoint(AFrames[Result - 1]) then
+    Dec(Result, ProgramStartFrames);
+  if Result = 0 then
+    Result := ACount;
 end;
 
 function SCCollectFrames(AContext: PContext; out AFrames: TStackWalkFrames): Boolean;
