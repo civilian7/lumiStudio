@@ -198,7 +198,12 @@ type
   public
     procedure AfterConstruction; override;
   end;
-  TWinFrame = class(TCustomFrame);
+  TWinFrame = class(TCustomFrame)
+  published
+    { what holds the frame may show it: a shell's tab }
+    property Caption;
+    property Padding;
+  end;
   TCustomFrameClass = class of TCustomFrame;
   TCustomWinFormClass = class of TCustomWinForm;
   TWinFormClass = class of TWinForm;

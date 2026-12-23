@@ -1,9 +1,10 @@
 format 1
 
 form HomeScreen: THomeScreen {
-  Bounds = (0, 0, 640, 480)
+  Height = 480
+  Caption = "$(home)"
   TitleLabel: TLabel {
-    Bounds = (20, 20, 400, 24)
+    Bounds = (20, 20, 56, 15)
     Caption = "$(home)"
   }
 }

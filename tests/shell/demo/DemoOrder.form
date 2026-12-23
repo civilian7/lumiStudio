@@ -1,14 +1,14 @@
 format 1
 
 form OrderScreen: TOrderScreen {
-  Bounds = (0, 0, 480, 320)
+  Width = 480
+  Height = 320
   TitleLabel: TLabel {
-    Bounds = (16, 16, 200, 24)
+    Bounds = (16, 16, 63, 15)
     Caption = "처방 입력"
   }
   PatientEdit: TEdit {
-    Bounds = (16, 48, 240, 28)
-    TabOrder = 0
+    Bounds = (16, 48, 240, 24)
   }
   NoteMemo: TMemo {
     Bounds = (16, 88, 440, 200)

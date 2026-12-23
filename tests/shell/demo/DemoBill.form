@@ -1,9 +1,10 @@
 format 1
 
 form BillScreen: TBillScreen {
-  Bounds = (0, 0, 480, 320)
+  Width = 480
+  Height = 320
   TitleLabel: TLabel {
-    Bounds = (16, 16, 200, 24)
+    Bounds = (16, 16, 34, 15)
     Caption = "수납"
   }
 }

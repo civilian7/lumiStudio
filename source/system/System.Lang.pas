@@ -909,6 +909,8 @@ begin
 
   var LBuiltin: TBuiltinLang;
   LBuiltin.Code := ALangCode;
+  { 등록한 유닛의 상수다: 그 패키지가 내려간 뒤에도 남으므로 제 사본을 쥔다 }
+  UniqueString(LBuiltin.Code);
   LBuiltin.Text := TEncoding.UTF8.GetString(LBytes);
   if (LBuiltin.Text <> '') and (LBuiltin.Text[1] = #$FEFF) then
   begin

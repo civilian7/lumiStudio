@@ -594,6 +594,18 @@ design_checks = design.get('checks', [])
 check(run.returncode == 0 and design.get('ok'), 'design host: lumidesign check',
       f'{sum(c["pass"] for c in design_checks)}/{len(design_checks)} checks')
 
+# 5b. it ends clean with every design package loaded and unloaded again: a text a package registered (System.Lang)
+#     was still that package's memory, and the exit faulted
+#     (the crash report's window waits: no end in time)
+try:
+    run = subprocess.run([str(ROOT / 'bin' / 'lumidesign.exe'), 'fmt', '--check',
+                          str(ROOT / 'tests' / 'shell' / 'units' / 'AddressFrame.form')],
+                         capture_output=True, timeout=60, creationflags=FLAGS)
+    ended, detail = run.returncode == 0, (run.stdout + run.stderr).decode('utf-8', errors='replace').strip()[-300:]
+except subprocess.TimeoutExpired:
+    ended, detail = False, 'it did not end'
+check(ended, 'design host: lumidesign fmt ends clean', detail)
+
 # 6. an intermittent failure is a failure: run the self-test again
 if RUN_CUSTOMERS:
     run = subprocess.run(['pwsh', '-NoProfile', '-File', str(ROOT / 'tests' / 'stress.ps1'), '-Runs', '3'],

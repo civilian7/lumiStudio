@@ -41,6 +41,7 @@ begin
   try
     CheckFrame(Frame);
     AssertEquals('its width', 240, Frame.Width);
+    AssertEquals('its caption, a tab''s title', 'Address', Frame.Caption);
   finally
     Frame.Free;
   end;
