@@ -44,6 +44,8 @@ function MakePoint(AX, AY: Integer): TPoint2;
 function MakeTriple(ABase: Integer): TTriple;
 function PointSum(const APoint: TPoint2): Integer;
 function TripleSum(const ATriple: TTriple): Integer;
+{ the same size by reference: the variable is changed }
+function MoveBy(var APoint: TPoint2; ABy: Integer): Integer;
 { a string result of a routine that is not a method }
 function Greeting(const AName: string; ATimes: Integer): string;
 { what COM raises inside itself and handles (RPC_E_CANTCALLOUT_ININPUTSYNCCALL), as UI Automation makes it do }
@@ -134,6 +136,12 @@ begin
   Result := APoint.X + APoint.Y;
 end;
 
+function MoveBy(var APoint: TPoint2; ABy: Integer): Integer;
+begin
+  Inc(APoint.X, ABy);
+  Result := APoint.X;
+end;
+
 function TripleSum(const ATriple: TTriple): Integer;
 begin
   Result := ATriple.X + ATriple.Y + ATriple.Z;
@@ -204,7 +212,7 @@ begin
   List[1] := 6;
   Inc(Counter);
   Bump(Count, 0);
-  Counter := Counter + Failing(0) + Slow(0) + Trunc(Scaled(1, 1) + Mixed(0, 0, 0, 0, 0)) + MakePoint(0, 0).X + MakeTriple(0).X + PointSum(Point) + TripleSum(MakeTriple(0)) + Length(Greeting('', 0)) + Box.Area(0) + Length(Box.Caption('')) + Trunc(Box.Half) + Box.Doubled + WeightedSum(0, 0, 0, 0, 0);
+  Counter := Counter + Failing(0) + Slow(0) + Trunc(Scaled(1, 1) + Mixed(0, 0, 0, 0, 0)) + MakePoint(0, 0).X + MakeTriple(0).X + PointSum(Point) + MoveBy(Point, 0) + TripleSum(MakeTriple(0)) + Length(Greeting('', 0)) + Box.Area(0) + Length(Box.Caption('')) + Trunc(Box.Half) + Box.Doubled + WeightedSum(0, 0, 0, 0, 0);
   Box.Free;
   Strings.Free;
   Items.Free;

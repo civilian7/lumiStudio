@@ -1400,13 +1400,15 @@ begin
     else if SameText(Part, 'False') or SameText(Part, 'nil') then
       IsLiteral := True;
 
-    { a record of 1, 2, 4 or 8 bytes: const passes it in a register, var its address, and the debug information
-      says "by reference" for both (docs\compiler-backlog.md) - a wrong guess would let the routine write anywhere }
-    if ByReference(Parameters[Index]) and (ParameterBase >= 0) and (FEntries[ParameterBase].Tag in [TagStructure, TagArray]) and
-      (FEntries[ParameterBase].ByteSize in [1, 2, 4, 8]) then
+    { a record or an array not said to be by reference: of 1, 2, 4 or 8 bytes it goes in a register, as const too;
+      a larger one is a copy the routine makes of what the address it is given points to }
+    if not ByReference(Parameters[Index]) and (ParameterBase >= 0) and
+      (FEntries[ParameterBase].Tag in [TagStructure, TagArray]) and
+      (IsLiteral or not (FEntries[ParameterBase].ByteSize in [1, 2, 4, 8])) then
     begin
-      AError := Format('argument %d: a record of %d bytes is not supported (the debug information does not tell ' +
-        'var from const)', [Index + 1, FEntries[ParameterBase].ByteSize]);
+      AError := if IsLiteral then Format('argument %d: a variable (it is a record or an array)', [Index + 1])
+        else Format('argument %d: a record of %d bytes passed by value is not supported', [Index + 1,
+          FEntries[ParameterBase].ByteSize]);
       Exit;
     end;
     if ByReference(Parameters[Index]) then
