@@ -342,8 +342,12 @@ A project whose `.lumiproj` names a server's configuration, `"server": "config/s
   `versionInfo`. `package.files` go into `services\`, `package.exclude` and `package.loads` work as for a program, `sign`
   signs the files before the manifest is written. There is no installer. On the server:
   `releases\<version>\lumiserver.exe supervise config\server.json --installation .`; a release whose files are not
-  those of its manifest does not start. For another version copy its folder into `releases\`, write its name into
-  `current.txt` and `lumiserverctl restart`. The `config\server.json` on the server is its own: leave it there.
+  those of its manifest does not start. For another version copy its folder into `releases\` and
+  `lumiserverctl release use <version>` (or History in the console): it is compared with its manifest and checked with
+  the configuration by its own lumiserver before the server stops, and when it does not come up the one of before runs
+  again. `release list` shows them, `rollback` takes the last change back. Changing a service there makes a release of
+  its own, `1.2.0+1`; releases nobody needs any more are deleted by hand. The supervisor and the console stay those of
+  the release they were started from until they are started again. The `config\server.json` on the server is its own: leave it there.
 - Tools > Service Routes lists the routes; a double click goes to where one is registered, and Open in API Client makes a
   request of each.
 

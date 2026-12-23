@@ -1,5 +1,6 @@
 // The pages of the console in a browser: an empty installation gets a database and a service with clicks alone.
 // Run: node tests/server/console_pages.mjs   (after run_console.py, which builds what is served)
+// With --releases (after run_release.py) the same in an installation with releases, and one of them chosen.
 // Edge without a window and with a profile of its own; pictures in out/tests/server/pages. Last line: PAGES OK.
 import { spawn, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -8,7 +9,8 @@ import path from 'node:path';
 
 const ROOT = path.resolve(import.meta.dirname, '..', '..');
 const OUT = path.join(ROOT, 'out', 'tests', 'server');
-const WORK = path.join(OUT, 'pages');
+const HAS_RELEASES = process.argv.includes('--releases');
+const WORK = path.join(OUT, HAS_RELEASES ? 'pages-releases' : 'pages');
 const EDGE = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
 const failures = [];
 const wait = time => new Promise(resolve => setTimeout(resolve, time));
@@ -19,9 +21,15 @@ for (const folder of ['config', 'services', 'incoming']) fs.mkdirSync(path.join(
 const config = path.join(WORK, 'config', 'server.json');
 fs.writeFileSync(path.join(WORK, 'config', 'console.json'), '{"port": 0, "title": "ERP"}');
 fs.copyFileSync(path.join(OUT, 'notes', 'notes.fpl'), path.join(WORK, 'incoming', 'notes.fpl'));
+if (HAS_RELEASES) {
+  for (const name of ['1.0', '1.1']) fs.cpSync(path.join(OUT, 'release', 'console-installation', 'releases', name), path.join(WORK, 'releases', name), { recursive: true });
+  fs.writeFileSync(path.join(WORK, 'current.txt'), '1.0');
+}
+const program = HAS_RELEASES ? path.join(WORK, 'releases', '1.0', 'lumiserver.exe') : path.join(ROOT, 'bin', 'lumiserver.exe');
+const place = HAS_RELEASES ? ['--installation', WORK] : ['--services', path.join(WORK, 'services')];
 const environment = { ...process.env, PATH: path.join(ROOT, 'bin') + ';' + process.env.PATH };
 const log = fs.openSync(path.join(WORK, 'output.txt'), 'w');
-const supervisor = spawn(path.join(ROOT, 'bin', 'lumiserver.exe'), ['supervise', config, '--services', path.join(WORK, 'services')], { stdio: ['ignore', log, log], env: environment });
+const supervisor = spawn(program, ['supervise', config, ...place], { stdio: ['ignore', log, log], env: environment });
 const control = (...words) => execFileSync(path.join(ROOT, 'bin', 'lumiserverctl.exe'), [...words, '--config', config, '--json'], { env: environment, encoding: 'utf8' });
 const freePort = () => new Promise(resolve => { const server = net.createServer().listen(0, '127.0.0.1', () => { const { port } = server.address(); server.close(() => resolve(port)); }); });
 
@@ -137,7 +145,15 @@ try {
   await until(`[...document.querySelectorAll('main .number')].some(one => one.textContent === '12')`, 'the counts go on by themselves');
   await picture('routes');
   for (const [label, name] of [['개요', 'overview'], ['로그', 'log'], ['변경 기록', 'history']]) {
-    await click(label); await until(`document.querySelector('main h2')?.textContent === ${text(label)}`, name); await picture(name);
+    await click(label); await until(`[...document.querySelectorAll('main h2')].some(one => one.textContent === ${text(label)})`, name); await picture(name);
+  }
+  if (HAS_RELEASES) {
+    const rows = `[...document.querySelector('main table').querySelectorAll('tbody tr')].map(row => row.innerText.replace(/\\s+/g, ' ').trim()).join('|')`;
+    check(await run(rows) === '1.0 이 판으로|1.0+1 실행 중|1.1 이 판으로', 'the releases', await run(rows));
+    await click('이 판으로'); await click('적용하고 다시 시작');
+    await until(`document.querySelector('dialog')?.innerText.includes('notes.fpl')`, 'one without the package of a service is refused');
+    await picture('refused'); await click('닫기');
+    check(await run(rows).then(text => text.includes('1.0+1 실행 중')), 'the one that runs stays');
   }
   await click('개요'); await dark(true); await wait(4500); await picture('overview-dark');
   await click('English');

@@ -25,7 +25,7 @@ WORK = base.WORK = supervisor.WORK = admin.WORK = base.OUT / 'console'
 class Console:
     """an installation under a supervisor of this test's own, and a page that has come in"""
 
-    def __init__(self, name, config=None, console=None, server=base.SERVER):
+    def __init__(self, name, config=None, console=None, server=base.SERVER, installation=None):
         self.folder = WORK / name
         self.services = self.folder / 'services'
         self.incoming = self.folder / 'incoming'
@@ -37,7 +37,7 @@ class Console:
         (self.config.parent / 'console.json').write_text(json.dumps({'port': 0, **(console or {})}), encoding='utf-8')
         self.output = self.folder / 'output.txt'
         with open(self.output, 'wb') as output:
-            self.process = subprocess.Popen([str(server), 'supervise', str(self.config), '--services', str(self.services)],
+            self.process = subprocess.Popen([str(server), 'supervise', str(self.config), *(['--installation', str(installation)] if installation else ['--services', str(self.services)])],
                                             stdout=output, stderr=subprocess.STDOUT, env=base.ENVIRONMENT, cwd=self.folder,
                                             creationflags=subprocess.CREATE_NEW_PROCESS_GROUP)
         self.token = ''

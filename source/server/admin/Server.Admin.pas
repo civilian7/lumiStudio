@@ -89,9 +89,12 @@ type
     { the build of the service there is, against ANew }
     procedure CompareService(const APackage, AName: string; ANew: TJsonObject);
     { AText as a change, with the folder to come when packages come or go }
+    { the release that is to come; refused when it is not in order }
+    procedure ChooseRelease(const AName: string);
     function PrepareDraft(const AText: string; const APackages: TArray<string>): TChange;
   public
-    { AServicesFolder: '' for the supervisor's, or the one beside this program }
+    { AServicesFolder: of the services, or an installation with releases; '' for the supervisor's, or the one this
+      program is in }
     constructor Create(const AConfigFile, AServicesFolder: string);
     destructor Destroy; override;
 
@@ -129,6 +132,10 @@ type
 
     { a whole configuration, and with AFolder a whole folder of services }
     procedure ApplyFile(const AFileName, AFolder: string);
+    { an installation's releases: "releases" with name, current and complete. The caller's to free }
+    function Releases: TJsonObject;
+    { runs a release that is there, with the configuration as it is }
+    procedure UseRelease(const AName: string);
     { back to a configuration of the history; '' takes the last change back, its services as well }
     procedure Rollback(const AStamp: string);
 
@@ -165,6 +172,7 @@ uses
   Server.Config,
   Server.Control,
   Server.Inspection,
+  Server.Releases,
   Server.Secrets,
   Server.Supervisor,
   Server.Admin.Log;
@@ -207,10 +215,15 @@ begin
   if (Folder = '') and HasSupervisor then
   begin
     var Answer := autofree Status;
-    Folder := Answer.S['services'];
+    Folder := if Answer.Contains('installation') then Answer.S['installation'] else Answer.S['services'];
   end;
   if Folder = '' then
-    Folder := ExtractFilePath(ParamStr(0)) + 'services';
+  begin
+    { <installation>\releases\<name>\lumiserverctl.exe }
+    Folder := ExpandFileName(ExtractFilePath(ParamStr(0)) + '..\..');
+    if not IsInstallation(Folder) then
+      Folder := ExtractFilePath(ParamStr(0)) + 'services';
+  end;
   FServices := TServicesFolder.Create(ExpandFileName(Folder));
 end;
 
@@ -400,12 +413,16 @@ begin
   if not HasSupervisor then
   begin
     var Folder := if AQuestion.B['next'] then FServices.Next else FServices.Current;
+    var ProgramFile := FServices.ProgramFile(AQuestion.B['next']);
     var FileName := AQuestion.S['file'];
     if AQuestion.S['command'] = 'describe' then
-      Exit(InspectPackage(TPath.Combine(Folder, FileName), Folder));
-    Exit(InspectConfig(TPath.Combine(ExtractFilePath(FConfigFile), FileName), Folder, AQuestion.B['databases']));
+      Exit(InspectPackage(TPath.Combine(Folder, FileName), Folder, ProgramFile));
+    Exit(InspectConfig(TPath.Combine(ExtractFilePath(FConfigFile), FileName), Folder, AQuestion.B['databases'],
+      ProgramFile));
   end;
 
+  if AQuestion.B['next'] and (FServices.Installation <> '') then
+    AQuestion.S['release'] := FServices.NextRelease;
   var Answer := autofree AskSupervisor(FConfigFile, AQuestion, InspectMs);
   if Answer = nil then
     raise Exception.Create('the supervisor does not answer');
@@ -528,6 +545,8 @@ begin
   { the configuration before it }
   Entry.S['before'] := AStamp;
   Entry.B['services'] := AChange.HasServices;
+  if AChange.HasServices and (FServices.Installation <> '') then
+    Entry.S['release'] := FServices.ReleaseBefore;
   { what a rollback can take back: a secret is not kept anywhere }
   Entry.B['configuration'] := AChange.SecretName = '';
   FHistory.AddChange(Entry);
@@ -672,7 +691,7 @@ begin
   if AChange.SecretName <> '' then
     Paths := Paths + ['secret ' + AChange.SecretName];
   if AChange.HasServices then
-    Paths := Paths + ['the services folder'];
+    Paths := Paths + [if FServices.Installation <> '' then 'release ' + FServices.NextRelease else 'the services folder'];
   for var Path in Paths do
     FReport.A['changed'].Add(Path);
   if Length(Paths) = 0 then
@@ -699,6 +718,8 @@ begin
     end;
     if ReadText <> Text then
       raise ERefusedChange.CreateFmt('%s was changed by somebody else meanwhile', [FConfigFile]);
+    if AChange.HasServices then
+      FServices.Seal;
     PutInPlace(AChange, Text, Paths);
   finally
     { nothing to do after a change that was made }
@@ -1008,6 +1029,42 @@ begin
     end);
 end;
 
+function TServerAdmin.Releases: TJsonObject;
+begin
+  if FServices.Installation = '' then
+    raise ERefusedChange.Create('this server has no releases: it was started without --installation');
+  Result := TJsonObject.Create;
+  FServices.ListReleases(Result.A['releases']);
+end;
+
+procedure TServerAdmin.ChooseRelease(const AName: string);
+begin
+  var Fault := FServices.Choose(AName);
+  if Fault <> '' then
+    raise ERefusedChange.CreateFmt('release %s: %s', [AName, Fault]);
+end;
+
+procedure TServerAdmin.UseRelease(const AName: string);
+begin
+  Change('release use ' + AName,
+    procedure
+    begin
+      if FServices.Installation = '' then
+        raise ERefusedChange.Create('this server has no releases: it was started without --installation');
+      if SameText(AName, CurrentRelease(FServices.Installation)) then
+      begin
+        FReport.S['result'] := ResultDone;
+        FReport.S['server'] := 'nothing to change';
+        Exit;
+      end;
+      ChooseRelease(AName);
+      var Coming := Default(TChange);
+      Coming.Text := ReadText;
+      Coming.HasServices := True;
+      Apply(Coming);
+    end);
+end;
+
 procedure TServerAdmin.Rollback(const AStamp: string);
 begin
   Change('rollback' + (if AStamp = '' then '' else ' ' + AStamp),
@@ -1028,7 +1085,9 @@ begin
           raise ERefusedChange.Create('there is no change to take back');
         Coming.Text := if Last.S['before'] = '' then EmptyConfig else FHistory.TextOf(Last.S['before']);
         Coming.HasServices := Last.B['services'];
-        if Coming.HasServices then
+        if Coming.HasServices and (FServices.Installation <> '') then
+          ChooseRelease(Last.S['release'])
+        else if Coming.HasServices then
         begin
           if not DirectoryExists(FServices.Previous) then
             raise ERefusedChange.CreateFmt('the services of before are not in %s any more', [FServices.Previous]);

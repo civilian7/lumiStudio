@@ -29,6 +29,9 @@ function ReleaseFolder(const AInstallation, AName: string): string;
 { '' when the folder is what its manifest says, else what is not }
 function FindReleaseFault(const AFolder: string): string;
 
+{ the last thing done to a release: signing a file afterwards changes it }
+procedure WriteReleaseManifest(const AFolder, AName: string);
+
 implementation
 
 {$REGION 'uses'}
@@ -113,6 +116,27 @@ begin
     on E: Exception do
       Result := E.Message;
   end;
+end;
+
+procedure AddHashes(const ARoot, AFolder: string; AFiles: TJsonObject);
+begin
+  for var FileName in TDirectory.GetFiles(AFolder) do
+  begin
+    var Name := FileName.Substring(Length(ARoot)).Replace('\', '/');
+    if not SameText(Name, ReleaseManifest) then
+      AFiles.S[Name] := THashSHA2.GetHashStringFromFile(FileName).ToLower;
+  end;
+  for var Folder in TDirectory.GetDirectories(AFolder) do
+    AddHashes(ARoot, Folder, AFiles);
+end;
+
+procedure WriteReleaseManifest(const AFolder, AName: string);
+begin
+  var Root := IncludeTrailingPathDelimiter(AFolder);
+  var Manifest := autofree TJsonObject.Create;
+  Manifest.S['release'] := AName;
+  AddHashes(Root, ExcludeTrailingPathDelimiter(AFolder), Manifest.O['files']);
+  TFile.WriteAllBytes(Root + ReleaseManifest, TEncoding.UTF8.GetBytes(Manifest.ToJSON(False)));
 end;
 
 end.

@@ -23,6 +23,7 @@ type
   { the administration's web pages, which are in a package of their own: a server without it has none }
   TSupervisorConsole = class
   public
+    { AServicesFolder: the installation for a server with releases }
     constructor Create(const AConfigFile, AServicesFolder: string); virtual;
     { an address that lets AUser in, once and soon }
     function NewAddress(const AUser: string): string; virtual; abstract;
@@ -215,7 +216,7 @@ begin
     if Fault <> '' then
       raise Exception.Create(Fault);
     if ConsoleClass <> nil then
-      FConsole := ConsoleClass.Create(FConfigFile, Services);
+      FConsole := ConsoleClass.Create(FConfigFile, if FInstallation <> '' then FInstallation else Services);
   except
     on E: Exception do
       TLog.Instance.Error('there is no console: ' + E.Message, LogTag);
@@ -286,9 +287,20 @@ begin
   if (FileName = '') or (FileName <> ExtractFileName(FileName)) or FileName.Contains(':') then
     raise EArgumentException.Create('"file" must be a name without a path');
   var Folder := ExcludeTrailingPathDelimiter(Services) + (if AQuestion.B['next'] then NextFolder else '');
+  var ProgramFile := '';
+  if FInstallation <> '' then
+  begin
+    { a release is looked at by its own program }
+    var Name := AQuestion.S['release'];
+    var Release := ReleaseFolder(FInstallation, if Name <> '' then Name else CurrentRelease(FInstallation));
+    ProgramFile := TPath.Combine(Release, ServerProgram);
+    Folder := TPath.Combine(Release, ReleaseServices);
+  end;
 
-  var Report := autofree (if ACommand = 'describe' then InspectPackage(TPath.Combine(Folder, FileName), Folder)
-    else InspectConfig(TPath.Combine(ExtractFilePath(FConfigFile), FileName), Folder, AQuestion.B['databases']));
+  var Report := autofree (if ACommand = 'describe' then
+    InspectPackage(TPath.Combine(Folder, FileName), Folder, ProgramFile)
+    else InspectConfig(TPath.Combine(ExtractFilePath(FConfigFile), FileName), Folder, AQuestion.B['databases'],
+      ProgramFile));
   AAnswer.O['report'].Assign(Report);
 end;
 

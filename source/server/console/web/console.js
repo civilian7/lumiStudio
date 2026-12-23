@@ -290,7 +290,7 @@ async function watchJob() {
   await loadDraft();
   served = null;
   const { report } = job;
-  if (report.result === 'done' && !report.warnings?.length) notify(t(job.action === 'apply' || job.action === 'rollback' ? 'done' : stateText()[0]));
+  if (report.result === 'done' && !report.warnings?.length) notify(t(['apply', 'rollback', 'release'].includes(job.action) ? 'done' : stateText()[0]));
   else showReport(report);
   await openSection(section);
 }
@@ -542,11 +542,15 @@ async function renderLog() {
 // ---- history
 
 async function renderHistory() {
-  const { changes } = await api('GET', 'history');
+  const [{ changes }, { releases }] = await Promise.all([api('GET', 'history'), api('GET', 'releases')]);
   if (section !== 'history') return;
   const canUndo = changes.some(change => change.result === 'done' && change.configuration);
   const back = (question, body) => ask(question, 'applyNow', () => startJob('rollback', body));
-  fill($('main'), head('history', canUndo && button('undoLast', async () => back(t('undoLast'), {}))),
+  const use = name => ask(`${name} — ${t('useRelease')}`, 'applyNow', () => startJob('release', { name }));
+  fill($('main'), releases.length ? [head('releases'), table([['name'], ['state'], ['']], releases.map(release => h('tr', {}, cell(release.name, 'mono'),
+    cell(release.current ? t('running') : release.complete ? '' : t('noManifest'), release.current ? 'good' : 'bad'),
+    cell(!release.current && release.complete && button('useRelease', async () => use(release.name))))))] : null,
+    head('history', canUndo && button('undoLast', async () => back(t('undoLast'), {}))),
     changes.length ? table([['time'], ['user'], ['action'], ['changed'], ['result'], ['']], changes.map(change => h('tr', {}, cell(when(change.time), 'whole'), cell(change.user), cell(change.action),
       cell((change.changed ?? []).join(', '), 'mono long'), cell(t(change.result), change.result === 'done' ? 'good' : 'bad'),
       cell(change.kept && button('backBefore', async () => back(`${when(change.time)} — ${t('backBefore')}`, { time: change.before })))))) : empty('noHistory'));
