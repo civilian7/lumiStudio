@@ -191,6 +191,10 @@ type
     { editor.pasteAsStrings: Paste Strings As: the text as a Pascal string expression in place of the selection (or at the caret), one undo step }
     function PasteAsStrings(ALine, AColumn, AStartLine, AStartColumn, AEndLine, AEndColumn: Integer; const AText,
       AStyle: WideString): WideString; safecall;
+    { editor.showInDesigner: Show in Designer: the component named at the caret (Button1, Self.Button1.Caption), or the one whose event the method at the caret handles, selected in the unit's form designer; result (found, name, class) }
+    procedure ShowInDesigner(ALine, AColumn: Integer); safecall;
+    { editor.pasteJsonAsTypes: Paste JSON as Types: Pascal record types for the JSON (System.JsonMapper's TJsonMapper.FromJson<TRoot> reads it), at the caret's line; the word type and System.JsonMapper in the uses clause are added when missing; result (names, text, rootIsArray) }
+    procedure PasteJsonAsTypes(ALine, AColumn: Integer; const AJson, AName: WideString; AInsert: WordBool); safecall;
     { editor.insertGuid: Delphi's Ctrl+Shift+G: a new GUID in place of the selection or at the caret, as ['(...)'] }
     function InsertGuid(ALine, AColumn: Integer; const AForm: WideString): WideString; safecall;
   end;
@@ -460,6 +464,11 @@ type
     { editor.pasteAsStrings: Paste Strings As: the text as a Pascal string expression in place of the selection (or at the caret), one undo step }
     function PasteAsStrings(const APath: WideString; ALine, AColumn, AStartLine, AStartColumn, AEndLine,
       AEndColumn: Integer; const AText, AStyle: WideString): WideString; safecall;
+    { editor.showInDesigner: Show in Designer: the component named at the caret (Button1, Self.Button1.Caption), or the one whose event the method at the caret handles, selected in the unit's form designer; result (found, name, class) }
+    procedure ShowInDesigner(const APath: WideString; ALine, AColumn: Integer); safecall;
+    { editor.pasteJsonAsTypes: Paste JSON as Types: Pascal record types for the JSON (System.JsonMapper's TJsonMapper.FromJson<TRoot> reads it), at the caret's line; the word type and System.JsonMapper in the uses clause are added when missing; result (names, text, rootIsArray) }
+    procedure PasteJsonAsTypes(const APath: WideString; ALine, AColumn: Integer; const AJson, AName: WideString;
+      AInsert: WordBool); safecall;
     { editor.insertGuid: Delphi's Ctrl+Shift+G: a new GUID in place of the selection or at the caret, as ['(...)'] }
     function InsertGuid(const APath: WideString; ALine, AColumn: Integer; const AForm: WideString): WideString;
       safecall;

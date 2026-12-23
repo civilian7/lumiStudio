@@ -28,7 +28,7 @@ type
 
 const
   { sorted by id }
-  Methods: array[0..676] of TApiMethod = (
+  Methods: array[0..678] of TApiMethod = (
     (Id: 'action.setEnabled'; Schema: '{"type":"object","properties":{"command":{"type":"string"},"enabled":{"type":"boolean"}},"required":' +
       '["command","enabled"]}'),
     (Id: 'action.setShortcut'; Schema: '{"type":"object","properties":{"command":{"type":"string"},"shortcut":{"type":"string","description"' +
@@ -320,6 +320,12 @@ const
       'xt":{"type":"string","description":"none: the clipboard''s"},"style":{"type":"string","enum":["lines"' +
       ',"multiline"],"description":"lines (default): ''a'' + sLineBreak + ''b''; multiline: one triple-quoted s' +
       'tring"}}}'),
+    (Id: 'editor.pasteJsonAsTypes'; Schema: '{"type":"object","properties":{"path":{"type":"string","description":"the file ('''' or none: the one ' +
+      'in front; one not open is opened)"},"line":{"type":"integer","description":"1-based; the caret put h' +
+      'ere first (none: where it is)"},"column":{"type":"integer","description":"1-based"},"json":{"type":"' +
+      'string","description":"none: the clipboard''s"},"name":{"type":"string","description":"the outermost ' +
+      'type''s name (TRoot); none with the clipboard''s JSON: asked for in a window"},"insert":{"type":"boole' +
+      'an","description":"false: only the result''s text, no editor needed"}}}'),
     (Id: 'editor.peekDefinition'; Schema: ''),
     (Id: 'editor.previousChange'; Schema: '{"type":"object","properties":{"path":{"type":"string","description":"the file ('''' or none: the one ' +
       'in front; one not open is opened)"},"line":{"type":"integer","description":"1-based; the caret put h' +
@@ -355,6 +361,9 @@ const
       'eclaration, its /// lines or its body (none: the caret''s)"},"summary":{"type":"string"},"params":{"t' +
       'ype":"object","description":"parameter name -> its text"},"returns":{"type":"string"},"remarks":{"ty' +
       'pe":"string"}}}'),
+    (Id: 'editor.showInDesigner'; Schema: '{"type":"object","properties":{"path":{"type":"string","description":"the file ('''' or none: the one ' +
+      'in front; one not open is opened)"},"line":{"type":"integer","description":"1-based; the caret put h' +
+      'ere first (none: where it is)"},"column":{"type":"integer","description":"1-based"}}}'),
     (Id: 'editor.sortLines'; Schema: ''),
     (Id: 'editor.swapAssignment'; Schema: '{"type":"object","properties":{"path":{"type":"string","description":"the file ('''' or none: the one ' +
       'in front; one not open is opened)"},"line":{"type":"integer","description":"1-based; the caret put h' +

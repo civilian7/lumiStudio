@@ -1007,6 +1007,12 @@ resourcestring
   SEditorGoToVar = 'var 절로 가기';
   SEditorCopyStringsText = '문자열 리터럴의 텍스트 복사';
   SEditorPasteAsStrings = '문자열 리터럴로 붙여넣기';
+  SEditorPasteJson = 'JSON을 타입으로 붙여넣기';
+  SPasteJsonName = '타입 이름:';
+  SPasteJsonNone = '클립보드의 글을 JSON으로 읽을 수 없습니다: %s';
+  SPasteJsonDone = '%d개 타입을 넣었습니다: %s';
+  SEditorShowInDesigner = '디자이너에서 보기';
+  SShowInDesignerNone = '커서 위치에 이 폼의 컴포넌트가 없습니다';
   SEditorInsertGuid = 'GUID 넣기';
   SProjectDefaultOptions = '기본 옵션';
   SProjectBuildAllConfigurations = '모든 구성 빌드';
@@ -1220,7 +1226,7 @@ begin
 end;
 
 const
-  IdeStringItems: array[0..1184] of TResStringItem = (
+  IdeStringItems: array[0..1190] of TResStringItem = (
     (Res: @SRepositoryPlace; Name: 'SRepositoryPlace'),
     (Res: @SRepositoryShipped; Name: 'SRepositoryShipped'),
     (Res: @SRepositoryOwn; Name: 'SRepositoryOwn'),
@@ -2238,6 +2244,12 @@ const
     (Res: @SEditorGoToVar; Name: 'SEditorGoToVar'),
     (Res: @SEditorCopyStringsText; Name: 'SEditorCopyStringsText'),
     (Res: @SEditorPasteAsStrings; Name: 'SEditorPasteAsStrings'),
+    (Res: @SEditorPasteJson; Name: 'SEditorPasteJson'),
+    (Res: @SPasteJsonName; Name: 'SPasteJsonName'),
+    (Res: @SPasteJsonNone; Name: 'SPasteJsonNone'),
+    (Res: @SPasteJsonDone; Name: 'SPasteJsonDone'),
+    (Res: @SEditorShowInDesigner; Name: 'SEditorShowInDesigner'),
+    (Res: @SShowInDesignerNone; Name: 'SShowInDesignerNone'),
     (Res: @SEditorInsertGuid; Name: 'SEditorInsertGuid'),
     (Res: @SProjectDefaultOptions; Name: 'SProjectDefaultOptions'),
     (Res: @SProjectBuildAllConfigurations; Name: 'SProjectBuildAllConfigurations'),

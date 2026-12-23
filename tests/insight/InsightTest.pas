@@ -4,7 +4,8 @@ program InsightTest;
   "ok   <name>" or "FAIL <name>: <detail>"; the exit code is the number of failures. }
 
 uses
-  SysUtils, Classes, System.IOUtils, System.Generics.Collections, Insight.Lexer, Insight.Outline, Insight.Scopes;
+  SysUtils, Classes, System.IOUtils, System.Generics.Collections, Insight.Lexer, Insight.Outline, Insight.Scopes,
+  System.JsonMapper, Insight.JsonTypes, JsonSample;
 
 var
   Failures: Integer = 0;
@@ -299,6 +300,64 @@ begin
   WriteLn(Format('scan: %d files, %d lines, %d types, %d differ, %.0f ms', [Files, Lines, TypeCount, Differ, (Now - Started) * MSecsPerDay]));
 end;
 
+
+{ JsonSample.pas holds the types made of SampleJson: the text is compared with the unit, the unit reads the JSON }
+procedure CheckJsonTypes;
+const
+  SampleJson =
+    '{"id":3000000000,"order_no":"A-1","type":"web","total":12,"paid":true,"created":"2026-12-23T10:20:30+09:00",' +
+    '"due":"2026-12-31","memo":null,"tags":[],"주소":"서울","image":{"url":"a.png","size":[1,2]},"grid":[[1],[2,3]],' +
+    '"customer":{"name":"Kim","address":{"city":"Seoul"}},"supplier":{"name":"Lee","address":{"zip":"1"}},' +
+    '"items":[{"sku":"x","price":1},{"sku":null,"price":2.5,"shipped":""},{"shipped":"2026-12-24T00:00:00Z"}],' +
+    '"odd":[1,{"a":1}],"any":[1,"b"]}';
+
+  function Error(const AJson, AName: string): string;
+  begin
+    Result := '';
+    try
+      JsonToTypes(AJson, AName);
+    except
+      on E: Exception do
+        Result := E.ClassName;
+    end;
+  end;
+
+begin
+  var Made := JsonToTypes(SampleJson, 'TOrder');
+  var UnitText := TFile.ReadAllText(ExtractFilePath(ParamStr(0)) + '..\..\..\tests\insight\JsonSample.pas',
+    TEncoding.UTF8).Replace(#13#10, #10);
+  Check('json types: the sample unit', UnitText.Contains('type' + #10 + Made.Text.Replace(#13#10, #10) + #10 + 'implementation'),
+    Made.Text);
+  Check('json types: names', (string.Join(' ', Made.Names) = 'TOrderImage TOrderAddress TOrderCustomer TOrderSupplierAddress ' +
+    'TOrderSupplier TOrderItem TOrder') and Made.HasAttributes and not Made.RootIsArray, string.Join(' ', Made.Names));
+
+  var Order := TJsonMapper.FromJson<TOrder>(SampleJson);
+  Check('json types: read', (Order.Id = 3000000000) and (Order.OrderType = 'web') and (Order.Field10 = '서울') and
+    (Order.Memo = '') and (Order.Image.Size[1] = 2) and (Order.Grid[1][1] = 3) and (Order.Supplier.Address.Zip = '1') and
+    (Length(Order.Items) = 3) and (Order.Items[1].Price = 2.5) and (Order.Items[1].Shipped = 0) and
+    (Order.Items[2].Shipped > 0) and (Order.Any[1] = 'b'));
+  var Again := TJsonMapper.FromJson<TOrder>(TJsonMapper.ToJsonString<TOrder>(Order));
+  Check('json types: written and read', (Again.Created = Order.Created) and (Again.Due = '2026-12-31') and
+    (Again.Customer.Address.City = 'Seoul') and (Again.Grid[1][0] = 2));
+
+  var Rows := JsonToTypes('[{"Id":1},{"Id":2,"Index":"x"}]', 'TRow');
+  Check('json types: an array of objects', Rows.RootIsArray and Rows.HasAttributes and
+    (Rows.Text = '  TRow = record' + sLineBreak + '    Id: Integer;' + sLineBreak +
+    '    [JsonName(''Index'')] RowIndex: string;' + sLineBreak + '  end;' + sLineBreak), Rows.Text);
+  Check('json types: refused', (Error('[1,2]', 'TRow') = 'EJsonTypes') and (Error('{}', 'TRow') = 'EJsonTypes') and
+    (Error('{"a":1', 'TRow') = 'EJsonParserException') and (Error('{"a":1}', 'my row') = 'EJsonTypes'),
+    Error('[1,2]', 'TRow') + ' ' + Error('{}', 'TRow') + ' ' + Error('{"a":1', 'TRow') + ' ' + Error('{"a":1}', 'my row'));
+
+  { is the word type needed at a line }
+  const Places = 'unit U;'#10'interface'#10'type'#10'  TA = class;'#10'  TB = class(TObject)'#10'    procedure Go;'#10'  end;'#10 +
+    '  TC = reference to procedure;'#10'  TD = procedure of object;'#10'const'#10'  X = 1;'#10'implementation'#10'end.';
+  var Found := '';
+  for var Line := 1 to 13 do
+    if InTypeSection(Places, Line) then
+      Found := Found + IntToStr(Line) + ' ';
+  Check('json types: in a type section', Found = '4 5 8 9 10 ', Found);
+end;
+
 begin
   if (ParamCount = 2) and (ParamStr(1) = '--scopes') then
   begin
@@ -451,5 +510,6 @@ begin
     Big.Free;
   end;
   CheckScopes;
+  CheckJsonTypes;
   ExitCode := Failures;
 end.

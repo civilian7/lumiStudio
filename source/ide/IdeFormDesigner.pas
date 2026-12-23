@@ -203,6 +203,11 @@ type
     { a file saved in an editor: a style sheet (app.css, the design sheet) restyles the open designs }
     procedure FileSaved(const AFileName: string);
     procedure ToggleFormUnit;
+    { the component of the editor's form that its caret is on: the first name of what is written there (Button1 of
+      Self.Button1.Caption), else the one with the event that name handles (TForm1.Button1Click) }
+    function ComponentAt(AEditor: TCodeEditor; out AName, AClass: string): Boolean;
+    { the form's design in front with that component selected (shown as text: the caret on it) }
+    function ShowComponent(const AFormFile, AName: string): Boolean;
     { the design's selected component in the inspector (the form itself when none is) }
     procedure InspectSelection(ADesign: TDesign);
     { the tab's form shown as text (Alt+F12) and in front of its code: the design side, as Delphi's }
@@ -281,7 +286,7 @@ implementation
 uses
   System.IOUtils, System.StrUtils, System.UITypes, System.TypInfo, System.Async, Vcl.Styles, Vcl.Base.ExtCtrls, Vcl.IdeServices, Vcl.Buttons, System.Lang,
   Vcl.Commands, Vcl.ComboBox, System.RegularExpressions, System.Json, IdeShell, IdeStrings,
-  IdeMenus, IdeDesignApi, IdeFormSearch, Vcl.Controls, Vcl.BarBase;
+  IdeMenus, IdeDesignApi, IdeFormSearch, Vcl.Controls, Vcl.BarBase, System.Math, Insight.Lexer;
 {$ENDREGION}
 
 procedure SortByPosition(var AControls: TArray<Vcl.Base.Controls.TControl>);
@@ -2082,6 +2087,167 @@ procedure TIdeFormDesigner.InspectSelection(ADesign: TDesign);
 begin
   var Selected := ADesign.Designer.ComponentOf(ADesign.Designer.Selected);
   Shell.Inspector.Component := if Assigned(Selected) then Selected else ADesign.Surface;
+end;
+
+type
+  { one object of a form's text: its line (0-based) and the objects around it }
+  TFormObject = record
+    Name, ClassId: string;
+    Line: Integer;
+  end;
+
+{ the objects of a form's text, the form itself first; AHandler: that method's object in AHandled (-1 none) }
+function FormObjectsOf(const AText, AHandler: string; out AHandled: Integer): TArray<TFormObject>;
+begin
+  Result := nil;
+  AHandled := -1;
+  var Around: TArray<Integer> := nil;
+  var Lines := AText.Replace(#13#10, #10).Split([#10]);
+
+  for var I := 0 to High(Lines) do
+  begin
+    var LineText := Trim(Lines[I]);
+    if LineText.StartsWith('}') then
+      SetLength(Around, Max(0, Length(Around) - 1));
+
+    if LineText.EndsWith('{') then
+    begin
+      var Header := TRegEx.Match(LineText, '^(?:\w+\s+)?(\w+)\s*:\s*([\w.]+)[^=]*\{$');
+      var Inherits := TRegEx.Match(LineText, '^inherited\s+(\w+)\s*\{$');
+      if Header.Success or Inherits.Success then
+      begin
+        var Item: TFormObject;
+        Item.Name := if Header.Success then Header.Groups[1].Value else Inherits.Groups[1].Value;
+        Item.ClassId := if Header.Success then Header.Groups[2].Value else '';
+        Item.Line := I;
+        Result := Result + [Item];
+        Around := Around + [High(Result)];
+      end
+      else
+        { a value in braces: the object around it goes on }
+        Around := Around + [if Around = nil then -1 else Around[High(Around)]];
+      Continue;
+    end;
+
+    if (AHandler <> '') and (AHandled < 0) and (Around <> nil) then
+    begin
+      var Event := TRegEx.Match(LineText, '^On\w+\s*=\s*(\w+)$');
+      if Event.Success and SameText(Event.Groups[1].Value, AHandler) then
+        AHandled := Around[High(Around)];
+    end;
+  end;
+end;
+
+function TIdeFormDesigner.ComponentAt(AEditor: TCodeEditor; out AName, AClass: string): Boolean;
+begin
+  Result := False;
+  AName := '';
+  AClass := '';
+  if AEditor = nil then
+    Exit;
+  var FormFile := ChangeFileExt(Shell.ModuleApi.PathOf(AEditor), '.form');
+  var Text := '';
+  var Design: TDesign := nil;
+  for var Open in Designs do
+    if SameText(Open.FileName, FormFile) then
+      Design := Open;
+  if Assigned(Design) then
+    Text := FormText(Design)
+  else
+  if FileExists(FormFile) then
+    Text := TFile.ReadAllText(FormFile, TEncoding.UTF8);
+  if Text = '' then
+    Exit;
+
+  { the names with dots at the caret, outside strings and comments }
+  var Caret := AEditor.TextPosition;
+  var Chain: TArray<string> := nil;
+  var Tokens := Tokenize(AEditor.Text);
+  for var I := 0 to High(Tokens) do
+    if (Tokens[I].Kind = tkIdentifier) and (Tokens[I].Line = Caret.Line + 1) and (Tokens[I].Column <= Caret.Char) and
+      (Tokens[I].Column + Length(Tokens[I].Text) >= Caret.Char) then
+    begin
+      var First := I;
+      while (First >= 2) and Tokens[First - 1].IsWord('.') and (Tokens[First - 2].Kind = tkIdentifier) do
+        Dec(First, 2);
+      { part of what a call gives (Find(X).Caption): not the form's }
+      if (First >= 1) and Tokens[First - 1].IsWord('.') then
+        Exit;
+      while First <= I do
+      begin
+        Chain := Chain + [Tokens[First].Text];
+        Inc(First, 2);
+      end;
+      Break;
+    end;
+  if Chain = nil then
+    Exit;
+
+  var Handled := -1;
+  var Objects := FormObjectsOf(Text, '', Handled);
+  if Objects = nil then
+    Exit;
+  { Self., Form1. and TForm1. name the form }
+  var OfForm := False;
+  if (Length(Chain) > 1) and (SameText(Chain[0], 'Self') or SameText(Chain[0], Objects[0].Name) or
+    SameText(Chain[0], Objects[0].ClassId)) then
+  begin
+    Delete(Chain, 0, 1);
+    OfForm := True;
+  end;
+
+  var At := -1;
+  for var I := 0 to High(Objects) do
+    if (At < 0) and SameText(Objects[I].Name, Chain[0]) then
+      At := I;
+  if (At < 0) and ((Length(Chain) = 1) or OfForm) then
+  begin
+    FormObjectsOf(Text, Chain[0], Handled);
+    At := Handled;
+  end;
+  if At < 0 then
+    Exit;
+
+  AName := Objects[At].Name;
+  AClass := Objects[At].ClassId;
+  Result := True;
+end;
+
+function TIdeFormDesigner.ShowComponent(const AFormFile, AName: string): Boolean;
+begin
+  Result := False;
+  if not FileExists(AFormFile) then
+    Exit;
+  Shell.RecordPlace;
+  var Design := OpenDesign(AFormFile);
+  if Design = nil then
+    Exit;
+
+  if Assigned(Design.TextEditor) then
+  begin
+    var Handled := -1;
+    for var Item in FormObjectsOf(Design.TextEditor.Text, '', Handled) do
+      if SameText(Item.Name, AName) then
+      begin
+        Design.TextEditor.TextPosition := GetPosition(1, Item.Line);
+        Result := True;
+        Break;
+      end;
+    Exit;
+  end;
+
+  var Component := if SameText(Design.Surface.Name, AName) then TComponent(Design.Surface)
+    else Design.Surface.FindComponent(AName);
+  if Component = nil then
+    Exit;
+  Design.Designer.SelectComponent(Component);
+  InspectSelection(Design);
+  Shell.FillInstances;
+  { a data module's component may be out of sight }
+  var Tile := Design.Designer.TileOf(Component);
+  if Assigned(Tile) then
+    Design.Backdrop.ShowSurfacePlace(Tile.Left, Tile.Top, Tile.Width, Tile.Height + 16);
+  Result := True;
 end;
 
 procedure TIdeFormDesigner.ToggleFormUnit;

@@ -1701,6 +1701,58 @@
         }
       }
     },
+    "editor.pasteJsonAsTypes": {
+      "description": "Paste JSON as Types: Pascal record types for the JSON (System.JsonMapper's TJsonMapper.FromJson<TRoot> reads it), at the caret's line; the word type and System.JsonMapper in the uses clause are added when missing; result {names, text, rootIsArray}",
+      "args": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "the file ('' or none: the one in front; one not open is opened)"
+          },
+          "line": {
+            "type": "integer",
+            "description": "1-based; the caret put here first (none: where it is)"
+          },
+          "column": {
+            "type": "integer",
+            "description": "1-based"
+          },
+          "json": {
+            "type": "string",
+            "description": "none: the clipboard's"
+          },
+          "name": {
+            "type": "string",
+            "description": "the outermost type's name (TRoot); none with the clipboard's JSON: asked for in a window"
+          },
+          "insert": {
+            "type": "boolean",
+            "description": "false: only the result's text, no editor needed"
+          }
+        }
+      }
+    },
+    "editor.showInDesigner": {
+      "description": "Show in Designer: the component named at the caret (Button1, Self.Button1.Caption), or the one whose event the method at the caret handles, selected in the unit's form designer; result {found, name, class}",
+      "args": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "the file ('' or none: the one in front; one not open is opened)"
+          },
+          "line": {
+            "type": "integer",
+            "description": "1-based; the caret put here first (none: where it is)"
+          },
+          "column": {
+            "type": "integer",
+            "description": "1-based"
+          }
+        }
+      }
+    },
     "editor.insertGuid": {
       "description": "Delphi's Ctrl+Shift+G: a new GUID in place of the selection or at the caret, as ['{...}']",
       "args": {
@@ -1916,6 +1968,14 @@
         "editor.pasteAsStrings"
       ],
       [
+        "ShowInDesigner",
+        "editor.showInDesigner"
+      ],
+      [
+        "PasteJsonAsTypes",
+        "editor.pasteJsonAsTypes"
+      ],
+      [
         "InsertGuid",
         "editor.insertGuid"
       ]
@@ -2079,6 +2139,14 @@
         [
           "PasteAsStrings",
           "editor.pasteAsStrings"
+        ],
+        [
+          "ShowInDesigner",
+          "editor.showInDesigner"
+        ],
+        [
+          "PasteJsonAsTypes",
+          "editor.pasteJsonAsTypes"
         ],
         [
           "InsertGuid",

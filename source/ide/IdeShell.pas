@@ -8313,6 +8313,7 @@ begin
   var OnDeclaration := False;
   var HasFix := False;
   var OnFileName := False;
+  var OnComponent := False;
   if Assigned(AEditor) then
   begin
     Word := AEditor.WordAtTextPosition(AEditor.TextPosition);
@@ -8329,6 +8330,8 @@ begin
     var Caret := AEditor.TextPosition;
     var LineText := if Caret.Line < AEditor.Lines.Count then AEditor.Lines[Caret.Line] else '';
     OnFileName := TRegEx.IsMatch(LineText, '\{\$(I|INCLUDE)\s', [roIgnoreCase]) or (Word <> '');
+    var ComponentName, ComponentClass: string;
+    OnComponent := (Word <> '') and FormDesigner.ComponentAt(AEditor, ComponentName, ComponentClass);
   end;
   var OnSymbol := Word <> '';
   Result := function(ACommand: string): Boolean
@@ -8340,6 +8343,8 @@ begin
         (ACommand = 'search.callHierarchy') or (ACommand = 'search.typeHierarchy') or (ACommand = 'search.browseSymbol') or
         (ACommand = 'refactor.rename') or (ACommand = 'refactor.safeDelete') or (ACommand = 'refactor.changeParams') then
         Result := OnSymbol
+      else if ACommand = 'editor.showInDesigner' then
+        Result := OnComponent
       else if ACommand = 'edit.quickFix' then
         Result := HasFix
       else if ACommand = 'editor.openFileAtCursor' then
@@ -8372,7 +8377,7 @@ begin
   if Testing.TestAtCaret(ActiveEditor) <> '' then
     Result := Result + ['run.testAtCursor', 'run.debugTestAtCursor', '-'];
   Result := Result + ['edit.quickFix', '-',
-    '>' + SRes(@SMenuGoTo), 'editor.findDeclaration', 'editor.peekDefinition', '-', 'search.findReferences',
+    '>' + SRes(@SMenuGoTo), 'editor.findDeclaration', 'editor.peekDefinition', 'editor.showInDesigner', '-', 'search.findReferences',
       'search.findLocalReferences', '-', 'search.callHierarchy', 'search.typeHierarchy', '-', 'editor.back', 'editor.forward', '<',
     'editor.openFileAtCursor', 'search.browseSymbol', 'view.flowchart', '-',
     '>' + SRes(@SCmdRefactor), 'refactor.rename', 'refactor.renameUnit', 'refactor.move', '-',

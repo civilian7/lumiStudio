@@ -234,6 +234,7 @@ Arguments: `name: type`, `?` when optional.
 | `editor.openFileAtCursor` | Open File at Cursor |  |  |
 | `editor.parameterHint` | Parameter Hint |  |  |
 | `editor.pasteAsStrings` | Paste Strings As: the text as a Pascal string expression in place of the selection (or at the caret), one undo step | path: string?, line: integer?, column: integer?, startLine: integer?, startColumn: integer?, endLine: integer?, endColumn: integer?, text: string?, style: string? | text: string?, lines: integer? |
+| `editor.pasteJsonAsTypes` | Paste JSON as Types: Pascal record types for the JSON (System.JsonMapper's TJsonMapper.FromJson<TRoot> reads it), at the caret's line; the word type and System.JsonMapper in the uses clause are added when missing; result {names, text, rootIsArray} | path: string?, line: integer?, column: integer?, json: string?, name: string?, insert: boolean? |  |
 | `editor.peekDefinition` | Peek Definition |  |  |
 | `editor.previousChange` | Previous Change (the previous block of changed lines) | path: string?, line: integer?, column: integer?, startLine: integer?, startColumn: integer?, endLine: integer?, endColumn: integer? | path: string?, line: integer?, column: integer?, found: boolean? |
 | `editor.rangeText` | Text of a range | path: string?, startLine: integer, startColumn: integer, endLine: integer, endColumn: integer |  |
@@ -248,6 +249,7 @@ Arguments: `name: type`, `?` when optional.
 | `editor.setCaret` | Move the caret | path: string?, line: integer?, column: integer? | path: string?, line: integer?, column: integer? |
 | `editor.setText` | Set editor text | path: string?, text: string |  |
 | `editor.setXmlDoc` | Write a declaration's XML doc comment (undoable); the parts not given stay | path: string?, line: integer?, summary: string?, params: object?, returns: string?, remarks: string? |  |
+| `editor.showInDesigner` | Show in Designer: the component named at the caret (Button1, Self.Button1.Caption), or the one whose event the method at the caret handles, selected in the unit's form designer; result {found, name, class} | path: string?, line: integer?, column: integer? |  |
 | `editor.sortLines` | Sort Lines |  |  |
 | `editor.swapAssignment` | Swap Assignment (GExperts' Reverse Statement): the selected lines' (the caret's) A := B as B := A, indent and comments kept, one undo step; result {swapped, firstLine, lastLine} | path: string?, line: integer?, startLine: integer?, endLine: integer? |  |
 | `editor.text` | Editor text | path: string? | path: string?, text: string?, modified: boolean?, line: integer?, column: integer? |

@@ -242,7 +242,12 @@ begin
       SerializeInto(AArr.AddObject, AValue);
   tkRecord:
     SerializeInto(AArr.AddObject, AValue);
-  // 배열-of-배열은 미지원(생략)
+  tkDynArray:
+    begin
+      var LInner := AArr.AddArray;
+      for var I := 0 to AValue.GetArrayLength - 1 do
+        PutToArray(LInner, AValue.GetArrayElement(I));
+    end;
   end;
 end;
 
@@ -288,6 +293,13 @@ class function TJsonMapper.ReadValue(const ATypeInfo: PTypeInfo; const AVal: TJs
 var
   LOrd: Integer;
 begin
+  // null 은 「값 없음」이다 — 타입의 빈 값(0, '', False, nil). 그냥 두면 단순 타입은 변환 예외, 레코드·클래스는 nil 접근이다.
+  if AVal.IsNull then
+  begin
+    TValue.Make(nil, ATypeInfo, Result);
+    Exit;
+  end;
+
   case ATypeInfo^.Kind of
   tkInteger:
     Result := TValue.FromOrdinal(ATypeInfo, AVal.LongValue);
@@ -296,9 +308,8 @@ begin
   tkFloat:
     if IsDateTimeType(ATypeInfo) then
     begin
-      // null·빈 글은 「날짜 없음」(0)이다 — ISO8601ToDate('') 가 예외라 객체 하나가 통째로 읽히지 않았다.
-      if (AVal.Typ = jdtNone) or ((AVal.Typ = jdtObject) and (AVal.ObjectValue = nil)) or
-         ((AVal.Typ = jdtString) and (AVal.Value = '')) then
+      // 빈 글은 「날짜 없음」(0)이다 — ISO8601ToDate('') 가 예외라 객체 하나가 통째로 읽히지 않았다.
+      if (AVal.Typ = jdtNone) or ((AVal.Typ = jdtString) and (AVal.Value = '')) then
         Result := TValue.From<TDateTime>(0)
       else
         Result := TValue.From<TDateTime>(ISO8601ToDate(AVal.Value, False));

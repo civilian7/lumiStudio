@@ -66,6 +66,11 @@ type
     { GExperts' Paste Strings As: the text (the clipboard's when none is given) as a Pascal string expression in
       place of the selection: its lines joined with sLineBreak, or one triple-quoted multi-line string }
     procedure PasteAsStrings(ACall: TCommandCall);
+    { record types for the JSON (the clipboard's when none is given) at the caret's line (Insight.JsonTypes), one undo
+      step; the outermost one's name is asked for when the clipboard's is pasted without one }
+    procedure PasteJsonAsTypes(ACall: TCommandCall);
+    { the component at the caret selected in the form designer (TIdeFormDesigner.ComponentAt) }
+    procedure ShowInDesigner(ACall: TCommandCall);
     { Delphi's Ctrl+Shift+G: a new GUID in place of the selection (or at the caret), as an interface's GUID attribute (the braces in brackets and quotes) }
     procedure InsertGuid(ACall: TCommandCall);
     { a file's text as the IDE has it: its editor's (saved or not), else the file's }
@@ -88,7 +93,7 @@ uses
   System.Math, Vcl.WinControls, Vcl.Events, System.Lang, System.Json, Vcl.TextEditor.Types, Vcl.TextEditor.Utils,
   Vcl.TextEditor.Keymaps, Vcl.PageControl, Vcl.Clipbrd, System.IOUtils, System.UITypes, Vcl.Base.Dialogs, Vcl.Panel,
   Vcl.Buttons, Vcl.Base.Controls, Vcl.TextEditor.Diff, Vcl.TextEditor.DiffViewer,
-  Insight.Lexer, Insight.Outline, System.Types, System.Character, System.Generics.Collections, System.Generics.Defaults, Vcl.TreeView, Vcl.Edit, Vcl.Labels,
+  Insight.Lexer, Insight.Outline, Insight.JsonTypes, Vcl.InputDialog, System.Types, System.Character, System.Generics.Collections, System.Generics.Defaults, Vcl.TreeView, Vcl.Edit, Vcl.Labels,
   IdeRefactor, IdeCodeInsight,
   IdeTypes, IdeStrings, IdeShell;
 {$ENDREGION}
@@ -428,6 +433,10 @@ begin
     procedure(ACall: TCommandCall) begin Api.ExtractAllStringsDialog; end, 'editor', '', '', '', Shell);
   RegisterCommand('editor.pasteAsStrings', function: string begin Result := SRes(@SEditorPasteAsStrings); end,
     procedure(ACall: TCommandCall) begin Api.PasteAsStrings(ACall); end, 'editor', '', '', '', Shell);
+  RegisterCommand('editor.pasteJsonAsTypes', function: string begin Result := SRes(@SEditorPasteJson); end,
+    procedure(ACall: TCommandCall) begin Api.PasteJsonAsTypes(ACall); end, 'editor', '', '', '', Shell);
+  RegisterCommand('editor.showInDesigner', function: string begin Result := SRes(@SEditorShowInDesigner); end,
+    procedure(ACall: TCommandCall) begin Api.ShowInDesigner(ACall); end, 'editor', '', '', '', Shell);
 
   { the changed lines (the margin's marks: changed since opened, saved or not), block by block }
   RegisterCommand('editor.nextChange', function: string begin Result := SRes(@SEditorNextChange); end,
@@ -1264,6 +1273,81 @@ begin
   Shell.EditorChanged(Editor);
 
   ACall.ResultDoc := JsonObjectOf(['text', Made, 'lines', Length(Lines)]);
+end;
+
+procedure TIdeModuleApi.PasteJsonAsTypes(ACall: TCommandCall);
+begin
+  var Json := if ACall.HasArg('json') then ACall.ArgText('json') else Vcl.Clipbrd.Clipboard.AsText;
+  var RootName := ACall.ArgText('name', 'TRoot');
+
+  if not ACall.HasArg('json') and not ACall.HasArg('name') and not Vcl.Base.Forms.Application.Unattended then
+  begin
+    { what cannot be read is told before the name is asked for }
+    try
+      JsonToTypes(Json, RootName);
+    except
+      on E: Exception do
+        raise Exception.Create(SRes(@SPasteJsonNone, [E.Message]));
+    end;
+    if not SCInputQuery(SRes(@SEditorPasteJson), SRes(@SPasteJsonName), RootName) then
+      Exit;
+    RootName := Trim(RootName);
+  end;
+
+  var Made := JsonToTypes(Json, RootName);
+  var Text := Made.Text;
+
+  if not SameText(ACall.ArgText('insert', 'true'), 'false') then
+  begin
+    var Editor := EditorAt(ACall);
+    if Editor.ReadOnly then
+      raise Exception.Create('the editor is read only');
+
+    { an empty line is taken, else under the caret's line; an empty line between it and its neighbours }
+    var Line := Editor.TextPosition.Line;
+    var OnEmpty := (Line < Editor.Lines.Count) and (Trim(Editor.Lines[Line]) = '');
+    if not OnEmpty then
+      Inc(Line);
+    if not InTypeSection(Editor.Text, Line + 1) then
+      Text := 'type' + sLineBreak + Text;
+    var Added := Text.TrimRight([#13, #10]).Split([sLineBreak]);
+    if (Line > 0) and (Trim(Editor.Lines[Line - 1]) <> '') and not SameText(Trim(Editor.Lines[Line - 1]), 'type') then
+      Added := [''] + Added;
+    var NextLine := if OnEmpty then Line + 1 else Line;
+    if not OnEmpty and (NextLine < Editor.Lines.Count) and (Trim(Editor.Lines[NextLine]) <> '') then
+      Added := Added + [''];
+
+    Editor.BeginUndoBlock;
+    try
+      InsertLines(Editor, Line, Added);
+      Editor.TextPosition := GetPosition(1, Line);
+      if Made.HasAttributes then
+        Shell.AddUsesUnit(Editor, 'System.JsonMapper', True);
+    finally
+      Editor.EndUndoBlock;
+    end;
+    Editor.Modified := True;
+    Shell.EditorChanged(Editor);
+    Shell.Log(SRes(@SPasteJsonDone, [Length(Made.Names), string.Join(', ', Made.Names)]));
+  end;
+
+  var Doc := JsonObjectOf(['text', Text, 'rootIsArray', Made.RootIsArray]);
+  for var Name in Made.Names do
+    Doc.A['names'].Add(Name);
+  ACall.ResultDoc := Doc;
+end;
+
+procedure TIdeModuleApi.ShowInDesigner(ACall: TCommandCall);
+begin
+  var Editor := EditorAt(ACall);
+  var ComponentName := '';
+  var ComponentClass := '';
+  var Found := Shell.FormDesigner.ComponentAt(Editor, ComponentName, ComponentClass) and
+    Shell.FormDesigner.ShowComponent(ChangeFileExt(PathOf(Editor), '.form'), ComponentName);
+
+  if not Found then
+    Shell.Log(SRes(@SShowInDesignerNone));
+  ACall.ResultDoc := JsonObjectOf(['found', Found, 'name', ComponentName, 'class', ComponentClass]);
 end;
 
 { a file's text as the IDE has it: its editor's (what is typed, saved or not), else the file's on disk }

@@ -15,6 +15,8 @@ type
   published
     procedure Mapper_ReadsAndWrites;
     procedure SimpleObject_ReadsAndWrites;
+    procedure Mapper_NullIsNoValue;
+    procedure Mapper_ArraysOfArrays;
   end;
 
 implementation
@@ -41,6 +43,51 @@ type
     property Wide: LongBool read FWide write FWide;
     property Shade: TShade read FShade write FShade;
   end;
+
+type
+  TInner = record
+    Number: Integer;
+  end;
+
+  TNulls = record
+    Number: Integer;
+    Big: Int64;
+    Amount: Double;
+    Text: string;
+    Flag: Boolean;
+    At: TDateTime;
+    Shade: TShade;
+    Inner: TInner;
+    Items: TArray<TInner>;
+    Numbers: TArray<Integer>;
+  end;
+
+  TGrid = record
+    Rows: TArray<TArray<Integer>>;
+  end;
+
+{ null in any field is the type's empty value; it was a cast exception, in a record field a nil object }
+procedure TJsonBoolTests.Mapper_NullIsNoValue;
+begin
+  var Row := TJsonMapper.FromJson<TNulls>('{"Number":null,"Big":null,"Amount":null,"Text":null,"Flag":null,"At":null,' +
+    '"Shade":null,"Inner":null,"Items":[null,{"Number":7}],"Numbers":null}');
+  CheckEquals(0, Row.Number);
+  CheckEquals(0, Row.Big);
+  CheckEquals('', Row.Text);
+  CheckFalse(Row.Flag);
+  CheckTrue((Row.Amount = 0) and (Row.At = 0));
+  CheckEquals(Ord(shLight), Ord(Row.Shade));
+  CheckEquals(0, Row.Inner.Number);
+  CheckEquals(2, Length(Row.Items));
+  CheckEquals(7, Row.Items[1].Number);
+  CheckEquals(0, Length(Row.Numbers));
+end;
+
+procedure TJsonBoolTests.Mapper_ArraysOfArrays;
+begin
+  var Grid := TJsonMapper.FromJson<TGrid>('{"Rows":[[1,2],[],[3]]}');
+  CheckEquals('{"Rows":[[1,2],[],[3]]}', TJsonMapper.ToJsonString<TGrid>(Grid));
+end;
 
 procedure TJsonBoolTests.Mapper_ReadsAndWrites;
 begin

@@ -71,6 +71,7 @@ edit|편집(&E)|&Edit|
     -
     editor.copyStringsText|문자열 리터럴의 텍스트 복사(&C)|&Copy Raw Strings||code
     editor.pasteAsStrings|문자열 리터럴로 붙여넣기(&P)|&Paste Strings As||writable
+    editor.pasteJsonAsTypes|JSON을 타입으로 붙여넣기(&T)|Paste JSON as &Types||pascal
     editor.copyAsHtml|HTML 로 복사(&H)|Copy as &HTML||code
     -
     editor.insertGuid|GUID 넣기(&G)|Insert &GUID|Shift+Ctrl+G|writable
@@ -118,6 +119,7 @@ search|검색(&S)|&Search|
     -
     editor.goToUses|uses 절로 가기(&U)|Go to &Uses Clause||code
     editor.goToVar|var 절로 가기(&R)|Go to Va&r Section||code
+    editor.showInDesigner|디자이너에서 보기(&D)|Show in &Designer||code
   -
   search.findClass|클래스 찾기(&C)...|Find &Class...|Ctrl+Alt+A|folder
   search.findSymbol|기호 찾기(&Y)...|Find S&ymbol...||folder
@@ -463,7 +465,8 @@ MENU_ICONS = {
     'edit.undo': 'edit-undo', 'edit.redo': 'edit-redo', 'edit.cut': 'edit-cut', 'edit.copy': 'edit-copy',
     'edit.paste': 'edit-paste', 'edit.delete': 'trash', 'edit.selectAll': 'select-all', 'edit.formatSource': 'format',
     'edit.xmlDoc': 'comment', 'editor.alignLines': 'align-justify', 'editor.sortLines': 'sort', 'editor.joinLines': 'link',
-    'editor.copyAsHtml': 'code', 'editor.insertGuid': 'key', 'editor.pasteAsStrings': 'quote', 'editor.copyStringsText': 'quote',
+    'editor.copyAsHtml': 'code', 'editor.insertGuid': 'key', 'editor.pasteAsStrings': 'quote', 'editor.pasteJsonAsTypes': 'code',
+    'editor.showInDesigner': 'layout', 'editor.copyStringsText': 'quote',
     'edit.alignToGrid': 'grid', 'edit.bringToFront': 'arrow-up', 'edit.sendToBack': 'arrow-down', 'edit.align': 'align-left',
     'edit.size': 'same-width', 'edit.scale': 'zoom-actual', 'edit.tabOrder': 'tab-next', 'edit.creationOrder': 'list-ordered',
     'form.check': 'check', 'edit.lockControls': 'lock',

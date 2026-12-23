@@ -59,6 +59,7 @@ resourcestring
   SCmdEditorJoinLines = '줄 합치기(&J)';
   SCmdEditorCopyStringsText = '문자열 리터럴의 텍스트 복사(&C)';
   SCmdEditorPasteAsStrings = '문자열 리터럴로 붙여넣기(&P)';
+  SCmdEditorPasteJsonAsTypes = 'JSON을 타입으로 붙여넣기(&T)';
   SCmdEditorCopyAsHtml = 'HTML 로 복사(&H)';
   SCmdEditorInsertGuid = 'GUID 넣기(&G)';
   SCmdEditPosition = '위치(&I)';
@@ -97,6 +98,7 @@ resourcestring
   SCmdEditorPreviousChange = '이전 변경 줄(&P)';
   SCmdEditorGoToUses = 'uses 절로 가기(&U)';
   SCmdEditorGoToVar = 'var 절로 가기(&R)';
+  SCmdEditorShowInDesigner = '디자이너에서 보기(&D)';
   SCmdSearchFindClass = '클래스 찾기(&C)...';
   SCmdSearchFindSymbol = '기호 찾기(&Y)...';
   SCmdSearchBrowseSymbol = '기호 탐색(&B)...';
@@ -350,7 +352,7 @@ type
   end;
 
 const
-  MenuEntries: array[0..371] of TMenuEntry = (
+  MenuEntries: array[0..373] of TMenuEntry = (
     (Level: 0; Id: 'file'; Title: @SCmdFile; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
     (Level: 1; Id: 'file.new'; Title: @SCmdFileNew; Shortcut: ''; IsMenu: True; When: ''; Hidden: False),
     (Level: 2; Id: 'file.new.project'; Title: @SCmdFileNewProject; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
@@ -405,6 +407,7 @@ const
     (Level: 2; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 2; Id: 'editor.copyStringsText'; Title: @SCmdEditorCopyStringsText; Shortcut: ''; IsMenu: False; When: 'code'; Hidden: False),
     (Level: 2; Id: 'editor.pasteAsStrings'; Title: @SCmdEditorPasteAsStrings; Shortcut: ''; IsMenu: False; When: 'writable'; Hidden: False),
+    (Level: 2; Id: 'editor.pasteJsonAsTypes'; Title: @SCmdEditorPasteJsonAsTypes; Shortcut: ''; IsMenu: False; When: 'pascal'; Hidden: False),
     (Level: 2; Id: 'editor.copyAsHtml'; Title: @SCmdEditorCopyAsHtml; Shortcut: ''; IsMenu: False; When: 'code'; Hidden: False),
     (Level: 2; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 2; Id: 'editor.insertGuid'; Title: @SCmdEditorInsertGuid; Shortcut: 'Shift+Ctrl+G'; IsMenu: False; When: 'writable'; Hidden: False),
@@ -452,6 +455,7 @@ const
     (Level: 2; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 2; Id: 'editor.goToUses'; Title: @SCmdEditorGoToUses; Shortcut: ''; IsMenu: False; When: 'code'; Hidden: False),
     (Level: 2; Id: 'editor.goToVar'; Title: @SCmdEditorGoToVar; Shortcut: ''; IsMenu: False; When: 'code'; Hidden: False),
+    (Level: 2; Id: 'editor.showInDesigner'; Title: @SCmdEditorShowInDesigner; Shortcut: ''; IsMenu: False; When: 'code'; Hidden: False),
     (Level: 1; Id: '-'; Title: nil; Shortcut: ''; IsMenu: False; When: ''; Hidden: False),
     (Level: 1; Id: 'search.findClass'; Title: @SCmdSearchFindClass; Shortcut: 'Ctrl+Alt+A'; IsMenu: False; When: 'folder'; Hidden: False),
     (Level: 1; Id: 'search.findSymbol'; Title: @SCmdSearchFindSymbol; Shortcut: ''; IsMenu: False; When: 'folder'; Hidden: False),
@@ -766,7 +770,7 @@ const
     (Bar: 'align'; Id: 'designer.align.spaceAcross'; Icon: 'align-distribute'),
     (Bar: 'align'; Id: 'designer.align.spaceDown'; Icon: 'align-distribute'));
 
-  MenuIcons: array[0..220] of TMenuIcon = (
+  MenuIcons: array[0..222] of TMenuIcon = (
     (Id: 'file.new.project'; Icon: 'folder-new'),
     (Id: 'file.new.document'; Icon: 'file-new'),
     (Id: 'file.new.vclApp'; Icon: 'layout'),
@@ -801,6 +805,8 @@ const
     (Id: 'editor.copyAsHtml'; Icon: 'code'),
     (Id: 'editor.insertGuid'; Icon: 'key'),
     (Id: 'editor.pasteAsStrings'; Icon: 'quote'),
+    (Id: 'editor.pasteJsonAsTypes'; Icon: 'code'),
+    (Id: 'editor.showInDesigner'; Icon: 'layout'),
     (Id: 'editor.copyStringsText'; Icon: 'quote'),
     (Id: 'edit.alignToGrid'; Icon: 'grid'),
     (Id: 'edit.bringToFront'; Icon: 'arrow-up'),
@@ -1200,7 +1206,7 @@ begin
 end;
 
 const
-  IdeMenuItems: array[0..309] of TResStringItem = (
+  IdeMenuItems: array[0..311] of TResStringItem = (
     (Res: @SCmdFile; Name: 'SCmdFile'),
     (Res: @SCmdFileNew; Name: 'SCmdFileNew'),
     (Res: @SCmdFileNewProject; Name: 'SCmdFileNewProject'),
@@ -1246,6 +1252,7 @@ const
     (Res: @SCmdEditorJoinLines; Name: 'SCmdEditorJoinLines'),
     (Res: @SCmdEditorCopyStringsText; Name: 'SCmdEditorCopyStringsText'),
     (Res: @SCmdEditorPasteAsStrings; Name: 'SCmdEditorPasteAsStrings'),
+    (Res: @SCmdEditorPasteJsonAsTypes; Name: 'SCmdEditorPasteJsonAsTypes'),
     (Res: @SCmdEditorCopyAsHtml; Name: 'SCmdEditorCopyAsHtml'),
     (Res: @SCmdEditorInsertGuid; Name: 'SCmdEditorInsertGuid'),
     (Res: @SCmdEditPosition; Name: 'SCmdEditPosition'),
@@ -1284,6 +1291,7 @@ const
     (Res: @SCmdEditorPreviousChange; Name: 'SCmdEditorPreviousChange'),
     (Res: @SCmdEditorGoToUses; Name: 'SCmdEditorGoToUses'),
     (Res: @SCmdEditorGoToVar; Name: 'SCmdEditorGoToVar'),
+    (Res: @SCmdEditorShowInDesigner; Name: 'SCmdEditorShowInDesigner'),
     (Res: @SCmdSearchFindClass; Name: 'SCmdSearchFindClass'),
     (Res: @SCmdSearchFindSymbol; Name: 'SCmdSearchFindSymbol'),
     (Res: @SCmdSearchBrowseSymbol; Name: 'SCmdSearchBrowseSymbol'),

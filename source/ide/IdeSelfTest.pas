@@ -2101,6 +2101,25 @@ begin
   AEditor.Text := '  S := ;';
   ExecuteCommand('editor.pasteAsStrings', '{' + PathJson + ',"line":1,"column":8,"style":"multiline","text":"a\nb"}');
   var MultiText := AEditor.Text;
+  { Paste JSON as Types: at the caret's line, with the word type and the uses clause it needs; one undo takes it back }
+  var JsonUnit := 'unit Order;' + sLineBreak + sLineBreak + 'interface' + sLineBreak + sLineBreak + 'implementation' + sLineBreak +
+    sLineBreak + 'end.';
+  AEditor.Text := JsonUnit;
+  ExecuteCommand('editor.pasteJsonAsTypes', '{' + PathJson + ',"line":4,"column":1,"name":"TOrder","json":' +
+    JsonValueText('{"id":1,"image":{"url":null}}') + '}');
+  var JsonMade := AdjustLineBreaks(AEditor.Text);
+  ExecuteCommand('editor.pasteJsonAsTypes', '{' + PathJson + ',"line":16,"column":1,"name":"TRow","json":"[{\"Id\":1}]"}');
+  var JsonSecond := AdjustLineBreaks(AEditor.Text);
+  AEditor.DoUndo;
+  AEditor.DoUndo;
+  Check('editor: JSON as types', JsonMade.Contains('uses' + sLineBreak + '  System.JsonMapper;') and
+    JsonMade.Contains('type' + sLineBreak + '  TOrderImage = record') and
+    JsonMade.Contains('    [JsonName(''image'')] Image: TOrderImage;' + sLineBreak + '  end;' + sLineBreak + sLineBreak +
+      'implementation'), JsonMade);
+  Check('editor: JSON as types beside others', (JsonSecond.CountChar('=') = 3) and (Length(JsonSecond.Split([sLineBreak + 'type' +
+    sLineBreak])) = 2), JsonSecond);
+  Check('editor: JSON as types undone', AdjustLineBreaks(AEditor.Text) = JsonUnit, AEditor.Text);
+
   { Ctrl+Shift+G: a new GUID at the caret, in brackets and quotes as an interface has it }
   AEditor.Text := '  IFoo = interface';
   var GuidResult := ExecuteCommand('editor.insertGuid', '{' + PathJson + ',"line":1,"column":19}');
@@ -3491,6 +3510,28 @@ begin
     for var Open in Shell.FormDesigner.Designs do if SameText(Open.FileName, MenuDesignFile) then NewDesign := Open;
     Check('menu designer: the handler read again', NewDesign.Designed.Events.Values[MenuName + '.Items[0].OnClick'] = HandlerName,
       NewDesign.Designed.Events.Text.Replace(#13#10, ' / '));
+
+    { Show in Designer: from the component's field, from the handler of its item, from a name the form does not have }
+    var CodeFile := ChangeFileExt(MenuDesignFile, '.pas');
+    var CodeLines := Shell.UnitText(CodeFile).Replace(#13#10, #10).Split([#10]);
+    var ShowAt := function(const AText: string; ASkip: Integer): string
+      begin
+        Result := 'no line ' + AText;
+        NewDesign.Designer.SelectComponent(NewDesign.Surface);
+        for var LineIndex := 0 to High(CodeLines) do
+          if CodeLines[LineIndex].Contains(AText) then
+          begin
+            ExecuteCommand('editor.showInDesigner', Format('{"path":%s,"line":%d,"column":%d}', [JsonValueText(CodeFile),
+              LineIndex + 1, Pos(AText, CodeLines[LineIndex]) + ASkip]));
+            var Chosen := NewDesign.Designer.ComponentOf(NewDesign.Designer.Selected);
+            Exit(if Assigned(Chosen) then Chosen.Name else '');
+          end;
+      end;
+    var ByField := ShowAt(MenuName + ': TPopupMenu', 2);
+    var ByHandler := ShowAt('TForm1.' + HandlerName, 9);
+    var ByOther := ShowAt('implementation', 2);
+    Check('show in designer', (ByField = MenuName) and (ByHandler = MenuName) and (ByOther <> MenuName) and
+      (Shell.FormDesigner.ActiveDesign = NewDesign), ByField + ' / ' + ByHandler + ' / ' + ByOther);
     { undone: the handler, then the menu }
     Shell.FormDesigner.UndoDesign(NewDesign);
     for var Open in Shell.FormDesigner.Designs do if SameText(Open.FileName, MenuDesignFile) then NewDesign := Open;

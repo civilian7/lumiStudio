@@ -80,6 +80,8 @@ type
       AClipboard: WordBool): WideString; safecall;
     function PasteAsStrings(ALine, AColumn, AStartLine, AStartColumn, AEndLine, AEndColumn: Integer; const AText,
       AStyle: WideString): WideString; safecall;
+    procedure ShowInDesigner(ALine, AColumn: Integer); safecall;
+    procedure PasteJsonAsTypes(ALine, AColumn: Integer; const AJson, AName: WideString; AInsert: WordBool); safecall;
     function InsertGuid(ALine, AColumn: Integer; const AForm: WideString): WideString; safecall;
   end;
 
@@ -240,6 +242,9 @@ type
       AEndColumn: Integer; AClipboard: WordBool): WideString; safecall;
     function PasteAsStrings(const APath: WideString; ALine, AColumn, AStartLine, AStartColumn, AEndLine,
       AEndColumn: Integer; const AText, AStyle: WideString): WideString; safecall;
+    procedure ShowInDesigner(const APath: WideString; ALine, AColumn: Integer); safecall;
+    procedure PasteJsonAsTypes(const APath: WideString; ALine, AColumn: Integer; const AJson, AName: WideString;
+      AInsert: WordBool); safecall;
     function InsertGuid(const APath: WideString; ALine, AColumn: Integer; const AForm: WideString): WideString;
       safecall;
     function View(const APath: WideString): IEditView; safecall;
@@ -1543,6 +1548,47 @@ begin
     Args.Free;
   end;
   Result := WideString(Answer);
+end;
+
+procedure TEditView.ShowInDesigner(ALine, AColumn: Integer);
+begin
+  RequireOpen(FPath);
+  var Args := TJsonObject.Create;
+  var Answer := '';
+  try
+    if FPath <> '' then
+      Args.S['path'] := FPath;
+    if ALine <> 0 then
+      Args.I['line'] := ALine;
+    if AColumn <> 0 then
+      Args.I['column'] := AColumn;
+    Answer := ExecuteCommand('editor.showInDesigner', Args.ToJSON(True));
+  finally
+    Args.Free;
+  end;
+end;
+
+procedure TEditView.PasteJsonAsTypes(ALine, AColumn: Integer; const AJson, AName: WideString; AInsert: WordBool);
+begin
+  RequireOpen(FPath);
+  var Args := TJsonObject.Create;
+  var Answer := '';
+  try
+    if FPath <> '' then
+      Args.S['path'] := FPath;
+    if ALine <> 0 then
+      Args.I['line'] := ALine;
+    if AColumn <> 0 then
+      Args.I['column'] := AColumn;
+    if AJson <> '' then
+      Args.S['json'] := string(AJson);
+    if AName <> '' then
+      Args.S['name'] := string(AName);
+    Args.B['insert'] := AInsert;
+    Answer := ExecuteCommand('editor.pasteJsonAsTypes', Args.ToJSON(True));
+  finally
+    Args.Free;
+  end;
 end;
 
 function TEditView.InsertGuid(ALine, AColumn: Integer; const AForm: WideString): WideString;
@@ -3392,6 +3438,46 @@ begin
     Args.Free;
   end;
   Result := WideString(Answer);
+end;
+
+procedure TEditorServices.ShowInDesigner(const APath: WideString; ALine, AColumn: Integer);
+begin
+  var Args := TJsonObject.Create;
+  var Answer := '';
+  try
+    if APath <> '' then
+      Args.S['path'] := string(APath);
+    if ALine <> 0 then
+      Args.I['line'] := ALine;
+    if AColumn <> 0 then
+      Args.I['column'] := AColumn;
+    Answer := ExecuteCommand('editor.showInDesigner', Args.ToJSON(True));
+  finally
+    Args.Free;
+  end;
+end;
+
+procedure TEditorServices.PasteJsonAsTypes(const APath: WideString; ALine, AColumn: Integer; const AJson,
+  AName: WideString; AInsert: WordBool);
+begin
+  var Args := TJsonObject.Create;
+  var Answer := '';
+  try
+    if APath <> '' then
+      Args.S['path'] := string(APath);
+    if ALine <> 0 then
+      Args.I['line'] := ALine;
+    if AColumn <> 0 then
+      Args.I['column'] := AColumn;
+    if AJson <> '' then
+      Args.S['json'] := string(AJson);
+    if AName <> '' then
+      Args.S['name'] := string(AName);
+    Args.B['insert'] := AInsert;
+    Answer := ExecuteCommand('editor.pasteJsonAsTypes', Args.ToJSON(True));
+  finally
+    Args.Free;
+  end;
 end;
 
 function TEditorServices.InsertGuid(const APath: WideString; ALine, AColumn: Integer;
