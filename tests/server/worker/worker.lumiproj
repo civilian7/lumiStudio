@@ -1,7 +1,0 @@
-{
-	"main": "WorkerLevel.fpr",
-	"title": "WorkerLevel",
-	"appType": "console",
-	"runtimePackages": true,
-	"outputDir": "../../../out/tests/server/worker"
-}

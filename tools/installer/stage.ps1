@@ -31,6 +31,11 @@ if (-not $Toolchain) {
 foreach ($Needed in @('bin\lumiStudio.exe', 'bin\lumi.exe', 'lib\win64', 'redist\win64')) {
   if (-not (Test-Path (Join-Path $Root $Needed))) { throw "missing ${Needed}: build first (build-tools.ps1, build-studio.ps1)" }
 }
+# bin and lib go in as they are: what another repository added (lumi lib add, a product of its own) must not
+$Added = Join-Path $Root 'lib\added.txt'
+if ((Test-Path $Added) -and (Get-Content $Added | Where-Object { $_.Trim() })) {
+  throw "the platform has added packages: lumi lib remove $((Get-Content $Added) -join ', ') first"
+}
 if (-not (Test-Path (Join-Path $Toolchain 'bin\x86_64-win64\fpc.exe'))) { throw "no toolchain at $Toolchain" }
 
 # which compiler: the one toolchain.lock names

@@ -19,6 +19,7 @@ dotnet run -c Release --project tools\win32gen   regenerate src\win32 (see tools
 
 ```text
 bin\lumi lib                        platform sources -> lib\win64 (.ppu/.o/.fcp) and redist\win64 (.fpl)
+bin\lumi lib add <folder>           the packages of another repository into the library (its packages.json); lib remove takes them out
 bin\lumi build <project> [--json] [--fix]   mode check, compile, form check (--fix: apply uses fixes)
 bin\lumi check <project> [--json]   the same as build (diagnostics only)
 bin\lumi lint <project|folder|file> [--json]   code that compiles but is likely wrong (nothing is built)
@@ -324,7 +325,8 @@ Form files are checked when the application is built, not when a form opens.
 ## Service projects
 
 A project whose `.lumiproj` names a server's configuration, `"server": "config/server.json"`, is a service: a package
-`lumiserver` loads. File > New > Project > Server service makes one with its tests.
+`lumiserver` loads. The server is a repository of its own, lumiServer, whose `build.ps1` adds it to the platform
+(`lumi lib add`; `lumi lib` builds it again from then on). File > New > Project > Server service makes one with its tests.
 
 - `lumi build` looks at the service's routes once the package is made and writes what they say to `out\openapi.json`
   (OpenAPI 3.1).
@@ -362,6 +364,9 @@ A project whose `.lumiproj` names a server's configuration, `"server": "config/s
 | `lumi check`: a route is gone, a type is another, a field or a role is needed now, a limit is narrower (an error) | `LUMI0081` |
 | `lumi client`: the document has something no Pascal type is made for (an error) | `LUMI0082` |
 | `lumi run`: the server's configuration is not there, or the server ended with an error | `LUMI0083` |
+| The server is not in this platform: it is the lumiServer repository, added with `lumi lib add` | `LUMI0084` |
+| `lumi lib add`: a package's `imageBase` is where another package is | `LUMI0085` |
+| `lumi lib add`, or `lumi lib` after it: the folder's packages or programs do not build | `LUMI0086` |
 
 ## Formatting
 
