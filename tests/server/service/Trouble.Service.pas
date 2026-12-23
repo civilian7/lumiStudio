@@ -9,13 +9,30 @@ interface
 uses
   System.SysUtils,
   Data.Sql.Components,
-  Server.Contract;
+  Server.Contract,
+  Server.Validation;
 {$ENDREGION}
 
 type
+  TTroubleHost = record
+    [VRequired]
+    Address: string;
+    Since: TDateTime;
+  end;
+
+  TTroubleMood = (mdCalm, mdLoud);
+
+  { a field of each kind, for the shape of the settings }
   TTroubleSettings = record
+    [VRequired]
+    [VMaxLength(20)]
     Greeting: string;
     ApiPassword: string;
+    [VMin(1)]
+    [VMax(9)]
+    Tries: Integer;
+    Mood: TTroubleMood;
+    Hosts: TArray<TTroubleHost>;
   end;
 
   TTroubleAnswer = record
@@ -44,6 +61,7 @@ end;
 
 procedure TTroubleService.Routes(const ARoutes: TServiceRoutes);
 begin
+  ARoutes.UsesDatabase;
   ARoutes.Get<TTroubleAnswer>('/greet', Greet).AllowAnonymous;
   ARoutes.Get<TTroubleAnswer>('/sleep/:ms', Sleepy).AllowAnonymous;
   ARoutes.Get<TTroubleAnswer>('/secret', RaiseSecret).AllowAnonymous;

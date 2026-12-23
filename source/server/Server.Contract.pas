@@ -175,6 +175,7 @@ type
 
   TServiceRoutes = class
   strict private
+    FDatabases: TArray<string>;
     FItems: TObjectList<TServiceRoute>;
     FRoles: TArray<string>;
     function AddRoute(const AMethod, APath: string; AInput, AAnswer: PTypeInfo; AStatus: Integer;
@@ -198,7 +199,11 @@ type
     { for every route of the service but the anonymous ones, in whatever order they are written }
     procedure RequireRole(const ARole: string);
     procedure RequireAnyRole(const ARoles: array of string);
+    { says that calls ask for ACall.Database(AName): a configuration without it then stops the start instead of failing
+      those calls, and the server's administration knows who needs it. Nothing has to be said }
+    procedure UsesDatabase(const AName: string = DefaultDatabaseName);
 
+    property Databases: TArray<string> read FDatabases;
     property Items: TObjectList<TServiceRoute> read FItems;
     property Roles: TArray<string> read FRoles;
   end;
@@ -207,21 +212,27 @@ type
   TServiceHost = class
   strict private
     FChecking: Boolean;
+    FDescribing: Boolean;
     FServiceName: string;
     FSettings: TJsonObject;
-    FSettingsRead: Boolean;
+    FSettingsType: PTypeInfo;
+    function GetSettingsRead: Boolean;
     function CheckedSettings(AType: PTypeInfo): TJsonObject;
   public
-    { ASettings stays the caller's; nil: the configuration has none }
-    constructor Create(const AServiceName: string; ASettings: TJsonObject; AChecking: Boolean);
+    { ASettings stays the caller's; nil: the configuration has none. ADescribing: there is no configuration, the
+      service gets empty settings and is asked for its shape only }
+    constructor Create(const AServiceName: string; ASettings: TJsonObject; AChecking: Boolean;
+      ADescribing: Boolean = False);
     { the service's "settings" of the configuration as a record; an unknown key, a missing [VRequired] one or a wrong
-      type stops the server's start. A value may name a secret as the server's own do ("env:NAME", "file:name") }
+      type stops the server's start. A value may name a secret as the server's own do ("env:NAME", "file:name", "dpapi:name") }
     function Settings<T>: T;
     property ServiceName: string read FServiceName;
     { lumiserver check: the service is started to have its settings checked and never gets a request - leave out
       what reaches outside (a connection, a thread) }
     property Checking: Boolean read FChecking;
-    property SettingsRead: Boolean read FSettingsRead;
+    property SettingsRead: Boolean read GetSettingsRead;
+    { the record the service read its settings into; nil: none yet }
+    property SettingsType: PTypeInfo read FSettingsType;
   end;
 
   TLumiService = class
@@ -578,19 +589,35 @@ begin
   FRoles := FRoles + [RoleText(ARoles)];
 end;
 
+procedure TServiceRoutes.UsesDatabase(const AName: string);
+begin
+  if Trim(AName) = '' then
+    raise EServiceSetup.Create('UsesDatabase needs the name of a database');
+  FDatabases := FDatabases + [LowerCase(AName)];
+end;
+
 { TServiceHost }
 
-constructor TServiceHost.Create(const AServiceName: string; ASettings: TJsonObject; AChecking: Boolean);
+constructor TServiceHost.Create(const AServiceName: string; ASettings: TJsonObject; AChecking, ADescribing: Boolean);
 begin
   inherited Create;
   FServiceName := AServiceName;
   FSettings := ASettings;
-  FChecking := AChecking;
+  FChecking := AChecking or ADescribing;
+  FDescribing := ADescribing;
+end;
+
+function TServiceHost.GetSettingsRead: Boolean;
+begin
+  Result := FSettingsType <> nil;
 end;
 
 function TServiceHost.CheckedSettings(AType: PTypeInfo): TJsonObject;
 begin
-  FSettingsRead := True;
+  FSettingsType := AType;
+  if FDescribing then
+    Exit(TJsonObject.Create);
+
   Result := if FSettings = nil then TJsonObject.Create else FSettings.Clone;
   try
     ResolveSecrets(Result);

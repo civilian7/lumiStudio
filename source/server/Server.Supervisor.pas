@@ -1,0 +1,391 @@
+unit Server.Supervisor;
+
+{ The process that stays: it runs the server in a worker of its own, starts it again when it dies and stops it with its
+  requests answered. None of the services' code is in here. It is asked over its pipe (Server.Control): status,
+  services, databases, start, stop, restart. }
+
+interface
+
+{$REGION 'uses'}
+uses
+  System.SysUtils,
+  System.SyncObjs,
+  System.Json,
+  Server.Control,
+  Server.WorkerProcess;
+{$ENDREGION}
+
+type
+  TSupervisor = class
+  strict private
+    FConfigFile, FLogFolder, FServicesFolder: string;
+    FControl: TControlServer;
+    { what the pipe's threads and the loop share }
+    FGuard: TCriticalSection;
+    FChanged: TEvent;
+    FIsWanted, FRestartAsked: Boolean;
+    FStopping: Boolean;
+    FWorkerId: Cardinal;
+    FNextStart: UInt64;
+    FHasEnded: Boolean;
+    FLastExit, FRestarts: Integer;
+    { the loop's alone }
+    FFailures: Integer;
+    FWorker: TWorkerProcess;
+    FOnProgress: TProc;
+    procedure Answer(const ACommand: string; AAnswer: TJsonObject);
+    procedure WriteStatus(AAnswer: TJsonObject);
+    { the worker's own answer into AAnswer; False when it gives none }
+    function AskWorker(const ACommand: string; AAnswer: TJsonObject; ATimeoutMs: Cardinal = 1000): Boolean;
+    procedure DelayStart(ASeconds: Integer);
+    { what the pipe asked for }
+    procedure ReadWishes(out AMustStop, AMayStart: Boolean);
+    procedure StartWorker;
+    procedure StopWorker;
+    procedure WorkerEnded(AWasStopped: Boolean);
+    procedure WaitForChange;
+  public
+    { raises when the configuration already has a supervisor }
+    constructor Create(const AConfigFile, AServicesFolder, ALogFolder: string);
+    destructor Destroy; override;
+    { until Server.StopSignal asks for the stop; the worker is stopped then }
+    procedure Run;
+    { while a stop is under way, a few times a second }
+    property OnProgress: TProc read FOnProgress write FOnProgress;
+  end;
+
+{ the log folder of a configuration, which may be broken: that is when the log is needed. ADefault: when it names none
+  or cannot be read; both relative to the configuration, '' for none }
+function LogFolderOf(const AConfigFile, ADefault: string): string;
+
+{ the supervisor in a console window, until Ctrl+C. 0, or 1 when it did not start }
+function RunSupervisor(const AConfigFile, AServicesFolder: string): Integer;
+
+implementation
+
+{$REGION 'uses'}
+uses
+  System.Classes,
+  System.IOUtils,
+  System.Log,
+  Winapi.Windows,
+  Server.Log,
+  Server.Secrets,
+  Server.StopSignal;
+{$ENDREGION}
+
+const
+  LogTag = 'supervisor';
+  { past the worker's own drainSeconds: its last answers leave, its services are freed }
+  GraceSeconds = 15;
+  StopAnswerMs = 10000;
+  { a worker that lived as long starts at once when it dies }
+  HealthySeconds = 60;
+  LongestDelaySeconds = 60;
+
+function LogFolderOf(const AConfigFile, ADefault: string): string;
+begin
+  Result := ADefault;
+  try
+    var Root := autofree TJsonBaseObject.Parse(TFile.ReadAllText(AConfigFile, TEncoding.UTF8));
+    if (Root is TJsonObject) and TJsonObject(Root).Contains('log') then
+    begin
+      var Named := TJsonObject(Root).O['log'].S['folder'];
+      if Named <> '' then
+        Result := Named;
+    end;
+  except
+    { the worker says what is wrong with it }
+    on Exception do
+      Result := ADefault;
+  end;
+  if Result <> '' then
+    Result := TPath.Combine(ExtractFilePath(AConfigFile), Result);
+end;
+
+constructor TSupervisor.Create(const AConfigFile, AServicesFolder, ALogFolder: string);
+begin
+  inherited Create;
+  FConfigFile := AConfigFile;
+  FServicesFolder := AServicesFolder;
+  FLogFolder := ALogFolder;
+  FIsWanted := True;
+  FGuard := TCriticalSection.Create;
+  FChanged := TEvent.Create(nil, False, False, '');
+  try
+    FControl := TControlServer.Create(SupervisorPipe(FConfigFile),
+      procedure(const ACommand: string; AQuestion, AAnswer: TJsonObject)
+      begin
+        Answer(ACommand, AAnswer);
+      end);
+  except
+    on E: Exception do
+      raise Exception.CreateFmt('%s has a supervisor already, or its pipe cannot be made: %s', [FConfigFile,
+        E.Message]);
+  end;
+end;
+
+destructor TSupervisor.Destroy;
+begin
+  FControl.Free;
+  FWorker.Free;
+  FChanged.Free;
+  FGuard.Free;
+  inherited Destroy;
+end;
+
+{ the pipe }
+
+function TSupervisor.AskWorker(const ACommand: string; AAnswer: TJsonObject; ATimeoutMs: Cardinal): Boolean;
+begin
+  Result := False;
+  var WorkerId: Cardinal;
+  FGuard.Enter;
+  try
+    WorkerId := FWorkerId;
+  finally
+    FGuard.Leave;
+  end;
+  if WorkerId = 0 then
+    Exit;
+
+  { one that is still starting has no pipe }
+  var Given := autofree AskControl(WorkerPipe(FConfigFile, WorkerId), ACommand, ATimeoutMs);
+  Result := (Given <> nil) and Given.B['ok'];
+  if Result then
+    AAnswer.Assign(Given);
+end;
+
+procedure TSupervisor.WriteStatus(AAnswer: TJsonObject);
+begin
+  var Worker := autofree TJsonObject.Create;
+  var HasAnswer := AskWorker('status', Worker);
+
+  FGuard.Enter;
+  try
+    AAnswer.S['state'] := if FStopping then 'stopping'
+      else if FWorkerId = 0 then (if FIsWanted then 'waiting' else 'stopped')
+      else if HasAnswer then 'running'
+      else 'starting';
+    AAnswer.L['processId'] := GetCurrentProcessId;
+    AAnswer.S['config'] := FConfigFile;
+    AAnswer.S['services'] := FServicesFolder;
+    AAnswer.I['restarts'] := FRestarts;
+    if FHasEnded then
+      AAnswer.I['lastExitCode'] := FLastExit;
+    if (FWorkerId = 0) and FIsWanted then
+      AAnswer.L['nextStartMs'] := if FNextStart > GetTickCount64 then Int64(FNextStart - GetTickCount64) else 0;
+  finally
+    FGuard.Leave;
+  end;
+  if HasAnswer then
+  begin
+    Worker.Remove('ok');
+    AAnswer.O['worker'].Assign(Worker);
+  end;
+end;
+
+procedure TSupervisor.Answer(const ACommand: string; AAnswer: TJsonObject);
+begin
+  if ACommand = 'status' then
+    WriteStatus(AAnswer)
+  else if (ACommand = 'services') or (ACommand = 'databases') then
+  begin
+    if not AskWorker(ACommand, AAnswer) then
+      raise Exception.Create('the server is not running');
+  end
+  else if (ACommand = 'start') or (ACommand = 'stop') or (ACommand = 'restart') then
+  begin
+    TLog.Instance.Info(ACommand + ' asked for', LogTag);
+    FGuard.Enter;
+    try
+      FIsWanted := ACommand <> 'stop';
+      FRestartAsked := ACommand = 'restart';
+      { a person is there: no waiting for the next try }
+      FNextStart := 0;
+      FFailures := 0;
+    finally
+      FGuard.Leave;
+    end;
+    FChanged.SetEvent;
+  end
+  else
+    raise EArgumentException.CreateFmt('"%s" is no command of the supervisor', [ACommand]);
+end;
+
+{ the loop }
+
+procedure TSupervisor.StartWorker;
+begin
+  var CommandLine := Format('"%s" worker "%s" --services "%s"', [ParamStr(0), FConfigFile,
+    ExcludeTrailingPathDelimiter(FServicesFolder)]);
+  if FLogFolder <> '' then
+    CommandLine := CommandLine + Format(' --log "%s"', [ExcludeTrailingPathDelimiter(FLogFolder)]);
+  FWorker := TWorkerProcess.Create(CommandLine, ExtractFilePath(FConfigFile));
+
+  FGuard.Enter;
+  try
+    FWorkerId := FWorker.ProcessId;
+    FRestartAsked := False;
+  finally
+    FGuard.Leave;
+  end;
+  TLog.Instance.Info(Format('worker %d started', [FWorker.ProcessId]), LogTag);
+end;
+
+procedure TSupervisor.WorkerEnded(AWasStopped: Boolean);
+begin
+  if AWasStopped or (FWorker.RunningSeconds >= HealthySeconds) then
+    FFailures := 0;
+  { at once, then after 1, 2, 4 ... seconds }
+  var Delay := if FFailures = 0 then 0 else if FFailures > 6 then LongestDelaySeconds else 1 shl (FFailures - 1);
+  var Text := Format('worker %d ended with %d', [FWorker.ProcessId, FWorker.ExitCode]);
+  if AWasStopped then
+    TLog.Instance.Info(Text, LogTag)
+  else
+  begin
+    Inc(FFailures);
+    TLog.Instance.Error(Text + (if Delay = 0 then ': starting another' else Format(': another in %d s', [Delay])),
+      LogTag);
+  end;
+
+  FGuard.Enter;
+  try
+    FWorkerId := 0;
+    FHasEnded := True;
+    FLastExit := FWorker.ExitCode;
+    FNextStart := GetTickCount64 + UInt64(Delay) * 1000;
+    FStopping := False;
+    if not AWasStopped then
+      Inc(FRestarts);
+  finally
+    FGuard.Leave;
+  end;
+  FreeAndNil(FWorker);
+end;
+
+procedure TSupervisor.StopWorker;
+begin
+  var Asked := autofree TJsonObject.Create;
+  { one that is starting answers once it serves; one that does not in all this time hangs }
+  var Seconds := if AskWorker('stop', Asked, StopAnswerMs) then Asked.I['drainSeconds'] + GraceSeconds else 0;
+  FGuard.Enter;
+  try
+    FStopping := True;
+  finally
+    FGuard.Leave;
+  end;
+
+  var Deadline := GetTickCount64 + UInt64(Seconds) * 1000;
+  while not FWorker.HasEnded and (GetTickCount64 < Deadline) do
+  begin
+    WaitForSingleObject(FWorker.Handle, 200);
+    if Assigned(FOnProgress) then
+      FOnProgress();
+  end;
+  if not FWorker.HasEnded then
+  begin
+    TLog.Instance.Warn(Format('worker %d did not stop: ended by force', [FWorker.ProcessId]), LogTag);
+    FWorker.Kill;
+  end;
+  WorkerEnded(True);
+end;
+
+procedure TSupervisor.WaitForChange;
+begin
+  var Handles: array[0..2] of THandle;
+  Handles[0] := StopEvent.Handle;
+  Handles[1] := FChanged.Handle;
+  var Count := 2;
+  if FWorker <> nil then
+  begin
+    Handles[2] := FWorker.Handle;
+    Count := 3;
+  end;
+
+  var Timeout: Cardinal := INFINITE;
+  FGuard.Enter;
+  try
+    var Moment := GetTickCount64;
+    if FIsWanted and (FWorker = nil) then
+      Timeout := if FNextStart > Moment then Cardinal(FNextStart - Moment) else 0;
+  finally
+    FGuard.Leave;
+  end;
+  WaitForMultipleObjects(Count, @Handles[0], False, Timeout);
+end;
+
+procedure TSupervisor.DelayStart(ASeconds: Integer);
+begin
+  FGuard.Enter;
+  try
+    FNextStart := GetTickCount64 + UInt64(ASeconds) * 1000;
+  finally
+    FGuard.Leave;
+  end;
+end;
+
+procedure TSupervisor.ReadWishes(out AMustStop, AMayStart: Boolean);
+begin
+  FGuard.Enter;
+  try
+    AMustStop := FRestartAsked or not FIsWanted;
+    AMayStart := FIsWanted and (GetTickCount64 >= FNextStart);
+  finally
+    FGuard.Leave;
+  end;
+end;
+
+procedure TSupervisor.Run;
+begin
+  while StopEvent.WaitFor(0) <> wrSignaled do
+  begin
+    if (FWorker <> nil) and FWorker.HasEnded then
+      WorkerEnded(False);
+
+    var MustStop, MayStart: Boolean;
+    ReadWishes(MustStop, MayStart);
+    if (FWorker <> nil) and MustStop then
+    begin
+      StopWorker;
+      { it took its time: another wish may have come }
+      Continue;
+    end;
+    if (FWorker = nil) and MayStart then
+      try
+        StartWorker;
+      except
+        on E: Exception do
+        begin
+          TLog.Instance.Error('the worker cannot be started: ' + E.Message, LogTag);
+          DelayStart(LongestDelaySeconds);
+        end;
+      end;
+    WaitForChange;
+  end;
+  if FWorker <> nil then
+    StopWorker;
+end;
+
+function RunSupervisor(const AConfigFile, AServicesFolder: string): Integer;
+begin
+  Result := 1;
+  WatchConsole;
+  try
+    var LogFolder := LogFolderOf(AConfigFile, '');
+    OpenServerLog(LogFolder, 'supervisor');
+    try
+      var Supervisor := autofree TSupervisor.Create(AConfigFile, AServicesFolder, LogFolder);
+      Supervisor.Run;
+      Result := 0;
+    except
+      on E: Exception do
+        TLog.Instance.Error(HideSecrets(E.Message), LogTag);
+    end;
+    CloseServerLog;
+  finally
+    EndWatching;
+  end;
+end;
+
+end.

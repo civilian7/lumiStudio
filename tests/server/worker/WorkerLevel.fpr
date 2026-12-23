@@ -1,0 +1,27 @@
+program WorkerLevel;
+
+{ Runs a program as the supervisor runs its worker, one level lower than a person's programs: the supervisor of a
+  service is at the high level and its worker at the medium one, here it is medium and low.
+
+    WorkerLevel <folder> <command> <arguments ...>    until the file <folder>\stop is there
+    WorkerLevel write <folder> ...                    says of each folder whether this process may write to it }
+
+uses
+  System.SysUtils,
+  Server.WorkerProcess;
+
+begin
+  if ParamStr(1) = 'write' then
+  begin
+    for var I := 2 to ParamCount do
+      WriteLn(if CanWriteTo(ParamStr(I)) then 'yes' else 'no');
+    Exit;
+  end;
+
+  var CommandLine := '';
+  for var I := 2 to ParamCount do
+    CommandLine := CommandLine + '"' + ParamStr(I) + '" ';
+  var Worker := autofree TWorkerProcess.Create(CommandLine, ParamStr(1), LowLevel);
+  while not Worker.HasEnded and not FileExists(ParamStr(1) + '\stop') do
+    Sleep(50);
+end.

@@ -10,11 +10,13 @@ interface
 uses
   System.SysUtils,
   System.Classes,
+  System.TypInfo,
   System.Generics.Collections,
   System.Json,
   Server.Auth,
   Server.Config,
   Server.Contract,
+  Server.Counts,
   Server.Validation;
 {$ENDREGION}
 
@@ -55,6 +57,8 @@ type
 
   { a route at its full address }
   TPipelineRoute = class
+  strict private
+    FCounts: TRequestCounts;
   public
     ServiceName: string;
     { /orders/:id }
@@ -63,19 +67,44 @@ type
     Route: TServiceRoute;
     { the service's and the route's; none for an anonymous one }
     Roles: TArray<string>;
+    constructor Create;
+    destructor Destroy; override;
     { the path with its names left out: two routes with one shape and one method are in each other's way }
     function Shape: string;
+    property Counts: TRequestCounts read FCounts;
+  end;
+
+  { a service that was started }
+  TPipelineService = class
+  public
+    Name: string;
+    PackageName: string;
+    Service: TLumiService;
+    Routes: TServiceRoutes;
+    { the record of its settings; nil: it reads none }
+    SettingsType: PTypeInfo;
+    constructor Create(const ARegistration: TServiceRegistration);
+    destructor Destroy; override;
+  end;
+
+  { what the log and the counts say of a request, found out on its way }
+  TRequestTrace = record
+    Route: TPipelineRoute;
+    UserName: string;
+    { not one of the health addresses: those are asked all the time by whatever watches the server }
+    IsCounted: Boolean;
   end;
 
   TServicePipeline = class
   strict private
     FActive: Integer;
     FConfig: TServerConfig;
+    FCounts: TRequestCounts;
+    FDescribing: Boolean;
     FDraining: Boolean;
     FReady: Boolean;
     FRoutes: TObjectList<TPipelineRoute>;
-    FServices: TObjectList<TLumiService>;
-    FServiceRoutes: TObjectList<TServiceRoutes>;
+    FServices: TObjectList<TPipelineService>;
     FSource: TDatabaseSource;
     FTokens: TTokenReader;
     procedure AddRoute(const AServiceName: string; ARoute: TServiceRoute; const AServiceRoles: TArray<string>);
@@ -87,9 +116,11 @@ type
     function DoCors(ARequest: TServerRequest; AAnswer: TServerAnswer): Boolean;
     function DoHealth(ARequest: TServerRequest; AAnswer: TServerAnswer; const ARequestId: string): Boolean;
     procedure DoRequest(ARequest: TServerRequest; AAnswer: TServerAnswer; const ARequestId: string;
-      out AUserName: string);
+      var ATrace: TRequestTrace);
     procedure DoServices(ARequest: TServerRequest; AAnswer: TServerAnswer; const ARequestId: string;
-      out AUserName: string);
+      var ATrace: TRequestTrace);
+    function GetReady: Boolean;
+    procedure StartService(AService: TPipelineService; AChecking: Boolean);
     { nil: no route of this method; AAllowed: the methods the address has }
     function FindRoute(const AMethod: string; const ASegments: TArray<string>; out AAllowed: string): TPipelineRoute;
     function ReadInput(ARoute: TPipelineRoute; ARequest: TServerRequest): TJsonObject;
@@ -97,8 +128,10 @@ type
     { nil: no token; raises a 401 for one that is not to be trusted }
     function Authenticate(ARequest: TServerRequest): TServiceUser; virtual;
   public
-    { ASource and ATokens are the caller's; both may be nil }
-    constructor Create(AConfig: TServerConfig; ASource: TDatabaseSource; ATokens: TTokenReader);
+    { ASource and ATokens are the caller's; both may be nil. ADescribing: the services are added for their shape, AConfig
+      says nothing of them }
+    constructor Create(AConfig: TServerConfig; ASource: TDatabaseSource; ATokens: TTokenReader;
+      ADescribing: Boolean = False);
     destructor Destroy; override;
 
     { makes the service, starts it and takes its routes in; EServiceSetup says what is wrong with it }
@@ -116,7 +149,12 @@ type
     procedure Refuse(AStatus: Integer; const AText, APeerAddress: string; AAnswer: TServerAnswer);
 
     property ActiveRequests: Integer read FActive;
+    { of all requests but those for the health addresses }
+    property Counts: TRequestCounts read FCounts;
     property Draining: Boolean read FDraining;
+    { it serves: started, with the keys of the tokens, not stopping }
+    property Ready: Boolean read GetReady;
+    property Services: TObjectList<TPipelineService> read FServices;
     property Routes: TObjectList<TPipelineRoute> read FRoutes;
   end;
 
@@ -236,6 +274,18 @@ end;
 
 { TPipelineRoute }
 
+constructor TPipelineRoute.Create;
+begin
+  inherited Create;
+  FCounts := TRequestCounts.Create;
+end;
+
+destructor TPipelineRoute.Destroy;
+begin
+  FCounts.Free;
+  inherited Destroy;
+end;
+
 function TPipelineRoute.Shape: string;
 begin
   Result := '';
@@ -341,25 +391,45 @@ begin
       Result[I] := '?';
 end;
 
-{ TServicePipeline }
+{ TPipelineService }
 
-constructor TServicePipeline.Create(AConfig: TServerConfig; ASource: TDatabaseSource; ATokens: TTokenReader);
+constructor TPipelineService.Create(const ARegistration: TServiceRegistration);
 begin
   inherited Create;
+  Name := ARegistration.Name;
+  PackageName := ARegistration.PackageName;
+  Service := ARegistration.ServiceClass.Create;
+  Routes := TServiceRoutes.Create;
+end;
+
+destructor TPipelineService.Destroy;
+begin
+  { the routes hold the service's methods }
+  Routes.Free;
+  Service.Free;
+  inherited Destroy;
+end;
+
+{ TServicePipeline }
+
+constructor TServicePipeline.Create(AConfig: TServerConfig; ASource: TDatabaseSource; ATokens: TTokenReader;
+  ADescribing: Boolean);
+begin
+  inherited Create;
+  FDescribing := ADescribing;
+  FCounts := TRequestCounts.Create;
   FConfig := AConfig;
   FSource := ASource;
   FTokens := ATokens;
   FRoutes := TObjectList<TPipelineRoute>.Create(True);
-  FServices := TObjectList<TLumiService>.Create(True);
-  FServiceRoutes := TObjectList<TServiceRoutes>.Create(True);
+  FServices := TObjectList<TPipelineService>.Create(True);
 end;
 
 destructor TServicePipeline.Destroy;
 begin
   FRoutes.Free;
-  { the routes hold the services' methods }
-  FServiceRoutes.Free;
   FServices.Free;
+  FCounts.Free;
   inherited Destroy;
 end;
 
@@ -369,6 +439,22 @@ begin
   Result := AText <> '';
   for var Character in AText do
     Result := Result and CharInSet(Character, ['0'..'9', 'a'..'z', '-']);
+end;
+
+procedure TServicePipeline.StartService(AService: TPipelineService; AChecking: Boolean);
+begin
+  var Settings := FConfig.ServiceSettings(AService.Name);
+  var Host := autofree TServiceHost.Create(AService.Name, Settings, AChecking, FDescribing);
+  try
+    AService.Service.Start(Host);
+  except
+    { settings were asked for and there are none to give: the shape is known all the same }
+    if not (FDescribing and Host.SettingsRead) then
+      raise;
+  end;
+  AService.SettingsType := Host.SettingsType;
+  if (Settings <> nil) and not Host.SettingsRead then
+    raise EServiceSetup.Create('the configuration has settings the service does not read');
 end;
 
 procedure TServicePipeline.AddService(const ARegistration: TServiceRegistration; AChecking: Boolean);
@@ -381,19 +467,17 @@ begin
       [Name, ARegistration.ContractVersion, ServiceContractVersion]);
 
   try
-    var Service := ARegistration.ServiceClass.Create;
-    FServices.Add(Service);
+    var Added := TPipelineService.Create(ARegistration);
+    FServices.Add(Added);
+    StartService(Added, AChecking);
 
-    var Host := autofree TServiceHost.Create(Name, FConfig.ServiceSettings(Name), AChecking);
-    Service.Start(Host);
-    if (FConfig.ServiceSettings(Name) <> nil) and not Host.SettingsRead then
-      raise EServiceSetup.Create('the configuration has settings the service does not read');
-
-    var Declared := TServiceRoutes.Create;
-    FServiceRoutes.Add(Declared);
-    Service.Routes(Declared);
+    var Declared := Added.Routes;
+    Added.Service.Routes(Declared);
     if Declared.Items.Count = 0 then
       raise EServiceSetup.Create('it has no route');
+    for var Database in Declared.Databases do
+      if not FDescribing and not FConfig.Databases.ContainsKey(Database) then
+        raise EServiceSetup.CreateFmt('it uses the database "%s", which the configuration does not have', [Database]);
     for var Route in Declared.Items do
       AddRoute(Name, Route, Declared.Roles);
   except
@@ -442,6 +526,11 @@ end;
 procedure TServicePipeline.BeginDrain;
 begin
   FDraining := True;
+end;
+
+function TServicePipeline.GetReady: Boolean;
+begin
+  Result := FReady and not FDraining and ((FTokens = nil) or FTokens.IsReady);
 end;
 
 function TServicePipeline.WaitUntilIdle(ASeconds: Integer): Boolean;
@@ -630,16 +719,15 @@ begin
     AAnswer.SetJson(200, '{"status":"live"}')
   else if FDraining then
     AAnswer.SetProblem(503, 'the server is stopping', ARequestId)
-  else if not FReady or ((FTokens <> nil) and not FTokens.IsReady) then
+  else if not Ready then
     AAnswer.SetProblem(503, 'the server is starting', ARequestId)
   else
     AAnswer.SetJson(200, '{"status":"ready"}');
 end;
 
 procedure TServicePipeline.DoServices(ARequest: TServerRequest; AAnswer: TServerAnswer; const ARequestId: string;
-  out AUserName: string);
+  var ATrace: TRequestTrace);
 begin
-  AUserName := '';
   if DoCors(ARequest, AAnswer) then
     Exit;
 
@@ -662,12 +750,13 @@ begin
     end;
     raise Refusal(405, 'this address takes ' + Allowed);
   end;
+  ATrace.Route := Route;
 
   var User := Authenticate(ARequest);
   if User = nil then
     User := TServiceUser.Create('', nil);
   try
-    AUserName := User.Name;
+    ATrace.UserName := User.Name;
     Authorize(Route, User);
     CallService(Route, ARequest, AAnswer, ARequestId, User);
   finally
@@ -676,11 +765,11 @@ begin
 end;
 
 procedure TServicePipeline.DoRequest(ARequest: TServerRequest; AAnswer: TServerAnswer; const ARequestId: string;
-  out AUserName: string);
+  var ATrace: TRequestTrace);
 begin
-  AUserName := '';
   if DoHealth(ARequest, AAnswer, ARequestId) then
     Exit;
+  ATrace.IsCounted := True;
   if Length(ARequest.Body) > FConfig.Limits.bodyBytes then
     raise Refusal(413, Format('the body is larger than %d bytes', [FConfig.Limits.bodyBytes]));
 
@@ -694,7 +783,7 @@ begin
     end;
     if Active > FConfig.Limits.concurrentRequests then
       raise Refusal(503, 'the server is busy');
-    DoServices(ARequest, AAnswer, ARequestId, AUserName);
+    DoServices(ARequest, AAnswer, ARequestId, ATrace);
   finally
     AtomicDecrement(FActive);
   end;
@@ -704,12 +793,12 @@ procedure TServicePipeline.Handle(ARequest: TServerRequest; AAnswer: TServerAnsw
 begin
   var Watch := TStopwatch.StartNew;
   var RequestId := RequestIdOf(ARequest.Header(RequestIdHeader));
-  var UserName := '';
+  var Trace := Default(TRequestTrace);
   AAnswer.SetHeader(RequestIdHeader, RequestId);
   AAnswer.SetHeader('X-Content-Type-Options', 'nosniff');
 
   try
-    DoRequest(ARequest, AAnswer, RequestId, UserName);
+    DoRequest(ARequest, AAnswer, RequestId, Trace);
   except
     on E: ERefused do
       AAnswer.SetProblem(E.Status, E.Message, RequestId, E.Faults);
@@ -743,10 +832,16 @@ begin
   if FDraining then
     AAnswer.ClosesConnection := True;
 
-  var Elapsed := Watch.ElapsedMilliseconds;
+  var Microseconds := Watch.ElapsedTicks * 1000000 div TStopwatch.Frequency;
+  if Trace.IsCounted then
+    FCounts.Add(AAnswer.Status, Microseconds);
+  if Trace.Route <> nil then
+    Trace.Route.Counts.Add(AAnswer.Status, Microseconds);
+
+  var Elapsed := Microseconds div 1000;
   { without what is after the ? : people put names and numbers of persons there }
   var Line := Format('%s %s %s %d %dms %s %s', [RequestId, OneLine(ARequest.Method), OneLine(ARequest.Path),
-    AAnswer.Status, Elapsed, ARequest.PeerAddress, if UserName = '' then '-' else OneLine(UserName)]);
+    AAnswer.Status, Elapsed, ARequest.PeerAddress, if Trace.UserName = '' then '-' else OneLine(Trace.UserName)]);
   if Elapsed >= SlowMilliseconds then
     TLog.Instance.Warn(HideSecrets(Line + ' slow'), AccessTag)
   else
