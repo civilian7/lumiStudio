@@ -404,7 +404,7 @@ begin
   var Converter: IWICFormatConverter;
   if (ADecoder = nil) or (ADecoder.GetFrame(0, Frame) <> S_OK) or
     (Factory.CreateFormatConverter(Converter) <> S_OK) or
-    (Converter.Initialize(Frame, GUID_WICPixelFormat32bppBGRA, WICBitmapDitherTypeNone, nil, 0.0,
+    (Converter.Initialize(TWic.Upright(Frame, TWic.OrientationOf(Frame)), GUID_WICPixelFormat32bppBGRA, WICBitmapDitherTypeNone, nil, 0.0,
       WICBitmapPaletteTypeCustom) <> S_OK) then
     Fail(SRes(@SImageDecodeFailed));
   var FrameWidth, FrameHeight: Cardinal;

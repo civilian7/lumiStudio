@@ -5,6 +5,7 @@ program UiaAudit;
 
 uses
   SysUtils, Classes, System.TypInfo, Vcl.Base.Controls, Vcl.Base.Forms,
+  Vcl.AiChat,
   Vcl.Bar,
   Vcl.BarContainer,
   Vcl.Barcode,
@@ -166,6 +167,7 @@ begin
   Application.CreateForm(TForm, Form);
   Form.Caption := 'UiaAudit';
   Form.SetBounds(0, 0, 940, 1400);
+  Add(TAiChat);
   Add(TBarContainer);
   Add(TBarcode);
   Add(TBevel);

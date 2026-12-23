@@ -219,8 +219,15 @@ begin
     TDateTimePicker:focus {
       border-color: token(input.border.focus);
     }
+    TDateTimePicker:disabled {
+      bg: token(bg.disabled);
+      fg: token(text.disabled);
+    }
     TDateTimePicker::literal {
       fg: token(text.secondary);
+    }
+    TDateTimePicker::literal:disabled {
+      fg: token(text.disabled);
     }
     TDateTimePicker::selection {
       bg: token(input.border.focus);
@@ -228,6 +235,9 @@ begin
     TDateTimePicker::button {
       fg: token(text);
       border-color: token(border);
+    }
+    TDateTimePicker::button:disabled {
+      fg: token(text.disabled);
     }
     TDateTimePicker::button:hover {
       bg: token(button.hover);

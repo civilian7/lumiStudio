@@ -73,7 +73,7 @@ const
     (an application's too); vcllottie Lottie (lumithorvg.dll); vclwebview web pages (lumiwebview.dll); vclterminal the terminal (lumishell.dll); vclmermaid
     diagrams (lumimermaid.dll); vclscript the paint box a script draws (over script); vclchart charts (no JavaScript: ECharts'
     custom series and functionPlot are not drawn); vclx the remaining widgets, vclpivot, vclbarcode,
-    vclboards, vcldock, vclinspector, vclapp (an application's frame) by feature; designide the form designer (a design host's, an application's with a designer);
+    vclboards, vcldock, vclinspector, vclapp (an application's frame), vclai (a chat with an AI service, over ai) by feature; designide the form designer (a design host's, an application's with a designer);
     dbsql the database components (TDatabase, TQuery, TTable over the drivers' native libraries); dbrest the REST data
     components (TRestConnection, TRestDataSet over net); dataexport exporting rows and the xlsx engine;
     dataexcel Excel and a database (import, link, sync, XLReport); compress the codecs
@@ -82,10 +82,10 @@ const
     (over script and nethttp); ai asking an AI service (over nethttp), aitesting the pretended one for tests; server the service contract and the server that runs services, serveradmin its
     administration (lumiserverctl), serverconsole that one's web pages and serveropenapi the services' OpenAPI document; rtlwinx the Windows-only units
     over rtl (registry, COM, shell interfaces, WinRT) }
-  PlatformPackages: array[0..48] of string = ('rtlwin', 'rtl', 'rtlwinx', 'dbrtl', 'dbsql', 'dataexport', 'dataexcel', 'compress', 'ripgrep', 'script', 'net', 'nettls', 'nethttp', 'netserver', 'netapiclient', 'scriptnet', 'ai', 'aitesting', 'dbrest', 'server', 'serveradmin', 'serverconsole', 'serveropenapi', 'vcl', 'vclctrls', 'vclgrid', 'vcldb',
+  PlatformPackages: array[0..49] of string = ('rtlwin', 'rtl', 'rtlwinx', 'dbrtl', 'dbsql', 'dataexport', 'dataexcel', 'compress', 'ripgrep', 'script', 'net', 'nettls', 'nethttp', 'netserver', 'netapiclient', 'scriptnet', 'ai', 'aitesting', 'dbrest', 'server', 'serveradmin', 'serverconsole', 'serveropenapi', 'vcl', 'vclctrls', 'vclgrid', 'vcldb',
     'vclpivot', 'vclbarcode', 'vclboards', 'vcldock', 'vcleditor',
     'vcleditorcode', 'vcleditordiff', 'vcleditorsql', 'vcleditormd', 'vcleditordb', 'vcllottie', 'vclwebview', 'vclterminal', 'vclmermaid', 'vclscript', 'vclchart', 'vclx',
-    'vclinspector', 'vclapp', 'vclxweb', 'designide', 'testing');
+    'vclinspector', 'vclapp', 'vclxweb', 'vclai', 'designide', 'testing');
 
 type
   TControlPackage = record
@@ -104,8 +104,8 @@ const
     the grid, pivot, barcode (lumibarcode.dll), boards, docking, the text editor by what it does, Lottie, web pages,
     the terminal, Mermaid, JavaScript, the chart -, the data-aware ones in vcldb, or with their feature's; vclx the
     other widgets; the inspector; vclapp an application's frame; vclxweb what draws with web pages over those;
-    designide the form designer }
-  ControlPackages: array[0..24] of TControlPackage = ((Name: 'vcl'; Base: '120000000'),
+    vclai a chat with an AI service (over ai); designide the form designer }
+  ControlPackages: array[0..25] of TControlPackage = ((Name: 'vcl'; Base: '120000000'),
     (Name: 'vclctrls'; Base: '148000000'), (Name: 'vclgrid'; Base: '170000000'), (Name: 'vcldb'; Base: '130000000'),
     (Name: 'vclpivot'; Base: '161000000'), (Name: 'vclbarcode'; Base: '162000000'),
     (Name: 'vclboards'; Base: '164000000'), (Name: 'vcldock'; Base: '166000000'),
@@ -116,7 +116,7 @@ const
     (Name: 'vclterminal'; Base: '154000000'), (Name: 'vclmermaid'; Base: '155000000'),
     (Name: 'vclscript'; Base: '156000000'), (Name: 'vclchart'; Base: '160000000'), (Name: 'vclx'; Base: '150000000'),
     (Name: 'vclinspector'; Base: '167000000'), (Name: 'vclapp'; Base: '168000000'),
-    (Name: 'vclxweb'; Base: '15F000000'), (Name: 'designide'; Base: '178000000'));
+    (Name: 'vclxweb'; Base: '15F000000'), (Name: 'vclai'; Base: '165000000'), (Name: 'designide'; Base: '178000000'));
 
 var
   PackageSuffix: string;
@@ -155,7 +155,8 @@ var
   UnitScopes: TStringArray;
   { .lumiproj "uses": units every unit of the project uses (--project-uses) }
   ProjectUses: TStringArray;
-  { the project file's compiler options: "defines" (-d), "optimize" (-O2), "debugInfo" (-gw) }
+  { the project file's compiler options: "defines" (-d), "optimize" (-O2), "debugInfo" (-gw;
+    a program has it unless the file says false: its call stacks have files and lines) }
   ProjectDefines: TStringArray;
   ProjectOptimize, ProjectDebugInfo: Boolean;
   { "reportExceptions": System.ExceptionReport.Enable in the program, its line information kept (the report's places) }
@@ -1843,7 +1844,7 @@ begin
     in one name, is in source\vcl with the standard controls }
   var Paths: TStringArray := [LibDir, PlatformDir + 'tools\common'] + SourceTree(PlatformDir + 'source\vcl') +
     [PlatformDir + 'source\system', PlatformDir + 'source\data', PlatformDir + 'source\net',
-    PlatformDir + 'source\ToolsAPI'];
+    PlatformDir + 'source\ai', PlatformDir + 'source\ToolsAPI'];
   var Contained: TStringArray := nil;
   for var Package in ControlPackages do
     Contained := Contained + PackageUnits(PlatformDir + 'source\vcl\' + Package.Name + '.fpk');
@@ -1931,7 +1932,7 @@ begin
   { and the RTL's units: a unit no longer built must not stay to be found }
   ClearDir(LibDir + 'rtl\');
   ClearDir(RedistDir);
-  Say('  lib: rtlwin, rtl, rtlwinx, dbrtl, dbsql, dataexport, dataexcel, compress, ripgrep, script, net, nettls, nethttp, netserver, netapiclient, scriptnet, ai, aitesting, dbrest, server, serveradmin, serverconsole, serveropenapi, vcl, vclctrls, vclgrid, vcldb, vcleditor*, vcllottie, vclwebview, vclterminal, vclmermaid, vclscript, vclchart, vclx, designide, testing -> ' + LibDir);
+  Say('  lib: rtlwin, rtl, rtlwinx, dbrtl, dbsql, dataexport, dataexcel, compress, ripgrep, script, net, nettls, nethttp, netserver, netapiclient, scriptnet, ai, aitesting, dbrest, server, serveradmin, serverconsole, serveropenapi, vcl, vclctrls, vclgrid, vcldb, vcleditor*, vcllottie, vclwebview, vclterminal, vclmermaid, vclscript, vclchart, vclx, vclai, designide, testing -> ' + LibDir);
   { first the RTL's units (source\rtl) with the Windows API bindings (source\rtl\win32) they call through winrtl }
   Result := BuildRtl;
   if not Result then
@@ -2416,7 +2417,11 @@ begin
   ProjectUses := JStrings(Project, 'uses');
   ProjectDefines := JStrings(Project, 'defines');
   ProjectOptimize := JFlag(Project, 'optimize', False);
-  ProjectDebugInfo := JFlag(Project, 'debugInfo', False);
+  { on by default: the platform's units bring their line tables into the program anyway, this adds the program's own and
+    the reader (a small form program 2026-12-23: 27.9 -> 28.0 MB). Not where the symbols are stripped, and not for a
+    package: with full DWARF one that holds a threadvar does not link (docs\compiler-backlog.md) }
+  ProjectDebugInfo := JFlag(Project, 'debugInfo', not JFlag(Project, 'stripSymbols', False) and
+    not SameText(ExtractFileExt(JStr(Project, 'main')), '.fpk'));
   ProjectReportExceptions := JFlag(Project, 'reportExceptions', False);
   if ProjectReportExceptions then
     ProjectUses := ProjectUses + ['System.ExceptionReport.Enable'];

@@ -177,8 +177,6 @@ begin
           { the defaults lumi has already: not written }
           if ATarget.Contains('optimize') and not ATarget.B['optimize'] and (ATarget = Json) then
             ATarget.Remove('optimize');
-          if ATarget.Contains('debugInfo') and not ATarget.B['debugInfo'] and (ATarget = Json) then
-            ATarget.Remove('debugInfo');
         end;
       PutCompiler(Base, Json);
 

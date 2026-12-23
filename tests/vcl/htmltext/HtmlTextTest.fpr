@@ -1,0 +1,15 @@
+program HtmlTextTest;
+
+{ What the HTML renderer makes of a Markdown page: blocks, table cells, wrapping, the places of words. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  HtmlTextTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.

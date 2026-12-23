@@ -1,0 +1,19 @@
+package vclai;
+
+{ A chat with an AI service on a form (TAiChat): over ai, whichever service it asks. Its own package, as an
+  application without one needs neither ai nor the network under it. }
+
+{$I package.inc}
+
+requires
+  rtlwin,
+  rtl,
+  rtlwinx,
+  ai,
+  vcl,
+  vclctrls;
+
+contains
+  Vcl.AiChat;
+
+end.

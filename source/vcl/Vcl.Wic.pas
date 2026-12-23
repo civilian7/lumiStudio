@@ -53,7 +53,17 @@ type
     /// <remarks>주의: <b>부를 때마다 만들지 않는다</b> — 다섯 유닛이 각자 만들던 것을 여기 모았다.</remarks>
     class function Factory: IWICImagingFactory; static;
 
+    /// <summary>카메라가 사진에 적어 둔 방향(EXIF Orientation) 1~8. 적혀 있지 않으면 1(그대로).</summary>
+    /// <remarks>HEIF 는 코덱이 이미 돌려서 주므로 언제나 1 이다.</remarks>
+    class function OrientationOf(const AFrame: IWICBitmapFrameDecode): Integer; static;
+
+    /// <summary>적힌 방향대로 바로 세운 그림. 돌릴 것이 없거나 돌리지 못하면 <c>ASource</c> 그대로.</summary>
+    /// <param name="ASource">그림. 줄일 것이면 <b>줄인 뒤에</b> 넘긴다 — 돌리려면 메모리에 다 펼친다.</param>
+    /// <param name="AOrientation"><c>OrientationOf</c> 의 값. 5~8 이면 가로와 세로가 바뀐다.</param>
+    class function Upright(const ASource: IWICBitmapSource; AOrientation: Integer): IWICBitmapSource; static;
+
     /// <summary>파일에서 읽어 32비트 <c>TBitmap</c> 으로 준다. 실패하면 <c>nil</c>.</summary>
+    /// <remarks>읽는 함수는 모두 사진을 바로 세워 준다(<c>OrientationOf</c>).</remarks>
     /// <param name="AFileName">그림 파일. 형식은 확장자가 아니라 <b>내용</b>으로 가린다.</param>
     /// <returns>호출자가 소유하는 비트맵. 실패하면 <c>nil</c>.</returns>
     class function LoadFromFile(const AFileName: string): TBitmap; static;
@@ -116,6 +126,8 @@ implementation
 {$REGION 'uses'}
 uses
   System.Math,
+  { an OleVariant's assignments: without it they call nothing }
+  System.Variants,
   Winapi.ActiveX;
 {$ENDREGION}
 
@@ -192,6 +204,56 @@ begin
   Result := Factory <> nil;
 end;
 
+class function TWic.OrientationOf(const AFrame: IWICBitmapFrameDecode): Integer;
+begin
+  Result := 1;
+  if AFrame = nil then
+    Exit;
+
+  { no reader: the format has no metadata (BMP) }
+  var Reader: IWICMetadataQueryReader;
+  if AFrame.GetMetadataQueryReader(Reader) <> S_OK then
+    Exit;
+
+  var Container: TGUID;
+  if (Reader.GetContainerFormat(Container) <> S_OK) or IsEqualGUID(Container, GUID_ContainerFormatHeif) then
+    Exit;
+
+  { the photo policy's name: it finds the tag where each format keeps it }
+  var Value := Default(PROPVARIANT);
+  if Reader.GetMetadataByName('System.Photo.Orientation', Value) <> S_OK then
+    Exit;
+  if (Value.vt = VT_UI2) and InRange(Value.uiVal, 1, 8) then
+    Result := Value.uiVal;
+  PropVariantClear(Value);
+end;
+
+class function TWic.Upright(const ASource: IWICBitmapSource; AOrientation: Integer): IWICBitmapSource;
+const
+  { by the EXIF value: what brings the stored picture upright }
+  Transforms: array[2..8] of Cardinal = (
+    Ord(WICBitmapTransformFlipHorizontal),
+    Ord(WICBitmapTransformRotate180),
+    Ord(WICBitmapTransformFlipVertical),
+    Ord(WICBitmapTransformRotate270) or Ord(WICBitmapTransformFlipHorizontal),
+    Ord(WICBitmapTransformRotate90),
+    Ord(WICBitmapTransformRotate90) or Ord(WICBitmapTransformFlipHorizontal),
+    Ord(WICBitmapTransformRotate270));
+begin
+  Result := ASource;
+  var Wic := Factory;
+  if (Wic = nil) or (ASource = nil) or not InRange(AOrientation, 2, 8) then
+    Exit;
+
+  { decoded first: a turned row is a column of the file, and the decoder would start over for each }
+  var Decoded: IWICBitmap;
+  var Rotator: IWICBitmapFlipRotator;
+  if (Wic.CreateBitmapFromSource(ASource, WICBitmapCacheOnLoad, Decoded) = S_OK) and
+    (Wic.CreateBitmapFlipRotator(Rotator) = S_OK) and
+    (Rotator.Initialize(Decoded, WICBitmapTransformOptions(Transforms[AOrientation])) = S_OK) then
+    Result := Rotator;
+end;
+
 { 프레임을 32bpp PBGRA 로 바꿔 TBitmap 에 붓는다. 실패하면 nil. }
 function FrameToBitmap(const AFrame: IWICBitmapSource): TBitmap;
 begin
@@ -256,6 +318,11 @@ begin
   end;
 end;
 
+function UprightFrame(const AFrame: IWICBitmapFrameDecode): TBitmap;
+begin
+  Result := FrameToBitmap(TWic.Upright(AFrame, TWic.OrientationOf(AFrame)));
+end;
+
 { 파일/스트림 공통 — 디코더에서 첫 프레임을 꺼낸다. }
 function FirstFrame(const ADecoder: IWICBitmapDecoder): IWICBitmapFrameDecode;
 begin
@@ -296,7 +363,7 @@ end;
 
 class function TWic.LoadFromFile(const AFileName: string): TBitmap;
 begin
-  Result := FrameToBitmap(FirstFrame(DecoderFromFile(AFileName)));
+  Result := UprightFrame(FirstFrame(DecoderFromFile(AFileName)));
 end;
 
 class function TWic.LoadFromStream(AStream: TStream): TBitmap;
@@ -319,7 +386,7 @@ begin
     Exit;
   end;
 
-  Result := FrameToBitmap(FirstFrame(LDecoder));
+  Result := UprightFrame(FirstFrame(LDecoder));
 end;
 
 class function TWic.LoadFromBytes(const ABytes: TBytes): TBitmap;
@@ -362,11 +429,20 @@ begin
     Exit;
   end;
 
+  { 상자는 바로 세운 그림의 것이다: 옆으로 누운 사진은 상자를 돌려서 잰다. }
+  var LOrientation := OrientationOf(LFrame);
+  if LOrientation >= 5 then
+  begin
+    var LTurned := AMaxWidth;
+    AMaxWidth := AMaxHeight;
+    AMaxHeight := LTurned;
+  end;
+
   { 비율을 지켜 상자 안에 넣는다. 이미 작으면 그대로 둔다(늘리지 않는다). }
   var LScale := Min(AMaxWidth / Integer(LW), AMaxHeight / Integer(LH));
   if LScale >= 1 then
   begin
-    Result := FrameToBitmap(LFrame);
+    Result := FrameToBitmap(Upright(LFrame, LOrientation));
     Exit;
   end;
 
@@ -382,7 +458,7 @@ begin
     Exit;
   end;
 
-  Result := FrameToBitmap(LScaler);
+  Result := FrameToBitmap(Upright(LScaler, LOrientation));
 end;
 
 { 주의: <c>GUID_ContainerFormat*</c> 은 <b>타입 상수</b>라 다른 타입 상수 배열을 초기화할 수 없다

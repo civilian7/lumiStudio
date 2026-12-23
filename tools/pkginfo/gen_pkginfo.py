@@ -39,6 +39,7 @@ DESCRIPTIONS = {
     'vclinspector': ('오브젝트 인스펙터', 'The object inspector'),
     'vclapp': ('앱 틀: 주 창, 작업대, 탐색, 리본, 로그인, 설정, 도움말', "An application's frame: the main form, the workbench, navigation, the ribbon, sign-in, settings, help"),
     'vclxweb': ('웹 페이지로 그리는 확장: 도움말 팝업, 데이터 마크다운 편집기', 'What draws with web pages: the help popup, the data-aware Markdown editor'),
+    'vclai': ('AI 대화 창', 'A chat with an AI service'),
     'designide': ('폼 디자이너', 'The form designer'),
     'idectrls': ('IDE 전용 컨트롤: 도구 팔레트, 폼 디자인 영역', 'The IDE\'s own controls: the tool palette, the form design area'),
 }

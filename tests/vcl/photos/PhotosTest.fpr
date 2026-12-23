@@ -1,0 +1,15 @@
+program PhotosTest;
+
+{ Photos that say how the camera was held come upright from every loader. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  PhotosTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.

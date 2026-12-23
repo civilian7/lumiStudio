@@ -26,6 +26,7 @@ type
     procedure TearDown; override;
   published
     procedure Call_ArgumentsInputAndEnvironment;
+    procedure Call_WithEarlierTurns;
     procedure Text_AnswerPiecesModelAndUsage;
     procedure Json_IsTheStructuredOutput;
     procedure Failures_ByField;
@@ -117,6 +118,22 @@ begin
   CheckEquals('/9j/4AAQSkZJRgABAQ==', Parts.O[0].O['source'].S['data']);
   CheckEquals('document', Parts.O[1].S['type']);
   CheckEquals('읽어 줘', Parts.O[2].S['text']);
+end;
+
+procedure TClaudeCodeTests.Call_WithEarlierTurns;
+begin
+  var Earlier: TArray<TAiTurn>;
+  SetLength(Earlier, 2);
+  Earlier[0].Parts := [TAiPart.OfText('하나')];
+  Earlier[1].FromModel := True;
+  Earlier[1].Parts := [TAiPart.OfText('둘')];
+  Play('json');
+  FClient.NewRequest.Earlier(Earlier).Text('셋').Ask;
+  var Called := Recorded;
+  CheckTrue(Pos('<earlier>"},{"type":"text","text":"<user>"},{"type":"text","text":"하나"},{"type":"text","text":"</user>"},' +
+    '{"type":"text","text":"<you>"},{"type":"text","text":"둘"},{"type":"text","text":"</you>"},{"type":"text","text":"</earlier>',
+    Called) > 0, Called);
+  CheckTrue(Pos('<message>"},{"type":"text","text":"셋"},{"type":"text","text":"</message>"}]', Called) > 0, Called);
 end;
 
 procedure TClaudeCodeTests.Text_AnswerPiecesModelAndUsage;

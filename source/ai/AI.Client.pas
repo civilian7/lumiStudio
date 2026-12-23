@@ -2,7 +2,7 @@
 
 { Asking an AI service: one question - text, pictures, PDF - and its answer, in a shape the application names when it
   wants one. The service is behind IAiProvider, which the application chooses: Claude with an API key (AI.Claude), the
-  user's own Claude Code (AI.ClaudeCode), or a pretended one for tests (AI.Testing).
+  user's own Claude Code (AI.ClaudeCode), a model on one's own machine (AI.Local), or a pretended one for tests (AI.Testing).
 
     Client := TAiClient.Create(TClaudeProvider.Create(ReadKey));
     Client.NewRequest.Picture(Photo).Text('...').AnswerSchema(Schema).AskAsync(ShowAnswer);
@@ -98,6 +98,26 @@ type
     property Json: TJsonObject read GetJson;
   end;
 
+  TAiPartKind = (apText, apPicture, apPdf);
+
+  TAiPart = record
+    Kind: TAiPartKind;
+    Text: string;
+    Data: TBytes;
+    MediaType: string;
+    class function OfText(const AText: string): TAiPart; static;
+    { JPEG, PNG, GIF or WebP, told from the bytes; EAiRequest for anything else }
+    class function OfPicture(const AData: TBytes): TAiPart; static;
+    class function OfPdf(const AData: TBytes): TAiPart; static;
+  end;
+
+  { what one side said before the question }
+  TAiTurn = record
+    { an answer of the model's, in words; else the user's }
+    FromModel: Boolean;
+    Parts: TArray<TAiPart>;
+  end;
+
   TAiAnswerProc = reference to procedure(const AAnswer: IAiAnswer);
   TAiTextProc = reference to procedure(const APiece: string);
 
@@ -132,6 +152,9 @@ type
     { JPEG, PNG, GIF or WebP, told from the bytes }
     function Picture(const AData: TBytes): IAiRequest;
     function Pdf(const AData: TBytes): IAiRequest;
+    { the conversation this question goes on with (AI.Conversation keeps one). The service remembers nothing: all of it
+      is sent, and paid for, each time }
+    function Earlier(const ATurns: TArray<TAiTurn>): IAiRequest;
     { the answer is a JSON object of this JSON Schema; sent as it is }
     function AnswerSchema(const AJsonSchema: string): IAiRequest;
     { the answer's text as it comes: on the thread of the callback; of Ask, on the asking one }
@@ -144,20 +167,13 @@ type
 
   {$REGION 'What a provider works with'}
 
-  TAiPartKind = (apText, apPicture, apPdf);
-
-  TAiPart = record
-    Kind: TAiPartKind;
-    Text: string;
-    Data: TBytes;
-    MediaType: string;
-  end;
-
   TAiQuestion = record
     Model: string;
     Effort: TAiEffort;
     MaxTokens: Integer;
     Instructions: string;
+    { the conversation before Parts: the user's and the model's turns by turns, beginning with the user's }
+    Earlier: TArray<TAiTurn>;
     Parts: TArray<TAiPart>;
     { '' for an answer in words }
     Schema: string;
@@ -230,6 +246,9 @@ type
     { for one question, from its first sending, every attempt together (600000) }
     property DeadlineMs: Integer read GetDeadlineMs write SetDeadlineMs;
   end;
+
+{ the file kind of a picture's first bytes; '' when it is none the services take }
+function PictureMediaType(const AData: TBytes): string;
 
 implementation
 
@@ -358,7 +377,6 @@ type
     FEngineRef: IInterface;
     FQuestion: TAiQuestion;
     FTextProc: TAiTextProc;
-    procedure AddData(AKind: TAiPartKind; const AData: TBytes; const AMediaType: string);
     function NewCall: TAiCall;
   public
     constructor Create(AEngine: TAiEngine; const AQuestion: TAiQuestion);
@@ -369,13 +387,13 @@ type
     function Text(const AText: string): IAiRequest;
     function Picture(const AData: TBytes): IAiRequest;
     function Pdf(const AData: TBytes): IAiRequest;
+    function Earlier(const ATurns: TArray<TAiTurn>): IAiRequest;
     function AnswerSchema(const AJsonSchema: string): IAiRequest;
     function OnText(const AProc: TAiTextProc): IAiRequest;
     function Ask: IAiAnswer;
     function AskAsync(const ACallback: TAiAnswerProc; AOnMainThread: Boolean = True): IAiCall;
   end;
 
-{ the file kind of a picture's first bytes; '' when it is none the services take }
 function PictureMediaType(const AData: TBytes): string;
 begin
   Result := '';
@@ -428,7 +446,35 @@ begin
     raise EAiRequest.Create('Ask waits for the thread this callback runs on: use AskAsync here');
 end;
 
-{$REGION 'TAiUsage, TAiAttempt'}
+{$REGION 'TAiPart, TAiUsage, TAiAttempt'}
+
+class function TAiPart.OfText(const AText: string): TAiPart;
+begin
+  Result := Default(TAiPart);
+  Result.Kind := apText;
+  Result.Text := AText;
+end;
+
+class function TAiPart.OfPicture(const AData: TBytes): TAiPart;
+begin
+  Result := Default(TAiPart);
+  Result.Kind := apPicture;
+  Result.Data := AData;
+  Result.MediaType := PictureMediaType(AData);
+  if Result.MediaType = '' then
+    raise EAiRequest.Create('The picture is not a JPEG, PNG, GIF or WebP');
+end;
+
+class function TAiPart.OfPdf(const AData: TBytes): TAiPart;
+begin
+  if (Length(AData) < 5) or (AData[0] <> $25) or (AData[1] <> $50) or (AData[2] <> $44) or (AData[3] <> $46) then
+    raise EAiRequest.Create('The document is not a PDF');
+
+  Result := Default(TAiPart);
+  Result.Kind := apPdf;
+  Result.Data := AData;
+  Result.MediaType := 'application/pdf';
+end;
 
 procedure TAiUsage.Add(const AOther: TAiUsage);
 begin
@@ -1080,38 +1126,37 @@ end;
 
 function TAiRequest.Text(const AText: string): IAiRequest;
 begin
-  var Part := Default(TAiPart);
-  Part.Kind := apText;
-  Part.Text := AText;
-  FQuestion.Parts := FQuestion.Parts + [Part];
+  FQuestion.Parts := FQuestion.Parts + [TAiPart.OfText(AText)];
   Result := Self;
-end;
-
-procedure TAiRequest.AddData(AKind: TAiPartKind; const AData: TBytes; const AMediaType: string);
-begin
-  var Part := Default(TAiPart);
-  Part.Kind := AKind;
-  Part.Data := AData;
-  Part.MediaType := AMediaType;
-  FQuestion.Parts := FQuestion.Parts + [Part];
 end;
 
 function TAiRequest.Picture(const AData: TBytes): IAiRequest;
 begin
-  var MediaType := PictureMediaType(AData);
-  if MediaType = '' then
-    raise EAiRequest.Create('The picture is not a JPEG, PNG, GIF or WebP');
-
-  AddData(apPicture, AData, MediaType);
+  FQuestion.Parts := FQuestion.Parts + [TAiPart.OfPicture(AData)];
   Result := Self;
 end;
 
 function TAiRequest.Pdf(const AData: TBytes): IAiRequest;
 begin
-  if (Length(AData) < 5) or (AData[0] <> $25) or (AData[1] <> $50) or (AData[2] <> $44) or (AData[3] <> $46) then
-    raise EAiRequest.Create('The document is not a PDF');
+  FQuestion.Parts := FQuestion.Parts + [TAiPart.OfPdf(AData)];
+  Result := Self;
+end;
 
-  AddData(apPdf, AData, 'application/pdf');
+function TAiRequest.Earlier(const ATurns: TArray<TAiTurn>): IAiRequest;
+begin
+  if Odd(Length(ATurns)) then
+    raise EAiRequest.Create('An earlier question without its answer');
+  for var I := 0 to High(ATurns) do
+  begin
+    if ATurns[I].FromModel <> Odd(I) then
+      raise EAiRequest.Create('The earlier turns are the user''s and the model''s by turns, beginning with the user''s');
+    if Length(ATurns[I].Parts) = 0 then
+      raise EAiRequest.Create('An earlier turn says nothing');
+    for var Part in ATurns[I].Parts do
+      if (Part.Kind = apText) and (Trim(Part.Text) = '') or (Part.Kind <> apText) and ATurns[I].FromModel then
+        raise EAiRequest.Create('An earlier turn holds an empty text, or an answer that is not text');
+  end;
+  FQuestion.Earlier := ATurns;
   Result := Self;
 end;
 

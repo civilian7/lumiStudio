@@ -1396,14 +1396,25 @@ begin
   if FileHeader.bfType <> $4D42 then
     raise EInvalidGraphic.Create('Not a bitmap');
   AStream.ReadBuffer(Info, SizeOf(Info));
-  if not (Info.biBitCount in [24, 32]) or (Info.biCompression <> BI_RGB) then
+  { a screen shot on the clipboard names its colours' places: masks after the header, or in it when it is a longer
+    one. They are the usual ones, or this is not read }
+  var MasksSize := 0;
+  var HasUsualMasks := False;
+  if (Info.biCompression = BI_BITFIELDS) and (Info.biBitCount = 32) then
+  begin
+    var Masks: array[0..2] of DWORD;
+    AStream.ReadBuffer(Masks, SizeOf(Masks));
+    MasksSize := SizeOf(Masks);
+    HasUsualMasks := (Masks[0] = $FF0000) and (Masks[1] = $FF00) and (Masks[2] = $FF);
+  end;
+  if not (Info.biBitCount in [24, 32]) or not ((Info.biCompression = BI_RGB) or HasUsualMasks) then
     raise EInvalidGraphic.Create('Only 24 and 32 bit uncompressed bitmaps');
   FPixelFormat := if Info.biBitCount = 24 then pf24bit else pf32bit;
   FreeImage;
   FWidth := Info.biWidth;
   FHeight := Abs(Info.biHeight);
   Rebuild;
-  AStream.Position := AStream.Position - SizeOf(Info) - SizeOf(FileHeader) + FileHeader.bfOffBits;
+  AStream.Position := AStream.Position - MasksSize - SizeOf(Info) - SizeOf(FileHeader) + FileHeader.bfOffBits;
   if Info.biHeight > 0 then
     AStream.ReadBuffer(FBits^, Stride * FHeight)
   else

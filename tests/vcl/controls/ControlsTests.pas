@@ -106,6 +106,9 @@ type
     procedure Print_TurnsThePageAsTheDocumentWants;
     procedure Calendars_ShowTheHolidaysAdded;
     procedure DatePickers_DropTheirWeekOptions;
+    procedure DatePicker_DisabledLooksIt;
+    procedure SegmentItems_AreForTheFormFile;
+    procedure Bitmap_ReadsAScreenShotsMasks;
     procedure HolidayColor_RedUnlessSet;
     procedure NavView_CompactIgnoresFoldedGroups;
     procedure NavView_FooterItemIsClicked;
@@ -1468,6 +1471,78 @@ begin
     Picker.Free;
     Calendar.Free;
   end;
+end;
+
+{ grey as an edit beside it: it looked the same enabled or not }
+procedure TControlsTests.DatePicker_DisabledLooksIt;
+
+  function BackgroundOf(AForm: TForm; AControl: TControl): TColor;
+  begin
+    var Shot := autofree TBitmap.Create;
+    Shot.SetSize(AForm.ClientWidth, AForm.ClientHeight);
+    PrintWindow(AForm.Handle, Shot.Canvas.Handle, PW_CLIENTONLY or PW_RENDERFULLCONTENT);
+    Result := Shot.Canvas.Pixels[AControl.Left + 4, AControl.Top + 5];
+  end;
+
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    Host.SetBounds(0, 0, 400, 200);
+    var Edit := TEdit.Create(Host);
+    Edit.Parent := Host;
+    Edit.SetBounds(10, 10, 160, 30);
+    var Picker := TDateTimePicker.Create(Host);
+    Picker.Parent := Host;
+    Picker.SetBounds(10, 50, 160, 30);
+    Host.Show;
+    for var IsOn in [True, False] do
+    begin
+      Edit.Enabled := IsOn;
+      Picker.Enabled := IsOn;
+      for var I := 1 to 20 do
+      begin
+        Application.ProcessMessages;
+        Sleep(10);
+      end;
+      Chk.AreEqual(ColorToString(BackgroundOf(Host, Edit)), ColorToString(BackgroundOf(Host, Picker)),
+        if IsOn then 'enabled' else 'disabled');
+    end;
+  finally
+    Host.Free;
+  end;
+end;
+
+{ a form file sets only what is published }
+procedure TControlsTests.SegmentItems_AreForTheFormFile;
+begin
+  for var PropertyName in ['Caption', 'Enabled', 'IconName', 'ImageIndex', 'Tag', 'Width'] do
+    Chk.IsTrue(IsPublishedProp(TSegmentItem, PropertyName), PropertyName);
+end;
+
+{ a 32 bit picture whose header names the colours' places (BI_BITFIELDS), as Windows makes of a screen shot }
+procedure TControlsTests.Bitmap_ReadsAScreenShotsMasks;
+begin
+  var Stream := autofree TMemoryStream.Create;
+  var FileHeader := Default(TBitmapFileHeader);
+  var Info := Default(TBitmapInfoHeader);
+  Info.biSize := SizeOf(Info);
+  Info.biWidth := 2;
+  Info.biHeight := 1;
+  Info.biPlanes := 1;
+  Info.biBitCount := 32;
+  Info.biCompression := BI_BITFIELDS;
+  FileHeader.bfType := $4D42;
+  FileHeader.bfOffBits := SizeOf(FileHeader) + SizeOf(Info) + 12;
+  FileHeader.bfSize := FileHeader.bfOffBits + 8;
+  Stream.WriteBuffer(FileHeader, SizeOf(FileHeader));
+  Stream.WriteBuffer(Info, SizeOf(Info));
+  for var Value: Cardinal in [Cardinal($FF0000), Cardinal($FF00), Cardinal($FF), Cardinal($112233), Cardinal($445566)] do
+    Stream.WriteBuffer(Value, SizeOf(Value));
+  Stream.Position := 0;
+  var Bitmap := autofree TBitmap.Create;
+  Bitmap.LoadFromStream(Stream);
+  Chk.AreEqual($332211, Integer(Bitmap.Canvas.Pixels[0, 0]), 'the first pixel');
+  Chk.AreEqual($665544, Integer(Bitmap.Canvas.Pixels[1, 0]), 'the second');
 end;
 
 { the calendar a date picker drops has the picker's own settings }

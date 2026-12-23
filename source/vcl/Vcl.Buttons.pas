@@ -819,7 +819,7 @@ type
     procedure SetWidth(AValue: Integer);
   public
     constructor Create(ACollection: TCollection); override;
-
+  published
     /// <summary>세그먼트에 표시할 텍스트.</summary>
     property Caption: string read FCaption write SetCaption;
     /// <summary>False 면 회색으로 그려지고 고를 수 없습니다.</summary>
@@ -832,7 +832,7 @@ type
     /// </summary>
     property ImageIndex: Integer read FImageIndex write SetImageIndex default -1;
     /// <summary>호출측이 자유롭게 쓰는 사용자 데이터. 컴포넌트는 해석하지 않습니다.</summary>
-    property Tag: NativeInt read FTag write FTag;
+    property Tag: NativeInt read FTag write FTag default 0;
     /// <summary>
     ///   0이면 자동 균등 분배, 양수이면 고정 폭
     /// </summary>

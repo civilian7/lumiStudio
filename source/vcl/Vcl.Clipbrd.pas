@@ -251,7 +251,8 @@ begin
     if Length(Dib) < SizeOf(TBitmapInfoHeader) then
       raise EClipboardError.Create('No picture on the clipboard');
     var Info := PBitmapInfoHeader(@Dib[0]);
-    var ColorTable := if Info^.biCompression = BI_BITFIELDS then 3 * SizeOf(DWORD) else 0;
+    { a longer header (V4, V5) has the masks in it }
+    var ColorTable := if (Info^.biCompression = BI_BITFIELDS) and (Info^.biSize = SizeOf(TBitmapInfoHeader)) then 3 * SizeOf(DWORD) else 0;
     FileHeader := Default(TBitmapFileHeader);
     FileHeader.bfType := $4D42;
     FileHeader.bfOffBits := SizeOf(FileHeader) + Info^.biSize + DWORD(ColorTable);

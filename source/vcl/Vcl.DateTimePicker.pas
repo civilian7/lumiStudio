@@ -1684,11 +1684,16 @@ var
   end;
 
 begin
-  { 상태 산정 — 포커스 > 호버 > 보통(Enabled 는 보지 않는다).
+  { 상태 산정 — 비활성 > 포커스 > 호버 > 보통.
     주의: <b>호버를 빼면 시트의 <c>:hover</c> 규칙이 영영 안 걸린다</b>(콤보와 같다).
       <c>ResolvedStyle</c> 에 <c>ssHover</c> 가 들어갈 일이 없으면
       테두리 색이 <b>보통 상태 그대로</b>라 마우스를 올려도 아무 반응이 없다. }
   var LState := ssNormal;
+  if not Enabled then
+  begin
+    LState := ssDisabled;
+  end
+  else
   if Focused then
   begin
     LState := ssFocus;
@@ -1708,7 +1713,7 @@ begin
 
   // 1. 배경 채우기 — 둥근 모서리면 부모색으로 코너 삼각 메움 후 라운드 채우기
   var LBg: TColor;
-  SCResolveColor(LStyle.Bg, Theme('bg.input'), LBg);
+  SCResolveColor(LStyle.Bg, if Enabled then Theme('bg.input') else Theme('bg.disabled'), LBg);
   if LRadius > 0 then
   begin
     D2D.FillRect(ClientRect, ParentBgColor);
@@ -1747,9 +1752,10 @@ begin
   var LSelectionColor: TColor;
   SCResolveColor(ResolvedPartStyle('selection', LState).Bg, Theme('input.border.focus'), LSelectionColor);
   var LLiteralColor: TColor;
-  SCResolveColor(ResolvedPartStyle('literal', LState).Fg, Theme('text.secondary'), LLiteralColor);
+  SCResolveColor(ResolvedPartStyle('literal', LState).Fg,
+    if Enabled then Theme('text.secondary') else Theme('text.disabled'), LLiteralColor);
   var LEditableColor: TColor;
-  SCResolveColor(LStyle.Fg, Theme('input.fg'), LEditableColor);
+  SCResolveColor(LStyle.Fg, if Enabled then Theme('input.fg') else Theme('text.disabled'), LEditableColor);
 
   var LX := LFR.Left;
   for var I := 0 to FSegments.Count - 1 do
@@ -1796,11 +1802,11 @@ begin
   LSpinLeft := LBR.Left;
   LMidY     := Height div 2;
 
-  var LButtonPartStyle := ResolvedPartStyle('button', ssNormal);
+  var LButtonPartStyle := ResolvedPartStyle('button', if Enabled then ssNormal else ssDisabled);
   var LButtonBorderColor: TColor;
   SCResolveColor(LButtonPartStyle.BorderColor, Theme('border'), LButtonBorderColor);
   var LButtonGlyphColor: TColor;
-  SCResolveColor(LButtonPartStyle.Fg, Theme('text'), LButtonGlyphColor);
+  SCResolveColor(LButtonPartStyle.Fg, if Enabled then Theme('text') else Theme('text.disabled'), LButtonGlyphColor);
 
   { 버튼의 오른쪽 경계 — 마지막 버튼은 컨트롤 가장자리라 테두리만큼 안쪽이 실제 영역이다.
     이걸 빼고 폭의 절반으로만 중심을 잡으면 화살표가 인셋의 절반만큼 오른쪽으로 치우친다
