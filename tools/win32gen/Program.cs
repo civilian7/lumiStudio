@@ -1517,7 +1517,11 @@ sealed class Gen
             // TWndClassEx (Pascal ignores case), and without the underscores as Delphi writes them
             // (SECURITY_ATTRIBUTES: TSecurityAttributes)
             // and the W name's (TLogFontW) beside the unsuffixed one's (TLogFont)
-            foreach (var stem in new[] { plain, plain.Replace("_", ""), name, name.Replace("_", "") }.Distinct())
+            var stems = new List<string> { plain, plain.Replace("_", ""), name, name.Replace("_", "") };
+            // a structure named like its function has a _ behind (PRINTDLGW_ beside PrintDlgW); PRINTDLG itself would
+            // hide PrintDlg, but TPrintDlg does not
+            if (name.EndsWith("W_") && allMetaNames.Contains(name[..^2] + "A")) stems.Add(name[..^2]);
+            foreach (var stem in stems.Distinct())
             {
                 var tName = "T" + stem;
                 if (Take(tName, stem != plain && stem != name)) d.Aliases.Add((tName, $"  {tName} = {target};", new()));

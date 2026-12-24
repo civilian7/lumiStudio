@@ -44,12 +44,6 @@ type
   TStringListChangeEvent = procedure(ASender: TObject; const AIndex: Integer; const ACount: Integer) of object;
 
   { Editor painting }
-  TRGBTriple = record
-    Blue, Green, Red: Byte;
-  end;
-  PRGBTripleArray = ^TRGBTripleArray;
-  TRGBTripleArray = array[0..100] of TRGBTriple;
-
   TTextEditorStateFlag = (sfCaretChanged, sfLinesChanging, sfIgnoreNextChar, sfCaretVisible, sfDblClicked,
     sfWaitForDragging, sfCodeFoldingCollapseMarkClicked, sfInSelection, sfDragging);
   TTextEditorStateFlags = set of TTextEditorStateFlag;

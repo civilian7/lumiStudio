@@ -7,6 +7,7 @@ uses
   System.SysUtils,
   Winapi.Windows,
   Winapi.TlHelp32,
+  Winapi.CommDlg,
   Winapi.ShlObj,
   fpcunit,
   testregistry,
@@ -26,6 +27,7 @@ type
     procedure Types;
     { HINST was not there: hInst: HINST was "Type identifier expected" (2026-12-24) }
     procedure Handles;
+    procedure Records;
   end;
 
   { a parameter named as its type, as the SDK's headers have it }
@@ -45,6 +47,20 @@ begin
   var Context: HGLRC := 0;
   Chk.IsTrue(Init(Module, Context) = HWINSTA(Module), 'a module is an instance');
   Chk.AreEqual(SizeOf(THandle), SizeOf(HGLRC), 'the size of a handle');
+end;
+
+procedure TWin32NamesTests.Records;
+begin
+  var Triple: TRGBTriple;
+  Triple.rgbtBlue := 1;
+  Chk.AreEqual(3, SizeOf(Triple), 'three bytes');
+  var Color: TColorRef := RGB(1, 2, 3);
+  Chk.AreEqual($030201, Integer(Color), 'a colour');
+  { structures named like their functions }
+  Chk.AreEqual(SizeOf(TPrintDlgW), SizeOf(TPrintDlg), 'PrintDlg');
+  Chk.AreEqual(SizeOf(TChooseColorW), SizeOf(TChooseColor), 'ChooseColor');
+  Chk.AreEqual(SizeOf(TChooseFontW), SizeOf(TChooseFont), 'ChooseFont');
+  Chk.AreEqual(SizeOf(TPageSetupDlgW), SizeOf(TPageSetupDlg), 'PageSetupDlg');
 end;
 
 procedure TWin32NamesTests.Processes;

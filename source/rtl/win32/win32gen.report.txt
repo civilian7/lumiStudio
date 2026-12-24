@@ -1,4 +1,4 @@
-win32gen: 79 units, 23288 types, 15729 functions, 51189 constants, metadata 71.0.45-preview
+win32gen: 79 units, 23312 types, 15729 functions, 51189 constants, metadata 71.0.45-preview
 renamed type ACMDRIVERDETAILSW -> ACMDRIVERDETAILSW_ (a constant or function has the same name)
 renamed type ACMFORMATTAGDETAILSW -> ACMFORMATTAGDETAILSW_ (a constant or function has the same name)
 renamed type ACMFORMATCHOOSEW -> ACMFORMATCHOOSEW_ (a constant or function has the same name)
@@ -99,7 +99,6 @@ delphi: TMONITOR not made (declared already)
 delphi: TOSVERSIONINFOEXW not made (declared already)
 delphi: TPOINTF not made (declared already)
 delphi: PVALUE not made (declared already)
-delphi: TRGBTRIPLE not made (declared already)
 delphi: SOUNDSENTRY not made (declared already)
 delphi: TSTATSTG not made (declared already)
 delphi: TShell not made (declared already)
@@ -112,5 +111,5 @@ delphi: SymAddSourceStream hides another unit's constant or type
 delphi: ExtTextOut hides another unit's constant or type
 delphi: UrlIs hides another unit's constant or type
 delphi: StartDoc hides another unit's constant or type
-delphi: 13326 type names, 9399 functions, 719 not made
+delphi: 13350 type names, 9399 functions, 718 not made
 shared types (Win32.Core.Shell): Win32.Data.Xml.MsXml, Win32.Graphics.DirectComposition, Win32.NetworkManagement.IpHelper, Win32.Networking.WinSock, Win32.Storage.FileSystem, Win32.System.Com, Win32.System.Com.StructuredStorage, Win32.System.Console, Win32.System.Diagnostics.Debug, Win32.System.Kernel, Win32.System.Ole, Win32.System.Search, Win32.System.SystemInformation, Win32.System.SystemServices, Win32.System.Threading, Win32.System.Variant, Win32.UI.Controls, Win32.UI.Controls.Dialogs, Win32.UI.Input.Pointer, Win32.UI.Shell, Win32.UI.Shell.Common, Win32.UI.Shell.PropertiesSystem, Win32.UI.WindowsAndMessaging

@@ -99,6 +99,8 @@ type
   HDESK = THandle;
   HWINSTA = THandle;
   HGLRC = THandle;
+  TColorRef = COLORREF;
+  PColorRef = ^TColorRef;
   PUINT = ^UINT;
   PULONG = ^ULONG;
   PLONG = ^LONG;
