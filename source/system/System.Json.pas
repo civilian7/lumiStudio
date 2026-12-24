@@ -4608,12 +4608,12 @@ var
 begin
   if Value <> FCapacity then
   begin
-    if FCapacity < FCount then
+    if Value < FCount then
     begin
-      // delete all overlapping items
-      for I := FCapacity to FCount - 1 do
+      // delete all overlapping items (the new capacity decides: the old one is never below the count)
+      for I := Value to FCount - 1 do
         FItems[I].Clear;
-      FCount := FCapacity;
+      FCount := Value;
     end;
     FCapacity := Value;
     InternApplyCapacity;
@@ -5307,15 +5307,11 @@ var
 begin
   if Value <> FCapacity then
   begin
-    if FCapacity < FCount then
+    if Value < FCount then
     begin
-      // delete all overlapping items
-      for I := FCapacity to FCount - 1 do
-      begin
-        FNames[I] := '';
-        FItems[I].Clear;
-      end;
-      FCount := FCapacity;
+      // delete all overlapping items, from the end: each goes out of the sorted names too
+      for I := FCount - 1 downto Value do
+        Delete(I);
     end;
     FCapacity := Value;
     InternApplyCapacity;
@@ -5568,7 +5564,7 @@ end;
 procedure TJsonObject.InternDeleteSortedName(SortIndex: Integer);
 begin
   if SortIndex < FCount - 1 then // FCount is still the old count before the deletion
-    Move(FSortedNames[SortIndex + 1], FSortedNames[SortIndex], (FCount - SortIndex) * SizeOf(FSortedNames[0]));
+    Move(FSortedNames[SortIndex + 1], FSortedNames[SortIndex], (FCount - SortIndex - 1) * SizeOf(FSortedNames[0]));
 end;
 
 function TJsonObject.AddItem(const Name: string): PJsonDataValue;
@@ -5988,7 +5984,10 @@ begin
     if NameIndex > Index then
       Dec(FSortedNames[SortIndex]);
   end;
-  if (FFirstUnsortedNameIndex <> -1) and (FFirstUnsortedNameIndex < Index) then
+  { the sorted part ends one earlier when a sorted name went: one before the first unsorted one. (This tested
+    "< Index", the unsorted ones: an object straight from the parser, nothing sorted yet, came out as "all sorted"
+    with an index nobody had filled, and every later lookup by name went wrong.) }
+  if (FFirstUnsortedNameIndex <> -1) and (FFirstUnsortedNameIndex > Index) then
     Dec(FFirstUnsortedNameIndex);
 
   FNames[Index] := '';
@@ -6504,7 +6503,11 @@ begin
           Idx := 0;
           while Ch in ['0'..'9'] do
           begin
-            Idx := Idx * 10 + (Word(Ch) - Ord('0'));
+            { more digits than an index has: it stays too large (it wrapped to -1 and read before the array) }
+            if Idx > (MaxInt - 9) div 10 then
+              Idx := MaxInt
+            else
+              Idx := Idx * 10 + (Word(Ch) - Ord('0'));
             Inc(P);
             Ch := P^;
           end;
@@ -6513,7 +6516,7 @@ begin
             PathError(PChar(Pointer(NamePath)), P + 1);
           Inc(P);
 
-          if Idx >= Arr.Count then
+          if (Idx < 0) or (Idx >= Arr.Count) then
             PathIndexError(PChar(Pointer(NamePath)), P, Arr.Count); // P is already incremented
           Item := @Arr.FItems[Idx];
 
@@ -6876,7 +6879,8 @@ begin
   begin
     if FEncoding = TEncoding.Unicode then
     begin
-      FStream.Write(FStringBuffer.Data[0], FStringBuffer.Len);
+      { Len counts characters }
+      FStream.Write(FStringBuffer.Data[0], FStringBuffer.Len * SizeOf(Char));
       FStringBuffer.FLen := 0;
     end
     else
@@ -7342,7 +7346,9 @@ begin
   if DigitCount <= 20 then // UInt64 fits 20 digits (not all)
   begin
     FLook.U := ParseUInt64Utf8(F, P);
-    if (DigitCount = 20) and (FLook.U mod 10 <> UInt64(Integer((P - 1)^) - Ord('0'))) then // overflow => too large
+    { the first 19 digits always fit: with the last one it overflowed when they are not what is left of it. (The last
+      digit alone was compared: a number that wraps five times ends in the same digit, 95000000000000000000.) }
+    if (DigitCount = 20) and (FLook.U div 10 <> ParseUInt64Utf8(F, P - 1)) then // overflow => too large
       Slow := True
     else
     begin
@@ -7802,7 +7808,7 @@ begin
   if DigitCount <= 20 then // UInt64 fits 20 digits (not all)
   begin
     FLook.U := ParseUInt64(F, P);
-    if (DigitCount = 20) and (FLook.U mod 10 <> UInt64(Ord((P - 1)^) - Ord('0'))) then // overflow => too large
+    if (DigitCount = 20) and (FLook.U div 10 <> ParseUInt64(F, P - 1)) then // overflow => too large (see the UTF-8 reader)
       Slow := True
     else
     begin
