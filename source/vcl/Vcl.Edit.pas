@@ -296,7 +296,7 @@ type
     /// <remarks>그리기와 IME 조합 위치가 <b>같은 값</b>을 쓰게 하는 것이 목적이다.</remarks>
     function  TextLineHeight: Integer;
     procedure UpdateImePosition;
-    function  GetImeStr(AType: DWORD): string;
+    function  GetImeStr(AType: DWORD): string; virtual;
     function  GetSelStart: Integer;
     function  GetSelLength: Integer;
     function  GetSelectedText: string;
@@ -3131,10 +3131,19 @@ end;
 
 procedure TCustomEdit.WMImeComposition(var AMsg: TMessage);
 begin
+  { 주의: 한글은 앞 글자의 확정과 다음 글자의 조합이 <b>한 메시지</b>로 온다. 둘 다 먼저 읽어 둔다 — 넣은 글자의
+    OnChange 가 모달 루프(콤보의 목록)를 열면 그것이 닫힐 때까지 돌아오지 않아, 다음 글자가 보이지도 걸러지지도 않는다.
+    돌아온 뒤의 조합은 그 사이 온 메시지들의 것이므로 여기서 옛것으로 되돌리지 않는다. }
+  var LComposing := '';
+  if (AMsg.LParam and GCS_COMPSTR) <> 0 then
+  begin
+    LComposing := GetImeStr(GCS_COMPSTR);
+  end;
+
   if (AMsg.LParam and GCS_RESULTSTR) <> 0 then   // 확정 문자열 삽입
   begin
     var LS := GetImeStr(GCS_RESULTSTR);
-    FImeComp := '';
+    FImeComp := LComposing;
     if LS <> '' then
     begin
       InsertText(LS);
@@ -3143,7 +3152,11 @@ begin
 
   if (AMsg.LParam and GCS_COMPSTR) <> 0 then      // 조합 중 문자열 갱신
   begin
-    FImeComp := GetImeStr(GCS_COMPSTR);
+    if (AMsg.LParam and GCS_RESULTSTR) = 0 then
+    begin
+      FImeComp := LComposing;
+    end;
+
     EnsureCaretVisible;
     UpdateImePosition;
   end;
