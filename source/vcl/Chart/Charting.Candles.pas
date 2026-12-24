@@ -90,7 +90,20 @@ begin
 
   var LTop := Min(AOpenY, ACloseY);
   var LBottom := Max(LTop + 1, Max(AOpenY, ACloseY));   // 시가와 종가가 같아도 한 줄은 보이게
-  // 꼬리는 몸통을 지나지 않는다: 속을 비운 봉이 있다
+  var LBody := TRectF.Create(AX - AHalf, LTop, AX + AHalf, LBottom);
+  if if AIsRising then ALook.IsUpFilled else ALook.IsDownFilled then
+  begin
+    // 채운 몸통은 꼬리를 덮는다: 고가에서 저가까지 한 줄이면 된다
+    if (LWickTop < LTop) or (LWickBottom > LBottom) then
+    begin
+      ACanvas.DrawLine(AX, LWickTop, AX, LWickBottom, LColor, ALook.WickWidth);
+    end;
+
+    ACanvas.FillRect(LBody, LColor);
+    Exit;
+  end;
+
+  // 속을 비운 몸통은 꼬리가 지나지 않는다
   if LWickTop < LTop then
   begin
     ACanvas.DrawLine(AX, LWickTop, AX, LTop, LColor, ALook.WickWidth);
@@ -101,15 +114,7 @@ begin
     ACanvas.DrawLine(AX, LBottom, AX, LWickBottom, LColor, ALook.WickWidth);
   end;
 
-  var LBody := TRectF.Create(AX - AHalf, LTop, AX + AHalf, LBottom);
-  if if AIsRising then ALook.IsUpFilled else ALook.IsDownFilled then
-  begin
-    ACanvas.FillRect(LBody, LColor);
-  end
-  else
-  begin
-    ACanvas.StrokeRect(LBody, LColor, ALook.BorderWidth);
-  end;
+  ACanvas.StrokeRect(LBody, LColor, ALook.BorderWidth);
 end;
 
 end.
