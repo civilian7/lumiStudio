@@ -89,6 +89,10 @@ type
     Divisible: Boolean;
     { an rmCell mark's: drawn into Mark.Bounds when the band goes on the page }
     Box: TArray<TCellBox>;
+    { an rmImage mark's: drawn when the band goes on the page - a band is made to be measured, too }
+    Chart: TArray<TReportChartData>;
+    { a link over its bounds; an rmCell mark without a cell is nothing else }
+    Target: string;
   end;
 
   { rows of a table: a page cuts them between two rows, and their header comes again }
@@ -174,6 +178,8 @@ type
     FRole: TReportMarkRole;
     { a table's rows, as if a data band printed them }
     FTableBands: TObjectDictionary<TReportTableItem, TReportBand>;
+    { drawn already, by what they show: a second run for TotalPages, a header repeated }
+    FCharts: TDictionary<string, TBytes>;
 
     function ExpressionOf(const ASource: string): TReportExpression;
     function TemplateOf(const ASource: string): TReportTextTemplate;
@@ -213,6 +219,7 @@ type
     procedure AddBarcode(AImage: TBandImage; AItem: TReportBarcodeItem; const ABounds: TReportRect);
     procedure AddCheck(AImage: TBandImage; AItem: TReportCheckItem; const ABounds: TReportRect);
     procedure AddChart(AImage: TBandImage; AItem: TReportChartItem; const ABounds: TReportRect);
+    function ChartPicture(const AChart: TReportChartData): Integer;
     procedure ReadChart(AItem: TReportChartItem; var AChart: TReportChartData);
     function BuildCrossTab(AItem: TReportCrossTabItem): TBandImage;
     function BuildTable(AItem: TReportTableItem): TBandImage;
@@ -459,12 +466,14 @@ begin
   FRoots := TObjectDictionary<TReportBand, TRowContext>.Create([doOwnsValues]);
   FRepeated := TDictionary<TReportItem, string>.Create;
   FTableBands := TObjectDictionary<TReportTableItem, TReportBand>.Create([doOwnsValues]);
+  FCharts := TDictionary<string, TBytes>.Create;
   for var Parameter in ADocument.Parameters do
     FParameters.AddOrSetValue(LowerCase(Parameter.Name), ReportParameterValue(Parameter.Value));
 end;
 
 destructor TReportEngine.Destroy;
 begin
+  FCharts.Free;
   FTableBands.Free;
   FRepeated.Free;
   FRoots.Free;
@@ -1181,6 +1190,8 @@ begin
   Placed.Bottom := ABottom;
   Placed.Divisible := ADivisible;
   Placed.Box := nil;
+  Placed.Chart := nil;
+  Placed.Target := '';
   AImage.Marks.Add(Placed);
 end;
 
@@ -1516,6 +1527,14 @@ begin
   AImage.Marks[AImage.Marks.Count - 1] := Placed;
 end;
 
+{ the mark just added is a link }
+procedure MarkTarget(AImage: TBandImage; const ATarget: string);
+begin
+  var Placed := AImage.Marks.Last;
+  Placed.Target := Trim(ATarget);
+  AImage.Marks[AImage.Marks.Count - 1] := Placed;
+end;
+
 {$REGION 'the chart'}
 { the rows of the table, totalled by category and series, both in the order the rows bring them }
 procedure TReportEngine.ReadChart(AItem: TReportChartItem; var AChart: TReportChartData);
@@ -1591,6 +1610,53 @@ begin
   end;
 end;
 
+function TReportEngine.ChartPicture(const AChart: TReportChartData): Integer;
+begin
+  var Key := TStringBuilder.Create;
+  try
+    var AddText: TProc<string> :=
+      procedure(AText: string)
+      begin
+        { its length first: no text can look like two }
+        Key.Append(Length(AText)).Append(':').Append(AText);
+      end;
+    var AddNumber: TProc<Double> :=
+      procedure(AValue: Double)
+      begin
+        Key.Append(IntToHex(PInt64(@AValue)^, 16));
+      end;
+    Key.Append(Ord(AChart.Kind)).Append(Ord(AChart.Stacked)).Append(Ord(AChart.ShowValues)).Append(Ord(AChart.ShowLegend));
+    AddText(AChart.Title);
+    AddText(AChart.Format);
+    AddText(AChart.FontName);
+    AddNumber(AChart.FontSize);
+    AddNumber(AChart.Width);
+    AddNumber(AChart.Height);
+    Key.Append(IntToHex(AChart.Color, 8)).Append(IntToHex(AChart.Fill, 8));
+    Key.Append(Length(AChart.Colors)).Append(',').Append(Length(AChart.Series)).Append(',').Append(Length(AChart.Categories));
+    for var Color in AChart.Colors do
+      Key.Append(IntToHex(Color, 8));
+    for var Name in AChart.Categories do
+      AddText(Name);
+    for var I := 0 to High(AChart.Series) do
+    begin
+      AddText(AChart.Series[I]);
+      for var Value in AChart.Values[I] do
+        AddNumber(Value);
+    end;
+
+    var Picture: TBytes;
+    if not FCharts.TryGetValue(Key.ToString, Picture) then
+    begin
+      Picture := ReportChartDrawer(AChart);
+      FCharts.Add(Key.ToString, Picture);
+    end;
+    Result := FPages.AddImage(Picture);
+  finally
+    Key.Free;
+  end;
+end;
+
 procedure TReportEngine.AddChart(AImage: TBandImage; AItem: TReportChartItem; const ABounds: TReportRect);
 const
   Sample: array[0..3] of Double = (40, 65, 50, 80);
@@ -1644,9 +1710,10 @@ begin
 
   if (Chart.Categories <> nil) and (Chart.Width > 1) and (Chart.Height > 1) then
   begin
-    var Mark := NewMark(rmImage, ABounds, AItem);
-    Mark.Image := FPages.AddImage(ReportChartDrawer(Chart));
-    AddMark(AImage, Mark, ABounds.Top, ABounds.Bottom);
+    AddMark(AImage, NewMark(rmImage, ABounds, AItem), ABounds.Top, ABounds.Bottom);
+    var Placed := AImage.Marks.Last;
+    Placed.Chart := [Chart];
+    AImage.Marks[AImage.Marks.Count - 1] := Placed;
   end;
   { its frame over the picture }
   Look.Fill := 0;
@@ -2027,6 +2094,8 @@ begin
           Texts[I], Formats[I], Values[I], Cell.HorzAlign, Cell.VertAlign, Cell.Padding, Cell.Angle,
           Cell.Wrap <> wrNone);
         MarkMerged(Image, Place.RowSpan > 1);
+        if (Cell.Target <> '') and not FDesigning and not ((FContexts <> nil) and FContexts[High(FContexts)].Blank) then
+          MarkTarget(Image, TemplateOf(Cell.Target).Evaluate(Self, ''));
       end;
       Bottom := Tops[High(Tops)];
     end;
@@ -2319,6 +2388,13 @@ begin
       if Item.Stretch then
         Bounds.Height := Max(Result.Height - Bounds.Top - Max(ABand.Height - Item.Top - Item.Height, 0), 0);
 
+      { under what is in it: a table's cells have their own }
+      if (Item.Target <> '') and not FDesigning and not ((FContexts <> nil) and FContexts[High(FContexts)].Blank) then
+      begin
+        AddMark(Result, NewMark(rmCell, Bounds, Item), Bounds.Top, Bounds.Bottom, True);
+        MarkTarget(Result, TemplateOf(Item.Target).Evaluate(Self, ''));
+      end;
+
       if Item is TReportTextItem then
       begin
         var TextItem := TReportTextItem(Item);
@@ -2419,6 +2495,16 @@ begin
     MoveMarks(AImage, Placed, ALeft, ATop);
     for var Mark in Placed.Marks do
     begin
+      if Mark.Target <> '' then
+      begin
+        var Link: TReportLink;
+        Link.Bounds := Mark.Mark.Bounds;
+        Link.Target := Mark.Target;
+        FPage.Links.Add(Link);
+      end;
+      if (Mark.Mark.Kind = rmCell) and (Mark.Mark.Cell = nil) then
+        Continue;
+
       var Role := if Mark.Mark.Role = mrContent then FRole else Mark.Mark.Role;
       if Mark.Box <> nil then
       begin
@@ -2440,6 +2526,8 @@ begin
       end;
       var Final := Mark.Mark;
       Final.Role := Role;
+      if Mark.Chart <> nil then
+        Final.Image := ChartPicture(Mark.Chart[0]);
       FPage.Marks.Add(Final);
     end;
   finally

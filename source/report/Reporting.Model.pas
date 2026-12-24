@@ -118,6 +118,7 @@ type
     FWidth: Double;
     FHeight: Double;
     FVisibleIf: string;
+    FTarget: string;
     FStretch: Boolean;
   public
     constructor Create; override;
@@ -129,6 +130,9 @@ type
     property Width: Double read FWidth write FWidth;
     property Height: Double read FHeight write FHeight;
     property VisibleIf: string read FVisibleIf write FVisibleIf;
+    { a text with [expression]: what a press on it says to the application (TReportViewer.OnLinkClick); a web address is
+      a link in a PDF too }
+    property Target: string read FTarget write FTarget;
     { to the bottom of the band as printed: a table's cells beside one that grew }
     property Stretch: Boolean read FStretch write FStretch default False;
   end;
@@ -358,6 +362,7 @@ type
     FAngle: Double;
     FHideZero: Boolean;
     FMergeSame: Boolean;
+    FTarget: string;
     FColumnSpan: Integer;
     FRowSpan: Integer;
     FConditions: TStrings;
@@ -378,6 +383,8 @@ type
     property HideZero: Boolean read FHideZero write FHideZero default False;
     { one cell with those of the rows above that say the same, as long as the mergeSame cells left of it do too }
     property MergeSame: Boolean read FMergeSame write FMergeSame default False;
+    { as an item's }
+    property Target: string read FTarget write FTarget;
     property ColumnSpan: Integer read FColumnSpan write FColumnSpan default 1;
     property RowSpan: Integer read FRowSpan write FRowSpan default 1;
     property Conditions: TStrings read FConditions write SetConditions;
@@ -2366,6 +2373,7 @@ procedure TReportDocument.CheckBands(ABands: TObjectList<TReportBand>; const APl
         var CellPlace := SysUtils.Format('%s.cells[%d]', [RowPlace, J]);
         CheckColors(Cell, CellPlace);
         CheckText(Cell.Text, CellPlace + '.text');
+        CheckText(Cell.Target, CellPlace + '.target');
         CheckStyleName(Cell.Style, CellPlace);
         CheckConditions(Cell.Conditions, CellPlace);
       end;
@@ -2419,6 +2427,7 @@ begin
       var Item := Band.Items[J];
       var ItemPlace := SysUtils.Format('%s.items[%d]', [Place, J]);
       CheckExpression(Item.VisibleIf, ItemPlace + '.visibleIf');
+      CheckText(Item.Target, ItemPlace + '.target');
       CheckColors(Item, ItemPlace);
       if (Band.Kind <> rbBackground) and ((Item.Left < -0.01) or (Item.Left + Item.Width > BandRoom + 0.01)) then
         AIssues.Report(ItemPlace, SRes(@SReportOutside), True);

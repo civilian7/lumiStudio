@@ -954,10 +954,12 @@ end;
 
 var
   Drawn: TReportChartData;
+  DrawnCount: Integer;
 
 function KeepChart(const AChart: TReportChartData): TBytes;
 begin
   Drawn := AChart;
+  Inc(DrawnCount);
   Result := TNetEncoding.Base64.DecodeStringToBytes('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA' +
     '60e6kgAAAABJRU5ErkJggg==');
 end;
@@ -1013,6 +1015,15 @@ begin
     Run(Paper(10, '{''type'':''data'',''table'':''g'',''height'':40,''items'':[' + Chart('''values'':[''a''],' +
       '''link'':''d=k''') + ']}'), Data).Free;
     CheckText('linked to the row it is in', ValuesOf, '1월 a:5;');
+
+    { measured with its group, printed, and all once more for the count of the pages }
+    DrawnCount := 0;
+    Pages := Run(Paper(5, '{''type'':''data'',''table'':''g'',''height'':10,''items'':[{''type'':''text'',''width'':30,' +
+      '''height'':5,''text'':''[TotalPages]''}],''bands'':[{''type'':''groupHeader'',''expression'':''k'',''height'':30,' +
+      '''keepTogether'':true,''items'':[{''type'':''chart'',''width'':80,''height'':30,''table'':''t'',''category'':''m'',' +
+      '''values'':[''a''],''link'':''d=k''}]}]}'), Data);
+    CheckText('each drawn once', IntToStr(DrawnCount), '2');
+    Pages.Free;
   finally
     ReportChartDrawer := nil;
   end;
@@ -1070,6 +1081,31 @@ begin
   Pages := Run(Paper(5, '{''type'':''data'',''table'':''t'',''height'':40,''outline'':''[n]'',''minRows'':7}'), Data);
   CheckText('a line for each row, none for empty ones', IntToStr(Pages.Outline.Count), '5');
   Pages.Free;
+end;
+
+{ the places that can be pressed }
+procedure CheckLinks;
+begin
+  var Pages := Run(Paper(5, '{''type'':''title'',''height'':20,''items'':[{''type'':''text'',''width'':40,''height'':8,' +
+    '''text'':''home'',''target'':''https://example.com/가 나''},{''type'':''table'',''top'':10,''width'':60,''table'':''t'',' +
+    '''target'':''table'',''columns'':[30,30],''rows'':[{''height'':6,''cells'':[{''text'':''[n]'',''target'':''order:[n]''},''-'']}]}]}'),
+    '{''t'':[{''n'':7},{''n'':8}]}');
+  try
+    var Said := '';
+    for var Link in Pages[0].Links do
+      Said := Said + Link.Target + ';';
+    CheckText('links', Said, 'https://example.com/가 나;table;order:7;order:8;');
+    var Found: TReportLink;
+    Check('a cell before its table', Pages[0].LinkAt(12, 10 + 10 + 6 + 2, Found) and (Found.Target = 'order:8'), Found.Target);
+    Check('the table elsewhere', Pages[0].LinkAt(45, 10 + 10 + 2, Found) and (Found.Target = 'table'), Found.Target);
+    Check('nothing beside them', not Pages[0].LinkAt(2, 2, Found));
+    for var Mark in Pages[0].Marks do
+      Check('a cell mark has its cell', (Mark.Kind <> rmCell) or (Length(Mark.Cell) = 1));
+    if OutputFolder <> '' then
+      TReportPdf.SaveToFile(Pages, TPath.Combine(OutputFolder, 'links.pdf'));
+  finally
+    Pages.Free;
+  end;
 end;
 
 { read back by check_xlsx.py }
@@ -1197,6 +1233,7 @@ begin
   Section('table edits', CheckTableEdits);
   Section('chart', CheckChart);
   Section('outline', CheckOutline);
+  Section('links', CheckLinks);
   Section('template', CheckTemplate);
   Section('random', CheckRandom);
   Section('pdf', CheckPdf);
