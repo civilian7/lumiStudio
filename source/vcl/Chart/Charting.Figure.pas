@@ -308,6 +308,7 @@ type
     FPaperColor: TChartColor;
     FPlotColor: TChartColor;
     FOuterMargin: TChartMargin;
+    FMinMargin: TChartMargin;
     FShowBorder: Boolean;
     FBorderColor: TChartColor;
     FBorderWidth: Single;
@@ -449,6 +450,8 @@ type
     property PlotColor: TChartColor read FPlotColor write FPlotColor;
     /// <summary>차트 외부마진 — 컨트롤 가장자리와 콘텐츠(제목·플롯·테두리) 사이 여백(px). 기본 0. ECharts/Highcharts 의 chart.margin.</summary>
     property OuterMargin: TChartMargin read FOuterMargin write FOuterMargin;
+    /// <summary>자동 마진(축 이름과 틱의 자리)의 최소(px). 기본 0. 위아래로 놓은 plot 들의 좌우를 맞출 때 쓴다(Charting.Panes).</summary>
+    property MinMargin: TChartMargin read FMinMargin write FMinMargin;
     /// <summary>차트 테두리(외부마진 안쪽 콘텐츠 사각형) 그리기 여부. 기본 False.</summary>
     property ShowBorder: Boolean read FShowBorder write FShowBorder;
     /// <summary>차트 테두리 색.</summary>
@@ -499,9 +502,9 @@ type
     property LegendBorderColor: TChartColor read FLegendBorderColor write FLegendBorderColor;
     /// <summary>범례 테두리 두께(px, 기본 1). CSS <c>.legend { border-width }</c>.</summary>
     property LegendBorderWidth: Single read FLegendBorderWidth write FLegendBorderWidth;
-    /// <summary>하단 수평축(기본).</summary>
+    /// <summary>수평축(기본) — Position=cpapTop 이면 상단.</summary>
     property XAxis: TChartAxisSpec read FXAxis;
-    /// <summary>상단 수평축(보조) — 트레이스가 HAxis=chaTop 으로 지정 시 사용.</summary>
+    /// <summary>보조 수평축 — 트레이스가 HAxis=chaTop 으로 지정 시 사용. 상단이고, 기본 축이 상단이면 하단.</summary>
     property XAxisTop: TChartAxisSpec read FXAxisTop;
     /// <summary>좌측 수직축(기본).</summary>
     property YAxis: TChartAxisSpec read FYAxis;

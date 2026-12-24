@@ -54,6 +54,7 @@ contains
   Charting.Legend,
   Charting.Marks,
   Charting.Decor,
+  Charting.Panes,
   Charting.Traces.Common,
   Charting.Traces.Scatter,
   Charting.Traces.Bar,
