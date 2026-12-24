@@ -2800,7 +2800,10 @@ begin
         if Inside then
           Host.ModalInside := miInside;
         Ask.Refuse := 1;
-        Host.OnCloseQuery := Ask.Query;
+        { by its name, as a .form file gives it }
+        var Handler: TCloseQueryEvent := Ask.Query;
+        SetMethodProp(Host, 'OnCloseQuery', TMethod(Handler));
+        Chk.IsTrue(Assigned(Host.OnCloseQuery), What + 'the one event');
         var Cancel := TButton.Create(Host);
         Cancel.Parent := Host;
         Cancel.SetBounds(0, 0, 80, 28);
