@@ -165,6 +165,37 @@ begin
 end;
 ```
 
+## 조건 묻기
+
+매개변수에 `prompt`를 켜면 리포트를 보여 주거나 인쇄하기 전에 대화상자로 값을 묻습니다. 사용자가 취소하면 아무것도 찍지 않습니다.
+
+```text
+"parameters": [
+  {"name": "from", "caption": "시작일", "kind": "date", "prompt": true, "required": true},
+  {"name": "dept", "caption": "부서", "kind": "choice", "prompt": true,
+   "table": "depts", "valueField": "code", "captionField": "title"},
+  {"name": "withTotal", "caption": "합계 포함", "kind": "check", "prompt": true, "value": "true"}
+]
+```
+
+| 속성 | |
+|---|---|
+| `kind` | `text`(글), `number`(숫자), `date`(날짜), `check`(체크), `choice`(목록에서 고르기) |
+| `prompt` | 대화상자에서 묻습니다 |
+| `required` | 비워 두면 대화상자가 닫히지 않습니다 |
+| `value` | 처음에 들어 있는 값 |
+| `choices` | 고를 값. `값` 또는 `값\|보이는 글`을 한 줄에 하나씩 적습니다 |
+| `table`, `valueField`, `captionField` | 고를 값을 데이터의 표에서 읽습니다. 같은 값은 한 번만 나옵니다 |
+
+답은 `TReport.Parameters`에 들어가므로 식에서 `[from]`처럼 쓰고, 밴드의 `filter`에도 씁니다. 다시 물을 때는 지난번 답이 들어 있습니다. `Preview`, `Print`, 뷰어의 `LoadReport`가 묻고, `Prepare`와 `ExportPdf`, `ExportExcel`은 묻지 않습니다. 코드에서 직접 물으려면 `AskParameters`를 부릅니다.
+
+```pascal
+if Report1.AskParameters then
+  Report1.ExportPdf('ledger.pdf');
+```
+
+앱의 대화상자를 쓰려면 `OnAskParameters`에서 값을 받아 `Parameters`에 넣고 `AHandled`를 켭니다. 사용자가 닫았으면 `AAccepted`를 끕니다.
+
 ## Excel로 저장
 
 셀에는 글이 아니라 값이 들어갑니다. 숫자와 날짜는 서식과 함께 그대로 저장하므로 Excel에서 계산할 수 있습니다. 모든 쪽을 한 시트에 잇고, 쪽마다 되풀이하는 머리글은 한 번만 넣습니다. 쪽을 시트 하나씩으로 나누려면 `xsPages`를 넘깁니다.

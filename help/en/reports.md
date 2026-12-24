@@ -165,6 +165,37 @@ begin
 end;
 ```
 
+## Asking the reader
+
+A parameter with `prompt` is asked in a dialog before the report is shown or printed. If the reader cancels, nothing is printed.
+
+```text
+"parameters": [
+  {"name": "from", "caption": "From", "kind": "date", "prompt": true, "required": true},
+  {"name": "dept", "caption": "Department", "kind": "choice", "prompt": true,
+   "table": "depts", "valueField": "code", "captionField": "title"},
+  {"name": "withTotal", "caption": "With totals", "kind": "check", "prompt": true, "value": "true"}
+]
+```
+
+| Property | |
+|---|---|
+| `kind` | `text`, `number`, `date`, `check`, `choice` (one of a list) |
+| `prompt` | Asked in the dialog |
+| `required` | The dialog does not close while it is empty |
+| `value` | The value it starts with |
+| `choices` | The values to choose from, one `value` or `value\|text shown` a line |
+| `table`, `valueField`, `captionField` | The values are read from a table of the data. Each value appears once |
+
+The answers go into `TReport.Parameters`, so expressions read them as `[from]`, and so does a band's `filter`. When the dialog is shown again it holds the last answers. `Preview`, `Print` and a viewer's `LoadReport` ask; `Prepare`, `ExportPdf` and `ExportExcel` do not. To ask from code, call `AskParameters`.
+
+```pascal
+if Report1.AskParameters then
+  Report1.ExportPdf('ledger.pdf');
+```
+
+For a dialog of your own, take the values in `OnAskParameters`, put them into `Parameters` and set `AHandled`. Clear `AAccepted` when the reader closed it.
+
 ## Saving to Excel
 
 Cells get values, not texts: numbers and dates are kept with their format, so Excel can calculate with them. All pages go on one sheet, with the headers that every page repeats written once. Pass `xsPages` for a sheet for each page.

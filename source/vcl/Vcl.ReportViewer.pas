@@ -1545,7 +1545,8 @@ end;
 
 procedure TReportViewer.LoadReport;
 begin
-  if FReport <> nil then
+  { the reader closed the report's dialog: what is shown stays }
+  if (FReport <> nil) and FReport.AskParameters then
     LoadPages(FReport.Prepare);
 end;
 

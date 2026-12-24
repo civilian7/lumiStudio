@@ -101,14 +101,41 @@ type
     property FrameStyle: TReportLineStyle read FFrameStyle write FFrameStyle default lsSolid;
   end;
 
+  { how a parameter is asked of the reader }
+  TReportParamKind = (pkText, pkNumber, pkDate, pkCheck, pkChoice);
+
   TReportParam = class(TReportElement)
   private
     FCaption: string;
     FValue: string;
+    FKind: TReportParamKind;
+    FPrompt: Boolean;
+    FRequired: Boolean;
+    FChoices: TStrings;
+    FTable: string;
+    FValueField: string;
+    FCaptionField: string;
+    procedure SetChoices(AValue: TStrings);
+  public
+    constructor Create; override;
+    destructor Destroy; override;
+    { what a choice parameter offers: Choices, then the rows of Table (each value once) }
+    procedure ChoiceList(AData: TReportData; out AValues, ACaptions: TArray<string>);
   published
     property Caption: string read FCaption write FCaption;
     { the value when the application gives none: a number and an ISO date are those, the rest text }
     property Value: string read FValue write FValue;
+    property Kind: TReportParamKind read FKind write FKind default pkText;
+    { asked of the reader in a dialog before the report is shown or printed }
+    property Prompt: Boolean read FPrompt write FPrompt default False;
+    { the dialog does not close while it is empty }
+    property Required: Boolean read FRequired write FRequired default False;
+    { of a choice: "value" or "value|what the reader sees", a line each }
+    property Choices: TStrings read FChoices write SetChoices;
+    { of a choice: a table of the data, the column that is the value and the one the reader sees }
+    property Table: string read FTable write FTable;
+    property ValueField: string read FValueField write FValueField;
+    property CaptionField: string read FCaptionField write FCaptionField;
   end;
 
   TReportItem = class(TReportStyle)
@@ -725,6 +752,7 @@ resourcestring
   SReportFormNotRead = '서식을 읽지 못했습니다: %s (%s)';
   SReportFormNoBand = '서식 %s 에 없는 밴드입니다: %s';
   SReportFormBadValue = '"이름=식" 모양이 아닙니다: %s';
+  SReportParamNoChoices = 'choice 매개변수에 choices 나 table 과 valueField 가 있어야 합니다';
 
 {$REGION 'helpers'}
 function CamelCase(const AText: string): string;
@@ -1106,6 +1134,62 @@ constructor TReportStyle.Create;
 begin
   inherited;
   FFrameWidth := 0.2;
+end;
+
+constructor TReportParam.Create;
+begin
+  inherited;
+  FChoices := TStringList.Create;
+end;
+
+destructor TReportParam.Destroy;
+begin
+  FChoices.Free;
+  inherited;
+end;
+
+procedure TReportParam.SetChoices(AValue: TStrings);
+begin
+  FChoices.Assign(AValue);
+end;
+
+procedure TReportParam.ChoiceList(AData: TReportData; out AValues, ACaptions: TArray<string>);
+begin
+  AValues := nil;
+  ACaptions := nil;
+  for var Line in FChoices do
+  begin
+    var Bar := Pos('|', Line);
+    AValues := AValues + [if Bar > 0 then Copy(Line, 1, Bar - 1) else Line];
+    ACaptions := ACaptions + [if Bar > 0 then Copy(Line, Bar + 1) else Line];
+  end;
+
+  var Rows := if (AData <> nil) and (FTable <> '') then AData.FindTable(FTable) else nil;
+  if Rows = nil then
+    Exit;
+  var ValueColumn := Rows.ColumnOf(FValueField);
+  var CaptionColumn := if FCaptionField <> '' then Rows.ColumnOf(FCaptionField) else ValueColumn;
+  if (ValueColumn < 0) or (CaptionColumn < 0) then
+    Exit;
+
+  var Seen := TDictionary<string, Boolean>.Create;
+  try
+    for var Known in AValues do
+      Seen.AddOrSetValue(Known, True);
+    for var I := 0 to Rows.RowCount - 1 do
+    begin
+      if VarIsNull(Rows[I, ValueColumn]) then
+        Continue;
+      var Value := VarToStr(Rows[I, ValueColumn]);
+      if Seen.ContainsKey(Value) then
+        Continue;
+      Seen.Add(Value, True);
+      AValues := AValues + [Value];
+      ACaptions := ACaptions + [VarToStr(Rows[I, CaptionColumn])];
+    end;
+  finally
+    Seen.Free;
+  end;
 end;
 
 constructor TReportItem.Create;
@@ -2666,12 +2750,34 @@ begin
     Names.Free;
   end;
 
+  for var I := 0 to FParameters.Count - 1 do
+  begin
+    var Parameter := FParameters[I];
+    var ParameterPlace := SysUtils.Format('parameters[%d]', [I]);
+    if Parameter.Kind <> pkChoice then
+      Continue;
+    if (Parameter.Choices.Count = 0) and ((Parameter.Table = '') or (Parameter.ValueField = '')) then
+      AIssues.Report(ParameterPlace, SRes(@SReportParamNoChoices));
+    if (AData = nil) or (Parameter.Table = '') then
+      Continue;
+    var Rows := AData.FindTable(Parameter.Table);
+    if Rows = nil then
+      AIssues.Report(ParameterPlace + '.table', SRes(@SReportUnknownTable, [Parameter.Table]))
+    else
+    begin
+      if Rows.ColumnOf(Parameter.ValueField) < 0 then
+        AIssues.Report(ParameterPlace + '.valueField', SRes(@SReportUnknownField, [Parameter.ValueField]));
+      if (Parameter.CaptionField <> '') and (Rows.ColumnOf(Parameter.CaptionField) < 0) then
+        AIssues.Report(ParameterPlace + '.captionField', SRes(@SReportUnknownField, [Parameter.CaptionField]));
+    end;
+  end;
+
   CheckBands(FBands, '', AData, AIssues);
 end;
 {$ENDREGION}
 
 var
-  ReportingModelResStrings: array[0..25] of TResStringItem;
+  ReportingModelResStrings: array[0..26] of TResStringItem;
 
 initialization
   ReportingModelResStrings[0].Res := @SReportUnknownProperty; ReportingModelResStrings[0].Name := 'SReportUnknownProperty';
@@ -2700,6 +2806,7 @@ initialization
   ReportingModelResStrings[23].Res := @SReportFormNotRead; ReportingModelResStrings[23].Name := 'SReportFormNotRead';
   ReportingModelResStrings[24].Res := @SReportFormNoBand; ReportingModelResStrings[24].Name := 'SReportFormNoBand';
   ReportingModelResStrings[25].Res := @SReportFormBadValue; ReportingModelResStrings[25].Name := 'SReportFormBadValue';
+  ReportingModelResStrings[26].Res := @SReportParamNoChoices; ReportingModelResStrings[26].Name := 'SReportParamNoChoices';
   RegisterLangStrings('Reporting.Model', ReportingModelResStrings);
 
 finalization
