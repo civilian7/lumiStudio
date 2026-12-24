@@ -117,6 +117,7 @@ type
     FProjectWords: TStringList;
     procedure Edit(AFirst, ALast: Integer; const AText: string);
     procedure TakeOut(AFirst, ALast: Integer);
+    procedure PutAfter(AToken: Integer; const AText: string);
     procedure Tell(AGrade: TMigrateGrade; AToken: Integer; const ASubject, AText: string);
     function IsProjects(const AName: string): Boolean;
     function After(AToken: Integer): TToken;
@@ -395,6 +396,16 @@ begin
   var Item: TEdit;
   Item.Offset := FTokens[AFirst].Offset;
   Item.Length := FTokens[ALast].Offset + Length(FTokens[ALast].Text) - Item.Offset;
+  Item.Text := AText;
+  FEdits.Add(Item);
+end;
+
+{ text behind a token, which may be changed itself }
+procedure TUnitMigration.PutAfter(AToken: Integer; const AText: string);
+begin
+  var Item: TEdit;
+  Item.Offset := FTokens[AToken].Offset + Length(FTokens[AToken].Text);
+  Item.Length := 0;
   Item.Text := AText;
   FEdits.Add(Item);
 end;
@@ -1169,10 +1180,43 @@ begin
   var IsDropped := False;
   { a class that comes with the converter: its rules are for what a form says, or for what it has not }
   var IsThere := Assigned(AUse.Question) and AUse.Question.Exists and Assigned(Found.Rule) and Found.Rule.B['own'];
+  { VertScrollBar.Position: a rule for the two together goes first }
+  var Final := AUse.Member;
+  if After(Final).IsWord('.') and (Final + 2 <= High(FTokens)) and (FTokens[Final + 2].Kind = tkIdentifier) then
+    Inc(Final, 2);
+  if not IsThere and (Final > AUse.Member) and FContext.Resolver.RuleOf(Found.Chain, Member + '.' + FTokens[Final].Text, Rule, IsDropped) then
+  begin
+    IsSet := After(Final).IsWord(':=');
+    if Assigned(Rule) and (Rule.S['to'] <> '') then
+    begin
+      Edit(AUse.Member, Final, Rule.S['to']);
+      Exit;
+    end;
+  end;
   if not IsThere and FContext.Resolver.RuleOf(Found.Chain, Member, Rule, IsDropped) and
     ((AUse.Question = nil) or not AUse.Question.Exists or Assigned(Rule)) then
   begin
     var Last := EndOfStatement(AUse.Member);
+    IsSet := IsSet or After(Final).IsWord(':=');
+    { "set": a method in place of the assignment }
+    if (Rule <> nil) and (Rule.S['set'] <> '') and After(AUse.Member).IsWord(':=') and (Last > AUse.Member + 1) then
+    begin
+      Edit(AUse.Member, AUse.Member + 1, Rule.S['set'] + '(');
+      { without the blank before the value }
+      var Call := FEdits.Last;
+      while (Call.Offset + Call.Length < Length(FText)) and (FText[Call.Offset + Call.Length + 1] = ' ') do
+        Inc(Call.Length);
+      FEdits[FEdits.Count - 1] := Call;
+      PutAfter(Last, ')');
+      Exit;
+    end;
+    { "index": Checked[I] is Items[I].Checked }
+    if (Rule <> nil) and (Rule.S['index'] <> '') and After(AUse.Member).IsWord('[') then
+    begin
+      Edit(AUse.Member, AUse.Member, Rule.S['index'].Split(['[]'])[0]);
+      PutAfter(Matching(AUse.Member + 1), Rule.S['index'].Split(['[]'])[1]);
+      Exit;
+    end;
     if IsDropped then
     begin
       { it says nothing here: the line may go }

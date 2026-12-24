@@ -389,6 +389,44 @@ if code == 0:
           'HTTP and JSON: asks, reads, sends', said.read_text('utf-8-sig') if said.is_file() else 'nothing said')
 server.shutdown()
 
+# members with another name here, and those that are a call
+code, result = lumi('migrate', source('named', {
+    'Named.dpr': "program Named; uses Forms, Main in 'Main.pas' {MainForm}; begin Application.Initialize; Application.CreateForm(TMainForm, MainForm); end.",
+    'Main.dfm': form('MainForm', '  object Pages: TPageControl\n  end\n  object List: TListBox\n    Items.Strings = (\n      \'one\')\n  end\n  object Checks: TCheckListBox\n  end\n  object Tree: TTreeView\n  end\n'
+                                 '  object Box: TScrollBox\n    VertScrollBar.Tracking = True\n  end\n'),
+    'Main.pas': 'unit Main; interface uses Windows, Classes, Controls, StdCtrls, CheckLst, ComCtrls, Forms; type TKept = class Name: string; end; TOwnPages = class(TPageControl) private function GetIt: Integer; public property ActivePageIndex: Integer read GetIt; end; TMainForm = class(TForm) Pages: TPageControl; List: TListBox; '
+                'Checks: TCheckListBox; Tree: TTreeView; Box: TScrollBox; public procedure Go; end; var MainForm: TMainForm; implementation {$R *.dfm}\n'
+                'function TOwnPages.GetIt: Integer; begin Result := 0; end;\n'
+                'procedure TMainForm.Go; var Node: TTreeNode; Kept: TKept; Own: TOwnPages; begin Own := nil; if Assigned(Own) and (Own.ActivePageIndex = 1) then Exit; Kept := TKept.Create; Kept.Free;\n'
+                'Pages.ActivePageIndex := 1; if List.ItemIndex >= 0 then List.ItemIndex := -1;\n'
+                'Checks.Checked[List.ItemIndex + 1] := not Checks.Checked[0];\n'
+                'if List.Items.IndexOf(List.Items[0]) < 0 then List.Items.AddObject(List.Items.Text, Kept); List.Items := Checks.Items;\n'
+                'Tree.Selected := Tree.TopItem; Node := Tree.Selected; if Node <> nil then Tree.Selected := Node; Node := Tree.GetNodeAt(1, 2);\n'
+                'Box.VertScrollBar.Position := Box.VertScrollBar.Position + 10; Box.HorzScrollBar.Position := 0; Box.VertScrollBar.Range := 5;\nend; end.'}), '--adapters', f'--out={WORK / "named-out"}')
+check(code == 0 and result['ok'] and not result['migrate'].get('todo'), 'members of another name: nothing left to do', result)
+text = (WORK / 'named-out/Main.pas').read_text('utf-8-sig')
+for wanted in ('Pages.ActiveTabIndex := 1', 'Checks.Items[List.SelectedIndex + 1].Checked := not Checks.Items[0].Checked;', 'Tree.SelectNode(Tree.TopNode); Node := Tree.SelectedNode;',
+               'List.Strings.IndexOf(List.Strings[0]) < 0 then List.Strings.AddObject(List.Strings.Text, Kept); List.Strings.Assign(Checks.Strings);',
+               'then Tree.SelectNode(Node);', 'Node := Tree.NodeAtPos(1, 2);', 'Box.ScrollTop := Box.ScrollTop + 10; Box.ScrollLeft := 0;'):
+    check(wanted in text, f'members of another name: {wanted}', text)
+check('(Own.ActivePageIndex = 1)' in text, 'members of another name: one the class declares itself stays', text)
+code, result = lumi('build', WORK / 'named-out')
+check(code == 0, 'members of another name: the project builds', result['diagnostics'])
+
+# a library's control that is only named like one of ours, with the member itself
+vendor_pages = source('named-lib', {
+    'VendorTabs.pas': 'unit VendorTabs; interface uses Classes, Controls; type TVendorTabs = class(TCustomControl) private FAt: Integer; public property ActivePageIndex: Integer read FAt write FAt; end; '
+                      'TVendorPageControl = class(TVendorTabs) private FHot: Boolean; published property HotTrack: Boolean read FHot write FHot; end; implementation end.'})
+code, result = lumi('migrate', source('named-like', {
+    'Like.dpr': "program Like; uses Forms, Main in 'Main.pas' {MainForm}; begin Application.Initialize; Application.CreateForm(TMainForm, MainForm); end.",
+    'Main.dfm': form('MainForm', '  object Pages: TVendorPageControl\n    Left = 1\n    Top = 2\n    Width = 30\n    Height = 40\n    HotTrack = True\n  end\n'),
+    'Main.pas': 'unit Main; interface uses Classes, Controls, Forms, VendorTabs; type TMainForm = class(TForm) Pages: TVendorPageControl; public procedure Go; end; var MainForm: TMainForm; implementation {$R *.dfm}\n'
+                'procedure TMainForm.Go; begin Pages.ActivePageIndex := 1; end; end.'}), f'--lib={vendor_pages}', '--adapters', f'--out={WORK / "named-like-out"}')
+text = (WORK / 'named-like-out/Main.pas').read_text('utf-8-sig')
+check(code == 0 and 'Pages.ActivePageIndex := 1' in text, 'a member the library declares itself stays', text)
+code, result = lumi('build', WORK / 'named-like-out')
+check(code == 0, 'a member the library declares itself: the project builds', result['diagnostics'])
+
 # 9. a library with its source: what compiles comes along, of the rest the declarations; what nobody uses stays
 code, result = library_run.result()
 told = result.get('migrate', result)
@@ -459,6 +497,9 @@ for name, items in rules['props'].items():
     has = properties(counterpart(name))
     for key, rule in items.items():
         if not isinstance(rule, dict) or not ({'to', 'values'} & set(rule)):
+            continue
+        if rule.get('code'):
+            # a member only code has: not in the schema, the project above builds with it
             continue
         # a property of a collection's items: the collection (the items' own are not in the schema)
         target = has.get((key if '[]' in key else rule.get('to', key)).split('.')[0].replace('[]', '').lower())

@@ -148,7 +148,7 @@ from a library's form gets an adapter on `TForm`, with the methods your forms ov
 | TShape | TShape | automatic |  |
 | TBevel | TBevel | automatic |  |
 | TScrollBox | TScrollBox | automatic |  |
-| TCheckListBox | TListBox | automatic | the unit's Checked[I] is Items[I].Checked here |
+| TCheckListBox | TListBox | automatic |  |
 | TSplitter | TSplitter | automatic |  |
 | TStaticText | TLabel | automatic |  |
 | TControlBar | Vcl.BarContainer.TBarContainer | by hand | TBarContainer with TToolBar |

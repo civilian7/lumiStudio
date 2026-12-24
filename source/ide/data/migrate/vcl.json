@@ -52,7 +52,7 @@
     "TDBLookupComboBox": {"to": "TDbLookupCombo"},
     "TDrawGrid": {"use": "Vcl.Grid.TGrid", "report": "TGrid with OnDrawCell: its columns are objects; or --adapters"},
     "TRichEdit": {"use": "Vcl.Memo.TMemo", "report": "TMemo for plain text, TTextEditor for code; there is no rich text; or --adapters"},
-    "TCheckListBox": {"to": "TListBox", "check": "the unit's Checked[I] is Items[I].Checked here"},
+    "TCheckListBox": {"to": "TListBox"},
     "TComboBoxEx": {"use": "Vcl.ComboBox.TComboBox", "report": "a TComboBox with Images"},
     "TLabeledEdit": {"use": "Vcl.Edit.TEdit", "report": "a TLabel and a TEdit"},
     "TButtonedEdit": {"use": "Vcl.ButtonEdit.TButtonEdit", "report": "TButtonEdit, or a TEdit with Buttons, SearchIcon or ShowClearButton"},
@@ -444,7 +444,9 @@
       "BorderStyle": {"dropIf": ["bsSingle", "bsNone"]},
       "IntegralHeight": "drop",
       "ExtendedSelect": "drop",
-      "OnClick": {"check": "a choice by the keyboard too: OnSelect"}
+      "OnClick": {"check": "a choice by the keyboard too: OnSelect"},
+      "ItemIndex": {"to": "SelectedIndex"},
+      "Items": {"code": true, "to": "Strings", "set": "Strings.Assign"}
     },
     "TCheckBox": {
       "Color": {"dropIf": ["clBtnFace"], "style": "background-color"}
@@ -474,14 +476,16 @@
       "AutoSize": {"dropIf": ["False"], "report": "the control keeps its size: set it"},
       "Center": "drop",
       "Transparent": "drop",
-      "Stretch": "drop"
+      "Stretch": "drop",
+      "Canvas": {"code": true, "report": "the control only shows a picture: draw on a TBitmap, or on a TPaintBox"}
     },
     "TPageControl": {
       "Style": {"dropIf": ["tsTabs"], "to": "TabStyle", "values": {"tsButtons": "tsButton", "tsFlatButtons": "tsFlat"}},
       "HotTrack": "drop",
       "TabHeight": {"dropIf": ["0"], "to": "TabBarHeight"},
       "TabWidth": {"dropIf": ["0"], "to": "TabMinWidth"},
-      "OnChange": {"to": "OnTabChange", "check": "its handler has one more parameter, the tab's index"}
+      "OnChange": {"to": "OnTabChange", "check": "its handler has one more parameter, the tab's index"},
+      "ActivePageIndex": {"to": "ActiveTabIndex"}
     },
     "TStatusBar": {
       "SimplePanel": {"dropIf": ["False"], "report": "IdleText shows one text"},
@@ -522,7 +526,11 @@
       "ResizeStyle": "drop"
     },
     "TScrollBox": {
-      "Color": {"dropIf": ["clBtnFace"], "style": "background-color"}
+      "Color": {"dropIf": ["clBtnFace"], "style": "background-color"},
+      "VertScrollBar.Position": {"code": true, "to": "ScrollTop"},
+      "HorzScrollBar.Position": {"code": true, "to": "ScrollLeft"},
+      "VertScrollBar": "drop",
+      "HorzScrollBar": "drop"
     },
     "TTreeView": {
       "Indent": "drop",
@@ -532,7 +540,10 @@
       "ShowLines": {"to": "ShowTreeLines"},
       "ShowButtons": {"to": "ShowExpandCollapse"},
       "ShowRoot": "drop",
-      "Items": {"report": "the nodes are binary in a .dfm: add them in code"}
+      "Items": {"report": "the nodes are binary in a .dfm: add them in code"},
+      "Selected": {"code": true, "to": "SelectedNode", "set": "SelectNode"},
+      "TopItem": {"code": true, "to": "TopNode"},
+      "GetNodeAt": {"code": true, "to": "NodeAtPos"}
     },
     "TListView": {
       "ViewStyle": {"values": {"vsIcon": "lvsLargeIcon", "vsSmallIcon": "lvsSmallIcon", "vsList": "lvsList", "vsReport": "lvsReport"}},
@@ -558,7 +569,8 @@
       "Width": {"to": "Size"},
       "Height": "drop",
       "ColorDepth": "drop",
-      "Masked": "drop"
+      "Masked": "drop",
+      "GetBitmap": {"report": "the pictures are icons: Draw, or the picture from where it came"}
     },
     "TToggleSwitch": {
       "State": {"to": "Checked", "values": {"tssOn": "True", "tssOff": "False"}},
@@ -603,7 +615,8 @@
       "like": "TListBox",
       "OnClickCheck": {"to": "OnCheckClick", "check": "its handler's parameters are others"},
       "AllowGrayed": "drop",
-      "Flat": "drop"
+      "Flat": "drop",
+      "Checked": {"index": "Items[].Checked"}
     },
     "TFlowPanel": {
       "like": "TPanel",
