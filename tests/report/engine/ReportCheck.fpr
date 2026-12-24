@@ -952,6 +952,72 @@ begin
 end;
 {$ENDREGION}
 
+var
+  Drawn: TReportChartData;
+
+function KeepChart(const AChart: TReportChartData): TBytes;
+begin
+  Drawn := AChart;
+  Result := TNetEncoding.Base64.DecodeStringToBytes('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA' +
+    '60e6kgAAAABJRU5ErkJggg==');
+end;
+
+{ what a chart is given; how it looks is the screen tests' }
+procedure CheckChart;
+const
+  Data = '{''t'':[{''m'':''1월'',''d'':''가'',''a'':10,''b'':1},{''m'':''1월'',''d'':''나'',''a'':5,''b'':2},' +
+    '{''m'':''2월'',''d'':''가'',''a'':7,''b'':3},{''m'':''3월'',''d'':''다'',''a'':null,''b'':4}],''g'':[{''k'':''가''},{''k'':''나''}]}';
+
+  function ValuesOf: string;
+  begin
+    Result := string.Join(',', Drawn.Categories);
+    for var I := 0 to High(Drawn.Series) do
+    begin
+      Result := Result + ' ' + Drawn.Series[I] + ':';
+      for var Value in Drawn.Values[I] do
+        Result := Result + (if IsNan(Value) then '-' else FloatToStr(Value)) + ';';
+    end;
+  end;
+
+  function Chart(const AMore: string): string;
+  begin
+    Result := '{''type'':''chart'',''width'':80,''height'':40,''table'':''t'',''category'':''m'',' + AMore + '}';
+  end;
+
+begin
+  { no library: a warning, the report goes on }
+  var Title := '{''type'':''title'',''height'':40,''items'':[' + Chart('''values'':[''a'']') + ']}';
+  ReportChartDrawer := nil;
+  var Pages := Run(Paper(5, Title), Data);
+  CheckText('a chart without its library', IntToStr(Pages.Warnings.Count), '1');
+  Pages.Free;
+
+  ReportChartDrawer := KeepChart;
+  try
+    Pages := Run(Paper(5, Title), Data);
+    Check('one picture', (Pages[0].Marks.Count = 1) and (Pages[0].Marks[0].Kind = rmImage));
+    CheckText('totalled by category', ValuesOf, '1월,2월,3월 a:15;7;-;');
+    Pages.Free;
+
+    Run(Paper(5, '{''type'':''title'',''height'':40,''items'':[' + Chart('''values'':[''a|매출'',''IF(b > 1, `x|y`, ``)|건수''],' +
+      '''total'':''count'',''kind'':''pie''') + ']}'), Data).Free;
+    CheckText('captions, counts', ValuesOf, '1월,2월,3월 매출:2;1;-; 건수:2;1;1;');
+    Check('its kind', Drawn.Kind = ckPie);
+
+    Run(Paper(5, '{''type'':''title'',''height'':40,''items'':[' + Chart('''values'':[''b''],''seriesBy'':''d'',' +
+      '''filter'':''b < 4'',''title'':''합 [1 + 1]''') + ']}'), Data).Free;
+    CheckText('a series for each', ValuesOf, '1월,2월 가:1;3; 나:2;-;');
+    CheckText('its title', Drawn.Title, '합 2');
+
+    { in a row: its own ones }
+    Run(Paper(10, '{''type'':''data'',''table'':''g'',''height'':40,''items'':[' + Chart('''values'':[''a''],' +
+      '''link'':''d=k''') + ']}'), Data).Free;
+    CheckText('linked to the row it is in', ValuesOf, '1월 a:5;');
+  finally
+    ReportChartDrawer := nil;
+  end;
+end;
+
 { read back by check_xlsx.py }
 procedure CheckExcel;
 begin
@@ -1000,9 +1066,11 @@ begin
   if not FileExists(Page) then
     Exit;
   var Text := TFile.ReadAllText(Page, TEncoding.UTF8);
-  { a table alone first, then the whole template }
+  { a table alone first, a chart, then the whole template }
   Text := Copy(Text, Pos('```json', Text) + 7, MaxInt);
   var Table := Copy(Text, 1, Pos('```', Text) - 1);
+  Text := Copy(Text, Pos('```json', Text) + 7, MaxInt);
+  var Chart := Copy(Text, 1, Pos('```', Text) - 1);
   Text := Copy(Text, Pos('```json', Text) + 7, MaxInt);
   Text := Copy(Text, 1, Pos('```', Text) - 1);
 
@@ -1013,6 +1081,16 @@ begin
   finally
     TablePages.Free;
   end;
+
+  Drawn := Default(TReportChartData);
+  ReportChartDrawer := KeepChart;
+  try
+    Run('{''report'':1,''bands'':[{''type'':''title'',''height'':60,''items'':[' + Chart + ']}]}',
+      '{''sales'':[{''month'':''1월'',''amount'':5,''cost'':2}]}').Free;
+  finally
+    ReportChartDrawer := nil;
+  end;
+  CheckText('help: the chart', string.Join(',', Drawn.Series) + ' ' + string.Join(',', Drawn.Categories), '매출,비용 1월');
 
   var Document := TReportDocument.Create;
   var Rows := TReportData.Create;
@@ -1063,6 +1141,7 @@ begin
   Section('crosstab', CheckCrossTab);
   Section('table', CheckTable);
   Section('table edits', CheckTableEdits);
+  Section('chart', CheckChart);
   Section('template', CheckTemplate);
   Section('random', CheckRandom);
   Section('pdf', CheckPdf);

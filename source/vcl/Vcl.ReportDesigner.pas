@@ -278,6 +278,7 @@ resourcestring
   SDesignerBarcode = '바코드';
   SDesignerCheck = '체크';
   SDesignerCrossTab = '교차표';
+  SDesignerChart = '차트';
   SDesignerTable = '표';
   SDesignerMerge = '셀 병합';
   SDesignerSplit = '셀 나누기';
@@ -1171,6 +1172,14 @@ begin
     TReportTextItem(Item).Text := SRes(@SDesignerText);
   if Item is TReportBarcodeItem then
     TReportBarcodeItem(Item).Text := '1234567890';
+  if Item is TReportChartItem then
+    { the rows the report is of }
+    for var Band in FDocument.Bands do
+      if (Band.Kind = rbData) and (Band.Table <> '') then
+      begin
+        TReportChartItem(Item).Table := Band.Table;
+        Break;
+      end;
   if Item is TReportTableItem then
   begin
     { three by three, on the size drawn }
@@ -1628,6 +1637,7 @@ begin
   AddInsertButton(Bar, 'field-checkbox', SRes(@SDesignerCheck), TReportCheckItem);
   AddInsertButton(Bar, 'table', SRes(@SDesignerTable), TReportTableItem);
   AddInsertButton(Bar, 'grid', SRes(@SDesignerCrossTab), TReportCrossTabItem);
+  AddInsertButton(Bar, 'chart', SRes(@SDesignerChart), TReportChartItem);
 
   var Bands := Bar.AddDropdown(SRes(@SDesignerBand));
   for var Kind := Low(TReportBandKind) to High(TReportBandKind) do
@@ -2217,6 +2227,21 @@ begin
   var Band := FSurface.CurrentBand;
   if Band = nil then
     Exit;
+
+  { of a chart: its places first, then its values }
+  if (FSurface.Selected.Count = 1) and (FSurface.Selected[0] is TReportChartItem) then
+  begin
+    var Chart := TReportChartItem(FSurface.Selected[0]);
+    if Chart.Category = '' then
+      Chart.Category := AField
+    else
+      Chart.Values.Add(AField);
+    FSurface.DocumentChanged;
+    FSurface.Select(Chart);
+    Commit;
+    Exit;
+  end;
+
   { after the last one of the row }
   var Place: Double := 0;
   for var Item in Band.Items do
@@ -2678,7 +2703,7 @@ begin
 end;
 
 var
-  ReportDesignerResStrings: array[0..66] of TResStringItem;
+  ReportDesignerResStrings: array[0..67] of TResStringItem;
 
 initialization
   ReportDesignerResStrings[0].Res := @SDesignerCaption; ReportDesignerResStrings[0].Name := 'SDesignerCaption';
@@ -2748,6 +2773,7 @@ initialization
   ReportDesignerResStrings[64].Res := @SDesignerMergeSame; ReportDesignerResStrings[64].Name := 'SDesignerMergeSame';
   ReportDesignerResStrings[65].Res := @SDesignerRowSelect; ReportDesignerResStrings[65].Name := 'SDesignerRowSelect';
   ReportDesignerResStrings[66].Res := @SDesignerFields; ReportDesignerResStrings[66].Name := 'SDesignerFields';
+  ReportDesignerResStrings[67].Res := @SDesignerChart; ReportDesignerResStrings[67].Name := 'SDesignerChart';
   RegisterLangStrings('Vcl.ReportDesigner', ReportDesignerResStrings);
 
 finalization

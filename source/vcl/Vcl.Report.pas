@@ -157,6 +157,8 @@ uses
   Vcl.PrintExport,
   Vcl.Barcode.Types,
   Vcl.Barcode.Engine,
+  { draws the charts }
+  Vcl.Report.Chart,
   Reporting.Pdf;
 {$ENDREGION}
 

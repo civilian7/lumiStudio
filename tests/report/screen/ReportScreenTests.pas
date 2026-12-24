@@ -32,6 +32,7 @@ uses
   Reporting.Model,
   Reporting.Pages,
   Reporting.Engine,
+  Reporting.Pdf,
   Vcl.Report,
   Vcl.ReportViewer,
   Vcl.ReportDesigner,
@@ -67,6 +68,7 @@ type
     procedure Printable_StartsAtThePaperCorner;
     procedure Export_WholeAndPart;
     procedure Excel_BarsAndLines;
+    procedure Charts_AreDrawn;
     procedure Preview_Opens;
   end;
 
@@ -110,6 +112,7 @@ type
     procedure Table_DragsItsBorders;
     procedure Table_FromFields;
     procedure Table_InsertAndUndo;
+    procedure Chart_InsertShowsASample;
     procedure Text_SurvivesTheDesigner;
     procedure EmptyTemplate_StartsWithBands;
     procedure PictureOfTheDesigner;
@@ -542,6 +545,44 @@ begin
   end;
 end;
 
+procedure TReportScreenTests.Charts_AreDrawn;
+const
+  Kinds: array[0..7] of string = ('"kind":"column","showValues":true', '"kind":"column","stacked":true,"showValues":true',
+    '"kind":"bar"', '"kind":"line"', '"kind":"area"', '"kind":"area","stacked":true', '"kind":"pie"', '"kind":"donut"');
+begin
+  var Items := '';
+  for var I := 0 to High(Kinds) do
+    Items := Items + (if I = 0 then '' else ',') + Format('{"type":"chart","left":%d,"top":%d,"width":90,"height":62,' +
+      '"table":"t","category":"m","values":["a|매출","b|비용"],"format":"#,##0","title":"%d분기","fontSize":8,' +
+      '"colors":["#1F6FEB"],"frame":["left","top","right","bottom"],%s}', [I mod 2 * 95, I div 2 * 66, I + 1, Kinds[I]]);
+  var Pages := PagesOf('{"report":1,"bands":[{"type":"title","height":270,"items":[' + Items + ']}],"sampleData":{"t":[' +
+    '{"m":"1월","a":1200,"b":-300},{"m":"2월","a":1900,"b":800},{"m":"3월","a":1500,"b":650},{"m":"4월","a":2300,"b":900}]}}');
+  try
+    Chk.AreEqual('', Pages.Warnings.Text, 'no warnings');
+    var Pictures := 0;
+    for var Mark in Pages[0].Marks do
+      if Mark.Kind = rmImage then
+      begin
+        Inc(Pictures);
+        var Width, Height: Integer;
+        var Pixels: TArray<Cardinal>;
+        Chk.IsTrue(DecodeImageToBuffer(Pages.Images[Mark.Image], Width, Height, Pixels), 'a picture');
+        Chk.AreEqual(90 / 25.4 * 300, Width, 2, 'as fine as print');
+        { its own blue: in the columns, the lines and the slices }
+        var Blue := 0;
+        for var Pixel in Pixels do
+          if Pixel and $FFFFFF = $1F6FEB then
+            Inc(Blue);
+        Chk.IsTrue(Blue > 500, Format('chart %d is drawn: %d', [Pictures, Blue]));
+      end;
+    Chk.AreEqual(Length(Kinds), Pictures, 'one each');
+    if ShotFolder <> '' then
+      TReportPdf.SaveToFile(Pages, TPath.Combine(ShotFolder, 'charts.pdf'));
+  finally
+    Pages.Free;
+  end;
+end;
+
 procedure TReportScreenTests.CloseShown(ASender: TObject);
 begin
   if FShown = nil then
@@ -957,6 +998,23 @@ begin
   end;
   FForm.Undo;
   Chk.IsNull(FForm.Surface.SelectedTable, 'undone');
+end;
+
+procedure TReportDesignerTests.Chart_InsertShowsASample;
+begin
+  FForm.Document.Bands[1].Height := 60;
+  FForm.Surface.DocumentChanged;
+  FForm.Surface.InsertClass := TReportChartItem;
+  Drag(At(1, 10, 12), At(1, 100, 56));
+  Chk.IsTrue(FForm.Surface.Selected[0] is TReportChartItem, 'inserted');
+  var Chart := TReportChartItem(FForm.Surface.Selected[0]);
+  Chk.AreEqual('sales', Chart.Table, 'of the data its band has');
+  FForm.AddField('product');
+  FForm.AddField('amount');
+  Chk.AreEqual('product', Chart.Category, 'the first field: its places');
+  Chk.AreEqual('amount', Chart.Values.CommaText, 'then its values');
+  if ShotFolder <> '' then
+    FForm.SaveScreenshot(TPath.Combine(ShotFolder, 'designer-chart.bmp'));
 end;
 
 procedure TReportDesignerTests.Text_SurvivesTheDesigner;

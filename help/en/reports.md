@@ -48,6 +48,7 @@ An application can open the designer for its own users: call `DesignReport(Repor
 | Add an item | Choose its kind on the toolbar and drag on a band |
 | Add a field | Double-click it in the data list |
 | Make a table of fields | Double-click the table in the data list and choose its fields |
+| Add a field to a chart | Select the chart and double-click the field. The first goes to `category`, the next ones to `values` |
 | Select a cell | Click the table, then the cell. The arrow keys move to the next one, Shift+click selects several |
 | Merge cells, insert or delete rows and columns | The cell's context menu |
 | Column width, row height | Drag a line inside the selected table |
@@ -94,6 +95,29 @@ A `table` item is made of columns and rows. `columns` has the widths, `rows` the
 | `minRows` | Fills up with empty rows when there is less data |
 
 A table that does not fit is split between its rows. A merged cell that is split shows its text on both parts.
+
+## Charts
+
+A `chart` item draws the rows of the data. Rows of one `category` are put together as `total` says.
+
+```json
+{"type": "chart", "kind": "column", "width": 120, "height": 60, "table": "sales", "title": "Sales by month",
+  "category": "month", "values": ["amount|Sales", "cost|Cost"], "format": "#,##0"}
+```
+
+| Property | |
+|---|---|
+| `kind` | `column`, `bar` (horizontal), `line`, `area`, `pie`, `donut` |
+| `category` | An expression: the places on the axis, the slices of a pie |
+| `values` | A line for each series: `expression` or `expression\|name`. A pie draws the first |
+| `seriesBy` | An expression: a series for each of its values. Only the first line of `values` is used |
+| `total` | `sum`, `avg`, `min`, `max`, `count` |
+| `link`, `filter`, `sort` | As on a `data` band. With `link`, only the rows that belong to the row of the chart's band are drawn |
+| `stacked` | Puts columns, bars and areas on top of one another |
+| `showValues`, `showLegend` | The values on columns and bars; the legend |
+| `colors` | Colors in the order of the series, for a pie of the slices |
+
+A chart draws all of its data, so it usually goes on the `title` or `summary` band; on a `data` band it comes once for each row. Print, PDF and Excel get it as a 300 dpi picture; a very large chart gets a lower resolution.
 
 ## Saving to Excel
 

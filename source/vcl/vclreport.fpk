@@ -1,7 +1,7 @@
 package vclreport;
 
 { Reports on the screen (over report): TReport, the preview and printing, TReportViewer for a form, the designer - the IDE's and an application's
-  own. Barcodes come from vclbarcode (lumibarcode.dll). }
+  own. Barcodes come from vclbarcode (lumibarcode.dll), charts from vclchart. }
 
 {$I package.inc}
 
@@ -14,9 +14,12 @@ requires
   vcl,
   vclctrls,
   vclbarcode,
+  vclchartbase,
+  vclchart,
   vclinspector;
 
 contains
+  Vcl.Report.Chart,
   Vcl.Report,
   Vcl.ReportViewer,
   Vcl.ReportDesigner;

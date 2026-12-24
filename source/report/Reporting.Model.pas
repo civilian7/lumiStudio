@@ -46,6 +46,7 @@ type
   TReportSides = set of TReportSide;
   TReportShape = (rshRectangle, rshRoundRect, rshEllipse);
   TReportImageFit = (ifContain, ifStretch, ifCenter);
+  TReportChartKind = (ckColumn, ckBar, ckLine, ckArea, ckPie, ckDonut);
   TReportTotalKind = (tkSum, tkAvg, tkMin, tkMax, tkCount);
   TReportBandKind = (rbTitle, rbPageHeader, rbPageFooter, rbData, rbDataHeader, rbDataFooter, rbGroupHeader,
     rbGroupFooter, rbSummary, rbBackground);
@@ -241,6 +242,59 @@ type
     class function TypeName: string; override;
   published
     property Value: string read FValue write FValue;
+  end;
+
+  { The rows of a table as a chart: a place for each category, a series for each value. Rows of one category are totalled.
+    Drawn by Vcl.Report.Chart }
+  TReportChartItem = class(TReportItem)
+  private
+    FKind: TReportChartKind;
+    FTitle: string;
+    FTable: string;
+    FLink: string;
+    FFilter: string;
+    FSort: string;
+    FCategory: string;
+    FValues: TStrings;
+    FSeriesBy: string;
+    FTotal: TReportTotalKind;
+    FStacked: Boolean;
+    FShowValues: Boolean;
+    FShowLegend: Boolean;
+    FFormat: string;
+    FColors: TStrings;
+    procedure SetValues(AValue: TStrings);
+    procedure SetColors(AValue: TStrings);
+  public
+    constructor Create; override;
+    destructor Destroy; override;
+    class function TypeName: string; override;
+    { a line of Values: the expression, and what the legend calls it }
+    class procedure SplitValue(const ALine: string; out AExpression, ACaption: string); static;
+  published
+    property Kind: TReportChartKind read FKind write FKind default ckColumn;
+    property Title: string read FTitle write FTitle;
+    property Table: string read FTable write FTable;
+    { as a data band's }
+    property Link: string read FLink write FLink;
+    property Filter: string read FFilter write FFilter;
+    property Sort: string read FSort write FSort;
+    { an expression: a place on the axis, a slice of a pie }
+    property Category: string read FCategory write FCategory;
+    { an expression a line, "amount" or "amount|Sales". A pie draws the first }
+    property Values: TStrings read FValues write SetValues;
+    { an expression: a series for each of its values, of the first line of Values }
+    property SeriesBy: string read FSeriesBy write FSeriesBy;
+    property Total: TReportTotalKind read FTotal write FTotal default tkSum;
+    { columns, bars and areas on top of one another }
+    property Stacked: Boolean read FStacked write FStacked default False;
+    { on columns and bars; a pie names its slices always }
+    property ShowValues: Boolean read FShowValues write FShowValues default False;
+    property ShowLegend: Boolean read FShowLegend write FShowLegend default True;
+    { the axis' and the values' }
+    property Format: string read FFormat write FFormat;
+    { a color a line, in the series' order; those that lack one get the platform's }
+    property Colors: TStrings read FColors write SetColors;
   end;
 
   { Rows by columns with a total in each cell }
@@ -567,8 +621,9 @@ type
   TReportColor = Cardinal;
 
 const
-  ReportItemClasses: array[0..7] of TReportItemClass = (TReportTextItem, TReportLineItem, TReportShapeItem,
-    TReportImageItem, TReportBarcodeItem, TReportCheckItem, TReportCrossTabItem, TReportTableItem);
+  ReportItemClasses: array[0..8] of TReportItemClass = (TReportTextItem, TReportLineItem, TReportShapeItem,
+    TReportImageItem, TReportBarcodeItem, TReportCheckItem, TReportCrossTabItem, TReportTableItem,
+    TReportChartItem);
   ReportPaperNames: array[0..6] of string = ('A3', 'A4', 'A5', 'B4', 'B5', 'Letter', 'Legal');
   { names every expression knows }
   ReportSystemNames: array[0..7] of string = ('Page', 'TotalPages', 'Row', 'GroupRow', 'RowCount', 'Now', 'Today',
@@ -1091,6 +1146,60 @@ end;
 class function TReportCheckItem.TypeName: string;
 begin
   Result := 'check';
+end;
+
+constructor TReportChartItem.Create;
+begin
+  inherited;
+  FValues := TStringList.Create;
+  FColors := TStringList.Create;
+  FWidth := 120;
+  FHeight := 60;
+  FShowLegend := True;
+end;
+
+destructor TReportChartItem.Destroy;
+begin
+  FColors.Free;
+  FValues.Free;
+  inherited;
+end;
+
+procedure TReportChartItem.SetValues(AValue: TStrings);
+begin
+  FValues.Assign(AValue);
+end;
+
+procedure TReportChartItem.SetColors(AValue: TStrings);
+begin
+  FColors.Assign(AValue);
+end;
+
+class function TReportChartItem.TypeName: string;
+begin
+  Result := 'chart';
+end;
+
+class procedure TReportChartItem.SplitValue(const ALine: string; out AExpression, ACaption: string);
+begin
+  { a bar within quotes is the expression's own }
+  var Place := 0;
+  var Quote: Char := #0;
+  for var I := 1 to Length(ALine) do
+    if Quote <> #0 then
+    begin
+      if ALine[I] = Quote then
+        Quote := #0;
+    end
+    else if CharInSet(ALine[I], ['''', '"']) then
+      Quote := ALine[I]
+    else if ALine[I] = '|' then
+    begin
+      Place := I;
+      Break;
+    end;
+  AExpression := Trim(if Place = 0 then ALine else Copy(ALine, 1, Place - 1));
+  ACaption := if Place = 0 then AExpression else Trim(Copy(ALine, Place + 1, MaxInt));
 end;
 
 constructor TReportCrossTabItem.Create;
@@ -2186,6 +2295,28 @@ procedure TReportDocument.CheckBands(ABands: TObjectList<TReportBand>; const APl
           AIssues.Report(APlaceOf + '.link', SRes(@SReportBadLink, [Pair]));
   end;
 
+  procedure CheckChart(AChart: TReportChartItem; const APlaceOf: string);
+  begin
+    if AChart.Table = '' then
+      AIssues.Report(APlaceOf + '.table', SRes(@SReportNoTable))
+    else if (AData <> nil) and (AData.FindTable(AChart.Table) = nil) then
+      AIssues.Report(APlaceOf + '.table', SRes(@SReportUnknownTable, [AChart.Table]));
+    CheckLink(AChart.Link, APlaceOf);
+    CheckExpression(AChart.Filter, APlaceOf + '.filter');
+    CheckExpression(AChart.Category, APlaceOf + '.category');
+    CheckExpression(AChart.SeriesBy, APlaceOf + '.seriesBy');
+    if AChart.Values.Count = 0 then
+      AIssues.Report(APlaceOf + '.values', SRes(@SReportNoExpression));
+    for var I := 0 to AChart.Values.Count - 1 do
+    begin
+      var Expression, Caption: string;
+      TReportChartItem.SplitValue(AChart.Values[I], Expression, Caption);
+      CheckExpression(Expression, SysUtils.Format('%s.values[%d]', [APlaceOf, I]));
+    end;
+    for var I := 0 to AChart.Colors.Count - 1 do
+      CheckColor(AChart.Colors[I], SysUtils.Format('%s.colors[%d]', [APlaceOf, I]));
+  end;
+
   procedure CheckConditions(AConditions: TStrings; const APlaceOf: string);
   begin
     for var I := 0 to AConditions.Count - 1 do
@@ -2314,7 +2445,9 @@ begin
         CheckExpression(CrossTab.Filter, ItemPlace + '.filter');
       end
       else if Item is TReportTableItem then
-        CheckTable(TReportTableItem(Item), ItemPlace);
+        CheckTable(TReportTableItem(Item), ItemPlace)
+      else if Item is TReportChartItem then
+        CheckChart(TReportChartItem(Item), ItemPlace);
     end;
 
     CheckBands(Band.Bands, Place, AData, AIssues);

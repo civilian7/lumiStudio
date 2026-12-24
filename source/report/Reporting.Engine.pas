@@ -36,6 +36,28 @@ type
   end;
   TReportBarcodeEncoder = function(const ASymbology, AText: string): TReportBarcodeImage;
 
+  { what a chart shows, its rows already totalled }
+  TReportChartData = record
+    Kind: TReportChartKind;
+    Title: string;
+    Categories: TArray<string>;
+    Series: TArray<string>;
+    { by series, then category; NaN: none }
+    Values: TArray<TArray<Double>>;
+    Stacked, ShowValues, ShowLegend: Boolean;
+    Format: string;
+    { by series, a pie's by category; as many as the template has }
+    Colors: TArray<TReportColor>;
+    FontName: string;
+    FontSize: Double;
+    { Fill 0: white }
+    Color, Fill: TReportColor;
+    { millimetres }
+    Width, Height: Double;
+  end;
+  { a PNG }
+  TReportChartDrawer = function(const AChart: TReportChartData): TBytes;
+
   TTextLook = record
     Face: TReportFace;
     FontName: string;
@@ -190,6 +212,8 @@ type
     procedure AddImage(AImage: TBandImage; AItem: TReportImageItem; const ABounds: TReportRect);
     procedure AddBarcode(AImage: TBandImage; AItem: TReportBarcodeItem; const ABounds: TReportRect);
     procedure AddCheck(AImage: TBandImage; AItem: TReportCheckItem; const ABounds: TReportRect);
+    procedure AddChart(AImage: TBandImage; AItem: TReportChartItem; const ABounds: TReportRect);
+    procedure ReadChart(AItem: TReportChartItem; var AChart: TReportChartData);
     function BuildCrossTab(AItem: TReportCrossTabItem): TBandImage;
     function BuildTable(AItem: TReportTableItem): TBandImage;
     function EvaluateText(const ASource, AFormat: string; AHideZero: Boolean; out AValue: Variant;
@@ -242,6 +266,8 @@ type
 var
   { set by the unit that has the barcode library (Vcl.Report); nil: a barcode is left out with a warning }
   ReportBarcodeEncoder: TReportBarcodeEncoder;
+  { nil: Vcl.Report.Chart is not in the program, charts are left out }
+  ReportChartDrawer: TReportChartDrawer;
 
 { width and height in pixels from the picture's own header: PNG, JPEG, GIF, BMP }
 function ReportImageSize(const ABytes: TBytes; out AWidth, AHeight: Integer): Boolean;
@@ -264,6 +290,7 @@ resourcestring
   SReportItemError = '%s: %s';
   SReportFontReplaced = '글꼴 "%s" 이(가) 없거나 TrueType 이 아니어서 "%s" 으로 바꾸었습니다';
   SReportImageBad = '그림을 읽을 수 없습니다: %s';
+  SReportNoCharts = '차트 라이브러리가 연결되지 않아 차트를 그리지 않았습니다';
   SReportNoBarcodes = '바코드 라이브러리가 연결되지 않아 바코드를 그리지 않았습니다';
 
 const
@@ -1488,6 +1515,144 @@ begin
   AImage.Marks[AImage.Marks.Count - 1] := Placed;
 end;
 
+{$REGION 'the chart'}
+{ the rows of the table, totalled by category and series, both in the order the rows bring them }
+procedure TReportEngine.ReadChart(AItem: TReportChartItem; var AChart: TReportChartData);
+
+  function PlaceOf(APlaces: TDictionary<string, Integer>; var ANames: TArray<string>; const AName: string): Integer;
+  begin
+    if not APlaces.TryGetValue(AName, Result) then
+    begin
+      Result := Length(ANames);
+      ANames := ANames + [AName];
+      APlaces.Add(AName, Result);
+    end;
+  end;
+
+begin
+  var Expressions: TArray<string>;
+  SetLength(Expressions, AItem.Values.Count);
+  var SeriesPlaces := TDictionary<string, Integer>.Create;
+  var CategoryPlaces := TDictionary<string, Integer>.Create;
+  var Cells := TDictionary<Int64, TTotalState>.Create;
+  var Context := NewContext(nil, TableOf(AItem.Table));
+  var Before := FContexts;
+  try
+    for var I := 0 to AItem.Values.Count - 1 do
+    begin
+      var Caption: string;
+      TReportChartItem.SplitValue(AItem.Values[I], Expressions[I], Caption);
+      if AItem.SeriesBy = '' then
+        AChart.Series := AChart.Series + [Caption];
+    end;
+    if AItem.SeriesBy <> '' then
+      SetLength(Expressions, Min(Length(Expressions), 1));
+
+    SelectRows(Context, AItem.Link, AItem.Filter, AItem.Sort);
+    Push(Context);
+    for var I := 0 to High(Context.Rows) do
+    begin
+      Context.Current := I;
+      var Category := PlaceOf(CategoryPlaces, AChart.Categories, if AItem.Category = '' then IntToStr(I + 1) else
+        FormatReportValue(ExpressionOf(AItem.Category).Evaluate(Self), ''));
+      for var J := 0 to High(Expressions) do
+      begin
+        var Series := if AItem.SeriesBy = '' then J else PlaceOf(SeriesPlaces, AChart.Series,
+          FormatReportValue(ExpressionOf(AItem.SeriesBy).Evaluate(Self), ''));
+        var Value := ExpressionOf(Expressions[J]).Evaluate(Self);
+        if ReportValueIsNull(Value) then
+          Continue;
+        var CellKey := Int64(Series) shl 32 or Int64(Category);
+        var Total: TTotalState;
+        if not Cells.TryGetValue(CellKey, Total) then
+          ClearTotal(Total);
+        AddToTotal(Total, Value, True);
+        if AItem.Total in [tkSum, tkAvg] then
+          Total.Sum := Total.Sum + ReportNumberOf(Value);
+        Cells.AddOrSetValue(CellKey, Total);
+      end;
+    end;
+
+    SetLength(AChart.Values, Length(AChart.Series), Length(AChart.Categories));
+    for var I := 0 to High(AChart.Series) do
+      for var J := 0 to High(AChart.Categories) do
+      begin
+        var Total: TTotalState;
+        AChart.Values[I, J] := if Cells.TryGetValue(Int64(I) shl 32 or Int64(J), Total) then
+          Double(ReportNumberOf(TotalOf(Total, TotalKinds[AItem.Total]))) else NaN;
+      end;
+  finally
+    FContexts := Before;
+    Context.Free;
+    Cells.Free;
+    CategoryPlaces.Free;
+    SeriesPlaces.Free;
+  end;
+end;
+
+procedure TReportEngine.AddChart(AImage: TBandImage; AItem: TReportChartItem; const ABounds: TReportRect);
+const
+  Sample: array[0..3] of Double = (40, 65, 50, 80);
+begin
+  var Look := LookOf(AItem);
+  if not Assigned(ReportChartDrawer) then
+  begin
+    AddBox(AImage, AItem, ABounds, Look);
+    if FDesigning then
+      AddCaption(AImage, AItem, ABounds, AItem.TypeName)
+    else
+      FPages.Warnings.Add(SRes(@SReportNoCharts));
+    Exit;
+  end;
+
+  var Chart := Default(TReportChartData);
+  Chart.Kind := AItem.Kind;
+  Chart.Title := if FDesigning then AItem.Title else TemplateOf(AItem.Title).Evaluate(Self, '');
+  Chart.Stacked := AItem.Stacked;
+  Chart.ShowValues := AItem.ShowValues;
+  Chart.ShowLegend := AItem.ShowLegend;
+  Chart.Format := AItem.Format;
+  for var Color in AItem.Colors do
+    Chart.Colors := Chart.Colors + [ReportColorOf(Color, 0)];
+  Chart.FontName := Look.FontName;
+  Chart.FontSize := Look.FontSize;
+  Chart.Color := Look.Color;
+  Chart.Fill := Look.Fill;
+  Chart.Width := ABounds.Width;
+  Chart.Height := ABounds.Height;
+  if FDesigning then
+  begin
+    { its shape: there are no rows yet }
+    Chart.Categories := ['A', 'B', 'C', 'D'];
+    for var I := 0 to Max(AItem.Values.Count, 1) - 1 do
+    begin
+      var Expression := '';
+      var Caption := '';
+      if I < AItem.Values.Count then
+        TReportChartItem.SplitValue(AItem.Values[I], Expression, Caption);
+      Chart.Series := Chart.Series + [Caption];
+      var Heights: TArray<Double>;
+      SetLength(Heights, Length(Sample));
+      for var J := 0 to High(Sample) do
+        Heights[J] := Sample[(I + J) mod Length(Sample)];
+      Chart.Values := Chart.Values + [Heights];
+    end;
+  end
+  else
+    ReadChart(AItem, Chart);
+
+  if (Chart.Categories <> nil) and (Chart.Width > 1) and (Chart.Height > 1) then
+  begin
+    var Mark := NewMark(rmImage, ABounds, AItem);
+    Mark.Image := FPages.AddImage(ReportChartDrawer(Chart));
+    AddMark(AImage, Mark, ABounds.Top, ABounds.Bottom);
+  end;
+  { its frame over the picture }
+  Look.Fill := 0;
+  AddBox(AImage, AItem, ABounds, Look);
+end;
+{$ENDREGION}
+
 {$REGION 'the cross table'}
 function TReportEngine.BuildCrossTab(AItem: TReportCrossTabItem): TBandImage;
 type
@@ -2180,6 +2345,8 @@ begin
         AddImage(Result, TReportImageItem(Item), Bounds)
       else if Item is TReportBarcodeItem then
         AddBarcode(Result, TReportBarcodeItem(Item), Bounds)
+      else if Item is TReportChartItem then
+        AddChart(Result, TReportChartItem(Item), Bounds)
       else if Item is TReportCheckItem then
         AddCheck(Result, TReportCheckItem(Item), Bounds)
       else if FDesigning and (Item is TReportCrossTabItem) then
@@ -3032,7 +3199,7 @@ end;
 {$ENDREGION}
 
 var
-  ReportingEngineResStrings: array[0..6] of TResStringItem;
+  ReportingEngineResStrings: array[0..7] of TResStringItem;
 
 initialization
   ReportingEngineResStrings[0].Res := @SReportNoSuchTable; ReportingEngineResStrings[0].Name := 'SReportNoSuchTable';
@@ -3042,6 +3209,7 @@ initialization
   ReportingEngineResStrings[4].Res := @SReportFontReplaced; ReportingEngineResStrings[4].Name := 'SReportFontReplaced';
   ReportingEngineResStrings[5].Res := @SReportImageBad; ReportingEngineResStrings[5].Name := 'SReportImageBad';
   ReportingEngineResStrings[6].Res := @SReportNoBarcodes; ReportingEngineResStrings[6].Name := 'SReportNoBarcodes';
+  ReportingEngineResStrings[7].Res := @SReportNoCharts; ReportingEngineResStrings[7].Name := 'SReportNoCharts';
   RegisterLangStrings('Reporting.Engine', ReportingEngineResStrings);
 
 finalization

@@ -16,6 +16,8 @@ requires
   vcl,
   vclctrls,
   vclbarcode,
+  vclchartbase,
+  vclchart,
   vclinspector,
   vclreport,
   designide;
