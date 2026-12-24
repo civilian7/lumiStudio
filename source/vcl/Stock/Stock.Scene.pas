@@ -1,0 +1,1533 @@
+﻿/// <summary>주식 차트의 그림 — 봉, 거래량, 지표를 위아래 영역으로 나누어 그린다. 컨트롤 없이도 쓴다(파일, 서버).</summary>
+/// <remarks>축과 격자는 다른 차트와 같은 것이 그린다(Charting.Panes). 여기서는 그 안에 봉과 선을 그린다.</remarks>
+unit Stock.Scene;
+
+interface
+
+{$REGION 'uses'}
+uses
+  System.Types,
+  System.UITypes,
+  System.SysUtils,
+  System.Generics.Collections,
+  System.Json,
+  Vcl.Graphics,
+  Vcl.Canvas,
+  Charting.Types,
+  Charting.Figure,
+  Charting.Pipeline,
+  Stock.Types,
+  Stock.Bars,
+  Stock.Map,
+  Stock.Indicators.Types,
+  Stock.Indicators,
+  Stock.Drawings;
+{$ENDREGION}
+
+type
+  /// <summary>봉을 그리는 모양. 렌코와 삼선전환은 시간을 버리고 봉을 새로 만든다 — 지표도 그 봉으로 센다.</summary>
+  TStockChartKind = (sckCandle, sckBar, sckHlcBar, sckHeikinAshi, sckLine, sckArea, sckRenko, sckLineBreak);
+
+  /// <summary>위아래로 나눈 영역 하나.</summary>
+  TStockPane = record
+    /// <summary>0 가격, 1 거래량, 2 부터 지표.</summary>
+    Id: Integer;
+    Map: TStockMap;
+  end;
+
+  /// <summary>십자선이 있는 자리.</summary>
+  TStockCross = record
+    IsOn: Boolean;
+    X, Y: Single;
+  end;
+
+  /// <summary>주식 차트의 그림과 그 상태(보이는 범위, 영역의 높이, 지표, 그린 것).</summary>
+  /// <remarks>자리는 모두 96DPI 의 px 다.</remarks>
+  TStockScene = class
+  private
+    FBars: TStockBars;
+    FShown: TStockBars;
+    FDrawings: TStockDrawings;
+    FIndicators: TStockIndicatorManager;
+    FKind: TStockChartKind;
+    FFrame: TStockTimeFrame;
+    FFrameCount: Integer;
+    FIsLog: Boolean;
+    FShowVolume: Boolean;
+    FBoxSize: Double;
+    FColors: TStockColors;
+    FBarStyle: TStockBarStyle;
+    FPriceFormat: string;
+    FFontSize: Single;
+    FFirst, FVisible: Double;
+    FIsPlaced: Boolean;
+    FIsStale: Boolean;
+    FSeenRevision: Int64;
+    FHeights: TDictionary<Integer, Single>;
+    FPanes: TArray<TStockPane>;
+    FShapes: TDictionary<TStockDrawing, TStockShape>;
+    FSelected: TStockDrawing;
+    FCross: TStockCross;
+    FHeikin: TStockBarArray;
+    procedure SetKind(AValue: TStockChartKind);
+    procedure SetFrame(AValue: TStockTimeFrame);
+    procedure SetFrameCount(AValue: Integer);
+    procedure SetBoxSize(AValue: Double);
+    procedure SetFirst(AValue: Double);
+    procedure SetVisible(AValue: Double);
+    procedure Refresh;
+    procedure KeepInside;
+    function PaneIds: TArray<Integer>;
+    function IndicatorsOf(APane: Integer): TArray<TStockIndicatorInstance>;
+    function MaskOf: string;
+    function MaskAt(APane: Integer): string;
+    function BarAt(AIndex: Integer): TStockBar;
+    procedure FindRange(APane: Integer; out ALow, AHigh: Double);
+    function TimeTicks(AWidth: Single): TArray<TChartTick>;
+    function MakeFigure(APane: Integer; const ATimes: TArray<TChartTick>; AHeight: Single): TChartFigure;
+    procedure PaintBars(const ACanvas: TCanvasBase; const AMap: TStockMap);
+    procedure PaintVolume(const ACanvas: TCanvasBase; const AMap: TStockMap);
+    procedure PaintSeries(const ACanvas: TCanvasBase; const AMap: TStockMap; const ASeries: TStockIndicatorSeries);
+    procedure PaintLevels(const ACanvas: TCanvasBase; const AMap: TStockMap; APane: Integer);
+    procedure PaintDrawings(const ACanvas: TCanvasBase);
+    procedure PaintLegend(const ACanvas: TCanvasBase; const APane: TStockPane);
+    procedure PaintLastPrice(const ACanvas: TCanvasBase; const AArea: TRectF);
+    procedure PaintCross(const ACanvas: TCanvasBase; const AArea: TRectF);
+    procedure PaintTag(const ACanvas: TCanvasBase; const AText: string; AX, AY: Single; AIsBelow: Boolean;
+      const AArea: TRectF; const AColor: TColorArgb);
+    function Ink(AColor: TColor; AOpacity: Single = 1): TColorArgb;
+    function LineInk(AColor: TColor): TColorArgb;
+  public
+    constructor Create;
+    destructor Destroy; override;
+
+    /// <summary>그림을 그린다. 배경도 칠한다.</summary>
+    procedure Render(const ACanvas: TCanvasBase; const AArea: TRectF);
+
+    /// <summary>마지막 봉 ACount 개를 보인다. 0 이면 모두.</summary>
+    procedure ShowLast(ACount: Integer);
+    /// <summary>자리 AX 의 봉을 붙잡고 넓히거나(AFactor 가 1 보다 작으면) 좁힌다.</summary>
+    procedure Zoom(AX: Single; AFactor: Double);
+    /// <summary>보이는 범위를 봉 ABars 개만큼 뒤로(음수면 앞으로).</summary>
+    procedure Pan(ABars: Double);
+
+    /// <summary>자리가 든 영역의 순서. 없으면 -1.</summary>
+    function PaneAt(AX, AY: Single): Integer;
+    /// <summary>자리에 있는 그린 것. 위의 것이 먼저다.</summary>
+    /// <param name="APoint">집은 점의 번호. 점이 아니면 -1.</param>
+    function DrawingAt(AX, AY: Single; out APoint: Integer): TStockDrawing;
+    /// <summary>영역 경계의 번호(위쪽 영역). 없으면 -1.</summary>
+    function SplitterAt(AX, AY: Single): Integer;
+    /// <summary>경계를 AY 로 옮긴다.</summary>
+    procedure DragSplitter(AUpper: Integer; AY: Single);
+
+    /// <summary>설정, 지표, 그린 것을 적는다. 봉은 적지 않는다.</summary>
+    function ToJson: string;
+    /// <summary>적은 것을 읽는다. JSON 이 아니면 EArgumentException.</summary>
+    procedure LoadJson(const AText: string);
+    /// <summary>지표를 더하거나 고친 뒤에 부른다 — 다음에 그릴 때 다시 센다.</summary>
+    procedure Changed;
+
+    /// <summary>받은 봉. 보이는 기간(Frame)보다 짧거나 같은 기간이다.</summary>
+    property Bars: TStockBars read FBars;
+    /// <summary>그리는 봉 — Frame 으로 묶고, 렌코와 삼선전환이면 그 봉으로 바꾼 것.</summary>
+    property Shown: TStockBars read FShown;
+    property Drawings: TStockDrawings read FDrawings;
+    property Indicators: TStockIndicatorManager read FIndicators;
+    /// <summary>마지막에 그린 영역들.</summary>
+    property Panes: TArray<TStockPane> read FPanes;
+
+    property Kind: TStockChartKind read FKind write SetKind;
+    /// <summary>봉을 묶을 기간. stfTick(기본)이면 받은 봉 그대로.</summary>
+    property Frame: TStockTimeFrame read FFrame write SetFrame;
+    property FrameCount: Integer read FFrameCount write SetFrameCount;
+    property IsLog: Boolean read FIsLog write FIsLog;
+    property ShowVolume: Boolean read FShowVolume write FShowVolume;
+    /// <summary>렌코 벽돌의 크기. 0(기본)이면 봉의 평균 폭에서 정한다.</summary>
+    property BoxSize: Double read FBoxSize write SetBoxSize;
+    property Colors: TStockColors read FColors write FColors;
+    property BarStyle: TStockBarStyle read FBarStyle write FBarStyle;
+    /// <summary>값의 형식(<c>#,##0.00</c>). 비면(기본) 봉의 값에서 정한다.</summary>
+    property PriceFormat: string read FPriceFormat write FPriceFormat;
+    property FontSize: Single read FFontSize write FFontSize;
+    /// <summary>왼쪽 끝의 봉 번호와 보이는 봉의 수.</summary>
+    property First: Double read FFirst write SetFirst;
+    property VisibleCount: Double read FVisible write SetVisible;
+    property Selected: TStockDrawing read FSelected write FSelected;
+    property Cross: TStockCross read FCross write FCross;
+  end;
+
+const
+  STOCK_CHART_KIND_NAMES: array[TStockChartKind] of string = (
+    'candle', 'bar', 'hlcBar', 'heikinAshi', 'line', 'area', 'renko', 'lineBreak');
+  STOCK_FRAME_NAMES: array[TStockTimeFrame] of string = ('', 'second', 'minute', 'day', 'week', 'month', 'year');
+
+implementation
+
+{$REGION 'uses'}
+uses
+  System.Math,
+  System.Lang,
+  Charting.Panes,
+  Stock.Periods;
+{$ENDREGION}
+
+resourcestring
+  SStockVolume = '거래량';
+  SStockBarFmt = '시 %s  고 %s  저 %s  종 %s';
+
+var
+  SceneResStrings: array[0..1] of TResStringItem;
+
+const
+  PRICE_PANE = 0;
+  VOLUME_PANE = 1;
+  FEWEST_BARS = 5;
+  { 마지막 봉과 값축 사이의 빈 봉 }
+  ROOM_AFTER = 3;
+  { 시간 이름 사이의 최소 거리(px) }
+  TIME_GAP = 62;
+  { 자료가 없을 때의 봉 수 }
+  EMPTY_BARS = 100;
+
+{$REGION 'TStockScene'}
+constructor TStockScene.Create;
+begin
+  inherited Create;
+  FBars := TStockBars.Create;
+  FShown := TStockBars.Create;
+  FDrawings := TStockDrawings.Create;
+  FIndicators := TStockIndicatorManager.Create;
+  FHeights := TDictionary<Integer, Single>.Create;
+  FShapes := TDictionary<TStockDrawing, TStockShape>.Create;
+  FColors := TStockColors.DefaultLight;
+  FBarStyle := TStockBarStyle.Default;
+  FFrameCount := 1;
+  FShowVolume := True;
+  FFontSize := 9;
+  FVisible := EMPTY_BARS;
+  FIsStale := True;
+end;
+
+destructor TStockScene.Destroy;
+begin
+  FShapes.Free;
+  FHeights.Free;
+  FIndicators.Free;
+  FDrawings.Free;
+  FShown.Free;
+  FBars.Free;
+  inherited;
+end;
+
+function TStockScene.Ink(AColor: TColor; AOpacity: Single): TColorArgb;
+begin
+  Result := ToArgb(AColor, AOpacity);
+end;
+
+function LuminanceOf(const AColor: TColorArgb): Double;
+begin
+  Result := 0.2126 * Power(AColor.RedF, 2.2) + 0.7152 * Power(AColor.GreenF, 2.2) + 0.0722 * Power(AColor.BlueF, 2.2);
+end;
+
+{ 지표의 색: 바탕에서 보이지 않으면 글의 색 쪽으로 옮긴다(WCAG 의 3:1) }
+function TStockScene.LineInk(AColor: TColor): TColorArgb;
+begin
+  Result := Ink(AColor);
+  var LBack := LuminanceOf(Ink(FColors.Background));
+  var LText := Ink(FColors.TextColor);
+  for var I := 1 to 5 do
+  begin
+    var LLight := LuminanceOf(Result);
+    if (Max(LLight, LBack) + 0.05) / (Min(LLight, LBack) + 0.05) >= 3 then
+    begin
+      Break;
+    end;
+
+    Result := Result.Blend(LText, 0.25);
+  end;
+end;
+
+procedure TStockScene.Changed;
+begin
+  FIsStale := True;
+end;
+
+procedure TStockScene.SetKind(AValue: TStockChartKind);
+begin
+  if AValue = FKind then
+  begin
+    Exit;
+  end;
+
+  // 봉의 수가 달라지는 모양을 오갈 때만 범위를 다시 잡는다
+  if (AValue in [sckRenko, sckLineBreak]) or (FKind in [sckRenko, sckLineBreak]) then
+  begin
+    FIsPlaced := False;
+  end;
+
+  FKind := AValue;
+  FIsStale := True;
+end;
+
+procedure TStockScene.SetFrame(AValue: TStockTimeFrame);
+begin
+  if AValue <> FFrame then
+  begin
+    FFrame := AValue;
+    FIsStale := True;
+    FIsPlaced := False;
+  end;
+end;
+
+procedure TStockScene.SetFrameCount(AValue: Integer);
+begin
+  if Max(1, AValue) <> FFrameCount then
+  begin
+    FFrameCount := Max(1, AValue);
+    FIsStale := True;
+    FIsPlaced := False;
+  end;
+end;
+
+procedure TStockScene.SetBoxSize(AValue: Double);
+begin
+  FBoxSize := Max(0, AValue);
+  FIsStale := True;
+end;
+
+procedure TStockScene.SetFirst(AValue: Double);
+begin
+  Refresh;
+  FFirst := AValue;
+  KeepInside;
+end;
+
+procedure TStockScene.SetVisible(AValue: Double);
+begin
+  Refresh;
+  FVisible := AValue;
+  KeepInside;
+end;
+
+{ 받은 봉이 바뀌었으면 그릴 봉과 지표를 다시 만든다 }
+procedure TStockScene.Refresh;
+begin
+  if not FIsStale and (FSeenRevision = FBars.Revision) then
+  begin
+    Exit;
+  end;
+
+  var LOldCount := FShown.Count;
+  var LFollows := FIsPlaced and (LOldCount > 0) and (FFirst + FVisible > LOldCount - 0.5);
+  var LOldStart: Int64 := if LOldCount > 0 then FShown[0].Time else 0;
+
+  var LBars: TStockBarArray;
+  SetLength(LBars, FBars.Count);
+  for var I := 0 to High(LBars) do
+  begin
+    LBars[I] := FBars[I];
+  end;
+
+  LBars := TStockPeriods.Aggregate(LBars, FFrame, FFrameCount);
+  case FKind of
+    sckRenko:
+      LBars := TStockPeriods.Renko(LBars, if FBoxSize > 0 then FBoxSize else TStockPeriods.BoxOf(LBars));
+    sckLineBreak:
+      LBars := TStockPeriods.LineBreak(LBars);
+  end;
+
+  FShown.SetData(LBars);
+  FHeikin := if FKind = sckHeikinAshi then TStockPeriods.HeikinAshi(LBars) else nil;
+  FIndicators.Recalculate(FShown);
+  FIsStale := False;
+  FSeenRevision := FBars.Revision;
+
+  if not FIsPlaced or (LOldCount = 0) then
+  begin
+    FIsPlaced := FShown.Count > 0;
+    ShowLast(Round(EnsureRange(FVisible, FEWEST_BARS, Max(FEWEST_BARS, EMPTY_BARS))));
+    Exit;
+  end;
+
+  // 앞에 더해진 봉만큼 옮기고, 마지막 봉을 보던 중이면 따라간다
+  if (FShown.Count > 0) and (FShown[0].Time < LOldStart) then
+  begin
+    FFirst := FFirst + FShown.IndexOfTimeGE(LOldStart);
+  end
+  else if LFollows and (FShown.Count > LOldCount) then
+  begin
+    FFirst := FFirst + FShown.Count - LOldCount;
+  end;
+
+  KeepInside;
+end;
+
+procedure TStockScene.KeepInside;
+begin
+  var LCount := FShown.Count;
+  FVisible := EnsureRange(FVisible, FEWEST_BARS, Max(FEWEST_BARS, LCount + ROOM_AFTER));
+  // 어느 쪽으로 밀어도 봉이 몇 개는 남는다
+  FFirst := EnsureRange(FFirst, FEWEST_BARS - FVisible, Max(FEWEST_BARS - FVisible, LCount - FEWEST_BARS));
+end;
+
+procedure TStockScene.ShowLast(ACount: Integer);
+begin
+  Refresh;
+  FIsPlaced := FShown.Count > 0;
+  var LCount := if ACount <= 0 then FShown.Count else Min(ACount, Max(FShown.Count, FEWEST_BARS));
+  FVisible := Max(FEWEST_BARS, LCount + ROOM_AFTER);
+  FFirst := FShown.Count + ROOM_AFTER - FVisible - 0.5;
+  KeepInside;
+end;
+
+procedure TStockScene.Zoom(AX: Single; AFactor: Double);
+begin
+  Refresh;
+  if (FPanes = nil) or not (AFactor > 0) then
+  begin
+    Exit;
+  end;
+
+  var LPlot := FPanes[0].Map.Plot;
+  var LPart: Double := EnsureRange((AX - LPlot.Left) / Max(LPlot.Width, 1), 0.0, 1.0);
+  var LHeld := FFirst + FVisible * LPart;
+  FVisible := EnsureRange(FVisible * AFactor, FEWEST_BARS, Max(FEWEST_BARS, FShown.Count + ROOM_AFTER));
+  FFirst := LHeld - FVisible * LPart;
+  KeepInside;
+end;
+
+procedure TStockScene.Pan(ABars: Double);
+begin
+  Refresh;
+  FFirst := FFirst + ABars;
+  KeepInside;
+end;
+
+function TStockScene.PaneIds: TArray<Integer>;
+begin
+  Result := [PRICE_PANE];
+  if FShowVolume then
+  begin
+    Result := Result + [VOLUME_PANE];
+  end;
+
+  for var LIndicator in FIndicators.Instances do
+  begin
+    if LIndicator.Visible and (LIndicator.PanelIndex > VOLUME_PANE) and
+      (TArray.IndexOf<Integer>(Result, LIndicator.PanelIndex) < 0) then
+    begin
+      Result := Result + [LIndicator.PanelIndex];
+    end;
+  end;
+end;
+
+function TStockScene.IndicatorsOf(APane: Integer): TArray<TStockIndicatorInstance>;
+begin
+  Result := nil;
+  for var LIndicator in FIndicators.Instances do
+  begin
+    if LIndicator.Visible and (LIndicator.PanelIndex = APane) then
+    begin
+      Result := Result + [LIndicator];
+    end;
+  end;
+end;
+
+{ 마지막 봉들의 값이 쓰는 소수 자리만큼 }
+function TStockScene.MaskOf: string;
+begin
+  if FPriceFormat <> '' then
+  begin
+    Exit(FPriceFormat);
+  end;
+
+  var LPlaces := 0;
+  for var I := Max(0, FShown.Count - 50) to FShown.Count - 1 do
+  begin
+    while (LPlaces < 6) and (Abs(FShown[I].Close * Power(10, LPlaces) - Round(FShown[I].Close * Power(10, LPlaces))) > 0.001) do
+    begin
+      Inc(LPlaces);
+    end;
+  end;
+
+  Result := '#,##0' + (if LPlaces > 0 then '.' + StringOfChar('0', LPlaces) else '');
+end;
+
+function TStockScene.MaskAt(APane: Integer): string;
+begin
+  case APane of
+    PRICE_PANE: Result := MaskOf;
+    VOLUME_PANE: Result := '#,##0';
+  else
+    Result := '#,##0.00';
+  end;
+end;
+
+{ 그리는 값의 봉: 하이킨아시면 바꾼 것 }
+function TStockScene.BarAt(AIndex: Integer): TStockBar;
+begin
+  Result := if FHeikin <> nil then FHeikin[AIndex] else FShown[AIndex];
+end;
+
+function IsNumber(AValue: Double): Boolean;
+begin
+  Result := not IsNan(AValue) and not IsInfinite(AValue);
+end;
+
+procedure TStockScene.FindRange(APane: Integer; out ALow, AHigh: Double);
+begin
+  var LLow := Infinity;
+  var LHigh := NegInfinity;
+  var LFrom := Max(0, Floor(FFirst));
+  var LTo := Min(FShown.Count - 1, Ceil(FFirst + FVisible));
+  for var I := LFrom to LTo do
+  begin
+    case APane of
+      PRICE_PANE:
+        begin
+          var LBar := BarAt(I);
+          LLow := Min(LLow, if FKind in [sckLine, sckArea] then LBar.Close else LBar.Low);
+          LHigh := Max(LHigh, if FKind in [sckLine, sckArea] then LBar.Close else LBar.High);
+        end;
+      VOLUME_PANE:
+        begin
+          LLow := 0;
+          LHigh := Max(LHigh, FShown[I].Volume);
+        end;
+    end;
+  end;
+
+  var LFixed := False;
+  for var LIndicator in IndicatorsOf(APane) do
+  begin
+    var LDef: TStockIndicatorDef;
+    if (APane > VOLUME_PANE) and FIndicators.TryGetDef(LIndicator.IndicatorType, LDef) and
+      LDef.AxisHint.HasFixedRange then
+    begin
+      LLow := Min(LLow, LDef.AxisHint.FixedMin);
+      LHigh := Max(LHigh, LDef.AxisHint.FixedMax);
+      LFixed := True;
+      Continue;
+    end;
+
+    for var LSeries in LIndicator.Series do
+    begin
+      if LSeries.Hidden then
+      begin
+        Continue;
+      end;
+
+      if LSeries.Kind = sisHistogram then
+      begin
+        LLow := Min(LLow, 0);
+        LHigh := Max(LHigh, 0);
+      end;
+
+      for var LValues in [LSeries.Values, LSeries.Values2] do
+      begin
+        for var I := LFrom to Min(LTo, High(LValues)) do
+        begin
+          if IsNumber(LValues[I]) then
+          begin
+            LLow := Min(LLow, LValues[I]);
+            LHigh := Max(LHigh, LValues[I]);
+          end;
+        end;
+      end;
+    end;
+  end;
+
+  if LLow > LHigh then
+  begin
+    LLow := 0;
+    LHigh := 1;
+  end;
+
+  if LHigh <= LLow then
+  begin
+    var LRoom := Max(Abs(LHigh) * 0.01, 0.01);
+    LHigh := LHigh + LRoom;
+    LLow := LLow - LRoom;
+  end;
+
+  if (APane = PRICE_PANE) and FIsLog and (LLow > 0) then
+  begin
+    var LRoom := Power(LHigh / LLow, 0.05);
+    LLow := LLow / LRoom;
+    LHigh := LHigh * LRoom;
+  end
+  else if not LFixed then
+  begin
+    // 위에는 영역의 이름과 값이 놓인다
+    var LRoom := (LHigh - LLow) * 0.06;
+    LHigh := LHigh + LRoom * (if APane = PRICE_PANE then 2 else 6);
+    if APane <> VOLUME_PANE then
+    begin
+      LLow := LLow - LRoom;
+    end;
+  end;
+
+  ALow := LLow;
+  AHigh := LHigh;
+end;
+
+{ 앞의 봉과 갈라지는 가장 큰 단위: 해 5, 달 4, 날 3, 시 2, 분 1 }
+function RankOf(ATime, APrevious: Int64): Integer;
+begin
+  Result := if ATime div 10000000000 <> APrevious div 10000000000 then 5
+    else if ATime div 100000000 <> APrevious div 100000000 then 4
+    else if ATime div 1000000 <> APrevious div 1000000 then 3
+    else if ATime div 10000 <> APrevious div 10000 then 2
+    else if ATime div 100 <> APrevious div 100 then 1
+    else 0;
+end;
+
+{ 시간축의 이름: 해가 바뀌는 봉부터 놓고, 남는 자리에 달·날·시·분을 넣는다 }
+function TStockScene.TimeTicks(AWidth: Single): TArray<TChartTick>;
+const
+  FORMS: array[1..5] of string = ('hh:nn', 'hh:nn', 'mm/dd', 'yyyy/mm', 'yyyy');
+begin
+  Result := nil;
+  var LFrom := Max(0, Ceil(FFirst));
+  var LTo := Min(FShown.Count - 1, Floor(FFirst + FVisible));
+  if LTo < LFrom then
+  begin
+    Exit;
+  end;
+
+  // 봉으로 센 최소 거리
+  var LGap := Max(1, Ceil(TIME_GAP * FVisible / Max(AWidth, 1)));
+  var LChosen: TArray<Integer>;
+  SetLength(LChosen, LTo - LFrom + 1);
+  var LPlaced := 0;
+  for var LRank := 5 downto 1 do
+  begin
+    // 축이 반쯤 찼으면 더 작은 단위를 섞지 않는다: 날짜들 사이에 시각 하나가 끼면 헷갈린다
+    if LPlaced * 2 * LGap >= Length(LChosen) then
+    begin
+      Break;
+    end;
+
+    // 이미 놓인 것 가운데 오른쪽으로 가장 가까운 것
+    var LNext: TArray<Integer>;
+    SetLength(LNext, Length(LChosen));
+    var LRight := MaxInt;
+    for var I := High(LChosen) downto 0 do
+    begin
+      if LChosen[I] > 0 then
+      begin
+        LRight := I;
+      end;
+
+      LNext[I] := LRight;
+    end;
+
+    // 첫 이름이 왼쪽 끝에서 잘리지 않게 반만큼 띄운다
+    var LLeft := -(LGap div 2);
+    for var I := 0 to High(LChosen) do
+    begin
+      if LChosen[I] > 0 then
+      begin
+        LLeft := I;
+        Continue;
+      end;
+
+      var LBar := LFrom + I;
+      if (LBar > 0) and (RankOf(FShown[LBar].Time, FShown[LBar - 1].Time) = LRank) and (I - LLeft >= LGap) and
+        (LNext[I] - I >= LGap) then
+      begin
+        LChosen[I] := LRank;
+        Inc(LPlaced);
+        LLeft := I;
+      end;
+    end;
+  end;
+
+  for var I := 0 to High(LChosen) do
+  begin
+    if LChosen[I] > 0 then
+    begin
+      var LTick := Default(TChartTick);
+      LTick.Value := LFrom + I;
+      LTick.Text := FormatDateTime(FORMS[LChosen[I]], StockDate(FShown[LFrom + I].Time));
+      Result := Result + [LTick];
+    end;
+  end;
+end;
+
+{ 로그 축의 눈금: 십의 거듭제곱만으로는 가격의 폭이 좁아 하나도 없기 쉽다 }
+function LogTicks(ALow, AHigh: Double; ACount: Integer; const AMask: string): TArray<TChartTick>;
+begin
+  Result := nil;
+  var LRatio := Power(AHigh / ALow, 1 / Max(1, ACount));
+  var LValue := ALow;
+  while LValue <= AHigh do
+  begin
+    // 다음 자리까지의 폭에 맞는 1·2·5 의 배수
+    var LStep := LValue * (LRatio - 1);
+    var LTen := Power(10, Floor(Log10(LStep)));
+    var LPart := LStep / LTen;
+    LStep := LTen * (if LPart <= 1 then 1 else if LPart <= 2 then 2 else if LPart <= 5 then 5 else 10);
+    var LNice := Ceil(LValue / LStep) * LStep;
+    if LNice > AHigh then
+    begin
+      Break;
+    end;
+
+    var LTick := Default(TChartTick);
+    LTick.Value := LNice;
+    LTick.Text := FormatFloat(AMask, LNice);
+    Result := Result + [LTick];
+    LValue := LNice * LRatio;
+  end;
+end;
+
+{ 축과 격자만 있는 figure }
+function TStockScene.MakeFigure(APane: Integer; const ATimes: TArray<TChartTick>; AHeight: Single): TChartFigure;
+begin
+  var LLow, LHigh: Double;
+  FindRange(APane, LLow, LHigh);
+  Result := TChartFigure.Create;
+  var LLayout := Result.Layout;
+  LLayout.ShowLegend := False;
+  LLayout.PaperColor := Ink(FColors.Background);
+  LLayout.PlotColor := Ink(FColors.Background);
+  LLayout.AxisColor := Ink(FColors.GridColor);
+  var LMargin := LLayout.OuterMargin;
+  LMargin.Left := 2;
+  LMargin.Top := 1;
+  LMargin.Right := 2;
+  LMargin.Bottom := 1;
+  LLayout.OuterMargin := LMargin;
+  for var LAxis in [LLayout.XAxis, LLayout.YAxis] do
+  begin
+    LAxis.LineColor := Ink(FColors.GridColor);
+    LAxis.TickColor := Ink(FColors.GridColor);
+    LAxis.GridColor := Ink(FColors.GridColor, 0.35);
+    LAxis.LabelColor := Ink(FColors.TextColor);
+    LAxis.LabelFontName := FColors.FontName;
+    LAxis.LabelFontSize := FFontSize;
+  end;
+
+  LLayout.XAxis.SetRange(FFirst, FFirst + FVisible);
+  if ATimes <> nil then
+  begin
+    LLayout.XAxis.Ticks := ATimes;
+  end
+  else
+  begin
+    LLayout.XAxis.ShowLabels := False;
+    LLayout.XAxis.ShowTicks := False;
+    LLayout.XAxis.ShowGrid := False;
+  end;
+
+  LLayout.YAxis.Position := cpapRight;
+  LLayout.YAxis.SetRange(LLow, LHigh);
+  if APane = PRICE_PANE then
+  begin
+    LLayout.YAxis.TickFormat := MaskOf;
+    if FIsLog and (LLow > 0) then
+    begin
+      LLayout.YAxis.AxisType := cpatLog;
+      LLayout.YAxis.Ticks := LogTicks(LLow, LHigh, Max(2, Round(AHeight / 45)), MaskOf);
+    end;
+  end
+  else
+  begin
+    LLayout.YAxis.TickUnit := cptuAuto;
+  end;
+end;
+
+{ 값들을 지나는 길. 봉이 px 보다 좁으면 한 px 에 든 값들의 낮은 것과 높은 것만 지난다 }
+function LinePoints(const AMap: TStockMap; const AValues: TArray<Double>; AFrom, ATo: Integer): TArray<TPointF>;
+begin
+  var LStep := Max(1, Floor(1 / Max(AMap.Pitch, 0.0001)));
+  SetLength(Result, 2 * ((ATo - AFrom) div LStep + 1));
+  var LMade := 0;
+  var LIndex := AFrom;
+  while LIndex <= ATo do
+  begin
+    var LLow := AValues[LIndex];
+    var LHigh := LLow;
+    for var I := LIndex + 1 to Min(ATo, LIndex + LStep - 1) do
+    begin
+      LLow := Min(LLow, AValues[I]);
+      LHigh := Max(LHigh, AValues[I]);
+    end;
+
+    Result[LMade] := TPointF.Create(AMap.X(LIndex), AMap.Y(LLow));
+    Inc(LMade);
+    if LHigh > LLow then
+    begin
+      Result[LMade] := TPointF.Create(AMap.X(LIndex), AMap.Y(LHigh));
+      Inc(LMade);
+    end;
+
+    Inc(LIndex, LStep);
+  end;
+
+  SetLength(Result, LMade);
+end;
+
+procedure TStockScene.PaintBars(const ACanvas: TCanvasBase; const AMap: TStockMap);
+begin
+  var LFrom := Max(0, Floor(FFirst));
+  var LTo := Min(FShown.Count - 1, Ceil(FFirst + FVisible));
+  if LTo < LFrom then
+  begin
+    Exit;
+  end;
+
+  if FKind in [sckLine, sckArea] then
+  begin
+    var LColor := Ink(TStockMAPalette.ForTheme(FColors).ColorAt(5));
+    var LCloses: TArray<Double>;
+    SetLength(LCloses, LTo + 1);
+    for var I := LFrom to LTo do
+    begin
+      LCloses[I] := BarAt(I).Close;
+    end;
+
+    var LPoints := LinePoints(AMap, LCloses, LFrom, LTo);
+    if FKind = sckArea then
+    begin
+      ACanvas.BeginPath;
+      ACanvas.MoveTo(LPoints[0].X, AMap.Plot.Bottom);
+      for var LPoint in LPoints do
+      begin
+        ACanvas.LineTo(LPoint.X, LPoint.Y);
+      end;
+
+      ACanvas.LineTo(LPoints[High(LPoints)].X, AMap.Plot.Bottom);
+      ACanvas.ClosePath;
+      ACanvas.FillPathGradient(LColor.WithAlphaF(0.35), LColor.WithAlphaF(0.03), AMap.Plot);
+    end;
+
+    ACanvas.BeginPath;
+    ACanvas.MoveTo(LPoints[0].X, LPoints[0].Y);
+    for var I := 1 to High(LPoints) do
+    begin
+      ACanvas.LineTo(LPoints[I].X, LPoints[I].Y);
+    end;
+
+    ACanvas.StrokePath(LColor, 1.8);
+    Exit;
+  end;
+
+  // 봉이 px 보다 좁으면 한 px 에 든 봉들을 세로선 하나로
+  var LStep := Max(1, Floor(1 / Max(AMap.Pitch, 0.0001)));
+  var LHalf: Single := Max(0.5, AMap.Pitch * 0.36);
+  var LIndex := LFrom;
+  while LIndex <= LTo do
+  begin
+    var LBar := BarAt(LIndex);
+    for var I := LIndex + 1 to Min(LTo, LIndex + LStep - 1) do
+    begin
+      var LNext := BarAt(I);
+      LBar.High := Max(LBar.High, LNext.High);
+      LBar.Low := Min(LBar.Low, LNext.Low);
+      LBar.Close := LNext.Close;
+    end;
+
+    var LX := AMap.X(LIndex);
+    var LRises := LBar.Close >= LBar.Open;
+    var LColor := Ink(if LRises then FColors.UpColor else FColors.DownColor);
+    var LHigh := AMap.Y(LBar.High);
+    var LLow := AMap.Y(LBar.Low);
+    Inc(LIndex, LStep);
+    if (LStep > 1) or (LHalf < 1) then
+    begin
+      ACanvas.DrawLine(LX, LHigh, LX, Max(LLow, LHigh + 1), LColor, 1);
+      Continue;
+    end;
+
+    if FKind in [sckBar, sckHlcBar] then
+    begin
+      ACanvas.DrawLine(LX, LHigh, LX, LLow, LColor, FBarStyle.WickWidth);
+      ACanvas.DrawLine(LX, AMap.Y(LBar.Close), LX + LHalf, AMap.Y(LBar.Close), LColor, FBarStyle.WickWidth);
+      if FKind = sckBar then
+      begin
+        ACanvas.DrawLine(LX - LHalf, AMap.Y(LBar.Open), LX, AMap.Y(LBar.Open), LColor, FBarStyle.WickWidth);
+      end;
+
+      Continue;
+    end;
+
+    var LTop := AMap.Y(Max(LBar.Open, LBar.Close));
+    var LBottom := Max(LTop + 1, AMap.Y(Min(LBar.Open, LBar.Close)));
+    // 꼬리는 몸통을 지나지 않는다: 속을 비운 봉이 있다
+    if LHigh < LTop then
+    begin
+      ACanvas.DrawLine(LX, LHigh, LX, LTop, LColor, FBarStyle.WickWidth);
+    end;
+
+    if LLow > LBottom then
+    begin
+      ACanvas.DrawLine(LX, LBottom, LX, LLow, LColor, FBarStyle.WickWidth);
+    end;
+
+    var LBody := TRectF.Create(LX - LHalf, LTop, LX + LHalf, LBottom);
+    if if LRises then FBarStyle.FillUpBody else FBarStyle.FillDownBody then
+    begin
+      ACanvas.FillRect(LBody, LColor);
+    end
+    else
+    begin
+      ACanvas.StrokeRect(LBody, LColor, FBarStyle.BorderWidth);
+    end;
+  end;
+end;
+
+procedure TStockScene.PaintVolume(const ACanvas: TCanvasBase; const AMap: TStockMap);
+begin
+  var LStep := Max(1, Floor(1 / Max(AMap.Pitch, 0.0001)));
+  var LHalf: Single := Max(0.5, AMap.Pitch * 0.36);
+  var LTo := Min(FShown.Count - 1, Ceil(FFirst + FVisible));
+  var LIndex := Max(0, Floor(FFirst));
+  while LIndex <= LTo do
+  begin
+    var LVolume: Double := 0;
+    for var I := LIndex to Min(LTo, LIndex + LStep - 1) do
+    begin
+      LVolume := Max(LVolume, FShown[I].Volume);
+    end;
+
+    var LBar := FShown[LIndex];
+    var LX := AMap.X(LIndex);
+    if LVolume > 0 then
+    begin
+      ACanvas.FillRect(TRectF.Create(LX - LHalf, AMap.Y(LVolume), LX + LHalf, AMap.Plot.Bottom),
+        Ink(if LBar.Close >= LBar.Open then FColors.VolumeUpColor else FColors.VolumeDownColor, 0.65));
+    end;
+
+    Inc(LIndex, LStep);
+  end;
+end;
+
+procedure TStockScene.PaintSeries(const ACanvas: TCanvasBase; const AMap: TStockMap;
+  const ASeries: TStockIndicatorSeries);
+begin
+  var LFrom := Max(0, Floor(FFirst) - 1);
+  var LTo := Min(High(ASeries.Values), Ceil(FFirst + FVisible) + 1);
+  var LColor := LineInk(ASeries.Color);
+  if ASeries.Kind = sisHistogram then
+  begin
+    var LHalf: Single := Max(0.5, AMap.Pitch * 0.36);
+    var LZero := AMap.Y(0);
+    var LStep := Max(1, Floor(1 / Max(AMap.Pitch, 0.0001)));
+    var LIndex := LFrom;
+    while LIndex <= LTo do
+    begin
+      // 한 px 에 든 것 가운데 0 에서 가장 먼 것
+      var LFar: Double := 0;
+      for var I := LIndex to Min(LTo, LIndex + LStep - 1) do
+      begin
+        if IsNumber(ASeries.Values[I]) and (Abs(ASeries.Values[I]) > Abs(LFar)) then
+        begin
+          LFar := ASeries.Values[I];
+        end;
+      end;
+
+      if LFar <> 0 then
+      begin
+        var LY := AMap.Y(LFar);
+        ACanvas.FillRect(TRectF.Create(AMap.X(LIndex) - LHalf, Min(LY, LZero), AMap.X(LIndex) + LHalf, Max(LY, LZero)),
+          LColor.WithAlphaF(0.75));
+      end;
+
+      Inc(LIndex, LStep);
+    end;
+
+    Exit;
+  end;
+
+  // 값이 있는 구간마다 선 하나
+  var LStart := LFrom;
+  while LStart <= LTo do
+  begin
+    if not IsNumber(ASeries.Values[LStart]) then
+    begin
+      Inc(LStart);
+      Continue;
+    end;
+
+    var LEnd := LStart;
+    while (LEnd < LTo) and IsNumber(ASeries.Values[LEnd + 1]) do
+    begin
+      Inc(LEnd);
+    end;
+
+    if ASeries.Kind in [sisArea, sisBand] then
+    begin
+      ACanvas.BeginPath;
+      ACanvas.MoveTo(AMap.X(LStart), AMap.Y(ASeries.Values[LStart]));
+      for var I := LStart + 1 to LEnd do
+      begin
+        ACanvas.LineTo(AMap.X(I), AMap.Y(ASeries.Values[I]));
+      end;
+
+      for var I := LEnd downto LStart do
+      begin
+        var LHasOther := (ASeries.Kind = sisBand) and (I <= High(ASeries.Values2)) and IsNumber(ASeries.Values2[I]);
+        ACanvas.LineTo(AMap.X(I), if LHasOther then AMap.Y(ASeries.Values2[I]) else AMap.Plot.Bottom);
+      end;
+
+      ACanvas.ClosePath;
+      ACanvas.FillPath(LColor.WithAlphaF(0.18));
+    end;
+
+    ACanvas.BeginPath;
+    var LPoints := LinePoints(AMap, ASeries.Values, LStart, LEnd);
+    ACanvas.MoveTo(LPoints[0].X, LPoints[0].Y);
+    for var I := 1 to High(LPoints) do
+    begin
+      ACanvas.LineTo(LPoints[I].X, LPoints[I].Y);
+    end;
+
+    if ASeries.LineStyle in [psDash, psDot, psDashDot, psDashDotDot] then
+    begin
+      ACanvas.StrokePathDashed(LColor, Max(0.5, ASeries.Width), ASeries.LineStyle = psDot);
+    end
+    else
+    begin
+      ACanvas.StrokePath(LColor, Max(0.5, ASeries.Width));
+    end;
+
+    LStart := LEnd + 1;
+  end;
+end;
+
+procedure TStockScene.PaintLevels(const ACanvas: TCanvasBase; const AMap: TStockMap; APane: Integer);
+begin
+  for var LIndicator in IndicatorsOf(APane) do
+  begin
+    var LDef: TStockIndicatorDef;
+    if not FIndicators.TryGetDef(LIndicator.IndicatorType, LDef) then
+    begin
+      Continue;
+    end;
+
+    for var LLevel in LDef.AxisHint.Levels do
+    begin
+      if (LLevel > AMap.Low) and (LLevel < AMap.High) then
+      begin
+        ACanvas.BeginPath;
+        ACanvas.MoveTo(AMap.Plot.Left, AMap.Y(LLevel));
+        ACanvas.LineTo(AMap.Plot.Right, AMap.Y(LLevel));
+        ACanvas.StrokePathDashed(Ink(FColors.TextColor, 0.45), 1, False);
+      end;
+    end;
+  end;
+end;
+
+procedure TStockScene.PaintDrawings(const ACanvas: TCanvasBase);
+begin
+  FShapes.Clear;
+  var LMap := FPanes[0].Map;
+  for var LDrawing in FDrawings do
+  begin
+    if not LDrawing.Visible then
+    begin
+      Continue;
+    end;
+
+    var LShape := LDrawing.ShapeOn(LMap, MaskOf);
+    LShape.Paint(ACanvas, Ink(LDrawing.Color), LDrawing.LineWidth, FColors.FontName, FFontSize);
+    FShapes.AddOrSetValue(LDrawing, LShape);
+    if (LDrawing = FSelected) and (LDrawing.Kind <> dkFreehand) then
+    begin
+      for var LPoint in LDrawing.Points do
+      begin
+        var LAt := LMap.PointOf(LPoint);
+        ACanvas.FillCircle(LAt.X, LAt.Y, 5, Ink(LDrawing.Color));
+        ACanvas.FillCircle(LAt.X, LAt.Y, 3.5, Ink(FColors.Background));
+      end;
+    end;
+  end;
+end;
+
+{ 영역의 왼쪽 위: 지표의 이름과, 십자선이 있는 봉(없으면 마지막 봉)의 값 }
+procedure TStockScene.PaintLegend(const ACanvas: TCanvasBase; const APane: TStockPane);
+begin
+  var LIndex := FShown.Count - 1;
+  if FCross.IsOn then
+  begin
+    LIndex := EnsureRange(Round(APane.Map.BarAt(FCross.X)), 0, FShown.Count - 1);
+  end;
+
+  if LIndex < 0 then
+  begin
+    Exit;
+  end;
+
+  ACanvas.SetFont(FColors.FontName, FFontSize);
+  var LX := APane.Map.Plot.Left + 6;
+  var LY := APane.Map.Plot.Top + 3;
+  var LLine := ACanvas.MeasureText('0').Height;
+  var LPut: TProc<string, TColorArgb> := procedure(AText: string; AColor: TColorArgb)
+    begin
+      var LWidth := ACanvas.MeasureText(AText).Width;
+      if LX + LWidth > APane.Map.Plot.Right then
+      begin
+        LX := APane.Map.Plot.Left + 6;
+        LY := LY + LLine;
+      end;
+
+      // 뒤의 봉과 선을 옅게 가려 글이 읽히게
+      ACanvas.FillRect(TRectF.Create(LX - 2, LY, LX + LWidth + 2, LY + LLine), Ink(FColors.Background, 0.7));
+      ACanvas.DrawText(AText, LX, LY, AColor);
+      LX := LX + LWidth + 8;
+    end;
+
+  if APane.Id = PRICE_PANE then
+  begin
+    var LBar := BarAt(LIndex);
+    var LMask := MaskOf;
+    var LText := Format(SStockBarFmt, [FormatFloat(LMask, LBar.Open), FormatFloat(LMask, LBar.High),
+      FormatFloat(LMask, LBar.Low), FormatFloat(LMask, LBar.Close)]);
+    LPut(LText, Ink(FColors.TextColor));
+    if (LIndex > 0) and (BarAt(LIndex - 1).Close <> 0) then
+    begin
+      var LChange := (LBar.Close / BarAt(LIndex - 1).Close - 1) * 100;
+      LPut(FormatFloat('+0.00%;-0.00%', LChange), LineInk(if LChange >= 0 then FColors.UpColor else FColors.DownColor));
+    end;
+
+    LX := APane.Map.Plot.Left + 6;
+    LY := LY + LLine;
+  end
+  else if APane.Id = VOLUME_PANE then
+  begin
+    LPut(SStockVolume, Ink(FColors.TextColor));
+    LPut(FormatFloat('#,##0', FShown[LIndex].Volume), Ink(FColors.TextColor));
+  end;
+
+  for var LIndicator in IndicatorsOf(APane.Id) do
+  begin
+    var LDef: TStockIndicatorDef;
+    if not FIndicators.TryGetDef(LIndicator.IndicatorType, LDef) then
+    begin
+      Continue;
+    end;
+
+    var LNumbers := '';
+    for var LParam in LDef.DefaultParams do
+    begin
+      LNumbers := LNumbers + (if LNumbers = '' then '' else ', ') +
+        FormatFloat('0.####', LIndicator.GetParam(LParam.Key, LParam.Value));
+    end;
+
+    // 이동평균 묶음은 선마다 기간이 이름에 있다
+    var LTitle := LDef.DisplayName + (if (LNumbers = '') or (LIndicator.IndicatorType = 'PriceMA') then ''
+      else ' (' + LNumbers + ')');
+    LPut(LTitle, Ink(FColors.TextColor));
+    var LMask := MaskAt(APane.Id);
+    for var LSeries in LIndicator.Series do
+    begin
+      if LSeries.Hidden or (LIndex > High(LSeries.Values)) then
+      begin
+        Continue;
+      end;
+
+      var LValue := LSeries.Values[LIndex];
+      var LText := if IsNumber(LValue) then FormatFloat(LMask, LValue) else '-';
+      // 글은 글의 색으로, 앞의 줄이 선의 색이다
+      if LX + 14 + ACanvas.MeasureText(LSeries.Name + ' ' + LText).Width > APane.Map.Plot.Right then
+      begin
+        LX := APane.Map.Plot.Left + 6;
+        LY := LY + LLine;
+      end;
+
+      ACanvas.FillRect(TRectF.Create(LX - 6, LY, LX + 14, LY + LLine), Ink(FColors.Background, 0.7));
+      ACanvas.FillRect(TRectF.Create(LX, LY + LLine / 2 - 1.5, LX + 11, LY + LLine / 2 + 1.5), LineInk(LSeries.Color));
+      LX := LX + 14;
+      LPut(if Length(LIndicator.Series) = 1 then LText else LSeries.Name + ' ' + LText, Ink(FColors.TextColor));
+    end;
+
+    if APane.Id = PRICE_PANE then
+    begin
+      LX := APane.Map.Plot.Left + 6;
+      LY := LY + LLine;
+    end;
+  end;
+end;
+
+{ 축 위의 이름표: 값축에는 오른쪽에, 시간축에는 아래에 }
+procedure TStockScene.PaintTag(const ACanvas: TCanvasBase; const AText: string; AX, AY: Single; AIsBelow: Boolean;
+  const AArea: TRectF; const AColor: TColorArgb);
+begin
+  ACanvas.SetFont(FColors.FontName, FFontSize);
+  var LSize := ACanvas.MeasureText(AText);
+  var LBox: TRectF;
+  if AIsBelow then
+  begin
+    var LLeft := EnsureRange(AX - LSize.Width / 2 - 4, AArea.Left, Max(AArea.Left, AArea.Right - LSize.Width - 8));
+    LBox := TRectF.Create(LLeft, AY + 2, LLeft + LSize.Width + 8, AY + 2 + LSize.Height);
+  end
+  else
+  begin
+    LBox := TRectF.Create(AX + 1, AY - LSize.Height / 2, Max(AArea.Right, AX + LSize.Width + 9), AY + LSize.Height / 2);
+  end;
+
+  ACanvas.FillRect(LBox, AColor);
+  var LLight := 0.299 * AColor.RedF + 0.587 * AColor.GreenF + 0.114 * AColor.BlueF;
+  ACanvas.DrawText(AText, LBox.Left + 4, LBox.Top, if LLight > 0.6 then TColorArgb.Black else TColorArgb.White);
+end;
+
+procedure TStockScene.PaintLastPrice(const ACanvas: TCanvasBase; const AArea: TRectF);
+begin
+  if FShown.Count = 0 then
+  begin
+    Exit;
+  end;
+
+  var LMap := FPanes[0].Map;
+  var LBar := BarAt(FShown.Count - 1);
+  var LY := LMap.Y(LBar.Close);
+  if (LY < LMap.Plot.Top) or (LY > LMap.Plot.Bottom) then
+  begin
+    Exit;
+  end;
+
+  var LColor := Ink(if LBar.Close >= LBar.Open then FColors.UpColor else FColors.DownColor);
+  ACanvas.BeginPath;
+  ACanvas.MoveTo(LMap.Plot.Left, LY);
+  ACanvas.LineTo(LMap.Plot.Right, LY);
+  ACanvas.StrokePathDashed(LColor.WithAlphaF(0.6), 1, True);
+  PaintTag(ACanvas, FormatFloat(MaskOf, LBar.Close), LMap.Plot.Right, LY, False, AArea, LColor);
+end;
+
+procedure TStockScene.PaintCross(const ACanvas: TCanvasBase; const AArea: TRectF);
+begin
+  var LPane := PaneAt(FCross.X, FCross.Y);
+  if not FCross.IsOn or (LPane < 0) or (FShown.Count = 0) then
+  begin
+    Exit;
+  end;
+
+  var LColor := Ink(FColors.CrosshairColor);
+  var LMap := FPanes[LPane].Map;
+  var LIndex := EnsureRange(Round(LMap.BarAt(FCross.X)), 0, FShown.Count - 1);
+  var LX := LMap.X(LIndex);
+  if (LX >= LMap.Plot.Left) and (LX <= LMap.Plot.Right) then
+  begin
+    for var LEach in FPanes do
+    begin
+      ACanvas.BeginPath;
+      ACanvas.MoveTo(LX, LEach.Map.Plot.Top);
+      ACanvas.LineTo(LX, LEach.Map.Plot.Bottom);
+      ACanvas.StrokePathDashed(LColor, 1, False);
+    end;
+
+    var LTime := FShown[LIndex].Time;
+    PaintTag(ACanvas, FormatDateTime(if LTime mod 1000000 = 0 then 'yyyy/mm/dd' else 'yyyy/mm/dd hh:nn', StockDate(LTime)),
+      LX, FPanes[High(FPanes)].Map.Plot.Bottom, True, AArea, LColor);
+  end;
+
+  ACanvas.BeginPath;
+  ACanvas.MoveTo(LMap.Plot.Left, FCross.Y);
+  ACanvas.LineTo(LMap.Plot.Right, FCross.Y);
+  ACanvas.StrokePathDashed(LColor, 1, False);
+  PaintTag(ACanvas, FormatFloat(MaskAt(FPanes[LPane].Id), LMap.ValueAt(FCross.Y)), LMap.Plot.Right, FCross.Y, False,
+    AArea, LColor);
+end;
+
+procedure TStockScene.Render(const ACanvas: TCanvasBase; const AArea: TRectF);
+begin
+  Refresh;
+  FIndicators.ApplyPalette(TStockMAPalette.ForTheme(FColors));
+  ACanvas.FillRect(AArea, Ink(FColors.Background));
+
+  var LIds := PaneIds;
+  var LFigures: TArray<TChartFigure> := nil;
+  var LWeights: TArray<Single> := nil;
+  try
+    var LTimes := TimeTicks(AArea.Width);
+    for var LId in LIds do
+    begin
+      LFigures := LFigures + [MakeFigure(LId, LTimes, AArea.Height / Length(LIds))];
+      var LWeight: Single;
+      if not FHeights.TryGetValue(LId, LWeight) then
+      begin
+        LWeight := if LId = PRICE_PANE then 4 else 1;
+      end;
+
+      LWeights := LWeights + [LWeight];
+    end;
+
+    var LInfos := TChartPanes.Render(LFigures, LWeights, ACanvas, AArea);
+    SetLength(FPanes, Length(LIds));
+    for var I := 0 to High(LIds) do
+    begin
+      FPanes[I].Id := LIds[I];
+      FPanes[I].Map.Bars := FShown;
+      FPanes[I].Map.Plot := LInfos[I].PlotRect;
+      FPanes[I].Map.First := FFirst;
+      FPanes[I].Map.Last := FFirst + FVisible;
+      FPanes[I].Map.Low := LInfos[I].YMin;
+      FPanes[I].Map.High := LInfos[I].YMax;
+      FPanes[I].Map.IsLog := LInfos[I].YAxisType = cpatLog;
+    end;
+  finally
+    for var LFigure in LFigures do
+    begin
+      LFigure.Free;
+    end;
+  end;
+
+  for var LPane in FPanes do
+  begin
+    ACanvas.PushClip(LPane.Map.Plot);
+    try
+      case LPane.Id of
+        PRICE_PANE: PaintBars(ACanvas, LPane.Map);
+        VOLUME_PANE: PaintVolume(ACanvas, LPane.Map);
+      else
+        PaintLevels(ACanvas, LPane.Map, LPane.Id);
+      end;
+
+      for var LIndicator in IndicatorsOf(LPane.Id) do
+      begin
+        for var LSeries in LIndicator.Series do
+        begin
+          if not LSeries.Hidden then
+          begin
+            PaintSeries(ACanvas, LPane.Map, LSeries);
+          end;
+        end;
+      end;
+
+      if LPane.Id = PRICE_PANE then
+      begin
+        PaintDrawings(ACanvas);
+      end;
+
+      PaintLegend(ACanvas, LPane);
+    finally
+      ACanvas.PopClip;
+    end;
+  end;
+
+  PaintLastPrice(ACanvas, AArea);
+  PaintCross(ACanvas, AArea);
+end;
+
+function TStockScene.PaneAt(AX, AY: Single): Integer;
+begin
+  for var I := 0 to High(FPanes) do
+  begin
+    if FPanes[I].Map.Plot.Contains(TPointF.Create(AX, AY)) then
+    begin
+      Exit(I);
+    end;
+  end;
+
+  Result := -1;
+end;
+
+function TStockScene.DrawingAt(AX, AY: Single; out APoint: Integer): TStockDrawing;
+begin
+  APoint := -1;
+  Result := nil;
+  if PaneAt(AX, AY) <> 0 then
+  begin
+    Exit;
+  end;
+
+  // 고른 것의 점이 먼저다: 다른 선이 그 위를 지나도 집을 수 있어야 한다
+  if (FSelected <> nil) and FShapes.ContainsKey(FSelected) and (FSelected.Kind <> dkFreehand) then
+  begin
+    for var I := 0 to High(FSelected.Points) do
+    begin
+      var LAt := FPanes[0].Map.PointOf(FSelected.Points[I]);
+      if Hypot(LAt.X - AX, LAt.Y - AY) <= 7 then
+      begin
+        APoint := I;
+        Exit(FSelected);
+      end;
+    end;
+  end;
+
+  for var I := FDrawings.Count - 1 downto 0 do
+  begin
+    var LShape: TStockShape;
+    if FShapes.TryGetValue(FDrawings[I], LShape) and LShape.IsAt(AX, AY, 5) then
+    begin
+      Exit(FDrawings[I]);
+    end;
+  end;
+end;
+
+function PlotsOf(const APanes: TArray<TStockPane>): TArray<TRectF>;
+begin
+  SetLength(Result, Length(APanes));
+  for var I := 0 to High(APanes) do
+  begin
+    Result[I] := APanes[I].Map.Plot;
+  end;
+end;
+
+function TStockScene.SplitterAt(AX, AY: Single): Integer;
+begin
+  Result := TChartPanes.SplitterAt(PlotsOf(FPanes), AX, AY);
+end;
+
+procedure TStockScene.DragSplitter(AUpper: Integer; AY: Single);
+begin
+  // 지금의 높이가 비중이다
+  var LPlots := PlotsOf(FPanes);
+  var LWeights: TArray<Single>;
+  SetLength(LWeights, Length(LPlots));
+  for var I := 0 to High(LPlots) do
+  begin
+    LWeights[I] := LPlots[I].Height;
+  end;
+
+  LWeights := TChartPanes.DragSplitter(LPlots, LWeights, AUpper, AY);
+  for var I := 0 to High(LWeights) do
+  begin
+    FHeights.AddOrSetValue(FPanes[I].Id, LWeights[I]);
+  end;
+end;
+
+function TStockScene.ToJson: string;
+begin
+  var LJson := TJsonObject.Create;
+  try
+    LJson.S['kind'] := STOCK_CHART_KIND_NAMES[FKind];
+    if FFrame <> stfTick then
+    begin
+      LJson.S['frame'] := STOCK_FRAME_NAMES[FFrame];
+      LJson.I['frameCount'] := FFrameCount;
+    end;
+
+    LJson.B['log'] := FIsLog;
+    LJson.B['volume'] := FShowVolume;
+    if FBoxSize > 0 then
+    begin
+      LJson.F['boxSize'] := FBoxSize;
+    end;
+
+    for var LIndicator in FIndicators.Instances do
+    begin
+      var LItem := LJson.A['indicators'].AddObject;
+      LItem.S['type'] := LIndicator.IndicatorType;
+      LItem.I['pane'] := LIndicator.PanelIndex;
+      LItem.B['visible'] := LIndicator.Visible;
+      var LDef: TStockIndicatorDef;
+      if FIndicators.TryGetDef(LIndicator.IndicatorType, LDef) then
+      begin
+        for var LParam in LDef.DefaultParams do
+        begin
+          LItem.O['params'].F[LParam.Key] := LIndicator.GetParam(LParam.Key, LParam.Value);
+        end;
+      end;
+    end;
+
+    // 영역의 높이: 이름은 영역의 번호
+    for var LHeight in FHeights do
+    begin
+      LJson.O['heights'].F[LHeight.Key.ToString] := LHeight.Value;
+    end;
+
+    LJson.A['drawings'] := FDrawings.ToJson;
+    Result := LJson.ToJSON(False);
+  finally
+    LJson.Free;
+  end;
+end;
+
+procedure TStockScene.LoadJson(const AText: string);
+begin
+  var LParsed: TJsonBaseObject := nil;
+  try
+    LParsed := TJsonObject.Parse(AText);
+  except
+    on E: EJsonParserException do
+      raise EArgumentException.Create(E.Message);
+  end;
+
+  try
+    if not (LParsed is TJsonObject) then
+    begin
+      raise EArgumentException.Create('JSON');
+    end;
+
+    var LJson := TJsonObject(LParsed);
+    for var LKind := Low(TStockChartKind) to High(TStockChartKind) do
+    begin
+      if SameText(LJson.S['kind'], STOCK_CHART_KIND_NAMES[LKind]) then
+      begin
+        Kind := LKind;
+      end;
+    end;
+
+    var LFrame := stfTick;
+    for var LEach := Low(TStockTimeFrame) to High(TStockTimeFrame) do
+    begin
+      if SameText(LJson.S['frame'], STOCK_FRAME_NAMES[LEach]) then
+      begin
+        LFrame := LEach;
+      end;
+    end;
+
+    Frame := LFrame;
+    FrameCount := LJson.I['frameCount'];
+    FIsLog := LJson.B['log'];
+    FShowVolume := not LJson.Contains('volume') or LJson.B['volume'];
+    BoxSize := LJson.F['boxSize'];
+
+    FIndicators.Clear;
+    var LItems := LJson.A['indicators'];
+    for var I := 0 to LItems.Count - 1 do
+    begin
+      var LItem := LItems.O[I];
+      var LDef: TStockIndicatorDef;
+      // 이 판에 없는 지표는 건너뛴다
+      if not FIndicators.TryGetDef(LItem.S['type'], LDef) then
+      begin
+        Continue;
+      end;
+
+      var LIndicator := FIndicators.Add(LItem.S['type']);
+      LIndicator.Visible := not LItem.Contains('visible') or LItem.B['visible'];
+      if LItem.Contains('pane') then
+      begin
+        LIndicator.PanelIndex := Max(0, LItem.I['pane']);
+      end;
+
+      for var LParam in LDef.DefaultParams do
+      begin
+        if LItem.O['params'].Contains(LParam.Key) then
+        begin
+          LIndicator.SetParam(LParam.Key, LItem.O['params'].F[LParam.Key]);
+        end;
+      end;
+    end;
+
+    FHeights.Clear;
+    var LHeights := LJson.O['heights'];
+    for var I := 0 to LHeights.Count - 1 do
+    begin
+      FHeights.AddOrSetValue(StrToIntDef(LHeights.Names[I], 0), LHeights.F[LHeights.Names[I]]);
+    end;
+
+    FSelected := nil;
+    FShapes.Clear;
+    FDrawings.LoadJson(LJson.A['drawings']);
+    FIsStale := True;
+  finally
+    LParsed.Free;
+  end;
+end;
+{$ENDREGION}
+
+initialization
+  SceneResStrings[0].Res := @SStockVolume; SceneResStrings[0].Name := 'SStockVolume';
+  SceneResStrings[1].Res := @SStockBarFmt; SceneResStrings[1].Name := 'SStockBarFmt';
+  RegisterLangStrings('Stock.Scene', SceneResStrings);
+
+finalization
+  UnregisterLangStrings(SceneResStrings);
+
+end.

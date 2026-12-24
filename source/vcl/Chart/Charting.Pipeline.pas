@@ -265,13 +265,32 @@ uses
   Charting.Decor;
 {$ENDREGION}
 
+// 축의 틱: 정해 준 것(Ticks) 가운데 도메인 안의 것, 없으면 scale 이 고른 것
+function TicksOf(AAxis: TChartAxisSpec; AScale: TChartScale; ATarget: Integer): TArray<TChartTick>;
+begin
+  if AAxis.Ticks = nil then
+  begin
+    Exit(AScale.Ticks(ATarget));
+  end;
+
+  Result := nil;
+  for var LTick in AAxis.Ticks do
+  begin
+    if (LTick.Value >= AScale.DomainMin) and (LTick.Value <= AScale.DomainMax) then
+    begin
+      Result := Result + [LTick];
+    end;
+  end;
+end;
+
 // 숫자(선형) 축 틱 라벨 포맷. 모든 주틱에 같은 포맷을 일관 적용한다:
 //  - 명시 포맷(TickFormat)이 있으면 그대로.
 //  - 없으면 단위 적용 후 값에 소수부가 있으면 '#,##0.00', 정수면 '#,##0' (라벨 혼용 방지).
 //  - cptuAuto 단위는 축 전체 최댓값으로 한 번만 정해 모든 틱에 동일 적용(900K/1M 혼용 방지).
 procedure ApplyTickFormat(var ATicks: TArray<TChartTick>; AAxis: TChartAxisSpec);
 begin
-  if AAxis.AxisType <> cpatLinear then
+  // 직접 정한 틱은 글도 정한 것이다
+  if (AAxis.AxisType <> cpatLinear) or (AAxis.Ticks <> nil) then
   begin
     Exit;
   end;
@@ -406,7 +425,6 @@ begin
     end;
   end;
 end;
-
 
 {$REGION 'TChartPlotInfo'}
 function TChartPlotInfo.DomainX(ATopAxis: Boolean): TChartAxisDomain;
@@ -1633,7 +1651,7 @@ begin
         LXTarget := Max(2, Trunc(LPlotW / TChartAxisRenderer.CategoryPitch(ACanvas, LLayout.XAxis, True)));
       end;
 
-      LCtx.XTicks := LXScale.Ticks(LXTarget);
+      LCtx.XTicks := TicksOf(LLayout.XAxis, LXScale, LXTarget);
 
       // Y 는 50px 기준. 범주 축은 글자 높이로 잰다 — 겹치지 않는 한 이름을 모두 적는다.
       var LYTarget := Max(2, Round(LPlotH / 50));
@@ -1642,7 +1660,7 @@ begin
         LYTarget := Max(2, Trunc(LPlotH / TChartAxisRenderer.CategoryPitch(ACanvas, LLayout.YAxis, False)));
       end;
 
-      LCtx.YTicks := LYScale.Ticks(LYTarget);
+      LCtx.YTicks := TicksOf(LLayout.YAxis, LYScale, LYTarget);
 
       // 숫자 축 틱 라벨에 사용자 포맷/단위 적용 (프로퍼티는 var 인자로 못 넘기므로 로컬 경유)
       var LXTicksF := LCtx.XTicks;
@@ -1654,12 +1672,12 @@ begin
       LCtx.YTicks := LYTicksF;
       if LUseTop then
       begin
-        LCtx.XTicksTop := LXScaleTop.Ticks(Max(2, Round(LPlotW / 80)));
+        LCtx.XTicksTop := TicksOf(LLayout.XAxisTop, LXScaleTop, Max(2, Round(LPlotW / 80)));
       end;
 
       if LUseRight then
       begin
-        LCtx.YTicksRight := LYScaleRight.Ticks(Max(2, Round(LPlotH / 50)));
+        LCtx.YTicksRight := TicksOf(LLayout.YAxisRight, LYScaleRight, Max(2, Round(LPlotH / 50)));
       end;
 
       // 3) 자동 마진 — 4변 각각 축 라벨/틱/제목으로 산출
