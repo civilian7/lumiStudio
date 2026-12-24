@@ -1546,6 +1546,8 @@ type
     FEditCol: Integer;
     FEditRow: Integer;
     FEditDataRow: Integer;   { 편집 시작 시점의 데이터 행 — 편집 중 정렬/필터가 뷰 매핑을 바꿔도 원래 행에 커밋 }
+    { 글자를 쳐서 편집을 시작하는 중 — 콤보는 목록을 스스로 펼치지 않고, 친 글자가 걸러진 목록을 연다. }
+    FEditStartedByTyping: Boolean;
     FEditSession: Cardinal;  { 편집을 시작할 때마다 오른다 — HideEditor 가 커밋 도중 새 편집이 시작됐는지 알아본다 }
     FInplaceEditors: array[TEditorKind] of IGridInplaceEditor;
     { 이름으로 등록된 사용자 편집기의 <b>이 그리드 전용</b> 인스턴스. 처음 쓰는 순간 팩토리로
@@ -2923,6 +2925,9 @@ type
     /// <param name="AColumn">대상 컬럼. 커서와 키 필드가 있어야 한다.</param>
     procedure LoadLookupFromCursor(AColumn: TGridColumn);
   public
+    /// <summary>받겠다고 하는 키. Esc 는 <b>쓸 일이 있을 때만</b>(찾기 판이 열려 있을 때) — 그 밖에는 대화상자의 취소로 간다.
+    ///   편집 중의 Esc 는 편집기가 받는다.</summary>
+    function WantKeys: TWantKeys; override;
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
 
@@ -5788,7 +5793,8 @@ begin
   var LCombo := TGridComboInplaceEdit.Create(Self);
   Wire(LCombo);
   LCombo.SelectionOnly := False;
-  LCombo.AutoFilter := False;   // 셀 기존값으로 드롭다운이 자동 필터링되면 전체 목록을 못 봄(구 TGridCombo 동작 복원)
+  { 거르기는 <b>직접 친 글자</b>에만 걸린다(콤보의 DoChange) — 펼쳐서 열 때는 기존 값이 있어도 전체 목록이다. }
+  LCombo.AutoFilter := True;
   FInplaceEditors[ekCombo] := LCombo;
 
   { 드롭다운(선택 전용) }
@@ -22721,7 +22727,6 @@ begin
 
   FActiveEditor := LEditor;
   FActiveEditor.Activate(LRect, FColumns[FCol].ToEditContext, LEditorText);
-  FActiveEditor.PostActivate;
 
   var LInitialAccepted := False;
   FEditInitialValue := FActiveEditor.GetValue(LInitialAccepted);
@@ -22740,6 +22745,14 @@ begin
     begin
       TCustomEdit(LEditorObject).SpecialKeys := TCustomEdit(LEditorObject).SpecialKeys + [eskTab];
     end;
+  end;
+
+  { 주의: 콤보는 여기서 목록을 펼치고, 그것은 <b>고르거나 닫을 때까지 돌아오지 않는</b> 모달 루프다. 처음 값은 그
+    전에 읽어 두어야 한다 — 뒤에 읽으면 고른 값이 「처음 값」이 되어 손대지 않은 편집으로 버려진다.
+    돌아왔을 때는 이 편집이 끝났거나 새 편집이 시작됐을 수 있으므로 아래에서 편집 상태를 더 만지지 않는다. }
+  if not (FEditStartedByTyping and (LEditorObject is TGridComboInplaceEdit)) then
+  begin
+    LEditor.PostActivate;
   end;
 end;
 
@@ -22848,6 +22861,10 @@ begin
   begin
     FRow := Max(0, LRowTotal - 1);
   end;
+
+  { 주의: 자동 폭은 DataRight 에서 나오고, 그것은 세로 막대가 필요한지(보이는 행 수)를 본다. 행을 더하는 길은 보이는
+    행 수를 다시 세지 않고 여기로 오므로 먼저 센다 — 옛 수로 재면 막대가 있는 줄 알고 좁힌 폭이 그대로 남는다. }
+  UpdateMetrics;
 
   { AutoWidth 컬럼 폭 갱신 }
   for var I := 0 to FColumns.Count - 1 do
@@ -22990,15 +23007,26 @@ begin
 
   if not FEditing and CanEdit and (LCh >= #32) then
   begin
-    ShowEditor;
+    FEditStartedByTyping := True;
+    try
+      ShowEditor;
+    finally
+      FEditStartedByTyping := False;
+    end;
 
-    { ekText/ekSpin: 첫 입력 문자로 기존 값을 대체하도록 지우고 그대로 전달 }
+    { 첫 입력 문자로 기존 값을 대체하도록 지우고 그대로 전달. 고르기 전용 콤보는 그 글자로 시작하는 항목을 고르므로
+      지금 값을 지우지 않는다. }
     if FEditing and (FActiveEditor <> nil) and
-       (GetEffectiveEditorKind(FEditCol) in [ekText, ekSpin]) then
+       (GetEffectiveEditorKind(FEditCol) in [ekText, ekSpin, ekCombo, ekDropDown]) and
+       ((FActiveEditor as TObject) is TCustomEdit) then
     begin
       var LActiveCtrl := FActiveEditor as TCustomEdit;
-      LActiveCtrl.Text := '';
-      LActiveCtrl.SelStart := 0;
+      if GetEffectiveEditorKind(FEditCol) <> ekDropDown then
+      begin
+        LActiveCtrl.Text := '';
+        LActiveCtrl.SelStart := 0;
+      end;
+
       PostMessage(LActiveCtrl.Handle, WM_CHAR, Message.CharCode, Message.KeyData);
     end;
   end
@@ -23012,6 +23040,15 @@ begin
   Message.Result := Message.Result or DLGC_WANTARROWS or DLGC_WANTCHARS or DLGC_WANTALLKEYS;
   if not FTabNavigatesOut then
     Message.Result := Message.Result or DLGC_WANTTAB;
+end;
+
+function TCustomGrid.WantKeys: TWantKeys;
+begin
+  Result := inherited WantKeys;
+  if not FShowFindPanel then
+  begin
+    Exclude(Result, wkEscape);
+  end;
 end;
 
 procedure TCustomGrid.WMGridShowEditor(var Message: TMessage);
@@ -23628,7 +23665,13 @@ begin
     Exit;
   end;
 
-  ShowEditor;
+  { 고르기 전용 콤보는 조합 글자를 받지 않는다 — 전처럼 목록을 펼친다 }
+  FEditStartedByTyping := (FCol >= 0) and (FCol < FColumns.Count) and (GetEffectiveEditorKind(FCol) = ekCombo);
+  try
+    ShowEditor;
+  finally
+    FEditStartedByTyping := False;
+  end;
 
   var LEdit := CompositionEditor;
   if LEdit = nil then
@@ -23641,8 +23684,8 @@ begin
     Exit;
   end;
 
-  { ekText/ekSpin: IME 조합 시작 시 기존 값을 지워 대체 입력 준비 }
-  if GetEffectiveEditorKind(FEditCol) in [ekText, ekSpin] then
+  { IME 조합 시작 시 기존 값을 지워 대체 입력 준비 }
+  if GetEffectiveEditorKind(FEditCol) in [ekText, ekSpin, ekCombo] then
   begin
     TCustomEdit(LEdit).Text := '';
     TCustomEdit(LEdit).SelStart := 0;

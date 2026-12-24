@@ -81,6 +81,9 @@ type
     function ShowModalInside(AHost: TWinControl): Integer;
     { OnCloseQuery's answer (True without a handler) }
     function CloseAllowed: Boolean;
+    { whether a modal loop ends: closed, or ModalResult set and the question answered with yes (else it is 0 again and
+      the form stays, as in Delphi) }
+    function ModalEnded: Boolean;
     procedure SetNcHot(AButton: TCaptionButton);
     procedure SetNcPressed(AButton: TCaptionButton);
     function NcButton(AHit: WPARAM): TCaptionButton;
@@ -168,6 +171,9 @@ type
     function ModalHost: TWinControl;
     { Esc on a modal form: mrCancel (after its controls: a cancel button takes it first) }
     function DialogKey(AKey: Word): Boolean; override;
+    { asked once before a modal form ends, whatever ends it (a button, Esc, its x): OnCloseQuery's answer. ModalResult
+      is what it would end with }
+    function ModalCloseQuery: Boolean; virtual;
     { show it and wait - the application's other windows disabled - until
       ModalResult is set or the form closes (then mrCancel); the form is hidden
       again, not freed }
@@ -1308,6 +1314,29 @@ begin
     FOnCloseQuery(Self, Result);
 end;
 
+function TForm.ModalCloseQuery: Boolean;
+begin
+  Result := CloseAllowed;
+end;
+
+function TForm.ModalEnded: Boolean;
+begin
+  if FClosed then
+    Exit(True);
+  if FModalResult = 0 then
+    Exit(False);
+  Result := False;
+  try
+    Result := ModalCloseQuery;
+  except
+    on E: Exception do
+      if Assigned(Application) then
+        Application.HandleException(E);
+  end;
+  if not Result then
+    FModalResult := 0;
+end;
+
 procedure TForm.Show;
 var
   H: Single;
@@ -1694,7 +1723,7 @@ begin
     LayoutChildren;
     DoShow;
     AHost.FocusNext(False);
-    while (FModalResult = 0) and not FClosed and Assigned(Application) and not Application.Terminated do
+    while Assigned(Application) and not Application.Terminated and not ModalEnded do
       Application.HandleMessage;
   finally
     FModal := False;
@@ -1744,7 +1773,7 @@ begin
     Visible := True;
     try
       Show;
-      while (FModalResult = 0) and not FClosed and Assigned(Application) and not Application.Terminated do
+      while Assigned(Application) and not Application.Terminated and not ModalEnded do
         Application.HandleMessage;
     finally
       Visible := WasVisible;
@@ -1769,15 +1798,15 @@ end;
 
 procedure TForm.Close;
 begin
-  { modal inside a window: its loop ends }
-  if (FModal and (FHandle = 0)) or Assigned(FInsideHost) then
-    if not CloseAllowed then
-      Exit;
+  { modal inside a window: its loop asks and ends }
   if FModal and (FHandle = 0) then
   begin
-    FClosed := True;
+    if FModalResult = 0 then
+      FModalResult := IDCANCEL;
     Exit;
   end;
+  if Assigned(FInsideHost) and not CloseAllowed then
+    Exit;
   { inside another window: no WM_CLOSE to go through }
   if Assigned(FInsideHost) then
   begin
@@ -1981,8 +2010,14 @@ begin
     WM_CLOSE:
       begin
         { OnCloseQuery may keep it open }
+        if FModal and (FModalResult = 0) then
+          FModalResult := IDCANCEL;
         if not CloseAllowed then
+        begin
+          if FModal then
+            FModalResult := 0;
           Exit(0);
+        end;
         if FRememberState and not (Assigned(Application) and Application.Unattended) then
           SaveState;
         FClosed := True;
