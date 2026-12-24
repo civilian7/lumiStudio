@@ -8,11 +8,13 @@ interface
 {$REGION 'uses'}
 uses
   System.SysUtils,
+  System.Types,
   System.Classes,
   System.Generics.Collections,
   System.UITypes,
   Winapi.Windows,
   Winapi.Messages,
+  Vcl.Base.Controls,
   Vcl.WinControls,
   Vcl.Color,
   Vcl.Controls,
@@ -44,6 +46,7 @@ type
     procedure SetValue(AValue: Double);
   public
     constructor Create(ACollection: TCollection); override;
+    procedure Assign(ASource: TPersistent); override;
 
   published
     /// <summary>크기 스타일 (기본 gssPercent).</summary>
@@ -167,6 +170,9 @@ type
     FFontName: string;
     FFontSize: Integer;
     FFontStyle: TFontStyles;
+    FEditClass: string;
+    FPickList: TStrings;
+    FMargins: TPadding;
     FRow: Integer;
     FRowSpan: Integer;
     FTextColor: TColor;
@@ -177,6 +183,12 @@ type
     procedure SetCaption(const AValue: string);
     procedure SetCellKind(AValue: TGridCellKind);
     procedure SetControlAlign(AValue: TGridContentAlign);
+    function  GetControlName: string;
+    procedure SetEditClass(const AValue: string);
+    procedure SetPickList(AValue: TStrings);
+    function  IsPickListStored: Boolean;
+    procedure MarginsChanged(ASender: TObject);
+    procedure SetMargins(AValue: TPadding);
     procedure SetUnits(const AValue: string);
     procedure SetFontName(const AValue: string);
     procedure SetFontSize(AValue: Integer);
@@ -191,8 +203,17 @@ type
   protected
     /// <summary>오브젝트 인스펙터의 목록에 보일 한 줄.</summary>
     function  GetDisplayName: string; override;
+    /// <summary>컨트롤이 든 칸인가 — 아직 이름만 있고 컨트롤을 못 찾은 것도 그렇다.</summary>
+    function  HasControl: Boolean;
+    /// <summary>컨트롤을 빼도 남길 것이 있는 칸인가(글자·바탕색·합친 칸).</summary>
+    function  HasCell: Boolean;
+    /// <summary>칸은 두고 컨트롤만 뺍니다. 주의: 통지하지 않는다 — 배치·해제 중에 부른다.</summary>
+    procedure ReleaseControl;
+    /// <summary><c>ASource</c> 의 컨트롤과 그 놓임새를 이 칸으로 가져옵니다. 주의: 통지하지 않는다.</summary>
+    procedure TakeControl(ASource: TGridPlacementItem);
   public
     constructor Create(ACollection: TCollection); override;
+    destructor Destroy; override;
 
     /// <summary>다른 항목의 값을 복사합니다.</summary>
     /// <param name="ASource">복사할 원본.</param>
@@ -251,7 +272,30 @@ type
     /// <summary>칸 글꼴 스타일 — 굵게·기울임만 반영됩니다(밑줄·취소선은 그리지 않습니다).</summary>
     property FontStyle: TFontStyles read FFontStyle write SetFontStyle default [];
     /// <summary>배치할 자식의 <c>Name</c>. 폼 디자이너에서 고르는 값입니다.</summary>
-    property ControlName: string read FControlName write SetControlName;
+    property ControlName: string read GetControlName write SetControlName;
+    /// <summary>
+    ///   이 칸을 고칠 편집기의 클래스 이름(<c>TEdit</c>·<c>TComboBox</c> …). 비우면(기본) 고칠 수 없는 글자 칸입니다.
+    /// </summary>
+    /// <remarks>
+    ///   평소에는 <see cref="Caption"/> 을 글자로 그리기만 하고, 칸을 누르거나 Tab·F2·Enter 로 들어올 때 편집기를
+    ///   <b>그때 만들어</b> 칸에 놓습니다. 마치면(Enter·Tab·다른 곳을 누름) 값이 <c>Caption</c> 으로 돌아오고
+    ///   Esc 는 버립니다. 늘 보여야 하는 컨트롤(단추 등)은 <see cref="ControlName"/> 으로 미리 넣어 두십시오 —
+    ///   그런 칸에서는 이 값을 쓰지 않습니다.
+    ///   <para><c>GridCellEditClasses</c> 의 이름은 그대로 쓸 수 있습니다. 다른 컨트롤은 앱이 <c>RegisterClass</c>
+    ///   로 등록해야 합니다.</para>
+    /// </remarks>
+    property EditClass: string read FEditClass write SetEditClass;
+    /// <summary>편집기가 콤보 상자일 때 고를 값들.</summary>
+    property PickList: TStrings read FPickList write SetPickList stored IsPickListStored;
+    /// <summary>
+    ///   칸 벽과 컨트롤 사이의 여백 — 왼쪽·위·오른쪽·아래(96DPI 논리 px, 기본 0: 칸 전체를 차지).
+    /// </summary>
+    /// <remarks>
+    ///   주의: 여백을 칸보다 크게 줘도 컨트롤은 <b>칸 밖으로 나가지 않습니다</b> — 줄어들 뿐입니다.
+    ///   <para>컨트롤 자신의 <c>AlignWithMargins</c> 를 켰다면 그 <c>Margins</c> 도 더합니다. 글자의 여백은
+    ///   패널의 <c>CellPadding</c> 입니다.</para>
+    /// </remarks>
+    property Margins: TPadding read FMargins write SetMargins;
     /// <summary>
     ///   칸 안에서 자식이 앉는 자리(기본 <c>gcaFill</c> — 칸을 꽉 채웁니다).
     /// </summary>
@@ -284,6 +328,8 @@ type
     /// <param name="AOwner">소유 패널.</param>
     constructor Create(AOwner: TPersistent);
 
+    /// <summary>그 포인터가 이 컬렉션의 항목이면 그 번호, 아니면 −1.</summary>
+    function  IndexOfItem(AItem: Pointer): Integer;
     /// <summary>빈 배치 항목을 추가합니다.</summary>
     function  Add: TGridPlacementItem; overload;
     /// <summary>자식과 칸을 한 번에 지정해 추가합니다.</summary>
@@ -340,7 +386,13 @@ type
   ///   자식을 <b>행·열 격자</b>에 배치하는 컨테이너. 각 칸의 크기는 절대값·비율·자동 중
   ///   하나로 지정합니다.
   /// </summary>
-  TCustomGridPanel = class(TCustomContainer)
+  /// <summary>칸 편집기를 만들었을 때.</summary>
+  TGridCellEditorEvent = procedure(ASender: TObject; AItem: TGridPlacementItem; AEditor: TControl) of object;
+  /// <summary>칸 편집이 끝나 값이 바뀔 때. <c>AText</c> 를 고쳐 넣거나 <c>AAccept</c> 를 False 로 해 편집을 계속하게 할 수 있다.</summary>
+  TGridCellEditedEvent = procedure(ASender: TObject; AItem: TGridPlacementItem; var AText: string;
+    var AAccept: Boolean) of object;
+
+  TCustomGridPanel = class(TCustomContainer, IDesignCells, ITabCells)
   private
     FCellPadding: Integer;
     FColumnCollection: TGridBands;
@@ -356,13 +408,37 @@ type
     FCellOwner: TArray<Integer>;
     FOwnerCols: Integer;
     FOwnerRows: Integer;
-    { 디자인 중 마지막으로 놓아 준 자식 자리 — 디자이너가 자식을 끌었는지(자리가 달라졌는지) 알아본다. }
-    FDesignPlaced: TDictionary<TControl, TRect>;
+    { 칸을 채우지 않는 자식의 제 크기 — 칸이 좁아 줄였다가 넓어지면 되돌린다. }
+    FOwnSizes: TDictionary<TControl, TSize>;
+    { 지금 고치는 칸과 그 편집기. 끝난 편집기는 숨겨 두었다가 다음 편집이 끝날 때 해제한다 — 편집은 편집기 자신의
+      키·포커스 처리 안에서 끝나므로 그 자리에서 해제할 수 없다. }
+    FEditItem: TGridPlacementItem;
+    FEditor: TControl;
+    FEndedEditor: TControl;
+    { 편집기에 값을 넣은 직후 읽은 값 — 그대로면 고치지 않은 것이다(날짜·수의 표기가 저절로 바뀌지 않게). }
+    FEditStart: string;
+    { 마지막으로 고친 칸 — F2·Enter 로 다시 들어간다. }
+    FCurrentItem: TGridPlacementItem;
+    FOnCreateEditor: TGridCellEditorEvent;
+    FOnCellEdited: TGridCellEditedEvent;
 
-    /// <summary>
-    ///   디자인 중 자식을 끌어 놓았으면 놓인 자리(자식 가운데)의 칸으로 배치를 옮긴다 — 그 칸의 다른 자식과는 자리를 바꾼다.
-    /// </summary>
-    procedure DesignDropChild(AControl: TControl; const AColX, ARowY: TArray<Integer>);
+    { 배치가 스스로 자식을 놓는 중 — 그 SetBounds 는 자식이 움직인 것이 아니다. }
+    FPlacing: Boolean;
+
+    function  HasEditCells: Boolean;
+    function  HasTabCells: Boolean;
+    function  EditorHasPopup: Boolean;
+    procedure EditorExit(ASender: TObject);
+    procedure EditorKeyDown(ASender: TObject; var AKey: Word; AShift: TShiftState);
+    { 항목이 없어진다 — 고치던 칸이면 편집기도 거둔다. }
+    procedure ForgetItem(AItem: TGridPlacementItem);
+    procedure HideEditor;
+    function  MoveTab(AFrom: Vcl.Base.Controls.TControl; AStops: TList; ABackwards: Boolean): Boolean;
+    procedure CMDialogKey(var AMsg: TCMDialogKey); message CM_DIALOGKEY;
+
+    procedure PlaceChildren;
+    { 디자이너가 자식을 AX, AY 에 놓았다: 그 칸으로 보낸다(그 칸의 컨트롤과는 자리를 바꾼다). 음수면 제 칸으로 되돌린다. }
+    procedure DesignPlaceChild(AChild: Vcl.Base.Controls.TControl; AX, AY: Integer);
     /// <summary>점이 든 칸(열·행). 격자 밖이면 False.</summary>
     function  DesignCellAt(AX, AY: Integer; out ACol, ARow: Integer): Boolean;
 
@@ -375,6 +451,9 @@ type
     procedure SetUnitWidth(AValue: Integer);
     /// <summary>자식의 배치 정보를 컬렉션에 반영한다(없으면 항목을 만든다).</summary>
     procedure SetPlacement(const AValue: TGridPlacement);
+    { 열(행)을 끼우거나 지운 만큼 밴드와 배치를 옮긴다 }
+    procedure InsertBand(ABands: TGridBands; AIndex: Integer);
+    procedure DeleteBand(ABands: TGridBands; AIndex: Integer);
     procedure SetRowCollection(AValue: TGridBands);
     /// <summary>자식이 붙거나 떨어질 때 VCL 이 보내는 통지.</summary>
     procedure CMControlChange(var AMsg: TCMControlChange); message CM_CONTROLCHANGE;
@@ -389,6 +468,14 @@ type
     function  CalcBandSizes(ABands: TGridBands; ATotal: Integer): TArray<Integer>;
     function  PlacementOf(AControl: TControl): TGridPlacement;
     procedure AlignControls(AControl: TControl; var ARect: TRect); override;
+    /// <summary>그 칸을 지금 고칠 수 있는지. 칸을 누르고 Tab 으로 도는 모든 길이 이것을 묻는다.</summary>
+    function  CanEdit(AItem: TGridPlacementItem): Boolean; virtual;
+    procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
+    procedure KeyDown(var AKey: Word; AShift: TShiftState); override;
+    { 칸에 놓는 동안은 바탕 배치를 막는다 — Align 이 있는 자식의 SetBounds 가 그것을 불러 판 전체로 되돌린다. }
+    procedure LayoutChildren; override;
+    { 자식이 스스로 움직이거나 커졌다(코드의 SetBounds·글자에 맞춘 라벨): 칸 안으로 다시 놓는다. }
+    procedure ChildBoundsChanged(AChild: Vcl.Base.Controls.TControl); override;
     /// <summary>자식이 붙고 떨어질 때 — 디자인타임에서는 배치 항목을 함께 만들고 지운다.</summary>
     /// <remarks>
     ///   주의: 디자이너에서 컨트롤을 끌어다 놓는 순간 항목이 생겨야 <b>오브젝트 인스펙터에서
@@ -516,6 +603,48 @@ type
     /// <param name="AUnits">단위.</param>
     /// <returns>그 칸의 배치 항목.</returns>
     function  SetValue(ACol, ARow: Integer; const AValue, AUnits: string): TGridPlacementItem;
+    /// <summary>
+    ///   그 칸의 편집을 시작합니다 — <see cref="TGridPlacementItem.EditClass"/> 의 편집기를 만들어 놓습니다.
+    /// </summary>
+    /// <returns>고칠 수 없는 칸이거나, 고치던 다른 칸의 값이 거부되면 False.</returns>
+    function  EditCell(ACol, ARow: Integer): Boolean;
+    /// <summary>하던 편집을 끝냅니다. <c>AAccept</c> 가 False 면 고친 값을 버립니다.</summary>
+    /// <returns><see cref="OnCellEdited"/> 가 값을 거부해 편집이 계속되면 False.</returns>
+    function  EndEdit(AAccept: Boolean = True): Boolean;
+    /// <summary>지금 떠 있는 편집기(없으면 nil).</summary>
+    property Editor: TControl read FEditor;
+    /// <summary>
+    ///   그 칸을 차지한 배치 항목 — 합친 덩어리면 안쪽 어느 칸으로 물어도 같은 항목이다. 없으면 nil.
+    /// </summary>
+    /// <remarks>글자 항목과 컨트롤 항목이 한 칸에 함께 있으면 글자 항목을 돌려준다.</remarks>
+    function  CellItemAt(ACol, ARow: Integer): TGridPlacementItem;
+    /// <summary>
+    ///   칸 범위를 <b>합친 덩어리가 잘리지 않는</b> 가장 작은 범위로 넓힙니다. 격자 밖은 잘라 냅니다.
+    /// </summary>
+    procedure ExpandRange(var ACol, ARow, AColSpan, ARowSpan: Integer);
+    /// <summary>
+    ///   칸 범위를 하나로 합칩니다. 글자는 왼쪽 위부터 차례로 이어 붙이고, 색·글꼴은 첫 항목의 것을 씁니다.
+    /// </summary>
+    /// <remarks>범위에 걸친 덩어리는 통째로 들어갑니다(<see cref="ExpandRange"/>).</remarks>
+    /// <returns>합친 칸의 항목. 범위에 컨트롤이 둘 이상이면 합치지 않고 nil.</returns>
+    function  MergeCells(ACol, ARow, AColSpan, ARowSpan: Integer): TGridPlacementItem;
+    /// <summary>그 칸이 든 덩어리를 다시 나눕니다. 내용은 왼쪽 위 칸에 남습니다.</summary>
+    procedure UnmergeCells(ACol, ARow: Integer);
+    /// <summary>
+    ///   열과 행의 수를 정합니다. 늘리면 끝에 더하고, 줄이면 끝에서 지웁니다(<see cref="DeleteColumn"/> 참조).
+    /// </summary>
+    procedure SetGridSize(AColCount, ARowCount: Integer);
+    /// <summary><c>AIndex</c> 자리에 열을 끼웁니다. 그 자리를 걸치는 덩어리는 한 칸 넓어집니다.</summary>
+    procedure InsertColumn(AIndex: Integer);
+    /// <summary><c>AIndex</c> 자리에 행을 끼웁니다. 그 자리를 걸치는 덩어리는 한 칸 높아집니다.</summary>
+    procedure InsertRow(AIndex: Integer);
+    /// <summary>
+    ///   열을 지웁니다. 걸친 덩어리는 한 칸 줄고, 그 열의 글자 칸은 없어지며, 컨트롤은 남아 빈 칸으로 흘러갑니다.
+    ///   마지막 한 열은 지우지 않습니다.
+    /// </summary>
+    procedure DeleteColumn(AIndex: Integer);
+    /// <summary>행을 지웁니다 — 규칙은 <see cref="DeleteColumn"/> 과 같습니다.</summary>
+    procedure DeleteRow(AIndex: Integer);
     /// <summary>모든 셀 배치 지정을 지웁니다 — 자식이 다시 한 칸씩 순서대로 흐릅니다.</summary>
     procedure ClearPlacements;
     /// <summary>
@@ -585,11 +714,10 @@ type
     /// <summary>칸 경계선 색. <c>clNone</c> 이면 테마의 <c>border</c> 를 씁니다.</summary>
     property GridLineColor: TColor read FGridLineColor write SetGridLineColor default clNone;
     /// <summary>
-    ///   칸 안쪽 여백(96DPI 논리 px). 글자와 자식 컨트롤이 이만큼 안으로 들어갑니다.
+    ///   칸 글자의 안쪽 여백(96DPI 논리 px). 컨트롤의 여백은 칸마다 <see cref="TGridPlacementItem.Margins"/> 입니다.
     /// </summary>
     /// <remarks>
-    ///   주의: 칸 경계선과 내용이 맞붙으면 표가 답답해 보인다. 여백은 <b>칸마다</b> 적용되므로
-    ///   컨트롤을 넣든 글자를 쓰든 같은 자리에서 시작한다.
+    ///   주의: 칸 경계선과 글자가 맞붙으면 표가 답답해 보인다. 컨트롤은 칸 전체를 차지하므로 이 값을 쓰지 않는다.
     /// </remarks>
     property CellPadding: Integer read FCellPadding write SetCellPadding default 3;
     /// <summary>
@@ -613,17 +741,36 @@ type
     ///   <para>지정한 폭보다 단위가 길면 그 단위는 잘립니다 — 가장 긴 단위에 맞춰 잡으십시오.</para>
     /// </remarks>
     property UnitWidth: Integer read FUnitWidth write SetUnitWidth default 0;
+    /// <summary>칸의 편집기를 만들어 값을 넣은 뒤 — 범위·서식 등 편집기를 더 꾸밀 자리.</summary>
+    property OnCreateEditor: TGridCellEditorEvent read FOnCreateEditor write FOnCreateEditor;
+    /// <summary>칸을 고친 값이 <c>Caption</c> 으로 들어가기 직전.</summary>
+    property OnCellEdited: TGridCellEditedEvent read FOnCellEdited write FOnCellEdited;
   end;
 
   [ComponentPlatforms(pfidWindows)]
   TGridPanel = class(TCustomGridPanel)
   end;
 
+/// <summary>등록하지 않고도 <see cref="TGridPlacementItem.EditClass"/> 에 쓸 수 있는 클래스 이름들.</summary>
+function GridCellEditClasses: TArray<string>;
+
 implementation
 
 {$REGION 'uses'}
 uses
-  System.Math;
+  System.TypInfo,
+  System.DateUtils,
+  Vcl.Edit,
+  Vcl.ButtonEdit,
+  Vcl.ComboBox,
+  Vcl.Memo,
+  Vcl.Mask,
+  Vcl.Samples.Spin,
+  Vcl.DateTimePicker,
+  Vcl.CheckControls,
+  Vcl.ColorButton,
+  System.Math,
+  System.Lang;
 {$ENDREGION}
 
 {$REGION 'TGridBand'}
@@ -635,6 +782,20 @@ begin
 
   FSizeStyle := gssPercent;
   FValue     := 50.0;
+end;
+
+procedure TGridBand.Assign(ASource: TPersistent);
+begin
+  if ASource is TGridBand then
+  begin
+    FSizeStyle := TGridBand(ASource).FSizeStyle;
+    FValue := TGridBand(ASource).FValue;
+    Changed(False);
+
+    Exit;
+  end;
+
+  inherited;
 end;
 
 procedure TGridBand.SetSizeStyle(AValue: TGridSizeStyle);
@@ -737,6 +898,95 @@ begin
   FRowSpan := 1;
   FTextColor := clNone;
   FBackColor := clNone;
+  FPickList := TStringList.Create;
+  FMargins := TPadding.Create;
+  FMargins.OnChange := MarginsChanged;
+end;
+
+destructor TGridPlacementItem.Destroy;
+begin
+  if Assigned(Collection) and (Collection.Owner is TCustomGridPanel) then
+  begin
+    TCustomGridPanel(Collection.Owner).ForgetItem(Self);
+  end;
+
+  inherited;
+  FreeAndNil(FMargins);
+  FreeAndNil(FPickList);
+end;
+
+procedure TGridPlacementItem.SetEditClass(const AValue: string);
+begin
+  if FEditClass <> AValue then
+  begin
+    FEditClass := AValue;
+    Changed(False);
+  end;
+end;
+
+procedure TGridPlacementItem.SetPickList(AValue: TStrings);
+begin
+  FPickList.Assign(AValue);
+end;
+
+function TGridPlacementItem.IsPickListStored: Boolean;
+begin
+  Result := FPickList.Count > 0;
+end;
+
+procedure TGridPlacementItem.MarginsChanged(ASender: TObject);
+begin
+  Changed(False);
+end;
+
+procedure TGridPlacementItem.SetMargins(AValue: TPadding);
+begin
+  FMargins.Assign(AValue);
+  Changed(False);
+end;
+
+function TGridPlacementItem.GetControlName: string;
+begin
+  { 컨트롤의 이름이 바뀌었으면(디자이너에서 Name 을 고침) 저장되는 이름도 그것이다. }
+  if Assigned(FControl) and (FControl.Name <> '') then
+  begin
+    Exit(FControl.Name);
+  end;
+
+  Result := FControlName;
+end;
+
+function TGridPlacementItem.HasControl: Boolean;
+begin
+  Result := Assigned(FControl) or (FControlName <> '');
+end;
+
+function TGridPlacementItem.HasCell: Boolean;
+begin
+  Result := (FCol >= 0) and (FRow >= 0) and
+    ((FCaption <> '') or (FEditClass <> '') or (FBackColor <> clNone) or (FColSpan > 1) or (FRowSpan > 1));
+end;
+
+procedure TGridPlacementItem.ReleaseControl;
+begin
+  FControl := nil;
+  FControlName := '';
+  FControlAlign := gcaFill;
+  var LNotify := FMargins.OnChange;
+  FMargins.OnChange := nil;
+  FMargins.SetBounds(0, 0, 0, 0);
+  FMargins.OnChange := LNotify;
+end;
+
+procedure TGridPlacementItem.TakeControl(ASource: TGridPlacementItem);
+begin
+  FControlName := ASource.ControlName;
+  FControl := ASource.FControl;
+  FControlAlign := ASource.FControlAlign;
+  var LNotify := FMargins.OnChange;
+  FMargins.OnChange := nil;
+  FMargins.Assign(ASource.FMargins);
+  FMargins.OnChange := LNotify;
 end;
 
 procedure TGridPlacementItem.Assign(ASource: TPersistent);
@@ -744,9 +994,9 @@ begin
   if ASource is TGridPlacementItem then
   begin
     var LSrc := TGridPlacementItem(ASource);
-    FControlName := LSrc.FControlName;
-    FControl := LSrc.FControl;
-    FControlAlign := LSrc.FControlAlign;
+    TakeControl(LSrc);
+    FEditClass := LSrc.FEditClass;
+    FPickList.Assign(LSrc.FPickList);
     FCaption := LSrc.FCaption;
     FCellKind := LSrc.FCellKind;
     FUnits := LSrc.FUnits;
@@ -1022,6 +1272,19 @@ begin
   Result.CellKind := gckValue;
 end;
 
+function TGridPlacements.IndexOfItem(AItem: Pointer): Integer;
+begin
+  for var I := 0 to Count - 1 do
+  begin
+    if Pointer(Items[I]) = AItem then
+    begin
+      Exit(I);
+    end;
+  end;
+
+  Result := -1;
+end;
+
 function TGridPlacements.FindByCell(ACol, ARow: Integer): TGridPlacementItem;
 begin
   for var I := 0 to Count - 1 do
@@ -1092,10 +1355,595 @@ begin
 
   if Owner is TCustomGridPanel then
   begin
+    { 고칠 칸이 있으면 Tab 으로 들어올 수 있어야 한다. }
+    if not (csDesigning in TCustomGridPanel(Owner).ComponentState) and TCustomGridPanel(Owner).HasEditCells then
+    begin
+      TCustomGridPanel(Owner).TabStop := True;
+    end;
+
     TCustomGridPanel(Owner).BandChanged;
   end;
 end;
 
+{$ENDREGION}
+
+{$REGION '칸 편집기'}
+resourcestring
+  SCellEditClassUnknown = '칸 편집기 클래스 "%s" 를 찾을 수 없습니다. RegisterClass 로 등록해야 합니다.';
+
+var
+  GridPanelTexts: array[0..0] of TResStringItem;
+
+type
+  TCellEditClass = class of TComponent;
+
+const
+  { 앱이 등록하지 않아도 되는 편집기 }
+  CELL_EDIT_CLASSES: array[0..8] of TCellEditClass = (TEdit, TComboBox, TSpinEdit, TDateTimePicker, TCheckBox, TMemo,
+    TMaskEdit, TButtonEdit, TColorButton);
+
+function GridCellEditClasses: TArray<string>;
+begin
+  Result := nil;
+  for var LClass in CELL_EDIT_CLASSES do
+  begin
+    Result := Result + [string(LClass.ClassName)];
+  end;
+end;
+
+function FindCellEditClass(const AName: string): TComponentClass;
+begin
+  for var LClass in CELL_EDIT_CLASSES do
+  begin
+    if SameText(LClass.ClassName, AName) then
+    begin
+      Exit(LClass);
+    end;
+  end;
+
+  var LFound := GetClass(AName);
+  if (LFound = nil) or not LFound.InheritsFrom(TCustomControl) then
+  begin
+    raise EClassNotFound.Create(SRes(@SCellEditClassUnknown, [AName]));
+  end;
+
+  Result := TComponentClass(LFound);
+end;
+
+function ReadCellDate(const AText: string; out AValue: TDateTime): Boolean;
+begin
+  { 저장된 날짜는 대개 ISO 꼴이다 — PC 의 날짜 형식보다 먼저 읽는다. }
+  Result := TryISO8601ToDate(AText.Trim, AValue, False) or TryStrToDateTime(AText.Trim, AValue);
+end;
+
+{ 칸의 글자를 편집기에 넣는다. 모르는 컨트롤은 published 인 Text·Checked·Value·Caption 에서 처음 있는 것을 쓴다. }
+procedure WriteEditor(AEditor: TControl; const AText: string; APickList: TStrings);
+begin
+  if AEditor is TComboBox then
+  begin
+    var LCombo := TComboBox(AEditor);
+    LCombo.Items.Assign(APickList);
+    { 목록에 없는 값도 보이게 한다 — 고르기 전용 콤보는 목록에 없는 글자를 보이지 못한다. }
+    if (AText <> '') and (LCombo.Items.IndexOf(AText) < 0) then
+    begin
+      LCombo.Items.Insert(0, AText);
+    end;
+
+    LCombo.Text := AText;
+  end
+  else
+  if AEditor is TSpinEdit then
+  begin
+    var LNumber := AText.Replace(',', '').Trim;
+    var LPoint := LNumber.IndexOf('.');
+    { 기본 범위(0..100)로 값이 잘리지 않게 넓혀 둔다. 좁히는 것은 OnCreateEditor 의 몫이다. }
+    TSpinEdit(AEditor).DecimalPlaces := if LPoint < 0 then 0 else LNumber.Length - LPoint - 1;
+    TSpinEdit(AEditor).Min := -MaxInt;
+    TSpinEdit(AEditor).Max := MaxInt;
+    var LValue: Double;
+    if not TryStrToFloat(LNumber, LValue, TFormatSettings.Invariant) then
+    begin
+      LValue := 0;
+    end;
+
+    TSpinEdit(AEditor).Value := LValue;
+  end
+  else
+  if AEditor is TCustomEdit then
+  begin
+    TCustomEdit(AEditor).Text := AText;
+  end
+  else
+  if AEditor is TMemo then
+  begin
+    TMemo(AEditor).Text := AText;
+  end
+  else
+  if AEditor is TDateTimePicker then
+  begin
+    var LDate: TDateTime;
+    if not ReadCellDate(AText, LDate) then
+    begin
+      LDate := System.SysUtils.Date;
+    end;
+
+    TDateTimePicker(AEditor).DateTime := LDate;
+  end
+  else
+  if AEditor is TColorButton then
+  begin
+    var LColor: Integer;
+    TColorButton(AEditor).Color := if IdentToColor(AText, LColor) or TryStrToInt(AText, LColor) then TColor(LColor) else clBlack;
+  end
+  else
+  begin
+    for var LName in ['Text', 'Checked', 'Value', 'Caption'] do
+    begin
+      if IsPublishedProp(AEditor, LName) then
+      begin
+        if LName = 'Checked' then
+        begin
+          SetOrdProp(AEditor, LName, Ord(SameText(AText, 'True')));
+        end
+        else
+        begin
+          SetPropValue(AEditor, LName, AText);
+        end;
+
+        Break;
+      end;
+    end;
+  end;
+end;
+
+function ReadEditor(AEditor: TControl): string;
+begin
+  Result := '';
+  if AEditor is TSpinEdit then
+  begin
+    Result := FloatToStrF(TSpinEdit(AEditor).Value, ffFixed, 18, TSpinEdit(AEditor).DecimalPlaces,
+      TFormatSettings.Invariant);
+  end
+  else
+  if AEditor is TCustomEdit then
+  begin
+    Result := TCustomEdit(AEditor).Text;
+  end
+  else
+  if AEditor is TMemo then
+  begin
+    Result := TMemo(AEditor).Text;
+  end
+  else
+  if AEditor is TDateTimePicker then
+  begin
+    Result := FormatDateTime('yyyy-mm-dd', TDateTimePicker(AEditor).DateTime);
+  end
+  else
+  if AEditor is TColorButton then
+  begin
+    Result := ColorToString(TColorButton(AEditor).Color);
+  end
+  else
+  begin
+    for var LName in ['Text', 'Checked', 'Value', 'Caption'] do
+    begin
+      if IsPublishedProp(AEditor, LName) then
+      begin
+        if LName = 'Checked' then
+        begin
+          Exit(BoolToStr(GetOrdProp(AEditor, LName) <> 0, True));
+        end;
+
+        Exit(string(GetPropValue(AEditor, LName, True)));
+      end;
+    end;
+  end;
+end;
+
+type
+  { 편집기마다 published 로 내지 않은 것이 있다 }
+  TEditorPeek = class(TCustomControl);
+  TDateEditorPeek = class(TDateTimePicker);
+
+function TCustomGridPanel.CanEdit(AItem: TGridPlacementItem): Boolean;
+begin
+  Result := Assigned(AItem) and (AItem.EditClass <> '') and (AItem.Col >= 0) and (AItem.Row >= 0) and Enabled and
+    not (csDesigning in ComponentState) and ((AItem = FEditItem) or not AItem.HasControl);
+end;
+
+function TCustomGridPanel.HasEditCells: Boolean;
+begin
+  for var I := 0 to FControlCollection.Count - 1 do
+  begin
+    if FControlCollection[I].EditClass <> '' then
+    begin
+      Exit(True);
+    end;
+  end;
+
+  Result := False;
+end;
+
+function TCustomGridPanel.HasTabCells: Boolean;
+begin
+  Result := False;
+  for var I := 0 to FControlCollection.Count - 1 do
+  begin
+    if CanEdit(FControlCollection[I]) then
+    begin
+      Exit(True);
+    end;
+  end;
+end;
+
+function TCustomGridPanel.EditCell(ACol, ARow: Integer): Boolean;
+begin
+  var LItem := CellItemAt(ACol, ARow);
+  if not CanEdit(LItem) then
+  begin
+    Exit(False);
+  end;
+
+  if LItem = FEditItem then
+  begin
+    FEditor.SetFocus;
+    Exit(True);
+  end;
+
+  if not EndEdit then
+  begin
+    Exit(False);
+  end;
+
+  { OnCellEdited 가 칸을 지웠을 수도 있다 }
+  LItem := CellItemAt(ACol, ARow);
+  if not CanEdit(LItem) then
+  begin
+    Exit(False);
+  end;
+
+  var LEditor := FindCellEditClass(LItem.EditClass).Create(Self) as TControl;
+  try
+    LEditor.Visible := False;
+    LEditor.Parent := Self;
+    if LEditor is TCustomEdit then
+    begin
+      TCustomEdit(LEditor).Standalone := False;
+      TCustomEdit(LEditor).ShowClearButton := False;
+      TCustomEdit(LEditor).SpecialKeys := [eskReturn, eskEscape];
+    end
+    else
+    if LEditor is TDateTimePicker then
+    begin
+      TDateTimePicker(LEditor).ShowBorder := False;
+    end;
+
+    if IsPublishedProp(LEditor, 'Alignment') and not (LEditor is TCheckBox) then
+    begin
+      SetOrdProp(LEditor, 'Alignment', Ord(if LItem.CellKind = gckValue then taRightJustify else LItem.Alignment));
+    end;
+
+    if (LEditor is TCustomEdit) or (LEditor is TMemo) or (LEditor is TDateTimePicker) then
+    begin
+      var LFont := TEditorPeek(LEditor).Font;
+      LFont.Assign(Font);
+      if LItem.FontName <> '' then
+      begin
+        LFont.Name := LItem.FontName;
+      end;
+
+      if LItem.FontSize > 0 then
+      begin
+        LFont.Size := LItem.FontSize;
+      end;
+
+      LFont.Style := LItem.FontStyle;
+    end;
+
+    WriteEditor(LEditor, LItem.Caption, LItem.PickList);
+    if Assigned(FOnCreateEditor) then
+    begin
+      FOnCreateEditor(Self, LItem, LEditor);
+    end;
+
+    TEditorPeek(LEditor).OnExit := EditorExit;
+    TEditorPeek(LEditor).OnKeyDown := EditorKeyDown;
+  except
+    LEditor.Free;
+    raise;
+  end;
+
+  FEditStart := ReadEditor(LEditor);
+  FEditor := LEditor;
+  FEditItem := LItem;
+  FCurrentItem := LItem;
+  { 배치는 미리 넣은 컨트롤과 같은 길로 한다 — 칸 전체·여백·칸을 벗어나지 않음이 그대로 지켜진다. }
+  LItem.FControl := LEditor;
+  LEditor.Visible := True;
+  Realign;
+  Invalidate;
+  LEditor.SetFocus;
+  if LEditor is TCustomEdit then
+  begin
+    TCustomEdit(LEditor).SelectAll;
+  end;
+
+  Result := True;
+end;
+
+procedure TCustomGridPanel.HideEditor;
+begin
+  var LEditor := FEditor;
+  if Assigned(FEditItem) then
+  begin
+    FEditItem.FControl := nil;
+  end;
+
+  FEditItem := nil;
+  FEditor := nil;
+  if LEditor = nil then
+  begin
+    Exit;
+  end;
+
+  FreeAndNil(FEndedEditor);
+  FEndedEditor := LEditor;
+  LEditor.Visible := False;
+  Realign;
+  Invalidate;
+end;
+
+function TCustomGridPanel.EndEdit(AAccept: Boolean): Boolean;
+begin
+  Result := True;
+  if FEditor = nil then
+  begin
+    Exit;
+  end;
+
+  var LItem := FEditItem;
+  var LText := ReadEditor(FEditor);
+  if AAccept and (LText <> FEditStart) then
+  begin
+    var LAccept := True;
+    if Assigned(FOnCellEdited) then
+    begin
+      FOnCellEdited(Self, LItem, LText, LAccept);
+    end;
+
+    if not LAccept then
+    begin
+      if Assigned(FEditor) then
+      begin
+        FEditor.SetFocus;
+      end;
+
+      Exit(False);
+    end;
+
+    { 이벤트가 편집을 끝내거나 칸을 지웠으면 넣을 곳이 없다 }
+    if FEditItem <> LItem then
+    begin
+      Exit;
+    end;
+
+    HideEditor;
+    LItem.Caption := LText;
+  end
+  else
+  begin
+    HideEditor;
+  end;
+end;
+
+procedure TCustomGridPanel.ForgetItem(AItem: TGridPlacementItem);
+begin
+  if FCurrentItem = AItem then
+  begin
+    FCurrentItem := nil;
+  end;
+
+  if FEditItem = AItem then
+  begin
+    HideEditor;
+  end;
+end;
+
+function TCustomGridPanel.EditorHasPopup: Boolean;
+begin
+  { 목록·달력이 떠 있으면 포커스도 Enter·Esc 도 그것의 것이다. }
+  Result := ((FEditor is TDropdownEdit) and TDropdownEdit(FEditor).DroppedDown) or
+    ((FEditor is TDateTimePicker) and TDateEditorPeek(FEditor).IsDropdownOpen);
+end;
+
+procedure TCustomGridPanel.EditorExit(ASender: TObject);
+begin
+  if (ASender = FEditor) and not EditorHasPopup then
+  begin
+    EndEdit;
+  end;
+end;
+
+procedure TCustomGridPanel.EditorKeyDown(ASender: TObject; var AKey: Word; AShift: TShiftState);
+begin
+  if (ASender <> FEditor) or EditorHasPopup then
+  begin
+    Exit;
+  end;
+
+  case AKey of
+    VK_RETURN:
+      begin
+        { 여러 줄 편집기의 Enter 는 줄바꿈이다. 마치려면 Ctrl+Enter. }
+        if (FEditor is TMemo) and not (ssCtrl in AShift) then
+        begin
+          Exit;
+        end;
+
+        AKey := 0;
+        var LWindow := FEditor.WindowControl;
+        if Assigned(LWindow) then
+        begin
+          LWindow.FocusNext(False);
+        end;
+      end;
+
+    VK_ESCAPE:
+      begin
+        AKey := 0;
+        EndEdit(False);
+        SetFocus;
+      end;
+  end;
+end;
+
+procedure TCustomGridPanel.CMDialogKey(var AMsg: TCMDialogKey);
+begin
+  { 편집기가 Enter·Esc 를 스스로 받지 않는 종류(날짜·체크)일 때 — 폼의 기본·취소 단추보다 먼저다.
+    주의: 이 메시지는 폼의 모든 자식에게 오므로 편집기가 포커스를 가진 때만 받는다. }
+  if Assigned(FEditor) and FEditor.Focused and ((AMsg.CharCode = VK_RETURN) or (AMsg.CharCode = VK_ESCAPE)) then
+  begin
+    var LKey := Word(AMsg.CharCode);
+    EditorKeyDown(FEditor, LKey, []);
+    if LKey = 0 then
+    begin
+      AMsg.Result := 1;
+      Exit;
+    end;
+  end;
+
+  inherited;
+end;
+
+procedure TCustomGridPanel.MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer);
+begin
+  inherited;
+
+  var LCol, LRow: Integer;
+  if (AButton = mbLeft) and not (csDesigning in ComponentState) and HasEditCells and
+    DesignCellAt(AX, AY, LCol, LRow) and not EditCell(LCol, LRow) then
+  begin
+    { 고칠 수 없는 칸을 눌렀다: 하던 편집을 마친다 }
+    EndEdit;
+  end;
+end;
+
+procedure TCustomGridPanel.KeyDown(var AKey: Word; AShift: TShiftState);
+begin
+  inherited;
+
+  if ((AKey = VK_F2) or (AKey = VK_RETURN)) and (FEditor = nil) and HasEditCells then
+  begin
+    var LItem := FCurrentItem;
+    for var I := 0 to FControlCollection.Count - 1 do
+    begin
+      if (LItem = nil) and CanEdit(FControlCollection[I]) then
+      begin
+        LItem := FControlCollection[I];
+      end;
+    end;
+
+    if Assigned(LItem) and EditCell(LItem.Col, LItem.Row) then
+    begin
+      AKey := 0;
+    end;
+  end;
+end;
+
+function TCustomGridPanel.MoveTab(AFrom: Vcl.Base.Controls.TControl; AStops: TList; ABackwards: Boolean): Boolean;
+begin
+  Result := False;
+  { 멈출 곳을 칸 차례(행 먼저)로 늘어놓는다: 고칠 칸은 그 항목, 미리 넣은 컨트롤은 그 안의 멈출 컨트롤들. }
+  var LStops := TList.Create;
+  try
+    var LFrom := -1;
+    for var R := 0 to FRowCollection.Count - 1 do
+    begin
+      for var C := 0 to FColumnCollection.Count - 1 do
+      begin
+        for var I := 0 to FControlCollection.Count - 1 do
+        begin
+          var LItem := FControlCollection[I];
+          if (LItem.Col <> C) or (LItem.Row <> R) then
+          begin
+            Continue;
+          end;
+
+          if CanEdit(LItem) then
+          begin
+            if (LItem = FEditItem) or ((AFrom = Self) and (LItem = FCurrentItem)) then
+            begin
+              LFrom := LStops.Count;
+            end;
+
+            LStops.Add(LItem);
+          end
+          else
+          if Assigned(LItem.Control) then
+          begin
+            for var K := 0 to AStops.Count - 1 do
+            begin
+              if LItem.Control.HoldsControl(Vcl.Base.Controls.TControl(AStops[K])) then
+              begin
+                LStops.Add(AStops[K]);
+              end;
+            end;
+          end;
+        end;
+      end;
+    end;
+
+    { 칸을 정하지 않은 자식은 뒤에 }
+    for var K := 0 to AStops.Count - 1 do
+    begin
+      var LStop := Vcl.Base.Controls.TControl(AStops[K]);
+      if (LStop <> Self) and (LStop <> FEditor) and HoldsControl(LStop) and (LStops.IndexOf(LStop) < 0) then
+      begin
+        LStops.Add(LStop);
+      end;
+    end;
+
+    if (LFrom < 0) and Assigned(AFrom) then
+    begin
+      LFrom := LStops.IndexOf(AFrom);
+    end;
+
+    { 값이 거부되면 그 칸에 머문다 }
+    if not EndEdit then
+    begin
+      Exit(True);
+    end;
+
+    var LNext: Integer;
+    if ABackwards then
+    begin
+      LNext := if AFrom = nil then LStops.Count - 1 else LFrom - 1;
+    end
+    else
+    begin
+      LNext := LFrom + 1;
+    end;
+
+    if (LNext < 0) or (LNext >= LStops.Count) then
+    begin
+      Exit;
+    end;
+
+    Result := True;
+    if FControlCollection.IndexOfItem(LStops[LNext]) >= 0 then
+    begin
+      var LItem := TGridPlacementItem(LStops[LNext]);
+      EditCell(LItem.Col, LItem.Row);
+    end
+    else
+    begin
+      Vcl.Base.Controls.TControl(LStops[LNext]).SetFocus;
+    end;
+  finally
+    LStops.Free;
+  end;
+end;
 {$ENDREGION}
 
 {$REGION 'TGridPanel'}
@@ -1109,6 +1957,7 @@ constructor TCustomGridPanel.Create(AOwner: TComponent);
 begin
   inherited;
 
+  FOwnSizes          := TDictionary<TControl, TSize>.Create;
   FColumnCollection  := TGridBands.Create(Self);
   FControlCollection := TGridPlacements.Create(Self);
   FRowCollection     := TGridBands.Create(Self);
@@ -1129,7 +1978,7 @@ end;
 
 destructor TCustomGridPanel.Destroy;
 begin
-  FreeAndNil(FDesignPlaced);
+  FreeAndNil(FOwnSizes);
   FreeAndNil(FControlCollection);
   FreeAndNil(FColumnCollection);
   FreeAndNil(FRowCollection);
@@ -1335,6 +2184,8 @@ begin
   if FGridLines <> AValue then
   begin
     FGridLines := AValue;
+    { 컨트롤이 선만큼 비켜 앉는다 }
+    Realign;
     Invalidate;
   end;
 end;
@@ -1486,6 +2337,337 @@ begin
   SetPlacement(LPlace);
 end;
 
+function TCustomGridPanel.CellItemAt(ACol, ARow: Integer): TGridPlacementItem;
+begin
+  Result := nil;
+  for var I := 0 to FControlCollection.Count - 1 do
+  begin
+    var LItem := FControlCollection[I];
+    if (LItem.Col < 0) or (LItem.Row < 0) or
+      (ACol < LItem.Col) or (ACol >= LItem.Col + LItem.ColSpan) or
+      (ARow < LItem.Row) or (ARow >= LItem.Row + LItem.RowSpan) then
+    begin
+      Continue;
+    end;
+
+    if (LItem.Control = nil) and (LItem.ControlName = '') then
+    begin
+      Exit(LItem);
+    end;
+
+    if Result = nil then
+    begin
+      Result := LItem;
+    end;
+  end;
+end;
+
+procedure TCustomGridPanel.ExpandRange(var ACol, ARow, AColSpan, ARowSpan: Integer);
+begin
+  var LRight := Min(ACol + Max(1, AColSpan), FColumnCollection.Count);
+  var LBottom := Min(ARow + Max(1, ARowSpan), FRowCollection.Count);
+  ACol := EnsureRange(ACol, 0, Max(0, FColumnCollection.Count - 1));
+  ARow := EnsureRange(ARow, 0, Max(0, FRowCollection.Count - 1));
+  LRight := Max(LRight, ACol + 1);
+  LBottom := Max(LBottom, ARow + 1);
+
+  { 덩어리 하나를 품으면 다른 덩어리에 걸칠 수 있다 — 더 넓어지지 않을 때까지 돈다. }
+  var LGrown := True;
+  while LGrown do
+  begin
+    LGrown := False;
+    for var I := 0 to FControlCollection.Count - 1 do
+    begin
+      var LItem := FControlCollection[I];
+      var LItemRight := Min(LItem.Col + LItem.ColSpan, FColumnCollection.Count);
+      var LItemBottom := Min(LItem.Row + LItem.RowSpan, FRowCollection.Count);
+      if (LItem.Col < 0) or (LItem.Row < 0) or (LItem.Col >= LRight) or (LItemRight <= ACol) or
+        (LItem.Row >= LBottom) or (LItemBottom <= ARow) then
+      begin
+        Continue;
+      end;
+
+      if (LItem.Col < ACol) or (LItem.Row < ARow) or (LItemRight > LRight) or (LItemBottom > LBottom) then
+      begin
+        ACol := Min(ACol, LItem.Col);
+        ARow := Min(ARow, LItem.Row);
+        LRight := Max(LRight, LItemRight);
+        LBottom := Max(LBottom, LItemBottom);
+        LGrown := True;
+      end;
+    end;
+  end;
+
+  AColSpan := LRight - ACol;
+  ARowSpan := LBottom - ARow;
+end;
+
+function TCustomGridPanel.MergeCells(ACol, ARow, AColSpan, ARowSpan: Integer): TGridPlacementItem;
+begin
+  Result := nil;
+  if not EndEdit then
+  begin
+    Exit;
+  end;
+
+  ExpandRange(ACol, ARow, AColSpan, ARowSpan);
+
+  { 범위 안의 항목을 왼쪽 위부터 모은다(한 칸에 글자와 컨트롤이 함께 있을 수도 있다). }
+  var LInside: TArray<TGridPlacementItem> := nil;
+  var LKept: TGridPlacementItem := nil;
+  for var R := ARow to ARow + ARowSpan - 1 do
+  begin
+    for var C := ACol to ACol + AColSpan - 1 do
+    begin
+      for var I := 0 to FControlCollection.Count - 1 do
+      begin
+        var LItem := FControlCollection[I];
+        if (LItem.Col <> C) or (LItem.Row <> R) then
+        begin
+          Continue;
+        end;
+
+        LInside := LInside + [LItem];
+        if Assigned(LItem.Control) or (LItem.ControlName <> '') then
+        begin
+          if Assigned(LKept) then
+          begin
+            Exit;
+          end;
+
+          LKept := LItem;
+        end;
+      end;
+    end;
+  end;
+
+  FControlCollection.BeginUpdate;
+  try
+    if Length(LInside) = 0 then
+    begin
+      LKept := FControlCollection.Add;
+    end
+    else
+    if LKept = nil then
+    begin
+      LKept := LInside[0];
+    end;
+
+    var LText := '';
+    for var LItem in LInside do
+    begin
+      if LItem.Caption <> '' then
+      begin
+        LText := LText + (if LText = '' then '' else ' ') + LItem.Caption;
+      end;
+
+      if LItem <> LKept then
+      begin
+        LItem.Free;
+      end;
+    end;
+
+    LKept.Caption := LText;
+    LKept.Col := ACol;
+    LKept.Row := ARow;
+    LKept.ColSpan := AColSpan;
+    LKept.RowSpan := ARowSpan;
+    Result := LKept;
+  finally
+    FControlCollection.EndUpdate;
+  end;
+end;
+
+procedure TCustomGridPanel.UnmergeCells(ACol, ARow: Integer);
+begin
+  EndEdit;
+  FControlCollection.BeginUpdate;
+  try
+    for var I := 0 to FControlCollection.Count - 1 do
+    begin
+      var LItem := FControlCollection[I];
+      if (LItem.Col >= 0) and (LItem.Row >= 0) and
+        (ACol >= LItem.Col) and (ACol < LItem.Col + LItem.ColSpan) and
+        (ARow >= LItem.Row) and (ARow < LItem.Row + LItem.RowSpan) then
+      begin
+        LItem.ColSpan := 1;
+        LItem.RowSpan := 1;
+      end;
+    end;
+  finally
+    FControlCollection.EndUpdate;
+  end;
+end;
+
+procedure TCustomGridPanel.InsertBand(ABands: TGridBands; AIndex: Integer);
+begin
+  EndEdit;
+  AIndex := EnsureRange(AIndex, 0, ABands.Count);
+  var LIsColumn := ABands = FColumnCollection;
+
+  FControlCollection.BeginUpdate;
+  try
+    { 옆 밴드의 크기를 물려받는다 — 비율은 서로 견주는 값이라 새 밴드가 옆과 같은 폭이 된다. }
+    var LNeighbour: TGridBand := nil;
+    if ABands.Count > 0 then
+    begin
+      LNeighbour := ABands[Max(0, AIndex - 1)];
+    end;
+
+    var LBand := ABands.Add;
+    if Assigned(LNeighbour) then
+    begin
+      LBand.SizeStyle := LNeighbour.SizeStyle;
+      LBand.Value := LNeighbour.Value;
+    end;
+    LBand.Index := AIndex;
+
+    for var I := 0 to FControlCollection.Count - 1 do
+    begin
+      var LItem := FControlCollection[I];
+      if LIsColumn then
+      begin
+        if LItem.Col >= AIndex then
+        begin
+          LItem.Col := LItem.Col + 1;
+        end
+        else
+        if (LItem.Col >= 0) and (LItem.Col + LItem.ColSpan > AIndex) then
+        begin
+          LItem.ColSpan := LItem.ColSpan + 1;
+        end;
+      end
+      else
+      begin
+        if LItem.Row >= AIndex then
+        begin
+          LItem.Row := LItem.Row + 1;
+        end
+        else
+        if (LItem.Row >= 0) and (LItem.Row + LItem.RowSpan > AIndex) then
+        begin
+          LItem.RowSpan := LItem.RowSpan + 1;
+        end;
+      end;
+    end;
+  finally
+    FControlCollection.EndUpdate;
+  end;
+end;
+
+procedure TCustomGridPanel.DeleteBand(ABands: TGridBands; AIndex: Integer);
+begin
+  if (AIndex < 0) or (AIndex >= ABands.Count) or (ABands.Count = 1) then
+  begin
+    Exit;
+  end;
+
+  EndEdit;
+
+  var LIsColumn := ABands = FColumnCollection;
+
+  FControlCollection.BeginUpdate;
+  try
+    ABands[AIndex].Free;
+
+    for var I := FControlCollection.Count - 1 downto 0 do
+    begin
+      var LItem := FControlCollection[I];
+      var LStart := if LIsColumn then LItem.Col else LItem.Row;
+      var LSpan := if LIsColumn then LItem.ColSpan else LItem.RowSpan;
+      if (LStart < 0) or (LStart + LSpan <= AIndex) then
+      begin
+        Continue;
+      end;
+
+      if LStart > AIndex then
+      begin
+        Dec(LStart);
+      end
+      else
+      if LSpan > 1 then
+      begin
+        Dec(LSpan);
+      end
+      else
+      begin
+        if (LItem.Control = nil) and (LItem.ControlName = '') then
+        begin
+          LItem.Free;
+        end
+        else
+        begin
+          LItem.Col := -1;
+          LItem.Row := -1;
+          LItem.ColSpan := 1;
+          LItem.RowSpan := 1;
+        end;
+
+        Continue;
+      end;
+
+      if LIsColumn then
+      begin
+        LItem.Col := LStart;
+        LItem.ColSpan := LSpan;
+      end
+      else
+      begin
+        LItem.Row := LStart;
+        LItem.RowSpan := LSpan;
+      end;
+    end;
+  finally
+    FControlCollection.EndUpdate;
+  end;
+end;
+
+procedure TCustomGridPanel.InsertColumn(AIndex: Integer);
+begin
+  InsertBand(FColumnCollection, AIndex);
+end;
+
+procedure TCustomGridPanel.InsertRow(AIndex: Integer);
+begin
+  InsertBand(FRowCollection, AIndex);
+end;
+
+procedure TCustomGridPanel.DeleteColumn(AIndex: Integer);
+begin
+  DeleteBand(FColumnCollection, AIndex);
+end;
+
+procedure TCustomGridPanel.DeleteRow(AIndex: Integer);
+begin
+  DeleteBand(FRowCollection, AIndex);
+end;
+
+procedure TCustomGridPanel.SetGridSize(AColCount, ARowCount: Integer);
+begin
+  AColCount := Max(1, AColCount);
+  ARowCount := Max(1, ARowCount);
+
+  while FColumnCollection.Count < AColCount do
+  begin
+    InsertColumn(FColumnCollection.Count);
+  end;
+
+  while FColumnCollection.Count > AColCount do
+  begin
+    DeleteColumn(FColumnCollection.Count - 1);
+  end;
+
+  while FRowCollection.Count < ARowCount do
+  begin
+    InsertRow(FRowCollection.Count);
+  end;
+
+  while FRowCollection.Count > ARowCount do
+  begin
+    DeleteRow(FRowCollection.Count - 1);
+  end;
+end;
+
 procedure TCustomGridPanel.ClearPlacements;
 begin
   if FControlCollection.Count = 0 then
@@ -1502,16 +2684,43 @@ begin
   inherited;
 
   { 배치 항목은 컨트롤 참조를 들고 있다 — 자식이 사라지면 함께 지운다. }
+  if (AOperation = opRemove) and (AComponent = FEndedEditor) then
+  begin
+    FEndedEditor := nil;
+  end;
+
+  if (AOperation = opRemove) and (AComponent = FEditor) then
+  begin
+    { 편집기가 밖에서 해제됐다 — 칸은 글자로 돌아간다. }
+    if Assigned(FEditItem) then
+    begin
+      FEditItem.FControl := nil;
+    end;
+
+    FEditItem := nil;
+    FEditor := nil;
+  end;
+
   if (AOperation = opRemove) and (FControlCollection <> nil) and (AComponent is TControl) then
   begin
-    if Assigned(FDesignPlaced) then
+    if Assigned(FOwnSizes) then
     begin
-      FDesignPlaced.Remove(TControl(AComponent));
+      FOwnSizes.Remove(TControl(AComponent));
     end;
 
     for var I := FControlCollection.Count - 1 downto 0 do
     begin
-      if FControlCollection[I].Control = AComponent then
+      if FControlCollection[I].Control <> AComponent then
+      begin
+        Continue;
+      end;
+
+      { 표의 칸은 컨트롤이 지워져도 남는다 — 바탕색·글자·합친 칸이 함께 사라지면 표가 무너진다. }
+      if FControlCollection[I].HasCell then
+      begin
+        FControlCollection[I].ReleaseControl;
+      end
+      else
       begin
         FControlCollection[I].Free;
       end;
@@ -1532,6 +2741,12 @@ begin
   PaintCellBackgrounds;
   PaintCaptions;
   PaintGridLines;
+
+  { 편집기에는 테두리가 없으므로 고치는 칸을 테두리로 보인다 }
+  if Assigned(FEditItem) then
+  begin
+    D2D.DrawRect(CellRect(FEditItem.Col, FEditItem.Row, FEditItem.ColSpan, FEditItem.RowSpan), Theme('accent'), 1.0, 1.0);
+  end;
 end;
 
 procedure TCustomGridPanel.PaintGridLines;
@@ -1753,7 +2968,8 @@ begin
   begin
     var LItem := FControlCollection[I];
 
-    if LItem.Caption = '' then
+    { 고치는 칸의 글자는 편집기에 있다 }
+    if (LItem.Caption = '') or (LItem = FEditItem) then
     begin
       Continue;
     end;
@@ -1881,12 +3097,71 @@ begin
   Result := Rect(LX, LY, LX + LW, LY + LH);
 end;
 
+{ ARect 안쪽으로 여백만큼 — 여백이 아무리 커도(음수여도) ARect 를 벗어나지 않는다. }
+function InsetWithin(const ARect: TRect; AMargins: TMargins; APPI: Integer): TRect;
+begin
+  Result.Left := EnsureRange(ARect.Left + MulDiv(AMargins.Left, APPI, 96), ARect.Left, Max(ARect.Left, ARect.Right));
+  Result.Top := EnsureRange(ARect.Top + MulDiv(AMargins.Top, APPI, 96), ARect.Top, Max(ARect.Top, ARect.Bottom));
+  Result.Right := EnsureRange(ARect.Right - MulDiv(AMargins.Right, APPI, 96), Result.Left, Max(Result.Left, ARect.Right));
+  Result.Bottom := EnsureRange(ARect.Bottom - MulDiv(AMargins.Bottom, APPI, 96), Result.Top, Max(Result.Top, ARect.Bottom));
+end;
+
 procedure TCustomGridPanel.AlignControls(AControl: TControl; var ARect: TRect);
+begin
+  { 바탕 배치가 먼저다 — 그것이 앵커대로 늘린 자식도 뒤에서 제 칸으로 돌아온다. }
+  inherited;
+
+  if FPlacing or (csDestroying in ComponentState) then
+  begin
+    Exit;
+  end;
+
+  FPlacing := True;
+  try
+    PlaceChildren;
+  finally
+    FPlacing := False;
+  end;
+end;
+
+procedure TCustomGridPanel.LayoutChildren;
+begin
+  if not FPlacing then
+  begin
+    inherited;
+  end;
+end;
+
+procedure TCustomGridPanel.ChildBoundsChanged(AChild: Vcl.Base.Controls.TControl);
+begin
+  inherited;
+
+  if FPlacing or (csDestroying in ComponentState) or not (AChild is TControl) then
+  begin
+    Exit;
+  end;
+
+  { 디자이너가 끄는 동안은 따라가게 둔다 — 놓으면 DesignPlaceChild 가 칸에 넣는다. }
+  FOwnSizes.AddOrSetValue(TControl(AChild), TSize.Create(TControl(AChild).Width, TControl(AChild).Height));
+  if (csDesigning in ComponentState) or (csLoading in ComponentState) or (AChild.Align <> alNone) then
+  begin
+    Exit;
+  end;
+
+  Realign;
+end;
+
+procedure TCustomGridPanel.PlaceChildren;
 var
   LColWidths: TArray<Integer>;
   LRowHeights: TArray<Integer>;
   LCtrlIdx: Integer;
 begin
+  if csDesigning in ComponentState then
+  begin
+    ResolvePlacements;
+  end;
+
   LColWidths  := CalcBandSizes(FColumnCollection, ClientWidth  - Padding.Left - Padding.Right);
   LRowHeights := CalcBandSizes(FRowCollection,    ClientHeight - Padding.Top  - Padding.Bottom);
 
@@ -1895,7 +3170,6 @@ begin
 
   if (LNCols = 0) or (LNRows = 0) then
   begin
-    inherited;
     Exit;
   end;
 
@@ -1917,11 +3191,6 @@ begin
     LRowY[R + 1] := LRowY[R] + LRowHeights[R];
   end;
 
-  if csDesigning in ComponentState then
-  begin
-    DesignDropChild(AControl, LColX, LRowY);
-  end;
-
   { 점유 표 — 병합 칸이 차지한 자리를 뒤따르는 자식이 다시 쓰지 않도록 한다. }
   var LTaken: TArray<Boolean>;
   SetLength(LTaken, LNCols * LNRows);
@@ -1938,7 +3207,8 @@ begin
   end;
 
   var LOwnerId := 0;
-  var LPad := MulDiv(FCellPadding, CurrentPPI, 96);
+  { 경계선은 칸의 왼쪽·위 한 픽셀(마지막 칸은 오른쪽·아래도)에 그린다 — 칸을 채운 컨트롤이 그것을 가리지 않게 한다. }
+  var LLine := Ord(FGridLines);
 
   { 주의: <b>글자만 있는 칸도 자리를 차지한다.</b> 라벨로 쓰는 칸을 비어 있다고 보면,
     칸을 지정하지 않은 자식이 흘러들어 <b>글자 위에 겹쳐</b> 놓인다 — 화면에서는
@@ -1946,7 +3216,9 @@ begin
   for var I := 0 to FControlCollection.Count - 1 do
   begin
     var LCell := FControlCollection[I];
-    if Assigned(LCell.Control) or (LCell.Caption = '') then
+    { 글자가 없어도 합쳐 둔 칸은 한 덩어리다 — 안쪽에 선도, 흘러드는 자식도 없다. }
+    if Assigned(LCell.Control) or
+      (LCell.Caption = '') and (LCell.ColSpan = 1) and (LCell.RowSpan = 1) then
     begin
       Continue;
     end;
@@ -1984,13 +3256,19 @@ begin
       var LCtrl := Controls[LCtrlIdx];
       Inc(LCtrlIdx);
 
-      if not LCtrl.Visible or (LCtrl.Align <> alNone) then
+      if not LCtrl.Visible then
       begin
         Continue;
       end;
 
       var LPlace := PlacementOf(LCtrl);
       var LFixed := (LPlace.Col >= 0) and (LPlace.Row >= 0);
+
+      { 칸을 정한 자식은 Align 이 있어도 제 칸이다. 칸이 없는 정렬 자식은 판 전체에 대한 것이라 두고 간다. }
+      if not LFixed and (LCtrl.Align <> alNone) then
+      begin
+        Continue;
+      end;
 
       if LFixed <> (LPass = 0) then
       begin
@@ -2049,28 +3327,33 @@ begin
         end;
       end;
 
-      { 주의: 칸 안쪽 여백만큼 들여 놓는다 — 경계선과 내용이 맞붙지 않게. }
-      var LCellRect := Rect(LColX[LCol] + LPad, LRowY[LRow] + LPad,
-        LColX[LColEnd] - LPad, LRowY[LRowEnd] - LPad);
+      var LCellRect := Rect(LColX[LCol] + LLine, LRowY[LRow] + LLine,
+        LColX[LColEnd] - LLine * Ord(LColEnd = LNCols), LRowY[LRowEnd] - LLine * Ord(LRowEnd = LNRows));
 
       var LAlign := gcaFill;
       var LOwnItem := FControlCollection.FindByControl(LCtrl);
       if Assigned(LOwnItem) then
       begin
         LAlign := LOwnItem.ControlAlign;
+        LCellRect := InsetWithin(LCellRect, LOwnItem.Margins, CurrentPPI);
+      end;
+
+      if (LCtrl is TCustomWinControl) and TCustomWinControl(LCtrl).AlignWithMargins then
+      begin
+        LCellRect := InsetWithin(LCellRect, TCustomWinControl(LCtrl).Margins, CurrentPPI);
       end;
 
       { 주의: <b>채우지 않는 자리에서는 자식의 크기를 그대로 둔다</b> — 단추가 칸 높이만큼
         늘어나면 표가 아니라 덩어리로 보인다. 칸보다 크면 칸에 맞춰 줄이기만 한다. }
-      if LAlign <> gcaFill then
+      var LOwnSize: TSize;
+      if not FOwnSizes.TryGetValue(LCtrl, LOwnSize) then
       begin
-        { 주의: 가장자리에서 한 번 더 들여놓는다 — 칸을 채우지 않는 컨트롤이 칸 벽에 붙으면
-          답답해 보인다. 채우는 컨트롤은 원래 벽까지 가는 것이 맞으므로 건드리지 않는다. }
-        LCellRect.Inflate(-LPad, 0);
+        LOwnSize := TSize.Create(LCtrl.Width, LCtrl.Height);
+        FOwnSizes.Add(LCtrl, LOwnSize);
       end;
 
-      var LW := Min(LCtrl.Width, LCellRect.Width);
-      var LH := Min(LCtrl.Height, LCellRect.Height);
+      var LW := Min(LOwnSize.cx, LCellRect.Width);
+      var LH := Min(LOwnSize.cy, LCellRect.Height);
 
       case LAlign of
         gcaFill:
@@ -2095,16 +3378,6 @@ begin
             LCellRect.Top + (LCellRect.Height - LH) div 2, LW, LH);
       end;
 
-      if csDesigning in ComponentState then
-      begin
-        if not Assigned(FDesignPlaced) then
-        begin
-          FDesignPlaced := TDictionary<TControl, TRect>.Create;
-        end;
-
-        FDesignPlaced.AddOrSetValue(LCtrl, LCtrl.BoundsRect);
-      end;
-
       { 주의: 칸 경계선 안에 컨트롤 테두리가 또 있으면 선이 두 겹으로 보인다.
         디자인타임에는 건드리지 않는다 — 자식 프로퍼티를 바꾸면 .dfm 에 저장돼
         나중에 이 옵션을 꺼도 테두리가 돌아오지 않는다. }
@@ -2115,67 +3388,75 @@ begin
       end;
     end;
   end;
-
-  inherited;
 end;
 
-function CellIndexAt(const AEdges: TArray<Integer>; AValue: Integer): Integer;
+procedure TCustomGridPanel.DesignPlaceChild(AChild: Vcl.Base.Controls.TControl; AX, AY: Integer);
 begin
-  for var I := 0 to High(AEdges) - 1 do
+  if not (AChild is TControl) or (AChild.Parent <> Self) then
   begin
-    if (AValue >= AEdges[I]) and (AValue < AEdges[I + 1]) then
+    Exit;
+  end;
+
+  var LCol, LRow: Integer;
+  if (AX < 0) or (AY < 0) or not DesignCellAt(AX, AY, LCol, LRow) then
+  begin
+    Realign;
+    Exit;
+  end;
+
+  ResolvePlacements;
+  FControlCollection.BeginUpdate;
+  try
+    var LItem := FControlCollection.FindByControl(TControl(AChild));
+    if LItem = nil then
     begin
-      Exit(I);
+      LItem := FControlCollection.Add;
+      LItem.Control := TControl(AChild);
     end;
-  end;
 
-  Result := -1;
-end;
-
-procedure TCustomGridPanel.DesignDropChild(AControl: TControl; const AColX, ARowY: TArray<Integer>);
-begin
-  if not Assigned(AControl) or (AControl.Parent <> Self) or not Assigned(FDesignPlaced) then
-  begin
-    Exit;
-  end;
-
-  { 마지막으로 놓아 준 자리 그대로면 끈 것이 아니다(속성·크기 변경 등). 처음 보는 자식(팔레트에서 막 놓음)은 흐름 배치에 맡긴다. }
-  var LPrev: TRect;
-  if not FDesignPlaced.TryGetValue(AControl, LPrev) or (LPrev = AControl.BoundsRect) then
-  begin
-    Exit;
-  end;
-
-  var LItem := FControlCollection.FindByControl(AControl);
-  if not Assigned(LItem) then
-  begin
-    Exit;
-  end;
-
-  var LCol := CellIndexAt(AColX, AControl.Left + AControl.Width div 2);
-  var LRow := CellIndexAt(ARowY, AControl.Top + AControl.Height div 2);
-  var LOldCol := CellIndexAt(AColX, LPrev.CenterPoint.X);
-  var LOldRow := CellIndexAt(ARowY, LPrev.CenterPoint.Y);
-  if (LCol < 0) or (LRow < 0) or ((LCol = LOldCol) and (LRow = LOldRow)) then
-  begin
-    Exit;
-  end;
-
-  { 그 칸을 차지한 다른 배치와 자리를 바꾼다 — 옛 자리가 흐름(-1)이었으면 그쪽도 흐름으로. 주의: 필드에 바로 쓴다:
-    배치 중이라 세터가 다시 배치를 부르면 안 된다. }
-  for var I := 0 to FControlCollection.Count - 1 do
-  begin
-    var LOther := FControlCollection[I];
-    if (LOther <> LItem) and (LOther.FCol = LCol) and (LOther.FRow = LRow) then
+    var LTarget := CellItemAt(LCol, LRow);
+    if (LTarget = nil) and LItem.HasCell then
     begin
-      LOther.FCol := LItem.FCol;
-      LOther.FRow := LItem.FRow;
+      { 떠나는 칸에 남길 것이 있다: 컨트롤만 새 칸으로 간다 }
+      LTarget := FControlCollection.Add;
+      LTarget.Col := LCol;
+      LTarget.Row := LRow;
     end;
-  end;
 
-  LItem.FCol := LCol;
-  LItem.FRow := LRow;
-  DesignModified(Self);
+    if LTarget = nil then
+    begin
+      LItem.Col := LCol;
+      LItem.Row := LRow;
+    end
+    else
+    if LTarget <> LItem then
+    begin
+      var LMoved := FControlCollection.Add;
+      try
+        LMoved.TakeControl(LItem);
+        if LTarget.HasControl then
+        begin
+          { 그 칸의 컨트롤과 자리를 바꾼다 }
+          LItem.TakeControl(LTarget);
+        end
+        else
+        if LItem.HasCell then
+        begin
+          LItem.ReleaseControl;
+        end
+        else
+        begin
+          LItem.Free;
+        end;
+
+        LTarget.TakeControl(LMoved);
+      finally
+        LMoved.Free;
+      end;
+    end;
+  finally
+    FControlCollection.EndUpdate;
+  end;
 end;
 
 function TCustomGridPanel.DesignCellAt(AX, AY: Integer; out ACol, ARow: Integer): Boolean;
@@ -2204,7 +3485,7 @@ begin
   for var I := 0 to FControlCollection.Count - 1 do
   begin
     var LCell := FControlCollection[I];
-    if Assigned(LCell.Control) or (LCell.Caption = '') or (LCell.Col < 0) or (LCell.Row < 0) then
+    if Assigned(LCell.Control) or (LCell.Col < 0) or (LCell.Row < 0) then
     begin
       Continue;
     end;
@@ -2263,5 +3544,10 @@ end;
 initialization
   { 폼 파일에서 클래스 이름으로 찾도록(GetClass) 등록한다 - Vcl.Labels 의 주석 참고. }
   RegisterClasses([TGridPanel]);
+  GridPanelTexts[0].Res := @SCellEditClassUnknown; GridPanelTexts[0].Name := 'SCellEditClassUnknown';
+  RegisterLangStrings('Vcl.GridPanel', GridPanelTexts);
+
+finalization
+  UnregisterLangStrings(GridPanelTexts);
 
 end.

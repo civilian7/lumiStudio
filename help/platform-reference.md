@@ -339,7 +339,8 @@ A project whose `.lumiproj` names a server's configuration, `"server": "config/s
   breakpoints, steps and variables work in the package.
 - `lumi client` writes the unit that calls the service (`client\<Title>.Client.pas`, or the file `"client"` names) and
   `openapi.json` beside the project file: the routes as the clients out there know them. Keep it with the sources. Given
-  a document instead of a project, it writes the unit alone.
+  a document instead of a project, it writes the unit alone. A file (`application/octet-stream`) is a `TBytes`, as the
+  body that is sent and as the answer.
 - `lumi check` compares the routes with that `openapi.json`. What breaks a client is an error; what is only added is not
   told.
 - `lumi package` makes `out\dist`, a folder that runs where it is copied to: `releases\<version>\` has lumiserver with

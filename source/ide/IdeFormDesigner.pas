@@ -6,7 +6,7 @@ interface
 
 {$REGION 'uses'}
 uses
-  System.SysUtils, System.Classes, Winapi.Windows, Vcl.Panel, Vcl.Edit, Vcl.Labels, Vcl.WinForms, Vcl.WinControls, Vcl.Base.Forms, Vcl.FormFile, Vcl.FormFile.Design, Vcl.Designer,
+  System.SysUtils, System.Classes, Winapi.Windows, Vcl.Panel, Vcl.Edit, Vcl.Labels, Vcl.WinForms, Vcl.WinControls, Vcl.Base.Forms, Vcl.FormFile, Vcl.FormFile.Design, Vcl.FormFile.Surface, Vcl.Designer,
   Vcl.PageControl, Vcl.ListBox, Vcl.Bar, Vcl.Style, Vcl.Themes, Vcl.TextEditor.CodeEditor, Vcl.TextEditor.StickyScroll, Vcl.TextEditor.Types, Vcl.TextEditor.Utils, LumiPe,
   IdeDesignArea, IdeToolPalette, IdeQuickEdit;
 {$ENDREGION}
@@ -33,7 +33,7 @@ type
 type
   { the form being designed: a platform form with the style sheet its controls are drawn with (Vcl.Style's scope:
     the IDE's design sheet and the project's app.css), not the IDE's own }
-  TDesignSurface = class(Vcl.Base.Forms.TForm, IStyleScope, IThemeScope)
+  TDesignSurface = class(TFormSurface, IStyleScope, IThemeScope)
   private
     FStyleSheet: TStyleSheet;
     FStyleText: string;
@@ -53,6 +53,12 @@ type
     { the sheets (as text) whose tokens, radius and :root font the surface's controls are drawn with; none: the IDE's }
     procedure SetThemeSheets(const ASheets: array of string);
     property StyleText: string read FStyleText;
+  end;
+
+  { a frame's }
+  TDesignFrameSurface = class(TDesignSurface)
+  published
+    property Padding;
   end;
 
   { a form file open in the designer: a window of its own (Delphi 7's floating designer) }
@@ -1481,7 +1487,10 @@ begin
   { owned, through the design's own owner, by the shell: it goes with it (after the shell's destructor lets go of
     it); the owner of its own keeps form names apart between designs (SurfaceOwner) }
   Result.SurfaceOwner := TComponent.Create(Shell);
-  Result.Surface := TDesignSurface.Create(Result.SurfaceOwner);
+  if NeedsFrameSurface(Text, BaseTexts) then
+    Result.Surface := TDesignFrameSurface.Create(Result.SurfaceOwner)
+  else
+    Result.Surface := TDesignSurface.Create(Result.SurfaceOwner);
   { designing, as in Delphi's designer: every component the surface owns is (the owner passes it on when it
     takes one, before the component's constructor body) - SC's controls keep their design-time values then
     (TEdit's font is not resized by the density) and a timer does not fire }

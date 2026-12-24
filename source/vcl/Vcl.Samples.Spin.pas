@@ -74,6 +74,8 @@ type
     /// </summary>
     function  CanShowClearButton: Boolean; override;
     procedure DoChange; override;
+    { 값이 바뀐 것은 SetValue 가 알린다 }
+    procedure TextAssigned; override;
     procedure DoExit; override;
     /// <summary>우측 스핀 버튼 영역 예약 너비(device px). 베이스 GetEditContentRect 가
     ///   이 값을 텍스트 영역에서 제외합니다(Clear(X) 는 좌측 배치).</summary>
@@ -271,7 +273,7 @@ end;
 
 procedure TSpinEdit.SyncTextFromValue;
 begin
-  { SetText 호출 (캐럿·언두 초기화 포함). DoChange 는 호출하지 않음 — SetValue 가 직접 처리 }
+  { 캐럿·언두 초기화 포함. OnChange 는 나지 않는다(TextAssigned) — SetValue 가 직접 처리 }
   Text := FormatValue;
 end;
 
@@ -370,6 +372,10 @@ begin
       FOnChange(Self);
     end;
   end;
+end;
+
+procedure TSpinEdit.TextAssigned;
+begin
 end;
 
 procedure TSpinEdit.DoChange;

@@ -22,7 +22,7 @@ uses
   System.SysUtils, System.Classes, System.IOUtils, System.Math, System.TypInfo, System.StrUtils, System.UITypes, System.Async,
   Winapi.Windows, Winapi.Imm, Winapi.ActiveX, Winapi.ShellAPI, Win32.System.Threading, Win32.UI.WindowsAndMessaging, Winapi.Messages, Vcl.WinForms, Vcl.WinControls,
   Vcl.Commands, Vcl.Jobs, Vcl.Styles, Vcl.Base.Graphics, Vcl.Base.Forms, Vcl.Base.StdCtrls, Vcl.Base.ExtCtrls, Vcl.FormFile, Vcl.FormFile.Design, Vcl.Designer, Vcl.Timers, Vcl.CommandServer,
-  System.Json, Net.HttpClient, Net.ApiClient.Model, Vcl.Shell.DragFiles, Vcl.MarkdownViewer, Vcl.TreeView, Vcl.ListBox, Vcl.PageControl, Vcl.Dock.TabControl, Vcl.Dock.Panel, Vcl.Dock.Splitter, Vcl.Dock.Host, Vcl.Dock.Types, Vcl.Dock.AutoHide, Vcl.Edit, Vcl.Buttons, Vcl.Labels, Vcl.HintWindow,
+  System.Json, Net.HttpClient, Net.ApiClient.Model, Vcl.Shell.DragFiles, Vcl.MarkdownViewer, Vcl.TreeView, Vcl.ListBox, Vcl.PageControl, Vcl.Dock.TabControl, Vcl.Dock.Panel, Vcl.Dock.Splitter, Vcl.Dock.Host, Vcl.Dock.Types, Vcl.Dock.AutoHide, Vcl.GridPanel, Vcl.Edit, Vcl.Buttons, Vcl.Labels, Vcl.HintWindow,
   IdeLanguageTexts, IdeModelViewer, Insight.Format, LumiFormat, Insight.Metrics, Insight.Outline, Insight.Flow, Vcl.Inspector, Vcl.Inspector.Types, Vcl.Inspector.Editors, Vcl.Inspector.Dialogs, System.Lang, Vcl.Themes, Vcl.Bar, Vcl.ToolButton, Vcl.ActionList, Vcl.DataControls, Vcl.MemTable, Vcl.TextEditor.CodeEditor, Vcl.TextEditor.DiffViewer,
   Vcl.TextEditor.StickyScroll, Vcl.TextEditor.Types, Vcl.TextEditor.Utils, Vcl.TextEditor.KeyCommands,
   Vcl.TextEditor.SQL, Vcl.TextEditor.SQL.Editor, Vcl.InputDialog, Vcl.Bar.Popup,
@@ -3993,6 +3993,61 @@ begin
   except
     on E: Exception do
       Check('component editors: the standard components', False, EditorStage + ': ' + E.ClassName + ': ' + E.Message);
+  end;
+  { a table: a control goes whole into the cell it is dropped on, another cell when it is dragged, never out of one }
+  var TableStage := 'add';
+  try
+    ExecuteCommand('designer.add', '{"class":"TGridPanel","x":8,"y":8}');
+    var Table := NewDesign.Designer.ComponentOf(NewDesign.Designer.Selected) as Vcl.GridPanel.TGridPanel;
+    Table.SetBounds(8, 8, 200, 120);
+    Table.SetGridSize(2, 2);
+    Pump;
+    TableStage := 'drop';
+    var Target := Table.CellRect(1, 0).CenterPoint;
+    var Dropped := NewDesign.Designer.AddControl(Vcl.Edit.TEdit, Table, Target.X, Target.Y) as Vcl.Edit.TEdit;
+    Pump;
+    var InCell := Dropped.BoundsRect = Table.CellRect(1, 0);
+    TableStage := 'drag';
+    var CellPoint := function(ACol, ARow: Integer): LPARAM
+      begin
+        var OriginX, OriginY: Single;
+        Table.FormOrigin(OriginX, OriginY);
+        var Middle := Table.CellRect(ACol, ARow).CenterPoint;
+        var Spot := NewDesign.Surface.PixelsToScreen(Point(Round((OriginX + Middle.X) * NewDesign.Surface.Scale),
+          Round((OriginY + Middle.Y) * NewDesign.Surface.Scale)));
+        Winapi.Windows.ScreenToClient(Shell.Handle, Spot);
+        Result := LPARAM(Word(Spot.X) or (Cardinal(Word(Spot.Y)) shl 16));
+      end;
+    SendMessage(Shell.Handle, WM_LBUTTONDOWN, MK_LBUTTON, CellPoint(1, 0));
+    SendMessage(Shell.Handle, WM_MOUSEMOVE, MK_LBUTTON, CellPoint(0, 0));
+    SendMessage(Shell.Handle, WM_MOUSEMOVE, MK_LBUTTON, CellPoint(0, 1));
+    SendMessage(Shell.Handle, WM_LBUTTONUP, 0, CellPoint(0, 1));
+    Pump;
+    var Dragged := Dropped.BoundsRect = Table.CellRect(0, 1);
+    TableStage := 'keys';
+    NewDesign.Designer.MoveSelected(300, 300);
+    var Kept := Dropped.BoundsRect = Table.CellRect(0, 1);
+    TableStage := 'merge';
+    NewDesign.Designer.SelectItem(Table, Table.ControlCollection.FindByControl(Dropped));
+    var TableEditor := GetComponentEditor(Table, NewDesign.Designer);
+    try
+      TableEditor.ExecuteVerb(1);
+    finally
+      TableEditor.Free;
+    end;
+    Pump;
+    var Merged := Dropped.BoundsRect = Table.CellRect(0, 1, 2, 1);
+    Table.ControlCollection.FindByControl(Dropped).Margins.Left := 5;
+    var TableText := NewDesign.Designer.Save;
+    Check('table: controls in cells', InCell and Dragged and Kept and Merged and TableText.Contains('Left = 5') and
+      TableText.Contains('ColSpan = 2'), Format('drop %s drag %s keys %s merge %s', [BoolToStr(InCell, True),
+      BoolToStr(Dragged, True), BoolToStr(Kept, True), BoolToStr(Merged, True)]) + sLineBreak + TableText);
+    NewDesign.Designer.Select(Table);
+    NewDesign.Designer.DeleteSelected;
+    Pump;
+  except
+    on E: Exception do
+      Check('table: controls in cells', False, TableStage + ': ' + E.ClassName + ': ' + E.Message);
   end;
   { quick edit: the button beside the selection, the window with the usual properties and the editor's verbs;
     a value set there, or in the object inspector, changes the design }

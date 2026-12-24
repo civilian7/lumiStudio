@@ -142,6 +142,8 @@ procedure AddPublishedComponentFields(AClass: TClass; AList: TStringList);
 function DesignEventPath(AInstance: TObject): string;
 { the class a form file's header names and its extends ('' none), and the file's syntax errors }
 function ParseFormHeader(const AText, AFileName: string; out AClassName, ABaseClassName: string): TFormDiagnostics;
+{ the form file sets AName (or a part of it: Padding.Left) of the form itself }
+function FormFileSetsRoot(const AText, AName: string): Boolean;
 { the names of the components a form file declares, nested ones too }
 function FormFileComponentNames(const AText: string): TStringArray;
 function FormFileJsonEscape(const AText: string): string;
@@ -1503,6 +1505,28 @@ begin
       Node.Free;
     end;
     Result := Parser.Diags;
+  finally
+    Parser.Free;
+  end;
+end;
+
+function FormFileSetsRoot(const AText, AName: string): Boolean;
+begin
+  Result := False;
+  var Parser := TFormTextParser.Create;
+  try
+    var Node := Parser.Parse(AText);
+    try
+      if Assigned(Node) then
+        for var I := 0 to Node.Props.Count - 1 do
+        begin
+          var Name := TFormPropNode(Node.Props[I]).Name;
+          if SameText(Name, AName) or Name.StartsWith(AName + '.', True) then
+            Exit(True);
+        end;
+    finally
+      Node.Free;
+    end;
   finally
     Parser.Free;
   end;

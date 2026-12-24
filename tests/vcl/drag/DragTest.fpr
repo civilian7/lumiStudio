@@ -1,0 +1,15 @@
+program DragTest;
+
+{ A control dragged onto another with the mouse's messages: BeginDrag, DragMode, the events and what ends it. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  DragTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.

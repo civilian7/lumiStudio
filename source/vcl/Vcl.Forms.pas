@@ -1550,6 +1550,23 @@ procedure TCustomForm.LoadWindowPosition;
     ATop := LRect.Top;
   end;
 
+  { 설계한 크기가 이 모니터의 작업 영역보다 크면 줄인다 — 가운데로 놓을 때 캡션이 화면 위로 나간다. }
+  procedure ShrinkToWorkArea;
+  begin
+    var LWindow: TRect;
+    GetWindowRect(FHandle, LWindow);
+    var LArea := Screen.MonitorFromWindow(FHandle).WorkareaRect;
+    if (LWindow.Width <= LArea.Width) and (LWindow.Height <= LArea.Height) or Application.Unattended then
+    begin
+      Exit;
+    end;
+
+    var LWidth := Min(LWindow.Width, LArea.Width);
+    var LHeight := Min(LWindow.Height, LArea.Height);
+    SetWindowPos(FHandle, 0, EnsureRange(LWindow.Left, LArea.Left, LArea.Right - LWidth),
+      EnsureRange(LWindow.Top, LArea.Top, LArea.Bottom - LHeight), LWidth, LHeight, SWP_NOZORDER or SWP_NOACTIVATE);
+  end;
+
 var
   LState: TWindowState;
   LL, LT, LW, LH: Integer;
@@ -1562,12 +1579,23 @@ begin
   { 창 자리는 설정 파일이 아니라 창 상태(TAppInfo.Paths.Data\state.json, TForm.RememberState 와 같은 곳)에 둔다. }
   if not ReadWindowState(TAppInfo.Paths, FPositionKey, LState) then
   begin
-    LW := 1200; LH := 800; LL := 100; LT := 100;
-    ClampToMonitor(LL, LT, LW, LH);
-    Position := poDesigned;
+    { 저장된 것이 없다 — 폼 파일의 크기와 StartPosition 대로 연다. 크기를 한 번도 정하지 않은 폼(코드로만 지은 창)은
+      TForm 의 처음 크기라 업무 창으로는 작다. }
+    if (Width = 640) and (Height = 420) then
+    begin
+      SetBounds(Left, Top, 1200, 800);
+    end;
+
     if not Assigned(Parent) then
+    begin
+      { 창을 만들면 시스템 캡션 높이가 더해진다 — 이 폼은 캡션을 안쪽에 그리므로 정한 크기로 되돌린다. }
+      var LFormWidth := Width;
+      var LFormHeight := Height;
       HandleNeeded;
-    Left := LL; Top := LT; Width := LW; Height := LH;
+      SetBounds(Left, Top, LFormWidth, LFormHeight);
+      ShrinkToWorkArea;
+    end;
+
     Exit;
   end;
 

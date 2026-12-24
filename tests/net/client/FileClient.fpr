@@ -1,0 +1,70 @@
+﻿program FileClient;
+
+{ The unit lumi client makes, for a service that takes and gives files (run_client.py is that service) }
+
+{$REGION 'uses'}
+uses
+  System.SysUtils,
+  Files.Client;
+{$ENDREGION}
+
+procedure Check(ACondition: Boolean; const AText: string);
+begin
+  if not ACondition then
+  begin
+    WriteLn('FAIL ', AText);
+    Halt(1);
+  end;
+end;
+
+function SameBytes(const ALeft, ARight: TBytes): Boolean;
+begin
+  Result := Length(ALeft) = Length(ARight);
+  for var I := 0 to High(ALeft) do
+    Result := Result and (ALeft[I] = ARight[I]);
+end;
+
+begin
+  try
+    var Client := autofree TFilesClient.Create(ParamStr(1));
+
+    { every byte there is: none of them is text }
+    var Content: TBytes := nil;
+    SetLength(Content, 100000);
+    for var I := 0 to High(Content) do
+      Content[I] := Byte(I * 7);
+
+    var Query: TPostFileQuery;
+    Query.name := '보고서 1.bin';
+    var Stored := Client.PostFile(Query, Content);
+    Check(Stored.Name = Query.name, 'the name');
+    Check(Stored.Size = Length(Content), 'the size');
+    Check(SameBytes(Client.GetFile(Stored.Id), Content), 'the content back');
+
+    { an empty file is one too }
+    Client.PutFile(Stored.Id, nil);
+    Check(Length(Client.GetFile(Stored.Id)) = 0, 'an empty file');
+
+    Stored.Name := '메모';
+    Check(Client.PostNote(Stored).Name = '메모', 'a record as before');
+
+    var Status := 0;
+    try
+      Client.GetFile(404);
+    except
+      on E: EFilesError do
+      begin
+        Status := E.Status;
+        Check(E.Message = 'no such file', 'the text of the error');
+      end;
+    end;
+    Check(Status = 404, 'the status of the error');
+    WriteLn('CLIENT OK');
+  except
+    on E: Exception do
+    begin
+      WriteLn('FAIL ', E.ClassName, ': ', E.Message);
+      Halt(1);
+    end;
+  end;
+end.

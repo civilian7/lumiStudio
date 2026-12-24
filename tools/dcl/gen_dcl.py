@@ -58,7 +58,8 @@ PACKAGES = [
                    ('Vcl.UpDown', 'TUpDown', 'UpDown'), ('Vcl.DateTimePicker', 'TDateTimePicker', 'DateTimePicker'),
                    ('Vcl.MonthCalendar', 'TMonthCalendar', 'MonthCalendar'), ('Vcl.TreeView', 'TTreeView', 'TreeView'),
                    ('Vcl.ListView', 'TListView', 'ListView'), ('Vcl.StatusBar', 'TStatusBar', 'StatusBar'),
-                   ('Vcl.Bar', 'TToolBar', 'ToolBar'), ('Vcl.ToolButton', 'TToolButton', 'ToolButton')]),
+                   ('Vcl.Bar', 'TToolBar', 'ToolBar'), ('Vcl.ToolButton', 'TToolButton', 'ToolButton'),
+                   ('Vcl.ImgList', 'TImageList', 'Image')]),
         ('Windows 10', [('Vcl.WinXCtrls', 'TSwitch', 'Switch'), ('Vcl.WinXCtrls', 'TSearchBox', 'SearchBox')]),
         ('Dialogs', [('Vcl.PrintDialog', 'TPrintDialog', 'PrintDialog'), ('Vcl.TaskDialog', 'TTaskDialog', 'TaskDialog')]),
         ('Samples', [('Vcl.Shell.ShellCtrls', 'TShellTreeView', 'TreeView'), ('Vcl.Shell.ShellCtrls', 'TShellListView', 'ListView'),
@@ -168,7 +169,7 @@ TRadioGroup TCheckGroup TPanel TActionList
 TSpeedButton TMaskEdit TImage TShape TBevel TScrollBox TSplitter TFlowPanel TGridPanel TValueListEditor TLinkLabel
 TSpinEdit TPaintBox TGrid
 TTabControl TPageControl TSlider TProgressBar TUpDown TDateTimePicker TMonthCalendar TTreeView TListView TStatusBar
-TToolBar TToolButton TTitleBar
+TToolBar TToolButton TImageList TTitleBar
 TTimer
 TSwitch TSearchBox
 TPrintDialog TTaskDialog
@@ -201,6 +202,8 @@ DESCRIPTIONS = {
                      'Opens a path of a REST backend as a dataset; inserts, updates and deletes go to their paths a row at a time.'),
     # vclctrls
     'TMenuBar': ('폼의 주 메뉴 막대입니다.', "The form's main menu bar."),
+    'TImageList': ('메뉴와 단추 같은 컨트롤이 번호로 고르는 SVG 아이콘 모음입니다.',
+                   'SVG icons that menus, buttons and other controls pick by index.'),
     'TPopupMenu': ('오른쪽 단추로 여는 문맥 메뉴입니다.', 'A context menu, opened with the right mouse button.'),
     'TEdit': ('한 줄 글자 입력 칸입니다.', 'A single-line text box.'),
     'TMemo': ('여러 줄 글자 입력 칸입니다.', 'A multi-line text box.'),
@@ -390,7 +393,7 @@ EDITORS = {
                  ('Vcl.Designer.Editors', 'TTabsEditor', 'Vcl.TabControl', 'TCustomTabControl'),
                  ('Vcl.Designer.Editors', 'TMenuItemsEditor', 'Vcl.Bar', 'TMenuBar'),
                  ('Vcl.Designer.Editors', 'TMenuItemsEditor', 'Vcl.Bar', 'TPopupMenu'),
-                 ('Vcl.Designer.Editors', 'TGridBandsEditor', 'Vcl.GridPanel', 'TCustomGridPanel'),
+                 ('Vcl.GridPanel.Design', 'TGridPanelEditor', 'Vcl.GridPanel', 'TCustomGridPanel'),
                  ('Vcl.Designer.Editors', 'TDialogButtonsEditor', 'Vcl.TaskDialog', 'TCustomTaskDialog')],
     # TDbGrid is a TGrid: it takes the grid's
     'vclgrid': [('Vcl.Grid.Design', 'TGridEditor', 'Vcl.Grid', 'TGrid')],

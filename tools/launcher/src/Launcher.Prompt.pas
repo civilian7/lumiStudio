@@ -59,6 +59,7 @@ uses
   System.Math,
   System.Types,
   System.DateUtils,
+  System.Lang,
   System.Generics.Collections,
   System.RegularExpressions,
   System.UITypes,
@@ -66,6 +67,7 @@ uses
   Winapi.Messages,
   Winapi.ShellAPI,
   Winapi.CommCtrl,
+  Launcher.Texts,
   Vcl.Base.Forms,
   Vcl.WinForms,
   Vcl.Forms,
@@ -230,7 +232,7 @@ begin
     finally
       MeasureEnd;
     end;
-    Hint := '새 버전 ' + GRelease.Version + ' 사용 가능';
+    Hint := SRes(@SUpdateChipHint, [GRelease.Version]);
     ShowHint := True;
   end;
   Visible := Found;
@@ -328,7 +330,7 @@ begin
 
   var Top := Tile.Bottom + Sc(10);
   D2D.SetFont(Font.Name, 14, True);
-  D2D.DrawTextRect(Rect(0, Top, Area.Width, Top + Sc(28)), '새 버전이 있습니다', taCenter, clWhite, 1, 0, False);
+  D2D.DrawTextRect(Rect(0, Top, Area.Width, Top + Sc(28)), SRes(@SUpdateNewVersion), taCenter, clWhite, 1, 0, False);
 
   Inc(Top, Sc(38));
   D2D.SetFont(Font.Name, 9, True);
@@ -480,7 +482,7 @@ begin
   Color := Theme('bg.card');
   KeyPreview := True;
   OnKeyDown := CardKeyDown;
-  Caption := '새 버전이 있습니다';
+  Caption := SRes(@SUpdateNewVersion);
   ClientWidth := Scaled(CardWidth);
 
   FHead := TCardHead.Create(Self);
@@ -504,12 +506,12 @@ begin
     end;
   AddLine(FRelease.AssetName + ' · ' + SizeText(FRelease.AssetSize));
   if ASkipped then
-    AddLine('건너뛴 버전입니다');
+    AddLine(SRes(@SUpdateSkipped));
 
   if FRelease.Notes.Trim <> '' then
   begin
     Inc(Top, Scaled(8));
-    AddLine('업데이트 내용');
+    AddLine(SRes(@SUpdateWhatsNew));
     Inc(Top, Scaled(4));
     { its colour is the line around the text }
     var Frame := TPanel.Create(Self);
@@ -538,14 +540,14 @@ begin
     Inc(Top, Scaled(6));
     var Link := TLinkLabel.Create(Self);
     Link.Parent := Self;
-    Link.Caption := '릴리스 노트 전체 보기';
+    Link.Caption := SRes(@SUpdateFullNotes);
     Link.OnClick := FullNotesClick;
     Link.SetBounds(Scaled(CardPadding - 4), Top, Round(Link.Width), Scaled(20));
     Inc(Top, Scaled(20));
   end;
 
   Inc(Top, Scaled(12));
-  const Captions: array[0..2] of string = ('업데이트', '보류', '건너뛰기');
+  var Captions: TArray<string> := [SRes(@SUpdateInstall), SRes(@SUpdateLater), SRes(@SUpdateSkip)];
   const Results: array[0..2] of Integer = (ResultUpdate, mrCancel, ResultSkip);
   var Gap := Scaled(8);
   var ButtonWidth := (ClientWidth - 2 * Scaled(CardPadding) - 2 * Gap) div 3;
@@ -580,7 +582,7 @@ const
 begin
   BorderStyle := bsDialog;
   Position := poMainFormCenter;
-  Caption := '업데이트';
+  Caption := SRes(@SUpdateInstall);
   ClientWidth := Scaled(430);
   FText := TLabel.Create(Self);
   FText.Parent := Self;
@@ -616,7 +618,7 @@ procedure TDownloadWindow.Start(const ARelease: TRelease);
 begin
   FRelease := ARelease;
   FDownload := TUpdateDownload.Create;
-  Build('', ['취소'], [mrCancel]);
+  Build('', [SRes(@SUpdateCancel)], [mrCancel]);
   FBar := TProgressBar.Create(Self);
   FBar.Parent := Self;
   FBar.SetBounds(Scaled(20), Scaled(40), ClientWidth - Scaled(40), Scaled(16));
@@ -642,8 +644,8 @@ begin
   end;
   var Percent := FDownload.Percent;
   FBar.Position := Percent;
-  FText.Caption := if Percent >= 100 then '검증하고 푸는 중…'
-    else Format('%s 다운로드 중… %d%% (%s)', [FRelease.Version, Percent, SizeText(FRelease.AssetSize)]);
+  FText.Caption := if Percent >= 100 then SRes(@SUpdateUnpacking)
+    else SRes(@SUpdateDownloading, [FRelease.Version, Percent, SizeText(FRelease.AssetSize)]);
 end;
 
 { ---- the steps ---- }
@@ -653,7 +655,8 @@ begin
   var Answer := mrNone;
   var Window := TUpdateWindow.CreateNew(nil);
   try
-    Window.Build(ReadyVersion + ' 업데이트가 준비됐습니다.', ['지금 다시 시작', '종료할 때 적용', '적용 취소'],
+    Window.Build(SRes(@SUpdateReady, [ReadyVersion]),
+      [SRes(@SUpdateRestartNow), SRes(@SUpdateOnExit), SRes(@SUpdateDiscard)],
       [ResultRestart, mrCancel, ResultDiscard]);
     Answer := Window.ShowModal;
   finally
@@ -689,7 +692,7 @@ begin
   if Ready then
     AskWhenToApply
   else
-    MessageDlg('업데이트를 준비하지 못했습니다.'#13#10#13#10 + ExtractFilePath(LauncherFile) + UpdateFolderName +
+    MessageDlg(SRes(@SUpdateNotReady) + #13#10#13#10 + ExtractFilePath(LauncherFile) + UpdateFolderName +
       '\launcher.log', mtError, [mbOK], 0);
 end;
 
@@ -761,8 +764,8 @@ begin
         Exit;
       case AState of
         usAvailable, usSkipped: ShowCard(ARelease, AState = usSkipped);
-        usLatest: MessageDlg('최신 버전입니다: ' + OwnVersion, mtInformation, [mbOK], 0);
-        usFailed: MessageDlg('업데이트를 확인하지 못했습니다.', mtError, [mbOK], 0);
+        usLatest: MessageDlg(SRes(@SUpdateLatest, [OwnVersion]), mtInformation, [mbOK], 0);
+        usFailed: MessageDlg(SRes(@SUpdateCheckFailed), mtError, [mbOK], 0);
         usNoLauncher: ;
       end;
     end);
@@ -797,10 +800,10 @@ end;
 procedure WatchForUpdate(ACheck: Boolean);
 begin
   case TakeUpdateResult(var Before, var After) of
-    urDone: TToast.ShowSuccess('업데이트했습니다: ' + Before + ' → ' + After, 5000);
-    urInUse: MessageDlg('프로그램이 실행 중이어서 ' + After + ' 업데이트를 적용하지 못했습니다.', mtWarning, [mbOK], 0);
-    urFailed: MessageDlg(After + ' 버전이 시작되지 않아 이전 버전으로 되돌렸습니다.', mtError, [mbOK], 0);
-    urNotApplied: MessageDlg(After + ' 업데이트를 적용하지 못했습니다.', mtError, [mbOK], 0);
+    urDone: TToast.ShowSuccess(SRes(@SUpdateDone, [Before, After]), 5000);
+    urInUse: MessageDlg(SRes(@SUpdateInUse, [After]), mtWarning, [mbOK], 0);
+    urFailed: MessageDlg(SRes(@SUpdateRolledBack, [After]), mtError, [mbOK], 0);
+    urNotApplied: MessageDlg(SRes(@SUpdateNotApplied, [After]), mtError, [mbOK], 0);
     urNone: ;
   end;
   CheckRegularly(ACheck);

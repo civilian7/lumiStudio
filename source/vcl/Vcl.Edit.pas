@@ -27,6 +27,7 @@ uses
   Vcl.EditMenu,
   Vcl.ControlEvents,
   Vcl.InputStyle,
+  Vcl.Style,
   System.Async,          { IAliveToken — 예약한 콜백의 UAF 가드 }
   Vcl.BalloonTip,
   Vcl.Themes,
@@ -130,8 +131,9 @@ type
   /// <remarks>
   ///   <para>IME 조합을 직접 다룹니다 — 확정 전 글자까지 보려면 <c>Text</c> 가 아니라
   ///   <c>TextWithComposition</c> 을 보십시오.</para>
-  ///   <para>배경·글자색은 <b>테마</b>에서 옵니다. <c>Color</c>/<c>Font</c> 는 Win32 <c>TEdit</c>
-  ///   호환으로 노출한 것입니다.</para>
+  ///   <para>배경·글자색은 <b>테마</b>에서 옵니다. <c>Color</c> 나 <c>Font.Color</c> 를 정하면 그 색으로
+  ///   그리고(델파이와 같다), 앱의 CSS 가 준 색이 있으면 그쪽이 이깁니다. <c>clWindow</c>·<c>clWindowText</c> 는
+  ///   델파이의 기본값이라 정하지 않은 것으로 봅니다.</para>
   /// </remarks>
   TCustomEdit = class(TCustomControl, IAccessibleControl, IErrorState, IEditTarget, IEditMessageTarget, IUndoTarget, IValidatable)
   private
@@ -204,7 +206,6 @@ type
     FLastUndoCaretAfter: Integer;
     FAlignment: TAlignment;
     FAutoSelect: Boolean;
-    FAutoSelPending: Boolean;   // 포커스를 준 클릭이 끝나면 전체 선택(AutoSelect)
     FImeMode: TImeMode;
     /// imDisable 로 떼어낸 입력 컨텍스트(복원용). 0 이면 떼어낸 것이 없다.
     FImeSavedContext: HIMC;
@@ -256,7 +257,7 @@ type
     procedure InsertStr(const AStr: string);
     procedure PushUndo(ALenInserted: Integer);
     { 사용자 동작(지우기 단추, 떠날 때 공백 다듬기)으로 글 전체를 바꾼다 — 실행 취소에 남기고, 수정 표시를 켜고,
-      OnChange 를 낸다. 프로그램이 세우는 Text 대입(조용하고 실행 취소를 비운다)과 가른다. }
+      DoChange 를 거친다. 프로그램이 세우는 Text 대입(OnChange 만 내고 실행 취소를 비운다)과 가른다. }
     procedure ReplaceTextByUser(const AValue: string);
     function  ProcessChar(var AChar: Char; APos: Integer): Boolean; virtual;
     procedure Deselect;
@@ -285,6 +286,11 @@ type
     procedure MoveCaret(ANew: Integer; AExtend: Boolean);
     procedure EnsureCaretVisible;
     procedure DoChange; virtual;
+    { 화면의 글을 바꾸기만 한다 — 알리는 일은 부른 쪽의 몫이다 }
+    procedure AssignText(const AValue: string);
+    { 프로그램이 Text 를 바꿨다. 사람의 편집(DoChange)과 달리 Modified 를 켜지 않는다 }
+    procedure TextAssigned; virtual;
+    procedure NotifyChange;
     procedure DoSelect; virtual;
     /// <summary>세로 중앙 정렬에 쓸 글자 줄 높이. 내용과 무관하며 0 을 돌려주지 않는다.</summary>
     /// <remarks>그리기와 IME 조합 위치가 <b>같은 값</b>을 쓰게 하는 것이 목적이다.</remarks>
@@ -399,6 +405,8 @@ type
     ///   선을 덮지 않도록 안쪽으로 들여야 할 픽셀 수(현재 DPI 기준 device px). 테두리 미표시
     ///   (Standalone=False)면 0 을 반환합니다.</summary>
     function  FrameInset: Integer;
+    { 정해 준 Color·Font.Color 를 테마 색 자리에 넣는다 }
+    procedure ApplyOwnColors(AState: TControlStyleState; var AStyle: TResolvedStyle);
     /// <summary>지금 그려질 외곽 테두리의 두께(device px). 테두리 미표시면 0.</summary>
     /// <remarks>
     ///   주의: <c>Paint</c> 와 <see cref="FrameInset"/> 이 <b>같은 값</b>을 보게 하는 단일 출처다.
@@ -755,8 +763,8 @@ type
     property NumbersOnly: Boolean read FNumbersOnly write FNumbersOnly default False;
     /// <summary>텍스트 정렬 방향. taLeftJustify(기본)/taRightJustify/taCenter. 전체 텍스트 폭이 콘텐츠 폭을 초과하면 좌정렬과 동일하게 동작(스크롤로 캐럿 추적).</summary>
     property Alignment: TAlignment read FAlignment write SetAlignment default taLeftJustify;
-    /// <summary>포커스 진입 시 전체 텍스트를 자동 선택합니다(기본 False).</summary>
-    property AutoSelect: Boolean read FAutoSelect write FAutoSelect default False;
+    /// <summary>포커스가 들어올 때 전체 텍스트를 고릅니다(기본 True). 마우스로 눌러 들어오면 누른 자리에 캐럿이 섭니다.</summary>
+    property AutoSelect: Boolean read FAutoSelect write FAutoSelect default True;
 
     /// <summary>
     ///   포커스를 받을 때 맞출 입력기 상태. 기본 <c>imDontCare</c>(건드리지 않음).
@@ -862,7 +870,7 @@ uses
   System.RegularExpressions,
   Vcl.WinForms,
   Vcl.Clipbrd,
-  Vcl.Style,
+  Vcl.StyleBridge,
   System.Lang,
   Vcl.Svg,
   Vcl.Labels,         { TLabel.CaptionFor — 검증 문구의 항목 이름 }
@@ -919,6 +927,7 @@ begin
   FShowClearButton := True;
   FImeMode := imDontCare;
   FAutoPopupMenu := True;
+  FAutoSelect := True;
 
   { 가상 키보드 — 기본은 쓰지 않는다(기존 동작 유지). }
   FKeyboardMode := ekmNone;
@@ -1048,20 +1057,11 @@ begin
 
   FCaretOn := True;
   Invalidate;
+  { 주의: 미루지 않고 <b>여기서</b> 고른다 — SetFocus 뒤에 캐럿을 옮기거나 글자를 넣는 코드가 이긴다.
+    마우스로 들어온 경우는 이어지는 MouseDown 이 선택을 풀고 누른 자리에 캐럿을 세운다(델파이와 같다). }
   if FAutoSelect then
   begin
-    { 주의: 키보드(Tab)로 들어온 경우는 이 예약으로 충분하다. }
-    TAsync.PostAlive(FAlive,
-      procedure
-      begin
-        SelectAll;
-      end);
-
-    { 주의: <b>마우스로 들어온 경우는 그것만으로 안 된다.</b> 큐에 넣은 <c>SelectAll</c> 이
-      <c>WM_LBUTTONUP</c> <b>앞에</b> 실행될 수 있고, 그 <c>MouseUp</c> 이 「단순 클릭」으로 보고
-      <c>Deselect</c> 을 불러 <b>선택을 도로 지운다</b>(클릭하면 캐럿만 서고 선택이
-      없어 글자를 이어 쓰게 된다). 그래서 <b>버튼을 뗄 때</b> 한 번 더 고른다. }
-    FAutoSelPending := True;
+    SelectAll;
   end;
 
   { 주의: 모달을 <b>지금</b> 띄우면 안 된다. 여기는 아직 포커스 전환 처리 중이라, 그 안에서
@@ -1130,7 +1130,7 @@ begin
         end;
     end;
 
-    { 주의: Text 대입은 조용하고(OnChange 없음) 수정 표시와 실행 취소를 지운다 — 그 길로 다듬으면 바인딩된 값은
+    { 주의: Text 대입은 DoChange 를 거치지 않고 수정 표시와 실행 취소를 지운다 — 그 길로 다듬으면 바인딩된 값은
       공백이 붙은 채 남고, 「저장할까요?」 를 묻지 않으며, Ctrl+Z 도 비어 있다. 사용자의 입력을 다듬는 것이므로
       사용자 편집과 같은 길로 바꾼다. }
     if LNew <> LText then
@@ -1248,6 +1248,35 @@ begin
 
   Result := PickFloat(ResolvedStyle(LState).BorderWidth,
     LVisual.BorderWidth * CurrentPPI / 96);
+end;
+
+procedure TCustomEdit.ApplyOwnColors(AState: TControlStyleState; var AStyle: TResolvedStyle);
+begin
+  { 다른 컨트롤 안에 든 편집 칸(값 목록·검색 상자)의 색은 그 컨트롤의 CSS·테마가 정한다. }
+  if not FStandalone then
+  begin
+    Exit;
+  end;
+
+  var LOwnBg := not ParentColor and (Color <> clNone) and (Color <> clWindow);
+  var LOwnFg := Enabled and not ParentFont and (Font.Color <> clNone) and (Font.Color <> clWindowText);
+  if not LOwnBg and not LOwnFg then
+  begin
+    Exit;
+  end;
+
+  { AStyle 에는 라이브러리의 기본 시트 색이 이미 들어 있다(콤보는 바탕까지) — 앱의 CSS 가 준 것인지 따로 묻는다. }
+  var LAuthored := EmptyStyle;
+  OverlayAuthoredStyle(Self, '', AState, LAuthored);
+  if LOwnBg and (LAuthored.Bg = clNone) then
+  begin
+    AStyle.Bg := Color;
+  end;
+
+  if LOwnFg and (LAuthored.Fg = clNone) then
+  begin
+    AStyle.Fg := Font.Color;
+  end;
 end;
 
 function TCustomEdit.FrameInset: Integer;
@@ -1483,7 +1512,7 @@ procedure TCustomEdit.SetMessageText(const AValue: string);
 begin
   if FText = AValue then
     Exit;
-  Text := AValue;
+  AssignText(AValue);
   DoChange;
   FModified := False;
 end;
@@ -1837,7 +1866,11 @@ end;
 procedure TCustomEdit.DoChange;
 begin
   FModified := True;
+  NotifyChange;
+end;
 
+procedure TCustomEdit.NotifyChange;
+begin
   { 주의: <b>값이 바뀐 것을 보조기술에 알린다.</b> 글자를 지우거나 붙여넣어도 <b>포커스는
     그대로</b>라, 이것을 보내지 않으면 스크린리더는 아무 일도 없었다고 여긴다.
     에이전트도 자기가 넣은 값이 들어갔는지 확인할 방법이 없다.
@@ -2464,13 +2497,6 @@ begin
 
   if FMouseSel then
   begin
-    { 끌어서 <b>직접 고르는 중</b>이면 자동 전체선택 예약은 버린다 — 사용자가 고른 범위를
-      손에서 떼는 순간 전체로 덮어쓰면 안 된다. }
-    if FCaret <> PosAtX(AX) then
-    begin
-      FAutoSelPending := False;
-    end;
-
     FCaret := PosAtX(AX);
     EnsureCaretVisible;
     Invalidate;
@@ -2488,15 +2514,6 @@ begin
 
   MouseCapture := False;
   FMouseSel := False;
-
-  { 포커스를 준 클릭이면 <b>전체를 고른다</b>(AutoSelect) — 선택을 지우지 않는다. }
-  if FAutoSelPending then
-  begin
-    FAutoSelPending := False;
-    SelectAll;
-
-    Exit;
-  end;
 
   // 앵커와 캐럿이 같으면 선택 해제(단순 클릭)
   if FSelAnchor = FCaret then
@@ -2609,6 +2626,7 @@ begin
   end;
 
   var LStyle := ResolvedStyle(LState);
+  ApplyOwnColors(LState, LStyle);
 
   { 외형 — 코너 반지름은 전역 설정(radius.md)을 따른다(모든 에디터 동일). device px }
   var LRadius := ControlRadius(LStyle.Radius, CurrentPPI);
@@ -3174,6 +3192,21 @@ begin
     Exit;
   end;
 
+  AssignText(AValue);
+  TextAssigned;
+end;
+
+procedure TCustomEdit.TextAssigned;
+begin
+  { 폼을 읽는 중의 값은 바뀐 것이 아니라 처음 값이다 }
+  if [csLoading, csDestroying] * ComponentState = [] then
+  begin
+    NotifyChange;
+  end;
+end;
+
+procedure TCustomEdit.AssignText(const AValue: string);
+begin
   FText := AValue;
 
   { 주의: <b>포커스가 없으면 캐럿을 <u>앞</u>에 둔다</b>.
@@ -3868,13 +3901,8 @@ begin
     Exit;
   end;
 
-  Text := AValue;
-
-  // 주의: 변경 통지를 반드시 발생시킨다.
-  //   SetText 는 VCL 관례대로 조용히 값만 바꾸지만, UIA SetValue 는 <b>사용자 입력의 대체
-  //   경로</b>다. 통지 없이 값만 넣으면 유효성 검사·연동 필드·자동완성처럼 OnChange 에
-  //   매달린 동작이 전부 건너뛰어져, 보조 기술로 채운 폼이 마우스로 채운 폼과 다르게 동작한다.
-  //   (실제로 Vcl.WinXCtrls 자동완성이 UIA 로 채웠을 때만 뜨지 않아 드러났다.)
+  { 사용자 입력의 대체 경로다 — 사람이 친 것과 같이 DoChange 를 거친다(수정 표시, 콤보의 필터, DB 필드 반영). }
+  AssignText(AValue);
   DoChange;
 end;
 

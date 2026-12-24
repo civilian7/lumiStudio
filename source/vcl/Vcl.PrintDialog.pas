@@ -651,7 +651,10 @@ begin
 
     if AMaxPage > 0 then
     begin
+      { 처음 값이다 — 사용자가 손댄 것처럼 「페이지 지정」 을 켜지 않는다 }
+      LDlg.FEdtTo.OnChange := nil;
       LDlg.FEdtTo.Text := IntToStr(AMaxPage);
+      LDlg.FEdtTo.OnChange := LDlg.DoPageEditChange;
     end;
 
     LDlg.ApplyFormTheme;

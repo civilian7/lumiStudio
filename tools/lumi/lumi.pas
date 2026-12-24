@@ -1301,6 +1301,9 @@ begin
             U := UpperCase(L[I]);
             P := Pos('{$MODE ', U);
             if P = 0 then P := Pos('{$MODE', U);
+            { in a string (an odd number of quotes before it) it is text, not a directive }
+            if (P > 0) and Odd(Length(Copy(U, 1, P - 1)) - Length(Copy(U, 1, P - 1).Replace('''', ''))) then
+              Continue;
             if (P > 0) and (Pos('{$MODESWITCH', U) <> P) then
             begin
               S := Trim(Copy(U, P + 6, Pos('}', Copy(U, P, MaxInt)) - 7));

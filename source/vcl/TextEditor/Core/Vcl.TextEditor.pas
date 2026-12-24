@@ -18564,8 +18564,9 @@ begin
       if (Abs(FMouse.Down.X - X) >= FSystemMetrics.HorizontalDrag) or (Abs(FMouse.Down.Y - Y) >= FSystemMetrics.VerticalDrag) then
       begin
         Exclude(FState.Flags, sfWaitForDragging);
-        BeginDrag(False);
         Include(FState.Flags, sfDragging);
+        { the mouse has moved far enough here }
+        BeginDrag(True);
       end;
     end
     else

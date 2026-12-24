@@ -451,36 +451,23 @@ end;
 function TBreadcrumb.ItemRects: TArray<TRect>;
 begin
   Result := nil;
-  if FItems.Count = 0 then
+  SetLength(Result, FItems.Count);
+
+  { 주의: 누름·호버·자동화는 그리는 중이 아닐 때 묻는다 — <c>BeginD2DPaint</c> 는 폼이 그리는 동안에만 열리므로
+    그것으로 재면 늘 빈 답이 된다. <c>MeasureTextWidth</c> 는 언제나 재고, 그리기와 같은 글꼴·배율을 쓴다. }
+  var LX := Sc(CPadH);
+  for var I := 0 to FItems.Count - 1 do
   begin
-    Exit;
-  end;
-
-  if not BeginD2DPaint then
-  begin
-    Exit;
-  end;
-
-  try
-    D2D.SetFont(Font.Name, Font.Size);
-
-    SetLength(Result, FItems.Count);
-    var LX := Sc(CPadH);
-    for var I := 0 to FItems.Count - 1 do
+    var LItem := FItems[I];
+    var LW := MeasureTextWidth(LItem.Caption);
+    { Paint 의 ItemIcon(Images, ImageIndex, IconName) 판정과 동일 기준 }
+    if Assigned(ItemIcon(FImagesLink.Images, LItem.ImageIndex, LItem.IconName)) then
     begin
-      var LItem := FItems[I];
-      var LW := D2D.TextWidth(LItem.Caption);
-      { Paint 의 ItemIcon(Images, ImageIndex, IconName) 판정과 동일 기준 }
-      if Assigned(ItemIcon(FImagesLink.Images, LItem.ImageIndex, LItem.IconName)) then
-      begin
-        Inc(LW, Sc(CIconSize) + Sc(CIconGap));
-      end;
-
-      Result[I] := Rect(LX, 0, LX + LW, Height);
-      Inc(LX, LW + Sc(CSepGap) + Sc(CSepSize) + Sc(CSepGap));
+      Inc(LW, Sc(CIconSize) + Sc(CIconGap));
     end;
-  finally
-    D2D.EndDraw;
+
+    Result[I] := Rect(LX, 0, LX + LW, Height);
+    Inc(LX, LW + Sc(CSepGap) + Sc(CSepSize) + Sc(CSepGap));
   end;
 end;
 
