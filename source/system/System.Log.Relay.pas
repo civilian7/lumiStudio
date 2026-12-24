@@ -223,6 +223,13 @@ end;
 function TPipeTransport.Connect: Boolean;
 begin
   Result := FClient.Connect(0);
+
+  { 주의: 이름을 다 안다 — 다른 사용자의 프로그램이 먼저 그 이름으로 파이프를 열어 두면 로그가 그리로 갔다 }
+  if Result and not FClient.ServerIsSameUser then
+  begin
+    FClient.Disconnect;
+    Result := False;
+  end;
 end;
 
 function TPipeTransport.Send(const AText: string): Boolean;

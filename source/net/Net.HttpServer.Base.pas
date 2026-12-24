@@ -4143,7 +4143,9 @@ begin
     Exit;
   end;
 
-  if AIsStream and Assigned(FConnectionObj) and Assigned(FConnectionObj.FServer)
+  { the limit holds for a body in memory too: compressing one of hundreds of megabytes holds the worker for
+    seconds and a second copy of it }
+  if Assigned(FConnectionObj) and Assigned(FConnectionObj.FServer)
     and (FConnectionObj.FServer.FMaxCompressStreamSize > 0)
     and (ABodySize > FConnectionObj.FServer.FMaxCompressStreamSize) then
   begin
