@@ -9267,6 +9267,9 @@ begin
   if XML_NodeValid(LRowsNode) <> 0 then
   begin
     var LRowNode := XML_FirstChild(LRowsNode);
+    { 묶음으로 넣는다 — 필터가 켜진 데이터셋은 행마다 보기를 다시 지어, 읽는 시간이 행 수의 제곱이 된다 }
+    BeginAppendBatch;
+    try
     while XML_NodeValid(LRowNode) <> 0 do
     begin
       if (XML_NodeType(LRowNode) = XML_NODE_ELEMENT) and SameText(XmlNodeName(LRowNode), 'row') then
@@ -9323,6 +9326,9 @@ begin
       end;
 
       LRowNode := XML_NextSibling(LRowNode);
+    end;
+    finally
+      EndAppendBatch;
     end;
   end;
 end;
@@ -9596,16 +9602,22 @@ begin
 
   // rows — [{"field":value,...}...] 순회 → AppendRow (열지 않은 채로 둠)
   var LRowsArr := ARoot.A['rows'];
-  for var R := 0 to LRowsArr.Count - 1 do
-  begin
-    var LRowObj := LRowsArr.O[R];
-    var LRow := MakeDefaultRow;
-    for var F := 0 to High(FSchema) do
+  { 묶음으로 넣는다 — 필터가 켜진 데이터셋은 행마다 보기를 다시 지어, 읽는 시간이 행 수의 제곱이 된다 }
+  BeginAppendBatch;
+  try
+    for var R := 0 to LRowsArr.Count - 1 do
     begin
-      LRow[F] := ParseJsonCellValue(LRowObj, FSchema[F].Name, SchemaTypeClass(FSchema[F].DataType));
-    end;
+      var LRowObj := LRowsArr.O[R];
+      var LRow := MakeDefaultRow;
+      for var F := 0 to High(FSchema) do
+      begin
+        LRow[F] := ParseJsonCellValue(LRowObj, FSchema[F].Name, SchemaTypeClass(FSchema[F].DataType));
+      end;
 
-    AppendRow(LRow);
+      AppendRow(LRow);
+    end;
+  finally
+    EndAppendBatch;
   end;
 end;
 
@@ -9963,6 +9975,9 @@ begin
       end;
     end;
 
+    { 묶음으로 넣는다 — 필터가 켜진 데이터셋은 행마다 보기를 다시 지어, 읽는 시간이 행 수의 제곱이 된다 }
+    BeginAppendBatch;
+    try
     for var R := 1 to High(LRows) do
     begin
       var LDataRow := LRows[R];
@@ -9991,6 +10006,9 @@ begin
       end;
 
       AppendRow(LRow);
+    end;
+    finally
+      EndAppendBatch;
     end;
 
     FStore.TrimExcess;   // 적재 완료 — 기하 성장 초과 용량 회수
