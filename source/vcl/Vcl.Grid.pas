@@ -81,7 +81,7 @@ const
   ///   멤버를 추가하면 이 값도 같이 늘린다 — 구현부 <c>initialization</c> 의
   ///   <c>Assert</c> 가 안 맞으면 잡는다.
   /// </summary>
-  GRID_COLOR_COUNT = 22;
+  GRID_COLOR_COUNT = 23;
 
   /// <summary>채우기 핸들 한 변의 길이(96DPI 논리값). 실제 크기는 현재 DPI 로 스케일한다.</summary>
   FILL_HANDLE_SIZE_96 = 7;
