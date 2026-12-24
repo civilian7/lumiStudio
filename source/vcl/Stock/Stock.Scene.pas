@@ -192,6 +192,10 @@ const
   TIME_GAP = 62;
   { 자료가 없을 때의 봉 수 }
   EMPTY_BARS = 100;
+  { 두 값의 차가 값의 이 비율 아래면 같은 값으로 본다 }
+  SAME_VALUE = 1e-9;
+  { 값축에 놓는 눈금의 상한 }
+  MOST_TICKS = 200;
 
 {$REGION 'TStockScene'}
 constructor TStockScene.Create;
@@ -547,7 +551,9 @@ begin
     LHigh := 1;
   end;
 
-  if LHigh <= LLow then
+  // 끝자리만 다른 값은 같은 값이다: 값이 멈춘 종목의 이동 평균은 가격과 1e-14 쯤 어긋나고,
+  // 그 폭으로는 눈금을 셀 수 없다
+  if LHigh - LLow <= Max(Abs(LHigh), Abs(LLow)) * SAME_VALUE then
   begin
     var LRoom := Max(Abs(LHigh) * 0.01, 0.01);
     LHigh := LHigh + LRoom;
@@ -664,8 +670,14 @@ function LogTicks(ALow, AHigh: Double; ACount: Integer; const AMask: string): TA
 begin
   Result := nil;
   var LRatio := Power(AHigh / ALow, 1 / Max(1, ACount));
+  // 폭이 없으면 다음 눈금까지의 거리가 0 이라 셀 수 없다
+  if not (LRatio > 1 + SAME_VALUE) then
+  begin
+    Exit;
+  end;
+
   var LValue := ALow;
-  while LValue <= AHigh do
+  while (LValue <= AHigh) and (Length(Result) < MOST_TICKS) do
   begin
     // 다음 자리까지의 폭에 맞는 1·2·5 의 배수
     var LStep := LValue * (LRatio - 1);

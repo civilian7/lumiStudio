@@ -14,12 +14,97 @@ uses
 /// 점 수가 충분히 적으면(2×열 이하) 원본 복사본을 반환. 첫·끝 점은 항상 보존.</summary>
 function DecimateMinMax(const APts: TArray<TPointF>; ATargetColumns: Integer): TArray<TPointF>;
 
+/// <summary>가로 px 하나에 든 점들을 첫 점·가장 낮은 점·가장 높은 점·끝 점만 남긴다. 그림은 같고 점만 준다.</summary>
+/// <returns>줄인 점. 선이 가로로 되돌아가거나 자리를 알 수 없는 점(NaN)이 있으면 nil — 그대로 그려야 한다.</returns>
+function ThinByColumn(const APoints: TArray<TPointF>): TArray<TPointF>;
+
 implementation
 
 {$REGION 'uses'}
 uses
   System.Math;
 {$ENDREGION}
+
+const
+  // 자리가 이보다 멀면 px 번호로 바꿀 수 없다(Floor 가 Integer 밖으로 나간다)
+  FARTHEST = 1000000;
+
+function ThinByColumn(const APoints: TArray<TPointF>): TArray<TPointF>;
+begin
+  Result := nil;
+  var LCount := Length(APoints);
+  if LCount = 0 then
+  begin
+    Exit;
+  end;
+
+  for var I := 0 to LCount - 1 do
+  begin
+    if IsNan(APoints[I].X) or IsNan(APoints[I].Y) then
+    begin
+      Exit;
+    end;
+  end;
+
+  var LIsRising := APoints[LCount - 1].X >= APoints[0].X;
+  var LThinned: TArray<TPointF>;
+  SetLength(LThinned, LCount);
+  var LUsed := 0;
+  var LFrom := 0;
+  while LFrom < LCount do
+  begin
+    var LColumn := Floor(EnsureRange(APoints[LFrom].X, -FARTHEST, FARTHEST));
+    var LLowest := LFrom;
+    var LHighest := LFrom;
+    var LTo := LFrom;
+    while (LTo + 1 < LCount) and (Floor(EnsureRange(APoints[LTo + 1].X, -FARTHEST, FARTHEST)) = LColumn) do
+    begin
+      Inc(LTo);
+      if APoints[LTo].Y < APoints[LLowest].Y then
+      begin
+        LLowest := LTo;
+      end;
+
+      if APoints[LTo].Y > APoints[LHighest].Y then
+      begin
+        LHighest := LTo;
+      end;
+    end;
+
+    // 다음 px 가 가던 쪽이 아니면 되돌아가는 선이다
+    if (LTo + 1 < LCount) and ((APoints[LTo + 1].X > APoints[LTo].X) <> LIsRising) then
+    begin
+      Exit;
+    end;
+
+    var LFirstPeak := Min(LLowest, LHighest);
+    var LSecondPeak := Max(LLowest, LHighest);
+    LThinned[LUsed] := APoints[LFrom];
+    Inc(LUsed);
+    if LFirstPeak > LFrom then
+    begin
+      LThinned[LUsed] := APoints[LFirstPeak];
+      Inc(LUsed);
+    end;
+
+    if LSecondPeak > LFirstPeak then
+    begin
+      LThinned[LUsed] := APoints[LSecondPeak];
+      Inc(LUsed);
+    end;
+
+    if LTo > LSecondPeak then
+    begin
+      LThinned[LUsed] := APoints[LTo];
+      Inc(LUsed);
+    end;
+
+    LFrom := LTo + 1;
+  end;
+
+  SetLength(LThinned, LUsed);
+  Result := LThinned;
+end;
 
 function DecimateMinMax(const APts: TArray<TPointF>; ATargetColumns: Integer): TArray<TPointF>;
 begin

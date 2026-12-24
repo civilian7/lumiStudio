@@ -142,6 +142,10 @@ begin
   end;
 end;
 
+const
+  // 점이 plot 너비(px)의 이 배수를 넘으면 px 마다 솎는다
+  CROWDED = 4;
+
 {$REGION 'TChartScatterRenderer'}
 procedure TChartScatterRenderer.Render(const ATrace: TChartTrace; const ACtx: TChartRenderContext;
   const ACanvas: TCanvasBase);
@@ -158,6 +162,15 @@ procedure TChartScatterRenderer.Render(const ATrace: TChartTrace; const ACtx: TC
     if ATrace.Decimate then
     begin
       LDraw := DecimateMinMax(LDraw, Round(ACtx.PlotRect.Width));
+    end
+    else if ACount > ACtx.PlotRect.Width * CROWDED then
+    begin
+      // px 하나에 점이 여럿이면 그 px 의 처음·끝·위아래 끝만 그려도 같은 그림이다(100만 점이 12초 → 0.1초)
+      var LThinned := ThinByColumn(LDraw);
+      if LThinned <> nil then
+      begin
+        LDraw := LThinned;
+      end;
     end;
 
     // 계단식(step) — 각 구간에 수평/수직 꺾임점 삽입.
