@@ -385,6 +385,7 @@ LumiGenogram.Templates.SLumiGnTplNmStep=
 LumiGenogram.Templates.SLumiGnTplNmThreeGenSibship=
 Reporting.Data.SReportJsonRoot=Report data must be a JSON object or array
 Reporting.Engine.SReportFontReplaced=The font "%s" is missing or not TrueType; "%s" is used instead
+Reporting.Engine.SReportFormDepth=Forms call forms too deeply: %s
 Reporting.Engine.SReportImageBad=Cannot read the picture: %s
 Reporting.Engine.SReportItemError=%s: %s
 Reporting.Engine.SReportNoBarcodes=Barcodes were not drawn: the program has no barcode library
@@ -410,6 +411,10 @@ Reporting.Model.SReportBadLink=Not of the form "column=column of the row above":
 Reporting.Model.SReportBadValue=Not a valid value: %s
 Reporting.Model.SReportBandPlace=A %s band cannot be here
 Reporting.Model.SReportDuplicate=The name is used twice: %s
+Reporting.Model.SReportFormBadValue=Not in the form "name=expression": %s
+Reporting.Model.SReportFormNoBand=The form %s has no band named %s
+Reporting.Model.SReportFormNoSource=The form has no source
+Reporting.Model.SReportFormNotRead=The form could not be read: %s (%s)
 Reporting.Model.SReportMargins=The margins are larger than the paper
 Reporting.Model.SReportNewer=The template is of a newer version: %d
 Reporting.Model.SReportNoExpression=The groupHeader band has no expression
@@ -2381,6 +2386,7 @@ Vcl.ReportDesigner.SDesignerDiscard=Discard the changes?
 Vcl.ReportDesigner.SDesignerEdit=Edit...
 Vcl.ReportDesigner.SDesignerFields=Choose Fields
 Vcl.ReportDesigner.SDesignerFilter=Report templates (*.lumireport)|*.lumireport|All files (*.*)|*.*
+Vcl.ReportDesigner.SDesignerForm=Shared form
 Vcl.ReportDesigner.SDesignerImage=Picture
 Vcl.ReportDesigner.SDesignerLine=Line
 Vcl.ReportDesigner.SDesignerMerge=Merge cells

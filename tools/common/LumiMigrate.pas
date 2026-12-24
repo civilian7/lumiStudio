@@ -139,6 +139,8 @@ type
     Base: string;
     { the components' classes in the form file, '' for one that is not there, and Delphi's }
     Fields, Classes: TDictionary<string, string>;
+    { a menu's items by their names, and the menu each is in }
+    Items: TDictionary<string, string>;
     { those with a Style }
     Styled: TDictionary<string, Boolean>;
     constructor Create(const AClassName, ABase: string);
@@ -733,7 +735,8 @@ begin
         Exit;
       end;
       Result.Rule := FRules.O['classes'].O[Key];
-      if (Result.Rule.S['adapter'] <> '') and (Result.Adapter = '') and not Result.Own then
+      { one with a source is what its descendants are on as well }
+      if (Result.Rule.S['adapter'] <> '') and (Result.Adapter = '') and (not Result.Own or Result.Rule.B['source']) then
       begin
         { it is declared by the project from now on, in the unit of the adapters }
         if not Result.Rule.B['source'] then
@@ -834,7 +837,10 @@ begin
   begin
     var Found := Resolve(Item.Name);
     { those a person would do by hand: they can wait in a stand-in, unless the platform has a class of that name }
-    var IsByHand := ((Found.State = 'by hand') or (Found.State = 'none')) and not IsIn(Item.Name, ['TMenuItem']) and AIsFree(Item.Name);
+    { an item of a menu is the platform's own }
+    if SameText(Item.Name, 'TMenuItem') then
+      Continue;
+    var IsByHand := ((Found.State = 'by hand') or (Found.State = 'none')) and AIsFree(Item.Name);
     if (not IsByHand and (Found.State <> 'unknown')) or (AProjectClasses.IndexOf(Item.Name) >= 0) then
       Continue;
     { a class of the project on one without a source: that one. On Delphi's bare controls it draws itself: the class }
@@ -1985,6 +1991,7 @@ begin
   Base := ABase;
   Fields := TDictionary<string, string>.Create;
   Classes := TDictionary<string, string>.Create;
+  Items := TDictionary<string, string>.Create;
   Styled := TDictionary<string, Boolean>.Create;
 end;
 
@@ -1992,6 +1999,7 @@ destructor TFormFacts.Destroy;
 begin
   Fields.Free;
   Classes.Free;
+  Items.Free;
   Styled.Free;
   inherited;
 end;
@@ -2003,6 +2011,13 @@ begin
   begin
     if Child.Name <> '' then
     begin
+      if SameText(Child.TypeName, 'TMenuItem') then
+      begin
+        var Menu: string;
+        if not AFacts.Items.TryGetValue(LowerCase(AObject.Name), Menu) then
+          Menu := AObject.Name;
+        AFacts.Items.AddOrSetValue(LowerCase(Child.Name), Menu);
+      end;
       AFacts.Fields.AddOrSetValue(LowerCase(Child.Name), '');
       AFacts.Classes.AddOrSetValue(LowerCase(Child.Name), Child.TypeName);
     end;

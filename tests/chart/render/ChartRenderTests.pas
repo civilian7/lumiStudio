@@ -123,6 +123,7 @@ type
     procedure DateTicks_ByTheWeek;
     procedure Svg_TextSitsOnItsBaseline;
     procedure HorizontalAxes_ChangeSides;
+    procedure Legend_AboveTheAxisAtTheTop;
     procedure Panes_ShareTheirAcross;
     procedure Panes_TheirSplitter;
     procedure Line_ManyPointsAreThinnedByThePixel;
@@ -1277,6 +1278,19 @@ begin
   AssertTrue('turned about its anchor', Pos('rotate(-45 100 50)', LSvg) > 0);
 end;
 
+{ the legend stands above the axis that is at the top, whichever of the two it is }
+procedure TChartRenderTests.Legend_AboveTheAxisAtTheTop;
+begin
+  FFigure.AddScatter([0, 500], [1, 2], 'People');
+  FFigure.Layout.XAxis.Position := cpapTop;
+  Draw;
+
+  var LName := FCanvas.Texts[FCanvas.Find('People')];
+  var LNumber := FCanvas.Texts[FCanvas.Find('500')];
+  AssertTrue('the number is above the plot', LNumber.Y < FInfo.PlotRect.Top);
+  AssertTrue('the name is above the number', LName.Y + LName.Size.cy <= LNumber.Y);
+end;
+
 procedure TChartRenderTests.HorizontalAxes_ChangeSides;
 begin
   for var LAtTop in [False, True] do
@@ -1520,15 +1534,17 @@ begin
   AssertEquals('from the close', 60, FCanvas.Rects[0].Top, 0.01);
   AssertEquals('to the open', 80, FCanvas.Rects[0].Bottom, 0.01);
   AssertEquals('ten wide', 10, FCanvas.Rects[0].Width, 0.01);
-  AssertEquals('a wick above and one below', 2, Length(FCanvas.Lines));
-  AssertEquals('the upper wick stops at the body', 60, FCanvas.Lines[0].ToPoint.Y, 0.01);
-  AssertEquals('the lower one starts at it', 80, FCanvas.Lines[1].FromPoint.Y, 0.01);
+  AssertEquals('one wick from the high to the low, under the body', 1, Length(FCanvas.Lines));
+  AssertEquals('from the high', 40, FCanvas.Lines[0].FromPoint.Y, 0.01);
+  AssertEquals('to the low', 120, FCanvas.Lines[0].ToPoint.Y, 0.01);
   AssertEquals('the color of a rise', IntToHex(LLook.UpColor.Value, 8), IntToHex(FCanvas.Lines[0].Color.Value, 8));
 
   LLook.IsUpFilled := False;
   Paint(5, 80, 40, 120, 60, True);
   AssertEquals('a hollow body is not filled', 0, Length(FCanvas.Rects));
   AssertEquals('and its wicks stay out of it', 2, Length(FCanvas.Lines));
+  AssertEquals('the upper wick stops at the body', 60, FCanvas.Lines[0].ToPoint.Y, 0.01);
+  AssertEquals('the lower one starts at it', 80, FCanvas.Lines[1].FromPoint.Y, 0.01);
 
   Paint(5, 70, 70, 70, 70, False);
   AssertEquals('prices that did not move: a body one px tall', 1, FCanvas.Rects[0].Height, 0.01);

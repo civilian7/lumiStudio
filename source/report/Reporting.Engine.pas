@@ -115,6 +115,12 @@ type
     Breaks: TArray<Double>;
   end;
 
+  TFormFrame = record
+    Document: TReportDocument;
+    Names: TArray<string>;
+    Values: TArray<Variant>;
+  end;
+
   TBandImage = class
   public
     Height: Double;
@@ -193,7 +199,11 @@ type
     FTableBands: TObjectDictionary<TReportTableItem, TReportBand>;
     { drawn already, by what they show: a second run for TotalPages, a header repeated }
     FCharts: TDictionary<string, TBytes>;
+    { the forms being drawn, the innermost last: where their styles and files are, the names they were given }
+    FForms: TArray<TFormFrame>;
 
+    function StyleOf(const AStyleName: string): TReportStyle;
+    function BuildForm(AItem: TReportFormItem): TBandImage;
     function ExpressionOf(const ASource: string): TReportExpression;
     function TemplateOf(const ASource: string): TReportTextTemplate;
     function IsTrue(const ASource: string): Boolean;
@@ -315,6 +325,7 @@ resourcestring
   SReportNoRoom = '쪽에 내용을 둘 자리가 없습니다. 여백, 머리글, 바닥글의 높이를 확인하십시오';
   SReportNoScript = '리포트에 스크립트가 있지만 이 프로그램에는 스크립트 엔진이 없습니다';
   SReportItemError = '%s: %s';
+  SReportFormDepth = '서식이 서식을 너무 깊이 부릅니다: %s';
   SReportFontReplaced = '글꼴 "%s" 이(가) 없거나 TrueType 이 아니어서 "%s" 으로 바꾸었습니다';
   SReportImageBad = '그림을 읽을 수 없습니다: %s';
   SReportNoCharts = '차트 라이브러리가 연결되지 않아 차트를 그리지 않았습니다';
@@ -809,6 +820,14 @@ begin
     end;
   end;
 
+  for var I := High(FForms) downto 0 do
+    for var J := 0 to High(FForms[I].Names) do
+      if SameText(FForms[I].Names[J], AName) then
+      begin
+        AValue := FForms[I].Values[J];
+        Exit(True);
+      end;
+
   for var I := High(FContexts) downto 0 do
     if FieldOf(FContexts[I], AName, AValue) then
       Exit(True);
@@ -1187,12 +1206,24 @@ begin
   end;
 end;
 
+{ a form's own styles before the report's }
+function TReportEngine.StyleOf(const AStyleName: string): TReportStyle;
+begin
+  for var I := High(FForms) downto 0 do
+  begin
+    Result := FForms[I].Document.FindStyle(AStyleName);
+    if Result <> nil then
+      Exit;
+  end;
+  Result := FDocument.FindStyle(AStyleName);
+end;
+
 function TReportEngine.LookOf(AItem: TReportItem): TTextLook;
 begin
   Result := DocumentLook;
   if AItem is TReportTextItem then
   begin
-    var Shared := FDocument.FindStyle(TReportTextItem(AItem).Style);
+    var Shared := StyleOf(TReportTextItem(AItem).Style);
     if Shared <> nil then
       ApplyStyle(Result, Shared);
   end;
@@ -1425,7 +1456,8 @@ begin
     else if AItem.Data <> '' then
       Bytes := ReportValueToBytes(AItem.Data)
     else if AItem.FileName <> '' then
-      Bytes := TFile.ReadAllBytes(TPath.Combine(FDocument.BaseFolder, AItem.FileName));
+      Bytes := TFile.ReadAllBytes(TPath.Combine((if FForms <> nil then FForms[High(FForms)].Document else
+        FDocument).BaseFolder, AItem.FileName));
   except
     on Error: Exception do
       FPages.Warnings.Add(SRes(@SReportImageBad, [Error.Message]));
@@ -2031,7 +2063,7 @@ begin
         if (Row.Kind = rkData) and Odd(ANumber) then
           Looks[I].Fill := ReportColorOf(AItem.AlternateFill, Looks[I].Fill);
         ApplyStyle(Looks[I], Row);
-        var Shared := FDocument.FindStyle(Cell.Style);
+        var Shared := StyleOf(Cell.Style);
         if Shared <> nil then
           ApplyStyle(Looks[I], Shared);
         ApplyStyle(Looks[I], Cell);
@@ -2277,6 +2309,46 @@ begin
   end;
 end;
 
+{ nil in the designer when the form is not there: the item says its file instead }
+function TReportEngine.BuildForm(AItem: TReportFormItem): TBandImage;
+const
+  MaxDepth = 8;
+begin
+  var Owner := if FForms <> nil then FForms[High(FForms)].Document else FDocument;
+  var Frame: TFormFrame;
+  var Problem: string;
+  var Band := Owner.FormBand(AItem, Frame.Document, Problem);
+  if (Band <> nil) and (Length(FForms) >= MaxDepth) then
+  begin
+    Band := nil;
+    Problem := SRes(@SReportFormDepth, [AItem.Source]);
+  end;
+  if Band = nil then
+  begin
+    if FDesigning then
+      Exit(nil);
+    raise EReportEngine.Create(Problem);
+  end;
+
+  { given by this report, so read before the form's frame is there }
+  if not FDesigning then
+    for var Line in AItem.Values do
+    begin
+      var ValueName, ValueExpression: string;
+      if not TReportFormItem.SplitValue(Line, ValueName, ValueExpression) then
+        Continue;
+      Frame.Names := Frame.Names + [ValueName];
+      Frame.Values := Frame.Values + [ExpressionOf(ValueExpression).Evaluate(Self)];
+    end;
+
+  FForms := FForms + [Frame];
+  try
+    Result := BuildBand(Band, AItem.Width);
+  finally
+    SetLength(FForms, Length(FForms) - 1);
+  end;
+end;
+
 function TReportEngine.BuildBand(ABand: TReportBand; AWidth: Double): TBandImage;
 type
   TItemPlace = record
@@ -2291,7 +2363,9 @@ type
 begin
   Result := TBandImage.Create;
   var PrintingBefore := FPrinting;
-  FPrinting := ABand;
+  { a form's band is no band of this report: its totals are those of the band it is drawn in }
+  if FForms = nil then
+    FPrinting := ABand;
   var Places: TArray<TItemPlace>;
   SetLength(Places, ABand.Items.Count);
   try
@@ -2367,6 +2441,12 @@ begin
         begin
           Places[ItemIndex].Table := BuildTable(TReportTableItem(Item));
           Places[ItemIndex].Height := Places[ItemIndex].Table.Height;
+        end
+        else if (Item is TReportFormItem) and Places[ItemIndex].Shown then
+        begin
+          Places[ItemIndex].Table := BuildForm(TReportFormItem(Item));
+          if Places[ItemIndex].Table <> nil then
+            Places[ItemIndex].Height := Places[ItemIndex].Table.Height;
         end;
       except
         on Error: Exception do
@@ -2452,6 +2532,11 @@ begin
         AddBox(Result, Item, Bounds, LookOf(Item));
         AddCaption(Result, Item, Bounds, Format('%s: %s / %s = %s', [CrossTab.Table, CrossTab.RowFields.CommaText,
           CrossTab.ColumnFields.CommaText, CrossTab.Value]));
+      end
+      else if (Item is TReportFormItem) and (Places[I].Table = nil) then
+      begin
+        AddBox(Result, Item, Bounds, LookOf(Item));
+        AddCaption(Result, Item, Bounds, TReportFormItem(Item).Source);
       end
       else if Places[I].Table <> nil then
       begin
@@ -3455,7 +3540,7 @@ end;
 {$ENDREGION}
 
 var
-  ReportingEngineResStrings: array[0..8] of TResStringItem;
+  ReportingEngineResStrings: array[0..9] of TResStringItem;
 
 initialization
   ReportingEngineResStrings[0].Res := @SReportNoSuchTable; ReportingEngineResStrings[0].Name := 'SReportNoSuchTable';
@@ -3467,6 +3552,7 @@ initialization
   ReportingEngineResStrings[6].Res := @SReportNoBarcodes; ReportingEngineResStrings[6].Name := 'SReportNoBarcodes';
   ReportingEngineResStrings[7].Res := @SReportNoCharts; ReportingEngineResStrings[7].Name := 'SReportNoCharts';
   ReportingEngineResStrings[8].Res := @SReportNoScript; ReportingEngineResStrings[8].Name := 'SReportNoScript';
+  ReportingEngineResStrings[9].Res := @SReportFormDepth; ReportingEngineResStrings[9].Name := 'SReportFormDepth';
   RegisterLangStrings('Reporting.Engine', ReportingEngineResStrings);
 
 finalization

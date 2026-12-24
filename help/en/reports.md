@@ -133,6 +133,34 @@ A `chart` item draws the rows of the data. Rows of one `category` are put togeth
 
 A chart draws all of its data, so it usually goes on the `title` or `summary` band; on a `data` band it comes once for each row. Print, PDF and Excel get it as a 300 dpi picture; a very large chart gets a lower resolution.
 
+## Shared forms
+
+A `form` item draws one band of another template in its place. A company heading or an approval box is kept in one file and many reports use it.
+
+```text
+{"type": "form", "left": 120, "top": 0, "width": 60, "source": "common.lumireport", "band": "approval",
+  "values": ["drafter=[writer]"]}
+```
+
+| Property | |
+|---|---|
+| `source` | The template file that holds the form. It is looked for in this template's folder |
+| `band` | The `name` of the band to draw. Empty means the first band |
+| `values` | Values handed to the form, one `name=expression` a line |
+
+Expressions inside the form read this report's fields and parameters. A name given in `values` comes first. Styles are looked for in the form's template first, and image files in the form template's folder. The item takes the height of the form's band. The `script` of the form's template is not run.
+
+A `TReport` that keeps its template in the form looks for forms in the program's folder. Where forms are not files, `OnLoadForm` gives the template's text.
+
+```pascal
+procedure TMainForm.Report1LoadForm(ASender: TObject; const ASource: string; var AText: string;
+  var AHandled: Boolean);
+begin
+  AText := Forms.TemplateOf(ASource);
+  AHandled := True;
+end;
+```
+
 ## Saving to Excel
 
 Cells get values, not texts: numbers and dates are kept with their format, so Excel can calculate with them. All pages go on one sheet, with the headers that every page repeats written once. Pass `xsPages` for a sheet for each page.

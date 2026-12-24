@@ -232,7 +232,9 @@ type
   end;
 
 { True: ATemplate is the edited one. An empty template starts with a header, a data band and a footer }
-function EditReportTemplate(var ATemplate: string; const ALoader: TReportDataLoader = nil): Boolean;
+{ AFolder: where the template's forms and images are }
+function EditReportTemplate(var ATemplate: string; const ALoader: TReportDataLoader = nil;
+  const AFolder: string = ''): Boolean;
 { the report's own template, with its data }
 function DesignReport(AReport: TReport): Boolean;
 
@@ -279,6 +281,7 @@ resourcestring
   SDesignerCheck = '체크';
   SDesignerCrossTab = '교차표';
   SDesignerChart = '차트';
+  SDesignerForm = '공통 서식';
   SDesignerTable = '표';
   SDesignerMerge = '셀 병합';
   SDesignerSplit = '셀 나누기';
@@ -1638,6 +1641,7 @@ begin
   AddInsertButton(Bar, 'table', SRes(@SDesignerTable), TReportTableItem);
   AddInsertButton(Bar, 'grid', SRes(@SDesignerCrossTab), TReportCrossTabItem);
   AddInsertButton(Bar, 'chart', SRes(@SDesignerChart), TReportChartItem);
+  AddInsertButton(Bar, 'file-template', SRes(@SDesignerForm), TReportFormItem);
 
   var Bands := Bar.AddDropdown(SRes(@SDesignerBand));
   for var Kind := Low(TReportBandKind) to High(TReportBandKind) do
@@ -2607,6 +2611,7 @@ begin
       var Read := TReportDocument.Create;
       try
         Read.LoadFromFile(Dialog.FileName);
+        FDocument.BaseFolder := Read.BaseFolder;
         FUndo.Add(FCurrent);
         FRedo.Clear;
         Restore(Read.ToText);
@@ -2665,10 +2670,11 @@ begin
 end;
 {$ENDREGION}
 
-function EditReportTemplate(var ATemplate: string; const ALoader: TReportDataLoader): Boolean;
+function EditReportTemplate(var ATemplate: string; const ALoader: TReportDataLoader; const AFolder: string): Boolean;
 begin
   var Designer := TReportDesignerForm.CreateNew(nil);
   try
+    Designer.FDocument.BaseFolder := AFolder;
     Designer.Open(ATemplate, ALoader);
     repeat
       Result := Designer.ShowModal = mrOk;
@@ -2697,13 +2703,13 @@ begin
     function(ADocument: TReportDocument): TReportData
     begin
       Result := AReport.CreateData(ADocument);
-    end);
+    end, AReport.FormFolder);
   if Result then
     AReport.Template.Text := Text;
 end;
 
 var
-  ReportDesignerResStrings: array[0..67] of TResStringItem;
+  ReportDesignerResStrings: array[0..68] of TResStringItem;
 
 initialization
   ReportDesignerResStrings[0].Res := @SDesignerCaption; ReportDesignerResStrings[0].Name := 'SDesignerCaption';
@@ -2774,6 +2780,7 @@ initialization
   ReportDesignerResStrings[65].Res := @SDesignerRowSelect; ReportDesignerResStrings[65].Name := 'SDesignerRowSelect';
   ReportDesignerResStrings[66].Res := @SDesignerFields; ReportDesignerResStrings[66].Name := 'SDesignerFields';
   ReportDesignerResStrings[67].Res := @SDesignerChart; ReportDesignerResStrings[67].Name := 'SDesignerChart';
+  ReportDesignerResStrings[68].Res := @SDesignerForm; ReportDesignerResStrings[68].Name := 'SDesignerForm';
   RegisterLangStrings('Vcl.ReportDesigner', ReportDesignerResStrings);
 
 finalization
