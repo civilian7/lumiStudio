@@ -641,6 +641,8 @@ type
     function  UnpackVariantValues(const AValues: Variant): TArray<Variant>;
     procedure RebuildVisibleAfterAppend(ARawRowIdx: Integer);
     procedure ApplyFilter;
+    { a TFilterExpr (the type is the implementation's) }
+    function CreateFilterExpr(const AText: string): TObject;
     procedure ApplySort;
     procedure ResetVisible;
     // MasterFields(세미콜론 구분) 각 이름을 디테일 스키마(FSchema)에서 찾아 인덱스 배열로 변환한다.
@@ -5696,8 +5698,13 @@ begin
           //   (FMasterFilterActive/FRangeActive 누락 시 편집으로 매칭 밖이 된 행이 뷰에 잔존)
           // 정렬만 걸려 있고 정렬 키 값이 그대로면 행의 자리도 그대로다 — 뷰를 다시 짓지 않는다
           //   (행마다 정렬 전체를 다시 하면 정렬된 데이터셋을 돌며 고치는 일이 행 수의 제곱이 된다).
-          var LPlaceKept := (Length(FSortKeys) > 0) and not Filtered and (FStatusFilter = [])
+          // Filter 글만 걸려 있으면(OnFilterRecord 없음) 고친 행 하나만 다시 본다 — 그대로 맞으면 자리 그대로,
+          //   벗어났으면 그 행만 뷰에서 뺀다. 전에는 행마다 전체를 다시 걸렀다.
+          var LTextFilter := Filtered and not Assigned(OnFilterRecord) and (Trim(Filter) <> '');
+          var LPlaceKept := ((Length(FSortKeys) > 0) or LTextFilter)
+            and (LTextFilter or not Filtered) and not Assigned(OnFilterRecord) and (FStatusFilter = [])
             and not FMasterFilterActive and not FRangeActive;
+          var LLeftView := False;
           if LPlaceKept then
           begin
             for var K := 0 to High(FSortKeys) do
@@ -5711,6 +5718,25 @@ begin
             end;
           end;
 
+          if LPlaceKept and LTextFilter then
+          begin
+            var LFilterExpr := TFilterExpr(CreateFilterExpr(Trim(Filter)));
+            try
+              LLeftView := not LFilterExpr.Evaluate(FStore, LRawIdx);
+            finally
+              LFilterExpr.Free;
+            end;
+          end;
+
+          if LPlaceKept and LLeftView then
+          begin
+            FVisible.Delete(FCurrentRecord);
+            if FCurrentRecord >= FVisible.Count then
+            begin
+              FCurrentRecord := FVisible.Count - 1;
+            end;
+          end
+          else
           if LPlaceKept then
           begin
             { 자리 그대로 }
@@ -7499,6 +7525,27 @@ begin
   end;
 end;
 
+{ Filter 글의 식 — ApplyFilter 와 편집 뒤 한 행만 다시 보는 InternalPost 가 같이 쓴다 }
+function TCustomMemoryDataSet.CreateFilterExpr(const AText: string): TObject;
+begin
+  Result := TFilterExpr.Create(AText, FilterOptions,
+    function(AName: string): Integer
+    begin
+      Result := FindFieldIndex(AName);
+    end,
+    function(AIdx: Integer): TFieldType
+    begin
+      if (AIdx >= 0) and (AIdx < Length(FSchema)) then
+      begin
+        Result := FSchema[AIdx].DataType;
+      end
+      else
+      begin
+        Result := ftUnknown;
+      end;
+    end);
+end;
+
 procedure TCustomMemoryDataSet.ApplyFilter;
 var
   LRawIdx: Integer;
@@ -7533,22 +7580,7 @@ begin
   LExpr := nil;
   if LText <> '' then
   begin
-    LExpr := TFilterExpr.Create(LText, FilterOptions,
-      function(AName: string): Integer
-      begin
-        Result := FindFieldIndex(AName);
-      end,
-      function(AIdx: Integer): TFieldType
-      begin
-        if (AIdx >= 0) and (AIdx < Length(FSchema)) then
-        begin
-          Result := FSchema[AIdx].DataType;
-        end
-        else
-        begin
-          Result := ftUnknown;
-        end;
-      end);
+    LExpr := TFilterExpr(CreateFilterExpr(LText));
   end;
 
   try
