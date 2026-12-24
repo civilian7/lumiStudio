@@ -2111,6 +2111,22 @@ begin
   end;
 end;
 
+function MenuProxyAction(ACtx: TShellHostContext; const ACommand: string; const AClick: TNotifyProc): TProc;
+begin
+  Result :=
+    procedure
+    begin
+      if ACommand <> '' then
+      begin
+        ACtx.ExecuteCommand(ACommand, nil);
+      end
+      else
+      begin
+        AClick(nil);
+      end;
+    end;
+end;
+
 procedure TShellPaletteService.AddMenuProxies(AItems: TMenuItems; const APath: string);
 begin
   { 주의: 항목마다 펼치기 직전 훅(DoUpdate)을 먼저 부른다 — 상태가 지금 값이 되고, 펼칠 때 짓는 하위 메뉴(서버 메뉴의
@@ -2151,18 +2167,9 @@ begin
     end;
 
     var LName := Format('%s%d', [MENU_PREFIX, Length(FManager.Names)]);
-    var LProxy := FManager.Add(LName, '', '',
-      procedure
-      begin
-        if LCommand <> '' then
-        begin
-          LCtx.ExecuteCommand(LCommand, nil);
-        end
-        else
-        begin
-          LClick(nil);
-        end;
-      end, False);
+    { 주의: 실행 함수는 값을 인자로 받는 다른 함수에서 만든다 — 반복 본문의 인라인 var 는 그 호출의 익명 함수가 모두 함께
+      쓰므로, 여기서 바로 만들면 한 메뉴의 대리 항목이 전부 마지막 항목의 명령을 실행했다. }
+    var LProxy := FManager.Add(LName, '', '', MenuProxyAction(LCtx, LCommand, LClick), False);
     LProxy.Caption := LPath;
     LProxy.Enabled := LItem.Enabled;
   end;

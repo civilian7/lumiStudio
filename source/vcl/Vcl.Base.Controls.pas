@@ -369,6 +369,8 @@ type
     FFocused: TControl;
     FHover: TControl;
     FCapture: TControl;
+    { the control an input message is being given to: nil when it is freed meanwhile (by its own handler) }
+    FInputTarget: TControl;
     FPaintPosted: Boolean;
     FTrackingLeave: Boolean;
     FDesigner: TDesigner;
@@ -584,6 +586,7 @@ begin
       if W.FFocused = Self then W.FFocused := nil;
       if W.FHover = Self then W.FHover := nil;
       if W.FCapture = Self then W.FCapture := nil;
+      if W.FInputTarget = Self then W.FInputTarget := nil;
     end
     else if Assigned(GWinControls) then
       { freed out of any window (taken out first, then freed): any window may still name it }
@@ -593,6 +596,7 @@ begin
         if W.FFocused = Self then W.FFocused := nil;
         if W.FHover = Self then W.FHover := nil;
         if W.FCapture = Self then W.FCapture := nil;
+        if W.FInputTarget = Self then W.FInputTarget := nil;
       end;
     if Assigned(FAutomationProvider) and Assigned(AutomationNotify) then
       AutomationNotify(Self, anGone);
@@ -2238,9 +2242,13 @@ begin
           if (Button = mbLeft) and C.FocusOnClick and C.CanFocus then C.SetFocus;
           FCapture := C;
           SetCapture(FHandle);
+          { a handler may free the control it is called for (an editor that closes itself): then no more of it }
+          FInputTarget := C;
           if Assigned(C.FOnMouseDown) then
             C.FOnMouseDown(C, Button, ShiftState, LX, LY);
-          C.MouseButtonDown(Button, LX, LY, ShiftState);
+          if FInputTarget = C then
+            C.MouseButtonDown(Button, LX, LY, ShiftState);
+          FInputTarget := nil;
         end;
       end;
     WM_LBUTTONUP, WM_RBUTTONUP, WM_MBUTTONUP:
@@ -2256,9 +2264,12 @@ begin
         end;
         if C.FEnabled then
         begin
+          FInputTarget := C;
           if Assigned(C.FOnMouseUp) then
             C.FOnMouseUp(C, Button, ShiftState, LX, LY);
-          C.MouseButtonUp(Button, LX, LY, ShiftState);
+          if FInputTarget = C then
+            C.MouseButtonUp(Button, LX, LY, ShiftState);
+          FInputTarget := nil;
         end;
         { WM_CONTEXTMENU follows a right button up from DefWindowProc }
         if Button = mbRight then
@@ -2301,9 +2312,11 @@ begin
         begin
           if Assigned(FHover) then
           begin
+            { each step only while it is still there: leaving may free it (a popup that closes) }
             FHover.MouseLeave;
-            FHover.Changed;   { :hover }
-            if Assigned(FHover.FOnMouseLeave) then
+            if Assigned(FHover) then
+              FHover.Changed;   { :hover }
+            if Assigned(FHover) and Assigned(FHover.FOnMouseLeave) then
               FHover.FOnMouseLeave(FHover);
           end;
           FHover := C;
@@ -2415,11 +2428,15 @@ begin
       else if Assigned(FFocused) and not FFocused.KeyMessage(AMsg, AWParam, ALParam) then
       begin
         { a control that handles the key sets it to 0 }
+        { the key belongs to the control that had the focus when it came: a handler that moves the focus on (Enter to
+          the next field) or frees the control (an editor closing itself) ends it there - the next control got the same
+          key, or nil was called }
         var Key := Word(AWParam);
-        if Assigned(FFocused.FOnKeyDown) then
-          FFocused.FOnKeyDown(FFocused, Key, ShiftState);
-        if Key <> 0 then
-          FFocused.KeyDown(Key, ShiftState);
+        var KeyTarget := FFocused;
+        if Assigned(KeyTarget.FOnKeyDown) then
+          KeyTarget.FOnKeyDown(KeyTarget, Key, ShiftState);
+        if (Key <> 0) and (FFocused = KeyTarget) then
+          KeyTarget.KeyDown(Key, ShiftState);
       end;
     end;
     WM_SYSKEYDOWN:
@@ -2430,10 +2447,11 @@ begin
       if Assigned(FFocused) and not FFocused.KeyMessage(AMsg, AWParam, ALParam) then
       begin
         var Key := Word(AWParam);
-        if Assigned(FFocused.FOnKeyUp) then
-          FFocused.FOnKeyUp(FFocused, Key, ShiftState);
-        if Key <> 0 then
-          FFocused.KeyUp(Key, ShiftState);
+        var KeyTarget := FFocused;
+        if Assigned(KeyTarget.FOnKeyUp) then
+          KeyTarget.FOnKeyUp(KeyTarget, Key, ShiftState);
+        if (Key <> 0) and (FFocused = KeyTarget) then
+          KeyTarget.KeyUp(Key, ShiftState);
       end;
     WM_CHAR:
       { a control that takes raw key messages (an SC one) gets every character, the control ones too: its
@@ -2441,10 +2459,11 @@ begin
       if Assigned(FFocused) and not FFocused.KeyMessage(AMsg, AWParam, ALParam) and (AWParam >= 32) then
       begin
         var Pressed := Char(WideChar(AWParam));
-        if Assigned(FFocused.FOnKeyPress) then
-          FFocused.FOnKeyPress(FFocused, Pressed);
-        if Pressed <> #0 then
-          FFocused.KeyChar(WideChar(Pressed));
+        var KeyTarget := FFocused;
+        if Assigned(KeyTarget.FOnKeyPress) then
+          KeyTarget.FOnKeyPress(KeyTarget, Pressed);
+        if (Pressed <> #0) and (FFocused = KeyTarget) then
+          KeyTarget.KeyChar(WideChar(Pressed));
       end;
     WM_IME_STARTCOMPOSITION, WM_IME_COMPOSITION, WM_IME_ENDCOMPOSITION:
       { the focused control without a window of its own composes in place (SC's edits, the code editor):

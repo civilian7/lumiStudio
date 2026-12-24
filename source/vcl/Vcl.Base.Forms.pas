@@ -417,6 +417,7 @@ type
     function RunTask(const AName: string; const AArgs: TStringArray): Integer;
     { one message through OnMessage, translation and dispatch; False: WM_QUIT }
     function HandleOne(var M: MSG): Boolean;
+    function DispatchOne(var M: MSG): Boolean;
     procedure Idle;
   public
     destructor Destroy; override;
@@ -2529,7 +2530,23 @@ begin
   FTerminated := True;
 end;
 
+{ One message, and what it raises goes to HandleException (Delphi's HandleMessage): only a form's own window
+  procedure caught exceptions, so one raised in a timer, in a control's utility window, in OnMessage or in a queued
+  procedure went through Run and ended the program (in a modal loop, closed the dialog). }
 function TApplication.HandleOne(var M: MSG): Boolean;
+begin
+  try
+    Result := DispatchOne(M);
+  except
+    on E: Exception do
+    begin
+      Result := True;
+      HandleException(E);
+    end;
+  end;
+end;
+
+function TApplication.DispatchOne(var M: MSG): Boolean;
 begin
   Result := M.message <> WM_QUIT;
   if not Result then
@@ -2583,7 +2600,12 @@ begin
       FTerminated := True;
   end
   else
-    Idle;
+    try
+      Idle;
+    except
+      on E: Exception do
+        HandleException(E);
+    end;
 end;
 
 procedure TApplication.Terminate;
@@ -2602,7 +2624,12 @@ begin
       FTerminated := True;
       Exit;
     end;
-  CheckSynchronize;
+  try
+    CheckSynchronize;
+  except
+    on E: Exception do
+      HandleException(E);
+  end;
 end;
 
 function TApplication.PumpUntil(const AUntil: TFunc<Boolean>; ATimeoutMs: Cardinal): Boolean;
