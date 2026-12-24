@@ -43,6 +43,9 @@ type
     function IsFound: Boolean;
   end;
 
+  { the reader pressed an item or a cell with a Target }
+  TReportLinkEvent = procedure(ASender: TObject; const ATarget: string) of object;
+
   { the pages alone. TReportViewer has one; it can be used without the bar }
   TReportPageView = class(TScrollControl)
   strict private
@@ -59,7 +62,9 @@ type
     FDragScroll: TPoint;
     FOnPageChange: TNotifyEvent;
     FOnZoomChange: TNotifyEvent;
+    FOnLinkClick: TReportLinkEvent;
     procedure Arrange;
+    function LinkUnder(AX, AY: Integer; out ALink: TReportLink): Boolean;
     function UnitsPerMm: Double;
     function PageCount: Integer;
     function PageRect(APage: Integer): TRect;
@@ -97,6 +102,7 @@ type
     property ZoomMode: TReportZoomMode read FZoomMode write SetZoomMode;
     property OnPageChange: TNotifyEvent read FOnPageChange write FOnPageChange;
     property OnZoomChange: TNotifyEvent read FOnZoomChange write FOnZoomChange;
+    property OnLinkClick: TReportLinkEvent read FOnLinkClick write FOnLinkClick;
   end;
 
   { the pages small, one under the other; a press goes to one }
@@ -153,6 +159,9 @@ type
     FShowToolBar: Boolean;
     FConfirmPrinter: Boolean;
     FOnPageChange: TNotifyEvent;
+    FOnLinkClick: TReportLinkEvent;
+    procedure SetOnLinkClick(AValue: TReportLinkEvent);
+    procedure ViewLinkClick(ASender: TObject; const ATarget: string);
     procedure Arrange;
     procedure BuildBar;
     procedure FillBar;
@@ -232,6 +241,8 @@ type
     property TabOrder;
     property Visible;
     property OnPageChange: TNotifyEvent read FOnPageChange write FOnPageChange;
+    { an item or a cell with a Target was pressed }
+    property OnLinkClick: TReportLinkEvent read FOnLinkClick write SetOnLinkClick;
   end;
 
 implementation
@@ -685,9 +696,26 @@ begin
   end;
 end;
 
+function TReportPageView.LinkUnder(AX, AY: Integer; out ALink: TReportLink): Boolean;
+begin
+  Result := False;
+  for var I := 0 to PageCount - 1 do
+  begin
+    var Area := PageRect(I);
+    if Area.Contains(Point(AX, AY)) then
+      Exit(FPages[I].LinkAt((AX - Area.Left) / UnitsPerMm, (AY - Area.Top) / UnitsPerMm, ALink));
+  end;
+end;
+
 procedure TReportPageView.MouseMove(AShift: TShiftState; AX, AY: Integer);
 begin
   inherited;
+  if not FIsDragging then
+  begin
+    var Link: TReportLink;
+    Cursor := if Assigned(FOnLinkClick) and not IsScrollBarHit(AX, AY) and LinkUnder(AX, AY, Link) then crHandPoint
+      else crDefault;
+  end;
   if not FIsDragging or IsScrollDragging then
     Exit;
   ScrollLeft := FDragScroll.X - (AX - FDragFrom.X);
@@ -697,7 +725,13 @@ end;
 procedure TReportPageView.MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer);
 begin
   inherited;
+  var WasPressed := FIsDragging and (AButton = mbLeft);
   FIsDragging := False;
+  { pressed and let go in one place: more is moving the page }
+  var Link: TReportLink;
+  if WasPressed and Assigned(FOnLinkClick) and (Abs(AX - FDragFrom.X) < Sc(4)) and (Abs(AY - FDragFrom.Y) < Sc(4)) and
+    LinkUnder(AX, AY, Link) then
+    FOnLinkClick(Self, Link.Target);
 end;
 
 procedure TReportPageView.WMCancelMode(var AMessage: TMessage);
@@ -1007,6 +1041,22 @@ begin
     on Error: Exception do
       ShowErrorMessage(Error.Message, '', Self);
   end;
+end;
+
+{ without a handler the pages show no hand }
+procedure TReportViewer.SetOnLinkClick(AValue: TReportLinkEvent);
+begin
+  FOnLinkClick := AValue;
+  if Assigned(FOnLinkClick) then
+    FView.OnLinkClick := ViewLinkClick
+  else
+    FView.OnLinkClick := nil;
+end;
+
+procedure TReportViewer.ViewLinkClick(ASender: TObject; const ATarget: string);
+begin
+  if Assigned(FOnLinkClick) then
+    FOnLinkClick(Self, ATarget);
 end;
 
 procedure TReportViewer.SetSidePane(AValue: TReportSidePane);

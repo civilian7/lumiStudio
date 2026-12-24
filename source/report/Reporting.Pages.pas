@@ -85,8 +85,17 @@ type
     Source: NativeUInt;
   end;
 
+  { a place that can be pressed }
+  TReportLink = record
+    Bounds: TReportRect;
+    Target: string;
+    { it names a page of the web or a mail address: a PDF can open it }
+    function IsAddress: Boolean;
+  end;
+
   TReportPage = class
   private
+    FLinks: TList<TReportLink>;
     FMarks: TList<TReportMark>;
     FWidth: Double;
     FHeight: Double;
@@ -95,7 +104,10 @@ type
     destructor Destroy; override;
     { the texts in reading order (top to bottom, left to right), a line each: for a test and a search }
     function ToText: string;
+    { what is pressed at a place in millimetres; the innermost: a cell before its table. False: nothing }
+    function LinkAt(ALeft, ATop: Double; out ALink: TReportLink): Boolean;
     property Marks: TList<TReportMark> read FMarks;
+    property Links: TList<TReportLink> read FLinks;
     property Width: Double read FWidth;
     property Height: Double read FHeight;
   end;
@@ -179,12 +191,32 @@ constructor TReportPage.Create(AWidth, AHeight: Double);
 begin
   inherited Create;
   FMarks := TList<TReportMark>.Create;
+  FLinks := TList<TReportLink>.Create;
   FWidth := AWidth;
   FHeight := AHeight;
 end;
 
+function TReportLink.IsAddress: Boolean;
+begin
+  Result := Target.StartsWith('https://', True) or Target.StartsWith('http://', True) or Target.StartsWith('mailto:', True);
+end;
+
+function TReportPage.LinkAt(ALeft, ATop: Double; out ALink: TReportLink): Boolean;
+begin
+  for var I := FLinks.Count - 1 downto 0 do
+  begin
+    ALink := FLinks[I];
+    if (ALeft >= ALink.Bounds.Left) and (ALeft < ALink.Bounds.Right) and (ATop >= ALink.Bounds.Top) and
+      (ATop < ALink.Bounds.Bottom) then
+      Exit(True);
+  end;
+  ALink := Default(TReportLink);
+  Result := False;
+end;
+
 destructor TReportPage.Destroy;
 begin
+  FLinks.Free;
   FMarks.Free;
   inherited;
 end;

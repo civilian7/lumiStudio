@@ -60,6 +60,9 @@ for caption, file in (("bookmarks", marked), ("bookmarks behind a password", mar
     found = [[str(level), title, str(page)] for level, title, page in file.get_toc()]
     check(caption, found == lines, found)
     check(caption + " are not repaired", not file.is_repaired)
+# addresses open, the application's own targets do not
+links = pymupdf.open(folder / "links.pdf")[0].get_links()
+check("links", [link["uri"] for link in links] == ["https://example.com/%EA%B0%80%20%EB%82%98"], links)
 warnings = pymupdf.TOOLS.mupdf_warnings()
 check("no warnings", not warnings, warnings[:300])
 sys.exit(failures)

@@ -55,6 +55,7 @@ type
     procedure DateNamesDoNotTouch;
     procedure ManyBarsAreJoinedByThePixel;
     procedure FlatPricesOnALogAxis;
+    procedure TheCrossIsDrawnOverThePicture;
     procedure ClearGround;
     procedure ZoomHoldsTheBarUnderTheMouse;
     procedure ItFollowsNewBars;
@@ -469,6 +470,59 @@ begin
     var LMap := FScene.Panes[0].Map;
     AssertTrue(LName + ' has room about the price', (LMap.Low < 99.5) and (LMap.High > 100.5));
   end;
+end;
+
+{ what follows the mouse is apart from the picture, so that moving it does not draw the bars again }
+procedure TStockChartTests.TheCrossIsDrawnOverThePicture;
+
+  function Drawn(AIsGround, AIsOver: Boolean): Integer;
+  begin
+    var LSvg := TSvgCanvas.Create(PICTURE_WIDTH, PICTURE_HEIGHT);
+    try
+      var LArea := TRectF.Create(0, 0, PICTURE_WIDTH, PICTURE_HEIGHT);
+      LSvg.BeginDraw;
+      if AIsGround then
+      begin
+        FScene.RenderGround(LSvg, LArea);
+      end;
+
+      if AIsOver then
+      begin
+        FScene.RenderOver(LSvg, LArea);
+      end;
+
+      LSvg.EndDraw;
+      Result := Length(LSvg.AsSvg);
+    finally
+      LSvg.Free;
+    end;
+  end;
+
+begin
+  var LEmpty := Drawn(False, False);
+  var LWhole := Drawn(True, False);
+  AssertEquals('nothing over it without a cross', LEmpty, Drawn(False, True));
+  AssertEquals('all of it is the picture', LWhole, Length(Draw));
+
+  var LCross := Default(TStockCross);
+  LCross.IsOn := True;
+  LCross.X := 300;
+  LCross.Y := 120;
+  FScene.Cross := LCross;
+  var LGround := Drawn(True, False);
+  var LOver := Drawn(False, True);
+  AssertTrue('the values leave the picture', LGround < LWhole);
+  AssertTrue('and follow the cross', LOver > LEmpty + 500);
+  { but for the numbers of the clips, which are counted anew in each picture }
+  AssertEquals('both make the whole', Length(Draw) - LEmpty, (LGround - LEmpty) + (LOver - LEmpty), 100);
+
+  LCross.X := 310;
+  FScene.Cross := LCross;
+  AssertEquals('the picture stays as the cross moves', LGround, Drawn(True, False));
+
+  FScene.Bars.SetData(Sample(50));
+  AssertTrue('new bars need the picture again', FScene.NeedsGround);
+  AssertEquals('and nothing is drawn over the old one', LEmpty, Drawn(False, True));
 end;
 
 procedure TStockChartTests.ZoomHoldsTheBarUnderTheMouse;

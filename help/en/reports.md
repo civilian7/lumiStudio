@@ -41,6 +41,18 @@ The toolbar prints, exports, turns pages, zooms and searches. For a toolbar of y
 
 Set `SidePane` to `spOutline` or `spThumbnails` for an outline or thumbnails on the left; the toolbar turns them on and off too. A press goes to the place. The outline comes from the group headers and becomes the bookmarks of a PDF. To change its text, or to add other bands, write a band's `outline`, such as `[dept] ([COUNT()] rows)`.
 
+### Opening details with a press
+
+Write `order:[OrderNo]` in the `target` of an item or a table cell. A press on it in the viewer calls `OnLinkClick` with the text, its expressions evaluated (`order:1024`). A target that starts with `https://`, `http://` or `mailto:` is a link in a PDF as well.
+
+```pascal
+procedure TMainForm.ReportViewer1LinkClick(ASender: TObject; const ATarget: string);
+begin
+  if ATarget.StartsWith('order:') then
+    ShowOrder(ATarget.Substring(6).ToInteger);
+end;
+```
+
 ## The designer
 
 An application can open the designer for its own users: call `DesignReport(Report1)` from `Vcl.ReportDesigner`. It returns `True` when they press OK.

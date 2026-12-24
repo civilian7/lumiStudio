@@ -1,4 +1,4 @@
-package vclchartbase;
+﻿package vclchartbase;
 
 { What every chart is made of, without a control: Plotly's figure model (the traces, the axes, the layout), the scales,
   the 2D pipeline with its axes, legend and marks, panes under one another, and the renderers of lines, bars, areas,
@@ -32,6 +32,7 @@ contains
   Charting.Marks,
   Charting.Decor,
   Charting.Panes,
+  Vcl.ChartControl,
   Charting.Decimate,
   Charting.Traces.Scatter,
   Charting.Traces.Bar,

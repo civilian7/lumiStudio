@@ -14,11 +14,11 @@ uses
   Vcl.Graphics,
   Vcl.Canvas,
   Vcl.Direct2D,
+  Vcl.ChartControl,
   Vcl.Themes,
   Vcl.UIAProvider,
   Vcl.EditTarget,
   Vcl.ActionTargets,
-  Charting.Types,
   Stock.Types,
   Stock.Bars,
   Stock.Map,
@@ -33,12 +33,11 @@ type
   /// <summary>주식 차트. 휠로 넓히고 좁히며, 끌어서 옮긴다. 영역의 경계도 끈다.</summary>
   /// <remarks>글쇠: 왼쪽·오른쪽 옮기기, +·- 넓히고 좁히기, Home·End 처음과 끝, Delete 고른 도구 지우기, Esc 그만두기.</remarks>
   [ComponentPlatforms(pfidWindows)]
-  TStockChart = class(TCustomControl, IAccessibleControl, IViewTarget, IEditTarget, IExportTarget)
+  TStockChart = class(TChartControl, IAccessibleControl, IViewTarget, IEditTarget, IExportTarget)
   private type
     TDragMode = (sdmNone, sdmPan, sdmSplitter, sdmDrawing, sdmPlacing);
   private
     FScene: TStockScene;
-    FOffscreen: TD2DBitmapCanvas;
     FIndicatorList: TStrings;
     FInteractive: Boolean;
     FShowCrosshair: Boolean;
@@ -99,6 +98,11 @@ type
     procedure ChangeScale(M, D: Integer; AIsDpiChange: Boolean); override;
     function UsesStyleFont: Boolean; override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
+    procedure PaintGround(const ACanvas: TCanvasBase; AWidth, AHeight: Single); override;
+    procedure PaintOver(const ACanvas: TCanvasBase; AWidth, AHeight: Single); override;
+    function HasOver: Boolean; override;
+    function NeedsGround: Boolean; override;
+    function GroundColor: TColor; override;
     procedure Resize; override;
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure MouseMove(AShift: TShiftState; AX, AY: Integer); override;
@@ -282,7 +286,6 @@ destructor TStockChart.Destroy;
 begin
   FreeAndNil(FIndicatorList);
   FreeAndNil(FScene);
-  FreeAndNil(FOffscreen);
   inherited;
 end;
 
@@ -316,7 +319,7 @@ begin
   inherited;
   if AIsDpiChange then
   begin
-    FreeAndNil(FOffscreen);
+    DropSurface;
     Invalidate;
   end;
 end;
@@ -386,59 +389,37 @@ end;
 
 procedure TStockChart.DoPaintD2D(ACanvas: TD2DCanvas);
 begin
-  if (ClientWidth <= 0) or (ClientHeight <= 0) then
-  begin
-    Exit;
-  end;
-
   if (csDesigning in ComponentState) and (Bars.Count = 0) then
   begin
     FillSample(Bars);
   end;
 
-  // TChart 와 같은 길: 물리 px 의 면에 96DPI 좌표로 그려 옮긴다
-  if (FOffscreen = nil) or (FOffscreen.BitmapWidth <> ClientWidth) or (FOffscreen.BitmapHeight <> ClientHeight) or
-    (FOffscreen.Dpi <> CurrentPPI) or not Assigned(FOffscreen.CurrentTarget) then
-  begin
-    FreeAndNil(FOffscreen);
-    try
-      FOffscreen := TD2DBitmapCanvas.Create(ClientWidth, ClientHeight, CurrentPPI);
-    except
-      // 면을 못 만들었다고(드라이버, 자원) 그리는 중에 예외를 내보내면 WM_PAINT 가 끝없이 다시 온다.
-      // 바탕만 칠하고, 다음에 그릴 때 다시 만든다.
-      on E: Exception do
-      begin
-        ChartWarnOnce('stock-offscreen', Format('주식 차트가 그릴 면을 만들지 못했습니다: %s: %s', [E.ClassName, E.Message]));
-        ACanvas.FillRect(ClientRect, FScene.Colors.Background);
-        Exit;
-      end;
-    end;
-  end;
+  inherited;
+end;
 
-  if not FOffscreen.BeginDraw then
-  begin
-    ACanvas.FillRect(ClientRect, FScene.Colors.Background);
-    Exit;
-  end;
+procedure TStockChart.PaintGround(const ACanvas: TCanvasBase; AWidth, AHeight: Single);
+begin
+  FScene.RenderGround(ACanvas, TRectF.Create(0, 0, AWidth, AHeight));
+end;
 
-  try
-    FScene.Render(FOffscreen, TRectF.Create(0, 0, ClientWidth * 96 / CurrentPPI, ClientHeight * 96 / CurrentPPI));
-  finally
-    FOffscreen.EndDraw;
-  end;
+procedure TStockChart.PaintOver(const ACanvas: TCanvasBase; AWidth, AHeight: Single);
+begin
+  FScene.RenderOver(ACanvas, TRectF.Create(0, 0, AWidth, AHeight));
+end;
 
-  var LPixels: TArray<Cardinal>;
-  SetLength(LPixels, FOffscreen.BitmapWidth * FOffscreen.BitmapHeight);
-  if not FOffscreen.CopyPixelsTo(PByte(LPixels), FOffscreen.BitmapWidth * 4) then
-  begin
-    Exit;
-  end;
+function TStockChart.HasOver: Boolean;
+begin
+  Result := FScene.Cross.IsOn;
+end;
 
-  var LBitmap := ACanvas.CreateBitmapFromBuffer(@LPixels[0], FOffscreen.BitmapWidth, FOffscreen.BitmapHeight);
-  if LBitmap <> nil then
-  begin
-    ACanvas.DrawBitmap(LBitmap, ClientRect, 1.0, bqNearest);
-  end;
+function TStockChart.NeedsGround: Boolean;
+begin
+  Result := FScene.NeedsGround;
+end;
+
+function TStockChart.GroundColor: TColor;
+begin
+  Result := FScene.Colors.Background;
 end;
 
 procedure TStockChart.AddTick(ATime: TDateTime; APrice, AVolume: Double);
@@ -525,11 +506,20 @@ begin
     Exit;
   end;
 
+  // 켜고 끌 때에는 그림도 바뀐다(영역의 값이 그림에서 십자선 쪽으로 옮겨 간다). 움직일 때에는 십자선뿐이다.
+  var LIsToggled := LCross.IsOn <> LIsOn;
   LCross.IsOn := LIsOn;
   LCross.X := AAt.X;
   LCross.Y := AAt.Y;
   FScene.Cross := LCross;
-  Invalidate;
+  if LIsToggled then
+  begin
+    Invalidate;
+  end
+  else
+  begin
+    InvalidateOver;
+  end;
 end;
 
 procedure TStockChart.StartDrawing(AKind: TStockDrawingKind);

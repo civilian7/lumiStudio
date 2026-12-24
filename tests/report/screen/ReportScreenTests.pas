@@ -125,6 +125,8 @@ type
     FReport: TReport;
     FViewer: TReportViewer;
     FPageChanges: Integer;
+    FTold: string;
+    procedure LinkClicked(ASender: TObject; const ATarget: string);
     procedure PageChanged(ASender: TObject);
     procedure Send(AMessage: Cardinal; AKeys: WPARAM; AX, AY: Integer);
   protected
@@ -146,6 +148,7 @@ type
     procedure Language_ChangesTheHints;
     procedure WithoutTheBar_AllIsPages;
     procedure Stream_KeepsTheProperties;
+    procedure Links_AreToldToTheApplication;
     procedure Outline_GoesToItsPlace;
     procedure Thumbnails_GoToTheirPage;
     procedure PictureOfTheViewer;
@@ -1090,6 +1093,42 @@ begin
   var Dots := GetDpiForWindow(FForm.Handle);
   SendMessage(FForm.Handle, AMessage, AKeys, MakeLong(Word(MulDiv(InForm.X, Dots, 96)),
     Word(MulDiv(InForm.Y, Dots, 96))));
+end;
+
+procedure TReportViewerTests.LinkClicked(ASender: TObject; const ATarget: string);
+begin
+  FTold := FTold + ATarget + ';';
+end;
+
+procedure TReportViewerTests.Links_AreToldToTheApplication;
+begin
+  FReport.Template.Text := '{"report":1,"bands":[{"type":"data","table":"rows","height":20,"items":[' +
+    '{"type":"text","width":90,"height":10,"text":"row [no]","target":"row:[no]"}]}]}';
+  FViewer.LoadReport;
+  FViewer.Zoom := 1;
+  FViewer.View.ScrollLeft := 0;
+  Application.ProcessMessages;
+  { the second row: 10 mm of margin, 20 to a row }
+  var Link := FViewer.Pages[0].Links[1];
+  var PerMm := 96 / 25.4;
+  var PageLeft := Max((FViewer.View.ClientWidth - 8 - Round(210 * PerMm)) div 2, 0);
+  var X := PageLeft + Round((Link.Bounds.Left + 20) * PerMm);
+  var Y := 12 + Round((Link.Bounds.Top + 5) * PerMm);
+  FTold := '';
+  Send(WM_LBUTTONDOWN, MK_LBUTTON, X, Y);
+  Send(WM_LBUTTONUP, 0, X, Y);
+  Chk.AreEqual('', FTold, 'nobody listens');
+
+  FViewer.OnLinkClick := LinkClicked;
+  Send(WM_MOUSEMOVE, 0, X, Y);
+  Chk.IsTrue(FViewer.View.Cursor = crHandPoint, 'a hand over it');
+  Send(WM_LBUTTONDOWN, MK_LBUTTON, X, Y);
+  Send(WM_LBUTTONUP, 0, X, Y);
+  Chk.AreEqual('row:2;', FTold, 'pressed');
+  Send(WM_LBUTTONDOWN, MK_LBUTTON, X, Y);
+  Send(WM_MOUSEMOVE, MK_LBUTTON, X, Y - 30);
+  Send(WM_LBUTTONUP, 0, X, Y - 30);
+  Chk.AreEqual('row:2;', FTold, 'the page moved: not a press');
 end;
 
 procedure TReportViewerTests.Outline_GoesToItsPlace;

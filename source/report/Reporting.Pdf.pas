@@ -565,6 +565,17 @@ begin
     [Width, Height, MaskEntry]), Colors);
 end;
 
+{ a PDF's address is ASCII: the rest as %XX of its UTF-8 }
+function AsciiAddress(const AAddress: string): string;
+begin
+  Result := '';
+  for var Code in TEncoding.UTF8.GetBytes(AAddress) do
+    if (Code > 32) and (Code < 127) then
+      Result := Result + Char(Code)
+    else
+      Result := Result + '%' + IntToHex(Code, 2);
+end;
+
 { the bookmarks, the outermost open; 0: none }
 function TPdfWriter.WriteOutline(const APageNumbers: TArray<Integer>): Integer;
 type
@@ -664,9 +675,19 @@ begin
     Kids := Kids + IntToStr(PageNumber) + ' 0 R ';
     PageNumbers := PageNumbers + [PageNumber];
     var Content := PageContent(Page);
+    { addresses alone: what else a target says is the application's }
+    var Links := '';
+    for var Link in Page.Links do
+      if Link.IsAddress then
+        Links := Links + Format('<</Type/Annot/Subtype/Link/Border[0 0 0]/F 4/Rect[%s %s %s %s]/A<</S/URI/URI %s>>>>',
+          [Num(Link.Bounds.Left * PointsPerMm), Num((Page.Height - Link.Bounds.Bottom) * PointsPerMm),
+          Num(Link.Bounds.Right * PointsPerMm), Num((Page.Height - Link.Bounds.Top) * PointsPerMm),
+          StringText(TEncoding.ASCII.GetBytes(AsciiAddress(Link.Target)))]);
+    if Links <> '' then
+      Links := '/Annots[' + Links + ']';
     BeginObject(PageNumber);
-    Put(Format('<</Type/Page/Parent %d 0 R/MediaBox[0 0 %s %s]/Resources %d 0 R/Contents %d 0 R>>'#10'endobj'#10,
-      [PageTree, Num(Page.Width * PointsPerMm), Num(Page.Height * PointsPerMm), Resources, ContentNumber]));
+    Put(Format('<</Type/Page/Parent %d 0 R/MediaBox[0 0 %s %s]/Resources %d 0 R/Contents %d 0 R%s>>'#10'endobj'#10,
+      [PageTree, Num(Page.Width * PointsPerMm), Num(Page.Height * PointsPerMm), Resources, ContentNumber, Links]));
     PutStream(ContentNumber, '', TEncoding.ASCII.GetBytes(Content));
   end;
 

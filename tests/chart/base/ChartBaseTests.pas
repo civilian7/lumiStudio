@@ -8,11 +8,15 @@ interface
 uses
   System.SysUtils,
   System.Types,
+  System.Classes,
   fpcunit,
   testregistry,
   Winapi.Windows,
   Vcl.Canvas,
   Vcl.Svg,
+  Vcl.Controls,
+  Vcl.Direct2D,
+  Vcl.ChartControl,
   Charting.Types,
   Charting.Figure,
   Charting.Pipeline,
@@ -28,6 +32,21 @@ type
   published
     procedure Prices_OverTheirVolume;
     procedure ChartPackage_IsNotLoaded;
+    procedure Control_KeepsItsPicture;
+  end;
+
+  { a chart that counts its drawings: a red ground, and a blue square over it }
+  TCountingChart = class(TChartControl)
+  protected
+    procedure PaintGround(const ACanvas: TCanvasBase; AWidth, AHeight: Single); override;
+    procedure PaintOver(const ACanvas: TCanvasBase; AWidth, AHeight: Single); override;
+    function HasOver: Boolean; override;
+  public
+    Grounds: Integer;
+    Overs: Integer;
+    IsOverOn: Boolean;
+    procedure PaintOn(AScreen: TD2DBitmapCanvas);
+    procedure OverChanged;
   end;
 
 implementation
@@ -52,6 +71,85 @@ begin
     LCanvas.Free;
     LVolumes.Free;
     LPrices.Free;
+  end;
+end;
+
+{$REGION 'TCountingChart'}
+procedure TCountingChart.PaintGround(const ACanvas: TCanvasBase; AWidth, AHeight: Single);
+begin
+  Inc(Grounds);
+  ACanvas.Clear(TColorArgb.FromArgb(255, 255, 0, 0));
+end;
+
+procedure TCountingChart.PaintOver(const ACanvas: TCanvasBase; AWidth, AHeight: Single);
+begin
+  Inc(Overs);
+  ACanvas.FillRect(TRectF.Create(10, 10, 30, 30), TColorArgb.FromArgb(255, 0, 0, 255));
+end;
+
+function TCountingChart.HasOver: Boolean;
+begin
+  Result := IsOverOn;
+end;
+
+procedure TCountingChart.PaintOn(AScreen: TD2DBitmapCanvas);
+begin
+  AScreen.BeginDraw;
+  try
+    DoPaintD2D(AScreen);
+  finally
+    AScreen.EndDraw;
+  end;
+end;
+
+procedure TCountingChart.OverChanged;
+begin
+  InvalidateOver;
+end;
+{$ENDREGION}
+
+{ the picture is drawn once and kept: what follows the mouse is drawn over it }
+procedure TChartBaseTests.Control_KeepsItsPicture;
+const
+  RED = $FFFF0000;
+  BLUE = $FF0000FF;
+begin
+  var LChart := TCountingChart.Create(nil);
+  var LScreen := TD2DBitmapCanvas.Create(200, 100);
+  try
+    LChart.SetBounds(0, 0, 200, 100);
+    LChart.PaintOn(LScreen);
+    LChart.PaintOn(LScreen);
+    AssertEquals('drawn once', 1, LChart.Grounds);
+    AssertEquals('nothing over it', 0, LChart.Overs);
+    AssertEquals('the picture', IntToHex(RED, 8), IntToHex(LScreen.SnapshotPixel(20, 20), 8));
+
+    LChart.IsOverOn := True;
+    LChart.OverChanged;
+    LChart.PaintOn(LScreen);
+    LChart.OverChanged;
+    LChart.PaintOn(LScreen);
+    AssertEquals('the picture is kept', 1, LChart.Grounds);
+    AssertEquals('what is over it is drawn each time', 2, LChart.Overs);
+    AssertEquals('the square', IntToHex(BLUE, 8), IntToHex(LScreen.SnapshotPixel(20, 20), 8));
+    AssertEquals('the picture beside it', IntToHex(RED, 8), IntToHex(LScreen.SnapshotPixel(100, 50), 8));
+
+    LChart.IsOverOn := False;
+    LChart.OverChanged;
+    LChart.PaintOn(LScreen);
+    AssertEquals('the square is gone', IntToHex(RED, 8), IntToHex(LScreen.SnapshotPixel(20, 20), 8));
+    AssertEquals('and the picture was not drawn for it', 1, LChart.Grounds);
+
+    LChart.Invalidate;
+    LChart.PaintOn(LScreen);
+    AssertEquals('drawn again when asked', 2, LChart.Grounds);
+
+    LChart.SetBounds(0, 0, 160, 100);
+    LChart.PaintOn(LScreen);
+    AssertEquals('and for another size', 3, LChart.Grounds);
+  finally
+    LScreen.Free;
+    LChart.Free;
   end;
 end;
 
