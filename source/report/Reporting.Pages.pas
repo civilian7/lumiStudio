@@ -100,8 +100,20 @@ type
     property Height: Double read FHeight;
   end;
 
+  { a line of the outline: where a group begins }
+  TReportOutlineEntry = record
+    { 0: the outermost; never more than one deeper than the line before }
+    Level: Integer;
+    Caption: string;
+    { from 0 }
+    Page: Integer;
+    { on the page }
+    Top: Double;
+  end;
+
   TReportPages = class
   private
+    FOutline: TList<TReportOutlineEntry>;
     FPages: TObjectList<TReportPage>;
     FImages: TList<TBytes>;
     FFonts: TReportFonts;
@@ -123,6 +135,8 @@ type
     property Count: Integer read GetCount;
     property Items[APage: Integer]: TReportPage read GetPage; default;
     property Images: TList<TBytes> read FImages;
+    { of the group headers and the bands with an Outline, in the order printed }
+    property Outline: TList<TReportOutlineEntry> read FOutline;
     property Fonts: TReportFonts read FFonts;
     property Title: string read FTitle write FTitle;
     { a font replaced, a picture not read: printed all the same }
@@ -218,6 +232,7 @@ begin
   FFonts := if FOwnsFonts then TReportFonts.Create else AFonts;
   FPages := TObjectList<TReportPage>.Create;
   FImages := TList<TBytes>.Create;
+  FOutline := TList<TReportOutlineEntry>.Create;
   FWarnings := TStringList.Create;
   FWarnings.Duplicates := dupIgnore;
   FWarnings.Sorted := True;
@@ -226,6 +241,7 @@ end;
 destructor TReportPages.Destroy;
 begin
   FWarnings.Free;
+  FOutline.Free;
   FImages.Free;
   FPages.Free;
   if FOwnsFonts then
@@ -237,6 +253,7 @@ procedure TReportPages.ClearPages;
 begin
   FPages.Clear;
   FImages.Clear;
+  FOutline.Clear;
 end;
 
 function TReportPages.GetCount: Integer;

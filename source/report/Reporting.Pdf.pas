@@ -84,6 +84,7 @@ type
   public
     constructor Create(APages: TReportPages; AStream: TStream; const AProtection: TReportPdfProtection);
     destructor Destroy; override;
+    function WriteOutline(const APageNumbers: TArray<Integer>): Integer;
     procedure Write;
   end;
 
@@ -564,6 +565,81 @@ begin
     [Width, Height, MaskEntry]), Colors);
 end;
 
+{ the bookmarks, the outermost open; 0: none }
+function TPdfWriter.WriteOutline(const APageNumbers: TArray<Integer>): Integer;
+type
+  TNode = record
+    { places in the outline; -1: none }
+    Parent, Before, Next, First, Last: Integer;
+    Children: Integer;
+  end;
+begin
+  var Entries := FPages.Outline;
+  if Entries.Count = 0 then
+    Exit(0);
+
+  var Nodes: TArray<TNode>;
+  var Numbers: TArray<Integer>;
+  SetLength(Nodes, Entries.Count);
+  SetLength(Numbers, Entries.Count);
+  { the last one so far of each level }
+  var Open: TArray<Integer>;
+  SetLength(Open, Entries.Count + 1);
+  Result := Reserve;
+  var RootFirst := 0;
+  var RootLast := 0;
+  var RootCount := 0;
+  for var I := 0 to Entries.Count - 1 do
+  begin
+    Numbers[I] := Reserve;
+    var Level := Entries[I].Level;
+    Nodes[I].Parent := if Level = 0 then -1 else Open[Level - 1];
+    Nodes[I].Next := -1;
+    Nodes[I].First := -1;
+    Nodes[I].Last := -1;
+    Nodes[I].Children := 0;
+    if Level = 0 then
+    begin
+      Nodes[I].Before := if RootCount = 0 then -1 else RootLast;
+      RootLast := I;
+      Inc(RootCount);
+    end
+    else
+    begin
+      var Parent := Nodes[I].Parent;
+      Nodes[I].Before := Nodes[Parent].Last;
+      if Nodes[Parent].First < 0 then
+        Nodes[Parent].First := I;
+      Nodes[Parent].Last := I;
+      Inc(Nodes[Parent].Children);
+    end;
+    if Nodes[I].Before >= 0 then
+      Nodes[Nodes[I].Before].Next := I;
+    Open[Level] := I;
+  end;
+
+  BeginObject(Result);
+  Put(Format('<</Type/Outlines/First %d 0 R/Last %d 0 R/Count %d>>'#10'endobj'#10, [Numbers[RootFirst], Numbers[RootLast],
+    RootCount]));
+  for var I := 0 to Entries.Count - 1 do
+  begin
+    var Entry := Entries[I];
+    var Node := Nodes[I];
+    var Links := Format('/Parent %d 0 R', [if Node.Parent < 0 then Result else Numbers[Node.Parent]]);
+    if Node.Before >= 0 then
+      Links := Links + Format('/Prev %d 0 R', [Numbers[Node.Before]]);
+    if Node.Next >= 0 then
+      Links := Links + Format('/Next %d 0 R', [Numbers[Node.Next]]);
+    { less than 0: closed }
+    if Node.First >= 0 then
+      Links := Links + Format('/First %d 0 R/Last %d 0 R/Count -%d', [Numbers[Node.First], Numbers[Node.Last],
+        Node.Children]);
+    BeginObject(Numbers[I]);
+    Put(Format('<</Title %s%s/Dest[%d 0 R/XYZ null %s null]>>'#10'endobj'#10, [StringText(TitleBytes(Entry.Caption)), Links,
+      APageNumbers[Entry.Page], Num((FPages[Entry.Page].Height - Entry.Top) * PointsPerMm)]));
+  end;
+end;
+
 procedure TPdfWriter.Write;
 begin
   Put('%PDF-1.7'#10);
@@ -580,11 +656,13 @@ begin
     ImageNumbers[I] := Reserve;
 
   var Kids := '';
+  var PageNumbers: TArray<Integer>;
   for var Page in FPages.Pages do
   begin
     var PageNumber := Reserve;
     var ContentNumber := Reserve;
     Kids := Kids + IntToStr(PageNumber) + ' 0 R ';
+    PageNumbers := PageNumbers + [PageNumber];
     var Content := PageContent(Page);
     BeginObject(PageNumber);
     Put(Format('<</Type/Page/Parent %d 0 R/MediaBox[0 0 %s %s]/Resources %d 0 R/Contents %d 0 R>>'#10'endobj'#10,
@@ -616,8 +694,10 @@ begin
   Put(Format('<</Title %s/Producer %s/CreationDate %s>>'#10'endobj'#10, [StringText(TitleBytes(FPages.Title)),
     StringText(TEncoding.ASCII.GetBytes('Lumi')), StringText(TEncoding.ASCII.GetBytes('D:' +
     FormatDateTime('yyyymmddhhnnss', TTimeZone.Local.ToUniversalTime(Now)) + 'Z'))]));
+  var Bookmarks := WriteOutline(PageNumbers);
   BeginObject(Catalog);
-  Put(Format('<</Type/Catalog/Pages %d 0 R/ViewerPreferences<</DisplayDocTitle true>>%s>>'#10'endobj'#10, [PageTree,
+  Put(Format('<</Type/Catalog/Pages %d 0 R/ViewerPreferences<</DisplayDocTitle true>>%s%s>>'#10'endobj'#10, [PageTree,
+    if Bookmarks = 0 then '' else Format('/Outlines %d 0 R/PageMode/UseOutlines', [Bookmarks]),
     { AES-256 is newer than 1.7 }
     if FCipher = nil then '' else '/Extensions<</ADBE<</BaseVersion/1.7/ExtensionLevel 8>>>>']));
 

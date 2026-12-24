@@ -39,6 +39,8 @@ ReportViewer1.Find('합계');
 | 확대, 축소 | Ctrl+휠, Ctrl++, Ctrl+- |
 | 다음, 이전 찾기 | 찾기 칸에서 Enter, Shift+Enter |
 
+`SidePane`을 `spOutline`이나 `spThumbnails`로 정하면 왼쪽에 목차나 축소판이 나옵니다. 도구 모음에서도 켜고 끕니다. 누르면 그 자리로 갑니다. 목차는 그룹 머리글에서 만들고, PDF로 저장하면 책갈피가 됩니다. 목차의 글을 바꾸거나 다른 밴드도 넣으려면 밴드의 `outline`에 `[dept] ([COUNT()]건)`처럼 적습니다.
+
 ## 디자이너
 
 앱의 사용자에게 디자이너를 열어 줄 수도 있습니다. `Vcl.ReportDesigner`의 `DesignReport(Report1)`을 부르면 되고, 확인을 누르면 `True`를 돌려줍니다.

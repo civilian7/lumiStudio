@@ -25,6 +25,7 @@ uses
   Vcl.Printers,
   Vcl.PrintExport,
   Vcl.PrintPreview,
+  Vcl.Splitter,
   Vcl.Timers,
   Data.DB,
   Data.MemoryDataSet,
@@ -145,6 +146,8 @@ type
     procedure Language_ChangesTheHints;
     procedure WithoutTheBar_AllIsPages;
     procedure Stream_KeepsTheProperties;
+    procedure Outline_GoesToItsPlace;
+    procedure Thumbnails_GoToTheirPage;
     procedure PictureOfTheViewer;
   end;
 
@@ -1089,6 +1092,87 @@ begin
     Word(MulDiv(InForm.Y, Dots, 96))));
 end;
 
+procedure TReportViewerTests.Outline_GoesToItsPlace;
+begin
+  Chk.AreEqual(0, FViewer.Outline.RootNodes.Count, 'no groups, no outline');
+  FReport.Template.Text := ('{"report":1,"bands":[{"type":"data","table":"rows","height":20,"items":[' +
+    '{"type":"text","width":90,"height":10,"text":"row [no]"}],"bands":[{"type":"groupHeader","height":12,' +
+    '"expression":"IF(no <= 30, `앞`, `뒤`)","outline":"[IF(no <= 30, `앞`, `뒤`)]","items":[{"type":"text","width":90,' +
+    '"height":10,"bold":true,"text":"[IF(no <= 30, `앞`, `뒤`)]"}]}]}]}').Replace('`', '\u0027');
+  FViewer.SidePane := spOutline;
+  FViewer.LoadReport;
+  Application.ProcessMessages;
+  Chk.AreEqual(2, FViewer.Outline.RootNodes.Count, 'two groups');
+  Chk.IsTrue(FViewer.Outline.Visible and (FViewer.View.Left >= FViewer.Outline.Width), 'beside the pages');
+  Chk.AreEqual('앞', FViewer.Outline.SelectedNode.Text, 'the one that is open');
+
+  { the second line, pressed }
+  var Second := FViewer.Pages.Outline[1];
+  Chk.IsTrue((Second.Page > 0) and (Second.Top > 20), 'within a page');
+  FViewer.Outline.OnNodeSelected(FViewer.Outline.RootNodes[1]);
+  Chk.AreEqual(Second.Page + 1, FViewer.PageNumber, 'its page');
+  Chk.IsTrue(FViewer.View.ScrollTop > 0, 'and not its top');
+  FViewer.PageNumber := 1;
+  Chk.AreEqual('앞', FViewer.Outline.SelectedNode.Text, 'follows the pages');
+  FViewer.PageNumber := FViewer.PageCount;
+  Chk.AreEqual('뒤', FViewer.Outline.SelectedNode.Text, 'to the end');
+  if ShotFolder <> '' then
+    FForm.SaveScreenshot(TPath.Combine(ShotFolder, 'viewer-outline.bmp'));
+
+  FViewer.Clear;
+  Chk.AreEqual(0, FViewer.Outline.RootNodes.Count, 'gone with its pages');
+end;
+
+procedure TReportViewerTests.Thumbnails_GoToTheirPage;
+begin
+  FViewer.SidePane := spThumbnails;
+  Application.ProcessMessages;
+  var Side := FViewer.Thumbnails;
+  Chk.IsTrue(Side.Visible and (Side.Width > 100), 'shown');
+  Chk.IsFalse(FViewer.Outline.Visible, 'alone');
+
+  var Second := Side.PageRect(1);
+  var InForm := FForm.ScreenToClient(Side.ClientToScreen(Second.CenterPoint));
+  var Dots := GetDpiForWindow(FForm.Handle);
+  var Place := MakeLong(Word(MulDiv(InForm.X, Dots, 96)), Word(MulDiv(InForm.Y, Dots, 96)));
+  SendMessage(FForm.Handle, WM_LBUTTONDOWN, MK_LBUTTON, Place);
+  SendMessage(FForm.Handle, WM_LBUTTONUP, 0, Place);
+  Chk.AreEqual(2, FViewer.PageNumber, 'the one pressed');
+
+  FViewer.PageNumber := 8;
+  Chk.AreEqual(8, Side.PageNumber, 'follows the pages');
+  Chk.IsTrue(Side.PageRect(7).Top < Side.ClientHeight, 'and shows the one that is open');
+  if ShotFolder <> '' then
+    FForm.SaveScreenshot(TPath.Combine(ShotFolder, 'viewer-thumbnails.bmp'));
+
+  var Before := FViewer.View.Left;
+  FViewer.SideWidth := 260;
+  Chk.IsTrue(FViewer.View.Left > Before, 'wider');
+
+  { the line between, let go: it reads the real pointer, which stays where the user has it }
+  for var I := 0 to FViewer.ControlCount - 1 do
+    if FViewer.Controls[I] is TSplitter then
+    begin
+      var Between := TSplitter(FViewer.Controls[I]);
+      Chk.IsTrue((Between.Align = alLeft) and (Between.LinkedControl = Side), 'moves the pane');
+      Chk.AreEqual(Side.Width, Between.Left, 'stands beside it');
+      Side.Width := Side.Width - 60;
+      Between.OnMoved(Between);
+    end;
+  Chk.IsTrue(FViewer.SideWidth < 260, 'narrower by hand');
+  Chk.AreEqual(Side.Width, FViewer.View.Left, 10, 'the pages beside it');
+
+  { the button stays down while the pane is open }
+  Chk.IsTrue(FViewer.ToolBar.Items[1].Checked, 'down');
+  FViewer.SidePane := spNone;
+  Chk.IsFalse(FViewer.ToolBar.Items[1].Checked, 'up');
+  Chk.AreEqual(0, FViewer.View.Left, 'all for the pages');
+  FViewer.SidePane := spThumbnails;
+  FViewer.Clear;
+  Application.ProcessMessages;
+  Chk.AreEqual(0, FViewer.PageNumber, 'nothing left');
+end;
+
 procedure TReportViewerTests.Empty_HasNoPages;
 begin
   FViewer.Clear;
@@ -1235,7 +1319,7 @@ begin
     TLang.Instance.Change('en');
     var Viewer := TReportViewer.Create(FForm);
     Viewer.Parent := FForm;
-    Chk.AreEqual('Print', Viewer.ToolBar.Items[0].Hint, 'the viewer');
+    Chk.AreEqual('Outline', Viewer.ToolBar.Items[0].Hint, 'the viewer');
     var Designer := TReportDesignerForm.CreateNew(nil);
     try
       Chk.AreEqual('Report Designer', Designer.Caption, 'the designer');
