@@ -905,6 +905,49 @@ begin
     'CREATE TABLE U (Id INTEGER PRIMARY KEY, Password TEXT)', 'trace: a table with a password column stays');
 end;
 
+{ a key the database makes: left out of the INSERT (a NULL there is an error in PostgreSQL and SQL Server) and given back;
+  a text with a #0, which a driver would cut off there (2026-12-24) }
+procedure CheckGeneratedKeys(const AFile: string);
+begin
+  var Database := autofree TDatabase.Create(nil);
+  Database.Driver := dbSQLite;
+  Database.DatabaseName := AFile;
+  Database.Connected := True;
+  var Query := autofree TQuery.Create(nil);
+  Query.Database := Database;
+  Query.SQL.Text := 'CREATE TABLE Made (Id INTEGER PRIMARY KEY CHECK (Id > 0), Name TEXT)';
+  Query.ExecSQL;
+
+  Query.SQL.Text := 'SELECT Id, Name FROM Made';
+  Query.TableName := 'Made';
+  Query.KeyFields := 'Id';
+  for var I := 1 to 2 do
+  begin
+    Query.CachedUpdates := I = 2;
+    Query.Open;
+    Query.Append;
+    Query.FieldByName('Name').AsString := 'N' + IntToStr(I);
+    Query.Post;
+    if Query.CachedUpdates then
+      Query.ApplyUpdates(0);
+    Check(Query.FieldByName('Id').AsInteger = I, 'generated key: given back (' + Query.FieldByName('Id').AsString + ')');
+    Query.Close;
+  end;
+
+  var Refused := False;
+  var Insert := autofree TQuery.Create(nil);
+  Insert.Database := Database;
+  Insert.SQL.Text := 'INSERT INTO Made (Name) VALUES (:Name)';
+  Insert.ParamByName('Name').AsString := 'a'#0'b';
+  try
+    Insert.ExecSQL;
+  except
+    on E: EDatabaseError do
+      Refused := E.Message.Contains('#0');
+  end;
+  Check(Refused and (CountRows(Database, 'SELECT COUNT(*) FROM Made') = 2), 'a text with a #0 is refused, not cut off');
+end;
+
 procedure CheckTrace(const AFile: string);
 begin
   CheckTraceSecrets;
@@ -1050,6 +1093,10 @@ begin
     if TFile.Exists(LTraceFile) then
       TFile.Delete(LTraceFile);
     CheckTrace(LTraceFile);
+    var KeyFile := TPath.Combine(TPath.GetDirectoryName(ParamStr(0)), 'dbsqlkeys.db');
+    if TFile.Exists(KeyFile) then
+      TFile.Delete(KeyFile);
+    CheckGeneratedKeys(KeyFile);
     var LBlobFile := TPath.Combine(TPath.GetDirectoryName(ParamStr(0)), 'dbsqlblob.db');
     if TFile.Exists(LBlobFile) then
       TFile.Delete(LBlobFile);

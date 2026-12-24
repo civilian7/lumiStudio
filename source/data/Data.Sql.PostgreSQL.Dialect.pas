@@ -247,8 +247,8 @@ end;
 
 function TPgDialect.BuildInsertReturning(const ATable, AKeyCol: string): string;
 begin
-  // 대다수 방언은 INSERT 후 별도 SELECT(LastInsertIdSQL)로 회수하므로 RETURNING 미사용.
-  Result := '';
+  // INSERT 의 결과 행으로 받는다: 시퀀스가 아닌 기본값(uuid 등)도 맞고, 별도 조회가 없다.
+  Result := ' RETURNING ' + QuoteIdentifier(AKeyCol);
 end;
 
 {$ENDREGION}

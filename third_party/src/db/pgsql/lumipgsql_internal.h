@@ -28,7 +28,6 @@ struct PgDB {
     std::wstring serverVersion;
 
     int64_t      lastAffectedRows;
-    int64_t      lastInsertId;
     bool         inTransaction;
 
     /* Server-side notice buffer — populated by NoticeReceiver callback.

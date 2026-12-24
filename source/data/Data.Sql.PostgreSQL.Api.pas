@@ -60,7 +60,7 @@ function LumiPgsql_ServerVersion(ADB: HPgDB): PWideChar; stdcall; external PgSQL
 function LumiPgsql_Execute(ADB: HPgDB; ASQL: PWideChar): Integer; stdcall; external PgSQLDll delayed;
 /// <summary>SQL 실행 결과에서 연결에 마지막으로 저장한 영향받은 행 수를 반환한다.</summary>
 function LumiPgsql_AffectedRows(ADB: HPgDB): Int64; stdcall; external PgSQLDll delayed;
-/// <summary>INSERT 실행 뒤 작업 세션에서 lastval()로 읽어 저장한 시퀀스 값을 반환한다.</summary>
+/// <summary>작업 세션의 lastval()을 조회해 반환한다. 시퀀스를 쓴 적이 없거나 트랜잭션이 깨졌으면 0.</summary>
 /// <remarks>주의: 같은 세션에서 다른 시퀀스가 마지막으로 사용됐다면 그 값이 반환될 수 있다.</remarks>
 function LumiPgsql_LastInsertId(ADB: HPgDB): Int64; stdcall; external PgSQLDll delayed;
 

@@ -33,6 +33,7 @@ uses
 
 resourcestring
   SDialectOutParamsNotSupported = '이 방언은 OUT 파라미터(RETURNING/PL-SQL OUT)를 지원하지 않습니다';
+  STextHoldsZero = '파라미터 %s 의 글에 #0 이 있어 저장할 수 없습니다(#0 뒤가 잘립니다)';
 
 type
   /// <summary>
@@ -200,6 +201,16 @@ uses
   System.Lang;
 {$ENDREGION}
 
+{ 드라이버는 글을 #0 으로 끝나는 포인터로 받는다 — 중간에 #0 이 있으면 그 뒤가 소리 없이 잘려 저장되므로 실행하지 않는다.
+  그런 값이 없으면 '' 를, 있으면 오류 글을 돌려준다. }
+function TextWithZero(const AParams: TArray<TParamValue>): string;
+begin
+  for var Param in AParams do
+    if (Param.Kind = pkText) and not Param.IsNull and (Pos(#0, Param.Value) > 0) then
+      Exit(SRes(@STextHoldsZero, [Param.Name]));
+  Result := '';
+end;
+
 { TBaseConnection }
 
 {$REGION 'TBaseConnection'}
@@ -316,6 +327,14 @@ end;
 
 function TBaseConnection.QueryResult(const ASQL: string; const AParams: TArray<TParamValue>): TQueryResult;
 begin
+  var Refusal := TextWithZero(AParams);
+  if Refusal <> '' then
+  begin
+    Result := TQueryResult.Create;
+    Result.ErrorMessage := Refusal;
+    Exit;
+  end;
+
   if not TSqlTrace.Enabled then
     Exit(DoQueryResult(ASQL, AParams));
 
@@ -352,6 +371,10 @@ end;
 
 function TBaseConnection.ExecuteBound(const ASQL: string; var AParams: TArray<TParamValue>): Int64;
 begin
+  var Refusal := TextWithZero(AParams);
+  if Refusal <> '' then
+    raise EDatabaseError.Create(Refusal);
+
   if not TSqlTrace.Enabled then
     Exit(DoExecuteBound(ASQL, AParams));
 

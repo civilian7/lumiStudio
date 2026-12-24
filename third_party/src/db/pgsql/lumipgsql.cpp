@@ -235,7 +235,6 @@ int __stdcall LumiPgsql_Open(const wchar_t* AURI, HPgDB* AOutDB)
     LDB->database = Utf8ToWide(LP.database.c_str());
     LDB->lastErrorCode = 0;
     LDB->lastAffectedRows = 0;
-    LDB->lastInsertId = 0;
     LDB->inTransaction = false;
 
     /* Primary connection (metadata) */
@@ -375,52 +374,6 @@ static int CountPgParams(const std::string& ASQL)
     return LMax;
 }
 
-/* 선두 공백을 건너뛰고 INSERT 로 시작하는지 검사 */
-static bool LooksLikeInsert(const std::string& ASQL)
-{
-    size_t I = 0;
-    while (I < ASQL.size() && isspace(static_cast<unsigned char>(ASQL[I]))) ++I;
-    return (ASQL.size() - I >= 6) && (_strnicmp(ASQL.c_str() + I, "INSERT", 6) == 0);
-}
-
-/* INSERT 직후 lastval() 로 마지막 시퀀스 값을 캡처한다. PG 는 자동 last-insert-id 가 없어
-   세션 lastval() 을 쓴다. 트랜잭션 중이면 savepoint 로 감싸 lastval 오류가 외부 txn 을 깨지 않게 한다. */
-static void CapturePgLastInsertId(PgDB* ADB, const std::string& ASQL)
-{
-    if (!LooksLikeInsert(ASQL)) return;
-
-    PGTransactionStatusType LTs = PQtransactionStatus(ADB->worker);
-    if (LTs == PQTRANS_INERROR) return;  /* 이미 깨진 txn — 건드리지 않음 */
-
-    bool LInTxn = (LTs == PQTRANS_INTRANS);
-    ADB->lastInsertId = 0;
-
-    /* 트랜잭션 중이면 savepoint 를 확보해야만 lastval() 을 시도한다. SAVEPOINT 자체가 실패하면
-       보호 없이 lastval() 을 돌려 외부 txn 을 INERROR 로 깨뜨릴 수 있으므로 그냥 포기한다. */
-    bool LHaveSp = false;
-    if (LInTxn)
-    {
-        PGresult* LSp = PQexec(ADB->worker, "SAVEPOINT _sc_liid");
-        LHaveSp = LSp && PQresultStatus(LSp) == PGRES_COMMAND_OK;
-        if (LSp) PQclear(LSp);
-        if (!LHaveSp)
-            return;
-    }
-
-    PGresult* LR = PQexec(ADB->worker, "SELECT lastval()");
-    bool LOk = LR && PQresultStatus(LR) == PGRES_TUPLES_OK &&
-               PQntuples(LR) == 1 && !PQgetisnull(LR, 0, 0);
-    if (LOk)
-        ADB->lastInsertId = _atoi64(PQgetvalue(LR, 0, 0));
-    if (LR) PQclear(LR);
-
-    if (LHaveSp)
-    {
-        if (!LOk) PQclear(PQexec(ADB->worker, "ROLLBACK TO SAVEPOINT _sc_liid"));
-        PQclear(PQexec(ADB->worker, "RELEASE SAVEPOINT _sc_liid"));
-    }
-}
-
 int __stdcall LumiPgsql_Execute(HPgDB ADB, const wchar_t* ASQL)
 {
     if (!ADB || !ASQL) return LumiPgsql_MISUSE;
@@ -450,8 +403,6 @@ int __stdcall LumiPgsql_Execute(HPgDB ADB, const wchar_t* ASQL)
     LDB->lastErrorCode = 0;
     LDB->lastError.clear();
 
-    /* INSERT 면 lastval() 로 last-insert-id 캡처 */
-    CapturePgLastInsertId(LDB, LSQL);
     return LumiPgsql_OK;
 }
 
@@ -464,7 +415,33 @@ int64_t __stdcall LumiPgsql_AffectedRows(HPgDB ADB)
 int64_t __stdcall LumiPgsql_LastInsertId(HPgDB ADB)
 {
     if (!ADB) return 0;
-    return static_cast<PgDB*>(ADB)->lastInsertId;
+    PGconn* LConn = static_cast<PgDB*>(ADB)->worker;
+
+    /* lastval() 은 시퀀스를 쓴 적 없는 세션에서 오류다. 트랜잭션 중이면 savepoint 로 감싸 바깥
+       트랜잭션이 깨지지 않게 하고, 깨졌거나 다른 문장이 실행 중이면 묻지 않는다. */
+    PGTransactionStatusType LTs = PQtransactionStatus(LConn);
+    if (LTs != PQTRANS_IDLE && LTs != PQTRANS_INTRANS) return 0;
+    if (LTs == PQTRANS_INTRANS)
+    {
+        PGresult* LSp = PQexec(LConn, "SAVEPOINT _lumi_lastval");
+        bool LHaveSp = LSp && PQresultStatus(LSp) == PGRES_COMMAND_OK;
+        PQclear(LSp);
+        if (!LHaveSp) return 0;
+    }
+
+    int64_t LId = 0;
+    PGresult* LRes = PQexec(LConn, "SELECT lastval()");
+    bool LOk = LRes && PQresultStatus(LRes) == PGRES_TUPLES_OK &&
+               PQntuples(LRes) == 1 && !PQgetisnull(LRes, 0, 0);
+    if (LOk) LId = _atoi64(PQgetvalue(LRes, 0, 0));
+    PQclear(LRes);
+
+    if (LTs == PQTRANS_INTRANS)
+    {
+        if (!LOk) PQclear(PQexec(LConn, "ROLLBACK TO SAVEPOINT _lumi_lastval"));
+        PQclear(PQexec(LConn, "RELEASE SAVEPOINT _lumi_lastval"));
+    }
+    return LId;
 }
 
 /* ---- Prepared Statement ---- */
@@ -726,7 +703,6 @@ int __stdcall LumiPgsql_Step(HPgStmt AStmt)
             LSt->db->lastAffectedRows = LRowStr && *LRowStr ? _atoi64(LRowStr) : 0;
             PQclear(LFirst);
             ConsumeResults(LSt->db->worker);
-            CapturePgLastInsertId(LSt->db, LSt->sqlUtf8);
         }
         else
         {

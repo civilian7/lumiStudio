@@ -724,6 +724,7 @@ System.CommonStrings.SCommonYes=예
 System.Concurrent.SBlockingQueueDequeueAfterCompleteEmpty=TBlockingQueue: Complete+빈 상태 Dequeue 불가
 System.Concurrent.SBlockingQueueEnqueueAfterComplete=TBlockingQueue: Complete 후 Enqueue 불가
 Data.Sql.Connection.Base.SDialectOutParamsNotSupported=이 방언은 OUT 파라미터(RETURNING/PL-SQL OUT)를 지원하지 않습니다
+Data.Sql.Connection.Base.STextHoldsZero=파라미터 %s 의 글에 #0 이 있어 저장할 수 없습니다(#0 뒤가 잘립니다)
 SCContextHolder.SContextHolder_01=%s: 컨텍스트가 등록되지 않았습니다.
 System.ContextRegistry.SContextRegistry_01=System.ContextRegistry: 인터페이스 형식이 아니다
 System.ContextRegistry.SContextRegistry_02=System.ContextRegistry: %s 에 GUID 가 없다 — 인터페이스 선언에 ['{...}'] 를 붙인다

@@ -724,7 +724,9 @@ type
     //   단일 필드이고 그 값이 Null ②스키마상 ftAutoInc 필드가 Null. 대상 없으면 -1.
     function  FindGeneratedKeyIndex(const ARow: TMemoryRow): Integer;
     // dialect.LastInsertIdSQL 을 조회해 Int64 로 반환한다. 방언 미지원('')/조회 실패/NULL 이면 False.
-    function  TryFetchLastInsertId(AConn: IDatabaseConnection; ADialect: ISQLDialect; out AId: Int64): Boolean;
+    //   PostgreSQL 은 조회 실패가 트랜잭션을 깨므로, AInTransaction 이면 savepoint 로 감싼다.
+    function  TryFetchLastInsertId(AConn: IDatabaseConnection; ADialect: ISQLDialect; AInTransaction: Boolean;
+      out AId: Int64): Boolean;
     function  IsMacrosStored: Boolean;
     function  IsParamsStored: Boolean;
   private
@@ -3734,7 +3736,7 @@ begin
       begin
         // 비-Oracle 방언 — 기존 별도 SELECT 폴백(무회귀).
         var LId: Int64;
-        if TryFetchLastInsertId(LConn, LDialect, LId) then
+        if TryFetchLastInsertId(LConn, LDialect, FConnection.InTransaction, LId) then
         begin
           ANewRow[LKeyIdx] := LId;
         end;
@@ -3794,6 +3796,9 @@ var
   LName: string;
   LParamSeq: Integer;
   LUseReturning: Boolean;
+  // RETURNING 의 값이 결과 행으로 온다(PostgreSQL)
+  ReturnsRow: Boolean;
+  GeneratedKind: TParamKind;
 
   // 값은 인라인 리터럴로 조립하지 않고 :pN 파라미터로 바인딩한다.
   // dialect 별 이스케이프 차이(MySQL 백슬래시 등)와 SQL 인젝션을 원천 차단.
@@ -3834,6 +3839,8 @@ begin
   LHandled := False;
   LParamSeq := 0;
   LUseReturning := False;
+  ReturnsRow := False;
+  GeneratedKind := pkText;
   AGenKeyFound := False;
   AGenKeyValue := Null;
 
@@ -3871,10 +3878,16 @@ begin
         begin
           LCols := '';
           LVals := '';
+          // 서버가 채번할 빈 키는 열 목록에서 뺀다 — NULL 을 명시하면 PostgreSQL·SQL Server 는 기본값을 쓰지 않고
+          //   오류를 낸다. 열이 그것뿐이면 뺄 수 없다(빈 열 목록은 방언마다 문법이 다르다).
+          var LRetKeyIdx := FindGeneratedKeyIndex(ADelta.CurrentValues);
           for var I := 0 to High(ADelta.FieldNames) do
           begin
+            if (I = LRetKeyIdx) and (Length(ADelta.FieldNames) > 1) then
+              Continue;
+
             LName := ADelta.FieldNames[I];
-            if I > 0 then
+            if LCols <> '' then
             begin
               LCols := LCols + ', ';
               LVals := LVals + ', ';
@@ -3890,16 +3903,20 @@ begin
           //   ExecuteBound + OUT 파라미터('ret_key' — dialect 와 이름 고정 계약)로 INSERT 와
           //   동시에 회수한다. 미지원(비-Oracle) 방언은 BuildInsertReturning 이 '' 를 돌려주므로
           //   이 분기가 성립하지 않고 아래 공통 QueryResult 경로로 그대로 진행한다(무회귀).
-          var LRetKeyIdx := FindGeneratedKeyIndex(ADelta.CurrentValues);
           if LRetKeyIdx >= 0 then
           begin
+            GeneratedKind := ParamKindOfFieldType(SchemaDefs[LRetKeyIdx].DataType);
             var LReturningClause := ADialect.BuildInsertReturning(FTableName, ADelta.FieldNames[LRetKeyIdx]);
             if LReturningClause <> '' then
             begin
               LSQL := LSQL + LReturningClause;
-              SetLength(LParams, Length(LParams) + 1);
-              LParams[High(LParams)] := TParamValue.FromOut('ret_key', ParamKindOfFieldType(SchemaDefs[LRetKeyIdx].DataType));
-              LUseReturning := True;
+              ReturnsRow := not LReturningClause.Contains(':ret_key');
+              if not ReturnsRow then
+              begin
+                SetLength(LParams, Length(LParams) + 1);
+                LParams[High(LParams)] := TParamValue.FromOut('ret_key', GeneratedKind);
+                LUseReturning := True;
+              end;
             end;
           end;
         end;
@@ -4048,6 +4065,23 @@ begin
       end;
     end;
 
+    if ReturnsRow then
+    begin
+      // 값이 NULL 이어도 회수는 끝난 것이다(호출측이 세션 조회로 넘어가지 않게).
+      AGenKeyFound := True;
+      if (LQR.RowCount = 1) and (LQR.Rows[0][0] <> NULL_MARKER) then
+      begin
+        var Text := LQR.Rows[0][0];
+        var Number: Int64;
+        if (GeneratedKind = pkInteger) and TryStrToInt64(Text, Number) then
+          AGenKeyValue := Number
+        else if GeneratedKind = pkFloat then
+          AGenKeyValue := StrToFloat(Text, TFormatSettings.Invariant)
+        else
+          AGenKeyValue := Text;
+      end;
+    end;
+
     // DELETE 가 0행 매칭 → 원본이 이미 다른 세션에서 변경/삭제됨(낙관적 동시성 충돌).
     //   예외로 올려 ApplyUpdates 의 rollback/OnReconcileError 경로가 발동하게 한다.
     //   susModified(UPDATE)는 이 검사에서 제외한다 — MySQL 은 CLIENT_FOUND_ROWS 플래그를
@@ -4157,7 +4191,7 @@ begin
                 begin
                   // 비-Oracle 방언 — 기존 별도 SELECT 폴백(무회귀).
                   var LId: Int64;
-                  if TryFetchLastInsertId(LConn, LDialect, LId) then
+                  if TryFetchLastInsertId(LConn, LDialect, True, LId) then
                   begin
                     var LNewRow := CopyRowValues(ADelta[I].CurrentValues);
                     LNewRow[LKeyIdx] := LId;
@@ -4420,7 +4454,10 @@ begin
   Result := -1;
 end;
 
-function TCustomQuery.TryFetchLastInsertId(AConn: IDatabaseConnection; ADialect: ISQLDialect; out AId: Int64): Boolean;
+function TCustomQuery.TryFetchLastInsertId(AConn: IDatabaseConnection; ADialect: ISQLDialect; AInTransaction: Boolean;
+  out AId: Int64): Boolean;
+const
+  SAVEPOINT_NAME = 'lumi_last_id';
 begin
   Result := False;
   AId := 0;
@@ -4431,8 +4468,19 @@ begin
     Exit;   // 방언 미지원 — 회수 스킵(예: Oracle)
   end;
 
+  var Guarded := AInTransaction and SameText(ADialect.DialectName, 'postgresql');
+  if Guarded then
+    AConn.Execute('SAVEPOINT ' + SAVEPOINT_NAME);
+
   var LQR := AConn.QueryResult(LSQL);
   try
+    if Guarded then
+    begin
+      if (LQR = nil) or not LQR.Success then
+        AConn.Execute('ROLLBACK TO SAVEPOINT ' + SAVEPOINT_NAME);
+      AConn.Execute('RELEASE SAVEPOINT ' + SAVEPOINT_NAME);
+    end;
+
     if (LQR = nil) or (not LQR.Success) or (LQR.RowCount <> 1) or (Length(LQR.Columns) = 0) then
     begin
       Exit;   // 조회 실패 — INSERT 자체는 이미 성공했으므로 조용히 스킵(회수만 실패)

@@ -466,7 +466,8 @@ type
     ///   RETURNING 절 방식이 필요), 호출자는 회수를 스킵해야 한다.</returns>
     function LastInsertIdSQL: string;
     /// <summary>INSERT 문에 붙일 생성키 회수용 RETURNING 절을 조립한다.
-    ///   Oracle 은 ' RETURNING "key" INTO :ret_key', 미지원 방언은 빈 문자열.</summary>
+    ///   Oracle 은 ' RETURNING "key" INTO :ret_key'(OUT 파라미터), PostgreSQL 은 ' RETURNING "key"'(결과 행),
+    ///   미지원 방언은 빈 문자열.</summary>
     /// <param name="ATable">대상 테이블(미사용 방언 있음)</param>
     /// <param name="AKeyCol">회수할 생성키 컬럼명</param>
     /// <returns>RETURNING 절(선행 공백 포함) 또는 빈 문자열</returns>

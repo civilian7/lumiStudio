@@ -724,6 +724,7 @@ System.CommonStrings.SCommonYes=Yes
 System.Concurrent.SBlockingQueueDequeueAfterCompleteEmpty=TBlockingQueue: cannot dequeue when Complete and empty
 System.Concurrent.SBlockingQueueEnqueueAfterComplete=TBlockingQueue: cannot enqueue after Complete
 Data.Sql.Connection.Base.SDialectOutParamsNotSupported=This dialect does not support OUT parameters (RETURNING/PL-SQL OUT)
+Data.Sql.Connection.Base.STextHoldsZero=The text of parameter %s has a #0 in it and cannot be stored (what is behind the #0 would be lost)
 SCContextHolder.SContextHolder_01=
 System.ContextRegistry.SContextRegistry_01=
 System.ContextRegistry.SContextRegistry_02=
