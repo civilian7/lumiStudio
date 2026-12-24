@@ -1,0 +1,1216 @@
+unit LumiMigrateUnit;
+
+(* lumi migrate, the units: a Delphi unit or program changed where it has to be and nowhere else - by the places of its
+  tokens, so that comments, line ends and indentation stay.
+
+    uses                 names in full, units that are not here out, the units of what the code names in
+    the form's class     the fields of components that have another class now, or none
+    types                those with another name here
+    Field.Property       by the rules of the forms (LumiMigrate)
+    {$R *.dfm}           {$R *.form}
+    a program            without "in 'file'", {$R *.res} and what Application does not have
+
+  What a name is, is asked of the compiler: Names and Members list the questions, lumi compiles them all at once
+  (declared), Finish takes the answers. What stays open is told, not guessed. *)
+
+interface
+
+{$REGION 'uses'}
+uses
+  System.SysUtils, System.Classes, System.Generics.Collections, System.Generics.Defaults, System.Json, Insight.Lexer, LumiMigrate, LumiAdapters;
+{$ENDREGION}
+
+type
+  { a member of a class in the code, and whether the class has it }
+  TMemberQuestion = class
+  public
+    Base, Member: string;
+    { how many parameters it is called with; -1: no brackets }
+    Count: Integer;
+    Exists: Boolean;
+    { it is there, but takes other parameters }
+    IsOther: Boolean;
+  end;
+
+  { what is the same for every unit of a run }
+  TUnitContext = class
+  private
+    FQuestions: TObjectDictionary<string, TMemberQuestion>;
+  public
+    Rules: TJsonObject;
+    Resolver: TMigrateRules;
+    { by the form's class, in small letters }
+    Forms: TDictionary<string, TFormFacts>;
+    { the units of the project and of --lib, in small letters }
+    ProjectUnits, LibraryUnits: TStringList;
+    { what the project's units declare in their interfaces, in small letters }
+    ProjectNames: TStringList;
+    AdaptersUnit: string;
+    { a unit of the platform that is there but not in the rules }
+    IsPlatformUnit: reference to function(const AName: string): Boolean;
+    { the file a unit names ($I, $R), from the unit's folder or another of the project; '' it did not come along }
+    FindFile: reference to function(const AName, AUnitFile: string): string;
+    { a file's text, whatever its code page }
+    ReadText: reference to function(const AFileName: string): string;
+    { the files the units name, to go along }
+    Files: TStringList;
+    { the unit to use for a name; '' none }
+    UnitOf: TUnitOfType;
+    constructor Create;
+    destructor Destroy; override;
+    function Ask(const ABase, AMember: string; ACount: Integer): TMemberQuestion;
+    property Questions: TObjectDictionary<string, TMemberQuestion> read FQuestions;
+  end;
+
+  TUnitMigration = class
+  private type
+    TEdit = record
+      Offset, Length: Integer;
+      Text: string;
+    end;
+    { X.Member: where, of which of Delphi's classes }
+    TUse = record
+      { of the first token of X and of the member }
+      First, Member: Integer;
+      ClassName: string;
+      Question: TMemberQuestion;
+    end;
+  private
+    FContext: TUnitContext;
+    FText, FFileName, FTarget: string;
+    FTokens: TArray<TToken>;
+    FEdits: TList<TEdit>;
+    FFacts: TFormFacts;
+    FUses: TList<TUse>;
+    { variables with one class of components wherever they are declared }
+    FVariables: TDictionary<string, string>;
+    FLocal: TStringList;
+    FIsProgram: Boolean;
+    FNeedsAdapters: Boolean;
+    FImplementation: Integer;
+    FUsesInterface, FUsesImplementation: TArray<string>;
+    FTold: TStringList;
+    procedure Edit(AFirst, ALast: Integer; const AText: string);
+    procedure TakeOut(AFirst, ALast: Integer);
+    procedure Tell(AGrade: TMigrateGrade; AToken: Integer; const ASubject, AText: string);
+    function After(AToken: Integer): TToken;
+    function Matching(AToken: Integer): Integer;
+    function UnitName(const AName: string; AToken: Integer; out AKeep: Boolean): string;
+    procedure ReadUses;
+    procedure ReadDeclared;
+    procedure ReadOverride(AToken: Integer);
+    procedure ReadFields;
+    procedure ReadDirective(AToken: Integer);
+    procedure ReadTypes;
+    procedure ReadMembers;
+    procedure ReadProgram;
+    function ClassOf(const AName: string): string;
+    function CountOf(AMember: Integer): Integer;
+    function IsStatement(AToken: Integer): Boolean;
+    function EndOfStatement(AToken: Integer): Integer;
+    function CommentOut(AFirst, ALast: Integer): Boolean;
+    procedure ApplyUse(const AUse: TUse);
+    procedure LearnMember(const AUse: TUse; const AFound: TCounterpart);
+    function TypeOfTokens(AFirst, ALast: Integer; out AEnum: string): TShapeKind;
+    procedure AddUnits(AAdditions: TStrings; AIsInterface: Boolean);
+  public
+    Notes: TList<TMigrateNote>;
+    { the names whose units have to be found out; Missing: those the unit does not see (set by who asks) }
+    Names: TStringList;
+    Missing: TStringList;
+    { the class of its form comes from this one of the platform; '' no form }
+    FormBase: string;
+    { the units it uses after the change that are the platform's }
+    PlatformUses: TArray<string>;
+    constructor Create(AContext: TUnitContext; const AText, AFileName, ATarget: string);
+    destructor Destroy; override;
+    { the text, with the answers }
+    function Finish: string;
+    property IsProgram: Boolean read FIsProgram;
+  end;
+
+{ the units after "in" in a program, as they are written: 'forms\Main.pas' }
+function UnitFilesIn(const AText: string): TArray<string>;
+
+implementation
+
+const
+  Keywords: array of string = ['and', 'array', 'as', 'asm', 'begin', 'case', 'class', 'const', 'constructor', 'destructor',
+    'dispinterface', 'div', 'do', 'downto', 'else', 'end', 'except', 'exports', 'file', 'finalization', 'finally', 'for',
+    'function', 'goto', 'if', 'implementation', 'in', 'inherited', 'initialization', 'inline', 'interface', 'is', 'label',
+    'library', 'mod', 'nil', 'not', 'object', 'of', 'or', 'packed', 'procedure', 'program', 'property', 'raise', 'record',
+    'repeat', 'resourcestring', 'set', 'shl', 'shr', 'string', 'then', 'threadvar', 'to', 'try', 'type', 'unit', 'until',
+    'uses', 'var', 'while', 'with', 'xor', 'private', 'protected', 'public', 'published', 'strict', 'override', 'virtual',
+    'dynamic', 'abstract', 'overload', 'reintroduce', 'message', 'read', 'write', 'default', 'stored', 'cdecl', 'stdcall',
+    'forward', 'external', 'result', 'self', 'on', 'out', 'operator', 'helper', 'sealed', 'final', 'static', 'platform',
+    'deprecated', 'index', 'name', 'true', 'false', 'exit', 'break', 'continue'];
+  Scopes: TArray<string> = ['', 'Winapi.', 'System.Win.', 'System.', 'Vcl.', 'Data.', 'Data.Win.', 'Vcl.Samples.', 'Vcl.Imaging.', 'Vcl.Shell.'];
+  TextFunctions: array of string = ['inttostr', 'format', 'trim', 'copy', 'formatdatetime', 'datetostr', 'floattostr', 'formatfloat',
+    'uppercase', 'lowercase', 'stringreplace', 'timetostr', 'datetimetostr', 'quotedstr', 'chr', 'currtostr', 'extractfilename',
+    'extractfilepath', 'concat', 'inttohex'];
+  NumberFunctions: array of string = ['strtoint', 'strtointdef', 'length', 'round', 'trunc', 'ord', 'pos', 'high', 'low', 'max', 'min', 'rgb'];
+
+function Among(const AText: string; const AList: array of string): Boolean;
+begin
+  var Wanted := LowerCase(AText);
+  for var Item in AList do
+    if Item = Wanted then
+      Exit(True);
+  Result := False;
+end;
+
+function UnitFilesIn(const AText: string): TArray<string>;
+begin
+  Result := nil;
+  var Tokens := Tokenize(AText);
+  for var I := 1 to High(Tokens) do
+    if (Tokens[I].Kind = tkString) and Tokens[I - 1].IsWord('in') and SameText(ExtractFileExt(Tokens[I].Text.Replace('''', '')), '.pas') then
+      Result := Result + [Tokens[I].Text.Replace('''', '')];
+end;
+
+{ ---- the run ---- }
+
+constructor TUnitContext.Create;
+begin
+  inherited;
+  FQuestions := TObjectDictionary<string, TMemberQuestion>.Create([doOwnsValues]);
+  ProjectUnits := TStringList.Create;
+  LibraryUnits := TStringList.Create;
+  ProjectNames := TStringList.Create;
+  Files := TStringList.Create;
+  for var List in [ProjectUnits, LibraryUnits, ProjectNames, Files] do
+  begin
+    List.Sorted := True;
+    List.Duplicates := dupIgnore;
+  end;
+end;
+
+destructor TUnitContext.Destroy;
+begin
+  FQuestions.Free;
+  ProjectUnits.Free;
+  LibraryUnits.Free;
+  ProjectNames.Free;
+  Files.Free;
+  inherited;
+end;
+
+function TUnitContext.Ask(const ABase, AMember: string; ACount: Integer): TMemberQuestion;
+begin
+  var Key := LowerCase(ABase + '.' + AMember) + IntToStr(ACount);
+  if not FQuestions.TryGetValue(Key, Result) then
+  begin
+    Result := TMemberQuestion.Create;
+    Result.Base := ABase;
+    Result.Member := AMember;
+    Result.Count := ACount;
+    FQuestions.Add(Key, Result);
+  end;
+end;
+
+{ ---- a unit ---- }
+
+constructor TUnitMigration.Create(AContext: TUnitContext; const AText, AFileName, ATarget: string);
+begin
+  inherited Create;
+  FContext := AContext;
+  FText := AText;
+  FFileName := AFileName;
+  FTarget := ATarget;
+  FTokens := Tokenize(AText);
+  FEdits := TList<TEdit>.Create;
+  FUses := TList<TUse>.Create;
+  FVariables := TDictionary<string, string>.Create;
+  FLocal := TStringList.Create;
+  FLocal.Sorted := True;
+  FLocal.Duplicates := dupIgnore;
+  FTold := TStringList.Create;
+  FTold.Sorted := True;
+  Notes := TList<TMigrateNote>.Create;
+  Names := TStringList.Create;
+  Names.Sorted := True;
+  Names.Duplicates := dupIgnore;
+  Missing := TStringList.Create;
+
+  FImplementation := Length(FTokens);
+  for var I := High(FTokens) downto 0 do
+    if FTokens[I].IsWord('implementation') then
+      FImplementation := I;
+  for var I := 0 to High(FTokens) do
+    if FTokens[I].Kind = tkIdentifier then
+    begin
+      FIsProgram := FTokens[I].IsWord('program') or FTokens[I].IsWord('library');
+      Break;
+    end;
+  { the unit's form }
+  for var I := 0 to High(FTokens) - 2 do
+    if (FFacts = nil) and FTokens[I + 1].IsWord('=') and FTokens[I + 2].IsWord('class') then
+      FContext.Forms.TryGetValue(FTokens[I].Lower, FFacts);
+
+  ReadUses;
+  ReadDeclared;
+  ReadFields;
+  ReadTypes;
+  ReadMembers;
+  if FIsProgram then
+    ReadProgram;
+  { the names it says that nothing in it declares }
+  for var I := 0 to High(FTokens) do
+    if (FTokens[I].Kind = tkIdentifier) and ((I = 0) or not FTokens[I - 1].IsWord('.')) and not Among(FTokens[I].Text, Keywords) and
+      (FLocal.IndexOf(FTokens[I].Lower) < 0) and (FContext.ProjectNames.IndexOf(FTokens[I].Lower) < 0) then
+      Names.Add(FTokens[I].Lower);
+end;
+
+destructor TUnitMigration.Destroy;
+begin
+  FEdits.Free;
+  FUses.Free;
+  FVariables.Free;
+  FLocal.Free;
+  FTold.Free;
+  Notes.Free;
+  Names.Free;
+  Missing.Free;
+  inherited;
+end;
+
+{ AText in place of the tokens AFirst .. ALast }
+procedure TUnitMigration.Edit(AFirst, ALast: Integer; const AText: string);
+begin
+  var Item: TEdit;
+  Item.Offset := FTokens[AFirst].Offset;
+  Item.Length := FTokens[ALast].Offset + Length(FTokens[ALast].Text) - Item.Offset;
+  Item.Text := AText;
+  FEdits.Add(Item);
+end;
+
+{ the tokens AFirst .. ALast away, with the blanks and line ends before them }
+procedure TUnitMigration.TakeOut(AFirst, ALast: Integer);
+begin
+  Edit(AFirst, ALast, '');
+  var Item := FEdits.Last;
+  while (Item.Offset > 0) and CharInSet(FText[Item.Offset], [' ', #9, #10, #13]) do
+  begin
+    Dec(Item.Offset);
+    Inc(Item.Length);
+  end;
+  FEdits[FEdits.Count - 1] := Item;
+end;
+
+procedure TUnitMigration.Tell(AGrade: TMigrateGrade; AToken: Integer; const ASubject, AText: string);
+begin
+  { once for a line }
+  var Key := IntToStr(FTokens[AToken].Line) + ASubject + AText;
+  if FTold.IndexOf(Key) >= 0 then
+    Exit;
+  FTold.Add(Key);
+  var Item := Default(TMigrateNote);
+  Item.Grade := AGrade;
+  Item.Source := FFileName;
+  Item.Line := FTokens[AToken].Line;
+  Item.Target := FTarget;
+  Item.TargetLine := FTokens[AToken].Line;
+  Item.Subject := ASubject;
+  Item.Text := AText;
+  Notes.Add(Item);
+end;
+
+function TUnitMigration.After(AToken: Integer): TToken;
+begin
+  Result := if AToken < High(FTokens) then FTokens[AToken + 1] else Default(TToken);
+end;
+
+{ the bracket that closes the one at AToken; the last token when none does }
+function TUnitMigration.Matching(AToken: Integer): Integer;
+begin
+  var Depth := 0;
+  for var I := AToken to High(FTokens) do
+    if FTokens[I].IsWord('(') or FTokens[I].IsWord('[') then
+      Inc(Depth)
+    else if FTokens[I].IsWord(')') or FTokens[I].IsWord(']') then
+    begin
+      Dec(Depth);
+      if Depth = 0 then
+        Exit(I);
+    end;
+  Result := High(FTokens);
+end;
+
+{ ---- uses ---- }
+
+{ the name a unit has here; AKeep: false, it is not here }
+function TUnitMigration.UnitName(const AName: string; AToken: Integer; out AKeep: Boolean): string;
+begin
+  Result := AName;
+  AKeep := True;
+  if (FContext.ProjectUnits.IndexOf(LowerCase(AName)) >= 0) then
+    Exit;
+  var Known := FContext.Rules.O['units'];
+  for var Scope in Scopes do
+    for var I := 0 to Known.A['here'].Count - 1 do
+      if SameText(Known.A['here'].S[I], Scope + AName) then
+        Exit(Known.A['here'].S[I]);
+  if FContext.LibraryUnits.IndexOf(LowerCase(AName)) >= 0 then
+  begin
+    if FContext.Resolver.First('unit ' + AName) then
+      Tell(mgTodo, AToken, AName, 'a unit of --lib: convert it too, on its own');
+    Exit;
+  end;
+  AKeep := False;
+  { Delphi's name in full: Grids is Vcl.Grids }
+  var Full := '';
+  for var Scope in Scopes + ['Datasnap.', 'Xml.', 'Bde.', 'Soap.'] do
+    for var I := 0 to Known.A['delphi'].Count - 1 do
+      if (Full = '') and SameText(Known.A['delphi'].S[I], Scope + AName) then
+        Full := Known.A['delphi'].S[I];
+  if Full = '' then
+    Full := AName;
+  { the longest that fits }
+  var Gone := Known.O['gone'];
+  var Fitting := '';
+  for var I := 0 to Gone.Count - 1 do
+  begin
+    var Pattern := Gone.Names[I];
+    if (SameText(Pattern, Full) or (Pattern.EndsWith('*') and Full.StartsWith(Copy(Pattern, 1, Length(Pattern) - 1)))) and
+      (Length(Pattern) > Length(Fitting)) then
+      Fitting := Pattern;
+  end;
+  if (Fitting <> '') and ((Pos('.', Full) > 0) or (Length(Full) > 4)) then
+  begin
+    if Gone.S[Fitting] <> 'drop' then
+      Tell(mgTodo, AToken, AName, Gone.S[Fitting]);
+    Exit;
+  end;
+  if FContext.IsPlatformUnit(AName) then
+  begin
+    AKeep := True;
+    Exit;
+  end;
+  Tell(mgCheck, AToken, AName, 'a unit of a library that did not come along: out of uses');
+end;
+
+procedure TUnitMigration.ReadUses;
+begin
+  var At := 0;
+  while At < High(FTokens) do
+  begin
+    if not FTokens[At].IsWord('uses') then
+    begin
+      Inc(At);
+      Continue;
+    end;
+    { the entries: first and last token of each, the name it has here, '' out }
+    var Firsts: TArray<Integer> := nil;
+    var Lasts: TArray<Integer> := nil;
+    var Written: TArray<string> := nil;
+    var Changed := False;
+    var HasDirective := False;
+    var Last := At + 1;
+    var Seen := autofree TStringList.Create;
+    while (Last <= High(FTokens)) and not FTokens[Last].IsWord(';') and (FTokens[Last].Kind <> tkEnd) do
+    begin
+      if FTokens[Last].Kind = tkDirective then
+      begin
+        HasDirective := True;
+        Inc(Last);
+        Continue;
+      end;
+      if FTokens[Last].IsWord(',') then
+      begin
+        Inc(Last);
+        Continue;
+      end;
+      var First := Last;
+      var Name := '';
+      while (Last <= High(FTokens)) and ((FTokens[Last].Kind = tkIdentifier) or FTokens[Last].IsWord('.')) and not FTokens[Last].IsWord('in') do
+      begin
+        Name := Name + FTokens[Last].Text;
+        { a unit's name is no name of the code's }
+        FLocal.Add(FTokens[Last].Lower);
+        Inc(Last);
+      end;
+      if Last = First then
+        { no uses clause after all }
+        Break;
+      var HasPlace := False;
+      if FTokens[Last].IsWord('in') then
+      begin
+        HasPlace := True;
+        Inc(Last, 2);
+      end;
+      var Keep: Boolean;
+      var Full := UnitName(Name, First, Keep);
+      if Keep and (Seen.IndexOf(LowerCase(Full)) >= 0) then
+        Keep := False;
+      Seen.Add(LowerCase(Full));
+      Firsts := Firsts + [First];
+      Lasts := Lasts + [Last - 1];
+      Written := Written + [if Keep then Full else ''];
+      Changed := Changed or not Keep or HasPlace or (Full <> Name);
+    end;
+    { comments: as with conditions, or they would go. Those of a program name the forms }
+    if not FIsProgram then
+      for var I := At + 1 to Last do
+      begin
+        var Behind := FTokens[I - 1].Offset + Length(FTokens[I - 1].Text);
+        HasDirective := HasDirective or (Trim(Copy(FText, Behind + 1, FTokens[I].Offset - Behind)) <> '');
+      end;
+    var Kept: TArray<string> := nil;
+    for var Name in Written do
+      if Name <> '' then
+        Kept := Kept + [Name];
+    if At < FImplementation then
+      FUsesInterface := FUsesInterface + Kept
+    else
+      FUsesImplementation := FUsesImplementation + Kept;
+    if Changed and not HasDirective then
+    begin
+      if Length(Kept) = 0 then
+        Edit(At, Last, '')
+      else
+      begin
+        var Text := 'uses' + #13#10 + '  ';
+        var Width := 2;
+        for var I := 0 to High(Kept) do
+        begin
+          var Item := Kept[I] + (if I < High(Kept) then ',' else ';');
+          if (Width > 2) and (Width + Length(Item) + 1 > 118) then
+          begin
+            Text := Text + #13#10 + '  ';
+            Width := 2;
+          end
+          else if Width > 2 then
+          begin
+            Text := Text + ' ';
+            Inc(Width);
+          end;
+          Text := Text + Item;
+          Inc(Width, Length(Item));
+        end;
+        Edit(At, Last, Text);
+      end;
+    end
+    else if Changed then
+    begin
+      { conditions in it: each entry on its own. The last ones go with the comma before them }
+      var Final := High(Firsts);
+      while (Final >= 0) and (Written[Final] = '') do
+        Dec(Final);
+      for var I := 0 to Final do
+        if Written[I] <> '' then
+          Edit(Firsts[I], Lasts[I], Written[I])
+        else if FTokens[Lasts[I] + 1].IsWord(',') then
+          TakeOut(Firsts[I], Lasts[I] + 1)
+        else
+          Tell(mgTodo, Firsts[I], 'uses', 'a unit that is not here, between conditions: take it out by hand');
+      if Final < High(Firsts) then
+      begin
+        var IsPlain := (Final >= 0) and FTokens[Lasts[Final] + 1].IsWord(',');
+        if IsPlain then
+          for var I := Lasts[Final] + 1 to Last - 1 do
+            IsPlain := IsPlain and (FTokens[I].Kind <> tkDirective);
+        if IsPlain then
+        begin
+          { the comma ends the clause; what stands between as a comment stays }
+          Edit(Lasts[Final] + 1, Lasts[Final] + 1, ';');
+          for var I := Final + 1 to High(Firsts) do
+            TakeOut(Firsts[I], Lasts[I] + 1);
+        end
+        else
+          Tell(mgTodo, Firsts[Final + 1], 'uses', 'units that are not here, between conditions: take them out by hand');
+      end;
+    end;
+    At := Last + 1;
+  end;
+  for var Name in FUsesInterface + FUsesImplementation do
+    if (FContext.ProjectUnits.IndexOf(LowerCase(Name)) < 0) and (FContext.LibraryUnits.IndexOf(LowerCase(Name)) < 0) then
+      PlatformUses := PlatformUses + [Name];
+end;
+
+{ ---- what it declares ---- }
+
+procedure TUnitMigration.ReadDeclared;
+begin
+  for var I := 0 to High(FTokens) - 2 do
+  begin
+    if FTokens[I].Kind <> tkIdentifier then
+      Continue;
+    if (I > 0) and FTokens[I - 1].IsWord('.') then
+    begin
+      { TForm1.Name after "procedure" }
+      if (I > 2) and Among(FTokens[I - 3].Text, ['procedure', 'function', 'constructor', 'destructor']) then
+        FLocal.Add(FTokens[I].Lower);
+      Continue;
+    end;
+    if (I > 0) and Among(FTokens[I - 1].Text, ['procedure', 'function', 'constructor', 'destructor', 'property', 'var', 'const', 'for', 'type', 'label', 'unit',
+      'program', 'library', 'on']) then
+      FLocal.Add(FTokens[I].Lower);
+    if FTokens[I + 1].IsWord('=') and not FTokens[I].Lower.StartsWith('t') and (I > 0) and (FTokens[I - 1].IsWord(';') or FTokens[I - 1].IsWord('const')) then
+      FLocal.Add(FTokens[I].Lower);
+    if FTokens[I + 1].IsWord('=') and Among(FTokens[I + 2].Text, ['class', 'record', 'packed', 'interface', 'set', 'array', 'procedure', 'function', '(', '^', 'type',
+      'reference', 'dispinterface']) then
+      FLocal.Add(FTokens[I].Lower);
+    { "A, B: T" - a label of a case is one too, and harmless }
+    if FTokens[I + 1].IsWord(':') then
+    begin
+      var At := I;
+      while At >= 0 do
+      begin
+        FLocal.Add(FTokens[At].Lower);
+        var Kind := FTokens[I + 2].Text;
+        if (FTokens[I + 2].Kind = tkIdentifier) and Kind.StartsWith('T') then
+        begin
+          var Known: string;
+          { of two classes in two places: not to be told }
+          if not FVariables.TryGetValue(FTokens[At].Lower, Known) then
+            FVariables.Add(FTokens[At].Lower, Kind)
+          else if not SameText(Known, Kind) then
+            FVariables[FTokens[At].Lower] := '';
+        end
+        else
+          FVariables.AddOrSetValue(FTokens[At].Lower, '');
+        if (At >= 2) and FTokens[At - 1].IsWord(',') and (FTokens[At - 2].Kind = tkIdentifier) then
+          Dec(At, 2)
+        else
+          Break;
+      end;
+    end;
+  end;
+  { the values of enumerations }
+  for var I := 1 to High(FTokens) - 2 do
+    if FTokens[I].IsWord('(') and FTokens[I - 1].IsWord('=') then
+      for var J := I + 1 to Matching(I) do
+        if (FTokens[J].Kind = tkIdentifier) and (FTokens[J - 1].IsWord('(') or FTokens[J - 1].IsWord(',')) then
+          FLocal.Add(FTokens[J].Lower);
+end;
+
+{ ---- the form's fields ---- }
+
+{ a method the form overrides: its base has it, and a stand-in for the base too }
+procedure TUnitMigration.ReadOverride(AToken: Integer);
+begin
+  if not FContext.Resolver.IsAdapter(FFacts.Base) then
+    Exit;
+  { the head ends at the first ; outside of brackets, the words after it follow }
+  var Last := AToken;
+  while (Last < High(FTokens)) and not FTokens[Last].IsWord(';') do
+    Last := if FTokens[Last].IsWord('(') then Matching(Last) + 1 else Last + 1;
+  var IsOverride := False;
+  var At := Last + 1;
+  while (At < High(FTokens)) and Among(FTokens[At].Text, ['override', 'overload', 'reintroduce', ';', 'final', 'stdcall']) do
+  begin
+    IsOverride := IsOverride or FTokens[At].IsWord('override');
+    Inc(At);
+  end;
+  { those every form has }
+  if not IsOverride or Among(FTokens[AToken + 1].Text, ['createparams', 'createwnd', 'destroywnd', 'wndproc', 'loaded', 'notification', 'resize',
+    'paint', 'docreate', 'dodestroy', 'doclose', 'doshow', 'dohide', 'activate', 'deactivate', 'keydown', 'keyup', 'keypress', 'click', 'dblclick',
+    'closequery', 'setparent', 'alignControls', 'updateactions', 'getchildren', 'defineproperties', 'readstate', 'visiblechanging', 'defaulthandler',
+    'wantchildkey', 'mousedown', 'mouseup', 'mousemove', 'mousewheelhandler', 'dockover', 'dodock', 'isshortcut', 'showmodal']) then
+    Exit;
+  var Text := '';
+  for var I := AToken to Last do
+    Text := Text + (if (I > AToken) and (FTokens[I].Offset > FTokens[I - 1].Offset + Length(FTokens[I - 1].Text)) then ' ' else '') + FTokens[I].Text;
+  var Base := FContext.Resolver.Adapters.Find(FFacts.Base, 'TForm');
+  for var Known in Base.Virtuals do
+    if SameText(Known.Split([' ', '(', ';', ':'])[1], FTokens[AToken + 1].Text) then
+      Exit;
+  Base.Virtuals.Add(Text);
+end;
+
+procedure TUnitMigration.ReadFields;
+begin
+  if FFacts = nil then
+    Exit;
+  FormBase := if SameText(FFacts.Base, 'TFrame') then 'TFrame' else if SameText(FFacts.Base, 'TDataModule') then 'TDataModule' else 'TForm';
+  if FContext.Resolver.IsAdapter(FFacts.Base) then
+    FNeedsAdapters := True;
+  var At := 0;
+  while (At < High(FTokens) - 2) and not (SameText(FTokens[At].Text, FFacts.ClassName) and FTokens[At + 1].IsWord('=') and FTokens[At + 2].IsWord('class')) do
+    Inc(At);
+  if At >= High(FTokens) - 2 then
+    Exit;
+  Inc(At, 3);
+  if FTokens[At].IsWord('(') then
+    At := Matching(At) + 1;
+  while (At < High(FTokens) - 1) and not FTokens[At].IsWord('end') do
+  begin
+    if Among(FTokens[At].Text, ['private', 'protected', 'public', 'published', 'strict']) then
+    begin
+      Inc(At);
+      Continue;
+    end;
+    { "A, B: T;" }
+    var Last := At;
+    var IsField := FTokens[At].Kind = tkIdentifier;
+    while IsField and (Last + 2 < High(FTokens)) and FTokens[Last + 1].IsWord(',') do
+      Inc(Last, 2);
+    if IsField and FTokens[Last + 1].IsWord(':') and (FTokens[Last + 2].Kind = tkIdentifier) and After(Last + 2).IsWord(';') then
+    begin
+      var Kinds := autofree TStringList.Create;
+      var Gone := 0;
+      var Count := 0;
+      var I := At;
+      while I <= Last do
+      begin
+        Inc(Count);
+        var Kind: string;
+        if FFacts.Fields.TryGetValue(FTokens[I].Lower, Kind) then
+        begin
+          if Kind = '' then
+            Inc(Gone)
+          else if Kinds.IndexOf(Kind) < 0 then
+            Kinds.Add(Kind);
+        end
+        else if Kinds.IndexOf(FTokens[Last + 2].Text) < 0 then
+          Kinds.Add(FTokens[Last + 2].Text);
+        Inc(I, 2);
+      end;
+      if Gone = Count then
+      begin
+        Edit(At, Last + 3, '{ migrate: ' + Copy(FText, FTokens[At].Offset + 1, FTokens[Last + 3].Offset + 1 - FTokens[At].Offset) + ' }');
+        Tell(mgCheck, At, FTokens[Last + 2].Text, 'its field is out: the form has no such component');
+      end
+      else if (Kinds.Count = 1) and (Gone = 0) then
+      begin
+        if not SameText(Kinds[0], FTokens[Last + 2].Text) then
+          Edit(Last + 2, Last + 2, Kinds[0]);
+      end
+      else
+        Tell(mgTodo, At, FTokens[Last + 2].Text, 'fields in one line that have different classes now');
+      At := Last + 4;
+      Continue;
+    end;
+    if Assigned(FFacts) and Among(FTokens[At].Text, ['procedure', 'function']) then
+      ReadOverride(At);
+    { to the end of the declaration }
+    while (At < High(FTokens)) and not FTokens[At].IsWord(';') do
+      At := if FTokens[At].IsWord('(') or FTokens[At].IsWord('[') then Matching(At) + 1 else At + 1;
+    Inc(At);
+  end;
+end;
+
+{ ---- types ---- }
+
+{ a file the unit includes ($I) or links ($R): it goes along, or its line is out }
+procedure TUnitMigration.ReadDirective(AToken: Integer);
+begin
+  var Text := FTokens[AToken].Text;
+  Text := Trim(Copy(Text, 3, Length(Text) - 3));
+  var Parts := Text.Split([' '], 2);
+  if (Length(Parts) < 2) or not Among(Parts[0], ['i', 'include', 'r', 'resource', 'l', 'link']) then
+    Exit;
+  var Name := Trim(Parts[1]);
+  if Name.StartsWith('''') then
+    Name := Name.Split([''''])[1]
+  else
+    Name := Name.Split([' '])[0];
+  { *.dfm, *.res; %DATE% }
+  if (Name = '') or Name.StartsWith('*') or Name.StartsWith('%') then
+    Exit;
+  if (ExtractFileExt(Name) = '') and Among(Parts[0], ['i', 'include']) then
+    Name := Name + '.pas';
+  var Found := FContext.FindFile(Name, FFileName);
+  if Found <> '' then
+  begin
+    FContext.Files.Add(Found);
+    if Among(Parts[0], ['i', 'include']) then
+    begin
+      { a part of this unit: what it names is no name nobody has }
+      for var Token in Tokenize(FContext.ReadText(Found)) do
+        if Token.Kind = tkIdentifier then
+          FLocal.Add(Token.Lower);
+      Tell(mgCheck, AToken, '$I ' + Name, 'copied as it is: only units are changed');
+    end;
+    Exit;
+  end;
+  if Pos('}', Text) > 0 then
+    Exit;
+  Edit(AToken, AToken, '{ migrate: $' + Text + ' }');
+  Tell(mgTodo, AToken, '$' + Parts[0] + ' ' + Name, 'a file that did not come along: the line is out');
+end;
+
+procedure TUnitMigration.ReadTypes;
+begin
+  var Classes := FContext.Rules.O['classes'];
+  for var I := 0 to High(FTokens) do
+  begin
+    if (FTokens[I].Kind = tkDirective) then
+    begin
+      var Text := FTokens[I].Text.Replace(' ', '');
+      if SameText(Text, '{$R*.dfm}') then
+        Edit(I, I, '{$R *.form}')
+      else if SameText(Text, '{$R*.res}') or (FIsProgram and SameText(Text, '{$R*.RES}')) then
+        Edit(I, I, '')
+      else if Text.StartsWith('{$MODE', True) then
+        Tell(mgTodo, I, '$MODE', 'the platform''s dialect is one for all: take it out')
+      else
+        ReadDirective(I);
+      Continue;
+    end;
+    if FTokens[I].IsWord('asm') and ((I = 0) or not FTokens[I - 1].IsWord('.')) then
+      Tell(mgTodo, I, 'asm', 'machine code: 64 bits, or Pascal in its place');
+    if (FTokens[I].Kind <> tkIdentifier) or not FTokens[I].Lower.StartsWith('t') or ((I > 0) and FTokens[I - 1].IsWord('.')) or
+      (FLocal.IndexOf(FTokens[I].Lower) >= 0) or (FContext.ProjectNames.IndexOf(FTokens[I].Lower) >= 0) then
+      Continue;
+    if Classes.Types[FTokens[I].Text] <> jdtObject then
+      Continue;
+    var Found := FContext.Resolver.Resolve(FTokens[I].Text);
+    if Found.Adapter <> '' then
+      FNeedsAdapters := True
+    else if Found.Known and not Found.Own and not SameText(Found.Name, FTokens[I].Text) then
+    begin
+      { a field of the form is changed already }
+      var Done := False;
+      for var Item in FEdits do
+        Done := Done or ((FTokens[I].Offset >= Item.Offset) and (FTokens[I].Offset < Item.Offset + Item.Length));
+      if not Done then
+        Edit(I, I, Found.Name);
+      Names.Add(LowerCase(Found.Name));
+    end
+    else if Assigned(Found.Rule) and (Found.Rule.S['report'] <> '') then
+      Tell(mgTodo, I, FTokens[I].Text, Found.Rule.S['report'] + (if Found.Rule.S['use'] <> '' then ' (' + Found.Rule.S['use'] + ')' else ''));
+  end;
+  if Assigned(FFacts) then
+    for var Kind in FFacts.Fields.Values do
+      if Kind <> '' then
+      begin
+        if FContext.Resolver.Resolve(Kind).Adapter <> '' then
+          FNeedsAdapters := True
+        else if FContext.ProjectNames.IndexOf(LowerCase(Kind)) < 0 then
+          Names.Add(LowerCase(Kind));
+      end;
+end;
+
+{ ---- X.Member ---- }
+
+{ Delphi's class of a name in the code; '' not known }
+function TUnitMigration.ClassOf(const AName: string): string;
+begin
+  var Facts := FFacts;
+  for var Depth := 0 to 20 do
+    if Assigned(Facts) then
+    begin
+      if Facts.Classes.TryGetValue(LowerCase(AName), Result) then
+        Exit;
+      var Base: TFormFacts := nil;
+      FContext.Forms.TryGetValue(LowerCase(Facts.Base), Base);
+      Facts := Base;
+    end;
+  if not FVariables.TryGetValue(LowerCase(AName), Result) then
+    Result := '';
+end;
+
+{ the parameters of a call: Member(a, b); -1 without brackets }
+function TUnitMigration.CountOf(AMember: Integer): Integer;
+begin
+  if not After(AMember).IsWord('(') then
+    Exit(-1);
+  var Last := Matching(AMember + 1);
+  if Last = AMember + 2 then
+    Exit(0);
+  Result := 1;
+  var At := AMember + 2;
+  while At < Last do
+  begin
+    if FTokens[At].IsWord('(') or FTokens[At].IsWord('[') then
+      At := Matching(At)
+    else if FTokens[At].IsWord(',') then
+      Inc(Result);
+    Inc(At);
+  end;
+end;
+
+procedure TUnitMigration.ReadMembers;
+begin
+  for var I := 1 to High(FTokens) - 2 do
+  begin
+    if not FTokens[I + 1].IsWord('.') or (FTokens[I + 2].Kind <> tkIdentifier) then
+      Continue;
+    var Item := Default(TUse);
+    Item.Member := I + 2;
+    if (FTokens[I].Kind = tkIdentifier) and (not FTokens[I - 1].IsWord('.') or ((I > 1) and FTokens[I - 2].IsWord('Self'))) then
+    begin
+      { the name of a method: procedure TForm1.Name }
+      if Among(FTokens[I - 1].Text, ['procedure', 'function', 'constructor', 'destructor']) then
+        Continue;
+      Item.First := if FTokens[I - 1].IsWord('.') then I - 2 else I;
+      Item.ClassName := ClassOf(FTokens[I].Text);
+    end
+    else if FTokens[I].IsWord(')') then
+    begin
+      { TEdit(Sender).Member and (Sender as TEdit).Member }
+      if FTokens[I - 2].IsWord('as') and (FTokens[I - 1].Kind = tkIdentifier) then
+        Item.ClassName := FTokens[I - 1].Text;
+      var Depth := 0;
+      var At := I;
+      while At > 0 do
+      begin
+        if FTokens[At].IsWord(')') then
+          Inc(Depth)
+        else if FTokens[At].IsWord('(') then
+          Dec(Depth);
+        if Depth = 0 then
+          Break;
+        Dec(At);
+      end;
+      Item.First := At;
+      if (Item.ClassName = '') and (At > 0) and (FTokens[At - 1].Kind = tkIdentifier) and FTokens[At - 1].Text.StartsWith('T') and
+        ((At < 2) or not FTokens[At - 2].IsWord('.')) then
+      begin
+        Item.ClassName := FTokens[At - 1].Text;
+        Item.First := At - 1;
+      end;
+    end;
+    if Item.ClassName = '' then
+      Continue;
+    var Found := FContext.Resolver.Resolve(Item.ClassName);
+    if not Found.Known then
+      Continue;
+    { a class with a source of its own has what its unit says }
+    if (Found.Adapter <> '') or not Found.Own then
+      Item.Question := FContext.Ask(Found.Chain[High(Found.Chain)], FTokens[I + 2].Text, CountOf(I + 2));
+    FUses.Add(Item);
+  end;
+end;
+
+{ AToken begins a statement }
+function TUnitMigration.IsStatement(AToken: Integer): Boolean;
+begin
+  Result := (AToken > 0) and Among(FTokens[AToken - 1].Text, [';', 'begin', 'then', 'else', 'do', 'try', 'finally', 'except', 'repeat', ':']);
+end;
+
+{ the last token of the statement AToken is in, without its semicolon }
+function TUnitMigration.EndOfStatement(AToken: Integer): Integer;
+begin
+  Result := AToken;
+  var At := AToken;
+  while At < High(FTokens) do
+  begin
+    if FTokens[At].IsWord('(') or FTokens[At].IsWord('[') then
+      At := Matching(At);
+    if Among(FTokens[At].Text, [';', 'end', 'else', 'until', 'except', 'finally']) then
+      Exit(At - 1);
+    Inc(At);
+  end;
+end;
+
+{ a comment in place of a statement: an empty one is one too }
+function TUnitMigration.CommentOut(AFirst, ALast: Integer): Boolean;
+begin
+  var Text := Copy(FText, FTokens[AFirst].Offset + 1, FTokens[ALast].Offset + Length(FTokens[ALast].Text) - FTokens[AFirst].Offset);
+  Result := (Pos('}', Text) = 0) and (Pos('begin', LowerCase(Text)) = 0);
+  if Result then
+    Edit(AFirst, ALast, '{ migrate: ' + Text + ' }');
+end;
+
+procedure TUnitMigration.ApplyUse(const AUse: TUse);
+begin
+  var Found := FContext.Resolver.Resolve(AUse.ClassName);
+  var Member := FTokens[AUse.Member].Text;
+  var Subject := AUse.ClassName + '.' + Member;
+  var IsSet := After(AUse.Member).IsWord(':=');
+  { the form gives the control a Style, and that wins }
+  if Among(Member, ['color', 'font']) and Assigned(FFacts) and FFacts.Styled.ContainsKey(FTokens[AUse.Member - 2].Lower) then
+  begin
+    if IsSet or After(AUse.Member).IsWord('.') then
+      Tell(mgCheck, AUse.Member, Subject, 'the control has a Style in the form, which wins over this');
+    Exit;
+  end;
+  var Rule: TJsonObject := nil;
+  var IsDropped := False;
+  if FContext.Resolver.RuleOf(Found.Chain, Member, Rule, IsDropped) and ((AUse.Question = nil) or not AUse.Question.Exists or Assigned(Rule)) then
+  begin
+    var Last := EndOfStatement(AUse.Member);
+    if IsDropped then
+    begin
+      { it says nothing here: the line may go }
+      if IsSet and IsStatement(AUse.First) and CommentOut(AUse.First, Last) then
+        Tell(mgCheck, AUse.Member, Subject, 'nothing here: the line is out')
+      else
+        Tell(mgTodo, AUse.Member, Subject, 'nothing like it here');
+      Exit;
+    end;
+    var Values := if Rule.Types['values'] = jdtObject then Rule.O['values'] else nil;
+    var IsValue := IsSet and (Last = AUse.Member + 2) and Assigned(Values) and Values.Contains(FTokens[Last].Text);
+    if IsValue then
+      Edit(Last, Last, Values.S[FTokens[Last].Text]);
+    if Rule.S['to'] <> '' then
+      Edit(AUse.Member, AUse.Member, Rule.S['to'])
+    else if not IsValue and (Rule.S['report'] <> '') then
+    begin
+      if (AUse.Question = nil) or not AUse.Question.Exists then
+        Tell(mgTodo, AUse.Member, Subject, Rule.S['report'])
+      else
+        Tell(mgCheck, AUse.Member, Subject, Rule.S['report']);
+      Exit;
+    end;
+    if Rule.S['check'] <> '' then
+      Tell(mgCheck, AUse.Member, Subject, Rule.S['check']);
+    Exit;
+  end;
+  if (AUse.Question = nil) or AUse.Question.Exists then
+    Exit;
+  if Found.Adapter <> '' then
+    LearnMember(AUse, Found)
+  else if AUse.Question.IsOther then
+    Tell(mgTodo, AUse.Member, Subject, Found.Name + '.' + Member + ' takes other parameters')
+  else
+    Tell(mgTodo, AUse.Member, Subject, Found.Name + ' has no ' + Member);
+end;
+
+{ what a piece of code gives, as far as its tokens say; AEnum: a name that may be an enumeration's }
+function TUnitMigration.TypeOfTokens(AFirst, ALast: Integer; out AEnum: string): TShapeKind;
+begin
+  AEnum := '';
+  Result := skVariant;
+  if ALast < AFirst then
+    Exit;
+  var First := FTokens[AFirst];
+  for var I := AFirst to ALast do
+    if Among(FTokens[I].Text, ['=', '<>', '<', '>', '<=', '>=', 'not', 'and', 'or', 'in', 'is']) then
+      Exit(skBoolean);
+  for var I := AFirst to ALast do
+    if (FTokens[I].Kind = tkString) and ((I = AFirst) or FTokens[I - 1].IsWord('+')) then
+      Exit(skText);
+  if (First.Kind = tkIdentifier) and After(AFirst).IsWord('(') then
+  begin
+    if Among(First.Text, TextFunctions) then
+      Exit(skText);
+    if Among(First.Text, NumberFunctions) then
+      Exit(skNumber);
+  end;
+  if First.IsWord('[') and (Matching(AFirst) = ALast) then
+  begin
+    { [fsBold] is a set; anything else in brackets, the values of a call }
+    var Inner := FTokens[AFirst + 1];
+    Exit(if Inner.Text.StartsWith('fs') and (Length(Inner.Text) > 2) and CharInSet(Inner.Text[3], ['A'..'Z']) then skFontStyles else skOpenArray);
+  end;
+  { signs and brackets about one thing }
+  if (ALast = AFirst + 1) and First.IsWord('-') then
+    First := FTokens[ALast]
+  else if ALast > AFirst then
+    Exit;
+  case First.Kind of
+    tkNumber: Result := if (Pos('.', First.Text) > 0) then skFraction else skNumber;
+    tkIdentifier:
+      if Among(First.Text, ['true', 'false']) then
+        Result := skBoolean
+      else if Among(First.Text, ['self', 'sender', 'nil']) or (Assigned(FFacts) and FFacts.Classes.ContainsKey(First.Lower)) then
+        Result := skReference
+      else if First.Text.StartsWith('cl') and (Length(First.Text) > 2) and CharInSet(First.Text[3], ['A'..'Z']) then
+        Result := skColor
+      else if First.Text.StartsWith('cr') and (Length(First.Text) > 2) and CharInSet(First.Text[3], ['A'..'Z']) then
+        Result := skCursor
+      else if (Length(First.Text) > 3) and CharInSet(First.Text[1], ['a'..'z']) and CharInSet(First.Text[2], ['a'..'z']) and
+        (CharInSet(First.Text[3], ['A'..'Z']) or CharInSet(First.Text[4], ['A'..'Z'])) and (FLocal.IndexOf(First.Lower) < 0) then
+      begin
+        AEnum := First.Text;
+        Result := skName;
+      end;
+  end;
+end;
+
+{ a member of a library's component that the code uses: the adapter gets it, by the way it is used }
+procedure TUnitMigration.LearnMember(const AUse: TUse; const AFound: TCounterpart);
+begin
+  var Adapter := FContext.Resolver.Adapters.Find(AFound.Adapter, AFound.Chain[High(AFound.Chain)]);
+  var Name := FTokens[AUse.Member].Text;
+  var Next := After(AUse.Member);
+  var Enum: string;
+  var AtStatement := IsStatement(AUse.First);
+
+  if Next.IsWord('(') or Next.IsWord('[') then
+  begin
+    var Last := Matching(AUse.Member + 1);
+    var Kinds: TArray<TShapeKind> := nil;
+    var Start := AUse.Member + 2;
+    var At := Start;
+    while At <= Last do
+    begin
+      if (At = Last) or FTokens[At].IsWord(',') then
+      begin
+        if At > Start then
+          Kinds := Kinds + [TypeOfTokens(Start, At - 1, Enum)];
+        Start := At + 1;
+      end
+      else if FTokens[At].IsWord('(') or FTokens[At].IsWord('[') then
+        At := Matching(At);
+      Inc(At);
+    end;
+    var IsSet := After(Last).IsWord(':=');
+    var Gives := if IsSet then TypeOfTokens(Last + 2, EndOfStatement(Last + 2), Enum) else skVariant;
+    if After(Last).IsWord('.') then
+      Tell(mgTodo, AUse.Member, AUse.ClassName + '.' + Name, 'a member that gives an object: what it is, no form or unit shows');
+    Adapter.AddMethod(Name, Kinds, Next.IsWord('['), IsSet or not AtStatement, Gives);
+    Exit;
+  end;
+  if Next.IsWord('.') then
+  begin
+    { an object the forms showed has its members in the forms only }
+    if not Adapter.Has(Name) then
+      Tell(mgTodo, AUse.Member, AUse.ClassName + '.' + Name, 'an object of the component''s: what it is, no form shows');
+    Exit;
+  end;
+  if Next.IsWord(':=') then
+  begin
+    var Kind := TypeOfTokens(AUse.Member + 2, EndOfStatement(AUse.Member + 2), Enum);
+    if Kind = skOpenArray then
+    begin
+      Tell(mgTodo, AUse.Member, AUse.ClassName + '.' + Name, 'a set: of what, no form or unit shows');
+      Exit;
+    end;
+    Adapter.AddProperty(Name, Kind, Enum);
+    Exit;
+  end;
+  if AtStatement then
+  begin
+    Adapter.AddMethod(Name, [], False, False, skVariant);
+    Exit;
+  end;
+  { read: compared with something, or a condition itself }
+  var Kind := skVariant;
+  if Among(Next.Text, ['=', '<>', '<', '>', '<=', '>=']) then
+    Kind := TypeOfTokens(AUse.Member + 2, AUse.Member + 2, Enum)
+  else if Among(FTokens[AUse.First - 1].Text, ['if', 'not', 'while', 'and', 'or', 'until']) and Among(Next.Text, ['then', 'do', 'and', 'or', ')', ';']) then
+    Kind := skBoolean;
+  Adapter.AddProperty(Name, Kind, Enum);
+end;
+
+{ ---- a program ---- }
+
+procedure TUnitMigration.ReadProgram;
+begin
+  for var I := 0 to High(FTokens) - 2 do
+    if IsStatement(I) and FTokens[I + 1].IsWord('.') and (FTokens[I].IsWord('Application') or FTokens[I].IsWord('TStyleManager')) then
+    begin
+      if Among(FTokens[I + 2].Text, ['initialize', 'createform', 'run', 'title', 'showmainform', 'terminate']) then
+        Continue;
+      if CommentOut(I, EndOfStatement(I)) then
+        Tell(if FTokens[I + 2].IsWord('MainFormOnTaskbar') then mgCheck else mgTodo, I, FTokens[I].Text + '.' + FTokens[I + 2].Text, 'not here: the line is out');
+    end
+    else if IsStatement(I) and FTokens[I].IsWord('ReportMemoryLeaksOnShutdown') then
+      CommentOut(I, EndOfStatement(I));
+end;
+
+{ ---- the end ---- }
+
+procedure TUnitMigration.AddUnits(AAdditions: TStrings; AIsInterface: Boolean);
+begin
+  if AAdditions.Count = 0 then
+    Exit;
+  var List := string.Join(', ', AAdditions.ToStringArray);
+  { into the clause of that part }
+  for var I := 0 to High(FTokens) do
+    if FTokens[I].IsWord('uses') and (FIsProgram or ((I < FImplementation) = AIsInterface)) then
+    begin
+      for var J := 0 to FEdits.Count - 1 do
+        if FEdits[J].Offset = FTokens[I].Offset then
+        begin
+          var Changed := FEdits[J];
+          Changed.Text := if Changed.Text = '' then 'uses'#13#10'  ' + List + ';' else Copy(Changed.Text, 1, Length(Changed.Text) - 1) + ','#13#10'  ' + List + ';';
+          FEdits[J] := Changed;
+          Exit;
+        end;
+      var Last := I;
+      while (Last < High(FTokens)) and not FTokens[Last].IsWord(';') do
+        Inc(Last);
+      { it may end earlier now }
+      for var J := 0 to FEdits.Count - 1 do
+        if (FEdits[J].Text = ';') and (FEdits[J].Offset > FTokens[I].Offset) and (FEdits[J].Offset < FTokens[Last].Offset) then
+        begin
+          var Ending := FEdits[J];
+          Ending.Text := ', ' + List + ';';
+          FEdits[J] := Ending;
+          Exit;
+        end;
+      Edit(Last, Last, ', ' + List + ';');
+      Exit;
+    end;
+  { a new one, after "interface", "implementation" or the program's name }
+  for var I := 0 to High(FTokens) - 1 do
+    if FTokens[I].IsWord(if FIsProgram then 'program' else if AIsInterface then 'interface' else 'implementation') then
+    begin
+      var At := if FIsProgram then I + 2 else I;
+      Edit(At, At, FTokens[At].Text + #13#10#13#10'uses'#13#10'  ' + List + ';');
+      Exit;
+    end;
+end;
+
+function TUnitMigration.Finish: string;
+begin
+  for var Item in FUses do
+    ApplyUse(Item);
+
+  { the units of what it names and does not see: in the part that names it first }
+  var ForInterface := autofree TStringList.Create;
+  var ForImplementation := autofree TStringList.Create;
+  for var Name in Missing do
+  begin
+    var Found := FContext.UnitOf(Name);
+    var First := -1;
+    for var I := High(FTokens) downto 0 do
+      if (FTokens[I].Lower = Name) and ((I = 0) or not FTokens[I - 1].IsWord('.')) then
+        First := I;
+    if Found = '' then
+    begin
+      { nothing here has it: a library's, or a base's }
+      if (First >= 0) and (FContext.Resolver.Resolve(FTokens[First].Text).State = 'unknown') and not FContext.Resolver.IsAdapter(FTokens[First].Text) and
+        FContext.Resolver.First('name ' + Name) then
+        Tell(mgTodo, First, FTokens[First].Text, 'declared nowhere here');
+      Continue;
+    end;
+    var Into := if (First >= FImplementation) and not FIsProgram then ForImplementation else ForInterface;
+    if Into.IndexOf(Found) < 0 then
+      Into.Add(Found);
+  end;
+  for var I := ForImplementation.Count - 1 downto 0 do
+    if ForInterface.IndexOf(ForImplementation[I]) >= 0 then
+      ForImplementation.Delete(I);
+  if FNeedsAdapters and (ForInterface.IndexOf(FContext.AdaptersUnit) < 0) then
+    ForInterface.Add(FContext.AdaptersUnit);
+  AddUnits(ForInterface, True);
+  AddUnits(ForImplementation, False);
+
+  { in order; an edit within another (a line that is out) is part of it }
+  FEdits.Sort(TComparer<TEdit>.Construct(
+    function(const ALeft, ARight: TEdit): Integer
+    begin
+      Result := if ALeft.Offset <> ARight.Offset then ALeft.Offset - ARight.Offset else ARight.Length - ALeft.Length;
+    end));
+  Result := '';
+  var At := 0;
+  { where the lines after an edit went: the line in the source, how far }
+  var Lines: TArray<Integer> := nil;
+  var Moves: TArray<Integer> := nil;
+  var Moved := 0;
+  for var Item in FEdits do
+  begin
+    if Item.Offset < At then
+      Continue;
+    Result := Result + Copy(FText, At + 1, Item.Offset - At) + Item.Text;
+    At := Item.Offset + Item.Length;
+    var Old := Length(Copy(FText, Item.Offset + 1, Item.Length).Split([#10])) - 1;
+    var New := Length(Item.Text.Split([#10])) - 1;
+    if New = Old then
+      Continue;
+    Inc(Moved, New - Old);
+    var Line := 0;
+    for var Token in FTokens do
+      if Token.Offset <= At then
+        Line := Token.Line;
+    Lines := Lines + [Line];
+    Moves := Moves + [Moved];
+  end;
+  Result := Result + Copy(FText, At + 1, MaxInt);
+  for var I := 0 to Notes.Count - 1 do
+  begin
+    var Item := Notes[I];
+    for var J := 0 to High(Lines) do
+      if Item.Line >= Lines[J] then
+        Item.TargetLine := Item.Line + Moves[J];
+    Notes[I] := Item;
+  end;
+end;
+
+end.

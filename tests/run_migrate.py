@@ -1,0 +1,313 @@
+"""lumi migrate: Delphi's forms and units as the platform's - the expected text, the binary form of the same, what is told and
+what is not touched - and the rules against the schema of the form files.
+
+python -I tests\\run_migrate.py [lumi's folder]     (default bin)
+Prints MIGRATE OK, exit code 0, when every check passes. --accept writes the expected text anew."""
+
+from concurrent.futures import ThreadPoolExecutor
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+ROOT = Path(__file__).resolve().parent.parent
+ARGUMENTS = [argument for argument in sys.argv[1:] if not argument.startswith('--')]
+BIN = Path(ARGUMENTS[0]).resolve() if ARGUMENTS else ROOT / 'bin'
+SAMPLES = ROOT / 'tests' / 'migrate'
+WORK = ROOT / 'out' / 'tests' / 'migrate-work'
+failures = []
+
+
+def check(ok, name, detail=''):
+    print(('[OK]   ' if ok else '[FAIL] ') + name + (f'  ({detail})' if detail and not ok else ''))
+    if not ok:
+        failures.append(name)
+
+
+def lumi(*arguments):
+    run = subprocess.run([str(BIN / 'lumi.exe'), *map(str, arguments), '--json'], capture_output=True, timeout=60)
+    return run.returncode, json.loads(run.stdout.decode('utf-8', errors='replace').strip().splitlines()[-1])
+
+
+def source(folder, files):
+    """a Delphi project's folder: {name: text or bytes}"""
+    path = WORK / folder
+    path.mkdir(parents=True)
+    for name, text in files.items():
+        (path / name).parent.mkdir(parents=True, exist_ok=True)
+        (path / name).write_bytes(text if isinstance(text, bytes) else text.encode('utf-8'))
+    return path
+
+
+def form(name, body='', kind='object', ppi=96):
+    return (f'{kind} {name}: T{name}\n  ClientHeight = 125\n  ClientWidth = 250\n  PixelsPerInch = {ppi}\n'
+            f'{body}end\n')
+
+
+def subjects(result, grade):
+    return {note['subject'] for note in result['migrate']['notes'] if note['grade'] == grade}
+
+
+shutil.rmtree(WORK, ignore_errors=True)
+# lumi's runs do not depend on each other: started where their sources are written, awaited where they are checked
+pool = ThreadPoolExecutor(4)
+
+
+def start(*arguments):
+    return pool.submit(lumi, *arguments)
+
+
+text = source('text', {'Order.dfm': (SAMPLES / 'Order.dfm').read_bytes()})
+binary = source('binary', {'Order.dfm': (SAMPLES / 'Order.binary.dfm').read_bytes()})
+project = source('project', {
+    'Base.dfm': form('BaseForm', '  object Shut: TButton\n    Left = 10\n    Top = 10\n    Width = 75\n    Height = 25\n  end\n'),
+    'Base.pas': 'unit Base; interface type TBaseForm = class(TForm) Shut: TButton; end; implementation end.',
+    'sub/Child.dfm': form('ChildForm', "  inherited Shut: TButton\n    Caption = 'Close'\n  end\n", 'inherited'),
+    'sub/Child.pas': 'unit Child; interface type { TChildForm = class(TWrong) } TChildForm = class(TBaseForm) end; implementation end.',
+    'Lines.dfm': form('LinesFrame'),
+    'Lines.pas': 'unit Lines; interface type TLinesFrame = class(TFrame) end; implementation end.',
+    'Host.dfm': form('HostForm', '  inline Lines1: TLinesFrame\n    Left = 1\n    Top = 2\n    Width = 30\n    Height = 40\n  end\n'),
+    '__history/Old.dfm': 'nonsense', 'Win32/Debug/Old.dfm': 'nonsense'})
+label = '  object Text: TLabel\n    Left = 10\n    Top = 20\n    Width = 100\n    Height = 25\n    Caption = %s\n  end\n'
+scaled = source('scaled', {'Big.dfm': form('Big', label % "'x'", ppi=120), 'Korean.dfm': form('Korean', label % "'주문'").encode('cp949')})
+own = source('own', {'rules.json': json.dumps({'classes': {'TThirdPartyBox': {'to': 'TPanel'}},
+                                               'props': {'TThirdPartyBox': {'Radius': 'drop'}}})})
+broken = source('broken', {'Cut.dfm': 'object Cut: TCut\n  Caption = \'x\'\n', 'Good.dfm': form('Good')})
+third = source('third/app', {'Main.dfm': form('Main',
+    '  object Title: TShopLabel\n    Left = 1\n    Top = 2\n    Width = 30\n    Height = 14\n'
+    "    Caption = 'x'\n    Glow = clRed\n    Layout = tlCenter\n  end\n"
+    '  object Closed: TVendorDBTextEdit\n    Left = 1\n    Top = 30\n    Width = 30\n    Height = 14\n    Frame.Kind = fkFlat\n  end\n'
+    '  object Grid: TDBGrid\n    Left = 1\n    Top = 50\n    Width = 90\n    Height = 40\n    Options = [dgEditing, dgColLines, dgRowSelect]\n'
+    "    Columns = <\n      item\n        Expanded = False\n        FieldName = 'ID'\n        Title.Caption = 'No'\n        Width = 60\n      end>\n  end\n"
+    "  object Kinds: TRadioGroup\n    Left = 1\n    Top = 95\n    Width = 90\n    Height = 20\n    Items.Strings = (\n      'a'\n      'b')\n  end\n")})
+library = source('third/lib', {'ShopLabels.pas': 'unit ShopLabels; interface uses Vcl.StdCtrls; type TShopLabel = class(TBaseShopLabel) end; '
+                               'TBaseShopLabel = class(Vcl.StdCtrls.TCustomLabel) property Glow: TColor; end; implementation end.'})
+table = WORK / 'third' / 'components.json'
+third_run = start('migrate', third, f'--lib={library}', f'--table={table}', f'--out={WORK / "third-out"}')
+text_run = start('migrate', text, f'--out={WORK / "text-out"}')
+binary_run = start('migrate', binary, f'--out={WORK / "binary-out"}')
+project_run = start('migrate', project, f'--out={WORK / "project-out"}')
+scaled_run = start('migrate', scaled, f'--out={WORK / "scaled-out"}', '--codepage=949')
+own_run = start('migrate', text, f'--out={WORK / "own-out"}', f'--rules={own / "rules.json"}')
+broken_run = start('migrate', broken, '--check')
+refused_run = start('migrate', text)
+shop = WORK / 'shop'
+shutil.copytree(SAMPLES / 'shop', shop)
+# a second program in the folder of another, and a library's file
+second = source('second', {
+    'One.dpr': "program One;\n\nuses\n  Forms,\n  Shared in 'Shared.pas';\n\nbegin\n  Halt(Twice(1));\nend.\n",
+    'Two.dpr': "program Two;\n\nuses\n  Shared in 'Shared.pas';\n\nbegin\n  Halt(Twice(2));\nend.\n",
+    'Shared.pas': "unit Shared;\n\n{$I vendor.inc}\n{$I own.inc}\n\ninterface\n\nfunction Twice(A: Integer): Integer; // 두 배\n\n"
+                  "implementation\n\nfunction Twice(A: Integer): Integer;\nbegin\n  Result := A * Factor;\nend;\n\nend.\n".replace(
+                      'implementation\n', 'implementation\n\n{$I factor.inc}\n').encode('cp949'),
+    'own.inc': '{$DEFINE OWN}\n', 'factor.inc': 'const\n  Factor = 2;\n'})
+shop_run = start('migrate', shop, '--adapters', f'--out={WORK / "shop-out"}')
+second_run = start('migrate', second, '--codepage=949', f'--out={WORK / "second-out"}')
+schema_run = pool.submit(subprocess.run, [str(BIN / 'lumidesign.exe'), 'schema'], capture_output=True, timeout=60)
+
+# 1. the text form, whole
+code, result = text_run.result()
+made = (WORK / 'text-out' / 'Order.form').read_text('utf-8')
+expected = SAMPLES / 'Order.expected.form'
+if '--accept' in sys.argv:
+    expected.write_text(made, 'utf-8', newline='\n')
+check(made == expected.read_text('utf-8'), 'text .dfm: the expected form')
+check(code == 3 and result['ok'], 'something left to a person: exit code 3', code)
+check(result['migrate']['loadable'] == 1, 'the result loads in the designer', result['migrate']['notes'])
+check(subjects(result, 'todo') == {'TForm.BorderIcons', 'TThirdPartyBox'}, 'told: to do', subjects(result, 'todo'))
+check(subjects(result, 'check') == {'TMainMenu', 'TMenuItem', 'TPageControl.OnChange'}, 'told: to check', subjects(result, 'check'))
+notes = {note['subject']: note for note in result['migrate']['notes']}
+lines = (SAMPLES / 'Order.dfm').read_text('utf-8').splitlines()
+check('TThirdPartyBox' in lines[notes['TThirdPartyBox']['line'] - 1], 'a note has its line in the .dfm')
+check('Extra' in made.splitlines()[notes['TThirdPartyBox']['targetLine'] - 1], 'a note has its line in the .form')
+picture = WORK / 'text-out' / 'Order.Logo.Picture.bmp'
+check(picture.is_file() and picture.read_bytes()[:2] == b'BM' and picture.stat().st_size == 58, 'the picture is a file')
+check((WORK / 'text-out' / 'migrate-report.md').is_file(), 'the report is beside the forms')
+check((text / 'Order.dfm').read_bytes() == (SAMPLES / 'Order.dfm').read_bytes() and len(list(text.iterdir())) == 1,
+      'the source is not touched')
+
+# 2. the binary form of the same
+binary_run.result()
+check((WORK / 'binary-out' / 'Order.form').read_text('utf-8') == made, 'binary .dfm: the same form')
+
+# 3. a project: a form of a form, a frame on a form, folders, Delphi's own folders
+code, result = project_run.result()
+check(code == 0 and result['migrate']['forms'] == 4, 'a project with nothing left: exit code 0', result)
+child = (WORK / 'project-out' / 'sub' / 'Child.form').read_text('utf-8')
+check('form ChildForm: TChildForm extends TBaseForm {' in child and '  inherited Shut {\n    Caption = "Close"' in child,
+      'an inherited form names its base', child)
+check('Lines1: TLinesFrame {' in (WORK / 'project-out' / 'Host.form').read_text('utf-8'), "the project's frame is a known class")
+
+# 4. another resolution, another code page
+scaled_run.result()
+big = (WORK / 'scaled-out' / 'Big.form').read_text('utf-8')
+check('Width = 200' in big and 'Bounds = (8, 16, 80, 20)' in big, 'made at 120 DPI: sizes at 96', big)
+check('Caption = "주문"' in (WORK / 'scaled-out' / 'Korean.form').read_text('utf-8'), 'a text in a code page')
+
+# 5. a project's own rules
+code, result = own_run.result()
+check('  Extra: TPanel {' in (WORK / 'own-out' / 'Order.form').read_text('utf-8') and
+      subjects(result, 'todo') == {'TForm.BorderIcons'}, '--rules: a component of their own', subjects(result, 'todo'))
+
+# 6. components of others: with their source, without it, and the project's table
+code, result = third_run.result()
+main = (WORK / 'third-out' / 'Main.form').read_text('utf-8')
+check('  Title: TShopLabel {' in main and 'Glow = 255' in main and 'Layout = svaCenter' in main,
+      'a component with its source: kept, by the rules of what it descends from', main)
+check('// Closed: TVendorDBTextEdit {' in main and '//   Frame.Kind = fkFlat' in main, 'without its source: a comment', main)
+check('DataField = "ID"' in main and 'Title = "No"' in main and 'DbOptions = [dgEditing]' in main and 'SelectionMode = smRow' in main and
+      'ShowHeader = false' in main, "a data grid's columns and options", main)
+check('Caption = "b"' in main, 'lines that are items here', main)
+components = json.loads(table.read_text('utf-8'))
+states = {item['class']: item['state'] for item in components['components']}
+check(states == {'TShopLabel': 'own', 'TVendorDBTextEdit': 'unknown', 'TDBGrid': 'same', 'TRadioGroup': 'same'}, 'the table: every component', states)
+entry = components['classes'].get('TVendorDBTextEdit', {})
+check(list(components['classes']) == ['TVendorDBTextEdit'] and entry['suggest'] == 'TDbEdit' and 'Frame.Kind' in entry['properties'],
+      'the table: what is to decide, with a suggestion', components['classes'])
+entry['to'] = 'TDbEdit'
+components['props'] = {'TVendorDBTextEdit': {'Frame': 'drop'}}
+table.write_text(json.dumps(components), 'utf-8')
+code, result = lumi('migrate', third, f'--lib={library}', f'--table={table}', f'--out={WORK / "third-out2"}')
+main = (WORK / 'third-out2' / 'Main.form').read_text('utf-8')
+check(code == 0 or not subjects(result, 'todo'), 'the filled-in table: nothing left to do', subjects(result, 'todo'))
+again = json.loads(table.read_text('utf-8'))
+check('  Closed: TDbEdit {' in main and again['classes']['TVendorDBTextEdit']['to'] == 'TDbEdit' and
+      again['props'] == components['props'], 'the filled-in table holds, and stays as it was written', again)
+
+# 7. adapters: a library that did not come along - the form loads, the project builds and runs, the values are there
+code, result = lumi('migrate', SAMPLES / 'adapters' / 'Shop.dfm', '--adapters', f'--table={WORK / "adapters.json"}', f'--out={WORK / "adapters"}')
+check(result['ok'] and result['migrate']['adapters'] == 4 and result['migrate']['loadable'] == 1 and
+      subjects(result, 'todo') == {'TVendorState'}, 'adapters: one for each component nobody knows', result['migrate']['notes'])
+stand_ins = (WORK / 'adapters' / 'Adapters.pas').read_text('utf-8')
+check('TVendorTextEdit = class(TEdit)' in stand_ins and 'TVendorShell = class(TPanel)' in stand_ins and
+      'TVendorSkinController = class(TComponent)' in stand_ins, 'adapters: on the class nearest to them')
+check('(fkFlat, fkSunken)' in stand_ins and stand_ins.index('SCOPEDENUMS ON') < stand_ins.index('(bsNone)'),
+      "adapters: one enumeration for one prefix, the platform's names kept apart")
+decided = json.loads((WORK / 'adapters.json').read_text('utf-8'))['classes']
+check({name: entry['adapter'] for name, entry in decided.items()} == {'TVendorTextEdit': 'TEdit', 'TVendorShell': 'TPanel',
+      'TVendorDataView': 'TPanel', 'TVendorSkinController': 'TComponent'}, 'adapters: the table says what each is made on', decided)
+shutil.copytree(SAMPLES / 'adapters' / 'app', WORK / 'adapters', dirs_exist_ok=True)
+code, result = lumi('build', WORK / 'adapters')
+check(code == 0, 'adapters: the project builds, its form checked', result['diagnostics'])
+if code == 0:
+    ran = subprocess.run([next((WORK / 'adapters').rglob('ShopApp.exe'))], capture_output=True, timeout=30)
+    check(ran.stdout.decode().split() == '2 Second T 99 2 TRUE TRUE -13 TRUE TRUE TRUE'.split(), 'adapters: the values are in the components', ran.stdout)
+
+# 8. units: a whole project, which builds and does its work
+code, result = shop_run.result()
+check(result['ok'] and result['migrate']['units'] == 3 and not subjects(result, 'todo'), 'units: a project with nothing left to do',
+      result.get('migrate', result))
+for name in ('Main.pas', 'Prices.pas', 'ShopDesk.fpr'):
+    made_unit = (WORK / 'shop-out' / name).read_text('utf-8')
+    expected = SAMPLES / 'shop-expected' / name
+    if '--accept' in sys.argv:
+        expected.parent.mkdir(exist_ok=True)
+        expected.write_text(made_unit, 'utf-8', newline='\n')
+    check(made_unit == (expected.read_text('utf-8') if expected.is_file() else ''), f'units: the expected {name}')
+stand_ins = (WORK / 'shop-out' / 'Adapters.pas').read_text('utf-8')
+check('property Cells' not in stand_ins and 'procedure AddRow(' in stand_ins and 'property ColCount: Integer' in stand_ins and
+      'property IsFull: Boolean' in stand_ins, 'units: the adapter has what the code uses and its class has not', stand_ins)
+check('TVendorGrid.Cells' in subjects(result, 'check'), 'units: what compiles but means something else is told', result['migrate']['notes'])
+code, result = lumi('build', WORK / 'shop-out')
+check(code == 0, 'units: the project builds', result['diagnostics'])
+if code == 0:
+    said = WORK / 'shop.txt'
+    subprocess.run([next((WORK / 'shop-out').rglob('ShopDesk.exe')), said], timeout=30)
+    check(said.is_file() and said.read_text('utf-8-sig').split() == '4.50 1 2 . OrderSheet'.split(), 'units: the application does its work',
+          said.read_text('utf-8-sig') if said.is_file() else 'nothing said')
+
+code, result = second_run.result()
+check(subjects(result, 'todo') == {'$I vendor.inc'} and subjects(result, 'check') == {'$I own.inc', '$I factor.inc'},
+      "units: a library's include file is told, the project's go along", result['migrate']['notes'])
+shared = (WORK / 'second-out' / 'Shared.pas').read_text('utf-8')
+check('// 두 배' in shared and '{ migrate: $I vendor.inc }' in shared and '{$I own.inc}' in shared, 'units: a code page, include files', shared)
+for name, answer in (('One', 2), ('Two', 4)):
+    code, result = lumi('build', WORK / 'second-out' / name)
+    check(code == 0 and subprocess.run([next((WORK / 'second-out' / name).rglob(name + '.exe'))], timeout=30).returncode == answer,
+          f'units: two programs of one folder, {name}', result['diagnostics'])
+
+# 9. what is refused
+before = made
+code, result = lumi('migrate', text, f'--out={WORK / "text-out"}')
+check(code == 1 and (WORK / 'text-out' / 'Order.form').read_text('utf-8') == before, 'a folder with files in it is left alone')
+code, result = refused_run.result()
+check(code == 1 and '--out' in result['diagnostics'][0]['message'], 'no --out: says so')
+code, result = broken_run.result()
+check(code == 3 and result['migrate']['read'] == 1 and result['diagnostics'][0]['code'] == 'LUMI0095' and
+      'line 3' in result['diagnostics'][0]['message'], 'a cut file is told, the others are done', result)
+check(len(list(broken.iterdir())) == 2 and not list(Path(tempfile.gettempdir()).glob('lumi-migrate-*')), '--check leaves nothing')
+
+# 10. the rules: every class and property they lead to exists
+rules = json.loads((ROOT / 'source' / 'ide' / 'data' / 'migrate' / 'vcl.json').read_text('utf-8'))
+schema = json.loads(schema_run.result().stdout)['classes']
+spelled = {name.lower(): name for name in schema}
+wrong = []
+
+
+def properties(name):
+    found = {}
+    while name in schema:
+        for item in schema[name]['props']:
+            found.setdefault(item['name'].lower(), item)
+        name = schema[name].get('parent')
+    return found
+
+
+def counterpart(name):
+    rule = rules['classes'].get(name)
+    return spelled.get((rule.get('to', name) if isinstance(rule, dict) else name).lower())
+
+
+for name, rule in rules['classes'].items():
+    if isinstance(rule, dict) and 'to' in rule and rule['to'].lower() not in spelled:
+        wrong.append(f'{name} -> {rule["to"]}')
+for name, items in rules['props'].items():
+    if name in ('*', 'TForm'):
+        continue
+    if counterpart(name) is None:
+        wrong.append(name)
+        continue
+    has = properties(counterpart(name))
+    for key, rule in items.items():
+        if not isinstance(rule, dict) or not ({'to', 'values'} & set(rule)):
+            continue
+        # a property of a collection's items: the collection (the items' own are not in the schema)
+        target = has.get((key if '[]' in key else rule.get('to', key)).split('.')[0].replace('[]', '').lower())
+        if target is None:
+            wrong.append(f'{name}.{key}')
+        elif target['kind'] == 'enum':
+            wrong += [f'{name}.{key}: {value}' for value in rule.get('values', {}).values() if value not in target['values']]
+for name, items in rules['defaults'].items():
+    if name == 'about':
+        continue
+    has = properties(counterpart(name)) if counterpart(name) else {}
+    for key in items:
+        rule = rules['props'].get(name, {}).get(key, {})
+        if (rule.get('to', key) if '[]' not in key else key.split('[')[0]).lower() not in has:
+            wrong.append(f'defaults {name}.{key}')
+check(not wrong, 'the rules lead to classes, properties and values there are', '; '.join(wrong))
+
+# 11. the palette: each of Delphi's components has an answer, a class a person takes is there, and the help shows the table
+listed = subprocess.run([str(BIN / 'lumi.exe'), 'migrate', '--list'], capture_output=True, timeout=60).stdout.decode('utf-8').replace('\r\n', '\n')
+check('unknown' not in listed and listed.count('\n| T') == sum(map(len, rules['palette'].values())), 'the palette: every component is answered',
+      [line for line in listed.splitlines() if 'unknown' in line])
+absent = []
+for name, rule in rules['classes'].items():
+    if isinstance(rule, dict) and 'use' in rule:
+        unit, _, kind = rule['use'].rpartition('.')
+        found = [path for path in (ROOT / 'source').glob(f'*/**/{unit}.pas')]
+        if not any(f' {kind} = class' in path.read_text('utf-8-sig', errors='replace') for path in found):
+            absent.append(f'{name}: {rule["use"]}')
+check(not absent, 'the classes a person takes exist', '; '.join(absent))
+page = ROOT / 'help' / 'delphi-components.md'
+text_of_page = page.read_text('utf-8')
+marker = '<!-- lumi migrate --list -->\n\n'
+if '--accept' in sys.argv:
+    page.write_text(text_of_page.split(marker)[0] + marker + listed.rstrip() + '\n', 'utf-8', newline='\n')
+check(page.read_text('utf-8').split(marker)[1] == listed.rstrip() + '\n', 'help/delphi-components.md shows the table (--accept writes it)')
+
+print('MIGRATE OK' if not failures else f'MIGRATE FAIL {len(failures)}')
+sys.exit(1 if failures else 0)

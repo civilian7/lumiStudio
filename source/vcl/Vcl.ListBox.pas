@@ -505,6 +505,7 @@ type
   protected
     function  DrawsLiteralText: Boolean; override;
     procedure CancelPointerTracking; override;
+    function CanDragFrom(X, Y: Integer): Boolean; override;
     { 주의: 필드는 메서드보다 앞이어야 한다(E2169) — 선택 접근자는 여기 둔다. }
     function  GetSelected(AIndex: Integer): Boolean;
     procedure SetVirtualCount(AValue: Integer);
@@ -3327,6 +3328,12 @@ begin
 
     Invalidate;
   end;
+end;
+
+{ an item, and not where the press already moves it in its list }
+function TCustomListBox.CanDragFrom(X, Y: Integer): Boolean;
+begin
+  Result := inherited CanDragFrom(X, Y) and (FDragIndex < 0) and (ItemAtY(Y) >= 0);
 end;
 
 procedure TCustomListBox.CancelPointerTracking;

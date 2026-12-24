@@ -1,0 +1,98 @@
+format 1
+
+form OrderForm: TOrderForm {
+  Caption = "주문 입력"
+  Height = 300
+  Width = 420
+  StartPosition = spScreenCenter
+  OnCreate = FormCreate
+  TopPanel: TPanel {
+    Height = 50
+    Align = alTop
+    Caption = "It's \"here\""
+    CaptionAlignment = taCenter
+    CaptionLayout = pclCenter
+    Style = "border: none; background-color: #000080; color: #ffffff; font-family: 'Consolas'; font-size: 19px; font-weight: bold"
+    Italic: TLabel {
+      Bounds = (8, 8, 60, 13)
+      Cursor = -21
+      Caption = "more"
+      Layout = svaCenter
+      Font.Style = [fsUnderline]
+      Style = "color: #0000ff"
+    }
+  }
+  Note: TMemo {
+    Bounds = (16, 60, 180, 80)
+    Lines = """
+      one "two" \ three
+
+        four
+      """
+    ScrollBars = ssVertical
+    TabOrder = 2
+  }
+  Kind: TComboBox {
+    Bounds = (220, 60, 145, 21)
+    TabOrder = 1
+    Text = "typed"
+    Items = """
+      typed
+      chosen
+      """
+    Style = cbsDropDown
+  }
+  Fixed: TComboBox {
+    Bounds = (220, 90, 145, 21)
+    Style = cbsDropDownList
+  }
+  Pages: TPageControl {
+    Bounds = (16, 150, 200, 100)
+    ActivePage = First
+    OnTabChange = PagesChange
+    First: TPageTabSheet {
+      Caption = "First"
+    }
+  }
+  // Extra: TThirdPartyBox {
+  //   Left = 230
+  //   Top = 150
+  //   Width = 100
+  //   Height = 60
+  //   Radius = 3
+  // }
+  Inner: TButton {
+    Bounds = (235, 156, 75, 25)
+    Caption = "In"
+    OnClick = InnerClick
+  }
+  Logo: TImage {
+    Bounds = (340, 150, 32, 32)
+    Picture = file("Order.Logo.Picture.bmp")
+    Proportional = false
+  }
+  MainMenu1: TMenuBar {
+    Align = alTop
+    Items = [
+      {
+        Caption = "&File"
+        Name = "FileItem"
+        Items = [
+          {
+            Caption = "&Open"
+            Shortcut = "Ctrl+O"
+            OnClick = OpenClick
+            Name = "OpenItem"
+          }
+          {
+            Caption = "-"
+            Name = "N1"
+          }
+        ]
+      }
+    ]
+  }
+  Clock: TTimer {
+    Interval = 500
+  }
+}

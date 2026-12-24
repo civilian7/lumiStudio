@@ -125,8 +125,10 @@
     function GetCanvas: Vcl.Graphics.TCanvas;
     function GetTouch: TTouchManager;
     procedure SetTouch(AValue: TTouchManager);
-    { VCL: a drag that started here was cancelled (drag and drop is not wired yet) }
+    { VCL: a drag that began here was not dropped (also a press that never became one) }
     procedure DragCanceled; virtual;
+    { DragMode = dmAutomatic: a press at X, Y may begin a drag (not on a scroll bar) }
+    function CanDragFrom(X, Y: Integer): Boolean; virtual;
     { VCL touch gestures the control takes part in (data: the platform does not
       deliver gestures yet) }
     procedure DoGetGestureOptions(var Gestures: TInteractiveGestures; var Options: TInteractiveGestureOptions); virtual;
@@ -317,9 +319,13 @@
       here (the base asks OnDragOver / calls OnDragDrop) }
     procedure DragOver(Source: TObject; X, Y: Integer; State: TDragState; var Accept: Boolean); virtual;
     procedure DragDrop(Source: TObject; X, Y: Integer); virtual;
-    { VCL: start dragging this control (drag and drop is not wired to the
-      platform yet: nothing starts) }
+    { the platform's, told in VCL's methods and events }
+    function DragStep(AStep: TDragStep; var AOther: TObject; X, Y: Integer): Boolean; override;
+    { VCL: start dragging this control - at once, or when the mouse has moved Threshold pixels with the button
+      down (-1: Mouse.DragThreshold). Until then the control gets the mouse as ever. Esc cancels. }
     procedure BeginDrag(Immediate: Boolean; Threshold: Integer = -1);
+    { VCL: end the drag that began here, as if the button were released now (Drop) or Esc pressed }
+    procedure EndDrag(Drop: Boolean);
     function Dragging: Boolean;
     { VCL: the control can take the focus now (visible, enabled, its parents too) }
     function CanFocus: Boolean; virtual;
@@ -425,11 +431,55 @@ end;
 
 procedure CONTROL_SURFACE_CLASS.BeginDrag(Immediate: Boolean; Threshold: Integer);
 begin
+  if (FDragKind = dkDrag) and not (csDesigning in ComponentState) then
+    StartDrag(Self, FDragCursor, Immediate, Threshold);
+end;
+
+procedure CONTROL_SURFACE_CLASS.EndDrag(Drop: Boolean);
+begin
+  if DragSource = Self then
+    FinishDrag(Drop);
+end;
+
+function CONTROL_SURFACE_CLASS.CanDragFrom(X, Y: Integer): Boolean;
+begin
+  Result := True;
+end;
+
+function CONTROL_SURFACE_CLASS.DragStep(AStep: TDragStep; var AOther: TObject; X, Y: Integer): Boolean;
+begin
+  Result := False;
+  case AStep of
+    dsStart:
+      begin
+        { the press is a drag now: no click, and what the control does with a moving mouse ends }
+        FMouseDownInside := False;
+        Exclude(FControlState, csLButtonDown);
+        Perform(CM_CANCELMODE, 0, 0);
+        var DragObject: TDragObject := nil;
+        if Assigned(FOnStartDrag) then
+          FOnStartDrag(Self, DragObject);
+        if Assigned(DragObject) then
+          AOther := DragObject;
+      end;
+    dsEnter, dsMove, dsLeave:
+      begin
+        var State := case AStep of dsEnter: dsDragEnter; dsLeave: dsDragLeave; else dsDragMove;
+        DragOver(AOther, X, Y, State, Result);
+      end;
+    dsDrop:
+      DragDrop(AOther, X, Y);
+    dsEnd:
+      if Assigned(FOnEndDrag) then
+        FOnEndDrag(Self, AOther, X, Y);
+    dsCancel:
+      DragCanceled;
+  end;
 end;
 
 function CONTROL_SURFACE_CLASS.Dragging: Boolean;
 begin
-  Result := False;
+  Result := DragSource = Self;
 end;
 
 function CONTROL_SURFACE_CLASS.GetTouch: TTouchManager;
@@ -604,6 +654,8 @@ begin
     Include(FControlState, csLButtonDown);
   end;
   MouseDown(AButton, AShift, Round(X), Round(Y));
+  if (AButton = mbLeft) and (FDragMode = dmAutomatic) and not (ssDouble in AShift) and CanDragFrom(Round(X), Round(Y)) then
+    BeginDrag(False);
 end;
 
 procedure CONTROL_SURFACE_CLASS.MouseButtonUp(AButton: TMouseButton; X, Y: Single; AShift: TShiftState);

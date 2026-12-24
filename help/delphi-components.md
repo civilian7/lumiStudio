@@ -1,0 +1,321 @@
+# Delphi's components and lumi's
+
+What `lumi migrate` makes of the components on a Delphi form.
+
+- **automatic**: written to the form as the class in the second column, its properties by the rules.
+- **by hand**: left in the form as a comment and reported. The second column is the class to use.
+- **none**: left as a comment and reported. There is no counterpart.
+- **not needed**: left out.
+
+## Components of others
+
+Most applications have more of these than of Delphi's own. `lumi migrate` finds what it can and asks you for the rest:
+
+1. Name the folders with the sources of your components, bought or your own. They are read, not converted:
+
+   ```console
+   lumi migrate C:\Orders --check --lib=C:\Lib\Shop;C:\Lib\Vendor --table=C:\Orders-map.json
+   ```
+
+   A component whose source is there keeps its name and is treated as what it descends from: a `TShopLabel` on a
+   `TCustomLabel` by the rules of `TLabel`. The properties it adds stay in the form, and the report lists them once: the
+   converted unit has to have them.
+
+2. Open the table. `components` lists every component with its count and state. `classes` has the ones to decide, the most
+   frequent first, each with a suggestion and the properties your forms set. Fill in `to`:
+
+   ```json
+   "classes": { "TVendorTextEdit": { "to": "TEdit" }, "TVendorSkin": "drop" },
+   "props":   { "TVendorTextEdit": { "Frame": "drop", "MaxLen": { "to": "MaxLength" } } }
+   ```
+
+3. Run the same command again, with `--out=<new folder>` in place of `--check`. What you wrote in the table stays; new
+   components are added to it.
+
+## Libraries without a source
+
+The `.dcu` and `.bpl` files of a library are Delphi's own and cannot be used here. For its components there are two ways:
+
+- Replace one with a class of lumi: `"to"` in the table, as above.
+- Keep its name with an **adapter**: `"TVendorTextEdit": { "adapter": "TEdit" }`. `lumi migrate` writes the unit
+  `Adapters.pas` with a class `TVendorTextEdit` on `TEdit`. It has the properties and events your forms set and the
+  members your code uses. Properties hold their values, methods do nothing yet: you fill in what you need.
+
+`--adapters` makes an adapter for every component that is neither decided nor known. With `--table` the table shows the
+class each one is made on, and you can change it there.
+
+The types are read from your forms and the units beside them. An enumeration has the names that were used, not all there
+were. An event has the parameters of its handler. A type that nothing shows is declared as a number and reported.
+
+What only the code shows is a guess by its use: `Grid.AddRow('tea', 1)` makes `procedure AddRow(const A1: string;
+A2: Integer)`, `if Grid.IsFull then` a Boolean. Where the use says nothing, it is a `Variant`. A form that descends
+from a library's form gets an adapter on `TForm`, with the methods your forms override.
+
+<!-- lumi migrate --list -->
+
+## Standard
+
+| Delphi | lumi | | |
+|---|---|---|---|
+| TFrame | TFrame | automatic |  |
+| TMainMenu | TMenuBar | automatic |  |
+| TPopupMenu | TPopupMenu | automatic |  |
+| TLabel | TLabel | automatic |  |
+| TEdit | TEdit | automatic |  |
+| TMemo | TMemo | automatic |  |
+| TButton | TButton | automatic |  |
+| TCheckBox | TCheckBox | automatic |  |
+| TRadioButton | TRadioButton | automatic |  |
+| TListBox | TListBox | automatic |  |
+| TComboBox | TComboBox | automatic |  |
+| TScrollBar | TScrollBar | automatic |  |
+| TGroupBox | TGroupBox | automatic |  |
+| TRadioGroup | TRadioGroup | automatic |  |
+| TPanel | TPanel | automatic |  |
+| TActionList | TActionList | automatic |  |
+
+## Additional
+
+| Delphi | lumi | | |
+|---|---|---|---|
+| TBitBtn | TButton | automatic |  |
+| TSpeedButton | TSpeedButton | automatic |  |
+| TMaskEdit | TMaskEdit | automatic |  |
+| TStringGrid | TGrid | automatic | TGrid's columns are objects (Columns), not ColCount: the unit's code changes |
+| TDrawGrid | Vcl.Grid.TGrid | by hand | TGrid with OnDrawCell: its columns are objects |
+| TImage | TImage | automatic |  |
+| TShape | TShape | automatic |  |
+| TBevel | TBevel | automatic |  |
+| TScrollBox | TScrollBox | automatic |  |
+| TCheckListBox | TListBox | automatic | the unit's Checked[I] is Items[I].Checked here |
+| TSplitter | TSplitter | automatic |  |
+| TStaticText | TLabel | automatic |  |
+| TControlBar | Vcl.BarContainer.TBarContainer | by hand | TBarContainer with TToolBar |
+| TApplicationEvents | Vcl.Base.Forms.TApplication | by hand | Application's own events: Application.OnIdle, OnMessage |
+| TValueListEditor | TValueListEditor | automatic |  |
+| TLabeledEdit | Vcl.Edit.TEdit | by hand | a TLabel and a TEdit |
+| TButtonedEdit | Vcl.ButtonEdit.TButtonEdit | by hand | TButtonEdit, or a TEdit with Buttons, SearchIcon or ShowClearButton |
+| TColorBox | Vcl.ColorButton.TColorButton | by hand | TColorButton, made in code |
+| TColorListBox | Vcl.ColorButton.TColorButton | by hand | TColorButton, made in code |
+| TCategoryButtons | Vcl.ButtonGroup.TButtonGroup | by hand | TButtonGroup, made in code |
+| TButtonGroup | Vcl.ButtonGroup.TButtonGroup | by hand | TButtonGroup, made in code |
+| TDockTabSet | TTabSet | automatic |  |
+| TTabSet | TTabSet | automatic |  |
+| TTrayIcon | Vcl.TrayIcon.TTrayIcon | by hand | TTrayIcon, made in code |
+| TFlowPanel | TFlowPanel | automatic |  |
+| TGridPanel | TGridPanel | automatic |  |
+| TBalloonHint |  | none | there is no such control |
+| TCategoryPanelGroup | Vcl.Accordion.TAccordion | by hand | TAccordion, made in code |
+| TLinkLabel | TLinkLabel | automatic |  |
+| TControlList | Vcl.CardView.TCardView | by hand | TCardView, made in code, or a TListBox with OnDrawItem |
+| TVirtualImage | Vcl.Base.StdCtrls.TImage | by hand | TImage: give the picture again |
+| TImageCollection | Vcl.ImgList.TImageList | by hand | TImageList: give the pictures again |
+| TVirtualImageList | Vcl.ImgList.TImageList | by hand | TImageList: give the pictures again |
+| TTitleBarPanel | Vcl.Base.Forms.TTitleBar | by hand | TTitleBar |
+| TNumberBox | TSpinEdit | automatic |  |
+| TActionManager | Vcl.ActionList.TActionList | by hand | TActionList with TToolBar and TMenuBar |
+| TActionMainMenuBar | Vcl.ActionList.TActionList | by hand | TActionList with TToolBar and TMenuBar |
+| TActionToolBar | Vcl.ActionList.TActionList | by hand | TActionList with TToolBar and TMenuBar |
+| TPopupActionBar | TPopupMenu | automatic |  |
+
+## Win32
+
+| Delphi | lumi | | |
+|---|---|---|---|
+| TTabControl | TTabControl | automatic |  |
+| TPageControl | TPageControl | automatic |  |
+| TImageList | TImageList | automatic |  |
+| TRichEdit | Vcl.Memo.TMemo | by hand | TMemo for plain text, TTextEditor for code; there is no rich text |
+| TTrackBar | TSlider | automatic |  |
+| TProgressBar | TProgressBar | automatic |  |
+| TUpDown | TUpDown | automatic |  |
+| THotKey | Vcl.KeyCaptureEdit.TKeyCaptureEdit | by hand | TKeyCaptureEdit, made in code |
+| TAnimate |  | none | there is no such control |
+| TDateTimePicker | TDateTimePicker | automatic |  |
+| TMonthCalendar | TMonthCalendar | automatic |  |
+| TTreeView | TTreeView | automatic |  |
+| TListView | TListView | automatic |  |
+| THeaderControl |  | none | there is no such control |
+| TStatusBar | TStatusBar | automatic |  |
+| TToolBar | TToolBar | automatic |  |
+| TCoolBar | Vcl.BarContainer.TBarContainer | by hand | TBarContainer with TToolBar |
+| TPageScroller |  | none | there is no such control |
+| TComboBoxEx | Vcl.ComboBox.TComboBox | by hand | a TComboBox with Images |
+| TTaskbar |  | none | there is no such control |
+| TJumpList |  | none | there is no such control |
+
+## Windows 10
+
+| Delphi | lumi | | |
+|---|---|---|---|
+| TActivityIndicator | Vcl.WinXCtrls.TSpinner | by hand | TSpinner, made in code |
+| TToggleSwitch | TSwitch | automatic | State is Checked here |
+| TSearchBox |  | none | a TAction with an OnExecute |
+| TSplitView | Vcl.NavView.TNavView | by hand | TNavView |
+| TRelativePanel |  | none | there is no such control |
+| TCalendarView | TMonthCalendar | automatic | the date is Date, its event OnDateChange |
+| TCalendarPicker | TDateTimePicker | automatic | Date and Time are one DateTime |
+| TDatePicker | TDateTimePicker | automatic | Date and Time are one DateTime |
+| TTimePicker | TDateTimePicker | automatic | Date and Time are one DateTime |
+| TCardPanel | TPageControl | automatic | pages without tabs: ActiveCard is ActivePage |
+| TStackPanel | TFlowPanel | automatic |  |
+| TNotificationCenter | Vcl.TrayIcon.TTrayIcon | by hand | TTrayIcon, made in code |
+| TWindowsStore |  | none | there is no such control |
+| TSharingContract |  | none | there is no such control |
+| TEdgeBrowser | Vcl.Edge.TWebView | by hand | TWebView (its events are others) |
+
+## System
+
+| Delphi | lumi | | |
+|---|---|---|---|
+| TTimer | TTimer | automatic |  |
+| TPaintBox | TPaintBox | automatic |  |
+| TMediaPlayer |  | none | there is no such control |
+| TOleContainer |  | none | there is no such control |
+| TDdeClientConv |  | none | there is no such control |
+| TDdeClientItem |  | none | there is no such control |
+| TDdeServerConv |  | none | there is no such control |
+| TDdeServerItem |  | none | there is no such control |
+
+## Dialogs
+
+| Delphi | lumi | | |
+|---|---|---|---|
+| TOpenDialog | Vcl.Dialogs.TOpenDialog | by hand | not a component of a form here: create it where it is used |
+| TSaveDialog | Vcl.Dialogs.TSaveDialog | by hand | not a component of a form here: create it where it is used |
+| TOpenPictureDialog | Vcl.Dialogs.TOpenDialog | by hand | not a component of a form here: create it where it is used |
+| TSavePictureDialog | Vcl.Dialogs.TSaveDialog | by hand | not a component of a form here: create it where it is used |
+| TOpenTextFileDialog | Vcl.Dialogs.TOpenDialog | by hand | not a component of a form here: create it where it is used |
+| TSaveTextFileDialog | Vcl.Dialogs.TSaveDialog | by hand | not a component of a form here: create it where it is used |
+| TFileOpenDialog | Vcl.Base.Dialogs.TFileOpenDialog | by hand | not a component of a form here: create it where it is used |
+| TFileSaveDialog | Vcl.Base.Dialogs.TFileSaveDialog | by hand | not a component of a form here: create it where it is used |
+| TTaskDialog | Vcl.TaskDialog.TTaskDialog | by hand | not a component of a form here: create it where it is used |
+| TFontDialog | Vcl.FontDialog.TFontDialog | by hand | not a component of a form here: create it where it is used |
+| TColorDialog | Vcl.ColorDialog.TColorDialog | by hand | not a component of a form here: create it where it is used |
+| TPrintDialog | Vcl.PrintDialog.TPrintDialog | by hand | not a component of a form here: create it where it is used |
+| TPrinterSetupDialog | Vcl.PrinterSetupDialog.TPrinterSetupDialog | by hand | not a component of a form here: create it where it is used |
+| TFindDialog |  | none | there is none: the search is written on the form |
+| TReplaceDialog |  | none | there is none: the search is written on the form |
+| TPageSetupDialog |  | none | a TAction with an OnExecute |
+
+## Data Access
+
+| Delphi | lumi | | |
+|---|---|---|---|
+| TDataSource | TDataSource | automatic |  |
+| TClientDataSet | TMemTable | automatic | its columns are FieldDefs; no Delta, ApplyUpdates or aggregates |
+| TDataSetProvider |  | none | no provider: the data set edits its query itself |
+
+## Data Controls
+
+| Delphi | lumi | | |
+|---|---|---|---|
+| TDBGrid | TDbGrid | automatic |  |
+| TDBNavigator | TDbNavigator | automatic |  |
+| TDBText | TDbText | automatic |  |
+| TDBEdit | TDbEdit | automatic |  |
+| TDBMemo | TDbMemo | automatic |  |
+| TDBImage | TDbImage | automatic |  |
+| TDBListBox | TDbListBox | automatic |  |
+| TDBComboBox | TDbComboBox | automatic |  |
+| TDBCheckBox | TDbCheckBox | automatic |  |
+| TDBRadioGroup | TDbRadioGroup | automatic |  |
+| TDBLookupListBox | Vcl.DbLookupCombo.TDbLookupCombo | by hand | TDbLookupCombo: there is no list of it |
+| TDBLookupComboBox | TDbLookupCombo | automatic |  |
+| TDBRichEdit | Vcl.DataControls.TDbMemo | by hand | TDbMemo for plain text; there is no rich text |
+| TDBLabeledEdit | Vcl.DataControls.TDbEdit | by hand | a TLabel and a TDbEdit |
+| TDBCtrlGrid | Vcl.DbListCtrls.TDbCardView | by hand | TDbCardView, made in code |
+
+## FireDAC
+
+| Delphi | lumi | | |
+|---|---|---|---|
+| TFDConnection | TDatabase | automatic | the connection: Driver, Server, DatabaseName, UserName |
+| TFDTransaction | Data.Sql.Components.TDatabase | by hand | TDatabase's transaction methods |
+| TFDQuery | TQuery | automatic | the SQL is as it was: see its parameters |
+| TFDTable | TTable | automatic |  |
+| TFDStoredProc | Data.Sql.Components.TQuery | by hand | a TQuery with the statement that calls it |
+| TFDCommand | Data.Sql.Components.TQuery | by hand | a TQuery with the statement that calls it |
+| TFDMemTable | TMemTable | automatic | its columns are FieldDefs; no Delta, ApplyUpdates or aggregates |
+| TFDUpdateSQL | Data.Sql.Components.TQuery | by hand | the TQuery's own SQLInsert, SQLUpdate, SQLDelete |
+| TFDScript | Data.Sql.Components.TQuery | by hand | a TQuery with the statement that calls it |
+| TFDManager |  | not needed |  |
+| TFDSchemaAdapter |  | none | FireDAC has more than TDatabase and TQuery do |
+| TFDEventAlerter |  | none | FireDAC has more than TDatabase and TQuery do |
+| TFDPhysMSSQLDriverLink |  | not needed |  |
+| TFDPhysOracleDriverLink |  | not needed |  |
+| TFDPhysSQLiteDriverLink |  | not needed |  |
+| TFDGUIxWaitCursor |  | not needed |  |
+
+## dbGo
+
+| Delphi | lumi | | |
+|---|---|---|---|
+| TADOConnection | TDatabase | automatic | the connection: Driver, Server, DatabaseName, UserName |
+| TADOCommand | Data.Sql.Components.TQuery | by hand | a TQuery with the statement that calls it |
+| TADODataSet | TQuery | automatic | the SQL is as it was: see its parameters |
+| TADOTable | TTable | automatic |  |
+| TADOQuery | TQuery | automatic | the SQL is as it was: see its parameters |
+| TADOStoredProc | Data.Sql.Components.TQuery | by hand | a TQuery with the statement that calls it |
+| TRDSConnection |  | none | no remote data module: REST (TRestDataSet) |
+
+## dbExpress
+
+| Delphi | lumi | | |
+|---|---|---|---|
+| TSQLConnection | TDatabase | automatic | the connection: Driver, Server, DatabaseName, UserName |
+| TSQLDataSet | TQuery | automatic | the SQL is as it was: see its parameters |
+| TSQLQuery | TQuery | automatic | the SQL is as it was: see its parameters |
+| TSQLStoredProc | Data.Sql.Components.TQuery | by hand | a TQuery with the statement that calls it |
+| TSQLTable | TTable | automatic |  |
+| TSimpleDataSet |  | none | no provider: the data set edits its query itself |
+
+## Samples
+
+| Delphi | lumi | | |
+|---|---|---|---|
+| TGauge | TProgressBar | automatic | Progress is Position |
+| TColorGrid | Vcl.ColorButton.TColorButton | by hand | TColorButton, made in code |
+| TSpinButton | TUpDown | automatic |  |
+| TSpinEdit | TSpinEdit | automatic |  |
+| TDirectoryOutline | Vcl.Shell.ShellCtrls.TShellTreeView | by hand | TShellTreeView |
+| TCalendar | TMonthCalendar | automatic | the date is Date, its event OnDateChange |
+| TShellTreeView | TShellTreeView | automatic |  |
+| TShellComboBox | TShellTreeComboBox | automatic |  |
+| TShellListView | TShellListView | automatic |  |
+
+## Win 3.1
+
+| Delphi | lumi | | |
+|---|---|---|---|
+| TTabbedNotebook | Vcl.PageControl.TPageControl | by hand | TPageControl; its pages are binary in the .dfm |
+| TOutline | Vcl.Shell.ShellCtrls.TShellTreeView | by hand | TShellTreeView |
+| TNotebook | Vcl.PageControl.TPageControl | by hand | TPageControl; its pages are binary in the .dfm |
+| THeader |  | none | there is no such control |
+| TFileListBox | Vcl.Shell.ShellCtrls.TShellListView | by hand | TShellListView with FileMask |
+| TDirectoryListBox | Vcl.Shell.ShellCtrls.TShellTreeView | by hand | TShellTreeView |
+| TDriveComboBox | Vcl.Shell.ShellCtrls.TShellTreeView | by hand | TShellTreeView |
+| TFilterComboBox | Vcl.Shell.ShellCtrls.TShellListView | by hand | TShellListView with FileMask |
+
+## Internet
+
+| Delphi | lumi | | |
+|---|---|---|---|
+| TWebBrowser | Vcl.Edge.TWebView | by hand | TWebView (its events are others) |
+| TClientSocket | Net.TcpClient.TTcpClient | by hand | TTcpClient, made in code |
+| TNetHTTPClient | Net.HttpClient.THttpClient | by hand | THttpClient, made in code |
+| TNetHTTPRequest | Net.HttpClient.THttpClient | by hand | THttpClient, made in code |
+| TRESTClient | Net.RestClient.TRestClient | by hand | TRestClient, made in code |
+| TRESTRequest | Net.RestClient.TRestClient | by hand | TRestClient, made in code |
+| TRESTResponse | Net.RestClient.TRestClient | by hand | TRestClient, made in code |
+| TRESTResponseDataSetAdapter | Data.Rest.DataSet.TRestDataSet | by hand | TRestDataSet with a TRestConnection |
+| TIdHTTP | Net.HttpClient.THttpClient | by hand | THttpClient, made in code |
+
+## LiveBindings
+
+| Delphi | lumi | | |
+|---|---|---|---|
+| TBindingsList |  | none | no LiveBindings: data controls with a TDataSource, or code |
+| TBindSourceDB |  | none | no LiveBindings: data controls with a TDataSource, or code |
+| TPrototypeBindSource |  | none | no LiveBindings: data controls with a TDataSource, or code |
+| TBindNavigator |  | none | no LiveBindings: data controls with a TDataSource, or code |
