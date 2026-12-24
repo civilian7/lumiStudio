@@ -1,0 +1,837 @@
+unit Vcl.Report;
+
+{ TReport: a report template on a form, with its datasets. It shows the pages, prints them and writes the PDF; the
+  engine under it is Reporting.*, which needs no screen. The preview and the printer draw the same marks at the same
+  places: what is seen is what is printed. }
+
+interface
+
+{$REGION 'uses'}
+uses
+  System.SysUtils,
+  System.Classes,
+  System.Types,
+  System.Generics.Collections,
+  Vcl.Canvas,
+  Vcl.Printers,
+  Data.DB,
+  Reporting.Data,
+  Reporting.Model,
+  Reporting.Pages,
+  Reporting.Engine;
+{$ENDREGION}
+
+type
+  { A page on a canvas. The pictures decoded once are kept: one painter for all the pages of a run }
+  TReportPainter = class
+  private type
+    TPicture = record
+      Width, Height: Integer;
+      Pixels: TArray<Cardinal>;
+    end;
+  private
+    FPages: TReportPages;
+    FPictures: TDictionary<Integer, TPicture>;
+    procedure PaintText(ACanvas: TCanvasBase; const AMark: TReportMark);
+    procedure PaintImage(ACanvas: TCanvasBase; const AMark: TReportMark);
+    procedure PaintMark(ACanvas: TCanvasBase; const AMark: TReportMark);
+  public
+    constructor Create(APages: TReportPages);
+    destructor Destroy; override;
+    { the paper's corner at AOrigin; APerMm: the canvas' units in a millimetre }
+    procedure Paint(ACanvas: TCanvasBase; APage: TReportPage; const AOrigin: TPointF; APerMm: Double);
+    property Pages: TReportPages read FPages;
+  end;
+
+  { The pages as something to print: for TPrintPreviewForm, TPrintJob and TPrintExport }
+  IReportPrintable = interface(IPrintable)
+    ['{0C3B6E4D-51A7-4B0E-9C55-6B0D3FD0A2E1}']
+    function Pages: TReportPages;
+  end;
+
+  TReport = class;
+
+  TReportDataSetItem = class(TCollectionItem)
+  private
+    FDataSet: TDataSet;
+    FTableName: string;
+    procedure SetDataSet(AValue: TDataSet);
+  protected
+    function GetDisplayName: string; override;
+  public
+    procedure Assign(ASource: TPersistent); override;
+    { the name a template's bands use: TableName, else the dataset's }
+    function EffectiveName: string;
+  published
+    property DataSet: TDataSet read FDataSet write SetDataSet;
+    property TableName: string read FTableName write FTableName;
+  end;
+
+  TReportDataSets = class(TOwnedCollection)
+  private
+    function GetItem(AItem: Integer): TReportDataSetItem;
+  public
+    function Add: TReportDataSetItem; overload;
+    function Add(ADataSet: TDataSet; const ATableName: string = ''): TReportDataSetItem; overload;
+    property Items[AItem: Integer]: TReportDataSetItem read GetItem; default;
+  end;
+
+  TReportDataEvent = procedure(ASender: TObject; AData: TReportData) of object;
+
+  TReport = class(TComponent)
+  private
+    FTemplate: TStrings;
+    FFileName: string;
+    FDataSets: TReportDataSets;
+    FJsonData: TStrings;
+    FParameters: TDictionary<string, Variant>;
+    FConfirmPrinter: Boolean;
+    FOnGetData: TReportDataEvent;
+    FOnGetValue: TReportValueEvent;
+    FOnBandPrint: TReportBandEvent;
+    procedure SetTemplate(AValue: TStrings);
+    procedure SetDataSets(AValue: TReportDataSets);
+    procedure SetJsonData(AValue: TStrings);
+    function GetParameter(const AParameter: string): Variant;
+    procedure SetParameter(const AParameter: string; const AValue: Variant);
+  protected
+    procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
+  public
+    constructor Create(AOwner: TComponent); override;
+    destructor Destroy; override;
+    { the template read, from Template or FileName; the caller frees it }
+    function CreateDocument: TReportDocument;
+    { the datasets' rows, JsonData and OnGetData's; the caller frees it. ASampleIfEmpty: the template's sampleData for
+      what has no table }
+    function CreateData(ADocument: TReportDocument = nil): TReportData;
+    { the pages; the caller frees them }
+    function Prepare: TReportPages;
+    procedure Preview;
+    { False: nothing was printed (the printer dialog closed, no pages) }
+    function Print: Boolean;
+    procedure ExportPdf(const AFileName: string); overload;
+    procedure ExportPdf(AStream: TStream); overload;
+    { a template's parameter; Null forgets it }
+    property Parameters[const AParameter: string]: Variant read GetParameter write SetParameter;
+  published
+    { the template itself (.lumireport, JSON); empty: read from FileName when it prints }
+    property Template: TStrings read FTemplate write SetTemplate;
+    property FileName: string read FFileName write FFileName;
+    property DataSets: TReportDataSets read FDataSets write SetDataSets;
+    { rows that are no dataset: a JSON object }
+    property JsonData: TStrings read FJsonData write SetJsonData;
+    property ConfirmPrinter: Boolean read FConfirmPrinter write FConfirmPrinter default True;
+    property OnGetData: TReportDataEvent read FOnGetData write FOnGetData;
+    property OnGetValue: TReportValueEvent read FOnGetValue write FOnGetValue;
+    property OnBandPrint: TReportBandEvent read FOnBandPrint write FOnBandPrint;
+  end;
+
+{ the pages in the platform's preview window: print, PDF. They stay the caller's }
+procedure PreviewReportPages(APages: TReportPages);
+{ APages are not freed before the interface goes }
+function ReportPrintable(APages: TReportPages): IPrintable;
+{ the options that place a report on the paper: a report has its margins in itself }
+function ReportPrintOptions(APages: TReportPages): TPrintOptions;
+
+implementation
+
+{$REGION 'uses'}
+uses
+  System.Variants,
+  System.Math,
+  System.TypInfo,
+  System.IOUtils,
+  Vcl.Graphics,
+  Vcl.Direct2D,
+  Vcl.Wic,
+  Vcl.PrintPreview,
+  Vcl.PrintExport,
+  Vcl.Barcode.Types,
+  Vcl.Barcode.Engine,
+  Reporting.Pdf;
+{$ENDREGION}
+
+resourcestring
+  SReportNoTemplate = '리포트에 템플릿이 없습니다: %s';
+  SReportPdfCaption = 'PDF 문서';
+  SReportPdfFilter = 'PDF 문서 (*.pdf)|*.pdf';
+  SReportNoSymbology = '모르는 바코드 종류입니다: %s';
+
+const
+  { the print pipeline's canvas: 96 units an inch }
+  UnitsPerMm = 96 / 25.4;
+  { any margin wider than a printer's own: the paper's corner is found from it (see TPagesPrintable.PrintPage) }
+  ProbeMarginMm = 25;
+
+{$REGION 'barcodes'}
+function EncodeBarcode(const ASymbology, AText: string): TReportBarcodeImage;
+begin
+  Result := Default(TReportBarcodeImage);
+  var Ordinal := GetEnumValue(TypeInfo(TBarcodeSymbology), 'bcs' + ASymbology);
+  if Ordinal < 0 then
+  begin
+    Result.Error := Format(SReportNoSymbology, [ASymbology]);
+    Exit;
+  end;
+
+  var Symbology := TBarcodeSymbology(Ordinal);
+  var Options := TBarcodeOptions.Create;
+  { the report writes the text itself, in its own font }
+  Options.ShowText := False;
+  Options.WhitespaceWidth := 0;
+  Options.WhitespaceHeight := 0;
+  var Geometry := TBarcodeEngine.Encode(Symbology, AText, Options);
+  if not Geometry.IsValid or Geometry.IsEmpty then
+  begin
+    Result.Error := Geometry.ErrorText;
+    Exit;
+  end;
+
+  Result.Width := Geometry.Width;
+  Result.Height := Geometry.Height;
+  Result.IsMatrix := (Geometry.Rows > 1) or (bccFixedRatio in TBarcodeEngine.Caps(Symbology));
+  SetLength(Result.Bars, Length(Geometry.Rects));
+  for var I := 0 to High(Geometry.Rects) do
+    Result.Bars[I] := TReportRect.Make(Geometry.Rects[I].X, Geometry.Rects[I].Y, Geometry.Rects[I].W,
+      Geometry.Rects[I].H);
+end;
+{$ENDREGION}
+
+{$REGION 'TReportPainter'}
+constructor TReportPainter.Create(APages: TReportPages);
+begin
+  inherited Create;
+  FPages := APages;
+  FPictures := TDictionary<Integer, TPicture>.Create;
+end;
+
+destructor TReportPainter.Destroy;
+begin
+  FPictures.Free;
+  inherited;
+end;
+
+procedure TReportPainter.Paint(ACanvas: TCanvasBase; APage: TReportPage; const AOrigin: TPointF; APerMm: Double);
+begin
+  { everything below is in millimetres }
+  ACanvas.TranslateBy(AOrigin.X, AOrigin.Y);
+  ACanvas.ScaleBy(APerMm, APerMm);
+  try
+    for var Mark in APage.Marks do
+      PaintMark(ACanvas, Mark);
+  finally
+    ACanvas.PopTransform;
+    ACanvas.PopTransform;
+  end;
+end;
+
+function RectOf(const ABounds: TReportRect): TRectF;
+begin
+  Result := RectF(ABounds.Left, ABounds.Top, ABounds.Right, ABounds.Bottom);
+end;
+
+procedure TReportPainter.PaintText(ACanvas: TCanvasBase; const AMark: TReportMark);
+begin
+  var Color := TColorArgb.FromValue(AMark.Color);
+  if AMark.Clipped then
+    ACanvas.PushClip(RectOf(AMark.Clip));
+  if AMark.Angle <> 0 then
+    ACanvas.RotateAround(AMark.PivotX, AMark.PivotY, AMark.Angle);
+  try
+    { a word at a time, each where the engine's measure puts it: the screen's own spacing cannot add up over a line }
+    var PerThousand := AMark.FontSize / 1000 * MillimetresPerPoint;
+    var Place := AMark.Bounds.Left;
+    var WordStart := Place;
+    var Word := '';
+    var Position := 1;
+    while Position <= Length(AMark.Text) + 1 do
+    begin
+      var Letter := if Position <= Length(AMark.Text) then AMark.Text[Position] else ' ';
+      if (Letter = ' ') and (Word <> '') then
+      begin
+        var Layout := TD2DTextLayout.Create(Word, AMark.Face.Family, AMark.FontSize, if AMark.Face.Bold then 700 else 400,
+          AMark.Face.Italic);
+        try
+          Layout.SetWordWrap(False);
+          var Lines := Layout.LineMetrics;
+          if Length(Lines) > 0 then
+          begin
+            { the layout is in the canvas' 96ths of an inch: from there to millimetres }
+            ACanvas.TranslateBy(WordStart, AMark.Bounds.Top - Lines[0].Baseline / UnitsPerMm);
+            ACanvas.ScaleBy(1 / UnitsPerMm, 1 / UnitsPerMm);
+            try
+              Layout.DrawTo(ACanvas, 0, 0, Color);
+            finally
+              ACanvas.PopTransform;
+              ACanvas.PopTransform;
+            end;
+          end;
+        finally
+          Layout.Free;
+        end;
+        Word := '';
+      end;
+      if Position > Length(AMark.Text) then
+        Break;
+
+      var Code: Cardinal := Ord(Letter);
+      var Units := 1;
+      if (Code >= $D800) and (Code <= $DBFF) and (Position < Length(AMark.Text)) then
+      begin
+        Units := 2;
+        Code := $10000 + ((Code - $D800) shl 10) + (Cardinal(Ord(AMark.Text[Position + 1])) - $DC00);
+      end;
+      var Advance := AMark.Face.GlyphWidth(AMark.Face.GlyphOf(Code)) * PerThousand;
+      if Letter = ' ' then
+        Advance := Advance + AMark.SpaceExtra
+      else
+      begin
+        if Word = '' then
+          WordStart := Place;
+        Word := Word + Copy(AMark.Text, Position, Units);
+      end;
+      Place := Place + Advance;
+      Inc(Position, Units);
+    end;
+
+    { where the PDF has them }
+    var Size := AMark.FontSize * MillimetresPerPoint;
+    if AMark.Underline then
+      ACanvas.FillRect(RectF(AMark.Bounds.Left, AMark.Bounds.Top + Size * 0.1, Place, AMark.Bounds.Top + Size * 0.16),
+        Color);
+    if AMark.Strikeout then
+      ACanvas.FillRect(RectF(AMark.Bounds.Left, AMark.Bounds.Top - Size * 0.32, Place, AMark.Bounds.Top - Size * 0.26),
+        Color);
+  finally
+    if AMark.Angle <> 0 then
+      ACanvas.PopTransform;
+    if AMark.Clipped then
+      ACanvas.PopClip;
+  end;
+end;
+
+procedure TReportPainter.PaintImage(ACanvas: TCanvasBase; const AMark: TReportMark);
+begin
+  var Picture: TPicture;
+  if not FPictures.TryGetValue(AMark.Image, Picture) then
+  begin
+    if not DecodeImageToBuffer(FPages.Images[AMark.Image], Picture.Width, Picture.Height, Picture.Pixels) then
+      Picture.Width := 0;
+    FPictures.Add(AMark.Image, Picture);
+  end;
+  if Picture.Width = 0 then
+    Exit;
+
+  var Image := ACanvas.CreateImage(Picture.Width, Picture.Height, PByte(@Picture.Pixels[0]), Picture.Width * 4,
+    scpfPBgra32);
+  try
+    ACanvas.DrawImage(Image, RectOf(AMark.Bounds));
+  finally
+    ACanvas.ReleaseImage(Image);
+  end;
+end;
+
+procedure TReportPainter.PaintMark(ACanvas: TCanvasBase; const AMark: TReportMark);
+
+  procedure StrokePath;
+  begin
+    var Stroke: TStrokeStyle;
+    { a pattern is counted in the line's own width, as in the PDF }
+    if AMark.LineStyle = lsDash then
+      Stroke.DashPattern := [4, 3]
+    else if AMark.LineStyle = lsDot then
+      Stroke.DashPattern := [1, 2];
+    if AMark.LineStyle = lsSolid then
+    begin
+      { the corners of a frame closed }
+      Stroke.StartCap := csSquare;
+      Stroke.EndCap := csSquare;
+    end;
+    ACanvas.StrokePathEx(TColorArgb.FromValue(AMark.Color), AMark.LineWidth, Stroke);
+  end;
+
+  procedure Rounded(ARadiusX, ARadiusY: Single);
+  const
+    Bend = 0.5523;
+  begin
+    var Area := RectOf(AMark.Bounds);
+    var CurveX := ARadiusX * (1 - Bend);
+    var CurveY := ARadiusY * (1 - Bend);
+    ACanvas.BeginPath;
+    ACanvas.MoveTo(Area.Left + ARadiusX, Area.Top);
+    ACanvas.LineTo(Area.Right - ARadiusX, Area.Top);
+    ACanvas.BezierTo(Area.Right - CurveX, Area.Top, Area.Right, Area.Top + CurveY, Area.Right, Area.Top + ARadiusY);
+    ACanvas.LineTo(Area.Right, Area.Bottom - ARadiusY);
+    ACanvas.BezierTo(Area.Right, Area.Bottom - CurveY, Area.Right - CurveX, Area.Bottom, Area.Right - ARadiusX,
+      Area.Bottom);
+    ACanvas.LineTo(Area.Left + ARadiusX, Area.Bottom);
+    ACanvas.BezierTo(Area.Left + CurveX, Area.Bottom, Area.Left, Area.Bottom - CurveY, Area.Left,
+      Area.Bottom - ARadiusY);
+    ACanvas.LineTo(Area.Left, Area.Top + ARadiusY);
+    ACanvas.BezierTo(Area.Left, Area.Top + CurveY, Area.Left + CurveX, Area.Top, Area.Left + ARadiusX, Area.Top);
+    ACanvas.ClosePath;
+  end;
+
+begin
+  case AMark.Kind of
+    rmFill:
+      ACanvas.FillRect(RectOf(AMark.Bounds), TColorArgb.FromValue(AMark.Fill));
+
+    rmFrame, rmRoundRect, rmEllipse:
+      begin
+        var RadiusX := if AMark.Kind = rmEllipse then AMark.Bounds.Width / 2 else AMark.Radius;
+        var RadiusY := if AMark.Kind = rmEllipse then AMark.Bounds.Height / 2 else AMark.Radius;
+        if AMark.Fill shr 24 <> 0 then
+        begin
+          Rounded(RadiusX, RadiusY);
+          ACanvas.FillPath(TColorArgb.FromValue(AMark.Fill));
+        end;
+        if (AMark.Color shr 24 <> 0) and (AMark.LineWidth > 0) then
+        begin
+          Rounded(RadiusX, RadiusY);
+          StrokePath;
+        end;
+      end;
+
+    rmLine:
+      if AMark.LineWidth > 0 then
+      begin
+        ACanvas.BeginPath;
+        ACanvas.MoveTo(AMark.Bounds.Left, AMark.Bounds.Top);
+        ACanvas.LineTo(AMark.Bounds.Right, AMark.Bounds.Bottom);
+        StrokePath;
+      end;
+
+    rmText:
+      PaintText(ACanvas, AMark);
+
+    rmImage:
+      PaintImage(ACanvas, AMark);
+
+    rmBars:
+      if AMark.Bars <> nil then
+      begin
+        { one path: no hair lines between the squares of a code }
+        ACanvas.BeginPath;
+        for var Bar in AMark.Bars do
+        begin
+          ACanvas.MoveTo(Bar.Left, Bar.Top);
+          ACanvas.LineTo(Bar.Right, Bar.Top);
+          ACanvas.LineTo(Bar.Right, Bar.Bottom);
+          ACanvas.LineTo(Bar.Left, Bar.Bottom);
+          ACanvas.ClosePath;
+        end;
+        ACanvas.FillPath(TColorArgb.FromValue(AMark.Fill));
+      end;
+  end;
+end;
+{$ENDREGION}
+
+{$REGION 'printing'}
+type
+  TPagesPrintable = class(TInterfacedObject, IPrintable, IReportPrintable, IPrintPaper)
+  private
+    FPages: TReportPages;
+    FPainter: TReportPainter;
+  public
+    constructor Create(APages: TReportPages);
+    destructor Destroy; override;
+    function PreparePrint(const APage: TPrintPageInfo): Integer;
+    procedure PrintPage(ACanvas: TCanvasBase; const APage: TPrintPageInfo);
+    function GetPaperSizeMM(out AWidthMM, AHeightMM: Single): Boolean;
+    function Pages: TReportPages;
+  end;
+
+  TPdfExportFilter = class(TInterfacedObject, IPrintExportFilter)
+  public
+    function Caption: string;
+    function Extension: string;
+    function DialogFilter: string;
+    function Execute(const AContext: TPrintExportContext): Integer;
+  end;
+
+constructor TPagesPrintable.Create(APages: TReportPages);
+begin
+  inherited Create;
+  FPages := APages;
+  FPainter := TReportPainter.Create(APages);
+end;
+
+destructor TPagesPrintable.Destroy;
+begin
+  FPainter.Free;
+  inherited;
+end;
+
+function TPagesPrintable.Pages: TReportPages;
+begin
+  Result := FPages;
+end;
+
+function TPagesPrintable.PreparePrint(const APage: TPrintPageInfo): Integer;
+begin
+  Result := FPages.Count;
+end;
+
+function TPagesPrintable.GetPaperSizeMM(out AWidthMM, AHeightMM: Single): Boolean;
+begin
+  Result := FPages.Count > 0;
+  if Result then
+  begin
+    AWidthMM := FPages[0].Width;
+    AHeightMM := FPages[0].Height;
+  end;
+end;
+
+procedure TPagesPrintable.PrintPage(ACanvas: TCanvasBase; const APage: TPrintPageInfo);
+begin
+  if (APage.PageIndex < 1) or (APage.PageIndex > FPages.Count) then
+    Exit;
+
+  var Page := FPages[APage.PageIndex - 1];
+  var Origin := APage.PageRect.TopLeft;
+  var PaperWidth: Double := APage.PageRect.Width / UnitsPerMm;
+  var PaperHeight: Double := APage.PageRect.Height / UnitsPerMm;
+  if (APage.PaperWidthMM > 0) and (APage.PaperHeightMM > 0) then
+  begin
+    { a printer's page begins where it can print, not at the paper's corner: how far in is what the margin lost }
+    PaperWidth := APage.PaperWidthMM;
+    PaperHeight := APage.PaperHeightMM;
+    var Margin := Min(ProbeMarginMm, Min(PaperWidth, PaperHeight) / 3) * UnitsPerMm;
+    if APage.ContentRect.Left > APage.PageRect.Left then
+      Origin.X := APage.ContentRect.Left - Margin;
+    if APage.ContentRect.Top > APage.PageRect.Top then
+      Origin.Y := APage.ContentRect.Top - Margin;
+  end;
+
+  { a report larger than the paper in the printer: all of it, smaller }
+  var Scale := Min(PaperWidth / Page.Width, PaperHeight / Page.Height);
+  if Scale > 0.99 then
+    Scale := 1;
+  FPainter.Paint(ACanvas, Page, Origin, UnitsPerMm * Scale);
+end;
+
+function ReportPrintable(APages: TReportPages): IPrintable;
+begin
+  Result := TPagesPrintable.Create(APages);
+end;
+
+function ReportPrintOptions(APages: TReportPages): TPrintOptions;
+begin
+  Result := TPrintOptions.Default;
+  Result.Title := APages.Title;
+  Result.MarginMM := ProbeMarginMm;
+end;
+
+procedure PreviewReportPages(APages: TReportPages);
+begin
+  TPrintPreviewForm.Execute(ReportPrintable(APages), ReportPrintOptions(APages));
+end;
+
+function TPdfExportFilter.Caption: string;
+begin
+  Result := SReportPdfCaption;
+end;
+
+function TPdfExportFilter.Extension: string;
+begin
+  Result := '.pdf';
+end;
+
+function TPdfExportFilter.DialogFilter: string;
+begin
+  Result := SReportPdfFilter;
+end;
+
+function TPdfExportFilter.Execute(const AContext: TPrintExportContext): Integer;
+begin
+  var Whole := (AContext.FromPage <= 1) and (AContext.ToPage >= AContext.PageCount) and AContext.PageInfo.Watermark.IsEmpty;
+  var Report: IReportPrintable;
+  if Whole and Supports(AContext.Doc, IReportPrintable, Report) then
+  begin
+    TReportPdf.SaveToFile(Report.Pages, AContext.FileName);
+    Exit(1);
+  end;
+
+  { some of the pages, a stamp over them, or a control's print: the pages as drawn, a picture each }
+  var Pictures := TReportPages.Create;
+  try
+    Pictures.Title := AContext.Options.Title;
+    for var I := AContext.FromPage to AContext.ToPage do
+    begin
+      var Bitmap := TPrintExport.RenderPage(AContext, I);
+      if Bitmap = nil then
+        Continue;
+      var Stream := TBytesStream.Create;
+      try
+        TWic.SaveToStream(Bitmap, Stream, wfPng);
+        var Width := AContext.PageInfo.PageRect.Width / UnitsPerMm;
+        var Height := AContext.PageInfo.PageRect.Height / UnitsPerMm;
+        var Page := TReportPage.Create(Width, Height);
+        Pictures.Pages.Add(Page);
+        var Mark := Default(TReportMark);
+        Mark.Kind := rmImage;
+        Mark.Bounds := TReportRect.Make(0, 0, Width, Height);
+        Mark.Image := Pictures.AddImage(Copy(Stream.Bytes, 0, Stream.Size));
+        Page.Marks.Add(Mark);
+      finally
+        Stream.Free;
+        Bitmap.Free;
+      end;
+    end;
+    if Pictures.Count = 0 then
+      Exit(0);
+    TReportPdf.SaveToFile(Pictures, AContext.FileName);
+    Result := 1;
+  finally
+    Pictures.Free;
+  end;
+end;
+{$ENDREGION}
+
+{$REGION 'the datasets'}
+procedure TReportDataSetItem.SetDataSet(AValue: TDataSet);
+begin
+  if FDataSet = AValue then
+    Exit;
+
+  FDataSet := AValue;
+  var Report := Collection.Owner as TReport;
+  if (AValue <> nil) and (Report <> nil) then
+    AValue.FreeNotification(Report);
+  Changed(False);
+end;
+
+function TReportDataSetItem.EffectiveName: string;
+begin
+  Result := FTableName;
+  if (Result = '') and (FDataSet <> nil) then
+    Result := FDataSet.Name;
+end;
+
+function TReportDataSetItem.GetDisplayName: string;
+begin
+  Result := EffectiveName;
+  if Result = '' then
+    Result := inherited GetDisplayName;
+end;
+
+procedure TReportDataSetItem.Assign(ASource: TPersistent);
+begin
+  if ASource is TReportDataSetItem then
+  begin
+    DataSet := TReportDataSetItem(ASource).DataSet;
+    TableName := TReportDataSetItem(ASource).TableName;
+  end
+  else
+    inherited;
+end;
+
+function TReportDataSets.GetItem(AItem: Integer): TReportDataSetItem;
+begin
+  Result := TReportDataSetItem(inherited Items[AItem]);
+end;
+
+function TReportDataSets.Add: TReportDataSetItem;
+begin
+  Result := TReportDataSetItem(inherited Add);
+end;
+
+function TReportDataSets.Add(ADataSet: TDataSet; const ATableName: string): TReportDataSetItem;
+begin
+  Result := Add;
+  Result.DataSet := ADataSet;
+  Result.TableName := ATableName;
+end;
+{$ENDREGION}
+
+{$REGION 'TReport'}
+constructor TReport.Create(AOwner: TComponent);
+begin
+  inherited;
+  FTemplate := TStringList.Create;
+  FJsonData := TStringList.Create;
+  FDataSets := TReportDataSets.Create(Self, TReportDataSetItem);
+  FParameters := TDictionary<string, Variant>.Create;
+  FConfirmPrinter := True;
+end;
+
+destructor TReport.Destroy;
+begin
+  FParameters.Free;
+  FreeAndNil(FDataSets);
+  FJsonData.Free;
+  FTemplate.Free;
+  inherited;
+end;
+
+procedure TReport.Notification(AComponent: TComponent; AOperation: TOperation);
+begin
+  inherited;
+  if (AOperation = opRemove) and (FDataSets <> nil) then
+    for var I := 0 to FDataSets.Count - 1 do
+      if FDataSets[I].FDataSet = AComponent then
+        FDataSets[I].FDataSet := nil;
+end;
+
+procedure TReport.SetTemplate(AValue: TStrings);
+begin
+  FTemplate.Assign(AValue);
+end;
+
+procedure TReport.SetDataSets(AValue: TReportDataSets);
+begin
+  FDataSets.Assign(AValue);
+end;
+
+procedure TReport.SetJsonData(AValue: TStrings);
+begin
+  FJsonData.Assign(AValue);
+end;
+
+function TReport.GetParameter(const AParameter: string): Variant;
+begin
+  if not FParameters.TryGetValue(LowerCase(AParameter), Result) then
+    Result := Null;
+end;
+
+procedure TReport.SetParameter(const AParameter: string; const AValue: Variant);
+begin
+  if VarIsNull(AValue) or VarIsEmpty(AValue) then
+    FParameters.Remove(LowerCase(AParameter))
+  else
+    FParameters.AddOrSetValue(LowerCase(AParameter), AValue);
+end;
+
+function TReport.CreateDocument: TReportDocument;
+begin
+  Result := TReportDocument.Create;
+  try
+    if Trim(FTemplate.Text) <> '' then
+      Result.LoadFromText(FTemplate.Text)
+    else if FFileName <> '' then
+      { beside the program, unless it says where }
+      Result.LoadFromFile(TPath.Combine(ExtractFilePath(ParamStr(0)), FFileName))
+    else
+      raise EReportTemplate.CreateFmt(SReportNoTemplate, [Name]);
+  except
+    Result.Free;
+    raise;
+  end;
+end;
+
+function TReport.CreateData(ADocument: TReportDocument): TReportData;
+begin
+  Result := TReportData.Create;
+  try
+    { the template's sample first: what the application gives takes its place }
+    if (ADocument <> nil) and (ADocument.SampleData <> nil) then
+      Result.AddJson(ADocument.SampleData);
+    if Trim(FJsonData.Text) <> '' then
+      Result.AddJson(FJsonData.Text);
+    for var I := 0 to FDataSets.Count - 1 do
+    begin
+      var Item := FDataSets[I];
+      if Item.DataSet = nil then
+        Continue;
+      var WasOpen := Item.DataSet.Active;
+      Item.DataSet.Active := True;
+      try
+        Result.AddDataSet(Item.EffectiveName, Item.DataSet);
+      finally
+        { as it was found }
+        Item.DataSet.Active := WasOpen;
+      end;
+    end;
+    if Assigned(FOnGetData) then
+      FOnGetData(Self, Result);
+  except
+    Result.Free;
+    raise;
+  end;
+end;
+
+function TReport.Prepare: TReportPages;
+begin
+  var Document := CreateDocument;
+  var Data: TReportData := nil;
+  var Engine: TReportEngine := nil;
+  try
+    Data := CreateData;
+    Engine := TReportEngine.Create(Document, Data);
+    for var Pair in FParameters do
+      Engine.SetParameter(Pair.Key, Pair.Value);
+    { the application's handler sees the report, not the engine }
+    Engine.OnGetValue := FOnGetValue;
+    Engine.OnBandPrint := FOnBandPrint;
+    Engine.EventSender := Self;
+    Result := Engine.Run;
+  finally
+    Engine.Free;
+    Data.Free;
+    Document.Free;
+  end;
+end;
+
+procedure TReport.Preview;
+begin
+  var Pages := Prepare;
+  try
+    PreviewReportPages(Pages);
+  finally
+    Pages.Free;
+  end;
+end;
+
+function TReport.Print: Boolean;
+begin
+  var Pages := Prepare;
+  try
+    var Options := ReportPrintOptions(Pages);
+    Options.ConfirmPrinter := FConfirmPrinter;
+    Result := TPrintJob.Print(ReportPrintable(Pages), Options) > 0;
+  finally
+    Pages.Free;
+  end;
+end;
+
+procedure TReport.ExportPdf(const AFileName: string);
+begin
+  var Pages := Prepare;
+  try
+    TReportPdf.SaveToFile(Pages, AFileName);
+  finally
+    Pages.Free;
+  end;
+end;
+
+procedure TReport.ExportPdf(AStream: TStream);
+begin
+  var Pages := Prepare;
+  try
+    TReportPdf.SaveToStream(Pages, AStream);
+  finally
+    Pages.Free;
+  end;
+end;
+{$ENDREGION}
+
+var
+  PdfFilter: IPrintExportFilter;
+
+initialization
+  ReportBarcodeEncoder := EncodeBarcode;
+  { another PDF writer stays }
+  if TPrintExport.IndexOfExtension('.pdf') < 0 then
+  begin
+    PdfFilter := TPdfExportFilter.Create;
+    TPrintExport.RegisterFilter(PdfFilter);
+  end;
+
+finalization
+  { this package may go before the one that keeps them }
+  TPrintExport.UnregisterFilter(PdfFilter);
+  PdfFilter := nil;
+  ReportBarcodeEncoder := nil;
+
+end.

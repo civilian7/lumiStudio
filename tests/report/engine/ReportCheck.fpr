@@ -1,0 +1,750 @@
+program ReportCheck;
+
+{ The report engine (Reporting.*), checked on what its pages say and where: expressions, tables from JSON and datasets,
+  bands, groups, totals and their ranges, page breaks, forms, labels, the cross table, the template's round trip, the
+  PDF. Prints one "ok ..." or "FAIL ..." line per check; the exit code is the number of failures. An argument: a folder
+  for the PDF files, for a look and for tests\report\check_pdf.py. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  System.SysUtils,
+  System.Classes,
+  System.Variants,
+  System.Math,
+  System.IOUtils,
+  System.NetEncoding,
+  Data.DB,
+  Data.MemoryDataSet,
+  Reporting.Expressions,
+  Reporting.Data,
+  Reporting.Model,
+  Reporting.Fonts,
+  Reporting.Pages,
+  Reporting.Engine,
+  Reporting.Pdf;
+{$ENDREGION}
+
+var
+  Failures: Integer = 0;
+  OutputFolder: string = '';
+
+procedure Check(const ACaption: string; APassed: Boolean; const ADetail: string = '');
+begin
+  if APassed then
+    WriteLn('ok   ', ACaption)
+  else
+  begin
+    Inc(Failures);
+    WriteLn('FAIL ', ACaption, if ADetail = '' then '' else ': ' + ADetail.Replace(#10, '\n').Replace(#9, '\t'));
+  end;
+end;
+
+procedure CheckText(const ACaption, AActual, AExpected: string);
+begin
+  Check(ACaption, AActual = AExpected, 'got <' + AActual + '> expected <' + AExpected + '>');
+end;
+
+{ the pages of a template (JSON with ' for ") over JSON data }
+function Run(const ATemplate, AData: string): TReportPages;
+begin
+  var Document := TReportDocument.Create;
+  var Rows := TReportData.Create;
+  try
+    Document.LoadFromText(ATemplate.Replace('''', '"').Replace('`', ''''));
+    Rows.AddJson(AData.Replace('''', '"'));
+    var Issues := TReportIssues.Create;
+    try
+      Document.Validate(Issues, Rows);
+      if Issues.HasErrors then
+        raise Exception.Create('validate: ' + Issues.ToText);
+    finally
+      Issues.Free;
+    end;
+    var Engine := TReportEngine.Create(Document, Rows);
+    try
+      Result := Engine.Run;
+    finally
+      Engine.Free;
+    end;
+  finally
+    Rows.Free;
+    Document.Free;
+  end;
+end;
+
+function TextOf(const ATemplate, AData: string): string;
+begin
+  var Pages := Run(ATemplate, AData);
+  try
+    Result := Pages.ToText;
+  finally
+    Pages.Free;
+  end;
+end;
+
+{ one row of texts, 20 mm each }
+function Row(const ATexts: array of string; AHeight: Integer = 6): string;
+begin
+  Result := '';
+  for var I := 0 to High(ATexts) do
+    Result := Result + (if I = 0 then '' else ',') +
+      Format('{''type'':''text'',''left'':%d,''top'':0,''width'':20,''height'':%d,''text'':''%s''}', [I * 20, AHeight,
+      ATexts[I]]);
+  Result := '''items'':[' + Result + ']';
+end;
+
+{ a page 120 mm wide with ALines rows of 10 mm in it }
+function Paper(ALines: Integer; const ABands: string; const AMore: string = ''): string;
+begin
+  Result := Format('{''report'':1,''paper'':''custom'',''paperWidth'':120,''paperHeight'':%d,''marginLeft'':10,' +
+    '''marginTop'':10,''marginRight'':10,''marginBottom'':10,%s''bands'':[%s]}', [20 + ALines * 10, AMore, ABands]);
+end;
+
+const
+  Sales = '{''company'':{''name'':''남산상사''},''sales'':[' +
+    '{''dept'':''가'',''name'':''A'',''amount'':100,''month'':1},' +
+    '{''dept'':''가'',''name'':''B'',''amount'':250.5,''month'':2},' +
+    '{''dept'':''나'',''name'':''C'',''amount'':-30,''month'':1},' +
+    '{''dept'':''나'',''name'':''D'',''amount'':null,''month'':2},' +
+    '{''dept'':''나'',''name'':''E'',''amount'':1200,''month'':2}]}';
+
+{$REGION 'expressions'}
+type
+  TFixedScope = class(TReportScope)
+    function FindValue(const AName: string; out AValue: Variant): Boolean; override;
+  end;
+
+function TFixedScope.FindValue(const AName: string; out AValue: Variant): Boolean;
+begin
+  Result := True;
+  if SameText(AName, 'Price') then
+    AValue := 1234.5
+  else if SameText(AName, 'Qty') then
+    AValue := 3
+  else if SameText(AName, 'Nothing') then
+    AValue := Null
+  else if SameText(AName, 'Who') then
+    AValue := '홍길동'
+  else if SameText(AName, '납품 일자') then
+    AValue := VarFromDateTime(EncodeDate(2026, 12, 24))
+  else
+    Result := False;
+end;
+
+procedure CheckExpressions;
+
+  procedure Expect(const ATemplate, AExpected: string; const AFormat: string = '');
+  begin
+    var Scope := TFixedScope.Create;
+    try
+      try
+        var Template := TReportTextTemplate.Create(ATemplate);
+        try
+          CheckText('expression ' + ATemplate, Template.Evaluate(Scope, AFormat), AExpected);
+        finally
+          Template.Free;
+        end;
+      except
+        on Error: Exception do
+          CheckText('expression ' + ATemplate, 'error: ' + Error.Message, AExpected);
+      end;
+    finally
+      Scope.Free;
+    end;
+  end;
+
+  procedure ExpectError(const ATemplate: string);
+  begin
+    var Scope := TFixedScope.Create;
+    try
+      try
+        var Template := TReportTextTemplate.Create(ATemplate);
+        try
+          Check('error ' + ATemplate, False, Template.Evaluate(Scope, ''));
+        finally
+          Template.Free;
+        end;
+      except
+        on Error: EReportExpression do
+          Check('error ' + ATemplate, Error.Message <> '');
+      end;
+    finally
+      Scope.Free;
+    end;
+  end;
+
+begin
+  Expect('합계 [Price * Qty|#,##0.00] 원', '합계 3,703.50 원');
+  Expect('[1 + 2 * 3 - 4 / 2]', '5');
+  Expect('[-(2 + 3) * 2]', '-10');
+  Expect('[Price > 1000 and not (Qty = 2)]', FormatReportValue(True, ''));
+  Expect('[Qty >= 3 ? "많음" : "적음"]', '많음');
+  Expect('[IIF(Qty > 5, "많음", "적음")]', '적음');
+  Expect('[Nothing]', '');
+  Expect('[Nothing * 3]', '');
+  Expect('[Price / 0]', '');
+  Expect('[{납품 일자}|yyyy-mm-dd]', '2026-12-24');
+  Expect('[[대괄호] [Who]', '[대괄호] 홍길동');
+  Expect('[Who + "님"]', '홍길동님');
+  Expect('[Price]', '1,235', '#,##0');
+  Expect('', '');
+  ExpectError('[Price * ]');
+  ExpectError('[Unknown]');
+  ExpectError('[(1 + 2]');
+  ExpectError('[NoSuchFunction(1)]');
+end;
+{$ENDREGION}
+
+{$REGION 'bands'}
+procedure CheckBands;
+begin
+  CheckText('rows', TextOf(Paper(10, '{''type'':''data'',''table'':''sales'',''height'':10,' +
+    Row(['[name]', '[amount]']) + '}'), Sales), 'A'#9'100'#10'B'#9'250.5'#10'C'#9'-30'#10'D'#10'E'#9'1200');
+
+  CheckText('title, header, footer, summary', TextOf(Paper(10,
+    '{''type'':''title'',''height'':10,' + Row(['[company.name]']) + '},' +
+    '{''type'':''pageHeader'',''height'':10,' + Row(['머리 [Page]']) + '},' +
+    '{''type'':''data'',''table'':''sales'',''height'':10,' + Row(['[Row]/[RowCount]']) + '},' +
+    '{''type'':''summary'',''height'':10,' + Row(['[SUM(amount)]', '[COUNT(name)]', '[AVG(amount)]']) + '},' +
+    '{''type'':''pageFooter'',''height'':10,' + Row(['[Page]/[TotalPages]']) + '}'), Sales),
+    '남산상사'#10'머리 1'#10'1/5'#10'2/5'#10'3/5'#10'4/5'#10'5/5'#10'1520.5'#9'5'#9'380.125'#10'1/1');
+
+  { groups, a total ahead of its rows, the ranges }
+  CheckText('groups', TextOf(Paper(20, '{''type'':''data'',''table'':''sales'',''height'':10,' +
+    Row(['[GroupRow]', '[name]', '[SUM(amount, `running`)]', '[SUM(amount, `group`)]']).Replace('`', '\u0027') +
+    ',''bands'':[' +
+    '{''type'':''groupHeader'',''name'':''byDept'',''expression'':''dept'',''height'':10,' +
+    Row(['[dept]', '[SUM(amount)]', '[SUM(amount, `all`)]']).Replace('`', '\u0027') + '},' +
+    '{''type'':''groupFooter'',''height'':10,' + Row(['소계', '[COUNT(name)]', '[MAX(amount)]']) + '},' +
+    '{''type'':''dataFooter'',''height'':10,' + Row(['총계', '[SUM(amount)]']) + '}]}'), Sales),
+    '가'#9'350.5'#9'1520.5'#10'1'#9'A'#9'100'#9'350.5'#10'2'#9'B'#9'350.5'#9'350.5'#10'소계'#9'2'#9'250.5'#10 +
+    '나'#9'1170'#9'1520.5'#10'1'#9'C'#9'320.5'#9'1170'#10'2'#9'D'#9'320.5'#9'1170'#10'3'#9'E'#9'1520.5'#9'1170'#10 +
+    '소계'#9'3'#9'1200'#10'총계'#9'1520.5');
+
+  CheckText('filter and sort', TextOf(Paper(10,
+    '{''type'':''data'',''table'':''sales'',''filter'':''amount > 0'',''sort'':''dept desc, amount desc'',' +
+    '''height'':10,' + Row(['[name]', '[amount]']) + '},{''type'':''summary'',''height'':10,' +
+    Row(['[SUM(amount)]']) + '}'), Sales), 'E'#9'1200'#10'B'#9'250.5'#10'A'#9'100'#10'1550.5');
+
+  { page footers total their page; headers come again; a group's header when asked }
+  CheckText('page breaks', TextOf(Paper(5,
+    '{''type'':''data'',''table'':''sales'',''height'':10,' + Row(['[name]']) + ',''bands'':[' +
+    '{''type'':''dataHeader'',''height'':10,' + Row(['이름']) + '},' +
+    '{''type'':''groupHeader'',''expression'':''dept'',''repeatOnPage'':true,''height'':10,' + Row(['부서 [dept]']) +
+    '}]},' +
+    '{''type'':''pageFooter'',''height'':10,' + Row(['쪽 [SUM(amount)]']) + '}'), Sales),
+    '이름'#10'부서 가'#10'A'#10'B'#10'쪽 350.5'#12'이름'#10'부서 나'#10'C'#10'D'#10'쪽 -30'#12 +
+    '이름'#10'부서 나'#10'E'#10'쪽 1200');
+
+  { the whole group on a page }
+  CheckText('keep together', TextOf(Paper(4,
+    '{''type'':''data'',''table'':''sales'',''height'':10,' + Row(['[name]']) + ',''bands'':[' +
+    '{''type'':''groupHeader'',''expression'':''dept'',''keepTogether'':true,''height'':10,' + Row(['[dept]']) +
+    '}]}'), Sales), '가'#10'A'#10'B'#12'나'#10'C'#10'D'#10'E');
+
+  { a header is not left alone at the bottom }
+  CheckText('header with its row', TextOf(Paper(4,
+    '{''type'':''data'',''table'':''sales'',''height'':10,' + Row(['[name]']) + ',''bands'':[' +
+    '{''type'':''groupHeader'',''expression'':''dept'',''height'':10,' + Row(['[dept]']) + '}]}'), Sales),
+    '가'#10'A'#10'B'#12'나'#10'C'#10'D'#10'E');
+
+  CheckText('group on a new page', TextOf(Paper(9,
+    '{''type'':''data'',''table'':''sales'',''height'':10,' + Row(['[name]']) + ',''bands'':[' +
+    '{''type'':''groupHeader'',''expression'':''dept'',''newPage'':true,''height'':10,' + Row(['[dept]']) + '}]}'),
+    Sales), '가'#10'A'#10'B'#12'나'#10'C'#10'D'#10'E');
+
+  { a form: at least so many rows, or to the bottom }
+  var Pages := Run(Paper(8, '{''type'':''data'',''table'':''sales'',''height'':10,''minRows'':7,''items'':[' +
+    '{''type'':''text'',''left'':0,''top'':0,''width'':20,''height'':10,''frame'':''all'',''text'':''[name]''}]}'),
+    Sales);
+  try
+    var Lines := 0;
+    for var Mark in Pages.Pages[0].Marks do
+      if Mark.Kind = rmLine then
+        Inc(Lines);
+    Check('blank rows keep their frames', (Lines = 28) and (Pages.ToText = 'A'#10'B'#10'C'#10'D'#10'E'),
+      IntToStr(Lines) + ' ' + Pages.ToText);
+  finally
+    Pages.Free;
+  end;
+
+  Pages := Run(Paper(9, '{''type'':''data'',''table'':''sales'',''height'':10,''fillPage'':true,''items'':[' +
+    '{''type'':''shape'',''left'':0,''top'':0,''width'':20,''height'':10}],''bands'':[' +
+    '{''type'':''dataFooter'',''height'':10,' + Row(['끝']) + '}]}'), Sales);
+  try
+    var Lines := 0;
+    for var Mark in Pages.Pages[0].Marks do
+      if Mark.Kind = rmLine then
+        Inc(Lines);
+    Check('rows to the bottom, room for the footer', (Lines = 32) and (Pages.Count = 1) and (Pages.ToText = '끝'),
+      Format('%d %d %s', [Lines, Pages.Count, Pages.ToText]));
+  finally
+    Pages.Free;
+  end;
+
+  { labels: 3 beside each other }
+  CheckText('labels', TextOf(Paper(3,
+    '{''type'':''data'',''table'':''sales'',''height'':10,''columnCount'':3,''columnGap'':5,' + Row(['[name]']) + '}'),
+    Sales), 'A'#9'B'#9'C'#10'D'#9'E');
+
+  CheckText('no rows', TextOf(Paper(5, '{''type'':''data'',''table'':''sales'',''filter'':''amount > 9999'',' +
+    '''height'':10,' + Row(['[name]']) + ',''bands'':[{''type'':''dataHeader'',''height'':10,' + Row(['이름']) +
+    '}]},{''type'':''summary'',''height'':10,' + Row(['[SUM(amount)]', '[COUNT(name)]']) + '}'), Sales), '0'#9'0');
+
+  CheckText('visibleIf', TextOf(Paper(9, '{''type'':''data'',''table'':''sales'',''visibleIf'':''amount > 0'',' +
+    '''height'':10,' + Row(['[name]']) + '}'), Sales), 'A'#10'B'#10'E');
+end;
+{$ENDREGION}
+
+{$REGION 'tables under rows'}
+procedure CheckDetails;
+const
+  Orders = '{''orders'':[{''no'':1,''buyer'':''갑'',''items'':[{''item'':''볼트'',''qty'':2,''price'':10},' +
+    '{''item'':''너트'',''qty'':5,''price'':3}]},{''no'':2,''buyer'':''을'',''items'':[]},' +
+    '{''no'':3,''buyer'':''병'',''items'':[{''item'':''와셔'',''qty'':1,''price'':7}]}]}';
+  Linked = '{''heads'':[{''no'':1},{''no'':2},{''no'':3}],''lines'':[{''head'':3,''item'':''c'',''qty'':4},' +
+    '{''head'':1,''item'':''a'',''qty'':1},{''head'':1,''item'':''b'',''qty'':2}]}';
+begin
+  CheckText('nested JSON', TextOf(Paper(20, '{''type'':''data'',''table'':''orders'',''height'':10,' +
+    Row(['[no]', '[buyer]', '[SUM(qty * price)]']) + ',''bands'':[{''type'':''data'',''table'':''items'',' +
+    '''height'':10,' + Row(['', '[item]', '[qty * price]', '[buyer]']) + ',''bands'':[{''type'':''dataFooter'',' +
+    '''height'':10,' + Row(['', '계', '[SUM(qty * price)]']) + '}]}]},' +
+    '{''type'':''summary'',''height'':10,' + Row(['[SUM(qty * price)]', '[COUNT(item)]', '[COUNT(no)]']) + '}'),
+    Orders), '1'#9'갑'#9'35'#10'볼트'#9'20'#9'갑'#10'너트'#9'15'#9'갑'#10'계'#9'35'#10'2'#9'을'#9'0'#10'3'#9'병'#9'7'#10 +
+    '와셔'#9'7'#9'병'#10'계'#9'7'#10'42'#9'3'#9'3');
+
+  CheckText('link', TextOf(Paper(20, '{''type'':''data'',''table'':''heads'',''height'':10,' +
+    Row(['[no]', '[SUM(qty)]']) + ',''bands'':[{''type'':''data'',''table'':''lines'',''link'':''head=no'',' +
+    '''height'':10,' + Row(['', '[item]', '[qty]']) + '}]}'), Linked),
+    '1'#9'3'#10'a'#9'1'#10'b'#9'2'#10'2'#9'0'#10'3'#9'4'#10'c'#9'4');
+
+  { from a dataset }
+  var Table := TMemoryDataSet.Create(nil);
+  var Rows := TReportData.Create;
+  var Document := TReportDocument.Create;
+  try
+    Table.AddField('Name', ftWideString, 20);
+    Table.AddField('Amount', ftCurrency);
+    Table.AddField('Day', ftDate);
+    Table.Open;
+    Table.AppendRecord(['가나다', 1500, EncodeDate(2026, 1, 2)]);
+    Table.AppendRecord(['라마바', Null, EncodeDate(2026, 3, 4)]);
+    Rows.AddDataSet('Ledger', Table);
+    Document.LoadFromText(Paper(9, '{''type'':''data'',''table'':''Ledger'',''height'':10,' +
+      Row(['[Name]', '[Amount|#,##0]', '[Day|yyyy-mm-dd]']) + '},{''type'':''summary'',''height'':10,' +
+      Row(['[SUM(Amount)|#,##0]']) + '}').Replace('''', '"'));
+    var Engine := TReportEngine.Create(Document, Rows);
+    var Pages := Engine.Run;
+    try
+      CheckText('dataset', Pages.ToText, '가나다'#9'1,500'#9'2026-01-02'#10'라마바'#9'2026-03-04'#10'1,500');
+    finally
+      Pages.Free;
+      Engine.Free;
+    end;
+  finally
+    Document.Free;
+    Rows.Free;
+    Table.Free;
+  end;
+end;
+{$ENDREGION}
+
+{$REGION 'items'}
+function FindTextMark(APages: TReportPages; const AText: string; out AMark: TReportMark): Boolean;
+begin
+  for var Page in APages.Pages do
+    for var Mark in Page.Marks do
+      if (Mark.Kind = rmText) and (Mark.Text = AText) then
+      begin
+        AMark := Mark;
+        Exit(True);
+      end;
+  Result := False;
+end;
+
+procedure CheckItems;
+const
+  Long = '{''memo'':[{''text'':''가나다라 마바사아 자차카타 파하 가나다라 마바사아 자차카타''}]}';
+begin
+  { a text grows: its row, the cell beside it, and what is under it }
+  var Pages := Run(Paper(10, '{''type'':''data'',''table'':''memo'',''height'':12,''items'':[' +
+    '{''type'':''text'',''left'':0,''top'':0,''width'':20,''height'':6,''canGrow'':true,''text'':''[text]''},' +
+    '{''type'':''text'',''left'':30,''top'':0,''width'':20,''height'':12,''stretch'':true,''frame'':[''left''],' +
+    '''text'':''옆''},{''type'':''text'',''left'':0,''top'':6,''width'':20,''height'':6,''text'':''아래''}]},' +
+    '{''type'':''summary'',''height'':10,' + Row(['끝']) + '}'), Long);
+  try
+    var Below, Last, Beside: TReportMark;
+    var Lines := 0;
+    var SideHeight: Double := 0;
+    for var Mark in Pages.Pages[0].Marks do
+    begin
+      if (Mark.Kind = rmText) and (Mark.Bounds.Left < 29) then
+        Inc(Lines);
+      if Mark.Kind = rmLine then
+        SideHeight := Mark.Bounds.Height;
+    end;
+    FindTextMark(Pages, '아래', Below);
+    FindTextMark(Pages, '끝', Last);
+    FindTextMark(Pages, '옆', Beside);
+    var LineHeight := Below.Bounds.Height;
+    var Grown := (Lines - 2) * LineHeight + 1;
+    Check('grow pushes down', (Lines > 5) and SameValue(Below.Bounds.Top - Beside.Bounds.Top, Grown, 0.05),
+      Format('%d lines, %.2f against %.2f', [Lines, Below.Bounds.Top - Beside.Bounds.Top, Grown]));
+    Check('stretch to the grown band', SameValue(SideHeight, Grown + 6, 0.05), Format('%.2f', [SideHeight]));
+    Check('the next band after it', SameValue(Last.Bounds.Top - Below.Bounds.Top, 6, 0.05));
+  finally
+    Pages.Free;
+  end;
+
+  { the alignments, against the engine's own widths }
+  Pages := Run(Paper(5, '{''type'':''title'',''height'':10,''items'':[' +
+    '{''type'':''text'',''left'':0,''top'':0,''width'':100,''height'':10,''horzAlign'':''right'',''vertAlign'':' +
+    '''bottom'',''text'':''오른쪽''},{''type'':''text'',''left'':0,''top'':0,''width'':100,''height'':10,' +
+    '''horzAlign'':''center'',''vertAlign'':''middle'',''text'':''가운데''}]}'), '{}');
+  try
+    var Right, Middle: TReportMark;
+    FindTextMark(Pages, '오른쪽', Right);
+    FindTextMark(Pages, '가운데', Middle);
+    Check('right', SameValue(Right.Bounds.Right, 109.5, 0.01), Format('%.3f', [Right.Bounds.Right]));
+    Check('center', SameValue(Middle.Bounds.Left + Middle.Bounds.Width / 2, 60, 0.01));
+    Check('bottom under middle', Right.Bounds.Top > Middle.Bounds.Top);
+  finally
+    Pages.Free;
+  end;
+
+  CheckText('hideRepeated, again on each page', TextOf(Paper(4,
+    '{''type'':''data'',''table'':''sales'',''height'':10,''items'':[' +
+    '{''type'':''text'',''left'':0,''top'':0,''width'':20,''hideRepeated'':true,''text'':''[dept]''},' +
+    '{''type'':''text'',''left'':20,''top'':0,''width'':20,''text'':''[name]''}]}'), Sales),
+    '가'#9'A'#10'B'#10'나'#9'C'#10'D'#12'나'#9'E');
+
+  CheckText('hideZero', TextOf(Paper(4, '{''type'':''title'',''height'':10,''items'':[' +
+    '{''type'':''text'',''left'':0,''top'':0,''width'':20,''hideZero'':true,''text'':''[1 - 1]''},' +
+    '{''type'':''text'',''left'':20,''top'':0,''width'':20,''hideZero'':true,''text'':''[2 - 1]''}]}'), '{}'), '1');
+
+  Pages := Run(Paper(9, '{''type'':''data'',''table'':''sales'',''height'':10,''items'':[{''type'':''text'',' +
+    '''left'':0,''top'':0,''width'':20,''style'':''cell'',''text'':''[name]'',''conditions'':[''amount < 0 => ' +
+    'color:#C00000; bold:true'']}]}', '''styles'':[{''name'':''cell'',''fontSize'':12,''color'':''#0000FF''}],'), Sales);
+  try
+    var Plain, Red: TReportMark;
+    FindTextMark(Pages, 'A', Plain);
+    FindTextMark(Pages, 'C', Red);
+    Check('style and condition', (Plain.Color = $FF0000FF) and (Plain.FontSize = 12) and not Plain.Face.Bold and
+      (Red.Color = $FFC00000) and Red.Face.Bold, Format('%x %x', [Plain.Color, Red.Color]));
+  finally
+    Pages.Free;
+  end;
+
+  { a band taller than a page goes on }
+  var Many := '';
+  for var I := 1 to 60 do
+    Many := Many + (if I = 1 then '' else '\n') + '줄' + IntToStr(I);
+  Pages := Run(Paper(10, '{''type'':''data'',''table'':''memo'',''height'':6,''items'':[{''type'':''text'',' +
+    '''left'':0,''top'':0,''width'':80,''height'':6,''canGrow'':true,''frame'':''all'',''text'':''[text]''}]}'),
+    '{''memo'':[{''text'':''' + Many + '''}]}');
+  try
+    var Whole := Pages.ToText.Replace(#12, #10);
+    var Fits := True;
+    for var Page in Pages.Pages do
+      for var Mark in Page.Marks do
+        Fits := Fits and (Mark.Bounds.Bottom - (if Mark.Kind = rmText then Mark.Bounds.Height else 0) <= 110.01);
+    Check('split over pages', (Pages.Count = 3) and Fits and (Whole = Many.Replace('\n', #10)),
+      Format('%d pages, %s', [Pages.Count, Pages.ToText]));
+  finally
+    Pages.Free;
+  end;
+
+  { the picture's own shape inside its frame }
+  Pages := Run(Paper(5, '{''type'':''title'',''height'':20,''items'':[{''type'':''image'',''left'':0,''top'':0,' +
+    '''width'':40,''height'':20,''data'':''iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kg' +
+    'AAAABJRU5ErkJggg==''}]}'), '{}');
+  try
+    var Picture := Pages.Pages[0].Marks[0];
+    Check('image', (Picture.Kind = rmImage) and SameValue(Picture.Bounds.Width, 20, 0.01) and
+      SameValue(Picture.Bounds.Left, 20, 0.01) and (Pages.Images.Count = 1));
+  finally
+    Pages.Free;
+  end;
+end;
+{$ENDREGION}
+
+{$REGION 'the cross table'}
+procedure CheckCrossTab;
+begin
+  CheckText('crosstab', TextOf(Paper(20, '{''type'':''title'',''height'':10,''items'':[{''type'':''crosstab'',' +
+    '''left'':0,''top'':0,''width'':100,''height'':10,''table'':''sales'',''rowFields'':[''dept''],''columnFields'':' +
+    '[''month''],''value'':''amount'',''rowHeaderWidth'':20,''cellWidth'':20}]}'), Sales),
+    '1'#9'2'#9'합계'#10'가'#9'100'#9'250.5'#9'350.5'#10'나'#9'-30'#9'1200'#9'1170'#10'합계'#9'70'#9'1450.5'#9'1520.5');
+
+  { too many rows for a page: its header again }
+  var Rows := '';
+  for var I := 1 to 30 do
+    Rows := Rows + (if I = 1 then '' else ',') + Format('{''k'':%d,''c'':%d,''v'':1}', [100 + I, I mod 6]);
+  var Pages := Run(Paper(10, '{''type'':''title'',''height'':10,' + Row(['표']) + '},{''type'':''summary'',' +
+    '''height'':10,''items'':[{''type'':''crosstab'',''left'':0,''top'':0,''width'':100,''height'':10,''table'':''t'',' +
+    '''rowFields'':[''k''],''columnFields'':[''c''],''value'':''v'',''rowHeaderWidth'':20,''cellWidth'':20,' +
+    '''rowHeight'':6}]}'), '{''t'':[' + Rows + ']}');
+  try
+    { 7 columns, 4 to a block: 2 blocks of 1 + 31 rows; every row's label once a block }
+    var Labels := 0;
+    var Headers := 0;
+    var Fits := True;
+    for var Page in Pages.Pages do
+      for var Mark in Page.Marks do
+      begin
+        if (Mark.Kind = rmText) and (Length(Mark.Text) = 3) then
+          Inc(Labels);
+        if (Mark.Kind = rmText) and (Mark.Text = '0') and Mark.Face.Bold then
+          Inc(Headers);
+        Fits := Fits and (Mark.Bounds.Top <= 110.01);
+      end;
+    Check('crosstab over pages', (Labels = 60) and (Headers >= 3) and Fits,
+      Format('%d labels, %d headers, %d pages', [Labels, Headers, Pages.Count]));
+  finally
+    Pages.Free;
+  end;
+end;
+{$ENDREGION}
+
+{$REGION 'template'}
+procedure CheckTemplate;
+begin
+  var Source := Paper(9, '{''type'':''pageHeader'',''name'':''머리'',''height'':12.5,''items'':[{''type'':''text'',' +
+    '''name'':''text1'',''left'':1.25,''top'':0,''width'':20,''text'':''한글 [name]'',''frame'':[''left'',''top''],' +
+    '''conditions'':[''Page = 1 => bold:true'']},{''type'':''line'',''left'':0,''top'':5,''width'':50},' +
+    '{''type'':''barcode'',''text'':''123'',''symbology'':''qrcode''}]},' +
+    '{''type'':''data'',''table'':''sales'',''bands'':[{''type'':''dataHeader'',''repeatOnPage'':false}]}',
+    '''title'':''시험'',''styles'':[{''name'':''s'',''bold'':true}],''parameters'':[{''name'':''p'',''value'':''3''}],' +
+    '''sampleData'':{''sales'':[{''name'':''A''}]},').Replace('''', '"');
+  var Document := TReportDocument.Create;
+  var Other := TReportDocument.Create;
+  var Issues := TReportIssues.Create;
+  try
+    Document.LoadFromText(Source);
+    var First := Document.ToText;
+    Other.LoadFromText(First);
+    CheckText('round trip', Other.ToText, First);
+    Check('round trip keeps', (Other.Bands[0].Items.Count = 3) and
+      (TReportTextItem(Other.Bands[0].Items[0]).Text = '한글 [name]') and (Other.Bands[0].Height = 12.5) and
+      not Other.Bands[1].Bands[0].RepeatOnPage and (Other.SampleData <> nil) and (Other.Title = '시험') and
+      (Other.Parameters[0].Value = '3') and Other.Styles[0].Bold, First);
+
+    Document.Clear;
+    Check('clear', (Document.Title = '') and (Document.Paper = 'A4') and (Document.FontName = '맑은 고딕') and
+      (Document.Bands.Count = 0), Document.ToText);
+
+    Document.LoadFromText('{"report":1,"titel":"x","bands":[{"type":"dataa"},{"type":"data","table":"t","items":[' +
+      '{"type":"text","left":"a","text":"[1 +]","color":"red"},{"type":"text","left":500,"text":"[Nope]"}]},' +
+      '{"type":"groupFooter"}]}', Issues);
+    var Rows := TReportData.Create;
+    try
+      Rows.AddJson('{"t":[{"a":1}]}');
+      Document.Validate(Issues, Rows);
+    finally
+      Rows.Free;
+    end;
+    Check('mistakes named', (Issues.Count = 8) and (Pos('report.titel', Issues.ToText) > 0) and
+      (Pos('bands[1].items[0].left', Issues.ToText) > 0) and (Pos('Nope', Issues.ToText) > 0), Issues.ToText);
+
+    var Raised := False;
+    try
+      Document.LoadFromText('{"bands":[]}');
+    except
+      on Error: EReportTemplate do
+        Raised := True;
+    end;
+    Check('not a template', Raised);
+  finally
+    Issues.Free;
+    Other.Free;
+    Document.Free;
+  end;
+end;
+{$ENDREGION}
+
+{$REGION 'a random ledger'}
+{ what the bands print against sums made here: nothing lost or twice at a page's end }
+procedure CheckRandom;
+begin
+  RandSeed := 20261224;
+  for var Attempt := 1 to 12 do
+  begin
+    var Count := 1 + Random(180);
+    var Json := '';
+    var Whole: Int64 := 0;
+    var Dept := 1;
+    for var I := 1 to Count do
+    begin
+      if Random(6) = 0 then
+        Inc(Dept);
+      var Amount := Random(1000) - 200;
+      Inc(Whole, Amount);
+      Json := Json + (if I = 1 then '' else ',') + Format('{''d'':%d,''n'':%d,''a'':%d}', [Dept, I, Amount]);
+    end;
+
+    var Pages := Run(Paper(6 + Random(9),
+      '{''type'':''pageHeader'',''height'':8,' + Row(['P[Page]']) + '},' +
+      '{''type'':''data'',''table'':''t'',''height'':7,' + Row(['R[n]', '[a]', '=[SUM(a, `running`)]'])
+      .Replace('`', '\u0027') + ',''bands'':[{''type'':''dataHeader'',''height'':6,' + Row(['H']) + '},' +
+      '{''type'':''groupHeader'',''expression'':''d'',''height'':6,''keepTogether'':' +
+      (if Odd(Attempt) then 'true' else 'false') + ',' + Row(['G']) + '},' +
+      '{''type'':''groupFooter'',''height'':6,' + Row(['S', '[SUM(a)]']) + '}]},' +
+      '{''type'':''pageFooter'',''height'':6,' + Row(['F', '[SUM(a)]', '[SUM(a, `running`)]', '/[TotalPages]'])
+      .Replace('`', '\u0027') + '}'), '{''t'':[' + Json + ']}');
+    try
+      var RowSum: Int64 := 0;
+      var GroupSum: Int64 := 0;
+      var PageSum: Int64 := 0;
+      var Problem := '';
+      var NextRow := 1;
+      for var Page in Pages.Pages do
+      begin
+        var Here: Int64 := 0;
+        var PageLines := Page.ToText.Split([#10]);
+        for var Line in PageLines do
+        begin
+          var Cells := Line.Split([#9]);
+          if Cells[0].StartsWith('R') then
+          begin
+            if Cells[0] <> 'R' + IntToStr(NextRow) then
+              Problem := Cells[0] + ' out of order';
+            Inc(NextRow);
+            Inc(RowSum, StrToInt(Cells[1]));
+            Inc(Here, StrToInt(Cells[1]));
+            if Cells[2] <> '=' + IntToStr(RowSum) then
+              Problem := 'running ' + Cells[2];
+          end
+          else if Cells[0] = 'S' then
+            Inc(GroupSum, StrToInt(Cells[1]))
+          else if Cells[0] = 'F' then
+          begin
+            Inc(PageSum, StrToInt(Cells[1]));
+            if (Cells[1] <> IntToStr(Here)) or (Cells[2] <> IntToStr(RowSum)) or
+              (Cells[3] <> '/' + IntToStr(Pages.Count)) then
+              Problem := 'footer ' + Line + ' for ' + IntToStr(Here);
+          end;
+        end;
+        if (Length(PageLines) < 2) or (PageLines[1] <> 'H') then
+          Problem := 'no header';
+        for var Mark in Page.Marks do
+          if Mark.Bounds.Top > Page.Height - 10 then
+            Problem := 'below the margin';
+      end;
+      Check(Format('ledger %d: %d rows on %d pages', [Attempt, Count, Pages.Count]), (Problem = '') and
+        (NextRow = Count + 1) and (RowSum = Whole) and (GroupSum = Whole) and (PageSum = Whole), Problem);
+    finally
+      Pages.Free;
+    end;
+  end;
+end;
+{$ENDREGION}
+
+{$REGION 'PDF'}
+procedure CheckPdf;
+begin
+  var Started := GetTickCount64;
+  var Json := '';
+  for var I := 1 to 3000 do
+    Json := Json + (if I = 1 then '' else ',') + Format('{''n'':%d,''s'':''품목 %d 번'',''a'':%d}', [I, I, I * 7]);
+  var Pages := Run('{''report'':1,''title'':''매출 대장'',''watermark'':''사본'',''bands'':[' +
+    '{''type'':''title'',''height'':30,''items'':[{''type'':''text'',''left'':0,''top'':0,''width'':190,''height'':12,' +
+    '''fontSize'':18,''bold'':true,''horzAlign'':''center'',''underline'':true,''text'':''매출 대장 Sales 😀''},' +
+    '{''type'':''image'',''left'':0,''top'':0,''width'':10,''height'':10,''data'':''iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcS' +
+    'JAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==''},{''type'':''shape'',''shape'':''ellipse'',''left'':150,' +
+    '''top'':14,''width'':20,''height'':12,''fill'':''#FFEE00''},{''type'':''shape'',''shape'':''roundRect'',''left'':172,' +
+    '''top'':14,''width'':18,''height'':12,''frameStyle'':''dash''},{''type'':''check'',''left'':140,''top'':14,' +
+    '''value'':''1 = 1''},{''type'':''text'',''left'':0,''top'':14,''width'':8,''height'':16,''angle'':90,' +
+    '''text'':''세로''}]},' +
+    '{''type'':''data'',''table'':''t'',''height'':6,''alternateFill'':''#F4F6F8'',''items'':[' +
+    '{''type'':''text'',''left'':0,''top'':0,''width'':30,''frame'':''all'',''text'':''[n]''},' +
+    '{''type'':''text'',''left'':30,''top'':0,''width'':100,''frame'':''all'',''italic'':true,''text'':''[s]''},' +
+    '{''type'':''text'',''left'':130,''top'':0,''width'':60,''frame'':''all'',''horzAlign'':''right'',' +
+    '''text'':''[a|#,##0]''}]},' +
+    '{''type'':''pageFooter'',''height'':6,''items'':[{''type'':''text'',''left'':0,''top'':0,''width'':190,' +
+    '''horzAlign'':''right'',''text'':''[Page] / [TotalPages]''}]}]}', '{''t'':[' + Json + ']}');
+  var Stream := TMemoryStream.Create;
+  try
+    WriteLn('     3000 rows: ', GetTickCount64 - Started, ' ms, ', Pages.Count, ' pages');
+    Started := GetTickCount64;
+    TReportPdf.SaveToStream(Pages, Stream);
+    WriteLn('     pdf: ', GetTickCount64 - Started, ' ms, ', Stream.Size, ' bytes');
+    Check('pdf size', (Stream.Size > 20000) and (Stream.Size < 3000000), IntToStr(Stream.Size));
+    Check('no warnings', Pages.Warnings.Count = 0, Pages.Warnings.Text);
+    if OutputFolder <> '' then
+    begin
+      TReportPdf.SaveToFile(Pages, TPath.Combine(OutputFolder, 'ledger.pdf'));
+      TFile.WriteAllText(TPath.Combine(OutputFolder, 'ledger.txt'), Pages.ToText, TEncoding.UTF8);
+    end;
+  finally
+    Stream.Free;
+    Pages.Free;
+  end;
+end;
+{$ENDREGION}
+
+{ the template that help\reports.md shows prints as it says }
+procedure CheckHelp;
+begin
+  var Page := TPath.GetFullPath(TPath.Combine(ExtractFilePath(ParamStr(0)), '..\..\..\..\help\reports.md'));
+  if not FileExists(Page) then
+    Exit;
+  var Text := TFile.ReadAllText(Page, TEncoding.UTF8);
+  Text := Copy(Text, Pos('```json', Text) + 7, MaxInt);
+  Text := Copy(Text, 1, Pos('```', Text) - 1);
+
+  var Document := TReportDocument.Create;
+  var Rows := TReportData.Create;
+  var Issues := TReportIssues.Create;
+  try
+    Document.LoadFromText(Text);
+    Rows.AddJson(Document.SampleData);
+    Document.Validate(Issues, Rows);
+    CheckText('help: the template is valid', Issues.ToText, '');
+    var Engine := TReportEngine.Create(Document, Rows);
+    try
+      var Pages := Engine.Run;
+      try
+        Check('help: its total', Pages.ToText.Contains('4,700'), Pages.ToText);
+      finally
+        Pages.Free;
+      end;
+    finally
+      Engine.Free;
+    end;
+  finally
+    Issues.Free;
+    Rows.Free;
+    Document.Free;
+  end;
+end;
+
+procedure Section(const ACaption: string; AProcedure: TProcedure);
+begin
+  try
+    AProcedure();
+  except
+    on Error: Exception do
+      Check(ACaption, False, Error.ClassName + ': ' + Error.Message);
+  end;
+end;
+
+begin
+  if ParamCount > 0 then
+  begin
+    OutputFolder := ParamStr(1);
+    ForceDirectories(OutputFolder);
+  end;
+  Section('expressions', CheckExpressions);
+  Section('bands', CheckBands);
+  Section('details', CheckDetails);
+  Section('items', CheckItems);
+  Section('crosstab', CheckCrossTab);
+  Section('template', CheckTemplate);
+  Section('random', CheckRandom);
+  Section('pdf', CheckPdf);
+  Section('help', CheckHelp);
+  WriteLn(if Failures = 0 then 'PASS' else Format('%d FAILED', [Failures]));
+  ExitCode := Failures;
+end.

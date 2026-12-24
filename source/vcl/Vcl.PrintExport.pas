@@ -89,6 +89,10 @@ type
     /// <param name="AFilter">등록할 필터. <c>nil</c> 이면 아무 일도 하지 않습니다.</param>
     class procedure RegisterFilter(const AFilter: IPrintExportFilter); static;
 
+    /// <summary>등록한 필터를 뺍니다 — 필터를 가진 패키지가 먼저 내려갈 때.</summary>
+    /// <param name="AFilter">등록했던 바로 그 필터. 다른 것으로 바뀌었으면 아무 일도 하지 않습니다.</param>
+    class procedure UnregisterFilter(const AFilter: IPrintExportFilter); static;
+
     /// <summary>등록된 필터 수.</summary>
     /// <returns>필터 개수.</returns>
     class function  Count: Integer; static;
@@ -204,6 +208,17 @@ begin
   end;
 
   FFilters := FFilters + [AFilter];
+end;
+
+class procedure TPrintExport.UnregisterFilter(const AFilter: IPrintExportFilter);
+begin
+  for var I := High(FFilters) downto 0 do
+  begin
+    if FFilters[I] = AFilter then
+    begin
+      Delete(FFilters, I, 1);
+    end;
+  end;
 end;
 
 class function TPrintExport.Count: Integer;

@@ -1,0 +1,1149 @@
+unit Reporting.Expressions;
+
+{ The expressions of a report's template: what stands between the brackets of a text, the conditions of a band or an
+  item. Parsed once into a tree, evaluated against a scope (the engine: fields, parameters, aggregates). No script
+  engine and no native library: a template cannot run code. }
+
+interface
+
+{$REGION 'uses'}
+uses
+  System.SysUtils,
+  System.Classes,
+  System.Generics.Collections;
+{$ENDREGION}
+
+type
+  EReportExpression = class(Exception);
+
+  TReportAggregate = (raSum, raAvg, raMin, raMax, raCount);
+
+  TReportNode = class;
+
+  { What an expression is evaluated in: the engine's rows, or a test's names }
+  TReportScope = class
+  public
+    { the value of a name (Orders.Amount, Page, a parameter); False: there is none }
+    function FindValue(const AName: string; out AValue: Variant): Boolean; virtual; abstract;
+    { SUM(...) and its like; ARange is the second argument, empty when it was left out }
+    function Aggregate(ANode: TReportNode; AKind: TReportAggregate; AArgument: TReportNode; const ARange: string): Variant;
+      virtual;
+  end;
+
+  TReportNodeKind = (rnLiteral, rnName, rnUnary, rnBinary, rnChoice, rnCall, rnAggregate);
+
+  TReportNode = class
+  public
+    Kind: TReportNodeKind;
+    Literal: Variant;
+    { the name, the operator, the function }
+    Word: string;
+    Range: string;
+    AggregateKind: TReportAggregate;
+    Children: TObjectList<TReportNode>;
+    constructor Create(AKind: TReportNodeKind; const AWord: string = '');
+    destructor Destroy; override;
+    function Evaluate(AScope: TReportScope): Variant;
+    { every name in the tree, the aggregates' too }
+    procedure CollectNames(ANames: TStrings);
+  end;
+
+  TReportExpression = class
+  private
+    FSource: string;
+    FRoot: TReportNode;
+  public
+    { raises EReportExpression, with the position }
+    constructor Create(const ASource: string);
+    destructor Destroy; override;
+    function Evaluate(AScope: TReportScope): Variant;
+    property Source: string read FSource;
+    property Root: TReportNode read FRoot;
+  end;
+
+  { "합계 [SUM(Amount)|#,##0] 원": the text's pieces }
+  TReportTextPart = record
+    { empty: Text is literal }
+    Expression: TReportExpression;
+    Text: string;
+    Format: string;
+  end;
+
+  TReportTextTemplate = class
+  private
+    FParts: TArray<TReportTextPart>;
+  public
+    { "[[" is a bracket itself }
+    constructor Create(const ASource: string);
+    destructor Destroy; override;
+    { AFormat is for a part without one of its own }
+    function Evaluate(AScope: TReportScope; const AFormat: string): string;
+    { the text is one expression and nothing else }
+    function IsSingleExpression: Boolean;
+    property Parts: TArray<TReportTextPart> read FParts;
+  end;
+
+  TReportFunction = reference to function(const AArguments: TArray<Variant>): Variant;
+
+{ A function of the application's own; one of the same name is replaced }
+procedure RegisterReportFunction(const AName: string; AMinArguments, AMaxArguments: Integer;
+  const AFunction: TReportFunction);
+function ReportFunctionNames: TArray<string>;
+
+{ "#,##0.00", "yyyy-mm-dd" by the value's type; without a format the value as it is }
+function FormatReportValue(const AValue: Variant; const AFormat: string): string;
+function ReportValueIsTrue(const AValue: Variant): Boolean;
+function ReportValueIsNull(const AValue: Variant): Boolean;
+{ what a sum adds: a text's number, whole numbers as Int64; raises on a text that is none }
+function ReportNumberOf(const AValue: Variant): Variant;
+{ nulls first, numbers and dates by value, the rest as text }
+function CompareReportValues(const ALeft, ARight: Variant): Integer;
+{ 12345 -> 일만이천삼백사십오 }
+function NumberInKorean(AValue: Int64): string;
+
+implementation
+
+{$REGION 'uses'}
+uses
+  System.Variants,
+  System.Math,
+  System.DateUtils,
+  System.Character;
+{$ENDREGION}
+
+resourcestring
+  SReportExprUnexpected = '식의 %d번째 글자에서 "%s" 을(를) 읽을 수 없습니다: %s';
+  SReportExprEnd = '식이 중간에 끝났습니다: %s';
+  SReportExprUnknownName = '알 수 없는 이름: %s';
+  SReportExprUnknownFunction = '알 수 없는 함수: %s';
+  SReportExprArguments = '%s 함수의 인자 수가 맞지 않습니다';
+  SReportExprAggregate = '여기에서는 집계 함수를 쓸 수 없습니다';
+  SReportExprNotNumber = '"%s" 은(는) 숫자가 아닙니다';
+  SReportExprBracket = '"]" 이 없습니다: %s';
+
+type
+  TFunctionEntry = record
+    MinArguments: Integer;
+    MaxArguments: Integer;
+    Body: TReportFunction;
+  end;
+
+  TTokenKind = (tkEnd, tkNumber, tkText, tkName, tkSymbol);
+
+  TExpressionParser = class
+  private
+    FSource: string;
+    FPosition: Integer;
+    FTokenStart: Integer;
+    FKind: TTokenKind;
+    FWord: string;
+    FNumber: Variant;
+    procedure Fail;
+    procedure NextToken;
+    function IsSymbol(const ASymbol: string): Boolean;
+    function IsWord(const AWord: string): Boolean;
+    function Accept(const ASymbol: string): Boolean;
+    procedure Expect(const ASymbol: string);
+    function ParseChoice: TReportNode;
+    function ParseOr: TReportNode;
+    function ParseAnd: TReportNode;
+    function ParseNot: TReportNode;
+    function ParseComparison: TReportNode;
+    function ParseSum: TReportNode;
+    function ParseProduct: TReportNode;
+    function ParseUnary: TReportNode;
+    function ParsePrimary: TReportNode;
+    function ParseCall(const AName: string): TReportNode;
+    function Join(const AOperator: string; ALeft, ARight: TReportNode): TReportNode;
+  public
+    constructor Create(const ASource: string);
+    function Parse: TReportNode;
+  end;
+
+var
+  Functions: TDictionary<string, TFunctionEntry>;
+
+{$REGION 'values'}
+function ReportValueIsNull(const AValue: Variant): Boolean;
+begin
+  Result := VarIsNull(AValue) or VarIsEmpty(AValue) or VarIsClear(AValue);
+end;
+
+function IsDateValue(const AValue: Variant): Boolean;
+begin
+  Result := VarType(AValue) = varDate;
+end;
+
+function IsTextValue(const AValue: Variant): Boolean;
+begin
+  Result := VarIsStr(AValue);
+end;
+
+function IsNumberValue(const AValue: Variant): Boolean;
+begin
+  Result := VarIsNumeric(AValue) and (VarType(AValue) <> varBoolean);
+end;
+
+function ReportValueIsTrue(const AValue: Variant): Boolean;
+begin
+  if ReportValueIsNull(AValue) then
+    Exit(False);
+
+  if VarType(AValue) = varBoolean then
+    Exit(Boolean(AValue));
+
+  if IsTextValue(AValue) then
+  begin
+    var Text := Trim(VarToStr(AValue));
+    Exit((Text <> '') and (Text <> '0') and not SameText(Text, 'false') and not SameText(Text, 'n'));
+  end;
+
+  Result := Double(AValue) <> 0;
+end;
+
+function ReportNumberOf(const AValue: Variant): Variant;
+begin
+  if ReportValueIsNull(AValue) then
+    Exit(Null);
+
+  if IsTextValue(AValue) then
+  begin
+    var Number: Double;
+    if TryStrToFloat(Trim(VarToStr(AValue)), Number, TFormatSettings.Invariant) then
+      Exit(Number);
+    raise EReportExpression.CreateFmt(SReportExprNotNumber, [VarToStr(AValue)]);
+  end;
+
+  if VarType(AValue) = varBoolean then
+    Exit(Int64(Ord(Boolean(AValue))));
+
+  { whole numbers all the same width: a product of two Integer values does not overflow }
+  if VarIsOrdinal(AValue) then
+    Exit(Int64(AValue));
+
+  Result := AValue;
+end;
+
+function CompareReportValues(const ALeft, ARight: Variant): Integer;
+begin
+  var LeftNull := ReportValueIsNull(ALeft);
+  var RightNull := ReportValueIsNull(ARight);
+  if LeftNull or RightNull then
+    Exit(Ord(RightNull) - Ord(LeftNull));
+
+  if IsTextValue(ALeft) and IsTextValue(ARight) then
+    Exit(CompareStr(VarToStr(ALeft), VarToStr(ARight)));
+
+  if IsTextValue(ALeft) or IsTextValue(ARight) then
+  begin
+    { '10' = 10; a date against its text }
+    var LeftNumber, RightNumber: Double;
+    if (IsDateValue(ALeft) or TryStrToFloat(VarToStr(ALeft), LeftNumber, TFormatSettings.Invariant)) and
+      TryStrToFloat(VarToStr(ARight), RightNumber, TFormatSettings.Invariant) and not IsDateValue(ALeft) then
+      Exit(CompareValue(LeftNumber, RightNumber));
+
+    if IsDateValue(ALeft) then
+      Exit(CompareStr(FormatReportValue(ALeft, ''), VarToStr(ARight)));
+    if IsDateValue(ARight) then
+      Exit(CompareStr(VarToStr(ALeft), FormatReportValue(ARight, '')));
+
+    Exit(CompareStr(VarToStr(ALeft), VarToStr(ARight)));
+  end;
+
+  if ALeft < ARight then
+    Result := -1
+  else if ALeft > ARight then
+    Result := 1
+  else
+    Result := 0;
+end;
+
+function FormatReportValue(const AValue: Variant; const AFormat: string): string;
+begin
+  if ReportValueIsNull(AValue) or VarIsArray(AValue) then
+    Exit('');
+
+  if VarType(AValue) = varBoolean then
+  begin
+    { "예;아니오" }
+    var Halves := AFormat.Split([';']);
+    if Length(Halves) = 2 then
+      Exit(if Boolean(AValue) then Halves[0] else Halves[1]);
+    Exit(if Boolean(AValue) then 'true' else 'false');
+  end;
+
+  if IsDateValue(AValue) then
+  begin
+    var Moment: TDateTime := VarToDateTime(AValue);
+    if AFormat <> '' then
+      Exit(FormatDateTime(AFormat, Moment));
+    Exit(if Frac(Moment) = 0 then FormatDateTime('yyyy-mm-dd', Moment) else FormatDateTime('yyyy-mm-dd hh:nn:ss', Moment));
+  end;
+
+  if IsNumberValue(AValue) then
+  begin
+    if AFormat <> '' then
+      Exit(FormatFloat(AFormat, Double(AValue)));
+    if VarIsOrdinal(AValue) then
+      Exit(IntToStr(Int64(AValue)));
+    Exit(FloatToStr(Double(AValue), TFormatSettings.Invariant));
+  end;
+
+  Result := VarToStr(AValue);
+end;
+
+function NumberInKorean(AValue: Int64): string;
+const
+  Digits: array[0..9] of string = ('영', '일', '이', '삼', '사', '오', '육', '칠', '팔', '구');
+  Places: array[0..3] of string = ('', '십', '백', '천');
+  Groups: array[0..4] of string = ('', '만', '억', '조', '경');
+begin
+  if AValue = 0 then
+    Exit(Digits[0]);
+  if AValue < 0 then
+    Exit('마이너스 ' + NumberInKorean(-AValue));
+
+  Result := '';
+  var GroupIndex := 0;
+  while (AValue > 0) and (GroupIndex <= High(Groups)) do
+  begin
+    var Part := Integer(AValue mod 10000);
+    var PartText := '';
+    for var I := 0 to 3 do
+    begin
+      var Digit := Part mod 10;
+      if Digit > 0 then
+        PartText := Digits[Digit] + Places[I] + PartText;
+      Part := Part div 10;
+    end;
+
+    if PartText <> '' then
+      Result := PartText + Groups[GroupIndex] + Result;
+    AValue := AValue div 10000;
+    Inc(GroupIndex);
+  end;
+end;
+{$ENDREGION}
+
+{$REGION 'functions'}
+procedure RegisterReportFunction(const AName: string; AMinArguments, AMaxArguments: Integer;
+  const AFunction: TReportFunction);
+begin
+  if Functions = nil then
+    Functions := TDictionary<string, TFunctionEntry>.Create;
+
+  var Entry: TFunctionEntry;
+  Entry.MinArguments := AMinArguments;
+  Entry.MaxArguments := AMaxArguments;
+  Entry.Body := AFunction;
+  var Key := UpperCase(AName);
+  { a copy: the literal may live in a package that is unloaded before this one }
+  UniqueString(Key);
+  Functions.AddOrSetValue(Key, Entry);
+end;
+
+procedure RegisterStandardFunctions; forward;
+
+procedure NeedFunctions;
+begin
+  { not from the initialization alone: a package loaded at run time may not have run it }
+  if (Functions = nil) or not Functions.ContainsKey('IF') then
+    RegisterStandardFunctions;
+end;
+
+function ReportFunctionNames: TArray<string>;
+begin
+  NeedFunctions;
+  Result := Functions.Keys.ToArray;
+  TArray.Sort<string>(Result);
+  Result := Result + ['SUM', 'AVG', 'MIN', 'MAX', 'COUNT'];
+end;
+
+function DateArgument(const AValue: Variant): TDateTime;
+begin
+  if IsTextValue(AValue) then
+  begin
+    { ISO first (JSON's), then the machine's own }
+    if not TryISO8601ToDate(VarToStr(AValue), Result, False) then
+      Result := StrToDateTime(VarToStr(AValue));
+  end
+  else
+    Result := VarToDateTime(AValue);
+end;
+
+function RoundHalfUp(AValue: Double; ADigits: Integer): Double;
+begin
+  { commercial rounding: 2.5 is 3 and -2.5 is -3. The scaled value goes through 15 digits, so 1.005 at two places
+    (1.00499999999999989...) is 1.01 }
+  var Factor: Double := Power(10, ADigits);
+  var Scaled: Double := StrToFloat(FloatToStrF(Abs(AValue) * Factor, ffGeneral, 15, 0, TFormatSettings.Invariant),
+    TFormatSettings.Invariant);
+  Result := Sign(AValue) * Int(Scaled + 0.5) / Factor;
+end;
+
+procedure RegisterStandardFunctions;
+begin
+  RegisterReportFunction('IF', 3, 3,
+    function(const A: TArray<Variant>): Variant
+    begin
+      Result := if ReportValueIsTrue(A[0]) then A[1] else A[2];
+    end);
+  RegisterReportFunction('IIF', 3, 3,
+    function(const A: TArray<Variant>): Variant
+    begin
+      Result := if ReportValueIsTrue(A[0]) then A[1] else A[2];
+    end);
+  RegisterReportFunction('ISNULL', 1, 1,
+    function(const A: TArray<Variant>): Variant
+    begin
+      Result := ReportValueIsNull(A[0]);
+    end);
+  RegisterReportFunction('NVL', 2, 2,
+    function(const A: TArray<Variant>): Variant
+    begin
+      Result := if ReportValueIsNull(A[0]) then A[1] else A[0];
+    end);
+  RegisterReportFunction('FORMAT', 2, 2,
+    function(const A: TArray<Variant>): Variant
+    begin
+      Result := FormatReportValue(A[0], VarToStr(A[1]));
+    end);
+
+  { numbers }
+  RegisterReportFunction('ABS', 1, 1,
+    function(const A: TArray<Variant>): Variant
+    begin
+      var Number := ReportNumberOf(A[0]);
+      Result := if ReportValueIsNull(Number) then Null else (if Number < 0 then -Number else Number);
+    end);
+  RegisterReportFunction('ROUND', 1, 2,
+    function(const A: TArray<Variant>): Variant
+    begin
+      if ReportValueIsNull(A[0]) then
+        Exit(Null);
+      Result := RoundHalfUp(Double(ReportNumberOf(A[0])), if Length(A) > 1 then Integer(A[1]) else 0);
+    end);
+  RegisterReportFunction('TRUNC', 1, 1,
+    function(const A: TArray<Variant>): Variant
+    begin
+      Result := if ReportValueIsNull(A[0]) then Null else Variant(Trunc(Double(ReportNumberOf(A[0]))));
+    end);
+  RegisterReportFunction('KOREAN', 1, 1,
+    function(const A: TArray<Variant>): Variant
+    begin
+      Result := if ReportValueIsNull(A[0]) then '' else NumberInKorean(Trunc(Double(ReportNumberOf(A[0]))));
+    end);
+
+  { text }
+  RegisterReportFunction('UPPER', 1, 1,
+    function(const A: TArray<Variant>): Variant
+    begin
+      Result := VarToStr(A[0]).ToUpper;
+    end);
+  RegisterReportFunction('LOWER', 1, 1,
+    function(const A: TArray<Variant>): Variant
+    begin
+      Result := VarToStr(A[0]).ToLower;
+    end);
+  RegisterReportFunction('TRIM', 1, 1,
+    function(const A: TArray<Variant>): Variant
+    begin
+      Result := Trim(VarToStr(A[0]));
+    end);
+  RegisterReportFunction('LENGTH', 1, 1,
+    function(const A: TArray<Variant>): Variant
+    begin
+      Result := Int64(Length(VarToStr(A[0])));
+    end);
+  { SUBSTR(text, first (1-based), count) }
+  RegisterReportFunction('SUBSTR', 2, 3,
+    function(const A: TArray<Variant>): Variant
+    begin
+      Result := Copy(VarToStr(A[0]), Integer(A[1]), if Length(A) > 2 then Integer(A[2]) else MaxInt);
+    end);
+  RegisterReportFunction('REPLACE', 3, 3,
+    function(const A: TArray<Variant>): Variant
+    begin
+      Result := StringReplace(VarToStr(A[0]), VarToStr(A[1]), VarToStr(A[2]), [rfReplaceAll]);
+    end);
+  RegisterReportFunction('CONTAINS', 2, 2,
+    function(const A: TArray<Variant>): Variant
+    begin
+      Result := Pos(VarToStr(A[1]), VarToStr(A[0])) > 0;
+    end);
+
+  { dates }
+  RegisterReportFunction('DATE', 1, 3,
+    function(const A: TArray<Variant>): Variant
+    begin
+      if Length(A) = 3 then
+        Exit(VarFromDateTime(EncodeDate(Integer(A[0]), Integer(A[1]), Integer(A[2]))));
+      Result := if ReportValueIsNull(A[0]) then Null else VarFromDateTime(DateArgument(A[0]));
+    end);
+  RegisterReportFunction('YEAR', 1, 1,
+    function(const A: TArray<Variant>): Variant
+    begin
+      Result := if ReportValueIsNull(A[0]) then Null else Variant(Int64(YearOf(DateArgument(A[0]))));
+    end);
+  RegisterReportFunction('MONTH', 1, 1,
+    function(const A: TArray<Variant>): Variant
+    begin
+      Result := if ReportValueIsNull(A[0]) then Null else Variant(Int64(MonthOf(DateArgument(A[0]))));
+    end);
+  RegisterReportFunction('DAY', 1, 1,
+    function(const A: TArray<Variant>): Variant
+    begin
+      Result := if ReportValueIsNull(A[0]) then Null else Variant(Int64(DayOf(DateArgument(A[0]))));
+    end);
+  RegisterReportFunction('ADDDAYS', 2, 2,
+    function(const A: TArray<Variant>): Variant
+    begin
+      Result := if ReportValueIsNull(A[0]) then Null else VarFromDateTime(DateArgument(A[0]) + Double(A[1]));
+    end);
+end;
+{$ENDREGION}
+
+{$REGION 'TReportScope'}
+function TReportScope.Aggregate(ANode: TReportNode; AKind: TReportAggregate; AArgument: TReportNode;
+  const ARange: string): Variant;
+begin
+  Result := Null;
+  raise EReportExpression.Create(SReportExprAggregate);
+end;
+{$ENDREGION}
+
+{$REGION 'TReportNode'}
+constructor TReportNode.Create(AKind: TReportNodeKind; const AWord: string);
+begin
+  inherited Create;
+  Kind := AKind;
+  Word := AWord;
+  Children := TObjectList<TReportNode>.Create;
+end;
+
+destructor TReportNode.Destroy;
+begin
+  Children.Free;
+  inherited;
+end;
+
+procedure TReportNode.CollectNames(ANames: TStrings);
+begin
+  if Kind = rnName then
+    ANames.Add(Word);
+  for var Child in Children do
+    Child.CollectNames(ANames);
+end;
+
+function Arithmetic(const AOperator: string; const ALeft, ARight: Variant): Variant;
+begin
+  if (AOperator = '+') and (IsTextValue(ALeft) or IsTextValue(ARight)) then
+    Exit(FormatReportValue(ALeft, '') + FormatReportValue(ARight, ''));
+
+  if ReportValueIsNull(ALeft) or ReportValueIsNull(ARight) then
+    Exit(Null);
+
+  { a date moves by days; two dates are days apart }
+  if IsDateValue(ALeft) or IsDateValue(ARight) then
+  begin
+    var LeftDay: Double := Double(VarToDateTime(ALeft));
+    var RightDay: Double := Double(VarToDateTime(ARight));
+    if AOperator = '+' then
+      Exit(VarFromDateTime(LeftDay + RightDay));
+    if AOperator = '-' then
+      Exit(if IsDateValue(ALeft) and IsDateValue(ARight) then Variant(LeftDay - RightDay)
+        else VarFromDateTime(LeftDay - RightDay));
+  end;
+
+  var Left := ReportNumberOf(ALeft);
+  var Right := ReportNumberOf(ARight);
+  case AOperator[1] of
+    '+': Result := Left + Right;
+    '-': Result := Left - Right;
+    '*': Result := Left * Right;
+  else
+    { nothing to divide by: blank in the report, not an exception }
+    if Right = 0 then
+      Exit(Null);
+    if AOperator = '%' then
+      Result := if VarIsOrdinal(Left) and VarIsOrdinal(Right) then Variant(Int64(Left) mod Int64(Right))
+        else Variant(FMod(Double(Left), Double(Right)))
+    else
+      Result := Double(Left) / Double(Right);
+  end;
+end;
+
+function TReportNode.Evaluate(AScope: TReportScope): Variant;
+begin
+  case Kind of
+    rnLiteral:
+      Result := Literal;
+
+    rnName:
+      if not AScope.FindValue(Word, Result) then
+        raise EReportExpression.CreateFmt(SReportExprUnknownName, [Word]);
+
+    rnUnary:
+      begin
+        var Operand := Children[0].Evaluate(AScope);
+        if Word = 'not' then
+          Result := not ReportValueIsTrue(Operand)
+        else
+        begin
+          Operand := ReportNumberOf(Operand);
+          Result := if ReportValueIsNull(Operand) then Null else -Operand;
+        end;
+      end;
+
+    rnChoice:
+      Result := if ReportValueIsTrue(Children[0].Evaluate(AScope)) then Children[1].Evaluate(AScope)
+        else Children[2].Evaluate(AScope);
+
+    rnAggregate:
+      Result := AScope.Aggregate(Self, AggregateKind, if Children.Count > 0 then Children[0] else nil, Range);
+
+    rnCall:
+      begin
+        { only the branch taken: IF(Count = 0, 0, Total / Count) }
+        if Word = 'IF' then
+          Exit(if ReportValueIsTrue(Children[0].Evaluate(AScope)) then Children[1].Evaluate(AScope)
+            else Children[2].Evaluate(AScope));
+
+        var Arguments: TArray<Variant>;
+        SetLength(Arguments, Children.Count);
+        for var I := 0 to Children.Count - 1 do
+          Arguments[I] := Children[I].Evaluate(AScope);
+        Result := Functions[Word].Body(Arguments);
+      end;
+
+    rnBinary:
+      begin
+        var Left := Children[0].Evaluate(AScope);
+        if Word = 'and' then
+          Exit(ReportValueIsTrue(Left) and ReportValueIsTrue(Children[1].Evaluate(AScope)));
+        if Word = 'or' then
+          Exit(ReportValueIsTrue(Left) or ReportValueIsTrue(Children[1].Evaluate(AScope)));
+
+        var Right := Children[1].Evaluate(AScope);
+        if Word = '=' then
+          Result := CompareReportValues(Left, Right) = 0
+        else if Word = '<>' then
+          Result := CompareReportValues(Left, Right) <> 0
+        else if Word = '<' then
+          Result := CompareReportValues(Left, Right) < 0
+        else if Word = '<=' then
+          Result := CompareReportValues(Left, Right) <= 0
+        else if Word = '>' then
+          Result := CompareReportValues(Left, Right) > 0
+        else if Word = '>=' then
+          Result := CompareReportValues(Left, Right) >= 0
+        else
+          Result := Arithmetic(Word, Left, Right);
+      end;
+  end;
+end;
+{$ENDREGION}
+
+{$REGION 'TExpressionParser'}
+constructor TExpressionParser.Create(const ASource: string);
+begin
+  inherited Create;
+  FSource := ASource;
+  FPosition := 1;
+end;
+
+procedure TExpressionParser.Fail;
+begin
+  if FKind = tkEnd then
+    raise EReportExpression.CreateFmt(SReportExprEnd, [FSource]);
+  raise EReportExpression.CreateFmt(SReportExprUnexpected, [FTokenStart, FWord, FSource]);
+end;
+
+procedure TExpressionParser.NextToken;
+
+  function Current: Char;
+  begin
+    Result := if FPosition <= Length(FSource) then FSource[FPosition] else #0;
+  end;
+
+begin
+  while (FPosition <= Length(FSource)) and (FSource[FPosition] <= ' ') do
+    Inc(FPosition);
+
+  FTokenStart := FPosition;
+  FWord := '';
+  if FPosition > Length(FSource) then
+  begin
+    FKind := tkEnd;
+    Exit;
+  end;
+
+  var First := Current;
+  if CharInSet(First, ['0'..'9']) then
+  begin
+    FKind := tkNumber;
+    while CharInSet(Current, ['0'..'9']) do
+      Inc(FPosition);
+    var Whole := True;
+    if (Current = '.') and (FPosition < Length(FSource)) and CharInSet(FSource[FPosition + 1], ['0'..'9']) then
+    begin
+      Whole := False;
+      Inc(FPosition);
+      while CharInSet(Current, ['0'..'9']) do
+        Inc(FPosition);
+    end;
+
+    FWord := Copy(FSource, FTokenStart, FPosition - FTokenStart);
+    var WholeValue: Int64;
+    if Whole and TryStrToInt64(FWord, WholeValue) then
+      FNumber := WholeValue
+    else
+      FNumber := StrToFloat(FWord, TFormatSettings.Invariant);
+    Exit;
+  end;
+
+  if (First = '''') or (First = '"') then
+  begin
+    FKind := tkText;
+    Inc(FPosition);
+    while True do
+    begin
+      if FPosition > Length(FSource) then
+      begin
+        FKind := tkEnd;
+        Fail;
+      end;
+
+      if Current = First then
+      begin
+        Inc(FPosition);
+        { doubled: the quote itself }
+        if Current <> First then
+          Break;
+      end;
+      FWord := FWord + Current;
+      Inc(FPosition);
+    end;
+    Exit;
+  end;
+
+  if First = '{' then
+  begin
+    { a name with spaces or signs in it: (Order Details.Unit Price) in braces }
+    var Closing := Pos('}', FSource, FPosition);
+    if Closing = 0 then
+    begin
+      FKind := tkEnd;
+      Fail;
+    end;
+    FKind := tkName;
+    FWord := Copy(FSource, FPosition + 1, Closing - FPosition - 1);
+    FPosition := Closing + 1;
+    Exit;
+  end;
+
+  if First.IsLetter or (First = '_') then
+  begin
+    FKind := tkName;
+    while Current.IsLetterOrDigit or (Current = '_') or
+      ((Current = '.') and (FPosition < Length(FSource)) and
+      (FSource[FPosition + 1].IsLetterOrDigit or (FSource[FPosition + 1] = '_'))) do
+      Inc(FPosition);
+    FWord := Copy(FSource, FTokenStart, FPosition - FTokenStart);
+    Exit;
+  end;
+
+  FKind := tkSymbol;
+  FWord := Copy(FSource, FPosition, 2);
+  if (FWord <> '<=') and (FWord <> '>=') and (FWord <> '<>') and (FWord <> '!=') and (FWord <> '==') and
+    (FWord <> '&&') and (FWord <> '||') then
+    FWord := First;
+  Inc(FPosition, Length(FWord));
+end;
+
+function TExpressionParser.IsSymbol(const ASymbol: string): Boolean;
+begin
+  Result := (FKind = tkSymbol) and (FWord = ASymbol);
+end;
+
+function TExpressionParser.IsWord(const AWord: string): Boolean;
+begin
+  Result := (FKind = tkName) and SameText(FWord, AWord);
+end;
+
+function TExpressionParser.Accept(const ASymbol: string): Boolean;
+begin
+  Result := IsSymbol(ASymbol);
+  if Result then
+    NextToken;
+end;
+
+procedure TExpressionParser.Expect(const ASymbol: string);
+begin
+  if not Accept(ASymbol) then
+    Fail;
+end;
+
+function TExpressionParser.Join(const AOperator: string; ALeft, ARight: TReportNode): TReportNode;
+begin
+  Result := TReportNode.Create(rnBinary, AOperator);
+  Result.Children.Add(ALeft);
+  Result.Children.Add(ARight);
+end;
+
+function TExpressionParser.Parse: TReportNode;
+begin
+  NextToken;
+  Result := ParseChoice;
+  if FKind <> tkEnd then
+  begin
+    Result.Free;
+    Fail;
+  end;
+end;
+
+function TExpressionParser.ParseChoice: TReportNode;
+begin
+  Result := ParseOr;
+  if not Accept('?') then
+    Exit;
+
+  var Condition := Result;
+  Result := TReportNode.Create(rnChoice);
+  Result.Children.Add(Condition);
+  try
+    Result.Children.Add(ParseChoice);
+    Expect(':');
+    Result.Children.Add(ParseChoice);
+  except
+    Result.Free;
+    raise;
+  end;
+end;
+
+function TExpressionParser.ParseOr: TReportNode;
+begin
+  Result := ParseAnd;
+  try
+    while IsWord('or') or IsSymbol('||') do
+    begin
+      NextToken;
+      Result := Join('or', Result, ParseAnd);
+    end;
+  except
+    Result.Free;
+    raise;
+  end;
+end;
+
+function TExpressionParser.ParseAnd: TReportNode;
+begin
+  Result := ParseNot;
+  try
+    while IsWord('and') or IsSymbol('&&') do
+    begin
+      NextToken;
+      Result := Join('and', Result, ParseNot);
+    end;
+  except
+    Result.Free;
+    raise;
+  end;
+end;
+
+function TExpressionParser.ParseNot: TReportNode;
+begin
+  if not (IsWord('not') or IsSymbol('!')) then
+    Exit(ParseComparison);
+
+  NextToken;
+  var Operand := ParseNot;
+  Result := TReportNode.Create(rnUnary, 'not');
+  Result.Children.Add(Operand);
+end;
+
+function TExpressionParser.ParseComparison: TReportNode;
+begin
+  Result := ParseSum;
+  try
+    if (FKind = tkSymbol) and ((FWord = '=') or (FWord = '==') or (FWord = '<>') or (FWord = '!=') or (FWord = '<') or
+      (FWord = '<=') or (FWord = '>') or (FWord = '>=')) then
+    begin
+      var Comparison := FWord;
+      if Comparison = '==' then
+        Comparison := '=';
+      if Comparison = '!=' then
+        Comparison := '<>';
+      NextToken;
+      Result := Join(Comparison, Result, ParseSum);
+    end;
+  except
+    Result.Free;
+    raise;
+  end;
+end;
+
+function TExpressionParser.ParseSum: TReportNode;
+begin
+  Result := ParseProduct;
+  try
+    while IsSymbol('+') or IsSymbol('-') do
+    begin
+      var Sign := FWord;
+      NextToken;
+      Result := Join(Sign, Result, ParseProduct);
+    end;
+  except
+    Result.Free;
+    raise;
+  end;
+end;
+
+function TExpressionParser.ParseProduct: TReportNode;
+begin
+  Result := ParseUnary;
+  try
+    while IsSymbol('*') or IsSymbol('/') or IsSymbol('%') or IsWord('mod') do
+    begin
+      var Sign := if FKind = tkName then '%' else FWord;
+      NextToken;
+      Result := Join(Sign, Result, ParseUnary);
+    end;
+  except
+    Result.Free;
+    raise;
+  end;
+end;
+
+function TExpressionParser.ParseUnary: TReportNode;
+begin
+  if Accept('+') then
+    Exit(ParseUnary);
+  if not Accept('-') then
+    Exit(ParsePrimary);
+
+  var Operand := ParseUnary;
+  Result := TReportNode.Create(rnUnary, '-');
+  Result.Children.Add(Operand);
+end;
+
+function TExpressionParser.ParsePrimary: TReportNode;
+begin
+  case FKind of
+    tkNumber:
+      begin
+        Result := TReportNode.Create(rnLiteral);
+        Result.Literal := FNumber;
+        NextToken;
+      end;
+    tkText:
+      begin
+        Result := TReportNode.Create(rnLiteral);
+        Result.Literal := FWord;
+        NextToken;
+      end;
+    tkName:
+      begin
+        var Braced := FSource[FTokenStart] = '{';
+        var NameText := FWord;
+        NextToken;
+        if not Braced then
+        begin
+          if IsSymbol('(') then
+            Exit(ParseCall(NameText));
+
+          if SameText(NameText, 'true') or SameText(NameText, 'false') or SameText(NameText, 'null') then
+          begin
+            Result := TReportNode.Create(rnLiteral);
+            Result.Literal := if SameText(NameText, 'null') then Null else Variant(SameText(NameText, 'true'));
+            Exit;
+          end;
+        end;
+        Result := TReportNode.Create(rnName, NameText);
+      end;
+  else
+    if not Accept('(') then
+      Fail;
+    Result := ParseChoice;
+    try
+      Expect(')');
+    except
+      Result.Free;
+      raise;
+    end;
+  end;
+end;
+
+function TExpressionParser.ParseCall(const AName: string): TReportNode;
+const
+  Aggregates: array[TReportAggregate] of string = ('SUM', 'AVG', 'MIN', 'MAX', 'COUNT');
+begin
+  Result := TReportNode.Create(rnCall, UpperCase(AName));
+  try
+    for var Aggregate := Low(TReportAggregate) to High(TReportAggregate) do
+      if Result.Word = Aggregates[Aggregate] then
+      begin
+        Result.Kind := rnAggregate;
+        Result.AggregateKind := Aggregate;
+      end;
+
+    NeedFunctions;
+    var Entry: TFunctionEntry;
+    if (Result.Kind = rnCall) and not Functions.TryGetValue(Result.Word, Entry) then
+      raise EReportExpression.CreateFmt(SReportExprUnknownFunction, [AName]);
+
+    Expect('(');
+    if not IsSymbol(')') then
+      repeat
+        if (Result.Kind = rnAggregate) and (Result.Children.Count = 1) then
+        begin
+          { the range: 'page' or page }
+          if not (FKind in [tkText, tkName]) then
+            Fail;
+          Result.Range := FWord;
+          NextToken;
+          Break;
+        end;
+        Result.Children.Add(ParseChoice);
+      until not Accept(',');
+    Expect(')');
+
+    if Result.Kind = rnAggregate then
+    begin
+      if (Result.Children.Count = 0) and (Result.AggregateKind <> raCount) then
+        raise EReportExpression.CreateFmt(SReportExprArguments, [Result.Word]);
+    end
+    else if (Result.Children.Count < Entry.MinArguments) or (Result.Children.Count > Entry.MaxArguments) then
+      raise EReportExpression.CreateFmt(SReportExprArguments, [Result.Word]);
+  except
+    Result.Free;
+    raise;
+  end;
+end;
+{$ENDREGION}
+
+{$REGION 'TReportExpression'}
+constructor TReportExpression.Create(const ASource: string);
+begin
+  inherited Create;
+  FSource := ASource;
+  var Parser := TExpressionParser.Create(ASource);
+  try
+    FRoot := Parser.Parse;
+  finally
+    Parser.Free;
+  end;
+end;
+
+destructor TReportExpression.Destroy;
+begin
+  FRoot.Free;
+  inherited;
+end;
+
+function TReportExpression.Evaluate(AScope: TReportScope): Variant;
+begin
+  Result := FRoot.Evaluate(AScope);
+end;
+{$ENDREGION}
+
+{$REGION 'TReportTextTemplate'}
+constructor TReportTextTemplate.Create(const ASource: string);
+begin
+  inherited Create;
+  var Literal := '';
+  var Position := 1;
+  while Position <= Length(ASource) do
+  begin
+    if ASource[Position] <> '[' then
+    begin
+      Literal := Literal + ASource[Position];
+      Inc(Position);
+      Continue;
+    end;
+
+    if Copy(ASource, Position, 2) = '[[' then
+    begin
+      Literal := Literal + '[';
+      Inc(Position, 2);
+      Continue;
+    end;
+
+    { to the bracket's end, past the texts inside; the last lone | starts the format }
+    var Quote := #0;
+    var Closing := 0;
+    var Bar := 0;
+    for var I := Position + 1 to Length(ASource) do
+    begin
+      var Mark := ASource[I];
+      if Quote <> #0 then
+      begin
+        if Mark = Quote then
+          Quote := #0;
+      end
+      else if (Bar = 0) and ((Mark = '''') or (Mark = '"')) then
+        Quote := Mark
+      else if (Mark = '|') and (Bar = 0) and (ASource[I - 1] <> '|') and (Copy(ASource, I + 1, 1) <> '|') then
+        Bar := I
+      else if Mark = ']' then
+      begin
+        Closing := I;
+        Break;
+      end;
+    end;
+    if Closing = 0 then
+      raise EReportExpression.CreateFmt(SReportExprBracket, [ASource]);
+
+    if Literal <> '' then
+    begin
+      SetLength(FParts, Length(FParts) + 1);
+      FParts[High(FParts)].Text := Literal;
+      Literal := '';
+    end;
+
+    var SourceEnd := if Bar > 0 then Bar else Closing;
+    var Expression := TReportExpression.Create(Copy(ASource, Position + 1, SourceEnd - Position - 1));
+    SetLength(FParts, Length(FParts) + 1);
+    FParts[High(FParts)].Expression := Expression;
+    if Bar > 0 then
+      FParts[High(FParts)].Format := Copy(ASource, Bar + 1, Closing - Bar - 1);
+    Position := Closing + 1;
+  end;
+
+  if Literal <> '' then
+  begin
+    SetLength(FParts, Length(FParts) + 1);
+    FParts[High(FParts)].Text := Literal;
+  end;
+end;
+
+destructor TReportTextTemplate.Destroy;
+begin
+  for var Part in FParts do
+    Part.Expression.Free;
+  inherited;
+end;
+
+function TReportTextTemplate.Evaluate(AScope: TReportScope; const AFormat: string): string;
+begin
+  Result := '';
+  for var Part in FParts do
+    if Part.Expression = nil then
+      Result := Result + Part.Text
+    else
+      Result := Result + FormatReportValue(Part.Expression.Evaluate(AScope),
+        if Part.Format <> '' then Part.Format else AFormat);
+end;
+
+function TReportTextTemplate.IsSingleExpression: Boolean;
+begin
+  Result := (Length(FParts) = 1) and (FParts[0].Expression <> nil);
+end;
+{$ENDREGION}
+
+initialization
+
+finalization
+  FreeAndNil(Functions);
+
+end.

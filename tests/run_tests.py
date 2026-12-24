@@ -216,7 +216,7 @@ check(code == 0 and '<mapper namespace="shop">' in sql_text and '<foreach collec
       'lumi sqlmapper: .sql files to mapper XML', sql_text[:200])
 # 2e''''. the native ports from SC: hash (NIST/RFC vectors, CPU paths), crypt (Ed25519, SecretBox, Argon2,
 #       PBKDF2), compress (every codec and archive format over lumicompress.dll), the XLSX engine, the XLSX
-#       report engine and the old .xls reader. Each prints 'ok <name>' / 'FAIL <name>' per check
+#       report engine, the old .xls reader and the band reports' engine. Each prints 'ok <name>' / 'FAIL <name>' per check
 for native_dir, native_exe, native_name in [('rtl/hash', 'HashCheck.exe', 'hash'),
                                             ('rtl/crypt', 'CryptCheck.exe', 'crypt'),
                                             ('rtl/compress', 'CompressCheck.exe', 'compress'),
@@ -227,7 +227,8 @@ for native_dir, native_exe, native_name in [('rtl/hash', 'HashCheck.exe', 'hash'
                                             ('rtl/timezones', 'TimeZoneCheck.exe', 'timezones'),
                                             ('rtl/xlsx/engine', 'XlsxEngineCheck.exe', 'xlsx engine'),
                                             ('rtl/xlsx/xlreport', 'XlReportCheck.exe', 'xlsx report'),
-                                            ('rtl/xlsx/xls', 'XlsBookCheck.exe', 'xls reader')]:
+                                            ('rtl/xlsx/xls', 'XlsBookCheck.exe', 'xls reader'),
+                                            ('report/engine', 'ReportCheck.exe', 'report engine')]:
     native_root = ROOT / 'tests' / native_dir
     code, result = lumi('build', native_root)
     check(code == 0 and result.get('ok'), native_name + ': the test builds',
@@ -257,7 +258,8 @@ for script, name, marker in [('rtl/math/run_math.py', 'math', 'MATH SUITE OK'), 
     check(run.returncode == 0 and marker in script_out, name + ': ' + marker, script_out[-600:])
 for project in ['ai', 'net/adopt', 'net/pipe', 'db/jsondataset', 'db/restdataset', 'rtl/global', 'rtl/callstack', 'rtl/maskutils', 'rtl/markdown', 'rtl/utilities', 'script/quickjsbridge', 'script/quickjsengine', 'script/websocket', 'script/formscript',
                 'vcl/cssbridge', 'vcl/hint', 'vcl/toast', 'vcl/fontcombo', 'vcl/controls', 'vcl/htmltext', 'vcl/aichat',
-                'vcl/photos', 'vcl/imagebox', 'vcl/wizard', 'vcl/about', 'vcl/edits', 'chart/render']:
+                'vcl/photos', 'vcl/imagebox', 'vcl/wizard', 'vcl/about', 'vcl/edits', 'chart/render',
+                'report/screen']:
     run = subprocess.run([str(ROOT / 'bin' / 'lumi.exe'), 'tests', str(ROOT / 'tests' / project)], capture_output=True,
                          timeout=600, creationflags=FLAGS)
     tests_out = run.stdout.decode('utf-8', 'replace')

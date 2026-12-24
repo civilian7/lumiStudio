@@ -4184,6 +4184,7 @@ Vcl.ExtraReg.STableSizePickerDescription=격자 위를 지나가며 표의 행�
 Vcl.ExtraReg.SWizardDescription=정해진 순서대로 단계를 넘기며 입력을 받습니다. 단계마다 페이지가 하나입니다.
 Vcl.ExtraReg.SOleControlDescription=ActiveX 컨트롤(.ocx)을 폼에 올립니다. ClassId 에 클래스 ID 나 ProgID 를 적습니다.
 Vcl.InspectorReg.SObjectInspectorDescription=객체의 속성을 보여 주고 고칩니다.
+Vcl.ReportReg.SReportDescription=리포트입니다. 템플릿과 데이터셋으로 쪽을 만들어 미리보기, 인쇄, PDF 로 냅니다.
 Vcl.AppReg.SNavViewDescription=섹션 접기, 배지, 검색을 갖춘 옆 탐색 메뉴입니다.
 Vcl.AppReg.SWorkbenchDescription=왼쪽, 오른쪽, 아래 도킹 자리와 가운데 문서 영역을 갖춘 앱 셸입니다.
 Vcl.AppReg.SCommandListDescription=메뉴, 도구 모음, 단축키가 함께 쓰는 명령 목록입니다. 누르면 할 일을 명령마다 한 번만 정합니다.

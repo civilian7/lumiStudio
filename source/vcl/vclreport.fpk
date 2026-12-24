@@ -1,0 +1,23 @@
+package vclreport;
+
+{ Reports on the screen (over report): TReport, the preview and printing, the designer - the IDE's and an application's
+  own. Barcodes come from vclbarcode (lumibarcode.dll). }
+
+{$I package.inc}
+
+requires
+  rtlwin,
+  rtl,
+  rtlwinx,
+  dbrtl,
+  report,
+  vcl,
+  vclctrls,
+  vclbarcode,
+  vclinspector;
+
+contains
+  Vcl.Report,
+  Vcl.ReportDesigner;
+
+end.
