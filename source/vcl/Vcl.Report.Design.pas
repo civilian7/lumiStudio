@@ -55,6 +55,10 @@ end;
 procedure TReportComponentEditor.ExecuteVerb(AIndex: Integer);
 begin
   var Report := Component as TReport;
+  { in the designer the forms are in the project, not beside the IDE }
+  var ProjectFolder := DesignBaseFolderOf(Report);
+  if ProjectFolder <> '' then
+    Report.FormFolder := ProjectFolder;
   try
     if AIndex = 1 then
       Report.Preview

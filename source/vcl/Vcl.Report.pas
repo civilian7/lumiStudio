@@ -79,6 +79,9 @@ type
   end;
 
   TReportDataEvent = procedure(ASender: TObject; AData: TReportData) of object;
+  { a form item's template by its source, where the forms are no files; not handled: read from the folder }
+  TReportFormEvent = procedure(ASender: TObject; const ASource: string; var AText: string; var AHandled: Boolean)
+    of object;
 
   TReport = class(TComponent)
   private
@@ -91,6 +94,9 @@ type
     FOnGetData: TReportDataEvent;
     FOnGetValue: TReportValueEvent;
     FOnBandPrint: TReportBandEvent;
+    FOnLoadForm: TReportFormEvent;
+    FFormFolder: string;
+    function GetFormFolder: string;
     procedure SetTemplate(AValue: TStrings);
     procedure SetDataSets(AValue: TReportDataSets);
     procedure SetJsonData(AValue: TStrings);
@@ -103,6 +109,8 @@ type
     destructor Destroy; override;
     { the template read, from Template or FileName; the caller frees it }
     function CreateDocument: TReportDocument;
+    { where a template that is in the form finds its forms and images; empty: beside the program }
+    property FormFolder: string read GetFormFolder write FFormFolder;
     { the datasets' rows, JsonData and OnGetData's; the caller frees it. ASampleIfEmpty: the template's sampleData for
       what has no table }
     function CreateData(ADocument: TReportDocument = nil): TReportData;
@@ -132,6 +140,7 @@ type
     property OnGetData: TReportDataEvent read FOnGetData write FOnGetData;
     property OnGetValue: TReportValueEvent read FOnGetValue write FOnGetValue;
     property OnBandPrint: TReportBandEvent read FOnBandPrint write FOnBandPrint;
+    property OnLoadForm: TReportFormEvent read FOnLoadForm write FOnLoadForm;
   end;
 
 { the pages in the platform's preview window: print, PDF. They stay the caller's }
@@ -778,12 +787,29 @@ begin
     FParameters.AddOrSetValue(LowerCase(AParameter), AValue);
 end;
 
+function TReport.GetFormFolder: string;
+begin
+  Result := if FFormFolder <> '' then FFormFolder else ExtractFilePath(ParamStr(0));
+end;
+
 function TReport.CreateDocument: TReportDocument;
 begin
   Result := TReportDocument.Create;
   try
+    Result.OnLoadForm :=
+      function(const ASource: string; out AText: string): Boolean
+      begin
+        Result := False;
+        AText := '';
+        if Assigned(FOnLoadForm) then
+          FOnLoadForm(Self, ASource, AText, Result);
+      end;
+
     if Trim(FTemplate.Text) <> '' then
-      Result.LoadFromText(FTemplate.Text)
+    begin
+      Result.LoadFromText(FTemplate.Text);
+      Result.BaseFolder := FormFolder;
+    end
     else if FFileName <> '' then
       { beside the program, unless it says where }
       Result.LoadFromFile(TPath.Combine(ExtractFilePath(ParamStr(0)), FFileName))

@@ -133,6 +133,34 @@ end;
 
 차트는 전체 데이터를 그리므로 보통 `title`이나 `summary` 밴드에 놓습니다. `data` 밴드에 놓으면 행마다 나옵니다. 인쇄, PDF, Excel에는 300 dpi 그림으로 들어갑니다. 아주 큰 차트는 해상도를 낮춥니다.
 
+## 공통 서식
+
+`form` 항목은 다른 템플릿의 밴드 하나를 그 자리에 그립니다. 회사 머리글이나 결재란을 파일 하나에 두고 여러 리포트가 함께 씁니다.
+
+```text
+{"type": "form", "left": 120, "top": 0, "width": 60, "source": "common.lumireport", "band": "approval",
+  "values": ["drafter=[writer]"]}
+```
+
+| 속성 | |
+|---|---|
+| `source` | 서식이 든 템플릿 파일. 이 템플릿이 있는 폴더에서 찾습니다 |
+| `band` | 그 템플릿에서 그릴 밴드의 `name`. 비우면 첫 밴드입니다 |
+| `values` | 서식에 넘길 값. `이름=식`을 한 줄에 하나씩 적습니다 |
+
+서식 안의 식은 이 리포트의 필드와 매개변수를 읽습니다. `values`에 적은 이름이 있으면 그것을 먼저 씁니다. 스타일은 서식 템플릿의 것을 먼저 찾고, 그림 파일은 서식 템플릿의 폴더에서 찾습니다. 항목의 높이는 서식 밴드의 높이를 따릅니다. 서식 템플릿의 `script`는 실행하지 않습니다.
+
+템플릿을 폼에 넣어 둔 `TReport`는 서식을 실행 파일 폴더에서 찾습니다. 서식이 파일이 아니면 `OnLoadForm`에서 템플릿 글을 줍니다.
+
+```pascal
+procedure TMainForm.Report1LoadForm(ASender: TObject; const ASource: string; var AText: string;
+  var AHandled: Boolean);
+begin
+  AText := Forms.TemplateOf(ASource);
+  AHandled := True;
+end;
+```
+
 ## Excel로 저장
 
 셀에는 글이 아니라 값이 들어갑니다. 숫자와 날짜는 서식과 함께 그대로 저장하므로 Excel에서 계산할 수 있습니다. 모든 쪽을 한 시트에 잇고, 쪽마다 되풀이하는 머리글은 한 번만 넣습니다. 쪽을 시트 하나씩으로 나누려면 `xsPages`를 넘깁니다.
