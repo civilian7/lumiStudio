@@ -1,7 +1,7 @@
 package vclchart;
 
-{ Charts (TChart, TMapView: SC's chart, tools\chartport\port.py): Plotly's figure model - the traces, their
-  renderers (2D, 3D in software, large data), Plotly JSON and ECharts options, the chart editor. No native library and
+{ Charts (TChart, TMapView: SC's chart, tools\chartport\port.py) over vclchartbase's figure model: the renderers of the
+  other traces (statistics, hierarchies, flows, maps, 3D in software, large data), Plotly JSON and ECharts options, the chart editor. No native library and
   no JavaScript: ECharts' custom series (renderItem) and functionPlot are not drawn. }
 
 {$I package.inc}
@@ -10,16 +10,10 @@ requires
   rtlwin,
   rtl,
   vcl,
-  vclctrls;
+  vclctrls,
+  vclchartbase;
 
 contains
-  Charting.Types,
-  Charting.Scale,
-  Charting.TimeScale,
-  Charting.Color,
-  Charting.Stats,
-  Charting.Trace,
-  Charting.Figure,
   Charting.JsonUtils,
   ECharts.Parser,
   Charting.Json,
@@ -34,12 +28,8 @@ contains
   ECharts.Graphs,
   ECharts.Maps,
   Charting.ECharts,
-  Charting.Finance,
-  Charting.Math3D,
-  Charting.Camera3D,
   Charting.Scene3D,
   Charting.Prim3D,
-  Charting.Decimate,
   Charting.Lighting,
   Charting.Colorbar,
   Charting.Axes3D,
@@ -49,19 +39,8 @@ contains
   Charting.Traces.Mesh3D,
   Charting.Traces.Cone3D,
   Charting.Interaction,
-  Charting.Pipeline,
-  Charting.Axis,
-  Charting.Legend,
-  Charting.Marks,
-  Charting.Decor,
-  Charting.Panes,
-  Charting.Traces.Common,
-  Charting.Traces.Scatter,
-  Charting.Traces.Bar,
-  Charting.Traces.Area,
   Charting.Traces.Pie,
   Charting.Traces.ErrorBar,
-  Charting.Traces.Candlestick,
   Charting.Traces.Polygon,
   Charting.Traces.Arrow,
   Charting.Traces.Waterfall,
@@ -93,19 +72,13 @@ contains
   Charting.Traces.PointFigure,
   Charting.Traces.EquiVolume,
   Charting.Traces.Darvas,
-  Charting.Traces.BarRange,
-  Charting.Traces.AreaRange,
   Charting.Traces.Dumbbell,
   Charting.Traces.Lollipop,
   Charting.Traces.Equalizer,
   Charting.Traces.Wing,
   Charting.Traces.Bump,
   Charting.Traces.Wordcloud,
-  Charting.Traces.OHLC,
   Charting.Traces.ParCats,
-  { the GeoJSON reader (the map's regions, the chart's geo shapes): only the charts use it }
-  System.GeoJson,
-  Charting.GeoJson,
   Charting.Css,
   Charting.Traces.All,
   Charting.Traces.EffectScatter,

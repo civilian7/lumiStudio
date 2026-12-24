@@ -65,7 +65,7 @@ type
   TScalingFlags = set of TScalingFlag;
   TFormStateFlag = (fsCreating, fsVisible, fsShowing, fsModal, fsCreatedMDIChild, fsActivated);
   TFormState = set of TFormStateFlag;
-  TCloseQueryEvent = procedure(Sender: TObject; var CanClose: Boolean) of object;
+  TCloseQueryEvent = Vcl.Base.Forms.TCloseQueryEvent;
   TCloseEvent = procedure(Sender: TObject; var Action: TCloseAction) of object;
   { Delphi's: the key message as a TWMKey (the platform's gives key and shift) }
   TShortCutEvent = procedure(var Msg: TWMKey; var Handled: Boolean) of object;
@@ -87,7 +87,6 @@ type
     FWindowCreating: Boolean;
     FDefaultResult: LRESULT;
     FDefaultHandled: Boolean;
-    FOnCloseQuery: TCloseQueryEvent;
     FOnHide: TNotifyEvent;
     FOnActivate: TNotifyEvent;
     FOnDeactivate: TNotifyEvent;
@@ -115,6 +114,8 @@ type
       out AHandled: Boolean): Win32.Foundation.LRESULT; overload; override;
     procedure DoShow; override;
     procedure DoHide; override;
+    { WndProc has asked (CloseQuery), before OnClose }
+    function CloseMessageAllowed: Boolean; override;
 
     { ---- VCL's virtual methods SC's forms override ---- }
     procedure InitializeNewForm; virtual;
@@ -137,7 +138,8 @@ type
     { the window SetTimer and PostMessage take: Handle, or for a form shown inside another (ShowInside, no window
       of its own) a message-only one, its messages to this form's WndProc }
     function MessageHandle: HWND;
-    { whether the form may close: OnCloseQuery's answer }
+    { whether the form may close: OnCloseQuery's answer. The event is the platform form's: with one of its own here, a
+      handler a .form file names went to the other one, and a dialog's buttons and Esc did not ask it (2026-12-24) }
     function CloseQuery: Boolean; virtual;
     function ModalCloseQuery: Boolean; override;
     constructor Create(AOwner: TComponent); override;
@@ -187,7 +189,6 @@ type
     property ScalingFlags: TScalingFlags read FScalingFlags write FScalingFlags;
     property Scaled: Boolean read FScaled write FScaled default True;
     property AutoScroll: Boolean read FAutoScroll write FAutoScroll default False;
-    property OnCloseQuery: TCloseQueryEvent read FOnCloseQuery write FOnCloseQuery;
     property OnHide: TNotifyEvent read FOnHide write FOnHide;
     property OnActivate: TNotifyEvent read FOnActivate write FOnActivate;
     property OnDeactivate: TNotifyEvent read FOnDeactivate write FOnDeactivate;
@@ -781,9 +782,12 @@ end;
 
 function TCustomWinForm.CloseQuery: Boolean;
 begin
+  Result := CloseAllowed;
+end;
+
+function TCustomWinForm.CloseMessageAllowed: Boolean;
+begin
   Result := True;
-  if Assigned(FOnCloseQuery) then
-    FOnCloseQuery(Self, Result);
 end;
 
 function TCustomWinForm.ModalCloseQuery: Boolean;
