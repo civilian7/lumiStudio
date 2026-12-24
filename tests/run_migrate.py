@@ -115,6 +115,33 @@ vendor = source('library/vendor', {
 user = source('library/app', {'LibraryApp.dpr': 'program LibraryApp; uses VendorMath, VendorPanels; var Panel: TVendorPanel; begin '
     'Panel := TVendorPanel.Create(nil); Panel.Depth := 5; ExitCode := Twice(21) + Panel.Depth; Panel.Free; end.'})
 library_run = start('migrate', user, f'--lib={vendor}', '--adapters', f'--out={WORK / "library-out"}')
+# Delphi's string grid: its rows count the titles, in the form and in the code
+gridded = source('gridded', {
+    'Gridded.dpr': "program Gridded; uses Forms, Main in 'Main.pas' {MainForm}; {$R *.res} begin Application.Initialize; "
+                   'Application.CreateForm(TMainForm, MainForm); MainForm.Tell; end.',
+    'Main.dfm': form('MainForm', '  object Grid: TStringGrid\n    Left = 1\n    Top = 1\n    Width = 390\n    Height = 140\n    ColCount = 3\n'
+                                 '    DefaultRowHeight = 20\n    RowCount = 4\n    Options = [goVertLine, goHorzLine, goEditing]\n    ScrollBars = ssBoth\n'
+                                 '    OnSelectCell = GridSelectCell\n    OnDrawCell = GridDrawCell\n    ColWidths = (\n      40\n      -1\n      90)\n  end\n'),
+    'Main.pas': 'unit Main; interface uses Windows, SysUtils, Classes, Graphics, Forms, Grids; type TRowGrid = class(TStringGrid) end; '
+                'TMainForm = class(TForm) Grid: TStringGrid; '
+                'procedure GridSelectCell(Sender: TObject; ACol, ARow: Integer; var CanSelect: Boolean); '
+                'procedure GridDrawCell(Sender: TObject; ACol, ARow: Integer; Rect: TRect; State: TGridDrawState); public procedure Tell; end; '
+                'var MainForm: TMainForm; implementation {$R *.dfm}\n'
+                'procedure TMainForm.GridSelectCell(Sender: TObject; ACol, ARow: Integer; var CanSelect: Boolean); begin CanSelect := ARow <> 2; end;\n'
+                'procedure TMainForm.GridDrawCell(Sender: TObject; ACol, ARow: Integer; Rect: TRect; State: TGridDrawState); begin\n'
+                'if gdFixed in State then Grid.Canvas.Brush.Color := clRed; Grid.Canvas.TextRect(Rect, Rect.Left, Rect.Top, Grid.Cells[ACol, ARow]); end;\n'
+                'procedure TMainForm.Tell; var Made: TRowGrid; Area: TGridRect; Lines: TStringList; I: Integer; begin Lines := TStringList.Create;\n'
+                "Grid.Cells[0, 0] := 'Name'; Grid.Cells[0, 1] := 'tea'; Grid.RowCount := Grid.RowCount + 1; Grid.Cells[0, 4] := 'end';\n"
+                'for I := 0 to Grid.ColCount - 1 do Lines.Add(IntToStr(Grid.ColWidths[I]));\n'
+                'for I := 0 to Grid.RowCount - 1 do Lines.Add(IntToStr(I) + Grid.Cells[0, I]); Grid.Row := 1; Grid.Row := 2; Lines.Add(IntToStr(Grid.Row));\n'
+                'Area.Left := 0; Area.Top := 3; Area.Right := 0; Area.Bottom := 4; Grid.Selection := Area; Lines.Add(IntToStr(Grid.Selection.Top));\n'
+                "Made := TRowGrid.Create(Self); Made.Rows[1].CommaText := 'a,b'; Lines.Add(Made.Cells[1, 1] + Made.Cols[0][1]); Lines.SaveToFile(ParamStr(1)); Lines.Free; end; end."})
+# a form on a library's form, with a property of that one
+based = source('based', {
+    'Based.dfm': 'object Based: TBased\n  ClientHeight = 125\n  ClientWidth = 250\n  PixelsPerInch = 96\n  ShopName = \'tea\'\nend\n',
+    'Based.pas': 'unit Based; interface uses Forms, VendorForms; type TBased = class(TVendorForm) end; implementation {$R *.dfm} end.'})
+based_run = start('migrate', based, '--adapters', f'--out={WORK / "based-out"}')
+gridded_run = start('migrate', gridded, '--adapters', f'--out={WORK / "gridded-out"}')
 shop = WORK / 'shop'
 shutil.copytree(SAMPLES / 'shop', shop)
 # a second program in the folder of another, and a library's file
@@ -250,6 +277,21 @@ check('TImageGraphic.Create' in within and 'Vcl.Image.Bridge.Graphic' in within,
 code, result = coded_run.result()
 code, result = lumi('build', WORK / 'coded-out')
 check(code == 0, 'adapters: a class only the code makes, types of Delphi the platform has not', result['diagnostics'])
+
+code, result = based_run.result()
+check(result['migrate']['loadable'] == 1, "a form with a property of its library's base form loads", result)
+
+code, result = gridded_run.result()
+check(code == 0 and result['ok'], 'grid: nothing left to do', result)
+gridded_unit = (WORK / 'gridded-out' / 'Main.pas').read_text('utf-8-sig')
+check('DelphiGrid' in gridded_unit and (WORK / 'gridded-out' / 'DelphiGrid.pas').is_file(), 'grid: its unit is in the project', gridded_unit)
+code, result = lumi('build', WORK / 'gridded-out')
+check(code == 0, 'grid: the project builds', result['diagnostics'])
+if code == 0:
+    said = WORK / 'gridded.txt'
+    subprocess.run([next((WORK / 'gridded-out').rglob('Gridded.exe')), said], timeout=30)
+    check(said.is_file() and said.read_text('utf-8-sig').split() == '40 0 90 0Name 1tea 2 3 4end 1 3 ba'.split(),
+          'grid: row 0 is the titles, a hidden column, a cell that may not be selected', said.read_text('utf-8-sig') if said.is_file() else 'nothing said')
 
 # 9. a library with its source: what compiles comes along, of the rest the declarations; what nobody uses stays
 code, result = library_run.result()

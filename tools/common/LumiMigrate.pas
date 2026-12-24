@@ -285,7 +285,7 @@ const
   { what a designer wrote for itself }
   DesignerProperties: array[0..5] of string = ('PixelsPerInch', 'TextHeight', 'DesignInfo', 'DesignSize', 'OldCreateOrder', 'IsControl');
   { measured in the pixels of the screen the form was made on }
-  ScaledProperties: array[0..13] of string = ('Left', 'Top', 'Width', 'Height', 'ClientWidth', 'ClientHeight', 'ItemHeight', 'BorderWidth',
+  ScaledProperties: array[0..15] of string = ('DefaultColWidth', 'DefaultRowHeight', 'Left', 'Top', 'Width', 'Height', 'ClientWidth', 'ClientHeight', 'ItemHeight', 'BorderWidth',
     'MinWidth', 'MinHeight', 'MaxWidth', 'MaxHeight', 'Right', 'Bottom');
   { the fonts Delphi gives a form by itself }
   DefaultFonts: array[0..8] of string = ('Tahoma', 'MS Sans Serif', 'MS Shell Dlg', 'MS Shell Dlg 2', 'Segoe UI', 'Malgun Gothic',
@@ -1202,7 +1202,19 @@ begin
     dvNumber: Result := Scaled(AName, AValue);
     dvName: Result := if SameText(AValue.Text, 'True') then 'true' else if SameText(AValue.Text, 'False') then 'false' else AValue.Text;
     dvSet: Result := '[' + string.Join(', ', AValue.Names) + ']';
-    dvList: Result := TextValue(ListText(AValue), AIndent);
+    dvList:
+      begin
+        var Lines := ListText(AValue);
+        { a grid's widths: sizes, one a line }
+        if IsIn(AName, ['ColWidthsText', 'RowHeightsText']) then
+        begin
+          var Sizes: TArray<string> := nil;
+          for var Item in AValue.Items do
+            Sizes := Sizes + [Scaled('Width', Item)];
+          Lines := string.Join(' ', Sizes);
+        end;
+        Result := TextValue(Lines, AIndent);
+      end;
     dvCollection:
       begin
         Result := '[' + #10;
@@ -1581,7 +1593,10 @@ begin
       end;
       if Rule.S['check'] <> '' then
         Note(mgCheck, Item.Line, DelphiClass + '.' + RuleName, Rule.S['check']);
-      if Rule.S['to'] <> '' then
+      { "form": the property a form writes it into; the code has it by its own name }
+      if Rule.S['form'] <> '' then
+        Written := Rule.S['form']
+      else if Rule.S['to'] <> '' then
         Written := Rule.S['to'];
     end
     { a control's own color; the usual ones are the platform's look }

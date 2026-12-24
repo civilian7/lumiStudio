@@ -47,9 +47,9 @@
     "TStaticText": {"to": "TLabel"},
     "TBitBtn": {"to": "TButton"},
     "TTrackBar": {"to": "TSlider"},
-    "TStringGrid": {"to": "TGrid", "check": "TGrid's columns are objects (Columns), not ColCount: the unit's code changes"},
+    "TStringGrid": {"to": "TGrid", "check": "TGrid's columns are objects (Columns), not ColCount: the unit's code changes, or --adapters"},
     "TDBLookupComboBox": {"to": "TDbLookupCombo"},
-    "TDrawGrid": {"use": "Vcl.Grid.TGrid", "report": "TGrid with OnDrawCell: its columns are objects"},
+    "TDrawGrid": {"use": "Vcl.Grid.TGrid", "report": "TGrid with OnDrawCell: its columns are objects; or --adapters"},
     "TRichEdit": {"use": "Vcl.Memo.TMemo", "report": "TMemo for plain text, TTextEditor for code; there is no rich text"},
     "TCheckListBox": {"to": "TListBox", "check": "the unit's Checked[I] is Items[I].Checked here"},
     "TComboBoxEx": {"use": "Vcl.ComboBox.TComboBox", "report": "a TComboBox with Images"},
@@ -820,5 +820,15 @@
       "Row": {"check": "rows here are the data's: the title row (FixedRows) is not one of them, and the columns have to be there first (Columns)"},
       "RowCount": {"check": "rows here are the data's: the title row (FixedRows) is not one of them, and the columns have to be there first (Columns)"}
     }
+  },
+  "grid": {
+    "unit": "DelphiGrid",
+    "for": "Vcl.Grids",
+    "base": "TGrid",
+    "classes": ["TStringGrid", "TDrawGrid"],
+    "aliases": {"TCustomGrid": "TDrawGrid", "TCustomDrawGrid": "TDrawGrid"},
+    "types": ["TGridOption", "TGridOptions", "TGridDrawingStyle", "TGridDrawStateKind", "TGridDrawState", "TGridCoord", "TGridRect", "TSelectCellEvent", "TGetEditEvent", "TSetEditEvent"],
+    "schema": [{"name": "DefaultColWidth", "kind": "integer"}, {"name": "DefaultRowHeight", "kind": "integer"}, {"name": "FixedRows", "kind": "integer"}, {"name": "ColCount", "kind": "integer"}, {"name": "RowCount", "kind": "integer"}, {"name": "ColWidthsText", "kind": "text"}, {"name": "RowHeightsText", "kind": "text"}, {"name": "DefaultDrawing", "kind": "boolean"}, {"name": "Options", "kind": "set", "values": ["goFixedVertLine", "goFixedHorzLine", "goVertLine", "goHorzLine", "goRangeSelect", "goDrawFocusSelected", "goRowSizing", "goColSizing", "goRowMoving", "goColMoving", "goEditing", "goTabs", "goRowSelect", "goAlwaysShowEditor", "goThumbTracking", "goFixedColClick", "goFixedRowClick", "goFixedHotTrack", "goFixedRowDefAlign"]}, {"name": "OnDrawCell", "kind": "event"}, {"name": "OnSelectCell", "kind": "event"}, {"name": "OnGetEditText", "kind": "event"}, {"name": "OnSetEditText", "kind": "event"}],
+    "props": {"ColWidths": {"form": "ColWidthsText"}, "RowHeights": {"form": "RowHeightsText"}, "DrawingStyle": "drop", "ScrollBars": "drop", "FixedColor": "drop", "BorderStyle": "drop", "GradientStartColor": "drop", "GradientEndColor": "drop"}
   }
 }
