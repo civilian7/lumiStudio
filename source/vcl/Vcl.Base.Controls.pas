@@ -106,6 +106,10 @@ type
   TKeyPressEvent = procedure(Sender: TObject; var Key: Char) of object;
   TContextPopupEvent = procedure(Sender: TObject; MousePos: TPoint; var Handled: Boolean) of object;
 
+  { what happens in a drag, told to the control it began on (dsStart, dsEnd, dsCancel) and to the one under the
+    pointer (dsEnter, dsMove, dsLeave, dsDrop) }
+  TDragStep = (dsStart, dsEnter, dsMove, dsLeave, dsDrop, dsEnd, dsCancel);
+
   TControl = class(TComponent)
   private
     FParent: TControl;
@@ -274,6 +278,10 @@ type
     procedure Invalidate; virtual;
     { The window this control is drawn into (itself for a TWinControl). }
     function WindowControl: TWinControl;
+    { A step of a drag at X, Y (this control's units). AOther: what is dragged, to the control under the pointer
+      (dsStart may put another object there); where it was dropped, to the one it began on (nil: nowhere). True
+      from dsEnter and dsMove: it can be dropped here. }
+    function DragStep(AStep: TDragStep; var AOther: TObject; X, Y: Integer): Boolean; virtual;
     function Focused: Boolean;
     procedure SetFocus; virtual;
     function CanFocus: Boolean;
@@ -443,6 +451,12 @@ var
     and hears about focus, value changes and controls going away. }
   AutomationGetObject: function(AWindow: TWinControl; AWParam: WPARAM; ALParam: LPARAM; out AResult: LRESULT): Boolean;
   AutomationNotify: procedure(AControl: TControl; AWhat: Integer);
+  { Set by Vcl.WinControls while a control is being dragged: a window's message goes there first (True = taken),
+    and it hears about a control going away. }
+  DragMessage: function(AWindow: TWinControl; AMsg: Cardinal; AWParam: WPARAM; ALParam: LPARAM; out AResult: LRESULT): Boolean;
+  DragControlGone: procedure(AControl: TControl);
+  { where the last mouse message put the pointer (screen pixels) }
+  MouseMessagePoint: TPoint;
 
 const
   { AutomationNotify.AWhat }
@@ -540,6 +554,8 @@ var
   I: Integer;
   W: TWinControl;
 begin
+  if Assigned(DragControlGone) then
+    DragControlGone(Self);
   UILock;
   try
     W := WindowControl;
@@ -1194,6 +1210,7 @@ end;
 procedure TControl.MouseMove(X, Y: Single; AShift: TShiftState); begin end;
 procedure TControl.MouseLeave; begin end;
 procedure TControl.MouseWheel(ADelta: Integer); begin end;
+function TControl.DragStep(AStep: TDragStep; var AOther: TObject; X, Y: Integer): Boolean; begin Result := False; end;
 procedure TControl.DoubleClick(X, Y: Single); begin end;
 procedure TControl.KeyDown(var AKey: Word; AShift: TShiftState); begin end;
 procedure TControl.KeyChar(AChar: WideChar); begin end;
@@ -2084,6 +2101,13 @@ begin
       InputTrace('  taken by a design surface');
     Exit;
   end;
+  if (AMsg = WM_MOUSEMOVE) or (AMsg = WM_LBUTTONDOWN) then
+  begin
+    MouseMessagePoint := Point(SmallInt(LoWord(ALParam)), SmallInt(HiWord(ALParam)));
+    ClientToScreen(FHandle, MouseMessagePoint);
+  end;
+  if Assigned(DragMessage) and DragMessage(Self, AMsg, AWParam, ALParam, Result) then
+    Exit;
   if (AMsg = WM_GETOBJECT) and Assigned(AutomationGetObject) and AutomationGetObject(Self, AWParam, ALParam, Result) then
     Exit;
   case AMsg of
