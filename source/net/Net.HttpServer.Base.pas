@@ -1542,6 +1542,7 @@ type
     FMaxHeaderCount: Integer;
     FMaxPipelinedResponses: Integer;
     FMaxCompressStreamSize: Int64;
+    FMaxCompressBodySize: Int64;
     FExposeErrorDetails: Boolean;
     FReqSweepTimer: PTimer;     // 데드라인 초과 연결 정리 sweep
 
@@ -1641,6 +1642,8 @@ type
     ///   큰 파일을 압축하면 그 크기만큼 메모리를 잡고 IO 스레드를 붙든다.
     /// </remarks>
     property MaxCompressStreamSize: Int64 read FMaxCompressStreamSize write FMaxCompressStreamSize;
+    /// <summary>메모리에 있는 본문을 압축하는 크기 상한(바이트, 0 = 없음). 기본 64MB — 넘으면 그대로 보낸다.</summary>
+    property MaxCompressBodySize: Int64 read FMaxCompressBodySize write FMaxCompressBodySize;
 
     /// <summary>처리하지 못한 예외의 메시지를 500 응답 본문에 싣는가. 기본 False.</summary>
     /// <remarks>
@@ -2326,6 +2329,7 @@ begin
   FMaxHeaderSize := 64 * 1024;                // 64KB(헤더 블록 상한)
   FMaxHeaderCount := 100;                     // 헤더 줄 수 상한
   FMaxPipelinedResponses := 16;               // 연결당 끝나지 않은 응답 상한
+  FMaxCompressBodySize := 64 * 1024 * 1024;   // 64MB(메모리 본문 압축 상한)
   FMaxCompressStreamSize := 1024 * 1024;      // 1MB(스트림·파일 압축 상한)
   FSendStallTimeoutMs := 60000;               // 60s 전송 정체 한도
   FMaxPostDataSize := 64 * 1024 * 1024;       // 64MB(본문 상한; 대용량 업로드는 명시 상향)
@@ -4143,11 +4147,18 @@ begin
     Exit;
   end;
 
-  { the limit holds for a body in memory too: compressing one of hundreds of megabytes holds the worker for
-    seconds and a second copy of it }
-  if Assigned(FConnectionObj) and Assigned(FConnectionObj.FServer)
+  if AIsStream and Assigned(FConnectionObj) and Assigned(FConnectionObj.FServer)
     and (FConnectionObj.FServer.FMaxCompressStreamSize > 0)
     and (ABodySize > FConnectionObj.FServer.FMaxCompressStreamSize) then
+  begin
+    Exit;
+  end;
+
+  { a body in memory has its own, higher limit (MaxCompressBodySize): there was none, and compressing one of
+    hundreds of megabytes holds the worker for seconds and a second copy of it }
+  if not AIsStream and Assigned(FConnectionObj) and Assigned(FConnectionObj.FServer)
+    and (FConnectionObj.FServer.FMaxCompressBodySize > 0)
+    and (ABodySize > FConnectionObj.FServer.FMaxCompressBodySize) then
   begin
     Exit;
   end;

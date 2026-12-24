@@ -49,6 +49,7 @@ type
     procedure CloseIdle_ClosesOnlyWaiting;
     procedure CloseIdle_LeavesANewConnectionAMoment;
     procedure Timeouts_DoNotWaitForThePeer;
+    procedure Compression_StopsAtTheBodyLimit;
   end;
 
 implementation
@@ -95,6 +96,13 @@ begin
     begin
       AHandled := True;
       AResponse.Send('hello ' + ARequest.Connection.PeerAddr);
+    end);
+
+  FServerRef.Get('/big',
+    procedure(const ARequest: IHttpRequest; const AResponse: IHttpResponse; var AHandled: Boolean)
+    begin
+      AHandled := True;
+      AResponse.Send(StringOfChar('a', 4000));
     end);
 
   FServerRef.Get('/slow',
@@ -232,6 +240,25 @@ begin
   Chk.Contains(ReadResponse(Early), 'hello', 'a request already received');
 
   TSocketAPI.CloseSocket(Early);
+  TSocketAPI.CloseSocket(Client);
+  WaitConnections(0);
+end;
+
+{ a body in memory over MaxCompressBodySize goes as it is: there was no limit }
+procedure TAdoptTests.Compression_StopsAtTheBodyLimit;
+const
+  BigRequest = 'GET /big HTTP/1.1'#13#10'Host: test'#13#10'Accept-Encoding: gzip'#13#10#13#10;
+begin
+  var Client := DialAdopted;
+  SendText(Client, BigRequest);
+  Chk.Contains(LowerCase(ReadResponse(Client)), 'content-encoding: gzip', 'compressed under the limit');
+
+  FServer.MaxCompressBodySize := 1000;
+  SendText(Client, BigRequest);
+  var Plain := ReadResponse(Client);
+  Chk.IsFalse(Pos('content-encoding', LowerCase(Plain)) > 0, 'not over it');
+  Chk.Contains(Plain, StringOfChar('a', 4000), 'the body as it is');
+
   TSocketAPI.CloseSocket(Client);
   WaitConnections(0);
 end;
