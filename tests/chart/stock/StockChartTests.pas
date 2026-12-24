@@ -54,6 +54,7 @@ type
     procedure PanesFollowTheIndicators;
     procedure DateNamesDoNotTouch;
     procedure ManyBarsAreJoinedByThePixel;
+    procedure ClearGround;
     procedure ZoomHoldsTheBarUnderTheMouse;
     procedure ItFollowsNewBars;
     procedure EveryKindDraws;
@@ -421,6 +422,19 @@ begin
   FScene.ShowLast(200);
   AssertTrue('hours', Draw.Contains('>15:00<'));
   Picture('minutes');
+end;
+
+{ a clear picture has the paper nowhere, but the same bars }
+procedure TStockChartTests.ClearGround;
+begin
+  FScene.Bars.SetData(Sample(60, True));
+  FScene.ShowLast(0);
+  var LPainted := Draw;
+  FScene.IsClear := True;
+  var LClear := Draw;
+  AssertTrue('less is painted', Length(LClear) < Length(LPainted));
+  FScene.IsClear := False;
+  AssertEquals('and back again', LPainted, Draw);
 end;
 
 { 20,000 bars in some 850 px: a line passes a px twice at most, and its highest value is still there }
