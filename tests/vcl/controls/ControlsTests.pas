@@ -10,6 +10,7 @@ uses
   System.UITypes,
   System.TypInfo,
   System.Math,
+  System.Log,
   System.IOUtils,
   System.Lang,
   Winapi.Windows,
@@ -34,6 +35,7 @@ uses
   Vcl.Panel,
   Vcl.Divider,
   Vcl.Grid,
+  Vcl.LogViewer,
   Vcl.GridStyleRules,
   Vcl.Labels,
   Vcl.Edit,
@@ -130,6 +132,8 @@ type
     { an empty box showed the selected row's color through, and its pale border was lost in it (2026-12-23) }
     procedure Grid_EmptyBoxShowsOnTheSelectedRow;
     procedure Grid_CellHintInsideTheFormIsTakenAway;
+    procedure LogViewer_FindGoesDownTheScreen;
+    procedure LogViewer_MessageStartsAfterAnEmptyTag;
     procedure SegmentItems_AreForTheFormFile;
     procedure Bitmap_ReadsAScreenShotsMasks;
     procedure HolidayColor_RedUnlessSet;
@@ -1692,6 +1696,104 @@ begin
       Chk.AreEqual(ColorToString(BackgroundOf(Host, Edit)), ColorToString(BackgroundOf(Host, Picker)),
         if IsOn then 'enabled' else 'disabled');
     end;
+  finally
+    Host.Free;
+  end;
+end;
+
+{ Find next goes down the screen and marks the line it found, also with the newest line on top: the found line
+  was kept by its place in the list and drawn by its place on the screen, so another line was marked and "next"
+  went up. The tag and the detail are searched when asked. }
+procedure TControlsTests.LogViewer_FindGoesDownTheScreen;
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    Host.SetBounds(0, 0, 480, 260);
+    var Viewer := TLogViewer.Create(Host);
+    Viewer.Parent := Host;
+    Viewer.Align := alClient;
+    Viewer.NewestFirst := True;
+    Viewer.Log('needle one');
+    Viewer.Log('nothing');
+    Viewer.Log('nothing', llInfo, 'needle');
+    Viewer.Log('NEEDLE two');
+    Host.Show;
+    Application.ProcessMessages;
+
+    { on the screen: NEEDLE two, nothing [needle], nothing, needle one }
+    AssertTrue('found', Viewer.FindNext('needle'));
+    AssertEquals('the first on the screen', 0, Viewer.SearchIndex);
+    AssertEquals('NEEDLE two', Viewer.GetEntry(Viewer.SearchIndex).Text);
+    AssertTrue(Viewer.FindNext('needle'));
+    AssertEquals('then the next one down', 3, Viewer.SearchIndex);
+    AssertTrue(Viewer.FindNext('needle'));
+    AssertEquals('and around', 0, Viewer.SearchIndex);
+    AssertTrue(Viewer.FindPrevious('needle'));
+    AssertEquals('previous goes up, around', 3, Viewer.SearchIndex);
+
+    Viewer.SearchFields := [lsfText, lsfTag];
+    AssertTrue(Viewer.FindPrevious('needle'));
+    AssertEquals('the tag too when asked', 1, Viewer.SearchIndex);
+
+    Viewer.SearchText := '';
+    AssertEquals('no found line without a text', -1, Viewer.SearchIndex);
+    AssertFalse('nothing to find', Viewer.FindNext('absent'));
+  finally
+    Host.Free;
+  end;
+end;
+
+{ a line without a tag left the tag's column out: its message began where the tag would be }
+procedure TControlsTests.LogViewer_MessageStartsAfterAnEmptyTag;
+begin
+  var Picture := TPath.Combine(ExtractFilePath(ParamStr(0)), 'logtag.bmp');
+  var Shot := autofree TBitmap.Create;
+  var Host := TForm.CreateNew(nil);
+  try
+    Host.SetBounds(0, 0, 640, 200);
+    var Viewer := TLogViewer.Create(Host);
+    Viewer.Parent := Host;
+    Viewer.Align := alClient;
+    Viewer.NewestFirst := False;
+    Viewer.Visibility.ShowHeader := False;
+    Viewer.Visibility.ShowTimestamp := False;
+    Viewer.Visibility.ShowBookmarks := False;
+    Viewer.Visibility.ShowTag := True;
+    Viewer.Log(StringOfChar('M', 30), llInfo, 'TT');
+    Viewer.Log(StringOfChar('M', 30));
+    Host.Show;
+    Application.ProcessMessages;
+    Host.SaveScreenshot(Picture);
+    Shot.LoadFromFile(Picture);
+
+    { where the ink of each row of pixels ends: the same for the rows of both messages (the rows with only the
+      tag's ink end far to the left and are left out) }
+    var Canvas := Shot.Canvas;
+    var Edge := Shot.Width * 4 div 5;
+    var Ends: TArray<Integer>;
+    var Furthest := -1;
+    for var Y := 0 to Shot.Height - 1 do
+    begin
+      var Ground := Canvas.Pixels[Edge, Y];
+      for var X := Edge - 1 downto 0 do
+        if Canvas.Pixels[X, Y] <> Ground then
+        begin
+          Ends := Ends + [X];
+          Furthest := Max(Furthest, X);
+          Break;
+        end;
+    end;
+
+    var Rows := 0;
+    var Nearest := Furthest;
+    for var Reached in Ends do
+      if Reached > Furthest div 2 then
+      begin
+        Inc(Rows);
+        Nearest := Min(Nearest, Reached);
+      end;
+    AssertTrue(Format('both messages are drawn (%d rows of ink, to %d)', [Rows, Furthest]), (Rows >= 8) and (Furthest > 100));
+    AssertTrue(Format('and end at the same place (%d and %d)', [Nearest, Furthest]), Furthest - Nearest <= 4);
   finally
     Host.Free;
   end;

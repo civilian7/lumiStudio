@@ -1186,7 +1186,7 @@ begin
 
     var Stored := CountRows(Database, 'SELECT COUNT(*) FROM lumi_guarded WHERE name IN (''first'', ''third'')');
     Check((Problem = '') and (Stored = 2), Format(
-      'delta savepoints on PostgreSQL: the rows around the failed one are stored (stored %d, applied %d) %s',
+      'delta savepoints on PostgreSQL: the rows around the failed one are stored (stored %d, errors %d) %s',
       [Stored, Applied, Problem]));
   finally
     Query.Close;

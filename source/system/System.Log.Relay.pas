@@ -11,7 +11,7 @@
 ///   JSON 만들기·파이프 쓰기는 뒤 스레드가 한다. 깨우는 신호도 큐가 비어 있다가 처음 찰 때만 보낸다. 뷰어가 없으면 뒤 스레드가
 ///   <c>LOG_RELAY_RETRY_MS</c> 마다 한 번 연결을 시도할 뿐이다. 큐가 <c>LOG_RELAY_QUEUE</c> 를 넘으면 오래된 것부터
 ///   버리고, 버린 건수는 다음 묶음의 <c>dropped</c> 로 알린다 — 뷰어를 늦게 켜도 그 직전 로그는 보인다.</para>
-///   <para>기본은 이름 있는 파이프 <c>\\.\pipe\SCLogRelay</c>(같은 PC). 다른 PC 의 뷰어로 보내려면 UDP
+///   <para>기본은 이름 있는 파이프 <c>\\.\pipe\LumiLogRelay</c>(같은 PC). 다른 PC 의 뷰어로 보내려면 UDP
 ///   (<c>TLogRelayOptions</c>, 또는 환경 변수 <c>LUMI_LOG_RELAY=udp://호스트:포트</c>).</para>
 /// </remarks>
 unit System.Log.Relay;
@@ -111,7 +111,7 @@ uses
 
 function LogRelayPipeName: string;
 begin
-  Result := 'SCLogRelay';
+  Result := 'LumiLogRelay';
 end;
 
 { TLogRelayOptions }
