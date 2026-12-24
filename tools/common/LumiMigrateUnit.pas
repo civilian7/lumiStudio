@@ -113,6 +113,8 @@ type
     FQualified: TStringList;
     { the units as its uses clauses had them, in order, in small letters }
     FUsesBefore: TStringList;
+    { the names of the project's that the code uses, in small letters; nil: not looked for yet }
+    FProjectWords: TStringList;
     procedure Edit(AFirst, ALast: Integer; const AText: string);
     procedure TakeOut(AFirst, ALast: Integer);
     procedure Tell(AGrade: TMigrateGrade; AToken: Integer; const ASubject, AText: string);
@@ -140,7 +142,9 @@ type
     procedure LearnMember(const AUse: TUse; const AFound: TCounterpart);
     function TypeOfTokens(AFirst, ALast: Integer; out AEnum: string): TShapeKind;
     procedure AddUnits(AAdditions: TStrings; AIsInterface: Boolean);
+    function IsHiddenBy(const AUsed, AUnit: string): Boolean;
     function HiddenBy(const AUnit: string): string;
+    function InOrder(const AUses: TArray<string>): TArray<string>;
     function PlaceBefore(const AUnit, AOther: string): Boolean;
   public
     Notes: TList<TMigrateNote>;
@@ -377,6 +381,7 @@ begin
   FTold.Free;
   FQualified.Free;
   FUsesBefore.Free;
+  FProjectWords.Free;
   FMembers.Free;
   Notes.Free;
   Names.Free;
@@ -468,6 +473,14 @@ begin
   if (FContext.ProjectUnits.IndexOf(LowerCase(AName)) >= 0) then
     Exit;
   var Known := FContext.Rules.O['units'];
+  { a unit that comes with the converter, whatever else has the name: System.JSON is another one here }
+  if Known.Contains('instead') then
+    for var I := 0 to Known.O['instead'].Count - 1 do
+    begin
+      var Delphi := Known.O['instead'].Names[I];
+      if SameText(Delphi, AName) or Delphi.EndsWith('.' + AName, True) then
+        Exit(Known.O['instead'].S[Delphi]);
+    end;
   for var Scope in Scopes do
     for var I := 0 to Known.A['here'].Count - 1 do
       if SameText(Known.A['here'].S[I], Scope + AName) then
@@ -487,12 +500,6 @@ begin
         Full := Known.A['delphi'].S[I];
   if Full = '' then
     Full := AName;
-  { a unit that comes with the converter }
-  if Known.Contains('instead') and Known.O['instead'].Contains(Full) then
-  begin
-    AKeep := True;
-    Exit(Known.O['instead'].S[Full]);
-  end;
   { the longest that fits }
   var Gone := Known.O['gone'];
   var Fitting := '';
@@ -588,6 +595,12 @@ begin
     for var Name in Written do
       if Name <> '' then
         Kept := Kept + [Name];
+    if not HasDirective then
+    begin
+      var Ordered := InOrder(Kept);
+      Changed := Changed or (string.Join(',', Ordered) <> string.Join(',', Kept));
+      Kept := Ordered;
+    end;
     if At < FImplementation then
       FUsesInterface := FUsesInterface + Kept
     else
@@ -1154,7 +1167,10 @@ begin
   end;
   var Rule: TJsonObject := nil;
   var IsDropped := False;
-  if FContext.Resolver.RuleOf(Found.Chain, Member, Rule, IsDropped) and ((AUse.Question = nil) or not AUse.Question.Exists or Assigned(Rule)) then
+  { a class that comes with the converter: its rules are for what a form says, or for what it has not }
+  var IsThere := Assigned(AUse.Question) and AUse.Question.Exists and Assigned(Found.Rule) and Found.Rule.B['own'];
+  if not IsThere and FContext.Resolver.RuleOf(Found.Chain, Member, Rule, IsDropped) and
+    ((AUse.Question = nil) or not AUse.Question.Exists or Assigned(Rule)) then
   begin
     var Last := EndOfStatement(AUse.Member);
     if IsDropped then
@@ -1350,30 +1366,60 @@ end;
 
 { ---- the end ---- }
 
-{ the first unit of the project's in uses whose names AUnit, a unit of the platform's behind it, would take from this
-  code; '' none. Delphi's own unit behind that one took them before, too }
-function TUnitMigration.HiddenBy(const AUnit: string): string;
+{ AUsed, a unit of the project's in uses, gives this code names that AUnit, a unit of the platform's behind it, would take
+  from it. Not so when Delphi's own unit came behind it: that one took them before, too }
+function TUnitMigration.IsHiddenBy(const AUsed, AUnit: string): Boolean;
 begin
   var Short := LowerCase(Copy(AUnit, LastDelimiter('.', AUnit) + 1, MaxInt));
   var Own := -1;
   for var I := 0 to FUsesBefore.Count - 1 do
     if (FUsesBefore[I] = Short) or FUsesBefore[I].EndsWith('.' + Short) then
       Own := I;
-  var Names := autofree TStringList.Create;
-  Names.Sorted := True;
-  Names.Duplicates := dupIgnore;
-  for var I := 1 to High(FTokens) do
-    if (FTokens[I].Kind = tkIdentifier) and not FTokens[I - 1].IsWord('.') and (FContext.ProjectNames.IndexOf(FTokens[I].Lower) >= 0) then
-      Names.Add(FTokens[I].Lower);
-  for var Used in FUsesInterface + FUsesImplementation do
+  if FUsesBefore.IndexOf(LowerCase(AUsed)) < Own then
+    Exit(False);
+  if FProjectWords = nil then
   begin
-    if FUsesBefore.IndexOf(LowerCase(Used)) < Own then
-      Continue;
-    for var Name in Names do
-      if FContext.DeclaredIn.ContainsKey(Name + '|' + LowerCase(Used)) and SameText(FContext.UnitOf(Name), AUnit) then
-        Exit(Used);
+    FProjectWords := TStringList.Create;
+    FProjectWords.Sorted := True;
+    FProjectWords.Duplicates := dupIgnore;
+    for var I := 1 to High(FTokens) do
+      if (FTokens[I].Kind = tkIdentifier) and not FTokens[I - 1].IsWord('.') and (FContext.ProjectNames.IndexOf(FTokens[I].Lower) >= 0) then
+        FProjectWords.Add(FTokens[I].Lower);
   end;
+  for var Name in FProjectWords do
+    if FContext.DeclaredIn.ContainsKey(Name + '|' + LowerCase(AUsed)) and SameText(FContext.UnitOf(Name), AUnit) then
+      Exit(True);
+  Result := False;
+end;
+
+{ the first unit in uses that AUnit would hide names of; '' none }
+function TUnitMigration.HiddenBy(const AUnit: string): string;
+begin
+  for var Used in FUsesInterface + FUsesImplementation do
+    if IsHiddenBy(Used, AUnit) then
+      Exit(Used);
   Result := '';
+end;
+
+{ a unit that gives more here than Delphi's did ("gives": another one's names) before the project's units it would hide }
+function TUnitMigration.InOrder(const AUses: TArray<string>): TArray<string>;
+begin
+  Result := Copy(AUses);
+  var Gives := FContext.Rules.O['units'].O['gives'];
+  for var I := 1 to High(Result) do
+  begin
+    if not Gives.Contains(Result[I]) then
+      Continue;
+    for var J := 0 to I - 1 do
+      if IsHiddenBy(Result[J], Gives.S[Result[I]]) then
+      begin
+        var Moved := Result[I];
+        for var K := I downto J + 1 do
+          Result[K] := Result[K - 1];
+        Result[J] := Moved;
+        Break;
+      end;
+  end;
 end;
 
 { AUnit into the uses clause that has AOther, before it }

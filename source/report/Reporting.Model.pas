@@ -483,6 +483,7 @@ type
     FSort: string;
     FExpression: string;
     FGroup: string;
+    FOutline: string;
     FVisibleIf: string;
     FFill: string;
     FAlternateFill: string;
@@ -529,6 +530,8 @@ type
     property Expression: string read FExpression write FExpression;
     { a group footer's: the name of its header; empty: the nearest without a footer }
     property Group: string read FGroup write FGroup;
+    { a text as an item's: its line in the outline. Empty: a group header has its value, other bands none }
+    property Outline: string read FOutline write FOutline;
     property VisibleIf: string read FVisibleIf write FVisibleIf;
     property Fill: string read FFill write FFill;
     { every other row's }
@@ -2404,6 +2407,7 @@ begin
 
     CheckExpression(Band.Expression, Place + '.expression');
     CheckExpression(Band.VisibleIf, Place + '.visibleIf');
+    CheckText(Band.Outline, Place + '.outline');
     CheckExpression(Band.Filter, Place + '.filter');
     CheckColor(Band.Fill, Place + '.fill');
     CheckColor(Band.AlternateFill, Place + '.alternateFill');

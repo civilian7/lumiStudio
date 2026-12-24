@@ -18,6 +18,8 @@ uses
   Vcl.ScrollControl,
   Vcl.Bar,
   Vcl.Edit,
+  Vcl.TreeView,
+  Vcl.Splitter,
   Reporting.Pages,
   Vcl.Report,
   Reporting.PdfCrypt,
@@ -26,6 +28,9 @@ uses
 
 type
   TReportZoomMode = (rzCustom, rzPageWidth, rzWholePage);
+
+  { what stands to the left of the pages }
+  TReportSidePane = (spNone, spOutline, spThumbnails);
 
   { a text found: a part of one line of a page }
   TReportFound = record
@@ -61,6 +66,7 @@ type
     { of a part of a line, in millimetres on its page, the line lying flat }
     function PartRect(const AMark: TReportMark; AStart, ACount: Integer): TRectF;
     procedure SetPageNumber(AValue: Integer);
+    procedure SetCurrent(APage: Integer);
     procedure SetZoom(AValue: Double);
     procedure SetZoomMode(AValue: TReportZoomMode);
     procedure WMCancelMode(var AMessage: TMessage); message WM_CANCELMODE;
@@ -81,6 +87,8 @@ type
     { the next place of AText after the last one found, round the end; the case does not matter }
     function Find(const AText: string; ABackward: Boolean = False): Boolean;
     procedure ClearFound;
+    { a height on a page, millimetres, at the top of the view; the page from 1 }
+    procedure ShowPlace(APage: Integer; ATop: Double);
     property Found: TReportFound read FFound;
     { from 1; 0: no pages }
     property PageNumber: Integer read FPageNumber write SetPageNumber;
@@ -91,8 +99,50 @@ type
     property OnZoomChange: TNotifyEvent read FOnZoomChange write FOnZoomChange;
   end;
 
+  { the pages small, one under the other; a press goes to one }
+  TReportThumbnails = class(TScrollControl)
+  strict private
+    FPages: TReportPages;
+    FPainter: TReportPainter;
+    { of each page, in the content's units }
+    FTops: TArray<Integer>;
+    FPerMm: Double;
+    FPageNumber: Integer;
+    FOnChoose: TNotifyEvent;
+    procedure Arrange;
+    procedure Choose(APage: Integer);
+    procedure SetPageNumber(AValue: Integer);
+  protected
+    procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
+    procedure KeyDown(var Key: Word; Shift: TShiftState); override;
+    procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
+    procedure Resize; override;
+    procedure Scrolled; override;
+  public
+    constructor Create(AOwner: TComponent); override;
+    destructor Destroy; override;
+    { the caller's, as the view's }
+    procedure ShowPages(APages: TReportPages);
+    function HasPages(APages: TReportPages): Boolean;
+    { the picture of a page, from 0, on the control }
+    function PageRect(APage: Integer): TRect;
+    { from 1: the one that is open, kept in sight }
+    property PageNumber: Integer read FPageNumber write SetPageNumber;
+    { the reader chose PageNumber }
+    property OnChoose: TNotifyEvent read FOnChoose write FOnChoose;
+  end;
+
   TReportViewer = class(TCustomControl)
   strict private
+    FOutline: TTreeView;
+    FThumbnails: TReportThumbnails;
+    FSplitter: TSplitter;
+    FSidePane: TReportSidePane;
+    FSideWidth: Integer;
+    { the lines of the tree, as the pages' Outline }
+    FOutlineNodes: TArray<TTreeNode>;
+    { the outline moves the pages: they do not move it }
+    FIsGoing: Boolean;
     FReport: TReport;
     FPages: TReportPages;
     FView: TReportPageView;
@@ -113,6 +163,15 @@ type
     function GetZoom: Double;
     function GetZoomMode: TReportZoomMode;
     function IsZoomStored: Boolean;
+    function SideControl: TControl;
+    procedure FillOutline;
+    procedure MarkOutline;
+    procedure OutlineSelected(ANode: TTreeNode);
+    procedure SplitterMoved(ASender: TObject);
+    procedure ThumbnailChosen(ASender: TObject);
+    procedure ToggleSide(APane: TReportSidePane);
+    procedure SetSidePane(AValue: TReportSidePane);
+    procedure SetSideWidth(AValue: Integer);
     procedure SetPageNumber(AValue: Integer);
     procedure SetReport(AValue: TReport);
     procedure SetShowToolBar(AValue: Boolean);
@@ -153,9 +212,14 @@ type
     property PageNumber: Integer read GetPageNumber write SetPageNumber;
     property View: TReportPageView read FView;
     property ToolBar: TToolBar read FBar;
+    property Outline: TTreeView read FOutline;
+    property Thumbnails: TReportThumbnails read FThumbnails;
   published
     property Report: TReport read FReport write SetReport;
     property ShowToolBar: Boolean read FShowToolBar write SetShowToolBar default True;
+    property SidePane: TReportSidePane read FSidePane write SetSidePane default spNone;
+    { at 96 dots an inch }
+    property SideWidth: Integer read FSideWidth write SetSideWidth default 180;
     property ZoomMode: TReportZoomMode read GetZoomMode write SetZoomMode default rzPageWidth;
     { 1: the size on paper; setting it makes ZoomMode rzCustom }
     property Zoom: Double read GetZoom write SetZoom stored IsZoomStored;
@@ -175,6 +239,7 @@ implementation
 {$REGION 'uses'}
 uses
   System.Math,
+  System.Generics.Collections,
   System.Lang,
   Vcl.Canvas,
   Vcl.Graphics,
@@ -201,11 +266,17 @@ resourcestring
   SViewerSearch = '찾기';
   SViewerFindBefore = '이전 찾기';
   SViewerFindNext = '다음 찾기';
+  SViewerOutline = '목차';
+  SViewerThumbnails = '축소판';
 
 const
   { at 96 dots an inch }
   PageGap = 12;
   SearchWidth = 160;
+  SplitterWidth = 5;
+  SmallestSide = 80;
+  { under a thumbnail }
+  NumberHeight = 20;
   SmallestZoom = 0.1;
   LargestZoom = 5;
 
@@ -370,12 +441,7 @@ begin
   AValue := EnsureRange(AValue, 1, PageCount);
   ScrollTop := FTops[AValue - 1] - Sc(PageGap);
   { the last pages may be too short to come to the top: the one asked for is the one }
-  if FPageNumber <> AValue then
-  begin
-    FPageNumber := AValue;
-    if Assigned(FOnPageChange) then
-      FOnPageChange(Self);
-  end;
+  SetCurrent(AValue);
   Invalidate;
 end;
 
@@ -389,12 +455,7 @@ begin
   for var I := 0 to PageCount - 1 do
     if FTops[I] <= ScrollTop + ClientHeight div 2 then
       Current := I + 1;
-  if Current <> FPageNumber then
-  begin
-    FPageNumber := Current;
-    if Assigned(FOnPageChange) then
-      FOnPageChange(Self);
-  end;
+  SetCurrent(Current);
   Invalidate;
 end;
 
@@ -473,6 +534,25 @@ begin
   { Top is the baseline }
   var Size := AMark.FontSize * MillimetresPerPoint;
   Result := RectF(PartLeft, AMark.Bounds.Top - Size, Place, AMark.Bounds.Top + Size * 0.25);
+end;
+
+procedure TReportPageView.ShowPlace(APage: Integer; ATop: Double);
+begin
+  if (APage < 1) or (APage > PageCount) then
+    Exit;
+  SetPageNumber(APage);
+  ScrollTop := FTops[APage - 1] + Round(ATop * UnitsPerMm) - Sc(PageGap);
+  { a place low on a page has the next one in the middle: the page asked for is the one }
+  SetCurrent(APage);
+end;
+
+procedure TReportPageView.SetCurrent(APage: Integer);
+begin
+  if FPageNumber = APage then
+    Exit;
+  FPageNumber := APage;
+  if Assigned(FOnPageChange) then
+    FOnPageChange(Self);
 end;
 
 procedure TReportPageView.ClearFound;
@@ -637,6 +717,171 @@ begin
 end;
 {$ENDREGION}
 
+{$REGION 'TReportThumbnails'}
+constructor TReportThumbnails.Create(AOwner: TComponent);
+begin
+  inherited;
+  TabStop := True;
+end;
+
+destructor TReportThumbnails.Destroy;
+begin
+  FPainter.Free;
+  inherited;
+end;
+
+procedure TReportThumbnails.ShowPages(APages: TReportPages);
+begin
+  FreeAndNil(FPainter);
+  FPages := APages;
+  if FPages <> nil then
+    FPainter := TReportPainter.Create(FPages);
+  FPageNumber := 0;
+  Arrange;
+  ScrollTop := 0;
+  Invalidate;
+end;
+
+function TReportThumbnails.HasPages(APages: TReportPages): Boolean;
+begin
+  Result := FPages = APages;
+end;
+
+{ all at one scale, the widest over the pane }
+procedure TReportThumbnails.Arrange;
+begin
+  FTops := nil;
+  if (FPages = nil) or (FPages.Count = 0) then
+  begin
+    SetContentSize(0, 0);
+    Exit;
+  end;
+
+  var Widest: Double := 1;
+  for var Page in FPages.Pages do
+    Widest := Max(Widest, Page.Width);
+  FPerMm := Max(ClientWidth - EffectiveScrollBarWidth - 2 * Sc(PageGap), 8) / Widest;
+
+  SetLength(FTops, FPages.Count);
+  var Place := Sc(PageGap);
+  for var I := 0 to High(FTops) do
+  begin
+    FTops[I] := Place;
+    Place := Place + Round(FPages[I].Height * FPerMm) + Sc(NumberHeight) + Sc(PageGap);
+  end;
+  SetContentSize(ClientWidth, Place);
+end;
+
+function TReportThumbnails.PageRect(APage: Integer): TRect;
+begin
+  var PageWidth := Round(FPages[APage].Width * FPerMm);
+  Result.Left := Max((ClientWidth - EffectiveScrollBarWidth - PageWidth) div 2, 0);
+  Result.Top := FTops[APage] - ScrollTop;
+  Result.Right := Result.Left + PageWidth;
+  Result.Bottom := Result.Top + Round(FPages[APage].Height * FPerMm);
+end;
+
+procedure TReportThumbnails.SetPageNumber(AValue: Integer);
+begin
+  if (AValue = FPageNumber) or (AValue < 1) or (AValue > Length(FTops)) then
+    Exit;
+  FPageNumber := AValue;
+  var Area := PageRect(AValue - 1);
+  if Area.Top < Sc(PageGap) then
+    ScrollTop := ScrollTop + Area.Top - Sc(PageGap)
+  else if Area.Bottom + Sc(NumberHeight) > ClientHeight then
+    ScrollTop := ScrollTop + Min(Area.Bottom + Sc(NumberHeight) - ClientHeight, Area.Top - Sc(PageGap));
+  Invalidate;
+end;
+
+procedure TReportThumbnails.Choose(APage: Integer);
+begin
+  if Length(FTops) = 0 then
+    Exit;
+  PageNumber := EnsureRange(APage, 1, Length(FTops));
+  if Assigned(FOnChoose) then
+    FOnChoose(Self);
+end;
+
+procedure TReportThumbnails.Scrolled;
+begin
+  inherited;
+  Invalidate;
+end;
+
+procedure TReportThumbnails.Resize;
+begin
+  inherited;
+  Arrange;
+  Invalidate;
+end;
+
+procedure TReportThumbnails.DoPaintD2D(ACanvas: TD2DCanvas);
+begin
+  ACanvas.Clear(Theme('canvas.bg'));
+  ACanvas.SetFont(Font.Name, Font.Size);
+  for var I := 0 to High(FTops) do
+  begin
+    var Area := PageRect(I);
+    if (Area.Bottom + Sc(NumberHeight) < 0) or (Area.Top > ClientHeight) then
+      Continue;
+
+    var Paper := TRectF.Create(Area);
+    ACanvas.FillRect(Paper, TColorArgb.FromRGB(255, 255, 255));
+    ACanvas.PushClip(Paper);
+    try
+      FPainter.Paint(ACanvas, FPages[I], Paper.TopLeft, FPerMm);
+    finally
+      ACanvas.PopClip;
+    end;
+    var IsOpen := I + 1 = FPageNumber;
+    if IsOpen then
+      ACanvas.DrawRect(RectF(Paper.Left - 1, Paper.Top - 1, Paper.Right + 1, Paper.Bottom + 1), TColorArgb.FromColor(Theme('accent')), 2)
+    else
+      ACanvas.DrawRect(Paper, TColorArgb.FromColor(Theme('border')), 1);
+    ACanvas.DrawText(IntToStr(I + 1), (Area.Left + Area.Right) / 2, Area.Bottom + Sc(3),
+      TColorArgb.FromColor(Theme(if IsOpen then 'accent' else 'text')), System.Classes.taCenter);
+  end;
+  PaintScrollBars(ACanvas);
+end;
+
+procedure TReportThumbnails.KeyDown(var Key: Word; Shift: TShiftState);
+begin
+  case Key of
+    VK_UP, VK_LEFT: Choose(FPageNumber - 1);
+    VK_DOWN, VK_RIGHT: Choose(FPageNumber + 1);
+    VK_HOME: Choose(1);
+    VK_END: Choose(Length(FTops));
+    VK_PRIOR: ScrollTop := ScrollTop - ClientHeight * 9 div 10;
+    VK_NEXT: ScrollTop := ScrollTop + ClientHeight * 9 div 10;
+  else
+    inherited;
+    Exit;
+  end;
+  Key := 0;
+end;
+
+procedure TReportThumbnails.MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer);
+begin
+  inherited;
+  if IsScrollDragging or IsScrollBarHit(AX, AY) then
+    Exit;
+  if CanFocus and not Focused then
+    SetFocus;
+  if AButton = mbLeft then
+    for var I := 0 to High(FTops) do
+    begin
+      var Area := PageRect(I);
+      Area.Bottom := Area.Bottom + Sc(NumberHeight);
+      if Area.Contains(Point(AX, AY)) then
+      begin
+        Choose(I + 1);
+        Break;
+      end;
+    end;
+end;
+{$ENDREGION}
+
 {$REGION 'TReportViewer'}
 constructor TReportViewer.Create(AOwner: TComponent);
 begin
@@ -646,13 +891,33 @@ begin
 
   FBar := TToolBar.Create(Self);
   FBar.Parent := Self;
+  FBar.Align := alTop;
   FBar.ShowHint := True;
   FSearch := TEdit.Create(Self);
   FSearch.Width := SearchWidth;
   FSearch.OnKeyDown := SearchKeyDown;
 
+  FSideWidth := 180;
+  FOutline := TTreeView.Create(Self);
+  FOutline.Parent := Self;
+  FOutline.Align := alLeft;
+  FOutline.Visible := False;
+  FOutline.OnNodeSelected := OutlineSelected;
+  FThumbnails := TReportThumbnails.Create(Self);
+  FThumbnails.Parent := Self;
+  FThumbnails.Align := alLeft;
+  FThumbnails.Visible := False;
+  FThumbnails.OnChoose := ThumbnailChosen;
+  FSplitter := TSplitter.Create(Self);
+  FSplitter.Parent := Self;
+  FSplitter.Visible := False;
+  FSplitter.Align := alLeft;
+  FSplitter.Width := SplitterWidth;
+  FSplitter.OnMoved := SplitterMoved;
+
   FView := TReportPageView.Create(Self);
   FView.Parent := Self;
+  FView.Align := alClient;
   FView.OnPageChange := ViewPageChanged;
   FView.OnZoomChange := ViewChanged;
   BuildBar;
@@ -667,6 +932,7 @@ begin
   FView.OnPageChange := nil;
   FView.OnZoomChange := nil;
   FView.ShowPages(nil);
+  FThumbnails.ShowPages(nil);
   FPages.Free;
   inherited;
 end;
@@ -687,14 +953,34 @@ procedure TReportViewer.Arrange;
 begin
   if FView = nil then
     Exit;
-  FBar.Visible := FShowToolBar;
-  var Top := 0;
-  if FShowToolBar then
-  begin
-    FBar.SetBounds(0, 0, ClientWidth, FBar.Height);
-    Top := FBar.Height;
+  DisableAlign;
+  try
+    FBar.Visible := FShowToolBar;
+    FOutline.Visible := FSidePane = spOutline;
+    FThumbnails.Visible := FSidePane = spThumbnails;
+    FSplitter.Visible := FSidePane <> spNone;
+    if FSidePane <> spNone then
+    begin
+      { the pages keep a half at least }
+      var Side := SideControl;
+      Side.Left := 0;
+      Side.Width := Min(Sc(FSideWidth), ClientWidth div 2);
+      FSplitter.LinkedControl := Side;
+      FSplitter.MinSize := Sc(SmallestSide);
+      FSplitter.MaxSize := Max(ClientWidth div 2, FSplitter.MinSize);
+      { to the right of it }
+      FSplitter.Left := Side.Width;
+    end;
+  finally
+    EnableAlign;
   end;
-  FView.SetBounds(0, Top, ClientWidth, Max(ClientHeight - Top, 0));
+end;
+
+function TReportViewer.SideControl: TControl;
+begin
+  Result := FThumbnails;
+  if FSidePane = spOutline then
+    Result := FOutline;
 end;
 
 procedure TReportViewer.DoPaintD2D(ACanvas: TD2DCanvas);
@@ -723,8 +1009,105 @@ begin
   end;
 end;
 
+procedure TReportViewer.SetSidePane(AValue: TReportSidePane);
+begin
+  if FSidePane = AValue then
+    Exit;
+  FSidePane := AValue;
+  Arrange;
+  MarkOutline;
+  FThumbnails.PageNumber := PageNumber;
+  FillBar;
+end;
+
+procedure TReportViewer.SetSideWidth(AValue: Integer);
+begin
+  AValue := Max(AValue, SmallestSide);
+  if FSideWidth = AValue then
+    Exit;
+  FSideWidth := AValue;
+  Arrange;
+end;
+
+procedure TReportViewer.ToggleSide(APane: TReportSidePane);
+begin
+  SidePane := if FSidePane = APane then spNone else APane;
+end;
+
+procedure TReportViewer.SplitterMoved(ASender: TObject);
+begin
+  if FSidePane = spNone then
+    Exit;
+  FSideWidth := Max(MulDiv(SideControl.Width, 100, Sc(100)), SmallestSide);
+  Arrange;
+end;
+
+procedure TReportViewer.FillOutline;
+begin
+  FOutline.Clear;
+  FOutlineNodes := nil;
+  if FPages = nil then
+    Exit;
+  { the last one of each level }
+  var Open := TList<TTreeNode>.Create;
+  try
+    for var Entry in FPages.Outline do
+    begin
+      var Node := if Entry.Level = 0 then FOutline.AddNode(Entry.Caption) else Open[Entry.Level - 1].AddChild(Entry.Caption);
+      Node.Tag := Length(FOutlineNodes);
+      FOutlineNodes := FOutlineNodes + [Node];
+      Open.Count := Entry.Level;
+      Open.Add(Node);
+    end;
+  finally
+    Open.Free;
+  end;
+  FOutline.BuildFlatList;
+  MarkOutline;
+end;
+
+{ the line the open page is in }
+procedure TReportViewer.MarkOutline;
+begin
+  if FIsGoing or (FSidePane <> spOutline) or (FOutlineNodes = nil) then
+    Exit;
+  var Current := 0;
+  for var I := 0 to High(FOutlineNodes) do
+    if FPages.Outline[I].Page < PageNumber then
+      Current := I;
+  { a line that begins the page before one further down on it }
+  while (Current > 0) and (FPages.Outline[Current - 1].Page = PageNumber - 1) do
+    Dec(Current);
+  { a closed one: the line it is in }
+  var Node := FOutlineNodes[Current];
+  while (Node.Parent <> nil) and not Node.Parent.Expanded do
+    Node := Node.Parent;
+  FOutline.SelectNode(Node);
+end;
+
+procedure TReportViewer.OutlineSelected(ANode: TTreeNode);
+begin
+  if (ANode = nil) or (FPages = nil) or (ANode.Tag >= FPages.Outline.Count) then
+    Exit;
+  var Entry := FPages.Outline[ANode.Tag];
+  FIsGoing := True;
+  try
+    FView.ShowPlace(Entry.Page + 1, Entry.Top);
+  finally
+    FIsGoing := False;
+  end;
+end;
+
+procedure TReportViewer.ThumbnailChosen(ASender: TObject);
+begin
+  PageNumber := FThumbnails.PageNumber;
+end;
+
 procedure TReportViewer.BuildBar;
 begin
+  FBar.AddButton('list-bullet-outline', procedure begin ToggleSide(spOutline); end).ButtonStyle := bbsCheck;
+  FBar.AddButton('sidebar', procedure begin ToggleSide(spThumbnails); end).ButtonStyle := bbsCheck;
+  FBar.AddSeparator;
   FBar.AddButton('printer', procedure begin Told(procedure begin Print; end); end);
   FBar.AddButton('export', procedure begin Told(ExportWithDialog); end);
   FBar.AddButton('refresh', procedure begin Told(LoadReport); end);
@@ -757,6 +1140,8 @@ begin
   begin
     var Item := FBar.Items[I];
     if Item.IconName = 'printer' then Item.Hint := SRes(@SViewerPrint)
+    else if Item.IconName = 'list-bullet-outline' then Item.Hint := SRes(@SViewerOutline)
+    else if Item.IconName = 'sidebar' then Item.Hint := SRes(@SViewerThumbnails)
     else if Item.IconName = 'export' then Item.Hint := SRes(@SViewerExport)
     else if Item.IconName = 'refresh' then Item.Hint := SRes(@SViewerReload)
     else if Item.IconName = 'first' then Item.Hint := SRes(@SViewerFirst)
@@ -791,6 +1176,16 @@ begin
       Item.Enabled := PageNumber < PageCount
     else if Item.IconName = 'refresh' then
       Item.Enabled := FReport <> nil
+    else if Item.IconName = 'list-bullet-outline' then
+    begin
+      Item.Checked := FSidePane = spOutline;
+      Item.Enabled := Item.Checked or (FPages <> nil) and (FPages.Outline.Count > 0);
+    end
+    else if Item.IconName = 'sidebar' then
+    begin
+      Item.Checked := FSidePane = spThumbnails;
+      Item.Enabled := Item.Checked or (PageCount > 0);
+    end
     else if Item.IconName <> '' then
       Item.Enabled := PageCount > 0;
   end;
@@ -804,6 +1199,12 @@ end;
 procedure TReportViewer.ViewPageChanged(ASender: TObject);
 begin
   FillBar;
+  { not while the pages are changed for others }
+  if FThumbnails.HasPages(FPages) then
+  begin
+    FThumbnails.PageNumber := PageNumber;
+    MarkOutline;
+  end;
   if Assigned(FOnPageChange) then
     FOnPageChange(Self);
 end;
@@ -874,6 +1275,9 @@ begin
   var Before := FPages;
   FPages := APages;
   FView.ShowPages(FPages);
+  FThumbnails.ShowPages(FPages);
+  FThumbnails.PageNumber := PageNumber;
+  FillOutline;
   Before.Free;
   FillBar;
 end;
@@ -966,7 +1370,7 @@ end;
 {$ENDREGION}
 
 var
-  ReportViewerResStrings: array[0..14] of TResStringItem;
+  ReportViewerResStrings: array[0..16] of TResStringItem;
 
 initialization
   ReportViewerResStrings[0].Res := @SViewerPrint; ReportViewerResStrings[0].Name := 'SViewerPrint';
@@ -984,6 +1388,8 @@ initialization
   ReportViewerResStrings[12].Res := @SViewerSearch; ReportViewerResStrings[12].Name := 'SViewerSearch';
   ReportViewerResStrings[13].Res := @SViewerFindBefore; ReportViewerResStrings[13].Name := 'SViewerFindBefore';
   ReportViewerResStrings[14].Res := @SViewerFindNext; ReportViewerResStrings[14].Name := 'SViewerFindNext';
+  ReportViewerResStrings[15].Res := @SViewerOutline; ReportViewerResStrings[15].Name := 'SViewerOutline';
+  ReportViewerResStrings[16].Res := @SViewerThumbnails; ReportViewerResStrings[16].Name := 'SViewerThumbnails';
   RegisterLangStrings('Vcl.ReportViewer', ReportViewerResStrings);
 
 finalization

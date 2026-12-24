@@ -236,6 +236,7 @@ type
     procedure Emit(AImage: TBandImage; ALeft, ATop: Double);
     function Cut(AImage: TBandImage; ARoom: Double): TBandImage;
     function Allowed(ABand: TReportBand): Boolean;
+    procedure NoteOutline(ABand: TReportBand);
     procedure PrintBand(ABand: TReportBand);
     procedure PrintRow(AContext: TRowContext);
     procedure PrintSpan(AContext: TRowContext; ALevel, AFirst, ALast: Integer);
@@ -2810,12 +2811,47 @@ begin
   end;
 end;
 
+{ the band goes on paper at FRow: its line in the outline }
+procedure TReportEngine.NoteOutline(ABand: TReportBand);
+begin
+  if (ABand.Outline = '') and (ABand.Kind <> rbGroupHeader) or
+    (FContexts <> nil) and FContexts[High(FContexts)].Blank then
+    Exit;
+
+  var Entry: TReportOutlineEntry;
+  var PrintingBefore := FPrinting;
+  FPrinting := ABand;
+  try
+    Entry.Caption := Trim(if ABand.Outline <> '' then TemplateOf(ABand.Outline).Evaluate(Self, '') else
+      FormatReportValue(ExpressionOf(ABand.Expression).Evaluate(Self), ''));
+  finally
+    FPrinting := PrintingBefore;
+  end;
+  if Entry.Caption = '' then
+    Exit;
+
+  { within the groups that are open and the rows that have a line }
+  Entry.Level := 0;
+  for var I := 0 to High(FContexts) do
+  begin
+    Entry.Level := Entry.Level + FContexts[I].OpenGroups;
+    if (I < High(FContexts)) and (FContexts[I].Band <> nil) and (FContexts[I].Band.Outline <> '') then
+      Inc(Entry.Level);
+  end;
+  var Deepest := if FPages.Outline.Count = 0 then 0 else FPages.Outline.Last.Level + 1;
+  Entry.Level := Min(Entry.Level, Deepest);
+  Entry.Page := FPages.Count - 1;
+  Entry.Top := FRow;
+  FPages.Outline.Add(Entry);
+end;
+
 procedure TReportEngine.PrintBand(ABand: TReportBand);
 begin
   if (ABand = nil) or not Allowed(ABand) then
     Exit;
   FlushColumns;
 
+  var IsNoted := False;
   var Image := BuildBand(ABand, ContentWidth);
   try
     if (Image.Height > FBottom - FRow + Tolerance) and not AtTop and not ABand.CanSplit then
@@ -2840,6 +2876,9 @@ begin
         NewPage;
         Continue;
       end;
+      if not IsNoted then
+        NoteOutline(ABand);
+      IsNoted := True;
       var Rest := Cut(Image, FBottom - FRow);
       try
         Emit(Image, FDocument.MarginLeft, FRow);
@@ -2853,6 +2892,8 @@ begin
       Image := Rest;
     end;
 
+    if not IsNoted then
+      NoteOutline(ABand);
     Emit(Image, FDocument.MarginLeft, FRow);
     FRow := FRow + Image.Height;
   finally
@@ -2878,6 +2919,7 @@ begin
           FreeAndNil(Image);
           Image := BuildBand(Band, Width);
         end;
+        NoteOutline(Band);
         Emit(Image, FDocument.MarginLeft + FColumn * (Width + Band.ColumnGap), FRow);
         FColumnHeight := Max(FColumnHeight, Image.Height);
         Inc(FColumn);

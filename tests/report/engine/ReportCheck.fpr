@@ -1018,6 +1018,60 @@ begin
   end;
 end;
 
+{ where the groups begin }
+procedure CheckOutline;
+
+  function LinesOf(APages: TReportPages): string;
+  begin
+    Result := '';
+    for var Entry in APages.Outline do
+      Result := Result + Format('%d %s %d@%.0f;', [Entry.Level, Entry.Caption, Entry.Page + 1, Entry.Top]);
+  end;
+
+begin
+  const Data = '{''t'':[{''d'':''가'',''m'':''1월'',''n'':1},{''d'':''가'',''m'':''2월'',''n'':2},{''d'':''가'',''m'':''2월'',''n'':3},' +
+    '{''d'':''나'',''m'':''1월'',''n'':4},{''d'':'''',''m'':''1월'',''n'':5}]}';
+  { a page has room for a row and one header }
+  var Pages := Run(Paper(5, '{''type'':''title'',''height'':17,''outline'':''표지 [TotalPages]''},' +
+    '{''type'':''data'',''table'':''t'',''height'':40,''bands'':[' +
+    '{''type'':''groupHeader'',''expression'':''d'',''height'':10,''newPage'':true,''name'':''one''},' +
+    '{''type'':''groupHeader'',''expression'':''m'',''height'':10,''outline'':''[m] ([COUNT()])'',''name'':''two''}]}'), Data);
+  try
+    CheckText('the outline', LinesOf(Pages), '0 표지 8 1@10;0 가 1@27;1 1월 (1) 2@10;1 2월 (2) 3@10;0 나 5@10;1 1월 (1) 6@10;' +
+      '1 1월 (1) 8@10;');
+    var Captions := '';
+    var Rising := True;
+    for var I := 0 to Pages.Outline.Count - 1 do
+    begin
+      Captions := Captions + Format('%d%s;', [Pages.Outline[I].Level, Pages.Outline[I].Caption]);
+      Rising := Rising and ((I = 0) or (Pages.Outline[I].Page > Pages.Outline[I - 1].Page) or
+        (Pages.Outline[I].Page = Pages.Outline[I - 1].Page) and (Pages.Outline[I].Top >= Pages.Outline[I - 1].Top));
+    end;
+    { an empty value has no line of its own; what is under it stays }
+    CheckText('levels and captions', Captions, Format('0표지 %d;0가;11월 (1);12월 (2);0나;11월 (1);11월 (1);', [Pages.Count]));
+    Check('in the order of the paper', Rising, LinesOf(Pages));
+    if OutputFolder <> '' then
+    begin
+      TReportPdf.SaveToFile(Pages, TPath.Combine(OutputFolder, 'outline.pdf'));
+      { without a title, too: nothing to encrypt }
+      Pages.Title := '';
+      TReportPdf.SaveToFile(Pages, TPath.Combine(OutputFolder, 'outline-locked.pdf'),
+        TReportPdfProtection.WithPassword('x'));
+      var Lines := '';
+      for var Entry in Pages.Outline do
+        Lines := Lines + Format('%d|%s|%d'#10, [Entry.Level + 1, Entry.Caption, Entry.Page + 1]);
+      TFile.WriteAllText(TPath.Combine(OutputFolder, 'outline.txt'), Lines, TEncoding.UTF8);
+    end;
+  finally
+    Pages.Free;
+  end;
+
+  { rows with a line of their own, and none for the rest }
+  Pages := Run(Paper(5, '{''type'':''data'',''table'':''t'',''height'':40,''outline'':''[n]'',''minRows'':7}'), Data);
+  CheckText('a line for each row, none for empty ones', IntToStr(Pages.Outline.Count), '5');
+  Pages.Free;
+end;
+
 { read back by check_xlsx.py }
 procedure CheckExcel;
 begin
@@ -1142,6 +1196,7 @@ begin
   Section('table', CheckTable);
   Section('table edits', CheckTableEdits);
   Section('chart', CheckChart);
+  Section('outline', CheckOutline);
   Section('template', CheckTemplate);
   Section('random', CheckRandom);
   Section('pdf', CheckPdf);

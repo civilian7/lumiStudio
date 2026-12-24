@@ -52,6 +52,14 @@ check("opens without one", not free.needs_pass and words(free[0].get_text()) == 
 check("prints, does not copy",
       bool(free.permissions & pymupdf.PDF_PERM_PRINT) and not free.permissions & pymupdf.PDF_PERM_COPY, free.permissions)
 check("none of them repaired", not (locked.is_repaired or owner.is_repaired or free.is_repaired))
+# the bookmarks
+lines = [line.split("|") for line in (folder / "outline.txt").read_text("utf-8-sig").splitlines()]
+marked, marked_locked = pymupdf.open(folder / "outline.pdf"), pymupdf.open(folder / "outline-locked.pdf")
+marked_locked.authenticate("x")
+for caption, file in (("bookmarks", marked), ("bookmarks behind a password", marked_locked)):
+    found = [[str(level), title, str(page)] for level, title, page in file.get_toc()]
+    check(caption, found == lines, found)
+    check(caption + " are not repaired", not file.is_repaired)
 warnings = pymupdf.TOOLS.mupdf_warnings()
 check("no warnings", not warnings, warnings[:300])
 sys.exit(failures)

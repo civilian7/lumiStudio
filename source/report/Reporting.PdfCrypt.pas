@@ -187,7 +187,9 @@ begin
     Result := nil;
     SetLength(Result, Length(AData) + (if APadded then 16 - Length(AData) mod 16 else 0));
     var Written: Cardinal;
-    Require(BCryptEncrypt(KeyHandle, Pointer(AData), Length(AData), nil, @Vector[0], 16, Pointer(Result), Length(Result),
+    { nothing to encrypt is still padded, and no address is refused: a report without a title }
+    var Input: Pointer := if AData = nil then @Vector[0] else Pointer(AData);
+    Require(BCryptEncrypt(KeyHandle, Input, Length(AData), nil, @Vector[0], 16, Pointer(Result), Length(Result),
       Written, Flags));
     SetLength(Result, Written);
   finally
