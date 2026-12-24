@@ -74,6 +74,19 @@ lumi's `TImage` shows a picture and nothing more. With `--adapters`, a project t
 A project that uses `TMetafile` gets the unit `DelphiMetafile.pas` as well, with `TMetafile` and `TMetafileCanvas` on
 Windows' enhanced metafiles.
 
+## Delphi's tree view
+
+With `--adapters`, a project that uses `TTreeView` gets the unit `DelphiTree.pas` with the class `TDelphiTreeView`, and
+your forms and code use that one. It is lumi's `TTreeView` with Delphi's `Items`, `Selected`, `TopItem`, `DropTarget`,
+`GetHitTestInfoAt` and events, and with nodes that have `Level`, `Data`, `AbsoluteIndex`, `MoveTo`, `DisplayRect` and the
+others. The nodes a form keeps in `Items.NodeData` come along.
+
+- A node has no item of a window behind it: `ItemId` is the node, and messages such as `TVM_GETITEM` do nothing.
+- `OnCustomDrawItem` may change the font and the brush of `Canvas`, or draw the row itself and set `DefaultDraw` to
+  `False`. What it draws with `DefaultDraw` at `True` is not shown.
+- A text is edited with F2 or `EditText`, not with a second click.
+- The pictures of `StateImages` are not drawn.
+
 ## Menu items
 
 A menu item is an item of its menu here, not a component of the form. Where your code names one, the form's class gets a

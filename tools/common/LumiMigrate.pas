@@ -1327,6 +1327,15 @@ begin
   if (Value.Kind = dvCollection) and (Value.Items.Count = 0) then
     { empty is what it is anyway }
     Exit(False);
+  { a class that reads Delphi's own data takes it as hexadecimal numbers }
+  if (Value.Kind = dvBinary) and (Kind = 'text') then
+  begin
+    AText := '"';
+    for var Number in Value.Data do
+      AText := AText + IntToHex(Number, 2);
+    AText := AText + '"';
+    Exit;
+  end;
   if (Value.Kind = dvBinary) and (Kind <> 'picture') then
   begin
     Refuse(if AProperty.Name.StartsWith('Glyph') then 'the picture of a button: IconName, or Images with ImageIndex' else 'binary data');

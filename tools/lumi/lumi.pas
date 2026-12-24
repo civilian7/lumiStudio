@@ -5914,7 +5914,8 @@ begin
   end;
   Context.UnitOf := function(const AType: string): string
     begin
-      if not Registered.TryGetValue(LowerCase(AType), Result) then
+      { what the project has of its own from now on goes before a class of the platform's with that name }
+      if (Assigned(OwnUnitTypes) and OwnUnitTypes.ContainsKey(LowerCase(AType))) or not Registered.TryGetValue(LowerCase(AType), Result) then
         Result := PlatformUnitOf(AType);
       { the parts of a unit are its own affair: only what an application uses }
       if (Result <> '') and not (Result.StartsWith('Vcl.') or (Assigned(OwnUnitTypes) and OwnUnitTypes.ContainsKey(LowerCase(AType))) or Result.StartsWith('Data.') or Result.StartsWith('System.') or Registered.ContainsKey(LowerCase(AType))) then
@@ -6044,6 +6045,9 @@ begin
         var Question: TMemberQuestion;
         if (Pos('AskMembers.pas(', Answer) > 0) and Lines.TryGetValue(StrToIntDef(Answer.Split(['('])[1].Split([','])[0], 0), Question) then
         begin
+          { an event that is set, a method that is named: not a call }
+          if not IsAbsent and (Question.Count < 0) then
+            Continue;
           Question.Exists := False;
           Question.IsOther := not IsAbsent;
         end;
