@@ -1,0 +1,44 @@
+package vclchartbase;
+
+{ What every chart is made of, without a control: Plotly's figure model (the traces, the axes, the layout), the scales,
+  the 2D pipeline with its axes, legend and marks, panes under one another, and the renderers of lines, bars, areas,
+  ranges and prices. vclchart draws the other traces and has TChart. A program that uses a renderer's unit
+  has it registered. The figure keeps a 3D scene's camera and the regions of a map, so their types are here. }
+
+{$I package.inc}
+
+requires
+  rtlwin,
+  rtl,
+  vcl;
+
+contains
+  Charting.Types,
+  Charting.Scale,
+  Charting.TimeScale,
+  Charting.Color,
+  Charting.Stats,
+  System.GeoJson,
+  Charting.GeoJson,
+  Charting.Trace,
+  Charting.Finance,
+  Charting.Math3D,
+  Charting.Camera3D,
+  Charting.Figure,
+  Charting.Traces.Common,
+  Charting.Pipeline,
+  Charting.Axis,
+  Charting.Legend,
+  Charting.Marks,
+  Charting.Decor,
+  Charting.Panes,
+  Charting.Decimate,
+  Charting.Traces.Scatter,
+  Charting.Traces.Bar,
+  Charting.Traces.Area,
+  Charting.Traces.BarRange,
+  Charting.Traces.AreaRange,
+  Charting.Traces.Candlestick,
+  Charting.Traces.OHLC;
+
+end.

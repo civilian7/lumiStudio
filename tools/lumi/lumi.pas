@@ -73,7 +73,7 @@ const
   { testing: unit tests (fpcunit and the platform's runner) - only a test program loads it }
   { vcl, vclctrls: the components an application's forms are made of; vcleditor* the text editor by what it does
     (an application's too); vcllottie Lottie (lumithorvg.dll); vclwebview web pages (lumiwebview.dll); vclterminal the terminal (lumishell.dll); vclmermaid
-    diagrams (lumimermaid.dll); vclscript the paint box a script draws (over script); vclchart charts (no JavaScript: ECharts'
+    diagrams (lumimermaid.dll); vclscript the paint box a script draws (over script); vclchartbase what charts are drawn with (the figure, the axes, panes), vclchart charts (no JavaScript: ECharts'
     custom series and functionPlot are not drawn); vclx the remaining widgets, vclpivot, vclbarcode,
     vclboards, vcldock, vclinspector, vclapp (an application's frame), appshell and vclshell (a business application's shell), vclai (a chat with an AI service, over ai) by feature; designide the form designer (a design host's, an application's with a designer);
     dbsql the database components (TDatabase, TQuery, TTable over the drivers' native libraries); dbrest the REST data
@@ -83,9 +83,9 @@ const
     clients (TCP, HTTP, REST, WebSocket), netserver the HTTP and WebSocket servers, netapiclient the API client tool's, scriptnet a script's WebSocket
     (over script and nethttp); ai asking an AI service (over nethttp), aitesting the pretended one for tests; rtlwinx the Windows-only units
     over rtl (registry, COM, shell interfaces, WinRT) }
-  PlatformPackages: array[0..47] of string = ('rtlwin', 'rtl', 'rtlwinx', 'dbrtl', 'dbsql', 'dataexport', 'dataexcel', 'compress', 'ripgrep', 'script', 'net', 'nettls', 'nethttp', 'netserver', 'netapiclient', 'scriptnet', 'ai', 'aitesting', 'dbrest', 'vcl', 'vclctrls', 'vclgrid', 'vcldb',
+  PlatformPackages: array[0..48] of string = ('rtlwin', 'rtl', 'rtlwinx', 'dbrtl', 'dbsql', 'dataexport', 'dataexcel', 'compress', 'ripgrep', 'script', 'net', 'nettls', 'nethttp', 'netserver', 'netapiclient', 'scriptnet', 'ai', 'aitesting', 'dbrest', 'vcl', 'vclctrls', 'vclgrid', 'vcldb',
     'vclpivot', 'vclbarcode', 'vclboards', 'vcldock', 'vcleditor',
-    'vcleditorcode', 'vcleditordiff', 'vcleditorsql', 'vcleditormd', 'vcleditordb', 'vcllottie', 'vclwebview', 'vclterminal', 'vclmermaid', 'vclscript', 'vclchart', 'vclx',
+    'vcleditorcode', 'vcleditordiff', 'vcleditorsql', 'vcleditormd', 'vcleditordb', 'vcllottie', 'vclwebview', 'vclterminal', 'vclmermaid', 'vclscript', 'vclchartbase', 'vclchart', 'vclx',
     'vclinspector', 'vclapp', 'appshell', 'vclshell', 'vclxweb', 'vclai', 'designide', 'testing');
 
 type
@@ -103,11 +103,11 @@ const
   { the visual library's packages (source\vcl\<name>.fpk), in the order lumi lib builds them (each after what it
     requires), with their base addresses: vcl the base; vclctrls the standard controls; then a package a feature -
     the grid, pivot, barcode (lumibarcode.dll), boards, docking, the text editor by what it does, Lottie, web pages,
-    the terminal, Mermaid, JavaScript, the chart -, the data-aware ones in vcldb, or with their feature's; vclx the
+    the terminal, Mermaid, JavaScript, the charts' base, the chart -, the data-aware ones in vcldb, or with their feature's; vclx the
     other widgets; the inspector; vclapp an application's frame; appshell a business shell's contracts
     and state without a window, vclshell its form and screens; vclxweb what draws with web pages over those;
     vclai a chat with an AI service (over ai); designide the form designer }
-  ControlPackages: array[0..27] of TControlPackage = ((Name: 'vcl'; Base: '120000000'),
+  ControlPackages: array[0..28] of TControlPackage = ((Name: 'vcl'; Base: '120000000'),
     (Name: 'vclctrls'; Base: '148000000'), (Name: 'vclgrid'; Base: '170000000'), (Name: 'vcldb'; Base: '130000000'),
     (Name: 'vclpivot'; Base: '161000000'), (Name: 'vclbarcode'; Base: '162000000'),
     (Name: 'vclboards'; Base: '164000000'), (Name: 'vcldock'; Base: '166000000'),
@@ -116,7 +116,8 @@ const
     (Name: 'vcleditormd'; Base: '15D000000'), (Name: 'vcleditordb'; Base: '15E000000'),
     (Name: 'vcllottie'; Base: '14C000000'), (Name: 'vclwebview'; Base: '14E000000'),
     (Name: 'vclterminal'; Base: '154000000'), (Name: 'vclmermaid'; Base: '155000000'),
-    (Name: 'vclscript'; Base: '156000000'), (Name: 'vclchart'; Base: '160000000'), (Name: 'vclx'; Base: '150000000'),
+    (Name: 'vclscript'; Base: '156000000'), (Name: 'vclchartbase'; Base: '163000000'),
+    (Name: 'vclchart'; Base: '160000000'), (Name: 'vclx'; Base: '150000000'),
     (Name: 'vclinspector'; Base: '167000000'), (Name: 'vclapp'; Base: '168000000'),
     (Name: 'appshell'; Base: '16A000000'), (Name: 'vclshell'; Base: '16C000000'),
     (Name: 'vclxweb'; Base: '15F000000'), (Name: 'vclai'; Base: '165000000'), (Name: 'designide'; Base: '178000000'));
@@ -1950,7 +1951,7 @@ begin
   { and the RTL's units: a unit no longer built must not stay to be found }
   ClearDir(LibDir + 'rtl\');
   ClearDir(RedistDir);
-  Say('  lib: rtlwin, rtl, rtlwinx, dbrtl, dbsql, dataexport, dataexcel, compress, ripgrep, script, net, nettls, nethttp, netserver, netapiclient, scriptnet, ai, aitesting, dbrest, vcl, vclctrls, vclgrid, vcldb, vcleditor*, vcllottie, vclwebview, vclterminal, vclmermaid, vclscript, vclchart, vclx, appshell, vclshell, vclai, designide, testing -> ' + LibDir);
+  Say('  lib: rtlwin, rtl, rtlwinx, dbrtl, dbsql, dataexport, dataexcel, compress, ripgrep, script, net, nettls, nethttp, netserver, netapiclient, scriptnet, ai, aitesting, dbrest, vcl, vclctrls, vclgrid, vcldb, vcleditor*, vcllottie, vclwebview, vclterminal, vclmermaid, vclscript, vclchartbase, vclchart, vclx, appshell, vclshell, vclai, designide, testing -> ' + LibDir);
   { first the RTL's units (source\rtl) with the Windows API bindings (source\rtl\win32) they call through winrtl }
   Result := BuildRtl;
   if not Result then

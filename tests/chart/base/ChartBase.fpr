@@ -1,0 +1,15 @@
+﻿program ChartBase;
+
+{ What charts share, without the chart control's package. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  ChartBaseTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.
