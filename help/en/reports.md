@@ -19,6 +19,25 @@ Data that is not a dataset goes into `JsonData` as JSON, or is added in `OnGetDa
 
 A program without a screen uses `Reporting.Engine` and `Reporting.Pdf` instead of `Vcl.Report`. Barcodes are drawn only when `Vcl.Report` is in the program.
 
+## A viewer on a form
+
+`TReportViewer` shows a report in a part of a form. Set `Report` to a `TReport` and call `LoadReport`; call it again when the data has changed. The open page and the zoom stay.
+
+```pascal
+ReportViewer1.Report := Report1;
+ReportViewer1.LoadReport;
+ReportViewer1.Find('Total');
+```
+
+The toolbar prints, exports, turns pages, zooms and searches. For a toolbar of your own, turn `ShowToolBar` off and use `PageNumber`, `Zoom`, `ZoomMode`, `Find`, `Print` and `ExportPdf`. Pages made elsewhere are given with `LoadPages`; the viewer then frees them.
+
+| To | Do this |
+|---|---|
+| Move | Drag, the wheel, the arrow keys, Page Up, Page Down |
+| Go to the start or the end | Home, End |
+| Zoom | Ctrl+wheel, Ctrl++, Ctrl+- |
+| Find the next or the one before | Enter or Shift+Enter in the search box |
+
 ## The designer
 
 An application can open the designer for its own users: call `DesignReport(Report1)` from `Vcl.ReportDesigner`. It returns `True` when they press OK.

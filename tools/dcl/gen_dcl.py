@@ -152,7 +152,7 @@ PACKAGES = [
         ('Additional', [('Vcl.Inspector', 'TObjectInspector', 'ValueListEditor')]),
     ]),
     ('vclreport', 'source/vcl/vclreport.fpk', 'Vcl.ReportReg', [
-        ('Report', [('Vcl.Report', 'TReport', 'Report')]),
+        ('Report', [('Vcl.Report', 'TReport', 'Report'), ('Vcl.ReportViewer', 'TReportViewer', 'ReportViewer')]),
     ]),
     ('vclapp', 'source/vcl/vclapp.fpk', 'Vcl.AppReg', [
         ('Windows 10', [('Vcl.NavView', 'TNavView', 'TreeView')]),
@@ -336,6 +336,8 @@ DESCRIPTIONS = {
     'TKanban': ('열마다 카드를 늘어놓는 칸반 보드입니다. 카드를 끌어 옮깁니다.',
                 'A Kanban board: cards in columns, dragged from one to another.'),
     'TScheduler': ('일, 주, 월 단위로 일정을 보여 주고 고칩니다.', 'Shows and edits appointments by day, week or month.'),
+    'TReportViewer': ('폼에 놓는 리포트 뷰어입니다. Report 의 쪽을 보고, 찾고, 인쇄하고, 파일로 내보냅니다.',
+                      'A report viewer on a form: reads, searches, prints and exports the pages of Report.'),
     'TReport': ('리포트입니다. 템플릿과 데이터셋으로 쪽을 만들어 미리보기, 인쇄, PDF 로 냅니다.',
                 'A report: pages from a template and datasets, to preview, print or write as PDF.'),
     'TOrgChart': ('조직도처럼 계층을 상자와 선으로 그립니다.', 'Draws a hierarchy as boxes and lines, as an org chart.'),

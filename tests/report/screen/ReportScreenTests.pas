@@ -31,6 +31,7 @@ uses
   Reporting.Pages,
   Reporting.Engine,
   Vcl.Report,
+  Vcl.ReportViewer,
   Vcl.ReportDesigner;
 {$ENDREGION}
 
@@ -100,6 +101,35 @@ type
     procedure Text_SurvivesTheDesigner;
     procedure EmptyTemplate_StartsWithBands;
     procedure PictureOfTheDesigner;
+  end;
+
+  TReportViewerTests = class(TTestCase)
+  strict private
+    FForm: TForm;
+    FReport: TReport;
+    FViewer: TReportViewer;
+    FPageChanges: Integer;
+    procedure PageChanged(ASender: TObject);
+    procedure Send(AMessage: Cardinal; AKeys: WPARAM; AX, AY: Integer);
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    procedure Empty_HasNoPages;
+    procedure Load_ShowsThePages;
+    procedure PageNumber_GoesAndStaysInRange;
+    procedure Scroll_ChangesThePage;
+    procedure Zoom_AndFitting;
+    procedure Resize_KeepsThePage;
+    procedure Reload_KeepsThePage;
+    procedure Find_GoesRoundBothWays;
+    procedure Drag_MovesTheSheet;
+    procedure Keys_Turn;
+    procedure FreedReport_LeavesThePages;
+    procedure Export_WritesThePages;
+    procedure WithoutTheBar_AllIsPages;
+    procedure Stream_KeepsTheProperties;
+    procedure PictureOfTheViewer;
   end;
 
 implementation
@@ -770,7 +800,226 @@ begin
 end;
 {$ENDREGION}
 
+{$REGION 'TReportViewerTests'}
+procedure TReportViewerTests.SetUp;
+begin
+  inherited;
+  FPageChanges := 0;
+  FForm := TForm.CreateNew(nil);
+  FForm.SetBounds(0, 0, 900, 700);
+  FReport := TReport.Create(nil);
+  { 100 rows of 20 mm, 13 to a page }
+  FReport.Template.Text := '{"report":1,"title":"rows","bands":[{"type":"data","table":"rows","height":20,"items":[' +
+    '{"type":"text","left":0,"top":0,"width":90,"height":10,"text":"row [no] [word]","frame":["bottom"]}]}]}';
+  var Rows := '';
+  for var I := 1 to 100 do
+    Rows := Rows + (if I = 1 then '' else ',') + Format('{"no":%d,"word":"%s"}', [I,
+      if I mod 40 = 0 then 'Apple apple' else '사과']);
+  FReport.JsonData.Text := '{"rows":[' + Rows + ']}';
+  FViewer := TReportViewer.Create(FForm);
+  FViewer.Parent := FForm;
+  FViewer.Align := alClient;
+  FViewer.Report := FReport;
+  FForm.Show;
+  Application.ProcessMessages;
+  FViewer.LoadReport;
+  FViewer.OnPageChange := PageChanged;
+end;
+
+procedure TReportViewerTests.TearDown;
+begin
+  FreeAndNil(FForm);
+  FreeAndNil(FReport);
+  inherited;
+end;
+
+procedure TReportViewerTests.PageChanged(ASender: TObject);
+begin
+  Inc(FPageChanges);
+end;
+
+procedure TReportViewerTests.Send(AMessage: Cardinal; AKeys: WPARAM; AX, AY: Integer);
+begin
+  var InForm := FForm.ScreenToClient(FViewer.View.ClientToScreen(Point(AX, AY)));
+  var Dots := GetDpiForWindow(FForm.Handle);
+  SendMessage(FForm.Handle, AMessage, AKeys, MakeLong(Word(MulDiv(InForm.X, Dots, 96)),
+    Word(MulDiv(InForm.Y, Dots, 96))));
+end;
+
+procedure TReportViewerTests.Empty_HasNoPages;
+begin
+  FViewer.Clear;
+  Chk.AreEqual(0, FViewer.PageCount, 'pages');
+  Chk.AreEqual(0, FViewer.PageNumber, 'the page');
+  FViewer.PageNumber := 3;
+  FViewer.Zoom := 2;
+  FViewer.ZoomMode := rzWholePage;
+  Chk.IsFalse(FViewer.Find('row'), 'nothing to find');
+  Chk.IsFalse(FViewer.Print, 'nothing to print');
+end;
+
+procedure TReportViewerTests.Load_ShowsThePages;
+begin
+  Chk.AreEqual(8, FViewer.PageCount, 'pages');
+  Chk.AreEqual(1, FViewer.PageNumber, 'the first');
+end;
+
+procedure TReportViewerTests.PageNumber_GoesAndStaysInRange;
+begin
+  FViewer.PageNumber := 5;
+  Chk.AreEqual(5, FViewer.PageNumber, 'the fifth');
+  Chk.AreEqual(1, FPageChanges, 'told once');
+  FViewer.PageNumber := 99;
+  Chk.AreEqual(8, FViewer.PageNumber, 'the last');
+  FViewer.PageNumber := -1;
+  Chk.AreEqual(1, FViewer.PageNumber, 'the first');
+end;
+
+procedure TReportViewerTests.Scroll_ChangesThePage;
+begin
+  FViewer.View.ScrollTop := FViewer.View.MaxScrollTop;
+  Chk.AreEqual(8, FViewer.PageNumber, 'at the end');
+  FViewer.View.ScrollTop := 0;
+  Chk.AreEqual(1, FViewer.PageNumber, 'at the start');
+end;
+
+procedure TReportViewerTests.Zoom_AndFitting;
+begin
+  var Fitting := FViewer.Zoom;
+  Chk.IsTrue(Fitting > 1, 'an A4 is as wide as the view');
+  FViewer.ZoomMode := rzWholePage;
+  Chk.IsTrue(FViewer.Zoom < Fitting, 'a whole page is smaller');
+  Chk.IsTrue(FViewer.Zoom * 297 * 96 / 25.4 <= FViewer.View.ClientHeight, 'and fits');
+  FViewer.Zoom := 3;
+  Chk.IsTrue(FViewer.ZoomMode = rzCustom, 'a size of its own');
+  Chk.IsTrue(FViewer.View.MaxScrollLeft > 0, 'wider than the view');
+  FViewer.Zoom := 1000;
+  Chk.AreEqual(5, FViewer.Zoom, 0.001, 'no larger than it can be');
+end;
+
+procedure TReportViewerTests.Resize_KeepsThePage;
+begin
+  FViewer.PageNumber := 4;
+  var Before := FViewer.Zoom;
+  FForm.Width := 600;
+  Application.ProcessMessages;
+  Chk.IsTrue(FViewer.Zoom < Before, 'narrower');
+  Chk.AreEqual(4, FViewer.PageNumber, 'the same page');
+end;
+
+procedure TReportViewerTests.Reload_KeepsThePage;
+begin
+  FViewer.PageNumber := 3;
+  FViewer.LoadReport;
+  Chk.AreEqual(3, FViewer.PageNumber, 'the same page');
+  FReport.JsonData.Text := '{"rows":[{"no":1,"word":"one"}]}';
+  FViewer.LoadReport;
+  Chk.AreEqual(1, FViewer.PageCount, 'fewer now');
+  Chk.AreEqual(1, FViewer.PageNumber, 'the one there is');
+end;
+
+procedure TReportViewerTests.Find_GoesRoundBothWays;
+begin
+  Chk.IsTrue(FViewer.Find('APPLE'), 'whatever the case');
+  Chk.AreEqual(3, FViewer.View.Found.Page, 'row 40 is on the fourth page');
+  var First := FViewer.View.Found;
+  Chk.AreEqual(4, FViewer.PageNumber, 'and is shown');
+  FViewer.Find('apple');
+  Chk.AreEqual(First.Mark, FViewer.View.Found.Mark, 'twice in its line');
+  Chk.IsTrue(FViewer.View.Found.Start > First.Start, 'the second');
+  FViewer.Find('apple');
+  Chk.AreEqual(6, FViewer.View.Found.Page, 'row 80');
+  FViewer.Find('apple');
+  FViewer.Find('apple');
+  Chk.AreEqual(3, FViewer.View.Found.Page, 'round the end');
+  Chk.AreEqual(First.Start, FViewer.View.Found.Start, 'to the first');
+  FViewer.Find('apple', True);
+  Chk.AreEqual(6, FViewer.View.Found.Page, 'and back round the start');
+  Chk.IsTrue(FViewer.View.Found.Start > First.Start, 'to the last');
+  Chk.IsFalse(FViewer.Find('pear'), 'not there');
+  Chk.IsFalse(FViewer.View.Found.IsFound, 'nothing marked');
+  { the only one: again and again }
+  Chk.IsTrue(FViewer.Find('row 57'), 'one');
+  Chk.IsTrue(FViewer.Find('row 57'), 'the same again');
+end;
+
+procedure TReportViewerTests.Drag_MovesTheSheet;
+begin
+  Send(WM_LBUTTONDOWN, MK_LBUTTON, 300, 400);
+  Send(WM_MOUSEMOVE, MK_LBUTTON, 300, 250);
+  Send(WM_LBUTTONUP, 0, 300, 250);
+  Chk.AreEqual(150, FViewer.View.ScrollTop, 'up by as much');
+  Send(WM_MOUSEMOVE, 0, 300, 100);
+  Chk.AreEqual(150, FViewer.View.ScrollTop, 'let go');
+end;
+
+procedure TReportViewerTests.Keys_Turn;
+begin
+  FViewer.SetFocus;
+  SendMessage(FForm.Handle, WM_KEYDOWN, VK_NEXT, 0);
+  Chk.IsTrue(FViewer.View.ScrollTop > 100, 'a screen down');
+  SendMessage(FForm.Handle, WM_KEYDOWN, VK_END, 0);
+  Chk.AreEqual(8, FViewer.PageNumber, 'End');
+  SendMessage(FForm.Handle, WM_KEYDOWN, VK_HOME, 0);
+  Chk.AreEqual(1, FViewer.PageNumber, 'Home');
+end;
+
+procedure TReportViewerTests.FreedReport_LeavesThePages;
+begin
+  FreeAndNil(FReport);
+  Chk.IsNull(FViewer.Report, 'let go');
+  Chk.AreEqual(8, FViewer.PageCount, 'still to be read');
+  FViewer.LoadReport;
+  Chk.AreEqual(8, FViewer.PageCount, 'nothing to make them from');
+end;
+
+procedure TReportViewerTests.Export_WritesThePages;
+begin
+  var FileName := TPath.Combine(ExtractFilePath(ParamStr(0)), 'viewer-export.pdf');
+  FViewer.ExportPdf(FileName);
+  Chk.Contains(TEncoding.ANSI.GetString(TFile.ReadAllBytes(FileName)), '/Count 8', 'every page');
+  System.SysUtils.DeleteFile(FileName);
+end;
+
+procedure TReportViewerTests.WithoutTheBar_AllIsPages;
+begin
+  Chk.IsTrue(FViewer.View.Top > 0, 'under the bar');
+  FViewer.ShowToolBar := False;
+  Chk.AreEqual(0, FViewer.View.Top, 'from the top');
+  Chk.AreEqual(FViewer.ClientHeight, FViewer.View.Height, 'to the bottom');
+end;
+
+procedure TReportViewerTests.Stream_KeepsTheProperties;
+begin
+  var Stream := TMemoryStream.Create;
+  var Read := TReportViewer.Create(nil);
+  try
+    FViewer.ShowToolBar := False;
+    FViewer.Zoom := 1.5;
+    Stream.WriteComponent(FViewer);
+    Stream.Position := 0;
+    Stream.ReadComponent(Read);
+    Chk.IsFalse(Read.ShowToolBar, 'the bar');
+    Chk.AreEqual(1.5, Read.Zoom, 0.001, 'the zoom');
+    Chk.IsTrue(Read.ZoomMode = rzCustom, 'its mode');
+  finally
+    Read.Free;
+    Stream.Free;
+  end;
+end;
+
+procedure TReportViewerTests.PictureOfTheViewer;
+begin
+  if ShotFolder = '' then
+    Exit;
+  FViewer.Find('apple');
+  Application.ProcessMessages;
+  FForm.SaveScreenshot(TPath.Combine(ShotFolder, 'viewer.bmp'));
+end;
+{$ENDREGION}
+
 initialization
+  RegisterTest(TReportViewerTests);
   RegisterTest(TReportScreenTests);
   RegisterTest(TReportDesignerTests);
 

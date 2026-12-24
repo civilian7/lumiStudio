@@ -4352,6 +4352,7 @@ Vcl.ExtraReg.SWizardDescription=Takes input step by step in a set order, a page 
 Vcl.ExtraReg.SOleControlDescription=Hosts an ActiveX control (.ocx) on the form. ClassId is the class id or the ProgID.
 Vcl.InspectorReg.SObjectInspectorDescription=Shows and edits an object's properties.
 Vcl.ReportReg.SReportDescription=A report: pages from a template and datasets, to preview, print or write as PDF.
+Vcl.ReportReg.SReportViewerDescription=A report viewer on a form: reads, searches, prints and exports the pages of Report.
 Vcl.AppReg.SNavViewDescription=A side navigation menu: folding sections, badges, search.
 Vcl.AppReg.SWorkbenchDescription=An application shell: left, right and bottom docking sites around a document area.
 Vcl.AppReg.SCommandListDescription=The commands menus, tool bars and shortcuts share: what each does is set once.

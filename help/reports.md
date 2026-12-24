@@ -19,6 +19,25 @@ Report1.ExportPdf('C:\work\ledger.pdf');
 
 화면이 없는 프로그램에서는 `Vcl.Report` 대신 `Reporting.Engine`과 `Reporting.Pdf`를 씁니다. 바코드는 `Vcl.Report`가 있을 때만 그려집니다.
 
+## 폼에 뷰어 놓기
+
+`TReportViewer`는 폼의 한 자리에서 리포트를 보여 줍니다. `Report`에 `TReport`를 정하고 `LoadReport`를 부릅니다. 데이터가 바뀌면 다시 부르면 되고, 보던 쪽과 배율은 그대로입니다.
+
+```pascal
+ReportViewer1.Report := Report1;
+ReportViewer1.LoadReport;
+ReportViewer1.Find('합계');
+```
+
+도구 모음에서 인쇄, 파일로 내보내기, 쪽 이동, 배율, 찾기를 합니다. 도구 모음을 직접 만들려면 `ShowToolBar`를 끄고 `PageNumber`, `Zoom`, `ZoomMode`, `Find`, `Print`, `ExportPdf`를 씁니다. 따로 만든 쪽은 `LoadPages`로 넘기며, 넘긴 쪽은 뷰어가 해제합니다.
+
+| 동작 | 방법 |
+|---|---|
+| 옮기기 | 끌기, 휠, 화살표, Page Up, Page Down |
+| 처음, 끝 | Home, End |
+| 확대, 축소 | Ctrl+휠, Ctrl++, Ctrl+- |
+| 다음, 이전 찾기 | 찾기 칸에서 Enter, Shift+Enter |
+
 ## 디자이너
 
 앱의 사용자에게 디자이너를 열어 줄 수도 있습니다. `Vcl.ReportDesigner`의 `DesignReport(Report1)`을 부르면 되고, 확인을 누르면 `True`를 돌려줍니다.
