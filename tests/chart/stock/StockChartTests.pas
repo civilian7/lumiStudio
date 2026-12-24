@@ -54,6 +54,7 @@ type
     procedure PanesFollowTheIndicators;
     procedure DateNamesDoNotTouch;
     procedure ManyBarsAreJoinedByThePixel;
+    procedure FlatPricesOnALogAxis;
     procedure ClearGround;
     procedure ZoomHoldsTheBarUnderTheMouse;
     procedure ItFollowsNewBars;
@@ -446,6 +447,28 @@ begin
   AssertTrue('a small picture', Length(Draw) < 400000);
   FScene.Kind := sckLine;
   AssertTrue('a small line', Length(Draw) < 400000);
+end;
+
+{ a halted stock: every price the same, and an average that differs from it in the last place only }
+procedure TStockChartTests.FlatPricesOnALogAxis;
+const
+  AVERAGES: array[0..3] of string = ('GMMA', 'ALMA', 'MAMA', 'T3');
+begin
+  var LBars := Sample(300);
+  for var I := 0 to High(LBars) do
+  begin
+    LBars[I] := TStockBar.Make(LBars[I].Time, 100, 100, 100, 100, 0);
+  end;
+
+  FScene.Bars.SetData(LBars);
+  FScene.IsLog := True;
+  for var LName in AVERAGES do
+  begin
+    FScene.Indicators.Add(LName);
+    AssertTrue(LName + ' is drawn', Length(Draw) > 1000);
+    var LMap := FScene.Panes[0].Map;
+    AssertTrue(LName + ' has room about the price', (LMap.Low < 99.5) and (LMap.High > 100.5));
+  end;
 end;
 
 procedure TStockChartTests.ZoomHoldsTheBarUnderTheMouse;

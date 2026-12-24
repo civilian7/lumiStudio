@@ -18,6 +18,7 @@ uses
   Vcl.UIAProvider,
   Vcl.EditTarget,
   Vcl.ActionTargets,
+  Charting.Types,
   Stock.Types,
   Stock.Bars,
   Stock.Map,
@@ -400,7 +401,18 @@ begin
     (FOffscreen.Dpi <> CurrentPPI) or not Assigned(FOffscreen.CurrentTarget) then
   begin
     FreeAndNil(FOffscreen);
-    FOffscreen := TD2DBitmapCanvas.Create(ClientWidth, ClientHeight, CurrentPPI);
+    try
+      FOffscreen := TD2DBitmapCanvas.Create(ClientWidth, ClientHeight, CurrentPPI);
+    except
+      // 면을 못 만들었다고(드라이버, 자원) 그리는 중에 예외를 내보내면 WM_PAINT 가 끝없이 다시 온다.
+      // 바탕만 칠하고, 다음에 그릴 때 다시 만든다.
+      on E: Exception do
+      begin
+        ChartWarnOnce('stock-offscreen', Format('주식 차트가 그릴 면을 만들지 못했습니다: %s: %s', [E.ClassName, E.Message]));
+        ACanvas.FillRect(ClientRect, FScene.Colors.Background);
+        Exit;
+      end;
+    end;
   end;
 
   if not FOffscreen.BeginDraw then

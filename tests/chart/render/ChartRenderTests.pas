@@ -56,6 +56,8 @@ type
     Lines: TArray<TDrawnLine>;
     Path: TArray<TPointF>;
     Paths: TArray<TArray<TPointF>>;
+    Strokes: TArray<TArray<TPointF>>;
+    procedure StrokePath(const AColor: TColorArgb; AWidth: Single); override;
     procedure DrawLine(AX1, AY1, AX2, AY2: Single; const AColor: TColorArgb; AWidth: Single); override;
     procedure BeginPath; override;
     procedure MoveTo(AX, AY: Single); override;
@@ -122,6 +124,10 @@ type
     procedure HorizontalAxes_ChangeSides;
     procedure Panes_ShareTheirAcross;
     procedure Panes_TheirSplitter;
+    procedure Line_ManyPointsAreThinnedByThePixel;
+    procedure Line_ThatTurnsBackIsKept;
+    procedure Bar_ManyBarsShareAPixel;
+    procedure Candlestick_ManyCandlesShareAPixel;
   end;
 
 implementation
@@ -219,6 +225,12 @@ procedure TProbeCanvas.FillPath(const AColor: TColorArgb);
 begin
   inherited FillPath(AColor);
   Paths := Paths + [Path];
+end;
+
+procedure TProbeCanvas.StrokePath(const AColor: TColorArgb; AWidth: Single);
+begin
+  inherited StrokePath(AColor, AWidth);
+  Strokes := Strokes + [Path];
 end;
 
 function TProbeCanvas.Find(const AText: string): Integer;
@@ -1342,6 +1354,146 @@ begin
     LPrices.Free;
     LVolumes.Free;
   end;
+end;
+
+{ the longest line stroked }
+function LongestStroke(ACanvas: TProbeCanvas): TArray<TPointF>;
+begin
+  Result := nil;
+  for var LStroke in ACanvas.Strokes do
+  begin
+    if Length(LStroke) > Length(Result) then
+    begin
+      Result := LStroke;
+    end;
+  end;
+end;
+
+{ 200,000 points in some 550 px: four a px at most, and the highest and the lowest are still there }
+procedure TChartRenderTests.Line_ManyPointsAreThinnedByThePixel;
+const
+  POINTS = 200000;
+begin
+  var LX, LY: TArray<Double>;
+  SetLength(LX, POINTS);
+  SetLength(LY, POINTS);
+  for var I := 0 to POINTS - 1 do
+  begin
+    LX[I] := I;
+    LY[I] := Sin(I * 0.001) * 50 + Sin(I * 1.3) * 5;
+  end;
+
+  LY[123456] := 400;
+  LY[654] := -400;
+  FFigure.AddScatter(LX, LY);
+  Draw;
+  var LLine := LongestStroke(FCanvas);
+  AssertTrue('a line is drawn', Length(LLine) > FInfo.PlotRect.Width);
+  AssertTrue('four points a px at most', Length(LLine) <= (FInfo.PlotRect.Width + 2) * 4);
+  var LTop: Single := 1e9;
+  var LBottom: Single := -1e9;
+  for var LPoint in LLine do
+  begin
+    LTop := Min(LTop, LPoint.Y);
+    LBottom := Max(LBottom, LPoint.Y);
+  end;
+
+  var LPerValue := FInfo.PlotRect.Height / (FInfo.YMax - FInfo.YMin);
+  AssertEquals('the highest point', FInfo.PlotRect.Bottom - (400 - FInfo.YMin) * LPerValue, LTop, 0.5);
+  AssertEquals('the lowest point', FInfo.PlotRect.Bottom - (-400 - FInfo.YMin) * LPerValue, LBottom, 0.5);
+  var LPerStep := FInfo.PlotRect.Width / (FInfo.XMax - FInfo.XMin);
+  AssertEquals('from the first point', FInfo.PlotRect.Left + (0 - FInfo.XMin) * LPerStep, LLine[0].X, 0.5);
+  AssertEquals('to the last', FInfo.PlotRect.Left + (POINTS - 1 - FInfo.XMin) * LPerStep, LLine[High(LLine)].X, 0.5);
+end;
+
+{ a curve that goes back across is not a series over an axis: every point is drawn }
+procedure TChartRenderTests.Line_ThatTurnsBackIsKept;
+const
+  POINTS = 20000;
+begin
+  var LX, LY: TArray<Double>;
+  SetLength(LX, POINTS);
+  SetLength(LY, POINTS);
+  for var I := 0 to POINTS - 1 do
+  begin
+    LX[I] := Cos(I * 0.01) * I;
+    LY[I] := Sin(I * 0.01) * I;
+  end;
+
+  FFigure.AddScatter(LX, LY);
+  Draw;
+  AssertEquals('every point', POINTS, Length(LongestStroke(FCanvas)));
+end;
+
+{ 50,000 bars in some 550 px: a rectangle a px, and the tallest bar is still as tall }
+procedure TChartRenderTests.Bar_ManyBarsShareAPixel;
+const
+  BARS = 50000;
+begin
+  var LX, LY: TArray<Double>;
+  SetLength(LX, BARS);
+  SetLength(LY, BARS);
+  for var I := 0 to BARS - 1 do
+  begin
+    LX[I] := I;
+    LY[I] := 10 + Sin(I * 0.01) * 5;
+  end;
+
+  LY[30000] := 100;
+  FFigure.AddBar(LX, LY);
+  Draw;
+  AssertTrue('some bars', Length(FCanvas.Rects) > FInfo.PlotRect.Width / 2);
+  AssertTrue('a few a px', Length(FCanvas.Rects) < FInfo.PlotRect.Width * 3);
+  var LTallest: Single := 0;
+  for var LRect in FCanvas.Rects do
+  begin
+    if LRect.Width < 4 then
+    begin
+      LTallest := Max(LTallest, LRect.Height);
+    end;
+  end;
+
+  AssertTrue('the tallest bar', LTallest > FInfo.PlotRect.Height * 0.8);
+end;
+
+{ 50,000 candles: one a px, from the first open to the last close, with the highest and the lowest }
+procedure TChartRenderTests.Candlestick_ManyCandlesShareAPixel;
+const
+  CANDLES = 50000;
+begin
+  var LX, LOpen, LHigh, LLow, LClose: TArray<Double>;
+  SetLength(LX, CANDLES);
+  SetLength(LOpen, CANDLES);
+  SetLength(LHigh, CANDLES);
+  SetLength(LLow, CANDLES);
+  SetLength(LClose, CANDLES);
+  for var I := 0 to CANDLES - 1 do
+  begin
+    LX[I] := I;
+    LOpen[I] := 100 + Sin(I * 0.001) * 20;
+    LClose[I] := LOpen[I] + Sin(I * 1.1);
+    LHigh[I] := Max(LOpen[I], LClose[I]) + 1;
+    LLow[I] := Min(LOpen[I], LClose[I]) - 1;
+  end;
+
+  LHigh[20000] := 300;
+  FFigure.AddCandlestick(LX, LOpen, LHigh, LLow, LClose);
+  Draw;
+  AssertTrue('some candles', Length(FCanvas.Lines) > FInfo.PlotRect.Width / 2);
+  var LWicks := 0;
+  var LLongest: Single := 0;
+  for var LLine in FCanvas.Lines do
+  begin
+    if (LLine.FromPoint.X = LLine.ToPoint.X) and (LLine.FromPoint.X > FInfo.PlotRect.Left) and
+      (LLine.FromPoint.X < FInfo.PlotRect.Right) then
+    begin
+      Inc(LWicks);
+      LLongest := Max(LLongest, Abs(LLine.ToPoint.Y - LLine.FromPoint.Y));
+    end;
+  end;
+
+  AssertTrue('a few a px', LWicks < FInfo.PlotRect.Width * 3);
+  AssertTrue('the highest price', LLongest > FInfo.PlotRect.Height * 0.6);
 end;
 
 procedure TChartRenderTests.Panes_TheirSplitter;
