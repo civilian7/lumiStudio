@@ -38,6 +38,10 @@ ReportViewer1.Find('합계');
 | 처음, 끝 | Home, End |
 | 확대, 축소 | Ctrl+휠, Ctrl++, Ctrl+- |
 | 다음, 이전 찾기 | 찾기 칸에서 Enter, Shift+Enter |
+| 글 고르기 | Shift를 누르고 끌기. 도구 모음의 글 선택을 켜면 그냥 끌기 |
+| 쪽의 글 모두 고르기, 복사, 풀기 | Ctrl+A, Ctrl+C, Esc |
+
+고른 글은 줄마다 한 줄로, 나란히 놓인 글은 탭으로 나누어 복사하므로 Excel에 붙이면 칸에 맞게 들어갑니다. 코드에서는 `SelectText`, `View.SelectedText`, `View.CopySelection`을 씁니다. 한 번에 한 쪽 안에서만 고릅니다.
 
 `SidePane`을 `spOutline`이나 `spThumbnails`로 정하면 왼쪽에 목차나 축소판이 나옵니다. 도구 모음에서도 켜고 끕니다. 누르면 그 자리로 갑니다. 목차는 그룹 머리글에서 만들고, PDF로 저장하면 책갈피가 됩니다. 목차의 글을 바꾸거나 다른 밴드도 넣으려면 밴드의 `outline`에 `[dept] ([COUNT()]건)`처럼 적습니다.
 
@@ -160,6 +164,37 @@ begin
   AHandled := True;
 end;
 ```
+
+## 조건 묻기
+
+매개변수에 `prompt`를 켜면 리포트를 보여 주거나 인쇄하기 전에 대화상자로 값을 묻습니다. 사용자가 취소하면 아무것도 찍지 않습니다.
+
+```text
+"parameters": [
+  {"name": "from", "caption": "시작일", "kind": "date", "prompt": true, "required": true},
+  {"name": "dept", "caption": "부서", "kind": "choice", "prompt": true,
+   "table": "depts", "valueField": "code", "captionField": "title"},
+  {"name": "withTotal", "caption": "합계 포함", "kind": "check", "prompt": true, "value": "true"}
+]
+```
+
+| 속성 | |
+|---|---|
+| `kind` | `text`(글), `number`(숫자), `date`(날짜), `check`(체크), `choice`(목록에서 고르기) |
+| `prompt` | 대화상자에서 묻습니다 |
+| `required` | 비워 두면 대화상자가 닫히지 않습니다 |
+| `value` | 처음에 들어 있는 값 |
+| `choices` | 고를 값. `값` 또는 `값\|보이는 글`을 한 줄에 하나씩 적습니다 |
+| `table`, `valueField`, `captionField` | 고를 값을 데이터의 표에서 읽습니다. 같은 값은 한 번만 나옵니다 |
+
+답은 `TReport.Parameters`에 들어가므로 식에서 `[from]`처럼 쓰고, 밴드의 `filter`에도 씁니다. 다시 물을 때는 지난번 답이 들어 있습니다. `Preview`, `Print`, 뷰어의 `LoadReport`가 묻고, `Prepare`와 `ExportPdf`, `ExportExcel`은 묻지 않습니다. 코드에서 직접 물으려면 `AskParameters`를 부릅니다.
+
+```pascal
+if Report1.AskParameters then
+  Report1.ExportPdf('ledger.pdf');
+```
+
+앱의 대화상자를 쓰려면 `OnAskParameters`에서 값을 받아 `Parameters`에 넣고 `AHandled`를 켭니다. 사용자가 닫았으면 `AAccepted`를 끕니다.
 
 ## Excel로 저장
 

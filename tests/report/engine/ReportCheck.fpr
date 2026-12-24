@@ -1323,6 +1323,52 @@ begin
   Check('a form that draws itself ends with an error', Ended.StartsWith('error: '), Ended);
 end;
 
+procedure CheckParameters;
+const
+  Template = '{''report'':1,''parameters'':[{''name'':''dept'',''kind'':''choice'',''prompt'':true,''required'':true,' +
+    '''choices'':[''0|all''],''table'':''depts'',''valueField'':''code'',''captionField'':''title''}],''bands'':[]}';
+begin
+  var Document := TReportDocument.Create;
+  var Rows := TReportData.Create;
+  var Issues := TReportIssues.Create;
+  try
+    Document.LoadFromText(Template.Replace('''', '"'));
+    Rows.AddJson('{"depts":[{"code":7,"title":"seven"},{"code":7,"title":"again"},{"code":null,"title":"none"}]}');
+    var Parameter := Document.Parameters[0];
+    Check('kind, prompt and required are read', (Parameter.Kind = pkChoice) and Parameter.Prompt and Parameter.Required);
+
+    var Values, Captions: TArray<string>;
+    Parameter.ChoiceList(Rows, Values, Captions);
+    CheckText('the fixed choices, then each value of the table once', string.Join(',', Values) + ' ' +
+      string.Join(',', Captions), '0,7 all,seven');
+
+    var Again := TReportDocument.Create;
+    try
+      Again.LoadFromText(Document.ToText);
+      CheckText('and written as they were read', Again.ToText, Document.ToText);
+      Check('with the kind', Document.ToText.Contains('"choice"'));
+    finally
+      Again.Free;
+    end;
+
+    Document.Validate(Issues, Rows);
+    Check('a good one has no errors', not Issues.HasErrors, Issues.ToText);
+    Parameter.ValueField := 'nothing';
+    Document.Validate(Issues, Rows);
+    Check('a column the table does not have is an error', Issues.HasErrors and Issues.ToText.Contains('nothing'),
+      Issues.ToText);
+    Issues.Clear;
+    Parameter.Table := '';
+    Parameter.Choices.Clear;
+    Document.Validate(Issues, Rows);
+    Check('and so is a choice with nothing to choose', Issues.HasErrors, Issues.ToText);
+  finally
+    Issues.Free;
+    Rows.Free;
+    Document.Free;
+  end;
+end;
+
 procedure CheckExcel;
 begin
   CheckText('a number format', ReportFormatForExcel('#,##0.00', False), '#,##0.00');
@@ -1453,6 +1499,7 @@ begin
   Section('random', CheckRandom);
   Section('pdf', CheckPdf);
   Section('forms', CheckForms);
+  Section('parameters', CheckParameters);
   Section('excel', CheckExcel);
   Section('help', CheckHelp);
   WriteLn(if Failures = 0 then 'PASS' else Format('%d FAILED', [Failures]));

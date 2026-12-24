@@ -80,6 +80,9 @@ type
 
   TReportDataEvent = procedure(ASender: TObject; AData: TReportData) of object;
   { a form item's template by its source, where the forms are no files; not handled: read from the folder }
+  { before the report asks its parameters: an application with a dialog of its own shows it, puts the answers into
+    Parameters and sets AHandled; AAccepted False: the reader closed it, and nothing is shown or printed }
+  TReportAskEvent = procedure(ASender: TObject; ADocument: TReportDocument; var AAccepted, AHandled: Boolean) of object;
   TReportFormEvent = procedure(ASender: TObject; const ASource: string; var AText: string; var AHandled: Boolean)
     of object;
 
@@ -95,6 +98,7 @@ type
     FOnGetValue: TReportValueEvent;
     FOnBandPrint: TReportBandEvent;
     FOnLoadForm: TReportFormEvent;
+    FOnAskParameters: TReportAskEvent;
     FFormFolder: string;
     function GetFormFolder: string;
     procedure SetTemplate(AValue: TStrings);
@@ -114,6 +118,10 @@ type
     { the datasets' rows, JsonData and OnGetData's; the caller frees it. ASampleIfEmpty: the template's sampleData for
       what has no table }
     function CreateData(ADocument: TReportDocument = nil): TReportData;
+    { the template's parameters with "prompt", asked in a dialog; the answers go into Parameters. True: nothing to ask,
+      or answered. False: the reader closed the dialog. Preview, Print and a viewer's LoadReport ask; Prepare and the
+      exports do not }
+    function AskParameters: Boolean;
     { the pages; the caller frees them }
     function Prepare: TReportPages;
     procedure Preview;
@@ -141,6 +149,7 @@ type
     property OnGetValue: TReportValueEvent read FOnGetValue write FOnGetValue;
     property OnBandPrint: TReportBandEvent read FOnBandPrint write FOnBandPrint;
     property OnLoadForm: TReportFormEvent read FOnLoadForm write FOnLoadForm;
+    property OnAskParameters: TReportAskEvent read FOnAskParameters write FOnAskParameters;
   end;
 
 { the pages in the platform's preview window: print, PDF. They stay the caller's }
@@ -164,6 +173,7 @@ uses
   Vcl.Wic,
   Vcl.PrintPreview,
   Vcl.PrintExport,
+  Vcl.ReportPrompt,
   Vcl.Barcode.Types,
   Vcl.Barcode.Engine,
   { draws the charts }
@@ -852,6 +862,32 @@ begin
   end;
 end;
 
+function TReport.AskParameters: Boolean;
+begin
+  var Document := CreateDocument;
+  var Data: TReportData := nil;
+  try
+    if not ReportAsksParameters(Document) then
+      Exit(True);
+
+    Result := True;
+    var Handled := False;
+    if Assigned(FOnAskParameters) then
+      FOnAskParameters(Self, Document, Result, Handled);
+    if Handled then
+      Exit;
+
+    { the rows only where a choice is read from them }
+    for var Parameter in Document.Parameters do
+      if Parameter.Prompt and (Parameter.Kind = pkChoice) and (Parameter.Table <> '') and (Data = nil) then
+        Data := CreateData(Document);
+    Result := AskReportParameters(Document, Data, FParameters);
+  finally
+    Data.Free;
+    Document.Free;
+  end;
+end;
+
 function TReport.Prepare: TReportPages;
 begin
   var Document := CreateDocument;
@@ -876,6 +912,8 @@ end;
 
 procedure TReport.Preview;
 begin
+  if not AskParameters then
+    Exit;
   var Pages := Prepare;
   try
     PreviewReportPages(Pages);
@@ -886,6 +924,8 @@ end;
 
 function TReport.Print: Boolean;
 begin
+  if not AskParameters then
+    Exit(False);
   var Pages := Prepare;
   try
     var Options := ReportPrintOptions(Pages);

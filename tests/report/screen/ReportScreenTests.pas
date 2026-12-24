@@ -35,6 +35,11 @@ uses
   Reporting.Engine,
   Reporting.Pdf,
   Vcl.Report,
+  Vcl.ReportPrompt,
+  Vcl.Edit,
+  Vcl.ComboBox,
+  Vcl.CheckControls,
+  Vcl.DateTimePicker,
   Vcl.ReportViewer,
   Vcl.ReportDesigner,
   Reporting.PdfCrypt,
@@ -127,6 +132,7 @@ type
     FPageChanges: Integer;
     FTold: string;
     procedure LinkClicked(ASender: TObject; const ATarget: string);
+    procedure Asked(ASender: TObject; ADocument: TReportDocument; var AAccepted, AHandled: Boolean);
     procedure PageChanged(ASender: TObject);
     procedure Send(AMessage: Cardinal; AKeys: WPARAM; AX, AY: Integer);
   protected
@@ -142,6 +148,9 @@ type
     procedure Reload_KeepsThePage;
     procedure Find_GoesRoundBothWays;
     procedure Drag_MovesTheSheet;
+    procedure Select_ChoosesTheText;
+    procedure Prompt_AsksTheParameters;
+    procedure Prompt_ByTheApplication;
     procedure Keys_Turn;
     procedure FreedReport_LeavesThePages;
     procedure Export_WritesThePages;
@@ -1317,6 +1326,139 @@ begin
   Chk.AreEqual(150, FViewer.View.ScrollTop, 'up by as much');
   Send(WM_MOUSEMOVE, 0, 300, 100);
   Chk.AreEqual(150, FViewer.View.ScrollTop, 'let go');
+end;
+
+procedure TReportViewerTests.Select_ChoosesTheText;
+begin
+  var View := FViewer.View;
+  Chk.IsFalse(View.HasSelection, 'nothing at first');
+  View.SelectAll;
+  var Lines := View.SelectedText.Split([sLineBreak]);
+  Chk.AreEqual(13, Length(Lines), 'a line for each row of the page');
+  Chk.AreEqual('row 1 사과', Lines[0], 'the first');
+  Chk.AreEqual('row 13 사과', Lines[12], 'the last');
+
+  { rows are 20 mm apart: the second and the third }
+  var Page := FViewer.Pages[0];
+  var Left := Page.Marks[0].Bounds.Left;
+  var Second: Double := 0;
+  var Seen := 0;
+  for var Mark in Page.Marks do
+    if Mark.Kind = rmText then
+    begin
+      Inc(Seen);
+      if Seen = 2 then
+        Second := Mark.Bounds.Top;
+    end;
+  View.SelectArea(0, RectF(Left, Second - 1, Left + 5, Second + 21));
+  Chk.AreEqual('row 2 사과' + sLineBreak + 'row 3 사과', View.SelectedText, 'what the area touches');
+
+  FViewer.SetFocus;
+  SendMessage(FForm.Handle, WM_KEYDOWN, VK_ESCAPE, 0);
+  Chk.IsFalse(View.HasSelection, 'Esc lets go');
+
+  { once the viewer is told to, a drag chooses and leaves the sheet where it is }
+  FViewer.SelectText := True;
+  Send(WM_LBUTTONDOWN, MK_LBUTTON, 20, 20);
+  Send(WM_MOUSEMOVE, MK_LBUTTON, 600, 300);
+  Send(WM_LBUTTONUP, 0, 600, 300);
+  Chk.AreEqual(0, View.ScrollTop, 'the sheet stays');
+  Chk.IsTrue(View.SelectedText.StartsWith('row 1 '), 'the rows under the drag: ' + View.SelectedText);
+  FViewer.SelectText := False;
+  FViewer.LoadReport;
+  Chk.IsFalse(View.HasSelection, 'new pages, nothing chosen');
+end;
+
+procedure TReportViewerTests.Prompt_AsksTheParameters;
+const
+  Template = '{"report":1,"parameters":[' +
+    '{"name":"who","caption":"담당","prompt":true,"required":true},' +
+    '{"name":"count","kind":"number","prompt":true,"value":"3"},' +
+    '{"name":"from","kind":"date","prompt":true,"value":"2026-07-01"},' +
+    '{"name":"until","kind":"date","prompt":true},' +
+    '{"name":"total","kind":"check","prompt":true,"value":"true"},' +
+    '{"name":"dept","kind":"choice","prompt":true,"choices":["10|영업"],"table":"depts","valueField":"code",' +
+    '"captionField":"title"},' +
+    '{"name":"hidden","value":"x"}],"bands":[]}';
+begin
+  var Document := TReportDocument.Create;
+  var Data := TReportData.Create;
+  var Values := TDictionary<string, Variant>.Create;
+  var Dialog := TReportPromptDialog.CreateNew(nil);
+  try
+    Document.LoadFromText(Template);
+    Data.AddJson('{"depts":[{"code":20,"title":"개발"},{"code":20,"title":"개발"},{"code":30,"title":"지원"}]}');
+    Chk.IsTrue(ReportAsksParameters(Document), 'a template with prompts asks');
+    Values.Add('dept', 30);
+    Dialog.Fill(Document, Data, Values);
+
+    Chk.IsNull(Dialog.EditorOf('hidden'), 'no row without prompt');
+    Chk.AreEqual('3', TEdit(Dialog.EditorOf('count')).Text, 'the template`s value is there');
+    Chk.IsTrue(EncodeDate(2026, 7, 1) = TDateTimePicker(Dialog.EditorOf('from')).Date, 'a date');
+    Chk.IsTrue(TDateTimePicker(Dialog.EditorOf('until')).IsEmpty, 'a date that need not be');
+    Chk.IsTrue(TCheckBox(Dialog.EditorOf('total')).Checked, 'a check');
+    var Combo := TComboBox(Dialog.EditorOf('dept'));
+    Chk.AreEqual(3, Combo.Items.Count, 'the fixed choice and each value of the table once');
+    Chk.AreEqual('지원', Combo.Items[Combo.ItemIndex], 'what the application gave is chosen');
+
+    var Problem: string;
+    Chk.IsFalse(Dialog.Read(Values, Problem), 'a required one is empty');
+    Chk.IsTrue(Problem.Contains('담당'), 'named by its caption: ' + Problem);
+    Chk.IsFalse(Values.ContainsKey('who'), 'nothing answered yet');
+
+    TEdit(Dialog.EditorOf('who')).Text := '김';
+    TEdit(Dialog.EditorOf('count')).Text := 'many';
+    Chk.IsFalse(Dialog.Read(Values, Problem), 'no number');
+
+    TEdit(Dialog.EditorOf('count')).Text := '12';
+    Combo.ItemIndex := 0;
+    TCheckBox(Dialog.EditorOf('total')).Checked := False;
+    Chk.IsTrue(Dialog.Read(Values, Problem), 'all good: ' + Problem);
+    Chk.AreEqual('김', string(Values['who']), 'text');
+    Chk.AreEqual(12, Integer(Values['count']), 'a number');
+    Chk.IsTrue(EncodeDate(2026, 7, 1) = TDateTime(Values['from']), 'a date answered');
+    Chk.IsTrue(VarIsNull(Values['until']), 'an empty one is null');
+    Chk.IsFalse(Boolean(Values['total']), 'unchecked');
+    Chk.AreEqual(10, Integer(Values['dept']), 'the value of the choice, not what was seen');
+
+    if ShotFolder <> '' then
+    begin
+      Dialog.Show;
+      Application.ProcessMessages;
+      Dialog.SaveScreenshot(TPath.Combine(ShotFolder, 'prompt.bmp'));
+    end;
+  finally
+    Dialog.Free;
+    Values.Free;
+    Data.Free;
+    Document.Free;
+  end;
+end;
+
+procedure TReportViewerTests.Asked(ASender: TObject; ADocument: TReportDocument; var AAccepted, AHandled: Boolean);
+begin
+  FTold := FTold + ADocument.Parameters[0].Name + ';';
+  AHandled := True;
+  AAccepted := FTold.CountChar(';') > 1;
+  if AAccepted then
+    TReport(ASender).Parameters['first'] := 90;
+end;
+
+procedure TReportViewerTests.Prompt_ByTheApplication;
+begin
+  Chk.IsTrue(FReport.AskParameters, 'nothing to ask');
+  FReport.Template.Text := '{"report":1,"parameters":[{"name":"first","kind":"number","prompt":true}],"bands":[' +
+    '{"type":"data","table":"rows","filter":"no > first","height":20,"items":[' +
+    '{"type":"text","width":90,"height":10,"text":"row [no]"}]}]}';
+  FReport.OnAskParameters := Asked;
+  FTold := '';
+  var Before := FViewer.Pages;
+  FViewer.LoadReport;
+  Chk.AreEqual('first;', FTold, 'the application is asked first');
+  Chk.IsTrue(FViewer.Pages = Before, 'closed: the pages stay');
+  FViewer.LoadReport;
+  Chk.AreEqual(1, FViewer.PageCount, 'answered: the ten rows after 90');
+  Chk.IsTrue(FViewer.Find('row 91'), 'by the answer');
 end;
 
 procedure TReportViewerTests.Keys_Turn;

@@ -129,6 +129,7 @@ type
     procedure Line_ManyPointsAreThinnedByThePixel;
     procedure Line_ThatTurnsBackIsKept;
     procedure Bar_ManyBarsShareAPixel;
+    procedure Bar_ManyBarsAcrossShareAPixel;
     procedure Candlestick_ManyCandlesShareAPixel;
     procedure Candle_OneHandDrawsEveryShape;
     procedure Renko_OneCountForBothCharts;
@@ -1471,6 +1472,37 @@ begin
   end;
 
   AssertTrue('the tallest bar', LTallest > FInfo.PlotRect.Height * 0.8);
+end;
+
+{ the same across: bars that share a px of the height are one, as long as the longest of them }
+procedure TChartRenderTests.Bar_ManyBarsAcrossShareAPixel;
+const
+  BARS = 50000;
+begin
+  var LPlaces, LValues: TArray<Double>;
+  SetLength(LPlaces, BARS);
+  SetLength(LValues, BARS);
+  for var I := 0 to BARS - 1 do
+  begin
+    LPlaces[I] := I;
+    LValues[I] := 10 + Sin(I * 0.01) * 5;
+  end;
+
+  LValues[30000] := 100;
+  FFigure.AddBarH(LPlaces, LValues);
+  Draw;
+  AssertTrue('some bars', Length(FCanvas.Rects) > FInfo.PlotRect.Height / 2);
+  AssertTrue('a few a px', Length(FCanvas.Rects) < FInfo.PlotRect.Height * 3);
+  var LLongest: Single := 0;
+  for var LRect in FCanvas.Rects do
+  begin
+    if LRect.Height < 4 then
+    begin
+      LLongest := Max(LLongest, LRect.Width);
+    end;
+  end;
+
+  AssertTrue('the longest bar', LLongest > FInfo.PlotRect.Width * 0.8);
 end;
 
 { 50,000 candles: one a px, from the first open to the last close, with the highest and the lowest }
