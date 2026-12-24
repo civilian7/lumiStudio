@@ -1433,11 +1433,19 @@ begin
   end;
   if not (Info.biBitCount in [24, 32]) or not ((Info.biCompression = BI_RGB) or HasUsualMasks) then
     raise EInvalidGraphic.Create('Only 24 and 32 bit uncompressed bitmaps');
+  { the header is what the file says: a size the rest of the stream cannot hold is not allocated, and no bits are
+    read into an image that could not be made (60000 x 60000 in a 54 byte file wrote to nil) }
+  var RowBytes: Int64 := ((Int64(Info.biWidth) * Info.biBitCount + 31) div 32) * 4;
+  if (Info.biWidth <= 0) or (Info.biHeight = 0) or (Info.biHeight = Low(Integer)) or
+    (RowBytes * Abs(Info.biHeight) > AStream.Size - (AStream.Position - MasksSize - SizeOf(Info) - SizeOf(FileHeader))) then
+    raise EInvalidGraphic.Create('The bitmap is larger than its file');
   FPixelFormat := if Info.biBitCount = 24 then pf24bit else pf32bit;
   FreeImage;
   FWidth := Info.biWidth;
   FHeight := Abs(Info.biHeight);
   Rebuild;
+  if FBits = nil then
+    raise EInvalidGraphic.Create('The bitmap could not be made');
   AStream.Position := AStream.Position - MasksSize - SizeOf(Info) - SizeOf(FileHeader) + FileHeader.bfOffBits;
   if Info.biHeight > 0 then
     AStream.ReadBuffer(FBits^, Stride * FHeight)
