@@ -1678,7 +1678,9 @@ begin
     WaitNamedPipeW(PWideChar(WideString(FFullName)), IPC_CONNECT_SLICE_MS);
 
     LHandle := CreateFileW(PWideChar(WideString(FFullName)), GENERIC_READ or GENERIC_WRITE,
-      0, nil, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, 0);
+      { 서버가 우리 신원을 볼 수는 있어도 우리 행세는 못 한다(기본은 SecurityImpersonation — 이름을 먼저 차지한
+        서비스 계정의 프로세스가 높은 권한의 클라이언트로 행세할 수 있다) }
+      0, nil, OPEN_EXISTING, FILE_FLAG_OVERLAPPED or SECURITY_SQOS_PRESENT or SECURITY_IDENTIFICATION, 0);
 
     if (LHandle <> INVALID_HANDLE_VALUE) then
     begin

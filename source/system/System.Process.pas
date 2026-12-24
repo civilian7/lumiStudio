@@ -1674,7 +1674,7 @@ begin
   try
     if not LGot then
     begin
-      TLog.Instance.Warn(SRes(@SProcessStdinLockTimeout, [FPid, FCmdLine]), LOG_TAG);
+      TLog.Instance.Warn(SRes(@SProcessStdinLockTimeout, [FPid, CmdLineLogLabel(FCmdLine)]), LOG_TAG);
     end;
 
     CloseIfOpen(FInWrite);
@@ -1762,7 +1762,7 @@ begin
       if not FErrTrimmed then
       begin
         FErrTrimmed := True;
-        TLog.Instance.Warn(SRes(@SProcessStderrOverflowTruncated, [FPid, FMaxBuffer, FCmdLine]), LOG_TAG);
+        TLog.Instance.Warn(SRes(@SProcessStderrOverflowTruncated, [FPid, FMaxBuffer, CmdLineLogLabel(FCmdLine)]), LOG_TAG);
       end;
     end;
   finally
@@ -2460,7 +2460,7 @@ begin
       // 주의: 늦게 온 응답이 다음 요청의 답 자리에 끼어들면 그때부터 모든 답이 한 칸씩 밀린다.
       //   조용히 틀린 값을 주는 고장이라 찾을 수가 없다 — 버리는 것이 유일하게 안전한 처리다.
       FBroken := True;
-      TLog.Instance.Warn(SRes(@SProcessUnresponsiveKilled, [FPid, LTimeout, FCmdLine]), LOG_TAG);
+      TLog.Instance.Warn(SRes(@SProcessUnresponsiveKilled, [FPid, LTimeout, CmdLineLogLabel(FCmdLine)]), LOG_TAG);
       Terminate;
       Exit(False);
     end;

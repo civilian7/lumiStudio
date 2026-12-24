@@ -192,7 +192,16 @@ begin
   except
     // 회전 실패는 무시(동시 액세스 등) — 다음 시도에서.
   end;
-  FStream := TFileStream.Create(FCurPath, fmCreate or fmShareDenyNone);
+  { 주의: 옮기지 못했으면(다른 프로그램이 파일을 열고 있다) <b>이어 쓴다</b> — fmCreate 는 그 파일을 비운다. }
+  if TFile.Exists(FCurPath) then
+  begin
+    FStream := TFileStream.Create(FCurPath, fmOpenWrite or fmShareDenyNone);
+    FStream.Seek(0, soEnd);
+  end
+  else
+  begin
+    FStream := TFileStream.Create(FCurPath, fmCreate or fmShareDenyNone);
+  end;
 end;
 
 procedure THttpAccessLog.FlushLocked;
