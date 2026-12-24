@@ -219,6 +219,8 @@ type
     procedure Downloads_IsTheDownloadsFolder;
     procedure ShellList_ZipIsAFile;
     procedure Dialog_DropsAFreedHostForm;
+    procedure Form_DropsAFreedPopupParent;
+    procedure PageControl_ToolbarItemDropsAFreedMenu;
     procedure Paint_AskedForWhilePaintingLetsTheRestRun;
   end;
 
@@ -1440,6 +1442,54 @@ begin
 end;
 
 { HostForm is borrowed: a dialog kept for the next time held the form after it was freed, and showed over it }
+{ a form whose PopupParent is freed kept its address: the next window made for it took its owner from an object
+  that was gone }
+procedure TControlsTests.Form_DropsAFreedPopupParent;
+begin
+  var Popup := TWinForm.CreateNew(nil);
+  try
+    var Parent := TWinForm.CreateNew(nil);
+    Popup.PopupParent := Parent;
+    Chk.IsTrue(Popup.PopupParent = Parent, 'set');
+    Parent.Free;
+    Chk.IsTrue(Popup.PopupParent = nil, 'dropped with the form');
+
+    { one taken off by hand is not told of this form's end, nor this form of its }
+    var Other := TWinForm.CreateNew(nil);
+    try
+      Popup.PopupParent := Other;
+      Popup.PopupParent := nil;
+    finally
+      Other.Free;
+    end;
+    Chk.IsTrue(Popup.PopupParent = nil, 'still none');
+  finally
+    Popup.Free;
+  end;
+end;
+
+{ a toolbar item's menu that is freed: the item kept it and a click opened a menu that was gone }
+procedure TControlsTests.PageControl_ToolbarItemDropsAFreedMenu;
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    var Pages := TPageControl.Create(Host);
+    Pages.Parent := Host;
+    var First := Pages.AddToolbarItem('A');
+    var Second := Pages.AddToolbarItem('B');
+    var Menu := TPopupMenu.Create(nil);
+    var Kept := TPopupMenu.Create(Host);
+    First.DropdownMenu := Menu;
+    Second.DropdownMenu := Kept;
+    Menu.Free;
+    Chk.IsTrue(First.DropdownMenu = nil, 'dropped with the menu');
+    Chk.IsTrue(Second.DropdownMenu = Kept, 'the other item keeps its own');
+  finally
+    { the page control goes before the menu it still names, and after one that is gone: neither is touched }
+    Host.Free;
+  end;
+end;
+
 procedure TControlsTests.Dialog_DropsAFreedHostForm;
 begin
   var Dialog := TDialog.CreateNew(nil);

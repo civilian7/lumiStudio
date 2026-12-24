@@ -20,6 +20,7 @@ uses
   StringsExtTests,
   UuidTests,
   TimerQueueTests,
+  AsyncLoaderTests,
   ManifestTests,
   TemplateTests,
   ContextRegistryTests,
