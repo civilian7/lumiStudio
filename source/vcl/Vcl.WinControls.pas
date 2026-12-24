@@ -329,6 +329,7 @@ type
     function GetAction: TBasicAction;
     procedure SetAction(AValue: TBasicAction);
     function GetActionLink: TBasicActionLink;
+    function GetClientOrigin: TPoint;
   public
     { Delphi's TControl members SC reaches on any control: an SC control's own,
       defaults on the platform's controls }
@@ -348,6 +349,8 @@ type
     { control <-> screen pixels (the window's DPI applied) }
     function ClientToScreen(const APoint: TPoint): TPoint;
     function ScreenToClient(const APoint: TPoint): TPoint;
+    { the client area's top left corner on the screen }
+    property ClientOrigin: TPoint read GetClientOrigin;
     { VCL: a client point in AParent's client coordinates (nil: the parent's) }
     function ClientToParent(const APoint: TPoint; AParent: Vcl.Base.Controls.TControl = nil): TPoint;
     function ParentToClient(const APoint: TPoint; AParent: Vcl.Base.Controls.TControl = nil): TPoint;
@@ -862,6 +865,11 @@ begin
   Result.Y := Round((Y + APoint.Y) * Scale);
   if Window.Handle <> 0 then
     Winapi.Windows.ClientToScreen(Window.Handle, Result);
+end;
+
+function TControlHelper.GetClientOrigin: TPoint;
+begin
+  Result := ClientToScreen(Point(0, 0));
 end;
 
 function TControlHelper.ClientToParent(const APoint: TPoint; AParent: Vcl.Base.Controls.TControl): TPoint;

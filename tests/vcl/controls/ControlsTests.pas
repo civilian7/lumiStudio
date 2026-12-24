@@ -323,6 +323,7 @@ begin
     var Frame: TRect;
     GetWindowRect(Host.Handle, Frame);
     var Origin := Host.ClientToScreen(Point(0, 0));
+    Chk.IsTrue(Host.ClientOrigin = Origin, 'ClientOrigin');
     var System_ := Origin.Y - Frame.Top > GetSystemMetrics(SM_CYCAPTION) div 2;
     var Own := Assigned(Host.TitleBar);
     Chk.IsTrue(System_ <> Own, Format('one title bar (Windows'' %s, its own %s)', [BoolToStr(System_, True), BoolToStr(Own, True)]));
