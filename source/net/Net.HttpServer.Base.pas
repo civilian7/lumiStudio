@@ -1089,6 +1089,10 @@ type
     FInputPaused: Boolean;
     FInputResuming: Boolean;
     FPendingInput: TBytes;
+    // FPendingInput 에서 아직 파싱하지 않은 첫 바이트 — 다시 멈출 때 남은 것을 복사하지 않고 여기만 옮긴다.
+    FPendingStart: Integer;
+    // _ResumeInput 이 먹이고 있는 버퍼(그 밖에는 nil)
+    FResumeSource: TBytes;
     // 응답 전송이 마지막으로 나아간 tick(0=보내는 중 아님). 읽지 않는 상대를 sweep 이 끊는 근거다.
     FSendProgressTick: Int64;
 
@@ -1538,6 +1542,7 @@ type
     FMaxHeaderCount: Integer;
     FMaxPipelinedResponses: Integer;
     FMaxCompressStreamSize: Int64;
+    FMaxCompressBodySize: Int64;
     FExposeErrorDetails: Boolean;
     FReqSweepTimer: PTimer;     // 데드라인 초과 연결 정리 sweep
 
@@ -1637,6 +1642,8 @@ type
     ///   큰 파일을 압축하면 그 크기만큼 메모리를 잡고 IO 스레드를 붙든다.
     /// </remarks>
     property MaxCompressStreamSize: Int64 read FMaxCompressStreamSize write FMaxCompressStreamSize;
+    /// <summary>메모리에 있는 본문을 압축하는 크기 상한(바이트, 0 = 없음). 기본 64MB — 넘으면 그대로 보낸다.</summary>
+    property MaxCompressBodySize: Int64 read FMaxCompressBodySize write FMaxCompressBodySize;
 
     /// <summary>처리하지 못한 예외의 메시지를 500 응답 본문에 싣는가. 기본 False.</summary>
     /// <remarks>
@@ -1891,9 +1898,23 @@ begin
     // 주의: 메시지 경계에서만 멈춘다 — 요청 도중에 멈추면 그 요청의 응답이 영영 나오지 않는다.
     if (LMax > 0) and FHttpParser.IsIdle and (_OutstandingResponses >= LMax) then
     begin
-      var LOld := Length(FPendingInput);
-      SetLength(FPendingInput, LOld + LLen);
-      Move(LBuf^, FPendingInput[LOld], LLen);
+      // 주의: 밀린 입력을 다시 먹이다 멈추면 남은 것을 <b>복사하지 않는다</b> — 같은 버퍼의 시작 자리만 옮긴다.
+      //   요청 하나마다 남은 전부(최대 4MB)를 새로 복사하면, 작은 요청 수만 개를 한꺼번에 보낸 상대가
+      //   요청 수 × 버퍼 크기만큼의 복사를 시킨다.
+      if (FResumeSource <> nil) and (FPendingInput = nil)
+        and (PByte(LBuf) >= PByte(@FResumeSource[0]))
+        and (PByte(LBuf) + LLen = PByte(@FResumeSource[0]) + Length(FResumeSource)) then
+      begin
+        FPendingInput := FResumeSource;
+        FPendingStart := PByte(LBuf) - PByte(@FResumeSource[0]);
+      end
+      else
+      begin
+        var LOld := Length(FPendingInput);
+        SetLength(FPendingInput, LOld + LLen);
+        Move(LBuf^, FPendingInput[LOld], LLen);
+      end;
+
       FInputPaused := True;
       Exit;
     end;
@@ -1916,6 +1937,13 @@ begin
   if not Result then
   begin
     Exit;
+  end;
+
+  // 이미 파싱한 앞부분은 버린다(받을 때마다 한 번 — 요청마다가 아니다)
+  if FPendingStart > 0 then
+  begin
+    FPendingInput := Copy(FPendingInput, FPendingStart, MaxInt);
+    FPendingStart := 0;
   end;
 
   var LOld := Length(FPendingInput);
@@ -1950,12 +1978,19 @@ begin
     FInputResuming := True;
     try
       LBytes := FPendingInput;
+      var LStart := FPendingStart;
       FPendingInput := nil;
+      FPendingStart := 0;
       FInputPaused := False;
 
-      if (Length(LBytes) > 0) then
+      if (Length(LBytes) > LStart) then
       begin
-        _FeedInput(@LBytes[0], Length(LBytes));
+        FResumeSource := LBytes;
+        try
+          _FeedInput(@LBytes[LStart], Length(LBytes) - LStart);
+        finally
+          FResumeSource := nil;
+        end;
       end;
     finally
       FInputResuming := False;
@@ -2294,6 +2329,7 @@ begin
   FMaxHeaderSize := 64 * 1024;                // 64KB(헤더 블록 상한)
   FMaxHeaderCount := 100;                     // 헤더 줄 수 상한
   FMaxPipelinedResponses := 16;               // 연결당 끝나지 않은 응답 상한
+  FMaxCompressBodySize := 64 * 1024 * 1024;   // 64MB(메모리 본문 압축 상한)
   FMaxCompressStreamSize := 1024 * 1024;      // 1MB(스트림·파일 압축 상한)
   FSendStallTimeoutMs := 60000;               // 60s 전송 정체 한도
   FMaxPostDataSize := 64 * 1024 * 1024;       // 64MB(본문 상한; 대용량 업로드는 명시 상향)
@@ -2662,6 +2698,7 @@ begin
     THttpConnection(LObj).ReleaseResponse;
     THttpConnection(LObj)._DropWaitingResponses;
     THttpConnection(LObj).FPendingInput := nil;
+    THttpConnection(LObj).FPendingStart := 0;
     THttpConnection(LObj).FInputPaused := False;
     AtomicExchange(THttpConnection(LObj).FSendProgressTick, 0);
 
@@ -4113,6 +4150,15 @@ begin
   if AIsStream and Assigned(FConnectionObj) and Assigned(FConnectionObj.FServer)
     and (FConnectionObj.FServer.FMaxCompressStreamSize > 0)
     and (ABodySize > FConnectionObj.FServer.FMaxCompressStreamSize) then
+  begin
+    Exit;
+  end;
+
+  { a body in memory has its own, higher limit (MaxCompressBodySize): there was none, and compressing one of
+    hundreds of megabytes holds the worker for seconds and a second copy of it }
+  if not AIsStream and Assigned(FConnectionObj) and Assigned(FConnectionObj.FServer)
+    and (FConnectionObj.FServer.FMaxCompressBodySize > 0)
+    and (ABodySize > FConnectionObj.FServer.FMaxCompressBodySize) then
   begin
     Exit;
   end;

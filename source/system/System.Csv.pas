@@ -412,6 +412,8 @@ begin
   end;
 
   FWriter := TStreamWriter.Create(FStream, AEncoding);
+  { 줄마다 내보내지 않는다(기본값은 줄마다 파일 쓰기 한 번) — 끝에서 Free 가 내보낸다 }
+  FWriter.AutoFlush := False;
 end;
 
 destructor TCsvWriter.Destroy;

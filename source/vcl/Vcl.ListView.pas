@@ -308,6 +308,8 @@ type
       "지금 1순위가 뭐냐"를 두 곳에서 답하게 되어 어긋난다. 0번이 1순위다. }
     FSortLevels: TArray<TListSortLevel>;
     FUpdateCount: Integer;
+    { 묶음(BeginUpdate) 안에서 항목이 늘거나 줄었다 — 맞추는 일은 EndUpdate 에서 한 번 }
+    FItemsStale: Boolean;
     FShowRowNumbers: Boolean;
     FViewStyle: TListViewStyle;
     { 그룹 머리글 — GroupColumn 이 -1 이 아니면 표시 행 목록을 따로 만든다.
@@ -1207,7 +1209,15 @@ begin
 
   if FUpdateCount = 0 then
   begin
-    UpdateLayout;
+    if FItemsStale then
+    begin
+      FItemsStale := False;
+      ItemsChanged(True);
+    end
+    else
+    begin
+      UpdateLayout;
+    end;
   end;
 end;
 
@@ -4166,6 +4176,14 @@ begin
 
   { 항목이 늘거나 줄거나 옮겨졌다 — 편집기 자리도, 고치던 항목이 남아 있는지도 알 수 없다 }
   EndItemEdit(False);
+
+  { 묶음 안에서는 표시만 해 두고 EndUpdate 에서 한 번 맞춘다. 선택이 없는 목록은 아래에서 항목 전체의 선택 표시를
+    훑으므로, 넣을 때마다 하면 2만 개를 넣는 데 0.9초가 걸렸다(항목 수의 제곱). }
+  if FUpdateCount > 0 then
+  begin
+    FItemsStale := True;
+    Exit;
+  end;
 
   { 주의: 현재 항목은 <b>번호</b>로 들고, 강조는 항목의 Selected 표시를 본다. 앞쪽 항목을 지우거나 끼우면 표시는 항목을
     따라가는데 번호는 그대로라, 강조는 C 에 있는데 Selected 는 D 를 돌려준다(앱의 「선택 항목 삭제」 가 D 를 지운다).

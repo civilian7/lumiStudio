@@ -1,0 +1,14 @@
+﻿package LazyUser;
+
+requires
+  rtl,
+  rtlwin,
+  vcl,
+  dataexport,
+  vclctrls,
+  vclgrid;
+
+contains
+  LazyUserUnit;
+
+end.

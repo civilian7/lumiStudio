@@ -378,6 +378,8 @@ type
     FItemTopsHeight: Integer;   // 이 캐시를 만들 때의 FItemHeight
     FItemTopsPPI: Integer;      // 이 캐시를 만들 때의 CurrentPPI
     FItemTopsValid: Boolean;
+    { 내용 크기를 아직 스크롤 쪽에 알리지 않았다 — 누적 높이를 다음에 짤 때 알린다(EnsureItemTops) }
+    FContentSizeStale: Boolean;
     FPrintRowsPerPage: Integer;   // PreparePrint 가 잰 값 — PrintPage 가 그대로 쓴다
     FShowCheckBoxes: Boolean;
     FShowCheckMarks: Boolean;
@@ -489,6 +491,7 @@ type
     function  DescLineCount(const ADesc: string): Integer;
     /// <summary>누적 높이 캐시를 쓸 수 있게 맞춥니다. 가상 모드면 False — 호출자는 누적 루프로 갑니다.</summary>
     function  EnsureItemTops: Boolean;
+    procedure PushContentSize;
     /// <summary>콘텐츠 Y 에 걸린 항목(캐시 이분 탐색). 항목 밖이면 -1.</summary>
     function  GetTopIndex: Integer;
     procedure SetTopIndex(AValue: Integer);
@@ -3919,6 +3922,11 @@ begin
   if FItemTopsValid and (Length(FItemTops) = LCount + 1) and
     (FItemTopsHeight = FItemHeight) and (FItemTopsPPI = CurrentPPI) then
   begin
+    if FContentSizeStale then
+    begin
+      PushContentSize;
+    end;
+
     Exit(True);
   end;
 
@@ -3940,6 +3948,27 @@ begin
   FItemTopsPPI := CurrentPPI;
   FItemTopsValid := True;
   Result := True;
+
+  if FContentSizeStale then
+  begin
+    PushContentSize;
+  end;
+end;
+
+procedure TCustomListBox.PushContentSize;
+begin
+  FContentSizeStale := False;
+
+  { 콘텐츠 크기는 베이스로 — SyncViewport 가 핸들/PPI/뷰포트를 처리한다.
+    핸들 없을 때 ClientWidth 접근은 핸들을 강제 생성 → 부모 미설정 시 "no parent window".
+    콘텐츠 폭은 Paint 에서 실제 ClientWidth 로 재설정되므로 핸들 없으면 0 으로 둔다. }
+  var LWidth := 0;
+  if HandleAllocated then
+  begin
+    LWidth := ClientWidth;
+  end;
+
+  SetContentSize(LWidth, FItemTops[High(FItemTops)]);
 end;
 
 function TCustomListBox.ItemIndexAtContentY(AContentY: Integer): Integer;
@@ -3992,20 +4021,17 @@ begin
     Exit;
   end;
 
-  { 배치가 바뀌었다는 통지다 — 누적 높이를 버리고 다시 잰다. }
+  { 배치가 바뀌었다는 통지다 — 누적 높이를 버린다. 다시 재는 것은 그 값을 처음 쓸 때다(그리기, 위치 찾기, 스크롤:
+    모두 EnsureItemTops 를 거친다). 여기서 바로 재면 항목을 하나 넣을 때마다 전체를 다시 더해, 8,000개를 넣는 데
+    3.6초가 걸렸다(항목 수의 제곱). }
   FItemTopsValid := False;
   FHasIconValid := False;
+  FContentSizeStale := True;
 
-  { 콘텐츠 크기는 베이스로 — SyncViewport 가 핸들/PPI/뷰포트를 처리한다.
-    핸들 없을 때 ClientWidth 접근은 핸들을 강제 생성 → 부모 미설정 시 "no parent window".
-    콘텐츠 폭은 Paint 에서 실제 ClientWidth 로 재설정되므로 핸들 없으면 0 으로 둔다. }
-  var LWidth := 0;
   if HandleAllocated then
   begin
-    LWidth := ClientWidth;
+    Invalidate;
   end;
-
-  SetContentSize(LWidth, GetContentHeight);
 end;
 
 procedure TCustomListBox.WMGetDlgCode(var AMsg: TWMGetDlgCode);

@@ -81,7 +81,7 @@ const
   ///   멤버를 추가하면 이 값도 같이 늘린다 — 구현부 <c>initialization</c> 의
   ///   <c>Assert</c> 가 안 맞으면 잡는다.
   /// </summary>
-  GRID_COLOR_COUNT = 22;
+  GRID_COLOR_COUNT = 23;
 
   /// <summary>채우기 핸들 한 변의 길이(96DPI 논리값). 실제 크기는 현재 DPI 로 스케일한다.</summary>
   FILL_HANDLE_SIZE_96 = 7;
@@ -1689,6 +1689,8 @@ type
     FGroupMarkerHint: THintWindow;   // 스크롤바 그룹 마커 툴팁(테마 힌트)
     { 잘린 글자 툴팁 — <b>셀 자리</b>에 띄운다(커서를 따라가지 않는다). }
     FCellHint: THintWindow;
+    { 풍선이 떠 있는 동안만 도는 타이머(Vcl.Timers.TTimer) — 표가 안 보이게 되면 감춘다 }
+    FCellHintWatch: TComponent;
     FCellHintText: string;
     FCellHintCol: Integer;
     FGroupMarkerHintText: string;      // 현재 표시 중인 마커 힌트(중복 표시 방지)
@@ -2337,6 +2339,7 @@ type
     procedure WMTimer(var Message: TWMTimer); message WM_TIMER;
     procedure CMDialogKey(var AMsg: TCMDialogKey); message CM_DIALOGKEY;
     procedure CMMouseLeave(var AMsg: TMessage); message CM_MOUSELEAVE;
+    procedure CellHintWatchTick(ASender: TObject);
     procedure WMIMEStartComposition(var Message: TMessage); message WM_IME_STARTCOMPOSITION;
     procedure WMIMEComposition(var Message: TMessage); message WM_IME_COMPOSITION;
     procedure WMIMEEndComposition(var Message: TMessage); message WM_IME_ENDCOMPOSITION;
@@ -4440,6 +4443,7 @@ uses
   Vcl.PopupControl,
   System.Settings,
   Vcl.Themes,
+  Vcl.Timers,
   System.Utils,
   Data.Export.Manager,
   { 공개 ExportToCSV/ExportToXlsx 가 보장하는 포맷의 강제 링크 —
@@ -11128,8 +11132,25 @@ begin
       ShowWindow(FCellHint.Handle, SW_HIDE);
     end;
 
+    if Assigned(FCellHintWatch) then
+    begin
+      Vcl.Timers.TTimer(FCellHintWatch).Enabled := False;
+    end;
+
     Exit;
   end;
+
+  { 주의: 풍선은 따로 뜬 창이라 표가 가려져도 남는다 — 마우스가 움직이지 않은 채 표가 든 쪽(탭)이 숨으면 떠날 때의
+    통지(CMMouseLeave)가 오지 않는다. 떠 있는 동안만 표가 보이는지 살핀다. }
+  if FCellHintWatch = nil then
+  begin
+    var LWatch := Vcl.Timers.TTimer.Create(Self);
+    LWatch.Interval := 200;
+    LWatch.OnTimer := CellHintWatchTick;
+    FCellHintWatch := LWatch;
+  end;
+
+  Vcl.Timers.TTimer(FCellHintWatch).Enabled := True;
 
   if FCellHint = nil then
   begin
@@ -11153,6 +11174,14 @@ begin
   OffsetRect(LRect, LTopLeft.X, LTopLeft.Y);
 
   FCellHint.ActivateHint(LRect, AText);
+end;
+
+procedure TCustomGrid.CellHintWatchTick(ASender: TObject);
+begin
+  if not Showing then
+  begin
+    ShowCellHintAt(-1, -1, '');
+  end;
 end;
 
 function TCustomGrid.TruncatedCellHint(ACol, ARow: Integer): string;
@@ -16677,6 +16706,9 @@ var
   LNewRow, LNewCol, LRowCount: Integer;
   LShift, LCtrl: Boolean;
 begin
+  { 글쇠로 고치거나 옮기면 풍선은 걷는다(마우스가 다시 움직이면 다시 뜬다) }
+  ShowCellHintAt(-1, -1, '');
+
   if FEditing then
   begin
     inherited;
@@ -22031,6 +22063,8 @@ procedure TCustomGrid.SetCell(ACol, ARow: Integer; const AValue: string);
 var
   LRow: TRowData;
 begin
+  { 값이 바뀌면 옛 값의 풍선은 틀린 말이다 }
+  ShowCellHintAt(-1, -1, '');
   DataChanged;
 
   if FDataMode = gdmVirtual then
@@ -22480,6 +22514,12 @@ procedure TCustomGrid.SetTopRow(AValue: Integer);
 var
   LMax, LRowCount, LY, LAvailH: Integer;
 begin
+  { 스크롤하면 풍선이 가리키던 칸이 그 자리에 없다 }
+  if AValue <> FTopRow then
+  begin
+    ShowCellHintAt(-1, -1, '');
+  end;
+
   LRowCount := GetRowCount;
 
   { 고정 행 아래로는 내려가지 않는다 — 고정 행은 스크롤 영역에 두 번 그려질 수 없다. }

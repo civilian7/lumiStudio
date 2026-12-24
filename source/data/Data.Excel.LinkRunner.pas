@@ -36,6 +36,7 @@ type
     class procedure EnsureCumulativeColumns(AProvider: IDatabaseProvider; const ATableName: string); static;
     class procedure EnsureQuarantineTable(AProvider: IDatabaseProvider; const ATableName: string); static;
     class function  QuoteIdent(AProvider: IDatabaseProvider; const AName: string): string; static;
+    class function  QuoteText(AProvider: IDatabaseProvider; const AValue: string): string; static;
   public
     /// <summary>
     ///   Excel 파일에서 한 시트의 헤더 + 데이터 행 추출.
@@ -314,6 +315,16 @@ begin
     Result := '"' + AName + '"';
 end;
 
+{ a text literal as the database reads one: QuotedStr only doubles the quote, and MySQL takes a backslash as an escape -
+  a cell of the sheet ending in one closed the literal early }
+class function TExcelLinkRunner.QuoteText(AProvider: IDatabaseProvider; const AValue: string): string;
+begin
+  if AProvider <> nil then
+    Result := AProvider.Dialect.QuoteLiteral(AValue)
+  else
+    Result := QuotedStr(AValue);
+end;
+
 class procedure TExcelLinkRunner.EnsureCumulativeColumns(AProvider: IDatabaseProvider; const ATableName: string);
 var
   LCols: TArray<TNavColumnInfo>;
@@ -506,8 +517,8 @@ begin
             LSQL := Format(
               'INSERT INTO %s (_at, _source_file, _reason, _row_data) VALUES (%s, %s, %s, %s)',
               [QuoteIdent(AProvider, '_quarantine_' + ASheet.TableName),
-               QuotedStr(LImportedAt), QuotedStr(LSourceFile),
-               QuotedStr(LReasons.ToString), QuotedStr(LRowJson.ToString)]);
+               QuoteText(AProvider, LImportedAt), QuoteText(AProvider, LSourceFile),
+               QuoteText(AProvider, LReasons.ToString), QuoteText(AProvider, LRowJson.ToString)]);
             try
               AProvider.Connection.Execute(LSQL);
             except
@@ -549,7 +560,7 @@ begin
             LValues.Append(', ');
 
           if (J <= High(LRow)) and (LRow[J] <> '') then
-            LValues.Append(QuotedStr(LRow[J]))
+            LValues.Append(QuoteText(AProvider, LRow[J]))
           else
             LValues.Append('NULL');
         end;
@@ -557,9 +568,9 @@ begin
         if LHasCumulative then
         begin
           LValues.Append(', ');
-          LValues.Append(QuotedStr(LImportedAt) + ', ');
-          LValues.Append(QuotedStr(LSourceFile) + ', ');
-          LValues.Append(QuotedStr(LSourceTag));
+          LValues.Append(QuoteText(AProvider, LImportedAt) + ', ');
+          LValues.Append(QuoteText(AProvider, LSourceFile) + ', ');
+          LValues.Append(QuoteText(AProvider, LSourceTag));
         end;
 
         LValues.Append(')');
@@ -581,6 +592,13 @@ begin
 
     Result.Success := Result.RowsInserted > 0;
     Result.Quarantined := LRejected.ToArray;
+
+    { 주의: 교체인데 한 행도 못 넣었으면 되돌린다(아래 finally) — 그대로 커밋하면 비운 표만 남는다. }
+    if LInTransaction and (ALink.Policy = elpReplace) and (Result.RowsInserted = 0) and (Result.RowsRejected > 0) then
+    begin
+      Result.ErrorMessage := 'Replace: no row could be inserted, the table is left as it was';
+      Exit;
+    end;
 
     if LInTransaction then
     begin
@@ -647,20 +665,6 @@ begin
     EnsureCumulativeColumns(AProvider, ASheet.TableName);
   EnsureQuarantineTable(AProvider, ASheet.TableName);
 
-  if ALink.Policy = elpReplace then
-  begin
-    try
-      AProvider.Connection.Execute(
-        'DELETE FROM ' + QuoteIdent(AProvider, ASheet.TableName));
-    except
-      on E: Exception do
-      begin
-        Result.ErrorMessage := 'Replace 실패: ' + E.Message;
-        Exit;
-      end;
-    end;
-  end;
-
   if not FileExists(ALink.ExcelPath) then
   begin
     Result.ErrorMessage := '파일 없음: ' + ALink.ExcelPath;
@@ -709,6 +713,11 @@ begin
     AProvider.Connection.BeginTransaction;
     LBatchCount := 0;
     try
+      { 주의: 교체는 파일·시트를 다 확인한 뒤, 트랜잭션 안에서 비운다 — 먼저 비우면 엑셀 파일이 옮겨졌거나 시트 이름이
+        바뀐 것만으로 표가 빈 채 "파일 없음"으로 끝났다. }
+      if ALink.Policy = elpReplace then
+        AProvider.Connection.Execute('DELETE FROM ' + QuoteIdent(AProvider, ASheet.TableName));
+
       for var R := LHr + 1 to LRowCount do
       begin
         SetLength(LRow, LColCount);
@@ -756,9 +765,9 @@ begin
               AProvider.Connection.Execute(Format(
                 'INSERT INTO %s (_at, _source_file, _reason, _row_data) VALUES (%s, %s, %s, %s)',
                 [QuoteIdent(AProvider, '_quarantine_' + ASheet.TableName),
-                 QuotedStr(LImportedAt), QuotedStr(LSourceFile),
-                 QuotedStr(LReasons.ToString),
-                 QuotedStr(string.Join(#9, LRow))]));
+                 QuoteText(AProvider, LImportedAt), QuoteText(AProvider, LSourceFile),
+                 QuoteText(AProvider, LReasons.ToString),
+                 QuoteText(AProvider, string.Join(#9, LRow))]));
             except
               on E: Exception do
                 ODS(llError, '[ExcelLinkRunner] quarantine INSERT (raw row) failed: %s', [E.Message]);
@@ -794,13 +803,13 @@ begin
               LValues.Append(', ');
 
             if (J <= High(LRow)) and (LRow[J] <> '') then
-              LValues.Append(QuotedStr(LRow[J]))
+              LValues.Append(QuoteText(AProvider, LRow[J]))
             else
               LValues.Append('NULL');
           end;
 
           if LHasCumulative then
-            LValues.Append(', ' + QuotedStr(LImportedAt) + ', ' + QuotedStr(LSourceFile) + ', ' + QuotedStr(LSourceTag));
+            LValues.Append(', ' + QuoteText(AProvider, LImportedAt) + ', ' + QuoteText(AProvider, LSourceFile) + ', ' + QuoteText(AProvider, LSourceTag));
 
           LValues.Append(')');
 

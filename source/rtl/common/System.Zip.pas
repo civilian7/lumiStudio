@@ -976,6 +976,16 @@ begin
   end;
 
   FStream.Seek(GetU16(LLocal, 26) + GetU16(LLocal, 28), soCurrent);
+  { the sizes are what the archive says: not more packed bytes than the file has left, and not more unpacked than
+    deflate can make of them (1032 to 1) - a few hundred crafted bytes asked for 4 GB before anything was read }
+  if (Int64(LHeader.CompressedSize) > FStream.Size - FStream.Position) or
+    ((LHeader.CompressionMethod = Ord(zcDeflate)) and
+     (Int64(LHeader.UncompressedSize) > Int64(LHeader.CompressedSize) * 1032 + 64)) or
+    ((LHeader.CompressionMethod = Ord(zcStored)) and (LHeader.UncompressedSize <> LHeader.CompressedSize)) then
+  begin
+    raise EZipException.Create(SZipBroken);
+  end;
+
   var LPacked := ReadExact(FStream, LHeader.CompressedSize);
   if LHeader.CompressionMethod = Ord(zcStored) then
   begin

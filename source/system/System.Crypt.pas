@@ -230,6 +230,9 @@ const
   BCRYPT_USE_SYSTEM_PREFERRED_RNG = $00000002;
   BCRYPT_AUTH_MODE_CHAIN_CALLS_FLAG = $00000001;
   BCRYPT_INIT_AUTH_MODE_INFO_VERSION = 1;
+  { 저장된 값(암호문 머리, 해시 문자열)이 말하는 PBKDF2 반복 횟수의 상한 — 그 값은 남이 만든 것일 수 있고, 태그·해시를
+    확인하기 전에 그만큼 돈다($7FFFFFFF 이면 멈춘 것과 같다). }
+  MaxStoredIterations = 10000000;
 
 type
   BCRYPT_AUTHENTICATED_CIPHER_MODE_INFO = record
@@ -428,6 +431,8 @@ begin
     raise ECryptError.Create(SRes(@SInvalidCiphertextHeaderNotSCC1));
 
   Move(ABlob[4], LIt, 4);
+  if (LIt = 0) or (LIt > MaxStoredIterations) then
+    raise ECryptError.Create(SRes(@SInvalidCiphertextHeaderNotSCC1));
   SetLength(LSalt, 16);  Move(ABlob[8], LSalt[0], 16);
   SetLength(LNonce, 12); Move(ABlob[24], LNonce[0], 12);
   SetLength(LTag, 16);   Move(ABlob[36], LTag[0], 16);
@@ -722,7 +727,8 @@ begin
   end;
 
   var LIterations: Integer;
-  if not TryStrToInt(Copy(LParts[0], 3, MaxInt), LIterations) or (LIterations <= 0) then
+  if not TryStrToInt(Copy(LParts[0], 3, MaxInt), LIterations) or (LIterations <= 0) or
+    (LIterations > MaxStoredIterations) then
   begin
     Exit;
   end;

@@ -72,7 +72,8 @@ uses
   System.IOUtils,
   System.StrUtils,
   System.Math,
-  Data.Sql.QueryResult;
+  Data.Sql.QueryResult,
+  Data.Excel.Analyzer;
 {$ENDREGION}
 
 {$REGION 'TWorkbookDiff'}
@@ -113,13 +114,8 @@ end;
 {$REGION 'TExcelDiffer'}
 class function TExcelDiffer.ReadCellAsString(ASheet: HXlsxSheet;
   ARow, ACol: Integer): string;
-var
-  LBuf: array[0..4095] of WideChar;
 begin
-  if XLSX_GetCellAsString(ASheet, ARow, ACol, LBuf, Length(LBuf)) = XLSX_OK then
-    Result := WideString(PWideChar(@LBuf[0]))
-  else
-    Result := '';
+  Result := TExcelAnalyzer.ReadCellAsString(ASheet, ARow, ACol);
 end;
 
 class procedure TExcelDiffer.DiffSheet(AProvider: IDatabaseProvider;

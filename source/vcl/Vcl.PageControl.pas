@@ -468,6 +468,7 @@ type
     procedure SetIconText(const AValue: string);
     procedure SetKind(AValue: TToolbarItemKind);
     procedure SetVisible(AValue: Boolean);
+    procedure SetDropdownMenu(AValue: TPopupMenu);
     function  GetAction: TBasicAction;
     procedure SetAction(AValue: TBasicAction);
     procedure ActionChanged;
@@ -495,7 +496,7 @@ type
     /// <summary>
     ///   <c>tikDropdown</c> 아이템을 눌렀을 때 펼칠 메뉴. 지정하지 않으면 화살표만 그려집니다.
     /// </summary>
-    property DropdownMenu: TPopupMenu read FDropdownMenu write FDropdownMenu;
+    property DropdownMenu: TPopupMenu read FDropdownMenu write SetDropdownMenu;
     /// <summary>False 면 회색으로 그려지고 눌리지 않습니다.</summary>
     property Enabled: Boolean read FEnabled write SetEnabled default True;
     /// <summary>
@@ -1921,6 +1922,16 @@ begin
   end;
 end;
 
+{ 빌려 쓰는 메뉴: 해제되면 도구모음이 통지를 받아 놓는다(TPageControl.Notification) }
+procedure TToolbarItem.SetDropdownMenu(AValue: TPopupMenu);
+begin
+  FDropdownMenu := AValue;
+  if Assigned(AValue) and Assigned(Collection) and (Collection.Owner is TComponent) then
+  begin
+    AValue.FreeNotification(TComponent(Collection.Owner));
+  end;
+end;
+
 procedure TToolbarItem.SetVisible(AValue: Boolean);
 begin
   if FVisible <> AValue then
@@ -2732,7 +2743,8 @@ begin
   FContextMenu.Free;
   FTabListMenu.Free;
   FTabOptions.Free;
-  FToolbarItems.Free;
+  { nil 로: 뒤따르는 자식 해제 통지(Notification)가 이 목록을 본다 }
+  FreeAndNil(FToolbarItems);
   { TabSheet 들은 VCL Owner=Self 가 inherited 단계에서 free 한다. 이중 free 방지를
     위해 OwnsObjects=False 로 전환.
     FTabs 해제는 반드시 inherited 이후에 — inherited 의 자식 컨트롤 파괴가
@@ -3514,6 +3526,17 @@ begin
   if Assigned(FImagesLink) then
   begin
     FImagesLink.HandleNotification(AComponent, AOperation);
+  end;
+
+  if (AOperation = opRemove) and Assigned(FToolbarItems) then
+  begin
+    for var I := 0 to FToolbarItems.Count - 1 do
+    begin
+      if FToolbarItems[I].FDropdownMenu = AComponent then
+      begin
+        FToolbarItems[I].FDropdownMenu := nil;
+      end;
+    end;
   end;
 
   { 주의: 탭 줄에 얹은 컨트롤이 밖에서 해제되면 <b>참조를 놓는다</b> — 안 놓으면 다음 배치에서

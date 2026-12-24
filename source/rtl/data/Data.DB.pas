@@ -9966,14 +9966,13 @@ begin
 end;
 
 function TFields.FindField(const Value: String): TField;
-var S : String;
-    I : longint;
+var I : longint;
 begin
-  S:=UpperCase(Value);
+  { no copy of each name in capitals: this is under every FieldByName, per value per row in a report or an export }
   For I:=0 To FFieldList.Count-1 do
   begin
     Result:=TField(FFieldList[I]);
-    if S=UpperCase(Result.FieldName) then
+    if SameText(Value,Result.FieldName) then
     begin
       {$ifdef dsdebug}
       Writeln ('Found field ',Value);

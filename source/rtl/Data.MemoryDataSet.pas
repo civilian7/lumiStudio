@@ -641,6 +641,8 @@ type
     function  UnpackVariantValues(const AValues: Variant): TArray<Variant>;
     procedure RebuildVisibleAfterAppend(ARawRowIdx: Integer);
     procedure ApplyFilter;
+    { a TFilterExpr (the type is the implementation's) }
+    function CreateFilterExpr(const AText: string): TObject;
     procedure ApplySort;
     procedure ResetVisible;
     // MasterFields(세미콜론 구분) 각 이름을 디테일 스키마(FSchema)에서 찾아 인덱스 배열로 변환한다.
@@ -5694,6 +5696,52 @@ begin
 
           // 정렬/필터/마스터필터/Range 활성 시 위치 재계산 + 커서가 행을 따라감
           //   (FMasterFilterActive/FRangeActive 누락 시 편집으로 매칭 밖이 된 행이 뷰에 잔존)
+          // 정렬만 걸려 있고 정렬 키 값이 그대로면 행의 자리도 그대로다 — 뷰를 다시 짓지 않는다
+          //   (행마다 정렬 전체를 다시 하면 정렬된 데이터셋을 돌며 고치는 일이 행 수의 제곱이 된다).
+          // Filter 글만 걸려 있으면(OnFilterRecord 없음) 고친 행 하나만 다시 본다 — 그대로 맞으면 자리 그대로,
+          //   벗어났으면 그 행만 뷰에서 뺀다. 전에는 행마다 전체를 다시 걸렀다.
+          var LTextFilter := Filtered and not Assigned(OnFilterRecord) and (Trim(Filter) <> '');
+          var LPlaceKept := ((Length(FSortKeys) > 0) or LTextFilter)
+            and (LTextFilter or not Filtered) and not Assigned(OnFilterRecord) and (FStatusFilter = [])
+            and not FMasterFilterActive and not FRangeActive;
+          var LLeftView := False;
+          if LPlaceKept then
+          begin
+            for var K := 0 to High(FSortKeys) do
+            begin
+              var LKeyField := FSortKeys[K].FieldIdx;
+              if CompareCellToValue(LKeyField, LOldRow[LKeyField], LCopy[LKeyField], False) <> 0 then
+              begin
+                LPlaceKept := False;
+                Break;
+              end;
+            end;
+          end;
+
+          if LPlaceKept and LTextFilter then
+          begin
+            var LFilterExpr := TFilterExpr(CreateFilterExpr(Trim(Filter)));
+            try
+              LLeftView := not LFilterExpr.Evaluate(FStore, LRawIdx);
+            finally
+              LFilterExpr.Free;
+            end;
+          end;
+
+          if LPlaceKept and LLeftView then
+          begin
+            FVisible.Delete(FCurrentRecord);
+            if FCurrentRecord >= FVisible.Count then
+            begin
+              FCurrentRecord := FVisible.Count - 1;
+            end;
+          end
+          else
+          if LPlaceKept then
+          begin
+            { 자리 그대로 }
+          end
+          else
           if (Length(FSortKeys) > 0) or Filtered or (FStatusFilter <> [])
              or FMasterFilterActive or FRangeActive then
           begin
@@ -7477,6 +7525,27 @@ begin
   end;
 end;
 
+{ Filter 글의 식 — ApplyFilter 와 편집 뒤 한 행만 다시 보는 InternalPost 가 같이 쓴다 }
+function TCustomMemoryDataSet.CreateFilterExpr(const AText: string): TObject;
+begin
+  Result := TFilterExpr.Create(AText, FilterOptions,
+    function(AName: string): Integer
+    begin
+      Result := FindFieldIndex(AName);
+    end,
+    function(AIdx: Integer): TFieldType
+    begin
+      if (AIdx >= 0) and (AIdx < Length(FSchema)) then
+      begin
+        Result := FSchema[AIdx].DataType;
+      end
+      else
+      begin
+        Result := ftUnknown;
+      end;
+    end);
+end;
+
 procedure TCustomMemoryDataSet.ApplyFilter;
 var
   LRawIdx: Integer;
@@ -7511,22 +7580,7 @@ begin
   LExpr := nil;
   if LText <> '' then
   begin
-    LExpr := TFilterExpr.Create(LText, FilterOptions,
-      function(AName: string): Integer
-      begin
-        Result := FindFieldIndex(AName);
-      end,
-      function(AIdx: Integer): TFieldType
-      begin
-        if (AIdx >= 0) and (AIdx < Length(FSchema)) then
-        begin
-          Result := FSchema[AIdx].DataType;
-        end
-        else
-        begin
-          Result := ftUnknown;
-        end;
-      end);
+    LExpr := TFilterExpr(CreateFilterExpr(LText));
   end;
 
   try
@@ -9267,6 +9321,9 @@ begin
   if XML_NodeValid(LRowsNode) <> 0 then
   begin
     var LRowNode := XML_FirstChild(LRowsNode);
+    { 묶음으로 넣는다 — 필터가 켜진 데이터셋은 행마다 보기를 다시 지어, 읽는 시간이 행 수의 제곱이 된다 }
+    BeginAppendBatch;
+    try
     while XML_NodeValid(LRowNode) <> 0 do
     begin
       if (XML_NodeType(LRowNode) = XML_NODE_ELEMENT) and SameText(XmlNodeName(LRowNode), 'row') then
@@ -9323,6 +9380,9 @@ begin
       end;
 
       LRowNode := XML_NextSibling(LRowNode);
+    end;
+    finally
+      EndAppendBatch;
     end;
   end;
 end;
@@ -9596,16 +9656,22 @@ begin
 
   // rows — [{"field":value,...}...] 순회 → AppendRow (열지 않은 채로 둠)
   var LRowsArr := ARoot.A['rows'];
-  for var R := 0 to LRowsArr.Count - 1 do
-  begin
-    var LRowObj := LRowsArr.O[R];
-    var LRow := MakeDefaultRow;
-    for var F := 0 to High(FSchema) do
+  { 묶음으로 넣는다 — 필터가 켜진 데이터셋은 행마다 보기를 다시 지어, 읽는 시간이 행 수의 제곱이 된다 }
+  BeginAppendBatch;
+  try
+    for var R := 0 to LRowsArr.Count - 1 do
     begin
-      LRow[F] := ParseJsonCellValue(LRowObj, FSchema[F].Name, SchemaTypeClass(FSchema[F].DataType));
-    end;
+      var LRowObj := LRowsArr.O[R];
+      var LRow := MakeDefaultRow;
+      for var F := 0 to High(FSchema) do
+      begin
+        LRow[F] := ParseJsonCellValue(LRowObj, FSchema[F].Name, SchemaTypeClass(FSchema[F].DataType));
+      end;
 
-    AppendRow(LRow);
+      AppendRow(LRow);
+    end;
+  finally
+    EndAppendBatch;
   end;
 end;
 
@@ -9963,6 +10029,9 @@ begin
       end;
     end;
 
+    { 묶음으로 넣는다 — 필터가 켜진 데이터셋은 행마다 보기를 다시 지어, 읽는 시간이 행 수의 제곱이 된다 }
+    BeginAppendBatch;
+    try
     for var R := 1 to High(LRows) do
     begin
       var LDataRow := LRows[R];
@@ -9991,6 +10060,9 @@ begin
       end;
 
       AppendRow(LRow);
+    end;
+    finally
+      EndAppendBatch;
     end;
 
     FStore.TrimExcess;   // 적재 완료 — 기하 성장 초과 용량 회수

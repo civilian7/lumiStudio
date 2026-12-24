@@ -369,7 +369,12 @@ type
     FFocused: TControl;
     FHover: TControl;
     FCapture: TControl;
+    { the control an input message is being given to: nil when it is freed meanwhile (by its own handler) }
+    FInputTarget: TControl;
     FPaintPosted: Boolean;
+    { a paint asked for while this one draws (see RequestPaint) }
+    FRendering: Boolean;
+    FPaintDeferred: Boolean;
     FTrackingLeave: Boolean;
     FDesigner: TDesigner;
     { the overlay layer: controls drawn over the tree, outside it (see AddOverlay) }
@@ -438,6 +443,8 @@ const
     taken by a handler of its own never reaches the platform (SC's start-up message on WM_APP + 1 swallowed every
     repaint of an SC form: a dialog's list chose a row and never showed it) }
   WM_UI_PAINT = WM_APP + 1;
+  { the timer of a paint asked for while painting (TWinControl.RequestPaint) }
+  DeferredPaintTimer = $7F51;
 
   crDefault = TCursor(0); crNone = TCursor(-1); crArrow = TCursor(-2); crCross = TCursor(-3);
   crIBeam = TCursor(-4); crSizeNESW = TCursor(-6); crSizeNS = TCursor(-7); crSizeNWSE = TCursor(-8);
@@ -584,6 +591,7 @@ begin
       if W.FFocused = Self then W.FFocused := nil;
       if W.FHover = Self then W.FHover := nil;
       if W.FCapture = Self then W.FCapture := nil;
+      if W.FInputTarget = Self then W.FInputTarget := nil;
     end
     else if Assigned(GWinControls) then
       { freed out of any window (taken out first, then freed): any window may still name it }
@@ -593,6 +601,7 @@ begin
         if W.FFocused = Self then W.FFocused := nil;
         if W.FHover = Self then W.FHover := nil;
         if W.FCapture = Self then W.FCapture := nil;
+        if W.FInputTarget = Self then W.FInputTarget := nil;
       end;
     if Assigned(FAutomationProvider) and Assigned(AutomationNotify) then
       AutomationNotify(Self, anGone);
@@ -749,6 +758,11 @@ procedure TControl.SetBounds(ALeft, ATop, AWidth, AHeight: Single);
 begin
   var Resized := (AWidth <> FWidth) or (AHeight <> FHeight);
   var WasMoved := (ALeft <> FLeft) or (ATop <> FTop);
+  { the same place and size: nothing to lay out (Delphi's does nothing either). A layout that sets every control
+    to where it already is went through the whole tree under each one - a millisecond a call in a window of
+    some thousand controls. }
+  if not Resized and not WasMoved then
+    Exit;
   UILock;
   try
     FLeft := ALeft;
@@ -1770,6 +1784,20 @@ begin
   try
     if FPaintPosted or (FHandle = 0) then
       Exit;
+    { Asked for by the paint itself (a control that animates asks for its next frame as it draws this one; a
+      parent that places its children while it paints): on a timer, not posted. A posted message comes before
+      input and before every timer, so such a control kept the queue from ever being empty - no key, no click,
+      no timer, and Application.ProcessMessages did not return. The timer is the lowest of them: the rest is
+      served first, and the frames come as fast as the display shows them. }
+    if FRendering and (GetWindowThreadProcessId(FHandle, nil) = GetCurrentThreadId) then
+    begin
+      if not FPaintDeferred then
+      begin
+        FPaintDeferred := True;
+        SetTimer(FHandle, DeferredPaintTimer, 1, nil);
+      end;
+      Exit;
+    end;
     FPaintPosted := True;
   finally
     UIUnlock;
@@ -1859,7 +1887,10 @@ procedure TWinControl.Render;
       for I := 0 to C.FChildren.Count - 1 do
       begin
         K := TControl(C.FChildren[I]);
-        if K.FVisible then
+        { one wholly outside its parent is clipped away to nothing (a long list in a scroll box: most of it) -
+          it and what is in it are not walked }
+        if K.FVisible and (K.FLeft < C.FWidth) and (K.FTop < C.FHeight) and (K.FLeft + K.FWidth > 0) and
+          (K.FTop + K.FHeight > 0) then
           PaintTree(K, X + K.FLeft, Y + K.FTop, ADesigner);
       end;
       if C.FChildren.Count > 0 then
@@ -1920,6 +1951,13 @@ begin
   UILock;
   try
     FPaintPosted := False;
+    { this paint is the one that was waited for (and a window made again lost its timer) }
+    if FPaintDeferred then
+    begin
+      FPaintDeferred := False;
+      KillTimer(FHandle, DeferredPaintTimer);
+    end;
+    FRendering := True;
     FTarget.BeginDraw;
     try
       PaintTree(Self, 0, 0, FDesigner);
@@ -1948,6 +1986,7 @@ begin
         FDesigner.PaintOverlay(Self, FCanvas);
       end;
     finally
+      FRendering := False;
       HR := FTarget.EndDraw(nil, nil);
     end;
   finally
@@ -2238,9 +2277,13 @@ begin
           if (Button = mbLeft) and C.FocusOnClick and C.CanFocus then C.SetFocus;
           FCapture := C;
           SetCapture(FHandle);
+          { a handler may free the control it is called for (an editor that closes itself): then no more of it }
+          FInputTarget := C;
           if Assigned(C.FOnMouseDown) then
             C.FOnMouseDown(C, Button, ShiftState, LX, LY);
-          C.MouseButtonDown(Button, LX, LY, ShiftState);
+          if FInputTarget = C then
+            C.MouseButtonDown(Button, LX, LY, ShiftState);
+          FInputTarget := nil;
         end;
       end;
     WM_LBUTTONUP, WM_RBUTTONUP, WM_MBUTTONUP:
@@ -2256,9 +2299,12 @@ begin
         end;
         if C.FEnabled then
         begin
+          FInputTarget := C;
           if Assigned(C.FOnMouseUp) then
             C.FOnMouseUp(C, Button, ShiftState, LX, LY);
-          C.MouseButtonUp(Button, LX, LY, ShiftState);
+          if FInputTarget = C then
+            C.MouseButtonUp(Button, LX, LY, ShiftState);
+          FInputTarget := nil;
         end;
         { WM_CONTEXTMENU follows a right button up from DefWindowProc }
         if Button = mbRight then
@@ -2301,9 +2347,11 @@ begin
         begin
           if Assigned(FHover) then
           begin
+            { each step only while it is still there: leaving may free it (a popup that closes) }
             FHover.MouseLeave;
-            FHover.Changed;   { :hover }
-            if Assigned(FHover.FOnMouseLeave) then
+            if Assigned(FHover) then
+              FHover.Changed;   { :hover }
+            if Assigned(FHover) and Assigned(FHover.FOnMouseLeave) then
               FHover.FOnMouseLeave(FHover);
           end;
           FHover := C;
@@ -2415,11 +2463,15 @@ begin
       else if Assigned(FFocused) and not FFocused.KeyMessage(AMsg, AWParam, ALParam) then
       begin
         { a control that handles the key sets it to 0 }
+        { the key belongs to the control that had the focus when it came: a handler that moves the focus on (Enter to
+          the next field) or frees the control (an editor closing itself) ends it there - the next control got the same
+          key, or nil was called }
         var Key := Word(AWParam);
-        if Assigned(FFocused.FOnKeyDown) then
-          FFocused.FOnKeyDown(FFocused, Key, ShiftState);
-        if Key <> 0 then
-          FFocused.KeyDown(Key, ShiftState);
+        var KeyTarget := FFocused;
+        if Assigned(KeyTarget.FOnKeyDown) then
+          KeyTarget.FOnKeyDown(KeyTarget, Key, ShiftState);
+        if (Key <> 0) and (FFocused = KeyTarget) then
+          KeyTarget.KeyDown(Key, ShiftState);
       end;
     end;
     WM_SYSKEYDOWN:
@@ -2430,10 +2482,11 @@ begin
       if Assigned(FFocused) and not FFocused.KeyMessage(AMsg, AWParam, ALParam) then
       begin
         var Key := Word(AWParam);
-        if Assigned(FFocused.FOnKeyUp) then
-          FFocused.FOnKeyUp(FFocused, Key, ShiftState);
-        if Key <> 0 then
-          FFocused.KeyUp(Key, ShiftState);
+        var KeyTarget := FFocused;
+        if Assigned(KeyTarget.FOnKeyUp) then
+          KeyTarget.FOnKeyUp(KeyTarget, Key, ShiftState);
+        if (Key <> 0) and (FFocused = KeyTarget) then
+          KeyTarget.KeyUp(Key, ShiftState);
       end;
     WM_CHAR:
       { a control that takes raw key messages (an SC one) gets every character, the control ones too: its
@@ -2441,10 +2494,11 @@ begin
       if Assigned(FFocused) and not FFocused.KeyMessage(AMsg, AWParam, ALParam) and (AWParam >= 32) then
       begin
         var Pressed := Char(WideChar(AWParam));
-        if Assigned(FFocused.FOnKeyPress) then
-          FFocused.FOnKeyPress(FFocused, Pressed);
-        if Pressed <> #0 then
-          FFocused.KeyChar(WideChar(Pressed));
+        var KeyTarget := FFocused;
+        if Assigned(KeyTarget.FOnKeyPress) then
+          KeyTarget.FOnKeyPress(KeyTarget, Pressed);
+        if (Pressed <> #0) and (FFocused = KeyTarget) then
+          KeyTarget.KeyChar(WideChar(Pressed));
       end;
     WM_IME_STARTCOMPOSITION, WM_IME_COMPOSITION, WM_IME_ENDCOMPOSITION:
       { the focused control without a window of its own composes in place (SC's edits, the code editor):
@@ -2453,6 +2507,13 @@ begin
         WM_CHAR by the window's default }
       AHandled := Assigned(FFocused) and (FFocused <> Self) and FFocused.ImeMessage(AMsg, AWParam, ALParam, Result);
     WM_TIMER:
+      if AWParam = DeferredPaintTimer then
+      begin
+        KillTimer(FHandle, DeferredPaintTimer);
+        FPaintDeferred := False;
+        RequestPaint;
+      end
+      else
       if Assigned(FFocused) then
         FFocused.Tick;
   else

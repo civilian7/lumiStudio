@@ -215,24 +215,34 @@ begin
           Entry.th32ThreadID);
         if Thread <> 0 then
           try
+            { While it is stopped only its stack is walked, into what is on this stack already: the thread may hold the
+              heap's lock or the symbol reader's, and a line added or a place looked up here would wait for it for ever
+              (it never came to ResumeThread). The lines are written when it runs again. }
+            var Frames: TStackWalkFrames;
+            var HasContext := False;
+            var HasFrames := False;
             if SuspendThread(Thread) <> DWORD(-1) then
               try
                 FillChar(Context^, SizeOf(TContext), 0);
                 Context^.ContextFlags := CONTEXT_FULL;
-                if GetThreadContext(Thread, Context^) then
+                HasContext := GetThreadContext(Thread, Context^);
+                if HasContext then
                 begin
-                  ALines.Add('');
-                  ALines.Add(Format('Thread %d:', [Entry.th32ThreadID]));
-                  var Frames: TStackWalkFrames;
-                  if CollectFrames(Context, Frames) then
-                    for var Index := 0 to Frames.Count - 1 do
-                      ALines.Add('  ' + PlaceOf(CodePointer(Frames.Addrs[Index])))
-                  else
-                    ALines.Add('  ' + PlaceOf(CodePointer(Context^.Rip)));
+                  HasFrames := CollectFrames(Context, Frames);
                 end;
               finally
                 ResumeThread(Thread);
               end;
+            if HasContext then
+            begin
+              ALines.Add('');
+              ALines.Add(Format('Thread %d:', [Entry.th32ThreadID]));
+              if HasFrames then
+                for var Index := 0 to Frames.Count - 1 do
+                  ALines.Add('  ' + PlaceOf(CodePointer(Frames.Addrs[Index])))
+              else
+                ALines.Add('  ' + PlaceOf(CodePointer(Context^.Rip)));
+            end;
           finally
             CloseHandle(Thread);
           end;

@@ -49,6 +49,8 @@ type
     procedure CloseIdle_ClosesOnlyWaiting;
     procedure CloseIdle_LeavesANewConnectionAMoment;
     procedure Timeouts_DoNotWaitForThePeer;
+    procedure Compression_StopsAtTheBodyLimit;
+    procedure AccessLog_KeepsItsLinesWhenRotationFails;
   end;
 
 implementation
@@ -60,6 +62,8 @@ uses
   Net.Winsock2,
   Net.HttpServer.Base,
   Net.HttpClient,
+  Net.HttpAccessLog,
+  System.IOUtils,
   Net.SslDemoCert;
 {$ENDREGION}
 
@@ -95,6 +99,13 @@ begin
     begin
       AHandled := True;
       AResponse.Send('hello ' + ARequest.Connection.PeerAddr);
+    end);
+
+  FServerRef.Get('/big',
+    procedure(const ARequest: IHttpRequest; const AResponse: IHttpResponse; var AHandled: Boolean)
+    begin
+      AHandled := True;
+      AResponse.Send(StringOfChar('a', 4000));
     end);
 
   FServerRef.Get('/slow',
@@ -232,6 +243,86 @@ begin
   Chk.Contains(ReadResponse(Early), 'hello', 'a request already received');
 
   TSocketAPI.CloseSocket(Early);
+  TSocketAPI.CloseSocket(Client);
+  WaitConnections(0);
+end;
+
+{ A log file over its size is renamed and a new one begun. When the rename fails (another program has the file open)
+  the file was created anew all the same - emptied: every line since midnight was gone. It is written on. }
+procedure TAdoptTests.AccessLog_KeepsItsLinesWhenRotationFails;
+begin
+  var Folder := TPath.Combine(ExtractFilePath(ParamStr(0)), 'accesslog');
+  if TDirectory.Exists(Folder) then
+    TDirectory.Delete(Folder, True);
+  TDirectory.CreateDirectory(Folder);
+  var Log := THttpAccessLog.Create(Folder);
+  try
+    FServerRef.Use(Log.Middleware);
+    var Client := DialAdopted;
+    var Lines := 0;
+    var Ask :=
+      procedure
+      begin
+        SendText(Client, HelloRequest);
+        Chk.Contains(ReadResponse(Client), '200', 'status');
+        Inc(Lines);
+        { the line is written after the response went out }
+        Sleep(100);
+        Log.Flush;
+      end;
+    Ask();
+    var Files := TDirectory.GetFiles(Folder, '*-access.log');
+    Chk.AreEqual(1, Length(Files), 'the day''s file');
+
+    { a reader that does not let the file be renamed; from now on every flush is over the size }
+    var Reader := TFileStream.Create(Files[0], fmOpenRead or fmShareDenyNone);
+    try
+      Log.MaxFileSize := 1;
+      Ask();
+      Ask();
+      Ask();
+    finally
+      Reader.Free;
+    end;
+    Chk.IsFalse(TFile.Exists(Files[0] + '.1'), 'not renamed while it was open');
+    { the log has it open for writing still }
+    var Written := '';
+    var Whole := TFileStream.Create(Files[0], fmOpenRead or fmShareDenyNone);
+    try
+      var Bytes: TBytes;
+      SetLength(Bytes, Whole.Size);
+      Whole.ReadBuffer(Bytes[0], Length(Bytes));
+      Written := TEncoding.UTF8.GetString(Bytes);
+    finally
+      Whole.Free;
+    end;
+    Chk.AreEqual(Lines, Length(Written.Split(['GET /hello'])) - 1, 'every line is there still');
+
+    TSocketAPI.CloseSocket(Client);
+    WaitConnections(0);
+  finally
+    FServer := nil;
+    FServerRef := nil;
+    Log.Free;
+    TDirectory.Delete(Folder, True);
+  end;
+end;
+
+{ a body in memory over MaxCompressBodySize goes as it is: there was no limit }
+procedure TAdoptTests.Compression_StopsAtTheBodyLimit;
+const
+  BigRequest = 'GET /big HTTP/1.1'#13#10'Host: test'#13#10'Accept-Encoding: gzip'#13#10#13#10;
+begin
+  var Client := DialAdopted;
+  SendText(Client, BigRequest);
+  Chk.Contains(LowerCase(ReadResponse(Client)), 'content-encoding: gzip', 'compressed under the limit');
+
+  FServer.MaxCompressBodySize := 1000;
+  SendText(Client, BigRequest);
+  var Plain := ReadResponse(Client);
+  Chk.IsFalse(Pos('content-encoding', LowerCase(Plain)) > 0, 'not over it');
+  Chk.Contains(Plain, StringOfChar('a', 4000), 'the body as it is');
+
   TSocketAPI.CloseSocket(Client);
   WaitConnections(0);
 end;

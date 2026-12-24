@@ -608,13 +608,17 @@ begin
       Exit;
     end;
 
+    { 주의: 새 프로그램이 만들어진 뒤에만 옛것을 물린다 — 읽기·컴파일이 실패하면(편집기가 잡고 있는 파일, 문법 오류)
+      캐시는 옛것 그대로다. 먼저 물리면 캐시가 해제된 프로그램을 가리킨 채 남아 다음 렌더가 그것을 쓰거나 또 해제했다. }
+    var LNew := Compile(TFile.ReadAllText(LPath, TEncoding.UTF8));
+
     var LOld: TTemplateProgram;
     if FCache.TryGetValue(AName, LOld) then
     begin
       Retire(LOld);
     end;
 
-    Result := Compile(TFile.ReadAllText(LPath, TEncoding.UTF8));
+    Result := LNew;
     FCache.AddOrSetValue(AName, Result);
     FStamps.AddOrSetValue(AName, LStamp);
   finally
@@ -1098,7 +1102,14 @@ begin
 
   if FViewsDir <> '' then
   begin
-    Result := TPath.Combine(FViewsDir, LFile);
+    { 주의: 뷰 폴더 안의 파일만 — 이름이 템플릿 글의 파셜 태그나 요청에서 오면 "..\..\conf\secrets" 나 절대 경로로
+      아무 파일이나 결과에 실려 나갔다. }
+    var LBase := IncludeTrailingPathDelimiter(TPath.GetFullPath(FViewsDir));
+    Result := TPath.GetFullPath(TPath.Combine(LBase, LFile));
+    if TPath.IsPathRooted(LFile) or not SameText(Copy(Result, 1, Length(LBase)), LBase) then
+    begin
+      raise Exception.Create(SRes(@STemplateFileNotFound, [LFile]));
+    end;
   end
   else
   begin

@@ -16,6 +16,8 @@ uses
   Data.Sql.Components,
   Data.Sql.MyBatis,
   Data.Sql.Provider,
+  Data.Sql.QueryResult,
+  Data.Sql.Connection.Base,
   Data.Sql.Trace,
   System.Log,
   Vcl.Base.Forms,
@@ -43,6 +45,108 @@ begin
 end;
 
 function CountRows(ADatabase: TDatabase; const ASql: string): Integer; forward;
+
+type
+  { a connection that runs nothing, and whose rollback fails when told to (a server that went away) }
+  TStubConnection = class(TBaseConnection)
+  protected
+    function DoDatabaseConnected: Boolean; override;
+    function DoQuery(const ASQL: string): IQueryResult; override;
+    function DoQueryInt(const ASQL: string): Int64; override;
+    function DoQueryStr(const ASQL: string): string; override;
+    function DoQueryResult(const ASQL: string): TQueryResult; overload; override;
+    function DoQueryResult(const ASQL: string; const AParams: TArray<TParamValue>): TQueryResult; overload; override;
+    function DoQueryResultPaged(const ASQL: string; AMaxRows: Integer): TQueryResult; override;
+    procedure DoDatabaseExecute(const ASQL: string); override;
+    procedure DoDatabaseClose; override;
+    procedure DoDatabaseInterrupt; override;
+    procedure CloseCursor; override;
+  public
+    RollbackFails: Boolean;
+    procedure Rollback; override;
+  end;
+
+function TStubConnection.DoDatabaseConnected: Boolean;
+begin
+  Result := True;
+end;
+
+function TStubConnection.DoQuery(const ASQL: string): IQueryResult;
+begin
+  Result := nil;
+end;
+
+function TStubConnection.DoQueryInt(const ASQL: string): Int64;
+begin
+  Result := 0;
+end;
+
+function TStubConnection.DoQueryStr(const ASQL: string): string;
+begin
+  Result := '';
+end;
+
+function TStubConnection.DoQueryResult(const ASQL: string): TQueryResult;
+begin
+  Result := nil;
+end;
+
+function TStubConnection.DoQueryResult(const ASQL: string; const AParams: TArray<TParamValue>): TQueryResult;
+begin
+  Result := nil;
+end;
+
+function TStubConnection.DoQueryResultPaged(const ASQL: string; AMaxRows: Integer): TQueryResult;
+begin
+  Result := nil;
+end;
+
+procedure TStubConnection.DoDatabaseExecute(const ASQL: string);
+begin
+end;
+
+procedure TStubConnection.DoDatabaseClose;
+begin
+end;
+
+procedure TStubConnection.DoDatabaseInterrupt;
+begin
+end;
+
+procedure TStubConnection.CloseCursor;
+begin
+end;
+
+procedure TStubConnection.Rollback;
+begin
+  if RollbackFails then
+    raise EDatabaseError.Create('the server is gone');
+  inherited;
+end;
+
+{ A connection given back to the pool with a transaction open is rolled back. When that failed the connection went
+  back all the same, the transaction still open: the next borrower worked inside it and its Commit settled the
+  earlier one's work too. ResetForReuse raises, so the pool drops the connection. }
+procedure CheckPoolRollback;
+begin
+  var Connection := TStubConnection.Create;
+  var Keep: IInterface := Connection;
+  Connection.BeginTransaction;
+  Connection.BeginTransaction;
+  Connection.ResetForReuse;
+  Check(not Connection.InTransaction, 'pool: an open transaction is rolled back before the connection is reused');
+
+  Connection.BeginTransaction;
+  Connection.RollbackFails := True;
+  var Refused := False;
+  try
+    Connection.ResetForReuse;
+  except
+    on EDatabaseError do
+      Refused := True;
+  end;
+  Check(Refused, 'pool: a connection that could not roll back is not reused');
+end;
 
 function SameBytes(const A, B: TBytes): Boolean;
 begin
@@ -948,6 +1052,63 @@ begin
   Check(Refused and (CountRows(Database, 'SELECT COUNT(*) FROM Made') = 2), 'a text with a #0 is refused, not cut off');
 end;
 
+type
+  { the rows of an ApplyUpdates each in a savepoint, as for PostgreSQL - on SQLite, whose savepoints read the same }
+  TGuardedQuery = class(TQuery)
+  protected
+    function GuardsDeltaRows: Boolean; override;
+  end;
+
+function TGuardedQuery.GuardsDeltaRows: Boolean;
+begin
+  Result := True;
+end;
+
+{ ApplyUpdates that may skip a failed row: on PostgreSQL the failed statement broke the whole transaction - the rows
+  after it failed too and the COMMIT at the end rolled everything back without an error. Each row goes in a
+  savepoint: the failed one is rolled back to it, the others are released and stay. The PostgreSQL server itself is
+  not here: this is the same course on SQLite. }
+procedure CheckDeltaSavepoints(const AFile: string);
+begin
+  var Reader := autofree TTraceReader.Create;
+  var Database := autofree TDatabase.Create(nil);
+  var Query := autofree TGuardedQuery.Create(nil);
+  Database.Driver := dbSQLite;
+  Database.DatabaseName := AFile;
+  Database.Connected := True;
+  Query.Database := Database;
+  Query.SQL.Text := 'CREATE TABLE Guarded (Id INTEGER PRIMARY KEY, Name TEXT UNIQUE)';
+  Query.ExecSQL;
+
+  Query.SQL.Text := 'SELECT Id, Name FROM Guarded';
+  Query.TableName := 'Guarded';
+  Query.KeyFields := 'Id';
+  Query.CachedUpdates := True;
+  Query.Open;
+  for var Name in ['first', 'first', 'third'] do
+  begin
+    Query.Append;
+    Query.FieldByName('Name').AsString := Name;
+    Query.Post;
+  end;
+
+  TLog.Instance.Subscribe(Reader.Take);
+  TSqlTrace.Enabled := True;
+  try
+    Query.ApplyUpdates(5);
+    TLog.Instance.Flush;
+  finally
+    TSqlTrace.Enabled := False;
+    TLog.Instance.Unsubscribe(Reader.Take);
+  end;
+  Query.Close;
+
+  Check(CountRows(Database, 'SELECT COUNT(*) FROM Guarded WHERE Name IN (''first'', ''third'')') = 2,
+    'delta savepoints: the rows around the failed one are stored');
+  Check((Reader.Count('ROLLBACK TO SAVEPOINT') = 1) and (Reader.Count('RELEASE SAVEPOINT') = 2),
+    'delta savepoints: the failed row rolled back to its own, the others released: ' + Reader.Lines.CommaText);
+end;
+
 procedure CheckTrace(const AFile: string);
 begin
   CheckTraceSecrets;
@@ -1102,6 +1263,11 @@ begin
       TFile.Delete(LBlobFile);
     CheckBlobs(LBlobFile);
 
+    CheckPoolRollback;
+    var LGuardFile := TPath.Combine(TPath.GetDirectoryName(ParamStr(0)), 'dbsqlguard.db');
+    if TFile.Exists(LGuardFile) then
+      TFile.Delete(LGuardFile);
+    CheckDeltaSavepoints(LGuardFile);
     CheckMapperEngine;
     var LMapperFile := TPath.Combine(TPath.GetDirectoryName(ParamStr(0)), 'dbsqlmapper.db');
     if TFile.Exists(LMapperFile) then

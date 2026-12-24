@@ -59,6 +59,19 @@ uses
   export Win32.Macros;
 
 const
+  { Delphi has both spellings of the dialog results (IDOK and ID_OK) }
+  ID_OK = IDOK;
+  ID_CANCEL = IDCANCEL;
+  ID_ABORT = IDABORT;
+  ID_RETRY = IDRETRY;
+  ID_IGNORE = IDIGNORE;
+  ID_YES = IDYES;
+  ID_NO = IDNO;
+  ID_CLOSE = IDCLOSE;
+  ID_HELP = IDHELP;
+  ID_TRYAGAIN = IDTRYAGAIN;
+  ID_CONTINUE = IDCONTINUE;
+
   kernel32 = 'kernel32.dll';
   user32 = 'user32.dll';
   gdi32 = 'gdi32.dll';

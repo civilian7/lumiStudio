@@ -380,7 +380,79 @@ begin
   end;
 end;
 
+{ What the review of 2026-12-24 found: each was wrong before. }
+procedure CheckReviewed;
 begin
+  { an object from the parser (nothing sorted yet), one member deleted by its index: every other one is still found }
+  var Source := TJsonObject.Create;
+  for var I := 0 to 19 do
+    Source.I['k' + IntToStr(I)] := I;
+  var Text := Source.ToJSON;
+  Source.Free;
+
+  var Json := TJsonObject.Parse(Text) as TJsonObject;
+  try
+    Json.Delete(5);
+    var Wrong := 0;
+    for var I := 0 to 19 do
+      if (I <> 5) and (not Json.Contains('k' + IntToStr(I)) or (Json.I['k' + IntToStr(I)] <> I)) then
+        Inc(Wrong);
+    Check('delete by index keeps the names', (Wrong = 0) and (Json.Count = 19) and not Json.Contains('k5'), IntToStr(Wrong));
+
+    { a smaller capacity takes the members beyond it, and the rest is still found }
+    Json.Capacity := 3;
+    Check('object capacity below its count', (Json.Count = 3) and (Json.I['k0'] = 0) and (Json.I['k2'] = 2) and
+      not Json.Contains('k9'), IntToStr(Json.Count));
+  finally
+    Json.Free;
+  end;
+
+  var List := TJsonArray.Create;
+  try
+    for var I := 0 to 9 do
+      List.Add('text ' + IntToStr(I));
+    List.Capacity := 4;
+    Check('array capacity below its count', (List.Count = 4) and (List.S[3] = 'text 3'), IntToStr(List.Count));
+  finally
+    List.Free;
+  end;
+
+  { 20 digits that wrap to a number ending in the same digit: not an integer any more }
+  Json := TJsonObject.Parse('{"a":95000000000000000000,"b":18446744073709551615}') as TJsonObject;
+  try
+    Check('20 digits beyond UInt64', Abs(Json.F['a'] - 9.5e19) < 1e6, FloatToStr(Json.F['a']));
+    Check('the largest UInt64', Json.U['b'] = High(UInt64), UIntToStr(Json.U['b']));
+  finally
+    Json.Free;
+  end;
+
+  { an index with more digits than an index has is out of range, not -1 }
+  Json := TJsonObject.Parse('{"a":[1,2,3]}') as TJsonObject;
+  try
+    var IsRefused := False;
+    try
+      Json.Path['a[4294967295]'].IntValue;
+    except
+      on E: Exception do
+        IsRefused := not (E is EAccessViolation);
+    end;
+    Check('a path index that overflows', IsRefused);
+
+    { UTF-16 to a stream: all of it }
+    var Stream := TMemoryStream.Create;
+    try
+      Json.SaveToStream(Stream, True, TEncoding.Unicode);
+      Check('UTF-16 stream is whole', Stream.Size >= Length(Json.ToJSON(True)) * SizeOf(Char), IntToStr(Stream.Size));
+    finally
+      Stream.Free;
+    end;
+  finally
+    Json.Free;
+  end;
+end;
+
+begin
+  CheckReviewed;
   CheckParseTypes;
   CheckWriting;
   CheckEscapes;

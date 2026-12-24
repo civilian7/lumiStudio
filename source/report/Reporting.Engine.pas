@@ -2867,18 +2867,52 @@ end;
 
 { AImage keeps what is above the cut; the rest is given back, from 0 }
 function TReportEngine.Cut(AImage: TBandImage; ARoom: Double): TBandImage;
+type
+  PBandMark = ^TBandMark;
 begin
+  { A table of many pages is cut once a page, and each cut looked at - and copied - every mark that was left:
+    16,000 rows took nine seconds, four times as long for twice the rows. Only the marks that can reach the cut
+    are looked at now, and those under it stay in their list. Above[I]: no mark from I on starts higher. }
+  var Count := AImage.Marks.Count;
+  var Items := AImage.Marks.List;
+  var Above: TArray<Double>;
+  SetLength(Above, Count + 1);
+  Above[Count] := Infinity;
+  for var I := Count - 1 downto 0 do
+    Above[I] := Min(Above[I + 1], Min(Items[I].Top, Items[I].Bottom));
+
+  { the first mark from which all are under APlace }
+  var UnderFrom :=
+    function(APlace: Double): Integer
+    begin
+      var First := 0;
+      var Last := Count;
+      while First < Last do
+      begin
+        var Middle := (First + Last) div 2;
+        if Above[Middle] >= APlace - Tolerance then
+          Last := Middle
+        else
+          First := Middle + 1;
+      end;
+      Result := First;
+    end;
+
   { not through a line of text or a picture: up to its top }
   var Place := ARoom;
+  var Reach := UnderFrom(ARoom);
   var Moved: Boolean;
   repeat
     Moved := False;
-    for var Mark in AImage.Marks do
+    for var I := 0 to Reach - 1 do
+    begin
+      var Mark: PBandMark := @Items[I];
       if not Mark.Divisible and (Mark.Top < Place - Tolerance) and (Mark.Bottom > Place + Tolerance) then
       begin
         Place := Mark.Top;
         Moved := True;
       end;
+    end;
     { a table: between two of its rows, unless the first is higher than the room }
     for var Section in AImage.Sections do
       if (Place > Section.Top + Section.HeaderHeight + Tolerance) and (Place < Section.Bottom - Tolerance) then
@@ -2911,10 +2945,11 @@ begin
 
   { a row cut between its lines: the rest needs its margins once more, and what is under it goes down }
   var Extra: Double := 0;
-  for var Mark in AImage.Marks do
-    if (Mark.Box <> nil) and not Mark.Box[0].Merged and (Mark.Top < Place - Tolerance) and
-      (Mark.Bottom > Place + Tolerance) then
+  for var I := 0 to Reach - 1 do
+    if (Items[I].Box <> nil) and not Items[I].Box[0].Merged and (Items[I].Top < Place - Tolerance) and
+      (Items[I].Bottom > Place + Tolerance) then
     begin
+      var Mark := Items[I];
       var Upper := Mark;
       var Lower := Mark;
       Upper.Mark.Bounds.Height := Place - Mark.Top;
@@ -2979,8 +3014,11 @@ begin
   var Below := TBandImage.Create;
   var Parts := TBandImage.Create;
   try
-    for var Mark in AImage.Marks do
+    { from here on all are under the cut, clear of it (one that ends on it is kept): they stay where they are }
+    Reach := UnderFrom(Place + 3 * Tolerance);
+    for var I := 0 to Reach - 1 do
     begin
+      var Mark := Items[I];
       if Mark.Bottom <= Place + Tolerance then
         Kept.Marks.Add(Mark)
       else if Mark.Top >= Place - Tolerance then
@@ -3010,6 +3048,30 @@ begin
     end;
     MoveMarks(Parts, Result, 0, Shift);
     MoveMarks(Below, Result, 0, Shift + Extra);
+
+    { the rest: moved down in place, then the list itself changes hands - the repeated header, the lower parts
+      and the few found under the cut before Reach go in front of it, as they were before }
+    for var I := Reach to Count - 1 do
+    begin
+      var Mark: PBandMark := @Items[I];
+      Mark.Top := Mark.Top + Shift + Extra;
+      Mark.Bottom := Mark.Bottom + Shift + Extra;
+      Mark.Mark.Bounds.Top := Mark.Mark.Bounds.Top + Shift + Extra;
+      Mark.Mark.PivotY := Mark.Mark.PivotY + Shift + Extra;
+      Mark.Mark.Clip.Top := Mark.Mark.Clip.Top + Shift + Extra;
+      if Mark.Mark.Bars <> nil then
+      begin
+        Mark.Mark.Bars := Copy(Mark.Mark.Bars);
+        for var J := 0 to High(Mark.Mark.Bars) do
+          Mark.Mark.Bars[J].Top := Mark.Mark.Bars[J].Top + Shift + Extra;
+      end;
+    end;
+    Items := nil;
+    var Rest := AImage.Marks;
+    Rest.DeleteRange(0, Reach);
+    Rest.InsertRange(0, Result.Marks.ToArray);
+    AImage.Marks := Result.Marks;
+    Result.Marks := Rest;
     AImage.Marks.Clear;
     AImage.Marks.AddRange(Kept.Marks);
     AImage.Height := Place;

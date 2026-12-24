@@ -115,30 +115,42 @@ begin
   end;
 
   // 상단 X 축이 표시되면 그 밴드(틱+라벨+제목) 높이를 구해, top 위치 범례를 그 위로 올린다(겹침 방지).
+  // 위에 놓이는 축: 주 축을 위에 두었으면(XAxis.Position) 그 축이고, 아니면 보조 축을 쓰는 계열이 있을 때의 보조 축이다
   var LTopBand: Single := 0;
-  for var LTr in AFigure.Data do
+  var LTa: TChartAxisSpec := nil;
+  if AFigure.Layout.XAxis.Position = cpapTop then
   begin
-    if LTr.Visible and (LTr.HAxis = chaTop) then
+    LTa := AFigure.Layout.XAxis;
+  end
+  else
+  begin
+    for var LTr in AFigure.Data do
     begin
-      var LTa := AFigure.Layout.XAxisTop;
-      if LTa.ShowLabels then
+      if LTr.Visible and (LTr.HAxis = chaTop) then
       begin
-        ACanvas.SetFont(LTa.LabelFontName, LTa.LabelFontSize, LTa.LabelBold);
-        LTopBand := ACanvas.MeasureText('0').Height + 6;
+        LTa := AFigure.Layout.XAxisTop;
+        Break;
       end;
+    end;
+  end;
 
-      if LTa.ShowTicks and not LTa.TicksInner then
-      begin
-        LTopBand := LTopBand + LTa.TickLength;
-      end;
+  if LTa <> nil then
+  begin
+    if LTa.ShowLabels then
+    begin
+      ACanvas.SetFont(LTa.LabelFontName, LTa.LabelFontSize, LTa.LabelBold);
+      LTopBand := ACanvas.MeasureText('0').Height + 6;
+    end;
 
-      if LTa.Title <> '' then
-      begin
-        ACanvas.SetFont(LTa.TitleFontName, LTa.TitleFontSize, LTa.TitleBold);
-        LTopBand := LTopBand + ACanvas.MeasureText('0').Height + 6;
-      end;
+    if LTa.ShowTicks and not LTa.TicksInner then
+    begin
+      LTopBand := LTopBand + LTa.TickLength;
+    end;
 
-      Break;
+    if LTa.Title <> '' then
+    begin
+      ACanvas.SetFont(LTa.TitleFontName, LTa.TitleFontSize, LTa.TitleBold);
+      LTopBand := LTopBand + ACanvas.MeasureText('0').Height + 6;
     end;
   end;
 
