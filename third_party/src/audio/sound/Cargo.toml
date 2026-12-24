@@ -1,0 +1,10 @@
+[package]
+name = "genogram-audio"
+license = "MIT"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+dfn3_rs = "0.1.2"
+opus-pure = "=0.2.7"

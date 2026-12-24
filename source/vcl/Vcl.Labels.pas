@@ -1310,8 +1310,9 @@ end;
 
 function TCustomLabel.MeasureCaption: string;
 begin
-  { 화면에 실제로 남는 글자로 잰다 — '&' 표식만큼 넓어지지 않게. }
-  Result := RenderedCaption;
+  { 그리는 글을 그대로 준다 — 재는 쪽(D2DMeasureTextWidth)도 그리는 쪽처럼 단축키 '&' 를 뺀다. 이미 뺀 글을 주면 남아
+    있어야 할 '&' 를 한 번 더 빼, 그만큼 좁아져 끝이 잘렸다(2026-12-24). }
+  Result := DisplayCaption;
 end;
 
 procedure TCustomLabel.Resize;
@@ -1359,7 +1360,7 @@ begin
     var LTextHeight := LLineHeight;
     if FWordWrap then
     begin
-      var LWrapped := LD2D.TextHeightForWidth(MeasureCaption, Width - 2 * Sc(CLabelTextPad));
+      var LWrapped := LD2D.TextHeightForWidth(RenderedCaption, Width - 2 * Sc(CLabelTextPad));
       if LWrapped > 0 then
       begin
         LTextHeight := LWrapped;
@@ -1426,7 +1427,7 @@ begin
       try
         LD2D.PPI := CurrentPPI;
         SetDrawnFont(LD2D);
-        LNeedH := LD2D.TextHeightForWidth(MeasureCaption, LTextW);
+        LNeedH := LD2D.TextHeightForWidth(RenderedCaption, LTextW);
       finally
         LD2D.Free;
       end;

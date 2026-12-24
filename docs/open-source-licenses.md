@@ -8,6 +8,7 @@ lumiStudio 에 들어 있는 오픈소스와 그 라이선스입니다. 라이�
 | [Inno Setup](https://jrsoftware.org/isinfo.php) (설치 프로그램 컴파일러) | 7.1.1 | Inno Setup License | tools\innosetup\* | tools\innosetup\license.txt |
 | [Free Pascal Run-Time Library](https://www.freepascal.org) | MoonCompiler toolchain | LGPL-2.1 with the static linking exception | lumiStudio.exe, *.fpl | fpc-rtl.txt |
 | [Free Pascal Run-Time Library (LGPL text)](https://www.freepascal.org) |  | LGPL-2.1 | lumiStudio.exe, *.fpl | fpc-rtl-lgpl.txt |
+| [Unicode Character Database (case pairs)](https://www.unicode.org/license.txt) | 5.1 (System.RegularExpressionsCore) | Unicode-3.0 | rtl.fpl | unicode.txt |
 | [JsonDataObjects](https://github.com/ahausladen/JsonDataObjects) | System.Json | MIT | rtl.fpl | jsondataobjects.txt |
 | [Delphi-Cross-Socket (WiNDDRiVER)](https://github.com/winddriver/Delphi-Cross-Socket) | Net.* (source\net) | LGPL-3.0 | net.fpl, nettls.fpl, nethttp.fpl, netserver.fpl, netapiclient.fpl | delphi-cross-socket-LGPL-3.0.txt |
 | [TTextEditor](https://github.com/TextEditorPro/TTextEditor) | fork (Vcl.TextEditor.*) | MIT | vcleditor*.fpl | texteditor.txt |
@@ -20,6 +21,8 @@ lumiStudio 에 들어 있는 오픈소스와 그 라이선스입니다. 라이�
 | [XZ Utils (liblzma)](https://tukaani.org/xz/) | 5.6.3 | 0BSD | lumicompress.dll | xz.txt |
 | [libarchive](https://www.libarchive.org) | 3.7.7 | BSD-2-Clause | lumicompress.dll | libarchive.txt |
 | [QuickJS-ng](https://github.com/quickjs-ng/quickjs) | 0.18.0 | MIT | lumiquickjs.dll | quickjs.txt |
+| [Zint (backend)](https://github.com/zint/zint) | 2.16.0 | BSD-3-Clause | lumibarcode.dll | zint.txt |
+| [zxing-cpp (readers)](https://github.com/zxing-cpp/zxing-cpp) | 2.3.0 | Apache-2.0 | lumibarcode.dll | zxing-cpp.txt |
 | [ThorVG](https://www.thorvg.org) | 1.0.7 | MIT | lumithorvg.dll | thorvg.txt |
 | [RapidJSON (in ThorVG's Lottie loader)](https://rapidjson.org) | ThorVG 1.0.7 | MIT | lumithorvg.dll | rapidjson.txt |
 | [ELK Layered port (merman-elk-layered)](https://github.com/Latias94/merman) | 0.8.0 | EPL-2.0 | lumimermaid.dll | elk-EPL-2.0.txt |
@@ -35,7 +38,7 @@ lumiStudio 에 들어 있는 오픈소스와 그 라이선스입니다. 라이�
 
 ## Rust 크레이트
 
-Rust 로 만든 DLL(lumimermaid.dll, lumishell.dll, lumiripgrep.dll)에 들어간 크레이트입니다. 전문은 rust-crates.txt 에 크레이트별로 모았습니다.
+Rust 로 만든 DLL(lumimermaid.dll, lumishell.dll, lumiripgrep.dll, lumiaudio.dll)에 들어간 크레이트입니다. 전문은 rust-crates.txt 에 크레이트별로 모았습니다.
 
 | 크레이트 | 판 | 라이선스 | 들어 있는 곳 |
 |---|---|---|---|
@@ -82,6 +85,7 @@ Rust 로 만든 DLL(lumimermaid.dll, lumishell.dll, lumiripgrep.dll)에 들어�
 | cursor-icon | 1.2.0 | MIT OR Apache-2.0 OR Zlib | lumishell.dll |
 | data-url | 0.3.2 | MIT OR Apache-2.0 | lumimermaid.dll |
 | derive_more | 2.1.1 | MIT | lumimermaid.dll |
+| dfn3_rs | 0.1.2 | MIT OR Apache-2.0 | lumiaudio.dll |
 | digest | 0.11.3 | MIT OR Apache-2.0 | lumimermaid.dll |
 | dtoa | 1.0.11 | MIT OR Apache-2.0 | lumimermaid.dll |
 | dtoa-short | 0.3.5 | MPL-2.0 | lumimermaid.dll |
@@ -101,6 +105,7 @@ Rust 로 만든 DLL(lumimermaid.dll, lumishell.dll, lumiripgrep.dll)에 들어�
 | fontdb | 0.23.0 | MIT | lumimermaid.dll |
 | form_urlencoded | 1.2.2 | MIT OR Apache-2.0 | lumimermaid.dll |
 | futures-io | 0.3.32 | MIT OR Apache-2.0 | lumishell.dll |
+| genogram-audio | 0.1.0 | MIT | lumiaudio.dll |
 | gif | 0.14.2 | MIT OR Apache-2.0 | lumimermaid.dll |
 | globset | 0.4.20 | Unlicense OR MIT | lumiripgrep.dll |
 | granit-parser | 1.0.0 | MIT OR Apache-2.0 | lumimermaid.dll |
@@ -125,6 +130,7 @@ Rust 로 만든 DLL(lumimermaid.dll, lumishell.dll, lumiripgrep.dll)에 들어�
 | imagesize | 0.14.0 | MIT | lumimermaid.dll |
 | indexmap | 2.14.2 | Apache-2.0 OR MIT | lumimermaid.dll |
 | itoa | 1.0.18 | MIT OR Apache-2.0 | lumimermaid.dll, lumiripgrep.dll |
+| itoa | 1.0.19 | MIT OR Apache-2.0 | lumiaudio.dll |
 | json5 | 1.3.1 | MIT | lumimermaid.dll |
 | kurbo | 0.13.1 | Apache-2.0 OR MIT | lumimermaid.dll |
 | lalrpop-util | 0.23.1 | Apache-2.0 OR MIT | lumimermaid.dll |
@@ -138,6 +144,7 @@ Rust 로 만든 DLL(lumimermaid.dll, lumishell.dll, lumiripgrep.dll)에 들어�
 | manatee | 0.8.0 | MIT OR Apache-2.0 | lumimermaid.dll |
 | memchr | 2.8.0 | Unlicense OR MIT | lumishell.dll |
 | memchr | 2.8.3 | Unlicense OR MIT | lumimermaid.dll, lumiripgrep.dll |
+| memchr | 2.8.4 | Unlicense OR MIT | lumiaudio.dll |
 | memmap2 | 0.9.11 | MIT OR Apache-2.0 | lumimermaid.dll, lumiripgrep.dll |
 | merman | 0.8.0 | MIT OR Apache-2.0 | lumimermaid.dll |
 | merman-analysis | 0.8.0 | MIT OR Apache-2.0 | lumimermaid.dll |
@@ -155,8 +162,11 @@ Rust 로 만든 DLL(lumimermaid.dll, lumishell.dll, lumiripgrep.dll)에 들어�
 | multiversion | 0.9.0 | MIT OR Apache-2.0 | lumiripgrep.dll |
 | new_debug_unreachable | 1.0.6 | MIT | lumimermaid.dll |
 | nohash-hasher | 0.2.0 | Apache-2.0 OR MIT | lumimermaid.dll |
-| num-traits | 0.2.19 | MIT OR Apache-2.0 | lumimermaid.dll |
+| num-complex | 0.4.6 | MIT OR Apache-2.0 | lumiaudio.dll |
+| num-integer | 0.1.47 | MIT OR Apache-2.0 | lumiaudio.dll |
+| num-traits | 0.2.19 | MIT OR Apache-2.0 | lumimermaid.dll, lumiaudio.dll |
 | once_cell | 1.21.4 | MIT OR Apache-2.0 | lumishell.dll |
+| opus-pure | 0.2.7 | BSD-3-Clause | lumiaudio.dll |
 | owned_ttf_parser | 0.25.1 | Apache-2.0 | lumimermaid.dll |
 | palette | 0.7.7 | MIT OR Apache-2.0 | lumimermaid.dll |
 | palette_math | 0.7.7 | MIT OR Apache-2.0 | lumimermaid.dll |
@@ -177,6 +187,7 @@ Rust 로 만든 DLL(lumimermaid.dll, lumishell.dll, lumiripgrep.dll)에 들어�
 | polycool | 0.4.0 | MIT OR Apache-2.0 | lumimermaid.dll |
 | potential_utf | 0.1.6 | Unicode-3.0 | lumimermaid.dll |
 | precomputed-hash | 0.1.1 | MIT | lumimermaid.dll |
+| primal-check | 0.3.4 | MIT OR Apache-2.0 | lumiaudio.dll |
 | pulldown-cmark | 0.13.4 | MIT | lumimermaid.dll |
 | quick-error | 2.0.1 | MIT/Apache-2.0 | lumimermaid.dll |
 | quick-xml | 0.42.0 | MIT | lumimermaid.dll |
@@ -189,6 +200,7 @@ Rust 로 만든 DLL(lumimermaid.dll, lumishell.dll, lumiripgrep.dll)에 들어�
 | ratex-svg | 0.1.14 | MIT | lumimermaid.dll |
 | ratex-types | 0.1.14 | MIT | lumimermaid.dll |
 | ratex-unicode-font | 0.1.14 | MIT | lumimermaid.dll |
+| realfft | 3.5.1 | MIT | lumiaudio.dll |
 | regex | 1.13.1 | MIT OR Apache-2.0 | lumimermaid.dll, lumiripgrep.dll |
 | regex-automata | 0.4.14 | MIT OR Apache-2.0 | lumishell.dll |
 | regex-automata | 0.4.18 | MIT OR Apache-2.0 | lumimermaid.dll, lumiripgrep.dll |
@@ -202,6 +214,7 @@ Rust 로 만든 DLL(lumimermaid.dll, lumishell.dll, lumiripgrep.dll)에 들어�
 | rust-embed | 8.13.0 | MIT | lumimermaid.dll |
 | rust-embed-utils | 8.13.0 | MIT | lumimermaid.dll |
 | rustc-hash | 2.1.3 | Apache-2.0 OR MIT | lumimermaid.dll |
+| rustfft | 6.4.1 | MIT OR Apache-2.0 | lumiaudio.dll |
 | rustybuzz | 0.20.1 | MIT | lumimermaid.dll |
 | ryu-js | 1.0.3 | Apache-2.0 OR BSL-1.0 | lumimermaid.dll |
 | same-file | 1.0.6 | Unlicense/MIT | lumimermaid.dll, lumiripgrep.dll |
@@ -212,8 +225,10 @@ Rust 로 만든 DLL(lumimermaid.dll, lumishell.dll, lumiripgrep.dll)에 들어�
 | serde-saphyr | 1.0.0 | MIT OR Apache-2.0 | lumimermaid.dll |
 | serde_core | 1.0.228 | MIT OR Apache-2.0 | lumishell.dll |
 | serde_core | 1.0.229 | MIT OR Apache-2.0 | lumimermaid.dll, lumiripgrep.dll |
+| serde_core | 1.0.230 | MIT OR Apache-2.0 | lumiaudio.dll |
 | serde_json | 1.0.151 | MIT OR Apache-2.0 | lumiripgrep.dll |
 | serde_json | 1.0.154 | MIT OR Apache-2.0 | lumimermaid.dll |
+| serde_json | 1.0.157 | MIT OR Apache-2.0 | lumiaudio.dll |
 | servo_arc | 0.4.3 | MIT OR Apache-2.0 | lumimermaid.dll |
 | sha2 | 0.11.0 | MIT OR Apache-2.0 | lumimermaid.dll |
 | simd-adler32 | 0.3.10 | MIT | lumimermaid.dll |
@@ -224,6 +239,7 @@ Rust 로 만든 DLL(lumimermaid.dll, lumishell.dll, lumiripgrep.dll)에 들어�
 | smallvec | 1.15.1 | MIT OR Apache-2.0 | lumishell.dll |
 | smallvec | 1.16.3 | MIT OR Apache-2.0 | lumimermaid.dll |
 | stable_deref_trait | 1.2.1 | MIT OR Apache-2.0 | lumimermaid.dll |
+| strength_reduce | 0.2.4 | MIT OR Apache-2.0 | lumiaudio.dll |
 | strict-num | 0.1.1 | MIT | lumimermaid.dll |
 | svgtypes | 0.16.1 | Apache-2.0 OR MIT | lumimermaid.dll |
 | sys-locale | 0.3.2 | MIT OR Apache-2.0 | lumimermaid.dll |
@@ -234,6 +250,7 @@ Rust 로 만든 DLL(lumimermaid.dll, lumishell.dll, lumiripgrep.dll)에 들어�
 | tiny-skia-path | 0.12.0 | BSD-3-Clause | lumimermaid.dll |
 | tinystr | 0.8.4 | Unicode-3.0 | lumimermaid.dll |
 | tinyvec | 1.13.3 | Zlib OR Apache-2.0 OR MIT | lumimermaid.dll |
+| transpose | 0.2.3 | MIT OR Apache-2.0 | lumiaudio.dll |
 | ttf-parser | 0.25.1 | MIT OR Apache-2.0 | lumimermaid.dll |
 | typenum | 1.20.1 | MIT OR Apache-2.0 | lumimermaid.dll |
 | ucd-trie | 0.1.7 | MIT OR Apache-2.0 | lumimermaid.dll |
@@ -258,15 +275,22 @@ Rust 로 만든 DLL(lumimermaid.dll, lumishell.dll, lumiripgrep.dll)에 들어�
 | weezl | 0.1.12 | MIT OR Apache-2.0 | lumimermaid.dll |
 | winapi-util | 0.1.11 | Unlicense OR MIT | lumimermaid.dll, lumiripgrep.dll |
 | windows | 0.59.0 | MIT OR Apache-2.0 | lumishell.dll |
+| windows | 0.61.3 | MIT OR Apache-2.0 | lumiaudio.dll |
+| windows-collections | 0.2.0 | MIT OR Apache-2.0 | lumiaudio.dll |
 | windows-core | 0.59.0 | MIT OR Apache-2.0 | lumishell.dll |
-| windows-link | 0.1.3 | MIT OR Apache-2.0 | lumishell.dll |
+| windows-core | 0.61.2 | MIT OR Apache-2.0 | lumiaudio.dll |
+| windows-future | 0.2.1 | MIT OR Apache-2.0 | lumiaudio.dll |
+| windows-link | 0.1.3 | MIT OR Apache-2.0 | lumishell.dll, lumiaudio.dll |
 | windows-link | 0.2.1 | MIT OR Apache-2.0 | lumimermaid.dll, lumishell.dll, lumiripgrep.dll |
-| windows-result | 0.3.4 | MIT OR Apache-2.0 | lumishell.dll |
+| windows-numerics | 0.2.0 | MIT OR Apache-2.0 | lumiaudio.dll |
+| windows-result | 0.3.4 | MIT OR Apache-2.0 | lumishell.dll, lumiaudio.dll |
 | windows-strings | 0.3.1 | MIT OR Apache-2.0 | lumishell.dll |
+| windows-strings | 0.4.2 | MIT OR Apache-2.0 | lumiaudio.dll |
 | windows-sys | 0.59.0 | MIT OR Apache-2.0 | lumishell.dll |
 | windows-sys | 0.61.2 | MIT OR Apache-2.0 | lumimermaid.dll, lumishell.dll, lumiripgrep.dll |
 | windows-targets | 0.52.6 | MIT OR Apache-2.0 | lumishell.dll |
 | windows-targets | 0.53.5 | MIT OR Apache-2.0 | lumishell.dll |
+| windows-threading | 0.1.0 | MIT OR Apache-2.0 | lumiaudio.dll |
 | windows_x86_64_msvc | 0.52.6 | MIT OR Apache-2.0 | lumishell.dll |
 | windows_x86_64_msvc | 0.53.1 | MIT OR Apache-2.0 | lumishell.dll |
 | writeable | 0.6.4 | Unicode-3.0 | lumimermaid.dll |
@@ -276,6 +300,6 @@ Rust 로 만든 DLL(lumimermaid.dll, lumishell.dll, lumiripgrep.dll)에 들어�
 | zerotrie | 0.2.5 | Unicode-3.0 | lumimermaid.dll |
 | zerovec | 0.11.8 | Unicode-3.0 | lumimermaid.dll |
 | zlib-rs | 0.6.8 | Zlib | lumimermaid.dll |
-| zmij | 1.0.23 | MIT | lumimermaid.dll, lumiripgrep.dll |
+| zmij | 1.0.23 | MIT | lumimermaid.dll, lumiripgrep.dll, lumiaudio.dll |
 | zune-core | 0.5.3 | MIT OR Apache-2.0 OR Zlib | lumimermaid.dll |
 | zune-jpeg | 0.5.15 | MIT OR Apache-2.0 OR Zlib | lumimermaid.dll |

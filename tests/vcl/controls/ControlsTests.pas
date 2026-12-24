@@ -169,6 +169,10 @@ type
     procedure Grid_EscClosesTheDialog;
     { a modal form ended by a button or Esc without asking OnCloseQuery: what was written was lost (2026-12-24) }
     procedure Modal_AsksBeforeItEnds;
+    { ShowActivated False: the active window stays the active one; the first focus comes with the activation (2026-12-24) }
+    procedure Form_ShownWithoutActivating;
+    { a '&' that is shown was left out of an AutoSize label's width (2026-12-24) }
+    procedure Label_AmpersandWidth;
     procedure MessageDlg_DefaultButton;
     { rows added after it was shown: the automatic width stayed narrower by a scroll bar there is not (2026-12-24) }
     procedure Grid_AutoWidthWithoutAScrollBar;
@@ -2779,6 +2783,91 @@ begin
     finally
       Host.Free;
     end;
+  end;
+end;
+
+procedure TControlsTests.Form_ShownWithoutActivating;
+begin
+  var WasUnattended := Application.Unattended;
+  Application.Unattended := False;
+  var Back := TForm.CreateNew(nil);
+  try
+    Back.SetBounds(0, 0, 400, 300);
+    Back.Show;
+    SetActiveWindow(Back.Handle);
+    for var Modal := False to True do
+      for var Quiet := False to True do
+      begin
+        var What := Format('modal %s, quiet %s: ', [BoolToStr(Modal, True), BoolToStr(Quiet, True)]);
+        SetActiveWindow(Back.Handle);
+        var Progress := TForm.CreateNew(nil);
+        try
+          Chk.IsTrue(Progress.ShowActivated, 'activated unless told otherwise');
+          Progress.ShowActivated := not Quiet;
+          Progress.SetBounds(0, 0, 300, 200);
+          var Edit := TEdit.Create(Progress);
+          Edit.Parent := Progress;
+          var ActiveThen: HWND := 0;
+          var Shown := False;
+          var FocusThen: Vcl.Base.Controls.TControl := nil;
+          var Look: TProc := procedure
+            begin
+              ActiveThen := GetActiveWindow;
+              Shown := IsWindowVisible(Progress.Handle);
+              FocusThen := Progress.FocusedControl;
+              SetActiveWindow(Progress.Handle);
+            end;
+          var FocusAfter: Vcl.Base.Controls.TControl := nil;
+          if Modal then
+          begin
+            var Steps := autofree TStepper.Create([Look,
+              procedure
+              begin
+                FocusAfter := Progress.FocusedControl;
+                Progress.ModalResult := mrOk;
+              end]);
+            Progress.ShowModal;
+          end
+          else
+          begin
+            Progress.Show;
+            Look();
+            FocusAfter := Progress.FocusedControl;
+          end;
+          Chk.IsTrue(Shown, What + 'it is seen');
+          Chk.AreEqual(not Quiet, ActiveThen <> Back.Handle, What + 'the active window');
+          Chk.AreEqual(not Quiet, Assigned(FocusThen), What + 'the first focus');
+          Chk.IsTrue(FocusAfter = Vcl.Base.Controls.TControl(Edit), What + 'activated, the first control has the focus');
+        finally
+          Progress.Free;
+        end;
+      end;
+  finally
+    Back.Free;
+    Application.Unattended := WasUnattended;
+  end;
+end;
+
+procedure TControlsTests.Label_AmpersandWidth;
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    var Text := TLabel.Create(Host);
+    Text.Parent := Host;
+    Text.AutoSize := True;
+    Text.ShowAccelChar := False;
+    Text.Caption := 'ab.zip';
+    var Without: Double := Text.Width;
+    Text.Caption := 'a&b.zip';
+    var Shown: Double := Text.Width;
+    Chk.IsTrue(Shown > Without + 3, Format('the & has its room: %g, %g without', [Shown, Without]));
+    Text.ShowAccelChar := True;
+    Text.Caption := 'a&&b.zip';
+    Chk.IsTrue(Abs(Text.Width - Shown) < 0.5, 'written as &&, as wide');
+    Text.Caption := 'a&b.zip';
+    Chk.IsTrue(Abs(Text.Width - Without) < 0.5, 'an accelerator takes no room');
+  finally
+    Host.Free;
   end;
 end;
 

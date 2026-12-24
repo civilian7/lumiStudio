@@ -1,0 +1,18 @@
+package audio;
+
+{ Recording and playing speech (System.Audio) over lumiaudio.dll (third_party\src\audio): the microphone to Ogg Opus with
+  the noise taken out, and such a file played. A package of its own, as every native library's is: an application that
+  requires it ships that library, one that does not ships none. }
+{$RUNONLY}
+{$I package.inc}
+
+requires
+  rtlwin,
+  rtl,
+  { System.DllLoader: the native library found by the process's bits }
+  rtlwinx;
+
+contains
+  System.Audio;
+
+end.

@@ -221,6 +221,7 @@ for native_dir, native_exe, native_name in [('rtl/hash', 'HashCheck.exe', 'hash'
                                             ('rtl/crypt', 'CryptCheck.exe', 'crypt'),
                                             ('rtl/compress', 'CompressCheck.exe', 'compress'),
                                             ('rtl/ripgrep', 'RipGrepCheck.exe', 'ripgrep'),
+                                            ('rtl/audio', 'AudioCheck.exe', 'audio'),
                                             ('rtl/json', 'JsonCheck.exe', 'json'),
                                             ('rtl/threading', 'ThreadingCheck.exe', 'threading'),
                                             ('rtl/inifiles', 'IniCheck.exe', 'inifiles'),

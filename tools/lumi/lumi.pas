@@ -79,11 +79,11 @@ const
     dbsql the database components (TDatabase, TQuery, TTable over the drivers' native libraries); dbrest the REST data
     components (TRestConnection, TRestDataSet over net); dataexport exporting rows and the xlsx engine;
     dataexcel Excel and a database (import, link, sync, XLReport); compress the codecs
-    and archives (lumicompress.dll); ripgrep searching many files (lumiripgrep.dll); script JavaScript without the screen (lumiquickjs.dll); net the sockets, nettls TLS (OpenSSL), nethttp the
+    and archives (lumicompress.dll); ripgrep searching many files (lumiripgrep.dll); audio recording and playing speech (lumiaudio.dll); script JavaScript without the screen (lumiquickjs.dll); net the sockets, nettls TLS (OpenSSL), nethttp the
     clients (TCP, HTTP, REST, WebSocket), netserver the HTTP and WebSocket servers, netapiclient the API client tool's, scriptnet a script's WebSocket
     (over script and nethttp); ai asking an AI service (over nethttp), aitesting the pretended one for tests; rtlwinx the Windows-only units
     over rtl (registry, COM, shell interfaces, WinRT) }
-  PlatformPackages: array[0..50] of string = ('rtlwin', 'rtl', 'rtlwinx', 'dbrtl', 'dbsql', 'dataexport', 'dataexcel', 'report', 'compress', 'ripgrep', 'script', 'net', 'nettls', 'nethttp', 'netserver', 'netapiclient', 'scriptnet', 'ai', 'aitesting', 'dbrest', 'vcl', 'vclctrls', 'vclgrid', 'vcldb',
+  PlatformPackages: array[0..51] of string = ('rtlwin', 'rtl', 'rtlwinx', 'dbrtl', 'dbsql', 'dataexport', 'dataexcel', 'report', 'compress', 'ripgrep', 'audio', 'script', 'net', 'nettls', 'nethttp', 'netserver', 'netapiclient', 'scriptnet', 'ai', 'aitesting', 'dbrest', 'vcl', 'vclctrls', 'vclgrid', 'vcldb',
     'vclpivot', 'vclbarcode', 'vclboards', 'vcldock', 'vcleditor',
     'vcleditorcode', 'vcleditordiff', 'vcleditorsql', 'vcleditormd', 'vcleditordb', 'vcllottie', 'vclwebview', 'vclterminal', 'vclmermaid', 'vclscript', 'vclchartbase', 'vclchart', 'vclx',
     'vclinspector', 'vclreport', 'vclapp', 'appshell', 'vclshell', 'vclxweb', 'vclai', 'designide', 'testing');
@@ -1954,7 +1954,7 @@ begin
   { and the RTL's units: a unit no longer built must not stay to be found }
   ClearDir(LibDir + 'rtl\');
   ClearDir(RedistDir);
-  Say('  lib: rtlwin, rtl, rtlwinx, dbrtl, dbsql, dataexport, dataexcel, report, compress, ripgrep, script, net, nettls, nethttp, netserver, netapiclient, scriptnet, ai, aitesting, dbrest, vcl, vclctrls, vclgrid, vcldb, vcleditor*, vcllottie, vclwebview, vclterminal, vclmermaid, vclscript, vclchartbase, vclchart, vclx, vclreport, appshell, vclshell, vclai, designide, testing -> ' + LibDir);
+  Say('  lib: rtlwin, rtl, rtlwinx, dbrtl, dbsql, dataexport, dataexcel, report, compress, ripgrep, audio, script, net, nettls, nethttp, netserver, netapiclient, scriptnet, ai, aitesting, dbrest, vcl, vclctrls, vclgrid, vcldb, vcleditor*, vcllottie, vclwebview, vclterminal, vclmermaid, vclscript, vclchartbase, vclchart, vclx, vclreport, appshell, vclshell, vclai, designide, testing -> ' + LibDir);
   { first the RTL's units (source\rtl) with the Windows API bindings (source\rtl\win32) they call through winrtl }
   Result := BuildRtl;
   if not Result then
@@ -2028,7 +2028,7 @@ begin
     Result := BuildPackage(DataDir + '\dataexcel.fpk', '140000000', ['@' + NetDir + '\net.cfg'], [LibDir, DataDir]);
   { reports (source\report's Reporting.*): the engine and the PDF, over rtl and dbrtl; vclreport is over it }
   if Result then
-    Result := BuildPackage(PlatformDir + 'source\report\report.fpk', '146000000', ['@' + NetDir + '\net.cfg'],
+    Result := BuildPackage(PlatformDir + 'source\report\report.fpk', '176000000', ['@' + NetDir + '\net.cfg'],
       [LibDir, PlatformDir + 'source\report']);
   { compression and archives (System.Compress over lumicompress.dll): its unit, then its package }
   if Result then
@@ -2044,6 +2044,9 @@ begin
   if Result then
     Result := Compile(RtlDir + '\ripgrep.fpk', ['-WB11F000000', '-Xg'], LibDir, LibDir,
       [LibDir, PlatformDir + 'source\system', RtlDir], False);
+  { recording and playing speech (System.Audio over lumiaudio.dll). 146000000 and 147000000 are lumiServer's }
+  if Result then
+    Result := BuildPackage(RtlDir + '\audio.fpk', '174000000', [], [LibDir, PlatformDir + 'source\system', RtlDir]);
   { JavaScript without the screen (System.Script.QuickJS.* over lumiquickjs.dll): vclscript is over it }
   if Result then
     Result := BuildPackage(RtlDir + '\script.fpk', '144000000', [], [LibDir, PlatformDir + 'source\system', RtlDir]);
@@ -2127,6 +2130,7 @@ begin
       PackageUnits(PlatformDir + 'source\net\net.fpk') + PackageUnits(PlatformDir + 'source\net\nettls.fpk') +
       PackageUnits(PlatformDir + 'source\net\nethttp.fpk') + PackageUnits(PlatformDir + 'source\net\netserver.fpk') +
       PackageUnits(PlatformDir + 'source\rtl\compress.fpk') + PackageUnits(PlatformDir + 'source\rtl\ripgrep.fpk') +
+      PackageUnits(PlatformDir + 'source\rtl\audio.fpk') +
       PackageUnits(PlatformDir + 'source\rtl\script.fpk') +
       PackageUnits(PlatformDir + 'source\ai\ai.fpk') + PackageUnits(PlatformDir + 'source\report\report.fpk') + PackageUnits(PlatformDir + 'source\ai\aitesting.fpk') + NetUnits do
       for var IndexedDir in IndexedDirs do
