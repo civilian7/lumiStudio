@@ -19,6 +19,7 @@ uses
   FormatTests,
   StringsExtTests,
   UuidTests,
+  TimerQueueTests,
   ManifestTests,
   TemplateTests,
   ContextRegistryTests,

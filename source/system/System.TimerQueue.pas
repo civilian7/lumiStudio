@@ -91,6 +91,9 @@ type
     /// </summary>
     class function Once(ADelay: Cardinal; AProc: TTimerProc): PTimer;
 
+    /// <summary>등록되어 있는 타이머 수(끝난 일회성 타이머는 회수되어 빠진다).</summary>
+    class function Count: Integer;
+
     /// <summary>
     ///   타이머 제거. 실행 중인 콜백 완료까지 대기.
     /// </summary>
@@ -212,6 +215,20 @@ begin
 
   FreeAndNil(FTimers);
   FreeAndNil(FLock);
+end;
+
+class function TTimerQueue.Count: Integer;
+begin
+  Result := 0;
+  if FLock = nil then
+    Exit;
+
+  FLock.Enter;
+  try
+    Result := FTimers.Count;
+  finally
+    FLock.Leave;
+  end;
 end;
 
 class function TTimerQueue.DoNew(ATimer: PTimer; ADueTime: Cardinal): PTimer;

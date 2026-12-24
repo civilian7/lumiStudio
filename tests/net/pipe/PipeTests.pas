@@ -15,6 +15,7 @@ type
   published
     procedure Name_StaysWhileClientsLeaveAtOnce;
     procedure Stop_EndsAWaitingServer;
+    procedure Client_LetsTheServerSeeButNotActAsIt;
   end;
 
 implementation
@@ -25,12 +26,53 @@ uses
   System.Classes,
   System.SyncObjs,
   Winapi.Windows,
+  Win32.System.Pipes,
+  Win32.Security,
   System.Ipc.Pipe;
 {$ENDREGION}
 
 const
   CLIENTS = 6;
   RUN_MS = 3000;
+
+{ The server of a pipe can take the client's identity (ImpersonateNamedPipeClient). A client opened without saying
+  otherwise lets it act as the client - whoever made the name first, for a client with more rights than it. Ours
+  lets it be identified only: the token the server gets is of the identification level. }
+procedure TPipeTests.Client_LetsTheServerSeeButNotActAsIt;
+begin
+  var Name := 'lumi.test.sqos.' + GetCurrentProcessId.ToString;
+  var Pipe := CreateNamedPipeW(PWideChar('\\.\pipe\' + Name), PIPE_ACCESS_DUPLEX,
+    PIPE_TYPE_MESSAGE or PIPE_READMODE_MESSAGE or PIPE_WAIT, 1, 4096, 4096, 0, nil);
+  AssertTrue('a pipe of the test''s own', Pipe <> INVALID_HANDLE_VALUE);
+  var Client := TIpcPipeClient.Create(Name);
+  try
+    AssertTrue('the client connects: ' + Client.LastError, Client.Connect(2000));
+    AssertTrue('and sends', Client.Send('hello'));
+
+    { the identity is taken after something was read }
+    var Buffer: array[0..255] of Byte;
+    var Got: Cardinal := 0;
+    AssertTrue('the server reads', ReadFile(Pipe, Buffer, SizeOf(Buffer), Got, nil));
+    AssertTrue('and takes the identity it is given', ImpersonateNamedPipeClient(Pipe));
+    var Level: Cardinal := High(Cardinal);
+    try
+      var Token: THandle;
+      if OpenThreadToken(GetCurrentThread, TOKEN_QUERY, True, Token) then
+      begin
+        var Size: Cardinal := 0;
+        GetTokenInformation(Token, TokenImpersonationLevel, @Level, SizeOf(Level), Size);
+        CloseHandle(Token);
+      end;
+    finally
+      RevertToSelf;
+    end;
+    { SecurityIdentification = 1 (SecurityImpersonation = 2 is what a client gives by default) }
+    AssertEquals('the identification level', 1, Integer(Level));
+  finally
+    Client.Free;
+    CloseHandle(Pipe);
+  end;
+end;
 
 procedure TPipeTests.Name_StaysWhileClientsLeaveAtOnce;
 var

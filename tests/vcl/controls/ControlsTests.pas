@@ -1682,7 +1682,16 @@ begin
         var Cell := Grid.CellRect(ACol, ARow);
         Result := Canvas.Pixels[Round((Cell.CenterPoint.X + AFromCenter) * Factor), Round(Cell.CenterPoint.Y * Factor)];
       end;
-    Chk.IsTrue(Pixel(0, 2, 20) <> Pixel(0, 4, 20), 'the row is selected');
+    { This has failed a few times in a run among other tests and never alone: when it does, the picture is kept
+      beside the program (gridbox.failed.bmp) and the message says what was read and where the pointer was. }
+    var Pointer: TPoint;
+    GetCursorPos(Pointer);
+    if Pixel(0, 2, 20) = Pixel(0, 4, 20) then
+      TFile.Copy(Picture, TPath.ChangeExtension(Picture, '.failed.bmp'), True);
+    Chk.IsTrue(Pixel(0, 2, 20) <> Pixel(0, 4, 20), Format('the row is selected: $%x in row 2 and row 4, the picture %d x %d ' +
+      'for a client area of %d x %d, the grid''s row %d, the pointer at %d, %d, the foreground window $%x (this form $%x)',
+      [Pixel(0, 2, 20), Shot.Width, Shot.Height, Host.ClientWidth, Host.ClientHeight, Grid.Row, Pointer.X, Pointer.Y,
+      NativeUInt(GetForegroundWindow), NativeUInt(Host.Handle)]));
     for var I := 0 to 1 do
       Chk.AreEqual(Pixel(I, 4, 0), Pixel(I, 2, 0), if I = 0 then 'check box' else 'radio button');
   finally
