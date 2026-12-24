@@ -900,6 +900,16 @@
       "classes": [],
       "aliases": {},
       "types": ["TMetafile", "TMetafileCanvas"]
+    },
+    {
+      "unit": "DelphiTree",
+      "base": "TTreeView",
+      "words": ["treeview", "ttreenode"],
+      "classes": ["TDelphiTreeView"],
+      "aliases": {"TTreeView": "TDelphiTreeView", "TCustomTreeView": "TDelphiTreeView"},
+      "types": ["TTreeNode", "TTreeNodes", "TTreeNodeClass", "TNodeAttachMode", "naAdd", "naAddFirst", "naAddChild", "naAddChildFirst", "naInsert", "THitTest", "THitTests", "htAbove", "htBelow", "htNowhere", "htOnItem", "htOnButton", "htOnIcon", "htOnIndent", "htOnLabel", "htOnRight", "htOnStateIcon", "htToLeft", "htToRight", "TSortType", "stNone", "stData", "stText", "stBoth", "TCustomDrawStateKind", "TCustomDrawState", "cdsSelected", "cdsGrayed", "cdsDisabled", "cdsChecked", "cdsFocused", "cdsDefault", "cdsHot", "cdsMarked", "cdsIndeterminate", "cdsShowKeyboardCues", "cdsNearHot", "cdsOtherSideHot", "cdsDropHilited", "cdPrePaint", "cdPostPaint", "cdPreErase", "cdPostErase", "TCustomDrawStage", "TTVCompare", "TTVChangingEvent", "TTVChangedEvent", "TTVEditingEvent", "TTVEditedEvent", "TTVExpandingEvent", "TTVCollapsingEvent", "TTVExpandedEvent", "TTVCompareEvent", "TTVCustomDrawItemEvent", "TTVAdvancedCustomDrawItemEvent", "TTVCreateNodeClassEvent"],
+      "schema": [{"name": "AutoExpand", "kind": "boolean"}, {"name": "HideSelection", "kind": "boolean"}, {"name": "HotTrack", "kind": "boolean"}, {"name": "ReadOnly", "kind": "boolean"}, {"name": "RightClickSelect", "kind": "boolean"}, {"name": "RowSelect", "kind": "boolean"}, {"name": "ShowButtons", "kind": "boolean"}, {"name": "ShowLines", "kind": "boolean"}, {"name": "ShowRoot", "kind": "boolean"}, {"name": "ToolTips", "kind": "boolean"}, {"name": "SortType", "kind": "enum", "values": ["stNone", "stData", "stText", "stBoth"]}, {"name": "NodesText", "kind": "text"}, {"name": "OnAddition", "kind": "event"}, {"name": "OnAdvancedCustomDrawItem", "kind": "event"}, {"name": "OnChange", "kind": "event"}, {"name": "OnChanging", "kind": "event"}, {"name": "OnCollapsed", "kind": "event"}, {"name": "OnCollapsing", "kind": "event"}, {"name": "OnCompare", "kind": "event"}, {"name": "OnCreateNodeClass", "kind": "event"}, {"name": "OnCustomDrawItem", "kind": "event"}, {"name": "OnDeletion", "kind": "event"}, {"name": "OnEdited", "kind": "event"}, {"name": "OnEditing", "kind": "event"}, {"name": "OnExpanded", "kind": "event"}, {"name": "OnExpanding", "kind": "event"}, {"name": "OnGetImageIndex", "kind": "event"}, {"name": "OnGetSelectedIndex", "kind": "event"}],
+      "props": {"Indent": "drop", "ChangeDelay": "drop", "MultiSelectStyle": "drop", "Items.NodeData": {"form": "NodesText"}, "Items.Data": {"report": "nodes of an old Delphi: add them in code"}, "StateImages": {"report": "pictures of a state are not drawn"}}
     }
   ]
 }
