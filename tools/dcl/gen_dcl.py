@@ -154,6 +154,9 @@ PACKAGES = [
     ('vclinspector', 'source/vcl/vclinspector.fpk', 'Vcl.InspectorReg', [
         ('Additional', [('Vcl.Inspector', 'TObjectInspector', 'ValueListEditor')]),
     ]),
+    ('vclreport', 'source/vcl/vclreport.fpk', 'Vcl.ReportReg', [
+        ('Report', [('Vcl.Report', 'TReport', 'Report'), ('Vcl.ReportViewer', 'TReportViewer', 'ReportViewer')]),
+    ]),
     ('vclapp', 'source/vcl/vclapp.fpk', 'Vcl.AppReg', [
         ('Windows 10', [('Vcl.NavView', 'TNavView', 'TreeView')]),
         ('Docking', [('Vcl.Workbench', 'TWorkbench', 'Panel')]),
@@ -339,6 +342,10 @@ DESCRIPTIONS = {
     'TKanban': ('열마다 카드를 늘어놓는 칸반 보드입니다. 카드를 끌어 옮깁니다.',
                 'A Kanban board: cards in columns, dragged from one to another.'),
     'TScheduler': ('일, 주, 월 단위로 일정을 보여 주고 고칩니다.', 'Shows and edits appointments by day, week or month.'),
+    'TReportViewer': ('폼에 놓는 리포트 뷰어입니다. Report 의 쪽을 보고, 찾고, 인쇄하고, 파일로 내보냅니다.',
+                      'A report viewer on a form: reads, searches, prints and exports the pages of Report.'),
+    'TReport': ('리포트입니다. 템플릿과 데이터셋으로 쪽을 만들어 미리보기, 인쇄, PDF 로 냅니다.',
+                'A report: pages from a template and datasets, to preview, print or write as PDF.'),
     'TOrgChart': ('조직도처럼 계층을 상자와 선으로 그립니다.', 'Draws a hierarchy as boxes and lines, as an org chart.'),
     'TGraphView': ('노드와 연결선으로 된 그래프를 배치해 그립니다.', 'Lays out and draws a graph of nodes and edges.'),
     'TDbGantt': ('데이터셋의 레코드를 간트 차트의 작업으로 보여 줍니다.', "Shows a dataset's records as a Gantt chart's tasks."),
@@ -411,6 +418,7 @@ EDITORS = {
     'dbrest': [('Vcl.Rest.Design', 'TRestDataSetEditor', 'Data.Rest.DataSet', 'TRestDataSet')],
     'vclchart': [('Vcl.Chart.Design', 'TChartComponentEditor', 'Vcl.Chart', 'TChart'),
                  ('Vcl.Designer.Editors', 'TMarkersEditor', 'Vcl.MapView', 'TMapView')],
+    'vclreport': [('Vcl.Report.Design', 'TReportComponentEditor', 'Vcl.Report', 'TReport')],
     'vclx': [('Vcl.Wizard.Design', 'TWizardEditor', 'Vcl.Wizard', 'TWizard'),
              ('Vcl.Wizard.Design', 'TWizardEditor', 'Vcl.Wizard', 'TWizardPage'),
              ('Vcl.Designer.Editors', 'TListItemsEditor', 'Vcl.Tabs', 'TTabSet'),

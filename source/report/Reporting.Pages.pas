@@ -1,0 +1,268 @@
+unit Reporting.Pages;
+
+{ A report as printed: pages of marks at places already decided, in millimetres. The screen, the printer and the PDF
+  draw these and decide nothing themselves. }
+
+interface
+
+{$REGION 'uses'}
+uses
+  System.SysUtils,
+  System.Classes,
+  System.Generics.Collections,
+  Reporting.Model,
+  Reporting.Fonts;
+{$ENDREGION}
+
+type
+  TReportRect = record
+    Left, Top, Width, Height: Double;
+    class function Make(ALeft, ATop, AWidth, AHeight: Double): TReportRect; static;
+    function Right: Double;
+    function Bottom: Double;
+  end;
+
+  { rmCell draws nothing: what the marks of one text or cell say together, for a file of cells (Excel) }
+  TReportMarkKind = (rmFill, rmFrame, rmRoundRect, rmEllipse, rmLine, rmText, rmImage, rmBars, rmCell);
+
+  { why it is on this page: a file without pages leaves out what only a page needs again }
+  TReportMarkRole = (mrContent, mrPageHeader, mrPageFooter, mrRepeated, mrBackground);
+
+  TReportCell = record
+    { as printed }
+    Text: string;
+    { the value behind it when the text is one expression: a number is a number; Null }
+    Value: Variant;
+    Format: string;
+    FontName: string;
+    FontSize: Double;
+    Bold, Italic, Underline, Strikeout: Boolean;
+    Color, Fill, FrameColor: TReportColor;
+    Frame: TReportSides;
+    FrameWidth: Double;
+    FrameStyle: TReportLineStyle;
+    HorzAlign: TReportHorzAlign;
+    VertAlign: TReportVertAlign;
+    Wrap: Boolean;
+    Angle: Double;
+  end;
+
+  TReportMark = record
+    Kind: TReportMarkKind;
+    { a line's: from the corner to Left + Width, Top + Height (either may be negative); a text's: Left and the baseline
+      in Top, Width its advance, Height the line's }
+    Bounds: TReportRect;
+    { the line's, the outline's or the text's }
+    Color: TReportColor;
+    { 0: not filled }
+    Fill: TReportColor;
+    LineWidth: Double;
+    LineStyle: TReportLineStyle;
+    Radius: Double;
+
+    Text: string;
+    Face: TReportFace;
+    FontSize: Double;
+    Underline: Boolean;
+    Strikeout: Boolean;
+    { justified text: added at each space, millimetres }
+    SpaceExtra: Double;
+    { clockwise degrees around Pivot }
+    Angle: Double;
+    PivotX, PivotY: Double;
+    Clipped: Boolean;
+    Clip: TReportRect;
+
+    { rmImage: into TReportPages.Images }
+    Image: Integer;
+    { rmBars: a barcode's, one colour }
+    Bars: TArray<TReportRect>;
+    { rmCell: one }
+    Cell: TArray<TReportCell>;
+    Role: TReportMarkRole;
+
+    { which item it came from, to compare alone - the template may be gone; 0: a band's own }
+    Source: NativeUInt;
+  end;
+
+  TReportPage = class
+  private
+    FMarks: TList<TReportMark>;
+    FWidth: Double;
+    FHeight: Double;
+  public
+    constructor Create(AWidth, AHeight: Double);
+    destructor Destroy; override;
+    { the texts in reading order (top to bottom, left to right), a line each: for a test and a search }
+    function ToText: string;
+    property Marks: TList<TReportMark> read FMarks;
+    property Width: Double read FWidth;
+    property Height: Double read FHeight;
+  end;
+
+  TReportPages = class
+  private
+    FPages: TObjectList<TReportPage>;
+    FImages: TList<TBytes>;
+    FFonts: TReportFonts;
+    FOwnsFonts: Boolean;
+    FTitle: string;
+    FWarnings: TStringList;
+    function GetCount: Integer;
+    function GetPage(APage: Integer): TReportPage;
+  public
+    { the marks point at the faces of AFonts: it must outlive the pages; nil: their own }
+    constructor Create(AFonts: TReportFonts = nil);
+    destructor Destroy; override;
+    procedure ClearPages;
+    { the same bytes once }
+    function AddImage(const ABytes: TBytes): Integer;
+    { all pages' ToText, a form feed between }
+    function ToText: string;
+    property Pages: TObjectList<TReportPage> read FPages;
+    property Count: Integer read GetCount;
+    property Items[APage: Integer]: TReportPage read GetPage; default;
+    property Images: TList<TBytes> read FImages;
+    property Fonts: TReportFonts read FFonts;
+    property Title: string read FTitle write FTitle;
+    { a font replaced, a picture not read: printed all the same }
+    property Warnings: TStringList read FWarnings;
+  end;
+
+const
+  MillimetresPerPoint = 25.4 / 72;
+
+implementation
+
+{$REGION 'uses'}
+uses
+  System.Math,
+  System.Generics.Defaults;
+{$ENDREGION}
+
+{$REGION 'TReportRect'}
+class function TReportRect.Make(ALeft, ATop, AWidth, AHeight: Double): TReportRect;
+begin
+  Result.Left := ALeft;
+  Result.Top := ATop;
+  Result.Width := AWidth;
+  Result.Height := AHeight;
+end;
+
+function TReportRect.Right: Double;
+begin
+  Result := Left + Width;
+end;
+
+function TReportRect.Bottom: Double;
+begin
+  Result := Top + Height;
+end;
+{$ENDREGION}
+
+{$REGION 'TReportPage'}
+constructor TReportPage.Create(AWidth, AHeight: Double);
+begin
+  inherited Create;
+  FMarks := TList<TReportMark>.Create;
+  FWidth := AWidth;
+  FHeight := AHeight;
+end;
+
+destructor TReportPage.Destroy;
+begin
+  FMarks.Free;
+  inherited;
+end;
+
+function TReportPage.ToText: string;
+begin
+  var Texts := TList<TReportMark>.Create;
+  try
+    for var Mark in FMarks do
+      if Mark.Kind = rmText then
+        Texts.Add(Mark);
+    Texts.Sort(TComparer<TReportMark>.Construct(
+      function(const ALeft, ARight: TReportMark): Integer
+      begin
+        { one line: baselines within half a millimetre. Compared in steps, so the order holds together }
+        Result := CompareValue(Round(ALeft.Bounds.Top * 2), Round(ARight.Bounds.Top * 2));
+        if Result = 0 then
+          Result := CompareValue(ALeft.Bounds.Left, ARight.Bounds.Left);
+      end));
+
+    Result := '';
+    for var I := 0 to Texts.Count - 1 do
+    begin
+      if I > 0 then
+      begin
+        var SameLine := Round(Texts[I].Bounds.Top * 2) = Round(Texts[I - 1].Bounds.Top * 2);
+        { runs of one text in two fonts touch }
+        var Touching := SameLine and (Abs(Texts[I].Bounds.Left - Texts[I - 1].Bounds.Right) < 0.01) and
+          (Texts[I].Source = Texts[I - 1].Source);
+        Result := Result + (if Touching then string('') else if SameLine then string(#9) else string(#10));
+      end;
+      Result := Result + Texts[I].Text;
+    end;
+  finally
+    Texts.Free;
+  end;
+end;
+{$ENDREGION}
+
+{$REGION 'TReportPages'}
+constructor TReportPages.Create(AFonts: TReportFonts);
+begin
+  inherited Create;
+  FOwnsFonts := AFonts = nil;
+  FFonts := if FOwnsFonts then TReportFonts.Create else AFonts;
+  FPages := TObjectList<TReportPage>.Create;
+  FImages := TList<TBytes>.Create;
+  FWarnings := TStringList.Create;
+  FWarnings.Duplicates := dupIgnore;
+  FWarnings.Sorted := True;
+end;
+
+destructor TReportPages.Destroy;
+begin
+  FWarnings.Free;
+  FImages.Free;
+  FPages.Free;
+  if FOwnsFonts then
+    FFonts.Free;
+  inherited;
+end;
+
+procedure TReportPages.ClearPages;
+begin
+  FPages.Clear;
+  FImages.Clear;
+end;
+
+function TReportPages.GetCount: Integer;
+begin
+  Result := FPages.Count;
+end;
+
+function TReportPages.GetPage(APage: Integer): TReportPage;
+begin
+  Result := FPages[APage];
+end;
+
+function TReportPages.AddImage(const ABytes: TBytes): Integer;
+begin
+  for var I := 0 to FImages.Count - 1 do
+    if (Length(FImages[I]) = Length(ABytes)) and CompareMem(@FImages[I][0], @ABytes[0], Length(ABytes)) then
+      Exit(I);
+  Result := FImages.Add(ABytes);
+end;
+
+function TReportPages.ToText: string;
+begin
+  Result := '';
+  for var I := 0 to FPages.Count - 1 do
+    Result := Result + (if I = 0 then '' else #12) + FPages[I].ToText;
+end;
+{$ENDREGION}
+
+end.

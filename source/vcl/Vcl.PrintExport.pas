@@ -80,6 +80,13 @@ type
     function Execute(const AContext: TPrintExportContext): Integer;
   end;
 
+  /// <summary>모든 문서를 받지는 않는 필터가 함께 구현합니다. 없으면 모든 문서를 받는 것으로 봅니다.</summary>
+  IPrintExportDocumentFilter = interface
+    ['{5E0C7B32-6A1D-4F98-9C42-D1B7305E8A64}']
+    /// <summary>이 문서를 내보낼 수 있는지 봅니다.</summary>
+    function Accepts(const ADoc: IPrintable): Boolean;
+  end;
+
   /// <summary>내보내기 필터 등록소이자, 내보내기가 지나는 <b>단 하나의 통로</b>.</summary>
   TPrintExport = class
   strict private
@@ -88,6 +95,10 @@ type
     /// <summary>필터를 등록합니다. 같은 확장자가 이미 있으면 덮어씁니다.</summary>
     /// <param name="AFilter">등록할 필터. <c>nil</c> 이면 아무 일도 하지 않습니다.</param>
     class procedure RegisterFilter(const AFilter: IPrintExportFilter); static;
+
+    /// <summary>등록한 필터를 뺍니다 — 필터를 가진 패키지가 먼저 내려갈 때.</summary>
+    /// <param name="AFilter">등록했던 바로 그 필터. 다른 것으로 바뀌었으면 아무 일도 하지 않습니다.</param>
+    class procedure UnregisterFilter(const AFilter: IPrintExportFilter); static;
 
     /// <summary>등록된 필터 수.</summary>
     /// <returns>필터 개수.</returns>
@@ -102,6 +113,11 @@ type
     /// <param name="AExt">확장자('.png' — 점 유무는 가리지 않습니다).</param>
     /// <returns>인덱스. 없으면 <c>-1</c>.</returns>
     class function  IndexOfExtension(const AExt: string): Integer; static;
+
+    /// <summary>이 문서를 받는 필터의 인덱스들.</summary>
+    /// <param name="ADoc">내보낼 문서.</param>
+    /// <returns>등록한 순서의 인덱스.</returns>
+    class function  FiltersFor(const ADoc: IPrintable): TArray<Integer>; static;
 
     /// <summary>저장 대화상자에 그대로 넣을 수 있는 합친 필터 문자열.</summary>
     /// <returns><c>'PNG 이미지 (*.png)|*.png|...'</c> 형태. 등록이 없으면 빈 문자열.</returns>
@@ -206,6 +222,17 @@ begin
   FFilters := FFilters + [AFilter];
 end;
 
+class procedure TPrintExport.UnregisterFilter(const AFilter: IPrintExportFilter);
+begin
+  for var I := High(FFilters) downto 0 do
+  begin
+    if FFilters[I] = AFilter then
+    begin
+      Delete(FFilters, I, 1);
+    end;
+  end;
+end;
+
 class function TPrintExport.Count: Integer;
 begin
   Result := Length(FFilters);
@@ -238,6 +265,20 @@ begin
       Result := I;
 
       Exit;
+    end;
+  end;
+end;
+
+class function TPrintExport.FiltersFor(const ADoc: IPrintable): TArray<Integer>;
+begin
+  Result := nil;
+
+  for var I := 0 to High(FFilters) do
+  begin
+    var Choosy: IPrintExportDocumentFilter;
+    if not Supports(FFilters[I], IPrintExportDocumentFilter, Choosy) or Choosy.Accepts(ADoc) then
+    begin
+      Result := Result + [I];
     end;
   end;
 end;

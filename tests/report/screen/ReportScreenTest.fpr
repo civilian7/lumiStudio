@@ -1,0 +1,15 @@
+program ReportScreenTest;
+
+{ Reports on the screen: the painter against the engine's places, barcodes, TReport, printing, the designer. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  ReportScreenTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.

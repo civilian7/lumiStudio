@@ -53,6 +53,7 @@ type
     FFrame: TStockTimeFrame;
     FFrameCount: Integer;
     FIsLog: Boolean;
+    FIsClear: Boolean;
     FShowVolume: Boolean;
     FBoxSize: Double;
     FColors: TStockColors;
@@ -142,6 +143,8 @@ type
     property Frame: TStockTimeFrame read FFrame write SetFrame;
     property FrameCount: Integer read FFrameCount write SetFrameCount;
     property IsLog: Boolean read FIsLog write FIsLog;
+    /// <summary>배경을 칠하지 않는다 — 투명한 그림. Colors.Background 는 선과 글의 색을 고르는 데에 그대로 쓴다.</summary>
+    property IsClear: Boolean read FIsClear write FIsClear;
     property ShowVolume: Boolean read FShowVolume write FShowVolume;
     /// <summary>렌코 벽돌의 크기. 0(기본)이면 봉의 평균 폭에서 정한다.</summary>
     property BoxSize: Double read FBoxSize write SetBoxSize;
@@ -691,8 +694,9 @@ begin
   Result := TChartFigure.Create;
   var LLayout := Result.Layout;
   LLayout.ShowLegend := False;
-  LLayout.PaperColor := Ink(FColors.Background);
-  LLayout.PlotColor := Ink(FColors.Background);
+  var LPaper := Ink(FColors.Background, if FIsClear then 0 else 1);
+  LLayout.PaperColor := LPaper;
+  LLayout.PlotColor := LPaper;
   LLayout.AxisColor := Ink(FColors.GridColor);
   var LMargin := LLayout.OuterMargin;
   LMargin.Left := 2;
@@ -1236,7 +1240,10 @@ procedure TStockScene.Render(const ACanvas: TCanvasBase; const AArea: TRectF);
 begin
   Refresh;
   FIndicators.ApplyPalette(TStockMAPalette.ForTheme(FColors));
-  ACanvas.FillRect(AArea, Ink(FColors.Background));
+  if not FIsClear then
+  begin
+    ACanvas.FillRect(AArea, Ink(FColors.Background));
+  end;
 
   var LIds := PaneIds;
   var LFigures: TArray<TChartFigure> := nil;

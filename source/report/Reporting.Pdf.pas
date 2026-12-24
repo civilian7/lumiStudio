@@ -1,0 +1,678 @@
+unit Reporting.Pdf;
+
+{ A report's pages as a PDF: vector marks, texts that can be searched and copied, the glyphs used embedded (TrueType
+  outlines), JPEG pictures as they are, a password if asked (Reporting.PdfCrypt). No printer driver and no library. }
+
+interface
+
+{$REGION 'uses'}
+uses
+  System.SysUtils,
+  System.Classes,
+  Reporting.Pages,
+  Reporting.PdfCrypt;
+{$ENDREGION}
+
+type
+  EReportPdf = class(Exception);
+
+  TReportPdf = class
+  public
+    class procedure SaveToStream(APages: TReportPages; AStream: TStream); overload; static;
+    class procedure SaveToStream(APages: TReportPages; AStream: TStream; const AProtection: TReportPdfProtection);
+      overload; static;
+    class procedure SaveToFile(APages: TReportPages; const AFileName: string); overload; static;
+    class procedure SaveToFile(APages: TReportPages; const AFileName: string; const AProtection: TReportPdfProtection);
+      overload; static;
+  end;
+
+implementation
+
+{$REGION 'uses'}
+uses
+  System.Math,
+  System.DateUtils,
+  System.Generics.Collections,
+  System.ZLib,
+  Winapi.Windows,
+  Winapi.ActiveX,
+  Winapi.Wincodec,
+  Reporting.Model,
+  Reporting.Fonts;
+{$ENDREGION}
+
+const
+  PointsPerMm = 72 / 25.4;
+  { how far a slanted face leans: 12 degrees }
+  Slant = 0.2126;
+
+type
+  TUsedFont = class
+    Face: TReportFace;
+    Resource: string;
+    ObjectNumber: Integer;
+    { glyph -> the character it was written for }
+    Glyphs: TDictionary<Integer, Cardinal>;
+    constructor Create(AFace: TReportFace);
+    destructor Destroy; override;
+  end;
+
+  TPdfWriter = class
+  private
+    FPages: TReportPages;
+    FStream: TStream;
+    FStart: Int64;
+    FOffsets: TList<Int64>;
+    FFonts: TObjectDictionary<TReportFace, TUsedFont>;
+    FAlphas: TList<Byte>;
+    { nil: not protected }
+    FCipher: TPdfCipher;
+    { a string of an object, in hexadecimal }
+    function StringText(const ABytes: TBytes): string;
+    procedure Put(const AText: string);
+    procedure PutBytes(const ABytes: TBytes);
+    function Reserve: Integer;
+    procedure BeginObject(ANumber: Integer);
+    procedure PutStream(ANumber: Integer; const AEntries: string; const ABytes: TBytes; ACompress: Boolean = True);
+    function FontOf(AFace: TReportFace): TUsedFont;
+    function ColorText(AColor: TReportColor; AStroke: Boolean): string;
+    function AlphaText(AColor: TReportColor): string;
+    function PageContent(APage: TReportPage): string;
+    procedure WriteTextMark(ABuilder: TStringBuilder; APage: TReportPage; const AMark: TReportMark);
+    procedure WriteFont(AFont: TUsedFont);
+    procedure WriteImage(ANumber: Integer; const ABytes: TBytes);
+  public
+    constructor Create(APages: TReportPages; AStream: TStream; const AProtection: TReportPdfProtection);
+    destructor Destroy; override;
+    procedure Write;
+  end;
+
+function Num(AValue: Double): string;
+begin
+  Result := FloatToStrF(RoundTo(AValue, -3), ffGeneral, 12, 0, TFormatSettings.Invariant);
+  if Pos('E', Result) > 0 then
+    Result := '0';
+end;
+
+{ a text outside the pages (the title): UTF-16 with its mark }
+function TitleBytes(const AText: string): TBytes;
+begin
+  Result := TBytes.Create($FE, $FF) + TEncoding.BigEndianUnicode.GetBytes(AText);
+end;
+
+{$REGION 'pictures'}
+{ the interfaces live here: gone before COM is closed }
+function ReadPicture(const ABytes: TBytes; out AWidth, AHeight: Integer; out AColors, AAlphas: TBytes): Boolean;
+begin
+  Result := False;
+  var Factory: IWICImagingFactory;
+  if Failed(CoCreateInstance(CLSID_WICImagingFactory, nil, CLSCTX_INPROC_SERVER, IWICImagingFactory, Factory)) then
+    Exit;
+  var Source: IWICStream;
+  if Failed(Factory.CreateStream(Source)) or Failed(Source.InitializeFromMemory(@ABytes[0], Length(ABytes))) then
+    Exit;
+  var Decoder: IWICBitmapDecoder;
+  if Failed(Factory.CreateDecoderFromStream(Source, TGUID.Empty, WICDecodeMetadataCacheOnDemand, Decoder)) then
+    Exit;
+  var Frame: IWICBitmapFrameDecode;
+  var Converter: IWICFormatConverter;
+  if Failed(Decoder.GetFrame(0, Frame)) or Failed(Factory.CreateFormatConverter(Converter)) or
+    Failed(Converter.Initialize(Frame, GUID_WICPixelFormat32bppBGRA, WICBitmapDitherTypeNone, nil, 0,
+    WICBitmapPaletteTypeCustom)) then
+    Exit;
+
+  var PixelWidth, PixelHeight: UINT;
+  Converter.GetSize(PixelWidth, PixelHeight);
+  AWidth := PixelWidth;
+  AHeight := PixelHeight;
+  var Pixels: TBytes;
+  SetLength(Pixels, AWidth * AHeight * 4);
+  if Failed(Converter.CopyPixels(nil, AWidth * 4, Length(Pixels), @Pixels[0])) then
+    Exit;
+
+  SetLength(AColors, AWidth * AHeight * 3);
+  SetLength(AAlphas, AWidth * AHeight);
+  var Transparent := False;
+  for var I := 0 to AWidth * AHeight - 1 do
+  begin
+    AColors[I * 3] := Pixels[I * 4 + 2];
+    AColors[I * 3 + 1] := Pixels[I * 4 + 1];
+    AColors[I * 3 + 2] := Pixels[I * 4];
+    AAlphas[I] := Pixels[I * 4 + 3];
+    Transparent := Transparent or (AAlphas[I] <> 255);
+  end;
+  if not Transparent then
+    AAlphas := nil;
+  Result := True;
+end;
+
+{ any picture Windows reads: its colours, and its transparency if it has any }
+function DecodePicture(const ABytes: TBytes; out AWidth, AHeight: Integer; out AColors, AAlphas: TBytes): Boolean;
+begin
+  { S_FALSE and a mode already chosen are both fine: COM is there }
+  var Opened := CoInitializeEx(nil, COINIT_MULTITHREADED);
+  try
+    Result := ReadPicture(ABytes, AWidth, AHeight, AColors, AAlphas);
+  finally
+    if Succeeded(Opened) then
+      CoUninitialize;
+  end;
+end;
+
+{ a JPEG's colours: 1 or 3 go into the PDF as they are }
+function JpegChannels(const ABytes: TBytes): Integer;
+begin
+  Result := 0;
+  if (Length(ABytes) < 4) or (ABytes[0] <> $FF) or (ABytes[1] <> $D8) then
+    Exit;
+  var Place := 2;
+  while Place + 9 < Length(ABytes) do
+  begin
+    if ABytes[Place] <> $FF then
+      Exit;
+    if (ABytes[Place + 1] in [$C0..$CF]) and not (ABytes[Place + 1] in [$C4, $C8, $CC]) then
+      Exit(ABytes[Place + 9]);
+    Inc(Place, 2 + (ABytes[Place + 2] shl 8) + ABytes[Place + 3]);
+  end;
+end;
+{$ENDREGION}
+
+{$REGION 'TUsedFont'}
+constructor TUsedFont.Create(AFace: TReportFace);
+begin
+  inherited Create;
+  Face := AFace;
+  Glyphs := TDictionary<Integer, Cardinal>.Create;
+end;
+
+destructor TUsedFont.Destroy;
+begin
+  Glyphs.Free;
+  inherited;
+end;
+{$ENDREGION}
+
+{$REGION 'TPdfWriter'}
+constructor TPdfWriter.Create(APages: TReportPages; AStream: TStream; const AProtection: TReportPdfProtection);
+begin
+  inherited Create;
+  if AProtection.IsNeeded then
+    FCipher := TPdfCipher.Create(AProtection);
+  FPages := APages;
+  FStream := AStream;
+  FStart := AStream.Position;
+  FOffsets := TList<Int64>.Create;
+  FFonts := TObjectDictionary<TReportFace, TUsedFont>.Create([doOwnsValues]);
+  FAlphas := TList<Byte>.Create;
+end;
+
+destructor TPdfWriter.Destroy;
+begin
+  FAlphas.Free;
+  FFonts.Free;
+  FOffsets.Free;
+  FCipher.Free;
+  inherited;
+end;
+
+function TPdfWriter.StringText(const ABytes: TBytes): string;
+begin
+  Result := '<' + HexOf(if FCipher = nil then ABytes else FCipher.Encrypt(ABytes)) + '>';
+end;
+
+procedure TPdfWriter.PutBytes(const ABytes: TBytes);
+begin
+  if Length(ABytes) > 0 then
+    FStream.WriteBuffer(ABytes[0], Length(ABytes));
+end;
+
+procedure TPdfWriter.Put(const AText: string);
+begin
+  PutBytes(TEncoding.ASCII.GetBytes(AText));
+end;
+
+function TPdfWriter.Reserve: Integer;
+begin
+  Result := FOffsets.Add(0) + 1;
+end;
+
+procedure TPdfWriter.BeginObject(ANumber: Integer);
+begin
+  FOffsets[ANumber - 1] := FStream.Position - FStart;
+  Put(IntToStr(ANumber) + ' 0 obj'#10);
+end;
+
+procedure TPdfWriter.PutStream(ANumber: Integer; const AEntries: string; const ABytes: TBytes; ACompress: Boolean);
+begin
+  var Written := ABytes;
+  var Filter := '';
+  if ACompress and (Length(ABytes) > 0) then
+  begin
+    ZCompress(ABytes, Written);
+    Filter := '/Filter/FlateDecode';
+  end;
+  { compressed first: what is encrypted does not compress }
+  if FCipher <> nil then
+    Written := FCipher.Encrypt(Written);
+  BeginObject(ANumber);
+  Put(Format('<<%s%s/Length %d>>'#10'stream'#10, [AEntries, Filter, Length(Written)]));
+  PutBytes(Written);
+  Put(#10'endstream'#10'endobj'#10);
+end;
+
+function TPdfWriter.FontOf(AFace: TReportFace): TUsedFont;
+begin
+  if FFonts.TryGetValue(AFace, Result) then
+    Exit;
+  Result := TUsedFont.Create(AFace);
+  Result.Resource := 'F' + IntToStr(FFonts.Count + 1);
+  Result.ObjectNumber := Reserve;
+  FFonts.Add(AFace, Result);
+end;
+
+function TPdfWriter.ColorText(AColor: TReportColor; AStroke: Boolean): string;
+begin
+  Result := Format('%s %s %s %s ', [Num(((AColor shr 16) and $FF) / 255), Num(((AColor shr 8) and $FF) / 255),
+    Num((AColor and $FF) / 255), if AStroke then 'RG' else 'rg']);
+end;
+
+function TPdfWriter.AlphaText(AColor: TReportColor): string;
+begin
+  var Alpha := Byte(AColor shr 24);
+  if Alpha = 255 then
+    Exit('');
+  if FAlphas.IndexOf(Alpha) < 0 then
+    FAlphas.Add(Alpha);
+  Result := Format('/A%d gs ', [Alpha]);
+end;
+
+procedure TPdfWriter.WriteTextMark(ABuilder: TStringBuilder; APage: TReportPage; const AMark: TReportMark);
+begin
+  var Used := FontOf(AMark.Face);
+  var Radians: Double := DegToRad(AMark.Angle);
+  var CosA := Cos(Radians);
+  var SinA := Sin(Radians);
+
+  { a place on the turned text, on the PDF's page (points, up) }
+  var FromLeft := AMark.Bounds.Left - AMark.PivotX;
+  var FromTop := AMark.Bounds.Top - AMark.PivotY;
+  var StartLeft := AMark.Bounds.Left;
+  var StartTop := AMark.Bounds.Top;
+  if AMark.Angle <> 0 then
+  begin
+    StartLeft := AMark.PivotX + FromLeft * CosA - FromTop * SinA;
+    StartTop := AMark.PivotY + FromLeft * SinA + FromTop * CosA;
+  end;
+
+  ABuilder.Append('q ').Append(AlphaText(AMark.Color));
+  if AMark.Clipped then
+    ABuilder.Append(Format('%s %s %s %s re W n ', [Num(AMark.Clip.Left * PointsPerMm),
+      Num((APage.Height - AMark.Clip.Bottom) * PointsPerMm), Num(AMark.Clip.Width * PointsPerMm),
+      Num(AMark.Clip.Height * PointsPerMm)]));
+  ABuilder.Append(ColorText(AMark.Color, False));
+
+  var Lean: Double := if AMark.Face.SimulateItalic then Slant else 0;
+  ABuilder.Append(Format('BT /%s %s Tf ', [Used.Resource, Num(AMark.FontSize)]));
+  if AMark.Face.SimulateBold then
+    { filled and outlined }
+    ABuilder.Append(ColorText(AMark.Color, True)).Append(Format('2 Tr %s w ', [Num(AMark.FontSize * 0.03)]));
+  ABuilder.Append(Format('%s %s %s %s %s %s Tm [<', [Num(CosA), Num(-SinA), Num(Lean * CosA + SinA),
+    Num(CosA - Lean * SinA), Num(StartLeft * PointsPerMm), Num((APage.Height - StartTop) * PointsPerMm)]));
+
+  var Position := 1;
+  var Spaces := 0;
+  while Position <= Length(AMark.Text) do
+  begin
+    var Code: Cardinal := Ord(AMark.Text[Position]);
+    if (Code >= $D800) and (Code <= $DBFF) and (Position < Length(AMark.Text)) then
+    begin
+      Inc(Position);
+      Code := $10000 + ((Code - $D800) shl 10) + (Cardinal(Ord(AMark.Text[Position])) - $DC00);
+    end;
+    var Glyph := AMark.Face.GlyphOf(Code);
+    if not Used.Glyphs.ContainsKey(Glyph) then
+      Used.Glyphs.Add(Glyph, Code);
+    ABuilder.Append(IntToHex(Glyph, 4));
+    if Code = 32 then
+    begin
+      Inc(Spaces);
+      if AMark.SpaceExtra > 0 then
+        ABuilder.Append('>').Append(Num(-AMark.SpaceExtra * PointsPerMm / AMark.FontSize * 1000)).Append('<');
+    end;
+    Inc(Position);
+  end;
+  ABuilder.Append('>] TJ ET ');
+
+  if AMark.Underline or AMark.Strikeout then
+  begin
+    var Length_ := (AMark.Bounds.Width + Spaces * AMark.SpaceExtra) * PointsPerMm;
+    ABuilder.Append(Format('%s %s %s %s %s %s cm ', [Num(CosA), Num(-SinA), Num(SinA), Num(CosA),
+      Num(StartLeft * PointsPerMm), Num((APage.Height - StartTop) * PointsPerMm)]));
+    if AMark.Underline then
+      ABuilder.Append(Format('0 %s %s %s re f ', [Num(-AMark.FontSize * 0.16), Num(Length_), Num(AMark.FontSize * 0.06)]));
+    if AMark.Strikeout then
+      ABuilder.Append(Format('0 %s %s %s re f ', [Num(AMark.FontSize * 0.26), Num(Length_), Num(AMark.FontSize * 0.06)]));
+  end;
+  ABuilder.Append('Q'#10);
+end;
+
+function TPdfWriter.PageContent(APage: TReportPage): string;
+
+  function Box(const ABounds: TReportRect): string;
+  begin
+    Result := Format('%s %s %s %s re ', [Num(ABounds.Left * PointsPerMm), Num((APage.Height - ABounds.Bottom) *
+      PointsPerMm), Num(ABounds.Width * PointsPerMm), Num(ABounds.Height * PointsPerMm)]);
+  end;
+
+  { an ellipse, or a box with round corners: four curves }
+  function Rounded(const ABounds: TReportRect; ARadiusX, ARadiusY: Double): string;
+  const
+    Bend = 0.5523;
+  begin
+    var L := ABounds.Left * PointsPerMm;
+    var R := ABounds.Right * PointsPerMm;
+    var T := (APage.Height - ABounds.Top) * PointsPerMm;
+    var B := (APage.Height - ABounds.Bottom) * PointsPerMm;
+    var X := ARadiusX * PointsPerMm;
+    var Y := ARadiusY * PointsPerMm;
+    var CurveX := X * (1 - Bend);
+    var CurveY := Y * (1 - Bend);
+    Result := Format('%s %s m %s %s l %s %s %s %s %s %s c ', [Num(L + X), Num(T), Num(R - X), Num(T), Num(R - CurveX),
+      Num(T), Num(R), Num(T - CurveY), Num(R), Num(T - Y)]) +
+      Format('%s %s l %s %s %s %s %s %s c ', [Num(R), Num(B + Y), Num(R), Num(B + CurveY), Num(R - CurveX), Num(B),
+      Num(R - X), Num(B)]) +
+      Format('%s %s l %s %s %s %s %s %s c ', [Num(L + X), Num(B), Num(L + CurveX), Num(B), Num(L), Num(B + CurveY),
+      Num(L), Num(B + Y)]) +
+      Format('%s %s l %s %s %s %s %s %s c h ', [Num(L), Num(T - Y), Num(L), Num(T - CurveY), Num(L + CurveX), Num(T),
+      Num(L + X), Num(T)]);
+  end;
+
+  function Pen(const AMark: TReportMark): string;
+  begin
+    var Width := AMark.LineWidth * PointsPerMm;
+    Result := ColorText(AMark.Color, True) + Num(Width) + ' w ';
+    if AMark.LineStyle = lsDash then
+      Result := Result + Format('[%s %s] 0 d ', [Num(Width * 4), Num(Width * 3)])
+    else if AMark.LineStyle = lsDot then
+      Result := Result + Format('[%s %s] 0 d ', [Num(Width), Num(Width * 2)]);
+  end;
+
+begin
+  var Builder := TStringBuilder.Create;
+  try
+    for var Mark in APage.Marks do
+      case Mark.Kind of
+        rmFill:
+          Builder.Append('q ').Append(AlphaText(Mark.Fill)).Append(ColorText(Mark.Fill, False)).Append(Box(Mark.Bounds))
+            .Append('f Q'#10);
+
+        rmFrame, rmRoundRect, rmEllipse:
+          begin
+            var HasFill := Mark.Fill shr 24 <> 0;
+            var HasLine := (Mark.Color shr 24 <> 0) and (Mark.LineWidth > 0);
+            if not HasFill and not HasLine then
+              Continue;
+            Builder.Append('q ');
+            if HasFill then
+              Builder.Append(AlphaText(Mark.Fill)).Append(ColorText(Mark.Fill, False));
+            if HasLine then
+              Builder.Append(Pen(Mark));
+            if Mark.Kind = rmFrame then
+              Builder.Append(Box(Mark.Bounds))
+            else if Mark.Kind = rmEllipse then
+              Builder.Append(Rounded(Mark.Bounds, Mark.Bounds.Width / 2, Mark.Bounds.Height / 2))
+            else
+              Builder.Append(Rounded(Mark.Bounds, Mark.Radius, Mark.Radius));
+            Builder.Append(if HasFill and HasLine then 'B' else if HasFill then 'f' else 'S').Append(' Q'#10);
+          end;
+
+        rmLine:
+          if Mark.LineWidth > 0 then
+            Builder.Append('q ').Append(AlphaText(Mark.Color)).Append(Pen(Mark))
+              { square ends: the corners of a frame closed }
+              .Append(if Mark.LineStyle = lsSolid then '2 J ' else '')
+              .Append(Format('%s %s m %s %s l S Q'#10, [Num(Mark.Bounds.Left * PointsPerMm),
+              Num((APage.Height - Mark.Bounds.Top) * PointsPerMm), Num(Mark.Bounds.Right * PointsPerMm),
+              Num((APage.Height - Mark.Bounds.Bottom) * PointsPerMm)]));
+
+        rmText:
+          WriteTextMark(Builder, APage, Mark);
+
+        rmImage:
+          Builder.Append(Format('q %s 0 0 %s %s %s cm /I%d Do Q'#10, [Num(Mark.Bounds.Width * PointsPerMm),
+            Num(Mark.Bounds.Height * PointsPerMm), Num(Mark.Bounds.Left * PointsPerMm),
+            Num((APage.Height - Mark.Bounds.Bottom) * PointsPerMm), Mark.Image]));
+
+        rmBars:
+          begin
+            { one path: no hair lines between the squares of a code }
+            Builder.Append('q ').Append(ColorText(Mark.Fill, False));
+            for var Bar in Mark.Bars do
+              Builder.Append(Box(Bar));
+            Builder.Append('f Q'#10);
+          end;
+      end;
+    Result := Builder.ToString;
+  finally
+    Builder.Free;
+  end;
+end;
+
+procedure TPdfWriter.WriteFont(AFont: TUsedFont);
+begin
+  var Descendant := Reserve;
+  var Descriptor := Reserve;
+  var Outlines := Reserve;
+  var UnicodeMap := Reserve;
+
+  var Glyphs := AFont.Glyphs.Keys.ToArray;
+  TArray.Sort<Integer>(Glyphs);
+  { six letters mark a font that is not whole: from the glyphs, so the same report gives the same file }
+  var Mixed: Cardinal := 5381;
+  {$push}{$Q-}{$R-}
+  for var Glyph in Glyphs do
+    Mixed := Mixed * 33 + Cardinal(Glyph);
+  {$pop}
+  var Prefix := '';
+  for var I := 1 to 6 do
+  begin
+    Prefix := Prefix + Char(Ord('A') + Mixed mod 26);
+    Mixed := Mixed div 26;
+  end;
+  var FontCaption := Prefix + '+' + AFont.Face.PostScriptName;
+
+  BeginObject(AFont.ObjectNumber);
+  Put(Format('<</Type/Font/Subtype/Type0/BaseFont/%s/Encoding/Identity-H/DescendantFonts[%d 0 R]/ToUnicode %d 0 R>>'#10 +
+    'endobj'#10, [FontCaption, Descendant, UnicodeMap]));
+
+  var Widths := '';
+  for var Glyph in Glyphs do
+    Widths := Widths + Format('%d[%s]', [Glyph, Num(AFont.Face.GlyphWidth(Glyph))]);
+  BeginObject(Descendant);
+  Put(Format('<</Type/Font/Subtype/CIDFontType2/BaseFont/%s/CIDSystemInfo<</Registry%s/Ordering%s' +
+    '/Supplement 0>>/FontDescriptor %d 0 R/CIDToGIDMap/Identity/DW 1000/W[%s]>>'#10'endobj'#10,
+    [FontCaption, StringText(TEncoding.ASCII.GetBytes('Adobe')), StringText(TEncoding.ASCII.GetBytes('Identity')),
+    Descriptor, Widths]));
+
+  BeginObject(Descriptor);
+  Put(Format('<</Type/FontDescriptor/FontName/%s/Flags 4/FontBBox[%d %d %d %d]/ItalicAngle %d/Ascent %d/Descent %d' +
+    '/CapHeight %d/StemV %d/FontFile2 %d 0 R>>'#10'endobj'#10, [FontCaption, AFont.Face.Bound(0), AFont.Face.Bound(1),
+    AFont.Face.Bound(2), AFont.Face.Bound(3), if AFont.Face.Italic then -12 else 0, Round(AFont.Face.Ascent * 1000),
+    -Round(AFont.Face.Descent * 1000), Round(AFont.Face.Ascent * 700), if AFont.Face.Bold then 120 else 80, Outlines]));
+
+  var FontBytes := AFont.Face.Subset(Glyphs);
+  PutStream(Outlines, Format('/Length1 %d', [Length(FontBytes)]), FontBytes);
+
+  var Map := TStringBuilder.Create;
+  try
+    Map.Append('/CIDInit /ProcSet findresource begin'#10'12 dict begin'#10'begincmap'#10 +
+      '/CIDSystemInfo <</Registry(Adobe)/Ordering(UCS)/Supplement 0>> def'#10'/CMapName /Adobe-Identity-UCS def'#10 +
+      '/CMapType 2 def'#10'1 begincodespacerange'#10'<0000> <FFFF>'#10'endcodespacerange'#10);
+    var Position := 0;
+    while Position < Length(Glyphs) do
+    begin
+      { a hundred at a time: the format's own limit }
+      var Count := Min(100, Length(Glyphs) - Position);
+      Map.Append(IntToStr(Count)).Append(' beginbfchar'#10);
+      for var I := Position to Position + Count - 1 do
+      begin
+        var Code := AFont.Glyphs[Glyphs[I]];
+        var CodeText := if Code < $10000 then IntToHex(Code, 4) else
+          IntToHex($D800 + ((Code - $10000) shr 10), 4) + IntToHex($DC00 + ((Code - $10000) and $3FF), 4);
+        Map.Append(Format('<%s> <%s>'#10, [IntToHex(Glyphs[I], 4), CodeText]));
+      end;
+      Map.Append('endbfchar'#10);
+      Inc(Position, Count);
+    end;
+    Map.Append('endcmap'#10'CMapName currentdict /CMap defineresource pop'#10'end'#10'end'#10);
+    PutStream(UnicodeMap, '', TEncoding.ASCII.GetBytes(Map.ToString));
+  finally
+    Map.Free;
+  end;
+end;
+
+procedure TPdfWriter.WriteImage(ANumber: Integer; const ABytes: TBytes);
+begin
+  var Channels := JpegChannels(ABytes);
+  var Width, Height: Integer;
+  var Colors, Alphas: TBytes;
+  if not DecodePicture(ABytes, Width, Height, Colors, Alphas) then
+  begin
+    { one white dot: the page is still good }
+    Width := 1;
+    Height := 1;
+    Colors := [255, 255, 255];
+    Channels := 0;
+  end;
+
+  if Channels in [1, 3] then
+  begin
+    PutStream(ANumber, Format('/Type/XObject/Subtype/Image/Width %d/Height %d/ColorSpace/%s/BitsPerComponent 8' +
+      '/Filter/DCTDecode', [Width, Height, if Channels = 1 then 'DeviceGray' else 'DeviceRGB']), ABytes, False);
+    Exit;
+  end;
+
+  var MaskEntry := '';
+  if Alphas <> nil then
+  begin
+    var Mask := Reserve;
+    PutStream(Mask, Format('/Type/XObject/Subtype/Image/Width %d/Height %d/ColorSpace/DeviceGray/BitsPerComponent 8',
+      [Width, Height]), Alphas);
+    MaskEntry := Format('/SMask %d 0 R', [Mask]);
+  end;
+  PutStream(ANumber, Format('/Type/XObject/Subtype/Image/Width %d/Height %d/ColorSpace/DeviceRGB/BitsPerComponent 8%s',
+    [Width, Height, MaskEntry]), Colors);
+end;
+
+procedure TPdfWriter.Write;
+begin
+  Put('%PDF-1.7'#10);
+  { bytes over 127: a file transfer takes it for binary }
+  PutBytes([Ord('%'), $E2, $E3, $CF, $D3, 10]);
+
+  var Catalog := Reserve;
+  var PageTree := Reserve;
+  var Information := Reserve;
+  var Resources := Reserve;
+  var ImageNumbers: TArray<Integer>;
+  SetLength(ImageNumbers, FPages.Images.Count);
+  for var I := 0 to High(ImageNumbers) do
+    ImageNumbers[I] := Reserve;
+
+  var Kids := '';
+  for var Page in FPages.Pages do
+  begin
+    var PageNumber := Reserve;
+    var ContentNumber := Reserve;
+    Kids := Kids + IntToStr(PageNumber) + ' 0 R ';
+    var Content := PageContent(Page);
+    BeginObject(PageNumber);
+    Put(Format('<</Type/Page/Parent %d 0 R/MediaBox[0 0 %s %s]/Resources %d 0 R/Contents %d 0 R>>'#10'endobj'#10,
+      [PageTree, Num(Page.Width * PointsPerMm), Num(Page.Height * PointsPerMm), Resources, ContentNumber]));
+    PutStream(ContentNumber, '', TEncoding.ASCII.GetBytes(Content));
+  end;
+
+  for var I := 0 to High(ImageNumbers) do
+    WriteImage(ImageNumbers[I], FPages.Images[I]);
+
+  var FontEntries := '';
+  for var Font in FFonts.Values do
+  begin
+    FontEntries := FontEntries + Format('/%s %d 0 R', [Font.Resource, Font.ObjectNumber]);
+    WriteFont(Font);
+  end;
+  var ImageEntries := '';
+  for var I := 0 to High(ImageNumbers) do
+    ImageEntries := ImageEntries + Format('/I%d %d 0 R', [I, ImageNumbers[I]]);
+  var AlphaEntries := '';
+  for var Alpha in FAlphas do
+    AlphaEntries := AlphaEntries + Format('/A%d<</ca %s/CA %s>>', [Alpha, Num(Alpha / 255), Num(Alpha / 255)]);
+
+  BeginObject(Resources);
+  Put(Format('<</Font<<%s>>/XObject<<%s>>/ExtGState<<%s>>>>'#10'endobj'#10, [FontEntries, ImageEntries, AlphaEntries]));
+  BeginObject(PageTree);
+  Put(Format('<</Type/Pages/Count %d/Kids[%s]>>'#10'endobj'#10, [FPages.Count, Kids]));
+  BeginObject(Information);
+  Put(Format('<</Title %s/Producer %s/CreationDate %s>>'#10'endobj'#10, [StringText(TitleBytes(FPages.Title)),
+    StringText(TEncoding.ASCII.GetBytes('Lumi')), StringText(TEncoding.ASCII.GetBytes('D:' +
+    FormatDateTime('yyyymmddhhnnss', TTimeZone.Local.ToUniversalTime(Now)) + 'Z'))]));
+  BeginObject(Catalog);
+  Put(Format('<</Type/Catalog/Pages %d 0 R/ViewerPreferences<</DisplayDocTitle true>>%s>>'#10'endobj'#10, [PageTree,
+    { AES-256 is newer than 1.7 }
+    if FCipher = nil then '' else '/Extensions<</ADBE<</BaseVersion/1.7/ExtensionLevel 8>>>>']));
+
+  var Protection := '';
+  if FCipher <> nil then
+  begin
+    var EncryptNumber := Reserve;
+    BeginObject(EncryptNumber);
+    Put(FCipher.EncryptEntry + #10'endobj'#10);
+    Protection := Format('/Encrypt %d 0 R/ID[<%s><%s>]', [EncryptNumber, FCipher.FileId, FCipher.FileId]);
+  end;
+
+  var TablePlace := FStream.Position - FStart;
+  Put(Format('xref'#10'0 %d'#10'0000000000 65535 f '#10, [FOffsets.Count + 1]));
+  for var Offset in FOffsets do
+    Put(Format('%.10d 00000 n '#10, [Offset]));
+  Put(Format('trailer'#10'<</Size %d/Root %d 0 R/Info %d 0 R%s>>'#10'startxref'#10'%d'#10'%%%%EOF'#10, [FOffsets.Count + 1,
+    Catalog, Information, Protection, TablePlace]));
+end;
+{$ENDREGION}
+
+{$REGION 'TReportPdf'}
+class procedure TReportPdf.SaveToStream(APages: TReportPages; AStream: TStream);
+begin
+  SaveToStream(APages, AStream, TReportPdfProtection.None);
+end;
+
+class procedure TReportPdf.SaveToStream(APages: TReportPages; AStream: TStream;
+  const AProtection: TReportPdfProtection);
+begin
+  var Writer := TPdfWriter.Create(APages, AStream, AProtection);
+  try
+    Writer.Write;
+  finally
+    Writer.Free;
+  end;
+end;
+
+class procedure TReportPdf.SaveToFile(APages: TReportPages; const AFileName: string);
+begin
+  SaveToFile(APages, AFileName, TReportPdfProtection.None);
+end;
+
+class procedure TReportPdf.SaveToFile(APages: TReportPages; const AFileName: string;
+  const AProtection: TReportPdfProtection);
+begin
+  { whole in memory first: a failure leaves the file that was there }
+  var Buffer := TMemoryStream.Create;
+  try
+    SaveToStream(APages, Buffer, AProtection);
+    Buffer.SaveToFile(AFileName);
+  finally
+    Buffer.Free;
+  end;
+end;
+{$ENDREGION}
+
+end.

@@ -75,7 +75,7 @@ const
     (an application's too); vcllottie Lottie (lumithorvg.dll); vclwebview web pages (lumiwebview.dll); vclterminal the terminal (lumishell.dll); vclmermaid
     diagrams (lumimermaid.dll); vclscript the paint box a script draws (over script); vclchartbase what charts are drawn with (the figure, the axes, panes), vclchart charts (no JavaScript: ECharts'
     custom series and functionPlot are not drawn), vclstock the stock chart (bars, indicators, drawing tools); vclx the remaining widgets, vclpivot, vclbarcode,
-    vclboards, vcldock, vclinspector, vclapp (an application's frame), appshell and vclshell (a business application's shell), vclai (a chat with an AI service, over ai) by feature; designide the form designer (a design host's, an application's with a designer);
+    vclboards, vcldock, vclinspector, vclreport (reports: the component, the preview, the designer; over report), vclapp (an application's frame), appshell and vclshell (a business application's shell), vclai (a chat with an AI service, over ai) by feature; designide the form designer (a design host's, an application's with a designer);
     dbsql the database components (TDatabase, TQuery, TTable over the drivers' native libraries); dbrest the REST data
     components (TRestConnection, TRestDataSet over net); dataexport exporting rows and the xlsx engine;
     dataexcel Excel and a database (import, link, sync, XLReport); compress the codecs
@@ -83,10 +83,10 @@ const
     clients (TCP, HTTP, REST, WebSocket), netserver the HTTP and WebSocket servers, netapiclient the API client tool's, scriptnet a script's WebSocket
     (over script and nethttp); ai asking an AI service (over nethttp), aitesting the pretended one for tests; rtlwinx the Windows-only units
     over rtl (registry, COM, shell interfaces, WinRT) }
-  PlatformPackages: array[0..50] of string = ('rtlwin', 'rtl', 'rtlwinx', 'dbrtl', 'dbsql', 'dataexport', 'dataexcel', 'compress', 'ripgrep', 'audio', 'script', 'net', 'nettls', 'nethttp', 'netserver', 'netapiclient', 'scriptnet', 'ai', 'aitesting', 'dbrest', 'vcl', 'vclctrls', 'vclgrid', 'vcldb',
+  PlatformPackages: array[0..52] of string = ('rtlwin', 'rtl', 'rtlwinx', 'dbrtl', 'dbsql', 'dataexport', 'dataexcel', 'report', 'compress', 'ripgrep', 'audio', 'script', 'net', 'nettls', 'nethttp', 'netserver', 'netapiclient', 'scriptnet', 'ai', 'aitesting', 'dbrest', 'vcl', 'vclctrls', 'vclgrid', 'vcldb',
     'vclpivot', 'vclbarcode', 'vclboards', 'vcldock', 'vcleditor',
     'vcleditorcode', 'vcleditordiff', 'vcleditorsql', 'vcleditormd', 'vcleditordb', 'vcllottie', 'vclwebview', 'vclterminal', 'vclmermaid', 'vclscript', 'vclchartbase', 'vclchart', 'vclstock', 'vclx',
-    'vclinspector', 'vclapp', 'appshell', 'vclshell', 'vclxweb', 'vclai', 'designide', 'testing');
+    'vclinspector', 'vclreport', 'vclapp', 'appshell', 'vclshell', 'vclxweb', 'vclai', 'designide', 'testing');
 
 type
   TControlPackage = record
@@ -104,10 +104,10 @@ const
     requires), with their base addresses: vcl the base; vclctrls the standard controls; then a package a feature -
     the grid, pivot, barcode (lumibarcode.dll), boards, docking, the text editor by what it does, Lottie, web pages,
     the terminal, Mermaid, JavaScript, the charts' base, the chart, the stock chart -, the data-aware ones in vcldb, or with their feature's; vclx the
-    other widgets; the inspector; vclapp an application's frame; appshell a business shell's contracts
+    other widgets; the inspector; vclreport reports on the screen and their designer (over report); vclapp an application's frame; appshell a business shell's contracts
     and state without a window, vclshell its form and screens; vclxweb what draws with web pages over those;
     vclai a chat with an AI service (over ai); designide the form designer }
-  ControlPackages: array[0..29] of TControlPackage = ((Name: 'vcl'; Base: '120000000'),
+  ControlPackages: array[0..30] of TControlPackage = ((Name: 'vcl'; Base: '120000000'),
     (Name: 'vclctrls'; Base: '148000000'), (Name: 'vclgrid'; Base: '170000000'), (Name: 'vcldb'; Base: '130000000'),
     (Name: 'vclpivot'; Base: '161000000'), (Name: 'vclbarcode'; Base: '162000000'),
     (Name: 'vclboards'; Base: '164000000'), (Name: 'vcldock'; Base: '166000000'),
@@ -118,7 +118,7 @@ const
     (Name: 'vclterminal'; Base: '154000000'), (Name: 'vclmermaid'; Base: '155000000'),
     (Name: 'vclscript'; Base: '156000000'), (Name: 'vclchartbase'; Base: '163000000'),
     (Name: 'vclchart'; Base: '160000000'), (Name: 'vclstock'; Base: '169000000'), (Name: 'vclx'; Base: '150000000'),
-    (Name: 'vclinspector'; Base: '167000000'), (Name: 'vclapp'; Base: '168000000'),
+    (Name: 'vclinspector'; Base: '167000000'), (Name: 'vclreport'; Base: '172000000'), (Name: 'vclapp'; Base: '168000000'),
     (Name: 'appshell'; Base: '16A000000'), (Name: 'vclshell'; Base: '16C000000'),
     (Name: 'vclxweb'; Base: '15F000000'), (Name: 'vclai'; Base: '165000000'), (Name: 'designide'; Base: '178000000'));
 
@@ -1618,7 +1618,7 @@ begin
   for var Package in AddedPackages do
     if SameText(Package.Name, APackage) then
       Exit(Package.Source);
-  for var Folder in ['rtl', 'data', 'net', 'ai', 'vcl', 'testing'] do
+  for var Folder in ['rtl', 'data', 'net', 'ai', 'report', 'vcl', 'testing'] do
   begin
     Result := PlatformDir + 'source\' + Folder + '\' + APackage + '.fpk';
     if FileExists(Result) then
@@ -1958,7 +1958,7 @@ begin
   { and the RTL's units: a unit no longer built must not stay to be found }
   ClearDir(LibDir + 'rtl\');
   ClearDir(RedistDir);
-  Say('  lib: rtlwin, rtl, rtlwinx, dbrtl, dbsql, dataexport, dataexcel, compress, ripgrep, audio, script, net, nettls, nethttp, netserver, netapiclient, scriptnet, ai, aitesting, dbrest, vcl, vclctrls, vclgrid, vcldb, vcleditor*, vcllottie, vclwebview, vclterminal, vclmermaid, vclscript, vclchartbase, vclchart, vclstock, vclx, appshell, vclshell, vclai, designide, testing -> ' + LibDir);
+  Say('  lib: rtlwin, rtl, rtlwinx, dbrtl, dbsql, dataexport, dataexcel, report, compress, ripgrep, audio, script, net, nettls, nethttp, netserver, netapiclient, scriptnet, ai, aitesting, dbrest, vcl, vclctrls, vclgrid, vcldb, vcleditor*, vcllottie, vclwebview, vclterminal, vclmermaid, vclscript, vclchartbase, vclchart, vclstock, vclx, vclreport, appshell, vclshell, vclai, designide, testing -> ' + LibDir);
   { first the RTL's units (source\rtl) with the Windows API bindings (source\rtl\win32) they call through winrtl }
   Result := BuildRtl;
   if not Result then
@@ -2030,6 +2030,10 @@ begin
   { Excel and a database (Data.Excel.*, SC's): over dbsql and dataexport }
   if Result then
     Result := BuildPackage(DataDir + '\dataexcel.fpk', '140000000', ['@' + NetDir + '\net.cfg'], [LibDir, DataDir]);
+  { reports (source\report's Reporting.*): the engine and the PDF, over rtl and dbrtl; vclreport is over it }
+  if Result then
+    Result := BuildPackage(PlatformDir + 'source\report\report.fpk', '176000000', ['@' + NetDir + '\net.cfg'],
+      [LibDir, PlatformDir + 'source\report']);
   { compression and archives (System.Compress over lumicompress.dll): its unit, then its package }
   if Result then
     Result := Compile(PlatformDir + 'source\system\System.Compress.pas', [], LibDir, LibDir,
@@ -2114,7 +2118,7 @@ begin
     { the units of the packages an application links: the visual library's (but the designer's), data, the rtl's Net.*
       (source\vcl, data, net and system hold the IDE's units too: by package, not by folder) }
     var IndexedDirs := SourceTree(PlatformDir + 'source\vcl') + [PlatformDir + 'source\data', PlatformDir + 'source\net',
-      PlatformDir + 'source\system', PlatformDir + 'source\ai'];
+      PlatformDir + 'source\system', PlatformDir + 'source\ai', PlatformDir + 'source\report'];
     var NetUnits: TStringArray := nil;
     for var RtlUnit in PackageUnits(PlatformDir + 'source\rtl\rtl.fpk') do
       if FileExists(PlatformDir + 'source\net\' + RtlUnit + '.pas') or
@@ -2132,7 +2136,7 @@ begin
       PackageUnits(PlatformDir + 'source\rtl\compress.fpk') + PackageUnits(PlatformDir + 'source\rtl\ripgrep.fpk') +
       PackageUnits(PlatformDir + 'source\rtl\audio.fpk') +
       PackageUnits(PlatformDir + 'source\rtl\script.fpk') +
-      PackageUnits(PlatformDir + 'source\ai\ai.fpk') + PackageUnits(PlatformDir + 'source\ai\aitesting.fpk') + NetUnits do
+      PackageUnits(PlatformDir + 'source\ai\ai.fpk') + PackageUnits(PlatformDir + 'source\report\report.fpk') + PackageUnits(PlatformDir + 'source\ai\aitesting.fpk') + NetUnits do
       for var IndexedDir in IndexedDirs do
         if FileExists(IndexedDir + '\' + IndexedUnit + '.pas') then
         begin

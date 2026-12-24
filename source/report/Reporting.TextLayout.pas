@@ -1,0 +1,216 @@
+unit Reporting.TextLayout;
+
+{ A text broken into lines for a width: runs of one font each, their widths by the font's own numbers. }
+
+interface
+
+{$REGION 'uses'}
+uses
+  System.SysUtils,
+  Reporting.Model,
+  Reporting.Fonts;
+{$ENDREGION}
+
+type
+  TReportTextRun = record
+    Text: string;
+    Face: TReportFace;
+    { millimetres }
+    Width: Double;
+  end;
+
+  TReportTextLine = record
+    Runs: TArray<TReportTextRun>;
+    Width: Double;
+    { the paragraph ends here: a justified text leaves the line as it is }
+    EndsParagraph: Boolean;
+    function Text: string;
+    function SpaceCount: Integer;
+  end;
+
+  TReportTextLayout = record
+    Lines: TArray<TReportTextLine>;
+    { from one baseline to the next }
+    LineHeight: Double;
+    { from a line's top to its baseline }
+    Ascent: Double;
+    function Height: Double;
+  end;
+
+{ AWidth in millimetres, the size in points }
+function LayoutReportText(AFonts: TReportFonts; AFace: TReportFace; ASize: Double; const AText: string; AWidth: Double;
+  AWrap: TReportWrap; ALineSpacing: Double = 1): TReportTextLayout;
+function ReportTextWidth(AFonts: TReportFonts; AFace: TReportFace; ASize: Double; const AText: string): Double;
+
+implementation
+
+{$REGION 'uses'}
+uses
+  System.Math;
+{$ENDREGION}
+
+const
+  MmPerPoint = 25.4 / 72;
+  { what may not begin a line, and what may not end one }
+  NeverFirst = '.,:;!?)]}%’”、。，．：；！？）］｝〉》」』】〕·…‰℃°';
+  NeverLast = '([{‘“（［｛〈《「『【〔$₩￦￥';
+
+{$REGION 'records'}
+function TReportTextLine.Text: string;
+begin
+  Result := '';
+  for var Run in Runs do
+    Result := Result + Run.Text;
+end;
+
+function TReportTextLine.SpaceCount: Integer;
+begin
+  Result := 0;
+  for var Run in Runs do
+    for var Letter in Run.Text do
+      if Letter = ' ' then
+        Inc(Result);
+end;
+
+function TReportTextLayout.Height: Double;
+begin
+  Result := Length(Lines) * LineHeight;
+end;
+{$ENDREGION}
+
+{$REGION 'characters'}
+function CodeAt(const AText: string; APosition: Integer; out ALength: Integer): Cardinal;
+begin
+  ALength := 1;
+  Result := Ord(AText[APosition]);
+  if (Result >= $D800) and (Result <= $DBFF) and (APosition < Length(AText)) then
+  begin
+    ALength := 2;
+    Result := $10000 + ((Result - $D800) shl 10) + (Cardinal(Ord(AText[APosition + 1])) - $DC00);
+  end;
+end;
+
+function IsHangul(ACode: Cardinal): Boolean;
+begin
+  Result := (ACode >= $AC00) and (ACode <= $D7A3) or (ACode >= $1100) and (ACode <= $11FF) or
+    (ACode >= $3130) and (ACode <= $318F);
+end;
+
+{ Chinese and Japanese: no spaces between words }
+function IsIdeograph(ACode: Cardinal): Boolean;
+begin
+  Result := (ACode >= $2E80) and (ACode <= $9FFF) and not IsHangul(ACode) or (ACode >= $F900) and (ACode <= $FAFF) or
+    (ACode >= $20000) and (ACode <= $3FFFF);
+end;
+
+{ may a line end between the two? }
+function CanBreak(ABefore, AAfter: Cardinal; AWrap: TReportWrap): Boolean;
+begin
+  if ABefore = 32 then
+    Exit(AAfter <> 32);
+  if AAfter = 32 then
+    Exit(False);
+  if (AAfter < $10000) and (Pos(Char(AAfter), NeverFirst) > 0) or
+    (ABefore < $10000) and (Pos(Char(ABefore), NeverLast) > 0) then
+    Exit(False);
+  if (ABefore = Ord('-')) and (AAfter > $FF) then
+    Exit(True);
+  if IsIdeograph(ABefore) or IsIdeograph(AAfter) then
+    Exit(True);
+  Result := (AWrap = wrLetter) and (IsHangul(ABefore) or IsHangul(AAfter));
+end;
+{$ENDREGION}
+
+function MakeLine(AFonts: TReportFonts; AFace: TReportFace; ASize: Double; const AText: string): TReportTextLine;
+begin
+  Result.Runs := nil;
+  Result.Width := 0;
+  Result.EndsParagraph := False;
+  var Position := 1;
+  while Position <= Length(AText) do
+  begin
+    var Size: Integer;
+    var Code := CodeAt(AText, Position, Size);
+    var Face := AFonts.FaceFor(AFace, Code);
+    if (Result.Runs = nil) or (Result.Runs[High(Result.Runs)].Face <> Face) then
+    begin
+      SetLength(Result.Runs, Length(Result.Runs) + 1);
+      Result.Runs[High(Result.Runs)].Face := Face;
+      Result.Runs[High(Result.Runs)].Text := '';
+      Result.Runs[High(Result.Runs)].Width := 0;
+    end;
+
+    var Advance: Double := Face.GlyphWidth(Face.GlyphOf(Code)) / 1000 * ASize * MmPerPoint;
+    var Last := High(Result.Runs);
+    Result.Runs[Last].Text := Result.Runs[Last].Text + Copy(AText, Position, Size);
+    Result.Runs[Last].Width := Result.Runs[Last].Width + Advance;
+    Result.Width := Result.Width + Advance;
+    Inc(Position, Size);
+  end;
+end;
+
+function ReportTextWidth(AFonts: TReportFonts; AFace: TReportFace; ASize: Double; const AText: string): Double;
+begin
+  Result := MakeLine(AFonts, AFace, ASize, AText).Width;
+end;
+
+function LayoutReportText(AFonts: TReportFonts; AFace: TReportFace; ASize: Double; const AText: string; AWidth: Double;
+  AWrap: TReportWrap; ALineSpacing: Double): TReportTextLayout;
+begin
+  Result.Lines := nil;
+  Result.LineHeight := AFace.LineHeight * ASize * MmPerPoint * (if ALineSpacing > 0 then ALineSpacing else 1);
+  { the extra of a wide spacing half above, half below }
+  Result.Ascent := AFace.Ascent * ASize * MmPerPoint +
+    (Result.LineHeight - (AFace.Ascent + AFace.Descent) * ASize * MmPerPoint) / 2;
+  if AText = '' then
+    Exit;
+
+  var Source := AText.Replace(#13#10, #10).Replace(#13, #10).Replace(#9, '    ');
+  for var Paragraph in Source.Split([#10]) do
+  begin
+    var Start := 1;
+    if (AWrap = wrNone) or (Paragraph = '') then
+    begin
+      var Whole := MakeLine(AFonts, AFace, ASize, Paragraph);
+      Whole.EndsParagraph := True;
+      Result.Lines := Result.Lines + [Whole];
+      Continue;
+    end;
+
+    while Start <= Length(Paragraph) do
+    begin
+      { as far as the width goes; back to the last place a line may end }
+      var Position := Start;
+      var Used: Double := 0;
+      var BreakAt := 0;
+      var Before: Cardinal := 0;
+      while Position <= Length(Paragraph) do
+      begin
+        var Size: Integer;
+        var Code := CodeAt(Paragraph, Position, Size);
+        if (Position > Start) and CanBreak(Before, Code, AWrap) then
+          BreakAt := Position;
+        var Face := AFonts.FaceFor(AFace, Code);
+        Used := Used + Face.GlyphWidth(Face.GlyphOf(Code)) / 1000 * ASize * MmPerPoint;
+        { a space at the end hangs over the edge }
+        if (Used > AWidth + 0.001) and (Code <> 32) and (Position > Start) then
+          Break;
+        Before := Code;
+        Inc(Position, Size);
+      end;
+
+      var NextStart: Integer;
+      if Position > Length(Paragraph) then
+        NextStart := Position
+      else
+        NextStart := if BreakAt > Start then BreakAt else Position;
+
+      var Line := MakeLine(AFonts, AFace, ASize, TrimRight(Copy(Paragraph, Start, NextStart - Start)));
+      Line.EndsParagraph := NextStart > Length(Paragraph);
+      Result.Lines := Result.Lines + [Line];
+      Start := NextStart;
+    end;
+  end;
+end;
+
+end.

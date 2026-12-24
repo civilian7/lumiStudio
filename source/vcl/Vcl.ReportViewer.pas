@@ -1,0 +1,992 @@
+unit Vcl.ReportViewer;
+
+{ TReportViewer: a report's pages on a form, one under the other, with a bar to turn, zoom, search, print and export.
+  The preview window (TReport.Preview) is a window of its own; this is a control that stands beside others. }
+
+interface
+
+{$REGION 'uses'}
+uses
+  System.SysUtils,
+  System.Classes,
+  System.Types,
+  System.UITypes,
+  Winapi.Windows,
+  Winapi.Messages,
+  Vcl.Controls,
+  Vcl.Direct2D,
+  Vcl.ScrollControl,
+  Vcl.Bar,
+  Vcl.Edit,
+  Reporting.Pages,
+  Vcl.Report,
+  Reporting.PdfCrypt,
+  Reporting.Excel;
+{$ENDREGION}
+
+type
+  TReportZoomMode = (rzCustom, rzPageWidth, rzWholePage);
+
+  { a text found: a part of one line of a page }
+  TReportFound = record
+    { from 0; -1: nothing found }
+    Page: Integer;
+    Mark: Integer;
+    { from 1, in the line's text }
+    Start, Count: Integer;
+    class function None: TReportFound; static;
+    function IsFound: Boolean;
+  end;
+
+  { the pages alone. TReportViewer has one; it can be used without the bar }
+  TReportPageView = class(TScrollControl)
+  strict private
+    FPages: TReportPages;
+    FPainter: TReportPainter;
+    { of each page, in the content's units }
+    FTops: TArray<Integer>;
+    FZoom: Double;
+    FZoomMode: TReportZoomMode;
+    FPageNumber: Integer;
+    FFound: TReportFound;
+    FIsDragging: Boolean;
+    FDragFrom: TPoint;
+    FDragScroll: TPoint;
+    FOnPageChange: TNotifyEvent;
+    FOnZoomChange: TNotifyEvent;
+    procedure Arrange;
+    function UnitsPerMm: Double;
+    function PageCount: Integer;
+    function PageRect(APage: Integer): TRect;
+    { of a part of a line, in millimetres on its page, the line lying flat }
+    function PartRect(const AMark: TReportMark; AStart, ACount: Integer): TRectF;
+    procedure SetPageNumber(AValue: Integer);
+    procedure SetZoom(AValue: Double);
+    procedure SetZoomMode(AValue: TReportZoomMode);
+    procedure WMCancelMode(var AMessage: TMessage); message WM_CANCELMODE;
+  protected
+    procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
+    procedure KeyDown(var Key: Word; Shift: TShiftState); override;
+    procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
+    procedure MouseMove(AShift: TShiftState; AX, AY: Integer); override;
+    procedure MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
+    function DoMouseWheel(AShift: TShiftState; AWheelDelta: Integer; AMousePos: TPoint): Boolean; override;
+    procedure Resize; override;
+    procedure Scrolled; override;
+  public
+    constructor Create(AOwner: TComponent); override;
+    destructor Destroy; override;
+    { the caller's: they stay until other pages or nil are shown }
+    procedure ShowPages(APages: TReportPages);
+    { the next place of AText after the last one found, round the end; the case does not matter }
+    function Find(const AText: string; ABackward: Boolean = False): Boolean;
+    procedure ClearFound;
+    property Found: TReportFound read FFound;
+    { from 1; 0: no pages }
+    property PageNumber: Integer read FPageNumber write SetPageNumber;
+    { 1: the size on paper }
+    property Zoom: Double read FZoom write SetZoom;
+    property ZoomMode: TReportZoomMode read FZoomMode write SetZoomMode;
+    property OnPageChange: TNotifyEvent read FOnPageChange write FOnPageChange;
+    property OnZoomChange: TNotifyEvent read FOnZoomChange write FOnZoomChange;
+  end;
+
+  TReportViewer = class(TCustomControl)
+  strict private
+    FReport: TReport;
+    FPages: TReportPages;
+    FView: TReportPageView;
+    FBar: TToolBar;
+    FSearch: TEdit;
+    FPageText: TToolItem;
+    FZoomText: TToolItem;
+    FShowToolBar: Boolean;
+    FConfirmPrinter: Boolean;
+    FOnPageChange: TNotifyEvent;
+    procedure Arrange;
+    procedure BuildBar;
+    procedure FillBar;
+    procedure FindNext;
+    procedure FindBefore;
+    function GetPageCount: Integer;
+    function GetPageNumber: Integer;
+    function GetZoom: Double;
+    function GetZoomMode: TReportZoomMode;
+    function IsZoomStored: Boolean;
+    procedure SetPageNumber(AValue: Integer);
+    procedure SetReport(AValue: TReport);
+    procedure SetShowToolBar(AValue: Boolean);
+    procedure SetZoom(AValue: Double);
+    procedure SetZoomMode(AValue: TReportZoomMode);
+    procedure SearchKeyDown(ASender: TObject; var AKey: Word; AShift: TShiftState);
+    procedure ViewChanged(ASender: TObject);
+    procedure ViewPageChanged(ASender: TObject);
+    procedure Told(const AAction: TProc);
+  protected
+    procedure ApplyLanguage; override;
+    procedure CreateWnd; override;
+    procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
+    procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
+    procedure Resize; override;
+  public
+    constructor Create(AOwner: TComponent); override;
+    destructor Destroy; override;
+    procedure SetFocus; override;
+    { Report's pages, made again from its data now; the page and the zoom stay }
+    procedure LoadReport;
+    { pages made elsewhere (TReport.Prepare, TReportEngine.Run); they are the viewer's from here }
+    procedure LoadPages(APages: TReportPages);
+    procedure Clear;
+    function Find(const AText: string; ABackward: Boolean = False): Boolean;
+    { False: nothing was printed }
+    function Print: Boolean;
+    procedure ExportPdf(const AFileName: string); overload;
+    { with a password, or with what a reader allows (Reporting.PdfCrypt) }
+    procedure ExportPdf(const AFileName: string; const AProtection: TReportPdfProtection); overload;
+    procedure ExportExcel(const AFileName: string; ASheets: TReportExcelSheets = xsOne);
+    { asks for the file; the formats are the preview's (PDF, Excel, PNG) }
+    procedure ExportWithDialog;
+    { nil: nothing loaded }
+    property Pages: TReportPages read FPages;
+    property PageCount: Integer read GetPageCount;
+    { from 1; 0: nothing loaded }
+    property PageNumber: Integer read GetPageNumber write SetPageNumber;
+    property View: TReportPageView read FView;
+    property ToolBar: TToolBar read FBar;
+  published
+    property Report: TReport read FReport write SetReport;
+    property ShowToolBar: Boolean read FShowToolBar write SetShowToolBar default True;
+    property ZoomMode: TReportZoomMode read GetZoomMode write SetZoomMode default rzPageWidth;
+    { 1: the size on paper; setting it makes ZoomMode rzCustom }
+    property Zoom: Double read GetZoom write SetZoom stored IsZoomStored;
+    property ConfirmPrinter: Boolean read FConfirmPrinter write FConfirmPrinter default True;
+    property Align;
+    property Anchors;
+    property Enabled;
+    property Font;
+    property ParentFont;
+    property TabOrder;
+    property Visible;
+    property OnPageChange: TNotifyEvent read FOnPageChange write FOnPageChange;
+  end;
+
+implementation
+
+{$REGION 'uses'}
+uses
+  System.Math,
+  System.Lang,
+  Vcl.Canvas,
+  Vcl.Graphics,
+  Vcl.Themes,
+  Vcl.TaskDialog,
+  Vcl.Printers,
+  Vcl.PrintPreview,
+  Reporting.Pdf;
+{$ENDREGION}
+
+resourcestring
+  SViewerPrint = '인쇄';
+  SViewerExport = '파일로 내보내기';
+  SViewerReload = '새로 고침';
+  SViewerFirst = '첫 페이지';
+  SViewerBefore = '이전 페이지';
+  SViewerNext = '다음 페이지';
+  SViewerLast = '마지막 페이지';
+  SViewerZoomOut = '축소';
+  SViewerZoomIn = '확대';
+  SViewerActualSize = '실제 크기';
+  SViewerWholePage = '페이지 맞춤';
+  SViewerPageWidth = '폭 맞춤';
+  SViewerSearch = '찾기';
+  SViewerFindBefore = '이전 찾기';
+  SViewerFindNext = '다음 찾기';
+
+const
+  { at 96 dots an inch }
+  PageGap = 12;
+  SearchWidth = 160;
+  SmallestZoom = 0.1;
+  LargestZoom = 5;
+
+{$REGION 'TReportFound'}
+class function TReportFound.None: TReportFound;
+begin
+  Result := Default(TReportFound);
+  Result.Page := -1;
+end;
+
+function TReportFound.IsFound: Boolean;
+begin
+  Result := Page >= 0;
+end;
+{$ENDREGION}
+
+{$REGION 'TReportPageView'}
+constructor TReportPageView.Create(AOwner: TComponent);
+begin
+  inherited;
+  FZoom := 1;
+  FZoomMode := rzPageWidth;
+  FFound := TReportFound.None;
+  TabStop := True;
+  ScrollBarVisible := sbvBoth;
+end;
+
+destructor TReportPageView.Destroy;
+begin
+  FPainter.Free;
+  inherited;
+end;
+
+procedure TReportPageView.ShowPages(APages: TReportPages);
+begin
+  FreeAndNil(FPainter);
+  FFound := TReportFound.None;
+  FIsDragging := False;
+  FPages := APages;
+  if FPages <> nil then
+    FPainter := TReportPainter.Create(FPages);
+  FPageNumber := Min(Max(FPageNumber, 1), PageCount);
+  Arrange;
+  { the page that was open, from its top }
+  if FPageNumber > 0 then
+    ScrollTop := FTops[FPageNumber - 1] - Sc(PageGap)
+  else
+    ScrollTop := 0;
+  Invalidate;
+  if Assigned(FOnPageChange) then
+    FOnPageChange(Self);
+end;
+
+function TReportPageView.PageCount: Integer;
+begin
+  Result := if FPages = nil then 0 else FPages.Count;
+end;
+
+function TReportPageView.UnitsPerMm: Double;
+begin
+  Result := FZoom * Sc(96) / 25.4;
+end;
+
+procedure TReportPageView.Arrange;
+begin
+  FTops := nil;
+  if PageCount = 0 then
+  begin
+    SetContentSize(0, 0);
+    Exit;
+  end;
+
+  { the widest and the highest page fit, whatever the others are; room for the bars, shown or not, so that they
+    do not come and go with the size }
+  var Widest: Double := 1;
+  var Highest: Double := 1;
+  for var Page in FPages.Pages do
+  begin
+    Widest := Max(Widest, Page.Width);
+    Highest := Max(Highest, Page.Height);
+  end;
+  if FZoomMode <> rzCustom then
+  begin
+    var RoomX: Double := Max(ClientWidth - EffectiveScrollBarWidth - 2 * Sc(PageGap), 1);
+    var RoomY: Double := Max(ClientHeight - 2 * Sc(PageGap), 1);
+    var Fitting := RoomX / (Widest * Sc(96) / 25.4);
+    if FZoomMode = rzWholePage then
+      Fitting := Min(Fitting, RoomY / (Highest * Sc(96) / 25.4));
+    Fitting := EnsureRange(Fitting, SmallestZoom, LargestZoom);
+    if not SameValue(Fitting, FZoom, 0.0001) then
+    begin
+      FZoom := Fitting;
+      if Assigned(FOnZoomChange) then
+        FOnZoomChange(Self);
+    end;
+  end;
+
+  SetLength(FTops, PageCount);
+  var Place := Sc(PageGap);
+  for var I := 0 to PageCount - 1 do
+  begin
+    FTops[I] := Place;
+    Place := Place + Round(FPages[I].Height * UnitsPerMm) + Sc(PageGap);
+  end;
+  var ContentRight := Round(Widest * UnitsPerMm) + 2 * Sc(PageGap);
+  if FZoomMode <> rzCustom then
+    ContentRight := Min(ContentRight, ClientWidth);
+  SetContentSize(ContentRight, Place);
+end;
+
+{ on the control }
+function TReportPageView.PageRect(APage: Integer): TRect;
+begin
+  var PageWidth := Round(FPages[APage].Width * UnitsPerMm);
+  var PageHeight := Round(FPages[APage].Height * UnitsPerMm);
+  var RoomX := ClientWidth - EffectiveScrollBarWidth;
+  Result.Left := if ContentWidth > ClientWidth then (ContentWidth - PageWidth) div 2 - ScrollLeft
+    else Max((RoomX - PageWidth) div 2, 0);
+  Result.Top := FTops[APage] - ScrollTop;
+  Result.Right := Result.Left + PageWidth;
+  Result.Bottom := Result.Top + PageHeight;
+end;
+
+procedure TReportPageView.SetZoom(AValue: Double);
+begin
+  AValue := EnsureRange(AValue, SmallestZoom, LargestZoom);
+  var WasFitting := FZoomMode <> rzCustom;
+  FZoomMode := rzCustom;
+  if SameValue(AValue, FZoom, 0.0001) and not WasFitting then
+    Exit;
+
+  { what is in the middle stays there }
+  var MiddleX: Double := (ScrollLeft + ClientWidth / 2) / FZoom;
+  var MiddleY: Double := (ScrollTop + ClientHeight / 2) / FZoom;
+  FZoom := AValue;
+  Arrange;
+  ScrollLeft := Round(MiddleX * FZoom - ClientWidth / 2);
+  ScrollTop := Round(MiddleY * FZoom - ClientHeight / 2);
+  Invalidate;
+  if Assigned(FOnZoomChange) then
+    FOnZoomChange(Self);
+end;
+
+procedure TReportPageView.SetZoomMode(AValue: TReportZoomMode);
+begin
+  if FZoomMode = AValue then
+    Exit;
+  FZoomMode := AValue;
+  var Page := FPageNumber;
+  Arrange;
+  if Page > 0 then
+    SetPageNumber(Page);
+  Invalidate;
+  if Assigned(FOnZoomChange) then
+    FOnZoomChange(Self);
+end;
+
+procedure TReportPageView.SetPageNumber(AValue: Integer);
+begin
+  if PageCount = 0 then
+    Exit;
+  AValue := EnsureRange(AValue, 1, PageCount);
+  ScrollTop := FTops[AValue - 1] - Sc(PageGap);
+  { the last pages may be too short to come to the top: the one asked for is the one }
+  if FPageNumber <> AValue then
+  begin
+    FPageNumber := AValue;
+    if Assigned(FOnPageChange) then
+      FOnPageChange(Self);
+  end;
+  Invalidate;
+end;
+
+{ the page across the middle of the view }
+procedure TReportPageView.Scrolled;
+begin
+  inherited;
+  if Length(FTops) <> PageCount then
+    Exit;
+  var Current := 0;
+  for var I := 0 to PageCount - 1 do
+    if FTops[I] <= ScrollTop + ClientHeight div 2 then
+      Current := I + 1;
+  if Current <> FPageNumber then
+  begin
+    FPageNumber := Current;
+    if Assigned(FOnPageChange) then
+      FOnPageChange(Self);
+  end;
+  Invalidate;
+end;
+
+procedure TReportPageView.Resize;
+begin
+  inherited;
+  if FPages = nil then
+    Exit;
+  { a page that fits another width: the same one stays open }
+  var Page := FPageNumber;
+  var Before := FZoom;
+  Arrange;
+  if not SameValue(Before, FZoom, 0.0001) then
+    SetPageNumber(Page);
+end;
+
+procedure TReportPageView.DoPaintD2D(ACanvas: TD2DCanvas);
+begin
+  ACanvas.Clear(Theme('canvas.bg'));
+  if FPainter <> nil then
+    for var I := 0 to PageCount - 1 do
+    begin
+      var Area := PageRect(I);
+      if (Area.Bottom < 0) or (Area.Top > ClientHeight) then
+        Continue;
+
+      ACanvas.FillRect(TRectF.Create(Area), TColorArgb.FromRGB(255, 255, 255));
+      ACanvas.PushClip(TRectF.Create(Area));
+      try
+        if FFound.Page = I then
+        begin
+          { under the text, as a marker pen }
+          var Mark := FPages[I].Marks[FFound.Mark];
+          ACanvas.TranslateBy(Area.Left, Area.Top);
+          ACanvas.ScaleBy(UnitsPerMm, UnitsPerMm);
+          if Mark.Angle <> 0 then
+            ACanvas.RotateAround(Mark.PivotX, Mark.PivotY, Mark.Angle);
+          ACanvas.FillRect(PartRect(Mark, FFound.Start, FFound.Count), TColorArgb.FromRGB(255, 214, 0));
+          if Mark.Angle <> 0 then
+            ACanvas.PopTransform;
+          ACanvas.PopTransform;
+          ACanvas.PopTransform;
+        end;
+        FPainter.Paint(ACanvas, FPages[I], TPointF.Create(Area.Left, Area.Top), UnitsPerMm);
+      finally
+        ACanvas.PopClip;
+      end;
+      ACanvas.DrawRect(TRectF.Create(Area), TColorArgb.FromColor(Theme('border')), 1);
+    end;
+  PaintScrollBars(ACanvas);
+end;
+
+function TReportPageView.PartRect(const AMark: TReportMark; AStart, ACount: Integer): TRectF;
+begin
+  var PerThousand := AMark.FontSize / 1000 * MillimetresPerPoint;
+  var Place: Double := AMark.Bounds.Left;
+  var PartLeft := Place;
+  var Position := 1;
+  while (Position <= Length(AMark.Text)) and (Position < AStart + ACount) do
+  begin
+    if Position = AStart then
+      PartLeft := Place;
+    var Code: Cardinal := Ord(AMark.Text[Position]);
+    var Units := 1;
+    if (Code >= $D800) and (Code <= $DBFF) and (Position < Length(AMark.Text)) then
+    begin
+      Units := 2;
+      Code := $10000 + ((Code - $D800) shl 10) + (Cardinal(Ord(AMark.Text[Position + 1])) - $DC00);
+    end;
+    Place := Place + AMark.Face.GlyphWidth(AMark.Face.GlyphOf(Code)) * PerThousand;
+    if Code = Ord(' ') then
+      Place := Place + AMark.SpaceExtra;
+    Inc(Position, Units);
+  end;
+
+  { Top is the baseline }
+  var Size := AMark.FontSize * MillimetresPerPoint;
+  Result := RectF(PartLeft, AMark.Bounds.Top - Size, Place, AMark.Bounds.Top + Size * 0.25);
+end;
+
+procedure TReportPageView.ClearFound;
+begin
+  FFound := TReportFound.None;
+  Invalidate;
+end;
+
+function TReportPageView.Find(const AText: string; ABackward: Boolean): Boolean;
+
+  { the first place in the line after AAfter, or the last before it; 0: none }
+  function PlaceIn(const ALine, AWanted: string; AAfter: Integer): Integer;
+  begin
+    if not ABackward then
+      Exit(Pos(AWanted, ALine, AAfter + 1));
+    Result := 0;
+    var Place := Pos(AWanted, ALine);
+    while (Place > 0) and (Place < AAfter) do
+    begin
+      Result := Place;
+      Place := Pos(AWanted, ALine, Place + 1);
+    end;
+  end;
+
+begin
+  Result := False;
+  if (AText = '') or (PageCount = 0) then
+  begin
+    ClearFound;
+    Exit;
+  end;
+
+  var Wanted := AText.ToLower;
+  var Step := if ABackward then -1 else 1;
+  var From := FFound;
+  if not From.IsFound then
+  begin
+    { from the page that is open }
+    From.Page := Max(FPageNumber - 1, 0);
+    From.Mark := if ABackward then FPages[From.Page].Marks.Count else -1;
+  end;
+
+  { the line of the last one, the rest of its page, the other pages, and at the end its page again }
+  for var Turn := 0 to PageCount do
+  begin
+    var Page := (From.Page + Step * Turn + PageCount * 2) mod PageCount;
+    var Marks := FPages[Page].Marks;
+    var Mark := if Turn = 0 then From.Mark else if ABackward then Marks.Count - 1 else 0;
+    if Mark < 0 then
+      Mark := if ABackward then Marks.Count else 0;
+    while (Mark >= 0) and (Mark < Marks.Count) do
+    begin
+      if Marks[Mark].Kind = rmText then
+      begin
+        var IsLast := (Turn = 0) and FFound.IsFound and (Mark = FFound.Mark);
+        var Place := PlaceIn(Marks[Mark].Text.ToLower, Wanted, if IsLast then FFound.Start else if ABackward then MaxInt
+          else 0);
+        if Place > 0 then
+        begin
+          FFound.Page := Page;
+          FFound.Mark := Mark;
+          FFound.Start := Place;
+          FFound.Count := Length(AText);
+
+          { seen, with something around it }
+          var Part := PartRect(Marks[Mark], Place, FFound.Count);
+          var PartTop := FTops[Page] + Round(Part.Top * UnitsPerMm);
+          if (PartTop < ScrollTop + Sc(PageGap)) or (PartTop > ScrollTop + ClientHeight - Sc(PageGap * 4)) then
+            ScrollTop := PartTop - ClientHeight div 3;
+          var PageLeft := PageRect(Page).Left;
+          var PartLeft := PageLeft + Round(Part.Left * UnitsPerMm);
+          var PartRight := PageLeft + Round(Part.Right * UnitsPerMm);
+          if (PartLeft < 0) or (PartRight > ClientWidth) then
+            ScrollLeft := ScrollLeft + PartLeft - ClientWidth div 3;
+          Invalidate;
+          Exit(True);
+        end;
+      end;
+      Inc(Mark, Step);
+    end;
+    if ABackward and (Marks.Count = 0) then
+      Continue;
+  end;
+  ClearFound;
+end;
+
+procedure TReportPageView.KeyDown(var Key: Word; Shift: TShiftState);
+begin
+  var Handled := True;
+  case Key of
+    VK_PRIOR: ScrollTop := ScrollTop - ClientHeight * 9 div 10;
+    VK_NEXT, VK_SPACE: ScrollTop := ScrollTop + ClientHeight * 9 div 10;
+    VK_HOME: PageNumber := 1;
+    VK_END: PageNumber := PageCount;
+    VK_UP: ScrollTop := ScrollTop - Sc(40);
+    VK_DOWN: ScrollTop := ScrollTop + Sc(40);
+    VK_LEFT: ScrollLeft := ScrollLeft - Sc(40);
+    VK_RIGHT: ScrollLeft := ScrollLeft + Sc(40);
+    VK_ADD, VK_OEM_PLUS:
+      if ssCtrl in Shift then
+        Zoom := FZoom * 1.25
+      else
+        Handled := False;
+    VK_SUBTRACT, VK_OEM_MINUS:
+      if ssCtrl in Shift then
+        Zoom := FZoom / 1.25
+      else
+        Handled := False;
+  else
+    Handled := False;
+  end;
+  if Handled then
+    Key := 0
+  else
+    inherited;
+end;
+
+procedure TReportPageView.MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer);
+begin
+  inherited;
+  if IsScrollDragging or IsScrollBarHit(AX, AY) then
+    Exit;
+  if CanFocus and not Focused then
+    SetFocus;
+  if AButton = mbLeft then
+  begin
+    FIsDragging := True;
+    FDragFrom := Point(AX, AY);
+    FDragScroll := Point(ScrollLeft, ScrollTop);
+  end;
+end;
+
+procedure TReportPageView.MouseMove(AShift: TShiftState; AX, AY: Integer);
+begin
+  inherited;
+  if not FIsDragging or IsScrollDragging then
+    Exit;
+  ScrollLeft := FDragScroll.X - (AX - FDragFrom.X);
+  ScrollTop := FDragScroll.Y - (AY - FDragFrom.Y);
+end;
+
+procedure TReportPageView.MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer);
+begin
+  inherited;
+  FIsDragging := False;
+end;
+
+procedure TReportPageView.WMCancelMode(var AMessage: TMessage);
+begin
+  inherited;
+  FIsDragging := False;
+end;
+
+function TReportPageView.DoMouseWheel(AShift: TShiftState; AWheelDelta: Integer; AMousePos: TPoint): Boolean;
+begin
+  if ssCtrl in AShift then
+  begin
+    Zoom := if AWheelDelta > 0 then FZoom * 1.1 else FZoom / 1.1;
+    Exit(True);
+  end;
+  Result := inherited;
+end;
+{$ENDREGION}
+
+{$REGION 'TReportViewer'}
+constructor TReportViewer.Create(AOwner: TComponent);
+begin
+  inherited;
+  FShowToolBar := True;
+  FConfirmPrinter := True;
+
+  FBar := TToolBar.Create(Self);
+  FBar.Parent := Self;
+  FBar.ShowHint := True;
+  FSearch := TEdit.Create(Self);
+  FSearch.Width := SearchWidth;
+  FSearch.OnKeyDown := SearchKeyDown;
+
+  FView := TReportPageView.Create(Self);
+  FView.Parent := Self;
+  FView.OnPageChange := ViewPageChanged;
+  FView.OnZoomChange := ViewChanged;
+  BuildBar;
+  ApplyLanguage;
+
+  Width := 640;
+  Height := 480;
+end;
+
+destructor TReportViewer.Destroy;
+begin
+  FView.OnPageChange := nil;
+  FView.OnZoomChange := nil;
+  FView.ShowPages(nil);
+  FPages.Free;
+  inherited;
+end;
+
+procedure TReportViewer.CreateWnd;
+begin
+  inherited;
+  Arrange;
+end;
+
+procedure TReportViewer.Resize;
+begin
+  inherited;
+  Arrange;
+end;
+
+procedure TReportViewer.Arrange;
+begin
+  if FView = nil then
+    Exit;
+  FBar.Visible := FShowToolBar;
+  var Top := 0;
+  if FShowToolBar then
+  begin
+    FBar.SetBounds(0, 0, ClientWidth, FBar.Height);
+    Top := FBar.Height;
+  end;
+  FView.SetBounds(0, Top, ClientWidth, Max(ClientHeight - Top, 0));
+end;
+
+procedure TReportViewer.DoPaintD2D(ACanvas: TD2DCanvas);
+begin
+  ACanvas.Clear(Theme('canvas.bg'));
+end;
+
+procedure TReportViewer.SetFocus;
+begin
+  if FView.CanFocus then
+    FView.SetFocus
+  else
+    inherited;
+end;
+
+{ what a press on the bar raises is said here, not left to the application's last resort }
+procedure TReportViewer.Told(const AAction: TProc);
+begin
+  try
+    AAction();
+  except
+    on EAbort do
+      ;
+    on Error: Exception do
+      ShowErrorMessage(Error.Message, '', Self);
+  end;
+end;
+
+procedure TReportViewer.BuildBar;
+begin
+  FBar.AddButton('printer', procedure begin Told(procedure begin Print; end); end);
+  FBar.AddButton('export', procedure begin Told(ExportWithDialog); end);
+  FBar.AddButton('refresh', procedure begin Told(LoadReport); end);
+  FBar.AddSeparator;
+  FBar.AddButton('first', procedure begin PageNumber := 1; end);
+  FBar.AddButton('prev', procedure begin PageNumber := PageNumber - 1; end);
+  FPageText := FBar.AddText('');
+  FBar.AddButton('next', procedure begin PageNumber := PageNumber + 1; end);
+  FBar.AddButton('last', procedure begin PageNumber := PageCount; end);
+  FBar.AddSeparator;
+  FBar.AddButton('zoom-out', procedure begin Zoom := Zoom / 1.25; end);
+  FZoomText := FBar.AddText('');
+  FBar.AddButton('zoom-in', procedure begin Zoom := Zoom * 1.25; end);
+  FBar.AddButton('zoom-actual', procedure begin Zoom := 1; end);
+  FBar.AddButton('expand', procedure begin ZoomMode := rzWholePage; end);
+  FBar.AddButton('same-width', procedure begin ZoomMode := rzPageWidth; end);
+  FBar.AddSeparator;
+  FBar.AddControlHost(FSearch, SearchWidth);
+  FBar.AddButton('arrow-up', FindBefore);
+  FBar.AddButton('arrow-down', FindNext);
+end;
+
+{ the hints by the buttons' icons, in the language of now }
+procedure TReportViewer.ApplyLanguage;
+begin
+  inherited;
+  if (FBar = nil) or (FPageText = nil) then
+    Exit;
+  for var I := 0 to FBar.Items.Count - 1 do
+  begin
+    var Item := FBar.Items[I];
+    if Item.IconName = 'printer' then Item.Hint := SRes(@SViewerPrint)
+    else if Item.IconName = 'export' then Item.Hint := SRes(@SViewerExport)
+    else if Item.IconName = 'refresh' then Item.Hint := SRes(@SViewerReload)
+    else if Item.IconName = 'first' then Item.Hint := SRes(@SViewerFirst)
+    else if Item.IconName = 'prev' then Item.Hint := SRes(@SViewerBefore)
+    else if Item.IconName = 'next' then Item.Hint := SRes(@SViewerNext)
+    else if Item.IconName = 'last' then Item.Hint := SRes(@SViewerLast)
+    else if Item.IconName = 'zoom-out' then Item.Hint := SRes(@SViewerZoomOut)
+    else if Item.IconName = 'zoom-in' then Item.Hint := SRes(@SViewerZoomIn)
+    else if Item.IconName = 'zoom-actual' then Item.Hint := SRes(@SViewerActualSize)
+    else if Item.IconName = 'expand' then Item.Hint := SRes(@SViewerWholePage)
+    else if Item.IconName = 'same-width' then Item.Hint := SRes(@SViewerPageWidth)
+    else if Item.IconName = 'arrow-up' then Item.Hint := SRes(@SViewerFindBefore)
+    else if Item.IconName = 'arrow-down' then Item.Hint := SRes(@SViewerFindNext);
+  end;
+  FSearch.TextHint := SRes(@SViewerSearch);
+  FillBar;
+end;
+
+{ where the reader is, and what can be pressed }
+procedure TReportViewer.FillBar;
+begin
+  if FPageText = nil then
+    Exit;
+  FPageText.Caption := Format('%d / %d', [PageNumber, PageCount]);
+  FZoomText.Caption := Format('%d%%', [Round(Zoom * 100)]);
+  for var I := 0 to FBar.Items.Count - 1 do
+  begin
+    var Item := FBar.Items[I];
+    if (Item.IconName = 'first') or (Item.IconName = 'prev') then
+      Item.Enabled := PageNumber > 1
+    else if (Item.IconName = 'next') or (Item.IconName = 'last') then
+      Item.Enabled := PageNumber < PageCount
+    else if Item.IconName = 'refresh' then
+      Item.Enabled := FReport <> nil
+    else if Item.IconName <> '' then
+      Item.Enabled := PageCount > 0;
+  end;
+end;
+
+procedure TReportViewer.ViewChanged(ASender: TObject);
+begin
+  FillBar;
+end;
+
+procedure TReportViewer.ViewPageChanged(ASender: TObject);
+begin
+  FillBar;
+  if Assigned(FOnPageChange) then
+    FOnPageChange(Self);
+end;
+
+procedure TReportViewer.FindNext;
+begin
+  Find(FSearch.Text);
+end;
+
+procedure TReportViewer.FindBefore;
+begin
+  Find(FSearch.Text, True);
+end;
+
+procedure TReportViewer.SearchKeyDown(ASender: TObject; var AKey: Word; AShift: TShiftState);
+begin
+  if AKey = VK_RETURN then
+  begin
+    Find(FSearch.Text, ssShift in AShift);
+    AKey := 0;
+  end
+  else if (AKey = VK_ESCAPE) and FView.Found.IsFound then
+  begin
+    FView.ClearFound;
+    AKey := 0;
+  end;
+end;
+
+function TReportViewer.Find(const AText: string; ABackward: Boolean): Boolean;
+begin
+  Result := FView.Find(AText, ABackward);
+end;
+
+procedure TReportViewer.SetReport(AValue: TReport);
+begin
+  if FReport = AValue then
+    Exit;
+  if FReport <> nil then
+    FReport.RemoveFreeNotification(Self);
+  FReport := AValue;
+  if FReport <> nil then
+    FReport.FreeNotification(Self);
+  FillBar;
+end;
+
+procedure TReportViewer.Notification(AComponent: TComponent; AOperation: TOperation);
+begin
+  inherited;
+  if (AOperation = opRemove) and (AComponent = FReport) then
+  begin
+    { the pages made from it stay to be read }
+    FReport := nil;
+    if not (csDestroying in ComponentState) then
+      FillBar;
+  end;
+end;
+
+procedure TReportViewer.LoadReport;
+begin
+  if FReport <> nil then
+    LoadPages(FReport.Prepare);
+end;
+
+procedure TReportViewer.LoadPages(APages: TReportPages);
+begin
+  if APages = FPages then
+    Exit;
+  var Before := FPages;
+  FPages := APages;
+  FView.ShowPages(FPages);
+  Before.Free;
+  FillBar;
+end;
+
+procedure TReportViewer.Clear;
+begin
+  LoadPages(nil);
+end;
+
+function TReportViewer.Print: Boolean;
+begin
+  if PageCount = 0 then
+    Exit(False);
+  var Options := ReportPrintOptions(FPages);
+  Options.ConfirmPrinter := FConfirmPrinter;
+  Result := TPrintJob.Print(ReportPrintable(FPages), Options) > 0;
+end;
+
+procedure TReportViewer.ExportPdf(const AFileName: string);
+begin
+  if PageCount > 0 then
+    TReportPdf.SaveToFile(FPages, AFileName);
+end;
+
+procedure TReportViewer.ExportPdf(const AFileName: string; const AProtection: TReportPdfProtection);
+begin
+  if PageCount > 0 then
+    TReportPdf.SaveToFile(FPages, AFileName, AProtection);
+end;
+
+procedure TReportViewer.ExportExcel(const AFileName: string; ASheets: TReportExcelSheets);
+begin
+  if PageCount > 0 then
+    TReportExcel.SaveToFile(FPages, AFileName, ASheets);
+end;
+
+procedure TReportViewer.ExportWithDialog;
+begin
+  if PageCount > 0 then
+    ExportPrintable(ReportPrintable(FPages), ReportPrintOptions(FPages), Self);
+end;
+
+function TReportViewer.GetPageCount: Integer;
+begin
+  Result := if FPages = nil then 0 else FPages.Count;
+end;
+
+function TReportViewer.GetPageNumber: Integer;
+begin
+  Result := FView.PageNumber;
+end;
+
+procedure TReportViewer.SetPageNumber(AValue: Integer);
+begin
+  FView.PageNumber := AValue;
+end;
+
+function TReportViewer.GetZoom: Double;
+begin
+  Result := FView.Zoom;
+end;
+
+procedure TReportViewer.SetZoom(AValue: Double);
+begin
+  FView.Zoom := AValue;
+end;
+
+function TReportViewer.GetZoomMode: TReportZoomMode;
+begin
+  Result := FView.ZoomMode;
+end;
+
+procedure TReportViewer.SetZoomMode(AValue: TReportZoomMode);
+begin
+  FView.ZoomMode := AValue;
+end;
+
+function TReportViewer.IsZoomStored: Boolean;
+begin
+  Result := ZoomMode = rzCustom;
+end;
+
+procedure TReportViewer.SetShowToolBar(AValue: Boolean);
+begin
+  if FShowToolBar = AValue then
+    Exit;
+  FShowToolBar := AValue;
+  Arrange;
+end;
+{$ENDREGION}
+
+var
+  ReportViewerResStrings: array[0..14] of TResStringItem;
+
+initialization
+  ReportViewerResStrings[0].Res := @SViewerPrint; ReportViewerResStrings[0].Name := 'SViewerPrint';
+  ReportViewerResStrings[1].Res := @SViewerExport; ReportViewerResStrings[1].Name := 'SViewerExport';
+  ReportViewerResStrings[2].Res := @SViewerReload; ReportViewerResStrings[2].Name := 'SViewerReload';
+  ReportViewerResStrings[3].Res := @SViewerFirst; ReportViewerResStrings[3].Name := 'SViewerFirst';
+  ReportViewerResStrings[4].Res := @SViewerBefore; ReportViewerResStrings[4].Name := 'SViewerBefore';
+  ReportViewerResStrings[5].Res := @SViewerNext; ReportViewerResStrings[5].Name := 'SViewerNext';
+  ReportViewerResStrings[6].Res := @SViewerLast; ReportViewerResStrings[6].Name := 'SViewerLast';
+  ReportViewerResStrings[7].Res := @SViewerZoomOut; ReportViewerResStrings[7].Name := 'SViewerZoomOut';
+  ReportViewerResStrings[8].Res := @SViewerZoomIn; ReportViewerResStrings[8].Name := 'SViewerZoomIn';
+  ReportViewerResStrings[9].Res := @SViewerActualSize; ReportViewerResStrings[9].Name := 'SViewerActualSize';
+  ReportViewerResStrings[10].Res := @SViewerWholePage; ReportViewerResStrings[10].Name := 'SViewerWholePage';
+  ReportViewerResStrings[11].Res := @SViewerPageWidth; ReportViewerResStrings[11].Name := 'SViewerPageWidth';
+  ReportViewerResStrings[12].Res := @SViewerSearch; ReportViewerResStrings[12].Name := 'SViewerSearch';
+  ReportViewerResStrings[13].Res := @SViewerFindBefore; ReportViewerResStrings[13].Name := 'SViewerFindBefore';
+  ReportViewerResStrings[14].Res := @SViewerFindNext; ReportViewerResStrings[14].Name := 'SViewerFindNext';
+  RegisterLangStrings('Vcl.ReportViewer', ReportViewerResStrings);
+
+finalization
+  UnregisterLangStrings(ReportViewerResStrings);
+
+end.
