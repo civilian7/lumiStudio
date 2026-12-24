@@ -54,6 +54,7 @@ type
     FFontName: string;
     FRevealFrac: Single;
     FPlotRect: TRectF;
+    FBaseRect: TRectF;
     FXScale: TChartScale;
     FXScaleTop: TChartScale;
     FXTicks: TArray<TChartTick>;
@@ -77,6 +78,8 @@ type
     property FontName: string read FFontName write FFontName;
     /// <summary>플롯 영역 사각형(픽셀).</summary>
     property PlotRect: TRectF read FPlotRect write FPlotRect;
+    /// <summary>이 plot 이 축·제목과 함께 차지하는 사각형(픽셀).</summary>
+    property BaseRect: TRectF read FBaseRect write FBaseRect;
     /// <summary>현재 트레이스용 수평 스케일(렌더 루프에서 트레이스 축에 맞춰 교체됨).</summary>
     property XScale: TChartScale read FXScale write FXScale;
     /// <summary>수평축 틱 목록.</summary>
@@ -230,12 +233,16 @@ type
     class function Render(AFigure: TChartFigure; const ACanvas: TCanvasBase;
       AWidth, AHeight: Single; AAnimPhase: Single = 0;
       AEmphasisIndex: Integer = -1; AReveal: Single = 1.0): TChartPlotInfo;
+    /// <summary>plot 하나를 ABase 안에 그린다. 배경을 지우지 않고 제목과 범례도 그리지 않는다.</summary>
+    class function RenderAt(AFigure: TChartFigure; const ACanvas: TCanvasBase; const ABase: TRectF): TChartPlotInfo;
+    /// <summary>RenderAt 이 plot 을 놓을 자리와 축의 범위. 아무것도 그리지 않는다.</summary>
+    class function MeasureAt(AFigure: TChartFigure; const ACanvas: TCanvasBase; const ABase: TRectF): TChartPlotInfo;
   strict private
     /// <summary>단일 plot 을 ABase 사각형(픽셀) 안에 렌더. 멀티그리드에서 서브플롯마다 호출된다.
     /// AClearBg=배경 지우기(첫 호출만), ADrawDecor=제목/범례 그리기(멀티그리드는 전역에서 별도).</summary>
     class function RenderPlot(AFigure: TChartFigure; const ACanvas: TCanvasBase;
       const ABase: TRectF; AClearBg, ADrawDecor: Boolean;
-      AAnimPhase: Single; AEmphasisIndex: Integer; AReveal: Single): TChartPlotInfo;
+      AAnimPhase: Single; AEmphasisIndex: Integer; AReveal: Single; AMeasureOnly: Boolean = False): TChartPlotInfo;
     /// <summary>멀티그리드 — SubPlots 각각을 세로 밴드에 렌더 + 전역 제목/범례.</summary>
     class function RenderMultiGrid(AFigure: TChartFigure; const ACanvas: TCanvasBase;
       AWidth, AHeight: Single; AAnimPhase: Single): TChartPlotInfo;
@@ -1467,9 +1474,21 @@ begin
   end;
 end;
 
+class function TChartPipeline.RenderAt(AFigure: TChartFigure; const ACanvas: TCanvasBase;
+  const ABase: TRectF): TChartPlotInfo;
+begin
+  Result := RenderPlot(AFigure, ACanvas, ABase, False, False, 0, -1, 1.0);
+end;
+
+class function TChartPipeline.MeasureAt(AFigure: TChartFigure; const ACanvas: TCanvasBase;
+  const ABase: TRectF): TChartPlotInfo;
+begin
+  Result := RenderPlot(AFigure, ACanvas, ABase, False, False, 0, -1, 1.0, True);
+end;
+
 class function TChartPipeline.RenderPlot(AFigure: TChartFigure; const ACanvas: TCanvasBase;
   const ABase: TRectF; AClearBg, ADrawDecor: Boolean;
-  AAnimPhase: Single; AEmphasisIndex: Integer; AReveal: Single): TChartPlotInfo;
+  AAnimPhase: Single; AEmphasisIndex: Integer; AReveal: Single; AMeasureOnly: Boolean): TChartPlotInfo;
 begin
   Result := Default(TChartPlotInfo);
   if (AFigure = nil) or (ACanvas = nil) then
@@ -1647,24 +1666,16 @@ begin
       if LLayout.AutoMargin then
       begin
         var LXExtent := AxisExtent(ACanvas, LLayout.XAxis, LCtx.XTicks, True);
-        // X 축이 상단이면 라벨 공간을 위쪽으로(하단은 최소).
-        if LLayout.XAxis.Position = cpapTop then
+        // 주 X축이 상단이면 보조 X축은 하단으로 간다.
+        var LXOtherExtent: Single := 8;
+        if LUseTop then
         begin
-          LMargin.Bottom := 8;
-          LMargin.Top := LXExtent;
-        end
-        else
-        begin
-          LMargin.Bottom := LXExtent;
-          if LUseTop then
-          begin
-            LMargin.Top := AxisExtent(ACanvas, LLayout.XAxisTop, LCtx.XTicksTop, True);
-          end
-          else
-          begin
-            LMargin.Top := 8;
-          end;
+          LXOtherExtent := AxisExtent(ACanvas, LLayout.XAxisTop, LCtx.XTicksTop, True);
         end;
+
+        var LXMainAtTop := LLayout.XAxis.Position = cpapTop;
+        LMargin.Top := if LXMainAtTop then LXExtent else LXOtherExtent;
+        LMargin.Bottom := if LXMainAtTop then LXOtherExtent else LXExtent;
 
         // 주 Y축이 오른쪽이면 보조 Y축은 왼쪽으로 간다.
         var LMainExtent := AxisExtent(ACanvas, LLayout.YAxis, LCtx.YTicks, False);
@@ -1693,6 +1704,11 @@ begin
             Break;
           end;
         end;
+
+        LMargin.Left := Max(LMargin.Left, LLayout.MinMargin.Left);
+        LMargin.Top := Max(LMargin.Top, LLayout.MinMargin.Top);
+        LMargin.Right := Max(LMargin.Right, LLayout.MinMargin.Right);
+        LMargin.Bottom := Max(LMargin.Bottom, LLayout.MinMargin.Bottom);
       end;
     end;
 
@@ -1730,6 +1746,7 @@ begin
     var LPlotRect := TRectF.Create(ABase.Left + LMargin.Left, ABase.Top + LMargin.Top,
       ABase.Right - LMargin.Right, ABase.Bottom - LMargin.Bottom);
     LCtx.PlotRect := LPlotRect;
+    LCtx.BaseRect := ABase;
     LCtx.LabelColor := LLayout.LabelColor;
     // 트레이스 라벨 폰트 — 따로 정하지 않았으면 X 축 라벨과 같다
     LCtx.FontName := if LLayout.LabelFontName <> '' then LLayout.LabelFontName else LLayout.XAxis.LabelFontName;
@@ -1789,6 +1806,10 @@ begin
     end;
 
     Result.Valid := True;
+    if AMeasureOnly then
+    begin
+      Exit;
+    end;
 
     // 4) Render — 배경 → 격자 → 트레이스(클립) → 축
     if AClearBg then

@@ -25,6 +25,7 @@ uses
   Charting.Finance,
   Charting.Traces.All,  { registers the renderers: without it nothing is drawn (LUMI0010 does not know) }
   Charting.Pipeline,
+  Charting.Panes,
   Charting.Pipeline3D;
 {$ENDREGION}
 
@@ -118,6 +119,9 @@ type
     procedure Scatter_TranslucentFillKeepsItsBorder;
     procedure DateTicks_ByTheWeek;
     procedure Svg_TextSitsOnItsBaseline;
+    procedure HorizontalAxes_ChangeSides;
+    procedure Panes_ShareTheirAcross;
+    procedure Panes_TheirSplitter;
   end;
 
 implementation
@@ -1256,6 +1260,104 @@ begin
   AssertEquals('left to no attribute', 0, Pos('dominant-baseline', LSvg));
   AssertTrue('y is the baseline', Pos('x="100" y="' + SvgNum(50 + LBaseline) + '"', LSvg) > 0);
   AssertTrue('turned about its anchor', Pos('rotate(-45 100 50)', LSvg) > 0);
+end;
+
+procedure TChartRenderTests.HorizontalAxes_ChangeSides;
+begin
+  for var LAtTop in [False, True] do
+  begin
+    FreeAndNil(FFigure);
+    FFigure := TChartFigure.Create;
+    FFigure.AddBarH([0, 1], [1, 2]);
+    FFigure.AddBarH([0, 1], [100, 200]).HAxis := chaTop;
+    FFigure.Layout.XAxis.Title := 'Main';
+    FFigure.Layout.XAxisTop.Title := 'Other';
+    if LAtTop then
+      FFigure.Layout.XAxis.Position := cpapTop;
+    Draw;
+
+    var LPlot := FInfo.PlotRect;
+    for var LName in ['Main', 'Other'] do
+    begin
+      var LText := FCanvas.Texts[FCanvas.Find(LName)];
+      var LIsAbove := (LName = 'Main') = LAtTop;
+      AssertEquals(LName + ' is above', LIsAbove, LText.Y < LPlot.Top);
+      AssertTrue(LName + ' is outside the plot', (LText.Y + LText.Size.cy <= LPlot.Top) or (LText.Y >= LPlot.Bottom));
+      AssertTrue(LName + ' is in the picture', (LText.Y >= 0) and (LText.Y + LText.Size.cy <= CANVAS_HEIGHT));
+    end;
+    AssertEquals('its numbers are with it', not LAtTop, FCanvas.Texts[FCanvas.Find('200')].Y < LPlot.Top);
+  end;
+end;
+
+procedure TChartRenderTests.Panes_ShareTheirAcross;
+begin
+  var LPrices := TChartFigure.Create;
+  var LVolumes := TChartFigure.Create;
+  try
+    LPrices.AddScatter([0, 1, 2], [1, 2, 3]);
+    LVolumes.AddBar([0, 1, 2], [1000000, 2000000, 3000000]);
+    LVolumes.AddScatter([0, 1, 2], [0.1, 0.2, 0.3]).VAxis := cvaRight;
+    for var LFigure in [LPrices, LVolumes] do
+    begin
+      LFigure.Layout.XAxis.AxisType := cpatCategory;
+      LFigure.Layout.XAxis.Categories := ['Mon', 'Tue', 'Wed'];
+      LFigure.Layout.XAxis.Title := 'Day';
+    end;
+
+    for var LAtTop in [False, True] do
+    begin
+      if LAtTop then
+      begin
+        LPrices.Layout.XAxis.Position := cpapTop;
+        LVolumes.Layout.XAxis.Position := cpapTop;
+      end;
+      FreeAndNil(FCanvas);
+      FCanvas := TProbeCanvas.Create(CANVAS_WIDTH, CANVAS_HEIGHT);
+      var LArea := TRectF.Create(20, 30, 600, 380);
+      FCanvas.BeginDraw;
+      var LInfos := TChartPanes.Render([LPrices, LVolumes], [3, 1], FCanvas, LArea);
+      FCanvas.EndDraw;
+
+      var LUpper := LInfos[0].PlotRect;
+      var LLower := LInfos[1].PlotRect;
+      AssertEquals('left', LUpper.Left, LLower.Left, 0.01);
+      AssertEquals('right', LUpper.Right, LLower.Right, 0.01);
+      AssertEquals('three to one', 3, LUpper.Height / LLower.Height, 0.01);
+      AssertTrue('one below the other', LUpper.Bottom < LLower.Top);
+      AssertTrue('in their area', (LUpper.Left > LArea.Left) and (LLower.Right < LArea.Right) and (LUpper.Top > LArea.Top)
+        and (LLower.Bottom < LArea.Bottom));
+
+      var LNames := 0;
+      for var LText in FCanvas.Texts do
+        if (LText.Text = 'Tue') or (LText.Text = 'Day') then
+        begin
+          Inc(LNames);
+          AssertTrue('the names are at the outer edge', if LAtTop then LText.Y < LUpper.Top else LText.Y > LLower.Bottom);
+        end;
+      AssertEquals('the names are there once', 2, LNames);
+      AssertTrue('as they were', LPrices.Layout.XAxis.ShowLabels and (LPrices.Layout.XAxis.Title = 'Day')
+        and (LVolumes.Layout.MinMargin.Left = 0));
+    end;
+  finally
+    LPrices.Free;
+    LVolumes.Free;
+  end;
+end;
+
+procedure TChartRenderTests.Panes_TheirSplitter;
+begin
+  var LPlots: TArray<TRectF> := [TRectF.Create(50, 0, 500, 200), TRectF.Create(50, 210, 500, 310), TRectF.Create(50, 320, 500, 420)];
+  AssertEquals('on the first', 0, TChartPanes.SplitterAt(LPlots, 100, 205));
+  AssertEquals('on the second', 1, TChartPanes.SplitterAt(LPlots, 100, 315));
+  AssertEquals('inside', -1, TChartPanes.SplitterAt(LPlots, 100, 100));
+  AssertEquals('beside', -1, TChartPanes.SplitterAt(LPlots, 20, 205));
+
+  var LWeights := TChartPanes.DragSplitter(LPlots, [2, 1, 1], 0, 155);
+  AssertEquals('the upper one', 1.5, LWeights[0], 0.001);
+  AssertEquals('the lower one', 1.5, LWeights[1], 0.001);
+  AssertEquals('the others stay', 1, LWeights[2], 0.001);
+  LWeights := TChartPanes.DragSplitter(LPlots, [2, 1, 1], 0, 1000);
+  AssertEquals('no less than the least height', 0.3, LWeights[1], 0.001);
 end;
 {$ENDREGION}
 
