@@ -5281,7 +5281,7 @@ begin
     var Name := AOwn.A['classes'].S[I];
     OwnUnitTypes.AddOrSetValue(LowerCase(Name), UnitName);
     { no rule, and no pattern that fits its name }
-    ARules.O['classes'].O[Name] := TJsonObject.Create;
+    ARules.O['classes'].O[Name] := JsonObjectOf(['own', True]);
     ARules.O['props'].O[Name] := AOwn.O['props'].Clone;
     { the properties of the platform's class it is on, all or those of "keep", and its own }
     var Item := ASchema.O['classes'].O[AOwn.S['base']].Clone;
@@ -5307,8 +5307,11 @@ begin
     OwnUnitTypes.AddOrSetValue(LowerCase(Aliases.Names[I]), UnitName);
     ARules.O['classes'].O[Aliases.Names[I]] := JsonObjectOf(['to', Aliases.S[Aliases.Names[I]]]);
   end;
-  if AOwn.S['for'] <> '' then
-    ARules.O['units'].O['instead'].S[AOwn.S['for']] := UnitName;
+  for var I := 0 to AOwn.A['for'].Count - 1 do
+    ARules.O['units'].O['instead'].S[AOwn.A['for'].S[I]] := UnitName;
+  { units that only stood beside those }
+  for var I := 0 to AOwn.A['drop'].Count - 1 do
+    ARules.O['units'].O['gone'].S[AOwn.A['drop'].S[I]] := 'drop';
 end;
 
 { the unit in the project, and compiled for the questions that follow }

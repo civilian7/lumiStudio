@@ -5,12 +5,14 @@ python -I tests\\run_migrate.py [lumi's folder]     (default bin)
 Prints MIGRATE OK, exit code 0, when every check passes. --accept writes the expected text anew."""
 
 from concurrent.futures import ThreadPoolExecutor
+import http.server
 import json
 from pathlib import Path
 import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 
 sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 ROOT = Path(__file__).resolve().parent.parent
@@ -327,11 +329,12 @@ if code == 0:
 
 # a unit of the project's with names of Dialogs of its own: they win when it comes later, as before
 code, result = lumi('migrate', source('hiding', {
-    'Hiding.dpr': "program Hiding; uses Own in 'Own.pas', Late in 'Late.pas', Early in 'Early.pas'; begin Ask; Tell; end.",
+    'Hiding.dpr': "program Hiding; uses Own in 'Own.pas', Late in 'Late.pas', Early in 'Early.pas', Drawn in 'Drawn.pas'; begin Ask; Tell; Draw(clRed); end.",
     'Own.pas': 'unit Own; interface type TMsgDlgBtn = (mbYes, mbOK); TMsgDlgButtons = set of TMsgDlgBtn; '
                'procedure Say(const Text: string; Buttons: TMsgDlgButtons); implementation '
                'procedure Say(const Text: string; Buttons: TMsgDlgButtons); begin end; end.',
     'Late.pas': "unit Late; interface uses SysUtils, Dialogs, Own; procedure Ask; implementation procedure Ask; begin ShowMessage('x'); Say('x', [mbOK]); end; end.",
+    'Drawn.pas': "unit Drawn; interface uses SysUtils, Own, Graphics; procedure Draw(Color: TColor); implementation procedure Draw(Color: TColor); begin Say('x', [mbOK]); end; end.",
     'Early.pas': "unit Early; interface uses SysUtils, Own, Dialogs; procedure Tell; implementation procedure Tell; begin MessageDlg('x', mtError, [mbOK], 0); end; end."}),
     f'--out={WORK / "hiding-out"}')
 check(code == 0 and result['ok'], 'names of the project: nothing left to do', result)
@@ -343,6 +346,48 @@ code, result = lumi('migrate', source('twice', {
     'Twice.dpr': 'program Twice; uses Classes; begin end.',
     'Part.pas': 'unit Part; interface uses Classes; var L: TList; S: String; implementation initialization S := String(S); end.'}), f'--out={WORK / "twice-out"}')
 check((WORK / 'twice-out/Part.pas').read_text('utf-8-sig').count('System.Classes') == 1, 'a unit is in uses once', result)
+
+# Indy's TIdHTTP and Delphi's JSON classes, as units of the project: asks a server here
+class Answers(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *words):
+        pass
+
+    def answer(self, body, kind):
+        self.send_response(200)
+        self.send_header('Content-Type', kind)
+        self.send_header('Content-Length', str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        self.answer('{"response": [{"name": "\uac00"}, 2], "ok": true}'.encode(), 'application/json')
+
+    def do_POST(self):
+        self.answer(self.rfile.read(int(self.headers['Content-Length'])), 'text/plain; charset=utf-8')
+
+
+server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Answers)
+threading.Thread(target=server.serve_forever, daemon=True).start()
+code, result = lumi('migrate', source('asking', {
+    'Asking.dpr': "program Asking; {$APPTYPE CONSOLE} uses Ask in 'Ask.pas'; begin Run; end.",
+    'Ask.pas': 'unit Ask; interface uses SysUtils, Classes, IdHTTP, IdSSLOpenSSL, IdBaseComponent, IdComponent, DBXJSON; procedure Run; implementation\n'
+               'procedure Run; var Http: TIdHTTP; Ssl: TIdSSLIOHandlerSocketOpenSSL; Json: TJSONObject; List, Lines: TStringList; I: Integer; Answer: TStringStream; begin\n'
+               'Http := TIdHTTP.Create(nil); Ssl := TIdSSLIOHandlerSocketOpenSSL.Create(nil); Lines := TStringList.Create; List := TStringList.Create;\n'
+               "Ssl.SSLOptions.Method := sslvSSLv23; Ssl.SSLOptions.Mode := sslmClient; Http.IOHandler := Ssl; Http.Request.ContentType := 'application/x-www-form-urlencoded';\n"
+               'Json := TJSONObject.ParseJSONValue(Http.Get(ParamStr(1))) as TJSONObject;\n'
+               "for I := 0 to Json.Size - 1 do Lines.Add(Json.Get(I).JsonString.Value); Lines.Add(IntToStr((Json.Get('response').JsonValue as TJSONArray).Size));\n"
+               "Lines.Add(((Json.Get('response').JsonValue as TJSONArray).Get(0) as TJSONObject).Get('name').JsonValue.Value);\n"
+               "List.Add('a=b c'); Answer := TStringStream.Create('', TEncoding.UTF8); Http.Post(ParamStr(1), List, Answer); Lines.Add(Answer.DataString); Lines.Add(IntToStr(Http.ResponseCode));\n"
+               'Lines.SaveToFile(ParamStr(2), TEncoding.UTF8); Json.Free; Http.Free; Ssl.Free; Answer.Free; List.Free; Lines.Free; end; end.'}), '--adapters', f'--out={WORK / "asking-out"}')
+check(code == 0 and result['ok'] and not result['migrate'].get('todo'), 'HTTP and JSON: nothing left to do', result)
+code, result = lumi('build', WORK / 'asking-out')
+check(code == 0, 'HTTP and JSON: the project builds', result['diagnostics'])
+if code == 0:
+    said = WORK / 'asking.txt'
+    subprocess.run([next((WORK / 'asking-out').rglob('Asking.exe')), f'http://127.0.0.1:{server.server_port}/', said], timeout=60)
+    check(said.is_file() and said.read_text('utf-8-sig').split() == ['response', 'ok', '2', '\uac00', 'a=b%20c', '200'],
+          'HTTP and JSON: asks, reads, sends', said.read_text('utf-8-sig') if said.is_file() else 'nothing said')
+server.shutdown()
 
 # 9. a library with its source: what compiles comes along, of the rest the declarations; what nobody uses stays
 code, result = library_run.result()

@@ -63,6 +63,23 @@ lumi has no rich text control of its own. With `--adapters`, a project that uses
 
 `TDBRichEdit` is not covered: its text has no formats here (`TDbMemo`).
 
+## Indy's TIdHTTP and Delphi's JSON classes
+
+With `--adapters`, a project that uses `TIdHTTP` gets the unit `DelphiIndy.pas`: the same names on lumi's own HTTP client.
+`Get`, `Post`, `Put`, `Delete`, `Request`, `Response`, forms with files and `EIdHTTPProtocolException` work as before. It needs
+no OpenSSL files.
+
+- **The certificate of a server is checked.** Indy did not check it unless told to. For a server with a certificate of its
+  own, set `VerifyCertificate := False` before the first request.
+- The version of TLS is the client's choice. `SSLOptions` has no effect.
+- `ReadTimeout` is the time without an answer; without one it is two minutes. `ConnectTimeout` has no effect.
+- `OnWork` comes at the beginning and at the end of a body, not in between.
+
+The rest of Indy (`TIdTCPClient`, `TIdFTP`, `TIdSMTP`, the servers) is not covered.
+
+A project that uses `DBXJSON` or `System.JSON` gets `DelphiJson.pas`: `TJSONObject`, `TJSONArray`, `TJSONPair` and the values, with
+Delphi's rules about who frees what. `TJSONReader`, `TJSONWriter` and the reflection classes are not covered.
+
 ## Libraries with a source
 
 With `--lib` and `--adapters` together, the units of those folders that your project uses come along, in the folder
