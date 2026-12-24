@@ -247,8 +247,11 @@ type
     function GetTop: Integer;
     function GetWidth: Integer;
     function GetHeight: Integer;
+    function GetMonitorNum: Integer;
   public
     constructor Create(AHandle: HMONITOR);
+    { its number in Screen.Monitors (Delphi) }
+    property MonitorNum: Integer read GetMonitorNum;
     property Handle: HMONITOR read FHandle;
     property BoundsRect: TRect read GetBoundsRect;
     property WorkareaRect: TRect read GetWorkareaRect;
@@ -1046,6 +1049,16 @@ end;
 function TMonitor.GetHeight: Integer;
 begin
   Result := GetBoundsRect.Height;
+end;
+
+function TMonitor.GetMonitorNum: Integer;
+begin
+  Result := -1;
+  if Assigned(Screen) then
+  begin
+    Screen.GetMonitorCount;
+    Result := Screen.FMonitors.IndexOf(Self);
+  end;
 end;
 
 { ---- TScreen ---- }
