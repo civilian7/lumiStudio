@@ -183,6 +183,7 @@ type
 
     // 라벨 포맷 콜백(옵션) — 소비자가 주입. nil 이면 정적 텍스트/LabelFormat 사용.
     FLabelFormatter: IChartValueFormatter;
+    FTicks: TArray<TChartTick>;
   public
     constructor Create;
 
@@ -282,6 +283,9 @@ type
     /// <summary>라벨 값 포맷 콜백. 설정 시 렌더가 각 주 틱마다 호출해 표시 문자열을 얻는다
     /// (정적 LabelFormat 보다 우선). nil 이면 미사용.</summary>
     property LabelFormatter: IChartValueFormatter read FLabelFormatter write FLabelFormatter;
+
+    /// <summary>틱의 자리와 글을 직접 정한다. 비면(기본) 축이 고른다. 봉 번호 축의 날짜처럼 자리가 고르지 않을 때 쓴다.</summary>
+    property Ticks: TArray<TChartTick> read FTicks write FTicks;
 
     /// <summary>range 를 명시 설정 (AutoRange 해제).</summary>
     procedure SetRange(AMin, AMax: Double);
