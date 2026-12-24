@@ -102,8 +102,15 @@ type
     constructor Create;
     destructor Destroy; override;
 
-    /// <summary>그림을 그린다. 배경도 칠한다.</summary>
+    /// <summary>그림을 그린다. 배경도 칠한다. RenderGround 와 RenderOver 를 잇달아 부른 것과 같다.</summary>
     procedure Render(const ACanvas: TCanvasBase; const AArea: TRectF);
+    /// <summary>십자선을 따라다니지 않는 것: 봉, 지표, 축, 그린 것. 십자선이 꺼져 있으면 영역의 이름과 값도 그린다.</summary>
+    procedure RenderGround(const ACanvas: TCanvasBase; const AArea: TRectF);
+    /// <summary>십자선과, 십자선이 가리키는 봉의 값. 바탕을 칠하지 않으므로 RenderGround 의 그림 위에 겹친다.</summary>
+    /// <remarks>마지막 RenderGround 의 자리를 쓴다. 그 뒤에 자료가 바뀌었으면(NeedsGround) 아무것도 그리지 않는다.</remarks>
+    procedure RenderOver(const ACanvas: TCanvasBase; const AArea: TRectF);
+    /// <summary>자료나 지표가 바뀌어 RenderGround 를 다시 해야 하는지.</summary>
+    function NeedsGround: Boolean;
 
     /// <summary>마지막 봉 ACount 개를 보인다. 0 이면 모두.</summary>
     procedure ShowLast(ACount: Integer);
@@ -1250,6 +1257,37 @@ end;
 
 procedure TStockScene.Render(const ACanvas: TCanvasBase; const AArea: TRectF);
 begin
+  RenderGround(ACanvas, AArea);
+  RenderOver(ACanvas, AArea);
+end;
+
+function TStockScene.NeedsGround: Boolean;
+begin
+  Result := FIsStale or (FSeenRevision <> FBars.Revision);
+end;
+
+procedure TStockScene.RenderOver(const ACanvas: TCanvasBase; const AArea: TRectF);
+begin
+  if not FCross.IsOn or NeedsGround then
+  begin
+    Exit;
+  end;
+
+  for var LPane in FPanes do
+  begin
+    ACanvas.PushClip(LPane.Map.Plot);
+    try
+      PaintLegend(ACanvas, LPane);
+    finally
+      ACanvas.PopClip;
+    end;
+  end;
+
+  PaintCross(ACanvas, AArea);
+end;
+
+procedure TStockScene.RenderGround(const ACanvas: TCanvasBase; const AArea: TRectF);
+begin
   Refresh;
   FIndicators.ApplyPalette(TStockMAPalette.ForTheme(FColors));
   if not FIsClear then
@@ -1321,14 +1359,17 @@ begin
         PaintDrawings(ACanvas);
       end;
 
-      PaintLegend(ACanvas, LPane);
+      // 십자선이 켜져 있으면 값이 십자선을 따라다닌다: RenderOver 가 그린다
+      if not FCross.IsOn then
+      begin
+        PaintLegend(ACanvas, LPane);
+      end;
     finally
       ACanvas.PopClip;
     end;
   end;
 
   PaintLastPrice(ACanvas, AArea);
-  PaintCross(ACanvas, AArea);
 end;
 
 function TStockScene.PaneAt(AX, AY: Single): Integer;

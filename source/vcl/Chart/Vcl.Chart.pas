@@ -28,6 +28,7 @@ uses
   Vcl.UIAProvider,
   Vcl.Canvas,
   Vcl.Direct2D,
+  Vcl.ChartControl,
   Vcl.Svg,
   Charting.Pipeline,
   Charting.Pipeline3D;
@@ -39,12 +40,11 @@ type
   ///   (기존 figure 는 해제). 공유가 필요하면 호출자가 복제해서 넘긴다.
   /// </summary>
   [ComponentPlatforms(pfidWindows)]
-  TChart = class(TCustomControl, IAccessibleControl, IViewTarget, IEditTarget, IExportTarget)
+  TChart = class(TChartControl, IAccessibleControl, IViewTarget, IEditTarget, IExportTarget)
   private
     FAnimPhase: Single;
     FAnimTimer: TTimer;
     FRevealPhase: Single;   // 로드 reveal 진행률(1=완료)
-    FOffscreen: TD2DBitmapCanvas;
     FFigure: TChartFigure;
     FEmphasisIdx: Integer;
     FHoverIdx: Integer;
@@ -98,6 +98,10 @@ type
     procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); override;
     function  UsesStyleFont: Boolean; override;
     procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
+    procedure PaintGround(const ACanvas: TCanvasBase; AWidth, AHeight: Single); override;
+    procedure PaintOver(const ACanvas: TCanvasBase; AWidth, AHeight: Single); override;
+    function  HasOver: Boolean; override;
+    function  HasPicture: Boolean; override;
     procedure Resize; override;
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure MouseMove(AShift: TShiftState; AX, AY: Integer); override;
@@ -291,7 +295,6 @@ begin
   FEmphasisIdx := -1;
   FDragIdx := -1;
   FRevealPhase := 1;
-  // FOffscreen 은 Paint 에서 클라이언트 크기에 맞춰 lazy 생성
   FFigure := TChartFigure.Create;
   FFigureJson := TStringList.Create;
   TStringList(FFigureJson).OnChange := FigureJsonChanged;
@@ -310,7 +313,6 @@ begin
   FreeAndNil(FAnimTimer);
   FreeAndNil(FFigureJson);
   FreeAndNil(FFigure);
-  FreeAndNil(FOffscreen);
   inherited;
 end;
 
@@ -711,85 +713,36 @@ end;
 procedure TChart.DoPaintD2D(ACanvas: TD2DCanvas);
 begin
   DropStaleTraceRefs;
+  inherited;
+end;
 
-  if (FFigure = nil) or (ClientWidth <= 0) or (ClientHeight <= 0) then
+function TChart.HasPicture: Boolean;
+begin
+  Result := FFigure <> nil;
+end;
+
+function TChart.HasOver: Boolean;
+begin
+  // 3D 는 2D 의 hover 와 zoom 을 쓰지 않는다
+  Result := FShowTooltip and (FHoverTrace <> nil) and (FHoverIdx >= 0) and FLastInfo.Valid;
+end;
+
+{ 그림. FLastInfo(히트테스트)도 96DPI 의 자리가 된다. }
+procedure TChart.PaintGround(const ACanvas: TCanvasBase; AWidth, AHeight: Single);
+begin
+  if TChartPipeline3D.HasSceneTraces(FFigure) then
   begin
-    ACanvas.FillRect(ClientRect, Color);
+    TChartPipeline3D.Render(FFigure, ACanvas, AWidth, AHeight);
+    FLastInfo.Valid := False;
     Exit;
   end;
 
-  // 오프스크린(WIC) 표면에 렌더한 뒤 GDI DC 로 blit.
-  // ID2D1DCRenderTarget(화면 직접 렌더)은 PushAxisAlignedClip 내부의 fill(막대 등)이
-  // 화면에 나오지 않는 문제가 있어, 검증된 오프스크린 경로로 그린 후 비트맵을 화면에 복사한다.
-  // High-DPI: 표면은 디바이스 픽셀 크기 + CurrentPPI 를 렌더 타겟 DPI 로 — 파이프라인은
-  // 96DPI 논리 좌표로 렌더하고 타겟이 확대(텍스트·선·마진 전부 선명 스케일, PerMonitorV2).
-  // IsTargetValid=False = EndDraw 실패로 렌더 타겟이 폐기된 표면 — 재생성해야 복구된다
-  // (안 하면 이후 모든 프레임이 no-op 으로 마지막 비트맵만 blit 되는 영구 정지).
-  if (not Assigned(FOffscreen)) or (FOffscreen.BitmapWidth <> ClientWidth)
-    or (FOffscreen.BitmapHeight <> ClientHeight) or (FOffscreen.Dpi <> CurrentPPI)
-    or (not Assigned(FOffscreen.CurrentTarget)) then
-  begin
-    FreeAndNil(FOffscreen);
-    try
-      FOffscreen := TD2DBitmapCanvas.Create(ClientWidth, ClientHeight, CurrentPPI);
-    except
-      // D2D/WIC 표면 생성 실패(드라이버/리소스) — Paint 에서 예외를 전파하면 WM_PAINT 가
-      // 무한 재시도된다. 배경만 칠하고 이번 프레임 렌더를 포기(다음 Paint 에서 재시도).
-      on E: Exception do
-      begin
-        // 실패 지속 시 WM_PAINT 마다 재시도되므로 1회만 경고(로그 폭주 방지)
-        ChartWarnOnce('chart-offscreen', Format('차트 오프스크린 표면 생성 실패: %s: %s',
-          [E.ClassName, E.Message]));
-        ACanvas.FillRect(ClientRect, Color);
-        Exit;
-      end;
-    end;
-  end;
+  FLastInfo := TChartPipeline.Render(FFigure, ACanvas, AWidth, AHeight, FAnimPhase, FEmphasisIdx, FRevealPhase);
+end;
 
-  // 파이프라인에 넘기는 렌더 크기는 논리(96DPI) 단위 — FLastInfo(히트테스트)도 논리 좌표가 된다
-  var LLogW: Single := ClientWidth * 96 / CurrentPPI;
-  var LLogH: Single := ClientHeight * 96 / CurrentPPI;
-
-  if not FOffscreen.BeginDraw then
-  begin
-    // 타겟 무효(직전 EndDraw 실패 직후 등) — 이번 프레임은 배경만, 다음 Paint 에서 재생성 경로
-    ACanvas.FillRect(ClientRect, Color);
-    Exit;
-  end;
-
-  try
-    if TChartPipeline3D.HasSceneTraces(FFigure) then
-    begin
-      TChartPipeline3D.Render(FFigure, FOffscreen, LLogW, LLogH);
-      FLastInfo.Valid := False;   // 3D 는 2D hover/zoom 비대상
-    end
-    else
-    begin
-      FLastInfo := TChartPipeline.Render(FFigure, FOffscreen, LLogW, LLogH,
-        FAnimPhase, FEmphasisIdx, FRevealPhase);
-      if FShowTooltip and (FHoverTrace <> nil) and (FHoverIdx >= 0) then
-      begin
-        DrawTooltip(FOffscreen);
-      end;
-    end;
-  finally
-    FOffscreen.EndDraw;
-  end;
-
-  { the surface onto the control's frame: the platform's controls draw in the D2D frame their parent opens (a
-    windowless control has no DC of its own to blit to - SC's BlitToDC(Canvas.Handle) drew nothing) }
-  var LPixels: TArray<Cardinal>;
-  SetLength(LPixels, FOffscreen.BitmapWidth * FOffscreen.BitmapHeight);
-  if not FOffscreen.CopyPixelsTo(PByte(LPixels), FOffscreen.BitmapWidth * 4) then
-  begin
-    Exit;
-  end;
-
-  var LBitmap := ACanvas.CreateBitmapFromBuffer(@LPixels[0], FOffscreen.BitmapWidth, FOffscreen.BitmapHeight);
-  if LBitmap <> nil then
-  begin
-    ACanvas.DrawBitmap(LBitmap, ClientRect, 1.0, bqNearest);
-  end;
+procedure TChart.PaintOver(const ACanvas: TCanvasBase; AWidth, AHeight: Single);
+begin
+  DrawTooltip(ACanvas);
 end;
 
 /// <summary>Paint 와 동일한 3D/2D 파이프라인 분기를 수행하되, export 용으로 정지 상태(애니메이션
@@ -1127,9 +1080,14 @@ begin
   // 시리즈가 2개 이상일 때만 활성(단일 시리즈는 흐림 대상이 없어 무의미).
   UpdateEmphasis(AX, AY);
 
-  if (FHoverTrace <> LOldTrace) or (FHoverIdx <> LOldIdx) or (FEmphasisIdx <> LOldEmph) then
+  // 강조는 그림을 바꾸고(다른 선이 흐려진다), 툴팁은 그림 위에 놓일 뿐이다
+  if FEmphasisIdx <> LOldEmph then
   begin
     Invalidate;
+  end
+  else if (FHoverTrace <> LOldTrace) or (FHoverIdx <> LOldIdx) then
+  begin
+    InvalidateOver;
   end;
 end;
 
@@ -1866,7 +1824,7 @@ begin
   inherited;
   if isDpiChange then
   begin
-    FreeAndNil(FOffscreen);   // 다음 Paint 에서 CurrentPPI 로 재생성
+    DropSurface;   // 다음에 그릴 때 CurrentPPI 로 다시 만든다
     Invalidate;
   end;
 end;
