@@ -9,6 +9,7 @@ uses
   System.DateUtils,
   System.Math,
   System.Generics.Collections,
+  Charting.Finance,
   Stock.Types;
 {$ENDREGION}
 
@@ -210,6 +211,8 @@ class function TStockPeriods.Renko(const ABars: TStockBarArray; ABox: Double): T
 const
   // 크기가 가격에 견주어 터무니없이 작으면 벽돌이 끝없이 나온다
   MOST = 200000;
+  // 가격이 크기의 이 배수를 넘으면 벽돌의 자리를 셀 수 없다
+  FARTHEST = 1e15;
 begin
   Result := nil;
   if (Length(ABars) = 0) or not (ABox > 0) then
@@ -217,34 +220,42 @@ begin
     Exit;
   end;
 
-  var LBricks := TList<TStockBar>.Create;
-  try
-    var LTop := Floor(ABars[0].Close / ABox) * ABox;
-    var LBottom := LTop;
-    var LVolume: Double := 0;
-    for var LBar in ABars do
+  var LCloses: TArray<Double>;
+  SetLength(LCloses, Length(ABars));
+  var LStart := NaN;
+  for var I := 0 to High(ABars) do
+  begin
+    LCloses[I] := ABars[I].Close;
+    if IsNan(LStart) and not IsNan(LCloses[I]) and (Abs(LCloses[I]) < ABox * FARTHEST) then
     begin
-      LVolume := LVolume + LBar.Volume;
-      while (LBar.Close >= LTop + ABox) and (LBricks.Count < MOST) do
-      begin
-        LBottom := LTop;
-        LTop := LTop + ABox;
-        LBricks.Add(TStockBar.Make(LBar.Time, LBottom, LTop, LBottom, LTop, LVolume));
-        LVolume := 0;
-      end;
+      // 벽돌은 크기의 배수에 선다
+      LStart := Floor64(LCloses[I] / ABox) * ABox;
+    end;
+  end;
 
-      while (LBar.Close <= LBottom - ABox) and (LBricks.Count < MOST) do
-      begin
-        LTop := LBottom;
-        LBottom := LBottom - ABox;
-        LBricks.Add(TStockBar.Make(LBar.Time, LTop, LTop, LBottom, LBottom, LVolume));
-        LVolume := 0;
-      end;
+  if IsNan(LStart) then
+  begin
+    Exit;
+  end;
+
+  // 세는 것은 차트의 렌코와 같은 곳에서 한다. 여기서는 벽돌에 시각과 거래량을 준다.
+  var LBricks := RenkoBricks(LCloses, ABox, LStart, True, MOST);
+  SetLength(Result, Length(LBricks));
+  var LNext := 0;
+  for var I := 0 to High(LBricks) do
+  begin
+    var LBrick := LBricks[I];
+    // 앞 벽돌 뒤로 지나온 봉들의 거래량은 그 봉에서 나온 첫 벽돌이 가진다
+    var LVolume: Double := 0;
+    while LNext <= LBrick.Source do
+    begin
+      LVolume := LVolume + ABars[LNext].Volume;
+      Inc(LNext);
     end;
 
-    Result := LBricks.ToArray;
-  finally
-    LBricks.Free;
+    Result[I] := if LBrick.Up
+      then TStockBar.Make(ABars[LBrick.Source].Time, LBrick.Bottom, LBrick.Top, LBrick.Bottom, LBrick.Top, LVolume)
+      else TStockBar.Make(ABars[LBrick.Source].Time, LBrick.Top, LBrick.Top, LBrick.Bottom, LBrick.Bottom, LVolume);
   end;
 end;
 

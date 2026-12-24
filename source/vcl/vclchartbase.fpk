@@ -34,6 +34,7 @@ contains
   Charting.Panes,
   Vcl.ChartControl,
   Charting.Decimate,
+  Charting.Candles,
   Charting.Traces.Scatter,
   Charting.Traces.Bar,
   Charting.Traces.Area,

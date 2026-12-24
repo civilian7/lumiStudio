@@ -28,6 +28,7 @@ uses
   System.Types,
   Charting.Types,
   Charting.Color,
+  Charting.Candles,
   Charting.Traces.Common;
 {$ENDREGION}
 
@@ -37,25 +38,12 @@ procedure TChartCandlestickRenderer.Render(const ATrace: TChartTrace; const ACtx
   const ACanvas: TCanvasBase);
 var
   LHalf: Single;
+  LLook: TChartCandleLook;
 
-  procedure PaintCandle(ACx: Single; AOpen, AHigh, ALow, AClose: Double);
+  procedure PaintOne(ACx: Single; AOpen, AHigh, ALow, AClose: Double);
   begin
-    var LColor := if AClose >= AOpen then UP_COLOR else DOWN_COLOR;
-
-    // 심지 H~L
-    ACanvas.DrawLine(ACx, ACtx.YScale.Map(AHigh), ACx, ACtx.YScale.Map(ALow), LColor, 1);
-
-    // 몸통 O~C
-    var LYo := ACtx.YScale.Map(AOpen);
-    var LYc := ACtx.YScale.Map(AClose);
-    var LTop := Min(LYo, LYc);
-    var LBot := Max(LYo, LYc);
-    if LBot - LTop < 1 then
-    begin
-      LBot := LTop + 1;   // 도지(O=C)도 한 줄은 보이게
-    end;
-
-    ACanvas.FillRect(TRectF.Create(ACx - LHalf, LTop, ACx + LHalf, LBot), LColor);
+    PaintCandle(ACanvas, LLook, ACx, LHalf, ACtx.YScale.Map(AOpen), ACtx.YScale.Map(AHigh), ACtx.YScale.Map(ALow),
+      ACtx.YScale.Map(AClose), AClose >= AOpen);
   end;
 
 begin
@@ -67,6 +55,7 @@ begin
   end;
 
   // 몸통 절반 폭(px) — 인접 X 최소 간격의 30%
+  LLook := TChartCandleLook.Filled(UP_COLOR, DOWN_COLOR);
   var LBandPx := BandPx(ACtx.XScale, ATrace.X, LCount);
   LHalf := LBandPx * 0.3;
   if LHalf < 1 then
@@ -94,7 +83,7 @@ begin
     var LCx := ACtx.XScale.Map(ATrace.X[I]);
     if not LJoins then
     begin
-      PaintCandle(LCx, ATrace.Finance.Open[I], ATrace.Finance.High[I], ATrace.Finance.Low[I], ATrace.Finance.Close[I]);
+      PaintOne(LCx, ATrace.Finance.Open[I], ATrace.Finance.High[I], ATrace.Finance.Low[I], ATrace.Finance.Close[I]);
       Continue;
     end;
 
@@ -108,7 +97,7 @@ begin
 
     if LHasJoined then
     begin
-      PaintCandle(LAt, LOpen, LHigh, LLow, LClose);
+      PaintOne(LAt, LOpen, LHigh, LLow, LClose);
     end;
 
     LHasJoined := True;
@@ -121,7 +110,7 @@ begin
 
   if LHasJoined then
   begin
-    PaintCandle(LAt, LOpen, LHigh, LLow, LClose);
+    PaintOne(LAt, LOpen, LHigh, LLow, LClose);
   end;
 end;
 {$ENDREGION}
