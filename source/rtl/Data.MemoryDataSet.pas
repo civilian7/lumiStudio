@@ -5694,6 +5694,28 @@ begin
 
           // 정렬/필터/마스터필터/Range 활성 시 위치 재계산 + 커서가 행을 따라감
           //   (FMasterFilterActive/FRangeActive 누락 시 편집으로 매칭 밖이 된 행이 뷰에 잔존)
+          // 정렬만 걸려 있고 정렬 키 값이 그대로면 행의 자리도 그대로다 — 뷰를 다시 짓지 않는다
+          //   (행마다 정렬 전체를 다시 하면 정렬된 데이터셋을 돌며 고치는 일이 행 수의 제곱이 된다).
+          var LPlaceKept := (Length(FSortKeys) > 0) and not Filtered and (FStatusFilter = [])
+            and not FMasterFilterActive and not FRangeActive;
+          if LPlaceKept then
+          begin
+            for var K := 0 to High(FSortKeys) do
+            begin
+              var LKeyField := FSortKeys[K].FieldIdx;
+              if CompareCellToValue(LKeyField, LOldRow[LKeyField], LCopy[LKeyField], False) <> 0 then
+              begin
+                LPlaceKept := False;
+                Break;
+              end;
+            end;
+          end;
+
+          if LPlaceKept then
+          begin
+            { 자리 그대로 }
+          end
+          else
           if (Length(FSortKeys) > 0) or Filtered or (FStatusFilter <> [])
              or FMasterFilterActive or FRangeActive then
           begin
