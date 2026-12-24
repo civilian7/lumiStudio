@@ -58,6 +58,7 @@ uses
   Vcl.Bar,
   Vcl.Bar.Popup,
   Vcl.PopupControl,
+  Vcl.PaintBox,
   Vcl.ComboBox,
   Vcl.TaskDialog,
   Vcl.Dialogs,
@@ -104,6 +105,7 @@ type
     procedure NavClicked(ASender: TObject; AItem: TNavItem);
     procedure ActionRuns(Sender: TObject);
     procedure PressKey(Sender: TObject);
+    procedure PaintAsksForTheNext(ASender: TObject; ACanvas: TD2DCanvas);
     { a dialog with a list focused, an OK and a Cancel button: what the key closes it with (mrAbort: it did not) }
     function ClosedBy(AFocused: TControlClass; AKey: Word): Integer;
     { events, not tests }
@@ -216,6 +218,8 @@ type
     procedure ControlsText_NeedsNoFiles;
     procedure Downloads_IsTheDownloadsFolder;
     procedure ShellList_ZipIsAFile;
+    procedure Dialog_DropsAFreedHostForm;
+    procedure Paint_AskedForWhilePaintingLetsTheRestRun;
   end;
 
 implementation
@@ -1395,6 +1399,70 @@ begin
 end;
 
 { the shell calls a .zip a folder: in the list it is a file, with its size and date }
+procedure TControlsTests.PaintAsksForTheNext(ASender: TObject; ACanvas: TD2DCanvas);
+begin
+  Inc(FTicks);
+  TControl(ASender).Invalidate;
+end;
+
+{ A control that asks for its next frame as it draws this one (an animation): the paint was posted at once, ahead
+  of every timer and of input, so the queue was never empty - ProcessMessages did not come back and no timer ran. }
+procedure TControlsTests.Paint_AskedForWhilePaintingLetsTheRestRun;
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    Host.SetBounds(0, 0, 300, 200);
+    var Box := TPaintBox.Create(Host);
+    Box.Parent := Host;
+    Box.Align := alClient;
+    Box.OnPaint := PaintAsksForTheNext;
+    var Timer := TTimer.Create(Host);
+    Timer.Interval := 20;
+    Timer.OnTimer := Counted;
+    FRuns := 0;
+    FTicks := 0;
+    Host.Show;
+    var Started := GetTickCount64;
+    var Rounds := 0;
+    while GetTickCount64 - Started < 1000 do
+    begin
+      Application.ProcessMessages;
+      Inc(Rounds);
+      Sleep(1);
+    end;
+    Box.OnPaint := nil;
+    Chk.IsTrue(Rounds > 10, Format('ProcessMessages comes back (%d rounds)', [Rounds]));
+    Chk.IsTrue(FTicks > 10, Format('the frames go on (%d)', [FTicks]));
+    Chk.IsTrue(FRuns > 5, Format('and the timer runs (%d ticks)', [FRuns]));
+  finally
+    Host.Free;
+  end;
+end;
+
+{ HostForm is borrowed: a dialog kept for the next time held the form after it was freed, and showed over it }
+procedure TControlsTests.Dialog_DropsAFreedHostForm;
+begin
+  var Dialog := TDialog.CreateNew(nil);
+  try
+    var Host := TForm.CreateNew(nil);
+    Dialog.HostForm := Host;
+    Chk.IsTrue(Dialog.HostForm = Host, 'set');
+    Host.Free;
+    Chk.IsTrue(Dialog.HostForm = nil, 'dropped with the form');
+
+    var Other := TForm.CreateNew(nil);
+    try
+      Dialog.HostForm := Other;
+      Dialog.HostForm := nil;
+    finally
+      Other.Free;
+    end;
+    Chk.IsTrue(Dialog.HostForm = nil, 'a form no longer its host is nothing to it');
+  finally
+    Dialog.Free;
+  end;
+end;
+
 procedure TControlsTests.ShellList_ZipIsAFile;
 const
   { an empty archive }
