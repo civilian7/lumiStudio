@@ -541,6 +541,7 @@ type
     procedure SetMessageText(const AValue: string); override;
   protected
     procedure DoChange; override;
+    procedure TextAssigned; override;
     /// <summary>언제나 False — 화면 버퍼는 가림 글자(●)라 <c>.dfm</c> 에 쓸 값이 아니다.</summary>
     /// <returns>False.</returns>
     function  IsTextStored: Boolean; override;
@@ -1838,6 +1839,15 @@ begin
   Result := False;
 end;
 
+procedure TPasswordEdit.TextAssigned;
+begin
+  { 화면 버퍼(●)를 맞추는 대입은 값이 바뀐 것이 아니다 — SetPassword 가 한 번 알린다 }
+  if not FSuppressChange then
+  begin
+    inherited;
+  end;
+end;
+
 procedure TPasswordEdit.DoChange;
 begin
   { FSuppressChange 는 SyncMaskedDisplay 의 재귀 진입을 막기 위해 사용 }
@@ -2044,11 +2054,7 @@ end;
 
 procedure TPasswordEdit.SetMessageText(const AValue: string);
 begin
-  if Text = AValue then
-    Exit;
   Text := AValue;
-  DoChange;
-  Modified := False;
 end;
 
 function TPasswordEdit.GetPassword: string;
@@ -2072,6 +2078,7 @@ end;
 
 procedure TPasswordEdit.SetPassword(const AValue: string);
 begin
+  var Changed := GetPassword <> AValue;
   FPlainText := AValue;
   if FMasked then
   begin
@@ -2085,6 +2092,11 @@ begin
     finally
       FSuppressChange := False;
     end;
+  end;
+
+  if Changed then
+  begin
+    TextAssigned;
   end;
 end;
 

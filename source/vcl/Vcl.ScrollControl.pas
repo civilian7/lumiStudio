@@ -235,6 +235,7 @@ type
     function ContentRect: TRect;
     function IsScrollBarHit(AX, AY: Integer): Boolean;
     function IsScrollDragging: Boolean;
+    function CanDragFrom(X, Y: Integer): Boolean; override;
 
     /// <summary>세로 스크롤바가 현재 활성(콘텐츠가 뷰포트 세로를 초과)인지.</summary>
     function HasVScroll: Boolean;
@@ -1410,6 +1411,11 @@ function TScrollControl.IsScrollBarHit(AX, AY: Integer): Boolean;
 begin
   SyncViewport;
   Result := FScroll.IsScrollBarHit(AX, AY);
+end;
+
+function TScrollControl.CanDragFrom(X, Y: Integer): Boolean;
+begin
+  Result := not IsScrollBarHit(X, Y);
 end;
 
 function TScrollControl.IsScrollDragging: Boolean;

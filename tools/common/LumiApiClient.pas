@@ -27,6 +27,8 @@ uses
 const
   Methods: array of string = ('get', 'post', 'put', 'patch', 'delete');
   ProblemSchema = 'Problem';
+  JsonKind = 'application/json';
+  FileKind = 'application/octet-stream';
   Reserved: array of string = ('and', 'array', 'as', 'asm', 'begin', 'case', 'class', 'const', 'constructor',
     'destructor', 'dispinterface', 'div', 'do', 'downto', 'else', 'end', 'except', 'exports', 'file', 'finalization',
     'finally', 'for', 'function', 'goto', 'if', 'implementation', 'in', 'inherited', 'initialization', 'inline',
@@ -301,14 +303,15 @@ begin
   end;
 end;
 
-function AnswerSchema(AOperation: TJsonObject): TJsonObject;
+{ what the answer of a success may be: by its kind (application/json) }
+function AnswerContent(AOperation: TJsonObject): TJsonObject;
 begin
   Result := nil;
   var Answers := Child(AOperation, 'responses');
   if Answers <> nil then
     for var I := 0 to Answers.Count - 1 do
       if Answers.Names[I].StartsWith('2') then
-        Exit(Child(Child(Child(Answers.O[Answers.Names[I]], 'content'), 'application/json'), 'schema'));
+        Exit(Child(Answers.O[Answers.Names[I]], 'content'));
 end;
 
 procedure TClientWriter.WriteOperation(const AMethod, AAddress: string; AOperation: TJsonObject);
@@ -357,8 +360,13 @@ begin
       Arguments := Arguments + ['const AQuery: ' + QueryType];
 
     var Body := '''''';
-    var Input := Child(Child(Child(Child(AOperation, 'requestBody'), 'content'), 'application/json'), 'schema');
-    if Input <> nil then
+    var Content := Child(Child(AOperation, 'requestBody'), 'content');
+    var Input := Child(Child(Content, JsonKind), 'schema');
+    { the body is the file itself }
+    var TakesFile := (Input = nil) and (Child(Content, FileKind) <> nil);
+    if TakesFile then
+      Arguments := Arguments + ['const AContent: TBytes']
+    else if Input <> nil then
       if AMethod = 'patch' then
       begin
         { the service tells a field left out from an empty one: a record cannot }
@@ -373,8 +381,10 @@ begin
         Body := 'TJsonMapper.ToJsonString<' + InputType + '>(AInput)';
       end;
 
-    var Answer := AnswerSchema(AOperation);
-    var AnswerType := if Answer = nil then '' else TypeOf(Place, Answer);
+    var Answers := AnswerContent(AOperation);
+    var Answer := Child(Child(Answers, JsonKind), 'schema');
+    var GivesFile := (Answer = nil) and (Child(Answers, FileKind) <> nil);
+    var AnswerType := if GivesFile then 'TBytes' else if Answer = nil then '' else TypeOf(Place, Answer);
     var Signature := Name + (if Length(Arguments) = 0 then '' else '(' + string.Join('; ', Arguments) + ')') +
       (if AnswerType = '' then '' else ': ' + AnswerType) + ';';
     var Word := if AnswerType = '' then 'procedure ' else 'function ';
@@ -394,8 +404,20 @@ begin
       FBodies.AddStrings(QueryLines);
       Address := 'Address';
     end;
-    var Sent := 'Send(' + QuotedText(UpperCase(AMethod)) + ', ' + Address + ', ' + Body + ')';
-    if AnswerType = '' then
+    var Sent := QuotedText(UpperCase(AMethod)) + ', ' + Address + ', ';
+    if TakesFile then
+      Sent := 'Exchange(' + Sent + QuotedText(FileKind) + ', AContent)'
+    else if GivesFile and (Input <> nil) then
+      Sent := 'Exchange(' + Sent + QuotedText(JsonKind) + ', TEncoding.UTF8.GetBytes(' + Body + '))'
+    else if GivesFile then
+      Sent := 'Exchange(' + Sent + ''''', nil)'
+    else
+      Sent := 'Send(' + Sent + Body + ')';
+    if TakesFile and not GivesFile and (AnswerType <> '') then
+      Sent := Sent + '.Body';
+    if GivesFile then
+      FBodies.Add('  Result := ' + Sent + '.BodyBytes;')
+    else if AnswerType = '' then
       FBodies.Add('  ' + Sent + ';')
     else if AnswerType.StartsWith('TArray<') then
     begin
@@ -457,6 +479,8 @@ const
       $(Class) = class
       strict private
         FRest: IRestClient;
+        { AKind: the Content-Type of the body, '' where there is none }
+        function Exchange(const AMethod, AAddress, AKind: string; const ABody: TBytes): IHttpReply;
         function Send(const AMethod, AAddress, ABody: string): string;
       public
         { AToken: '' for a service that asks for none }
@@ -518,18 +542,23 @@ const
       FRest := ARest;
     end;
 
-    function $(Class).Send(const AMethod, AAddress, ABody: string): string;
+    function $(Class).Exchange(const AMethod, AAddress, AKind: string; const ABody: TBytes): IHttpReply;
     begin
       var Reply := FRest.SendWithRetry(
         function: IHttpRequestBuilder
         begin
-          Result := FRest.NewRequest(AAddress).Method(AMethod).Accept('application/json');
-          if ABody <> '' then
-            Result := Result.Json(ABody);
+          Result := FRest.NewRequest(AAddress).Method(AMethod).Accept('application/json, */*;q=0.5');
+          if AKind <> '' then
+            Result := Result.ContentType(AKind).BodyBytes(ABody);
         end);
       if not Reply.IsSuccess then
         raise $(Error).Create(Reply.StatusCode, Reply.Body, Reply.Error);
-      Result := Reply.Body;
+      Result := Reply;
+    end;
+
+    function $(Class).Send(const AMethod, AAddress, ABody: string): string;
+    begin
+      Result := Exchange(AMethod, AAddress, if ABody = '' then '' else 'application/json', TEncoding.UTF8.GetBytes(ABody)).Body;
     end;
 
 

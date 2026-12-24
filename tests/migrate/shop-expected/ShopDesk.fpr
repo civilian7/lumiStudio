@@ -1,0 +1,13 @@
+program ShopDesk;
+
+uses
+  Vcl.Forms, Main, Prices;
+
+
+
+begin
+  Application.Initialize;
+  { migrate: Application.MainFormOnTaskbar := True };
+  Application.CreateForm(TMainForm, MainForm);
+  Application.Run;
+end.

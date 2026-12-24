@@ -629,9 +629,7 @@ end;
 
 procedure TIdeLanguageEditor.SearchFor(const AText: string);
 begin
-  { (a text set by the program raises no OnChange) }
   FSearch.Text := AText;
-  FillRows;
 end;
 
 procedure TIdeLanguageEditor.ChooseRow(ARow: Integer);

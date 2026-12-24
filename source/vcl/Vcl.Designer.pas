@@ -205,6 +205,10 @@ type
     function ContainerAt(X, Y: Single): TControl;
     { a moved selection dropped over another container: into it, where it was on the screen }
     procedure Reparent(ATarget: TControl);
+    { AControl into the cell of its container at X, Y of the form (IDesignCells); False: its container has no cells }
+    function PlaceInCell(AControl: TControl; X, Y: Single): Boolean;
+    { the selection back into the cells it has: moved or sized by a key, the inspector, an alignment }
+    procedure KeepInCells;
     { the edges of the control at ALeft, ATop (in its parent) within SnapDistance of a sibling's edge go
       onto it (Delphi's snap lines); AMoveX/AMoveY: which edges may move (a resize moves one) }
     procedure SnapToSiblings(AControl: TControl; var ALeft, ATop, AWidth, AHeight: Single; AMoveLeft, AMoveTop,
@@ -1216,6 +1220,29 @@ begin
     Result := FForm;
 end;
 
+function TFormDesigner.PlaceInCell(AControl: TControl; X, Y: Single): Boolean;
+begin
+  var Cells: IDesignCells;
+  Result := Assigned(AControl) and Assigned(AControl.Parent) and Supports(AControl.Parent, IDesignCells, Cells);
+  if not Result then
+    Exit;
+  var ParentLeft, ParentTop: Single;
+  AControl.Parent.FormOrigin(ParentLeft, ParentTop);
+  Cells.DesignPlaceChild(AControl, Round(X - ParentLeft), Round(Y - ParentTop));
+end;
+
+procedure TFormDesigner.KeepInCells;
+begin
+  if FDrag <> ddNone then
+    Exit;
+  for var Index := 0 to SelectionCount - 1 do
+  begin
+    var Cells: IDesignCells;
+    if Assigned(Selection[Index].Parent) and Supports(Selection[Index].Parent, IDesignCells, Cells) then
+      Cells.DesignPlaceChild(Selection[Index], -1, -1);
+  end;
+end;
+
 procedure TFormDesigner.Reparent(ATarget: TControl);
 begin
   if (ATarget = nil) or (FSelected = nil) or (FSelected = FForm) then
@@ -1485,6 +1512,7 @@ end;
 
 procedure TFormDesigner.NotifyChange;
 begin
+  KeepInCells;
   if Assigned(FSelectedItem) and not ItemSelectedStillThere then
   begin
     FSelectedItem := nil;
@@ -1836,6 +1864,8 @@ begin
           var Target := ContainerAt(X, Y);
           if Target <> FSelected.Parent then
             Reparent(Target);
+          { into the cell under the pointer; the others of the selection keep theirs }
+          PlaceInCell(FSelected, X, Y);
         end;
         if FDragMoved then
           NotifyChange;
@@ -2106,6 +2136,12 @@ begin
   var MenuBarClass := GetClass('TMenuBar');
   if Assigned(MenuBarClass) and Result.InheritsFrom(MenuBarClass) then
     Result.Align := alTop;
+  if Assigned(AParent) then
+  begin
+    var ParentLeft, ParentTop: Single;
+    AParent.FormOrigin(ParentLeft, ParentTop);
+    PlaceInCell(Result, ParentLeft + X, ParentTop + Y);
+  end;
   Select(Result);
   NotifyChange;
 end;

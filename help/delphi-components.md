@@ -32,8 +32,24 @@ Most applications have more of these than of Delphi's own. `lumi migrate` finds 
 3. Run the same command again, with `--out=<new folder>` in place of `--check`. What you wrote in the table stays; new
    components are added to it.
 
-A library without its source is decided in step 2, by the properties your forms set. Its `.dcu` and `.bpl` files are
-Delphi's own and cannot be used here.
+## Libraries without a source
+
+The `.dcu` and `.bpl` files of a library are Delphi's own and cannot be used here. For its components there are two ways:
+
+- Replace one with a class of lumi: `"to"` in the table, as above.
+- Keep its name with an **adapter**: `"TVendorTextEdit": { "adapter": "TEdit" }`. `lumi migrate` writes the unit
+  `Adapters.pas` with a class `TVendorTextEdit` on `TEdit`. It has the properties and events your forms set and the
+  members your code uses. Properties hold their values, methods do nothing yet: you fill in what you need.
+
+`--adapters` makes an adapter for every component that is neither decided nor known. With `--table` the table shows the
+class each one is made on, and you can change it there.
+
+The types are read from your forms and the units beside them. An enumeration has the names that were used, not all there
+were. An event has the parameters of its handler. A type that nothing shows is declared as a number and reported.
+
+What only the code shows is a guess by its use: `Grid.AddRow('tea', 1)` makes `procedure AddRow(const A1: string;
+A2: Integer)`, `if Grid.IsFull then` a Boolean. Where the use says nothing, it is a `Variant`. A form that descends
+from a library's form gets an adapter on `TForm`, with the methods your forms override.
 
 <!-- lumi migrate --list -->
 

@@ -4116,6 +4116,7 @@ Vcl.ControlsReg.SListViewDescription=항목을 아이콘, 목록, 자세히 보�
 Vcl.ControlsReg.SStatusBarDescription=창 아래쪽 상태 표시줄입니다.
 Vcl.ControlsReg.SToolBarDescription=단추를 늘어놓는 도구 모음입니다.
 Vcl.ControlsReg.SToolButtonDescription=도구 모음에 올리는 단추입니다. 단추, 체크, 드롭다운, 구분선을 고릅니다.
+Vcl.ControlsReg.SImageListDescription=메뉴와 단추 같은 컨트롤이 번호로 고르는 SVG 아이콘 모음입니다.
 Vcl.ControlsReg.SSwitchDescription=켬과 끔을 바꾸는 스위치입니다.
 Vcl.ControlsReg.SSearchBoxDescription=검색어 입력 칸입니다.
 Vcl.ControlsReg.SPrintDialogDescription=인쇄 대화상자입니다.

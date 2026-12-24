@@ -1,0 +1,68 @@
+{
+	"openapi": "3.1.0",
+	"info": { "title": "files", "version": "1" },
+	"paths": {
+		"/files": {
+			"post": {
+				"operationId": "PostFile",
+				"parameters": [{ "name": "name", "in": "query", "required": true, "schema": { "type": "string" } }],
+				"requestBody": {
+					"required": true,
+					"content": { "application/octet-stream": { "schema": { "type": "string", "format": "binary" } } }
+				},
+				"responses": {
+					"201": {
+						"description": "the answer",
+						"content": { "application/json": { "schema": { "$ref": "#/components/schemas/StoredFile" } } }
+					}
+				}
+			}
+		},
+		"/files/{id}": {
+			"get": {
+				"operationId": "GetFile",
+				"parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer", "format": "int64" } }],
+				"responses": {
+					"200": {
+						"description": "the file",
+						"content": { "application/octet-stream": { "schema": { "type": "string", "format": "binary" } } }
+					}
+				}
+			},
+			"put": {
+				"operationId": "PutFile",
+				"parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "integer", "format": "int64" } }],
+				"requestBody": {
+					"content": { "application/octet-stream": { "schema": { "type": "string", "format": "binary" } } }
+				},
+				"responses": { "204": { "description": "done" } }
+			}
+		},
+		"/notes": {
+			"post": {
+				"operationId": "PostNote",
+				"requestBody": {
+					"content": { "application/json": { "schema": { "$ref": "#/components/schemas/StoredFile" } } }
+				},
+				"responses": {
+					"200": {
+						"description": "the answer",
+						"content": { "application/json": { "schema": { "$ref": "#/components/schemas/StoredFile" } } }
+					}
+				}
+			}
+		}
+	},
+	"components": {
+		"schemas": {
+			"StoredFile": {
+				"type": "object",
+				"properties": {
+					"Id": { "type": "integer", "format": "int64" },
+					"Name": { "type": "string" },
+					"Size": { "type": "integer", "format": "int64" }
+				}
+			}
+		}
+	}
+}

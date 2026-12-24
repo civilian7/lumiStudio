@@ -8,6 +8,7 @@ uses
   System.SysUtils,
   System.Classes,
   System.Types,
+  System.IOUtils,
   System.UITypes,
   Winapi.Windows,
   Winapi.Messages,
@@ -17,10 +18,12 @@ uses
   Vcl.WinControls,
   Vcl.Controls,
   Vcl.Forms,
+  Vcl.Graphics,
   Vcl.ButtonEdit,
   Vcl.ComboBox,
   Vcl.Edit,
-  Vcl.Memo;
+  Vcl.Memo,
+  Vcl.Samples.Spin;
 {$ENDREGION}
 
 type
@@ -55,6 +58,11 @@ type
     procedure Memo_TextComesBackAsGiven;
     procedure Memo_ReplacingIsOneUndo;
     procedure Memo_EnterIsForTheDialog;
+    procedure Text_SetByCodeIsAChange;
+    procedure Combo_TextSetByCodeIsNoChange;
+    procedure Spin_ValueIsOneChange;
+    procedure AutoSelect_IsForTheKeyboard;
+    procedure OwnColors_AreDrawn;
   end;
 
 implementation
@@ -414,6 +422,143 @@ begin
   FMemo.CharCase := ecUpperCase;
   FMemo.Perform(WM_CHAR, Ord('x'), 0);
   Chk.AreEqual('a'#13#10'Xb', FMemo.Text);
+end;
+
+procedure TEditsTests.Text_SetByCodeIsAChange;
+begin
+  FEdit.Text := 'one';
+  Chk.AreEqual(1, FChanges);
+  Chk.IsFalse(FEdit.Modified);
+  FEdit.Text := 'one';
+  Chk.AreEqual(1, FChanges);
+  FEdit.Perform(WM_SETTEXT, 0, LPARAM(PChar('two')));
+  Chk.AreEqual(2, FChanges);
+
+  { the dots on the screen are not a change of their own }
+  var Password := TPasswordEdit.Create(FHost);
+  Password.Parent := FHost;
+  Password.OnChange := Changed;
+  FChanges := 0;
+  Password.Text := 'secret';
+  Chk.AreEqual(1, FChanges);
+  Password.Text := 'secret';
+  Chk.AreEqual(1, FChanges);
+  Password.Perform(WM_SETTEXT, 0, LPARAM(PChar('other')));
+  Chk.AreEqual(2, FChanges);
+  Chk.AreEqual('other', Password.Text);
+end;
+
+procedure TEditsTests.Combo_TextSetByCodeIsNoChange;
+begin
+  var Combo := TComboBox.Create(FHost);
+  Combo.Parent := FHost;
+  Combo.Style := cbsDropDown;
+  Combo.Items.Add('one');
+  Combo.OnChange := Changed;
+  Combo.Text := 'two';
+  Combo.ItemIndex := 0;
+  Chk.AreEqual('one', Combo.Text);
+  Chk.AreEqual(0, FChanges);
+end;
+
+procedure TEditsTests.Spin_ValueIsOneChange;
+begin
+  var Spin := TSpinEdit.Create(FHost);
+  Spin.Parent := FHost;
+  Spin.OnChange := Changed;
+  Spin.Value := 5;
+  Chk.AreEqual('5', Spin.Text);
+  Chk.AreEqual(1, FChanges);
+end;
+
+procedure TEditsTests.AutoSelect_IsForTheKeyboard;
+begin
+  FHost.Show;
+  FEdit.Text := 'one two';
+  FMemo.SetFocus;
+  Chk.IsTrue(FEdit.AutoSelect);
+  FEdit.SetFocus;
+  Chk.AreEqual('one two', FEdit.SelText);
+
+  { what the program does after it stands }
+  FMemo.SetFocus;
+  FEdit.SetFocus;
+  FEdit.SelStart := 3;
+  Application.ProcessMessages;
+  Chk.AreEqual(0, FEdit.SelLength);
+  Chk.AreEqual(3, FEdit.SelStart);
+
+  { a click puts the caret where it is }
+  FMemo.SetFocus;
+  var At := FEdit.ClientToScreen(Point(12, 12));
+  Winapi.Windows.ScreenToClient(FHost.Handle, At);
+  SendMessage(FHost.Handle, WM_LBUTTONDOWN, MK_LBUTTON, MakeLParam(At.X, At.Y));
+  SendMessage(FHost.Handle, WM_LBUTTONUP, 0, MakeLParam(At.X, At.Y));
+  Application.ProcessMessages;
+  Chk.IsTrue(FEdit.Focused);
+  Chk.AreEqual(0, FEdit.SelLength);
+
+  FMemo.SetFocus;
+  FEdit.AutoSelect := False;
+  FEdit.SetFocus;
+  Chk.AreEqual(0, FEdit.SelLength);
+end;
+
+procedure TEditsTests.OwnColors_AreDrawn;
+begin
+  FHost.SetBounds(-20000, 0, 500, 300);
+  FEdit.Text := 'WWWWWW';
+  FEdit.Color := clYellow;
+  FEdit.Font.Color := clRed;
+  var Combo := TComboBox.Create(FHost);
+  Combo.Parent := FHost;
+  Combo.SetBounds(10, 130, 200, 26);
+  Combo.Style := cbsDropDown;
+  Combo.Text := 'WWWWWW';
+  Combo.Color := clYellow;
+  Combo.Font.Color := clRed;
+  var Choice := TComboBox.Create(FHost);
+  Choice.Parent := FHost;
+  Choice.SetBounds(10, 170, 200, 26);
+  Choice.Items.Add('WWWWWW');
+  Choice.ItemIndex := 0;
+  Choice.Color := clYellow;
+  Choice.Font.Color := clRed;
+  { nothing said, or Delphi's defaults: the theme's }
+  var Plain := TEdit.Create(FHost);
+  Plain.Parent := FHost;
+  Plain.SetBounds(10, 210, 200, 26);
+  Plain.Text := 'WWWWWW';
+  Plain.Color := clWindow;
+  FHost.Show;
+  FMemo.SetFocus;
+  Application.ProcessMessages;
+
+  var Picture := TPath.Combine(TPath.GetTempPath, 'lumi-edits-colors.bmp');
+  var Shot := TBitmap.Create;
+  try
+    FHost.SaveScreenshot(Picture);
+    Shot.LoadFromFile(Picture);
+    var Factor := Shot.Width / FHost.ClientWidth;
+    { how many pixels of the text's part of a box are AColor }
+    var Count := function(ATop: Integer; AColor: TColor): Integer
+      begin
+        Result := 0;
+        for var Y := Round((ATop + 5) * Factor) to Round((ATop + 21) * Factor) do
+          for var X := Round(14 * Factor) to Round(100 * Factor) do
+            if Shot.Canvas.Pixels[X, Y] = AColor then
+              Inc(Result);
+      end;
+    for var Top in [10, 130, 170] do
+    begin
+      Chk.IsTrue(Count(Top, clYellow) > 200, Format('the box at %d: its background', [Top]));
+      Chk.IsTrue(Count(Top, clRed) > 10, Format('the box at %d: its text', [Top]));
+    end;
+    Chk.AreEqual(0, Count(210, clYellow) + Count(210, clRed));
+  finally
+    Shot.Free;
+    TFile.Delete(Picture);
+  end;
 end;
 
 initialization

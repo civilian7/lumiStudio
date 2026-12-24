@@ -409,6 +409,7 @@ type
   protected
     function  DrawsLiteralText: Boolean; override;
     procedure CancelPointerTracking; override;
+    function CanDragFrom(X, Y: Integer): Boolean; override;
     /// <summary>머리글 줄의 높이(px). Report 모드가 아니면 0.</summary>
     /// <remarks>주의: <b>파생이 마우스를 가로챌 때 필요하다</b> — 「머리글을 누른 것인가」를
     ///   가릴 길이 없으면, 끌기를 얹은 파생이 <b>컬럼 폭 조절까지 삼킨다</b>(경계에서
@@ -2484,12 +2485,20 @@ begin
   end;
 end;
 
+{ an item, not the header or the empty place below; and not where the press already moves the item in its list }
+function TCustomListView.CanDragFrom(X, Y: Integer): Boolean;
+begin
+  Result := inherited CanDragFrom(X, Y) and (FDragIndex < 0) and (FResizingCol < 0) and (IndexAt(X, Y) >= 0);
+end;
+
 procedure TCustomListView.CancelPointerTracking;
 begin
   inherited;
 
-  if (FDragIndex >= 0) or (FDropIndex >= 0) or (FResizingCol >= 0) then
+  if (FDragIndex >= 0) or (FDropIndex >= 0) or (FResizingCol >= 0) or FBandActive then
   begin
+    FBandActive := False;
+    FIsDragging := False;
     FDragIndex := -1;
     FDropIndex := -1;
     FResizingCol := -1;

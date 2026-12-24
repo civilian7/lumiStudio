@@ -57,6 +57,7 @@ type
     procedure TearDown; override;
   published
     procedure Code_BuildsAllParts;
+    procedure WindowPosition_NothingSaved_IsTheForms;
     procedure BuildFrame_SecondCall_DoesNothing;
     procedure Dfm_LinkedPartsAreUsed;
     procedure Services_RegisteredThenUnregistered;
@@ -391,6 +392,21 @@ begin
   Result := TProbeShell.CreateNew(nil);
   // 창 자리를 읽지 않게 — 화면에 띄우지 않으므로 자리는 무관하지만 다른 시험의 창 자리 저장본을 건드리지 않는다.
   Result.PositionKey := '';
+end;
+
+procedure TShellHostTests.WindowPosition_NothingSaved_IsTheForms;
+begin
+  FShell := NewProbe;
+  FShell.PositionKey := 'test.nothing.saved';
+  try
+    FShell.SetBounds(0, 0, 900, 600);
+    FShell.LoadWindowPosition;
+    Assert.AreEqual(900, Integer(Round(FShell.Width)), '폼의 폭');
+    Assert.AreEqual(600, Integer(Round(FShell.Height)), '폼의 높이');
+  finally
+    // 닫으면서 저장하지 않게
+    FShell.PositionKey := '';
+  end;
 end;
 
 procedure TShellHostTests.Code_BuildsAllParts;

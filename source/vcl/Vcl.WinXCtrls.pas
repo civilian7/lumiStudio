@@ -989,7 +989,12 @@ end;
 procedure TSearchBox.Clear;
 begin
   HideSuggest;
-  FEdit.Text := '';
+  FSuppressChange := True;
+  try
+    FEdit.Text := '';
+  finally
+    FSuppressChange := False;
+  end;
   SetEditing(False);
 end;
 
@@ -1916,12 +1921,6 @@ begin
   end;
 
   FEdit.Text := AValue;
-
-  // 주의: 대입만으로는 부족하다. TCustomEdit.SetText 는 VCL 관례와 달리 OnChange 를 발생시키지
-  //   않으므로(조용한 세터), 여기서 변경 경로를 직접 태워야 실제 타이핑과 같아진다.
-  //   이걸 빼면 보조 기술로 채운 검색어에 대해 디바운스 검색도, 자동완성도 돌지 않는다
-  //   — 위 주석이 말하는 계약이 실제로는 지켜지지 않고 있었다.
-  DoEditChange(FEdit);
 end;
 
 function TSearchBox.UIAElements: TUIAElements;
