@@ -36,6 +36,7 @@ type
     class procedure EnsureCumulativeColumns(AProvider: IDatabaseProvider; const ATableName: string); static;
     class procedure EnsureQuarantineTable(AProvider: IDatabaseProvider; const ATableName: string); static;
     class function  QuoteIdent(AProvider: IDatabaseProvider; const AName: string): string; static;
+    class function  QuoteText(AProvider: IDatabaseProvider; const AValue: string): string; static;
   public
     /// <summary>
     ///   Excel 파일에서 한 시트의 헤더 + 데이터 행 추출.
@@ -314,6 +315,16 @@ begin
     Result := '"' + AName + '"';
 end;
 
+{ a text literal as the database reads one: QuotedStr only doubles the quote, and MySQL takes a backslash as an escape -
+  a cell of the sheet ending in one closed the literal early }
+class function TExcelLinkRunner.QuoteText(AProvider: IDatabaseProvider; const AValue: string): string;
+begin
+  if AProvider <> nil then
+    Result := AProvider.Dialect.QuoteLiteral(AValue)
+  else
+    Result := QuotedStr(AValue);
+end;
+
 class procedure TExcelLinkRunner.EnsureCumulativeColumns(AProvider: IDatabaseProvider; const ATableName: string);
 var
   LCols: TArray<TNavColumnInfo>;
@@ -506,8 +517,8 @@ begin
             LSQL := Format(
               'INSERT INTO %s (_at, _source_file, _reason, _row_data) VALUES (%s, %s, %s, %s)',
               [QuoteIdent(AProvider, '_quarantine_' + ASheet.TableName),
-               QuotedStr(LImportedAt), QuotedStr(LSourceFile),
-               QuotedStr(LReasons.ToString), QuotedStr(LRowJson.ToString)]);
+               QuoteText(AProvider, LImportedAt), QuoteText(AProvider, LSourceFile),
+               QuoteText(AProvider, LReasons.ToString), QuoteText(AProvider, LRowJson.ToString)]);
             try
               AProvider.Connection.Execute(LSQL);
             except
@@ -549,7 +560,7 @@ begin
             LValues.Append(', ');
 
           if (J <= High(LRow)) and (LRow[J] <> '') then
-            LValues.Append(QuotedStr(LRow[J]))
+            LValues.Append(QuoteText(AProvider, LRow[J]))
           else
             LValues.Append('NULL');
         end;
@@ -557,9 +568,9 @@ begin
         if LHasCumulative then
         begin
           LValues.Append(', ');
-          LValues.Append(QuotedStr(LImportedAt) + ', ');
-          LValues.Append(QuotedStr(LSourceFile) + ', ');
-          LValues.Append(QuotedStr(LSourceTag));
+          LValues.Append(QuoteText(AProvider, LImportedAt) + ', ');
+          LValues.Append(QuoteText(AProvider, LSourceFile) + ', ');
+          LValues.Append(QuoteText(AProvider, LSourceTag));
         end;
 
         LValues.Append(')');
@@ -754,9 +765,9 @@ begin
               AProvider.Connection.Execute(Format(
                 'INSERT INTO %s (_at, _source_file, _reason, _row_data) VALUES (%s, %s, %s, %s)',
                 [QuoteIdent(AProvider, '_quarantine_' + ASheet.TableName),
-                 QuotedStr(LImportedAt), QuotedStr(LSourceFile),
-                 QuotedStr(LReasons.ToString),
-                 QuotedStr(string.Join(#9, LRow))]));
+                 QuoteText(AProvider, LImportedAt), QuoteText(AProvider, LSourceFile),
+                 QuoteText(AProvider, LReasons.ToString),
+                 QuoteText(AProvider, string.Join(#9, LRow))]));
             except
               on E: Exception do
                 ODS(llError, '[ExcelLinkRunner] quarantine INSERT (raw row) failed: %s', [E.Message]);
@@ -792,13 +803,13 @@ begin
               LValues.Append(', ');
 
             if (J <= High(LRow)) and (LRow[J] <> '') then
-              LValues.Append(QuotedStr(LRow[J]))
+              LValues.Append(QuoteText(AProvider, LRow[J]))
             else
               LValues.Append('NULL');
           end;
 
           if LHasCumulative then
-            LValues.Append(', ' + QuotedStr(LImportedAt) + ', ' + QuotedStr(LSourceFile) + ', ' + QuotedStr(LSourceTag));
+            LValues.Append(', ' + QuoteText(AProvider, LImportedAt) + ', ' + QuoteText(AProvider, LSourceFile) + ', ' + QuoteText(AProvider, LSourceTag));
 
           LValues.Append(')');
 

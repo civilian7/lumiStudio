@@ -501,14 +501,24 @@ begin
   { 중첩 tx 가 있을 수 있으므로 depth 가 0 또는 rollback 실패 시까지 반복.
     상한 가드로 무한 루프 회피(엔진별 rollback 동작 차이). }
   I := 0;
+  var LRollbackFailed := False;
   while InTransaction and (I < CMaxRollbackTries) do
   begin
     try
       Rollback;
     except
+      LRollbackFailed := True;
       Break;
     end;
     Inc(I);
+  end;
+
+  { 주의: 롤백하지 못한 연결은 <b>다시 쓰지 않는다</b> — 트랜잭션이 열린 채 풀로 돌아가면 다음에 빌린 쪽의 문장이
+    그 안에서 돌고, 그쪽의 Commit 이 앞사람의 작업까지 확정한다. 예외를 내면 풀(ReturnLease)이 연결을 버린다. }
+  if LRollbackFailed or InTransaction then
+  begin
+    FTxDepth := 0;
+    raise EDatabaseError.Create('The connection could not roll back its open transaction; it is not reused');
   end;
 
   { 안전 reset — 추적이 어긋났을 가능성에 대비 }

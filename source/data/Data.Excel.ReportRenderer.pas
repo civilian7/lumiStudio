@@ -1278,13 +1278,84 @@ var
   LAuxResults: TArray<TAuxResultRec>;
   LPrimaryQid: string;
 
-  function ApplyParams(const ASource: string): string;
+  { :name 과 :M.col 을 값으로 바꾼다 — <b>한 번 훑으며</b>, 이름 전체가 맞을 때만, 문자열 리터럴 밖에서만.
+    주의: 전에는 인자마다 Replace 를 차례로 돌렸다. 앞 인자의 값에 든 ":다른이름" 이 다음 차례에 또 바뀌어
+    리터럴이 닫혔고(SQL 삽입), :id 가 :id2 의 앞부분도 바꿨으며, MySQL 에서는 값의 백슬래시가 따옴표를 먹었다.
+    값은 방언의 QuoteLiteral 로 감싼다. }
+  function ApplyParams(const ASource: string; const AMasterCols: TArray<string> = nil;
+    const AMasterRow: TArray<string> = nil): string;
   begin
-    Result := ASource;
-    if AParamValues <> nil then
-      for var Pair in AParamValues do
-        Result := Result.Replace(':' + Pair.Key,
-          QuotedStr(Pair.Value), [rfReplaceAll]);
+    var LOut := TStringBuilder.Create(Length(ASource) + 64);
+    try
+      var LPos := 1;
+      var LLen := Length(ASource);
+      while LPos <= LLen do
+      begin
+        var LChar := ASource[LPos];
+        if LChar = '''' then
+        begin
+          { 리터럴은 그대로 — 닫는 따옴표까지('' 는 따옴표 하나) }
+          var LEnd := LPos + 1;
+          while LEnd <= LLen do
+          begin
+            if ASource[LEnd] = '''' then
+            begin
+              if (LEnd < LLen) and (ASource[LEnd + 1] = '''') then
+                Inc(LEnd)
+              else
+                Break;
+            end;
+            Inc(LEnd);
+          end;
+          LOut.Append(Copy(ASource, LPos, LEnd - LPos + 1));
+          LPos := LEnd + 1;
+          Continue;
+        end;
+
+        if (LChar = ':') and (LPos < LLen) and ((LPos = 1) or (ASource[LPos - 1] <> ':')) and
+          (CharInSet(ASource[LPos + 1], ['A'..'Z', 'a'..'z', '_']) or (Ord(ASource[LPos + 1]) > 127)) then
+        begin
+          var LEnd := LPos + 1;
+          while (LEnd <= LLen) and (CharInSet(ASource[LEnd], ['A'..'Z', 'a'..'z', '0'..'9', '_', '.']) or
+            (Ord(ASource[LEnd]) > 127)) do
+            Inc(LEnd);
+          { 이름 끝의 점은 이름이 아니다(문장 끝) }
+          while ASource[LEnd - 1] = '.' do
+            Dec(LEnd);
+          var LName := Copy(ASource, LPos + 1, LEnd - LPos - 1);
+          var LValue := '';
+          var LFound := False;
+          if LName.StartsWith('M.') then
+          begin
+            for var C := 0 to High(AMasterCols) do
+              if AMasterCols[C] = Copy(LName, 3, MaxInt) then
+              begin
+                if C < Length(AMasterRow) then
+                  LValue := AMasterRow[C];
+                LFound := True;
+                Break;
+              end;
+          end;
+
+          if not LFound and (AParamValues <> nil) then
+            LFound := AParamValues.TryGetValue(LName, LValue);
+
+          if LFound then
+          begin
+            LOut.Append(AProvider.Dialect.QuoteLiteral(LValue));
+            LPos := LEnd;
+            Continue;
+          end;
+        end;
+
+        LOut.Append(LChar);
+        Inc(LPos);
+      end;
+
+      Result := LOut.ToString;
+    finally
+      LOut.Free;
+    end;
   end;
 
 begin
@@ -1439,19 +1510,7 @@ begin
           begin
             // master 행 컬럼을 :M.col 토큰에 바인딩
             var LMaster := LRows[I];
-            var LDetailSql := LDetailSqlTpl;
-            for var C := 0 to High(LColNames) do
-            begin
-              var LVal := '';
-              if C < Length(LMaster) then
-              begin
-                LVal := LMaster[C];
-              end;
-
-              LDetailSql := LDetailSql.Replace(':M.' + LColNames[C],
-                QuotedStr(LVal), [rfReplaceAll]);
-            end;
-            LDetailSql := ApplyParams(LDetailSql);
+            var LDetailSql := ApplyParams(LDetailSqlTpl, LColNames, LMaster);
 
             LMdEntries[I].DetailRows := TList<TArray<string>>.Create;
             try

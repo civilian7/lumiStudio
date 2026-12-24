@@ -344,14 +344,31 @@ begin
     begin
       LCtx := BuildContext(AColumns, ARows[I], AParams);
       try
-        LOutPath := ResolveText(AOutputPattern, LCtx.Tokens);
+        { 주의: 파일 이름에 들어가는 값은 <b>데이터</b>다 — 경로 구분자나 ".." 가 든 값이 그대로 들어가면 무늬가 가리킨
+          폴더 밖에 파일을 만들고 덮어쓴다. 이름에 못 쓰는 글자는 밑줄로 바꾼 값으로 경로를 만든다. }
+        var LNameTokens := TDictionary<string, string>.Create;
+        try
+          for var Pair in LCtx.Tokens do
+          begin
+            var LSafe := Pair.Value;
+            for var K := 1 to Length(LSafe) do
+              if CharInSet(LSafe[K], ['\', '/', ':', '*', '?', '"', '<', '>', '|']) or (LSafe[K] < ' ') then
+                LSafe[K] := '_';
+            if (LSafe = '.') or (LSafe = '..') then
+              LSafe := '_';
+            LNameTokens.AddOrSetValue(Pair.Key, LSafe);
+          end;
+
+          LOutPath := ResolveText(AOutputPattern, LNameTokens);
+        finally
+          LNameTokens.Free;
+        end;
+
         ForceDirectories(ExtractFilePath(LOutPath));
 
         TFile.Copy(ATemplatePath, LOutPath, True);
-        try
-          SubstituteTokensInFile(LOutPath, LCtx);
-        except
-        end;
+        { 값을 넣지 못한 사본은 결과가 아니다: 예외를 그대로 낸다(전에는 삼켜서 빈 틀을 성공으로 돌려줬다) }
+        SubstituteTokensInFile(LOutPath, LCtx);
 
         LOutList.Add(LOutPath);
       finally

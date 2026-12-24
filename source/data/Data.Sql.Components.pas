@@ -4191,6 +4191,7 @@ begin
 
   // FApplying 로 감싸 내부 조작(RevertDeltaLocal 등)이 write-through 훅(DoImmediateFlush)을
   //   재진입하지 않게 한다. try/finally 로 예외/Exit 경로에서도 반드시 해제.
+  var LDeltaSavepoints := (FConnection.Driver = dbPostgreSQL) and (Assigned(FOnReconcileError) or (AMaxErrors >= 0));
   FApplying := True;
   try
     if LOwnTx then
@@ -4204,10 +4205,35 @@ begin
         var LRetried := False;
         var LResolved := False;
         repeat
+          { 주의: PostgreSQL 은 실패한 문장이 트랜잭션 전체를 깬다 — 그 행을 건너뛰고 계속하면 뒤의 행이 모두
+            실패하고, 끝의 COMMIT 은 오류 없이 롤백이 된다(앞에서 "성공"한 행까지 사라진다). 건너뛸 수 있는
+            방식일 때는 행마다 savepoint 로 감싼다. }
+          var LGuarded := LDeltaSavepoints;
+          if LGuarded then
+          begin
+            LConn.BeginSavepoint('lumi_delta');
+          end;
+
           try
             var LGenKeyFound: Boolean;
             var LGenKeyValue: Variant;
-            ExecuteOneDelta(LConn, LDialect, ADelta[I], LKeyArr, LGenKeyFound, LGenKeyValue);
+            try
+              ExecuteOneDelta(LConn, LDialect, ADelta[I], LKeyArr, LGenKeyFound, LGenKeyValue);
+            except
+              if LGuarded then
+              begin
+                LGuarded := False;
+                LConn.RollbackToSavepoint('lumi_delta');
+              end;
+
+              raise;
+            end;
+
+            if LGuarded then
+            begin
+              LConn.ReleaseSavepoint('lumi_delta');
+            end;
+
             LResolved := True;   // 성공
 
             // 캐시 모드(자기 델타, AAllowLocalRevert=True)의 INSERT 성공 직후 서버 생성키를

@@ -41,7 +41,7 @@ type
   TExcelSyncRunner = class
   private
     class function ReadCellAsString(ASheet: HXlsxSheet; ARow, ACol: Integer): string; static;
-    class function FormatLiteral(const AValue, ADbType: string): string; static;
+    class function FormatLiteral(const AValue, ADbType: string; const ADialect: ISQLDialect): string; static;
     class procedure SyncSheet(AProvider: IDatabaseProvider; ABook: HXlsxBook; const AManTable: TManifestTable; AMode: TSyncMode; var AResult: TSyncResult); static;
   public
     /// <summary>항목의 XLSX 를 AMode 에 따라 DB 와 맞춘다. 한 트랜잭션으로 묶으며 실패하면 롤백하고 Error 를 채운다.</summary>
@@ -67,7 +67,7 @@ begin
   Result := TExcelAnalyzer.ReadCellAsString(ASheet, ARow, ACol);
 end;
 
-class function TExcelSyncRunner.FormatLiteral(const AValue, ADbType: string): string;
+class function TExcelSyncRunner.FormatLiteral(const AValue, ADbType: string; const ADialect: ISQLDialect): string;
 begin
   if AValue = '' then
     Exit('NULL');
@@ -93,6 +93,9 @@ begin
     else
       Result := '0';
   end
+  else
+  if Assigned(ADialect) then
+    Result := ADialect.QuoteLiteral(AValue)
   else
     Result := QuotedStr(AValue);
 end;
@@ -202,13 +205,13 @@ begin
             LSetSB.Append(' = ');
             var LValue := ReadCellAsString(LSheet, R, AManTable.Columns[I].SourceColumnIndex + 1);
 
-            LSetSB.Append(FormatLiteral(LValue, AManTable.Columns[I].DbType));
+            LSetSB.Append(FormatLiteral(LValue, AManTable.Columns[I].DbType, LDialect));
           end;
 
           var LUpdSql := 'UPDATE ' + LDialect.QuoteIdentifier(AManTable.TableName) +
             ' SET ' + LSetSB.ToString +
             ' WHERE ' + LDialect.QuoteIdentifier(AManTable.PKColumn) + ' = ' +
-            FormatLiteral(LPk, AManTable.Columns[LPKManIdx].DbType);
+            FormatLiteral(LPk, AManTable.Columns[LPKManIdx].DbType, LDialect);
 
           AProvider.Connection.Execute(LUpdSql);
           Inc(AResult.Updated);
@@ -231,7 +234,7 @@ begin
             var LValue := ReadCellAsString(LSheet, R,
               AManTable.Columns[I].SourceColumnIndex + 1);
 
-            LValSB.Append(FormatLiteral(LValue, AManTable.Columns[I].DbType));
+            LValSB.Append(FormatLiteral(LValue, AManTable.Columns[I].DbType, LDialect));
           end;
 
           var LInsSql := 'INSERT INTO ' + LDialect.QuoteIdentifier(AManTable.TableName) +
@@ -252,7 +255,7 @@ begin
         begin
           var LDelSql := 'DELETE FROM ' + LDialect.QuoteIdentifier(AManTable.TableName) +
             ' WHERE ' + LDialect.QuoteIdentifier(AManTable.PKColumn) + ' = ' +
-            FormatLiteral(Pair.Key, AManTable.Columns[LPKManIdx].DbType);
+            FormatLiteral(Pair.Key, AManTable.Columns[LPKManIdx].DbType, LDialect);
           AProvider.Connection.Execute(LDelSql);
           Inc(AResult.Deleted);
         end;

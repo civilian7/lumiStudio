@@ -279,7 +279,7 @@ var
         Result := '0';
     end
     else
-      Result := QuotedStr(AValue);
+      Result := AProvider.Dialect.QuoteLiteral(AValue);
   end;
 
 begin
