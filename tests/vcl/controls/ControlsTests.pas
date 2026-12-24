@@ -36,6 +36,7 @@ uses
   Vcl.Divider,
   Vcl.Grid,
   Vcl.LogViewer,
+  Vcl.Splitter,
   Vcl.CheckGroup,
   Vcl.GridStyleRules,
   Vcl.Labels,
@@ -138,6 +139,7 @@ type
     procedure LogViewer_FindGoesDownTheScreen;
     procedure LogViewer_MessageStartsAfterAnEmptyTag;
     procedure LogViewer_HeaderFiltersByLevelAndTag;
+    procedure Splitter_CursorFollowsItsSide;
     procedure Grid_FooterShowsTheApplicationsText;
     procedure SegmentItems_AreForTheFormFile;
     procedure Bitmap_ReadsAScreenShotsMasks;
@@ -1758,6 +1760,28 @@ begin
     AssertEquals('out of range: nothing selected', -1, Viewer.SelectedStart);
     Viewer.SearchTerms := nil;
     AssertFalse('nothing to find', Viewer.FindNext('absent'));
+  finally
+    Host.Free;
+  end;
+end;
+
+type
+  TSplitterCursor = class(TSplitter);
+
+{ a splitter at the top or bottom showed the left-right pointer: the pointer of a control without a window
+  comes from CursorAt }
+procedure TControlsTests.Splitter_CursorFollowsItsSide;
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    var Bar := TSplitterCursor.Create(Host);
+    Bar.Parent := Host;
+    Bar.Align := alLeft;
+    AssertEquals('at the left', Integer(crSizeWE), Integer(Bar.CursorAt(1, 1)));
+    Bar.Align := alBottom;
+    AssertEquals('at the bottom', Integer(crSizeNS), Integer(Bar.CursorAt(1, 1)));
+    Bar.Cursor := crHandPoint;
+    AssertEquals('one set by hand stays', Integer(crHandPoint), Integer(Bar.CursorAt(1, 1)));
   finally
     Host.Free;
   end;

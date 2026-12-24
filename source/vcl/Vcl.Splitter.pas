@@ -140,6 +140,7 @@ type
     procedure CMDesignHitTest(var AMsg: TCMDesignHitTest); message CM_DESIGNHITTEST;
     function  IsColorStored: Boolean;
   protected
+    function CursorAt(X, Y: Single): TCursor; override;
     procedure CancelPointerTracking; override;
     procedure Loaded; override;
     procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); override;
@@ -841,6 +842,17 @@ begin
     ChangeVisualState(ssNormal);
     Invalidate;
     UpdateEdgeLine;
+  end;
+end;
+
+{ 주의: 창 없는 컨트롤의 커서는 WM_SETCURSOR 가 아니라 여기서 정해진다 — 재정의하지 않아 생성자의 crSizeWE 가
+  위·아래에 붙은 막대에서도 나왔다. Cursor 를 따로 정했으면 그 값이다. }
+function TSplitter.CursorAt(X, Y: Single): TCursor;
+begin
+  Result := inherited CursorAt(X, Y);
+  if (Result = crSizeWE) and (Align in [alTop, alBottom]) then
+  begin
+    Result := crSizeNS;
   end;
 end;
 
