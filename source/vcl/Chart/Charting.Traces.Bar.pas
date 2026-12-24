@@ -285,7 +285,16 @@ begin
 
   // 세로 막대 (기본): X=위치, Y=값. bottom=Base[i](기본 0) → top=Base+값
   var LHalfPx: Single;
-  var LOffsetPx := BarSlotPx(BandPx(ACtx.XScale, ATrace.X, LCount), ATrace.Bar.WidthRatio, ACtx, LHalfPx);
+  var LBandPx := BandPx(ACtx.XScale, ATrace.X, LCount);
+  var LOffsetPx := BarSlotPx(LBandPx, ATrace.Bar.WidthRatio, ACtx, LHalfPx);
+
+  // 막대가 px 보다 촘촘하면 같은 px 의 막대들을 하나로 그린다 — 덮이는 막대를 하나씩 그릴 까닭이 없다.
+  // 막대마다 다른 것(색, 글, 무늬)이 있으면 하나씩 그린다.
+  var LJoins := (LBandPx > 0) and (LBandPx < 1) and (ATrace.Bar.PictorialSymbol = pbsNone) and
+    not (ATrace.Bar.ShowBackground or ATrace.Bar.ShowLabels or ATrace.Fill.Gradient) and
+    (Length(ATrace.Marker.ColorArray) = 0);
+  var LJoined := Default(TRectF);
+  var LHasJoined := False;
 
   // 전체 데이터를 받되 가시 X 범위 밖 막대는 건너뛴다(뷰포트 스크롤 시 성능).
   var LViewMin := ACtx.XScale.DomainMin - 1;
@@ -329,6 +338,27 @@ begin
       LBarColor := ATrace.Marker.ColorArray[I];
     end;
 
+    if LJoins then
+    begin
+      if LHasJoined and (Abs(LRect.Left - LJoined.Left) < 1) then
+      begin
+        LJoined.Top := Min(LJoined.Top, LRect.Top);
+        LJoined.Bottom := Max(LJoined.Bottom, LRect.Bottom);
+      end
+      else
+      begin
+        if LHasJoined then
+        begin
+          ACanvas.FillRect(LJoined, ATrace.Fill.Color);
+        end;
+
+        LJoined := LRect;
+        LHasJoined := True;
+      end;
+
+      Continue;
+    end;
+
     if ATrace.Bar.PictorialSymbol = pbsNone then
     begin
       // itemStyle.color 가 세로 선형 그라디언트면 위→아래 2색, 아니면 단색.
@@ -350,6 +380,11 @@ begin
     begin
       AddBarLabel(ACanvas, ACtx, ATrace, I, LRect, LCx, LBarColor);
     end;
+  end;
+
+  if LHasJoined then
+  begin
+    ACanvas.FillRect(LJoined, ATrace.Fill.Color);
   end;
 end;
 {$ENDREGION}
