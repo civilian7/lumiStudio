@@ -1,0 +1,15 @@
+program PlacesTest;
+
+{ Where packages are loaded (LumiPlaces): the ones that meet, and a free place. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  PlacesTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.

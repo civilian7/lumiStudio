@@ -8,6 +8,7 @@
                                 into lib\win64, packages (.fpl) into redist\win64
     lumi lib add <folder>        the packages of another repository into the library (its packages.json); lumi lib
                                 builds them again from then on, until lumi lib remove <folder>
+    lumi lib places              where each package is loaded (its image base), and a free place for a new one
     lumi build [dir] [--json]    mode check, compile, form check
     lumi check [dir] [--json]    mode check and form check only
     lumi lint  [dir|file] [--json] code that compiles but is likely wrong (LUMI4001.., nothing is built)
@@ -47,7 +48,7 @@
 {$R lumi.res}
 
 uses
-  Windows, Winsock2, SysUtils, Classes, System.Math, System.Generics.Collections, System.IOUtils, System.SyncObjs, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe, LumiDproj, LumiRun, LumiAbi, LumiProjectFile, System.SqlMapper, LumiDeploy, LumiInstaller, LumiAdded, Server.Releases, LumiDocs, LumiManual, LumiManualShot, LumiLint, LumiFormat, LumiTestRun, LumiApiChanges, LumiApiClient, LumiCi, LumiDfm, LumiMigrate, LumiMigrateUnit, LumiStandIn, LumiAdapters, Insight.Inspections, Insight.Format;
+  Windows, Winsock2, SysUtils, Classes, System.Math, System.Generics.Collections, System.IOUtils, System.SyncObjs, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe, LumiDproj, LumiRun, LumiAbi, LumiProjectFile, System.SqlMapper, LumiDeploy, LumiInstaller, LumiAdded, LumiPlaces, Server.Releases, LumiDocs, LumiManual, LumiManualShot, LumiLint, LumiFormat, LumiTestRun, LumiApiChanges, LumiApiClient, LumiCi, LumiDfm, LumiMigrate, LumiMigrateUnit, LumiStandIn, LumiAdapters, Insight.Inspections, Insight.Format;
 
 type
   TDiag = record
@@ -121,6 +122,17 @@ const
     (Name: 'vclinspector'; Base: '167000000'), (Name: 'vclreport'; Base: '172000000'), (Name: 'vclapp'; Base: '168000000'),
     (Name: 'appshell'; Base: '16A000000'), (Name: 'vclshell'; Base: '16C000000'),
     (Name: 'vclxweb'; Base: '15F000000'), (Name: 'vclai'; Base: '165000000'), (Name: 'designide'; Base: '178000000'));
+
+  { the places of the other packages (their image bases, with NetPackages' and ControlPackages'); a new package takes
+    one that "lumi lib places" gives as free. The design-time packages are from 180000000 up. The last two are
+    build-studio.ps1's }
+  OtherPackages: array[0..17] of TControlPackage = ((Name: 'rtlwin'; Base: '104000000'), (Name: 'rtl'; Base: '110000000'),
+    (Name: 'rtlwinx'; Base: '114000000'), (Name: 'dbrtl'; Base: '118000000'), (Name: 'dbsql'; Base: '13C000000'),
+    (Name: 'dataexport'; Base: '11A000000'), (Name: 'dataexcel'; Base: '140000000'), (Name: 'report'; Base: '176000000'),
+    (Name: 'compress'; Base: '11E000000'), (Name: 'ripgrep'; Base: '11F000000'), (Name: 'audio'; Base: '174000000'),
+    (Name: 'script'; Base: '144000000'), (Name: 'dbrest'; Base: '11D000000'), (Name: 'ai'; Base: '149000000'),
+    (Name: 'aitesting'; Base: '149800000'), (Name: 'testing'; Base: '138000000'),
+    (Name: 'idectrls'; Base: '17C000000'), (Name: 'axpkg'; Base: '171000000'));
 
 var
   PackageSuffix: string;
@@ -1899,6 +1911,17 @@ begin
   DeleteFile(Driver);
 end;
 
+const
+  DESIGN_PLACE = $180000000;
+
+function PackageBase(const AName: string): string;
+begin
+  for var Package in OtherPackages do
+    if Package.Name = AName then
+      Exit(Package.Base);
+  raise Exception.Create('no image base for ' + AName + ': OtherPackages in lumi.pas');
+end;
+
 { A package of the platform's own units (dbsql, net, dbrest, dataexport, dataexcel): its units in one run, through a
   driver unit naming them all, then the package. Compiled one by one, a unit compiled again as a main file leaves the
   ones built on it out of date (internal error 2026032615). }
@@ -1967,7 +1990,7 @@ begin
     Delphi-named wrapper (Winapi.Windows, source\rtl\win) }
   { Winapi.Windows (and the other Winapi.* units FPC's units use in place of its windows unit) were built with
     the RTL above, in lib\win64\rtl: built again here they would be a second unit of the same name }
-  Result := Compile(RtlDir + '\rtlwin.fpk', ['-WB104000000', '-Xg'], LibDir, LibDir, [LibDir, RtlDir], False);
+  Result := Compile(RtlDir + '\rtlwin.fpk', ['-WB' + PackageBase('rtlwin'), '-Xg'], LibDir, LibDir, [LibDir, RtlDir], False);
   if not Result then
     Exit;
   { order: contained units without -FP, then the package, then the next one }
@@ -1990,7 +2013,7 @@ begin
           Break;
         end;
   if Result then
-    Result := Compile(RtlDir + '\rtl.fpk', ['-WB110000000', '-Xg', '@' + NetDir + '\net.cfg'],
+    Result := Compile(RtlDir + '\rtl.fpk', ['-WB' + PackageBase('rtl'), '-Xg', '@' + NetDir + '\net.cfg'],
       LibDir, LibDir, [LibDir, NetDir, PlatformDir + 'source\system', RtlDir], False);
   { the Windows-only units over rtl (registry, COM, the shell's interfaces): built with the RTL above, but for the
     platform's own beside them (source\system), first, as rtl.fpk's }
@@ -2000,7 +2023,7 @@ begin
         Result := Compile(PlatformDir + 'source\system\' + U + '.pas', ['@' + NetDir + '\net.cfg'], LibDir, LibDir,
           [NetDir, PlatformDir + 'source\system', RtlDir, LibDir], False);
   if Result then
-    Result := Compile(RtlDir + '\rtlwinx.fpk', ['-WB114000000', '-Xg'], LibDir, LibDir, [LibDir, RtlDir], False);
+    Result := Compile(RtlDir + '\rtlwinx.fpk', ['-WB' + PackageBase('rtlwinx'), '-Xg'], LibDir, LibDir, [LibDir, RtlDir], False);
   { the database runtime (Delphi's dbrtl): the Data.* units of source\rtl\data, built with the RTL above }
   { (the platform's own units beside dbrtl.fpk, Data.JsonDataSet: built first as the rtl.fpk's are, with SC's
     naming of the RTL - net.cfg - a unit first built inside the package's compile ends in an internal error) }
@@ -2017,43 +2040,43 @@ begin
         Result := Compile(RtlDir + '\' + U + '.pas', ['@' + NetDir + '\net.cfg'], LibDir, LibDir,
           [NetDir, PlatformDir + 'source\system', RtlDir, RtlDir + '\data', LibDir], False);
   if Result then
-    Result := Compile(RtlDir + '\dbrtl.fpk', ['-WB118000000', '-Xg'], LibDir, LibDir, [LibDir, RtlDir, RtlDir + '\data'],
+    Result := Compile(RtlDir + '\dbrtl.fpk', ['-WB' + PackageBase('dbrtl'), '-Xg'], LibDir, LibDir, [LibDir, RtlDir, RtlDir + '\data'],
       False);
   { the database components (source\data's Data.Sql.*, SC's) }
   if Result then
     { System.SqlMapper is in source\system: the lumi tool compiles it in as well ("sqlMappers") }
-    Result := BuildPackage(DataDir + '\dbsql.fpk', '13C000000', ['@' + NetDir + '\net.cfg'],
+    Result := BuildPackage(DataDir + '\dbsql.fpk', PackageBase('dbsql'), ['@' + NetDir + '\net.cfg'],
       [LibDir, DataDir, PlatformDir + 'source\system']);
   { exporting rows (Data.Export.*) and the xlsx engine: over rtl alone - the grids require it }
   if Result then
-    Result := BuildPackage(DataDir + '\dataexport.fpk', '11A000000', ['@' + NetDir + '\net.cfg'], [LibDir, DataDir]);
+    Result := BuildPackage(DataDir + '\dataexport.fpk', PackageBase('dataexport'), ['@' + NetDir + '\net.cfg'], [LibDir, DataDir]);
   { Excel and a database (Data.Excel.*, SC's): over dbsql and dataexport }
   if Result then
-    Result := BuildPackage(DataDir + '\dataexcel.fpk', '140000000', ['@' + NetDir + '\net.cfg'], [LibDir, DataDir]);
+    Result := BuildPackage(DataDir + '\dataexcel.fpk', PackageBase('dataexcel'), ['@' + NetDir + '\net.cfg'], [LibDir, DataDir]);
   { reports (source\report's Reporting.*): the engine and the PDF, over rtl and dbrtl; vclreport is over it }
   if Result then
-    Result := BuildPackage(PlatformDir + 'source\report\report.fpk', '176000000', ['@' + NetDir + '\net.cfg'],
+    Result := BuildPackage(PlatformDir + 'source\report\report.fpk', PackageBase('report'), ['@' + NetDir + '\net.cfg'],
       [LibDir, PlatformDir + 'source\report']);
   { compression and archives (System.Compress over lumicompress.dll): its unit, then its package }
   if Result then
     Result := Compile(PlatformDir + 'source\system\System.Compress.pas', [], LibDir, LibDir,
       [LibDir, PlatformDir + 'source\system', RtlDir], False);
   if Result then
-    Result := Compile(RtlDir + '\compress.fpk', ['-WB11E000000', '-Xg'], LibDir, LibDir,
+    Result := Compile(RtlDir + '\compress.fpk', ['-WB' + PackageBase('compress'), '-Xg'], LibDir, LibDir,
       [LibDir, PlatformDir + 'source\system', RtlDir], False);
   { searching many files (System.RipGrep over lumiripgrep.dll): its unit, then its package }
   if Result then
     Result := Compile(PlatformDir + 'source\system\System.RipGrep.pas', [], LibDir, LibDir,
       [LibDir, PlatformDir + 'source\system', RtlDir], False);
   if Result then
-    Result := Compile(RtlDir + '\ripgrep.fpk', ['-WB11F000000', '-Xg'], LibDir, LibDir,
+    Result := Compile(RtlDir + '\ripgrep.fpk', ['-WB' + PackageBase('ripgrep'), '-Xg'], LibDir, LibDir,
       [LibDir, PlatformDir + 'source\system', RtlDir], False);
-  { recording and playing speech (System.Audio over lumiaudio.dll). 146000000 and 147000000 are lumiServer's }
+  { recording and playing speech (System.Audio over lumiaudio.dll) }
   if Result then
-    Result := BuildPackage(RtlDir + '\audio.fpk', '174000000', [], [LibDir, PlatformDir + 'source\system', RtlDir]);
+    Result := BuildPackage(RtlDir + '\audio.fpk', PackageBase('audio'), [], [LibDir, PlatformDir + 'source\system', RtlDir]);
   { JavaScript without the screen (System.Script.QuickJS.* over lumiquickjs.dll): vclscript is over it }
   if Result then
-    Result := BuildPackage(RtlDir + '\script.fpk', '144000000', [], [LibDir, PlatformDir + 'source\system', RtlDir]);
+    Result := BuildPackage(RtlDir + '\script.fpk', PackageBase('script'), [], [LibDir, PlatformDir + 'source\system', RtlDir]);
   { the network (source\net, SC's), out of the rtl, by what it does: the sockets; TLS (OpenSSL); the clients
     (TCP, HTTP, WebSocket) over compress; the servers; the API client tool's engine; a script's WebSocket }
   for var NetPackage in NetPackages do
@@ -2062,13 +2085,13 @@ begin
         [LibDir, NetDir, PlatformDir + 'source\system', RtlDir]);
   { the REST data components (source\data's Data.Rest.*): over net and dbrtl }
   if Result then
-    Result := BuildPackage(DataDir + '\dbrest.fpk', '11D000000', ['@' + NetDir + '\net.cfg'], [LibDir, DataDir, NetDir]);
+    Result := BuildPackage(DataDir + '\dbrest.fpk', PackageBase('dbrest'), ['@' + NetDir + '\net.cfg'], [LibDir, DataDir, NetDir]);
   { asking an AI service (source\ai): over nethttp; and the pretended service for tests }
   if Result then
-    Result := BuildPackage(PlatformDir + 'source\ai\ai.fpk', '149000000', ['@' + NetDir + '\net.cfg'],
+    Result := BuildPackage(PlatformDir + 'source\ai\ai.fpk', PackageBase('ai'), ['@' + NetDir + '\net.cfg'],
       [LibDir, PlatformDir + 'source\ai', NetDir]);
   if Result then
-    Result := BuildPackage(PlatformDir + 'source\ai\aitesting.fpk', '149800000', ['@' + NetDir + '\net.cfg'],
+    Result := BuildPackage(PlatformDir + 'source\ai\aitesting.fpk', PackageBase('aitesting'), ['@' + NetDir + '\net.cfg'],
       [LibDir, PlatformDir + 'source\ai', NetDir]);
   { the visual library: ui (the base), data, controls }
   if Result then
@@ -2079,10 +2102,10 @@ begin
       Result := Compile(TestingDir + '\' + U + IfThen(FileExists(TestingDir + '\' + U + '.pp'), '.pp', '.pas'), [],
         LibDir, LibDir, [TestingDir, LibDir], False);
   if Result then
-    Result := Compile(TestingDir + '\testing.fpk', ['-WB138000000', '-Xg'], LibDir, LibDir, [TestingDir, LibDir], False);
+    Result := Compile(TestingDir + '\testing.fpk', ['-WB' + PackageBase('testing'), '-Xg'], LibDir, LibDir, [TestingDir, LibDir], False);
   { design time: each run-time package's registration for a design host's palette, its units then the package
     (image bases from 180000000 up, 16 MB apart) }
-  var DesignBase: Int64 := $180000000;
+  var DesignBase: Int64 := DESIGN_PLACE;
   for P in DesignPackages do
   begin
     for U in PackageUnits(DesignDir + '\' + P + '.fpk') do
@@ -2092,7 +2115,7 @@ begin
     if Result then
       Result := Compile(DesignDir + '\' + P + '.fpk', ['-WB' + IntToHex(DesignBase, 9), '-gw3', '-goDWARFLINETABLESONLY',
         '-Xg'], LibDir, LibDir, [LibDir, DesignDir], False);
-    Inc(DesignBase, $1000000);
+    Inc(DesignBase, PLACE_STEP);
   end;
   if not Result then
     Exit;
@@ -2231,20 +2254,79 @@ begin
       DeleteFile(Folder + ChangeFileExt(FplName(APackage.Name), Extension));
 end;
 
-{ no other package of the library where this one wants to be: Windows would move it at each start }
-function CheckImageBase(const APackage: TAddedPackage; const AOthers: array of string): Boolean;
+{ every package's place in memory: the platform's, those build-studio.ps1 builds, and those of the folders added. The
+  sizes are of the packages in bin, from the build before }
+function PackagePlaces: TArray<TPackagePlace>;
+
+  function PlaceOf(const AName, ABase, ASource: string): TPackagePlace;
+  begin
+    var First, Behind: UInt64;
+    First := 0;
+    Behind := 0;
+    var FileName := RuntimeDir + FplName(AName);
+    if FileExists(FileName) then
+      ImageRange(FileName, First, Behind);
+    Result := PackagePlace(AName, ABase, ASource, Behind - First);
+  end;
+
+begin
+  Result := nil;
+  for var Package in OtherPackages do
+    Result := Result + [PlaceOf(Package.Name, Package.Base, '')];
+  for var Package in NetPackages do
+    Result := Result + [PlaceOf(Package.Name, Package.Base, '')];
+  for var Package in ControlPackages do
+    Result := Result + [PlaceOf(Package.Name, Package.Base, '')];
+  var DesignTime := DesignPackages;
+  for var I := 0 to High(DesignTime) do
+    Result := Result + [PlaceOf(DesignTime[I], IntToHex(DESIGN_PLACE + Int64(I) * PLACE_STEP, 9), '')];
+  for var Folder in KnownLines(AddedListFile) do
+  try
+    for var Package in ReadAddedFolder(Folder, PlatformDir).Packages do
+      Result := Result + [PlaceOf(Package.Name, Package.ImageBase, Package.Source)];
+  except
+    { gone, or being written: building it says so }
+  end;
+end;
+
+{ no two packages where the other is: Windows would move one at each start. AExtra: those of a folder being added }
+function CheckPlaces(const AExtra: TArray<TAddedPackage> = nil): Boolean;
 begin
   Result := True;
-  var First, Behind, OtherFirst, OtherBehind: UInt64;
-  if ImageRange(RedistDir + FplName(APackage.Name), First, Behind) then
-    for var Other in AOthers do
-      if (Other <> APackage.Name) and ImageRange(RedistDir + FplName(Other), OtherFirst, OtherBehind) and
-        (First < OtherBehind) and (OtherFirst < Behind) then
-      begin
-        AddDiag(APackage.Source, 0, 0, 'error', 'LUMI0085', Format('its place in memory (%x to %x) is also the one of ' +
-          '%s (%x to %x): another imageBase in packages.json', [First, Behind, Other, OtherFirst, OtherBehind]));
-        Result := False;
-      end;
+  var Places := PackagePlaces;
+  for var Package in AExtra do
+  begin
+    var Known := False;
+    for var Place in Places do
+      if Place.Source = Package.Source then
+        Known := True;
+    if not Known then
+      Places := Places + [PackagePlace(Package.Name, Package.ImageBase, Package.Source, 0)];
+  end;
+
+  var Free := FreePlace(Places);
+  for var Clash in PlaceClashes(Places) do
+  begin
+    AddDiag(if Clash.Later.Source <> '' then Clash.Later.Source else PlatformDir + 'tools\lumi\lumi.pas', 0, 0, 'error', 'LUMI0085',
+      Format('the place in memory of %s (%x to %x) is also the one of %s (%x to %x): the new one of them takes another, ' +
+      '%x is free (imageBase in packages.json, Base in tools\lumi\lumi.pas)', [Clash.Later.Name, Clash.Later.First,
+      Clash.Later.Behind, Clash.Earlier.Name, Clash.Earlier.First, Clash.Earlier.Behind, Free]));
+    Result := False;
+  end;
+end;
+
+{ lumi lib places: the packages in the order of their places, and a free one }
+function ListPlaces: Boolean;
+begin
+  var Places := PackagePlaces;
+  var Lines := autofree TStringList.Create;
+  for var Place in Places do
+    Lines.Add(Format('%.9x  %.9x  %s', [Place.First, Place.Behind, Place.Name]));
+  Lines.Sort;
+  for var Line in Lines do
+    Say('  ' + Line);
+  Say(Format('  free: %x', [FreePlace(Places)]));
+  Result := CheckPlaces;
 end;
 
 procedure IndexAddedPackages(const APackages: TArray<TAddedPackage>; AIsOut: Boolean = False);
@@ -2286,6 +2368,8 @@ end;
 function AddFolder(const AFolder: string): Boolean;
 begin
   var Added := ReadAddedFolder(AFolder, PlatformDir);
+  if not CheckPlaces(Added.Packages) then
+    Exit(False);
   BuildingLib := True;
   for var Package in Added.Packages do
     DeleteAddedPackage(Package);
@@ -2329,7 +2413,6 @@ begin
   for var Package in Added.Packages do
   begin
     Result := CheckPackageImports(RedistDir + FplName(Package.Name), RedistDir) and Result;
-    Result := CheckImageBase(Package, All) and Result;
     for var Extension in ['.fpl', '.dbg'] do
     begin
       var FileName := ChangeFileExt(FplName(Package.Name), Extension);
@@ -2432,8 +2515,13 @@ begin
       WriteLn('usage: lumi lib add|remove <folder with packages.json> [--json]');
       Halt(2);
     end;
-    Exit(if SameText(ParamStr(2), 'remove') then RemoveFolder(ParamStr(3)) else LibReady and AddFolderSafely(ParamStr(3)));
+    Exit(if SameText(ParamStr(2), 'remove') then RemoveFolder(ParamStr(3)) else LibReady and AddFolderSafely(ParamStr(3)) and CheckPlaces);
   end;
+  if SameText(ParamStr(2), 'places') then
+    Exit(ListPlaces);
+  { before minutes of building }
+  if not CheckPlaces then
+    Exit(False);
   LoadAddedPackages;
   for var Package in AddedPackages do
     DeleteAddedPackage(Package);
@@ -2442,6 +2530,9 @@ begin
   if Result then
     for var Folder in KnownLines(AddedListFile) do
       Result := AddFolderSafely(Folder) and Result;
+  { and with the sizes they have now }
+  if Result then
+    Result := CheckPlaces;
 end;
 
 function LibReady: Boolean;

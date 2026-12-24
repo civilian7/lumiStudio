@@ -100,7 +100,7 @@ if ($Packages) {
     # (lumi lib) and their sources beside the IDE's below - found first, they would be compiled again here
     @("-Fu$lib") + ($pkgPaths | ForEach-Object { "-Fu$_"; "-Fi$_" }) + @("-Fi$(Join-Path $Root 'source')", "-Fp$Out", "-FU$Out", "-FE$Out", '-vq')
   $studioPackages = @(
-    @{ Name = 'idectrls'; File = 'source\ide\controls\idectrls.fpk'; Base = '160000000' })
+    @{ Name = 'idectrls'; File = 'source\ide\controls\idectrls.fpk'; Base = '17C000000' }) # its place is kept in lumi.pas (OtherPackages), as axpkg's below
   # the contained units in one compiler run, then each package: separate runs rebuild a shared unit
   # after another was compiled against it (docs\compiler-backlog.md)
   foreach ($p in $studioPackages) {

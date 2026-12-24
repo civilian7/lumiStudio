@@ -20,6 +20,7 @@ dotnet run -c Release --project tools\win32gen   regenerate src\win32 (see tools
 ```text
 bin\lumi lib                        platform sources -> lib\win64 (.ppu/.o/.fcp) and redist\win64 (.fpl)
 bin\lumi lib add <folder>           the packages of another repository into the library (its packages.json); lib remove takes them out
+bin\lumi lib places                 where each package is loaded (its image base), and a free place for a new one
 bin\lumi build <project> [--json] [--fix]   mode check, compile, form check (--fix: apply uses fixes)
 bin\lumi check <project> [--json]   the same as build (diagnostics only)
 bin\lumi lint <project|folder|file> [--json]   code that compiles but is likely wrong (nothing is built)
@@ -370,7 +371,7 @@ A project whose `.lumiproj` names a server's configuration, `"server": "config/s
 | `lumi client`: the document has something no Pascal type is made for (an error) | `LUMI0082` |
 | `lumi run`: the server's configuration is not there, or the server ended with an error | `LUMI0083` |
 | The server is not in this platform: it is the lumiServer repository, added with `lumi lib add` | `LUMI0084` |
-| `lumi lib add`: a package's `imageBase` is where another package is | `LUMI0085` |
+| `lumi lib`, `lumi lib add`: two packages have the same place in memory (`imageBase`); the message has a free one | `LUMI0085` |
 | `lumi lib add`, or `lumi lib` after it: the folder's packages or programs do not build | `LUMI0086` |
 
 ## Formatting
