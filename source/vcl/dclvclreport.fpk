@@ -20,7 +20,9 @@ requires
   vclchart,
   vclinspector,
   vclreport,
-  designide;
+  designide,
+  script,
+  reportscript;
 
 contains
   Vcl.Report.Design,

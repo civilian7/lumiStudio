@@ -1,0 +1,249 @@
+program ReportScriptCheck;
+
+{ A report's script (Reporting.Script, QuickJS): its functions in the expressions, value(), onBand, dates, what it
+  cannot reach, its errors and its time limit. Needs lumiquickjs.dll beside it or on the path. Prints one "ok ..." or
+  "FAIL ..." line per check; the exit code is the number of failures. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  System.SysUtils,
+  System.Classes,
+  System.Variants,
+  Reporting.Expressions,
+  Reporting.Data,
+  Reporting.Model,
+  Reporting.Pages,
+  Reporting.Engine,
+  Reporting.Script;
+{$ENDREGION}
+
+var
+  Failures: Integer = 0;
+
+procedure Check(const ACaption: string; APassed: Boolean; const ADetail: string = '');
+begin
+  if APassed then
+    WriteLn('ok   ', ACaption)
+  else
+  begin
+    Inc(Failures);
+    WriteLn('FAIL ', ACaption, if ADetail = '' then '' else ': ' + ADetail.Replace(#10, '\n'));
+  end;
+end;
+
+procedure CheckText(const ACaption, AActual, AExpected: string);
+begin
+  Check(ACaption, AActual = AExpected, 'got <' + AActual + '> expected <' + AExpected + '>');
+end;
+
+{ AActual has APart in it }
+procedure CheckHas(const ACaption, AActual, APart: string);
+begin
+  Check(ACaption, AActual.Contains(APart), 'got <' + AActual + '> without <' + APart + '>');
+end;
+
+const
+  Sales = '{''sales'':[{''name'':''A'',''amount'':100,''day'':''2026-12-31''},{''name'':''B'',''amount'':-30,' +
+    '''day'':''2026-01-15''},{''name'':''C'',''amount'':1200,''day'':''2026-02-28''}]}';
+
+{ a page of ALines rows of 10 mm: the script, a data band over "sales" with one text, and more bands after it.
+  ' is " and ` is ' in the template; a " of the script stays one }
+function Template(ALines: Integer; const AScript, AText: string; const AMore: string = ''): string;
+begin
+  Result := Format('{''report'':1,''paper'':''custom'',''paperWidth'':120,''paperHeight'':%d,''marginLeft'':10,' +
+    '''marginTop'':10,''marginRight'':10,''marginBottom'':10,''script'':[%s],''bands'':[{''type'':''data'',' +
+    '''name'':''rows'',''table'':''sales'',''height'':10,''items'':[{''type'':''text'',''width'':100,''height'':10,' +
+    '''text'':''%s''}]}%s]}', [20 + ALines * 10, AScript.Replace('"', '\"'), AText, AMore]);
+end;
+
+function Issues(const ATemplate: string): string;
+begin
+  var Document := TReportDocument.Create;
+  var Found := TReportIssues.Create;
+  try
+    Document.LoadFromText(ATemplate.Replace('''', '"').Replace('`', ''''));
+    Document.Validate(Found);
+    Result := if Found.HasErrors then Found.ToText else '';
+  finally
+    Found.Free;
+    Document.Free;
+  end;
+end;
+
+{ the texts of the pages, a line each, pages apart by a line of its own }
+function Printed(const ATemplate: string; const AData: string = Sales): string;
+begin
+  var Document := TReportDocument.Create;
+  var Rows := TReportData.Create;
+  try
+    Document.LoadFromText(ATemplate.Replace('''', '"').Replace('`', ''''));
+    Rows.AddJson(AData.Replace('''', '"'));
+    var Engine := TReportEngine.Create(Document, Rows);
+    try
+      var Pages := Engine.Run;
+      try
+        Result := '';
+        for var I := 0 to Pages.Count - 1 do
+        begin
+          if I > 0 then
+            Result := Result + '/';
+          for var Mark in Pages[I].Marks do
+            if Mark.Kind = rmCell then
+              Result := Result + Mark.Cell[0].Text + ';';
+        end;
+      finally
+        Pages.Free;
+      end;
+    finally
+      Engine.Free;
+    end;
+  finally
+    Rows.Free;
+    Document.Free;
+  end;
+end;
+
+function ErrorOf(const ATemplate: string): string;
+begin
+  try
+    Result := 'printed: ' + Printed(ATemplate);
+  except
+    on Error: Exception do
+      Result := Error.ClassName + ': ' + Error.Message;
+  end;
+end;
+
+procedure CheckFunctions;
+begin
+  CheckText('a function of the script', Printed(Template(5,
+    '''function grade(amount) {'',''  return amount >= 1000 ? "우수" : amount >= 0 ? "보통" : "환불";'',''}''',
+    '[name] [grade(amount)]')), 'A 보통;B 환불;C 우수;');
+  CheckText('its number through a format', Printed(Template(5, '''function twice(n) { return n * 2 + 0.5; }''',
+    '[twice(amount)|#,##0.0]')), '200.5;-59.5;2,400.5;');
+  CheckText('a whole number is one', Printed(Template(5, '''function twice(n) { return n * 2; }''',
+    '[twice(amount) = 200]')), 'true;false;false;');
+  CheckText('beside the expressions'' own', Printed(Template(5, '''function mark(s) { return "<" + s + ">"; }''',
+    '[UPPER(mark(LOWER(name)))]')), '<A>;<B>;<C>;');
+  CheckText('null, a truth, nothing', Printed(Template(5,
+    '''function nothing() {}'',''function isNull(v) { return v === null; }''',
+    '[ISNULL(nothing())] [isNull(NVL(null, null))]')), 'true true;true true;true true;');
+  CheckHas('names by their case', ErrorOf(Template(5, '''function grade() { return 1; }''', '[Grade()]')),
+    '알 수 없는 함수: Grade');
+end;
+
+procedure CheckValue;
+begin
+  CheckText('value() of the row and of a total', Printed(Template(6,
+    '''function share() { return Math.round(value("amount") / value("SUM(amount, all)") * 100) + "%"; }''',
+    '[share()]')), '8%;-2%;94%;');
+  CheckText('in a footer', Printed(Template(6, '''function total() { return value("SUM(amount)"); }''', '[name]',
+    ',{''type'':''summary'',''height'':10,''items'':[{''type'':''text'',''width'':100,''height'':10,' +
+    '''text'':''[total()|#,##0]''}]}')), 'A;B;C;1,270;');
+  CheckHas('a name it does not have', ErrorOf(Template(5, '''function bad() { return value("nosuch"); }''',
+    '[bad()]')), 'nosuch');
+  CheckText('which the script may catch', Printed(Template(5,
+    '''function safe() { try { return value("nosuch"); } catch (e) { return "none"; } }''', '[safe()]')),
+    'none;none;none;');
+end;
+
+procedure CheckBands;
+begin
+  CheckText('onBand leaves a band out', Printed(Template(6,
+    '''function onBand(name, kind) {'',''  if (kind === "data") return value("amount") >= 0;'',''}''', '[name]',
+    ',{''type'':''summary'',''name'':''end'',''height'':10,''items'':[{''type'':''text'',''width'':100,' +
+    '''height'':10,''text'':''end''}]}')), 'A;C;end;');
+  CheckText('by its name', Printed(Template(6, '''function onBand(name) { return name !== "end"; }''', '[name]',
+    ',{''type'':''summary'',''name'':''end'',''height'':10,''items'':[{''type'':''text'',''width'':100,' +
+    '''height'':10,''text'':''end''}]}')), 'A;B;C;');
+  { the pages are walked again for their count: the script starts again too }
+  CheckText('counted once', Printed(Template(6, '''var count = 0;'',''function next() { return ++count; }''',
+    '[next()] of [TotalPages]')), '1 of 1;2 of 1;3 of 1;');
+end;
+
+procedure CheckDates;
+begin
+  CheckText('a date is a Date', Printed(Template(5,
+    '''function nextDay(d) { return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1); }''',
+    '[nextDay(DATE(day))|yyyy-mm-dd]')), '2027-01-01;2026-01-16;2026-03-01;');
+  CheckText('with its time', Printed(Template(5,
+    '''function hours(d) { return d.getHours() * 100 + d.getMinutes(); }''',
+    '[hours(DATE(`2026-07-01T13:45:00`))]')), '1345;1345;1345;');
+end;
+
+procedure CheckLimits;
+begin
+  CheckText('nothing of the machine', Printed(Template(5,
+    '''function reach() { return [typeof fetch, typeof require, typeof std, typeof os, typeof setTimeout,' +
+    ' typeof process, typeof console].join(","); }''', '[reach()]', '').Replace('sales', 'one'),
+    '{''one'':[{''name'':''A''}]}'),
+    'undefined,undefined,undefined,undefined,undefined,undefined,undefined;');
+  CheckHas('it does not compile', ErrorOf(Template(5, '''function (''', '[name]')),
+    'EReportScript: 리포트 스크립트: ');
+  CheckHas('a function raises', ErrorOf(Template(5, '''function bad() { throw new Error("안 됨"); }''', '[bad()]')),
+    'bad(): Error: 안 됨');
+
+  ReportScriptTimeLimit := 300;
+  var Started := TThread.GetTickCount64;
+  CheckHas('an endless loop', ErrorOf(Template(5, '''function spin() { while (true) {} }''', '[spin()]')),
+    '리포트 스크립트: spin(): InternalError: interrupted');
+  Check('stopped near the limit', TThread.GetTickCount64 - Started < 3000);
+  ReportScriptTimeLimit := 5000;
+
+  var Factory := ReportScriptFactory;
+  ReportScriptFactory := nil;
+  try
+    CheckText('a program without the engine', ErrorOf(Template(5, '''function f() {}''', '[name]')),
+      'EReportEngine: 리포트에 스크립트가 있지만 이 프로그램에는 스크립트 엔진이 없습니다');
+  finally
+    ReportScriptFactory := Factory;
+  end;
+end;
+
+procedure CheckTemplate;
+begin
+  CheckText('a template with a script: its functions are not checked', Issues(Template(5,
+    '''function grade() {}''', '[grade(amount)]')), '');
+  Check('without one an unknown function is an error', Issues(Template(5, '', '[grade(amount)]')).Contains('grade'));
+  CheckHas('and it does not print', ErrorOf(Template(5, '', '[grade(amount)]')), '알 수 없는 함수: grade');
+
+  var Document := TReportDocument.Create;
+  try
+    Document.LoadFromText(Template(5, '''function a() {'',''  return "따옴표 와 줄";'',''}''', '[a()]')
+      .Replace('''', '"'));
+    CheckText('the lines as written', Document.Script.Text.Trim, 'function a() {'#13#10'  return "따옴표 와 줄";'#13#10'}');
+    var Again := TReportDocument.Create;
+    try
+      Again.LoadFromText(Document.ToText);
+      CheckText('saved and read', Again.Script.Text, Document.Script.Text);
+      Again.Clear;
+      CheckText('cleared', Again.Script.Text, '');
+    finally
+      Again.Free;
+    end;
+  finally
+    Document.Free;
+  end;
+end;
+
+procedure Section(const ACaption: string; AProcedure: TProcedure);
+begin
+  try
+    AProcedure();
+  except
+    on Error: Exception do
+      Check(ACaption, False, Error.ClassName + ': ' + Error.Message);
+  end;
+end;
+
+begin
+  Section('functions', CheckFunctions);
+  Section('value', CheckValue);
+  Section('bands', CheckBands);
+  Section('dates', CheckDates);
+  Section('limits', CheckLimits);
+  Section('template', CheckTemplate);
+  WriteLn(if Failures = 0 then 'PASS' else Format('%d FAILED', [Failures]));
+  ExitCode := Failures;
+end.

@@ -177,6 +177,34 @@ Write `[expression]` or `[expression|format]` in a text.
 
 The band a total stands on decides its range: the group in a group footer, the page in a page footer. A second argument changes it: `page`, `running`, `group` or `all`. Totals work in headers too.
 
+## Scripts
+
+What an expression cannot work out goes into the template's `script` as a JavaScript function, and an expression calls it.
+
+```text
+"script": [
+  "function grade(amount) {",
+  "  return amount >= 1000 ? 'good' : amount >= 0 ? 'fair' : 'refund';",
+  "}"
+]
+```
+
+```text
+[name] [grade(amount)]
+```
+
+- `value("expression")` reads a value of the report: `value("amount")`, `value("SUM(amount)")`, `value("Page")` - anything an expression may say.
+- A function `onBand(name, kind)` is called before a band is printed; returning `false` leaves that band out. `kind` is the name a template uses: `title`, `data`, `groupHeader`.
+- A date is a `Date` on the script's side.
+- A script has no files, no network and no timers. A function that takes more than five seconds is stopped and is an error (`ReportScriptTimeLimit`).
+
+A script runs only in an application that uses the unit `Reporting.Script`. It is in the package `reportscript` and needs `lumiquickjs.dll`. An application without it does not print a template that has a script, and says so.
+
+```pascal
+uses
+  Reporting.Script;
+```
+
 ## The template file
 
 A `.lumireport` file is JSON. Lengths are in millimetres, font sizes in points, colors `#RRGGBB`. The keys are the property names the inspector shows, starting with a lower-case letter. `sampleData` is used by the designer only. The [Korean page](../reports.md) has a whole template.
@@ -185,5 +213,6 @@ An unknown property or a wrong value is reported with its place (`bands[1].items
 
 ## Limits
 
+- A title band that fills a page is a cover: the rest begins on the next page.
 - A band that does not fit in the space left goes to the next page. A band taller than a page, or one with `canSplit` on, is divided between the lines of its texts.
 - Templates of other report tools (`.fr3`, `.frx`, `.rpt` and so on) are not read.

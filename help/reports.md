@@ -177,6 +177,34 @@ Report1.ExportPdf('C:\work\ledger.pdf', Protection);
 
 집계의 범위는 놓인 밴드가 정합니다. 그룹 바닥글이면 그 그룹, 쪽 바닥글이면 그 쪽입니다. 둘째 인자로 `page`, `running`, `group`, `all`을 적어 바꿀 수 있습니다. 머리글에서도 합계를 쓸 수 있습니다.
 
+## 스크립트
+
+식으로 안 되는 계산은 템플릿의 `script`에 자바스크립트 함수로 적고, 식에서 그 함수를 부릅니다.
+
+```text
+"script": [
+  "function grade(amount) {",
+  "  return amount >= 1000 ? '우수' : amount >= 0 ? '보통' : '환불';",
+  "}"
+]
+```
+
+```text
+[name] [grade(amount)]
+```
+
+- `value("식")`은 리포트의 값을 읽습니다. `value("amount")`, `value("SUM(amount)")`, `value("Page")`처럼 식에 쓰는 것은 모두 됩니다.
+- `onBand(name, kind)` 함수를 두면 밴드를 찍기 전에 부릅니다. `false`를 돌려주면 그 밴드는 찍지 않습니다. `kind`는 `title`, `data`, `groupHeader`처럼 템플릿에 적는 이름입니다.
+- 날짜는 `Date`로 주고받습니다.
+- 스크립트는 파일, 네트워크, 타이머를 쓸 수 없습니다. 함수 하나가 5초를 넘기면 멈추고 오류가 됩니다(`ReportScriptTimeLimit`).
+
+스크립트는 앱이 `Reporting.Script` 유닛을 쓸 때만 실행됩니다. 이 유닛은 `reportscript` 패키지에 있고 `lumiquickjs.dll`이 필요합니다. 쓰지 않는 앱은 스크립트가 있는 템플릿을 인쇄하지 않고 오류를 냅니다.
+
+```pascal
+uses
+  Reporting.Script;
+```
+
 ## 템플릿 파일
 
 `.lumireport`는 JSON입니다. 길이는 mm, 글자 크기는 pt, 색은 `#RRGGBB`로 적습니다. `sampleData`는 디자이너에서만 쓰는 견본입니다.
@@ -207,5 +235,6 @@ Report1.ExportPdf('C:\work\ledger.pdf', Protection);
 
 ## 제약
 
+- 제목 밴드가 한 쪽을 다 차지하면 표지가 되고, 나머지는 다음 쪽에서 시작합니다.
 - 남은 자리에 들어가지 않는 밴드는 다음 쪽으로 넘어갑니다. 한 쪽보다 높은 밴드와 `canSplit`을 켠 밴드는 글의 줄 사이에서 나뉩니다.
 - 다른 리포트 도구의 템플릿(`.fr3`, `.frx`, `.rpt` 등)은 읽지 않습니다.
