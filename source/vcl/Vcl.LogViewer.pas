@@ -168,6 +168,7 @@ type
     FScrollTrackLevels: TLogLevels;
     FSearchFields: TLogSearchFields;
     FSearchIndex: Integer;
+    FSearchTerms: TArray<string>;
     FSearchText: string;
     FSelEnd: Integer;
     FSelStart: Integer;
@@ -236,7 +237,8 @@ type
     function JumpToEntryIndex(AEntryIndex: Integer): Boolean;
     function MapIndex(AVisualIdx: Integer): Integer;
     function EntryHasText(const AEntry: TLogEntry; const ALowerText: string): Boolean;
-    function FindFrom(const AText: string; AForward: Boolean): Boolean;
+    function FindFrom(const AMatches: TFunc<TLogEntry, Boolean>; AForward: Boolean): Boolean;
+    procedure SetSearchTerms(const AValue: TArray<string>);
     procedure SetSearchText(const AValue: string);
     procedure OnPopupMenuPopup(Sender: TObject);
     procedure PaintBookmarkBadgeD2D(AD2D: TD2DCanvas; AX, AY, ANumber: Integer);
@@ -399,6 +401,21 @@ type
     property SearchFields: TLogSearchFields read FSearchFields write FSearchFields;
     /// <summary>지금 찾은 줄(화면 순서, <see cref="GetEntry"/> 의 번호). 없으면 -1.</summary>
     property SearchIndex: Integer read FSearchIndex;
+    /// <summary>
+    ///   덧칠할 낱말 여럿(각각 대소문자 무시 부분 일치). <see cref="SearchText"/> 는 낱말 하나짜리의 짧은 길이고,
+    ///   이 값을 정하면 <c>SearchText</c> 는 첫 낱말이 됩니다. 비우면 해제.
+    /// </summary>
+    property SearchTerms: TArray<string> read FSearchTerms write SetSearchTerms;
+    /// <summary>
+    ///   앱이 판정하는 찾기: 지금 찾은 줄(없으면 선택된 줄) 다음부터 화면 순서로 돌며 <paramref name="AMatches"/> 가
+    ///   True 인 첫 줄을 선택하고 보이게 합니다. 덧칠할 낱말은 <see cref="SearchTerms"/> 로 따로 정합니다.
+    /// </summary>
+    function  FindEntry(const AMatches: TFunc<TLogEntry, Boolean>; AForward: Boolean = True): Boolean;
+    /// <summary>
+    ///   줄 하나를 선택하고 화면 가운데로 옮깁니다(<see cref="GetEntry"/> 와 같은 번호). <c>OnSelectionChanged</c> 가
+    ///   납니다. 범위를 벗어나면 선택을 풉니다.
+    /// </summary>
+    procedure SelectEntry(AIndex: Integer);
     /// <summary>현재 선택 위쪽에서 텍스트를 찾아 그 행으로 이동합니다.</summary>
     /// <param name="AText">찾을 문자열. 대소문자를 구분하지 않습니다.</param>
     /// <returns>찾았으면 True.</returns>
@@ -1246,31 +1263,80 @@ procedure TLogViewer.SetSearchText(const AValue: string);
 begin
   if FSearchText <> AValue then
   begin
-    FSearchText := AValue;
-    FSearchIndex := -1;
-    Invalidate;
+    if AValue = '' then
+    begin
+      SetSearchTerms(nil);
+    end
+    else
+    begin
+      SetSearchTerms([AValue]);
+    end;
   end;
+end;
+
+procedure TLogViewer.SetSearchTerms(const AValue: TArray<string>);
+begin
+  FSearchTerms := nil;
+  for var LTerm in AValue do
+  begin
+    if LTerm <> '' then
+    begin
+      FSearchTerms := FSearchTerms + [LTerm];
+    end;
+  end;
+
+  FSearchText := '';
+  if Length(FSearchTerms) > 0 then
+  begin
+    FSearchText := FSearchTerms[0];
+  end;
+
+  FSearchIndex := -1;
+  Invalidate;
+end;
+
+procedure TLogViewer.SelectEntry(AIndex: Integer);
+begin
+  FLock.Enter;
+  try
+    if (AIndex < 0) or (AIndex >= FFilteredIndices.Count) then
+    begin
+      AIndex := -1;
+    end;
+
+    FSelStart := AIndex;
+    FSelEnd := AIndex;
+    if AIndex >= 0 then
+    begin
+      SetTopIndex(AIndex - FVisibleCount div 2);
+    end;
+  finally
+    FLock.Leave;
+  end;
+
+  Invalidate;
+  if Assigned(FOnSelectionChanged) then
+  begin
+    FOnSelectionChanged(Self);
+  end;
+end;
+
+function TLogViewer.FindEntry(const AMatches: TFunc<TLogEntry, Boolean>; AForward: Boolean): Boolean;
+begin
+  Result := Assigned(AMatches) and FindFrom(AMatches, AForward);
 end;
 
 { 주의: FSearchIndex 는 <b>화면 순서</b>의 줄 번호다(선택·그리기와 같은 기준). 전에는 필터 위치를 넣고 그릴 때
   화면 번호와 견주어, NewestFirst 에서 다른 줄에 띠가 칠해지고 다음·이전이 화면과 거꾸로 갔다. }
-function TLogViewer.FindFrom(const AText: string; AForward: Boolean): Boolean;
+function TLogViewer.FindFrom(const AMatches: TFunc<TLogEntry, Boolean>; AForward: Boolean): Boolean;
 begin
   Result := False;
-  if AText = '' then
-  begin
-    Exit;
-  end;
-
-  var LLower := LowerCase(AText);
 
   FLock.Enter;
   try
     var LCount := FFilteredIndices.Count;
     if LCount > 0 then
     begin
-      FSearchText := AText;
-
       var LStep := -1;
       var LStart := LCount - 1;
       if AForward then
@@ -1279,16 +1345,23 @@ begin
         LStart := 0;
       end;
 
-      if (FSearchIndex >= 0) and (FSearchIndex < LCount) then
+      { 지금 찾은 줄, 없으면 선택된 줄의 다음부터 }
+      var LFrom := FSearchIndex;
+      if LFrom < 0 then
       begin
-        LStart := FSearchIndex + LStep;
+        LFrom := FSelStart;
+      end;
+
+      if (LFrom >= 0) and (LFrom < LCount) then
+      begin
+        LStart := LFrom + LStep;
       end;
 
       { 한 바퀴: 끝에서 처음으로 넘어가고, 마지막에는 지금 줄 자신 }
       for var I := 0 to LCount - 1 do
       begin
         var LVisual := ((LStart + I * LStep) mod LCount + LCount) mod LCount;
-        if EntryHasText(FEntries[FFilteredIndices[MapIndex(LVisual)]], LLower) then
+        if AMatches(FEntries[FFilteredIndices[MapIndex(LVisual)]]) then
         begin
           FSearchIndex := LVisual;
           FSelStart := LVisual;
@@ -1304,16 +1377,50 @@ begin
   end;
 
   Invalidate;
+  if Result and Assigned(FOnSelectionChanged) then
+  begin
+    FOnSelectionChanged(Self);
+  end;
 end;
 
 function TLogViewer.FindNext(const AText: string): Boolean;
 begin
-  Result := FindFrom(AText, True);
+  Result := False;
+  if AText <> '' then
+  begin
+    if not SameText(AText, FSearchText) or (Length(FSearchTerms) <> 1) then
+    begin
+      var LKept := FSearchIndex;
+      SetSearchTerms([AText]);
+      FSearchIndex := LKept;
+    end;
+
+    var LLower := LowerCase(AText);
+    Result := FindFrom(function(AEntry: TLogEntry): Boolean
+      begin
+        Result := EntryHasText(AEntry, LLower);
+      end, True);
+  end;
 end;
 
 function TLogViewer.FindPrevious(const AText: string): Boolean;
 begin
-  Result := FindFrom(AText, False);
+  Result := False;
+  if AText <> '' then
+  begin
+    if not SameText(AText, FSearchText) or (Length(FSearchTerms) <> 1) then
+    begin
+      var LKept := FSearchIndex;
+      SetSearchTerms([AText]);
+      FSearchIndex := LKept;
+    end;
+
+    var LLower := LowerCase(AText);
+    Result := FindFrom(function(AEntry: TLogEntry): Boolean
+      begin
+        Result := EntryHasText(AEntry, LLower);
+      end, False);
+  end;
 end;
 
 function TLogViewer.GetEntry(AFilteredIndex: Integer): TLogEntry;
@@ -3077,7 +3184,7 @@ begin
   LMsgEndX := LSegLeft[High(LSegLeft)];
 
   { 찾는 말과 일치하는 글자 — 조각 배경 위, 글자 아래. 선택된 줄·찾은 줄에서도 보인다. }
-  if (FSearchText <> '') and (lsfText in FSearchFields) then
+  if (Length(FSearchTerms) > 0) and (lsfText in FSearchFields) then
   begin
     { 글자 수 만큼 앞의 폭: 조각마다 제 글꼴로 잰다 }
     var LeftOfChar := function(ACount: Integer): Integer
@@ -3102,13 +3209,16 @@ begin
     var LMatchBg: TColor;
     ResolveStyleColor(ResolvedPartStyle('match', ssNormal).Bg, Theme('accent'), LMatchBg);
     var LLowerMsg := LowerCase(LMsg);
-    var LLowerFind := LowerCase(FSearchText);
-    var LAt := Pos(LLowerFind, LLowerMsg);
-    while LAt > 0 do
+    for var LTerm in FSearchTerms do
     begin
-      AD2D.FillRect(Rect(LeftOfChar(LAt - 1), AY + 1, LeftOfChar(LAt - 1 + Length(LLowerFind)), AY + FLineHeight - 1),
-        LMatchBg, 0.45);
-      LAt := Pos(LLowerFind, LLowerMsg, LAt + Length(LLowerFind));
+      var LLowerFind := LowerCase(LTerm);
+      var LAt := Pos(LLowerFind, LLowerMsg);
+      while LAt > 0 do
+      begin
+        AD2D.FillRect(Rect(LeftOfChar(LAt - 1), AY + 1, LeftOfChar(LAt - 1 + Length(LLowerFind)), AY + FLineHeight - 1),
+          LMatchBg, 0.45);
+        LAt := Pos(LLowerFind, LLowerMsg, LAt + Length(LLowerFind));
+      end;
     end;
   end;
 

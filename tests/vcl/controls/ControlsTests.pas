@@ -134,6 +134,7 @@ type
     procedure Grid_CellHintInsideTheFormIsTakenAway;
     procedure LogViewer_FindGoesDownTheScreen;
     procedure LogViewer_MessageStartsAfterAnEmptyTag;
+    procedure Grid_FooterShowsTheApplicationsText;
     procedure SegmentItems_AreForTheFormFile;
     procedure Bitmap_ReadsAScreenShotsMasks;
     procedure HolidayColor_RedUnlessSet;
@@ -1737,6 +1738,21 @@ begin
 
     Viewer.SearchText := '';
     AssertEquals('no found line without a text', -1, Viewer.SearchIndex);
+
+    { the application decides: from the selected line on, and the terms to mark are its own }
+    Viewer.SearchTerms := ['one', '', 'two'];
+    AssertEquals('empty terms are left out', 2, Length(Viewer.SearchTerms));
+    AssertEquals('one', Viewer.SearchText);
+    Viewer.SelectEntry(1);
+    AssertEquals('a line selected by its number', 1, Viewer.SelectedStart);
+    AssertTrue(Viewer.FindEntry(function(AEntry: TLogEntry): Boolean
+      begin
+        Result := AEntry.Text = 'nothing';
+      end));
+    AssertEquals('the next one that the application accepts', 2, Viewer.SelectedStart);
+    Viewer.SelectEntry(99);
+    AssertEquals('out of range: nothing selected', -1, Viewer.SelectedStart);
+    Viewer.SearchTerms := nil;
     AssertFalse('nothing to find', Viewer.FindNext('absent'));
   finally
     Host.Free;
@@ -1794,6 +1810,40 @@ begin
       end;
     AssertTrue(Format('both messages are drawn (%d rows of ink, to %d)', [Rows, Furthest]), (Rows >= 8) and (Furthest > 100));
     AssertTrue(Format('and end at the same place (%d and %d)', [Nearest, Furthest]), Furthest - Nearest <= 4);
+  finally
+    Host.Free;
+  end;
+end;
+
+{ a column's own footer text comes before its function, also for what exports and screen readers read }
+procedure TControlsTests.Grid_FooterShowsTheApplicationsText;
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    Host.SetBounds(0, 0, 480, 260);
+    var Grid := TGrid.Create(Host);
+    Grid.Parent := Host;
+    Grid.Align := alClient;
+    for var I := 0 to 1 do
+      Grid.Columns.Add.Width := 100;
+    Grid.RowCount := 2;
+    Grid.Cells[1, 0] := '10';
+    Grid.Cells[1, 1] := '20';
+    Grid.ShowFooter := True;
+    Grid.Columns[1].FooterFunction := ffSum;
+    Host.Show;
+    Application.ProcessMessages;
+
+    var Summed := Grid.FooterValue(1);
+    AssertTrue('the function''s value: ' + Summed, Pos('30', Summed) > 0);
+    Grid.Columns[0].FooterText := 'total';
+    Grid.Columns[1].FooterText := '-1,000';
+    Grid.Columns[1].FooterBold := True;
+    Application.ProcessMessages;
+    AssertEquals('total', Grid.FooterValue(0));
+    AssertEquals('-1,000', Grid.FooterValue(1));
+    Grid.Columns[1].FooterText := '';
+    AssertEquals('the function again without a text', Summed, Grid.FooterValue(1));
   finally
     Host.Free;
   end;
