@@ -4540,6 +4540,7 @@ procedure ReleaseRequired(User: HMODULE);
 function LoadPackage(const Name: string): HMODULE;
   var
     visited : TModuleList;
+    j : sizeint;
   begin
     Result:=LoadLibraryW(PWideChar(UnicodeString(Name)));
     if Result=0 then
@@ -4549,6 +4550,18 @@ function LoadPackage(const Name: string): HMODULE;
       AddModule(visited,Result);
       InitializeRequired(Result,Result,ImportedModules(GetModuleHandleW(nil)),visited);
       InitializePackage(Result);
+      { loaded by name, it is held by itself too: a package that requires it and is unloaded first does not
+        finalize it (see UnloadPackage) }
+      j:=0;
+      while (j<=High(PkgRequired)) and (PkgRequired[j].Module<>Result) do
+        Inc(j);
+      if j>High(PkgRequired) then
+        begin
+          SetLength(PkgRequired,j+1);
+          PkgRequired[j].Module:=Result;
+          PkgRequired[j].Users:=nil;
+        end;
+      AddModule(PkgRequired[j].Users,Result);
       Inc(LoadedPackages);
     except
       ReleaseRequired(Result);
@@ -4577,16 +4590,43 @@ function FindResourceHInstance(AInstance: HMODULE): HMODULE;
 
 procedure UnloadPackage(Module: HMODULE);
   var
-    i : sizeint;
+    i,j,k : sizeint;
+    left : TModuleList;
+    needed : boolean;
   begin
     if LoadedPackages>0 then
       Dec(LoadedPackages);
-    { run the contained units' finalization while the image is intact... }
-    FinalizePackage(Module);
-    { ...then let subscribers drop what still points into the image
-      (Classes unregisters the departing image's classes here) }
-    for i:=High(ModuleUnloadProcs) downto 0 do
-      ModuleUnloadProcs[i](Module);
+    { A loaded package that requires this one still needs it: its units stay initialized and its classes
+      registered, and it goes when that package does (ReleaseRequired). Before, unloading it - or the package
+      that requires it, whichever came first - finalized units that were still in use. }
+    needed:=false;
+    j:=0;
+    while (j<=High(PkgRequired)) and (PkgRequired[j].Module<>Module) do
+      Inc(j);
+    if j<=High(PkgRequired) then
+      begin
+        left:=nil;
+        for k:=0 to High(PkgRequired[j].Users) do
+          if PkgRequired[j].Users[k]<>Module then
+            AddModule(left,PkgRequired[j].Users[k]);
+        PkgRequired[j].Users:=left;
+        needed:=left<>nil;
+        if not needed then
+          begin
+            for k:=j to High(PkgRequired)-1 do
+              PkgRequired[k]:=PkgRequired[k+1];
+            SetLength(PkgRequired,Length(PkgRequired)-1);
+          end;
+      end;
+    if not needed then
+      begin
+        { run the contained units' finalization while the image is intact... }
+        FinalizePackage(Module);
+        { ...then let subscribers drop what still points into the image
+          (Classes unregisters the departing image's classes here) }
+        for i:=High(ModuleUnloadProcs) downto 0 do
+          ModuleUnloadProcs[i](Module);
+      end;
     ReleaseRequired(Module);
     FreeLibrary(Module);
     { Notify a second time with a handle that can match no image. FreeLibrary
