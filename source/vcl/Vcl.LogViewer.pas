@@ -35,6 +35,8 @@ uses
   Vcl.ScrollBarRenderer,
   Vcl.Splitter,
   Vcl.TextViewer,
+  Vcl.CheckGroup,
+  Vcl.PopupControl,
   Vcl.Themes,
   Vcl.UIAProvider,
   Vcl.Color;
@@ -57,6 +59,11 @@ type
   TLogSearchField = (lsfText, lsfTag, lsfDetail);
   TLogSearchFields = set of TLogSearchField;
 
+  /// <summary>로그 뷰어의 열.</summary>
+  TLogColumn = (lcTimestamp, lcLevel, lcTag, lcMessage);
+  /// <summary>머리글을 눌렀을 때. <paramref name="ARect"/> 는 그 열 머리글의 자리(컨트롤 좌표).</summary>
+  TLogHeaderClickEvent = procedure(ASender: TObject; AColumn: TLogColumn; const ARect: TRect) of object;
+
   TLogViewer = class;
 
   /// <summary>컬럼/그리드/표시 요소의 표시 여부 그룹 프로퍼티. 값은 소유 로그뷰어의 필드/세터에 위임한다.</summary>
@@ -72,6 +79,8 @@ type
     function  GetShowLineNumbers: Boolean;
     function  GetShowTag: Boolean;
     function  GetShowTimestamp: Boolean;
+    function  GetShowHeaderFilters: Boolean;
+    procedure SetShowHeaderFilters(const AValue: Boolean);
     procedure SetShowBookmarks(const AValue: Boolean);
     procedure SetShowGridHLines(const AValue: Boolean);
     procedure SetShowGridVLines(const AValue: Boolean);
@@ -102,6 +111,11 @@ type
     property ShowTag: Boolean read GetShowTag write SetShowTag default False;
     /// <summary>타임스탬프 컬럼 표시 여부.</summary>
     property ShowTimestamp: Boolean read GetShowTimestamp write SetShowTimestamp default True;
+    /// <summary>
+    ///   레벨·태그 열의 머리글에 거르기 단추를 둘지(기본 False). 누르면 그 열의 값들이 체크 목록으로 뜨고, 체크를
+    ///   바꾸는 대로 걸러집니다(레벨은 <c>Filter.Levels</c>, 태그는 <c>Filter.ExcludedTags</c>). 걸린 열은 단추 색이 달라집니다.
+    /// </summary>
+    property ShowHeaderFilters: Boolean read GetShowHeaderFilters write SetShowHeaderFilters default False;
   end;
 
   /// <summary>로그 필터(레벨/태그/텍스트) 그룹 프로퍼티. 값은 소유 로그뷰어의 필드/세터에 위임한다.</summary>
@@ -111,6 +125,8 @@ type
     function  GetLevels: TLogLevels;
     function  GetTag: string;
     function  GetText: string;
+    function  GetExcludedTags: TStrings;
+    procedure SetExcludedTags(AValue: TStrings);
     procedure SetLevels(const AValue: TLogLevels);
     procedure SetTag(const AValue: string);
     procedure SetText(const AValue: string);
@@ -123,6 +139,11 @@ type
     property Tag: string read GetTag write SetTag;
     /// <summary>텍스트 필터(부분 일치, 대소문자 무시). 빈 문자열이면 텍스트 필터 없음.</summary>
     property Text: string read GetText write SetText;
+    /// <summary>
+    ///   보이지 않게 할 태그들(정확히 같은 태그, 빈 태그는 빈 줄). 여기 없는 태그는 새로 들어온 것도 보입니다 —
+    ///   부분 일치인 <see cref="Tag"/> 와 따로 걸립니다.
+    /// </summary>
+    property ExcludedTags: TStrings read GetExcludedTags write SetExcludedTags;
   end;
 
   /// <summary>
@@ -139,7 +160,14 @@ type
     FBookmarks: array[0..9] of Integer;
     FCharWidth: Integer;
     FEntries: TList<TLogEntry>;
+    FExcludedTags: TStringList;
     FFilteredIndices: TList<Integer>;
+    FHeaderFilterBusy: Boolean;
+    FHeaderFilterColumn: TLogColumn;
+    FHeaderFilterValues: TArray<string>;
+    FOnFilterChanged: TNotifyEvent;
+    FOnHeaderClick: TLogHeaderClickEvent;
+    FShowHeaderFilters: Boolean;
     FFilterLevels: TLogLevels;
     FFilterTag: string;
     FFilterTagUpper: string;
@@ -236,6 +264,12 @@ type
     function LinkAt(AIndex, AX: Integer; out AText, AData: string): Boolean;
     function JumpToEntryIndex(AEntryIndex: Integer): Boolean;
     function MapIndex(AVisualIdx: Integer): Integer;
+    procedure ExcludedTagsChanged(ASender: TObject);
+    procedure FilterChanged;
+    procedure HeaderFilterItemCheck(ASender: TObject; AIndex: Integer);
+    procedure HeaderPress(AX: Integer);
+    procedure PaintHeaderFilterButton(AD2D: TD2DCanvas; AColumn: TLogColumn; ANormal: TColor);
+    procedure SetShowHeaderFilters(AValue: Boolean);
     function EntryHasText(const AEntry: TLogEntry; const ALowerText: string): Boolean;
     function FindFrom(const AMatches: TFunc<TLogEntry, Boolean>; AForward: Boolean): Boolean;
     procedure SetSearchTerms(const AValue: TArray<string>);
@@ -401,6 +435,19 @@ type
     property SearchFields: TLogSearchFields read FSearchFields write FSearchFields;
     /// <summary>지금 찾은 줄(화면 순서, <see cref="GetEntry"/> 의 번호). 없으면 -1.</summary>
     property SearchIndex: Integer read FSearchIndex;
+    /// <summary>그 열 머리글의 자리(컨트롤 좌표). 보이지 않는 열은 빈 사각형.</summary>
+    function  HeaderColumnRect(AColumn: TLogColumn): TRect;
+    /// <summary>
+    ///   그 열에 지금 들어 있는 서로 다른 값들(다른 필터와 무관하게 전체 항목에서). 레벨은 모든 레벨의 이름,
+    ///   태그는 가나다순(빈 태그는 빈 문자열).
+    /// </summary>
+    function  ColumnValues(AColumn: TLogColumn): TArray<string>;
+    /// <summary>그 열에 머리글 필터가 걸려 있는지(레벨: 빠진 레벨이 있음, 태그: 제외한 태그가 있음).</summary>
+    function  ColumnFiltered(AColumn: TLogColumn): Boolean;
+    /// <summary>그 열의 값 체크 목록을 머리글 아래에 띄웁니다(레벨·태그). 닫힐 때까지 돌아오지 않습니다.</summary>
+    procedure ShowHeaderFilter(AColumn: TLogColumn);
+    /// <summary>머리글 필터를 모두 풉니다(모든 레벨, 제외한 태그 없음).</summary>
+    procedure ClearHeaderFilters;
     /// <summary>
     ///   덧칠할 낱말 여럿(각각 대소문자 무시 부분 일치). <see cref="SearchText"/> 는 낱말 하나짜리의 짧은 길이고,
     ///   이 값을 정하면 <c>SearchText</c> 는 첫 낱말이 됩니다. 비우면 해제.
@@ -586,6 +633,10 @@ type
     ///   이미 새 값입니다.
     /// </summary>
     property OnSelectionChanged: TNotifyEvent read FOnSelectionChanged write FOnSelectionChanged;
+    /// <summary>거르는 조건(레벨·태그·글·제외한 태그)이 바뀐 뒤. <see cref="FilteredCount"/> 는 이미 새 값입니다.</summary>
+    property OnFilterChanged: TNotifyEvent read FOnFilterChanged write FOnFilterChanged;
+    /// <summary>머리글을 눌렀을 때(필터 단추가 켜진 열은 목록이 뜨기 전에).</summary>
+    property OnHeaderClick: TLogHeaderClickEvent read FOnHeaderClick write FOnHeaderClick;
   end;
 
 implementation
@@ -753,6 +804,7 @@ end;
 
 const
   BarGap              = 3;
+  HeaderFilterButton  = 16;   { 머리글 거르기 단추의 폭 }
   BookmarkColWidth    = 22;
   ColPadding          = 10;
   ColTextPad          = 6;
@@ -901,6 +953,16 @@ begin
   Result := FLog.FShowTag;
 end;
 
+function TLogVisibility.GetShowHeaderFilters: Boolean;
+begin
+  Result := FLog.FShowHeaderFilters;
+end;
+
+procedure TLogVisibility.SetShowHeaderFilters(const AValue: Boolean);
+begin
+  FLog.SetShowHeaderFilters(AValue);
+end;
+
 function TLogVisibility.GetShowTimestamp: Boolean;
 begin
   Result := FLog.FShowTimestamp;
@@ -967,6 +1029,16 @@ end;
 function TLogFilter.GetTag: string;
 begin
   Result := FLog.FFilterTag;
+end;
+
+function TLogFilter.GetExcludedTags: TStrings;
+begin
+  Result := FLog.FExcludedTags;
+end;
+
+procedure TLogFilter.SetExcludedTags(AValue: TStrings);
+begin
+  FLog.FExcludedTags.Assign(AValue);
 end;
 
 function TLogFilter.GetText: string;
@@ -1057,6 +1129,11 @@ begin
 
   // 평면 프로퍼티를 OI 에서 그룹핑하는 위임 서브객체. 값은 위 F필드/사설 세터에 위임한다.
   FVisibility := TLogVisibility.Create(Self);
+  FExcludedTags := TStringList.Create;
+  FExcludedTags.CaseSensitive := True;
+  FExcludedTags.Sorted := True;
+  FExcludedTags.Duplicates := dupIgnore;
+  FExcludedTags.OnChange := ExcludedTagsChanged;
   FFilter := TLogFilter.Create(Self);
 
   // 주의: 구독은 맨 끝이다 — 구독하는 순간 워커 스레드가 HandleLogEntry 를 부를 수 있는데,
@@ -1084,6 +1161,7 @@ begin
   FPopup.Free;
   FFilteredIndices.Free;
   FEntries.Free;
+  FExcludedTags.Free;
   FreeAndNil(FPendingEntries);
   FSegCache.Free;
   FLock.Free;
@@ -1901,11 +1979,22 @@ begin
     if FShowLevel then
       FLevelWidth := LD2D.TextWidth('W') + Sc(LevelBadgePadH) * 2 + Sc(ColPadding) + Sc(4);
 
+    { 머리글 단추가 들어갈 자리 }
+    if FShowLevel and FShowHeaderFilters then
+    begin
+      FLevelWidth := Max(FLevelWidth, LD2D.TextWidth(SLangDef('log.header.level', '레벨')) + Sc(HeaderFilterButton) + Sc(ColPadding));
+    end;
+
     FTagWidth := 0;
     if FShowTag and (FMaxTagLen > 0) then
       FTagWidth := Max(
         (FMaxTagLen + 1) * FCharWidth,
         LD2D.TextWidth(SLangDef('log.header.tag', '태그'))) + Sc(ColPadding);
+
+    if (FTagWidth > 0) and FShowHeaderFilters then
+    begin
+      Inc(FTagWidth, Sc(HeaderFilterButton));
+    end;
 
     FTextLeft := FBookmarkWidth + FIndicatorWidth + Sc(BarGap) + FTimestampWidth + FLevelWidth + FTagWidth;
   finally
@@ -2184,6 +2273,11 @@ function TLogViewer.EntryMatchesFilter(const AEntry: TLogEntry): Boolean;
 begin
   if not (AEntry.Level in FFilterLevels) then
     Exit(False);
+
+  if (FExcludedTags.Count > 0) and (FExcludedTags.IndexOf(AEntry.Tag) >= 0) then
+  begin
+    Exit(False);
+  end;
 
   if (FFilterTagUpper <> '') and
      (Pos(FFilterTagUpper, UpperCase(AEntry.Tag)) = 0) then
@@ -2650,6 +2744,13 @@ begin
   if AButton <> mbLeft then
     Exit;
 
+  { 머리글 }
+  if FShowHeader and (AY < FHeaderHeight) and (AX < ScrollBarHitLeft) then
+  begin
+    HeaderPress(AX);
+    Exit;
+  end;
+
   // 스크롤바 영역 클릭 처리
   if AX >= ScrollBarHitLeft then
   begin
@@ -2920,7 +3021,15 @@ begin
       begin
         var LLvlText := SLangDef('log.header.level', '레벨');
         var LLvlTW := LD.TextWidth(LLvlText);
-        LD.DrawText(LLvlText, LX + (FLevelWidth - LLvlTW) div 2, LHdrY, LHdrFont);
+        if FShowHeaderFilters then
+        begin
+          LD.DrawText(LLvlText, LX + Sc(ColTextPad), LHdrY, LHdrFont);
+          PaintHeaderFilterButton(LD, lcLevel, LHdrFont);
+        end
+        else
+        begin
+          LD.DrawText(LLvlText, LX + (FLevelWidth - LLvlTW) div 2, LHdrY, LHdrFont);
+        end;
         Inc(LX, FLevelWidth);
         LD.DrawVLine(LX - 1, 0, FHeaderHeight, LHdrLine);
       end;
@@ -2928,6 +3037,11 @@ begin
       if FShowTag then
       begin
         LD.DrawText(SLangDef('log.header.tag', '태그'), LX + Sc(ColTextPad), LHdrY, LHdrFont);
+        if FShowHeaderFilters and (FTagWidth > 0) then
+        begin
+          PaintHeaderFilterButton(LD, lcTag, LHdrFont);
+        end;
+
         Inc(LX, FTagWidth);
         LD.DrawVLine(LX - 1, 0, FHeaderHeight, LHdrLine);
       end;
@@ -3535,6 +3649,306 @@ begin
   end;
 end;
 
+procedure TLogViewer.FilterChanged;
+begin
+  if Assigned(FOnFilterChanged) and not (csDestroying in ComponentState) then
+  begin
+    FOnFilterChanged(Self);
+  end;
+end;
+
+procedure TLogViewer.ExcludedTagsChanged(ASender: TObject);
+begin
+  if csDestroying in ComponentState then
+  begin
+    Exit;
+  end;
+
+  FLock.Enter;
+  try
+    RebuildFilter;
+    if FAutoScroll then
+    begin
+      ScrollToBottom;
+    end;
+  finally
+    FLock.Leave;
+  end;
+
+  Invalidate;
+  FilterChanged;
+end;
+
+procedure TLogViewer.SetShowHeaderFilters(AValue: Boolean);
+begin
+  if FShowHeaderFilters <> AValue then
+  begin
+    FShowHeaderFilters := AValue;
+    CalcMetrics;
+    Invalidate;
+  end;
+end;
+
+procedure TLogViewer.ClearHeaderFilters;
+begin
+  SetFilterLevels(AllLogLevels);
+  FExcludedTags.Clear;
+end;
+
+function TLogViewer.HeaderColumnRect(AColumn: TLogColumn): TRect;
+begin
+  Result := TRect.Empty;
+  if not FShowHeader then
+  begin
+    Exit;
+  end;
+
+  var LLeft := FBookmarkWidth + FIndicatorWidth + Sc(BarGap);
+  var LWidths: array[TLogColumn] of Integer;
+  LWidths[lcTimestamp] := if FShowTimestamp then FTimestampWidth else 0;
+  LWidths[lcLevel] := if FShowLevel then FLevelWidth else 0;
+  LWidths[lcTag] := if FShowTag then FTagWidth else 0;
+  for var LColumn := lcTimestamp to lcTag do
+  begin
+    if LColumn = AColumn then
+    begin
+      if LWidths[LColumn] > 0 then
+      begin
+        Result := Rect(LLeft, 0, LLeft + LWidths[LColumn], FHeaderHeight);
+      end;
+
+      Exit;
+    end;
+
+    Inc(LLeft, LWidths[LColumn]);
+  end;
+
+  Result := Rect(LLeft, 0, ScrollBarLeft, FHeaderHeight);
+end;
+
+function TLogViewer.ColumnFiltered(AColumn: TLogColumn): Boolean;
+begin
+  case AColumn of
+    lcLevel: Result := FFilterLevels <> AllLogLevels;
+    lcTag: Result := FExcludedTags.Count > 0;
+  else
+    Result := False;
+  end;
+end;
+
+function TLogViewer.ColumnValues(AColumn: TLogColumn): TArray<string>;
+begin
+  Result := nil;
+  case AColumn of
+    lcLevel:
+      for var LLevel := Low(TLogLevel) to High(TLogLevel) do
+      begin
+        if LLevel in AllLogLevels then
+        begin
+          Result := Result + [LLevel.ToString];
+        end;
+      end;
+    lcTag:
+      begin
+        var LTags := TStringList.Create;
+        try
+          LTags.CaseSensitive := True;
+          LTags.Sorted := True;
+          LTags.Duplicates := dupIgnore;
+          FLock.Enter;
+          try
+            for var I := 0 to FEntries.Count - 1 do
+            begin
+              LTags.Add(FEntries[I].Tag);
+            end;
+          finally
+            FLock.Leave;
+          end;
+
+          Result := LTags.ToStringArray;
+        finally
+          LTags.Free;
+        end;
+      end;
+  end;
+end;
+
+procedure TLogViewer.PaintHeaderFilterButton(AD2D: TD2DCanvas; AColumn: TLogColumn; ANormal: TColor);
+begin
+  var LRect := HeaderColumnRect(AColumn);
+  var LColor := ANormal;
+  var LMark := #$25BE;   { ▾ }
+  if ColumnFiltered(AColumn) then
+  begin
+    { 걸린 열: 강조색의 채운 세모 }
+    ResolveStyleColor(ResolvedPartStyle('filter', ssSelected).Fg, Theme('accent'), LColor);
+    LMark := #$25BC;   { ▼ }
+  end;
+
+  var LMarkWidth := AD2D.TextWidth(LMark);
+  AD2D.DrawText(LMark, LRect.Right - Sc(HeaderFilterButton) + (Sc(HeaderFilterButton) - LMarkWidth) div 2 - 1,
+    (FHeaderHeight - AD2D.TextHeight(LMark)) div 2, LColor);
+end;
+
+procedure TLogViewer.HeaderPress(AX: Integer);
+begin
+  for var LColumn := Low(TLogColumn) to High(TLogColumn) do
+  begin
+    var LRect := HeaderColumnRect(LColumn);
+    if (AX >= LRect.Left) and (AX < LRect.Right) then
+    begin
+      if Assigned(FOnHeaderClick) then
+      begin
+        FOnHeaderClick(Self, LColumn, LRect);
+      end;
+
+      if FShowHeaderFilters and (LColumn in [lcLevel, lcTag]) then
+      begin
+        ShowHeaderFilter(LColumn);
+      end;
+
+      Exit;
+    end;
+  end;
+end;
+
+procedure TLogViewer.ShowHeaderFilter(AColumn: TLogColumn);
+begin
+  var LRect := HeaderColumnRect(AColumn);
+  if LRect.IsEmpty or not (AColumn in [lcLevel, lcTag]) then
+  begin
+    Exit;
+  end;
+
+  FHeaderFilterColumn := AColumn;
+  FHeaderFilterValues := ColumnValues(AColumn);
+
+  var LList := TCheckGroup.Create(nil);
+  try
+    LList.Items.Add(SLangDef('log.filter.all', '(모두 선택)'));
+    for var LValue in FHeaderFilterValues do
+    begin
+      if LValue = '' then
+      begin
+        LList.Items.Add(SLangDef('log.filter.notag', '(태그 없음)'));
+      end
+      else
+      begin
+        LList.Items.Add(LValue);
+      end;
+    end;
+
+    FHeaderFilterBusy := True;
+    try
+      var LAll := True;
+      for var I := 0 to High(FHeaderFilterValues) do
+      begin
+        var LOn := if AColumn = lcLevel then TLogLevel(I) in FFilterLevels
+          else FExcludedTags.IndexOf(FHeaderFilterValues[I]) < 0;
+        LList.Checked[I + 1] := LOn;
+        LAll := LAll and LOn;
+      end;
+
+      LList.Checked[0] := LAll;
+    finally
+      FHeaderFilterBusy := False;
+    end;
+
+    LList.Width := 220;
+    LList.ScaleForPPI(CurrentPPI);
+    LList.Height := LList.PreferredHeight;
+    LList.OnItemCheck := HeaderFilterItemCheck;
+
+    var LPopup := TPopupControl.CreatePopup(LList);
+    try
+      var LPlace := ClientToScreen(Point(LRect.Left, LRect.Bottom));
+      LPopup.AnchorHeight := FHeaderHeight;
+      LPopup.Opener := Self;
+      LPopup.ShowAt(LPlace.X, LPlace.Y);
+    finally
+      { 팝업 해제 전에 내용을 떼어 낸다(Vcl.ColorButton 과 같은 순서) }
+      LList.Parent := nil;
+      LList.OnItemCheck := nil;
+      LPopup.Free;
+    end;
+  finally
+    LList.Free;
+    FHeaderFilterValues := nil;
+  end;
+end;
+
+{ 체크를 바꾸는 대로 건다: 목록은 열린 채다 }
+procedure TLogViewer.HeaderFilterItemCheck(ASender: TObject; AIndex: Integer);
+begin
+  if FHeaderFilterBusy then
+  begin
+    Exit;
+  end;
+
+  var LList := TCheckGroup(ASender);
+  FHeaderFilterBusy := True;
+  try
+    if AIndex = 0 then
+    begin
+      for var I := 1 to Length(FHeaderFilterValues) do
+      begin
+        LList.Checked[I] := LList.Checked[0];
+      end;
+    end
+    else
+    begin
+      var LAll := True;
+      for var I := 1 to Length(FHeaderFilterValues) do
+      begin
+        LAll := LAll and LList.Checked[I];
+      end;
+
+      LList.Checked[0] := LAll;
+    end;
+  finally
+    FHeaderFilterBusy := False;
+  end;
+
+  if FHeaderFilterColumn = lcLevel then
+  begin
+    var LLevels: TLogLevels := [];
+    for var I := 0 to High(FHeaderFilterValues) do
+    begin
+      if LList.Checked[I + 1] then
+      begin
+        Include(LLevels, TLogLevel(I));
+      end;
+    end;
+
+    SetFilterLevels(LLevels);
+  end
+  else
+  begin
+    { 제외 목록: 목록에 없는(지금 들어 있지 않은) 태그의 제외는 그대로 둔다 }
+    FExcludedTags.BeginUpdate;
+    try
+      for var I := 0 to High(FHeaderFilterValues) do
+      begin
+        var LAt := FExcludedTags.IndexOf(FHeaderFilterValues[I]);
+        if LList.Checked[I + 1] then
+        begin
+          if LAt >= 0 then
+          begin
+            FExcludedTags.Delete(LAt);
+          end;
+        end
+        else
+        if LAt < 0 then
+        begin
+          FExcludedTags.Add(FHeaderFilterValues[I]);
+        end;
+      end;
+    finally
+      FExcludedTags.EndUpdate;
+    end;
+  end;
+end;
+
 procedure TLogViewer.SetFilterLevels(AValue: TLogLevels);
 begin
   if FFilterLevels <> AValue then
@@ -3549,6 +3963,7 @@ begin
       FLock.Leave;
     end;
     Invalidate;
+    FilterChanged;
   end;
 end;
 
@@ -3567,6 +3982,7 @@ begin
       FLock.Leave;
     end;
     Invalidate;
+    FilterChanged;
   end;
 end;
 
@@ -3585,6 +4001,7 @@ begin
       FLock.Leave;
     end;
     Invalidate;
+    FilterChanged;
   end;
 end;
 

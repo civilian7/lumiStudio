@@ -36,6 +36,7 @@ uses
   Vcl.Divider,
   Vcl.Grid,
   Vcl.LogViewer,
+  Vcl.CheckGroup,
   Vcl.GridStyleRules,
   Vcl.Labels,
   Vcl.Edit,
@@ -94,6 +95,8 @@ type
 
   TControlsTests = class(TTestCase)
   private
+    procedure FilterChangedCounted(ASender: TObject);
+  private
     FRuns: Integer;
     FDialog: TForm;
     FKey: Word;
@@ -134,6 +137,7 @@ type
     procedure Grid_CellHintInsideTheFormIsTakenAway;
     procedure LogViewer_FindGoesDownTheScreen;
     procedure LogViewer_MessageStartsAfterAnEmptyTag;
+    procedure LogViewer_HeaderFiltersByLevelAndTag;
     procedure Grid_FooterShowsTheApplicationsText;
     procedure SegmentItems_AreForTheFormFile;
     procedure Bitmap_ReadsAScreenShotsMasks;
@@ -1754,6 +1758,91 @@ begin
     AssertEquals('out of range: nothing selected', -1, Viewer.SelectedStart);
     Viewer.SearchTerms := nil;
     AssertFalse('nothing to find', Viewer.FindNext('absent'));
+  finally
+    Host.Free;
+  end;
+end;
+
+var
+  FilterChanges: Integer;
+
+procedure TControlsTests.FilterChangedCounted(ASender: TObject);
+begin
+  Inc(FilterChanges);
+end;
+
+{ the header's filters: the values of a column, tags left out by name (a new tag shows), what tells the application }
+procedure TControlsTests.LogViewer_HeaderFiltersByLevelAndTag;
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    Host.SetBounds(0, 0, 640, 260);
+    var Viewer := TLogViewer.Create(Host);
+    Viewer.Parent := Host;
+    Viewer.Align := alClient;
+    Viewer.Visibility.ShowLevel := True;
+    Viewer.Visibility.ShowTag := True;
+    Viewer.Log('one', llInfo, 'beta');
+    Viewer.Log('two', llError, 'alpha');
+    Viewer.Log('three', llInfo);
+    Viewer.Log('four', llWarning, 'beta');
+    Host.Show;
+    Application.ProcessMessages;
+
+    AssertEquals('the tags there are, the empty one too', ',alpha,beta', string.Join(',', Viewer.ColumnValues(lcTag)));
+    AssertEquals('every level', 6, Length(Viewer.ColumnValues(lcLevel)));
+    AssertFalse(Viewer.ColumnFiltered(lcTag));
+
+    var Plain := Viewer.HeaderColumnRect(lcLevel).Width;
+    Viewer.Visibility.ShowHeaderFilters := True;
+    AssertTrue('room for the button', Viewer.HeaderColumnRect(lcLevel).Width >= Plain);
+    AssertTrue('the tag''s header follows the level''s',
+      Viewer.HeaderColumnRect(lcTag).Left = Viewer.HeaderColumnRect(lcLevel).Right);
+
+    FilterChanges := 0;
+    Viewer.OnFilterChanged := FilterChangedCounted;
+    Viewer.Filter.ExcludedTags.Add('beta');
+    AssertEquals('the application is told', 1, FilterChanges);
+    AssertEquals('beta is left out', 2, Viewer.FilteredCount);
+    AssertTrue(Viewer.ColumnFiltered(lcTag));
+    Viewer.Log('five', llInfo, 'gamma');
+    Application.ProcessMessages;
+    AssertEquals('a new tag shows', 3, Viewer.FilteredCount);
+    Viewer.Filter.ExcludedTags.Add('');
+    AssertEquals('the lines without a tag too', 2, Viewer.FilteredCount);
+
+    Viewer.Filter.Levels := [llError, llInfo];
+    Viewer.SearchTerms := ['thr', 'ONE'];
+    Application.ProcessMessages;
+    Host.SaveScreenshot(TPath.Combine(ExtractFilePath(ParamStr(0)), 'logheader.bmp'));
+    Viewer.SearchTerms := nil;
+    Viewer.Filter.Levels := [llError];
+    AssertTrue(Viewer.ColumnFiltered(lcLevel));
+    AssertEquals(1, Viewer.FilteredCount);
+    Viewer.ClearHeaderFilters;
+    AssertEquals('all again', 5, Viewer.FilteredCount);
+
+    { the list under the header: every value checked, "all" first; a check applies at once, the list stays }
+    var Seen := '';
+    PopupDriver := procedure(APopup: TPopupControl)
+      begin
+        var List := APopup.Controls[0] as TCheckGroup;
+        Seen := Format('%d items, %d checked', [List.Items.Count, List.CheckedCount]);
+        List.Checked[2] := False;
+        List.OnItemCheck(List, 2);
+        Seen := Seen + Format(', then %d shown, all %s', [Viewer.FilteredCount, BoolToStr(List.Checked[0], True)]);
+        List.Checked[0] := True;
+        List.OnItemCheck(List, 0);
+      end;
+    try
+      Viewer.ShowHeaderFilter(lcTag);
+    finally
+      PopupDriver := nil;
+    end;
+    AssertEquals('the tags'' list', '5 items, 5 checked, then 4 shown, all False', Seen);
+    AssertEquals('"all" checks every one again', 5, Viewer.FilteredCount);
+    AssertFalse(Viewer.ColumnFiltered(lcLevel) or Viewer.ColumnFiltered(lcTag));
+    Viewer.OnFilterChanged := nil;
   finally
     Host.Free;
   end;
