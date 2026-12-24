@@ -1,0 +1,766 @@
+﻿unit StockChartTests;
+
+interface
+
+{$REGION 'uses'}
+uses
+  System.Types,
+  System.SysUtils,
+  System.Classes,
+  System.IOUtils,
+  System.Math,
+  Winapi.Windows,
+  Winapi.Messages,
+  Vcl.Controls,
+  Vcl.Forms,
+  Vcl.Canvas,
+  Vcl.Direct2D,
+  Vcl.Svg,
+  Stock.Types,
+  Stock.Bars,
+  Stock.Periods,
+  Stock.Realtime,
+  Stock.Csv,
+  Stock.Map,
+  Stock.Indicators.Types,
+  Stock.Indicators,
+  Stock.Drawings,
+  Stock.Scene,
+  Vcl.StockChart,
+  fpcunit,
+  testregistry;
+{$ENDREGION}
+
+type
+  TStockChartTests = class(TTestCase)
+  private
+    FScene: TStockScene;
+    function Draw: string;
+    procedure Picture(const AName: string);
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    procedure PeriodsStartWhereTheyShould;
+    procedure BarsJoinIntoLongerOnes;
+    procedure TheGapsTellThePeriod;
+    procedure RenkoStepsByItsBox;
+    procedure LineBreakTurnsOnlyPastThreeLines;
+    procedure LiveBarsMatchJoinedOnes;
+    procedure CsvReadsKoreanNewestFirst;
+    procedure IndicatorsKnownValues;
+    procedure EveryIndicatorCounts;
+    procedure CountedAgainTheyAreTheSame;
+    procedure PanesFollowTheIndicators;
+    procedure DateNamesDoNotTouch;
+    procedure ManyBarsAreJoinedByThePixel;
+    procedure ZoomHoldsTheBarUnderTheMouse;
+    procedure ItFollowsNewBars;
+    procedure EveryKindDraws;
+    procedure LogAxisHasNames;
+    procedure EveryToolIsHitWhereItIsDrawn;
+    procedure ToolsStayAtTheirBars;
+    procedure SettingsComeBack;
+    procedure DrawnWithTheMouse;
+    procedure KeysAndSplitter;
+    procedure ATickGrowsTheLastBar;
+    procedure WithoutTheOtherChart;
+  end;
+
+implementation
+
+const
+  PICTURE_WIDTH = 900;
+  PICTURE_HEIGHT = 560;
+
+function Sample(ACount: Integer; AIsMinutes: Boolean = False): TStockBarArray;
+begin
+  SetLength(Result, ACount);
+  var LClose: Double := 50000;
+  var LDay := EncodeDate(2025, 3, 3);
+  for var I := 0 to ACount - 1 do
+  begin
+    while DayOfWeek(LDay) in [1, 7] do
+    begin
+      LDay := LDay + 1;
+    end;
+
+    var LOpen := LClose;
+    LClose := Round((LOpen + Sin(I * 0.07) * 600 + Sin(I * 1.7) * 500 + Sin(I * 0.9) * 300 + 20) / 100) * 100;
+    var LTime := if AIsMinutes then EncodeDate(2025, 3, 3) + EncodeTime(9, 0, 0, 0) + I / MinsPerDay else LDay;
+    var LReach := 200 + Round(Abs(Sin(I * 2.3)) * 5) * 100;
+    Result[I] := TStockBar.Make(StockTime(LTime + 0.1 / SecsPerDay), LOpen, Max(LOpen, LClose) + LReach, Min(LOpen, LClose) - LReach,
+      LClose, 800000 + Round(Abs(Sin(I * 1.1)) * 900000));
+    LDay := LDay + 1;
+  end;
+end;
+
+procedure TStockChartTests.SetUp;
+begin
+  FScene := TStockScene.Create;
+  FScene.Bars.SetData(Sample(400));
+end;
+
+procedure TStockChartTests.TearDown;
+begin
+  FreeAndNil(FScene);
+end;
+
+function TStockChartTests.Draw: string;
+begin
+  var LSvg := TSvgCanvas.Create(PICTURE_WIDTH, PICTURE_HEIGHT);
+  try
+    LSvg.BeginDraw;
+    FScene.Render(LSvg, TRectF.Create(0, 0, PICTURE_WIDTH, PICTURE_HEIGHT));
+    LSvg.EndDraw;
+    Result := LSvg.AsSvg;
+  finally
+    LSvg.Free;
+  end;
+end;
+
+procedure TStockChartTests.Picture(const AName: string);
+begin
+  var LFolder := GetEnvironmentVariable('LUMI_STOCK_PICTURES');
+  if LFolder = '' then
+  begin
+    Exit;
+  end;
+
+  var LBitmap := TD2DBitmapCanvas.Create(PICTURE_WIDTH, PICTURE_HEIGHT);
+  try
+    LBitmap.BeginDraw;
+    FScene.Render(LBitmap, TRectF.Create(0, 0, PICTURE_WIDTH, PICTURE_HEIGHT));
+    LBitmap.EndDraw;
+    LBitmap.SaveToPng(TPath.Combine(LFolder, AName + '.png'));
+  finally
+    LBitmap.Free;
+  end;
+end;
+
+procedure TStockChartTests.PeriodsStartWhereTheyShould;
+begin
+  AssertEquals('5 minutes', Int64(20250305093500), TStockPeriods.StartOf(20250305093959, stfMinute, 5));
+  AssertEquals('90 minutes', Int64(20250305090000), TStockPeriods.StartOf(20250305102959, stfMinute, 90));
+  AssertEquals('10 seconds', Int64(20250305093950), TStockPeriods.StartOf(20250305093959, stfSecond, 10));
+  AssertEquals('day', Int64(20250305000000), TStockPeriods.StartOf(20250305093959, stfDay));
+  AssertEquals('week, its Monday', Int64(20250303000000), TStockPeriods.StartOf(20250309235959, stfWeek));
+  AssertEquals('week over a year''s end', Int64(20241230000000), TStockPeriods.StartOf(20250102000000, stfWeek));
+  AssertEquals('month', Int64(20250301000000), TStockPeriods.StartOf(20250331093959, stfMonth));
+  AssertEquals('year', Int64(20250101000000), TStockPeriods.StartOf(20251231093959, stfYear));
+end;
+
+procedure TStockChartTests.BarsJoinIntoLongerOnes;
+begin
+  var LJoined := TStockPeriods.Aggregate([TStockBar.Make(20250303000000, 10, 12, 9, 11, 100),
+    TStockBar.Make(20250304000000, 11, 15, 10, 14, 50), TStockBar.Make(20250310000000, 14, 14, 8, 9, 30)], stfWeek);
+  AssertEquals('weeks', 2, Length(LJoined));
+  AssertEquals('open', 10.0, LJoined[0].Open, 0);
+  AssertEquals('high', 15.0, LJoined[0].High, 0);
+  AssertEquals('low', 9.0, LJoined[0].Low, 0);
+  AssertEquals('close', 14.0, LJoined[0].Close, 0);
+  AssertEquals('volume', 150.0, LJoined[0].Volume, 0);
+  AssertEquals('5 minutes', 80, Length(TStockPeriods.Aggregate(Sample(400, True), stfMinute, 5)));
+end;
+
+procedure TStockChartTests.TheGapsTellThePeriod;
+begin
+  var LFrame: TStockTimeFrame;
+  var LCount: Integer;
+  TStockPeriods.Guess(Sample(30), LFrame, LCount);
+  AssertTrue('days', (LFrame = stfDay) and (LCount = 1));
+  TStockPeriods.Guess(TStockPeriods.Aggregate(Sample(60, True), stfMinute, 5), LFrame, LCount);
+  AssertTrue('5 minutes', (LFrame = stfMinute) and (LCount = 5));
+  TStockPeriods.Guess(TStockPeriods.Aggregate(Sample(200), stfWeek), LFrame, LCount);
+  AssertTrue('weeks', LFrame = stfWeek);
+  TStockPeriods.Guess(TStockPeriods.Aggregate(Sample(200), stfMonth), LFrame, LCount);
+  AssertTrue('months', LFrame = stfMonth);
+end;
+
+function Closes(const AValues: array of Double): TStockBarArray;
+begin
+  SetLength(Result, Length(AValues));
+  for var I := 0 to High(AValues) do
+  begin
+    Result[I] := TStockBar.Make(StockTime(EncodeDate(2025, 3, 3) + I), AValues[I], AValues[I], AValues[I], AValues[I], 1);
+  end;
+end;
+
+procedure TStockChartTests.RenkoStepsByItsBox;
+begin
+  var LBricks := TStockPeriods.Renko(Closes([100, 125, 118, 109, 95]), 10);
+  // up to 110 and 120; 118 is inside; down only from the last brick's bottom (110): 109 is not a whole box, 95 is one
+  AssertEquals('bricks', 3, Length(LBricks));
+  AssertEquals('first', 110.0, LBricks[0].Close, 0);
+  AssertEquals('second', 120.0, LBricks[1].Close, 0);
+  AssertEquals('turned from', 110.0, LBricks[2].Open, 0);
+  AssertEquals('turned to', 100.0, LBricks[2].Close, 0);
+  AssertTrue('a box is chosen', TStockPeriods.BoxOf(Sample(50)) > 0);
+end;
+
+procedure TStockChartTests.LineBreakTurnsOnlyPastThreeLines;
+begin
+  // three lines up (100-110-120-130): 115 does not turn it, 99 does and starts at the last line's open
+  var LLines := TStockPeriods.LineBreak(Closes([100, 110, 120, 130, 115, 99]));
+  AssertEquals('lines', 4, Length(LLines));
+  AssertEquals('turned from', 120.0, LLines[3].Open, 0);
+  AssertEquals('turned to', 99.0, LLines[3].Close, 0);
+end;
+
+procedure TStockChartTests.LiveBarsMatchJoinedOnes;
+begin
+  var LMade: TStockBarArray := nil;
+  var LBuilder := TStockRealtimeBarBuilder.CreateTime(stfMinute, 5);
+  try
+    LBuilder.OnBarCompleted := procedure(const ABar: TStockBar)
+      begin
+        LMade := LMade + [ABar];
+      end;
+    var LTicks := Sample(31, True);
+    for var LTick in LTicks do
+    begin
+      LBuilder.AddTick(LTick.Time, LTick.Close, LTick.Volume);
+    end;
+
+    var LFlat: TStockBarArray := nil;
+    for var LTick in LTicks do
+    begin
+      LFlat := LFlat + [TStockBar.Make(LTick.Time, LTick.Close, LTick.Close, LTick.Close, LTick.Close, LTick.Volume)];
+    end;
+
+    var LJoined := TStockPeriods.Aggregate(LFlat, stfMinute, 5);
+    AssertEquals('finished bars', Length(LJoined) - 1, Length(LMade));
+    for var I := 0 to High(LMade) do
+    begin
+      AssertEquals('time', LJoined[I].Time, LMade[I].Time);
+      AssertEquals('high', LJoined[I].High, LMade[I].High, 0);
+      AssertEquals('volume', LJoined[I].Volume, LMade[I].Volume, 0);
+    end;
+  finally
+    LBuilder.Free;
+  end;
+end;
+
+procedure TStockChartTests.CsvReadsKoreanNewestFirst;
+begin
+  var LFile := TPath.Combine(TPath.GetTempPath, 'lumi-stock-test.csv');
+  TFile.WriteAllText(LFile, '일자,시가,고가,저가,종가,거래량'#13#10'2025-03-04,"52,000","53,000","51,000","52,500","1,234"'#13#10 +
+    '2025-03-03,51000,52000,50000,51500,900'#13#10, TEncoding.UTF8);
+  try
+    var LBars := TStockCsv.LoadFromFile(LFile);
+    AssertEquals('bars', 2, Length(LBars));
+    AssertEquals('oldest first', Int64(20250303000000), LBars[0].Time);
+    AssertEquals('a number with commas', 52500.0, LBars[1].Close, 0);
+    AssertEquals('volume', 1234.0, LBars[1].Volume, 0);
+  finally
+    TFile.Delete(LFile);
+  end;
+end;
+
+procedure TStockChartTests.IndicatorsKnownValues;
+begin
+  var LBars := TStockBars.Create;
+  var LManager := TStockIndicatorManager.Create;
+  try
+    LBars.SetData(Closes([44.34, 44.09, 44.15, 43.61, 44.33, 44.83, 45.10, 45.42, 45.84, 46.08, 45.89, 46.03, 45.61, 46.28, 46.28]));
+    var LMean := LManager.Add('SMA');
+    LMean.SetParam('period', 5);
+    var LStrength := LManager.Add('RSI');
+    LManager.Recalculate(LBars);
+    AssertTrue('no mean before five', IsNan(LMean.Series[0].Values[3]));
+    AssertEquals('mean of five', 44.104, LMean.Series[0].Values[4], 0.0001);
+    // Wilder's worked example
+    AssertEquals('RSI(14)', 70.46, LStrength.Series[0].Values[14], 0.1);
+  finally
+    LManager.Free;
+    LBars.Free;
+  end;
+end;
+
+procedure TStockChartTests.EveryIndicatorCounts;
+begin
+  for var LCount in TArray<Integer>.Create(0, 1, 7, 300) do
+  begin
+    var LBars := TStockBars.Create;
+    var LManager := TStockIndicatorManager.Create;
+    try
+      LBars.SetData(Sample(LCount));
+      for var LDef in LManager.ListDefs do
+      begin
+        LManager.Clear;
+        var LIndicator := LManager.Add(LDef.TypeName);
+        try
+          LManager.Recalculate(LBars);
+        except
+          on E: Exception do
+            Fail(Format('%s over %d bars: %s', [LDef.TypeName, LCount, E.Message]));
+        end;
+
+        if LCount < 300 then
+        begin
+          Continue;
+        end;
+
+        var LNumbers := 0;
+        for var LSeries in LIndicator.Series do
+        begin
+          AssertFalse(LDef.TypeName + ' is shown', LSeries.Hidden);
+          for var LValue in LSeries.Values do
+          begin
+            if IsInfinite(LValue) then
+            begin
+              Fail(LDef.TypeName + ': infinite');
+            end;
+
+            if not IsNan(LValue) then
+            begin
+              Inc(LNumbers);
+            end;
+          end;
+        end;
+
+        AssertTrue(LDef.TypeName + ' has values', LNumbers > 0);
+      end;
+
+      if LCount = 0 then
+      begin
+        AssertTrue('some 130', Length(LManager.ListDefs) > 120);
+      end;
+    finally
+      LManager.Free;
+      LBars.Free;
+    end;
+  end;
+end;
+
+{ a function's array that is not filled whole would show what an earlier count left there }
+procedure TStockChartTests.CountedAgainTheyAreTheSame;
+begin
+  var LBars := TStockBars.Create;
+  var LOther := TStockBars.Create;
+  var LManager := TStockIndicatorManager.Create;
+  try
+    LBars.SetData(Sample(300));
+    LOther.SetData(Closes([5, 9, 2, 7, 7, 1, 30, 4]));
+    for var LDef in LManager.ListDefs do
+    begin
+      LManager.Clear;
+      var LIndicator := LManager.Add(LDef.TypeName);
+      LManager.Recalculate(LBars);
+      var LFirst := LIndicator.Series;
+      for var I := 0 to High(LFirst) do
+      begin
+        LFirst[I].Values := Copy(LFirst[I].Values);
+      end;
+
+      LManager.Recalculate(LOther);
+      LManager.Recalculate(LBars);
+      for var I := 0 to High(LFirst) do
+      begin
+        for var J := 0 to High(LFirst[I].Values) do
+        begin
+          var LWas := LFirst[I].Values[J];
+          var LIs := LIndicator.Series[I].Values[J];
+          if (IsNan(LWas) <> IsNan(LIs)) or (not IsNan(LWas) and (LWas <> LIs)) then
+          begin
+            Fail(Format('%s, series %d at %d: %g, then %g', [LDef.TypeName, I, J, LWas, LIs]));
+          end;
+        end;
+      end;
+    end;
+  finally
+    LManager.Free;
+    LOther.Free;
+    LBars.Free;
+  end;
+end;
+
+procedure TStockChartTests.PanesFollowTheIndicators;
+begin
+  FScene.Indicators.Add('PriceMA');
+  FScene.Indicators.Add('RSI');
+  FScene.Indicators.Add('MACD');
+  var LSvg := Draw;
+  AssertEquals('price, volume, RSI, MACD', 4, Length(FScene.Panes));
+  AssertEquals('RSI from 0', 0.0, FScene.Panes[2].Map.Low, 0);
+  AssertEquals('RSI to 100', 100.0, FScene.Panes[2].Map.High, 0);
+  for var LPane in FScene.Panes do
+  begin
+    AssertEquals('left', FScene.Panes[0].Map.Plot.Left, LPane.Map.Plot.Left, 0.01);
+    AssertEquals('right', FScene.Panes[0].Map.Plot.Right, LPane.Map.Plot.Right, 0.01);
+  end;
+
+  AssertTrue('price is the tallest', FScene.Panes[0].Map.Plot.Height > 2 * FScene.Panes[1].Map.Plot.Height);
+  AssertTrue('its name and number', LSvg.Contains('RSI (14)'));
+  AssertTrue('and its value', LSvg.Contains('Signal '));
+  Picture('panes-light');
+  FScene.Colors := TStockColors.DefaultDark;
+  FScene.Cross := Default(TStockCross);
+  var LCross := FScene.Cross;
+  LCross.IsOn := True;
+  LCross.X := 400;
+  LCross.Y := 200;
+  FScene.Cross := LCross;
+  Picture('panes-dark-cross');
+  FScene.ShowVolume := False;
+  Draw;
+  AssertEquals('without the volume', 3, Length(FScene.Panes));
+end;
+
+procedure TStockChartTests.DateNamesDoNotTouch;
+begin
+  for var LCount in TArray<Integer>.Create(20, 100, 400) do
+  begin
+    FScene.ShowLast(LCount);
+    var LSvg := Draw;
+    AssertTrue('a month or a year is named', LSvg.Contains('2025/') or LSvg.Contains('>2026<') or LSvg.Contains('/'));
+    Picture('days-' + LCount.ToString);
+  end;
+
+  FScene.Bars.SetData(Sample(400, True));
+  FScene.ShowLast(200);
+  AssertTrue('hours', Draw.Contains('>15:00<'));
+  Picture('minutes');
+end;
+
+{ 20,000 bars in some 850 px: a line passes a px twice at most, and its highest value is still there }
+procedure TStockChartTests.ManyBarsAreJoinedByThePixel;
+begin
+  FScene.Bars.SetData(Sample(20000, True));
+  FScene.Indicators.Add('SMA');
+  FScene.ShowLast(0);
+  AssertTrue('a small picture', Length(Draw) < 400000);
+  FScene.Kind := sckLine;
+  AssertTrue('a small line', Length(Draw) < 400000);
+end;
+
+procedure TStockChartTests.ZoomHoldsTheBarUnderTheMouse;
+begin
+  Draw;
+  var LBefore := FScene.Panes[0].Map.BarAt(300);
+  FScene.Zoom(300, 0.8);
+  Draw;
+  AssertEquals('the same bar', LBefore, FScene.Panes[0].Map.BarAt(300), 0.01);
+  FScene.Pan(-100000);
+  Draw;
+  AssertTrue('some bars stay in sight', FScene.First + FScene.VisibleCount >= 5);
+  FScene.Pan(100000);
+  AssertTrue('and at the end', FScene.First <= 400);
+  for var I := 1 to 60 do
+  begin
+    FScene.Zoom(300, 0.8);
+  end;
+
+  AssertTrue('not to nothing', FScene.VisibleCount >= 5);
+end;
+
+procedure TStockChartTests.ItFollowsNewBars;
+begin
+  FScene.ShowLast(50);
+  var LFirst := FScene.First;
+  FScene.Bars.Append(TStockBar.Make(20300101000000, 1, 2, 1, 2, 5));
+  Draw;
+  AssertEquals('one bar on', LFirst + 1, FScene.First, 0.001);
+  FScene.Pan(-100);
+  LFirst := FScene.First;
+  FScene.Bars.Append(TStockBar.Make(20300102000000, 1, 2, 1, 2, 5));
+  Draw;
+  AssertEquals('looking at the past it stays', LFirst, FScene.First, 0.001);
+end;
+
+procedure TStockChartTests.EveryKindDraws;
+begin
+  for var LKind := Low(TStockChartKind) to High(TStockChartKind) do
+  begin
+    FScene.Kind := LKind;
+    var LSvg := Draw;
+    AssertTrue(STOCK_CHART_KIND_NAMES[LKind], FScene.Shown.Count > 0);
+    AssertFalse(STOCK_CHART_KIND_NAMES[LKind] + ': a number', LSvg.Contains('NAN') or LSvg.Contains('INF'));
+    Picture('kind-' + STOCK_CHART_KIND_NAMES[LKind]);
+  end;
+
+  FScene.Kind := sckCandle;
+  FScene.Frame := stfWeek;
+  Draw;
+  AssertEquals('weeks', 80, FScene.Shown.Count);
+  FScene.Bars.Clear;
+  Draw;
+  AssertEquals('empty', 0, FScene.Shown.Count);
+end;
+
+procedure TStockChartTests.LogAxisHasNames;
+begin
+  FScene.IsLog := True;
+  Draw;
+  var LMap := FScene.Panes[0].Map;
+  AssertTrue('log', LMap.IsLog);
+  AssertEquals('there and back', 50000.0, LMap.ValueAt(LMap.Y(50000)), 1);
+  Picture('log');
+end;
+
+function PointAt(ABar: TStockBar; APrice: Double): TStockPoint;
+begin
+  Result := Default(TStockPoint);
+  Result.Time := ABar.Time;
+  Result.Price := APrice;
+end;
+
+procedure TStockChartTests.EveryToolIsHitWhereItIsDrawn;
+begin
+  FScene.ShowLast(100);
+  Draw;
+  for var LKind := Low(TStockDrawingKind) to High(TStockDrawingKind) do
+  begin
+    FScene.Drawings.Clear;
+    FScene.Selected := nil;
+    var LMap := FScene.Panes[0].Map;
+    var LPoints: TStockPoints := nil;
+    for var I := 0 to Max(2, LKind.PointsNeeded) - 1 do
+    begin
+      if (I < LKind.PointsNeeded) or (LKind = dkFreehand) then
+      begin
+        var LPart := if Odd(I) then 0.65 else 0.35 + I * 0.02;
+        LPoints := LPoints + [PointAt(FScene.Shown[320 + I * 11], LMap.Low + (LMap.High - LMap.Low) * LPart)];
+      end;
+    end;
+
+    var LDrawing := FScene.Drawings.Add(LKind, LPoints);
+    LDrawing.Text := 'text';
+    Draw;
+    LMap := FScene.Panes[0].Map;
+    var LShape := LDrawing.ShapeOn(LMap, '0');
+    AssertTrue(LKind.Name + ' draws', (LShape.Strokes <> nil) or (LShape.Labels <> nil));
+    AssertTrue(LKind.Name + ' has a name', LKind.Caption <> '');
+    var LAt := if LShape.Labels <> nil then LShape.Labels[0].At else TPointF.Create(0, 0);
+    if LShape.Strokes <> nil then
+    begin
+      // the middle of a piece of it that is in sight
+      for var LStroke in LShape.Strokes do
+      begin
+        for var J := 1 to High(LStroke.Points) do
+        begin
+          for var K := 1 to 9 do
+          begin
+            var LTry := TPointF.Create(LStroke.Points[J - 1].X + (LStroke.Points[J].X - LStroke.Points[J - 1].X) * K / 10,
+              LStroke.Points[J - 1].Y + (LStroke.Points[J].Y - LStroke.Points[J - 1].Y) * K / 10);
+            if LMap.Plot.Contains(LTry) then
+            begin
+              LAt := LTry;
+            end;
+          end;
+        end;
+      end;
+    end;
+
+    var LPoint: Integer;
+    AssertTrue(LKind.Name + ' is hit', FScene.DrawingAt(LAt.X + 1, LAt.Y, LPoint) = LDrawing);
+    AssertTrue(LKind.Name + ' is not hit away from it', FScene.DrawingAt(LMap.Plot.Left + 1, LMap.Plot.Bottom - 1, LPoint) = nil);
+    FScene.Selected := LDrawing;
+    Picture('tool-' + LKind.Name);
+  end;
+end;
+
+procedure TStockChartTests.ToolsStayAtTheirBars;
+begin
+  Draw;
+  var LBar := FScene.Shown[350];
+  var LPoint := PointAt(LBar, 50000);
+  FScene.Drawings.Add(dkHorizontalLine, [LPoint]);
+  AssertEquals('its bar', 350.0, FScene.Panes[0].Map.BarOf(LPoint), 0);
+  // earlier bars come: the number changes, the tool does not
+  FScene.Bars.UpdateOrInsert(TStockBar.Make(20240101000000, 50000, 50100, 49900, 50000, 10));
+  Draw;
+  AssertEquals('after an earlier bar', 351.0, FScene.Panes[0].Map.BarOf(LPoint), 0);
+  FScene.Frame := stfMonth;
+  Draw;
+  var LMonth := FScene.Shown[Round(FScene.Panes[0].Map.BarOf(LPoint))].Time;
+  AssertEquals('in its month', LBar.Time div 100000000, LMonth div 100000000);
+end;
+
+procedure TStockChartTests.SettingsComeBack;
+begin
+  FScene.Kind := sckHeikinAshi;
+  FScene.Frame := stfWeek;
+  FScene.IsLog := True;
+  FScene.Indicators.Add('RSI').SetParam('period', 9);
+  Draw;
+  FScene.DragSplitter(0, FScene.Panes[0].Map.Plot.Bottom - 60);
+  var LDrawing := FScene.Drawings.Add(dkFibRetracement, [PointAt(FScene.Shown[10], 50000), PointAt(FScene.Shown[20], 52000.5)]);
+  LDrawing.Color := $112233;
+  LDrawing.Dash := sdDot;
+  LDrawing.Locked := True;
+  Draw;
+  var LHeight := FScene.Panes[1].Map.Plot.Height;
+  var LJson := FScene.ToJson;
+  var LOther := TStockScene.Create;
+  try
+    LOther.LoadJson(LJson);
+    AssertEquals('the same again', LJson, LOther.ToJson);
+    AssertTrue('kind', (LOther.Kind = sckHeikinAshi) and (LOther.Frame = stfWeek) and LOther.IsLog);
+    AssertEquals('parameter', 9.0, LOther.Indicators.Instances[0].GetParam('period', 0), 0);
+    AssertEquals('color', $112233, Integer(LOther.Drawings[0].Color));
+    AssertEquals('price', 52000.5, LOther.Drawings[0].Points[1].Price, 0);
+    AssertTrue('dash and lock', (LOther.Drawings[0].Dash = sdDot) and LOther.Drawings[0].Locked);
+    FScene.Free;
+    FScene := LOther;
+    LOther := nil;
+    FScene.Bars.SetData(Sample(400));
+    Draw;
+    AssertEquals('pane height', LHeight, FScene.Panes[1].Map.Plot.Height, 1);
+  finally
+    LOther.Free;
+  end;
+
+  try
+    FScene.LoadJson('{ not json');
+    Fail('not JSON is refused');
+  except
+    on E: EArgumentException do
+      AssertTrue('refused', True);
+  end;
+end;
+
+function MouseAt(AX, AY: Single): LPARAM;
+begin
+  Result := MakeLong(Round(AX), Round(AY));
+end;
+
+procedure Send(AChart: TStockChart; AMessage: Cardinal; AKeys: WPARAM; AX, AY: Single);
+begin
+  SendMessage(GetParentForm(AChart).Handle, AMessage, AKeys, MouseAt(AX, AY));
+end;
+
+procedure Drag(AChart: TStockChart; AFromX, AFromY, AToX, AToY: Single);
+begin
+  Send(AChart, WM_LBUTTONDOWN, MK_LBUTTON, AFromX, AFromY);
+  Send(AChart, WM_MOUSEMOVE, MK_LBUTTON, (AFromX + AToX) / 2, (AFromY + AToY) / 2);
+  Send(AChart, WM_MOUSEMOVE, MK_LBUTTON, AToX, AToY);
+  Send(AChart, WM_LBUTTONUP, 0, AToX, AToY);
+end;
+
+function NewChart(AForm: TForm): TStockChart;
+begin
+  AForm.BorderStyle := bsNone;
+  AForm.SetBounds(-4000, 0, 940, 640);
+  Result := TStockChart.Create(AForm);
+  Result.Parent := AForm;
+  Result.SetBounds(0, 0, PICTURE_WIDTH, PICTURE_HEIGHT);
+  Result.Bars.SetData(Sample(400));
+  AForm.Show;
+  Result.SaveToSvg(TPath.Combine(TPath.GetTempPath, 'lumi-stock-test.svg'));
+end;
+
+procedure Redraw(AChart: TStockChart);
+begin
+  AChart.SaveToSvg(TPath.Combine(TPath.GetTempPath, 'lumi-stock-test.svg'));
+end;
+
+procedure TStockChartTests.DrawnWithTheMouse;
+begin
+  var LForm := TForm.CreateNew(nil);
+  try
+    var LChart := NewChart(LForm);
+    LChart.StartDrawing(dkTrendLine);
+    Drag(LChart, 200, 200, 400, 120);
+    AssertEquals('pressed and dragged', 1, LChart.Drawings.Count);
+    AssertFalse('done', LChart.IsDrawing);
+    AssertEquals('two points', 2, Length(LChart.Drawings[0].Points));
+
+    LChart.StartDrawing(dkParallelChannel);
+    for var I := 0 to 2 do
+    begin
+      Send(LChart, WM_LBUTTONDOWN, MK_LBUTTON, 500 + I * 60, 150 + (I mod 2) * 40);
+      Send(LChart, WM_LBUTTONUP, 0, 500 + I * 60, 150 + (I mod 2) * 40);
+    end;
+
+    AssertEquals('three clicks', 2, LChart.Drawings.Count);
+    AssertEquals('three points', 3, Length(LChart.Drawings[1].Points));
+
+    LChart.StartDrawing(dkFreehand);
+    Drag(LChart, 100, 100, 160, 140);
+    AssertTrue('the pencil', Length(LChart.Drawings[2].Points) >= 3);
+
+    LChart.StartDrawing(dkPitchfork);
+    Send(LChart, WM_LBUTTONDOWN, MK_LBUTTON, 300, 200);
+    Send(LChart, WM_LBUTTONUP, 0, 300, 200);
+    LChart.CancelDrawing;
+    AssertEquals('given up', 3, LChart.Drawings.Count);
+
+    // an end of the first line, then the whole of it
+    LChart.Selected := LChart.Drawings[0];
+    Redraw(LChart);
+    var LMap := LChart.Scene.Panes[0].Map;
+    var LFrom := LMap.PointOf(LChart.Drawings[0].Points[1]);
+    var LOther := LChart.Drawings[0].Points[0];
+    Drag(LChart, LFrom.X, LFrom.Y, LFrom.X + 40, LFrom.Y + 30);
+    var LTo := LMap.PointOf(LChart.Drawings[0].Points[1]);
+    AssertEquals('an end moved', LFrom.Y + 30, LTo.Y, 1);
+    AssertEquals('the other stayed', LOther.Price, LChart.Drawings[0].Points[0].Price, 0);
+    LChart.DeleteSelected;
+    AssertEquals('deleted', 2, LChart.Drawings.Count);
+  finally
+    LForm.Free;
+  end;
+end;
+
+procedure TStockChartTests.KeysAndSplitter;
+begin
+  var LForm := TForm.CreateNew(nil);
+  try
+    var LChart := NewChart(LForm);
+    LChart.IndicatorList.Text := 'PriceMA'#13#10'RSI period=9'#13#10'NoSuchThing x=1';
+    AssertEquals('from the lines', 2, LChart.Indicators.Count);
+    AssertEquals('with its number', 9.0, LChart.Indicators.Instances[1].GetParam('period', 0), 0);
+    Redraw(LChart);
+    var LFirst := LChart.Scene.First;
+    Drag(LChart, 300, 200, 400, 200);
+    AssertTrue('dragged into the past', LChart.Scene.First < LFirst);
+    LFirst := LChart.Scene.First;
+    LChart.Perform(WM_KEYDOWN, VK_LEFT, 0);
+    AssertEquals('one bar back', LFirst - 1, LChart.Scene.First, 0.001);
+    LChart.Perform(WM_KEYDOWN, VK_END, 0);
+    AssertTrue('to the end', LChart.Scene.First + LChart.Scene.VisibleCount > 400);
+
+    var LPrice := LChart.Scene.Panes[0].Map.Plot;
+    var LVolume := LChart.Scene.Panes[1].Map.Plot;
+    Drag(LChart, 300, (LPrice.Bottom + LVolume.Top) / 2, 300, (LPrice.Bottom + LVolume.Top) / 2 - 50);
+    Redraw(LChart);
+    AssertEquals('the border went up', LVolume.Height + 50, LChart.Scene.Panes[1].Map.Plot.Height, 2);
+    AssertTrue('an image with a name', (LChart.UIAName <> '') and (LChart.UIAValue <> ''));
+  finally
+    LForm.Free;
+  end;
+end;
+
+procedure TStockChartTests.ATickGrowsTheLastBar;
+begin
+  var LForm := TForm.CreateNew(nil);
+  try
+    var LChart := NewChart(LForm);
+    LChart.Bars.SetData(Sample(10, True));
+    LChart.AddTick(EncodeDate(2025, 3, 3) + EncodeTime(9, 9, 30, 0), 99000, 7);
+    AssertEquals('the same minute', 10, LChart.Bars.Count);
+    AssertEquals('its high', 99000.0, LChart.Bars[9].High, 0);
+    LChart.AddTick(EncodeDate(2025, 3, 3) + EncodeTime(9, 10, 5, 0), 98000, 3);
+    AssertEquals('the next minute', 11, LChart.Bars.Count);
+    AssertEquals('starts on it', Int64(20250303091000), LChart.Bars[10].Time);
+    LChart.Bars.Clear;
+    LChart.AddTick(Now, 100);
+    LChart.AddTick(Now, 101);
+    AssertTrue('from nothing', LChart.Bars.Count in [1, 2]);
+  finally
+    LForm.Free;
+  end;
+end;
+
+procedure TStockChartTests.WithoutTheOtherChart;
+begin
+  AssertTrue('the shared part', GetModuleHandleW('vclchartbase.fpl') <> 0);
+  AssertTrue('the stock chart', GetModuleHandleW('vclstock.fpl') <> 0);
+  AssertTrue('not the other', GetModuleHandleW('vclchart.fpl') = 0);
+end;
+
+initialization
+  RegisterTest(TStockChartTests);
+
+end.

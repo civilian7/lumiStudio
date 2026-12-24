@@ -12,6 +12,7 @@ requires
   rtl,
   vcl,
   vclctrls,
+  vclchartbase,
   vclchart,
   designide;
 

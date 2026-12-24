@@ -1,0 +1,40 @@
+package vclstock;
+
+{ The stock chart: bars of prices over their volume, some 130 indicators, drawing tools (trend lines, channels,
+  Fibonacci, Gann), longer periods, Renko and three line break, live ticks, CSV. TStockChart is the control;
+  Stock.Scene draws the same without one. The axes and the panes are vclchartbase's: vclchart is not needed. }
+
+{$I package.inc}
+
+requires
+  rtlwin,
+  rtl,
+  vcl,
+  vclctrls,
+  vclchartbase;
+
+contains
+  Stock.Types,
+  Stock.Bars,
+  Stock.Periods,
+  Stock.Realtime,
+  Stock.Csv,
+  Stock.Managers,
+  Stock.Indicators.Types,
+  Stock.Indicators.MA,
+  Stock.Indicators.Calc.Prices,
+  Stock.Indicators.Calc.Window,
+  Stock.Indicators.Calc.Volatility,
+  Stock.Indicators.Calc.Overlap,
+  Stock.Indicators.Calc.Trend,
+  Stock.Indicators.Calc.Momentum,
+  Stock.Indicators.Calc.Volume,
+  Stock.Indicators.Calc.Korean,
+  Stock.Indicators.Calc,
+  Stock.Indicators,
+  Stock.Map,
+  Stock.Drawings,
+  Stock.Scene,
+  Vcl.StockChart;
+
+end.

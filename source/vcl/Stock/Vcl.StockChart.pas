@@ -1,0 +1,1263 @@
+﻿/// <summary>주식 차트 컨트롤 — 봉, 거래량, 지표와 그리기 도구. 그림은 Stock.Scene 이 그린다.</summary>
+unit Vcl.StockChart;
+
+interface
+
+{$REGION 'uses'}
+uses
+  System.Types,
+  System.Classes,
+  System.SysUtils,
+  Winapi.Windows,
+  Winapi.Messages,
+  Vcl.Controls,
+  Vcl.Graphics,
+  Vcl.Canvas,
+  Vcl.Direct2D,
+  Vcl.Themes,
+  Vcl.UIAProvider,
+  Vcl.EditTarget,
+  Vcl.ActionTargets,
+  Stock.Types,
+  Stock.Bars,
+  Stock.Map,
+  Stock.Indicators,
+  Stock.Drawings,
+  Stock.Scene;
+{$ENDREGION}
+
+type
+  TStockDrawingEvent = procedure(ASender: TObject; ADrawing: TStockDrawing) of object;
+
+  /// <summary>주식 차트. 휠로 넓히고 좁히며, 끌어서 옮긴다. 영역의 경계도 끈다.</summary>
+  /// <remarks>글쇠: 왼쪽·오른쪽 옮기기, +·- 넓히고 좁히기, Home·End 처음과 끝, Delete 고른 도구 지우기, Esc 그만두기.</remarks>
+  [ComponentPlatforms(pfidWindows)]
+  TStockChart = class(TCustomControl, IAccessibleControl, IViewTarget, IEditTarget, IExportTarget)
+  private type
+    TDragMode = (sdmNone, sdmPan, sdmSplitter, sdmDrawing, sdmPlacing);
+  private
+    FScene: TStockScene;
+    FOffscreen: TD2DBitmapCanvas;
+    FIndicatorList: TStrings;
+    FInteractive: Boolean;
+    FShowCrosshair: Boolean;
+    FThemeColors: Boolean;
+    FMode: TDragMode;
+    FDownAt, FLastAt: TPointF;
+    FSplitter: Integer;
+    FHeldPoint: Integer;
+    FHeldStart: TStockPoints;
+    FIsDrawing: Boolean;
+    FDrawingKind: TStockDrawingKind;
+    { 점을 찍는 중인 도구 }
+    FPlacing: TStockDrawing;
+    FOnDrawn: TStockDrawingEvent;
+    FOnViewChanged: TNotifyEvent;
+    procedure TakeThemeColors;
+    procedure BarsChanged(ASender: TObject; AChange: TStockBarStoreChange; AFromIndex, AToIndex: Integer);
+    procedure IndicatorListChanged(ASender: TObject);
+    function GetBars: TStockBars;
+    function GetIndicators: TStockIndicatorManager;
+    function GetDrawings: TStockDrawings;
+    function GetSelected: TStockDrawing;
+    procedure SetSelected(AValue: TStockDrawing);
+    function GetKind: TStockChartKind;
+    procedure SetKind(AValue: TStockChartKind);
+    function GetFrame: TStockTimeFrame;
+    procedure SetFrame(AValue: TStockTimeFrame);
+    function GetFrameCount: Integer;
+    procedure SetFrameCount(AValue: Integer);
+    function GetLogScale: Boolean;
+    procedure SetLogScale(AValue: Boolean);
+    function GetShowVolume: Boolean;
+    procedure SetShowVolume(AValue: Boolean);
+    function GetBoxSize: Double;
+    procedure SetBoxSize(AValue: Double);
+    function IsBoxSizeStored: Boolean;
+    function GetPriceFormat: string;
+    procedure SetPriceFormat(const AValue: string);
+    function GetColors: TStockColors;
+    procedure SetColors(const AValue: TStockColors);
+    function GetBarStyle: TStockBarStyle;
+    procedure SetBarStyle(const AValue: TStockBarStyle);
+    procedure SetIndicatorList(AValue: TStrings);
+    procedure SetShowCrosshair(AValue: Boolean);
+    procedure SetThemeColors(AValue: Boolean);
+    function LogicalOf(AX, AY: Integer): TPointF;
+    procedure ShowCross(const AAt: TPointF; AIsOn: Boolean);
+    procedure ViewChanged;
+    procedure PlacePoint(const AAt: TPointF);
+    procedure FinishDrawing;
+    procedure PaintStill(const ACanvas: TCanvasBase);
+    function StillBitmap(AScale: Single): TD2DBitmapCanvas;
+    procedure WMEraseBkgnd(var AMessage: TWMEraseBkgnd); message WM_ERASEBKGND;
+    procedure WMGetDlgCode(var AMessage: TWMGetDlgCode); message WM_GETDLGCODE;
+    procedure CMMouseLeave(var AMessage: TMessage); message CM_MOUSELEAVE;
+  protected
+    procedure ThemeChanged; override;
+    procedure ChangeScale(M, D: Integer; AIsDpiChange: Boolean); override;
+    function UsesStyleFont: Boolean; override;
+    procedure DoPaintD2D(ACanvas: TD2DCanvas); override;
+    procedure Resize; override;
+    procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
+    procedure MouseMove(AShift: TShiftState; AX, AY: Integer); override;
+    procedure MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
+    function DoMouseWheel(AShift: TShiftState; AWheelDelta: Integer; AMousePos: TPoint): Boolean; override;
+    procedure KeyDown(var AKey: Word; AShift: TShiftState); override;
+  public
+    constructor Create(AOwner: TComponent); override;
+    destructor Destroy; override;
+
+    /// <summary>체결 하나를 마지막 봉에 더하거나 새 봉을 시작한다.</summary>
+    /// <remarks>봉의 기간은 있는 봉들의 간격이다. 봉이 둘보다 적으면 1분.</remarks>
+    procedure AddTick(ATime: TDateTime; APrice: Double; AVolume: Double = 0);
+    /// <summary>마지막 봉 ACount 개를 보인다. 0 이면 모두.</summary>
+    procedure ShowLast(ACount: Integer);
+
+    /// <summary>도구를 그리기 시작한다 — 다음 누름부터 점을 찍는다.</summary>
+    procedure StartDrawing(AKind: TStockDrawingKind);
+    /// <summary>그리기를 그만둔다. 찍던 도구는 버린다.</summary>
+    procedure CancelDrawing;
+    /// <summary>고른 도구를 지운다. 잠근 것은 그대로다.</summary>
+    procedure DeleteSelected;
+    /// <summary>지표나 그린 것의 값을 고친 뒤에 부른다.</summary>
+    procedure Changed;
+
+    /// <summary>설정, 지표, 그린 것을 JSON 으로. 봉은 들지 않는다.</summary>
+    function SettingsToJson: string;
+    /// <summary>SettingsToJson 이 적은 것을 읽는다. JSON 이 아니면 EArgumentException.</summary>
+    procedure LoadSettings(const AJson: string);
+
+    /// <summary>십자선과 고른 표시 없이 PNG 로 적는다.</summary>
+    procedure SaveToPng(const AFileName: string; AScale: Single = 1);
+    procedure SaveToSvg(const AFileName: string);
+    procedure CopyToClipboard(AScale: Single = 1);
+
+    { IViewTarget }
+    function CanView(ACommand: TViewCommand): Boolean;
+    procedure ExecuteView(ACommand: TViewCommand);
+    { IEditTarget }
+    function CanCut: Boolean;
+    function CanCopy: Boolean;
+    function CanPaste: Boolean;
+    function CanDelete: Boolean;
+    function CanSelectAll: Boolean;
+    procedure EditCut;
+    procedure EditCopy;
+    procedure EditPaste;
+    procedure EditDelete;
+    procedure EditSelectAll;
+    { IExportTarget }
+    function CanExport(AFormat: TExportFormat): Boolean;
+    procedure ExportFile(AFormat: TExportFormat; const AFileName: string);
+    { IAccessibleControl: 그림 하나, 값은 마지막 봉 }
+    function UIARole: TUIARole;
+    function UIAName: string;
+    function UIAValue: string;
+    function UIAPatterns: TUIAPatterns;
+    function UIAEnabled: Boolean;
+    procedure UIAInvoke;
+    function UIAToggleState: TUIAToggle;
+    procedure UIAToggle;
+    function UIAReadOnly: Boolean;
+    procedure UIASetValue(const AValue: string);
+    function UIAElements: TUIAElements;
+    procedure UIAElementInvoke(const AId: Integer);
+    procedure UIAElementSelect(const AId: Integer);
+    procedure UIAElementExpand(const AId: Integer; AExpand: Boolean);
+    function UIASelected: Boolean;
+    procedure UIASelectSelf;
+    procedure UIAElementToggle(const AId: Integer);
+    function UIARange: TUIARange;
+    procedure UIARangeSetValue(const AValue: Double);
+    function UIAExpanded: Boolean;
+    procedure UIAExpandSelf(const AExpand: Boolean);
+
+    /// <summary>봉. 넣거나 고치면 다시 그린다.</summary>
+    property Bars: TStockBars read GetBars;
+    property Indicators: TStockIndicatorManager read GetIndicators;
+    property Drawings: TStockDrawings read GetDrawings;
+    /// <summary>고른 도구. 없으면 nil.</summary>
+    property Selected: TStockDrawing read GetSelected write SetSelected;
+    property IsDrawing: Boolean read FIsDrawing;
+    /// <summary>배색. 넣으면 ThemeColors 가 꺼진다.</summary>
+    property Colors: TStockColors read GetColors write SetColors;
+    property BarStyle: TStockBarStyle read GetBarStyle write SetBarStyle;
+    property Scene: TStockScene read FScene;
+  published
+    property Kind: TStockChartKind read GetKind write SetKind default sckCandle;
+    /// <summary>봉을 묶을 기간. stfTick 이면 넣은 봉 그대로.</summary>
+    property Frame: TStockTimeFrame read GetFrame write SetFrame default stfTick;
+    /// <summary>초와 분에서 묶을 수 — 5분봉은 5.</summary>
+    property FrameCount: Integer read GetFrameCount write SetFrameCount default 1;
+    property LogScale: Boolean read GetLogScale write SetLogScale default False;
+    property ShowVolume: Boolean read GetShowVolume write SetShowVolume default True;
+    /// <summary>렌코 벽돌의 크기. 0 이면 봉의 평균 폭에서 정한다.</summary>
+    property BoxSize: Double read GetBoxSize write SetBoxSize stored IsBoxSizeStored;
+    /// <summary>값의 형식. 비면 봉의 값에서 정한다.</summary>
+    property PriceFormat: string read GetPriceFormat write SetPriceFormat;
+    /// <summary>지표를 한 줄에 하나씩: <c>RSI period=9</c>. 모르는 이름은 건너뛴다.</summary>
+    property IndicatorList: TStrings read FIndicatorList write SetIndicatorList;
+    property ShowCrosshair: Boolean read FShowCrosshair write SetShowCrosshair default True;
+    /// <summary>바탕, 격자, 글의 색을 테마에서 가져온다.</summary>
+    property ThemeColors: Boolean read FThemeColors write SetThemeColors default True;
+    /// <summary>마우스와 글쇠로 옮기고 그린다.</summary>
+    property Interactive: Boolean read FInteractive write FInteractive default True;
+
+    property Align;
+    property Anchors;
+    property Constraints;
+    property Cursor;
+    property Enabled;
+    property Hint;
+    property ParentShowHint;
+    property PopupMenu;
+    property ShowHint;
+    property TabOrder;
+    property TabStop default True;
+    property Visible;
+
+    /// <summary>도구를 다 그렸을 때. 글 도구이면 여기서 글을 받는다.</summary>
+    property OnDrawn: TStockDrawingEvent read FOnDrawn write FOnDrawn;
+    /// <summary>보이는 범위가 바뀐 뒤.</summary>
+    property OnViewChanged: TNotifyEvent read FOnViewChanged write FOnViewChanged;
+    property OnClick;
+    property OnContextPopup;
+    property OnDblClick;
+    property OnEnter;
+    property OnExit;
+    property OnKeyDown;
+    property OnKeyPress;
+    property OnKeyUp;
+    property OnMouseDown;
+    property OnMouseMove;
+    property OnMouseUp;
+    property OnMouseWheel;
+    property OnResize;
+  end;
+
+implementation
+
+{$REGION 'uses'}
+uses
+  System.Math,
+  System.Lang,
+  System.Generics.Collections,
+  Vcl.Clipbrd,
+  Vcl.Svg,
+  Stock.Periods,
+  Stock.Indicators.Types;
+{$ENDREGION}
+
+resourcestring
+  SStockChartName = '주식 차트';
+  SStockLastBarFmt = '%s 시가 %s, 고가 %s, 저가 %s, 종가 %s';
+
+var
+  StockChartResStrings: array[0..1] of TResStringItem;
+
+const
+  WHEEL_FACTOR = 0.85;
+
+{$REGION 'TStockChart'}
+constructor TStockChart.Create(AOwner: TComponent);
+begin
+  inherited Create(AOwner);
+  ControlStyle := ControlStyle + [csOpaque];
+  Width := 480;
+  Height := 360;
+  TabStop := True;
+  FInteractive := True;
+  FShowCrosshair := True;
+  FThemeColors := True;
+  FScene := TStockScene.Create;
+  FScene.Bars.OnChange := BarsChanged;
+  FIndicatorList := TStringList.Create;
+  TStringList(FIndicatorList).OnChange := IndicatorListChanged;
+  TakeThemeColors;
+end;
+
+destructor TStockChart.Destroy;
+begin
+  FreeAndNil(FIndicatorList);
+  FreeAndNil(FScene);
+  FreeAndNil(FOffscreen);
+  inherited;
+end;
+
+procedure TStockChart.TakeThemeColors;
+begin
+  if not FThemeColors then
+  begin
+    Exit;
+  end;
+
+  // 오르내림의 색은 바탕의 밝기로 고르고, 나머지는 테마의 색이다
+  var LBack := Theme('chart.paper.bg');
+  var LTone := ToArgb(LBack);
+  var LIsDark := 0.299 * LTone.RedF + 0.587 * LTone.GreenF + 0.114 * LTone.BlueF < 0.5;
+  var LColors := if LIsDark then TStockColors.DefaultDark else TStockColors.DefaultLight;
+  LColors.Background := LBack;
+  LColors.GridColor := Theme('chart.grid');
+  LColors.TextColor := Theme('chart.label');
+  FScene.Colors := LColors;
+end;
+
+procedure TStockChart.ThemeChanged;
+begin
+  inherited;
+  TakeThemeColors;
+  Invalidate;
+end;
+
+procedure TStockChart.ChangeScale(M, D: Integer; AIsDpiChange: Boolean);
+begin
+  inherited;
+  if AIsDpiChange then
+  begin
+    FreeAndNil(FOffscreen);
+    Invalidate;
+  end;
+end;
+
+function TStockChart.UsesStyleFont: Boolean;
+begin
+  { 글꼴은 배색이 정한다 }
+  Result := False;
+end;
+
+procedure TStockChart.Resize;
+begin
+  inherited;
+  Invalidate;
+end;
+
+procedure TStockChart.WMEraseBkgnd(var AMessage: TWMEraseBkgnd);
+begin
+  AMessage.Result := 1;
+end;
+
+procedure TStockChart.WMGetDlgCode(var AMessage: TWMGetDlgCode);
+begin
+  inherited;
+  AMessage.Result := AMessage.Result or DLGC_WANTARROWS;
+end;
+
+procedure TStockChart.BarsChanged(ASender: TObject; AChange: TStockBarStoreChange; AFromIndex, AToIndex: Integer);
+begin
+  Invalidate;
+end;
+
+procedure TStockChart.Changed;
+begin
+  FScene.Changed;
+  Invalidate;
+end;
+
+procedure TStockChart.ViewChanged;
+begin
+  Invalidate;
+  if Assigned(FOnViewChanged) then
+  begin
+    FOnViewChanged(Self);
+  end;
+end;
+
+{ 디자이너에 보일 봉: 넣은 봉이 없을 때만. 난수가 아니라 늘 같은 그림이다 }
+procedure FillSample(ABars: TStockBars);
+const
+  COUNT = 120;
+begin
+  var LBars: TStockBarArray;
+  SetLength(LBars, COUNT);
+  var LClose: Double := 52000;
+  for var I := 0 to COUNT - 1 do
+  begin
+    var LOpen := LClose;
+    LClose := Round((LOpen + Sin(I * 0.21) * 420 + Sin(I * 1.7) * 380 + 45) / 100) * 100;
+    var LReach := 200 + Round(Abs(Sin(I * 2.3)) * 4) * 100;
+    LBars[I] := TStockBar.Make(StockTime(EncodeDate(2026, 1, 2) + I), LOpen, Max(LOpen, LClose) + LReach,
+      Min(LOpen, LClose) - LReach, LClose, 900000 + Round(Abs(Sin(I * 1.1)) * 700000));
+  end;
+
+  ABars.SetData(LBars);
+end;
+
+procedure TStockChart.DoPaintD2D(ACanvas: TD2DCanvas);
+begin
+  if (ClientWidth <= 0) or (ClientHeight <= 0) then
+  begin
+    Exit;
+  end;
+
+  if (csDesigning in ComponentState) and (Bars.Count = 0) then
+  begin
+    FillSample(Bars);
+  end;
+
+  // TChart 와 같은 길: 물리 px 의 면에 96DPI 좌표로 그려 옮긴다
+  if (FOffscreen = nil) or (FOffscreen.BitmapWidth <> ClientWidth) or (FOffscreen.BitmapHeight <> ClientHeight) or
+    (FOffscreen.Dpi <> CurrentPPI) or not Assigned(FOffscreen.CurrentTarget) then
+  begin
+    FreeAndNil(FOffscreen);
+    FOffscreen := TD2DBitmapCanvas.Create(ClientWidth, ClientHeight, CurrentPPI);
+  end;
+
+  if not FOffscreen.BeginDraw then
+  begin
+    ACanvas.FillRect(ClientRect, FScene.Colors.Background);
+    Exit;
+  end;
+
+  try
+    FScene.Render(FOffscreen, TRectF.Create(0, 0, ClientWidth * 96 / CurrentPPI, ClientHeight * 96 / CurrentPPI));
+  finally
+    FOffscreen.EndDraw;
+  end;
+
+  var LPixels: TArray<Cardinal>;
+  SetLength(LPixels, FOffscreen.BitmapWidth * FOffscreen.BitmapHeight);
+  if not FOffscreen.CopyPixelsTo(PByte(LPixels), FOffscreen.BitmapWidth * 4) then
+  begin
+    Exit;
+  end;
+
+  var LBitmap := ACanvas.CreateBitmapFromBuffer(@LPixels[0], FOffscreen.BitmapWidth, FOffscreen.BitmapHeight);
+  if LBitmap <> nil then
+  begin
+    ACanvas.DrawBitmap(LBitmap, ClientRect, 1.0, bqNearest);
+  end;
+end;
+
+procedure TStockChart.AddTick(ATime: TDateTime; APrice, AVolume: Double);
+begin
+  var LFrame := stfMinute;
+  var LCount := 1;
+  var LBars := Bars;
+  if LBars.Count >= 2 then
+  begin
+    // 끝의 봉들이면 간격을 읽기에 넉넉하다
+    var LLatest: TStockBarArray;
+    SetLength(LLatest, Min(LBars.Count, 60));
+    for var I := 0 to High(LLatest) do
+    begin
+      LLatest[I] := LBars[LBars.Count - Length(LLatest) + I];
+    end;
+
+    TStockPeriods.Guess(LLatest, LFrame, LCount);
+  end;
+
+  var LStart := TStockPeriods.StartOf(StockTime(ATime), LFrame, LCount);
+  if (LBars.Count > 0) and (LBars[LBars.Count - 1].Time >= LStart) then
+  begin
+    var LBar := LBars[LBars.Count - 1];
+    LBar.High := Max(LBar.High, APrice);
+    LBar.Low := Min(LBar.Low, APrice);
+    LBar.Close := APrice;
+    LBar.Volume := LBar.Volume + AVolume;
+    LBars.UpdateLast(LBar);
+  end
+  else
+  begin
+    LBars.Append(TStockBar.Make(LStart, APrice, APrice, APrice, APrice, AVolume));
+  end;
+end;
+
+procedure TStockChart.ShowLast(ACount: Integer);
+begin
+  FScene.ShowLast(ACount);
+  ViewChanged;
+end;
+
+{ IndicatorList 의 줄을 지표로 }
+procedure TStockChart.IndicatorListChanged(ASender: TObject);
+begin
+  var LIndicators := FScene.Indicators;
+  LIndicators.Clear;
+  for var LLine in FIndicatorList do
+  begin
+    var LParts := LLine.Trim.Split([' '], TStringSplitOptions.ExcludeEmpty);
+    var LDef: TStockIndicatorDef;
+    if (LParts = nil) or not LIndicators.TryGetDef(LParts[0], LDef) then
+    begin
+      Continue;
+    end;
+
+    var LIndicator := LIndicators.Add(LParts[0]);
+    for var I := 1 to High(LParts) do
+    begin
+      var LPair := LParts[I].Split(['=']);
+      var LValue: Double;
+      if (Length(LPair) = 2) and TryStrToFloat(LPair[1], LValue, TFormatSettings.Invariant) then
+      begin
+        LIndicator.SetParam(LPair[0], LValue);
+      end;
+    end;
+  end;
+
+  Changed;
+end;
+
+{$REGION 'TStockChart — 마우스와 글쇠'}
+function TStockChart.LogicalOf(AX, AY: Integer): TPointF;
+begin
+  Result := TPointF.Create(AX * 96 / CurrentPPI, AY * 96 / CurrentPPI);
+end;
+
+procedure TStockChart.ShowCross(const AAt: TPointF; AIsOn: Boolean);
+begin
+  var LCross := FScene.Cross;
+  var LIsOn := AIsOn and FShowCrosshair;
+  if not LIsOn and not LCross.IsOn then
+  begin
+    Exit;
+  end;
+
+  LCross.IsOn := LIsOn;
+  LCross.X := AAt.X;
+  LCross.Y := AAt.Y;
+  FScene.Cross := LCross;
+  Invalidate;
+end;
+
+procedure TStockChart.StartDrawing(AKind: TStockDrawingKind);
+begin
+  CancelDrawing;
+  FDrawingKind := AKind;
+  FIsDrawing := True;
+  FScene.Selected := nil;
+  Invalidate;
+end;
+
+procedure TStockChart.CancelDrawing;
+begin
+  FIsDrawing := False;
+  if FMode = sdmPlacing then
+  begin
+    FMode := sdmNone;
+  end;
+
+  if FPlacing <> nil then
+  begin
+    var LPlacing := FPlacing;
+    FPlacing := nil;
+    Drawings.Remove(LPlacing);
+    Invalidate;
+  end;
+end;
+
+procedure TStockChart.FinishDrawing;
+begin
+  var LDrawing := FPlacing;
+  FPlacing := nil;
+  FIsDrawing := False;
+  FMode := sdmNone;
+  if LDrawing.Kind.HasText and (LDrawing.Text = '') then
+  begin
+    // 빈 글은 보이지도 집히지도 않는다
+    LDrawing.Text := LDrawing.Kind.Caption;
+  end;
+
+  FScene.Selected := LDrawing;
+  Invalidate;
+  if Assigned(FOnDrawn) then
+  begin
+    FOnDrawn(Self, LDrawing);
+  end;
+end;
+
+{ 점 하나를 찍는다. 남은 점이 있으면 다음 점이 마우스를 따라다닌다 }
+procedure TStockChart.PlacePoint(const AAt: TPointF);
+begin
+  var LMap := FScene.Panes[0].Map;
+  var LPoint := LMap.PointAt(AAt.X, AAt.Y, FDrawingKind = dkFreehand);
+  if FPlacing = nil then
+  begin
+    FPlacing := Drawings.Add(FDrawingKind, [LPoint]);
+  end
+  else
+  begin
+    FPlacing.Points[High(FPlacing.Points)] := LPoint;
+  end;
+
+  if (FDrawingKind <> dkFreehand) and (Length(FPlacing.Points) >= FDrawingKind.PointsNeeded) then
+  begin
+    FinishDrawing;
+    Exit;
+  end;
+
+  FPlacing.Points := FPlacing.Points + [LPoint];
+  Invalidate;
+end;
+
+procedure TStockChart.MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer);
+begin
+  inherited;
+  if not FInteractive then
+  begin
+    Exit;
+  end;
+
+  if CanFocus then
+  begin
+    SetFocus;
+  end;
+
+  if AButton <> mbLeft then
+  begin
+    Exit;
+  end;
+
+  var LAt := LogicalOf(AX, AY);
+  FDownAt := LAt;
+  FLastAt := LAt;
+  FMode := sdmNone;
+  if FIsDrawing then
+  begin
+    // 도구는 가격 영역에 놓는다
+    if FScene.PaneAt(LAt.X, LAt.Y) = 0 then
+    begin
+      PlacePoint(LAt);
+      if FIsDrawing then
+      begin
+        FMode := sdmPlacing;
+      end;
+    end;
+
+    Exit;
+  end;
+
+  FSplitter := FScene.SplitterAt(LAt.X, LAt.Y);
+  if FSplitter >= 0 then
+  begin
+    FMode := sdmSplitter;
+    Exit;
+  end;
+
+  FScene.Selected := FScene.DrawingAt(LAt.X, LAt.Y, FHeldPoint);
+  if FScene.Selected <> nil then
+  begin
+    FMode := sdmDrawing;
+    FHeldStart := Copy(FScene.Selected.Points);
+  end
+  else if FScene.PaneAt(LAt.X, LAt.Y) >= 0 then
+  begin
+    FMode := sdmPan;
+  end;
+
+  Invalidate;
+end;
+
+procedure TStockChart.MouseMove(AShift: TShiftState; AX, AY: Integer);
+begin
+  inherited;
+  if not FInteractive then
+  begin
+    Exit;
+  end;
+
+  var LAt := LogicalOf(AX, AY);
+  ShowCross(LAt, True);
+  case FMode of
+    sdmPan:
+      begin
+        FScene.Pan((FLastAt.X - LAt.X) / Max(FScene.Panes[0].Map.Pitch, 0.0001));
+        ViewChanged;
+      end;
+    sdmSplitter:
+      begin
+        FScene.DragSplitter(FSplitter, LAt.Y);
+        Invalidate;
+      end;
+    sdmDrawing:
+      if (FScene.Selected <> nil) and (Hypot(LAt.X - FDownAt.X, LAt.Y - FDownAt.Y) >= 2) then
+      begin
+        FScene.Selected.Drag(FScene.Panes[0].Map, FHeldStart, FHeldPoint, FDownAt, LAt);
+        Invalidate;
+      end;
+  else
+    if FPlacing <> nil then
+    begin
+      var LPoint := FScene.Panes[0].Map.PointAt(LAt.X, LAt.Y, FDrawingKind = dkFreehand);
+      if FDrawingKind <> dkFreehand then
+      begin
+        FPlacing.Points[High(FPlacing.Points)] := LPoint;
+      end
+      else if FMode = sdmPlacing then
+      begin
+        FPlacing.Points := FPlacing.Points + [LPoint];
+      end;
+
+      Invalidate;
+    end;
+  end;
+
+  FLastAt := LAt;
+end;
+
+procedure TStockChart.MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer);
+begin
+  inherited;
+  if AButton <> mbLeft then
+  begin
+    Exit;
+  end;
+
+  if (FMode = sdmPlacing) and (FPlacing <> nil) then
+  begin
+    var LAt := LogicalOf(AX, AY);
+    if FDrawingKind = dkFreehand then
+    begin
+      FinishDrawing;
+    end
+    else if Hypot(LAt.X - FDownAt.X, LAt.Y - FDownAt.Y) > 5 then
+    begin
+      // 눌러 끌었으면 뗀 자리가 다음 점이다
+      PlacePoint(LAt);
+    end;
+  end;
+
+  FMode := sdmNone;
+end;
+
+procedure TStockChart.CMMouseLeave(var AMessage: TMessage);
+begin
+  inherited;
+  ShowCross(FLastAt, False);
+end;
+
+function TStockChart.DoMouseWheel(AShift: TShiftState; AWheelDelta: Integer; AMousePos: TPoint): Boolean;
+begin
+  Result := inherited DoMouseWheel(AShift, AWheelDelta, AMousePos);
+  if Result or not FInteractive or (Bars.Count = 0) then
+  begin
+    Exit;
+  end;
+
+  var LAt := ScreenToClient(AMousePos);
+  if ssShift in AShift then
+  begin
+    FScene.Pan(-Sign(AWheelDelta) * FScene.VisibleCount / 10);
+  end
+  else
+  begin
+    FScene.Zoom(LogicalOf(LAt.X, LAt.Y).X, if AWheelDelta > 0 then WHEEL_FACTOR else 1 / WHEEL_FACTOR);
+  end;
+
+  ViewChanged;
+  Result := True;
+end;
+
+procedure TStockChart.KeyDown(var AKey: Word; AShift: TShiftState);
+begin
+  inherited;
+  if not FInteractive then
+  begin
+    Exit;
+  end;
+
+  case AKey of
+    VK_LEFT, VK_RIGHT:
+      begin
+        var LStep := if ssCtrl in AShift then FScene.VisibleCount / 2 else 1;
+        FScene.Pan(if AKey = VK_LEFT then -LStep else LStep);
+        ViewChanged;
+      end;
+    VK_ADD, VK_OEM_PLUS:
+      ExecuteView(vwZoomIn);
+    VK_SUBTRACT, VK_OEM_MINUS:
+      ExecuteView(vwZoomOut);
+    VK_HOME:
+      begin
+        FScene.First := -0.5;
+        ViewChanged;
+      end;
+    VK_END:
+      begin
+        FScene.First := FScene.Shown.Count + 2.5 - FScene.VisibleCount;
+        ViewChanged;
+      end;
+    VK_DELETE:
+      DeleteSelected;
+    VK_ESCAPE:
+      begin
+        // 그만둘 것이 없으면 폼의 것이다(취소 단추)
+        if not FIsDrawing and (FScene.Selected = nil) then
+        begin
+          Exit;
+        end;
+
+        CancelDrawing;
+        Selected := nil;
+      end;
+  else
+    Exit;
+  end;
+
+  AKey := 0;
+end;
+{$ENDREGION}
+
+procedure TStockChart.DeleteSelected;
+begin
+  var LDrawing := FScene.Selected;
+  if (LDrawing = nil) or LDrawing.Locked then
+  begin
+    Exit;
+  end;
+
+  FScene.Selected := nil;
+  FMode := sdmNone;
+  Drawings.Remove(LDrawing);
+  Invalidate;
+end;
+
+function TStockChart.SettingsToJson: string;
+begin
+  Result := FScene.ToJson;
+end;
+
+procedure TStockChart.LoadSettings(const AJson: string);
+begin
+  CancelDrawing;
+  FMode := sdmNone;
+  FScene.LoadJson(AJson);
+  ViewChanged;
+end;
+
+{$REGION 'TStockChart — 속성'}
+function TStockChart.GetBars: TStockBars;
+begin
+  Result := FScene.Bars;
+end;
+
+function TStockChart.GetIndicators: TStockIndicatorManager;
+begin
+  Result := FScene.Indicators;
+end;
+
+function TStockChart.GetDrawings: TStockDrawings;
+begin
+  Result := FScene.Drawings;
+end;
+
+function TStockChart.GetSelected: TStockDrawing;
+begin
+  Result := FScene.Selected;
+end;
+
+procedure TStockChart.SetSelected(AValue: TStockDrawing);
+begin
+  FScene.Selected := AValue;
+  Invalidate;
+end;
+
+function TStockChart.GetKind: TStockChartKind;
+begin
+  Result := FScene.Kind;
+end;
+
+procedure TStockChart.SetKind(AValue: TStockChartKind);
+begin
+  FScene.Kind := AValue;
+  ViewChanged;
+end;
+
+function TStockChart.GetFrame: TStockTimeFrame;
+begin
+  Result := FScene.Frame;
+end;
+
+procedure TStockChart.SetFrame(AValue: TStockTimeFrame);
+begin
+  FScene.Frame := AValue;
+  ViewChanged;
+end;
+
+function TStockChart.GetFrameCount: Integer;
+begin
+  Result := FScene.FrameCount;
+end;
+
+procedure TStockChart.SetFrameCount(AValue: Integer);
+begin
+  FScene.FrameCount := AValue;
+  ViewChanged;
+end;
+
+function TStockChart.GetLogScale: Boolean;
+begin
+  Result := FScene.IsLog;
+end;
+
+procedure TStockChart.SetLogScale(AValue: Boolean);
+begin
+  FScene.IsLog := AValue;
+  Invalidate;
+end;
+
+function TStockChart.GetShowVolume: Boolean;
+begin
+  Result := FScene.ShowVolume;
+end;
+
+procedure TStockChart.SetShowVolume(AValue: Boolean);
+begin
+  FScene.ShowVolume := AValue;
+  Invalidate;
+end;
+
+function TStockChart.GetBoxSize: Double;
+begin
+  Result := FScene.BoxSize;
+end;
+
+procedure TStockChart.SetBoxSize(AValue: Double);
+begin
+  FScene.BoxSize := AValue;
+  Invalidate;
+end;
+
+function TStockChart.IsBoxSizeStored: Boolean;
+begin
+  Result := FScene.BoxSize > 0;
+end;
+
+function TStockChart.GetPriceFormat: string;
+begin
+  Result := FScene.PriceFormat;
+end;
+
+procedure TStockChart.SetPriceFormat(const AValue: string);
+begin
+  FScene.PriceFormat := AValue;
+  Invalidate;
+end;
+
+function TStockChart.GetColors: TStockColors;
+begin
+  Result := FScene.Colors;
+end;
+
+procedure TStockChart.SetColors(const AValue: TStockColors);
+begin
+  FThemeColors := False;
+  FScene.Colors := AValue;
+  Invalidate;
+end;
+
+function TStockChart.GetBarStyle: TStockBarStyle;
+begin
+  Result := FScene.BarStyle;
+end;
+
+procedure TStockChart.SetBarStyle(const AValue: TStockBarStyle);
+begin
+  FScene.BarStyle := AValue;
+  Invalidate;
+end;
+
+procedure TStockChart.SetIndicatorList(AValue: TStrings);
+begin
+  FIndicatorList.Assign(AValue);
+end;
+
+procedure TStockChart.SetShowCrosshair(AValue: Boolean);
+begin
+  FShowCrosshair := AValue;
+  if not AValue then
+  begin
+    ShowCross(FLastAt, False);
+  end;
+end;
+
+procedure TStockChart.SetThemeColors(AValue: Boolean);
+begin
+  FThemeColors := AValue;
+  TakeThemeColors;
+  Invalidate;
+end;
+{$ENDREGION}
+
+{$REGION 'TStockChart — 파일과 클립보드'}
+{ 십자선과 고른 표시 없이 그린다 }
+procedure TStockChart.PaintStill(const ACanvas: TCanvasBase);
+begin
+  var LCross := FScene.Cross;
+  var LSelected := FScene.Selected;
+  FScene.Cross := Default(TStockCross);
+  FScene.Selected := nil;
+  try
+    FScene.Render(ACanvas, TRectF.Create(0, 0, ClientWidth * 96 / CurrentPPI, ClientHeight * 96 / CurrentPPI));
+  finally
+    FScene.Cross := LCross;
+    FScene.Selected := LSelected;
+  end;
+end;
+
+function TStockChart.StillBitmap(AScale: Single): TD2DBitmapCanvas;
+begin
+  Result := TD2DBitmapCanvas.Create(Max(1, Round(ClientWidth * AScale)), Max(1, Round(ClientHeight * AScale)),
+    CurrentPPI * AScale);
+  try
+    Result.BeginDraw;
+    try
+      PaintStill(Result);
+    finally
+      Result.EndDraw;
+    end;
+  except
+    Result.Free;
+    raise;
+  end;
+end;
+
+procedure TStockChart.SaveToPng(const AFileName: string; AScale: Single);
+begin
+  var LBitmap := StillBitmap(AScale);
+  try
+    LBitmap.SaveToPng(AFileName);
+  finally
+    LBitmap.Free;
+  end;
+end;
+
+procedure TStockChart.SaveToSvg(const AFileName: string);
+begin
+  var LSvg := TSvgCanvas.Create(MulDiv(ClientWidth, 96, CurrentPPI), MulDiv(ClientHeight, 96, CurrentPPI));
+  try
+    LSvg.BeginDraw;
+    try
+      PaintStill(LSvg);
+    finally
+      LSvg.EndDraw;
+    end;
+
+    LSvg.SaveToFile(AFileName);
+  finally
+    LSvg.Free;
+  end;
+end;
+
+procedure TStockChart.CopyToClipboard(AScale: Single);
+begin
+  var LStill := StillBitmap(AScale);
+  try
+    var LBitmap := Vcl.Graphics.TBitmap.Create;
+    try
+      LBitmap.PixelFormat := pf32bit;
+      LBitmap.SetSize(LStill.BitmapWidth, LStill.BitmapHeight);
+      LStill.BlitToDC(LBitmap.Canvas.Handle);
+      Vcl.Clipbrd.Clipboard.Assign(LBitmap);
+    finally
+      LBitmap.Free;
+    end;
+  finally
+    LStill.Free;
+  end;
+end;
+
+function TStockChart.CanExport(AFormat: TExportFormat): Boolean;
+begin
+  Result := (Bars.Count > 0) and (AFormat in [exPng, exSvg]);
+end;
+
+procedure TStockChart.ExportFile(AFormat: TExportFormat; const AFileName: string);
+begin
+  case AFormat of
+    exPng: SaveToPng(AFileName);
+    exSvg: SaveToSvg(AFileName);
+  end;
+end;
+{$ENDREGION}
+
+{$REGION 'TStockChart — 명령'}
+function TStockChart.CanView(ACommand: TViewCommand): Boolean;
+begin
+  Result := (Bars.Count > 0) and (ACommand in [vwZoomIn, vwZoomOut, vwZoomReset, vwZoomFit]);
+end;
+
+procedure TStockChart.ExecuteView(ACommand: TViewCommand);
+begin
+  case ACommand of
+    vwZoomIn, vwZoomOut:
+      begin
+        // 오른쪽 끝(최근)을 붙잡는다
+        var LFactor := if ACommand = vwZoomIn then WHEEL_FACTOR else 1 / WHEEL_FACTOR;
+        FScene.Zoom(MaxInt, LFactor);
+      end;
+    vwZoomReset:
+      FScene.ShowLast(100);
+    vwZoomFit:
+      FScene.ShowLast(0);
+  else
+    Exit;
+  end;
+
+  ViewChanged;
+end;
+
+function TStockChart.CanCut: Boolean;
+begin
+  Result := False;
+end;
+
+function TStockChart.CanCopy: Boolean;
+begin
+  Result := Bars.Count > 0;
+end;
+
+function TStockChart.CanPaste: Boolean;
+begin
+  Result := False;
+end;
+
+function TStockChart.CanDelete: Boolean;
+begin
+  Result := (Selected <> nil) and not Selected.Locked;
+end;
+
+function TStockChart.CanSelectAll: Boolean;
+begin
+  Result := False;
+end;
+
+procedure TStockChart.EditCut;
+begin
+end;
+
+procedure TStockChart.EditCopy;
+begin
+  CopyToClipboard;
+end;
+
+procedure TStockChart.EditPaste;
+begin
+end;
+
+procedure TStockChart.EditDelete;
+begin
+  DeleteSelected;
+end;
+
+procedure TStockChart.EditSelectAll;
+begin
+end;
+{$ENDREGION}
+
+{$REGION 'TStockChart — IAccessibleControl'}
+function TStockChart.UIARole: TUIARole;
+begin
+  Result := urImage;
+end;
+
+function TStockChart.UIAName: string;
+begin
+  Result := if Hint.Trim <> '' then Hint else SStockChartName;
+end;
+
+function TStockChart.UIAValue: string;
+begin
+  if Bars.Count = 0 then
+  begin
+    Exit('');
+  end;
+
+  var LBar := Bars[Bars.Count - 1];
+  Result := Format(SStockLastBarFmt, [DateToStr(StockDate(LBar.Time)), FloatToStr(LBar.Open), FloatToStr(LBar.High),
+    FloatToStr(LBar.Low), FloatToStr(LBar.Close)]);
+end;
+
+function TStockChart.UIAPatterns: TUIAPatterns;
+begin
+  Result := [];
+end;
+
+function TStockChart.UIAEnabled: Boolean;
+begin
+  Result := Enabled;
+end;
+
+procedure TStockChart.UIAInvoke;
+begin
+end;
+
+function TStockChart.UIAToggleState: TUIAToggle;
+begin
+  Result := Default(TUIAToggle);
+end;
+
+procedure TStockChart.UIAToggle;
+begin
+end;
+
+function TStockChart.UIAReadOnly: Boolean;
+begin
+  Result := True;
+end;
+
+procedure TStockChart.UIASetValue(const AValue: string);
+begin
+end;
+
+function TStockChart.UIAElements: TUIAElements;
+begin
+  Result := nil;
+end;
+
+procedure TStockChart.UIAElementInvoke(const AId: Integer);
+begin
+end;
+
+procedure TStockChart.UIAElementSelect(const AId: Integer);
+begin
+end;
+
+procedure TStockChart.UIAElementExpand(const AId: Integer; AExpand: Boolean);
+begin
+end;
+
+function TStockChart.UIASelected: Boolean;
+begin
+  Result := False;
+end;
+
+procedure TStockChart.UIASelectSelf;
+begin
+end;
+
+procedure TStockChart.UIAElementToggle(const AId: Integer);
+begin
+end;
+
+function TStockChart.UIARange: TUIARange;
+begin
+  Result := Default(TUIARange);
+end;
+
+procedure TStockChart.UIARangeSetValue(const AValue: Double);
+begin
+end;
+
+function TStockChart.UIAExpanded: Boolean;
+begin
+  Result := False;
+end;
+
+procedure TStockChart.UIAExpandSelf(const AExpand: Boolean);
+begin
+end;
+{$ENDREGION}
+{$ENDREGION}
+
+initialization
+  StockChartResStrings[0].Res := @SStockChartName; StockChartResStrings[0].Name := 'SStockChartName';
+  StockChartResStrings[1].Res := @SStockLastBarFmt; StockChartResStrings[1].Name := 'SStockLastBarFmt';
+  RegisterLangStrings('Vcl.StockChart', StockChartResStrings);
+  { 폼 파일의 클래스 이름으로 찾는다(GetClass) }
+  RegisterClasses([TStockChart]);
+
+finalization
+  UnregisterLangStrings(StockChartResStrings);
+
+end.

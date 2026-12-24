@@ -1,0 +1,15 @@
+program ChartStock;
+
+
+{ The stock chart's package (vclstock): the bars of longer periods, the indicators, the picture, the drawing tools, and
+  the control's mouse and keys. With a folder as LUMI_STOCK_PICTURES the pictures are written there too. }
+
+{$APPTYPE CONSOLE}
+
+uses
+  LumiTests,
+  StockChartTests;
+
+begin
+  RunTests;
+end.
