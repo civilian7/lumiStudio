@@ -77,7 +77,7 @@
     "GetFileVersionInfoSizeA", "GetFileVersionInfoA", "GetFileVersionInfoSizeW", "GetFileVersionInfoW",
     "VerQueryValueW", "VS_FIXEDFILEINFO", "FINDEX_INFO_LEVELS",
     "CharLowerA", "CharLowerBuffA", "CharUpperA", "CharUpperBuffA", "CompareStringA", "CreateFileA",
-    "GetFileAttributesA", "GetTempFileNameA", "GetWindowsDirectoryA", "GetEnvironmentStrings",
+    "GetFileAttributesA", "GetTempFileNameA", "GetWindowsDirectoryA",
     "FreeEnvironmentStringsA", "GetDateFormatA", "EnumCalendarInfoA", "CreateMutexA", "CreateSemaphoreA",
     "OpenMutexA", "OpenSemaphoreA", "MessageBeep", "WNetGetUniversalNameW", "FormatMessageW",
     "PeekMessageW", "FlushInstructionCache",
@@ -86,7 +86,8 @@
     "UNIVERSAL_NAME_INFOW", "GetTimeZoneInformation", "GetDynamicTimeZoneInformation", "GetVersionExW",
     "OSVERSIONINFOW", "GetModuleFileNameW", "GetModuleHandleW", "DeviceIoControl", "GetDiskFreeSpaceW", "GetLocaleInfoA", "GetLocaleInfoW", "CPINFO", "GetCPInfo", "STARTUPINFOW", "PROCESS_INFORMATION", "OutputDebugStringW"
   ],
-  "exclude": [],
+  // the ANSI ones without an A: the names are the W ones' ("unsuffixed"; the RTL declares the function it calls itself)
+  "exclude": [ "PROCESSENTRY32", "MODULEENTRY32", "GetEnvironmentStrings" ],
   // SDK macros (FAILED, LOWORD, MAKELPARAM, ...): written by hand, shipped with the generated units
   "handWritten": [ "tools/win32gen/Win32.Macros.pas" ],
   // Delphi's names (the SDK's UNICODE macros: SendMessage, WNDCLASSEX; T/P names: TWndClassEx), for the
@@ -101,6 +102,22 @@
   "delphiSkipScanExclude": [ "source/net/Net.Winsock2.pas" ],
   "delphiKeep": [ "PSecurityAttributes", "TSecurityAttributes" ],
   // Delphi's names from C structure tags, which no rule gives: stem -> structure (T and P names)
+  // names that mean the W form though no A form says so (the SDK's "#ifdef UNICODE #define X XW"). Not here: dbghelp.h's
+  // (SymFromName, SYMBOL_INFO are ANSI unless DBGHELP_TRANSLATE_TCHAR), getaddrinfo (Pascal ignores case: the ANSI
+  // function, as Delphi has it), StrCat (System.SysUtils'), SOUNDSENTRY (the function SoundSentry), PVALUE (another type)
+  "unsuffixed": [
+    "PROCESSENTRY32", "MODULEENTRY32", "Process32First", "Process32Next", "Module32First", "Module32Next", "GetEnvironmentStrings",
+    "StrCmp", "StrCmpI", "StrCpy", "StrCpyN", "SHRegGetInt", "UrlFixup", "SHEnumerateUnreadMailAccounts", "SHGetUnreadMailCount", "SHSetUnreadMailCount",
+    "SHOpenPropSheet", "SHCreateFileExtractIcon", "SHStartNetConnectionDialog", "InetPton", "InetNtop", "FreeAddrInfoEx", "SetComputerNameEx2", "XcvData",
+    "ACMFILTERCHOOSEHOOKPROC", "ACMFILTERENUMCB", "ACMFILTERTAGENUMCB", "ACMFORMATCHOOSEHOOKPROC", "ACMFORMATENUMCB", "ACMFORMATTAGENUMCB",
+    "PACMDRIVERDETAILS", "PACMFILTERCHOOSE", "PACMFILTERDETAILS", "PACMFILTERTAGDETAILS", "PACMFORMATCHOOSE", "PACMFORMATTAGDETAILS",
+    "CALINFO_ENUMPROC", "CALINFO_ENUMPROCEX", "CODEPAGE_ENUMPROC", "DATEFMT_ENUMPROC", "DATEFMT_ENUMPROCEX", "LANGGROUPLOCALE_ENUMPROC", "LANGUAGEGROUP_ENUMPROC", "LOCALE_ENUMPROC", "TIMEFMT_ENUMPROC", "UILANGUAGE_ENUMPROC",
+    "CBEN_GETDISPINFO", "SB_GETTIPTEXT", "SB_SETTIPTEXT", "SHARD_PATH", "EDITWORDBREAKPROC", "PROPENUMPROC", "PROPENUMPROCEX",
+    "ENUMRESLANGPROC", "ENUMRESNAMEPROC", "ENUMRESTYPEPROC", "PGET_MODULE_HANDLE_EX", "FONTENUMPROC", "PENUM_PAGE_FILE_CALLBACK", "REGISTERWORDENUMPROC",
+    "ICopyHook", "INewShortcutHook", "IExtractIcon", "IShellLink", "IUniformResourceLocator", "IOleUILinkContainer", "IOleUILinkInfo", "IOleUIObjInfo",
+    "POLEUIBUSY", "POLEUICHANGEICON", "POLEUICHANGESOURCE", "POLEUICONVERT", "POLEUIEDITLINKS", "POLEUIINSERTOBJECT", "POLEUIPASTESPECIAL",
+    "LPFNCCINFO", "LPFNCCSIZETOTEXT", "LPFNCCSTYLE", "LPFNPSPCALLBACK", "LPOCNCONNPROC", "LPSERVICE_MAIN_FUNCTION", "SERVICE_MAIN_FUNCTION"
+  ],
   "delphiNames": { "DeviceModeW": "DEVMODEW", "DeviceMode": "DEVMODEW" },
   // Delphi's field names where its headers renamed the SDK's (a property each)
   "fieldAliases": { "NOTIFYICONDATAW": { "Wnd": "hWnd" },

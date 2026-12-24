@@ -1,0 +1,15 @@
+program Win32NamesTest;
+
+{ The Win32 names without a W, where the SDK has no A form that says so: they mean the W ones, as in Delphi. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  Win32NamesTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.

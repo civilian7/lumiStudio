@@ -192,7 +192,6 @@ const
 
 function SetEnvironmentStringsW(NewEnvironment: PWSTR): BOOL; overload; stdcall; external 'kernel32.dll' name 'SetEnvironmentStringsW';
 function GetCommandLineW: PWSTR; overload; stdcall; external 'kernel32.dll' name 'GetCommandLineW';
-function GetEnvironmentStrings: PSTR; overload; stdcall; external 'kernel32.dll' name 'GetEnvironmentStrings';
 function GetEnvironmentStringsW: PWSTR; overload; stdcall; external 'kernel32.dll' name 'GetEnvironmentStringsW';
 function FreeEnvironmentStringsA(penv: PSTR): BOOL; overload; stdcall; external 'kernel32.dll' name 'FreeEnvironmentStringsA';
 function FreeEnvironmentStringsW(penv: PWSTR): BOOL; overload; stdcall; external 'kernel32.dll' name 'FreeEnvironmentStringsW';

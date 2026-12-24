@@ -39,18 +39,6 @@ type
     th32HeapID: NativeUInt;
     dwFlags: Cardinal;
   end;
-  MODULEENTRY32 = record
-    dwSize: Cardinal;
-    th32ModuleID: Cardinal;
-    th32ProcessID: Cardinal;
-    GlblcntUsage: Cardinal;
-    ProccntUsage: Cardinal;
-    modBaseAddr: PByte;
-    modBaseSize: Cardinal;
-    hModule: HMODULE;
-    szModule: array[0..255] of AnsiChar;
-    szExePath: array[0..259] of AnsiChar;
-  end;
   MODULEENTRY32W = record
     dwSize: Cardinal;
     th32ModuleID: Cardinal;
@@ -62,18 +50,6 @@ type
     hModule: HMODULE;
     szModule: array[0..255] of WideChar;
     szExePath: array[0..259] of WideChar;
-  end;
-  PROCESSENTRY32 = record
-    dwSize: Cardinal;
-    cntUsage: Cardinal;
-    th32ProcessID: Cardinal;
-    th32DefaultHeapID: NativeUInt;
-    th32ModuleID: Cardinal;
-    cntThreads: Cardinal;
-    th32ParentProcessID: Cardinal;
-    pcPriClassBase: Integer;
-    dwFlags: Cardinal;
-    szExeFile: array[0..259] of AnsiChar;
   end;
   PROCESSENTRY32W = record
     dwSize: Cardinal;
