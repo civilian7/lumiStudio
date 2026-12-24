@@ -743,6 +743,9 @@ type
     /// </summary>
     procedure RequeryDetail;
   protected
+    /// <summary>실패한 문장이 트랜잭션 전체를 깨는 엔진인지(PostgreSQL): 건너뛸 수 있는 반영은 행마다 savepoint 로 감싼다.</summary>
+    function  GuardsDeltaRows: Boolean; virtual;
+
     /// <summary>
     ///   즉시 모드 write-through 훅. 엔진이 행을 변형하기 직전에 호출되며, 대응 델타를
     ///   구성해 즉시 <c>ExecuteOneDelta</c>(INSERT/UPDATE/DELETE)로 발사한다. 실패 시
@@ -4136,6 +4139,11 @@ begin
   end;
 end;
 
+function TCustomQuery.GuardsDeltaRows: Boolean;
+begin
+  Result := FConnection.Driver = dbPostgreSQL;
+end;
+
 function TCustomQuery.ApplyDeltaRecords(const ADelta: TDeltaRecords; AMaxErrors: Integer; AAllowLocalRevert: Boolean): Integer;
 var
   LConn: IDatabaseConnection;
@@ -4191,7 +4199,7 @@ begin
 
   // FApplying 로 감싸 내부 조작(RevertDeltaLocal 등)이 write-through 훅(DoImmediateFlush)을
   //   재진입하지 않게 한다. try/finally 로 예외/Exit 경로에서도 반드시 해제.
-  var LDeltaSavepoints := (FConnection.Driver = dbPostgreSQL) and (Assigned(FOnReconcileError) or (AMaxErrors >= 0));
+  var LDeltaSavepoints := GuardsDeltaRows and (Assigned(FOnReconcileError) or (AMaxErrors >= 0));
   FApplying := True;
   try
     if LOwnTx then
