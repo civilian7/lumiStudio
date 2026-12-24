@@ -105,6 +105,7 @@ implementation
 
 {$REGION 'uses'}
 uses
+  System.Lang,
   System.Variants,
   System.Math,
   System.DateUtils,
@@ -211,7 +212,7 @@ begin
     var Number: Double;
     if TryStrToFloat(Trim(VarToStr(AValue)), Number, TFormatSettings.Invariant) then
       Exit(Number);
-    raise EReportExpression.CreateFmt(SReportExprNotNumber, [VarToStr(AValue)]);
+    raise EReportExpression.CreateFmt(SRes(@SReportExprNotNumber), [VarToStr(AValue)]);
   end;
 
   if VarType(AValue) = varBoolean then
@@ -508,7 +509,7 @@ function TReportScope.Aggregate(ANode: TReportNode; AKind: TReportAggregate; AAr
   const ARange: string): Variant;
 begin
   Result := Null;
-  raise EReportExpression.Create(SReportExprAggregate);
+  raise EReportExpression.Create(SRes(@SReportExprAggregate));
 end;
 {$ENDREGION}
 
@@ -581,7 +582,7 @@ begin
 
     rnName:
       if not AScope.FindValue(Word, Result) then
-        raise EReportExpression.CreateFmt(SReportExprUnknownName, [Word]);
+        raise EReportExpression.CreateFmt(SRes(@SReportExprUnknownName), [Word]);
 
     rnUnary:
       begin
@@ -655,8 +656,8 @@ end;
 procedure TExpressionParser.Fail;
 begin
   if FKind = tkEnd then
-    raise EReportExpression.CreateFmt(SReportExprEnd, [FSource]);
-  raise EReportExpression.CreateFmt(SReportExprUnexpected, [FTokenStart, FWord, FSource]);
+    raise EReportExpression.CreateFmt(SRes(@SReportExprEnd), [FSource]);
+  raise EReportExpression.CreateFmt(SRes(@SReportExprUnexpected), [FTokenStart, FWord, FSource]);
 end;
 
 procedure TExpressionParser.NextToken;
@@ -990,7 +991,7 @@ begin
     NeedFunctions;
     var Entry: TFunctionEntry;
     if (Result.Kind = rnCall) and not Functions.TryGetValue(Result.Word, Entry) then
-      raise EReportExpression.CreateFmt(SReportExprUnknownFunction, [AName]);
+      raise EReportExpression.CreateFmt(SRes(@SReportExprUnknownFunction), [AName]);
 
     Expect('(');
     if not IsSymbol(')') then
@@ -1011,10 +1012,10 @@ begin
     if Result.Kind = rnAggregate then
     begin
       if (Result.Children.Count = 0) and (Result.AggregateKind <> raCount) then
-        raise EReportExpression.CreateFmt(SReportExprArguments, [Result.Word]);
+        raise EReportExpression.CreateFmt(SRes(@SReportExprArguments), [Result.Word]);
     end
     else if (Result.Children.Count < Entry.MinArguments) or (Result.Children.Count > Entry.MaxArguments) then
-      raise EReportExpression.CreateFmt(SReportExprArguments, [Result.Word]);
+      raise EReportExpression.CreateFmt(SRes(@SReportExprArguments), [Result.Word]);
   except
     Result.Free;
     raise;
@@ -1092,7 +1093,7 @@ begin
       end;
     end;
     if Closing = 0 then
-      raise EReportExpression.CreateFmt(SReportExprBracket, [ASource]);
+      raise EReportExpression.CreateFmt(SRes(@SReportExprBracket), [ASource]);
 
     if Literal <> '' then
     begin

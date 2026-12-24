@@ -80,6 +80,7 @@ implementation
 
 {$REGION 'uses'}
 uses
+  System.Lang,
   System.Variants,
   System.NetEncoding;
 {$ENDREGION}
@@ -433,7 +434,7 @@ begin
       ReadArray('data', TJsonArray(Root), nil, -1);
     end
     else
-      raise EReportData.Create(SReportJsonRoot);
+      raise EReportData.Create(SRes(@SReportJsonRoot));
   finally
     Root.Free;
   end;

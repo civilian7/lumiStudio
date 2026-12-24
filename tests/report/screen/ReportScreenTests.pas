@@ -12,6 +12,7 @@ uses
   System.Math,
   System.IOUtils,
   System.Variants,
+  System.Lang,
   Winapi.Windows,
   Winapi.Messages,
   fpcunit,
@@ -127,6 +128,7 @@ type
     procedure Keys_Turn;
     procedure FreedReport_LeavesThePages;
     procedure Export_WritesThePages;
+    procedure Language_ChangesTheHints;
     procedure WithoutTheBar_AllIsPages;
     procedure Stream_KeepsTheProperties;
     procedure PictureOfTheViewer;
@@ -979,6 +981,36 @@ begin
   FViewer.ExportPdf(FileName);
   Chk.Contains(TEncoding.ANSI.GetString(TFile.ReadAllBytes(FileName)), '/Count 8', 'every page');
   System.SysUtils.DeleteFile(FileName);
+end;
+
+procedure TReportViewerTests.Language_ChangesTheHints;
+begin
+  { the platform's texts, from out\tests\report\screen }
+  var Folder := TPath.GetFullPath(TPath.Combine(ExtractFilePath(ParamStr(0)), '..\..\..\..\source\vcl\lang'));
+  TLang.Instance.AddFolder(Folder);
+  try
+    TLang.Instance.Change('en');
+    var Viewer := TReportViewer.Create(FForm);
+    Viewer.Parent := FForm;
+    Chk.AreEqual('Print', Viewer.ToolBar.Items[0].Hint, 'the viewer');
+    var Designer := TReportDesignerForm.CreateNew(nil);
+    try
+      Chk.AreEqual('Report Designer', Designer.Caption, 'the designer');
+    finally
+      Designer.Free;
+    end;
+    FReport.Template.Text := '{"report":1,"bands":[{"type":"data","table":"nowhere","height":5}]}';
+    try
+      FReport.Prepare.Free;
+      Chk.IsTrue(False, 'a table that is not there');
+    except
+      on Error: EReportEngine do
+        Chk.Contains(Error.Message, 'The report data has no table', 'the engine');
+    end;
+  finally
+    TLang.Instance.Change('ko');
+    TLang.Instance.RemoveFolder(Folder);
+  end;
 end;
 
 procedure TReportViewerTests.WithoutTheBar_AllIsPages;

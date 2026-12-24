@@ -137,6 +137,7 @@ implementation
 
 {$REGION 'uses'}
 uses
+  System.Lang,
   System.Variants,
   System.Math,
   System.TypInfo,
@@ -170,7 +171,7 @@ begin
   var Ordinal := GetEnumValue(TypeInfo(TBarcodeSymbology), 'bcs' + ASymbology);
   if Ordinal < 0 then
   begin
-    Result.Error := Format(SReportNoSymbology, [ASymbology]);
+    Result.Error := SRes(@SReportNoSymbology, [ASymbology]);
     Exit;
   end;
 
@@ -530,7 +531,7 @@ end;
 
 function TPdfExportFilter.Caption: string;
 begin
-  Result := SReportPdfCaption;
+  Result := SRes(@SReportPdfCaption);
 end;
 
 function TPdfExportFilter.Extension: string;
@@ -540,7 +541,7 @@ end;
 
 function TPdfExportFilter.DialogFilter: string;
 begin
-  Result := SReportPdfFilter;
+  Result := SRes(@SReportPdfFilter);
 end;
 
 function TPdfExportFilter.Execute(const AContext: TPrintExportContext): Integer;
@@ -713,7 +714,7 @@ begin
       { beside the program, unless it says where }
       Result.LoadFromFile(TPath.Combine(ExtractFilePath(ParamStr(0)), FFileName))
     else
-      raise EReportTemplate.CreateFmt(SReportNoTemplate, [Name]);
+      raise EReportTemplate.CreateFmt(SRes(@SReportNoTemplate), [Name]);
   except
     Result.Free;
     raise;

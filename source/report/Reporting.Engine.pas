@@ -223,6 +223,7 @@ implementation
 
 {$REGION 'uses'}
 uses
+  System.Lang,
   System.Variants,
   System.Math,
   System.IOUtils,
@@ -470,7 +471,7 @@ function TReportEngine.TableOf(const ACaption: string): TReportTable;
 begin
   Result := FData.FindTable(ACaption);
   if Result = nil then
-    raise EReportEngine.CreateFmt(SReportNoSuchTable, [ACaption]);
+    raise EReportEngine.CreateFmt(SRes(@SReportNoSuchTable), [ACaption]);
 end;
 
 function TReportEngine.LinkedRows(ABand: TReportBand; ATable: TReportTable; const ALink: string): TArray<Integer>;
@@ -489,7 +490,7 @@ begin
       begin
         var Column := ATable.ColumnOf(Trim(Pair.Split(['='])[0]));
         if Column < 0 then
-          raise EReportEngine.CreateFmt(SReportNoSuchTable, [ATable.Caption + '.' + Trim(Pair.Split(['='])[0])]);
+          raise EReportEngine.CreateFmt(SRes(@SReportNoSuchTable), [ATable.Caption + '.' + Trim(Pair.Split(['='])[0])]);
         Key := Key + FormatReportValue(ATable[I, Column], '') + #1;
       end;
       var Rows: TList<Integer>;
@@ -921,7 +922,7 @@ begin
       if SameText(AContext.Groups[I].Header.Name, ARange) then
         Level := I;
     if Level < 0 then
-      raise EReportEngine.CreateFmt(SReportNoSuchRange, [ARange]);
+      raise EReportEngine.CreateFmt(SRes(@SReportNoSuchRange), [ARange]);
   end;
 
   if Level >= 0 then
@@ -1280,7 +1281,7 @@ begin
       Bytes := TFile.ReadAllBytes(TPath.Combine(FDocument.BaseFolder, AItem.FileName));
   except
     on Error: Exception do
-      FPages.Warnings.Add(Format(SReportImageBad, [Error.Message]));
+      FPages.Warnings.Add(SRes(@SReportImageBad, [Error.Message]));
   end;
   if Bytes = nil then
     Exit;
@@ -1288,7 +1289,7 @@ begin
   var PixelWidth, PixelHeight: Integer;
   if not ReportImageSize(Bytes, PixelWidth, PixelHeight) then
   begin
-    FPages.Warnings.Add(Format(SReportImageBad, [AItem.Name]));
+    FPages.Warnings.Add(SRes(@SReportImageBad, [AItem.Name]));
     Exit;
   end;
 
@@ -1321,7 +1322,7 @@ begin
     Exit;
   if not Assigned(ReportBarcodeEncoder) then
   begin
-    FPages.Warnings.Add(SReportNoBarcodes);
+    FPages.Warnings.Add(SRes(@SReportNoBarcodes));
     Exit;
   end;
 
@@ -1330,7 +1331,7 @@ begin
   begin
     if FDesigning then
       AddCaption(AImage, AItem, ABounds, AItem.Symbology);
-    FPages.Warnings.Add(Format(SReportItemError, [AItem.Name, Code.Error]));
+    FPages.Warnings.Add(SRes(@SReportItemError, [AItem.Name, Code.Error]));
     Exit;
   end;
 
@@ -1750,7 +1751,7 @@ begin
         end;
       except
         on Error: Exception do
-          raise EReportEngine.CreateFmt(SReportItemError, [if Item.Name <> '' then Item.Name else
+          raise EReportEngine.CreateFmt(SRes(@SReportItemError), [if Item.Name <> '' then Item.Name else
             BandKindName(ABand.Kind), Error.Message]);
       end;
 
@@ -1974,7 +1975,7 @@ begin
     end;
   FTop := FRow;
   if FBottom - FTop < 1 then
-    raise EReportEngine.Create(SReportNoRoom);
+    raise EReportEngine.Create(SRes(@SReportNoRoom));
 end;
 
 procedure TReportEngine.EndPage;
@@ -2043,7 +2044,7 @@ begin
   end;
   FTop := FRow;
   if FBottom - FTop < 1 then
-    raise EReportEngine.Create(SReportNoRoom);
+    raise EReportEngine.Create(SRes(@SReportNoRoom));
 end;
 
 procedure TReportEngine.NewPage;
@@ -2526,7 +2527,7 @@ begin
     end;
 
     for var Family in FPages.Fonts.Substituted do
-      FPages.Warnings.Add(Format(SReportFontReplaced, [Family, ReportFallbackFamily]));
+      FPages.Warnings.Add(SRes(@SReportFontReplaced, [Family, ReportFallbackFamily]));
     Result := FPages;
   except
     FreeAndNil(FPages);

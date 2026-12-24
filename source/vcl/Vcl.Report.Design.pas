@@ -24,6 +24,7 @@ implementation
 
 {$REGION 'uses'}
 uses
+  System.Lang,
   System.SysUtils,
   Vcl.MessageDialog,
   Vcl.Report,
@@ -41,7 +42,7 @@ end;
 
 function TReportComponentEditor.GetVerb(AIndex: Integer): string;
 begin
-  Result := if AIndex = 0 then SReportDesignVerb else SReportPreviewVerb;
+  Result := if AIndex = 0 then SRes(@SReportDesignVerb) else SRes(@SReportPreviewVerb);
 end;
 
 function TReportComponentEditor.GetVerbIcon(AIndex: Integer): string;

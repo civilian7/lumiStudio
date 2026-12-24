@@ -98,6 +98,7 @@ implementation
 
 {$REGION 'uses'}
 uses
+  System.Lang,
   System.Math,
   Winapi.Windows;
 {$ENDREGION}
@@ -527,7 +528,7 @@ begin
       { a Windows without the Korean font: any TrueType one it has }
       Tables := FSource.LoadTables('Arial', ABold, AItalic);
       if Tables = nil then
-        raise EReportFont.CreateFmt(SReportNoFont, [AFamily]);
+        raise EReportFont.CreateFmt(SRes(@SReportNoFont), [AFamily]);
       Result := TReportFace.Create('Arial', ABold, AItalic, Tables);
       FFaces.Add(Key, Result);
       Exit;

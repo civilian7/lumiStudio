@@ -208,6 +208,7 @@ implementation
 
 {$REGION 'uses'}
 uses
+  System.Lang,
   System.Math,
   System.IOUtils,
   System.Json,
@@ -286,17 +287,17 @@ const
 function BandCaption(AKind: TReportBandKind): string;
 begin
   case AKind of
-    rbTitle: Result := SBandTitle;
-    rbPageHeader: Result := SBandPageHeader;
-    rbPageFooter: Result := SBandPageFooter;
-    rbData: Result := SBandData;
-    rbDataHeader: Result := SBandDataHeader;
-    rbDataFooter: Result := SBandDataFooter;
-    rbGroupHeader: Result := SBandGroupHeader;
-    rbGroupFooter: Result := SBandGroupFooter;
-    rbSummary: Result := SBandSummary;
+    rbTitle: Result := SRes(@SBandTitle);
+    rbPageHeader: Result := SRes(@SBandPageHeader);
+    rbPageFooter: Result := SRes(@SBandPageFooter);
+    rbData: Result := SRes(@SBandData);
+    rbDataHeader: Result := SRes(@SBandDataHeader);
+    rbDataFooter: Result := SRes(@SBandDataFooter);
+    rbGroupHeader: Result := SRes(@SBandGroupHeader);
+    rbGroupFooter: Result := SRes(@SBandGroupFooter);
+    rbSummary: Result := SRes(@SBandSummary);
   else
-    Result := SBandBackground;
+    Result := SRes(@SBandBackground);
   end;
 end;
 
@@ -933,7 +934,7 @@ begin
       Item.Height := 1;
   end;
   if (Item is TReportTextItem) and (TReportTextItem(Item).Text = '') then
-    TReportTextItem(Item).Text := SDesignerText;
+    TReportTextItem(Item).Text := SRes(@SDesignerText);
   if Item is TReportBarcodeItem then
     TReportBarcodeItem(Item).Text := '1234567890';
   InsertClass := nil;
@@ -1123,7 +1124,7 @@ begin
     end;
     if AData.Values.Count > 0 then
     begin
-      var Node := ATree.AddNode(SDesignerValues);
+      var Node := ATree.AddNode(SRes(@SDesignerValues));
       var Names := AData.Values.Keys.ToArray;
       TArray.Sort<string>(Names);
       for var ValueName in Names do
@@ -1134,12 +1135,12 @@ begin
 
   if ADocument.Parameters.Count > 0 then
   begin
-    var Node := ATree.AddNode(SDesignerParameters);
+    var Node := ATree.AddNode(SRes(@SDesignerParameters));
     for var Parameter in ADocument.Parameters do
       AddFieldNode(Node, Parameter.Name, FieldExpression(Parameter.Name));
     Node.Expanded := True;
   end;
-  var SystemNode := ATree.AddNode(SDesignerSystem);
+  var SystemNode := ATree.AddNode(SRes(@SDesignerSystem));
   for var SystemName in ReportSystemNames do
     AddFieldNode(SystemNode, SystemName, SystemName);
   ATree.BuildFlatList;
@@ -1149,7 +1150,7 @@ constructor TReportTextDialog.CreateNew(AOwner: TComponent; ADummy: Integer);
 begin
   inherited CreateNew(AOwner, ADummy);
   ScaleForCurrentDPI;
-  Caption := SDesignerTextCaption;
+  Caption := SRes(@SDesignerTextCaption);
   Width := ScaleValue(560);
   Height := ScaleValue(420);
   Position := poScreenCenter;
@@ -1226,7 +1227,7 @@ procedure TReportDesignerForm.BuildControls;
   end;
 
 begin
-  Caption := SDesignerCaption;
+  Caption := SRes(@SDesignerCaption);
   Width := ScaleValue(1100);
   Height := ScaleValue(720);
   Position := poScreenCenter;
@@ -1238,8 +1239,8 @@ begin
   BuildToolBar;
   BuildMenu;
 
-  var LeftSide := Headed(Self, SDesignerData, alLeft, 220);
-  var StructurePanel := Headed(LeftSide, SDesignerStructure, alBottom, 260);
+  var LeftSide := Headed(Self, SRes(@SDesignerData), alLeft, 220);
+  var StructurePanel := Headed(LeftSide, SRes(@SDesignerStructure), alBottom, 260);
   var LeftSplitter := TSplitter.Create(Self);
   LeftSplitter.Parent := LeftSide;
   LeftSplitter.Align := alBottom;
@@ -1255,7 +1256,7 @@ begin
   Splitter.Parent := Self;
   Splitter.Align := alLeft;
 
-  var RightSide := Headed(Self, SDesignerProperties, alRight, 270);
+  var RightSide := Headed(Self, SRes(@SDesignerProperties), alRight, 270);
   FInspector := TObjectInspector.Create(Self);
   FInspector.Parent := RightSide;
   FInspector.Align := alClient;
@@ -1300,57 +1301,57 @@ begin
   Bar.Align := alTop;
   Bar.ShowHint := True;
 
-  Bar.AddButton('file-open', OpenFile).Hint := SDesignerOpen;
-  Bar.AddButton('file-saveas', SaveFile).Hint := SDesignerSave;
+  Bar.AddButton('file-open', OpenFile).Hint := SRes(@SDesignerOpen);
+  Bar.AddButton('file-saveas', SaveFile).Hint := SRes(@SDesignerSave);
   Bar.AddSeparator;
-  Bar.AddButton('undo', Undo).Hint := SDesignerUndo;
-  Bar.AddButton('redo', Redo).Hint := SDesignerRedo;
+  Bar.AddButton('undo', Undo).Hint := SRes(@SDesignerUndo);
+  Bar.AddButton('redo', Redo).Hint := SRes(@SDesignerRedo);
   Bar.AddSeparator;
-  Bar.AddButton('cut', CutSelected).Hint := SDesignerCut;
-  Bar.AddButton('copy', CopySelected).Hint := SDesignerCopy;
-  Bar.AddButton('paste', Paste).Hint := SDesignerPaste;
-  Bar.AddButton('trash', DeleteSelected).Hint := SDesignerDelete;
+  Bar.AddButton('cut', CutSelected).Hint := SRes(@SDesignerCut);
+  Bar.AddButton('copy', CopySelected).Hint := SRes(@SDesignerCopy);
+  Bar.AddButton('paste', Paste).Hint := SRes(@SDesignerPaste);
+  Bar.AddButton('trash', DeleteSelected).Hint := SRes(@SDesignerDelete);
   Bar.AddSeparator;
-  AddInsertButton(Bar, 'cursor', SDesignerPointer, nil);
-  AddInsertButton(Bar, 'field-text', SDesignerText, TReportTextItem);
-  AddInsertButton(Bar, 'line', SDesignerLine, TReportLineItem);
-  AddInsertButton(Bar, 'rect', SDesignerShape, TReportShapeItem);
-  AddInsertButton(Bar, 'image', SDesignerImage, TReportImageItem);
-  AddInsertButton(Bar, 'columns', SDesignerBarcode, TReportBarcodeItem);
-  AddInsertButton(Bar, 'field-checkbox', SDesignerCheck, TReportCheckItem);
-  AddInsertButton(Bar, 'table', SDesignerCrossTab, TReportCrossTabItem);
+  AddInsertButton(Bar, 'cursor', SRes(@SDesignerPointer), nil);
+  AddInsertButton(Bar, 'field-text', SRes(@SDesignerText), TReportTextItem);
+  AddInsertButton(Bar, 'line', SRes(@SDesignerLine), TReportLineItem);
+  AddInsertButton(Bar, 'rect', SRes(@SDesignerShape), TReportShapeItem);
+  AddInsertButton(Bar, 'image', SRes(@SDesignerImage), TReportImageItem);
+  AddInsertButton(Bar, 'columns', SRes(@SDesignerBarcode), TReportBarcodeItem);
+  AddInsertButton(Bar, 'field-checkbox', SRes(@SDesignerCheck), TReportCheckItem);
+  AddInsertButton(Bar, 'table', SRes(@SDesignerCrossTab), TReportCrossTabItem);
 
-  var Bands := Bar.AddDropdown(SDesignerBand);
+  var Bands := Bar.AddDropdown(SRes(@SDesignerBand));
   for var Kind := Low(TReportBandKind) to High(TReportBandKind) do
     AddBandChoice(Bands, BandCaption(Kind), Kind);
   Bar.AddSeparator;
 
-  Bar.AddButton('align-left', procedure begin AlignSelected(True, -1); end).Hint := SDesignerAlignLeft;
-  Bar.AddButton('align-center-h', procedure begin AlignSelected(True, 0); end).Hint := SDesignerAlignCenter;
-  Bar.AddButton('align-right', procedure begin AlignSelected(True, 1); end).Hint := SDesignerAlignRight;
-  Bar.AddButton('align-top', procedure begin AlignSelected(False, -1); end).Hint := SDesignerAlignTop;
-  Bar.AddButton('align-bottom', procedure begin AlignSelected(False, 1); end).Hint := SDesignerAlignBottom;
-  Bar.AddButton('same-width', procedure begin SameSize(True); end).Hint := SDesignerSameWidth;
-  Bar.AddButton('same-height', procedure begin SameSize(False); end).Hint := SDesignerSameHeight;
+  Bar.AddButton('align-left', procedure begin AlignSelected(True, -1); end).Hint := SRes(@SDesignerAlignLeft);
+  Bar.AddButton('align-center-h', procedure begin AlignSelected(True, 0); end).Hint := SRes(@SDesignerAlignCenter);
+  Bar.AddButton('align-right', procedure begin AlignSelected(True, 1); end).Hint := SRes(@SDesignerAlignRight);
+  Bar.AddButton('align-top', procedure begin AlignSelected(False, -1); end).Hint := SRes(@SDesignerAlignTop);
+  Bar.AddButton('align-bottom', procedure begin AlignSelected(False, 1); end).Hint := SRes(@SDesignerAlignBottom);
+  Bar.AddButton('same-width', procedure begin SameSize(True); end).Hint := SRes(@SDesignerSameWidth);
+  Bar.AddButton('same-height', procedure begin SameSize(False); end).Hint := SRes(@SDesignerSameHeight);
   Bar.AddSeparator;
-  Bar.AddButton('zoom-out', procedure begin FSurface.Zoom := FSurface.Zoom / 1.25; end).Hint := SDesignerZoomOut;
-  Bar.AddButton('zoom-in', procedure begin FSurface.Zoom := FSurface.Zoom * 1.25; end).Hint := SDesignerZoomIn;
+  Bar.AddButton('zoom-out', procedure begin FSurface.Zoom := FSurface.Zoom / 1.25; end).Hint := SRes(@SDesignerZoomOut);
+  Bar.AddButton('zoom-in', procedure begin FSurface.Zoom := FSurface.Zoom * 1.25; end).Hint := SRes(@SDesignerZoomIn);
   Bar.AddSeparator;
-  Bar.AddButton('check', CheckTemplate).Hint := SDesignerValidate;
-  Bar.AddButton('eye', PreviewTemplate).Hint := SDesignerPreview;
+  Bar.AddButton('check', CheckTemplate).Hint := SRes(@SDesignerValidate);
+  Bar.AddButton('eye', PreviewTemplate).Hint := SRes(@SDesignerPreview);
 end;
 
 procedure TReportDesignerForm.BuildMenu;
 begin
   FMenu := TPopupMenu.Create(Self);
-  FMenu.AddItem(SDesignerEdit, procedure(ASender: TObject) begin EditSelected; end);
+  FMenu.AddItem(SRes(@SDesignerEdit), procedure(ASender: TObject) begin EditSelected; end);
   FMenu.AddSeparator;
-  FMenu.AddItem(SDesignerCut, procedure(ASender: TObject) begin CutSelected; end, 'Ctrl+X', 'cut');
-  FMenu.AddItem(SDesignerCopy, procedure(ASender: TObject) begin CopySelected; end, 'Ctrl+C', 'copy');
-  FMenu.AddItem(SDesignerPaste, procedure(ASender: TObject) begin Paste; end, 'Ctrl+V', 'paste');
-  FMenu.AddItem(SDesignerDelete, procedure(ASender: TObject) begin DeleteSelected; end, 'Del', 'trash');
+  FMenu.AddItem(SRes(@SDesignerCut), procedure(ASender: TObject) begin CutSelected; end, 'Ctrl+X', 'cut');
+  FMenu.AddItem(SRes(@SDesignerCopy), procedure(ASender: TObject) begin CopySelected; end, 'Ctrl+C', 'copy');
+  FMenu.AddItem(SRes(@SDesignerPaste), procedure(ASender: TObject) begin Paste; end, 'Ctrl+V', 'paste');
+  FMenu.AddItem(SRes(@SDesignerDelete), procedure(ASender: TObject) begin DeleteSelected; end, 'Del', 'trash');
   FMenu.AddSeparator;
-  FMenu.AddItem(SDesignerSelectAll, procedure(ASender: TObject) begin SelectAll; end, 'Ctrl+A');
+  FMenu.AddItem(SRes(@SDesignerSelectAll), procedure(ASender: TObject) begin SelectAll; end, 'Ctrl+A');
 end;
 
 procedure TReportDesignerForm.SurfaceMenu(ASender: TObject; AMousePos: TPoint; var AHandled: Boolean);
@@ -1458,7 +1459,7 @@ begin
   FFilling := True;
   try
     FStructure.Clear;
-    var Root := FStructure.AddNode(SDesignerReport);
+    var Root := FStructure.AddNode(SRes(@SDesignerReport));
     Root.Data := FDocument;
     for var Band in FDocument.Bands do
       AddBandNode(Root, Band);
@@ -1904,7 +1905,7 @@ begin
   try
     FDocument.Validate(Issues, if FData.Tables.Count > 0 then FData else nil);
     if Issues.Count = 0 then
-      TMessageDialog.Info(SDesignerValid)
+      TMessageDialog.Info(SRes(@SDesignerValid))
     else
       TMessageDialog.Warning(Issues.ToText);
   finally
@@ -1937,7 +1938,7 @@ procedure TReportDesignerForm.OpenFile;
 begin
   var Dialog := TOpenDialog.Create(Self);
   try
-    Dialog.Filter := SDesignerFilter;
+    Dialog.Filter := SRes(@SDesignerFilter);
     if not Dialog.Execute then
       Exit;
     try
@@ -1966,7 +1967,7 @@ procedure TReportDesignerForm.SaveFile;
 begin
   var Dialog := TSaveDialog.Create(Self);
   try
-    Dialog.Filter := SDesignerFilter;
+    Dialog.Filter := SRes(@SDesignerFilter);
     Dialog.DefaultExt := Copy(ReportFileExtension, 2, MaxInt);
     if Dialog.Execute then
       FDocument.SaveToFile(Dialog.FileName);
@@ -2010,7 +2011,7 @@ begin
     Designer.Open(ATemplate, ALoader);
     repeat
       Result := Designer.ShowModal = mrOk;
-    until Result or not Designer.Changed or TMessageDialog.Confirm(SDesignerDiscard);
+    until Result or not Designer.Changed or TMessageDialog.Confirm(SRes(@SDesignerDiscard));
     if Result then
       ATemplate := Designer.TemplateText;
   finally

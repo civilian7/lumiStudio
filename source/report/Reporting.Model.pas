@@ -456,6 +456,7 @@ implementation
 
 {$REGION 'uses'}
 uses
+  System.Lang,
   System.TypInfo,
   System.Variants,
   System.Math,
@@ -809,9 +810,9 @@ begin
 
     var Prop := GetPropInfo(ClassType, Key);
     if Prop = nil then
-      AIssues.Report(APlace + '.' + Key, SReportUnknownProperty)
+      AIssues.Report(APlace + '.' + Key, SRes(@SReportUnknownProperty))
     else if not SetFromJson(Self, Prop, AObject.Items[I]) then
-      AIssues.Report(APlace + '.' + Key, SysUtils.Format(SReportBadValue, [Key]));
+      AIssues.Report(APlace + '.' + Key, SRes(@SReportBadValue, [Key]));
   end;
 end;
 
@@ -1054,7 +1055,7 @@ begin
     var Place := SysUtils.Format('%sbands[%d]', [if APlace = '' then '' else APlace + '.', I]);
     if ABands.Types[I] <> jdtObject then
     begin
-      AIssues.Report(Place, SysUtils.Format(SReportBadValue, ['bands']));
+      AIssues.Report(Place, SRes(@SReportBadValue, ['bands']));
       Continue;
     end;
 
@@ -1062,7 +1063,7 @@ begin
     var Ordinal := TextToEnum(TypeInfo(TReportBandKind), Source.S['type']);
     if Ordinal < 0 then
     begin
-      AIssues.Report(Place + '.type', SysUtils.Format(SReportUnknownType, [Source.S['type']]));
+      AIssues.Report(Place + '.type', SRes(@SReportUnknownType, [Source.S['type']]));
       Continue;
     end;
 
@@ -1086,7 +1087,7 @@ begin
       var Place := SysUtils.Format('%s.items[%d]', [APlace, I]);
       if Sources.Types[I] <> jdtObject then
       begin
-        AIssues.Report(Place, SysUtils.Format(SReportBadValue, ['items']));
+        AIssues.Report(Place, SRes(@SReportBadValue, ['items']));
         Continue;
       end;
 
@@ -1096,7 +1097,7 @@ begin
         if SameText(Candidate.TypeName, Source.S['type']) then
           ItemClass := Candidate;
       if ItemClass = nil then
-        AIssues.Report(Place + '.type', SysUtils.Format(SReportUnknownType, [Source.S['type']]))
+        AIssues.Report(Place + '.type', SRes(@SReportUnknownType, [Source.S['type']]))
       else
         AddItem(ItemClass).LoadFromJson(Source, Place, AIssues);
     end;
@@ -1191,12 +1192,12 @@ begin
   Clear;
   if not AObject.Contains('report') then
   begin
-    AIssues.Report('', SReportNotTemplate);
+    AIssues.Report('', SRes(@SReportNotTemplate));
     Exit;
   end;
   if AObject.I['report'] > ReportFormatVersion then
   begin
-    AIssues.Report('report', SysUtils.Format(SReportNewer, [AObject.I['report']]));
+    AIssues.Report('report', SRes(@SReportNewer, [AObject.I['report']]));
     Exit;
   end;
 
@@ -1251,7 +1252,7 @@ begin
   else
   begin
     Root.Free;
-    raise EReportTemplate.CreateFmt(SReportBadValue, ['sampleData']);
+    raise EReportTemplate.CreateFmt(SRes(@SReportBadValue), ['sampleData']);
   end;
 end;
 
@@ -1264,7 +1265,7 @@ begin
       if Root is TJsonObject then
         LoadFromJson(TJsonObject(Root), '', Issues)
       else
-        Issues.Report('', SReportNotTemplate);
+        Issues.Report('', SRes(@SReportNotTemplate));
     finally
       Root.Free;
     end;
@@ -1410,7 +1411,7 @@ begin
         end;
     end;
     if not Known then
-      AIssues.Report(APlace, SysUtils.Format(SReportUnknownField, [NameText]));
+      AIssues.Report(APlace, SRes(@SReportUnknownField, [NameText]));
   end;
 end;
 
@@ -1468,7 +1469,7 @@ procedure TReportDocument.CheckBands(ABands: TObjectList<TReportBand>; const APl
   begin
     var Ignored: TReportColor;
     if not TryReportColor(AText, 0, Ignored) then
-      AIssues.Report(APlaceOf, SysUtils.Format(SReportBadColor, [AText]));
+      AIssues.Report(APlaceOf, SRes(@SReportBadColor, [AText]));
   end;
 
 begin
@@ -1483,29 +1484,29 @@ begin
     if (Band.Kind in [rbDataHeader, rbDataFooter, rbGroupHeader, rbGroupFooter]) and not Inside or
       (Band.Kind in [rbTitle, rbPageHeader, rbPageFooter, rbSummary, rbBackground]) and Inside or
       Inside and (Band.Parent.Kind <> rbData) then
-      AIssues.Report(Place, SysUtils.Format(SReportBandPlace, [BandKindName(Band.Kind)]));
+      AIssues.Report(Place, SRes(@SReportBandPlace, [BandKindName(Band.Kind)]));
 
     if Band.Kind = rbData then
     begin
       if Band.Table = '' then
-        AIssues.Report(Place + '.table', SReportNoTable)
+        AIssues.Report(Place + '.table', SRes(@SReportNoTable))
       else if (AData <> nil) and (AData.FindTable(Band.Table) = nil) then
-        AIssues.Report(Place + '.table', SysUtils.Format(SReportUnknownTable, [Band.Table]));
+        AIssues.Report(Place + '.table', SRes(@SReportUnknownTable, [Band.Table]));
     end;
     if (Band.Kind = rbGroupHeader) and (Band.Expression = '') then
-      AIssues.Report(Place + '.expression', SReportNoExpression);
+      AIssues.Report(Place + '.expression', SRes(@SReportNoExpression));
     if (Band.Kind = rbGroupFooter) and Inside then
     begin
       var Found := False;
       for var Sibling in ABands do
         Found := Found or (Sibling.Kind = rbGroupHeader) and ((Band.Group = '') or SameText(Sibling.Name, Band.Group));
       if not Found then
-        AIssues.Report(Place + '.group', SReportNoGroup);
+        AIssues.Report(Place + '.group', SRes(@SReportNoGroup));
     end;
     if Band.Link <> '' then
       for var Pair in Band.Link.Split([',']) do
         if Length(Pair.Split(['='])) <> 2 then
-          AIssues.Report(Place + '.link', SysUtils.Format(SReportBadLink, [Pair]));
+          AIssues.Report(Place + '.link', SRes(@SReportBadLink, [Pair]));
 
     CheckExpression(Band.Expression, Place + '.expression');
     CheckExpression(Band.VisibleIf, Place + '.visibleIf');
@@ -1524,14 +1525,14 @@ begin
       CheckColor(Item.Fill, ItemPlace + '.fill');
       CheckColor(Item.FrameColor, ItemPlace + '.frameColor');
       if (Band.Kind <> rbBackground) and ((Item.Left < -0.01) or (Item.Left + Item.Width > BandRoom + 0.01)) then
-        AIssues.Report(ItemPlace, SReportOutside, True);
+        AIssues.Report(ItemPlace, SRes(@SReportOutside), True);
 
       if Item is TReportTextItem then
       begin
         var TextItem := TReportTextItem(Item);
         CheckText(TextItem.Text, ItemPlace + '.text');
         if (TextItem.Style <> '') and (FindStyle(TextItem.Style) = nil) then
-          AIssues.Report(ItemPlace + '.style', SysUtils.Format(SReportUnknownStyle, [TextItem.Style]));
+          AIssues.Report(ItemPlace + '.style', SRes(@SReportUnknownStyle, [TextItem.Style]));
         for var K := 0 to TextItem.Conditions.Count - 1 do
         begin
           var ConditionPlace := SysUtils.Format('%s.conditions[%d]', [ItemPlace, K]);
@@ -1541,7 +1542,7 @@ begin
             if SplitReportCondition(TextItem.Conditions[K], Condition, Look) then
               CheckExpression(Condition, ConditionPlace)
             else
-              AIssues.Report(ConditionPlace, SysUtils.Format(SReportBadCondition, [TextItem.Conditions[K]]));
+              AIssues.Report(ConditionPlace, SRes(@SReportBadCondition, [TextItem.Conditions[K]]));
           finally
             Look.Free;
           end;
@@ -1557,7 +1558,7 @@ begin
       begin
         var CrossTab := TReportCrossTabItem(Item);
         if (AData <> nil) and (AData.FindTable(CrossTab.Table) = nil) then
-          AIssues.Report(ItemPlace + '.table', SysUtils.Format(SReportUnknownTable, [CrossTab.Table]));
+          AIssues.Report(ItemPlace + '.table', SRes(@SReportUnknownTable, [CrossTab.Table]));
         for var Field in CrossTab.RowFields do
           CheckExpression(Field, ItemPlace + '.rowFields');
         for var Field in CrossTab.ColumnFields do
@@ -1577,12 +1578,12 @@ begin
   for var PaperName in ReportPaperNames do
     KnownPaper := KnownPaper or SameText(PaperName, FPaper);
   if not KnownPaper then
-    AIssues.Report('report.paper', SysUtils.Format(SReportUnknownPaper, [FPaper]));
+    AIssues.Report('report.paper', SRes(@SReportUnknownPaper, [FPaper]));
 
   var PageWidth, PageHeight: Double;
   GetPageSize(PageWidth, PageHeight);
   if (PageWidth - FMarginLeft - FMarginRight < 1) or (PageHeight - FMarginTop - FMarginBottom < 1) then
-    AIssues.Report('report', SReportMargins);
+    AIssues.Report('report', SRes(@SReportMargins));
 
   var Names := TStringList.Create;
   try
@@ -1593,14 +1594,14 @@ begin
         if ABand.Name <> '' then
         begin
           if Names.IndexOf(ABand.Name) >= 0 then
-            AIssues.Report('', SysUtils.Format(SReportDuplicate, [ABand.Name]));
+            AIssues.Report('', SRes(@SReportDuplicate, [ABand.Name]));
           Names.Add(ABand.Name);
         end;
         for var Item in ABand.Items do
           if Item.Name <> '' then
           begin
             if Names.IndexOf(Item.Name) >= 0 then
-              AIssues.Report('', SysUtils.Format(SReportDuplicate, [Item.Name]), True);
+              AIssues.Report('', SRes(@SReportDuplicate, [Item.Name]), True);
             Names.Add(Item.Name);
           end;
       end);
