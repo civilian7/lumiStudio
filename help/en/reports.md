@@ -18,7 +18,7 @@ Report1.ExportExcel('C:\work\ledger.xlsx');
 
 Data that is not a dataset goes into `JsonData` as JSON, or is added in `OnGetData`. To keep the template in a file, leave `Template` empty and put the `.lumireport` file's name in `FileName`. A relative path starts at the program's folder.
 
-A program without a screen uses `Reporting.Engine` with `Reporting.Pdf` or `Reporting.Excel` instead of `Vcl.Report`. Barcodes are drawn only when `Vcl.Report` is in the program.
+A program without a screen uses `Reporting.Engine` with `Reporting.Pdf` or `Reporting.Excel` instead of `Vcl.Report`. To draw barcodes, add the unit `Reporting.Barcode` to its uses. The unit is in the package `reportbarcode` and needs `lumibarcode.dll`.
 
 ## A viewer on a form
 

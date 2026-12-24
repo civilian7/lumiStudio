@@ -1,0 +1,22 @@
+package barcode;
+
+{ Barcodes made and read without the screen (System.Barcode.*) over lumibarcode.dll (zint, zxing-cpp;
+  third_party\src\barcode): a symbol's bars as rectangles, for a report's PDF on a server as for the controls of
+  vclbarcode. A package of its own, as every native library's is: an application that requires it ships that
+  library, one that does not ships none. }
+{$RUNONLY}
+{$I package.inc}
+
+requires
+  rtlwin,
+  rtl,
+  { System.DllLoader: the native library found by the process's bits }
+  rtlwinx;
+
+contains
+  System.Barcode.Types,
+  System.Barcode.Options,
+  System.Barcode.Api,
+  System.Barcode.Engine;
+
+end.

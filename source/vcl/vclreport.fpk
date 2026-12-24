@@ -13,7 +13,8 @@ requires
   report,
   vcl,
   vclctrls,
-  vclbarcode,
+  barcode,
+  reportbarcode,
   vclchartbase,
   vclchart,
   vclinspector;

@@ -6,7 +6,7 @@
 ///   벡터 출력을 그렇게 정규화해 준다 — 그래야 렌더러가 "모듈 몇 개짜리 바"인지
 ///   정수로 알고 정수 픽셀 스냅을 할 수 있다(인쇄 판독성의 전제).
 /// </remarks>
-unit Vcl.Barcode.Types;
+unit System.Barcode.Types;
 
 interface
 
