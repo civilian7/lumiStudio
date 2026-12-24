@@ -7483,6 +7483,10 @@ begin
 
     Inc(LLastScan);
   until LLastScan >= FLines.Count;
+
+  { all of it is done: nothing is left for the next EndUpdate }
+  var LFirstDirty, LLastDirty: Integer;
+  FLines.TakeDirty(LFirstDirty, LLastDirty);
 end;
 
 function TCustomTextEditor.TextPositionToCharIndex(const ATextPosition: TTextEditorTextPosition): Integer;
@@ -27000,8 +27004,20 @@ begin
     if FSyncEdit.Visible then
       DoSyncEdit;
 
-    if FHighlighter.Loaded then
-      RescanHighlighterRanges;
+    { the lines the update changed, not the whole text (TTextEditorLines.NoteDirty): the scan itself goes on
+      past them for as long as the state at a line's end changes }
+    if FHighlighter.Loaded and not FSimpleMode then
+    begin
+      var LFirstDirty, LLastDirty: Integer;
+      if FLines.TakeDirty(LFirstDirty, LLastDirty) then
+      begin
+        var LLastScan := LFirstDirty;
+        repeat
+          LLastScan := ScanHighlighterRangesFrom(LLastScan);
+          Inc(LLastScan);
+        until (LLastScan > LLastDirty) or (LLastScan >= FLines.Count);
+      end;
+    end;
 
     // 사용자 정의 fold 보존 — BeginUpdate 의 ClearCodeFolding(True) 와 짝(깜빡임 방지)
     InitCodeFolding(True);

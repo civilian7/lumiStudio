@@ -64,6 +64,9 @@ type
     FUnknownCharHigh: Byte;
     FUnknownCharsVisible: Boolean;
     FUpdateCount: Integer;
+    { the lines changed since TakeDirty: the first, and how many at the end are untouched (see NoteDirty) }
+    FDirtyLow: Integer;
+    FDirtyTail: Integer;
     class function CellWidthOf(const AExpanded: string): Integer; static;
     class function CountIn(const ACounts: TDictionary<Integer, Integer>; const AKey: Integer; const ADelta: Integer;
       var AMax: Integer): Boolean; static;
@@ -151,6 +154,10 @@ type
     function InternationalCharacterFound(var AChar, ALine: Integer): Boolean;
     function LineBreakLength(const AIndex: Integer): Integer;
     function StringLength(const AIndex: Integer): Integer;
+    { see NoteDirty }
+    procedure NoteDirty(const AFirst, ALast: Integer);
+    procedure NoteAllDirty;
+    function TakeDirty(out AFirst, ALast: Integer): Boolean;
     function Updating: Boolean;
     procedure AddLine(const AValue: string);
     procedure BeginUpdate;
@@ -233,6 +240,8 @@ end;
 
 procedure TTextEditorLines.ReadStoredText(AReader: TReader);
 begin
+  NoteAllDirty;
+
   var LBuilder := TStringBuilder.Create;
   try
     AReader.ReadListBegin;
@@ -572,6 +581,39 @@ begin
   end;
 end;
 
+{ The lines AFirst..ALast (as they are numbered now) changed. Every routine that writes a line's text or moves lines
+  says so here, so the editor tokenizes at the end of an update what the update touched - it did the whole text
+  again, at every EndUpdate. Kept as the first changed line and the count of untouched lines at the end: lines put in
+  or taken out between the two move neither. }
+procedure TTextEditorLines.NoteDirty(const AFirst, ALast: Integer);
+begin
+  if AFirst < FDirtyLow then
+    FDirtyLow := Max(AFirst, 0);
+
+  var LTail := FCount - 1 - ALast;
+  if LTail < FDirtyTail then
+    FDirtyTail := Max(LTail, 0);
+end;
+
+procedure TTextEditorLines.NoteAllDirty;
+begin
+  FDirtyLow := 0;
+  FDirtyTail := 0;
+end;
+
+function TTextEditorLines.TakeDirty(out AFirst, ALast: Integer): Boolean;
+begin
+  Result := (FDirtyLow < MaxInt) and (FCount > 0);
+  if Result then
+  begin
+    AFirst := Min(FDirtyLow, FCount - 1);
+    ALast := Max(FCount - 1 - FDirtyTail, AFirst);
+  end;
+
+  FDirtyLow := MaxInt;
+  FDirtyTail := MaxInt;
+end;
+
 function TTextEditorLines.Updating: Boolean;
 begin
   Result := FUpdateCount > 0;
@@ -587,6 +629,8 @@ end;
 
 procedure TTextEditorLines.Clear;
 begin
+  NoteAllDirty;
+
   if FCount <> 0 then
   begin
     Finalize(FItems^[0], FCount);
@@ -614,6 +658,8 @@ begin
 
   if AIndex < FCount then
     System.Move(FItems[AIndex + 1], FItems[AIndex], (FCount - AIndex) * TEXT_EDITOR_STRING_RECORD_SIZE);
+
+  NoteDirty(AIndex - 1, AIndex);
 
   if Assigned(FOnDeleted) then
     FOnDeleted(Self, AIndex, 1);
@@ -654,6 +700,7 @@ begin
       System.Move(FItems[AIndex + LCount], FItems[AIndex], LLinesAfter * TEXT_EDITOR_STRING_RECORD_SIZE);
 
     Dec(FCount, LCount);
+    NoteDirty(AIndex - 1, AIndex);
 
     if Assigned(FOnDeleted) then
       FOnDeleted(Self, AIndex, LCount);
@@ -973,6 +1020,7 @@ begin
   begin
     if FSavingToStream and TrimTrailingSpaces then
     begin
+      NoteAllDirty;
       TextLine := Vcl.TextEditor.Utils.TrimRight(TextLine);
       // 주의: 펼친 길이를 다시 재게 한다 — 남겨 두면 ExpandedStringLengths 가 다듬기 전 길이를 읽는다.
       Include(Flags, sfExpandedLengthUnknown);
@@ -1032,6 +1080,7 @@ begin
   begin
     if FSavingToStream and TrimTrailingSpaces then
     begin
+      NoteAllDirty;
       TextLine := Vcl.TextEditor.Utils.TrimRight(TextLine);
       // 주의: 펼친 길이를 다시 재게 한다 — 남겨 두면 ExpandedStringLengths 가 다듬기 전 길이를 읽는다.
       Include(Flags, sfExpandedLengthUnknown);
@@ -1046,6 +1095,8 @@ end;
 
 procedure TTextEditorLines.ClearCompareFlags;
 begin
+  NoteAllDirty;
+
   for var LIndex := 0 to FCount - 1 do
     Exclude(FItems^[LIndex].Flags, sfModify);
 
@@ -1227,6 +1278,7 @@ begin
   end;
 
   Inc(FCount);
+  NoteDirty(AIndex, AIndex);
 
   if FMeasuresValid then
   begin
@@ -1258,6 +1310,7 @@ begin
   end;
 
   Inc(FCount);
+  NoteDirty(AIndex, AIndex);
   CountLine('', 1);
 
   if Assigned(OnInserted) and (AFlag <> sfEmptyLine) then
@@ -1317,6 +1370,7 @@ begin
     end;
 
     Inc(FCount, ACount);
+    NoteDirty(AIndex, AIndex + ACount - 1);
 
     if Assigned(OnInserted) then
       OnInserted(Self, AIndex, ACount);
@@ -1408,6 +1462,7 @@ end;
 procedure TTextEditorLines.Trim(const ATrimStyle: TTextEditorTrimStyle; const ABeginLine: Integer; const AEndLine: Integer);
 begin
   InvalidateMeasures;
+  NoteDirty(ABeginLine, AEndLine);
 
   for var LIndex := ABeginLine to AEndLine do
   with FItems^[LIndex] do
@@ -1439,6 +1494,8 @@ var
   LItem2: PTextEditorStringRecord;
   LTemp: TTextEditorStringRecord;
 begin
+  NoteDirty(Min(AIndex1, AIndex2), Max(AIndex1, AIndex2));
+
   LItem1 := @FItems[AIndex1];
   LItem2 := @FItems[AIndex2];
   LTemp := LItem1^;
@@ -1487,6 +1544,8 @@ end;
 
 procedure TTextEditorLines.LoadFromStrings(var AStrings: TStringList);
 begin
+  NoteAllDirty;
+
   FStreaming := True;
 
   BeginUpdate;
@@ -1600,6 +1659,8 @@ var
   LCharBuffer: TCharArray;
   LFlags: TTextEditorStringFlags;
 begin
+  NoteAllDirty;
+
   FStreaming := True;
   FLoadingCancelled := False;
 
@@ -1770,6 +1831,8 @@ var
   LCount: Integer;
   LLine: string;
 begin
+  NoteAllDirty;
+
   AStringList.Clear;
 
   if AStream.Size = 0 then
@@ -1812,6 +1875,8 @@ var
   LChunkSize: Integer;
   LReader: TStreamReader;
 begin
+  NoteAllDirty;
+
   AStringList.Clear;
 
   if AStream.Size = 0 then
@@ -1866,6 +1931,8 @@ var
   LStringList: TStringList;
   LStringStream: TStringStream;
 begin
+  NoteAllDirty;
+
   Encoding := GetEncoding(AStream, AEncoding);
 
   LStringList := TStringList.Create;
@@ -1990,6 +2057,8 @@ begin
       Include(Flags, sfLineStateModified);
     end;
 
+    NoteDirty(AIndex, AIndex);
+
     // 새 폭을 먼저 더한다 — 같은 폭으로 바뀌는 흔한 경우에 최대 줄이 잠깐 0개가 되어 폭을 다시 고르는 일이 없다.
     if LCounted then
     begin
@@ -2014,6 +2083,8 @@ begin
     begin
       LOldExpanded := ExpandedStrings[AIndex];
     end;
+
+    NoteDirty(AIndex, AIndex);
 
     with FItems^[AIndex] do
     begin
@@ -2071,6 +2142,8 @@ var
   LText: string;
   LPStart: PChar;
 begin
+  NoteAllDirty;
+
   BeginUpdate;
   try
     Clear;
@@ -2148,6 +2221,8 @@ var
   LLength: Integer;
   LPValue, LPLastChar, LPStartValue: PChar;
 begin
+  NoteAllDirty;
+
   if Assigned(FOnBeforeSetText) then
     FOnBeforeSetText(Self);
 
