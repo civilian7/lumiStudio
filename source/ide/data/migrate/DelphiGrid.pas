@@ -64,6 +64,10 @@ type
     function GetDefaultRowHeight: Integer;
     procedure SetDefaultRowHeight(AValue: Integer);
     procedure SetFixedRows(AValue: Integer);
+    function GetColor: TColor;
+    procedure SetColor(AValue: TColor);
+    function GetFixedColor: TColor;
+    procedure SetFixedColor(AValue: TColor);
     function GetLeftCol: Integer;
     procedure SetLeftCol(AValue: Integer);
     procedure SetOptions(AValue: TGridOptions);
@@ -95,6 +99,9 @@ type
     { of the cell that is drawn, in OnDrawCell }
     property Canvas: TCanvas read GetCanvas;
     property Col: Integer read GetCol write SetCol;
+    { of the cells, and of the titles }
+    property Color: TColor read GetColor write SetColor;
+    property FixedColor: TColor read GetFixedColor write SetFixedColor;
     property ColWidths[ACol: Integer]: Integer read GetColWidth write SetColWidth;
     property LeftCol: Integer read GetLeftCol write SetLeftCol;
     property Row: Integer read GetRow write SetRow;
@@ -305,6 +312,30 @@ begin
   ShowHeader := AValue > 0;
   inherited FixedRows := if AValue > 0 then AValue - 1 else 0;
   RowCount := Count;
+end;
+
+function TDrawGrid.GetColor: TColor;
+begin
+  Result := Colors.Background;
+end;
+
+procedure TDrawGrid.SetColor(AValue: TColor);
+begin
+  var Changed := Colors;
+  Changed.Background := AValue;
+  Colors := Changed;
+end;
+
+function TDrawGrid.GetFixedColor: TColor;
+begin
+  Result := Colors.HeaderBg;
+end;
+
+procedure TDrawGrid.SetFixedColor(AValue: TColor);
+begin
+  var Changed := Colors;
+  Changed.HeaderBg := AValue;
+  Colors := Changed;
 end;
 
 function TDrawGrid.GetLeftCol: Integer;

@@ -111,6 +111,8 @@ type
     FMembers: TStringList;
     { units that stand before a name }
     FQualified: TStringList;
+    { the units as its uses clauses had them, in order, in small letters }
+    FUsesBefore: TStringList;
     procedure Edit(AFirst, ALast: Integer; const AText: string);
     procedure TakeOut(AFirst, ALast: Integer);
     procedure Tell(AGrade: TMigrateGrade; AToken: Integer; const ASubject, AText: string);
@@ -138,6 +140,8 @@ type
     procedure LearnMember(const AUse: TUse; const AFound: TCounterpart);
     function TypeOfTokens(AFirst, ALast: Integer; out AEnum: string): TShapeKind;
     procedure AddUnits(AAdditions: TStrings; AIsInterface: Boolean);
+    function HiddenBy(const AUnit: string): string;
+    function PlaceBefore(const AUnit, AOther: string): Boolean;
   public
     Notes: TList<TMigrateNote>;
     { the names whose units have to be found out; Missing: those the unit does not see (set by who asks) }
@@ -319,6 +323,7 @@ begin
   FTold := TStringList.Create;
   FTold.Sorted := True;
   FQualified := TStringList.Create;
+  FUsesBefore := TStringList.Create;
   FMembers := TStringList.Create;
   Notes := TList<TMigrateNote>.Create;
   Names := TStringList.Create;
@@ -371,6 +376,7 @@ begin
   FLocal.Free;
   FTold.Free;
   FQualified.Free;
+  FUsesBefore.Free;
   FMembers.Free;
   Notes.Free;
   Names.Free;
@@ -561,6 +567,7 @@ begin
         Inc(Last, 2);
       end;
       var Keep: Boolean;
+      FUsesBefore.Add(LowerCase(Name));
       var Full := UnitName(Name, First, Keep);
       if Keep and (Seen.IndexOf(LowerCase(Full)) >= 0) then
         Keep := False;
@@ -1178,7 +1185,12 @@ begin
     Exit;
   end;
   if (AUse.Question = nil) or AUse.Question.Exists then
+  begin
+    { a member within "with": no name to look for }
+    if AUse.InWith and Assigned(AUse.Question) and (Missing.IndexOf(LowerCase(Member)) >= 0) then
+      Missing.Delete(Missing.IndexOf(LowerCase(Member)));
     Exit;
+  end;
   if AUse.InWith then
   begin
     { a name of the unit's, a routine, another "with": only what nothing else declares is a member }
@@ -1338,6 +1350,92 @@ end;
 
 { ---- the end ---- }
 
+{ the first unit of the project's in uses whose names AUnit, a unit of the platform's behind it, would take from this
+  code; '' none. Delphi's own unit behind that one took them before, too }
+function TUnitMigration.HiddenBy(const AUnit: string): string;
+begin
+  var Short := LowerCase(Copy(AUnit, LastDelimiter('.', AUnit) + 1, MaxInt));
+  var Own := -1;
+  for var I := 0 to FUsesBefore.Count - 1 do
+    if (FUsesBefore[I] = Short) or FUsesBefore[I].EndsWith('.' + Short) then
+      Own := I;
+  var Names := autofree TStringList.Create;
+  Names.Sorted := True;
+  Names.Duplicates := dupIgnore;
+  for var I := 1 to High(FTokens) do
+    if (FTokens[I].Kind = tkIdentifier) and not FTokens[I - 1].IsWord('.') and (FContext.ProjectNames.IndexOf(FTokens[I].Lower) >= 0) then
+      Names.Add(FTokens[I].Lower);
+  for var Used in FUsesInterface + FUsesImplementation do
+  begin
+    if FUsesBefore.IndexOf(LowerCase(Used)) < Own then
+      Continue;
+    for var Name in Names do
+      if FContext.DeclaredIn.ContainsKey(Name + '|' + LowerCase(Used)) and SameText(FContext.UnitOf(Name), AUnit) then
+        Exit(Used);
+  end;
+  Result := '';
+end;
+
+{ AUnit into the uses clause that has AOther, before it }
+function TUnitMigration.PlaceBefore(const AUnit, AOther: string): Boolean;
+begin
+  Result := False;
+  var Clause := -1;
+  for var I := 0 to High(FTokens) do
+  begin
+    if FTokens[I].IsWord('uses') then
+    begin
+      Clause := I;
+      { written anew as a whole }
+      for var J := 0 to FEdits.Count - 1 do
+        if FEdits[J].Offset = FTokens[I].Offset then
+        begin
+          var Changed := FEdits[J];
+          for var Ending in [',', ';'] do
+          begin
+            var At := Pos(' ' + LowerCase(AOther) + Ending, LowerCase(Changed.Text));
+            if At = 0 then
+              Continue;
+            Changed.Text := Copy(Changed.Text, 1, At) + AUnit + ', ' + Copy(Changed.Text, At + 1, MaxInt);
+            FEdits[J] := Changed;
+            Exit(True);
+          end;
+          Clause := -1;
+          Break;
+        end;
+      Continue;
+    end;
+    if Clause < 0 then
+      Continue;
+    if FTokens[I].IsWord(';') then
+    begin
+      Clause := -1;
+      Continue;
+    end;
+    if (FTokens[I].Kind <> tkIdentifier) or FTokens[I - 1].IsWord('.') then
+      Continue;
+    var Name := FTokens[I].Text;
+    var Last := I;
+    while After(Last).IsWord('.') do
+    begin
+      Name := Name + '.' + FTokens[Last + 2].Text;
+      Inc(Last, 2);
+    end;
+    if not SameText(Name, AOther) then
+      Continue;
+    for var J := 0 to FEdits.Count - 1 do
+      if FEdits[J].Offset = FTokens[I].Offset then
+      begin
+        var Changed := FEdits[J];
+        Changed.Text := AUnit + ', ' + Changed.Text;
+        FEdits[J] := Changed;
+        Exit(True);
+      end;
+    Edit(I, I, AUnit + ', ' + FTokens[I].Text);
+    Exit(True);
+  end;
+end;
+
 procedure TUnitMigration.AddUnits(AAdditions: TStrings; AIsInterface: Boolean);
 begin
   if AAdditions.Count = 0 then
@@ -1395,6 +1493,9 @@ begin
   for var Name in Missing do
   begin
     var Found := FContext.UnitOf(Name);
+    { it is in uses, and yet the name is not seen: a word of that unit's text, not a name it gives }
+    if Among(Found, FUsesInterface + FUsesImplementation) then
+      Found := '';
     var First := -1;
     for var I := High(FTokens) downto 0 do
       if (FTokens[I].Lower = Name) and ((I = 0) or not FTokens[I - 1].IsWord('.')) then
@@ -1426,6 +1527,14 @@ begin
       ForImplementation.Delete(I);
   if FNeedsAdapters and (ForInterface.IndexOf(FContext.AdaptersUnit) < 0) then
     ForInterface.Add(FContext.AdaptersUnit);
+  { a unit the project's come after stays before them }
+  for var List in [ForInterface, ForImplementation] do
+    for var I := List.Count - 1 downto 0 do
+    begin
+      var Other := HiddenBy(List[I]);
+      if (Other <> '') and ((List = ForImplementation) or Among(Other, FUsesInterface)) and PlaceBefore(List[I], Other) then
+        List.Delete(I);
+    end;
   AddUnits(ForInterface, True);
   AddUnits(ForImplementation, False);
 

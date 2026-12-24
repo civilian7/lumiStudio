@@ -51,6 +51,18 @@ Three things differ:
 Without `--adapters`, or when the table gives `TStringGrid` a class, the grid becomes that class (`TGrid` by itself),
 and the report lists the places to change.
 
+## Delphi's rich edit
+
+lumi has no rich text control of its own. With `--adapters`, a project that uses `TRichEdit` gets the unit
+`DelphiRichEdit.pas`: Windows' own rich edit window on a control of lumi. `SelAttributes`, `DefAttributes`, `Paragraph`,
+`FindText`, `Lines`, the RTF in files and streams, and messages to its `Handle` work as before.
+
+- Its window lies over what the form draws. A control that overlaps it is behind it.
+- The style sheet does not reach it. `Font` and `Color` do.
+- It does not print. `OnProtectChange` is not called.
+
+`TDBRichEdit` is not covered: its text has no formats here (`TDbMemo`).
+
 ## Libraries with a source
 
 With `--lib` and `--adapters` together, the units of those folders that your project uses come along, in the folder
@@ -157,7 +169,7 @@ from a library's form gets an adapter on `TForm`, with the methods your forms ov
 | TTabControl | TTabControl | automatic |  |
 | TPageControl | TPageControl | automatic |  |
 | TImageList | TImageList | automatic |  |
-| TRichEdit | Vcl.Memo.TMemo | by hand | TMemo for plain text, TTextEditor for code; there is no rich text |
+| TRichEdit | Vcl.Memo.TMemo | by hand | TMemo for plain text, TTextEditor for code; there is no rich text; or --adapters |
 | TTrackBar | TSlider | automatic |  |
 | TProgressBar | TProgressBar | automatic |  |
 | TUpDown | TUpDown | automatic |  |

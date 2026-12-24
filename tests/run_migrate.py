@@ -102,7 +102,8 @@ with_project = source('with', {
                 'with Grid do begin Total := 3; Width := Total; ColWidths[0] := 40; end;\nwith Self.Grid do RowHeights[0] := 20;\n'
                 'with Kind do Style := csDropDownList;\nPhoto := TJPEGImage.Create; Photo.Free; end; end.'})
 with_run = start('migrate', with_project, f'--out={WORK / "with-out"}')
-coded = source('coded', {'Coded.dpr': 'program Coded; uses Windows, Classes, IdHTTP; var Http: TIdHTTP; Data: TWMCopyData; begin '
+coded = source('coded', {'Coded.dpr': 'program Coded; uses Windows, Classes, IniFiles, Registry, IdHTTP; var Http: TIdHTTP; Data: TWMCopyData; Ini: TIniFile; Keys: TRegistry; begin '
+    "Ini := TIniFile.Create('x.ini'); Ini.Free; Keys := TRegistry.Create; Keys.Free; "
     "Http := TIdHTTP.Create; Http.Free; Http := TIdHTTP.Create(nil); Http.ReadTimeout := 5; Http.Get('x'); Data.Msg := 1; Http.Free; end."})
 coded_run = start('migrate', coded, '--adapters', f'--out={WORK / "coded-out"}')
 vendor = source('library/vendor', {
@@ -141,6 +142,27 @@ based = source('based', {
     'Based.dfm': 'object Based: TBased\n  ClientHeight = 125\n  ClientWidth = 250\n  PixelsPerInch = 96\n  ShopName = \'tea\'\nend\n',
     'Based.pas': 'unit Based; interface uses Forms, VendorForms; type TBased = class(TVendorForm) end; implementation {$R *.dfm} end.'})
 based_run = start('migrate', based, '--adapters', f'--out={WORK / "based-out"}')
+# a rich edit: Windows' own, with its formats
+rich = source('rich', {
+    'Rich.dpr': "program Rich; uses Forms, Main in 'Main.pas' {MainForm}; {$R *.res} begin Application.Initialize; "
+                'Application.CreateForm(TMainForm, MainForm); MainForm.Tell; end.',
+    'Main.dfm': form('MainForm', "  object Note: TRichEdit\n    Left = 1\n    Top = 1\n    Width = 200\n    Height = 90\n    Color = clInfoBk\n"
+                                 "    Font.Charset = HANGEUL_CHARSET\n    Font.Color = clWindowText\n    Font.Height = -16\n    Font.Name = 'Tahoma'\n    Font.Style = []\n"
+                                 "    ImeName = 'x'\n    Lines.Strings = (\n      'one'\n      'two')\n    ParentFont = False\n    ScrollBars = ssVertical\n    Zoom = 100\n"
+                                 '    OnChange = NoteChange\n  end\n'),
+    'Main.pas': 'unit Main; interface uses Windows, Messages, SysUtils, Classes, Graphics, Controls, StdCtrls, Forms, ComCtrls; type TMainForm = class(TForm) Note: TRichEdit; '
+                'procedure NoteChange(Sender: TObject); public Changes: Integer; procedure Tell; procedure Paint(Edit: TCustomRichEdit; Style: TNumberingStyle); end; '
+                'var MainForm: TMainForm; implementation {$R *.dfm}\nprocedure TMainForm.NoteChange(Sender: TObject); begin Inc(Changes); end;\n'
+                'procedure TMainForm.Paint(Edit: TCustomRichEdit; Style: TNumberingStyle); begin TRichEdit(Edit).Paragraph.Numbering := Style; end;\n'
+                'procedure TMainForm.Tell; var Lines: TStringList; Kept: TMemoryStream; begin Lines := TStringList.Create; Kept := TMemoryStream.Create;\n'
+                'Lines.Add(Note.Lines[1]); Lines.Add(IntToStr(Note.DefAttributes.Size)); Note.SelStart := Length(Note.Text);\n'
+                "with Note do begin SelAttributes.Color := clRed; SelAttributes.Style := [fsBold]; Lines.Add('red'); end; Paint(Note, nsBullet);\n"
+                'Note.Lines.SaveToStream(Kept); Note.Clear; Lines.Add(IntToStr(Note.Lines.Count)); Kept.Position := 0; Note.Lines.LoadFromStream(Kept);\n'
+                "Note.SelStart := Note.FindText('red', 0, Length(Note.Text), [stMatchCase]); Note.SelLength := 3;\n"
+                "Lines.Add(Note.SelText); if (Note.SelAttributes.Color = clRed) and (fsBold in Note.SelAttributes.Style) then Lines.Add('bold');\n"
+                "SendMessage(Note.Handle, EM_SETSEL, 0, 3); Lines.Add(Note.SelText); if Changes > 0 then Lines.Add('changed');\n"
+                'Lines.SaveToFile(ParamStr(1)); Kept.Free; Lines.Free; end; end.'})
+rich_run = start('migrate', rich, '--adapters', f'--out={WORK / "rich-out"}')
 gridded_run = start('migrate', gridded, '--adapters', f'--out={WORK / "gridded-out"}')
 shop = WORK / 'shop'
 shutil.copytree(SAMPLES / 'shop', shop)
@@ -292,6 +314,35 @@ if code == 0:
     subprocess.run([next((WORK / 'gridded-out').rglob('Gridded.exe')), said], timeout=30)
     check(said.is_file() and said.read_text('utf-8-sig').split() == '40 0 90 0Name 1tea 2 3 4end 1 3 ba'.split(),
           'grid: row 0 is the titles, a hidden column, a cell that may not be selected', said.read_text('utf-8-sig') if said.is_file() else 'nothing said')
+
+code, result = rich_run.result()
+check(code == 0 and result['ok'], 'rich edit: nothing left to do', result)
+code, result = lumi('build', WORK / 'rich-out')
+check(code == 0, 'rich edit: the project builds', result['diagnostics'])
+if code == 0:
+    said = WORK / 'rich.txt'
+    subprocess.run([next((WORK / 'rich-out').rglob('Rich.exe')), said], timeout=30)
+    check(said.is_file() and said.read_text('utf-8-sig').split() == 'two 12 0 red bold one changed'.split(),
+          'rich edit: lines of the form, a format, RTF there and back', said.read_text('utf-8-sig') if said.is_file() else 'nothing said')
+
+# a unit of the project's with names of Dialogs of its own: they win when it comes later, as before
+code, result = lumi('migrate', source('hiding', {
+    'Hiding.dpr': "program Hiding; uses Own in 'Own.pas', Late in 'Late.pas', Early in 'Early.pas'; begin Ask; Tell; end.",
+    'Own.pas': 'unit Own; interface type TMsgDlgBtn = (mbYes, mbOK); TMsgDlgButtons = set of TMsgDlgBtn; '
+               'procedure Say(const Text: string; Buttons: TMsgDlgButtons); implementation '
+               'procedure Say(const Text: string; Buttons: TMsgDlgButtons); begin end; end.',
+    'Late.pas': "unit Late; interface uses SysUtils, Dialogs, Own; procedure Ask; implementation procedure Ask; begin ShowMessage('x'); Say('x', [mbOK]); end; end.",
+    'Early.pas': "unit Early; interface uses SysUtils, Own, Dialogs; procedure Tell; implementation procedure Tell; begin MessageDlg('x', mtError, [mbOK], 0); end; end."}),
+    f'--out={WORK / "hiding-out"}')
+check(code == 0 and result['ok'], 'names of the project: nothing left to do', result)
+code, result = lumi('build', WORK / 'hiding-out')
+check(code == 0, 'names of the project: the later unit wins, as in Delphi', result['diagnostics'])
+
+# String is a word of the language that the index has as a name of Classes: that unit is not named twice
+code, result = lumi('migrate', source('twice', {
+    'Twice.dpr': 'program Twice; uses Classes; begin end.',
+    'Part.pas': 'unit Part; interface uses Classes; var L: TList; S: String; implementation initialization S := String(S); end.'}), f'--out={WORK / "twice-out"}')
+check((WORK / 'twice-out/Part.pas').read_text('utf-8-sig').count('System.Classes') == 1, 'a unit is in uses once', result)
 
 # 9. a library with its source: what compiles comes along, of the rest the declarations; what nobody uses stays
 code, result = library_run.result()

@@ -50,7 +50,7 @@
     "TStringGrid": {"to": "TGrid", "check": "TGrid's columns are objects (Columns), not ColCount: the unit's code changes, or --adapters"},
     "TDBLookupComboBox": {"to": "TDbLookupCombo"},
     "TDrawGrid": {"use": "Vcl.Grid.TGrid", "report": "TGrid with OnDrawCell: its columns are objects; or --adapters"},
-    "TRichEdit": {"use": "Vcl.Memo.TMemo", "report": "TMemo for plain text, TTextEditor for code; there is no rich text"},
+    "TRichEdit": {"use": "Vcl.Memo.TMemo", "report": "TMemo for plain text, TTextEditor for code; there is no rich text; or --adapters"},
     "TCheckListBox": {"to": "TListBox", "check": "the unit's Checked[I] is Items[I].Checked here"},
     "TComboBoxEx": {"use": "Vcl.ComboBox.TComboBox", "report": "a TComboBox with Images"},
     "TLabeledEdit": {"use": "Vcl.Edit.TEdit", "report": "a TLabel and a TEdit"},
@@ -821,14 +821,28 @@
       "RowCount": {"check": "rows here are the data's: the title row (FixedRows) is not one of them, and the columns have to be there first (Columns)"}
     }
   },
-  "grid": {
-    "unit": "DelphiGrid",
-    "for": "Vcl.Grids",
-    "base": "TGrid",
-    "classes": ["TStringGrid", "TDrawGrid"],
-    "aliases": {"TCustomGrid": "TDrawGrid", "TCustomDrawGrid": "TDrawGrid"},
-    "types": ["TGridOption", "TGridOptions", "TGridDrawingStyle", "TGridDrawStateKind", "TGridDrawState", "TGridCoord", "TGridRect", "TSelectCellEvent", "TGetEditEvent", "TSetEditEvent"],
-    "schema": [{"name": "DefaultColWidth", "kind": "integer"}, {"name": "DefaultRowHeight", "kind": "integer"}, {"name": "FixedRows", "kind": "integer"}, {"name": "ColCount", "kind": "integer"}, {"name": "RowCount", "kind": "integer"}, {"name": "ColWidthsText", "kind": "text"}, {"name": "RowHeightsText", "kind": "text"}, {"name": "DefaultDrawing", "kind": "boolean"}, {"name": "Options", "kind": "set", "values": ["goFixedVertLine", "goFixedHorzLine", "goVertLine", "goHorzLine", "goRangeSelect", "goDrawFocusSelected", "goRowSizing", "goColSizing", "goRowMoving", "goColMoving", "goEditing", "goTabs", "goRowSelect", "goAlwaysShowEditor", "goThumbTracking", "goFixedColClick", "goFixedRowClick", "goFixedHotTrack", "goFixedRowDefAlign"]}, {"name": "OnDrawCell", "kind": "event"}, {"name": "OnSelectCell", "kind": "event"}, {"name": "OnGetEditText", "kind": "event"}, {"name": "OnSetEditText", "kind": "event"}],
-    "props": {"ColWidths": {"form": "ColWidthsText"}, "RowHeights": {"form": "RowHeightsText"}, "DrawingStyle": "drop", "ScrollBars": "drop", "FixedColor": "drop", "BorderStyle": "drop", "GradientStartColor": "drop", "GradientEndColor": "drop"}
-  }
+  "own": [
+    {
+      "unit": "DelphiGrid",
+      "for": "Vcl.Grids",
+      "base": "TGrid",
+      "words": ["tstringgrid", "tdrawgrid", "tcustomdrawgrid"],
+      "classes": ["TStringGrid", "TDrawGrid"],
+      "aliases": {"TCustomGrid": "TDrawGrid", "TCustomDrawGrid": "TDrawGrid"},
+      "types": ["TGridOption", "TGridOptions", "TGridDrawingStyle", "TGridDrawStateKind", "TGridDrawState", "TGridCoord", "TGridRect", "TSelectCellEvent", "TGetEditEvent", "TSetEditEvent"],
+      "schema": [{"name": "DefaultColWidth", "kind": "integer"}, {"name": "DefaultRowHeight", "kind": "integer"}, {"name": "FixedRows", "kind": "integer"}, {"name": "ColCount", "kind": "integer"}, {"name": "RowCount", "kind": "integer"}, {"name": "ColWidthsText", "kind": "text"}, {"name": "RowHeightsText", "kind": "text"}, {"name": "DefaultDrawing", "kind": "boolean"}, {"name": "Options", "kind": "set", "values": ["goFixedVertLine", "goFixedHorzLine", "goVertLine", "goHorzLine", "goRangeSelect", "goDrawFocusSelected", "goRowSizing", "goColSizing", "goRowMoving", "goColMoving", "goEditing", "goTabs", "goRowSelect", "goAlwaysShowEditor", "goThumbTracking", "goFixedColClick", "goFixedRowClick", "goFixedHotTrack", "goFixedRowDefAlign"]}, {"name": "OnDrawCell", "kind": "event"}, {"name": "OnSelectCell", "kind": "event"}, {"name": "OnGetEditText", "kind": "event"}, {"name": "OnSetEditText", "kind": "event"}],
+      "props": {"ColWidths": {"form": "ColWidthsText"}, "RowHeights": {"form": "RowHeightsText"}, "DrawingStyle": "drop", "ScrollBars": "drop", "FixedColor": "drop", "BorderStyle": "drop", "GradientStartColor": "drop", "GradientEndColor": "drop"}
+    },
+    {
+      "unit": "DelphiRichEdit",
+      "base": "TMemo",
+      "words": ["richedit"],
+      "classes": ["TRichEdit"],
+      "aliases": {"TCustomRichEdit": "TRichEdit"},
+      "keep": ["Name", "Tag", "Left", "Top", "Width", "Height", "Visible", "Enabled", "TabStop", "TabOrder", "Align", "Anchors", "Hint", "Cursor", "OnClick", "OnDblClick", "OnMouseDown", "OnMouseUp", "OnMouseMove", "OnKeyDown", "OnKeyUp", "OnKeyPress", "OnEnter", "OnExit", "OnContextPopup", "Constraints", "Font", "ParentFont", "PopupMenu", "ShowHint", "Alignment", "Lines", "ReadOnly", "HideSelection", "WordWrap", "ScrollBars", "MaxLength", "WantReturns", "WantTabs", "OnChange"],
+      "types": ["TAttributeType", "TConsistentAttribute", "TConsistentAttributes", "TSubscriptStyle", "TNumberingStyle", "TSearchType", "TSearchTypes", "TTextAttributes", "TParaAttributes", "atSelected", "atDefaultText", "caBold", "caColor", "caFace", "caItalic", "caSize", "caStrikeOut", "caUnderline", "caProtected", "ssSubscript", "ssSuperscript", "nsNone", "nsBullet", "stWholeWord", "stMatchCase"],
+      "schema": [{"name": "Color", "kind": "integer"}, {"name": "BorderStyle", "kind": "enum", "values": ["bsNone", "bsSingle"]}, {"name": "HideScrollBars", "kind": "boolean"}, {"name": "PlainText", "kind": "boolean"}, {"name": "OnSelectionChange", "kind": "event"}],
+      "props": {"ImeMode": "drop", "OEMConvert": "drop", "Zoom": "drop", "OnResizeRequest": "drop", "OnSaveClipboard": "drop", "OnProtectChange": {"report": "not asked: Protected text is not guarded by an event"}, "Print": {"report": "no printing of its own: print its text, or a report"}}
+    }
+  ]
 }
