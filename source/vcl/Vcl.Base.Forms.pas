@@ -72,6 +72,10 @@ type
     FInDesign: Boolean;
     FDesignLeft, FDesignTop: Single;
     FRememberState, FStateTried, FRestoreMaximized: Boolean;
+    FShowActivated: Boolean;
+    { shown without being activated: its first control takes the focus when it is }
+    FFocusWhenActive: Boolean;
+    procedure ShowInactive;
     function GetFormLeft: Single;
     function GetFormTop: Single;
     procedure SetFormLeft(AValue: Single);
@@ -209,6 +213,10 @@ type
     property RememberState: Boolean read FRememberState write FRememberState default False;
     property BorderStyle: TFormBorderStyle read FBorderStyle write SetBorderStyle default bsSizeable;
     property FormStyle: TFormStyle read FFormStyle write SetFormStyle default fsNormal;
+    { False: Show and ShowModal show it above the other windows without activating it - the window the user types in keeps
+      the keys (progress of work started elsewhere). A click activates it as any window, and its first control takes the
+      focus then. A form shown maximized is activated all the same (Windows') }
+    property ShowActivated: Boolean read FShowActivated write FShowActivated default True;
     property StartPosition: TFormStartPosition read FStartPosition write FStartPosition default spDefault;
     { the screen place (pixels) for spDesigned }
     property DesignedLeft: Integer read FDesignedLeft write FDesignedLeft default 0;
@@ -950,6 +958,7 @@ begin
   inherited Create(AOwner);
   FUiCalls := TUiCalls.Create(ClassName);
   FBorderStyle := bsSizeable;
+  FShowActivated := True;
   FConstraints := TSizeConstraints.Create;
   FConstraints.OnChange := ConstraintsChanged;
   SetBounds(0, 0, 640, 420);
@@ -1344,6 +1353,17 @@ begin
     FModalResult := 0;
 end;
 
+{ in front, though this program may not be the one in front: Windows puts such a window behind the active one unless it
+  goes by way of the topmost ones }
+procedure TForm.ShowInactive;
+const
+  Quietly = SWP_NOACTIVATE or SWP_NOMOVE or SWP_NOSIZE;
+begin
+  SetWindowPos(FHandle, HWND_TOPMOST, 0, 0, 0, 0, Quietly or SWP_SHOWWINDOW);
+  if FFormStyle <> fsStayOnTop then
+    SetWindowPos(FHandle, HWND_NOTOPMOST, 0, 0, 0, 0, Quietly);
+end;
+
 procedure TForm.Show;
 var
   H: Single;
@@ -1377,11 +1397,14 @@ begin
   end
   else if FRestoreMaximized then
     ShowWindow(FHandle, SW_SHOWMAXIMIZED)
+  else if not FShowActivated and (FParentWindow = 0) then
+    ShowInactive
   else
     ShowWindow(FHandle, SW_SHOW);
   FRestoreMaximized := False;
   UpdateWindow(FHandle);
-  if not Assigned(FocusedControl) then
+  FFocusWhenActive := not FShowActivated and (GetActiveWindow <> FHandle);
+  if not FFocusWhenActive and not Assigned(FocusedControl) then
     FocusNext(False);
   DoShow;
 end;
@@ -2008,6 +2031,12 @@ begin
       end;
     WM_ACTIVATE:
       begin
+        if FFocusWhenActive and (LoWord(AWParam) <> WA_INACTIVE) then
+        begin
+          FFocusWhenActive := False;
+          if not Assigned(FocusedControl) then
+            FocusNext(False);
+        end;
         if (LoWord(AWParam) <> WA_INACTIVE) and Assigned(FOnActivate) then
           FOnActivate(Self)
         else if (LoWord(AWParam) = WA_INACTIVE) and Assigned(FOnDeactivate) then

@@ -721,7 +721,7 @@ begin
   inherited DoShow;
   case FWindowState of
     wsMaximized: ShowWindow(Handle, SW_MAXIMIZE);
-    wsMinimized: ShowWindow(Handle, SW_MINIMIZE);
+    wsMinimized: ShowWindow(Handle, if ShowActivated then SW_MINIMIZE else SW_SHOWMINNOACTIVE);
   end;
 end;
 
