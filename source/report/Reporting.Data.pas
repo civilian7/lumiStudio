@@ -441,4 +441,14 @@ begin
 end;
 {$ENDREGION}
 
+var
+  ReportingDataResStrings: array[0..0] of TResStringItem;
+
+initialization
+  ReportingDataResStrings[0].Res := @SReportJsonRoot; ReportingDataResStrings[0].Name := 'SReportJsonRoot';
+  RegisterLangStrings('Reporting.Data', ReportingDataResStrings);
+
+finalization
+  UnregisterLangStrings(ReportingDataResStrings);
+
 end.

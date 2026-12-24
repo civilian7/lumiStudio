@@ -65,4 +65,15 @@ begin
   end;
 end;
 
+var
+  ReportDesignResStrings: array[0..1] of TResStringItem;
+
+initialization
+  ReportDesignResStrings[0].Res := @SReportDesignVerb; ReportDesignResStrings[0].Name := 'SReportDesignVerb';
+  ReportDesignResStrings[1].Res := @SReportPreviewVerb; ReportDesignResStrings[1].Name := 'SReportPreviewVerb';
+  RegisterLangStrings('Vcl.Report.Design', ReportDesignResStrings);
+
+finalization
+  UnregisterLangStrings(ReportDesignResStrings);
+
 end.

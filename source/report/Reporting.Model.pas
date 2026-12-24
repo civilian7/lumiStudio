@@ -1613,4 +1613,32 @@ begin
 end;
 {$ENDREGION}
 
+var
+  ReportingModelResStrings: array[0..18] of TResStringItem;
+
+initialization
+  ReportingModelResStrings[0].Res := @SReportUnknownProperty; ReportingModelResStrings[0].Name := 'SReportUnknownProperty';
+  ReportingModelResStrings[1].Res := @SReportBadValue; ReportingModelResStrings[1].Name := 'SReportBadValue';
+  ReportingModelResStrings[2].Res := @SReportUnknownType; ReportingModelResStrings[2].Name := 'SReportUnknownType';
+  ReportingModelResStrings[3].Res := @SReportNotTemplate; ReportingModelResStrings[3].Name := 'SReportNotTemplate';
+  ReportingModelResStrings[4].Res := @SReportNewer; ReportingModelResStrings[4].Name := 'SReportNewer';
+  ReportingModelResStrings[5].Res := @SReportUnknownPaper; ReportingModelResStrings[5].Name := 'SReportUnknownPaper';
+  ReportingModelResStrings[6].Res := @SReportUnknownStyle; ReportingModelResStrings[6].Name := 'SReportUnknownStyle';
+  ReportingModelResStrings[7].Res := @SReportUnknownTable; ReportingModelResStrings[7].Name := 'SReportUnknownTable';
+  ReportingModelResStrings[8].Res := @SReportUnknownField; ReportingModelResStrings[8].Name := 'SReportUnknownField';
+  ReportingModelResStrings[9].Res := @SReportNoTable; ReportingModelResStrings[9].Name := 'SReportNoTable';
+  ReportingModelResStrings[10].Res := @SReportNoExpression; ReportingModelResStrings[10].Name := 'SReportNoExpression';
+  ReportingModelResStrings[11].Res := @SReportNoGroup; ReportingModelResStrings[11].Name := 'SReportNoGroup';
+  ReportingModelResStrings[12].Res := @SReportBandPlace; ReportingModelResStrings[12].Name := 'SReportBandPlace';
+  ReportingModelResStrings[13].Res := @SReportDuplicate; ReportingModelResStrings[13].Name := 'SReportDuplicate';
+  ReportingModelResStrings[14].Res := @SReportOutside; ReportingModelResStrings[14].Name := 'SReportOutside';
+  ReportingModelResStrings[15].Res := @SReportBadColor; ReportingModelResStrings[15].Name := 'SReportBadColor';
+  ReportingModelResStrings[16].Res := @SReportBadCondition; ReportingModelResStrings[16].Name := 'SReportBadCondition';
+  ReportingModelResStrings[17].Res := @SReportBadLink; ReportingModelResStrings[17].Name := 'SReportBadLink';
+  ReportingModelResStrings[18].Res := @SReportMargins; ReportingModelResStrings[18].Name := 'SReportMargins';
+  RegisterLangStrings('Reporting.Model', ReportingModelResStrings);
+
+finalization
+  UnregisterLangStrings(ReportingModelResStrings);
+
 end.

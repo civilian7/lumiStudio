@@ -1142,9 +1142,22 @@ begin
 end;
 {$ENDREGION}
 
+var
+  ReportingExpressionsResStrings: array[0..7] of TResStringItem;
+
 initialization
+  ReportingExpressionsResStrings[0].Res := @SReportExprUnexpected; ReportingExpressionsResStrings[0].Name := 'SReportExprUnexpected';
+  ReportingExpressionsResStrings[1].Res := @SReportExprEnd; ReportingExpressionsResStrings[1].Name := 'SReportExprEnd';
+  ReportingExpressionsResStrings[2].Res := @SReportExprUnknownName; ReportingExpressionsResStrings[2].Name := 'SReportExprUnknownName';
+  ReportingExpressionsResStrings[3].Res := @SReportExprUnknownFunction; ReportingExpressionsResStrings[3].Name := 'SReportExprUnknownFunction';
+  ReportingExpressionsResStrings[4].Res := @SReportExprArguments; ReportingExpressionsResStrings[4].Name := 'SReportExprArguments';
+  ReportingExpressionsResStrings[5].Res := @SReportExprAggregate; ReportingExpressionsResStrings[5].Name := 'SReportExprAggregate';
+  ReportingExpressionsResStrings[6].Res := @SReportExprNotNumber; ReportingExpressionsResStrings[6].Name := 'SReportExprNotNumber';
+  ReportingExpressionsResStrings[7].Res := @SReportExprBracket; ReportingExpressionsResStrings[7].Name := 'SReportExprBracket';
+  RegisterLangStrings('Reporting.Expressions', ReportingExpressionsResStrings);
 
 finalization
+  UnregisterLangStrings(ReportingExpressionsResStrings);
   FreeAndNil(Functions);
 
 end.

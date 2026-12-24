@@ -820,7 +820,15 @@ end;
 var
   PdfFilter: IPrintExportFilter;
 
+var
+  ReportResStrings: array[0..3] of TResStringItem;
+
 initialization
+  ReportResStrings[0].Res := @SReportNoTemplate; ReportResStrings[0].Name := 'SReportNoTemplate';
+  ReportResStrings[1].Res := @SReportPdfCaption; ReportResStrings[1].Name := 'SReportPdfCaption';
+  ReportResStrings[2].Res := @SReportPdfFilter; ReportResStrings[2].Name := 'SReportPdfFilter';
+  ReportResStrings[3].Res := @SReportNoSymbology; ReportResStrings[3].Name := 'SReportNoSymbology';
+  RegisterLangStrings('Vcl.Report', ReportResStrings);
   ReportBarcodeEncoder := EncodeBarcode;
   { another PDF writer stays }
   if TPrintExport.IndexOfExtension('.pdf') < 0 then
@@ -830,6 +838,7 @@ initialization
   end;
 
 finalization
+  UnregisterLangStrings(ReportResStrings);
   { this package may go before the one that keeps them }
   TPrintExport.UnregisterFilter(PdfFilter);
   PdfFilter := nil;

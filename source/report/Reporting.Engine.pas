@@ -2536,4 +2536,20 @@ begin
 end;
 {$ENDREGION}
 
+var
+  ReportingEngineResStrings: array[0..6] of TResStringItem;
+
+initialization
+  ReportingEngineResStrings[0].Res := @SReportNoSuchTable; ReportingEngineResStrings[0].Name := 'SReportNoSuchTable';
+  ReportingEngineResStrings[1].Res := @SReportNoSuchRange; ReportingEngineResStrings[1].Name := 'SReportNoSuchRange';
+  ReportingEngineResStrings[2].Res := @SReportNoRoom; ReportingEngineResStrings[2].Name := 'SReportNoRoom';
+  ReportingEngineResStrings[3].Res := @SReportItemError; ReportingEngineResStrings[3].Name := 'SReportItemError';
+  ReportingEngineResStrings[4].Res := @SReportFontReplaced; ReportingEngineResStrings[4].Name := 'SReportFontReplaced';
+  ReportingEngineResStrings[5].Res := @SReportImageBad; ReportingEngineResStrings[5].Name := 'SReportImageBad';
+  ReportingEngineResStrings[6].Res := @SReportNoBarcodes; ReportingEngineResStrings[6].Name := 'SReportNoBarcodes';
+  RegisterLangStrings('Reporting.Engine', ReportingEngineResStrings);
+
+finalization
+  UnregisterLangStrings(ReportingEngineResStrings);
+
 end.

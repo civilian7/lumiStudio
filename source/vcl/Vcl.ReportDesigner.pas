@@ -2041,4 +2041,65 @@ begin
     AReport.Template.Text := Text;
 end;
 
+var
+  ReportDesignerResStrings: array[0..51] of TResStringItem;
+
+initialization
+  ReportDesignerResStrings[0].Res := @SDesignerCaption; ReportDesignerResStrings[0].Name := 'SDesignerCaption';
+  ReportDesignerResStrings[1].Res := @SDesignerOpen; ReportDesignerResStrings[1].Name := 'SDesignerOpen';
+  ReportDesignerResStrings[2].Res := @SDesignerSave; ReportDesignerResStrings[2].Name := 'SDesignerSave';
+  ReportDesignerResStrings[3].Res := @SDesignerFilter; ReportDesignerResStrings[3].Name := 'SDesignerFilter';
+  ReportDesignerResStrings[4].Res := @SDesignerUndo; ReportDesignerResStrings[4].Name := 'SDesignerUndo';
+  ReportDesignerResStrings[5].Res := @SDesignerRedo; ReportDesignerResStrings[5].Name := 'SDesignerRedo';
+  ReportDesignerResStrings[6].Res := @SDesignerCut; ReportDesignerResStrings[6].Name := 'SDesignerCut';
+  ReportDesignerResStrings[7].Res := @SDesignerCopy; ReportDesignerResStrings[7].Name := 'SDesignerCopy';
+  ReportDesignerResStrings[8].Res := @SDesignerPaste; ReportDesignerResStrings[8].Name := 'SDesignerPaste';
+  ReportDesignerResStrings[9].Res := @SDesignerDelete; ReportDesignerResStrings[9].Name := 'SDesignerDelete';
+  ReportDesignerResStrings[10].Res := @SDesignerSelectAll; ReportDesignerResStrings[10].Name := 'SDesignerSelectAll';
+  ReportDesignerResStrings[11].Res := @SDesignerPointer; ReportDesignerResStrings[11].Name := 'SDesignerPointer';
+  ReportDesignerResStrings[12].Res := @SDesignerText; ReportDesignerResStrings[12].Name := 'SDesignerText';
+  ReportDesignerResStrings[13].Res := @SDesignerLine; ReportDesignerResStrings[13].Name := 'SDesignerLine';
+  ReportDesignerResStrings[14].Res := @SDesignerShape; ReportDesignerResStrings[14].Name := 'SDesignerShape';
+  ReportDesignerResStrings[15].Res := @SDesignerImage; ReportDesignerResStrings[15].Name := 'SDesignerImage';
+  ReportDesignerResStrings[16].Res := @SDesignerBarcode; ReportDesignerResStrings[16].Name := 'SDesignerBarcode';
+  ReportDesignerResStrings[17].Res := @SDesignerCheck; ReportDesignerResStrings[17].Name := 'SDesignerCheck';
+  ReportDesignerResStrings[18].Res := @SDesignerCrossTab; ReportDesignerResStrings[18].Name := 'SDesignerCrossTab';
+  ReportDesignerResStrings[19].Res := @SDesignerBand; ReportDesignerResStrings[19].Name := 'SDesignerBand';
+  ReportDesignerResStrings[20].Res := @SDesignerAlignLeft; ReportDesignerResStrings[20].Name := 'SDesignerAlignLeft';
+  ReportDesignerResStrings[21].Res := @SDesignerAlignCenter; ReportDesignerResStrings[21].Name := 'SDesignerAlignCenter';
+  ReportDesignerResStrings[22].Res := @SDesignerAlignRight; ReportDesignerResStrings[22].Name := 'SDesignerAlignRight';
+  ReportDesignerResStrings[23].Res := @SDesignerAlignTop; ReportDesignerResStrings[23].Name := 'SDesignerAlignTop';
+  ReportDesignerResStrings[24].Res := @SDesignerAlignBottom; ReportDesignerResStrings[24].Name := 'SDesignerAlignBottom';
+  ReportDesignerResStrings[25].Res := @SDesignerSameWidth; ReportDesignerResStrings[25].Name := 'SDesignerSameWidth';
+  ReportDesignerResStrings[26].Res := @SDesignerSameHeight; ReportDesignerResStrings[26].Name := 'SDesignerSameHeight';
+  ReportDesignerResStrings[27].Res := @SDesignerZoomIn; ReportDesignerResStrings[27].Name := 'SDesignerZoomIn';
+  ReportDesignerResStrings[28].Res := @SDesignerZoomOut; ReportDesignerResStrings[28].Name := 'SDesignerZoomOut';
+  ReportDesignerResStrings[29].Res := @SDesignerPreview; ReportDesignerResStrings[29].Name := 'SDesignerPreview';
+  ReportDesignerResStrings[30].Res := @SDesignerValidate; ReportDesignerResStrings[30].Name := 'SDesignerValidate';
+  ReportDesignerResStrings[31].Res := @SDesignerValid; ReportDesignerResStrings[31].Name := 'SDesignerValid';
+  ReportDesignerResStrings[32].Res := @SDesignerEdit; ReportDesignerResStrings[32].Name := 'SDesignerEdit';
+  ReportDesignerResStrings[33].Res := @SDesignerData; ReportDesignerResStrings[33].Name := 'SDesignerData';
+  ReportDesignerResStrings[34].Res := @SDesignerStructure; ReportDesignerResStrings[34].Name := 'SDesignerStructure';
+  ReportDesignerResStrings[35].Res := @SDesignerProperties; ReportDesignerResStrings[35].Name := 'SDesignerProperties';
+  ReportDesignerResStrings[36].Res := @SDesignerReport; ReportDesignerResStrings[36].Name := 'SDesignerReport';
+  ReportDesignerResStrings[37].Res := @SDesignerValues; ReportDesignerResStrings[37].Name := 'SDesignerValues';
+  ReportDesignerResStrings[38].Res := @SDesignerParameters; ReportDesignerResStrings[38].Name := 'SDesignerParameters';
+  ReportDesignerResStrings[39].Res := @SDesignerSystem; ReportDesignerResStrings[39].Name := 'SDesignerSystem';
+  ReportDesignerResStrings[40].Res := @SDesignerDiscard; ReportDesignerResStrings[40].Name := 'SDesignerDiscard';
+  ReportDesignerResStrings[41].Res := @SDesignerTextCaption; ReportDesignerResStrings[41].Name := 'SDesignerTextCaption';
+  ReportDesignerResStrings[42].Res := @SBandTitle; ReportDesignerResStrings[42].Name := 'SBandTitle';
+  ReportDesignerResStrings[43].Res := @SBandPageHeader; ReportDesignerResStrings[43].Name := 'SBandPageHeader';
+  ReportDesignerResStrings[44].Res := @SBandPageFooter; ReportDesignerResStrings[44].Name := 'SBandPageFooter';
+  ReportDesignerResStrings[45].Res := @SBandData; ReportDesignerResStrings[45].Name := 'SBandData';
+  ReportDesignerResStrings[46].Res := @SBandDataHeader; ReportDesignerResStrings[46].Name := 'SBandDataHeader';
+  ReportDesignerResStrings[47].Res := @SBandDataFooter; ReportDesignerResStrings[47].Name := 'SBandDataFooter';
+  ReportDesignerResStrings[48].Res := @SBandGroupHeader; ReportDesignerResStrings[48].Name := 'SBandGroupHeader';
+  ReportDesignerResStrings[49].Res := @SBandGroupFooter; ReportDesignerResStrings[49].Name := 'SBandGroupFooter';
+  ReportDesignerResStrings[50].Res := @SBandSummary; ReportDesignerResStrings[50].Name := 'SBandSummary';
+  ReportDesignerResStrings[51].Res := @SBandBackground; ReportDesignerResStrings[51].Name := 'SBandBackground';
+  RegisterLangStrings('Vcl.ReportDesigner', ReportDesignerResStrings);
+
+finalization
+  UnregisterLangStrings(ReportDesignerResStrings);
+
 end.

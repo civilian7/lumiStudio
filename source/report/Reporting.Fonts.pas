@@ -555,4 +555,14 @@ begin
 end;
 {$ENDREGION}
 
+var
+  ReportingFontsResStrings: array[0..0] of TResStringItem;
+
+initialization
+  ReportingFontsResStrings[0].Res := @SReportNoFont; ReportingFontsResStrings[0].Name := 'SReportNoFont';
+  RegisterLangStrings('Reporting.Fonts', ReportingFontsResStrings);
+
+finalization
+  UnregisterLangStrings(ReportingFontsResStrings);
+
 end.

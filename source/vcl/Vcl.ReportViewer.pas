@@ -948,4 +948,28 @@ begin
 end;
 {$ENDREGION}
 
+var
+  ReportViewerResStrings: array[0..14] of TResStringItem;
+
+initialization
+  ReportViewerResStrings[0].Res := @SViewerPrint; ReportViewerResStrings[0].Name := 'SViewerPrint';
+  ReportViewerResStrings[1].Res := @SViewerExport; ReportViewerResStrings[1].Name := 'SViewerExport';
+  ReportViewerResStrings[2].Res := @SViewerReload; ReportViewerResStrings[2].Name := 'SViewerReload';
+  ReportViewerResStrings[3].Res := @SViewerFirst; ReportViewerResStrings[3].Name := 'SViewerFirst';
+  ReportViewerResStrings[4].Res := @SViewerBefore; ReportViewerResStrings[4].Name := 'SViewerBefore';
+  ReportViewerResStrings[5].Res := @SViewerNext; ReportViewerResStrings[5].Name := 'SViewerNext';
+  ReportViewerResStrings[6].Res := @SViewerLast; ReportViewerResStrings[6].Name := 'SViewerLast';
+  ReportViewerResStrings[7].Res := @SViewerZoomOut; ReportViewerResStrings[7].Name := 'SViewerZoomOut';
+  ReportViewerResStrings[8].Res := @SViewerZoomIn; ReportViewerResStrings[8].Name := 'SViewerZoomIn';
+  ReportViewerResStrings[9].Res := @SViewerActualSize; ReportViewerResStrings[9].Name := 'SViewerActualSize';
+  ReportViewerResStrings[10].Res := @SViewerWholePage; ReportViewerResStrings[10].Name := 'SViewerWholePage';
+  ReportViewerResStrings[11].Res := @SViewerPageWidth; ReportViewerResStrings[11].Name := 'SViewerPageWidth';
+  ReportViewerResStrings[12].Res := @SViewerSearch; ReportViewerResStrings[12].Name := 'SViewerSearch';
+  ReportViewerResStrings[13].Res := @SViewerFindBefore; ReportViewerResStrings[13].Name := 'SViewerFindBefore';
+  ReportViewerResStrings[14].Res := @SViewerFindNext; ReportViewerResStrings[14].Name := 'SViewerFindNext';
+  RegisterLangStrings('Vcl.ReportViewer', ReportViewerResStrings);
+
+finalization
+  UnregisterLangStrings(ReportViewerResStrings);
+
 end.
