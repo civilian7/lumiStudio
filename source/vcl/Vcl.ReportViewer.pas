@@ -63,7 +63,19 @@ type
     FOnPageChange: TNotifyEvent;
     FOnZoomChange: TNotifyEvent;
     FOnLinkClick: TReportLinkEvent;
+    FSelectText: Boolean;
+    { the lines chosen: a page and its text marks, in the order they are read; -1: none }
+    FChosenPage: Integer;
+    FChosen: TArray<Integer>;
+    { the drag that chooses: its page and its two corners, millimetres }
+    FIsChoosing: Boolean;
+    FChooseFrom, FChooseTo: TPointF;
+    FOnSelectionChange: TNotifyEvent;
     procedure Arrange;
+    function PageUnder(AX, AY: Integer): Integer;
+    procedure Choose(APage: Integer; const AArea: TRectF);
+    procedure Chosen(APage: Integer; const AMarks: TArray<Integer>);
+    procedure SetSelectText(AValue: Boolean);
     function LinkUnder(AX, AY: Integer; out ALink: TReportLink): Boolean;
     function UnitsPerMm: Double;
     function PageCount: Integer;
@@ -94,6 +106,18 @@ type
     procedure ClearFound;
     { a height on a page, millimetres, at the top of the view; the page from 1 }
     procedure ShowPlace(APage: Integer; ATop: Double);
+    { the texts of a page the area touches, millimetres from the page's corner }
+    procedure SelectArea(APage: Integer; const AArea: TRectF);
+    { all the text of the page that is open }
+    procedure SelectAll;
+    procedure ClearSelection;
+    function HasSelection: Boolean;
+    { a line of the page a line, what stands side by side parted by tabs: as a sheet takes it }
+    function SelectedText: string;
+    procedure CopySelection;
+    { a drag chooses text and does not move the sheet. Without it, a drag with Shift does }
+    property SelectText: Boolean read FSelectText write SetSelectText;
+    property OnSelectionChange: TNotifyEvent read FOnSelectionChange write FOnSelectionChange;
     property Found: TReportFound read FFound;
     { from 1; 0: no pages }
     property PageNumber: Integer read FPageNumber write SetPageNumber;
@@ -186,6 +210,8 @@ type
     procedure SetShowToolBar(AValue: Boolean);
     procedure SetZoom(AValue: Double);
     procedure SetZoomMode(AValue: TReportZoomMode);
+    function GetSelectText: Boolean;
+    procedure SetSelectText(AValue: Boolean);
     procedure SearchKeyDown(ASender: TObject; var AKey: Word; AShift: TShiftState);
     procedure ViewChanged(ASender: TObject);
     procedure ViewPageChanged(ASender: TObject);
@@ -233,6 +259,8 @@ type
     { 1: the size on paper; setting it makes ZoomMode rzCustom }
     property Zoom: Double read GetZoom write SetZoom stored IsZoomStored;
     property ConfirmPrinter: Boolean read FConfirmPrinter write FConfirmPrinter default True;
+    { a drag chooses text (Ctrl+C copies it) and does not move the sheet. Without it, a drag with Shift does }
+    property SelectText: Boolean read GetSelectText write SetSelectText default False;
     property Align;
     property Anchors;
     property Enabled;
@@ -251,8 +279,10 @@ implementation
 uses
   System.Math,
   System.Generics.Collections,
+  System.Generics.Defaults,
   System.Lang,
   Vcl.Canvas,
+  Vcl.Clipbrd,
   Vcl.Graphics,
   Vcl.Themes,
   Vcl.TaskDialog,
@@ -279,6 +309,8 @@ resourcestring
   SViewerFindNext = '다음 찾기';
   SViewerOutline = '목차';
   SViewerThumbnails = '축소판';
+  SViewerSelectText = '글 선택';
+  SViewerCopy = '복사';
 
 const
   { at 96 dots an inch }
@@ -289,6 +321,8 @@ const
   { under a thumbnail }
   NumberHeight = 20;
   SmallestZoom = 0.1;
+  { baselines this near are one line, millimetres }
+  SameLine = 0.5;
   LargestZoom = 5;
 
 {$REGION 'TReportFound'}
@@ -311,6 +345,7 @@ begin
   FZoom := 1;
   FZoomMode := rzPageWidth;
   FFound := TReportFound.None;
+  FChosenPage := -1;
   TabStop := True;
   ScrollBarVisible := sbvBoth;
 end;
@@ -326,6 +361,9 @@ begin
   FreeAndNil(FPainter);
   FFound := TReportFound.None;
   FIsDragging := False;
+  FIsChoosing := False;
+  FChosenPage := -1;
+  FChosen := nil;
   FPages := APages;
   if FPages <> nil then
     FPainter := TReportPainter.Create(FPages);
@@ -510,7 +548,31 @@ begin
           ACanvas.PopTransform;
           ACanvas.PopTransform;
         end;
+        if FChosenPage = I then
+        begin
+          ACanvas.TranslateBy(Area.Left, Area.Top);
+          ACanvas.ScaleBy(UnitsPerMm, UnitsPerMm);
+          for var Chosen in FChosen do
+          begin
+            var Mark := FPages[I].Marks[Chosen];
+            if Mark.Angle <> 0 then
+              ACanvas.RotateAround(Mark.PivotX, Mark.PivotY, Mark.Angle);
+            ACanvas.FillRect(PartRect(Mark, 1, Length(Mark.Text)), TColorArgb.FromRGB(181, 213, 255));
+            if Mark.Angle <> 0 then
+              ACanvas.PopTransform;
+          end;
+          ACanvas.PopTransform;
+          ACanvas.PopTransform;
+        end;
         FPainter.Paint(ACanvas, FPages[I], TPointF.Create(Area.Left, Area.Top), UnitsPerMm);
+        if FIsChoosing and (FChosenPage = I) then
+        begin
+          var Band := RectF(Area.Left + Min(FChooseFrom.X, FChooseTo.X) * UnitsPerMm,
+            Area.Top + Min(FChooseFrom.Y, FChooseTo.Y) * UnitsPerMm,
+            Area.Left + Max(FChooseFrom.X, FChooseTo.X) * UnitsPerMm,
+            Area.Top + Max(FChooseFrom.Y, FChooseTo.Y) * UnitsPerMm);
+          ACanvas.DrawRect(Band, TColorArgb.FromRGB(0, 103, 192), 1);
+        end;
       finally
         ACanvas.PopClip;
       end;
@@ -653,6 +715,13 @@ end;
 procedure TReportPageView.KeyDown(var Key: Word; Shift: TShiftState);
 begin
   var Handled := True;
+  if (Shift = [ssCtrl]) and (Key = Ord('C')) and HasSelection then
+    CopySelection
+  else if (Shift = [ssCtrl]) and (Key = Ord('A')) and (PageCount > 0) then
+    SelectAll
+  else if (Key = VK_ESCAPE) and HasSelection then
+    ClearSelection
+  else
   case Key of
     VK_PRIOR: ScrollTop := ScrollTop - ClientHeight * 9 div 10;
     VK_NEXT, VK_SPACE: ScrollTop := ScrollTop + ClientHeight * 9 div 10;
@@ -688,12 +757,132 @@ begin
     Exit;
   if CanFocus and not Focused then
     SetFocus;
-  if AButton = mbLeft then
+  if (AButton = mbLeft) and (FSelectText or (ssShift in AShift)) then
+  begin
+    var Page := PageUnder(AX, AY);
+    ClearSelection;
+    if Page < 0 then
+      Exit;
+    var Area := PageRect(Page);
+    FIsChoosing := True;
+    FChosenPage := Page;
+    FChooseFrom := TPointF.Create((AX - Area.Left) / UnitsPerMm, (AY - Area.Top) / UnitsPerMm);
+    FChooseTo := FChooseFrom;
+  end
+  else if AButton = mbLeft then
   begin
     FIsDragging := True;
     FDragFrom := Point(AX, AY);
     FDragScroll := Point(ScrollLeft, ScrollTop);
   end;
+end;
+
+function TReportPageView.PageUnder(AX, AY: Integer): Integer;
+begin
+  for var I := 0 to PageCount - 1 do
+    if PageRect(I).Contains(Point(AX, AY)) then
+      Exit(I);
+  Result := -1;
+end;
+
+procedure TReportPageView.Chosen(APage: Integer; const AMarks: TArray<Integer>);
+begin
+  var Changed := (Length(AMarks) <> Length(FChosen)) or (AMarks <> nil) and (APage <> FChosenPage);
+  for var I := 0 to Min(High(AMarks), High(FChosen)) do
+    Changed := Changed or (AMarks[I] <> FChosen[I]);
+  FChosen := AMarks;
+  if (AMarks <> nil) or not FIsChoosing then
+    FChosenPage := if AMarks <> nil then APage else -1;
+  Invalidate;
+  if Changed and Assigned(FOnSelectionChange) then
+    FOnSelectionChange(Self);
+end;
+
+{ as they are read: a line under a line, in a line from the left }
+procedure TReportPageView.Choose(APage: Integer; const AArea: TRectF);
+begin
+  var Marks: TArray<Integer> := nil;
+  var Page := FPages[APage];
+  for var I := 0 to Page.Marks.Count - 1 do
+  begin
+    var Mark := Page.Marks[I];
+    if (Mark.Kind <> rmText) or (Mark.Text = '') then
+      Continue;
+    var Place := PartRect(Mark, 1, Length(Mark.Text));
+    if (Place.Left <= AArea.Right) and (Place.Right >= AArea.Left) and (Place.Top <= AArea.Bottom) and
+      (Place.Bottom >= AArea.Top) then
+      Marks := Marks + [I];
+  end;
+
+  TArray.Sort<Integer>(Marks, TComparer<Integer>.Construct(
+    function(const AOne, AOther: Integer): Integer
+    begin
+      var One := Page.Marks[AOne];
+      var Other := Page.Marks[AOther];
+      if Abs(One.Bounds.Top - Other.Bounds.Top) > SameLine then
+        Result := CompareValue(One.Bounds.Top, Other.Bounds.Top)
+      else
+        Result := CompareValue(One.Bounds.Left, Other.Bounds.Left);
+      if Result = 0 then
+        Result := AOne - AOther;
+    end));
+  Chosen(APage, Marks);
+end;
+
+procedure TReportPageView.SelectArea(APage: Integer; const AArea: TRectF);
+begin
+  if (APage < 0) or (APage >= PageCount) then
+    ClearSelection
+  else
+    Choose(APage, AArea);
+end;
+
+procedure TReportPageView.SelectAll;
+begin
+  if FPageNumber > 0 then
+    Choose(FPageNumber - 1, RectF(0, 0, FPages[FPageNumber - 1].Width, FPages[FPageNumber - 1].Height));
+end;
+
+procedure TReportPageView.ClearSelection;
+begin
+  FIsChoosing := False;
+  Chosen(-1, nil);
+end;
+
+function TReportPageView.HasSelection: Boolean;
+begin
+  Result := FChosen <> nil;
+end;
+
+function TReportPageView.SelectedText: string;
+begin
+  Result := '';
+  if not HasSelection then
+    Exit;
+  var Page := FPages[FChosenPage];
+  for var I := 0 to High(FChosen) do
+  begin
+    var Mark := Page.Marks[FChosen[I]];
+    if I > 0 then
+      Result := Result + (if Abs(Mark.Bounds.Top - Page.Marks[FChosen[I - 1]].Bounds.Top) > SameLine then sLineBreak
+        else #9);
+    Result := Result + Mark.Text;
+  end;
+end;
+
+procedure TReportPageView.CopySelection;
+begin
+  if HasSelection then
+    Clipboard.AsText := SelectedText;
+end;
+
+procedure TReportPageView.SetSelectText(AValue: Boolean);
+begin
+  if FSelectText = AValue then
+    Exit;
+  FSelectText := AValue;
+  FIsChoosing := False;
+  Cursor := if FSelectText then crIBeam else crDefault;
 end;
 
 function TReportPageView.LinkUnder(AX, AY: Integer; out ALink: TReportLink): Boolean;
@@ -710,11 +899,19 @@ end;
 procedure TReportPageView.MouseMove(AShift: TShiftState; AX, AY: Integer);
 begin
   inherited;
+  if FIsChoosing then
+  begin
+    var Area := PageRect(FChosenPage);
+    FChooseTo := TPointF.Create((AX - Area.Left) / UnitsPerMm, (AY - Area.Top) / UnitsPerMm);
+    Choose(FChosenPage, RectF(Min(FChooseFrom.X, FChooseTo.X), Min(FChooseFrom.Y, FChooseTo.Y),
+      Max(FChooseFrom.X, FChooseTo.X), Max(FChooseFrom.Y, FChooseTo.Y)));
+    Exit;
+  end;
   if not FIsDragging then
   begin
     var Link: TReportLink;
     Cursor := if Assigned(FOnLinkClick) and not IsScrollBarHit(AX, AY) and LinkUnder(AX, AY, Link) then crHandPoint
-      else crDefault;
+      else if FSelectText then crIBeam else crDefault;
   end;
   if not FIsDragging or IsScrollDragging then
     Exit;
@@ -725,6 +922,14 @@ end;
 procedure TReportPageView.MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer);
 begin
   inherited;
+  if FIsChoosing then
+  begin
+    FIsChoosing := False;
+    if FChosen = nil then
+      FChosenPage := -1;
+    Invalidate;
+    Exit;
+  end;
   var WasPressed := FIsDragging and (AButton = mbLeft);
   FIsDragging := False;
   { pressed and let go in one place: more is moving the page }
@@ -738,6 +943,7 @@ procedure TReportPageView.WMCancelMode(var AMessage: TMessage);
 begin
   inherited;
   FIsDragging := False;
+  FIsChoosing := False;
 end;
 
 function TReportPageView.DoMouseWheel(AShift: TShiftState; AWheelDelta: Integer; AMousePos: TPoint): Boolean;
@@ -954,6 +1160,7 @@ begin
   FView.Align := alClient;
   FView.OnPageChange := ViewPageChanged;
   FView.OnZoomChange := ViewChanged;
+  FView.OnSelectionChange := ViewChanged;
   BuildBar;
   ApplyLanguage;
 
@@ -965,6 +1172,7 @@ destructor TReportViewer.Destroy;
 begin
   FView.OnPageChange := nil;
   FView.OnZoomChange := nil;
+  FView.OnSelectionChange := nil;
   FView.ShowPages(nil);
   FThumbnails.ShowPages(nil);
   FPages.Free;
@@ -1178,6 +1386,9 @@ begin
   FBar.AddControlHost(FSearch, SearchWidth);
   FBar.AddButton('arrow-up', FindBefore);
   FBar.AddButton('arrow-down', FindNext);
+  FBar.AddSeparator;
+  FBar.AddButton('field-text', procedure begin SelectText := not SelectText; end).ButtonStyle := bbsCheck;
+  FBar.AddButton('copy', procedure begin FView.CopySelection; end);
 end;
 
 { the hints by the buttons' icons, in the language of now }
@@ -1204,7 +1415,9 @@ begin
     else if Item.IconName = 'expand' then Item.Hint := SRes(@SViewerWholePage)
     else if Item.IconName = 'same-width' then Item.Hint := SRes(@SViewerPageWidth)
     else if Item.IconName = 'arrow-up' then Item.Hint := SRes(@SViewerFindBefore)
-    else if Item.IconName = 'arrow-down' then Item.Hint := SRes(@SViewerFindNext);
+    else if Item.IconName = 'arrow-down' then Item.Hint := SRes(@SViewerFindNext)
+    else if Item.IconName = 'field-text' then Item.Hint := SRes(@SViewerSelectText)
+    else if Item.IconName = 'copy' then Item.Hint := SRes(@SViewerCopy);
   end;
   FSearch.TextHint := SRes(@SViewerSearch);
   FillBar;
@@ -1236,6 +1449,13 @@ begin
       Item.Checked := FSidePane = spThumbnails;
       Item.Enabled := Item.Checked or (PageCount > 0);
     end
+    else if Item.IconName = 'field-text' then
+    begin
+      Item.Checked := SelectText;
+      Item.Enabled := PageCount > 0;
+    end
+    else if Item.IconName = 'copy' then
+      Item.Enabled := FView.HasSelection
     else if Item.IconName <> '' then
       Item.Enabled := PageCount > 0;
   end;
@@ -1257,6 +1477,17 @@ begin
   end;
   if Assigned(FOnPageChange) then
     FOnPageChange(Self);
+end;
+
+function TReportViewer.GetSelectText: Boolean;
+begin
+  Result := FView.SelectText;
+end;
+
+procedure TReportViewer.SetSelectText(AValue: Boolean);
+begin
+  FView.SelectText := AValue;
+  FillBar;
 end;
 
 procedure TReportViewer.FindNext;
@@ -1420,7 +1651,7 @@ end;
 {$ENDREGION}
 
 var
-  ReportViewerResStrings: array[0..16] of TResStringItem;
+  ReportViewerResStrings: array[0..18] of TResStringItem;
 
 initialization
   ReportViewerResStrings[0].Res := @SViewerPrint; ReportViewerResStrings[0].Name := 'SViewerPrint';
@@ -1440,6 +1671,8 @@ initialization
   ReportViewerResStrings[14].Res := @SViewerFindNext; ReportViewerResStrings[14].Name := 'SViewerFindNext';
   ReportViewerResStrings[15].Res := @SViewerOutline; ReportViewerResStrings[15].Name := 'SViewerOutline';
   ReportViewerResStrings[16].Res := @SViewerThumbnails; ReportViewerResStrings[16].Name := 'SViewerThumbnails';
+  ReportViewerResStrings[17].Res := @SViewerSelectText; ReportViewerResStrings[17].Name := 'SViewerSelectText';
+  ReportViewerResStrings[18].Res := @SViewerCopy; ReportViewerResStrings[18].Name := 'SViewerCopy';
   RegisterLangStrings('Vcl.ReportViewer', ReportViewerResStrings);
 
 finalization

@@ -38,6 +38,10 @@ ReportViewer1.Find('합계');
 | 처음, 끝 | Home, End |
 | 확대, 축소 | Ctrl+휠, Ctrl++, Ctrl+- |
 | 다음, 이전 찾기 | 찾기 칸에서 Enter, Shift+Enter |
+| 글 고르기 | Shift를 누르고 끌기. 도구 모음의 글 선택을 켜면 그냥 끌기 |
+| 쪽의 글 모두 고르기, 복사, 풀기 | Ctrl+A, Ctrl+C, Esc |
+
+고른 글은 줄마다 한 줄로, 나란히 놓인 글은 탭으로 나누어 복사하므로 Excel에 붙이면 칸에 맞게 들어갑니다. 코드에서는 `SelectText`, `View.SelectedText`, `View.CopySelection`을 씁니다. 한 번에 한 쪽 안에서만 고릅니다.
 
 `SidePane`을 `spOutline`이나 `spThumbnails`로 정하면 왼쪽에 목차나 축소판이 나옵니다. 도구 모음에서도 켜고 끕니다. 누르면 그 자리로 갑니다. 목차는 그룹 머리글에서 만들고, PDF로 저장하면 책갈피가 됩니다. 목차의 글을 바꾸거나 다른 밴드도 넣으려면 밴드의 `outline`에 `[dept] ([COUNT()]건)`처럼 적습니다.
 

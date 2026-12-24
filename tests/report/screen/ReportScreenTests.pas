@@ -142,6 +142,7 @@ type
     procedure Reload_KeepsThePage;
     procedure Find_GoesRoundBothWays;
     procedure Drag_MovesTheSheet;
+    procedure Select_ChoosesTheText;
     procedure Keys_Turn;
     procedure FreedReport_LeavesThePages;
     procedure Export_WritesThePages;
@@ -1317,6 +1318,47 @@ begin
   Chk.AreEqual(150, FViewer.View.ScrollTop, 'up by as much');
   Send(WM_MOUSEMOVE, 0, 300, 100);
   Chk.AreEqual(150, FViewer.View.ScrollTop, 'let go');
+end;
+
+procedure TReportViewerTests.Select_ChoosesTheText;
+begin
+  var View := FViewer.View;
+  Chk.IsFalse(View.HasSelection, 'nothing at first');
+  View.SelectAll;
+  var Lines := View.SelectedText.Split([sLineBreak]);
+  Chk.AreEqual(13, Length(Lines), 'a line for each row of the page');
+  Chk.AreEqual('row 1 사과', Lines[0], 'the first');
+  Chk.AreEqual('row 13 사과', Lines[12], 'the last');
+
+  { rows are 20 mm apart: the second and the third }
+  var Page := FViewer.Pages[0];
+  var Left := Page.Marks[0].Bounds.Left;
+  var Second: Double := 0;
+  var Seen := 0;
+  for var Mark in Page.Marks do
+    if Mark.Kind = rmText then
+    begin
+      Inc(Seen);
+      if Seen = 2 then
+        Second := Mark.Bounds.Top;
+    end;
+  View.SelectArea(0, RectF(Left, Second - 1, Left + 5, Second + 21));
+  Chk.AreEqual('row 2 사과' + sLineBreak + 'row 3 사과', View.SelectedText, 'what the area touches');
+
+  FViewer.SetFocus;
+  SendMessage(FForm.Handle, WM_KEYDOWN, VK_ESCAPE, 0);
+  Chk.IsFalse(View.HasSelection, 'Esc lets go');
+
+  { once the viewer is told to, a drag chooses and leaves the sheet where it is }
+  FViewer.SelectText := True;
+  Send(WM_LBUTTONDOWN, MK_LBUTTON, 20, 20);
+  Send(WM_MOUSEMOVE, MK_LBUTTON, 600, 300);
+  Send(WM_LBUTTONUP, 0, 600, 300);
+  Chk.AreEqual(0, View.ScrollTop, 'the sheet stays');
+  Chk.IsTrue(View.SelectedText.StartsWith('row 1 '), 'the rows under the drag: ' + View.SelectedText);
+  FViewer.SelectText := False;
+  FViewer.LoadReport;
+  Chk.IsFalse(View.HasSelection, 'new pages, nothing chosen');
 end;
 
 procedure TReportViewerTests.Keys_Turn;

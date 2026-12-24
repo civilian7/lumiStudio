@@ -38,6 +38,10 @@ The toolbar prints, exports, turns pages, zooms and searches. For a toolbar of y
 | Go to the start or the end | Home, End |
 | Zoom | Ctrl+wheel, Ctrl++, Ctrl+- |
 | Find the next or the one before | Enter or Shift+Enter in the search box |
+| Select text | Drag with Shift held. With Select text on in the toolbar, a plain drag |
+| Select all the text of the page, copy, let go | Ctrl+A, Ctrl+C, Esc |
+
+Selected text is copied a line for each line, with texts that stand side by side parted by tabs, so it falls into the cells of an Excel sheet. In code, use `SelectText`, `View.SelectedText` and `View.CopySelection`. A selection stays within one page.
 
 Set `SidePane` to `spOutline` or `spThumbnails` for an outline or thumbnails on the left; the toolbar turns them on and off too. A press goes to the place. The outline comes from the group headers and becomes the bookmarks of a PDF. To change its text, or to add other bands, write a band's `outline`, such as `[dept] ([COUNT()] rows)`.
 
