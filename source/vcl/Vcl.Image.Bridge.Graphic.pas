@@ -315,9 +315,9 @@ begin
     if (LMagic[0] = $89) and (LMagic[1] = $50) and (LMagic[2] = $4E) and (LMagic[3] = $47) then
       Exit(True);
 
-    // BMP: 42 4D
-    if (LMagic[0] = $42) and (LMagic[1] = $4D) then
-      Exit(True);
+    // 주의: BMP(42 4D)는 받지 않는다 — TBitmap 의 것이다. 받으면 TPicture.LoadFromStream 이 BMP 를 이 클래스로 읽고,
+    //   그 뒤 Picture.Bitmap 을 부르는 순간 형식이 바뀌며 그림이 비워진다(Registrar 가 'bmp' 확장자를 등록하지 않는
+    //   것과 같은 이유).
 
     // GIF: GIF8
     if (LMagic[0] = $47) and (LMagic[1] = $49) and (LMagic[2] = $46) and (LMagic[3] = $38) then
