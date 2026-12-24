@@ -372,6 +372,9 @@ type
     { the control an input message is being given to: nil when it is freed meanwhile (by its own handler) }
     FInputTarget: TControl;
     FPaintPosted: Boolean;
+    { a paint asked for while this one draws (see RequestPaint) }
+    FRendering: Boolean;
+    FPaintDeferred: Boolean;
     FTrackingLeave: Boolean;
     FDesigner: TDesigner;
     { the overlay layer: controls drawn over the tree, outside it (see AddOverlay) }
@@ -440,6 +443,8 @@ const
     taken by a handler of its own never reaches the platform (SC's start-up message on WM_APP + 1 swallowed every
     repaint of an SC form: a dialog's list chose a row and never showed it) }
   WM_UI_PAINT = WM_APP + 1;
+  { the timer of a paint asked for while painting (TWinControl.RequestPaint) }
+  DeferredPaintTimer = $7F51;
 
   crDefault = TCursor(0); crNone = TCursor(-1); crArrow = TCursor(-2); crCross = TCursor(-3);
   crIBeam = TCursor(-4); crSizeNESW = TCursor(-6); crSizeNS = TCursor(-7); crSizeNWSE = TCursor(-8);
@@ -753,6 +758,11 @@ procedure TControl.SetBounds(ALeft, ATop, AWidth, AHeight: Single);
 begin
   var Resized := (AWidth <> FWidth) or (AHeight <> FHeight);
   var WasMoved := (ALeft <> FLeft) or (ATop <> FTop);
+  { the same place and size: nothing to lay out (Delphi's does nothing either). A layout that sets every control
+    to where it already is went through the whole tree under each one - a millisecond a call in a window of
+    some thousand controls. }
+  if not Resized and not WasMoved then
+    Exit;
   UILock;
   try
     FLeft := ALeft;
@@ -1774,6 +1784,20 @@ begin
   try
     if FPaintPosted or (FHandle = 0) then
       Exit;
+    { Asked for by the paint itself (a control that animates asks for its next frame as it draws this one; a
+      parent that places its children while it paints): on a timer, not posted. A posted message comes before
+      input and before every timer, so such a control kept the queue from ever being empty - no key, no click,
+      no timer, and Application.ProcessMessages did not return. The timer is the lowest of them: the rest is
+      served first, and the frames come as fast as the display shows them. }
+    if FRendering and (GetWindowThreadProcessId(FHandle, nil) = GetCurrentThreadId) then
+    begin
+      if not FPaintDeferred then
+      begin
+        FPaintDeferred := True;
+        SetTimer(FHandle, DeferredPaintTimer, 1, nil);
+      end;
+      Exit;
+    end;
     FPaintPosted := True;
   finally
     UIUnlock;
@@ -1863,7 +1887,10 @@ procedure TWinControl.Render;
       for I := 0 to C.FChildren.Count - 1 do
       begin
         K := TControl(C.FChildren[I]);
-        if K.FVisible then
+        { one wholly outside its parent is clipped away to nothing (a long list in a scroll box: most of it) -
+          it and what is in it are not walked }
+        if K.FVisible and (K.FLeft < C.FWidth) and (K.FTop < C.FHeight) and (K.FLeft + K.FWidth > 0) and
+          (K.FTop + K.FHeight > 0) then
           PaintTree(K, X + K.FLeft, Y + K.FTop, ADesigner);
       end;
       if C.FChildren.Count > 0 then
@@ -1924,6 +1951,13 @@ begin
   UILock;
   try
     FPaintPosted := False;
+    { this paint is the one that was waited for (and a window made again lost its timer) }
+    if FPaintDeferred then
+    begin
+      FPaintDeferred := False;
+      KillTimer(FHandle, DeferredPaintTimer);
+    end;
+    FRendering := True;
     FTarget.BeginDraw;
     try
       PaintTree(Self, 0, 0, FDesigner);
@@ -1952,6 +1986,7 @@ begin
         FDesigner.PaintOverlay(Self, FCanvas);
       end;
     finally
+      FRendering := False;
       HR := FTarget.EndDraw(nil, nil);
     end;
   finally
@@ -2472,6 +2507,13 @@ begin
         WM_CHAR by the window's default }
       AHandled := Assigned(FFocused) and (FFocused <> Self) and FFocused.ImeMessage(AMsg, AWParam, ALParam, Result);
     WM_TIMER:
+      if AWParam = DeferredPaintTimer then
+      begin
+        KillTimer(FHandle, DeferredPaintTimer);
+        FPaintDeferred := False;
+        RequestPaint;
+      end
+      else
       if Assigned(FFocused) then
         FFocused.Tick;
   else
