@@ -104,9 +104,27 @@ type
   /// <param name="APath">누적 경로(그 항목까지).</param>
   TBreadcrumbNavigateEvent = procedure(ASender: TObject; const APath: string) of object;
 
+  /// <summary>화면에 놓인 한 자리: 항목 하나, 또는 접은 항목들을 대신하는 "…".</summary>
+  TBreadcrumbPart = record
+    /// <summary>항목 인덱스. 접은 자리("…")는 -1.</summary>
+    ItemIndex: Integer;
+    /// <summary>접은 항목의 처음과 끝(접은 자리일 때만).</summary>
+    FoldedFrom, FoldedTo: Integer;
+    /// <summary>그리는 글자. 자리가 모자라면 가운데가 "…" 로 줄어 있다.</summary>
+    Text: string;
+    /// <summary>글자가 줄었는가.</summary>
+    Shortened: Boolean;
+    Bounds: TRect;
+  end;
+
   /// <summary>
   ///   테마 적용 브레드크럼. 마지막 항목은 현재 위치로 강조되며 클릭 시 OnItemClick 발생.
   /// </summary>
+  /// <remarks>
+  ///   자리가 모자라면 앞의 긴 항목부터 가운데를 "…" 로 줄이고(앞부분과 확장자가 함께 보인다), 그래도 모자라면
+  ///   둘째 항목부터 "…" 하나로 접는다. 마지막 항목은 그래도 자리가 없을 때만 줄인다. ShowHint 가 켜져 있으면
+  ///   줄인 자리의 힌트가 전체 이름을 보여 준다.
+  /// </remarks>
   [ComponentPlatforms(pfidWindows)]
   TBreadcrumb = class(TCustomControl, IAccessibleControl)
   private
@@ -122,17 +140,23 @@ type
 
     FOnItemClick: TBreadcrumbClickEvent;
 
+    procedure CMHintShow(var AMsg: TCMHintShow); message CM_HINTSHOW;
     procedure CMMouseLeave(var AMsg: TMessage); message CM_MOUSELEAVE;
     function  GetImages: TImageList;
     function  IndexAtX(AX: Integer): Integer;
-    /// <summary>항목별 클라이언트 좌표 사각형. 인덱스는 <c>Items</c> 와 같다.</summary>
-    /// <returns>항목 수만큼의 사각형. 항목이 없거나 D2D 를 못 열면 빈 배열.</returns>
+    /// <summary>글자를 뺀 항목의 폭(아이콘과 그 간격).</summary>
+    function  IconRoom(AItem: TBreadcrumbItem): Integer;
+    /// <summary>가운데를 "…" 로 줄여 폭 안에 넣은 글자. 글자(자모·결합 문자·이모지)를 쪼개지 않는다.</summary>
+    function  ShortenMiddle(const AText: string; AMaxWidth: Integer): string;
+    /// <summary>화면에 놓을 자리들(왼쪽부터).</summary>
     /// <remarks>
     ///   주의: 가로 배치 계산은 <b>여기 한 곳</b>에만 둔다. <c>Paint</c> 와 <c>IndexAtX</c> 가
     ///   같은 누적식을 각자 갖고 있었고 UIA 요소까지 내려면 세 벌이 될 참이었다.
     ///   한쪽만 고치면 <b>그려진 자리와 클릭 판정이 어긋나는데 빌드는 통과한다</b>.
     ///   <para>D2D 텍스트 측정이 필요해 <c>BeginD2DPaint</c> 를 연다 — 메인 스레드 전용.</para>
     /// </remarks>
+    function  LayoutParts: TArray<TBreadcrumbPart>;
+    /// <summary>항목별 클라이언트 좌표 사각형. 인덱스는 <c>Items</c> 와 같다. 접은 항목은 빈 사각형.</summary>
     function  ItemRects: TArray<TRect>;
     procedure ItemsChanged;
     procedure SetImages(AValue: TImageList);
@@ -143,6 +167,8 @@ type
     procedure RebuildFromPath;
     function  IsItemsStored: Boolean;
   protected
+    /// <summary>항목은 파일·폴더 이름이라 '&' 를 글자로 그린다.</summary>
+    function  DrawsLiteralText: Boolean; override;
     /// <summary>디자인 중 그 점의 항목.</summary>
     function  DesignItemAt(AX, AY: Integer): TPersistent; override;
     // IAccessibleControl — UIA(브레드크럼: 경로 세그먼트 Invoke) 노출.
@@ -185,6 +211,8 @@ type
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
+    /// <summary>항목이 지금 보여 주는 글자. 자리가 모자라면 줄어 있고, 접혔으면 빈 문자열.</summary>
+    function  ShownText(AIndex: Integer): string;
   published
     /// <summary>
     ///   경로 항목 목록
@@ -231,6 +259,7 @@ implementation
 {$REGION 'uses'}
 uses
   System.Generics.Collections,
+  System.Math,
   System.StrUtils,
   Winapi.Windows,
   Vcl.Color,
@@ -244,6 +273,9 @@ const
   CIconGap = 5;
   CSepSize = 12;
   CSepGap = 4;
+  { 줄인 항목의 글자가 이보다 좁아지면 줄이지 않고 접는다 }
+  CMinTextWidth = 56;
+  CEllipsis = '…';
 
 {$REGION 'TBreadcrumbItem'}
 
@@ -448,27 +480,239 @@ begin
   end;
 end;
 
+function TBreadcrumb.IconRoom(AItem: TBreadcrumbItem): Integer;
+begin
+  Result := 0;
+  { Paint 의 ItemIcon(Images, ImageIndex, IconName) 판정과 동일 기준 }
+  if Assigned(ItemIcon(FImagesLink.Images, AItem.ImageIndex, AItem.IconName)) then
+  begin
+    Result := Sc(CIconSize) + Sc(CIconGap);
+  end;
+end;
+
+function TBreadcrumb.ShortenMiddle(const AText: string; AMaxWidth: Integer): string;
+begin
+  if MeasureTextWidth(AText) <= AMaxWidth then
+  begin
+    Exit(AText);
+  end;
+
+  { 글자 경계: 여기서만 자른다 }
+  var Stops: TArray<Integer> := [0];
+  while Stops[High(Stops)] < Length(AText) do
+  begin
+    Stops := Stops + [NextTextPos(AText, Stops[High(Stops)])];
+  end;
+
+  var LetterCount := High(Stops);
+  Result := CEllipsis;
+  var Low := 1;
+  var Most := LetterCount - 1;
+  while Low <= Most do
+  begin
+    var Kept := (Low + Most) div 2;
+    var TailStart := Stops[LetterCount - Kept div 2];
+    var Candidate := Copy(AText, 1, Stops[Kept - Kept div 2]) + CEllipsis +
+      Copy(AText, TailStart + 1, Length(AText) - TailStart);
+    if MeasureTextWidth(Candidate) <= AMaxWidth then
+    begin
+      Result := Candidate;
+      Low := Kept + 1;
+    end
+    else
+    begin
+      Most := Kept - 1;
+    end;
+  end;
+end;
+
+function TBreadcrumb.LayoutParts: TArray<TBreadcrumbPart>;
+begin
+  Result := nil;
+  var LastItem := FItems.Count - 1;
+  if LastItem < 0 then
+  begin
+    Exit;
+  end;
+
+  { 주의: 누름·호버·자동화는 그리는 중이 아닐 때 묻는다 — <c>BeginD2DPaint</c> 는 폼이 그리는 동안에만 열리므로
+    그것으로 재면 늘 빈 답이 된다. <c>MeasureTextWidth</c> 는 언제나 재고, 그리기와 같은 글꼴·배율을 쓴다. }
+  var TextWidths: TArray<Integer> := nil;
+  var IconRooms: TArray<Integer> := nil;
+  SetLength(TextWidths, FItems.Count);
+  SetLength(IconRooms, FItems.Count);
+  for var I := 0 to LastItem do
+  begin
+    TextWidths[I] := MeasureTextWidth(FItems[I].Caption);
+    IconRooms[I] := IconRoom(FItems[I]);
+  end;
+
+  var Separator := Sc(CSepGap) + Sc(CSepSize) + Sc(CSepGap);
+  { 오른쪽에는 포커스 테두리 자리만 남긴다 }
+  var Room := Width - Sc(CPadH) - Sc(2);
+  var FoldedFrom := 0;
+  var FoldedTo := -1;
+  var Limit := MaxInt;
+
+  { 마지막을 뺀 항목의 글자를 ALimit 로 줄였을 때의 전체 폭 }
+  var WidthWith: TFunc<Integer, Integer, Integer, Integer> :=
+    function(AFrom, ATo, ALimit: Integer): Integer
+    begin
+      Result := IconRooms[LastItem] + TextWidths[LastItem];
+      for var I := 0 to LastItem - 1 do
+        if (I < AFrom) or (I > ATo) then
+          Inc(Result, IconRooms[I] + Min(TextWidths[I], ALimit) + Separator);
+      if ATo >= AFrom then
+        Inc(Result, MeasureTextWidth(CEllipsis) + Separator);
+    end;
+
+  if WidthWith(0, -1, MaxInt) > Room then
+  begin
+    var Least := Sc(CMinTextWidth);
+    { 둘째부터 하나씩 접고, 그래도 모자라면 첫 항목까지 접는다 }
+    if WidthWith(0, -1, Least) > Room then
+    begin
+      FoldedFrom := 1;
+      FoldedTo := 1;
+      while (FoldedTo < LastItem - 1) and (WidthWith(FoldedFrom, FoldedTo, Least) > Room) do
+      begin
+        Inc(FoldedTo);
+      end;
+
+      if (LastItem < 2) or (WidthWith(FoldedFrom, FoldedTo, Least) > Room) then
+      begin
+        FoldedFrom := 0;
+        FoldedTo := LastItem - 1;
+      end;
+    end;
+
+    { 들어가는 가장 넓은 한도: 긴 항목만 줄고 짧은 항목은 그대로다 }
+    Limit := Least;
+    var Widest := Max(Least, Room);
+    while Limit < Widest do
+    begin
+      var Middle := Limit + (Widest - Limit + 1) div 2;
+      if WidthWith(FoldedFrom, FoldedTo, Middle) <= Room then
+        Limit := Middle
+      else
+        Widest := Middle - 1;
+    end;
+  end;
+
+  var Left := Sc(CPadH);
+  for var I := 0 to LastItem do
+  begin
+    if (I > FoldedFrom) and (I <= FoldedTo) then
+    begin
+      Continue;
+    end;
+
+    var Part := Default(TBreadcrumbPart);
+    var PartWidth: Integer;
+    if (I = FoldedFrom) and (FoldedTo >= FoldedFrom) then
+    begin
+      Part.ItemIndex := -1;
+      Part.FoldedFrom := FoldedFrom;
+      Part.FoldedTo := FoldedTo;
+      Part.Text := CEllipsis;
+      PartWidth := MeasureTextWidth(CEllipsis);
+    end
+    else
+    begin
+      Part.ItemIndex := I;
+      Part.Text := FItems[I].Caption;
+      var TextRoom := Limit;
+      if I = LastItem then
+      begin
+        TextRoom := Sc(CPadH) + Room - Left - IconRooms[I];
+      end;
+
+      if (Limit < MaxInt) and (TextWidths[I] > TextRoom) then
+      begin
+        Part.Text := ShortenMiddle(Part.Text, TextRoom);
+        Part.Shortened := True;
+      end;
+      PartWidth := IconRooms[I] + MeasureTextWidth(Part.Text);
+    end;
+
+    Part.Bounds := Rect(Left, 0, Left + PartWidth, Height);
+    Inc(Left, PartWidth + Separator);
+    Result := Result + [Part];
+  end;
+end;
+
 function TBreadcrumb.ItemRects: TArray<TRect>;
 begin
   Result := nil;
   SetLength(Result, FItems.Count);
-
-  { 주의: 누름·호버·자동화는 그리는 중이 아닐 때 묻는다 — <c>BeginD2DPaint</c> 는 폼이 그리는 동안에만 열리므로
-    그것으로 재면 늘 빈 답이 된다. <c>MeasureTextWidth</c> 는 언제나 재고, 그리기와 같은 글꼴·배율을 쓴다. }
-  var LX := Sc(CPadH);
-  for var I := 0 to FItems.Count - 1 do
+  for var I := 0 to High(Result) do
   begin
-    var LItem := FItems[I];
-    var LW := MeasureTextWidth(LItem.Caption);
-    { Paint 의 ItemIcon(Images, ImageIndex, IconName) 판정과 동일 기준 }
-    if Assigned(ItemIcon(FImagesLink.Images, LItem.ImageIndex, LItem.IconName)) then
+    Result[I] := Rect(0, 0, 0, 0);
+  end;
+
+  for var Part in LayoutParts do
+  begin
+    if Part.ItemIndex >= 0 then
     begin
-      Inc(LW, Sc(CIconSize) + Sc(CIconGap));
+      Result[Part.ItemIndex] := Part.Bounds;
+    end;
+  end;
+end;
+
+function TBreadcrumb.ShownText(AIndex: Integer): string;
+begin
+  Result := '';
+  for var Part in LayoutParts do
+  begin
+    if (Part.ItemIndex = AIndex) and (AIndex >= 0) then
+    begin
+      Exit(Part.Text);
+    end;
+  end;
+end;
+
+procedure TBreadcrumb.CMHintShow(var AMsg: TCMHintShow);
+begin
+  for var Part in LayoutParts do
+  begin
+    if (AMsg.HintInfo.CursorPos.X < Part.Bounds.Left) or (AMsg.HintInfo.CursorPos.X >= Part.Bounds.Right) then
+    begin
+      Continue;
     end;
 
-    Result[I] := Rect(LX, 0, LX + LW, Height);
-    Inc(LX, LW + Sc(CSepGap) + Sc(CSepSize) + Sc(CSepGap));
+    var FullText := '';
+    if Part.Shortened then
+    begin
+      FullText := FItems[Part.ItemIndex].Caption;
+    end
+    else
+    if Part.ItemIndex < 0 then
+    begin
+      for var I := Part.FoldedFrom to Part.FoldedTo do
+      begin
+        if I > Part.FoldedFrom then
+          FullText := FullText + sLineBreak;
+        FullText := FullText + FItems[I].Caption;
+      end;
+    end;
+
+    if FullText <> '' then
+    begin
+      AMsg.HintInfo.HintStr := FullText;
+      { 자리마다 다시 묻게 한다(TCustomTreeView.CMHintShow 와 같다) }
+      AMsg.HintInfo.CursorRect := Part.Bounds;
+      AMsg.HintInfo.ReshowTimeout := 0;
+      AMsg.Result := 0;
+      Exit;
+    end;
   end;
+
+  inherited;
+end;
+
+function TBreadcrumb.DrawsLiteralText: Boolean;
+begin
+  Result := True;
 end;
 
 function TBreadcrumb.DesignItemAt(AX, AY: Integer): TPersistent;
@@ -597,7 +841,22 @@ begin
     LNext := -LDelta;
   end;
 
-  FFocusIndex := (LNext + LDelta + FItems.Count) mod FItems.Count;
+  { 접은 항목은 건너뛴다: 보이지 않는 곳에 커서가 서지 않는다 }
+  var FoldedFrom := 0;
+  var FoldedTo := -1;
+  for var Part in LayoutParts do
+  begin
+    if Part.ItemIndex < 0 then
+    begin
+      FoldedFrom := Part.FoldedFrom;
+      FoldedTo := Part.FoldedTo;
+    end;
+  end;
+
+  repeat
+    LNext := (LNext + LDelta + FItems.Count) mod FItems.Count;
+  until (LNext < FoldedFrom) or (LNext > FoldedTo);
+  FFocusIndex := LNext;
   Invalidate;
   AKey := 0;
 end;
@@ -650,18 +909,21 @@ begin
     D2D.Clear(LBgCol);
   end;
 
+  { 자리는 LayoutParts 한 곳에서 온다: 그린 자리가 곧 누르는 자리다 }
+  var LParts := LayoutParts;
   D2D.SetFont(Font.Name, Font.Size);
 
-  var LX := Sc(CPadH);
-  for var I := 0 to FItems.Count - 1 do
+  for var J := 0 to High(LParts) do
   begin
-    var LItem := FItems[I];
-    var LIsLast := I = FItems.Count - 1;
+    var LPart := LParts[J];
+    var I := LPart.ItemIndex;
+    var LIsLast := J = High(LParts);
 
     var LFg := Theme('text.secondary');
     if LIsLast then
       LFg := Theme('text')
     else
+    if I >= 0 then
     begin
       { 글자색이 진행률만큼 강조색으로 물든다. }
       LFg := BlendPartColor(LFg, Theme('accent'), PartHoverAlpha(I));
@@ -685,28 +947,30 @@ begin
       end;
     end;
 
-    var LItemLeft := LX;
-    var LTextX := LX;
+    var LX: Integer := LPart.Bounds.Right;
+    var LTextX: Integer := LPart.Bounds.Left;
 
     { 아이콘 — Images/ImageIndex 우선, 미지정 시 IconName(레지스트리) }
-    var LIcon := ItemIcon(FImagesLink.Images, LItem.ImageIndex, LItem.IconName);
-    if LIcon <> nil then
+    if I >= 0 then
     begin
-      LIcon.Draw(D2D, LTextX, (Height - Sc(CIconSize)) div 2, Sc(CIconSize), LFg);
-      Inc(LTextX, Sc(CIconSize) + Sc(CIconGap));
+      var LIcon := ItemIcon(FImagesLink.Images, FItems[I].ImageIndex, FItems[I].IconName);
+      if LIcon <> nil then
+      begin
+        LIcon.Draw(D2D, LTextX, (Height - Sc(CIconSize)) div 2, Sc(CIconSize), LFg);
+        Inc(LTextX, Sc(CIconSize) + Sc(CIconGap));
+      end;
     end;
 
-    var LTextW := D2D.TextWidth(LItem.Caption);
-    D2D.DrawTextRect(Rect(LTextX, 0, LTextX + LTextW, Height), LItem.Caption,
-      taLeftJustify, LFg, 1.0, 0);
-
-    Inc(LX, (LTextX - LX) + LTextW);
+    D2D.DrawTextRect(Rect(LTextX, 0, LX, Height), LPart.Text, taLeftJustify, LFg, 1.0, 0);
 
     { 키보드 커서 — 마우스 호버("가리키는 중")와 뜻이 다르다. 여기는 "Enter 를 누르면
       이 경로로 이동한다" 이므로 Focused 일 때만 그린다. }
-    if Focused and Enabled and (I = FFocusIndex) then
+    var LHasCursor := I = FFocusIndex;
+    if I < 0 then
+      LHasCursor := (FFocusIndex >= LPart.FoldedFrom) and (FFocusIndex <= LPart.FoldedTo);
+    if Focused and Enabled and LHasCursor then
     begin
-      D2D.DrawFocusRect(Rect(LItemLeft - Sc(2), Sc(2), LX + Sc(2), Height - Sc(2)), LFg, 0.55);
+      D2D.DrawFocusRect(Rect(LPart.Bounds.Left - Sc(2), Sc(2), LX + Sc(2), Height - Sc(2)), LFg, 0.55);
     end;
 
     { 구분자(chevron) — 마지막 제외 }
@@ -716,8 +980,6 @@ begin
       if LSep <> nil then
         LSep.Draw(D2D, LX + Sc(CSepGap), (Height - Sc(CSepSize)) div 2, Sc(CSepSize),
           Theme('text.disabled'));
-
-      Inc(LX, Sc(CSepGap) + Sc(CSepSize) + Sc(CSepGap));
     end;
   end;
 end;

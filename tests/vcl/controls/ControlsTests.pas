@@ -157,6 +157,7 @@ type
     procedure GridPanel_EditorMadeForTheCell;
     { a press comes while nothing is painted: the items were measured only while the form paints, so none was hit (2026-12-24) }
     procedure Breadcrumb_ClickHitsTheItem;
+    procedure Breadcrumb_ShortensToFit;
     { a combo cell: the value picked in its list was taken for the one it began with and dropped; the key that began
       the editing was lost (2026-12-24) }
     procedure Grid_ComboCellTakesTheChoice;
@@ -3014,6 +3015,113 @@ begin
       if (Part <> '') and not Runs.EndsWith(Part) then
         Runs := Runs + Part;
     Chk.AreEqual('012', Runs, FNavClicks);
+  finally
+    Host.Free;
+  end;
+end;
+
+procedure TControlsTests.Breadcrumb_ShortensToFit;
+
+  function HintAt(APath: TBreadcrumb; X: Integer): string;
+  begin
+    var Info := Default(THintInfo);
+    Info.HintControl := APath;
+    Info.CursorPos := Point(X, 15);
+    APath.Perform(CM_HINTSHOW, 0, LPARAM(@Info));
+    Result := Info.HintStr;
+  end;
+
+const
+  { "한" as a Mac writes it: three jamo }
+  DECOMPOSED = #$1112#$1161#$11AB;
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    Host.Position := poDesigned;
+    Host.SetBounds(-20000, 0, 900, 300);
+    var Path := TBreadcrumb.Create(Host);
+    Path.Parent := Host;
+    Path.SetBounds(0, 0, 640, 30);
+    { an & is a letter of a name: it takes its room, painted before or not }
+    Path.Items.Add(StringOfChar('&', 40));
+    Path.SetBounds(0, 0, 240, 30);
+    Chk.IsTrue(Path.ShownText(0).Contains('…'), 'measured as letters: ' + Path.ShownText(0));
+    Path.Items.Clear;
+    Path.SetBounds(0, 0, 640, 30);
+    var LongName := StringOfChar('가', 80) + ' 최종.zip';
+    Path.Items.Add(LongName);
+    Path.Items.Add('a');
+    Path.Items.Add('가 & 나');
+    Path.OnItemClick := PathClicked;
+    Host.Show;
+
+    { the long one gives way, by its middle; the others are whole }
+    var Shown := Path.ShownText(0);
+    Chk.IsTrue(Shown.StartsWith('가가') and Shown.Contains('…') and Shown.EndsWith('최종.zip'), Shown);
+    Chk.IsTrue(Shown.Length > 20, 'as much as there is room for: ' + Shown);
+    Chk.AreEqual('a', Path.ShownText(1), 'the second');
+    Chk.AreEqual('가 & 나', Path.ShownText(2), 'where one is');
+    Chk.AreEqual(LongName, HintAt(Path, 60), 'its hint is the whole name');
+
+    { each one is hit, inside the control }
+    FNavClicks := '';
+    for var X := 0 to 639 do
+      if X mod 4 = 0 then
+      begin
+        SendMessage(Host.Handle, WM_LBUTTONDOWN, MK_LBUTTON, (15 shl 16) or X);
+        SendMessage(Host.Handle, WM_LBUTTONUP, 0, (15 shl 16) or X);
+      end;
+    var Runs := '';
+    for var Part in FNavClicks.Split([';']) do
+      if (Part <> '') and not Runs.EndsWith(Part) then
+        Runs := Runs + Part;
+    Chk.AreEqual('012', Runs, 'clicks');
+
+    { too narrow for all: the ones in between are folded, the first and the last stay }
+    Path.Items.Clear;
+    for var I := 1 to 9 do
+      Path.Items.Add('Folder number ' + I.ToString);
+    Path.SetBounds(0, 0, 320, 30);
+    Chk.IsTrue(Path.ShownText(0) <> '', 'the first stays');
+    Chk.AreEqual('', Path.ShownText(1), 'the second is folded');
+    Chk.AreEqual('Folder number 9', Path.ShownText(8), 'the last is whole');
+    var Folded := '';
+    for var X := 0 to 319 do
+    begin
+      var Found := HintAt(Path, X);
+      if Found.Contains(sLineBreak) then
+        Folded := Found;
+    end;
+    Chk.IsTrue(Folded.StartsWith('Folder number 2' + sLineBreak), 'the hint of the fold: ' + Folded);
+
+    { room enough: nothing changes }
+    Path.SetBounds(0, 0, 5000, 30);
+    for var I := 0 to 8 do
+      Chk.AreEqual('Folder number ' + (I + 1).ToString, Path.ShownText(I), 'whole');
+
+    { one alone is shortened too, and no letter is cut in two }
+    for var Letter in TArray<string>.Create(DECOMPOSED, #$D83D#$DE00, 'e'#$0301) do
+    begin
+      Path.Items.Clear;
+      var Name := '';
+      for var I := 1 to 60 do
+        Name := Name + Letter;
+      Path.Items.Add(Name);
+      for var Room := 30 to 60 do
+      begin
+        Path.SetBounds(0, 0, Room * 4, 30);
+        var Sides := Path.ShownText(0).Split(['…']);
+        Chk.AreEqual(2, Length(Sides), 'shortened once');
+        for var Side in Sides do
+          Chk.AreEqual('', Side.Replace(Letter, ''), 'whole letters only');
+      end;
+    end;
+
+    { no room at all, no items: no error }
+    Path.SetBounds(0, 0, 3, 30);
+    Chk.AreEqual('…', Path.ShownText(0), 'nothing fits');
+    Path.Items.Clear;
+    Chk.AreEqual('', Path.ShownText(0), 'no items');
   finally
     Host.Free;
   end;

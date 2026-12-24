@@ -2460,13 +2460,18 @@ begin
   end;
 end;
 
-{ 이 문자가 앞 글자에 얹히는 결합 문자인가(베트남어 성조·태국어 모음 등). }
+{ 이 문자가 앞 글자에 얹히는 결합 문자인가(베트남어 성조·태국어 모음, 풀어 쓴 한글의 가운뎃소리·끝소리).
+  맥에서 만든 파일 이름은 한글이 첫·가운뎃·끝소리 자모로 풀려 온다. }
 function IsCombiningMark(AChar: Char): Boolean;
 begin
   { TCharacter 는 deprecated 다 — 같은 일을 하는 TCharHelper 로 부른다(W1000). }
   Result := AChar.GetUnicodeCategory in
     [TUnicodeCategory.ucNonSpacingMark, TUnicodeCategory.ucCombiningMark,
      TUnicodeCategory.ucEnclosingMark];
+  if not Result then
+  begin
+    Result := ((AChar >= #$1160) and (AChar <= #$11FF)) or ((AChar >= #$D7B0) and (AChar <= #$D7FB));
+  end;
 end;
 
 function PrevTextPos(const AText: string; APos: Integer): Integer;
@@ -4136,9 +4141,12 @@ begin
   try
     LMeasure.Zoom := FZoomFactor;
     LMeasure.SetFont(Font.Name, Font.Size);
+    { 그릴 때와 같은 규칙: '&' 를 글자로 그리는 컨트롤은 글자로 잰다 }
+    LMeasure.LiteralText := DrawsLiteralText;
 
     Result := LMeasure.TextWidth(AText);
   finally
+    LMeasure.LiteralText := False;
     MeasureEnd;
   end;
 end;
