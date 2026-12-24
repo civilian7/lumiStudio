@@ -24,9 +24,28 @@ type
     { the RTL's own, that reads the ANSI block }
     procedure EnvironmentOfTheRtl;
     procedure Types;
+    { HINST was not there: hInst: HINST was "Type identifier expected" (2026-12-24) }
+    procedure Handles;
   end;
 
+  { a parameter named as its type, as the SDK's headers have it }
+  TInitProc = function(hInst: HINST; hDesk: HDESK): HWINSTA; stdcall;
+
 implementation
+
+function InitOf(hInst: HINST; hDesk: HDESK): HWINSTA; stdcall;
+begin
+  Result := hInst + hDesk;
+end;
+
+procedure TWin32NamesTests.Handles;
+begin
+  var Init: TInitProc := InitOf;
+  var Module: HINST := GetModuleHandle(nil);
+  var Context: HGLRC := 0;
+  Chk.IsTrue(Init(Module, Context) = HWINSTA(Module), 'a module is an instance');
+  Chk.AreEqual(SizeOf(THandle), SizeOf(HGLRC), 'the size of a handle');
+end;
 
 procedure TWin32NamesTests.Processes;
 begin

@@ -94,6 +94,11 @@ type
   LCTYPE = Cardinal;
   ATOM = Word;
   HFILE = Integer;
+  { Delphi's: without HINST a parameter hInst: HINST is taken for its own type (4003) }
+  HINST = THandle;
+  HDESK = THandle;
+  HWINSTA = THandle;
+  HGLRC = THandle;
   PUINT = ^UINT;
   PULONG = ^ULONG;
   PLONG = ^LONG;
