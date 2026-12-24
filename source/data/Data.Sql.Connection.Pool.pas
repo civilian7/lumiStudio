@@ -265,6 +265,8 @@ type
     procedure Close;
     /// <summary>풀의 연결 상태별 개수, 슬롯 대기 요청 수, 대여·폐기·생성 누계를 읽어 반환한다.</summary>
     function  Stats: TConnectionPoolStats;
+    /// <summary>이 풀이 그 비밀번호로 만들어졌는지.</summary>
+    function  HasPassword(const APassword: string): Boolean;
 
     /// <summary>풀 생성 시 전달한 연결 수 제한, 대기 시간 등의 설정.</summary>
     property Config: TConnectionPoolConfig read FConfig;
@@ -1024,6 +1026,11 @@ begin
   finally
     FLock.Leave;
   end;
+end;
+
+function TConnectionPool.HasPassword(const APassword: string): Boolean;
+begin
+  Result := FPassword = APassword;
 end;
 
 function TConnectionPool.Stats: TConnectionPoolStats;

@@ -507,17 +507,35 @@ begin
   LKey := PoolKey(AURI, ADialect);
   FLock.Enter;
   try
+    var LStale: TConnectionPool := nil;
     if FPools.TryGetValue(LKey, Result) then
     begin
-      Exit;
+      if Result.HasPassword(APassword) then
+      begin
+        Exit;
+      end;
+
+      { 주의: 키(방언, 주소)에는 비밀번호가 없다 — 다른 비밀번호로 여는 쪽에 이 풀의 연결을 주면, 틀린 비밀번호로도
+        이미 인증된 연결을 받는다(DB 계정으로 로그인을 확인하는 앱에서는 인증을 건너뛴다). 쓰는 연결이 없으면 새
+        비밀번호의 풀로 바꾸고(비밀번호를 바꾼 뒤 다시 여는 경우), 있으면 거절한다. }
+      if Result.Stats.InUse > 0 then
+      begin
+        raise Exception.Create('A connection pool for this address is in use with another password');
+      end;
+
+      LStale := FPools.ExtractPair(LKey).Value;
     end;
 
-    LFactory := GetFactory(ADialect);
-    if LFactory = nil then
-      raise Exception.CreateFmt('No provider factory registered for dialect: %s', [ADialect]);
+    try
+      LFactory := GetFactory(ADialect);
+      if LFactory = nil then
+        raise Exception.CreateFmt('No provider factory registered for dialect: %s', [ADialect]);
 
-    Result := TConnectionPool.Create(AURI, ADialect, APassword, LFactory, AConfig);
-    FPools.Add(LKey, Result);
+      Result := TConnectionPool.Create(AURI, ADialect, APassword, LFactory, AConfig);
+      FPools.Add(LKey, Result);
+    finally
+      LStale.Free;
+    end;
   finally
     FLock.Leave;
   end;
@@ -580,7 +598,10 @@ begin
     if LRef <= 1 then
     begin
       FPoolRefs.Remove(LKey);
-      LShouldDestroy := True;
+      { 주의: 참조 없이 이 풀에서 연결을 빌려 쓰는 쪽도 있다(풀링을 켠 TDatabase 는 AcquireLease 만 한다). 빌려 간
+        연결이 남아 있으면 풀은 매니저가 끝날 때까지 둔다 — 여기서 부수면 그쪽이 해제된 풀을 쥔다. }
+      var LPool: TConnectionPool;
+      LShouldDestroy := not FPools.TryGetValue(LKey, LPool) or (LPool.Stats.InUse = 0);
     end
     else
     begin

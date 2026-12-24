@@ -1423,6 +1423,30 @@ begin
   end;
 end;
 
+function SameBlob(const ABefore, AAfter: Variant): Boolean; forward;
+
+{ 열의 값이 읽어 온 그대로인지(UPDATE 에 넣을 열을 고른다). 모르겠으면 바뀐 것으로 본다. }
+function SameFieldValue(const ABefore, AAfter: Variant): Boolean;
+begin
+  var LNoBefore := VarIsNull(ABefore) or VarIsEmpty(ABefore);
+  var LNoAfter := VarIsNull(AAfter) or VarIsEmpty(AAfter);
+  if LNoBefore or LNoAfter then
+  begin
+    Exit(LNoBefore and LNoAfter);
+  end;
+
+  if VarIsArray(ABefore) or VarIsArray(AAfter) then
+  begin
+    Exit(SameBlob(ABefore, AAfter));
+  end;
+
+  try
+    Result := (VarType(ABefore) = VarType(AAfter)) and VarSameValue(ABefore, AAfter);
+  except
+    Result := False;
+  end;
+end;
+
 { BLOB 값이 그대로인지. 둘 다 NULL 이어도 그대로다. }
 function SameBlob(const ABefore, AAfter: Variant): Boolean;
 begin
@@ -1669,13 +1693,12 @@ end;
 destructor TDbPool.Destroy;
 begin
   // 생성 시 캡처한 키로 매니저에 반납한다(이후 URI/Dialect 가 바뀌어도 원본 풀 정확히 지목).
-  //   주의: 풀은 (URI,Dialect) 로 매니저에 공유되므로 여기서 직접 Free 하지 않고 반드시 매니저 API 로만
-  //     해제한다. 실제 파괴는 매니저의 참조 카운트(FPoolRefs)가 0 이 될 때만 일어난다(Data.Sql.Manager
-  //     의 GetOrCreatePool 증가 / DestroyPool 감소 — 공유 소유자 dangling 방지). 그 배선은
-  //     Data.Sql.Manager 담당.
+  //   주의: 풀은 (URI,Dialect) 로 매니저에 공유되므로 여기서 직접 Free 하지 않고 참조만 돌려준다
+  //     (AcquirePoolRef 와 짝). 실제 파괴는 마지막 참조가 돌아가고 빌려 간 연결도 없을 때만 일어난다.
+  //     전에는 DestroyPool 을 불러, 같은 주소를 쓰는 다른 TDbPool·TDatabase 가 해제된 풀을 쥐었다.
   if (FPool <> nil) and (FCreatedURI <> '') then
   begin
-    TDatabaseManager.Instance.DestroyPool(FCreatedURI, FCreatedDialect);
+    TDatabaseManager.Instance.ReleasePoolRef(FCreatedURI, FCreatedDialect);
   end;
 
   FInitSQL.Free;
@@ -1709,8 +1732,8 @@ begin
 
   if FPool = nil then
   begin
-    FPool := TDatabaseManager.Instance.GetOrCreatePool(FURI, FDialect, FPassword, BuildConfig);
-    // 풀이 등록된 키를 캡처 — Destroy 가 이 값으로 DestroyPool 호출.
+    FPool := TDatabaseManager.Instance.AcquirePoolRef(FURI, FDialect, FPassword, BuildConfig);
+    // 풀이 등록된 키를 캡처 — Destroy 가 이 값으로 ReleasePoolRef 호출.
     FCreatedURI := FURI;
     FCreatedDialect := FDialect;
   end;
@@ -2048,7 +2071,17 @@ begin
   end;
 
   try
-    FTxConn.Commit;
+    try
+      FTxConn.Commit;
+    except
+      { 주의: 커밋이 실패하면(잠김, 끊김) 그 자리에서 되돌린다 — 상태만 지우면 연결은 트랜잭션 중인 채로 남아, 이후의
+        쓰기가 성공처럼 보이다가 연결을 돌려줄 때 말없이 되돌려졌다. 오류는 그대로 올린다. }
+      try
+        FTxConn.Rollback;
+      except
+      end;
+      raise;
+    end;
   finally
     FTxConn := nil;
     FTxLease := nil;
@@ -3930,7 +3963,12 @@ begin
           for var I := 0 to High(ADelta.FieldNames) do
           begin
             LName := ADelta.FieldNames[I];
-            if IsKey(LName) then
+
+            // 바뀐 열만 쓴다(키도 바뀌었으면 쓴다 — WHERE 는 원래 값으로 찾는다). 전에는 안 바뀐 열까지 메모리 값으로
+            //   다시 써서, 읽을 때 좁아진 값(16자리 넘는 NUMERIC, DATE·TIME, 해석 못 한 값)이 다른 열 하나만 고쳐도
+            //   DB 에 덮였고, 키만 고친 수정은 문장 없이 성공으로 끝났다.
+            if (I <= High(ADelta.OriginalValues)) and
+               SameFieldValue(ADelta.OriginalValues[I], ADelta.CurrentValues[I]) then
             begin
               Continue;
             end;
@@ -3971,7 +4009,7 @@ begin
 
           if LSetPart = '' then
           begin
-            Exit;       // PK 만 변경된 케이스 — 단순화로 스킵
+            Exit;       // 바뀐 열이 없다
           end;
 
           if LWherePart = '' then
