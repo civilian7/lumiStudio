@@ -47,8 +47,13 @@ procedure WatchForUpdate(ACheck: Boolean = True);
 procedure CheckRegularly(AOn: Boolean);
 { the user asks: the answer is always shown }
 procedure AskForUpdate;
+{ the new version there is and the user has not skipped, '' for none: for an application that shows it its own way }
+function UpdateVersion: string;
 
 var
+  { UpdateVersion may have another answer: a check has ended, or the user has skipped the version. In the main thread;
+    Sender is nil }
+  OnUpdateChange: TNotifyEvent;
   { the command line the application is started with again after an update: what is open, for instance }
   UpdateParameters: TFunc<string>;
 
@@ -189,10 +194,17 @@ begin
     ShellExecute(0, 'open', PChar(AUrl), nil, nil, SW_SHOWNORMAL);
 end;
 
+function UpdateVersion: string;
+begin
+  Result := if GRelease.Found and not GSkipped then GRelease.Version else '';
+end;
+
 procedure ShowChips;
 begin
   for var Chip in GChips.ToArray do
     Chip.ShowState;
+  if Assigned(OnUpdateChange) then
+    OnUpdateChange(nil);
 end;
 
 { ---- TUpdateChip ---- }
