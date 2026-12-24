@@ -20,6 +20,7 @@ uses
   Data.Sql.Connection.Base,
   Data.Sql.Trace,
   System.Log,
+  System.NetEncoding,
   Vcl.Base.Forms,
   Vcl.Sql.Design;
 {$ENDREGION}
@@ -1109,6 +1110,91 @@ begin
     'delta savepoints: the failed row rolled back to its own, the others released: ' + Reader.Lines.CommaText);
 end;
 
+{ The same on a PostgreSQL server, where a failed statement breaks the transaction it is in: only when
+  LUMI_TEST_DATABASE names one (postgresql://user:password@host:port/lumi_test...), as the server's tests do. The
+  query is a plain TQuery: nothing is turned on by hand. }
+procedure CheckDeltaSavepointsOnPostgres;
+begin
+  var Address := GetEnvironmentVariable('LUMI_TEST_DATABASE');
+  if Address = '' then
+  begin
+    Exit;
+  end;
+
+  const Scheme = 'postgresql://';
+  var AtSign := LastDelimiter('@', Address);
+  var Slash := Pos('/', Address, AtSign + 1);
+  if (not Address.StartsWith(Scheme)) or (AtSign = 0) or (Slash = 0) then
+  begin
+    Check(False, 'delta savepoints on PostgreSQL: LUMI_TEST_DATABASE is not postgresql://user:password@host:port/name');
+    Exit;
+  end;
+
+  var Account := Copy(Address, Length(Scheme) + 1, AtSign - Length(Scheme) - 1);
+  var Place := Copy(Address, AtSign + 1, Slash - AtSign - 1);
+  var Colon := Pos(':', Account);
+  if Colon = 0 then
+  begin
+    Colon := Length(Account) + 1;
+  end;
+
+  var Database := autofree TDatabase.Create(nil);
+  var Query := autofree TQuery.Create(nil);
+  Database.Driver := dbPostgreSQL;
+  Database.UserName := TNetEncoding.URL.Decode(Copy(Account, 1, Colon - 1));
+  Database.Password := TNetEncoding.URL.Decode(Copy(Account, Colon + 1, MaxInt));
+  Database.DatabaseName := Copy(Address, Slash + 1, MaxInt).Split(['?'])[0];
+  var PortColon := Pos(':', Place);
+  if PortColon > 0 then
+  begin
+    Database.Server := Copy(Place, 1, PortColon - 1);
+    Database.Port := StrToIntDef(Copy(Place, PortColon + 1, MaxInt), 5432);
+  end
+  else
+  begin
+    Database.Server := Place;
+  end;
+
+  Database.Connected := True;
+  Query.Database := Database;
+  Query.SQL.Text := 'DROP TABLE IF EXISTS lumi_guarded';
+  Query.ExecSQL;
+  Query.SQL.Text := 'CREATE TABLE lumi_guarded (id SERIAL PRIMARY KEY, name TEXT UNIQUE)';
+  Query.ExecSQL;
+  try
+    Query.SQL.Text := 'SELECT id, name FROM lumi_guarded';
+    Query.TableName := 'lumi_guarded';
+    Query.KeyFields := 'id';
+    Query.CachedUpdates := True;
+    Query.Open;
+    for var Name in ['first', 'first', 'third'] do
+    begin
+      Query.Append;
+      Query.FieldByName('name').AsString := Name;
+      Query.Post;
+    end;
+
+    var Applied := -1;
+    var Problem := '';
+    try
+      Applied := Query.ApplyUpdates(5);
+    except
+      on E: Exception do
+        Problem := E.Message;
+    end;
+    Query.Close;
+
+    var Stored := CountRows(Database, 'SELECT COUNT(*) FROM lumi_guarded WHERE name IN (''first'', ''third'')');
+    Check((Problem = '') and (Stored = 2), Format(
+      'delta savepoints on PostgreSQL: the rows around the failed one are stored (stored %d, applied %d) %s',
+      [Stored, Applied, Problem]));
+  finally
+    Query.Close;
+    Query.SQL.Text := 'DROP TABLE IF EXISTS lumi_guarded';
+    Query.ExecSQL;
+  end;
+end;
+
 procedure CheckTrace(const AFile: string);
 begin
   CheckTraceSecrets;
@@ -1268,6 +1354,7 @@ begin
     if TFile.Exists(LGuardFile) then
       TFile.Delete(LGuardFile);
     CheckDeltaSavepoints(LGuardFile);
+    CheckDeltaSavepointsOnPostgres;
     CheckMapperEngine;
     var LMapperFile := TPath.Combine(TPath.GetDirectoryName(ParamStr(0)), 'dbsqlmapper.db');
     if TFile.Exists(LMapperFile) then
