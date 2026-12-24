@@ -151,6 +151,9 @@ var
   OutputExe: string;
   { "NAME<TAB>Unit" lines, sorted: which unit declares a name }
   Symbols: TStringList;
+  { lumi migrate: the types of the grid unit it puts into the project, by name; empty: none. GridFolder: it, compiled }
+  GridTypes: TStringList;
+  GridFolder: string;
   Applied: TStringList;
   { lumi tests --timeout, in seconds (-1: the project's) }
   TestTimeout: Integer = -1;
@@ -5242,13 +5245,78 @@ begin
     Result.Exchange(I, Result.Count - 1 - I);
 end;
 
-{ the rules: bin\data\migrate, in a checkout the source's }
+{ bin\data\migrate, in a checkout the source's }
+function MigrateData(const AName: string): string;
+begin
+  Result := PlatformDir + 'source\ide\data\migrate\' + AName;
+  if not FileExists(Result) then
+    Result := ExtractFilePath(ParamStr(0)) + 'data\migrate\' + AName;
+end;
+
 function ReadMigrateRules: TJsonObject;
 begin
-  var FileName := PlatformDir + 'source\ide\data\migrate\vcl.json';
-  if not FileExists(FileName) then
-    FileName := ExtractFilePath(ParamStr(0)) + 'data\migrate\vcl.json';
-  Result := ReadJsonFile(FileName);
+  Result := ReadJsonFile(MigrateData('vcl.json'));
+end;
+
+{ the rules and the schema with Delphi's own string grid, which goes into the project as a unit }
+procedure UseDelphiGrid(ARules, ASchema: TJsonObject);
+begin
+  var Grid := ARules.O['grid'];
+  var UnitName := Grid.S['unit'];
+  GridTypes := TStringList.Create;
+  GridTypes.CaseSensitive := False;
+  for var I := 0 to Grid.A['types'].Count - 1 do
+  begin
+    GridTypes.Add(Grid.A['types'].S[I]);
+    ARules.O['types'].Remove(Grid.A['types'].S[I]);
+  end;
+  for var I := 0 to Grid.A['classes'].Count - 1 do
+  begin
+    var Name := Grid.A['classes'].S[I];
+    GridTypes.Add(Name);
+    ARules.O['classes'].Remove(Name);
+    ARules.O['props'].O[Name] := Grid.O['props'].Clone;
+    var Item := ASchema.O['classes'].O[Grid.S['base']].Clone;
+    var Own := Grid.A['schema'];
+    for var J := Item.A['props'].Count - 1 downto 0 do
+      for var K := 0 to Own.Count - 1 do
+        if SameText(Own.O[K].S['name'], Item.A['props'].O[J].S['name']) then
+        begin
+          Item.A['props'].Delete(J);
+          Break;
+        end;
+    for var K := 0 to Own.Count - 1 do
+      Item.A['props'].Add(Own.O[K].Clone);
+    ASchema.O['classes'].O[Name] := Item;
+  end;
+  var Aliases := Grid.O['aliases'];
+  for var I := 0 to Aliases.Count - 1 do
+  begin
+    GridTypes.Add(Aliases.Names[I]);
+    ARules.O['classes'].O[Aliases.Names[I]] := JsonObjectOf(['to', Aliases.S[Aliases.Names[I]]]);
+  end;
+  ARules.O['units'].O['instead'].S[Grid.S['for']] := UnitName;
+end;
+
+{ the unit in the project, and compiled for the questions that follow }
+procedure WriteDelphiGrid(const ATarget, AUnit: string);
+begin
+  var FileName := IncludeTrailingPathDelimiter(ATarget) + AUnit + '.pas';
+  ForceDirectories(ExtractFilePath(FileName));
+  TFile.Copy(MigrateData(AUnit + '.pas'), FileName);
+  GridFolder := TPath.Combine(TPath.GetTempPath, 'lumi-grid-' + IntToStr(GetCurrentProcessId)) + '\';
+  ForceDirectories(GridFolder);
+  var Output: string;
+  { -Ur: nobody compiles it again }
+  if RunTool(Compiler, ['-n', '@' + LibDir + 'static.cfg', '@' + PlatformDir + 'platform.cfg', '-Ur', '-Cn', '-vq', '-Fu' + LibDir,
+    '-FE' + GridFolder, '-FU' + GridFolder, FileName], GridFolder, Output) <> 0 then
+    raise Exception.Create(AUnit + '.pas does not compile: ' + Output);
+end;
+
+{ what a compiler's command line needs to see the grid }
+function GridPath: TArray<string>;
+begin
+  Result := if GridFolder <> '' then ['-Fu' + GridFolder] else nil;
 end;
 
 { lumi migrate --list: the whole table as Markdown }
@@ -5301,6 +5369,8 @@ end;
 { the platform's unit that declares AType, without a project's own (they are Delphi's here); '' none }
 function PlatformUnitOf(const AType: string): string;
 begin
+  if Assigned(GridTypes) and (GridTypes.IndexOf(AType) >= 0) then
+    Exit('DelphiGrid');
   if not Assigned(Symbols) then
   begin
     { without it every type would be one nobody knows }
@@ -5334,7 +5404,7 @@ begin
   WriteUtf8(Main, 'program LumiAsk;'#10'uses ' + string.Join(', ', AUnits) + ';'#10'begin'#10'end.'#10);
   var Output: string;
   RunTool(Compiler, ['-n', '@' + LibDir + 'static.cfg', '@' + PlatformDir + 'platform.cfg',
-    '-Cn', '-vnq', '-Se1000000', '-Fu' + LibDir, '-Fu' + AFolder, '-FE' + AFolder, '-FU' + AFolder, Main], AFolder, Output);
+    '-Cn', '-vnq', '-Se1000000', '-Fu' + LibDir] + GridPath + ['-Fu' + AFolder, '-FE' + AFolder, '-FU' + AFolder, Main], AFolder, Output);
   Result := Output.Split([#10]);
   { a unit that cannot be read answers nothing }
   for var Line in Result do
@@ -5428,7 +5498,7 @@ end;
 function TLibraryBringer.Compile(AUnit: TBroughtUnit): TArray<string>;
 begin
   var Output: string;
-  var Code := RunTool(Compiler, ['-n', '@' + LibDir + 'static.cfg', '@' + PlatformDir + 'platform.cfg', '-Cn', '-vq', '-Se1000', '-Fu' + LibDir,
+  var Code := RunTool(Compiler, ['-n', '@' + LibDir + 'static.cfg', '@' + PlatformDir + 'platform.cfg', '-Cn', '-vq', '-Se1000', '-Fu' + LibDir] + GridPath + [
     '-Fu' + FTarget + 'lib', '-Fi' + FTarget + 'lib', '-Fu' + FTarget, '-FE' + FFolder, '-FU' + FFolder, AUnit.Target], FFolder, Output);
   Result := nil;
   if Code = 0 then
@@ -5482,7 +5552,7 @@ begin
     'implementation'#10 + Bodies + 'end.'#10);
   var Output: string;
   { a base that is no class here: nothing learnt, the errors will tell }
-  if RunTool(Compiler, ['-n', '@' + LibDir + 'static.cfg', '@' + PlatformDir + 'platform.cfg', '-Cn', '-vnq', '-Fu' + LibDir, '-FE' + FFolder, '-FU' + FFolder,
+  if RunTool(Compiler, ['-n', '@' + LibDir + 'static.cfg', '@' + PlatformDir + 'platform.cfg', '-Cn', '-vnq', '-Fu' + LibDir] + GridPath + ['-FE' + FFolder, '-FU' + FFolder,
     FFolder + Name + '.pas'], FFolder, Output) <> 0 then
     Exit;
   FLock.Enter;
@@ -5721,7 +5791,7 @@ begin
       if not Registered.TryGetValue(LowerCase(AType), Result) then
         Result := PlatformUnitOf(AType);
       { the parts of a unit are its own affair: only what an application uses }
-      if (Result <> '') and not (Result.StartsWith('Vcl.') or Result.StartsWith('Data.') or Result.StartsWith('System.') or Registered.ContainsKey(LowerCase(AType))) then
+      if (Result <> '') and not (Result.StartsWith('Vcl.') or (Result = 'DelphiGrid') or Result.StartsWith('Data.') or Result.StartsWith('System.') or Registered.ContainsKey(LowerCase(AType))) then
         Result := '';
     end;
 
@@ -6047,9 +6117,11 @@ begin
   end;
 
   var Rules := autofree ReadMigrateRules;
+  var IsGridDecided := False;
   if MigrateRules <> '' then
   begin
     var Own := autofree ReadJsonFile(ExpandFileName(MigrateRules));
+    IsGridDecided := Own.O['classes'].Contains('TStringGrid');
     MergeRules(Rules, Own);
   end;
   { the project's table: what is decided in it holds, the rest is written into it again below }
@@ -6103,8 +6175,26 @@ begin
   for var I := LibraryUnits.Count - 1 downto 0 do
     if Units.IndexOf(LibraryUnits[I]) >= 0 then
       LibraryUnits.Delete(I);
-  for var FileName in Concat(Units.ToStringArray, LibraryUnits.ToStringArray) do
-    ReadDeclarations(ReadSourceText(FileName, MigrateCodePage), Declared);
+  var UsesGrid := Components.ContainsKey('TStringGrid') or Components.ContainsKey('TDrawGrid');
+  for var FileName in Concat(Units.ToStringArray, LibraryUnits.ToStringArray, Programs.ToStringArray) do
+  begin
+    var Text := ReadSourceText(FileName, MigrateCodePage);
+    if not SameText(ExtractFileExt(FileName), '.dpr') then
+      ReadDeclarations(Text, Declared);
+    if not UsesGrid then
+    begin
+      var Small := LowerCase(Text);
+      UsesGrid := (Pos('tstringgrid', Small) > 0) or (Pos('tdrawgrid', Small) > 0) or (Pos('tcustomdrawgrid', Small) > 0);
+    end;
+  end;
+  { Delphi's grid counts its titles as rows: with --adapters the project gets a grid that does, unless it says otherwise }
+  var HasOwnGrid := Declared.ContainsKey('tstringgrid') or Declared.ContainsKey('tdrawgrid') or OwnTable.O['classes'].Contains('TStringGrid') or
+    IsGridDecided;
+  for var FileName in Units do
+    HasOwnGrid := HasOwnGrid or SameText(ExtractFileName(FileName), 'DelphiGrid.pas');
+  UsesGrid := UsesGrid and MigrateAdapters and IsProject and not HasOwnGrid;
+  if UsesGrid then
+    UseDelphiGrid(Rules, Schema);
   var Resolver := autofree TMigrateRules.Create(Rules, Schema, Declared);
   var DelphiTypes := Rules.O['types'];
   for var I := 0 to DelphiTypes.Count - 1 do
@@ -6217,7 +6307,7 @@ begin
         if (Fault.S['code'] = 'LUMI1001') and not Ours then
         begin
           var Name := Fault.S['message'].Split(['"'])[1];
-          Ours := Declared.ContainsKey(LowerCase(Name)) or (Resolver.Resolve(Name).Adapter <> '');
+          Ours := Declared.ContainsKey(LowerCase(Name)) or (Resolver.Resolve(Name).Adapter <> '') or (UsesGrid and (GridTypes.IndexOf(Name) >= 0));
         end;
         { what a base form of the project's own adds, to this form or to one it comes from }
         if (Fault.S['code'] = 'LUMI1002') or (Fault.S['code'] = 'LUMI1003') then
@@ -6229,9 +6319,11 @@ begin
               begin
                 if Base < 0 then
                   Break;
+                { the design host's classes for a form and a frame }
                 for var Name in Kept[Base] do
-                  Ours := Ours or (Pos('TForm has no published property "' + Name, Fault.S['message']) > 0) or
-                    (Pos('TForm.' + Name + ' ', Fault.S['message']) > 0);
+                  for var Owner in ['TForm', 'TFormSurface', 'TFrameSurface'] do
+                    Ours := Ours or (Pos(Owner + ' has no published property "' + Name, Fault.S['message']) > 0) or
+                      (Pos(Owner + '.' + Name + ' ', Fault.S['message']) > 0);
                 Base := Classes.IndexOf(Ancestors[Base]);
               end;
             end;
@@ -6300,8 +6392,10 @@ begin
       var All := autofree TStringList.Create;
       All.AddStrings(Units);
       All.AddStrings(Programs);
+      if UsesGrid then
+        WriteDelphiGrid(Target, Rules.O['grid'].S['unit']);
       MigrateUnits(Source, Target, Rules, Resolver, Facts, All, Programs, LibraryUnits, Notes, Stand, Bringer, UnitCount);
-      MigrateProjects(Source, Target, Programs, Resolver.Adapters.Classes.Count + Resolver.Adapters.Wanted.Count > 0, Assigned(Bringer) and (Bringer.Order.Count > 0), Notes);
+      MigrateProjects(Source, Target, Programs, (Resolver.Adapters.Classes.Count + Resolver.Adapters.Wanted.Count > 0) or UsesGrid, Assigned(Bringer) and (Bringer.Order.Count > 0), Notes);
     end;
 
     { the stand-ins, in a unit of the project }
@@ -6388,10 +6482,14 @@ begin
         WriteLn(Format('         ... %d kinds more', [Summary.Count - 15]));
       if Resolver.Adapters.Classes.Count > 0 then
         WriteLn(Format('  adapters: %d%s', [Resolver.Adapters.Classes.Count, if PackageCheck then '' else ', in ' + Stand + '.pas']));
+      if UsesGrid then
+        WriteLn('  Delphi''s string grid: ' + Rules.O['grid'].S['unit'] + '.pas, a unit of the project');
       if not PackageCheck then
         WriteLn('  Report: ' + IncludeTrailingPathDelimiter(Target) + 'migrate-report.md');
     end;
   finally
+    if (GridFolder <> '') and DirectoryExists(GridFolder) then
+      TDirectory.Delete(GridFolder, True);
     if PackageCheck and DirectoryExists(Target) then
       TDirectory.Delete(Target, True);
   end;

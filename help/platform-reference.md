@@ -510,7 +510,8 @@ that form alone.
   knows, so that the forms load. It has the properties the forms set and the
   members the code uses. With `--lib` as well, the library units the project
   uses are written to `lib`: as they are where they compile, else as stand-ins
-  that declare the same and do nothing yet.
+  that declare the same and do nothing yet. A project with a `TStringGrid` gets
+  `DelphiGrid.pas`, a grid with Delphi's rows and columns.
   `help\delphi-components.md` explains them.
 - `--rules=file.json` lays rules over those of `bin\data\migrate\vcl.json`, in
   the same format, for all your projects.
