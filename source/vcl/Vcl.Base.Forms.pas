@@ -4017,13 +4017,13 @@ end;
 
 var
   GComApartment: Boolean;
-  GPriorExitProc: CodePointer;
 
 { Delphi's DoneApplication: the forms and data modules go while every unit is still there. Left to this unit's
-  finalization they went after the units that came later had ended (a database closing into its freed pool). }
+  finalization they went after the units that came later had ended (a database closing into its freed pool).
+  Added with AddExitProc: the runtime runs it and takes it off when this package is unloaded - hooked into
+  ExitProc by hand it stayed, and the program's end called into the image that was gone. }
 procedure DoneApplication;
 begin
-  ExitProc := GPriorExitProc;
   if Assigned(Application) then
     Application.DestroyComponents;
 end;
@@ -4048,8 +4048,7 @@ initialization
   { the frames an exception keeps: the RTL's 16 end inside the VCL, before the application's own code }
   if RaiseMaxFrameCount < 64 then
     RaiseMaxFrameCount := 64;
-  GPriorExitProc := ExitProc;
-  ExitProc := @DoneApplication;
+  AddExitProc(@DoneApplication);
 
 finalization
   WakeMainThread := nil;

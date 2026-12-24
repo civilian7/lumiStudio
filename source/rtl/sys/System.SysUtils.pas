@@ -4281,12 +4281,93 @@ function GetPkgInitFinalTable(Module: HMODULE): PPkgInitFinalTable;
   end;
 
 
+{ The thread variables of Module's units get their place in the threads' blocks. The program's own table names only
+  the units the program uses, so those of a package loaded while it runs - and of a linked package's unit the
+  program does not use - had none: each of them was the program's first thread variable (two of them set to 1 and
+  2 both read 2; a string among them was an access violation). Every unit that has some exports its list as
+  THREADVARLIST_$<unit>; System gives the places (RegisterUnitThreadvars), in the room it keeps in every block. }
+procedure RegisterModuleThreadvars(Module: HMODULE);
+{$if declared(RegisterUnitThreadvars)}
+  const
+    ListPrefix : PAnsiChar = 'THREADVARLIST_$';
+    ListPrefixLength = 15;
+  type
+    { System's ltvInitEntry: where the variable's offset is kept, and its size }
+    PThreadvarEntry = ^TThreadvarEntry;
+    TThreadvarEntry = record
+      Offset : PLongWord;
+      Size : LongInt;
+    end;
+  var
+    base,optional,directory : PByte;
+    exportRva : LongWord;
+    names : PLongWord;
+    i : LongWord;
+    name : PAnsiChar;
+    table : PThreadvarEntry;
+    path : array[0..MAX_PATH] of WideChar;
+  begin
+    base:=PByte(Pointer(Module));
+    { as ImportedModules: the data directory's first entry }
+    optional:=base+PLongInt(base+$3C)^+24;
+    if PWord(optional)^=$20B then
+      exportRva:=PLongWord(optional+112)^
+    else
+      exportRva:=PLongWord(optional+96)^;
+    if exportRva=0 then
+      Exit;
+    directory:=base+exportRva;
+    names:=PLongWord(base+PLongWord(directory+32)^);
+    if PLongWord(directory+24)^=0 then
+      Exit;
+    for i:=0 to PLongWord(directory+24)^-1 do
+      begin
+        name:=PAnsiChar(base+names[i]);
+        if (name^<>'T') or (StrLComp(name,ListPrefix,ListPrefixLength)<>0) then
+          Continue;
+        table:=PThreadvarEntry(GetProcAddress(Module,name));
+        { no variable in it; or placed already - a place given here is never the block's first, the program's own }
+        if (table=nil) or (table^.Offset=nil) or (table^.Offset^<>0) then
+          Continue;
+        if not RegisterUnitThreadvars(table) then
+          begin
+            path[GetModuleFileNameW(Module,@path[0],MAX_PATH)]:=#0;
+            raise EPackageError.CreateFmt('No room left for the thread variables of %s (%s)',
+              [ExtractFileName(string(UnicodeString(PWideChar(@path[0])))),string(AnsiString(name+ListPrefixLength))]);
+          end;
+      end;
+  end;
+{$else}
+  begin
+  end;
+{$endif}
+
+
+{ The exit procedures a going module added (AddExitProc) run now, as its end, and leave the list: left there, the
+  program's end called into an image that was gone (a console host that loaded and unloaded a package requiring
+  vcl: an access violation as it ended). }
+procedure RunModuleExitProcs(Module: HMODULE);
+{$if declared(RunExitProcsIn)}
+  var
+    base : PByte;
+  begin
+    base:=PByte(Pointer(Module));
+    { the optional header's SizeOfImage }
+    RunExitProcsIn(base,base+PLongWord(base+PLongInt(base+$3C)^+24+56)^);
+  end;
+{$else}
+  begin
+  end;
+{$endif}
+
+
 procedure InitializePackage(Module: HMODULE);
   var
     t : PPkgInitFinalTable;
     i : PtrUInt;
   begin
     t:=GetPkgInitFinalTable(Module);
+    RegisterModuleThreadvars(Module);
     { resume after InitCount so initializing twice is harmless }
     i:=t^.InitCount;
     try
@@ -4457,6 +4538,7 @@ procedure InitializeProgramPackage(Module: HMODULE);
     if own=nil then
       Exit;
     t:=GetPkgInitFinalTable(Module);
+    RegisterModuleThreadvars(Module);
     if ProgramPackages=nil then
       AddExitProc(@FinalizeProgramPackages);
     at:=Length(ProgramPackages);
@@ -4530,6 +4612,7 @@ procedure ReleaseRequired(User: HMODULE);
         for k:=i to High(PkgRequired)-1 do
           PkgRequired[k]:=PkgRequired[k+1];
         SetLength(PkgRequired,Length(PkgRequired)-1);
+        RunModuleExitProcs(gone);
         FinalizePackage(gone);
         for k:=High(ModuleUnloadProcs) downto 0 do
           ModuleUnloadProcs[k](gone);
@@ -4564,6 +4647,7 @@ function LoadPackage(const Name: string): HMODULE;
       AddModule(PkgRequired[j].Users,Result);
       Inc(LoadedPackages);
     except
+      RunModuleExitProcs(Result);
       ReleaseRequired(Result);
       FreeLibrary(Result);
       raise;
@@ -4620,7 +4704,8 @@ procedure UnloadPackage(Module: HMODULE);
       end;
     if not needed then
       begin
-        { run the contained units' finalization while the image is intact... }
+        { its exit procedures, then the contained units' finalization, while the image is intact... }
+        RunModuleExitProcs(Module);
         FinalizePackage(Module);
         { ...then let subscribers drop what still points into the image
           (Classes unregisters the departing image's classes here) }

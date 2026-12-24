@@ -21,8 +21,26 @@ begin
   Context.Free;
 end;
 
+{ thread variables of a package loaded while the program runs: each has a place of its own (they had none - all were
+  the program's first thread variable) }
+threadvar
+  First: Integer;
+  Second: Integer;
+  Words: string;
+
+{ added with AddExitProc: it runs when the package goes, not at the program's end into an image that is gone }
+procedure AtExit;
+begin
+  WriteLn('exit procedure');
+end;
+
 initialization
   WriteLn('loaded ', Answer);
+  First := 1;
+  Second := 2;
+  Words := 'kept';
+  WriteLn('thread variables ', First, ' ', Second, ' ', Words, ' ', Pointer(@First) <> Pointer(@InOutRes));
+  AddExitProc(@AtExit);
 
 finalization
   WriteLn('unloaded ', Answer);
