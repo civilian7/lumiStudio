@@ -24,6 +24,8 @@ AskForUpdate;                            // 메뉴의 "업데이트 확인"
 
 `UpdateParameters`에 함수를 넣으면 다시 시작할 때 그 결과를 명령줄로 넘긴다. 열어 둔 파일을 다시 열 때 쓴다. 적용 예는 `samples\lumiZip`이다.
 
+칩 대신 앱의 화면에 새 버전을 보이려면 `UpdateVersion`(건너뛰지 않은 새 버전, 없으면 빈 문자열)을 `OnUpdateChange` 이벤트에서 읽는다.
+
 화면을 직접 만들려면 `Launcher.Client`를 쓴다.
 
 | 이름 | 하는 일 |

@@ -3140,7 +3140,7 @@ GetEnhMetaFilePaletteEntries	api/wingdi/nf-wingdi-getenhmetafilepaletteentries
 GetEnhMetaFileW	api/wingdi/nf-wingdi-getenhmetafilew
 GetEnlistmentId	api/ktmw32/nf-ktmw32-getenlistmentid
 GetEnlistmentRecoveryInformation	api/ktmw32/nf-ktmw32-getenlistmentrecoveryinformation
-GetEnvironmentStrings	api/processenv/nf-processenv-getenvironmentstrings
+GetEnvironmentStrings	api/processenv/nf-processenv-getenvironmentstringsw
 GetEnvironmentStringsW	api/processenv/nf-processenv-getenvironmentstringsw
 GetEnvironmentVariable	api/processenv/nf-processenv-getenvironmentvariablew
 GetEnvironmentVariableW	api/processenv/nf-processenv-getenvironmentvariablew
@@ -6123,7 +6123,7 @@ MKRREDUCE	api/objidl/ne-objidl-mkrreduce
 MKSYS	api/objidl/ne-objidl-mksys
 MODLOAD_CVMISC	api/dbghelp/ns-dbghelp-modload_cvmisc
 MODLOAD_DATA	api/dbghelp/ns-dbghelp-modload_data
-MODULEENTRY32	api/tlhelp32/ns-tlhelp32-moduleentry32
+MODULEENTRY32	api/tlhelp32/ns-tlhelp32-moduleentry32w
 MODULEENTRY32W	api/tlhelp32/ns-tlhelp32-moduleentry32w
 MODULEINFO	api/psapi/ns-psapi-moduleinfo
 MODULE_WRITE_FLAGS	api/minidumpapiset/ne-minidumpapiset-module_write_flags
@@ -6954,7 +6954,7 @@ PRINT_EXECUTION_CONTEXT	printdocs/print-execution-context
 PRINT_EXECUTION_DATA	printdocs/print-execution-data
 PRIORITY_HINT	api/winbase/ne-winbase-priority_hint
 PRIVILEGE_SET	api/winnt/ns-winnt-privilege_set
-PROCESSENTRY32	api/tlhelp32/ns-tlhelp32-processentry32
+PROCESSENTRY32	api/tlhelp32/ns-tlhelp32-processentry32w
 PROCESSENTRY32W	api/tlhelp32/ns-tlhelp32-processentry32w
 PROCESSOR_CACHE_TYPE	api/winnt/ne-winnt-processor_cache_type
 PROCESSOR_GROUP_INFO	api/winnt/ns-winnt-processor_group_info

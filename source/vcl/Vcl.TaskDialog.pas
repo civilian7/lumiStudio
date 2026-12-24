@@ -220,6 +220,7 @@ type
     function  BtnH: Integer;
     function  BandH: Integer;
   protected
+    procedure DoStartUp; override;
     /// <summary>본문을 세로로 흘려 배치하고 다이얼로그 높이를 확정한다.</summary>
     procedure Relayout;
     procedure Resize; override;
@@ -1239,6 +1240,18 @@ begin
   BuildButtons;
 end;
 
+{ 주의: 창이 뜨기 전에는 포커스를 받을 수 없다 — 여기서 주지 않으면 첫 컨트롤(맨 먼저 만든 단추 = 취소)이 받고, Enter 는
+  포커스가 있는 단추를 눌러 <c>DefaultButton</c> 이 무시된다. }
+procedure TCustomTaskDialog.DoStartUp;
+begin
+  inherited;
+
+  if Assigned(FBtnDefault) and FBtnDefault.CanFocus then
+  begin
+    ActiveControl := FBtnDefault;
+  end;
+end;
+
 procedure TCustomTaskDialog.BuildButtons;
 
   function MakeButton(const ACaption: string; AResult: Integer; ADefault: Boolean): TButton;
@@ -1938,7 +1951,7 @@ end;
     Enter 는 저장). 이 창의 「말 없으면 부정 쪽」 규칙을 여기서 적용하면 그 자리들이 말없이 뒤집힌다.
   주의: 중단·무시 단추와 메인 스레드 밖의 호출은 이 창이 받지 못한다 — -1 로 MessageBoxW 에 돌려준다. }
 function ThemedMessageBox(const AText: string; AKind: TMessageKind; AButtons: TMessageButtons;
-  const ACaption: string): Integer;
+  const ACaption: string; ADefault: TMessageButtons): Integer;
 begin
   Result := -1;
   if ([mbnAbort, mbnIgnore] * AButtons <> []) or (GetCurrentThreadId <> MainThreadID) or not Assigned(Application) or
@@ -1964,7 +1977,15 @@ begin
     mkConfirmation: tdiQuestion;
     else tdiNone;
   var LDefault: TTaskDialogButtons := [];
-  if tdbYes in LButtons then
+  if mbnNo in ADefault * AButtons then
+    LDefault := [tdbNo]
+  else if mbnCancel in ADefault * AButtons then
+    LDefault := [tdbCancel]
+  else if mbnRetry in ADefault * AButtons then
+    LDefault := [tdbRetry]
+  else if mbnOk in ADefault * AButtons then
+    LDefault := [tdbOK]
+  else if tdbYes in LButtons then
     LDefault := [tdbYes]
   else if tdbOK in LButtons then
     LDefault := [tdbOK]

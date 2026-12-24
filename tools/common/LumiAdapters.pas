@@ -80,6 +80,9 @@ type
   public
     { the platform's enumerations: the type, its values in small letters with commas about them }
     PlatformEnums: TStringList;
+    { Delphi's types that are not here: the declarations by the type, one in a line; those the units want }
+    DelphiTypes: TDictionary<string, string>;
+    Wanted: TStringList;
     { ATaken: the names of the platform's enumerations, in small letters, sorted (the caller's) }
     constructor Create(ATaken: TStringList);
     destructor Destroy; override;
@@ -329,6 +332,8 @@ begin
   FTaken := ATaken;
   FClasses := TObjectList<TAdapterClass>.Create(True);
   PlatformEnums := TStringList.Create;
+  DelphiTypes := TDictionary<string, string>.Create;
+  Wanted := TStringList.Create;
   { one no component has as a property }
   PlatformEnums.Add('TMouseButton=,mbleft,mbright,mbmiddle,');
 end;
@@ -337,6 +342,8 @@ destructor TAdapters.Destroy;
 begin
   FClasses.Free;
   PlatformEnums.Free;
+  DelphiTypes.Free;
+  Wanted.Free;
   inherited;
 end;
 
@@ -439,6 +446,8 @@ type
     FLines: TStringList;
     { set by who makes it }
     FPlatformEnums: TStringList;
+    FDelphiTypes: TDictionary<string, string>;
+    FWanted: TStringList;
     procedure UseTypesIn(const ADeclaration: string);
     function PlatformEnumOf(AValues: TStringList): string;
     procedure UseType(const AType: string);
@@ -933,11 +942,13 @@ begin
       ABody.Add('end;');
       ABody.Add('');
     end;
+  { made in code without an owner: a library's own constructor mostly takes none }
+  var IsLoose := (AShape is TAdapterClass) and (ABase = 'TComponent');
   if AnyMade then
   begin
     var Head := if IsPlain then 'Create' else if IsItem then 'Create(ACollection: TCollection)' else 'Create(AOwner: TComponent)';
     FLines.Add('  public');
-    FLines.Add('    constructor ' + Head + ';' + (if IsPlain then '' else ' override;'));
+    FLines.Add('    constructor ' + (if IsLoose then Head.Replace('TComponent)', 'TComponent = nil)') else Head) + ';' + (if IsPlain then '' else ' override;'));
     FLines.Add('    destructor Destroy; override;');
     ABody.Add('constructor ' + AName + '.' + Head + ';');
     ABody.Add('begin');
@@ -959,6 +970,16 @@ begin
           ABody.Add('  FHeld.Free;');
           Break;
         end;
+    ABody.Add('  inherited;');
+    ABody.Add('end;');
+    ABody.Add('');
+  end;
+  if IsLoose and not AnyMade then
+  begin
+    FLines.Add('  public');
+    FLines.Add('    constructor Create(AOwner: TComponent = nil); override;');
+    ABody.Add('constructor ' + AName + '.Create(AOwner: TComponent);');
+    ABody.Add('begin');
     ABody.Add('  inherited;');
     ABody.Add('end;');
     ABody.Add('');
@@ -1034,6 +1055,18 @@ begin
   Text.Add('');
   Text.Add('interface');
   Text.Add('');
+  { those of the parameters that Delphi has }
+  for var I := FOpen.Count - 1 downto 0 do
+    if FDelphiTypes.ContainsKey(LowerCase(FOpen[I])) then
+    begin
+      if FWanted.IndexOf(LowerCase(FOpen[I])) < 0 then
+        FWanted.Add(LowerCase(FOpen[I]));
+      FOpen.Delete(I);
+    end;
+  { a message's record has the types of the Windows API }
+  for var Name in FWanted do
+    if (Pos('HWND', FDelphiTypes[Name]) > 0) and (FUnits.IndexOf('Winapi.Windows') < 0) then
+      FUnits.Insert(0, 'Winapi.Windows');
   Text.Add('uses');
   var Units := 'System.Classes';
   for var Name in FUnits do
@@ -1042,6 +1075,15 @@ begin
   Text.Add('  ' + Units + ';');
   Text.Add('');
   Text.Add('type');
+  if FWanted.Count > 0 then
+  begin
+    FWanted.Sort;
+    Text.Add('  { Delphi''s, as they are there }');
+    for var Name in FWanted do
+      for var Declaration in FDelphiTypes[Name].Split([#10]) do
+        Text.Add('  ' + Declaration + ';');
+    Text.Add('');
+  end;
   if FOpen.Count > 0 then
   begin
     Text.Add('  { from the handlers'' parameters: what they were is not to be seen in the forms }');
@@ -1096,6 +1138,8 @@ function TAdapters.UnitText(const AUnitName: string; const AUnitOf: TUnitOfType;
 begin
   var Writer := autofree TAdapterWriter.Create(FTaken, AUnitOf, AOpen);
   Writer.FPlatformEnums := PlatformEnums;
+  Writer.FDelphiTypes := DelphiTypes;
+  Writer.FWanted := Wanted;
   Result := Writer.Write(AUnitName, FClasses);
 end;
 

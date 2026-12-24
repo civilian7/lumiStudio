@@ -14,6 +14,7 @@ uses
   System.Lang,
   Winapi.Windows,
   Winapi.Messages,
+  Winapi.Imm,
   fpcunit,
   testregistry,
   TestChk,
@@ -58,6 +59,8 @@ uses
   Vcl.Bar.Popup,
   Vcl.PopupControl,
   Vcl.ComboBox,
+  Vcl.TaskDialog,
+  Vcl.Dialogs,
   Vcl.ScrollBox,
   Vcl.ScrollController,
   Vcl.CheckControls,
@@ -154,6 +157,21 @@ type
     procedure GridPanel_EditorMadeForTheCell;
     { a press comes while nothing is painted: the items were measured only while the form paints, so none was hit (2026-12-24) }
     procedure Breadcrumb_ClickHitsTheItem;
+    { a combo cell: the value picked in its list was taken for the one it began with and dropped; the key that began
+      the editing was lost (2026-12-24) }
+    procedure Grid_ComboCellTakesTheChoice;
+    { the same with the list's own loop running, the keys posted one by one }
+    procedure Grid_ComboCellTypedInItsLoop;
+    { Korean: a syllable done and the next one begun come in one message - the list opened by the first left the next
+      unseen until it closed (2026-12-24) }
+    procedure Combo_NextSyllableFilters;
+    { Esc in a dialog with the grid focused }
+    procedure Grid_EscClosesTheDialog;
+    { a modal form ended by a button or Esc without asking OnCloseQuery: what was written was lost (2026-12-24) }
+    procedure Modal_AsksBeforeItEnds;
+    procedure MessageDlg_DefaultButton;
+    { rows added after it was shown: the automatic width stayed narrower by a scroll bar there is not (2026-12-24) }
+    procedure Grid_AutoWidthWithoutAScrollBar;
     procedure NavView_CompactKeysOpenTheSubItems;
     procedure Dialog_HasOneTitleBar;
     procedure Dialog_KeysReachItsButtons;
@@ -2474,6 +2492,405 @@ end;
 procedure TControlsTests.PathClicked(ASender: TObject; AIndex: Integer; AItem: TBreadcrumbItem);
 begin
   FNavClicks := FNavClicks + IntToStr(AIndex) + ';';
+end;
+
+procedure TControlsTests.Grid_ComboCellTakesTheChoice;
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    Host.Position := poDesigned;
+    Host.SetBounds(-20000, 0, 400, 300);
+    var Grid := TGrid.Create(Host);
+    Grid.Parent := Host;
+    Grid.Align := alClient;
+    for var I := 0 to 1 do
+    begin
+      Grid.Columns.Add.Width := 120;
+      Grid.Columns[I].EditorKind := if I = 0 then ekCombo else ekDropDown;
+      for var Item in ['Shirt', 'Shoes', 'Hat', 'Coat'] do
+        Grid.Columns[I].PickList.Add(Item);
+    end;
+    Grid.RowCount := 3;
+    Host.Show;
+    Grid.SetFocus;
+
+    var Shown := 0;
+    var Opened := 0;
+    var Pick := -1;
+    PopupDriver := procedure(APopup: TPopupControl)
+      begin
+        for var I := 0 to APopup.ControlCount - 1 do
+          if APopup.Controls[I] is TListBox then
+          begin
+            var List := TListBox(APopup.Controls[I]);
+            Inc(Opened);
+            Shown := List.Items.Count;
+            if Pick >= 0 then
+              List.OnSelect(List, Pick);
+          end;
+      end;
+
+    { picked in the list that opens with the editor }
+    for var Column := 0 to 1 do
+    begin
+      Grid.Col := Column;
+      Grid.Row := 0;
+      Pick := 2;
+      SendMessage(Host.Handle, WM_KEYDOWN, VK_F2, 0);
+      Application.ProcessMessages;
+      Chk.AreEqual(4, Shown, 'the whole list');
+      SendMessage(Host.Handle, WM_KEYDOWN, VK_RETURN, 0);
+      Chk.AreEqual('Hat', Grid.Cells[Column, 0], 'the choice is in the cell');
+    end;
+
+    { typed: the first key takes the old value's place and the list has what fits }
+    Grid.Col := 0;
+    Grid.Row := 0;
+    Pick := -1;
+    Opened := 0;
+    SendMessage(Host.Handle, WM_CHAR, Ord('S'), 0);
+    Application.ProcessMessages;
+    Chk.AreEqual(1, Opened, 'one list');
+    Chk.AreEqual(2, Shown, 'Shirt and Shoes');
+    SendMessage(Host.Handle, WM_CHAR, Ord('h'), 0);
+    SendMessage(Host.Handle, WM_CHAR, Ord('o'), 0);
+    Application.ProcessMessages;
+    Chk.AreEqual(1, Shown, 'Shoes');
+    SendMessage(Host.Handle, WM_KEYDOWN, VK_RETURN, 0);
+    Chk.AreEqual('Sho', Grid.Cells[0, 0], 'nothing of it lost');
+
+    { a list to choose from only: the key chooses }
+    Grid.Col := 1;
+    Grid.Row := 1;
+    SendMessage(Host.Handle, WM_CHAR, Ord('C'), 0);
+    Application.ProcessMessages;
+    SendMessage(Host.Handle, WM_KEYDOWN, VK_RETURN, 0);
+    Chk.AreEqual('Coat', Grid.Cells[1, 1], 'chosen by its first letter');
+
+    { opened and left as it was: nothing written }
+    Grid.Col := 0;
+    Grid.Row := 2;
+    SendMessage(Host.Handle, WM_KEYDOWN, VK_F2, 0);
+    Application.ProcessMessages;
+    SendMessage(Host.Handle, WM_KEYDOWN, VK_RETURN, 0);
+    Chk.AreEqual('', Grid.Cells[0, 2], 'not touched');
+  finally
+    PopupDriver := nil;
+    Host.Free;
+  end;
+end;
+
+type
+  { a step every 40 ms, inside whatever loop runs; the last one again and again (at most 100 in all) }
+  TStepper = class
+    Steps: TArray<TProc>;
+    Next: Integer;
+    Ticks: Integer;
+    Clock: TTimer;
+    constructor Create(const ASteps: TArray<TProc>);
+    destructor Destroy; override;
+    procedure Tick(ASender: TObject);
+  end;
+
+  TCloseAsk = class
+    Asked: Integer;
+    Seen: Integer;
+    Refuse: Integer;
+    procedure Query(ASender: TObject; var ACanClose: Boolean);
+  end;
+
+constructor TStepper.Create(const ASteps: TArray<TProc>);
+begin
+  Steps := ASteps;
+  Clock := TTimer.Create(nil);
+  Clock.Interval := 40;
+  Clock.OnTimer := Tick;
+end;
+
+destructor TStepper.Destroy;
+begin
+  Clock.Free;
+  inherited;
+end;
+
+procedure TStepper.Tick(ASender: TObject);
+begin
+  Inc(Ticks);
+  if (Ticks > 100) or (Next > High(Steps)) then
+    Exit;
+  var Step := Steps[Next];
+  if Next < High(Steps) then
+    Inc(Next);
+  Step();
+end;
+
+procedure TCloseAsk.Query(ASender: TObject; var ACanClose: Boolean);
+begin
+  Inc(Asked);
+  Seen := (ASender as TForm).ModalResult;
+  ACanClose := Asked > Refuse;
+end;
+
+procedure TControlsTests.Grid_ComboCellTypedInItsLoop;
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    Host.SetBounds(0, 0, 400, 300);
+    var Grid := TGrid.Create(Host);
+    Grid.Parent := Host;
+    Grid.Align := alClient;
+    Grid.Columns.Add.Width := 160;
+    Grid.Columns[0].EditorKind := ekCombo;
+    for var Item in ['Shirt', 'Shoes', 'Hat', 'Coat'] do
+      Grid.Columns[0].PickList.Add(Item);
+    Grid.RowCount := 3;
+    Host.Show;
+    Grid.SetFocus;
+    var Finished := False;
+    var Post := function(AMsg, AKey: Cardinal): TProc
+      begin
+        Result := procedure
+          begin
+            PostMessage(Host.Handle, AMsg, AKey, 1);
+          end;
+      end;
+    var Steps := autofree TStepper.Create([Post(WM_CHAR, Ord('S')), Post(WM_CHAR, Ord('h')), Post(WM_CHAR, Ord('o')),
+      Post(WM_KEYDOWN, VK_RETURN), Post(WM_KEYDOWN, VK_RETURN),
+      procedure
+      begin
+        Finished := True;
+      end]);
+    while not Finished and (Steps.Ticks < 100) do
+      Application.HandleMessage;
+    Chk.IsTrue(Finished, 'the keys were taken');
+    Chk.AreEqual('Sho', Copy(Grid.Cells[0, 0], 1, 3), 'typed: ' + Grid.Cells[0, 0]);
+  finally
+    Host.Free;
+  end;
+end;
+
+type
+  { the input method's strings, as given }
+  TImeCombo = class(TComboBox)
+  private
+    FDone: string;
+    FBegun: string;
+  protected
+    function GetImeStr(AType: DWORD): string; override;
+  end;
+
+function TImeCombo.GetImeStr(AType: DWORD): string;
+begin
+  Result := if AType = GCS_RESULTSTR then FDone else FBegun;
+end;
+
+procedure TControlsTests.Combo_NextSyllableFilters;
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    Host.SetBounds(0, 0, 400, 300);
+    var Combo := TImeCombo.Create(Host);
+    Combo.Style := cbsDropDown;
+    Combo.Parent := Host;
+    Combo.SetBounds(8, 8, 200, 28);
+    for var Item in ['셔츠', '셔틀콕', '모자'] do
+      Combo.Items.Add(Item);
+    Host.Show;
+    Combo.SetFocus;
+    var Shown := -1;
+    PopupDriver := procedure(APopup: TPopupControl)
+      begin
+        for var I := 0 to APopup.ControlCount - 1 do
+          if APopup.Controls[I] is TListBox then
+            Shown := TListBox(APopup.Controls[I]).Items.Count;
+      end;
+    Combo.FDone := '셔';
+    Combo.FBegun := '츠';
+    Combo.Perform(WM_IME_COMPOSITION, 0, GCS_RESULTSTR or GCS_COMPSTR);
+    Chk.AreEqual(1, Shown, 'the list has what fits both');
+    Chk.AreEqual('셔', Combo.Text, 'the first is in');
+    Chk.IsTrue(Combo.ImeComposing, 'the second still composing');
+    Combo.FDone := '츠';
+    Combo.FBegun := '';
+    Combo.Perform(WM_IME_COMPOSITION, 0, GCS_RESULTSTR);
+    Chk.AreEqual('셔츠', Combo.Text, 'both in');
+    Chk.IsTrue(not Combo.ImeComposing, 'nothing composing');
+  finally
+    PopupDriver := nil;
+    Host.Free;
+  end;
+end;
+
+procedure TControlsTests.Grid_EscClosesTheDialog;
+begin
+  for var WithButton := False to True do
+  begin
+    var Host := TForm.CreateNew(nil);
+    try
+      Host.SetBounds(0, 0, 400, 300);
+      var Grid := TGrid.Create(Host);
+      Grid.Parent := Host;
+      Grid.SetBounds(0, 0, 300, 200);
+      Grid.Columns.Add.Width := 160;
+      Grid.Columns.Add.Width := 60;
+      Grid.Columns[0].EditorKind := ekCombo;
+      Grid.Options := [goColResize, goGridLines, goIndicator];
+      Grid.Indicator.Mode := imRowNumber;
+      Grid.UndoEnabled := False;
+      Grid.RowCount := 3;
+      if WithButton then
+      begin
+        var Cancel := TButton.Create(Host);
+        Cancel.Parent := Host;
+        Cancel.SetBounds(0, 210, 80, 28);
+        Cancel.Cancel := True;
+        Cancel.ModalResult := mrNo;
+      end;
+      var Tries := 0;
+      var Steps := autofree TStepper.Create([
+        { another dialog comes and goes, then the grid is given the focus }
+        procedure
+        begin
+          var Other := TForm.CreateNew(nil);
+          try
+            var Ending := autofree TStepper.Create([
+              procedure
+              begin
+                Other.ModalResult := mrOk;
+              end]);
+            Other.ShowModal;
+          finally
+            Other.Free;
+          end;
+          Grid.SetFocus;
+          Grid.Row := 1;
+          Grid.Col := 1;
+        end,
+        procedure
+        begin
+          Inc(Tries);
+          if Tries = 1 then
+            PostMessage(Host.Handle, WM_KEYDOWN, VK_ESCAPE, 1)
+          else if Tries > 10 then
+            Host.ModalResult := mrAbort;
+        end]);
+      Chk.AreEqual(Integer(if WithButton then mrNo else mrCancel), Host.ShowModal,
+        if WithButton then 'the cancel button' else 'no button');
+    finally
+      Host.Free;
+    end;
+  end;
+end;
+
+procedure TControlsTests.Modal_AsksBeforeItEnds;
+begin
+  { 0: a button, 1: Esc, 2: the x; in a window of its own and inside another }
+  for var Inside := False to True do
+    for var Way := 0 to 2 do
+    begin
+      var What := Format('inside %s, way %d: ', [BoolToStr(Inside, True), Way]);
+      var Back := TForm.CreateNew(nil);
+      var Host := TForm.CreateNew(nil);
+      var Ask := autofree TCloseAsk.Create;
+      try
+        Back.SetBounds(0, 0, 800, 600);
+        Back.Show;
+        SetActiveWindow(Back.Handle);
+        Host.SetBounds(0, 0, 300, 200);
+        if Inside then
+          Host.ModalInside := miInside;
+        Ask.Refuse := 1;
+        Host.OnCloseQuery := Ask.Query;
+        var Cancel := TButton.Create(Host);
+        Cancel.Parent := Host;
+        Cancel.SetBounds(0, 0, 80, 28);
+        Cancel.ModalResult := mrNo;
+        var Kept := False;
+        var Leave: TProc := procedure
+          begin
+            case Way of
+              0: Cancel.Click;
+              1: Host.DialogKey(VK_ESCAPE);
+              else Host.Close;
+            end;
+          end;
+        var Steps := autofree TStepper.Create([Leave,
+          procedure
+          begin
+            Kept := (Host.ModalResult = 0) and (Ask.Asked = 1);
+          end, Leave,
+          procedure
+          begin
+            Ask.Refuse := 0;
+            Host.ModalResult := mrAbort;
+          end]);
+        var Wanted := Integer(if Way = 0 then mrNo else mrCancel);
+        Chk.AreEqual(Wanted, Host.ShowModal, What + 'the result');
+        Chk.IsTrue(Kept, What + 'refused, it stays');
+        Chk.AreEqual(Wanted, Ask.Seen, What + 'the answer is there to see');
+        Chk.AreEqual(2, Ask.Asked, What + 'asked once each time');
+      finally
+        Host.Free;
+        Back.Free;
+      end;
+    end;
+end;
+
+procedure TControlsTests.MessageDlg_DefaultButton;
+begin
+  var Enter: TProc := procedure
+    begin
+      for var I := Screen.CustomFormCount - 1 downto 0 do
+        if (Screen.CustomForms[I] is TCustomTaskDialog) and Screen.CustomForms[I].Visible then
+        begin
+          PostMessage(Screen.CustomForms[I].Handle, WM_KEYDOWN, VK_RETURN, 1);
+          Break;
+        end;
+    end;
+  var Three: TMsgDlgButtons := [mbYes, mbNo, mbCancel];
+  begin
+    var Steps := autofree TStepper.Create([Enter]);
+    Chk.AreEqual(Integer(mrYes), MessageDlg('?', mtConfirmation, Three, 0), 'the first');
+  end;
+  for var Button in [mbYes, mbNo, mbCancel] do
+  begin
+    var Steps := autofree TStepper.Create([Enter]);
+    var Wanted := Integer(case Button of mbYes: mrYes; mbNo: mrNo; else mrCancel);
+    Chk.AreEqual(Wanted, MessageDlg('?', mtConfirmation, Three, 0, Button), 'the one asked for');
+  end;
+end;
+
+procedure TControlsTests.Grid_AutoWidthWithoutAScrollBar;
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    Host.Position := poDesigned;
+    Host.SetBounds(-20000, 0, 720, 300);
+    var Grid := TGrid.Create(Host);
+    Grid.Parent := Host;
+    Grid.SetBounds(0, 0, 684, 244);
+    for var I := 0 to 4 do
+      Grid.Columns.Add.Width := 80;
+    Grid.Columns[0].AutoWidth := True;
+    Grid.Columns[3].Visible := False;
+    Grid.Columns[4].Visible := False;
+    Grid.RowCount := 1;
+    Host.Show;
+    Application.ProcessMessages;
+    var Before := Integer(Grid.Columns[0].Width);
+    for var I := 1 to 3 do
+      Grid.AddRow;
+    Application.ProcessMessages;
+    Chk.AreEqual(Before, Integer(Grid.Columns[0].Width), 'four rows need no scroll bar');
+    Grid.RowCount := 200;
+    Application.ProcessMessages;
+    Chk.IsTrue(Grid.Columns[0].Width < Before, 'two hundred do');
+    Grid.RowCount := 2;
+    Application.ProcessMessages;
+    Chk.AreEqual(Before, Integer(Grid.Columns[0].Width), 'and back');
+  finally
+    Host.Free;
+  end;
 end;
 
 procedure TControlsTests.Breadcrumb_ClickHitsTheItem;

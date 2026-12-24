@@ -139,6 +139,7 @@ type
     function MessageHandle: HWND;
     { whether the form may close: OnCloseQuery's answer }
     function CloseQuery: Boolean; virtual;
+    function ModalCloseQuery: Boolean; override;
     constructor Create(AOwner: TComponent); override;
     { a form without a form file (Delphi: without a .dfm) }
     constructor CreateNew(AOwner: TComponent; Dummy: Integer = 0); virtual;
@@ -785,6 +786,11 @@ begin
     FOnCloseQuery(Self, Result);
 end;
 
+function TCustomWinForm.ModalCloseQuery: Boolean;
+begin
+  Result := CloseQuery;
+end;
+
 function TCustomWinForm.ShowModal: Integer;
 begin
   { a small dialog inside the active window: no window of its own to make or place }
@@ -850,8 +856,13 @@ begin
   case AMsg of
     WM_CLOSE:
       begin
+        { a modal one: what it ends with is there to see for OnCloseQuery, and gone again when it stays }
+        if Modal and (ModalResult = 0) then
+          ModalResult := mrCancel;
         if not CloseQuery then
         begin
+          if Modal then
+            ModalResult := 0;
           AHandled := True;
           Exit(0);
         end;
@@ -860,11 +871,15 @@ begin
         case Action of
           caNone:
             begin
+              if Modal then
+                ModalResult := 0;
               AHandled := True;
               Exit(0);
             end;
           caMinimize:
             begin
+              if Modal then
+                ModalResult := 0;
               ShowWindow(Handle, SW_MINIMIZE);
               AHandled := True;
               Exit(0);

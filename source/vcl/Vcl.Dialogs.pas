@@ -140,6 +140,8 @@ type
     FMessage: string;
     FDlgType: TMsgDlgType;
     FButtons: TMsgDlgButtons;
+    { empty: the first button }
+    FDefault: TMsgDlgButtons;
   public
     function ShowModal: Integer; override;
   end;
@@ -158,36 +160,46 @@ implementation
 uses
   Winapi.CommDlg, Win32.System.Com, Win32.Macros, Vcl.CommonDialogs;
 
-function MessageDlg(const Msg: string; DlgType: TMsgDlgType; Buttons: TMsgDlgButtons; HelpCtx: Longint): Integer;
+function ToMessageButtons(AButtons: TMsgDlgButtons): TMessageButtons;
 begin
-  var Kind := case DlgType of
+  Result := [];
+  if [mbOK, mbClose, mbHelp] * AButtons <> [] then Include(Result, mbnOk);
+  if mbCancel in AButtons then Include(Result, mbnCancel);
+  if [mbYes, mbYesToAll, mbAll] * AButtons <> [] then Include(Result, mbnYes);
+  if [mbNo, mbNoToAll] * AButtons <> [] then Include(Result, mbnNo);
+  if mbAbort in AButtons then Include(Result, mbnAbort);
+  if mbRetry in AButtons then Include(Result, mbnRetry);
+  if mbIgnore in AButtons then Include(Result, mbnIgnore);
+end;
+
+function AskMessage(const AText: string; ADlgType: TMsgDlgType; AButtons, ADefault: TMsgDlgButtons): Integer;
+begin
+  var Kind := case ADlgType of
     mtWarning: mkWarning;
     mtError: mkError;
     mtInformation: mkInformation;
     mtConfirmation: mkConfirmation;
     else mkNone;
-  var Wanted: TMessageButtons := [];
-  if [mbOK, mbClose, mbHelp] * Buttons <> [] then Include(Wanted, mbnOk);
-  if mbCancel in Buttons then Include(Wanted, mbnCancel);
-  if [mbYes, mbYesToAll, mbAll] * Buttons <> [] then Include(Wanted, mbnYes);
-  if [mbNo, mbNoToAll] * Buttons <> [] then Include(Wanted, mbnNo);
-  if mbAbort in Buttons then Include(Wanted, mbnAbort);
-  if mbRetry in Buttons then Include(Wanted, mbnRetry);
-  if mbIgnore in Buttons then Include(Wanted, mbnIgnore);
+  var Wanted := ToMessageButtons(AButtons);
   if Wanted = [] then
     Wanted := [mbnOk];
-  Result := ShowMessageBox(Msg, Kind, Wanted);
+  Result := ShowMessageBox(AText, Kind, Wanted, '', ToMessageButtons(ADefault * AButtons));
+end;
+
+function MessageDlg(const Msg: string; DlgType: TMsgDlgType; Buttons: TMsgDlgButtons; HelpCtx: Longint): Integer;
+begin
+  Result := AskMessage(Msg, DlgType, Buttons, []);
 end;
 
 function MessageDlg(const Msg: string; DlgType: TMsgDlgType; Buttons: TMsgDlgButtons; HelpCtx: Longint;
   DefaultButton: TMsgDlgBtn): Integer;
 begin
-  Result := MessageDlg(Msg, DlgType, Buttons, HelpCtx);
+  Result := AskMessage(Msg, DlgType, Buttons, [DefaultButton]);
 end;
 
 function TMessageForm.ShowModal: Integer;
 begin
-  Result := MessageDlg(FMessage, FDlgType, FButtons, HelpContext);
+  Result := AskMessage(FMessage, FDlgType, FButtons, FDefault);
   ModalResult := Result;
 end;
 
@@ -205,6 +217,7 @@ function CreateMessageDialog(const Msg: string; DlgType: TMsgDlgType; Buttons: T
   DefaultButton: TMsgDlgBtn): TWinForm;
 begin
   Result := CreateMessageDialog(Msg, DlgType, Buttons);
+  TMessageForm(Result).FDefault := [DefaultButton];
 end;
 
 procedure ShowMessage(const Msg: string);

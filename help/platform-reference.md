@@ -492,7 +492,9 @@ that form alone.
 - What a class has is asked of the compiler. A member it does not have is a
   `todo` with its line; what compiles but means something else, such as the rows
   of a grid's `Cells`, is a `check`.
-- Not done: code inside `with`, database access, `asm`, `.inc` files (they are
+- Inside `with X do` the same holds when `X` is a name or a cast whose class is
+  known.
+- Not done: other `with`, database access, `asm`, `.inc` files (they are
   copied as they are). A converted project may still need work to build: `lumi
   build` tells where.
 - Programs that share a folder get a folder each: a folder has one project.
@@ -506,7 +508,9 @@ that form alone.
   with the ones you have to decide; fill it in and run the command again.
   `--adapters` writes `Adapters.pas`, with a stand-in for each component nobody
   knows, so that the forms load. It has the properties the forms set and the
-  members the code uses.
+  members the code uses. With `--lib` as well, the library units the project
+  uses are written to `lib`: as they are where they compile, else as stand-ins
+  that declare the same and do nothing yet.
   `help\delphi-components.md` explains them.
 - `--rules=file.json` lays rules over those of `bin\data\migrate\vcl.json`, in
   the same format, for all your projects.

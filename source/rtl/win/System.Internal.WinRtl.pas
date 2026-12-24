@@ -136,10 +136,12 @@ begin
   Result := GetModuleFileNameW(hModule, lpFilename, nSize);
 end;
 
+{ kernel32's ANSI export has no A suffix (the bindings' GetEnvironmentStrings is the W one, as Delphi's) }
+function AnsiEnvironmentStrings: PAnsiChar; stdcall; external 'kernel32.dll' name 'GetEnvironmentStrings';
+
 function GetEnvironmentStringsA: PAnsiChar;
 begin
-  { kernel32's ANSI export has no A suffix }
-  Result := PAnsiChar(GetEnvironmentStrings);
+  Result := AnsiEnvironmentStrings;
 end;
 
 function GetModuleHandle(lpModuleName: PWideChar): HMODULE;

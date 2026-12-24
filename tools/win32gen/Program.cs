@@ -213,6 +213,10 @@ sealed class Config
     /// Delphi's stems that no rule gives (its names come from the C structure tags: _devicemodeW is
     /// TDeviceModeW): stem -> metadata structure; T and P names are made of each.
     public Dictionary<string, string> DelphiNames { get; set; } = new();
+    /// Names the SDK's UNICODE gives the W form though there is no A form that says so (the ANSI one has no suffix:
+    /// Process32First, or the metadata has only the W one: IShellLink): functions, types and constants. Not found by a
+    /// rule: dbghelp.h's names look the same and mean the ANSI form (DBGHELP_TRANSLATE_TCHAR, not UNICODE).
+    public List<string> Unsuffixed { get; set; } = new();
     /// Delphi's field names where its header renamed the SDK's (NOTIFYICONDATAW.hWnd is Wnd, Pascal's case
     /// insensitivity): structure -> { Delphi's name: the field }, a property each.
     public Dictionary<string, Dictionary<string, string>> FieldAliases { get; set; } = new();
@@ -1444,9 +1448,18 @@ sealed class Gen
             var sigText = Signature(md, sig, u.Name, false, out var isFn, u.Uses);
             // overload: the Delphi unit's forms of the name (Win32.Delphi) are found beside it
             u.Functions.Add($"{(isFn ? "function" : "procedure")} {Ident(name)}{sigText}; overload; stdcall; external '{dll}' name '{entry}';");
-            if (name.EndsWith('W') && ansiFunctions.Contains(name[..^1] + "A")) unicodeFunctions.Add(mh);
+            if (HasPlainFunction(name)) unicodeFunctions.Add(mh);
         }
     }
+
+    HashSet<string> unsuffixed;
+
+    bool IsUnsuffixed(string name) =>
+        name.EndsWith('W') && (unsuffixed ??= new(C.Unsuffixed, StringComparer.Ordinal)).Contains(name[..^1]);
+
+    // a W function whose name without the W means it, as with the SDK's UNICODE
+    bool HasPlainFunction(string name) =>
+        name.EndsWith('W') && (ansiFunctions.Contains(name[..^1] + "A") || IsUnsuffixed(name));
 
     static string NoDefaults(string signature) => Regex.Replace(signature, @"\s*=\s*[^;)]+", "");
 
@@ -1494,7 +1507,7 @@ sealed class Gen
         {
             var target = Ident(name);
             var plain = name;
-            if (name.EndsWith('W') && allMetaNames.Contains(name[..^1] + "A"))
+            if (name.EndsWith('W') && (allMetaNames.Contains(name[..^1] + "A") || IsUnsuffixed(name)))
             {
                 plain = name[..^1];
                 if (Take(plain)) d.Aliases.Add((plain, $"  {plain} = {target};", new()));
@@ -1522,6 +1535,21 @@ sealed class Gen
         }
         var fnTaken = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var fh in functions) fnTaken.Add(R.GetString(R.GetMethodDefinition(fh).Name));
+        // the listed names that are not functions or structures: callbacks, interfaces, pointers, constants
+        foreach (var plain in C.Unsuffixed)
+        {
+            var wide = plain + "W";
+            if (fnTaken.Contains(wide) || d.Idents.Contains(plain)) continue;
+            var home = units.Values.FirstOrDefault(u => u.Idents.Contains(wide))?.Name
+                ?? pointers.FirstOrDefault(p => p.Value.ContainsKey(wide)).Key;
+            if (home == null) { report.AppendLine($"delphi: {plain}: no {wide}"); continue; }
+            if (!Take(plain)) continue;
+            d.Uses.Add(home);
+            if (U(home).Consts.Any(c => Regex.IsMatch(c, @"^\s*" + wide + @"\s*[:=]", RegexOptions.IgnoreCase)))
+                d.Consts.Add($"  {plain} = {wide};");
+            else
+                d.Aliases.Add((plain, $"  {plain} = {wide};", new()));
+        }
         // the function and, when it differs, Delphi's form beside it (both overload: this unit's name hides the
         // namespace unit's)
         void Both(string declName, MethodDefinition md, MethodSignature<Ty> sig, string tail)
@@ -1567,7 +1595,7 @@ sealed class Gen
             if (unicodeSet.Contains(mh)) continue;
             var md = R.GetMethodDefinition(mh);
             var name = R.GetString(md.Name);
-            if (name.EndsWith('W') && ansiFunctions.Contains(name[..^1] + "A")) continue;
+            if (HasPlainFunction(name)) continue;
             var sig = md.DecodeSignature(M.P, null);
             if (sig.Header.CallingConvention == SignatureCallingConvention.VarArgs) continue;
             var plainSig = Signature(md, sig, d.Name, false, out _, new HashSet<string>());

@@ -77,16 +77,17 @@ type
 type
   { draws ShowMessageBox's box: the result the button's IDxxx, or -1 (it cannot: Windows' box then) }
   TMessageBoxHandler = function(const AText: string; AKind: TMessageKind; AButtons: TMessageButtons;
-    const ACaption: string): Integer;
+    const ACaption: string; ADefault: TMessageButtons): Integer;
 
 var
   { the platform's own box, themed (Vcl.TaskDialog sets it when it is linked); nil: Windows' MessageBoxW - its look
     and no dark mode, the one box that did not follow the theme }
   MessageBoxHandler: TMessageBoxHandler = nil;
 
-{ a message box; the result is the button's IDxxx (IDCANCEL when closed) }
+{ a message box; the result is the button's IDxxx (IDCANCEL when closed). ADefault: the button Enter takes (empty: the
+  first - Yes, OK) }
 function ShowMessageBox(const AText: string; AKind: TMessageKind = mkInformation;
-  AButtons: TMessageButtons = [mbnOk]; const ACaption: string = ''): Integer;
+  AButtons: TMessageButtons = [mbnOk]; const ACaption: string = ''; ADefault: TMessageButtons = []): Integer;
 
 implementation
 
@@ -101,11 +102,11 @@ const
 { ---- message box ---- }
 
 function ShowMessageBox(const AText: string; AKind: TMessageKind; AButtons: TMessageButtons;
-  const ACaption: string): Integer;
+  const ACaption: string; ADefault: TMessageButtons): Integer;
 begin
   if Assigned(MessageBoxHandler) then
   begin
-    Result := MessageBoxHandler(AText, AKind, AButtons, ACaption);
+    Result := MessageBoxHandler(AText, AKind, AButtons, ACaption, ADefault);
     if Result >= 0 then
       Exit;
   end;
@@ -123,6 +124,15 @@ begin
     mkError: MB_ICONERROR;
     mkConfirmation: MB_ICONQUESTION;
     else 0);
+  { the default by its place in the set }
+  var Place := 0;
+  if ADefault <> [] then
+    if (mbnYes in AButtons) or (Style and $F = MB_ABORTRETRYIGNORE) then
+      Place := if [mbnNo, mbnRetry] * ADefault <> [] then 1
+        else if [mbnCancel, mbnIgnore] * ADefault <> [] then 2 else 0
+    else if mbnCancel in ADefault then
+      Place := 1;
+  Style := Style or Cardinal(Place shl 8);
   var Caption := ACaption;
   if Caption = '' then
     Caption := ChangeFileExt(ExtractFileName(ParamStr(0)), '');
