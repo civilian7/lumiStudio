@@ -54,19 +54,17 @@ implementation
 uses
   System.IOUtils,
   System.StrUtils,
-  Data.Sql.QueryResult;
+  Data.Sql.QueryResult,
+  Data.Excel.Analyzer;
 {$ENDREGION}
 
 {$REGION 'TExcelSyncRunner'}
 
 class function TExcelSyncRunner.ReadCellAsString(ASheet: HXlsxSheet; ARow, ACol: Integer): string;
-var
-  LBuf: array[0..4095] of WideChar;
 begin
-  if XLSX_GetCellAsString(ASheet, ARow, ACol, LBuf, Length(LBuf)) = XLSX_OK then
-    Result := WideString(PWideChar(@LBuf[0]))
-  else
-    Result := '';
+  { 주의: 긴 셀은 큰 버퍼로 다시 읽는다 — 4096자 버퍼만 쓰면 긴 셀이 빈 값이 되어 NULL 로 들어가거나, 키 셀이면 그 행이
+    "엑셀에 없는 행"이 되어 지워졌다. }
+  Result := TExcelAnalyzer.ReadCellAsString(ASheet, ARow, ACol);
 end;
 
 class function TExcelSyncRunner.FormatLiteral(const AValue, ADbType: string): string;
@@ -79,6 +77,10 @@ begin
     var LTrim := AValue.Trim;
     if LTrim = '' then
       Exit('NULL');
+
+    { 주의: 숫자 꼴만 따옴표 없이 넣는다 — 셀이 "0 --" 이면 UPDATE 의 WHERE 가 주석이 되어 표 전체가 바뀌었다. }
+    if not TExcelAnalyzer.IsPlainNumber(LTrim) then
+      raise EConvertError.CreateFmt('Not a number in a number column: "%s"', [Copy(LTrim, 1, 60)]);
 
     Result := LTrim;
   end
@@ -153,8 +155,9 @@ begin
       Exit;
     end;
 
+    { 주의: 크기를 못 읽은 시트는 "행이 없는 시트"가 아니다 — 0 으로 두면 전체 동기화가 DB 의 행을 모두 지웠다. }
     if XLSX_GetSheetDimension(LSheet, LRowCount, LColCount) <> XLSX_OK then
-      LRowCount := 0;
+      raise Exception.CreateFmt('Cannot read the size of sheet "%s"', [AManTable.SheetName]);
 
     { 1) DB 의 PK 모두 수집 }
     var LSQL := 'SELECT ' + LDialect.QuoteIdentifier(AManTable.PKColumn) +
@@ -299,10 +302,8 @@ begin
         SyncSheet(AProvider, LBook, AEntry.Tables[I], AMode, Result);
       end;
 
-      try
-        AProvider.Connection.Commit;
-      except
-      end;
+      { 커밋이 실패하면 실패다(아래 except 가 되돌리고 오류를 적는다) }
+      AProvider.Connection.Commit;
 
       Result.Success := True;
     except

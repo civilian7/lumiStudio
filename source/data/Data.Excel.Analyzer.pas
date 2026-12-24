@@ -84,6 +84,8 @@ type
     /// </summary>
     /// <remarks>주의: TryStrToInt64 는 "$1F"(16진)도 받는다. "00123" 같은 코드는 앞의 0 이 뜻을 가지므로 텍스트로 둔다.</remarks>
     class function IsPlainInteger(const AValue: string): Boolean; static;
+    /// <summary>부호·숫자·소수점·지수만으로 된 십진수 표기인지 — SQL 에 따옴표 없이 넣어도 되는 글자.</summary>
+    class function IsPlainNumber(const AText: string): Boolean; static;
     /// <summary>
     ///   XLSX 파일 분석. LoadError 가 비어있으면 성공.
     /// </summary>
@@ -126,6 +128,53 @@ begin
     Result := string(PWideChar(@LBig[0]))
   else
     Result := '';
+end;
+
+class function TExcelAnalyzer.IsPlainNumber(const AText: string): Boolean;
+begin
+  var LPos := 1;
+  var LLen := Length(AText);
+  if (LPos <= LLen) and CharInSet(AText[LPos], ['+', '-']) then
+    Inc(LPos);
+
+  var LDigits := 0;
+  while (LPos <= LLen) and CharInSet(AText[LPos], ['0'..'9']) do
+  begin
+    Inc(LPos);
+    Inc(LDigits);
+  end;
+
+  if (LPos <= LLen) and (AText[LPos] = '.') then
+  begin
+    Inc(LPos);
+    while (LPos <= LLen) and CharInSet(AText[LPos], ['0'..'9']) do
+    begin
+      Inc(LPos);
+      Inc(LDigits);
+    end;
+  end;
+
+  if LDigits = 0 then
+    Exit(False);
+
+  if (LPos <= LLen) and CharInSet(AText[LPos], ['e', 'E']) then
+  begin
+    Inc(LPos);
+    if (LPos <= LLen) and CharInSet(AText[LPos], ['+', '-']) then
+      Inc(LPos);
+
+    var LExpDigits := 0;
+    while (LPos <= LLen) and CharInSet(AText[LPos], ['0'..'9']) do
+    begin
+      Inc(LPos);
+      Inc(LExpDigits);
+    end;
+
+    if LExpDigits = 0 then
+      Exit(False);
+  end;
+
+  Result := LPos > LLen;
 end;
 
 class function TExcelAnalyzer.IsPlainInteger(const AValue: string): Boolean;

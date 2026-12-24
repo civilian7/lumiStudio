@@ -582,6 +582,13 @@ begin
     Result.Success := Result.RowsInserted > 0;
     Result.Quarantined := LRejected.ToArray;
 
+    { 주의: 교체인데 한 행도 못 넣었으면 되돌린다(아래 finally) — 그대로 커밋하면 비운 표만 남는다. }
+    if LInTransaction and (ALink.Policy = elpReplace) and (Result.RowsInserted = 0) and (Result.RowsRejected > 0) then
+    begin
+      Result.ErrorMessage := 'Replace: no row could be inserted, the table is left as it was';
+      Exit;
+    end;
+
     if LInTransaction then
     begin
       AProvider.Connection.Commit;
@@ -647,20 +654,6 @@ begin
     EnsureCumulativeColumns(AProvider, ASheet.TableName);
   EnsureQuarantineTable(AProvider, ASheet.TableName);
 
-  if ALink.Policy = elpReplace then
-  begin
-    try
-      AProvider.Connection.Execute(
-        'DELETE FROM ' + QuoteIdent(AProvider, ASheet.TableName));
-    except
-      on E: Exception do
-      begin
-        Result.ErrorMessage := 'Replace 실패: ' + E.Message;
-        Exit;
-      end;
-    end;
-  end;
-
   if not FileExists(ALink.ExcelPath) then
   begin
     Result.ErrorMessage := '파일 없음: ' + ALink.ExcelPath;
@@ -709,6 +702,11 @@ begin
     AProvider.Connection.BeginTransaction;
     LBatchCount := 0;
     try
+      { 주의: 교체는 파일·시트를 다 확인한 뒤, 트랜잭션 안에서 비운다 — 먼저 비우면 엑셀 파일이 옮겨졌거나 시트 이름이
+        바뀐 것만으로 표가 빈 채 "파일 없음"으로 끝났다. }
+      if ALink.Policy = elpReplace then
+        AProvider.Connection.Execute('DELETE FROM ' + QuoteIdent(AProvider, ASheet.TableName));
+
       for var R := LHr + 1 to LRowCount do
       begin
         SetLength(LRow, LColCount);

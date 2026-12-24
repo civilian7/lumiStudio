@@ -195,13 +195,10 @@ begin
 end;
 
 class function TExcelImportRunner.ReadCellAsString(ASheet: HXlsxSheet; ARow, ACol: Integer): string;
-var
-  LBuf: array[0..4095] of WideChar;
 begin
-  if XLSX_GetCellAsString(ASheet, ARow, ACol, LBuf, Length(LBuf)) = XLSX_OK then
-    Result := WideString(PWideChar(@LBuf[0]))
-  else
-    Result := '';
+  { 주의: 긴 셀은 큰 버퍼로 다시 읽는다 — 4096자 버퍼만 쓰면 긴 셀이 빈 값이 되어 NULL 로 들어가거나, 키 셀이면 그 행이
+    "엑셀에 없는 행"이 되어 지워졌다. }
+  Result := TExcelAnalyzer.ReadCellAsString(ASheet, ARow, ACol);
 end;
 
 class procedure TExcelImportRunner.InsertSheetData(
@@ -253,54 +250,6 @@ var
     LRowsInBatch := 0;
   end;
 
-  /// 부호·숫자·소수점·지수만으로 된 십진수 표기인가.
-  function IsPlainNumber(const AText: string): Boolean;
-  begin
-    var LPos := 1;
-    var LLen := Length(AText);
-    if (LPos <= LLen) and CharInSet(AText[LPos], ['+', '-']) then
-      Inc(LPos);
-
-    var LDigits := 0;
-    while (LPos <= LLen) and CharInSet(AText[LPos], ['0'..'9']) do
-    begin
-      Inc(LPos);
-      Inc(LDigits);
-    end;
-
-    if (LPos <= LLen) and (AText[LPos] = '.') then
-    begin
-      Inc(LPos);
-      while (LPos <= LLen) and CharInSet(AText[LPos], ['0'..'9']) do
-      begin
-        Inc(LPos);
-        Inc(LDigits);
-      end;
-    end;
-
-    if LDigits = 0 then
-      Exit(False);
-
-    if (LPos <= LLen) and CharInSet(AText[LPos], ['e', 'E']) then
-    begin
-      Inc(LPos);
-      if (LPos <= LLen) and CharInSet(AText[LPos], ['+', '-']) then
-        Inc(LPos);
-
-      var LExpDigits := 0;
-      while (LPos <= LLen) and CharInSet(AText[LPos], ['0'..'9']) do
-      begin
-        Inc(LPos);
-        Inc(LExpDigits);
-      end;
-
-      if LExpDigits = 0 then
-        Exit(False);
-    end;
-
-    Result := LPos > LLen;
-  end;
-
   function FormatLiteral(const AValue: string; const ADbType: string): string;
   begin
     if AValue = '' then
@@ -315,7 +264,7 @@ var
       { 주의: <b>숫자 꼴인지 확인한 뒤에만</b> SQL 에 그대로 넣는다. 따옴표 없이 들어가는 자리라, 셀에
         숫자가 아닌 글자가 있으면 그것이 곧 SQL 이 된다 — 깨진 문장이 되거나, 셀 내용이 명령으로 실행된다.
         꼴이 맞으면 글자를 고치지 않고 그대로 쓴다(다시 쓰면 자릿수가 달라질 수 있다). }
-      if not IsPlainNumber(LTrim) then
+      if not TExcelAnalyzer.IsPlainNumber(LTrim) then
         raise EConvertError.Create(SRes(@SExcelImportNotNumber, [Copy(LTrim, 1, 60)]));
 
       Result := LTrim;
