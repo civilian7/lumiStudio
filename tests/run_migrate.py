@@ -413,6 +413,91 @@ check('(Own.ActivePageIndex = 1)' in text, 'members of another name: one the cla
 code, result = lumi('build', WORK / 'named-out')
 check(code == 0, 'members of another name: the project builds', result['diagnostics'])
 
+# Delphi's TImage: the form's picture as Delphi stores it, drawing on it, a class on it, one of the project's own that has the name
+pixels = b'\x00\x00\xff\x00' * 6
+bitmap = (b'BM' + (54 + len(pixels)).to_bytes(4, 'little') + bytes(4) + (54).to_bytes(4, 'little') + (40).to_bytes(4, 'little') + (3).to_bytes(4, 'little') +
+          (2).to_bytes(4, 'little') + (1).to_bytes(2, 'little') + (32).to_bytes(2, 'little') + bytes(24) + pixels)
+stored = (bytes([7]) + b'TBitmap' + len(bitmap).to_bytes(4, 'little') + bitmap).hex().upper()
+code, result = lumi('migrate', source('images', {
+    'Images.dpr': "program Images; uses Forms, Main in 'Main.pas' {MainForm}; begin Application.Initialize; Application.CreateForm(TMainForm, MainForm); MainForm.Go; end.",
+    'Main.dfm': form('MainForm', '  object Logo: TImage\n    Left = 1\n    Top = 2\n    Width = 30\n    Height = 40\n    AutoSize = True\n    Center = True\n    Stretch = True\n    Transparent = True\n'
+                     '    Picture.Data = {\n      ' + stored + '}\n  end\n  object Board: TImage\n    Left = 50\n    Top = 2\n    Width = 30\n    Height = 40\n  end\n'),
+    'Mine.pas': 'unit Mine; interface type TImage = class public Depth: Integer; end; implementation end.',
+    'Other.pas': 'unit Other; interface uses Mine; function Deep: Integer; implementation function Deep: Integer; var Image: TImage; begin Image := TImage.Create; Image.Depth := 7; Result := Image.Depth; Image.Free; end; end.',
+    'Main.pas': 'unit Main; interface uses Windows, Classes, SysUtils, Graphics, Controls, ExtCtrls, Forms; type TBadge = class(TImage) end; '
+                'TMainForm = class(TForm) Logo: TImage; Board: TImage; public procedure Go; end; var MainForm: TMainForm; implementation uses Other; {$R *.dfm}\n'
+                'procedure TMainForm.Go; var Badge: TBadge; Said: TStringList; Side: Integer; Meta, Again: TMetafile; Pen: TMetafileCanvas; Stream: TMemoryStream; begin Said := TStringList.Create; Badge := TBadge.Create(Self); Badge.Parent := Self;\n'
+                'Said.Add(IntToStr(Logo.Picture.Width) + Logo.Picture.Graphic.ClassName); Said.Add(IntToStr(Logo.Picture.Bitmap.Canvas.Pixels[1, 1]));\n'
+                'Board.Canvas.Brush.Color := clBlue; Board.Canvas.FillRect(Rect(0, 0, 10, 10)); Side := Board.Width; Said.Add(IntToStr(Side) + ColorToString(Board.Picture.Bitmap.Canvas.Pixels[5, 5]));\n'
+                'Badge.Picture.Assign(Board.Picture); Badge.Picture.Bitmap.SetSize(12, 13); Badge.AutoSize := True; Said.Add(IntToStr(Badge.Width) + IntToStr(Badge.Height)); Said.Add(IntToStr(Deep));\n'
+                'Meta := TMetafile.Create; Meta.Width := 40; Meta.Height := 30; Pen := TMetafileCanvas.Create(Meta, 0); Pen.Brush.Color := clLime; Pen.FillRect(Rect(0, 0, 40, 30)); Pen.Free;\n'
+                'Stream := TMemoryStream.Create; Meta.SaveToStream(Stream); Stream.Position := 0; Again := TMetafile.Create; Again.LoadFromStream(Stream); Again.Width := 40; Again.Height := 30;\n'
+                'Board.Canvas.Draw(0, 0, Again); Said.Add(ColorToString(Board.Canvas.Pixels[5, 5])); Board.Picture.Graphic := Again; Said.Add(Board.Picture.Graphic.ClassName + IntToStr(Board.Picture.Width));\n'
+                'Said.SaveToFile(ParamStr(1)); Said.Free; end; end.'}), '--adapters', f'--out={WORK / "images-out"}')
+check(code == 0 and not result['migrate'].get('todo'), 'image: nothing left to do', result)
+check('Image: TImage;' in (WORK / 'images-out/Other.pas').read_text('utf-8-sig'), "image: a class of the project's own with that name stays")
+code, result = lumi('build', WORK / 'images-out')
+check(code == 0, 'image: the project builds', result['diagnostics'])
+if code == 0:
+    said = WORK / 'images.txt'
+    subprocess.run([next((WORK / 'images-out').rglob('Images.exe')), said], timeout=30)
+    check(said.is_file() and said.read_text('utf-8-sig').split() == '3TBitmap 255 30clBlue 1213 7 clLime TMetafile40'.split(),
+          "image: the form's picture, drawing on it, its size", said.read_text('utf-8-sig') if said.is_file() else 'nothing said')
+
+# a component of another form; a value that is not here goes out with its line
+code, result = lumi('migrate', source('across', {
+    'Across.dpr': "program Across; uses Forms, Main in 'Main.pas' {MainForm}, Side in 'Side.pas' {SideForm}; begin Application.Initialize; Application.CreateForm(TMainForm, MainForm); end.",
+    'Main.dfm': form('MainForm', ''),
+    'Side.dfm': form('SideForm', '  object Note: TMemo\n    Left = 1\n    Top = 2\n    Width = 30\n    Height = 40\n  end\n  object Choice: TListBox\n    Left = 1\n    Top = 60\n    Width = 30\n    Height = 40\n  end\n'),
+    'Side.pas': 'unit Side; interface uses Classes, Controls, StdCtrls, Forms; type TSideForm = class(TForm) Note: TMemo; Choice: TListBox; end; var SideForm: TSideForm; implementation {$R *.dfm} end.',
+    'Main.pas': 'unit Main; interface uses Classes, Controls, Forms, Side; type TMainForm = class(TForm) public procedure Go(AForm: TForm; AStyle: TFormStyle); end; var MainForm: TMainForm; implementation {$R *.dfm}\n'
+                'procedure TMainForm.Go; begin SideForm.Note.BorderStyle := bsNone; SideForm.Choice.ItemIndex := 1;\nAForm.FormStyle := fsMDIChild;\nAForm.FormStyle := AStyle; end; end.'}),
+    '--adapters', f'--out={WORK / "across-out"}')
+text = (WORK / 'across-out/Main.pas').read_text('utf-8-sig')
+check('{ migrate: SideForm.Note.BorderStyle := bsNone }' in text and 'SideForm.Choice.SelectedIndex := 1' in text, "a component of another form's", text)
+check('{ migrate: AForm.FormStyle := fsMDIChild }' in text and 'AForm.FormStyle := AStyle' in text and any(note['subject'] == 'fsMDIChild' for note in result['migrate']['notes']), 'a value that is not here', text)
+code, result = lumi('build', WORK / 'across-out')
+check(code == 0, "a component of another form's: the project builds", result['diagnostics'])
+
+# items of menus that code names; a library's class on one that another form has itself
+menus_lib = source('menus-lib', {
+    'VendorSheets.pas': 'unit VendorSheets; interface uses Classes, Controls, Menus; type TVendorMenu = class(TPopupMenu) end; TVendorSheet = class(TCustomControl) end; TVendorFormSheet = class(TVendorSheet) end; implementation end.'})
+code, result = lumi('migrate', source('menus', {
+    'Picks.dpr': "program Picks; uses Forms, Main in 'Main.pas' {MainForm}, Side in 'Side.pas' {SideForm}; begin Application.Initialize; Application.CreateForm(TMainForm, MainForm); MainForm.Go; end.",
+    'Side.dfm': form('SideForm', '  object Sheet: TVendorSheet\n  end\n  object Menu: TVendorMenu\n    object Third: TMenuItem\n      Caption = \'three\'\n    end\n  end\n'),
+    'Side.pas': 'unit Side; interface uses Classes, Controls, Forms, Menus, VendorSheets; type TSideForm = class(TForm) Sheet: TVendorSheet; Menu: TVendorMenu; Third: TMenuItem; procedure Go; end; var SideForm: TSideForm; implementation {$R *.dfm} uses SysUtils; procedure TSideForm.Go; begin Third.Visible := False; end; end.',
+    'Main.dfm': form('MainForm', '  object Sheet: TVendorFormSheet\n  end\n  object Popup: TPopupMenu\n    object First: TMenuItem\n      Caption = \'one\'\n      object Second: TMenuItem\n        Caption = \'two\'\n      end\n    end\n'
+                                 '    object Unnamed: TMenuItem\n      Caption = \'three\'\n    end\n  end\n'),
+    'Main.pas': 'unit Main;\ninterface\nuses Classes, SysUtils, Controls, Forms, Menus, VendorSheets, Side;\ntype\n  TMainForm = class(TForm)\n    Popup: TPopupMenu;\n    First, Second: TMenuItem;\n'
+                '    Unnamed: TMenuItem;\n    Sheet: TVendorFormSheet;\n    procedure Go;\n  private\n    FCount: Integer;\n  end;\nvar MainForm: TMainForm;\nimplementation\n{$R *.dfm}\n'
+                'procedure TMainForm.Go;\nbegin\n  Second.Enabled := False;\n  First.Caption := \'changed\';\n  Halt(Ord((Popup.Items[0].Caption = \'changed\') and not Second.Enabled and Assigned(Sheet)) + 6);\nend;\nend.\n'}),
+    f'--lib={menus_lib}', '--adapters', f'--out={WORK / "menus-out"}')
+text = (WORK / 'menus-out/Main.pas').read_text('utf-8-sig')
+check(code in (0, 3) and 'function Second: TMenuItem;' in text and 'function Unnamed' not in text, 'items of a menu that code names', text)
+code, result = lumi('build', WORK / 'menus-out')
+check(code == 0, 'items of a menu: the project builds', result['diagnostics'])
+check(code == 0 and subprocess.run([next((WORK / 'menus-out').rglob('Picks.exe'))], timeout=30).returncode == 7, 'items of a menu: they are those of the menu')
+
+# names that are words of the language here, also in a library's unit that becomes a stand-in; what a form has no more
+words_lib = source('words-lib', {
+    'VendorSocket.pas': 'unit VendorSocket; interface uses Classes, VendorGone; type TVendorSocket = class(TComponent) private FGone: TGoneThing; public\n'
+                        '  procedure Send(const Value: Word); overload;\n  procedure Send(Value: TStream; AutoFree: Boolean = True); overload; end; implementation\n'
+                        'procedure TVendorSocket.Send(const Value: Word); begin end;\nprocedure TVendorSocket.Send(Value: TStream; AutoFree: Boolean); begin end;\nend.'})
+code, result = lumi('migrate', source('words', {
+    'Named.dpr': "program Named; uses Forms, Main in 'Main.pas' {MainForm}; begin Application.Initialize; Application.CreateForm(TMainForm, MainForm); Halt(MainForm.Match(3)); end.",
+    'Main.dfm': form('MainForm', '  object Socket: TVendorSocket\n  end\n  object Go: TBitBtn\n  end\n'),
+    'Main.pas': 'unit Main;\ninterface\nuses Classes, Controls, Forms, Buttons, VendorSocket;\ntype\n  TPlace = record\n    X: Integer;\n    class operator Equal(const A, B: TPlace): Boolean;\n  end;\n'
+                '  TMainForm = class(TForm)\n    Socket: TVendorSocket;\n    Go: TBitBtn;\n    function Match(Operator: Integer): Integer;\n  end;\nvar MainForm: TMainForm;\nimplementation\n{$R *.dfm}\n'
+                'class operator TPlace.Equal(const A, B: TPlace): Boolean;\nbegin\n  Result := A.X = B.X;\nend;\n'
+                'function TMainForm.Match(Operator: Integer): Integer;\nvar\n  Defer: Integer;\n  Other: TCustomForm;\nbegin\n  Defer := 4;\n  Other := Self;\n  Go.Glyph := nil;\n  Socket.Send(nil, True);\n'
+                '  if Other.OldCreateOrder then\n    Defer := 0;\n  if Self.Go <> nil then\n    Result := Operator + Defer;\nend;\nend.\n'}),
+    f'--lib={words_lib}', '--adapters', f'--out={WORK / "words-out"}')
+text = (WORK / 'words-out/Main.pas').read_text('utf-8-sig')
+check(code in (0, 3) and 'function &Match(&Operator: Integer)' in text and 'class operator Equal' in text and 'if False then' in text, 'names that are words here', text)
+code, result = lumi('build', WORK / 'words-out')
+check(code == 0, 'names that are words here: the project builds', result['diagnostics'])
+check(code == 0 and subprocess.run([next((WORK / 'words-out').rglob('Named.exe'))], timeout=30).returncode == 7, 'names that are words here: it runs')
+
 # a library's control that is only named like one of ours, with the member itself
 vendor_pages = source('named-lib', {
     'VendorTabs.pas': 'unit VendorTabs; interface uses Classes, Controls; type TVendorTabs = class(TCustomControl) private FAt: Integer; public property ActivePageIndex: Integer read FAt write FAt; end; '
