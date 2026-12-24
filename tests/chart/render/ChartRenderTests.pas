@@ -23,6 +23,7 @@ uses
   Charting.Json,
   Charting.ECharts,  { registers the ECharts reader }
   Charting.Finance,
+  Charting.Candles,
   Charting.Traces.All,  { registers the renderers: without it nothing is drawn (LUMI0010 does not know) }
   Charting.Pipeline,
   Charting.Panes,
@@ -128,6 +129,8 @@ type
     procedure Line_ThatTurnsBackIsKept;
     procedure Bar_ManyBarsShareAPixel;
     procedure Candlestick_ManyCandlesShareAPixel;
+    procedure Candle_OneHandDrawsEveryShape;
+    procedure Renko_OneCountForBothCharts;
   end;
 
 implementation
@@ -1494,6 +1497,85 @@ begin
 
   AssertTrue('a few a px', LWicks < FInfo.PlotRect.Width * 3);
   AssertTrue('the highest price', LLongest > FInfo.PlotRect.Height * 0.6);
+end;
+
+{ PaintCandle is what the candlestick and OHLC traces and the stock chart all draw with }
+procedure TChartRenderTests.Candle_OneHandDrawsEveryShape;
+var
+  LLook: TChartCandleLook;
+
+  procedure Paint(AHalf, AOpenY, AHighY, ALowY, ACloseY: Single; AIsRising: Boolean);
+  begin
+    FreeAndNil(FCanvas);
+    FCanvas := TProbeCanvas.Create(CANVAS_WIDTH, CANVAS_HEIGHT);
+    FCanvas.BeginDraw;
+    PaintCandle(FCanvas, LLook, 100, AHalf, AOpenY, AHighY, ALowY, ACloseY, AIsRising);
+    FCanvas.EndDraw;
+  end;
+
+begin
+  LLook := TChartCandleLook.Filled(TColorArgb.FromArgb(255, 200, 0, 0), TColorArgb.FromArgb(255, 0, 0, 200));
+  Paint(5, 80, 40, 120, 60, True);
+  AssertEquals('a body', 1, Length(FCanvas.Rects));
+  AssertEquals('from the close', 60, FCanvas.Rects[0].Top, 0.01);
+  AssertEquals('to the open', 80, FCanvas.Rects[0].Bottom, 0.01);
+  AssertEquals('ten wide', 10, FCanvas.Rects[0].Width, 0.01);
+  AssertEquals('a wick above and one below', 2, Length(FCanvas.Lines));
+  AssertEquals('the upper wick stops at the body', 60, FCanvas.Lines[0].ToPoint.Y, 0.01);
+  AssertEquals('the lower one starts at it', 80, FCanvas.Lines[1].FromPoint.Y, 0.01);
+  AssertEquals('the color of a rise', IntToHex(LLook.UpColor.Value, 8), IntToHex(FCanvas.Lines[0].Color.Value, 8));
+
+  LLook.IsUpFilled := False;
+  Paint(5, 80, 40, 120, 60, True);
+  AssertEquals('a hollow body is not filled', 0, Length(FCanvas.Rects));
+  AssertEquals('and its wicks stay out of it', 2, Length(FCanvas.Lines));
+
+  Paint(5, 70, 70, 70, 70, False);
+  AssertEquals('prices that did not move: a body one px tall', 1, FCanvas.Rects[0].Height, 0.01);
+  AssertEquals('and no wick', 0, Length(FCanvas.Lines));
+
+  { the value axis upside down: the high is below }
+  Paint(5, 60, 120, 40, 80, True);
+  AssertEquals('wicks both ways', 2, Length(FCanvas.Lines));
+  AssertEquals('from the lowest px', 40, FCanvas.Lines[0].FromPoint.Y, 0.01);
+
+  Paint(0.4, 80, 40, 120, 60, False);
+  AssertEquals('narrower than a px: one line', 1, Length(FCanvas.Lines));
+  AssertEquals('and no body', 0, Length(FCanvas.Rects));
+  AssertEquals('from the high', 40, FCanvas.Lines[0].FromPoint.Y, 0.01);
+  AssertEquals('to the low', 120, FCanvas.Lines[0].ToPoint.Y, 0.01);
+
+  LLook.Shape := ccsBar;
+  Paint(5, 80, 40, 120, 60, True);
+  AssertEquals('a bar: the range, the open and the close', 3, Length(FCanvas.Lines));
+  AssertEquals('the open at the left', 95, FCanvas.Lines[1].FromPoint.X, 0.01);
+  AssertEquals('the close at the right', 105, FCanvas.Lines[2].ToPoint.X, 0.01);
+
+  LLook.Shape := ccsHlcBar;
+  Paint(5, 80, 40, 120, 60, True);
+  AssertEquals('without the open', 2, Length(FCanvas.Lines));
+end;
+
+{ the chart's Renko turns at the last brick's edge; the stock chart's skips a brick. Both are counted in one place. }
+procedure TChartRenderTests.Renko_OneCountForBothCharts;
+begin
+  var LPrices: TArray<Double> := [10, 13.5, NaN, 10.2];
+  var LPlain := RenkoBricks(LPrices, 1);
+  AssertEquals('three up and two down', 5, Length(LPlain));
+  AssertTrue('up first', LPlain[0].Up and LPlain[2].Up and not LPlain[3].Up);
+  AssertEquals('turns in the last brick''s place', 13, LPlain[3].Top, 0);
+  AssertEquals('down to', 11, LPlain[4].Bottom, 0);
+  AssertEquals('made by the second price', 1, LPlain[2].Source);
+  AssertEquals('and by the fourth', 3, LPlain[4].Source);
+
+  var LSkipping := RenkoBricks(LPrices, 1, 10, True, 1000);
+  AssertEquals('one down only', 4, Length(LSkipping));
+  AssertEquals('below the last brick', 12, LSkipping[3].Top, 0);
+  AssertEquals('the same when asked that way', Length(LPlain), Length(RenkoBricks(LPrices, 1, NaN, False, 1000)));
+  AssertEquals('no more than asked', 2, Length(RenkoBricks(LPrices, 1, 10, True, 2)));
+  { from 9.5: four up to 13.5, three down to 10.5 }
+  AssertEquals('from where it is told', 7, Length(RenkoBricks(LPrices, 1, 9.5, False, 1000)));
+  AssertEquals('nowhere to stand', 0, Length(RenkoBricks(LPrices, 1, Infinity, True, 1000)));
 end;
 
 procedure TChartRenderTests.Panes_TheirSplitter;

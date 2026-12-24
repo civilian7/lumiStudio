@@ -18,6 +18,8 @@ type
     Top: Double;
     /// <summary>상승 벽돌이면 True.</summary>
     Up: Boolean;
+    /// <summary>이 벽돌을 만든 가격의 번호.</summary>
+    Source: Integer;
   end;
 
   /// <summary>Kagi 선의 한 정점 — 가격과 굵기(양선/음선) 구분.</summary>
@@ -58,7 +60,14 @@ type
 /// <param name="ABoxSize">벽돌 1개의 가격 폭. 0 이하면 빈 결과.</param>
 /// <returns>시간 순서의 벽돌 배열.</returns>
 /// <remarks>반전에 추가 폭을 요구하지 않는 기본 Renko(브릭 경계 기준 1박스).</remarks>
-function RenkoBricks(const APrices: TArray<Double>; ABoxSize: Double): TArray<TChartRenkoBrick>;
+function RenkoBricks(const APrices: TArray<Double>; ABoxSize: Double): TArray<TChartRenkoBrick>; overload;
+
+/// <summary>벽돌을 세는 방법을 정해서 센다. 위의 것과 주식 차트의 렌코가 모두 이것으로 센다.</summary>
+/// <param name="AStart">첫 벽돌이 설 자리. NaN 이면 첫 가격.</param>
+/// <param name="AIsSkipping">되돌 때 벽돌 하나를 건너뛴다 — 앞 벽돌의 반대쪽 끝에서 ABoxSize 를 더 가야 한다.</param>
+/// <param name="AMost">벽돌의 상한. 크기가 가격에 견주어 터무니없이 작으면 벽돌이 끝없이 나온다.</param>
+function RenkoBricks(const APrices: TArray<Double>; ABoxSize, AStart: Double; AIsSkipping: Boolean;
+  AMost: Integer): TArray<TChartRenkoBrick>; overload;
 
 /// <summary>
 ///   가격 시계열을 Kagi 선 정점들로 변환한다. 방향과 반대로 AReversal 이상 움직이면
@@ -103,13 +112,19 @@ const
   // 브릭 수 안전 상한 — 오염 데이터(Inf/1e300)나 극소 boxSize 로 인한 무한루프/OOM 차단.
   MAX_BRICKS = 1000000;
 begin
+  Result := RenkoBricks(APrices, ABoxSize, NaN, False, MAX_BRICKS);
+end;
+
+function RenkoBricks(const APrices: TArray<Double>; ABoxSize, AStart: Double; AIsSkipping: Boolean;
+  AMost: Integer): TArray<TChartRenkoBrick>;
+begin
   Result := nil;
-  if (Length(APrices) = 0) or (ABoxSize <= 0) or IsNan(ABoxSize) or IsInfinite(ABoxSize) then
+  if (Length(APrices) = 0) or (ABoxSize <= 0) or IsNan(ABoxSize) or IsInfinite(ABoxSize) or IsInfinite(AStart) then
   begin
     Exit;
   end;
 
-  // 첫 유한값을 기준가로 — 선두가 NaN/Inf 면 이후 비교가 전부 오염된다.
+  // 첫 유한값부터 — 선두가 NaN/Inf 면 이후 비교가 전부 오염된다.
   var LStart := 0;
   while (LStart <= High(APrices)) and (IsNan(APrices[LStart]) or IsInfinite(APrices[LStart])) do
   begin
@@ -126,8 +141,10 @@ begin
   var LCap := 256;
   SetLength(Result, LCap);
 
-  var LRef := APrices[LStart];
-  for var I := LStart + 1 to High(APrices) do
+  // 오르는 벽돌이 올라설 경계와 내리는 벽돌이 내려설 경계. 건너뛰지 않으면 둘은 같은 자리다.
+  var LUpEdge := if IsNan(AStart) then APrices[LStart] else AStart;
+  var LDownEdge := LUpEdge;
+  for var I := LStart to High(APrices) do
   begin
     var LP := APrices[I];
     // NaN/Inf 표본은 스킵 — while 조건이 영원히 True 가 되는 것을 차단.
@@ -136,7 +153,7 @@ begin
       Continue;
     end;
 
-    while (LP - LRef >= ABoxSize) and (LCount < MAX_BRICKS) do
+    while (LP - LUpEdge >= ABoxSize) and (LCount < AMost) do
     begin
       if LCount = LCap then
       begin
@@ -144,14 +161,16 @@ begin
         SetLength(Result, LCap);
       end;
 
-      Result[LCount].Bottom := LRef;
-      Result[LCount].Top := LRef + ABoxSize;
+      Result[LCount].Bottom := LUpEdge;
+      Result[LCount].Top := LUpEdge + ABoxSize;
       Result[LCount].Up := True;
+      Result[LCount].Source := I;
       Inc(LCount);
-      LRef := LRef + ABoxSize;
+      LUpEdge := LUpEdge + ABoxSize;
+      LDownEdge := if AIsSkipping then LUpEdge - ABoxSize else LUpEdge;
     end;
 
-    while (LRef - LP >= ABoxSize) and (LCount < MAX_BRICKS) do
+    while (LDownEdge - LP >= ABoxSize) and (LCount < AMost) do
     begin
       if LCount = LCap then
       begin
@@ -159,14 +178,16 @@ begin
         SetLength(Result, LCap);
       end;
 
-      Result[LCount].Top := LRef;
-      Result[LCount].Bottom := LRef - ABoxSize;
+      Result[LCount].Top := LDownEdge;
+      Result[LCount].Bottom := LDownEdge - ABoxSize;
       Result[LCount].Up := False;
+      Result[LCount].Source := I;
       Inc(LCount);
-      LRef := LRef - ABoxSize;
+      LDownEdge := LDownEdge - ABoxSize;
+      LUpEdge := if AIsSkipping then LDownEdge + ABoxSize else LDownEdge;
     end;
 
-    if LCount >= MAX_BRICKS then
+    if LCount >= AMost then
     begin
       Break;
     end;

@@ -337,6 +337,32 @@ end;
 procedure ReadDeclarations(const AUnitText: string; ADeclared: TDictionary<string, string>);
 begin
   var Tokens := Tokenize(AUnitText);
+
+  { what the class declares itself, as 'class.member'; AFrom: behind the word class }
+  var ReadMembers := procedure(const AClass: string; AFrom: Integer)
+    begin
+      var At := AFrom;
+      if Tokens[At].IsWord('(') then
+        while (At < High(Tokens)) and not Tokens[At].IsWord(')') do
+          Inc(At);
+      if Tokens[At].IsWord(')') and Tokens[Min(At + 1, High(Tokens))].IsWord(';') then
+        Exit;
+
+      var Depth := 1;
+      while (At < High(Tokens) - 1) and (Depth > 0) do
+      begin
+        if Tokens[At].IsWord('record') then
+          Inc(Depth)
+        else if Tokens[At].IsWord('end') then
+          Dec(Depth)
+        { "property Name;" only shows what the ancestor has }
+        else if (Depth = 1) and ((Tokens[At].IsWord('property') and not Tokens[At + 2].IsWord(';')) or Tokens[At].IsWord('function') or
+          Tokens[At].IsWord('procedure')) and (Tokens[At + 1].Kind = tkIdentifier) then
+          ADeclared.AddOrSetValue(LowerCase(AClass + '.' + Tokens[At + 1].Text), '');
+        Inc(At);
+      end;
+    end;
+
   for var I := 0 to High(Tokens) - 4 do
     if Tokens[I + 2].IsWord('class') and Tokens[I + 1].IsWord('=') and Tokens[I + 3].IsWord('(') and
       not SameText(Tokens[I].Text, Tokens[I + 4].Text) then
@@ -347,7 +373,17 @@ begin
         Inc(Last, 2);
       { the first says it: a later one of the same name is another unit's, for itself }
       if not SameText(Tokens[I].Text, Tokens[Last].Text) and not ADeclared.ContainsKey(LowerCase(Tokens[I].Text)) then
+      begin
         ADeclared.Add(LowerCase(Tokens[I].Text), Tokens[Last].Text);
+        ReadMembers(Tokens[I].Text, I + 3);
+      end;
+    end
+    { one without an ancestor; not "class;", which only announces it, nor "class of" }
+    else if Tokens[I + 2].IsWord('class') and Tokens[I + 1].IsWord('=') and (Tokens[I].Kind = tkIdentifier) and (Tokens[I + 3].Kind = tkIdentifier) and
+      not Tokens[I + 3].IsWord('of') and not Tokens[I + 3].IsWord('helper') and not ADeclared.ContainsKey(LowerCase(Tokens[I].Text)) then
+    begin
+      ADeclared.Add(LowerCase(Tokens[I].Text), 'TObject');
+      ReadMembers(Tokens[I].Text, I + 3);
     end;
 end;
 
@@ -581,6 +617,22 @@ begin
         end;
       if (Entries.Types['like'] = jdtString) and (Length(Classes) < 12) and (Name <> '*') then
         Classes := Classes + [Entries.S['like']];
+    end;
+    { a class of the project or its library declares it itself: not the member of ours. By the sources, since the chain
+      may go on with a class that is only like it }
+    if Assigned(FDeclared) then
+    begin
+      var Ancestor := Name;
+      for var Depth := 0 to 20 do
+      begin
+        if FDeclared.ContainsKey(LowerCase(Ancestor + '.' + AName.Split(['.'])[0])) then
+          Exit(False);
+        { a variable of its own: an "out" is emptied before the key is read }
+        var Above: string;
+        if not FDeclared.TryGetValue(LowerCase(Ancestor), Above) then
+          Break;
+        Ancestor := Above;
+      end;
     end;
     Inc(Next);
   end;
@@ -986,7 +1038,9 @@ begin
     begin
       for var Key in [AName, if Pos('[].', AName) > 0 then Copy(AName, 1, Pos('[].', AName) + 2) + Copy(AName, Pos('[].', AName) + 3, MaxInt).Split(['.'])[0]
         else AName.Split(['.'])[0]] do
-        if Rules.O[Classes[Next]].Contains(Key) then
+        { "code": the rule is for a member as code uses it; the form keeps the property }
+        if Rules.O[Classes[Next]].Contains(Key) and
+          not ((Rules.O[Classes[Next]].Types[Key] = jdtObject) and Rules.O[Classes[Next]].O[Key].B['code']) then
         begin
           AClass := Classes[Next];
           AKey := Key;

@@ -45,6 +45,7 @@ type
     procedure BarsJoinIntoLongerOnes;
     procedure TheGapsTellThePeriod;
     procedure RenkoStepsByItsBox;
+    procedure RenkoTakesOddPrices;
     procedure LineBreakTurnsOnlyPastThreeLines;
     procedure LiveBarsMatchJoinedOnes;
     procedure CsvReadsKoreanNewestFirst;
@@ -187,6 +188,26 @@ begin
   begin
     Result[I] := TStockBar.Make(StockTime(EncodeDate(2025, 3, 3) + I), AValues[I], AValues[I], AValues[I], AValues[I], 1);
   end;
+end;
+
+{ prices that are no numbers, or too far for the box, make no brick and raise nothing }
+procedure TStockChartTests.RenkoTakesOddPrices;
+begin
+  var LBars := Closes([NaN, 100, 125, Infinity, 95]);
+  for var I := 0 to High(LBars) do
+  begin
+    LBars[I].Volume := 10;
+  end;
+
+  var LBricks := TStockPeriods.Renko(LBars, 10);
+  AssertEquals('bricks', 3, Length(LBricks));
+  AssertEquals('from the first price that is one', 110.0, LBricks[0].Close, 0);
+  AssertEquals('the volume up to its bar', 30.0, LBricks[0].Volume, 0);
+  AssertEquals('once', 0.0, LBricks[1].Volume, 0);
+  AssertEquals('and what passed since', 20.0, LBricks[2].Volume, 0);
+  AssertEquals('the time of its bar', LBars[4].Time, LBricks[2].Time);
+  AssertEquals('a price too far for the box', 0, Length(TStockPeriods.Renko(Closes([1e300, 1e300]), 1e-10)));
+  AssertEquals('no price at all', 0, Length(TStockPeriods.Renko(Closes([NaN, NaN]), 10)));
 end;
 
 procedure TStockChartTests.RenkoStepsByItsBox;

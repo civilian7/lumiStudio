@@ -27,6 +27,7 @@ uses
   System.Math,
   Charting.Types,
   Charting.Color,
+  Charting.Candles,
   Charting.Traces.Common;
 {$ENDREGION}
 
@@ -49,6 +50,10 @@ begin
     LTick := 2;
   end;
 
+  var LLook := TChartCandleLook.Filled(UP_COLOR, DOWN_COLOR);
+  LLook.Shape := ccsBar;
+  LLook.WickWidth := 1.5;
+
   for var I := 0 to LCount - 1 do
   begin
     if IsNan(ATrace.X[I]) or IsNan(ATrace.Finance.Open[I]) or IsNan(ATrace.Finance.High[I])
@@ -65,24 +70,10 @@ begin
       Continue;
     end;
 
-    var LCx := Round(LPx) + 0.5;
-    var LColor := DOWN_COLOR;
-    if ATrace.Finance.Close[I] >= ATrace.Finance.Open[I] then
-    begin
-      LColor := UP_COLOR;
-    end;
-
-    var LYh := ACtx.YScale.Map(ATrace.Finance.High[I]);
-    var LYl := ACtx.YScale.Map(ATrace.Finance.Low[I]);
-    var LYo := ACtx.YScale.Map(ATrace.Finance.Open[I]);
-    var LYc := ACtx.YScale.Map(ATrace.Finance.Close[I]);
-
-    // 고저 세로선
-    ACanvas.DrawLine(LCx, LYh, LCx, LYl, LColor, 1.5);
-    // 시가 좌측 틱
-    ACanvas.DrawLine(LCx - LTick, LYo, LCx, LYo, LColor, 1.5);
-    // 종가 우측 틱
-    ACanvas.DrawLine(LCx, LYc, LCx + LTick, LYc, LColor, 1.5);
+    // 고저 세로선, 왼쪽에 시가, 오른쪽에 종가
+    PaintCandle(ACanvas, LLook, Round(LPx) + 0.5, LTick, ACtx.YScale.Map(ATrace.Finance.Open[I]),
+      ACtx.YScale.Map(ATrace.Finance.High[I]), ACtx.YScale.Map(ATrace.Finance.Low[I]),
+      ACtx.YScale.Map(ATrace.Finance.Close[I]), ATrace.Finance.Close[I] >= ATrace.Finance.Open[I]);
   end;
 end;
 {$ENDREGION}

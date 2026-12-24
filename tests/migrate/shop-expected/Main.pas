@@ -63,7 +63,7 @@ begin
   Report := TStringList.Create;
   try
     Report.Add(Total.Caption);
-    Report.Add(IntToStr(List.Items.Count));
+    Report.Add(IntToStr(List.Strings.Count));
     Report.Add(IntToStr(Grid.ColCount));
     Report.Add(NameEdit.Text + '.');
     Report.Add(Pages.ActivePage.Name);
@@ -82,7 +82,7 @@ begin
     MessageDlg('A name, please', mtWarning, [mbOK], 0);
     Exit;
   end;
-  List.Items.Add(NameEdit.Text);
+  List.Strings.Add(NameEdit.Text);
   FSum := FSum + PriceOf(NameEdit.Text);
   Total.Caption := FormatFloat('0.00', FSum);
   Grid.AddRow(NameEdit.Text, 1);
