@@ -639,7 +639,12 @@ end;
 
 procedure TCustomWinForm.SetPopupParent(AValue: TCustomWinForm);
 begin
+  { a borrowed form: let go when it is freed (a dialog kept and shown again used its freed parent) }
+  if Assigned(FPopupParent) and (FPopupParent <> AValue) then
+    FPopupParent.RemoveFreeNotification(Self);
   FPopupParent := AValue;
+  if Assigned(AValue) then
+    AValue.FreeNotification(Self);
   if Assigned(AValue) then
     FPopupMode := pmExplicit;
 end;
@@ -784,6 +789,8 @@ begin
   inherited Notification(AComponent, Operation);
   if (Operation = opRemove) and (AComponent = FPopupMenu) then
     FPopupMenu := nil;
+  if (Operation = opRemove) and (AComponent = FPopupParent) then
+    FPopupParent := nil;
 end;
 
 procedure TCustomWinForm.DoClose(var Action: TCloseAction);
