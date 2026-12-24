@@ -225,6 +225,15 @@ begin
   Result := (ACtx.BarGroupIndex - (LCount - 1) / 2) * LSlotPx;
 end;
 
+// 막대가 px 보다 촘촘하면 같은 px 의 막대들을 하나로 그린다 — 덮이는 막대를 하나씩 그릴 까닭이 없다.
+// 막대마다 다른 것(색, 글, 무늬)이 있으면 하나씩 그린다.
+function IsCrowded(const ATrace: TChartTrace; ABandPx: Single): Boolean;
+begin
+  Result := (ABandPx > 0) and (ABandPx < 1) and (ATrace.Bar.PictorialSymbol = pbsNone) and
+    not (ATrace.Bar.ShowBackground or ATrace.Bar.ShowLabels or ATrace.Fill.Gradient) and
+    (Length(ATrace.Marker.ColorArray) = 0);
+end;
+
 procedure TChartBarRenderer.Render(const ATrace: TChartTrace; const ACtx: TChartRenderContext;
   const ACanvas: TCanvasBase);
 begin
@@ -240,7 +249,12 @@ begin
   begin
     // 가로 막대: Y=위치(범주), X=값. bottom=Base[i](기본 0) → top=Base+값, 두께는 Y 간격
     var LHalfPx: Single;
-    var LOffsetPx := BarSlotPx(BandPx(ACtx.YScale, ATrace.Y, LCount), ATrace.Bar.WidthRatio, ACtx, LHalfPx);
+    var LBandPx := BandPx(ACtx.YScale, ATrace.Y, LCount);
+    var LOffsetPx := BarSlotPx(LBandPx, ATrace.Bar.WidthRatio, ACtx, LHalfPx);
+    // 세로 막대와 같다: px 보다 촘촘하면 같은 px 의 막대들을 하나로 그린다
+    var LJoins := IsCrowded(ATrace, LBandPx);
+    var LJoined := Default(TRectF);
+    var LHasJoined := False;
 
     for var I := 0 to LCount - 1 do
     begin
@@ -273,11 +287,37 @@ begin
       end;
 
       var LRect := TRectF.Create(Min(LStartPx, LEndPx), LCy - LHalfPx, Max(LStartPx, LEndPx), LCy + LHalfPx);
+      if LJoins then
+      begin
+        if LHasJoined and (Abs(LRect.Top - LJoined.Top) < 1) then
+        begin
+          LJoined.Left := Min(LJoined.Left, LRect.Left);
+          LJoined.Right := Max(LJoined.Right, LRect.Right);
+        end
+        else
+        begin
+          if LHasJoined then
+          begin
+            ACanvas.FillRect(LJoined, ATrace.Fill.Color);
+          end;
+
+          LJoined := LRect;
+          LHasJoined := True;
+        end;
+
+        Continue;
+      end;
+
       ACanvas.FillRect(LRect, LBarColor);
       if ATrace.Bar.ShowLabels then
       begin
         AddBarLabel(ACanvas, ACtx, ATrace, I, LRect, LCy, LBarColor);
       end;
+    end;
+
+    if LHasJoined then
+    begin
+      ACanvas.FillRect(LJoined, ATrace.Fill.Color);
     end;
 
     Exit;
@@ -288,11 +328,7 @@ begin
   var LBandPx := BandPx(ACtx.XScale, ATrace.X, LCount);
   var LOffsetPx := BarSlotPx(LBandPx, ATrace.Bar.WidthRatio, ACtx, LHalfPx);
 
-  // 막대가 px 보다 촘촘하면 같은 px 의 막대들을 하나로 그린다 — 덮이는 막대를 하나씩 그릴 까닭이 없다.
-  // 막대마다 다른 것(색, 글, 무늬)이 있으면 하나씩 그린다.
-  var LJoins := (LBandPx > 0) and (LBandPx < 1) and (ATrace.Bar.PictorialSymbol = pbsNone) and
-    not (ATrace.Bar.ShowBackground or ATrace.Bar.ShowLabels or ATrace.Fill.Gradient) and
-    (Length(ATrace.Marker.ColorArray) = 0);
+  var LJoins := IsCrowded(ATrace, LBandPx);
   var LJoined := Default(TRectF);
   var LHasJoined := False;
 
