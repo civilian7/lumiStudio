@@ -32,6 +32,25 @@ Most applications have more of these than of Delphi's own. `lumi migrate` finds 
 3. Run the same command again, with `--out=<new folder>` in place of `--check`. What you wrote in the table stays; new
    components are added to it.
 
+## Delphi's string grid
+
+`TGrid` has a header and columns that are objects, and its row 0 is the first row of data. In Delphi's `TStringGrid`
+row 0 is the titles. Code that fills one compiles on the other, a row off.
+
+With `--adapters`, a project that uses `TStringGrid` or `TDrawGrid` gets the unit `DelphiGrid.pas`: both classes on
+`TGrid`, with Delphi's rows and columns. `Cells`, `ColCount`, `RowCount`, `ColWidths`, `RowHeights`, `Rows`, `Cols`,
+`Objects`, `Selection`, `MouseToCell`, `CellRect`, `OnSelectCell` and `OnDrawCell` work as before, and your forms and
+code keep them. What `TGrid` adds, such as sorting and `Columns`, is there as well. The unit is yours to change.
+
+Three things differ:
+
+- `OnDrawCell` is not called for the title row. `TGrid` draws its header itself.
+- `OnDrawCell` draws on a picture of the cell: use the `Rect` it gets and the grid's `Canvas`.
+- When the user picks a cell that `OnSelectCell` refuses, the selection moves there and back.
+
+Without `--adapters`, or when the table gives `TStringGrid` a class, the grid becomes that class (`TGrid` by itself),
+and the report lists the places to change.
+
 ## Libraries with a source
 
 With `--lib` and `--adapters` together, the units of those folders that your project uses come along, in the folder
@@ -94,8 +113,8 @@ from a library's form gets an adapter on `TForm`, with the methods your forms ov
 | TBitBtn | TButton | automatic |  |
 | TSpeedButton | TSpeedButton | automatic |  |
 | TMaskEdit | TMaskEdit | automatic |  |
-| TStringGrid | TGrid | automatic | TGrid's columns are objects (Columns), not ColCount: the unit's code changes |
-| TDrawGrid | Vcl.Grid.TGrid | by hand | TGrid with OnDrawCell: its columns are objects |
+| TStringGrid | TGrid | automatic | TGrid's columns are objects (Columns), not ColCount: the unit's code changes, or --adapters |
+| TDrawGrid | Vcl.Grid.TGrid | by hand | TGrid with OnDrawCell: its columns are objects; or --adapters |
 | TImage | TImage | automatic |  |
 | TShape | TShape | automatic |  |
 | TBevel | TBevel | automatic |  |

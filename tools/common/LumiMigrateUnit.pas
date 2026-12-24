@@ -481,6 +481,12 @@ begin
         Full := Known.A['delphi'].S[I];
   if Full = '' then
     Full := AName;
+  { a unit that comes with the converter }
+  if Known.Contains('instead') and Known.O['instead'].Contains(Full) then
+  begin
+    AKeep := True;
+    Exit(Known.O['instead'].S[Full]);
+  end;
   { the longest that fits }
   var Gone := Known.O['gone'];
   var Fitting := '';

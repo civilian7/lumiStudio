@@ -79,8 +79,6 @@ type
     procedure SetOnDropFiles(AValue: TDropFilesEvent);
     procedure AcceptDroppedFiles;
     function ShowModalInside(AHost: TWinControl): Integer;
-    { OnCloseQuery's answer (True without a handler) }
-    function CloseAllowed: Boolean;
     { whether a modal loop ends: closed, or ModalResult set and the question answered with yes (else it is 0 again and
       the form stays, as in Delphi) }
     function ModalEnded: Boolean;
@@ -133,6 +131,10 @@ type
     { the form was shown (OnShow) / hidden }
     procedure DoShow; virtual;
     procedure DoHide; virtual;
+    { OnCloseQuery's answer (True without a handler) }
+    function CloseAllowed: Boolean;
+    { WM_CLOSE has come this far: whether the form closes. A form that has asked before it came here says True }
+    function CloseMessageAllowed: Boolean; virtual;
     procedure Notification(AComponent: TComponent; Operation: TOperation); override;
 
   public
@@ -1314,6 +1316,11 @@ begin
     FOnCloseQuery(Self, Result);
 end;
 
+function TForm.CloseMessageAllowed: Boolean;
+begin
+  Result := CloseAllowed;
+end;
+
 function TForm.ModalCloseQuery: Boolean;
 begin
   Result := CloseAllowed;
@@ -1805,7 +1812,7 @@ begin
       FModalResult := IDCANCEL;
     Exit;
   end;
-  if Assigned(FInsideHost) and not CloseAllowed then
+  if Assigned(FInsideHost) and not ModalCloseQuery then
     Exit;
   { inside another window: no WM_CLOSE to go through }
   if Assigned(FInsideHost) then
@@ -2012,7 +2019,7 @@ begin
         { OnCloseQuery may keep it open }
         if FModal and (FModalResult = 0) then
           FModalResult := IDCANCEL;
-        if not CloseAllowed then
+        if not CloseMessageAllowed then
         begin
           if FModal then
             FModalResult := 0;
