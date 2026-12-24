@@ -1159,6 +1159,216 @@ begin
 end;
 
 { read back by check_xlsx.py }
+procedure CheckForms;
+
+  function Said(APages: TReportPages): string;
+  begin
+    Result := '';
+    for var I := 0 to APages.Count - 1 do
+      for var Mark in APages[I].Marks do
+        if Mark.Kind = rmCell then
+          Result := Result + Format('%s@%.0f,%.0f;', [Mark.Cell[0].Text, Mark.Bounds.Left, Mark.Bounds.Top]);
+  end;
+
+  function Loader(const AForms: TArray<string>): TReportFormLoad;
+  begin
+    Result :=
+      function(const ASource: string; out AText: string): Boolean
+      begin
+        Result := False;
+        for var I := 0 to Length(AForms) div 2 - 1 do
+          if SameText(AForms[2 * I], ASource) then
+          begin
+            AText := AForms[2 * I + 1].Replace('''', '"').Replace('`', '''');
+            Result := True;
+          end;
+      end;
+  end;
+
+  function RunWith(const AForms: TArray<string>; const ATemplate, AData: string; AIssues: TReportIssues = nil): string;
+  begin
+    Result := '';
+    var Document := TReportDocument.Create;
+    var Rows := TReportData.Create;
+    try
+      Document.OnLoadForm := Loader(AForms);
+      Document.LoadFromText(ATemplate.Replace('''', '"').Replace('`', ''''));
+      Rows.AddJson(AData.Replace('''', '"'));
+      if AIssues <> nil then
+      begin
+        Document.Validate(AIssues, Rows);
+        Exit;
+      end;
+
+      var Engine := TReportEngine.Create(Document, Rows);
+      try
+        try
+          var Pages := Engine.Run;
+          try
+            Result := Said(Pages);
+          finally
+            Pages.Free;
+          end;
+        except
+          on Error: Exception do
+            Result := 'error: ' + Error.Message;
+        end;
+      finally
+        Engine.Free;
+      end;
+    finally
+      Rows.Free;
+      Document.Free;
+    end;
+  end;
+
+const
+  Head = '{''report'':1,''styles'':[{''name'':''big'',''fontSize'':20}],''bands'':[' +
+    '{''type'':''title'',''name'':''head'',''height'':10,''items'':[' +
+    '{''type'':''text'',''left'':5,''top'':2,''width'':40,''height'':6,''style'':''big'',''text'':''[company] [n]''}]},' +
+    '{''type'':''title'',''name'':''sign'',''height'':8,''items'':[' +
+    '{''type'':''text'',''left'':0,''top'':0,''width'':20,''height'':8,''text'':''[who]''}]}]}';
+  Host = '{''report'':1,''marginLeft'':10,''marginTop'':10,''parameters'':[{''name'':''company'',''value'':''Lumi''}],' +
+    '''bands'':[{''type'':''pageHeader'',''height'':12,''items'':[' +
+    '{''type'':''form'',''left'':10,''top'':1,''width'':60,''source'':''head.lumireport''}]},' +
+    '{''type'':''data'',''table'':''t'',''height'':10,''items'':[' +
+    '{''type'':''form'',''left'':30,''top'':1,''width'':20,''source'':''head.lumireport'',''band'':''sign'',' +
+    '''values'':[''who=name + `!`'']}]}]}';
+  Rows = '{''t'':[{''n'':1,''name'':''a''},{''n'':2,''name'':''b''}]}';
+begin
+  CheckText('a form is drawn where its item is, with this report`s names and those it is given',
+    RunWith(['head.lumireport', Head], Host, Rows), 'Lumi 1@25,13;a!@40,23;b!@40,33;');
+
+  var Looked := False;
+  var Document := TReportDocument.Create;
+  var Empty := TReportData.Create;
+  try
+    Document.OnLoadForm := Loader(['head.lumireport', Head]);
+    Document.LoadFromText(Host.Replace('''', '"').Replace('`', ''''));
+    var Engine := TReportEngine.Create(Document, Empty);
+    try
+      var Pages := Engine.RunDesign;
+      try
+        for var Mark in Pages[0].Marks do
+          Looked := Looked or (Mark.Kind = rmText) and (Abs(Mark.FontSize - 20) < 0.01);
+      finally
+        Pages.Free;
+      end;
+    finally
+      Engine.Free;
+    end;
+
+    var Again := TReportDocument.Create;
+    try
+      Again.LoadFromText(Document.ToText);
+      CheckText('a form item is written as it was read', Again.ToText, Document.ToText);
+      Check('with its values', Document.ToText.Contains('who=name'));
+    finally
+      Again.Free;
+    end;
+  finally
+    Empty.Free;
+    Document.Free;
+  end;
+  Check('the form`s own style, in the designer too', Looked);
+
+  var Issues := TReportIssues.Create;
+  try
+    RunWith([], Host, Rows, Issues);
+    Check('a form that is not there is an error of the check', Issues.HasErrors and
+      Issues.ToText.Contains('head.lumireport'), Issues.ToText);
+    Issues.Clear;
+    RunWith(['head.lumireport', Head], Host.Replace('''band'':''sign''', '''band'':''none'''), Rows, Issues);
+    Check('and so is a band it does not have', Issues.HasErrors and Issues.ToText.Contains('none'), Issues.ToText);
+    Issues.Clear;
+    RunWith(['head.lumireport', Head], Host.Replace('who=name', 'who name'), Rows, Issues);
+    Check('and a value without a name', Issues.HasErrors, Issues.ToText);
+    Issues.Clear;
+    RunWith(['head.lumireport', Head], Host, Rows, Issues);
+    Check('a good one has none', not Issues.HasErrors, Issues.ToText);
+  finally
+    Issues.Free;
+  end;
+
+  if OutputFolder <> '' then
+  begin
+    TFile.WriteAllText(TPath.Combine(OutputFolder, 'head.lumireport'), Head.Replace('''', '"'), TEncoding.UTF8);
+    TFile.WriteAllText(TPath.Combine(OutputFolder, 'host.lumireport'), Host.Replace('''', '"').Replace('`', ''''),
+      TEncoding.UTF8);
+    var OnDisk := TReportDocument.Create;
+    var DiskRows := TReportData.Create;
+    try
+      OnDisk.LoadFromFile(TPath.Combine(OutputFolder, 'host.lumireport'));
+      DiskRows.AddJson(Rows.Replace('''', '"'));
+      var Engine := TReportEngine.Create(OnDisk, DiskRows);
+      try
+        var Pages := Engine.Run;
+        try
+          CheckText('a form is read from the template`s folder', Said(Pages), 'Lumi 1@25,13;a!@40,23;b!@40,33;');
+        finally
+          Pages.Free;
+        end;
+      finally
+        Engine.Free;
+      end;
+    finally
+      DiskRows.Free;
+      OnDisk.Free;
+    end;
+  end;
+
+  var Loop := '{''report'':1,''bands'':[{''type'':''title'',''height'':5,''items'':[' +
+    '{''type'':''form'',''width'':20,''source'':''loop.lumireport''}]}]}';
+  var Ended := RunWith(['loop.lumireport', Loop], Loop, '{}');
+  Check('a form that draws itself ends with an error', Ended.StartsWith('error: '), Ended);
+end;
+
+procedure CheckParameters;
+const
+  Template = '{''report'':1,''parameters'':[{''name'':''dept'',''kind'':''choice'',''prompt'':true,''required'':true,' +
+    '''choices'':[''0|all''],''table'':''depts'',''valueField'':''code'',''captionField'':''title''}],''bands'':[]}';
+begin
+  var Document := TReportDocument.Create;
+  var Rows := TReportData.Create;
+  var Issues := TReportIssues.Create;
+  try
+    Document.LoadFromText(Template.Replace('''', '"'));
+    Rows.AddJson('{"depts":[{"code":7,"title":"seven"},{"code":7,"title":"again"},{"code":null,"title":"none"}]}');
+    var Parameter := Document.Parameters[0];
+    Check('kind, prompt and required are read', (Parameter.Kind = pkChoice) and Parameter.Prompt and Parameter.Required);
+
+    var Values, Captions: TArray<string>;
+    Parameter.ChoiceList(Rows, Values, Captions);
+    CheckText('the fixed choices, then each value of the table once', string.Join(',', Values) + ' ' +
+      string.Join(',', Captions), '0,7 all,seven');
+
+    var Again := TReportDocument.Create;
+    try
+      Again.LoadFromText(Document.ToText);
+      CheckText('and written as they were read', Again.ToText, Document.ToText);
+      Check('with the kind', Document.ToText.Contains('"choice"'));
+    finally
+      Again.Free;
+    end;
+
+    Document.Validate(Issues, Rows);
+    Check('a good one has no errors', not Issues.HasErrors, Issues.ToText);
+    Parameter.ValueField := 'nothing';
+    Document.Validate(Issues, Rows);
+    Check('a column the table does not have is an error', Issues.HasErrors and Issues.ToText.Contains('nothing'),
+      Issues.ToText);
+    Issues.Clear;
+    Parameter.Table := '';
+    Parameter.Choices.Clear;
+    Document.Validate(Issues, Rows);
+    Check('and so is a choice with nothing to choose', Issues.HasErrors, Issues.ToText);
+  finally
+    Issues.Free;
+    Rows.Free;
+    Document.Free;
+  end;
+end;
+
 procedure CheckExcel;
 begin
   CheckText('a number format', ReportFormatForExcel('#,##0.00', False), '#,##0.00');
@@ -1288,6 +1498,8 @@ begin
   Section('template', CheckTemplate);
   Section('random', CheckRandom);
   Section('pdf', CheckPdf);
+  Section('forms', CheckForms);
+  Section('parameters', CheckParameters);
   Section('excel', CheckExcel);
   Section('help', CheckHelp);
   WriteLn(if Failures = 0 then 'PASS' else Format('%d FAILED', [Failures]));

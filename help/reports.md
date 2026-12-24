@@ -38,6 +38,10 @@ ReportViewer1.Find('합계');
 | 처음, 끝 | Home, End |
 | 확대, 축소 | Ctrl+휠, Ctrl++, Ctrl+- |
 | 다음, 이전 찾기 | 찾기 칸에서 Enter, Shift+Enter |
+| 글 고르기 | Shift를 누르고 끌기. 도구 모음의 글 선택을 켜면 그냥 끌기 |
+| 쪽의 글 모두 고르기, 복사, 풀기 | Ctrl+A, Ctrl+C, Esc |
+
+고른 글은 줄마다 한 줄로, 나란히 놓인 글은 탭으로 나누어 복사하므로 Excel에 붙이면 칸에 맞게 들어갑니다. 코드에서는 `SelectText`, `View.SelectedText`, `View.CopySelection`을 씁니다. 한 번에 한 쪽 안에서만 고릅니다.
 
 `SidePane`을 `spOutline`이나 `spThumbnails`로 정하면 왼쪽에 목차나 축소판이 나옵니다. 도구 모음에서도 켜고 끕니다. 누르면 그 자리로 갑니다. 목차는 그룹 머리글에서 만들고, PDF로 저장하면 책갈피가 됩니다. 목차의 글을 바꾸거나 다른 밴드도 넣으려면 밴드의 `outline`에 `[dept] ([COUNT()]건)`처럼 적습니다.
 
@@ -132,6 +136,65 @@ end;
 | `colors` | 계열 순서대로 쓸 색. 원형은 조각 순서입니다 |
 
 차트는 전체 데이터를 그리므로 보통 `title`이나 `summary` 밴드에 놓습니다. `data` 밴드에 놓으면 행마다 나옵니다. 인쇄, PDF, Excel에는 300 dpi 그림으로 들어갑니다. 아주 큰 차트는 해상도를 낮춥니다.
+
+## 공통 서식
+
+`form` 항목은 다른 템플릿의 밴드 하나를 그 자리에 그립니다. 회사 머리글이나 결재란을 파일 하나에 두고 여러 리포트가 함께 씁니다.
+
+```text
+{"type": "form", "left": 120, "top": 0, "width": 60, "source": "common.lumireport", "band": "approval",
+  "values": ["drafter=[writer]"]}
+```
+
+| 속성 | |
+|---|---|
+| `source` | 서식이 든 템플릿 파일. 이 템플릿이 있는 폴더에서 찾습니다 |
+| `band` | 그 템플릿에서 그릴 밴드의 `name`. 비우면 첫 밴드입니다 |
+| `values` | 서식에 넘길 값. `이름=식`을 한 줄에 하나씩 적습니다 |
+
+서식 안의 식은 이 리포트의 필드와 매개변수를 읽습니다. `values`에 적은 이름이 있으면 그것을 먼저 씁니다. 스타일은 서식 템플릿의 것을 먼저 찾고, 그림 파일은 서식 템플릿의 폴더에서 찾습니다. 항목의 높이는 서식 밴드의 높이를 따릅니다. 서식 템플릿의 `script`는 실행하지 않습니다.
+
+템플릿을 폼에 넣어 둔 `TReport`는 서식을 실행 파일 폴더에서 찾습니다. 서식이 파일이 아니면 `OnLoadForm`에서 템플릿 글을 줍니다.
+
+```pascal
+procedure TMainForm.Report1LoadForm(ASender: TObject; const ASource: string; var AText: string;
+  var AHandled: Boolean);
+begin
+  AText := Forms.TemplateOf(ASource);
+  AHandled := True;
+end;
+```
+
+## 조건 묻기
+
+매개변수에 `prompt`를 켜면 리포트를 보여 주거나 인쇄하기 전에 대화상자로 값을 묻습니다. 사용자가 취소하면 아무것도 찍지 않습니다.
+
+```text
+"parameters": [
+  {"name": "from", "caption": "시작일", "kind": "date", "prompt": true, "required": true},
+  {"name": "dept", "caption": "부서", "kind": "choice", "prompt": true,
+   "table": "depts", "valueField": "code", "captionField": "title"},
+  {"name": "withTotal", "caption": "합계 포함", "kind": "check", "prompt": true, "value": "true"}
+]
+```
+
+| 속성 | |
+|---|---|
+| `kind` | `text`(글), `number`(숫자), `date`(날짜), `check`(체크), `choice`(목록에서 고르기) |
+| `prompt` | 대화상자에서 묻습니다 |
+| `required` | 비워 두면 대화상자가 닫히지 않습니다 |
+| `value` | 처음에 들어 있는 값 |
+| `choices` | 고를 값. `값` 또는 `값\|보이는 글`을 한 줄에 하나씩 적습니다 |
+| `table`, `valueField`, `captionField` | 고를 값을 데이터의 표에서 읽습니다. 같은 값은 한 번만 나옵니다 |
+
+답은 `TReport.Parameters`에 들어가므로 식에서 `[from]`처럼 쓰고, 밴드의 `filter`에도 씁니다. 다시 물을 때는 지난번 답이 들어 있습니다. `Preview`, `Print`, 뷰어의 `LoadReport`가 묻고, `Prepare`와 `ExportPdf`, `ExportExcel`은 묻지 않습니다. 코드에서 직접 물으려면 `AskParameters`를 부릅니다.
+
+```pascal
+if Report1.AskParameters then
+  Report1.ExportPdf('ledger.pdf');
+```
+
+앱의 대화상자를 쓰려면 `OnAskParameters`에서 값을 받아 `Parameters`에 넣고 `AHandled`를 켭니다. 사용자가 닫았으면 `AAccepted`를 끕니다.
 
 ## Excel로 저장
 

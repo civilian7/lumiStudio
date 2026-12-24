@@ -101,14 +101,41 @@ type
     property FrameStyle: TReportLineStyle read FFrameStyle write FFrameStyle default lsSolid;
   end;
 
+  { how a parameter is asked of the reader }
+  TReportParamKind = (pkText, pkNumber, pkDate, pkCheck, pkChoice);
+
   TReportParam = class(TReportElement)
   private
     FCaption: string;
     FValue: string;
+    FKind: TReportParamKind;
+    FPrompt: Boolean;
+    FRequired: Boolean;
+    FChoices: TStrings;
+    FTable: string;
+    FValueField: string;
+    FCaptionField: string;
+    procedure SetChoices(AValue: TStrings);
+  public
+    constructor Create; override;
+    destructor Destroy; override;
+    { what a choice parameter offers: Choices, then the rows of Table (each value once) }
+    procedure ChoiceList(AData: TReportData; out AValues, ACaptions: TArray<string>);
   published
     property Caption: string read FCaption write FCaption;
     { the value when the application gives none: a number and an ISO date are those, the rest text }
     property Value: string read FValue write FValue;
+    property Kind: TReportParamKind read FKind write FKind default pkText;
+    { asked of the reader in a dialog before the report is shown or printed }
+    property Prompt: Boolean read FPrompt write FPrompt default False;
+    { the dialog does not close while it is empty }
+    property Required: Boolean read FRequired write FRequired default False;
+    { of a choice: "value" or "value|what the reader sees", a line each }
+    property Choices: TStrings read FChoices write SetChoices;
+    { of a choice: a table of the data, the column that is the value and the one the reader sees }
+    property Table: string read FTable write FTable;
+    property ValueField: string read FValueField write FValueField;
+    property CaptionField: string read FCaptionField write FCaptionField;
   end;
 
   TReportItem = class(TReportStyle)
@@ -299,6 +326,29 @@ type
     property Format: string read FFormat write FFormat;
     { a color a line, in the series' order; those that lack one get the platform's }
     property Colors: TStrings read FColors write SetColors;
+  end;
+
+  { A band of another template, drawn here: a company's heading, an approval box that many reports share. Its names are
+    read from this report, after those Values gives }
+  TReportFormItem = class(TReportItem)
+  private
+    FSource: string;
+    FBand: string;
+    FValues: TStrings;
+    procedure SetValues(AValue: TStrings);
+  public
+    constructor Create; override;
+    destructor Destroy; override;
+    class function TypeName: string; override;
+    { a line of Values: the name inside the form, and the expression of this report that gives it }
+    class function SplitValue(const ALine: string; out AName, AExpression: string): Boolean; static;
+  published
+    { the other template's file, from this template's folder }
+    property Source: string read FSource write FSource;
+    { the band's name in it; empty: its first band }
+    property Band: string read FBand write FBand;
+    { "name=expression", a line each }
+    property Values: TStrings read FValues write SetValues;
   end;
 
   { Rows by columns with a total in each cell }
@@ -561,6 +611,9 @@ type
     property ColumnGap: Double read FColumnGap write FColumnGap;
   end;
 
+  { a form's text by its name, for templates that are not files; False: read from the folder }
+  TReportFormLoad = reference to function(const ASource: string; out AText: string): Boolean;
+
   TReportDocument = class(TReportElement)
   private
     FTitle: string;
@@ -581,6 +634,8 @@ type
     FSampleData: TJsonObject;
     FBaseFolder: string;
     FScript: TStrings;
+    FForms: TObjectDictionary<string, TReportDocument>;
+    FOnLoadForm: TReportFormLoad;
     procedure SetScript(AValue: TStrings);
     procedure CheckBands(ABands: TObjectList<TReportBand>; const APlace: string; AData: TReportData;
       AIssues: TReportIssues);
@@ -605,6 +660,11 @@ type
     { a name no element has yet: text1, text2 ... }
     function UniqueName(const APrefix: string): string;
     procedure VisitBands(const AVisit: TProc<TReportBand>);
+    { the template a form item names, read once and kept; nil: AError says why }
+    function FormOf(const ASource: string; out AError: string): TReportDocument;
+    { the band a form item draws, and the template it is in }
+    function FormBand(AItem: TReportFormItem; out AForm: TReportDocument; out AError: string): TReportBand;
+    property OnLoadForm: TReportFormLoad read FOnLoadForm write FOnLoadForm;
     property Styles: TObjectList<TReportStyle> read FStyles;
     property Parameters: TObjectList<TReportParam> read FParameters;
     property Bands: TObjectList<TReportBand> read FBands;
@@ -636,9 +696,9 @@ type
   TReportColor = Cardinal;
 
 const
-  ReportItemClasses: array[0..8] of TReportItemClass = (TReportTextItem, TReportLineItem, TReportShapeItem,
+  ReportItemClasses: array[0..9] of TReportItemClass = (TReportTextItem, TReportLineItem, TReportShapeItem,
     TReportImageItem, TReportBarcodeItem, TReportCheckItem, TReportCrossTabItem, TReportTableItem,
-    TReportChartItem);
+    TReportChartItem, TReportFormItem);
   ReportPaperNames: array[0..6] of string = ('A3', 'A4', 'A5', 'B4', 'B5', 'Letter', 'Legal');
   { names every expression knows }
   ReportSystemNames: array[0..7] of string = ('Page', 'TotalPages', 'Row', 'GroupRow', 'RowCount', 'Now', 'Today',
@@ -688,6 +748,11 @@ resourcestring
   SReportTableEmpty = '표에 columns 와 rows 가 있어야 합니다';
   SReportTableCells = '열보다 셀이 많습니다';
   SReportTableRows = '행은 header, data, footer 차례로 둡니다';
+  SReportFormNoSource = 'form 에 source 가 없습니다';
+  SReportFormNotRead = '서식을 읽지 못했습니다: %s (%s)';
+  SReportFormNoBand = '서식 %s 에 없는 밴드입니다: %s';
+  SReportFormBadValue = '"이름=식" 모양이 아닙니다: %s';
+  SReportParamNoChoices = 'choice 매개변수에 choices 나 table 과 valueField 가 있어야 합니다';
 
 {$REGION 'helpers'}
 function CamelCase(const AText: string): string;
@@ -1071,6 +1136,62 @@ begin
   FFrameWidth := 0.2;
 end;
 
+constructor TReportParam.Create;
+begin
+  inherited;
+  FChoices := TStringList.Create;
+end;
+
+destructor TReportParam.Destroy;
+begin
+  FChoices.Free;
+  inherited;
+end;
+
+procedure TReportParam.SetChoices(AValue: TStrings);
+begin
+  FChoices.Assign(AValue);
+end;
+
+procedure TReportParam.ChoiceList(AData: TReportData; out AValues, ACaptions: TArray<string>);
+begin
+  AValues := nil;
+  ACaptions := nil;
+  for var Line in FChoices do
+  begin
+    var Bar := Pos('|', Line);
+    AValues := AValues + [if Bar > 0 then Copy(Line, 1, Bar - 1) else Line];
+    ACaptions := ACaptions + [if Bar > 0 then Copy(Line, Bar + 1) else Line];
+  end;
+
+  var Rows := if (AData <> nil) and (FTable <> '') then AData.FindTable(FTable) else nil;
+  if Rows = nil then
+    Exit;
+  var ValueColumn := Rows.ColumnOf(FValueField);
+  var CaptionColumn := if FCaptionField <> '' then Rows.ColumnOf(FCaptionField) else ValueColumn;
+  if (ValueColumn < 0) or (CaptionColumn < 0) then
+    Exit;
+
+  var Seen := TDictionary<string, Boolean>.Create;
+  try
+    for var Known in AValues do
+      Seen.AddOrSetValue(Known, True);
+    for var I := 0 to Rows.RowCount - 1 do
+    begin
+      if VarIsNull(Rows[I, ValueColumn]) then
+        Continue;
+      var Value := VarToStr(Rows[I, ValueColumn]);
+      if Seen.ContainsKey(Value) then
+        Continue;
+      Seen.Add(Value, True);
+      AValues := AValues + [Value];
+      ACaptions := ACaptions + [VarToStr(Rows[I, CaptionColumn])];
+    end;
+  finally
+    Seen.Free;
+  end;
+end;
+
 constructor TReportItem.Create;
 begin
   inherited;
@@ -1193,6 +1314,38 @@ end;
 class function TReportChartItem.TypeName: string;
 begin
   Result := 'chart';
+end;
+
+constructor TReportFormItem.Create;
+begin
+  inherited;
+  FValues := TStringList.Create;
+  FWidth := 60;
+  FHeight := 20;
+end;
+
+destructor TReportFormItem.Destroy;
+begin
+  FValues.Free;
+  inherited;
+end;
+
+procedure TReportFormItem.SetValues(AValue: TStrings);
+begin
+  FValues.Assign(AValue);
+end;
+
+class function TReportFormItem.TypeName: string;
+begin
+  Result := 'form';
+end;
+
+class function TReportFormItem.SplitValue(const ALine: string; out AName, AExpression: string): Boolean;
+begin
+  var Equals := Pos('=', ALine);
+  AName := Trim(Copy(ALine, 1, Equals - 1));
+  AExpression := Trim(Copy(ALine, Equals + 1));
+  Result := (Equals > 1) and IsValidIdent(AName) and (AExpression <> '');
 end;
 
 class procedure TReportChartItem.SplitValue(const ALine: string; out AExpression, ACaption: string);
@@ -1962,6 +2115,7 @@ begin
   FParameters := TObjectList<TReportParam>.Create;
   FBands := TObjectList<TReportBand>.Create;
   FScript := TStringList.Create;
+  FForms := TObjectDictionary<string, TReportDocument>.Create([doOwnsValues]);
   FPaper := 'A4';
   FPaperWidth := 210;
   FPaperHeight := 297;
@@ -1982,6 +2136,7 @@ destructor TReportDocument.Destroy;
 begin
   FScript.Free;
   FSampleData.Free;
+  FForms.Free;
   FBands.Free;
   FParameters.Free;
   FStyles.Free;
@@ -1995,6 +2150,7 @@ begin
   FStyles.Clear;
   FreeAndNil(FSampleData);
   FScript.Clear;
+  FForms.Clear;
 
   { the properties back to a new document's }
   var Fresh := TReportDocument.Create;
@@ -2190,6 +2346,60 @@ procedure TReportDocument.VisitBands(const AVisit: TProc<TReportBand>);
 
 begin
   Walk(FBands);
+end;
+
+function TReportDocument.FormOf(const ASource: string; out AError: string): TReportDocument;
+begin
+  AError := '';
+  var Key := LowerCase(ASource);
+  if FForms.TryGetValue(Key, Result) then
+    Exit;
+
+  Result := TReportDocument.Create;
+  try
+    Result.OnLoadForm := FOnLoadForm;
+    Result.BaseFolder := FBaseFolder;
+    var Text: string;
+    if Assigned(FOnLoadForm) and FOnLoadForm(ASource, Text) then
+      Result.LoadFromText(Text)
+    else
+      Result.LoadFromFile(TPath.Combine(FBaseFolder, ASource));
+  except
+    on Error: Exception do
+    begin
+      AError := SRes(@SReportFormNotRead, [ASource, Error.Message]);
+      FreeAndNil(Result);
+      Exit;
+    end;
+  end;
+  FForms.Add(Key, Result);
+end;
+
+function TReportDocument.FormBand(AItem: TReportFormItem; out AForm: TReportDocument; out AError: string): TReportBand;
+begin
+  Result := nil;
+  AForm := nil;
+  if AItem.Source = '' then
+  begin
+    AError := SRes(@SReportFormNoSource);
+    Exit;
+  end;
+
+  AForm := FormOf(AItem.Source, AError);
+  if AForm = nil then
+    Exit;
+
+  var Found: TReportBand := nil;
+  var Wanted := AItem.Band;
+  AForm.VisitBands(
+    procedure(ABand: TReportBand)
+    begin
+      if (Found = nil) and ((Wanted = '') or SameText(ABand.Name, Wanted)) then
+        Found := ABand;
+    end);
+  Result := Found;
+  if Result = nil then
+    AError := SRes(@SReportFormNoBand, [AItem.Source, AItem.Band]);
 end;
 
 function TReportDocument.UniqueName(const APrefix: string): string;
@@ -2480,7 +2690,23 @@ begin
       else if Item is TReportTableItem then
         CheckTable(TReportTableItem(Item), ItemPlace)
       else if Item is TReportChartItem then
-        CheckChart(TReportChartItem(Item), ItemPlace);
+        CheckChart(TReportChartItem(Item), ItemPlace)
+      else if Item is TReportFormItem then
+      begin
+        var FormItem := TReportFormItem(Item);
+        var Form: TReportDocument;
+        var Problem: string;
+        if FormBand(FormItem, Form, Problem) = nil then
+          AIssues.Report(ItemPlace + (if Form = nil then '.source' else '.band'), Problem);
+        for var Line in FormItem.Values do
+        begin
+          var ValueName, ValueExpression: string;
+          if TReportFormItem.SplitValue(Line, ValueName, ValueExpression) then
+            CheckExpression(ValueExpression, ItemPlace + '.values')
+          else
+            AIssues.Report(ItemPlace + '.values', SRes(@SReportFormBadValue, [Line]));
+        end;
+      end;
     end;
 
     CheckBands(Band.Bands, Place, AData, AIssues);
@@ -2524,12 +2750,34 @@ begin
     Names.Free;
   end;
 
+  for var I := 0 to FParameters.Count - 1 do
+  begin
+    var Parameter := FParameters[I];
+    var ParameterPlace := SysUtils.Format('parameters[%d]', [I]);
+    if Parameter.Kind <> pkChoice then
+      Continue;
+    if (Parameter.Choices.Count = 0) and ((Parameter.Table = '') or (Parameter.ValueField = '')) then
+      AIssues.Report(ParameterPlace, SRes(@SReportParamNoChoices));
+    if (AData = nil) or (Parameter.Table = '') then
+      Continue;
+    var Rows := AData.FindTable(Parameter.Table);
+    if Rows = nil then
+      AIssues.Report(ParameterPlace + '.table', SRes(@SReportUnknownTable, [Parameter.Table]))
+    else
+    begin
+      if Rows.ColumnOf(Parameter.ValueField) < 0 then
+        AIssues.Report(ParameterPlace + '.valueField', SRes(@SReportUnknownField, [Parameter.ValueField]));
+      if (Parameter.CaptionField <> '') and (Rows.ColumnOf(Parameter.CaptionField) < 0) then
+        AIssues.Report(ParameterPlace + '.captionField', SRes(@SReportUnknownField, [Parameter.CaptionField]));
+    end;
+  end;
+
   CheckBands(FBands, '', AData, AIssues);
 end;
 {$ENDREGION}
 
 var
-  ReportingModelResStrings: array[0..21] of TResStringItem;
+  ReportingModelResStrings: array[0..26] of TResStringItem;
 
 initialization
   ReportingModelResStrings[0].Res := @SReportUnknownProperty; ReportingModelResStrings[0].Name := 'SReportUnknownProperty';
@@ -2554,6 +2802,11 @@ initialization
   ReportingModelResStrings[19].Res := @SReportTableEmpty; ReportingModelResStrings[19].Name := 'SReportTableEmpty';
   ReportingModelResStrings[20].Res := @SReportTableCells; ReportingModelResStrings[20].Name := 'SReportTableCells';
   ReportingModelResStrings[21].Res := @SReportTableRows; ReportingModelResStrings[21].Name := 'SReportTableRows';
+  ReportingModelResStrings[22].Res := @SReportFormNoSource; ReportingModelResStrings[22].Name := 'SReportFormNoSource';
+  ReportingModelResStrings[23].Res := @SReportFormNotRead; ReportingModelResStrings[23].Name := 'SReportFormNotRead';
+  ReportingModelResStrings[24].Res := @SReportFormNoBand; ReportingModelResStrings[24].Name := 'SReportFormNoBand';
+  ReportingModelResStrings[25].Res := @SReportFormBadValue; ReportingModelResStrings[25].Name := 'SReportFormBadValue';
+  ReportingModelResStrings[26].Res := @SReportParamNoChoices; ReportingModelResStrings[26].Name := 'SReportParamNoChoices';
   RegisterLangStrings('Reporting.Model', ReportingModelResStrings);
 
 finalization

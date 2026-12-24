@@ -20,6 +20,7 @@ requires
 
 contains
   Vcl.Report.Chart,
+  Vcl.ReportPrompt,
   Vcl.Report,
   Vcl.ReportViewer,
   Vcl.ReportDesigner;

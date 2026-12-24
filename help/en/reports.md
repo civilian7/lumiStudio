@@ -38,6 +38,10 @@ The toolbar prints, exports, turns pages, zooms and searches. For a toolbar of y
 | Go to the start or the end | Home, End |
 | Zoom | Ctrl+wheel, Ctrl++, Ctrl+- |
 | Find the next or the one before | Enter or Shift+Enter in the search box |
+| Select text | Drag with Shift held. With Select text on in the toolbar, a plain drag |
+| Select all the text of the page, copy, let go | Ctrl+A, Ctrl+C, Esc |
+
+Selected text is copied a line for each line, with texts that stand side by side parted by tabs, so it falls into the cells of an Excel sheet. In code, use `SelectText`, `View.SelectedText` and `View.CopySelection`. A selection stays within one page.
 
 Set `SidePane` to `spOutline` or `spThumbnails` for an outline or thumbnails on the left; the toolbar turns them on and off too. A press goes to the place. The outline comes from the group headers and becomes the bookmarks of a PDF. To change its text, or to add other bands, write a band's `outline`, such as `[dept] ([COUNT()] rows)`.
 
@@ -132,6 +136,65 @@ A `chart` item draws the rows of the data. Rows of one `category` are put togeth
 | `colors` | Colors in the order of the series, for a pie of the slices |
 
 A chart draws all of its data, so it usually goes on the `title` or `summary` band; on a `data` band it comes once for each row. Print, PDF and Excel get it as a 300 dpi picture; a very large chart gets a lower resolution.
+
+## Shared forms
+
+A `form` item draws one band of another template in its place. A company heading or an approval box is kept in one file and many reports use it.
+
+```text
+{"type": "form", "left": 120, "top": 0, "width": 60, "source": "common.lumireport", "band": "approval",
+  "values": ["drafter=[writer]"]}
+```
+
+| Property | |
+|---|---|
+| `source` | The template file that holds the form. It is looked for in this template's folder |
+| `band` | The `name` of the band to draw. Empty means the first band |
+| `values` | Values handed to the form, one `name=expression` a line |
+
+Expressions inside the form read this report's fields and parameters. A name given in `values` comes first. Styles are looked for in the form's template first, and image files in the form template's folder. The item takes the height of the form's band. The `script` of the form's template is not run.
+
+A `TReport` that keeps its template in the form looks for forms in the program's folder. Where forms are not files, `OnLoadForm` gives the template's text.
+
+```pascal
+procedure TMainForm.Report1LoadForm(ASender: TObject; const ASource: string; var AText: string;
+  var AHandled: Boolean);
+begin
+  AText := Forms.TemplateOf(ASource);
+  AHandled := True;
+end;
+```
+
+## Asking the reader
+
+A parameter with `prompt` is asked in a dialog before the report is shown or printed. If the reader cancels, nothing is printed.
+
+```text
+"parameters": [
+  {"name": "from", "caption": "From", "kind": "date", "prompt": true, "required": true},
+  {"name": "dept", "caption": "Department", "kind": "choice", "prompt": true,
+   "table": "depts", "valueField": "code", "captionField": "title"},
+  {"name": "withTotal", "caption": "With totals", "kind": "check", "prompt": true, "value": "true"}
+]
+```
+
+| Property | |
+|---|---|
+| `kind` | `text`, `number`, `date`, `check`, `choice` (one of a list) |
+| `prompt` | Asked in the dialog |
+| `required` | The dialog does not close while it is empty |
+| `value` | The value it starts with |
+| `choices` | The values to choose from, one `value` or `value\|text shown` a line |
+| `table`, `valueField`, `captionField` | The values are read from a table of the data. Each value appears once |
+
+The answers go into `TReport.Parameters`, so expressions read them as `[from]`, and so does a band's `filter`. When the dialog is shown again it holds the last answers. `Preview`, `Print` and a viewer's `LoadReport` ask; `Prepare`, `ExportPdf` and `ExportExcel` do not. To ask from code, call `AskParameters`.
+
+```pascal
+if Report1.AskParameters then
+  Report1.ExportPdf('ledger.pdf');
+```
+
+For a dialog of your own, take the values in `OnAskParameters`, put them into `Parameters` and set `AHandled`. Clear `AAccepted` when the reader closed it.
 
 ## Saving to Excel
 
