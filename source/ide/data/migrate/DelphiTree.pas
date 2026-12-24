@@ -1044,6 +1044,8 @@ begin
   AnimateCollapse := False;
   AllowNodeEdit := True;
   ShowTreeLines := True;
+  { a picture only from Images }
+  DefaultLeafIcon := '';
 end;
 
 destructor TDelphiTreeView.Destroy;
