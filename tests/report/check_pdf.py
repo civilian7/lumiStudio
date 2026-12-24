@@ -34,6 +34,24 @@ check("title", document.metadata["title"] == "매출 대장", document.metadata[
 if len(sys.argv) > 2:
     for number in (0, 1):
         document[number].get_pixmap(dpi=100).save(str(pathlib.Path(sys.argv[2]) / f"ledger{number + 1}.png"))
+# with a password, and with limits alone
+locked = pymupdf.open(folder / "ledger-locked.pdf")
+check("asks for its password", locked.needs_pass and not locked.authenticate("wrong"))
+check("opens with it", locked.authenticate("열기 1") == 2)
+check("the same words inside", words(locked[1].get_text()) == words(expected[1]))
+check("its title too", locked.metadata["title"] == "매출 대장", locked.metadata["title"])
+check("AES-256", "AES" in locked.metadata["encryption"] and "256" in locked.metadata["encryption"],
+      locked.metadata["encryption"])
+allowed = locked.permissions
+check("no printing, copying, changing",
+      not allowed & (pymupdf.PDF_PERM_PRINT | pymupdf.PDF_PERM_COPY | pymupdf.PDF_PERM_MODIFY), allowed)
+owner = pymupdf.open(folder / "ledger-locked.pdf")
+check("the owner's password", owner.authenticate("owner") == 4)
+free = pymupdf.open(folder / "ledger-nocopy.pdf")
+check("opens without one", not free.needs_pass and words(free[0].get_text()) == words(expected[0]))
+check("prints, does not copy",
+      bool(free.permissions & pymupdf.PDF_PERM_PRINT) and not free.permissions & pymupdf.PDF_PERM_COPY, free.permissions)
+check("none of them repaired", not (locked.is_repaired or owner.is_repaired or free.is_repaired))
 warnings = pymupdf.TOOLS.mupdf_warnings()
 check("no warnings", not warnings, warnings[:300])
 sys.exit(failures)

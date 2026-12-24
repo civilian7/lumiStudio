@@ -1857,14 +1857,26 @@ function ExportPrintable(const ADoc: IPrintable; const AOptions: TPrintOptions;
   AOwner: TComponent): Integer;
 begin
   Result := 0;
-  if not Assigned(ADoc) or (TPrintExport.Count = 0) then
+  if not Assigned(ADoc) then
+  begin
+    Exit;
+  end;
+
+  { 이 문서를 받는 필터만 — 대화상자의 순서는 이 배열의 순서다 }
+  var LFilters := TPrintExport.FiltersFor(ADoc);
+  if LFilters = nil then
   begin
     Exit;
   end;
 
   var LDlg := TSaveDialog.Create(AOwner);
   try
-    LDlg.Filter := TPrintExport.DialogFilterText;
+    var LFilterText := '';
+    for var LIndex in LFilters do
+    begin
+      LFilterText := LFilterText + (if LFilterText = '' then '' else '|') + TPrintExport.Filter(LIndex).DialogFilter;
+    end;
+    LDlg.Filter := LFilterText;
     LDlg.Options := LDlg.Options + [ofOverwritePrompt, ofPathMustExist];
 
     { 주의: <b>PDF 가 등록돼 있으면 그것을 기본으로 고른다.</b> 인쇄 미리보기에서 「파일로」는
@@ -1875,9 +1887,9 @@ begin
       주의: 확장자 문자열로만 고른다 — 여기서 PDF 유닛을 <c>uses</c> 하면 controls 가
       pdf 에 의존하게 된다. 이 판정에는 그럴 필요가 없다. }
     var LPick := 0;
-    for var I := 0 to TPrintExport.Count - 1 do
+    for var I := 0 to High(LFilters) do
     begin
-      var LF := TPrintExport.Filter(I);
+      var LF := TPrintExport.Filter(LFilters[I]);
       if Assigned(LF) and SameText(LF.Extension, '.pdf') then
       begin
         LPick := I;
@@ -1888,7 +1900,7 @@ begin
 
     LDlg.FilterIndex := LPick + 1;
 
-    var LFirst := TPrintExport.Filter(LPick);
+    var LFirst := TPrintExport.Filter(LFilters[LPick]);
     if Assigned(LFirst) then
     begin
       LDlg.DefaultExt := Copy(LFirst.Extension, 2, MaxInt);   { 점을 뺀다 }
@@ -1899,8 +1911,8 @@ begin
       Exit;
     end;
 
-    { 주의: 대화상자의 FilterIndex 는 1부터다 — 등록 순서와 맞추려면 하나 뺀다. }
-    Result := TPrintExport.Execute(LDlg.FilterIndex - 1, ADoc, AOptions,
+    { 주의: 대화상자의 FilterIndex 는 1부터다 — 배열의 순서와 맞추려면 하나 뺀다. }
+    Result := TPrintExport.Execute(LFilters[EnsureRange(LDlg.FilterIndex - 1, 0, High(LFilters))], ADoc, AOptions,
       LDlg.FileName, CExportDpi);
 
     if Result = 0 then

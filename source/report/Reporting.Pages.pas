@@ -22,7 +22,30 @@ type
     function Bottom: Double;
   end;
 
-  TReportMarkKind = (rmFill, rmFrame, rmRoundRect, rmEllipse, rmLine, rmText, rmImage, rmBars);
+  { rmCell draws nothing: what the marks of one text or cell say together, for a file of cells (Excel) }
+  TReportMarkKind = (rmFill, rmFrame, rmRoundRect, rmEllipse, rmLine, rmText, rmImage, rmBars, rmCell);
+
+  { why it is on this page: a file without pages leaves out what only a page needs again }
+  TReportMarkRole = (mrContent, mrPageHeader, mrPageFooter, mrRepeated, mrBackground);
+
+  TReportCell = record
+    { as printed }
+    Text: string;
+    { the value behind it when the text is one expression: a number is a number; Null }
+    Value: Variant;
+    Format: string;
+    FontName: string;
+    FontSize: Double;
+    Bold, Italic, Underline, Strikeout: Boolean;
+    Color, Fill, FrameColor: TReportColor;
+    Frame: TReportSides;
+    FrameWidth: Double;
+    FrameStyle: TReportLineStyle;
+    HorzAlign: TReportHorzAlign;
+    VertAlign: TReportVertAlign;
+    Wrap: Boolean;
+    Angle: Double;
+  end;
 
   TReportMark = record
     Kind: TReportMarkKind;
@@ -54,6 +77,9 @@ type
     Image: Integer;
     { rmBars: a barcode's, one colour }
     Bars: TArray<TReportRect>;
+    { rmCell: one }
+    Cell: TArray<TReportCell>;
+    Role: TReportMarkRole;
 
     { which item it came from, to compare alone - the template may be gone; 0: a band's own }
     Source: NativeUInt;

@@ -288,6 +288,137 @@ type
     property Sorted: Boolean read FSorted write FSorted default True;
   end;
 
+  TReportRowKind = (rkHeader, rkData, rkFooter);
+
+  { A table's cell. It stands in the first free column of its row, as in HTML: what a merged cell covers is left out }
+  TReportTableCell = class(TReportStyle)
+  private
+    FText: string;
+    FStyle: string;
+    FFormat: string;
+    FHorzAlign: TReportHorzAlign;
+    FVertAlign: TReportVertAlign;
+    FWrap: TReportWrap;
+    FPadding: Double;
+    FLineSpacing: Double;
+    FAngle: Double;
+    FHideZero: Boolean;
+    FMergeSame: Boolean;
+    FColumnSpan: Integer;
+    FRowSpan: Integer;
+    FConditions: TStrings;
+    procedure SetConditions(AValue: TStrings);
+  public
+    constructor Create; override;
+    destructor Destroy; override;
+  published
+    property Text: string read FText write FText;
+    property Style: string read FStyle write FStyle;
+    property Format: string read FFormat write FFormat;
+    property HorzAlign: TReportHorzAlign read FHorzAlign write FHorzAlign default haLeft;
+    property VertAlign: TReportVertAlign read FVertAlign write FVertAlign default vaMiddle;
+    property Wrap: TReportWrap read FWrap write FWrap default wrWord;
+    property Padding: Double read FPadding write FPadding;
+    property LineSpacing: Double read FLineSpacing write FLineSpacing;
+    property Angle: Double read FAngle write FAngle;
+    property HideZero: Boolean read FHideZero write FHideZero default False;
+    { one cell with those of the rows above that say the same, as long as the mergeSame cells left of it do too }
+    property MergeSame: Boolean read FMergeSame write FMergeSame default False;
+    property ColumnSpan: Integer read FColumnSpan write FColumnSpan default 1;
+    property RowSpan: Integer read FRowSpan write FRowSpan default 1;
+    property Conditions: TStrings read FConditions write SetConditions;
+  end;
+
+  { Its look is its cells', under their own }
+  TReportTableRow = class(TReportStyle)
+  private
+    FKind: TReportRowKind;
+    FHeight: Double;
+    FCanGrow: Boolean;
+    FVisibleIf: string;
+    FCells: TObjectList<TReportTableCell>;
+  public
+    constructor Create; override;
+    destructor Destroy; override;
+    procedure LoadFromJson(AObject: TJsonObject; const APlace: string; AIssues: TReportIssues); override;
+    procedure SaveToJson(AObject: TJsonObject); override;
+    procedure Assign(ASource: TPersistent); override;
+    function AddCell(const AText: string = ''): TReportTableCell;
+    property Cells: TObjectList<TReportTableCell> read FCells;
+  published
+    { header: again on each page the table goes on to; data: for each row of the table's data; footer: once }
+    property Kind: TReportRowKind read FKind write FKind default rkData;
+    property Height: Double read FHeight write FHeight;
+    property CanGrow: Boolean read FCanGrow write FCanGrow default True;
+    property VisibleIf: string read FVisibleIf write FVisibleIf;
+  end;
+
+  { where a cell is on the grid, its spans held to what there is }
+  TReportCellPlace = record
+    Cell: TReportTableCell;
+    Row, Column, RowSpan, ColumnSpan: Integer;
+  end;
+
+  { Rows and columns with merged cells, over the rows of Table or, without one, as they stand }
+  TReportTableItem = class(TReportItem)
+  private
+    FTable: string;
+    FLink: string;
+    FFilter: string;
+    FSort: string;
+    FAlternateFill: string;
+    FMinRows: Integer;
+    FColumns: TList<Double>;
+    FRows: TObjectList<TReportTableRow>;
+    procedure Rebuild(const APlaces: TArray<TReportCellPlace>);
+  public
+    constructor Create; override;
+    destructor Destroy; override;
+    class function TypeName: string; override;
+    procedure LoadFromJson(AObject: TJsonObject; const APlace: string; AIssues: TReportIssues); override;
+    procedure SaveToJson(AObject: TJsonObject); override;
+    procedure Assign(ASource: TPersistent); override;
+    function AddRow(AKind: TReportRowKind; AHeight: Double = 7): TReportTableRow;
+    { the grid. AExtra: how many cells found no free column }
+    function Places(out AExtra: Integer): TArray<TReportCellPlace>; overload;
+    function Places: TArray<TReportCellPlace>; overload;
+    function PlaceOf(ACell: TReportTableCell; out APlace: TReportCellPlace): Boolean;
+    { from the item's corner, millimetres: Columns.Count + 1 and Rows.Count + 1 of them }
+    function ColumnEdges: TArray<Double>;
+    function RowEdges: TArray<Double>;
+    { the cell at the point, nil }
+    function CellAt(ALeft, ATop: Double): TReportTableCell;
+
+    { edits; the grid stays whole }
+    { a table of these fields: their names over them; the numbers to the right }
+    procedure SetFields(const ATable: string; const AFields: TArray<string>; ANumbers: TArray<Boolean> = nil);
+    { the cells of the rectangle that two of them span, into its first; nil: not within rows of one kind }
+    function MergeCells(AOne, AOther: TReportTableCell): TReportTableCell;
+    procedure SplitCell(ACell: TReportTableCell);
+    procedure InsertRow(APosition: Integer);
+    procedure DeleteRow(APosition: Integer);
+    procedure InsertColumn(APosition: Integer);
+    procedure DeleteColumn(APosition: Integer);
+    { the border before column APosition moved: what one side gives the other gets }
+    procedure MoveColumnEdge(APosition: Integer; ADelta: Double);
+    { the border under row APosition: the table grows }
+    procedure MoveRowEdge(APosition: Integer; ADelta: Double);
+
+    { "columns" in the file: the widths. They share the item's Width, the rows' heights its Height }
+    property Columns: TList<Double> read FColumns;
+    property Rows: TObjectList<TReportTableRow> read FRows;
+  published
+    property Table: string read FTable write FTable;
+    { as a data band's }
+    property Link: string read FLink write FLink;
+    property Filter: string read FFilter write FFilter;
+    property Sort: string read FSort write FSort;
+    { every other data row's }
+    property AlternateFill: string read FAlternateFill write FAlternateFill;
+    { empty rows up to this many }
+    property MinRows: Integer read FMinRows write FMinRows default 0;
+  end;
+
   TReportBand = class(TReportElement)
   private
     FKind: TReportBandKind;
@@ -436,8 +567,8 @@ type
   TReportColor = Cardinal;
 
 const
-  ReportItemClasses: array[0..6] of TReportItemClass = (TReportTextItem, TReportLineItem, TReportShapeItem,
-    TReportImageItem, TReportBarcodeItem, TReportCheckItem, TReportCrossTabItem);
+  ReportItemClasses: array[0..7] of TReportItemClass = (TReportTextItem, TReportLineItem, TReportShapeItem,
+    TReportImageItem, TReportBarcodeItem, TReportCheckItem, TReportCrossTabItem, TReportTableItem);
   ReportPaperNames: array[0..6] of string = ('A3', 'A4', 'A5', 'B4', 'B5', 'Letter', 'Legal');
   { names every expression knows }
   ReportSystemNames: array[0..7] of string = ('Page', 'TotalPages', 'Row', 'GroupRow', 'RowCount', 'Now', 'Today',
@@ -484,6 +615,9 @@ resourcestring
   SReportBadCondition = '"조건 => 속성:값" 모양이 아닙니다: %s';
   SReportBadLink = '"열=위 행의 열" 모양이 아닙니다: %s';
   SReportMargins = '여백이 용지보다 큽니다';
+  SReportTableEmpty = '표에 columns 와 rows 가 있어야 합니다';
+  SReportTableCells = '열보다 셀이 많습니다';
+  SReportTableRows = '행은 header, data, footer 차례로 둡니다';
 
 {$REGION 'helpers'}
 function CamelCase(const AText: string): string;
@@ -804,6 +938,8 @@ begin
     var Key := AObject.Names[I];
     { the kind, and what a class reads itself }
     if (Key = 'type') or (Key = 'items') or (Key = 'bands') or (Key.StartsWith('$')) or
+      ((Self is TReportTableItem) and ((Key = 'columns') or (Key = 'rows'))) or
+      ((Self is TReportTableRow) and (Key = 'cells')) or
       ((Self is TReportDocument) and ((Key = 'report') or (Key = 'styles') or (Key = 'parameters') or
       (Key = 'sampleData'))) then
       Continue;
@@ -994,6 +1130,563 @@ end;
 class function TReportCrossTabItem.TypeName: string;
 begin
   Result := 'crosstab';
+end;
+{$ENDREGION}
+
+{$REGION 'the table'}
+constructor TReportTableCell.Create;
+begin
+  inherited;
+  FConditions := TStringList.Create;
+  FVertAlign := vaMiddle;
+  FPadding := 0.8;
+  FLineSpacing := 1;
+  FColumnSpan := 1;
+  FRowSpan := 1;
+end;
+
+destructor TReportTableCell.Destroy;
+begin
+  FConditions.Free;
+  inherited;
+end;
+
+procedure TReportTableCell.SetConditions(AValue: TStrings);
+begin
+  FConditions.Assign(AValue);
+end;
+
+constructor TReportTableRow.Create;
+begin
+  inherited;
+  FCells := TObjectList<TReportTableCell>.Create;
+  FKind := rkData;
+  FHeight := 7;
+  FCanGrow := True;
+end;
+
+destructor TReportTableRow.Destroy;
+begin
+  FCells.Free;
+  inherited;
+end;
+
+function TReportTableRow.AddCell(const AText: string): TReportTableCell;
+begin
+  Result := TReportTableCell.Create;
+  Result.Text := AText;
+  FCells.Add(Result);
+end;
+
+procedure TReportTableRow.LoadFromJson(AObject: TJsonObject; const APlace: string; AIssues: TReportIssues);
+begin
+  inherited;
+  if not AObject.Contains('cells') then
+    Exit;
+  if AObject.Types['cells'] <> jdtArray then
+  begin
+    AIssues.Report(APlace + '.cells', SRes(@SReportBadValue, ['cells']));
+    Exit;
+  end;
+
+  var Sources := AObject.A['cells'];
+  for var I := 0 to Sources.Count - 1 do
+    if Sources.Types[I] = jdtObject then
+      AddCell.LoadFromJson(Sources.O[I], SysUtils.Format('%s.cells[%d]', [APlace, I]), AIssues)
+    else if Sources.Types[I] = jdtArray then
+      AIssues.Report(SysUtils.Format('%s.cells[%d]', [APlace, I]), SRes(@SReportBadValue, ['cells']))
+    else
+      { a text alone }
+      AddCell(Sources.S[I]);
+end;
+
+procedure TReportTableRow.SaveToJson(AObject: TJsonObject);
+begin
+  inherited;
+  if FCells.Count = 0 then
+    Exit;
+  var Target := AObject.A['cells'];
+  for var Cell in FCells do
+    Cell.SaveToJson(Target.AddObject);
+end;
+
+procedure TReportTableRow.Assign(ASource: TPersistent);
+begin
+  if ASource is TReportTableRow then
+    FCells.Clear;
+  inherited;
+end;
+
+constructor TReportTableItem.Create;
+begin
+  inherited;
+  FColumns := TList<Double>.Create;
+  FRows := TObjectList<TReportTableRow>.Create;
+  FFrame := [rsLeft, rsTop, rsRight, rsBottom];
+  FWidth := 90;
+  FHeight := 21;
+end;
+
+destructor TReportTableItem.Destroy;
+begin
+  FRows.Free;
+  FColumns.Free;
+  inherited;
+end;
+
+class function TReportTableItem.TypeName: string;
+begin
+  Result := 'table';
+end;
+
+procedure TReportTableItem.LoadFromJson(AObject: TJsonObject; const APlace: string; AIssues: TReportIssues);
+begin
+  inherited;
+
+  if AObject.Contains('columns') then
+    if AObject.Types['columns'] <> jdtArray then
+      AIssues.Report(APlace + '.columns', SRes(@SReportBadValue, ['columns']))
+    else
+      for var I := 0 to AObject.A['columns'].Count - 1 do
+      begin
+        var IsNumber := AObject.A['columns'].Types[I] in [jdtInt, jdtLong, jdtULong, jdtFloat];
+        var ColumnWidth: Double := if IsNumber then AObject.A['columns'].F[I] else 0;
+        if ColumnWidth <= 0 then
+        begin
+          AIssues.Report(SysUtils.Format('%s.columns[%d]', [APlace, I]), SRes(@SReportBadValue, ['columns']));
+          ColumnWidth := 20;
+        end;
+        FColumns.Add(ColumnWidth);
+      end;
+
+  if AObject.Contains('rows') then
+    if AObject.Types['rows'] <> jdtArray then
+      AIssues.Report(APlace + '.rows', SRes(@SReportBadValue, ['rows']))
+    else
+      for var I := 0 to AObject.A['rows'].Count - 1 do
+      begin
+        var RowPlace := SysUtils.Format('%s.rows[%d]', [APlace, I]);
+        if AObject.A['rows'].Types[I] = jdtObject then
+          AddRow(rkData).LoadFromJson(AObject.A['rows'].O[I], RowPlace, AIssues)
+        else
+          AIssues.Report(RowPlace, SRes(@SReportBadValue, ['rows']));
+      end;
+
+  { not said: what the columns and the rows add up to }
+  if not AObject.Contains('width') and (FColumns.Count > 0) then
+  begin
+    FWidth := 0;
+    for var ColumnWidth in FColumns do
+      FWidth := FWidth + ColumnWidth;
+  end;
+  if not AObject.Contains('height') and (FRows.Count > 0) then
+  begin
+    FHeight := 0;
+    for var Row in FRows do
+      FHeight := FHeight + Row.Height;
+  end;
+end;
+
+procedure TReportTableItem.SaveToJson(AObject: TJsonObject);
+begin
+  inherited;
+  { always: without them they would be the sums }
+  AObject.F['width'] := RoundTo(FWidth, -4);
+  AObject.F['height'] := RoundTo(FHeight, -4);
+  if FColumns.Count > 0 then
+  begin
+    var Target := AObject.A['columns'];
+    for var ColumnWidth in FColumns do
+      Target.Add(RoundTo(ColumnWidth, -4));
+  end;
+  if FRows.Count > 0 then
+  begin
+    var Target := AObject.A['rows'];
+    for var Row in FRows do
+      Row.SaveToJson(Target.AddObject);
+  end;
+end;
+
+procedure TReportTableItem.Assign(ASource: TPersistent);
+begin
+  if ASource is TReportTableItem then
+  begin
+    FColumns.Clear;
+    FRows.Clear;
+  end;
+  inherited;
+end;
+
+function TReportTableItem.AddRow(AKind: TReportRowKind; AHeight: Double): TReportTableRow;
+begin
+  Result := TReportTableRow.Create;
+  Result.Kind := AKind;
+  Result.Height := AHeight;
+  FRows.Add(Result);
+end;
+
+function TReportTableItem.Places(out AExtra: Integer): TArray<TReportCellPlace>;
+begin
+  AExtra := 0;
+  Result := nil;
+  var Taken: TArray<TArray<Boolean>>;
+  SetLength(Taken, FRows.Count, FColumns.Count);
+  var Found := TList<TReportCellPlace>.Create;
+  try
+    for var I := 0 to FRows.Count - 1 do
+    begin
+      { a merged cell ends where the kind of row does }
+      var BlockEnd := I;
+      while (BlockEnd < FRows.Count - 1) and (FRows[BlockEnd + 1].Kind = FRows[I].Kind) do
+        Inc(BlockEnd);
+
+      var Column := 0;
+      for var Cell in FRows[I].Cells do
+      begin
+        while (Column < FColumns.Count) and Taken[I, Column] do
+          Inc(Column);
+        if Column >= FColumns.Count then
+        begin
+          Inc(AExtra);
+          Continue;
+        end;
+
+        var Place: TReportCellPlace;
+        Place.Cell := Cell;
+        Place.Row := I;
+        Place.Column := Column;
+        Place.RowSpan := EnsureRange(Cell.RowSpan, 1, BlockEnd - I + 1);
+        Place.ColumnSpan := 1;
+        while (Place.ColumnSpan < Cell.ColumnSpan) and (Column + Place.ColumnSpan < FColumns.Count) and
+          not Taken[I, Column + Place.ColumnSpan] do
+          Inc(Place.ColumnSpan);
+        for var J := I to I + Place.RowSpan - 1 do
+          for var K := Column to Column + Place.ColumnSpan - 1 do
+            Taken[J, K] := True;
+        Found.Add(Place);
+        Inc(Column, Place.ColumnSpan);
+      end;
+    end;
+    Result := Found.ToArray;
+  finally
+    Found.Free;
+  end;
+end;
+
+function TReportTableItem.Places: TArray<TReportCellPlace>;
+begin
+  var Ignored: Integer;
+  Result := Places(Ignored);
+end;
+
+function TReportTableItem.PlaceOf(ACell: TReportTableCell; out APlace: TReportCellPlace): Boolean;
+begin
+  APlace := Default(TReportCellPlace);
+  for var Place in Places do
+    if Place.Cell = ACell then
+    begin
+      APlace := Place;
+      Exit(True);
+    end;
+  Result := False;
+end;
+
+{ the running sums of the shares, stretched to the whole }
+function EdgesOf(const AShares: TArray<Double>; AWhole: Double): TArray<Double>;
+begin
+  var Sum: Double := 0;
+  for var Share in AShares do
+    Sum := Sum + Max(Share, 0);
+  SetLength(Result, Length(AShares) + 1);
+  Result[0] := 0;
+  var Place: Double := 0;
+  for var I := 0 to High(AShares) do
+  begin
+    Place := Place + Max(AShares[I], 0);
+    Result[I + 1] := if Sum > 0 then AWhole * Place / Sum else AWhole * (I + 1) / Length(AShares);
+  end;
+end;
+
+function TReportTableItem.ColumnEdges: TArray<Double>;
+begin
+  Result := EdgesOf(FColumns.ToArray, FWidth);
+end;
+
+function TReportTableItem.RowEdges: TArray<Double>;
+begin
+  var Heights: TArray<Double>;
+  SetLength(Heights, FRows.Count);
+  for var I := 0 to High(Heights) do
+    Heights[I] := FRows[I].Height;
+  Result := EdgesOf(Heights, FHeight);
+end;
+
+function TReportTableItem.CellAt(ALeft, ATop: Double): TReportTableCell;
+begin
+  Result := nil;
+  var Across := ColumnEdges;
+  var Down := RowEdges;
+  for var Place in Places do
+    if (ALeft >= Across[Place.Column]) and (ALeft < Across[Place.Column + Place.ColumnSpan]) and
+      (ATop >= Down[Place.Row]) and (ATop < Down[Place.Row + Place.RowSpan]) then
+      Exit(Place.Cell);
+end;
+
+{ the cells to where APlaces has them, what is free filled; a cell that is not in it goes }
+procedure TReportTableItem.Rebuild(const APlaces: TArray<TReportCellPlace>);
+begin
+  var Grid: TArray<TArray<Integer>>;
+  SetLength(Grid, FRows.Count, FColumns.Count);
+  for var I := 0 to High(APlaces) do
+    for var J := APlaces[I].Row to APlaces[I].Row + APlaces[I].RowSpan - 1 do
+      for var K := APlaces[I].Column to APlaces[I].Column + APlaces[I].ColumnSpan - 1 do
+        Grid[J, K] := I + 1;
+
+  var Kept := TList<TReportTableCell>.Create;
+  try
+    for var Place in APlaces do
+      Kept.Add(Place.Cell);
+    for var Row in FRows do
+      for var I := Row.Cells.Count - 1 downto 0 do
+        if Kept.Contains(Row.Cells[I]) then
+          Row.Cells.Extract(Row.Cells[I])
+        else
+          Row.Cells.Delete(I);
+  finally
+    Kept.Free;
+  end;
+
+  for var I := 0 to FRows.Count - 1 do
+    for var J := 0 to FColumns.Count - 1 do
+      if Grid[I, J] = 0 then
+        FRows[I].AddCell
+      else
+      begin
+        var Place := APlaces[Grid[I, J] - 1];
+        if (Place.Row <> I) or (Place.Column <> J) then
+          Continue;
+        Place.Cell.RowSpan := Place.RowSpan;
+        Place.Cell.ColumnSpan := Place.ColumnSpan;
+        FRows[I].Cells.Add(Place.Cell);
+      end;
+end;
+
+procedure TReportTableItem.SetFields(const ATable: string; const AFields: TArray<string>; ANumbers: TArray<Boolean>);
+begin
+  FTable := ATable;
+  FColumns.Clear;
+  FRows.Clear;
+  if AFields = nil then
+    Exit;
+
+  var Header := AddRow(rkHeader);
+  Header.Bold := True;
+  Header.Fill := '#EEEEEE';
+  var Body := AddRow(rkData);
+  for var I := 0 to High(AFields) do
+  begin
+    FColumns.Add(RoundTo(FWidth / Length(AFields), -2));
+    Header.AddCell(AFields[I].Trim(['{', '}'])).HorzAlign := haCenter;
+    var Cell := Body.AddCell('[' + AFields[I] + ']');
+    if (I <= High(ANumbers)) and ANumbers[I] then
+    begin
+      Cell.HorzAlign := haRight;
+      Cell.Format := '#,##0.##';
+    end;
+  end;
+  FHeight := Header.Height + Body.Height;
+end;
+
+function TReportTableItem.MergeCells(AOne, AOther: TReportTableCell): TReportTableCell;
+begin
+  Result := nil;
+  var First, Last: TReportCellPlace;
+  if not PlaceOf(AOne, First) or not PlaceOf(AOther, Last) then
+    Exit;
+
+  var Top := Min(First.Row, Last.Row);
+  var Left := Min(First.Column, Last.Column);
+  var Bottom := Max(First.Row + First.RowSpan, Last.Row + Last.RowSpan);
+  var Right := Max(First.Column + First.ColumnSpan, Last.Column + Last.ColumnSpan);
+  var All := Places;
+  { a merged cell that sticks out takes the rectangle with it }
+  var Grown: Boolean;
+  repeat
+    Grown := False;
+    for var Place in All do
+      if (Place.Row < Bottom) and (Place.Row + Place.RowSpan > Top) and (Place.Column < Right) and
+        (Place.Column + Place.ColumnSpan > Left) and ((Place.Row < Top) or (Place.Column < Left) or
+        (Place.Row + Place.RowSpan > Bottom) or (Place.Column + Place.ColumnSpan > Right)) then
+      begin
+        Top := Min(Top, Place.Row);
+        Left := Min(Left, Place.Column);
+        Bottom := Max(Bottom, Place.Row + Place.RowSpan);
+        Right := Max(Right, Place.Column + Place.ColumnSpan);
+        Grown := True;
+      end;
+  until not Grown;
+  for var I := Top to Bottom - 1 do
+    if FRows[I].Kind <> FRows[Top].Kind then
+      Exit;
+
+  var Kept: TArray<TReportCellPlace>;
+  for var Place in All do
+  begin
+    var Inside := (Place.Row >= Top) and (Place.Row < Bottom) and (Place.Column >= Left) and (Place.Column < Right);
+    if not Inside then
+      Kept := Kept + [Place]
+    else if Result = nil then
+    begin
+      Result := Place.Cell;
+      var Whole := Place;
+      Whole.Row := Top;
+      Whole.Column := Left;
+      Whole.RowSpan := Bottom - Top;
+      Whole.ColumnSpan := Right - Left;
+      Kept := Kept + [Whole];
+    end
+    else if Result.Text = '' then
+      { the first one that says something }
+      Result.Text := Place.Cell.Text;
+  end;
+  Rebuild(Kept);
+end;
+
+procedure TReportTableItem.SplitCell(ACell: TReportTableCell);
+begin
+  var All := Places;
+  for var I := 0 to High(All) do
+    if All[I].Cell = ACell then
+    begin
+      All[I].RowSpan := 1;
+      All[I].ColumnSpan := 1;
+    end;
+  Rebuild(All);
+end;
+
+procedure TReportTableItem.InsertRow(APosition: Integer);
+begin
+  var All := Places;
+  { like the one it goes before, or after at the end }
+  var Model := if FRows.Count = 0 then nil else FRows[Min(APosition, FRows.Count - 1)];
+  var Row := TReportTableRow.Create;
+  if Model <> nil then
+  begin
+    Row.Assign(Model);
+    Row.Cells.Clear;
+    FHeight := FHeight + RowEdges[Min(APosition, FRows.Count - 1) + 1] - RowEdges[Min(APosition, FRows.Count - 1)];
+  end;
+  FRows.Insert(APosition, Row);
+  for var I := 0 to High(All) do
+    if All[I].Row >= APosition then
+      Inc(All[I].Row)
+    else if All[I].Row + All[I].RowSpan > APosition then
+      Inc(All[I].RowSpan);
+  Rebuild(All);
+end;
+
+procedure TReportTableItem.DeleteRow(APosition: Integer);
+begin
+  if FRows.Count <= 1 then
+    Exit;
+  var Kept: TArray<TReportCellPlace>;
+  for var Place in Places do
+  begin
+    var Moved := Place;
+    if (Place.Row <= APosition) and (Place.Row + Place.RowSpan > APosition) then
+      Dec(Moved.RowSpan)
+    else if Place.Row > APosition then
+      Dec(Moved.Row);
+    if Moved.RowSpan = 0 then
+      Continue;
+    Kept := Kept + [Moved];
+    if Place.Row = APosition then
+    begin
+      { goes on below: its cell must not go with the row }
+      FRows[APosition].Cells.Extract(Place.Cell);
+      FRows[APosition + 1].Cells.Add(Place.Cell);
+    end;
+  end;
+  var Edges := RowEdges;
+  FHeight := FHeight - (Edges[APosition + 1] - Edges[APosition]);
+  FRows.Delete(APosition);
+  Rebuild(Kept);
+end;
+
+procedure TReportTableItem.InsertColumn(APosition: Integer);
+begin
+  var All := Places;
+  { half of the neighbour: the table stays as wide as it is }
+  var Neighbour := Min(APosition, FColumns.Count - 1);
+  if Neighbour < 0 then
+    FColumns.Add(20)
+  else
+  begin
+    var Half := FColumns[Neighbour] / 2;
+    FColumns[Neighbour] := Half;
+    FColumns.Insert(APosition, Half);
+  end;
+  for var I := 0 to High(All) do
+    if All[I].Column >= APosition then
+      Inc(All[I].Column)
+    else if All[I].Column + All[I].ColumnSpan > APosition then
+      Inc(All[I].ColumnSpan);
+  Rebuild(All);
+end;
+
+procedure TReportTableItem.DeleteColumn(APosition: Integer);
+begin
+  if FColumns.Count <= 1 then
+    Exit;
+  var Kept: TArray<TReportCellPlace>;
+  for var Place in Places do
+  begin
+    var Moved := Place;
+    if (Place.Column <= APosition) and (Place.Column + Place.ColumnSpan > APosition) then
+      Dec(Moved.ColumnSpan)
+    else if Place.Column > APosition then
+      Dec(Moved.Column);
+    if Moved.ColumnSpan > 0 then
+      Kept := Kept + [Moved];
+  end;
+  var Edges := ColumnEdges;
+  FWidth := FWidth - (Edges[APosition + 1] - Edges[APosition]);
+  FColumns.Delete(APosition);
+  Rebuild(Kept);
+end;
+
+procedure TReportTableItem.MoveColumnEdge(APosition: Integer; ADelta: Double);
+const
+  Least = 1;
+begin
+  var Edges := ColumnEdges;
+  if (APosition < 1) or (APosition >= FColumns.Count) then
+    Exit;
+  ADelta := EnsureRange(ADelta, Least - (Edges[APosition] - Edges[APosition - 1]),
+    Edges[APosition + 1] - Edges[APosition] - Least);
+  { in millimetres from here on }
+  for var I := 0 to FColumns.Count - 1 do
+    FColumns[I] := RoundTo(Edges[I + 1] - Edges[I], -2);
+  FColumns[APosition - 1] := RoundTo(FColumns[APosition - 1] + ADelta, -2);
+  FColumns[APosition] := RoundTo(FColumns[APosition] - ADelta, -2);
+end;
+
+procedure TReportTableItem.MoveRowEdge(APosition: Integer; ADelta: Double);
+const
+  Least = 1;
+begin
+  if (APosition < 0) or (APosition >= FRows.Count) then
+    Exit;
+  var Edges := RowEdges;
+  FHeight := 0;
+  for var I := 0 to FRows.Count - 1 do
+  begin
+    var RowHeight := Edges[I + 1] - Edges[I];
+    if I = APosition then
+      RowHeight := Max(RowHeight + ADelta, Least);
+    FRows[I].Height := RoundTo(RowHeight, -2);
+    FHeight := FHeight + FRows[I].Height;
+  end;
 end;
 {$ENDREGION}
 
@@ -1472,6 +2165,79 @@ procedure TReportDocument.CheckBands(ABands: TObjectList<TReportBand>; const APl
       AIssues.Report(APlaceOf, SRes(@SReportBadColor, [AText]));
   end;
 
+  procedure CheckColors(ALook: TReportStyle; const APlaceOf: string);
+  begin
+    CheckColor(ALook.Color, APlaceOf + '.color');
+    CheckColor(ALook.Fill, APlaceOf + '.fill');
+    CheckColor(ALook.FrameColor, APlaceOf + '.frameColor');
+  end;
+
+  procedure CheckStyleName(const AStyleName, APlaceOf: string);
+  begin
+    if (AStyleName <> '') and (FindStyle(AStyleName) = nil) then
+      AIssues.Report(APlaceOf + '.style', SRes(@SReportUnknownStyle, [AStyleName]));
+  end;
+
+  procedure CheckLink(const ALink, APlaceOf: string);
+  begin
+    if ALink <> '' then
+      for var Pair in ALink.Split([',']) do
+        if Length(Pair.Split(['='])) <> 2 then
+          AIssues.Report(APlaceOf + '.link', SRes(@SReportBadLink, [Pair]));
+  end;
+
+  procedure CheckConditions(AConditions: TStrings; const APlaceOf: string);
+  begin
+    for var I := 0 to AConditions.Count - 1 do
+    begin
+      var ConditionPlace := SysUtils.Format('%s.conditions[%d]', [APlaceOf, I]);
+      var Condition: string;
+      var Look := TReportStyle.Create;
+      try
+        if SplitReportCondition(AConditions[I], Condition, Look) then
+          CheckExpression(Condition, ConditionPlace)
+        else
+          AIssues.Report(ConditionPlace, SRes(@SReportBadCondition, [AConditions[I]]));
+      finally
+        Look.Free;
+      end;
+    end;
+  end;
+
+  procedure CheckTable(ATable: TReportTableItem; const APlaceOf: string);
+  begin
+    if (ATable.Columns.Count = 0) or (ATable.Rows.Count = 0) then
+      AIssues.Report(APlaceOf, SRes(@SReportTableEmpty));
+    var Extra: Integer;
+    ATable.Places(Extra);
+    if Extra > 0 then
+      AIssues.Report(APlaceOf + '.rows', SRes(@SReportTableCells));
+    if (ATable.Table <> '') and (AData <> nil) and (AData.FindTable(ATable.Table) = nil) then
+      AIssues.Report(APlaceOf + '.table', SRes(@SReportUnknownTable, [ATable.Table]));
+    CheckExpression(ATable.Filter, APlaceOf + '.filter');
+    CheckLink(ATable.Link, APlaceOf);
+    CheckColor(ATable.AlternateFill, APlaceOf + '.alternateFill');
+
+    for var I := 0 to ATable.Rows.Count - 1 do
+    begin
+      var Row := ATable.Rows[I];
+      var RowPlace := SysUtils.Format('%s.rows[%d]', [APlaceOf, I]);
+      if (I > 0) and (Row.Kind < ATable.Rows[I - 1].Kind) then
+        AIssues.Report(RowPlace + '.kind', SRes(@SReportTableRows));
+      CheckColors(Row, RowPlace);
+      CheckExpression(Row.VisibleIf, RowPlace + '.visibleIf');
+      for var J := 0 to Row.Cells.Count - 1 do
+      begin
+        var Cell := Row.Cells[J];
+        var CellPlace := SysUtils.Format('%s.cells[%d]', [RowPlace, J]);
+        CheckColors(Cell, CellPlace);
+        CheckText(Cell.Text, CellPlace + '.text');
+        CheckStyleName(Cell.Style, CellPlace);
+        CheckConditions(Cell.Conditions, CellPlace);
+      end;
+    end;
+  end;
+
 begin
   var Room := ContentWidth;
   for var I := 0 to ABands.Count - 1 do
@@ -1503,10 +2269,7 @@ begin
       if not Found then
         AIssues.Report(Place + '.group', SRes(@SReportNoGroup));
     end;
-    if Band.Link <> '' then
-      for var Pair in Band.Link.Split([',']) do
-        if Length(Pair.Split(['='])) <> 2 then
-          AIssues.Report(Place + '.link', SRes(@SReportBadLink, [Pair]));
+    CheckLink(Band.Link, Place);
 
     CheckExpression(Band.Expression, Place + '.expression');
     CheckExpression(Band.VisibleIf, Place + '.visibleIf');
@@ -1521,9 +2284,7 @@ begin
       var Item := Band.Items[J];
       var ItemPlace := SysUtils.Format('%s.items[%d]', [Place, J]);
       CheckExpression(Item.VisibleIf, ItemPlace + '.visibleIf');
-      CheckColor(Item.Color, ItemPlace + '.color');
-      CheckColor(Item.Fill, ItemPlace + '.fill');
-      CheckColor(Item.FrameColor, ItemPlace + '.frameColor');
+      CheckColors(Item, ItemPlace);
       if (Band.Kind <> rbBackground) and ((Item.Left < -0.01) or (Item.Left + Item.Width > BandRoom + 0.01)) then
         AIssues.Report(ItemPlace, SRes(@SReportOutside), True);
 
@@ -1531,22 +2292,8 @@ begin
       begin
         var TextItem := TReportTextItem(Item);
         CheckText(TextItem.Text, ItemPlace + '.text');
-        if (TextItem.Style <> '') and (FindStyle(TextItem.Style) = nil) then
-          AIssues.Report(ItemPlace + '.style', SRes(@SReportUnknownStyle, [TextItem.Style]));
-        for var K := 0 to TextItem.Conditions.Count - 1 do
-        begin
-          var ConditionPlace := SysUtils.Format('%s.conditions[%d]', [ItemPlace, K]);
-          var Condition: string;
-          var Look := TReportStyle.Create;
-          try
-            if SplitReportCondition(TextItem.Conditions[K], Condition, Look) then
-              CheckExpression(Condition, ConditionPlace)
-            else
-              AIssues.Report(ConditionPlace, SRes(@SReportBadCondition, [TextItem.Conditions[K]]));
-          finally
-            Look.Free;
-          end;
-        end;
+        CheckStyleName(TextItem.Style, ItemPlace);
+        CheckConditions(TextItem.Conditions, ItemPlace);
       end
       else if Item is TReportBarcodeItem then
         CheckText(TReportBarcodeItem(Item).Text, ItemPlace + '.text')
@@ -1565,7 +2312,9 @@ begin
           CheckExpression(Field, ItemPlace + '.columnFields');
         CheckExpression(CrossTab.Value, ItemPlace + '.value');
         CheckExpression(CrossTab.Filter, ItemPlace + '.filter');
-      end;
+      end
+      else if Item is TReportTableItem then
+        CheckTable(TReportTableItem(Item), ItemPlace);
     end;
 
     CheckBands(Band.Bands, Place, AData, AIssues);
@@ -1614,7 +2363,7 @@ end;
 {$ENDREGION}
 
 var
-  ReportingModelResStrings: array[0..18] of TResStringItem;
+  ReportingModelResStrings: array[0..21] of TResStringItem;
 
 initialization
   ReportingModelResStrings[0].Res := @SReportUnknownProperty; ReportingModelResStrings[0].Name := 'SReportUnknownProperty';
@@ -1636,6 +2385,9 @@ initialization
   ReportingModelResStrings[16].Res := @SReportBadCondition; ReportingModelResStrings[16].Name := 'SReportBadCondition';
   ReportingModelResStrings[17].Res := @SReportBadLink; ReportingModelResStrings[17].Name := 'SReportBadLink';
   ReportingModelResStrings[18].Res := @SReportMargins; ReportingModelResStrings[18].Name := 'SReportMargins';
+  ReportingModelResStrings[19].Res := @SReportTableEmpty; ReportingModelResStrings[19].Name := 'SReportTableEmpty';
+  ReportingModelResStrings[20].Res := @SReportTableCells; ReportingModelResStrings[20].Name := 'SReportTableCells';
+  ReportingModelResStrings[21].Res := @SReportTableRows; ReportingModelResStrings[21].Name := 'SReportTableRows';
   RegisterLangStrings('Reporting.Model', ReportingModelResStrings);
 
 finalization

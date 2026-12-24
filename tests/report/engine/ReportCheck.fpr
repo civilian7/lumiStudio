@@ -23,7 +23,9 @@ uses
   Reporting.Fonts,
   Reporting.Pages,
   Reporting.Engine,
-  Reporting.Pdf;
+  Reporting.PdfCrypt,
+  Reporting.Pdf,
+  Reporting.Excel;
 {$ENDREGION}
 
 var
@@ -508,6 +510,261 @@ begin
 end;
 {$ENDREGION}
 
+{$REGION 'the table'}
+{ the cells of a page: text@left,top,width,height }
+function CellsOf(APage: TReportPage): string;
+begin
+  Result := '';
+  for var Mark in APage.Marks do
+    if Mark.Kind = rmCell then
+      Result := Result + (if Result = '' then '' else ' ') + Format('%s@%g,%g,%g,%g', [Mark.Cell[0].Text,
+        RoundTo(Mark.Bounds.Left, -2), RoundTo(Mark.Bounds.Top, -2), RoundTo(Mark.Bounds.Width, -2),
+        RoundTo(Mark.Bounds.Height, -2)]);
+end;
+
+{ every edge of every cell is drawn, wherever a page cut it }
+function FramesClosed(APages: TReportPages): Boolean;
+begin
+  Result := True;
+  for var Page in APages.Pages do
+    for var Mark in Page.Marks do
+      if Mark.Kind = rmCell then
+      begin
+        var Sides := 0;
+        for var Line in Page.Marks do
+          if (Line.Kind = rmLine) and SameValue(Line.Bounds.Width, Mark.Bounds.Width, 0.001) and
+            SameValue(Line.Bounds.Left, Mark.Bounds.Left, 0.001) and
+            (SameValue(Line.Bounds.Top, Mark.Bounds.Top, 0.001) or
+            SameValue(Line.Bounds.Top, Mark.Bounds.Bottom, 0.001)) then
+            Inc(Sides);
+        Result := Result and (Sides >= 2);
+      end;
+end;
+
+procedure CheckTable;
+const
+  Data = '{''t'':[{''d'':''가'',''m'':1,''a'':10},{''d'':''가'',''m'':1,''a'':20},{''d'':''가'',''m'':2,''a'':30},' +
+    '{''d'':''나'',''m'':2,''a'':40}]}';
+begin
+  { merged cells as in HTML; shares of the width }
+  var Pages := Run(Paper(10, '{''type'':''title'',''height'':40,''items'':[{''type'':''table'',''left'':0,''top'':0,' +
+    '''width'':90,''height'':30,''columns'':[1,1,1],''rows'':[' +
+    '{''height'':10,''cells'':[{''text'':''A'',''rowSpan'':2},{''text'':''B'',''columnSpan'':2}]},' +
+    '{''height'':10,''cells'':[''C'',''D'']},{''height'':10,''cells'':[''E'',''F'',''[1 + 2]'']}]}]}'), '{}');
+  try
+    CheckText('merged cells', CellsOf(Pages[0]), 'A@10,10,30,20 B@40,10,60,10 C@40,20,30,10 D@70,20,30,10 ' +
+      'E@10,30,30,10 F@40,30,30,10 3@70,30,30,10');
+    Check('frames', FramesClosed(Pages));
+    Check('a number stays one', Pages[0].Marks.Last.Cell[0].Value = 3);
+  finally
+    Pages.Free;
+  end;
+
+  { rows of data, the same ones merged: the month within its department }
+  var Rows := '[{''kind'':''header'',''cells'':[''D'',''M'',''A'']},' +
+    '{''cells'':[{''text'':''[d]'',''mergeSame'':true},{''text'':''[m]'',''mergeSame'':true},''[a]'']},' +
+    '{''kind'':''footer'',''cells'':[{''text'':''합계 [Count(a)]'',''columnSpan'':2},''[SUM(a)]'']}]';
+  Pages := Run(Paper(10, '{''type'':''title'',''height'':21,''items'':[{''type'':''table'',''table'':''t'',' +
+    '''columns'':[20,20,20],''rows'':' + Rows + '}]},{''type'':''summary'',''height'':10,' + Row(['끝']) + '}'), Data);
+  try
+    CheckText('data rows', CellsOf(Pages[0]), 'D@10,10,20,7 M@30,10,20,7 A@50,10,20,7 가@10,17,20,21 1@30,17,20,14 ' +
+      '10@50,17,20,7 20@50,24,20,7 2@30,31,20,7 30@50,31,20,7 나@10,38,20,7 2@30,38,20,7 40@50,38,20,7 ' +
+      '합계 4@10,45,40,7 100@50,45,20,7 끝@10,52,20,6');
+  finally
+    Pages.Free;
+  end;
+
+  { a title over two pages: the second has one header, the first none }
+  Pages := Run(Paper(4, '{''type'':''title'',''height'':21,''items'':[{''type'':''table'',''table'':''t'',' +
+    '''columns'':[20,20,20],''minRows'':6,''rows'':' + Rows + '}]},{''type'':''pageHeader'',''height'':6,' + Row(['H']) +
+    '}'), Data);
+  try
+    CheckText('a title over pages: no header on the first', IntToStr(Pos('H@', CellsOf(Pages[0]))), '0');
+    CheckText('one on the second', IntToStr(Length(CellsOf(Pages[1]).Split(['H@'])) - 1), '1');
+    CheckText('two pages', IntToStr(Pages.Count), '2');
+  finally
+    Pages.Free;
+  end;
+
+  { over pages: 40 mm hold the header and four rows; a merged cell says its text on both }
+  Pages := Run(Paper(4, '{''type'':''title'',''height'':21,''items'':[{''type'':''table'',''table'':''t'',' +
+    '''columns'':[20,20,20],''minRows'':6,''rows'':' + Rows + '}]}'), Data.Replace('''나''', '''가'''));
+  try
+    CheckText('first page', CellsOf(Pages[0]), 'D@10,10,20,7 M@30,10,20,7 A@50,10,20,7 가@10,17,20,28 1@30,17,20,14 ' +
+      '10@50,17,20,7 20@50,24,20,7 2@30,31,20,14 30@50,31,20,7 40@50,38,20,7');
+    CheckText('second page', CellsOf(Pages[1]), 'D@10,10,20,7 M@30,10,20,7 A@50,10,20,7 @10,17,20,7 @30,17,20,7 ' +
+      '@50,17,20,7 @10,24,20,7 @30,24,20,7 @50,24,20,7 합계 4@10,31,40,7 100@50,31,20,7');
+    Check('the header is marked as repeated', (Pages[1].Marks[0].Role = mrRepeated) and
+      (Pages[1].Marks.Last.Role = mrContent) and (Pages[0].Marks[0].Role = mrContent));
+    Check('frames over pages', FramesClosed(Pages));
+  finally
+    Pages.Free;
+  end;
+  Pages := Run(Paper(2, '{''type'':''title'',''height'':21,''items'':[{''type'':''table'',''table'':''t'',' +
+    '''columns'':[20,20,20],''rows'':' + Rows + '}]}'), Data);
+  try
+    CheckText('a merged cell on two pages', Pages.ToText.Replace(#9, ' ').Replace(#10, '/').Replace(#12, '|'),
+      'D M A/가 1 10|D M A/가 1 20|D M A/가 2 30|D M A/나 2 40|D M A/합계 4 100');
+    Check('frames of the parts', FramesClosed(Pages));
+  finally
+    Pages.Free;
+  end;
+
+  { a row that grows, one that is hidden, and what is under the table }
+  Pages := Run(Paper(12, '{''type'':''title'',''height'':30,''items'':[{''type'':''table'',''columns'':[20,40],' +
+    '''rows'':[{''cells'':[''가나다라 마바사아 자차카타 파하 가나다라'',''x'']},{''visibleIf'':''1 = 2'',' +
+    '''cells'':[''숨김'',''y'']},{''cells'':[''z'','''']}]},{''type'':''text'',''top'':24,''text'':''아래''}]}'), '{}');
+  try
+    var Lines := 0;
+    var LineHeight, UnderTop, LastTop: Double := 0;
+    for var Mark in Pages[0].Marks do
+    begin
+      if (Mark.Kind = rmText) and (Mark.Bounds.Left < 20) and not (Mark.Text = 'z') and not (Mark.Text = '아래') then
+      begin
+        Inc(Lines);
+        LineHeight := Mark.Bounds.Height;
+      end;
+      if (Mark.Kind = rmCell) and (Mark.Cell[0].Text = '아래') then
+        UnderTop := Mark.Bounds.Top;
+      if (Mark.Kind = rmCell) and (Mark.Cell[0].Text = 'z') then
+        LastTop := Mark.Bounds.Top;
+    end;
+    var Grown := Lines * LineHeight + 1.6;
+    Check('a row grows, one is hidden', (Lines >= 3) and SameValue(LastTop, 10 + Grown, 0.05) and
+      SameValue(UnderTop, 10 + Grown + 7 + 3, 0.05) and (Pos('숨김', Pages.ToText) = 0),
+      Format('%d lines, %.2f %.2f for %.2f', [Lines, LastTop, UnderTop, Grown]));
+  finally
+    Pages.Free;
+  end;
+
+  { a row higher than the paper: every line once }
+  var Long := '';
+  for var I := 1 to 60 do
+    Long := Long + (if I = 1 then '' else '\n') + IntToStr(1000 + I);
+  Pages := Run(Paper(10, '{''type'':''title'',''height'':7,''items'':[{''type'':''table'',''columns'':[20,20],''rows'':[' +
+    '{''cells'':[''' + Long + ''',''옆'']}]}]}'), '{}');
+  try
+    var Problem := '';
+    var Position := 0;
+    for var I := 1001 to 1060 do
+    begin
+      var Found := Pos(IntToStr(I), Pages.ToText);
+      if Found <= Position then
+        Problem := IntToStr(I);
+      Position := Found;
+    end;
+    Check('a row over pages', (Problem = '') and (Pages.Count >= 3) and FramesClosed(Pages),
+      Problem + Format(' on %d pages', [Pages.Count]));
+  finally
+    Pages.Free;
+  end;
+
+  { the rows below the row of the band }
+  CheckText('a table on a row', TextOf(Paper(20, '{''type'':''data'',''table'':''o'',''height'':14,''items'':[' +
+    '{''type'':''table'',''table'':''o.i'',''columns'':[20,20,20],''rows'':[{''cells'':[''[n]'',''[Row]'',''[q]'']},' +
+    '{''kind'':''footer'',''cells'':['''','''',''[SUM(q)]'']}]}]}'),
+    '{''o'':[{''n'':''A'',''i'':[{''q'':1},{''q'':2}]},{''n'':''B'',''i'':[{''q'':5}]}]}'),
+    'A'#9'1'#9'1'#10'A'#9'2'#9'2'#10'3'#10'B'#9'1'#9'5'#10'5');
+
+  { many rows }
+  var Json := '';
+  for var I := 1 to 3000 do
+    Json := Json + (if I = 1 then '' else ',') + Format('{''d'':%d,''m'':%d,''a'':%d}', [I div 100, I div 7, I]);
+  var Started := GetTickCount64;
+  Pages := Run('{''report'':1,''bands'':[{''type'':''title'',''height'':21,''items'':[{''type'':''table'',''table'':''t'',' +
+    '''columns'':[20,20,20],''rows'':' + Rows + '}]}]}', '{''t'':[' + Json + ']}');
+  try
+    WriteLn('     a table of 3000 rows: ', GetTickCount64 - Started, ' ms, ', Pages.Count, ' pages');
+    Check('3000 rows', (Pos('4501500', Pages.ToText) > 0) and FramesClosed(Pages));
+  finally
+    Pages.Free;
+  end;
+end;
+
+{ the edits of the grid, and what the file keeps }
+procedure CheckTableEdits;
+
+  function Grid(ATable: TReportTableItem): string;
+  begin
+    Result := '';
+    for var Place in ATable.Places do
+      Result := Result + Format('%s%d%d', [Place.Cell.Text, Place.Row, Place.Column]) +
+        (if (Place.RowSpan > 1) or (Place.ColumnSpan > 1) then Format('+%d%d', [Place.RowSpan, Place.ColumnSpan]) else '')
+        + ' ';
+    Result := Trim(Result);
+  end;
+
+begin
+  var Table := TReportTableItem.Create;
+  var Copied := TReportTableItem.Create;
+  var Document := TReportDocument.Create;
+  var Issues := TReportIssues.Create;
+  try
+    Table.Width := 60;
+    Table.Height := 30;
+    for var I := 0 to 2 do
+    begin
+      Table.Columns.Add(20);
+      Table.AddRow(rkData, 10);
+      for var J := 0 to 2 do
+        Table.Rows[I].AddCell(Char(Ord('a') + I * 3 + J));
+    end;
+
+    var Merged := Table.MergeCells(Table.Rows[1].Cells[1], Table.Rows[0].Cells[0]);
+    CheckText('merge', Grid(Table), 'a00+22 c02 f12 g20 h21 i22');
+    Table.MergeCells(Merged, Table.Rows[0].Cells[1]);
+    CheckText('merge with a merged one', Grid(Table), 'a00+23 g20 h21 i22');
+    Table.InsertRow(1);
+    CheckText('a row inside it', Grid(Table), 'a00+33 g30 h31 i32');
+    Check('the table grows', SameValue(Table.Height, 40) and (Table.Rows.Count = 4));
+    Table.DeleteRow(0);
+    CheckText('its first row goes', Grid(Table), 'a00+23 g20 h21 i22');
+    Table.InsertColumn(1);
+    CheckText('a column inside it', Grid(Table), 'a00+24 g20 21 h22 i23');
+    Check('as wide as before', SameValue(Table.Width, 60) and SameValue(Table.ColumnEdges[4], 60));
+    Table.DeleteColumn(1);
+    Table.SplitCell(Table.Rows[0].Cells[0]);
+    CheckText('split', Grid(Table), 'a00 01 02 10 11 12 g20 h21 i22');
+    Table.Rows[0].Kind := rkHeader;
+    Check('not over kinds', Table.MergeCells(Table.Rows[0].Cells[0], Table.Rows[1].Cells[0]) = nil);
+
+    Table.MoveColumnEdge(1, 5);
+    Check('a border moved', SameValue(Table.ColumnEdges[1], Table.Columns[0]) and SameValue(Table.ColumnEdges[3],
+      Table.Width, 0.02));
+    Table.MoveColumnEdge(1, 500);
+    Check('not past the next', Table.Columns[1] >= 0.99, FloatToStr(Table.Columns[1]));
+    Table.MoveRowEdge(1, 4);
+    Check('a row pulled', SameValue(Table.Height, 34) and SameValue(Table.Rows[1].Height, 14));
+    Check('the cell under a point', Table.CellAt(1, Table.Height - 1) = Table.Rows[2].Cells[0]);
+
+    Table.Rows[2].Cells[1].Conditions.Add('1 = 1 => bold:true');
+    Table.Rows[2].Cells[1].MergeSame := True;
+    Copied.Assign(Table);
+    CheckText('copied', Grid(Copied), Grid(Table));
+    Check('all of it', Copied.Rows[2].Cells[1].MergeSame and (Copied.Rows[2].Cells[1].Conditions.Count = 1) and
+      (Copied.Rows[0].Kind = rkHeader) and SameValue(Copied.Height, 34));
+
+    Table.SetFields('t', ['d', '{납품 일자}'], [False, True]);
+    CheckText('from fields', Grid(Table), 'd00 납품 일자01 [d]10 [{납품 일자}]11');
+    Check('numbers to the right', (Table.Rows[1].Cells[1].HorzAlign = haRight) and (Table.Rows[0].Kind = rkHeader) and
+      (Table.Table = 't'));
+
+    Document.LoadFromText('{"report":1,"bands":[{"type":"title","items":[{"type":"table"},{"type":"table",' +
+      '"columns":[10,"x"],"rows":[{"kind":"footer","cells":["a","b","c"]},{"kind":"header","cells":[{"text":"[1 +]"' +
+      ',"style":"none","color":"red"}],"high":3}]}]}]}', Issues);
+    Document.Validate(Issues);
+    Check('mistakes of a table named', (Issues.Count = 8) and (Pos('items[1].columns[1]', Issues.ToText) > 0) and
+      (Pos('items[1].rows[1].cells[0].text', Issues.ToText) > 0) and (Pos('rows[1].high', Issues.ToText) > 0),
+      Issues.ToText);
+  finally
+    Issues.Free;
+    Document.Free;
+    Copied.Free;
+    Table.Free;
+  end;
+end;
+{$ENDREGION}
+
 {$REGION 'template'}
 procedure CheckTemplate;
 begin
@@ -675,6 +932,17 @@ begin
     if OutputFolder <> '' then
     begin
       TReportPdf.SaveToFile(Pages, TPath.Combine(OutputFolder, 'ledger.pdf'));
+      TReportExcel.SaveToFile(Pages, TPath.Combine(OutputFolder, 'ledger.xlsx'));
+      { opened with "열기 1", nothing allowed; opened by anyone, no copying }
+      var Protection := TReportPdfProtection.WithPassword('열기 1');
+      Protection.OwnerPassword := 'owner';
+      Protection.AllowPrint := False;
+      Protection.AllowCopy := False;
+      Protection.AllowModify := False;
+      TReportPdf.SaveToFile(Pages, TPath.Combine(OutputFolder, 'ledger-locked.pdf'), Protection);
+      Protection := TReportPdfProtection.None;
+      Protection.AllowCopy := False;
+      TReportPdf.SaveToFile(Pages, TPath.Combine(OutputFolder, 'ledger-nocopy.pdf'), Protection);
       TFile.WriteAllText(TPath.Combine(OutputFolder, 'ledger.txt'), Pages.ToText, TEncoding.UTF8);
     end;
   finally
@@ -684,6 +952,47 @@ begin
 end;
 {$ENDREGION}
 
+{ read back by check_xlsx.py }
+procedure CheckExcel;
+begin
+  CheckText('a number format', ReportFormatForExcel('#,##0.00', False), '#,##0.00');
+  CheckText('a date format', ReportFormatForExcel('yyyy-mm-dd hh:nn', True), 'yyyy\-mm\-dd hh:mm');
+  CheckText('letters in one', ReportFormatForExcel('yyyy년 m월', True), 'yyyy"년" m"월"');
+  var Numbers := '';
+  for var I := 1 to 60 do
+    Numbers := Numbers + (if I = 1 then '' else ',') + Format('{''n'':''품목 %d <&>'',''q'':%d,''w'':''2026-12-24T00:00:00''}',
+      [I, I * 1000]);
+  var Pages := Run('{''report'':1,''title'':''매출/대장'',''paper'':''A4'',''marginLeft'':10,''marginTop'':10,' +
+    '''marginRight'':10,''marginBottom'':10,''bands'':[' +
+    '{''type'':''pageHeader'',''height'':14,''items'':[{''type'':''text'',''width'':190,''height'':10,''text'':''대장'',' +
+    '''fontSize'':18,''bold'':true,''horzAlign'':''center''}]},' +
+    '{''type'':''summary'',''height'':21,''items'':[{''type'':''table'',''table'':''t'',''columns'':[60,30,30],''rows'':[' +
+    '{''kind'':''header'',''fill'':''#DDEEFF'',''bold'':true,''cells'':[''품명'',{''text'':''수량과 날'',''columnSpan'':2}]},' +
+    '{''cells'':[''[n]'',{''text'':''[q]'',''format'':''#,##0'',''horzAlign'':''right''},{''text'':''[DATE(w)]'',' +
+    '''format'':''yyyy-mm-dd''}]},' +
+    '{''kind'':''footer'',''cells'':[''합계'',{''text'':''[SUM(q)]'',''format'':''#,##0''},'''']}]}]},' +
+    '{''type'':''pageFooter'',''height'':8,''items'':[{''type'':''line'',''width'':190,''height'':0},{''type'':''text'',' +
+    '''top'':1,''width'':190,''height'':6,''text'':''[Page] / [TotalPages]''}]}]}', '{''t'':[' + Numbers + ']}');
+  try
+    var Stream := TMemoryStream.Create;
+    try
+      TReportExcel.SaveToStream(Pages, Stream);
+      Check('a workbook', Stream.Size > 2000);
+      CheckText('nothing left out', Pages.Warnings.Text, '');
+    finally
+      Stream.Free;
+    end;
+    if OutputFolder <> '' then
+    begin
+      TReportExcel.SaveToFile(Pages, TPath.Combine(OutputFolder, 'one.xlsx'));
+      TReportExcel.SaveToFile(Pages, TPath.Combine(OutputFolder, 'pages.xlsx'), xsPages);
+      TReportExcel.SaveToFile(Pages, TPath.Combine(OutputFolder, 'second.xlsx'), xsOne, 2, 2);
+    end;
+  finally
+    Pages.Free;
+  end;
+end;
+
 { the template that help\reports.md shows prints as it says }
 procedure CheckHelp;
 begin
@@ -691,8 +1000,19 @@ begin
   if not FileExists(Page) then
     Exit;
   var Text := TFile.ReadAllText(Page, TEncoding.UTF8);
+  { a table alone first, then the whole template }
+  Text := Copy(Text, Pos('```json', Text) + 7, MaxInt);
+  var Table := Copy(Text, 1, Pos('```', Text) - 1);
   Text := Copy(Text, Pos('```json', Text) + 7, MaxInt);
   Text := Copy(Text, 1, Pos('```', Text) - 1);
+
+  var TablePages := Run('{''report'':1,''bands'':[{''type'':''title'',''height'':21,''items'':[' + Table + ']}]}',
+    '{''sales'':[{''product'':''연필'',''qty'':2,''amount'':1200},{''product'':''연필'',''qty'':1,''amount'':600}]}');
+  try
+    Check('help: the table', TablePages.ToText.Contains('1,800'), TablePages.ToText);
+  finally
+    TablePages.Free;
+  end;
 
   var Document := TReportDocument.Create;
   var Rows := TReportData.Create;
@@ -741,9 +1061,12 @@ begin
   Section('details', CheckDetails);
   Section('items', CheckItems);
   Section('crosstab', CheckCrossTab);
+  Section('table', CheckTable);
+  Section('table edits', CheckTableEdits);
   Section('template', CheckTemplate);
   Section('random', CheckRandom);
   Section('pdf', CheckPdf);
+  Section('excel', CheckExcel);
   Section('help', CheckHelp);
   WriteLn(if Failures = 0 then 'PASS' else Format('%d FAILED', [Failures]));
   ExitCode := Failures;

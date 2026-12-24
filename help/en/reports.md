@@ -1,6 +1,6 @@
 # Reports
 
-`TReport` makes pages from a template and datasets, to preview, print or save as PDF. The layout is worked out once, so lines break and stand at the same places on the screen, on paper and in the PDF.
+`TReport` makes pages from a template and datasets, to preview, print or save as a PDF or an Excel workbook. The layout is worked out once, so lines break and stand at the same places on the screen, on paper and in the PDF.
 
 ## Getting started
 
@@ -13,11 +13,12 @@ Report1.Parameters['from'] := EncodeDate(2026, 12, 1);
 Report1.Preview;
 Report1.Print;
 Report1.ExportPdf('C:\work\ledger.pdf');
+Report1.ExportExcel('C:\work\ledger.xlsx');
 ```
 
 Data that is not a dataset goes into `JsonData` as JSON, or is added in `OnGetData`. To keep the template in a file, leave `Template` empty and put the `.lumireport` file's name in `FileName`. A relative path starts at the program's folder.
 
-A program without a screen uses `Reporting.Engine` and `Reporting.Pdf` instead of `Vcl.Report`. Barcodes are drawn only when `Vcl.Report` is in the program.
+A program without a screen uses `Reporting.Engine` with `Reporting.Pdf` or `Reporting.Excel` instead of `Vcl.Report`. Barcodes are drawn only when `Vcl.Report` is in the program.
 
 ## A viewer on a form
 
@@ -29,7 +30,7 @@ ReportViewer1.LoadReport;
 ReportViewer1.Find('Total');
 ```
 
-The toolbar prints, exports, turns pages, zooms and searches. For a toolbar of your own, turn `ShowToolBar` off and use `PageNumber`, `Zoom`, `ZoomMode`, `Find`, `Print` and `ExportPdf`. Pages made elsewhere are given with `LoadPages`; the viewer then frees them.
+The toolbar prints, exports, turns pages, zooms and searches. For a toolbar of your own, turn `ShowToolBar` off and use `PageNumber`, `Zoom`, `ZoomMode`, `Find`, `Print`, `ExportPdf` and `ExportExcel`. Pages made elsewhere are given with `LoadPages`; the viewer then frees them.
 
 | To | Do this |
 |---|---|
@@ -46,6 +47,10 @@ An application can open the designer for its own users: call `DesignReport(Repor
 |---|---|
 | Add an item | Choose its kind on the toolbar and drag on a band |
 | Add a field | Double-click it in the data list |
+| Make a table of fields | Double-click the table in the data list and choose its fields |
+| Select a cell | Click the table, then the cell. The arrow keys move to the next one, Shift+click selects several |
+| Merge cells, insert or delete rows and columns | The cell's context menu |
+| Column width, row height | Drag a line inside the selected table |
 | Edit a text | Double-click the item, or press Enter or F2 |
 | Move | Drag, or the arrow keys; Ctrl+arrow moves 0.1 mm |
 | Resize | Drag the points on the border, or Shift+arrow |
@@ -68,6 +73,50 @@ An application can open the designer for its own users: call `DesignReport(Repor
 
 Headers, footers, groups and detail `data` bands go into a `data` band's `bands`. A detail band is joined to the row above it by `link` (`"OrderNo=No"`).
 
+## Tables
+
+A `table` item is made of columns and rows. `columns` has the widths, `rows` the rows. A cell is a text alone, or a text with its spans and look.
+
+```json
+{"type": "table", "table": "sales", "width": 120, "columns": [60, 30, 30], "rows": [
+  {"kind": "header", "bold": true, "fill": "#EEF3F8", "cells": ["Product", {"text": "Quantity and amount", "columnSpan": 2}]},
+  {"cells": [{"text": "[product]", "mergeSame": true}, "[qty]", {"text": "[amount]", "format": "#,##0", "horzAlign": "right"}]},
+  {"kind": "footer", "cells": [{"text": "Total", "columnSpan": 2}, {"text": "[SUM(amount)]", "format": "#,##0", "horzAlign": "right"}]}
+]}
+```
+
+| Property | |
+|---|---|
+| `table` | The data whose rows are repeated. Empty: the rows as written |
+| `kind` | `header` is repeated on the next pages, `data` comes for each row of the data, `footer` once at the end |
+| `columnSpan`, `rowSpan` | Merged cells. The covered places have no cell of their own |
+| `mergeSame` | Joins cells above each other that have equal values, within equal values of the column to the left |
+| `minRows` | Fills up with empty rows when there is less data |
+
+A table that does not fit is split between its rows. A merged cell that is split shows its text on both parts.
+
+## Saving to Excel
+
+Cells get values, not texts: numbers and dates are kept with their format, so Excel can calculate with them. All pages go on one sheet, with the headers that every page repeats written once. Pass `xsPages` for a sheet for each page.
+
+```pascal
+Report1.ExportExcel('C:\work\ledger.xlsx', xsPages);
+```
+
+Ellipses, slanted lines, the background and the watermark are left out. A text that lies wholly over another one is left out too, and named in `Pages.Warnings`.
+
+## PDF passwords
+
+Ask for a password to open the file, or do not allow printing, copying or changing. The file is encrypted with AES-256.
+
+```pascal
+var Protection := TReportPdfProtection.WithPassword('1234');
+Protection.AllowCopy := False;
+Report1.ExportPdf('C:\work\ledger.pdf', Protection);
+```
+
+The limits on printing and copying are kept by the PDF reader. To keep the contents from being read, set a password to open the file. Exporting from the toolbar or the preview saves without a password.
+
 ## Expressions
 
 Write `[expression]` or `[expression|format]` in a text.
@@ -77,7 +126,7 @@ Write `[expression]` or `[expression|format]` in a text.
 [amount * qty|#,##0]
 [SUM(amount)|#,##0]
 [IF(amount < 0, 'Refund', '')]
-[Page] / [Pages]
+[Page] / [TotalPages]
 ```
 
 | Functions | |

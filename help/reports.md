@@ -1,6 +1,6 @@
 # 리포트
 
-`TReport`는 템플릿과 데이터셋으로 쪽을 만들어 미리 보고, 인쇄하고, PDF로 저장합니다. 쪽의 배치는 한 번만 정하므로 화면, 종이, PDF의 줄바꿈과 위치가 같습니다.
+`TReport`는 템플릿과 데이터셋으로 쪽을 만들어 미리 보고, 인쇄하고, PDF와 Excel 파일로 저장합니다. 쪽의 배치는 한 번만 정하므로 화면, 종이, PDF의 줄바꿈과 위치가 같습니다.
 
 ## 시작하기
 
@@ -13,11 +13,12 @@ Report1.Parameters['from'] := EncodeDate(2026, 12, 1);
 Report1.Preview;
 Report1.Print;
 Report1.ExportPdf('C:\work\ledger.pdf');
+Report1.ExportExcel('C:\work\ledger.xlsx');
 ```
 
 데이터셋이 아닌 자료는 `JsonData`에 JSON으로 넣거나 `OnGetData`에서 더합니다. 템플릿을 파일로 두려면 `Template`을 비우고 `FileName`에 `.lumireport` 파일을 적습니다. 상대 경로는 실행 파일의 폴더에서 찾습니다.
 
-화면이 없는 프로그램에서는 `Vcl.Report` 대신 `Reporting.Engine`과 `Reporting.Pdf`를 씁니다. 바코드는 `Vcl.Report`가 있을 때만 그려집니다.
+화면이 없는 프로그램에서는 `Vcl.Report` 대신 `Reporting.Engine`과 `Reporting.Pdf`, `Reporting.Excel`을 씁니다. 바코드는 `Vcl.Report`가 있을 때만 그려집니다.
 
 ## 폼에 뷰어 놓기
 
@@ -29,7 +30,7 @@ ReportViewer1.LoadReport;
 ReportViewer1.Find('합계');
 ```
 
-도구 모음에서 인쇄, 파일로 내보내기, 쪽 이동, 배율, 찾기를 합니다. 도구 모음을 직접 만들려면 `ShowToolBar`를 끄고 `PageNumber`, `Zoom`, `ZoomMode`, `Find`, `Print`, `ExportPdf`를 씁니다. 따로 만든 쪽은 `LoadPages`로 넘기며, 넘긴 쪽은 뷰어가 해제합니다.
+도구 모음에서 인쇄, 파일로 내보내기, 쪽 이동, 배율, 찾기를 합니다. 도구 모음을 직접 만들려면 `ShowToolBar`를 끄고 `PageNumber`, `Zoom`, `ZoomMode`, `Find`, `Print`, `ExportPdf`, `ExportExcel`을 씁니다. 따로 만든 쪽은 `LoadPages`로 넘기며, 넘긴 쪽은 뷰어가 해제합니다.
 
 | 동작 | 방법 |
 |---|---|
@@ -46,6 +47,10 @@ ReportViewer1.Find('합계');
 |---|---|
 | 항목 넣기 | 도구 모음에서 종류를 고르고 밴드 위에서 끕니다 |
 | 필드 넣기 | 데이터 목록의 필드를 두 번 누릅니다 |
+| 필드로 표 만들기 | 데이터 목록의 표를 두 번 누르고 필드를 고릅니다 |
+| 셀 고르기 | 표를 누른 뒤 셀을 한 번 더 누릅니다. 화살표로 옮기고, Shift를 누르고 클릭하면 여러 셀을 고릅니다 |
+| 셀 병합, 행과 열 넣기·지우기 | 셀의 문맥 메뉴 |
+| 열 너비, 행 높이 | 고른 표의 안쪽 선 끌기 |
 | 글 고치기 | 항목을 두 번 누르거나 Enter, F2 |
 | 옮기기 | 끌기, 화살표. Ctrl+화살표는 0.1 mm씩 |
 | 크기 바꾸기 | 테두리의 점 끌기, Shift+화살표 |
@@ -68,6 +73,50 @@ ReportViewer1.Find('합계');
 
 머리글, 바닥글, 그룹, 하위 `data`는 `data` 밴드의 `bands`에 넣습니다. 하위 `data`는 `link`(`"OrderNo=No"`)로 위쪽 행과 잇습니다.
 
+## 표
+
+`table` 항목은 열과 행으로 된 표입니다. `columns`에 열의 너비를, `rows`에 행을 적습니다. 셀은 글만 적거나, 병합과 모양을 함께 적습니다.
+
+```json
+{"type": "table", "table": "sales", "width": 120, "columns": [60, 30, 30], "rows": [
+  {"kind": "header", "bold": true, "fill": "#EEF3F8", "cells": ["품명", {"text": "수량과 금액", "columnSpan": 2}]},
+  {"cells": [{"text": "[product]", "mergeSame": true}, "[qty]", {"text": "[amount]", "format": "#,##0", "horzAlign": "right"}]},
+  {"kind": "footer", "cells": [{"text": "합계", "columnSpan": 2}, {"text": "[SUM(amount)]", "format": "#,##0", "horzAlign": "right"}]}
+]}
+```
+
+| 속성 | |
+|---|---|
+| `table` | 행을 되풀이할 데이터. 비우면 적은 행만 나옵니다 |
+| `kind` | `header`는 다음 쪽에서도 되풀이하고, `data`는 데이터의 행마다, `footer`는 끝에 한 번 나옵니다 |
+| `columnSpan`, `rowSpan` | 셀 병합. 덮인 자리의 셀은 적지 않습니다 |
+| `mergeSame` | 위아래로 값이 같은 셀을 하나로 합칩니다. 왼쪽 열이 바뀌면 끊깁니다 |
+| `minRows` | 데이터가 모자라면 빈 행으로 채웁니다 |
+
+쪽을 넘는 표는 행 사이에서 나뉩니다. 병합한 셀이 나뉘면 글을 양쪽에 모두 씁니다.
+
+## Excel로 저장
+
+셀에는 글이 아니라 값이 들어갑니다. 숫자와 날짜는 서식과 함께 그대로 저장하므로 Excel에서 계산할 수 있습니다. 모든 쪽을 한 시트에 잇고, 쪽마다 되풀이하는 머리글은 한 번만 넣습니다. 쪽을 시트 하나씩으로 나누려면 `xsPages`를 넘깁니다.
+
+```pascal
+Report1.ExportExcel('C:\work\ledger.xlsx', xsPages);
+```
+
+타원과 비스듬한 선, 배경과 워터마크는 넣지 않습니다. 다른 글과 완전히 겹친 글은 빠지고 `Pages.Warnings`에 남습니다.
+
+## PDF 암호
+
+여는 암호를 걸거나 인쇄, 복사, 수정을 막습니다. AES-256으로 암호화합니다.
+
+```pascal
+var Protection := TReportPdfProtection.WithPassword('1234');
+Protection.AllowCopy := False;
+Report1.ExportPdf('C:\work\ledger.pdf', Protection);
+```
+
+인쇄와 복사 제한은 PDF 뷰어가 지키는 약속입니다. 내용을 감추려면 여는 암호를 거십시오. 도구 모음과 미리보기의 내보내기는 암호 없이 저장합니다.
+
 ## 식
 
 글 안에 `[식]`이나 `[식|서식]`을 씁니다.
@@ -77,7 +126,7 @@ ReportViewer1.Find('합계');
 [amount * qty|#,##0]
 [SUM(amount)|#,##0]
 [IF(amount < 0, '환불', '')]
-[Page] / [Pages]
+[Page] / [TotalPages]
 ```
 
 | 함수 | |

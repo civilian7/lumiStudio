@@ -35,7 +35,8 @@ type
   { the rows to design and preview with; the caller frees them }
   TReportDataLoader = reference to function(ADocument: TReportDocument): TReportData;
 
-  TReportDragMode = (dmNone, dmMove, dmResize, dmBandHeight, dmRubber, dmInsert);
+  TReportDragMode = (dmNone, dmMove, dmResize, dmBandHeight, dmRubber, dmInsert, dmColumnEdge,
+    dmRowEdge);
   { which sides follow the mouse }
   TReportHandle = record
     Horizontal, Vertical: Integer;
@@ -66,6 +67,9 @@ type
     FStartBounds: TArray<TReportRect>;
     FDragBand: TReportBand;
     FMoved: Boolean;
+    { a table's border under the mouse, and the table as it was when the drag began }
+    FEdge: Integer;
+    FStartTable: TReportTableItem;
     FOnSelect: TNotifyEvent;
     FOnModified: TNotifyEvent;
     FOnEditItem: TNotifyEvent;
@@ -85,6 +89,10 @@ type
     function ItemAt(AX, AY: Integer): TReportItem;
     function HandleAt(AX, AY: Integer; out AHandle: TReportHandle): Boolean;
     function BandEdgeAt(AX, AY: Integer): TReportBand;
+    { the selected table's border between two columns or under a row }
+    function TableEdgeAt(AX, AY: Integer; out AMode: TReportDragMode; out AEdge: Integer): Boolean;
+    function CellUnder(ATable: TReportTableItem; AX, AY: Integer): TReportTableCell;
+    procedure MoveCell(AColumns, ARows: Integer);
     function Snap(AValue: Double): Double;
     procedure DragTo(AX, AY: Integer);
     procedure FinishMove;
@@ -111,6 +119,11 @@ type
     procedure Select(AElement: TReportElement; AAdd: Boolean = False);
     procedure ClearSelection;
     function SelectedItems: TArray<TReportItem>;
+    { the cells selected, all of one table }
+    function SelectedCells: TArray<TReportTableCell>;
+    { the table selected, or the one whose cell or row is }
+    function SelectedTable: TReportTableItem;
+    function CellRect(ATable: TReportTableItem; ACell: TReportTableCell): TRect;
     { where a band's point is on the control, in millimetres from the band's corner }
     function PointOf(ABand: TReportBand; ALeft, ATop: Double): TPoint;
     { the band the next item goes on }
@@ -140,6 +153,7 @@ type
     FStructure: TTreeView;
     FFields: TTreeView;
     FMenu: TPopupMenu;
+    FTableMenu: TMenuItem;
     FCurrent: string;
     FOpened: string;
     FUndo: TList<string>;
@@ -161,6 +175,11 @@ type
     procedure StructureSelected(ANode: TTreeNode);
     procedure FieldChosen(ANode: TTreeNode);
     procedure InspectorChanged(ASender: TObject);
+    procedure AddTableChoice(AMenu: TMenuItem; const AText, AIcon: string; const ACommand: TProc);
+    procedure MenuPopup(ASender: TObject);
+    { the text dialog; False: closed without OK }
+    function AskText(var AText: string): Boolean;
+    procedure TableChanged(ASelect: TReportElement);
     procedure FormKeyDown(ASender: TObject; var AKey: Word; AShift: TShiftState);
     { the document's text taken as a step, when it differs from the last }
     procedure Commit;
@@ -186,6 +205,19 @@ type
     procedure AddBand(AKind: TReportBandKind);
     { a text of the field on the current band }
     procedure AddField(const AField: string);
+    { a table of the data table's fields, below what the current band has }
+    procedure AddFieldTable(const ATable: string; const AFields: TArray<string>);
+
+    { the selected cells' }
+    procedure MergeSelected;
+    procedure SplitSelected;
+    procedure InsertTableRow(ABelow: Boolean);
+    procedure InsertTableColumn(ARight: Boolean);
+    procedure DeleteTableRow;
+    procedure DeleteTableColumn;
+    procedure SetRowKind(AKind: TReportRowKind);
+    procedure ToggleMergeSame;
+    procedure SelectTableRow;
     procedure EditSelected;
     procedure CheckTemplate;
     procedure PreviewTemplate;
@@ -210,6 +242,7 @@ implementation
 uses
   System.Lang,
   System.Math,
+  System.Variants,
   System.IOUtils,
   System.Json,
   Vcl.Canvas,
@@ -221,6 +254,7 @@ uses
   Vcl.DialogFooter,
   Vcl.MessageDialog,
   Vcl.Clipbrd,
+  Reporting.Expressions,
   Reporting.Engine;
 {$ENDREGION}
 
@@ -244,6 +278,21 @@ resourcestring
   SDesignerBarcode = '바코드';
   SDesignerCheck = '체크';
   SDesignerCrossTab = '교차표';
+  SDesignerTable = '표';
+  SDesignerMerge = '셀 병합';
+  SDesignerSplit = '셀 나누기';
+  SDesignerRowAbove = '위에 행 삽입';
+  SDesignerRowBelow = '아래에 행 삽입';
+  SDesignerRowDelete = '행 삭제';
+  SDesignerColumnLeft = '왼쪽에 열 삽입';
+  SDesignerColumnRight = '오른쪽에 열 삽입';
+  SDesignerColumnDelete = '열 삭제';
+  SDesignerRowHeader = '머리글 행';
+  SDesignerRowData = '데이터 행';
+  SDesignerRowFooter = '바닥글 행';
+  SDesignerMergeSame = '같은 값 병합';
+  SDesignerRowSelect = '행 선택';
+  SDesignerFields = '필드 선택';
   SDesignerBand = '밴드';
   SDesignerAlignLeft = '왼쪽 맞춤';
   SDesignerAlignCenter = '가운데 맞춤';
@@ -311,6 +360,16 @@ begin
     Result := Result + ': ' + Detail;
 end;
 
+function RowText(ARow: TReportTableRow): string;
+begin
+  case ARow.Kind of
+    rkHeader: Result := SRes(@SDesignerRowHeader);
+    rkData: Result := SRes(@SDesignerRowData);
+  else
+    Result := SRes(@SDesignerRowFooter);
+  end;
+end;
+
 {$REGION 'TReportSurface'}
 constructor TReportSurface.Create(AOwner: TComponent);
 begin
@@ -325,6 +384,7 @@ end;
 
 destructor TReportSurface.Destroy;
 begin
+  FStartTable.Free;
   FPainter.Free;
   FLook.Free;
   FSelected.Free;
@@ -577,6 +637,100 @@ begin
       Result := Result + [TReportItem(Element)];
 end;
 
+function TReportSurface.SelectedCells: TArray<TReportTableCell>;
+begin
+  Result := nil;
+  for var Element in FSelected do
+    if Element is TReportTableCell then
+      Result := Result + [TReportTableCell(Element)];
+end;
+
+function TReportSurface.SelectedTable: TReportTableItem;
+begin
+  Result := nil;
+  if FSelected.Count = 0 then
+    Exit;
+  if FSelected[0] is TReportTableItem then
+    Exit(if FSelected.Count = 1 then TReportTableItem(FSelected[0]) else nil);
+  if not (FSelected[0] is TReportTableCell) and not (FSelected[0] is TReportTableRow) then
+    Exit;
+  for var Row in FRows do
+    for var Item in Row.Band.Items do
+      if Item is TReportTableItem then
+        for var TableRow in TReportTableItem(Item).Rows do
+          if (TableRow = FSelected[0]) or (FSelected[0] is TReportTableCell) and
+            (TableRow.Cells.IndexOf(TReportTableCell(FSelected[0])) >= 0) then
+            Exit(TReportTableItem(Item));
+end;
+
+function TReportSurface.CellRect(ATable: TReportTableItem; ACell: TReportTableCell): TRect;
+begin
+  Result := Default(TRect);
+  var Place: TReportCellPlace;
+  if not ATable.PlaceOf(ACell, Place) then
+    Exit;
+  var Area := ItemRect(ATable);
+  var Across := ATable.ColumnEdges;
+  var Down := ATable.RowEdges;
+  Result := Rect(Area.Left + Units(Across[Place.Column]), Area.Top + Units(Down[Place.Row]),
+    Area.Left + Units(Across[Place.Column + Place.ColumnSpan]), Area.Top + Units(Down[Place.Row + Place.RowSpan]));
+end;
+
+function TReportSurface.CellUnder(ATable: TReportTableItem; AX, AY: Integer): TReportTableCell;
+begin
+  var Area := ItemRect(ATable);
+  Result := ATable.CellAt((AX - Area.Left) / UnitsPerMm, (AY - Area.Top) / UnitsPerMm);
+end;
+
+function TReportSurface.TableEdgeAt(AX, AY: Integer; out AMode: TReportDragMode; out AEdge: Integer): Boolean;
+begin
+  AMode := dmNone;
+  AEdge := 0;
+  var Table := SelectedTable;
+  if Table = nil then
+    Exit(False);
+  var Area := ItemRect(Table);
+  if not Area.Contains(Point(AX, AY)) then
+    Exit(False);
+
+  var Across := Table.ColumnEdges;
+  for var I := 1 to High(Across) - 1 do
+    if Abs(AX - Area.Left - Units(Across[I])) <= Sc(2) then
+    begin
+      AMode := dmColumnEdge;
+      AEdge := I;
+      Exit(True);
+    end;
+  var Down := Table.RowEdges;
+  for var I := 1 to High(Down) - 1 do
+    if Abs(AY - Area.Top - Units(Down[I])) <= Sc(2) then
+    begin
+      AMode := dmRowEdge;
+      AEdge := I - 1;
+      Exit(True);
+    end;
+  Result := False;
+end;
+
+{ to the cell beside the selected one }
+procedure TReportSurface.MoveCell(AColumns, ARows: Integer);
+begin
+  var Table := SelectedTable;
+  var Cells := SelectedCells;
+  var Place: TReportCellPlace;
+  if (Table = nil) or (Cells = nil) or not Table.PlaceOf(Cells[High(Cells)], Place) then
+    Exit;
+  var Row := if ARows > 0 then Place.Row + Place.RowSpan else Place.Row + ARows;
+  var Column := if AColumns > 0 then Place.Column + Place.ColumnSpan else Place.Column + AColumns;
+  for var Other in Table.Places do
+    if (Row >= Other.Row) and (Row < Other.Row + Other.RowSpan) and (Column >= Other.Column) and
+      (Column < Other.Column + Other.ColumnSpan) then
+    begin
+      Select(Other.Cell);
+      Exit;
+    end;
+end;
+
 function TReportSurface.CurrentBand: TReportBand;
 begin
   Result := nil;
@@ -585,7 +739,9 @@ begin
     if FSelected[0] is TReportBand then
       Result := TReportBand(FSelected[0])
     else if FSelected[0] is TReportItem then
-      Result := BandOf(TReportItem(FSelected[0]));
+      Result := BandOf(TReportItem(FSelected[0]))
+    else if SelectedTable <> nil then
+      Result := BandOf(SelectedTable);
   end;
   if (Result = nil) and (Length(FRows) > 0) then
     Result := FRows[0].Band;
@@ -594,7 +750,8 @@ end;
 procedure TReportSurface.Select(AElement: TReportElement; AAdd: Boolean);
 begin
   { several: items alone }
-  if AAdd and (AElement is TReportItem) and (FSelected.Count > 0) and (FSelected[0] is TReportItem) then
+  if AAdd and (FSelected.Count > 0) and ((AElement is TReportItem) and (FSelected[0] is TReportItem) or
+    (AElement is TReportTableCell) and (FSelected[0] is TReportTableCell)) then
   begin
     if FSelected.Remove(AElement) < 0 then
       FSelected.Add(AElement);
@@ -714,6 +871,24 @@ begin
       end;
   end;
 
+  { cells and a row of a table }
+  var Table := SelectedTable;
+  if (Table <> nil) and (FSelected[0] <> Table) then
+  begin
+    ACanvas.DrawRect(TRectF.Create(ItemRect(Table)), Accent, 1);
+    for var Element in FSelected do
+      if Element is TReportTableCell then
+        ACanvas.DrawRect(TRectF.Create(CellRect(Table, TReportTableCell(Element))), Accent, 2)
+      else if Element is TReportTableRow then
+      begin
+        var Area := ItemRect(Table);
+        var Down := Table.RowEdges;
+        var RowNumber := Table.Rows.IndexOf(TReportTableRow(Element));
+        ACanvas.DrawRect(RectF(Area.Left, Area.Top + Units(Down[RowNumber]), Area.Right,
+          Area.Top + Units(Down[RowNumber + 1])), Accent, 2);
+      end;
+  end;
+
   if (FMode in [dmRubber, dmInsert]) and FMoved then
     ACanvas.DrawRect(RectF(Min(FDownAt.X, FLastAt.X), Min(FDownAt.Y, FLastAt.Y), Max(FDownAt.X, FLastAt.X),
       Max(FDownAt.Y, FLastAt.Y)), Accent, 1);
@@ -733,7 +908,14 @@ begin
     { the menu speaks of what is under the mouse }
     var Under := ItemAt(AX, AY);
     if (AButton = mbRight) and (Under <> nil) and not FSelected.Contains(Under) then
-      Select(Under);
+      if Under <> SelectedTable then
+        Select(Under)
+      else
+      begin
+        var Cell := CellUnder(TReportTableItem(Under), AX, AY);
+        if (Cell <> nil) and not FSelected.Contains(Cell) then
+          Select(Cell);
+      end;
     Exit;
   end;
 
@@ -750,11 +932,31 @@ begin
 
   if HandleAt(AX, AY, FHandle) then
     FMode := dmResize
+  else if TableEdgeAt(AX, AY, FMode, FEdge) then
+  begin
+    FreeAndNil(FStartTable);
+    FStartTable := TReportTableItem.Create;
+    FStartTable.Assign(SelectedTable);
+    Exit;
+  end
   else
   begin
     var Item := ItemAt(AX, AY);
+    if (Item <> nil) and (Item = SelectedTable) and not FSelected.Contains(Item) then
+    begin
+      { inside a table whose cells are being chosen }
+      var Cell := CellUnder(TReportTableItem(Item), AX, AY);
+      if Cell <> nil then
+        Select(Cell, (ssShift in AShift) or (ssCtrl in AShift));
+      Exit;
+    end;
     if Item <> nil then
     begin
+      if (Item = SelectedTable) and (AShift * [ssShift, ssCtrl, ssDouble] = []) then
+        { chosen already: a click without a move goes on to its cell }
+        FEdge := -1
+      else
+        FEdge := 0;
       if (ssShift in AShift) or (ssCtrl in AShift) then
       begin
         Select(Item, True);
@@ -784,6 +986,16 @@ begin
 
   for var Item in SelectedItems do
     FStartBounds := FStartBounds + [TReportRect.Make(Item.Left, Item.Top, Item.Width, Item.Height)];
+end;
+
+{ the sizes alone: the cells stay the objects that are selected }
+procedure TakeSizes(AFrom, AInto: TReportTableItem);
+begin
+  AInto.Height := AFrom.Height;
+  for var I := 0 to AInto.Columns.Count - 1 do
+    AInto.Columns[I] := AFrom.Columns[I];
+  for var I := 0 to AInto.Rows.Count - 1 do
+    AInto.Rows[I].Height := AFrom.Rows[I].Height;
 end;
 
 procedure TReportSurface.DragTo(AX, AY: Integer);
@@ -831,6 +1043,22 @@ begin
         var Row := FRows[RowOf(FDragBand)];
         FDragBand.Height := RoundTo(Max(Snap((AY + ScrollTop - Row.Top) / UnitsPerMm), 0), -2);
       end;
+
+    dmColumnEdge, dmRowEdge:
+      begin
+        var Table := SelectedTable;
+        TakeSizes(FStartTable, Table);
+        if FMode = dmColumnEdge then
+        begin
+          var Edge := FStartTable.ColumnEdges[FEdge];
+          Table.MoveColumnEdge(FEdge, Snap(Edge + DeltaX) - Edge);
+        end
+        else
+        begin
+          var Edge := FStartTable.RowEdges[FEdge + 1];
+          Table.MoveRowEdge(FEdge, Snap(Edge + DeltaY) - Edge);
+        end;
+      end;
   end;
   DocumentChanged;
 end;
@@ -846,6 +1074,8 @@ begin
     if FInsertClass <> nil then
       Exit;
     var Handle: TReportHandle;
+    var EdgeMode: TReportDragMode;
+    var Edge: Integer;
     if HandleAt(AX, AY, Handle) then
     begin
       if Handle.Horizontal = 0 then
@@ -855,6 +1085,10 @@ begin
       else
         Cursor := if Handle.Horizontal = Handle.Vertical then crSizeNWSE else crSizeNESW;
     end
+    else if TableEdgeAt(AX, AY, EdgeMode, Edge) then
+      Cursor := if EdgeMode = dmColumnEdge then crSizeWE else crSizeNS
+    else if (SelectedTable <> nil) and (ItemAt(AX, AY) = SelectedTable) and not FSelected.Contains(SelectedTable) then
+      Cursor := crDefault
     else if ItemAt(AX, AY) <> nil then
       Cursor := crSizeAll
     else
@@ -937,6 +1171,18 @@ begin
     TReportTextItem(Item).Text := SRes(@SDesignerText);
   if Item is TReportBarcodeItem then
     TReportBarcodeItem(Item).Text := '1234567890';
+  if Item is TReportTableItem then
+  begin
+    { three by three, on the size drawn }
+    var Table := TReportTableItem(Item);
+    for var I := 0 to 2 do
+    begin
+      Table.Columns.Add(RoundTo(Table.Width / 3, -2));
+      Table.AddRow(rkData, RoundTo(Table.Height / 3, -2));
+      for var J := 0 to 2 do
+        Table.Rows[I].AddCell;
+    end;
+  end;
   InsertClass := nil;
   Rebuild;
   Select(Item);
@@ -959,9 +1205,11 @@ begin
       FinishRubber(AX, AY, ssShift in AShift);
     dmMove:
       if FMoved then
-        FinishMove;
+        FinishMove
+      else if (FEdge < 0) and (SelectedTable <> nil) and (CellUnder(SelectedTable, AX, AY) <> nil) then
+        Select(CellUnder(SelectedTable, AX, AY));
   end;
-  if (Mode in [dmMove, dmResize, dmBandHeight, dmInsert]) and (FMoved or (Mode = dmInsert)) then
+  if (Mode in [dmMove, dmResize, dmBandHeight, dmInsert, dmColumnEdge, dmRowEdge]) and (FMoved or (Mode = dmInsert)) then
   begin
     DocumentChanged;
     if Assigned(FOnModified) then
@@ -983,6 +1231,8 @@ begin
       Items[I].Height := FStartBounds[I].Height;
     end;
   end;
+  if (FMode in [dmColumnEdge, dmRowEdge]) and (SelectedTable <> nil) then
+    TakeSizes(FStartTable, SelectedTable);
   FMode := dmNone;
   FMoved := False;
   InsertClass := nil;
@@ -1010,7 +1260,8 @@ procedure TReportSurface.CMDialogKey(var AMessage: TCMDialogKey);
 begin
   if (AMessage.CharCode = VK_RETURN) and Focused then
   begin
-    if (FSelected.Count = 1) and (FSelected[0] is TReportItem) and Assigned(FOnEditItem) then
+    if (FSelected.Count = 1) and ((FSelected[0] is TReportItem) or (FSelected[0] is TReportTableCell)) and
+      Assigned(FOnEditItem) then
       FOnEditItem(Self);
     AMessage.Result := 1;
   end
@@ -1023,7 +1274,8 @@ begin
   inherited;
   { the second press began a move }
   FMode := dmNone;
-  if (FSelected.Count = 1) and (FSelected[0] is TReportItem) and Assigned(FOnEditItem) then
+  if (FSelected.Count = 1) and ((FSelected[0] is TReportItem) or (FSelected[0] is TReportTableCell)) and
+      Assigned(FOnEditItem) then
     FOnEditItem(Self);
 end;
 
@@ -1046,6 +1298,12 @@ begin
       end;
   end;
 
+  if ((DeltaX <> 0) or (DeltaY <> 0)) and (SelectedCells <> nil) then
+  begin
+    MoveCell(Sign(DeltaX), Sign(DeltaY));
+    Key := 0;
+    Exit;
+  end;
   if ((DeltaX <> 0) or (DeltaY <> 0)) and (Length(SelectedItems) > 0) then
   begin
     if ssShift in Shift then
@@ -1176,6 +1434,55 @@ begin
     FMemo.SelText := '[' + TFieldName(ANode.Data).Text + ']';
     FMemo.SetFocus;
   end;
+end;
+{$ENDREGION}
+
+{$REGION 'the fields dialog'}
+type
+  { which fields of a data table go into a table }
+  TReportFieldsDialog = class(TForm)
+  private
+    FFields: TTreeView;
+  public
+    constructor CreateNew(AOwner: TComponent; ADummy: Integer = 0); override;
+    procedure Fill(ATable: TReportTable);
+    function Chosen: TArray<string>;
+  end;
+
+constructor TReportFieldsDialog.CreateNew(AOwner: TComponent; ADummy: Integer);
+begin
+  inherited CreateNew(AOwner, ADummy);
+  ScaleForCurrentDPI;
+  Caption := SRes(@SDesignerFields);
+  Width := ScaleValue(400);
+  Height := ScaleValue(420);
+  Position := poScreenCenter;
+  BorderStyle := bsSizeable;
+  TDialogFooter.Create(Self, [dbOK, dbCancel]);
+
+  FFields := TTreeView.Create(Self);
+  FFields.Parent := Self;
+  FFields.Align := alClient;
+  FFields.ShowCheckBoxes := True;
+end;
+
+procedure TReportFieldsDialog.Fill(ATable: TReportTable);
+begin
+  for var Column in ATable.Columns do
+  begin
+    var Node := FFields.AddNode(Column);
+    Node.Data := TFieldName.Create(FieldExpression(Column));
+    Node.OwnsData := True;
+    Node.Checked := True;
+  end;
+end;
+
+function TReportFieldsDialog.Chosen: TArray<string>;
+begin
+  Result := nil;
+  for var I := 0 to FFields.RootNodes.Count - 1 do
+    if FFields.RootNodes[I].Checked then
+      Result := Result + [TFieldName(FFields.RootNodes[I].Data).Text];
 end;
 {$ENDREGION}
 
@@ -1319,7 +1626,8 @@ begin
   AddInsertButton(Bar, 'image', SRes(@SDesignerImage), TReportImageItem);
   AddInsertButton(Bar, 'columns', SRes(@SDesignerBarcode), TReportBarcodeItem);
   AddInsertButton(Bar, 'field-checkbox', SRes(@SDesignerCheck), TReportCheckItem);
-  AddInsertButton(Bar, 'table', SRes(@SDesignerCrossTab), TReportCrossTabItem);
+  AddInsertButton(Bar, 'table', SRes(@SDesignerTable), TReportTableItem);
+  AddInsertButton(Bar, 'grid', SRes(@SDesignerCrossTab), TReportCrossTabItem);
 
   var Bands := Bar.AddDropdown(SRes(@SDesignerBand));
   for var Kind := Low(TReportBandKind) to High(TReportBandKind) do
@@ -1341,10 +1649,39 @@ begin
   Bar.AddButton('eye', PreviewTemplate).Hint := SRes(@SDesignerPreview);
 end;
 
+procedure TReportDesignerForm.AddTableChoice(AMenu: TMenuItem; const AText, AIcon: string; const ACommand: TProc);
+begin
+  AMenu.AddItem(AText, procedure(ASender: TObject) begin ACommand(); end, '', AIcon);
+end;
+
+procedure TReportDesignerForm.MenuPopup(ASender: TObject);
+begin
+  FTableMenu.Enabled := (FSurface.SelectedCells <> nil) or
+    (FSurface.SelectedTable <> nil) and (FSurface.Selected[0] is TReportTableRow);
+end;
+
 procedure TReportDesignerForm.BuildMenu;
 begin
   FMenu := TPopupMenu.Create(Self);
   FMenu.AddItem(SRes(@SDesignerEdit), procedure(ASender: TObject) begin EditSelected; end);
+  FTableMenu := FMenu.AddItem(SRes(@SDesignerTable), nil, '', 'table');
+  AddTableChoice(FTableMenu, SRes(@SDesignerMerge), 'table-merge', MergeSelected);
+  AddTableChoice(FTableMenu, SRes(@SDesignerSplit), 'table-unmerge', SplitSelected);
+  AddTableChoice(FTableMenu, SRes(@SDesignerMergeSame), '', ToggleMergeSame);
+  FTableMenu.AddSeparator;
+  AddTableChoice(FTableMenu, SRes(@SDesignerRowAbove), 'table-row-above', procedure begin InsertTableRow(False); end);
+  AddTableChoice(FTableMenu, SRes(@SDesignerRowBelow), 'table-row-below', procedure begin InsertTableRow(True); end);
+  AddTableChoice(FTableMenu, SRes(@SDesignerRowDelete), 'table-row-delete', DeleteTableRow);
+  FTableMenu.AddSeparator;
+  AddTableChoice(FTableMenu, SRes(@SDesignerColumnLeft), 'table-column-left', procedure begin InsertTableColumn(False); end);
+  AddTableChoice(FTableMenu, SRes(@SDesignerColumnRight), 'table-column-right', procedure begin InsertTableColumn(True); end);
+  AddTableChoice(FTableMenu, SRes(@SDesignerColumnDelete), 'table-column-delete', DeleteTableColumn);
+  FTableMenu.AddSeparator;
+  AddTableChoice(FTableMenu, SRes(@SDesignerRowSelect), '', SelectTableRow);
+  AddTableChoice(FTableMenu, SRes(@SDesignerRowHeader), '', procedure begin SetRowKind(rkHeader); end);
+  AddTableChoice(FTableMenu, SRes(@SDesignerRowData), '', procedure begin SetRowKind(rkData); end);
+  AddTableChoice(FTableMenu, SRes(@SDesignerRowFooter), '', procedure begin SetRowKind(rkFooter); end);
+  FMenu.OnPopup := MenuPopup;
   FMenu.AddSeparator;
   FMenu.AddItem(SRes(@SDesignerCut), procedure(ASender: TObject) begin CutSelected; end, 'Ctrl+X', 'cut');
   FMenu.AddItem(SRes(@SDesignerCopy), procedure(ASender: TObject) begin CopySelected; end, 'Ctrl+C', 'copy');
@@ -1448,7 +1785,11 @@ procedure TReportDesignerForm.FillStructure;
     for var Item in ABand.Items do
     begin
       var ItemText := if Item.Name <> '' then Item.Name else Item.TypeName;
-      Node.AddChild(ItemText).Data := Item;
+      var ItemNode := Node.AddChild(ItemText);
+      ItemNode.Data := Item;
+      if Item is TReportTableItem then
+        for var Row in TReportTableItem(Item).Rows do
+          ItemNode.AddChild(RowText(Row)).Data := Row;
     end;
     for var Child in ABand.Bands do
       AddBandNode(Node, Child);
@@ -1528,9 +1869,12 @@ procedure TReportDesignerForm.Restore(const AText: string);
 type
   TPlace = record
     Band, Item: Integer;
+    { of a table; -1: the table itself, the row itself }
+    Row, Column: Integer;
   end;
 begin
   var Places: TArray<TPlace>;
+  var Table := FSurface.SelectedTable;
   for var Element in FSurface.Selected do
   begin
     var Number := 0;
@@ -1540,8 +1884,22 @@ begin
         var Place: TPlace;
         Place.Band := Number;
         Place.Item := -1;
+        Place.Row := -1;
+        Place.Column := -1;
         if Element is TReportItem then
-          Place.Item := ABand.Items.IndexOf(TReportItem(Element));
+          Place.Item := ABand.Items.IndexOf(TReportItem(Element))
+        else if Table <> nil then
+        begin
+          Place.Item := ABand.Items.IndexOf(Table);
+          var Cell: TReportCellPlace;
+          if Element is TReportTableRow then
+            Place.Row := Table.Rows.IndexOf(TReportTableRow(Element))
+          else if (Element is TReportTableCell) and Table.PlaceOf(TReportTableCell(Element), Cell) then
+          begin
+            Place.Row := Cell.Row;
+            Place.Column := Cell.Column;
+          end;
+        end;
         if (Element = ABand) or (Place.Item >= 0) then
           Places := Places + [Place];
         Inc(Number);
@@ -1568,7 +1926,23 @@ begin
           if Place.Item < 0 then
             FSurface.Selected.Add(ABand)
           else if Place.Item < ABand.Items.Count then
-            FSurface.Selected.Add(ABand.Items[Place.Item]);
+          begin
+            var Item := ABand.Items[Place.Item];
+            var Found: TReportElement := Item;
+            if (Place.Row >= 0) and (Item is TReportTableItem) then
+              if (Place.Column < 0) and (Place.Row < TReportTableItem(Item).Rows.Count) then
+                Found := TReportTableItem(Item).Rows[Place.Row]
+              else
+                for var Cell in TReportTableItem(Item).Places do
+                  { a merged one by any of its places }
+                  if (Place.Row >= Cell.Row) and (Place.Row < Cell.Row + Cell.RowSpan) and (Place.Column >= Cell.Column)
+                    and (Place.Column < Cell.Column + Cell.ColumnSpan) then
+                    Found := Cell.Cell;
+            { the table itself does not go with its cells }
+            if (FSurface.Selected.Count = 0) or (Found.ClassType = FSurface.Selected[0].ClassType) or
+              (Found is TReportItem) and (FSurface.Selected[0] is TReportItem) then
+              FSurface.Selected.Add(Found);
+          end;
         end;
       Inc(Position);
     end);
@@ -1696,6 +2070,21 @@ procedure TReportDesignerForm.DeleteSelected;
 begin
   if FSurface.Selected.Count = 0 then
     Exit;
+
+  if FSurface.SelectedCells <> nil then
+  begin
+    { what a cell says; the row or the column goes by the menu }
+    for var Cell in FSurface.SelectedCells do
+      Cell.Text := '';
+    FSurface.DocumentChanged;
+    SurfaceModified(nil);
+    Exit;
+  end;
+  if FSurface.Selected[0] is TReportTableRow then
+  begin
+    DeleteTableRow;
+    Exit;
+  end;
 
   var Doomed := FSurface.Selected.ToArray;
   if Doomed[0] = FDocument then
@@ -1844,36 +2233,283 @@ begin
   Commit;
 end;
 
+procedure TReportDesignerForm.AddFieldTable(const ATable: string; const AFields: TArray<string>);
+begin
+  var Source := FData.FindTable(ATable);
+  var Band := FSurface.CurrentBand;
+  if (Source = nil) or (AFields = nil) then
+    Exit;
+  { not on the rows of the same table: once, after them }
+  while (Band <> nil) and (Band.Parent <> nil) do
+    Band := Band.Parent;
+  if (Band = nil) or not (Band.Kind in [rbTitle, rbSummary]) and not ((Band.Kind = rbData) and
+    (Source.Parent <> nil) and (Source.Parent = FData.FindTable(Band.Table))) then
+  begin
+    Band := nil;
+    for var Candidate in FDocument.Bands do
+      if Candidate.Kind = rbSummary then
+        Band := Candidate;
+    if Band = nil then
+    begin
+      Band := FDocument.AddBand(rbSummary);
+      Band.Name := FDocument.UniqueName('band');
+      Band.Height := 0;
+    end;
+  end;
+
+  var Numbers: TArray<Boolean>;
+  for var Field in AFields do
+  begin
+    var Column := Source.ColumnOf(Field.Trim(['{', '}']));
+    var AllNumbers := False;
+    if Column >= 0 then
+      for var I := 0 to Min(Source.RowCount, 50) - 1 do
+        if not ReportValueIsNull(Source[I, Column]) then
+        begin
+          AllNumbers := VarIsNumeric(Source[I, Column]) and (VarType(Source[I, Column]) <> varBoolean);
+          if not AllNumbers then
+            Break;
+        end;
+    Numbers := Numbers + [AllNumbers];
+  end;
+
+  var Place: Double := 0;
+  for var Item in Band.Items do
+    Place := Max(Place, Item.Top + Item.Height);
+  var Table := TReportTableItem(Band.AddItem(TReportTableItem));
+  Table.Name := FDocument.UniqueName('table');
+  Table.Top := Place;
+  Table.Width := FDocument.ContentWidth;
+  Table.SetFields(ATable, AFields, Numbers);
+  Band.Height := Max(Band.Height, Table.Top + Table.Height);
+  FSurface.DocumentChanged;
+  FSurface.Select(Table);
+  Commit;
+end;
+
 procedure TReportDesignerForm.FieldChosen(ANode: TTreeNode);
 begin
   if ANode.Data is TFieldName then
-    AddField(TFieldName(ANode.Data).Text);
+  begin
+    var Field := TFieldName(ANode.Data).Text;
+    var Cells := FSurface.SelectedCells;
+    if Length(Cells) <> 1 then
+      AddField(Field)
+    else
+    begin
+      Cells[0].Text := '[' + Field + ']';
+      TableChanged(Cells[0]);
+    end;
+    Exit;
+  end;
+
+  { a table's own node: which of its fields }
+  if (ANode.Parent <> nil) or (FData.FindTable(ANode.Text) = nil) then
+    Exit;
+  var Dialog := TReportFieldsDialog.CreateNew(Self);
+  try
+    Dialog.Fill(FData.FindTable(ANode.Text));
+    if Dialog.ShowModal = mrOk then
+      AddFieldTable(ANode.Text, Dialog.Chosen);
+  finally
+    Dialog.Free;
+  end;
+end;
+
+{$REGION 'the table'}
+procedure TReportDesignerForm.TableChanged(ASelect: TReportElement);
+begin
+  FSurface.DocumentChanged;
+  FSurface.Select(ASelect);
+  Commit;
+end;
+
+procedure TReportDesignerForm.MergeSelected;
+begin
+  var Table := FSurface.SelectedTable;
+  var Cells := FSurface.SelectedCells;
+  if Length(Cells) < 2 then
+    Exit;
+  { cells of the table go: nothing may hold them }
+  FInspector.Component := nil;
+  FSurface.ClearSelection;
+  var Merged := Cells[0];
+  for var I := 1 to High(Cells) do
+  begin
+    var Ignored: TReportCellPlace;
+    { gone already with an earlier rectangle }
+    if (Merged <> nil) and Table.PlaceOf(Cells[I], Ignored) then
+      Merged := Table.MergeCells(Merged, Cells[I]);
+  end;
+  TableChanged(if Merged <> nil then TReportElement(Merged) else Table);
+end;
+
+procedure TReportDesignerForm.SplitSelected;
+begin
+  var Table := FSurface.SelectedTable;
+  var Cells := FSurface.SelectedCells;
+  if Cells = nil then
+    Exit;
+  for var Cell in Cells do
+    Table.SplitCell(Cell);
+  TableChanged(Cells[0]);
+end;
+
+{ the rows and the columns the selection covers }
+function SelectedSpan(ASurface: TReportSurface; out ASpan: TReportCellPlace): Boolean;
+begin
+  Result := False;
+  ASpan := Default(TReportCellPlace);
+  var Table := ASurface.SelectedTable;
+  if Table = nil then
+    Exit;
+  if ASurface.Selected[0] is TReportTableRow then
+  begin
+    ASpan.Row := Table.Rows.IndexOf(TReportTableRow(ASurface.Selected[0]));
+    ASpan.RowSpan := 1;
+    ASpan.ColumnSpan := Table.Columns.Count;
+    Exit(True);
+  end;
+
+  for var Cell in ASurface.SelectedCells do
+  begin
+    var Place: TReportCellPlace;
+    if not Table.PlaceOf(Cell, Place) then
+      Continue;
+    if not Result then
+      ASpan := Place
+    else
+    begin
+      var Bottom := Max(ASpan.Row + ASpan.RowSpan, Place.Row + Place.RowSpan);
+      var Right := Max(ASpan.Column + ASpan.ColumnSpan, Place.Column + Place.ColumnSpan);
+      ASpan.Row := Min(ASpan.Row, Place.Row);
+      ASpan.Column := Min(ASpan.Column, Place.Column);
+      ASpan.RowSpan := Bottom - ASpan.Row;
+      ASpan.ColumnSpan := Right - ASpan.Column;
+    end;
+    Result := True;
+  end;
+end;
+
+procedure TReportDesignerForm.InsertTableRow(ABelow: Boolean);
+begin
+  var Span: TReportCellPlace;
+  if not SelectedSpan(FSurface, Span) then
+    Exit;
+  var Table := FSurface.SelectedTable;
+  var Kind := Table.Rows[Span.Row].Kind;
+  var Position := if ABelow then Span.Row + Span.RowSpan else Span.Row;
+  Table.InsertRow(Position);
+  { of the kind of the row it was asked at, not of the next one's }
+  Table.Rows[Position].Kind := Kind;
+  TableChanged(FSurface.Selected[0]);
+end;
+
+procedure TReportDesignerForm.InsertTableColumn(ARight: Boolean);
+begin
+  var Span: TReportCellPlace;
+  if not SelectedSpan(FSurface, Span) then
+    Exit;
+  FSurface.SelectedTable.InsertColumn(if ARight then Span.Column + Span.ColumnSpan else Span.Column);
+  TableChanged(FSurface.Selected[0]);
+end;
+
+procedure TReportDesignerForm.DeleteTableRow;
+begin
+  var Span: TReportCellPlace;
+  if not SelectedSpan(FSurface, Span) then
+    Exit;
+  var Table := FSurface.SelectedTable;
+  FInspector.Component := nil;
+  FSurface.ClearSelection;
+  for var I := 1 to Span.RowSpan do
+    Table.DeleteRow(Span.Row);
+  TableChanged(Table);
+end;
+
+procedure TReportDesignerForm.DeleteTableColumn;
+begin
+  var Span: TReportCellPlace;
+  if not SelectedSpan(FSurface, Span) then
+    Exit;
+  var Table := FSurface.SelectedTable;
+  FInspector.Component := nil;
+  FSurface.ClearSelection;
+  for var I := 1 to Span.ColumnSpan do
+    Table.DeleteColumn(Span.Column);
+  TableChanged(Table);
+end;
+
+procedure TReportDesignerForm.SetRowKind(AKind: TReportRowKind);
+begin
+  var Span: TReportCellPlace;
+  if not SelectedSpan(FSurface, Span) then
+    Exit;
+  for var I := Span.Row to Span.Row + Span.RowSpan - 1 do
+    FSurface.SelectedTable.Rows[I].Kind := AKind;
+  TableChanged(FSurface.Selected[0]);
+end;
+
+procedure TReportDesignerForm.ToggleMergeSame;
+begin
+  var Cells := FSurface.SelectedCells;
+  if Cells = nil then
+    Exit;
+  var Wanted := not Cells[0].MergeSame;
+  for var Cell in Cells do
+    Cell.MergeSame := Wanted;
+  TableChanged(Cells[0]);
+end;
+
+procedure TReportDesignerForm.SelectTableRow;
+begin
+  var Span: TReportCellPlace;
+  if SelectedSpan(FSurface, Span) then
+    FSurface.Select(FSurface.SelectedTable.Rows[Span.Row]);
+end;
+{$ENDREGION}
+
+function TReportDesignerForm.AskText(var AText: string): Boolean;
+begin
+  var Dialog := TReportTextDialog.CreateNew(Self);
+  try
+    FillFieldTree(Dialog.FFields, FDocument, FData);
+    Dialog.FMemo.Text := AText.Replace(#13, '').Replace(#10, sLineBreak);
+    Result := Dialog.ShowModal = mrOk;
+    if Result then
+      AText := Dialog.FMemo.Text.Replace(#13, '');
+  finally
+    Dialog.Free;
+  end;
 end;
 
 procedure TReportDesignerForm.EditSelected;
 begin
+  var Cells := FSurface.SelectedCells;
+  if Length(Cells) = 1 then
+  begin
+    var Text := Cells[0].Text;
+    if AskText(Text) then
+    begin
+      Cells[0].Text := Text;
+      TableChanged(Cells[0]);
+    end;
+    Exit;
+  end;
   var Items := FSurface.SelectedItems;
   if Length(Items) <> 1 then
     Exit;
 
   if (Items[0] is TReportTextItem) or (Items[0] is TReportBarcodeItem) then
   begin
-    var Dialog := TReportTextDialog.CreateNew(Self);
-    try
-      FillFieldTree(Dialog.FFields, FDocument, FData);
-      var Before := if Items[0] is TReportTextItem then TReportTextItem(Items[0]).Text else
-        TReportBarcodeItem(Items[0]).Text;
-      Dialog.FMemo.Text := Before.Replace(#13, '').Replace(#10, sLineBreak);
-      if Dialog.ShowModal <> mrOk then
-        Exit;
-      var Text := Dialog.FMemo.Text.Replace(#13, '');
-      if Items[0] is TReportTextItem then
-        TReportTextItem(Items[0]).Text := Text
-      else
-        TReportBarcodeItem(Items[0]).Text := Text;
-    finally
-      Dialog.Free;
-    end;
+    var Text := if Items[0] is TReportTextItem then TReportTextItem(Items[0]).Text else
+      TReportBarcodeItem(Items[0]).Text;
+    if not AskText(Text) then
+      Exit;
+    if Items[0] is TReportTextItem then
+      TReportTextItem(Items[0]).Text := Text
+    else
+      TReportBarcodeItem(Items[0]).Text := Text;
   end
   else if Items[0] is TReportImageItem then
   begin
@@ -2042,7 +2678,7 @@ begin
 end;
 
 var
-  ReportDesignerResStrings: array[0..51] of TResStringItem;
+  ReportDesignerResStrings: array[0..66] of TResStringItem;
 
 initialization
   ReportDesignerResStrings[0].Res := @SDesignerCaption; ReportDesignerResStrings[0].Name := 'SDesignerCaption';
@@ -2097,6 +2733,21 @@ initialization
   ReportDesignerResStrings[49].Res := @SBandGroupFooter; ReportDesignerResStrings[49].Name := 'SBandGroupFooter';
   ReportDesignerResStrings[50].Res := @SBandSummary; ReportDesignerResStrings[50].Name := 'SBandSummary';
   ReportDesignerResStrings[51].Res := @SBandBackground; ReportDesignerResStrings[51].Name := 'SBandBackground';
+  ReportDesignerResStrings[52].Res := @SDesignerTable; ReportDesignerResStrings[52].Name := 'SDesignerTable';
+  ReportDesignerResStrings[53].Res := @SDesignerMerge; ReportDesignerResStrings[53].Name := 'SDesignerMerge';
+  ReportDesignerResStrings[54].Res := @SDesignerSplit; ReportDesignerResStrings[54].Name := 'SDesignerSplit';
+  ReportDesignerResStrings[55].Res := @SDesignerRowAbove; ReportDesignerResStrings[55].Name := 'SDesignerRowAbove';
+  ReportDesignerResStrings[56].Res := @SDesignerRowBelow; ReportDesignerResStrings[56].Name := 'SDesignerRowBelow';
+  ReportDesignerResStrings[57].Res := @SDesignerRowDelete; ReportDesignerResStrings[57].Name := 'SDesignerRowDelete';
+  ReportDesignerResStrings[58].Res := @SDesignerColumnLeft; ReportDesignerResStrings[58].Name := 'SDesignerColumnLeft';
+  ReportDesignerResStrings[59].Res := @SDesignerColumnRight; ReportDesignerResStrings[59].Name := 'SDesignerColumnRight';
+  ReportDesignerResStrings[60].Res := @SDesignerColumnDelete; ReportDesignerResStrings[60].Name := 'SDesignerColumnDelete';
+  ReportDesignerResStrings[61].Res := @SDesignerRowHeader; ReportDesignerResStrings[61].Name := 'SDesignerRowHeader';
+  ReportDesignerResStrings[62].Res := @SDesignerRowData; ReportDesignerResStrings[62].Name := 'SDesignerRowData';
+  ReportDesignerResStrings[63].Res := @SDesignerRowFooter; ReportDesignerResStrings[63].Name := 'SDesignerRowFooter';
+  ReportDesignerResStrings[64].Res := @SDesignerMergeSame; ReportDesignerResStrings[64].Name := 'SDesignerMergeSame';
+  ReportDesignerResStrings[65].Res := @SDesignerRowSelect; ReportDesignerResStrings[65].Name := 'SDesignerRowSelect';
+  ReportDesignerResStrings[66].Res := @SDesignerFields; ReportDesignerResStrings[66].Name := 'SDesignerFields';
   RegisterLangStrings('Vcl.ReportDesigner', ReportDesignerResStrings);
 
 finalization

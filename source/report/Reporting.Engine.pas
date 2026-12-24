@@ -36,18 +36,45 @@ type
   end;
   TReportBarcodeEncoder = function(const ASymbology, AText: string): TReportBarcodeImage;
 
+  TTextLook = record
+    Face: TReportFace;
+    FontName: string;
+    FontSize: Double;
+    Bold, Italic, Underline, Strikeout: Boolean;
+    Color, Fill, FrameColor: TReportColor;
+    Frame: TReportSides;
+    FrameWidth: Double;
+    FrameStyle: TReportLineStyle;
+  end;
+
+  { A table's cell before it is drawn: its box may still grow over the rows below or be cut by a page }
+  TCellBox = record
+    Item: TReportItem;
+    Look: TTextLook;
+    Layout: TReportTextLayout;
+    HorzAlign: TReportHorzAlign;
+    VertAlign: TReportVertAlign;
+    Padding, Angle: Double;
+    { over several rows: cut, each part says the text }
+    Merged: Boolean;
+  end;
+
   { A mark on a band, with what it takes of the band's height: where a page may be cut }
   TBandMark = record
     Mark: TReportMark;
     Top, Bottom: Double;
     { a box or an upright line: may be cut in two }
     Divisible: Boolean;
+    { an rmCell mark's: drawn into Mark.Bounds when the band goes on the page }
+    Box: TArray<TCellBox>;
   end;
 
-  { rows with a header of their own (a cross table): the header again when a page cuts them }
+  { rows of a table: a page cuts them between two rows, and their header comes again }
   TBandSection = record
     Top, HeaderHeight, Bottom: Double;
     Header: TArray<TBandMark>;
+    { the rows' ends }
+    Breaks: TArray<Double>;
   end;
 
   TBandImage = class
@@ -90,17 +117,6 @@ type
     Sum, Lowest, Highest: Variant;
   end;
 
-  TTextLook = record
-    Face: TReportFace;
-    FontName: string;
-    FontSize: Double;
-    Bold, Italic, Underline, Strikeout: Boolean;
-    Color, Fill, FrameColor: TReportColor;
-    Frame: TReportSides;
-    FrameWidth: Double;
-    FrameStyle: TReportLineStyle;
-  end;
-
   TReportEngine = class(TReportScope)
   private
     FDocument: TReportDocument;
@@ -133,6 +149,9 @@ type
     FStarted: TDateTime;
     FDesigning: Boolean;
     FEventSender: TObject;
+    FRole: TReportMarkRole;
+    { a table's rows, as if a data band printed them }
+    FTableBands: TObjectDictionary<TReportTableItem, TReportBand>;
 
     function ExpressionOf(const ASource: string): TReportExpression;
     function TemplateOf(const ASource: string): TReportTextTemplate;
@@ -157,6 +176,8 @@ type
 
     { a band's look }
     procedure ApplyStyle(var ALook: TTextLook; AStyle: TReportStyle);
+    function DocumentLook: TTextLook;
+    procedure ApplyConditions(var ALook: TTextLook; AConditions: TStrings);
     function LookOf(AItem: TReportItem): TTextLook;
     procedure AddBox(AImage: TBandImage; AItem: TReportItem; const ABounds: TReportRect; const ALook: TTextLook);
     procedure AddLine(AImage: TBandImage; AItem: TReportItem; ALeft, ATop, ARight, ABottom: Double;
@@ -170,7 +191,13 @@ type
     procedure AddBarcode(AImage: TBandImage; AItem: TReportBarcodeItem; const ABounds: TReportRect);
     procedure AddCheck(AImage: TBandImage; AItem: TReportCheckItem; const ABounds: TReportRect);
     function BuildCrossTab(AItem: TReportCrossTabItem): TBandImage;
-    function TextOf(AItem: TReportTextItem): string;
+    function BuildTable(AItem: TReportTableItem): TBandImage;
+    function EvaluateText(const ASource, AFormat: string; AHideZero: Boolean; out AValue: Variant;
+      out AUsedFormat: string): string;
+    procedure AddCell(AImage: TBandImage; AItem: TReportItem; const ABounds: TReportRect; const ALook: TTextLook;
+      const ALayout: TReportTextLayout; const AText, AFormat: string; const AValue: Variant;
+      AHorzAlign: TReportHorzAlign; AVertAlign: TReportVertAlign; APadding, AAngle: Double; AWrap: Boolean;
+      ADrawn: Boolean = False);
     function BuildBand(ABand: TReportBand; AWidth: Double): TBandImage;
     function BandHeight(ABand: TReportBand): Double;
 
@@ -403,12 +430,14 @@ begin
   FTotals := TDictionary<string, TTotalState>.Create;
   FRoots := TObjectDictionary<TReportBand, TRowContext>.Create([doOwnsValues]);
   FRepeated := TDictionary<TReportItem, string>.Create;
+  FTableBands := TObjectDictionary<TReportTableItem, TReportBand>.Create([doOwnsValues]);
   for var Parameter in ADocument.Parameters do
     FParameters.AddOrSetValue(LowerCase(Parameter.Name), ReportParameterValue(Parameter.Value));
 end;
 
 destructor TReportEngine.Destroy;
 begin
+  FTableBands.Free;
   FRepeated.Free;
   FRoots.Free;
   FTotals.Free;
@@ -1064,7 +1093,7 @@ begin
     ALook.FrameStyle := AStyle.FrameStyle;
 end;
 
-function TReportEngine.LookOf(AItem: TReportItem): TTextLook;
+function TReportEngine.DocumentLook: TTextLook;
 begin
   Result.FontName := FDocument.FontName;
   Result.FontSize := FDocument.FontSize;
@@ -1078,7 +1107,32 @@ begin
   Result.Frame := [];
   Result.FrameWidth := 0.2;
   Result.FrameStyle := lsSolid;
+end;
 
+procedure TReportEngine.ApplyConditions(var ALook: TTextLook; AConditions: TStrings);
+begin
+  if FDesigning then
+    Exit;
+  for var Line in AConditions do
+  begin
+    var Condition: string;
+    var Style: TReportStyle;
+    if not FConditions.TryGetValue(Line, Style) then
+    begin
+      Style := TReportStyle.Create;
+      FConditions.Add(Line, Style);
+      SplitReportCondition(Line, Condition, Style);
+      { the condition kept with its look }
+      Style.Name := Condition;
+    end;
+    if (Style.Name <> '') and IsTrue(Style.Name) then
+      ApplyStyle(ALook, Style);
+  end;
+end;
+
+function TReportEngine.LookOf(AItem: TReportItem): TTextLook;
+begin
+  Result := DocumentLook;
   if AItem is TReportTextItem then
   begin
     var Shared := FDocument.FindStyle(TReportTextItem(AItem).Style);
@@ -1086,24 +1140,8 @@ begin
       ApplyStyle(Result, Shared);
   end;
   ApplyStyle(Result, AItem);
-
-  if (AItem is TReportTextItem) and not FDesigning then
-    for var Line in TReportTextItem(AItem).Conditions do
-    begin
-      var Condition: string;
-      var Style: TReportStyle;
-      if not FConditions.TryGetValue(Line, Style) then
-      begin
-        Style := TReportStyle.Create;
-        FConditions.Add(Line, Style);
-        SplitReportCondition(Line, Condition, Style);
-        { the condition kept with its look }
-        Style.Name := Condition;
-      end;
-      if (Style.Name <> '') and IsTrue(Style.Name) then
-        ApplyStyle(Result, Style);
-    end;
-
+  if AItem is TReportTextItem then
+    ApplyConditions(Result, TReportTextItem(AItem).Conditions);
   Result.Face := FPages.Fonts.Face(Result.FontName, Result.Bold, Result.Italic);
 end;
 
@@ -1114,6 +1152,7 @@ begin
   Placed.Top := ATop;
   Placed.Bottom := ABottom;
   Placed.Divisible := ADivisible;
+  Placed.Box := nil;
   AImage.Marks.Add(Placed);
 end;
 
@@ -1232,6 +1271,55 @@ begin
     end;
     LineTop := LineTop + ALayout.LineHeight;
   end;
+end;
+
+{ ADrawn: its marks are there already, this one is for a file of cells. Else the box and the text are drawn when the band
+  goes on the page }
+procedure TReportEngine.AddCell(AImage: TBandImage; AItem: TReportItem; const ABounds: TReportRect;
+  const ALook: TTextLook; const ALayout: TReportTextLayout; const AText, AFormat: string; const AValue: Variant;
+  AHorzAlign: TReportHorzAlign; AVertAlign: TReportVertAlign; APadding, AAngle: Double; AWrap: Boolean;
+  ADrawn: Boolean);
+begin
+  var Placed: TBandMark;
+  Placed.Mark := NewMark(rmCell, ABounds, AItem);
+  Placed.Top := ABounds.Top;
+  Placed.Bottom := ABounds.Bottom;
+  Placed.Divisible := True;
+
+  SetLength(Placed.Mark.Cell, 1);
+  Placed.Mark.Cell[0].Text := AText;
+  Placed.Mark.Cell[0].Value := AValue;
+  Placed.Mark.Cell[0].Format := AFormat;
+  Placed.Mark.Cell[0].FontName := ALook.FontName;
+  Placed.Mark.Cell[0].FontSize := ALook.FontSize;
+  Placed.Mark.Cell[0].Bold := ALook.Bold;
+  Placed.Mark.Cell[0].Italic := ALook.Italic;
+  Placed.Mark.Cell[0].Underline := ALook.Underline;
+  Placed.Mark.Cell[0].Strikeout := ALook.Strikeout;
+  Placed.Mark.Cell[0].Color := ALook.Color;
+  Placed.Mark.Cell[0].Fill := ALook.Fill;
+  Placed.Mark.Cell[0].Frame := ALook.Frame;
+  Placed.Mark.Cell[0].FrameColor := ALook.FrameColor;
+  Placed.Mark.Cell[0].FrameWidth := ALook.FrameWidth;
+  Placed.Mark.Cell[0].FrameStyle := ALook.FrameStyle;
+  Placed.Mark.Cell[0].HorzAlign := AHorzAlign;
+  Placed.Mark.Cell[0].VertAlign := AVertAlign;
+  Placed.Mark.Cell[0].Angle := AAngle;
+  Placed.Mark.Cell[0].Wrap := AWrap;
+
+  if not ADrawn then
+  begin
+    SetLength(Placed.Box, 1);
+    Placed.Box[0].Item := AItem;
+    Placed.Box[0].Look := ALook;
+    Placed.Box[0].Layout := ALayout;
+    Placed.Box[0].HorzAlign := AHorzAlign;
+    Placed.Box[0].VertAlign := AVertAlign;
+    Placed.Box[0].Padding := APadding;
+    Placed.Box[0].Angle := AAngle;
+    Placed.Box[0].Merged := False;
+  end;
+  AImage.Marks.Add(Placed);
 end;
 
 { in the designer: what has no picture yet }
@@ -1374,7 +1462,12 @@ begin
   Look.Frame := [rsLeft, rsTop, rsRight, rsBottom];
   AddBox(AImage, AItem, Box, Look);
 
-  if (AItem.Value = '') or not IsTrue(AItem.Value) then
+  var Checked := (AItem.Value <> '') and IsTrue(AItem.Value);
+  var Plain := Look;
+  Plain.Frame := [];
+  AddCell(AImage, AItem, ABounds, Plain, Default(TReportTextLayout), if Checked then '☑' else '☐', '', Null, haCenter,
+    vaMiddle, 0, 0, False, True);
+  if not Checked then
     Exit;
   Look.FrameColor := Look.Color;
   Look.FrameWidth := Max(Side * 0.1, 0.3);
@@ -1385,11 +1478,21 @@ begin
 end;
 {$ENDREGION}
 
+{ the cell just added is over several rows }
+procedure MarkMerged(AImage: TBandImage; AMerged: Boolean);
+begin
+  if not AMerged then
+    Exit;
+  var Placed := AImage.Marks.Last;
+  Placed.Box[0].Merged := True;
+  AImage.Marks[AImage.Marks.Count - 1] := Placed;
+end;
+
 {$REGION 'the cross table'}
 function TReportEngine.BuildCrossTab(AItem: TReportCrossTabItem): TBandImage;
 type
   TKeyList = TList<TArray<Variant>>;
-  TCellWriter = reference to procedure(ATarget: TBandImage; ABounds: TReportRect; AText: string;
+  TCellWriter = reference to procedure(ATarget: TBandImage; ABounds: TReportRect; AValue: Variant; AFormat: string;
     AAlign: TReportHorzAlign; AHeader: Boolean);
 
   function KeyOf(AFields: TStrings; out AText: string): TArray<Variant>;
@@ -1492,13 +1595,16 @@ begin
     HeaderLook.Fill := ReportColorOf(AItem.HeaderFill, 0);
     HeaderLook.Face := FPages.Fonts.Face(Look.FontName, True, Look.Italic);
 
-    var AddCell: TCellWriter :=
-      procedure(ATarget: TBandImage; ABounds: TReportRect; AText: string; AAlign: TReportHorzAlign; AHeader: Boolean)
+    HeaderLook.Bold := True;
+
+    var WriteCell: TCellWriter :=
+      procedure(ATarget: TBandImage; ABounds: TReportRect; AValue: Variant; AFormat: string; AAlign: TReportHorzAlign;
+        AHeader: Boolean)
       begin
         var CellLook := if AHeader then HeaderLook else Look;
-        AddBox(ATarget, AItem, ABounds, CellLook);
-        AddTextLines(ATarget, AItem, ABounds, CellLook, LayoutReportText(FPages.Fonts, CellLook.Face, CellLook.FontSize,
-          AText, ABounds.Width - 1.6, wrWord), AAlign, vaMiddle, 0.8);
+        var Text := FormatReportValue(AValue, AFormat);
+        AddCell(ATarget, AItem, ABounds, CellLook, LayoutReportText(FPages.Fonts, CellLook.Face, CellLook.FontSize,
+          Text, ABounds.Width - 1.6, wrWord), Text, AFormat, AValue, AAlign, vaMiddle, 0.8, 0, True);
       end;
 
     { as many columns side by side as the width holds; the rest in a block below }
@@ -1513,7 +1619,7 @@ begin
       var Header := TBandImage.Create;
       try
         if AItem.RowFields.Count > 0 then
-          AddCell(Header, TReportRect.Make(0, BlockTop, RowHeaders, Levels * AItem.RowHeight), '', haLeft, True);
+          WriteCell(Header, TReportRect.Make(0, BlockTop, RowHeaders, Levels * AItem.RowHeight), '', '', haLeft, True);
         for var Level := 0 to Levels - 1 do
         begin
           var I := FirstColumn;
@@ -1524,8 +1630,8 @@ begin
             if ColumnOrder[I] < 0 then
             begin
               if Level = 0 then
-                AddCell(Header, TReportRect.Make(CellLeft, CellTop, AItem.CellWidth, Levels * AItem.RowHeight),
-                  AItem.TotalCaption, haCenter, True);
+                WriteCell(Header, TReportRect.Make(CellLeft, CellTop, AItem.CellWidth, Levels * AItem.RowHeight),
+                  AItem.TotalCaption, '', haCenter, True);
               Inc(I);
               Continue;
             end;
@@ -1535,9 +1641,8 @@ begin
               while (Next <= LastColumn) and (ColumnOrder[Next] >= 0) and
                 SameUpTo(ColumnKeys, ColumnOrder[I], ColumnOrder[Next], Level) do
                 Inc(Next);
-            var Caption := if AItem.ColumnFields.Count = 0 then '' else
-              FormatReportValue(ColumnKeys[ColumnOrder[I]][Level], '');
-            AddCell(Header, TReportRect.Make(CellLeft, CellTop, (Next - I) * AItem.CellWidth, AItem.RowHeight), Caption,
+            var Caption := if AItem.ColumnFields.Count = 0 then Null else ColumnKeys[ColumnOrder[I]][Level];
+            WriteCell(Header, TReportRect.Make(CellLeft, CellTop, (Next - I) * AItem.CellWidth, AItem.RowHeight), Caption, '',
               haCenter, True);
             I := Next;
           end;
@@ -1547,10 +1652,8 @@ begin
         Section.Top := BlockTop;
         Section.HeaderHeight := Levels * AItem.RowHeight;
         Section.Header := Header.Marks.ToArray;
-        for var K := 0 to High(Section.Header) do
-        begin
-          Result.Marks.Add(Section.Header[K]);
-        end;
+        Section.Breaks := nil;
+        Result.Marks.AddRange(Section.Header);
 
         var RowTop := BlockTop + Section.HeaderHeight;
         for var I := 0 to High(RowOrder) do
@@ -1559,8 +1662,8 @@ begin
           if IsTotal then
           begin
             if AItem.RowFields.Count > 0 then
-              AddCell(Result, TReportRect.Make(0, RowTop, RowHeaders, AItem.RowHeight), AItem.TotalCaption, haCenter,
-                True);
+              WriteCell(Result, TReportRect.Make(0, RowTop, RowHeaders, AItem.RowHeight), AItem.TotalCaption, '',
+                haCenter, True);
           end
           else
             for var Level := 0 to AItem.RowFields.Count - 1 do
@@ -1574,20 +1677,22 @@ begin
                 while (Next <= High(RowOrder)) and (RowOrder[Next] >= 0) and
                   SameUpTo(RowKeys, RowOrder[I], RowOrder[Next], Level) do
                   Inc(Next);
-              AddCell(Result, TReportRect.Make(Level * AItem.RowHeaderWidth, RowTop, AItem.RowHeaderWidth,
-                (Next - I) * AItem.RowHeight), FormatReportValue(RowKeys[RowOrder[I]][Level], ''), haLeft, True);
+              WriteCell(Result, TReportRect.Make(Level * AItem.RowHeaderWidth, RowTop, AItem.RowHeaderWidth,
+                (Next - I) * AItem.RowHeight), RowKeys[RowOrder[I]][Level], '', haLeft, True);
+              MarkMerged(Result, Next - I > 1);
             end;
 
           for var J := FirstColumn to LastColumn do
           begin
             var Total: TTotalState;
-            var Caption := '';
+            var Caption: Variant := Null;
             if Cells.TryGetValue(Int64(RowOrder[I] + 1) shl 32 or Int64(ColumnOrder[J] + 1), Total) then
-              Caption := FormatReportValue(TotalOf(Total, TotalKinds[AItem.Total]), AItem.Format);
-            AddCell(Result, TReportRect.Make(RowHeaders + (J - FirstColumn) * AItem.CellWidth, RowTop, AItem.CellWidth,
-              AItem.RowHeight), Caption, haRight, IsTotal or (ColumnOrder[J] < 0));
+              Caption := TotalOf(Total, TotalKinds[AItem.Total]);
+            WriteCell(Result, TReportRect.Make(RowHeaders + (J - FirstColumn) * AItem.CellWidth, RowTop, AItem.CellWidth,
+              AItem.RowHeight), Caption, AItem.Format, haRight, IsTotal or (ColumnOrder[J] < 0));
           end;
           RowTop := RowTop + AItem.RowHeight;
+          Section.Breaks := Section.Breaks + [RowTop];
         end;
 
         Section.Bottom := RowTop;
@@ -1611,22 +1716,269 @@ begin
 end;
 {$ENDREGION}
 
-{$REGION 'a band laid out'}
-function TReportEngine.TextOf(AItem: TReportTextItem): string;
+{$REGION 'the table'}
+function TReportEngine.BuildTable(AItem: TReportTableItem): TBandImage;
+type
+  { a column's cell that goes on as long as the text stays }
+  TRunning = record
+    { its mark; -1: none }
+    Mark: Integer;
+    Text: string;
+  end;
 begin
+  Result := TBandImage.Create;
+  if (AItem.Rows.Count = 0) or (AItem.Columns.Count = 0) then
+    Exit;
+
+  var Places := AItem.Places;
+  var Across := AItem.ColumnEdges;
+  var Down := AItem.RowEdges;
+  var TableLook := DocumentLook;
+  ApplyStyle(TableLook, AItem);
+  var Running: TArray<TRunning>;
+  SetLength(Running, AItem.Columns.Count);
+  for var I := 0 to High(Running) do
+    Running[I].Mark := -1;
+  var FirstData := 0;
+  while (FirstData < AItem.Rows.Count) and (AItem.Rows[FirstData].Kind = rkHeader) do
+    Inc(FirstData);
+  var FirstFooter := FirstData;
+  while (FirstFooter < AItem.Rows.Count) and (AItem.Rows[FirstFooter].Kind = rkData) do
+    Inc(FirstFooter);
+
+  { the rows AFirst..ALast once; Running is the captured state of the data rows }
+  var Image := Result;
+  var Bottom: Double := 0;
+  var WriteRows: TProc<Integer, Integer, Integer> :=
+    procedure(AFirst, ALast, ANumber: Integer)
+    begin
+      var Heights: TArray<Double>;
+      SetLength(Heights, ALast - AFirst + 1);
+      for var I := AFirst to ALast do
+        if IsTrue(AItem.Rows[I].VisibleIf) then
+          Heights[I - AFirst] := Down[I + 1] - Down[I];
+
+      var Looks: TArray<TTextLook>;
+      var Layouts: TArray<TReportTextLayout>;
+      var Texts, Formats: TArray<string>;
+      var Values: TArray<Variant>;
+      SetLength(Looks, Length(Places));
+      SetLength(Layouts, Length(Places));
+      SetLength(Texts, Length(Places));
+      SetLength(Formats, Length(Places));
+      SetLength(Values, Length(Places));
+      for var I := 0 to High(Places) do
+      begin
+        var Place := Places[I];
+        if (Place.Row < AFirst) or (Place.Row > ALast) then
+          Continue;
+        var Cell := Place.Cell;
+        var Row := AItem.Rows[Place.Row];
+        Looks[I] := TableLook;
+        if (Row.Kind = rkData) and Odd(ANumber) then
+          Looks[I].Fill := ReportColorOf(AItem.AlternateFill, Looks[I].Fill);
+        ApplyStyle(Looks[I], Row);
+        var Shared := FDocument.FindStyle(Cell.Style);
+        if Shared <> nil then
+          ApplyStyle(Looks[I], Shared);
+        ApplyStyle(Looks[I], Cell);
+        ApplyConditions(Looks[I], Cell.Conditions);
+        Looks[I].Face := FPages.Fonts.Face(Looks[I].FontName, Looks[I].Bold, Looks[I].Italic);
+
+        Texts[I] := EvaluateText(Cell.Text, Cell.Format, Cell.HideZero, Values[I], Formats[I]);
+        var OnSide := (Cell.Angle = 90) or (Cell.Angle = 270);
+        var Room := (if OnSide then Down[Place.Row + Place.RowSpan] - Down[Place.Row] else
+          Across[Place.Column + Place.ColumnSpan] - Across[Place.Column]) - 2 * Cell.Padding;
+        Layouts[I] := LayoutReportText(FPages.Fonts, Looks[I].Face, Looks[I].FontSize, Texts[I], Room, Cell.Wrap,
+          Cell.LineSpacing);
+      end;
+
+      { the rows grow for the cells of one row first, then the last row of a merged one }
+      if not FDesigning then
+        for var Merged := False to True do
+          for var I := 0 to High(Places) do
+          begin
+            var Place := Places[I];
+            if (Place.Row < AFirst) or (Place.Row > ALast) or ((Place.RowSpan > 1) <> Merged) or
+              (Place.Cell.Angle = 90) or (Place.Cell.Angle = 270) then
+              Continue;
+            var Last := Place.Row + Place.RowSpan - 1;
+            while (Last > Place.Row) and (Heights[Last - AFirst] = 0) do
+              Dec(Last);
+            if not AItem.Rows[Last].CanGrow or (Heights[Last - AFirst] = 0) then
+              Continue;
+            var Room: Double := 0;
+            for var K := Place.Row to Last do
+              Room := Room + Heights[K - AFirst];
+            var Needed := Layouts[I].Height + 2 * Place.Cell.Padding;
+            if Needed > Room + Tolerance then
+              Heights[Last - AFirst] := Heights[Last - AFirst] + Needed - Room;
+          end;
+
+      var Tops: TArray<Double>;
+      SetLength(Tops, Length(Heights) + 1);
+      Tops[0] := Bottom;
+      for var I := 0 to High(Heights) do
+        Tops[I + 1] := Tops[I] + Heights[I];
+
+      var StillSame := True;
+      for var I := 0 to High(Places) do
+      begin
+        var Place := Places[I];
+        if (Place.Row < AFirst) or (Place.Row > ALast) then
+          Continue;
+        var Cell := Place.Cell;
+        var CellTop := Tops[Place.Row - AFirst];
+        var CellBottom := Tops[Place.Row - AFirst + Place.RowSpan];
+
+        { over the rows of the data only when it is as high as they are }
+        if Cell.MergeSame and (AItem.Rows[Place.Row].Kind = rkData) and (Place.RowSpan = ALast - AFirst + 1) and
+          not FDesigning then
+        begin
+          StillSame := StillSame and (Running[Place.Column].Mark >= 0) and
+            (Running[Place.Column].Text = Texts[I]) and not FContexts[High(FContexts)].Blank;
+          if StillSame then
+          begin
+            var Above := Image.Marks[Running[Place.Column].Mark];
+            Above.Mark.Bounds.Height := CellBottom - Above.Mark.Bounds.Top;
+            Above.Bottom := CellBottom;
+            Above.Box[0].Merged := True;
+            Image.Marks[Running[Place.Column].Mark] := Above;
+            Continue;
+          end;
+          Running[Place.Column].Mark := if FContexts[High(FContexts)].Blank then -1 else Image.Marks.Count;
+          Running[Place.Column].Text := Texts[I];
+        end;
+        if CellBottom - CellTop < Tolerance then
+        begin
+          if Cell.MergeSame then
+            Running[Place.Column].Mark := -1;
+          Continue;
+        end;
+
+        AddCell(Image, AItem, TReportRect.Make(Across[Place.Column], CellTop,
+          Across[Place.Column + Place.ColumnSpan] - Across[Place.Column], CellBottom - CellTop), Looks[I], Layouts[I],
+          Texts[I], Formats[I], Values[I], Cell.HorzAlign, Cell.VertAlign, Cell.Padding, Cell.Angle,
+          Cell.Wrap <> wrNone);
+        MarkMerged(Image, Place.RowSpan > 1);
+      end;
+      Bottom := Tops[High(Tops)];
+    end;
+
+  var Section: TBandSection;
+  Section.Top := 0;
+  Section.HeaderHeight := 0;
+  Section.Header := nil;
+  Section.Breaks := nil;
+  var Ends := TList<Double>.Create;
+  var Before := FContexts;
+  var PrintingBefore := FPrinting;
+  var Context: TRowContext := nil;
+  try
+    if (AItem.Table = '') or FDesigning then
+    begin
+      if FirstData > 0 then
+      begin
+        WriteRows(0, FirstData - 1, 0);
+        Section.HeaderHeight := Bottom;
+        Section.Header := Image.Marks.ToArray;
+      end;
+      { a merged cell's rows are written together }
+      var First := FirstData;
+      while First < AItem.Rows.Count do
+      begin
+        var Last := First;
+        var I := First;
+        while I <= Last do
+        begin
+          for var Place in Places do
+            if Place.Row = I then
+              Last := Max(Last, Place.Row + Place.RowSpan - 1);
+          Inc(I);
+        end;
+        WriteRows(First, Last, 0);
+        Ends.Add(Bottom);
+        First := Last + 1;
+      end;
+    end
+    else
+    begin
+      var Band: TReportBand;
+      if not FTableBands.TryGetValue(AItem, Band) then
+      begin
+        Band := TReportBand.Create;
+        Band.Kind := rbData;
+        Band.Table := AItem.Table;
+        FTableBands.Add(AItem, Band);
+      end;
+      Context := NewContext(Band, TableOf(AItem.Table));
+      if (Before = nil) or not Before[High(Before)].Blank then
+        SelectRows(Context, AItem.Link, AItem.Filter, AItem.Sort);
+      Push(Context);
+      { totals are the table's rows', wherever it stands }
+      FPrinting := Band;
+
+      if FirstData > 0 then
+      begin
+        WriteRows(0, FirstData - 1, 0);
+        Section.HeaderHeight := Bottom;
+        Section.Header := Image.Marks.ToArray;
+      end;
+      var RowTotal := Max(Length(Context.Rows), AItem.MinRows);
+      if FirstFooter > FirstData then
+        for var I := 0 to RowTotal - 1 do
+        begin
+          Context.Current := I;
+          Context.Blank := I >= Length(Context.Rows);
+          WriteRows(FirstData, FirstFooter - 1, I);
+          Ends.Add(Bottom);
+        end;
+      Context.Blank := (Before <> nil) and Before[High(Before)].Blank;
+      Context.Current := Max(High(Context.Rows), 0);
+      if FirstFooter < AItem.Rows.Count then
+      begin
+        WriteRows(FirstFooter, AItem.Rows.Count - 1, 0);
+        Ends.Add(Bottom);
+      end;
+    end;
+    Section.Breaks := Ends.ToArray;
+  finally
+    WriteRows := nil;
+    FPrinting := PrintingBefore;
+    FContexts := Before;
+    Context.Free;
+    Ends.Free;
+  end;
+
+  Section.Bottom := Bottom;
+  Result.Height := Bottom;
+  Result.Sections := [Section];
+end;
+{$ENDREGION}
+
+{$REGION 'a band laid out'}
+{ AValue and AUsedFormat: of a text that is one expression, else Null }
+function TReportEngine.EvaluateText(const ASource, AFormat: string; AHideZero: Boolean; out AValue: Variant;
+  out AUsedFormat: string): string;
+begin
+  AValue := Null;
+  AUsedFormat := '';
   if FDesigning then
-    Exit(AItem.Text);
+    Exit(ASource);
   if (FContexts <> nil) and FContexts[High(FContexts)].Blank then
     Exit('');
 
-  var Template := TemplateOf(AItem.Text);
-  if AItem.HideZero and Template.IsSingleExpression then
+  var Template := TemplateOf(ASource);
+  if not Template.IsSingleExpression then
+    Exit(Template.Evaluate(Self, AFormat));
+  AValue := Template.Parts[0].Expression.Evaluate(Self);
+  AUsedFormat := if Template.Parts[0].Format <> '' then Template.Parts[0].Format else AFormat;
+  if AHideZero and (ReportValueIsNull(AValue) or VarIsNumeric(AValue) and (Double(AValue) = 0)) then
   begin
-    var Value := Template.Parts[0].Expression.Evaluate(Self);
-    if ReportValueIsNull(Value) or VarIsNumeric(Value) and (Double(Value) = 0) then
-      Exit('');
+    AValue := Null;
+    Exit('');
   end;
-  Result := Template.Evaluate(Self, AItem.Format);
+  Result := FormatReportValue(AValue, AUsedFormat);
 end;
 
 procedure MoveMarks(AFrom, AInto: TBandImage; ALeft, ATop: Double);
@@ -1678,6 +2030,8 @@ type
     Look: TTextLook;
     Layout: TReportTextLayout;
     Table: TBandImage;
+    Text, Format: string;
+    Value: Variant;
   end;
 begin
   Result := TBandImage.Create;
@@ -1725,14 +2079,19 @@ begin
         if Item is TReportTextItem then
         begin
           var TextItem := TReportTextItem(Item);
-          var Text := TextOf(TextItem);
+          var Text := EvaluateText(TextItem.Text, TextItem.Format, TextItem.HideZero, Places[ItemIndex].Value,
+            Places[ItemIndex].Format);
           if TextItem.HideRepeated and not FDesigning then
           begin
             Result.Repeats.AddOrSetValue(Item, Text);
             var Earlier: string;
             if FRepeated.TryGetValue(Item, Earlier) and (Earlier = Text) then
+            begin
               Text := '';
+              Places[ItemIndex].Value := Null;
+            end;
           end;
+          Places[ItemIndex].Text := Text;
 
           Places[ItemIndex].Look := LookOf(Item);
           var OnSide := (TextItem.Angle = 90) or (TextItem.Angle = 270);
@@ -1747,6 +2106,11 @@ begin
         else if (Item is TReportCrossTabItem) and Places[ItemIndex].Shown and not FDesigning then
         begin
           Places[ItemIndex].Table := BuildCrossTab(TReportCrossTabItem(Item));
+          Places[ItemIndex].Height := Places[ItemIndex].Table.Height;
+        end
+        else if (Item is TReportTableItem) and Places[ItemIndex].Shown then
+        begin
+          Places[ItemIndex].Table := BuildTable(TReportTableItem(Item));
           Places[ItemIndex].Height := Places[ItemIndex].Table.Height;
         end;
       except
@@ -1795,6 +2159,10 @@ begin
         AddBox(Result, Item, Bounds, Places[I].Look);
         AddTextLines(Result, Item, Bounds, Places[I].Look, Places[I].Layout, TextItem.HorzAlign, TextItem.VertAlign,
           TextItem.Padding, TextItem.Angle);
+        if not FDesigning then
+          AddCell(Result, Item, Bounds, Places[I].Look, Places[I].Layout, Places[I].Text, Places[I].Format,
+            Places[I].Value, TextItem.HorzAlign, TextItem.VertAlign, TextItem.Padding, TextItem.Angle,
+            TextItem.Wrap <> wrNone, True);
       end
       else if Item is TReportLineItem then
       begin
@@ -1806,7 +2174,7 @@ begin
       end
       else if Item is TReportShapeItem then
         AddShape(Result, TReportShapeItem(Item), Bounds)
-      else if (FContexts <> nil) and FContexts[High(FContexts)].Blank then
+      else if (FContexts <> nil) and FContexts[High(FContexts)].Blank and not (Item is TReportTableItem) then
         Continue
       else if Item is TReportImageItem then
         AddImage(Result, TReportImageItem(Item), Bounds)
@@ -1814,7 +2182,7 @@ begin
         AddBarcode(Result, TReportBarcodeItem(Item), Bounds)
       else if Item is TReportCheckItem then
         AddCheck(Result, TReportCheckItem(Item), Bounds)
-      else if FDesigning then
+      else if FDesigning and (Item is TReportCrossTabItem) then
       begin
         var CrossTab := TReportCrossTabItem(Item);
         AddBox(Result, Item, Bounds, LookOf(Item));
@@ -1829,6 +2197,9 @@ begin
           var Moved := Section;
           Moved.Top := Moved.Top + Bounds.Top;
           Moved.Bottom := Moved.Bottom + Bounds.Top;
+          Moved.Breaks := Copy(Moved.Breaks);
+          for var K := 0 to High(Moved.Breaks) do
+            Moved.Breaks[K] := Moved.Breaks[K] + Bounds.Top;
           { kept with the header's top at 0: where it goes on the next page }
           Moved.Header := MovedMarks(Section.Header, Bounds.Left, -Section.Top);
           Result.Sections := Result.Sections + [Moved];
@@ -1879,7 +2250,30 @@ begin
   try
     MoveMarks(AImage, Placed, ALeft, ATop);
     for var Mark in Placed.Marks do
-      FPage.Marks.Add(Mark.Mark);
+    begin
+      var Role := if Mark.Mark.Role = mrContent then FRole else Mark.Mark.Role;
+      if Mark.Box <> nil then
+      begin
+        { a cell, now that its size is known }
+        var Drawn := TBandImage.Create;
+        try
+          AddBox(Drawn, Mark.Box[0].Item, Mark.Mark.Bounds, Mark.Box[0].Look);
+          AddTextLines(Drawn, Mark.Box[0].Item, Mark.Mark.Bounds, Mark.Box[0].Look, Mark.Box[0].Layout,
+            Mark.Box[0].HorzAlign, Mark.Box[0].VertAlign, Mark.Box[0].Padding, Mark.Box[0].Angle);
+          for var Part in Drawn.Marks do
+          begin
+            var Final := Part.Mark;
+            Final.Role := Role;
+            FPage.Marks.Add(Final);
+          end;
+        finally
+          Drawn.Free;
+        end;
+      end;
+      var Final := Mark.Mark;
+      Final.Role := Role;
+      FPage.Marks.Add(Final);
+    end;
   finally
     Placed.Free;
   end;
@@ -1909,6 +2303,7 @@ begin
   FColumn := 0;
   FColumnHeight := 0;
 
+  FRole := mrBackground;
   for var Band in FDocument.Bands do
     if (Band.Kind = rbBackground) and Allowed(Band) then
     begin
@@ -1941,6 +2336,8 @@ begin
     end;
   end;
 
+  FRole := mrContent;
+
   FFooterHeight := 0;
   for var Band in FDocument.Bands do
     if Band.Kind = rbPageFooter then
@@ -1960,8 +2357,12 @@ begin
           StartPage;
           Exit;
         end;
+        { it went over the page: that one has its header already }
+        if FPages.Count > 1 then
+          Exit;
       end;
 
+  FRole := mrPageHeader;
   for var Band in FDocument.Bands do
     if (Band.Kind = rbPageHeader) and Allowed(Band) then
     begin
@@ -1973,6 +2374,7 @@ begin
         Image.Free;
       end;
     end;
+  FRole := mrContent;
   FTop := FRow;
   if FBottom - FTop < 1 then
     raise EReportEngine.Create(SRes(@SReportNoRoom));
@@ -1991,6 +2393,7 @@ begin
   end;
 
   var FooterRow := FBottom;
+  FRole := mrPageFooter;
   for var Band in FDocument.Bands do
     if (Band.Kind = rbPageFooter) and Allowed(Band) then
     begin
@@ -2003,6 +2406,7 @@ begin
       end;
     end;
 
+  FRole := mrContent;
   for var I := 0 to High(FContexts) do
     FContexts[I].Current := Places[I];
   for var Root in FRoots.Values do
@@ -2014,6 +2418,7 @@ end;
 
 procedure TReportEngine.RepeatHeaders;
 begin
+  FRole := mrRepeated;
   for var Context in FContexts do
   begin
     if Context.Band = nil then
@@ -2042,6 +2447,7 @@ begin
         end;
       end;
   end;
+  FRole := mrContent;
   FTop := FRow;
   if FBottom - FTop < 1 then
     raise EReportEngine.Create(SRes(@SReportNoRoom));
@@ -2064,6 +2470,24 @@ begin
   end;
 end;
 
+{ a row higher than the page: the lines that fit above, the rest below }
+procedure SplitCellText(var AUpper, ALower: TBandMark);
+begin
+  { each part its own copy }
+  AUpper.Box := Copy(AUpper.Box);
+  ALower.Box := Copy(ALower.Box);
+  ALower.Mark.Cell := Copy(ALower.Mark.Cell);
+  var Lines := AUpper.Box[0].Layout.Lines;
+  var Room := AUpper.Mark.Bounds.Height - 2 * AUpper.Box[0].Padding;
+  var Above := if AUpper.Box[0].Layout.LineHeight <= 0 then 0 else
+    EnsureRange(Trunc(Room / AUpper.Box[0].Layout.LineHeight + 0.01), 0, Length(Lines));
+  AUpper.Box[0].Layout.Lines := Copy(Lines, 0, Above);
+  ALower.Box[0].Layout.Lines := Copy(Lines, Above, MaxInt);
+  { in a file of cells it is one text }
+  ALower.Mark.Cell[0].Text := '';
+  ALower.Mark.Cell[0].Value := Null;
+end;
+
 { AImage keeps what is above the cut; the rest is given back, from 0 }
 function TReportEngine.Cut(AImage: TBandImage; ARoom: Double): TBandImage;
 begin
@@ -2078,6 +2502,25 @@ begin
         Place := Mark.Top;
         Moved := True;
       end;
+    { a table: between two of its rows, unless the first is higher than the room }
+    for var Section in AImage.Sections do
+      if (Place > Section.Top + Section.HeaderHeight + Tolerance) and (Place < Section.Bottom - Tolerance) then
+      begin
+        var RowEnd := -1.0;
+        for var Candidate in Section.Breaks do
+          if (Candidate <= Place + Tolerance) and (Candidate > Section.Top + Section.HeaderHeight + Tolerance) then
+            RowEnd := Candidate
+          else if Candidate > Place + Tolerance then
+            Break;
+        { it can stand whole on the next page }
+        if (RowEnd < 0) and (Section.Top > 1) then
+          RowEnd := Section.Top;
+        if (RowEnd >= 0) and (RowEnd < Place - Tolerance) then
+        begin
+          Place := RowEnd;
+          Moved := True;
+        end;
+      end;
   until not Moved;
 
   { and a header is not left without a row }
@@ -2089,33 +2532,75 @@ begin
     { taller than the page itself: cut where the page ends }
     Place := ARoom;
 
+  { a row cut between its lines: the rest needs its margins once more, and what is under it goes down }
+  var Extra: Double := 0;
+  for var Mark in AImage.Marks do
+    if (Mark.Box <> nil) and not Mark.Box[0].Merged and (Mark.Top < Place - Tolerance) and
+      (Mark.Bottom > Place + Tolerance) then
+    begin
+      var Upper := Mark;
+      var Lower := Mark;
+      Upper.Mark.Bounds.Height := Place - Mark.Top;
+      SplitCellText(Upper, Lower);
+      Extra := Max(Extra, Lower.Box[0].Layout.Height + 2 * Lower.Box[0].Padding - (Mark.Bottom - Place));
+    end;
+
   Result := TBandImage.Create;
-  Result.Height := AImage.Height - Place;
+  Result.Height := AImage.Height - Place + Extra;
   var Shift := -Place;
   for var Section in AImage.Sections do
   begin
     if Section.Bottom <= Place + Tolerance then
       Continue;
     var Rest := Section;
+    Rest.Breaks := nil;
+    { a header that would leave its rows no room is not repeated }
+    if Rest.HeaderHeight > (FBottom - FTop) / 2 then
+    begin
+      Rest.HeaderHeight := 0;
+      Rest.Header := nil;
+    end;
     if Section.Top + Section.HeaderHeight <= Place + Tolerance then
     begin
       { the table goes on: its header first }
-      Shift := Shift + Section.HeaderHeight;
-      Result.Height := Result.Height + Section.HeaderHeight;
-      Result.Marks.AddRange(Section.Header);
+      Shift := Shift + Rest.HeaderHeight;
+      Result.Height := Result.Height + Rest.HeaderHeight;
+      for var Mark in Rest.Header do
+      begin
+        var Again := Mark;
+        Again.Mark.Role := mrRepeated;
+        Result.Marks.Add(Again);
+      end;
       Rest.Top := 0;
-      Rest.Bottom := Section.Bottom + Shift;
+      Rest.Bottom := Section.Bottom + Shift + Extra;
     end
     else
     begin
-      Rest.Top := Section.Top + Shift;
-      Rest.Bottom := Section.Bottom + Shift;
+      Rest.Top := Section.Top + Shift + (if Section.Top > Place - Tolerance then Extra else 0);
+      Rest.Bottom := Section.Bottom + Shift + Extra;
     end;
+    var Ends: TArray<Double>;
+    for var RowEnd in Section.Breaks do
+      if RowEnd > Place + Tolerance then
+      begin
+        SetLength(Ends, Length(Section.Breaks));
+        Break;
+      end;
+    var EndCount := 0;
+    for var RowEnd in Section.Breaks do
+      if RowEnd > Place + Tolerance then
+      begin
+        Ends[EndCount] := RowEnd + Shift + Extra;
+        Inc(EndCount);
+      end;
+    SetLength(Ends, EndCount);
+    Rest.Breaks := Ends;
     Result.Sections := Result.Sections + [Rest];
   end;
 
   var Kept := TBandImage.Create;
   var Below := TBandImage.Create;
+  var Parts := TBandImage.Create;
   try
     for var Mark in AImage.Marks do
     begin
@@ -2135,15 +2620,24 @@ begin
         Lower.Top := Place;
         Lower.Mark.Bounds.Top := Place;
         Lower.Mark.Bounds.Height := Mark.Bottom - Place;
+        if (Mark.Box <> nil) and not Mark.Box[0].Merged then
+          SplitCellText(Upper, Lower);
+        if Mark.Box <> nil then
+        begin
+          Lower.Bottom := Lower.Bottom + Extra;
+          Lower.Mark.Bounds.Height := Lower.Mark.Bounds.Height + Extra;
+        end;
         Kept.Marks.Add(Upper);
-        Below.Marks.Add(Lower);
+        Parts.Marks.Add(Lower);
       end;
     end;
-    MoveMarks(Below, Result, 0, Shift);
+    MoveMarks(Parts, Result, 0, Shift);
+    MoveMarks(Below, Result, 0, Shift + Extra);
     AImage.Marks.Clear;
     AImage.Marks.AddRange(Kept.Marks);
     AImage.Height := Place;
   finally
+    Parts.Free;
     Below.Free;
     Kept.Free;
   end;
@@ -2159,9 +2653,10 @@ begin
   try
     if (Image.Height > FBottom - FRow + Tolerance) and not AtTop and not ABand.CanSplit then
     begin
-      { a cross table may begin here if its header and a row fit: it is made to be cut }
+      { a table may begin here if its header and a row fit: it is made to be cut }
       var Tabular := (Length(Image.Sections) > 0) and (Image.Height > FBottom - FTop) and
-        (FBottom - FRow > Image.Sections[0].Top + Image.Sections[0].HeaderHeight * 3);
+        (FBottom - FRow > Image.Sections[0].Top + Image.Sections[0].HeaderHeight * 3) and
+        ((Image.Sections[0].Breaks = nil) or (FBottom - FRow >= Image.Sections[0].Breaks[0]));
       if not Tabular then
       begin
         NewPage;

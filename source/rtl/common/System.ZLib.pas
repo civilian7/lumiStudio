@@ -99,37 +99,39 @@ const
   zalloc/zfree with the program's memory manager before the library sees the
   record, so the library's own default (malloc; not linked on Win64) is never
   called. }
-function deflateInit(var strm: z_stream; level: Integer): Integer;
-function deflateInit2(var strm: z_stream; level, method, windowBits, memLevel, strategy: Integer): Integer;
-function deflateInit_(var strm: z_stream; level: Integer; version: MarshaledAString; stream_size: Integer): Integer;
-function deflateInit2_(var strm: z_stream; level, method, windowBits, memLevel, strategy: Integer; version: MarshaledAString; stream_size: Integer): Integer;
-function deflate(var strm: z_stream; flush: Integer): Integer;
-function deflateEnd(var strm: z_stream): Integer;
-function deflateReset(var strm: z_stream): Integer;
-function deflateParams(var strm: z_stream; level, strategy: Integer): Integer;
-function deflateBound(var strm: z_stream; sourceLen: Cardinal): LongWord;
-function deflateSetDictionary(var strm: z_stream; dictionary: PByte; dictLength: Cardinal): Integer;
+{ noinline: inlined into another package, they would ask rtl.fpl for the static library's own names, which it does
+  not export }
+function deflateInit(var strm: z_stream; level: Integer): Integer; noinline;
+function deflateInit2(var strm: z_stream; level, method, windowBits, memLevel, strategy: Integer): Integer; noinline;
+function deflateInit_(var strm: z_stream; level: Integer; version: MarshaledAString; stream_size: Integer): Integer; noinline;
+function deflateInit2_(var strm: z_stream; level, method, windowBits, memLevel, strategy: Integer; version: MarshaledAString; stream_size: Integer): Integer; noinline;
+function deflate(var strm: z_stream; flush: Integer): Integer; noinline;
+function deflateEnd(var strm: z_stream): Integer; noinline;
+function deflateReset(var strm: z_stream): Integer; noinline;
+function deflateParams(var strm: z_stream; level, strategy: Integer): Integer; noinline;
+function deflateBound(var strm: z_stream; sourceLen: Cardinal): LongWord; noinline;
+function deflateSetDictionary(var strm: z_stream; dictionary: PByte; dictLength: Cardinal): Integer; noinline;
 
-function inflateInit(var strm: z_stream): Integer;
-function inflateInit2(var strm: z_stream; windowBits: Integer): Integer;
-function inflateInit_(var strm: z_stream; version: MarshaledAString; stream_size: Integer): Integer;
-function inflateInit2_(var strm: z_stream; windowBits: Integer; version: MarshaledAString; stream_size: Integer): Integer;
-function inflate(var strm: z_stream; flush: Integer): Integer;
-function inflateEnd(var strm: z_stream): Integer;
-function inflateReset(var strm: z_stream): Integer;
-function inflateReset2(var strm: z_stream; windowBits: Integer): Integer;
-function inflateSync(var strm: z_stream): Integer;
-function inflateSetDictionary(var strm: z_stream; dictionary: PByte; dictLength: Cardinal): Integer;
+function inflateInit(var strm: z_stream): Integer; noinline;
+function inflateInit2(var strm: z_stream; windowBits: Integer): Integer; noinline;
+function inflateInit_(var strm: z_stream; version: MarshaledAString; stream_size: Integer): Integer; noinline;
+function inflateInit2_(var strm: z_stream; windowBits: Integer; version: MarshaledAString; stream_size: Integer): Integer; noinline;
+function inflate(var strm: z_stream; flush: Integer): Integer; noinline;
+function inflateEnd(var strm: z_stream): Integer; noinline;
+function inflateReset(var strm: z_stream): Integer; noinline;
+function inflateReset2(var strm: z_stream; windowBits: Integer): Integer; noinline;
+function inflateSync(var strm: z_stream): Integer; noinline;
+function inflateSetDictionary(var strm: z_stream; dictionary: PByte; dictLength: Cardinal): Integer; noinline;
 
-function crc32(crc: UInt32; buf: PByte; len: Cardinal): UInt32;
-function adler32(adler: LongWord; buf: PByte; len: Cardinal): LongWord;
+function crc32(crc: UInt32; buf: PByte; len: Cardinal): UInt32; noinline;
+function adler32(adler: LongWord; buf: PByte; len: Cardinal): LongWord; noinline;
 
 function compress(dest: PByte; var destLen: LongWord; source: PByte; sourceLen: LongWord): Integer;
 function compress2(dest: PByte; var destLen: LongWord; source: PByte; sourceLen: LongWord; level: Integer): Integer;
 function compressBound(sourceLen: LongWord): LongWord;
 function uncompress(dest: PByte; var destLen: LongWord; source: PByte; sourceLen: LongWord): Integer;
 
-function zlibVersion: MarshaledAString;
+function zlibVersion: MarshaledAString; noinline;
 
 type
   { base of the two streams: the progress event, Sender is the stream }

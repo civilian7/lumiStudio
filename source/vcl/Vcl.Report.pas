@@ -18,7 +18,9 @@ uses
   Reporting.Data,
   Reporting.Model,
   Reporting.Pages,
-  Reporting.Engine;
+  Reporting.Engine,
+  Reporting.PdfCrypt,
+  Reporting.Excel;
 {$ENDREGION}
 
 type
@@ -111,6 +113,12 @@ type
     function Print: Boolean;
     procedure ExportPdf(const AFileName: string); overload;
     procedure ExportPdf(AStream: TStream); overload;
+    { with a password, or with what a reader allows (Reporting.PdfCrypt) }
+    procedure ExportPdf(const AFileName: string; const AProtection: TReportPdfProtection); overload;
+    procedure ExportPdf(AStream: TStream; const AProtection: TReportPdfProtection); overload;
+    { a workbook (xlsx): all the rows on one sheet, or a sheet for each page }
+    procedure ExportExcel(const AFileName: string; ASheets: TReportExcelSheets = xsOne); overload;
+    procedure ExportExcel(AStream: TStream; ASheets: TReportExcelSheets = xsOne); overload;
     { a template's parameter; Null forgets it }
     property Parameters[const AParameter: string]: Variant read GetParameter write SetParameter;
   published
@@ -156,6 +164,8 @@ resourcestring
   SReportNoTemplate = '리포트에 템플릿이 없습니다: %s';
   SReportPdfCaption = 'PDF 문서';
   SReportPdfFilter = 'PDF 문서 (*.pdf)|*.pdf';
+  SReportExcelCaption = 'Excel 통합 문서';
+  SReportExcelFilter = 'Excel 통합 문서 (*.xlsx)|*.xlsx';
   SReportNoSymbology = '모르는 바코드 종류입니다: %s';
 
 const
@@ -451,6 +461,16 @@ type
     function Execute(const AContext: TPrintExportContext): Integer;
   end;
 
+  { a report alone: what is only drawn has no cells }
+  TExcelExportFilter = class(TInterfacedObject, IPrintExportFilter, IPrintExportDocumentFilter)
+  public
+    function Caption: string;
+    function Extension: string;
+    function DialogFilter: string;
+    function Accepts(const ADoc: IPrintable): Boolean;
+    function Execute(const AContext: TPrintExportContext): Integer;
+  end;
+
 constructor TPagesPrintable.Create(APages: TReportPages);
 begin
   inherited Create;
@@ -544,20 +564,12 @@ begin
   Result := SRes(@SReportPdfFilter);
 end;
 
-function TPdfExportFilter.Execute(const AContext: TPrintExportContext): Integer;
+{ the pages asked for as they are drawn, a picture each: the stamp over them included }
+function PagesAsPictures(const AContext: TPrintExportContext): TReportPages;
 begin
-  var Whole := (AContext.FromPage <= 1) and (AContext.ToPage >= AContext.PageCount) and AContext.PageInfo.Watermark.IsEmpty;
-  var Report: IReportPrintable;
-  if Whole and Supports(AContext.Doc, IReportPrintable, Report) then
-  begin
-    TReportPdf.SaveToFile(Report.Pages, AContext.FileName);
-    Exit(1);
-  end;
-
-  { some of the pages, a stamp over them, or a control's print: the pages as drawn, a picture each }
-  var Pictures := TReportPages.Create;
+  Result := TReportPages.Create;
   try
-    Pictures.Title := AContext.Options.Title;
+    Result.Title := AContext.Options.Title;
     for var I := AContext.FromPage to AContext.ToPage do
     begin
       var Bitmap := TPrintExport.RenderPage(AContext, I);
@@ -569,20 +581,80 @@ begin
         var Width := AContext.PageInfo.PageRect.Width / UnitsPerMm;
         var Height := AContext.PageInfo.PageRect.Height / UnitsPerMm;
         var Page := TReportPage.Create(Width, Height);
-        Pictures.Pages.Add(Page);
+        Result.Pages.Add(Page);
         var Mark := Default(TReportMark);
         Mark.Kind := rmImage;
         Mark.Bounds := TReportRect.Make(0, 0, Width, Height);
-        Mark.Image := Pictures.AddImage(Copy(Stream.Bytes, 0, Stream.Size));
+        Mark.Image := Result.AddImage(Copy(Stream.Bytes, 0, Stream.Size));
         Page.Marks.Add(Mark);
       finally
         Stream.Free;
         Bitmap.Free;
       end;
     end;
+  except
+    Result.Free;
+    raise;
+  end;
+end;
+
+function TPdfExportFilter.Execute(const AContext: TPrintExportContext): Integer;
+begin
+  var Whole := (AContext.FromPage <= 1) and (AContext.ToPage >= AContext.PageCount) and AContext.PageInfo.Watermark.IsEmpty;
+  var Report: IReportPrintable;
+  if Whole and Supports(AContext.Doc, IReportPrintable, Report) then
+  begin
+    TReportPdf.SaveToFile(Report.Pages, AContext.FileName);
+    Exit(1);
+  end;
+
+  { some of the pages, a stamp over them, or a control's print }
+  var Pictures := PagesAsPictures(AContext);
+  try
     if Pictures.Count = 0 then
       Exit(0);
     TReportPdf.SaveToFile(Pictures, AContext.FileName);
+    Result := 1;
+  finally
+    Pictures.Free;
+  end;
+end;
+
+function TExcelExportFilter.Caption: string;
+begin
+  Result := SRes(@SReportExcelCaption);
+end;
+
+function TExcelExportFilter.Extension: string;
+begin
+  Result := '.xlsx';
+end;
+
+function TExcelExportFilter.DialogFilter: string;
+begin
+  Result := SRes(@SReportExcelFilter);
+end;
+
+function TExcelExportFilter.Accepts(const ADoc: IPrintable): Boolean;
+begin
+  Result := Supports(ADoc, IReportPrintable);
+end;
+
+function TExcelExportFilter.Execute(const AContext: TPrintExportContext): Integer;
+begin
+  var Report: IReportPrintable;
+  if AContext.PageInfo.Watermark.IsEmpty and Supports(AContext.Doc, IReportPrintable, Report) then
+  begin
+    TReportExcel.SaveToFile(Report.Pages, AContext.FileName, xsOne, AContext.FromPage, AContext.ToPage);
+    Exit(1);
+  end;
+
+  { cells cannot carry the stamp: pictures that do }
+  var Pictures := PagesAsPictures(AContext);
+  try
+    if Pictures.Count = 0 then
+      Exit(0);
+    TReportExcel.SaveToFile(Pictures, AContext.FileName, xsPages);
     Result := 1;
   finally
     Pictures.Free;
@@ -798,19 +870,49 @@ end;
 
 procedure TReport.ExportPdf(const AFileName: string);
 begin
+  ExportPdf(AFileName, TReportPdfProtection.None);
+end;
+
+procedure TReport.ExportPdf(AStream: TStream);
+begin
+  ExportPdf(AStream, TReportPdfProtection.None);
+end;
+
+procedure TReport.ExportPdf(const AFileName: string; const AProtection: TReportPdfProtection);
+begin
   var Pages := Prepare;
   try
-    TReportPdf.SaveToFile(Pages, AFileName);
+    TReportPdf.SaveToFile(Pages, AFileName, AProtection);
   finally
     Pages.Free;
   end;
 end;
 
-procedure TReport.ExportPdf(AStream: TStream);
+procedure TReport.ExportPdf(AStream: TStream; const AProtection: TReportPdfProtection);
 begin
   var Pages := Prepare;
   try
-    TReportPdf.SaveToStream(Pages, AStream);
+    TReportPdf.SaveToStream(Pages, AStream, AProtection);
+  finally
+    Pages.Free;
+  end;
+end;
+
+procedure TReport.ExportExcel(const AFileName: string; ASheets: TReportExcelSheets);
+begin
+  var Pages := Prepare;
+  try
+    TReportExcel.SaveToFile(Pages, AFileName, ASheets);
+  finally
+    Pages.Free;
+  end;
+end;
+
+procedure TReport.ExportExcel(AStream: TStream; ASheets: TReportExcelSheets);
+begin
+  var Pages := Prepare;
+  try
+    TReportExcel.SaveToStream(Pages, AStream, ASheets);
   finally
     Pages.Free;
   end;
@@ -818,16 +920,18 @@ end;
 {$ENDREGION}
 
 var
-  PdfFilter: IPrintExportFilter;
+  PdfFilter, ExcelFilter: IPrintExportFilter;
 
 var
-  ReportResStrings: array[0..3] of TResStringItem;
+  ReportResStrings: array[0..5] of TResStringItem;
 
 initialization
   ReportResStrings[0].Res := @SReportNoTemplate; ReportResStrings[0].Name := 'SReportNoTemplate';
   ReportResStrings[1].Res := @SReportPdfCaption; ReportResStrings[1].Name := 'SReportPdfCaption';
   ReportResStrings[2].Res := @SReportPdfFilter; ReportResStrings[2].Name := 'SReportPdfFilter';
   ReportResStrings[3].Res := @SReportNoSymbology; ReportResStrings[3].Name := 'SReportNoSymbology';
+  ReportResStrings[4].Res := @SReportExcelCaption; ReportResStrings[4].Name := 'SReportExcelCaption';
+  ReportResStrings[5].Res := @SReportExcelFilter; ReportResStrings[5].Name := 'SReportExcelFilter';
   RegisterLangStrings('Vcl.Report', ReportResStrings);
   ReportBarcodeEncoder := EncodeBarcode;
   { another PDF writer stays }
@@ -836,12 +940,19 @@ initialization
     PdfFilter := TPdfExportFilter.Create;
     TPrintExport.RegisterFilter(PdfFilter);
   end;
+  if TPrintExport.IndexOfExtension('.xlsx') < 0 then
+  begin
+    ExcelFilter := TExcelExportFilter.Create;
+    TPrintExport.RegisterFilter(ExcelFilter);
+  end;
 
 finalization
   UnregisterLangStrings(ReportResStrings);
   { this package may go before the one that keeps them }
   TPrintExport.UnregisterFilter(PdfFilter);
   PdfFilter := nil;
+  TPrintExport.UnregisterFilter(ExcelFilter);
+  ExcelFilter := nil;
   ReportBarcodeEncoder := nil;
 
 end.

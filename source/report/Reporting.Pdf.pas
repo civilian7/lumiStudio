@@ -1,7 +1,7 @@
 unit Reporting.Pdf;
 
 { A report's pages as a PDF: vector marks, texts that can be searched and copied, the glyphs used embedded (TrueType
-  outlines), JPEG pictures as they are. No printer driver and no library. }
+  outlines), JPEG pictures as they are, a password if asked (Reporting.PdfCrypt). No printer driver and no library. }
 
 interface
 
@@ -9,7 +9,8 @@ interface
 uses
   System.SysUtils,
   System.Classes,
-  Reporting.Pages;
+  Reporting.Pages,
+  Reporting.PdfCrypt;
 {$ENDREGION}
 
 type
@@ -17,8 +18,12 @@ type
 
   TReportPdf = class
   public
-    class procedure SaveToStream(APages: TReportPages; AStream: TStream); static;
-    class procedure SaveToFile(APages: TReportPages; const AFileName: string); static;
+    class procedure SaveToStream(APages: TReportPages; AStream: TStream); overload; static;
+    class procedure SaveToStream(APages: TReportPages; AStream: TStream; const AProtection: TReportPdfProtection);
+      overload; static;
+    class procedure SaveToFile(APages: TReportPages; const AFileName: string); overload; static;
+    class procedure SaveToFile(APages: TReportPages; const AFileName: string; const AProtection: TReportPdfProtection);
+      overload; static;
   end;
 
 implementation
@@ -60,6 +65,10 @@ type
     FOffsets: TList<Int64>;
     FFonts: TObjectDictionary<TReportFace, TUsedFont>;
     FAlphas: TList<Byte>;
+    { nil: not protected }
+    FCipher: TPdfCipher;
+    { a string of an object, in hexadecimal }
+    function StringText(const ABytes: TBytes): string;
     procedure Put(const AText: string);
     procedure PutBytes(const ABytes: TBytes);
     function Reserve: Integer;
@@ -73,7 +82,7 @@ type
     procedure WriteFont(AFont: TUsedFont);
     procedure WriteImage(ANumber: Integer; const ABytes: TBytes);
   public
-    constructor Create(APages: TReportPages; AStream: TStream);
+    constructor Create(APages: TReportPages; AStream: TStream; const AProtection: TReportPdfProtection);
     destructor Destroy; override;
     procedure Write;
   end;
@@ -86,12 +95,9 @@ begin
 end;
 
 { a text outside the pages (the title): UTF-16 with its mark }
-function HexText(const AText: string): string;
+function TitleBytes(const AText: string): TBytes;
 begin
-  Result := '<FEFF';
-  for var Letter in AText do
-    Result := Result + IntToHex(Ord(Letter), 4);
-  Result := Result + '>';
+  Result := TBytes.Create($FE, $FF) + TEncoding.BigEndianUnicode.GetBytes(AText);
 end;
 
 {$REGION 'pictures'}
@@ -187,9 +193,11 @@ end;
 {$ENDREGION}
 
 {$REGION 'TPdfWriter'}
-constructor TPdfWriter.Create(APages: TReportPages; AStream: TStream);
+constructor TPdfWriter.Create(APages: TReportPages; AStream: TStream; const AProtection: TReportPdfProtection);
 begin
   inherited Create;
+  if AProtection.IsNeeded then
+    FCipher := TPdfCipher.Create(AProtection);
   FPages := APages;
   FStream := AStream;
   FStart := AStream.Position;
@@ -203,7 +211,13 @@ begin
   FAlphas.Free;
   FFonts.Free;
   FOffsets.Free;
+  FCipher.Free;
   inherited;
+end;
+
+function TPdfWriter.StringText(const ABytes: TBytes): string;
+begin
+  Result := '<' + HexOf(if FCipher = nil then ABytes else FCipher.Encrypt(ABytes)) + '>';
 end;
 
 procedure TPdfWriter.PutBytes(const ABytes: TBytes);
@@ -237,6 +251,9 @@ begin
     ZCompress(ABytes, Written);
     Filter := '/Filter/FlateDecode';
   end;
+  { compressed first: what is encrypted does not compress }
+  if FCipher <> nil then
+    Written := FCipher.Encrypt(Written);
   BeginObject(ANumber);
   Put(Format('<<%s%s/Length %d>>'#10'stream'#10, [AEntries, Filter, Length(Written)]));
   PutBytes(Written);
@@ -472,9 +489,10 @@ begin
   for var Glyph in Glyphs do
     Widths := Widths + Format('%d[%s]', [Glyph, Num(AFont.Face.GlyphWidth(Glyph))]);
   BeginObject(Descendant);
-  Put(Format('<</Type/Font/Subtype/CIDFontType2/BaseFont/%s/CIDSystemInfo<</Registry(Adobe)/Ordering(Identity)' +
+  Put(Format('<</Type/Font/Subtype/CIDFontType2/BaseFont/%s/CIDSystemInfo<</Registry%s/Ordering%s' +
     '/Supplement 0>>/FontDescriptor %d 0 R/CIDToGIDMap/Identity/DW 1000/W[%s]>>'#10'endobj'#10,
-    [FontCaption, Descriptor, Widths]));
+    [FontCaption, StringText(TEncoding.ASCII.GetBytes('Adobe')), StringText(TEncoding.ASCII.GetBytes('Identity')),
+    Descriptor, Widths]));
 
   BeginObject(Descriptor);
   Put(Format('<</Type/FontDescriptor/FontName/%s/Flags 4/FontBBox[%d %d %d %d]/ItalicAngle %d/Ascent %d/Descent %d' +
@@ -595,24 +613,42 @@ begin
   BeginObject(PageTree);
   Put(Format('<</Type/Pages/Count %d/Kids[%s]>>'#10'endobj'#10, [FPages.Count, Kids]));
   BeginObject(Information);
-  Put(Format('<</Title %s/Producer(Lumi)/CreationDate(D:%sZ)>>'#10'endobj'#10, [HexText(FPages.Title),
-    FormatDateTime('yyyymmddhhnnss', TTimeZone.Local.ToUniversalTime(Now))]));
+  Put(Format('<</Title %s/Producer %s/CreationDate %s>>'#10'endobj'#10, [StringText(TitleBytes(FPages.Title)),
+    StringText(TEncoding.ASCII.GetBytes('Lumi')), StringText(TEncoding.ASCII.GetBytes('D:' +
+    FormatDateTime('yyyymmddhhnnss', TTimeZone.Local.ToUniversalTime(Now)) + 'Z'))]));
   BeginObject(Catalog);
-  Put(Format('<</Type/Catalog/Pages %d 0 R/ViewerPreferences<</DisplayDocTitle true>>>>'#10'endobj'#10, [PageTree]));
+  Put(Format('<</Type/Catalog/Pages %d 0 R/ViewerPreferences<</DisplayDocTitle true>>%s>>'#10'endobj'#10, [PageTree,
+    { AES-256 is newer than 1.7 }
+    if FCipher = nil then '' else '/Extensions<</ADBE<</BaseVersion/1.7/ExtensionLevel 8>>>>']));
+
+  var Protection := '';
+  if FCipher <> nil then
+  begin
+    var EncryptNumber := Reserve;
+    BeginObject(EncryptNumber);
+    Put(FCipher.EncryptEntry + #10'endobj'#10);
+    Protection := Format('/Encrypt %d 0 R/ID[<%s><%s>]', [EncryptNumber, FCipher.FileId, FCipher.FileId]);
+  end;
 
   var TablePlace := FStream.Position - FStart;
   Put(Format('xref'#10'0 %d'#10'0000000000 65535 f '#10, [FOffsets.Count + 1]));
   for var Offset in FOffsets do
     Put(Format('%.10d 00000 n '#10, [Offset]));
-  Put(Format('trailer'#10'<</Size %d/Root %d 0 R/Info %d 0 R>>'#10'startxref'#10'%d'#10'%%%%EOF'#10, [FOffsets.Count + 1,
-    Catalog, Information, TablePlace]));
+  Put(Format('trailer'#10'<</Size %d/Root %d 0 R/Info %d 0 R%s>>'#10'startxref'#10'%d'#10'%%%%EOF'#10, [FOffsets.Count + 1,
+    Catalog, Information, Protection, TablePlace]));
 end;
 {$ENDREGION}
 
 {$REGION 'TReportPdf'}
 class procedure TReportPdf.SaveToStream(APages: TReportPages; AStream: TStream);
 begin
-  var Writer := TPdfWriter.Create(APages, AStream);
+  SaveToStream(APages, AStream, TReportPdfProtection.None);
+end;
+
+class procedure TReportPdf.SaveToStream(APages: TReportPages; AStream: TStream;
+  const AProtection: TReportPdfProtection);
+begin
+  var Writer := TPdfWriter.Create(APages, AStream, AProtection);
   try
     Writer.Write;
   finally
@@ -622,10 +658,16 @@ end;
 
 class procedure TReportPdf.SaveToFile(APages: TReportPages; const AFileName: string);
 begin
+  SaveToFile(APages, AFileName, TReportPdfProtection.None);
+end;
+
+class procedure TReportPdf.SaveToFile(APages: TReportPages; const AFileName: string;
+  const AProtection: TReportPdfProtection);
+begin
   { whole in memory first: a failure leaves the file that was there }
   var Buffer := TMemoryStream.Create;
   try
-    SaveToStream(APages, Buffer);
+    SaveToStream(APages, Buffer, AProtection);
     Buffer.SaveToFile(AFileName);
   finally
     Buffer.Free;

@@ -19,7 +19,9 @@ uses
   Vcl.Bar,
   Vcl.Edit,
   Reporting.Pages,
-  Vcl.Report;
+  Vcl.Report,
+  Reporting.PdfCrypt,
+  Reporting.Excel;
 {$ENDREGION}
 
 type
@@ -138,8 +140,11 @@ type
     function Find(const AText: string; ABackward: Boolean = False): Boolean;
     { False: nothing was printed }
     function Print: Boolean;
-    procedure ExportPdf(const AFileName: string);
-    { asks for the file; the formats are the preview's (PDF, PNG) }
+    procedure ExportPdf(const AFileName: string); overload;
+    { with a password, or with what a reader allows (Reporting.PdfCrypt) }
+    procedure ExportPdf(const AFileName: string; const AProtection: TReportPdfProtection); overload;
+    procedure ExportExcel(const AFileName: string; ASheets: TReportExcelSheets = xsOne);
+    { asks for the file; the formats are the preview's (PDF, Excel, PNG) }
     procedure ExportWithDialog;
     { nil: nothing loaded }
     property Pages: TReportPages read FPages;
@@ -891,6 +896,18 @@ procedure TReportViewer.ExportPdf(const AFileName: string);
 begin
   if PageCount > 0 then
     TReportPdf.SaveToFile(FPages, AFileName);
+end;
+
+procedure TReportViewer.ExportPdf(const AFileName: string; const AProtection: TReportPdfProtection);
+begin
+  if PageCount > 0 then
+    TReportPdf.SaveToFile(FPages, AFileName, AProtection);
+end;
+
+procedure TReportViewer.ExportExcel(const AFileName: string; ASheets: TReportExcelSheets);
+begin
+  if PageCount > 0 then
+    TReportExcel.SaveToFile(FPages, AFileName, ASheets);
 end;
 
 procedure TReportViewer.ExportWithDialog;
