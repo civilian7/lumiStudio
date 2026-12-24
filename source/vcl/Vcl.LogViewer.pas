@@ -3526,8 +3526,8 @@ end;
 
 procedure TLogViewer.ScrollHintHide;
 begin
-  if (FScrollHintWnd <> nil) and FScrollHintWnd.HandleAllocated then
-    ShowWindow(FScrollHintWnd.Handle, SW_HIDE);
+  if FScrollHintWnd <> nil then
+    FScrollHintWnd.ReleaseHandle;
 end;
 
 procedure TLogViewer.ScrollHintShow(AFilteredIdx: Integer);

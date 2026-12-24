@@ -11127,9 +11127,10 @@ begin
 
   if AText = '' then
   begin
-    if Assigned(FCellHint) and FCellHint.HandleAllocated then
+    if Assigned(FCellHint) then
     begin
-      ShowWindow(FCellHint.Handle, SW_HIDE);
+      { a hint that fits in the form is drawn on its overlay and has no window: this takes either away }
+      FCellHint.ReleaseHandle;
     end;
 
     if Assigned(FCellHintWatch) then
@@ -13912,8 +13913,8 @@ begin
   if FGroupMarkerHintText <> '' then
   begin
     FGroupMarkerHintText := '';
-    if Assigned(FGroupMarkerHint) and FGroupMarkerHint.HandleAllocated then
-      ShowWindow(FGroupMarkerHint.Handle, SW_HIDE);
+    if Assigned(FGroupMarkerHint) then
+      FGroupMarkerHint.ReleaseHandle;
   end;
 
   inherited;
@@ -18375,8 +18376,8 @@ begin
           FGroupMarkerHint.ActivateHint(LHRect, LMkHint);
         end
         else
-        if Assigned(FGroupMarkerHint) and FGroupMarkerHint.HandleAllocated then
-          ShowWindow(FGroupMarkerHint.Handle, SW_HIDE);
+        if Assigned(FGroupMarkerHint) then
+          FGroupMarkerHint.ReleaseHandle;
       end;
     end
     else
@@ -18385,8 +18386,8 @@ begin
     if FGroupMarkerHintText <> '' then
     begin
       FGroupMarkerHintText := '';
-      if Assigned(FGroupMarkerHint) and FGroupMarkerHint.HandleAllocated then
-        ShowWindow(FGroupMarkerHint.Handle, SW_HIDE);
+      if Assigned(FGroupMarkerHint) then
+        FGroupMarkerHint.ReleaseHandle;
     end;
 
     var LHintRow := RowAtY(Y);

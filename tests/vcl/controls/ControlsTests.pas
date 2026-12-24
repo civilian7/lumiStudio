@@ -129,6 +129,7 @@ type
     procedure DatePicker_DisabledLooksIt;
     { an empty box showed the selected row's color through, and its pale border was lost in it (2026-12-23) }
     procedure Grid_EmptyBoxShowsOnTheSelectedRow;
+    procedure Grid_CellHintInsideTheFormIsTakenAway;
     procedure SegmentItems_AreForTheFormFile;
     procedure Bitmap_ReadsAScreenShotsMasks;
     procedure HolidayColor_RedUnlessSet;
@@ -1691,6 +1692,35 @@ begin
       Chk.AreEqual(ColorToString(BackgroundOf(Host, Edit)), ColorToString(BackgroundOf(Host, Picker)),
         if IsOn then 'enabled' else 'disabled');
     end;
+  finally
+    Host.Free;
+  end;
+end;
+
+type
+  TGridHints = class(TGrid);
+
+{ a cell's hint that fits in the form is drawn on the form's overlay, not in a window of its own: hiding only the
+  window left it there - after the cell's text changed, on another page }
+procedure TControlsTests.Grid_CellHintInsideTheFormIsTakenAway;
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    Host.SetBounds(0, 0, 480, 260);
+    var Grid := TGridHints.Create(Host);
+    Grid.Parent := Host;
+    Grid.Align := alClient;
+    for var I := 0 to 2 do
+      Grid.Columns.Add.Width := 100;
+    Grid.RowCount := 5;
+    Host.Show;
+    Application.ProcessMessages;
+
+    var Before := Host.OverlayCount;
+    Grid.ShowCellHintAt(0, 1, 'a longer text');
+    AssertEquals('the hint is on the form''s overlay', Before + 1, Host.OverlayCount);
+    Grid.ShowCellHintAt(-1, -1, '');
+    AssertEquals('and is taken away from it', Before, Host.OverlayCount);
   finally
     Host.Free;
   end;

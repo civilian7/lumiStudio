@@ -3954,9 +3954,9 @@ begin
   if AMessage.TimerID = EDIT_ERROR_HINT_TIMER_ID then
   begin
     Winapi.Windows.KillTimer(Handle, EDIT_ERROR_HINT_TIMER_ID);
-    if Assigned(FEditErrorHint) and FEditErrorHint.HandleAllocated then
+    if Assigned(FEditErrorHint) then
     begin
-      Winapi.Windows.ShowWindow(FEditErrorHint.Handle, SW_HIDE);
+      FEditErrorHint.ReleaseHandle;
     end;
   end;
 end;
