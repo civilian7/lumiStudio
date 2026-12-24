@@ -47,7 +47,7 @@
 {$R lumi.res}
 
 uses
-  Windows, Winsock2, SysUtils, Classes, System.Math, System.Generics.Collections, System.IOUtils, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe, LumiDproj, LumiRun, LumiAbi, LumiProjectFile, System.SqlMapper, LumiDeploy, LumiInstaller, LumiAdded, Server.Releases, LumiDocs, LumiManual, LumiManualShot, LumiLint, LumiFormat, LumiTestRun, LumiApiChanges, LumiApiClient, LumiCi, LumiDfm, LumiMigrate, LumiMigrateUnit, LumiAdapters, Insight.Inspections, Insight.Format;
+  Windows, Winsock2, SysUtils, Classes, System.Math, System.Generics.Collections, System.IOUtils, System.SyncObjs, Win32.UI.Shell, Win32.Foundation, System.Json, LumiUses, LumiPe, LumiDproj, LumiRun, LumiAbi, LumiProjectFile, System.SqlMapper, LumiDeploy, LumiInstaller, LumiAdded, Server.Releases, LumiDocs, LumiManual, LumiManualShot, LumiLint, LumiFormat, LumiTestRun, LumiApiChanges, LumiApiClient, LumiCi, LumiDfm, LumiMigrate, LumiMigrateUnit, LumiStandIn, LumiAdapters, Insight.Inspections, Insight.Format;
 
 type
   TDiag = record
@@ -5285,11 +5285,6 @@ end;
 const
   AdaptersUnit = 'Adapters';
 
-function MigrateCompiler: string;
-begin
-  Result := IncludeTrailingPathDelimiter(ToolchainDir) + 'bin\x86_64-win64\ppcx64.exe';
-end;
-
 { which of two units with one name an application wants: the lower }
 function UnitRank(const AUnit: string): Integer;
 begin
@@ -5335,7 +5330,7 @@ begin
   var Main := AFolder + 'LumiAsk.pas';
   WriteUtf8(Main, 'program LumiAsk;'#10'uses ' + string.Join(', ', AUnits) + ';'#10'begin'#10'end.'#10);
   var Output: string;
-  RunTool(MigrateCompiler, ['-n', '@' + LibDir + 'static.cfg', '@' + PlatformDir + 'platform.cfg',
+  RunTool(Compiler, ['-n', '@' + LibDir + 'static.cfg', '@' + PlatformDir + 'platform.cfg',
     '-Cn', '-vnq', '-Se1000000', '-Fu' + LibDir, '-Fu' + AFolder, '-FE' + AFolder, '-FU' + AFolder, Main], AFolder, Output);
   Result := Output.Split([#10]);
   { a unit that cannot be read answers nothing }
@@ -5359,9 +5354,313 @@ begin
   Result := Result + ChangeFileExt(ExtractFileName(AProgram), '.fpr');
 end;
 
+type
+  { a unit of a library that comes along }
+  TBroughtUnit = class
+  public
+    Name, Source, Target: string;
+    NeededBy, NeededInside: TArray<string>;
+    { someone has it; done; made of its declarations }
+    IsTaken, IsDone, IsStandIn: Boolean;
+    Gone: Integer;
+  end;
+
+  { the library units an application uses: as they are where that compiles, or what they declare (LumiStandIn) }
+  TLibraryBringer = class
+  private
+    FUnits: TObjectDictionary<string, TBroughtUnit>;
+    FOrder: TList<TBroughtUnit>;
+    FTarget, FFolder: string;
+    { 'property|class of the platform': not there; asked about }
+    FAbsent, FAsked: TStringList;
+    FLock: TCriticalSection;
+    { units being worked on; what went wrong in one }
+    FRunning: Integer;
+    FFailure: string;
+    procedure AskShown(AMade: TStandIn; AUnit: TBroughtUnit);
+    function Take: TBroughtUnit;
+    procedure Work;
+    function IsReady(const ANames: TArray<string>): Boolean;
+    function Compile(AUnit: TBroughtUnit): TArray<string>;
+    procedure StandIn(AUnit: TBroughtUnit);
+    procedure Bring(AUnit: TBroughtUnit);
+  public
+    { the class of the platform a class of a library comes from }
+    BaseOf: TBaseOf;
+    LikeOf: TBaseOf;
+    UnitOf: TUnitOfType;
+    constructor Create(const ATarget: string);
+    destructor Destroy; override;
+    procedure Run(ANotes: TList<TMigrateNote>);
+    property Units: TObjectDictionary<string, TBroughtUnit> read FUnits;
+    property Order: TList<TBroughtUnit> read FOrder;
+  end;
+
+constructor TLibraryBringer.Create(const ATarget: string);
+begin
+  inherited Create;
+  FUnits := TObjectDictionary<string, TBroughtUnit>.Create([doOwnsValues]);
+  FOrder := TList<TBroughtUnit>.Create;
+  FAbsent := TStringList.Create;
+  FAbsent.Sorted := True;
+  FAbsent.Duplicates := dupIgnore;
+  FAsked := TStringList.Create;
+  FAsked.Sorted := True;
+  FAsked.Duplicates := dupIgnore;
+  FLock := TCriticalSection.Create;
+  FTarget := IncludeTrailingPathDelimiter(ATarget);
+end;
+
+destructor TLibraryBringer.Destroy;
+begin
+  FUnits.Free;
+  FOrder.Free;
+  FAbsent.Free;
+  FAsked.Free;
+  FLock.Free;
+  inherited;
+end;
+
+{ the errors; empty: it compiles }
+function TLibraryBringer.Compile(AUnit: TBroughtUnit): TArray<string>;
+begin
+  var Output: string;
+  var Code := RunTool(Compiler, ['-n', '@' + LibDir + 'static.cfg', '@' + PlatformDir + 'platform.cfg', '-Cn', '-vq', '-Se1000', '-Fu' + LibDir,
+    '-Fu' + FTarget + 'lib', '-Fi' + FTarget + 'lib', '-Fu' + FTarget, '-FE' + FFolder, '-FU' + FFolder, AUnit.Target], FFolder, Output);
+  Result := nil;
+  if Code = 0 then
+    Exit;
+  for var Line in Output.Split([#10]) do
+    if (Pos('Error:', Line) > 0) or (Pos('Fatal:', Line) > 0) then
+      Result := Result + [Trim(Line)];
+  if Length(Result) = 0 then
+    Result := ['Fatal: the compiler failed'];
+end;
+
+{ which of the base's properties that a unit shows are not there: a fatal error each, so asked about beforehand }
+procedure TLibraryBringer.AskShown(AMade: TStandIn; AUnit: TBroughtUnit);
+begin
+  var Open: TArray<string> := nil;
+  FLock.Enter;
+  try
+    for var Key in AMade.ShownProperties do
+      if (FAsked.IndexOf(Key) < 0) and not Key.EndsWith('|') then
+        Open := Open + [Key];
+  finally
+    FLock.Leave;
+  end;
+  if Length(Open) = 0 then
+    Exit;
+  var Bases := autofree TStringList.Create;
+  var Homes := autofree TStringList.Create;
+  var Types := '';
+  var Bodies := '';
+  for var Key in Open do
+  begin
+    var Base := Key.Split(['|'])[1];
+    if Bases.IndexOf(Base) >= 0 then
+      Continue;
+    var Home := UnitOf(Base);
+    if Home = '' then
+      Continue;
+    if Homes.IndexOf(Home) < 0 then
+      Homes.Add(Home);
+    Types := Types + Format('  TAsk%d = class(%s.%s) procedure Ask; end;'#10, [Bases.Add(Base), Home, Base]);
+    Bodies := Bodies + Format('procedure TAsk%d.Ask; begin'#10, [Bases.IndexOf(Base)]);
+    for var I := 0 to High(Open) do
+      if Open[I].EndsWith('|' + Base) then
+        Bodies := Bodies + Format('{$if declared(%s)}{$message note ''lumi#%d''}{$ifend}'#10, [Open[I].Split(['|'])[0], I]);
+    Bodies := Bodies + 'end;'#10;
+  end;
+  if Bases.Count = 0 then
+    Exit;
+  var Name := 'Ask' + AUnit.Name.Replace('.', '_');
+  WriteUtf8(FFolder + Name + '.pas', 'unit ' + Name + ';'#10'interface'#10'uses ' + string.Join(', ', Homes.ToStringArray) + ';'#10'type'#10 + Types +
+    'implementation'#10 + Bodies + 'end.'#10);
+  var Output: string;
+  { a base that is no class here: nothing learnt, the errors will tell }
+  if RunTool(Compiler, ['-n', '@' + LibDir + 'static.cfg', '@' + PlatformDir + 'platform.cfg', '-Cn', '-vnq', '-Fu' + LibDir, '-FE' + FFolder, '-FU' + FFolder,
+    FFolder + Name + '.pas'], FFolder, Output) <> 0 then
+    Exit;
+  FLock.Enter;
+  try
+    for var I := 0 to High(Open) do
+      if Bases.IndexOf(Open[I].Split(['|'])[1]) >= 0 then
+      begin
+        FAsked.Add(Open[I]);
+        if Pos('lumi#' + IntToStr(I) + #13, Output.Replace(#10, #13)) = 0 then
+          FAbsent.Add(Open[I]);
+      end;
+  finally
+    FLock.Leave;
+  end;
+end;
+
+procedure TLibraryBringer.StandIn(AUnit: TBroughtUnit);
+begin
+  AUnit.IsStandIn := True;
+  var Made := autofree TStandIn.Create(ReadSourceText(AUnit.Target, 65001),
+    function(const AName: string): string
+    begin
+      var Place := ExtractFilePath(AUnit.Target) + ExtractFileName(AName);
+      Result := if FileExists(Place) then ReadSourceText(Place, 65001) else '';
+    end);
+  Made.BaseOf := BaseOf;
+  Made.LikeOf := LikeOf;
+  AskShown(Made, AUnit);
+  FLock.Enter;
+  try
+    Made.LeaveOut(FAbsent);
+  finally
+    FLock.Leave;
+  end;
+  for var Round := 1 to 40 do
+  begin
+    WriteUtf8(AUnit.Target, Made.UnitText);
+    var Errors := Compile(AUnit);
+    if Length(Errors) = 0 then
+    begin
+      AUnit.Gone := Made.Gone.Count;
+      Exit;
+    end;
+    var Blamed := False;
+    var Seen := autofree TList<Integer>.Create;
+    for var Text in Errors do
+    begin
+      var Mark := Pos('.pas(', Text);
+      if (Mark = 0) or not SameText(ExtractFileName(Copy(Text, 1, Mark + 3)), ExtractFileName(AUnit.Target)) then
+      begin
+        Blamed := ((Pos('find unit ', Text) > 0) and Made.Blame(0, Text)) or Blamed;
+        Continue;
+      end;
+      var Line := StrToIntDef(Copy(Text, Mark + 5, 12).Split([',', ')'])[0], 0);
+      if Seen.IndexOf(Line) >= 0 then
+        Continue;
+      Seen.Add(Line);
+      Blamed := Made.Blame(Line, Text) or Blamed;
+    end;
+    FLock.Enter;
+    try
+      FAbsent.AddStrings(Made.Absent);
+    finally
+      FLock.Leave;
+    end;
+    if not Blamed then
+      Break;
+  end;
+  AUnit.Gone := -1;
+end;
+
+procedure TLibraryBringer.Bring(AUnit: TBroughtUnit);
+begin
+  if Length(Compile(AUnit)) > 0 then
+    StandIn(AUnit);
+end;
+
+function TLibraryBringer.IsReady(const ANames: TArray<string>): Boolean;
+begin
+  for var Name in ANames do
+  begin
+    var Needed: TBroughtUnit;
+    if FUnits.TryGetValue(LowerCase(Name), Needed) and not Needed.IsDone then
+      Exit(False);
+  end;
+  Result := True;
+end;
+
+{ the next unit whose units are all there; nil: none now. Units that use each other: one when nothing else goes on }
+function TLibraryBringer.Take: TBroughtUnit;
+begin
+  Result := nil;
+  FLock.Enter;
+  try
+    for var Item in FOrder do
+      if not Item.IsTaken and IsReady(Item.NeededBy + Item.NeededInside) then
+      begin
+        Result := Item;
+        Break;
+      end;
+    if (Result = nil) and (FRunning = 0) then
+      for var Item in FOrder do
+        if (Result = nil) and not Item.IsTaken and IsReady(Item.NeededBy) then
+          Result := Item;
+    if Assigned(Result) then
+    begin
+      Result.IsTaken := True;
+      Inc(FRunning);
+    end;
+  finally
+    FLock.Leave;
+  end;
+end;
+
+procedure TLibraryBringer.Work;
+begin
+  while FFailure = '' do
+  begin
+    var Item := Take;
+    if Item = nil then
+    begin
+      if FRunning = 0 then
+        Break;
+      Sleep(20);
+      Continue;
+    end;
+    try
+      Bring(Item);
+    except
+      on Problem: Exception do
+        FFailure := Item.Name + ': ' + Problem.Message;
+    end;
+    FLock.Enter;
+    Item.IsDone := True;
+    Dec(FRunning);
+    FLock.Leave;
+  end;
+end;
+
+procedure TLibraryBringer.Run(ANotes: TList<TMigrateNote>);
+begin
+  FFolder := TPath.Combine(TPath.GetTempPath, 'lumi-lib-' + IntToStr(GetCurrentProcessId)) + '\';
+  ForceDirectories(FFolder);
+  try
+    { side by side; a third of the processors stays free, and each compiler takes some 200 MB }
+    var Hands: TArray<TThread> := nil;
+    for var I := 1 to Max(1, Min(12, CPUCount * 2 div 3)) do
+    begin
+      var Hand := TThread.CreateAnonymousThread(Work);
+      Hand.FreeOnTerminate := False;
+      Hands := Hands + [Hand];
+      Hand.Start;
+    end;
+    for var Hand in Hands do
+    begin
+      Hand.WaitFor;
+      Hand.Free;
+    end;
+    if FFailure <> '' then
+      raise Exception.Create(FFailure);
+  finally
+    TDirectory.Delete(FFolder, True);
+  end;
+  for var Item in FOrder do
+    if Item.IsStandIn then
+    begin
+      var Note := Default(TMigrateNote);
+      Note.Grade := mgTodo;
+      Note.Source := Item.Source;
+      Note.Target := Item.Target;
+      Note.Subject := Item.Name;
+      Note.Text := if Item.Gone < 0 then 'a unit of a library that does not compile, and neither does what it declares' else
+        'a unit of a library whose code does not compile here: what it declares is there, with nothing behind it' +
+        (if Item.Gone > 0 then Format(' (%d declarations left out)', [Item.Gone]) else '');
+      ANotes.Add(Note);
+    end;
+end;
+
 { the units of a project after its forms: read, asked about, written. AFacts: the forms by class }
 procedure MigrateUnits(const ASource, ATarget: string; ARules: TJsonObject; AResolver: TMigrateRules; AFacts: TDictionary<string, TFormFacts>;
-  AUnits, APrograms: TStrings; ALibrary: TStrings; ANotes: TList<TMigrateNote>; const AAdaptersUnit: string; out AWritten: Integer);
+  AUnits, APrograms: TStrings; ALibrary: TStrings; ANotes: TList<TMigrateNote>; const AAdaptersUnit: string; ABringer: TLibraryBringer; out AWritten: Integer);
 begin
   AWritten := 0;
   var Context := autofree TUnitContext.Create;
@@ -5369,6 +5668,7 @@ begin
   Context.Resolver := AResolver;
   Context.Forms := AFacts;
   Context.AdaptersUnit := AAdaptersUnit;
+  Context.IsBrought := Assigned(ABringer);
   var Folders := autofree TStringList.Create;
   for var FileName in AUnits do
     if Folders.IndexOf(ExtractFilePath(FileName)) < 0 then
@@ -5422,6 +5722,15 @@ begin
         Result := '';
     end;
 
+  { a type's name and the values of its enumeration }
+  for var Kind in AResolver.Adapters.DelphiTypes.Keys do
+  begin
+    Context.TypeOfName.AddOrSetValue(Kind, Kind);
+    for var Part in AResolver.Adapters.DelphiTypes[Kind].Split([#10]) do
+      if Pos('= (', Part) > 0 then
+        for var Value in Part.Split(['(', ')'])[1].Split([',']) do
+          Context.TypeOfName.AddOrSetValue(LowerCase(Trim(Value)), Kind);
+  end;
   for var FileName in AUnits do
     Context.ProjectUnits.Add(LowerCase(ChangeFileExt(ExtractFileName(FileName), '')));
   for var FileName in ALibrary do
@@ -5431,13 +5740,53 @@ begin
     var Declared := autofree TStringList.Create;
     IndexInterface(ReadSourceText(FileName, MigrateCodePage), '', Declared);
     for var Line in Declared do
-      Context.ProjectNames.Add(LowerCase(Line.Split([#9])[0]));
+    begin
+      var Name := LowerCase(Line.Split([#9])[0]);
+      Context.ProjectNames.Add(Name);
+      Context.DeclaredIn.AddOrSetValue(Name + '|' + LowerCase(ChangeFileExt(ExtractFileName(FileName), '')), True);
+    end;
   end;
 
   var Migrations := autofree TObjectList<TUnitMigration>.Create(True);
   var Targets: TArray<string> := nil;
-  for var FileName in AUnits do
+  { the library's units the project uses, and those they use }
+  var Sources := autofree TStringList.Create;
+  Sources.AddStrings(AUnits);
+  if Assigned(ABringer) then
   begin
+    var Places := autofree TDictionary<string, string>.Create;
+    for var FileName in ALibrary do
+      Places.TryAdd(LowerCase(ChangeFileExt(ExtractFileName(FileName), '')), FileName);
+    var Next := 0;
+    while Next < Sources.Count do
+    begin
+      for var Name in UsedUnits(ReadSourceText(Sources[Next], MigrateCodePage)) do
+      begin
+        var FileName: string;
+        if ABringer.Units.ContainsKey(Name) or (Context.ProjectUnits.IndexOf(Name) >= 0) or not Places.TryGetValue(Name, FileName) then
+          Continue;
+        var Item := TBroughtUnit.Create;
+        Item.Name := ChangeFileExt(ExtractFileName(FileName), '');
+        Item.Source := FileName;
+        Item.Target := IncludeTrailingPathDelimiter(ATarget) + 'lib\' + ExtractFileName(FileName);
+        ABringer.Units.Add(Name, Item);
+        ABringer.Order.Add(Item);
+        Sources.Add(FileName);
+        if Folders.IndexOf(ExtractFilePath(FileName)) < 0 then
+          Folders.Add(ExtractFilePath(FileName));
+      end;
+      Inc(Next);
+    end;
+  end;
+  for var Index := 0 to Sources.Count - 1 do
+  begin
+    var FileName := Sources[Index];
+    if Index >= AUnits.Count then
+    begin
+      Migrations.Add(TUnitMigration.Create(Context, ReadSourceText(FileName, MigrateCodePage), FileName, ABringer.Order[Index - AUnits.Count].Target));
+      Targets := Targets + [ABringer.Order[Index - AUnits.Count].Target];
+      Continue;
+    end;
     var Place := IncludeTrailingPathDelimiter(ATarget) + ExtractRelativePath(IncludeTrailingPathDelimiter(ASource), FileName);
     var IsApart: Boolean;
     if SameText(ExtractFileExt(Place), '.dpr') then
@@ -5557,13 +5906,25 @@ begin
   begin
     ForceDirectories(ExtractFilePath(Targets[Index]));
     WriteUtf8(Targets[Index], Migrations[Index].Finish);
-    ANotes.AddRange(Migrations[Index].Notes);
-    Inc(AWritten);
+    if Index < AUnits.Count then
+    begin
+      ANotes.AddRange(Migrations[Index].Notes);
+      Inc(AWritten);
+    end
+    else
+    begin
+      var Item := ABringer.Order[Index - AUnits.Count];
+      Item.NeededBy := Migrations[Index].UsesInterface;
+      Item.NeededInside := Migrations[Index].UsesImplementation;
+    end;
   end;
   { what the units include and link, at its place; one from outside of the project stays there }
   for var FileName in Context.Files do
   begin
     var Relative := ExtractRelativePath(IncludeTrailingPathDelimiter(ASource), FileName);
+    { a library's: beside its units }
+    if Assigned(ABringer) and (Relative.StartsWith('..') or (ExtractFileDrive(Relative) <> '')) then
+      Relative := 'lib\' + ExtractFileName(FileName);
     if Relative.StartsWith('..') or (ExtractFileDrive(Relative) <> '') then
     begin
       var Outside := Default(TMigrateNote);
@@ -5583,7 +5944,7 @@ begin
 end;
 
 { a project file for each program: Delphi's settings, or the folders its uses clause names }
-procedure MigrateProjects(const ASource, ATarget: string; APrograms: TStrings; AAdapters: Boolean; ANotes: TList<TMigrateNote>);
+procedure MigrateProjects(const ASource, ATarget: string; APrograms: TStrings; AAdapters, ALibrary: Boolean; ANotes: TList<TMigrateNote>);
 begin
   for var FileName in APrograms do
   begin
@@ -5641,6 +6002,8 @@ begin
       if not Known then
         Json.A['paths'].Add(Up);
     end;
+    if ALibrary then
+      Json.A['paths'].Add(ExtractRelativePath(ExtractFilePath(ProjectFile), IncludeTrailingPathDelimiter(ATarget)).Replace('\', '/') + 'lib');
     WriteUtf8(ProjectFile, Json.ToJSON(False));
     Json.Free;
   end;
@@ -5693,8 +6056,8 @@ begin
   var Schema := autofree AskDesignHost(['schema']);
 
   { the units are asked about with it: told before anything is written }
-  if IsProject and not FileExists(MigrateCompiler) then
-    raise Exception.Create('no compiler: ' + MigrateCompiler);
+  if IsProject and not FileExists(Compiler) then
+    raise Exception.Create('no compiler: ' + Compiler);
 
   { every form is read first: a frame on a form is another file's class }
   { their trees are not kept: thousands of forms with their pictures are gigabytes }
@@ -5740,8 +6103,35 @@ begin
   for var FileName in Concat(Units.ToStringArray, LibraryUnits.ToStringArray) do
     ReadDeclarations(ReadSourceText(FileName, MigrateCodePage), Declared);
   var Resolver := autofree TMigrateRules.Create(Rules, Schema, Declared);
+  var DelphiTypes := Rules.O['types'];
+  for var I := 0 to DelphiTypes.Count - 1 do
+  begin
+    var Declarations: TArray<string> := nil;
+    for var J := 0 to DelphiTypes.A[DelphiTypes.Names[I]].Count - 1 do
+      Declarations := Declarations + [DelphiTypes.A[DelphiTypes.Names[I]].S[J]];
+    Resolver.Adapters.DelphiTypes.Add(LowerCase(DelphiTypes.Names[I]), string.Join(#10, Declarations));
+  end;
+  { those only the code makes: a library's without a source, or one a person would do by hand }
   if MigrateAdapters then
-    Resolver.AdaptUnknown(Components, Classes);
+    for var FileName in Concat(Units.ToStringArray, Programs.ToStringArray) do
+      for var Name in ClassesMadeIn(ReadSourceText(FileName, MigrateCodePage)) do
+      begin
+        if Components.ContainsKey(Name) or Declared.ContainsKey(LowerCase(Name)) or (Classes.IndexOf(Name) >= 0) or Rules.O['names'].Contains(Name) or
+          Rules.O['types'].Contains(Name) or (PlatformUnitOf(Name) <> '') then
+          Continue;
+        var State := Resolver.Resolve(Name).State;
+        if (State <> 'unknown') and (State <> 'by hand') and (State <> 'none') then
+          Continue;
+        var Item := TComponentCount.Create;
+        Item.Name := Name;
+        Components.Add(Name, Item);
+      end;
+  if MigrateAdapters then
+    Resolver.AdaptUnknown(Components, Classes, LibraryUnits.Count > 0,
+      function(AClass: string): Boolean
+      begin
+        Result := PlatformUnitOf(AClass) = '';
+      end);
   { what the adapters need is asked for before anything is written }
   for var Item in Components.Values do
     if Resolver.Resolve(Item.Name).Adapter <> '' then
@@ -5875,18 +6265,44 @@ begin
       Dec(Clean, Faulty.Count);
     end;
 
+    var Bringer: TLibraryBringer := nil;
     { the units after the forms, and before the stand-ins: the code shows members no form does }
     if IsProject and (Units.Count + Programs.Count > 0) then
     begin
+      if MigrateAdapters and (LibraryUnits.Count > 0) then
+      begin
+        Bringer := TLibraryBringer.Create(Target);
+        Bringer.UnitOf := PlatformUnitOf;
+        Bringer.LikeOf := function(const AClass: string): string
+          begin
+            Result := Resolver.Suggest(AClass);
+            { a drawn control, when nothing is known: it has a place and a size }
+            if Result = '' then
+              Exit;
+            var Home := PlatformUnitOf(Result);
+            Result := if Home = '' then '' else Home + '.' + Result;
+          end;
+        Bringer.BaseOf := function(const AClass: string): string
+          begin
+            Result := AClass;
+            for var Depth := 1 to 30 do
+            begin
+              var Next: string;
+              if not Declared.TryGetValue(LowerCase(Result), Next) or (Next = '') then
+                Break;
+              Result := Next;
+            end;
+          end;
+      end;
       var All := autofree TStringList.Create;
       All.AddStrings(Units);
       All.AddStrings(Programs);
-      MigrateUnits(Source, Target, Rules, Resolver, Facts, All, Programs, LibraryUnits, Notes, Stand, UnitCount);
-      MigrateProjects(Source, Target, Programs, Resolver.Adapters.Classes.Count > 0, Notes);
+      MigrateUnits(Source, Target, Rules, Resolver, Facts, All, Programs, LibraryUnits, Notes, Stand, Bringer, UnitCount);
+      MigrateProjects(Source, Target, Programs, Resolver.Adapters.Classes.Count + Resolver.Adapters.Wanted.Count > 0, Assigned(Bringer) and (Bringer.Order.Count > 0), Notes);
     end;
 
     { the stand-ins, in a unit of the project }
-    if Resolver.Adapters.Classes.Count > 0 then
+    if Resolver.Adapters.Classes.Count + Resolver.Adapters.Wanted.Count > 0 then
     begin
       var Open := autofree TStringList.Create;
       WriteUtf8(IncludeTrailingPathDelimiter(Target) + Stand + '.pas',
@@ -5902,7 +6318,20 @@ begin
       end;
     end;
 
-    MigrateReport := JsonObjectOf(['adapters', Resolver.Adapters.Classes.Count, 'units', UnitCount, 'forms', Files.Count, 'read', Length(Read), 'loadable', Clean, 'carried', Carried, 'dropped', Dropped]);
+    { the library after the adapters: its units may use them }
+    var StoodIn := 0;
+    var BroughtCount := 0;
+    if Assigned(Bringer) then
+    begin
+      Bringer.Run(Notes);
+      BroughtCount := Bringer.Order.Count;
+      for var Item in Bringer.Order do
+        if Item.IsStandIn then
+          Inc(StoodIn);
+      Bringer.Free;
+    end;
+
+    MigrateReport := JsonObjectOf(['library', BroughtCount, 'standIns', StoodIn, 'adapters', Resolver.Adapters.Classes.Count, 'units', UnitCount, 'forms', Files.Count, 'read', Length(Read), 'loadable', Clean, 'carried', Carried, 'dropped', Dropped]);
     var Todo := 0;
     for var Item in Notes do
     begin
@@ -5944,7 +6373,8 @@ begin
     begin
       WriteLn(Format('  forms: %d of %d read, %d load in the designer', [Length(Read), Files.Count, Clean]));
       if IsProject then
-        WriteLn(Format('  units: %d written', [UnitCount]));
+        WriteLn(Format('  units: %d written', [UnitCount]) + (if BroughtCount > 0 then Format('; %d of the library: %d as they are, %d stand-ins, in lib',
+          [BroughtCount, BroughtCount - StoodIn, StoodIn]) else ''));
       WriteLn(Format('  properties: %d carried over, %d dropped, %d to do, %d to check', [Carried, Dropped, Todo, Notes.Count - Todo]));
       for var I := 0 to Min(Summary.Count, 15) - 1 do
       begin

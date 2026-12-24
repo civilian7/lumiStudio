@@ -40,6 +40,10 @@ function QuoteArgument(const AArg: string): string;
 
 implementation
 
+var
+  { all zero is a free one }
+  StartLock: SRWLOCK;
+
 function QuoteArgument(const AArg: string): string;
 begin
   if (AArg <> '') and (LastDelimiter(' '#9'"', AArg) = 0) then
@@ -98,22 +102,25 @@ begin
   AOutput := '';
   if Assigned(AStopped) then
     AStopped^ := False;
-  var Security: TSecurityAttributes := Default(TSecurityAttributes);
-  Security.nLength := SizeOf(Security);
-  Security.bInheritHandle := True;
   var ReadEnd, WriteEnd: THandle;
-  if not CreatePipe(ReadEnd, WriteEnd, @Security, 0) then
+  if not CreatePipe(ReadEnd, WriteEnd, nil, 0) then
     RaiseLastOSError;
   try
-    { the child inherits the write end only }
-    SetHandleInformation(ReadEnd, HANDLE_FLAG_INHERIT, 0);
-    var ErrorEnd := if AWithStderr then WriteEnd else GetStdHandle(STD_ERROR_HANDLE);
     var Info: TProcessInformation;
-    if not Launch(AExe, AArgs, ADir, WriteEnd, ErrorEnd, Info) then
-      raise EOSError.CreateFmt('cannot start %s: %s', [AExe, SysErrorMessage(GetLastError)]);
-    { ours closed: the pipe ends when the child (and what it started with the handle) is done }
-    CloseHandle(WriteEnd);
-    WriteEnd := 0;
+    { the child inherits the write end only; one start at a time, or a child of another thread would inherit it as well
+      and keep the pipe open }
+    AcquireSRWLockExclusive(StartLock);
+    try
+      SetHandleInformation(WriteEnd, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
+      var ErrorEnd := if AWithStderr then WriteEnd else GetStdHandle(STD_ERROR_HANDLE);
+      if not Launch(AExe, AArgs, ADir, WriteEnd, ErrorEnd, Info) then
+        raise EOSError.CreateFmt('cannot start %s: %s', [AExe, SysErrorMessage(GetLastError)]);
+      { ours closed: the pipe ends when the child (and what it started with the handle) is done }
+      CloseHandle(WriteEnd);
+      WriteEnd := 0;
+    finally
+      ReleaseSRWLockExclusive(StartLock);
+    end;
     { with a limit, in a job: what the program starts is stopped with it }
     var Job: THandle := 0;
     if AIdleMs > 0 then

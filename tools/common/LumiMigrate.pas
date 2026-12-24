@@ -127,7 +127,8 @@ type
     { a class of ours for one nobody knows, by its name: TcxDBTextEdit; '' none }
     function Suggest(const AClass: string): string;
     { an adapter for each component nobody knows }
-    procedure AdaptUnknown(AComponents: TObjectDictionary<string, TComponentCount>; AProjectClasses: TStrings);
+    procedure AdaptUnknown(AComponents: TObjectDictionary<string, TComponentCount>; AProjectClasses: TStrings; AHasSource: Boolean;
+      const AIsFree: TFunc<string, Boolean>);
   end;
 
   { what a unit has to know about its form: names in small letters }
@@ -280,7 +281,6 @@ const
     (Name: 'crMultiDrag'; Value: -16), (Name: 'crSQLWait'; Value: -17), (Name: 'crNo'; Value: -18), (Name: 'crAppStart'; Value: -19),
     (Name: 'crHelp'; Value: -20), (Name: 'crHandPoint'; Value: -21));
 
-  ThemedText = 'kept, but the control paints in its theme''s colors';
 
   { what a designer wrote for itself }
   DesignerProperties: array[0..5] of string = ('PixelsPerInch', 'TextHeight', 'DesignInfo', 'DesignSize', 'OldCreateOrder', 'IsControl');
@@ -681,10 +681,11 @@ begin
         Exit;
       end;
       Result.Rule := FRules.O['classes'].O[Key];
-      if (Result.Rule.S['adapter'] <> '') and (Result.Adapter = '') then
+      if (Result.Rule.S['adapter'] <> '') and (Result.Adapter = '') and not Result.Own then
       begin
         { it is declared by the project from now on, in the unit of the adapters }
-        Result.Adapter := Current;
+        if not Result.Rule.B['source'] then
+          Result.Adapter := Current;
         Result.Own := True;
         Current := Result.Rule.S['adapter'];
         Result.Chain := Result.Chain + [Current];
@@ -732,7 +733,7 @@ end;
 function TMigrateRules.Suggest(const AClass: string): string;
 const
   { what other makers call the controls }
-  Words: array[0..23] of array[0..1] of string = (('Grid', 'TGrid'), ('TextEdit', 'TEdit'), ('Memo', 'TMemo'), ('Navigator', 'TDbNavigator'),
+  Words: array[0..24] of array[0..1] of string = (('Grid', 'TGrid'), ('RichEdit', 'TMemo'), ('TextEdit', 'TEdit'), ('Memo', 'TMemo'), ('Navigator', 'TDbNavigator'),
     ('LookupCombo', 'TDbLookupCombo'), ('ComboBox', 'TComboBox'), ('Combo', 'TComboBox'), ('DateEdit', 'TDateTimePicker'), ('Date', 'TDateTimePicker'),
     ('SpinEdit', 'TSpinEdit'), ('CurrencyEdit', 'TSpinEdit'), ('CalcEdit', 'TSpinEdit'), ('NumberEdit', 'TSpinEdit'), ('Edit', 'TEdit'),
     ('PageControl', 'TPageControl'), ('TabSheet', 'TPageTabSheet'), ('GroupBox', 'TGroupBox'), ('Button', 'TButton'), ('Btn', 'TButton'), ('Label', 'TLabel'),
@@ -774,12 +775,15 @@ begin
   Result := False;
 end;
 
-procedure TMigrateRules.AdaptUnknown(AComponents: TObjectDictionary<string, TComponentCount>; AProjectClasses: TStrings);
+procedure TMigrateRules.AdaptUnknown(AComponents: TObjectDictionary<string, TComponentCount>; AProjectClasses: TStrings; AHasSource: Boolean;
+      const AIsFree: TFunc<string, Boolean>);
 begin
   for var Item in AComponents.Values do
   begin
     var Found := Resolve(Item.Name);
-    if (Found.State <> 'unknown') or (AProjectClasses.IndexOf(Item.Name) >= 0) then
+    { those a person would do by hand: they can wait in a stand-in, unless the platform has a class of that name }
+    var IsByHand := ((Found.State = 'by hand') or (Found.State = 'none')) and not IsIn(Item.Name, ['TMenuItem']) and AIsFree(Item.Name);
+    if (not IsByHand and (Found.State <> 'unknown')) or (AProjectClasses.IndexOf(Item.Name) >= 0) then
       Continue;
     { a class of the project on one without a source: that one. On Delphi's bare controls it draws itself: the class }
     var Target := Found.Chain[High(Found.Chain)];
@@ -789,7 +793,18 @@ begin
       Target := Item.Name;
     if FRules.O['classes'].Contains(Target) and (FRules.O['classes'].O[Target].S['adapter'] <> '') then
       Continue;
-    var Base := Suggest(Target);
+    var Base := '';
+    { the class a person would take }
+    if IsByHand and Assigned(Found.Rule) and (Found.Rule.S['use'] <> '') then
+    begin
+      var Use := Found.Rule.S['use'];
+      Base := Copy(Use, Use.LastIndexOf('.') + 2, MaxInt);
+      var Spelled: string;
+      if SchemaOf(Base, Spelled) = nil then
+        Base := '';
+    end;
+    if Base = '' then
+      Base := Suggest(Target);
     if Base = '' then
       Base := Suggest(Item.Name);
     var IsVisual := (Item.Properties.IndexOfName('Width') >= 0) and (Item.Properties.IndexOfName('Height') >= 0);
@@ -799,7 +814,11 @@ begin
     else if (Base = '') or not PropertyIn(Base, 'Width') or (Item.Holds and not PropertyIn(Base, 'BevelOuter') and not
       IsIn(Base, ['TPanel', 'TGroupBox', 'TPageTabSheet', 'TPageControl', 'TScrollBox'])) then
       Base := 'TPanel';
-    FRules.O['classes'].O[Target] := JsonObjectOf(['adapter', Base]);
+    var Rule := JsonObjectOf(['adapter', Base]);
+    { its library comes along and declares it }
+    if AHasSource and Assigned(FDeclared) and FDeclared.ContainsKey(LowerCase(Target)) then
+      Rule.B['source'] := True;
+    FRules.O['classes'].O[Target] := Rule;
   end;
   FKnown.Clear;
 end;
@@ -1584,9 +1603,6 @@ begin
       Continue;
     end;
 
-    if SameText(Name, 'Color') and not HasStyle and Assigned(PropertyOf(ASchema, 'Color')) then
-      Note(mgCheck, Item.Line, DelphiClass + '.Color', ThemedText);
-
     // Lines.Strings = ( .. ) is Lines, Picture.Data = { .. } is Picture
     if (Item.Value.Kind = dvList) and Written.EndsWith('.Strings') then
       Written := Copy(Written, 1, Length(Written) - Length('.Strings'))
@@ -1743,10 +1759,7 @@ begin
     if NumberNamed(FontColor, Colors, Number) then
       FontColor := IntToStr(Number);
     if FontColor <> '' then
-    begin
       FLines.Add(Pad(AIndent) + 'Font.Color = ' + FontColor);
-      Note(mgCheck, FontLine, DelphiClass + '.Font.Color', ThemedText);
-    end;
     if Font.Size > 0 then
       FLines.Add(Pad(AIndent) + 'Font.Height = ' + IntToStr(-Round(Font.Size)));
     if Font.Family <> '' then

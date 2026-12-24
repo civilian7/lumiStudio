@@ -11,7 +11,7 @@ What `lumi migrate` makes of the components on a Delphi form.
 
 Most applications have more of these than of Delphi's own. `lumi migrate` finds what it can and asks you for the rest:
 
-1. Name the folders with the sources of your components, bought or your own. They are read, not converted:
+1. Name the folders with the sources of your components, bought or your own. They are never changed:
 
    ```console
    lumi migrate C:\Orders --check --lib=C:\Lib\Shop;C:\Lib\Vendor --table=C:\Orders-map.json
@@ -31,6 +31,19 @@ Most applications have more of these than of Delphi's own. `lumi migrate` finds 
 
 3. Run the same command again, with `--out=<new folder>` in place of `--check`. What you wrote in the table stays; new
    components are added to it.
+
+## Libraries with a source
+
+With `--lib` and `--adapters` together, the units of those folders that your project uses come along, in the folder
+`lib` of the new project. The ones nobody uses stay behind. Each is compiled:
+
+- One that compiles here is converted like a unit of your own, and does its work.
+- Of any other you get a **stand-in**: a unit of the same name with the same classes, types and functions, so that the
+  units using it compile. Its properties hold their values, its routines do nothing yet. Components that draw
+  themselves with Delphi's own means mostly end here.
+
+The report has a line for each stand-in, with the number of declarations that had to be left out. Which of them to
+write anew, or to replace by a class of lumi in the table, is yours to decide.
 
 ## Libraries without a source
 

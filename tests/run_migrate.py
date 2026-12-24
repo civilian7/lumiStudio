@@ -94,6 +94,27 @@ scaled_run = start('migrate', scaled, f'--out={WORK / "scaled-out"}', '--codepag
 own_run = start('migrate', text, f'--out={WORK / "own-out"}', f'--rules={own / "rules.json"}')
 broken_run = start('migrate', broken, '--check')
 refused_run = start('migrate', text)
+with_project = source('with', {
+    'Main.dfm': form('Main', '  object Grid: TStringGrid\n    Left = 1\n    Top = 1\n    Width = 90\n    Height = 40\n  end\n'
+                             '  object Kind: TComboBox\n    Left = 1\n    Top = 50\n    Width = 90\n    Height = 21\n  end\n'),
+    'Main.pas': 'unit Main; interface uses Windows, Classes, Forms, Grids, StdCtrls, Jpeg; type TMain = class(TForm) Grid: TStringGrid; Kind: TComboBox; '
+                'procedure Fill; end; implementation {$R *.dfm}\nprocedure TMain.Fill; var Total: Integer; Photo: TJPEGImage; begin\n'
+                'with Grid do begin Total := 3; Width := Total; ColWidths[0] := 40; end;\nwith Self.Grid do RowHeights[0] := 20;\n'
+                'with Kind do Style := csDropDownList;\nPhoto := TJPEGImage.Create; Photo.Free; end; end.'})
+with_run = start('migrate', with_project, f'--out={WORK / "with-out"}')
+coded = source('coded', {'Coded.dpr': 'program Coded; uses Windows, Classes, IdHTTP; var Http: TIdHTTP; Data: TWMCopyData; begin '
+    "Http := TIdHTTP.Create; Http.Free; Http := TIdHTTP.Create(nil); Http.ReadTimeout := 5; Http.Get('x'); Data.Msg := 1; Http.Free; end."})
+coded_run = start('migrate', coded, '--adapters', f'--out={WORK / "coded-out"}')
+vendor = source('library/vendor', {
+    'VendorMath.pas': 'unit VendorMath; interface function Twice(AValue: Integer): Integer; implementation\n'
+                      'function Twice(AValue: Integer): Integer; begin Result := AValue * 2; end; end.',
+    'VendorPanels.pas': 'unit VendorPanels; interface uses Classes, ExtCtrls, VendorMath; type TVendorPanel = class(TPanel) private FDepth: Integer; '
+                        'public function Draw: Boolean; published property Depth: Integer read FDepth write FDepth; end; implementation\n'
+                        'function TVendorPanel.Draw: Boolean; begin Result := NowhereDraw(Self); end; end.',
+    'VendorUnused.pas': 'unit VendorUnused; interface implementation end.'})
+user = source('library/app', {'LibraryApp.dpr': 'program LibraryApp; uses VendorMath, VendorPanels; var Panel: TVendorPanel; begin '
+    'Panel := TVendorPanel.Create(nil); Panel.Depth := 5; ExitCode := Twice(21) + Panel.Depth; Panel.Free; end.'})
+library_run = start('migrate', user, f'--lib={vendor}', '--adapters', f'--out={WORK / "library-out"}')
 shop = WORK / 'shop'
 shutil.copytree(SAMPLES / 'shop', shop)
 # a second program in the folder of another, and a library's file
@@ -218,6 +239,33 @@ if code == 0:
     subprocess.run([next((WORK / 'shop-out').rglob('ShopDesk.exe')), said], timeout=30)
     check(said.is_file() and said.read_text('utf-8-sig').split() == '4.50 1 2 . OrderSheet'.split(), 'units: the application does its work',
           said.read_text('utf-8-sig') if said.is_file() else 'nothing said')
+
+code, result = with_run.result()
+within = (WORK / 'with-out' / 'Main.pas').read_text('utf-8-sig')
+check('Style := cbsDropDownList' in within, 'with: a value', within)
+check({'TStringGrid.ColWidths', 'TStringGrid.RowHeights'} <= subjects(result, 'todo') and 'TStringGrid.Width' not in subjects(result, 'todo'),
+      'with: members told as after a dot, others left alone', result['migrate']['notes'])
+check('TImageGraphic.Create' in within and 'Vcl.Image.Bridge.Graphic' in within, 'names: a picture class', within)
+
+code, result = coded_run.result()
+code, result = lumi('build', WORK / 'coded-out')
+check(code == 0, 'adapters: a class only the code makes, types of Delphi the platform has not', result['diagnostics'])
+
+# 9. a library with its source: what compiles comes along, of the rest the declarations; what nobody uses stays
+code, result = library_run.result()
+told = result.get('migrate', result)
+check(told.get('library') == 2 and told.get('standIns') == 1, 'library: the units in use, one of them a stand-in', told)
+brought = WORK / 'library-out' / 'lib'
+check(sorted(item.name for item in brought.glob('*.pas')) == ['VendorMath.pas', 'VendorPanels.pas'], 'library: only what is used',
+      list(brought.glob('*')))
+check('Result := AValue * 2' in (brought / 'VendorMath.pas').read_text('utf-8-sig'), 'library: a unit that compiles is itself')
+panels = (brought / 'VendorPanels.pas').read_text('utf-8-sig')
+check('NowhereDraw' not in panels and 'property Depth: Integer' in panels, 'library: a stand-in has the declarations', panels)
+code, result = lumi('build', WORK / 'library-out')
+check(code == 0, 'library: the project builds with it', result['diagnostics'])
+if code == 0:
+    ran = subprocess.run([next((WORK / 'library-out').rglob('LibraryApp.exe'))], timeout=30)
+    check(ran.returncode == 47, 'library: the code runs, a stand-in keeps its values', ran.returncode)
 
 code, result = second_run.result()
 check(subjects(result, 'todo') == {'$I vendor.inc'} and subjects(result, 'check') == {'$I own.inc', '$I factor.inc'},
