@@ -577,7 +577,7 @@ const
     '''
     procedure AddQuery(var AAddress: string; const AName, AValue: string);
     begin
-      AAddress := AAddress + (if AAddress.Contains('?') then '&' else '?') + EncodePart(AName) + '=' + EncodePart(AValue);
+      AAddress := AAddress + (if AAddress.Contains('?') then string('&') else '?') + EncodePart(AName) + '=' + EncodePart(AValue);
     end;
 
 
