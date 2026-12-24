@@ -63,6 +63,27 @@ lumi has no rich text control of its own. With `--adapters`, a project that uses
 
 `TDBRichEdit` is not covered: its text has no formats here (`TDbMemo`).
 
+## Delphi's TImage
+
+lumi's `TImage` shows a picture and nothing more. With `--adapters`, a project that uses `TImage` gets the unit
+`DelphiImage.pas` with the class `TDelphiImage`, and your forms and code use that one. `Picture` with its `Bitmap`,
+`Graphic` and `Icon`, `Canvas`, `AutoSize`, `Center`, `Stretch`, `Proportional` and `Transparent` work as before.
+
+- JPEG, PNG and GIF pictures are of the class `TImageGraphic`. It writes PNG.
+
+A project that uses `TMetafile` gets the unit `DelphiMetafile.pas` as well, with `TMetafile` and `TMetafileCanvas` on
+Windows' enhanced metafiles.
+
+## Menu items
+
+A menu item is an item of its menu here, not a component of the form. Where your code names one, the form's class gets a
+function of that name, which finds the item in the menu: `Copy1.Enabled := False` works as before.
+
+## Names that are words of the language
+
+`Match`, `Operator`, `Defer`, `Otherwise`, `BitPacked`, `ConstRef` and `AutoFree` are words of the language here. Where your code
+has one as a name, it is written with `&`: `&Match`. It is the same name, and behind a dot it needs none.
+
 ## Indy's TIdHTTP and Delphi's JSON classes
 
 With `--adapters`, a project that uses `TIdHTTP` gets the unit `DelphiIndy.pas`: the same names on lumi's own HTTP client.

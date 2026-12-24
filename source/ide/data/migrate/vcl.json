@@ -33,6 +33,10 @@
     "HTTPEncode": {"to": "TNetEncoding.URL.Encode"},
     "HTTPDecode": {"to": "TNetEncoding.URL.Decode"}
   },
+  "noValues": {
+    "fsMDIChild": "no MDI: a window of its own, or a page of a TPageControl",
+    "fsMDIForm": "no MDI: a window of its own, or a page of a TPageControl"
+  },
   "types": {
     "TGridDrawState": ["TGridDrawStateKind = (gdSelected, gdFocused, gdFixed, gdRowSelected, gdHotTrack, gdPressed)", "TGridDrawState = set of TGridDrawStateKind"],
     "TGridCoord": ["TGridCoord = record X, Y: Integer; end"],
@@ -387,7 +391,8 @@
       "FormStyle": {"dropIf": ["fsNormal"], "values": {"fsStayOnTop": "fsStayOnTop"}, "report": "no MDI: a window of its own, or a page of a TPageControl"},
       "OnPaint": {"report": "draw in the OnPaint of a TPaintBox on the form"},
       "OnMouseWheelDown": {"report": "OnMouseWheel, by the sign of its delta"},
-      "OnMouseWheelUp": {"report": "OnMouseWheel, by the sign of its delta"}
+      "OnMouseWheelUp": {"report": "OnMouseWheel, by the sign of its delta"},
+      "OldCreateOrder": {"code": true, "reads": "False"}
     },
     "TPanel": {
       "BevelOuter": {"css": {"bvNone": "border: none"}, "dropIf": ["bvRaised", "bvLowered", "bvSpace"]},
@@ -458,7 +463,7 @@
       "Color": {"dropIf": ["clBtnFace"], "style": "background-color"}
     },
     "TBitBtn": {
-      "Glyph": {"report": "the picture of a button: IconName, or Images with ImageIndex"},
+      "Glyph": {"report": "the picture of a button: IconName, or Images with ImageIndex", "dropIf": ["nil"]},
       "NumGlyphs": "drop",
       "Kind": {"dropIf": ["bkCustom"]},
       "Layout": {"to": "IconPosition", "values": {"blGlyphLeft": "ipLeft", "blGlyphRight": "ipRight", "blGlyphTop": "ipTop"}},
@@ -878,6 +883,23 @@
       "types": ["EIdException", "EIdSocketError", "EIdConnectTimeout", "EIdReadTimeout", "EIdConnClosedGracefully", "EIdOpenSSLError", "EIdOSSLConnectError", "EIdHTTPProtocolException", "TIdSSLVersion", "sslvSSLv2", "sslvSSLv23", "sslvSSLv3", "sslvTLSv1", "sslvTLSv1_1", "sslvTLSv1_2", "sslvTLSv1_3", "TIdSSLVersions", "TIdSSLMode", "sslmUnassigned", "sslmClient", "sslmServer", "sslmBoth", "TIdSSLVerifyMode", "sslvrfPeer", "sslvrfFailIfNoPeerCert", "sslvrfClientOnce", "TIdSSLVerifyModeSet", "TIdHTTPOption", "hoInProcessAuth", "hoKeepOrigProtocol", "hoForceEncodeParams", "hoNonSSLProxyUseConnectVerb", "hoNoParseMetaHTTPEquiv", "hoWaitForUnexpectedData", "hoTreat302Like303", "hoNoProtocolErrorException", "hoNoReadMultipartMIME", "hoNoParseXmlCharset", "hoWantProtocolErrorContent", "hoNoReadChunked", "TIdHTTPOptions", "TIdHTTPProtocolVersion", "pv1_0", "pv1_1", "TWorkMode", "wmRead", "wmWrite", "TWorkBeginEvent", "TWorkEvent", "TWorkEndEvent", "TIdSSLOptions", "TIdIOHandler", "TIdHeaderList", "TIdHTTPRequest", "TIdHTTPResponse", "TIdProxyConnectionInfo", "TIdFormDataField", "TIdMultiPartFormDataStream", "TIdURI"],
       "schema": [{"name": "AllowCookies", "kind": "boolean"}, {"name": "HandleRedirects", "kind": "boolean"}, {"name": "VerifyCertificate", "kind": "boolean"}, {"name": "ConnectTimeout", "kind": "integer"}, {"name": "ReadTimeout", "kind": "integer"}, {"name": "RedirectMaximum", "kind": "integer"}, {"name": "OnWork", "kind": "event"}, {"name": "OnWorkBegin", "kind": "event"}, {"name": "OnWorkEnd", "kind": "event"}],
       "props": {"IOHandler": "drop", "MaxLineAction": "drop", "MaxAuthRetries": "drop", "AuthRetries": "drop", "AuthProxyRetries": "drop", "ProtocolVersion": "drop", "HTTPOptions": {"dropIf": ["[hoForceEncodeParams]"], "report": "set it in code"}, "Request.UserAgent": {"dropIf": ["Mozilla/3.0 (compatible; Indy Library)"], "report": "set it in code"}, "Request.Accept": {"dropIf": ["text/html, */*"], "report": "set it in code"}, "Request.BasicAuthentication": {"dropIf": ["False"], "report": "set it in code"}, "Request.ContentLength": "drop", "Request.ContentRangeStart": "drop", "Request.ContentRangeEnd": "drop", "Request.ContentRangeInstanceLength": "drop", "Request.Ranges": "drop", "Request": {"report": "set it in code"}, "ProxyParams.ProxyPort": {"dropIf": ["0"], "report": "set it in code"}, "ProxyParams.BasicAuthentication": {"dropIf": ["False"], "report": "set it in code"}, "ProxyParams": {"report": "set it in code"}, "SSLOptions": "drop"}
+    },
+    {
+      "unit": "DelphiImage",
+      "base": "TImage",
+      "words": ["timage;", "timage)", "timage.create", "timage read"],
+      "classes": ["TDelphiImage"],
+      "aliases": {"TImage": "TDelphiImage"},
+      "types": [],
+      "schema": [{"name": "AutoSize", "kind": "boolean"}, {"name": "Center", "kind": "boolean"}, {"name": "Proportional", "kind": "boolean"}, {"name": "Stretch", "kind": "boolean"}, {"name": "Transparent", "kind": "boolean"}],
+      "props": {"IncrementalDisplay": "drop", "OnProgress": "drop", "DrawingStyle": "drop"}
+    },
+    {
+      "unit": "DelphiMetafile",
+      "words": ["tmetafile"],
+      "classes": [],
+      "aliases": {},
+      "types": ["TMetafile", "TMetafileCanvas"]
     }
   ]
 }

@@ -5401,6 +5401,8 @@ begin
   begin
     OwnUnitTypes.AddOrSetValue(LowerCase(Aliases.Names[I]), UnitName);
     ARules.O['classes'].O[Aliases.Names[I]] := JsonObjectOf(['to', Aliases.S[Aliases.Names[I]]]);
+    { what the platform's class of that name lacks, the unit's has }
+    ARules.O['props'].Remove(Aliases.Names[I]);
   end;
   for var I := 0 to AOwn.A['for'].Count - 1 do
     ARules.O['units'].O['instead'].S[AOwn.A['for'].S[I]] := UnitName;
@@ -5707,7 +5709,7 @@ begin
   end;
   for var Round := 1 to 40 do
   begin
-    WriteUtf8(AUnit.Target, Made.UnitText);
+    WriteUtf8(AUnit.Target, EscapeWords(Made.UnitText));
     var Errors := Compile(AUnit);
     if Length(Errors) = 0 then
     begin
@@ -6096,7 +6098,7 @@ begin
   for var Index := 0 to Migrations.Count - 1 do
   begin
     ForceDirectories(ExtractFilePath(Targets[Index]));
-    WriteUtf8(Targets[Index], Migrations[Index].Finish);
+    WriteUtf8(Targets[Index], EscapeWords(Migrations[Index].Finish));
     if Index < AUnits.Count then
     begin
       ANotes.AddRange(Migrations[Index].Notes);

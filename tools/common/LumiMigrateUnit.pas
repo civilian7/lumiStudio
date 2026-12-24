@@ -127,6 +127,7 @@ type
     procedure ReadDeclared;
     procedure ReadOverride(AToken: Integer);
     procedure ReadFields;
+    function IsNamedAgain(AToken: Integer): Boolean;
     procedure ReadDirective(AToken: Integer);
     procedure ReadTypes;
     function ClassBefore(AToken: Integer; out AFirst: Integer): string;
@@ -139,6 +140,7 @@ type
     function IsStatement(AToken: Integer): Boolean;
     function EndOfStatement(AToken: Integer): Integer;
     function CommentOut(AFirst, ALast: Integer): Boolean;
+    function TakeValueOut(const AName: string): Boolean;
     procedure ApplyUse(const AUse: TUse);
     procedure LearnMember(const AUse: TUse; const AFound: TCounterpart);
     function TypeOfTokens(AFirst, ALast: Integer; out AEnum: string): TShapeKind;
@@ -166,6 +168,8 @@ type
     property UsesImplementation: TArray<string> read FUsesImplementation;
   end;
 
+{ the names that are words of the language here and were not Delphi's: Match is &Match }
+function EscapeWords(const AText: string): string;
 { the classes a text makes an object of: TName.Create }
 function ClassesMadeIn(const AText: string): TArray<string>;
 { the units after "in" in a program, as they are written: 'forms\Main.pas' }
@@ -205,6 +209,29 @@ begin
     if Ord(Letter) > 127 then
       Exit(False);
   Result := True;
+end;
+
+{ the names that are words of the language here and were not Delphi's: Match is &Match }
+function EscapeWords(const AText: string): string;
+const
+  Words: array of string = ['autofree', 'bitpacked', 'constref', 'defer', 'match', 'operator', 'otherwise'];
+begin
+  Result := '';
+  var Tokens := Tokenize(AText);
+  var At := 0;
+  for var I := 0 to High(Tokens) do
+  begin
+    if (Tokens[I].Kind <> tkIdentifier) or not Among(Tokens[I].Text, Words) then
+      Continue;
+    { behind a dot it is a name anyway; "class operator" is the word }
+    if (I > 0) and (Tokens[I - 1].IsWord('.') or Tokens[I - 1].IsWord('&') or Tokens[I - 1].IsWord('class')) then
+      Continue;
+    if (Tokens[I].Offset > 0) and (AText[Tokens[I].Offset] = '&') then
+      Continue;
+    Result := Result + Copy(AText, At + 1, Tokens[I].Offset - At) + '&';
+    At := Tokens[I].Offset;
+  end;
+  Result := Result + Copy(AText, At + 1, MaxInt);
 end;
 
 function ClassesMadeIn(const AText: string): TArray<string>;
@@ -778,6 +805,8 @@ begin
   FormBase := if SameText(FFacts.Base, 'TFrame') then 'TFrame' else if SameText(FFacts.Base, 'TDataModule') then 'TDataModule' else 'TForm';
   if FContext.Resolver.IsAdapter(FFacts.Base) then
     FNeedsAdapters := True;
+  var Items: TArray<string> := nil;
+  var LastField := -1;
   var At := 0;
   while (At < High(FTokens) - 2) and not (SameText(FTokens[At].Text, FFacts.ClassName) and FTokens[At + 1].IsWord('=') and FTokens[At + 2].IsWord('class')) do
     Inc(At);
@@ -821,11 +850,17 @@ begin
       end;
       if Gone = Count then
       begin
+        LastField := Last + 3;
+        { an item of a menu that code names: a function of that name finds it }
+        for var J := 0 to Count - 1 do
+          if FFacts.Items.ContainsKey(FTokens[At + J * 2].Lower) and IsNamedAgain(At + J * 2) then
+            Items := Items + [FTokens[At + J * 2].Text];
         Edit(At, Last + 3, '{ migrate: ' + Copy(FText, FTokens[At].Offset + 1, FTokens[Last + 3].Offset + 1 - FTokens[At].Offset) + ' }');
         Tell(mgCheck, At, FTokens[Last + 2].Text, 'its field is out: the form has no such component');
       end
       else if (Kinds.Count = 1) and (Gone = 0) then
       begin
+        LastField := Last + 3;
         if not SameText(Kinds[0], FTokens[Last + 2].Text) then
           Edit(Last + 2, Last + 2, Kinds[0]);
       end
@@ -841,6 +876,48 @@ begin
       At := if FTokens[At].IsWord('(') or FTokens[At].IsWord('[') then Matching(At) + 1 else At + 1;
     Inc(At);
   end;
+  if (Length(Items) = 0) or (LastField < 0) or (FImplementation >= High(FTokens)) then
+    Exit;
+
+  { behind the last field: none may follow a method }
+  while After(LastField).Kind = tkIdentifier do
+  begin
+    var Next := LastField + 1;
+    while (Next < High(FTokens)) and After(Next).IsWord(',') do
+      Inc(Next, 2);
+    if Among(FTokens[Next].Text, Keywords) or not After(Next).IsWord(':') then
+      Break;
+    while (Next < High(FTokens)) and not FTokens[Next].IsWord(';') do
+      Inc(Next);
+    LastField := Next;
+  end;
+  var Declarations := '';
+  var Bodies := '';
+  for var Name in Items do
+  begin
+    Declarations := Declarations + #13#10'    function ' + Name + ': TMenuItem;';
+    Bodies := Bodies + Format(#13#10'function %s.%s: TMenuItem;'#13#10'begin'#13#10'  Result := %s.FindByName(''%1:s'');'#13#10'end;'#13#10,
+      [FFacts.ClassName, Name, FFacts.Items[LowerCase(Name)]]);
+  end;
+  PutAfter(LastField, Declarations);
+  { behind the implementation's uses, which a directive may stand before }
+  var Start := FImplementation;
+  var Next := Start + 1;
+  while (Next < High(FTokens)) and (FTokens[Next].Kind = tkDirective) do
+    Inc(Next);
+  if FTokens[Next].IsWord('uses') then
+    while (Start < High(FTokens)) and not FTokens[Start].IsWord(';') do
+      Inc(Start);
+  PutAfter(Start, #13#10 + Bodies);
+end;
+
+{ whether the unit says the name of this token elsewhere, not behind another's dot }
+function TUnitMigration.IsNamedAgain(AToken: Integer): Boolean;
+begin
+  Result := False;
+  for var I := 0 to High(FTokens) do
+    if (I <> AToken) and (FTokens[I].Lower = FTokens[AToken].Lower) and ((I < 2) or not FTokens[I - 1].IsWord('.') or FTokens[I - 2].IsWord('Self')) then
+      Exit(True);
 end;
 
 { ---- types ---- }
@@ -1029,6 +1106,18 @@ begin
     AFirst := if FTokens[AToken - 1].IsWord('.') then AToken - 2 else AToken;
     Exit(ClassOf(FTokens[AToken].Text));
   end;
+  { MainForm.Edit1: a component of another form, by the variable Delphi makes for it }
+  if (FTokens[AToken].Kind = tkIdentifier) and (AToken > 1) and FTokens[AToken - 1].IsWord('.') and (FTokens[AToken - 2].Kind = tkIdentifier) and
+    ((AToken = 2) or not FTokens[AToken - 3].IsWord('.')) then
+  begin
+    var Other: TFormFacts;
+    if not FContext.Forms.TryGetValue('t' + FTokens[AToken - 2].Lower, Other) then
+      Exit;
+    AFirst := AToken - 2;
+    if not Other.Classes.TryGetValue(FTokens[AToken].Lower, Result) then
+      Result := '';
+    Exit;
+  end;
   if not FTokens[AToken].IsWord(')') or (AToken < 2) then
     Exit;
   { TEdit(Sender).Member and (Sender as TEdit).Member }
@@ -1057,8 +1146,21 @@ end;
 
 procedure TUnitMigration.AddUse(var AUse: TUse);
 begin
+  { a form is no component of the schema: of it only what it always is here ("reads") }
+  if Among(AUse.ClassName, ['TForm', 'TCustomForm']) then
+  begin
+    var Rule: TJsonObject;
+    var IsDropped: Boolean;
+    if FContext.Resolver.RuleOf(['TForm'], FTokens[AUse.Member].Text, Rule, IsDropped) and Assigned(Rule) and (Rule.S['reads'] <> '') and
+      not After(AUse.Member).IsWord(':=') then
+      Edit(AUse.First, AUse.Member, Rule.S['reads']);
+    Exit;
+  end;
   var Found := FContext.Resolver.Resolve(AUse.ClassName);
   if not Found.Known then
+    Exit;
+  { Delphi's name, but here it is a class of the project's }
+  if not Found.Own and ((FLocal.IndexOf(LowerCase(AUse.ClassName)) >= 0) or IsProjects(AUse.ClassName)) then
     Exit;
   { a class with a source of its own has what its unit says }
   if IsPlain(FTokens[AUse.Member].Text) and ((Found.Adapter <> '') or not Found.Own) then
@@ -1163,6 +1265,31 @@ begin
     Edit(AFirst, ALast, '{ migrate: ' + Text + ' }');
 end;
 
+{ "noValues" of the rules: values Delphi has and lumi has not (fsMDIChild). A line that sets one goes out; False: no rule }
+function TUnitMigration.TakeValueOut(const AName: string): Boolean;
+begin
+  Result := False;
+  var Names := FContext.Rules.O['noValues'];
+  for var I := 0 to Names.Count - 1 do
+    if SameText(Names.Names[I], AName) then
+    begin
+      Result := True;
+      for var J := 2 to High(FTokens) do
+      begin
+        if (FTokens[J].Lower <> AName) or FTokens[J - 1].IsWord('.') then
+          Continue;
+        var First := J - 2;
+        while (First > 1) and FTokens[First - 1].IsWord('.') and (FTokens[First - 2].Kind = tkIdentifier) do
+          Dec(First, 2);
+        var IsOut := FTokens[J - 1].IsWord(':=') and (EndOfStatement(J) = J) and IsStatement(First);
+        for var Item in FEdits do
+          IsOut := IsOut and not ((Item.Offset >= FTokens[First].Offset) and (Item.Offset <= FTokens[J].Offset));
+        IsOut := IsOut and CommentOut(First, J);
+        Tell(mgTodo, J, FTokens[J].Text, Names.S[Names.Names[I]] + if IsOut then ' (the line is out)' else '');
+      end;
+    end;
+end;
+
 procedure TUnitMigration.ApplyUse(const AUse: TUse);
 begin
   var Found := FContext.Resolver.Resolve(AUse.ClassName);
@@ -1228,6 +1355,19 @@ begin
     end;
     var Values := if Rule.Types['values'] = jdtObject then Rule.O['values'] else nil;
     var IsValue := IsSet and (Last = AUse.Member + 2) and Assigned(Values) and Values.Contains(FTokens[Last].Text);
+    var IsThereToo := Assigned(AUse.Question) and AUse.Question.Exists;
+    if IsSet and not IsValue and (Last = AUse.Member + 2) and IsStatement(AUse.First) and (Rule.S['to'] = '') then
+    begin
+      { a value that says nothing here }
+      var IsUsual := False;
+      for var I := 0 to Rule.A['dropIf'].Count - 1 do
+        IsUsual := IsUsual or SameText(Rule.A['dropIf'].S[I], FTokens[Last].Text);
+      if IsUsual and not IsThereToo and CommentOut(AUse.First, Last) then
+      begin
+        Tell(mgCheck, AUse.Member, Subject, 'nothing here: the line is out');
+        Exit;
+      end;
+    end;
     if IsValue then
       Edit(Last, Last, Values.S[FTokens[Last].Text]);
     if Rule.S['to'] <> '' then
@@ -1599,6 +1739,8 @@ begin
       Continue;
     end;
     if (Found = '') and (FContext.ProjectNames.IndexOf(Name) >= 0) then
+      Continue;
+    if (Found = '') and (First >= 0) and TakeValueOut(Name) then
       Continue;
     if Found = '' then
     begin

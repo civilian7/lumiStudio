@@ -513,7 +513,8 @@ that form alone.
   uses are written to `lib`: as they are where they compile, else as stand-ins
   that declare the same and do nothing yet. A project with a `TStringGrid` gets
   `DelphiGrid.pas`, a grid with Delphi's rows and columns; one with a `TRichEdit`
-  gets `DelphiRichEdit.pas`, one with `TIdHTTP` gets `DelphiIndy.pas`, one with Delphi's
+  gets `DelphiRichEdit.pas`, one with a `TImage` gets `DelphiImage.pas`,
+  one with a `TMetafile` gets `DelphiMetafile.pas`, one with `TIdHTTP` gets `DelphiIndy.pas`, one with Delphi's
   JSON classes gets `DelphiJson.pas`.
   `help\delphi-components.md` explains them.
 - `--rules=file.json` lays rules over those of `bin\data\migrate\vcl.json`, in
