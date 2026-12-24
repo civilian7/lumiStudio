@@ -9,6 +9,7 @@ programs run from while they are developed). An application ships one only if a 
 | win64\lumiwebview.dll | Vcl.Edge (TWebView: Edge WebView2, its loader linked in) - the Markdown viewer (the IDE's preview, Help, update notes) | vclwebview | third_party\src\webview (from SC's sc_webview), built by build.ps1 |
 | win64\lumicompress.dll | System.Compress (zstd, brotli, lz4, lzma/xz, zlib/gzip/deflate; archives: 7z, zip, tar, tar.gz/zst/xz - libarchive) | compress | third_party\src\compress (from SC's sc_compress), built by build.ps1 |
 | win64\lumiripgrep.dll | System.RipGrep (Find in Files: ripgrep's grep-searcher, grep-regex, ignore) | ripgrep | third_party\src\ripgrep (from SC's sc_ripgrep), built by its build.ps1 |
+| win64\lumiaudio.dll | System.Audio (recording speech from the microphone to Ogg Opus with the noise taken out, playing it: DeepFilterNet3, opus-pure, WASAPI) | audio | third_party\src\audio (from LumiGenogram; VENDOR.md), built by build.ps1 |
 | win64\lumiquickjs.dll | System.Script.QuickJS.* (vclscript's TScriptPaintBox is over it; quickjs-ng 0.18.0 - without its std/os modules: js_std_*, js_init_module_std/os are not in it) | script | third_party\src\quickjs (from SC's sc_quickjs), built by build.ps1 |
 | win64\lumimermaid.dll | Vcl.Mermaid (View > Model View: class diagram, unit graph; merman) | vclmermaid | third_party\src\mermaid, built by build.ps1 |
 | win64\lumithorvg.dll | Vcl.ThorVG (Lottie animations: TLottieViewer, TLottieButton) | vcllottie | third_party\src\thorvg (ThorVG 1.0.7), built by build.ps1 |

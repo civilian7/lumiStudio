@@ -1,6 +1,6 @@
 # Builds the native libraries from the sources beside this script, x64 Release, into out\native\<name>, and copies each
 # lumi<name>.dll into third_party\win64 (build-studio.ps1 copies those into bin): webview, quickjs, compress, barcode and
-# thorvg with CMake, mermaid, shell and ripgrep with cargo (Cargo.ps1). The database drivers have their own script:
+# thorvg with CMake, mermaid, shell, ripgrep and audio with cargo (Cargo.ps1). The database drivers have their own script:
 # db\build.ps1.
 #
 #   powershell -File third_party\src\build.ps1                    all
@@ -8,9 +8,9 @@
 #
 # Needs: Visual Studio 2022 or later with "Desktop development with C++" (its bundled CMake is used), and for quickjs
 # its "C++ Clang tools for Windows" (clang-cl): without them the build stops rather than use cl, whose DLL is slower.
-# For mermaid, shell and ripgrep, Rust (x86_64-pc-windows-msvc).
+# For mermaid, shell, ripgrep and audio, Rust (x86_64-pc-windows-msvc).
 param(
-    [ValidateSet('webview', 'quickjs', 'compress', 'barcode', 'thorvg', 'mermaid', 'shell', 'ripgrep')]
+    [ValidateSet('webview', 'quickjs', 'compress', 'barcode', 'thorvg', 'mermaid', 'shell', 'ripgrep', 'audio')]
     [string[]]$Only
 )
 $ErrorActionPreference = 'Stop'
@@ -21,7 +21,7 @@ $OutRoot = Join-Path $Root 'out\native'
 $Win64 = Join-Path $Root 'third_party\win64'
 . (Join-Path $Here 'VisualStudio.ps1')
 . (Join-Path $Here 'Cargo.ps1')
-$Crates = 'mermaid', 'shell', 'ripgrep'
+$Crates = 'mermaid', 'shell', 'ripgrep', 'audio'
 $Libraries = @('webview', 'quickjs', 'compress', 'barcode', 'thorvg') + $Crates
 if ($Only) { $Libraries = $Libraries | Where-Object { $Only -contains $_ } }
 

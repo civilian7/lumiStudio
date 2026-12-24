@@ -120,8 +120,8 @@ FIXED = [
      'mariadb-connector-c.txt', 'https://github.com/mariadb-corporation/mariadb-connector-c',
      DB / 'mysql' / 'third_party' / 'mariadb-connector-c' / 'COPYING.LIB'),
 ]
-# crates with no text of their own whose license FIXED carries
-COVERED = {'merman-elk-layered'}
+# crates with no text of their own: their license is in FIXED, or they are lumi's own code (its LICENSE)
+COVERED = {'merman-elk-layered', 'genogram-audio'}
 # crates whose package carries no text: the text from their repository (tools\licenses\upstream), a prefix of the
 # crate's name -> the files
 UPSTREAM_DIR = Path(__file__).resolve().parent / 'upstream'
@@ -135,11 +135,11 @@ UNKNOWN = []
 HEADINGS = {
     'ko': ('# 오픈소스 라이선스', 'lumiStudio 에 들어 있는 오픈소스와 그 라이선스입니다. 라이선스 전문은 이 문서와 같은 licenses 폴더에 있습니다.',
            '| 이름 | 판 | 라이선스 | 들어 있는 곳 | 전문 |', '## Rust 크레이트',
-           'Rust 로 만든 DLL(lumimermaid.dll, lumishell.dll, lumiripgrep.dll)에 들어간 크레이트입니다. 전문은 rust-crates.txt 에 크레이트별로 모았습니다.',
+           'Rust 로 만든 DLL(lumimermaid.dll, lumishell.dll, lumiripgrep.dll, lumiaudio.dll)에 들어간 크레이트입니다. 전문은 rust-crates.txt 에 크레이트별로 모았습니다.',
            '| 크레이트 | 판 | 라이선스 | 들어 있는 곳 |', '## 확인 필요', '출처나 라이선스 전문을 아직 찾지 못한 것입니다.'),
     'en': ('# Open Source Licenses', 'The open-source software in lumiStudio and its licenses. The full texts are beside this document, in the licenses folder.',
            '| Name | Version | License | Where | Text |', '## Rust crates',
-           'The crates in the DLLs made in Rust (lumimermaid.dll, lumishell.dll, lumiripgrep.dll). Their texts are in rust-crates.txt, crate by crate.',
+           'The crates in the DLLs made in Rust (lumimermaid.dll, lumishell.dll, lumiripgrep.dll, lumiaudio.dll). Their texts are in rust-crates.txt, crate by crate.',
            '| Crate | Version | License | Where |', '## To check', 'Not yet found: the origin or the license text.'),
 }
 

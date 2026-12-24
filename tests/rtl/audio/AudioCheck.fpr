@@ -1,0 +1,169 @@
+program AudioCheck;
+
+{ System.Audio (the package audio) over lumiaudio.dll. Without a device: speech-like sound encoded and decoded, its length
+  and loudness kept, noise taken out, broken files refused. With "device" on the command line also the default microphone
+  (two seconds, kept in memory only, thrown away) and the default speakers (a quiet tone). One line a check, "ok <name>" or
+  "FAIL <name>: <why>"; the exit code is 1 when one failed.
+
+  Built from the library (lib\win64): "lumi build" in this folder. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  System.SysUtils,
+  System.Math,
+  System.StrUtils,
+  System.Audio;
+{$ENDREGION}
+
+var
+  Failures: Integer;
+
+procedure Check(const AName: string; ACondition: Boolean; const AWhy: string = '');
+begin
+  if ACondition then
+    Writeln('ok ', AName)
+  else
+  begin
+    Writeln('FAIL ', AName, ': ', AWhy);
+    Inc(Failures);
+  end;
+end;
+
+function Loudness(const APcm: TArray<Single>; AFrom, ATo: Integer): Double;
+begin
+  Result := 0;
+  for var I := AFrom to ATo - 1 do
+    Result := Result + Sqr(APcm[I]);
+  Result := Sqrt(Result / Max(1, ATo - AFrom));
+end;
+
+function Refused(const AFile: TBytes): Boolean;
+begin
+  Result := False;
+  try
+    var Player := TAudioPlayer.Create;
+    try
+      Player.Open(AFile);
+    finally
+      Player.Free;
+    end;
+  except
+    on E: EAudioError do
+      Result := E.Message <> '';
+  end;
+end;
+
+procedure WithoutDevice;
+begin
+  var Tone: TArray<Single>;
+  SetLength(Tone, 48000 * 3);
+  for var I := 0 to High(Tone) do
+    Tone[I] := 0.3 * Sin(2 * Pi * 440 * I / 48000);
+  var Sound := TAudio.Encode(Tone);
+  Check('encode', (Length(Sound) > 4000) and (Length(Sound) < 40000), IntToStr(Length(Sound)));
+  var Back := TAudio.Decode(Sound, 16000);
+  Check('length', Length(Back) = 48000, IntToStr(Length(Back)));
+  Check('loudness', Abs(Loudness(Back, 4000, 44000) - 0.212) < 0.02, FloatToStr(Loudness(Back, 4000, 44000)));
+
+  var Noise: TArray<Single>;
+  SetLength(Noise, 48000 * 3);
+  RandSeed := 1;
+  for var I := 0 to High(Noise) do
+    Noise[I] := (Random - 0.5) * 0.2;
+  var Before := Loudness(Noise, 48000, 144000);
+  var Mild := Loudness(TAudio.Decode(TAudio.Encode(Noise, nrMild), 48000), 48000, 144000);
+  var Strong := Loudness(TAudio.Decode(TAudio.Encode(Noise, nrStrong), 48000), 48000, 144000);
+  Check('noise, mild', (Mild < Before / 4) and (Mild > Before / 20), Format('%g of %g', [Mild, Before]));
+  Check('noise, strong', Strong < Before / 30, Format('%g of %g', [Strong, Before]));
+
+  Check('not a file', Refused(TEncoding.UTF8.GetBytes('not a file')) and Refused(nil), 'opened');
+  var Player := TAudioPlayer.Create;
+  try
+    Player.Open(Sound);
+    Player.Seek(1500);
+    var State := Player.State;
+    Check('player', (State.Length = 3000) and (State.Position = 1500) and (State.Status = asPaused),
+      Format('%d %d', [State.Position, State.Length]));
+  finally
+    Player.Free;
+  end;
+end;
+
+procedure WithDevice;
+begin
+  for var Device in TAudio.Microphones do
+    Writeln('   microphone: ', Device.Name, IfThen(Device.IsDefault, ' (default)', ''));
+  for var Device in TAudio.Speakers do
+    Writeln('   speakers: ', Device.Name, IfThen(Device.IsDefault, ' (default)', ''));
+
+  if Length(TAudio.Microphones) = 0 then
+    Writeln('   no microphone: recording skipped')
+  else
+  begin
+    var Recorder := TAudioRecorder.Create;
+    try
+      Recorder.Start(nrStrong);
+      Sleep(1200);
+      Recorder.Pause;
+      Sleep(400);
+      var Paused := Recorder.State;
+      Sleep(400);
+      Check('pause', (Paused.Status = asPaused) and (Recorder.State.Position = Paused.Position), Paused.Error);
+      var Part := TAudio.Decode(Recorder.Snapshot, 16000);
+      Check('snapshot', Length(Part) > 6000, IntToStr(Length(Part)));
+      Recorder.Resume;
+      Sleep(900);
+      var Sound := Recorder.Finish;
+      var Ms := Length(TAudio.Decode(Sound, 16000)) div 16;
+      Check('record', (Ms > 1500) and (Ms < 2800), Format('%d ms', [Ms]));
+      Check('finished', not Recorder.Recording);
+    finally
+      Recorder.Free;
+    end;
+  end;
+
+  if Length(TAudio.Speakers) = 0 then
+    Exit;
+  var Tone: TArray<Single>;
+  SetLength(Tone, 48000);
+  for var I := 0 to High(Tone) do
+    Tone[I] := 0.02 * Sin(2 * Pi * 440 * I / 48000);
+  var Player := TAudioPlayer.Create;
+  try
+    Player.Open(TAudio.Encode(Tone));
+    Player.Play;
+    Sleep(500);
+    var State := Player.State;
+    Check('play', (State.Status = asRunning) and (State.Position > 200) and (State.Position < 520), Format('%d %s', [State.Position, State.Error]));
+    Player.Pause;
+    Sleep(60);
+    var At := Player.State.Position;
+    Sleep(200);
+    Check('play, paused', Player.State.Position = At);
+    Player.Seek(700);
+    Player.Play;
+    Sleep(700);
+    Check('at the end', Player.State.Status = asAtEnd, IntToStr(Player.State.Position));
+    Player.Play;
+    Sleep(250);
+    Check('again', (Player.State.Status = asRunning) and (Player.State.Position < 300), IntToStr(Player.State.Position));
+  finally
+    Player.Free;
+  end;
+end;
+
+begin
+  try
+    Check('dll', TAudio.Available, AudioDll);
+    Writeln('   ', TAudio.Version);
+    WithoutDevice;
+    if ParamStr(1) = 'device' then
+      WithDevice;
+  except
+    on E: Exception do
+      Check('no exception', False, string(E.ClassName) + ': ' + E.Message);
+  end;
+  ExitCode := Ord(Failures > 0);
+end.
