@@ -26,6 +26,18 @@ type
     of object;
   TReportBandEvent = procedure(ASender: TObject; ABand: TReportBand; var AAllowed: Boolean) of object;
 
+  { The template's script as the engine sees it. This package has no script engine: what runs it is the
+    application's (Reporting.Script, in reportscript: QuickJS) }
+  TReportScript = class
+  public
+    function HasFunction(const AName: string): Boolean; virtual; abstract;
+    function Call(const AName: string; const AArguments: TArray<Variant>): Variant; virtual; abstract;
+  end;
+
+  { a report expression for the script: "Amount", "SUM(Amount)" }
+  TReportScriptValue = reference to function(const AExpression: string): Variant;
+  TReportScriptFactory = function(const ASource: string; const AValue: TReportScriptValue): TReportScript;
+
   TReportBarcodeImage = record
     { the bars in modules, within Width x Height }
     Bars: TArray<TReportRect>;
@@ -150,6 +162,7 @@ type
     FParameters: TDictionary<string, Variant>;
     FOnGetValue: TReportValueEvent;
     FOnBandPrint: TReportBandEvent;
+    FScript: TReportScript;
 
     FExpressions: TObjectDictionary<string, TReportExpression>;
     FTemplates: TObjectDictionary<string, TReportTextTemplate>;
@@ -242,6 +255,7 @@ type
     function AtTop: Boolean;
     procedure Emit(AImage: TBandImage; ALeft, ATop: Double);
     function Cut(AImage: TBandImage; ARoom: Double): TBandImage;
+    procedure OpenScript;
     function Allowed(ABand: TReportBand): Boolean;
     procedure NoteOutline(ABand: TReportBand);
     procedure PrintBand(ABand: TReportBand);
@@ -265,6 +279,7 @@ type
     function FindValue(const AName: string; out AValue: Variant): Boolean; override;
     function Aggregate(ANode: TReportNode; AKind: TReportAggregate; AArgument: TReportNode; const ARange: string): Variant;
       override;
+    function CallFunction(const AName: string; const AArguments: TArray<Variant>; out AValue: Variant): Boolean; override;
     property OnGetValue: TReportValueEvent read FOnGetValue write FOnGetValue;
     property OnBandPrint: TReportBandEvent read FOnBandPrint write FOnBandPrint;
     { what the events get as their sender: the component over the engine }
@@ -276,6 +291,8 @@ var
   ReportBarcodeEncoder: TReportBarcodeEncoder;
   { nil: Vcl.Report.Chart is not in the program, charts are left out }
   ReportChartDrawer: TReportChartDrawer;
+  { nil: Reporting.Script is not in the program, and a template with a script does not run }
+  ReportScriptFactory: TReportScriptFactory;
 
 { width and height in pixels from the picture's own header: PNG, JPEG, GIF, BMP }
 function ReportImageSize(const ABytes: TBytes; out AWidth, AHeight: Integer): Boolean;
@@ -287,6 +304,7 @@ uses
   System.Lang,
   System.Variants,
   System.Math,
+  System.TypInfo,
   System.IOUtils,
   System.Generics.Defaults;
 {$ENDREGION}
@@ -295,6 +313,7 @@ resourcestring
   SReportNoSuchTable = '리포트 데이터에 표가 없습니다: %s';
   SReportNoSuchRange = '집계 범위를 알 수 없습니다: %s';
   SReportNoRoom = '쪽에 내용을 둘 자리가 없습니다. 여백, 머리글, 바닥글의 높이를 확인하십시오';
+  SReportNoScript = '리포트에 스크립트가 있지만 이 프로그램에는 스크립트 엔진이 없습니다';
   SReportItemError = '%s: %s';
   SReportFontReplaced = '글꼴 "%s" 이(가) 없거나 TrueType 이 아니어서 "%s" 으로 바꾸었습니다';
   SReportImageBad = '그림을 읽을 수 없습니다: %s';
@@ -473,6 +492,7 @@ end;
 
 destructor TReportEngine.Destroy;
 begin
+  FScript.Free;
   FCharts.Free;
   FTableBands.Free;
   FRepeated.Free;
@@ -2543,6 +2563,14 @@ begin
   FPrinting := ABand;
   try
     Result := IsTrue(ABand.VisibleIf);
+    if Result and (FScript <> nil) and FScript.HasFunction('onBand') then
+    begin
+      { title, groupHeader: as the template names them }
+      var KindName := GetEnumName(TypeInfo(TReportBandKind), Ord(ABand.Kind)).Substring(2);
+      var Arguments: TArray<Variant> := [ABand.Name, LowerCase(KindName.Substring(0, 1)) + KindName.Substring(1)];
+      var Answer := FScript.Call('onBand', Arguments);
+      Result := not ((VarType(Answer) = varBoolean) and not Boolean(Answer));
+    end;
   finally
     FPrinting := PrintingBefore;
   end;
@@ -2601,6 +2629,7 @@ begin
   FBottom := FPageHeight - FDocument.MarginBottom - FFooterHeight;
 
   { the title before the first page's header }
+  var TitleTop := FRow;
   if FPages.Count = 1 then
     for var Band in FDocument.Bands do
       if Band.Kind = rbTitle then
@@ -2617,6 +2646,13 @@ begin
         if FPages.Count > 1 then
           Exit;
       end;
+
+  { a title that took the page (a cover): no header under it, and what follows begins on the next page }
+  if (FPages.Count = 1) and (FRow > TitleTop + Tolerance) and (FBottom - FRow < 1) then
+  begin
+    FTop := TitleTop;
+    Exit;
+  end;
 
   FRole := mrPageHeader;
   for var Band in FDocument.Bands do
@@ -3360,6 +3396,32 @@ begin
   end;
 end;
 
+{ a new one for each walk: what the script counted in the first is not there in the second }
+procedure TReportEngine.OpenScript;
+begin
+  FreeAndNil(FScript);
+  var Source := FDocument.Script.Text;
+  if Trim(Source) = '' then
+    Exit;
+  if not Assigned(ReportScriptFactory) then
+    raise EReportEngine.Create(SRes(@SReportNoScript));
+
+  var Engine := Self;
+  FScript := ReportScriptFactory(Source,
+    function(const AExpression: string): Variant
+    begin
+      Result := Engine.ExpressionOf(AExpression).Evaluate(Engine);
+    end);
+end;
+
+function TReportEngine.CallFunction(const AName: string; const AArguments: TArray<Variant>; out AValue: Variant): Boolean;
+begin
+  AValue := Null;
+  Result := (FScript <> nil) and FScript.HasFunction(AName);
+  if Result then
+    AValue := FScript.Call(AName, AArguments);
+end;
+
 function TReportEngine.Run(AFonts: TReportFonts): TReportPages;
 begin
   FPages := TReportPages.Create(AFonts);
@@ -3368,6 +3430,7 @@ begin
     FStarted := Now;
     FTotalPages := 0;
     FTotalPagesUsed := False;
+    OpenScript;
     Walk;
 
     { the count is known at the end: once more with it. A text that became longer may move a row, so until it holds }
@@ -3376,6 +3439,7 @@ begin
     begin
       FTotalPages := FPages.Count;
       FPages.ClearPages;
+      OpenScript;
       Walk;
       Inc(Attempts);
     end;
@@ -3391,7 +3455,7 @@ end;
 {$ENDREGION}
 
 var
-  ReportingEngineResStrings: array[0..7] of TResStringItem;
+  ReportingEngineResStrings: array[0..8] of TResStringItem;
 
 initialization
   ReportingEngineResStrings[0].Res := @SReportNoSuchTable; ReportingEngineResStrings[0].Name := 'SReportNoSuchTable';
@@ -3402,6 +3466,7 @@ initialization
   ReportingEngineResStrings[5].Res := @SReportImageBad; ReportingEngineResStrings[5].Name := 'SReportImageBad';
   ReportingEngineResStrings[6].Res := @SReportNoBarcodes; ReportingEngineResStrings[6].Name := 'SReportNoBarcodes';
   ReportingEngineResStrings[7].Res := @SReportNoCharts; ReportingEngineResStrings[7].Name := 'SReportNoCharts';
+  ReportingEngineResStrings[8].Res := @SReportNoScript; ReportingEngineResStrings[8].Name := 'SReportNoScript';
   RegisterLangStrings('Reporting.Engine', ReportingEngineResStrings);
 
 finalization

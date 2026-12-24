@@ -27,6 +27,8 @@ uses
   System.Lang,
   System.SysUtils,
   Vcl.MessageDialog,
+  { a design host runs the scripts of the templates it previews }
+  Reporting.Script,
   Vcl.Report,
   Vcl.ReportDesigner;
 {$ENDREGION}
