@@ -58,6 +58,7 @@ uses
   Vcl.Bar,
   Vcl.Bar.Popup,
   Vcl.PopupControl,
+  Vcl.PaintBox,
   Vcl.ComboBox,
   Vcl.TaskDialog,
   Vcl.Dialogs,
@@ -104,6 +105,7 @@ type
     procedure NavClicked(ASender: TObject; AItem: TNavItem);
     procedure ActionRuns(Sender: TObject);
     procedure PressKey(Sender: TObject);
+    procedure PaintAsksForTheNext(ASender: TObject; ACanvas: TD2DCanvas);
     { a dialog with a list focused, an OK and a Cancel button: what the key closes it with (mrAbort: it did not) }
     function ClosedBy(AFocused: TControlClass; AKey: Word): Integer;
     { events, not tests }
@@ -216,6 +218,10 @@ type
     procedure ControlsText_NeedsNoFiles;
     procedure Downloads_IsTheDownloadsFolder;
     procedure ShellList_ZipIsAFile;
+    procedure Dialog_DropsAFreedHostForm;
+    procedure Form_DropsAFreedPopupParent;
+    procedure PageControl_ToolbarItemDropsAFreedMenu;
+    procedure Paint_AskedForWhilePaintingLetsTheRestRun;
   end;
 
 implementation
@@ -1395,6 +1401,118 @@ begin
 end;
 
 { the shell calls a .zip a folder: in the list it is a file, with its size and date }
+procedure TControlsTests.PaintAsksForTheNext(ASender: TObject; ACanvas: TD2DCanvas);
+begin
+  Inc(FTicks);
+  TControl(ASender).Invalidate;
+end;
+
+{ A control that asks for its next frame as it draws this one (an animation): the paint was posted at once, ahead
+  of every timer and of input, so the queue was never empty - ProcessMessages did not come back and no timer ran. }
+procedure TControlsTests.Paint_AskedForWhilePaintingLetsTheRestRun;
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    Host.SetBounds(0, 0, 300, 200);
+    var Box := TPaintBox.Create(Host);
+    Box.Parent := Host;
+    Box.Align := alClient;
+    Box.OnPaint := PaintAsksForTheNext;
+    var Timer := TTimer.Create(Host);
+    Timer.Interval := 20;
+    Timer.OnTimer := Counted;
+    FRuns := 0;
+    FTicks := 0;
+    Host.Show;
+    var Started := GetTickCount64;
+    var Rounds := 0;
+    while GetTickCount64 - Started < 1000 do
+    begin
+      Application.ProcessMessages;
+      Inc(Rounds);
+      Sleep(1);
+    end;
+    Box.OnPaint := nil;
+    Chk.IsTrue(Rounds > 10, Format('ProcessMessages comes back (%d rounds)', [Rounds]));
+    Chk.IsTrue(FTicks > 10, Format('the frames go on (%d)', [FTicks]));
+    Chk.IsTrue(FRuns > 5, Format('and the timer runs (%d ticks)', [FRuns]));
+  finally
+    Host.Free;
+  end;
+end;
+
+{ HostForm is borrowed: a dialog kept for the next time held the form after it was freed, and showed over it }
+{ a form whose PopupParent is freed kept its address: the next window made for it took its owner from an object
+  that was gone }
+procedure TControlsTests.Form_DropsAFreedPopupParent;
+begin
+  var Popup := TWinForm.CreateNew(nil);
+  try
+    var Parent := TWinForm.CreateNew(nil);
+    Popup.PopupParent := Parent;
+    Chk.IsTrue(Popup.PopupParent = Parent, 'set');
+    Parent.Free;
+    Chk.IsTrue(Popup.PopupParent = nil, 'dropped with the form');
+
+    { one taken off by hand is not told of this form's end, nor this form of its }
+    var Other := TWinForm.CreateNew(nil);
+    try
+      Popup.PopupParent := Other;
+      Popup.PopupParent := nil;
+    finally
+      Other.Free;
+    end;
+    Chk.IsTrue(Popup.PopupParent = nil, 'still none');
+  finally
+    Popup.Free;
+  end;
+end;
+
+{ a toolbar item's menu that is freed: the item kept it and a click opened a menu that was gone }
+procedure TControlsTests.PageControl_ToolbarItemDropsAFreedMenu;
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    var Pages := TPageControl.Create(Host);
+    Pages.Parent := Host;
+    var First := Pages.AddToolbarItem('A');
+    var Second := Pages.AddToolbarItem('B');
+    var Menu := TPopupMenu.Create(nil);
+    var Kept := TPopupMenu.Create(Host);
+    First.DropdownMenu := Menu;
+    Second.DropdownMenu := Kept;
+    Menu.Free;
+    Chk.IsTrue(First.DropdownMenu = nil, 'dropped with the menu');
+    Chk.IsTrue(Second.DropdownMenu = Kept, 'the other item keeps its own');
+  finally
+    { the page control goes before the menu it still names, and after one that is gone: neither is touched }
+    Host.Free;
+  end;
+end;
+
+procedure TControlsTests.Dialog_DropsAFreedHostForm;
+begin
+  var Dialog := TDialog.CreateNew(nil);
+  try
+    var Host := TForm.CreateNew(nil);
+    Dialog.HostForm := Host;
+    Chk.IsTrue(Dialog.HostForm = Host, 'set');
+    Host.Free;
+    Chk.IsTrue(Dialog.HostForm = nil, 'dropped with the form');
+
+    var Other := TForm.CreateNew(nil);
+    try
+      Dialog.HostForm := Other;
+      Dialog.HostForm := nil;
+    finally
+      Other.Free;
+    end;
+    Chk.IsTrue(Dialog.HostForm = nil, 'a form no longer its host is nothing to it');
+  finally
+    Dialog.Free;
+  end;
+end;
+
 procedure TControlsTests.ShellList_ZipIsAFile;
 const
   { an empty archive }
@@ -1614,7 +1732,16 @@ begin
         var Cell := Grid.CellRect(ACol, ARow);
         Result := Canvas.Pixels[Round((Cell.CenterPoint.X + AFromCenter) * Factor), Round(Cell.CenterPoint.Y * Factor)];
       end;
-    Chk.IsTrue(Pixel(0, 2, 20) <> Pixel(0, 4, 20), 'the row is selected');
+    { This has failed a few times in a run among other tests and never alone: when it does, the picture is kept
+      beside the program (gridbox.failed.bmp) and the message says what was read and where the pointer was. }
+    var Pointer: TPoint;
+    GetCursorPos(Pointer);
+    if Pixel(0, 2, 20) = Pixel(0, 4, 20) then
+      TFile.Copy(Picture, TPath.ChangeExtension(Picture, '.failed.bmp'), True);
+    Chk.IsTrue(Pixel(0, 2, 20) <> Pixel(0, 4, 20), Format('the row is selected: $%x in row 2 and row 4, the picture %d x %d ' +
+      'for a client area of %d x %d, the grid''s row %d, the pointer at %d, %d, the foreground window $%x (this form $%x)',
+      [Pixel(0, 2, 20), Shot.Width, Shot.Height, Host.ClientWidth, Host.ClientHeight, Grid.Row, Pointer.X, Pointer.Y,
+      NativeUInt(GetForegroundWindow), NativeUInt(Host.Handle)]));
     for var I := 0 to 1 do
       Chk.AreEqual(Pixel(I, 4, 0), Pixel(I, 2, 0), if I = 0 then 'check box' else 'radio button');
   finally

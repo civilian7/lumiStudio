@@ -342,6 +342,12 @@ type
     ///   기다리지 않고 정리를 <c>Destroy</c> 나 다음 <c>Connect</c> 에 넘긴다.
     /// </remarks>
     procedure Disconnect;
+    /// <summary>붙은 파이프의 서버가 이 프로세스와 같은 사용자의 것인가.</summary>
+    /// <remarks>
+    ///   파이프 이름은 먼저 만든 쪽이 차지한다 — 다 아는 이름으로 내보내는 것(로그 릴레이)은 받는 쪽이 제
+    ///   사용자의 프로그램인지 보고 보낸다.
+    /// </remarks>
+    function ServerIsSameUser: Boolean;
     /// <summary>바이트열 하나를 메시지로 보낸다.</summary>
     /// <param name="AData">보낼 바이트열. 비었으면 아무 일도 하지 않는다</param>
     /// <returns>전부 보냈으면 True</returns>
@@ -1678,7 +1684,9 @@ begin
     WaitNamedPipeW(PWideChar(WideString(FFullName)), IPC_CONNECT_SLICE_MS);
 
     LHandle := CreateFileW(PWideChar(WideString(FFullName)), GENERIC_READ or GENERIC_WRITE,
-      0, nil, OPEN_EXISTING, FILE_FLAG_OVERLAPPED, 0);
+      { 서버가 우리 신원을 볼 수는 있어도 우리 행세는 못 한다(기본은 SecurityImpersonation — 이름을 먼저 차지한
+        서비스 계정의 프로세스가 높은 권한의 클라이언트로 행세할 수 있다) }
+      0, nil, OPEN_EXISTING, FILE_FLAG_OVERLAPPED or SECURITY_SQOS_PRESENT or SECURITY_IDENTIFICATION, 0);
 
     if (LHandle <> INVALID_HANDLE_VALUE) then
     begin
@@ -1709,6 +1717,72 @@ begin
   FReadThread := TIpcClientReadThread.Create(Self);
   FReadThread.Start;
   Result := True;
+end;
+
+function TIpcPipeClient.ServerIsSameUser: Boolean;
+
+  { the user of a process' token, as bytes (the SID inside) }
+  function UserOf(AProcess: THandle; out ASid: TBytes): Boolean;
+  begin
+    Result := False;
+    var LToken: THandle;
+    if not OpenProcessToken(AProcess, TOKEN_QUERY, LToken) then
+    begin
+      Exit;
+    end;
+
+    try
+      var LNeeded: Cardinal := 0;
+      GetTokenInformation(LToken, TokenUser, nil, 0, LNeeded);
+      if LNeeded = 0 then
+      begin
+        Exit;
+      end;
+
+      var LBuffer: TBytes;
+      SetLength(LBuffer, LNeeded);
+      if not GetTokenInformation(LToken, TokenUser, Pointer(LBuffer), LNeeded, LNeeded) then
+      begin
+        Exit;
+      end;
+
+      var LSid := PTOKEN_USER(Pointer(LBuffer))^.User.Sid;
+      var LLength := GetLengthSid(LSid);
+      SetLength(ASid, LLength);
+      Move(LSid^, ASid[0], LLength);
+      Result := LLength > 0;
+    finally
+      CloseHandle(LToken);
+    end;
+  end;
+
+begin
+  Result := False;
+  if (FHandle = 0) or (FHandle = INVALID_HANDLE_VALUE) then
+  begin
+    Exit;
+  end;
+
+  var LServerId: Cardinal;
+  if not GetNamedPipeServerProcessId(FHandle, LServerId) then
+  begin
+    Exit;
+  end;
+
+  { another user's process (a service's too) does not open for us: not the same user }
+  var LServer := OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, LServerId);
+  if LServer = 0 then
+  begin
+    Exit;
+  end;
+
+  try
+    var LTheirs, LOurs: TBytes;
+    Result := UserOf(LServer, LTheirs) and UserOf(GetCurrentProcess, LOurs)
+      and (Length(LTheirs) = Length(LOurs)) and CompareMem(Pointer(LTheirs), Pointer(LOurs), Length(LOurs));
+  finally
+    CloseHandle(LServer);
+  end;
 end;
 
 procedure TIpcPipeClient.Disconnect;

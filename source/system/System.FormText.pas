@@ -78,6 +78,8 @@ type
     Token: TFormToken;
     { the place just after the token before Token: where what was just read ends }
     LastEndLine, LastEndCol: Integer;
+    { values in values and components in components: each level is a call }
+    Depth: Integer;
     procedure Error(ALine, ACol: Integer; const ACode, AMsg: string);
     procedure Advance;
     procedure SkipBlank;
@@ -86,9 +88,12 @@ type
     function IsSymbol(const ASymbol: string): Boolean;
     function IsName(const AName: string): Boolean;
     function Expect(const ASymbol: string): Boolean;
+    function TooDeep: Boolean;
     function ParseValue: TFormPropNode;
+    function ParseValueAt: TFormPropNode;
     function ParseObjectValue: TFormPropNode;
     procedure ParseBlock(ANode: TFormObjNode);
+    procedure ParseBlockAt(ANode: TFormObjNode);
     function Parse(const AText: string): TFormObjNode;
   end;
 
@@ -435,7 +440,50 @@ begin
   Result.EndCol := LastEndCol;
 end;
 
+{ A file of some ten thousand "[" ended the program (the stack): past this depth it is an error, and the rest is not read. }
+function TFormTextParser.TooDeep: Boolean;
+const
+  MaxDepth = 256;
+begin
+  Result := Depth > MaxDepth;
+  if Result and (Token.Kind <> tkEnd) then
+  begin
+    Error(Token.Line, Token.Col, 'LUMI1008', 'nested deeper than ' + IntToStr(MaxDepth) + ' levels');
+    Position := Length(Source) + 1;
+    Token.Kind := tkEnd;
+    Token.Text := '';
+  end;
+end;
+
 function TFormTextParser.ParseValue: TFormPropNode;
+begin
+  Inc(Depth);
+  try
+    if TooDeep then
+    begin
+      Result := TFormPropNode.Create;
+      Result.Line := Token.Line;
+      Result.Col := Token.Col;
+    end
+    else
+      Result := ParseValueAt;
+  finally
+    Dec(Depth);
+  end;
+end;
+
+procedure TFormTextParser.ParseBlock(ANode: TFormObjNode);
+begin
+  Inc(Depth);
+  try
+    if not TooDeep then
+      ParseBlockAt(ANode);
+  finally
+    Dec(Depth);
+  end;
+end;
+
+function TFormTextParser.ParseValueAt: TFormPropNode;
 begin
   Result := TFormPropNode.Create;
   Result.Line := Token.Line;
@@ -531,7 +579,7 @@ begin
 end;
 
 (* a block: Property = value, Name: Type { .. }, inherited Name { .. } *)
-procedure TFormTextParser.ParseBlock(ANode: TFormObjNode);
+procedure TFormTextParser.ParseBlockAt(ANode: TFormObjNode);
 begin
   var OpenLine := Token.Line;
   var OpenCol := Token.Col;

@@ -580,6 +580,8 @@ type
     FBands: TObjectList<TReportBand>;
     FSampleData: TJsonObject;
     FBaseFolder: string;
+    FScript: TStrings;
+    procedure SetScript(AValue: TStrings);
     procedure CheckBands(ABands: TObjectList<TReportBand>; const APlace: string; AData: TReportData;
       AIssues: TReportIssues);
   public
@@ -625,6 +627,9 @@ type
     property FontName: string read FFontName write FFontName;
     property FontSize: Double read FFontSize write FFontSize;
     property Watermark: string read FWatermark write FWatermark;
+    { JavaScript, a line each: its functions answer the expressions' calls, onBand(name, kind) a band before it is
+      printed. Run where the application has Reporting.Script; elsewhere the report does not print }
+    property Script: TStrings read FScript write SetScript;
   end;
 
   { the page as printed: $AARRGGBB }
@@ -1956,6 +1961,7 @@ begin
   FStyles := TObjectList<TReportStyle>.Create;
   FParameters := TObjectList<TReportParam>.Create;
   FBands := TObjectList<TReportBand>.Create;
+  FScript := TStringList.Create;
   FPaper := 'A4';
   FPaperWidth := 210;
   FPaperHeight := 297;
@@ -1967,8 +1973,14 @@ begin
   FFontSize := 10;
 end;
 
+procedure TReportDocument.SetScript(AValue: TStrings);
+begin
+  FScript.Assign(AValue);
+end;
+
 destructor TReportDocument.Destroy;
 begin
+  FScript.Free;
   FSampleData.Free;
   FBands.Free;
   FParameters.Free;
@@ -1982,6 +1994,7 @@ begin
   FParameters.Clear;
   FStyles.Clear;
   FreeAndNil(FSampleData);
+  FScript.Clear;
 
   { the properties back to a new document's }
   var Fresh := TReportDocument.Create;
@@ -1990,7 +2003,8 @@ begin
     var Count := GetPropList(PTypeInfo(ClassInfo), Properties);
     try
       for var I := 0 to Count - 1 do
-        SetPropValue(Self, Properties[I], GetPropValue(Fresh, Properties[I]));
+        if Properties[I]^.PropType^.Kind <> tkClass then
+          SetPropValue(Self, Properties[I], GetPropValue(Fresh, Properties[I]));
     finally
       FreeMem(Properties);
     end;
@@ -2238,6 +2252,8 @@ procedure TReportDocument.CheckBands(ABands: TObjectList<TReportBand>; const APl
       var Expression := TReportExpression.Create(AText);
       var Names := TStringList.Create;
       try
+        if Trim(FScript.Text) = '' then
+          Expression.Root.CheckCalls;
         if AData <> nil then
         begin
           Expression.Root.CollectNames(Names);
@@ -2259,6 +2275,10 @@ procedure TReportDocument.CheckBands(ABands: TObjectList<TReportBand>; const APl
       var Template := TReportTextTemplate.Create(AText);
       var Names := TStringList.Create;
       try
+        if Trim(FScript.Text) = '' then
+          for var Part in Template.Parts do
+            if Part.Expression <> nil then
+              Part.Expression.Root.CheckCalls;
         if AData <> nil then
           for var Part in Template.Parts do
             if Part.Expression <> nil then

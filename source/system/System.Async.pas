@@ -261,6 +261,26 @@ type
   end;
 
   /// <summary>
+  ///   작업의 대상 컴포넌트를 지켜본다 — 대상이 해제되면 통지를 받아 놓는다. 내부용.
+  /// </summary>
+  /// <remarks>
+  ///   주의: 전에는 대상의 포인터만 쥐고 완료 때 <c>ComponentState</c> 를 읽었다 — 작업이 도는 동안 폼이 해제되면
+  ///   해제된 메모리를 읽었고, 그 자리가 다시 쓰였으면 죽은 폼으로 콜백이 나갔다.
+  /// </remarks>
+  TAsyncTargetGuard = class(TComponent)
+  private
+    FTarget: TComponent;
+  protected
+    procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
+  public
+    constructor CreateFor(ATarget: TComponent);
+    /// <summary>메인 스레드에서 해제한다(다른 스레드면 메인 스레드에 맡긴다).</summary>
+    class procedure Release(AGuard: TAsyncTargetGuard); static;
+    /// <summary>대상이 살아 있고 콜백을 받을 수 있는가.</summary>
+    function Alive: Boolean;
+  end;
+
+  /// <summary>
   ///   IAsyncTask&lt;T&gt; 의 내부 구현. 직접 생성하지 말 것 — TAsync.Start&lt;T&gt; 사용.
   /// </summary>
   TAsyncTask<T> = class(TInterfacedObject, IAsyncTask<T>)
@@ -268,7 +288,7 @@ type
     FExec: TAsyncExec;
     FFunc: TFunc<T>;
     FResult: T;
-    FTarget: TComponent;
+    FTarget: TAsyncTargetGuard;
     FToken: ICancellationToken;
 
     FOnCancel: TProc;
@@ -277,6 +297,7 @@ type
     FOnSuccess: TProc<T>;
   public
     constructor Create(const AFunc: TFunc<T>);
+    destructor Destroy; override;
 
     /// <summary>작업이 끝난 뒤 메인 스레드에서 완료 콜백을 고를 때 확인할 취소 토큰을 연결한다.</summary>
     function  Cancelable(const AToken: ICancellationToken): IAsyncTask<T>;
@@ -683,6 +704,14 @@ begin
   FFunc := AFunc;
 end;
 
+destructor TAsyncTask<T>.Destroy;
+begin
+  TAsyncTargetGuard.Release(FTarget);
+  FTarget := nil;
+
+  inherited;
+end;
+
 function TAsyncTask<T>.Cancelable(const AToken: ICancellationToken): IAsyncTask<T>;
 begin
   FToken := AToken;
@@ -707,7 +736,7 @@ begin
       try
         if LCancelled then
         begin
-          if Assigned(FOnCancel) and ((FTarget = nil) or TAsync.Alive(FTarget)) then
+          if Assigned(FOnCancel) and ((FTarget = nil) or FTarget.Alive) then
           begin
             try
               FOnCancel();
@@ -720,7 +749,7 @@ begin
         else
         if Assigned(FOnSuccess) then
         begin
-          if (FTarget = nil) or TAsync.Alive(FTarget) then
+          if (FTarget = nil) or FTarget.Alive then
           begin
             try
               FOnSuccess(FResult);
@@ -751,7 +780,7 @@ begin
       try
         if LCancelled then
         begin
-          if Assigned(FOnCancel) and ((FTarget = nil) or TAsync.Alive(FTarget)) then
+          if Assigned(FOnCancel) and ((FTarget = nil) or FTarget.Alive) then
           begin
             try
               FOnCancel();
@@ -764,7 +793,7 @@ begin
         else
         if Assigned(FOnError) then
         begin
-          if (FTarget = nil) or TAsync.Alive(FTarget) then
+          if (FTarget = nil) or FTarget.Alive then
           begin
             try
               FOnError(E);
@@ -825,8 +854,52 @@ end;
 
 function TAsyncTask<T>.Target(AComp: TComponent): IAsyncTask<T>;
 begin
-  FTarget := AComp;
+  TAsyncTargetGuard.Release(FTarget);
+  FTarget := nil;
+  if AComp <> nil then
+    FTarget := TAsyncTargetGuard.CreateFor(AComp);
   Result := Self;
+end;
+
+{$ENDREGION}
+
+{$REGION 'TAsyncTargetGuard'}
+
+constructor TAsyncTargetGuard.CreateFor(ATarget: TComponent);
+begin
+  inherited Create(nil);
+
+  FTarget := ATarget;
+  FTarget.FreeNotification(Self);
+end;
+
+procedure TAsyncTargetGuard.Notification(AComponent: TComponent; AOperation: TOperation);
+begin
+  inherited;
+
+  if (AOperation = opRemove) and (AComponent = FTarget) then
+    FTarget := nil;
+end;
+
+function TAsyncTargetGuard.Alive: Boolean;
+begin
+  Result := (FTarget <> nil) and TAsync.Alive(FTarget);
+end;
+
+class procedure TAsyncTargetGuard.Release(AGuard: TAsyncTargetGuard);
+begin
+  if AGuard = nil then
+    Exit;
+
+  { 통지 목록은 메인 스레드의 것이다 }
+  if TThread.CurrentThread.ThreadID = MainThreadID then
+    AGuard.Free
+  else
+    TThread.ForceQueue(nil,
+      procedure
+      begin
+        AGuard.Free;
+      end);
 end;
 
 {$ENDREGION}

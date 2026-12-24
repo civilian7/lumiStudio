@@ -1503,6 +1503,8 @@ type
     FItems: TMenuItems;
     FToolbarItems: TMenuItems;
     FOnPopup: TNotifyEvent;
+    FPopupComponent: TComponent;
+    procedure SetPopupComponent(AValue: TComponent);
     procedure SetItems(AValue: TMenuItems);
     procedure SetToolbarItems(AValue: TMenuItems);
     /// <summary>항목이 있을 때만 <c>.dfm</c> 에 <c>Items</c> 를 쓴다.</summary>
@@ -1512,6 +1514,7 @@ type
   protected
     /// <summary>팝업 표시 직전 콜백을 발생시킵니다(이벤트 → 익명 순).</summary>
     procedure DoPopup; virtual;
+    procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
@@ -1575,6 +1578,8 @@ type
     ///   컨트롤의 컨텍스트 메뉴로 띄운다(<see cref="IControlContextMenu"/> — SC 컨트롤의 <c>PopupMenu</c> 가 부른다).
     /// </summary>
     procedure PopupContext(AControl: TControl; const AScreenPt: TPoint);
+    /// <summary>메뉴를 띄운 컴포넌트(델파이) — 컨트롤의 <c>PopupMenu</c> 로 뜨면 그 컨트롤. OnPopup 과 항목의 처리기에서 읽습니다.</summary>
+    property PopupComponent: TComponent read FPopupComponent write SetPopupComponent;
 
     /// <summary>
     ///   <c>Name</c> 으로 항목을 <b>자손까지 재귀로</b> 찾습니다. <c>Items</c> 를 먼저 보고,
@@ -4787,7 +4792,37 @@ end;
 
 procedure TPopupMenu.PopupContext(AControl: TControl; const AScreenPt: TPoint);
 begin
+  SetPopupComponent(AControl);
   Popup(AScreenPt.X, AScreenPt.Y);
+end;
+
+procedure TPopupMenu.SetPopupComponent(AValue: TComponent);
+begin
+  if FPopupComponent = AValue then
+  begin
+    Exit;
+  end;
+
+  if Assigned(FPopupComponent) then
+  begin
+    FPopupComponent.RemoveFreeNotification(Self);
+  end;
+
+  FPopupComponent := AValue;
+  if Assigned(FPopupComponent) then
+  begin
+    FPopupComponent.FreeNotification(Self);
+  end;
+end;
+
+procedure TPopupMenu.Notification(AComponent: TComponent; AOperation: TOperation);
+begin
+  inherited;
+
+  if (AOperation = opRemove) and (AComponent = FPopupComponent) then
+  begin
+    FPopupComponent := nil;
+  end;
 end;
 
 {$ENDREGION}

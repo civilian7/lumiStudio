@@ -13,12 +13,26 @@ uses
 
 begin
   try
-    for var Round := 1 to 2 do
+    for var Round := 1 to 2 * Ord(ParamCount = 1) do
     begin
       var Module := LoadPackage(ParamStr(1));
       UnloadPackage(Module);
     end;
+    { A package that another loaded package requires, unloaded first: it stays until that one goes - its units
+      were finalized under the one that still used them. ParamStr(2): the package that requires ParamStr(1).
+      This program uses nothing of the packages those two bring along (vcl, dataexport..): they come and go with
+      them - their thread variables get places, and their exit procedures run as they go, not at the end. }
+    if ParamCount > 1 then
+    begin
+      var Required := LoadPackage(ParamStr(1));
+      var User := LoadPackage(ParamStr(2));
+      UnloadPackage(Required);
+      WriteLn('kept');
+      Flush(Output);
+      UnloadPackage(User);
+    end;
     WriteLn('done');
+    Flush(Output);
   except
     on Error: Exception do
     begin

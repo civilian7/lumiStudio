@@ -192,6 +192,9 @@ begin
   Expect('[Who + "님"]', '홍길동님');
   Expect('[Price]', '1,235', '#,##0');
   Expect('', '');
+  Expect('[DATE("2026-07-01")|yyyy-mm-dd hh:nn]', '2026-07-01 00:00');
+  Expect('[DATE("2026-07-01T13:45:00")|yyyy-mm-dd hh:nn]', '2026-07-01 13:45');
+  Expect('[DATE("2026-07-01") = DATE(2026, 7, 1)]', 'true');
   ExpectError('[Price * ]');
   ExpectError('[Unknown]');
   ExpectError('[(1 + 2]');
@@ -1108,6 +1111,53 @@ begin
   end;
 end;
 
+{ a title as high as the page }
+procedure CheckCover;
+
+  function Said(APages: TReportPages): string;
+  begin
+    Result := '';
+    for var I := 0 to APages.Count - 1 do
+    begin
+      if I > 0 then
+        Result := Result + '/';
+      for var Mark in APages[I].Marks do
+        if Mark.Kind = rmCell then
+          Result := Result + Mark.Cell[0].Text + ';';
+    end;
+  end;
+
+const
+  Cover = '{''type'':''title'',''height'':30,''items'':[{''type'':''text'',''width'':20,''height'':30,''text'':''cover''}]}';
+  Rest = ',{''type'':''pageHeader'',''height'':10,''items'':[{''type'':''text'',''width'':20,''height'':10,' +
+    '''text'':''head''}]},{''type'':''pageFooter'',''height'':0,''items'':[]},{''type'':''data'',''table'':''t'',' +
+    '''height'':10,''items'':[{''type'':''text'',''width'':20,''height'':10,''text'':''[n]''}],''bands'':[' +
+    '{''type'':''groupHeader'',''expression'':''n > 2'',''height'':0,''keepTogether'':true,''items'':[]}]},' +
+    '{''type'':''summary'',''height'':10,''items'':[{''type'':''text'',''width'':20,''height'':10,''text'':''end''}]}';
+begin
+  var Pages := Run(Paper(3, Cover), '{}');
+  try
+    CheckText('a cover alone is one page', Said(Pages), 'cover;');
+  finally
+    Pages.Free;
+  end;
+
+  Pages := Run(Paper(3, Cover + Rest), '{''t'':[{''n'':1},{''n'':2},{''n'':3}]}');
+  try
+    CheckText('the rows begin on the next page', Said(Pages), 'cover;/head;1;2;/head;3;end;');
+  finally
+    Pages.Free;
+  end;
+
+  Pages := Run(Paper(3, Cover + Rest.Replace('''table'':''t'',', '''table'':''t'',''filter'':''n > 9'',')),
+    '{''t'':[{''n'':1}]}');
+  try
+    CheckText('and so does a summary without rows', Said(Pages), 'cover;/head;end;');
+  finally
+    Pages.Free;
+  end;
+end;
+
 { read back by check_xlsx.py }
 procedure CheckExcel;
 begin
@@ -1234,6 +1284,7 @@ begin
   Section('chart', CheckChart);
   Section('outline', CheckOutline);
   Section('links', CheckLinks);
+  Section('cover', CheckCover);
   Section('template', CheckTemplate);
   Section('random', CheckRandom);
   Section('pdf', CheckPdf);

@@ -1028,7 +1028,15 @@ begin
         begin
           LOpaque := PBridgeOpaqueData(JS_GetOpaque2(ACtx, AValue, LClassID));
           if LOpaque <> nil then
-            Result := TValue.From<TObject>(LOpaque^.Instance)
+          begin
+            { 주의: 다른 클래스의 객체를 받지 않는다 — 검사 없이 넘기면 Button1.PopupMenu = Edit1 이 그대로 대입돼,
+              뒤에 메뉴로 쓰는 코드가 에디트의 VMT 로 호출한다. }
+            if (LOpaque^.Instance <> nil) and (ARttiType is TRttiInstanceType) and
+              not LOpaque^.Instance.InheritsFrom(TRttiInstanceType(ARttiType).MetaclassType) then
+              raise EInvalidCast.CreateFmt('%s is not a %s', [LOpaque^.Instance.ClassName, ARttiType.Name]);
+
+            Result := TValue.From<TObject>(LOpaque^.Instance);
+          end
           else
             Result := TValue.From<TObject>(nil);
         end
@@ -1120,6 +1128,11 @@ begin
     LOpaque^.Ownership := boJSOwned;
     LOpaque^.Ctx := ctx;
     JS_SetOpaque(LObj, LOpaque);
+
+    { 스크립트가 만든 컴포넌트도 주인이 먼저 해제할 수 있다(new TButton(Panel1) 뒤 Panel1 해제): 통지를 받아
+      래퍼를 끊지 않으면 스크립트의 다음 접근이 해제된 메모리로 가고, 래퍼가 걷힐 때 한 번 더 해제한다. }
+    if (LInstance is TComponent) and (GBridgeSentinel <> nil) then
+      TComponent(LInstance).FreeNotification(GBridgeSentinel);
 
     { 아이덴티티 맵 등록 — 이 인스턴스가 이후 DelphiToJS 로 다시 반환될 때
       WrapObject 가 이 boJSOwned 래퍼를 재사용하도록 한다. 두 번째

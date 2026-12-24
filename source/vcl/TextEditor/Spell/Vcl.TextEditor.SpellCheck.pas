@@ -72,7 +72,7 @@ implementation
 {$IFDEF TEXT_EDITOR_SPELL_CHECK}
 
 uses
-  System.AnsiStrings, Vcl.TextEditor.Language;
+  System.AnsiStrings, System.DllLoader, Vcl.TextEditor.Language;
 
 const
   LIBRARY_DLL = 'Hunspell.dll';
@@ -124,7 +124,8 @@ end;
 
 procedure TTextEditorSpellCheck.LoadSpellCheckLibrary;
 begin
-  FLibModule := LoadLibrary(PChar(LIBRARY_DLL));
+  { not from the current folder (TDllLoader.Load) }
+  FLibModule := TDllLoader.Load(LIBRARY_DLL);
 
   if FLibModule = 0 then
     raise ETextEditorSpellCheckException.CreateRes(@STextEditorSpellCheckEngineCantLoadLibrary);

@@ -28,6 +28,8 @@ type
     { SUM(...) and its like; ARange is the second argument, empty when it was left out }
     function Aggregate(ANode: TReportNode; AKind: TReportAggregate; AArgument: TReportNode; const ARange: string): Variant;
       virtual;
+    { a function the expressions do not have: the template's script. False: there is none of that name }
+    function CallFunction(const AName: string; const AArguments: TArray<Variant>; out AValue: Variant): Boolean; virtual;
   end;
 
   TReportNodeKind = (rnLiteral, rnName, rnUnary, rnBinary, rnChoice, rnCall, rnAggregate);
@@ -38,6 +40,8 @@ type
     Literal: Variant;
     { the name, the operator, the function }
     Word: string;
+    { a function as it was written: a script's names have their case }
+    Written: string;
     Range: string;
     AggregateKind: TReportAggregate;
     Children: TObjectList<TReportNode>;
@@ -46,6 +50,8 @@ type
     function Evaluate(AScope: TReportScope): Variant;
     { every name in the tree, the aggregates' too }
     procedure CollectNames(ANames: TStrings);
+    { raises on a function the expressions do not have: a template without a script has nobody to answer it }
+    procedure CheckCalls;
   end;
 
   TReportExpression = class
@@ -364,9 +370,15 @@ function DateArgument(const AValue: Variant): TDateTime;
 begin
   if IsTextValue(AValue) then
   begin
-    { ISO first (JSON's), then the machine's own }
-    if not TryISO8601ToDate(VarToStr(AValue), Result, False) then
-      Result := StrToDateTime(VarToStr(AValue));
+    { ISO first (JSON's), then the machine's own. A text without a zone is the clock as written: the day stays the day
+      (read as UTC it moved by the machine's zone); one with a zone becomes this machine's time }
+    var Text := Trim(VarToStr(AValue));
+    var TimeAt := Pos('T', UpperCase(Text));
+    if TimeAt = 0 then
+      TimeAt := Pos(' ', Text);
+    var IsZoned := Text.EndsWith('Z', True) or ((TimeAt > 0) and (Text.IndexOfAny(['+', '-'], TimeAt) >= 0));
+    if not TryISO8601ToDate(Text, Result, not IsZoned) then
+      Result := StrToDateTime(Text);
   end
   else
     Result := VarToDateTime(AValue);
@@ -513,6 +525,12 @@ begin
 end;
 {$ENDREGION}
 
+function TReportScope.CallFunction(const AName: string; const AArguments: TArray<Variant>; out AValue: Variant): Boolean;
+begin
+  AValue := Null;
+  Result := False;
+end;
+
 {$REGION 'TReportNode'}
 constructor TReportNode.Create(AKind: TReportNodeKind; const AWord: string);
 begin
@@ -534,6 +552,15 @@ begin
     ANames.Add(Word);
   for var Child in Children do
     Child.CollectNames(ANames);
+end;
+
+procedure TReportNode.CheckCalls;
+begin
+  NeedFunctions;
+  if (Kind = rnCall) and not Functions.ContainsKey(Word) then
+    raise EReportExpression.CreateFmt(SRes(@SReportExprUnknownFunction), [Written]);
+  for var Child in Children do
+    Child.CheckCalls;
 end;
 
 function Arithmetic(const AOperator: string; const ALeft, ARight: Variant): Variant;
@@ -614,7 +641,11 @@ begin
         SetLength(Arguments, Children.Count);
         for var I := 0 to Children.Count - 1 do
           Arguments[I] := Children[I].Evaluate(AScope);
-        Result := Functions[Word].Body(Arguments);
+        var Entry: TFunctionEntry;
+        if Functions.TryGetValue(Word, Entry) then
+          Result := Entry.Body(Arguments)
+        else if not AScope.CallFunction(Written, Arguments, Result) then
+          raise EReportExpression.CreateFmt(SRes(@SReportExprUnknownFunction), [Written]);
       end;
 
     rnBinary:
@@ -980,6 +1011,7 @@ const
   Aggregates: array[TReportAggregate] of string = ('SUM', 'AVG', 'MIN', 'MAX', 'COUNT');
 begin
   Result := TReportNode.Create(rnCall, UpperCase(AName));
+  Result.Written := AName;
   try
     for var Aggregate := Low(TReportAggregate) to High(TReportAggregate) do
       if Result.Word = Aggregates[Aggregate] then
@@ -989,9 +1021,9 @@ begin
       end;
 
     NeedFunctions;
+    { one the expressions do not have may be the script's: asked when it is evaluated }
     var Entry: TFunctionEntry;
-    if (Result.Kind = rnCall) and not Functions.TryGetValue(Result.Word, Entry) then
-      raise EReportExpression.CreateFmt(SRes(@SReportExprUnknownFunction), [AName]);
+    var IsOwn := (Result.Kind = rnCall) and Functions.TryGetValue(Result.Word, Entry);
 
     Expect('(');
     if not IsSymbol(')') then
@@ -1014,7 +1046,7 @@ begin
       if (Result.Children.Count = 0) and (Result.AggregateKind <> raCount) then
         raise EReportExpression.CreateFmt(SRes(@SReportExprArguments), [Result.Word]);
     end
-    else if (Result.Children.Count < Entry.MinArguments) or (Result.Children.Count > Entry.MaxArguments) then
+    else if IsOwn and ((Result.Children.Count < Entry.MinArguments) or (Result.Children.Count > Entry.MaxArguments)) then
       raise EReportExpression.CreateFmt(SRes(@SReportExprArguments), [Result.Word]);
   except
     Result.Free;

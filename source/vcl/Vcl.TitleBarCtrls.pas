@@ -736,6 +736,11 @@ end;
 procedure TCaptionBar.Notification(AComponent: TComponent; AOperation: TOperation);
 begin
   inherited;
+  { 빌려 쓰는 메뉴가 해제되면 놓는다 }
+  if (AOperation = opRemove) and (AComponent = FMenuPopup) then
+  begin
+    FMenuPopup := nil;
+  end;
   if Assigned(FImagesLink) then
   begin
     FImagesLink.HandleNotification(AComponent, AOperation);
@@ -1209,7 +1214,16 @@ end;
 
 procedure TCaptionBar.SetMenuPopup(AValue: TPopupMenu);
 begin
+  if Assigned(FMenuPopup) and (FMenuPopup <> AValue) then
+  begin
+    FMenuPopup.RemoveFreeNotification(Self);
+  end;
+
   FMenuPopup := AValue;
+  if Assigned(FMenuPopup) then
+  begin
+    FMenuPopup.FreeNotification(Self);
+  end;
 
   { 메뉴가 붙으면 햄버거, 떼면 앱 아이콘으로 되돌린다. }
   if AValue <> nil then

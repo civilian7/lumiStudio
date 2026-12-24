@@ -417,6 +417,7 @@ type
     function RunTask(const AName: string; const AArgs: TStringArray): Integer;
     { one message through OnMessage, translation and dispatch; False: WM_QUIT }
     function HandleOne(var M: MSG): Boolean;
+    function DispatchOne(var M: MSG): Boolean;
     procedure Idle;
   public
     destructor Destroy; override;
@@ -2529,7 +2530,23 @@ begin
   FTerminated := True;
 end;
 
+{ One message, and what it raises goes to HandleException (Delphi's HandleMessage): only a form's own window
+  procedure caught exceptions, so one raised in a timer, in a control's utility window, in OnMessage or in a queued
+  procedure went through Run and ended the program (in a modal loop, closed the dialog). }
 function TApplication.HandleOne(var M: MSG): Boolean;
+begin
+  try
+    Result := DispatchOne(M);
+  except
+    on E: Exception do
+    begin
+      Result := True;
+      HandleException(E);
+    end;
+  end;
+end;
+
+function TApplication.DispatchOne(var M: MSG): Boolean;
 begin
   Result := M.message <> WM_QUIT;
   if not Result then
@@ -2583,7 +2600,12 @@ begin
       FTerminated := True;
   end
   else
-    Idle;
+    try
+      Idle;
+    except
+      on E: Exception do
+        HandleException(E);
+    end;
 end;
 
 procedure TApplication.Terminate;
@@ -2602,7 +2624,12 @@ begin
       FTerminated := True;
       Exit;
     end;
-  CheckSynchronize;
+  try
+    CheckSynchronize;
+  except
+    on E: Exception do
+      HandleException(E);
+  end;
 end;
 
 function TApplication.PumpUntil(const AUntil: TFunc<Boolean>; ATimeoutMs: Cardinal): Boolean;
@@ -3990,13 +4017,13 @@ end;
 
 var
   GComApartment: Boolean;
-  GPriorExitProc: CodePointer;
 
 { Delphi's DoneApplication: the forms and data modules go while every unit is still there. Left to this unit's
-  finalization they went after the units that came later had ended (a database closing into its freed pool). }
+  finalization they went after the units that came later had ended (a database closing into its freed pool).
+  Added with AddExitProc: the runtime runs it and takes it off when this package is unloaded - hooked into
+  ExitProc by hand it stayed, and the program's end called into the image that was gone. }
 procedure DoneApplication;
 begin
-  ExitProc := GPriorExitProc;
   if Assigned(Application) then
     Application.DestroyComponents;
 end;
@@ -4021,8 +4048,7 @@ initialization
   { the frames an exception keeps: the RTL's 16 end inside the VCL, before the application's own code }
   if RaiseMaxFrameCount < 64 then
     RaiseMaxFrameCount := 64;
-  GPriorExitProc := ExitProc;
-  ExitProc := @DoneApplication;
+  AddExitProc(@DoneApplication);
 
 finalization
   WakeMainThread := nil;

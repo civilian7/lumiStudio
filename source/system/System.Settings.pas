@@ -1061,6 +1061,15 @@ procedure TAppConfig.Save;
 begin
   FLock.Enter;
   try
+    { a file that could not be read is kept beside the new one (.bad): the store started empty, and saving it over
+      the file took every setting the user had for one damaged character }
+    if (FLoadError <> '') and FileExists(FFileName) then
+    begin
+      DeleteFile(FFileName + '.bad');
+      if not RenameFile(FFileName, FFileName + '.bad') then
+        raise EInOutError.Create(FLoadError);
+      FLoadError := '';
+    end;
     FValues.SaveToFile(FFileName);
   finally
     FLock.Leave;

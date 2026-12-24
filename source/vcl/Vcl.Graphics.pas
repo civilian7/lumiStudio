@@ -218,6 +218,8 @@ type
   protected
     procedure RequiredState;
     procedure ReleaseFont;
+    { something was drawn (Delphi): a bitmap tells who holds it, through its own OnChange }
+    procedure Changed; virtual;
   public
     constructor Create;
     destructor Destroy; override;
@@ -908,6 +910,12 @@ begin
   inherited Destroy;
 end;
 
+procedure TCanvas.Changed;
+begin
+  if Assigned(FOnChange) then
+    FOnChange(Self);
+end;
+
 procedure TCanvas.ReleaseFont;
 begin
   if FFontHandle <> 0 then
@@ -1008,12 +1016,14 @@ begin
   if FHandle <> 0 then
     Winapi.Windows.LineTo(FHandle, X, Y);
   FPenPos := Point(X, Y);
+  Changed;
 end;
 
 procedure TCanvas.Rectangle(X1, Y1, X2, Y2: Integer);
 begin
   RequiredState;
   Winapi.Windows.Rectangle(FHandle, X1, Y1, X2, Y2);
+  Changed;
 end;
 
 procedure TCanvas.Rectangle(const ARect: TRect);
@@ -1025,6 +1035,7 @@ procedure TCanvas.Ellipse(X1, Y1, X2, Y2: Integer);
 begin
   RequiredState;
   Winapi.Windows.Ellipse(FHandle, X1, Y1, X2, Y2);
+  Changed;
 end;
 
 procedure TCanvas.Ellipse(const ARect: TRect);
@@ -1036,18 +1047,21 @@ procedure TCanvas.RoundRect(X1, Y1, X2, Y2, X3, Y3: Integer);
 begin
   RequiredState;
   Winapi.Windows.RoundRect(FHandle, X1, Y1, X2, Y2, X3, Y3);
+  Changed;
 end;
 
 procedure TCanvas.FillRect(const ARect: TRect);
 begin
   RequiredState;
   Winapi.Windows.FillRect(FHandle, ARect, FBrush.Handle);
+  Changed;
 end;
 
 procedure TCanvas.FrameRect(const ARect: TRect);
 begin
   RequiredState;
   Winapi.Windows.FrameRect(FHandle, ARect, FBrush.Handle);
+  Changed;
 end;
 
 procedure TCanvas.TextOut(X, Y: Integer; const AText: string);
@@ -1055,6 +1069,7 @@ begin
   RequiredState;
   Winapi.Windows.TextOutW(FHandle, X, Y, PWideChar(AText), Length(AText));
   FPenPos := Point(X + TextWidth(AText), Y);
+  Changed;
 end;
 
 procedure TCanvas.TextRect(ARect: TRect; X, Y: Integer; const AText: string);
@@ -1064,6 +1079,7 @@ begin
   if FBrush.Style <> bsClear then
     Options := Options or ETO_OPAQUE;
   Winapi.Windows.ExtTextOutW(FHandle, X, Y, Options, @ARect, PWideChar(AText), Length(AText), nil);
+  Changed;
 end;
 
 procedure TCanvas.TextRect(var Rect: TRect; var Text: string; TextFormat: TTextFormat);
@@ -1082,6 +1098,7 @@ begin
   var OldMode := Winapi.Windows.SetBkMode(FHandle, if FBrush.Style = bsClear then TRANSPARENT else OPAQUE);
   Winapi.Windows.DrawTextW(FHandle, PWideChar(UnicodeString(Text)), Length(Text), Rect, Format);
   Winapi.Windows.SetBkMode(FHandle, OldMode);
+  Changed;
 end;
 
 function TCanvas.TextExtent(const AText: string): TSize;
@@ -1106,18 +1123,21 @@ procedure TCanvas.Draw(X, Y: Integer; AGraphic: TGraphic);
 begin
   if Assigned(AGraphic) and not AGraphic.Empty then
     AGraphic.Draw(Self, Bounds(X, Y, AGraphic.Width, AGraphic.Height));
+  Changed;
 end;
 
 procedure TCanvas.StretchDraw(const ARect: TRect; AGraphic: TGraphic);
 begin
   if Assigned(AGraphic) and not AGraphic.Empty then
     AGraphic.Draw(Self, ARect);
+  Changed;
 end;
 
 procedure TCanvas.CopyRect(const ADest: TRect; ASource: TCanvas; const ASourceRect: TRect);
 begin
   Winapi.Windows.StretchBlt(FHandle, ADest.Left, ADest.Top, ADest.Width, ADest.Height, ASource.Handle,
     ASourceRect.Left, ASourceRect.Top, ASourceRect.Width, ASourceRect.Height, SRCCOPY);
+  Changed;
 end;
 
 function TCanvas.GetClipRect: TRect;
@@ -1135,6 +1155,7 @@ end;
 procedure TCanvas.SetPixel(X, Y: Integer; AValue: TColor);
 begin
   Winapi.Windows.SetPixel(FHandle, X, Y, ColorToRGB(AValue));
+  Changed;
 end;
 
 { ---- TGraphic ---- }
@@ -1291,6 +1312,8 @@ begin
   begin
     FCanvas := TCanvas.Create;
     FCanvas.Handle := FDC;
+    { drawing on it changes the bitmap: a TPicture that holds it, and the control that shows that, hear of it }
+    FCanvas.OnChange := Changed;
   end;
   Result := FCanvas;
 end;
@@ -1344,6 +1367,7 @@ begin
     FWidth := Max(AWidth, 0);
     FHeight := Max(AHeight, 0);
     Rebuild;
+    Changed(Self);
   end;
 end;
 
@@ -1409,11 +1433,19 @@ begin
   end;
   if not (Info.biBitCount in [24, 32]) or not ((Info.biCompression = BI_RGB) or HasUsualMasks) then
     raise EInvalidGraphic.Create('Only 24 and 32 bit uncompressed bitmaps');
+  { the header is what the file says: a size the rest of the stream cannot hold is not allocated, and no bits are
+    read into an image that could not be made (60000 x 60000 in a 54 byte file wrote to nil) }
+  var RowBytes: Int64 := ((Int64(Info.biWidth) * Info.biBitCount + 31) div 32) * 4;
+  if (Info.biWidth <= 0) or (Info.biHeight = 0) or (Info.biHeight = Low(Integer)) or
+    (RowBytes * Abs(Info.biHeight) > AStream.Size - (AStream.Position - MasksSize - SizeOf(Info) - SizeOf(FileHeader))) then
+    raise EInvalidGraphic.Create('The bitmap is larger than its file');
   FPixelFormat := if Info.biBitCount = 24 then pf24bit else pf32bit;
   FreeImage;
   FWidth := Info.biWidth;
   FHeight := Abs(Info.biHeight);
   Rebuild;
+  if FBits = nil then
+    raise EInvalidGraphic.Create('The bitmap could not be made');
   AStream.Position := AStream.Position - MasksSize - SizeOf(Info) - SizeOf(FileHeader) + FileHeader.bfOffBits;
   if Info.biHeight > 0 then
     AStream.ReadBuffer(FBits^, Stride * FHeight)

@@ -12764,7 +12764,10 @@ begin
   if GetModuleHandle('vcl.fpl') = 0 then
     Exit(SRes(@SPackageStaticIde));
   { built against the packages it would load with (their stamped interfaces, LumiAbi): beside it, then the IDE's }
-  var Mismatch := MismatchedPackages(AFileName, [ExtractFilePath(AFileName), ExtractFilePath(ParamStr(0))]);
+  { the IDE's: where the vcl.fpl it runs on is - not its own folder when the packages come from the path (the
+    pilots' copy in out\: every package was "not found" there and nothing installed) }
+  var Mismatch := MismatchedPackages(AFileName, [ExtractFilePath(AFileName),
+    ExtractFilePath(GetModuleName(GetModuleHandle('vcl.fpl'))), ExtractFilePath(ParamStr(0))]);
   if Mismatch <> '' then
     Exit(Format(SRes(@SPackageAbiMismatch), [ChangeFileExt(ExtractFileName(AFileName), ''), Mismatch]));
   { the IDE's core packages are protected: no second copy of one of their units }
@@ -13214,7 +13217,15 @@ function PackagesOfUnitsIn(const AFileName: string): TArray<string>;
 begin
   Result := nil;
   var Units := autofree PackageUnitNames(AFileName);
-  for var PackageFile in TDirectory.GetFiles(ExtractFileDir(ParamStr(0)), '*.fpl') do
+  { the platform's packages: where the vcl.fpl the IDE runs on is - its own folder, unless it runs from elsewhere
+    (the pilots' copy in out\: nothing was found there, the requires stayed as they were and the package did not
+    install) }
+  var Folder := ExtractFileDir(GetModuleName(GetModuleHandle('vcl.fpl')));
+  if (Folder = '') or not TDirectory.Exists(Folder) then
+    Folder := ExtractFileDir(LumiExePath);
+  if not TDirectory.Exists(Folder) then
+    Folder := ExtractFileDir(ParamStr(0));
+  for var PackageFile in TDirectory.GetFiles(Folder, '*.fpl') do
   begin
     var Name := ChangeFileExt(ExtractFileName(PackageFile), '');
     if Name.StartsWith('dcl', True) then

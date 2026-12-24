@@ -29,6 +29,7 @@ type
     procedure Page_CodeBlocks;
     procedure Page_Quote;
     procedure Page_NoTagFromTheText;
+    procedure Page_DeepNesting;
     procedure PlainText;
   end;
 
@@ -142,6 +143,18 @@ end;
 procedure TMarkdownTests.Page_NoTagFromTheText;
 begin
   Chk.AreEqual('<p>&lt;script&gt;x&lt;/script&gt; <a href="a&quot;onclick=&quot;b">&lt;b&gt;</a></p>', PageOf(['<script>x</script> [<b>](a"onclick="b)']), 'escaped');
+end;
+
+{ Each level of quote, list and link is a call: a line of a few thousand ">" ended the program (stack). Past the limit
+  the text is written as it is, and nothing of it is lost. }
+procedure TMarkdownTests.Page_DeepNesting;
+begin
+  var Quotes := StringOfChar('>', 20000).Replace('>', '> ') + 'deep';
+  Chk.IsTrue(MarkdownPageToHtml(Quotes).Contains('deep'), 'quotes in quotes');
+  var Items := StringOfChar('-', 20000).Replace('-', '- ') + 'deep';
+  Chk.IsTrue(MarkdownPageToHtml(Items).Contains('deep'), 'lists in lists');
+  var Links := StringOfChar('[', 5000) + 'deep' + StringOfChar(']', 5000).Replace(']', '](a)');
+  Chk.IsTrue(MarkdownPageToHtml(Links).Contains('deep'), 'links in links');
 end;
 
 procedure TMarkdownTests.PlainText;

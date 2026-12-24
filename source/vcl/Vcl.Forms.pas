@@ -709,9 +709,11 @@ type
 
     procedure CMDialogKey(var AMsg: TCMDialogKey); message CM_DIALOGKEY;
     procedure SetContentPadding(AValue: Integer);
+    procedure SetHostForm(AValue: TCustomWinForm);
     procedure WMSetCursor(var AMessage: TWMSetCursor); message WM_SETCURSOR;
     procedure WMStartUp(var AMessage: TMessage); message WM_STARTUP;
   protected
+    procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
     function WantsDialogTitleBar: Boolean; override;
     /// <summary>창이 보인 뒤 주인 창을 <b>바로 아래</b>로 끌어올립니다.</summary>
     /// <remarks>
@@ -799,7 +801,7 @@ type
     ///   물음은 안 보여 <b>앱이 멈춘 것처럼</b> 읽힌다.
     ///   <para>프레임·패널에서 부를 때는 <c>GetParentForm(그 컨트롤)</c> 을 넘긴다.</para>
     /// </remarks>
-    property HostForm: TCustomWinForm read FHostForm write FHostForm;
+    property HostForm: TCustomWinForm read FHostForm write SetHostForm;
   end;
 
 /// <summary>탭 이동 순서를 <b>화면에 보이는 순서</b>(위→아래, 같은 줄이면 왼→오른쪽)로
@@ -2611,6 +2613,34 @@ begin
   if (AOperation = opRemove) and (AComponent = FActiveSCControl) then
   begin
     FActiveSCControl := nil;
+  end;
+end;
+
+{ 빌려 쓰는 창: 해제되면 놓는다 — 놓지 않으면 다음 ShowModal 이 해제된 창을 주인으로 삼는다 }
+procedure TDialog.SetHostForm(AValue: TCustomWinForm);
+begin
+  FHostForm := AValue;
+  if Assigned(AValue) then
+  begin
+    AValue.FreeNotification(Self);
+  end;
+end;
+
+procedure TDialog.Notification(AComponent: TComponent; AOperation: TOperation);
+begin
+  inherited;
+
+  if AOperation = opRemove then
+  begin
+    if AComponent = FHostForm then
+    begin
+      FHostForm := nil;
+    end;
+
+    if AComponent = FAutoPopupParent then
+    begin
+      FAutoPopupParent := nil;
+    end;
   end;
 end;
 

@@ -2310,7 +2310,7 @@ begin
 
   try
     ForceDirectories(ALogDir);
-    LPath := ALogDir + 'crash_' + FormatDateTime('yyyymmdd_hhnnss', Now) + '.dmp';
+    LPath := IncludeTrailingPathDelimiter(ALogDir) + 'crash_' + FormatDateTime('yyyymmdd_hhnnss', Now) + '.dmp';
     LFile := CreateFile(PChar(LPath), GENERIC_WRITE, 0, nil, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, 0);
     if LFile = INVALID_HANDLE_VALUE then
       Exit;

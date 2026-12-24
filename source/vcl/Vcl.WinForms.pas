@@ -95,6 +95,8 @@ type
     FDefaultMonitor: TDefaultMonitor;
     FScalingFlags: TScalingFlags;
     FPopupChildren: TList;
+    { Release asked for and not yet done }
+    FReleasePending: Boolean;
     FHelpFile: string;
     FAutoScroll: Boolean;
     FScaled: Boolean;
@@ -149,6 +151,8 @@ type
     function ShowModal: Integer; override;
     function DialogKey(AKey: Word): Boolean; override;
     procedure Release;
+    { what Release queued }
+    procedure ReleaseNow;
     property Position: TPosition read FPosition write FPosition default poDefaultPosOnly;
     property KeyPreview: Boolean read FKeyPreview write FKeyPreview default False;
     { a shown window's own state, changed by its user too; before it is shown, how it will be }
@@ -243,8 +247,11 @@ type
     function GetTop: Integer;
     function GetWidth: Integer;
     function GetHeight: Integer;
+    function GetMonitorNum: Integer;
   public
     constructor Create(AHandle: HMONITOR);
+    { its number in Screen.Monitors (Delphi) }
+    property MonitorNum: Integer read GetMonitorNum;
     property Handle: HMONITOR read FHandle;
     property BoundsRect: TRect read GetBoundsRect;
     property WorkareaRect: TRect read GetWorkareaRect;
@@ -513,6 +520,11 @@ end;
 
 destructor TCustomWinForm.Destroy;
 begin
+  if FReleasePending then
+  begin
+    FReleasePending := False;
+    TThread.RemoveQueuedEvents(ReleaseNow);
+  end;
   if FMessageWindow <> 0 then
   begin
     SetWindowLongPtrW(FMessageWindow, GWLP_USERDATA, 0);
@@ -627,7 +639,12 @@ end;
 
 procedure TCustomWinForm.SetPopupParent(AValue: TCustomWinForm);
 begin
+  { a borrowed form: let go when it is freed (a dialog kept and shown again used its freed parent) }
+  if Assigned(FPopupParent) and (FPopupParent <> AValue) then
+    FPopupParent.RemoveFreeNotification(Self);
   FPopupParent := AValue;
+  if Assigned(AValue) then
+    AValue.FreeNotification(Self);
   if Assigned(AValue) then
     FPopupMode := pmExplicit;
 end;
@@ -772,6 +789,8 @@ begin
   inherited Notification(AComponent, Operation);
   if (Operation = opRemove) and (AComponent = FPopupMenu) then
     FPopupMenu := nil;
+  if (Operation = opRemove) and (AComponent = FPopupParent) then
+    FPopupParent := nil;
 end;
 
 procedure TCustomWinForm.DoClose(var Action: TCloseAction);
@@ -837,13 +856,20 @@ begin
 end;
 
 { free after the messages being handled now (Delphi's Release) }
+{ Once however often it is asked for, and not at all when the form is freed first: Close twice with caFree, or
+  "try ShowModal finally Free" with caFree, freed the form a second time from the queue (in Delphi the message goes
+  with the window). }
 procedure TCustomWinForm.Release;
 begin
-  TThread.ForceQueue(nil,
-    procedure
-    begin
-      Free;
-    end);
+  if FReleasePending or (csDestroying in ComponentState) then
+    Exit;
+  FReleasePending := True;
+  TThread.ForceQueue(nil, ReleaseNow);
+end;
+
+procedure TCustomWinForm.ReleaseNow;
+begin
+  Free;
 end;
 
 { every window message goes through VCL's WndProc (SC's handlers, by
@@ -1030,6 +1056,16 @@ end;
 function TMonitor.GetHeight: Integer;
 begin
   Result := GetBoundsRect.Height;
+end;
+
+function TMonitor.GetMonitorNum: Integer;
+begin
+  Result := -1;
+  if Assigned(Screen) then
+  begin
+    Screen.GetMonitorCount;
+    Result := Screen.FMonitors.IndexOf(Self);
+  end;
 end;
 
 { ---- TScreen ---- }

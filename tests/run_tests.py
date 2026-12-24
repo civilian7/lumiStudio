@@ -129,8 +129,21 @@ if all(result.get('ok') for code, result in lazy_built):
     lines = lazy.stdout.decode('utf-8', errors='replace').split('\n')
     lines = [line.strip() for line in lines if line.strip()]
     answer = 'TUnicodeStringBuilder YmVhY29u'
-    check(lazy.returncode == 0 and lines == ['loaded ' + answer, 'unloaded ' + answer] * 2 + ['done'],
-          'loaded package: the units of a linked package it uses are initialized', str((lazy.returncode, lines)))
+    check(lazy.returncode == 0 and lines == ['loaded ' + answer, 'thread variables 1 2 kept TRUE', 'exit procedure',
+                                             'unloaded ' + answer] * 2 + ['done'],
+          'loaded package: its units are initialized, its thread variables have their places, its exit procedures run',
+          str((lazy.returncode, lines)))
+    # a package another loaded one requires, unloaded first: finalized only when that one goes
+    user_code, user_built = lumi('build', ROOT / 'tests' / 'lazyunits' / 'user')
+    if user_built.get('ok'):
+        both = subprocess.run([lazy_built[1][1]['output'], str(ROOT / 'bin' / 'vclgrid.fpl'), user_built['output']],
+                              capture_output=True, timeout=60, creationflags=FLAGS)
+        lines = [line.strip() for line in both.stdout.decode('utf-8', errors='replace').split('\n') if line.strip()]
+        check(both.returncode == 0 and lines == ['user loaded: TGrid registered', 'kept',
+              'user unloaded: TGrid registered', 'done'],
+              'loaded package: one that another requires stays until that one is unloaded', str((both.returncode, lines)))
+    else:
+        check(False, 'loaded package: the requiring package builds', str(user_built.get('diagnostics')))
 else:
     check(False, 'loaded package: builds', str([result.get('diagnostics') for code, result in lazy_built]))
 

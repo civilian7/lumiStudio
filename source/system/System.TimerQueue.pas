@@ -91,6 +91,9 @@ type
     /// </summary>
     class function Once(ADelay: Cardinal; AProc: TTimerProc): PTimer;
 
+    /// <summary>등록되어 있는 타이머 수(끝난 일회성 타이머는 회수되어 빠진다).</summary>
+    class function Count: Integer;
+
     /// <summary>
     ///   타이머 제거. 실행 중인 콜백 완료까지 대기.
     /// </summary>
@@ -119,6 +122,41 @@ uses
 
 { ---- Win32 콜백 (스레드풀 스레드에서 호출) ---- }
 
+{ 일회성 타이머의 회수 — 시스템 스레드 풀에서 돈다.
+  주의: 전에는 메인 스레드에 맡겼다(TThread.ForceQueue). 메인 스레드가 그 큐를 비우지 않는 프로그램(서비스·콘솔
+  서버)에서는 일회성 타이머마다 레코드·Win32 타이머·클로저가 남았다 — 소켓의 보내기 속도 제한이 보낼 때마다
+  하나씩 만든다. 콜백 스레드 자신은 못 한다(자기 콜백이 끝나기를 기다리는 삭제라 교착). }
+type
+  PTimerReclaim = ^TTimerReclaim;
+  TTimerReclaim = record
+    Timer: PTimer;
+    Id: Int64;
+  end;
+
+function ReclaimTimer(AContext: Pointer): Cardinal; stdcall;
+begin
+  Result := 0;
+  var LReclaim := PTimerReclaim(AContext);
+  try
+    TTimerQueue.RemoveIfId(LReclaim.Timer, LReclaim.Id);
+  except
+    on E: Exception do
+      ODS('[TimerQueue] reclaim error: %s', [E.Message]);
+  end;
+
+  Dispose(LReclaim);
+end;
+
+procedure PostReclaim(ATimer: PTimer; AId: Int64);
+begin
+  var LReclaim: PTimerReclaim;
+  New(LReclaim);
+  LReclaim.Timer := ATimer;
+  LReclaim.Id := AId;
+  if not QueueUserWorkItem(@ReclaimTimer, LReclaim, WT_EXECUTEDEFAULT) then
+    Dispose(LReclaim);
+end;
+
 procedure TimerCallback(ATimer: PTimer; ATimerOrWaitFired: ByteBool); stdcall;
 begin
   if not Assigned(ATimer) then
@@ -141,13 +179,8 @@ begin
     데드락이므로, 메인 스레드로 마샬링해 제거한다. }
   if ATimer.Interval = 0 then
   begin
-    var LTimer := ATimer;
-    var LId := ATimer.Id;   { post 시점 Id 캡처 — 실행 시 주소 재사용(ABA)이면 Id 불일치로 스킵 }
-    TAsync.Post(
-      procedure
-      begin
-        TTimerQueue.RemoveIfId(LTimer, LId);
-      end);
+    { post 시점 Id 캡처 — 실행 시 주소 재사용(ABA)이면 Id 불일치로 스킵 }
+    PostReclaim(ATimer, ATimer.Id);
   end;
 end;
 
@@ -182,6 +215,20 @@ begin
 
   FreeAndNil(FTimers);
   FreeAndNil(FLock);
+end;
+
+class function TTimerQueue.Count: Integer;
+begin
+  Result := 0;
+  if FLock = nil then
+    Exit;
+
+  FLock.Enter;
+  try
+    Result := FTimers.Count;
+  finally
+    FLock.Leave;
+  end;
 end;
 
 class function TTimerQueue.DoNew(ATimer: PTimer; ADueTime: Cardinal): PTimer;
@@ -344,11 +391,8 @@ begin
   begin
     { Handle 기록 후 재시도 — 생성 성공 시 Handle<>0, 생성 실패 시 등록 스레드가 이미 Extract 하여
       Contains=False 로 물러나므로(무한 재큐잉 없음) 회수는 유한하다. }
-    TThread.ForceQueue(nil,
-      procedure
-      begin
-        TTimerQueue.RemoveIfId(ATimer, AId);
-      end);
+    Sleep(0);
+    PostReclaim(ATimer, AId);
     Exit;
   end;
 

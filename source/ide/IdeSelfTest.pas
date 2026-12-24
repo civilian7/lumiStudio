@@ -1772,6 +1772,10 @@ begin
   Shell.WriteComponentUnit(GridClass, 'TMenuGrid', 'Samples', UnitFile);
   Shell.AddUnitToPackage(PackageFile, UnitFile);
   var Done := Shell.BuildAndInstallPackage(PackageFile);
+  { why not, in the check's line }
+  var Why := '';
+  if not Done then
+    Why := Shell.InstallDesignPackage(TPath.Combine(ExtractFileDir(PackageFile), 'out\Package1.fpl'));
   var OnPalette := string.Join(',', Shell.Palette.VisibleNames).Contains('TMenuGrid');
   var Requires := TFile.ReadAllText(PackageFile);
   var Removed := True;
@@ -1780,8 +1784,8 @@ begin
       Removed := Shell.UninstallDesignPackage(Installed.FileName);
   Shell.SaveInstalledPackages;
   Check('component menu: a component installed', Done and OnPalette and Requires.Contains('vclgrid') and Removed and
-    (Length(Shell.InstalledPackages) = InstalledBefore), Format('done %s palette %s removed %s'#10'%s', [BoolToStr(Done, True),
-    BoolToStr(OnPalette, True), BoolToStr(Removed, True), Requires]));
+    (Length(Shell.InstalledPackages) = InstalledBefore), Format('done %s (%s) palette %s removed %s'#10'%s',
+    [BoolToStr(Done, True), Why, BoolToStr(OnPalette, True), BoolToStr(Removed, True), Requires]));
 end;
 
 procedure TestProjectMenu;

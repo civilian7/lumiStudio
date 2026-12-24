@@ -30,6 +30,7 @@ uses
   System.Hash.Crypto,
   System.Hash.IO,
   System.NetEncoding,
+  System.DllLoader,
 
   Net.OpenSSL;
 {$ENDREGION}
@@ -538,7 +539,7 @@ begin
   if (LLibName = '') then LLibName := LIBCRYPTO_NAME;
   LHandle := GetModuleHandle(PChar(LLibName));
   if (LHandle = 0) then
-    LHandle := LoadLibrary(PChar(LLibName));
+    LHandle := TDllLoader.Load(LLibName);
   if (LHandle = 0) then
     raise EOpenSSLCrypto.Create('libcrypto handle not available');
 
@@ -546,7 +547,7 @@ begin
   if (LSslLibName = '') then LSslLibName := LIBSSL_NAME;
   LSslHandle := GetModuleHandle(PChar(LSslLibName));
   if (LSslHandle = 0) then
-    LSslHandle := LoadLibrary(PChar(LSslLibName));
+    LSslHandle := TDllLoader.Load(LSslLibName);
   if (LSslHandle = 0) then
     raise EOpenSSLCrypto.Create('libssl handle not available');
 

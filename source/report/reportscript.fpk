@@ -1,0 +1,21 @@
+package reportscript;
+
+{ A report's script in JavaScript (Reporting.Script), over report and script (QuickJS through lumiquickjs.dll). A
+  package of its own, as every native library's is: an application that requires it ships that library and runs the
+  scripts of its templates; one that does not ships none, and a template with a script does not print there. No
+  screen. Run-only. }
+{$RUNONLY}
+{$I package.inc}
+
+requires
+  rtlwin,
+  rtl,
+  rtlwinx,
+  dbrtl,
+  report,
+  script;
+
+contains
+  Reporting.Script;
+
+end.

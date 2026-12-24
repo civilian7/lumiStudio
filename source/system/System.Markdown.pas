@@ -431,6 +431,11 @@ type
     FOptions: TMarkdownOptions;
     FOut: TStringBuilder;
     FIds: TStringList;
+    { how deep the blocks (quotes, lists) and the spans (links, emphasis) are nested now: past MaxNesting the text
+      is written as it is. Each level is a call: a line of a few thousand ">" ended the program (stack). }
+    FBlockDepth: Integer;
+    FSpanDepth: Integer;
+    function SpansOf(const AText: string): string;
     procedure ReadTable(const ALines: TArray<string>; var AIndex: Integer);
     procedure ReadList(const ALines: TArray<string>; var AIndex: Integer);
     procedure ReadFence(const ALines: TArray<string>; var AIndex: Integer);
@@ -460,6 +465,8 @@ const
   Punctuation = ['!'..'/', ':'..'@', '['..'`', '{'..'~'];
   { a line's own end in a paragraph: two spaces or a backslash at its end }
   BreakMark = #10;
+  { quotes in quotes, lists in lists, links in links: deeper than this is text }
+  MaxNesting = 64;
 
 function HtmlEscape(const AText: string): string;
 begin
@@ -785,6 +792,18 @@ end;
 
 function TPageReader.SpansToHtml(const AText: string): string;
 begin
+  if FSpanDepth >= MaxNesting then
+    Exit(HtmlEscape(AText.Replace(BreakMark, ' ')));
+  Inc(FSpanDepth);
+  try
+    Result := SpansOf(AText);
+  finally
+    Dec(FSpanDepth);
+  end;
+end;
+
+function TPageReader.SpansOf(const AText: string): string;
+begin
   Result := '';
   var At := 1;
   while At <= Length(AText) do
@@ -1036,6 +1055,15 @@ var
   end;
 
 begin
+  if FBlockDepth >= MaxNesting then
+  begin
+    for var Plain in ALines do
+      if Trim(Plain) <> '' then
+        FOut.Append(HtmlEscape(Trim(Plain))).Append(#10);
+    Exit;
+  end;
+  Inc(FBlockDepth);
+  try
   Paragraph := '';
   var I := 0;
   while I <= High(ALines) do
@@ -1133,6 +1161,9 @@ begin
     Inc(I);
   end;
   EndParagraph;
+  finally
+    Dec(FBlockDepth);
+  end;
 end;
 
 function MarkdownPageToHtml(const AMarkdown: string; AOptions: TMarkdownOptions): string;

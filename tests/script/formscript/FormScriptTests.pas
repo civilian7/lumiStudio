@@ -44,6 +44,8 @@ type
     procedure Form_AsFormAndByName;
     procedure Method_CallsDelphi;
     procedure Event_SetByScript_ResetGivesBack;
+    procedure Event_HandlerTakesItselfOff;
+    procedure Property_OfAnotherClassRefused;
     procedure Call_GlobalFunction;
     procedure Error_RaisesOrGoesToOnError;
     procedure TimeLimit_StopsEndlessLoop;
@@ -129,6 +131,32 @@ begin
   FScript.Reset;
   Chk.IsFalse(Assigned(FButton.OnClick), 'Reset gives the event back');
   FButton.Click;
+end;
+
+{ A handler that sets its own event to another function, or to null, is still running in the binding it takes off:
+  the binding was freed under the call. }
+procedure TFormScriptTests.Event_HandlerTakesItselfOff;
+begin
+  FScript.Eval('var count = 0;' +
+    'btnSave.OnClick = function () { count++; btnSave.OnClick = function () { count += 10; btnSave.OnClick = null; }; }');
+  FButton.Click;
+  Chk.AreEqual('1', FScript.Eval('count'), 'the first function');
+  FButton.Click;
+  Chk.AreEqual('11', FScript.Eval('count'), 'the one it put in its place');
+  Chk.IsFalse(Assigned(FButton.OnClick), 'which took the event off');
+  FButton.Click;
+  Chk.AreEqual('11', FScript.Eval('count'), 'nothing more');
+  CheckSynchronize;
+  Chk.AreEqual('홍', FScript.Eval('edtName.Text = "홍"; edtName.Text'), 'and the script goes on');
+end;
+
+{ an object of another class is not put into a property: Button.Action = Edit was assigned as it came }
+procedure TFormScriptTests.Property_OfAnotherClassRefused;
+begin
+  FScript.OnError := Failed;
+  FScript.Eval('btnSave.Action = edtName');
+  Chk.IsTrue(FButton.Action = nil, 'not assigned');
+  Chk.IsTrue(FError <> '', 'and said so');
 end;
 
 procedure TFormScriptTests.Call_GlobalFunction;

@@ -330,6 +330,15 @@ end;
 
 class function TDllLoader.Load(const ADllName: string): HMODULE;
 begin
+  { 주의: 이름만으로 찾을 때 <b>현재 폴더</b>는 보지 않는다 — 파일 대화상자로 연 폴더 같은 곳에 같은 이름의 DLL 이
+    있으면 그것이 올라온다. 따로 정한 DLL 폴더가 없을 때만 건드린다(있으면 이미 현재 폴더가 빠져 있다);
+    프로그램 폴더·시스템 폴더·PATH 는 그대로 찾는다. }
+  var LDllDir: array[0..1] of Char;
+  if GetDllDirectory(Length(LDllDir), LDllDir) = 0 then
+  begin
+    SetDllDirectory('');
+  end;
+
   Result := LoadLibrary(PChar(ADllName));
   if (Result <> 0) or (ADllName = '') then
   begin

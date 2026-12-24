@@ -17,6 +17,7 @@ uses
   System.Generics.Defaults,
   System.Rtti,
   System.TypInfo,
+  System.Classes,
   System.Script.QuickJS.Api;
 {$ENDREGION}
 
@@ -32,6 +33,8 @@ type
     FJSThis: JSValue;
     FMethodImpl: TMethodImplementation;
     FRttiProperty: TRttiProperty;
+    { how many calls of the JS function are running through this binding }
+    FCalling: Integer;
   public
     destructor Destroy; override;
   end;
@@ -49,6 +52,12 @@ type
   private
     class var FBindings: TObjectDictionary<TObject, TObjectList<TEventBinding>>;
     class var FRunners: TDictionary<PJSContext, TEventCallRunner>;
+    { bindings taken off while their own handler was running: freed once it has returned }
+    class var FRetired: TList<TEventBinding>;
+    { takes AList[AIndex] off: freed now, or retired when its handler is running (the handler set its own event to
+      another function or to null, or freed its control - the call is still inside the binding's stub) }
+    class procedure Discard(AList: TObjectList<TEventBinding>; AIndex: Integer);
+    class procedure FlushRetired(ACtx: PJSContext);
 
     class procedure EventCallback(AUserData: Pointer;  const AArgs: TArray<TValue>; out AResult: TValue);
   public
@@ -272,6 +281,9 @@ var
 begin
   LBinding := TEventBinding(AUserData);
   AResult := TValue.Empty;
+  { what the event was called for, kept for the message: the handler may take the binding off its control }
+  var LOwnerName := if LBinding.FInstance <> nil then LBinding.FInstance.ClassName else '';
+  Inc(LBinding.FCalling);
 
   LInvokableType := LBinding.FRttiProperty.PropertyType as TRttiInvokableType;
   LParams := LInvokableType.GetParameters;
@@ -322,7 +334,7 @@ begin
         JS_FreeValue(LBinding.FCtx, LExc);
 
         LMessage := Format('[Events] %s.%s 핸들러 실행 오류: %s',
-          [LBinding.FInstance.ClassName, LBinding.FRttiProperty.Name, LMessage]);
+          [LOwnerName, LBinding.FRttiProperty.Name, LMessage]);
         ODS('%s', [LMessage]);
         if Assigned(OnEventError) then
           OnEventError(LMessage);
@@ -349,8 +361,18 @@ begin
     end;
   finally
     // 만들어진 인자만 정리
-    for var I := 0 to LBuilt - 1 do
-      JS_FreeValue(LBinding.FCtx, LJSArgs[I]);
+    if LBinding.FCtx <> nil then
+      for var I := 0 to LBuilt - 1 do
+        JS_FreeValue(LBinding.FCtx, LJSArgs[I]);
+
+    Dec(LBinding.FCalling);
+    { taken off during its own call: freed when this call has gone back through the binding's stub }
+    if (LBinding.FCalling = 0) and (FRetired <> nil) and FRetired.Contains(LBinding) then
+      TThread.ForceQueue(nil,
+        procedure
+        begin
+          FlushRetired(nil);
+        end);
   end;
 end;
 
@@ -370,6 +392,16 @@ begin
     end;
   end;
 
+  if FRetired <> nil then
+  begin
+    for var LBinding in FRetired do
+    begin
+      LBinding.FCtx := nil;
+      LBinding.Free;
+    end;
+  end;
+
+  FreeAndNil(FRetired);
   FreeAndNil(FBindings);
   FreeAndNil(FRunners);
 end;
@@ -444,6 +476,60 @@ begin
       end));
 end;
 
+class procedure TQuickJSEventManager.Discard(AList: TObjectList<TEventBinding>; AIndex: Integer);
+begin
+  var LBinding := AList[AIndex];
+  if LBinding.FCalling = 0 then
+  begin
+    AList.Delete(AIndex);
+    Exit;
+  end;
+
+  { the event is let go now (a new binding may take it at once); the stub and the JS function stay until the call is over }
+  if (LBinding.FRttiProperty <> nil) and (LBinding.FInstance <> nil) then
+  begin
+    var LEmptyMethod: TMethod;
+    LEmptyMethod.Code := nil;
+    LEmptyMethod.Data := nil;
+    try
+      SetMethodPropValue(LBinding.FInstance, LBinding.FRttiProperty, LEmptyMethod);
+    except
+      on E: Exception do
+        ODS('[Events] Unbind SetValue error: %s', [E.Message]);
+    end;
+  end;
+
+  LBinding.FInstance := nil;
+  AList.Extract(LBinding);
+  if FRetired = nil then
+    FRetired := TList<TEventBinding>.Create;
+  FRetired.Add(LBinding);
+end;
+
+class procedure TQuickJSEventManager.FlushRetired(ACtx: PJSContext);
+begin
+  if FRetired = nil then
+    Exit;
+
+  for var I := FRetired.Count - 1 downto 0 do
+  begin
+    var LBinding := FRetired[I];
+    if (ACtx <> nil) and (LBinding.FCtx <> ACtx) then
+      Continue;
+
+    if LBinding.FCalling > 0 then
+    begin
+      { its context is going while the call runs: nothing of the context is touched later }
+      if ACtx <> nil then
+        LBinding.FCtx := nil;
+      Continue;
+    end;
+
+    FRetired.Delete(I);
+    LBinding.Free;
+  end;
+end;
+
 class procedure TQuickJSEventManager.ForgetContext(ACtx: PJSContext);
 var
   LDeadInstances: TArray<TObject>;
@@ -451,6 +537,7 @@ var
 begin
   if FRunners <> nil then
     FRunners.Remove(ACtx);
+  FlushRetired(ACtx);
   if FBindings = nil then
     Exit;
 
@@ -468,7 +555,7 @@ begin
     begin
       if LList[I].FCtx = ACtx then
       begin
-        LList.Delete(I);
+        Discard(LList, I);
       end;
     end;
 
@@ -494,8 +581,13 @@ begin
   if FBindings.TryGetValue(AInstance, LBindingList) then
   begin
     // 댕글링 방지: 인스턴스가 해제될 예정이므로 이벤트 초기화 스킵
-    for var LBinding in LBindingList do
-      LBinding.FInstance := nil;
+    for var I := LBindingList.Count - 1 downto 0 do
+    begin
+      LBindingList[I].FInstance := nil;
+      { a handler that frees its own control is still running in this binding }
+      if LBindingList[I].FCalling > 0 then
+        Discard(LBindingList, I);
+    end;
 
     FBindings.Remove(AInstance);
   end;
@@ -511,7 +603,7 @@ begin
   begin
     if LBindingList[I].FRttiProperty = ARttiProperty then
     begin
-      LBindingList.Delete(I);
+      Discard(LBindingList, I);
       Break;
     end;
   end;

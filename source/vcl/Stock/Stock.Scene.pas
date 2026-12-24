@@ -179,6 +179,7 @@ uses
   System.Math,
   System.Lang,
   Charting.Panes,
+  Charting.Candles,
   Stock.Periods;
 {$ENDREGION}
 
@@ -841,6 +842,14 @@ begin
   // 봉이 px 보다 좁으면 한 px 에 든 봉들을 세로선 하나로
   var LStep := Max(1, Floor(1 / Max(AMap.Pitch, 0.0001)));
   var LHalf: Single := Max(0.5, AMap.Pitch * 0.36);
+  var LLook := Default(TChartCandleLook);
+  LLook.Shape := if FKind = sckBar then ccsBar else if FKind = sckHlcBar then ccsHlcBar else ccsCandle;
+  LLook.UpColor := Ink(FColors.UpColor);
+  LLook.DownColor := Ink(FColors.DownColor);
+  LLook.IsUpFilled := FBarStyle.FillUpBody;
+  LLook.IsDownFilled := FBarStyle.FillDownBody;
+  LLook.BorderWidth := FBarStyle.BorderWidth;
+  LLook.WickWidth := FBarStyle.WickWidth;
   var LIndex := LFrom;
   while LIndex <= LTo do
   begin
@@ -853,52 +862,10 @@ begin
       LBar.Close := LNext.Close;
     end;
 
-    var LX := AMap.X(LIndex);
-    var LRises := LBar.Close >= LBar.Open;
-    var LColor := Ink(if LRises then FColors.UpColor else FColors.DownColor);
-    var LHigh := AMap.Y(LBar.High);
-    var LLow := AMap.Y(LBar.Low);
+    // 한 px 에 봉이 여럿이면 세로선 하나다
+    PaintCandle(ACanvas, LLook, AMap.X(LIndex), if LStep > 1 then 0 else LHalf, AMap.Y(LBar.Open), AMap.Y(LBar.High),
+      AMap.Y(LBar.Low), AMap.Y(LBar.Close), LBar.Close >= LBar.Open);
     Inc(LIndex, LStep);
-    if (LStep > 1) or (LHalf < 1) then
-    begin
-      ACanvas.DrawLine(LX, LHigh, LX, Max(LLow, LHigh + 1), LColor, 1);
-      Continue;
-    end;
-
-    if FKind in [sckBar, sckHlcBar] then
-    begin
-      ACanvas.DrawLine(LX, LHigh, LX, LLow, LColor, FBarStyle.WickWidth);
-      ACanvas.DrawLine(LX, AMap.Y(LBar.Close), LX + LHalf, AMap.Y(LBar.Close), LColor, FBarStyle.WickWidth);
-      if FKind = sckBar then
-      begin
-        ACanvas.DrawLine(LX - LHalf, AMap.Y(LBar.Open), LX, AMap.Y(LBar.Open), LColor, FBarStyle.WickWidth);
-      end;
-
-      Continue;
-    end;
-
-    var LTop := AMap.Y(Max(LBar.Open, LBar.Close));
-    var LBottom := Max(LTop + 1, AMap.Y(Min(LBar.Open, LBar.Close)));
-    // 꼬리는 몸통을 지나지 않는다: 속을 비운 봉이 있다
-    if LHigh < LTop then
-    begin
-      ACanvas.DrawLine(LX, LHigh, LX, LTop, LColor, FBarStyle.WickWidth);
-    end;
-
-    if LLow > LBottom then
-    begin
-      ACanvas.DrawLine(LX, LBottom, LX, LLow, LColor, FBarStyle.WickWidth);
-    end;
-
-    var LBody := TRectF.Create(LX - LHalf, LTop, LX + LHalf, LBottom);
-    if if LRises then FBarStyle.FillUpBody else FBarStyle.FillDownBody then
-    begin
-      ACanvas.FillRect(LBody, LColor);
-    end
-    else
-    begin
-      ACanvas.StrokeRect(LBody, LColor, FBarStyle.BorderWidth);
-    end;
   end;
 end;
 
