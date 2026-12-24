@@ -484,6 +484,10 @@ uses
 const
   LOG_TAG = 'Proc';
 
+  { 자식의 표준 출력·오류 파이프 크기. 기본(4KB)이면 출력이 많은 자식(git diff, 컴파일러)이 버퍼를 채우고 멈춘 채
+    읽는 쪽의 다음 확인(10ms)을 기다려, 초당 수백 KB 로 묶인다. }
+  PIPE_BUFFER_SIZE = 1 shl 20;
+
   // 주의: RTL(Winapi.Windows.pas, Studio 37.0)에 없다.
   //   ProcThreadAttributeValue(ProcThreadAttributeHandleList=2, Thread=F, Input=T, Additive=F)
   //   = 2 or PROC_THREAD_ATTRIBUTE_INPUT($20000).
@@ -1858,14 +1862,14 @@ begin
   var LInRead: THandle := 0;
   var LInWrite: THandle := 0;
 
-  if not CreatePipe(LOutRead, LOutWrite, @LSA, 0) then
+  if not CreatePipe(LOutRead, LOutWrite, @LSA, PIPE_BUFFER_SIZE) then
   begin
     Result.SpawnError := SRes(@SProcessCreatePipeStdoutFailed, [SysErrorMessage(GetLastError)]);
 
     Exit;
   end;
 
-  if not CreatePipe(LErrRead, LErrWrite, @LSA, 0) then
+  if not CreatePipe(LErrRead, LErrWrite, @LSA, PIPE_BUFFER_SIZE) then
   begin
     Result.SpawnError := SRes(@SProcessCreatePipeStderrFailed, [SysErrorMessage(GetLastError)]);
     CloseIfOpen(LOutRead);
