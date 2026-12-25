@@ -83,6 +83,9 @@ uses
   Vcl.PageControl,
   Vcl.StatusBar,
   Vcl.PrintPreview,
+  Vcl.PrintExport,
+  Vcl.Report,
+  Vcl.AmountEdit,
   Vcl.GridFilterBuilderDlg,
   Vcl.PivotValueDlg,
   Vcl.Shell.ShellCtrls,
@@ -116,6 +119,7 @@ type
     FNavClicks: string;
     procedure NavChosen(ASender: TObject; AItem: TNavItem);
     procedure Counted(ASender: TObject);
+    procedure KeepMenuClosed(ASender: TObject; AMousePos: TPoint; var AHandled: Boolean);
     procedure Refuse(ASender: TObject; var AAllowChange: Boolean);
     procedure RefuseEdit(ASender: TObject; AItem: TListItem; var AAllowEdit: Boolean);
     procedure Edited(ASender: TObject; AItem: TListItem; var AText: string);
@@ -257,7 +261,15 @@ type
     procedure VirtualKeyboard_TypesKoreanAndEnglish;
     procedure VirtualKeyboard_MaxLengthAndPassword;
     procedure Button_ConfirmNeedsASecondPress;
+    procedure Ported_DelphiVirtualsAreCalled;
+    procedure Tree_ExpandMenuJoinsTheApplicationsMenu;
     procedure Settings_CategoriesAreFrames;
+    { what an application had written for itself (2026-12-25) }
+    procedure Grid_ComboPickCommitsAtOnce;
+    procedure AmountEdit_KeepsItsCommas;
+    procedure Grid_ChecksRememberedByKey;
+    procedure Print_SavesAPdfWithoutADialog;
+    procedure Dialog_ValidatesBeforeItAccepts;
   end;
 
 implementation
@@ -3733,16 +3745,26 @@ begin
   var Picture := TPath.Combine(ExtractFilePath(ParamStr(0)), 'settingsframes.bmp');
   var Shown := '';
   var Dialog: TSettingsForm := nil;
+  var RightGap := -1;
+  var LeftGap := -1;
+  var FirstFocus := '';
   var Enter: TProc := procedure
     begin
       if (Dialog = nil) or not Dialog.Visible then
         Exit;
       Shown := Dialog.Caption;
+      if (FirstFocus = '') and (Dialog.ActiveControl <> nil) then
+        FirstFocus := Dialog.ActiveControl.ClassName;
       Dialog.SaveScreenshot(Picture);
       for var J := 0 to Dialog.ComponentCount - 1 do
         if Dialog.Components[J] is TDialogFooter then
         begin
-          TDialogFooter(Dialog.Components[J]).BtnOK.Click;
+          var Footer := TDialogFooter(Dialog.Components[J]);
+          RightGap := Footer.ClientWidth - Footer.BtnCancel.BoundsRect.Right;
+          for var K := 0 to Footer.ControlCount - 1 do
+            if (Footer.Controls[K] <> Footer.BtnOK) and (Footer.Controls[K] <> Footer.BtnCancel) then
+              LeftGap := Footer.Controls[K].Left;
+          Footer.BtnOK.Click;
           Break;
         end;
     end;
@@ -3762,12 +3784,16 @@ begin
       Dialog := AForm;
       AForm.SetTitle('Options');
       AForm.DefaultsButton := True;
+      AForm.Width := 720;
       AForm.AddCategory('General', TCountedPage);
       AForm.AddCategory('Never opened', 'TUnseenPage');
     end);
 
   Chk.IsTrue(Applied, 'applied');
   Chk.AreEqual('Options', Shown, 'the title the application gave');
+  Chk.IsTrue((RightGap >= 0) and (RightGap <= 24), Format('OK and Cancel stand at the right end: %d', [RightGap]));
+  Chk.AreEqual('TNavView', FirstFocus, 'the category list has the focus first, not a button');
+  Chk.IsTrue((LeftGap >= 0) and (LeftGap <= 24), Format('Defaults stands at the left end: %d', [LeftGap]));
   Chk.AreEqual(1, TCountedPage.Made, 'a page is made when it is first shown');
   Chk.AreEqual(1, TCountedPage.Loads, 'and loaded once');
   Chk.AreEqual(2, TCountedPage.Asked, 'asked at each OK');
@@ -4286,6 +4312,124 @@ begin
 end;
 
 { a button that asks to be pressed again: the first press only starts the wait }
+type
+  { what a control ported from Delphi overrides }
+  TPortedEdit = class(Vcl.Edit.TEdit)
+  public
+    Changes: Integer;
+    Enables: Integer;
+  protected
+    procedure Change; override;
+    procedure SetEnabled(AValue: Boolean); override;
+    function GetClientRect: TRect; override;
+    function GetControlsAlignment: TAlignment; override;
+  published
+    property BevelEdges;
+    property BevelInner;
+    property BevelOuter;
+  end;
+
+procedure TPortedEdit.Change;
+begin
+  Inc(Changes);
+  inherited;
+end;
+
+procedure TPortedEdit.SetEnabled(AValue: Boolean);
+begin
+  Inc(Enables);
+  inherited;
+end;
+
+function TPortedEdit.GetClientRect: TRect;
+begin
+  Result := inherited;
+  Result.Inflate(-2, -2);
+end;
+
+function TPortedEdit.GetControlsAlignment: TAlignment;
+begin
+  Result := taCenter;
+end;
+
+type
+  TTreeMenuAccess = class(TTreeView);
+
+procedure TControlsTests.KeepMenuClosed(ASender: TObject; AMousePos: TPoint; var AHandled: Boolean);
+begin
+  AHandled := True;
+end;
+
+procedure TControlsTests.Tree_ExpandMenuJoinsTheApplicationsMenu;
+begin
+  var Host := TForm.CreateNew(nil);
+  var Menu := TPopupMenu.Create(nil);
+  try
+    Host.SetBounds(0, 0, 300, 200);
+    var Tree := TTreeView.Create(Host);
+    Tree.Parent := Host;
+    Tree.SetBounds(0, 0, 200, 120);
+    var Pear := Tree.AddNode('Pear');
+    Pear.AddChild('Seed');
+    Tree.AddNode('Leaf');
+    { the menu is filled, the event keeps it from showing }
+    Tree.OnContextPopup := KeepMenuClosed;
+    Menu.AddItem('Mine');
+    Tree.PopupMenu := Menu;
+    AssertTrue('on by default', Tree.ExpandMenu);
+
+    var Handled := False;
+    TTreeMenuAccess(Tree).DoContextPopup(Point(-1, -1), Handled);
+    AssertEquals('the application''s item, a line, expand all, collapse all', 4, Menu.Items.Count);
+    AssertEquals('the application''s item stays first', 'Mine', Menu.Items[0].Caption);
+
+    Handled := False;
+    TTreeMenuAccess(Tree).DoContextPopup(Point(-1, -1), Handled);
+    AssertEquals('not added twice', 4, Menu.Items.Count);
+
+    Menu.Items[2].DoClick(Menu.Items[2]);
+    AssertTrue('expand all expands', Pear.Expanded);
+    Menu.Items[3].DoClick(Menu.Items[3]);
+    AssertFalse('collapse all collapses', Pear.Expanded);
+
+    Tree.ExpandMenu := False;
+    Handled := False;
+    TTreeMenuAccess(Tree).DoContextPopup(Point(-1, -1), Handled);
+    AssertEquals('off: only the application''s item', 1, Menu.Items.Count);
+  finally
+    Host.Free;
+    Menu.Free;
+  end;
+end;
+
+procedure TControlsTests.Ported_DelphiVirtualsAreCalled;
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    var Edit := TPortedEdit.Create(Host);
+    Edit.Parent := Host;
+    Edit.SetBounds(10, 10, 100, 24);
+    Edit.OnChange := Counted;
+    FRuns := 0;
+
+    Edit.Text := 'a';
+    AssertEquals('Change runs', 1, Edit.Changes);
+    AssertEquals('and fires OnChange', 1, FRuns);
+
+    Edit.Enabled := False;
+    AssertEquals('SetEnabled runs', 1, Edit.Enables);
+    AssertFalse('and disables', Edit.Enabled);
+
+    AssertEquals('ClientRect reads the override', 96, Edit.ClientRect.Width);
+
+    Edit.BevelOuter := bvNone;
+    Edit.BevelEdges := [beLeft, beTop];
+    AssertTrue('bevel values are kept', (Edit.BevelOuter = bvNone) and (Edit.BevelEdges = [beLeft, beTop]));
+  finally
+    Host.Free;
+  end;
+end;
+
 procedure TControlsTests.Button_ConfirmNeedsASecondPress;
 begin
   var Picture := TPath.Combine(ExtractFilePath(ParamStr(0)), 'buttonconfirm.bmp');
@@ -4380,6 +4524,500 @@ begin
     AssertTrue(TFile.Exists(Picture));
   finally
     Host.Free;
+  end;
+end;
+
+type
+  { what the events told }
+  TPartsEvents = class
+    Checks: Integer;
+    CheckColumn: Integer;
+    Changes: Integer;
+    Asked: Integer;
+    Needed: TEdit;
+    procedure CheckChanged(ASender: TObject; ACol: Integer);
+    procedure Changed(ASender: TObject);
+    procedure Validate(ASender: TObject; var AError: string; var AFocus: TWinControl);
+  end;
+
+procedure TPartsEvents.CheckChanged(ASender: TObject; ACol: Integer);
+begin
+  Inc(Checks);
+  CheckColumn := ACol;
+end;
+
+procedure TPartsEvents.Changed(ASender: TObject);
+begin
+  Inc(Changes);
+end;
+
+procedure TPartsEvents.Validate(ASender: TObject; var AError: string; var AFocus: TWinControl);
+begin
+  Inc(Asked);
+  if Needed.Text = '' then
+  begin
+    AError := 'A name is needed';
+    AFocus := Needed;
+  end;
+end;
+
+{ a column with CommitOnPick: the line picked ends the edit, and so does one Enter on a name typed }
+procedure TControlsTests.Grid_ComboPickCommitsAtOnce;
+
+  function NewGrid(AHost: TForm): TGrid;
+  begin
+    Result := TGrid.Create(AHost);
+    Result.Parent := AHost;
+    Result.Align := alClient;
+    for var I := 0 to 1 do
+    begin
+      Result.Columns.Add.Width := 120;
+      Result.Columns[I].EditorKind := ekCombo;
+      for var Item in ['Shirt', 'Shoes', 'Hat', 'Coat'] do
+        Result.Columns[I].PickList.Add(Item);
+    end;
+    Result.Columns[0].CommitOnPick := True;
+    Result.RowCount := 3;
+  end;
+
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    Host.Position := poDesigned;
+    Host.SetBounds(-20000, 0, 400, 300);
+    var Grid := NewGrid(Host);
+    Chk.IsFalse(Grid.Columns[1].CommitOnPick, 'off unless asked for');
+    Host.Show;
+    Grid.SetFocus;
+
+    PopupDriver := procedure(APopup: TPopupControl)
+      begin
+        for var I := 0 to APopup.ControlCount - 1 do
+          if APopup.Controls[I] is TListBox then
+            TListBox(APopup.Controls[I]).OnSelect(APopup.Controls[I], 2);
+      end;
+
+    { as it was: the choice waits in the editor for Enter }
+    Grid.Col := 1;
+    Grid.Row := 0;
+    SendMessage(Host.Handle, WM_KEYDOWN, VK_F2, 0);
+    for var I := 1 to 10 do
+      Application.ProcessMessages;
+    Chk.IsTrue(Grid.EditorMode, 'still in the editor');
+    Chk.AreEqual('', Grid.Cells[1, 0], 'nothing written yet');
+    SendMessage(Host.Handle, WM_KEYDOWN, VK_RETURN, 0);
+    Chk.AreEqual('Hat', Grid.Cells[1, 0], 'Enter writes it');
+
+    { picked: written, and the cell stays the current one }
+    Grid.Col := 0;
+    Grid.Row := 0;
+    SendMessage(Host.Handle, WM_KEYDOWN, VK_F2, 0);
+    for var I := 1 to 50 do
+    begin
+      Application.ProcessMessages;
+      if not Grid.EditorMode then
+        Break;
+      Sleep(10);
+    end;
+    Chk.IsFalse(Grid.EditorMode, 'the pick ended the edit');
+    Chk.AreEqual('Hat', Grid.Cells[0, 0], 'the pick is in the cell');
+    Chk.AreEqual(0, Grid.Row, 'on the same row');
+    Chk.AreEqual(0, Grid.Col, 'on the same column');
+  finally
+    PopupDriver := nil;
+    Host.Free;
+  end;
+
+  { the list's own loop: a name typed and one Enter }
+  Host := TForm.CreateNew(nil);
+  try
+    Host.SetBounds(0, 0, 400, 300);
+    var Grid := NewGrid(Host);
+    Host.Show;
+    Grid.SetFocus;
+    var Finished := False;
+    var Editing := True;
+    var Post := function(AMsg, AKey: Cardinal): TProc
+      begin
+        Result := procedure
+          begin
+            PostMessage(Host.Handle, AMsg, AKey, 1);
+          end;
+      end;
+    var Wait: TProc := procedure
+      begin
+      end;
+    var Steps := autofree TStepper.Create([Post(WM_CHAR, Ord('S')), Post(WM_CHAR, Ord('h')), Post(WM_CHAR, Ord('o')),
+      Post(WM_KEYDOWN, VK_RETURN), Wait, Wait,
+      procedure
+      begin
+        Editing := Grid.EditorMode;
+        Finished := True;
+      end]);
+    while not Finished and (Steps.Ticks < 100) do
+      Application.HandleMessage;
+    Chk.IsTrue(Finished, 'the keys were taken');
+    Chk.IsFalse(Editing, 'one Enter ended the edit');
+    Chk.AreEqual('Sho', Copy(Grid.Cells[0, 0], 1, 3), 'typed: ' + Grid.Cells[0, 0]);
+  finally
+    Host.Free;
+  end;
+end;
+
+{ an amount: its commas as it is typed, the caret after the same digit, an empty one apart from 0 }
+procedure TControlsTests.AmountEdit_KeepsItsCommas;
+begin
+  var Before := FormatSettings;
+  var Host := TForm.CreateNew(nil);
+  var Events := autofree TPartsEvents.Create;
+  try
+    FormatSettings.ThousandSeparator := ',';
+    FormatSettings.DecimalSeparator := '.';
+    Host.SetBounds(0, 0, 360, 200);
+    var Amount := TAmountEdit.Create(Host);
+    Amount.Parent := Host;
+    Amount.SetBounds(20, 20, 200, 28);
+    var Minus := TAmountEdit.Create(Host);
+    Minus.Parent := Host;
+    Minus.SetBounds(20, 60, 200, 28);
+    Minus.AllowNegative := True;
+    var Empty := TAmountEdit.Create(Host);
+    Empty.Parent := Host;
+    Empty.SetBounds(20, 100, 200, 28);
+    Empty.Placeholder := '0';
+    Amount.OnChange := Events.Changed;
+    Host.Show;
+    Amount.SetFocus;
+    Application.ProcessMessages;
+
+    var Typed := procedure(const AKeys: string)
+      begin
+        for var Key in AKeys do
+          SendMessage(Host.Handle, WM_CHAR, Ord(Key), 0);
+      end;
+
+    Chk.IsTrue(Amount.IsEmpty, 'empty at first');
+    Chk.AreEqual(Int64(0), Amount.Value, 'an empty one reads 0');
+    Chk.AreEqual(Int64(-1), Amount.ValueOr(-1), 'or what the caller says');
+    Chk.IsTrue(Amount.Alignment = taRightJustify, 'at the right');
+
+    Typed('1234');
+    Chk.AreEqual('1,234', Amount.Text, 'a comma as it is typed');
+    Chk.AreEqual(5, Amount.SelStart, 'the caret at the end');
+    Chk.AreEqual(4, Events.Changes, 'OnChange for each key');
+    Typed('567');
+    Chk.AreEqual('1,234,567', Amount.Text);
+    Chk.AreEqual(Int64(1234567), Amount.Value);
+
+    { in the middle: the caret stays after the digit typed }
+    Amount.SelStart := 1;
+    Typed('9');
+    Chk.AreEqual('19,234,567', Amount.Text, 'typed after the first digit');
+    Chk.AreEqual(2, Amount.SelStart, 'the caret after the 9');
+
+    { Backspace at a comma takes the digit before it }
+    Amount.SelStart := 3;
+    SendMessage(Host.Handle, WM_CHAR, 8, 0);
+    Chk.AreEqual('1,234,567', Amount.Text, 'the 9 is gone');
+    Chk.AreEqual(1, Amount.SelStart, 'the caret where the 9 was');
+    { Delete before a comma takes the digit after it }
+    SendMessage(Host.Handle, WM_KEYDOWN, VK_DELETE, 0);
+    Chk.AreEqual('134,567', Amount.Text, 'the 2 is gone');
+    Chk.AreEqual(1, Amount.SelStart, 'the caret has not moved past a digit');
+
+    { letters and a sign that is not allowed are not taken; leading zeros go }
+    Typed('a-');
+    Chk.AreEqual('134,567', Amount.Text, 'only digits');
+    Amount.Clear;
+    Chk.IsTrue(Amount.IsEmpty, 'cleared: empty');
+    Typed('007');
+    Chk.AreEqual('7', Amount.Text, 'no zeros in front');
+
+    { pasted: commas, spaces and what follows the point are dropped }
+    Amount.SelectAll;
+    Amount.InsertText(' 1,234,567.89 KRW');
+    Chk.AreEqual('1,234,567', Amount.Text, 'pasted');
+    Chk.AreEqual(Int64(1234567), Amount.Value);
+
+    { 0 is a value }
+    Amount.Value := 0;
+    Chk.AreEqual('0', Amount.Text);
+    Chk.IsFalse(Amount.IsEmpty, '0 is not empty');
+    Chk.AreEqual(Int64(0), Amount.ValueOr(-1));
+    Amount.Text := '2500000';
+    Chk.AreEqual('2,500,000', Amount.Text, 'a text given is arranged too');
+    Amount.Value := -300;
+    Chk.AreEqual(Int64(300), Amount.Value, 'no negative unless allowed');
+
+    { negative where it is allowed: the key turns the sign }
+    Minus.Value := -1500;
+    Chk.AreEqual('-1,500', Minus.Text);
+    Chk.AreEqual(Int64(-1500), Minus.Value);
+    Minus.SetFocus;
+    Minus.SelStart := Length(Minus.Text);
+    Typed('-');
+    Chk.AreEqual(Int64(1500), Minus.Value, 'turned back');
+    Typed('-0');
+    Chk.AreEqual('-15,000', Minus.Text);
+    Minus.AllowNegative := False;
+    Chk.AreEqual('15,000', Minus.Text, 'the sign goes with the permission');
+    Minus.AllowNegative := True;
+    Minus.Value := -98765;
+
+    { as it looks: a value, a negative one, an empty one with its placeholder }
+    Empty.SetFocus;
+    Host.Repaint;
+    Application.ProcessMessages;
+    var Picture := TPath.Combine(ExtractFilePath(ParamStr(0)), 'amountedit.bmp');
+    Host.SaveScreenshot(Picture);
+    Chk.IsTrue(TFile.Exists(Picture), 'the picture');
+  finally
+    FormatSettings := Before;
+    Host.Free;
+  end;
+end;
+
+{ checks kept by the row's key: they are there again after the rows are loaded anew }
+procedure TControlsTests.Grid_ChecksRememberedByKey;
+
+  procedure Load(AGrid: TGrid; const AKeys: TArray<string>);
+  begin
+    AGrid.RowCount := 0;
+    AGrid.RowCount := Length(AKeys);
+    for var I := 0 to High(AKeys) do
+    begin
+      AGrid.Cells[1, I] := AKeys[I];
+      AGrid.Cells[2, I] := if AKeys[I] = '' then 'Total' else 'Row ' + AKeys[I];
+    end;
+  end;
+
+  function Keys(AGrid: TGrid): string;
+  begin
+    Result := string.Join(' ', AGrid.Columns[0].CheckedKeys);
+  end;
+
+begin
+  var Host := TForm.CreateNew(nil);
+  var Events := autofree TPartsEvents.Create;
+  try
+    Host.Position := poDesigned;
+    Host.SetBounds(-20000, 0, 400, 300);
+    var Grid := TGrid.Create(Host);
+    Grid.Parent := Host;
+    Grid.Align := alClient;
+    for var I := 0 to 2 do
+      Grid.Columns.Add.Width := 80;
+    Grid.Options := Grid.Options + [goReadOnly];
+    var Check := Grid.Columns[0];
+    Check.EditorKind := ekCheckBox;
+    Check.CheckMode := cmAlways;
+    Check.ShowHeaderCheckBox := True;
+    Chk.AreEqual(-1, Check.CheckKeyColumn, 'off unless asked for');
+    Chk.IsFalse(Check.CheckOnSpace, 'off unless asked for');
+    Check.CheckKeyColumn := 1;
+    Check.CheckOnSpace := True;
+    Grid.OnCheckChange := Events.CheckChanged;
+    { the last row is a sum: it has no key }
+    Load(Grid, ['10', '20', '30', '']);
+    Host.Show;
+    Grid.SetFocus;
+    Application.ProcessMessages;
+
+    { Space on any column of the row }
+    Grid.Col := 2;
+    Grid.Row := 1;
+    SendMessage(Host.Handle, WM_CHAR, Ord(' '), 0);
+    Chk.AreEqual('1', Grid.Cells[0, 1], 'checked by Space');
+    Chk.AreEqual('20', Keys(Grid));
+    Chk.AreEqual(1, Events.Checks, 'told once');
+    Chk.AreEqual(0, Events.CheckColumn, 'the check column');
+    Chk.AreEqual(2, Grid.Col, 'the cell stays');
+
+    { the sum row cannot be checked }
+    Sleep(320);
+    Grid.Row := 3;
+    SendMessage(Host.Handle, WM_CHAR, Ord(' '), 0);
+    Chk.AreEqual('0', Grid.Cells[0, 3], 'no key, no check');
+    Chk.AreEqual(1, Events.Checks, 'nothing told');
+
+    { loaded anew, in another order: the check is on the row with its key }
+    Load(Grid, ['30', '10', '20', '']);
+    Chk.AreEqual('0', Grid.Cells[0, 1], 'the row there now was not checked');
+    Chk.AreEqual('1', Grid.Cells[0, 2], 'the checked row, where it is now');
+    Chk.AreEqual('20', Keys(Grid));
+
+    { a list without the row: not among the checked, and back with the row }
+    Load(Grid, ['30', '10', '']);
+    Chk.AreEqual('', Keys(Grid), 'not in the list, not reported');
+    Load(Grid, ['30', '10', '20', '']);
+    Chk.AreEqual('20', Keys(Grid), 'remembered');
+
+    { the header: every row that can be checked, told once }
+    Sleep(320);
+    var Header := MakeLParam(Grid.Left + Grid.CellRect(0, 0).CenterPoint.X, Grid.Top + 10);
+    SendMessage(Host.Handle, WM_LBUTTONDOWN, MK_LBUTTON, Header);
+    SendMessage(Host.Handle, WM_LBUTTONUP, 0, Header);
+    Chk.AreEqual('30 10 20', Keys(Grid), 'all of them, in the rows'' order');
+    Chk.AreEqual('0', Grid.Cells[0, 3], 'but the sum');
+    Chk.AreEqual(2, Events.Checks, 'once for all of them');
+
+    { by code: nothing told }
+    Check.ClearCheckedKeys;
+    Chk.AreEqual('', Keys(Grid), 'cleared');
+    Chk.AreEqual('0', Grid.Cells[0, 0]);
+    Check.SetCheckedKeys(['10', '99']);
+    Chk.AreEqual('10', Keys(Grid), 'the one that is here');
+    Chk.AreEqual('1', Grid.Cells[0, 1]);
+    Chk.IsTrue(Check.KeyChecked['99'], 'the other is remembered');
+    Check.ForgetAbsentCheckedKeys;
+    Chk.IsFalse(Check.KeyChecked['99'], 'until it is forgotten');
+    Chk.IsTrue(Check.KeyChecked['10'], 'the one here stays');
+    Grid.Cells[0, 0] := '1';
+    Chk.AreEqual('30 10', Keys(Grid), 'a cell written is a key kept');
+    Chk.AreEqual(2, Events.Checks, 'code tells nothing');
+  finally
+    Host.Free;
+  end;
+end;
+
+{ a grid's print as a PDF file: no dialog, no printer }
+procedure TControlsTests.Print_SavesAPdfWithoutADialog;
+
+  { how many pages the file says it has (0: not a PDF) }
+  function PagesIn(const AFileName: string): Integer;
+  begin
+    var Text := TEncoding.ANSI.GetString(TFile.ReadAllBytes(AFileName));
+    if Copy(Text, 1, 4) <> '%PDF' then
+      Exit(0);
+    var Place := Pos('/Count ', Text);
+    Result := StrToIntDef(Copy(Text, Place + 7, Pos('/Kids', Text) - Place - 7), -1);
+  end;
+
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    Host.Position := poDesigned;
+    Host.SetBounds(-20000, 0, 600, 400);
+    var Grid := TGrid.Create(Host);
+    Grid.Parent := Host;
+    Grid.Align := alClient;
+    for var I := 0 to 2 do
+    begin
+      Grid.Columns.Add.Width := 120;
+      Grid.Columns[I].Title := 'Column ' + IntToStr(I);
+    end;
+    Grid.RowCount := 120;
+    for var I := 0 to Grid.RowCount - 1 do
+      for var J := 0 to 2 do
+        Grid.Cells[J, I] := Format('%d-%d', [I, J]);
+    Host.Show;
+    Application.ProcessMessages;
+
+    var Folder := ExtractFilePath(ParamStr(0));
+    var Upright := TPath.Combine(Folder, 'grid-upright.pdf');
+    var Lying := TPath.Combine(Folder, 'grid-lying.pdf');
+    var Options := TPrintOptions.Default;
+    Options.Title := 'A grid';
+    var Printed: IPrintable := Grid;
+
+    { A4 upright, then lying: fewer rows a page, so more pages }
+    Chk.IsTrue(SavePrintableToPdf(Printed, Upright, Options, False, 0, 0, 72), 'written');
+    var UprightPages := PagesIn(Upright);
+    Chk.IsTrue(UprightPages >= 2, Format('a PDF of several pages: %d', [UprightPages]));
+    Chk.IsTrue(SavePrintableToPdf(Printed, Lying, Options, True, 0, 0, 72), 'written lying');
+    var LyingPages := PagesIn(Lying);
+    Chk.IsTrue(LyingPages > UprightPages, Format('the paper lies: %d pages against %d', [LyingPages, UprightPages]));
+
+    { some of the pages; a paper of the caller's own; the format by the file's extension }
+    Options.FromPage := 2;
+    Options.ToPage := 2;
+    Chk.AreEqual(1, TPrintExport.SaveToFile(Printed, Upright, Options, 148, 210, 72), 'one file');
+    Chk.AreEqual(1, PagesIn(Upright), 'the page asked for');
+    Chk.AreEqual(0, TPrintExport.SaveToFile(Printed, TPath.Combine(Folder, 'grid.unknown'), Options),
+      'no filter of that name, nothing written');
+  finally
+    Host.Free;
+  end;
+end;
+
+{ OK goes by the form's OnValidate: said why, the field focused, the dialog still open }
+procedure TControlsTests.Dialog_ValidatesBeforeItAccepts;
+begin
+  var Back := TForm.CreateNew(nil);
+  var Events := autofree TPartsEvents.Create;
+  try
+    Back.SetBounds(0, 0, 800, 600);
+    Back.Show;
+    SetActiveWindow(Back.Handle);
+    for var Round := 0 to 1 do
+    begin
+      var Host := TForm.CreateNew(nil);
+      try
+        Host.SetBounds(0, 0, 360, 220);
+        var First := TEdit.Create(Host);
+        First.Parent := Host;
+        First.SetBounds(20, 20, 200, 28);
+        var Name := TEdit.Create(Host);
+        Name.Parent := Host;
+        Name.SetBounds(20, 60, 200, 28);
+        var Footer := TDialogFooter.Create(Host, [dbOK, dbCancel]);
+        Events.Needed := Name;
+        Events.Asked := 0;
+        Host.OnValidate := Events.Validate;
+        Host.ActiveControl := First;
+
+        if Round = 0 then
+        begin
+          var Kept := False;
+          var Marked := '';
+          var Steps := autofree TStepper.Create([
+            procedure
+            begin
+              Footer.BtnOK.Click;
+            end,
+            procedure
+            begin
+              Kept := (Host.ModalResult = 0) and (Events.Asked = 1) and (Host.ActiveControl = Name);
+              Marked := Name.ErrorText;
+              Name.Text := 'a name';
+            end,
+            procedure
+            begin
+              Footer.BtnOK.Click;
+            end,
+            procedure
+            begin
+              Host.ModalResult := mrAbort;
+            end]);
+          Chk.AreEqual(Integer(mrOk), Host.ShowModal, 'accepted once the rule is kept');
+          Chk.IsTrue(Kept, 'refused: open, asked once, the field focused');
+          Chk.AreEqual('A name is needed', Marked, 'the field says why');
+          Chk.AreEqual(2, Events.Asked, 'asked each time');
+        end
+        else
+        begin
+          { Cancel is not asked }
+          var Steps := autofree TStepper.Create([
+            procedure
+            begin
+              Footer.BtnCancel.Click;
+            end,
+            procedure
+            begin
+              Host.ModalResult := mrAbort;
+            end]);
+          Chk.AreEqual(Integer(mrCancel), Host.ShowModal, 'Cancel leaves');
+          Chk.AreEqual(0, Events.Asked, 'without the rules');
+          { and by code, with nothing to close }
+          Chk.IsFalse(Host.ValidateAccept, 'the same rules by a call');
+          Chk.AreEqual(1, Events.Asked);
+        end;
+      finally
+        Host.Free;
+      end;
+    end;
+  finally
+    Back.Free;
   end;
 end;
 

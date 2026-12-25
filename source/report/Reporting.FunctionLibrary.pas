@@ -308,6 +308,9 @@ end;
 
 function TReportLibraryFunction.Evaluate(const AArguments: TArray<Variant>): Variant;
 begin
+  { one that only describes a function: the function itself }
+  if Trim(Expression) = '' then
+    Exit(CallReportFunction(Name, AArguments));
   var Body := TReportExpression.Create(Expression);
   var Scope := TParameterScope.Create(ParameterNames, AArguments);
   try

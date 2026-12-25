@@ -158,7 +158,6 @@ type
     function GetVisible: Boolean;
     procedure SetVisible(AValue: Boolean);
     function GetEnabled: Boolean;
-    procedure SetEnabled(AValue: Boolean);
     procedure SetAlign(AValue: TAlign);
     function GetMouseCapture: Boolean;
     procedure SetMouseCapture(AValue: Boolean);
@@ -228,6 +227,8 @@ type
     procedure Resize; virtual;
     { SetBounds changed the place or the size: a form moves or sizes its window }
     procedure BoundsChanged(AMoved, AResized: Boolean); virtual;
+    { Delphi's: a control overrides it to follow Enabled (EnabledChanged comes after the change) }
+    procedure SetEnabled(AValue: Boolean); virtual;
     { After Enabled / Visible changed. }
     procedure EnabledChanged; virtual;
     procedure VisibleChanged; virtual;
@@ -439,6 +440,9 @@ type
     function OwnsWindow: Boolean;
     { Move the focus to the next (previous) tab stop - inside ModalScope while that is set. }
     procedure FocusNext(ABackwards: Boolean);
+    { No control of this window has the focus any more (the window itself keeps the keyboard: shortcuts work,
+      Tab goes to the first tab stop). }
+    procedure ClearFocus;
     { A dialog shown inside this window (its overlay): Tab goes round inside it only. }
     property ModalScope: TControl read FModalScope write FModalScope;
     { Enter or Esc the focused control left (its KeyDown kept the key): offered to the windows it is in, the
@@ -2057,6 +2061,16 @@ begin
   finally
     Sorted.Free;
   end;
+end;
+
+procedure TWinControl.ClearFocus;
+begin
+  var Old := FFocused;
+  if not Assigned(Old) then
+    Exit;
+  FFocused := nil;
+  Old.FocusMoved(False);
+  Changed;
 end;
 
 procedure TWinControl.FocusNext(ABackwards: Boolean);

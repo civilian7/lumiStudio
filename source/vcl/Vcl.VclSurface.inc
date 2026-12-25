@@ -104,7 +104,6 @@
 {$ENDIF}
     procedure SurfaceCreate;
     procedure SurfaceDestroy;
-    function GetClientRectI: TRect;
     function GetClientWidthI: Integer;
     function GetClientHeightI: Integer;
     procedure SetClientWidthI(AValue: Integer);
@@ -241,7 +240,11 @@
     { True: the class paints in VCL's Paint with GDI on Canvas (a port of a VCL
       control that drew on its own window) - the base paints it through a bitmap }
     function PaintsWithGdi: Boolean; virtual;
-    procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); virtual;
+    procedure ChangeScale(M, D: Integer; isDpiChange: Boolean); overload; virtual;
+    { VCL's two-argument form (a ported control overrides it): the three-argument one calls it }
+    procedure ChangeScale(M, D: Integer); overload; virtual;
+    { VCL: the control's own area (ClientRect reads it; a ported control overrides it) }
+    function GetClientRect: TRect; virtual;
     { the render target while Paint runs (nil otherwise); its transform puts
       the control's top left at 0, 0 }
     property PaintTarget: ID2D1RenderTarget read FPaintTarget;
@@ -304,7 +307,7 @@
   public
     { the helper's, as the class's own: Delphi code reaches them unqualified,
       also in units that do not use Vcl.WinControls }
-    property ClientRect: TRect read GetClientRectI;
+    property ClientRect: TRect read GetClientRect;
     property ClientWidth: Integer read GetClientWidthI write SetClientWidthI;
     property ClientHeight: Integer read GetClientHeightI write SetClientHeightI;
     { VCL: no layout until the matching EnableAlign (nested), then one }
@@ -366,7 +369,7 @@ begin
   FDragCursor := crDrag;
 end;
 
-function CONTROL_SURFACE_CLASS.GetClientRectI: TRect;
+function CONTROL_SURFACE_CLASS.GetClientRect: TRect;
 begin
   Result := Vcl.Base.Controls.TControl(Self).ClientRect;
 end;
@@ -1190,6 +1193,11 @@ begin
 end;
 
 procedure CONTROL_SURFACE_CLASS.ChangeScale(M, D: Integer; isDpiChange: Boolean);
+begin
+  ChangeScale(M, D);
+end;
+
+procedure CONTROL_SURFACE_CLASS.ChangeScale(M, D: Integer);
 begin
 end;
 

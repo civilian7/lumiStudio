@@ -61,6 +61,29 @@ type
   end;
 
   /// <summary>
+  ///   명령 하나의 답을 기다리는 최대 시간을 정할 수 있는 연결의 옵션 인터페이스.
+  ///     베이스 connection 이 구현한다(SQLite 처럼 서버가 없는 엔진은 값만 기억하고 아무것도 하지 않는다).
+  /// </summary>
+  /// <remarks>
+  ///   연결은 열려 있는데 서버가 아무 답도 하지 않는 경우(장비 전원 차단, 방화벽이 조용히 버림)를 위한 것이다 —
+  ///   제한이 없으면 그 연결을 쓰는 호출은 영영 돌아오지 않는다.
+  /// </remarks>
+  IDbCommandTimeout = interface
+    ['{6E0A4C55-2B7B-4E0C-9C1D-5A0D9F1E7B43}']
+    /// <summary>지금의 제한 시간(ms). 0 은 제한 없음.</summary>
+    function GetCommandTimeoutMs: Integer;
+    /// <summary>
+    ///   제한 시간(ms)을 정한다. 0 은 제한 없음. 그 시간 동안 서버가 답하지 않으면 그 명령은 예외로 끝나고
+    ///     연결은 망가진 것으로 표시된다(<see cref="IsBroken"/>).
+    /// </summary>
+    procedure SetCommandTimeoutMs(AValue: Integer);
+    /// <summary>
+    ///   제한 시간을 넘겨 버린 연결인지. True 면 다시 쓰지 않는다 — 풀은 돌려받을 때 닫아 버린다.
+    /// </summary>
+    function IsBroken: Boolean;
+  end;
+
+  /// <summary>
   ///   풀에서 빌린 연결. 마지막 reference 해제 시 자동 반납.
   ///     **단일 스레드 점유 가정** — lease 를 여러 스레드가 동시에 쓰면 Connection race.
   /// </summary>
@@ -159,6 +182,26 @@ type
     /// </summary>
     ValidateOnAcquire: Boolean;
     /// <summary>
+    ///   명령 하나의 답을 기다리는 최대 시간(ms). 0=제한 없음(기본).
+    /// </summary>
+    /// <remarks>
+    ///   <para>연결은 열려 있는데 서버가 답하지 않으면(장비 전원 차단, 방화벽이 조용히 버림) 그 연결을 쓰는 호출이
+    ///   영영 돌아오지 않아 풀의 연결이 하나씩 잡혀 나간다. 이 값을 정하면 그 시간 동안 서버에서 아무것도 오지
+    ///   않을 때 명령이 예외로 끝나고, 그 연결은 <b>망가진 것으로 표시되어 돌려받을 때 버려진다</b>(다시 빌려주지
+    ///   않는다).</para>
+    ///   <para>주의: <b>오래 걸리는 정상 쿼리도 끊긴다</b> — 서버가 첫 답을 보내기까지 이 시간보다 오래 걸리는
+    ///   문장이 있으면 그보다 크게 잡는다. 0(기본)이면 지금까지처럼 끝없이 기다린다.</para>
+    ///   <para>풀이 연결을 만들 때 연결마다 건다. SQLite 는 해당이 없어 무시한다.</para>
+    /// </remarks>
+    CommandTimeoutMs: Integer;
+    /// <summary>
+    ///   <see cref="ValidateOnAcquire"/> 의 Ping 이 답을 기다리는 최대 시간(ms). 기본 5000, 0=제한 없음.
+    /// </summary>
+    /// <remarks>
+    ///   <see cref="CommandTimeoutMs"/> 가 이보다 작으면 그 값을 쓴다. 넘기면 그 연결은 버리고 다른 연결을 준다.
+    /// </remarks>
+    PingTimeoutMs: Integer;
+    /// <summary>
     ///   풀 destructor 가 lease 회수를 대기할 최대 시간(ms). 0=대기 안 함.
     ///     초과 시 lease.FPool=nil 로 떼어내고 강제 진행.
     /// </summary>
@@ -241,6 +284,7 @@ type
     function  TryTakeIdleLocked(out AItem: TPoolItem): Boolean;
     function  ValidateOrDiscard(var AItem: TPoolItem): Boolean;
     procedure ResetItem(const AItem: TPoolItem);
+    function  PingWithin(const AConnection: IDatabaseConnection; const APoolable: IDbPoolable): Boolean;
     procedure ReturnLease(ALease: TObject);
   public
     constructor Create(const AURI, ADialect, APassword: string; AFactory: IDatabaseProviderFactory; const AConfig: TConnectionPoolConfig);
@@ -387,7 +431,12 @@ begin
   Result.IdleTimeoutMs := 300000;   // 5 분
   Result.AcquireTimeoutMs := 30000; // 30 초
   Result.ValidateOnAcquire := False;
+  Result.CommandTimeoutMs := 0;     // 제한 없음
+  Result.PingTimeoutMs := 5000;     // 5 초
   Result.DestroyWaitMs := 5000;     // 5 초 — outstanding lease 회수 대기 한도
+  Result.InitSQL := nil;
+  Result.PoolerMode := pmDirect;
+  Result.OnAcquired := nil;
 end;
 {$ENDREGION}
 
@@ -413,6 +462,12 @@ begin
 
   if AConfig.InitialSize > AConfig.MaxTotal then
     raise EConnectionPoolError.Create('InitialSize > MaxTotal');
+
+  if AConfig.CommandTimeoutMs < 0 then
+    raise EConnectionPoolError.Create('CommandTimeoutMs must be >= 0');
+
+  if AConfig.PingTimeoutMs < 0 then
+    raise EConnectionPoolError.Create('PingTimeoutMs must be >= 0');
 
   FURI := AURI;
   FDialect := ADialect;
@@ -578,6 +633,33 @@ begin
     raise EConnectionPoolError.Create('Provider has nil connection');
 
   Result.IdleStartTicks := 0;
+
+  // 명령 제한 시간 — InitSQL 보다 먼저 건다(InitSQL 도 답 없는 서버에 걸릴 수 있다).
+  //   걸지 못하면(예: Oracle 클라이언트 18c 미만) 제한 없이 쓰게 두지 않고 연결을 버린다.
+  if FConfig.CommandTimeoutMs > 0 then
+  begin
+    var LLimit: IDbCommandTimeout;
+    if Supports(Result.Connection, IDbCommandTimeout, LLimit) then
+    begin
+      try
+        LLimit.SetCommandTimeoutMs(FConfig.CommandTimeoutMs);
+      except
+        on E: Exception do
+        begin
+          LLimit := nil;
+          Result.Connection := nil;
+          try
+            Result.Provider.Close;
+          except
+          end;
+
+          Result.Provider := nil;
+          raise EConnectionPoolError.CreateFmt('CommandTimeoutMs could not be applied: %s', [E.Message]);
+        end;
+      end;
+    end;
+  end;
+
   // InitSQL 실행 — 실패 시 connection 정리 후 예외 propagate
   for var I := 0 to High(FConfig.InitSQL) do
   begin
@@ -682,9 +764,54 @@ end;
 procedure TConnectionPool.ResetItem(const AItem: TPoolItem);
 var
   LPoolable: IDbPoolable;
+  LLimit: IDbCommandTimeout;
 begin
+  // 주의: 제한 시간을 넘긴 연결은 서버가 답하지 않는다 — 롤백도 보내지 않고 버린다(예외 → ReturnLease 가 폐기).
+  if Supports(AItem.Connection, IDbCommandTimeout, LLimit) and LLimit.IsBroken then
+    raise EConnectionPoolError.Create('The connection got no answer within its command timeout; it is not reused');
+
   if Supports(AItem.Connection, IDbPoolable, LPoolable) then
     LPoolable.ResetForReuse;
+
+  // 빌려 간 쪽이 제한 시간을 바꿨으면(TDatabase.CommandTimeoutMs) 풀의 값으로 되돌린다.
+  if (LLimit <> nil) and (LLimit.GetCommandTimeoutMs <> FConfig.CommandTimeoutMs) then
+    LLimit.SetCommandTimeoutMs(FConfig.CommandTimeoutMs);
+end;
+
+/// <summary>
+///   Ping 을 <c>PingTimeoutMs</c> 안에서 한다(연결의 제한 시간이 더 짧으면 그 값). 끝나면 제한 시간을 되돌린다.
+/// </summary>
+/// <remarks>
+///   주의: 제한을 걸지 못하는 연결(옵션 인터페이스 없음, 옛 Oracle 클라이언트)은 제한 없이 Ping 한다 —
+///   지금까지의 동작이다.
+/// </remarks>
+function TConnectionPool.PingWithin(const AConnection: IDatabaseConnection; const APoolable: IDbPoolable): Boolean;
+var
+  LLimit: IDbCommandTimeout;
+begin
+  if (FConfig.PingTimeoutMs <= 0) or not Supports(AConnection, IDbCommandTimeout, LLimit) then
+    Exit(APoolable.Ping);
+
+  var LSaved := LLimit.GetCommandTimeoutMs;
+  var LPingLimit := FConfig.PingTimeoutMs;
+  if (LSaved > 0) and (LSaved < LPingLimit) then
+    LPingLimit := LSaved;
+
+  var LChanged := False;
+  if LPingLimit <> LSaved then
+  begin
+    try
+      LLimit.SetCommandTimeoutMs(LPingLimit);
+      LChanged := True;
+    except
+      // 제한을 걸 수 없는 연결 — 제한 없이 확인한다.
+    end;
+  end;
+
+  Result := APoolable.Ping and not LLimit.IsBroken;
+
+  if Result and LChanged then
+    LLimit.SetCommandTimeoutMs(LSaved);
 end;
 
 function TConnectionPool.ValidateOrDiscard(var AItem: TPoolItem): Boolean;
@@ -702,7 +829,7 @@ begin
     Exit;
 
   try
-    Result := LPoolable.Ping;
+    Result := PingWithin(AItem.Connection, LPoolable);
   except
     Result := False;
   end;

@@ -1,0 +1,16 @@
+﻿program BodyBeginTest;
+
+{ The HTTP server's point between the headers and the body (DoOnBodyBegin): a request refused there is answered
+  without its body being received. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  BodyBeginTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.

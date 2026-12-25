@@ -297,6 +297,8 @@ type
     FOnNodeMoved: TTreeNodeEvent;
     FExpandBtn: TImageButton;
     FExpandGlyphKind: TExpandGlyphKind;
+    FExpandMenu: Boolean;
+    FExpandMenuOwn: TComponent;
     /// <summary>노드 아무 자리나 눌러도 펼침이 뒤집히는가(<see cref="ToggleOnNodeClick"/>).</summary>
     FToggleOnNodeClick: Boolean;
     FIconTogglesExpand: Boolean;
@@ -553,6 +555,7 @@ type
     procedure DoNodeDrop(ADragNode: TTreeNode; ADropIndex: Integer); virtual;
     procedure DoNodeExpand(ANode: TTreeNode); virtual;
     procedure DoNodeSelect(ANode: TTreeNode); virtual;
+    procedure DoContextPopup(AMousePos: TPoint; var AHandled: Boolean); override;
     /// <summary>다중 선택 집합이 바뀐 뒤 발생 — <see cref="OnSelectionChange"/> 를 낸다.</summary>
     procedure DoSelectionChange; virtual;
     function GetDisplayNodes: TList<TTreeNode>;
@@ -750,6 +753,16 @@ type
     ///   Vcl.NavView/Vcl.TreeList/Vcl.ContentPanel 에는 번지지 않는다.
     /// </remarks>
     property ExpandGlyphKind: TExpandGlyphKind read FExpandGlyphKind write SetExpandGlyphKind default egkRoundRectSign;
+    /// <summary>
+    ///   오른쪽 단추 메뉴에 「펼치기/접기」·「모두 펼치기」·「모두 접기」를 넣는다. 기본 True.
+    /// </summary>
+    /// <remarks>
+    ///   <c>PopupMenu</c> 가 없으면 이 항목들만으로 메뉴가 뜨고, <c>PopupMenu</c>(<c>TPopupMenu</c>)가 있으면 그 메뉴의
+    ///   끝에 구분선과 함께 덧붙는다 — 앱의 항목이 먼저, 트리의 항목이 뒤. 자식을 가진 노드가 하나도 없으면
+    ///   넣지 않는다. <c>OnContextPopup</c> 에서 <c>Handled</c> 를 True 로 하면 아무것도 뜨지 않는다.
+    ///   <c>PopupMenu</c> 가 없을 때, 부모 쪽(패널·폼)에 <c>PopupMenu</c> 나 <c>OnContextPopup</c> 이 있으면 그쪽에 맡긴다.
+    /// </remarks>
+    property ExpandMenu: Boolean read FExpandMenu write FExpandMenu default True;
     /// <summary>
     ///   펼치기/접기 토글 한 변의 크기(96DPI 논리 px). 0(기본)이면 컨트롤 기본값을 씁니다.
     ///   현재 DPI 배율은 렌더 시점에 자동으로 적용되므로 여기에는 96DPI 기준값을 넣습니다.
@@ -1172,6 +1185,7 @@ type
     property Color;
     property DefaultLeafIcon;
     property ExpandGlyphKind;
+    property ExpandMenu;
     property ExpandGlyphSize;
     property ExpandGlyphGap;
     property ExpandGlyphMargin;
@@ -1221,6 +1235,7 @@ uses
   Vcl.Style,
   Vcl.UIAutomation,   { UIA_SelectionItem_ElementSelectedEventId }
   Vcl.Svg,
+  Vcl.Bar,            { TPopupMenu — 펼치기/접기 기본 메뉴 }
   Vcl.ControlEvents;
 {$ENDREGION}
 
@@ -1752,6 +1767,7 @@ begin
   FShowExpandCollapse := True;
   { 기본 [+]/[−] 박스 스타일 — published default 와 일치. }
   FExpandGlyphKind := egkRoundRectSign;
+  FExpandMenu := True;
 
   { 주의: 기본은 행 아무 데나 눌러도 펼쳐진다(ToggleOnNodeClick 주석). }
   FToggleOnNodeClick := True;
@@ -1770,6 +1786,7 @@ end;
 
 destructor TCustomTreeView.Destroy;
 begin
+  FreeAndNil(FExpandMenuOwn);
   FDragNode := nil;  // FFlatNodes 원소 약참조 — dangling 방지
   FOutNode := nil;
 
@@ -2968,6 +2985,157 @@ begin
   SetFilterText(AText);
   if Assigned(FOnSearch) then
     FOnSearch(Self, AText);
+end;
+
+const
+  EXPAND_MENU_PREFIX = 'TreeExpandMenu';
+
+procedure TCustomTreeView.DoContextPopup(AMousePos: TPoint; var AHandled: Boolean);
+
+  function AnyParentNode: Boolean;
+  begin
+    var LNodes := GetDisplayNodes;
+
+    for var I := 0 to LNodes.Count - 1 do
+    begin
+      if GetNodeHasChildren(LNodes[I]) then
+      begin
+        Exit(True);
+      end;
+    end;
+
+    Result := False;
+  end;
+
+  { 지난번에 넣은 것을 걷고 지금 상태로 다시 넣는다 — 앱의 메뉴에 덧붙이므로 우리 것만 이름으로 가린다 }
+  procedure Refill(AMenu: TPopupMenu);
+  begin
+    for var I := AMenu.Items.Count - 1 downto 0 do
+    begin
+      if AMenu.Items[I].Name.StartsWith(EXPAND_MENU_PREFIX) then
+      begin
+        AMenu.Items.Delete(I);
+      end;
+    end;
+
+    if not AnyParentNode then
+    begin
+      Exit;
+    end;
+
+    if AMenu.Items.Count > 0 then
+    begin
+      AMenu.AddSeparator.Name := EXPAND_MENU_PREFIX + 'Line';
+    end;
+
+    { 누른 자리의 노드 — 자식이 있으면 그 노드만 펼치거나 접는 항목 }
+    var LNodes := GetDisplayNodes;
+    var LRow := -1;
+
+    if (AMousePos.X <> -1) or (AMousePos.Y <> -1) then
+    begin
+      LRow := GetNodeAt(AMousePos.Y);
+    end;
+
+    if (LRow >= 0) and (LRow < LNodes.Count) and GetNodeHasChildren(LNodes[LRow]) then
+    begin
+      var LNode := LNodes[LRow];
+      var LCaption := if LNode.Expanded then SLangDef('tree.collapse', '접기') else SLangDef('tree.expand', '펼치기');
+
+      AMenu.AddItem(LCaption,
+        procedure(ASender: TObject)
+        begin
+          LNode.Expanded := not LNode.Expanded;
+        end).Name := EXPAND_MENU_PREFIX + 'Node';
+    end;
+
+    AMenu.AddItem(SLangDef('tree.expand_all', '모두 펼치기'),
+      procedure(ASender: TObject)
+      begin
+        ExpandAll;
+      end).Name := EXPAND_MENU_PREFIX + 'All';
+
+    AMenu.AddItem(SLangDef('tree.collapse_all', '모두 접기'),
+      procedure(ASender: TObject)
+      begin
+        CollapseAll;
+      end).Name := EXPAND_MENU_PREFIX + 'None';
+  end;
+
+  { 주의: 위쪽 컨트롤이 문맥 메뉴를 맡고 있으면 나서지 않는다 — 문맥 메뉴는 처리하지 않은 컨트롤에서 부모로
+    올라가는 것이 관례라, 패널이나 폼이 제 메뉴를 띄우는 앱(IDE 의 도킹 패널)에서 트리가 먼저 띄우면 그 메뉴가
+    가려진다. 그런 앱은 제 메뉴에 펼치기 항목을 직접 넣거나 트리의 PopupMenu 를 쓴다. }
+  function AncestorHasMenu: Boolean;
+  begin
+    var LParent := Parent;
+
+    while LParent <> nil do
+    begin
+      if LParent is TCustomWinControl then
+      begin
+        if (TCustomWinControl(LParent).PopupMenu <> nil) or Assigned(TCustomWinControl(LParent).OnContextPopup) then
+        begin
+          Exit(True);
+        end;
+      end
+      else
+      if LParent is TCustomWinForm then
+      begin
+        if Assigned(TCustomWinForm(LParent).OnContextPopup) then
+        begin
+          Exit(True);
+        end;
+      end;
+
+      LParent := LParent.Parent;
+    end;
+
+    Result := False;
+  end;
+
+begin
+  var LOwnMenu: TPopupMenu := nil;
+
+  if not (csDesigning in ComponentState) then
+  begin
+    if PopupMenu is TPopupMenu then
+    begin
+      { 앱의 메뉴: 켜져 있으면 덧붙이고, 꺼져 있으면 전에 넣은 것을 걷는다 }
+      if FExpandMenu then
+      begin
+        Refill(TPopupMenu(PopupMenu));
+      end
+      else
+      begin
+        for var I := TPopupMenu(PopupMenu).Items.Count - 1 downto 0 do
+        begin
+          if TPopupMenu(PopupMenu).Items[I].Name.StartsWith(EXPAND_MENU_PREFIX) then
+          begin
+            TPopupMenu(PopupMenu).Items.Delete(I);
+          end;
+        end;
+      end;
+    end
+    else
+    if (PopupMenu = nil) and FExpandMenu and not AncestorHasMenu then
+    begin
+      if FExpandMenuOwn = nil then
+      begin
+        FExpandMenuOwn := TPopupMenu.Create(nil);
+      end;
+
+      LOwnMenu := TPopupMenu(FExpandMenuOwn);
+      Refill(LOwnMenu);
+    end;
+  end;
+
+  { OnContextPopup, 그리고 PopupMenu 가 있으면 그것 }
+  inherited DoContextPopup(AMousePos, AHandled);
+
+  if not AHandled and (LOwnMenu <> nil) and (LOwnMenu.Items.Count > 0) then
+  begin
+    AHandled := PopupContextMenu(Self, LOwnMenu, AMousePos);
+  end;
 end;
 
 procedure TCustomTreeView.FullExpand;

@@ -62,6 +62,16 @@ type
   TCaptionSettingsSections = set of TCaptionSettingsSection;
 
   /// <summary>
+  ///   폼이 <b>받아들여지며 닫히기 직전</b>(확인·예)에 묻는 검증 — <see cref="TCustomForm.OnValidate"/>.
+  /// </summary>
+  /// <param name="Sender">닫히려는 폼.</param>
+  /// <param name="AError">어긋난 까닭. 채우면 폼이 닫히지 않고 이 글을 보여 준다.</param>
+  /// <param name="AFocus">
+  ///   고쳐야 할 칸. 주면 그 칸에 오류 테두리와 말풍선을 세우고 포커스를 준다. <c>nil</c> 이면 경고 상자로 알린다.
+  /// </param>
+  TFormValidateEvent = procedure(Sender: TObject; var AError: string; var AFocus: TWinControl) of object;
+
+  /// <summary>
   ///   프레임리스 커스텀 폼 베이스. DWM 통합, 테마를 제공합니다.
   ///   캡션바/frameless 인프라는 TFramelessForm 이 담당합니다.
   ///   직접 인스턴스화하지 말고 TForm 또는 TDialog를 사용하세요.
@@ -114,6 +124,7 @@ type
 
     FOnCaptionLanguage: TProc<string>;
     FOnCaptionSettings: TNotifyEvent;
+    FOnValidate: TFormValidateEvent;
 
     function  GetActiveSCControl: TCustomControl;
     procedure HostButtonClick(Sender: TObject; AItem: TCaptionButtonItem);
@@ -185,6 +196,14 @@ type
     /// </summary>
     procedure DoStartUp; virtual;
     procedure DoShow; override;
+    /// <summary><see cref="OnValidate"/> 를 냅니다. 이벤트 없이 제 규칙을 두는 파생이 재정의합니다.</summary>
+    procedure DoValidate(var AError: string; var AFocus: TWinControl); virtual;
+    /// <summary>모달 폼이 확인·예로 닫히기 전에 <see cref="ValidateAccept"/> 를 스스로 부를지.</summary>
+    /// <remarks>
+    ///   기본은 <see cref="OnValidate"/> 가 걸렸을 때만이다 — 걸지 않은 기존 화면은 종전 그대로 닫힌다.
+    ///   <see cref="DoValidate"/> 를 재정의한 파생은 이것도 True 로 재정의한다.
+    /// </remarks>
+    function  ValidatesOnAccept: Boolean; virtual;
     /// <summary>
     ///   ILinkable.LinkExecute — 수신한 링크를 등록된 명령 핸들러로 분배합니다.
     ///   오버라이드 시 inherited 를 호출하세요.
@@ -413,6 +432,18 @@ type
     /// </remarks>
     /// <returns>전부 통과면 True.</returns>
     function  ValidateInputs: Boolean;
+    /// <summary>
+    ///   받아들이기 전의 검증 전부 — <see cref="ValidateInputs"/>(칸에 선언한 규칙) 다음에
+    ///   <see cref="OnValidate"/>(화면 전체의 규칙)를 묻습니다.
+    /// </summary>
+    /// <returns>닫아도 되면 True. False 면 까닭을 이미 보여 주고 그 칸에 포커스를 둔 뒤입니다.</returns>
+    /// <remarks>
+    ///   모달로 뜬 폼은 <b>확인·예로 닫히기 직전에 스스로</b> 이것을 부릅니다(<see cref="ValidatesOnAccept"/>) —
+    ///   단추마다 처리기를 달 필요가 없습니다. 닫지 않고 저장만 하는 단추(적용)에서는 직접 부릅니다.
+    /// </remarks>
+    function  ValidateAccept: Boolean; virtual;
+    /// <summary>모달 폼이 끝나기 전에 한 번 묻는 자리 — 확인·예면 <see cref="ValidateAccept"/> 가 먼저입니다.</summary>
+    function  ModalCloseQuery: Boolean; override;
 
     /// <summary>
     ///   <c>IVoiceTarget</c> — 이 화면을 소리로 설명할 글.
@@ -548,6 +579,19 @@ type
     property OnCaptionSettings: TNotifyEvent read FOnCaptionSettings write FOnCaptionSettings;
   published
     /// <summary>
+    ///   폼이 <b>확인·예로 닫히기 직전</b>에 불립니다. <c>AError</c> 를 채우면 닫히지 않고, 그 글을 <c>AFocus</c> 칸의
+    ///   말풍선으로(칸이 없으면 경고 상자로) 보여 준 뒤 그 칸에 포커스를 둡니다.
+    /// </summary>
+    /// <remarks>
+    ///   칸 하나의 규칙(<c>Required</c>·<c>Rule</c>·칸의 <c>OnValidate</c>)이 먼저 평가되고, 모두 통과했을 때만
+    ///   불립니다 — 여기에는 칸 둘을 견주거나 저장을 시도해 보는 것처럼 <b>화면 전체</b>의 규칙을 둡니다.
+    ///   <para>주의: 걸어 두면 <see cref="TDialogFooter"/> 의 확인 단추, 기본 단추의 Enter, 코드의
+    ///   <c>ModalResult := mrOk</c> 가 <b>모두</b> 이 검증을 지난다. 취소·닫기(X)·Esc 는 묻지 않는다.</para>
+    ///   <para>주의: 모달이 아닌 창은 닫히는 것이 「받아들임」이 아니므로 묻지 않는다 —
+    ///   <see cref="ValidateAccept"/> 를 저장 단추에서 직접 부른다.</para>
+    /// </remarks>
+    property OnValidate: TFormValidateEvent read FOnValidate write FOnValidate;
+    /// <summary>
     ///   UI 자동화(UIA)에서 이 창을 지목할 안정적 식별자. UIA AutomationId 속성으로 그대로
     ///   노출되어 <c>findWindow({ automationId: '...' })</c> 셀렉터의 대상이 된다.
     ///   <b>비워 두면 컴포넌트 <c>Name</c>(예: <c>frmLogin</c>)이 자동으로 쓰인다</b> — 따라서 대부분의
@@ -613,6 +657,7 @@ type
   private
     FCaptionBar: TCaptionBar;
     FResizeBorder: Integer;
+    FWindowInactive: Boolean;
 
     /// <summary>크기를 바꿀 수 있는 창인가 — 그런 창만 좌·우·아래에 보이지 않는 크기 조절 테두리를 둔다(WMNCCalcSize).</summary>
     function  IsSizableFrame: Boolean;
@@ -621,6 +666,14 @@ type
     procedure WMActivate(var AMessage: TWMActivate); message WM_ACTIVATE;
     procedure WMNCActivate(var AMessage: TWMNCActivate); message WM_NCACTIVATE;
     procedure WMNCCalcSize(var AMessage: TWMNCCalcSize); message WM_NCCALCSIZE;
+  protected
+    /// <summary>
+    ///   창 테두리 색 — Windows 처럼 입력을 받는 창과 아닌 창이 다르다. 활성: 테마 토큰
+    ///   <c>window.border.active</c>(없으면 <c>border.strong</c>), 비활성: <c>window.border.inactive</c>(없으면
+    ///   <c>border.subtle</c>). 캡션바는 <c>caption.bg.inactive</c>·<c>caption.fg.inactive</c> 를 쓴다.
+    /// </summary>
+    function DwmBorderColor: TColor; override;
+  private
     procedure WMNCHitTest(var AMessage: TWMNCHitTest); message WM_NCHITTEST;
     procedure WMSize(var AMessage: TWMSize); message WM_SIZE;
   protected
@@ -1325,6 +1378,52 @@ end;
 function TCustomForm.ValidateInputs: Boolean;
 begin
   Result := ValidateInputsIn(Self, Validator);
+end;
+
+procedure TCustomForm.DoValidate(var AError: string; var AFocus: TWinControl);
+begin
+  if Assigned(FOnValidate) then
+  begin
+    FOnValidate(Self, AError, AFocus);
+  end;
+end;
+
+function TCustomForm.ValidatesOnAccept: Boolean;
+begin
+  Result := Assigned(FOnValidate);
+end;
+
+function TCustomForm.ValidateAccept: Boolean;
+begin
+  if not ValidateInputs then
+  begin
+    Exit(False);
+  end;
+
+  var LError := '';
+  var LFocus: TWinControl := nil;
+  DoValidate(LError, LFocus);
+  if LError = '' then
+  begin
+    Exit(True);
+  end;
+
+  { 칸의 규칙과 같은 길로 보인다 — 오류 테두리·말풍선·포커스가 한 벌이고, 칸이 없으면 경고 상자다. }
+  Validator.AddFront(LError, LFocus);
+  Result := Validator.Execute(Self);
+end;
+
+function TCustomForm.ModalCloseQuery: Boolean;
+begin
+  { 주의: 받아들이는 결과로 끝날 때만 묻는다 — 취소·닫기(X)·Esc 는 검증에 걸려 창에 갇히면 안 된다.
+    주의: 검증이 먼저다 — OnCloseQuery 는 「닫아도 되는가」를 묻는 자리라, 고칠 것이 남은 화면에서 물으면
+    (저장할까요?) 답하고 나서 닫히지 않는다. }
+  if (ModalResult in [mrOk, mrYes]) and ValidatesOnAccept and not ValidateAccept then
+  begin
+    Exit(False);
+  end;
+
+  Result := inherited ModalCloseQuery;
 end;
 
 constructor TCustomForm.CreateNew(AOwner: TComponent; Dummy: Integer);
@@ -3040,6 +3139,23 @@ begin
       Exit;
     FCaptionBar.Active := AMessage.Active <> WA_INACTIVE;
   end;
+
+  { 테두리도 따라간다 — 캡션만 바뀌면 캡션이 가려진 창은 어느 쪽이 활성인지 알 수 없다 }
+  var LInactive := (AMessage.Active = WA_INACTIVE)
+    and not (HasActivePopup or HasActivePopupControl or HasActiveModalDialog);
+  if LInactive <> FWindowInactive then
+  begin
+    FWindowInactive := LInactive;
+    ApplyDwmTheme;
+  end;
+end;
+
+function TFramelessForm.DwmBorderColor: TColor;
+begin
+  if FWindowInactive then
+    Result := ThemeColorOr('window.border.inactive', Theme('border.subtle'))
+  else
+    Result := ThemeColorOr('window.border.active', Theme('border.strong'));
 end;
 
 procedure TFramelessForm.WMNCActivate(var AMessage: TWMNCActivate);
@@ -3114,7 +3230,14 @@ begin
     LY := AMessage.YPos - LWinRect.Top;
     if LY < FResizeBorder + CaptionBarHeight then
     begin
-      AMessage.Result := HTCAPTION;
+      { 주의: <b>캡션바가 보이면 그 띠는 클라이언트다.</b> 캡션바는 창 없는 컨트롤이라 여기서 HTCAPTION 을 내면
+        마우스가 캡션바에 가지 않는다 — 최소화·최대화·닫기와 앱이 더한 단추가 눌리지 않고 어디를 눌러도 창이 끌렸다.
+        끌기와 두 번 누르기는 캡션바가 직접 한다(TCaptionBar.MouseDown). 제 창을 가진 컨트롤이던 때에는
+        그 창이 판정을 가져가 이 줄에 오지 않았다. }
+      if CaptionBar.Visible then
+        AMessage.Result := HTCLIENT
+      else
+        AMessage.Result := HTCAPTION;
       Exit;
     end;
   end;

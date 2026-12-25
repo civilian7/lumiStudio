@@ -20,6 +20,7 @@ uses
   Stock.Types,
   Stock.Bars,
   Stock.Periods,
+  Stock.Levels,
   Stock.Realtime,
   Stock.Csv,
   Stock.Map,
@@ -75,6 +76,10 @@ type
     procedure TheDayAsOneBar;
     procedure OrdersBesideTheDaysBar;
     procedure BarsThatStandOut;
+    procedure LevelsThePriceKeepsComingBackTo;
+    procedure TrendLinesNotYetBroken;
+    procedure TheHoursOfTheMarket;
+    procedure TheChangeAndTheBarUnderTheMouse;
     procedure DrawnWithTheMouse;
     procedure KeysAndSplitter;
     procedure ATickGrowsTheLastBar;
@@ -859,6 +864,256 @@ begin
 
   FScene.ClearCompares;
   AssertEquals('gone', 0, Length(FScene.Compares));
+end;
+
+procedure TStockChartTests.TheChangeAndTheBarUnderTheMouse;
+begin
+  // bars of a day: against the bar before
+  FScene.ShowLast(60);
+  Draw;
+  var LCount := FScene.Shown.Count;
+  AssertEquals('the close before', FScene.Shown[LCount - 2].Close, FScene.LastBase, 0);
+
+  // minutes of two days: against the last close of the day before, not the minute before
+  var LBars := Sample(90, True);
+  for var I := 60 to 89 do
+  begin
+    LBars[I].Time := LBars[I].Time + 1000000;
+  end;
+
+  FScene.Bars.SetData(LBars);
+  FScene.ShowLast(40);
+  FScene.ShowLastChange := True;
+  FScene.ShowBarTip := True;
+  var LPlain := Length(Draw);
+  AssertEquals('the day before', LBars[59].Close, FScene.LastBase, 0);
+  FScene.ShowLastChange := False;
+  AssertTrue('the box is drawn', LPlain > Length(Draw));
+
+  // the bar under the mouse: on it, not above it, not in another pane
+  var LMap := FScene.Panes[0].Map;
+  var LIndex := 80;
+  var LCross: TStockCross;
+  LCross.IsOn := True;
+  LCross.X := LMap.X(LIndex);
+  LCross.Y := (LMap.Y(LBars[LIndex].High) + LMap.Y(LBars[LIndex].Low)) / 2;
+  FScene.Cross := LCross;
+  AssertEquals('on the bar', LIndex, FScene.BarUnderCross);
+  var LWithTip := Length(Draw);
+  FScene.ShowBarTip := False;
+  AssertTrue('the tip is drawn', LWithTip > Length(Draw));
+  FScene.ShowBarTip := True;
+
+  LCross.Y := LMap.Y(LBars[LIndex].High) - 30;
+  FScene.Cross := LCross;
+  AssertEquals('above the bar', -1, FScene.BarUnderCross);
+  LCross.Y := FScene.Panes[1].Map.Plot.Top + 10;
+  FScene.Cross := LCross;
+  AssertEquals('in the volume', -1, FScene.BarUnderCross);
+  LCross.IsOn := False;
+  FScene.Cross := LCross;
+  AssertEquals('no cross', -1, FScene.BarUnderCross);
+
+  // both are kept with the settings
+  FScene.ShowLastChange := True;
+  var LKept := FScene.ToJson;
+  FScene.ShowLastChange := False;
+  FScene.ShowBarTip := False;
+  FScene.LoadJson(LKept);
+  AssertTrue('kept', FScene.ShowLastChange and FScene.ShowBarTip);
+end;
+
+procedure TStockChartTests.TheHoursOfTheMarket;
+
+  function Minute(ADay, AHour, AMinute: Integer; AClose: Double): TStockBar;
+  begin
+    Result := TStockBar.Make(Int64(20250300 + ADay) * 1000000 + AHour * 10000 + AMinute * 100, AClose, AClose + 1, AClose - 1, AClose, 5);
+  end;
+
+begin
+  var LKorea := TStockSession.Korea;
+  AssertFalse('before the open', LKorea.Holds(20250303085900));
+  AssertTrue('the open', LKorea.Holds(20250303090000));
+  AssertTrue('the last minute', LKorea.Holds(20250303152900));
+  AssertTrue('the closing auction', LKorea.Holds(20250303153000) and LKorea.Folds(20250303153000));
+  AssertFalse('after it', LKorea.Holds(20250303153100));
+  AssertTrue('no hours given: always', TStockSession.None.Holds(20250303030000));
+
+  // two days: before the open, the session, the closing auction, after hours
+  var LBars: TStockBarArray := [
+    Minute(3, 8, 30, 100), Minute(3, 9, 0, 101), Minute(3, 15, 29, 105), Minute(3, 15, 30, 106), Minute(3, 16, 10, 109),
+    Minute(4, 8, 30, 110), Minute(4, 9, 0, 111), Minute(4, 9, 1, 112)];
+
+  // only the session is left, and the auction has gone into the last bar of the day
+  var LKept := TStockPeriods.InSession(LBars, LKorea);
+  AssertEquals('four bars', 4, Length(LKept));
+  AssertEquals('the last of the first day', Int64(20250303152900), LKept[1].Time);
+  AssertEquals('closes at the auction', 106, LKept[1].Close, 0);
+  AssertEquals('with its volume', 10, LKept[1].Volume, 0);
+  AssertEquals('nothing changes without hours', 8, Length(TStockPeriods.InSession(LBars, TStockSession.None)));
+
+  // the change is against the bar before the day without hours, against the session's close with them
+  FScene.Bars.SetData(LBars);
+  FScene.ShowLast(Length(LBars));
+  Draw;
+  AssertEquals('the bar before the day', 109, FScene.LastBase, 0);
+  FScene.Session := LKorea;
+  AssertEquals('the close of the session', 106, FScene.LastBase, 0);
+
+  // the shade and the lines are drawn when asked for
+  var LPlain := Length(Draw);
+  FScene.ShowSessionShade := True;
+  var LShaded := Length(Draw);
+  AssertTrue('shaded', LShaded > LPlain);
+  FScene.ShowSessionPrices := True;
+  AssertTrue('lines', Length(Draw) > LShaded);
+  FScene.Session := TStockSession.None;
+  AssertEquals('nothing without hours', LPlain, Length(Draw));
+
+  // trades: the auction goes into the last bar of the session; outside the hours they can be left out
+  var LForm := TForm.CreateNew(nil);
+  try
+    var LChart := NewChart(LForm);
+    LChart.Session := LKorea;
+    LChart.Bars.SetData([Minute(3, 15, 27, 100), Minute(3, 15, 28, 101), Minute(3, 15, 29, 102)]);
+    AssertTrue('the auction', LChart.AddTick(EncodeDate(2025, 3, 3) + EncodeTime(15, 30, 10, 0), 104, 9) = strUpdated);
+    AssertEquals('no new bar', 3, LChart.Bars.Count);
+    AssertEquals('the close', 104, LChart.Bars[2].Close, 0);
+    LChart.RegularOnly := True;
+    AssertTrue('after hours', LChart.AddTick(EncodeDate(2025, 3, 3) + EncodeTime(16, 0, 0, 0), 107, 1) = strIgnored);
+    LChart.RegularOnly := False;
+    AssertTrue('taken', LChart.AddTick(EncodeDate(2025, 3, 3) + EncodeTime(16, 0, 0, 0), 107, 1) = strAppended);
+  finally
+    LForm.Free;
+  end;
+end;
+
+procedure TStockChartTests.TrendLinesNotYetBroken;
+const
+  { lows that rise by two every ten bars (100, 102, 104, 106), highs ten above them, the last swing still going }
+  TURNS: array[0..8] of Double = (100, 111, 102, 113, 104, 115, 106, 117, 112);
+begin
+  var LBars: TStockBarArray := nil;
+  var LTime: Int64 := 20240101000000;
+  var LPrice := 105.0;
+  for var LTurn in TURNS do
+  begin
+    for var I := 1 to 5 do
+    begin
+      var LNext := LPrice + (LTurn - LPrice) * I / 5;
+      LBars := LBars + [TStockBar.Make(LTime, LNext, LNext, LNext, LNext, 1)];
+      LTime := LTime + 1000000;
+      if LTime mod 100000000 > 28000000 then
+      begin
+        LTime := LTime - 28000000 + 100000000;
+      end;
+    end;
+
+    LPrice := LTurn;
+  end;
+
+  FScene.Bars.SetData(LBars);
+  FScene.ShowLast(Length(LBars));
+  Draw;
+
+  // one under the lows and one over the highs, the support first
+  var LLines := FScene.AutoTrends;
+  AssertEquals('two lines', 2, Length(LLines));
+  AssertFalse('the support', LLines[0].IsResistance);
+  AssertEquals('from the first low', 4, LLines[0].Bar1);
+  AssertEquals('rising', 0.2, LLines[0].Slope, 0.0001);
+  AssertEquals('four lows on it', 4, LLines[0].Touches);
+  AssertEquals('its value now', 108, LLines[0].ValueAt(44), 0.001);
+  AssertTrue('the resistance', LLines[1].IsResistance);
+  AssertEquals('four highs on it', 4, LLines[1].Touches);
+
+  // a bar that falls through the support takes it away; the resistance stays
+  LBars[High(LBars)] := TStockBar.Make(LBars[High(LBars)].Time, 112, 112, 101, 103, 1);
+  FScene.Bars.SetData(LBars);
+  FScene.ShowLast(Length(LBars));
+  Draw;
+  LLines := FScene.AutoTrends;
+  AssertEquals('one left', 1, Length(LLines));
+  AssertTrue('the resistance stays', LLines[0].IsResistance);
+
+  // drawn when asked for, and kept with the settings
+  var LPlain := Length(Draw);
+  FScene.ShowAutoTrends := True;
+  AssertTrue('drawn', Length(Draw) > LPlain);
+  var LKept := FScene.ToJson;
+  FScene.ShowAutoTrends := False;
+  FScene.LoadJson(LKept);
+  AssertTrue('kept', FScene.ShowAutoTrends);
+end;
+
+procedure TStockChartTests.LevelsThePriceKeepsComingBackTo;
+const
+  { a price that turns at 120 three times and at 100 three times, then goes off to 140 }
+  TURNS: array[0..7] of Double = (100, 120, 100.4, 120.5, 100.2, 119.8, 110, 140);
+begin
+  var LBars: TStockBarArray := nil;
+  var LTime: Int64 := 20240101000000;
+  var LPrice := 110.0;
+  for var LTurn in TURNS do
+  begin
+    for var I := 1 to 5 do
+    begin
+      var LNext := LPrice + (LTurn - LPrice) * I / 5;
+      LBars := LBars + [TStockBar.Make(LTime, LNext, LNext, LNext, LNext, 1)];
+      LTime := LTime + 1000000;
+      if LTime mod 100000000 > 28000000 then
+      begin
+        LTime := LTime - 28000000 + 100000000;
+      end;
+    end;
+
+    LPrice := LTurn;
+  end;
+
+  FScene.Bars.SetData(LBars);
+  FScene.ShowLast(Length(LBars));
+  Draw;
+
+  // the turns: the first bar as a high, then seven turns and the end still on its way
+  var LPivots := TStockLevels.Pivots(FScene.Shown, 0, 3);
+  AssertEquals('turns', 9, Length(LPivots));
+  AssertTrue('the start is a high', LPivots[0].IsPeak);
+  AssertFalse('then a low', LPivots[1].IsPeak);
+  AssertEquals('at 100', 100, LPivots[1].Price, 0.001);
+  AssertTrue('then a high', LPivots[2].IsPeak);
+
+  // two levels, the lower first; the close of 140 is above both, so both hold the price up
+  var LLevels := FScene.AutoLevels;
+  AssertEquals('levels', 2, Length(LLevels));
+  AssertEquals('about 100', 100.2, LLevels[0].Price, 0.001);
+  AssertEquals('three touches', 3, LLevels[0].Touches);
+  AssertEquals('about 120', 120.1, LLevels[1].Price, 0.001);
+  AssertFalse('under the close', LLevels[1].IsResistance);
+  AssertEquals('first touched', 4, LLevels[0].First);
+
+  // asking for more touches, or for prices near the close only, leaves none
+  var LParams := TStockLevelParams.Default;
+  LParams.MinTouches := 4;
+  FScene.LevelParams := LParams;
+  AssertEquals('four touches', 0, Length(FScene.AutoLevels));
+  LParams := TStockLevelParams.Default;
+  LParams.RangePercent := 20;
+  FScene.LevelParams := LParams;
+  AssertEquals('near the close', 1, Length(FScene.AutoLevels));
+  LParams.RangePercent := 0;
+  LParams.MaxCount := 1;
+  FScene.LevelParams := LParams;
+  AssertEquals('the strongest', 1, Length(FScene.AutoLevels));
+
+  // drawn when asked for, and kept with the settings
+  FScene.LevelParams := TStockLevelParams.Default;
+  var LPlain := Length(Draw);
+  FScene.ShowAutoLevels := True;
+  AssertTrue('drawn', Length(Draw) > LPlain);
+  var LKept := FScene.ToJson;
+  FScene.ShowAutoLevels := False;
+  FScene.LoadJson(LKept);
+  AssertTrue('kept', FScene.ShowAutoLevels);
 end;
 
 procedure TStockChartTests.BarsThatStandOut;

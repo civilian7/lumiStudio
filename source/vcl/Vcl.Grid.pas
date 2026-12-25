@@ -654,6 +654,9 @@ type
   /// <summary>체크 셀을 <b>이 행에서</b> 바꿀 수 있는지 묻는다. False 면 흐리게 그리고 클릭·머리글 전체 선택에서 뺀다.</summary>
   /// <param name="ADataRow"><b>데이터 행</b> 인덱스.</param>
   TCanCheckEvent = procedure(Sender: TObject; ACol, ADataRow: Integer; var ACanCheck: Boolean) of object;
+  /// <summary>사용자가 체크 열의 체크를 바꿨다 — 칸 하나든 머리글 전체 선택이든 <b>한 번</b>만 알린다.</summary>
+  /// <param name="ACol">체크가 바뀐 열.</param>
+  TGridCheckChangeEvent = procedure(Sender: TObject; ACol: Integer) of object;
   TSortCompareEvent = procedure(Sender: TObject; ACol, ARow1, ARow2: Integer; var ACompare: Integer) of object;
   /// <summary>
   ///   정렬을 <b>통째로</b> 앱에 맡기는 이벤트. <c>AMap</c> 은 표시 순서대로의 데이터
@@ -751,6 +754,8 @@ type
     EditorKind: TEditorKind;
     /// <summary>사용자 정의 편집기 이름(<see cref="TGridColumn.EditorName"/>). 비어 있으면 EditorKind 를 쓴 것.</summary>
     EditorName: string;
+    /// <summary>목록에서 고르면 곧바로 확정할지(<see cref="TGridColumn.CommitOnPick"/>).</summary>
+    CommitOnPick: Boolean;
     Increment: Double;
     LookupList: TStrings;
     MaxValue: Double;
@@ -781,7 +786,12 @@ type
     FAlignment: TAlignment;
     FAutoMerge: TGridAutoMerge;
     FCheckExclusive: Boolean;
+    FCheckKeyColumn: Integer;
     FCheckMode: TGridCheckMode;
+    FCheckOnSpace: Boolean;
+    { 체크된 행의 키(CheckKeyColumn 이 가리키는 열의 값). 처음 체크할 때 만든다. }
+    FCheckedKeys: TDictionary<string, Boolean>;
+    FCommitOnPick: Boolean;
     FTitleAlignment: TGridTitleAlign;
     FAutoWidth: Boolean;
     FCanGroup: Boolean;
@@ -835,6 +845,13 @@ type
     procedure SetSubTextColor(AValue: TColor);
     procedure SetSubTextColumn(AValue: Integer);
     procedure SetSubTextFontDelta(AValue: Integer);
+    procedure SetCheckKeyColumn(AValue: Integer);
+    { 키 하나의 체크를 바꾼다. 실제로 바뀌었으면 True — 알리는 일은 부른 쪽의 몫이다. }
+    function  StoreKeyCheck(const AKey: string; AChecked: Boolean): Boolean;
+    { 기억한 체크가 코드로 바뀌었다 — 머리글 상태 캐시를 낡게 하고 다시 그린다. }
+    procedure CheckedKeysChanged;
+    function  GetKeyChecked(const AKey: string): Boolean;
+    procedure SetKeyChecked(const AKey: string; AValue: Boolean);
     procedure SetLookupCursor(const AValue: IDataCursor);
     procedure SetLookupDisplayField(const AValue: string);
     procedure SetLookupKeyField(const AValue: string);
@@ -878,6 +895,25 @@ type
     /// <summary>이 컬럼을 인플레이스 편집기용 컨텍스트로 옮긴다.</summary>
     /// <returns>편집기가 읽는 속성만 담은 값 묶음.</returns>
     function  ToEditContext: TInplaceEditContext;
+
+    /// <summary>
+    ///   체크된 행의 키들 — <b>지금 그리드에 있는 행</b>만, 데이터 행 순서로(<see cref="CheckKeyColumn"/>).
+    /// </summary>
+    /// <returns>키 배열. 키로 기억하는 열이 아니면 빈 배열.</returns>
+    /// <remarks>
+    ///   주의: 기억은 하고 있어도 <b>지금 목록에 없는 키는 돌려주지 않는다</b> — 조회 조건을 바꿔 화면에서 사라진
+    ///   행까지 「고른 것」으로 처리(삭제·일괄 변경)하면 사용자가 보지 못한 행이 바뀐다.
+    ///   그리드의 거르기(필터)에 가려진 행은 그리드에 있는 행이므로 들어간다 — 보통 체크 열과 같다.
+    /// </remarks>
+    function  CheckedKeys: TArray<string>;
+    /// <summary>체크를 이 키들<b>만</b>으로 바꿉니다(먼저 모두 지웁니다). 빈 키는 버립니다.</summary>
+    procedure SetCheckedKeys(const AKeys: TArray<string>);
+    /// <summary>기억한 체크를 모두 지웁니다(목록에 없는 키까지).</summary>
+    procedure ClearCheckedKeys;
+    /// <summary>지금 그리드에 없는 키의 체크를 잊습니다 — 다시 조회한 뒤, 사라졌다 돌아온 행이 체크된 채 나타나지 않게.</summary>
+    procedure ForgetAbsentCheckedKeys;
+    /// <summary>그 키의 행이 체크됐는지. 쓰면 그 키의 체크를 바꿉니다(행이 지금 없어도 기억합니다).</summary>
+    property KeyChecked[const AKey: string]: Boolean read GetKeyChecked write SetKeyChecked;
 
     /// <summary>이 컬럼이 속한 그리드. 컬렉션이 아직 붙지 않았으면 nil.</summary>
     property Grid: TCustomGrid read GetGrid;
@@ -941,6 +977,41 @@ type
     ///   실행취소 한 번에 함께 되돌아간다.</para>
     /// </remarks>
     property CheckExclusive: Boolean read FCheckExclusive write FCheckExclusive default False;
+    /// <summary>
+    ///   체크를 <b>행의 키로 기억</b>할 때, 그 키가 들어 있는 컬럼의 번호. 기본 <c>-1</c>(기억하지 않음 — 체크는 셀 값).
+    /// </summary>
+    /// <remarks>
+    ///   주면 이 체크 열은 셀 값을 쓰지 않습니다 — 체크는 「그 행의 키가 체크된 키 모음에 있는가」입니다. 그래서
+    ///   <b>다시 조회해 행이 통째로 바뀌어도</b> 같은 키의 행은 체크된 채 나타납니다. 고르기용 체크 열에 씁니다
+    ///   (<c>CheckMode = cmAlways</c> 와 함께).
+    ///   <para>읽고 비우는 것은 <see cref="CheckedKeys"/>·<see cref="ClearCheckedKeys"/>, 사용자가 바꾼 때는
+    ///   <see cref="TCustomGrid.OnCheckChange"/>.</para>
+    ///   <para>주의: <b>키가 빈 행은 체크할 수 없다</b> — 합계 행처럼 레코드가 아닌 행이 그렇게 빠진다
+    ///   (머리글 전체 선택에서도 빠진다). 키가 있는데도 빼야 하는 행은 <see cref="TCustomGrid.OnCanCheck"/> 로 막는다.</para>
+    ///   <para>주의: 체크는 데이터가 아니라 <b>고른 표시</b>다 — 실행 취소와 변경 추적에 남지 않는다.</para>
+    ///   <para>주의: 자기 자신이나 범위 밖의 번호, 또 키로 기억하는 다른 체크 열을 가리키면 없는 것으로 친다.</para>
+    /// </remarks>
+    property CheckKeyColumn: Integer read FCheckKeyColumn write SetCheckKeyColumn default -1;
+    /// <summary>
+    ///   True 면 포커스가 <b>다른 열</b>에 있어도 Space 가 그 행의 이 열 체크를 바꿉니다. 기본 False.
+    /// </summary>
+    /// <remarks>
+    ///   고르기용 체크 열에 씁니다 — 목록을 방향키로 오르내리며 Space 로 고릅니다. 체크 열에 포커스가 있을 때의
+    ///   Space 는 이 값과 무관하게 늘 그 칸을 바꿉니다.
+    ///   <para>주의: 켠 열이 여럿이면 앞의 것이 받는다. 켜 두면 Space 로는 셀 편집을 시작하지 않는다.</para>
+    /// </remarks>
+    property CheckOnSpace: Boolean read FCheckOnSpace write FCheckOnSpace default False;
+    /// <summary>
+    ///   True 면 콤보·드롭다운 칸에서 <b>목록의 항목을 고르는 것으로 편집이 끝납니다</b>. 기본 False.
+    /// </summary>
+    /// <remarks>
+    ///   기본(False)은 고른 값이 편집기에 담긴 채 남아 Enter 를 한 번 더 눌러야 확정됩니다. 켜면
+    ///   <para>· 목록의 줄을 <b>마우스로 누르면</b> 그 값으로 확정하고 그 칸에 머뭅니다.</para>
+    ///   <para>· 목록이 열린 채 <b>Enter</b> 를 누르면 목록을 닫고 확정한 뒤, 편집 중 Enter 와 같이 옮깁니다
+    ///   (<c>grid.editEnterAction</c>). 이름을 쳐 넣고 Enter 한 번이면 끝납니다.</para>
+    ///   <para>주의: 목록이 닫힌 채 방향키·글자로 값을 바꾸는 것은 확정이 아니다 — 훑어보는 중이다.</para>
+    /// </remarks>
+    property CommitOnPick: Boolean read FCommitOnPick write FCommitOnPick default False;
 
     /// <summary>
     ///   머리글 글자 맞춤. 기본 <c>gtaAuto</c> — <see cref="Alignment"/> 를 따라갑니다.
@@ -1662,6 +1733,8 @@ type
     { 헤더 마스터 체크 상태 캐시(내부 모드·OnCanCheck 미지정 시) — 키=컬럼, 값=0/1/2. 바닥글 캐시와 같은 규칙. }
     FHeaderCheckCache: TDictionary<Integer, Integer>;
     FHeaderCheckRows: Integer;
+    { 체크를 키로 기억하는 열(TGridColumn.CheckKeyColumn)이 하나라도 있었는가 — GetCell 의 빠른 갈림. }
+    FHasKeyedChecks: Boolean;
     FHeaderCheckStamp: Cardinal;
     { 그룹 정렬·집계를 마지막으로 끝냈을 때의 데이터 스탬프와 키 서명 — 접기/펼치기만 바뀌었으면
       정렬·집계를 건너뛰고 표시 행만 다시 낸다. FGroupChildCounts·FGroupEmitFooters 가 그 결과다. }
@@ -1780,6 +1853,7 @@ type
     FFillTarget: TGridRange;
 
     FOnCanCheck: TCanCheckEvent;
+    FOnCheckChange: TGridCheckChangeEvent;
     FOnCanEdit: TCanEditEvent;
     FOnCellButtonClick: TCellButtonEvent;
     FOnCellClick: TCellClickEvent;
@@ -2178,6 +2252,11 @@ type
       ADataRow: Integer = -1): string;
     procedure SetEditTracking(AValue: Boolean);
     procedure ToggleBoolean;
+    { 그 칸의 체크를 뒤집는다(ACol 열, ARow 화면 행). 바꿨으면 True. ToggleBoolean 은 포커스 칸으로 이것을 부른다. }
+    function ToggleCheckAt(ACol, ARow: Integer): Boolean;
+    { 이 열이 체크를 키로 기억하는가. 그렇다면 AKeyCol 에 키가 든 열. }
+    function KeyedCheckColumn(ACol: Integer; out AKeyCol: Integer): Boolean;
+    procedure DoCheckChange(ACol: Integer);
     function GetActualRowHeight(ARow: Integer): Integer;
     { 두 줄(SubTextColumn) 컬럼이 하나라도 보이면 필요한 기본 행 높이. 없으면 0. }
     function SubTextRowHeight: Integer;
@@ -4051,6 +4130,16 @@ type
     /// </remarks>
     property OnCanCheck: TCanCheckEvent read FOnCanCheck write FOnCanCheck;
     /// <summary>
+    ///   <b>사용자가</b> 체크 열의 체크를 바꾼 뒤에 발생합니다 — 칸을 누르거나 Space 로 바꾼 것도, 머리글의 전체 선택도
+    ///   <b>한 번</b>입니다.
+    /// </summary>
+    /// <remarks>
+    ///   고른 건수를 보이거나 단추를 켜고 끄는 자리입니다. <see cref="OnEditCommitted"/> 는 바뀐 칸마다 오므로
+    ///   전체 선택 한 번에 행 수만큼 불립니다 — 그것을 세어 모을 필요가 없습니다.
+    ///   <para>주의: 코드가 바꾼 것(<c>Cells[]</c> 대입, <see cref="TGridColumn.SetCheckedKeys"/> 등)은 알리지 않는다.</para>
+    /// </remarks>
+    property OnCheckChange: TGridCheckChangeEvent read FOnCheckChange write FOnCheckChange;
+    /// <summary>
     ///   ekButton 셀 버튼 클릭 시 발생합니다. 룩업 창을 띄워 값을 고르는 자리입니다.
     /// </summary>
     /// <remarks>
@@ -4396,6 +4485,7 @@ type
     property ShowHint default True;
 
     property OnCanCheck;
+    property OnCheckChange;
     property OnCanEdit;
     property OnEditCommitted;
     property OnValidateEdit;
@@ -5053,6 +5143,7 @@ begin
   FAlignment := taLeftJustify;
   FAutoMerge := amNone;
   FCheckExclusive := False;
+  FCheckKeyColumn := -1;
   FCanGroup := True;
   FColumnType := ctText;
   FEditorKind := ekText;
@@ -5093,6 +5184,7 @@ begin
   FLookupList.Free;
   FLookupIndex.Free;
   FPickList.Free;
+  FCheckedKeys.Free;
 
   inherited;
 end;
@@ -5183,6 +5275,10 @@ begin
     FAlignment := LSrc.FAlignment;
     FAutoMerge := LSrc.FAutoMerge;
     FCheckExclusive := LSrc.FCheckExclusive;
+    { 체크된 키는 옮기지 않는다 — 열의 모양이 아니라 그 그리드에서 사용자가 고른 것이다. }
+    SetCheckKeyColumn(LSrc.FCheckKeyColumn);
+    FCheckOnSpace := LSrc.FCheckOnSpace;
+    FCommitOnPick := LSrc.FCommitOnPick;
     FCanGroup := LSrc.FCanGroup;
     FColumnType := LSrc.FColumnType;
     FDisplayFormat := LSrc.FDisplayFormat;
@@ -5237,6 +5333,7 @@ begin
   Result.EditMask := FEditMask;
   Result.EditorKind := FEditorKind;
   Result.EditorName := FEditorName;
+  Result.CommitOnPick := FCommitOnPick;
   Result.Increment := FIncrement;
   Result.LookupList := FLookupList;
   Result.MaxValue := FMaxValue;
@@ -5310,6 +5407,170 @@ begin
     { 행 높이 기본값이 두 줄 여부에 달려 있다 — 컬렉션에 구조 변경으로 알린다. }
     Changed(True);
   end;
+end;
+
+procedure TGridColumn.SetCheckKeyColumn(AValue: Integer);
+begin
+  if AValue < -1 then
+  begin
+    AValue := -1;
+  end;
+
+  if FCheckKeyColumn = AValue then
+  begin
+    Exit;
+  end;
+
+  FCheckKeyColumn := AValue;
+
+  var LGrid := Grid;
+  if Assigned(LGrid) then
+  begin
+    { 주의: 셀을 읽는 길목(GetCell)이 이 표시 하나로 갈린다 — 키로 기억하는 열이 없는 그리드는 한 번의 비교만 치른다.
+      도로 끄지는 않는다(열마다 다시 확인하므로 틀린 답은 없다). }
+    if AValue >= 0 then
+    begin
+      LGrid.FHasKeyedChecks := True;
+    end;
+
+    CheckedKeysChanged;
+  end;
+end;
+
+function TGridColumn.StoreKeyCheck(const AKey: string; AChecked: Boolean): Boolean;
+begin
+  Result := False;
+
+  if AKey = '' then
+  begin
+    Exit;
+  end;
+
+  if AChecked then
+  begin
+    if FCheckedKeys = nil then
+    begin
+      FCheckedKeys := TDictionary<string, Boolean>.Create;
+    end;
+
+    if not FCheckedKeys.ContainsKey(AKey) then
+    begin
+      FCheckedKeys.Add(AKey, True);
+      Result := True;
+    end;
+  end
+  else
+  if Assigned(FCheckedKeys) and FCheckedKeys.ContainsKey(AKey) then
+  begin
+    FCheckedKeys.Remove(AKey);
+    Result := True;
+  end;
+end;
+
+procedure TGridColumn.CheckedKeysChanged;
+begin
+  var LGrid := Grid;
+  if Assigned(LGrid) then
+  begin
+    LGrid.DataChanged;
+    LGrid.Invalidate;
+  end;
+end;
+
+function TGridColumn.GetKeyChecked(const AKey: string): Boolean;
+begin
+  Result := Assigned(FCheckedKeys) and FCheckedKeys.ContainsKey(AKey);
+end;
+
+procedure TGridColumn.SetKeyChecked(const AKey: string; AValue: Boolean);
+begin
+  if StoreKeyCheck(AKey, AValue) then
+  begin
+    CheckedKeysChanged;
+  end;
+end;
+
+function TGridColumn.CheckedKeys: TArray<string>;
+begin
+  Result := nil;
+
+  var LGrid := Grid;
+  var LKeyCol: Integer;
+  if (FCheckedKeys = nil) or (FCheckedKeys.Count = 0) or (LGrid = nil) or
+     not LGrid.KeyedCheckColumn(Index, LKeyCol) then
+  begin
+    Exit;
+  end;
+
+  { 같은 키의 행이 둘이어도 키는 한 번만 낸다. }
+  var LSeen := TDictionary<string, Boolean>.Create;
+  try
+    var LFound := TList<string>.Create;
+    try
+      for var I := 0 to LGrid.DataRowCount - 1 do
+      begin
+        var LKey := LGrid.GetCell(LKeyCol, I);
+        if (LKey <> '') and FCheckedKeys.ContainsKey(LKey) and not LSeen.ContainsKey(LKey) then
+        begin
+          LSeen.Add(LKey, True);
+          LFound.Add(LKey);
+        end;
+      end;
+
+      Result := LFound.ToArray;
+    finally
+      LFound.Free;
+    end;
+  finally
+    LSeen.Free;
+  end;
+end;
+
+procedure TGridColumn.SetCheckedKeys(const AKeys: TArray<string>);
+begin
+  if Assigned(FCheckedKeys) then
+  begin
+    FCheckedKeys.Clear;
+  end;
+
+  for var I := 0 to High(AKeys) do
+  begin
+    StoreKeyCheck(AKeys[I], True);
+  end;
+
+  CheckedKeysChanged;
+end;
+
+procedure TGridColumn.ClearCheckedKeys;
+begin
+  if Assigned(FCheckedKeys) and (FCheckedKeys.Count > 0) then
+  begin
+    FCheckedKeys.Clear;
+    CheckedKeysChanged;
+  end;
+end;
+
+procedure TGridColumn.ForgetAbsentCheckedKeys;
+begin
+  if (FCheckedKeys = nil) or (FCheckedKeys.Count = 0) then
+  begin
+    Exit;
+  end;
+
+  { 지금 있는 것만 남기면 된다 — CheckedKeys 가 바로 그 목록이다. }
+  var LPresent := CheckedKeys;
+  if Length(LPresent) = FCheckedKeys.Count then
+  begin
+    Exit;
+  end;
+
+  FCheckedKeys.Clear;
+  for var I := 0 to High(LPresent) do
+  begin
+    FCheckedKeys.Add(LPresent[I], True);
+  end;
+
+  CheckedKeysChanged;
 end;
 
 procedure TGridColumn.SetSubTextFontDelta(AValue: Integer);
@@ -6323,9 +6584,44 @@ begin
   Result := Enabled and not FColumns[ACol].ReadOnly;
 end;
 
+function TCustomGrid.KeyedCheckColumn(ACol: Integer; out AKeyCol: Integer): Boolean;
+begin
+  AKeyCol := -1;
+
+  if (ACol < 0) or (ACol >= FColumns.Count) then
+  begin
+    Exit(False);
+  end;
+
+  var LKeyCol := FColumns[ACol].FCheckKeyColumn;
+  { 자기 자신·범위 밖·키로 기억하는 다른 체크 열은 키가 될 수 없다(뒤의 둘은 끝없이 서로를 읽는다). }
+  if (LKeyCol < 0) or (LKeyCol >= FColumns.Count) or (LKeyCol = ACol) or (FColumns[LKeyCol].FCheckKeyColumn >= 0) then
+  begin
+    Exit(False);
+  end;
+
+  AKeyCol := LKeyCol;
+  Result := True;
+end;
+
+procedure TCustomGrid.DoCheckChange(ACol: Integer);
+begin
+  if Assigned(FOnCheckChange) then
+  begin
+    FOnCheckChange(Self, ACol);
+  end;
+end;
+
 function TCustomGrid.CanCheckRow(ACol, ADataRow: Integer): Boolean;
 begin
   Result := True;
+
+  { 키로 기억하는 열: 키가 없는 행(합계 행 따위)은 기억할 것이 없다. }
+  var LKeyCol: Integer;
+  if FHasKeyedChecks and (ADataRow >= 0) and KeyedCheckColumn(ACol, LKeyCol) and (GetCell(LKeyCol, ADataRow) = '') then
+  begin
+    Exit(False);
+  end;
 
   if (ADataRow >= 0) and Assigned(FOnCanCheck) then
   begin
@@ -10715,16 +11011,23 @@ begin
 end;
 
 procedure TCustomGrid.ToggleBoolean;
+begin
+  ToggleCheckAt(FCol, FRow);
+end;
+
+function TCustomGrid.ToggleCheckAt(ACol, ARow: Integer): Boolean;
 var
   LDataRow: Integer;
   LOldValue, LNewValue: string;
   LNow: UInt64;
 begin
+  Result := False;
+
   { 주의: <b>여기가 맞는 관문이다.</b> <c>CanEdit</c> 는 <b>글자를 고칠 수 있는가</b>를
     묻는다 — 체크 토글은 편집이 아니다. <c>CanEdit</c> 를 보면 <c>CheckMode</c> 를
     <c>cmAlways</c> 로 열어도 <c>goReadOnly</c> 그리드에서는 여기서 다시 막힌다.
     판정을 두 곳에 두면 한쪽만 여는 일이 반드시 생긴다 — 관문은 하나여야 한다. }
-  if not CanToggleCheck(FCol, FRow) then
+  if not CanToggleCheck(ACol, ARow) then
     Exit;
 
   { 더블클릭 시 2회 토글 방지 (300ms 디바운스) }
@@ -10733,8 +11036,12 @@ begin
     Exit;
   FLastToggleTick := LNow;
 
-  LDataRow := MapRow(FRow);
-  LOldValue := GetCell(FCol, LDataRow);
+  LDataRow := MapRow(ARow);
+  LOldValue := GetCell(ACol, LDataRow);
+
+  { 키로 기억하는 체크는 고른 표시다 — 데이터의 변경으로 치지 않는다(변경 추적·실행 취소 없음, SetCell 참조). }
+  var LKeyCol: Integer;
+  var LTracked := (FChangeTracker <> nil) and not KeyedCheckColumn(ACol, LKeyCol);
 
   { 주의: <b>판정은 <see cref="GridIsChecked"/> 하나로 한다.</b> 여기 판정이 그리기·머리글보다
     <b>좁으면</b>, 셀 값을 'YES' 로 주는 데이터 원본에서 <b>켤 수는 있는데 끌 수가
@@ -10747,19 +11054,19 @@ begin
     LNewValue := '1';
 
   { 라디오 열 — 켜진 행을 다시 눌러도 꺼지지 않고, 켜면 나머지를 끈다(실행취소 한 번). }
-  var LExclusive := FColumns[FCol].CheckExclusive;
+  var LExclusive := FColumns[ACol].CheckExclusive;
   if LExclusive and (LNewValue = '0') then
   begin
     Exit;
   end;
 
-  if FChangeTracker <> nil then
-    FChangeTracker.TrackCellChange(FCol, LDataRow, LOldValue, LNewValue);
+  if LTracked then
+    FChangeTracker.TrackCellChange(ACol, LDataRow, LOldValue, LNewValue);
 
   BeginUndoBatch;
   try
-    SetCell(FCol, LDataRow, LNewValue);
-    DoEditCommitted(FCol, LDataRow, LOldValue, LNewValue);
+    SetCell(ACol, LDataRow, LNewValue);
+    DoEditCommitted(ACol, LDataRow, LOldValue, LNewValue);
 
     if LExclusive then
     begin
@@ -10784,23 +11091,26 @@ begin
           Continue;
         end;
 
-        var LOtherOld := GetCell(FCol, LOtherRow);
+        var LOtherOld := GetCell(ACol, LOtherRow);
         if not GridIsChecked(LOtherOld) then
         begin
           Continue;
         end;
 
-        if FChangeTracker <> nil then
-          FChangeTracker.TrackCellChange(FCol, LOtherRow, LOtherOld, '0');
+        if LTracked then
+          FChangeTracker.TrackCellChange(ACol, LOtherRow, LOtherOld, '0');
 
-        SetCell(FCol, LOtherRow, '0');
-        DoEditCommitted(FCol, LOtherRow, LOtherOld, '0');
+        SetCell(ACol, LOtherRow, '0');
+        DoEditCommitted(ACol, LOtherRow, LOtherOld, '0');
       end;
     end;
   finally
     EndUndoBatch;
   end;
   Invalidate;
+
+  Result := True;
+  DoCheckChange(ACol);
 end;
 
 procedure TCustomGrid.InsertEditableRow(AIndex: Integer);
@@ -11421,6 +11731,17 @@ var
   LRow: TRowData;
 begin
   Result := '';
+
+  { 키로 기억하는 체크 열: 값은 셀이 아니라 「이 행의 키가 체크됐는가」다. 읽는 길이 여기 하나라 그리기·머리글·
+    정렬·내보내기가 모두 같은 답을 본다. }
+  if FHasKeyedChecks then
+  begin
+    var LKeyCol: Integer;
+    if KeyedCheckColumn(ACol, LKeyCol) then
+    begin
+      Exit(if FColumns[ACol].GetKeyChecked(GetCell(LKeyCol, ARow)) then '1' else '0');
+    end;
+  end;
 
   if FDataMode = gdmVirtual then
   begin
@@ -13390,6 +13711,15 @@ begin
   FCol := MovedColumnIndex(FCol, AFromIndex, AToIndex);
   FSelAnchorCol := MovedColumnIndex(FSelAnchorCol, AFromIndex, AToIndex);
   FSelection.Clear;
+
+  { 체크의 키 열을 가리키는 번호도 같은 데이터를 따라간다. }
+  for var I := 0 to FColumns.Count - 1 do
+  begin
+    if FColumns[I].FCheckKeyColumn >= 0 then
+    begin
+      FColumns[I].FCheckKeyColumn := MovedColumnIndex(FColumns[I].FCheckKeyColumn, AFromIndex, AToIndex);
+    end;
+  end;
 
   { 열 번호를 열쇠로 쓰는 캐시 }
   FFooterCache.Clear;
@@ -20485,6 +20815,10 @@ begin
     LNewVal := '0';
   end;
 
+  var LKeyCol: Integer;
+  var LTracked := (FChangeTracker <> nil) and not KeyedCheckColumn(ACol, LKeyCol);
+  var LChanged := False;
+
   { 헤더 체크는 열 전체를 한 번에 바꾼다 — 실행취소도 한 번이어야 한다.
     행별로 못 고르는 행은 건드리지 않는다. }
   BeginUndoBatch;
@@ -20503,17 +20837,24 @@ begin
         Continue;
       end;
 
-      if FChangeTracker <> nil then
+      if LTracked then
         FChangeTracker.TrackCellChange(ACol, LDataRow, LOld, LNewVal);
 
       SetCell(ACol, LDataRow, LNewVal);
       DoEditCommitted(ACol, LDataRow, LOld, LNewVal);
+      LChanged := True;
     end;
   finally
     EndUndoBatch;
   end;
 
   Invalidate;
+
+  { 행마다가 아니라 한 번 — 전체 선택은 사용자에게 한 동작이다. }
+  if LChanged then
+  begin
+    DoCheckChange(ACol);
+  end;
 end;
 
 procedure TCustomGrid.PaintHeaderCol(AColIndex, AX, ATop, ABot, AW, ATextY: Integer);
@@ -22162,6 +22503,22 @@ begin
   ShowCellHintAt(-1, -1, '');
   DataChanged;
 
+  { 키로 기억하는 체크 열: 셀에 쓰지 않고 그 행의 키를 넣거나 뺀다. 가상 모드에서도 그리드가 쥔다
+    (OnSetCellText 를 부르지 않는다). 고른 표시라 실행 취소에 남기지 않는다. }
+  if FHasKeyedChecks then
+  begin
+    var LKeyCol: Integer;
+    if KeyedCheckColumn(ACol, LKeyCol) then
+    begin
+      if FColumns[ACol].StoreKeyCheck(GetCell(LKeyCol, ARow), GridIsChecked(AValue)) and (FUpdateCount = 0) then
+      begin
+        Invalidate;
+      end;
+
+      Exit;
+    end;
+  end;
+
   if FDataMode = gdmVirtual then
   begin
     { ARow < 0 (MapRow=-1)이면 콜백에 음수 행을 넘기지 않는다(사용자 코드 음수 인덱스 방지). }
@@ -23129,6 +23486,23 @@ begin
     if not (goIncrementalSearch in FOptions) then
     begin
       Exit;
+    end;
+  end;
+
+  { 다른 열에 있어도 Space 로 그 행을 고르는 체크 열(TGridColumn.CheckOnSpace) — 앞의 것이 받는다. }
+  if (LCh = ' ') and not FEditing then
+  begin
+    for var I := 0 to FColumns.Count - 1 do
+    begin
+      if FColumns[I].CheckOnSpace and (GetEffectiveEditorKind(I) = ekCheckBox) then
+      begin
+        if ToggleCheckAt(I, FRow) then
+        begin
+          Invalidate;
+        end;
+
+        Exit;
+      end;
     end;
   end;
 

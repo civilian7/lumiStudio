@@ -51,6 +51,11 @@ function LumiPgsql_GetErrorCode(ADB: HPgDB): Integer; stdcall; external PgSQLDll
 function LumiPgsql_GetSqlState(ADB: HPgDB): PWideChar; stdcall; external PgSQLDll delayed;
 /// <summary>메타데이터 조회용 연결의 상태를 확인하고 비정상이면 재연결을 시도한다.</summary>
 function LumiPgsql_Ping(ADB: HPgDB): Integer; stdcall; external PgSQLDll delayed;
+/// <summary>명령 하나의 답을 기다리는 최대 시간(ms)을 정한다. 0 은 제한 없음.</summary>
+/// <remarks>그 시간 동안 서버가 답하지 않으면 그 호출은 오류로 끝나고 연결은 망가진 것으로 표시된다(<c>LumiPgsql_IsBroken</c>).</remarks>
+function LumiPgsql_SetCommandTimeout(ADB: HPgDB; ATimeoutMs: Integer): Integer; stdcall; external PgSQLDll delayed;
+/// <summary>답이 없어 버린 연결이면 1 을 돌려준다. 그런 연결은 닫는 것 말고는 쓸 수 없다.</summary>
+function LumiPgsql_IsBroken(ADB: HPgDB): Integer; stdcall; external PgSQLDll delayed;
 /// <summary>연결을 열 때 저장한 PostgreSQL 서버 버전 문자열을 반환한다.</summary>
 function LumiPgsql_ServerVersion(ADB: HPgDB): PWideChar; stdcall; external PgSQLDll delayed;
 

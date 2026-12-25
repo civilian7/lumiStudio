@@ -107,6 +107,7 @@ type
     FAcquireTimeoutMs: Integer;
     FDestroyWaitMs: Integer;
     FValidateOnAcquire: Boolean;
+    FCommandTimeoutMs: Integer;
     FInitSQL: TStrings;
     FPool: TConnectionPool;
     // 풀 생성 시점에 실제 사용한 키(URI/Dialect)를 캡처 — Destroy 가 published 프로퍼티
@@ -167,6 +168,14 @@ type
     ///   끊김이 잦은 환경에서만 켜십시오.
     /// </remarks>
     property ValidateOnAcquire: Boolean read FValidateOnAcquire write FValidateOnAcquire default False;
+    /// <summary>
+    ///   명령 하나의 답을 기다리는 최대 시간(밀리초, 기본 0 = 제한 없음).
+    /// </summary>
+    /// <remarks>
+    ///   연결은 열려 있는데 서버가 답하지 않을 때(장비 전원 차단, 방화벽) 그 시간 뒤 명령이 예외로 끝나고
+    ///   그 연결은 버려집니다. 오래 걸리는 정상 쿼리도 끊기므로 가장 긴 쿼리보다 크게 잡으십시오.
+    /// </remarks>
+    property CommandTimeoutMs: Integer read FCommandTimeoutMs write FCommandTimeoutMs default 0;
     /// <summary>
     ///   연결을 새로 열 때마다 실행할 SQL(한 줄에 하나). 세션 문자셋·타임존 설정 등에 씁니다.
     /// </summary>
@@ -244,6 +253,7 @@ type
   TDatabase = class(TComponent)
   strict private
     FActive: Boolean;
+    FCommandTimeoutMs: Integer;
     // Pooling.Enabled=False 일 때 사용하는 이 컴포넌트 전용 풀(매니저 공유 풀 우회).
     FDedicatedPool: TConnectionPool;
     FDatabaseName: string;
@@ -265,8 +275,13 @@ type
     FTxConn: IDatabaseConnection;
     FTxLease: IDbLease;
 
+    procedure ApplyCommandTimeout;
+    function  LeaseBroken: Boolean;
+    function  PoolConfig: TConnectionPoolConfig;
+    procedure ReplaceBrokenLease;
     procedure PoolingChanged(Sender: TObject);
     procedure SetActive(AValue: Boolean);
+    procedure SetCommandTimeoutMs(AValue: Integer);
     procedure SetParams(AValue: TStrings);
     procedure SetPool(AValue: TDbPool);
     procedure SetPooling(AValue: TPoolingOptions);
@@ -333,6 +348,15 @@ type
     ///   True 로 만들면 연결을 엽니다. 실패하면 예외가 나고 값은 False 로 남습니다.
     /// </summary>
     property Connected: Boolean read FActive write SetActive stored False default False;
+    /// <summary>
+    ///   명령 하나의 답을 기다리는 최대 시간(밀리초, 기본 0 = 제한 없음).
+    /// </summary>
+    /// <remarks>
+    ///   연결은 열려 있는데 서버가 답하지 않을 때(장비 전원 차단, 방화벽) 그 시간 뒤 명령이 예외로 끝나고
+    ///   그 연결은 버려집니다(다음에 열 때 새 연결). 오래 걸리는 정상 쿼리도 끊기므로 가장 긴 쿼리보다 크게
+    ///   잡으십시오. SQLite 는 해당이 없습니다. 열려 있는 동안 바꾸면 바로 적용됩니다.
+    /// </remarks>
+    property CommandTimeoutMs: Integer read FCommandTimeoutMs write SetCommandTimeoutMs default 0;
     /// <summary>
     ///   데이터베이스. SQLite 는 파일 경로, Oracle 은 서비스 이름, 나머지는 데이터베이스 이름.
     /// </summary>
@@ -1735,6 +1759,8 @@ begin
   Result.AcquireTimeoutMs := FAcquireTimeoutMs;
   Result.DestroyWaitMs := FDestroyWaitMs;
   Result.ValidateOnAcquire := FValidateOnAcquire;
+  if FCommandTimeoutMs > 0 then
+    Result.CommandTimeoutMs := FCommandTimeoutMs;
   SetLength(Result.InitSQL, FInitSQL.Count);
   for var I := 0 to FInitSQL.Count - 1 do
     Result.InitSQL[I] := FInitSQL[I];
@@ -1971,7 +1997,7 @@ begin
     if FPooling.Enabled then
     begin
       // 내장 Pooling 옵션으로 (URI, Dialect) 공유 풀을 구성해 lease 획득(UniDAC 스타일).
-      FLease := TDatabaseManager.Instance.AcquireLease(LURI, LDialect, FPassword, FPooling.ToConfig);
+      FLease := TDatabaseManager.Instance.AcquireLease(LURI, LDialect, FPassword, PoolConfig);
     end
     else
     begin
@@ -1982,7 +2008,7 @@ begin
       if LFactory = nil then
         raise Exception.Create(SRes(@SDbConnectionProviderFactoryNotRegistered, [LDialect]));
 
-      FDedicatedPool := TConnectionPool.Create(LURI, LDialect, FPassword, LFactory, FPooling.ToConfig);
+      FDedicatedPool := TConnectionPool.Create(LURI, LDialect, FPassword, LFactory, PoolConfig);
       try
         FLease := FDedicatedPool.Acquire;
       except
@@ -1994,7 +2020,51 @@ begin
     end;
   end;
 
+  { 주의: 풀은 (URI, Dialect) 로 공유된다 — 먼저 연 쪽의 설정으로 만들어진 풀이나 TDbPool 의 풀에서 받은 연결에도
+    이 컴포넌트의 제한 시간을 건다(풀은 돌려받을 때 제 값으로 되돌린다). 걸지 못하면 연결을 돌려주고 알린다. }
+  try
+    ApplyCommandTimeout;
+  except
+    FLease := nil;
+    FreeAndNil(FDedicatedPool);
+    raise;
+  end;
+
   FActive := True;
+end;
+
+function TDatabase.PoolConfig: TConnectionPoolConfig;
+begin
+  Result := FPooling.ToConfig;
+  Result.CommandTimeoutMs := FCommandTimeoutMs;
+end;
+
+procedure TDatabase.ApplyCommandTimeout;
+var
+  LLimit: IDbCommandTimeout;
+begin
+  if (FCommandTimeoutMs <= 0) or (FLease = nil) then
+    Exit;
+
+  if Supports(FLease.Connection, IDbCommandTimeout, LLimit) then
+    LLimit.SetCommandTimeoutMs(FCommandTimeoutMs);
+end;
+
+procedure TDatabase.SetCommandTimeoutMs(AValue: Integer);
+var
+  LLimit: IDbCommandTimeout;
+begin
+  if AValue < 0 then
+    AValue := 0;
+
+  if AValue = FCommandTimeoutMs then
+    Exit;
+
+  FCommandTimeoutMs := AValue;
+
+  { 열려 있으면 지금 쓰는 연결에 바로 건다(0 으로 바꾸면 제한을 푼다). }
+  if (FLease <> nil) and Supports(FLease.Connection, IDbCommandTimeout, LLimit) then
+    LLimit.SetCommandTimeoutMs(AValue);
 end;
 
 procedure TDatabase.DoClose;
@@ -2037,9 +2107,43 @@ begin
     Exit(FTxLease);
 
   if not FActive then
-    DoOpen;
+    DoOpen
+  else if LeaseBroken then
+    ReplaceBrokenLease;
 
   Result := FLease;
+end;
+
+function TDatabase.LeaseBroken: Boolean;
+var
+  LLimit: IDbCommandTimeout;
+begin
+  Result := (FLease <> nil) and Supports(FLease.Connection, IDbCommandTimeout, LLimit) and LLimit.IsBroken;
+end;
+
+{ 제한 시간을 넘겨 버려진 연결을 돌려주고(풀이 닫는다) 새 연결을 받는다 — 그러지 않으면 이 컴포넌트는 다시 열 때까지
+  모든 호출이 실패한다. 받지 못하면 닫힌 상태로 두고 알린다. }
+procedure TDatabase.ReplaceBrokenLease;
+begin
+  FLease := nil;
+
+  if FDedicatedPool <> nil then
+  begin
+    try
+      FLease := FDedicatedPool.Acquire;
+      ApplyCommandTimeout;
+    except
+      FLease := nil;
+      FreeAndNil(FDedicatedPool);
+      FActive := False;
+      raise;
+    end;
+  end
+  else
+  begin
+    FActive := False;
+    DoOpen;
+  end;
 end;
 
 function TDatabase.Connection: IDatabaseConnection;

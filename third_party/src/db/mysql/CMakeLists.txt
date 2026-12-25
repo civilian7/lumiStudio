@@ -34,7 +34,8 @@ add_library(lumimysql SHARED
 )
 
 target_include_directories(lumimysql PRIVATE "${MARIADB_DIR}/include")
-target_link_libraries(lumimysql PRIVATE "${MARIADB_DIR}/lib/libmariadb.lib")
+# ws2_32: setsockopt() on the connection's socket (the command timeout)
+target_link_libraries(lumimysql PRIVATE "${MARIADB_DIR}/lib/libmariadb.lib" ws2_32)
 target_compile_definitions(lumimysql PRIVATE LUMI_MYSQL_EXPORTS)
 
 # At run time libmariadb.dll (Schannel, no OpenSSL) and the authentication plugin caching_sha2_password (lib/plugin)

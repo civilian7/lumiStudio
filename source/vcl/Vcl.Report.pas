@@ -158,6 +158,11 @@ procedure PreviewReportPages(APages: TReportPages);
 function ReportPrintable(APages: TReportPages): IPrintable;
 { the options that place a report on the paper: a report has its margins in itself }
 function ReportPrintOptions(APages: TReportPages): TPrintOptions;
+{ anything that prints (a grid, a control, a report) as one PDF file: no dialog, and no printer is read. The
+  paper is the one given, else the document's own, else A4; ALandscape lays its long side down. A control's
+  pages go in as pictures of ADpi, a whole report as text. False: nothing was written }
+function SavePrintableToPdf(const ADocument: IPrintable; const AFileName: string; const AOptions: TPrintOptions;
+  ALandscape: Boolean = False; APaperWidthMM: Single = 0; APaperHeightMM: Single = 0; ADpi: Integer = 150): Boolean;
 
 implementation
 
@@ -528,6 +533,29 @@ begin
   Result := TPrintOptions.Default;
   Result.Title := APages.Title;
   Result.MarginMM := ProbeMarginMm;
+end;
+
+function SavePrintableToPdf(const ADocument: IPrintable; const AFileName: string; const AOptions: TPrintOptions;
+  ALandscape: Boolean; APaperWidthMM, APaperHeightMM: Single; ADpi: Integer): Boolean;
+begin
+  var WidthMM := APaperWidthMM;
+  var HeightMM := APaperHeightMM;
+  if ((WidthMM <= 0) or (HeightMM <= 0)) and not TPrintJob.DocPaper(ADocument, WidthMM, HeightMM) then
+  begin
+    WidthMM := PAPER_A4_WIDTH_MM;
+    HeightMM := PAPER_A4_HEIGHT_MM;
+  end;
+
+  if ALandscape and (WidthMM < HeightMM) then
+  begin
+    var Longer := HeightMM;
+    HeightMM := WidthMM;
+    WidthMM := Longer;
+  end;
+
+  { the PDF writer whatever the file is called }
+  Result := TPrintExport.SaveToFile(TPrintExport.IndexOfExtension('.pdf'), ADocument, AFileName, AOptions,
+    WidthMM, HeightMM, ADpi) > 0;
 end;
 
 procedure PreviewReportPages(APages: TReportPages);

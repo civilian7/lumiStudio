@@ -6,6 +6,8 @@ EXPORTS
     LumiOracle_GetErrorMessage
     LumiOracle_GetErrorCode
     LumiOracle_Ping
+    LumiOracle_SetCommandTimeout
+    LumiOracle_IsBroken
     LumiOracle_ServerVersion
 
     ; Query Execution

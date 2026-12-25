@@ -215,7 +215,7 @@ type
     { rows }
     function NewContext(ABand: TReportBand; ATable: TReportTable): TRowContext;
     procedure Push(AContext: TRowContext);
-    function TableOf(const ACaption: string): TReportTable;
+    function TableOf(const ACaption: string; AElement: TReportElement = nil): TReportTable;
     function RootContext(ABand: TReportBand): TRowContext;
     function MainContext: TRowContext;
     function SelectRows(AContext: TRowContext; const ALink, AFilter, ASort: string): TArray<Integer>;
@@ -332,6 +332,7 @@ uses
 
 resourcestring
   SReportNoSuchTable = '리포트 데이터에 표가 없습니다: %s';
+  SReportTableNotSet = '데이터 표를 정하지 않았습니다(Table 속성): %s';
   SReportNoSuchRange = '집계 범위를 알 수 없습니다: %s';
   SReportNoRoom = '쪽에 내용을 둘 자리가 없습니다. 여백, 머리글, 바닥글의 높이를 확인하십시오';
   SReportNoScript = '리포트에 스크립트가 있지만 이 프로그램에는 스크립트 엔진이 없습니다';
@@ -576,8 +577,11 @@ begin
   FContexts := FContexts + [AContext];
 end;
 
-function TReportEngine.TableOf(const ACaption: string): TReportTable;
+function TReportEngine.TableOf(const ACaption: string; AElement: TReportElement): TReportTable;
 begin
+  { no table was named: said with the band or item that wants one, not as a table without a name }
+  if Trim(ACaption) = '' then
+    raise EReportEngine.CreateFmt(SRes(@SReportTableNotSet), [if AElement <> nil then AElement.Name else '']);
   Result := FData.FindTable(ACaption);
   if Result = nil then
     raise EReportEngine.CreateFmt(SRes(@SReportNoSuchTable), [ACaption]);
@@ -769,7 +773,7 @@ begin
   if FRoots.TryGetValue(ABand, Result) then
     Exit;
 
-  Result := NewContext(ABand, TableOf(ABand.Table));
+  Result := NewContext(ABand, TableOf(ABand.Table, ABand));
   FRoots.Add(ABand, Result);
   var Before := FContexts;
   FContexts := nil;
@@ -911,7 +915,7 @@ begin
     begin
       if (Found <> nil) or (ABand.Kind <> rbData) then
         Exit;
-      var Probe := NewContext(ABand, TableOf(ABand.Table));
+      var Probe := NewContext(ABand, TableOf(ABand.Table, ABand));
       try
         var Ignored: Variant;
         if FieldOf(Probe, AName, Ignored) then
@@ -956,7 +960,7 @@ begin
       var Step := ATarget;
       while Step.Parent <> AContext.Band do
         Step := Step.Parent;
-      var Below := NewContext(Step, TableOf(Step.Table));
+      var Below := NewContext(Step, TableOf(Step.Table, Step));
       try
         SelectRows(Below, Step.Link, Step.Filter, '');
         var Before := FContexts;
@@ -1619,7 +1623,7 @@ begin
   var SeriesPlaces := TDictionary<string, Integer>.Create;
   var CategoryPlaces := TDictionary<string, Integer>.Create;
   var Cells := TDictionary<Int64, TTotalState>.Create;
-  var Context := NewContext(nil, TableOf(AItem.Table));
+  var Context := NewContext(nil, TableOf(AItem.Table, AItem));
   var Before := FContexts;
   try
     for var I := 0 to AItem.Values.Count - 1 do
@@ -1838,7 +1842,7 @@ begin
   var RowPlaces := TDictionary<string, Integer>.Create;
   var ColumnPlaces := TDictionary<string, Integer>.Create;
   var Cells := TDictionary<Int64, TTotalState>.Create;
-  var Context := NewContext(nil, TableOf(AItem.Table));
+  var Context := NewContext(nil, TableOf(AItem.Table, AItem));
   var Before := FContexts;
   try
     { the totals: -1 is the totals' own row or column }
@@ -2210,7 +2214,7 @@ begin
         Band.Table := AItem.Table;
         FTableBands.Add(AItem, Band);
       end;
-      Context := NewContext(Band, TableOf(AItem.Table));
+      Context := NewContext(Band, TableOf(AItem.Table, AItem));
       if (Before = nil) or not Before[High(Before)].Blank then
         SelectRows(Context, AItem.Link, AItem.Filter, AItem.Sort);
       Push(Context);
@@ -3245,7 +3249,7 @@ end;
 function TReportEngine.MeasureData(ABand: TReportBand): Double;
 begin
   Result := 0;
-  var Context := NewContext(ABand, TableOf(ABand.Table));
+  var Context := NewContext(ABand, TableOf(ABand.Table, ABand));
   var Before := FContexts;
   try
     SelectRows(Context, ABand.Link, ABand.Filter, ABand.Sort);
@@ -3408,7 +3412,7 @@ begin
     Context := RootContext(ABand)
   else
   begin
-    Context := NewContext(ABand, TableOf(ABand.Table));
+    Context := NewContext(ABand, TableOf(ABand.Table, ABand));
     try
       SelectRows(Context, ABand.Link, ABand.Filter, ABand.Sort);
       FindGroups(Context);
@@ -3638,10 +3642,11 @@ end;
 {$ENDREGION}
 
 var
-  ReportingEngineResStrings: array[0..10] of TResStringItem;
+  ReportingEngineResStrings: array[0..11] of TResStringItem;
 
 initialization
   ReportingEngineResStrings[0].Res := @SReportNoSuchTable; ReportingEngineResStrings[0].Name := 'SReportNoSuchTable';
+  ReportingEngineResStrings[11].Res := @SReportTableNotSet; ReportingEngineResStrings[11].Name := 'SReportTableNotSet';
   ReportingEngineResStrings[1].Res := @SReportNoSuchRange; ReportingEngineResStrings[1].Name := 'SReportNoSuchRange';
   ReportingEngineResStrings[2].Res := @SReportNoRoom; ReportingEngineResStrings[2].Name := 'SReportNoRoom';
   ReportingEngineResStrings[3].Res := @SReportItemError; ReportingEngineResStrings[3].Name := 'SReportItemError';

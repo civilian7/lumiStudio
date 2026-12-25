@@ -38,6 +38,9 @@ type
     class function LineBreak(const ABars: TStockBarArray; ALines: Integer = 3): TStockBarArray; static;
     /// <summary>렌코 벽돌의 알맞은 크기 — 봉의 평균 폭을 1·2·5 로 맞춘 값.</summary>
     class function BoxOf(const ABars: TStockBarArray): Double; static;
+    /// <summary>장중의 봉만 남긴다. 종가 단일가 구간의 봉은 버리지 않고 같은 날 마지막으로 남은 봉에 합친다.</summary>
+    /// <remarks>하루 안의 봉에만 쓴다 — 일봉 이상은 시각이 없어 모두 걸러지거나 모두 남는다.</remarks>
+    class function InSession(const ABars: TStockBarArray; const ASession: TStockSession): TStockBarArray; static;
   end;
 
 implementation
@@ -314,6 +317,37 @@ begin
   finally
     LMade.Free;
   end;
+end;
+
+class function TStockPeriods.InSession(const ABars: TStockBarArray; const ASession: TStockSession): TStockBarArray;
+begin
+  if not ASession.IsOn then
+  begin
+    Exit(Copy(ABars));
+  end;
+
+  SetLength(Result, Length(ABars));
+  var LCount := 0;
+  for var LBar in ABars do
+  begin
+    if ASession.Folds(LBar.Time) then
+    begin
+      if (LCount > 0) and (Result[LCount - 1].Time div 1000000 = LBar.Time div 1000000) then
+      begin
+        Result[LCount - 1].High := Max(Result[LCount - 1].High, LBar.High);
+        Result[LCount - 1].Low := Min(Result[LCount - 1].Low, LBar.Low);
+        Result[LCount - 1].Close := LBar.Close;
+        Result[LCount - 1].Volume := Result[LCount - 1].Volume + LBar.Volume;
+      end;
+    end
+    else if ASession.Holds(LBar.Time) then
+    begin
+      Result[LCount] := LBar;
+      Inc(LCount);
+    end;
+  end;
+
+  SetLength(Result, LCount);
 end;
 
 class function TStockPeriods.BoxOf(const ABars: TStockBarArray): Double;

@@ -51,6 +51,29 @@ type
 
   TStockTickArray = TArray<TStockTick>;
 
+  /// <summary>정규장의 시간 — 하루 안의 봉(분봉 따위)에서 장중과 그 밖을 가른다.</summary>
+  /// <remarks>시각은 봉의 시각 그대로 읽는다(자정부터의 분). 자정을 넘는 장은 다루지 않는다.</remarks>
+  TStockSession = record
+    /// <summary>정해져 있는지. 아니면 모든 봉이 장중이다.</summary>
+    IsOn: Boolean;
+    /// <summary>시작과 끝(자정부터의 분). 시작은 들고 끝은 들지 않는다.</summary>
+    StartMinute, EndMinute: Integer;
+    /// <summary>끝에서 여기까지의 체결은 그날 마지막 장중 봉에 합친다(종가 단일가). 끝보다 크지 않으면 합치지 않는다.</summary>
+    FoldUntilMinute: Integer;
+    /// <summary>정해지지 않은 것.</summary>
+    class function None: TStockSession; static;
+    /// <summary>시와 분으로.</summary>
+    class function Make(AStartHour, AStartMinute, AEndHour, AEndMinute: Integer; AFoldMinutes: Integer = 0): TStockSession; static;
+    /// <summary>한국 정규장: 09:00~15:30, 15:30 의 종가 단일가 체결은 마지막 봉에 합친다.</summary>
+    class function Korea: TStockSession; static;
+    /// <summary>미국 정규장: 09:30~16:00(현지 시각의 봉일 때).</summary>
+    class function UnitedStates: TStockSession; static;
+    /// <summary>그 시각(yyyymmddhhnnss)이 장중인지. 종가 단일가의 구간도 장중으로 친다.</summary>
+    function Holds(ATime: Int64): Boolean;
+    /// <summary>그 시각이 마지막 봉에 합칠 구간(끝 ~ FoldUntilMinute)인지.</summary>
+    function Folds(ATime: Int64): Boolean;
+  end;
+
   /// <summary>
   ///   차트 색상 팔레트.
   /// </summary>
@@ -175,6 +198,53 @@ function StockTime(ADate: TDateTime): Int64;
 function StockDate(ATime: Int64): TDateTime;
 
 implementation
+
+class function TStockSession.None: TStockSession;
+begin
+  Result := Default(TStockSession);
+end;
+
+class function TStockSession.Make(AStartHour, AStartMinute, AEndHour, AEndMinute, AFoldMinutes: Integer): TStockSession;
+begin
+  Result.IsOn := True;
+  Result.StartMinute := AStartHour * 60 + AStartMinute;
+  Result.EndMinute := AEndHour * 60 + AEndMinute;
+  Result.FoldUntilMinute := if AFoldMinutes > 0 then Result.EndMinute + AFoldMinutes else 0;
+end;
+
+class function TStockSession.Korea: TStockSession;
+begin
+  Result := Make(9, 0, 15, 30, 1);
+end;
+
+class function TStockSession.UnitedStates: TStockSession;
+begin
+  Result := Make(9, 30, 16, 0);
+end;
+
+function StockMinuteOfDay(ATime: Int64): Integer;
+begin
+  var LClock := ATime mod 1000000;
+  Result := (LClock div 10000) * 60 + (LClock div 100) mod 100;
+end;
+
+function TStockSession.Holds(ATime: Int64): Boolean;
+begin
+  if not IsOn then
+  begin
+    Exit(True);
+  end;
+
+  var LMinute := StockMinuteOfDay(ATime);
+  var LEnd := if FoldUntilMinute > EndMinute then FoldUntilMinute else EndMinute;
+  Result := (LMinute >= StartMinute) and (LMinute < LEnd);
+end;
+
+function TStockSession.Folds(ATime: Int64): Boolean;
+begin
+  var LMinute := StockMinuteOfDay(ATime);
+  Result := IsOn and (FoldUntilMinute > EndMinute) and (LMinute >= EndMinute) and (LMinute < FoldUntilMinute);
+end;
 
 function StockTime(ADate: TDateTime): Int64;
 begin

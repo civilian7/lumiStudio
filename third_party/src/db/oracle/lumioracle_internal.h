@@ -80,6 +80,11 @@ struct OracleDB {
 
     /* DBMS_OUTPUT capture buffer (guarded by stateLock) */
     std::wstring dbmsOutputBuf;
+
+    /* 명령 하나의 답을 기다리는 최대 시간(ms). 0 = 제한 없음. OCI_ATTR_CALL_TIMEOUT 으로 건다(클라이언트 18c 이상).
+     * broken: 그 시간을 넘겨(또는 그 제한 아래에서 연결이 끊겨) 다시 쓰지 않을 연결. */
+    int          commandTimeoutMs = 0;
+    bool         broken = false;
 };
 
 /* Column define info for a single column.

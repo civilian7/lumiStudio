@@ -249,6 +249,8 @@ type
     procedure SetCtrlValue(const AField: TSettingField; ACtrl: TComponent; const AValue: string);
     procedure SetLayout(AValue: TSettingsLayout);
     procedure ShowSection(AIndex: Integer);
+  protected
+    procedure DoStartUp; override;
   public
     /// <summary>지금 배치에 쓸 치수 — 밀도와 DPI 가 반영된 값이다.</summary>
     /// <remarks>주의: 밀도는 <c>ResolveDensity</c> 로 푼다 — <c>Density</c> 를 그대로 읽으면
@@ -1111,6 +1113,19 @@ begin
   end;
 end;
 
+procedure TSettingsForm.DoStartUp;
+begin
+  inherited;
+
+  { 처음 포커스는 카테고리 목록에 — 푸터가 먼저 만들어져 그 첫 단추(「기본값」이 있으면 그것)가 포커스를
+    받았고, 그러면 Enter 가 설정을 되돌렸다.
+    주의: 창이 뜬 뒤에 건다. 뜨기 전의 ActiveControl := 은 SetFocus 라 아무 일도 하지 않는다. }
+  if (FNav <> nil) and FNav.CanFocus then
+  begin
+    FNav.SetFocus;
+  end;
+end;
+
 procedure TSettingsForm.BuildFooter(AParent: TWinControl);
 begin
   {
@@ -1124,6 +1139,10 @@ begin
   LFooter.Parent := AParent;
   LFooter.Density := Density;
 
+  { 주의: 여백을 직접 정한다. 맡겨 두면 푸터가 「본문이 놓인 자리」를 재는데, 이 창의 본문은 내비 오른쪽에서
+    시작하므로 그 폭(내비 폭)을 좌우 여백으로 삼아 확인·취소가 창 가운데쯤에 섰다. }
+  LFooter.SideMargin := 12;
+
   LFooter.BtnOK.Caption := SLangDef('btn.ok', '확인(&O)');
   LFooter.BtnCancel.Caption := SLangDef('btn.cancel', '취소(&C)');
 
@@ -1133,8 +1152,7 @@ begin
     var LDefaults := TButton.Create(Self);
     LDefaults.Parent := LFooter;
     LDefaults.Caption := SLangDef('settings.defaults', '기본값');
-    LDefaults.SetBounds(Sc(12), LFooter.BtnCancel.Top,
-      LFooter.BtnCancel.Width, LFooter.BtnCancel.Height);
+    { 자리는 푸터가 정한다(더한 자식은 왼쪽 줄에 선다) }
     LDefaults.OnClick := DoDefaultsClick;
   end;
 

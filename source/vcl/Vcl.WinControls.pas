@@ -482,12 +482,63 @@ type
   TControlActionLinkClass = class of TControlActionLink;
 
   { the base SC's controls derive from }
+  { Delphi's bevel of a windowed control. Kept as values: the platform draws borders from the style sheet. }
+  TBevelCut = (bvNone, bvLowered, bvRaised, bvSpace);
+  /// <summary>테두리를 개별로 켤 수 있는 가장자리.</summary>
+  TBorderEdge = (
+    beTop,
+    beBottom,
+    beLeft,
+    beRight
+  );
+
+  /// <summary>
+  ///   개별 표시할 테두리 가장자리 집합. 빈 집합이면 <see cref="TBorder"/> 의
+  ///   전체 테두리만 그린다.
+  ///   보더를 갖는 모든 컨트롤(툴바 등 컨테이너가 아닌 것 포함)이 쓰도록
+  ///   <see cref="TBorderedControl"/> 에 둔다.
+  /// </summary>
+  TBorderEdges = set of TBorderEdge;
+  { Delphi's names for the same edges }
+  TBevelEdge = TBorderEdge;
+  TBevelEdges = TBorderEdges;
+  TBevelWidth = 1..MaxInt;
+  TBorderWidth = 0..MaxInt;
+  { Delphi's Vcl.Controls.TBevelKind. Scoped: bkNone is also a TButtonKind (Vcl.Buttons), and Vcl.Bevel has a
+    TBevelKind of its own (the shape of a TBevel). A form file names the value as in Delphi (BevelKind = bkFlat). }
+  {$SCOPEDENUMS ON}
+  TBevelKind = (bkNone, bkTile, bkSoft, bkFlat);
+  {$SCOPEDENUMS OFF}
+
+  { Delphi's events a ported form names. The platform does not fire them: a window is activated by its form, and
+    touch gestures come as mouse and wheel input. }
+  TMouseActivate = (maDefault, maActivate, maActivateAndEat, maNoActivate, maNoActivateAndEat);
+  TMouseActivateEvent = procedure(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer;
+    HitTest: Integer; var MouseActivate: TMouseActivate) of object;
+  TGestureEventInfo = record
+    GestureID: Integer;
+    Location: TPoint;
+    Flags: Cardinal;
+    Angle: Double;
+    InertiaVector: TSmallPoint;
+    Distance: Integer;
+    TapLocation: TSmallPoint;
+  end;
+  TGestureEvent = procedure(Sender: TObject; const EventInfo: TGestureEventInfo; var Handled: Boolean) of object;
+
   TCustomWinControl = class(Vcl.Base.Controls.TControl)
     {$DEFINE CONTROL_SURFACE_DECL}
     {$I Vcl.VclSurface.inc}
     {$UNDEF CONTROL_SURFACE_DECL}
   private
     FActionLink: TControlActionLink;
+    FBevelEdges: TBevelEdges;
+    FBevelInner: TBevelCut;
+    FBevelKind: TBevelKind;
+    FOnGesture: TGestureEvent;
+    FOnMouseActivate: TMouseActivateEvent;
+    FBevelOuter: TBevelCut;
+    FBevelWidth: TBevelWidth;
     FCaption: TCaption;
     FUtilityWindow: HWND;
     FWindowCreated: Boolean;
@@ -512,6 +563,26 @@ type
     procedure CreateWnd; virtual;
     procedure DestroyWnd; virtual;
     procedure DefaultHandler(var Message); override;
+    { ---- Delphi's virtual methods a ported control overrides ---- }
+    { VCL: the window is made from Params (CreateWnd calls it). Here the control has no window of its own:
+      the base does nothing, an override runs when the message window is first asked for. }
+    procedure CreateWindowHandle(const Params: TCreateParams); virtual;
+    { VCL: how a container lines up its children's text (taLeftJustify) }
+    function GetControlsAlignment: TAlignment; virtual;
+    { VCL: the control's palette (none: 0) }
+    function GetPalette: HPALETTE; virtual;
+    { VCL: asks the parent to lay out again }
+    procedure RequestAlign; virtual;
+    { VCL: sizes the control to its content (AutoSize); the base lays out again }
+    procedure AdjustSize; virtual;
+    { VCL's bevel and 3D look: values only (a ported form keeps them, nothing is drawn from them) }
+    property BevelEdges: TBevelEdges read FBevelEdges write FBevelEdges default [beLeft, beTop, beRight, beBottom];
+    property BevelInner: TBevelCut read FBevelInner write FBevelInner default bvRaised;
+    property BevelOuter: TBevelCut read FBevelOuter write FBevelOuter default bvLowered;
+    property BevelKind: TBevelKind read FBevelKind write FBevelKind default TBevelKind.bkNone;
+    property BevelWidth: TBevelWidth read FBevelWidth write FBevelWidth default 1;
+    property OnGesture: TGestureEvent read FOnGesture write FOnGesture;
+    property OnMouseActivate: TMouseActivateEvent read FOnMouseActivate write FOnMouseActivate;
     property Caption: TCaption read FCaption write SetCaption;
     property Text: TCaption read FCaption write SetCaption;
   public
@@ -2248,6 +2319,9 @@ begin
   begin
     FWindowCreated := True;
     CreateWnd;
+    var Params: TCreateParams;
+    CreateParams(Params);
+    CreateWindowHandle(Params);
     LayoutChildren;
     { VCL: a new window gets WM_SIZE, and the control's Resize with it (the
       grid and the tree measure their rows there); Resize sends the WM_SIZE }
@@ -2292,6 +2366,32 @@ end;
 procedure TCustomWinControl.DestroyWnd;
 begin
 end;
+
+procedure TCustomWinControl.CreateWindowHandle(const Params: TCreateParams);
+begin
+end;
+
+function TCustomWinControl.GetControlsAlignment: TAlignment;
+begin
+  Result := taLeftJustify;
+end;
+
+function TCustomWinControl.GetPalette: HPALETTE;
+begin
+  Result := 0;
+end;
+
+procedure TCustomWinControl.RequestAlign;
+begin
+  if Parent <> nil then
+    Parent.Realign;
+end;
+
+procedure TCustomWinControl.AdjustSize;
+begin
+  RequestAlign;
+end;
+
 
 initialization
   Mouse := TMouse.Create;

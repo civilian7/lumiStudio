@@ -37,6 +37,8 @@ type
     FCache: TSchemaCache;
     FConnectionURI: string;
     FHandle: HOdbcDB;
+    { 명령 하나의 답을 기다리는 최대 시간(ms, 0 = 제한 없음). 다시 열어도 유지된다. }
+    FCommandTimeoutMs: Integer;
 
     { 핸들 필드(FHandle/FMetaHandle)의 read/write/native-close 직렬화 전용 락.
       PostgreSQL 의 검증된 패턴 — 임계영역은 핸들 접근/native close 로만 최소화하고,
@@ -59,6 +61,7 @@ type
       finalize(use-after-free)로 이어지는 것을 차단한다. }
     FCursorClosers: TList<TCursorCloseNotify>;
 
+    procedure ApplyCommandTimeout;
     function GetConnected: Boolean;
     function GetMetaHandle: HOdbcDB;
     /// <summary>
@@ -203,6 +206,22 @@ type
     ///   AcquireMetaHandle 의 주석을 참조하십시오.
     /// </remarks>
     procedure Interrupt;
+    /// <summary>
+    ///   명령 하나의 답을 기다리는 최대 시간(ms)을 정합니다. 0 은 제한 없음(기본).
+    ///   그 시간 동안 서버가 답하지 않으면 그 호출은 예외로 끝나고 연결은 망가진 것으로 표시됩니다(<see cref="Broken"/>).
+    /// </summary>
+    /// <param name="ATimeoutMs">
+    ///   제한 시간(ms). 0 이하는 제한 없음
+    /// </param>
+    procedure SetCommandTimeout(ATimeoutMs: Integer);
+    /// <summary>
+    ///   답이 없어 버린 연결인지. True 면 닫는 것 말고는 쓸 수 없습니다(이후의 호출은 서버에 가지 않고 바로 실패).
+    /// </summary>
+    function Broken: Boolean;
+    /// <summary>
+    ///   <see cref="SetCommandTimeout"/> 으로 정한 제한 시간(ms). 0 은 제한 없음.
+    /// </summary>
+    property CommandTimeoutMs: Integer read FCommandTimeoutMs;
 
     /// <summary>주 ODBC 연결 핸들이 있으면 True를 반환합니다.</summary>
     property Connected: Boolean read GetConnected;
@@ -451,6 +470,17 @@ begin
     FMetaHandle := LMeta;
   finally
     FHandleLock.Leave;
+  end;
+
+  { 다시 여는 연결에도 앞서 정한 제한 시간을 건다. 걸지 못하면 연 것을 닫고 알린다. }
+  if FCommandTimeoutMs > 0 then
+  begin
+    try
+      ApplyCommandTimeout;
+    except
+      Close;
+      raise;
+    end;
   end;
 
   { 최소 지원 버전 검증 — ODBC 드라이버는 다양하지만 가장 흔한 MSSQL 기준 검사.
@@ -958,6 +988,42 @@ begin
         ReleaseMetaHandle;
       end;
     end);
+end;
+
+procedure TOdbcDatabase.ApplyCommandTimeout;
+begin
+  { 주의: 핸들은 이 객체를 쓰는 스레드만 바꾼다(Interrupt 는 읽기만) — 여기서는 락 없이 읽는다. }
+  var LHandle := FHandle;
+  if LHandle = nil then
+    Exit;
+
+  if LumiOdbc_SetCommandTimeout(LHandle, FCommandTimeoutMs) <> LumiOdbc_OK then
+    raise EOdbcError.Create(LumiOdbc_ERROR, 'The command timeout could not be set: ' + string(LumiOdbc_GetErrorMessage(LHandle)));
+
+  var LMeta := FMetaHandle;
+  if (LMeta <> nil) and (LMeta <> LHandle) then
+    LumiOdbc_SetCommandTimeout(LMeta, FCommandTimeoutMs);
+end;
+
+procedure TOdbcDatabase.SetCommandTimeout(ATimeoutMs: Integer);
+begin
+  if ATimeoutMs < 0 then
+    ATimeoutMs := 0;
+
+  var LPrevious := FCommandTimeoutMs;
+  FCommandTimeoutMs := ATimeoutMs;
+  try
+    ApplyCommandTimeout;
+  except
+    FCommandTimeoutMs := LPrevious;
+    raise;
+  end;
+end;
+
+function TOdbcDatabase.Broken: Boolean;
+begin
+  var LHandle := FHandle;
+  Result := (LHandle <> nil) and (LumiOdbc_IsBroken(LHandle) <> 0);
 end;
 
 procedure TOdbcDatabase.Interrupt;

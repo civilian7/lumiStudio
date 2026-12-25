@@ -330,6 +330,12 @@ int __stdcall LumiPgsql_Ping(HPgDB ADB)
     if (!ADB) return LumiPgsql_MISUSE;
     auto* LDB = static_cast<PgDB*>(ADB);
 
+    if (LDB->broken)
+    {
+        SetBrokenError(LDB);
+        return LumiPgsql_ERROR;
+    }
+
     if (PQstatus(LDB->primary) != CONNECTION_OK)
     {
         /* Try to reset */
@@ -341,6 +347,22 @@ int __stdcall LumiPgsql_Ping(HPgDB ADB)
         }
     }
     return LumiPgsql_OK;
+}
+
+/* 명령 하나의 답을 기다리는 최대 시간(ms). 0 = 제한 없음(기본). 그 시간 동안 서버에서 아무것도 오지 않으면
+   그 호출은 오류로 끝나고 연결은 broken 이 된다 — 이후의 호출은 서버에 가지 않고 바로 오류로 끝난다. */
+int __stdcall LumiPgsql_SetCommandTimeout(HPgDB ADB, int ATimeoutMs)
+{
+    if (!ADB) return LumiPgsql_MISUSE;
+    static_cast<PgDB*>(ADB)->commandTimeoutMs = (ATimeoutMs > 0) ? ATimeoutMs : 0;
+    return LumiPgsql_OK;
+}
+
+/* 1 = 답이 없어 버린 연결(닫는 것 말고는 쓸 수 없다). */
+int __stdcall LumiPgsql_IsBroken(HPgDB ADB)
+{
+    if (!ADB) return 0;
+    return static_cast<PgDB*>(ADB)->broken ? 1 : 0;
 }
 
 const wchar_t* __stdcall LumiPgsql_ServerVersion(HPgDB ADB)
@@ -380,7 +402,7 @@ int __stdcall LumiPgsql_Execute(HPgDB ADB, const wchar_t* ASQL)
     auto* LDB = static_cast<PgDB*>(ADB);
     auto LSQL = WideToUtf8(ASQL);
 
-    PGresult* LRes = PQexec(LDB->worker, LSQL.c_str());
+    PGresult* LRes = PgExec(LDB, LDB->worker, LSQL.c_str());
     if (!LRes)
     {
         SetErrorFromConn(LDB, LDB->worker);
@@ -415,7 +437,9 @@ int64_t __stdcall LumiPgsql_AffectedRows(HPgDB ADB)
 int64_t __stdcall LumiPgsql_LastInsertId(HPgDB ADB)
 {
     if (!ADB) return 0;
-    PGconn* LConn = static_cast<PgDB*>(ADB)->worker;
+    auto* LDB = static_cast<PgDB*>(ADB);
+    PGconn* LConn = LDB->worker;
+    if (LDB->broken) return 0;
 
     /* lastval() 은 시퀀스를 쓴 적 없는 세션에서 오류다. 트랜잭션 중이면 savepoint 로 감싸 바깥
        트랜잭션이 깨지지 않게 하고, 깨졌거나 다른 문장이 실행 중이면 묻지 않는다. */
@@ -423,14 +447,14 @@ int64_t __stdcall LumiPgsql_LastInsertId(HPgDB ADB)
     if (LTs != PQTRANS_IDLE && LTs != PQTRANS_INTRANS) return 0;
     if (LTs == PQTRANS_INTRANS)
     {
-        PGresult* LSp = PQexec(LConn, "SAVEPOINT _lumi_lastval");
+        PGresult* LSp = PgExec(LDB, LConn, "SAVEPOINT _lumi_lastval");
         bool LHaveSp = LSp && PQresultStatus(LSp) == PGRES_COMMAND_OK;
         PQclear(LSp);
         if (!LHaveSp) return 0;
     }
 
     int64_t LId = 0;
-    PGresult* LRes = PQexec(LConn, "SELECT lastval()");
+    PGresult* LRes = PgExec(LDB, LConn, "SELECT lastval()");
     bool LOk = LRes && PQresultStatus(LRes) == PGRES_TUPLES_OK &&
                PQntuples(LRes) == 1 && !PQgetisnull(LRes, 0, 0);
     if (LOk) LId = _atoi64(PQgetvalue(LRes, 0, 0));
@@ -438,8 +462,8 @@ int64_t __stdcall LumiPgsql_LastInsertId(HPgDB ADB)
 
     if (LTs == PQTRANS_INTRANS)
     {
-        if (!LOk) PQclear(PQexec(LConn, "ROLLBACK TO SAVEPOINT _lumi_lastval"));
-        PQclear(PQexec(LConn, "RELEASE SAVEPOINT _lumi_lastval"));
+        if (!LOk) PQclear(PgExec(LDB, LConn, "ROLLBACK TO SAVEPOINT _lumi_lastval"));
+        PQclear(PgExec(LDB, LConn, "RELEASE SAVEPOINT _lumi_lastval"));
     }
     return LId;
 }
@@ -491,9 +515,9 @@ static void CacheColumnMetadata(PgStmt* ASt, PGresult* ARes)
 }
 
 /* Consume all remaining PQgetResult until NULL */
-static void ConsumeResults(PGconn* AConn)
+static void ConsumeResults(PgDB* ADB, PGconn* AConn)
 {
-    while (PGresult* LRes = PQgetResult(AConn))
+    while (PGresult* LRes = PgGetResult(ADB, AConn))
         PQclear(LRes);
 }
 
@@ -525,7 +549,7 @@ int __stdcall LumiPgsql_Prepare(HPgDB ADB, const wchar_t* ASQL, HPgStmt* AOutStm
     }
 
     /* Send query asynchronously + enable single-row mode for streaming */
-    if (!PQsendQuery(LDB->worker, LSQL.c_str()))
+    if (!PgSendQuery(LDB, LDB->worker, LSQL.c_str()))
     {
         SetErrorFromConn(LDB, LDB->worker);
         return LumiPgsql_ERROR;
@@ -534,13 +558,13 @@ int __stdcall LumiPgsql_Prepare(HPgDB ADB, const wchar_t* ASQL, HPgStmt* AOutStm
     if (!PQsetSingleRowMode(LDB->worker))
     {
         /* Fallback: consume and report error */
-        ConsumeResults(LDB->worker);
+        ConsumeResults(LDB, LDB->worker);
         SetError(LDB, LumiPgsql_ERROR, "PQsetSingleRowMode failed");
         return LumiPgsql_ERROR;
     }
 
     /* Get first result to determine query type and column metadata */
-    PGresult* LFirst = PQgetResult(LDB->worker);
+    PGresult* LFirst = PgGetResult(LDB, LDB->worker);
     if (!LFirst)
     {
         SetErrorFromConn(LDB, LDB->worker);
@@ -564,7 +588,7 @@ int __stdcall LumiPgsql_Prepare(HPgDB ADB, const wchar_t* ASQL, HPgStmt* AOutStm
         CacheColumnMetadata(LSt, LFirst);
         LSt->done = true;
         PQclear(LFirst);
-        ConsumeResults(LDB->worker);
+        ConsumeResults(LDB, LDB->worker);
     }
     else if (LStatus == PGRES_COMMAND_OK)
     {
@@ -576,14 +600,14 @@ int __stdcall LumiPgsql_Prepare(HPgDB ADB, const wchar_t* ASQL, HPgStmt* AOutStm
         LDB->lastAffectedRows = LRowStr && *LRowStr ? _atoi64(LRowStr) : 0;
 
         PQclear(LFirst);
-        ConsumeResults(LDB->worker);
+        ConsumeResults(LDB, LDB->worker);
     }
     else
     {
         /* Error */
         SetErrorFromResult(LDB, LFirst);
         PQclear(LFirst);
-        ConsumeResults(LDB->worker);
+        ConsumeResults(LDB, LDB->worker);
         delete LSt;
         return LumiPgsql_ERROR;
     }
@@ -661,8 +685,8 @@ int __stdcall LumiPgsql_Step(HPgStmt AStmt)
             }
         }
 
-        if (!PQsendQueryParams(LSt->db->worker, LSt->sqlUtf8.c_str(), LSt->paramCount,
-                nullptr, LVals.data(), LLens.data(), LFmts.data(), 0))
+        if (!PgSendQueryParams(LSt->db, LSt->db->worker, LSt->sqlUtf8.c_str(), LSt->paramCount,
+                LVals.data(), LLens.data(), LFmts.data()))
         {
             SetErrorFromConn(LSt->db, LSt->db->worker);
             LSt->done = true;
@@ -674,7 +698,7 @@ int __stdcall LumiPgsql_Step(HPgStmt AStmt)
            대량 결과가 단일 result 로 들어와 첫 행만 metadata 로 소비될 수 있음에 유의. */
         PQsetSingleRowMode(LSt->db->worker);
 
-        PGresult* LFirst = PQgetResult(LSt->db->worker);
+        PGresult* LFirst = PgGetResult(LSt->db, LSt->db->worker);
         if (!LFirst)
         {
             SetErrorFromConn(LSt->db, LSt->db->worker);
@@ -693,7 +717,7 @@ int __stdcall LumiPgsql_Step(HPgStmt AStmt)
             CacheColumnMetadata(LSt, LFirst);
             LSt->done = true;
             PQclear(LFirst);
-            ConsumeResults(LSt->db->worker);
+            ConsumeResults(LSt->db, LSt->db->worker);
         }
         else if (LStatus == PGRES_COMMAND_OK)
         {
@@ -702,13 +726,13 @@ int __stdcall LumiPgsql_Step(HPgStmt AStmt)
             const char* LRowStr = PQcmdTuples(LFirst);
             LSt->db->lastAffectedRows = LRowStr && *LRowStr ? _atoi64(LRowStr) : 0;
             PQclear(LFirst);
-            ConsumeResults(LSt->db->worker);
+            ConsumeResults(LSt->db, LSt->db->worker);
         }
         else
         {
             SetErrorFromResult(LSt->db, LFirst);
             PQclear(LFirst);
-            ConsumeResults(LSt->db->worker);
+            ConsumeResults(LSt->db, LSt->db->worker);
             LSt->done = true;
             return LumiPgsql_ERROR;
         }
@@ -733,12 +757,18 @@ int __stdcall LumiPgsql_Step(HPgStmt AStmt)
     }
     else
     {
-        LRow = PQgetResult(LSt->db->worker);
+        LRow = PgGetResult(LSt->db, LSt->db->worker);
     }
 
     if (!LRow)
     {
         LSt->done = true;
+        /* 답이 없어 버린 연결 — 행이 끝난 것이 아니다. */
+        if (LSt->db->broken)
+        {
+            SetBrokenError(LSt->db);
+            return LumiPgsql_ERROR;
+        }
         return LumiPgsql_DONE;
     }
 
@@ -756,14 +786,14 @@ int __stdcall LumiPgsql_Step(HPgStmt AStmt)
     {
         SetErrorFromResult(LSt->db, LRow);
         PQclear(LRow);
-        ConsumeResults(LSt->db->worker);
+        ConsumeResults(LSt->db, LSt->db->worker);
         LSt->done = true;
         return LumiPgsql_ERROR;
     }
 
     /* PGRES_TUPLES_OK = end of rows; consume final NULL result */
     PQclear(LRow);
-    ConsumeResults(LSt->db->worker);
+    ConsumeResults(LSt->db, LSt->db->worker);
     LSt->done = true;
     return LumiPgsql_DONE;
 }
@@ -779,7 +809,7 @@ int __stdcall LumiPgsql_Finalize(HPgStmt AStmt)
     /* Consume any remaining results to clear the connection pipeline.
        미실행 deferred stmt 는 worker 에 보낸 쿼리가 없으므로 건너뛴다. */
     if (!LSt->done && !(LSt->deferred && !LSt->executed))
-        ConsumeResults(LSt->db->worker);
+        ConsumeResults(LSt->db, LSt->db->worker);
 
     FreeStmtBuffers(LSt);
     delete LSt;
@@ -812,7 +842,7 @@ int __stdcall LumiPgsql_Reset(HPgStmt AStmt)
 
         /* 미소비 결과가 남아 있으면 drain — 재실행 전 worker 연결을 idle 로 되돌린다. */
         if (LSt->executed && !LSt->done && LSt->db)
-            ConsumeResults(LSt->db->worker);
+            ConsumeResults(LSt->db, LSt->db->worker);
 
         /* 이전 실행이 캐시한 컬럼 메타/행 버퍼 해제 — 재실행 시 CacheColumnMetadata 가
            new[] 로 다시 할당하므로, 먼저 비우지 않으면 이전 버퍼가 누수된다.
@@ -1029,6 +1059,9 @@ int __stdcall LumiPgsql_Cancel(HPgDB ADB)
     if (!ADB) return LumiPgsql_MISUSE;
     auto* LDB = static_cast<PgDB*>(ADB);
 
+    /* 주의: PQcancel 은 서버에 새로 접속해서 취소를 청한다 — 답하지 않는 서버에서는 그 접속이 오래 걸린다. */
+    if (LDB->broken) return LumiPgsql_ERROR;
+
     PGcancel* LCancel = PQgetCancel(LDB->worker);
     if (!LCancel)
     {
@@ -1105,7 +1138,7 @@ int __stdcall LumiPgsql_CopyBegin(HPgDB ADB, const wchar_t* ASQL)
     if (!LConn) return LumiPgsql_MISUSE;
 
     std::string LSql = WideToUtf8(ASQL);
-    PGresult* LRes = PQexec(LConn, LSql.c_str());
+    PGresult* LRes = PgExec(LDB, LConn, LSql.c_str());
     if (!LRes) return LumiPgsql_NOMEM;
 
     ExecStatusType LStatus = PQresultStatus(LRes);
@@ -1127,7 +1160,7 @@ int __stdcall LumiPgsql_CopyData(HPgDB ADB, const char* AData, int ALen)
     if (!LConn) LConn = LDB->primary;
     if (!LConn) return LumiPgsql_MISUSE;
 
-    int LRC = PQputCopyData(LConn, AData, ALen);
+    int LRC = PgPutCopyData(LDB, LConn, AData, ALen);
     if (LRC == -1)
     {
         SetErrorFromConn(LDB, LConn);
@@ -1155,7 +1188,7 @@ int __stdcall LumiPgsql_CopyEnd(HPgDB ADB, const wchar_t* AErrorMsg)
         LErrPtr = LErrUtf8.c_str();
     }
 
-    int LRC = PQputCopyEnd(LConn, LErrPtr);
+    int LRC = PgPutCopyEnd(LDB, LConn, LErrPtr);
     if (LRC == -1)
     {
         SetErrorFromConn(LDB, LConn);
@@ -1163,7 +1196,7 @@ int __stdcall LumiPgsql_CopyEnd(HPgDB ADB, const wchar_t* AErrorMsg)
     }
 
     /* 결과 수거 — 보통 PGRES_COMMAND_OK / PGRES_FATAL_ERROR. */
-    PGresult* LRes = PQgetResult(LConn);
+    PGresult* LRes = PgGetResult(LDB, LConn);
     while (LRes != nullptr)
     {
         ExecStatusType LStatus = PQresultStatus(LRes);
@@ -1172,11 +1205,11 @@ int __stdcall LumiPgsql_CopyEnd(HPgDB ADB, const wchar_t* AErrorMsg)
             SetErrorFromResult(LDB, LRes);
             PQclear(LRes);
             /* 추가 결과 drain */
-            while (PGresult* LMore = PQgetResult(LConn)) PQclear(LMore);
+            while (PGresult* LMore = PgGetResult(LDB, LConn)) PQclear(LMore);
             return LumiPgsql_ERROR;
         }
         PQclear(LRes);
-        LRes = PQgetResult(LConn);
+        LRes = PgGetResult(LDB, LConn);
     }
     return LumiPgsql_OK;
 }

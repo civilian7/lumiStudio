@@ -111,6 +111,7 @@ type
     procedure Prompt_AsksTheParameters;
     procedure Prompt_ShowsTheDesignedDialog;
     procedure Prompt_ButtonsOfItsOwn;
+    procedure Prompt_SeveralDialogs;
     procedure Prompt_ByTheApplication;
     procedure Keys_Turn;
     procedure FreedReport_LeavesThePages;
@@ -1043,6 +1044,52 @@ begin
     end;
   finally
     Dialog.Free;
+    Values.Free;
+    Document.Free;
+  end;
+end;
+
+procedure TReportViewerTests.Prompt_SeveralDialogs;
+const
+  Template = '{"report":1,"parameters":[{"name":"who","value":"kim"},{"name":"year","kind":"number","value":"2026"}],' +
+    '"dialogs":[{"name":"first","caption":"누구","controls":[' +
+    '{"name":"whoEdit","kind":"edit","left":16,"top":16,"width":200,"parameter":"who"}]},' +
+    '{"name":"second","caption":"언제","controls":[' +
+    '{"name":"yearEdit","kind":"edit","left":16,"top":16,"width":200,"parameter":"year"}]}],"bands":[]}';
+begin
+  var Document := TReportDocument.Create;
+  var Values := TDictionary<string, Variant>.Create;
+  try
+    Document.LoadFromText(Template);
+    Chk.AreEqual(2, Document.Dialogs.Count, 'both are read');
+    Chk.AreEqual('second', Document.Dialogs[1].Name);
+    Chk.AreEqual(2, Length(Document.AskedParameters), 'what all of them ask');
+
+    var Again := TReportDocument.Create;
+    try
+      Again.LoadFromText(Document.ToXml);
+      Chk.AreEqual(2, Again.Dialogs.Count, 'and kept in the file');
+      Chk.IsTrue(Document.ToXml.Contains('<dialogs>'), 'as a list');
+    finally
+      Again.Free;
+    end;
+
+    for var I := 0 to 1 do
+    begin
+      var Dialog := TReportPromptDialog.CreateNew(nil);
+      try
+        Dialog.Fill(Document, nil, Values, Document.Dialogs[I]);
+        Chk.AreEqual(Document.Dialogs[I].Caption, string(Dialog.Caption), 'each its own');
+        Chk.IsTrue((Dialog.EditorOf('who') <> nil) = (I = 0), 'with its own controls');
+        var Problem: string;
+        Chk.IsTrue(Dialog.Read(Values, Problem), Problem);
+      finally
+        Dialog.Free;
+      end;
+    end;
+    Chk.AreEqual('kim', string(Values['who']));
+    Chk.AreEqual(2026, Integer(Values['year']), 'the answers of both');
+  finally
     Values.Free;
     Document.Free;
   end;

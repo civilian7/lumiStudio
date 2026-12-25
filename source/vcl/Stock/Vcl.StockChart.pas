@@ -25,7 +25,8 @@ uses
   Stock.Map,
   Stock.Indicators,
   Stock.Drawings,
-  Stock.Scene;
+  Stock.Scene,
+  Stock.Levels;
 {$ENDREGION}
 
 type
@@ -62,6 +63,7 @@ type
     FShowTickEffect: Boolean;
     FTickAnimation: Integer;
     FTickFrameAt: Int64;
+    FRegularOnly: Boolean;
     FHeldLine: Integer;
     FIsOverLine: Boolean;
     FPlainCursor: TCursor;
@@ -87,6 +89,24 @@ type
     procedure SetLogScale(AValue: Boolean);
     function GetShowVolume: Boolean;
     procedure SetShowVolume(AValue: Boolean);
+    function GetSession: TStockSession;
+    procedure SetSession(const AValue: TStockSession);
+    function GetShowSessionShade: Boolean;
+    procedure SetShowSessionShade(AValue: Boolean);
+    function GetShowSessionPrices: Boolean;
+    procedure SetShowSessionPrices(AValue: Boolean);
+    function GetShowAutoTrends: Boolean;
+    procedure SetShowAutoTrends(AValue: Boolean);
+    function GetTrendParams: TStockLevelParams;
+    procedure SetTrendParams(const AValue: TStockLevelParams);
+    function GetShowAutoLevels: Boolean;
+    procedure SetShowAutoLevels(AValue: Boolean);
+    function GetLevelParams: TStockLevelParams;
+    procedure SetLevelParams(const AValue: TStockLevelParams);
+    function GetShowLastChange: Boolean;
+    procedure SetShowLastChange(AValue: Boolean);
+    function GetShowBarTip: Boolean;
+    procedure SetShowBarTip(AValue: Boolean);
     function GetShowTodayBar: Boolean;
     procedure SetShowTodayBar(AValue: Boolean);
     function GetShowExtremes: Boolean;
@@ -150,6 +170,21 @@ type
     ///   <para>주의: ShowTodayBar 가 켜져 있고 하루 안의 봉을 볼 때만 보인다. 받아 오는 일은 부르는 쪽의 몫이다.</para></remarks>
     procedure SetOrderBook(const AAsks, ABids: TStockBookLevels);
     procedure ClearOrderBook;
+    /// <summary>지금 그리는 봉에서 찾은 지지·저항선(값이 낮은 것부터). ShowAutoLevels 가 꺼져 있어도 찾는다.</summary>
+    function AutoLevels: TArray<TStockLevel>;
+    /// <summary>지지·저항을 찾는 조건: 꺾였다고 보는 되돌림, 같은 가격대로 묶는 거리, 닿아야 하는 횟수, 선의 수, 볼 봉의 수.</summary>
+    /// <remarks>주의: 기본값(되돌림 3%)은 일봉에 맞춘 것이다. 분봉은 작게(0.3 안팎), 주봉·월봉은 크게 주지 않으면 선이 없거나
+    ///   쏟아진다.</remarks>
+    property LevelParams: TStockLevelParams read GetLevelParams write SetLevelParams;
+    /// <summary>정규장의 시간(기본은 정해지지 않음). TStockSession.Korea 나 Make 로 준다. 정해 두면 ShowLastChange 가 앞 날의
+    ///   장중 마지막 종가에 견주고, AddTick 이 종가 단일가 체결을 마지막 장중 봉에 합친다.</summary>
+    /// <remarks>주의: 봉의 시각을 그대로 읽으므로 봉이 그 시장의 현지 시각이어야 한다. 자정을 넘는 장은 다루지 않는다.</remarks>
+    property Session: TStockSession read GetSession write SetSession;
+    /// <summary>지금 그리는 봉에서 찾은, 아직 뚫리지 않은 추세선(지지 하나, 저항 하나까지).</summary>
+    function AutoTrends: TArray<TStockTrendLine>;
+    /// <summary>추세선을 찾는 조건: 꺾였다고 보는 되돌림, 선에 닿았다고 보는 거리, 닿아야 하는 횟수, 볼 봉의 수.</summary>
+    /// <remarks>주의: 기본값(되돌림 3%)은 일봉에 맞춘 것이다. MaxCount 와 RangePercent 는 쓰지 않는다.</remarks>
+    property TrendParams: TStockLevelParams read GetTrendParams write SetTrendParams;
     /// <summary>봉 하나를 눈에 띄게 한다 — 알림이나 신호가 난 봉 따위. 테두리, 채움, 봉 위의 동그란 표, 봉을 두른 고리 가운데
     ///   하나로, 그대로 두거나 깜박이게 한다. 같은 봉에 같은 방법이 이미 있으면 그것을 바꾼다.</summary>
     /// <param name="ATime">봉의 시각. 더 긴 기간으로 묶어 보면 그 시각이 든 봉이다.</param>
@@ -261,6 +296,24 @@ type
     /// <remarks>주의: 일봉 이상, 렌코·삼선전환에서는 그려지지 않는다. 값축의 범위가 오늘의 고가와 저가를 담도록 넓어진다.
     ///   체결 효과(ShowTickEffect)는 이 봉의 몸통 위아래에서 뜬다.</remarks>
     property ShowTodayBar: Boolean read GetShowTodayBar write SetShowTodayBar default False;
+    /// <summary>현재가 꼬리표 옆에 등락률을 적을지(기본 끔). 하루 안의 봉이면 앞 날의 마지막 종가에, 아니면 앞 봉의 종가에
+    ///   견준다. 오른 날은 꼬리표 아래, 내린 날은 위에 놓인다.</summary>
+    property ShowLastChange: Boolean read GetShowLastChange write SetShowLastChange default False;
+    /// <summary>지지·저항선을 스스로 찾아 그릴지(기본 끔). 고점과 저점이 여러 번 닿은 가격대에 점선을 긋고 값과 닿은 횟수를
+    ///   적는다. 조건은 LevelParams.</summary>
+    property ShowAutoLevels: Boolean read GetShowAutoLevels write SetShowAutoLevels default False;
+    /// <summary>추세선을 스스로 찾아 그릴지(기본 끔). 저점끼리 이은 지지선과 고점끼리 이은 저항선 가운데 아직 뚫리지 않고 가장
+    ///   많이 닿은 것을 하나씩 긋는다. 조건은 TrendParams.</summary>
+    property ShowAutoTrends: Boolean read GetShowAutoTrends write SetShowAutoTrends default False;
+    /// <summary>장 밖(시간외)의 봉 뒤를 옅게 칠할지(기본 끔). Session 이 정해져 있어야 한다.</summary>
+    property ShowSessionShade: Boolean read GetShowSessionShade write SetShowSessionShade default False;
+    /// <summary>날마다 정규장의 시가와 종가에 가로선을 그을지(기본 끔). Session 이 정해져 있어야 한다.</summary>
+    property ShowSessionPrices: Boolean read GetShowSessionPrices write SetShowSessionPrices default False;
+    /// <summary>AddTick 이 장 밖의 체결을 버릴지(기본 끔). Session 이 정해져 있어야 한다.</summary>
+    property RegularOnly: Boolean read FRegularOnly write FRegularOnly default False;
+    /// <summary>마우스가 봉 위에 있을 때 그 봉의 일시·시가·고가·저가·종가·등락·거래량을 상자로 보일지(기본 끔).</summary>
+    /// <remarks>주의: 십자선(ShowCrosshair)이 켜져 있어야 보인다.</remarks>
+    property ShowBarTip: Boolean read GetShowBarTip write SetShowBarTip default False;
     /// <summary>매물대 — 보이는 봉의 거래량을 값의 구간별로 모아 가격 영역 왼쪽에 그린다.</summary>
     property ShowVolumeProfile: Boolean read GetShowVolumeProfile write SetShowVolumeProfile default False;
     /// <summary>AddTick 으로 들어온 체결의 수량을 마지막 봉 옆에 띄울지(기본 켬). 오른 체결은 봉 위로, 내린 체결은 아래로
@@ -582,7 +635,22 @@ begin
     TStockPeriods.Guess(LLatest, LFrame, LCount);
   end;
 
-  var LStart := TStockPeriods.StartOf(StockTime(ATime), LFrame, LCount);
+  // 장의 시간: 장 밖의 체결은 버릴 수 있고, 종가 단일가는 그날의 마지막 봉에 합친다
+  var LSession := FScene.Session;
+  var LTickTime := StockTime(ATime);
+  var LIsIntraday := LFrame in [stfTick, stfSecond, stfMinute];
+  if LSession.IsOn and LIsIntraday and FRegularOnly and not LSession.Holds(LTickTime) then
+  begin
+    Exit;
+  end;
+
+  var LStart := TStockPeriods.StartOf(LTickTime, LFrame, LCount);
+  if LSession.IsOn and LIsIntraday and LSession.Folds(LTickTime) and (LBars.Count > 0) and
+    (LBars[LBars.Count - 1].Time div 1000000 = LTickTime div 1000000) and
+    not LSession.Folds(LBars[LBars.Count - 1].Time) and LSession.Holds(LBars[LBars.Count - 1].Time) then
+  begin
+    LStart := TStockPeriods.StartOf(LBars[LBars.Count - 1].Time, LFrame, LCount);
+  end;
   // 마지막 봉의 시각이 기간의 처음이 아닐 수 있다(주봉·월봉의 첫 거래일): 같은 잣대로 견준다
   var LLastStart := if LBars.Count > 0 then TStockPeriods.StartOf(LBars[LBars.Count - 1].Time, LFrame, LCount) else 0;
   if (LBars.Count > 0) and (LStart < LLastStart) then
@@ -1138,6 +1206,115 @@ procedure TStockChart.ClearOrderBook;
 begin
   FScene.ClearOrderBook;
   Invalidate;
+end;
+
+function TStockChart.GetSession: TStockSession;
+begin
+  Result := FScene.Session;
+end;
+
+procedure TStockChart.SetSession(const AValue: TStockSession);
+begin
+  FScene.Session := AValue;
+  Changed;
+end;
+
+function TStockChart.GetShowSessionShade: Boolean;
+begin
+  Result := FScene.ShowSessionShade;
+end;
+
+procedure TStockChart.SetShowSessionShade(AValue: Boolean);
+begin
+  FScene.ShowSessionShade := AValue;
+  Changed;
+end;
+
+function TStockChart.GetShowSessionPrices: Boolean;
+begin
+  Result := FScene.ShowSessionPrices;
+end;
+
+procedure TStockChart.SetShowSessionPrices(AValue: Boolean);
+begin
+  FScene.ShowSessionPrices := AValue;
+  Changed;
+end;
+
+function TStockChart.GetShowAutoTrends: Boolean;
+begin
+  Result := FScene.ShowAutoTrends;
+end;
+
+procedure TStockChart.SetShowAutoTrends(AValue: Boolean);
+begin
+  FScene.ShowAutoTrends := AValue;
+  Changed;
+end;
+
+function TStockChart.GetTrendParams: TStockLevelParams;
+begin
+  Result := FScene.TrendParams;
+end;
+
+procedure TStockChart.SetTrendParams(const AValue: TStockLevelParams);
+begin
+  FScene.TrendParams := AValue;
+  Changed;
+end;
+
+function TStockChart.AutoTrends: TArray<TStockTrendLine>;
+begin
+  Result := FScene.AutoTrends;
+end;
+
+function TStockChart.GetShowAutoLevels: Boolean;
+begin
+  Result := FScene.ShowAutoLevels;
+end;
+
+procedure TStockChart.SetShowAutoLevels(AValue: Boolean);
+begin
+  FScene.ShowAutoLevels := AValue;
+  Changed;
+end;
+
+function TStockChart.GetLevelParams: TStockLevelParams;
+begin
+  Result := FScene.LevelParams;
+end;
+
+procedure TStockChart.SetLevelParams(const AValue: TStockLevelParams);
+begin
+  FScene.LevelParams := AValue;
+  Changed;
+end;
+
+function TStockChart.AutoLevels: TArray<TStockLevel>;
+begin
+  Result := FScene.AutoLevels;
+end;
+
+function TStockChart.GetShowLastChange: Boolean;
+begin
+  Result := FScene.ShowLastChange;
+end;
+
+procedure TStockChart.SetShowLastChange(AValue: Boolean);
+begin
+  FScene.ShowLastChange := AValue;
+  Changed;
+end;
+
+function TStockChart.GetShowBarTip: Boolean;
+begin
+  Result := FScene.ShowBarTip;
+end;
+
+procedure TStockChart.SetShowBarTip(AValue: Boolean);
+begin
+  FScene.ShowBarTip := AValue;
+  InvalidateOver;
 end;
 
 function TStockChart.GetShowTodayBar: Boolean;

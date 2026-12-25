@@ -1281,7 +1281,7 @@ begin
     Result := Theme('bg')
   else
   if APressed then
-    Result := Theme('button.bg').AdjustBrightness(-12 * LDelta)
+    Result := Theme('button.pressed')
   else
   if AHot then
     Result := Theme('button.bg').AdjustBrightness(18 * LDelta)
@@ -1448,6 +1448,13 @@ begin
     if LOvAlpha > 0.01 then
     begin
       D2D.FillRoundRect(Rect(1, 1, Width - 1, Height - 1), LOvRadius, LOverlay, LOvAlpha);
+    end;
+
+    { 주의: 토글로 켜진 단추(Down)는 마우스가 떠난 뒤에도 켜진 줄 알아야 한다 — 눌린 바탕색만으로는
+      바탕과 거의 같은 테마가 있어(밝은 테마의 옅은 회색) 테두리를 함께 그린다. }
+    if FDown and Enabled then
+    begin
+      D2D.DrawRoundRectOutline(Rect(1, 1, Width - 1, Height - 1), LOvRadius, Theme('border.strong'), 1.0, 1.0);
     end;
   end;
 
@@ -5118,11 +5125,20 @@ begin
   if TakesEnter then
   begin
     { 오피스처럼 가는 실선 고리 — 점선 사각형은 옛 Windows 의 것이고 강조 단추 위에서 지저분했다 }
-    var LInset := MulDiv(2, FCurrentPPI, 96);
-    D2D.DrawRoundRectOutline(
-      Rect(LRect.Left + LInset, LRect.Top + LInset,
-           LRect.Right - LInset, LRect.Bottom - LInset),
-      Max(0, LRadius - LInset), LFg, 0.8, 1.0);
+    { 주의: 고리는 포커스가 실제로 있을 때만 — 입력 칸에 캐럿이 있는데 기본 단추에도 고리가 있으면
+      포커스가 두 곳인 것처럼 보인다. 포커스 없이 Enter 만 받는 기본 단추는 테두리를 강조색으로 한다. }
+    if Focused then
+    begin
+      var LInset := MulDiv(2, FCurrentPPI, 96);
+      D2D.DrawRoundRectOutline(
+        Rect(LRect.Left + LInset, LRect.Top + LInset,
+             LRect.Right - LInset, LRect.Bottom - LInset),
+        Max(0, LRadius - LInset), LFg, 0.8, 1.0);
+    end
+    else
+    begin
+      D2D.DrawRoundRectOutline(LRect, LRadius, Theme('accent'), 1.0, 1.0);
+    end;
   end;
 end;
 

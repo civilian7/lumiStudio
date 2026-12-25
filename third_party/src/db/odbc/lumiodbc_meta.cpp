@@ -81,7 +81,7 @@ static bool QuerySimple(OdbcDB* ADB, const wchar_t* ASQL, SimpleResult& AOut)
     AOut.colCount = 0;
 
     SQLHSTMT LStmt;
-    if (!SqlOk(SQLAllocHandle(SQL_HANDLE_STMT, ADB->hDbc, &LStmt)))
+    if (!SqlOk(AllocStmt(ADB, &LStmt)))
     {
         SetOdbcError(ADB, SQL_HANDLE_DBC, ADB->hDbc);
         return false;
@@ -117,7 +117,7 @@ static bool QuerySimple(OdbcDB* ADB, const wchar_t* ASQL, SimpleResult& AOut)
 std::wstring MetaGetTables(OdbcDB* ADB)
 {
     SQLHSTMT LStmt;
-    if (!SqlOk(SQLAllocHandle(SQL_HANDLE_STMT, ADB->hDbc, &LStmt)))
+    if (!SqlOk(AllocStmt(ADB, &LStmt)))
         return L"[]";
 
     /* SQLTablesW: catalog=NULL, schema=NULL, table=NULL, types="TABLE,VIEW" */
@@ -165,7 +165,7 @@ std::wstring MetaGetColumns(OdbcDB* ADB, const wchar_t* ATable)
     std::vector<std::wstring> LPKCols;
     {
         SQLHSTMT LStmt;
-        if (SqlOk(SQLAllocHandle(SQL_HANDLE_STMT, ADB->hDbc, &LStmt)))
+        if (SqlOk(AllocStmt(ADB, &LStmt)))
         {
             if (SqlOk(SQLPrimaryKeysW(LStmt, NULL, 0, NULL, 0,
                 (SQLWCHAR*)ATable, SQL_NTS)))
@@ -182,7 +182,7 @@ std::wstring MetaGetColumns(OdbcDB* ADB, const wchar_t* ATable)
 
     /* Now get columns */
     SQLHSTMT LStmt;
-    if (!SqlOk(SQLAllocHandle(SQL_HANDLE_STMT, ADB->hDbc, &LStmt)))
+    if (!SqlOk(AllocStmt(ADB, &LStmt)))
         return L"[]";
 
     SQLRETURN LRC = SQLColumnsW(LStmt, NULL, 0, NULL, 0,
@@ -270,7 +270,7 @@ std::wstring MetaGetIndexes(OdbcDB* ADB, const wchar_t* ATable)
     if (!ATable || !*ATable) return L"[]";
 
     SQLHSTMT LStmt;
-    if (!SqlOk(SQLAllocHandle(SQL_HANDLE_STMT, ADB->hDbc, &LStmt)))
+    if (!SqlOk(AllocStmt(ADB, &LStmt)))
         return L"[]";
 
     SQLRETURN LRC = SQLStatisticsW(LStmt, NULL, 0, NULL, 0,
@@ -341,7 +341,7 @@ std::wstring MetaGetForeignKeys(OdbcDB* ADB, const wchar_t* ATable)
     if (!ATable || !*ATable) return L"[]";
 
     SQLHSTMT LStmt;
-    if (!SqlOk(SQLAllocHandle(SQL_HANDLE_STMT, ADB->hDbc, &LStmt)))
+    if (!SqlOk(AllocStmt(ADB, &LStmt)))
         return L"[]";
 
     /* SQLForeignKeysW: PKTable=NULL (any), FKTable=ATable */
