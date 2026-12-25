@@ -47,7 +47,7 @@ type
   [ComponentPlatforms(pfidWindows)]
   TStockChart = class(TChartControl, IAccessibleControl, IViewTarget, IEditTarget, IExportTarget, IJsonExtras)
   private type
-    TDragMode = (sdmNone, sdmPan, sdmSplitter, sdmDrawing, sdmPlacing, sdmPriceLine);
+    TDragMode = (sdmNone, sdmPan, sdmSplitter, sdmDrawing, sdmPlacing, sdmPriceLine, sdmMinimap);
   private
     FScene: TStockScene;
     FIndicatorList: TStrings;
@@ -74,13 +74,19 @@ type
     FTickFrameAt: Int64;
     FRegularOnly: Boolean;
     FHeldLine: Integer;
-    FIsOverLine: Boolean;
+    { 바꿔 놓은 커서(crDefault 이면 바꾸지 않았다) }
+    FOverCursor: TCursor;
+    FMinimapPart: TStockMinimapPart;
+    FHeldFirst, FHeldCount: Double;
     FPlainCursor: TCursor;
     FOnPriceLineMoved: TStockPriceLineEvent;
     FHighlightAlerts: Boolean;
     FOnAlert: TStockAlertEvent;
     procedure CheckAlerts;
     function GetAlerts: TStockAlerts;
+    function GetShowMinimap: Boolean;
+    procedure SetShowMinimap(AValue: Boolean);
+    procedure DragMinimap(AX: Single);
     function GetLongerBars: string;
     procedure SetLongerBars(const AValue: string);
     procedure TakeThemeColors;
@@ -348,6 +354,10 @@ type
     property LongerBars: string read GetLongerBars write SetLongerBars;
     property LogScale: Boolean read GetLogScale write SetLogScale default False;
     property ShowVolume: Boolean read GetShowVolume write SetShowVolume default True;
+    /// <summary>맨 아래에 전체 기간을 작게 보이는 띠를 둘지(기본 끔). 표시된 범위를 끌면 옮겨지고, 그 끝을 끌면 넓어지거나
+    ///   좁아지며, 바깥을 누르면 그리로 간다.</summary>
+    /// <remarks>주의: 차트의 높이가 240 보다 낮으면 보이지 않는다. 그림 파일(SaveToPng·SaveToSvg)과 복사에는 들지 않는다.</remarks>
+    property ShowMinimap: Boolean read GetShowMinimap write SetShowMinimap default False;
     /// <summary>보이는 봉의 최고가와 최저가에 이름표를 단다.</summary>
     property ShowExtremes: Boolean read GetShowExtremes write SetShowExtremes default False;
     /// <summary>하루 안의 봉(분봉 따위)을 볼 때 가격 영역의 오른쪽 끝에 오늘 하루를 큰 봉 하나로 그릴지(기본 끔).
@@ -608,6 +618,39 @@ begin
       FOnAlert(Self, LHit);
     end;
   end;
+end;
+
+function TStockChart.GetShowMinimap: Boolean;
+begin
+  Result := FScene.ShowMinimap;
+end;
+
+procedure TStockChart.SetShowMinimap(AValue: Boolean);
+begin
+  FScene.ShowMinimap := AValue;
+  Invalidate;
+end;
+
+{ 누른 때의 범위에서 다시 센다: 끝에 닿았다 돌아와도 잡은 자리가 어긋나지 않는다 }
+procedure TStockChart.DragMinimap(AX: Single);
+const
+  FEWEST = 5;
+begin
+  var LMoved := FScene.MinimapBar(AX) - FScene.MinimapBar(FDownAt.X);
+  case FMinimapPart of
+    smpLeft:
+      begin
+        LMoved := Min(LMoved, FHeldCount - FEWEST);
+        LMoved := Max(LMoved, -0.5 - FHeldFirst);
+        FScene.SetView(FHeldFirst + LMoved, FHeldCount - LMoved);
+      end;
+    smpRight:
+      FScene.SetView(FHeldFirst, Max(FEWEST, FHeldCount + LMoved));
+  else
+    FScene.SetView(FHeldFirst + LMoved, FHeldCount);
+  end;
+
+  ViewChanged;
 end;
 
 function TStockChart.GetLongerBars: string;
@@ -1003,6 +1046,22 @@ begin
   FDownAt := LAt;
   FLastAt := LAt;
   FMode := sdmNone;
+  FMinimapPart := FScene.MinimapAt(LAt.X, LAt.Y);
+  if FMinimapPart <> smpNone then
+  begin
+    FMode := sdmMinimap;
+    FHeldCount := FScene.VisibleCount;
+    FHeldFirst := if FMinimapPart = smpElsewhere then FScene.MinimapBar(LAt.X) - FHeldCount / 2 else FScene.First;
+    // 바깥을 누르면 그리로 가고, 그대로 끌 수 있다
+    if FMinimapPart = smpElsewhere then
+    begin
+      DragMinimap(LAt.X);
+      FHeldFirst := FScene.First;
+    end;
+
+    Exit;
+  end;
+
   if FIsDrawing then
   begin
     // 도구는 가격 영역에 놓는다
@@ -1060,6 +1119,8 @@ begin
         FScene.Pan((FLastAt.X - LAt.X) / Max(FScene.Panes[0].Map.Pitch, 0.0001));
         ViewChanged;
       end;
+    sdmMinimap:
+      DragMinimap(LAt.X);
     sdmSplitter:
       begin
         FScene.DragSplitter(FSplitter, LAt.Y);
@@ -1095,25 +1156,28 @@ begin
     end;
   end;
 
-  // 영역의 경계와 옮길 수 있는 선 위에서는 위아래 화살표
+  // 영역의 경계와 옮길 수 있는 선 위에서는 위아래, 미니맵에 표시된 범위의 끝에서는 양옆 화살표
+  var LWanted: TCursor := crDefault;
+  if (FMode in [sdmPriceLine, sdmSplitter]) or ((FMode = sdmNone) and not FIsDrawing and
+    ((FScene.SplitterAt(LAt.X, LAt.Y) >= 0) or (FMovablePriceLines and (FScene.PriceLineAt(LAt.X, LAt.Y) >= 0)))) then
   begin
-    var LIsOver := (FMode in [sdmPriceLine, sdmSplitter]) or
-      ((FMode = sdmNone) and not FIsDrawing and ((FScene.SplitterAt(LAt.X, LAt.Y) >= 0) or
-      (FMovablePriceLines and (FScene.PriceLineAt(LAt.X, LAt.Y) >= 0))));
-    if LIsOver <> FIsOverLine then
-    begin
-      if LIsOver then
-      begin
-        FPlainCursor := Cursor;
-        Cursor := crSizeNS;
-      end
-      else
-      begin
-        Cursor := FPlainCursor;
-      end;
+    LWanted := crSizeNS;
+  end
+  else if (FMode in [sdmNone, sdmMinimap]) and
+    ((if FMode = sdmMinimap then FMinimapPart else FScene.MinimapAt(LAt.X, LAt.Y)) in [smpLeft, smpRight]) then
+  begin
+    LWanted := crSizeWE;
+  end;
 
-      FIsOverLine := LIsOver;
+  if LWanted <> FOverCursor then
+  begin
+    if FOverCursor = crDefault then
+    begin
+      FPlainCursor := Cursor;
     end;
+
+    Cursor := if LWanted = crDefault then FPlainCursor else LWanted;
+    FOverCursor := LWanted;
   end;
 
   FLastAt := LAt;
@@ -1924,6 +1988,8 @@ procedure TStockChart.PaintStill(const ACanvas: TCanvasBase);
 begin
   var LCross := FScene.Cross;
   var LSelected := FScene.Selected;
+  var LHasMinimap := FScene.ShowMinimap;
+  FScene.ShowMinimap := False;
   FScene.Cross := Default(TStockCross);
   FScene.Selected := nil;
   try
@@ -1931,6 +1997,12 @@ begin
   finally
     FScene.Cross := LCross;
     FScene.Selected := LSelected;
+    // 미니맵이 없는 배치로 그렸다: 화면의 자리로 되돌린다
+    if LHasMinimap then
+    begin
+      FScene.ShowMinimap := True;
+      Invalidate;
+    end;
   end;
 end;
 

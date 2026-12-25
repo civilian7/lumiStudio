@@ -4322,6 +4322,7 @@ Stock.Menu.SStockMenuLog=로그 축
 Stock.Menu.SStockMenuCrosshair=십자선
 Stock.Menu.SStockMenuBarTip=봉 정보 상자
 Stock.Menu.SStockMenuLastChange=등락률
+Stock.Menu.SStockMenuMinimap=미니맵
 Stock.Menu.SStockMenuExtremes=최고가·최저가
 Stock.Menu.SStockMenuTodayBar=오늘의 봉
 Stock.Menu.SStockMenuProfile=매물대

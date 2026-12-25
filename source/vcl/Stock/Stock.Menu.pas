@@ -102,6 +102,7 @@ resourcestring
   SStockMenuProfile = '매물대';
   SStockMenuLevels = '지지·저항선';
   SStockMenuTrends = '추세선 찾기';
+  SStockMenuMinimap = '미니맵';
   SStockMenuLatest = '최근 봉으로';
   SStockMenuAll = '모두 보기';
   SStockMenuCopy = '그림 복사';
@@ -109,7 +110,7 @@ resourcestring
   SStockMenuSaveFilter = 'PNG 그림|*.png|SVG 그림|*.svg';
 
 var
-  MenuResStrings: array[0..58] of TResStringItem;
+  MenuResStrings: array[0..59] of TResStringItem;
 
 type
   TToggle = reference to procedure(AIsOn: Boolean);
@@ -591,6 +592,11 @@ begin
     begin
       AChart.ShowAutoTrends := AIsOn;
     end);
+  AddToggle(AItems, 'Minimap', SStockMenuMinimap, AChart.ShowMinimap,
+    procedure(AIsOn: Boolean)
+    begin
+      AChart.ShowMinimap := AIsOn;
+    end);
 end;
 
 procedure SavePicture(AChart: TStockChart);
@@ -806,6 +812,7 @@ initialization
   MenuResStrings[56].Res := @SStockMenuAddAlertFmt; MenuResStrings[56].Name := 'SStockMenuAddAlertFmt';
   MenuResStrings[57].Res := @SStockMenuRearmAlert; MenuResStrings[57].Name := 'SStockMenuRearmAlert';
   MenuResStrings[58].Res := @SStockMenuRemoveAlert; MenuResStrings[58].Name := 'SStockMenuRemoveAlert';
+  MenuResStrings[59].Res := @SStockMenuMinimap; MenuResStrings[59].Name := 'SStockMenuMinimap';
   RegisterLangStrings('Stock.Menu', MenuResStrings);
 
 finalization

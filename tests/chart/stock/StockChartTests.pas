@@ -79,6 +79,7 @@ type
     procedure TheMenuFitsThePlace;
     procedure AlertsRingOnce;
     procedure LongerBarsLieBehind;
+    procedure TheMinimapMovesTheView;
     procedure OldSettingsAreStillRead;
     procedure WhatCouldNotBeRead;
     procedure VolumeIsSharedOverItsPrices;
@@ -901,6 +902,91 @@ begin
   Result.Bars.SetData(Sample(400));
   AForm.Show;
   Result.SaveToSvg(TPath.Combine(TPath.GetTempPath, 'lumi-stock-test.svg'));
+end;
+
+type
+  { the mouse, without a window under it }
+  TChartMouse = class(TStockChart);
+
+procedure TStockChartTests.TheMinimapMovesTheView;
+var
+  LChart: TChartMouse;
+
+  { from one place to another over the minimap, in pixels of a chart at 96 dots per inch }
+  procedure Drag(AFrom, ATo: Single);
+  begin
+    var LFrom := Round(AFrom * LChart.CurrentPPI / 96);
+    var LTo := Round(ATo * LChart.CurrentPPI / 96);
+    var LAtY := MulDiv(380, LChart.CurrentPPI, 96);
+    LChart.MouseDown(mbLeft, [], LFrom, LAtY);
+    LChart.MouseMove([ssLeft], LTo, LAtY);
+    LChart.MouseUp(mbLeft, [], LTo, LAtY);
+  end;
+
+  procedure Render;
+  begin
+    var LSvg := TSvgCanvas.Create(600, 400);
+    try
+      LSvg.BeginDraw;
+      LChart.Scene.Render(LSvg, TRectF.Create(0, 0, 600, 400));
+      LSvg.EndDraw;
+    finally
+      LSvg.Free;
+    end;
+  end;
+
+begin
+  { in the scene: where things are }
+  FScene.Bars.SetData(Sample(400));
+  FScene.ShowLast(100);
+  Draw;
+  AssertTrue('none', FScene.MinimapAt(300, PICTURE_HEIGHT - 20) = smpNone);
+  var LTall := FScene.Panes[High(FScene.Panes)].Map.Plot.Bottom;
+  FScene.ShowMinimap := True;
+  AssertFalse('a number', Draw.Contains('NAN'));
+  Picture('minimap');
+  AssertTrue('room is made', FScene.Panes[High(FScene.Panes)].Map.Plot.Bottom < LTall - 40);
+  AssertTrue('outside the view', FScene.MinimapAt(100, PICTURE_HEIGHT - 20) = smpElsewhere);
+  var LJson := FScene.ToJson;
+  FScene.LongerBars := '1w';
+  FScene.AddAlert(1, saoBelow);
+  FScene.ShowMinimap := False;
+  FScene.LoadJson(LJson);
+  AssertTrue('read back', FScene.ShowMinimap and (FScene.LongerBars = '') and (FScene.Alerts.Count = 0));
+
+  var LForm := TForm.CreateNew(nil);
+  try
+    LChart := TChartMouse.Create(LForm);
+    LChart.Parent := LForm;
+    LChart.SetBounds(0, 0, MulDiv(600, LChart.CurrentPPI, 96), MulDiv(400, LChart.CurrentPPI, 96));
+    LChart.Bars.SetData(Sample(400));
+    LChart.ShowMinimap := True;
+    LChart.Scene.SetView(99.5, 100);
+    Render;
+    var LPlot := LChart.Scene.Panes[0].Map.Plot;
+    var LEach := LPlot.Width / 400;
+    AssertTrue('its left end', LChart.Scene.MinimapAt(LPlot.Left + 100 * LEach, 380) = smpLeft);
+    AssertTrue('its right end', LChart.Scene.MinimapAt(LPlot.Left + 200 * LEach, 380) = smpRight);
+    Drag(LPlot.Left + 150 * LEach, LPlot.Left + 200 * LEach);
+    AssertEquals('moved', 149.5, LChart.Scene.First, 1.5);
+    AssertEquals('as wide', 100, LChart.Scene.VisibleCount, 0.01);
+    Drag(LPlot.Left + 150 * LEach, LPlot.Left + 50 * LEach);
+    AssertEquals('wider on the left', 49.5, LChart.Scene.First, 1.5);
+    AssertEquals('the right end stays', 249.5, LChart.Scene.First + LChart.Scene.VisibleCount, 1.5);
+    Drag(LPlot.Left + 250 * LEach, LPlot.Left + 10 * LEach);
+    AssertEquals('five bars at the least', 5, LChart.Scene.VisibleCount, 0.01);
+    LChart.Scene.SetView(49.5, 100);
+    Render;
+    Drag(LPlot.Left + 300 * LEach, LPlot.Left + 300 * LEach);
+    AssertEquals('there at once', 249.5, LChart.Scene.First, 1.5);
+
+    { not in a picture }
+    LChart.SaveToSvg(TPath.Combine(TPath.GetTempPath, 'lumi-stock-minimap.svg'));
+    AssertTrue('left out', LChart.Scene.MinimapAt(LPlot.Left + 300 * LEach, 380) = smpNone);
+    AssertTrue('still on', LChart.ShowMinimap);
+  finally
+    LForm.Free;
+  end;
 end;
 
 type

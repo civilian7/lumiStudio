@@ -4499,6 +4499,7 @@ Stock.Menu.SStockMenuLog=Log Scale
 Stock.Menu.SStockMenuCrosshair=Crosshair
 Stock.Menu.SStockMenuBarTip=Bar Details
 Stock.Menu.SStockMenuLastChange=Change
+Stock.Menu.SStockMenuMinimap=Minimap
 Stock.Menu.SStockMenuExtremes=High and Low
 Stock.Menu.SStockMenuTodayBar=Today's Bar
 Stock.Menu.SStockMenuProfile=Volume Profile
