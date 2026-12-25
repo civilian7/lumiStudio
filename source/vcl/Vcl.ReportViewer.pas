@@ -24,6 +24,7 @@ uses
   Reporting.Pages,
   Vcl.Report,
   Reporting.PdfCrypt,
+  Reporting.Pdf,
   Reporting.Excel;
 {$ENDREGION}
 
@@ -238,8 +239,11 @@ type
     procedure ExportPdf(const AFileName: string); overload;
     { with a password, or with what a reader allows (Reporting.PdfCrypt) }
     procedure ExportPdf(const AFileName: string; const AProtection: TReportPdfProtection); overload;
+    { with a password, as a PDF/A, with files in it }
+    procedure ExportPdf(const AFileName: string; const AOptions: TReportPdfOptions); overload;
     procedure ExportExcel(const AFileName: string; ASheets: TReportExcelSheets = xsOne);
-    { asks for the file; the formats are the preview's (PDF, Excel, PNG) }
+    procedure ExportHwpx(const AFileName: string);
+    { asks for the file; the formats are the preview's (PDF, Excel, Hangul, PNG) }
     procedure ExportWithDialog;
     { nil: nothing loaded }
     property Pages: TReportPages read FPages;
@@ -289,7 +293,7 @@ uses
   Vcl.TaskDialog,
   Vcl.Printers,
   Vcl.PrintPreview,
-  Reporting.Pdf;
+  Reporting.Hwpx;
 {$ENDREGION}
 
 resourcestring
@@ -1590,6 +1594,18 @@ procedure TReportViewer.ExportPdf(const AFileName: string; const AProtection: TR
 begin
   if PageCount > 0 then
     TReportPdf.SaveToFile(FPages, AFileName, AProtection);
+end;
+
+procedure TReportViewer.ExportPdf(const AFileName: string; const AOptions: TReportPdfOptions);
+begin
+  if PageCount > 0 then
+    TReportPdf.SaveToFile(FPages, AFileName, AOptions);
+end;
+
+procedure TReportViewer.ExportHwpx(const AFileName: string);
+begin
+  if PageCount > 0 then
+    TReportHwpx.SaveToFile(FPages, AFileName);
 end;
 
 procedure TReportViewer.ExportExcel(const AFileName: string; ASheets: TReportExcelSheets);

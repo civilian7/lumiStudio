@@ -20,7 +20,8 @@ uses
   System.Classes,
   Vcl.Printers,
   Vcl.PrintExport,
-  Reporting.PdfCrypt;
+  Reporting.PdfCrypt,
+  Reporting.PdfArchive;
 {$ENDREGION}
 
 type
@@ -28,6 +29,9 @@ type
     { dots an inch of what goes in as a picture; 0: the export's own (150) }
     Dpi: Integer;
     Protection: TReportPdfProtection;
+    { PDF/A, and files in it: see TReportPdfOptions }
+    Archive: Boolean;
+    Attachments: TArray<TReportPdfAttachment>;
     Author: string;
     Subject: string;
     Keywords: string;
@@ -2011,6 +2015,9 @@ begin
     PdfFile.Subject := ASettings.Subject;
     PdfFile.Keywords := ASettings.Keywords;
     PdfFile.Created := ASettings.Created;
+    PdfFile.Archive := ASettings.Archive;
+    for var Attachment in ASettings.Attachments do
+      PdfFile.Attach(Attachment);
     PdfFile.Start;
 
     for var I := Context.FromPage to Context.ToPage do

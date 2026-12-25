@@ -1,7 +1,8 @@
 unit Reporting.Pdf;
 
 { A report's pages as a PDF: vector marks, texts that can be searched and copied, the glyphs used embedded (TrueType
-  outlines), JPEG pictures as they are, a password if asked (Reporting.PdfCrypt). No printer driver and no library. }
+  outlines), JPEG pictures as they are; if asked a password (Reporting.PdfCrypt), a file for keeping (PDF/A) and files
+  in it (Reporting.PdfArchive). No printer driver and no library. }
 
 interface
 
@@ -13,11 +14,21 @@ uses
   Reporting.Model,
   Reporting.Fonts,
   Reporting.Pages,
-  Reporting.PdfCrypt;
+  Reporting.PdfCrypt,
+  Reporting.PdfArchive;
 {$ENDREGION}
 
 type
   EReportPdf = class(Exception);
+
+  { how a PDF is written, besides its pages }
+  TReportPdfOptions = record
+    Protection: TReportPdfProtection;
+    { PDF/A-2b, or 3b with files in it: it looks the same wherever and whenever it is opened. Not with a password }
+    Archive: Boolean;
+    Attachments: TArray<TReportPdfAttachment>;
+    class function Default: TReportPdfOptions; static;
+  end;
 
   { a face in a file: the glyphs drawn with it, and what each stands for }
   TPdfFont = class
@@ -63,6 +74,10 @@ type
     FCipher: TPdfCipher;
     FTitle, FAuthor, FSubject, FKeywords: string;
     FCreated: TDateTime;
+    FArchive: Boolean;
+    FAttachments: TArray<TReportPdfAttachment>;
+    { the catalog's entries for them }
+    function WriteAttachments(const AMoment: string): string;
     procedure WriteFont(AFont: TPdfFont);
     procedure WritePicture(const APicture: TPicture);
   protected
@@ -96,6 +111,8 @@ type
     function ReservePage: Integer;
     procedure WritePage(ANumber: Integer; AWidth, AHeight: Double; const AContent: string;
       const AAnnotations: string = '');
+    { in the file, listed by its name }
+    procedure Attach(const AAttachment: TReportPdfAttachment);
     procedure Finish;
     { every page's resources: one dictionary }
     property ResourcesNumber: Integer read FResources;
@@ -106,6 +123,8 @@ type
     property Keywords: string read FKeywords write FKeywords;
     { when the file says it was made; 0: now }
     property Created: TDateTime read FCreated write FCreated;
+    { PDF/A; said before Start }
+    property Archive: Boolean read FArchive write FArchive;
   end;
 
 { a number as a file writes it: a point, three places at most }
@@ -118,8 +137,12 @@ type
     class procedure SaveToStream(APages: TReportPages; AStream: TStream; const AProtection: TReportPdfProtection);
       overload; static;
     class procedure SaveToFile(APages: TReportPages; const AFileName: string); overload; static;
+    class procedure SaveToStream(APages: TReportPages; AStream: TStream; const AOptions: TReportPdfOptions); overload;
+      static;
     class procedure SaveToFile(APages: TReportPages; const AFileName: string; const AProtection: TReportPdfProtection);
       overload; static;
+    class procedure SaveToFile(APages: TReportPages; const AFileName: string; const AOptions: TReportPdfOptions); overload;
+      static;
   end;
 
 implementation
@@ -128,11 +151,17 @@ implementation
 uses
   System.Math,
   System.DateUtils,
+  System.Hash,
+  System.Lang,
   System.ZLib,
   Winapi.Windows,
   Winapi.ActiveX,
   Winapi.Wincodec;
 {$ENDREGION}
+
+resourcestring
+  SPdfArchiveNoPassword = 'PDF/A 문서에는 암호나 권한 제한을 걸 수 없습니다';
+  SPdfAttachmentTwice = '이름이 같은 첨부 파일이 있습니다: %s';
 
 const
   PointsPerMm = 72 / 25.4;
@@ -152,8 +181,15 @@ type
     function WriteOutline: Integer; override;
   public
     constructor Create(APages: TReportPages; AStream: TStream; const AProtection: TReportPdfProtection);
-    procedure Write;
+    procedure Write(const AOptions: TReportPdfOptions);
   end;
+
+class function TReportPdfOptions.Default: TReportPdfOptions;
+begin
+  Result.Protection := TReportPdfProtection.None;
+  Result.Archive := False;
+  Result.Attachments := nil;
+end;
 
 function Num(AValue: Double): string;
 begin
@@ -415,6 +451,9 @@ end;
 
 procedure TPdfFile.Start;
 begin
+  if FArchive and (FCipher <> nil) then
+    raise EReportPdf.Create(SRes(@SPdfArchiveNoPassword));
+
   Put('%PDF-1.7'#10);
   { bytes over 127: a file transfer takes it for binary }
   PutBytes([Ord('%'), $E2, $E3, $CF, $D3, 10]);
@@ -442,7 +481,45 @@ begin
   PutStream(ANumber + 1, '', TEncoding.ASCII.GetBytes(AContent));
 end;
 
+procedure TPdfFile.Attach(const AAttachment: TReportPdfAttachment);
+begin
+  { in the order of their names: a reader looks them up so }
+  var Place := 0;
+  while (Place < Length(FAttachments)) and (FAttachments[Place].FileName < AAttachment.FileName) do
+    Inc(Place);
+  if (Place < Length(FAttachments)) and (FAttachments[Place].FileName = AAttachment.FileName) then
+    raise EReportPdf.CreateFmt(SRes(@SPdfAttachmentTwice), [AAttachment.FileName]);
+  Insert(AAttachment, FAttachments, Place);
+end;
+
+function TPdfFile.WriteAttachments(const AMoment: string): string;
+begin
+  if FAttachments = nil then
+    Exit('');
+
+  var Names := '';
+  var Files := '';
+  for var Attachment in FAttachments do
+  begin
+    var Content := Reserve;
+    PutStream(Content, Format('/Type/EmbeddedFile/Subtype/%s/Params<</Size %d/ModDate %s>>',
+      [PdfNameText(Attachment.EffectiveMimeType), Length(Attachment.Data), StringText(TEncoding.ASCII.GetBytes(AMoment))]),
+      Attachment.Data);
+    var Specification := Reserve;
+    BeginObject(Specification);
+    Put(Format('<</Type/Filespec/F %s/UF %s%s/AFRelationship/%s/EF<</F %d 0 R/UF %d 0 R>>>>'#10'endobj'#10,
+      [StringText(TitleBytes(Attachment.FileName)), StringText(TitleBytes(Attachment.FileName)),
+      if Attachment.Description = '' then '' else '/Desc ' + StringText(TitleBytes(Attachment.Description)),
+      RelationTexts[Attachment.Relation], Content, Content]));
+    Names := Names + Format('%s %d 0 R ', [StringText(TitleBytes(Attachment.FileName)), Specification]);
+    Files := Files + Format('%d 0 R ', [Specification]);
+  end;
+  Result := Format('/Names<</EmbeddedFiles<</Names[%s]>>>>/AF[%s]', [Names, Files]);
+end;
+
 procedure TPdfFile.Finish;
+const
+  Producer = 'Lumi';
 begin
   for var I := 0 to FPictures.Count - 1 do
     WritePicture(FPictures[I]);
@@ -483,15 +560,30 @@ begin
   if FKeywords <> '' then
     More := More + '/Keywords ' + StringText(TitleBytes(FKeywords));
   var Made := if FCreated = 0 then TTimeZone.Local.ToUniversalTime(Now) else FCreated;
+  var Moment := 'D:' + FormatDateTime('yyyymmddhhnnss', Made) + 'Z';
   Put(Format('<</Title %s%s/Producer %s/CreationDate %s>>'#10'endobj'#10, [StringText(TitleBytes(FTitle)), More,
-    StringText(TEncoding.ASCII.GetBytes('Lumi')), StringText(TEncoding.ASCII.GetBytes('D:' +
-    FormatDateTime('yyyymmddhhnnss', Made) + 'Z'))]));
+    StringText(TEncoding.ASCII.GetBytes(Producer)), StringText(TEncoding.ASCII.GetBytes(Moment))]));
+  var Kept := WriteAttachments(Moment);
+  var FileId := '';
+  if FArchive then
+  begin
+    var Metadata := ArchiveMetadata(if FAttachments = nil then 2 else 3, FTitle, FAuthor, FSubject, FKeywords, Producer, Made);
+    var MetadataNumber := Reserve;
+    { as it is: a program that knows no PDF finds it }
+    PutStream(MetadataNumber, '/Type/Metadata/Subtype/XML', TEncoding.UTF8.GetBytes(Metadata), False);
+    var Profile := Reserve;
+    PutStream(Profile, '/N 3', SrgbProfile);
+    Kept := Kept + Format('/Metadata %d 0 R/OutputIntents[<</Type/OutputIntent/S/GTS_PDFA1/OutputConditionIdentifier %s' +
+      '/Info %1:s/DestOutputProfile %2:d 0 R>>]', [MetadataNumber, StringText(TEncoding.ASCII.GetBytes('sRGB')), Profile]);
+    { the same pages at the same moment: the same }
+    FileId := THashMD5.GetHashString(Metadata + IntToStr(FStream.Position - FStart));
+  end;
   var Bookmarks := WriteOutline;
   BeginObject(FCatalog);
-  Put(Format('<</Type/Catalog/Pages %d 0 R/ViewerPreferences<</DisplayDocTitle true>>%s%s>>'#10'endobj'#10, [FPageTree,
-    if Bookmarks = 0 then '' else Format('/Outlines %d 0 R/PageMode/UseOutlines', [Bookmarks]),
+  Put(Format('<</Type/Catalog/Pages %d 0 R/ViewerPreferences<</DisplayDocTitle true>>%s%s%s>>'#10'endobj'#10, [FPageTree,
+    if Bookmarks = 0 then (if FAttachments = nil then '' else '/PageMode/UseAttachments') else Format('/Outlines %d 0 R/PageMode/UseOutlines', [Bookmarks]),
     { AES-256 is newer than 1.7 }
-    if FCipher = nil then '' else '/Extensions<</ADBE<</BaseVersion/1.7/ExtensionLevel 8>>>>']));
+    if FCipher = nil then '' else '/Extensions<</ADBE<</BaseVersion/1.7/ExtensionLevel 8>>>>', Kept]));
 
   var Protection := '';
   if FCipher <> nil then
@@ -500,7 +592,9 @@ begin
     BeginObject(EncryptNumber);
     Put(FCipher.EncryptEntry + #10'endobj'#10);
     Protection := Format('/Encrypt %d 0 R/ID[<%s><%s>]', [EncryptNumber, FCipher.FileId, FCipher.FileId]);
-  end;
+  end
+  else if FileId <> '' then
+    Protection := Format('/ID[<%0:s><%0:s>]', [FileId]);
 
   var TablePlace := FStream.Position - FStart;
   Put(Format('xref'#10'0 %d'#10'0000000000 65535 f '#10, [FOffsets.Count + 1]));
@@ -689,6 +783,9 @@ begin
       Code := $10000 + ((Code - $D800) shl 10) + (Cardinal(Ord(AMark.Text[Position])) - $DC00);
     end;
     var Glyph := AMark.Face.GlyphOf(Code);
+    { a file for keeping has no "no such letter" box }
+    if FArchive and (Glyph = 0) then
+      Glyph := AMark.Face.GlyphOf(32);
     if not Used.Glyphs.ContainsKey(Glyph) then
       Used.Glyphs.Add(Glyph, if Code < $10000 then string(Char(Code)) else
         string(Char($D800 + ((Code - $10000) shr 10))) + Char($DC00 + ((Code - $10000) and $3FF)));
@@ -909,8 +1006,11 @@ begin
   end;
 end;
 
-procedure TPdfWriter.Write;
+procedure TPdfWriter.Write(const AOptions: TReportPdfOptions);
 begin
+  Archive := AOptions.Archive;
+  for var Attachment in AOptions.Attachments do
+    Attach(Attachment);
   Title := FPages.Title;
   Author := FPages.Author;
   Subject := FPages.Subject;
@@ -948,15 +1048,22 @@ end;
 {$REGION 'TReportPdf'}
 class procedure TReportPdf.SaveToStream(APages: TReportPages; AStream: TStream);
 begin
-  SaveToStream(APages, AStream, TReportPdfProtection.None);
+  SaveToStream(APages, AStream, TReportPdfOptions.Default);
 end;
 
 class procedure TReportPdf.SaveToStream(APages: TReportPages; AStream: TStream;
   const AProtection: TReportPdfProtection);
 begin
-  var Writer := TPdfWriter.Create(APages, AStream, AProtection);
+  var Options := TReportPdfOptions.Default;
+  Options.Protection := AProtection;
+  SaveToStream(APages, AStream, Options);
+end;
+
+class procedure TReportPdf.SaveToStream(APages: TReportPages; AStream: TStream; const AOptions: TReportPdfOptions);
+begin
+  var Writer := TPdfWriter.Create(APages, AStream, AOptions.Protection);
   try
-    Writer.Write;
+    Writer.Write(AOptions);
   finally
     Writer.Free;
   end;
@@ -964,21 +1071,39 @@ end;
 
 class procedure TReportPdf.SaveToFile(APages: TReportPages; const AFileName: string);
 begin
-  SaveToFile(APages, AFileName, TReportPdfProtection.None);
+  SaveToFile(APages, AFileName, TReportPdfOptions.Default);
 end;
 
 class procedure TReportPdf.SaveToFile(APages: TReportPages; const AFileName: string;
   const AProtection: TReportPdfProtection);
 begin
+  var Options := TReportPdfOptions.Default;
+  Options.Protection := AProtection;
+  SaveToFile(APages, AFileName, Options);
+end;
+
+class procedure TReportPdf.SaveToFile(APages: TReportPages; const AFileName: string; const AOptions: TReportPdfOptions);
+begin
   { whole in memory first: a failure leaves the file that was there }
   var Buffer := TMemoryStream.Create;
   try
-    SaveToStream(APages, Buffer, AProtection);
+    SaveToStream(APages, Buffer, AOptions);
     Buffer.SaveToFile(AFileName);
   finally
     Buffer.Free;
   end;
 end;
 {$ENDREGION}
+
+var
+  ReportingPdfResStrings: array[0..1] of TResStringItem;
+
+initialization
+  ReportingPdfResStrings[0].Res := @SPdfArchiveNoPassword; ReportingPdfResStrings[0].Name := 'SPdfArchiveNoPassword';
+  ReportingPdfResStrings[1].Res := @SPdfAttachmentTwice; ReportingPdfResStrings[1].Name := 'SPdfAttachmentTwice';
+  RegisterLangStrings('Reporting.Pdf', ReportingPdfResStrings);
+
+finalization
+  UnregisterLangStrings(ReportingPdfResStrings);
 
 end.

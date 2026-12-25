@@ -11,6 +11,7 @@ program ReportCheck;
 uses
   System.SysUtils,
   System.Classes,
+  System.Zip,
   System.Variants,
   System.Math,
   System.IOUtils,
@@ -26,6 +27,8 @@ uses
   Reporting.Engine,
   Reporting.PdfCrypt,
   Reporting.Pdf,
+  Reporting.PdfArchive,
+  Reporting.Hwpx,
   Reporting.Excel;
 {$ENDREGION}
 
@@ -2054,6 +2057,121 @@ begin
   end;
 end;
 
+{ a Hangul document: rows as one table, a text alone as a paragraph, a list with its space once, a line that is not 0 }
+procedure CheckHwpx;
+begin
+  var Pages := Run('{''report'':1,''title'':''대장 <1>'',''marginLeft'':10,''marginTop'':10,''marginRight'':10,' +
+    '''bands'':[{''type'':''title'',''height'':40,''items'':[{''type'':''text'',''width'':190,''height'':10,' +
+    '''text'':''대장'',''fontSize'':18},{''type'':''line'',''top'':12,''width'':190,''height'':0},{''type'':''html'',' +
+    '''top'':14,''width'':190,''height'':24,''text'':''<p>가</p><p>나</p><p>다</p>''}]},' +
+    '{''type'':''data'',''table'':''t'',''height'':8,''items'':[{''type'':''text'',''width'':60,''height'':8,' +
+    '''frame'':''all'',''text'':''[n]''},{''type'':''text'',''left'':60,''width'':30,''height'':8,''frame'':''all'',' +
+    '''text'':''[q]''}]}]}', '{''t'':[{''n'':''연필 <&>'',''q'':1},{''n'':''공책'',''q'':2}]}');
+  var Stream := TMemoryStream.Create;
+  var Zip := TZipFile.Create;
+  try
+    TReportHwpx.SaveToStream(Pages, Stream);
+    Stream.Position := 0;
+    Zip.Open(Stream, zmRead);
+    CheckText('what a program knows it by comes first', Zip.FileNames[0], 'mimetype');
+    var Bytes: TBytes;
+    Zip.Read('Contents/section0.xml', Bytes);
+    var Section := TEncoding.UTF8.GetString(Bytes);
+    Zip.Read('Contents/header.xml', Bytes);
+    var Header := TEncoding.UTF8.GetString(Bytes);
+    Check('the rows are one table', Section.Contains('rowCnt="2" colCnt="2"') and
+      (Length(Section.Split(['<hp:tbl '])) = 2), Section);
+    Check('its texts', Section.Contains('연필 &lt;&amp;&gt;') and Section.Contains('공책'));
+    Check('a line has a height', Section.Contains('<hp:line ') and not Section.Contains('height="0" heightRelTo'));
+    { the first, the middle and the last of the list: the room around it is not between them }
+    var Used: TArray<string> := nil;
+    for var Text in TArray<string>.Create('가', '나', '다') do
+    begin
+      var Before := Copy(Section, 1, Pos('<hp:t>' + Text + '</hp:t>', Section));
+      var Place := Before.LastIndexOf('paraPrIDRef="') + Length('paraPrIDRef="');
+      var Number := Before.Substring(Place, Before.IndexOf('"', Place) - Place);
+      var Start := Header.IndexOf(Format('<hh:paraPr id="%s"', [Number]));
+      Used := Used + [Header.Substring(Start, Header.IndexOf('</hh:paraPr>', Start) - Start)];
+    end;
+    Check('no room between its paragraphs', Used[1].Contains('<hc:prev value="0"') and
+      Used[1].Contains('<hc:next value="0"') and Used[2].Contains('<hc:prev value="0"') and
+      Used[0].Contains('<hc:next value="0"'), string.Join(' | ', Used));
+    if OutputFolder <> '' then
+      TReportHwpx.SaveToFile(Pages, TPath.Combine(OutputFolder, 'one.hwpx'));
+  finally
+    Zip.Free;
+    Stream.Free;
+    Pages.Free;
+  end;
+end;
+
+{ a PDF for keeping, and files in one }
+procedure CheckPdfArchive;
+
+  function TextOf(APages: TReportPages; const AOptions: TReportPdfOptions): string;
+  begin
+    var Stream := TBytesStream.Create;
+    try
+      TReportPdf.SaveToStream(APages, Stream, AOptions);
+      Result := TEncoding.ANSI.GetString(Stream.Bytes, 0, Stream.Size);
+    finally
+      Stream.Free;
+    end;
+  end;
+
+begin
+  var Pages := Run('{''report'':1,''title'':''보존 <1>'',''author'':''Kim'',''bands'':[{''type'':''title'',''height'':20,' +
+    '''items'':[{''type'':''text'',''width'':100,''height'':10,''text'':''가나 ABC''}]}]}', '{}');
+  try
+    var Options := TReportPdfOptions.Default;
+    Check('plain says nothing of it', not TextOf(Pages, Options).Contains('pdfaid'));
+    Options.Archive := True;
+    var Text := TextOf(Pages, Options);
+    Check('part 2', Text.Contains('<pdfaid:part>2<') and Text.Contains('/OutputIntents[') and Text.Contains('/ID[<'));
+    Options.Attachments := [TReportPdfAttachment.FromBytes('나.xml', TEncoding.UTF8.GetBytes('<a/>')),
+      TReportPdfAttachment.FromBytes('C:\x\가.txt', TEncoding.UTF8.GetBytes('hello'))];
+    Text := TextOf(Pages, Options);
+    Check('part 3 with files', Text.Contains('<pdfaid:part>3<') and Text.Contains('/Subtype/text#2Fxml') and
+      Text.Contains('/AF['));
+    Check('in the order of their names', Pos('text#2Fplain', Text) < Pos('text#2Fxml', Text));
+    if OutputFolder <> '' then
+    begin
+      TReportPdf.SaveToFile(Pages, TPath.Combine(OutputFolder, 'archive-files.pdf'), Options);
+      Options.Attachments := nil;
+      TReportPdf.SaveToFile(Pages, TPath.Combine(OutputFolder, 'archive.pdf'), Options);
+      Options.Archive := False;
+      Options.Protection := TReportPdfProtection.WithPassword('1234');
+      Options.Attachments := [TReportPdfAttachment.FromBytes('가.txt', TEncoding.UTF8.GetBytes('hello'))];
+      TReportPdf.SaveToFile(Pages, TPath.Combine(OutputFolder, 'locked-files.pdf'), Options);
+    end;
+
+    Options := TReportPdfOptions.Default;
+    Options.Archive := True;
+    Options.Protection := TReportPdfProtection.WithPassword('1234');
+    var Refused := False;
+    try
+      TextOf(Pages, Options);
+    except
+      on EReportPdf do
+        Refused := True;
+    end;
+    Check('no password on one for keeping', Refused);
+
+    Options := TReportPdfOptions.Default;
+    Options.Attachments := [TReportPdfAttachment.FromBytes('a.txt', nil), TReportPdfAttachment.FromBytes('a.txt', nil)];
+    Refused := False;
+    try
+      TextOf(Pages, Options);
+    except
+      on EReportPdf do
+        Refused := True;
+    end;
+    Check('two files of one name', Refused);
+  finally
+    Pages.Free;
+  end;
+end;
+
 { the template that help\reports.md shows prints as it says }
 procedure CheckHelp;
 begin
@@ -2151,6 +2269,8 @@ begin
   Section('forms', CheckForms);
   Section('parameters', CheckParameters);
   Section('excel', CheckExcel);
+  Section('hwpx', CheckHwpx);
+  Section('pdf archive', CheckPdfArchive);
   Section('help', CheckHelp);
   WriteLn(if Failures = 0 then 'PASS' else Format('%d FAILED', [Failures]));
   ExitCode := Failures;

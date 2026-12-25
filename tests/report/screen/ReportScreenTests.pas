@@ -41,6 +41,7 @@ uses
   Reporting.Pdf,
   Vcl.Report,
   Vcl.ReportPrompt,
+  Vcl.ReportPdfDialog,
   Vcl.Edit,
   Vcl.ComboBox,
   Vcl.CheckControls,
@@ -111,6 +112,8 @@ type
     procedure Drag_MovesTheSheet;
     procedure Select_ChoosesTheText;
     procedure Prompt_AsksTheParameters;
+    procedure PdfOptions_AreAsked;
+    procedure Hwpx_IsOffered;
     procedure Prompt_ShowsTheDesignedDialog;
     procedure Prompt_ButtonsOfItsOwn;
     procedure Prompt_EveryInputTellsItsChange;
@@ -478,7 +481,7 @@ begin
     Chk.AreEqual(1, TPrintExport.Execute(Filter, Printed, Options, Workbook, 96), 'a workbook');
     Chk.IsTrue(TZipFile.IsValid(Workbook), 'a whole one');
     Chk.AreEqual(TPrintExport.Count, Integer(Length(TPrintExport.FiltersFor(Printed))), 'every filter for a report');
-    Chk.AreEqual(TPrintExport.Count - 1, Integer(Length(TPrintExport.FiltersFor(nil))), 'not for others');
+    Chk.AreEqual(TPrintExport.Count - 2, Integer(Length(TPrintExport.FiltersFor(nil))), 'neither Excel nor Hangul for others');
     System.SysUtils.DeleteFile(Workbook);
     Printed := nil;
   finally
@@ -973,6 +976,54 @@ begin
     Data.Free;
     Document.Free;
   end;
+end;
+
+procedure TReportViewerTests.PdfOptions_AreAsked;
+begin
+  var Attached := TPath.Combine(TPath.GetTempPath, 'lumi-report-attached.txt');
+  TFile.WriteAllText(Attached, 'hello');
+  var Dialog := autofree TReportPdfDialog.CreateNew(nil);
+  var Options: TReportPdfOptions;
+  var Problem: string;
+  Chk.IsTrue(Dialog.Read(Options, Problem), 'nothing said is fine: ' + Problem);
+  Chk.IsFalse(Options.Protection.IsNeeded, 'and protects nothing');
+
+  Dialog.Password.Text := '1234';
+  Chk.IsFalse(Dialog.Read(Options, Problem), 'not said twice');
+  Chk.IsTrue(Problem <> '', 'and why');
+  Dialog.Repeated.Text := '1234';
+  Dialog.AllowCopy.Checked := False;
+  Dialog.AddFile(Attached);
+  Dialog.AddFile(Attached);
+  Chk.IsTrue(Dialog.Read(Options, Problem), 'said twice: ' + Problem);
+  Chk.AreEqual('1234', Options.Protection.OpenPassword, 'the password');
+  Chk.IsFalse(Options.Protection.AllowCopy, 'no copying');
+  Chk.IsTrue(Options.Protection.AllowPrint, 'printing');
+  Chk.AreEqual(1, Length(Options.Attachments), 'a file once');
+
+  if ShotFolder <> '' then
+  begin
+    Dialog.Show;
+    Application.ProcessMessages;
+    Dialog.SaveScreenshot(TPath.Combine(ShotFolder, 'pdf-options.bmp'));
+    Dialog.Hide;
+  end;
+
+  Dialog.Archive.Checked := True;
+  Chk.IsFalse(Dialog.Password.Enabled, 'no password on one for keeping');
+  Chk.IsTrue(Dialog.Read(Options, Problem), 'for keeping: ' + Problem);
+  Chk.IsTrue(Options.Archive and not Options.Protection.IsNeeded, 'what was typed before does not count');
+  TFile.Delete(Attached);
+end;
+
+procedure TReportViewerTests.Hwpx_IsOffered;
+begin
+  var Place := TPrintExport.IndexOfExtension('.hwpx');
+  Chk.IsTrue(Place >= 0, 'the filter is there');
+  var FileName := TPath.Combine(TPath.GetTempPath, 'lumi-report-test.hwpx');
+  FViewer.ExportHwpx(FileName);
+  Chk.IsTrue(TFile.Exists(FileName) and (TFile.GetSize(FileName) > 1000), 'the viewer writes one');
+  TFile.Delete(FileName);
 end;
 
 procedure TReportViewerTests.Prompt_ShowsTheDesignedDialog;

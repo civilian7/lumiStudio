@@ -23,6 +23,7 @@ contains
   Vcl.Report.Stamp,
   Vcl.ReportPrompt,
   Vcl.PrintPdf,
+  Vcl.ReportPdfDialog,
   Vcl.Report,
   Vcl.ReportViewer;
 
