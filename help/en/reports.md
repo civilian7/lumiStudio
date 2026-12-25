@@ -168,14 +168,26 @@ A `stamp` item presses a seal on a name. The text under the ink shows, the ink i
 | `tilt` | Degrees, a little different for each name; 0 is straight |
 | `wear` | How uneven the ink is, 0 to 100 |
 
-## Signed QR
+## Signed codes
 
-Values such as a number, a name or an amount go into a QR code with the issuer's signature, and whoever has the public key can tell that they are as issued. `signedFields` of a barcode item has one `name=value` a line. A value may hold expressions, and it is signed as it is printed.
+Values such as a number, a name or an amount go into a QR code or a PDF417 with the issuer's signature, and whoever has the public key can tell that they are as issued. Give the text items and table cells to be signed a name with `signAs`, and choose the code with the report's `signatureCode`.
 
 ```json
-{"type": "barcode", "symbology": "qrcode", "left": 0, "top": 212, "width": 34, "height": 34,
- "signedFields": ["No.=[no]", "Name=[name]", "Amount=[amount|#,##0]"]}
+{"report": 1, "signatureCode": "qrCode", "signaturePlace": "bottomLeft",
+ "bands": [{"type": "data", "table": "doc", "height": 40, "items": [
+   {"type": "text", "width": 80, "height": 8, "text": "No. [no]", "signAs": "No."},
+   {"type": "text", "top": 10, "width": 80, "height": 8, "text": "[amount|#,##0]", "signAs": "Amount"}]}]}
 ```
+
+| Property of the report | Meaning |
+|---|---|
+| `signatureCode` | `none`, `qrCode`, or `pdf417`: a strip at the very foot of the page, as wide as the margins leave |
+| `signaturePlace` | Of the QR code: `bottomLeft`, `bottomCenter`, `bottomRight`, `topLeft`, `topCenter`, `topRight`, `custom` |
+| `signatureLeft`, `signatureTop` | With `custom`: from the paper's corner, in mm. No room is kept free for it then |
+| `signatureSize` | The side of a QR code, the height of a PDF417, in mm. 0: 30 and 14 |
+| `signatureAddress` | The address of the web page that checks. May be empty |
+
+The code holds the text just as that page printed it. When certificates of many people are printed at once, each page signs its own. Different texts under one name on a page get numbers, such as `Amount 2`; a page with nothing to sign has no code. The body is shorter by the room of the code.
 
 The key that signs is not in the template: the program gives it. Make the key files with **Report > Make a Signing Key** in lumiReport, or with `TReportSigningKey.Create` and `ToPem(Password)`.
 
@@ -187,7 +199,9 @@ Report1.SigningKey := FKey;
 Report1.Print;
 ```
 
-The report does not free the key; the program does. Without a key, or when the values do not fit in the code, an exception is raised and no report is made, so that a document never goes out unsigned. A code whose modules are smaller than 0.25 mm is noted in `Pages.Warnings`: make the item larger or sign fewer values. Leave more than four modules of empty paper around the code.
+The report does not free the key; the program does. Without a key, or when the values do not fit in the code, an exception is raised and no report is made, so that a document never goes out unsigned. A code whose modules are smaller than 0.25 mm is noted in `Pages.Warnings`: make `signatureSize` larger or sign fewer values. Leave more than four modules of empty paper around the code.
+
+PDF417 is a code for scanners. The camera of a telephone mostly reads QR codes only, so use one where telephones are to check. A PDF417 placed as a barcode item becomes a strip too when the item is drawn wide.
 
 The receiver checks the text of the code with the public key.
 
@@ -200,7 +214,26 @@ if Found.State = ssGenuine then
 
 `State` is `ssGenuine`, `ssAltered` (the values were changed), `ssUnknownKey` (no public key for it) or `ssUnreadable` (not a signed code). `Fields` has values only when the signature is valid. Show them, and let a person compare them with the paper. A copy of the whole document, or a change in what was not signed, is not found out.
 
-The code holds a standard JWS (RFC 7515, ES256) and the keys are PEM files like OpenSSL's, so other languages and web pages can check it too. With an address in the barcode's `text` the code becomes `address#signed values`, and a telephone opens that address. The page that checks is yours to make.
+The code holds a standard JWS (RFC 7515, ES256) and the keys are PEM files like OpenSSL's, so other languages and web pages can check it too. With an address in the report's `signatureAddress` the code becomes `address#signed values`, and a telephone opens that address.
+
+The unit `Reporting.SignaturePage`, or **Report > Make a Check Web Page** in lumiReport, makes the page that checks: one HTML file with the public keys in it. The browser checks the signature itself, so no server program is needed, and the values stay behind the `#`, which is not sent to a server.
+
+```pascal
+SaveReportSignaturePage('check.html', 'Hanbit certificates', [PublicKey, OldPublicKey]);
+```
+
+Put the file at an https address; at an http one browsers block the check. The code on a forged paper may lead to a forged page, so say on your web site which address checks your documents.
+
+## Darkness
+
+The printer dialog's **Darkness** goes from 50% (lighter) to 150% (darker). `InkLevel` is where it begins, and the preview shows it too.
+
+```pascal
+Report1.InkLevel := 130;
+Report1.Print;
+```
+
+It applies to text, lines and pictures; white stays white. Text that is black already gets no darker: grey text, pale colours, photographs and seals do. Lighter turns black text grey and uses less toner. Bar codes and QR codes get lighter too, so try whether they still read. Files (PDF, Excel) are not changed. What is no report, such as a grid, takes `TPrintOptions.InkLevel`.
 
 ## Where an item is shown
 

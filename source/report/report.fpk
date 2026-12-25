@@ -19,6 +19,7 @@ contains
   Reporting.Xml,
   Reporting.FunctionLibrary,
   Reporting.Signature,
+  Reporting.SignaturePage,
   Reporting.Model,
   Reporting.Fonts,
   Reporting.TextLayout,

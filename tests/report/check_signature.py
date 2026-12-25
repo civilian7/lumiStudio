@@ -3,8 +3,12 @@ signature and the key files by the cryptography package (OpenSSL).
 usage: check_signature.py folder   (ReportCheck's and ReportBarcodeCheck's output folder)   exit code: failures"""
 import base64
 import json
+import os
 import pathlib
+import re
+import subprocess
 import sys
+import tempfile
 
 import cv2
 import numpy
@@ -47,6 +51,37 @@ try:
 except InvalidSignature:
     check("another key does not pass", True)
 
+
+def opened(code):
+    """the page as a browser shows it at address#code"""
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile:
+        shown = subprocess.run([browser, "--headless=new", "--disable-gpu", "--no-first-run", "--lang=ko",
+                                f"--user-data-dir={profile}", "--virtual-time-budget=5000", "--dump-dom",
+                                (folder / "signed.html").resolve().as_uri() + "#" + code],
+                               capture_output=True, timeout=60).stdout.decode("utf-8").replace("\r\n", "\n")
+    body = shown[shown.index("<body>"):shown.index("<script>")]
+    state = re.search(r'id="state"[^>]*class="(\w*)"', body)
+    return state and state[1], re.findall(r"<th>(.*?)</th><td>(.*?)</td>", body, re.S), body
+
+
+# Edge is part of Windows
+browser = os.path.expandvars(r"%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe")
+if not os.path.exists(browser):
+    print("--   no browser: the page is not checked")
+else:
+    code = (folder / "signed.txt").read_text("utf-8-sig").strip().split("#")[-1]
+    state, values, body = opened(code)
+    check("the page: a genuine code", state == "genuine" and dict(values) == fields, (state, values))
+    check("the page: the issuer's name is text", "<h1>한빛 &lt;상사&gt; &amp; {{keys}}</h1>" in body, body[:200])
+    header, payload, signature = code.split(".")
+    changed = part(payload).replace(b"1,230,000", b"9,230,000")
+    forged = f"{header}.{base64.urlsafe_b64encode(changed).decode().rstrip('=')}.{signature}"
+    state, values, _ = opened(forged)
+    check("the page: a changed value is not shown", state == "altered" and not values, (state, values))
+    stranger = base64.urlsafe_b64encode(b'{"alg":"ES256","kid":"toString"}').decode().rstrip("=")
+    check("the page: another's key", opened(f"{stranger}.{payload}.{signature}")[0] == "unknown")
+    check("the page: no code", opened("2026-0001")[0] == "unreadable")
+
 picture = folder / "signed.pgm"
 if picture.exists():
     image = cv2.imdecode(numpy.frombuffer(picture.read_bytes(), numpy.uint8), cv2.IMREAD_GRAYSCALE)
@@ -55,4 +90,17 @@ if picture.exists():
     if text:
         fields = read(text, serialization.load_pem_public_key((folder / "signedcode.pub.pem").read_bytes()))
         check("its values", fields == {"문서번호": "2026-1", "품목 코드": "8801234567893", "금액": "1,230,000원"}, fields)
+strip = folder / "strip.pgm"
+if strip.exists():
+    try:
+        import zxingcpp
+    except ImportError:
+        print("--   no zxing-cpp: the strip is not read")
+    else:
+        found = zxingcpp.read_barcodes(cv2.imdecode(numpy.frombuffer(strip.read_bytes(), numpy.uint8),
+                                                    cv2.IMREAD_GRAYSCALE))
+        check("the strip is read", len(found) == 1 and "417" in str(found[0].format), [str(one.format) for one in found])
+        if found:
+            fields = read(found[0].text, serialization.load_pem_public_key((folder / "signedcode.pub.pem").read_bytes()))
+            check("the strip's values", fields.get("금액") == "1,230,000원", fields)
 sys.exit(failures)

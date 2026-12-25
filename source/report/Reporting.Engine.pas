@@ -52,7 +52,8 @@ type
     IsMatrix: Boolean;
     Error: string;
   end;
-  TReportBarcodeEncoder = function(const ASymbology, AText: string): TReportBarcodeImage;
+  { AWidth, AHeight: the room for it. A code whose rows can be long or short takes the shape that fills it }
+  TReportBarcodeEncoder = function(const ASymbology, AText: string; AWidth, AHeight: Double): TReportBarcodeImage;
 
   { what a chart shows, its rows already totalled }
   TReportChartData = record
@@ -206,6 +207,10 @@ type
     FPageWidth, FPageHeight: Double;
     FRow: Double;
     FTop, FBottom: Double;
+    { where the page footers begin }
+    FFooterTop: Double;
+    { what the page printed of the items with SignAs }
+    FSigned: TArray<TReportSignedField>;
     FFooterHeight: Double;
     FColumn: Integer;
     FColumnHeight: Double;
@@ -267,7 +272,14 @@ type
     procedure AddCaption(AImage: TBandImage; AItem: TReportItem; const ABounds: TReportRect; const AText: string);
     procedure AddShape(AImage: TBandImage; AItem: TReportShapeItem; const ABounds: TReportRect);
     procedure AddImage(AImage: TBandImage; AItem: TReportImageItem; const ABounds: TReportRect);
-    function SignedText(AItem: TReportBarcodeItem; const AAddress: string): string;
+    procedure NoteSigned(const AName, AText: string);
+    function SignatureRoom: TReportRect;
+    { AError says why there is none }
+    function EncodeCode(const ASymbology, AText: string; const ABounds: TReportRect; out AError: string): TReportBarcodeImage;
+    { in the middle of its room; gives back the width of a module }
+    function PlaceCode(AImage: TBandImage; AItem: TReportItem; const ACode: TReportBarcodeImage;
+      const ABounds: TReportRect; AColor: TReportColor): Double;
+    procedure AddSignature;
     procedure AddBarcode(AImage: TBandImage; AItem: TReportBarcodeItem; const ABounds: TReportRect);
     procedure AddCheck(AImage: TBandImage; AItem: TReportCheckItem; const ABounds: TReportRect);
     procedure AddChart(AImage: TBandImage; AItem: TReportChartItem; const ABounds: TReportRect);
@@ -332,8 +344,8 @@ type
     property OnBandPrint: TReportBandEvent read FOnBandPrint write FOnBandPrint;
     { what the events get as their sender: the component over the engine }
     property EventSender: TObject read FEventSender write FEventSender;
-    { what signs the barcodes with SignedFields; the caller's. Without it such a report does not run: a document that
-      should be signed is not printed unsigned }
+    { what signs the pages of a template with SignatureCode; the caller's. Without it such a report does not run: a
+      document that should be signed never goes out unsigned }
     property SigningKey: TReportSigningKey read FSigningKey write FSigningKey;
   end;
 
@@ -375,7 +387,7 @@ resourcestring
   SReportImageBad = '그림을 읽을 수 없습니다: %s';
   SReportNoStamps = '도장을 그리는 라이브러리가 연결되지 않아 도장을 찍지 않았습니다';
   SReportNoCharts = '차트 라이브러리가 연결되지 않아 차트를 그리지 않았습니다';
-  SReportNoSigningKey = '서명할 키가 없습니다(SigningKey): %s';
+  SReportNoSigningKey = '서명할 키가 없습니다(SigningKey)';
   SReportSmallCode = '%s: 코드의 한 칸이 %.2f mm 여서 읽히지 않을 수 있습니다. %.0f mm 이상으로 키우거나 서명할 값을 줄이십시오';
   SReportNoBarcodes = '바코드 라이브러리가 연결되지 않아 바코드를 그리지 않았습니다';
 
@@ -383,6 +395,10 @@ const
   Tolerance = 0.01;
   { millimetres: three dots of a printer of 300 an inch, about the least a telephone reads }
   SmallestModule = 0.25;
+  { of a page's signed code, millimetres: a QR code's side, a PDF417's height, and the empty paper before it }
+  SquareSide = 30;
+  StripHeight = 14;
+  CodeGap = 3;
   TotalKinds: array[TReportTotalKind] of TReportAggregate = (raSum, raAvg, raMin, raMax, raCount);
 
 {$REGION 'helpers'}
@@ -1339,6 +1355,16 @@ begin
     AddLine(AImage, AItem, ABounds.Left, ABounds.Bottom, ABounds.Right, ABounds.Bottom, ALook);
 end;
 
+{ the last cell added }
+procedure MarkSigned(AImage: TBandImage; const AName: string);
+begin
+  if AName = '' then
+    Exit;
+  var Cell := AImage.Marks.Last;
+  Cell.Mark.Cell[0].SignAs := AName;
+  AImage.Marks[AImage.Marks.Count - 1] := Cell;
+end;
+
 procedure MarkTarget(AImage: TBandImage; const ATarget: string);
 begin
   var Placed := AImage.Marks.Last;
@@ -1639,25 +1665,43 @@ begin
 end;
 
 { what a signed code says: its values as they are printed, and the signature }
-function TReportEngine.SignedText(AItem: TReportBarcodeItem; const AAddress: string): string;
+function TReportEngine.EncodeCode(const ASymbology, AText: string; const ABounds: TReportRect;
+  out AError: string): TReportBarcodeImage;
 begin
-  var Fields: TArray<TReportSignedField> := nil;
-  for var Line in AItem.SignedFields do
+  Result := Default(TReportBarcodeImage);
+  AError := '';
+  if not Assigned(ReportBarcodeEncoder) then
+    AError := SRes(@SReportNoBarcodes)
+  else
   begin
-    var FieldName, FieldText: string;
-    if TReportSignature.SplitField(Line, FieldName, FieldText) then
-      Fields := Fields + [TReportSignedField.Make(FieldName, if FDesigning then FieldText else
-        TemplateOf(FieldText).Evaluate(Self, ''))];
+    Result := ReportBarcodeEncoder(ASymbology, AText, ABounds.Width, ABounds.Height);
+    AError := if (Result.Error = '') and ((Result.Width <= 0) or (Result.Height <= 0)) then ASymbology else Result.Error;
+  end;
+end;
+
+function TReportEngine.PlaceCode(AImage: TBandImage; AItem: TReportItem; const ACode: TReportBarcodeImage;
+  const ABounds: TReportRect; AColor: TReportColor): Double;
+begin
+  var Room := ABounds;
+  Result := Room.Width / ACode.Width;
+  var ScaleY: Double := Room.Height / ACode.Height;
+  if ACode.IsMatrix then
+  begin
+    Result := Min(Result, ScaleY);
+    ScaleY := Result;
+    Room.Left := Room.Left + (Room.Width - ACode.Width * Result) / 2;
+    Room.Top := Room.Top + (Room.Height - ACode.Height * ScaleY) / 2;
+    Room.Width := ACode.Width * Result;
+    Room.Height := ACode.Height * ScaleY;
   end;
 
-  if FDesigning then
-    Result := TReportSignature.Sample(Fields)
-  else if FSigningKey = nil then
-    raise EReportEngine.CreateFmt(SRes(@SReportNoSigningKey), [AItem.Name])
-  else
-    Result := TReportSignature.Encode(FSigningKey, Fields);
-  if AAddress <> '' then
-    Result := AAddress + '#' + Result;
+  var Mark := NewMark(rmBars, Room, AItem);
+  Mark.Fill := AColor;
+  SetLength(Mark.Bars, Length(ACode.Bars));
+  for var I := 0 to High(ACode.Bars) do
+    Mark.Bars[I] := TReportRect.Make(Room.Left + ACode.Bars[I].Left * Result, Room.Top + ACode.Bars[I].Top * ScaleY,
+      ACode.Bars[I].Width * Result, ACode.Bars[I].Height * ScaleY);
+  AddMark(AImage, Mark, Room.Top, Room.Bottom);
 end;
 
 procedure TReportEngine.AddBarcode(AImage: TBandImage; AItem: TReportBarcodeItem; const ABounds: TReportRect);
@@ -1667,27 +1711,17 @@ begin
   { designed: a code that every symbology takes, unless the text is a fixed one }
   var Text := if not FDesigning then TemplateOf(AItem.Text).Evaluate(Self, '') else
     if Pos('[', AItem.Text) > 0 then '0123456789' else AItem.Text;
-  var IsSigned := AItem.SignedFields.Count > 0;
-  if IsSigned then
-    Text := SignedText(AItem, Text);
   if Text = '' then
     Exit;
-  if not Assigned(ReportBarcodeEncoder) then
-  begin
-    if IsSigned and not FDesigning then
-      raise EReportEngine.Create(SRes(@SReportNoBarcodes));
-    FPages.Warnings.Add(SRes(@SReportNoBarcodes));
-    Exit;
-  end;
 
-  var Code := ReportBarcodeEncoder(AItem.Symbology, Text);
-  if (Code.Error <> '') or (Code.Width <= 0) or (Code.Height <= 0) then
+  var Problem: string;
+  var Code := EncodeCode(AItem.Symbology, Text, ABounds, Problem);
+  if Problem <> '' then
   begin
-    if FDesigning then
-      AddCaption(AImage, AItem, ABounds, AItem.Symbology)
-    else if IsSigned then
-      raise EReportEngine.CreateFmt(SRes(@SReportItemError), [AItem.Name, Code.Error]);
-    FPages.Warnings.Add(SRes(@SReportItemError, [AItem.Name, Code.Error]));
+    if FDesigning and Assigned(ReportBarcodeEncoder) then
+      AddCaption(AImage, AItem, ABounds, AItem.Symbology);
+    FPages.Warnings.Add(if Assigned(ReportBarcodeEncoder) then SRes(@SReportItemError, [AItem.Name, Problem]) else
+      Problem);
     Exit;
   end;
 
@@ -1699,29 +1733,89 @@ begin
     AddTextLines(AImage, AItem, TReportRect.Make(ABounds.Left, Room.Bottom, ABounds.Width, Layout.LineHeight), Look,
       Layout, haCenter, vaTop, 0);
   end;
+  PlaceCode(AImage, AItem, Code, Room, Look.Color);
+end;
 
-  var ScaleX: Double := Room.Width / Code.Width;
-  var ScaleY: Double := Room.Height / Code.Height;
-  if Code.IsMatrix then
+{$REGION 'the signed code of a page'}
+procedure TReportEngine.NoteSigned(const AName, AText: string);
+begin
+  if (AName = '') or (Trim(AText) = '') or (FDocument.SignatureCode = scNone) then
+    Exit;
+
+  { printed twice: once is enough. Another text under the same name: with a number }
+  var Taken := 0;
+  for var Field in FSigned do
+    if (Field.Name = AName) or Field.Name.StartsWith(AName + ' ') and
+      (StrToIntDef(Field.Name.Substring(Length(AName) + 1), 0) > 1) then
+    begin
+      if Field.Value = AText then
+        Exit;
+      Inc(Taken);
+    end;
+  FSigned := FSigned + [TReportSignedField.Make(if Taken = 0 then AName else Format('%s %d', [AName, Taken + 1]), AText)];
+end;
+
+{ on the paper }
+function TReportEngine.SignatureRoom: TReportRect;
+begin
+  var Size := FDocument.SignatureSize;
+  if FDocument.SignatureCode = scPdf417 then
   begin
-    ScaleX := Min(ScaleX, ScaleY);
-    ScaleY := ScaleX;
-    Room.Left := Room.Left + (Room.Width - Code.Width * ScaleX) / 2;
-    Room.Top := Room.Top + (Room.Height - Code.Height * ScaleY) / 2;
-    Room.Width := Code.Width * ScaleX;
-    Room.Height := Code.Height * ScaleY;
-    if IsSigned and (ScaleX < SmallestModule) then
-      FPages.Warnings.Add(SRes(@SReportSmallCode, [AItem.Name, ScaleX, Code.Width * SmallestModule]));
+    if Size <= 0 then
+      Size := StripHeight;
+    Exit(TReportRect.Make(FDocument.MarginLeft, FPageHeight - FDocument.MarginBottom - Size, ContentWidth, Size));
   end;
 
-  var Mark := NewMark(rmBars, Room, AItem);
-  Mark.Fill := Look.Color;
-  SetLength(Mark.Bars, Length(Code.Bars));
-  for var I := 0 to High(Code.Bars) do
-    Mark.Bars[I] := TReportRect.Make(Room.Left + Code.Bars[I].Left * ScaleX, Room.Top + Code.Bars[I].Top * ScaleY,
-      Code.Bars[I].Width * ScaleX, Code.Bars[I].Height * ScaleY);
-  AddMark(AImage, Mark, Room.Top, Room.Bottom);
+  if Size <= 0 then
+    Size := SquareSide;
+  var Left := FDocument.MarginLeft;
+  if FDocument.SignaturePlace in [spBottomCenter, spTopCenter] then
+    Left := Left + (ContentWidth - Size) / 2
+  else if FDocument.SignaturePlace in [spBottomRight, spTopRight] then
+    Left := Left + ContentWidth - Size;
+  Result := if FDocument.SignaturePlace = spCustom then
+    TReportRect.Make(FDocument.SignatureLeft, FDocument.SignatureTop, Size, Size)
+    else if FDocument.SignaturePlace in [spTopLeft, spTopCenter, spTopRight] then
+    TReportRect.Make(Left, FDocument.MarginTop, Size, Size)
+    else TReportRect.Make(Left, FPageHeight - FDocument.MarginBottom - Size, Size, Size);
 end;
+
+{ the last on a page }
+procedure TReportEngine.AddSignature;
+begin
+  if (FDocument.SignatureCode = scNone) or (FSigned = nil) then
+    Exit;
+  if (FSigningKey = nil) and not FDesigning then
+    raise EReportEngine.Create(SRes(@SReportNoSigningKey));
+
+  var Text := if FDesigning then TReportSignature.Sample(FSigned) else TReportSignature.Encode(FSigningKey, FSigned);
+  if FDocument.SignatureAddress <> '' then
+    Text := FDocument.SignatureAddress + '#' + Text;
+  var Room := SignatureRoom;
+  var Problem: string;
+  var Code := EncodeCode(if FDocument.SignatureCode = scPdf417 then 'pdf417' else 'qrcode', Text, Room, Problem);
+  if Problem <> '' then
+  begin
+    { never a page that should be signed and is not }
+    if not FDesigning then
+      raise EReportEngine.Create(SRes(@SReportItemError, ['SignatureCode', Problem]));
+    Exit;
+  end;
+
+  var Image := TBandImage.Create;
+  try
+    var Module := PlaceCode(Image, nil, Code, Room, $FF000000);
+    var Warning := SRes(@SReportSmallCode, ['SignatureCode', Module, Code.Width * SmallestModule]);
+    if not FDesigning and (Module < SmallestModule) and (FPages.Warnings.IndexOf(Warning) < 0) then
+      FPages.Warnings.Add(Warning);
+    FRole := mrPageFooter;
+    Emit(Image, 0, 0);
+    FRole := mrContent;
+  finally
+    Image.Free;
+  end;
+end;
+{$ENDREGION}
 
 procedure TReportEngine.AddCheck(AImage: TBandImage; AItem: TReportCheckItem; const ABounds: TReportRect);
 begin
@@ -2438,6 +2532,7 @@ begin
           Texts[I], Formats[I], Values[I], Cell.HorzAlign, Cell.VertAlign, Cell.Padding, Cell.Angle,
           Cell.Wrap <> wrNone);
         MarkMerged(Image, Place.RowSpan > 1);
+        MarkSigned(Image, Cell.SignAs);
         if (Cell.Target <> '') and not FDesigning and not ((FContexts <> nil) and FContexts[High(FContexts)].Blank) then
           MarkTarget(Image, TemplateOf(Cell.Target).Evaluate(Self, ''));
       end;
@@ -2875,6 +2970,8 @@ begin
           Cell.Mark.Cell[0].Parts := Places[I].Parts;
           Result.Marks[Result.Marks.Count - 1] := Cell;
         end;
+        if not FDesigning then
+          MarkSigned(Result, TextItem.SignAs);
       end
       else if Item is TReportLineItem then
       begin
@@ -3040,6 +3137,8 @@ begin
         if Final.Image < 0 then
           Continue;
       end;
+      if (Final.Kind = rmCell) and not (roPrint in Final.HiddenOn) then
+        NoteSigned(Final.Cell[0].SignAs, Final.Cell[0].Text);
       FPage.Marks.Add(Final);
     end;
   finally
@@ -3087,6 +3186,7 @@ begin
   var PageAnswer: Variant;
   Fire(FDocument.OnStartPage, ['page'], PageValues, PageAnswer);
   FRow := FDocument.MarginTop;
+  FSigned := nil;
   FRepeated.Clear;
   FColumn := 0;
   FColumnHeight := 0;
@@ -3131,6 +3231,13 @@ begin
     if Band.Kind = rbPageFooter then
       FFooterHeight := FFooterHeight + BandHeight(Band);
   FBottom := FPageHeight - FDocument.MarginBottom - FFooterHeight;
+  { the signed code: a strip under the footers, a square beside them }
+  if FDocument.SignatureCode = scPdf417 then
+    FBottom := FBottom - SignatureRoom.Height - CodeGap;
+  FFooterTop := FBottom;
+  if (FDocument.SignatureCode = scQrCode) and (FDocument.SignaturePlace in [spBottomLeft, spBottomCenter,
+    spBottomRight]) then
+    FBottom := Min(FBottom, SignatureRoom.Top - CodeGap);
 
   { the title before the first page's header }
   var TitleTop := FRow;
@@ -3170,6 +3277,9 @@ begin
         Image.Free;
       end;
     end;
+  { or beside the headers }
+  if (FDocument.SignatureCode = scQrCode) and (FDocument.SignaturePlace in [spTopLeft, spTopCenter, spTopRight]) then
+    FRow := Max(FRow, SignatureRoom.Bottom + CodeGap);
   FRole := mrContent;
   FTop := FRow;
   if FBottom - FTop < 1 then
@@ -3188,7 +3298,7 @@ begin
       FContexts[I].Current := FContexts[I].LastPrinted;
   end;
 
-  var FooterRow := FBottom;
+  var FooterRow := FFooterTop;
   FRole := mrPageFooter;
   for var Band in FDocument.Bands do
     if (Band.Kind = rbPageFooter) and Allowed(Band) then
@@ -3203,6 +3313,7 @@ begin
     end;
 
   FRole := mrContent;
+  AddSignature;
   for var I := 0 to High(FContexts) do
     FContexts[I].Current := Places[I];
   for var Root in FRoots.Values do
@@ -3896,6 +4007,19 @@ begin
     FContexts := nil;
     FDocument.GetPageSize(FPageWidth, FPageHeight);
     FDocument.VisitBands(DesignBand);
+    { after the bands a page of the paper with the signed code alone }
+    if FDocument.SignatureCode <> scNone then
+    begin
+      FPage := TReportPage.Create(FPageWidth, FPageHeight);
+      FPages.Pages.Add(FPage);
+      FSigned := nil;
+      FDocument.VisitSigned(
+        procedure(AName, AText: string)
+        begin
+          NoteSigned(AName, AText);
+        end);
+      AddSignature;
+    end;
     Result := FPages;
   except
     FreeAndNil(FPages);

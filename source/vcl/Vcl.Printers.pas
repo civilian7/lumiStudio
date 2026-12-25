@@ -245,6 +245,8 @@ type
     PaperWidthMM: Single;
     /// <summary>실제 종이의 높이(mm). 0 이면 모른다.</summary>
     PaperHeightMM: Single;
+    /// <summary>인쇄 농도(%). 0 과 100 은 그대로다. 파일로 내보낼 때는 쓰지 않는다.</summary>
+    InkLevel: Integer;
     /// <summary>이 지면에 찍을 도장 문구. 잡 설정에서 그대로 실려 온다.</summary>
     /// <remarks>
     ///   주의: <b>옵션이 아니라 지면 정보에 싣는다</b> — 페이지를 그리는
@@ -343,6 +345,8 @@ type
     Copies: Integer;
     /// <summary>한 부씩(1·2·3, 1·2·3) 인쇄할지. False 면 쪽마다 매수만큼(1·1, 2·2, 3·3).</summary>
     Collate: Boolean;
+    /// <summary>인쇄 농도(%), 50~150. 100 이 그대로이고 작으면 연하게, 크면 진하게 찍는다. 미리보기도 따른다.</summary>
+    InkLevel: Integer;
     /// <summary>파일 내보내기의 선택. 기본은 빈 집합 — PDF 는 글자·선(벡터)으로 나간다.</summary>
     ExportOptions: TPrintExportOptions;
     /// <summary>기본값을 채운 옵션.</summary>
@@ -1199,6 +1203,7 @@ begin
   Result.ToPage := 0;
   Result.Copies := 1;
   Result.Collate := True;
+  Result.InkLevel := 100;
   Result.ExportOptions := [];
 end;
 
@@ -1439,6 +1444,7 @@ begin
   Result.PageCount := 0;
   Result.PPI := LPPI;
   Result.Title := AOptions.Title;
+  Result.InkLevel := AOptions.InkLevel;
   { 주의: 지면 정보에 실어 보낸다 — 그리는 쪽(RenderPageToDC)은 잡 설정을 받지 않는다.
     정책이 세워져 있으면 그것이 이긴다(EffectiveWatermark). }
   Result.Watermark := EffectiveWatermark(AOptions);
@@ -1470,6 +1476,11 @@ begin
     그대로이고 D2D 가 알아서 확대해 렌더한다(텍스트도 벡터 품질로 커진다). }
   var LCanvas := TD2DBitmapCanvas.Create(LPxW, LPxH, ARenderPPI);
   try
+    if APage.Purpose <> ppExport then
+    begin
+      LCanvas.InkLevel := APage.InkLevel;
+    end;
+
     if not LCanvas.BeginDraw then
     begin
       TLog.Instance.Warn(SRes(@SPrintPageRenderFailedBeginDrawRejected), 'PRINT');
@@ -1686,7 +1697,7 @@ begin
 
       var LChoice: TPrintResult;
       var LPrinterBefore := Vcl.Printers.Printer.PrinterIndex;
-      if not PrintConfirmPrinter(LMaxPage, LChoice) then
+      if not PrintConfirmPrinter(LMaxPage, LChoice, LOptions.InkLevel) then
       begin
         Exit;
       end;
@@ -1699,6 +1710,7 @@ begin
 
       LOptions.Copies := Max(1, LChoice.Copies);
       LOptions.Collate := LChoice.Collate;
+      LOptions.InkLevel := LChoice.InkLevel;
       if LChoice.Range = prPageRange then
       begin
         LOptions.FromPage := LChoice.PageFrom;
@@ -2098,6 +2110,7 @@ begin
 
   var LCanvas := TD2DPrintCanvas.Create(LContext);
   try
+    LCanvas.InkLevel := LPage.InkLevel;
     for var LSeq := 0 to High(LSequence) do
     begin
       var I := LSequence[LSeq];

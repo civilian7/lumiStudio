@@ -4693,9 +4693,10 @@ Vcl.AppReg.SBackstageDescription=The view that covers the whole window, opened b
 AppShell.Reg.SShellWorkspaceDescription=Opens screens in tabs that split and tear off into windows of their own.
 AppShell.Reg.SShellRailDescription=The icon bar that opens and closes a workbench's side panels.
 # ---- end of the design packages' component descriptions ----
-Reporting.Engine.SReportNoSigningKey=No key to sign with (SigningKey): %s
+Reporting.Engine.SReportNoSigningKey=No key to sign with (SigningKey)
 Reporting.Engine.SReportSmallCode=%s: a module of the code is %.2f mm and may not be read. Make it %.0f mm or larger, or sign fewer values
-Reporting.Model.SReportBadSignedField=Not in the form "name=value", or a name used twice: %s
+Reporting.Model.SReportNoSignatureCode=Items have SignAs, but the report's SignatureCode is none: no signed code is printed
+Reporting.Model.SReportNothingSigned=Nothing to put in the signed code: write a name in an item's SignAs
 Reporting.Signature.SSignatureKeyFile=Not a signing key. It has to be a PEM file (PKCS #8) with a P-256 key
 Reporting.Signature.SSignaturePublicFile=Not a public key. It has to be a PEM file with a P-256 public key
 Reporting.Signature.SSignaturePassword=Wrong password for the signing key

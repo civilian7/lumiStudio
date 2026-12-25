@@ -28,6 +28,7 @@ uses
   Vcl.Graphics,
   Vcl.Direct2D,
   Vcl.Printers,
+  Vcl.PrintDialog,
   Vcl.PrintExport,
   Vcl.PrintPreview,
   Vcl.Splitter,
@@ -44,6 +45,9 @@ uses
   Vcl.ReportPrompt,
   Vcl.ReportPdfDialog,
   Vcl.Edit,
+  Vcl.Labels,
+  Vcl.RangeControls,
+  Vcl.DialogFooter,
   Vcl.ComboBox,
   Vcl.CheckControls,
   Vcl.RadioGroup,
@@ -64,6 +68,8 @@ type
     FSender: TObject;
     FShown: TPrintPreviewForm;
     FPreviewed: Integer;
+    FShownDialog: string;
+    procedure AnswerPrintDialog(ASender: TObject);
     procedure CloseShown(ASender: TObject);
     procedure BandPrinted(ASender: TObject; ABand: TReportBand; var APrint: Boolean);
   protected
@@ -71,6 +77,8 @@ type
     procedure TearDown; override;
   published
     procedure SignedCode_TakesTheReportsKey;
+    procedure InkLevel_LightensAndDarkensThePaper;
+    procedure InkLevel_IsAskedInTheDialog;
     procedure Painter_InkIsWhereTheEngineSays;
     procedure Painter_PictureOfAPage;
     procedure Barcodes_HaveBars;
@@ -217,8 +225,8 @@ end;
 
 procedure TReportScreenTests.SignedCode_TakesTheReportsKey;
 begin
-  FReport.Template.Text := '{"report":1,"bands":[{"type":"title","height":40,"items":[{"type":"barcode","name":"code",' +
-    '"symbology":"qrcode","width":34,"height":34,"signedFields":["No=[1+1]"]}]}]}';
+  FReport.Template.Text := '{"report":1,"signatureCode":"qrCode","bands":[{"type":"title","height":40,"items":[' +
+    '{"type":"text","width":34,"height":8,"text":"[1+1]","signAs":"No"}]}]}';
   var Raised := False;
   try
     FReport.Prepare.Free;
@@ -232,7 +240,119 @@ begin
   FReport.SigningKey := Key;
   var Pages := autofree FReport.Prepare;
   Chk.AreEqual('', Trim(Pages.Warnings.Text));
-  Chk.AreEqual(1, Pages[0].Marks.Count, 'the code');
+  Chk.IsTrue(Pages[0].Marks.Last.Kind = rmBars, 'the code');
+end;
+
+type
+  { three grounds and a picture: black, half, white, and half again as dots }
+  TInkSheet = class(TInterfacedObject, IPrintable)
+    function PreparePrint(const APage: TPrintPageInfo): Integer;
+    procedure PrintPage(ACanvas: TCanvasBase; const APage: TPrintPageInfo);
+  end;
+
+function TInkSheet.PreparePrint(const APage: TPrintPageInfo): Integer;
+begin
+  Result := 1;
+end;
+
+procedure TInkSheet.PrintPage(ACanvas: TCanvasBase; const APage: TPrintPageInfo);
+begin
+  ACanvas.FillRect(RectF(0, 0, 20, 20), TColorArgb.FromGray(0));
+  ACanvas.FillRect(RectF(20, 0, 40, 20), TColorArgb.FromGray(128));
+  ACanvas.FillRect(RectF(40, 0, 60, 20), TColorArgb.FromGray(255));
+
+  { half clear: premultiplied 64 of 128 is the half grey itself }
+  var Dots: array[0..7] of Byte := [128, 128, 128, 255, 64, 64, 64, 128];
+  var Picture := ACanvas.CreateImage(1, 1, @Dots[0], 4, scpfPBgra32);
+  ACanvas.DrawImage(Picture, RectF(60, 0, 80, 20));
+  ACanvas.ReleaseImage(Picture);
+  Picture := ACanvas.CreateImage(1, 1, @Dots[4], 4, scpfPBgra32);
+  ACanvas.DrawImage(Picture, RectF(80, 0, 100, 20));
+  ACanvas.ReleaseImage(Picture);
+end;
+
+procedure TReportScreenTests.InkLevel_LightensAndDarkensThePaper;
+
+  function Painted(ALevel: Integer; APurpose: TPrintPurpose = ppPrint): TArray<Integer>;
+  begin
+    var Options := TPrintOptions.Default;
+    Options.InkLevel := ALevel;
+    var Page := TPrintJob.PageInfoFromPaperMM(40, 40, Options);
+    Page.Purpose := APurpose;
+    var Paper := autofree TBitmap.Create;
+    Paper.PixelFormat := pf32bit;
+    Paper.SetSize(Ceil(Page.PageRect.Width), Ceil(Page.PageRect.Height));
+    Chk.IsTrue(TPrintJob.RenderPageToDC(TInkSheet.Create, Page, Paper.Canvas.Handle, 96), 'drawn');
+    Result := nil;
+    for var I := 0 to 4 do
+      Result := Result + [Integer(GetRValue(ColorToRGB(Paper.Canvas.Pixels[I * 20 + 10, 10])))];
+  end;
+
+  procedure Same(const AExpected, AFound: TArray<Integer>; const ACaption: string);
+  begin
+    for var I := 0 to High(AExpected) do
+      Chk.IsTrue(Abs(AExpected[I] - AFound[I]) <= 2,
+        Format('%s, square %d: %d, not %d', [ACaption, I, AFound[I], AExpected[I]]));
+  end;
+
+begin
+  Same([0, 128, 255, 128, 192], Painted(100), 'as it is');
+  Same([0, 128, 255, 128, 192], Painted(0), 'a record nobody filled');
+  { half the ink; and half as much again, black staying black }
+  Same([128, 191, 255, 191, 223], Painted(50), 'lighter');
+  Same([0, 64, 255, 64, 160], Painted(150), 'darker');
+  Same([128, 191, 255, 191, 223], Painted(1), 'no lighter than half');
+  Same([128, 191, 255, 191, 223], Painted(50, ppPreview), 'the preview shows it');
+  Same([0, 128, 255, 128, 192], Painted(50, ppExport), 'a file has none of it');
+end;
+
+procedure TReportScreenTests.InkLevel_IsAskedInTheDialog;
+begin
+  FShownDialog := '';
+  var Watch := autofree TTimer.Create(nil);
+  Watch.Interval := 100;
+  Watch.OnTimer := AnswerPrintDialog;
+  var Choice := TPrintDialog.Execute(3, False, 80);
+  Chk.AreEqual('80%', FShownDialog, 'it begins with what the program says');
+  Chk.IsTrue(Choice.Confirmed);
+  Chk.AreEqual(120, Choice.InkLevel, 'what was chosen, in steps of five');
+end;
+
+procedure TReportScreenTests.AnswerPrintDialog(ASender: TObject);
+
+  function Part(AParent: TWinControl; AWanted: TControlClass; const ACaption: string): TControl;
+  begin
+    Result := nil;
+    for var I := 0 to AParent.ControlCount - 1 do
+    begin
+      var Child := AParent.Controls[I];
+      if (Child is AWanted) and ((ACaption = '') or (Child is TLabel) and string(TLabel(Child).Caption).EndsWith(ACaption)) then
+        Exit(Child);
+      if Child is TWinControl then
+        Result := Part(TWinControl(Child), AWanted, ACaption);
+      if Result <> nil then
+        Exit;
+    end;
+  end;
+
+begin
+  for var I := 0 to Screen.FormCount - 1 do
+    if Screen.Forms[I] is TPrintDialog then
+    begin
+      TTimer(ASender).Enabled := False;
+      var Dialog := Screen.Forms[I];
+      FShownDialog := TLabel(Part(Dialog, TLabel, '%')).Caption;
+      if ShotFolder <> '' then
+      begin
+        var Picture := autofree TBitmap.Create;
+        Picture.SetSize(Dialog.Width, Dialog.Height);
+        PrintWindow(Dialog.Handle, Picture.Canvas.Handle, 2);
+        Picture.SaveToFile(TPath.Combine(ShotFolder, 'printdialog.bmp'));
+      end;
+      TSlider(Part(Dialog, TSlider, '')).Position := 118;
+      TDialogFooter(Part(Dialog, TDialogFooter, '')).OnClick(dbOK);
+      Exit;
+    end;
 end;
 
 procedure TReportScreenTests.BandPrinted(ASender: TObject; ABand: TReportBand; var APrint: Boolean);

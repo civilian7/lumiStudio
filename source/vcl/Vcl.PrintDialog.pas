@@ -31,6 +31,7 @@ uses
   Vcl.Forms,       // TDialog — 자체 대화상자의 바탕
   Vcl.Labels,
   Vcl.Panel,
+  Vcl.RangeControls,
   Vcl.Themes;      // cdCompact — 대화상자 밀도
 {$ENDREGION}
 
@@ -63,6 +64,8 @@ type
     Copies: Integer;
     /// <summary>한 부씩 인쇄(collate).</summary>
     Collate: Boolean;
+    /// <summary>인쇄 농도(%). 100 이 그대로입니다.</summary>
+    InkLevel: Integer;
     /// <summary>파일로 인쇄.</summary>
     PrintToFile: Boolean;
   end;
@@ -79,15 +82,18 @@ type
     FEdtTo: TEdit;
     FFooter: TDialogFooter;
     FGrpCopies: TGroupBox;
+    FGrpInk: TGroupBox;
     FGrpPrinter: TGroupBox;
     FGrpRange: TGroupBox;
     FLblComment: TLabel;
+    FLblInk: TLabel;
     FLblLocation: TLabel;
     FLblStatus: TLabel;
     FLblType: TLabel;
     FRdoAll: TRadioButton;
     FRdoPages: TRadioButton;
     FRdoSelection: TRadioButton;
+    FSldInk: TSlider;
 
     FHasSelection: Boolean;
     FMaxPage: Integer;
@@ -98,6 +104,7 @@ type
     procedure UpdatePrinterInfo;
     procedure CollectResult;
     procedure DoFooterClick(AButton: TDialogButton);
+    procedure DoInkChange(ASender: TObject);
     procedure DoPrinterChange(ASender: TObject);
     procedure DoPropsClick(ASender: TObject);
     /// <summary>페이지 칸을 만지면 '페이지 지정' 이 저절로 켜진다(윈도우와 같은 동작).</summary>
@@ -113,20 +120,22 @@ type
     ///   선택 영역이 있는지. False 면 '선택 영역' 을 고를 수 없게 막습니다 —
     ///   고를 수 있는데 아무 일도 안 일어나는 것보다 낫습니다.
     /// </param>
+    /// <param name="AInkLevel">농도의 처음 값(%).</param>
     /// <returns>사용자가 고른 값. 취소하면 <c>Confirmed = False</c>.</returns>
     class function Execute(AMaxPage: Integer = 0;
-      AHasSelection: Boolean = False): TPrintResult; static;
+      AHasSelection: Boolean = False; AInkLevel: Integer = 100): TPrintResult; static;
   end;
 
 /// <summary>인쇄 대화상자를 띄워 어느 프린터로, 어떤 범위·매수로 보낼지 확인합니다.</summary>
 /// <param name="AMaxPage">문서의 쪽 수(「끝」 칸의 처음 값). 모르면 0.</param>
 /// <param name="AResult">고른 값 — 범위·매수·한 부씩은 호출자가 인쇄에 반영한다.</param>
+/// <param name="AInkLevel">농도의 처음 값(%).</param>
 /// <returns>인쇄를 누르면 <c>True</c>, 취소하면 <c>False</c>.</returns>
 /// <remarks>
 ///   고른 프린터를 <c>Vcl.Printers.Printer</c> 에 반영한 뒤 돌아온다 —
 ///   <c>TPrintJob.Print</c> 가 인쇄를 시작하기 전에 부른다.
 /// </remarks>
-function PrintConfirmPrinter(AMaxPage: Integer; out AResult: TPrintResult): Boolean;
+function PrintConfirmPrinter(AMaxPage: Integer; out AResult: TPrintResult; AInkLevel: Integer = 100): Boolean;
 
 implementation
 
@@ -136,6 +145,7 @@ uses
   Winapi.Windows,
   Winapi.WinSpool,
   Vcl.WinForms,
+  Vcl.Direct2D,
   System.Lang,
   Vcl.PrinterSetupDialog;
 {$ENDREGION}
@@ -159,6 +169,8 @@ const
   CGRP_RANGE_W  = 320;
   CGRP_COPIES_W = 144;
   CGRP_BOT_H    = 118;   // 아래 두 그룹의 높이(3줄 + 여백)
+  CGRP_INK_H    = 60;    // 농도 묶음 높이
+  CINK_STEP     = 5;
   CGRP_PRN_H    = 160;   // 프린터 묶음 높이(콤보 + 정보 4줄)
 
 {$REGION 'TPrintDialog'}
@@ -184,7 +196,7 @@ begin
   BuildContent;
 
   { 내용 맨 아래 + 여백 + 푸터 = 안쪽 높이. 푸터는 이미 제 밀도로 크기를 잡은 뒤다. }
-  ClientHeight := FGrpRange.Top + FGrpRange.Height + Sc(CPAD) + FFooter.Height;
+  ClientHeight := FGrpInk.Top + FGrpInk.Height + Sc(CPAD) + FFooter.Height;
   LoadPrinters;
   UpdatePrinterInfo;
 end;
@@ -347,6 +359,25 @@ begin
   FChkCollate.Caption := SLangDef('print.field.collate', '한 부씩 인쇄');
   FChkCollate.SetBounds(Sc(CGRP_PAD), Sc(CGRP_TOP + CGRP_ROW * 2), Sc(CGRP_COPIES_W - CGRP_PAD * 2), Sc(22));
   FChkCollate.Checked := True;
+
+  { ---- 농도 ---- }
+  FGrpInk := TGroupBox.Create(LBody);
+  FGrpInk.Parent := LBody;
+  FGrpInk.Caption := SLangDef('print.group.ink', '농도');
+  FGrpInk.SetBounds(Sc(CPAD), Sc(LGrpY + CGRP_BOT_H + 12), Sc(CDLG_W - CPAD * 2), Sc(CGRP_INK_H));
+
+  MakeCaption(FGrpInk, SLangDef('print.ink.light', '연하게'), CGRP_PAD, CGRP_TOP + 3);
+  FSldInk := TSlider.Create(FGrpInk);
+  FSldInk.Parent := FGrpInk;
+  FSldInk.SetBounds(Sc(CGRP_PAD + CLBL_W), Sc(CGRP_TOP), Sc(LInnerW - CLBL_W * 2 - 56), Sc(CCTRL_H));
+  FSldInk.Min := INK_LEVEL_MIN;
+  FSldInk.Max := INK_LEVEL_MAX;
+  FSldInk.Position := 100;
+  FSldInk.OnChange := DoInkChange;
+  MakeCaption(FGrpInk, SLangDef('print.ink.dark', '진하게'), CGRP_PAD + LInnerW - CLBL_W - 48, CGRP_TOP + 3);
+  FLblInk := MakeValue(FGrpInk, CGRP_PAD + LInnerW - 44, CGRP_TOP + 3, 44);
+  FLblInk.Alignment := taRightJustify;
+  DoInkChange(nil);
 
   FFooter := TDialogFooter.Create(Self, [dbOK, dbCancel]);
   FFooter.OnClick := DoFooterClick;
@@ -539,6 +570,18 @@ begin
   Printer.SetPrinter(LDevice, LDriver, LPort, LMode);
 end;
 
+procedure TPrintDialog.DoInkChange(ASender: TObject);
+begin
+  { 끌면 5% 씩 — 가운데(100%)로 되돌리기 쉽다 }
+  var LLevel := Round(FSldInk.Position / CINK_STEP) * CINK_STEP;
+  if FSldInk.Position <> LLevel then
+  begin
+    FSldInk.Position := LLevel;
+  end;
+
+  FLblInk.Caption := Format('%d%%', [LLevel]);
+end;
+
 procedure TPrintDialog.DoPrinterChange(ASender: TObject);
 begin
   UpdatePrinterInfo;
@@ -584,6 +627,7 @@ begin
   end;
 
   FResult.Collate := FChkCollate.Checked;
+  FResult.InkLevel := Round(FSldInk.Position);
   FResult.PrintToFile := FChkToFile.Checked;
 
   if FRdoPages.Checked then
@@ -636,7 +680,7 @@ begin
 end;
 
 class function TPrintDialog.Execute(AMaxPage: Integer;
-  AHasSelection: Boolean): TPrintResult;
+  AHasSelection: Boolean; AInkLevel: Integer): TPrintResult;
 begin
   Result := Default(TPrintResult);
   Result.PrinterIndex := -1;
@@ -648,6 +692,7 @@ begin
 
     { 선택 영역이 없으면 고를 수 없게 — 눌리는데 아무 일도 안 일어나는 항목을 두지 않는다. }
     LDlg.FRdoSelection.Enabled := AHasSelection;
+    LDlg.FSldInk.Position := if AInkLevel = 0 then 100 else AInkLevel;
 
     if AMaxPage > 0 then
     begin
@@ -671,9 +716,9 @@ end;
 
 { 주의: 인쇄 잡(TPrintJob.Print)이 인쇄 직전에 부른다. 고른 프린터를 여기서 Printer 에
   반영한다 — 대화상자는 고른 값을 돌려줄 뿐 프린터를 바꾸지 않는다. }
-function PrintConfirmPrinter(AMaxPage: Integer; out AResult: TPrintResult): Boolean;
+function PrintConfirmPrinter(AMaxPage: Integer; out AResult: TPrintResult; AInkLevel: Integer = 100): Boolean;
 begin
-  var LResult := TPrintDialog.Execute(AMaxPage);
+  var LResult := TPrintDialog.Execute(AMaxPage, False, AInkLevel);
   AResult := LResult;
   Result := LResult.Confirmed;
 

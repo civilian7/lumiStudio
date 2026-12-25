@@ -58,6 +58,8 @@ type
     Angle: Double;
     { nil: the text has one look }
     Parts: TArray<TReportCellPart>;
+    { its name in the page's signed code; empty: not in it }
+    SignAs: string;
   end;
 
   TReportMark = record

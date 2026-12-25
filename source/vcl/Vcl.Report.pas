@@ -99,6 +99,7 @@ type
     FJsonData: TStrings;
     FParameters: TDictionary<string, Variant>;
     FConfirmPrinter: Boolean;
+    FInkLevel: Integer;
     FOnGetData: TReportDataEvent;
     FOnGetValue: TReportValueEvent;
     FOnBandPrint: TReportBandEvent;
@@ -147,7 +148,7 @@ type
     { a workbook (xlsx): all the rows on one sheet, or a sheet for each page }
     procedure ExportExcel(const AFileName: string; ASheets: TReportExcelSheets = xsOne); overload;
     procedure ExportExcel(AStream: TStream; ASheets: TReportExcelSheets = xsOne); overload;
-    { what signs the template's codes with SignedFields (Reporting.Signature); the application's, which frees it after
+    { what signs the pages of a template with SignatureCode (Reporting.Signature); the application's, which frees it after
       the report }
     property SigningKey: TReportSigningKey read FSigningKey write FSigningKey;
     { a template's parameter; Null forgets it }
@@ -160,6 +161,8 @@ type
     { rows that are no dataset: a JSON object }
     property JsonData: TStrings read FJsonData write SetJsonData;
     property ConfirmPrinter: Boolean read FConfirmPrinter write FConfirmPrinter default True;
+    { how dark it prints, in percent (50 to 150); 100: as it is. The printer dialog begins with it }
+    property InkLevel: Integer read FInkLevel write FInkLevel default 100;
     property OnGetData: TReportDataEvent read FOnGetData write FOnGetData;
     property OnGetValue: TReportValueEvent read FOnGetValue write FOnGetValue;
     property OnBandPrint: TReportBandEvent read FOnBandPrint write FOnBandPrint;
@@ -168,7 +171,7 @@ type
   end;
 
 { the pages in the platform's preview window: print, PDF. They stay the caller's }
-procedure PreviewReportPages(APages: TReportPages);
+procedure PreviewReportPages(APages: TReportPages; AInkLevel: Integer = 100);
 { APages are not freed before the interface goes }
 function ReportPrintable(APages: TReportPages): IPrintable;
 { the options that place a report on the paper: a report has its margins in itself }
@@ -599,9 +602,11 @@ begin
     WidthMM, HeightMM, ADpi) > 0;
 end;
 
-procedure PreviewReportPages(APages: TReportPages);
+procedure PreviewReportPages(APages: TReportPages; AInkLevel: Integer);
 begin
-  TPrintPreviewForm.Execute(ReportPrintable(APages), ReportPrintOptions(APages));
+  var Options := ReportPrintOptions(APages);
+  Options.InkLevel := AInkLevel;
+  TPrintPreviewForm.Execute(ReportPrintable(APages), Options);
 end;
 
 constructor TPdfExportFilter.Create(const AOptions: TReportPdfOptions);
@@ -840,6 +845,7 @@ begin
   FDataSets := TReportDataSets.Create(Self, TReportDataSetItem);
   FParameters := TDictionary<string, Variant>.Create;
   FConfirmPrinter := True;
+  FInkLevel := 100;
 end;
 
 destructor TReport.Destroy;
@@ -1020,7 +1026,7 @@ begin
     Exit;
   var Pages := Prepare;
   try
-    PreviewReportPages(Pages);
+    PreviewReportPages(Pages, FInkLevel);
   finally
     Pages.Free;
   end;
@@ -1034,6 +1040,7 @@ begin
   try
     var Options := ReportPrintOptions(Pages);
     Options.ConfirmPrinter := FConfirmPrinter;
+    Options.InkLevel := FInkLevel;
     Result := TPrintJob.Print(ReportPrintable(Pages), Options) > 0;
   finally
     Pages.Free;
