@@ -71,6 +71,8 @@ type
     procedure AnotherStockBesideIt;
     procedure PriceLinesAreFoundAndMoved;
     procedure PanesTouchAndTheirBorderIsDragged;
+    procedure TradesRiseAndFade;
+    procedure TheDayAsOneBar;
     procedure DrawnWithTheMouse;
     procedure KeysAndSplitter;
     procedure ATickGrowsTheLastBar;
@@ -857,6 +859,128 @@ begin
   AssertEquals('gone', 0, Length(FScene.Compares));
 end;
 
+procedure TStockChartTests.TheDayAsOneBar;
+begin
+  // bars of a day and no time: no bar for the day
+  var LToday: TStockTodayBar;
+  FScene.ShowTodayBar := True;
+  Draw;
+  var LSlot: TRectF;
+  var LCenter, LBodyWidth: Single;
+  if FScene.Shown[FScene.Shown.Count - 1].Time mod 1000000 = 0 then
+  begin
+    AssertFalse('daily bars have none', FScene.TodayBar(LToday));
+    AssertFalse('and no place', FScene.TodayBarPlace(LSlot, LCenter, LBodyWidth));
+  end;
+
+  // two days of minutes: the second day is the one
+  var LBars := Sample(90, True);
+  for var I := 60 to 89 do
+  begin
+    LBars[I].Time := LBars[I].Time + 1000000;
+  end;
+
+  FScene.Bars.SetData(LBars);
+  FScene.ShowLast(20);
+  Draw;
+  AssertTrue('minutes have one', FScene.TodayBar(LToday));
+  AssertEquals('from the first bar of the day', 60, LToday.FirstIndex);
+  AssertEquals('to the last', 89, LToday.LastIndex);
+  AssertEquals('opens with the first', LBars[60].Open, LToday.Open, 0);
+  AssertEquals('closes with the last', LBars[89].Close, LToday.Close, 0);
+  AssertEquals('the close before', LBars[88].Close, LToday.PreviousClose, 0);
+  var LHigh := LBars[60].High;
+  var LLow := LBars[60].Low;
+  var LHighTime := LBars[60].Time;
+  var LVolume: Double := 0;
+  for var I := 60 to 89 do
+  begin
+    if LBars[I].High > LHigh then
+    begin
+      LHigh := LBars[I].High;
+      LHighTime := LBars[I].Time;
+    end;
+
+    LLow := Min(LLow, LBars[I].Low);
+    LVolume := LVolume + LBars[I].Volume;
+  end;
+
+  AssertEquals('the high of the day', LHigh, LToday.High, 0);
+  AssertEquals('when it first came', LHighTime, LToday.HighTime);
+  AssertEquals('the low of the day', LLow, LToday.Low, 0);
+  AssertEquals('its volume', LVolume, LToday.Volume, 0.5);
+
+  // at the right end of the prices, and the axis holds the whole day though only twenty bars are in sight
+  var LMap := FScene.Panes[0].Map;
+  AssertTrue('has a place', FScene.TodayBarPlace(LSlot, LCenter, LBodyWidth));
+  AssertEquals('at the right end', LMap.Plot.Right, LSlot.Right, 0.01);
+  AssertTrue('a body of 9 to 21, odd', (LBodyWidth >= 9) and (LBodyWidth <= 21) and Odd(Round(LBodyWidth)));
+  AssertTrue('inside its strip', (LCenter > LSlot.Left) and (LCenter < LSlot.Right));
+  AssertTrue('the high is in sight', LMap.Y(LToday.High) >= LMap.Plot.Top - 0.5);
+  AssertTrue('the low is in sight', LMap.Y(LToday.Low) <= LMap.Plot.Bottom + 0.5);
+
+  // a trade rises from the body of the day's bar
+  FScene.NoteTick(LToday.Close, 5, 0);
+  var LPlaces := FScene.TickEffectPlaces(0);
+  AssertEquals('over the day''s bar', LCenter, LPlaces[0].X, 0.01);
+  AssertEquals('above its body', LMap.Y(Max(LToday.Open, LToday.Close)) - 8, LPlaces[0].Y, 0.01);
+  FScene.ClearTickEffects;
+
+  FScene.ShowTodayBar := False;
+  AssertFalse('off: no place', FScene.TodayBarPlace(LSlot, LCenter, LBodyWidth));
+end;
+
+procedure TStockChartTests.TradesRiseAndFade;
+begin
+  FScene.ShowLast(60);
+  FScene.TickEffectMs := 1000;
+  Draw;
+  var LMap := FScene.Panes[0].Map;
+  var LLast := FScene.Shown[FScene.Shown.Count - 1];
+  AssertFalse('none yet', FScene.HasTickEffects(0));
+
+  // the first trade has no trade before it: it counts as a rise
+  FScene.NoteTick(LLast.Close, 7, 1000);
+  var LPlaces := FScene.TickEffectPlaces(1000);
+  AssertEquals('one', 1, Length(LPlaces));
+  AssertEquals('its volume', '7', LPlaces[0].Text);
+  AssertTrue('above', LPlaces[0].IsUp);
+  AssertEquals('starts beside the bar', 8, LPlaces[0].Rise, 0.001);
+  AssertEquals('whole', 1, LPlaces[0].Alpha, 0.001);
+  AssertEquals('over the high', LMap.Y(LLast.High) - 8, LPlaces[0].Y, 0.01);
+
+  // half way: three quarters of the way there (ease-out), half as clear
+  LPlaces := FScene.TickEffectPlaces(1500);
+  AssertEquals('risen', 8 + 16.5, LPlaces[0].Rise, 0.001);
+  AssertEquals('fading', 0.5, LPlaces[0].Alpha, 0.001);
+
+  // a lower trade goes below; one at the same price follows the side before it; no volume, no effect
+  FScene.NoteTick(LLast.Close - 1, 3, 1500);
+  FScene.NoteTick(LLast.Close - 1, 2, 1500);
+  FScene.NoteTick(LLast.Close - 1, 0, 1500);
+  LPlaces := FScene.TickEffectPlaces(1500);
+  AssertEquals('three', 3, Length(LPlaces));
+  AssertFalse('the newest first, below', LPlaces[0].IsUp);
+  AssertEquals('beside the bar', 8, LPlaces[0].Rise, 0.001);
+  AssertEquals('under the low', LMap.Y(LLast.Low) + 8, LPlaces[0].Y, 0.01);
+  AssertFalse('the same side', LPlaces[1].IsUp);
+  AssertEquals('twelve apart', 20, LPlaces[1].Rise, 0.001);
+
+  AssertTrue('still some', FScene.HasTickEffects(2400));
+  AssertEquals('the first has gone', 2, Length(FScene.TickEffectPlaces(2400)));
+  AssertFalse('all gone', FScene.HasTickEffects(2500));
+
+  // no more than twelve at a time
+  for var I := 1 to 20 do
+  begin
+    FScene.NoteTick(LLast.Close + I, 1, 3000);
+  end;
+
+  AssertEquals('twelve', 12, Length(FScene.TickEffectPlaces(3000)));
+  FScene.ClearTickEffects;
+  AssertFalse('cleared', FScene.HasTickEffects(3000));
+end;
+
 procedure TStockChartTests.PanesTouchAndTheirBorderIsDragged;
 begin
   FScene.ShowVolume := True;
@@ -1040,6 +1164,18 @@ begin
     LChart.AddTick(EncodeDate(2025, 3, 3) + EncodeTime(9, 10, 5, 0), 98000, 3);
     AssertEquals('the next minute', 11, LChart.Bars.Count);
     AssertEquals('starts on it', Int64(20250303091000), LChart.Bars[10].Time);
+
+    // a trade of a bar that has passed, or one that makes no sense, is left out
+    var LClose := LChart.Bars[10].Close;
+    AssertTrue('late', LChart.AddTick(EncodeDate(2025, 3, 3) + EncodeTime(9, 8, 59, 0), 50000, 9) = strIgnored);
+    AssertTrue('no price', LChart.AddTick(EncodeDate(2025, 3, 3) + EncodeTime(9, 10, 20, 0), 0, 1) = strIgnored);
+    AssertTrue('not a number', LChart.AddTick(EncodeDate(2025, 3, 3) + EncodeTime(9, 10, 20, 0), NaN, 1) = strIgnored);
+    AssertTrue('less than nothing', LChart.AddTick(EncodeDate(2025, 3, 3) + EncodeTime(9, 10, 20, 0), 98500, -1) = strIgnored);
+    AssertEquals('nothing was added', 11, LChart.Bars.Count);
+    AssertEquals('nor changed', LClose, LChart.Bars[10].Close, 0);
+    AssertEquals('the bar before is as it was', 99000.0, LChart.Bars[9].High, 0);
+    AssertTrue('the same bar', LChart.AddTick(EncodeDate(2025, 3, 3) + EncodeTime(9, 10, 40, 0), 98200, 2) = strUpdated);
+    AssertTrue('a new bar', LChart.AddTick(EncodeDate(2025, 3, 3) + EncodeTime(9, 11, 0, 0), 98300, 2) = strAppended);
     LChart.Bars.Clear;
     LChart.AddTick(Now, 100);
     LChart.AddTick(Now, 101);

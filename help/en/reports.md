@@ -202,6 +202,8 @@ To lay the dialog out yourself, place controls on the **Dialog** tab of lumiRepo
 | `date` | A date |
 | `check` | A check box |
 | `choice` | A list to choose from, taken from the parameter's `choices` or `table` |
+| `radio` | Radio buttons in a frame: the list of `choice`, all shown; `caption` is the frame's title |
+| `list` | A list box: the list of `choice`, open |
 | `group` | A frame around other controls |
 
 Places and sizes are pixels at 96 DPI and grow with the screen's scale. The OK and Cancel buttons are added under the dialog.
@@ -233,7 +235,7 @@ The program adds `Reporting.Sources` to its uses (package `reportdata`). Without
 | `kind` | `database` (default), `rest` |
 | `driver` | `sqlite` (default), `postgresql`, `mysql`, `oracle`, `sqlserver`, `odbc` |
 | `server`, `port`, `database`, `userName`, `password` | Where the database is. For SQLite `database` is the file; a relative path is looked for in the template's folder |
-| `options` | `name=value` for the driver, one a line. For a MySQL or MariaDB server with a self-signed certificate, `sslverify=0` or `sslca=a PEM file`. For SQL Server, `driver=ODBC Driver 18 for SQL Server` and `trustservercertificate=yes` make `date` and `datetime2` columns arrive as dates (without them the old driver that comes with Windows is used, and they arrive as text) |
+| `options` | `name=value` for the driver, one a line. For a MySQL or MariaDB server with a self-signed certificate, `sslverify=0` or `sslca=a PEM file`. For SQL Server the driver used is the ODBC Driver 18 when it is installed, else 17, else the old one that comes with Windows; with only the old one, `date` and `datetime2` columns arrive as text. Oracle's `INTEGER` has 38 digits and arrives as a floating number: give the digits (`NUMBER(10)`) for a whole number |
 | `baseUrl` | The REST service's address; a query's `path` follows it |
 | `auth` | `none`, `bearer` (`token`), `apiKey` (`apiKeyHeader` and `token`), `basic` (`userName` and `password`) |
 | `headers` | Headers to send, `Name: value`, one a line |

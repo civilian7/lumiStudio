@@ -202,6 +202,8 @@ if Report1.AskParameters then
 | `date` | 날짜 |
 | `check` | 체크 상자 |
 | `choice` | 목록에서 고르기. 목록은 매개변수의 `choices`나 `table`에서 옵니다 |
+| `radio` | 라디오 단추 묶음. `choice`와 같은 목록을 한꺼번에 보여 주고 `caption`이 테두리의 제목입니다 |
+| `list` | 목록 상자. `choice`와 같은 목록을 펼쳐 놓습니다 |
 | `group` | 다른 컨트롤을 둘러싸는 테두리 |
 
 자리와 크기는 96 DPI 기준 픽셀이고 화면 배율에 맞춰 커집니다. 확인과 취소 단추는 대화상자 아래에 저절로 붙습니다.
@@ -233,7 +235,7 @@ order by amount desc]]></sql>
 | `kind` | `database`(기본), `rest` |
 | `driver` | `sqlite`(기본), `postgresql`, `mysql`, `oracle`, `sqlserver`, `odbc` |
 | `server`, `port`, `database`, `userName`, `password` | DB 접속 정보. SQLite는 `database`에 파일을 적고 상대 경로면 템플릿이 있는 폴더에서 찾습니다 |
-| `options` | 드라이버에 넘길 `이름=값`을 한 줄에 하나씩. MySQL·MariaDB 서버가 자체 서명 인증서를 쓰면 `sslverify=0`이나 `sslca=PEM 파일`을 적습니다. SQL Server는 `driver=ODBC Driver 18 for SQL Server`와 `trustservercertificate=yes`를 적어야 `date`·`datetime2` 열이 날짜로 옵니다(적지 않으면 Windows에 딸린 옛 드라이버를 써서 글로 옵니다) |
+| `options` | 드라이버에 넘길 `이름=값`을 한 줄에 하나씩. MySQL·MariaDB 서버가 자체 서명 인증서를 쓰면 `sslverify=0`이나 `sslca=PEM 파일`을 적습니다. SQL Server는 설치된 ODBC Driver 18, 17, Windows에 딸린 옛 드라이버 순으로 골라 씁니다. 옛 드라이버만 있으면 `date`·`datetime2` 열이 글자로 옵니다. Oracle의 `INTEGER`는 자릿수가 38이라 실수로 오므로 정수로 받으려면 `NUMBER(10)`처럼 자릿수를 적습니다 |
 | `baseUrl` | REST 서비스의 주소. 쿼리의 `path`가 뒤에 붙습니다 |
 | `auth` | `none`, `bearer`(`token`), `apiKey`(`apiKeyHeader`와 `token`), `basic`(`userName`과 `password`) |
 | `headers` | 함께 보낼 헤더를 `이름: 값`으로 한 줄에 하나씩 |
