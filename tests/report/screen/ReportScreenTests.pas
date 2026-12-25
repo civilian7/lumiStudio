@@ -14,6 +14,9 @@ uses
   System.IOUtils,
   System.Variants,
   System.Lang,
+  System.CommonStrings,
+  System.UITypes,
+  Vcl.Buttons,
   Winapi.Windows,
   Winapi.Messages,
   fpcunit,
@@ -107,6 +110,7 @@ type
     procedure Select_ChoosesTheText;
     procedure Prompt_AsksTheParameters;
     procedure Prompt_ShowsTheDesignedDialog;
+    procedure Prompt_ButtonsOfItsOwn;
     procedure Prompt_ByTheApplication;
     procedure Keys_Turn;
     procedure FreedReport_LeavesThePages;
@@ -1037,6 +1041,39 @@ begin
       Application.ProcessMessages;
       Dialog.SaveScreenshot(TPath.Combine(ShotFolder, 'prompt-designed.bmp'));
     end;
+  finally
+    Dialog.Free;
+    Values.Free;
+    Document.Free;
+  end;
+end;
+
+procedure TReportViewerTests.Prompt_ButtonsOfItsOwn;
+const
+  Template = '{"report":1,"parameters":[{"name":"who","value":"kim"}],' +
+    '"dialog":{"caption":"조건","width":300,"height":120,"controls":[' +
+    '{"name":"whoEdit","kind":"edit","left":16,"top":16,"width":200,"parameter":"who"},' +
+    '{"name":"go","kind":"button","left":112,"top":76,"width":80,"caption":"조회"},' +
+    '{"name":"stop","kind":"button","left":204,"top":76,"width":80,"role":"cancel"}]},"bands":[]}';
+begin
+  var Document := TReportDocument.Create;
+  var Values := TDictionary<string, Variant>.Create;
+  var Dialog := TReportPromptDialog.CreateNew(nil);
+  try
+    Document.LoadFromText(Template);
+    Chk.IsTrue(Document.Dialog.HasButtons);
+    Chk.IsTrue(Document.ToXml.Contains('role="cancel"'), 'the role is in the file');
+    Dialog.Fill(Document, nil, Values);
+    Chk.AreEqual(Dialog.ScaleValue(120), Dialog.ClientHeight, 'no room is added under its own buttons');
+    Chk.IsNull(Dialog.FindComponent('btnOK'), 'and no buttons');
+
+    var Go := Dialog.FindComponent('Buttongo') as TButton;
+    var Stop := Dialog.FindComponent('Buttonstop') as TButton;
+    Chk.AreEqual('조회', Go.Caption, 'its caption');
+    Chk.IsTrue(Go.Default and (Go.ModalResult = mrOk), 'the first OK button is the default');
+    Chk.AreEqual(SRes(@SCommonCancel), Stop.Caption, 'without one, the role`s word');
+    Chk.IsTrue(Stop.Cancel and (Stop.ModalResult = mrCancel), 'Esc is the cancel button`s');
+    Chk.AreEqual(Dialog.ScaleValue(204), Stop.Left, 'where the designer put it');
   finally
     Dialog.Free;
     Values.Free;

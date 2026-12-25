@@ -149,6 +149,8 @@ type
   TReportConnection = class(TReportElement)
   private
     FKind: TReportConnectionKind;
+    FLeft: Integer;
+    FTop: Integer;
     FDriver: TReportDriver;
     FServer: string;
     FPort: Integer;
@@ -169,6 +171,9 @@ type
     destructor Destroy; override;
   published
     property Kind: TReportConnectionKind read FKind write FKind default rcDatabase;
+    { where it stands in the designer's data module, pixels at 96 dots an inch; nothing to a report }
+    property Left: Integer read FLeft write FLeft default 0;
+    property Top: Integer read FTop write FTop default 0;
     { a database's }
     property Driver: TReportDriver read FDriver write FDriver default rdSQLite;
     property Server: string read FServer write FServer;
@@ -198,6 +203,8 @@ type
   TReportQuery = class(TReportElement)
   private
     FConnection: string;
+    FLeft: Integer;
+    FTop: Integer;
     FSql: TStrings;
     FMethod: string;
     FPath: string;
@@ -213,6 +220,9 @@ type
     function SqlParameters: TArray<string>;
   published
     property Connection: string read FConnection write FConnection;
+    { where it stands in the designer's data module }
+    property Left: Integer read FLeft write FLeft default 0;
+    property Top: Integer read FTop write FTop default 0;
     property Sql: TStrings read FSql write SetSql;
     property Method: string read FMethod write FMethod;
     (* after the connection's BaseUrl: "/orders?from=${from}" *)
@@ -228,7 +238,10 @@ type
 
   { what a control of the dialog is }
   { dkRadio, dkList: the choices of dkChoice shown at once - as radio buttons in a frame, as a list }
-  TReportDialogControlKind = (dkLabel, dkEdit, dkDate, dkCheck, dkChoice, dkGroup, dkRadio, dkList);
+  { dkButton: a button that ends the dialog (Role). A dialog without one gets OK and Cancel under its controls }
+  TReportDialogControlKind = (dkLabel, dkEdit, dkDate, dkCheck, dkChoice, dkGroup, dkRadio, dkList, dkButton);
+  { what a button of the dialog does: brOk reads the answers and goes on, brCancel gives up }
+  TReportDialogButtonRole = (brOk, brCancel);
 
   { A control of the designed dialog. Pixels at 96 dots an inch, from the dialog's top left. An edit, a date, a
     check and a choice ask a parameter }
@@ -241,6 +254,7 @@ type
     FHeight: Integer;
     FCaption: string;
     FParameter: string;
+    FRole: TReportDialogButtonRole;
   public
     constructor Create; override;
     { asks a parameter }
@@ -254,6 +268,8 @@ type
     { a label's, a check's and a group's text }
     property Caption: string read FCaption write FCaption;
     property Parameter: string read FParameter write FParameter;
+    { a button's: without a caption it says what its role does, in the reader's language }
+    property Role: TReportDialogButtonRole read FRole write FRole default brOk;
   end;
 
   { The dialog shown before the report: laid out in the designer. Without controls the parameters that have Prompt
@@ -271,6 +287,8 @@ type
     procedure SaveToJson(AObject: TJsonObject); override;
     function AddControl(AKind: TReportDialogControlKind): TReportDialogControl;
     function IsDesigned: Boolean;
+    { it has buttons of its own: none are added under it }
+    function HasButtons: Boolean;
     property Controls: TObjectList<TReportDialogControl> read FControls;
   published
     property Caption: string read FCaption write FCaption;
@@ -1537,6 +1555,13 @@ end;
 function TReportDialog.IsDesigned: Boolean;
 begin
   Result := FControls.Count > 0;
+end;
+
+function TReportDialog.HasButtons: Boolean;
+begin
+  Result := False;
+  for var Control in FControls do
+    Result := Result or (Control.Kind = dkButton);
 end;
 
 constructor TReportParam.Create;

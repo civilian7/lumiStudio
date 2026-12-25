@@ -205,8 +205,9 @@ To lay the dialog out yourself, place controls on the **Dialog** tab of lumiRepo
 | `radio` | Radio buttons in a frame: the list of `choice`, all shown; `caption` is the frame's title |
 | `list` | A list box: the list of `choice`, open |
 | `group` | A frame around other controls |
+| `button` | A button that ends the dialog: with `role` `ok` the answers are read and the report goes on, with `cancel` it is given up. Without a `caption` it says OK or Cancel |
 
-Places and sizes are pixels at 96 DPI and grow with the screen's scale. The OK and Cancel buttons are added under the dialog.
+Places and sizes are pixels at 96 DPI and grow with the screen's scale. Without any `button`, OK and Cancel are added under the dialog; with one, nothing is added, and `height` includes the room of the buttons.
 
 ## The data module
 
@@ -244,6 +245,7 @@ The program adds `Reporting.Sources` to its uses (package `reportdata`). Without
 | Of a query | |
 |---|---|
 | `connection` | The connection's name |
+| `left`, `top` | Where it stands in the designer's data module. A connection has them too; a report does not use them |
 | `sql` | The statement. `:name` is bound to the parameter of that name |
 | `method`, `path`, `body` | The REST call. With no `method`, GET without a `body` and POST with one; the `body` is sent as JSON |
 | `rowsPath` | Where the array of rows is in the JSON answered (`data.items`). Empty: the answer itself when it is an array, the first array of an object, and an object without one is a single row |
