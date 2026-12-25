@@ -614,7 +614,7 @@ begin
   SetLength(Result, LCount);
   if (APeriod <= 0) or (LCount = 0) then
   begin
-    Exit;
+    Exit(StockNoValues(LCount));
   end;
 
   if LCount < APeriod then
@@ -663,7 +663,7 @@ begin
   SetLength(Result, LCount);
   if (AFast <= 0) or (ASlow <= 0) or (LCount = 0) then
   begin
-    Exit;
+    Exit(StockNoValues(LCount));
   end;
 
   SetLength(LVols, LCount);
@@ -693,7 +693,7 @@ begin
   SetLength(Result, LCount);
   if (APeriod <= 0) or (LCount = 0) then
   begin
-    Exit;
+    Exit(StockNoValues(LCount));
   end;
 
   SetLength(LAD, LCount);

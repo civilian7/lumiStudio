@@ -27,6 +27,8 @@ uses
   Stock.Csv,
   Stock.Map,
   Stock.Indicators.Types,
+  Stock.Indicators.MA,
+  Stock.Indicators.Calc,
   Stock.Indicators,
   Stock.Alerts,
   Stock.Drawings,
@@ -82,6 +84,7 @@ type
     procedure LongerBarsLieBehind;
     procedure TheMinimapMovesTheView;
     procedure AReplayKnowsNothingLater;
+    procedure APeriodOutOfRangeGivesNoValues;
     procedure OldSettingsAreStillRead;
     procedure WhatCouldNotBeRead;
     procedure VolumeIsSharedOverItsPrices;
@@ -1121,6 +1124,36 @@ begin
   end;
 end;
 
+{ not zeros, which would draw a line along the bottom, nor what was left of the values worked out before }
+procedure TStockChartTests.APeriodOutOfRangeGivesNoValues;
+
+  procedure NothingIn(const AName: string; const AValues: TArray<Double>);
+  begin
+    AssertEquals(AName + ': one a bar', 100, Length(AValues));
+    for var LValue in AValues do
+    begin
+      AssertTrue(AName, IsNaN(LValue));
+    end;
+  end;
+
+begin
+  FScene.Bars.SetData(Sample(100));
+  var LBars := FScene.Bars;
+  var LCloses := TStockIndicatorCalc.Closes(LBars);
+  AssertFalse('a value before', IsNaN(TStockMACalc.T3(LCloses, 1)[99]));
+  NothingIn('VIDYA', TStockMACalc.VIDYA(LCloses, 1));
+  NothingIn('FRAMA', TStockMACalc.FRAMA(LBars, 3));
+  NothingIn('SMA', TStockMACalc.SMA(LCloses, 0));
+  NothingIn('EMA', TStockMACalc.EMA(LCloses, -1));
+  NothingIn('TII', TStockIndicatorCalc.TII(LCloses, 0, 5));
+  NothingIn('NATR', TStockIndicatorCalc.NATR(LBars, 0));
+  NothingIn('VWMA', TStockIndicatorCalc.VWMA(LBars, 0));
+  var LLong, LShort: TArray<Double>;
+  TStockIndicatorCalc.ChandeKrollStop(LBars, 0, 1, 9, LLong, LShort);
+  NothingIn('long stop', LLong);
+  NothingIn('short stop', LShort);
+end;
+
 type
   TAlertLog = class
     Hits: TArray<string>;
@@ -2103,7 +2136,45 @@ begin
   AssertEquals('above its body', LMap.Y(Max(LToday.Open, LToday.Close)) - 8, LPlaces[0].Y, 0.01);
   FScene.ClearTickEffects;
 
+  // the volume of each bar, from the first at the bottom to the last at the top
+  var LRows := FScene.TodayVolumeRows;
+  AssertEquals('a row for each pixel of the day', Round(LMap.Y(LToday.Low)) - Round(LMap.Y(LToday.High)), Length(LRows));
+  AssertEquals('from the low', Round(LMap.Y(LToday.Low)), LRows[0].Bottom, 0.01);
+  var LMost: Double := 0;
+  var LBuying: Double := 0;
+  for var I := 60 to 89 do
+  begin
+    LMost := Max(LMost, LBars[I].Volume);
+    if LBars[I].Close >= LBars[I].Open then
+    begin
+      LBuying := LBuying + LBars[I].Volume;
+    end;
+  end;
+
+  var LRoom := LCenter - Trunc(LBodyWidth) div 2 - 1 - LSlot.Left;
+  AssertEquals('the first bar', LBars[60].Volume / LMost * LRoom, LRows[0].Width, 1);
+  AssertEquals('the last bar', LBars[89].Volume / LMost * LRoom, LRows[High(LRows)].Width, 1);
+
+  // the two sides by the way the bars went: sold above, bought below
+  AssertEquals('bought', LBuying, LToday.BuyVolume, 0.5);
+  var LSell, LBuy: TRectF;
+  AssertTrue('two sides', FScene.TodaySidePlaces(LSell, LBuy));
+  AssertEquals('one on the other', LSell.Bottom, LBuy.Top, 0.01);
+  AssertEquals('by their share', LBuying / LToday.Volume, LBuy.Height / (LSell.Height + LBuy.Height), 0.03);
+  AssertTrue('in the volume pane', (LSell.Top >= FScene.Panes[1].Map.Plot.Top) and
+    (Abs(LBuy.Bottom - FScene.Panes[1].Map.Plot.Bottom) < 0.01));
+
+  FScene.ShowTodayVolume := False;
+  AssertEquals('off: no rows', 0, Length(FScene.TodayVolumeRows));
+  AssertFalse('off: no sides', FScene.TodaySidePlaces(LSell, LBuy));
+  var LSaved := FScene.ToJson;
+  FScene.ShowTodayVolume := True;
+  FScene.LoadJson(LSaved);
+  AssertFalse('kept in the settings', FScene.ShowTodayVolume);
+  FScene.ShowTodayVolume := True;
+
   FScene.ShowTodayBar := False;
+  AssertEquals('no bar, no rows', 0, Length(FScene.TodayVolumeRows));
   AssertFalse('off: no place', FScene.TodayBarPlace(LSlot, LCenter, LBodyWidth));
 end;
 

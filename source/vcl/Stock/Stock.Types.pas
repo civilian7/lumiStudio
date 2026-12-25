@@ -192,12 +192,19 @@ const
   /// </summary>
   STOCK_NAN = Double(0.0 / 0.0);
 
+/// <summary>아직 셈하지 못한 값(NaN)만 ACount 개. 지표의 기간이 맞지 않을 때 돌려준다: 0 이면 값 0 에 선이 그려진다.</summary>
+function StockNoValues(ACount: Integer): TArray<Double>;
 /// <summary>날짜와 시각을 봉의 시각(yyyymmddhhnnss)으로.</summary>
 function StockTime(ADate: TDateTime): Int64;
 /// <summary>봉의 시각을 날짜와 시각으로. 날짜가 아닌 값이면 0.</summary>
 function StockDate(ATime: Int64): TDateTime;
 
 implementation
+
+{$REGION 'uses'}
+uses
+  System.Math;
+{$ENDREGION}
 
 class function TStockSession.None: TStockSession;
 begin
@@ -244,6 +251,16 @@ function TStockSession.Folds(ATime: Int64): Boolean;
 begin
   var LMinute := StockMinuteOfDay(ATime);
   Result := IsOn and (FoldUntilMinute > EndMinute) and (LMinute >= EndMinute) and (LMinute < FoldUntilMinute);
+end;
+
+function StockNoValues(ACount: Integer): TArray<Double>;
+begin
+  Result := nil;
+  SetLength(Result, ACount);
+  for var I := 0 to ACount - 1 do
+  begin
+    Result[I] := NaN;
+  end;
 end;
 
 function StockTime(ADate: TDateTime): Int64;
