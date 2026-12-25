@@ -24,7 +24,12 @@ type
     FEditors: TList<TControl>;
     { of a choice's editor, by its place in the list }
     FChoiceValues: TObjectDictionary<TControl, TStringList>;
+    { the editor of a kind, filled with what was given; not placed yet }
+    function NewEditor(AKind: TReportDialogControlKind; AParameter: TReportParam; AData: TReportData;
+      const AGiven: Variant; const ACaption: string): TControl;
     procedure AddRow(AParameter: TReportParam; AData: TReportData; const AGiven: Variant; var ATop: Integer);
+    { the template's own dialog, as its designer laid it out }
+    procedure FillDesigned(ADocument: TReportDocument; AData: TReportData; AValues: TDictionary<string, Variant>);
     procedure CloseAsked(ASender: TObject; var ACanClose: Boolean);
   public
     constructor CreateNew(AOwner: TComponent; ADummy: Integer = 0); override;
@@ -80,9 +85,19 @@ end;
 
 function ReportAsksParameters(ADocument: TReportDocument): Boolean;
 begin
-  Result := False;
-  for var Parameter in ADocument.Parameters do
-    Result := Result or Parameter.Prompt;
+  Result := Length(ADocument.AskedParameters) > 0;
+end;
+
+{ the editor a parameter has in the rows }
+function RowKind(AParameter: TReportParam): TReportDialogControlKind;
+begin
+  case AParameter.Kind of
+    pkCheck: Result := dkCheck;
+    pkDate: Result := dkDate;
+    pkChoice: Result := dkChoice;
+  else
+    Result := dkEdit;
+  end;
 end;
 
 constructor TReportPromptDialog.CreateNew(AOwner: TComponent; ADummy: Integer);
@@ -108,23 +123,21 @@ begin
   inherited;
 end;
 
-procedure TReportPromptDialog.AddRow(AParameter: TReportParam; AData: TReportData; const AGiven: Variant;
-  var ATop: Integer);
+function TReportPromptDialog.NewEditor(AKind: TReportDialogControlKind; AParameter: TReportParam; AData: TReportData;
+  const AGiven: Variant; const ACaption: string): TControl;
 begin
-  var EditorLeft := ScaleValue(Margin + LabelWidth);
-  var EditorWidth := ClientWidth - EditorLeft - ScaleValue(Margin);
-  var Editor: TControl;
+  var IsGiven := not VarIsNull(AGiven) and not VarIsEmpty(AGiven);
 
-  case AParameter.Kind of
-    pkCheck:
+  case AKind of
+    dkCheck:
       begin
         var Check := TCheckBox.Create(Self);
-        Check.Caption := CaptionOf(AParameter);
-        Check.Checked := not VarIsNull(AGiven) and not VarIsEmpty(AGiven) and
+        Check.Caption := ACaption;
+        Check.Checked := IsGiven and
           (VarIsStr(AGiven) and SameText(VarToStr(AGiven), 'true') or not VarIsStr(AGiven) and Boolean(AGiven));
-        Editor := Check;
+        Result := Check;
       end;
-    pkDate:
+    dkDate:
       begin
         var Picker := TDateTimePicker.Create(Self);
         Picker.AllowEmpty := not AParameter.Required;
@@ -134,9 +147,9 @@ begin
           Picker.Date := Date
         else
           Picker.Clear;
-        Editor := Picker;
+        Result := Picker;
       end;
-    pkChoice:
+    dkChoice:
       begin
         var Combo := TComboBox.Create(Self);
         var Values, Captions: TArray<string>;
@@ -147,17 +160,30 @@ begin
         begin
           Kept.Add(Values[I]);
           Combo.Items.Add(Captions[I]);
-          if not VarIsNull(AGiven) and (VarToStr(AGiven) = Values[I]) then
+          if IsGiven and (VarToStr(AGiven) = Values[I]) then
             Combo.ItemIndex := I;
         end;
-        Editor := Combo;
+        Result := Combo;
       end;
   else
     var Edit := TEdit.Create(Self);
-    if not VarIsNull(AGiven) and not VarIsEmpty(AGiven) then
-      Edit.Text := VarToStr(AGiven);
-    Editor := Edit;
+    if IsGiven then
+      Edit.Text := if VarIsType(AGiven, varDate) then FormatDateTime('yyyy"-"mm"-"dd', VarToDateTime(AGiven)) else
+        VarToStr(AGiven);
+    Result := Edit;
   end;
+
+  Result.Name := 'Editor' + IntToStr(FEditors.Count);
+  FParameters.Add(AParameter);
+  FEditors.Add(Result);
+end;
+
+procedure TReportPromptDialog.AddRow(AParameter: TReportParam; AData: TReportData; const AGiven: Variant;
+  var ATop: Integer);
+begin
+  var EditorLeft := ScaleValue(Margin + LabelWidth);
+  var EditorWidth := ClientWidth - EditorLeft - ScaleValue(Margin);
+  var Editor := NewEditor(RowKind(AParameter), AParameter, AData, AGiven, CaptionOf(AParameter));
 
   if AParameter.Kind <> pkCheck then
   begin
@@ -168,19 +194,75 @@ begin
     Title.SetBounds(ScaleValue(Margin), ATop, ScaleValue(LabelWidth), ScaleValue(RowHeight));
   end;
   Editor.Parent := Self;
-  Editor.Name := 'Editor' + IntToStr(FEditors.Count);
   Editor.SetBounds(EditorLeft, ATop, EditorWidth, ScaleValue(RowHeight));
   if Editor is TWinControl then
-    TWinControl(Editor).TabOrder := FEditors.Count;
-
-  FParameters.Add(AParameter);
-  FEditors.Add(Editor);
+    TWinControl(Editor).TabOrder := FEditors.Count - 1;
   Inc(ATop, ScaleValue(RowHeight + RowGap));
+end;
+
+procedure TReportPromptDialog.FillDesigned(ADocument: TReportDocument; AData: TReportData;
+  AValues: TDictionary<string, Variant>);
+begin
+  var Layout := ADocument.Dialog;
+  if Layout.Caption <> '' then
+    Caption := Layout.Caption;
+  ClientWidth := ScaleValue(Layout.Width);
+  ClientHeight := ScaleValue(Layout.Height) + ScaleValue(FooterRoom - Margin);
+
+  { the frames first: what stands in them is drawn over them }
+  for var Pass := 0 to 1 do
+    for var Control in Layout.Controls do
+    begin
+      if (Control.Kind = dkGroup) <> (Pass = 0) then
+        Continue;
+
+      var Placed: TControl := nil;
+      case Control.Kind of
+        dkGroup:
+          begin
+            var Frame := TGroupBox.Create(Self);
+            Frame.Caption := Control.Caption;
+            Placed := Frame;
+          end;
+        dkLabel:
+          begin
+            var Title := TLabel.Create(Self);
+            Title.AutoSize := False;
+            Title.Caption := Control.Caption;
+            Placed := Title;
+          end;
+      else
+        var Parameter := ADocument.FindParameter(Control.Parameter);
+        { one editor a parameter: a second control of it, or one of no parameter, is left out }
+        if (Parameter = nil) or (FParameters.IndexOf(Parameter) >= 0) then
+          Continue;
+        var Given: Variant;
+        if (AValues = nil) or not AValues.TryGetValue(LowerCase(Parameter.Name), Given) then
+          Given := ReportParameterValue(Parameter.Value);
+        Placed := NewEditor(Control.Kind, Parameter, AData, Given,
+          if Control.Caption <> '' then Control.Caption else CaptionOf(Parameter));
+      end;
+
+      Placed.Parent := Self;
+      Placed.SetBounds(ScaleValue(Control.Left), ScaleValue(Control.Top), ScaleValue(Control.Width),
+        ScaleValue(Control.Height));
+      if (Placed is TWinControl) and (Control.Kind <> dkGroup) then
+        TWinControl(Placed).TabOrder := FEditors.Count - 1;
+    end;
+
+  if (FEditors.Count > 0) and (FEditors[0] is TWinControl) then
+    ActiveControl := TWinControl(FEditors[0]);
 end;
 
 procedure TReportPromptDialog.Fill(ADocument: TReportDocument; AData: TReportData;
   AValues: TDictionary<string, Variant>);
 begin
+  if ADocument.Dialog.IsDesigned then
+  begin
+    FillDesigned(ADocument, AData, AValues);
+    Exit;
+  end;
+
   var Top := ScaleValue(Margin);
   for var Parameter in ADocument.Parameters do
   begin
@@ -216,33 +298,37 @@ begin
     var Editor := FEditors[I];
     var Answer: Variant := Null;
 
-    case Parameter.Kind of
-      pkCheck:
-        Answer := TCheckBox(Editor).Checked;
-      pkDate:
-        if not TDateTimePicker(Editor).IsEmpty then
-          Answer := VarFromDateTime(TDateTimePicker(Editor).Date);
-      pkChoice:
-        if TComboBox(Editor).ItemIndex >= 0 then
-          Answer := ReportParameterValue(FChoiceValues[Editor][TComboBox(Editor).ItemIndex]);
-      pkNumber:
+    { by the editor: a designed dialog may ask a parameter in another way than its kind's }
+    if Editor is TCheckBox then
+      Answer := TCheckBox(Editor).Checked
+    else if Editor is TDateTimePicker then
+    begin
+      if not TDateTimePicker(Editor).IsEmpty then
+        Answer := VarFromDateTime(TDateTimePicker(Editor).Date);
+    end
+    else if Editor is TComboBox then
+    begin
+      if TComboBox(Editor).ItemIndex >= 0 then
+        Answer := ReportParameterValue(FChoiceValues[Editor][TComboBox(Editor).ItemIndex]);
+    end
+    else if Parameter.Kind = pkNumber then
+    begin
+      var Text := Trim(TEdit(Editor).Text);
+      var Number: Double;
+      if Text <> '' then
+      begin
+        if not TryStrToFloat(Text, Number) and not TryStrToFloat(Text, Number, TFormatSettings.Invariant) then
         begin
-          var Text := Trim(TEdit(Editor).Text);
-          var Number: Double;
-          if Text <> '' then
-          begin
-            if not TryStrToFloat(Text, Number) and not TryStrToFloat(Text, Number, TFormatSettings.Invariant) then
-            begin
-              AProblem := SRes(@SPromptNotNumber, [CaptionOf(Parameter)]);
-              Exit(False);
-            end;
-            Answer := if Frac(Number) = 0 then Variant(Trunc(Number)) else Variant(Number);
-          end;
+          AProblem := SRes(@SPromptNotNumber, [CaptionOf(Parameter)]);
+          Exit(False);
         end;
-    else
-      if TEdit(Editor).Text <> '' then
-        Answer := TEdit(Editor).Text;
-    end;
+        Answer := if Frac(Number) = 0 then Variant(Trunc(Number)) else Variant(Number);
+      end;
+    end
+    else if TEdit(Editor).Text <> '' then
+      { a text stays a text; a date or a check typed into an edit is read as the template's own values are }
+      Answer := if Parameter.Kind = pkText then Variant(TEdit(Editor).Text) else
+        ReportParameterValue(TEdit(Editor).Text);
 
     if Parameter.Required and VarIsNull(Answer) then
     begin

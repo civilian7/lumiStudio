@@ -104,6 +104,7 @@ type
     procedure Drag_MovesTheSheet;
     procedure Select_ChoosesTheText;
     procedure Prompt_AsksTheParameters;
+    procedure Prompt_ShowsTheDesignedDialog;
     procedure Prompt_ByTheApplication;
     procedure Keys_Turn;
     procedure FreedReport_LeavesThePages;
@@ -957,6 +958,68 @@ begin
     Dialog.Free;
     Values.Free;
     Data.Free;
+    Document.Free;
+  end;
+end;
+
+procedure TReportViewerTests.Prompt_ShowsTheDesignedDialog;
+const
+  Template = '{"report":1,"parameters":[' +
+    '{"name":"who","caption":"담당","prompt":true},' +
+    '{"name":"from","kind":"date","value":"2026-07-01","required":true},' +
+    '{"name":"dept","kind":"choice","choices":["10|영업","20|개발"],"value":"20"},' +
+    '{"name":"total","kind":"check"},{"name":"year","kind":"number","value":"2026"}],' +
+    '"dialog":{"caption":"매출 조건","width":360,"height":170,"controls":[' +
+    '{"name":"frame","kind":"group","left":10,"top":8,"width":340,"height":110,"caption":"기간과 부서"},' +
+    '{"name":"fromLabel","left":24,"top":34,"width":70,"caption":"시작일"},' +
+    '{"name":"fromPick","kind":"date","left":100,"top":34,"width":150,"parameter":"from"},' +
+    '{"name":"deptLabel","left":24,"top":72,"width":70,"caption":"부서"},' +
+    '{"name":"deptPick","kind":"choice","left":100,"top":72,"width":150,"parameter":"dept"},' +
+    '{"name":"yearEdit","kind":"edit","left":262,"top":34,"width":70,"parameter":"year"},' +
+    '{"name":"totalCheck","kind":"check","left":24,"top":130,"width":200,"caption":"합계 표시","parameter":"total"},' +
+    '{"name":"again","kind":"edit","left":262,"top":72,"width":70,"parameter":"year"}]},"bands":[]}';
+begin
+  var Document := TReportDocument.Create;
+  var Values := TDictionary<string, Variant>.Create;
+  var Dialog := TReportPromptDialog.CreateNew(nil);
+  try
+    Document.LoadFromText(Template);
+    Chk.IsTrue(ReportAsksParameters(Document), 'a designed dialog asks');
+    Dialog.Fill(Document, nil, Values);
+
+    Chk.AreEqual('매출 조건', Dialog.Caption, 'its caption');
+    Chk.AreEqual(Dialog.ScaleValue(360), Dialog.ClientWidth, 'its width');
+    Chk.IsNull(Dialog.EditorOf('who'), 'a parameter with prompt but no control is not asked');
+
+    var Picker := Dialog.EditorOf('from');
+    Chk.IsTrue(Picker is TDateTimePicker, 'a date control');
+    Chk.AreEqual(Dialog.ScaleValue(100), Picker.Left, 'where the designer put it');
+    Chk.AreEqual(Dialog.ScaleValue(34), Picker.Top, 'and how far down');
+    Chk.AreEqual(Dialog.ScaleValue(150), Picker.Width, 'as wide');
+    Chk.AreEqual('개발', TComboBox(Dialog.EditorOf('dept')).Text, 'the template`s value is chosen');
+    Chk.AreEqual('합계 표시', TCheckBox(Dialog.EditorOf('total')).Caption, 'a check has the control`s caption');
+    Chk.AreEqual(Dialog.ScaleValue(34), Dialog.EditorOf('year').Top, 'the first control of a parameter is its editor');
+
+    TEdit(Dialog.EditorOf('year')).Text := '2027';
+    TCheckBox(Dialog.EditorOf('total')).Checked := True;
+    TComboBox(Dialog.EditorOf('dept')).ItemIndex := 0;
+    var Problem: string;
+    Chk.IsTrue(Dialog.Read(Values, Problem), 'answered: ' + Problem);
+    Chk.AreEqual(2027, Integer(Values['year']), 'a number from an edit');
+    Chk.AreEqual(10, Integer(Values['dept']), 'the choice`s value');
+    Chk.IsTrue(Boolean(Values['total']), 'checked');
+    Chk.IsTrue(EncodeDate(2026, 7, 1) = TDateTime(Values['from']), 'the date');
+    Chk.IsFalse(Values.ContainsKey('who'), 'what was not asked is not answered');
+
+    if ShotFolder <> '' then
+    begin
+      Dialog.Show;
+      Application.ProcessMessages;
+      Dialog.SaveScreenshot(TPath.Combine(ShotFolder, 'prompt-designed.bmp'));
+    end;
+  finally
+    Dialog.Free;
+    Values.Free;
     Document.Free;
   end;
 end;
