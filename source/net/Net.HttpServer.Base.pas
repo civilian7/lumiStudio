@@ -1062,6 +1062,10 @@ type
     FResponse: IHttpResponse;
     FHttpParser: THttpParser;
     FReqReadStartTick: Int64;   // 요청 수신 시작 tick(0=수신 중 아님). slowloris 데드라인용
+    FReqReadTimeoutMs: Int64;   // 이 요청만의 수신 시한(DoOnBodyBegin 이 정함). -1=서버 기본값, 0=없음
+    FBodyGiven: Boolean;        // 이 요청의 본문을 DoOnBodyBegin 이 준 스트림에 받는다(FRequestObj.FBody)
+    FBodyFailed: Boolean;       // 그 스트림에 쓰다 실패했다 — 더 쓰지 않는다
+    FDiscardedBytes: Int64;     // 파싱이 실패로 끝난 뒤 읽어서 버린 바이트(ResponseLingerMaxBytes 참조)
     FMultiPartResult: TFormDataDecodeResult;   // 이번 요청 multipart 본문의 마지막 디코드 결과
     // 주의: 반종료(FIN 만 보냄) 시작 tick(0=반종료 아님). 상대가 끝내 닫지 않는 연결을
     //   sweep 이 회수하는 근거다 — 이것이 없으면 우아한 종료가 곧 소켓 고갈 통로가 된다.
@@ -1107,6 +1111,8 @@ type
     function _OnHeaderCount(const AHeaderName: string): Integer;
     procedure _OnBodyBegin;
     procedure _OnBodyData(const ADataPtr: Pointer; const ADataSize: Integer);
+    procedure _WriteGivenBody(const ADataPtr: Pointer; const ADataSize: Integer);
+    procedure _GivenBodyFailed(const AError: Exception);
     procedure _OnBodyEnd;
     procedure _OnParseBegin;
     procedure _OnParseSuccess;
@@ -1306,7 +1312,8 @@ type
     property Params: THttpUrlParams read GetParams;
     /// <summary>쿼리 문자열 매개변수.</summary>
     property Query: THttpUrlParams read GetQuery;
-    /// <summary>본문 객체. 실제 타입은 BodyType 에 따른다.</summary>
+    /// <summary>본문 객체. 실제 타입은 BodyType 에 따른다. btBinary 는 TStream 이다 — 보통 TMemoryStream,
+    ///   DoOnBodyBegin 이 스트림을 줬으면(THttpBodyDecision.ReceiveInto) 그 스트림.</summary>
     property Body: TObject read GetBody;
     /// <summary>본문 타입(btNone·btUrlEncoded·btMultiPart·btBinary).</summary>
     property BodyType: TBodyType read GetBodyType;
@@ -1521,14 +1528,45 @@ type
 
   /// <summary>요청 본문을 받기 전에 내리는 결정. <c>THttpServerBase.DoOnBodyBegin</c> 이 채운다.</summary>
   /// <remarks>
-  ///   손대지 않으면 본문을 종전대로 받는다. 본문을 받는 방법에 관한 결정(받을 곳, 요청별 상한·시한)이
-  ///   늘면 이 레코드에 더한다 — 훅의 서명은 그대로다.
+  ///   손대지 않으면 본문을 종전대로 받는다. 본문을 받는 방법에 관한 결정이 늘면 이 레코드에 더한다 —
+  ///   훅의 서명은 그대로다.
   /// </remarks>
   THttpBodyDecision = record
   private
     FStatusCode: Integer;
     FStatusText: string;
+    FStream: TStream;
   public
+    /// <summary>이 요청 본문의 상한(바이트). 훅에 들어올 때는 서버의 MaxPostDataSize 다. 0 이하면 제한 없음.</summary>
+    /// <remarks>
+    ///   서버 기본값보다 크게도 작게도 정할 수 있고, 이 요청에만 적용된다(같은 연결의 다음 요청은 서버 기본값).
+    ///   Content-Length 가 넘으면 본문을 받지 않고 곧바로 413(100 Continue 도 보내지 않는다), chunked 본문은 받다가
+    ///   넘는 순간 413 으로 끝난다. 압축(Content-Encoding)된 본문은 받은 크기와 푼 크기 둘 다 이 상한을 지킨다.
+    /// </remarks>
+    MaxBodySize: Int64;
+    /// <summary>이 요청을 다 받기까지의 제한 시간(ms). 훅에 들어올 때는 서버의 RequestReadTimeoutMs 다. 0 이하면 제한 없음.</summary>
+    /// <remarks>
+    ///   서버 기본값과 같이 <b>요청의 첫 바이트부터</b>(헤더 포함) 잰다. 넘으면 답 없이 연결을 닫는다.
+    ///   이 요청에만 적용된다. 주의: 검사는 5초 주기라 실제로 닫히는 때는 이 값보다 최대 5초 늦다.
+    /// </remarks>
+    ReadTimeoutMs: Int64;
+    /// <summary>본문을 메모리에 모으지 않고 이 스트림에 받는다. 스트림은 요청이 가져가 해제한다.</summary>
+    /// <param name="AStream">받은 바이트를 순서대로 쓸 스트림(파일 등).</param>
+    /// <remarks>
+    ///   Content-Type 과 상관없이(multipart·urlencoded·JSON) <b>해석하지 않고</b> 받은 그대로 쓴다. 핸들러에서는
+    ///   <c>Request.BodyType = btBinary</c>, <c>Request.Body</c> 가 이 스트림(처음으로 되감긴 상태)이고
+    ///   <c>Request.PostDataSize</c> 가 쓴 바이트 수다. RawBody 는 비어 있다.
+    ///   해제: 요청 객체가 해제될 때(보통 응답을 다 보낸 뒤). 본문을 다 받지 못하고 끝난 요청 — 연결 끊김,
+    ///   제한 시간 초과, 상한 초과, 쓰기 실패, 이 훅에서의 거절·예외 — 도 반드시 해제하며, 끊김·시간 초과는 연결이
+    ///   닫히는 그 자리에서 해제한다(핸들러는 불리지 않는다). 임시 파일은 스트림의 Destroy 에서 지우면 된다.
+    ///   쓰기(WriteBuffer)나 되감기(Position := 0)가 예외를 내면 500 으로 답하고 연결을 닫는다. 예외 메시지는
+    ///   ExposeErrorDetails 일 때만 싣는다.
+    ///   압축(Content-Encoding: gzip 등 코덱이 등록된 것)된 본문은 <b>푼 것</b>이 들어간다(Body 와 같다). 주의: 푸는
+    ///   쪽은 압축된 본문 전체를 메모리에 모았다가 끝에서 한 번에 푼다 — 큰 업로드를 메모리 밖으로 받으려면 압축된
+    ///   요청을 이 훅에서 거절한다. 코덱이 없는 인코딩은 받은 그대로 들어간다.
+    ///   주의: 쓰기는 IO 스레드에서 연결 락을 쥔 채 불린다. 두 번 부르면 앞 스트림은 해제한다.
+    /// </remarks>
+    procedure ReceiveInto(const AStream: TStream);
     /// <summary>본문을 받지 않고 이 상태로 답한 뒤 연결을 닫는다.</summary>
     /// <param name="AStatusCode">응답 상태 코드(400~599).</param>
     /// <param name="AStatusText">응답 본문에 실을 글. 비우면 상태 코드의 표준 글.</param>
@@ -1559,6 +1597,7 @@ type
     FStoragePath: string;
     FReqReadTimeoutMs: Int64;     // 요청 수신 데드라인(slowloris). 0=비활성
     FResponseLingerMs: Int64;     // 반종료 후 강제 회수까지의 유예. 0=비활성
+    FResponseLingerMaxBytes: Int64;   // 실패한 요청 뒤에 읽어서 버리는 입력의 상한. 0=제한 없음
     FIdleTimeoutMs: Int64;        // 요청을 기다리기만 하는 연결의 유휴 한도. 0=비활성
     FSendStallTimeoutMs: Int64;   // 응답 전송이 나아가지 않는 한도. 0=비활성
     FMaxHeaderCount: Integer;
@@ -1602,10 +1641,14 @@ type
     procedure DoOnRequestBegin(const AConnection: IHttpConnection); virtual;
     /// <summary>본문이 있는 요청의 헤더를 다 받고 본문을 받기 직전에 불린다. 기본은 아무것도 하지 않는다(본문을 받는다).</summary>
     /// <param name="AConnection">요청의 연결. <c>Request</c> 의 메서드·경로·쿼리·헤더·쿠키·ContentLength 를 읽을 수 있다.</param>
-    /// <param name="ADecision"><c>Reject</c> 를 부르면 본문을 받지 않고 그 상태로 답한 뒤 연결을 닫는다.</param>
+    /// <param name="ADecision">
+    ///   <c>Reject</c> 를 부르면 본문을 받지 않고 그 상태로 답한 뒤 연결을 닫는다. <c>ReceiveInto</c> 로 본문을 받을
+    ///   스트림을, <c>MaxBodySize</c>·<c>ReadTimeoutMs</c> 로 이 요청만의 본문 상한과 수신 시한을 정한다.
+    /// </param>
     /// <remarks>
     ///   본문이 있는 요청(Content-Length 가 1 이상이거나 chunked)마다 한 번, <c>100 Continue</c> 를 보내기 전에 불린다.
-    ///   본문이 없는 요청과 그 전에 걸러진 요청(깨진 헤더, MaxPostDataSize 를 넘는 Content-Length)에는 불리지 않는다.
+    ///   본문이 없는 요청과 헤더가 깨진 요청에는 불리지 않는다. Content-Length 가 서버의 MaxPostDataSize 를 넘는
+    ///   요청에도 불린다 — 여기서 <c>MaxBodySize</c> 를 올리지 않으면 돌아간 뒤 413 으로 끝난다.
     ///   chunked 본문이면 ContentLength 는 -1 이다. 본문(Body·RawBody)은 아직 없다.
     ///   거절하면 답은 <c>DoParseFailed</c> 가 낸다 — 거기서도 이 요청의 헤더가 보인다. 응답 헤더를 더하려면
     ///   (<c>WWW-Authenticate</c> 등) 여기서 <c>AConnection.Response.Header</c> 에 적는다.
@@ -1663,6 +1706,14 @@ type
     ///   주의: 실제 회수 시점은 sweep 주기(5초) 때문에 이 값과 그 두 배 사이다.
     /// </remarks>
     property ResponseLingerMs: Int64 read FResponseLingerMs write FResponseLingerMs;
+
+    /// <summary>실패로 끝난 요청(거절·상한 초과·깨진 요청) 뒤에 읽어서 버리는 입력의 상한(바이트). 0=제한 없음. 기본 256MB.</summary>
+    /// <remarks>
+    ///   답이 상대에게 닿도록 서버는 남은 본문을 <c>ResponseLingerMs</c> 동안 읽어서 버린다. 그 양이 이 값을 넘으면
+    ///   곧바로 닫는다 — 본문을 다 보내고서야 답을 읽는 상대는 그때 답 대신 리셋을 본다.
+    ///   주의: 거절할 수 있는 가장 큰 본문보다 작게 잡으면 그런 상대가 거절 사유를 받지 못한다.
+    /// </remarks>
+    property ResponseLingerMaxBytes: Int64 read FResponseLingerMaxBytes write FResponseLingerMaxBytes;
 
     /// <summary>응답 전송이 이 시간(ms) 동안 나아가지 않으면 연결을 끊는다. 0=비활성. 기본 60000.</summary>
     /// <remarks>
@@ -1764,6 +1815,16 @@ begin
     FStatusText := THttpUtils.GetHttpStatusText(AStatusCode);
 end;
 
+procedure THttpBodyDecision.ReceiveInto(const AStream: TStream);
+begin
+  if (FStream <> AStream) then
+  begin
+    FStream.Free;
+  end;
+
+  FStream := AStream;
+end;
+
 function THttpBodyDecision.Rejected: Boolean;
 begin
   Result := (FStatusCode <> 0);
@@ -1779,6 +1840,7 @@ begin
 
   FServer := AOwner as THttpServerBase;
   FIdleStartTick := Int64(GetTickCount64);   // 첫 요청을 기다린다
+  FReqReadTimeoutMs := -1;
   FRespLock := TObject.Create;
   FRespSeqTurn := 1;
 
@@ -2188,6 +2250,8 @@ begin
   // 주의: 본문 객체를 만들기 전, 100 Continue 를 보내기 전이다 — 거절한 요청은 본문을 한 바이트도 쌓지 않는다.
   //   파서는 거절 표시를 보고 곧바로 실패로 끝내며(_OnParseFailed → DoParseFailed), 그 뒤의 입력은 버린다.
   var LDecision := Default(THttpBodyDecision);
+  LDecision.MaxBodySize := FServer.FMaxPostDataSize;
+  LDecision.ReadTimeoutMs := FServer.FReqReadTimeoutMs;
   try
     FServer.DoOnBodyBegin(Self, LDecision);
   except
@@ -2204,14 +2268,38 @@ begin
         LDecision.Reject(500);
   end;
 
+  // 주의: 받은 스트림은 무엇보다 먼저 요청에 넘긴다 — 아래 어느 길(거절·413)로 끝나도 요청이 해제한다.
+  if (LDecision.FStream <> nil) then
+  begin
+    FreeAndNil(FRequestObj.FBody);
+    FRequestObj.FBody := LDecision.FStream;
+    FRequestObj.FBodyType := btBinary;
+    FBodyGiven := True;
+  end;
+
   if LDecision.Rejected then
   begin
     FHttpParser.Reject(LDecision.StatusCode, LDecision.StatusText);
     Exit;
   end;
+
+  // 이 요청만의 상한과 시한(_OnParseBegin 이 요청마다 서버 기본값으로 되돌린다)
+  FHttpParser.MaxBodyDataSize := LDecision.MaxBodySize;
+  if (LDecision.ReadTimeoutMs > 0) then
+    AtomicExchange(FReqReadTimeoutMs, LDecision.ReadTimeoutMs)
+  else
+    AtomicExchange(FReqReadTimeoutMs, 0);
+
+  // 주의: 100 Continue 를 보내기 전에 본다 — 넘는 본문을 보내라고 해 놓고 413 을 내지 않는다.
+  if (LDecision.MaxBodySize > 0) and (FRequestObj.FContentLength > LDecision.MaxBodySize) then
+  begin
+    FHttpParser.Reject(413, 'Payload too large.');
+    Exit;
+  end;
   {$endregion}
 
   {$region 'Body 생성'}
+  if not FBodyGiven then
   case FRequestObj.GetBodyType of
     btMultiPart:
       begin
@@ -2289,8 +2377,40 @@ begin
       end;
 
     btUrlEncoded, btBinary:
-      (FRequestObj.FBody as TStream).Write(ADataPtr^, ADataSize);
+      if FBodyGiven then
+      begin
+        _WriteGivenBody(ADataPtr, ADataSize);
+      end
+      else
+      begin
+        (FRequestObj.FBody as TStream).Write(ADataPtr^, ADataSize);
+      end;
   end;
+end;
+
+procedure THttpConnection._WriteGivenBody(const ADataPtr: Pointer; const ADataSize: Integer);
+begin
+  // 실패한 뒤에도 디코더가 남은 조각을 더 넘길 수 있다 — 다시 쓰지 않는다.
+  if FBodyFailed then Exit;
+
+  try
+    // 주의: Write 가 아니라 WriteBuffer 다 — 꽉 찬 디스크에서 파일 스트림은 예외 없이 덜 쓰고 돌아온다.
+    (FRequestObj.FBody as TStream).WriteBuffer(ADataPtr^, ADataSize);
+  except
+    on E: Exception do
+      _GivenBodyFailed(E);
+  end;
+end;
+
+procedure THttpConnection._GivenBodyFailed(const AError: Exception);
+begin
+  // 주의: 예외를 파서 밖(IO 스레드)으로 내보내지 않는다 — 거절 표시만 하면 파서가 콜백에서 돌아와 500 으로 끝낸다.
+  //   메시지(경로 등)는 ExposeErrorDetails 일 때만 싣는다.
+  FBodyFailed := True;
+  if FServer.FExposeErrorDetails then
+    FHttpParser.Reject(500, AError.Message)
+  else
+    FHttpParser.Reject(500, THttpUtils.GetHttpStatusText(500));
 end;
 
 procedure THttpConnection._OnBodyEnd;
@@ -2334,7 +2454,22 @@ begin
       end;
 
     btBinary:
-      (FRequestObj.FBody as TStream).Position := 0;
+      if FBodyGiven then
+      begin
+        if not FBodyFailed then
+        begin
+          try
+            (FRequestObj.FBody as TStream).Position := 0;
+          except
+            on E: Exception do
+              _GivenBodyFailed(E);
+          end;
+        end;
+      end
+      else
+      begin
+        (FRequestObj.FBody as TStream).Position := 0;
+      end;
   end;
 end;
 
@@ -2369,6 +2504,11 @@ begin
   // 요청 수신 시작 → 데드라인 활성(slowloris: 느린 헤더/바디 드립 차단)
   AtomicExchange(FReqReadStartTick, Int64(GetTickCount64));
   AtomicExchange(FIdleStartTick, 0);   // 요청이 시작됐다 — 응답이 끝날 때까지 유휴가 아니다
+  // 앞 요청이 DoOnBodyBegin 에서 정한 상한·시한·스트림은 그 요청만의 것이다 — 서버 기본값으로 되돌린다.
+  FHttpParser.MaxBodyDataSize := FServer.FMaxPostDataSize;
+  AtomicExchange(FReqReadTimeoutMs, -1);
+  FBodyGiven := False;
+  FBodyFailed := False;
   FRequestObj := THttpRequest.Create(Self);
   FRequest := FRequestObj;
   FResponseObj := THttpResponse.Create(Self);
@@ -2424,6 +2564,7 @@ begin
   FMaxPostDataSize := 64 * 1024 * 1024;       // 64MB(본문 상한; 대용량 업로드는 명시 상향)
   FReqReadTimeoutMs := 30000;                 // 30s 요청 수신 데드라인(slowloris 방어)
   FResponseLingerMs := 5000;                  // 5s 반종료 유예(ResponseLingerMs 주석 참조)
+  FResponseLingerMaxBytes := 256 * 1024 * 1024;   // 256MB(실패한 요청 뒤에 버리는 입력 상한)
   FIdleTimeoutMs := 60000;                    // 60s 유휴 한도(IdleTimeoutMs 주석 참조)
 
   FCompressible := True;
@@ -2461,9 +2602,8 @@ var
   LStart: Int64;
   LLinger: Int64;
 begin
-  // 주의: 세 데드라인을 함께 훑는다. 모두 꺼져 있으면 돌 이유가 없다.
-  if (FReqReadTimeoutMs <= 0) and (FResponseLingerMs <= 0) and (FIdleTimeoutMs <= 0)
-    and (FSendStallTimeoutMs <= 0) then Exit;
+  // 주의: 데드라인들을 함께 훑는다. 서버 값이 모두 꺼져 있어도 돈다 — 요청이 제 수신 시한을 따로
+  //   정했을 수 있다(THttpBodyDecision.ReadTimeoutMs).
 
   // 주의: 여기서 끝내는 연결은 Disconnect(shutdown)가 아니라 Close 로 닫는다 — shutdown 은 상대가 제 소켓을 닫을
   //   때까지 연결을 목록에 남기는데, 시한을 넘긴 상대는 바로 그것을 하지 않는 쪽이다(TServer._TimeoutClose 와 같다).
@@ -2487,10 +2627,17 @@ begin
 
     if (LConn.ConnectStatus <> csConnected) then Continue;
 
-    if (FReqReadTimeoutMs > 0) then
+    // 요청이 제 시한을 정했으면 그것을, 아니면(-1) 서버 기본값을 쓴다
+    var LReadTimeout := AtomicCmpExchange(LObj.FReqReadTimeoutMs, 0, 0);
+    if (LReadTimeout < 0) then
+    begin
+      LReadTimeout := FReqReadTimeoutMs;
+    end;
+
+    if (LReadTimeout > 0) then
     begin
       LStart := AtomicCmpExchange(LObj.FReqReadStartTick, 0, 0);   // 수신 중이면 시작 tick
-      if (LStart <> 0) and (LNow - LStart > FReqReadTimeoutMs) then
+      if (LStart <> 0) and (LNow - LStart > LReadTimeout) then
       begin
         LConn.Close;   // 수신 데드라인 초과 → 종료(slowloris)
         Continue;
@@ -2757,7 +2904,26 @@ begin
   LLen := ALen;
   LPrevLen := LLen;
 
-  if (LLen <= 0) or LConnObj._HoldInput(LBuf, LPrevLen) then
+  if (LLen <= 0) then
+  begin
+    Exit;
+  end;
+
+  // 주의: 실패로 끝난 요청(거절·상한 초과·깨진 요청)의 답이 닿도록 남은 입력은 읽어서 버린다(반종료,
+  //   ResponseLingerMs). 그 양에도 상한을 둔다 — 없으면 답을 읽지 않고 보내기만 하는 상대가 유예 시간 내내
+  //   회선과 IO 스레드를 쓴다. 넘기면 닫는다(그 상대는 답 대신 리셋을 본다).
+  if LConnObj.FHttpParser.Failed then
+  begin
+    Inc(LConnObj.FDiscardedBytes, LLen);
+    if (FResponseLingerMaxBytes > 0) and (LConnObj.FDiscardedBytes > FResponseLingerMaxBytes) then
+    begin
+      LConnObj.Close;
+    end;
+
+    Exit;
+  end;
+
+  if LConnObj._HoldInput(LBuf, LPrevLen) then
   begin
     Exit;
   end;
@@ -2787,6 +2953,25 @@ begin
   if (LObj is THttpConnection) then
   begin
     AtomicExchange(THttpConnection(LObj).FReqReadStartTick, 0);
+
+    // 주의: 본문을 받던 중에 끊겼으면(상대가 떠남·수신 시한 초과) DoOnBodyBegin 이 준 스트림을 <b>지금</b>
+    //   해제한다 — 요청 객체를 누가 더 쥐고 있어도 기다리지 않는다(스트림의 Destroy 가 임시 파일을 지운다).
+    //   핸들러는 본문을 다 받은 뒤에야 불리므로 아직 아무도 이 스트림을 쓰지 않는다.
+    var LRequestObj := THttpConnection(LObj).FRequestObj;
+    var LResponseObj := THttpConnection(LObj).FResponseObj;
+    if THttpConnection(LObj).FBodyGiven and (LRequestObj <> nil)
+      and ((LResponseObj = nil) or not LResponseObj.FRequestRead)
+      and (LRequestObj.FBody <> nil) then
+    begin
+      THttpConnection(LObj).FBodyGiven := False;
+      LRequestObj.FBodyType := btNone;
+      try
+        FreeAndNil(LRequestObj.FBody);
+      except
+        // 스트림의 소멸자가 낸 예외가 끊김 처리(연결·요청 해제)를 막지 않는다
+      end;
+    end;
+
     THttpConnection(LObj).ReleaseRequest;
     THttpConnection(LObj).ReleaseResponse;
     THttpConnection(LObj)._DropWaitingResponses;
