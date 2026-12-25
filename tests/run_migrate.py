@@ -8,6 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 import http.server
 import json
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -118,6 +119,21 @@ vendor = source('library/vendor', {
 user = source('library/app', {'LibraryApp.dpr': 'program LibraryApp; uses VendorMath, VendorPanels; var Panel: TVendorPanel; begin '
     'Panel := TVendorPanel.Create(nil); Panel.Depth := 5; ExitCode := Twice(21) + Panel.Depth; Panel.Free; end.'})
 library_run = start('migrate', user, f'--lib={vendor}', '--adapters', f'--out={WORK / "library-out"}')
+# a package: the units it names, those they use, and the packages of the platform they come from
+packaged = source('package/app', {
+    'Orders.dpk': "package Orders;\n{$R *.res}\n{$RUNONLY}\nrequires rtl, vcl, VendorPackage;\ncontains\n  OrderMain in 'OrderMain.pas' {OrderForm},\n"
+                  "  Gone in 'Gone.pas'; { a note }\nend.\n",
+    'OrderMain.dfm': form('OrderForm', '  object Grid: TDBGrid\n    Left = 1\n    Top = 1\n    Width = 90\n    Height = 40\n  end\n'),
+    'OrderMain.pas': 'unit OrderMain; interface uses Classes, Forms, DBGrids, OrderSums; type TOrderForm = class(TForm) Grid: TDBGrid; end; '
+                     'implementation {$R *.dfm}\nend.',
+    'OrderSums.pas': 'unit OrderSums; interface uses VendorOld; function Sum: Integer; implementation function Sum: Integer; begin Result := Old; end; end.'})
+# a copy somebody kept: not the one the package is of
+(packaged / 'backup').mkdir()
+(packaged / 'backup' / 'OrderMain.pas').write_text('unit OrderMain; interface uses OrderKept; implementation end.', 'utf-8')
+(packaged / 'backup' / 'OrderKept.pas').write_text('unit OrderKept; interface implementation end.', 'utf-8')
+packaged_lib = source('package/vendor', {
+    'VendorOld.pas': 'unit VendorOld; {$IFDEF FPC}{$MODE DELPHI}{$ENDIF} interface function Old: Integer; implementation function Old: Integer; begin Result := 7; end; end.'})
+packaged_run = start('migrate', packaged, f'--lib={packaged_lib}', '--adapters', f'--out={WORK / "package-out"}')
 # Delphi's string grid: its rows count the titles, in the form and in the code
 gridded = source('gridded', {
     'Gridded.dpr': "program Gridded; uses Forms, Main in 'Main.pas' {MainForm}; {$R *.res} begin Application.Initialize; "
@@ -676,6 +692,19 @@ marker = '<!-- lumi migrate --list -->\n\n'
 if '--accept' in sys.argv:
     page.write_text(text_of_page.split(marker)[0] + marker + listed.rstrip() + '\n', 'utf-8', newline='\n')
 check(page.read_text('utf-8').split(marker)[1] == listed.rstrip() + '\n', 'help/delphi-components.md shows the table (--accept writes it)')
+
+packaged_code, packaged_output = packaged_run.result()
+made = WORK / 'package-out'
+clauses = (made / 'Orders.fpk').read_text('utf-8-sig') if (made / 'Orders.fpk').exists() else packaged_output
+wanted, _, contained = clauses.partition('contains')
+check(re.findall(r'\w+', contained) == ['OrderMain', 'what', 'those', 'use', 'OrderSums', 'VendorOld', 'end'] and '{$RUNONLY}' in clauses,
+      'package: the units it names and those they use', clauses)
+check(re.findall(r'\w+', wanted.partition('requires')[2])[0] == 'rtl' and 'vcldb' in wanted and 'VendorPackage' not in wanted,
+      "package: the platform's packages its units come from", clauses)
+notes = json.loads((made / 'migrate-report.json').read_text('utf-8-sig'))['notes']
+check([note['grade'] for note in notes if note['subject'] == 'Gone'] == ['todo'], 'package: a unit that is not there is told', notes)
+built, build_output = lumi('build', made)
+check(built == 0 and (made / 'out' / 'Orders.fpl').exists(), 'package: it builds, $MODE of the library gone', build_output)
 
 print('MIGRATE OK' if not failures else f'MIGRATE FAIL {len(failures)}')
 sys.exit(1 if failures else 0)

@@ -170,6 +170,8 @@ type
 
 { the names that are words of the language here and were not Delphi's: Match is &Match }
 function EscapeWords(const AText: string): string;
+{ a text without its $MODE directives: the platform has one mode for every source }
+function DropModes(const AText: string): string;
 { the classes a text makes an object of: TName.Create }
 function ClassesMadeIn(const AText: string): TArray<string>;
 { the units after "in" in a program, as they are written: 'forms\Main.pas' }
@@ -212,6 +214,25 @@ begin
 end;
 
 { the names that are words of the language here and were not Delphi's: Match is &Match }
+function DropModes(const AText: string): string;
+begin
+  Result := AText;
+  var Small := LowerCase(AText);
+  var Start := Pos('{$mode', Small);
+  while Start > 0 do
+  begin
+    var Stop := Pos('}', Small, Start);
+    if Stop = 0 then
+      Break;
+    { $MODESWITCH as well }
+    if CharInSet(Small[Start + 6], [' ', #9]) or (Copy(Small, Start + 6, 6) = 'switch') then
+      for var I := Start to Stop do
+        if not CharInSet(Result[I], [#10, #13]) then
+          Result[I] := ' ';
+    Start := Pos('{$mode', Small, Stop);
+  end;
+end;
+
 function EscapeWords(const AText: string): string;
 const
   Words: array of string = ['autofree', 'bitpacked', 'constref', 'defer', 'match', 'operator', 'otherwise'];

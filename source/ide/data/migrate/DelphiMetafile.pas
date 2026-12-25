@@ -291,4 +291,8 @@ initialization
   TPicture.RegisterFileFormat('emf', 'Enhanced Metafiles', TMetafile);
   TPicture.RegisterFileFormat('wmf', 'Metafiles', TMetafile);
 
+finalization
+  { a package with this unit may go before the program does }
+  TPicture.UnregisterGraphicClass(TMetafile);
+
 end.

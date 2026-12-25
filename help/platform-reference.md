@@ -498,7 +498,14 @@ that form alone.
 - Not done: other `with`, database access, `asm`, `.inc` files (they are
   copied as they are). A converted project may still need work to build: `lumi
   build` tells where.
-- Programs that share a folder get a folder each: a folder has one project.
+- Programs and packages that share a folder get a folder each: a folder has one
+  project.
+- A `.dpk` becomes a `.fpk` with a project file. It requires the packages of the
+  platform its units come from, and contains the units it names and those they
+  use: the library's and the stand-ins as well. A program has a unit once, so
+  units that several packages use belong in a package of their own, which each of
+  them requires. A unit the package names and the folder does not have is a
+  `todo`.
 - Colors and fonts go to the control's `Style`. There they win over `Font`:
   code that sets `X.Font.Color` at run time has to set the style instead.
 - A component without a counterpart stays in the form as a comment, and the

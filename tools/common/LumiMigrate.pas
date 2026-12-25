@@ -116,6 +116,8 @@ type
     destructor Destroy; override;
     function SchemaOf(const AClass: string; out AName: string): TJsonObject;
     function Resolve(const AClass: string): TCounterpart;
+    { False: a class whose source is read, and neither it nor one it comes from there has the property. It is Delphi's }
+    function MayHave(const AClass, AProperty: string): Boolean;
     { what is to be done with a property of a class with these ancestors; False: no rule. ARule nil and ADropped: left out }
     function RuleOf(const AChain: TArray<string>; const AName: string; out ARule: TJsonObject; out ADropped: Boolean): Boolean;
     { AText has not been said yet; it has now }
@@ -284,6 +286,12 @@ const
     (Name: 'crHelp'; Value: -20), (Name: 'crHandPoint'; Value: -21));
 
 
+  Charsets: array[0..9] of TNamedNumber = (
+    (Name: 'ANSI_CHARSET'; Value: 0), (Name: 'DEFAULT_CHARSET'; Value: 1), (Name: 'SYMBOL_CHARSET'; Value: 2),
+    (Name: 'SHIFTJIS_CHARSET'; Value: 128), (Name: 'HANGEUL_CHARSET'; Value: 129), (Name: 'JOHAB_CHARSET'; Value: 130),
+    (Name: 'GB2312_CHARSET'; Value: 134), (Name: 'CHINESEBIG5_CHARSET'; Value: 136), (Name: 'EASTEUROPE_CHARSET'; Value: 238),
+    (Name: 'OEM_CHARSET'; Value: 255));
+
   { what a designer wrote for itself }
   DesignerProperties: array[0..5] of string = ('PixelsPerInch', 'TextHeight', 'DesignInfo', 'DesignSize', 'OldCreateOrder', 'IsControl');
   { measured in the pixels of the screen the form was made on }
@@ -357,10 +365,12 @@ begin
           Inc(Depth)
         else if Tokens[At].IsWord('end') then
           Dec(Depth)
-        { "property Name;" only shows what the ancestor has }
+        { "property Name;" only shows what the ancestor has: 'class.member^' }
         else if (Depth = 1) and ((Tokens[At].IsWord('property') and not Tokens[At + 2].IsWord(';')) or Tokens[At].IsWord('function') or
           Tokens[At].IsWord('procedure')) and (Tokens[At + 1].Kind = tkIdentifier) then
-          ADeclared.AddOrSetValue(LowerCase(AClass + '.' + Tokens[At + 1].Text), '');
+          ADeclared.AddOrSetValue(LowerCase(AClass + '.' + Tokens[At + 1].Text), '')
+        else if (Depth = 1) and Tokens[At].IsWord('property') then
+          ADeclared.AddOrSetValue(LowerCase(AClass + '.' + Tokens[At + 1].Text + '^'), '');
         Inc(At);
       end;
     end;
@@ -667,6 +677,24 @@ begin
     if not Assigned(FDeclared) or not FDeclared.TryGetValue(LowerCase(Current), Declared) then
       Exit(False);
     Current := Declared;
+  end;
+  Result := False;
+end;
+
+function TMigrateRules.MayHave(const AClass, AProperty: string): Boolean;
+begin
+  if not Assigned(FDeclared) or not FDeclared.ContainsKey(LowerCase(AClass)) then
+    Exit(True);
+  var Name := AClass;
+  for var Depth := 0 to 30 do
+  begin
+    var Key := LowerCase(Name + '.' + AProperty);
+    if FDeclared.ContainsKey(Key) or FDeclared.ContainsKey(Key + '^') then
+      Exit(True);
+    var Above: string;
+    if not FDeclared.TryGetValue(LowerCase(Name), Above) then
+      Break;
+    Name := Above;
   end;
   Result := False;
 end;
@@ -1290,7 +1318,7 @@ begin
               Name := Copy(Name, 1, Length(Name) - Length('.Strings'));
             var Number: Integer;
             Result := Result + Pad(AIndent + 2) + Name + ' = ' + (if (Inner.Value.Kind = dvName) and (NumberNamed(Inner.Value.Text, Colors, Number) or
-              NumberNamed(Inner.Value.Text, Cursors, Number)) then IntToStr(Number) else PlainValue(AComponent, Inner.Name, Inner.Value, AIndent + 2)) + #10;
+              NumberNamed(Inner.Value.Text, Cursors, Number) or NumberNamed(Inner.Value.Text, Charsets, Number)) then IntToStr(Number) else PlainValue(AComponent, Inner.Name, Inner.Value, AIndent + 2)) + #10;
           end;
           Result := Result + Pad(AIndent + 1) + '}' + #10;
         end;
@@ -1578,6 +1606,13 @@ begin
       Continue;
     end;
 
+    { a collection without items is as it is made; a character set comes with the font's letters }
+    if ((Item.Value.Kind = dvCollection) and (Item.Value.Items.Count = 0)) or SameText(Name, 'Font.Charset') or Name.EndsWith('Font.Charset') then
+    begin
+      Inc(Dropped);
+      Continue;
+    end;
+
     { the font, whole: below }
     if Name.StartsWith('Font.') and (HasStyle or Assigned(PropertyOf(ASchema, 'Font'))) then
     begin
@@ -1727,12 +1762,6 @@ begin
             Note(mgTodo, Item.Line, DelphiClass + '.' + Written, AClass + ' has no ' + Written);
             Continue;
           end;
-          { a character set comes with the font's letters }
-          if Written.EndsWith('Font.Charset') then
-          begin
-            Inc(Dropped);
-            Continue;
-          end;
           if (Item.Value.Kind = dvBinary) and (PictureIn(Item.Value.Data, Extension) = nil) then
           begin
             Note(mgTodo, Item.Line, Subject, 'binary data that is no picture');
@@ -1741,6 +1770,13 @@ begin
           FResolver.Adapters.Add(FAdapter, Written, Item.Value, FComponents, UnitText);
           if (Item.Value.Kind = dvCollection) and (Item.Value.Items.Count = 0) then
             Continue;
+        end
+        else if not FResolver.MayHave(DelphiClass, First) then
+        begin
+          if Told.IndexOf(First) < 0 then
+            Note(mgTodo, Item.Line, Subject, AClass + ' has no ' + Written + ', and ' + DelphiClass + ' does not declare it');
+          Told.Add(First);
+          Continue;
         end
         else if FResolver.First(DelphiClass + '.' + First) then
           Note(mgCheck, Item.Line, Subject, 'a property of the project''s ' + DelphiClass + ', kept: its unit has to have it');
@@ -1788,6 +1824,13 @@ begin
             if Item.Value.Kind = dvCollection then
               if Item.Value.Items.Count = 0 then
                 Continue;
+          end
+          else if not FResolver.MayHave(FRootBase, First) then
+          begin
+            if Told.IndexOf(First) < 0 then
+              Note(mgTodo, Item.Line, Subject, 'a form has no ' + Written + ', and ' + FRootBase + ' does not declare it');
+            Told.Add(First);
+            Continue;
           end
           else if FResolver.First(FRootBase + '.' + First) then
             Note(mgCheck, Item.Line, FRootBase + '.' + First, 'a property of the project''s ' + FRootBase + ', kept: its unit has to have it');

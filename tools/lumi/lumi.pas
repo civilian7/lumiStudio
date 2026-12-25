@@ -1548,12 +1548,10 @@ end;
 { the names in a package source's clause (AClause: 'contains' or 'requires'), in their order: the source
   without its comments and strings (a comment may run over lines and hold commas; an include directive is
   not followed), from the clause's word to its ';', the first word of each item ("X in 'x.pas'") }
-function PackageClause(const ADpk, AClause: string): TStringArray;
+function PackageClauseIn(const AText, AClause: string): TStringArray;
 begin
   Result := nil;
-  var Source := autofree TStringList.Create;
-  Source.LoadFromFile(ADpk);
-  var Text := Source.Text;
+  var Text := AText;
   var Clean := autofree TStringBuilder.Create(Length(Text));
   var I := 1;
   while I <= Length(Text) do
@@ -1611,6 +1609,13 @@ begin
     if Length(Parts) > 0 then
       Result := Result + [Parts[0]];
   end;
+end;
+
+function PackageClause(const ADpk, AClause: string): TStringArray;
+begin
+  var Source := autofree TStringList.Create;
+  Source.LoadFromFile(ADpk);
+  Result := PackageClauseIn(Source.Text, AClause);
 end;
 
 { The units a package (.fpk) contains, in its order. }
@@ -3922,27 +3927,7 @@ begin
     internal error 2026032615; build-studio does the same) }
   if IsPackage and not SyntaxOnly then
   begin
-    var PackageText := '';
-    with TStringList.Create do
-    try
-      LoadFromFile(Main, TEncoding.UTF8);
-      PackageText := Text;
-    finally
-      Free;
-    end;
-    var Lower := LowerCase(PackageText);
-    var At := Pos('contains', Lower);
-    var Contained: TArray<string> := nil;
-    if At > 0 then
-      for var Part in Copy(PackageText, At + 8, Pos(';', PackageText, At) - At - 8).Split([',']) do
-      begin
-        { a unit name, maybe "in 'file'" after it }
-        var Name := Trim(Part);
-        if Pos(' ', Name) > 0 then
-          Name := Copy(Name, 1, Pos(' ', Name) - 1);
-        if Name <> '' then
-          Contained := Contained + [Name];
-      end;
+    var Contained := PackageUnits(Main);
     if Length(Contained) > 0 then
     begin
       var Driver := DcuDir + 'lumi_package_units.pas';
@@ -5550,7 +5535,7 @@ begin
   Result := IncludeTrailingPathDelimiter(ATarget) + ExtractRelativePath(IncludeTrailingPathDelimiter(ASource), Folder);
   if AIsApart then
     Result := Result + ChangeFileExt(ExtractFileName(AProgram), '') + '\';
-  Result := Result + ChangeFileExt(ExtractFileName(AProgram), '.fpr');
+  Result := Result + ChangeFileExt(ExtractFileName(AProgram), if SameText(ExtractFileExt(AProgram), '.dpk') then '.fpk' else '.fpr');
 end;
 
 type
@@ -5586,6 +5571,7 @@ type
   public
     { the class of the platform a class of a library comes from }
     BaseOf: TBaseOf;
+    Declares: TDeclares;
     LikeOf: TBaseOf;
     UnitOf: TUnitOfType;
     constructor Create(const ATarget: string);
@@ -5705,6 +5691,7 @@ begin
       Result := if FileExists(Place) then ReadSourceText(Place, 65001) else '';
     end);
   Made.BaseOf := BaseOf;
+  Made.Declares := Declares;
   Made.LikeOf := LikeOf;
   AskShown(Made, AUnit);
   FLock.Enter;
@@ -5990,9 +5977,7 @@ begin
     var Place := IncludeTrailingPathDelimiter(ATarget) + ExtractRelativePath(IncludeTrailingPathDelimiter(ASource), FileName);
     var IsApart: Boolean;
     if SameText(ExtractFileExt(Place), '.dpr') then
-      Place := ProgramPlace(ASource, ATarget, FileName, APrograms, IsApart)
-    else if SameText(ExtractFileExt(Place), '.dpk') then
-      Place := ChangeFileExt(Place, '.fpk');
+      Place := ProgramPlace(ASource, ATarget, FileName, APrograms, IsApart);
     Migrations.Add(TUnitMigration.Create(Context, ReadSourceText(FileName, MigrateCodePage), FileName, Place));
     Targets := Targets + [Place];
   end;
@@ -6108,7 +6093,7 @@ begin
   for var Index := 0 to Migrations.Count - 1 do
   begin
     ForceDirectories(ExtractFilePath(Targets[Index]));
-    WriteUtf8(Targets[Index], EscapeWords(Migrations[Index].Finish));
+    WriteUtf8(Targets[Index], DropModes(EscapeWords(Migrations[Index].Finish)));
     if Index < AUnits.Count then
     begin
       ANotes.AddRange(Migrations[Index].Notes);
@@ -6212,6 +6197,114 @@ begin
   end;
 end;
 
+{ a package: what it contains and what those use. Its units are written by now, a library's and the stand-ins as well }
+procedure MigratePackages(const ASource, ATarget: string; APackages, AProjects: TStrings; ANotes: TList<TMigrateNote>);
+
+  procedure Tell(const APackage, APlace, ASubject, AText: string; AGrade: TMigrateGrade);
+  begin
+    var Left := Default(TMigrateNote);
+    Left.Grade := AGrade;
+    Left.Source := APackage;
+    Left.Target := APlace;
+    Left.Subject := ASubject;
+    Left.Text := AText;
+    ANotes.Add(Left);
+  end;
+
+begin
+  if APackages.Count = 0 then
+    Exit;
+  { the units there are, and the platform's: by name, the file and the package }
+  var Files := autofree TStringList.Create;
+  FindDelphiFiles(ATarget, '.pas', Files);
+  Files.Sort;
+  { of two with one name the one further up: the other is a copy somebody kept in a folder }
+  var Places := autofree TDictionary<string, string>.Create;
+  for var FileName in Files do
+  begin
+    var Name := LowerCase(ChangeFileExt(ExtractFileName(FileName), ''));
+    var Other: string;
+    if not Places.TryGetValue(Name, Other) or (Length(FileName.Split(['\'])) < Length(Other.Split(['\']))) then
+      Places.AddOrSetValue(Name, FileName);
+  end;
+  var Homes := autofree TDictionary<string, string>.Create;
+  for var Folder in ['rtl', 'data', 'net', 'ai', 'report', 'vcl'] do
+    for var FileName in TDirectory.GetFiles(PlatformDir + 'source\' + Folder, '*.fpk') do
+    begin
+      var Name := ChangeFileExt(ExtractFileName(FileName), '');
+      if not Name.StartsWith('dcl') then
+        for var UnitName in PackageUnits(FileName) do
+          Homes.TryAdd(LowerCase(UnitName), Name);
+    end;
+  { by unit: how many of the packages have it }
+  var Shared := autofree TDictionary<string, Integer>.Create;
+  for var FileName in APackages do
+  begin
+    var IsApart: Boolean;
+    var Place := ProgramPlace(ASource, ATarget, FileName, AProjects, IsApart);
+    var Text := ReadSourceText(FileName, MigrateCodePage);
+    { a file it names is that one }
+    for var Named in UnitFilesIn(Text) do
+    begin
+      var Written := IncludeTrailingPathDelimiter(ATarget) + ExtractRelativePath(IncludeTrailingPathDelimiter(ASource),
+        ExpandFileName(ExtractFilePath(FileName) + Named));
+      if FileExists(Written) then
+        Places.AddOrSetValue(LowerCase(ChangeFileExt(ExtractFileName(Named), '')), Written);
+    end;
+    var Contained := autofree TStringList.Create;
+    for var UnitName in PackageClauseIn(Text, 'contains') do
+      if Places.ContainsKey(LowerCase(UnitName)) then
+        Contained.Add(UnitName)
+      else
+        Tell(FileName, Place, UnitName, 'a unit of the package that is not in the folder: left out of it', mgTodo);
+    var OwnCount := Contained.Count;
+    var Required := autofree TStringList.Create;
+    Required.Add('rtl');
+    { grows as it goes }
+    var Next := 0;
+    while Next < Contained.Count do
+    begin
+      for var UnitName in UsedUnits(ReadSourceText(Places[LowerCase(Contained[Next])], 65001)) do
+      begin
+        var Other: string;
+        if Places.TryGetValue(UnitName, Other) then
+        begin
+          if Contained.IndexOf(UnitName) < 0 then
+            Contained.Add(ChangeFileExt(ExtractFileName(Other), ''));
+        end
+        else if Homes.TryGetValue(UnitName, Other) and (Required.IndexOf(Other) < 0) then
+          Required.Add(Other);
+      end;
+      Inc(Next);
+    end;
+    for var UnitName in Contained do
+    begin
+      var Count := 0;
+      Shared.TryGetValue(LowerCase(UnitName), Count);
+      Shared.AddOrSetValue(LowerCase(UnitName), Count + 1);
+    end;
+    var Source := 'package ' + ChangeFileExt(ExtractFileName(FileName), '') + ';'#10#10;
+    for var Kind in ['DESIGNONLY', 'RUNONLY'] do
+      if (Pos('{$' + Kind + '}', UpperCase(Text)) > 0) or (Pos('{$' + Kind + ' ON}', UpperCase(Text)) > 0) then
+        Source := Source + '{$' + Kind + '}'#10#10;
+    Source := Source + 'requires'#10'  ' + string.Join(','#10'  ', Required.ToStringArray) + ';'#10;
+    for var I := 0 to Contained.Count - 1 do
+      Source := Source + (if I = 0 then #10'contains'#10 else ','#10) + (if I = OwnCount then '  { what those use }'#10 else '') + '  ' + Contained[I];
+    Source := Source + (if Contained.Count > 0 then ';'#10 else '') + #10'end.'#10;
+    ForceDirectories(ExtractFilePath(Place));
+    WriteUtf8(Place, Source);
+    if Contained.Count > OwnCount then
+      Tell(FileName, Place, 'contains', Format('%d units its own units use are in the package as well. A program has a unit once: ' +
+        'those that other packages use too belong in a package of their own, which each requires', [Contained.Count - OwnCount]), mgCheck);
+  end;
+  var Twice := 0;
+  for var Count in Shared.Values do
+    if Count > 1 then
+      Inc(Twice);
+  if Twice > 0 then
+    Tell(APackages[0], ATarget, 'contains', Format('%d units are in more than one of the packages: they cannot be loaded together', [Twice]), mgTodo);
+end;
+
 function MigrateCommand(out ATodo: Boolean): Boolean;
 begin
   ATodo := False;
@@ -6292,6 +6385,13 @@ begin
   var Programs := autofree TStringList.Create;
   FindDelphiFiles(Source, '.dpr', Programs);
   Programs.Sort;
+  var Packages := autofree TStringList.Create;
+  FindDelphiFiles(Source, '.dpk', Packages);
+  Packages.Sort;
+  { each has a project file }
+  var Projects := autofree TStringList.Create;
+  Projects.AddStrings(Programs);
+  Projects.AddStrings(Packages);
   if IsProject and (Files.Count = 0) and (Units.Count = 0) and (Programs.Count = 0) then
     raise Exception.Create('no Delphi form, unit or program (*.dfm, *.pas, *.dpr) in ' + Source);
   var LibraryUnits := autofree TStringList.Create;
@@ -6528,6 +6628,20 @@ begin
             var Home := PlatformUnitOf(Result);
             Result := if Home = '' then '' else Home + '.' + Result;
           end;
+        Bringer.Declares := function(const AClass, AMember: string): Boolean
+          begin
+            Result := False;
+            var Name := AClass;
+            for var Depth := 1 to 30 do
+            begin
+              if Declared.ContainsKey(LowerCase(Name + '.' + AMember)) then
+                Exit(True);
+              var Next: string;
+              if not Declared.TryGetValue(LowerCase(Name), Next) or (Next = '') then
+                Break;
+              Name := Next;
+            end;
+          end;
         Bringer.BaseOf := function(const AClass: string): string
           begin
             Result := AClass;
@@ -6545,8 +6659,8 @@ begin
       All.AddStrings(Programs);
       for var Name in OwnUnits do
         WriteOwnUnit(Target, Name);
-      MigrateUnits(Source, Target, Rules, Resolver, Facts, All, Programs, LibraryUnits, Notes, Stand, Bringer, UnitCount);
-      MigrateProjects(Source, Target, Programs, (Resolver.Adapters.Classes.Count + Resolver.Adapters.Wanted.Count > 0) or (Length(OwnUnits) > 0), Assigned(Bringer) and (Bringer.Order.Count > 0), Notes);
+      MigrateUnits(Source, Target, Rules, Resolver, Facts, All, Projects, LibraryUnits, Notes, Stand, Bringer, UnitCount);
+      MigrateProjects(Source, Target, Projects, (Resolver.Adapters.Classes.Count + Resolver.Adapters.Wanted.Count > 0) or (Length(OwnUnits) > 0), Assigned(Bringer) and (Bringer.Order.Count > 0), Notes);
     end;
 
     { the stand-ins, in a unit of the project }
@@ -6578,8 +6692,10 @@ begin
           Inc(StoodIn);
       Bringer.Free;
     end;
+    if IsProject then
+      MigratePackages(Source, Target, Packages, Projects, Notes);
 
-    MigrateReport := JsonObjectOf(['library', BroughtCount, 'standIns', StoodIn, 'adapters', Resolver.Adapters.Classes.Count, 'units', UnitCount, 'forms', Files.Count, 'read', Length(Read), 'loadable', Clean, 'carried', Carried, 'dropped', Dropped]);
+    MigrateReport := JsonObjectOf(['packages', if IsProject then Packages.Count else 0, 'library', BroughtCount, 'standIns', StoodIn, 'adapters', Resolver.Adapters.Classes.Count, 'units', UnitCount, 'forms', Files.Count, 'read', Length(Read), 'loadable', Clean, 'carried', Carried, 'dropped', Dropped]);
     var Todo := 0;
     for var Item in Notes do
     begin
@@ -6623,6 +6739,8 @@ begin
       if IsProject then
         WriteLn(Format('  units: %d written', [UnitCount]) + (if BroughtCount > 0 then Format('; %d of the library: %d as they are, %d stand-ins, in lib',
           [BroughtCount, BroughtCount - StoodIn, StoodIn]) else ''));
+      if IsProject and (Packages.Count > 0) then
+        WriteLn(Format('  packages: %d', [Packages.Count]));
       WriteLn(Format('  properties: %d carried over, %d dropped, %d to do, %d to check', [Carried, Dropped, Todo, Notes.Count - Todo]));
       for var I := 0 to Min(Summary.Count, 15) - 1 do
       begin

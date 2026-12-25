@@ -42,6 +42,7 @@ type
   end;
 
   TBaseOf = reference to function(const AClass: string): string;
+  TDeclares = reference to function(const AClass, AMember: string): Boolean;
   TIncludeText = reference to function(const AName: string): string;
 
   TStandIn = class
@@ -75,6 +76,8 @@ type
     BaseOf: TBaseOf;
     { a class of the platform like one that is not there, with its unit before it; '' none }
     LikeOf: TBaseOf;
+    { a class of a library, or one it comes from in a library, declares the member itself }
+    Declares: TDeclares;
     { AText: the converted unit; AInclude: the text of a file it includes }
     constructor Create(const AText: string; const AInclude: TIncludeText);
     destructor Destroy; override;
@@ -846,6 +849,9 @@ end;
 
 function TStandIn.KeyOf(APart: TStandInPart): string;
 begin
+  { declared on the way to the platform's class: that one has no say in it, and neither have other classes }
+  if Assigned(Declares) and Assigned(APart.Owner) and Declares(APart.Owner.Base, APart.Name) then
+    Exit(LowerCase(APart.Name + '|' + APart.Owner.Name + '|'));
   Result := LowerCase(APart.Name + '|' + (if Assigned(BaseOf) and Assigned(APart.Owner) then BaseOf(APart.Owner.Base) else ''));
 end;
 
