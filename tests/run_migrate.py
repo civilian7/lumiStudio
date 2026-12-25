@@ -10,6 +10,7 @@ import json
 from pathlib import Path
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -120,6 +121,9 @@ user = source('library/app', {'LibraryApp.dpr': 'program LibraryApp; uses Vendor
     'Panel := TVendorPanel.Create(nil); Panel.Depth := 5; ExitCode := Twice(21) + Panel.Depth; Panel.Free; end.'})
 library_run = start('migrate', user, f'--lib={vendor}', '--adapters', f'--out={WORK / "library-out"}')
 # a package: the units it names, those they use, and the packages of the platform they come from
+# a red point, as a .dfm has a TPicture: the class, the size, the file
+red_point = (b'BM' + struct.pack('<IHHI', 58, 0, 0, 54) + struct.pack('<IiiHHIIiiII', 40, 1, 1, 1, 24, 0, 4, 0, 0, 0, 0) + bytes([0, 0, 255, 0]))
+red_picture = (b'\x07TBitmap' + struct.pack('<I', len(red_point)) + red_point).hex().upper()
 packaged = source('package/app', {
     'Orders.dpk': "package Orders;\n{$R *.res}\n{$RUNONLY}\nrequires rtl, vcl, VendorPackage;\ncontains\n  OrderMain in 'OrderMain.pas' {OrderForm},\n"
                   "  Gone in 'Gone.pas'; { a note }\nend.\n",
@@ -128,7 +132,7 @@ packaged = source('package/app', {
                           '    Marks = <>\n    Size.Values = (\n      1.5\n      2)\n    Letters.Charset = HANGEUL_CHARSET\n  end\n'
                           '  object TVendorNote\n    Left = 1\n    Top = 75\n    Width = 90\n    Height = 20\n    Edge = 6\n  end\n'
                           '  object Stamp: TVendorImage\n    Left = 150\n    Top = 1\n    Width = 40\n    Height = 40\n    Align = alRight\n    Stretch = True\n'
-                          '    OnClick = PagesChange\n  end\n'
+                          '    OnClick = PagesChange\n    PictureOver.Data = {' + red_picture + '}\n  end\n'
                           '  object Secret: TEdit\n    Left = 1\n    Top = 100\n    Width = 90\n    Height = 20\n    PasswordChar = \'*\'\n  end\n'
                           '  object Kinds: TTabControl\n    Left = 200\n    Top = 50\n    Width = 40\n    Height = 40\n    MultiLine = True\n  end\n'
                           '  object Photo: TImage\n    Left = 100\n    Top = 1\n    Width = 40\n    Height = 40\n    OnMouseDown = PhotoMouseDown\n  end\n'
@@ -146,7 +150,12 @@ packaged = source('package/app', {
 packaged_lib = source('package/vendor', {
     # a unit with a TImage of its own, which is not the one VendorImages comes from
     'AFigures.pas': 'unit AFigures; interface type TFigure = class(TObject) end; TImage = class(TFigure) end; implementation end.',
-    'VendorImages.pas': 'unit VendorImages; interface uses Classes, ExtCtrls; type TVendorImage = class(TImage) end; implementation end.',
+    'VendorImages.pas': 'unit VendorImages; interface uses Classes, Graphics, ExtCtrls; type TVendorImage = class(TImage) private FOver: TPicture; '
+                        'procedure SetOver(Value: TPicture); public constructor Create(AOwner: TComponent); override; destructor Destroy; override; '
+                        'published property PictureOver: TPicture read FOver write SetOver; end; implementation '
+                        'constructor TVendorImage.Create(AOwner: TComponent); begin inherited; FOver := TPicture.Create; end; '
+                        'destructor TVendorImage.Destroy; begin FOver.Free; inherited; end; '
+                        'procedure TVendorImage.SetOver(Value: TPicture); begin FOver.Assign(Value); end; end.',
     # Edge: the platform's class has none; the class between declares it. Its code does not compile here: a stand-in
     'VendorNotes.pas': 'unit VendorNotes; interface uses Classes, Controls, Graphics; type TCustomVendorNote = class(TGraphicControl) private FEdge: Integer; '
                        'FMarks: TCollection; FLetters: TFont; public property Edge: Integer read FEdge write FEdge; property Letters: TFont read FLetters write FLetters; '
@@ -462,14 +471,39 @@ pixels = b'\x00\x00\xff\x00' * 6
 bitmap = (b'BM' + (54 + len(pixels)).to_bytes(4, 'little') + bytes(4) + (54).to_bytes(4, 'little') + (40).to_bytes(4, 'little') + (3).to_bytes(4, 'little') +
           (2).to_bytes(4, 'little') + (1).to_bytes(2, 'little') + (32).to_bytes(2, 'little') + bytes(24) + pixels)
 stored = (bytes([7]) + b'TBitmap' + len(bitmap).to_bytes(4, 'little') + bitmap).hex().upper()
+
+
+def old_bitmap(bits, width, rows, palette=()):
+    """a bitmap of 4, 8 or 16 bits a point; rows from the top down"""
+    lines = b''
+    for row in reversed(rows):
+        line = b''.join(value.to_bytes(2, 'little') for value in row) if bits == 16 else bytes(row) if bits == 8 else bytes(
+            (first << 4) | second for first, second in zip(row[::2], (row + [0])[1::2]))
+        lines += line + bytes(-len(line) % 4)
+    colors = b''.join(bytes([blue, green, red, 0]) for red, green, blue in palette)
+    start = 54 + len(colors)
+    return (b'BM' + struct.pack('<IHHI', start + len(lines), 0, 0, start) + struct.pack('<IiiHHIIiiII', 40, width, len(rows), 1, bits, 0, len(lines), 0, 0, len(palette), 0) +
+            colors + lines)
+
+
+def old_picture(name, left, data):
+    return (f'  object {name}: TImage\n    Left = {left}\n    Top = 60\n    Width = 9\n    Height = 9\n    Picture.Data = {{' +
+            (bytes([7]) + b'TBitmap' + struct.pack('<I', len(data)) + data).hex().upper() + '}\n  end\n')
+
+
+red_blue = [(255, 0, 0), (0, 0, 255)]
+old_pictures = (old_picture('Four', 1, old_bitmap(4, 3, [[0, 1, 0], [1, 1, 0]], red_blue)) + old_picture('Eight', 20, old_bitmap(8, 3, [[0, 1, 0], [1, 1, 0]], red_blue)) +
+                old_picture('Sixteen', 40, old_bitmap(16, 3, [[0x7C00, 0x001F, 0x7C00], [0x001F, 0x001F, 0x7C00]])))
 code, result = lumi('migrate', source('images', {
     'Images.dpr': "program Images; uses Forms, Main in 'Main.pas' {MainForm}; begin Application.Initialize; Application.CreateForm(TMainForm, MainForm); MainForm.Go; end.",
     'Main.dfm': form('MainForm', '  object Logo: TImage\n    Left = 1\n    Top = 2\n    Width = 30\n    Height = 40\n    AutoSize = True\n    Center = True\n    Stretch = True\n    Transparent = True\n'
-                     '    Picture.Data = {\n      ' + stored + '}\n  end\n  object Board: TImage\n    Left = 50\n    Top = 2\n    Width = 30\n    Height = 40\n  end\n'),
+                     '    Picture.Data = {\n      ' + stored + '}\n  end\n  object Board: TImage\n    Left = 50\n    Top = 2\n    Width = 30\n    Height = 40\n  end\n' + old_pictures),
     'Mine.pas': 'unit Mine; interface type TImage = class public Depth: Integer; end; implementation end.',
     'Other.pas': 'unit Other; interface uses Mine; function Deep: Integer; implementation function Deep: Integer; var Image: TImage; begin Image := TImage.Create; Image.Depth := 7; Result := Image.Depth; Image.Free; end; end.',
     'Main.pas': 'unit Main; interface uses Windows, Classes, SysUtils, Graphics, Controls, ExtCtrls, Forms; type TBadge = class(TImage) end; '
-                'TMainForm = class(TForm) Logo: TImage; Board: TImage; public procedure Go; end; var MainForm: TMainForm; implementation uses Other; {$R *.dfm}\n'
+                'TMainForm = class(TForm) Logo: TImage; Board: TImage; Four, Eight, Sixteen: TImage; public procedure Go; end; var MainForm: TMainForm; implementation uses Other; {$R *.dfm}\n'
+                'procedure Corners(Said: TStringList; Image: TImage); var Canvas: TCanvas; begin Canvas := Image.Picture.Bitmap.Canvas; Said.Add(ColorToString(Canvas.Pixels[0, 0]) + '
+                'ColorToString(Canvas.Pixels[1, 0]) + ColorToString(Canvas.Pixels[0, 1]) + ColorToString(Canvas.Pixels[2, 1])); end;\n'
                 'procedure TMainForm.Go; var Badge: TBadge; Said: TStringList; Side: Integer; Meta, Again: TMetafile; Pen: TMetafileCanvas; Stream: TMemoryStream; begin Said := TStringList.Create; Badge := TBadge.Create(Self); Badge.Parent := Self;\n'
                 'Said.Add(IntToStr(Logo.Picture.Width) + Logo.Picture.Graphic.ClassName); Said.Add(IntToStr(Logo.Picture.Bitmap.Canvas.Pixels[1, 1]));\n'
                 'Board.Canvas.Brush.Color := clBlue; Board.Canvas.FillRect(Rect(0, 0, 10, 10)); Side := Board.Width; Said.Add(IntToStr(Side) + ColorToString(Board.Picture.Bitmap.Canvas.Pixels[5, 5]));\n'
@@ -477,6 +511,7 @@ code, result = lumi('migrate', source('images', {
                 'Meta := TMetafile.Create; Meta.Width := 40; Meta.Height := 30; Pen := TMetafileCanvas.Create(Meta, 0); Pen.Brush.Color := clLime; Pen.FillRect(Rect(0, 0, 40, 30)); Pen.Free;\n'
                 'Stream := TMemoryStream.Create; Meta.SaveToStream(Stream); Stream.Position := 0; Again := TMetafile.Create; Again.LoadFromStream(Stream); Again.Width := 40; Again.Height := 30;\n'
                 'Board.Canvas.Draw(0, 0, Again); Said.Add(ColorToString(Board.Canvas.Pixels[5, 5])); Board.Picture.Graphic := Again; Said.Add(Board.Picture.Graphic.ClassName + IntToStr(Board.Picture.Width));\n'
+                'Corners(Said, Four); Corners(Said, Eight); Corners(Said, Sixteen);\n'
                 'Said.SaveToFile(ParamStr(1)); Said.Free; end; end.'}), '--adapters', f'--out={WORK / "images-out"}')
 check(code == 0 and not result['migrate'].get('todo'), 'image: nothing left to do', result)
 check('Image: TImage;' in (WORK / 'images-out/Other.pas').read_text('utf-8-sig'), "image: a class of the project's own with that name stays")
@@ -485,8 +520,99 @@ check(code == 0, 'image: the project builds', result['diagnostics'])
 if code == 0:
     said = WORK / 'images.txt'
     subprocess.run([next((WORK / 'images-out').rglob('Images.exe')), said], timeout=30)
-    check(said.is_file() and said.read_text('utf-8-sig').split() == '3TBitmap 255 30clBlue 1213 7 clLime TMetafile40'.split(),
+    check(said.is_file() and said.read_text('utf-8-sig').split() == '3TBitmap 255 30clBlue 1213 7 clLime TMetafile40 clRedclBlueclBlueclRed clRedclBlueclBlueclRed clRedclBlueclBlueclRed'.split(),
           "image: the form's picture, drawing on it, its size", said.read_text('utf-8-sig') if said.is_file() else 'nothing said')
+
+# the picture of a button that code uses stays one: the first of two, seen through where it has the color of its lowest left point
+glyph = old_bitmap(4, 4, [[0, 1, 1, 1], [1, 0, 1, 1]], red_blue)
+code, result = lumi('migrate', source('glyphs', {
+    'Main.pas': 'unit Main; interface uses Forms, Buttons, Graphics; type TMainForm = class(TForm) Press: TSpeedButton; procedure Go; end; var MainForm: TMainForm; implementation {$R *.dfm}\n'
+                'procedure TMainForm.Go; begin Press.Glyph.Canvas.Pixels[0, 0] := clRed; end; end.',
+    'Main.dfm': form('MainForm', '  object Press: TSpeedButton\n    Left = 1\n    Top = 2\n    Width = 30\n    Height = 30\n    Glyph.Data = {' +
+                     (struct.pack('<I', len(glyph)) + glyph).hex().upper() + '}\n    NumGlyphs = 2\n  end\n')}), f'--out={WORK / "glyphs-out"}')
+drawn = WORK / 'glyphs-out/Main.Press.Glyph.bmp'
+clear_blue, solid_red = bytes([255, 0, 0, 0]), bytes([0, 0, 255, 255])
+check(code == 0 and 'Glyph = file("Main.Press.Glyph.bmp")' in (WORK / 'glyphs-out/Main.form').read_text('utf-8-sig') and drawn.is_file() and
+      struct.unpack('<iiHH', drawn.read_bytes()[18:30]) == (2, 2, 1, 32) and drawn.read_bytes()[54:] == clear_blue + solid_red + solid_red + clear_blue,
+      "the picture of a button code uses: one of its states, clear where Delphi's is", (result, drawn.is_file() and drawn.read_bytes()[54:].hex()))
+
+
+# small pictures are shapes: of buttons in an image list of the form, one for the same picture; of an image list each in its place
+def square(back, front, side=16):
+    return [[front if 4 <= x < 12 and 4 <= y < 12 else back for x in range(side)] for y in range(side)]
+
+
+def strip(pictures, seen):
+    """an image list as a .dfm has it: 16 x 16, four across; pictures: the colors (B, G, R); seen: rows of True"""
+    rows = [[point for x in range(4) for point in (pictures[x][y] if x < len(pictures) else [(0, 0, 0)] * 16)] for y in range(16)]
+    colors = b''.join(bytes([*point, 0]) for row in reversed(rows) for point in row)
+    hidden = [[not seen[x][y][column] if x < len(seen) else True for x in range(4) for column in range(16)] for y in range(16)]
+    bits = b''.join(int(''.join('1' if point else '0' for point in row), 2).to_bytes(8, 'big') for row in reversed(hidden))
+    head = struct.pack('<2sHHHHHHIH4H', b'IL', 0x101, len(pictures), 4, 4, 16, 16, 0xFFFFFFFF, 0x10FF, *[0xFFFF] * 4)
+    return (head + b'BM' + struct.pack('<IHHI', 54 + len(colors), 0, 0, 54) + struct.pack('<IiiHHIIiiII', 40, 64, 16, 1, 32, 0, len(colors), 0, 0, 0, 0) + colors +
+            b'BM' + struct.pack('<IHHI', 62 + len(bits), 0, 0, 62) + struct.pack('<IiiHHIIiiII', 40, 64, 16, 1, 1, 0, len(bits), 0, 0, 2, 0) + bytes(4) + b'\xff\xff\xff\x00' + bits)
+
+
+red, blue, white = (0, 0, 255), (255, 0, 0), (255, 255, 255)
+inner = square(False, True)
+listed = strip([square(white, red), square(white, white), square(white, blue)], [inner, square(False, False), inner])
+glyph = old_bitmap(4, 16, square(1, 0), red_blue)
+glyph = '    Glyph.Data = {' + (struct.pack('<I', len(glyph)) + glyph).hex().upper() + '}\n'
+place = '    Left = {}\n    Top = 0\n    Width = 80\n    Height = 60\n'
+code, result = lumi('migrate', source('shapes', {
+    'Shapes.dpr': "program Shapes; uses Forms, Main in 'Main.pas' {MainForm}; begin Application.Initialize; Application.CreateForm(TMainForm, MainForm); MainForm.Go; end.",
+    'Main.dfm': form('MainForm', '  object Press: TBitBtn\n' + place.format(0) + "    Caption = 'Go'\n    Layout = blGlyphTop\n" + glyph + '  end\n  object Fast: TSpeedButton\n' + place.format(100) + glyph +
+                     '  end\n  object Kept: TBitBtn\n' + place.format(200) + glyph + '  end\n  object Sheet: TImageList\n    Left = 8\n    Top = 80\n    Bitmap = {' + listed.hex().upper() + '}\n  end\n'),
+    'Main.pas': 'unit Main; interface uses Windows, Classes, SysUtils, Graphics, Controls, Buttons, ImgList, Forms; type TMainForm = class(TForm) Press: TBitBtn; Fast: TSpeedButton; Kept: TBitBtn; Sheet: TImageList; public procedure Go; end;\n'
+                'var MainForm: TMainForm; implementation {$R *.dfm}\n'
+                'function Points(Control: TControl; Shot: TBitmap; Color: TColor): Integer; var X, Y: Integer; begin Result := 0;\n'
+                'for Y := 0 to Control.Height - 1 do for X := 0 to Control.Width - 1 do if Shot.Canvas.Pixels[Control.Left + X, Control.Top + Y] = Color then Inc(Result); end;\n'
+                'procedure TMainForm.Go; var Said: TStringList; Shot: TBitmap; begin Said := TStringList.Create; Show; Update; Shot := TBitmap.Create; Shot.SetSize(450, 150); PrintWindow(Handle, Shot.Canvas.Handle, 3);\n'
+                'Said.Add(IntToStr(Sheet.Count)); Said.Add(IntToStr(Press.ImageIndex) + IntToStr(Fast.ImageIndex)); Said.Add(IntToStr(Kept.Glyph.Width));\n'
+                'Said.Add(IntToStr(Points(Press, Shot, clRed))); Said.Add(IntToStr(Points(Fast, Shot, clRed))); Said.Add(IntToStr(Points(Kept, Shot, clRed))); Said.Add(IntToStr(Points(Press, Shot, clBlue) + Points(Fast, Shot, clBlue)));\n'
+                'Shot.SaveToFile(ParamStr(1) + \'.bmp\'); Said.SaveToFile(ParamStr(1)); Said.Free; Shot.Free; end; end.'}), '--adapters', f'--out={WORK / "shapes-out"}')
+written = (WORK / 'shapes-out/Main.form').read_text('utf-8-sig') if code == 0 else ''
+drawings = sorted(path.name for path in (WORK / 'shapes-out').glob('*.svg')) if code == 0 else []
+texts = [re.findall(r'file\("([^"]*)"\)|(\{)', part) for part in re.findall(r'Items = \[(.*?)\n    \]', written, re.S)]
+check(code == 0 and not result['migrate'].get('todo') and len(drawings) == 2 and [len([1 for item in part if item[1]]) for part in texts] == [3, 1] and
+      [item[0] for item in texts[0]] == ['', drawings[0], '', '', drawings[1]] and texts[1][1][0] == drawings[0] and 'MainFormGlyphs: TImageList {' in written and
+      written.count('Images = MainFormGlyphs') == 2 and 'Glyph = file("Main.Kept.Glyph.bmp")' in written,
+      'small pictures as shapes: one file for the same picture, an empty one keeps its number', (drawings, texts, written, result))
+check(code == 0 and 'fill="#FF0000"' in (WORK / 'shapes-out' / drawings[0]).read_text('utf-8') and (WORK / 'shapes-out' / drawings[0]).read_text('utf-8').count('<path') == 1,
+      'small pictures as shapes: what is clear is not drawn', drawings)
+code, result = lumi('build', WORK / 'shapes-out')
+check(code == 0, 'small pictures as shapes: the project builds', result['diagnostics'])
+if code == 0:
+    said = WORK / 'shapes.txt'
+    subprocess.run([next((WORK / 'shapes-out').rglob('Shapes.exe')), said], timeout=30)
+    told = said.read_text('utf-8-sig').split() if said.is_file() else []
+    check(len(told) == 7 and told[:3] == ['3', '00', '16'] and all(40 <= int(count) <= 300 for count in told[3:6]) and told[6] == '0', 'small pictures as shapes: they are drawn', told)
+
+# Delphi's TBitBtn: one of two pictures, above the caption, clear in its corner; another when it is off; Kind; a class on it
+code, result = lumi('migrate', source('pressing', {
+    'Pressing.dpr': "program Pressing; uses Forms, Main in 'Main.pas' {MainForm}; begin Application.Initialize; Application.CreateForm(TMainForm, MainForm); MainForm.Go; end.",
+    'Main.dfm': form('MainForm', '  object Press: TBitBtn\n    Left = 0\n    Top = 0\n    Width = 80\n    Height = 60\n    Caption = \'Go\'\n    Layout = blGlyphTop\n    Margin = 5\n    NumGlyphs = 2\n    Spacing = 3\n  end\n'
+                     '  object Close: TPressing\n    Left = 100\n    Top = 0\n    Width = 80\n    Height = 60\n    Kind = bkClose\n  end\n'),
+    'Main.pas': 'unit Main; interface uses Windows, Classes, SysUtils, Graphics, Controls, Buttons, Forms; type TPressing = class(TBitBtn) end; TMainForm = class(TForm) Press: TBitBtn; Close: TPressing; public procedure Go; end;\n'
+                'var MainForm: TMainForm; implementation {$R *.dfm}\n'
+                'function Points(Control: TControl; Shot: TBitmap; Color: TColor; var Top: Integer): Integer; var X, Y: Integer; begin Result := 0; Top := -1;\n'
+                'for Y := 0 to Control.Height - 1 do for X := 0 to Control.Width - 1 do if Shot.Canvas.Pixels[Control.Left + X, Control.Top + Y] = Color then begin Inc(Result); if Top < 0 then Top := Y; end; end;\n'
+                'procedure TMainForm.Go; var Said: TStringList; Two, Shot: TBitmap; Top, Count: Integer; begin Said := TStringList.Create; Two := TBitmap.Create; Two.PixelFormat := pf24bit; Two.SetSize(32, 16);\n'
+                'Two.Canvas.Brush.Color := clFuchsia; Two.Canvas.FillRect(Rect(0, 0, 32, 16)); Two.Canvas.Brush.Color := clRed; Two.Canvas.FillRect(Rect(4, 4, 12, 12)); Two.Canvas.Brush.Color := clLime; Two.Canvas.FillRect(Rect(20, 4, 28, 12));\n'
+                'Press.Glyph := Two; Said.Add(IntToStr(Press.NumGlyphs)); Show; Update; Shot := TBitmap.Create; Shot.SetSize(250, 125); PrintWindow(Handle, Shot.Canvas.Handle, 3);\n'
+                'Count := Points(Press, Shot, clRed, Top); Said.Add(IntToStr(Count) + \'at\' + IntToStr(Top)); Said.Add(IntToStr(Points(Press, Shot, clLime, Top)) + \'and\' + IntToStr(Points(Press, Shot, clFuchsia, Top)));\n'
+                'Press.Enabled := False; Update; PrintWindow(Handle, Shot.Canvas.Handle, 3); Said.Add(IntToStr(Points(Press, Shot, clRed, Top)) + \'and\' + IntToStr(Points(Press, Shot, clLime, Top)));\n'
+                'Said.Add(Close.Caption + IntToStr(Close.ModalResult)); Shot.SaveToFile(ParamStr(1) + \'.bmp\'); Said.SaveToFile(ParamStr(1)); Said.Free; Two.Free; Shot.Free; end; end.'}), '--adapters', f'--out={WORK / "pressing-out"}')
+check(code == 0 and not result['migrate'].get('todo'), 'button with a picture: nothing left to do', result)
+code, result = lumi('build', WORK / 'pressing-out')
+check(code == 0, 'button with a picture: the project builds', result['diagnostics'])
+if code == 0:
+    said = WORK / 'pressing.txt'
+    subprocess.run([next((WORK / 'pressing-out').rglob('Pressing.exe')), said], timeout=30)
+    told = said.read_text('utf-8-sig').split() if said.is_file() else []
+    # by the screen's scale: 64 points at 96 dpi
+    check(len(told) == 5 and told[0] == '2' and int(told[1].split('at')[0]) >= 40 and told[2] == '0and0' and told[3].startswith('0and') and
+          int(told[3][4:]) >= 40 and told[4] == '&Close11', 'button with a picture: the one of its state is drawn, clear in its corner', told)
 
 # Delphi's TTreeView: nodes the form keeps, their neighbours, order, moves, events, a class on the tree, a drawn item
 def tree_node(text, children=b'', count=0, picture=0):
@@ -734,7 +860,8 @@ check('Edge = 5' in order_form and 'Letters.Charset = 129' in order_form and 'Pa
       not re.search('Marks|Values|OnTabChange|MultiLine', order_form),
       'package: the form has what the classes have', order_form)
 stamp = order_form[order_form.index('Stamp: TVendorImage'):order_form.index('Photo:')]
-check(all(text in stamp for text in ('Align = alRight', 'Stretch = true', 'OnClick = PagesChange')),
+check(all(text in stamp for text in ('Align = alRight', 'Stretch = true', 'OnClick = PagesChange', 'PictureOver = file("OrderMain.Stamp.PictureOver.bmp")')) and
+      (made / 'OrderMain.Stamp.PictureOver.bmp').read_bytes() == red_point,
       "package: a control that comes from Delphi's keeps its properties, whatever else has the name", stamp)
 check('VendorNote_1: TVendorNote' in (made / 'OrderMain.pas').read_text('utf-8-sig'), 'package: a component without a name gets a field')
 
