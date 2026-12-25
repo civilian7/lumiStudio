@@ -412,6 +412,9 @@ function PaintFrameFor(ADC: HDC; out ATarget: IUnknown): Boolean;
 
 implementation
 
+uses
+  Vcl.FormFile;
+
 threadvar
   PaintFrameDC: HDC;
   PaintFrameTarget: Pointer;
@@ -1800,7 +1803,19 @@ begin
     FGraphic.SaveToStream(AStream);
 end;
 
+{ a form file's file("a.png") for a property of this TPicture (a Delphi component's Picture) }
+procedure LoadPictureFileValue(AObject: TObject; const ABytes: TBytes; const AName: string);
+begin
+  var Stream := TBytesStream.Create(ABytes);
+  try
+    TPicture(AObject).LoadFromStream(Stream);
+  finally
+    Stream.Free;
+  end;
+end;
+
 initialization
+  RegisterFileValueClass(TPicture, @LoadPictureFileValue);
   TPicture.RegisterFileFormat('bmp', 'Bitmaps', TBitmap);
   TPicture.RegisterFileFormat('ico', 'Icons', TIcon);
   { System.UITypes leaves the system color lookup to a graphics unit (Delphi's Vcl.Graphics) }

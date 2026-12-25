@@ -60,8 +60,14 @@ type
   TLogSearchFields = set of TLogSearchField;
 
   /// <summary>로그 뷰어의 열.</summary>
-  TLogColumn = (lcDate, lcTimestamp, lcLevel, lcTag, lcMessage);
+  TLogColumn = (lcDate, lcTimestamp, lcLevel, lcSource, lcTag, lcMessage);
   /// <summary>열에 일이 있었을 때(너비를 끌어 바꿨다).</summary>
+  /// <summary>가상 모드: 줄 하나의 내용을 묻습니다. <c>AIndex</c> 는 0..VirtualCount-1, 오래된 것이 0 입니다.</summary>
+  TLogGetEntryEvent = procedure(ASender: TObject; AIndex: Integer; var AEntry: TLogEntry) of object;
+  /// <summary>가상 모드: 곧 물을 줄의 범위(둘 다 포함)를 그리기 전에 알립니다 — 한 번에 읽어 둘 기회입니다.</summary>
+  TLogPrepareRangeEvent = procedure(ASender: TObject; AFirst, ALast: Integer) of object;
+  /// <summary>머리글 필터 목록에 낼 값을 앱이 줍니다(가상 모드: 컨트롤은 항목을 들지 않아 모릅니다).</summary>
+  TLogColumnValuesEvent = procedure(ASender: TObject; AColumn: TLogColumn; var AValues: TArray<string>) of object;
   TLogColumnEvent = procedure(ASender: TObject; AColumn: TLogColumn) of object;
   /// <summary>머리글을 눌렀을 때. <paramref name="ARect"/> 는 그 열 머리글의 자리(컨트롤 좌표).</summary>
   TLogHeaderClickEvent = procedure(ASender: TObject; AColumn: TLogColumn; const ARect: TRect) of object;
@@ -80,6 +86,7 @@ type
     function  GetShowLevel: Boolean;
     function  GetShowLineNumbers: Boolean;
     function  GetShowTag: Boolean;
+    function  GetShowSource: Boolean;
     function  GetShowDate: Boolean;
     procedure SetShowDate(const AValue: Boolean);
     function  GetShowTimestamp: Boolean;
@@ -93,6 +100,7 @@ type
     procedure SetShowLevel(const AValue: Boolean);
     procedure SetShowLineNumbers(const AValue: Boolean);
     procedure SetShowTag(const AValue: Boolean);
+    procedure SetShowSource(const AValue: Boolean);
     procedure SetShowTimestamp(const AValue: Boolean);
   public
     constructor Create(ALog: TLogViewer); reintroduce;
@@ -113,6 +121,8 @@ type
     property ShowLineNumbers: Boolean read GetShowLineNumbers write SetShowLineNumbers default False;
     /// <summary>태그 컬럼 표시 여부.</summary>
     property ShowTag: Boolean read GetShowTag write SetShowTag default False;
+    /// <summary>출처 열(<c>TLogEntry.Source</c>: 프로그램, 파일) 표시 여부. 레벨과 태그 사이에 놓입니다.</summary>
+    property ShowSource: Boolean read GetShowSource write SetShowSource default False;
     /// <summary>날짜 열 표시 여부(시각 열 앞, 서식은 <c>DateFormat</c>).</summary>
     property ShowDate: Boolean read GetShowDate write SetShowDate default False;
     /// <summary>타임스탬프 컬럼 표시 여부.</summary>
@@ -133,6 +143,8 @@ type
     function  GetText: string;
     function  GetExcludedTags: TStrings;
     procedure SetExcludedTags(AValue: TStrings);
+    function  GetExcludedSources: TStrings;
+    procedure SetExcludedSources(AValue: TStrings);
     procedure SetLevels(const AValue: TLogLevels);
     procedure SetTag(const AValue: string);
     procedure SetText(const AValue: string);
@@ -150,6 +162,8 @@ type
     ///   부분 일치인 <see cref="Tag"/> 와 따로 걸립니다.
     /// </summary>
     property ExcludedTags: TStrings read GetExcludedTags write SetExcludedTags;
+    /// <summary>보이지 않게 할 출처들(정확히 같은 값, 빈 출처는 빈 줄). 출처 열의 머리글 단추가 바꿉니다.</summary>
+    property ExcludedSources: TStrings read GetExcludedSources write SetExcludedSources;
   end;
 
   /// <summary>
@@ -166,7 +180,16 @@ type
     FBookmarks: array[0..9] of Integer;
     FCharWidth: Integer;
     FEntries: TList<TLogEntry>;
+    { 가상 모드: 항목을 들지 않고 건수만 안다(그릴 줄은 OnGetEntry 로 묻는다) }
+    FVirtualMode: Boolean;
+    FVirtualCount: Integer;
+    FTagColumnChars: Integer;
+    FSourceColumnChars: Integer;
+    FOnGetEntry: TLogGetEntryEvent;
+    FOnPrepareRange: TLogPrepareRangeEvent;
+    FOnGetColumnValues: TLogColumnValuesEvent;
     FExcludedTags: TStringList;
+    FExcludedSources: TStringList;
     FFilteredIndices: TList<Integer>;
     FHeaderFilterBusy: Boolean;
     FHeaderFilterColumn: TLogColumn;
@@ -186,6 +209,7 @@ type
     FLock: TCriticalSection;
     FMaxEntries: Integer;
     FMaxTagLen: Integer;
+    FMaxSourceLen: Integer;
     FMouseSelecting: Boolean;
     FNewestFirst: Boolean;
     /// <summary>워커가 넣고 아직 메인 스레드에 알리지 않은 항목(OnEntryAdded 용). FLock 으로 보호.</summary>
@@ -219,6 +243,8 @@ type
     FSyntaxHighlight: Boolean;
     FSubscribed: Boolean;
     FShowTag: Boolean;
+    FShowSource: Boolean;
+    FSourceWidth: Integer;
     FShowTimestamp: Boolean;
     FTagWidth: Integer;
     FTextLeft: Integer;
@@ -248,6 +274,17 @@ type
     FOnLinkClick: TLogLinkEvent;
     FOnSelectionChanged: TNotifyEvent;
 
+    { 보이는 줄 수(걸러진 뒤, 가상 모드에서는 VirtualCount) }
+    function RowCount: Integer;
+    { 걸러진 줄(오래된 것이 0)의 항목 번호. 가상 모드에서는 줄 번호가 곧 항목 번호다 }
+    function RowEntryIndex(ADataIndex: Integer): Integer;
+    function RowOfEntryIndex(AEntryIndex: Integer): Integer;
+    function EntryAt(AEntryIndex: Integer): TLogEntry;
+    function RowEntry(ADataIndex: Integer): TLogEntry;
+    procedure SetVirtualMode(AValue: Boolean);
+    procedure SetVirtualCount(AValue: Integer);
+    procedure SetTagColumnChars(AValue: Integer);
+    procedure SetSourceColumnChars(AValue: Integer);
     procedure CalcMetrics;
     procedure CMMouseLeave(var AMsg: TMessage); message CM_MOUSELEAVE;
     procedure CreateContextMenu;
@@ -309,6 +346,7 @@ type
     procedure SetShowLevel(AValue: Boolean);
     procedure SetShowLineNumbers(AValue: Boolean);
     procedure SetShowTag(AValue: Boolean);
+    procedure SetShowSource(AValue: Boolean);
     procedure SetShowTimestamp(AValue: Boolean);
     procedure SetSyntaxHighlight(AValue: Boolean);
     procedure SetHideSelection(AValue: Boolean);
@@ -588,6 +626,18 @@ type
     /// </param>
     procedure ToggleBookmark(ANumber: Integer);
 
+    /// <summary>
+    ///   가상 모드에서 앞(오래된 쪽)의 <c>ACount</c> 줄이 빠졌음을 알립니다. <c>VirtualCount</c> 가 그만큼 줄고,
+    ///   선택·스크롤 위치·북마크가 같은 줄을 가리키도록 당겨집니다(빠진 줄을 가리키던 것은 풀립니다).
+    /// </summary>
+    procedure VirtualRemoved(ACount: Integer);
+    /// <summary>
+    ///   가상 모드의 줄 수. 늘리면 끝(최신)에 붙은 것으로 보고 자동 스크롤이 따라갑니다. 필터가 바뀌어 전체가
+    ///   달라질 때는 <see cref="VirtualReset"/> 을 씁니다.
+    /// </summary>
+    property VirtualCount: Integer read FVirtualCount write SetVirtualCount;
+    /// <summary>가상 모드의 내용이 통째로 바뀌었음을 알립니다: 줄 수를 새로 정하고 선택·북마크·찾은 자리를 지웁니다.</summary>
+    procedure VirtualReset(ACount: Integer);
     /// <summary>필터와 무관한 <b>전체</b> 항목 수.</summary>
     property EntryCount: Integer read GetEntryCount;
     /// <summary>현재 필터를 통과해 <b>화면에 보이는</b> 항목 수.</summary>
@@ -666,6 +716,30 @@ type
     property OnSelectionChanged: TNotifyEvent read FOnSelectionChanged write FOnSelectionChanged;
     /// <summary>거르는 조건(레벨·태그·글·제외한 태그)이 바뀐 뒤. <see cref="FilteredCount"/> 는 이미 새 값입니다.</summary>
     property OnFilterChanged: TNotifyEvent read FOnFilterChanged write FOnFilterChanged;
+    /// <summary>
+    ///   가상 모드: 컨트롤이 항목을 들지 않습니다. 앱이 <see cref="VirtualCount"/> 로 줄 수를 알리고, 그릴 줄·복사할
+    ///   줄·찾는 줄만 <see cref="OnGetEntry"/> 로 내줍니다(수십만 건의 글을 메모리에 두지 않으려는 것).
+    /// </summary>
+    /// <remarks>
+    ///   <para><c>Log</c>·<c>LoadFromFile</c>·<c>MaxEntries</c> 는 쓰이지 않습니다(부르면 무시).</para>
+    ///   <para>필터는 앱이 겁니다: <c>Filter</c> 의 값과 머리글 필터의 선택은 컨트롤이 적어 두고
+    ///   <c>OnFilterChanged</c> 만 내니, 거기서 걸러 <c>VirtualReset</c> 으로 줄 수를 다시 알립니다.</para>
+    ///   <para>번호는 앱이 정한 순서의 0..VirtualCount-1(오래된 것이 0)이고, <c>NewestFirst</c> 는 컨트롤이
+    ///   뒤집습니다. 스크롤 막대의 레벨 표시는 나오지 않습니다. 태그·출처 열의 너비는
+    ///   <c>TagColumnChars</c>·<c>SourceColumnChars</c> 나 <c>ColumnWidth</c> 로 정합니다.</para>
+    ///   <para>모두 메인 스레드에서만 부릅니다.</para>
+    /// </remarks>
+    property VirtualMode: Boolean read FVirtualMode write SetVirtualMode default False;
+    /// <summary>태그 열의 너비(글자 수). 0 이면 들어온 태그 가운데 가장 긴 것에 맞춥니다(가상 모드에서는 12).</summary>
+    property TagColumnChars: Integer read FTagColumnChars write SetTagColumnChars default 0;
+    /// <summary>출처 열의 너비(글자 수). 0 이면 들어온 값 가운데 가장 긴 것에 맞춥니다(가상 모드에서는 12).</summary>
+    property SourceColumnChars: Integer read FSourceColumnChars write SetSourceColumnChars default 0;
+    /// <summary>가상 모드: 줄 하나의 내용을 묻습니다.</summary>
+    property OnGetEntry: TLogGetEntryEvent read FOnGetEntry write FOnGetEntry;
+    /// <summary>가상 모드: 그리기 전에 보이는 줄의 범위를 알립니다.</summary>
+    property OnPrepareRange: TLogPrepareRangeEvent read FOnPrepareRange write FOnPrepareRange;
+    /// <summary>머리글 필터 목록의 값을 앱이 줍니다. 없으면 든 항목에서 모읍니다(가상 모드에서는 빈 목록).</summary>
+    property OnGetColumnValues: TLogColumnValuesEvent read FOnGetColumnValues write FOnGetColumnValues;
     /// <summary>사용자가 머리글 경계를 끌어(또는 두 번 눌러) 열 너비를 바꾼 뒤. 새 값은 <c>ColumnWidth</c>.</summary>
     property OnColumnResized: TLogColumnEvent read FOnColumnResized write FOnColumnResized;
     /// <summary>머리글을 눌렀을 때(필터 단추가 켜진 열은 목록이 뜨기 전에).</summary>
@@ -842,6 +916,7 @@ const
   ColPadding          = 10;
   ColTextPad          = 6;
   MinColumnWidth      = 24;   { 끌어 줄일 수 있는 가장 좁은 열 }
+  SegCacheLimit       = 2048; { 강조 조각 캐시에 두는 줄 수의 한도 }
   ColumnEdgeGrip      = 3;    { 머리글 경계 양쪽으로 끌 수 있는 자리 }
   LevelBadgePadH      = 4;
   LevelBadgePadV      = 1;
@@ -983,6 +1058,16 @@ begin
   Result := FLog.FShowLineNumbers;
 end;
 
+function TLogVisibility.GetShowSource: Boolean;
+begin
+  Result := FLog.FShowSource;
+end;
+
+procedure TLogVisibility.SetShowSource(const AValue: Boolean);
+begin
+  FLog.SetShowSource(AValue);
+end;
+
 function TLogVisibility.GetShowTag: Boolean;
 begin
   Result := FLog.FShowTag;
@@ -1074,6 +1159,16 @@ end;
 function TLogFilter.GetTag: string;
 begin
   Result := FLog.FFilterTag;
+end;
+
+function TLogFilter.GetExcludedSources: TStrings;
+begin
+  Result := FLog.FExcludedSources;
+end;
+
+procedure TLogFilter.SetExcludedSources(AValue: TStrings);
+begin
+  FLog.FExcludedSources.Assign(AValue);
 end;
 
 function TLogFilter.GetExcludedTags: TStrings;
@@ -1180,6 +1275,11 @@ begin
   FExcludedTags.Sorted := True;
   FExcludedTags.Duplicates := dupIgnore;
   FExcludedTags.OnChange := ExcludedTagsChanged;
+  FExcludedSources := TStringList.Create;
+  FExcludedSources.CaseSensitive := True;
+  FExcludedSources.Sorted := True;
+  FExcludedSources.Duplicates := dupIgnore;
+  FExcludedSources.OnChange := ExcludedTagsChanged;
   FFilter := TLogFilter.Create(Self);
 
   // 주의: 구독은 맨 끝이다 — 구독하는 순간 워커 스레드가 HandleLogEntry 를 부를 수 있는데,
@@ -1208,6 +1308,7 @@ begin
   FFilteredIndices.Free;
   FEntries.Free;
   FExcludedTags.Free;
+  FExcludedSources.Free;
   FreeAndNil(FPendingEntries);
   FSegCache.Free;
   FLock.Free;
@@ -1235,6 +1336,7 @@ begin
   try
     FEntries.Clear;
     FFilteredIndices.Clear;
+    FVirtualCount := 0;
     for I := 0 to 9 do
       FBookmarks[I] := -1;
     FTopIndex := 0;
@@ -1242,6 +1344,7 @@ begin
     FSelEnd := -1;
     FSearchIndex := -1;
     FMaxTagLen := 0;
+    FMaxSourceLen := 0;
   finally
     FLock.Leave;
   end;
@@ -1289,13 +1392,13 @@ begin
   try
     FLock.Enter;
     try
-      if FFilteredIndices.Count = 0 then
+      if RowCount = 0 then
         Exit;
 
-      for I := 0 to FFilteredIndices.Count - 1 do
+      for I := 0 to RowCount - 1 do
       begin
-        LIdx := FFilteredIndices[MapIndex(I)];
-        LSB.AppendLine(FormatEntry(FEntries[LIdx]));
+        LIdx := RowEntryIndex(MapIndex(I));
+        LSB.AppendLine(FormatEntry(EntryAt(LIdx)));
       end;
     finally
       FLock.Leave;
@@ -1329,10 +1432,10 @@ begin
 
       for I := LStart to LEnd do
       begin
-        if (I >= 0) and (I < FFilteredIndices.Count) then
+        if (I >= 0) and (I < RowCount) then
         begin
-          LIdx := FFilteredIndices[MapIndex(I)];
-          LSB.AppendLine(FormatEntry(FEntries[LIdx]));
+          LIdx := RowEntryIndex(MapIndex(I));
+          LSB.AppendLine(FormatEntry(EntryAt(LIdx)));
         end;
       end;
     finally
@@ -1423,7 +1526,7 @@ procedure TLogViewer.SelectEntry(AIndex: Integer);
 begin
   FLock.Enter;
   try
-    if (AIndex < 0) or (AIndex >= FFilteredIndices.Count) then
+    if (AIndex < 0) or (AIndex >= RowCount) then
     begin
       AIndex := -1;
     end;
@@ -1458,7 +1561,7 @@ begin
 
   FLock.Enter;
   try
-    var LCount := FFilteredIndices.Count;
+    var LCount := RowCount;
     if LCount > 0 then
     begin
       var LStep := -1;
@@ -1485,7 +1588,7 @@ begin
       for var I := 0 to LCount - 1 do
       begin
         var LVisual := ((LStart + I * LStep) mod LCount + LCount) mod LCount;
-        if AMatches(FEntries[FFilteredIndices[MapIndex(LVisual)]]) then
+        if AMatches(RowEntry(MapIndex(LVisual))) then
         begin
           FSearchIndex := LVisual;
           FSelStart := LVisual;
@@ -1553,10 +1656,10 @@ var
 begin
   FLock.Enter;
   try
-    if (AFilteredIndex >= 0) and (AFilteredIndex < FFilteredIndices.Count) then
+    if (AFilteredIndex >= 0) and (AFilteredIndex < RowCount) then
     begin
-      LIdx := FFilteredIndices[MapIndex(AFilteredIndex)];
-      Result := FEntries[LIdx];
+      LIdx := RowEntryIndex(MapIndex(AFilteredIndex));
+      Result := EntryAt(LIdx);
     end
     else
     begin
@@ -1593,8 +1696,8 @@ begin
 
   FLock.Enter;
   try
-    if (FSelStart >= 0) and (FSelStart < FFilteredIndices.Count) then
-      LCurrent := FFilteredIndices[MapIndex(FSelStart)]   // 시각→필터 위치 보정(NewestFirst)
+    if (FSelStart >= 0) and (FSelStart < RowCount) then
+      LCurrent := RowEntryIndex(MapIndex(FSelStart))   // 시각→필터 위치 보정(NewestFirst)
     else
       LCurrent := -1;
 
@@ -1631,8 +1734,8 @@ begin
 
   FLock.Enter;
   try
-    if (FSelStart >= 0) and (FSelStart < FFilteredIndices.Count) then
-      LCurrent := FFilteredIndices[MapIndex(FSelStart)]   // 시각→필터 위치 보정(NewestFirst)
+    if (FSelStart >= 0) and (FSelStart < RowCount) then
+      LCurrent := RowEntryIndex(MapIndex(FSelStart))   // 시각→필터 위치 보정(NewestFirst)
     else
       LCurrent := MaxInt;
 
@@ -1876,10 +1979,10 @@ begin
   try
     FLock.Enter;
     try
-      for I := 0 to FFilteredIndices.Count - 1 do
+      for I := 0 to RowCount - 1 do
       begin
-        LIdx := FFilteredIndices[MapIndex(I)];
-        LEntry := FEntries[LIdx];
+        LIdx := RowEntryIndex(MapIndex(I));
+        LEntry := EntryAt(LIdx);
 
         // 고정 형식: [yyyy-mm-dd hh:nn:ss.zzz] LEVEL [tag] message
         LLine := Format('[%s] %-5s ', [
@@ -1909,10 +2012,10 @@ begin
 
   FLock.Enter;
   try
-    if (FSelStart < 0) or (FSelStart >= FFilteredIndices.Count) then
+    if (FSelStart < 0) or (FSelStart >= RowCount) then
       Exit;
 
-    LEntryIdx := FFilteredIndices[MapIndex(FSelStart)];
+    LEntryIdx := RowEntryIndex(MapIndex(FSelStart));
 
     if FBookmarks[ANumber] = LEntryIdx then
       FBookmarks[ANumber] := -1
@@ -1990,7 +2093,7 @@ begin
       var LMaxNum := 0;
       if Assigned(FFilteredIndices) then
       begin
-        LMaxNum := FFilteredIndices.Count;
+        LMaxNum := RowCount;
       end;
 
       if LMaxNum < 1 then
@@ -2040,9 +2143,10 @@ begin
     end;
 
     FTagWidth := 0;
-    if FShowTag and (FMaxTagLen > 0) then
+    var LTagChars := if FTagColumnChars > 0 then FTagColumnChars else if FVirtualMode then 12 else FMaxTagLen;
+    if FShowTag and (LTagChars > 0) then
       FTagWidth := Max(
-        (FMaxTagLen + 1) * FCharWidth,
+        (LTagChars + 1) * FCharWidth,
         LD2D.TextWidth(SLangDef('log.header.tag', '태그'))) + Sc(ColPadding);
 
     if (FTagWidth > 0) and FShowHeaderFilters then
@@ -2050,7 +2154,24 @@ begin
       Inc(FTagWidth, Sc(HeaderFilterButton));
     end;
 
+    FSourceWidth := 0;
+    var LSourceChars := if FSourceColumnChars > 0 then FSourceColumnChars else if FVirtualMode then 12 else FMaxSourceLen;
+    if FShowSource and (LSourceChars > 0) then
+      FSourceWidth := Max(
+        (LSourceChars + 1) * FCharWidth,
+        LD2D.TextWidth(SLangDef('log.header.source', '출처'))) + Sc(ColPadding);
+
+    if (FSourceWidth > 0) and FShowHeaderFilters then
+    begin
+      Inc(FSourceWidth, Sc(HeaderFilterButton));
+    end;
+
     { 사용자가 정한 너비는 잰 값을 이긴다 }
+    if FShowSource and (FColumnWidths[lcSource] > 0) then
+    begin
+      FSourceWidth := Max(Sc(MinColumnWidth), Sc(FColumnWidths[lcSource]));
+    end;
+
     if FShowDate and (FColumnWidths[lcDate] > 0) then
     begin
       FDateWidth := Max(Sc(MinColumnWidth), Sc(FColumnWidths[lcDate]));
@@ -2071,7 +2192,8 @@ begin
       FTagWidth := Max(Sc(MinColumnWidth), Sc(FColumnWidths[lcTag]));
     end;
 
-    FTextLeft := FBookmarkWidth + FIndicatorWidth + Sc(BarGap) + FDateWidth + FTimestampWidth + FLevelWidth + FTagWidth;
+    FTextLeft := FBookmarkWidth + FIndicatorWidth + Sc(BarGap) + FDateWidth + FTimestampWidth + FLevelWidth + FSourceWidth +
+      FTagWidth;
   finally
     LD2D.Free;
   end;
@@ -2169,6 +2291,13 @@ begin
   if not FSegCache.TryGetValue(AText, Result) then
   begin
     Result := FHighlighter.Tokenize(AText);
+    { 화면에 보이는 줄만 쓰는 캐시다: 긴 로그를 훑으면 줄마다 하나씩 끝없이 쌓였다(글 전체가 키라 메모리가 로그만큼
+      한 번 더 든다). 한도를 넘으면 비우고 보이는 줄부터 다시 채운다. }
+    if FSegCache.Count >= SegCacheLimit then
+    begin
+      FSegCache.Clear;
+    end;
+
     FSegCache.AddOrSetValue(AText, Result);
   end;
 end;
@@ -2226,7 +2355,7 @@ begin
       end;
     end;
     LHasSelection := (FSelStart >= 0) and (FSelEnd >= 0);
-    LHasEntries := FFilteredIndices.Count > 0;
+    LHasEntries := RowCount > 0;
   finally
     FLock.Leave;
   end;
@@ -2282,7 +2411,7 @@ begin
     begin
       FLock.Enter;
       try
-        if FTopIndex >= FFilteredIndices.Count - FVisibleCount then
+        if FTopIndex >= RowCount - FVisibleCount then
           FAutoScroll := True;
       finally
         FLock.Leave;
@@ -2325,10 +2454,10 @@ begin
     begin
       SetTopIndex(FTopIndex + 1);
       FSelEnd := FTopIndex + FVisibleCount;
-      if FSelEnd >= FFilteredIndices.Count then
-        FSelEnd := FFilteredIndices.Count - 1;
+      if FSelEnd >= RowCount then
+        FSelEnd := RowCount - 1;
 
-      if FTopIndex >= FFilteredIndices.Count - FVisibleCount then
+      if FTopIndex >= RowCount - FVisibleCount then
         FAutoScroll := True;
     end;
   finally
@@ -2350,6 +2479,11 @@ begin
     Exit(False);
 
   if (FExcludedTags.Count > 0) and (FExcludedTags.IndexOf(AEntry.Tag) >= 0) then
+  begin
+    Exit(False);
+  end;
+
+  if (FExcludedSources.Count > 0) and (FExcludedSources.IndexOf(AEntry.Source) >= 0) then
   begin
     Exit(False);
   end;
@@ -2423,6 +2557,9 @@ Result := BuildString(
     if FShowLevel then
       LSB.Append(Format('%-5s ', [AEntry.Level.ToString]));
 
+    if FShowSource and (AEntry.Source <> '') then
+      LSB.Append(AEntry.Source).Append(' ');
+
     if FShowTag and (AEntry.Tag <> '') then
       LSB.Append('[').Append(AEntry.Tag).Append('] ');
 
@@ -2448,12 +2585,18 @@ var
 begin
   LNeedUIUpdate := False;
 
+  { 가상 모드에서는 항목을 들지 않는다 }
+  if FVirtualMode then
+    Exit;
+
   FLock.Enter;
   try
     FEntries.Add(AEntry);
 
     if Length(AEntry.Tag) > FMaxTagLen then
       FMaxTagLen := Length(AEntry.Tag);
+    if Length(AEntry.Source) > FMaxSourceLen then
+      FMaxSourceLen := Length(AEntry.Source);
 
     { 주의: 가지치기는 필터 목록을 통째로 다시 만든다 — 방금 넣은 항목도 거기 들어간다.
       그 뒤에 또 넣으면 그 줄이 화면에 두 번 나온다. }
@@ -2543,7 +2686,7 @@ function TLogViewer.GetEntryCount: Integer;
 begin
   FLock.Enter;
   try
-    Result := FEntries.Count;
+    Result := if FVirtualMode then FVirtualCount else FEntries.Count;
   finally
     FLock.Leave;
   end;
@@ -2553,7 +2696,7 @@ function TLogViewer.GetFilteredCount: Integer;
 begin
   FLock.Enter;
   try
-    Result := FFilteredIndices.Count;
+    Result := RowCount;
   finally
     FLock.Leave;
   end;
@@ -2567,8 +2710,8 @@ begin
       Exit(-1);   // 나눗셈 예외 방지
 
     Result := FTopIndex + (AY - FHeaderHeight) div FLineHeight;
-    if Result >= FFilteredIndices.Count then
-      Result := FFilteredIndices.Count - 1;
+    if Result >= RowCount then
+      Result := RowCount - 1;
 
     if Result < 0 then
       Result := -1;
@@ -2589,12 +2732,12 @@ begin
     Exit;
   end;
 
-  if (AIndex < 0) or (AIndex >= FFilteredIndices.Count) then
+  if (AIndex < 0) or (AIndex >= RowCount) then
   begin
     Exit;
   end;
 
-  var LEntry := FEntries[FFilteredIndices[MapIndex(AIndex)]];
+  var LEntry := RowEntry(MapIndex(AIndex));
   var LD2D := TD2DCanvas.Create;
   LD2D.PPI := CurrentPPI;   { 주의: 재는 배율과 그리는 배율을 맞춘다 — 갈리면 상자가 글자보다 작게 잡힌다 }
   try
@@ -2628,9 +2771,22 @@ var
 begin
   Result := False;
 
-  for I := 0 to FFilteredIndices.Count - 1 do
+  if FVirtualMode then
   begin
-    if FFilteredIndices[I] = AEntryIndex then
+    if (AEntryIndex < 0) or (AEntryIndex >= FVirtualCount) then
+      Exit;
+
+    var LRow := MapIndex(AEntryIndex);
+    FSelStart := LRow;
+    FSelEnd := LRow;
+    SetTopIndex(LRow - FVisibleCount div 2);
+    Invalidate;
+    Exit(True);
+  end;
+
+  for I := 0 to RowCount - 1 do
+  begin
+    if RowEntryIndex(I) = AEntryIndex then
     begin
       var LVis := MapIndex(I);   // 필터-위치 → 시각 인덱스(NewestFirst 시 역순 보정)
       FSelStart := LVis;
@@ -2642,11 +2798,200 @@ begin
   end;
 end;
 
+function TLogViewer.RowCount: Integer;
+begin
+  if FVirtualMode then
+    Result := FVirtualCount
+  else
+  if Assigned(FFilteredIndices) then
+    Result := FFilteredIndices.Count
+  else
+    Result := 0;
+end;
+
+function TLogViewer.RowEntryIndex(ADataIndex: Integer): Integer;
+begin
+  if FVirtualMode then
+    Result := ADataIndex
+  else
+    Result := FFilteredIndices[ADataIndex];
+end;
+
+function TLogViewer.RowOfEntryIndex(AEntryIndex: Integer): Integer;
+begin
+  if not FVirtualMode then
+    Exit(FFilteredIndices.IndexOf(AEntryIndex));
+
+  Result := if (AEntryIndex >= 0) and (AEntryIndex < FVirtualCount) then AEntryIndex else -1;
+end;
+
+function TLogViewer.EntryAt(AEntryIndex: Integer): TLogEntry;
+begin
+  if not FVirtualMode then
+    Exit(FEntries[AEntryIndex]);
+
+  Result := Default(TLogEntry);
+  if Assigned(FOnGetEntry) and (AEntryIndex >= 0) and (AEntryIndex < FVirtualCount) then
+    FOnGetEntry(Self, AEntryIndex, Result);
+end;
+
+function TLogViewer.RowEntry(ADataIndex: Integer): TLogEntry;
+begin
+  Result := EntryAt(RowEntryIndex(ADataIndex));
+end;
+
+procedure TLogViewer.SetVirtualMode(AValue: Boolean);
+begin
+  if FVirtualMode = AValue then
+    Exit;
+
+  Clear;
+  FVirtualMode := AValue;
+  FVirtualCount := 0;
+  CalcMetrics;
+  Invalidate;
+end;
+
+procedure TLogViewer.SetVirtualCount(AValue: Integer);
+begin
+  if AValue < 0 then
+    AValue := 0;
+  if (not FVirtualMode) or (AValue = FVirtualCount) then
+    Exit;
+
+  var LAdded := AValue - FVirtualCount;
+  FVirtualCount := AValue;
+
+  { 끝(최신)에 붙었다. 최신이 위면 보이는 줄이 그만큼 밀리니, 따라가지 않을 때는 같은 줄을 보고 있게 당긴다 }
+  if (LAdded > 0) and FNewestFirst then
+  begin
+    if FSelStart >= 0 then
+      Inc(FSelStart, LAdded);
+    if FSelEnd >= 0 then
+      Inc(FSelEnd, LAdded);
+    if FSearchIndex >= 0 then
+      Inc(FSearchIndex, LAdded);
+    if not FAutoScroll then
+      Inc(FTopIndex, LAdded);
+  end;
+
+  if FSelStart >= FVirtualCount then
+    FSelStart := FVirtualCount - 1;
+  if FSelEnd >= FVirtualCount then
+    FSelEnd := FVirtualCount - 1;
+  if FSearchIndex >= FVirtualCount then
+    FSearchIndex := -1;
+
+  if FAutoScroll and (LAdded > 0) then
+    ScrollToBottom
+  else
+    SetTopIndex(FTopIndex);
+
+  if FShowIndicator then
+    CalcMetrics;
+  if FUpdateCount = 0 then
+    Invalidate;
+end;
+
+procedure TLogViewer.VirtualReset(ACount: Integer);
+begin
+  if not FVirtualMode then
+    Exit;
+
+  FVirtualCount := Max(0, ACount);
+  FSelStart := -1;
+  FSelEnd := -1;
+  FSearchIndex := -1;
+  FHotIndex := -1;
+  for var I := 0 to 9 do
+    FBookmarks[I] := -1;
+  FTopIndex := 0;
+  if FAutoScroll then
+    ScrollToBottom;
+  ClearSegCache;
+  if FShowIndicator then
+    CalcMetrics;
+  Invalidate;
+  if Assigned(FOnSelectionChanged) then
+    FOnSelectionChanged(Self);
+end;
+
+procedure TLogViewer.VirtualRemoved(ACount: Integer);
+begin
+  if (not FVirtualMode) or (ACount <= 0) then
+    Exit;
+
+  ACount := Min(ACount, FVirtualCount);
+  Dec(FVirtualCount, ACount);
+
+  { 북마크는 항목 번호다: 같은 항목을 가리키게 당기고, 빠진 항목의 것은 푼다 }
+  for var I := 0 to 9 do
+    if FBookmarks[I] >= 0 then
+      FBookmarks[I] := if FBookmarks[I] >= ACount then FBookmarks[I] - ACount else -1;
+
+  { 선택·스크롤은 화면 줄이다. 최신이 위면 오래된 줄은 아래 끝에서 빠지니 그대로고, 아니면 위에서 빠진 만큼 당긴다 }
+  if not FNewestFirst then
+  begin
+    if (FSelStart >= 0) or (FSelEnd >= 0) then
+    begin
+      var LFirst := Min(FSelStart, FSelEnd) - ACount;
+      var LLast := Max(FSelStart, FSelEnd) - ACount;
+      if LLast < 0 then
+      begin
+        FSelStart := -1;
+        FSelEnd := -1;
+      end
+      else
+      begin
+        var LForward := FSelStart <= FSelEnd;
+        LFirst := Max(0, LFirst);
+        FSelStart := if LForward then LFirst else LLast;
+        FSelEnd := if LForward then LLast else LFirst;
+      end;
+    end;
+
+    FSearchIndex := if FSearchIndex >= ACount then FSearchIndex - ACount else -1;
+    FTopIndex := Max(0, FTopIndex - ACount);
+  end;
+
+  if FSelStart >= FVirtualCount then
+    FSelStart := FVirtualCount - 1;
+  if FSelEnd >= FVirtualCount then
+    FSelEnd := FVirtualCount - 1;
+  if FSearchIndex >= FVirtualCount then
+    FSearchIndex := -1;
+
+  SetTopIndex(FTopIndex);
+  Invalidate;
+end;
+
+procedure TLogViewer.SetTagColumnChars(AValue: Integer);
+begin
+  AValue := Max(0, AValue);
+  if FTagColumnChars <> AValue then
+  begin
+    FTagColumnChars := AValue;
+    CalcMetrics;
+    Invalidate;
+  end;
+end;
+
+procedure TLogViewer.SetSourceColumnChars(AValue: Integer);
+begin
+  AValue := Max(0, AValue);
+  if FSourceColumnChars <> AValue then
+  begin
+    FSourceColumnChars := AValue;
+    CalcMetrics;
+    Invalidate;
+  end;
+end;
+
 function TLogViewer.MapIndex(AVisualIdx: Integer): Integer;
 begin
   // 호출자가 Lock을 관리함
   if FNewestFirst then
-    Result := FFilteredIndices.Count - 1 - AVisualIdx
+    Result := RowCount - 1 - AVisualIdx
   else
     Result := AVisualIdx;
 end;
@@ -2682,10 +3027,10 @@ begin
       begin
         FLock.Enter;
         try
-          if FFilteredIndices.Count > 0 then
+          if RowCount > 0 then
           begin
             FSelStart := 0;
-            FSelEnd := FFilteredIndices.Count - 1;
+            FSelEnd := RowCount - 1;
           end;
         finally
           FLock.Leave;
@@ -2733,9 +3078,9 @@ begin
         FLock.Enter;
         try
           ScrollToBottom;
-          if FFilteredIndices.Count > 0 then
+          if RowCount > 0 then
           begin
-            FSelStart := FFilteredIndices.Count - 1;
+            FSelStart := RowCount - 1;
             FSelEnd := FSelStart;
           end;
         finally
@@ -2768,14 +3113,14 @@ begin
     begin
       FLock.Enter;
       try
-        if FSelStart < FFilteredIndices.Count - 1 then
+        if FSelStart < RowCount - 1 then
         begin
           Inc(FSelStart);
           FSelEnd := FSelStart;
           if FSelStart >= FTopIndex + FVisibleCount then
             SetTopIndex(FSelStart - FVisibleCount + 1);
         end;
-        if FSelStart >= FFilteredIndices.Count - 1 then
+        if FSelStart >= RowCount - 1 then
           FAutoScroll := True;
       finally
         FLock.Leave;
@@ -2794,7 +3139,7 @@ begin
       SetTopIndex(FTopIndex + FVisibleCount);
       FLock.Enter;
       try
-        if FTopIndex >= FFilteredIndices.Count - FVisibleCount then
+        if FTopIndex >= RowCount - FVisibleCount then
           FAutoScroll := True;
       finally
         FLock.Leave;
@@ -2874,7 +3219,7 @@ begin
     // 트랙 빈 영역 클릭 → 해당 위치로 이동 후 드래그 모드
     FLock.Enter;
     try
-      LCount := FFilteredIndices.Count;
+      LCount := RowCount;
       LMaxIdx := LCount - FVisibleCount;
       if LMaxIdx > 0 then
       begin
@@ -2992,7 +3337,7 @@ begin
   begin
     FLock.Enter;
     try
-      LCount := FFilteredIndices.Count;
+      LCount := RowCount;
       LMaxIdx := LCount - FVisibleCount;
       if LMaxIdx > 0 then
       begin
@@ -3164,6 +3509,18 @@ begin
         LD.DrawVLine(LX - 1, 0, FHeaderHeight, LHdrLine);
       end;
 
+      if FShowSource then
+      begin
+        LD.DrawText(SLangDef('log.header.source', '출처'), LX + Sc(ColTextPad), LHdrY, LHdrFont);
+        if FShowHeaderFilters and (FSourceWidth > 0) then
+        begin
+          PaintHeaderFilterButton(LD, lcSource, LHdrFont);
+        end;
+
+        Inc(LX, FSourceWidth);
+        LD.DrawVLine(LX - 1, 0, FHeaderHeight, LHdrLine);
+      end;
+
       if FShowTag then
       begin
         LD.DrawText(SLangDef('log.header.tag', '태그'), LX + Sc(ColTextPad), LHdrY, LHdrFont);
@@ -3179,17 +3536,24 @@ begin
       LD.DrawText(SLangDef('log.header.message', '메시지'), LX + Sc(ColTextPad), LHdrY, LHdrFont);
     end;
 
-    if FFilteredIndices.Count = 0 then
+    if RowCount = 0 then
     begin
       PaintScrollBarD2D(LD);
       Exit;
+    end;
+
+    if FVirtualMode and Assigned(FOnPrepareRange) then
+    begin
+      var LFirstRow := MapIndex(FTopIndex);
+      var LLastRow := MapIndex(Min(RowCount - 1, FTopIndex + FVisibleCount));
+      FOnPrepareRange(Self, Min(LFirstRow, LLastRow), Max(LFirstRow, LLastRow));
     end;
 
     { 행 렌더링 }
     for I := 0 to FVisibleCount do
     begin
       LFilteredIdx := FTopIndex + I;
-      if LFilteredIdx >= FFilteredIndices.Count then
+      if LFilteredIdx >= RowCount then
         Break;
 
       LY := FHeaderHeight + I * FLineHeight;
@@ -3236,6 +3600,11 @@ begin
           LD.DrawVLine(LX + FLevelWidth - 1, FHeaderHeight, ClientHeight, LGridLineColor, 0.5);
           Inc(LX, FLevelWidth);
         end;
+        if FShowSource then
+        begin
+          LD.DrawVLine(LX + FSourceWidth - 1, FHeaderHeight, ClientHeight, LGridLineColor, 0.5);
+          Inc(LX, FSourceWidth);
+        end;
         if FShowTag then
           LD.DrawVLine(LX + FTagWidth - 1, FHeaderHeight, ClientHeight, LGridLineColor, 0.5);
       end;
@@ -3260,8 +3629,8 @@ var
   LDataIdx: Integer;
 begin
   LDataIdx := MapIndex(AFilteredIdx);
-  LEntryIdx := FFilteredIndices[LDataIdx];
-  LEntry := FEntries[LEntryIdx];
+  LEntryIdx := RowEntryIndex(LDataIdx);
+  LEntry := EntryAt(LEntryIdx);
   LLevelColor := LogLevelColor(LEntry.Level);
 
   if FSelStart <= FSelEnd then begin LSelMin := FSelStart; LSelMax := FSelEnd; end
@@ -3370,6 +3739,19 @@ begin
       LBadgeY + (LBadgeH - LBadgeTextH) div 2, $FFFFFF);
     AD2D.SetFont(Font.Name, Font.Size, False);
     Inc(LX, FLevelWidth);
+  end;
+
+  { 출처: 빈 줄도 칸만큼 민다(태그와 같다) }
+  if FShowSource then
+  begin
+    if LEntry.Source <> '' then
+    begin
+      AD2D.PushClip(TRectF.Create(LX, AY, LX + FSourceWidth - 1, AY + FLineHeight));
+      AD2D.DrawText(LEntry.Source, LX + Sc(ColTextPad), LTextY, LAccessoryFg);
+      AD2D.PopClip;
+    end;
+
+    Inc(LX, FSourceWidth);
   end;
 
   { 태그 }
@@ -3530,7 +3912,7 @@ var
 begin
   LSbLeft := ScrollBarLeft;
   LTrackH := ClientHeight;
-  LCount := FFilteredIndices.Count;
+  LCount := RowCount;
 
   var LTrackBg: TColor;
   ResolveStyleColor(ResolvedPartStyle('scrollbar', ssNormal).Bg, Theme('bg'), LTrackBg);
@@ -3540,7 +3922,7 @@ begin
     Exit;
 
   { 레벨 마커 }
-  if (LCount > 0) and (FScrollTrackLevels <> []) then
+  if (LCount > 0) and (FScrollTrackLevels <> []) and not FVirtualMode then
   begin
     { 주의: 같은 픽셀 줄에 같은 수준의 표시를 거듭 칠하지 않는다. 항목이 수십만이면 트랙 한 줄에 수백 개가 겹쳐,
       프레임마다 항목 수만큼 사각형을 칠하게 된다. }
@@ -3548,8 +3930,8 @@ begin
     var LLastLevel := -1;
     for I := 0 to LCount - 1 do
     begin
-      LIdx := FFilteredIndices[I];
-      LEntry := FEntries[LIdx];
+      LIdx := RowEntryIndex(I);
+      LEntry := EntryAt(LIdx);
 
       if LEntry.Level in FScrollTrackLevels then
       begin
@@ -3571,7 +3953,7 @@ begin
     begin
       if FBookmarks[I] < 0 then
         Continue;
-      LFilteredIdx := FFilteredIndices.IndexOf(FBookmarks[I]);
+      LFilteredIdx := RowOfEntryIndex(FBookmarks[I]);
       if LFilteredIdx < 0 then
         Continue;
       LY := MulDiv(LFilteredIdx, LTrackH, LCount);
@@ -3674,7 +4056,7 @@ begin
   { 화면의 줄 번호(선택·맨 위 줄)는 걸러진 목록 기준이다 — 잘려 나가는 줄 가운데 걸러진 목록에 있던 것이
     몇 개인지 세어 두었다가, 아래에서 그만큼 당긴다. }
   var LFilteredGone := 0;
-  while (LFilteredGone < FFilteredIndices.Count) and (FFilteredIndices[LFilteredGone] < LRemoveCount) do
+  while (LFilteredGone < RowCount) and (RowEntryIndex(LFilteredGone) < LRemoveCount) do
   begin
     Inc(LFilteredGone);
   end;
@@ -3702,8 +4084,11 @@ begin
   { 주의: 태그 열 폭의 기준값도 다시 잰다 — 늘리기만 하면 긴 태그를 가진 줄이 잘려 나간 뒤에도
     열이 영구히 넓은 채로 남는다. }
   FMaxTagLen := 0;
+  FMaxSourceLen := 0;
   for I := 0 to FEntries.Count - 1 do
   begin
+    if Length(FEntries[I].Source) > FMaxSourceLen then
+      FMaxSourceLen := Length(FEntries[I].Source);
     if Length(FEntries[I].Tag) > FMaxTagLen then
       FMaxTagLen := Length(FEntries[I].Tag);
   end;
@@ -3746,6 +4131,13 @@ var
   I: Integer;
 begin
   // 호출자가 이미 Lock을 잡고 있음
+  { 가상 모드: 거르는 것은 앱이다(OnFilterChanged 에서 VirtualReset) }
+  if FVirtualMode then
+  begin
+    FSearchIndex := -1;
+    Exit;
+  end;
+
   FFilteredIndices.Clear;
   for I := 0 to FEntries.Count - 1 do
   begin
@@ -3753,10 +4145,10 @@ begin
       FFilteredIndices.Add(I);
   end;
 
-  if FSelStart >= FFilteredIndices.Count then
-    FSelStart := FFilteredIndices.Count - 1;
-  if FSelEnd >= FFilteredIndices.Count then
-    FSelEnd := FFilteredIndices.Count - 1;
+  if FSelStart >= RowCount then
+    FSelStart := RowCount - 1;
+  if FSelEnd >= RowCount then
+    FSelEnd := RowCount - 1;
   FSearchIndex := -1;
 end;
 
@@ -3774,7 +4166,7 @@ begin
     FTopIndex := 0
   else
   begin
-    FTopIndex := FFilteredIndices.Count - FVisibleCount;
+    FTopIndex := RowCount - FVisibleCount;
     if FTopIndex < 0 then
       FTopIndex := 0;
   end;
@@ -3842,6 +4234,7 @@ procedure TLogViewer.ClearHeaderFilters;
 begin
   SetFilterLevels(AllLogLevels);
   FExcludedTags.Clear;
+  FExcludedSources.Clear;
 end;
 
 function TLogViewer.HeaderColumnRect(AColumn: TLogColumn): TRect;
@@ -3857,6 +4250,7 @@ begin
   LWidths[lcDate] := if FShowDate then FDateWidth else 0;
   LWidths[lcTimestamp] := if FShowTimestamp then FTimestampWidth else 0;
   LWidths[lcLevel] := if FShowLevel then FLevelWidth else 0;
+  LWidths[lcSource] := if FShowSource then FSourceWidth else 0;
   LWidths[lcTag] := if FShowTag then FTagWidth else 0;
   for var LColumn := lcDate to lcTag do
   begin
@@ -3880,6 +4274,7 @@ function TLogViewer.ColumnFiltered(AColumn: TLogColumn): Boolean;
 begin
   case AColumn of
     lcLevel: Result := FFilterLevels <> AllLogLevels;
+    lcSource: Result := FExcludedSources.Count > 0;
     lcTag: Result := FExcludedTags.Count > 0;
   else
     Result := False;
@@ -3889,6 +4284,12 @@ end;
 function TLogViewer.ColumnValues(AColumn: TLogColumn): TArray<string>;
 begin
   Result := nil;
+  if Assigned(FOnGetColumnValues) and (AColumn in [lcSource, lcTag]) then
+  begin
+    FOnGetColumnValues(Self, AColumn, Result);
+    Exit;
+  end;
+
   case AColumn of
     lcLevel:
       for var LLevel := Low(TLogLevel) to High(TLogLevel) do
@@ -3898,7 +4299,7 @@ begin
           Result := Result + [LLevel.ToString];
         end;
       end;
-    lcTag:
+    lcSource, lcTag:
       begin
         var LTags := TStringList.Create;
         try
@@ -3909,7 +4310,7 @@ begin
           try
             for var I := 0 to FEntries.Count - 1 do
             begin
-              LTags.Add(FEntries[I].Tag);
+              LTags.Add(if AColumn = lcSource then FEntries[I].Source else FEntries[I].Tag);
             end;
           finally
             FLock.Leave;
@@ -4041,7 +4442,7 @@ begin
         FOnHeaderClick(Self, LColumn, LRect);
       end;
 
-      if FShowHeaderFilters and (LColumn in [lcLevel, lcTag]) then
+      if FShowHeaderFilters and (LColumn in [lcLevel, lcSource, lcTag]) then
       begin
         ShowHeaderFilter(LColumn);
       end;
@@ -4054,7 +4455,7 @@ end;
 procedure TLogViewer.ShowHeaderFilter(AColumn: TLogColumn);
 begin
   var LRect := HeaderColumnRect(AColumn);
-  if LRect.IsEmpty or not (AColumn in [lcLevel, lcTag]) then
+  if LRect.IsEmpty or not (AColumn in [lcLevel, lcSource, lcTag]) then
   begin
     Exit;
   end;
@@ -4069,7 +4470,8 @@ begin
     begin
       if LValue = '' then
       begin
-        LList.Items.Add(SLangDef('log.filter.notag', '(태그 없음)'));
+        LList.Items.Add(if AColumn = lcSource then SLangDef('log.filter.nosource', '(출처 없음)')
+          else SLangDef('log.filter.notag', '(태그 없음)'));
       end
       else
       begin
@@ -4083,6 +4485,7 @@ begin
       for var I := 0 to High(FHeaderFilterValues) do
       begin
         var LOn := if AColumn = lcLevel then TLogLevel(I) in FFilterLevels
+          else if AColumn = lcSource then FExcludedSources.IndexOf(FHeaderFilterValues[I]) < 0
           else FExcludedTags.IndexOf(FHeaderFilterValues[I]) < 0;
         LList.Checked[I + 1] := LOn;
         LAll := LAll and LOn;
@@ -4163,27 +4566,28 @@ begin
   end
   else
   begin
-    { 제외 목록: 목록에 없는(지금 들어 있지 않은) 태그의 제외는 그대로 둔다 }
-    FExcludedTags.BeginUpdate;
+    { 제외 목록: 목록에 없는(지금 들어 있지 않은) 태그·출처의 제외는 그대로 둔다 }
+    var LExcluded := if FHeaderFilterColumn = lcSource then FExcludedSources else FExcludedTags;
+    LExcluded.BeginUpdate;
     try
       for var I := 0 to High(FHeaderFilterValues) do
       begin
-        var LAt := FExcludedTags.IndexOf(FHeaderFilterValues[I]);
+        var LAt := LExcluded.IndexOf(FHeaderFilterValues[I]);
         if LList.Checked[I + 1] then
         begin
           if LAt >= 0 then
           begin
-            FExcludedTags.Delete(LAt);
+            LExcluded.Delete(LAt);
           end;
         end
         else
         if LAt < 0 then
         begin
-          FExcludedTags.Add(FHeaderFilterValues[I]);
+          LExcluded.Add(FHeaderFilterValues[I]);
         end;
       end;
     finally
-      FExcludedTags.EndUpdate;
+      LExcluded.EndUpdate;
     end;
   end;
 end;
@@ -4300,6 +4704,16 @@ begin
   end;
 end;
 
+procedure TLogViewer.SetShowSource(AValue: Boolean);
+begin
+  if FShowSource <> AValue then
+  begin
+    FShowSource := AValue;
+    CalcMetrics;
+    Invalidate;
+  end;
+end;
+
 procedure TLogViewer.SetShowTag(AValue: Boolean);
 begin
   if FShowTag <> AValue then
@@ -4335,7 +4749,7 @@ var
   I, LFrom, LTo, LFoundIdx: Integer;
 begin
   // 호출자가 Lock을 잡고 있음
-  if (AFilteredIdx < 0) or (AFilteredIdx >= FFilteredIndices.Count) then
+  if (AFilteredIdx < 0) or (AFilteredIdx >= RowCount) then
   begin
     ScrollHintHide;
     Exit;
@@ -4344,13 +4758,13 @@ begin
   // 현재 뷰포트 범위 내에서 특이 레벨 항목 검색
   LFrom := AFilteredIdx;
   LTo := AFilteredIdx + FVisibleCount;
-  if LTo >= FFilteredIndices.Count then
-    LTo := FFilteredIndices.Count - 1;
+  if LTo >= RowCount then
+    LTo := RowCount - 1;
 
   LFoundIdx := -1;
   for I := LFrom to LTo do
   begin
-    if FEntries[FFilteredIndices[I]].Level in FScrollTrackLevels then
+    if RowEntry(I).Level in FScrollTrackLevels then
     begin
       LFoundIdx := I;
       Break;
@@ -4363,7 +4777,7 @@ begin
     Exit;
   end;
 
-  LEntry := FEntries[FFilteredIndices[LFoundIdx]];
+  LEntry := RowEntry(LFoundIdx);
 
   if FScrollHintWnd = nil then
     FScrollHintWnd := TLogViewerHintWindow.Create(Self);
@@ -4440,7 +4854,7 @@ procedure TLogViewer.SetTopIndex(AValue: Integer);
 var
   LMax: Integer;
 begin
-  LMax := FFilteredIndices.Count - FVisibleCount;
+  LMax := RowCount - FVisibleCount;
   if LMax < 0 then
     LMax := 0;
   if AValue > LMax then
@@ -4477,7 +4891,7 @@ function TLogViewer.ScrollBarThumbRect: TRect;
 var
   LTrackH, LThumbH, LThumbY, LCount, LMaxIdx: Integer;
 begin
-  LCount := FFilteredIndices.Count;
+  LCount := RowCount;
   LTrackH := ClientHeight;
 
   if (LCount <= FVisibleCount) or (LTrackH < MulDiv(ScrollThumbMinH, CurrentPPI, 96)) then
@@ -4535,19 +4949,19 @@ function TLogViewer.UIAValue: string;
 begin
   Result := '';
 
-  if FFilteredIndices.Count = 0 then
+  if RowCount = 0 then
   begin
     Exit;
   end;
 
   var LFirst := Max(0, FTopIndex);
-  var LLast := Min(FFilteredIndices.Count - 1, FTopIndex + FVisibleCount);
+  var LLast := Min(RowCount - 1, FTopIndex + FVisibleCount);
 
   var LSB := TStringBuilder.Create;
   try
     for var I := LFirst to LLast do
     begin
-      LSB.AppendLine(FormatEntry(FEntries[FFilteredIndices[MapIndex(I)]]));
+      LSB.AppendLine(FormatEntry(RowEntry(MapIndex(I))));
     end;
 
     Result := LSB.ToString;

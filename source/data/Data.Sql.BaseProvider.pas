@@ -219,6 +219,7 @@ implementation
 uses
   System.Json,
   System.Log,
+  Data.DB,
   Data.Sql.QueryResult;
 {$ENDREGION}
 
@@ -486,8 +487,14 @@ begin
   if (FDatabase = nil) or not DatabaseConnected then
     Exit;
 
-  Result := FConnection.QueryInt(
-    'SELECT COUNT(*) FROM ' + FDialect.QuoteIdentifier(ATable));
+  { 셀 수 없는 표(권한, 사라진 표)는 모름(-1)이다: QueryInt 는 실패를 알린다 }
+  try
+    Result := FConnection.QueryInt(
+      'SELECT COUNT(*) FROM ' + FDialect.QuoteIdentifier(ATable));
+  except
+    on EDatabaseError do
+      Result := -1;
+  end;
 end;
 
 function TBaseProvider.BuildDistinctSql(const ATable, AColumn: string; ASampleRows: Integer): string;

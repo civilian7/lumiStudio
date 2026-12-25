@@ -48,6 +48,10 @@ type
     ///   SAVEPOINT 표준 식별자는 dialect 별 예약어 회피를 위해 그대로 노출.
     /// </summary>
     class function QuoteSavepointName(const AName: string): string; static;
+    /// <summary>값 하나를 묻는 문(QueryInt)이 실패했음을 알립니다.</summary>
+    /// <remarks>전에는 0 을 돌려줘, 표가 없거나 문법이 틀려도 <c>count(*)</c> 가 0 으로 보였습니다.</remarks>
+    /// <exception cref="EDatabaseError">항상.</exception>
+    class procedure QueryFailed(const AMessage, ASQL: string); static;
     /// <summary>
     ///   SQL 본문이 DDL(스키마 변경) 인지 판정. 주석/문자열 리터럴 스킵 후
     ///   첫 토큰이 CREATE/DROP/ALTER/RENAME/TRUNCATE 면 True.
@@ -145,10 +149,16 @@ implementation
 {$REGION 'uses'}
 uses
   System.Utils,
+  Data.DB,
   Data.Sql.BlobLazy;
 {$ENDREGION}
 
 {$REGION 'TConnectionCommon'}
+class procedure TConnectionCommon.QueryFailed(const AMessage, ASQL: string);
+begin
+  raise EDatabaseError.Create(AMessage + ' (' + ASQL + ')');
+end;
+
 class function TConnectionCommon.QueryMultiResult(const AConn: IDatabaseConnection; const ASQL: string): TArray<TQueryResult>;
 begin
   var LResults := TList<TQueryResult>.Create;

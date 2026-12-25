@@ -46,6 +46,11 @@ type
     ///   내용으로 판단한다. 로그 뷰어는 이 값으로 상세 창의 뷰어(문법 강조·헥스)를 고른다.
     /// </summary>
     DetailType: string;
+    /// <summary>
+    ///   어디서 온 로그인지(프로그램, 파일 이름). 로그를 남길 때는 비어 있고, 여러 곳의 로그를 모으는 쪽(로그 뷰어
+    ///   앱)이 채웁니다. 로그 뷰어의 출처 열이 보여 줍니다. 파일에는 쓰지 않습니다.
+    /// </summary>
+    Source: string;
   end;
 
   TLogEntryEvent = procedure(const AEntry: TLogEntry) of object;

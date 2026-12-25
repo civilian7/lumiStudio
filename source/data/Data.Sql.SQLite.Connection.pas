@@ -467,10 +467,16 @@ begin
     Exit;
   end;
 
-  if LumiSqlite_PreparePrimary(LDb, PWideChar(ASQL), LStmt, nil) = LumiSqlite_OK then
+  if LumiSqlite_PreparePrimary(LDb, PWideChar(ASQL), LStmt, nil) <> LumiSqlite_OK then
+    TConnectionCommon.QueryFailed(LumiSqlite_GetErrorMessage(LDb), ASQL);
+
   try
-    if LumiSqlite_Step(LStmt) = LumiSqlite_ROW then
-      Result := LumiSqlite_ColumnInt64(LStmt, 0);
+    var LStep := LumiSqlite_Step(LStmt);
+    if LStep = LumiSqlite_ROW then
+      Result := LumiSqlite_ColumnInt64(LStmt, 0)
+    else
+    if LStep <> LumiSqlite_DONE then
+      TConnectionCommon.QueryFailed(LumiSqlite_GetErrorMessage(LDb), ASQL);
   finally
     LumiSqlite_Finalize(LStmt);
   end;

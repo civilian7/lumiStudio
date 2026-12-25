@@ -475,10 +475,16 @@ var
 begin
   Result := 0;
 
-  if LumiOracle_Prepare(FDatabase.Handle, PWideChar(ASQL), LStmt) = LumiOracle_OK then
+  if LumiOracle_Prepare(FDatabase.Handle, PWideChar(ASQL), LStmt) <> LumiOracle_OK then
+    TConnectionCommon.QueryFailed(LumiOracle_GetErrorMessage(FDatabase.Handle), ASQL);
+
   try
-    if LumiOracle_Step(LStmt) = LumiOracle_ROW then
-      Result := LumiOracle_ColumnInt64(LStmt, 0);
+    var LStep := LumiOracle_Step(LStmt);
+    if LStep = LumiOracle_ROW then
+      Result := LumiOracle_ColumnInt64(LStmt, 0)
+    else
+    if LStep <> LumiOracle_DONE then
+      TConnectionCommon.QueryFailed(LumiOracle_GetErrorMessage(FDatabase.Handle), ASQL);
   finally
     LumiOracle_Finalize(LStmt);
   end;

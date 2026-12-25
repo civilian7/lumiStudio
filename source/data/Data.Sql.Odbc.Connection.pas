@@ -330,10 +330,16 @@ begin
 
   CloseCursor; { 스트리밍 커서 열려 있으면 먼저 닫음 — 연결 사용 중 오류 방지 }
 
-  if LumiOdbc_Prepare(FDatabase.Handle, PWideChar(ASQL), LStmt) = LumiOdbc_OK then
+  if LumiOdbc_Prepare(FDatabase.Handle, PWideChar(ASQL), LStmt) <> LumiOdbc_OK then
+    TConnectionCommon.QueryFailed(LumiOdbc_GetErrorMessage(FDatabase.Handle), ASQL);
+
   try
-    if LumiOdbc_Step(LStmt) = LumiOdbc_ROW then
-      Result := LumiOdbc_ColumnInt64(LStmt, 0);
+    var LStep := LumiOdbc_Step(LStmt);
+    if LStep = LumiOdbc_ROW then
+      Result := LumiOdbc_ColumnInt64(LStmt, 0)
+    else
+    if LStep <> LumiOdbc_DONE then
+      TConnectionCommon.QueryFailed(LumiOdbc_GetErrorMessage(FDatabase.Handle), ASQL);
   finally
     LumiOdbc_Finalize(LStmt);
   end;

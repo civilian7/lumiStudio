@@ -514,6 +514,9 @@ begin
   LJson.S['time'] := DateToISO8601(AEntry.Timestamp, False);
   LJson.I['level'] := Ord(AEntry.Level);
   LJson.S['tag'] := AEntry.Tag;
+  { 받는 쪽이 채우는 값이라 보통 비어 있다: 있을 때만 싣는다(없어도 읽힌다) }
+  if AEntry.Source <> '' then
+    LJson.S['source'] := AEntry.Source;
   LJson.S['text'] := AEntry.Text;
   if AEntry.Detail <> '' then
   begin

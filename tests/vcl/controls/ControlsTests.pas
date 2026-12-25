@@ -100,6 +100,9 @@ type
   TControlsTests = class(TTestCase)
   private
     procedure FilterChangedCounted(ASender: TObject);
+    procedure VirtualEntryAsked(ASender: TObject; AIndex: Integer; var AEntry: TLogEntry);
+    procedure VirtualRangeTold(ASender: TObject; AFirst, ALast: Integer);
+    procedure VirtualValuesAsked(ASender: TObject; AColumn: TLogColumn; var AValues: TArray<string>);
     procedure ColumnResizedCounted(ASender: TObject; AColumn: TLogColumn);
   private
     FRuns: Integer;
@@ -146,6 +149,10 @@ type
     procedure Splitter_CursorFollowsItsSide;
     procedure Dock_HostsOfOneGroupKeepTheirPanels;
     procedure LogViewer_ColumnsAreSizedAtTheHeader;
+    { where an entry came from (a program, a file): its own column between the level and the tag, with its filter }
+    procedure LogViewer_SourceColumn;
+    { the viewer holds no entries: it is told how many there are and asks for the lines it shows }
+    procedure LogViewer_VirtualMode;
     procedure PageControl_TabTakesThePagesColor;
     procedure Control_HearsWhenItsParentHides;
     procedure Grid_FooterShowsTheApplicationsText;
@@ -1779,6 +1786,163 @@ type
 var
   ColumnResizes: Integer;
 
+var
+  FilterChanges: Integer;
+  VirtualAsked: Integer;
+  VirtualFirst, VirtualLast: Integer;
+  VirtualBase: Integer;
+
+procedure TControlsTests.VirtualEntryAsked(ASender: TObject; AIndex: Integer; var AEntry: TLogEntry);
+begin
+  Inc(VirtualAsked);
+  AEntry.Timestamp := EncodeDate(2026, 12, 25) + AIndex / 86400;
+  AEntry.Level := if (AIndex + VirtualBase) mod 10 = 0 then llError else llInfo;
+  AEntry.Tag := 'tag' + IntToStr((AIndex + VirtualBase) mod 3);
+  AEntry.Text := 'line ' + IntToStr(AIndex + VirtualBase);
+end;
+
+procedure TControlsTests.VirtualRangeTold(ASender: TObject; AFirst, ALast: Integer);
+begin
+  VirtualFirst := AFirst;
+  VirtualLast := ALast;
+end;
+
+procedure TControlsTests.VirtualValuesAsked(ASender: TObject; AColumn: TLogColumn; var AValues: TArray<string>);
+begin
+  AValues := ['tag0', 'tag1', 'tag2'];
+end;
+
+procedure TControlsTests.LogViewer_VirtualMode;
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    Host.SetBounds(0, 0, 720, 300);
+    var Viewer := TLogViewerMouse.Create(Host);
+    Viewer.Parent := Host;
+    Viewer.Align := alClient;
+    Viewer.Visibility.ShowLevel := True;
+    Viewer.Visibility.ShowTag := True;
+    Viewer.NewestFirst := False;
+    Viewer.AutoScroll := False;
+    Viewer.VirtualMode := True;
+    Viewer.OnGetEntry := VirtualEntryAsked;
+    Viewer.OnPrepareRange := VirtualRangeTold;
+    Viewer.OnGetColumnValues := VirtualValuesAsked;
+    VirtualBase := 0;
+    VirtualAsked := 0;
+    VirtualFirst := -1;
+    Viewer.VirtualCount := 200000;
+    Host.Show;
+    Application.ProcessMessages;
+    Viewer.Repaint;
+
+    AssertEquals(200000, Viewer.FilteredCount);
+    AssertEquals(200000, Viewer.EntryCount);
+    AssertTrue('only the lines shown are asked for: ' + IntToStr(VirtualAsked), (VirtualAsked > 0) and (VirtualAsked < 400));
+    AssertEquals('the range is told before', 0, VirtualFirst);
+    AssertTrue('to the last line shown', (VirtualLast > 3) and (VirtualLast < 60));
+    AssertEquals('line 0', Viewer.GetEntry(0).Text);
+    AssertFalse('the tag column has a width without entries', Viewer.HeaderColumnRect(lcTag).IsEmpty);
+    AssertEquals('the application gives the header filter''s values', 3, Length(Viewer.ColumnValues(lcTag)));
+
+    Viewer.Log('ignored');
+    AssertEquals('Log is not taken', 200000, Viewer.FilteredCount);
+
+    AssertTrue('found by asking', Viewer.FindNext('line 150'));
+    AssertEquals(150, Viewer.SelectedStart);
+    Viewer.ToggleBookmark(1);
+
+    Viewer.TopIndex := 100000;
+    Viewer.Invalidate;
+    Application.ProcessMessages;
+    AssertEquals(100000, VirtualFirst);
+
+    { 100 of the oldest lines go: the same lines stay selected, shown and marked }
+    VirtualBase := 100;
+    Viewer.VirtualRemoved(100);
+    AssertEquals(199900, Viewer.VirtualCount);
+    AssertEquals(50, Viewer.SelectedStart);
+    AssertEquals('line 150', Viewer.GetEntry(Viewer.SelectedStart).Text);
+    AssertEquals(99900, Viewer.TopIndex);
+    AssertTrue('the bookmark follows its line', Viewer.GotoBookmark(1));
+    AssertEquals(50, Viewer.SelectedStart);
+
+    { newest first: the control turns the order, the application does not know }
+    Viewer.NewestFirst := True;
+    Viewer.TopIndex := 0;
+    AssertEquals('line 199999', Viewer.GetEntry(0).Text);
+    Viewer.SelectEntry(5);
+    Viewer.VirtualCount := Viewer.VirtualCount + 10;
+    AssertEquals('ten more at the newest end: the same line stays selected', 15, Viewer.SelectedStart);
+    AssertEquals('line 199994', Viewer.GetEntry(Viewer.SelectedStart).Text);
+
+    { the filter is the application's: the control keeps the choice and tells }
+    FilterChanges := 0;
+    Viewer.OnFilterChanged := FilterChangedCounted;
+    Viewer.Filter.ExcludedTags.Add('tag1');
+    AssertEquals(1, FilterChanges);
+    AssertEquals('nothing is filtered by the control', 199910, Viewer.FilteredCount);
+    Viewer.VirtualReset(42);
+    AssertEquals(42, Viewer.FilteredCount);
+    AssertEquals(-1, Viewer.SelectedStart);
+
+    Viewer.SelectEntry(0);
+    Viewer.CopySelected;
+    Host.SaveScreenshot(TPath.Combine(ExtractFilePath(ParamStr(0)), 'logvirtual.bmp'));
+  finally
+    Host.Free;
+  end;
+end;
+
+procedure TControlsTests.LogViewer_SourceColumn;
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    Host.SetBounds(0, 0, 720, 260);
+    var Viewer := TLogViewerMouse.Create(Host);
+    Viewer.Parent := Host;
+    Viewer.Align := alClient;
+    Viewer.Visibility.ShowLevel := True;
+    Viewer.Visibility.ShowTag := True;
+    var Entry := Default(TLogEntry);
+    Entry.Timestamp := Now;
+    Entry.Level := llInfo;
+    Entry.Tag := 'db';
+    Entry.Text := 'from the shop';
+    Entry.Source := 'shop (4120)';
+    Viewer.Log(Entry);
+    Entry.Text := 'from the server';
+    Entry.Source := 'server (88)';
+    Viewer.Log(Entry);
+    Viewer.Log('no source', llInfo, 'db');
+    Host.Show;
+    Application.ProcessMessages;
+
+    AssertTrue('no source column until asked', Viewer.HeaderColumnRect(lcSource).IsEmpty);
+    Viewer.Visibility.ShowSource := True;
+    var Source := Viewer.HeaderColumnRect(lcSource);
+    AssertFalse('the column is there', Source.IsEmpty);
+    AssertEquals('after the level', Viewer.HeaderColumnRect(lcLevel).Right, Source.Left);
+    AssertEquals('before the tag', Source.Right, Viewer.HeaderColumnRect(lcTag).Left);
+
+    AssertEquals(3, Viewer.FilteredCount);
+    Viewer.Filter.ExcludedSources.Add('server (88)');
+    AssertEquals('one source hidden, the tag filter untouched', 2, Viewer.FilteredCount);
+    Viewer.Filter.ExcludedSources.Add('');
+    AssertEquals('the entries without a source too', 1, Viewer.FilteredCount);
+    Viewer.ClearHeaderFilters;
+    AssertEquals(3, Viewer.FilteredCount);
+
+    var Measured := Viewer.HeaderColumnRect(lcSource).Width;
+    Viewer.ColumnWidth[lcSource] := 200;
+    AssertEquals(200, Viewer.ColumnWidth[lcSource]);
+    AssertTrue('the width is the application''s', Viewer.HeaderColumnRect(lcSource).Width > Measured);
+    Host.SaveScreenshot(TPath.Combine(ExtractFilePath(ParamStr(0)), 'logsource.bmp'));
+  finally
+    Host.Free;
+  end;
+end;
+
 { the date in a column of its own, and a column's width by dragging the edge of its header }
 procedure TControlsTests.LogViewer_ColumnsAreSizedAtTheHeader;
 begin
@@ -1943,8 +2107,6 @@ begin
   end;
 end;
 
-var
-  FilterChanges: Integer;
 
 procedure TControlsTests.ColumnResizedCounted(ASender: TObject; AColumn: TLogColumn);
 begin

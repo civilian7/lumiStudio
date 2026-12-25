@@ -382,12 +382,16 @@ begin
     { 무음 실패 방지 — prepare 실패를 0 반환과 구분 못 하므로 최소한 경고 로깅. }
     TLog.Instance.Warn(Format('QueryInt prepare 실패: %s (%s)',
       [string(LumiMysql_GetErrorMessage(FDatabase.Handle)), ASQL]), 'DB');
-    Exit;
+    TConnectionCommon.QueryFailed(LumiMysql_GetErrorMessage(FDatabase.Handle), ASQL);
   end;
 
   try
-    if LumiMysql_Step(LStmt) = LumiMysql_ROW then
-      Result := LumiMysql_ColumnInt64(LStmt, 0);
+    var LStep := LumiMysql_Step(LStmt);
+    if LStep = LumiMysql_ROW then
+      Result := LumiMysql_ColumnInt64(LStmt, 0)
+    else
+    if LStep <> LumiMysql_DONE then
+      TConnectionCommon.QueryFailed(LumiMysql_GetErrorMessage(FDatabase.Handle), ASQL);
   finally
     LumiMysql_Finalize(LStmt);
   end;

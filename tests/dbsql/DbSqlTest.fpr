@@ -185,6 +185,19 @@ begin
     LQuery.SQL.Text := 'INSERT INTO attachment VALUES (4, NULL)';
     LQuery.ExecSQL;
 
+    { one value asked for: a statement that fails says so (it gave 0, as an empty table) }
+    var LConnection := LDatabase.Connection;
+    Check(LConnection.QueryInt('SELECT COUNT(*) FROM attachment') = 4, 'query int: the count');
+    var LRaised := False;
+    try
+      LConnection.QueryInt('SELECT COUNT(*) FROM no_such_table');
+    except
+      on EDatabaseError do
+        LRaised := True;
+    end;
+    Check(LRaised, 'query int: a failing statement raises');
+    LConnection := nil;
+
     for var LAll in [True, False] do
     begin
       var LHow := if LAll then ' (all rows)' else ' (row by row)';

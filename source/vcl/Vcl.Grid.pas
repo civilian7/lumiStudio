@@ -20323,8 +20323,8 @@ begin
   LTop := DataBottom;
   LBot := LTop + Sc96(FFooterHeight);
 
+  { 띠 위에 선을 긋지 않는다: 칸이 제 자리를 다시 채워, 열이 끝난 오른쪽 빈 곳에만 선이 남았다 }
   LD.FillRect(Rect(0, LTop, LDR, LBot), FColors.HeaderBg);
-  LD.DrawHLine(0, LDR, LTop, FColors.HeaderLine);
 
   var LIndOfs := IndicatorOffset;
   var LFixedW := FixedColsWidth;
