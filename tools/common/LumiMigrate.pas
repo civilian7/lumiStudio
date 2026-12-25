@@ -118,6 +118,10 @@ type
     function Resolve(const AClass: string): TCounterpart;
     { False: a class whose source is read, and neither it nor one it comes from there has the property. It is Delphi's }
     function MayHave(const AClass, AProperty: string): Boolean;
+    { it, or one it comes from by the sources, declares the property: more than showing its ancestor's }
+    function DeclaresItself(const AClass, AProperty: string): Boolean;
+    { the class a library's comes from in the end, by the sources }
+    function RootOf(const AClass: string): string;
     { what is to be done with a property of a class with these ancestors; False: no rule. ARule nil and ADropped: left out }
     function RuleOf(const AChain: TArray<string>; const AName: string; out ARule: TJsonObject; out ADropped: Boolean): Boolean;
     { AText has not been said yet; it has now }
@@ -141,6 +145,8 @@ type
     Base: string;
     { the components' classes in the form file, '' for one that is not there, and Delphi's }
     Fields, Classes: TDictionary<string, string>;
+    { components without a name in the .dfm: 'Name: Class;' with the one the form gives them }
+    Added: TStringList;
     { a menu's items by their names, and the menu each is in }
     Items: TDictionary<string, string>;
     { those with a Style }
@@ -679,6 +685,35 @@ begin
     Current := Declared;
   end;
   Result := False;
+end;
+
+function TMigrateRules.DeclaresItself(const AClass, AProperty: string): Boolean;
+begin
+  Result := False;
+  if not Assigned(FDeclared) then
+    Exit;
+  var Name := AClass;
+  for var Depth := 0 to 30 do
+  begin
+    if FDeclared.ContainsKey(LowerCase(Name + '.' + AProperty)) then
+      Exit(True);
+    var Above: string;
+    if not FDeclared.TryGetValue(LowerCase(Name), Above) then
+      Break;
+    Name := Above;
+  end;
+end;
+
+function TMigrateRules.RootOf(const AClass: string): string;
+begin
+  Result := AClass;
+  for var Depth := 0 to 30 do
+  begin
+    var Above: string;
+    if not Assigned(FDeclared) or not FDeclared.TryGetValue(LowerCase(Result), Above) or (Above = '') then
+      Break;
+    Result := Above;
+  end;
 end;
 
 function TMigrateRules.MayHave(const AClass, AProperty: string): Boolean;
@@ -1570,6 +1605,9 @@ begin
         Text := Defaults.S[Name];
       if (Text = '') or Assigned(AObject.Find(Name)) then
         Continue;
+      { a class that is only like this one }
+      if not SameText(FResolver.RootOf(AObject.TypeName), ClassName_) and not FResolver.MayHave(AObject.TypeName, Name) then
+        Continue;
       var Number: Integer;
       AObject.Properties.Add(TDfmProperty.Create(Name,
         TDfmValue.Create(if TryStrToInt(Text, Number) then dvNumber else dvName, Text), AObject.Line));
@@ -1636,9 +1674,21 @@ begin
     end;
 
     var First := Name.Split(['.'])[0];
+    { a library's class with a source that is only like the platform's: Delphi's base shows nothing by itself but a place }
+    var IsOnlyLike := FOwn and not AIsRoot and not Assigned(FAdapter) and not IsIn(FResolver.RootOf(DelphiClass), FChain);
+    if IsOnlyLike and not FResolver.MayHave(DelphiClass, First) and
+      not IsIn(First, ['Name', 'Tag', 'Left', 'Top', 'Width', 'Height', 'Cursor', 'Hint', 'HelpContext', 'Font', 'Color', 'Style']) then
+    begin
+      if Told.IndexOf(First) < 0 then
+        Note(mgTodo, Item.Line, DelphiClass + '.' + First, 'the property is not one ' + DelphiClass + ' has here');
+      Told.Add(First);
+      Continue;
+    end;
     var RuleClass := '';
     var RuleName := '';
-    if not FindRule(Name, RuleClass, RuleName) then
+    { what such a class declares itself keeps its name and its values }
+    if IsOnlyLike and FResolver.DeclaresItself(DelphiClass, First) then
+    else if not FindRule(Name, RuleClass, RuleName) then
       { "*" is for what the class does not have }
       for var Key in [Name, First] do
         if (RuleClass = '') and HasRule('*', Key) and ((PathOf(ASchema, Name) = nil) or (FRules.O['props'].O['*'].Types[Key] = jdtObject)) and
@@ -1694,6 +1744,18 @@ begin
           Note(mgTodo, Item.Line, DelphiClass + '.' + RuleName, Rule.S['report']);
         Told.Add(RuleName);
         Continue;
+      end;
+      { an event that hands over more than Delphi's: with the handler as it is the form would not load }
+      if (Rule.I['params'] > 0) and (Item.Value.Kind = dvName) then
+      begin
+        var Found: Boolean;
+        var Parameters := ParametersOf(UnitText, Item.Value.Text, Found);
+        var Count := if Trim(Parameters) = '' then 0 else Length(Parameters.Split([';', ',']));
+        if Found and (Count <> Rule.I['params']) then
+        begin
+          Note(mgTodo, Item.Line, DelphiClass + '.' + RuleName, 'left out: ' + Rule.S['to'] + ' takes ' + Item.Value.Text + ' when ' + Rule.S['check']);
+          Continue;
+        end;
       end;
       if Rule.S['check'] <> '' then
         Note(mgCheck, Item.Line, DelphiClass + '.' + RuleName, Rule.S['check']);
@@ -1780,6 +1842,12 @@ begin
         end
         else if FResolver.First(DelphiClass + '.' + First) then
           Note(mgCheck, Item.Line, Subject, 'a property of the project''s ' + DelphiClass + ', kept: its unit has to have it');
+        { what a component wrote and read by itself (DefineProperties): no property }
+        if (Item.Value.Kind = dvList) and not Assigned(FAdapter) and not Name.EndsWith('.Strings') then
+        begin
+          Note(mgTodo, Item.Line, DelphiClass + '.' + Name, 'a list the component reads by itself: no property');
+          Continue;
+        end;
         if (Item.Value.Kind = dvBinary) and Assigned(FAdapter) then
         begin
           var AsPicture := autofree JsonObjectOf(['kind', 'picture']);
@@ -1795,8 +1863,12 @@ begin
         end;
         Text := PlainValue(AObject.Name, Written, Item.Value, AIndent);
         var Number: Integer;
-        if (Item.Value.Kind = dvName) and (NumberNamed(Item.Value.Text, Colors, Number) or NumberNamed(Item.Value.Text, Cursors, Number)) then
-          Text := IntToStr(Number);
+        if (Item.Value.Kind = dvName) and (NumberNamed(Item.Value.Text, Colors, Number) or NumberNamed(Item.Value.Text, Cursors, Number) or
+          NumberNamed(Item.Value.Text, Charsets, Number)) then
+          Text := IntToStr(Number)
+        { a Char is its number }
+        else if (Item.Value.Kind = dvText) and Name.EndsWith('PasswordChar') and (Length(Item.Value.Text) = 1) then
+          Text := IntToStr(Ord(Item.Value.Text[1]));
       end
       else if Entry = nil then
       begin
@@ -1968,6 +2040,7 @@ end;
 procedure TFormMigration.WriteObject(AObject: TDfmObject; AIndent: Integer);
 begin
   var Name := AObject.Name;
+  var IsNamed := Name <> '';
   if Name = '' then
   begin
     { no name in the .dfm: the form file wants one }
@@ -2017,6 +2090,8 @@ begin
   end;
   if Assigned(Facts) then
     Facts.Fields.AddOrSetValue(LowerCase(Name), Canonical);
+  if Assigned(Facts) and not IsNamed then
+    Facts.Added.Add(Name + ': ' + Canonical + ';');
   FChain := Found.Chain;
   FOwn := Found.Own;
   FAdapter := nil;
@@ -2044,6 +2119,7 @@ begin
   Fields := TDictionary<string, string>.Create;
   Classes := TDictionary<string, string>.Create;
   Items := TDictionary<string, string>.Create;
+  Added := TStringList.Create;
   Styled := TDictionary<string, Boolean>.Create;
 end;
 
@@ -2052,6 +2128,7 @@ begin
   Fields.Free;
   Classes.Free;
   Items.Free;
+  Added.Free;
   Styled.Free;
   inherited;
 end;

@@ -835,7 +835,12 @@ begin
     Exit;
   Inc(At, 3);
   if FTokens[At].IsWord('(') then
+  begin
     At := Matching(At) + 1;
+    { the form's file has named what had no name }
+    if FFacts.Added.Count > 0 then
+      Edit(At - 1, At - 1, ')'#10'    { migrate: components without a name in the form }'#10'    ' + string.Join(#10'    ', FFacts.Added.ToStringArray));
+  end;
   while (At < High(FTokens) - 1) and not FTokens[At].IsWord('end') do
   begin
     if Among(FTokens[At].Text, ['private', 'protected', 'public', 'published', 'strict']) then

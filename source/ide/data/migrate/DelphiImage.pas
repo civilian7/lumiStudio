@@ -8,7 +8,7 @@ interface
 
 uses
   Winapi.Windows, System.Classes, System.SysUtils, System.Types, System.UITypes, Vcl.Graphics, Vcl.Base.Graphics,
-  Vcl.Base.Controls, Vcl.Base.StdCtrls;
+  Vcl.WinControls, Vcl.Base.Controls, Vcl.Base.StdCtrls;
 
 type
   TDelphiImage = class(Vcl.Base.StdCtrls.TImage)
@@ -19,6 +19,11 @@ type
     FIsStale: Boolean;
     { the platform's picture is being set from here: no news }
     FIsGiving: Boolean;
+    FOnMouseDown, FOnMouseUp: Vcl.WinControls.TMouseEvent;
+    FOnMouseMove: Vcl.WinControls.TMouseMoveEvent;
+    procedure PressedAt(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Single);
+    procedure ReleasedAt(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Single);
+    procedure MovedAt(Sender: TObject; Shift: TShiftState; X, Y: Single);
     procedure Give;
     procedure FormPictureChanged(Sender: TObject);
     procedure PictureChanged(Sender: TObject);
@@ -62,11 +67,16 @@ type
     property Stretch: Boolean read FStretch write SetStretch default False;
     { a bitmap's: the color of its lowest left pixel is not drawn }
     property Transparent: Boolean read FTransparent write SetTransparent default False;
+    { whole numbers, as Delphi's }
+    property OnMouseDown: Vcl.WinControls.TMouseEvent read FOnMouseDown write FOnMouseDown;
+    property OnMouseUp: Vcl.WinControls.TMouseEvent read FOnMouseUp write FOnMouseUp;
+    property OnMouseMove: Vcl.WinControls.TMouseMoveEvent read FOnMouseMove write FOnMouseMove;
   end;
 
 implementation
 
 uses
+  System.Math,
   { JPEG, PNG and GIF for Picture }
   Vcl.Image.Bridge.Registrar, Vcl.Image.Bridge.Graphic, Vcl.FormFile;
 
@@ -76,6 +86,9 @@ begin
   FPicture := Vcl.Graphics.TPicture.Create;
   FPicture.OnChange := PictureChanged;
   inherited Picture.OnChange := FormPictureChanged;
+  inherited OnMouseDown := PressedAt;
+  inherited OnMouseUp := ReleasedAt;
+  inherited OnMouseMove := MovedAt;
   Width := 105;
   Height := 105;
 end;
@@ -86,6 +99,26 @@ begin
     FPicture.OnChange := nil;
   FreeAndNil(FPicture);
   inherited;
+end;
+
+{ ---- the mouse ---- }
+
+procedure TDelphiImage.PressedAt(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Single);
+begin
+  if Assigned(FOnMouseDown) then
+    FOnMouseDown(Self, Button, Shift, Floor(X), Floor(Y));
+end;
+
+procedure TDelphiImage.ReleasedAt(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Single);
+begin
+  if Assigned(FOnMouseUp) then
+    FOnMouseUp(Self, Button, Shift, Floor(X), Floor(Y));
+end;
+
+procedure TDelphiImage.MovedAt(Sender: TObject; Shift: TShiftState; X, Y: Single);
+begin
+  if Assigned(FOnMouseMove) then
+    FOnMouseMove(Self, Shift, Floor(X), Floor(Y));
 end;
 
 { ---- the picture ---- }

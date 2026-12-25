@@ -438,6 +438,7 @@
       "Style": {"values": {"csDropDown": "cbsDropDown", "csDropDownList": "cbsDropDownList"}, "report": "an owner-drawn or simple combo box: OwnerDraw, or another control"},
       "ItemHeight": "drop",
       "TextHint": {"to": "Placeholder"},
+      "OnDropDown": {"to": "OnDropDown", "params": 2, "check": "its handler has one more parameter, the items"},
       "OnChange": {"check": "called for typing; OnSelect for a choice"}
     },
     "TDBComboBox": {
@@ -489,7 +490,7 @@
       "HotTrack": "drop",
       "TabHeight": {"dropIf": ["0"], "to": "TabBarHeight"},
       "TabWidth": {"dropIf": ["0"], "to": "TabMinWidth"},
-      "OnChange": {"to": "OnTabChange", "check": "its handler has one more parameter, the tab's index"},
+      "OnChange": {"to": "OnTabChange", "params": 2, "check": "its handler has one more parameter, the tab's index"},
       "ActivePageIndex": {"to": "ActiveTabIndex"}
     },
     "TStatusBar": {

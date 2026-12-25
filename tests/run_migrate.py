@@ -123,15 +123,30 @@ library_run = start('migrate', user, f'--lib={vendor}', '--adapters', f'--out={W
 packaged = source('package/app', {
     'Orders.dpk': "package Orders;\n{$R *.res}\n{$RUNONLY}\nrequires rtl, vcl, VendorPackage;\ncontains\n  OrderMain in 'OrderMain.pas' {OrderForm},\n"
                   "  Gone in 'Gone.pas'; { a note }\nend.\n",
-    'OrderMain.dfm': form('OrderForm', '  object Grid: TDBGrid\n    Left = 1\n    Top = 1\n    Width = 90\n    Height = 40\n  end\n'),
-    'OrderMain.pas': 'unit OrderMain; interface uses Classes, Forms, DBGrids, OrderSums; type TOrderForm = class(TForm) Grid: TDBGrid; end; '
-                     'implementation {$R *.dfm}\nend.',
+    'OrderMain.dfm': form('OrderForm', '  object Grid: TDBGrid\n    Left = 1\n    Top = 1\n    Width = 90\n    Height = 40\n  end\n'
+                          '  object Note: TVendorNote\n    Left = 1\n    Top = 50\n    Width = 90\n    Height = 20\n    Margins.Left = 1\n    Edge = 5\n'
+                          '    Marks = <>\n    Size.Values = (\n      1.5\n      2)\n    Letters.Charset = HANGEUL_CHARSET\n  end\n'
+                          '  object TVendorNote\n    Left = 1\n    Top = 75\n    Width = 90\n    Height = 20\n    Edge = 6\n  end\n'
+                          '  object Photo: TImage\n    Left = 100\n    Top = 1\n    Width = 40\n    Height = 40\n    OnMouseDown = PhotoMouseDown\n  end\n'
+                          '  object Pages: TPageControl\n    Left = 100\n    Top = 50\n    Width = 90\n    Height = 40\n    OnChange = PagesChange\n  end\n'),
+    'OrderMain.pas': 'unit OrderMain; interface uses Classes, Controls, Forms, DBGrids, ExtCtrls, ComCtrls, VendorNotes, OrderSums; type TOrderForm = class(TForm) '
+                     'Grid: TDBGrid; Note: TVendorNote; Photo: TImage; Pages: TPageControl; procedure PagesChange(Sender: TObject); '
+                     'procedure PhotoMouseDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer); end; '
+                     'implementation {$R *.dfm}\nprocedure TOrderForm.PagesChange(Sender: TObject); begin Tag := 1; end;\n'
+                     'procedure TOrderForm.PhotoMouseDown(Sender: TObject; Button: TMouseButton; Shift: TShiftState; X, Y: Integer); begin Tag := X; end; end.',
     'OrderSums.pas': 'unit OrderSums; interface uses VendorOld; function Sum: Integer; implementation function Sum: Integer; begin Result := Old; end; end.'})
 # a copy somebody kept: not the one the package is of
 (packaged / 'backup').mkdir()
 (packaged / 'backup' / 'OrderMain.pas').write_text('unit OrderMain; interface uses OrderKept; implementation end.', 'utf-8')
 (packaged / 'backup' / 'OrderKept.pas').write_text('unit OrderKept; interface implementation end.', 'utf-8')
 packaged_lib = source('package/vendor', {
+    # Edge: the platform's class has none; the class between declares it. Its code does not compile here: a stand-in
+    'VendorNotes.pas': 'unit VendorNotes; interface uses Classes, Controls, Graphics; type TCustomVendorNote = class(TGraphicControl) private FEdge: Integer; '
+                       'FMarks: TCollection; FLetters: TFont; public property Edge: Integer read FEdge write FEdge; property Letters: TFont read FLetters write FLetters; '
+                       'property Marks: TCollection read FMarks write FMarks; procedure Draw; end; '
+                       'TVendorNote = class(TCustomVendorNote) published property Edge; property Letters; property Marks; end; '
+                       'TOtherNote = class(TGraphicControl) published property Edge; end; '
+                       'implementation procedure TCustomVendorNote.Draw; begin NowhereDraw(Self); end; end.',
     'VendorOld.pas': 'unit VendorOld; {$IFDEF FPC}{$MODE DELPHI}{$ENDIF} interface function Old: Integer; implementation function Old: Integer; begin Result := 7; end; end.'})
 packaged_run = start('migrate', packaged, f'--lib={packaged_lib}', '--adapters', f'--out={WORK / "package-out"}')
 # Delphi's string grid: its rows count the titles, in the form and in the code
@@ -198,6 +213,8 @@ schema_run = pool.submit(subprocess.run, [str(BIN / 'lumidesign.exe'), 'schema']
 
 # 1. the text form, whole
 code, result = text_run.result()
+if not (WORK / 'text-out' / 'Order.form').exists():
+    sys.exit(f'no form was written: {code} {result}')
 made = (WORK / 'text-out' / 'Order.form').read_text('utf-8')
 expected = SAMPLES / 'Order.expected.form'
 if '--accept' in sys.argv:
@@ -697,14 +714,18 @@ packaged_code, packaged_output = packaged_run.result()
 made = WORK / 'package-out'
 clauses = (made / 'Orders.fpk').read_text('utf-8-sig') if (made / 'Orders.fpk').exists() else packaged_output
 wanted, _, contained = clauses.partition('contains')
-check(re.findall(r'\w+', contained) == ['OrderMain', 'what', 'those', 'use', 'OrderSums', 'VendorOld', 'end'] and '{$RUNONLY}' in clauses,
+check(re.findall(r'\w+', contained) == ['OrderMain', 'what', 'those', 'use', 'VendorNotes', 'OrderSums', 'DelphiImage', 'VendorOld', 'end'] and '{$RUNONLY}' in clauses,
       'package: the units it names and those they use', clauses)
 check(re.findall(r'\w+', wanted.partition('requires')[2])[0] == 'rtl' and 'vcldb' in wanted and 'VendorPackage' not in wanted,
       "package: the platform's packages its units come from", clauses)
 notes = json.loads((made / 'migrate-report.json').read_text('utf-8-sig'))['notes']
 check([note['grade'] for note in notes if note['subject'] == 'Gone'] == ['todo'], 'package: a unit that is not there is told', notes)
 built, build_output = lumi('build', made)
-check(built == 0 and (made / 'out' / 'Orders.fpl').exists(), 'package: it builds, $MODE of the library gone', build_output)
+check(built == 0 and (made / 'out' / 'Orders.fpl').exists(), "package: it builds, its form with the library's controls loads", build_output)
+order_form = (made / 'OrderMain.form').read_text('utf-8-sig')
+check('Edge = 5' in order_form and 'Letters.Charset = 129' in order_form and not re.search('Marks|Values|PagesChange', order_form),
+      'package: the form has what the classes have', order_form)
+check('VendorNote_1: TVendorNote' in (made / 'OrderMain.pas').read_text('utf-8-sig'), 'package: a component without a name gets a field')
 
 print('MIGRATE OK' if not failures else f'MIGRATE FAIL {len(failures)}')
 sys.exit(1 if failures else 0)
