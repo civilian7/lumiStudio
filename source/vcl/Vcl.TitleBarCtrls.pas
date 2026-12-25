@@ -62,6 +62,7 @@ type
     FDropdownMenu: TPopupMenu;
     FAccessibleName: string;
     FAvatarText: string;
+    FBadge: string;
     FEnabled: Boolean;
     FHint: string;
     FIconName: string;
@@ -74,6 +75,7 @@ type
     procedure SetAction(AValue: TCaptionButtonAction);
     procedure SetAlign(AValue: TCaptionButtonAlign);
     procedure SetAvatarText(const AValue: string);
+    procedure SetBadge(const AValue: string);
     procedure SetCaption(const AValue: string);
     procedure SetDropdownMenu(AValue: TPopupMenu);
     procedure SetEnabled(AValue: Boolean);
@@ -98,6 +100,12 @@ type
     ///   팝업 메뉴를 Free 할 때 호출 측이 이 프로퍼티를 nil 로 설정할 책임이 있다(dangling 방지).
     /// </summary>
     property DropdownMenu: TPopupMenu read FDropdownMenu write SetDropdownMenu;
+    /// <summary>
+    ///   단추 위에 얹는 작은 배지 글자(빈 글: 없음) — 리본의 빠른 실행 단추가 제목 표시줄에 있을 때의
+    ///   키팁(1, 2, 3) 같은 것. 실행 중의 표시라 폼 파일에 저장하지 않는다.
+    ///   색은 테마 토큰 <c>keytip.bg</c>·<c>keytip.border</c>·<c>keytip.fg</c>(없으면 도움말 풍선 색).
+    /// </summary>
+    property Badge: string read FBadge write SetBadge;
   published
     /// <summary>연결할 VCL 액션(caCustom 단추용). 캡션·활성·표시·힌트·아이콘이 액션을 따라가고, 누르면 실행된다.</summary>
     /// <remarks>주의: 이름이 <c>Action</c> 이 아닌 까닭 — 그 이름은 단추 종류(<c>TCaptionButtonAction</c>)가 이미 쓰고 .dfm 에
@@ -200,6 +208,8 @@ type
     /// </summary>
     class procedure DrawHostButtons(const AD2D: TD2DCanvas; AItems: TCaptionButtonItems; AImages: TImageList = nil;
       AEnabledFg: TColor = clDefault; ADisabledFg: TColor = clDefault); static;
+    /// <summary>단추 사각형 안 아래쪽 가운데에 배지 글자를 그린다(TCaptionButtonItem.Badge).</summary>
+    class procedure DrawBadge(const AD2D: TD2DCanvas; const ARect: TRect; const AText: string); static;
   end;
 
 /// <summary>이름·아이디 같은 글자로 아바타 원 색을 고른다 — 같은 글자는 늘 같은 색.</summary>
@@ -241,6 +251,7 @@ type
     procedure SetSearchWidth(AValue: Integer);
 
     function  ActiveBgColor: TColor;
+    function  ActiveFgColor: TColor;
     procedure ApplyChildColors;
     function  CustomButtonsWidth: Integer;
     function  GetImages: TImageList;
@@ -496,6 +507,15 @@ begin
   if FAvatarText <> AValue then
   begin
     FAvatarText := AValue;
+    Changed(False);
+  end;
+end;
+
+procedure TCaptionButtonItem.SetBadge(const AValue: string);
+begin
+  if FBadge <> AValue then
+  begin
+    FBadge := AValue;
     Changed(False);
   end;
 end;
@@ -759,6 +779,15 @@ begin
   begin
     Result := Theme('caption.bg.inactive');
   end;
+end;
+
+function TCaptionBar.ActiveFgColor: TColor;
+begin
+  { Windows 표준: 포커스를 잃은 창은 제목과 단추의 글자가 흐려진다 }
+  if FActive then
+    Result := Theme('text')
+  else
+    Result := ThemeColorOr('caption.fg.inactive', Theme('text.disabled'));
 end;
 
 function TCaptionBar.PaintedBgColorFor(AChild: TControl): TColor;
@@ -1176,6 +1205,49 @@ begin
       SvgIcons.Draw(LArrowName, AD2D, LArrowX, LArrowY, LArrowSize, LArrowColor);
     end;
   end;
+
+  { 배지 — 단추들을 다 그린 뒤에 얹는다(옆 단추의 바탕에 덮이지 않게) }
+  for var J := 0 to AItems.Count - 1 do
+  begin
+    var LBadgeItem := AItems[J];
+
+    if LBadgeItem.FVisible and (LBadgeItem.FBadge <> '') and not LBadgeItem.FRect.IsEmpty then
+    begin
+      DrawBadge(AD2D, LBadgeItem.FRect, LBadgeItem.FBadge);
+    end;
+  end;
+end;
+
+class procedure TCaptionButtonRenderer.DrawBadge(const AD2D: TD2DCanvas; const ARect: TRect; const AText: string);
+
+  function BadgeColor(const AKey, AFallback: string): TColor;
+  begin
+    Result := ThemeColorOr(AKey, Theme(AFallback));
+  end;
+
+begin
+  var LFamily := AD2D.FontFamily;
+  var LSize := AD2D.FontSize;
+  var LBold := AD2D.FontBold;
+  var LItalic := AD2D.FontItalic;
+
+  { 리본의 키팁과 같은 모양: 한 단계 작은 굵은 글꼴, 대상 사각형 안 아래쪽 가운데 }
+  AD2D.SetFont(LFamily, LSize - 1, True);
+  try
+    var LTextSize := AD2D.MeasureText(AText);
+    var LPad := AD2D.ScaledPx(3);
+    var LWidth := Round(LTextSize.cx) + LPad * 2;
+    var LHeight := Round(LTextSize.cy) + LPad;
+    var LLeft := ARect.Left + (ARect.Width - LWidth) div 2;
+    var LTop := Max(ARect.Top, ARect.Bottom - LHeight - AD2D.ScaledPx(1));
+    var LBox := Rect(LLeft, LTop, LLeft + LWidth, LTop + LHeight);
+
+    AD2D.FillRoundRect(LBox, AD2D.ScaledPx(2), BadgeColor('keytip.bg', 'tooltip.bg'));
+    AD2D.DrawRoundRectOutline(LBox, AD2D.ScaledPx(2), BadgeColor('keytip.border', 'tooltip.border'));
+    AD2D.DrawText(AText, LBox.Left + LPad, LBox.Top + LPad div 2, BadgeColor('keytip.fg', 'tooltip.fg'));
+  finally
+    AD2D.SetFont(LFamily, LSize, LBold, LItalic);
+  end;
 end;
 
 function TCaptionBar.ItemAtPos(AX, AY: Integer): TCaptionButtonItem;
@@ -1464,7 +1536,7 @@ begin
 
     { 텍스트색 — color 우선, 아니면 Theme('text'). transparent 면 텍스트 미출력. }
     var LTextColor: TColor;
-    if ResolveStyleColor(LStyle.Fg, Theme('text'), LTextColor) then
+    if ResolveStyleColor(LStyle.Fg, ActiveFgColor, LTextColor) then
     begin
       D2D.DrawTextRect(LTextRect, FTitle, FTitleAlignment, LTextColor);
     end;
@@ -1474,7 +1546,7 @@ begin
     으로 오버라이드 가능하게 1회 해석해 넘긴다(정적 메서드라 직접 캐스케이드 접근 불가). }
   var LBtnEnabledFg: TColor;
   var LBtnDisabledFg: TColor;
-  ResolveStyleColor(ResolvedPartStyle('button', ssNormal).Fg, Theme('text'), LBtnEnabledFg);
+  ResolveStyleColor(ResolvedPartStyle('button', ssNormal).Fg, ActiveFgColor, LBtnEnabledFg);
   ResolveStyleColor(ResolvedPartStyle('button', ssDisabled).Fg, Theme('text.disabled'), LBtnDisabledFg);
   TCaptionButtonRenderer.DrawHostButtons(D2D, FHostButtons, FImagesLink.Images, LBtnEnabledFg, LBtnDisabledFg);
 end;

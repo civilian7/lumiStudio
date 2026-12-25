@@ -808,6 +808,11 @@ texteditor.ctx.selectall=모두 선택(&A)
 
 # 환경설정(Vcl.SettingsForm·Vcl.Forms)
 settings.title=환경설정
+settings.defaults=기본값
+tree.expand=펼치기
+tree.collapse=접기
+tree.expand_all=모두 펼치기
+tree.collapse_all=모두 접기
 settings.editor.keymap.press=키 조합을 입력하세요...
 
 # 상태 표시줄(Vcl.StatusBar)

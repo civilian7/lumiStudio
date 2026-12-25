@@ -8,13 +8,12 @@ unit Vcl.ExtCtrls;
 interface
 
 uses
+  { TBevelCut, TBevelWidth: Vcl.WinControls (Delphi: Vcl.Controls) }
   export Vcl.Timers;
 
 type
-  TBevelCut = (bvNone, bvLowered, bvRaised, bvSpace);
   TBevelShape = (bsBox, bsFrame, bsTopLine, bsBottomLine, bsLeftLine, bsRightLine, bsSpacer);
   TBevelStyle = (bsLowered, bsRaised);
-  TBevelWidth = 1..MaxInt;
 
 implementation
 

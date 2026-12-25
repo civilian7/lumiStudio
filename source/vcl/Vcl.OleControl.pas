@@ -411,7 +411,7 @@ begin
   ppDoc := nil;
   lprcPosRect := Rect(0, 0, 0, 0);
   if FOwner <> nil then
-    GetClientRect(FOwner.FSiteWindow, lprcPosRect);
+    Winapi.Windows.GetClientRect(FOwner.FSiteWindow, lprcPosRect);
   lprcClipRect := lprcPosRect;
   lpFrameInfo.cb := SizeOf(lpFrameInfo);
   lpFrameInfo.fMDIApp := False;
@@ -872,7 +872,7 @@ begin
     FOleObject.SetExtent(DVASPECT_CONTENT, Extent);
     SyncSiteWindow;
     var Client: TRect;
-    GetClientRect(FSiteWindow, Client);
+    Winapi.Windows.GetClientRect(FSiteWindow, Client);
     var NoMessage := Default(MSG);
     ShowWindow(FSiteWindow, SW_SHOWNOACTIVATE);
     FLastShown := True;
@@ -940,7 +940,7 @@ begin
     Exit;
   var NoMessage := Default(MSG);
   var Client: TRect;
-  GetClientRect(FSiteWindow, Client);
+  Winapi.Windows.GetClientRect(FSiteWindow, Client);
   FOleObject.DoVerb(OLEIVERB_UIACTIVATE, NoMessage, FSiteIntf, 0, FSiteWindow, Client);
   if not FocusInside then
   begin
