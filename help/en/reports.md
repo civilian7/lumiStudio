@@ -238,7 +238,7 @@ Write `[expression]` or `[expression|format]` in a text.
 - The unit of `DATEDIFF(from, to, unit)` is `y` `m` `w` `d` `h` `n` `s`, days without one. Months and years go by the calendar: the 24th to the next 24th is a month.
 - `DAYOFWEEK` counts Sunday as 1. `WEEK` is the ISO 8601 week. `MONTHNAME` and `DAYNAME` are in the language of Windows.
 - `MASK(text, first, count, letter)` hides the letters from that place on, to the end without a count.
-- Amounts: `KOREANMONEY(12000)` is `일금일만이천원정`, `HANJAMONEY` `金壹萬貳阡원整`, `KOREANUNIT(123456789)` `1억 2,345만 6,789`, `WON(12000)` `12,000원`, `WONSIGN(1230000)` `₩1,230,000.-`, and `MONEYWORDS(12.5)` `twelve dollars and fifty cents`. The words around the amount and the units of money are arguments. The Korean amounts are written without gaps, so that no figure can be written in.
+- Amounts: `KOREANMONEY(12000)` is `일금일만이천원정`, `HANJAMONEY` `金壹萬貳阡원整`, `KOREANUNIT(123456789)` `1억2345만6789`, `WON(12000)` `12,000원`, `WONSIGN(1230000)` `₩1,230,000.-`, and `MONEYWORDS(12.5)` `twelve dollars and fifty cents`. The words around the amount and the units of money are arguments. The Korean amounts are written without gaps, so that no figure can be written in.
 - `TOWORDS` writes a number in English, `KOREAN` in Korean, `HANJA` in the formal numerals 壹貳參.
 - `MAXIMUM` and `MINIMUM` choose among their arguments; `MAX` and `MIN` are totals over rows.
 - How each is called (`ROUND(number, digits)`) is listed by kind in lumiReport's data panel; code reads it from `ReportFunctions`.

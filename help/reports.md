@@ -238,7 +238,7 @@ Report1.ExportPdf('C:\work\ledger.pdf', Protection);
 - `DATEDIFF(시작, 끝, 단위)`의 단위는 `y` `m` `w` `d` `h` `n` `s`이고 생략하면 일수입니다. 달과 해는 달력으로 셉니다. 24일에서 다음 달 24일이 한 달입니다.
 - `DAYOFWEEK`는 일요일이 1입니다. `WEEK`는 ISO 8601 주차입니다. `MONTHNAME`과 `DAYNAME`은 Windows에 설정된 언어로 나옵니다.
 - `MASK(글, 첫 자리, 글자 수, 가릴 글자)`는 그 자리부터 가립니다. 글자 수를 빼면 끝까지입니다.
-- 금액: `KOREANMONEY(12000)`은 `일금일만이천원정`, `HANJAMONEY`는 `金壹萬貳阡원整`, `KOREANUNIT(123456789)`는 `1억 2,345만 6,789`, `WON(12000)`은 `12,000원`, `WONSIGN(1230000)`은 `₩1,230,000.-`, `MONEYWORDS(12.5)`는 `twelve dollars and fifty cents`입니다. 앞뒤에 붙는 말과 화폐 단위는 인자로 바꿉니다. 한글·한자 금액은 숫자를 끼워 넣지 못하게 빈칸 없이 붙여 씁니다.
+- 금액: `KOREANMONEY(12000)`은 `일금일만이천원정`, `HANJAMONEY`는 `金壹萬貳阡원整`, `KOREANUNIT(123456789)`는 `1억2345만6789`, `WON(12000)`은 `12,000원`, `WONSIGN(1230000)`은 `₩1,230,000.-`, `MONEYWORDS(12.5)`는 `twelve dollars and fifty cents`입니다. 앞뒤에 붙는 말과 화폐 단위는 인자로 바꿉니다. 한글·한자 금액은 숫자를 끼워 넣지 못하게 빈칸 없이 붙여 씁니다.
 - `TOWORDS`는 영어로, `KOREAN`은 한글로, `HANJA`는 壹貳參 갖은자로 수를 적습니다.
 - `MAXIMUM`과 `MINIMUM`은 인자들 가운데에서 고릅니다. `MAX`와 `MIN`은 행들의 집계입니다.
 - 함수를 부르는 형태(`ROUND(number, digits)`)는 lumiReport의 데이터 패널에 종류별로 나옵니다. 코드에서는 `ReportFunctions`로 읽습니다.

@@ -423,9 +423,9 @@ begin
   Expect('WONSIGN(1230000, "\")', '\1,230,000.-');
   Expect('WONSIGN(Nothing)', '');
   Expect('HANJAMONEY(12000)', '金壹萬貳阡원整');
-  Expect('KOREANUNIT(123456789)', '1억 2,345만 6,789');
+  Expect('KOREANUNIT(123456789)', '1억2345만6789');
   Expect('KOREANUNIT(100000000)', '1억');
-  Expect('KOREANUNIT(-12000)', '-1만 2,000');
+  Expect('KOREANUNIT(-12000)', '-1만2000');
   Expect('KOREANUNIT(0)', '0');
   Expect('WON(1234567.6)', '1,234,568원');
   Expect('WON(500, " KRW")', '500 KRW');

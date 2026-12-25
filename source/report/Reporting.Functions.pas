@@ -120,7 +120,8 @@ begin
     end;
 end;
 
-{ 123456789 -> 1억 2,345만 6,789: the figures, with the names of the ten-thousands }
+{ 123456789 -> 1억2345만6789: the figures with the names of the ten-thousands, without gaps or commas - nothing
+  can be written in }
 function NumberInKoreanUnits(AValue: Int64): string;
 const
   Groups: array[0..4] of string = ('', '만', '억', '조', '경');
@@ -136,7 +137,7 @@ begin
   begin
     var Part := Integer(AValue mod 10000);
     if Part > 0 then
-      Result := FormatFloat('#,##0', Part) + Groups[Group] + (if Result = '' then '' else ' ' + Result);
+      Result := IntToStr(Part) + Groups[Group] + Result;
     AValue := AValue div 10000;
     Inc(Group);
   end;
@@ -890,7 +891,7 @@ begin
       Result := if ReportValueIsNull(A[0]) then '' else
         TextAt(A, 1, '金') + NumberInHanja(Trunc(NumberAt(A, 0))) + TextAt(A, 2, '원整');
     end, fkConvert, 'HANJAMONEY(number, before, after)');
-  { 1억 2,345만 6,789 }
+  { 1억2345만6789 }
   RegisterReportFunction('KOREANUNIT', 1, 1,
     function(const A: TArray<Variant>): Variant
     begin
