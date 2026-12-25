@@ -158,7 +158,6 @@ type
     function GetVisible: Boolean;
     procedure SetVisible(AValue: Boolean);
     function GetEnabled: Boolean;
-    procedure SetEnabled(AValue: Boolean);
     procedure SetAlign(AValue: TAlign);
     function GetMouseCapture: Boolean;
     procedure SetMouseCapture(AValue: Boolean);
@@ -228,6 +227,8 @@ type
     procedure Resize; virtual;
     { SetBounds changed the place or the size: a form moves or sizes its window }
     procedure BoundsChanged(AMoved, AResized: Boolean); virtual;
+    { Delphi's: a control overrides it to follow Enabled (EnabledChanged comes after the change) }
+    procedure SetEnabled(AValue: Boolean); virtual;
     { After Enabled / Visible changed. }
     procedure EnabledChanged; virtual;
     procedure VisibleChanged; virtual;

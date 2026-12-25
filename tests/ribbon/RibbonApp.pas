@@ -8,7 +8,7 @@ program RibbonApp;
 {$APPTYPE GUI}
 
 uses
-  SysUtils, Classes, Types, UITypes, Vcl.Base.Forms, Vcl.Forms, Vcl.Controls, Vcl.Themes, Vcl.Ribbon, Vcl.Ribbon.Theme;
+  SysUtils, Classes, Types, UITypes, Vcl.Base.Forms, Vcl.Forms, Vcl.Controls, Vcl.Themes, Vcl.UIAProvider, Vcl.Ribbon, Vcl.Ribbon.Theme;
 
 type
   TClicks = class
@@ -200,6 +200,33 @@ begin
         { takes the tool bar's own item, not the one it was copied from }
         Ribbon.RemoveFromQuickAccess(Quick);
         Check('quick access: removed', Ribbon.FindInQuickAccess(First.Items[0]) = nil, '');
+
+        { 8a. what a screen reader is told: the File button, the collapse button and a group's dialog launcher
+              are there and can be invoked }
+        Ribbon.ShowApplicationButton := True;
+        Ribbon.ApplicationCaption := 'File';
+        Lay(Form, Ribbon, 1200);
+
+        var FileId := -1;
+        var LauncherId := -1;
+        var RootButtons := 0;
+        for var Element in Ribbon.UIAElements do
+        begin
+          if (Element.Role = urButton) and (Element.Level = 0) and (upInvoke in Element.Patterns) then
+            Inc(RootButtons);
+          if (Element.Role = urButton) and (Element.Level = 0) and (Element.Name = 'File') then
+            FileId := Element.Id;
+          if (Element.Role = urButton) and (Element.Level = 2) and (Element.Name = 'B') then
+            LauncherId := Element.Id;
+        end;
+        Check('accessibility: the File button', FileId >= 0, '');
+        Check('accessibility: the File and the collapse button', RootButtons = 2, IntToStr(RootButtons));
+        Check('accessibility: the dialog launcher', LauncherId >= 0, '');
+
+        Clicks.LastLauncher := nil;
+        if LauncherId >= 0 then
+          Ribbon.UIAElementInvoke(LauncherId);
+        Check('accessibility: invoking the launcher', Clicks.LastLauncher = Second, '');
 
         { 9. colors }
         Check('colors: 26 tokens, all ribbon.*', (Length(RibbonColorKeys) = 26) and RibbonColorKey(rcCard).StartsWith('ribbon.'),

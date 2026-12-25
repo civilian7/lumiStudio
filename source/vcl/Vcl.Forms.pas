@@ -613,6 +613,7 @@ type
   private
     FCaptionBar: TCaptionBar;
     FResizeBorder: Integer;
+    FWindowInactive: Boolean;
 
     /// <summary>크기를 바꿀 수 있는 창인가 — 그런 창만 좌·우·아래에 보이지 않는 크기 조절 테두리를 둔다(WMNCCalcSize).</summary>
     function  IsSizableFrame: Boolean;
@@ -621,6 +622,14 @@ type
     procedure WMActivate(var AMessage: TWMActivate); message WM_ACTIVATE;
     procedure WMNCActivate(var AMessage: TWMNCActivate); message WM_NCACTIVATE;
     procedure WMNCCalcSize(var AMessage: TWMNCCalcSize); message WM_NCCALCSIZE;
+  protected
+    /// <summary>
+    ///   창 테두리 색 — Windows 처럼 입력을 받는 창과 아닌 창이 다르다. 활성: 테마 토큰
+    ///   <c>window.border.active</c>(없으면 <c>border.strong</c>), 비활성: <c>window.border.inactive</c>(없으면
+    ///   <c>border.subtle</c>). 캡션바는 <c>caption.bg.inactive</c>·<c>caption.fg.inactive</c> 를 쓴다.
+    /// </summary>
+    function DwmBorderColor: TColor; override;
+  private
     procedure WMNCHitTest(var AMessage: TWMNCHitTest); message WM_NCHITTEST;
     procedure WMSize(var AMessage: TWMSize); message WM_SIZE;
   protected
@@ -3040,6 +3049,23 @@ begin
       Exit;
     FCaptionBar.Active := AMessage.Active <> WA_INACTIVE;
   end;
+
+  { 테두리도 따라간다 — 캡션만 바뀌면 캡션이 가려진 창은 어느 쪽이 활성인지 알 수 없다 }
+  var LInactive := (AMessage.Active = WA_INACTIVE)
+    and not (HasActivePopup or HasActivePopupControl or HasActiveModalDialog);
+  if LInactive <> FWindowInactive then
+  begin
+    FWindowInactive := LInactive;
+    ApplyDwmTheme;
+  end;
+end;
+
+function TFramelessForm.DwmBorderColor: TColor;
+begin
+  if FWindowInactive then
+    Result := ThemeColorOr('window.border.inactive', Theme('border.subtle'))
+  else
+    Result := ThemeColorOr('window.border.active', Theme('border.strong'));
 end;
 
 procedure TFramelessForm.WMNCActivate(var AMessage: TWMNCActivate);
@@ -3114,7 +3140,14 @@ begin
     LY := AMessage.YPos - LWinRect.Top;
     if LY < FResizeBorder + CaptionBarHeight then
     begin
-      AMessage.Result := HTCAPTION;
+      { 주의: <b>캡션바가 보이면 그 띠는 클라이언트다.</b> 캡션바는 창 없는 컨트롤이라 여기서 HTCAPTION 을 내면
+        마우스가 캡션바에 가지 않는다 — 최소화·최대화·닫기와 앱이 더한 단추가 눌리지 않고 어디를 눌러도 창이 끌렸다.
+        끌기와 두 번 누르기는 캡션바가 직접 한다(TCaptionBar.MouseDown). 제 창을 가진 컨트롤이던 때에는
+        그 창이 판정을 가져가 이 줄에 오지 않았다. }
+      if CaptionBar.Visible then
+        AMessage.Result := HTCLIENT
+      else
+        AMessage.Result := HTCAPTION;
       Exit;
     end;
   end;

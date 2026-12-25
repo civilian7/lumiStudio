@@ -8,7 +8,7 @@ interface
 
 {$REGION 'uses'}
 uses
-  SysUtils, Classes, Types, Vcl.Base.Forms, Vcl.WinControls, Vcl.FormFile;
+  SysUtils, Classes, Types, System.UITypes, Vcl.Base.Forms, Vcl.WinControls, Vcl.FormFile;
 {$ENDREGION}
 
 type
@@ -17,6 +17,8 @@ type
     That a form's file sets it is told by the application's build, which has the class }
   TFormSurface = class(Vcl.Base.Forms.TForm)
   private
+    FBorderIcons: TBorderIcons;
+    FKeyPreview: Boolean;
     FPadding: TPadding;
     procedure PaddingChanged(ASender: TObject);
     procedure SetPadding(AValue: TPadding);
@@ -26,6 +28,10 @@ type
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
     property Padding: TPadding read FPadding write SetPadding;
+  published
+    { Delphi's form properties a form file may set: kept, the design surface does nothing with them }
+    property BorderIcons: TBorderIcons read FBorderIcons write FBorderIcons default [biSystemMenu, biMinimize, biMaximize];
+    property KeyPreview: Boolean read FKeyPreview write FKeyPreview default False;
   end;
   TFormSurfaceClass = class of TFormSurface;
   TFrameSurface = class(TFormSurface)

@@ -111,12 +111,12 @@ const
     (Key: 'ribbon.separator';        Fallback: 'border.subtle';  Dark: '#404040'; Light: ''),
     (Key: 'ribbon.tab.fg';           Fallback: 'text.secondary'; Dark: '';        Light: ''),
     (Key: 'ribbon.tab.active.fg';    Fallback: 'text';           Dark: '';        Light: ''),
-    (Key: 'ribbon.tab.hover.bg';     Fallback: 'accent.subtle';  Dark: '';        Light: ''),
+    (Key: 'ribbon.tab.hover.bg';     Fallback: 'accent.subtle';  Dark: '#333333'; Light: ''),
     (Key: 'ribbon.tab.active.line';  Fallback: 'accent';         Dark: '';        Light: ''),
     (Key: 'ribbon.focus';            Fallback: 'accent';         Dark: '';        Light: ''),
     (Key: 'ribbon.item.fg';          Fallback: 'text';           Dark: '';        Light: ''),
     (Key: 'ribbon.item.disabled.fg'; Fallback: 'text.disabled';  Dark: '';        Light: ''),
-    (Key: 'ribbon.item.hover.bg';    Fallback: 'accent.subtle';  Dark: '';        Light: ''),
+    (Key: 'ribbon.item.hover.bg';    Fallback: 'accent.subtle';  Dark: '#3D3D3D'; Light: ''),
     (Key: 'ribbon.item.accent';      Fallback: 'accent';         Dark: '';        Light: ''),
     (Key: 'ribbon.glyph';            Fallback: 'text.secondary'; Dark: '';        Light: ''),
     (Key: 'ribbon.group.caption.fg'; Fallback: 'text.secondary'; Dark: '';        Light: ''),
@@ -147,7 +147,27 @@ begin
     Exit;
   end;
 
-  { 2) 이 유닛이 정한 테마별 기본색 }
+  { 2) 키팁은 리본 밖에도 선다(제목 표시줄에 올린 빠른 실행 단추의 배지) — 테마가 공용 'keytip.*' 을 정했으면
+       둘이 같은 색이 되게 그것을 따른다 }
+  var LShared := '';
+
+  case AColor of
+    rcKeyTip:       LShared := 'keytip.bg';
+    rcKeyTipBorder: LShared := 'keytip.border';
+    rcKeyTipText:   LShared := 'keytip.fg';
+  end;
+
+  if LShared <> '' then
+  begin
+    Result := ThemeColorOr(LShared, CNotDefined);
+
+    if Result <> CNotDefined then
+    begin
+      Exit;
+    end;
+  end;
+
+  { 3) 이 유닛이 정한 테마별 기본색 }
   var LHex := LEntry.Light;
 
   if IsDarkTheme then
@@ -160,7 +180,7 @@ begin
     Exit(WebHexToTColor(LHex));
   end;
 
-  { 3) 공용 토큰 }
+  { 4) 공용 토큰 }
   Result := Theme(LEntry.Fallback);
 end;
 

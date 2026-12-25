@@ -206,21 +206,7 @@ type
     bscRounded
   );
 
-  /// <summary>테두리를 개별로 켤 수 있는 가장자리.</summary>
-  TBorderEdge = (
-    beTop,
-    beBottom,
-    beLeft,
-    beRight
-  );
-
-  /// <summary>
-  ///   개별 표시할 테두리 가장자리 집합. 빈 집합이면 <see cref="TBorder"/> 의
-  ///   전체 테두리만 그린다.
-  ///   보더를 갖는 모든 컨트롤(툴바 등 컨테이너가 아닌 것 포함)이 쓰도록
-  ///   <see cref="TBorderedControl"/> 에 둔다.
-  /// </summary>
-  TBorderEdges = set of TBorderEdge;
+  { TBorderEdge, TBorderEdges: Vcl.WinControls (the bevel edges of a ported control are the same type) }
 
   /// <summary>
   ///   보더 렌더 스타일(모드). Shape(사각/라운드)·Width·Color·CornerRadius 와 직교 조합된다.

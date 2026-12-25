@@ -41,6 +41,7 @@ Pressing Alt shows a letter on every tab; pressing that letter shows a letter on
 - A group's `LauncherKeyTip` is the keytip of the small arrow at its bottom right (the dialog launcher).
 - The "File" button's keytip is the ribbon's `ApplicationKeyTip`; the buttons of the quick access tool bar get the digits 1, 2, 3…
 - Esc goes back one step. The arrow keys and Tab move between buttons; Enter or Space runs one.
+- Turning the mouse wheel over the ribbon changes the tab. Over a gallery it scrolls the gallery by a row.
 - Ctrl+F1, or a double click on a tab, minimizes the ribbon to its tabs. Clicking a tab then expands it only until a command is chosen.
 
 ## Quick access tool bar
@@ -91,7 +92,7 @@ To color only the ribbon, put colors that start with `ribbon.` in the program's 
 | `ribbon.backstage.bg`, `ribbon.backstage.menu.bg` | The backstage's content side and its menu on the left |
 | `ribbon.backstage.separator`, `ribbon.backstage.fg`, `ribbon.backstage.selection` | The backstage's lines, text and selected item |
 
-A color the theme does not set follows the shared colors (`bg`, `text`, `accent` and so on). In code, `RibbonColor` in the `Vcl.Ribbon.Theme` unit reads the current color and `SetThemeColor('ribbon.card.bg', …)` changes it.
+A color the theme does not set follows the shared colors (`bg`, `text`, `accent` and so on). Keytips also show on buttons moved to the title bar, so to change the keytip colors of both the ribbon and the title bar, set the shared names `keytip.bg`, `keytip.border` and `keytip.fg` instead of `ribbon.keytip.*`. In code, `RibbonColor` in the `Vcl.Ribbon.Theme` unit reads the current color and `SetThemeColor('ribbon.card.bg', …)` changes it.
 
 ## Style sheet
 
