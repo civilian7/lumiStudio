@@ -72,6 +72,7 @@ type
     procedure PriceLinesAreFoundAndMoved;
     procedure PanesTouchAndTheirBorderIsDragged;
     procedure TradesRiseAndFade;
+    procedure TheDayAsOneBar;
     procedure DrawnWithTheMouse;
     procedure KeysAndSplitter;
     procedure ATickGrowsTheLastBar;
@@ -856,6 +857,77 @@ begin
 
   FScene.ClearCompares;
   AssertEquals('gone', 0, Length(FScene.Compares));
+end;
+
+procedure TStockChartTests.TheDayAsOneBar;
+begin
+  // bars of a day and no time: no bar for the day
+  var LToday: TStockTodayBar;
+  FScene.ShowTodayBar := True;
+  Draw;
+  var LSlot: TRectF;
+  var LCenter, LBodyWidth: Single;
+  if FScene.Shown[FScene.Shown.Count - 1].Time mod 1000000 = 0 then
+  begin
+    AssertFalse('daily bars have none', FScene.TodayBar(LToday));
+    AssertFalse('and no place', FScene.TodayBarPlace(LSlot, LCenter, LBodyWidth));
+  end;
+
+  // two days of minutes: the second day is the one
+  var LBars := Sample(90, True);
+  for var I := 60 to 89 do
+  begin
+    LBars[I].Time := LBars[I].Time + 1000000;
+  end;
+
+  FScene.Bars.SetData(LBars);
+  FScene.ShowLast(20);
+  Draw;
+  AssertTrue('minutes have one', FScene.TodayBar(LToday));
+  AssertEquals('from the first bar of the day', 60, LToday.FirstIndex);
+  AssertEquals('to the last', 89, LToday.LastIndex);
+  AssertEquals('opens with the first', LBars[60].Open, LToday.Open, 0);
+  AssertEquals('closes with the last', LBars[89].Close, LToday.Close, 0);
+  AssertEquals('the close before', LBars[88].Close, LToday.PreviousClose, 0);
+  var LHigh := LBars[60].High;
+  var LLow := LBars[60].Low;
+  var LHighTime := LBars[60].Time;
+  var LVolume: Double := 0;
+  for var I := 60 to 89 do
+  begin
+    if LBars[I].High > LHigh then
+    begin
+      LHigh := LBars[I].High;
+      LHighTime := LBars[I].Time;
+    end;
+
+    LLow := Min(LLow, LBars[I].Low);
+    LVolume := LVolume + LBars[I].Volume;
+  end;
+
+  AssertEquals('the high of the day', LHigh, LToday.High, 0);
+  AssertEquals('when it first came', LHighTime, LToday.HighTime);
+  AssertEquals('the low of the day', LLow, LToday.Low, 0);
+  AssertEquals('its volume', LVolume, LToday.Volume, 0.5);
+
+  // at the right end of the prices, and the axis holds the whole day though only twenty bars are in sight
+  var LMap := FScene.Panes[0].Map;
+  AssertTrue('has a place', FScene.TodayBarPlace(LSlot, LCenter, LBodyWidth));
+  AssertEquals('at the right end', LMap.Plot.Right, LSlot.Right, 0.01);
+  AssertTrue('a body of 9 to 21, odd', (LBodyWidth >= 9) and (LBodyWidth <= 21) and Odd(Round(LBodyWidth)));
+  AssertTrue('inside its strip', (LCenter > LSlot.Left) and (LCenter < LSlot.Right));
+  AssertTrue('the high is in sight', LMap.Y(LToday.High) >= LMap.Plot.Top - 0.5);
+  AssertTrue('the low is in sight', LMap.Y(LToday.Low) <= LMap.Plot.Bottom + 0.5);
+
+  // a trade rises from the body of the day's bar
+  FScene.NoteTick(LToday.Close, 5, 0);
+  var LPlaces := FScene.TickEffectPlaces(0);
+  AssertEquals('over the day''s bar', LCenter, LPlaces[0].X, 0.01);
+  AssertEquals('above its body', LMap.Y(Max(LToday.Open, LToday.Close)) - 8, LPlaces[0].Y, 0.01);
+  FScene.ClearTickEffects;
+
+  FScene.ShowTodayBar := False;
+  AssertFalse('off: no place', FScene.TodayBarPlace(LSlot, LCenter, LBodyWidth));
 end;
 
 procedure TStockChartTests.TradesRiseAndFade;

@@ -52,6 +52,17 @@ type
     Color: TColor;
   end;
 
+  /// <summary>오늘 하루를 봉 하나로 본 것 — 마지막 봉과 같은 날의 봉들을 합친다.</summary>
+  TStockTodayBar = record
+    Open, High, Low, Close, Volume: Double;
+    /// <summary>고가와 저가가 처음 나온 봉의 시각(yyyymmddhhnnss).</summary>
+    HighTime, LowTime: Int64;
+    /// <summary>마지막 봉 바로 앞 봉의 종가. 앞에 봉이 없으면 NaN.</summary>
+    PreviousClose: Double;
+    /// <summary>그날의 첫 봉과 마지막 봉(그리는 봉의 번호).</summary>
+    FirstIndex, LastIndex: Integer;
+  end;
+
   /// <summary>방금 들어온 체결 하나 — 수량이 마지막 봉 옆에서 떠오르며 사라진다.</summary>
   TStockTickEffect = record
     /// <summary>들어온 때(ms, 부르는 쪽의 시계).</summary>
@@ -132,6 +143,7 @@ type
     FMarks: TArray<TStockMark>;
     FPriceLines: TArray<TStockPriceLine>;
     FTickEffects: TArray<TStockTickEffect>;
+    FShowTodayBar: Boolean;
     FTickEffectMs: Integer;
     FLastTickPrice: Double;
     FLastTickUp: Boolean;
@@ -154,6 +166,7 @@ type
     function MaskOf: string;
     function MaskAt(APane: Integer): string;
     function BarAt(AIndex: Integer): TStockBar;
+    procedure PaintTodayBar(const ACanvas: TCanvasBase; const AMap: TStockMap);
     procedure FindRange(APane: Integer; out ALow, AHigh: Double);
     function TimeTicks(AWidth: Single): TArray<TChartTick>;
     function MakeFigure(APane: Integer; const ATimes: TArray<TChartTick>; AHeight: Single): TChartFigure;
@@ -187,6 +200,17 @@ type
     /// <summary>자료나 지표가 바뀌어 RenderGround 를 다시 해야 하는지.</summary>
     function NeedsGround: Boolean;
 
+    /// <summary>오늘 하루의 봉. 하루 안의 봉(분봉 따위)을 보고 있을 때만 있다 — 일봉 이상이거나 렌코·삼선전환이면 False.</summary>
+    function TodayBar(out AToday: TStockTodayBar): Boolean;
+    /// <summary>오늘의 봉이 그려지는 자리: 가격 영역의 오른쪽 끝. 그리지 않으면 False.</summary>
+    /// <param name="ASlot">봉이 차지하는 띠 — 그 아래의 봉은 흐려진다.</param>
+    /// <param name="ACenter">몸통의 가로 가운데.</param>
+    /// <param name="ABodyWidth">몸통의 너비(9~21px, 홀수).</param>
+    function TodayBarPlace(out ASlot: TRectF; out ACenter, ABodyWidth: Single): Boolean;
+    /// <summary>하루 안의 봉을 볼 때 가격 영역의 오른쪽 끝에 오늘 하루를 큰 봉 하나로 그릴지(기본 끔). 고가와 저가에는
+    ///   값과 그 값이 처음 나온 시각을 적고, 앞 봉의 종가에서 지금 값까지는 진한 색으로 덧칠한다.</summary>
+    /// <remarks>주의: 값축의 범위가 오늘의 고가와 저가를 담도록 넓어진다.</remarks>
+    property ShowTodayBar: Boolean read FShowTodayBar write FShowTodayBar;
     /// <summary>체결 하나를 효과로 적어 둔다. 수량이 0 이하이면 적지 않는다. 한꺼번에 12개까지이고 넘으면 오래된 것부터 버린다.</summary>
     /// <param name="ANow">지금(ms). RenderOver 에 주는 OverAt 과 같은 시계여야 한다.</param>
     procedure NoteTick(APrice, AVolume: Double; ANow: Int64);
@@ -649,6 +673,13 @@ begin
           LHigh := Max(LHigh, FShown[I].Volume);
         end;
     end;
+  end;
+
+  var LToday: TStockTodayBar;
+  if (APane = PRICE_PANE) and FShowTodayBar and TodayBar(LToday) then
+  begin
+    LLow := Min(LLow, LToday.Low);
+    LHigh := Max(LHigh, LToday.High);
   end;
 
   if APane = PRICE_PANE then
@@ -1883,6 +1914,217 @@ begin
   PaintCross(ACanvas, AArea);
 end;
 
+function TStockScene.TodayBar(out AToday: TStockTodayBar): Boolean;
+const
+  DAY = 1000000;
+begin
+  AToday := Default(TStockTodayBar);
+  if (FShown.Count = 0) or (FKind in [sckRenko, sckLineBreak]) then
+  begin
+    Exit(False);
+  end;
+
+  var LLast := FShown.Count - 1;
+  var LDay := FShown[LLast].Time div DAY;
+  var LFirst := LLast;
+  while (LFirst > 0) and (FShown[LFirst - 1].Time div DAY = LDay) do
+  begin
+    Dec(LFirst);
+  end;
+
+  // 하루에 봉이 하나이고 시각이 없으면 일봉이다
+  if (LFirst = LLast) and (FShown[LLast].Time mod DAY = 0) then
+  begin
+    Exit(False);
+  end;
+
+  AToday.FirstIndex := LFirst;
+  AToday.LastIndex := LLast;
+  AToday.Open := FShown[LFirst].Open;
+  AToday.Close := FShown[LLast].Close;
+  AToday.High := FShown[LFirst].High;
+  AToday.Low := FShown[LFirst].Low;
+  AToday.HighTime := FShown[LFirst].Time;
+  AToday.LowTime := FShown[LFirst].Time;
+  for var I := LFirst to LLast do
+  begin
+    var LBar := FShown[I];
+    if LBar.High > AToday.High then
+    begin
+      AToday.High := LBar.High;
+      AToday.HighTime := LBar.Time;
+    end;
+
+    if LBar.Low < AToday.Low then
+    begin
+      AToday.Low := LBar.Low;
+      AToday.LowTime := LBar.Time;
+    end;
+
+    AToday.Volume := AToday.Volume + LBar.Volume;
+  end;
+
+  AToday.PreviousClose := if LLast > 0 then FShown[LLast - 1].Close else NaN;
+  Result := True;
+end;
+
+function TStockScene.TodayBarPlace(out ASlot: TRectF; out ACenter, ABodyWidth: Single): Boolean;
+const
+  NARROWEST = 9;
+  WIDEST = 21;
+begin
+  ASlot := TRectF.Empty;
+  ACenter := 0;
+  ABodyWidth := 0;
+  var LToday: TStockTodayBar;
+  if not FShowTodayBar or (Length(FPanes) = 0) or not TodayBar(LToday) then
+  begin
+    Exit(False);
+  end;
+
+  var LPlot := FPanes[0].Map.Plot;
+  var LBody := EnsureRange(Trunc(FPanes[0].Map.Pitch * 0.7), NARROWEST, WIDEST);
+  if not Odd(LBody) then
+  begin
+    Inc(LBody);
+  end;
+
+  var LWidth := Max(30, 6 * LBody);
+  if LPlot.Width < LWidth * 2 then
+  begin
+    Exit(False);
+  end;
+
+  ABodyWidth := LBody;
+  ASlot := TRectF.Create(LPlot.Right - LWidth, LPlot.Top, LPlot.Right, LPlot.Bottom);
+  ACenter := LPlot.Right - LBody - LBody div 2;
+  Result := True;
+end;
+
+/// 같은 색조에서 채도를 끝까지 올리고 밝기를 낮춘 색: 검정과 섞으면 탁해진다
+function Vivid(const AColor: TColorArgb): TColorArgb;
+const
+  DARKER = 0.78;
+begin
+  var LRed: Single := AColor.RedF;
+  var LGreen: Single := AColor.GreenF;
+  var LBlue: Single := AColor.BlueF;
+  var LMost := Max(LRed, Max(LGreen, LBlue));
+  var LLeast := Min(LRed, Min(LGreen, LBlue));
+  var LSpread := LMost - LLeast;
+  if LSpread <= 0 then
+  begin
+    Exit(AColor);
+  end;
+
+  var LHue: Single;
+  if LMost = LRed then
+  begin
+    LHue := (LGreen - LBlue) / LSpread + (if LGreen < LBlue then 6 else 0);
+  end
+  else if LMost = LGreen then
+  begin
+    LHue := (LBlue - LRed) / LSpread + 2;
+  end
+  else
+  begin
+    LHue := (LRed - LGreen) / LSpread + 4;
+  end;
+
+  LHue := LHue / 6;
+  var LLight := Min(1, (LMost + LLeast) / 2 * DARKER);
+  var LUpper: Single := if LLight < 0.5 then LLight * 2 else 1;
+  var LLower := 2 * LLight - LUpper;
+  var LPart :=
+    function(AAt: Single): Byte
+    begin
+      var LTurn := Frac(Frac(AAt) + 1);
+      var LValue: Single;
+      if LTurn < 1 / 6 then
+      begin
+        LValue := LLower + (LUpper - LLower) * 6 * LTurn;
+      end
+      else if LTurn < 1 / 2 then
+      begin
+        LValue := LUpper;
+      end
+      else if LTurn < 2 / 3 then
+      begin
+        LValue := LLower + (LUpper - LLower) * (2 / 3 - LTurn) * 6;
+      end
+      else
+      begin
+        LValue := LLower;
+      end;
+
+      Result := EnsureRange(Round(LValue * 255), 0, 255);
+    end;
+
+  Result := TColorArgb.FromRGB(LPart(LHue + 1 / 3), LPart(LHue), LPart(LHue - 1 / 3));
+end;
+
+procedure TStockScene.PaintTodayBar(const ACanvas: TCanvasBase; const AMap: TStockMap);
+const
+  { 이름 줄 사이의 가장 좁은 거리(가운데끼리) }
+  APART = 15;
+begin
+  var LSlot: TRectF;
+  var LCenter, LBodyWidth: Single;
+  var LToday: TStockTodayBar;
+  if not TodayBarPlace(LSlot, LCenter, LBodyWidth) or not TodayBar(LToday) then
+  begin
+    Exit;
+  end;
+
+  // 띠 아래의 봉은 흐리게
+  ACanvas.FillRect(LSlot, Ink(FColors.Background, 0.8));
+  var LOpenY := Round(AMap.Y(LToday.Open));
+  var LCloseY := Round(AMap.Y(LToday.Close));
+  var LHighY := Round(AMap.Y(LToday.High));
+  var LLowY := Round(AMap.Y(LToday.Low));
+  var LColor := Ink(if LToday.Close >= LToday.Open then FColors.UpColor else FColors.DownColor);
+  var LHalf := Trunc(LBodyWidth) div 2;
+  ACanvas.DrawLine(LCenter + 0.5, LHighY, LCenter + 0.5, LLowY, LColor, 1);
+  var LTop := Min(LOpenY, LCloseY);
+  var LBottom := Max(Max(LOpenY, LCloseY), LTop + 1);
+  ACanvas.FillRect(TRectF.Create(LCenter - LHalf, LTop, LCenter - LHalf + LBodyWidth, LBottom), LColor);
+
+  // 앞 봉의 종가에서 지금 값까지: 방금 어느 쪽으로 갔는지
+  if IsNumber(LToday.PreviousClose) and (LToday.Close <> LToday.PreviousClose) then
+  begin
+    var LPreviousY := Round(AMap.Y(LToday.PreviousClose));
+    LTop := Min(LPreviousY, LCloseY);
+    LBottom := Max(Max(LPreviousY, LCloseY), LTop + 1);
+    ACanvas.FillRect(TRectF.Create(LCenter - LHalf, LTop, LCenter - LHalf + LBodyWidth, LBottom),
+      Vivid(Ink(if LToday.Close > LToday.PreviousClose then FColors.UpColor else FColors.DownColor)));
+  end;
+
+  // 고가와 저가: 값과 처음 나온 시각. 서로 가까우면 위아래로 비킨다
+  var LHighAt: Single := Max(LHighY, AMap.Plot.Top + 8);
+  var LLowAt: Single := Max(LLowY, LHighAt + APART);
+  if LLowAt > AMap.Plot.Bottom - 8 then
+  begin
+    LLowAt := AMap.Plot.Bottom - 8;
+    LHighAt := Min(LHighAt, LLowAt - APART);
+  end;
+
+  ACanvas.SetFont(FColors.FontName, FFontSize);
+  var LPut :=
+    procedure(AValue: Double; ATime: Int64; AAt: Single; AColor: TColor)
+    begin
+      var LClock := (ATime div 100) mod 10000;
+      var LText := Format('%s(%.2d:%.2d) →', [FormatFloat(MaskOf, AValue), LClock div 100, LClock mod 100]);
+      var LSize := ACanvas.MeasureText(LText);
+      var LLeft := LCenter - LHalf - 3 - LSize.Width;
+      ACanvas.FillRect(TRectF.Create(LLeft - 2, AAt - LSize.Height / 2, LLeft + LSize.Width + 1, AAt + LSize.Height / 2),
+        Ink(FColors.Background, 0.7));
+      ACanvas.DrawText(LText, LLeft, AAt - LSize.Height / 2, LineInk(AColor));
+    end;
+
+  LPut(LToday.High, LToday.HighTime, LHighAt, FColors.UpColor);
+  LPut(LToday.Low, LToday.LowTime, LLowAt, FColors.DownColor);
+end;
+
 procedure TStockScene.NoteTick(APrice, AVolume: Double; ANow: Int64);
 const
   MOST = 12;
@@ -1954,6 +2196,19 @@ begin
   end;
 
   var LBar := BarAt(LLast);
+  var LAbove := LMap.Y(LBar.High);
+  var LBelow := LMap.Y(LBar.Low);
+  // 오늘의 봉이 있으면 그 몸통의 위아래에서 뜬다
+  var LSlot: TRectF;
+  var LCenter, LBodyWidth: Single;
+  var LToday: TStockTodayBar;
+  if TodayBarPlace(LSlot, LCenter, LBodyWidth) and TodayBar(LToday) then
+  begin
+    LX := LCenter;
+    LAbove := LMap.Y(Max(LToday.Open, LToday.Close));
+    LBelow := LMap.Y(Min(LToday.Open, LToday.Close));
+  end;
+
   var LSpan := EnsureRange(FTickEffectMs, 300, 5000);
   // 새것이 봉에 가깝다: 같은 쪽의 앞엣것보다 APART 는 더 멀리
   var LPrevious: array[Boolean] of Single;
@@ -1975,7 +2230,7 @@ begin
     LPlace.IsUp := LEffect.IsUp;
     LPlace.Text := FormatFloat('#,##0.########', LEffect.Volume);
     LPlace.X := LX;
-    LPlace.Y := if LEffect.IsUp then LMap.Y(LBar.High) - LPlace.Rise else LMap.Y(LBar.Low) + LPlace.Rise;
+    LPlace.Y := if LEffect.IsUp then LAbove - LPlace.Rise else LBelow + LPlace.Rise;
     Result := Result + [LPlace];
   end;
 end;
@@ -2058,6 +2313,7 @@ begin
         PaintCompares(ACanvas, LPane.Map);
         PaintDrawings(ACanvas);
         PaintMarks(ACanvas, LPane.Map);
+        PaintTodayBar(ACanvas, LPane.Map);
         if FShowExtremes then
         begin
           PaintExtremes(ACanvas, LPane.Map);
@@ -2201,6 +2457,11 @@ begin
       LJson.B['extremes'] := True;
     end;
 
+    if FShowTodayBar then
+    begin
+      LJson.B['todayBar'] := True;
+    end;
+
     if FShowProfile then
     begin
       LJson.B['profile'] := True;
@@ -2306,6 +2567,7 @@ begin
     end;
 
     FShowExtremes := LJson.B['extremes'];
+    FShowTodayBar := LJson.B['todayBar'];
     FShowProfile := LJson.B['profile'];
     FProfileRows := if LJson.Contains('profileRows') then EnsureRange(LJson.I['profileRows'], 2, 200) else 24;
 

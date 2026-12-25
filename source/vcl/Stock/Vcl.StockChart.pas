@@ -87,6 +87,8 @@ type
     procedure SetLogScale(AValue: Boolean);
     function GetShowVolume: Boolean;
     procedure SetShowVolume(AValue: Boolean);
+    function GetShowTodayBar: Boolean;
+    procedure SetShowTodayBar(AValue: Boolean);
     function GetShowExtremes: Boolean;
     procedure SetShowExtremes(AValue: Boolean);
     function GetShowVolumeProfile: Boolean;
@@ -235,6 +237,11 @@ type
     property ShowVolume: Boolean read GetShowVolume write SetShowVolume default True;
     /// <summary>보이는 봉의 최고가와 최저가에 이름표를 단다.</summary>
     property ShowExtremes: Boolean read GetShowExtremes write SetShowExtremes default False;
+    /// <summary>하루 안의 봉(분봉 따위)을 볼 때 가격 영역의 오른쪽 끝에 오늘 하루를 큰 봉 하나로 그릴지(기본 끔).
+    ///   고가와 저가에는 값과 처음 나온 시각이 붙고, 앞 봉의 종가에서 지금 값까지는 진한 색으로 덧칠된다.</summary>
+    /// <remarks>주의: 일봉 이상, 렌코·삼선전환에서는 그려지지 않는다. 값축의 범위가 오늘의 고가와 저가를 담도록 넓어진다.
+    ///   체결 효과(ShowTickEffect)는 이 봉의 몸통 위아래에서 뜬다.</remarks>
+    property ShowTodayBar: Boolean read GetShowTodayBar write SetShowTodayBar default False;
     /// <summary>매물대 — 보이는 봉의 거래량을 값의 구간별로 모아 가격 영역 왼쪽에 그린다.</summary>
     property ShowVolumeProfile: Boolean read GetShowVolumeProfile write SetShowVolumeProfile default False;
     /// <summary>AddTick 으로 들어온 체결의 수량을 마지막 봉 옆에 띄울지(기본 켬). 오른 체결은 봉 위로, 내린 체결은 아래로
@@ -1066,6 +1073,17 @@ procedure TStockChart.SetShowVolume(AValue: Boolean);
 begin
   FScene.ShowVolume := AValue;
   Invalidate;
+end;
+
+function TStockChart.GetShowTodayBar: Boolean;
+begin
+  Result := FScene.ShowTodayBar;
+end;
+
+procedure TStockChart.SetShowTodayBar(AValue: Boolean);
+begin
+  FScene.ShowTodayBar := AValue;
+  Changed;
 end;
 
 function TStockChart.GetShowExtremes: Boolean;
