@@ -742,11 +742,11 @@ begin
     end;
   end;
 
-  // 옮길 수 있는 선 위에서는 위아래 화살표
-  if FMovablePriceLines then
+  // 영역의 경계와 옮길 수 있는 선 위에서는 위아래 화살표
   begin
-    var LIsOver := (FMode = sdmPriceLine) or
-      ((FMode = sdmNone) and not FIsDrawing and (FScene.PriceLineAt(LAt.X, LAt.Y) >= 0));
+    var LIsOver := (FMode in [sdmPriceLine, sdmSplitter]) or
+      ((FMode = sdmNone) and not FIsDrawing and ((FScene.SplitterAt(LAt.X, LAt.Y) >= 0) or
+      (FMovablePriceLines and (FScene.PriceLineAt(LAt.X, LAt.Y) >= 0))));
     if LIsOver <> FIsOverLine then
     begin
       if LIsOver then

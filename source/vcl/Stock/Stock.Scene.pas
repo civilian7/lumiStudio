@@ -857,6 +857,8 @@ begin
   end;
 
   LLayout.YAxis.Position := cpapRight;
+  // 영역이 맞붙어 있다: 끝의 이름이 이웃 영역으로 넘어가지 않게
+  LLayout.YAxis.LabelsInside := True;
   LLayout.YAxis.SetRange(LLow, LHigh);
   if APane = PRICE_PANE then
   begin
@@ -1840,7 +1842,7 @@ begin
       LWeights := LWeights + [LWeight];
     end;
 
-    var LInfos := TChartPanes.Render(LFigures, LWeights, ACanvas, AArea);
+    var LInfos := TChartPanes.Render(LFigures, LWeights, ACanvas, AArea, 0);
     SetLength(FPanes, Length(LIds));
     for var I := 0 to High(LIds) do
     begin
