@@ -1,0 +1,457 @@
+program ReportDatabasesCheck;
+
+{ A report's data module against real database servers: every driver a connection can name. For each server of the
+  list it makes a small table, then - from a template written as XML - tests the connection, runs a query with the
+  report's parameters (a number, a date, a text), looks at what came (names, Korean text, decimals, dates, nulls), prints
+  it through the engine, and says what a wrong statement and a wrong password bring.
+
+  The servers are not this repository's to know. The file LUMI_REPORT_DATABASES names lists them, one a line:
+
+    label|driver|server|port|database|user|password|option;option
+
+  driver: postgresql, mysql, oracle, sqlserver, odbc. Without the file nothing is checked. The table is
+  lumi_report_check, dropped at the end. Prints "ok ..." or "FAIL ..." lines; the exit code is the number of failures. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  System.SysUtils,
+  System.Classes,
+  System.Variants,
+  System.IOUtils,
+  System.Generics.Collections,
+  Data.Sql.Components,
+  Reporting.Data,
+  Reporting.Model,
+  Reporting.Pages,
+  Reporting.Engine,
+  Reporting.Sources;
+{$ENDREGION}
+
+type
+  TServer = record
+    Caption, Driver, Host, Database, User, Password: string;
+    Port: Integer;
+    Options: TArray<string>;
+    { how its SQL is written: 'sqlserver' for ODBC to one }
+    function Dialect: string;
+  end;
+
+var
+  Failures: Integer = 0;
+  Current: string = '';
+
+procedure Check(const ACaption: string; APassed: Boolean; const ADetail: string = '');
+begin
+  if APassed then
+    WriteLn('ok   ', Current, ACaption)
+  else
+  begin
+    Inc(Failures);
+    WriteLn('FAIL ', Current, ACaption, if ADetail = '' then '' else ': ' + ADetail.Replace(#13, '').Replace(#10, '\n'));
+  end;
+end;
+
+procedure CheckText(const ACaption, AActual, AExpected: string);
+begin
+  Check(ACaption, AActual = AExpected, 'got <' + AActual + '> expected <' + AExpected + '>');
+end;
+
+function TServer.Dialect: string;
+begin
+  Result := Driver;
+  if Driver = 'odbc' then
+    for var Option in Options do
+      if Option.StartsWith('dialect=', True) then
+        Result := LowerCase(Copy(Option, 9, MaxInt));
+end;
+
+function XmlText(const AText: string): string;
+begin
+  Result := AText.Replace('&', '&amp;').Replace('<', '&lt;').Replace('"', '&quot;');
+end;
+
+function ReadServers(const AFile: string): TArray<TServer>;
+begin
+  Result := nil;
+  for var Line in TFile.ReadAllLines(AFile, TEncoding.UTF8) do
+  begin
+    if (Trim(Line) = '') or Line.StartsWith('#') then
+      Continue;
+    var Parts := Line.Split(['|']);
+    if Length(Parts) < 7 then
+      Continue;
+    var Server := Default(TServer);
+    Server.Caption := Trim(Parts[0]);
+    Server.Driver := LowerCase(Trim(Parts[1]));
+    Server.Host := Trim(Parts[2]);
+    Server.Port := StrToIntDef(Trim(Parts[3]), 0);
+    Server.Database := Trim(Parts[4]);
+    Server.User := Trim(Parts[5]);
+    Server.Password := Parts[6];
+    if (Length(Parts) > 7) and (Trim(Parts[7]) <> '') then
+      Server.Options := Trim(Parts[7]).Split([';']);
+    Result := Result + [Server];
+  end;
+end;
+
+{ the template: the connection as the file would have it, the password a parameter of the program's }
+function TemplateOf(const AServer: TServer; const ASql: string; AMaxRows: Integer = 0): string;
+begin
+  var Options := '';
+  for var Option in AServer.Options do
+    if not Option.StartsWith('dialect=', True) then
+      Options := Options + Option + #10;
+
+  Result :=
+    '<?xml version="1.0" encoding="UTF-8"?>'#10 +
+    '<report xmlns="https://lumistudio.dev/schema/report/1" version="1">'#10 +
+    '<parameters>'#10 +
+    '<parameter name="least" kind="number" value="-100" />'#10 +
+    '<parameter name="from" kind="date" value="2026-01-01" />'#10 +
+    '<parameter name="who" value="nobody" />'#10 +
+    '<parameter name="secret" value="" />'#10 +
+    '</parameters>'#10 +
+    '<connections>'#10 +
+    Format('<connection name="main" driver="%s" server="%s" port="%d" database="%s" userName="%s" password="${secret}">',
+      [AServer.Driver, XmlText(AServer.Host), AServer.Port, XmlText(AServer.Database), XmlText(AServer.User)]) + #10 +
+    (if Options = '' then '' else '<options><![CDATA[' + TrimRight(Options) + ']]></options>'#10) +
+    '</connection>'#10 +
+    '</connections>'#10 +
+    '<queries>'#10 +
+    Format('<query name="sales" connection="main" maxRows="%d"><sql><![CDATA[%s]]></sql></query>', [AMaxRows, ASql]) + #10 +
+    '</queries>'#10 +
+    '<bands>'#10 +
+    '<band type="data" table="sales" height="6">'#10 +
+    '<items><item type="text" width="180" height="6" text="[id]/[name]/[amount|#,##0.00]/[day|yyyy-mm-dd]/[note]" /></items>'#10 +
+    '<bands><band type="dataFooter" height="6"><items>'#10 +
+    '<item type="text" width="180" height="6" text="sum [SUM(amount)|#,##0.00] of [COUNT()]" /></items></band></bands>'#10 +
+    '</band>'#10 +
+    '</bands>'#10 +
+    '</report>';
+end;
+
+function Opened(const AServer: TServer): TDatabase;
+begin
+  Result := TDatabase.Create(nil);
+  var Drivers: array[0..4] of string := ['postgresql', 'mysql', 'oracle', 'sqlserver', 'odbc'];
+  var Kinds: array[0..4] of TDatabaseDriver := [dbPostgreSQL, dbMySQL, dbOracle, dbSQLServer, dbODBC];
+  for var I := 0 to 4 do
+    if Drivers[I] = AServer.Driver then
+      Result.Driver := Kinds[I];
+  Result.Server := AServer.Host;
+  Result.Port := AServer.Port;
+  Result.DatabaseName := AServer.Database;
+  Result.UserName := AServer.User;
+  Result.Password := AServer.Password;
+  for var Option in AServer.Options do
+    if not Option.StartsWith('dialect=', True) then
+      Result.Params.Add(Option);
+  Result.Connected := True;
+end;
+
+procedure Execute(ADatabase: TDatabase; const ASql: string);
+begin
+  var Maker := TQuery.Create(nil);
+  try
+    Maker.Database := ADatabase;
+    Maker.SQL.Text := ASql;
+    Maker.ExecSQL;
+  finally
+    Maker.Free;
+  end;
+end;
+
+procedure DropTable(ADatabase: TDatabase);
+begin
+  try
+    Execute(ADatabase, 'drop table lumi_report_check');
+  except
+    { not there }
+  end;
+end;
+
+procedure MakeTable(const AServer: TServer);
+begin
+  var Dialect := AServer.Dialect;
+  var Database := Opened(AServer);
+  try
+    DropTable(Database);
+
+    var TextType := if Dialect = 'sqlserver' then 'nvarchar(40)' else if Dialect = 'oracle' then 'nvarchar2(40)' else
+      'varchar(40)';
+    var Stamp := if Dialect = 'sqlserver' then 'datetime2' else if Dialect = 'mysql' then 'datetime' else 'timestamp';
+    Execute(Database, Format('create table lumi_report_check (id integer not null, name %s, amount decimal(12,2), ' +
+      'day date, seen %s, note %s)', [TextType, Stamp, TextType]));
+
+    var Names: array[1..4] of string := ['연필', 'notebook', '지우개 ''둘''', 'ruler'];
+    var Amounts: array[1..4] of string := ['1200.50', '-30', '0.07', '98765.43'];
+    var Days: array[1..4] of string := ['2026-12-31', '2026-01-15', '2026-02-28', '2025-06-01'];
+    for var I := 1 to 4 do
+    begin
+      var Prefix := if (Dialect = 'sqlserver') or (Dialect = 'oracle') then 'N' else '';
+      var Day := if Dialect = 'sqlserver' then Format('cast(''%s'' as date)', [Days[I]]) else
+        Format('date ''%s''', [Days[I]]);
+      var Seen := if Dialect = 'sqlserver' then Format('cast(''%s 13:45:10'' as datetime2)', [Days[I]]) else
+        Format('timestamp ''%s 13:45:10''', [Days[I]]);
+      var Note := if I = 2 then 'null' else Prefix + '''n' + IntToStr(I) + '''';
+      Execute(Database, Format('insert into lumi_report_check (id, name, amount, day, seen, note) values ' +
+        '(%d, %s''%s'', %s, %s, %s, %s)', [I, Prefix, Names[I].Replace('''', ''''''), Amounts[I], Day, Seen, Note]));
+    end;
+    if Database.InTransaction then
+      Database.Commit;
+  finally
+    Database.Free;
+  end;
+end;
+
+function KindOf(const AValue: Variant): string;
+begin
+  case VarType(AValue) of
+    varNull, varEmpty: Result := 'null';
+    varDate: Result := 'date';
+    varSmallint, varInteger, varShortInt, varByte, varWord, varLongWord, varInt64, varUInt64: Result := 'integer';
+    varSingle, varDouble, varCurrency: Result := 'number';
+    varBoolean: Result := 'boolean';
+    varString, varUString, varOleStr: Result := 'text';
+  else
+    Result := 'type ' + IntToStr(VarType(AValue));
+  end;
+end;
+
+procedure CheckServer(const AServer: TServer);
+const
+  Sql = 'select id, name, amount, day, seen, note from lumi_report_check'#10 +
+    'where amount >= :least and day >= :from and name <> :who -- not :this'#10 + 'order by id';
+begin
+  Current := AServer.Caption + ': ';
+  try
+    MakeTable(AServer);
+  except
+    on Error: Exception do
+    begin
+      Check('the table is made', False, Error.Message);
+      Exit;
+    end;
+  end;
+
+  { what the driver itself gives: to read a failure by }
+  try
+    var Database := Opened(AServer);
+    var Probe := TQuery.Create(nil);
+    try
+      Probe.Database := Database;
+      Probe.SQL.Text := Sql;
+      Probe.ParamByName('least').Value := 0;
+      Probe.ParamByName('from').AsDateTime := EncodeDate(2026, 1, 1);
+      Probe.ParamByName('who').Value := 'nobody';
+      Probe.Open;
+      WriteLn('     rows: ', Probe.RecordCount, ', fields: ', Probe.FieldCount, ', defs: ', Probe.FieldDefs.Count);
+      var Seen := '';
+      for var I := 0 to Probe.FieldCount - 1 do
+        Seen := Seen + Format('%s:%d:%d ', [Probe.Fields[I].FieldName, Ord(Probe.Fields[I].DataType),
+          VarType(Probe.Fields[I].Value)]);
+      WriteLn('     fields (name:type:variant): ', Seen);
+    finally
+      Probe.Free;
+      Database.Free;
+    end;
+  except
+    on Error: Exception do
+      WriteLn('     fields: ', Error.Message);
+  end;
+
+  var Document := TReportDocument.Create;
+  var Data := TReportData.Create;
+  var Answers := TDictionary<string, Variant>.Create;
+  try
+    Document.LoadFromText(TemplateOf(AServer, Sql));
+    var Issues := TReportIssues.Create;
+    try
+      Document.Validate(Issues);
+      CheckText('the template is valid', Issues.ToText, '');
+    finally
+      Issues.Free;
+    end;
+    Answers.Add('secret', AServer.Password);
+
+    { the connection alone }
+    var Sources := TReportSources.Create(Document, Answers);
+    try
+      try
+        Sources.Test(Document.Connections[0]);
+        Check('the connection opens', True);
+      except
+        on Error: Exception do
+          Check('the connection opens', False, Error.Message);
+      end;
+    finally
+      Sources.Free;
+    end;
+
+    { every row: the parameters' own values }
+    try
+      LoadReportSources(Document, Data, Answers);
+      var Table := Data.FindTable('sales');
+      Check('the query''s table', Table <> nil);
+      if Table <> nil then
+      begin
+        CheckText('the columns, by their names', LowerCase(string.Join(',', Table.Columns.ToStringArray)),
+          'id,name,amount,day,seen,note');
+        Check('the rows from 2026 on, whoever', Table.RowCount = 3, IntToStr(Table.RowCount));
+        if Table.RowCount = 3 then
+        begin
+          CheckText('a Korean text', VarToStr(Table[0, 1]), '연필');
+          CheckText('a text with a quote', VarToStr(Table[2, 1]), '지우개 ''둘''');
+          CheckText('what the values are', string.Join(',', [KindOf(Table[0, 0]), KindOf(Table[0, 2]),
+            KindOf(Table[0, 3]), KindOf(Table[0, 4]), KindOf(Table[1, 5])]), 'integer,number,date,date,null');
+          Check('a decimal', Abs(Double(Table[0, 2]) - 1200.5) < 0.0001, VarToStr(Table[0, 2]));
+          Check('a small decimal', Abs(Double(Table[2, 2]) - 0.07) < 0.0001, VarToStr(Table[2, 2]));
+          Check('a negative', Abs(Double(Table[1, 2]) + 30) < 0.0001, VarToStr(Table[1, 2]));
+          if KindOf(Table[0, 3]) = 'date' then
+          begin
+            CheckText('a date', FormatDateTime('yyyy-mm-dd hh:nn:ss', VarToDateTime(Table[0, 3])), '2026-12-31 00:00:00');
+            CheckText('a moment', FormatDateTime('yyyy-mm-dd hh:nn:ss', VarToDateTime(Table[0, 4])), '2026-12-31 13:45:10');
+          end;
+        end;
+      end;
+    except
+      on Error: Exception do
+        Check('the query runs', False, Error.Message);
+    end;
+
+    { the answers of a reader: a number, a date, a text }
+    Answers.AddOrSetValue('least', 1);
+    Answers.AddOrSetValue('from', EncodeDate(2026, 2, 1));
+    Answers.AddOrSetValue('who', '연필');
+    try
+      LoadReportSources(Document, Data, Answers);
+      var Table := Data.FindTable('sales');
+      Check('with a number, a date and a Korean text: none', (Table <> nil) and (Table.RowCount = 0),
+        if Table = nil then 'no table' else IntToStr(Table.RowCount));
+
+      Answers.AddOrSetValue('who', 'nobody');
+      Answers.AddOrSetValue('least', 0.05);
+      LoadReportSources(Document, Data, Answers);
+      Table := Data.FindTable('sales');
+      Check('a fraction and a date: two', (Table <> nil) and (Table.RowCount = 2),
+        if Table = nil then 'no table' else IntToStr(Table.RowCount));
+    except
+      on Error: Exception do
+        Check('the query runs with answers', False, Error.Message);
+    end;
+
+    { printed }
+    try
+      var Engine := TReportEngine.Create(Document, Data);
+      try
+        for var Answer in Answers do
+          Engine.SetParameter(Answer.Key, Answer.Value);
+        var Pages := Engine.Run;
+        try
+          var Printed := Pages.ToText;
+          Check('printed: a row', Printed.Contains('1/연필/1,200.50/2026-12-31/n1'), Printed);
+          Check('printed: the total', Printed.Contains('sum 1,200.57 of 2'), Printed);
+          CheckText('printed without a warning', Trim(Pages.Warnings.Text), '');
+        finally
+          Pages.Free;
+        end;
+      finally
+        Engine.Free;
+      end;
+    except
+      on Error: Exception do
+        Check('the report prints', False, Error.Message);
+    end;
+
+    { no more rows than asked }
+    Answers.AddOrSetValue('least', -100);
+    Answers.AddOrSetValue('from', EncodeDate(2020, 1, 1));
+    Document.Queries[0].MaxRows := 2;
+    try
+      LoadReportSources(Document, Data, Answers);
+      Check('no more rows than MaxRows', Data.FindTable('sales').RowCount = 2, IntToStr(Data.FindTable('sales').RowCount));
+    except
+      on Error: Exception do
+        Check('MaxRows', False, Error.Message);
+    end;
+    Document.Queries[0].MaxRows := 0;
+
+    { a statement the server refuses, said with the query's name }
+    Document.Queries[0].Sql.Text := 'select * from lumi_report_nothing_here';
+    var Said := '';
+    try
+      LoadReportSources(Document, Data, Answers);
+    except
+      on Error: Exception do
+        Said := Error.Message;
+    end;
+    Check('a wrong statement is said, with the query', Said.Contains('sales') and (Length(Said) > 12), Said);
+    WriteLn('     says: ', Copy(Said.Replace(#13, '').Replace(#10, ' '), 1, 160));
+
+    { a wrong password, said with the connection }
+    Answers.AddOrSetValue('secret', 'not-the-password');
+    Said := '';
+    try
+      LoadReportSources(Document, Data, Answers);
+    except
+      on Error: Exception do
+        Said := Error.Message;
+    end;
+    Check('a wrong password is said, with the connection', Said.Contains('main'), Said);
+    WriteLn('     says: ', Copy(Said.Replace(#13, '').Replace(#10, ' '), 1, 160));
+  finally
+    Answers.Free;
+    Data.Free;
+    Document.Free;
+  end;
+
+  { kept for a look: LUMI_REPORT_DATABASES_KEEP }
+  if GetEnvironmentVariable('LUMI_REPORT_DATABASES_KEEP') <> '' then
+    Exit;
+  try
+    var Database := Opened(AServer);
+    try
+      DropTable(Database);
+      if Database.InTransaction then
+        Database.Commit;
+    finally
+      Database.Free;
+    end;
+  except
+    on Error: Exception do
+      Check('the table is dropped', False, Error.Message);
+  end;
+end;
+
+begin
+  var ListFile := GetEnvironmentVariable('LUMI_REPORT_DATABASES');
+  if (ListFile = '') or not FileExists(ListFile) then
+  begin
+    WriteLn('no servers named (LUMI_REPORT_DATABASES): nothing checked');
+    Exit;
+  end;
+
+  var Only := GetEnvironmentVariable('LUMI_REPORT_DATABASES_ONLY');
+  for var Server in ReadServers(ListFile) do
+    if (Only = '') or Server.Caption.Contains(Only) then
+    begin
+      var Before := Failures;
+      try
+        CheckServer(Server);
+      except
+        on Error: Exception do
+          Check('checked', False, Error.ClassName + ': ' + Error.Message);
+      end;
+      Current := '';
+      WriteLn(if Failures = Before then '== ' else '!! ', Server.Caption, if Failures = Before then ' passed' else
+        Format(' %d failed', [Failures - Before]));
+    end;
+
+  if Failures = 0 then
+    WriteLn('PASS')
+  else
+    WriteLn(Failures, ' FAILED');
+  ExitCode := Failures;
+end.
