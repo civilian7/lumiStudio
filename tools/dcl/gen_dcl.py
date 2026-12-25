@@ -152,9 +152,6 @@ PACKAGES = [
     ('vclchart', 'source/vcl/vclchart.fpk', 'Vcl.ChartReg', [
         ('Chart', [('Vcl.Chart', 'TChart', 'Chart'), ('Vcl.MapView', 'TMapView', 'MapView')]),
     ]),
-    ('vclstock', 'source/vcl/vclstock.fpk', 'Vcl.StockChartReg', [
-        ('Chart', [('Vcl.StockChart', 'TStockChart', 'StockChart')]),
-    ]),
     ('vclx', 'source/vcl/vclx.fpk', 'Vcl.ExtraReg', [
         ('Additional', [('Vcl.Tabs', 'TTabSet', 'TabControl'), ('Vcl.TableSizePicker', 'TTableSizePicker', 'Grid'),
                         ('Vcl.Wizard', 'TWizard', 'Wizard'),
@@ -326,9 +323,6 @@ DESCRIPTIONS = {
     'TChart': ('차트입니다. 선, 막대, 원, 분포, 계층, 지도, 금융, 3D 등을 Plotly JSON 이나 코드로 그립니다.',
                'A chart: lines, bars, pies, distributions, hierarchies, maps, finance, 3D and more, from Plotly JSON or code.'),
     'TMapView': ('GeoJSON 벡터 지도입니다. 지역 색칠과 표식을 그립니다.', 'A vector map from GeoJSON: shaded regions and markers.'),
-    # vclstock
-    'TStockChart': ('주식 차트입니다. 봉, 거래량, 지표를 영역으로 나누어 그리고, 추세선과 피보나치 같은 도구를 놓습니다.',
-                    'A stock chart: bars, volume and indicators in panes, with trend lines, Fibonacci and other drawing tools.'),
     # vclterminal
     'TTerminal': ('명령줄 터미널입니다.', 'A command-line terminal.'),
     # vclx

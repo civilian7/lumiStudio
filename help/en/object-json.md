@@ -110,7 +110,7 @@ They are the attributes of `System.Settings`. `Application.LoadSettings` and `Ap
 When a property was renamed, or was saved under another key before, register the old key. It is only read; writing uses the new key.
 
 ```pascal
-TObjectJson.RegisterAlias(TStockChart, 'log', 'LogScale');
+TObjectJson.RegisterAlias(TMyChart, 'log', 'LogScale');
 ```
 
 ## Keys that are not published properties
@@ -119,13 +119,13 @@ An object that writes more than its properties implements `IJsonExtras`. `Save` 
 
 ```pascal
 type
-  TStockChart = class(TCustomControl, IJsonExtras)
+  TMyChart = class(TCustomControl, IJsonExtras)
     procedure SaveJsonExtras(AJson: TJsonObject; AOptions: TObjectJsonOptions);
     procedure ApplyJsonExtras(AJson: TJsonObject; AOptions: TObjectJsonOptions; var AProblems: TJsonProblems;
       var AHandledKeys: TArray<string>);
   end;
 
-procedure TStockChart.ApplyJsonExtras(AJson: TJsonObject; AOptions: TObjectJsonOptions; var AProblems: TJsonProblems;
+procedure TMyChart.ApplyJsonExtras(AJson: TJsonObject; AOptions: TObjectJsonOptions; var AProblems: TJsonProblems;
   var AHandledKeys: TArray<string>);
 begin
   if not AJson.Contains('indicators') then

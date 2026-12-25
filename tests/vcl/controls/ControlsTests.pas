@@ -106,7 +106,6 @@ uses
   System.Json,
   System.ObjectJson,
   Vcl.Chart,
-  Vcl.StockChart,
   Vcl.Svg,
   Vcl.ButtonEdit,
   Vcl.Commands,
@@ -5917,10 +5916,9 @@ end;
 
 procedure TControlsTests.Json_ControlsThereAndBack;
 const
-  Sampled: array[0..26] of TControlClass = (TButton, Vcl.Edit.TEdit, TPanel, TGrid, TLabel, TCheckBox, TRadioButton,
+  Sampled: array[0..25] of TControlClass = (TButton, Vcl.Edit.TEdit, TPanel, TGrid, TLabel, TCheckBox, TRadioButton,
     TGroupBox, TComboBox, TPageControl, TTabControl, TTreeView, TListBox, TListView, TMemo, TStatusBar, TRadioGroup,
-    TDateTimePicker, TMonthCalendar, TSplitter, TScrollBox, TProgressBar, TUpDown, TNavView, TSpinEdit, TStockChart,
-    TChart);
+    TDateTimePicker, TMonthCalendar, TSplitter, TScrollBox, TProgressBar, TUpDown, TNavView, TSpinEdit, TChart);
 begin
   var Report := autofree TStringList.Create;
   for var I := Low(Sampled) to High(Sampled) do
