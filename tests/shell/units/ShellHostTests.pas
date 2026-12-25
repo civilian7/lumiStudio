@@ -81,6 +81,7 @@ type
     procedure InfoBar_AppearsAndVanishes;
     procedure Caption_SetLater_ShowsInCaptionBar;
     procedure Workspace_TabOptions;
+    procedure Palette_CategoryDetailAndInitials;
   end;
 
 implementation
@@ -95,6 +96,7 @@ uses
   Vcl.Commands,
   Vcl.CommandManager,
   Vcl.CommandList,
+  Vcl.CommandView,
   System.Json,
   System.JsonHelpers,
   Vcl.Panel,
@@ -199,6 +201,14 @@ type
     function  NonEmpty: TArray<string>;
   end;
 
+  { 한글 이름·설명을 가진 항목을 내는 공급자. }
+  TKoreanProvider = class(TInterfacedObject, IPaletteProvider)
+  public
+    function  Name: string;
+    function  Search(const AQuery: string; AMaxCount: Integer): TArray<TPaletteItem>;
+    procedure Invoke(const AItem: TPaletteItem);
+  end;
+
   TTestThemeNotifier = class(TInterfacedObject, IThemeNotifier)
   public
     Calls: Integer;
@@ -206,6 +216,22 @@ type
     procedure Destroyed;
     procedure ThemeChanged(const AThemeName: string);
   end;
+
+function TKoreanProvider.Name: string;
+begin
+  Result := '화면';
+end;
+
+function TKoreanProvider.Search(const AQuery: string; AMaxCount: Integer): TArray<TPaletteItem>;
+begin
+  // 이름에 점이 든 ID — 대리 명령의 이름에서 분류를 따면 이것이 화면에 나온다.
+  Result := [TPaletteItem.Make('sales.SA0100', '판매 입력', '영업 > SA0100'), TPaletteItem.Make('base.BA0100', '거래처 조회')];
+end;
+
+procedure TKoreanProvider.Invoke(const AItem: TPaletteItem);
+begin
+  // 시험에서는 할 일이 없다.
+end;
 
 function TTestProvider.Name: string;
 begin
@@ -1013,6 +1039,81 @@ begin
     Assert.AreEqual(0, LCopy.TabMarginStart);
   finally
     LCopy.Free;
+  end;
+end;
+
+{ 팔레트의 오른쪽 분류는 명령의 Category(앱이 준 글)이고, 공급자 항목의 Detail 이 뷰까지 닿으며, 초성으로 찾는다.
+  전에는 분류 자리에 명령 이름의 조각(window, workspace.split)이 나왔고 Detail 은 그려지지 않았다(2026-12-26). }
+procedure TShellHostTests.Palette_CategoryDetailAndInitials;
+
+  function ItemOf(AView: TCommandView; const ACaption: string): Integer;
+  begin
+    for var I := 0 to AView.ItemCount - 1 do
+    begin
+      if AView.Items[I].Command.Caption = ACaption then
+      begin
+        Exit(I);
+      end;
+    end;
+
+    Result := -1;
+  end;
+
+begin
+  FShell := NewProbe;
+  var LClose := FShell.CommandScope.Add('probe.close', '', '', procedure begin end);
+  LClose.Caption := '시험 창 닫기';
+  LClose.Category := '창';
+  var LSplit := FShell.CommandScope.Add('probe.split.right', '', '', procedure begin end);
+  LSplit.Caption := '시험 나누기';
+  FShell.MenuBar.AddMenu('창').AddItem('모두 닫기', procedure(ASender: TObject) begin end);
+
+  var LProvider: IPaletteProvider := TKoreanProvider.Create;
+  var LToken := TShell.Get<IPaletteServices>.AddProvider(LProvider);
+  var LPalette := FShell.ServiceHost.PaletteImpl;
+  var LView := LPalette.View;
+  Assert.IsTrue(Assigned(LView), '캡션바 검색 상자의 뷰');
+  Assert.IsFalse(LView.CategoryFromName, '대리 명령의 이름에서 분류를 따지 않는다');
+  Assert.IsTrue(LView.ShowDetail, '설명을 보인다');
+
+  LPalette.Refresh('');
+  LView.FilterCommands('');
+  var LAt := ItemOf(LView, '시험 창 닫기');
+  Assert.IsTrue(LAt >= 0, '셸 명령');
+  Assert.AreEqual('창', LView.Items[LAt].Category, '명령의 분류 그대로');
+  LAt := ItemOf(LView, '시험 나누기');
+  Assert.AreEqual('probe.split', LView.Items[LAt].Category, '분류가 없을 때만 이름의 앞머리');
+
+  LAt := ItemOf(LView, '판매 입력');
+  Assert.IsTrue(LAt >= 0, '공급자 항목');
+  Assert.AreEqual('화면', LView.Items[LAt].Category, '공급자 이름이 분류 — 항목 ID 의 조각이 아니다');
+  Assert.AreEqual('영업 > SA0100', LView.Items[LAt].Detail, '공급자 항목의 설명');
+  LAt := ItemOf(LView, '거래처 조회');
+  Assert.AreEqual('', LView.Items[LAt].Detail, '설명이 없는 항목');
+  Assert.AreEqual('화면', LView.Items[LAt].Category);
+
+  // 초성 — 셸 명령도 공급자 항목도
+  LPalette.Refresh('ㅅㅎㅊㄷ');
+  LView.FilterCommands('ㅅㅎㅊㄷ');
+  Assert.AreEqual(1, LView.ItemCount, 'ㅅㅎㅊㄷ 은 시험 창 닫기 하나');
+  Assert.AreEqual('시험 창 닫기', LView.Items[0].Command.Caption);
+  LPalette.Refresh('ㅍㅁ');
+  LView.FilterCommands('ㅍㅁ');
+  Assert.AreEqual(1, LView.ItemCount, 'ㅍㅁ 은 판매 입력 하나');
+  Assert.AreEqual('판매 입력', LView.Items[0].Command.Caption);
+  Assert.AreEqual('영업 > SA0100', LView.Items[0].Detail);
+
+  // 메뉴 모드 — 대리 이름(palette.menu:0)의 조각이 분류로 나오지 않는다. 띄우지 않은 창이라 모드만 선다.
+  LPalette.ShowIn(nil, '', True);
+  try
+    LPalette.Refresh('');
+    LView.FilterCommands('');
+    LAt := ItemOf(LView, '창 > 모두 닫기');
+    Assert.IsTrue(LAt >= 0, '메뉴 항목');
+    Assert.AreEqual('', LView.Items[LAt].Category, '메뉴 항목에는 분류가 없다');
+  finally
+    LPalette.ShowIn(nil, '', False);
+    LToken.Revoke;
   end;
 end;
 {$ENDREGION}

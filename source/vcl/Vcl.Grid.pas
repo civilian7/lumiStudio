@@ -21007,7 +21007,7 @@ begin
       var LFill := FColors.HeaderBg;
       if LHover then
       begin
-        LFill := Vcl.Themes.Theme('bg.hover');
+        LFill := Vcl.Themes.Theme('button.hover');
       end;
 
       LD.FillRoundRect(LBoxRect, Sc96(2), LFill);

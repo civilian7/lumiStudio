@@ -188,9 +188,10 @@ type
   TPaletteItem = record
     /// <summary>공급자 안에서 유일한 ID.</summary>
     Id: string;
-    /// <summary>표시 이름(초성 검색 대상).</summary>
+    /// <summary>표시 이름. 팔레트가 검색어와 견주는 글이다 — 초성('ㅍㅇ')·섞어 쓰기('파ㅇ')·영문 흩어 찾기.</summary>
     Caption: string;
-    /// <summary>오른쪽에 흐리게 보일 설명(단축키·경로).</summary>
+    /// <summary>이름 뒤에 흐리게 보일 설명(코드·경로). 자리가 모자라면 말줄임(…)으로 잘린다.</summary>
+    /// <remarks>주의: 보이기만 한다 — 팔레트는 <c>Caption</c> 만 검색어와 견준다.</remarks>
     Detail: string;
     /// <summary>SVG 아이콘 이름.</summary>
     Icon: string;
@@ -202,11 +203,16 @@ type
   /// <summary>팔레트에 항목을 대는 쪽(최근 화면·열린 화면·확장 데이터 등).</summary>
   IPaletteProvider = interface
     ['{920C7136-FE11-47EE-A2D0-3A97BFCCFC3A}']
-    /// <summary>갈래 이름(팔레트의 묶음 머리).</summary>
+    /// <summary>갈래 이름 — 항목의 오른쪽에 분류로 보인다.</summary>
     function  Name: string;
     /// <summary>검색어에 맞는 항목. 빈 검색어면 기본 항목.</summary>
     /// <param name="AQuery">사용자가 친 글자.</param>
     /// <param name="AMaxCount">돌려줄 최대 개수.</param>
+    /// <remarks>
+    ///   주의: 돌려준 항목을 팔레트가 <c>Caption</c> 으로 한 번 더 거른다(초성·흩어 찾기, <c>System.Hangul.HangulFuzzyMatch</c>).
+    ///   그러니 여기서 초성을 따로 풀 필요가 없다 — 검색어와 상관없이 후보를 넉넉히 돌려줘도 된다. 반대로
+    ///   <c>Detail</c>(코드 등)로만 맞은 항목은 팔레트에 나오지 않는다.
+    /// </remarks>
     function  Search(const AQuery: string; AMaxCount: Integer): TArray<TPaletteItem>;
     /// <summary>항목을 골랐다.</summary>
     procedure Invoke(const AItem: TPaletteItem);

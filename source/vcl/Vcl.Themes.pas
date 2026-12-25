@@ -782,7 +782,9 @@ const
   CBuiltinDark: array[0..52] of TThemeTokenDef = (
     (Key: 'bg';              Hex: '#1E1E1E'),
     (Key: 'bg.secondary';    Hex: '#252526'),
-    (Key: 'bg.tertiary';     Hex: '#2D2D2D'),
+    { 주의: 셋째 바탕은 <b>첫째·둘째 바탕 위의 호버</b>로도 쓰인다(행·토글·내비 항목). 플랫폼이 창 바탕을 #292929 로
+      바꾸면 #2D2D2D 는 그 위에서 보이지 않는다 — Fluent 의 grey 20(#333333, 어두운 neutral background 2 hover). }
+    (Key: 'bg.tertiary';     Hex: '#333333'),
     (Key: 'bg.card';         Hex: '#252526'),
     (Key: 'bg.input';        Hex: '#3C3C3C'),
     (Key: 'bg.disabled';     Hex: '#2D2D2D'),

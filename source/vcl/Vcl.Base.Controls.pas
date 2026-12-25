@@ -187,6 +187,9 @@ type
     procedure MouseButtonDown(AButton: TMouseButton; X, Y: Single; AShift: TShiftState); virtual;
     procedure MouseButtonUp(AButton: TMouseButton; X, Y: Single; AShift: TShiftState); virtual;
     procedure MouseWheel(ADelta: Integer); virtual;
+    { The wheel as its window got it: AKeys is the message's key flags (MK_CONTROL, MK_SHIFT, the buttons). The
+      default is MouseWheel; a control that wants the keys the wheel was turned with keeps them from here. }
+    procedure WheelTurned(ADelta: Integer; AKeys: Word); virtual;
     procedure DoubleClick(X, Y: Single); virtual;
     procedure KeyDown(var AKey: Word; AShift: TShiftState); virtual;
     procedure KeyChar(AChar: WideChar); virtual;
@@ -1314,6 +1317,7 @@ end;
 procedure TControl.MouseMove(X, Y: Single; AShift: TShiftState); begin end;
 procedure TControl.MouseLeave; begin end;
 procedure TControl.MouseWheel(ADelta: Integer); begin end;
+procedure TControl.WheelTurned(ADelta: Integer; AKeys: Word); begin MouseWheel(ADelta); end;
 function TControl.DragStep(AStep: TDragStep; var AOther: TObject; X, Y: Integer): Boolean; begin Result := False; end;
 procedure TControl.DoubleClick(X, Y: Single); begin end;
 procedure TControl.KeyDown(var AKey: Word; AShift: TShiftState); begin end;
@@ -2538,7 +2542,7 @@ begin
           if Assigned(Wheeled.FOnMouseWheel) then
             Wheeled.FOnMouseWheel(Wheeled, SmallInt(HiWord(AWParam)), WheelDone);
           if not WheelDone then
-            Wheeled.MouseWheel(SmallInt(HiWord(AWParam)));
+            Wheeled.WheelTurned(SmallInt(HiWord(AWParam)), LoWord(AWParam));
         finally
           WheelDispatching := False;
         end;

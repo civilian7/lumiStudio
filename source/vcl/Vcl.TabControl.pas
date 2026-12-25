@@ -994,7 +994,7 @@ begin
       if I = FCloseHoverIndex then
       begin
         LAlpha := 1.0;
-        ACanvas.FillRoundRect(LClose, MulDiv(3, CurrentPPI, 96), Theme('bg.hover'));
+        ACanvas.FillRoundRect(LClose, MulDiv(3, CurrentPPI, 96), Theme('button.hover'));
       end;
 
       { 주의: DrawClose 는 <b>중심 좌표 + 전체 폭</b>을 받는다(사각형이 아니다).

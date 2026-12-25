@@ -611,7 +611,7 @@ begin
   begin
     if FHoverExpand then
     begin
-      D2D.FillRoundRect(LBtn, MulDiv(3, CurrentPPI, 96), Theme('control.hover'));
+      D2D.FillRoundRect(LBtn, MulDiv(3, CurrentPPI, 96), Theme('button.hover'));
     end;
 
     D2D.DrawRoundRectOutline(LBtn, MulDiv(3, CurrentPPI, 96), LBorder, 0.8);

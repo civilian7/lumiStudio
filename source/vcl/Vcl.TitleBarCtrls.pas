@@ -1543,6 +1543,19 @@ procedure TCaptionBar.MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY
 begin
   inherited;
 
+  { Windows: 캡션을 오른쪽 버튼으로 누르면 창의 시스템 메뉴(앱 아이콘을 누른 것과 같은 메뉴).
+    주의: 캡션바 띠는 클라이언트 영역이라(TFramelessForm.WMNCHitTest) Windows 가 대신 띄워 주지 않는다.
+    단추 위(호스트 버튼)와 앱이 제 메뉴(PopupMenu)를 단 캡션바는 건드리지 않는다. }
+  if (AButton = mbRight) and (ItemAtPos(AX, AY) = nil) and (PopupMenu = nil) then
+  begin
+    var LAt := ClientToScreen(Point(AX, AY));
+    TAsync.PostAlive(FAlive,
+      procedure
+      begin
+        PopupFormSystemMenu(GetParentForm(Self), LAt);
+      end);
+  end;
+
   if AButton <> mbLeft then
   begin
     Exit;

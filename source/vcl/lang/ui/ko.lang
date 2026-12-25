@@ -669,6 +669,7 @@ caption.maximize=최대화
 caption.menu=메뉴
 caption.minimize=최소화
 caption.restore=이전 크기로 복원
+caption.sysmenu=시스템 메뉴
 caption.theme=테마 변경
 
 # 명령 팔레트(Vcl.TitleBarCtrls)

@@ -660,6 +660,7 @@ caption.maximize=Maximize
 caption.menu=Menu
 caption.minimize=Minimize
 caption.restore=Restore Down
+caption.sysmenu=System menu
 caption.theme=Change Theme
 
 # Command palette(Vcl.TitleBarCtrls)
