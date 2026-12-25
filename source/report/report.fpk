@@ -16,6 +16,7 @@ contains
   Reporting.Functions,
   Reporting.Data,
   Reporting.Xml,
+  Reporting.FunctionLibrary,
   Reporting.Model,
   Reporting.Fonts,
   Reporting.TextLayout,

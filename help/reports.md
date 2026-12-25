@@ -314,6 +314,28 @@ Report1.ExportPdf('C:\work\ledger.pdf', Protection);
 - `MAXIMUM`과 `MINIMUM`은 인자들 가운데에서 고릅니다. `MAX`와 `MIN`은 행들의 집계입니다.
 - 함수를 부르는 형태(`ROUND(number, digits)`)는 lumiReport의 데이터 패널에 종류별로 나옵니다. 코드에서는 `ReportFunctions`로 읽습니다.
 
+### 함수 라이브러리
+
+함수의 설명과 직접 만든 함수는 XML 파일에 적어 두고 `LoadReportFunctionLibraryFile`로 읽습니다(`Reporting.FunctionLibrary`). 폴더의 `*.xml`을 한꺼번에 읽을 때는 `LoadReportFunctionLibraries`를 씁니다.
+
+```text
+<functions xmlns="https://lumistudio.dev/schema/report-functions/1" version="1">
+  <function name="ROUND">
+    <description lang="ko">소수 자릿수에서 반올림</description>
+    <description lang="en">Rounds at a number of decimals</description>
+  </function>
+  <function name="VAT" kind="number" parameters="amount, rate" expression="ROUND(amount * NVL(rate, 0.1), 0)">
+    <description lang="ko">부가세</description>
+  </function>
+</functions>
+```
+
+- `expression`이 없는 줄은 이미 있는 함수에 설명만 붙입니다. 설명은 `ReportFunctions`의 `Description`으로 나오고, 앱의 언어에 맞는 줄이 없으면 영어 줄을 씁니다.
+- `expression`이 있으면 새 함수가 됩니다. `parameters`에 적은 이름을 식 안에서 쓰고 `[VAT(amount)]`처럼 부릅니다. 빼고 부른 인자는 비어 있는 값(null)입니다.
+- `kind`는 `logic`, `number`, `text`, `date`, `format`, `convert`, `other` 가운데 하나이고 목록에서 묶이는 자리를 정합니다.
+- 같은 이름을 다시 등록하면 나중 것이 남습니다. 식을 읽지 못하면 함수 이름과 함께 오류가 납니다.
+- lumiReport는 프로그램 옆 `functions` 폴더와 설정 폴더의 `functions` 폴더에 있는 파일을 시작할 때 읽습니다. 설명은 데이터 패널의 툴팁과 스크립트 편집기의 자동 완성에 나옵니다.
+
 집계의 범위는 놓인 밴드가 정합니다. 그룹 바닥글이면 그 그룹, 쪽 바닥글이면 그 쪽입니다. 둘째 인자로 `page`, `running`, `group`, `all`을 적어 바꿀 수 있습니다. 머리글에서도 합계를 쓸 수 있습니다.
 
 ## 스크립트
@@ -334,6 +356,7 @@ Report1.ExportPdf('C:\work\ledger.pdf', Protection);
 
 - `value("식")`은 리포트의 값을 읽습니다. `value("amount")`, `value("SUM(amount)")`, `value("Page")`처럼 식에 쓰는 것은 모두 됩니다.
 - `onBand(name, kind)` 함수를 두면 밴드를 찍기 전에 부릅니다. `false`를 돌려주면 그 밴드는 찍지 않습니다. `kind`는 `title`, `data`, `groupHeader`처럼 템플릿에 적는 이름입니다.
+- 식의 함수는 스크립트에서도 그대로 부릅니다. `KOREANMONEY(ABS(n))`, `ROUND(n / 7, 1)`처럼 대문자 이름으로 적습니다. 집계는 `value("SUM(amount)")`로 읽습니다. 스크립트에 같은 이름의 함수를 적으면 스크립트 안에서는 그 함수가 불립니다.
 - 날짜는 `Date`로 주고받습니다.
 - 스크립트는 파일, 네트워크, 타이머를 쓸 수 없습니다. 함수 하나가 5초를 넘기면 멈추고 오류가 됩니다(`ReportScriptTimeLimit`).
 

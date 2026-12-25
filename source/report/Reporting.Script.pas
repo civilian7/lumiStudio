@@ -101,6 +101,49 @@ begin
   end;
 end;
 
+{ The functions of expressions, for a script: ROUND(amount, 2), KOREANMONEY(total). One entry of the engine's takes the
+  name first; the script's own functions of those names are written over it (FunctionsForScripts) }
+function ScriptFunction(AContext: PJSContext; AThis: JSValueConst; ACount: Integer; AArguments: PJSValueConst): JSValue;
+  cdecl;
+begin
+  var Script := TQuickJSReportScript(JS_GetContextOpaque(AContext));
+  try
+    if ACount < 1 then
+      Exit(JS_UNDEFINED);
+    var Values: TArray<Variant>;
+    SetLength(Values, ACount - 1);
+    var Argument := AArguments;
+    var Name := Script.TextOf(Argument^);
+    for var I := 0 to ACount - 2 do
+    begin
+      Inc(Argument);
+      Values[I] := Script.FromScript(Argument^);
+    end;
+    Result := Script.ToScript(CallReportFunction(Name, Values));
+  except
+    on Error: Exception do
+    begin
+      Script.FContext.ThrowError(Error.Message);
+      Result := JS_EXCEPTION;
+    end;
+  end;
+end;
+
+(* var ROUND = function () { return __report("ROUND", ...arguments); }; ... - var, so that a script may have its own *)
+function FunctionsForScripts: string;
+begin
+  var Text := TStringBuilder.Create;
+  try
+    for var Info in ReportFunctions do
+      if Info.Kind <> fkTotal then
+        Text.Append('var ').Append(Info.Name).Append(' = function () { return __report("').Append(Info.Name)
+          .Append('", ...arguments); };');
+    Result := Text.ToString;
+  finally
+    Text.Free;
+  end;
+end;
+
 constructor TQuickJSReportScript.Create(const ASource: string; const AValue: TReportScriptValue);
 begin
   inherited Create;
@@ -115,11 +158,13 @@ begin
   FContext := TQuickJSContext.Create(FRuntime);
   JS_SetContextOpaque(FContext.Handle, Self);
   FContext.RegisterFunction('value', ScriptValue, 1);
+  FContext.RegisterFunction('__report', ScriptFunction, 1);
 
   try
     var Helpers := FContext.Eval(DateHelpers, 'dates');
     FToDate := Helpers.GetProperty('toDate');
     FFromDate := Helpers.GetProperty('fromDate');
+    FContext.Eval(FunctionsForScripts, 'functions').Free;
     Inc(FDepth);
     try
       FContext.Eval(ASource, 'script').Free;

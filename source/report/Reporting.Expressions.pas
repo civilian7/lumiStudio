@@ -99,11 +99,20 @@ type
     { as it is called: ROUND(number, digits); the name with () when none was given }
     Signature: string;
     Kind: TReportFunctionKind;
+    { what it does, in a line, in the application's language; '' when nobody said }
+    Description: string;
   end;
 
 { A function of the application's own; one of the same name is replaced }
 procedure RegisterReportFunction(const AName: string; AMinArguments, AMaxArguments: Integer;
-  const AFunction: TReportFunction; AKind: TReportFunctionKind = fkOther; const ASignature: string = '');
+  const AFunction: TReportFunction; AKind: TReportFunctionKind = fkOther; const ASignature: string = '';
+  const ADescription: string = '');
+{ What a function does, in a line, said from outside - a library of descriptions (Reporting.FunctionLibrary) says it of
+  the engine's own, the totals' too. An empty text leaves what was said; so does an empty signature }
+procedure DescribeReportFunction(const AName, ADescription: string; const ASignature: string = '');
+{ A function called from outside an expression, as a script does. Raises on a name nobody registered and on the wrong
+  number of arguments; the totals (SUM ...) are an expression's alone }
+function CallReportFunction(const AName: string; const AArguments: TArray<Variant>): Variant;
 function ReportFunctionNames: TArray<string>;
 { all of them with the totals, by kind and then by name }
 function ReportFunctions: TArray<TReportFunctionInfo>;
@@ -151,6 +160,7 @@ type
     Body: TReportFunction;
     Kind: TReportFunctionKind;
     Signature: string;
+    Description: string;
   end;
 
   TTokenKind = (tkEnd, tkNumber, tkText, tkName, tkSymbol);
@@ -187,6 +197,8 @@ type
 
 var
   Functions: TDictionary<string, TFunctionEntry>;
+  { what was said of a function from outside, by its name }
+  Described: TDictionary<string, string>;
 
 {$REGION 'values'}
 function ReportValueIsNull(const AValue: Variant): Boolean;
@@ -352,7 +364,8 @@ end;
 
 {$REGION 'functions'}
 procedure RegisterReportFunction(const AName: string; AMinArguments, AMaxArguments: Integer;
-  const AFunction: TReportFunction; AKind: TReportFunctionKind; const ASignature: string);
+  const AFunction: TReportFunction; AKind: TReportFunctionKind; const ASignature: string;
+  const ADescription: string);
 begin
   if Functions = nil then
     Functions := TDictionary<string, TFunctionEntry>.Create;
@@ -367,6 +380,11 @@ begin
   UniqueString(Key);
   Entry.Signature := if ASignature = '' then Key + '()' else ASignature;
   UniqueString(Entry.Signature);
+  Entry.Description := ADescription;
+  UniqueString(Entry.Description);
+  { one that replaces another is not what was said of the other }
+  if Described <> nil then
+    Described.Remove(Key);
   Functions.AddOrSetValue(Key, Entry);
 end;
 
@@ -378,6 +396,40 @@ begin
   { not from the initialization alone: a package loaded at run time may not have run it }
   if (Functions = nil) or not Functions.ContainsKey('IF') then
     RegisterStandardFunctions;
+end;
+
+procedure DescribeReportFunction(const AName, ADescription, ASignature: string);
+begin
+  NeedFunctions;
+  var Key := UpperCase(AName);
+  UniqueString(Key);
+  if ADescription <> '' then
+  begin
+    if Described = nil then
+      Described := TDictionary<string, string>.Create;
+    var Text := ADescription;
+    UniqueString(Text);
+    Described.AddOrSetValue(Key, Text);
+  end;
+
+  var Entry: TFunctionEntry;
+  if (ASignature <> '') and Functions.TryGetValue(Key, Entry) then
+  begin
+    Entry.Signature := ASignature;
+    UniqueString(Entry.Signature);
+    Functions.AddOrSetValue(Key, Entry);
+  end;
+end;
+
+function CallReportFunction(const AName: string; const AArguments: TArray<Variant>): Variant;
+begin
+  NeedFunctions;
+  var Entry: TFunctionEntry;
+  if not Functions.TryGetValue(UpperCase(AName), Entry) then
+    raise EReportExpression.CreateFmt(SRes(@SReportExprUnknownFunction), [AName]);
+  if (Length(AArguments) < Entry.MinArguments) or (Length(AArguments) > Entry.MaxArguments) then
+    raise EReportExpression.CreateFmt(SRes(@SReportExprArguments), [UpperCase(AName)]);
+  Result := Entry.Body(AArguments);
 end;
 
 function ReportFunctionNames: TArray<string>;
@@ -395,12 +447,16 @@ const
 begin
   NeedFunctions;
   Result := nil;
+  var Said: string;
   for var Pair in Functions do
   begin
     var Info: TReportFunctionInfo;
     Info.Name := Pair.Key;
     Info.Signature := Pair.Value.Signature;
     Info.Kind := Pair.Value.Kind;
+    Info.Description := Pair.Value.Description;
+    if (Described <> nil) and Described.TryGetValue(Pair.Key, Said) and (Said <> '') then
+      Info.Description := Said;
     Result := Result + [Info];
   end;
   for var Total in Totals do
@@ -409,6 +465,8 @@ begin
     Info.Name := Copy(Total, 1, Pos('(', Total) - 1);
     Info.Signature := Total;
     Info.Kind := fkTotal;
+    if (Described = nil) or not Described.TryGetValue(Info.Name, Info.Description) then
+      Info.Description := '';
     Result := Result + [Info];
   end;
   TArray.Sort<TReportFunctionInfo>(Result, TComparer<TReportFunctionInfo>.Construct(
@@ -1251,5 +1309,6 @@ initialization
 finalization
   UnregisterLangStrings(ReportingExpressionsResStrings);
   FreeAndNil(Functions);
+  FreeAndNil(Described);
 
 end.

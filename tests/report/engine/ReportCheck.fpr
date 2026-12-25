@@ -18,6 +18,7 @@ uses
   Data.DB,
   Data.MemoryDataSet,
   Reporting.Expressions,
+  Reporting.FunctionLibrary,
   Reporting.Data,
   Reporting.Model,
   Reporting.Fonts,
@@ -201,6 +202,83 @@ begin
   ExpectError('[NoSuchFunction(1)]');
 end;
 { the functions other report tools give: each by a value worked out by hand }
+{ every function says what it does, in the application's language }
+procedure CheckFunctionHelp;
+begin
+  var DescriptionOf :=
+    function(const AName: string): string
+    begin
+      Result := '?';
+      for var Info in ReportFunctions do
+        if Info.Name = AName then
+          Result := Info.Signature + ': ' + Info.Description;
+    end;
+  CheckText('nothing is said until a library says it', DescriptionOf('ROUND'), 'ROUND(number, digits): ');
+
+  { a library: descriptions of the engine's own, and functions of one's own as expressions }
+  var LibraryText :=
+    '<?xml version="1.0" encoding="UTF-8"?>' +
+    '<functions xmlns="https://lumistudio.dev/schema/report-functions/1" version="1">' +
+    '<function name="round"><description lang="ko">반올림</description><description lang="en">Rounds</description></function>' +
+    '<function name="SUM"><description lang="en">The sum</description></function>' +
+    '<function name="UPPER"><description lang="fr">Majuscules</description></function>' +
+    '<function name="VAT" kind="number" parameters="amount, rate" expression="ROUND(amount * NVL(rate, 0.1), 0)">' +
+    '<description lang="ko">부가세</description><description lang="en">Value added tax</description></function>' +
+    '<function name="HELLO" expression="''hi''" /></functions>';
+  Check('five functions named', LoadReportFunctionLibrary(LibraryText, 'ko') = 5);
+  CheckText('in the language asked', DescriptionOf('ROUND'), 'ROUND(number, digits): 반올림');
+  CheckText('a total''s, in English when there is no other', DescriptionOf('SUM'), 'SUM(expression): The sum');
+  CheckText('or in what there is', DescriptionOf('UPPER'), 'UPPER(text): Majuscules');
+  CheckText('a function of the file''s', DescriptionOf('VAT'), 'VAT(amount, rate): 부가세');
+  CheckText('without parameters', DescriptionOf('HELLO'), 'HELLO(): ');
+  LoadReportFunctionLibrary(LibraryText, 'en');
+  CheckText('read again in English', DescriptionOf('VAT'), 'VAT(amount, rate): Value added tax');
+
+  var Scope := TFixedScope.Create;
+  var Expression := TReportExpression.Create('VAT(Price) + VAT(1000, 0.2) + LENGTH(HELLO())');
+  try
+    Check('it is an expression over its parameters; one left out is null', Expression.Evaluate(Scope) = 123 + 200 + 2,
+      VarToStr(Expression.Evaluate(Scope)));
+  finally
+    Expression.Free;
+    Scope.Free;
+  end;
+  Check('called from outside an expression too', CallReportFunction('vat', [50]) = 5);
+
+  var WrongOnes: array[0..3] of string := ['<html/>', '<functions><function/></functions>',
+    '<functions><function name="BAD" expression="1 +"/></functions>',
+    '<functions><function name="BAD" kind="nothing" expression="1"/></functions>'];
+  var Expected: array[0..3] of string := ['functions', 'function', 'BAD', 'nothing'];
+  for var I := 0 to 3 do
+  begin
+    var Told := '';
+    try
+      LoadReportFunctionLibrary(WrongOnes[I]);
+    except
+      on Error: Exception do
+        Told := Error.Message;
+    end;
+    Check('a wrong library is said: ' + Expected[I], Told.Contains(Expected[I]), Told);
+  end;
+
+  RegisterReportFunction('TESTOWN', 0, 0, function(const A: TArray<Variant>): Variant begin Result := 1; end,
+    fkOther, 'TESTOWN()', 'an application''s own');
+  var Found := '';
+  for var Info in ReportFunctions do
+    if Info.Name = 'TESTOWN' then
+      Found := Info.Description;
+  CheckText('an application''s function brings its own', Found, 'an application''s own');
+  Check('called from outside an expression', CallReportFunction('round', [1.26, 1]) = 1.3);
+  var Said := '';
+  try
+    CallReportFunction('ROUND', []);
+  except
+    on Error: Exception do
+      Said := Error.Message;
+  end;
+  Check('with the wrong number of arguments, said', Said.Contains('ROUND'), Said);
+end;
+
 procedure CheckMoreFunctions;
 
   procedure Expect(const AExpression, AExpected: string);
@@ -1746,6 +1824,7 @@ begin
   end;
   Section('expressions', CheckExpressions);
   Section('functions', CheckMoreFunctions);
+  Section('function help', CheckFunctionHelp);
   Section('bands', CheckBands);
   Section('details', CheckDetails);
   Section('items', CheckItems);
