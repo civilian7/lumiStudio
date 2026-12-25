@@ -1996,6 +1996,23 @@ begin
   AssertFalse('nothing moves', FScene.HighlightsMove);
   FScene.ClearHighlights;
   AssertFalse('none', FScene.HasHighlights(9000));
+
+  // by why they stand out: an alert over the rest whatever came first, each with a colour of its own
+  FScene.AddHighlight(LTime, sheRing, clDefault, 0, False, 0, '', shsAlert);
+  FScene.AddHighlight(LTime, sheRing, clDefault, 0);
+  FScene.AddHighlight(LTime + 1, sheRing, clRed, 0, False, 0, '', shsSignal);
+  FScene.AddHighlight(LTime + 2, sheRing, clRed, 0);
+  AssertEquals('one bar, two reasons', 4, Length(FScene.Highlights));
+  AssertTrue('the user''s first', (FScene.Highlights[0].Source = shsUser) and (FScene.Highlights[0].Time = LTime));
+  AssertTrue('in the order they came', FScene.Highlights[1].Time = LTime + 2);
+  AssertTrue('then the signal', FScene.Highlights[2].Source = shsSignal);
+  AssertTrue('the alert on top', FScene.Highlights[3].Source = shsAlert);
+  AssertTrue('a colour for each reason', (FScene.Highlights[0].Color = STOCK_HIGHLIGHT_COLORS[shsUser]) and
+    (FScene.Highlights[3].Color = STOCK_HIGHLIGHT_COLORS[shsAlert]));
+  AssertTrue('or the one given', FScene.Highlights[2].Color = clRed);
+  FScene.ClearHighlights(shsUser);
+  AssertEquals('only the user''s go', 2, Length(FScene.Highlights));
+  FScene.ClearHighlights;
 end;
 
 procedure TStockChartTests.OrdersBesideTheDaysBar;

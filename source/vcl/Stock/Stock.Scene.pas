@@ -82,6 +82,9 @@ type
   /// <summary>봉을 눈에 띄게 하는 방법: 테두리, 채움, 봉 위의 동그란 표, 봉을 두른 고리.</summary>
   TStockHighlightEffect = (sheOutline, sheFill, sheMarker, sheRing);
 
+  /// <summary>봉을 눈에 띄게 한 까닭: 저절로, 매매, 사용자, 검색, 신호, AI, 알림. 뒤의 것일수록 위에 그린다.</summary>
+  TStockHighlightSource = (shsAuto, shsTrade, shsUser, shsSearch, shsSignal, shsAI, shsAlert);
+
   /// <summary>눈에 띄게 한 봉 하나 — 알림이나 신호가 난 봉 따위.</summary>
   TStockHighlight = record
     /// <summary>봉의 시각(yyyymmddhhnnss). 더 긴 기간으로 묶어 보면 그 시각이 든 봉이다.</summary>
@@ -96,6 +99,7 @@ type
     DurationMs: Integer;
     /// <summary>동그란 표 안의 글자. 비우면 ★.</summary>
     Glyph: string;
+    Source: TStockHighlightSource;
   end;
 
   /// <summary>호가 한 단계: 값과 그 값에 걸린 잔량.</summary>
@@ -369,21 +373,26 @@ type
     property TrendParams: TStockLevelParams read FTrendParams write FTrendParams;
     /// <summary>십자선이 봉 위에 있을 때 그 봉의 일시·시가·고가·저가·종가·등락·거래량을 상자로 보일지(기본 끔).</summary>
     property ShowBarTip: Boolean read FShowBarTip write FShowBarTip;
-    /// <summary>봉 하나를 눈에 띄게 한다. 같은 봉에 같은 방법이 이미 있으면 그것을 바꾸고 때도 다시 잡는다.</summary>
+    /// <summary>봉 하나를 눈에 띄게 한다. 같은 봉에 같은 까닭과 방법이 이미 있으면 그것을 바꾸고 때도 다시 잡는다.</summary>
+    /// <param name="AColor">clDefault 이면 까닭마다 정해진 색(STOCK_HIGHLIGHT_COLORS).</param>
     /// <param name="ADurationMs">이만큼 지나면 5초에 걸쳐 흐려지다 없어진다. 0 이면 지울 때까지.</param>
     /// <param name="ANow">지금(ms). RenderOver 에 주는 OverAt 과 같은 시계여야 한다.</param>
     /// <remarks>십자선과 같은 층(RenderOver)에 그린다. 한꺼번에 500개까지.</remarks>
     procedure AddHighlight(ATime: Int64; AEffect: TStockHighlightEffect; AColor: TColor; ANow: Int64;
-      ABlinks: Boolean = False; ADurationMs: Integer = 0; const AGlyph: string = '');
+      ABlinks: Boolean = False; ADurationMs: Integer = 0; const AGlyph: string = '';
+      ASource: TStockHighlightSource = shsUser);
     /// <summary>그 봉의 것을 모두 지운다.</summary>
     procedure RemoveHighlights(ATime: Int64);
-    procedure ClearHighlights;
+    procedure ClearHighlights; overload;
+    /// <summary>그 까닭의 것만 모두 지운다.</summary>
+    procedure ClearHighlights(ASource: TStockHighlightSource); overload;
     /// <summary>눈에 띄게 한 봉이 남아 있는지. 다 흐려진 것은 치운다.</summary>
     function HasHighlights(ANow: Int64): Boolean;
     /// <summary>깜박이거나 흐려질 것이 있어 계속 다시 그려야 하는지.</summary>
     function HighlightsMove: Boolean;
     /// <summary>지금의 또렷함(0~1): 흐려지는 정도에 깜박임을 곱한 것. 번호가 없으면 0.</summary>
     function HighlightAlpha(AIndex: Integer; ANow: Int64): Single;
+    /// <summary>그리는 차례(까닭의 차례, 같으면 더한 차례)로.</summary>
     property Highlights: TArray<TStockHighlight> read FHighlights;
     /// <summary>
     ///   호가 잔량을 넘긴다. 오늘의 봉(ShowTodayBar) 오른쪽에 단계마다 가로 막대로 그린다 — 파는 쪽은 내림 색, 사는 쪽은
@@ -580,6 +589,9 @@ const
   /// <summary>시간을 버리고 봉을 새로 만드는 모양.</summary>
   { 알림의 색(주황) }
   STOCK_ALERT_COLOR = TColor($001A7FE0);
+  { 봉을 눈에 띄게 한 까닭마다의 색 }
+  STOCK_HIGHLIGHT_COLORS: array[TStockHighlightSource] of TColor = (TColor($00A0A0A0), TColor($00C0C040), TColor($00F68231),
+    TColor($0030A0F0), TColor($0085BD2E), TColor($00F06080), STOCK_ALERT_COLOR);
   STOCK_TIMELESS_KINDS = [sckRenko, sckLineBreak, sckKagi, sckPointFigure];
   STOCK_MARK_KIND_NAMES: array[TStockMarkKind] of string = ('buy', 'sell', 'note');
   STOCK_FRAME_NAMES: array[TStockTimeFrame] of string = ('', 'second', 'minute', 'day', 'week', 'month', 'year');
@@ -4418,19 +4430,20 @@ const
   MOST_HIGHLIGHTS = 500;
 
 procedure TStockScene.AddHighlight(ATime: Int64; AEffect: TStockHighlightEffect; AColor: TColor; ANow: Int64;
-  ABlinks: Boolean; ADurationMs: Integer; const AGlyph: string);
+  ABlinks: Boolean; ADurationMs: Integer; const AGlyph: string; ASource: TStockHighlightSource);
 begin
   var LHighlight: TStockHighlight;
   LHighlight.Time := ATime;
   LHighlight.Effect := AEffect;
   LHighlight.Blinks := ABlinks;
-  LHighlight.Color := AColor;
+  LHighlight.Color := if AColor = clDefault then STOCK_HIGHLIGHT_COLORS[ASource] else AColor;
+  LHighlight.Source := ASource;
   LHighlight.StartAt := ANow;
   LHighlight.DurationMs := Max(ADurationMs, 0);
   LHighlight.Glyph := Copy(Trim(AGlyph), 1, 2);
   for var I := 0 to High(FHighlights) do
   begin
-    if (FHighlights[I].Time = ATime) and (FHighlights[I].Effect = AEffect) then
+    if (FHighlights[I].Time = ATime) and (FHighlights[I].Effect = AEffect) and (FHighlights[I].Source = ASource) then
     begin
       FHighlights[I] := LHighlight;
       Exit;
@@ -4439,7 +4452,14 @@ begin
 
   if Length(FHighlights) < MOST_HIGHLIGHTS then
   begin
-    FHighlights := FHighlights + [LHighlight];
+    // 까닭의 차례대로: 뒤의 것이 위에 그려진다
+    var LPlace := Length(FHighlights);
+    while (LPlace > 0) and (FHighlights[LPlace - 1].Source > ASource) do
+    begin
+      Dec(LPlace);
+    end;
+
+    Insert(LHighlight, FHighlights, LPlace);
   end;
 end;
 
@@ -4457,6 +4477,17 @@ end;
 procedure TStockScene.ClearHighlights;
 begin
   FHighlights := nil;
+end;
+
+procedure TStockScene.ClearHighlights(ASource: TStockHighlightSource);
+begin
+  for var I := High(FHighlights) downto 0 do
+  begin
+    if FHighlights[I].Source = ASource then
+    begin
+      Delete(FHighlights, I, 1);
+    end;
+  end;
 end;
 
 function TStockScene.HasHighlights(ANow: Int64): Boolean;

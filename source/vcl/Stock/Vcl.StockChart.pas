@@ -229,17 +229,21 @@ type
     /// <remarks>주의: 기본값(되돌림 3%)은 일봉에 맞춘 것이다. MaxCount 와 RangePercent 는 쓰지 않는다.</remarks>
     property TrendParams: TStockLevelParams read GetTrendParams write SetTrendParams;
     /// <summary>봉 하나를 눈에 띄게 한다 — 알림이나 신호가 난 봉 따위. 테두리, 채움, 봉 위의 동그란 표, 봉을 두른 고리 가운데
-    ///   하나로, 그대로 두거나 깜박이게 한다. 같은 봉에 같은 방법이 이미 있으면 그것을 바꾼다.</summary>
+    ///   하나로, 그대로 두거나 깜박이게 한다. 같은 봉에 같은 까닭과 방법이 이미 있으면 그것을 바꾼다.</summary>
     /// <param name="ATime">봉의 시각. 더 긴 기간으로 묶어 보면 그 시각이 든 봉이다.</param>
     /// <param name="ADurationMs">이만큼 지나면 5초에 걸쳐 흐려지다 없어진다. 0 이면 지울 때까지 있다.</param>
+    /// <param name="AColor">clDefault 이면 까닭마다 정해진 색.</param>
     /// <param name="AGlyph">동그란 표(sheMarker) 안의 글자. 비우면 ★.</param>
+    /// <param name="ASource">까닭. 한 봉에 여럿이면 알림이 맨 위에, AI·신호·검색·사용자·매매·저절로의 차례로 그 아래에 그린다.</param>
     /// <remarks>주의: Windows 의 애니메이션 효과가 꺼져 있으면 깜박이지 않고 그대로 보이며, 흐려지는 것은 다시 그려질 때만
     ///   나아간다. 그림 파일(SaveToPng·SaveToSvg)에는 들지 않는다.</remarks>
     procedure HighlightBar(ATime: TDateTime; AEffect: TStockHighlightEffect; AColor: TColor; ABlinks: Boolean = False;
-      ADurationMs: Integer = 0; const AGlyph: string = '');
+      ADurationMs: Integer = 0; const AGlyph: string = ''; ASource: TStockHighlightSource = shsUser);
     /// <summary>그 봉을 눈에 띄게 한 것을 모두 지운다.</summary>
     procedure RemoveHighlight(ATime: TDateTime);
-    procedure ClearHighlights;
+    procedure ClearHighlights; overload;
+    /// <summary>그 까닭으로 눈에 띄게 한 것만 모두 지운다.</summary>
+    procedure ClearHighlights(ASource: TStockHighlightSource); overload;
     /// <summary>마지막 봉 ACount 개를 보인다. 0 이면 모두.</summary>
     procedure ShowLast(ACount: Integer);
 
@@ -636,7 +640,7 @@ begin
 
     if FHighlightAlerts then
     begin
-      HighlightBar(StockDate(LHit.Time), sheRing, STOCK_ALERT_COLOR, True, 10000);
+      HighlightBar(StockDate(LHit.Time), sheRing, STOCK_ALERT_COLOR, True, 10000, '', shsAlert);
     end;
 
     if Assigned(FOnAlert) then
@@ -1686,9 +1690,9 @@ begin
 end;
 
 procedure TStockChart.HighlightBar(ATime: TDateTime; AEffect: TStockHighlightEffect; AColor: TColor; ABlinks: Boolean;
-  ADurationMs: Integer; const AGlyph: string);
+  ADurationMs: Integer; const AGlyph: string; ASource: TStockHighlightSource);
 begin
-  FScene.AddHighlight(StockTime(ATime), AEffect, AColor, GetTickCount64, ABlinks, ADurationMs, AGlyph);
+  FScene.AddHighlight(StockTime(ATime), AEffect, AColor, GetTickCount64, ABlinks, ADurationMs, AGlyph, ASource);
   InvalidateOver;
   AnimateTicks;
 end;
@@ -1702,6 +1706,12 @@ end;
 procedure TStockChart.ClearHighlights;
 begin
   FScene.ClearHighlights;
+  InvalidateOver;
+end;
+
+procedure TStockChart.ClearHighlights(ASource: TStockHighlightSource);
+begin
+  FScene.ClearHighlights(ASource);
   InvalidateOver;
 end;
 
