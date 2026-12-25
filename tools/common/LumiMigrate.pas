@@ -127,6 +127,8 @@ type
     { a library's class that a table puts on a platform's class its source does not come from (a label of a maker's own,
       from TGraphicControl): that one's properties are not its own }
     function IsOnlyLike(const AFound: TCounterpart): Boolean;
+    { "repeated" of the rules: what a component writes a second time in its own way ("TQR*": Size.Values beside Left and Width) }
+    function IsRepeated(const AClass, AProperty: string): Boolean;
     { what is to be done with a property of a class with these ancestors; False: no rule. ARule nil and ADropped: left out }
     function RuleOf(const AChain: TArray<string>; const AName: string; out ARule: TJsonObject; out ADropped: Boolean): Boolean;
     { AText has not been said yet; it has now }
@@ -884,6 +886,21 @@ begin
     if not Assigned(FDeclared) or not FDeclared.TryGetValue(LowerCase(Result), Above) or (Above = '') then
       Break;
     Result := Above;
+  end;
+end;
+
+function TMigrateRules.IsRepeated(const AClass, AProperty: string): Boolean;
+begin
+  Result := False;
+  var Patterns := FRules.O['repeated'];
+  for var I := 0 to Patterns.Count - 1 do
+  begin
+    var Pattern := Patterns.Names[I];
+    var IsMeant := if Pattern.EndsWith('*') then LowerCase(AClass).StartsWith(LowerCase(Copy(Pattern, 1, Length(Pattern) - 1))) else SameText(Pattern, AClass);
+    if IsMeant then
+      for var J := 0 to Patterns.A[Pattern].Count - 1 do
+        if SameText(Patterns.A[Pattern].S[J], AProperty) then
+          Exit(True);
   end;
 end;
 
@@ -1890,9 +1907,16 @@ begin
     if IsOnlyLike and not FResolver.MayHave(DelphiClass, First) and
       not IsIn(First, ['Name', 'Tag', 'Left', 'Top', 'Width', 'Height', 'Cursor', 'Hint', 'HelpContext', 'Font', 'Color', 'Style']) then
     begin
-      if Told.IndexOf(First) < 0 then
+      if FResolver.IsRepeated(DelphiClass, Name) then
+        Inc(Dropped)
+      else if Told.IndexOf(First) < 0 then
         Note(mgTodo, Item.Line, DelphiClass + '.' + First, 'the property is not one ' + DelphiClass + ' has here');
       Told.Add(First);
+      Continue;
+    end;
+    if FResolver.IsRepeated(DelphiClass, Name) then
+    begin
+      Inc(Dropped);
       Continue;
     end;
     var RuleClass := '';
@@ -2020,6 +2044,9 @@ begin
       var Entry := PathOf(ASchema, Written);
       var IsOther := Assigned(FAdapter) and Assigned(Entry) and (Entry.S['kind'] = 'event') and (Item.Value.Kind = dvName) and
         IsOtherEvent(Written, Item.Value.Text, UnitText);
+      { a name the platform's class has too, with other values: the library declares it itself }
+      if FOwn and Assigned(Entry) and IsIn(Entry.S['kind'], ['enum', 'set']) and FResolver.DeclaresItself(DelphiClass, First) then
+        Entry := nil;
       { an event of the component's own under a name the platform's class has too }
       if IsOther then
         Entry := nil;

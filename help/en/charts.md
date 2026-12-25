@@ -240,7 +240,7 @@ A chart is a target of the view commands (zoom in, zoom out, reset), of Copy, an
 
 ## Panes
 
-To stack several pictures that share the axis across and differ in the axis upward, use `TChartPanes` of `Charting.Panes`. Make one `TChartFigure` for each pane and pass them, with the weights of their heights, to `TChartPanes.Render` to draw them on a canvas. The ticks and title of the axis across are drawn in the lowest pane only; the caller gives every figure the same range across. `SplitterAt` and `DragSplitter` do the arithmetic of dragging a border.
+To stack several pictures that share the axis across and differ in the axis upward, use `TChartPanes` of `Charting.Panes`. Make one `TChartFigure` for each pane and pass them, with the weights of their heights, to `TChartPanes.Render` to draw them on a canvas. The ticks and title of the axis across are drawn in the lowest pane only; the caller gives every figure the same range across. `SplitterAt` and `DragSplitter` do the arithmetic of dragging a border. Pass 0 as the last argument of `Render` (`AGap`) and the panes touch with no room between them; with `LabelsInside` of the value axis on, a label at an end stays inside its own pane. The stock chart is drawn this way, and the cursor turns into an up-and-down arrow over a border.
 
 `PanesView.pas` in `chartexplorer` wraps this in a control. For a stock screen with bars and indicators, `TStockChart` below already has panes.
 

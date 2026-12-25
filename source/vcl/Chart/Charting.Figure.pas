@@ -168,6 +168,7 @@ type
     FLabelFontName: string;
     FLabelFontSize: Single;
     FShowLabels: Boolean;
+    FLabelsInside: Boolean;
     FIntegerTicks: Boolean;
     FLabelInterval: Integer;
     FLabelFormat: string;
@@ -239,6 +240,9 @@ type
 
     /// <summary>틱 라벨 표시.</summary>
     property ShowLabels: Boolean read FShowLabels write FShowLabels;
+    /// <summary>값축(세로)의 이름을 plot 의 높이 안에 둘지(기본 끔). 끝에 걸린 이름을 안쪽으로 밀어, 위아래로 맞붙은
+    ///   영역의 이름과 겹치지 않게 한다.</summary>
+    property LabelsInside: Boolean read FLabelsInside write FLabelsInside;
     /// <summary>라벨 색.</summary>
     property LabelColor: TChartColor read FLabelColor write FLabelColor;
     /// <summary>라벨 글꼴 이름.</summary>

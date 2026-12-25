@@ -240,7 +240,7 @@ end;
 
 ## 영역 나누기
 
-가로축은 같고 세로축은 다른 그림 여럿을 위아래로 쌓으려면 `Charting.Panes`의 `TChartPanes`를 씁니다. 그림(`TChartFigure`)을 영역마다 하나씩 만들고 높이의 비중과 함께 `TChartPanes.Render`에 넘겨 캔버스에 그립니다. 가로축의 눈금과 제목은 맨 아래 영역에만 그려지며 가로 범위는 부르는 쪽에서 모든 그림에 같게 정해 둡니다. 경계를 끌어 높이를 바꾸는 계산은 `SplitterAt`과 `DragSplitter`가 합니다.
+가로축은 같고 세로축은 다른 그림 여럿을 위아래로 쌓으려면 `Charting.Panes`의 `TChartPanes`를 씁니다. 그림(`TChartFigure`)을 영역마다 하나씩 만들고 높이의 비중과 함께 `TChartPanes.Render`에 넘겨 캔버스에 그립니다. 가로축의 눈금과 제목은 맨 아래 영역에만 그려지며 가로 범위는 부르는 쪽에서 모든 그림에 같게 정해 둡니다. 경계를 끌어 높이를 바꾸는 계산은 `SplitterAt`과 `DragSplitter`가 합니다. `Render`의 마지막 인자(`AGap`)에 0을 주면 영역이 틈 없이 맞붙고, 이때 값축의 `LabelsInside`를 켜면 끝에 걸린 이름이 이웃 영역으로 넘어가지 않습니다. 주식 차트는 이렇게 그리며, 경계 위에서 커서가 위아래 화살표로 바뀝니다.
 
 이것을 컨트롤로 감싼 예가 `chartexplorer`의 `PanesView.pas`입니다. 봉과 지표를 나누는 주식 화면이라면 아래의 `TStockChart`가 이미 영역을 나눕니다.
 

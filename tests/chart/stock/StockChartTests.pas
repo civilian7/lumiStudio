@@ -70,6 +70,7 @@ type
     procedure MarksLinesAndExtremes;
     procedure AnotherStockBesideIt;
     procedure PriceLinesAreFoundAndMoved;
+    procedure PanesTouchAndTheirBorderIsDragged;
     procedure DrawnWithTheMouse;
     procedure KeysAndSplitter;
     procedure ATickGrowsTheLastBar;
@@ -854,6 +855,25 @@ begin
 
   FScene.ClearCompares;
   AssertEquals('gone', 0, Length(FScene.Compares));
+end;
+
+procedure TStockChartTests.PanesTouchAndTheirBorderIsDragged;
+begin
+  FScene.ShowVolume := True;
+  FScene.ShowLast(60);
+  Draw;
+  var LPrice := FScene.Panes[0].Map.Plot;
+  var LVolume := FScene.Panes[1].Map.Plot;
+  AssertEquals('no gap between the plots', LPrice.Bottom, LVolume.Top, 0.6);
+
+  var LX := (LPrice.Left + LPrice.Right) / 2;
+  AssertEquals('the border is found', 0, FScene.SplitterAt(LX, LPrice.Bottom));
+  AssertEquals('not inside a plot', -1, FScene.SplitterAt(LX, LPrice.Bottom - 20));
+  FScene.DragSplitter(0, LPrice.Bottom - 40);
+  Draw;
+  AssertEquals('the upper one is shorter', LPrice.Height - 40, FScene.Panes[0].Map.Plot.Height, 1.5);
+  AssertEquals('the lower one is taller', LVolume.Height + 40, FScene.Panes[1].Map.Plot.Height, 1.5);
+  AssertEquals('still touching', FScene.Panes[0].Map.Plot.Bottom, FScene.Panes[1].Map.Plot.Top, 0.6);
 end;
 
 procedure TStockChartTests.PriceLinesAreFoundAndMoved;
