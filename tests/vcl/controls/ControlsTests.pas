@@ -37,6 +37,9 @@ uses
   Vcl.Grid,
   Vcl.LogViewer,
   Vcl.Splitter,
+  Vcl.Dock.Host,
+  Vcl.Dock.Manager,
+  Vcl.Dock.Panel,
   Vcl.CheckGroup,
   Vcl.GridStyleRules,
   Vcl.Labels,
@@ -141,6 +144,7 @@ type
     procedure LogViewer_MessageStartsAfterAnEmptyTag;
     procedure LogViewer_HeaderFiltersByLevelAndTag;
     procedure Splitter_CursorFollowsItsSide;
+    procedure Dock_HostsOfOneGroupKeepTheirPanels;
     procedure LogViewer_ColumnsAreSizedAtTheHeader;
     procedure PageControl_TabTakesThePagesColor;
     procedure Control_HearsWhenItsParentHides;
@@ -1819,6 +1823,38 @@ begin
     Viewer.ColumnWidth[lcTimestamp] := 150;
     AssertEquals('set by the application', 150, Viewer.ColumnWidth[lcTimestamp]);
     Host.SaveScreenshot(TPath.Combine(ExtractFilePath(ParamStr(0)), 'logcolumns.bmp'));
+  finally
+    Host.Free;
+  end;
+end;
+
+{ hosts given one DockGroup have one key: read back, every panel went to the first host }
+procedure TControlsTests.Dock_HostsOfOneGroupKeepTheirPanels;
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    Host.SetBounds(0, 0, 600, 400);
+    var Managers: TArray<TDockManager> := nil;
+    for var Name in ['left', 'right', 'bottom'] do
+    begin
+      var Dock := TDockHost.Create(Host);
+      Dock.Parent := Host;
+      Dock.SetBounds(Length(Managers) * 200, 0, 200, 300);
+      Dock.DockGroup := 'x';
+      var Panel := TDockPanel.Create(Dock);
+      Panel.PanelId := Name;
+      Panel.Title := Name;
+      Dock.Docking.RegisterPanel(Panel);
+      Dock.Docking.AddFirstPanel(Name);
+      Managers := Managers + [Dock.Docking];
+    end;
+
+    var Saved := TDockManager.SaveLayouts(Managers);
+    TDockManager.LoadLayouts(Managers, Saved);
+    AssertTrue('the first host keeps its own', Assigned(Managers[0].FindPanel('left')));
+    AssertTrue('the second its own', Assigned(Managers[1].FindPanel('right')));
+    AssertTrue('the third its own', Assigned(Managers[2].FindPanel('bottom')));
+    AssertFalse('and none went to the first', Assigned(Managers[0].FindPanel('bottom')));
   finally
     Host.Free;
   end;

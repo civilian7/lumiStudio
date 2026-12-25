@@ -1500,6 +1500,7 @@ type
     FPrintTitle: string;
 
     FAlternateRowInterval: Integer;
+    FAlternateEmptyRows: Boolean;
     FAutoEdit: Boolean;
     FAutoFitMaxWidth: Integer;
     FEmptyText: string;
@@ -2247,6 +2248,7 @@ type
     procedure SetActualRowHeight(ARow, AValue: Integer);
     procedure SetFooterHeight(AValue: Integer);
     procedure PaintFooterBox(AX, AWidth, ATop, ABottom: Integer);
+    procedure SetAlternateEmptyRows(AValue: Boolean);
     procedure PushPartFont(const APart: TResolvedStyle);
     procedure PopPartFont;
     procedure SetHeaderHeight(AValue: Integer);
@@ -3755,6 +3757,11 @@ type
     /// </summary>
     property AlternateRowInterval: Integer read FAlternateRowInterval write FAlternateRowInterval default 1;
     /// <summary>
+    ///   줄무늬(<c>goAlternateRows</c>)를 자료 아래 빈 자리까지 이어 그릴지. 기본 True. False 면 자료가 있는 행만
+    ///   칠해, 행이 적을 때 빈 행이 더 있는 것처럼 보이지 않습니다.
+    /// </summary>
+    property AlternateEmptyRows: Boolean read FAlternateEmptyRows write SetAlternateEmptyRows default True;
+    /// <summary>
     ///   셀 클릭 시 즉시 편집 모드 진입 (기본: False)
     /// </summary>
     property AutoEdit: Boolean read FAutoEdit write FAutoEdit default False;
@@ -4347,6 +4354,7 @@ type
   published
     property Align;
     property AlternateRowInterval;
+    property AlternateEmptyRows;
     property AutoFitMaxWidth;
     property AutoFitPadding;
     property Anchors;
@@ -5657,6 +5665,7 @@ begin
   FDataMode := gdmInternal;
   FDefaultColWidth := 100;
   FAlternateRowInterval := 1;
+  FAlternateEmptyRows := True;
   FDefaultRowHeight := 24;
   FDraggingCol := -1;
   FDragInsertPos := -1;
@@ -19171,7 +19180,7 @@ begin
   var LDataEndY := LY; { 마지막 데이터 행 아래 Y — 세로선 확장 시작점 }
 
   { 빈 영역 줄무늬 연장 }
-  if (goAlternateRows in FOptions) and (LY < DataBottom) then
+  if (goAlternateRows in FOptions) and FAlternateEmptyRows and (LY < DataBottom) then
   begin
     var LRH := Sc96(FDefaultRowHeight);
     var LEmptyRow := FTopRow + (LY - ContentTop) div LRH;
@@ -22107,6 +22116,15 @@ begin
 
     if FUpdateCount = 0 then
       Invalidate;
+  end;
+end;
+
+procedure TCustomGrid.SetAlternateEmptyRows(AValue: Boolean);
+begin
+  if FAlternateEmptyRows <> AValue then
+  begin
+    FAlternateEmptyRows := AValue;
+    Invalidate;
   end;
 end;
 
