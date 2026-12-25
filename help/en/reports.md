@@ -202,6 +202,8 @@ To lay the dialog out yourself, place controls on the **Dialog** tab of lumiRepo
 | `date` | A date |
 | `check` | A check box |
 | `choice` | A list to choose from, taken from the parameter's `choices` or `table` |
+| `radio` | Radio buttons in a frame: the list of `choice`, all shown; `caption` is the frame's title |
+| `list` | A list box: the list of `choice`, open |
 | `group` | A frame around other controls |
 
 Places and sizes are pixels at 96 DPI and grow with the screen's scale. The OK and Cancel buttons are added under the dialog.

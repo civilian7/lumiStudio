@@ -133,15 +133,24 @@ vendor = source('library/vendor', {
     'VendorAges.pas': 'unit VendorAges; interface uses Classes, Controls; {$IFDEF FPC} type TOther = class(TNowhere) end; {$ENDIF}\n'
                       '{$IFNDEF VER350} type TOlder = class(TNowhere) end; {$ENDIF} {$IF CompilerVersion < 20} type TOldest = class(TNowhere) end; {$IFEND}\n'
                       'type TVendorAges = class(TComponent) public Images: TImageList; end; implementation uses SysUtils,\n  ImgList; end.',
+    # units that are gone between conditions, a unit's name before one of its names, words of 16 bits, a Western letter before a quote
+    'VendorOld.pas': ("unit VendorOld; interface uses Classes {$IFNDEF VER350}, OleAuto{$ENDIF}, { data } DBTables; function Half(A: Integer): Integer; forward;\n"
+                      "const Accents: array[0..1] of string = ('\xe9','b'); function Wide: Boolean;\nfunction Fourth: Integer; stdcall; far\nfunction Fifth: Integer;\n"
+                      "implementation uses Forms, Controls; type TOldBox = class(TWinControl) published property Ctl3D; property DragMode; property PopupMenu; end; function Fourth: Integer; begin Result := 4; end; function Fifth: Integer; begin Result := 5; end; function Third: Integer; far; begin Result := 1; end;\n"
+                      "function Half(A: Integer): Integer; begin Result := A div 2 + Third - 1; end;\n"
+                      "function Wide: Boolean; begin Result := forms.Screen.Width > 0; end; end.").encode('cp1252'),
+    # compiles, and its function is in an object file of 32 bits
+    'VendorLinked.pas': 'unit VendorLinked; interface function Packed16: Integer; implementation\n{$L packed.obj}\nfunction Packed16: Integer; external;\nend.',
+    'packed.obj': b'\x80\x08\x00\x06packed',
     'VendorLost.pas': 'unit VendorLost; interface uses Forms, StdCtrls, Classes; type TVendorLostForm = class(TForm) Answer: TEdit; end; implementation {$R *.dfm} '
                       'initialization NowhereRegister; end.',
     'VendorLost.dfm': "object VendorLostForm: TVendorLostForm\n  Caption = 'Lost'\n  object Answer: TEdit\n    Nonsense = 5\n  end\nend\n",
     'VendorUnused.dfm': 'object Unused: TUnused\nend\n',
     'VendorUnused.pas': 'unit VendorUnused; interface implementation end.'})
-user = source('library/app', {'LibraryApp.dpr': 'program LibraryApp; uses Forms, VendorMath, VendorPanels, VendorAsk, VendorLost, VendorAges; var Panel: TVendorPanel; Ask: TVendorAskForm; begin '
+user = source('library/app', {'LibraryApp.dpr': 'program LibraryApp; uses Forms, VendorMath, VendorPanels, VendorAsk, VendorLost, VendorAges, VendorOld, VendorLinked; var Panel: TVendorPanel; Ask: TVendorAskForm; begin '
     'Panel := TVendorPanel.Create(nil); Panel.Depth := 5; ExitCode := Twice(21) + Panel.Depth; Panel.Free; '
-    'Ask := TVendorAskForm.Create(nil); if (Ask.Answer.Text = \'seven\') and Ask.Answer.AlignWithMargins and (Ask.Answer.Margins.Left = 9) and Ask.Answer.ShowHint then ExitCode := ExitCode + 100; Ask.Free; end.'})
-library_run = start('migrate', user, f'--lib={vendor}', '--adapters', f'--out={WORK / "library-out"}')
+    'if Wide and (Packed16 = 0) and (Half(4) = 2) and (Accents[0] = #$E9) and (Accents[1] = \'b\') then ExitCode := ExitCode + 50; Ask := TVendorAskForm.Create(nil); if (Ask.Answer.Text = \'seven\') and Ask.Answer.AlignWithMargins and (Ask.Answer.Margins.Left = 9) and Ask.Answer.ShowHint then ExitCode := ExitCode + 100; Ask.Free; end.'})
+library_run = start('migrate', user, f'--lib={vendor}', '--codepage=949', '--adapters', f'--out={WORK / "library-out"}')
 # a package: the units it names, those they use, and the packages of the platform they come from
 # a red point, as a .dfm has a TPicture: the class, the size, the file
 red_point = (b'BM' + struct.pack('<IHHI', 58, 0, 0, 54) + struct.pack('<IiiHHIIiiII', 40, 1, 1, 1, 24, 0, 4, 0, 0, 0, 0) + bytes([0, 0, 255, 0]))
@@ -825,11 +834,11 @@ def named_like_checks():
 # 9. a library with its source: what compiles comes along, of the rest the declarations; what nobody uses stays
 code, result = library_run.result()
 told = result.get('migrate', result)
-check(told.get('library') == 5 and told.get('standIns') == 2, 'library: the units in use, two of them stand-ins', told)
+check(told.get('library') == 7 and told.get('standIns') == 3, 'library: the units in use, three of them stand-ins', told)
 check(any(note['subject'] == 'VendorPanels' and 'NowhereDraw' in note['text'] for note in told.get('notes', [])), 'library: why a unit is a stand-in', told.get('notes'))
 check(not any('Nonsense' in note['subject'] + note['text'] for note in told.get('notes', [])), "library: nothing to do in a stand-in's form", told.get('notes'))
 brought = WORK / 'library-out' / 'lib'
-check(sorted(item.name.lower() for item in brought.iterdir() if item.is_file()) == ['vendorages.pas', 'vendorask.form', 'vendorask.pas', 'vendorlost.pas', 'vendormath.pas', 'vendorpanels.pas', 'vendortwice.pas'], 'library: only what is used',
+check(sorted(item.name.lower() for item in brought.iterdir() if item.is_file()) == ['packed.obj', 'vendorages.pas', 'vendorask.form', 'vendorask.pas', 'vendorlinked.pas', 'vendorlost.pas', 'vendormath.pas', 'vendorold.pas', 'vendorpanels.pas', 'vendortwice.pas'], 'library: only what is used',
       list(brought.glob('*')))
 check('procedure &Lock' in (brought / 'VendorMath.pas').read_text('utf-8-sig'), 'library: a unit that compiles is itself', (brought / 'VendorMath.pas').read_text('utf-8-sig'))
 panels = (brought / 'VendorPanels.pas').read_text('utf-8-sig')
@@ -838,7 +847,7 @@ code, result = lumi('build', WORK / 'library-out')
 check(code == 0, 'library: the project builds with it', result['diagnostics'])
 if code == 0:
     ran = subprocess.run([next((WORK / 'library-out').rglob('LibraryApp.exe'))], timeout=30)
-    check(ran.returncode == 147, 'library: the code runs, its form is loaded, a stand-in keeps its values', ran.returncode)
+    check(ran.returncode == 197, 'library: the code runs, its form is loaded, a stand-in keeps its values', ran.returncode)
 
 code, result = second_run.result()
 check(subjects(result, 'todo') == {'$I vendor.inc'} and subjects(result, 'check') == {'$I own.inc', '$I factor.inc'},

@@ -227,7 +227,8 @@ type
   end;
 
   { what a control of the dialog is }
-  TReportDialogControlKind = (dkLabel, dkEdit, dkDate, dkCheck, dkChoice, dkGroup);
+  { dkRadio, dkList: the choices of dkChoice shown at once - as radio buttons in a frame, as a list }
+  TReportDialogControlKind = (dkLabel, dkEdit, dkDate, dkCheck, dkChoice, dkGroup, dkRadio, dkList);
 
   { A control of the designed dialog. Pixels at 96 dots an inch, from the dialog's top left. An edit, a date, a
     check and a choice ask a parameter }
@@ -1489,7 +1490,7 @@ end;
 
 function TReportDialogControl.IsInput: Boolean;
 begin
-  Result := FKind in [dkEdit, dkDate, dkCheck, dkChoice];
+  Result := FKind in [dkEdit, dkDate, dkCheck, dkChoice, dkRadio, dkList];
 end;
 
 constructor TReportDialog.Create;

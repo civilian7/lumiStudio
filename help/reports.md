@@ -202,6 +202,8 @@ if Report1.AskParameters then
 | `date` | 날짜 |
 | `check` | 체크 상자 |
 | `choice` | 목록에서 고르기. 목록은 매개변수의 `choices`나 `table`에서 옵니다 |
+| `radio` | 라디오 단추 묶음. `choice`와 같은 목록을 한꺼번에 보여 주고 `caption`이 테두리의 제목입니다 |
+| `list` | 목록 상자. `choice`와 같은 목록을 펼쳐 놓습니다 |
 | `group` | 다른 컨트롤을 둘러싸는 테두리 |
 
 자리와 크기는 96 DPI 기준 픽셀이고 화면 배율에 맞춰 커집니다. 확인과 취소 단추는 대화상자 아래에 저절로 붙습니다.
