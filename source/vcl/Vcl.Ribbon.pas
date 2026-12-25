@@ -483,6 +483,11 @@ type
     FQuickAccess: TRibbonItems;
     FShowApplicationButton: Boolean;
     FShowQuickAccess: Boolean;
+    { 빠른 실행 도구 모음을 제목 표시줄에 올린다(Office). 올린 단추와 그 원래 아이템을 나란히 쥔다. }
+    FQuickAccessInTitleBar: Boolean;
+    FCaptionQatButtons: System.Classes.TList;   { TCaptionButtonItem }
+    FCaptionQatItems: System.Classes.TList;     { TRibbonItem }
+    FCaptionQatStale: Boolean;
     FTabs: TRibbonTabs;
 
     FOnApplicationClick: TNotifyEvent;
@@ -540,6 +545,13 @@ type
     FGroupPopupWindow: TWinControl;
     { 판에서 고른 아이템 — 판이 닫힌 뒤에 실행한다(처리기가 대화상자를 띄워도 판의 루프 안이 아니게). }
     FPendingItem: TRibbonItem;
+    { 갤러리를 펼친 판(Office: 선택지 전부가 격자로 뜬다). 판은 이 클래스의 또 한 벌이고 격자만 그린다:
+      판 쪽에는 FPopupOwner·FPopupGallery(펼친 갤러리)·FGalleryHot(마우스·키보드가 있는 칸)이,
+      연 쪽에는 FGalleryWindow(떠 있는 판)·FPendingChoice(판에서 고른 칸)가 채워진다. }
+    FPopupGallery: TRibbonItem;
+    FGalleryHot: Integer;
+    FGalleryWindow: TWinControl;
+    FPendingChoice: Integer;
     { 키팁으로 지금까지 친 글자(여러 글자 키팁: 'ZC', 'JT'). }
     FKeyTipTyped: string;
 
@@ -557,6 +569,17 @@ type
     procedure SetQuickAccess(AValue: TRibbonItems);
     procedure SetShowApplicationButton(AValue: Boolean);
     procedure SetShowQuickAccess(AValue: Boolean);
+    procedure SetQuickAccessInTitleBar(AValue: Boolean);
+    /// <summary>캡션 단추를 그릴 수 있는 폼(TFramelessForm) — 디자인 중이거나 다른 폼이면 nil.</summary>
+    function  CaptionHost: TFramelessForm;
+    /// <summary>빠른 실행 도구 모음이 지금 제목 표시줄에 올라가 있는가.</summary>
+    function  QuickAccessMerged: Boolean;
+    /// <summary>리본 안에 빠른 실행 도구 모음 줄이 있는가.</summary>
+    function  QuickAccessRowShown: Boolean;
+    /// <summary>제목 표시줄의 단추를 빠른 실행 도구 모음에 맞춘다(리본이 올린 것만 건드린다).</summary>
+    procedure SyncCaptionQuickAccess;
+    procedure RemoveCaptionQuickAccess;
+    procedure CaptionQuickAccessClick(ASender: TObject);
     procedure SetTabs(AValue: TRibbonTabs);
 
     function  ScF(AValue: Single): Single;
@@ -606,6 +629,14 @@ type
     function  GroupState(AGroup: TRibbonGroup): TRibbonGroupState;
     /// <summary>이벤트를 가진 리본 — 접힌 그룹의 판에서는 원래 리본.</summary>
     function  EventRibbon: TRibbon;
+    /// <summary>갤러리의 한 칸(문단 미리보기와 이름)을 그린다 — 리본 안의 칸과 펼친 판의 칸이 같다.</summary>
+    procedure PaintGalleryCell(const ACell: TRect; AItem: TRibbonItem; AChoice: Integer; AHot: Boolean);
+    /// <summary>펼친 갤러리 판에서 그 칸의 자리.</summary>
+    function  GalleryPanelCell(AChoice: Integer): TRect;
+    function  GalleryPanelCellAt(AX, AY: Integer): Integer;
+    procedure PaintGalleryPanel;
+    /// <summary>펼친 갤러리 판에서 칸을 골랐다 — 판을 닫고 연 쪽이 실행한다.</summary>
+    procedure PickGalleryPanelCell(AChoice: Integer);
     /// <summary>
     ///   창의 어디에 포커스가 있든 리본이 먼저 보는 키(Alt 단독 = 키팁, 키팁 글자, Ctrl+F1).
     ///   True 면 그 키는 여기서 끝난다.
@@ -765,6 +796,7 @@ type
     procedure MouseMove(AShift: TShiftState; AX, AY: Integer); override;
     procedure MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure Notification(AComponent: TComponent; AOperation: TOperation); override;
+    procedure Loaded; override;
     procedure Resize; override;
     /// <summary>글꼴·배율이 바뀌어 <b>글자 폭이 달라졌을 때</b> 배치를 버린다.</summary>
     /// <remarks>
@@ -932,6 +964,11 @@ type
       write SetShowApplicationButton default True;
     /// <summary>True(기본)면 빠른 실행 도구 모음을 그린다.</summary>
     property ShowQuickAccess: Boolean read FShowQuickAccess write SetShowQuickAccess default True;
+    /// <summary>
+    ///   빠른 실행 도구 모음을 제목 표시줄에 올린다(Office 의 기본 자리). 폼이 <c>TFramelessForm</c> 일 때만
+    ///   올라가고, 다른 폼에서는 리본 안의 줄에 남는다. 디자인 중에는 늘 리본 안에 보인다.
+    /// </summary>
+    property QuickAccessInTitleBar: Boolean read FQuickAccessInTitleBar write SetQuickAccessInTitleBar default False;
     /// <summary>탭 목록.</summary>
     property Tabs: TRibbonTabs read FTabs write SetTabs stored IsTabsStored;
 
@@ -1605,6 +1642,11 @@ begin
   var LRibbon := OwnerRibbon;
   if Assigned(LRibbon) then
   begin
+    if Self = LRibbon.FQuickAccess then
+    begin
+      LRibbon.FCaptionQatStale := True;
+    end;
+
     LRibbon.InvalidateLayout;
   end;
 end;
@@ -2013,6 +2055,8 @@ begin
   FActiveTabIndex := 0;
   FGroupHeight := 92;
   FApplicationKeyTip := 'F';
+  FGalleryHot := -1;
+  FPendingChoice := -1;
   FHotTab := -1;
   FKeyTipTab := -1;
   FShowApplicationButton := True;
@@ -2043,6 +2087,9 @@ begin
     다음 클릭에서 죽는다(전역 변수라 소유자가 사라져도 남는다). }
   RemoveRibbonMouseHook(Self);
   UnregisterRibbon(Self);
+  RemoveCaptionQuickAccess;
+  FreeAndNil(FCaptionQatButtons);
+  FreeAndNil(FCaptionQatItems);
 
   { 주의: 이미지 목록에 걸어 둔 통보를 먼저 끊는다 — 안 끊으면 나중에 이미지 목록이
     죽을 때 이미 해제된 리본에게 Notification 을 보낸다. }
@@ -2247,7 +2294,7 @@ function TRibbon.CalcHeight: Integer;
 begin
   Result := Sc(CTAB_H);
 
-  if FShowQuickAccess then
+  if QuickAccessRowShown then
   begin
     Inc(Result, Sc(CQAT_H));
   end;
@@ -2289,6 +2336,11 @@ begin
   if FPendingItem = AItem then
   begin
     FPendingItem := nil;
+  end;
+
+  if Assigned(FCaptionQatItems) and (FCaptionQatItems.IndexOf(AItem) >= 0) then
+  begin
+    SyncCaptionQuickAccess;
   end;
 
   if FHotItem = AItem then
@@ -2509,7 +2561,155 @@ begin
   begin
     FShowQuickAccess := AValue;
     Height := CalcHeight;
+    FCaptionQatStale := True;
     InvalidateLayout;
+  end;
+end;
+
+procedure TRibbon.SetQuickAccessInTitleBar(AValue: Boolean);
+begin
+  if FQuickAccessInTitleBar <> AValue then
+  begin
+    FQuickAccessInTitleBar := AValue;
+
+    if not (csLoading in ComponentState) then
+    begin
+      SyncCaptionQuickAccess;
+      AdjustHeight;
+      InvalidateLayout;
+    end;
+  end;
+end;
+
+procedure TRibbon.Loaded;
+begin
+  inherited Loaded;
+
+  { 폼 파일을 다 읽었다 — 제목 표시줄에 올릴 것이 있으면 올리고 줄 하나만큼 높이를 맞춘다 }
+  if FQuickAccessInTitleBar then
+  begin
+    SyncCaptionQuickAccess;
+    AdjustHeight;
+    InvalidateLayout;
+  end;
+end;
+
+function TRibbon.CaptionHost: TFramelessForm;
+begin
+  Result := nil;
+
+  if (csDesigning in ComponentState) or Assigned(FPopupOwner) or not Assigned(Parent) then
+  begin
+    Exit;
+  end;
+
+  var LForm := TObject(GetParentForm(Self));
+  if LForm is TFramelessForm then
+  begin
+    Result := TFramelessForm(LForm);
+  end;
+end;
+
+function TRibbon.QuickAccessMerged: Boolean;
+begin
+  Result := FQuickAccessInTitleBar and Assigned(CaptionHost);
+end;
+
+function TRibbon.QuickAccessRowShown: Boolean;
+begin
+  Result := FShowQuickAccess and not QuickAccessMerged;
+end;
+
+procedure TRibbon.RemoveCaptionQuickAccess;
+begin
+  if not Assigned(FCaptionQatButtons) then
+  begin
+    Exit;
+  end;
+
+  { 폼의 단추 가운데 리본이 올린 것만 걷는다 — 폼이 먼저 지운 것은 건드리지 않는다 }
+  var LHost := CaptionHost;
+
+  if Assigned(LHost) and not (csDestroying in LHost.ComponentState) then
+  begin
+    LHost.CaptionButtons.BeginUpdate;
+    try
+      for var I := LHost.CaptionButtons.Count - 1 downto 0 do
+      begin
+        if FCaptionQatButtons.IndexOf(LHost.CaptionButtons.Items[I]) >= 0 then
+        begin
+          LHost.CaptionButtons.Delete(I);
+        end;
+      end;
+    finally
+      LHost.CaptionButtons.EndUpdate;
+    end;
+  end;
+
+  FCaptionQatButtons.Clear;
+  FCaptionQatItems.Clear;
+end;
+
+procedure TRibbon.SyncCaptionQuickAccess;
+begin
+  FCaptionQatStale := False;
+  RemoveCaptionQuickAccess;
+
+  if not QuickAccessMerged or not FShowQuickAccess then
+  begin
+    Exit;
+  end;
+
+  if not Assigned(FCaptionQatButtons) then
+  begin
+    FCaptionQatButtons := System.Classes.TList.Create;
+    FCaptionQatItems := System.Classes.TList.Create;
+  end;
+
+  var LHost := CaptionHost;
+
+  LHost.CaptionButtons.BeginUpdate;
+  try
+    for var I := 0 to FQuickAccess.Count - 1 do
+    begin
+      var LItem := FQuickAccess[I];
+
+      if not LItem.Visible then
+      begin
+        Continue;
+      end;
+
+      var LButton := TCaptionButtonItem(LHost.CaptionButtons.Add);
+      LButton.Align := cbaLeft;   { 앱 아이콘 오른쪽 — Office 의 자리 }
+      LButton.IconName := LItem.DisplayIcon;
+      LButton.ImageIndex := LItem.ImageIndex;
+      LButton.Enabled := LItem.DisplayEnabled;
+      LButton.OnClick := CaptionQuickAccessClick;
+
+      { 제목 표시줄에는 그림만 올린다 — 그림이 없는 아이템만 글자를 남긴다(빈 칸이 되지 않게). 이름은 접근성과 툴팁에 남는다. }
+      LButton.Caption := if (LItem.DisplayIcon <> '') or (LItem.ImageIndex >= 0) then '' else LItem.DisplayCaption;
+      LButton.AccessibleName := LItem.DisplayCaption;
+      LButton.Hint := LItem.DisplayCaption;
+
+      FCaptionQatButtons.Add(LButton);
+      FCaptionQatItems.Add(LItem);
+    end;
+  finally
+    LHost.CaptionButtons.EndUpdate;
+  end;
+end;
+
+procedure TRibbon.CaptionQuickAccessClick(ASender: TObject);
+begin
+  if not Assigned(FCaptionQatButtons) or not (ASender is TCaptionButtonItem) then
+  begin
+    Exit;
+  end;
+
+  var LIndex := FCaptionQatButtons.IndexOf(ASender);
+  if LIndex >= 0 then
+  begin
+    ExecuteItem(TRibbonItem(FCaptionQatItems[LIndex]));
   end;
 end;
 
@@ -2850,7 +3050,7 @@ procedure TRibbon.LayoutTabStrip;
 begin
   var LTop := 0;
 
-  if FShowQuickAccess then
+  if QuickAccessRowShown then
   begin
     FQatRect := Rect(0, 0, Width, Sc(CQAT_H));
     LTop := FQatRect.Bottom;
@@ -3092,6 +3292,19 @@ end;
 
 procedure TRibbon.Relayout;
 begin
+  if Assigned(FPopupGallery) then
+  begin
+    FQatRect := TRect.Empty;
+    FQatCustomRect := TRect.Empty;
+    FContextBandRect := TRect.Empty;
+    FTabStripRect := TRect.Empty;
+    FAppRect := TRect.Empty;
+    FMinButtonRect := TRect.Empty;
+    FGroupAreaRect := ClientRect;
+    FLayoutValid := True;
+    Exit;
+  end;
+
   if Assigned(FPopupGroup) then
   begin
     { 접힌 그룹의 판 — 그룹 하나를 줄이지 않은 모습으로 }
@@ -3127,7 +3340,7 @@ begin
     LItem.FBounds := TRect.Empty;
     LItem.FEffSize := risSmall;
 
-    if not LItem.Visible or not FShowQuickAccess then
+    if not LItem.Visible or not QuickAccessRowShown then
     begin
       Continue;
     end;
@@ -3138,7 +3351,7 @@ begin
 
   { 주의: QAT 오른쪽 끝의 '사용자 지정' 꺾쇠 — Office 에 늘 있는 단추다.
     이것이 없으면 QAT 를 손볼 방법이 우클릭뿐이라 발견하기 어렵다. }
-  if FShowQuickAccess then
+  if QuickAccessRowShown then
   begin
     FQatCustomRect := Rect(LQx, Sc(1), LQx + LBtn, Sc(1) + LBtn);
   end
@@ -3827,30 +4040,85 @@ end;
 
 procedure TRibbon.ShowGalleryDropdown(AItem: TRibbonItem);
 begin
-  { 갤러리 펼침 — 선택지 전부를 메뉴로 낸다. }
-  if not Assigned(AItem) or (AItem.Choices.Count = 0) then
+  { 갤러리 펼침 — Office 처럼 선택지 전부를 <b>격자 판</b>으로 낸다. 판은 리본 안의 갤러리 자리를 덮고 뜬다. }
+  if not Assigned(AItem) or (AItem.Choices.Count = 0) or Assigned(FGalleryWindow) or Assigned(FPopupGallery) then
   begin
     Exit;
   end;
 
-  var LMenu := TPopupMenu.Create(Self);
-  try
-    for var I := 0 to AItem.Choices.Count - 1 do
-    begin
-      var LMi := LMenu.AddItem(AItem.Choices[I], ExecuteHandler(AItem, I));
-
-      if Assigned(LMi) then
+  { 갤러리가 아닌 아이템의 선택지(드롭다운 단추)는 메뉴다 }
+  if AItem.Kind <> rikGallery then
+  begin
+    var LMenu := TPopupMenu.Create(Self);
+    try
+      for var I := 0 to AItem.Choices.Count - 1 do
       begin
-        { 배타 선택이므로 가운데 점 표기 }
-        LMi.GroupIndex := 1;
-        LMi.Checked := I = AItem.ChoiceIndex;
+        var LMi := LMenu.AddItem(AItem.Choices[I], ExecuteHandler(AItem, I));
+
+        if Assigned(LMi) then
+        begin
+          { 배타 선택이므로 가운데 점 표기 }
+          LMi.GroupIndex := 1;
+          LMi.Checked := I = AItem.ChoiceIndex;
+        end;
       end;
+
+      var LMenuAt := ClientToScreen(Point(AItem.FBounds.Left, AItem.FBounds.Bottom));
+      PopupMenuAt(LMenu, LMenuAt.X, LMenuAt.Y);
+    finally
+      LMenu.Free;
     end;
 
-    var LPt := ClientToScreen(Point(AItem.FBounds.Left, AItem.FBounds.Bottom));
-    PopupMenuAt(LMenu, LPt.X, LPt.Y);
+    Exit;
+  end;
+
+  var LPanel := TRibbon.Create(nil);
+  var LPopup: TPopupControl := nil;
+  try
+    LPanel.FPopupOwner := Self;
+    LPanel.FPopupGallery := AItem;
+    LPanel.FGalleryHot := Max(0, AItem.ChoiceIndex);
+    LPanel.FGroupHeight := FGroupHeight;
+    LPanel.Align := alNone;
+    LPanel.Font := Font;
+
+    var LLast := LPanel.GalleryPanelCell(AItem.Choices.Count - 1);
+    var LRowEnd := LPanel.GalleryPanelCell(CGALLERY_SHOWN - 1);
+    LPanel.SetBounds(0, 0, LRowEnd.Right + Sc(5), LLast.Bottom + Sc(4));
+
+    LPopup := TPopupControl.CreatePopup(LPanel);
+    FGalleryWindow := LPopup;
+    FPendingChoice := -1;
+
+    var LPt := ClientToScreen(Point(AItem.FBounds.Left, AItem.FBounds.Top));
+
+    Inc(FPopupDepth);
+    try
+      LPopup.Opener := Self;
+      LPopup.ShowAt(LPt.X, LPt.Y);
+    finally
+      Dec(FPopupDepth);
+    end;
   finally
-    LMenu.Free;
+    FGalleryWindow := nil;
+    LPanel.FPopupGallery := nil;
+    LPanel.FPopupOwner := nil;
+    LPanel.Parent := nil;
+    LPopup.Free;
+    LPanel.Free;
+    Invalidate;
+  end;
+
+  { 판에서 고른 칸을 이제 실행한다 }
+  var LChoice := FPendingChoice;
+  FPendingChoice := -1;
+
+  if (LChoice >= 0) and (LChoice < AItem.Choices.Count) then
+  begin
+    AItem.ChoiceIndex := LChoice;
+    { 리본 안의 갤러리는 고른 칸이 있는 줄을 보여 준다(Office) }
+    AItem.FGalleryTop := (LChoice div CGALLERY_SHOWN) * CGALLERY_SHOWN;
+    ExecuteItem(AItem);
   end;
 end;
 
@@ -4085,6 +4353,40 @@ end;
 
 procedure TRibbon.KeyDown(var AKey: Word; AShift: TShiftState);
 begin
+  { 펼친 갤러리 판 — 화살표로 칸을 옮기고 Enter 로 고른다 }
+  if Assigned(FPopupGallery) then
+  begin
+    var LCount := FPopupGallery.Choices.Count;
+    var LNew := FGalleryHot;
+
+    case AKey of
+      VK_LEFT: Dec(LNew);
+      VK_RIGHT: Inc(LNew);
+      VK_UP: Dec(LNew, CGALLERY_SHOWN);
+      VK_DOWN: Inc(LNew, CGALLERY_SHOWN);
+      VK_HOME: LNew := 0;
+      VK_END: LNew := LCount - 1;
+      VK_RETURN, VK_SPACE:
+      begin
+        PickGalleryPanelCell(FGalleryHot);
+        AKey := 0;
+        Exit;
+      end;
+    else
+      inherited KeyDown(AKey, AShift);
+      Exit;
+    end;
+
+    if (LNew >= 0) and (LNew < LCount) then
+    begin
+      FGalleryHot := LNew;
+      Invalidate;
+    end;
+
+    AKey := 0;
+    Exit;
+  end;
+
   { Alt 단독 여부 판정 — Alt 가 눌리면 후보로 두고, 다른 키가 오면 취소한다.
     (TRibbonForm 과 같은 규칙. 폼이 있으면 폼이 먼저 소비하므로 겹치지 않는다.) }
   FAltAlone := AKey = VK_MENU;
@@ -4357,6 +4659,7 @@ begin
   Result := procedure(ASender: TObject)
     begin
       AItem.Visible := not AItem.Visible;
+      FCaptionQatStale := True;
       InvalidateLayout;
       Invalidate;
     end;
@@ -4675,6 +4978,16 @@ procedure TRibbon.MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: 
 begin
   inherited MouseDown(AButton, AShift, AX, AY);
 
+  if Assigned(FPopupGallery) then
+  begin
+    if AButton = mbLeft then
+    begin
+      PickGalleryPanelCell(GalleryPanelCellAt(AX, AY));
+    end;
+
+    Exit;
+  end;
+
   { 마우스를 쓰면 키팁은 꺼진다 }
   EndKeyTips;
 
@@ -4842,6 +5155,20 @@ end;
 
 procedure TRibbon.MouseMove(AShift: TShiftState; AX, AY: Integer);
 begin
+  if Assigned(FPopupGallery) then
+  begin
+    inherited MouseMove(AShift, AX, AY);
+
+    var LCell := GalleryPanelCellAt(AX, AY);
+    if (LCell >= 0) and (LCell <> FGalleryHot) then
+    begin
+      FGalleryHot := LCell;
+      Invalidate;
+    end;
+
+    Exit;
+  end;
+
   inherited MouseMove(AShift, AX, AY);
 
   { 주의: 갤러리 ▲▼ 처럼 '아이템 안의 조각'을 강조하려면 아이템만으로는 모자라다.
@@ -5174,7 +5501,7 @@ begin
   LList := TList<TUIAElement>.Create;
   try
     { --- 빠른 실행 도구 모음(루트) --- }
-    if FShowQuickAccess then
+    if QuickAccessRowShown then
     begin
       for var I := 0 to FQuickAccess.Count - 1 do
       begin
@@ -5430,7 +5757,7 @@ begin
     Exit;
   end;
 
-  if Assigned(FPopupGroup) then
+  if Assigned(FPopupGroup) or Assigned(FPopupGallery) then
   begin
     AHandled := True;
     Exit;
@@ -6033,53 +6360,7 @@ begin
       var LCr := Rect(LR.Left + Sc(2) + S * LCell, LR.Top + Sc(2),
         LR.Left + Sc(2) + (S + 1) * LCell - Sc(2), LR.Bottom - Sc(2));
 
-      if C = AItem.ChoiceIndex then
-      begin
-        D2D.FillRoundRect(LCr, Sc(2), Theme('accent.subtle'));
-        D2D.DrawRoundRectOutline(LCr, Sc(2), Theme('accent'), 0.55);
-      end
-      else
-      begin
-        D2D.FillRoundRect(LCr, Sc(2), Theme('bg'));
-        D2D.DrawRoundRectOutline(LCr, Sc(2), Theme('border.subtle'), 0.6);
-      end;
-
-      { 주의: 칸 안쪽은 '문단 미리보기' — 가로줄 몇 개로 서식을 짐작하게 한다.
-        글자만 있으면 칸이 커진 만큼 더 허전해 보인다. }
-      var LPad := Sc(5);
-      var LLineY := LCr.Top + LPad + Sc(2);
-      var LLineGap := Sc(4);
-      var LLineH := Max(1, Sc(2));
-
-      for var K := 0 to 2 do
-      begin
-        if LLineY + LLineH > LCr.Bottom - Sc(16) then
-        begin
-          Break;
-        end;
-
-        { 첫 줄은 제목처럼 굵고 짧게, 나머지는 본문처럼 얇고 길게. }
-        var LLineW := LCr.Width - LPad * 2;
-        var LThick := LLineH;
-
-        if K = 0 then
-        begin
-          LLineW := (LCr.Width - LPad * 2) * 2 div 3;
-          LThick := LLineH + Sc(1);
-        end;
-
-        D2D.FillRect(Rect(LCr.Left + LPad, LLineY,
-          LCr.Left + LPad + LLineW, LLineY + LThick), Theme('text.secondary'), 0.45);
-
-        Inc(LLineY, LThick + LLineGap);
-      end;
-
-      var LTxt := AItem.Choices[C];
-      var LTs := D2D.MeasureText(LTxt);
-
-      D2D.DrawText(LTxt,
-        LCr.Left + (LCr.Width - Round(LTs.cx)) div 2,
-        LCr.Bottom - Round(LTs.cy) - Sc(3), Theme('text'));
+      PaintGalleryCell(LCr, AItem, C, False);
     end;
 
     { 주의: 오른쪽 단추 띠 — ▲(위로) / ▼(아래로) / ⌄(펼침). Office 갤러리와 같다.
@@ -6284,6 +6565,120 @@ begin
   PaintKeyTip(LR, AItem.KeyTip, ktsItems);
 end;
 
+procedure TRibbon.PaintGalleryCell(const ACell: TRect; AItem: TRibbonItem; AChoice: Integer; AHot: Boolean);
+begin
+  if AChoice = AItem.ChoiceIndex then
+  begin
+    D2D.FillRoundRect(ACell, Sc(2), Theme('accent.subtle'));
+    D2D.DrawRoundRectOutline(ACell, Sc(2), Theme('accent'), 0.55);
+  end
+  else
+  begin
+    D2D.FillRoundRect(ACell, Sc(2), Theme('bg'));
+    D2D.DrawRoundRectOutline(ACell, Sc(2), Theme('border.subtle'), 0.6);
+  end;
+
+  { 주의: 칸 안쪽은 '문단 미리보기' — 가로줄 몇 개로 서식을 짐작하게 한다.
+    글자만 있으면 칸이 커진 만큼 더 허전해 보인다. }
+  var LPad := Sc(5);
+  var LLineY := ACell.Top + LPad + Sc(2);
+  var LLineGap := Sc(4);
+  var LLineH := Max(1, Sc(2));
+
+  for var K := 0 to 2 do
+  begin
+    if LLineY + LLineH > ACell.Bottom - Sc(16) then
+    begin
+      Break;
+    end;
+
+    { 첫 줄은 제목처럼 굵고 짧게, 나머지는 본문처럼 얇고 길게. }
+    var LLineW := ACell.Width - LPad * 2;
+    var LThick := LLineH;
+
+    if K = 0 then
+    begin
+      LLineW := (ACell.Width - LPad * 2) * 2 div 3;
+      LThick := LLineH + Sc(1);
+    end;
+
+    D2D.FillRect(Rect(ACell.Left + LPad, LLineY,
+      ACell.Left + LPad + LLineW, LLineY + LThick), Theme('text.secondary'), 0.45);
+
+    Inc(LLineY, LThick + LLineGap);
+  end;
+
+  var LTxt := AItem.Choices[AChoice];
+  var LTs := D2D.MeasureText(LTxt);
+
+  D2D.DrawText(LTxt,
+    ACell.Left + (ACell.Width - Round(LTs.cx)) div 2,
+    ACell.Bottom - Round(LTs.cy) - Sc(3), Theme('text'));
+
+  { 펼친 판에서 마우스·키보드가 있는 칸 }
+  if AHot then
+  begin
+    D2D.DrawRoundRectOutline(ACell, Sc(2), Theme('accent'), 0.9);
+  end;
+end;
+
+function TRibbon.GalleryPanelCell(AChoice: Integer): TRect;
+begin
+  var LCell := Sc(CGALLERY_CELL);
+  var LCellH := Sc(FGroupHeight) - Sc(CGROUP_CAPTION_H) - Sc(12);
+  var LCol := AChoice mod CGALLERY_SHOWN;
+  var LRow := AChoice div CGALLERY_SHOWN;
+
+  Result := Rect(Sc(3) + LCol * LCell, Sc(3) + LRow * (LCellH + Sc(2)),
+    Sc(3) + (LCol + 1) * LCell - Sc(2), Sc(3) + LRow * (LCellH + Sc(2)) + LCellH);
+end;
+
+function TRibbon.GalleryPanelCellAt(AX, AY: Integer): Integer;
+begin
+  Result := -1;
+
+  if not Assigned(FPopupGallery) then
+  begin
+    Exit;
+  end;
+
+  for var I := 0 to FPopupGallery.Choices.Count - 1 do
+  begin
+    if GalleryPanelCell(I).Contains(Point(AX, AY)) then
+    begin
+      Exit(I);
+    end;
+  end;
+end;
+
+procedure TRibbon.PaintGalleryPanel;
+begin
+  D2D.FillRect(ClientRect, Theme('control.bg'));
+  D2D.SetFont(Font.Name, Max(7, Font.Size - 1));
+
+  for var I := 0 to FPopupGallery.Choices.Count - 1 do
+  begin
+    PaintGalleryCell(GalleryPanelCell(I), FPopupGallery, I, I = FGalleryHot);
+  end;
+
+  D2D.DrawRect(Rect(0, 0, Width - 1, Height - 1), Theme('border'));
+end;
+
+procedure TRibbon.PickGalleryPanelCell(AChoice: Integer);
+begin
+  if not Assigned(FPopupOwner) or (AChoice < 0) then
+  begin
+    Exit;
+  end;
+
+  FPopupOwner.FPendingChoice := AChoice;
+
+  if FPopupOwner.FGalleryWindow is TPopupControl then
+  begin
+    TPopupControl(FPopupOwner.FGalleryWindow).ClosePopup;
+  end;
+end;
+
 procedure TRibbon.PaintGroup(AGroup: TRibbonGroup);
 begin
   if GroupBounds(AGroup).IsEmpty then
@@ -6422,9 +6817,47 @@ begin
     Relayout;
   end;
 
+  { 제목 표시줄에 올린 단추 — 아이템이 바뀌었으면 다시 올리고, 쓸 수 있는지는 그릴 때마다 맞춘다 }
+  if FQuickAccessInTitleBar and not Assigned(FPopupOwner) then
+  begin
+    if FCaptionQatStale and not (csLoading in ComponentState) then
+    begin
+      SyncCaptionQuickAccess;
+    end;
+
+    if Assigned(FCaptionQatButtons) then
+    begin
+      for var I := 0 to FCaptionQatButtons.Count - 1 do
+      begin
+        var LButton := TCaptionButtonItem(FCaptionQatButtons[I]);
+        var LEnabled := TRibbonItem(FCaptionQatItems[I]).DisplayEnabled;
+
+        if LButton.Enabled <> LEnabled then
+        begin
+          LButton.Enabled := LEnabled;
+        end;
+      end;
+    end;
+  end;
+
   var LBg: TColor;
   ResolveStyleColor(ResolvedStyle(ssNormal).Bg, Theme('bg.secondary'), LBg);
   D2D.FillRect(Rect(0, 0, Width, Height), LBg);
+
+  { 판(접힌 그룹·펼친 갤러리)은 제 몫만 그린다 }
+  if Assigned(FPopupGallery) then
+  begin
+    PaintGalleryPanel;
+    Exit;
+  end;
+
+  if Assigned(FPopupGroup) then
+  begin
+    PushPartStyleFont(D2D, ResolvedPartStyle('item', ssNormal), Font.Name, Font.Size);
+    PaintGroupArea;
+    PopPartStyleFont(D2D, Font.Name, Font.Size);
+    Exit;
+  end;
 
   PaintQuickAccess;
   PaintContextBand;
