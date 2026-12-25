@@ -128,7 +128,7 @@ vendor = source('library/vendor', {
                         'public function Draw: Boolean; published property Depth: Integer read FDepth write FDepth; end; implementation\n'
                         'function TVendorPanel.Draw: Boolean; begin Result := NowhereDraw(Self); end; end.',
     'VendorAsk.pas': 'unit VendorAsk; interface uses Forms, StdCtrls, Classes; type TVendorAskForm = class(TForm) Answer: TEdit; end; implementation {$R *.dfm} end.',
-    'VendorAsk.dfm': "object VendorAskForm: TVendorAskForm\n  Caption = 'Ask'\n  ClientWidth = 200\n  ClientHeight = 100\n  object Answer: TEdit\n    Left = 8\n    Top = 8\n    Text = 'seven'\n  end\nend\n",
+    'VendorAsk.dfm': "object VendorAskForm: TVendorAskForm\n  Caption = 'Ask'\n  ClientWidth = 200\n  ClientHeight = 100\n  object Answer: TEdit\n    Left = 8\n    Top = 8\n    AlignWithMargins = True\n    Margins.Left = 9\n    ShowHint = True\n    Text = 'seven'\n  end\nend\n",
     # which Delphi it is; TImageList in the interface, its unit in the implementation: Delphi's Controls has the name as well
     'VendorAges.pas': 'unit VendorAges; interface uses Classes, Controls; {$IFDEF FPC} type TOther = class(TNowhere) end; {$ENDIF}\n'
                       '{$IFNDEF VER350} type TOlder = class(TNowhere) end; {$ENDIF} {$IF CompilerVersion < 20} type TOldest = class(TNowhere) end; {$IFEND}\n'
@@ -138,9 +138,9 @@ vendor = source('library/vendor', {
     'VendorLost.dfm': "object VendorLostForm: TVendorLostForm\n  Caption = 'Lost'\n  object Answer: TEdit\n    Nonsense = 5\n  end\nend\n",
     'VendorUnused.dfm': 'object Unused: TUnused\nend\n',
     'VendorUnused.pas': 'unit VendorUnused; interface implementation end.'})
-user = source('library/app', {'LibraryApp.dpr': 'program LibraryApp; uses VendorMath, VendorPanels, VendorAsk, VendorLost, VendorAges; var Panel: TVendorPanel; Ask: TVendorAskForm; begin '
+user = source('library/app', {'LibraryApp.dpr': 'program LibraryApp; uses Forms, VendorMath, VendorPanels, VendorAsk, VendorLost, VendorAges; var Panel: TVendorPanel; Ask: TVendorAskForm; begin '
     'Panel := TVendorPanel.Create(nil); Panel.Depth := 5; ExitCode := Twice(21) + Panel.Depth; Panel.Free; '
-    'Ask := TVendorAskForm.Create(nil); if Ask.Answer.Text = \'seven\' then ExitCode := ExitCode + 100; Ask.Free; end.'})
+    'Ask := TVendorAskForm.Create(nil); if (Ask.Answer.Text = \'seven\') and Ask.Answer.AlignWithMargins and (Ask.Answer.Margins.Left = 9) and Ask.Answer.ShowHint then ExitCode := ExitCode + 100; Ask.Free; end.'})
 library_run = start('migrate', user, f'--lib={vendor}', '--adapters', f'--out={WORK / "library-out"}')
 # a package: the units it names, those they use, and the packages of the platform they come from
 # a red point, as a .dfm has a TPicture: the class, the size, the file
@@ -808,7 +808,7 @@ vendor_pages = source('named-lib', {
 def named_like_checks():
     code, result = lumi('migrate', source('named-like', {
         'Like.dpr': "program Like; uses Forms, Main in 'Main.pas' {MainForm}; begin Application.Initialize; Application.CreateForm(TMainForm, MainForm); end.",
-        'Main.dfm': form('MainForm', '  object Pages: TVendorPageControl\n    Left = 1\n    Top = 2\n    Width = 30\n    Height = 40\n    HotTrack = True\n    TabPosition = vaFar\n  end\n'
+        'Main.dfm': form('MainForm', '  object Pages: TVendorPageControl\n    Left = 1\n    Top = 2\n    Width = 30\n    Height = 40\n    AlignWithMargins = True\n    Margins.Left = 7\n    ShowHint = True\n    HotTrack = True\n    TabPosition = vaFar\n  end\n'
                          '  object Title: TQRVendorLabel\n    Left = 1\n    Top = 50\n    Width = 30\n    Height = 40\n    Size.Values = (\n      1.5\n      2.5)\n    Auto = True\n    FontSize = 10\n  end\n'
                          '  object Dots: TShape\n    Left = 50\n    Top = 50\n    Width = 30\n    Height = 1\n    Pen.Style = psDot\n  end\n').replace('  object Pages', '  TransparentColorValue = clGreen\n  object Pages', 1),
         'Main.pas': 'unit Main; interface uses Classes, Controls, Forms, Graphics, ExtCtrls, VendorTabs, VendorPages; type TMainForm = class(TForm) Pages: TVendorPageControl; Title: TQRVendorLabel; Dots: TShape; public procedure Go; end; var MainForm: TMainForm; implementation {$R *.dfm}\n'
@@ -817,7 +817,7 @@ def named_like_checks():
     check(code == 0 and 'Pages.ActivePageIndex := 1' in text, 'a member the library declares itself stays', text)
     written = (WORK / 'named-like-out/Main.form').read_text('utf-8-sig')
     check(not result['migrate'].get('todo') and 'Pages.Top := Pages.Left + 3' in text and 'Dots.LineStyle := slsDash' in text and 'LineStyle = slsDot' in written and
-          'TabPosition = vaFar' in written and 'Auto = true' in written and 'Size' not in written, 'what a component says twice goes, its place and its own values stay', (result, text, written))
+          'TabPosition = vaFar' in written and 'Margins.Left = 7' in written and 'ShowHint = true' in written and 'Auto = true' in written and 'Size' not in written, 'what a component says twice goes, its place and its own values stay', (result, text, written))
     code, result = lumi('build', WORK / 'named-like-out')
     check(code == 0, 'a member the library declares itself: the project builds', result['diagnostics'])
 

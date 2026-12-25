@@ -182,8 +182,10 @@ begin
     var TextType := if Dialect = 'sqlserver' then 'nvarchar(40)' else if Dialect = 'oracle' then 'nvarchar2(40)' else
       'varchar(40)';
     var Stamp := if Dialect = 'sqlserver' then 'datetime2' else if Dialect = 'mysql' then 'datetime' else 'timestamp';
-    Execute(Database, Format('create table lumi_report_check (id integer not null, name %s, amount decimal(12,2), ' +
-      'day date, seen %s, note %s)', [TextType, Stamp, TextType]));
+    { Oracle's integer is NUMBER(38), more than a whole number of the engine holds: a number with digits is asked for }
+    var Whole := if Dialect = 'oracle' then 'number(10)' else 'integer';
+    Execute(Database, Format('create table lumi_report_check (id %s not null, name %s, amount decimal(12,2), ' +
+      'day date, seen %s, note %s)', [Whole, TextType, Stamp, TextType]));
 
     var Names: array[1..4] of string := ['연필', 'notebook', '지우개 ''둘''', 'ruler'];
     var Amounts: array[1..4] of string := ['1200.50', '-30', '0.07', '98765.43'];
