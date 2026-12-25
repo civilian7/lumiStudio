@@ -84,6 +84,7 @@ type
     procedure LevelsThePriceKeepsComingBackTo;
     procedure TrendLinesNotYetBroken;
     procedure TheHoursOfTheMarket;
+    procedure TheLimitsOfTheDay;
     procedure TheChangeAndTheBarUnderTheMouse;
     procedure DrawnWithTheMouse;
     procedure KeysAndSplitter;
@@ -1058,6 +1059,41 @@ begin
   FScene.ShowBarTip := False;
   FScene.LoadJson(LKept);
   AssertTrue('kept', FScene.ShowLastChange and FScene.ShowBarTip);
+end;
+
+procedure TStockChartTests.TheLimitsOfTheDay;
+begin
+  FScene.ShowLast(60);
+  var LPlain := Draw;
+  var LLast := FScene.Shown[FScene.Shown.Count - 1].Close;
+  var LBase := FScene.Shown[FScene.Shown.Count - 2].Close;
+
+  // far from the bars: no line, but the gauge tells
+  FScene.SetPriceLimits(LBase * 3, LBase / 3);
+  AssertEquals('out of sight', LPlain, Draw);
+  FScene.ShowLimitGauge := True;
+  var LGauge := Draw;
+  AssertTrue('both ends', LGauge.Contains(FormatFloat('#,##0', LBase * 3)));
+  AssertTrue('the price and its change', LGauge.Contains(FormatFloat('+0.00;-0.00;0.00', (LLast - LBase) / LBase * 100) + '%)'));
+  Picture('limits');
+  FScene.Frame := stfWeek;
+  AssertFalse('the bar before is not the day before', Draw.Contains('%)'));
+  FScene.Frame := stfTick;
+  FScene.ShowLast(60);
+  FScene.ShowLimitGauge := False;
+
+  // in sight: a line each
+  FScene.SetPriceLimits(LLast + 1, LLast - 1);
+  var LLines := Draw;
+  AssertTrue('two lines', LLines.Contains('상한가') and LLines.Contains('하한가'));
+
+  // one of them, none of them
+  FScene.SetPriceLimits(LLast + 1, NaN);
+  FScene.ShowLimitGauge := True;
+  LLines := Draw;
+  AssertTrue('only the upper', LLines.Contains('상한가') and not LLines.Contains('하한가') and not LLines.Contains('%)'));
+  FScene.ClearPriceLimits;
+  AssertEquals('gone', LPlain, Draw);
 end;
 
 procedure TStockChartTests.TheHoursOfTheMarket;
