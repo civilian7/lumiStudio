@@ -338,7 +338,7 @@ resourcestring
   SReportNoScript = '리포트에 스크립트가 있지만 이 프로그램에는 스크립트 엔진이 없습니다';
   SReportNoHandler = '스크립트에 %s 함수가 없습니다';
   SReportItemError = '%s: %s';
-  SReportFormDepth = '서식이 서식을 너무 깊이 부릅니다: %s';
+  SReportFormDepth = '템플릿이 템플릿을 너무 깊이 부릅니다: %s';
   SReportFontReplaced = '글꼴 "%s" 이(가) 없거나 TrueType 이 아니어서 "%s" 으로 바꾸었습니다';
   SReportImageBad = '그림을 읽을 수 없습니다: %s';
   SReportNoCharts = '차트 라이브러리가 연결되지 않아 차트를 그리지 않았습니다';

@@ -1010,8 +1010,8 @@ resourcestring
   SReportTableCells = '열보다 셀이 많습니다';
   SReportTableRows = '행은 header, data, footer 차례로 둡니다';
   SReportFormNoSource = 'form 에 source 가 없습니다';
-  SReportFormNotRead = '서식을 읽지 못했습니다: %s (%s)';
-  SReportFormNoBand = '서식 %s 에 없는 밴드입니다: %s';
+  SReportFormNotRead = '템플릿을 읽지 못했습니다: %s (%s)';
+  SReportFormNoBand = '템플릿 %s 에 없는 밴드입니다: %s';
   SReportFormBadValue = '"이름=식" 모양이 아닙니다: %s';
   SReportParamNoChoices = 'choice 매개변수에 choices 나 table 과 valueField 가 있어야 합니다';
 
