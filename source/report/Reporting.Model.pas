@@ -809,7 +809,7 @@ type
     FParameters: TObjectList<TReportParam>;
     FConnections: TObjectList<TReportConnection>;
     FQueries: TObjectList<TReportQuery>;
-    FDialog: TReportDialog;
+    FDialogs: TObjectList<TReportDialog>;
     FBands: TObjectList<TReportBand>;
     FSampleData: TJsonObject;
     FBaseFolder: string;
@@ -819,6 +819,7 @@ type
     FForms: TObjectDictionary<string, TReportDocument>;
     FOnLoadForm: TReportFormLoad;
     procedure SetScript(AValue: TStrings);
+    function GetDialog: TReportDialog;
     procedure CheckBands(ABands: TObjectList<TReportBand>; const APlace: string; AData: TReportData;
       AIssues: TReportIssues);
   public
@@ -862,7 +863,13 @@ type
     function FindConnection(const AConnection: string): TReportConnection;
     function FindQuery(const AQuery: string): TReportQuery;
     { "dialog" in the file }
-    property Dialog: TReportDialog read FDialog;
+    { the first dialog; there is always one, with or without controls }
+    property Dialog: TReportDialog read GetDialog;
+    { the dialogs shown before the report, one after another in this order; those without controls are not shown }
+    property Dialogs: TObjectList<TReportDialog> read FDialogs;
+    function AddDialog: TReportDialog;
+    { those with controls }
+    function DesignedDialogs: TArray<TReportDialog>;
     { the parameters the reader is asked: the designed dialog's, or without one those that have Prompt }
     function AskedParameters: TArray<TReportParam>;
     property Bands: TObjectList<TReportBand> read FBands;
@@ -1335,7 +1342,7 @@ begin
       ((Self is TReportTableRow) and (Key = 'cells')) or
       ((Self is TReportDialog) and (Key = 'controls')) or
       ((Self is TReportDocument) and ((Key = 'report') or (Key = 'styles') or (Key = 'parameters') or
-      (Key = 'connections') or (Key = 'queries') or (Key = 'dialog') or (Key = 'sampleData'))) then
+      (Key = 'connections') or (Key = 'queries') or (Key = 'dialog') or (Key = 'dialogs') or (Key = 'sampleData'))) then
       Continue;
 
     var Prop := GetPropInfo(ClassType, Key);
@@ -2543,7 +2550,8 @@ begin
   FParameters := TObjectList<TReportParam>.Create;
   FConnections := TObjectList<TReportConnection>.Create;
   FQueries := TObjectList<TReportQuery>.Create;
-  FDialog := TReportDialog.Create;
+  FDialogs := TObjectList<TReportDialog>.Create;
+  FDialogs.Add(TReportDialog.Create);
   FBands := TObjectList<TReportBand>.Create;
   FScript := TStringList.Create;
   FForms := TObjectDictionary<string, TReportDocument>.Create([doOwnsValues]);
@@ -2569,7 +2577,7 @@ begin
   FSampleData.Free;
   FForms.Free;
   FBands.Free;
-  FDialog.Free;
+  FDialogs.Free;
   FQueries.Free;
   FConnections.Free;
   FParameters.Free;
@@ -2601,21 +2609,42 @@ begin
   Result := nil;
 end;
 
+function TReportDocument.GetDialog: TReportDialog;
+begin
+  Result := FDialogs[0];
+end;
+
+function TReportDocument.AddDialog: TReportDialog;
+begin
+  Result := TReportDialog.Create;
+  FDialogs.Add(Result);
+end;
+
+function TReportDocument.DesignedDialogs: TArray<TReportDialog>;
+begin
+  Result := nil;
+  for var Layout in FDialogs do
+    if Layout.IsDesigned then
+      Result := Result + [Layout];
+end;
+
 function TReportDocument.AskedParameters: TArray<TReportParam>;
 begin
   Result := nil;
-  if FDialog.IsDesigned then
+  var Designed := DesignedDialogs;
+  if Length(Designed) > 0 then
   begin
-    { in the order of the controls, each once }
-    for var Control in FDialog.Controls do
-    begin
-      var Parameter := if Control.IsInput then FindParameter(Control.Parameter) else nil;
-      var Known := Parameter = nil;
-      for var Earlier in Result do
-        Known := Known or (Earlier = Parameter);
-      if not Known then
-        Result := Result + [Parameter];
-    end;
+    { in the order of the dialogs and their controls, each once }
+    for var Layout in Designed do
+      for var Control in Layout.Controls do
+      begin
+        var Parameter := if Control.IsInput then FindParameter(Control.Parameter) else nil;
+        var Known := Parameter = nil;
+        for var Earlier in Result do
+          Known := Known or (Earlier = Parameter);
+        if not Known then
+          Result := Result + [Parameter];
+      end;
     Exit;
   end;
 
@@ -2627,10 +2656,8 @@ end;
 procedure TReportDocument.Clear;
 begin
   FBands.Clear;
-  FDialog.Controls.Clear;
-  FDialog.Caption := '';
-  FDialog.Width := 400;
-  FDialog.Height := 200;
+  FDialogs.Clear;
+  FDialogs.Add(TReportDialog.Create);
   FQueries.Clear;
   FConnections.Clear;
   FParameters.Clear;
@@ -2704,8 +2731,21 @@ begin
       Query.LoadFromJson(AObject.A['queries'].O[I], SysUtils.Format('queries[%d]', [I]), AIssues);
     end;
 
+  { one dialog is "dialog"; several are the list "dialogs" }
   if AObject.Contains('dialog') and (AObject.Types['dialog'] = jdtObject) then
-    FDialog.LoadFromJson(AObject.O['dialog'], 'dialog', AIssues);
+    FDialogs[0].LoadFromJson(AObject.O['dialog'], 'dialog', AIssues);
+  if AObject.Contains('dialogs') and (AObject.Types['dialogs'] = jdtArray) then
+  begin
+    var Several := AObject.A['dialogs'];
+    if (Several.Count > 0) and not FDialogs[0].IsDesigned then
+      FDialogs.Clear;
+    for var I := 0 to Several.Count - 1 do
+    begin
+      var Layout := TReportDialog.Create;
+      FDialogs.Add(Layout);
+      Layout.LoadFromJson(Several.O[I], SysUtils.Format('dialogs[%d]', [I]), AIssues);
+    end;
+  end;
 
   if AObject.Contains('bands') then
     LoadBands(AObject.A['bands'], nil, FBands, '', AIssues);
@@ -2724,8 +2764,12 @@ begin
     Connection.SaveToJson(AObject.A['connections'].AddObject);
   for var Query in FQueries do
     Query.SaveToJson(AObject.A['queries'].AddObject);
-  if FDialog.IsDesigned then
-    FDialog.SaveToJson(AObject.O['dialog']);
+  var Designed := DesignedDialogs;
+  if Length(Designed) = 1 then
+    Designed[0].SaveToJson(AObject.O['dialog'])
+  else
+    for var Layout in Designed do
+      Layout.SaveToJson(AObject.A['dialogs'].AddObject);
   if FStyles.Count > 0 then
     for var Style in FStyles do
       Style.SaveToJson(AObject.A['styles'].AddObject);
@@ -2966,8 +3010,12 @@ begin
       Taken.Add(Connection.Name);
     for var Query in FQueries do
       Taken.Add(Query.Name);
-    for var Control in FDialog.Controls do
-      Taken.Add(Control.Name);
+    for var Layout in FDialogs do
+    begin
+      Taken.Add(Layout.Name);
+      for var Control in Layout.Controls do
+        Taken.Add(Control.Name);
+    end;
     var Number := 0;
     repeat
       Inc(Number);
@@ -3362,21 +3410,30 @@ begin
           AIssues.Report(QueryPlace + '.sql', SRes(@SReportUnknownParameter, [Wanted]));
   end;
 
-  { the dialog }
-  for var I := 0 to FDialog.Controls.Count - 1 do
-  begin
-    var Control := FDialog.Controls[I];
-    var ControlPlace := SysUtils.Format('dialog.controls[%d]', [I]);
-    if not Control.IsInput then
-      Continue;
-    if Control.Parameter = '' then
-      AIssues.Report(ControlPlace + '.parameter', SRes(@SReportNoParameter))
-    else if FindParameter(Control.Parameter) = nil then
-      AIssues.Report(ControlPlace + '.parameter', SRes(@SReportUnknownParameter, [Control.Parameter]))
-    else
-      for var J := 0 to I - 1 do
-        if FDialog.Controls[J].IsInput and SameText(FDialog.Controls[J].Parameter, Control.Parameter) then
-          AIssues.Report(ControlPlace + '.parameter', SRes(@SReportDuplicate, [Control.Parameter]), True);
+  { the dialogs: a parameter is asked once, whichever dialog asks it }
+  var Designed := DesignedDialogs;
+  var Asked := TStringList.Create;
+  try
+    Asked.CaseSensitive := False;
+    for var I := 0 to High(Designed) do
+      for var J := 0 to Designed[I].Controls.Count - 1 do
+      begin
+        var Control := Designed[I].Controls[J];
+        var ControlPlace := if Length(Designed) = 1 then SysUtils.Format('dialog.controls[%d]', [J]) else
+          SysUtils.Format('dialogs[%d].controls[%d]', [I, J]);
+        if not Control.IsInput then
+          Continue;
+        if Control.Parameter = '' then
+          AIssues.Report(ControlPlace + '.parameter', SRes(@SReportNoParameter))
+        else if FindParameter(Control.Parameter) = nil then
+          AIssues.Report(ControlPlace + '.parameter', SRes(@SReportUnknownParameter, [Control.Parameter]))
+        else if Asked.IndexOf(Control.Parameter) >= 0 then
+          AIssues.Report(ControlPlace + '.parameter', SRes(@SReportDuplicate, [Control.Parameter]), True)
+        else
+          Asked.Add(Control.Parameter);
+      end;
+  finally
+    Asked.Free;
   end;
 
   CheckBands(FBands, '', AData, AIssues);
@@ -3497,7 +3554,7 @@ begin
 
     ElementType('report', 'The template. version: the format''s.', [TReportDocument], ReportMetaNames,
       ['version=xs:integer'], ['parameters=parameter', 'connections=connection', 'queries=query', 'styles=style',
-      'bands=band'], ['meta=meta', 'dialog=dialog', 'sampleData=sampleData']);
+      'bands=band', 'dialogs=dialog'], ['meta=meta', 'dialog=dialog', 'sampleData=sampleData']);
 
     Lines.Add('  <xs:complexType name="meta">');
     Lines.Add('    <xs:annotation><xs:documentation>The meta information. created and modified: ISO 8601 moments. ' +

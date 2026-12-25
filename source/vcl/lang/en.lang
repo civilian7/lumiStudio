@@ -396,6 +396,7 @@ Reporting.Engine.SReportNoRoom=A page has no room for the content. Check the mar
 Reporting.Engine.SReportNoScript=A report has a script, but this program has no script engine
 Reporting.Engine.SReportNoSuchRange=Unknown range of a total: %s
 Reporting.Engine.SReportNoSuchTable=The report data has no table: %s
+Reporting.Engine.SReportTableNotSet=No data table is set (the Table property): %s
 Reporting.Excel.SReportExcelOverlap=A text over another one is not in the workbook: %s
 Reporting.Excel.SReportExcelTooLarge=Too large for an Excel sheet: %d rows, %d columns
 Reporting.Expressions.SReportExprAggregate=A total cannot be used here

@@ -10,6 +10,7 @@ unit Reporting.Xml;
       <connections><connection name="main" driver="postgreSQL" server=".."/></connections>
       <queries><query name="sales" connection="main"><sql><![CDATA[select ..]]></sql></query></queries>
       <dialog caption=".."><controls><control kind="date" parameter="from" left="100" top="34"/></controls></dialog>
+      (several dialogs: <dialogs><dialog name="..">..</dialog><dialog name="..">..</dialog></dialogs>)
       <bands><band type="data" table="sales"><items><item type="text" text="[name]"/></items></band></bands>
     </report>
 
@@ -58,8 +59,9 @@ resourcestring
 
 const
   { a list of elements and what each of them is called }
-  Plurals: array[0..8, 0..1] of string = (('parameters', 'parameter'), ('connections', 'connection'),
+  Plurals: array[0..9, 0..1] of string = (('parameters', 'parameter'), ('connections', 'connection'),
     ('queries', 'query'), ('styles', 'style'), ('bands', 'band'), ('items', 'item'), ('controls', 'control'),
+    ('dialogs', 'dialog'),
     ('rows', 'row'), ('cells', 'cell'));
   { a set: its members in one attribute, with spaces between }
   SetNames: array[0..0] of string = ('frame');
