@@ -1970,8 +1970,8 @@ begin
       begin
         var Extension := LowerCase(ExtractFileExt(Found.Name));
         var IsPascal := (Extension = '.pas') or (Extension = '.pp');
-        { what no package is built from }
-        if (Extension = '.md') or (Extension = '.py') or (Extension = '.bak') then
+        { what no package is built from (the language files are read at run time) }
+        if (Extension = '.md') or (Extension = '.py') or (Extension = '.bak') or (Extension = '.lang') then
           Continue;
         if IsPascal = APascal then
         begin
