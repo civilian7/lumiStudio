@@ -39,8 +39,17 @@ type
     IsShown: Boolean;
     { of a class: what its constructor and destructor do more }
     Base: string;
+    { of a property: its field := its default }
+    Start: string;
+    { of a property the application may take as there: the class of its object, and how it goes on after the type }
+    Holds, Access: string;
   end;
 
+const
+  { how a unit begins that Delphi was asked for: declarations only (data\migrate\AskDelphi.dpr) }
+  AskedMark = '{ asked of Delphi by lumi migrate';
+
+type
   TBaseOf = reference to function(const AClass: string): string;
   TDeclares = reference to function(const AClass, AMember: string): Boolean;
   TIncludeText = reference to function(const AName: string): string;
@@ -82,6 +91,10 @@ type
     constructor Create(const AText: string; const AInclude: TIncludeText);
     destructor Destroy; override;
     function UnitText: string;
+    { BaseOf is known: a property whose class is a TPersistent of the library is there when it is wanted (Chart.LeftAxis) }
+    procedure GiveObjects;
+    { a class's properties that begin with a value of their own }
+    function Starting(AOwner: TStandInPart): TArray<TStandInPart>;
     { an error at that line of the last UnitText; False: nothing there to blame }
     function Blame(ALine: Integer; const AMessage: string): Boolean;
     { the properties AAbsent names ('property|class of the platform', in small letters) out before anything is tried }
@@ -725,10 +738,12 @@ begin
     Inc(At);
   var Kind := Render(TypeFirst, At - 1);
   var CanWrite := False;
+  var TakesByMethod := False;
   var Value := '';
   for var I := At to Last - 1 do
   begin
     CanWrite := CanWrite or FTokens[I].IsWord('write');
+    TakesByMethod := TakesByMethod or (FTokens[I].IsWord('write') and FTokens[I + 1].Lower.StartsWith('set'));
     if FTokens[I].IsWord('default') and (I + 1 < Last) then
     begin
       var Ending := I + 1;
@@ -773,6 +788,39 @@ begin
   Part.Text := Plain + (if Value <> '' then ' default ' + Value else '') + ';';
   if Value <> '' then
     Part.Simpler := [Plain + ';'];
+  { one that takes another object by a method makes a copy of it, and has its own; by a field it only points at it }
+  if AOwner.IsClass and ((AVisibility = 'published') or not CanWrite or TakesByMethod) then
+  begin
+    Part.Holds := Kind;
+    Part.Access := Hidden + Field + ': ' + Kind + '; function Get' + Field + ': ' + Kind + '; ' + Back + 'property ' + Name + ': ' + Kind + ' read Get' + Field +
+      (if CanWrite then ' write ' + Field else '') + ';';
+  end;
+  { a form leaves out a value that is the default: the library's constructor gave it }
+  if (Value <> '') and AOwner.IsClass and not Among(Value, ['0', 'False', '[]', 'nil']) then
+    Part.Start := Field + ' := ' + Value + ';';
+end;
+
+procedure TStandIn.GiveObjects;
+begin
+  for var Part in FParts do
+  begin
+    if (Part.Holds = '') or SameText(Part.Holds, 'TPersistent') or not SameText(BaseOf(Part.Holds), 'TPersistent') then
+      Continue;
+    var Field := 'F' + Part.Name + 'Kept';
+    Part.Text := Part.Access;
+    Part.Simpler := nil;
+    { without its constructor: nobody knows what that one wants }
+    Part.Body := ['function ' + Part.Owner.Name + '.Get' + Field + ': ' + Part.Holds + ';', 'begin', '  if ' + Field + ' = nil then',
+      '    ' + Field + ' := ' + Part.Holds + '(' + Part.Holds + '.NewInstance);', '  Result := ' + Field + ';', 'end;', ''];
+  end;
+end;
+
+function TStandIn.Starting(AOwner: TStandInPart): TArray<TStandInPart>;
+begin
+  Result := nil;
+  for var Part in FParts do
+    if (Part.Owner = AOwner) and not Part.IsGone and (Part.Start <> '') and (Pos(' default ', Part.Text) > 0) then
+      Result := Result + [Part];
 end;
 
 { ---- writing ---- }
@@ -818,6 +866,8 @@ begin
       Visibility := Part.Visibility;
       Put('  ' + Visibility, nil);
     end;
+    if (Part.Kind = pkEnd) and (Length(Starting(Part.Owner)) > 0) then
+      Put('    public class function NewInstance: TObject; override;', nil);
     Put((if Part.Kind = pkMember then '    ' else '  ') + Part.Text, Part);
   end;
   Put('', nil);
@@ -830,6 +880,18 @@ begin
         FBodyLines.AddOrSetValue(Lines.Count, True);
         Put(Text, Part);
       end;
+  { before any constructor, so that one of a class on it has the last word }
+  for var Part in FParts do
+    if (Part.Kind = pkHead) and not Part.IsGone and (Length(Starting(Part)) > 0) then
+    begin
+      Put('class function ' + Part.Name + '.NewInstance: TObject;', nil);
+      Put('begin', nil);
+      Put('  Result := inherited NewInstance;', nil);
+      for var Item in Starting(Part) do
+        Put('  ' + Part.Name + '(Result).' + Item.Start, Item);
+      Put('end;', nil);
+      Put('', nil);
+    end;
   Put('end.', nil);
   Result := Lines.Text;
 end;

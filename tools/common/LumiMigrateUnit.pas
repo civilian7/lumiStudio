@@ -187,7 +187,11 @@ function ClassesMadeIn(const AText: string): TArray<string>;
 { the units after "in" in a program, as they are written: 'forms\Main.pas' }
 function UnitFilesIn(const AText: string): TArray<string>;
 { the units a text uses, as they are written, in small letters }
-function UsedUnits(const AText: string): TArray<string>;
+{ AAsWritten: not in small letters }
+function UsedUnits(const AText: string; AAsWritten: Boolean = False): TArray<string>;
+
+{ a unit of Delphi's, or of a library there is a rule for, by its name with or without what stands before }
+function IsUnitOfDelphi(ARules: TJsonObject; const AName: string): Boolean;
 
 implementation
 
@@ -361,7 +365,31 @@ begin
       Result := Result + [Tokens[I].Text.Replace('''', '')];
 end;
 
-function UsedUnits(const AText: string): TArray<string>;
+function IsUnitOfDelphi(ARules: TJsonObject; const AName: string): Boolean;
+begin
+  if SameText(AName, 'System') or SameText(AName, 'SysInit') then
+    Exit(True);
+  var Known := ARules.O['units'];
+  var Names := [AName];
+  for var Scope in Scopes + ['Datasnap.', 'Xml.', 'Bde.', 'Soap.'] do
+    for var List in ['here', 'delphi'] do
+      for var I := 0 to Known.A[List].Count - 1 do
+        if SameText(Known.A[List].S[I], Scope + AName) then
+          Exit(True);
+  for var I := 0 to Known.O['instead'].Count - 1 do
+    if SameText(Known.O['instead'].Names[I], AName) or Known.O['instead'].Names[I].EndsWith('.' + AName, True) then
+      Exit(True);
+  for var I := 0 to Known.O['gone'].Count - 1 do
+  begin
+    var Pattern := Known.O['gone'].Names[I];
+    { "Id*" is Indy's: IdHTTP, not every name with these letters in small ones }
+    if SameText(Pattern, AName) or (Pattern.EndsWith('*') and AName.StartsWith(Copy(Pattern, 1, Length(Pattern) - 1), Pattern.Contains('.'))) then
+      Exit(True);
+  end;
+  Result := False;
+end;
+
+function UsedUnits(const AText: string; AAsWritten: Boolean): TArray<string>;
 begin
   Result := nil;
   var Tokens := Tokenize(AText);
@@ -377,7 +405,7 @@ begin
         if Tokens[I].IsWord(',') or Tokens[I].IsWord(';') or Tokens[I].IsWord('in') then
         begin
           if Name <> '' then
-            Result := Result + [LowerCase(Name)];
+            Result := Result + [if AAsWritten then Name else LowerCase(Name)];
           Name := '';
           if Tokens[I].IsWord(';') then
             Break;

@@ -106,6 +106,7 @@ type
     { the names of the platform's enumerations }
     FTaken: TStringList;
     function Find(const AClass: string): TCounterpart;
+    function IsOfPalette(const AClass: string): Boolean;
     { a class of the platform has the property, its own or its ancestors' }
     function PropertyIn(const AClass, AName: string): Boolean;
     function ClassRule(const AClass: string): string;
@@ -198,6 +199,8 @@ type
     FButtonFiles: TArray<string>;
     { the largest side of a picture in it }
     FButtonSize: Integer;
+    { the menu being read has an image list of its own; an item of it has a picture in the form's }
+    FMenuHasImages, FMenuHasShapes: Boolean;
     procedure Note(AGrade: TMigrateGrade; ALine: Integer; const ASubject, AText: string);
     function SchemaOf(const AClass: string; out AName: string): TJsonObject;
     function PropertyOf(ASchema: TJsonObject; const AName: string): TJsonObject;
@@ -222,6 +225,9 @@ type
     function ShapeFile(const APicture: TPointPicture): string;
     function UsesGlyph(const AName: string): Boolean;
     procedure ShapeGlyph(AObject: TDfmObject; ASchema: TJsonObject);
+    { the place of a small picture in that image list, put there when it is new; -1: it is none, or too large.
+      ASide: its larger side }
+    function ShapeIndex(const AData: TBytes; AStates: Integer; out ASide: Integer): Integer;
     function ImagesOf(AObject: TDfmObject): TArray<string>;
     procedure WriteImages(const AFiles: TArray<string>; AIndent: Integer);
     procedure WriteUnknown(AObject: TDfmObject; AIndent: Integer);
@@ -329,7 +335,7 @@ const
   DefaultFonts: array[0..8] of string = ('Tahoma', 'MS Sans Serif', 'MS Shell Dlg', 'MS Shell Dlg 2', 'Segoe UI', 'Malgun Gothic',
     '맑은 고딕', '굴림', 'Gulim');
   { a menu item's properties the platform's has by the same name }
-  ItemProperties: array[0..10] of string = ('Action', 'Caption', 'Checked', 'Default', 'Enabled', 'GroupIndex', 'Hint', 'RadioItem',
+  ItemProperties: array[0..11] of string = ('Action', 'Caption', 'Checked', 'Default', 'Enabled', 'GroupIndex', 'Hint', 'ImageIndex', 'RadioItem',
     'Tag', 'Visible', 'OnClick');
 
 function IsIn(const AText: string; const AList: array of string): Boolean;
@@ -979,6 +985,17 @@ begin
   end;
 end;
 
+{ a component of Delphi's palette }
+function TMigrateRules.IsOfPalette(const AClass: string): Boolean;
+begin
+  var Palette := FRules.O['palette'];
+  for var I := 0 to Palette.Count - 1 do
+    for var J := 0 to Palette.A[Palette.Names[I]].Count - 1 do
+      if SameText(Palette.A[Palette.Names[I]].S[J], AClass) then
+        Exit(True);
+  Result := False;
+end;
+
 function TMigrateRules.Find(const AClass: string): TCounterpart;
 begin
   Result := Default(TCounterpart);
@@ -1021,7 +1038,10 @@ begin
     end;
     var Name: string;
     var Schema := SchemaOf(Current, Name);
-    if Assigned(Schema) and Schema.B['component'] then
+    { a library's class that has the name of one here is not that one (TeeChart's TChart), unless it only adds to it. One of
+      Delphi's own names, declared again in some unit, is meant there alone }
+    var IsOther := (Declared <> '') and (Key = '') and not IsOfPalette(Current) and not SameText(Declared, Current) and not Declared.EndsWith('.' + Current, True);
+    if Assigned(Schema) and Schema.B['component'] and not IsOther then
     begin
       Result.Schema := Schema;
       { a class of the project keeps its name: its unit declares it }
@@ -1687,7 +1707,10 @@ begin
   Result := TDfmValue.Create(dvItem);
   FComponent := AItem.Name;
   for var Item in AItem.Properties do
-    if IsIn(Item.Name, ItemProperties) then
+    { without a list of the menu's the number says nothing }
+    if SameText(Item.Name, 'ImageIndex') and not FMenuHasImages then
+      Inc(Dropped)
+    else if IsIn(Item.Name, ItemProperties) then
     begin
       Result.Properties.Add(TDfmProperty.Create(Item.Name, TDfmValue.Create(Item.Value.Kind, Item.Value.Text), Item.Line));
       Inc(Carried);
@@ -1699,6 +1722,25 @@ begin
         Result.Properties.Add(TDfmProperty.Create('Shortcut', TDfmValue.Create(dvText, Text), Item.Line))
       else if Item.Value.Text <> '0' then
         Note(mgTodo, Item.Line, 'TMenuItem.ShortCut', 'a key with no name: ' + Item.Value.Text);
+    end
+    { a picture of its own, in the form's image list as a button's is; an item with a number in the menu's list shows that }
+    else if SameText(Item.Name, 'Bitmap.Data') and (Item.Value.Kind = dvBinary) then
+    begin
+      var Side: Integer;
+      if FMenuHasImages and (AItem.Number('ImageIndex', -1) >= 0) then
+        Inc(Dropped)
+      else
+      begin
+        var Index := if FMenuHasImages then -1 else ShapeIndex(Item.Value.Data, 1, Side);
+        if Index >= 0 then
+        begin
+          FMenuHasShapes := True;
+          Result.Properties.Add(TDfmProperty.Create('ImageIndex', TDfmValue.Create(dvNumber, IntToStr(Index)), Item.Line));
+          Inc(Carried);
+        end
+        else
+          Note(mgTodo, Item.Line, 'TMenuItem.Bitmap', 'the picture of an item: IconName, or ImageIndex in the Images of its menu');
+      end;
     end
     { letters to press that a menu here never makes up }
     else if not IsIn(Item.Name, ['AutoHotkeys', 'AutoLineReduction']) then
@@ -1725,12 +1767,15 @@ begin
   for var Child in AParent.Children do
     if (Child.Kind = doObject) and (FResolver.Descends(Child.TypeName, 'TPopupMenu') or FResolver.Descends(Child.TypeName, 'TMainMenu') or SameText(Child.TypeName, 'TPopupActionBar')) then
     begin
+      var Images := Child.Find('Images');
+      FMenuHasImages := Assigned(Images) and (Images.Kind = dvName) and (FComponents.IndexOf(Images.Text) >= 0);
+      FMenuHasShapes := False;
       var Items := TDfmValue.Create(dvCollection);
       for var Item in Child.Children do
         Items.Items.Add(MenuItem(Item));
       Child.Children.Clear;
       for var I := Child.Properties.Count - 1 downto 0 do
-        if not SameText(Child.Properties[I].Name, 'OnPopup') then
+        if not SameText(Child.Properties[I].Name, 'OnPopup') and not (FMenuHasImages and SameText(Child.Properties[I].Name, 'Images')) then
         begin
           FComponent := Child.Name;
           if not IsIn(Child.Properties[I].Name, ['Left', 'Top', 'AutoHotkeys', 'AutoLineReduction', 'MenuAnimation', 'TrackButton', 'OwnerDraw', 'AutoPopup', 'ParentBiDiMode']) then
@@ -1745,6 +1790,8 @@ begin
         Child.Properties.Insert(0, TDfmProperty.Create('Align', TDfmValue.Create(dvName, 'alTop'), Child.Line));
         Note(mgCheck, Child.Line, 'TMainMenu', 'a TMenuBar, a control at the top: the form''s height includes it');
       end;
+      if FMenuHasShapes then
+        Child.Properties.Add(TDfmProperty.Create('Images', TDfmValue.Create(dvName, FButtonList), Child.Line));
       if Items.Items.Count > 0 then
         Child.Properties.Add(TDfmProperty.Create('Items', Items, Child.Line))
       else
@@ -1880,8 +1927,8 @@ begin
       Continue;
     end;
 
-    { where a picture stands beside no caption }
-    if SameText(Name, 'Layout') and FResolver.Descends(DelphiClass, 'TSpeedButton') and (PropertyOf(ASchema, 'Layout') = nil) and
+    { a picture under a caption there is not }
+    if SameText(Name, 'Layout') and Item.Value.IsWord('blGlyphBottom') and FResolver.Descends(DelphiClass, 'TSpeedButton') and (PropertyOf(ASchema, 'Layout') = nil) and
       ((AObject.Find('Caption') = nil) or (AObject.Find('Caption').Text = '')) then
     begin
       Inc(Dropped);
@@ -2361,11 +2408,32 @@ begin
   end;
 end;
 
-{ the picture of a button, in the form's image list }
-procedure TFormMigration.ShapeGlyph(AObject: TDfmObject; ASchema: TJsonObject);
+function TFormMigration.ShapeIndex(const AData: TBytes; AStates: Integer; out ASide: Integer): Integer;
 const
   { larger than an icon: it stays a picture }
   LargestIcon = 64;
+begin
+  Result := -1;
+  ASide := 0;
+  var Extension: string;
+  var Data := PictureIn(AData, Extension);
+  var Picture: TPointPicture;
+  if (Extension <> 'bmp') or not PointsOf(Data, AStates, Picture) or (Max(Picture.Width, Picture.Height) > LargestIcon) then
+    Exit;
+  var FileName := ShapeFile(Picture);
+  if FileName = '' then
+    Exit;
+  Result := 0;
+  while (Result < Length(FButtonFiles)) and (FButtonFiles[Result] <> FileName) do
+    Inc(Result);
+  if Result = Length(FButtonFiles) then
+    FButtonFiles := FButtonFiles + [FileName];
+  ASide := Max(Picture.Width, Picture.Height);
+  FButtonSize := Max(FButtonSize, ASide);
+end;
+
+{ the picture of a button, in the form's image list }
+procedure TFormMigration.ShapeGlyph(AObject: TDfmObject; ASchema: TJsonObject);
 begin
   var Entry := PropertyOf(ASchema, 'Glyph');
   if FIsOnlyLike or Assigned(FAdapter) or (Entry = nil) or (PropertyOf(ASchema, 'Images') = nil) or (PropertyOf(ASchema, 'ImageIndex') = nil) or
@@ -2377,24 +2445,11 @@ begin
       At := I;
   if (At < 0) or UsesGlyph(AObject.Name) then
     Exit;
-  var Extension: string;
-  var Data := PictureIn(AObject.Properties[At].Value.Data, Extension);
-  var Picture: TPointPicture;
   var Glyphs := AObject.Find('NumGlyphs');
-  if (Extension <> 'bmp') or not PointsOf(Data, if Assigned(Glyphs) then StrToIntDef(Glyphs.Text, 1) else 1, Picture) or
-    (Max(Picture.Width, Picture.Height) > LargestIcon) then
+  var Side: Integer;
+  var Index := ShapeIndex(AObject.Properties[At].Value.Data, if Assigned(Glyphs) then StrToIntDef(Glyphs.Text, 1) else 1, Side);
+  if Index < 0 then
     Exit;
-  var FileName := ShapeFile(Picture);
-  if FileName = '' then
-    Exit;
-
-  var Index := 0;
-  while (Index < Length(FButtonFiles)) and (FButtonFiles[Index] <> FileName) do
-    Inc(Index);
-  if Index = Length(FButtonFiles) then
-    FButtonFiles := FButtonFiles + [FileName];
-  var Side := Max(Picture.Width, Picture.Height);
-  FButtonSize := Max(FButtonSize, Side);
   var Line := AObject.Properties[At].Line;
   AObject.Properties.Delete(At);
   AObject.Properties.Insert(At, TDfmProperty.Create('ImageIndex', TDfmValue.Create(dvNumber, IntToStr(Index)), Line));
@@ -2616,10 +2671,10 @@ begin
   GatherNames(ARoot, FComponents);
   if Assigned(Facts) then
     GatherFacts(ARoot, Facts);
-  ReadMenus(ARoot);
   FButtonList := ARoot.Name + 'Glyphs';
   while FComponents.IndexOf(FButtonList) >= 0 do
     FButtonList := FButtonList + '_';
+  ReadMenus(ARoot);
   FComponent := ARoot.Name;
   FLines.Add('format 1');
   FLines.Add('');
@@ -2657,7 +2712,7 @@ begin
       Facts.Fields.AddOrSetValue(LowerCase(FButtonList), 'TImageList');
       Facts.Added.Add(FButtonList + ': TImageList;');
     end;
-    Note(mgCheck, ARoot.Line, 'Glyph', 'the pictures of the buttons, made into shapes: look at them, and at code of another unit that uses a Glyph');
+    Note(mgCheck, ARoot.Line, 'Glyph', 'the pictures of the buttons and menu items, made into shapes: look at them, and at code of another unit that uses a Glyph');
   end;
   FLines.Add('}');
 

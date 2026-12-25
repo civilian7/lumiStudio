@@ -1,6 +1,7 @@
 format 1
 
 form OrderForm: TOrderForm {
+  BorderIcons = [biSystemMenu]
   Caption = "주문 입력"
   Height = 300
   Width = 420

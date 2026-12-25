@@ -269,7 +269,7 @@ if '--accept' in sys.argv:
 check(made == expected.read_text('utf-8'), 'text .dfm: the expected form')
 check(code == 3 and result['ok'], 'something left to a person: exit code 3', code)
 check(result['migrate']['loadable'] == 1, 'the result loads in the designer', result['migrate']['notes'])
-check(subjects(result, 'todo') == {'TForm.BorderIcons', 'TThirdPartyBox'}, 'told: to do', subjects(result, 'todo'))
+check(subjects(result, 'todo') == {'TThirdPartyBox'}, 'told: to do', subjects(result, 'todo'))
 check(subjects(result, 'check') == {'TMainMenu', 'TMenuItem', 'TPageControl.OnChange'}, 'told: to check', subjects(result, 'check'))
 notes = {note['subject']: note for note in result['migrate']['notes']}
 lines = (SAMPLES / 'Order.dfm').read_text('utf-8').splitlines()
@@ -302,7 +302,7 @@ check('Caption = "주문"' in (WORK / 'scaled-out' / 'Korean.form').read_text('u
 # 5. a project's own rules
 code, result = own_run.result()
 check('  Extra: TPanel {' in (WORK / 'own-out' / 'Order.form').read_text('utf-8') and
-      subjects(result, 'todo') == {'TForm.BorderIcons'}, '--rules: a component of their own', subjects(result, 'todo'))
+      subjects(result, 'todo') == set(), '--rules: a component of their own', subjects(result, 'todo'))
 
 # 6. components of others: with their source, without it, and the project's table
 code, result = third_run.result()
@@ -626,8 +626,9 @@ def shapes_checks():
     code, result = lumi('migrate', source('shapes', {
         'Shapes.dpr': "program Shapes; uses Forms, Main in 'Main.pas' {MainForm}; begin Application.Initialize; Application.CreateForm(TMainForm, MainForm); MainForm.Go; end.",
         'Main.dfm': form('MainForm', '  object Press: TBitBtn\n' + place.format(0) + "    Caption = 'Go'\n    Layout = blGlyphTop\n" + glyph + '  end\n  object Fast: TSpeedButton\n' + place.format(100) + glyph +
-                         '  end\n  object Kept: TBitBtn\n' + place.format(200) + glyph + '  end\n  object Sheet: TImageList\n    Left = 8\n    Top = 80\n    Bitmap = {' + squares.hex().upper() + '}\n  end\n'),
-        'Main.pas': 'unit Main; interface uses Windows, Classes, SysUtils, Graphics, Controls, Buttons, ImgList, Forms; type TMainForm = class(TForm) Press: TBitBtn; Fast: TSpeedButton; Kept: TBitBtn; Sheet: TImageList; public procedure Go; end;\n'
+                         '    Layout = blGlyphRight\n  end\n  object Kept: TBitBtn\n' + place.format(200) + glyph + '  end\n  object Menu: TPopupMenu\n    object Paint: TMenuItem\n      Caption = \'Paint\'\n      ImageIndex = 7\n' + glyph.replace('Glyph.', 'Bitmap.') + '    end\n  end\n'
+                         '  object Listed: TPopupMenu\n    Images = Sheet\n    object Third: TMenuItem\n      Caption = \'Third\'\n      ImageIndex = 2\n' + glyph.replace('Glyph.', 'Bitmap.') + '    end\n  end\n  object Sheet: TImageList\n    Left = 8\n    Top = 80\n    Bitmap = {' + squares.hex().upper() + '}\n  end\n'),
+        'Main.pas': 'unit Main; interface uses Windows, Classes, SysUtils, Graphics, Controls, Buttons, ImgList, Menus, Forms; type TMainForm = class(TForm) Press: TBitBtn; Fast: TSpeedButton; Kept: TBitBtn; Menu, Listed: TPopupMenu; Sheet: TImageList; public procedure Go; end;\n'
                     'var MainForm: TMainForm; implementation {$R *.dfm}\n'
                     'function Points(Control: TControl; Shot: TBitmap; Color: TColor): Integer; var X, Y: Integer; begin Result := 0;\n'
                     'for Y := 0 to Control.Height - 1 do for X := 0 to Control.Width - 1 do if Shot.Canvas.Pixels[Control.Left + X, Control.Top + Y] = Color then Inc(Result); end;\n'
@@ -637,10 +638,11 @@ def shapes_checks():
                     'Shot.SaveToFile(ParamStr(1) + \'.bmp\'); Said.SaveToFile(ParamStr(1)); Said.Free; Shot.Free; end; end.'}), '--adapters', f'--out={WORK / "shapes-out"}')
     written = (WORK / 'shapes-out/Main.form').read_text('utf-8-sig') if code == 0 else ''
     drawings = sorted(path.name for path in (WORK / 'shapes-out').glob('*.svg')) if code == 0 else []
-    texts = [re.findall(r'file\("([^"]*)"\)|(\{)', part) for part in re.findall(r'Items = \[(.*?)\n    \]', written, re.S)]
+    texts = [re.findall(r'file\("([^"]*)"\)|(\{)', part) for part in re.findall(r'Items = \[(.*?)\n    \]', written[written.find('  Sheet: TImageList'):], re.S)]
     check(code == 0 and not result['migrate'].get('todo') and len(drawings) == 2 and [len([1 for item in part if item[1]]) for part in texts] == [3, 1] and
           [item[0] for item in texts[0]] == ['', drawings[0], '', '', drawings[1]] and texts[1][1][0] == drawings[0] and 'MainFormGlyphs: TImageList {' in written and
-          written.count('Images = MainFormGlyphs') == 2 and 'Glyph = file("Main.Kept.Glyph.bmp")' in written,
+          written.count('Images = MainFormGlyphs') == 3 and written.count('ImageIndex = 0') == 3 and 'Images = Sheet' in written and 'ImageIndex = 2' in written and
+          'ImageIndex = 7' not in written and 'IconPosition = ipRight' in written and 'Glyph = file("Main.Kept.Glyph.bmp")' in written,
           'small pictures as shapes: one file for the same picture, an empty one keeps its number', (drawings, texts, written, result))
     check(code == 0 and 'fill="#FF0000"' in (WORK / 'shapes-out' / drawings[0]).read_text('utf-8') and (WORK / 'shapes-out' / drawings[0]).read_text('utf-8').count('<path') == 1,
           'small pictures as shapes: what is clear is not drawn', drawings)
@@ -812,7 +814,7 @@ def words_checks():
 
 # a library's control that is only named like one of ours, with the member itself
 vendor_pages = source('named-lib', {
-    'VendorTabs.pas': 'unit VendorTabs; interface uses Classes, Controls; type TVendorTabs = class(TCustomControl) private FAt: Integer; public property ActivePageIndex: Integer read FAt write FAt; end; '
+    'VendorTabs.pas': 'unit VendorTabs; interface uses Classes, Controls; type TButton = class(TCustomControl) end; TVendorTabs = class(TCustomControl) private FAt: Integer; public property ActivePageIndex: Integer read FAt write FAt; end; '
                       'TVendorAlign = (vaNear, vaFar); TVendorPageControl = class(TVendorTabs) private FHot: Boolean; FAlign: TVendorAlign; published property HotTrack: Boolean read FHot write FHot; '
                       'property TabPosition: TVendorAlign read FAlign write FAlign; end; implementation end.',
     'VendorPages.pas': 'unit VendorPages; interface uses Classes, Controls; type TQRVendorLabel = class(TCustomControl) private FAuto: Boolean; published property Auto: Boolean read FAuto write FAuto; end; implementation end.'})
@@ -823,17 +825,65 @@ def named_like_checks():
     code, result = lumi('migrate', source('named-like', {
         'Like.dpr': "program Like; uses Forms, Main in 'Main.pas' {MainForm}; begin Application.Initialize; Application.CreateForm(TMainForm, MainForm); end.",
         'Main.dfm': form('MainForm', '  object Pages: TVendorPageControl\n    Left = 1\n    Top = 2\n    Width = 30\n    Height = 40\n    AlignWithMargins = True\n    Margins.Left = 7\n    ShowHint = True\n    HotTrack = True\n    TabPosition = vaFar\n  end\n'
-                         '  object Title: TQRVendorLabel\n    Left = 1\n    Top = 50\n    Width = 30\n    Height = 40\n    Size.Values = (\n      1.5\n      2.5)\n    Auto = True\n    FontSize = 10\n  end\n'
+                         '  object Press: TButton\n    Left = 1\n    Top = 90\n    Width = 30\n    Height = 20\n    Caption = \'Go\'\n    Default = True\n    WordWrap = True\n    ElevationRequired = True\n  end\n  object Title: TQRVendorLabel\n    Left = 1\n    Top = 50\n    Width = 30\n    Height = 40\n    Size.Values = (\n      1.5\n      2.5)\n    Auto = True\n    FontSize = 10\n  end\n'
                          '  object Edge: TShape\n    Left = 90\n    Top = 50\n    Width = 30\n    Height = 30\n    Pen.Style = psInsideFrame\n  end\n  object Dots: TShape\n    Left = 50\n    Top = 50\n    Width = 30\n    Height = 1\n    Pen.Style = psDot\n  end\n').replace('  object Pages', '  TransparentColorValue = clGreen\n  object Pages', 1),
-        'Main.pas': 'unit Main; interface uses Classes, Controls, Forms, Graphics, ExtCtrls, VendorTabs, VendorPages; type TMainForm = class(TForm) Pages: TVendorPageControl; Title: TQRVendorLabel; Dots, Edge: TShape; public procedure Go; end; var MainForm: TMainForm; implementation {$R *.dfm}\n'
+        'Main.pas': 'unit Main; interface uses Classes, Controls, Forms, Graphics, StdCtrls, ExtCtrls, VendorTabs, VendorPages; type TMainForm = class(TForm) Pages: TVendorPageControl; Title: TQRVendorLabel; Press: StdCtrls.TButton; Dots, Edge: TShape; public procedure Go; end; var MainForm: TMainForm; implementation {$R *.dfm}\n'
                     'procedure TMainForm.Go; begin Pages.ActivePageIndex := 1; Pages.Top := Pages.Left + 3; Dots.Pen.Style := psDash; end; end.'}), f'--lib={vendor_pages}', '--adapters', f'--out={WORK / "named-like-out"}')
     text = (WORK / 'named-like-out/Main.pas').read_text('utf-8-sig')
-    check(code == 0 and 'Pages.ActivePageIndex := 1' in text, 'a member the library declares itself stays', text)
+    check(code == 3 and 'Pages.ActivePageIndex := 1' in text, 'a member the library declares itself stays', text)
     written = (WORK / 'named-like-out/Main.form').read_text('utf-8-sig')
-    check(not result['migrate'].get('todo') and 'Pages.Top := Pages.Left + 3' in text and 'Dots.LineStyle := slsDash' in text and 'LineStyle = slsDot' in written and
+    check(subjects(result, 'todo') == {'TButton.ElevationRequired'} and 'WordWrap = true' in written and 'Pages.Top := Pages.Left + 3' in text and 'Dots.LineStyle := slsDash' in text and 'LineStyle = slsDot' in written and
           'TabPosition = vaFar' in written and 'Margins.Left = 7' in written and 'ShowHint = true' in written and 'Auto = true' in written and 'Size' not in written, 'what a component says twice goes, its place and its own values stay', (result, text, written))
     code, result = lumi('build', WORK / 'named-like-out')
     check(code == 0, 'a member the library declares itself: the project builds', result['diagnostics'])
+
+
+# a library without a source: Delphi writes down what it declares (interfaces, made by it from the sources in library), stand-ins
+# of that; the values a form leaves out, a part of a control, a class with the name of one here
+ASKED = SAMPLES / 'asked'
+
+
+@side_by_side
+def asked_checks():
+    code, result = lumi('migrate', ASKED / 'app', f'--ask-delphi={WORK / "asked"}')
+    program = (WORK / 'asked/AskDelphi.dpr').read_text('utf-8-sig')
+    check(code == 0 and result['migrate']['asked'] == 2 and '  VendorBase,\n  VendorBox,\n  System.SysUtils' in program and '{DELPHI}' not in program and
+          'idhttp' in program.lower(), 'asking Delphi: about the units without a source', (result, program[:1500]))
+    check(lumi('migrate', ASKED / 'app', f'--ask-delphi={WORK / "asked"}')[0] == 1, 'asking Delphi: never into a folder in use')
+    code, result = lumi('migrate', ASKED / 'app', f'--lib={ASKED / "library"}', f'--ask-delphi={WORK / "asked-none"}')
+    check(code == 0 and result['migrate']['asked'] == 0 and not (WORK / 'asked-none').exists(), 'asking Delphi: nothing, with the sources there', result)
+    code, result = lumi('migrate', ASKED / 'app', f'--lib={ASKED / "interfaces"}', '--adapters', f'--out={WORK / "asked-out"}')
+    told = result['migrate']
+    check(told['standIns'] == 2 and told['loadable'] == 1 and subjects(result, 'todo') == {'VendorBase', 'VendorBox'}, 'without a source: stand-ins of what Delphi said', told)
+    code, result = lumi('build', WORK / 'asked-out')
+    check(code == 0, 'without a source: the project builds', result['diagnostics'])
+    if code == 0:
+        said = WORK / 'asked.txt'
+        subprocess.run([next((WORK / 'asked-out').rglob('Shop.exe')), said], timeout=30)
+        check(said.is_file() and said.read_text('utf-8-sig').split() == 'ask! 12 7 0 False 12.5 1 TPanel 12 True 9 thin'.split(),
+              'without a source: its values, those the form leaves out as well', said.read_text('utf-8-sig') if said.is_file() else 'nothing said')
+
+
+@side_by_side
+def ask_program_checks():
+    """the program itself, where there is a Delphi"""
+    studios = sorted(Path('C:/Program Files (x86)/Embarcadero/Studio').glob('*/bin/dcc64.exe'))
+    if not studios:
+        print('[--] asking Delphi: no Delphi on this PC')
+        return
+    units = studios[-1].parents[1] / 'lib/win64/release'
+    place = WORK / 'delphi'
+    (place / 'dcu').mkdir(parents=True)
+    code, result = lumi('migrate', ASKED / 'app', f'--ask-delphi={place / "ask"}')
+    compiler = [studios[-1], '-Q', '-NSSystem;Vcl;Winapi']
+    made = subprocess.run([*compiler, f'-U{units}', f'-NU{place / "dcu"}', 'VendorBase.pas', 'VendorBox.pas'], cwd=ASKED / 'library', capture_output=True, timeout=100)
+    made = subprocess.run([*compiler, f'-U{units};{place / "dcu"}', f'-NU{place}', f'-E{place}', place / 'ask/AskDelphi.dpr'], cwd=place, capture_output=True, timeout=100)
+    check(made.returncode == 0, 'asking Delphi: the program compiles', made.stdout)
+    if made.returncode == 0:
+        subprocess.run([place / 'AskDelphi.exe', ASKED / 'interfaces' if ('--accept' in sys.argv) else place / 'interfaces'], timeout=60)
+        wrong = [item.name for item in (ASKED / 'interfaces').glob('*.pas') if not ('--accept' in sys.argv) and
+                 (place / 'interfaces' / item.name).read_text('utf-8-sig') != item.read_text('utf-8-sig')]
+        check(not wrong and (('--accept' in sys.argv) or len(list((place / 'interfaces').iterdir())) == 2), 'asking Delphi: what the units declare, and no other', wrong)
 
 
 # 9. a library with its source: what compiles comes along, of the rest the declarations; what nobody uses stays
