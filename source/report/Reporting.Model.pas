@@ -498,14 +498,21 @@ type
     FText: string;
     FSymbology: string;
     FShowText: Boolean;
+    FSignedFields: TStrings;
+    procedure SetSignedFields(AValue: TStrings);
   public
     constructor Create; override;
+    destructor Destroy; override;
     class function TypeName: string; override;
   published
+    { with SignedFields: a web address before the signed values, or nothing }
     property Text: string read FText write FText;
     { code128, ean13, qrcode ...: the platform's barcode names, lower case (TBarcodeSymbology without bcs) }
     property Symbology: string read FSymbology write FSymbology;
     property ShowText: Boolean read FShowText write FShowText default True;
+    { a line for each value the code carries signed (Reporting.Signature): "name=text with [expressions]". For a code of
+      two dimensions; the application gives the key (SigningKey) }
+    property SignedFields: TStrings read FSignedFields write SetSignedFields;
   end;
 
   TReportCheckItem = class(TReportItem)
@@ -1086,8 +1093,10 @@ uses
   System.TypInfo,
   System.Variants,
   System.Math,
+  System.StrUtils,
   System.IOUtils,
   System.DateUtils,
+  Reporting.Signature,
   Reporting.Xml,
   Reporting.Html,
   Reporting.Expressions;
@@ -1129,6 +1138,7 @@ resourcestring
   SReportFormNoSource = 'form 에 source 가 없습니다';
   SReportFormNotRead = '템플릿을 읽지 못했습니다: %s (%s)';
   SReportFormNoBand = '템플릿 %s 에 없는 밴드입니다: %s';
+  SReportBadSignedField = '"이름=값" 모양이 아니거나 이름이 겹칩니다: %s';
   SReportFormBadValue = '"이름=식" 모양이 아닙니다: %s';
   SReportParamNoChoices = 'choice 매개변수에 choices 나 table 과 valueField 가 있어야 합니다';
 
@@ -1942,6 +1952,18 @@ begin
   FSymbology := 'code128';
   FShowText := True;
   FHeight := 15;
+  FSignedFields := TStringList.Create;
+end;
+
+destructor TReportBarcodeItem.Destroy;
+begin
+  FSignedFields.Free;
+  inherited;
+end;
+
+procedure TReportBarcodeItem.SetSignedFields(AValue: TStrings);
+begin
+  FSignedFields.Assign(AValue);
 end;
 
 class function TReportBarcodeItem.TypeName: string;
@@ -3419,6 +3441,20 @@ procedure TReportDocument.CheckBands(ABands: TObjectList<TReportBand>; const APl
       CheckColor(AChart.Colors[I], SysUtils.Format('%s.colors[%d]', [APlaceOf, I]));
   end;
 
+  procedure CheckSigned(AFields: TStrings; const APlaceOf: string);
+  begin
+    var Taken: TArray<string> := nil;
+    for var Line in AFields do
+    begin
+      var FieldName, FieldText: string;
+      if not TReportSignature.SplitField(Line, FieldName, FieldText) or (IndexStr(FieldName, Taken) >= 0) then
+        AIssues.Report(APlaceOf, SRes(@SReportBadSignedField, [Line]))
+      else
+        CheckText(FieldText, APlaceOf);
+      Taken := Taken + [FieldName];
+    end;
+  end;
+
   procedure CheckConditions(AConditions: TStrings; const APlaceOf: string);
   begin
     for var I := 0 to AConditions.Count - 1 do
@@ -3547,7 +3583,10 @@ begin
           AIssues.Report(ItemPlace + '.over', SRes(@SReportNoOver, [Stamp.Over]));
       end
       else if Item is TReportBarcodeItem then
-        CheckText(TReportBarcodeItem(Item).Text, ItemPlace + '.text')
+      begin
+        CheckText(TReportBarcodeItem(Item).Text, ItemPlace + '.text');
+        CheckSigned(TReportBarcodeItem(Item).SignedFields, ItemPlace + '.signedFields');
+      end
       else if Item is TReportImageItem then
         CheckExpression(TReportImageItem(Item).Value, ItemPlace + '.value')
       else if Item is TReportCheckItem then
@@ -3902,7 +3941,7 @@ end;
 {$ENDREGION}
 
 var
-  ReportingModelResStrings: array[0..35] of TResStringItem;
+  ReportingModelResStrings: array[0..36] of TResStringItem;
 
 initialization
   ReportingModelResStrings[0].Res := @SReportUnknownProperty; ReportingModelResStrings[0].Name := 'SReportUnknownProperty';
@@ -3941,6 +3980,7 @@ initialization
   ReportingModelResStrings[33].Res := @SReportNoParameter; ReportingModelResStrings[33].Name := 'SReportNoParameter';
   ReportingModelResStrings[34].Res := @SReportNoSources; ReportingModelResStrings[34].Name := 'SReportNoSources';
   ReportingModelResStrings[35].Res := @SReportNoOver; ReportingModelResStrings[35].Name := 'SReportNoOver';
+  ReportingModelResStrings[36].Res := @SReportBadSignedField; ReportingModelResStrings[36].Name := 'SReportBadSignedField';
   RegisterLangStrings('Reporting.Model', ReportingModelResStrings);
 
 finalization
