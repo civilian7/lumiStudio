@@ -1913,8 +1913,17 @@ begin
     end;
 
     { 주의: 대화상자의 FilterIndex 는 1부터다 — 배열의 순서와 맞추려면 하나 뺀다. }
-    Result := TPrintExport.Execute(LFilters[EnsureRange(LDlg.FilterIndex - 1, 0, High(LFilters))], ADoc, AOptions,
-      LDlg.FileName, CExportDpi);
+    var LChosen := TPrintExport.Filter(LFilters[EnsureRange(LDlg.FilterIndex - 1, 0, High(LFilters))]);
+    var LAsking: IPrintExportAskFilter;
+    if Supports(LChosen, IPrintExportAskFilter, LAsking) then
+    begin
+      LChosen := LAsking.Ask(AOwner);
+      if not Assigned(LChosen) then
+      begin
+        Exit;
+      end;
+    end;
+    Result := TPrintExport.Execute(LChosen, ADoc, AOptions, LDlg.FileName, CExportDpi);
 
     if Result = 0 then
     begin

@@ -14,6 +14,9 @@
     FPixelsPerInch: Integer;
     { a WM_MOUSEWHEEL handler has asked DoMouseWheel for the wheel MouseWheel is delivering: not asked again }
     FWheelAsked: Boolean;
+    { the key flags of the wheel message being delivered (WheelTurned): what MouseWheel tells the control }
+    FWheelKeys: Word;
+    FWheelKeysKnown: Boolean;
   private
     { VCL's: what is left of the wheel's turning after the whole notches OnMouseWheelDown / Up were told of }
     FWheelAccumulator: Integer;
@@ -182,6 +185,7 @@
     procedure MouseEnter; override;
     procedure MouseLeave; override;
     procedure MouseWheel(ADelta: Integer); override;
+    procedure WheelTurned(ADelta: Integer; AKeys: Word); override;
     procedure DoubleClick(X, Y: Single); override;
     procedure KeyChar(AChar: WideChar); override;
     procedure FocusChanged(AFocused: Boolean); override;
@@ -702,23 +706,48 @@ begin
     FOnMouseLeave(Self);
 end;
 
+procedure CONTROL_SURFACE_CLASS.WheelTurned(ADelta: Integer; AKeys: Word);
+begin
+  var KeysBefore := FWheelKeys;
+  var KnownBefore := FWheelKeysKnown;
+  FWheelKeys := AKeys;
+  FWheelKeysKnown := True;
+  try
+    inherited WheelTurned(ADelta, AKeys);
+  finally
+    FWheelKeys := KeysBefore;
+    FWheelKeysKnown := KnownBefore;
+  end;
+end;
+
 procedure CONTROL_SURFACE_CLASS.MouseWheel(ADelta: Integer);
 var
-  Shift: TShiftState;
+  Keys: Word;
   Pos: TPoint;
 begin
-  Shift := [];
-  if GetKeyState(VK_SHIFT) < 0 then Include(Shift, ssShift);
-  if GetKeyState(VK_CONTROL) < 0 then Include(Shift, ssCtrl);
+  { the keys the wheel was turned with are the message's (VCL: KeysToShiftState(Message.Keys)); a wheel that came
+    without a message has the keyboard's and the buttons' state now }
+  if FWheelKeysKnown then
+    Keys := FWheelKeys
+  else
+  begin
+    Keys := 0;
+    if GetKeyState(VK_SHIFT) < 0 then Keys := Keys or MK_SHIFT;
+    if GetKeyState(VK_CONTROL) < 0 then Keys := Keys or MK_CONTROL;
+    if GetKeyState(VK_LBUTTON) < 0 then Keys := Keys or MK_LBUTTON;
+    if GetKeyState(VK_RBUTTON) < 0 then Keys := Keys or MK_RBUTTON;
+    if GetKeyState(VK_MBUTTON) < 0 then Keys := Keys or MK_MBUTTON;
+  end;
   GetCursorPos(Pos);
-  { a WM_MOUSEWHEEL handler (SC's) comes first, as for a VCL window }
+  { a WM_MOUSEWHEEL handler (SC's) comes first, as for a VCL window: it reads the keys in the low word, as it would
+    Windows' own message }
   FWheelAsked := False;
-  var Handled := Perform(WM_MOUSEWHEEL, WPARAM(Cardinal(Word(SmallInt(ADelta))) shl 16),
+  var Handled := Perform(WM_MOUSEWHEEL, WPARAM(Cardinal(Keys) or (Cardinal(Word(SmallInt(ADelta))) shl 16)),
     LPARAM(MakeLong(Word(Pos.X), Word(Pos.Y)))) <> 0;
   { a handler that asked DoMouseWheel and was told no (TCustomControl's) is not followed by a second asking: the
     events ran twice for one notch }
   if not Handled and not FWheelAsked then
-    DoMouseWheel(Shift, ADelta, Pos);
+    DoMouseWheel(KeysToShiftState(Keys), ADelta, Pos);
 end;
 
 procedure CONTROL_SURFACE_CLASS.DoubleClick(X, Y: Single);

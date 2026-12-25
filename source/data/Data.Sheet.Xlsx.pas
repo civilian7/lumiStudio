@@ -1,0 +1,1006 @@
+unit Data.Sheet.Xlsx;
+
+{ A workbook from an Excel file (.xlsx, .xlsm) and into one: values, formulas, styles, sizes, merged cells, frozen
+  panes, names. What it has besides - charts, pictures, conditional formats, macros - is named in TSheetBook.Losses and
+  is not in the file that is written. }
+
+interface
+
+{$REGION 'uses'}
+uses
+  System.SysUtils,
+  Data.Sheet.Book;
+{$ENDREGION}
+
+procedure LoadXlsx(ABook: TSheetBook; const AFileName: string);
+procedure SaveXlsx(ABook: TSheetBook; const AFileName: string);
+
+implementation
+
+{$REGION 'uses'}
+uses
+  System.Classes,
+  System.Math,
+  System.DateUtils,
+  System.Generics.Collections,
+  System.Zip,
+  Winapi.Windows,
+  Data.Excel.Xlsx.Xml,
+  Data.Excel.Xlsx.Book,
+  Data.Sheet.Types,
+  Data.Sheet.Formats,
+  Data.Sheet.Formulas,
+  Data.Sheet.Calc,
+  Data.Sheet.Functions;
+{$ENDREGION}
+
+const
+  BorderNames: array[TSheetBorderStyle] of string = ('none', 'thin', 'medium', 'thick', 'dashed', 'dotted', 'double', 'hair');
+  SideNames: array[TSheetSide] of string = ('left', 'top', 'right', 'bottom');
+  { as a file has them, and only so }
+  FileSides: array[0..3] of TSheetSide = (sdLeft, sdRight, sdTop, sdBottom);
+  { the first 64 of the old palette, $RRGGBB }
+  Palette: array[0..63] of Integer = (
+    $000000, $FFFFFF, $FF0000, $00FF00, $0000FF, $FFFF00, $FF00FF, $00FFFF, $000000, $FFFFFF, $FF0000, $00FF00, $0000FF,
+    $FFFF00, $FF00FF, $00FFFF, $800000, $008000, $000080, $808000, $800080, $008080, $C0C0C0, $808080, $9999FF, $993366,
+    $FFFFCC, $CCFFFF, $660066, $FF8080, $0066CC, $CCCCFF, $000080, $FF00FF, $FFFF00, $00FFFF, $800080, $800000, $008080,
+    $0000FF, $00CCFF, $CCFFFF, $CCFFCC, $FFFF99, $99CCFF, $FF99CC, $CC99FF, $FFCC99, $3366FF, $33CCCC, $99CC00, $FFCC00,
+    $FF9900, $FF6600, $666699, $969696, $003366, $339966, $003300, $333300, $993300, $993366, $333399, $333333);
+  Main = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+  Relations = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+
+type
+  TXlsxReader = class
+  strict private
+    FBook: TSheetBook;
+    FFile: TXlsxBook;
+    FTheme: TArray<Integer>;
+    FFormats: TDictionary<Integer, string>;
+    { a style of the file is a style of the workbook }
+    FStyles: TArray<Integer>;
+    FLosses: TList<string>;
+    { pixels a letter is wide in the usual font }
+    FDigitWidth: Integer;
+    function ReadColor(AXml: TXmlReader; AUsual: Integer): Integer;
+    procedure ReadTheme;
+    procedure ReadStyles;
+    procedure ReadSheet(ASheet: TSheet; const APart: string);
+    procedure Lose(const AWhat: string);
+    function IsOn(AXml: TXmlReader; const AName: string; AUsual: Boolean): Boolean;
+    function PartOf(const AFrom, AKind: string): string;
+    function KnownFormula(const AText: string): string;
+  public
+    constructor Create(ABook: TSheetBook; const AFileName: string);
+    destructor Destroy; override;
+    procedure Read;
+  end;
+
+  TXlsxWriter = class
+  strict private
+    FBook: TSheetBook;
+    FShared: TDictionary<string, Integer>;
+    FTexts: TList<string>;
+    FTextCount: Integer;
+    function StylesXml: string;
+    function SheetXml(ASheet: TSheet; AAt: Integer): string;
+    function FileFormula(const AText: string): string;
+    function SharedAt(const AText: string): Integer;
+  public
+    constructor Create(ABook: TSheetBook);
+    destructor Destroy; override;
+    procedure Write(const AFileName: string);
+  end;
+
+{ ---- reading ---- }
+
+constructor TXlsxReader.Create(ABook: TSheetBook; const AFileName: string);
+begin
+  inherited Create;
+  FBook := ABook;
+  FFormats := TDictionary<Integer, string>.Create;
+  FLosses := TList<string>.Create;
+  FFile := TXlsxBook.Open(AFileName);
+end;
+
+destructor TXlsxReader.Destroy;
+begin
+  FFile.Free;
+  FLosses.Free;
+  FFormats.Free;
+  inherited Destroy;
+end;
+
+procedure TXlsxReader.Lose(const AWhat: string);
+begin
+  if not FLosses.Contains(AWhat) then
+    FLosses.Add(AWhat);
+end;
+
+function TXlsxReader.IsOn(AXml: TXmlReader; const AName: string; AUsual: Boolean): Boolean;
+begin
+  var Value: string;
+  Result := AUsual;
+  if AXml.TryAttr(AName, Value) then
+    Result := (Value = '1') or SameText(Value, 'true');
+end;
+
+function TXlsxReader.PartOf(const AFrom, AKind: string): string;
+begin
+  Result := '';
+  var Found := autofree FFile.ReadRels(AFrom);
+  for var Item in Found.Values do
+    if Item.Value.EndsWith('/' + AKind) then
+      Exit(Item.Key);
+end;
+
+{ lighter (above 0) or darker }
+{ lighter or darker with the hue and the saturation it had, as Excel does it }
+function Tinted(AColor: Integer; ATint: Double): Integer;
+begin
+  if ATint = 0 then
+    Exit(AColor);
+  var Red := (AColor shr 16 and $FF) / 255;
+  var Green := (AColor shr 8 and $FF) / 255;
+  var Blue := (AColor and $FF) / 255;
+  var Most := Max(Red, Max(Green, Blue));
+  var Least := Min(Red, Min(Green, Blue));
+  var Light := (Most + Least) / 2;
+  var Spread := 1 - Abs(2 * Light - 1);
+  var Wanted := if ATint < 0 then Light * (1 + ATint) else Light * (1 - ATint) + ATint;
+  { how far the parts lie from the middle grows and shrinks with the room there is at that lightness }
+  var Factor := if Spread < 1E-9 then 0.0 else (1 - Abs(2 * Wanted - 1)) / Spread;
+  Result := EnsureRange(Round((Wanted + (Red - Light) * Factor) * 255), 0, 255) shl 16 or
+    EnsureRange(Round((Wanted + (Green - Light) * Factor) * 255), 0, 255) shl 8 or
+    EnsureRange(Round((Wanted + (Blue - Light) * Factor) * 255), 0, 255);
+end;
+
+function TXlsxReader.ReadColor(AXml: TXmlReader; AUsual: Integer): Integer;
+begin
+  Result := AUsual;
+  var Value: string;
+  if AXml.TryAttr('rgb', Value) then
+    Result := StrToIntDef('$' + Copy(Value, Length(Value) - 5, 6), AUsual)
+  else if AXml.TryAttr('theme', Value) then
+  begin
+    var At := StrToIntDef(Value, -1);
+    if (At >= 0) and (At < Length(FTheme)) then
+      Result := FTheme[At];
+  end
+  else if AXml.TryAttr('indexed', Value) then
+  begin
+    var At := StrToIntDef(Value, -1);
+    if (At >= 0) and (At <= 63) then
+      Result := Palette[At];
+  end;
+  var Tint: Double;
+  if (Result <> NoColor) and AXml.TryAttr('tint', Value) and TryPlainNumber(Value, Tint) then
+    Result := Tinted(Result, Tint);
+end;
+
+procedure TXlsxReader.ReadTheme;
+const
+  { in the order a style counts them }
+  Names: array[0..11] of string = ('lt1', 'dk1', 'lt2', 'dk2', 'accent1', 'accent2', 'accent3', 'accent4', 'accent5', 'accent6',
+    'hlink', 'folHlink');
+  Usual: array[0..11] of Integer = ($FFFFFF, $000000, $E7E6E6, $44546A, $4472C4, $ED7D31, $A5A5A5, $FFC000, $5B9BD5, $70AD47,
+    $0563C1, $954F72);
+begin
+  SetLength(FTheme, 12);
+  for var I := 0 to 11 do
+    FTheme[I] := Usual[I];
+  var Data: TBytes;
+  var Part := PartOf(FFile.WorkbookPart, 'theme');
+  if (Part = '') or not FFile.TryReadPart(Part, Data) then
+    Exit;
+  var Xml := autofree TXmlReader.Create(Data);
+  var At := -1;
+  while Xml.Next <> xtEof do
+  begin
+    if Xml.Token = xtEnd then
+    begin
+      if Xml.NameIs('clrScheme') then
+        Break;
+      Continue;
+    end;
+    if Xml.Token <> xtStart then
+      Continue;
+    for var I := 0 to 11 do
+      if Xml.NameIs(Names[I]) then
+        At := I;
+    if At < 0 then
+      Continue;
+    if Xml.NameIs('srgbClr') then
+      FTheme[At] := StrToIntDef('$' + Xml.Attr('val'), FTheme[At])
+    else if Xml.NameIs('sysClr') then
+      FTheme[At] := StrToIntDef('$' + Xml.Attr('lastClr'), FTheme[At]);
+  end;
+end;
+
+procedure TXlsxReader.ReadStyles;
+type
+  TPart = (ptNone, ptFonts, ptFills, ptBorders, ptCells);
+begin
+  FStyles := [0];
+  FDigitWidth := 8;
+  var Data: TBytes;
+  var Name := PartOf(FFile.WorkbookPart, 'styles');
+  if (Name = '') or not FFile.TryReadPart(Name, Data) then
+    Exit;
+  var Fonts: TArray<TSheetStyle> := nil;
+  var Fills: TArray<Integer> := nil;
+  var Borders: TArray<TSheetStyle> := nil;
+  var Xml := autofree TXmlReader.Create(Data);
+  var Part: TPart := ptNone;
+  var Style := TSheetStyle.Standard;
+  var Fill := NoColor;
+  var HasPattern := False;
+  var Side := sdLeft;
+  FStyles := nil;
+  while Xml.Next <> xtEof do
+  begin
+    if Xml.Token = xtEnd then
+    begin
+      if Xml.NameIs('fonts') or Xml.NameIs('fills') or Xml.NameIs('borders') or Xml.NameIs('cellXfs') then
+        Part := ptNone
+      else if (Part = ptFonts) and Xml.NameIs('font') then
+        Fonts := Fonts + [Style]
+      else if (Part = ptFills) and Xml.NameIs('fill') then
+        Fills := Fills + [Fill]
+      else if (Part = ptBorders) and Xml.NameIs('border') then
+        Borders := Borders + [Style]
+      else if (Part = ptCells) and Xml.NameIs('xf') then
+        FStyles := FStyles + [FBook.StyleIndex(Style)];
+      Continue;
+    end;
+    if Xml.Token <> xtStart then
+      Continue;
+    if Xml.NameIs('fonts') then
+      Part := ptFonts
+    else if Xml.NameIs('fills') then
+      Part := ptFills
+    else if Xml.NameIs('borders') then
+      Part := ptBorders
+    else if Xml.NameIs('cellXfs') then
+      Part := ptCells
+    else if Xml.NameIs('dxfs') then
+      Xml.Skip
+    else if Xml.NameIs('numFmt') then
+      FFormats.AddOrSetValue(StrToIntDef(Xml.Attr('numFmtId'), 0), Xml.Attr('formatCode'));
+    case Part of
+      ptFonts:
+        if Xml.NameIs('font') then
+          Style := TSheetStyle.Standard
+        else if Xml.NameIs('name') then
+          Style.FontName := Xml.Attr('val')
+        else if Xml.NameIs('sz') then
+        begin
+          if not TryPlainNumber(Xml.Attr('val'), Style.FontSize) then
+            Style.FontSize := 11;
+        end
+        else if Xml.NameIs('b') then
+          Style.Bold := IsOn(Xml, 'val', True)
+        else if Xml.NameIs('i') then
+          Style.Italic := IsOn(Xml, 'val', True)
+        else if Xml.NameIs('strike') then
+          Style.Strike := IsOn(Xml, 'val', True)
+        else if Xml.NameIs('u') then
+          Style.Underline := Xml.Attr('val') <> 'none'
+        else if Xml.NameIs('color') then
+        begin
+          Style.FontColor := ReadColor(Xml, NoColor);
+          { the text color of the theme is the usual one }
+          if (Xml.Attr('theme') = '1') and (Xml.Attr('tint') = '') then
+            Style.FontColor := NoColor;
+        end;
+      ptFills:
+        if Xml.NameIs('fill') then
+        begin
+          Fill := NoColor;
+          HasPattern := False;
+        end
+        else if Xml.NameIs('patternFill') then
+          HasPattern := (Xml.Attr('patternType') <> '') and (Xml.Attr('patternType') <> 'none')
+        else if (Xml.NameIs('fgColor') or (Xml.NameIs('color') and (Fill = NoColor))) and (HasPattern or Xml.NameIs('color')) then
+          Fill := ReadColor(Xml, NoColor);
+      ptBorders:
+        if Xml.NameIs('border') then
+          Style := TSheetStyle.Standard
+        else if Xml.NameIs('color') then
+          Style.Borders[Side].Color := ReadColor(Xml, 0)
+        else
+          for var Each := Low(TSheetSide) to High(TSheetSide) do
+            if Xml.NameIs(SideNames[Each]) or ((Each = sdLeft) and Xml.NameIs('start')) or ((Each = sdRight) and Xml.NameIs('end')) then
+            begin
+              Side := Each;
+              var Line := Xml.Attr('style');
+              Style.Borders[Each].Color := 0;
+              Style.Borders[Each].Style := slNone;
+              for var Known := Low(TSheetBorderStyle) to High(TSheetBorderStyle) do
+                if Line = BorderNames[Known] then
+                  Style.Borders[Each].Style := Known;
+              if (Style.Borders[Each].Style = slNone) and (Line <> '') and (Line <> 'none') then
+                Style.Borders[Each].Style := if Line.StartsWith('medium') then slMedium else slDashed;
+              if Style.Borders[Each].Style = slNone then
+                Style.Borders[Each].Color := NoColor;
+            end;
+      ptCells:
+        if Xml.NameIs('xf') then
+        begin
+          Style := TSheetStyle.Standard;
+          var At := StrToIntDef(Xml.Attr('fontId'), 0);
+          if At < Length(Fonts) then
+            Style := Fonts[At];
+          Style.VAlign := vaBottom;
+          At := StrToIntDef(Xml.Attr('fillId'), 0);
+          if At < Length(Fills) then
+            Style.Fill := Fills[At];
+          At := StrToIntDef(Xml.Attr('borderId'), 0);
+          if At < Length(Borders) then
+            Style.Borders := Borders[At].Borders;
+          var Format := StrToIntDef(Xml.Attr('numFmtId'), 0);
+          if not FFormats.TryGetValue(Format, Style.NumberFormat) then
+            Style.NumberFormat := BuiltInFormat(Format);
+        end
+        else if Xml.NameIs('alignment') then
+        begin
+          case Xml.Attr('horizontal') of
+            'left', 'fill': Style.HAlign := haLeft;
+            'center', 'centerContinuous': Style.HAlign := haCenter;
+            'right': Style.HAlign := haRight;
+            'justify', 'distributed': Style.HAlign := haJustify;
+          end;
+          case Xml.Attr('vertical') of
+            'top': Style.VAlign := vaTop;
+            'center', 'justify', 'distributed': Style.VAlign := vaMiddle;
+          end;
+          Style.Wrap := IsOn(Xml, 'wrapText', False);
+          Style.Indent := StrToIntDef(Xml.Attr('indent'), 0);
+        end;
+    end;
+  end;
+  if FStyles = nil then
+    FStyles := [0];
+  if Length(Fonts) > 0 then
+    FDigitWidth := if Fonts[0].FontName.StartsWith('맑은') or Fonts[0].FontName.StartsWith('Malgun') then Round(8 * Fonts[0].FontSize / 11)
+      else Round(7 * Fonts[0].FontSize / 11);
+  FDigitWidth := Max(FDigitWidth, 4);
+end;
+
+{ as a formula is shown: without _xlfn. before the functions that are known here }
+function TXlsxReader.KnownFormula(const AText: string): string;
+begin
+  Result := AText;
+  if Pos('_xl', AText) = 0 then
+    Exit;
+  Result := '';
+  var Done := 1;
+  for var Token in FormulaTokens(AText) do
+    if (Token.Kind = tkIdentifier) and Token.Text.StartsWith('_XLFN.') then
+    begin
+      var Name := Copy(Token.Text, 7, MaxInt);
+      if FindSheetFunction(Name) = nil then
+        Exit(AText);
+      Result := Result + Copy(AText, Done, Token.Start - Done) + Name;
+      Done := Token.Start + Token.Size;
+    end;
+  Result := Result + Copy(AText, Done, MaxInt);
+end;
+
+function DayOfIso(const AText: string): Double;
+begin
+  var Moment: TDateTime;
+  Result := if TryISO8601ToDate(AText, Moment) then Moment else 0;
+end;
+
+procedure TXlsxReader.ReadSheet(ASheet: TSheet; const APart: string);
+type
+  TSharedFormula = record
+    Text: string;
+    Row: Integer;
+    Col: Integer;
+  end;
+begin
+  var Data: TBytes;
+  if not FFile.TryReadPart(APart, Data) then
+    Exit;
+  var Xml := autofree TXmlReader.Create(Data);
+  var Shared := autofree TDictionary<string, TSharedFormula>.Create;
+  var Layout := Default(TSheetLayout);
+  var Row := -1;
+  var Col := -1;
+  while Xml.Next <> xtEof do
+  begin
+    if Xml.Token <> xtStart then
+      Continue;
+    if Xml.NameIs('row') then
+    begin
+      Row := StrToIntDef(Xml.Attr('r'), Row + 2) - 1;
+      Col := -1;
+      if (Row < 0) or (Row >= SheetRowLimit) then
+      begin
+        Xml.Skip;
+        Continue;
+      end;
+      var Height: Double;
+      var HasHeight := TryPlainNumber(Xml.Attr('ht'), Height);
+      var IsHidden := IsOn(Xml, 'hidden', False);
+      var HasStyle := IsOn(Xml, 'customFormat', False);
+      if HasHeight or IsHidden or HasStyle then
+      begin
+        if Length(Layout.Rows) <= Row then
+          SetLength(Layout.Rows, Max(Row + 1, Min(SheetRowLimit, Length(Layout.Rows) * 3 div 2)));
+        if HasHeight and IsOn(Xml, 'customHeight', False) then
+          Layout.Rows[Row].Size := Round(Height * 96 / 72)
+        else if HasHeight then
+          Layout.Rows[Row].Seen := Round(Height * 96 / 72);
+        Layout.Rows[Row].IsHidden := IsHidden or (HasHeight and (Height = 0));
+        if HasStyle then
+          Layout.Rows[Row].Style := FStyles[EnsureRange(StrToIntDef(Xml.Attr('s'), 0), 0, High(FStyles))];
+      end;
+    end
+    else if Xml.NameIs('c') then
+    begin
+      var Place := Xml.Attr('r');
+      var Area: TSheetArea;
+      if (Place <> '') and TryArea(Place, Area) then
+        Col := Area.Left
+      else
+        Inc(Col);
+      var Kind := Xml.Attr('t');
+      var State := Default(TCellState);
+      State.IsThere := True;
+      State.Style := FStyles[EnsureRange(StrToIntDef(Xml.Attr('s'), 0), 0, High(FStyles))];
+      var Value := '';
+      var HasValue := False;
+      var Depth := Xml.Depth;
+      var IsData := False;
+      if not Xml.SelfClosing then
+        while (Xml.Next <> xtEof) and not ((Xml.Token = xtEnd) and (Xml.Depth = Depth)) do
+        begin
+          if Xml.Token <> xtStart then
+            Continue;
+          if Xml.NameIs('v') then
+          begin
+            Value := Xml.ElementText;
+            HasValue := True;
+          end
+          else if Xml.NameIs('is') then
+          begin
+            { rich text: its parts, without what is read aloud }
+            var Inner := Xml.Depth;
+            while (Xml.Next <> xtEof) and not ((Xml.Token = xtEnd) and (Xml.Depth = Inner)) do
+              if Xml.Token = xtStart then
+                if Xml.NameIs('rPh') then
+                  Xml.Skip
+                else if Xml.NameIs('t') then
+                  Value := Value + XmlDecodeOoxml(Xml.ElementText);
+            HasValue := True;
+          end
+          else if Xml.NameIs('f') then
+          begin
+            var Sort := Xml.Attr('t');
+            var Group := Xml.Attr('si');
+            var Over := Xml.Attr('ref');
+            var Text := Xml.ElementText;
+            if Sort = 'dataTable' then
+            begin
+              Lose('dataTable');
+              IsData := True;
+            end
+            else if (Sort = 'shared') and (Text = '') then
+            begin
+              var Master: TSharedFormula;
+              if Shared.TryGetValue(Group, Master) then
+                Text := CopiedFormula(Master.Text, Row - Master.Row, Col - Master.Col);
+            end
+            else if Sort = 'shared' then
+            begin
+              var Master: TSharedFormula;
+              Master.Text := Text;
+              Master.Row := Row;
+              Master.Col := Col;
+              Shared.AddOrSetValue(Group, Master);
+            end
+            else if Sort = 'array' then
+            begin
+              var All: TSheetArea;
+              if TryArea(Over, All) then
+              begin
+                State.ArrayRows := All.RowCount;
+                State.ArrayCols := All.ColCount;
+              end;
+            end;
+            if not IsData and (Text <> '') then
+            begin
+              State.HasFormula := True;
+              State.Formula := KnownFormula(Text);
+            end;
+          end
+          else
+            Xml.Skip;
+        end;
+      if HasValue then
+        case Kind of
+          's': State.Value := TSheetValue.OfText(FFile.SharedString(StrToInt64Def(Value, -1)));
+          'str': State.Value := TSheetValue.OfText(XmlDecodeOoxml(Value));
+          'inlineStr': State.Value := TSheetValue.OfText(Value);
+          'b': State.Value := TSheetValue.OfBoolean((Value = '1') or SameText(Value, 'true'));
+          'e': State.Value := TSheetValue.OfError(Value);
+          'd': State.Value := TSheetValue.OfNumber(DayOfIso(Value));
+        else
+          var Number: Double;
+          if TryPlainNumber(Value, Number) then
+          begin
+            { a file of an old Mac counts its days from 1904 }
+            if FFile.Date1904 and IsDateFormat(FBook.StyleAt(State.Style).NumberFormat) then
+              Number := Number + 1462;
+            State.Value := TSheetValue.OfNumber(Number);
+          end;
+        end;
+      if (Row >= 0) and (Col < SheetColLimit) and (State.HasFormula or not State.Value.IsEmpty or (State.Style <> 0)) then
+        FBook.LoadCell(ASheet, Row, Col, State);
+    end
+    else if Xml.NameIs('sheetFormatPr') then
+    begin
+      var Size: Double;
+      if TryPlainNumber(Xml.Attr('defaultRowHeight'), Size) and (Size > 0) then
+        ASheet.DefaultRowHeight := Round(Size * 96 / 72);
+      if TryPlainNumber(Xml.Attr('defaultColWidth'), Size) and (Size > 0) then
+        ASheet.DefaultColWidth := Round(Size * FDigitWidth)
+      else if TryPlainNumber(Xml.Attr('baseColWidth'), Size) then
+        ASheet.DefaultColWidth := (Round(Size) * FDigitWidth + 5 + 7) div 8 * 8
+      else
+        ASheet.DefaultColWidth := (8 * FDigitWidth + 5 + 7) div 8 * 8;
+    end
+    else if Xml.NameIs('col') then
+    begin
+      var First := EnsureRange(StrToIntDef(Xml.Attr('min'), 1) - 1, 0, SheetColLimit - 1);
+      var Last := EnsureRange(StrToIntDef(Xml.Attr('max'), 1) - 1, First, SheetColLimit - 1);
+      if Length(Layout.Columns) <= Last then
+        SetLength(Layout.Columns, Last + 1);
+      var Width: Double;
+      var HasWidth := TryPlainNumber(Xml.Attr('width'), Width);
+      for var I := First to Last do
+      begin
+        if HasWidth then
+          Layout.Columns[I].Size := Round(Width * FDigitWidth);
+        Layout.Columns[I].IsHidden := IsOn(Xml, 'hidden', False) or (HasWidth and (Width = 0));
+        Layout.Columns[I].Style := FStyles[EnsureRange(StrToIntDef(Xml.Attr('style'), 0), 0, High(FStyles))];
+      end;
+    end
+    else if Xml.NameIs('mergeCell') then
+    begin
+      var Area: TSheetArea;
+      if TryArea(Xml.Attr('ref'), Area) then
+        Layout.Merges := Layout.Merges + [Area];
+    end
+    else if Xml.NameIs('sheetView') then
+      Layout.HidesGrid := not IsOn(Xml, 'showGridLines', True)
+    else if Xml.NameIs('pane') then
+    begin
+      if Xml.Attr('state').StartsWith('frozen') then
+      begin
+        Layout.FrozenRows := StrToIntDef(Xml.Attr('ySplit'), 0);
+        Layout.FrozenCols := StrToIntDef(Xml.Attr('xSplit'), 0);
+      end;
+    end
+    else if Xml.NameIs('tabColor') then
+      ASheet.TabColor := ReadColor(Xml, NoColor)
+    else if Xml.NameIs('printOptions') or Xml.NameIs('pageMargins') or Xml.NameIs('headerFooter') then
+    begin
+      var Start := Xml.TokenStart;
+      if not Xml.SelfClosing then
+        Xml.Skip;
+      ASheet.PageXml := ASheet.PageXml + TEncoding.UTF8.GetString(Xml.Data, Start, Xml.TokenEnd - Start);
+    end
+    else if Xml.NameIs('pageSetup') then
+    begin
+      { without the printer's own settings, which are another part of the file }
+      var Page := '<pageSetup';
+      for var Name in ['paperSize', 'scale', 'fitToWidth', 'fitToHeight', 'orientation'] do
+        if Xml.Attr(Name) <> '' then
+          Page := Page + ' ' + Name + '="' + XmlEscape(Xml.Attr(Name), True) + '"';
+      ASheet.PageXml := ASheet.PageXml + Page + '/>';
+    end
+    else
+      for var Name in ['conditionalFormatting', 'dataValidations', 'hyperlinks', 'drawing', 'legacyDrawing', 'tableParts', 'autoFilter',
+        'sheetProtection', 'oleObjects', 'controls'] do
+        if Xml.NameIs(Name) then
+        begin
+          Lose(Name);
+          Xml.Skip;
+          Break;
+        end;
+  end;
+  FBook.LoadLayout(ASheet, Layout);
+end;
+
+procedure TXlsxReader.Read;
+begin
+  ReadTheme;
+  ReadStyles;
+  var Sheets: TArray<TSheet> := nil;
+  for var I := 0 to FFile.SheetCount - 1 do
+    if FFile.Sheet(I).IsWorksheet then
+      Sheets := Sheets + [FBook.AddSheet(FFile.Sheet(I).Name)]
+    else
+    begin
+      Lose('chartsheet');
+      Sheets := Sheets + [nil];
+    end;
+  if FBook.SheetCount = 0 then
+    FBook.AddSheet;
+
+  { names, and the sheet that was in front }
+  var Data: TBytes;
+  if FFile.TryReadPart(FFile.WorkbookPart, Data) then
+  begin
+    var Xml := autofree TXmlReader.Create(Data);
+    while Xml.Next <> xtEof do
+      if Xml.Token = xtStart then
+        if Xml.NameIs('workbookView') then
+        begin
+          var At := StrToIntDef(Xml.Attr('activeTab'), 0);
+          if (At < Length(Sheets)) and (Sheets[At] <> nil) then
+            FBook.ActiveAt := FBook.IndexOf(Sheets[At]);
+        end
+        else if Xml.NameIs('definedName') then
+        begin
+          var Name := Xml.Attr('name');
+          var IsHidden := IsOn(Xml, 'hidden', False);
+          var At := StrToIntDef(Xml.Attr('localSheetId'), -1);
+          var Text := Xml.ElementText;
+          if (At < Length(Sheets)) and not ((At >= 0) and (Sheets[At] = nil)) and not Name.StartsWith('_xlnm._FilterDatabase') then
+            FBook.SetName(Name, Text, if At >= 0 then Sheets[At] else nil, IsHidden);
+        end;
+  end;
+  for var I := 0 to High(Sheets) do
+    if Sheets[I] <> nil then
+      ReadSheet(Sheets[I], FFile.Sheet(I).Part);
+  for var Name in FFile.PartNames do
+    if Name.EndsWith('vbaProject.bin') then
+      Lose('macros')
+    else if Name.StartsWith('xl/charts/chart') then
+      Lose('chart')
+    else if Name.StartsWith('xl/media/') then
+      Lose('picture')
+    else if Name.StartsWith('xl/comments') then
+      Lose('comments')
+    else if Name.StartsWith('xl/pivotTables/') then
+      Lose('pivotTable');
+  if FLosses.Contains('chart') or FLosses.Contains('picture') then
+    FLosses.Remove('drawing');
+  FBook.Losses := FLosses.ToArray;
+end;
+
+procedure LoadXlsx(ABook: TSheetBook; const AFileName: string);
+begin
+  { a file that cannot be read leaves the workbook as it was }
+  var Reader := autofree TXlsxReader.Create(ABook, AFileName);
+  ABook.Clear;
+  ABook.BeginLoad;
+  try
+    Reader.Read;
+  finally
+    if ABook.SheetCount = 0 then
+      ABook.AddSheet;
+    ABook.EndLoad;
+  end;
+end;
+
+{ ---- writing ---- }
+
+constructor TXlsxWriter.Create(ABook: TSheetBook);
+begin
+  inherited Create;
+  FBook := ABook;
+  FShared := TDictionary<string, Integer>.Create;
+  FTexts := TList<string>.Create;
+end;
+
+destructor TXlsxWriter.Destroy;
+begin
+  FTexts.Free;
+  FShared.Free;
+  inherited Destroy;
+end;
+
+function TXlsxWriter.SharedAt(const AText: string): Integer;
+begin
+  Inc(FTextCount);
+  if not FShared.TryGetValue(AText, Result) then
+  begin
+    Result := FTexts.Add(AText);
+    FShared.Add(AText, Result);
+  end;
+end;
+
+function ColorXml(const AName: string; AColor: Integer): string;
+begin
+  Result := '<' + AName + ' rgb="FF' + IntToHex(AColor, 6) + '"/>';
+end;
+
+function TXlsxWriter.StylesXml: string;
+var
+  Fonts, Fills, Borders, Formats: TList<string>;
+
+  function At(AList: TList<string>; const AXml: string): Integer;
+  begin
+    Result := AList.IndexOf(AXml);
+    if Result < 0 then
+      Result := AList.Add(AXml);
+  end;
+
+  function Group(const AName: string; AList: TList<string>): string;
+  begin
+    Result := '<' + AName + ' count="' + IntToStr(AList.Count) + '">' + string.Join('', AList.ToArray) + '</' + AName + '>';
+  end;
+
+begin
+  Fonts := autofree TList<string>.Create;
+  Fills := autofree TList<string>.Create;
+  Borders := autofree TList<string>.Create;
+  Formats := autofree TList<string>.Create;
+  Fills.Add('<fill><patternFill patternType="none"/></fill>');
+  Fills.Add('<fill><patternFill patternType="gray125"/></fill>');
+  var Cells := autofree TStringBuilder.Create;
+  for var I := 0 to FBook.StyleCount - 1 do
+  begin
+    var Style := FBook.StyleAt(I);
+    var Font := '<font>' + (if Style.Bold then '<b/>' else '') + (if Style.Italic then '<i/>' else '') +
+      (if Style.Strike then '<strike/>' else '') + (if Style.Underline then '<u/>' else '') + '<sz val="' + PlainNumber(Style.FontSize) + '"/>' +
+      (if Style.FontColor = NoColor then '' else ColorXml('color', Style.FontColor)) + '<name val="' +
+      XmlEscape(Style.FontName, True) + '"/></font>';
+    var Fill := if Style.Fill = NoColor then Fills[0] else
+      '<fill><patternFill patternType="solid">' + ColorXml('fgColor', Style.Fill) + '<bgColor indexed="64"/></patternFill></fill>';
+    var Border := '<border>';
+    for var Side in FileSides do
+      if Style.Borders[Side].Style = slNone then
+        Border := Border + '<' + SideNames[Side] + '/>'
+      else
+        Border := Border + '<' + SideNames[Side] + ' style="' + BorderNames[Style.Borders[Side].Style] + '">' +
+          ColorXml('color', Max(0, Style.Borders[Side].Color)) + '</' + SideNames[Side] + '>';
+    Border := Border + '<diagonal/></border>';
+    var Format := BuiltInFormatId(Style.NumberFormat);
+    if Format < 0 then
+      Format := 164 + At(Formats, Style.NumberFormat);
+    Cells.Append('<xf numFmtId="' + IntToStr(Format) + '" fontId="' + IntToStr(At(Fonts, Font)) + '" fillId="' + IntToStr(At(Fills, Fill)) +
+      '" borderId="' + IntToStr(At(Borders, Border)) +
+      '" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment');
+    case Style.HAlign of
+      haLeft: Cells.Append(' horizontal="left"');
+      haCenter: Cells.Append(' horizontal="center"');
+      haRight: Cells.Append(' horizontal="right"');
+      haJustify: Cells.Append(' horizontal="justify"');
+    end;
+    case Style.VAlign of
+      vaTop: Cells.Append(' vertical="top"');
+      vaMiddle: Cells.Append(' vertical="center"');
+    end;
+    if Style.Wrap then
+      Cells.Append(' wrapText="1"');
+    if Style.Indent > 0 then
+      Cells.Append(' indent="' + IntToStr(Style.Indent) + '"');
+    Cells.Append('/></xf>');
+  end;
+  Result := '<styleSheet xmlns="' + Main + '">';
+  if Formats.Count > 0 then
+  begin
+    Result := Result + '<numFmts count="' + IntToStr(Formats.Count) + '">';
+    for var I := 0 to Formats.Count - 1 do
+      Result := Result + '<numFmt numFmtId="' + IntToStr(164 + I) + '" formatCode="' + XmlEscape(Formats[I], True) + '"/>';
+    Result := Result + '</numFmts>';
+  end;
+  Result := Result + Group('fonts', Fonts) + Group('fills', Fills) + Group('borders', Borders) +
+    '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"><alignment vertical="center"/></xf></cellStyleXfs><cellXfs count="' +
+    IntToStr(FBook.StyleCount) + '">' + Cells.ToString +
+    '</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
+end;
+
+function TXlsxWriter.FileFormula(const AText: string): string;
+begin
+  Result := '';
+  var Done := 1;
+  var Tokens := FormulaTokens(AText);
+  for var I := 0 to High(Tokens) - 1 do
+    if (Tokens[I].Kind = tkIdentifier) and (Tokens[I + 1].Kind = tkOpen) then
+    begin
+      var Info := FindSheetFunction(Tokens[I].Text);
+      if (Info = nil) or not Info^.IsLater then
+        Continue;
+      Result := Result + Copy(AText, Done, Tokens[I].Start - Done) + '_xlfn.';
+      Done := Tokens[I].Start;
+    end;
+  Result := XmlEscape(Result + Copy(AText, Done, MaxInt));
+end;
+
+function TXlsxWriter.SheetXml(ASheet: TSheet; AAt: Integer): string;
+begin
+  var Xml := autofree TStringBuilder.Create;
+  var Layout := ASheet.Layout;
+  Xml.Append('<worksheet xmlns="' + Main + '" xmlns:r="' + Relations + '">');
+  if ASheet.TabColor <> NoColor then
+    Xml.Append('<sheetPr>' + ColorXml('tabColor', ASheet.TabColor) + '</sheetPr>');
+  Xml.Append('<dimension ref="' + ASheet.UsedArea.Address + '"/><sheetViews><sheetView' + (if Layout.HidesGrid then ' showGridLines="0"' else '') +
+    (if AAt = FBook.ActiveAt then ' tabSelected="1"' else '') + ' workbookViewId="0">');
+  if (Layout.FrozenRows > 0) or (Layout.FrozenCols > 0) then
+    Xml.Append('<pane' + (if Layout.FrozenCols > 0 then ' xSplit="' + IntToStr(Layout.FrozenCols) + '"' else '') +
+      (if Layout.FrozenRows > 0 then ' ySplit="' + IntToStr(Layout.FrozenRows) + '"' else '') + ' topLeftCell="' +
+      CellName(Layout.FrozenRows, Layout.FrozenCols) + '" activePane="' + (if Layout.FrozenCols = 0 then 'bottomLeft'
+      else (if Layout.FrozenRows = 0 then 'topRight' else 'bottomRight')) + '" state="frozen"/>');
+  Xml.Append('</sheetView></sheetViews><sheetFormatPr defaultColWidth="' + PlainNumber(ASheet.DefaultColWidth / 8) + '" defaultRowHeight="' +
+    PlainNumber(ASheet.DefaultRowHeight * 0.75) + '" customHeight="1"/>');
+
+  { columns that look the same go together }
+  var First := 0;
+  var Cols := '';
+  while First < Length(Layout.Columns) do
+  begin
+    var Line := Layout.Columns[First];
+    var Last := First;
+    while (Last < High(Layout.Columns)) and (Layout.Columns[Last + 1].Size = Line.Size) and
+      (Layout.Columns[Last + 1].IsHidden = Line.IsHidden) and (Layout.Columns[Last + 1].Style = Line.Style) do
+      Inc(Last);
+    if (Line.Size > 0) or Line.IsHidden or (Line.Style <> 0) then
+      Cols := Cols + '<col min="' + IntToStr(First + 1) + '" max="' + IntToStr(Last + 1) + '" width="' +
+        PlainNumber((if Line.Size > 0 then Line.Size else ASheet.DefaultColWidth) / 8) + '" customWidth="1"' +
+        (if Line.IsHidden then ' hidden="1"' else '') + (if Line.Style <> 0 then ' style="' + IntToStr(Line.Style) + '"' else '') + '/>';
+    First := Last + 1;
+  end;
+  if Cols <> '' then
+    Xml.Append('<cols>' + Cols + '</cols>');
+
+  Xml.Append('<sheetData>');
+  for var I := 0 to Max(ASheet.UsedRows, Length(Layout.Rows)) - 1 do
+  begin
+    var Head := '';
+    if I < Length(Layout.Rows) then
+    begin
+      if Layout.Rows[I].Size > 0 then
+        Head := ' ht="' + PlainNumber(Layout.Rows[I].Size * 0.75) + '" customHeight="1"'
+      else if Layout.Rows[I].Seen > 0 then
+        Head := ' ht="' + PlainNumber(Layout.Rows[I].Seen * 0.75) + '"';
+      if Layout.Rows[I].IsHidden then
+        Head := Head + ' hidden="1"';
+      if Layout.Rows[I].Style <> 0 then
+        Head := Head + ' s="' + IntToStr(Layout.Rows[I].Style) + '" customFormat="1"';
+    end;
+    var IsOpen := Head <> '';
+    if IsOpen then
+      Xml.Append('<row r="' + IntToStr(I + 1) + '"' + Head + '>');
+    for var J := 0 to ASheet.UsedCols - 1 do
+    begin
+      var Cell := ASheet.CellAt(I, J);
+      if Cell = nil then
+        Continue;
+      if not IsOpen then
+      begin
+        Xml.Append('<row r="' + IntToStr(I + 1) + '">');
+        IsOpen := True;
+      end;
+      Xml.Append('<c r="').Append(CellName(I, J)).Append('"');
+      if Cell.Style <> 0 then
+        Xml.Append(' s="').Append(Cell.Style).Append('"');
+      var Value := Cell.Value;
+      case Value.Kind of
+        svText: Xml.Append(if Cell.Formula <> nil then ' t="str"' else ' t="s"');
+        svBoolean: Xml.Append(' t="b"');
+        svError: Xml.Append(' t="e"');
+      end;
+      if Value.IsEmpty and (Cell.Formula = nil) then
+      begin
+        Xml.Append('/>');
+        Continue;
+      end;
+      Xml.Append('>');
+      if (Cell.Formula <> nil) and (Cell.Formula.Area.Top = I) and (Cell.Formula.Area.Left = J) then
+        Xml.Append(if Cell.Formula.IsArray then '<f t="array" ref="' + Cell.Formula.Area.Address + '">' else '<f>')
+          .Append(FileFormula(Cell.Formula.Text)).Append('</f>');
+      if not Value.IsEmpty then
+      begin
+        Xml.Append('<v>');
+        case Value.Kind of
+          svNumber: Xml.Append(XlsxFormatRoundTrip(Value.Number));
+          svBoolean: Xml.Append(if Value.Number <> 0 then '1' else '0');
+          svText:
+            if Cell.Formula <> nil then
+              Xml.Append(XmlEscape(Value.Text))
+            else
+              Xml.Append(SharedAt(Value.Text));
+        else
+          Xml.Append(Value.Text);
+        end;
+        Xml.Append('</v>');
+      end;
+      Xml.Append('</c>');
+    end;
+    if IsOpen then
+      Xml.Append('</row>');
+  end;
+  Xml.Append('</sheetData>');
+  if Length(Layout.Merges) > 0 then
+  begin
+    Xml.Append('<mergeCells count="' + IntToStr(Length(Layout.Merges)) + '">');
+    for var Area in Layout.Merges do
+      Xml.Append('<mergeCell ref="' + Area.Address + '"/>');
+    Xml.Append('</mergeCells>');
+  end;
+  Xml.Append(ASheet.PageXml).Append('</worksheet>');
+  Result := Xml.ToString;
+end;
+
+procedure TXlsxWriter.Write(const AFileName: string);
+var
+  Zip: TZipFile;
+
+  procedure Add(const AName, AXml: string);
+  begin
+    Zip.Add(TEncoding.UTF8.GetBytes('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'#10 + AXml), AName, zcDeflate);
+  end;
+
+const
+  Kinds = 'application/vnd.openxmlformats-officedocument.spreadsheetml.';
+begin
+  var Temporary := AFileName + '.' + IntToHex(GetCurrentThreadId, 1) + '.tmp';
+  Zip := TZipFile.Create;
+  try
+    try
+      Zip.Open(Temporary, zmWrite);
+      var Types := '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
+        '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
+        '<Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="' + Kinds + 'sheet.main+xml"/>' +
+        '<Override PartName="/xl/styles.xml" ContentType="' + Kinds + 'styles+xml"/><Override PartName="/xl/sharedStrings.xml" ContentType="' +
+        Kinds + 'sharedStrings+xml"/>';
+      var Rels := '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">';
+      var Sheets := '';
+      for var I := 0 to FBook.SheetCount - 1 do
+      begin
+        var Number := IntToStr(I + 1);
+        Types := Types + '<Override PartName="/xl/worksheets/sheet' + Number + '.xml" ContentType="' + Kinds + 'worksheet+xml"/>';
+        Rels := Rels + '<Relationship Id="rId' + Number + '" Type="' + Relations + '/worksheet" Target="worksheets/sheet' + Number + '.xml"/>';
+        Sheets := Sheets + '<sheet name="' + XmlEscape(FBook.Sheet(I).Name, True) + '" sheetId="' + Number + '" r:id="rId' + Number + '"/>';
+        Add('xl/worksheets/sheet' + Number + '.xml', SheetXml(FBook.Sheet(I), I));
+      end;
+      Rels := Rels + '<Relationship Id="rIdStyles" Type="' + Relations + '/styles" Target="styles.xml"/><Relationship Id="rIdTexts" Type="' +
+        Relations + '/sharedStrings" Target="sharedStrings.xml"/></Relationships>';
+      var Names := '';
+      for var Item in FBook.Names do
+        Names := Names + '<definedName name="' + XmlEscape(Item.Name, True) + '"' + (if Item.Sheet <> nil then ' localSheetId="' +
+          IntToStr(FBook.IndexOf(Item.Sheet)) + '"' else '') + (if Item.IsHidden then ' hidden="1"' else '') + '>' + FileFormula(Item.Text) +
+          '</definedName>';
+      if Names <> '' then
+        Names := '<definedNames>' + Names + '</definedNames>';
+      Add('xl/workbook.xml', '<workbook xmlns="' + Main + '" xmlns:r="' + Relations + '"><bookViews><workbookView activeTab="' +
+        IntToStr(EnsureRange(FBook.ActiveAt, 0, FBook.SheetCount - 1)) + '"/></bookViews><sheets>' + Sheets + '</sheets>' + Names +
+        '<calcPr calcId="191029" fullCalcOnLoad="1"/></workbook>');
+      Add('xl/_rels/workbook.xml.rels', Rels);
+      Add('xl/styles.xml', StylesXml);
+      var Texts := autofree TStringBuilder.Create;
+      Texts.Append('<sst xmlns="' + Main + '" count="' + IntToStr(FTextCount) + '" uniqueCount="' + IntToStr(FTexts.Count) + '">');
+      for var Text in FTexts do
+        Texts.Append('<si><t xml:space="preserve">').Append(XmlEscape(Text)).Append('</t></si>');
+      Add('xl/sharedStrings.xml', Texts.Append('</sst>').ToString);
+      Add('[Content_Types].xml', Types + '</Types>');
+      Add('_rels/.rels', '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="' +
+        Relations + '/officeDocument" Target="xl/workbook.xml"/></Relationships>');
+      Zip.Close;
+    finally
+      Zip.Free;
+    end;
+    { the old file stays until the new one is whole }
+    if not MoveFileEx(PChar(Temporary), PChar(AFileName), MOVEFILE_REPLACE_EXISTING or MOVEFILE_WRITE_THROUGH) then
+      RaiseLastOSError;
+  except
+    System.SysUtils.DeleteFile(Temporary);
+    raise;
+  end;
+end;
+
+procedure SaveXlsx(ABook: TSheetBook; const AFileName: string);
+begin
+  var Writer := autofree TXlsxWriter.Create(ABook);
+  Writer.Write(AFileName);
+  ABook.IsModified := False;
+end;
+
+end.

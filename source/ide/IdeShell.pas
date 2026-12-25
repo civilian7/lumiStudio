@@ -1401,7 +1401,7 @@ uses
   Vcl.Themes, Vcl.Color, Vcl.InputDialog, Vcl.Inspector.Dialogs, Vcl.ActionList, Insight.Format, LumiFormat,
   Vcl.MarkdownViewer, Vcl.LogViewer, System.Process, Vcl.Svg, Vcl.Glyphs, Vcl.FormFile.Design,
   System.Async, System.Hash, Net.HttpClient, Net.HttpRequest, Vcl.Shell.DragFiles, Vcl.TextEditor.KeyCommands, Insight.Syntax, Insight.Inspections, Vcl.TextEditor.CodeFolding.Ranges, IdeThemes, IdeStrings, IdeLanguageTexts,
-  IdeDesignArea, LumiProjectFile, LumiInstaller, LumiDocs, Vcl.Bevel, IdeToolPaths, System.Generics.Defaults, System.RipGrep;
+  IdeDesignArea, LumiProjectFile, LumiInstaller, LumiDocs, Vcl.Bevel, IdeToolPaths, System.Generics.Defaults, System.RipGrep, System.Hangul;
 {$ENDREGION}
 
 type
@@ -16968,6 +16968,9 @@ begin
     else
       Parts[High(Parts)] := Parts[High(Parts)] + Ch;
   Result := if HumpsMatch(Parts, 0, 1) then 4 + (if AllLower then 1 else 0) else -1;
+  { Korean typed by its initial consonants ("ㅍㅇ" for 파일), or with the last syllable still being composed }
+  if (Result < 0) and ContainsHangul(APattern) and HangulMatch(AName, APattern) then
+    Result := 6;
 end;
 
 { a path's file name; another text whole (a colon in it is no drive's: "Unit1.pas:2") }

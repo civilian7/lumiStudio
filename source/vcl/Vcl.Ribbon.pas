@@ -717,6 +717,8 @@ type
 
     { --- 동작 --- }
     function  BuildItemHint(AItem: TRibbonItem): string;
+    /// <summary>화면 리더에 줄 보충 설명 — 큰 툴팁이 이름 말고 더 알려 줄 것(단축키·설명)이 있을 때만.</summary>
+    function  UIAItemHelp(AItem: TRibbonItem): string;
     /// <summary>
     ///   접힌 리본을 <b>본문 위에 떠 있는 판으로</b> 잠시 펼친다(Office 관례).
     /// </summary>
@@ -3663,6 +3665,18 @@ begin
   end;
 end;
 
+function TRibbon.UIAItemHelp(AItem: TRibbonItem): string;
+begin
+  Result := '';
+
+  { 이름뿐인 툴팁은 내지 않는다 — 화면 리더가 같은 말을 두 번 읽는다 }
+  if (AItem.ShortcutText <> '') or (AItem.Description <> '') or
+     ((AItem.Hint <> '') and (AItem.DisplayCaption <> '') and not SameText(AItem.Hint, AItem.DisplayCaption)) then
+  begin
+    Result := BuildItemHint(AItem);
+  end;
+end;
+
 function TRibbon.BuildItemHint(AItem: TRibbonItem): string;
 begin
   { 주의: Office 식 '큰 툴팁' — 제목(굵게) + 단축키 + 설명.
@@ -5781,6 +5795,7 @@ begin
           LE.Name := LQ.Hint;
         end;
 
+        LE.HelpText := UIAItemHelp(LQ);
         LE.Bounds := UIAScreenRect(LQ.FBounds);
         LE.Patterns := [upInvoke];
         LE.Row := -1;
@@ -5915,6 +5930,7 @@ begin
             LE.Name := LItem.Hint;
           end;
 
+          LE.HelpText := UIAItemHelp(LItem);
           LE.Bounds := UIAScreenRect(LItem.FBounds);
           LE.Row := -1;
           LE.Col := -1;

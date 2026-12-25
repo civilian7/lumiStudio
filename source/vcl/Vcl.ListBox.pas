@@ -3855,7 +3855,7 @@ begin
 
       if B = FHoverButton then
       begin
-        D2D.FillRoundRect(LBR, LBtnR, Theme('control.hover'));
+        D2D.FillRoundRect(LBR, LBtnR, Theme('button.hover'));
       end;
 
       D2D.DrawRoundRectOutline(LBR, LBtnR, Theme('border'), 0.8);

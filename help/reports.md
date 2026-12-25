@@ -76,6 +76,9 @@ end;
 
 머리글, 바닥글, 그룹, 하위 `data`는 `data` 밴드의 `bands`에 넣습니다. 하위 `data`는 `link`(`"OrderNo=No"`)로 위쪽 행과 잇습니다.
 
+- 거래처나 직원마다 새 쪽에서 시작하려면 `groupHeader`에 `newPage`를 켭니다. `data` 밴드의 `newPage`는 그 데이터가 시작되기 전에 한 번만 쪽을 넘깁니다.
+- 표나 글이 데이터에 따라 늘어나면 같은 밴드에서 그 아래에 있는 항목이 늘어난 만큼 내려갑니다. 디자인할 때는 늘어나기 전의 높이에 맞춰 놓습니다.
+
 ## 표
 
 `table` 항목은 열과 행으로 된 표입니다. `columns`에 열의 너비를, `rows`에 행을 적습니다. 셀은 글만 적거나, 병합과 모양을 함께 적습니다.
@@ -357,6 +360,18 @@ Report1.ExportExcel('C:\work\ledger.xlsx', xsPages);
 
 타원과 비스듬한 선, 배경과 워터마크는 넣지 않습니다. 다른 글과 완전히 겹친 글은 빠지고 `Pages.Warnings`에 남습니다.
 
+## 한글 문서로 저장
+
+한글에서 열어 고칠 수 있는 HWPX 파일로 저장합니다. 한글 프로그램이 없는 컴퓨터에서도 저장됩니다.
+
+```pascal
+Report1.ExportHwpx('C:\work\ledger.hwpx');
+```
+
+테두리나 배경색이 있는 글은 표가 되고 홀로 있는 글은 문단이 되므로, 내용을 늘리면 아래가 따라 내려갑니다. 리포트의 쪽이 바뀌는 곳에서 한글 문서도 쪽이 바뀝니다. 그림, 도장, 차트, 바코드와 선은 종이 위의 같은 자리에 놓입니다. 다른 글과 겹친 글도 그 자리에 뜬 표로 들어갑니다.
+
+90도와 270도로 돌린 글은 세로쓰기가 되고, 다른 각도의 글은 돌리지 않고 넣습니다. 링크와 워터마크는 넣지 않습니다. 용지는 첫 쪽의 크기 하나만 씁니다.
+
 ## PDF 암호
 
 여는 암호를 걸거나 인쇄, 복사, 수정을 막습니다. AES-256으로 암호화합니다.
@@ -367,7 +382,22 @@ Protection.AllowCopy := False;
 Report1.ExportPdf('C:\work\ledger.pdf', Protection);
 ```
 
-인쇄와 복사 제한은 PDF 뷰어가 지키는 약속입니다. 내용을 감추려면 여는 암호를 거십시오. 도구 모음과 미리보기의 내보내기는 암호 없이 저장합니다.
+인쇄와 복사 제한은 PDF 뷰어가 지키는 약속입니다. 내용을 감추려면 여는 암호를 거십시오. 도구 모음과 미리보기에서 PDF로 내보내면 파일 이름을 정한 뒤에 암호, 허용할 일, PDF/A, 첨부 파일을 묻는 대화상자가 나옵니다.
+
+## PDF/A와 첨부 파일
+
+PDF/A는 오래 보관할 문서의 규격입니다. 글꼴과 색 정보를 모두 파일에 넣어서 다른 컴퓨터에서 나중에 열어도 같게 보입니다.
+
+```pascal
+var Options := TReportPdfOptions.Default;
+Options.Archive := True;
+Options.Attachments := [TReportPdfAttachment.FromFile('C:\work\invoice.xml')];
+Report1.ExportPdf('C:\work\invoice.pdf', Options);
+```
+
+첨부 파일이 없으면 PDF/A-2b, 있으면 PDF/A-3b로 저장합니다. PDF/A에는 암호나 제한을 걸 수 없어서 `Options.Protection`과 함께 쓰면 `EReportPdf` 예외가 납니다.
+
+첨부 파일은 PDF/A가 아닌 PDF에도 넣을 수 있습니다. 메모리에 있는 내용은 `TReportPdfAttachment.FromBytes('data.csv', Bytes)`로 넣고, 설명은 `Description`에, 문서와의 관계는 `Relation`에 적습니다. 암호를 건 PDF에서는 첨부 파일도 암호화합니다.
 
 ## 그리드와 컨트롤을 PDF로 저장
 

@@ -845,6 +845,10 @@ function IdentToCursor(const AIdent: string; var ACursor: Longint): Boolean;
 { AKey is the character after a single & in ACaption (a hotkey) }
 function IsAccel(AKey: Word; const ACaption: string): Boolean;
 
+{ the mouse key flags of a message (MK_SHIFT ...) and the Alt key as a shift state
+  (Vcl.WinForms passes this on under the same name) }
+function KeysToShiftState(AKeys: Word): TShiftState;
+
 { the shift state of a key message: Shift and Ctrl now, Alt from its lParam
   (Vcl.WinForms passes this on under the same name) }
 function KeyDataToShiftState(AKeyData: NativeInt): TShiftState;
@@ -1213,6 +1217,17 @@ end;
 
 procedure TControlHelper.ScaleForCurrentDPI;
 begin
+end;
+
+function KeysToShiftState(AKeys: Word): TShiftState;
+begin
+  Result := [];
+  if AKeys and MK_SHIFT <> 0 then Include(Result, ssShift);
+  if AKeys and MK_CONTROL <> 0 then Include(Result, ssCtrl);
+  if AKeys and MK_LBUTTON <> 0 then Include(Result, ssLeft);
+  if AKeys and MK_RBUTTON <> 0 then Include(Result, ssRight);
+  if AKeys and MK_MBUTTON <> 0 then Include(Result, ssMiddle);
+  if GetKeyState(VK_MENU) < 0 then Include(Result, ssAlt);
 end;
 
 function KeyDataToShiftState(AKeyData: NativeInt): TShiftState;

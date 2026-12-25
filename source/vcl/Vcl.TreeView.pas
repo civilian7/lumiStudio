@@ -1232,6 +1232,7 @@ uses
   System.IOUtils,
   System.Json,     // JSON 저장/불러오기 — vendored JsonDataObjects 래퍼
   System.Lang,     // SLangDef — 헤더 버튼 힌트
+  System.Hangul,   // HangulMatch — 필터의 초성 찾기
   Vcl.Style,
   Vcl.UIAutomation,   { UIA_SelectionItem_ElementSelectedEventId }
   Vcl.Svg,
@@ -3869,6 +3870,12 @@ end;
 function TCustomTreeView.MatchesFilter(ANode: TTreeNode; const AFilter: string): Boolean;
 begin
   Result := ANode.Text.ToLower.Contains(AFilter);
+
+  { 한글이 든 필터는 초성('ㅍㅇ')·조합 중인 글자('설저')로도 찾는다. 영문·숫자뿐인 필터는 종전 그대로(부분 문자열)다. }
+  if not Result and ContainsHangul(AFilter) then
+  begin
+    Result := HangulMatch(ANode.Text, AFilter);
+  end;
 end;
 
 function TCustomTreeView.NodeBadgeWidth(AD2D: TD2DCanvas; ANode: TTreeNode): Integer;

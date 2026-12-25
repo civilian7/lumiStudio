@@ -88,6 +88,14 @@ type
     function Accepts(const ADoc: IPrintable): Boolean;
   end;
 
+  /// <summary>저장하기 전에 사용자에게 물을 것이 있는 필터가 함께 구현한다(PDF 의 암호 등).</summary>
+  /// <remarks>대화상자로 내보낼 때만 불린다 — 코드로 저장하는 길(<c>SaveToFile</c>)은 아무것도 묻지 않는다.</remarks>
+  IPrintExportAskFilter = interface
+    ['{7C1A5D92-0E4B-4B3F-9D61-52A8F0C3E7B4}']
+    /// <summary>물은 대로 저장할 필터. 사용자가 그만두면 <c>nil</c>.</summary>
+    function Ask(AOwner: TComponent): IPrintExportFilter;
+  end;
+
   /// <summary>내보내기 필터 등록소이자, 내보내기가 지나는 <b>단 하나의 통로</b>.</summary>
   TPrintExport = class
   strict private
@@ -144,7 +152,11 @@ type
     /// </remarks>
     class function  Execute(AIndex: Integer; const ADoc: IPrintable;
       const AOptions: TPrintOptions; const AFileName: string;
-      ADpi: Integer = 150): Integer; static;
+      ADpi: Integer = 150): Integer; overload; static;
+    /// <summary>필터를 직접 준다(<see cref="IPrintExportAskFilter"/> 가 돌려준 것).</summary>
+    class function  Execute(const AFilter: IPrintExportFilter; const ADoc: IPrintable;
+      const AOptions: TPrintOptions; const AFileName: string;
+      ADpi: Integer = 150): Integer; overload; static;
 
     /// <summary>
     ///   대화상자 없이, <b>프린터와 무관하게</b> 문서를 파일로 내보냅니다. 형식은 파일 확장자가 정합니다.
@@ -371,9 +383,15 @@ end;
 class function TPrintExport.Execute(AIndex: Integer; const ADoc: IPrintable;
   const AOptions: TPrintOptions; const AFileName: string; ADpi: Integer): Integer;
 begin
+  Result := Execute(Filter(AIndex), ADoc, AOptions, AFileName, ADpi);
+end;
+
+class function TPrintExport.Execute(const AFilter: IPrintExportFilter; const ADoc: IPrintable;
+  const AOptions: TPrintOptions; const AFileName: string; ADpi: Integer): Integer;
+begin
   Result := 0;
 
-  var LFilter := Filter(AIndex);
+  var LFilter := AFilter;
   if not Assigned(LFilter) or not Assigned(ADoc) or (AFileName = '') then
   begin
     Exit;

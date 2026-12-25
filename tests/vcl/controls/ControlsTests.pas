@@ -19,6 +19,11 @@ uses
   fpcunit,
   testregistry,
   TestChk,
+  Vcl.Menus,
+  Vcl.Themes,
+  Vcl.Styles,
+  Vcl.Ribbon.Theme,
+  Vcl.TextEditor,
   Vcl.Graphics,
   Vcl.Direct2D,
   Vcl.Style,
@@ -32,6 +37,7 @@ uses
   Vcl.Frame,
   Vcl.SettingsForm,
   Vcl.FormFile,
+  Vcl.FormFile.Design,
   Vcl.Canvas,
   Vcl.Printers,
   Vcl.ActionList,
@@ -71,6 +77,7 @@ uses
   Vcl.PaintBox,
   { before Vcl.ComboBox: its cbs* names are the ones the tests mean }
   Vcl.TitleBarCtrls,
+  Vcl.CaptionButton,
   Vcl.ComboBox,
   Vcl.TaskDialog,
   Vcl.Dialogs,
@@ -101,7 +108,11 @@ uses
   Vcl.Chart,
   Vcl.StockChart,
   Vcl.Svg,
-  Vcl.ButtonEdit;
+  Vcl.ButtonEdit,
+  Vcl.Commands,
+  Vcl.CommandManager,
+  Vcl.WinXCtrls,
+  Vcl.CommandView;
 {$ENDREGION}
 
 type
@@ -118,6 +129,8 @@ type
 
   TControlsTests = class(TTestCase)
   private
+    FCloseAsked: Integer;
+    procedure CloseAskedAndRefused(Sender: TObject; var CanClose: Boolean);
     procedure FilterChangedCounted(ASender: TObject);
     procedure VirtualEntryAsked(ASender: TObject; AIndex: Integer; var AEntry: TLogEntry);
     procedure VirtualRangeTold(ASender: TObject; AFirst, ALast: Integer);
@@ -151,6 +164,10 @@ type
   private
     FWheelLog: string;
     FWheelHandles: Boolean;
+    FWheelShift: TShiftState;
+    FWheelDownShift: TShiftState;
+    procedure WheelKeysAsked(Sender: TObject; Shift: TShiftState; WheelDelta: Integer; MousePos: TPoint; var Handled: Boolean);
+    procedure WheelKeysWentDown(Sender: TObject; Shift: TShiftState; MousePos: TPoint; var Handled: Boolean);
     procedure WheelAsked(Sender: TObject; Shift: TShiftState; WheelDelta: Integer; MousePos: TPoint; var Handled: Boolean);
     procedure WheelWentDown(Sender: TObject; Shift: TShiftState; MousePos: TPoint; var Handled: Boolean);
     procedure WheelWentUp(Sender: TObject; Shift: TShiftState; MousePos: TPoint; var Handled: Boolean);
@@ -314,6 +331,35 @@ type
       (2026-12-25) }
     procedure Picker_RequiredIsAskedWhenEmpty;
     procedure Inputs_RequiredAndErrorBordersAreTheEdits;
+    { the room around a memo's text was 8 and 4 for ever: a cell's editor had to be cut to fit by a panel (2026-12-26) }
+    procedure Memo_ContentPaddingPlacesTheText;
+    procedure Memo_ContentPaddingIsWrittenWhenChanged;
+    { the command palette: Korean initials found nothing, the category was a piece of the command's name and a
+      description was not drawn (2026-12-26) }
+    procedure CommandView_FindsByKoreanInitials;
+    procedure CommandView_RanksTypedBeforeInitials;
+    procedure CommandView_CategoryIsTheCommands;
+    procedure CommandView_DetailBesideTheCaption;
+    procedure TreeView_FilterFindsByKoreanInitials;
+    { the palette's list was a window of its own that never got a place: up, and nothing on the screen }
+    procedure CommandView_ListIsDrawnInTheWindow;
+    { the window buttons' glyphs grew with a taller caption bar; the application icon's button had no name, and the
+      names were of the language the bar was made in (2026-12-26) }
+    procedure CaptionBar_GlyphsKeepTheirSizeInATallerBar;
+    procedure CaptionBar_ButtonsHaveNames;
+    { the button of the application's icon did nothing: the window's menu on a click, closing on a double click, as
+      the icon of a Windows title bar (2026-12-26) }
+    procedure CaptionBar_IconOpensTheSystemMenu;
+    procedure CaptionBar_IconClosesOnADoubleClick;
+    { Ctrl+wheel came as a plain wheel: the keys of the window's message were dropped on the way to the control
+      (2026-12-26) }
+    procedure Wheel_KeysOfTheMessageReachTheControl;
+    procedure Wheel_CtrlZoomsTheEditor;
+    { a tool bar item's hover was the bar's own color in the light scheme (2026-12-26) }
+    procedure Theme_StateColorsDifferFromTheirSurface;
+    procedure Theme_StateTokensExist;
+    { Ctrl++ drew as [Ctrl][ ][ ]: a + that is the key's name (2026-12-26) }
+    procedure Shortcut_PlusIsAKeyToo;
   end;
 
 implementation
@@ -325,6 +371,8 @@ type
   TMemoAccess = class(TMemo);
   TPanelAccess = class(TPanel);
   TGroupBoxAccess = class(TGroupBox);
+  TCaptionBarButtonAccess = class(TCaptionBarButton);
+  TCaptionBarAccess = class(TCaptionBar);
 
 function TEdit.Extended: Boolean;
 begin
@@ -6116,12 +6164,1236 @@ begin
   end;
 end;
 
+{ ContentPadding is the room around a memo's text: the text's place, the width lines are folded at and the place a
+  point falls on all follow it; left alone it is the 8 and 4 it always was, or what the style sheet says }
+procedure TControlsTests.Memo_ContentPaddingPlacesTheText;
+
+  function At(ALine, ACol: Integer): TMemoPos;
+  begin
+    Result.Line := ALine;
+    Result.Col := ACol;
+  end;
+
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    Host.SetBounds(0, 0, 420, 260);
+    var Memo := TMemoAccess.Create(Host);
+    Memo.Parent := Host;
+    Memo.SetBounds(10, 10, 200, 100);
+    Memo.Lines.Text := 'abcdef';
+    Host.Show;
+    Application.ProcessMessages;
+
+    var Ppi := Memo.CurrentPPI;
+    var Whole := Memo.ClientRect;
+
+    { untouched: as before the property was there }
+    Chk.AreEqual(8, Memo.ContentPadding.Left);
+    Chk.AreEqual(4, Memo.ContentPadding.Top);
+    Chk.AreEqual(8, Memo.ContentPadding.Right);
+    Chk.AreEqual(4, Memo.ContentPadding.Bottom);
+    var View := Memo.ScrollViewportRect;
+    Chk.AreEqual(MulDiv(8, Ppi, 96), View.Left, 'the usual left');
+    Chk.AreEqual(MulDiv(4, Ppi, 96), View.Top, 'the usual top');
+    Chk.AreEqual(Whole.Right - MulDiv(8, Ppi, 96), View.Right, 'the usual right');
+    Chk.AreEqual(Whole.Bottom - MulDiv(4, Ppi, 96), View.Bottom, 'the usual bottom');
+    var Start := Memo.CaretToPixel(At(0, 0));
+    Chk.AreEqual(View.Left, Start.X, 'the text begins at the left');
+    Chk.AreEqual(View.Top, Start.Y, 'and at the top');
+    var Third := Memo.CaretToPixel(At(0, 3));
+    Chk.IsTrue(Third.X > Start.X, 'three letters on');
+    Chk.AreEqual(3, Memo.PixelToCaret(Third.X, Third.Y + 2).Col, 'the point back to its letter');
+
+    { each side its own }
+    Memo.ContentPadding.SetBounds(20, 10, 30, 12);
+    View := Memo.ScrollViewportRect;
+    Chk.AreEqual(MulDiv(20, Ppi, 96), View.Left, 'left');
+    Chk.AreEqual(MulDiv(10, Ppi, 96), View.Top, 'top');
+    Chk.AreEqual(Whole.Right - MulDiv(30, Ppi, 96), View.Right, 'right');
+    Chk.AreEqual(Whole.Bottom - MulDiv(12, Ppi, 96), View.Bottom, 'bottom');
+    var Moved := Memo.CaretToPixel(At(0, 3));
+    Chk.AreEqual(Third.X + MulDiv(20, Ppi, 96) - MulDiv(8, Ppi, 96), Moved.X, 'the caret moved with the text');
+    Chk.AreEqual(Third.Y + MulDiv(10, Ppi, 96) - MulDiv(4, Ppi, 96), Moved.Y);
+    Chk.AreEqual(3, Memo.PixelToCaret(Moved.X, Moved.Y + 2).Col, 'the same letter under the moved point');
+    Chk.AreEqual(0, Memo.PixelToCaret(1, Moved.Y + 2).Col, 'inside the padding: the first letter');
+
+    { one side set by itself }
+    Memo.ContentPadding.Left := 40;
+    Chk.AreEqual(MulDiv(40, Ppi, 96), Memo.CaretToPixel(At(0, 0)).X, 'one side');
+    Chk.AreEqual(MulDiv(10, Ppi, 96), Memo.CaretToPixel(At(0, 0)).Y, 'the others kept');
+
+    { none: the text at the very edge, the margins still added to it }
+    Memo.ContentPadding.SetBounds(0, 0, 0, 0);
+    Chk.IsTrue(Memo.ScrollViewportRect = Whole, 'no padding: the whole control');
+    Start := Memo.CaretToPixel(At(0, 0));
+    Chk.AreEqual(0, Start.X, 'at the edge');
+    Chk.AreEqual(0, Start.Y);
+    Chk.AreEqual(0, Memo.PixelToCaret(0, 0).Col);
+    Chk.AreEqual(3, Memo.PixelToCaret(Third.X - MulDiv(8, Ppi, 96), 2).Col, 'the letters where they are drawn');
+    Memo.LeftMargin := 5;
+    Chk.AreEqual(MulDiv(5, Ppi, 96), Memo.CaretToPixel(At(0, 0)).X, 'LeftMargin over no padding');
+    Memo.LeftMargin := 0;
+
+    { lines fold at the width that is left }
+    var Words := '';
+    for var I := 1 to 60 do
+      Words := Words + 'word ';
+    Memo.Lines.Text := Words.Trim;
+    var Wide := Memo.RowCount;
+    Chk.IsTrue(Wide > 1, 'folded');
+    Memo.ContentPadding.SetBounds(60, 0, 60, 0);
+    var Narrow := Memo.RowCount;
+    Chk.IsTrue(Narrow > Wide, Format('more rows in less room: %d, then %d', [Wide, Narrow]));
+    Chk.AreEqual(Memo.ScrollViewportRect.Width, Memo.ContentWidth, 'the scroll range is the room that is left');
+    Memo.ContentPadding.SetBounds(0, 0, 0, 0);
+    Chk.AreEqual(Wide, Memo.RowCount, 'and back');
+
+    { the defaults again: what the style sheet says of a side, the rest as it was }
+    Memo.ContentPadding.SetBounds(8, 4, 8, 4);
+    var Usual := Memo.RowCount;
+    Memo.Style := 'padding: 2px';
+    View := Memo.ScrollViewportRect;
+    Chk.AreEqual(MulDiv(2, Ppi, 96), View.Left, 'the style''s padding');
+    Chk.AreEqual(MulDiv(2, Ppi, 96), View.Top);
+    Chk.AreEqual(Whole.Right - MulDiv(2, Ppi, 96), View.Right);
+    Chk.AreEqual(Whole.Bottom - MulDiv(2, Ppi, 96), View.Bottom);
+    Memo.Style := 'padding: 60px';
+    Memo.Repaint;
+    for var I := 1 to 10 do
+      Application.ProcessMessages;
+    Chk.IsTrue(Memo.RowCount > Usual, 'the style''s padding folds the lines when it is painted');
+    { the property over the style }
+    Memo.ContentPadding.Left := 0;
+    View := Memo.ScrollViewportRect;
+    Chk.AreEqual(0, View.Left, 'the property wins');
+    Chk.AreEqual(MulDiv(4, Ppi, 96), View.Top, 'on every side');
+    Memo.Style := '';
+    Memo.ContentPadding.Left := 8;
+    Chk.AreEqual(MulDiv(8, Ppi, 96), Memo.ScrollViewportRect.Left, 'and the usual again');
+    Chk.AreEqual(Usual, Memo.RowCount);
+  finally
+    Host.Free;
+  end;
+end;
+
+{ the default padding is not written, neither to a form file nor to a stream; a changed side is, and is read back }
+procedure TControlsTests.Memo_ContentPaddingIsWrittenWhenChanged;
+begin
+  var Host := TForm.CreateNew(nil);
+  var Stream := TMemoryStream.Create;
+  var Words := TStringStream.Create('');
+  var Again := TMemo.Create(nil);
+  try
+    Host.Name := 'PaddingHost';
+    var Memo := TMemo.Create(Host);
+    Memo.Name := 'Notes';
+    Memo.Parent := Host;
+    Memo.SetBounds(10, 10, 200, 100);
+
+    var Saved := SaveFormFile(Host);
+    Chk.IsTrue(Saved.Contains('Notes'), 'the memo is in the file');
+    Chk.IsFalse(Saved.Contains('ContentPadding'), 'the default is not written: ' + Saved);
+    Stream.WriteComponent(Memo);
+    Stream.Position := 0;
+    ObjectBinaryToText(Stream, Words);
+    Chk.IsFalse(Words.DataString.Contains('ContentPadding'), 'nor to a stream');
+
+    Memo.ContentPadding.SetBounds(0, 4, 3, 4);
+    Saved := SaveFormFile(Host);
+    Chk.IsTrue(Saved.Contains('ContentPadding'), 'a changed one is written: ' + Saved);
+    Chk.IsTrue(Saved.Contains('Left = 0'), 'the side that changed');
+    Chk.IsTrue(Saved.Contains('Right = 3'));
+    Chk.IsFalse(Saved.Contains('Bottom = 4'), 'not the sides left alone');
+
+    Stream.Clear;
+    Stream.WriteComponent(Memo);
+    Stream.Position := 0;
+    Stream.ReadComponent(Again);
+    Chk.AreEqual(0, Again.ContentPadding.Left, 'read back');
+    Chk.AreEqual(4, Again.ContentPadding.Top);
+    Chk.AreEqual(3, Again.ContentPadding.Right);
+    Chk.AreEqual(4, Again.ContentPadding.Bottom);
+
+    { a whole padding given: its values, the memo's own object kept }
+    var Given := TPadding.Create;
+    try
+      Given.SetBounds(1, 2, 3, 4);
+      var Own := Memo.ContentPadding;
+      Memo.ContentPadding := Given;
+      Chk.IsTrue(Memo.ContentPadding = Own, 'assigned, not replaced');
+      Chk.AreEqual(2, Memo.ContentPadding.Top);
+    finally
+      Given.Free;
+    end;
+  finally
+    Again.Free;
+    Words.Free;
+    Stream.Free;
+    Host.Free;
+  end;
+end;
+
 procedure TControlsTests.Icons_HeartIsRegistered;
 begin
   Chk.IsTrue(SvgIcons.Contains('heart'), 'among the platform''s icons');
   var Heart := SvgIcons.Get('heart');
   Chk.IsTrue(Assigned(Heart), 'and found by its name');
   Chk.IsTrue(SvgIcons.Contains('star'), 'beside the star, of the same set');
+end;
+
+type
+  { a command view on a search box, over commands of its own }
+  TPaletteProbe = record
+    Host: TForm;
+    Commands: TCommandManager;
+    Box: TSearchBox;
+    View: TCommandView;
+    procedure Open;
+    procedure Close;
+    function Add(const AName, ACaption: string; const ACategory: string = ''; const ADescription: string = '';
+      const AShortcut: string = ''): TCommand;
+    { the captions found, in the list's order: 'one|two' }
+    function Found(const AText: string): string;
+    function ItemOf(const ACaption: string): Integer;
+  end;
+
+type
+  { the tree's filter, set as its search box does }
+  TFilteredTree = class(TTreeView)
+  public
+    property FilterText;
+    property FilteredNodes;
+  end;
+
+var
+  PaletteRuns: Integer;
+
+procedure NoAction;
+begin
+  Inc(PaletteRuns);
+end;
+
+procedure TPaletteProbe.Open;
+begin
+  Host := TForm.CreateNew(nil);
+  Host.SetBounds(0, 0, 600, 200);
+  Commands := TCommandManager.Create(nil);
+  Box := TSearchBox.Create(Host);
+  Box.Parent := Host;
+  Box.SetBounds(0, 0, 300, 28);
+  View := TCommandView.Create(Host);
+  View.Attach(Box, Commands);
+end;
+
+procedure TPaletteProbe.Close;
+begin
+  { the view before its box and its commands }
+  FreeAndNil(View);
+  FreeAndNil(Host);
+  FreeAndNil(Commands);
+end;
+
+function TPaletteProbe.Add(const AName, ACaption, ACategory, ADescription, AShortcut: string): TCommand;
+begin
+  Result := Commands.Add(AName, AShortcut, '', NoAction, False);
+  Result.Caption := ACaption;
+  Result.Category := ACategory;
+  Result.Description := ADescription;
+end;
+
+function TPaletteProbe.Found(const AText: string): string;
+begin
+  View.FilterCommands(AText);
+  Result := '';
+  for var I := 0 to View.ItemCount - 1 do
+  begin
+    if I > 0 then
+      Result := Result + '|';
+    Result := Result + View.Items[I].Command.Caption;
+  end;
+end;
+
+function TPaletteProbe.ItemOf(const ACaption: string): Integer;
+begin
+  for var I := 0 to View.ItemCount - 1 do
+    if View.Items[I].Command.Caption = ACaption then
+      Exit(I);
+  Result := -1;
+end;
+
+function PlacesText(const APlaces: TArray<Integer>): string;
+begin
+  Result := '';
+  for var Place in APlaces do
+  begin
+    if Result <> '' then
+      Result := Result + ',';
+    Result := Result + IntToStr(Place);
+  end;
+end;
+
+procedure TControlsTests.CommandView_FindsByKoreanInitials;
+begin
+  var Probe: TPaletteProbe;
+  Probe.Open;
+  try
+    Probe.Add('file.open', '파일 열기');
+    Probe.Add('app.settings', '설정');
+    Probe.Add('edit.copy', '복사');
+    Probe.Add('file.print', 'Print File');
+
+    Chk.AreEqual('파일 열기', Probe.Found('ㅍㅇ'), 'by initials');
+    Chk.AreEqual('1,2', PlacesText(Probe.View.Items[0].MatchPositions), 'the syllables of those initials are marked');
+    Chk.AreEqual('설정', Probe.Found('ㅅㅈ'));
+    Chk.AreEqual('파일 열기', Probe.Found('ㅍㅇ열'), 'initials then a syllable');
+    Chk.AreEqual('1,2,4', PlacesText(Probe.View.Items[0].MatchPositions));
+    Chk.AreEqual('파일 열기', Probe.Found('파ㅇ'), 'a syllable then an initial');
+    Chk.AreEqual('파일 열기', Probe.Found('팡'), 'while 파일 is being composed');
+    Chk.AreEqual('파일 열기', Probe.Found(#$1111#$110B), 'conjoining jamo');
+    Chk.AreEqual('', Probe.Found('ㅋㅋ'), 'none of those initials');
+    Chk.AreEqual('Print File', Probe.Found('pf'), 'latin as before');
+    Chk.AreEqual('1,7', PlacesText(Probe.View.Items[0].MatchPositions));
+    Probe.Found('');
+    Chk.AreEqual(4, Probe.View.ItemCount, 'all without a text');
+  finally
+    Probe.Close;
+  end;
+end;
+
+procedure TControlsTests.CommandView_RanksTypedBeforeInitials;
+begin
+  var Probe: TPaletteProbe;
+  Probe.Open;
+  try
+    Probe.Add('a.1', '설정');
+    Probe.Add('a.2', '서버 연결');
+    Probe.Add('a.3', '문서 저장');
+    Probe.Add('a.4', '파일');
+    Probe.Add('a.5', '팡파르');
+    Probe.Add('a.6', '새 파일');
+
+    { 서 as typed, then 설 it may become, then 서 inside a word }
+    Chk.AreEqual('서버 연결|설정|문서 저장', Probe.Found('서'), 'the syllable typed first');
+    Chk.AreEqual('팡파르|파일|새 파일', Probe.Found('팡'), 'the syllable as typed before its parts');
+    { the same score: the one found nearer the caption''s start, each time the same }
+    { initials alone: by name (가나다), whatever the scores - 판매 입력 is not before 파일 for its word starts }
+    Probe.Add('a.7', '판매 입력');
+    Probe.Add('a.8', '표 인쇄');
+    Chk.AreEqual('새 파일|파일|판매 입력|표 인쇄', Probe.Found('ㅍㅇ'), 'initials alone: by name');
+    Chk.AreEqual('새 파일|파일|판매 입력|표 인쇄', Probe.Found('ㅍㅇ'), 'and so again');
+    Chk.AreEqual('파일|새 파일', Probe.Found('파일'));
+  finally
+    Probe.Close;
+  end;
+end;
+
+procedure TControlsTests.CommandView_CategoryIsTheCommands;
+begin
+  var Probe: TPaletteProbe;
+  Probe.Open;
+  try
+    Probe.Add('window.close', '창 닫기', '창');
+    Probe.Add('workspace.split.right', '오른쪽으로 나누기', '작업 영역');
+    Probe.Add('cmd.ai.explain', '설명하기');
+    Probe.Add('plain', '그냥');
+
+    Probe.Found('');
+    Chk.AreEqual('창', Probe.View.Items[Probe.ItemOf('창 닫기')].Category, 'the command''s category as given');
+    Chk.AreEqual('작업 영역', Probe.View.Items[Probe.ItemOf('오른쪽으로 나누기')].Category, 'not a piece of its name');
+    Chk.AreEqual('ai', Probe.View.Items[Probe.ItemOf('설명하기')].Category, 'from the name when it has none');
+    Chk.AreEqual('', Probe.View.Items[Probe.ItemOf('그냥')].Category);
+    Chk.IsTrue(Probe.View.CategoryFromName, 'by default');
+
+    Probe.Found('ㅊ');
+    Chk.AreEqual('창', Probe.View.Items[Probe.ItemOf('창 닫기')].Category, 'with a text too');
+
+    Probe.View.CategoryFromName := False;
+    Probe.Found('');
+    Chk.AreEqual('', Probe.View.Items[Probe.ItemOf('설명하기')].Category, 'nothing from the name when told so');
+    Chk.AreEqual('창', Probe.View.Items[Probe.ItemOf('창 닫기')].Category);
+
+    { the category is drawn at the right, its own width }
+    var Parts := Probe.View.ItemParts(Probe.ItemOf('창 닫기'));
+    Chk.IsTrue(Parts.Category.Width > 0, 'the category has a place');
+    Chk.IsTrue(Parts.Category.Right <= Probe.View.ClientWidth, 'inside the list');
+    Chk.IsTrue(Parts.Category.Left > Parts.Caption.Right, 'right of the caption');
+    Chk.IsTrue(Probe.View.ItemParts(Probe.ItemOf('그냥')).Category.IsEmpty, 'none without one');
+    Chk.AreEqual('ai', CommandCategoryFromName('cmd.ai.explain'));
+    Chk.AreEqual('workspace.split', CommandCategoryFromName('workspace.split.right'));
+    Chk.AreEqual('', CommandCategoryFromName('plain'));
+  finally
+    Probe.Close;
+  end;
+end;
+
+procedure TControlsTests.CommandView_DetailBesideTheCaption;
+begin
+  var Probe: TPaletteProbe;
+  Probe.Open;
+  try
+    Probe.Add('c.1', '거래처 조회', '화면', '기준정보 > 거래처');
+    Probe.Add('c.2', '품목 조회', '화면', StringOfChar('가', 200), 'Ctrl+Shift+P');
+    Probe.Add('c.3', '설정', '도구');
+
+    Chk.IsFalse(Probe.View.ShowDetail, 'off by default: a description is a tooltip''s long text');
+    Probe.Found('');
+    Chk.AreEqual('', Probe.View.Items[Probe.ItemOf('거래처 조회')].Detail);
+    Chk.IsTrue(Probe.View.ItemParts(Probe.ItemOf('거래처 조회')).Detail.IsEmpty);
+
+    Probe.View.ShowDetail := True;
+    Probe.Found('');
+    var Short := Probe.ItemOf('거래처 조회');
+    Chk.AreEqual('기준정보 > 거래처', Probe.View.Items[Short].Detail, 'the command''s description');
+    var Parts := Probe.View.ItemParts(Short);
+    Chk.IsTrue(Parts.Detail.Width > 0, 'it has a place');
+    Chk.IsTrue(Parts.Detail.Left > Parts.Caption.Right, 'after the caption');
+    Chk.IsTrue(Parts.Detail.Right < Parts.Category.Left, 'before the category');
+    Chk.IsFalse(Parts.DetailTrimmed, 'whole when it fits');
+
+    var Long := Probe.ItemOf('품목 조회');
+    Parts := Probe.View.ItemParts(Long);
+    Chk.IsTrue(Parts.DetailTrimmed, 'cut with an ellipsis when too long');
+    Chk.IsTrue(Parts.Detail.Width > 0);
+    Chk.IsTrue(Parts.Detail.Right < Parts.Category.Left, 'and still before the category');
+    Chk.IsTrue(Parts.Category.Right < Parts.Shortcut.Left, 'the category before the shortcut');
+    Chk.IsTrue(Parts.Shortcut.Right <= Probe.View.ClientWidth);
+
+    Chk.IsTrue(Probe.View.ItemParts(Probe.ItemOf('설정')).Detail.IsEmpty, 'none without a description');
+
+    { the description is shown, not searched }
+    Chk.AreEqual('', Probe.Found('기준정보'), 'only captions are searched');
+    Chk.AreEqual('거래처 조회', Probe.Found('ㄱㄹㅊ'));
+    Chk.AreEqual('기준정보 > 거래처', Probe.View.Items[0].Detail, 'with a text too');
+  finally
+    Probe.Close;
+  end;
+end;
+
+procedure TControlsTests.TreeView_FilterFindsByKoreanInitials;
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    var Tree := TFilteredTree.Create(Host);
+    Tree.Parent := Host;
+    Tree.SetBounds(0, 0, 200, 120);
+    Tree.AddNode('파일 열기');
+    Tree.AddNode('설정');
+    Tree.AddNode('Open File');
+
+    Tree.FilterText := 'ㅍㅇ';
+    Chk.AreEqual(1, Tree.FilteredNodes.Count, 'by initials');
+    Chk.AreEqual('파일 열기', Tree.FilteredNodes[0].Text);
+    Tree.FilterText := '설저';
+    Chk.AreEqual(1, Tree.FilteredNodes.Count, 'while the last syllable is composed');
+    Tree.FilterText := '파일';
+    Chk.AreEqual(1, Tree.FilteredNodes.Count, 'as typed');
+    Tree.FilterText := 'ㅋ';
+    Chk.AreEqual(0, Tree.FilteredNodes.Count);
+    Tree.FilterText := 'n f';
+    Chk.AreEqual(1, Tree.FilteredNodes.Count, 'latin as before: a part of the text');
+    Tree.FilterText := 'nf';
+    Chk.AreEqual(0, Tree.FilteredNodes.Count, 'blanks count there');
+  finally
+    Host.Free;
+  end;
+end;
+
+procedure TControlsTests.CommandView_ListIsDrawnInTheWindow;
+begin
+  var Probe: TPaletteProbe;
+  Probe.Open;
+  try
+    Probe.Box.SetBounds(250, 4, 300, 28);
+    Probe.Add('file.open', '파일 열기');
+    Probe.Add('app.settings', '설정');
+    var Window := Vcl.Base.Controls.TWinControl(Probe.Host);
+    Chk.AreEqual(0, Window.OverlayCount, 'nothing up yet');
+
+    { typing: the box tells the view }
+    Probe.Box.OnTextChanged(Probe.Box, 'ㅍㅇ');
+    Chk.AreEqual(1, Window.OverlayCount, 'the list is on the window''s overlay layer');
+    Chk.IsTrue(Window.OverlayItem(0) = Vcl.Base.Controls.TControl(Probe.View), 'the view itself');
+    Chk.IsTrue(Probe.View.Visible);
+    Chk.AreEqual(Probe.Box.Top + Probe.Box.Height + 2, Probe.View.Top, 'just under the box');
+    Chk.IsTrue(Probe.View.Left + Probe.View.Width <= Probe.Host.Width, Format('inside the window: %d + %d in %d',
+      [Probe.View.Left, Probe.View.Width, Probe.Host.Width]));
+    Chk.IsTrue(Probe.View.Left <= Probe.Box.Left, 'moved left to fit, not right');
+    Chk.IsTrue(Probe.View.Height >= 28, 'a row high at least');
+
+    { Enter runs the first one and closes the list; with no list up it runs nothing }
+    PaletteRuns := 0;
+    var Key: Word := VK_RETURN;
+    Probe.Box.OnSearchKeyDown(Probe.Box, Key, []);
+    Chk.AreEqual(1, PaletteRuns, 'Enter runs the selected command');
+    Chk.AreEqual(0, Window.OverlayCount, 'and the list is gone');
+    Chk.IsFalse(Probe.View.Visible);
+    Key := VK_RETURN;
+    Probe.Box.OnSearchKeyDown(Probe.Box, Key, []);
+    Chk.AreEqual(1, PaletteRuns, 'nothing while no list is up');
+
+    { a text that finds nothing, an empty one: no list }
+    Probe.Box.OnTextChanged(Probe.Box, '설');
+    Chk.AreEqual(1, Window.OverlayCount);
+    Probe.Box.OnTextChanged(Probe.Box, 'ㅋㅋ');
+    Chk.AreEqual(0, Window.OverlayCount, 'nothing found');
+    Probe.Box.OnTextChanged(Probe.Box, '설');
+    Probe.Box.OnTextChanged(Probe.Box, '');
+    Chk.AreEqual(0, Window.OverlayCount, 'no text');
+
+    { the window goes while the list is up }
+    Probe.Box.OnTextChanged(Probe.Box, '설');
+    Chk.AreEqual(1, Window.OverlayCount);
+    Probe.Host.Free;
+    Probe.Host := nil;
+    { the window owned the view }
+    Probe.View := nil;
+  finally
+    Probe.Close;
+  end;
+end;
+
+{ half the bar's height: at 48 (Word's) the glyphs were 24 instead of the 17 of the default bar }
+procedure TControlsTests.CaptionBar_GlyphsKeepTheirSizeInATallerBar;
+
+  procedure CheckAt(ABar: TCaptionBar; ADefaultHeight, ATallHeight, ALowHeight: Integer; const AWhere: string);
+  begin
+    var Buttons: TArray<TCaptionBarButton> := [ABar.BtnMenu, ABar.BtnMinimize, ABar.BtnMaximize, ABar.BtnClose];
+    var Sizes: TArray<Integer>;
+    SetLength(Sizes, Length(Buttons));
+
+    ABar.Height := ADefaultHeight;
+    for var I := 0 to High(Buttons) do
+    begin
+      Chk.AreEqual(ADefaultHeight, Buttons[I].Height, Format('%s, button %d: as high as the bar', [AWhere, I]));
+      Sizes[I] := Buttons[I].GlyphRect.Width;
+      Chk.AreEqual(ADefaultHeight div 2, Sizes[I], Format('%s, button %d: half the default bar', [AWhere, I]));
+    end;
+
+    ABar.Height := ATallHeight;
+    for var I := 0 to High(Buttons) do
+    begin
+      var Button := Buttons[I];
+      var Glyph := Button.GlyphRect;
+      var Told := Format('%s, button %d in the taller bar', [AWhere, I]);
+      Chk.AreEqual(ATallHeight, Button.Height, Told + ': the button follows the bar');
+      Chk.AreEqual(Sizes[I], Glyph.Width, Told + ': the glyph does not');
+      Chk.AreEqual(Sizes[I], Glyph.Height, Told + ': square');
+      Chk.AreEqual((Button.Width - Glyph.Width) div 2, Glyph.Left, Told + ': in the middle, across');
+      Chk.AreEqual((Button.Height - Glyph.Height) div 2, Glyph.Top, Told + ': in the middle, down');
+      Chk.IsTrue(Abs(Glyph.Top - (Button.Height - Glyph.Bottom)) <= 1, Told + ': as much above as below');
+    end;
+
+    { a bar lower than the default (an MDI child's): the glyph still fits, as before }
+    ABar.Height := ALowHeight;
+    Chk.AreEqual(ALowHeight div 2, ABar.BtnClose.GlyphRect.Width, AWhere + ': half a lower bar');
+    ABar.Height := ADefaultHeight;
+  end;
+
+begin
+  Application.Unattended := True;
+  var Host := TForm.CreateNew(nil);
+  try
+    Host.Position := poDesigned;
+    Host.SetBounds(-20000, 0, 600, 300);
+    var Bar := TCaptionBar.Create(Host);
+    Bar.Parent := Host;
+    Bar.SetBounds(0, 0, 600, 34);
+    Host.Show;
+    PaintsIn(200);
+
+    { controls are laid out in units of 96 dpi whatever the screen (CurrentPPI is 96; the window scales the drawing) }
+    Chk.AreEqual(96, Bar.CurrentPPI, 'laid out at 96 dpi');
+    CheckAt(Bar, 34, 48, 28, 'as made');
+
+    { scaled by 150 % (the application's zoom, the one scale a control knows): the default bar's glyph there, 51 div 2 }
+    for var Button in [Bar.BtnMenu, Bar.BtnMinimize, Bar.BtnMaximize, Bar.BtnClose] do
+      TCaptionBarButtonAccess(Button).ChangeScale(3, 2, False);
+    CheckAt(Bar, 51, 72, 42, 'scaled by 150 %');
+  finally
+    Host.Free;
+  end;
+end;
+
+{ the button of the application's icon has no hint, and the name was taken from the hint: a screen reader said "button" }
+procedure TControlsTests.CaptionBar_ButtonsHaveNames;
+
+  function NameOf(AButton: TCaptionBarButton): string;
+  begin
+    Result := (AButton as IAccessibleControl).UIAName;
+  end;
+
+begin
+  Application.Unattended := True;
+  var Shown := CurrentLangCode;
+  var Host := TForm.CreateNew(nil);
+  var Title := Vcl.Base.Forms.TTitleBar.Create(nil);
+  try
+    ChangeLanguage('ko');
+    Host.Position := poDesigned;
+    Host.SetBounds(-20000, 0, 600, 300);
+    var Bar := TCaptionBar.Create(Host);
+    Bar.Parent := Host;
+    Bar.SetBounds(0, 0, 600, 34);
+    var ThemeButton := Bar.AddButton(cbkTheme);
+    var MenuButton := Bar.AddButton(cbkMenu);
+    var Captioned := Bar.AddButton(cbkCustom);
+    Captioned.Caption := '&Go';
+    var Hinted := Bar.AddButton(cbkCustom);
+    Hinted.SvgIcon := 'search';
+    Hinted.Hint := 'Find';
+    var IconOnly := Bar.AddButton(cbkCustom);
+    IconOnly.SvgIcon := 'search';
+    Host.Show;
+    PaintsIn(200);
+
+    Chk.AreEqual('시스템 메뉴', NameOf(Bar.BtnMenu), 'the application icon');
+    Chk.AreEqual('최소화', NameOf(Bar.BtnMinimize));
+    Chk.AreEqual('최대화', NameOf(Bar.BtnMaximize));
+    Chk.AreEqual('닫기', NameOf(Bar.BtnClose));
+    Chk.AreEqual('테마 변경', NameOf(ThemeButton));
+    Chk.AreEqual('메뉴', NameOf(MenuButton));
+    Chk.AreEqual('', Bar.BtnMenu.Hint, 'the icon keeps no tooltip');
+    Chk.AreEqual('닫기', Bar.BtnClose.Hint, 'the tooltip');
+
+    { the application's own: caption, hint, and the icon's name when there is nothing else }
+    Chk.AreEqual('Go', NameOf(Captioned), 'a caption, without its accelerator');
+    Chk.AreEqual('Find', NameOf(Hinted), 'a hint');
+    Chk.AreEqual('search', NameOf(IconOnly), 'only an icon');
+
+    { the language changed while the bar is up: names at once, tooltips when next drawn }
+    ChangeLanguage('en');
+    Chk.AreEqual('System menu', NameOf(Bar.BtnMenu), 'the application icon, English');
+    Chk.AreEqual('Minimize', NameOf(Bar.BtnMinimize));
+    Chk.AreEqual('Maximize', NameOf(Bar.BtnMaximize));
+    Chk.AreEqual('Close', NameOf(Bar.BtnClose));
+    Chk.AreEqual('Change Theme', NameOf(ThemeButton));
+    Chk.AreEqual('Menu', NameOf(MenuButton));
+    Bar.BtnClose.Invalidate;
+    Bar.BtnMinimize.Invalidate;
+    PaintsIn(200);
+    Chk.AreEqual('Close', Bar.BtnClose.Hint, 'the tooltip follows');
+    Chk.AreEqual('Minimize', Bar.BtnMinimize.Hint);
+
+    { a tooltip the application wrote is left alone, and is not the name }
+    Bar.BtnClose.Hint := 'Quit';
+    Bar.BtnClose.Invalidate;
+    PaintsIn(200);
+    Chk.AreEqual('Quit', Bar.BtnClose.Hint, 'the application''s tooltip stays');
+    Chk.AreEqual('Close', NameOf(Bar.BtnClose), 'the name is the kind''s');
+
+    { the maximize button of a maximized window restores it }
+    ShowWindow(Host.Handle, SW_MAXIMIZE);
+    Chk.IsTrue(IsZoomed(Host.Handle), 'maximized');
+    Chk.AreEqual('Restore Down', NameOf(Bar.BtnMaximize));
+    ChangeLanguage('ko');
+    Chk.AreEqual('이전 크기로 복원', NameOf(Bar.BtnMaximize));
+    Bar.BtnMaximize.Invalidate;
+    PaintsIn(200);
+    Chk.AreEqual('이전 크기로 복원', Bar.BtnMaximize.Hint, 'its tooltip too');
+    ShowWindow(Host.Handle, SW_RESTORE);
+    Chk.AreEqual('최대화', NameOf(Bar.BtnMaximize), 'restored');
+
+    { the other title bar (TTitleBar, Vcl.Base.Forms): Korean whatever the language }
+    Chk.AreEqual('최소화', Title.Button(Vcl.Base.Forms.cbMinimize).AutomationName);
+    Chk.AreEqual('최대화', Title.Button(Vcl.Base.Forms.cbMaximize).AutomationName);
+    Chk.AreEqual('닫기', Title.Button(Vcl.Base.Forms.cbClose).AutomationName);
+    ChangeLanguage('en');
+    Chk.AreEqual('Minimize', Title.Button(Vcl.Base.Forms.cbMinimize).AutomationName);
+    Chk.AreEqual('Maximize', Title.Button(Vcl.Base.Forms.cbMaximize).AutomationName);
+    Chk.AreEqual('Close', Title.Button(Vcl.Base.Forms.cbClose).AutomationName);
+  finally
+    Title.Free;
+    Host.Free;
+    ChangeLanguage(Shown);
+  end;
+end;
+
+procedure TControlsTests.CloseAskedAndRefused(Sender: TObject; var CanClose: Boolean);
+begin
+  Inc(FCloseAsked);
+  CanClose := False;
+end;
+
+{ a click, UI Automation's Invoke and a right click on the bar: the window's system menu, its items as the window is,
+  the command chosen sent to the window }
+procedure TControlsTests.CaptionBar_IconOpensTheSystemMenu;
+var
+  Shown: Integer;
+  Window: HWND;
+  Place: TPoint;
+  Greyed: string;
+  Choice: Cardinal;
+
+  function NewHost(AIcons: TBorderIcons; out ABar: TCaptionBar): TForm;
+  begin
+    Result := TForm.CreateNew(nil);
+    Result.Position := poDesigned;
+    Result.BorderIcons := AIcons;
+    Result.SetBounds(-20000, 0, 600, 300);
+    ABar := TCaptionBar.Create(Result);
+    ABar.Parent := Result;
+    ABar.SetBounds(0, 0, 600, 34);
+    Result.Show;
+    PaintsIn(200);
+  end;
+
+begin
+  Application.Unattended := True;
+  { in place of the menu's own loop: what was shown, where, which items were greyed; answers the command to choose }
+  SystemMenuPopupHook :=
+    function(AWindow: HWND; AMenu: HMENU; const AScreenPos: TPoint): Cardinal
+    const
+      Commands: array[0..5] of Cardinal = (SC_RESTORE, SC_MOVE, SC_SIZE, SC_MINIMIZE, SC_MAXIMIZE, SC_CLOSE);
+      Names: array[0..5] of string = ('restore', 'move', 'size', 'minimize', 'maximize', 'close');
+    begin
+      Inc(Shown);
+      Window := AWindow;
+      Place := AScreenPos;
+      Greyed := '';
+      for var I := 0 to High(Commands) do
+        if GetMenuState(AMenu, Commands[I], MF_BYCOMMAND) and (MF_GRAYED or MF_DISABLED) <> 0 then
+          Greyed := Greyed + Names[I] + ';';
+      Result := Choice;
+      Choice := 0;
+    end;
+  var Bar: TCaptionBar;
+  var Host := NewHost([biSystemMenu, biMinimize, biMaximize], Bar);
+  try
+    var Icon := TCaptionBarButtonAccess(Bar.BtnMenu);
+    Shown := 0;
+    Choice := 0;
+
+    { a click: under the button, at its left }
+    Icon.Click;
+    Chk.AreEqual(0, Shown, 'not inside the click: after it');
+    PaintsIn(100);
+    Chk.AreEqual(1, Shown, 'a click shows the menu');
+    Chk.IsTrue(Window = Host.Handle, 'the window''s own');
+    var Below := Icon.ClientToScreen(Point(0, Icon.Height));
+    Chk.AreEqual(Below.X, Place.X, 'at the button''s left');
+    Chk.AreEqual(Below.Y, Place.Y, 'under the button');
+    Chk.AreEqual('restore;', Greyed, 'a window neither maximized nor minimized');
+
+    { UI Automation's Invoke is the click; the command chosen goes to the window }
+    Choice := SC_MAXIMIZE;
+    (Bar.BtnMenu as IAccessibleControl).UIAInvoke;
+    PaintsIn(100);
+    Chk.AreEqual(2, Shown, 'Invoke shows it');
+    Chk.IsTrue(IsZoomed(Host.Handle), 'the command chosen is done: maximized');
+
+    { maximized: restore, not maximize; such a window is not moved or sized }
+    Icon.Click;
+    PaintsIn(100);
+    Chk.AreEqual(3, Shown);
+    Chk.AreEqual('move;size;maximize;', Greyed, 'a maximized window');
+    Choice := SC_RESTORE;
+    Icon.Click;
+    PaintsIn(100);
+    Chk.IsFalse(IsZoomed(Host.Handle), 'restored from the menu');
+
+    { a right click on the bar: the same menu, where the mouse is }
+    Shown := 0;
+    TCaptionBarAccess(Bar).MouseUp(mbRight, [], 200, 10);
+    PaintsIn(100);
+    Chk.AreEqual(1, Shown, 'a right click on the caption');
+    var Clicked := Bar.ClientToScreen(Point(200, 10));
+    Chk.AreEqual(Clicked.X, Place.X, 'at the mouse');
+    Chk.AreEqual(Clicked.Y, Place.Y);
+
+    { the application's own action instead: no system menu }
+    var Own := 0;
+    Bar.BtnMenu.OnAction :=
+      procedure
+      begin
+        Inc(Own);
+      end;
+    Shown := 0;
+    Icon.Click;
+    PaintsIn(100);
+    Chk.AreEqual(1, Own, 'the application''s action');
+    Chk.AreEqual(0, Shown, 'and not the menu');
+    Bar.BtnMenu.OnAction := nil;
+  finally
+    Host.Free;
+  end;
+
+  { BorderIcons: without minimize and maximize those are greyed; without the system menu there is none }
+  Host := NewHost([biSystemMenu], Bar);
+  try
+    Shown := 0;
+    TCaptionBarButtonAccess(Bar.BtnMenu).Click;
+    PaintsIn(100);
+    Chk.AreEqual(1, Shown);
+    Chk.AreEqual('restore;minimize;maximize;', Greyed, 'a window that is not minimized or maximized');
+  finally
+    Host.Free;
+  end;
+  Host := NewHost([], Bar);
+  try
+    Shown := 0;
+    TCaptionBarButtonAccess(Bar.BtnMenu).Click;
+    PaintsIn(100);
+    Chk.AreEqual(0, Shown, 'a window without a system menu');
+  finally
+    Host.Free;
+    SystemMenuPopupHook := nil;
+  end;
+end;
+
+{ Windows closes on the double click although the first click opened the menu: the second press closes the menu,
+  comes to the button, and is the close command (the form is asked).
+  The presses are the window's messages, in the order the mouse sends them (down, up, and the click from the up):
+  called as methods in another order, the second click showed the menu again on a window that was closing, and a
+  press still held down never closed (the window holds the mouse then, and Windows drops WM_SYSCOMMAND) }
+procedure TControlsTests.CaptionBar_IconClosesOnADoubleClick;
+var
+  Shown: Integer;
+  Linger: Cardinal;
+  Host: TForm;
+
+  procedure Down(AX: Integer = 5);
+  begin
+    SendMessage(Host.Handle, WM_LBUTTONDOWN, MK_LBUTTON, MakeLParam(AX, 5));
+  end;
+
+  procedure Up(AX: Integer = 5; AY: Integer = 5);
+  begin
+    SendMessage(Host.Handle, WM_LBUTTONUP, 0, MakeLParam(AX, AY));
+  end;
+
+begin
+  Application.Unattended := True;
+  { in place of the menu's own loop; Linger: how long the menu stays up before it is closed without a choice }
+  SystemMenuPopupHook :=
+    function(AWindow: HWND; AMenu: HMENU; const AScreenPos: TPoint): Cardinal
+    begin
+      Inc(Shown);
+      if Linger > 0 then
+        Sleep(Linger);
+      Linger := 0;
+      Result := 0;
+    end;
+  Host := TForm.CreateNew(nil);
+  try
+    Host.Position := poDesigned;
+    Host.SetBounds(-20000, 0, 600, 300);
+    Host.OnCloseQuery := CloseAskedAndRefused;
+    var Bar := TCaptionBar.Create(Host);
+    Bar.Parent := Host;
+    Bar.SetBounds(0, 0, 600, 34);
+    Host.Show;
+    PaintsIn(200);
+    Shown := 0;
+    Linger := 0;
+    FCloseAsked := 0;
+    var LaterThanADoubleClick := GetDoubleClickTime + 100;
+
+    { the first click: the menu, closed again (here at once) }
+    Down;
+    Up;
+    PaintsIn(50);
+    Chk.AreEqual(1, Shown, 'the first click shows the menu');
+    Chk.AreEqual(0, FCloseAsked, 'and closes nothing');
+
+    { the second, at the same place within the double click time }
+    Down(6);
+    Chk.IsTrue(GetCapture <> Host.Handle, 'the window does not hold the mouse: it would not hear the close command');
+    Up(6);
+    PaintsIn(100);
+    Chk.AreEqual(1, FCloseAsked, 'the double click asks the form to close, once');
+    Chk.AreEqual(1, Shown, 'and does not show the menu again');
+    Chk.IsTrue(Host.Visible, 'the form refused: still there');
+
+    { a third press is a first one again }
+    Down(6);
+    Up(6);
+    PaintsIn(50);
+    Chk.AreEqual(2, Shown, 'a click after the double click');
+    Chk.AreEqual(1, FCloseAsked);
+
+    { it closes on the second press, not on its release }
+    Sleep(LaterThanADoubleClick);
+    Down;
+    Up;
+    PaintsIn(50);
+    Chk.AreEqual(3, Shown);
+    Down;
+    PaintsIn(100);
+    Chk.AreEqual(2, FCloseAsked, 'asked while the button is still down');
+    Up;
+    PaintsIn(100);
+    Chk.AreEqual(3, Shown, 'the release shows no menu');
+    Chk.AreEqual(2, FCloseAsked);
+
+    { both presses before the menu of the first came up: the close only }
+    Sleep(LaterThanADoubleClick);
+    Down;
+    Up;
+    Down;
+    Up;
+    PaintsIn(100);
+    Chk.AreEqual(3, FCloseAsked, 'two presses in a row close');
+    Chk.AreEqual(3, Shown, 'and the menu of the first does not come up after it');
+
+    { the second press as Windows' own double click message }
+    Sleep(LaterThanADoubleClick);
+    Down;
+    Up;
+    PaintsIn(50);
+    Chk.AreEqual(4, Shown);
+    SendMessage(Host.Handle, WM_LBUTTONDBLCLK, MK_LBUTTON, MakeLParam(5, 5));
+    Up;
+    PaintsIn(100);
+    Chk.AreEqual(4, FCloseAsked, 'WM_LBUTTONDBLCLK closes');
+    Chk.AreEqual(4, Shown);
+
+    { the press that closed the menu, later than a double click: the menu stays closed }
+    Sleep(LaterThanADoubleClick);
+    Linger := LaterThanADoubleClick;
+    Down;
+    Up;
+    PaintsIn(50);
+    Chk.AreEqual(5, Shown, 'the menu, up for longer than a double click');
+    Down;
+    Up;
+    PaintsIn(50);
+    Chk.AreEqual(5, Shown, 'pressing the icon closes its menu');
+    Chk.AreEqual(4, FCloseAsked);
+
+    { later it is a click as any other }
+    Sleep(LaterThanADoubleClick);
+    Down;
+    Up;
+    PaintsIn(50);
+    Chk.AreEqual(6, Shown, 'a click later');
+
+    { a second press let go elsewhere leaves nothing behind: UI Automation's Invoke shows the menu }
+    Down;
+    Up(300, 200);
+    PaintsIn(100);
+    Chk.AreEqual(5, FCloseAsked, 'asked although let go elsewhere');
+    Chk.AreEqual(6, Shown, 'and no menu');
+    (Bar.BtnMenu as IAccessibleControl).UIAInvoke;
+    PaintsIn(50);
+    Chk.AreEqual(7, Shown, 'Invoke after a press let go elsewhere');
+
+    { a form hidden before the menu came up (closing) gets none }
+    Sleep(LaterThanADoubleClick);
+    Down;
+    Up;
+    Host.Hide;
+    PaintsIn(100);
+    Chk.AreEqual(7, Shown, 'no menu on a hidden form');
+    Chk.AreEqual(5, FCloseAsked, 'nor a close');
+  finally
+    Host.Free;
+    SystemMenuPopupHook := nil;
+  end;
+end;
+
+procedure TControlsTests.WheelKeysAsked(Sender: TObject; Shift: TShiftState; WheelDelta: Integer; MousePos: TPoint; var Handled: Boolean);
+begin
+  FWheelShift := Shift;
+  FWheelLog := FWheelLog + 'wheel ';
+end;
+
+procedure TControlsTests.WheelKeysWentDown(Sender: TObject; Shift: TShiftState; MousePos: TPoint; var Handled: Boolean);
+begin
+  FWheelDownShift := Shift;
+  FWheelLog := FWheelLog + 'down ';
+  Handled := True;
+end;
+
+procedure TControlsTests.Wheel_KeysOfTheMessageReachTheControl;
+const
+  { Alt is the keyboard's now (KeysToShiftState), not the message's: not compared }
+  Compared = [ssShift, ssCtrl, ssLeft, ssRight, ssMiddle];
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    Host.SetBounds(-20000, 0, 400, 300);
+    var Box := TScrollBox.Create(Host);
+    Box.Parent := Host;
+    Box.SetBounds(0, 0, 200, 100);
+    Box.OnMouseWheel := WheelKeysAsked;
+    Box.OnMouseWheelDown := WheelKeysWentDown;
+    Host.Show;
+    Application.ProcessMessages;
+
+    { as Windows sends it: the pointer over the box, then the wheel to the window with its keys in the low word }
+    var Turn := procedure(AKeys: Word)
+      begin
+        FWheelLog := '';
+        FWheelShift := [ssTouch];
+        FWheelDownShift := [ssTouch];
+        var Where := Box.ClientToScreen(Point(10, 10));
+        SendMessage(Host.Handle, WM_MOUSEMOVE, 0, MakeLParam(10, 10));
+        SendMessage(Host.Handle, WM_MOUSEWHEEL, WPARAM(MakeLong(AKeys, Word(SmallInt(-WHEEL_DELTA)))),
+          LPARAM(MakeLong(Word(Where.X), Word(Where.Y))));
+      end;
+
+    Turn(MK_CONTROL);
+    Chk.AreEqual('wheel down ', FWheelLog, 'the wheel came to the box under the pointer');
+    Chk.IsTrue(FWheelShift * Compared = [ssCtrl], 'Ctrl+wheel: OnMouseWheel is told of Ctrl');
+    Chk.IsTrue(FWheelDownShift * Compared = [ssCtrl], 'and so is OnMouseWheelDown');
+
+    Turn(MK_SHIFT);
+    Chk.IsTrue(FWheelShift * Compared = [ssShift], 'Shift+wheel');
+    Chk.IsTrue(FWheelDownShift * Compared = [ssShift], 'Shift+wheel, the notch');
+
+    Turn(MK_CONTROL or MK_SHIFT or MK_MBUTTON);
+    Chk.IsTrue(FWheelShift * Compared = [ssCtrl, ssShift, ssMiddle], 'both keys and a button');
+
+    Turn(0);
+    Chk.IsTrue(FWheelShift * Compared = [], 'a plain wheel is a plain wheel');
+    Chk.IsTrue(FWheelDownShift * Compared = [], 'a plain notch');
+  finally
+    Host.Free;
+  end;
+end;
+
+procedure TControlsTests.Wheel_CtrlZoomsTheEditor;
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    Host.SetBounds(-20000, 0, 600, 400);
+    var Editor := Vcl.TextEditor.TTextEditor.Create(Host);
+    Editor.Parent := Host;
+    Editor.SetBounds(0, 0, 500, 300);
+    Editor.Text := 'one' + sLineBreak + 'two' + sLineBreak + 'three';
+    Host.Show;
+    Application.ProcessMessages;
+
+    var Turn := procedure(AKeys: Word; ADelta: Integer)
+      begin
+        var Where := Editor.ClientToScreen(Point(200, 100));
+        SendMessage(Host.Handle, WM_MOUSEMOVE, 0, MakeLParam(200, 100));
+        SendMessage(Host.Handle, WM_MOUSEWHEEL, WPARAM(MakeLong(AKeys, Word(SmallInt(ADelta)))),
+          LPARAM(MakeLong(Word(Where.X), Word(Where.Y))));
+      end;
+
+    var Before := Editor.ZoomPercentage;
+    if Before <= 0 then
+      Before := 100;
+    Turn(0, WHEEL_DELTA);
+    Chk.IsTrue(Editor.ZoomPercentage in [0, 100], Format('a plain wheel scrolls, the zoom stays: %d', [Editor.ZoomPercentage]));
+    Turn(MK_CONTROL, WHEEL_DELTA);
+    Chk.AreEqual(Before + 10, Editor.ZoomPercentage, 'Ctrl+wheel away from the user: a tenth larger');
+    Turn(MK_CONTROL, -WHEEL_DELTA);
+    Turn(MK_CONTROL, -WHEEL_DELTA);
+    Chk.AreEqual(Before - 10, Editor.ZoomPercentage, 'and towards: smaller');
+  finally
+    Host.Free;
+  end;
+end;
+
+type
+  { a color a state is drawn in, and what it is usually drawn on }
+  TStateOnSurface = record
+    State, Surface: string;
+  end;
+
+const
+  { the theme's tokens (Vcl.Themes), as the controls pair them }
+  StatesOnSurfaces: array[0..30] of TStateOnSurface = (
+    { buttons: filled, and the flat ones of a tool bar, a button edit, a caption - drawn straight on the face or the
+      window }
+    (State: 'button.hover'; Surface: 'button.bg'),
+    (State: 'button.hover'; Surface: 'panel.bg'),
+    (State: 'button.hover'; Surface: 'bg'),
+    (State: 'button.hover'; Surface: 'tab.bar'),
+    (State: 'button.pressed'; Surface: 'button.bg'),
+    (State: 'button.pressed'; Surface: 'panel.bg'),
+    (State: 'button.pressed'; Surface: 'bg'),
+    (State: 'button.pressed'; Surface: 'button.hover'),
+    { tabs, a status bar's panel, a command list's row }
+    (State: 'tab.hover'; Surface: 'tab.bar'),
+    (State: 'tab.hover'; Surface: 'statusbar.bg'),
+    (State: 'tab.hover'; Surface: 'bg'),
+    (State: 'tab.active'; Surface: 'tab.bar'),
+    { rows: grid, navigation view, tree and list }
+    (State: 'grid.row.hover.bg'; Surface: 'grid.bg'),
+    (State: 'grid.row.selected.bg'; Surface: 'grid.bg'),
+    (State: 'nav.item.hover.bg'; Surface: 'nav.bg'),
+    (State: 'nav.item.selected.bg'; Surface: 'nav.bg'),
+    (State: 'selection'; Surface: 'bg'),
+    (State: 'selection'; Surface: 'panel.bg'),
+    { the third background is the hover of what sits on the first two }
+    (State: 'bg.tertiary'; Surface: 'bg'),
+    (State: 'bg.tertiary'; Surface: 'bg.secondary'),
+    (State: 'toggle.hover.bg'; Surface: 'bg'),
+    (State: 'toggle.hover.bg'; Surface: 'panel.bg'),
+    { menus }
+    (State: 'menu.item.hover.bg'; Surface: 'menu.bg'),
+    (State: 'accent.subtle'; Surface: 'bg'),
+    (State: 'accent.subtle'; Surface: 'bg.secondary'),
+    { scroll bars and splitters }
+    (State: 'scrollbar.thumb'; Surface: 'scrollbar.track'),
+    (State: 'scrollbar.thumb.hover'; Surface: 'scrollbar.thumb'),
+    (State: 'scrollbar.thumb.pressed'; Surface: 'scrollbar.thumb.hover'),
+    (State: 'splitter.hover'; Surface: 'splitter.line'),
+    { the inspector, the editor }
+    (State: 'inspector.selected'; Surface: 'inspector.bg'),
+    (State: 'editor.line.active'; Surface: 'editor.bg'));
+
+  { the default sheet's variables (Vcl.Styles): Button:hover on Button, and either on the face }
+  VariablesOnSurfaces: array[0..5] of TStateOnSurface = (
+    (State: '--control-hover'; Surface: '--control'),
+    (State: '--control-hover'; Surface: '--face'),
+    (State: '--control-hover'; Surface: '--window'),
+    (State: '--control-active'; Surface: '--control'),
+    (State: '--control-active'; Surface: '--face'),
+    (State: '--control-active'; Surface: '--control-hover'));
+
+  { the least difference a state must have from its surface, as CIE L*a*b* distance: Office's own steps (#ffffff to
+    #f5f5f5, #f5f5f5 to #ebebeb) are 3.4 and over; two grays a step of 4 apart in the dark (#292929, #2d2d2d) are 1.8 }
+  LeastStateDifference = 3.0;
+
+{ the distance of two colors ($RRGGBB) in CIE L*a*b* (D65) }
+function ColorDistance(AFirst, ASecond: Cardinal): Double;
+
+  procedure ToLab(ARgb: Cardinal; out ALightness, AGreenRed, ABlueYellow: Double);
+
+    function Linear(AChannel: Byte): Double;
+    begin
+      var Value := AChannel / 255;
+      Result := if Value <= 0.04045 then Value / 12.92 else Power((Value + 0.055) / 1.055, 2.4);
+    end;
+
+    function Curve(AValue: Double): Double;
+    begin
+      Result := if AValue > 0.008856 then Power(AValue, 1 / 3) else 7.787 * AValue + 16 / 116;
+    end;
+
+  begin
+    var Red := Linear((ARgb shr 16) and $FF);
+    var Green := Linear((ARgb shr 8) and $FF);
+    var Blue := Linear(ARgb and $FF);
+    var X := Curve((0.4124564 * Red + 0.3575761 * Green + 0.1804375 * Blue) / 0.95047);
+    var Y := Curve(0.2126729 * Red + 0.7151522 * Green + 0.0721750 * Blue);
+    var Z := Curve((0.0193339 * Red + 0.1191920 * Green + 0.9503041 * Blue) / 1.08883);
+    ALightness := 116 * Y - 16;
+    AGreenRed := 500 * (X - Y);
+    ABlueYellow := 200 * (Y - Z);
+  end;
+
+begin
+  var L1, A1, B1, L2, A2, B2: Double;
+  ToLab(AFirst, L1, A1, B1);
+  ToLab(ASecond, L2, A2, B2);
+  Result := Sqrt(Sqr(L1 - L2) + Sqr(A1 - A2) + Sqr(B1 - B2));
+end;
+
+procedure TControlsTests.Theme_StateColorsDifferFromTheirSurface;
+
+  { a TColor ($00BBGGRR) as $RRGGBB }
+  function TColorRgb(AColor: TColor): Cardinal;
+  begin
+    var Color := Cardinal(ColorToRGB(AColor));
+    Result := ((Color and $FF) shl 16) or (Color and $FF00) or ((Color shr 16) and $FF);
+  end;
+
+  function TokenRgb(const AToken: string): Cardinal;
+  begin
+    Result := TColorRgb(Vcl.Themes.Theme(AToken));
+  end;
+
+begin
+  var SchemeBefore := Vcl.Styles.ColorScheme;
+  var Offenders := '';
+  var Listing := '';
+  try
+    for var Dark := False to True do
+    begin
+      Vcl.Styles.SetColorScheme(if Dark then csDark else csLight);
+      Vcl.Themes.ApplyPlatformTheme;
+      var SchemeName := if Dark then 'dark' else 'light';
+      Chk.AreEqual(Dark, Vcl.Themes.IsDarkTheme, 'the theme follows the scheme: ' + SchemeName);
+
+      var Tell := procedure(const AState, ASurface: string; AStateRgb, ASurfaceRgb: Cardinal)
+        begin
+          var Distance := ColorDistance(AStateRgb, ASurfaceRgb);
+          var Line := Format('%s: %s #%.6x on %s #%.6x = %.1f', [SchemeName, AState, AStateRgb, ASurface, ASurfaceRgb,
+            Distance]);
+          Listing := Listing + Line + sLineBreak;
+          if Distance < LeastStateDifference then
+            Offenders := Offenders + Line + '; ';
+        end;
+
+      for var Pair in StatesOnSurfaces do
+        Tell(Pair.State, Pair.Surface, TokenRgb(Pair.State), TokenRgb(Pair.Surface));
+
+      { the ribbon's colors are its own (Vcl.Ribbon.Theme): a tab on the ribbon, an item on a group's card }
+      Tell(RibbonColorKey(rcTabHover), RibbonColorKey(rcBackground), TColorRgb(RibbonColor(rcTabHover)),
+        TColorRgb(RibbonColor(rcBackground)));
+      Tell(RibbonColorKey(rcItemHover), RibbonColorKey(rcCard), TColorRgb(RibbonColor(rcItemHover)),
+        TColorRgb(RibbonColor(rcCard)));
+
+      for var Pair in VariablesOnSurfaces do
+      begin
+        var State, Surface: TStyleColor;
+        Chk.IsTrue(Vcl.Styles.TryStyleVariableColor(Pair.State, State), Pair.State + ' is a color');
+        Chk.IsTrue(Vcl.Styles.TryStyleVariableColor(Pair.Surface, Surface), Pair.Surface + ' is a color');
+        Tell(Pair.State, Pair.Surface, State.Rgb, Surface.Rgb);
+      end;
+    end;
+  finally
+    Vcl.Styles.SetColorScheme(SchemeBefore);
+    Vcl.Themes.ApplyPlatformTheme;
+  end;
+
+  { the whole table, for whoever chooses colors: LUMI_STATE_COLORS names the file }
+  var ListingFile := GetEnvironmentVariable('LUMI_STATE_COLORS');
+  if ListingFile <> '' then
+    TFile.WriteAllText(ListingFile, Listing, TEncoding.UTF8);
+
+  Chk.AreEqual('', Offenders, 'a hovered, pressed or selected part looks like what it lies on');
+end;
+
+procedure TControlsTests.Theme_StateTokensExist;
+begin
+  { a token no theme and no catalog entry has resolves to the window's color, and a hover drawn with it is not seen on
+    a window-colored surface: a grid's filter box, a tab's close button, a list's and a signature pad's header button
+    asked for 'bg.hover' and 'control.hover', which no theme has. These are the ones to ask for. }
+  for var Token in ['button.hover', 'button.pressed', 'tab.hover', 'grid.row.hover.bg', 'nav.item.hover.bg',
+    'menu.item.hover.bg', 'toggle.hover.bg', 'scrollbar.thumb.hover', 'splitter.hover'] do
+  begin
+    var Found := False;
+    for var Known in Vcl.Themes.ThemeColorTokenNames do
+      if Known = Token then
+        Found := True;
+    Chk.IsTrue(Found, Token + ' is a token of the theme');
+  end;
+end;
+
+procedure TControlsTests.Shortcut_PlusIsAKeyToo;
+
+  function Caps(const AShortcut: string): string;
+  begin
+    Result := '';
+    for var Key in KbdCapKeys(AShortcut) do
+      Result := Result + '[' + Key + ']';
+  end;
+
+begin
+  Chk.AreEqual('Ctrl++', Vcl.Menus.ShortCutToText(scCtrl or VK_OEM_PLUS), 'the text of Ctrl and the + key');
+  Chk.AreEqual('[Ctrl][+]', Caps('Ctrl++'), 'Ctrl++');
+  Chk.AreEqual('[Shift][Ctrl][+]', Caps(Vcl.Menus.ShortCutToText(scCtrl or scShift or VK_OEM_PLUS)), 'Ctrl+Shift++');
+  Chk.AreEqual('[Ctrl][Shift][+]', Caps('Ctrl+Shift++'), 'Ctrl+Shift++ as written');
+  Chk.AreEqual('[Num +]', Caps(Vcl.Menus.ShortCutToText(VK_ADD)), 'Num +');
+  Chk.AreEqual('[Ctrl][Num +]', Caps(Vcl.Menus.ShortCutToText(scCtrl or VK_ADD)), 'Ctrl+Num +');
+  Chk.AreEqual('[+]', Caps('+'), 'a plain +');
+  Chk.AreEqual('[Ctrl][-]', Caps('Ctrl+-'), 'Ctrl+-');
+  Chk.AreEqual('[Ctrl][0]', Caps('Ctrl+0'), 'Ctrl+0');
+  Chk.AreEqual('[Ctrl][Shift][S]', Caps('Ctrl+Shift+S'), 'the usual');
+  Chk.AreEqual('[F5]', Caps('F5'), 'one key');
+  Chk.AreEqual('[1]', Caps('1'), 'a bookmark''s number');
+
+  { drawn: as many caps as keys, none empty - the key cap font is of one width, so Ctrl++ is as wide as Ctrl+- }
+  var Canvas := autofree TD2DCanvas.Create;
+  Chk.AreEqual(Canvas.MeasureKbdCap('Ctrl+-'), Canvas.MeasureKbdCap('Ctrl++'), 'Ctrl++ is two caps wide');
+  Chk.AreEqual(Canvas.MeasureKbdCap('-'), Canvas.MeasureKbdCap('+'), 'a plain + is one cap');
 end;
 
 initialization

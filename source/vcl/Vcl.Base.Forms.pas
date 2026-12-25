@@ -619,6 +619,7 @@ implementation
 
 uses
   System.Math,
+  System.Lang,  { the window buttons' names, in the language shown }
   Win32.UI.Shell, Win32.Security, Win32.System.DataExchange, Win32.Graphics.Dwm, Win32.System.Console, Win32.Storage.FileSystem, System.CommandLine,
   Win32.UI.HiDpi, Win32.UI.Input, Win32.UI.Input.KeyboardAndMouse, Win32.UI.Accessibility, Win32.System.Com, Win32.System.Threading, Win32.Graphics.Gdi, Win32.Storage.Xps, Win32.System.LibraryLoader, Win32.System.Registry, Win32.Macros, Vcl.FormFile, Vcl.ActionList,
   Vcl.Automation,  { linked with every form: answers UI Automation clients }
@@ -2312,11 +2313,17 @@ procedure TCaptionButton.AutomationInvoke; begin Perform; end;
 
 function TCaptionButton.AutomationName: string;
 begin
+  { in the language shown, under the keys of the other caption bar's buttons (Vcl.CaptionButton): the text was
+    Korean whatever the language }
   case FKind of
-    cbMinimize: Result := '최소화';
-    cbMaximize: if Zoomed(Self) then Result := '이전 크기로 복원' else Result := '최대화';
+    cbMinimize: Result := SLangDef('caption.minimize', '최소화');
+    cbMaximize:
+      if Zoomed(Self) then
+        Result := SLangDef('caption.restore', '이전 크기로 복원')
+      else
+        Result := SLangDef('caption.maximize', '최대화');
   else
-    Result := '닫기';
+    Result := SLangDef('caption.close', '닫기');
   end;
 end;
 

@@ -1,6 +1,6 @@
 package report;
 
-{ Reports: a template (JSON) and rows into pages, and the pages into a PDF or an Excel workbook (Reporting.*). No screen: the visual side -
+{ Reports: a template (JSON) and rows into pages, and the pages into a PDF, an Excel workbook or a Hangul document (Reporting.*). No screen: the visual side -
   the component, the preview, printing, the designer - is vclreport, and a service can do without it. Run-only. }
 {$RUNONLY}
 {$I package.inc}
@@ -24,7 +24,10 @@ contains
   Reporting.Pages,
   Reporting.Engine,
   Reporting.PdfCrypt,
+  Reporting.PdfArchive,
   Reporting.Pdf,
-  Reporting.Excel;
+  Reporting.FileParts,
+  Reporting.Excel,
+  Reporting.Hwpx;
 
 end.

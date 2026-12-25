@@ -2172,6 +2172,16 @@ resourcestring
 /// <returns>그렸으면 True. 문서를 읽지 못했거나 표면을 만들지 못하면 False.</returns>
 function RenderSvgToBuffer(const ASvgUtf8: AnsiString; AWidth, AHeight: Integer; var ABuffer: TArray<Cardinal>): Boolean;
 
+/// <summary>
+///   단축키 글("Ctrl+S")을 키 캡 하나하나의 이름으로 나눈다 — <see cref="TD2DCanvas.MeasureKbdCap"/> 과
+///   <see cref="TD2DCanvas.DrawKbdCap"/> 이 그리는 캡이 이것이다.
+/// </summary>
+/// <remarks>
+///   주의: <b><c>+</c> 는 키 이름이기도 하다</b>(<c>Ctrl++</c>, <c>Num +</c>). 앞에 키가 있고 뒤에 글이 남은 <c>+</c> 만
+///   키를 잇는 것으로 본다 — 무조건 <c>+</c> 에서 자르면 <c>Ctrl++</c> 가 [Ctrl][ ][ ] 로 그려진다.
+/// </remarks>
+function KbdCapKeys(const AShortcut: string): TArray<string>;
+
 
 implementation
 
@@ -9741,6 +9751,26 @@ begin
   ARadius := MulDiv(ScaledPx(CKbdRadius_96), Result, LBase);
 end;
 
+function KbdCapKeys(const AShortcut: string): TArray<string>;
+begin
+  Result := nil;
+  var Key := '';
+  for var I := 1 to Length(AShortcut) do
+  begin
+    { a + joins two keys only where a key is before it and something after it: one that begins a key or ends the
+      text is the key's own name ('Ctrl++', 'Num +') }
+    if (AShortcut[I] = '+') and (Key <> '') and (I < Length(AShortcut)) then
+    begin
+      Result := Result + [Key];
+      Key := '';
+    end
+    else
+      Key := Key + AShortcut[I];
+  end;
+  if (Key <> '') or (AShortcut = '') then
+    Result := Result + [Key];
+end;
+
 function TD2DCanvas.MeasureKbdCap(const AShortcut: string; AHeight: Integer = 0): Integer;
 var
   LKeys: TArray<string>;
@@ -9766,7 +9796,7 @@ begin
   LOrigBold := FontBold;
   SetFont(CKbdFontName, LFontPt, False);
 
-  LKeys := AShortcut.Split(['+']);
+  LKeys := KbdCapKeys(AShortcut);
   for var I := 0 to High(LKeys) do
   begin
     if I > 0 then
@@ -9806,7 +9836,7 @@ begin
   LOrigBold := FontBold;
   SetFont(CKbdFontName, LFontPt, False);
 
-  LKeys := AShortcut.Split(['+']);
+  LKeys := KbdCapKeys(AShortcut);
   LX := AX;
 
   for var I := 0 to High(LKeys) do

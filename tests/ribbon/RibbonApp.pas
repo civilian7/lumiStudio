@@ -223,6 +223,23 @@ begin
         Check('accessibility: the File and the collapse button', RootButtons = 2, IntToStr(RootButtons));
         Check('accessibility: the dialog launcher', LauncherId >= 0, '');
 
+        { the shortcut and the description are told as help; a tooltip that only repeats the name is not }
+        First.Items[0].ShortcutText := 'Ctrl+K';
+        First.Items[0].Description := 'What it does';
+        var Helped := '';
+        var Repeated := '';
+        for var Element in Ribbon.UIAElements do
+        begin
+          if (Element.Level = 2) and (Pos('Ctrl+K', Element.HelpText) > 0) and (Pos('What it does', Element.HelpText) > 0) then
+            Helped := Helped + Element.Name + ';'
+          else if Element.HelpText <> '' then
+            Repeated := Repeated + Element.Name + ';';
+        end;
+        Check('accessibility: shortcut and description', Helped = First.Items[0].Caption + ';', Helped);
+        Check('accessibility: no help that only repeats the name', Repeated = '', Repeated);
+        First.Items[0].ShortcutText := '';
+        First.Items[0].Description := '';
+
         Clicks.LastLauncher := nil;
         if LauncherId >= 0 then
           Ribbon.UIAElementInvoke(LauncherId);

@@ -76,6 +76,9 @@ A template (`.lumireport`) is made and changed in lumiReport, the designer, whic
 
 Headers, footers, groups and detail `data` bands go into a `data` band's `bands`. A detail band is joined to the row above it by `link` (`"OrderNo=No"`).
 
+- For a new page with each customer or employee, turn on `newPage` of a `groupHeader`. `newPage` of a `data` band goes to a new page once, before its rows begin.
+- Where a table or a text grows with its data, the items below it in the band move down by as much. Lay them out for its height before it grows.
+
 ## Tables
 
 A `table` item is made of columns and rows. `columns` has the widths, `rows` the rows. A cell is a text alone, or a text with its spans and look.
@@ -357,6 +360,18 @@ Report1.ExportExcel('C:\work\ledger.xlsx', xsPages);
 
 Ellipses, slanted lines, the background and the watermark are left out. A text that lies wholly over another one is left out too, and named in `Pages.Warnings`.
 
+## Saving as a Hangul document
+
+The report is saved as an HWPX file that can be opened and changed in Hangul. The computer that saves it does not need Hangul.
+
+```pascal
+Report1.ExportHwpx('C:\work\ledger.hwpx');
+```
+
+Texts with a frame or a fill become tables and a text alone on its line becomes a paragraph, so what follows moves down when you add to them. A new page of the report begins a new page there. Pictures, seals, charts, barcodes and lines are placed at the same position on the paper. A text that overlaps another is kept as a floating table at its place.
+
+Texts turned by 90 or 270 degrees become vertical text; at other angles they are not turned. Links and watermarks are left out. The paper size is that of the first page.
+
 ## PDF passwords
 
 Ask for a password to open the file, or do not allow printing, copying or changing. The file is encrypted with AES-256.
@@ -367,7 +382,22 @@ Protection.AllowCopy := False;
 Report1.ExportPdf('C:\work\ledger.pdf', Protection);
 ```
 
-The limits on printing and copying are kept by the PDF reader. To keep the contents from being read, set a password to open the file. Exporting from the toolbar or the preview saves without a password.
+The limits on printing and copying are kept by the PDF reader. To keep the contents from being read, set a password to open the file. When you export a PDF from the toolbar or the preview, a dialog asks for the password, what is allowed, PDF/A and attachments after you choose the file name.
+
+## PDF/A and attachments
+
+PDF/A is the format for documents that are kept for a long time. Fonts and colour information are all in the file, so it looks the same on another computer years later.
+
+```pascal
+var Options := TReportPdfOptions.Default;
+Options.Archive := True;
+Options.Attachments := [TReportPdfAttachment.FromFile('C:\work\invoice.xml')];
+Report1.ExportPdf('C:\work\invoice.pdf', Options);
+```
+
+The file is PDF/A-2b without attachments and PDF/A-3b with them. PDF/A allows no password or restrictions: together with `Options.Protection` it raises `EReportPdf`.
+
+A PDF that is not PDF/A can have attachments too. Use `TReportPdfAttachment.FromBytes('data.csv', Bytes)` for contents in memory, `Description` for a description and `Relation` for what the file is to the document. In a PDF with a password the attachments are encrypted as well.
 
 ## Saving a grid or a control as PDF
 

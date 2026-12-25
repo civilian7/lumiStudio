@@ -130,11 +130,81 @@ function ChosungOf(const AText: string): string;
 /// </summary>
 /// <remarks>
 ///   질의의 자음 자모(ㄱ~ㅎ)는 음절의 초성과, 완성형 음절은 같은 음절과, 그 밖은 같은 글자와 맞습니다.
-///   주의: 질의 <b>마지막</b> 음절이 받침 없이 끝나면 받침 있는 음절과도 맞습니다 — 입력기가 조합 중인 '처바'가
-///   '처방'과 맞아야 타이핑 중에도 결과가 끊기지 않습니다.
+///   주의: 질의 <b>마지막</b> 음절은 조합 중인 글자로 봅니다(<see cref="HangulCharMatch"/>) — 입력기가 조합 중인 '처바'가
+///   '처방'과, '팡'(파 + 다음 글자의 ㅇ)이 '파일'과 맞아야 타이핑 중에도 결과가 끊기지 않습니다.
 ///   예: 'ㅊㅂ' · 'ㅊㅂㅈㅎ' · '처방ㅈ' · '처바' 는 모두 '처방 조회'와 맞습니다. 빈 질의는 모두와 맞습니다.
+///   첫가끝 자모(U+1100~)로 풀려 있는 글과 질의는 완성형으로 모아서 봅니다.
 /// </remarks>
 function HangulMatch(const AText, AQuery: string): Boolean;
+
+type
+  /// <summary>질의 한 글자가 본문 한 글자와 맞는 정도 — 뒤로 갈수록 가깝습니다.</summary>
+  THangulCharMatch = (
+    /// <summary>맞지 않음.</summary>
+    hcmNone,
+    /// <summary>질의의 자음 자모가 음절의 초성과 맞음('ㅍ' — '파').</summary>
+    hcmInitial,
+    /// <summary>조합 중인 마지막 음절이 음절의 앞부분과 맞음('파' — '판', '갑' — '값').</summary>
+    hcmPartial,
+    /// <summary>같은 글자.</summary>
+    hcmExact
+  );
+
+/// <summary>질의 한 글자가 본문 한 글자와 맞는지 봅니다. 초성 검색의 낱자 규칙입니다.</summary>
+/// <param name="AText">본문 글자.</param>
+/// <param name="AQuery">질의 글자. 호환 자모(ㄱ~ㅎ)이면 초성으로 봅니다.</param>
+/// <param name="ALast">질의의 마지막 글자인가 — 그러면 조합 중인 음절로 보아 받침이 덜 찬 것도 맞습니다.</param>
+/// <returns>맞는 정도.</returns>
+/// <remarks>주의: 대소문자는 부르는 쪽이 맞춰 둡니다. 첫가끝 자모는 <see cref="ComposeJamo"/> 로 먼저 모읍니다.</remarks>
+function HangulCharMatch(AText, AQuery: Char; ALast: Boolean = False): THangulCharMatch;
+
+/// <summary>글에 한글(음절·호환 자모·첫가끝 자모)이 하나라도 있는가.</summary>
+function ContainsHangul(const AText: string): Boolean;
+
+/// <summary>
+///   첫가끝 자모(U+1100~U+11FF)를 완성형 음절로 모읍니다. 짝 없는 낱자는 호환 자모(ㄱ·ㅏ)로 바꿉니다.
+/// </summary>
+/// <param name="AText">원문. 첫가끝 자모가 없으면 그대로 돌려줍니다.</param>
+/// <returns>모은 글.</returns>
+/// <remarks>파일 이름처럼 풀어 쓴 꼴(NFD)로 온 글을 찾고 견줄 때 씁니다. 한글 말고는 건드리지 않습니다.</remarks>
+function ComposeJamo(const AText: string): string; overload;
+/// <summary>첫가끝 자모를 모으고, 모은 글자마다 원문의 어디서 왔는지도 돌려줍니다.</summary>
+/// <param name="AText">원문.</param>
+/// <param name="AStarts">
+///   길이는 결과 글자 수 + 1. <c>AStarts[I]</c> 는 결과의 <c>I + 1</c> 번째 글자가 시작하는 원문 위치(1부터),
+///   마지막 칸은 <c>Length(AText) + 1</c> 입니다.
+/// </param>
+/// <returns>모은 글.</returns>
+function ComposeJamo(const AText: string; out AStarts: TArray<Integer>): string; overload;
+
+const
+  /// <summary><see cref="HangulFuzzyMatch"/> 의 점수: 같은 글자 하나.</summary>
+  FUZZY_SCORE_EXACT = 10;
+  /// <summary>조합 중인 음절로 맞은 글자 하나.</summary>
+  FUZZY_SCORE_PARTIAL = 9;
+  /// <summary>초성으로 맞은 글자 하나 — 같은 글자보다 낮아서 글자 그대로 맞은 쪽이 앞에 옵니다.</summary>
+  FUZZY_SCORE_INITIAL = 6;
+  /// <summary>낱말의 첫 글자(글의 처음, 빈칸·점 뒤)에 맞으면 더하는 점수.</summary>
+  FUZZY_SCORE_WORD_START = 20;
+  /// <summary>바로 앞 글자에 이어서 맞으면 더하는 점수.</summary>
+  FUZZY_SCORE_CONSECUTIVE = 15;
+
+/// <summary>
+///   흩어 찾기(퍼지) — <c>AQuery</c> 의 글자가 <c>AText</c> 에 <b>순서대로</b> 들어 있는가. 한글은 초성·조합 중인 글자로도 맞습니다.
+/// </summary>
+/// <param name="AText">찾을 글(명령 이름 등).</param>
+/// <param name="AQuery">사용자가 친 글자. 영문 대소문자는 가리지 않습니다. 빈칸은 빈칸과만 맞습니다.</param>
+/// <param name="AScore">맞은 정도 — 클수록 앞에 둡니다(<c>FUZZY_SCORE_*</c>).</param>
+/// <param name="APositions">
+///   맞은 글자의 <c>AText</c> 위치(1부터, 오름차순). 초성으로 맞은 음절은 그 음절 전체, 풀어 쓴 자모로 된 음절은 그 자모 모두입니다.
+/// </param>
+/// <returns>모든 질의 글자가 맞았으면 True. 빈 질의는 True(점수 0, 위치 없음).</returns>
+/// <remarks>
+///   영문은 종전의 명령 팔레트와 같습니다('fo' — 'File Open'). 한글은 'ㅍㅇ' · 'ㅍㅇ열' · '파ㅇ' · '팡'(조합 중) 이 모두
+///   '파일 열기'와 맞습니다. 같은 글에서 맞는 자리가 여럿이면 점수가 가장 높은 자리(같으면 앞쪽)를 고릅니다.
+///   주의: 글자 그대로 맞은 것(10) > 조합 중으로 맞은 것(9) > 초성으로 맞은 것(6) 이라, 같은 자리라면 그대로 맞은 글이 앞섭니다.
+/// </remarks>
+function HangulFuzzyMatch(const AText, AQuery: string; out AScore: Integer; out APositions: TArray<Integer>): Boolean;
 
 implementation
 
@@ -184,48 +254,6 @@ begin
   for var I := 1 to Length(Result) do
     if IsSyllable(Result[I]) then
       Result[I] := SyllableCho(Result[I]);
-end;
-
-function HangulMatch(const AText, AQuery: string): Boolean;
-
-  function Squeeze(const S: string): string;
-  begin
-    Result := '';
-    for var C in S.ToLower do
-      if C > ' ' then   // 공백·제어 문자 무시
-        Result := Result + C;
-  end;
-
-  function CharMatch(T, Q: Char; ALast: Boolean): Boolean;
-  begin
-    if T = Q then
-      Exit(True);
-    if IsChoJamo(Q) then
-      Exit(IsSyllable(T) and (SyllableCho(T) = Q));
-    { 조합 중인 마지막 음절: 받침 없는 질의 음절은 초성·중성이 같은 음절과 맞는다. }
-    if ALast and IsSyllable(Q) and IsSyllable(T) and ((Ord(Q) - HANGUL_BASE) mod 28 = 0) then
-      Exit((Ord(T) - HANGUL_BASE) div 28 = (Ord(Q) - HANGUL_BASE) div 28);
-    Result := False;
-  end;
-
-begin
-  var T := Squeeze(AText);
-  var Q := Squeeze(AQuery);
-  if Q = '' then
-    Exit(True);
-  for var I := 0 to Length(T) - Length(Q) do
-  begin
-    var LOk := True;
-    for var J := 1 to Length(Q) do
-      if not CharMatch(T[I + J], Q[J], J = Length(Q)) then
-      begin
-        LOk := False;
-        Break;
-      end;
-    if LOk then
-      Exit(True);
-  end;
-  Result := False;
 end;
 
 function ChoIndex(const AChar: Char): Integer;
@@ -380,6 +408,384 @@ begin
     Result := False;
   end;
 end;
+
+{$REGION '초성 검색'}
+
+const
+  // 첫가끝 자모(풀어 쓴 꼴)의 구간
+  CONJOINING_FIRST = $1100;
+  CONJOINING_LAST = $11FF;
+  LEAD_BASE = $1100;    // 초성 19자
+  LEAD_COUNT = 19;
+  VOWEL_BASE = $1161;   // 중성 21자
+  VOWEL_COUNT = 21;
+  TAIL_BASE = $11A7;    // 종성: TAIL_BASE + 1 이 첫 받침(JONGSEONG[1])
+  TAIL_COUNT = 28;
+
+function SyllableJong(C: Char): Integer; inline;
+begin
+  Result := (Ord(C) - HANGUL_BASE) mod 28;
+end;
+
+function ContainsHangul(const AText: string): Boolean;
+begin
+  for var C in AText do
+  begin
+    if IsSyllable(C) or ((Ord(C) >= $3131) and (Ord(C) <= $318E)) or
+       ((Ord(C) >= CONJOINING_FIRST) and (Ord(C) <= CONJOINING_LAST)) then
+    begin
+      Exit(True);
+    end;
+  end;
+
+  Result := False;
+end;
+
+function ComposeJamo(const AText: string; out AStarts: TArray<Integer>): string;
+begin
+  var LTextLength := Length(AText);
+  SetLength(Result, LTextLength);
+  SetLength(AStarts, LTextLength + 1);
+
+  var LCount := 0;
+  var LSource := 1;
+  while LSource <= LTextLength do
+  begin
+    var LCode := Ord(AText[LSource]);
+    var LStart := LSource;
+    var LOut := AText[LSource];
+    Inc(LSource);
+
+    if (LCode >= LEAD_BASE) and (LCode < LEAD_BASE + LEAD_COUNT) then
+    begin
+      // 초성 + 중성(+ 종성) 은 한 음절, 초성뿐이면 호환 자모
+      LOut := CHOSEONG[LCode - LEAD_BASE];
+      if (LSource <= LTextLength) and (Ord(AText[LSource]) >= VOWEL_BASE) and
+         (Ord(AText[LSource]) < VOWEL_BASE + VOWEL_COUNT) then
+      begin
+        var LSyllable := HANGUL_BASE + ((LCode - LEAD_BASE) * 21 + (Ord(AText[LSource]) - VOWEL_BASE)) * 28;
+        Inc(LSource);
+
+        if (LSource <= LTextLength) and (Ord(AText[LSource]) > TAIL_BASE) and
+           (Ord(AText[LSource]) < TAIL_BASE + TAIL_COUNT) then
+        begin
+          Inc(LSyllable, Ord(AText[LSource]) - TAIL_BASE);
+          Inc(LSource);
+        end;
+
+        LOut := Char(LSyllable);
+      end;
+    end
+    else
+    if (LCode >= VOWEL_BASE) and (LCode < VOWEL_BASE + VOWEL_COUNT) then
+    begin
+      LOut := JUNGSEONG[LCode - VOWEL_BASE];
+    end
+    else
+    if (LCode > TAIL_BASE) and (LCode < TAIL_BASE + TAIL_COUNT) then
+    begin
+      LOut := JONGSEONG[LCode - TAIL_BASE];
+    end
+    else
+    if IsSyllable(AText[LStart]) and (SyllableJong(AText[LStart]) = 0) and (LSource <= LTextLength) and
+       (Ord(AText[LSource]) > TAIL_BASE) and (Ord(AText[LSource]) < TAIL_BASE + TAIL_COUNT) then
+    begin
+      // 받침 없는 완성형 음절 뒤에 종성 자모가 따로 온 꼴
+      LOut := Char(LCode + Ord(AText[LSource]) - TAIL_BASE);
+      Inc(LSource);
+    end;
+
+    Inc(LCount);
+    Result[LCount] := LOut;
+    AStarts[LCount - 1] := LStart;
+  end;
+
+  SetLength(Result, LCount);
+  AStarts[LCount] := LTextLength + 1;
+  SetLength(AStarts, LCount + 1);
+end;
+
+function ComposeJamo(const AText: string): string;
+begin
+  for var C in AText do
+  begin
+    if (Ord(C) >= CONJOINING_FIRST) and (Ord(C) <= CONJOINING_LAST) then
+    begin
+      var LStarts: TArray<Integer>;
+      Exit(ComposeJamo(AText, LStarts));
+    end;
+  end;
+
+  Result := AText;
+end;
+
+function HangulCharMatch(AText, AQuery: Char; ALast: Boolean): THangulCharMatch;
+begin
+  if AText = AQuery then
+  begin
+    Exit(hcmExact);
+  end;
+
+  Result := hcmNone;
+  if not IsSyllable(AText) then
+  begin
+    Exit;
+  end;
+
+  if IsChoJamo(AQuery) then
+  begin
+    if SyllableCho(AText) = AQuery then
+    begin
+      Result := hcmInitial;
+    end;
+
+    Exit;
+  end;
+
+  { 조합 중인 마지막 음절: 초성·중성이 같고 받침이 아직 덜 찬 것 — '파'는 '판'과, '갑'은 '값'과 맞는다. }
+  if ALast and IsSyllable(AQuery) and
+     ((Ord(AText) - HANGUL_BASE) div 28 = (Ord(AQuery) - HANGUL_BASE) div 28) then
+  begin
+    var LQueryJong := SyllableJong(AQuery);
+    if LQueryJong = 0 then
+    begin
+      Exit(hcmPartial);
+    end;
+
+    var LFirst, LSecond: Char;
+    if SplitJong(JONGSEONG[SyllableJong(AText)], LFirst, LSecond) and (LFirst = JONGSEONG[LQueryJong]) then
+    begin
+      Result := hcmPartial;
+    end;
+  end;
+end;
+
+{ 질의를 견줄 꼴로: 첫가끝 자모를 모으고, 소문자로, 겹자음 낱자(ㄳ)는 두 자음(ㄱㅅ)으로 푼다 —
+  자음만 이어 쳐도 겹받침 낱자 하나로 묶어 주는 입력기가 있다. }
+function NormalizeQuery(const AQuery: string): string;
+begin
+  Result := '';
+  for var C in ComposeJamo(AQuery).ToLower do
+  begin
+    var LFirst, LSecond: Char;
+    if SplitJong(C, LFirst, LSecond) then
+    begin
+      Result := Result + LFirst + LSecond;
+    end
+    else
+    begin
+      Result := Result + C;
+    end;
+  end;
+end;
+
+{ 도깨비불: 두벌식에서 '파일'을 치는 도중 '팡'이 된다(ㅇ 이 다음 글자의 초성이 되기 전). 마지막 음절의 받침(겹받침이면
+  뒤쪽 자음)을 떼어 다음 글자의 초성으로 돌린 질의를 돌려준다 — '팡' → '파ㅇ', '갃' → '각ㅅ'. 해당 없으면 빈 문자열. }
+function CarryLastJong(const AQuery: string): string;
+begin
+  Result := '';
+  if (AQuery = '') or not IsSyllable(AQuery[Length(AQuery)]) then
+  begin
+    Exit;
+  end;
+
+  var LLast := AQuery[Length(AQuery)];
+  var LJong := SyllableJong(LLast);
+  if LJong = 0 then
+  begin
+    Exit;
+  end;
+
+  var LKept := 0;
+  var LCarried := JONGSEONG[LJong];
+  var LFirst, LSecond: Char;
+  if SplitJong(LCarried, LFirst, LSecond) then
+  begin
+    LKept := JongIndex(LFirst);
+    LCarried := LSecond;
+  end;
+
+  if not IsChoJamo(LCarried) then
+  begin
+    Exit;
+  end;
+
+  Result := Copy(AQuery, 1, Length(AQuery) - 1) + Char(Ord(LLast) - LJong + LKept) + LCarried;
+end;
+
+function HangulMatch(const AText, AQuery: string): Boolean;
+
+  function Squeeze(const S: string): string;
+  begin
+    Result := '';
+    for var C in S do
+      if C > ' ' then   // 공백·제어 문자 무시
+        Result := Result + C;
+  end;
+
+  function Found(const T, Q: string): Boolean;
+  begin
+    for var I := 0 to Length(T) - Length(Q) do
+    begin
+      var LOk := True;
+      for var J := 1 to Length(Q) do
+        if HangulCharMatch(T[I + J], Q[J], J = Length(Q)) = hcmNone then
+        begin
+          LOk := False;
+          Break;
+        end;
+      if LOk then
+        Exit(True);
+    end;
+    Result := False;
+  end;
+
+begin
+  var Q := Squeeze(NormalizeQuery(AQuery));
+  if Q = '' then
+    Exit(True);
+
+  var T := Squeeze(ComposeJamo(AText).ToLower);
+  Result := Found(T, Q);
+  if not Result then
+  begin
+    var LCarried := CarryLastJong(Q);
+    Result := (LCarried <> '') and Found(T, LCarried);
+  end;
+end;
+
+function HangulFuzzyMatch(const AText, AQuery: string; out AScore: Integer; out APositions: TArray<Integer>): Boolean;
+var
+  LText: string;
+  LStarts: TArray<Integer>;
+  LBestScore: Integer;
+  LBestHits: TArray<Integer>;
+  LFound: Boolean;
+
+  { APattern 의 첫 글자를 꼭 AFrom 자리에 맞추고, 나머지는 그 뒤에서 가장 먼저 맞는 자리를 잡는다.
+    ACarried 면 질의 끝의 두 글자가 조합 중인 한 글자에서 나온 것이다(CarryLastJong) — 음절은 조합 중으로 치고
+    떼어 낸 자음에는 점수를 주지 않는다. 그래야 '팡'을 쳤을 때 '팡파르'가 '파일'보다 앞에 선다. }
+  function RunFrom(const APattern: string; AFrom: Integer; ACarried: Boolean; out ARunScore: Integer;
+    out AHits: TArray<Integer>): Boolean;
+  begin
+    ARunScore := 0;
+    SetLength(AHits, Length(APattern));
+
+    var LQueryAt := 1;
+    var LTextAt := AFrom;
+    while (LQueryAt <= Length(APattern)) and (LTextAt <= Length(LText)) do
+    begin
+      var LKind := HangulCharMatch(LText[LTextAt], APattern[LQueryAt], (LQueryAt = Length(APattern)) and not ACarried);
+      if LKind <> hcmNone then
+      begin
+        var LCarriedPart := ACarried and (LQueryAt >= Length(APattern) - 1);
+        var LGain := FUZZY_SCORE_EXACT;
+        if LCarriedPart then
+        begin
+          LGain := FUZZY_SCORE_PARTIAL;
+        end
+        else
+        if LKind = hcmPartial then
+        begin
+          LGain := FUZZY_SCORE_PARTIAL;
+        end
+        else
+        if LKind = hcmInitial then
+        begin
+          LGain := FUZZY_SCORE_INITIAL;
+        end;
+
+        if (LTextAt = 1) or (LText[LTextAt - 1] = ' ') or (LText[LTextAt - 1] = '.') then
+        begin
+          Inc(LGain, FUZZY_SCORE_WORD_START);
+        end;
+
+        if (LQueryAt > 1) and (AHits[LQueryAt - 2] = LTextAt - 1) then
+        begin
+          Inc(LGain, FUZZY_SCORE_CONSECUTIVE);
+        end;
+
+        // 떼어 낸 자음(질의의 맨 끝)은 자리만 잡는다
+        if not (ACarried and (LQueryAt = Length(APattern))) then
+        begin
+          Inc(ARunScore, LGain);
+        end;
+
+        AHits[LQueryAt - 1] := LTextAt;
+        Inc(LQueryAt);
+      end
+      else
+      if LQueryAt = 1 then
+      begin
+        Exit(False);
+      end;
+
+      Inc(LTextAt);
+    end;
+
+    Result := LQueryAt > Length(APattern);
+  end;
+
+  procedure Consider(const APattern: string; ACarried: Boolean);
+  begin
+    for var LFrom := 1 to Length(LText) - Length(APattern) + 1 do
+    begin
+      var LRunScore: Integer;
+      var LHits: TArray<Integer>;
+      if RunFrom(APattern, LFrom, ACarried, LRunScore, LHits) and (not LFound or (LRunScore > LBestScore)) then
+      begin
+        LFound := True;
+        LBestScore := LRunScore;
+        LBestHits := LHits;
+      end;
+    end;
+  end;
+
+begin
+  AScore := 0;
+  APositions := nil;
+
+  var LQuery := NormalizeQuery(AQuery);
+  if LQuery = '' then
+  begin
+    Exit(True);
+  end;
+
+  LText := ComposeJamo(AText, LStarts).ToLower;
+  if Length(LText) <> Length(LStarts) - 1 then
+  begin
+    // 소문자로 바꾸며 길이가 달라지는 글자는 없지만, 그렇다면 위치를 믿을 수 없다 — 원래 대소문자로 견준다
+    LText := ComposeJamo(AText, LStarts);
+  end;
+
+  LFound := False;
+  LBestScore := 0;
+  LBestHits := nil;
+  Consider(LQuery, False);
+
+  var LCarried := CarryLastJong(LQuery);
+  if LCarried <> '' then
+  begin
+    Consider(LCarried, True);
+  end;
+
+  Result := LFound;
+  if not Result then
+  begin
+    Exit;
+  end;
+
+  AScore := LBestScore;
+  for var LHit in LBestHits do
+  begin
+    for var LSource := LStarts[LHit - 1] to LStarts[LHit] - 1 do
+    begin
+      APositions := APositions + [LSource];
+    end;
+  end;
+end;
+
+{$ENDREGION}
 
 function IsHangulJamo(const AChar: Char): Boolean;
 begin

@@ -39,11 +39,11 @@ uses
   System.Variants,
   System.Math,
   System.Zip,
-  System.ZLib,
   System.Generics.Collections,
   System.Generics.Defaults,
   Reporting.Model,
-  Reporting.Expressions;
+  Reporting.Expressions,
+  Reporting.FileParts;
 {$ENDREGION}
 
 resourcestring
@@ -51,8 +51,6 @@ resourcestring
   SReportExcelOverlap = '다른 글과 겹쳐 엑셀에 넣지 못한 글이 있습니다: %s';
 
 const
-  { edges nearer than this are one, millimetres }
-  EdgeStep = 0.4;
   MaxRow = 1048576;
   MaxColumn = 16384;
   { a digit of the workbook's own font (Arial 10), in dots at 96 to an inch }
@@ -88,18 +86,6 @@ type
     destructor Destroy; override;
   end;
 
-  { each distinct one once, in the order it came }
-  TPool = class
-  private
-    FNumbers: TDictionary<string, Integer>;
-    FTexts: TStringList;
-  public
-    constructor Create(const AFirst: array of string);
-    destructor Destroy; override;
-    function NumberOf(const AText: string): Integer;
-    function Xml(const ATag: string): string;
-  end;
-
   TWorkbookWriter = class
   private
     FPages: TReportPages;
@@ -107,7 +93,7 @@ type
     FFirst, FLast: Integer;
     FZip: TZipFile;
     FSheets: TObjectList<TSheet>;
-    FFonts, FFills, FBorders, FFormats, FStyles: TPool;
+    FFonts, FFills, FBorders, FFormats, FStyles: TReportXmlPool;
     { the pictures' files, by image }
     FPictureCount: Integer;
     FPictureNames: TDictionary<Integer, string>;
@@ -126,33 +112,6 @@ type
   end;
 
 {$REGION 'helpers'}
-function Num(AValue: Double): string;
-begin
-  Result := FloatToStrF(RoundTo(AValue, -4), ffGeneral, 12, 0, TFormatSettings.Invariant);
-end;
-
-{ XML takes no control characters but these three }
-function Escaped(const AText: string): string;
-begin
-  var Builder := TStringBuilder.Create;
-  try
-    for var Letter in AText do
-      case Letter of
-        '&': Builder.Append('&amp;');
-        '<': Builder.Append('&lt;');
-        '>': Builder.Append('&gt;');
-        '"': Builder.Append('&quot;');
-        #9, #10: Builder.Append(Letter);
-        #0..#8, #11..#31, #$FFFE, #$FFFF: ;
-      else
-        Builder.Append(Letter);
-      end;
-    Result := Builder.ToString;
-  finally
-    Builder.Free;
-  end;
-end;
-
 { 1 -> A, 27 -> AA }
 function ColumnName(AColumn: Integer): string;
 begin
@@ -206,99 +165,6 @@ begin
     Result := Result + '"';
 end;
 
-{ black bars on white, a PNG }
-function BarsPicture(const AMark: TReportMark): TBytes;
-const
-  DotsPerMm = 12;
-
-  procedure PutNumber(AStream: TStream; AValue: Cardinal);
-  begin
-    var Bytes: array[0..3] of Byte;
-    for var I := 0 to 3 do
-      Bytes[I] := Byte(AValue shr ((3 - I) * 8));
-    AStream.WriteBuffer(Bytes, 4);
-  end;
-
-  procedure PutChunk(AStream: TStream; const AKind: string; const AData: TBytes);
-  begin
-    var Body := TEncoding.ASCII.GetBytes(AKind) + AData;
-    PutNumber(AStream, Length(AData));
-    AStream.WriteBuffer(Body[0], Length(Body));
-    PutNumber(AStream, crc32(0, @Body[0], Length(Body)));
-  end;
-
-begin
-  var Width := Max(Round(AMark.Bounds.Width * DotsPerMm), 1);
-  var Height := Max(Round(AMark.Bounds.Height * DotsPerMm), 1);
-  { a filter byte before each row }
-  var Dots: TBytes;
-  SetLength(Dots, (Width + 1) * Height);
-  FillChar(Dots[0], Length(Dots), 255);
-  for var I := 0 to Height - 1 do
-    Dots[I * (Width + 1)] := 0;
-  for var Bar in AMark.Bars do
-    for var I := Max(Round((Bar.Top - AMark.Bounds.Top) * DotsPerMm), 0) to
-      Min(Round((Bar.Bottom - AMark.Bounds.Top) * DotsPerMm), Height) - 1 do
-      for var J := Max(Round((Bar.Left - AMark.Bounds.Left) * DotsPerMm), 0) to
-        Min(Round((Bar.Right - AMark.Bounds.Left) * DotsPerMm), Width) - 1 do
-        Dots[I * (Width + 1) + 1 + J] := 0;
-
-  var Stream := TBytesStream.Create;
-  var Header := TBytesStream.Create;
-  try
-    var Mark: TBytes := [$89, $50, $4E, $47, $0D, $0A, $1A, $0A];
-    Stream.WriteBuffer(Mark[0], Length(Mark));
-    PutNumber(Header, Width);
-    PutNumber(Header, Height);
-    { 8 bits of gray }
-    var Kind: TBytes := [8, 0, 0, 0, 0];
-    Header.WriteBuffer(Kind[0], Length(Kind));
-    PutChunk(Stream, 'IHDR', Copy(Header.Bytes, 0, Header.Size));
-    var Packed_: TBytes;
-    ZCompress(Dots, Packed_);
-    PutChunk(Stream, 'IDAT', Packed_);
-    PutChunk(Stream, 'IEND', nil);
-    Result := Copy(Stream.Bytes, 0, Stream.Size);
-  finally
-    Header.Free;
-    Stream.Free;
-  end;
-end;
-
-{ sorted, those close together as one }
-function JoinEdges(AEdges: TList<Double>): TArray<Double>;
-begin
-  AEdges.Sort;
-  Result := nil;
-  SetLength(Result, AEdges.Count);
-  var Count := 0;
-  for var Edge in AEdges do
-    if (Count = 0) or (Edge - Result[Count - 1] > EdgeStep) then
-    begin
-      Result[Count] := Edge;
-      Inc(Count);
-    end;
-  SetLength(Result, Count);
-end;
-
-{ the edge nearest to a place }
-function EdgeAt(const AEdges: TArray<Double>; APlace: Double): Integer;
-begin
-  var Low_ := 0;
-  var High_ := High(AEdges);
-  while Low_ < High_ do
-  begin
-    var Middle := (Low_ + High_ + 1) div 2;
-    if AEdges[Middle] <= APlace + 0.0001 then
-      Low_ := Middle
-    else
-      High_ := Middle - 1;
-  end;
-  Result := Low_;
-  if (Result < High(AEdges)) and (AEdges[Result + 1] - APlace < APlace - AEdges[Result]) then
-    Inc(Result);
-end;
-
 function BorderOf(const AMark: TReportCell): string;
 begin
   var Line := if AMark.FrameStyle = lsDash then 'dashed' else if AMark.FrameStyle = lsDot then 'dotted' else
@@ -308,7 +174,7 @@ begin
 end;
 {$ENDREGION}
 
-{$REGION 'TSheet, TPool'}
+{$REGION 'TSheet'}
 constructor TSheet.Create;
 begin
   inherited Create;
@@ -325,39 +191,6 @@ begin
   inherited;
 end;
 
-constructor TPool.Create(const AFirst: array of string);
-begin
-  inherited Create;
-  FNumbers := TDictionary<string, Integer>.Create;
-  FTexts := TStringList.Create;
-  for var Text in AFirst do
-    { also when two are alike: the numbers are the format's own }
-    FNumbers.AddOrSetValue(Text, FTexts.Add(Text));
-end;
-
-destructor TPool.Destroy;
-begin
-  FTexts.Free;
-  FNumbers.Free;
-  inherited;
-end;
-
-function TPool.NumberOf(const AText: string): Integer;
-begin
-  if not FNumbers.TryGetValue(AText, Result) then
-  begin
-    Result := FTexts.Add(AText);
-    FNumbers.Add(AText, Result);
-  end;
-end;
-
-function TPool.Xml(const ATag: string): string;
-begin
-  Result := Format('<%s count="%d">', [ATag, FTexts.Count]);
-  for var I := 0 to FTexts.Count - 1 do
-    Result := Result + FTexts[I];
-  Result := Result + '</' + ATag + '>';
-end;
 {$ENDREGION}
 
 {$REGION 'TWorkbookWriter'}
@@ -370,12 +203,12 @@ begin
   FZip := TZipFile.Create;
   FSheets := TObjectList<TSheet>.Create;
   { the first ones are what an empty cell has; the second fill is the format's }
-  FFonts := TPool.Create(['<font><sz val="10"/><name val="Arial"/></font>']);
-  FFills := TPool.Create(['<fill><patternFill patternType="none"/></fill>',
+  FFonts := TReportXmlPool.Create(['<font><sz val="10"/><name val="Arial"/></font>']);
+  FFills := TReportXmlPool.Create(['<fill><patternFill patternType="none"/></fill>',
     '<fill><patternFill patternType="gray125"/></fill>']);
-  FBorders := TPool.Create(['<border><left/><right/><top/><bottom/><diagonal/></border>']);
-  FFormats := TPool.Create([]);
-  FStyles := TPool.Create(['<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>']);
+  FBorders := TReportXmlPool.Create(['<border><left/><right/><top/><bottom/><diagonal/></border>']);
+  FFormats := TReportXmlPool.Create([]);
+  FStyles := TReportXmlPool.Create(['<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>']);
   FPictureNames := TDictionary<Integer, string>.Create;
   FExtensions := TStringList.Create;
   FExtensions.Sorted := True;
@@ -436,7 +269,7 @@ begin
 
         rmLine:
           { upright and level ones; Excel has no others between cells }
-          if SameValue(Mark.Bounds.Width, 0, EdgeStep) <> SameValue(Mark.Bounds.Height, 0, EdgeStep) then
+          if SameValue(Mark.Bounds.Width, 0, ReportEdgeStep) <> SameValue(Mark.Bounds.Height, 0, ReportEdgeStep) then
             Take(ASheet.Lines, Mark, Mark.Bounds);
 
         rmFrame, rmRoundRect, rmFill:
@@ -569,8 +402,8 @@ begin
 
   var FontNumber := FFonts.NumberOf('<font>' + (if ACell.Bold then '<b/>' else '') + (if ACell.Italic then '<i/>' else '')
     + (if ACell.Strikeout then '<strike/>' else '') + (if ACell.Underline then '<u/>' else '') +
-    Format('<sz val="%s"/><color %s/><name val="%s"/></font>', [Num(ACell.FontSize), ColorXml(ACell.Color),
-    Escaped(ACell.FontName)]));
+    Format('<sz val="%s"/><color %s/><name val="%s"/></font>', [ReportXmlNumber(ACell.FontSize), ColorXml(ACell.Color),
+    ReportXmlText(ACell.FontName)]));
 
   var FormatNumber := 0;
   if not ReportValueIsNull(ACell.Value) and (VarIsNumeric(ACell.Value) or (VarType(ACell.Value) = varDate)) then
@@ -637,8 +470,8 @@ begin
       Down.Add(Sheet.Pictures[0].Top);
       Down.Add(Sheet.Pictures[0].Bottom);
     end;
-    Columns := JoinEdges(Across);
-    Rows := JoinEdges(Down);
+    Columns := JoinReportEdges(Across);
+    Rows := JoinReportEdges(Down);
   finally
     Down.Free;
     Across.Free;
@@ -658,10 +491,10 @@ begin
     begin
       var Piece := Sheet.Cells[I];
       var Area: TArea;
-      Area.Left := Min(EdgeAt(Columns, Piece.Left), ColumnCount - 1);
-      Area.Right := Max(EdgeAt(Columns, Piece.Right), Area.Left + 1);
-      Area.Top := Min(EdgeAt(Rows, Piece.Top), RowCount - 1);
-      Area.Bottom := Max(EdgeAt(Rows, Piece.Bottom), Area.Top + 1);
+      Area.Left := Min(ReportEdgeAt(Columns, Piece.Left), ColumnCount - 1);
+      Area.Right := Max(ReportEdgeAt(Columns, Piece.Right), Area.Left + 1);
+      Area.Top := Min(ReportEdgeAt(Rows, Piece.Top), RowCount - 1);
+      Area.Bottom := Max(ReportEdgeAt(Rows, Piece.Bottom), Area.Top + 1);
 
       { where another one is already: the free part }
       while (Area.Left < Area.Right) and (Grid[Area.Top, Area.Left].Source <> 0) do
@@ -706,17 +539,17 @@ begin
     { the lines and boxes that are no cell's }
     for var Piece in Sheet.Lines do
     begin
-      var Left := EdgeAt(Columns, Piece.Left);
-      var Right := EdgeAt(Columns, Piece.Right);
-      var Top := EdgeAt(Rows, Piece.Top);
-      var Bottom := EdgeAt(Rows, Piece.Bottom);
+      var Left := ReportEdgeAt(Columns, Piece.Left);
+      var Right := ReportEdgeAt(Columns, Piece.Right);
+      var Top := ReportEdgeAt(Rows, Piece.Top);
+      var Bottom := ReportEdgeAt(Rows, Piece.Bottom);
       var Look := Default(TReportCell);
       Look.FrameWidth := Piece.Mark.LineWidth;
       Look.FrameColor := Piece.Mark.Color;
       Look.FrameStyle := Piece.Mark.LineStyle;
       var Border := BorderOf(Look);
       var IsLine := Piece.Mark.Kind = rmLine;
-      var IsLevel := IsLine and (Piece.Bottom - Piece.Top <= EdgeStep);
+      var IsLevel := IsLine and (Piece.Bottom - Piece.Top <= ReportEdgeStep);
       var IsUpright := IsLine and not IsLevel;
       var HasLine := IsLine or (Piece.Mark.Kind <> rmFill) and (Piece.Mark.LineWidth > 0) and
         (Piece.Mark.Color shr 24 <> 0);
@@ -760,7 +593,7 @@ begin
       Xml.Append('<cols>');
       for var I := 0 to ColumnCount - 1 do
         Xml.Append(Format('<col min="%d" max="%d" width="%s" customWidth="1"/>', [I + 1, I + 1,
-          Num(Min((Columns[I + 1] - Columns[I]) / 25.4 * 96 / DigitWidth, 255))]));
+          ReportXmlNumber(Min((Columns[I + 1] - Columns[I]) / 25.4 * 96 / DigitWidth, 255))]));
       Xml.Append('</cols>');
     end;
 
@@ -769,7 +602,7 @@ begin
     begin
       { 409 points is the highest Excel has }
       Xml.Append(Format('<row r="%d" ht="%s" customHeight="1">', [J + 1,
-        Num(Min((Rows[J + 1] - Rows[J]) / 25.4 * 72, 409))]));
+        ReportXmlNumber(Min((Rows[J + 1] - Rows[J]) / 25.4 * 72, 409))]));
       for var K := 0 to ColumnCount - 1 do
       begin
         var Here := Grid[J, K];
@@ -802,7 +635,7 @@ begin
         begin
           Xml.Append(Format('<c r="%s" s="%d" t="inlineStr"><is>', [Place, Style]));
           if Cell.Parts = nil then
-            Xml.Append('<t xml:space="preserve">').Append(Escaped(Copy(Cell.Text, 1, 32767))).Append('</t>')
+            Xml.Append('<t xml:space="preserve">').Append(ReportXmlText(Copy(Cell.Text, 1, 32767))).Append('</t>')
           else
           begin
             var Room := 32767;
@@ -822,7 +655,7 @@ begin
                   Xml.Append(if Part.Rise > 0 then '<vertAlign val="superscript"/>' else '<vertAlign val="subscript"/>');
                 Xml.Append(Format('<sz val="%s"/><color rgb="%s"/><rFont val="%s"/></rPr><t xml:space="preserve">%s</t></r>',
                   [FloatToStrF(Part.FontSize, ffGeneral, 5, 0, TFormatSettings.Invariant), IntToHex(Part.Color, 8),
-                  Escaped(Part.FontName), Escaped(Copy(Part.Text, 1, Room))]));
+                  ReportXmlText(Part.FontName), ReportXmlText(Copy(Part.Text, 1, Room))]));
                 Dec(Room, Length(Part.Text));
               end;
           end;
@@ -864,7 +697,7 @@ begin
   if not IsBars and FPictureNames.TryGetValue(APiece.Mark.Image, Result) then
     Exit;
 
-  var Bytes := if IsBars then BarsPicture(APiece.Mark) else FPages.Images[APiece.Mark.Image];
+  var Bytes := if IsBars then ReportBarsPicture(APiece.Mark) else FPages.Images[APiece.Mark.Image];
   var Extension := 'png';
   if (Length(Bytes) > 2) and not IsBars then
     if Bytes[0] = $FF then
@@ -951,17 +784,17 @@ begin
     if FSheets[I].Pictures.Count > 0 then
       Types := Types + Format('<Override PartName="/xl/drawings/drawing%d.xml" ContentType="%sdrawing+xml"/>', [I + 1,
         ContentType]);
-    Names := Names + Format('<sheet name="%s" sheetId="%d" r:id="rId%d"/>', [Escaped(FSheets[I].Name), I + 1, I + 1]);
+    Names := Names + Format('<sheet name="%s" sheetId="%d" r:id="rId%d"/>', [ReportXmlText(FSheets[I].Name), I + 1, I + 1]);
     Links := Links + Format('<Relationship Id="rId%d" Type="%s/worksheet" Target="worksheets/sheet%d.xml"/>', [I + 1,
       Relationships, I + 1]);
   end;
 
   var Formats := '';
-  if FFormats.FTexts.Count > 0 then
+  if FFormats.Texts.Count > 0 then
   begin
-    Formats := Format('<numFmts count="%d">', [FFormats.FTexts.Count]);
-    for var I := 0 to FFormats.FTexts.Count - 1 do
-      Formats := Formats + Format('<numFmt numFmtId="%d" formatCode="%s"/>', [164 + I, Escaped(FFormats.FTexts[I])]);
+    Formats := Format('<numFmts count="%d">', [FFormats.Texts.Count]);
+    for var I := 0 to FFormats.Texts.Count - 1 do
+      Formats := Formats + Format('<numFmt numFmtId="%d" formatCode="%s"/>', [164 + I, ReportXmlText(FFormats.Texts[I])]);
     Formats := Formats + '</numFmts>';
   end;
   Put('xl/styles.xml', '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' + Formats +

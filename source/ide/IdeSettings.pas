@@ -91,7 +91,7 @@ uses
   Vcl.ListBox, Vcl.PageControl, Vcl.Panel, Vcl.Bevel, Vcl.ComboBox, Vcl.Edit, Vcl.ButtonEdit, Vcl.CheckControls, Vcl.TextEditor.FindDialog, Vcl.Controls, Vcl.Dock.Types,
   Vcl.Inspector, Vcl.Inspector.Types, Vcl.Inspector.Manual, Vcl.Inspector.Rtti, Vcl.TextEditor.KeyCommands, Vcl.Direct2D, Insight.Syntax, Insight.Inspections,
   System.Generics.Collections, System.Generics.Defaults, Vcl.Glyphs, Vcl.Divider, Vcl.ListView, Win32.System.Environment, IdeShell, IdeThemes, IdeStrings, IdeToolPalette, IdeMenus, IdeTypes, IdeRun,
-  IdeOptions, IdeOutsideGuard, IdeLanguageTexts, LumiProjectFile, LumiFormat, Vcl.Designer;
+  IdeOptions, IdeOutsideGuard, IdeLanguageTexts, LumiProjectFile, LumiFormat, Vcl.Designer, System.Hangul;
 {$ENDREGION}
 
 function TabSideOf(const AName: string): TTabPosition;
@@ -425,7 +425,8 @@ end;
 function TOptionsTree.MatchesFilter(ANode: TTreeNode; const AFilter: string): Boolean;
 begin
   var Found := '';
-  Result := inherited MatchesFilter(ANode, AFilter) or (Words.TryGetValue(ANode, Found) and Found.Contains(AFilter));
+  Result := inherited MatchesFilter(ANode, AFilter) or (Words.TryGetValue(ANode, Found) and
+    (Found.Contains(AFilter) or (ContainsHangul(AFilter) and HangulMatch(Found, AFilter))));
 end;
 
 { a section title of an options page (Delphi's: the title, a line after it to the right) - the platform's divider

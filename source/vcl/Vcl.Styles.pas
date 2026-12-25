@@ -202,7 +202,11 @@ const
     '  --text: light-dark(#242424, #f5f5f5); --muted: light-dark(#a6a6a6, #7c7c7c);' + LineEnding +
     '  --border: light-dark(#d1d1d1, #525252); --window: light-dark(#ffffff, #292929);' + LineEnding +
     '  --face: light-dark(#f5f5f5, #1f1f1f); --control: light-dark(#ffffff, #2e2e2e);' + LineEnding +
-    '  --control-hover: light-dark(#f5f5f5, #3d3d3d); --control-active: light-dark(#e0e0e0, #1f1f1f);' + LineEnding +
+    { hover and pressed are seen on the control's color, on the window's and on the face's alike: a tool bar's item,
+      a tab, a status panel lie on the face with no color of their own. Fluent's steps for the face (light: neutral
+      background 3 hover / pressed, grey 92 / 84) and, in the dark, the hover of the window (background 1 hover, grey
+      24) with the pressed of the face (background 2 pressed, grey 8). #f5f5f5 / #1f1f1f here were the face itself. }
+    '  --control-hover: light-dark(#ebebeb, #3d3d3d); --control-active: light-dark(#d6d6d6, #141414);' + LineEnding +
     '  background-color: var(--face); color: var(--text);' + LineEnding +
     '  font-family: "Malgun Gothic", "Segoe UI"; font-size: 13px;' + LineEnding +
     '}' + LineEnding +

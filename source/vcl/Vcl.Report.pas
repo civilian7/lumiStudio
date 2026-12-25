@@ -20,6 +20,8 @@ uses
   Reporting.Pages,
   Reporting.Engine,
   Reporting.PdfCrypt,
+  Reporting.PdfArchive,
+  Reporting.Pdf,
   Reporting.Excel;
 {$ENDREGION}
 
@@ -134,6 +136,12 @@ type
     { with a password, or with what a reader allows (Reporting.PdfCrypt) }
     procedure ExportPdf(const AFileName: string; const AProtection: TReportPdfProtection); overload;
     procedure ExportPdf(AStream: TStream; const AProtection: TReportPdfProtection); overload;
+    { with a password, as a PDF/A, with files in it }
+    procedure ExportPdf(const AFileName: string; const AOptions: TReportPdfOptions); overload;
+    procedure ExportPdf(AStream: TStream; const AOptions: TReportPdfOptions); overload;
+    { a Hangul document (HWPX) }
+    procedure ExportHwpx(const AFileName: string); overload;
+    procedure ExportHwpx(AStream: TStream); overload;
     { a workbook (xlsx): all the rows on one sheet, or a sheet for each page }
     procedure ExportExcel(const AFileName: string; ASheets: TReportExcelSheets = xsOne); overload;
     procedure ExportExcel(AStream: TStream; ASheets: TReportExcelSheets = xsOne); overload;
@@ -191,7 +199,8 @@ uses
   Vcl.Report.Chart,
   { and the seals }
   Vcl.Report.Stamp,
-  Reporting.Pdf;
+  Vcl.ReportPdfDialog,
+  Reporting.Hwpx;
 {$ENDREGION}
 
 resourcestring
@@ -200,6 +209,8 @@ resourcestring
   SReportPdfFilter = 'PDF 문서 (*.pdf)|*.pdf';
   SReportExcelCaption = 'Excel 통합 문서';
   SReportExcelFilter = 'Excel 통합 문서 (*.xlsx)|*.xlsx';
+  SReportHwpxCaption = '한글 문서';
+  SReportHwpxFilter = '한글 문서 (*.hwpx)|*.hwpx';
 
 const
   { the print pipeline's canvas: 96 units an inch }
@@ -454,8 +465,12 @@ type
     function Pages: TReportPages;
   end;
 
-  TPdfExportFilter = class(TInterfacedObject, IPrintExportFilter)
+  TPdfExportFilter = class(TInterfacedObject, IPrintExportFilter, IPrintExportAskFilter)
+  private
+    FOptions: TReportPdfOptions;
   public
+    constructor Create(const AOptions: TReportPdfOptions);
+    function Ask(AOwner: TComponent): IPrintExportFilter;
     function Caption: string;
     function Extension: string;
     function DialogFilter: string;
@@ -464,6 +479,16 @@ type
 
   { a report alone: what is only drawn has no cells }
   TExcelExportFilter = class(TInterfacedObject, IPrintExportFilter, IPrintExportDocumentFilter)
+  public
+    function Caption: string;
+    function Extension: string;
+    function DialogFilter: string;
+    function Accepts(const ADoc: IPrintable): Boolean;
+    function Execute(const AContext: TPrintExportContext): Integer;
+  end;
+
+  { a report alone, as with cells }
+  THwpxExportFilter = class(TInterfacedObject, IPrintExportFilter, IPrintExportDocumentFilter)
   public
     function Caption: string;
     function Extension: string;
@@ -574,6 +599,19 @@ begin
   TPrintPreviewForm.Execute(ReportPrintable(APages), ReportPrintOptions(APages));
 end;
 
+constructor TPdfExportFilter.Create(const AOptions: TReportPdfOptions);
+begin
+  inherited Create;
+  FOptions := AOptions;
+end;
+
+{ the one that is registered stays as it is: what is said is for this file }
+function TPdfExportFilter.Ask(AOwner: TComponent): IPrintExportFilter;
+begin
+  var Options: TReportPdfOptions;
+  Result := if AskReportPdfOptions(AOwner, Options) then TPdfExportFilter.Create(Options) as IPrintExportFilter else nil;
+end;
+
 function TPdfExportFilter.Caption: string;
 begin
   Result := SRes(@SReportPdfCaption);
@@ -629,15 +667,19 @@ begin
   var Report: IReportPrintable;
   if Whole and Supports(AContext.Doc, IReportPrintable, Report) then
   begin
-    TReportPdf.SaveToFile(Report.Pages, AContext.FileName);
+    TReportPdf.SaveToFile(Report.Pages, AContext.FileName, FOptions);
     Exit(1);
   end;
 
   { some of the pages, a stamp over them, or a control's print: as they are drawn, text as text (Vcl.PrintPdf).
     Pictures of the pages where the options ask for them, or where there is no device to draw into }
+  var Settings := TPrintPdfSettings.Default;
+  Settings.Protection := FOptions.Protection;
+  Settings.Archive := FOptions.Archive;
+  Settings.Attachments := FOptions.Attachments;
   var Buffer := TMemoryStream.Create;
   try
-    if TPrintPdf.Write(AContext, Buffer, TPrintPdfSettings.Default).Pages = 0 then
+    if TPrintPdf.Write(AContext, Buffer, Settings).Pages = 0 then
       Exit(0);
     Buffer.SaveToFile(AContext.FileName);
     Result := 1;
@@ -681,6 +723,46 @@ begin
     if Pictures.Count = 0 then
       Exit(0);
     TReportExcel.SaveToFile(Pictures, AContext.FileName, xsPages);
+    Result := 1;
+  finally
+    Pictures.Free;
+  end;
+end;
+
+function THwpxExportFilter.Caption: string;
+begin
+  Result := SRes(@SReportHwpxCaption);
+end;
+
+function THwpxExportFilter.Extension: string;
+begin
+  Result := '.hwpx';
+end;
+
+function THwpxExportFilter.DialogFilter: string;
+begin
+  Result := SRes(@SReportHwpxFilter);
+end;
+
+function THwpxExportFilter.Accepts(const ADoc: IPrintable): Boolean;
+begin
+  Result := Supports(ADoc, IReportPrintable);
+end;
+
+function THwpxExportFilter.Execute(const AContext: TPrintExportContext): Integer;
+begin
+  var Report: IReportPrintable;
+  if AContext.PageInfo.Watermark.IsEmpty and Supports(AContext.Doc, IReportPrintable, Report) then
+  begin
+    TReportHwpx.SaveToFile(Report.Pages, AContext.FileName, AContext.FromPage, AContext.ToPage);
+    Exit(1);
+  end;
+
+  var Pictures := PagesAsPictures(AContext);
+  try
+    if Pictures.Count = 0 then
+      Exit(0);
+    TReportHwpx.SaveToFile(Pictures, AContext.FileName);
     Result := 1;
   finally
     Pictures.Free;
@@ -954,19 +1036,26 @@ end;
 
 procedure TReport.ExportPdf(const AFileName: string);
 begin
-  ExportPdf(AFileName, TReportPdfProtection.None);
+  ExportPdf(AFileName, TReportPdfOptions.Default);
 end;
 
 procedure TReport.ExportPdf(AStream: TStream);
 begin
-  ExportPdf(AStream, TReportPdfProtection.None);
+  ExportPdf(AStream, TReportPdfOptions.Default);
 end;
 
 procedure TReport.ExportPdf(const AFileName: string; const AProtection: TReportPdfProtection);
 begin
+  var Options := TReportPdfOptions.Default;
+  Options.Protection := AProtection;
+  ExportPdf(AFileName, Options);
+end;
+
+procedure TReport.ExportPdf(const AFileName: string; const AOptions: TReportPdfOptions);
+begin
   var Pages := Prepare;
   try
-    TReportPdf.SaveToFile(Pages, AFileName, AProtection);
+    TReportPdf.SaveToFile(Pages, AFileName, AOptions);
   finally
     Pages.Free;
   end;
@@ -974,9 +1063,36 @@ end;
 
 procedure TReport.ExportPdf(AStream: TStream; const AProtection: TReportPdfProtection);
 begin
+  var Options := TReportPdfOptions.Default;
+  Options.Protection := AProtection;
+  ExportPdf(AStream, Options);
+end;
+
+procedure TReport.ExportPdf(AStream: TStream; const AOptions: TReportPdfOptions);
+begin
   var Pages := Prepare;
   try
-    TReportPdf.SaveToStream(Pages, AStream, AProtection);
+    TReportPdf.SaveToStream(Pages, AStream, AOptions);
+  finally
+    Pages.Free;
+  end;
+end;
+
+procedure TReport.ExportHwpx(const AFileName: string);
+begin
+  var Pages := Prepare;
+  try
+    TReportHwpx.SaveToFile(Pages, AFileName);
+  finally
+    Pages.Free;
+  end;
+end;
+
+procedure TReport.ExportHwpx(AStream: TStream);
+begin
+  var Pages := Prepare;
+  try
+    TReportHwpx.SaveToStream(Pages, AStream);
   finally
     Pages.Free;
   end;
@@ -1004,10 +1120,10 @@ end;
 {$ENDREGION}
 
 var
-  PdfFilter, ExcelFilter: IPrintExportFilter;
+  PdfFilter, ExcelFilter, HwpxFilter: IPrintExportFilter;
 
 var
-  ReportResStrings: array[0..4] of TResStringItem;
+  ReportResStrings: array[0..6] of TResStringItem;
 
 initialization
   ReportResStrings[0].Res := @SReportNoTemplate; ReportResStrings[0].Name := 'SReportNoTemplate';
@@ -1015,17 +1131,24 @@ initialization
   ReportResStrings[2].Res := @SReportPdfFilter; ReportResStrings[2].Name := 'SReportPdfFilter';
   ReportResStrings[3].Res := @SReportExcelCaption; ReportResStrings[3].Name := 'SReportExcelCaption';
   ReportResStrings[4].Res := @SReportExcelFilter; ReportResStrings[4].Name := 'SReportExcelFilter';
+  ReportResStrings[5].Res := @SReportHwpxCaption; ReportResStrings[5].Name := 'SReportHwpxCaption';
+  ReportResStrings[6].Res := @SReportHwpxFilter; ReportResStrings[6].Name := 'SReportHwpxFilter';
   RegisterLangStrings('Vcl.Report', ReportResStrings);
   { another PDF writer stays }
   if TPrintExport.IndexOfExtension('.pdf') < 0 then
   begin
-    PdfFilter := TPdfExportFilter.Create;
+    PdfFilter := TPdfExportFilter.Create(TReportPdfOptions.Default);
     TPrintExport.RegisterFilter(PdfFilter);
   end;
   if TPrintExport.IndexOfExtension('.xlsx') < 0 then
   begin
     ExcelFilter := TExcelExportFilter.Create;
     TPrintExport.RegisterFilter(ExcelFilter);
+  end;
+  if TPrintExport.IndexOfExtension('.hwpx') < 0 then
+  begin
+    HwpxFilter := THwpxExportFilter.Create;
+    TPrintExport.RegisterFilter(HwpxFilter);
   end;
 
 finalization
@@ -1035,5 +1158,7 @@ finalization
   PdfFilter := nil;
   TPrintExport.UnregisterFilter(ExcelFilter);
   ExcelFilter := nil;
+  TPrintExport.UnregisterFilter(HwpxFilter);
+  HwpxFilter := nil;
 
 end.

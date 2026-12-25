@@ -26,6 +26,14 @@ type
     procedure OtherCharactersCommit;
     procedure Reset_Forgets;
     procedure IsJamo;
+    procedure Match_InitialsAndComposing;
+    procedure CharMatch_Kinds;
+    procedure ComposeJamo_SyllablesAndSources;
+    procedure Fuzzy_InitialsMixedAndPositions;
+    procedure Fuzzy_LatinAsBefore;
+    procedure Fuzzy_BestPlaceInTheText;
+    procedure Fuzzy_ExactBeforeInitials;
+    procedure Fuzzy_ConjoiningJamo;
   end;
 
 implementation
@@ -263,6 +271,139 @@ begin
   AssertFalse(IsHangulJamo('가'));
   AssertFalse(IsHangulJamo('a'));
   AssertFalse(IsHangulJamo(' '));
+end;
+
+{ the matched places as '1,2,4' ('-' no match) }
+function Places(const AText, AQuery: string): string;
+begin
+  var Score := 0;
+  var Positions: TArray<Integer> := nil;
+  if not HangulFuzzyMatch(AText, AQuery, Score, Positions) then
+    Exit('-');
+  Result := '';
+  for var Position in Positions do
+  begin
+    if Result <> '' then
+      Result := Result + ',';
+    Result := Result + IntToStr(Position);
+  end;
+end;
+
+function ScoreOf(const AText, AQuery: string): Integer;
+begin
+  var Positions: TArray<Integer> := nil;
+  if not HangulFuzzyMatch(AText, AQuery, Result, Positions) then
+    Result := -1;
+end;
+
+procedure THangulTests.Match_InitialsAndComposing;
+begin
+  AssertTrue('initials', HangulMatch('처방 조회', 'ㅊㅂ'));
+  AssertTrue('initials over the blank', HangulMatch('처방 조회', 'ㅊㅂㅈㅎ'));
+  AssertTrue('syllables then an initial', HangulMatch('처방 조회', '처방ㅈ'));
+  AssertTrue('the last syllable without its final yet', HangulMatch('처방 조회', '처바'));
+  AssertTrue('the last syllable holding the next one''s initial', HangulMatch('파일 열기', '팡'));
+  AssertTrue('half of a double final', HangulMatch('값 조회', '갑'));
+  AssertTrue('a double final whose second consonant starts the next syllable', HangulMatch('각서', '갃'));
+  AssertTrue('two consonants an input method joined into one jamo', HangulMatch('감사', 'ㄳ'));
+  AssertFalse('other initials', HangulMatch('처방 조회', 'ㅊㅈ'));
+  AssertFalse('a syllable in the middle is whole', HangulMatch('처방 조회', '처바ㅈ'));
+  AssertTrue('latin, any case', HangulMatch('Open File', 'file'));
+  AssertTrue('empty finds all', HangulMatch('처방', ''));
+  AssertTrue('text spelled in conjoining jamo', HangulMatch(#$1111#$1161#$110B#$1175#$11AF, 'ㅍㅇ'));
+  AssertTrue('a query in conjoining jamo', HangulMatch('파일', #$1111#$110B));
+end;
+
+procedure THangulTests.CharMatch_Kinds;
+begin
+  AssertEquals('the same', Ord(hcmExact), Ord(HangulCharMatch('파', '파')));
+  AssertEquals('an initial', Ord(hcmInitial), Ord(HangulCharMatch('파', 'ㅍ')));
+  AssertEquals('another initial', Ord(hcmNone), Ord(HangulCharMatch('파', 'ㅂ')));
+  AssertEquals('no final, not the last', Ord(hcmNone), Ord(HangulCharMatch('판', '파')));
+  AssertEquals('no final, the last', Ord(hcmPartial), Ord(HangulCharMatch('판', '파', True)));
+  AssertEquals('half the final, the last', Ord(hcmPartial), Ord(HangulCharMatch('값', '갑', True)));
+  AssertEquals('another final', Ord(hcmNone), Ord(HangulCharMatch('판', '팔', True)));
+  AssertEquals('a vowel alone is only itself', Ord(hcmNone), Ord(HangulCharMatch('파', 'ㅏ', True)));
+  AssertEquals('a jamo in the text', Ord(hcmExact), Ord(HangulCharMatch('ㅍ', 'ㅍ')));
+  AssertEquals('latin', Ord(hcmNone), Ord(HangulCharMatch('a', 'b')));
+end;
+
+procedure THangulTests.ComposeJamo_SyllablesAndSources;
+begin
+  AssertEquals('unchanged without conjoining jamo', '파일 a', ComposeJamo('파일 a'));
+  var Starts: TArray<Integer> := nil;
+  { a ᄑ ᅡ ᄋ ᅵ ᆯ ᄀ b: a, 파, 일, a lone initial, b }
+  AssertEquals('a파일ㄱb', ComposeJamo('a'#$1111#$1161#$110B#$1175#$11AF#$1100'b', Starts));
+  AssertEquals('a start for each and the end', 6, Integer(Length(Starts)));
+  AssertEquals(1, Starts[0]);
+  AssertEquals(2, Starts[1]);
+  AssertEquals(4, Starts[2]);
+  AssertEquals(7, Starts[3]);
+  AssertEquals(8, Starts[4]);
+  AssertEquals(9, Starts[5]);
+  AssertEquals('a lone vowel and a lone final', 'ㅏㄹ', ComposeJamo(#$1161#$11AF));
+  AssertEquals('a final after a whole syllable', '판', ComposeJamo('파'#$11AB));
+  AssertTrue(ContainsHangul('a파'));
+  AssertTrue(ContainsHangul('ㅍ'));
+  AssertTrue(ContainsHangul(#$1111));
+  AssertFalse(ContainsHangul('file 1'));
+end;
+
+procedure THangulTests.Fuzzy_InitialsMixedAndPositions;
+begin
+  AssertEquals('initials: the whole syllables', '1,2', Places('파일 열기', 'ㅍㅇ'));
+  AssertEquals('initials then a syllable', '1,2,4', Places('파일 열기', 'ㅍㅇ열'));
+  AssertEquals('a syllable then an initial', '1,2', Places('파일 열기', '파ㅇ'));
+  AssertEquals('initials apart', '1,4', Places('설명 저장', 'ㅅㅈ'));
+  AssertEquals('while composing: 파 and the next one''s initial', '1,2', Places('파일 열기', '팡'));
+  AssertEquals('while composing: no final yet', '1,2', Places('설정', '설저'));
+  AssertEquals('with latin', '1,2,4,5', Places('파일 PDF', 'ㅍㅇpd'));
+  AssertEquals('other initials', '-', Places('편집', 'ㅍㅇ'));
+  AssertEquals('out of order', '-', Places('파일 열기', 'ㅇㅍ'));
+  AssertEquals('a vowel is no initial', '-', Places('파일', 'ㅏ'));
+  AssertEquals('empty: found, nothing marked', '', Places('파일', ''));
+end;
+
+procedure THangulTests.Fuzzy_LatinAsBefore;
+begin
+  { the command palette's scores before: 10 a letter, 20 more at a word's start, 15 more next to the one before }
+  AssertEquals('1,6', Places('File Open', 'fo'));
+  AssertEquals(60, ScoreOf('File Open', 'fo'));
+  AssertEquals('1,2,3', Places('File Open', 'FIL'));
+  AssertEquals(10 + 20 + 10 + 15 + 10 + 15, ScoreOf('File Open', 'fil'));
+  AssertEquals('scattered', '2,4', Places('File', 'ie'));
+  AssertEquals(20, ScoreOf('File', 'ie'));
+  AssertEquals('-', Places('File', 'x'));
+  AssertEquals('a blank finds a blank', '4,5,6', Places('New File', ' fi'));
+end;
+
+procedure THangulTests.Fuzzy_BestPlaceInTheText;
+begin
+  { the first place found was 시 then 정; the word 설정 is the better one }
+  AssertEquals('5,6', Places('시스템 설정', 'ㅅㅈ'));
+  AssertEquals('4,5', Places('편집 파일', 'ㅍㅇ'));
+  AssertEquals('the earlier of two alike', '1,2', Places('파일 파일', 'ㅍㅇ'));
+  AssertEquals('latin too', '9,10', Places('Profile File', 'fi'));
+end;
+
+procedure THangulTests.Fuzzy_ExactBeforeInitials;
+begin
+  AssertTrue('the syllable typed before one it could become', ScoreOf('서버', '서') > ScoreOf('설정', '서'));
+  AssertTrue('and that before none', ScoreOf('설정', '서') > 0);
+  AssertTrue('a syllable before the same initial', ScoreOf('파일', '파ㅇ') > ScoreOf('파일', 'ㅍㅇ'));
+  AssertTrue('the syllable as typed before its parts', ScoreOf('팡파르', '팡') > ScoreOf('파일', '팡'));
+  AssertTrue('jamo written in the text before syllables of those initials', ScoreOf('ㅍㅇ 표', 'ㅍㅇ') > ScoreOf('파일', 'ㅍㅇ'));
+  AssertTrue('initials next to each other before initials apart', ScoreOf('파일', 'ㅍㅇ') > ScoreOf('판매원', 'ㅍㅇ'));
+  AssertEquals('initials: 6 each, the word''s start, next to each other', 6 + 20 + 6 + 15, ScoreOf('파일', 'ㅍㅇ'));
+end;
+
+procedure THangulTests.Fuzzy_ConjoiningJamo;
+begin
+  { 파일 spelled ᄑ ᅡ ᄋ ᅵ ᆯ: every code unit of a matched syllable is marked }
+  AssertEquals('1,2,3,4,5', Places(#$1111#$1161#$110B#$1175#$11AF, 'ㅍㅇ'));
+  AssertEquals('only the second syllable', '3,4,5', Places(#$1111#$1161#$110B#$1175#$11AF, '일'));
+  AssertEquals('a query in conjoining initials', '1,2', Places('파일', #$1111#$110B));
+  AssertEquals('a query spelled out', '1,2', Places('파일', #$1111#$1161#$110B#$1175#$11AF));
 end;
 
 initialization

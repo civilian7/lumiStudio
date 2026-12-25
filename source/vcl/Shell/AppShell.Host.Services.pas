@@ -308,6 +308,7 @@ type
     procedure HookBox(ABox: TSearchBox);
     procedure AddItemProxy(const AName: string; const AProvider: IPaletteProvider; const ACategory: string;
       const AItem: TPaletteItem);
+    function  NewView: TCommandView;
     procedure RemoveProvider(AToken: Integer);
   public
     constructor Create(ACtx: TShellHostContext);
@@ -337,6 +338,8 @@ type
     property MenuMode: Boolean read FMenuMode;
     /// <summary>팔레트 전용 관리자(시험용).</summary>
     property Manager: TCommandManager read FManager;
+    /// <summary>캡션바 검색 상자에 붙은 명령 뷰(시험용). 팔레트를 껐으면 nil.</summary>
+    property View: TCommandView read FView;
 
     function  AddProvider(const AProvider: IPaletteProvider): IContribution;
     procedure Show(const AQuery: string = '');
@@ -2004,9 +2007,21 @@ begin
   LBox.Visible := True;
   FCtx.Form.CaptionBar.LayoutButtons;
 
-  FView := TCommandView.Create(nil);
+  FView := NewView;
   FView.Attach(LBox, FManager);
   HookBox(LBox);
+end;
+
+function TShellPaletteService.NewView: TCommandView;
+begin
+  Result := TCommandView.Create(nil);
+
+  { 주의: 대리 명령의 이름은 팔레트 안에서만 쓰는 것(palette:3:OR0100, palette.menu:12)이라 이름에서 분류를 따면
+    그 조각이 화면에 나온다 — 분류는 대리를 만들 때 직접 채운다(AddCommandProxy·AddItemProxy). }
+  Result.CategoryFromName := False;
+
+  // 공급자 항목의 Detail 은 대리의 Description 에 실린다 — 캡션 뒤에 흐리게 보인다.
+  Result.ShowDetail := True;
 end;
 
 procedure TShellPaletteService.HookBox(ABox: TSearchBox);
@@ -2059,7 +2074,7 @@ begin
   ABox.PlaceholderKey := '';
   ABox.Placeholder := APlaceholder;
   ABox.Visible := True;
-  var LView := TCommandView.Create(nil);
+  var LView := NewView;
   FBoxes.Add(ABox, LView);
   LView.Attach(ABox, FManager);
   HookBox(ABox);
@@ -2206,7 +2221,14 @@ begin
       LCtx.ExecuteCommand(LId, nil);
     end, False);
   LProxy.Caption := ACommand.Caption;
+
+  { 분류는 앱이 명령에 준 글(번역된 이름) 그대로다. 비어 있을 때만 명령 이름의 앞머리(window.close → window)로 채운다. }
   LProxy.Category := ACommand.Category;
+  if LProxy.Category = '' then
+  begin
+    LProxy.Category := CommandCategoryFromName(ACommand.Name);
+  end;
+
   LProxy.Enabled := ACommand.Enabled;
 end;
 

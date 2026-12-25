@@ -33,9 +33,29 @@ type
   /// <summary>명령 팔레트에 한 줄로 표시되는 항목.</summary>
   TCommandViewItem = record
     Command: TCommand;
+    /// <summary>오른쪽에 보일 분류 — 명령의 <c>Category</c>, 비어 있으면 이름에서 딴 것(<c>CategoryFromName</c>).</summary>
     Category: string;
+    /// <summary>캡션 뒤에 흐리게 보일 설명 — 명령의 <c>Description</c>(<c>ShowDetail</c> 일 때만).</summary>
+    Detail: string;
     Score: Integer;
+    /// <summary>캡션에서 맞은 글자의 위치(1부터). 초성으로 맞은 음절은 그 음절 전체다.</summary>
     MatchPositions: TArray<Integer>;
+    /// <summary>검색 전 목록에서의 순서(최근에 쓴 것이 앞) — 점수가 같을 때 이 순서를 지킨다.</summary>
+    Order: Integer;
+  end;
+
+  /// <summary>한 줄을 이루는 조각들의 자리(클라이언트 좌표). 그리기와 시험이 같은 계산을 쓴다.</summary>
+  TCommandViewParts = record
+    /// <summary>캡션 글자가 차지하는 자리.</summary>
+    Caption: TRect;
+    /// <summary>설명이 그려지는 자리. 설명이 없거나 놓을 자리가 없으면 빈 사각형.</summary>
+    Detail: TRect;
+    /// <summary>설명이 자리보다 길어 말줄임(…)으로 잘리는가.</summary>
+    DetailTrimmed: Boolean;
+    /// <summary>분류 글자의 자리. 분류가 없으면 빈 사각형.</summary>
+    Category: TRect;
+    /// <summary>단축키 캡의 자리. 단축키가 없으면 빈 사각형.</summary>
+    Shortcut: TRect;
   end;
 
   /// <summary>
@@ -45,16 +65,23 @@ type
   TCommandView = class(TScrollControl, IAccessibleControl)
   private
     FAllCommands: TList<TCommand>;
+    FCategoryFromName: Boolean;
     { 명령의 원본 — 목록을 고를 때마다 여기서 다시 뜬다(RefreshCommands 참조). }
     FManager: TCommandManager;
+    { 목록을 띄운 창(검색 상자가 든 폼) — 그 창의 덧그림 층에 그린다. 숨어 있으면 nil. ShowBelow 참조. }
+    FOverlayHost: TComponent;
     // 명령 → FAllCommands 상 고정 인덱스(Attach 시 1회 구축, 재필터링에 불변). UIA 요소 Id 로 사용.
     FCommandIndex: TDictionary<TCommand, Integer>;
     FHoverIndex: Integer;
     FItems: TList<TCommandViewItem>;
     FSearchBox: TSearchBox;
     FSelectedIndex: Integer;
+    FShowDetail: Boolean;
 
     procedure DoActivated;
+    function  IsShowing: Boolean;
+    /// <summary>검색 상자가 든 창의 덧그림 층에 목록을 띄운다. 창을 찾지 못하면 False.</summary>
+    function  ShowInWindow(ASearchBox: TSearchBox; AWidth, AHeight: Integer): Boolean;
     procedure DoTextChanged(const AText: string);
     procedure DoSearchKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
     { 검색 상자 이벤트 — Attach 가 상자에 건다. }
@@ -62,7 +89,13 @@ type
     procedure SearchActivate(ASender: TObject);
     procedure SearchDeactivate(ASender: TObject);
     procedure EnsureItemVisible(AIndex: Integer);
-    procedure FilterCommands(const AText: string);
+    function  GetItem(AIndex: Integer): TCommandViewItem;
+    function  GetItemCount: Integer;
+    function  MakeItem(ACommand: TCommand; AOrder: Integer): TCommandViewItem;
+    /// <summary>한 줄의 조각 자리를 잰다 — 캔버스의 글꼴은 본문 글꼴이어야 한다.</summary>
+    function  MeasureParts(const AItem: TCommandViewItem; const ARow: TRect): TCommandViewParts;
+    procedure SetCategoryFromName(AValue: Boolean);
+    procedure SetShowDetail(AValue: Boolean);
     /// <summary>
     ///   캡션을 그리되 <c>MatchPositions</c> 에 든 글자만 강조색으로 칠한다.
     /// </summary>
@@ -74,7 +107,6 @@ type
     procedure DrawCaptionWithMatches(const AItem: TCommandViewItem;
       AX, AY: Integer; ANormalColor, AMatchColor: TColor);
     function  FindItemIndexById(const AId: Integer): Integer;
-    function  FuzzyMatch(const APattern, AText: string; out AScore: Integer; out APositions: TArray<Integer>): Boolean;
     procedure ExecuteSelected;
 
     /// <summary>지금 배율에서의 한 줄 높이.</summary>
@@ -112,6 +144,7 @@ type
     procedure UIAExpandSelf(const AExpand: Boolean);
 
     procedure CreateParams(var Params: TCreateParams); override;
+    procedure Notification(AComponent: TComponent; Operation: TOperation); override;
     procedure MouseDown(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     procedure MouseMove(AShift: TShiftState; AX, AY: Integer); override;
     function  KeepsFontOffsets: Boolean; override;
@@ -135,10 +168,43 @@ type
     /// </summary>
     procedure Hide;
     procedure RefreshCommands;
+
+    /// <summary>
+    ///   검색어에 맞는 명령으로 <see cref="Items"/> 를 다시 채운다(팝업은 건드리지 않는다). 검색 상자에 글자를 치면 불린다.
+    /// </summary>
+    /// <param name="AText">검색어. 비어 있으면 모든 명령.</param>
+    /// <remarks>
+    ///   캡션만 견준다(<c>System.Hangul.HangulFuzzyMatch</c>) — 영문은 흩어 찾기, 한글은 초성('ㅍㅇ')·섞어 쓰기('파ㅇ')·
+    ///   조합 중인 글자로도 맞는다. 점수가 높은 것이 앞, 같으면 캡션의 앞쪽에서 맞은 것, 그다음은 최근에 쓴 순서다.
+    /// </remarks>
+    procedure FilterCommands(const AText: string);
+    /// <summary>지금 목록의 한 줄에서 캡션·설명·분류·단축키가 놓이는 자리(스크롤 반영, 클라이언트 좌표).</summary>
+    /// <param name="AIndex"><see cref="Items"/> 의 인덱스.</param>
+    function  ItemParts(AIndex: Integer): TCommandViewParts;
+    /// <summary>지금 목록(검색 결과)의 줄 수.</summary>
+    property ItemCount: Integer read GetItemCount;
+    /// <summary>지금 목록의 줄 — 점수순.</summary>
+    property Items[AIndex: Integer]: TCommandViewItem read GetItem;
   published
+    /// <summary>
+    ///   명령의 <c>Category</c> 가 비어 있을 때 이름의 앞머리(<c>cmd.ai.explain</c> → <c>ai</c>)를 분류로 보일지 — 기본 True.
+    /// </summary>
+    /// <remarks>이름이 내부용이라 보여 줄 것이 못 되면 끈다(앱 셸의 팔레트는 끄고 분류를 직접 채운다).</remarks>
+    property CategoryFromName: Boolean read FCategoryFromName write SetCategoryFromName default True;
+    /// <summary>명령의 <c>Description</c> 을 캡션 뒤에 흐리게 보일지 — 기본 False.</summary>
+    /// <remarks>
+    ///   자리가 모자라면 말줄임(…)으로 자른다. 검색 대상은 아니다 — 캡션만 견준다.
+    ///   주의: <c>Description</c> 은 본래 툴팁의 긴 설명이라 기본은 끈다. 짧은 보조 글(경로·코드)을 넣는 목록에서 켠다.
+    /// </remarks>
+    property ShowDetail: Boolean read FShowDetail write SetShowDetail default False;
     /// <summary>검색 상자가 띄울 때까지 숨어 있는 팝업이다 — 기본 False.</summary>
     property Visible default False;
   end;
+
+/// <summary>명령 이름의 앞머리를 분류로 딴다 — <c>cmd.ai.explain</c> → <c>ai</c>, <c>window.close</c> → <c>window</c>.</summary>
+/// <param name="ACommandName">명령 이름. 앞의 <c>cmd.</c> 은 뗀다.</param>
+/// <returns>마지막 점 앞까지. 점이 없으면 빈 문자열.</returns>
+function CommandCategoryFromName(const ACommandName: string): string;
 
 implementation
 
@@ -149,6 +215,8 @@ uses
   System.Math,
   System.Types,
   System.Lang,
+  System.Hangul,
+  Vcl.Base.Controls,
   Vcl.Style,
   System.Utils;
 {$ENDREGION}
@@ -160,11 +228,16 @@ const
   MAX_VISIBLE = 12;   { 개수 — 스케일 대상이 아니다 }
   POPUP_WIDTH_96 = 420;
   POPUP_HEIGHT_96 = ITEM_HEIGHT_96 * MAX_VISIBLE;
+  TEXT_LEFT_96 = 32;   { 아이콘 유무와 무관하게 텍스트 시작 위치 통일 }
+  SHORTCUT_RIGHT_96 = 12;
+  SHORTCUT_GAP_96 = 8;   { 단축키 캡과 분류 사이 }
+  PART_GAP_96 = 12;      { 캡션·설명·분류 사이 }
+  DETAIL_MIN_96 = 24;    { 설명을 놓을 최소 폭 — 이보다 좁으면 말줄임표만 남으므로 그리지 않는다 }
 
-function ExtractCategory(const ACmdName: string): string;
+function CommandCategoryFromName(const ACommandName: string): string;
 begin
   { cmd.ai.explain → ai, cmd.execute_all → (빈 문자열) }
-  Result := ACmdName;
+  Result := ACommandName;
 
   if Result.StartsWith('cmd.') then
     Delete(Result, 1, 4);
@@ -187,6 +260,7 @@ begin
   FCommandIndex := TDictionary<TCommand, Integer>.Create;
   FSelectedIndex := 0;
   FHoverIndex := -1;
+  FCategoryFromName := True;
   Visible := False;
   Width := Sc(POPUP_WIDTH_96);
   ScrollBarVisible := sbvVertical;
@@ -202,6 +276,7 @@ begin
     콜백 정리는 Form.Main.DoDestroy 가 SearchBox 살아있을 때 FCommandView 를
     FreeAndNil 하여 안전 보장. }
   FSearchBox := nil;
+  Hide;
   FItems.Free;
   FAllCommands.Free;
   FCommandIndex.Free;
@@ -216,6 +291,17 @@ begin
   Params.Style := WS_POPUP or WS_BORDER;
   Params.ExStyle := WS_EX_TOPMOST or WS_EX_TOOLWINDOW or WS_EX_NOACTIVATE;
   Params.WndParent := 0;
+end;
+
+procedure TCommandView.Notification(AComponent: TComponent; Operation: TOperation);
+begin
+  inherited;
+
+  // 목록을 띄운 창이 먼저 사라진다 — 덧그림 층도 함께 갔으니 잊기만 한다.
+  if (Operation = opRemove) and (AComponent = FOverlayHost) then
+  begin
+    FOverlayHost := nil;
+  end;
 end;
 
 procedure TCommandView.Attach(ASearchBox: TSearchBox; ACommands: TCommandManager);
@@ -282,33 +368,88 @@ begin
     Exit;
   end;
 
-  var LPt := ASearchBox.ClientToScreen(Point(0, ASearchBox.Height));
   var LH := Min(FItems.Count, MAX_VISIBLE) * ItemHeight + Sc(4);
   var LW := Max(Sc(POPUP_WIDTH_96), ASearchBox.Width);
 
-  // 팝업 자신의 핸들을 위치 지정 전에 먼저 만든다. SetBounds 를 핸들 생성 이전에 호출하면
-  // 필드만 바뀌고 실제 창 위치는 핸들 생성 타이밍에 좌우되므로, 핸들을 확보한 뒤 SetBounds 로
-  // 즉시 이동시켜 항상 검색박스 바로 아래에 배치되게 한다.
-  if not HandleAllocated then
+  { 주의: 창 없는 플랫폼에서 컨트롤의 Handle 은 그리지도 옮겨지지도 않는 도우미 창이다 — SetBounds 로 자리를 줘도
+    그 창은 0×0 으로 남아, 목록이 「보이는 상태」인데 화면에는 아무것도 없었다(키로는 고르고 실행까지 됐다).
+    그래서 검색 상자가 든 창의 덧그림 층(힌트·창 안 메뉴가 쓰는 층)에 그린다. 창을 찾지 못할 때만 옛 길로 간다. }
+  if not ShowInWindow(ASearchBox, LW, LH) then
   begin
-    HandleNeeded;
+    var LPt := ASearchBox.ClientToScreen(Point(0, ASearchBox.Height));
+    if not HandleAllocated then
+    begin
+      HandleNeeded;
+    end;
+
+    SetBounds(LPt.X, LPt.Y + 2, LW, LH);
+    ShowWindow(Handle, SW_SHOWNOACTIVATE);
   end;
 
-  SetBounds(LPt.X, LPt.Y + 2, LW, LH);
   ScrollTop := 0;
   UpdateContentSize;
-
-  ShowWindow(Handle, SW_SHOWNOACTIVATE);
   Visible := True;
   Invalidate;
 end;
 
+function TCommandView.ShowInWindow(ASearchBox: TSearchBox; AWidth, AHeight: Integer): Boolean;
+begin
+  var LHost := Vcl.Base.Controls.TControl(ASearchBox).WindowControl;
+  if not Assigned(LHost) or (TComponent(LHost) = Self) then
+  begin
+    Exit(False);
+  end;
+
+  if FOverlayHost <> LHost then
+  begin
+    Hide;
+    FOverlayHost := LHost;
+
+    // 창이 먼저 사라질 수 있다(Notification).
+    LHost.FreeNotification(Self);
+  end;
+
+  { 마우스를 받는 덧그림이다(항목을 눌러 실행한다). 다시 더하면 맨 위로 올라온다. }
+  LHost.AddOverlay(Self, True);
+
+  { 검색 상자 바로 아래, 창의 단위로. 오른쪽으로 창을 넘으면 창 안으로 민다. }
+  var LBoxLeft, LBoxTop: Single;
+  Vcl.Base.Controls.TControl(ASearchBox).WindowOrigin(LBoxLeft, LBoxTop);
+  var LLeft := Round(LBoxLeft);
+  var LRoom := Trunc(Vcl.Base.Controls.TControl(LHost).Width) - AWidth;
+  if LLeft > LRoom then
+  begin
+    LLeft := Max(0, LRoom);
+  end;
+
+  SetBounds(LLeft, Round(LBoxTop) + ASearchBox.Height + 2, AWidth, AHeight);
+  Result := True;
+end;
+
+function TCommandView.IsShowing: Boolean;
+begin
+  Result := Visible and (Assigned(FOverlayHost) or (HandleAllocated and IsWindowVisible(Handle)));
+end;
+
 procedure TCommandView.Hide;
 begin
+  if Assigned(FOverlayHost) then
+  begin
+    var LHost := Vcl.Base.Controls.TWinControl(FOverlayHost);
+    FOverlayHost := nil;
+    LHost.RemoveFreeNotification(Self);
+    LHost.RemoveOverlay(Self);
+    Visible := False;
+    Exit;
+  end;
+
   if Visible then
   begin
     Visible := False;
-    ShowWindow(Handle, SW_HIDE);
+    if HandleAllocated then
+    begin
+      ShowWindow(Handle, SW_HIDE);
+    end;
   end;
 end;
 
@@ -355,7 +496,7 @@ end;
 procedure TCommandView.DoSearchKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
 begin
   // 목록이 보일 때만 고르고 실행한다 — 숨은 목록의 선택을 옮기거나 실행하지 않는다.
-  if (Key in [VK_DOWN, VK_UP, VK_RETURN]) and not (HandleAllocated and IsWindowVisible(Handle)) then
+  if (Key in [VK_DOWN, VK_UP, VK_RETURN]) and not IsShowing then
   begin
     Exit;
   end;
@@ -416,7 +557,7 @@ begin
 
   { 매칭 위치를 빠르게 조회하려고 불리언 배열로 펼친다(퍼지라 위치가 흩어져 있다). }
   var LHit: TArray<Boolean>;
-  SetLength(LHit, Length(LText) + 1);
+  SetLength(LHit, Length(LText) + 2);
   for var LPos in AItem.MatchPositions do
   begin
     if (LPos >= Low(LText)) and (LPos <= High(LText)) then
@@ -425,105 +566,199 @@ begin
     end;
   end;
 
+  { 주의: 색이 같은 글자끼리 묶어 그린다. 한 글자씩 그리면 커닝이 사라지고, 풀어 쓴 자모(첫가끝)나 대행 쌍처럼
+    여러 코드 단위로 된 글자가 쪼개져 깨진다 — 맞은 위치는 그런 글자의 코드 단위를 모두 담고 있다(HangulFuzzyMatch). }
   var LX := AX;
-  for var I := Low(LText) to High(LText) do
+  var LRunStart := Low(LText);
+  for var I := Low(LText) + 1 to High(LText) + 1 do
   begin
-    var LCh := LText[I];
+    if (I <= High(LText)) and (LHit[I] = LHit[LRunStart]) then
+    begin
+      Continue;
+    end;
+
+    var LRun := Copy(LText, LRunStart, I - LRunStart);
     var LCol := ANormalColor;
-    if LHit[I] then
+    if LHit[LRunStart] then
     begin
       LCol := AMatchColor;
     end;
 
-    D2D.DrawText(LCh, LX, AY, LCol);
-    Inc(LX, D2D.TextWidth(LCh));
+    D2D.DrawText(LRun, LX, AY, LCol);
+    Inc(LX, D2D.TextWidth(LRun));
+    LRunStart := I;
+  end;
+end;
+
+function TCommandView.GetItem(AIndex: Integer): TCommandViewItem;
+begin
+  Result := FItems[AIndex];
+end;
+
+function TCommandView.GetItemCount: Integer;
+begin
+  Result := FItems.Count;
+end;
+
+function TCommandView.MakeItem(ACommand: TCommand; AOrder: Integer): TCommandViewItem;
+begin
+  Result := Default(TCommandViewItem);
+  Result.Command := ACommand;
+  Result.Order := AOrder;
+
+  { 분류는 명령이 준 것(앱이 번역해 넣은 글)이 먼저다 — 이름에서 딴 것은 영문 식별자라 비었을 때만 쓴다. }
+  Result.Category := ACommand.Category;
+  if (Result.Category = '') and FCategoryFromName then
+  begin
+    Result.Category := CommandCategoryFromName(ACommand.Name);
+  end;
+
+  if FShowDetail then
+  begin
+    Result.Detail := ACommand.Description;
+  end;
+end;
+
+procedure TCommandView.SetCategoryFromName(AValue: Boolean);
+begin
+  if FCategoryFromName <> AValue then
+  begin
+    FCategoryFromName := AValue;
+    Invalidate;
+  end;
+end;
+
+procedure TCommandView.SetShowDetail(AValue: Boolean);
+begin
+  if FShowDetail <> AValue then
+  begin
+    FShowDetail := AValue;
+    Invalidate;
   end;
 end;
 
 procedure TCommandView.FilterCommands(const AText: string);
-var
-  LItem: TCommandViewItem;
-  LScore: Integer;
-  LPositions: TArray<Integer>;
 begin
   RefreshCommands;
   FItems.Clear;
 
-  if AText = '' then
-  begin
-    { 빈 텍스트: 전체 표시 }
-    for var I := 0 to FAllCommands.Count - 1 do
-    begin
-      LItem.Command := FAllCommands[I];
-      LItem.Score := 0;
-      LItem.MatchPositions := nil;
-      FItems.Add(LItem);
-    end;
-    Exit;
-  end;
-
   for var I := 0 to FAllCommands.Count - 1 do
   begin
     var LCmd := FAllCommands[I];
-    if FuzzyMatch(AText, LCmd.Caption, LScore, LPositions) then
-    begin
-      LItem.Command := LCmd;
-      LItem.Category := ExtractCategory(LCmd.Name);
-      LItem.Score := LScore;
-      if not LCmd.Enabled then
-        Dec(LItem.Score, 100);
+    var LItem := MakeItem(LCmd, I);
 
-      LItem.MatchPositions := LPositions;
-      FItems.Add(LItem);
+    { 빈 텍스트: 전체 표시(HangulFuzzyMatch 가 점수 0 으로 모두 맞다고 한다) }
+    if not HangulFuzzyMatch(LCmd.Caption, AText, LItem.Score, LItem.MatchPositions) then
+    begin
+      Continue;
+    end;
+
+    if (AText <> '') and not LCmd.Enabled then
+    begin
+      Dec(LItem.Score, 100);
+    end;
+
+    FItems.Add(LItem);
+  end;
+
+  { 점수 내림차순. 주의: 점수가 같으면 캡션의 앞쪽에서 맞은 것, 그래도 같으면 검색 전 순서(최근에 쓴 것이 앞)다 —
+    이 둘이 없으면 정렬이 같은 점수끼리의 순서를 보장하지 않아 같은 검색어에도 줄이 뒤바뀐다. }
+  { 초성만으로 찾을 때는 가나다순이다: 초성은 여러 낱말에 고루 맞아 점수로는 앞뒤가 뜻 없이 갈린다("ㅍㅇ" 에 판매
+    입력이 파일 열기보다 앞). 쓸 수 없는 명령만 뒤로 보낸다. 음절을 친 검색("파", "설정")은 점수순 그대로다. }
+  var LByName := AText.Trim <> '';
+  for var LChar in AText do
+  begin
+    var LCode := Ord(LChar);
+    if not ((LChar = ' ') or ((LCode >= $3131) and (LCode <= $314E)) or ((LCode >= $1100) and (LCode <= $1112))) then
+    begin
+      LByName := False;
+      Break;
     end;
   end;
 
-  { 점수 내림차순 정렬 }
   FItems.Sort(TComparer<TCommandViewItem>.Construct(
     function(const A, B: TCommandViewItem): Integer
     begin
+      if LByName then
+      begin
+        Result := Ord(not A.Command.Enabled) - Ord(not B.Command.Enabled);
+        if Result = 0 then
+        begin
+          Result := CompareStr(A.Command.Caption, B.Command.Caption);
+        end;
+
+        if Result = 0 then
+        begin
+          Result := A.Order - B.Order;
+        end;
+
+        Exit;
+      end;
+
       Result := B.Score - A.Score;
+      if (Result = 0) and (Length(A.MatchPositions) > 0) and (Length(B.MatchPositions) > 0) then
+      begin
+        Result := A.MatchPositions[0] - B.MatchPositions[0];
+      end;
+
+      if Result = 0 then
+      begin
+        Result := A.Order - B.Order;
+      end;
     end)
   );
 end;
 
-function TCommandView.FuzzyMatch(const APattern, AText: string; out AScore: Integer; out APositions: TArray<Integer>): Boolean;
-var
-  LPattern, LText: string;
-  LPIdx, LTIdx: Integer;
-  LPosList: TList<Integer>;
+function TCommandView.MeasureParts(const AItem: TCommandViewItem; const ARow: TRect): TCommandViewParts;
 begin
-  AScore := 0;
-  APositions := nil;
+  Result := Default(TCommandViewParts);
+  var LRight := ARow.Right - Sc(SHORTCUT_RIGHT_96);
 
-  LPattern := APattern.ToLower;
-  LText := AText.ToLower;
-  LPIdx := 1;
-  LTIdx := 1;
-  LPosList := TList<Integer>.Create;
-  try
-    while (LPIdx <= Length(LPattern)) and (LTIdx <= Length(LText)) do
-    begin
-      if LPattern[LPIdx] = LText[LTIdx] then
-      begin
-        LPosList.Add(LTIdx);
-        { 점수 가산: 연속 매칭, 단어 시작 }
-        Inc(AScore, 10);
-        if (LTIdx = 1) or (LText[LTIdx - 1] = ' ') or (LText[LTIdx - 1] = '.') then
-          Inc(AScore, 20);
-        if (LPosList.Count > 1) and (LPosList[LPosList.Count - 1] = LPosList[LPosList.Count - 2] + 1) then
-          Inc(AScore, 15);
-        Inc(LPIdx);
-      end;
-      Inc(LTIdx);
-    end;
+  { 오른쪽부터: 단축키 캡 → 분류. 남은 자리에 왼쪽부터 캡션 → 설명. }
+  if AItem.Command.Shortcut <> '' then
+  begin
+    var LOrigSize := D2D.FontSize;
+    D2D.SetFont(D2D.FontFamily, Max(7, LOrigSize - 1), False);
+    var LShortcutW := D2D.MeasureKbdCap(AItem.Command.Shortcut);
 
-    Result := LPIdx > Length(LPattern);
-    if Result then
-      APositions := LPosList.ToArray;
-  finally
-    LPosList.Free;
+    { 주의: 캡 높이는 <캔버스에> 묻는다. 96DPI 상수 16 을 여기 적으면 배율이 안 걸린 값과
+      견주게 되어 고DPI 에서 캡이 위로 치우친다. }
+    var LKbdY := ARow.Top + (ARow.Height - D2D.KbdCapHeight) div 2;
+    Result.Shortcut := Rect(LRight - LShortcutW, LKbdY, LRight, LKbdY + D2D.KbdCapHeight);
+    D2D.SetFont(D2D.FontFamily, LOrigSize, False);
+    LRight := Result.Shortcut.Left - Sc(SHORTCUT_GAP_96);
   end;
+
+  if AItem.Category <> '' then
+  begin
+    Result.Category := Rect(LRight - D2D.TextWidth(AItem.Category), ARow.Top, LRight, ARow.Bottom);
+    LRight := Result.Category.Left - Sc(PART_GAP_96);
+  end;
+
+  var LLeft := ARow.Left + Sc(TEXT_LEFT_96);
+  Result.Caption := Rect(LLeft, ARow.Top, LLeft + D2D.TextWidth(AItem.Command.Caption), ARow.Bottom);
+
+  if AItem.Detail <> '' then
+  begin
+    var LDetailLeft := Result.Caption.Right + Sc(PART_GAP_96);
+    var LRoom := LRight - LDetailLeft;
+    if LRoom >= Sc(DETAIL_MIN_96) then
+    begin
+      var LDetailW := D2D.TextWidth(AItem.Detail);
+      Result.DetailTrimmed := LDetailW > LRoom;
+      Result.Detail := Rect(LDetailLeft, ARow.Top, LDetailLeft + Min(LDetailW, LRoom), ARow.Bottom);
+    end;
+  end;
+end;
+
+function TCommandView.ItemParts(AIndex: Integer): TCommandViewParts;
+begin
+  { 그리기와 같은 캔버스·같은 글꼴 준비로 잰다 — 아직 그린 적이 없으면 캔버스부터 만든다. }
+  InitD2D;
+  PrepareCanvasFont;
+
+  var LTop := AIndex * ItemHeight - ScrollTop;
+  Result := MeasureParts(FItems[AIndex], Rect(0, LTop, ClientWidth, LTop + ItemHeight));
 end;
 
 function TCommandView.ItemHeight: Integer;
@@ -622,8 +857,6 @@ const
   { 96DPI 기준 논리값 — Sc 로 올려 쓴다. }
   ICON_LEFT_96 = 8;
   ICON_SIZE_96 = 16;
-  TEXT_LEFT_96 = 32;   { 아이콘 유무와 무관하게 텍스트 시작 위치 통일 }
-  SHORTCUT_RIGHT_96 = 12;
 var
   LY, LH, LTextH: Integer;
   LItem: TCommandViewItem;
@@ -664,6 +897,10 @@ begin
   var LMatchFg: TColor;
   ResolveStyleColor(ResolvedPartStyle('match', ssNormal).Fg, Theme('accent'), LMatchFg);
   ResolveStyleColor(ResolvedPartStyle('accessory', ssNormal).Fg, Theme('text.secondary'), LEnabledDim);
+
+  { 설명색 — 부분 스타일(::detail), 미지정이면 분류와 같은 흐린 색. }
+  var LDetailFg: TColor;
+  ResolveStyleColor(ResolvedPartStyle('detail', ssNormal).Fg, LEnabledDim, LDetailFg);
   ResolveStyleColor(ResolvedPartStyle('item', ssDisabled).Fg, Theme('text.disabled'), LDisabledFg);
   ResolveStyleColor(ResolvedPartStyle('key', ssNormal).Fg, Theme('text'), LKeyFg);
   var LKeyBgBase := Theme('bg');
@@ -706,35 +943,32 @@ begin
       if LItem.Command.IconName <> '' then
         SvgIcons.Draw(LItem.Command.IconName, D2D, Sc(ICON_LEFT_96), LY + (LH - Sc(ICON_SIZE_96)) div 2, Sc(ICON_SIZE_96), LTextColor);
 
+      var LParts := MeasureParts(LItem, LR);
+
       { 캡션 — 매칭된 글자를 강조한다.
-        주의: MatchPositions 는 FuzzyMatch 가 채워 둔다. 한 글자씩 폭을 재며 흘려 그린다 — 강조 구간이 연속이 아니라 흩어져 있어서
-        구간 단위로 묶을 수 없다(퍼지 매칭). }
-      DrawCaptionWithMatches(LItem, Sc(TEXT_LEFT_96), LY + (LH - LTextH) div 2,
+        주의: MatchPositions 는 FilterCommands 가 채워 둔다. 강조 구간이 연속이 아니라 흩어져 있어서(퍼지 매칭)
+        색이 바뀌는 자리마다 끊어 폭을 재며 흘려 그린다. }
+      DrawCaptionWithMatches(LItem, LParts.Caption.Left, LY + (LH - LTextH) div 2,
         LTextColor, LMatchFg);
 
+      { 설명 — 캡션 뒤에 흐리게. 분류 앞까지만 쓰고 넘치면 말줄임(…). }
+      if not LParts.Detail.IsEmpty then
+      begin
+        D2D.DrawTextRect(LParts.Detail, LItem.Detail, taLeftJustify, LDetailFg, 1.0, 0, True);
+      end;
+
       { 카테고리 + 단축키 (우측) — 단축키는 메뉴와 동일 컬러 정책의 키 캡 }
-      var LRightX := ClientWidth - Sc(SHORTCUT_RIGHT_96);
       if LItem.Command.Shortcut <> '' then
       begin
         var LOrigSize := D2D.FontSize;
         D2D.SetFont(D2D.FontFamily, Max(7, LOrigSize - 1), False);
-
-        var LShortcutW := D2D.MeasureKbdCap(LItem.Command.Shortcut);
-        Dec(LRightX, LShortcutW);
-
-        { 주의: 캡 높이는 <캔버스에> 묻는다. 96DPI 상수 16 을 여기 적으면 배율이 안 걸린 값과
-          견주게 되어 고DPI 에서 캡이 위로 치우친다. }
-        var LKbdY := LY + (LH - D2D.KbdCapHeight) div 2;
-        D2D.DrawKbdCap(LRightX, LKbdY, LItem.Command.Shortcut, LKeyFg, LKeyBg, LKeyBorder);
-
+        D2D.DrawKbdCap(LParts.Shortcut.Left, LParts.Shortcut.Top, LItem.Command.Shortcut, LKeyFg, LKeyBg, LKeyBorder);
         D2D.SetFont(D2D.FontFamily, LOrigSize, False);
-        Dec(LRightX, 8);
       end;
+
       if LItem.Category <> '' then
       begin
-        var LCatW := D2D.TextWidth(LItem.Category);
-        Dec(LRightX, LCatW);
-        D2D.DrawText(LItem.Category, LRightX, LY + (LH - LTextH) div 2, LEnabledDim);
+        D2D.DrawText(LItem.Category, LParts.Category.Left, LY + (LH - LTextH) div 2, LEnabledDim);
       end;
     end;
 
