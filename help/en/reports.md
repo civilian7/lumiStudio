@@ -76,6 +76,9 @@ A template (`.lumireport`) is made and changed in lumiReport, the designer, whic
 
 Headers, footers, groups and detail `data` bands go into a `data` band's `bands`. A detail band is joined to the row above it by `link` (`"OrderNo=No"`).
 
+- For a new page with each customer or employee, turn on `newPage` of a `groupHeader`. `newPage` of a `data` band goes to a new page once, before its rows begin.
+- Where a table or a text grows with its data, the items below it in the band move down by as much. Lay them out for its height before it grows.
+
 ## Tables
 
 A `table` item is made of columns and rows. `columns` has the widths, `rows` the rows. A cell is a text alone, or a text with its spans and look.
