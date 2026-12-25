@@ -233,7 +233,7 @@ order by amount desc]]></sql>
 | `kind` | `database`(기본), `rest` |
 | `driver` | `sqlite`(기본), `postgresql`, `mysql`, `oracle`, `sqlserver`, `odbc` |
 | `server`, `port`, `database`, `userName`, `password` | DB 접속 정보. SQLite는 `database`에 파일을 적고 상대 경로면 템플릿이 있는 폴더에서 찾습니다 |
-| `options` | 드라이버에 넘길 `이름=값`을 한 줄에 하나씩 |
+| `options` | 드라이버에 넘길 `이름=값`을 한 줄에 하나씩. MySQL·MariaDB 서버가 자체 서명 인증서를 쓰면 `sslverify=0`이나 `sslca=PEM 파일`을 적습니다. SQL Server는 `driver=ODBC Driver 18 for SQL Server`와 `trustservercertificate=yes`를 적어야 `date`·`datetime2` 열이 날짜로 옵니다(적지 않으면 Windows에 딸린 옛 드라이버를 써서 글로 옵니다) |
 | `baseUrl` | REST 서비스의 주소. 쿼리의 `path`가 뒤에 붙습니다 |
 | `auth` | `none`, `bearer`(`token`), `apiKey`(`apiKeyHeader`와 `token`), `basic`(`userName`과 `password`) |
 | `headers` | 함께 보낼 헤더를 `이름: 값`으로 한 줄에 하나씩 |
