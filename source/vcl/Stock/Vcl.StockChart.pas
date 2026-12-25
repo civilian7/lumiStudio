@@ -48,6 +48,9 @@ type
     FScene: TStockScene;
     FIndicatorList: TStrings;
     FInteractive: Boolean;
+    FChartMenu: Boolean;
+    { PopupMenu 가 없을 때 띄우는 것(TPopupMenu) }
+    FOwnMenu: TComponent;
     FShowCrosshair: Boolean;
     FThemeColors: Boolean;
     FMode: TDragMode;
@@ -162,6 +165,7 @@ type
     procedure MouseUp(AButton: TMouseButton; AShift: TShiftState; AX, AY: Integer); override;
     function DoMouseWheel(AShift: TShiftState; AWheelDelta: Integer; AMousePos: TPoint): Boolean; override;
     procedure KeyDown(var AKey: Word; AShift: TShiftState); override;
+    procedure DoContextPopup(AMousePos: TPoint; var AHandled: Boolean); override;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
@@ -374,6 +378,13 @@ type
     property ThemeColors: Boolean read FThemeColors write SetThemeColors default True;
     /// <summary>마우스와 글쇠로 옮기고 그린다.</summary>
     property Interactive: Boolean read FInteractive write FInteractive default True;
+    /// <summary>오른쪽 단추 메뉴에 차트의 항목(선 긋기, 봉 강조, 차트 종류, 그리기 도구, 지표, 표시, 그림 복사와 저장)을
+    ///   넣을지. 기본 True.</summary>
+    /// <remarks>PopupMenu 가 없으면 이 항목들만으로 뜨고, 있으면 그 메뉴의 끝에 구분선과 함께 덧붙는다. 앱의 항목이 먼저다.
+    ///   PopupMenu 의 OnPopup 은 항목을 넣은 뒤에 나므로 거기서 걸러 낼 수 있다(이름이 TStockMenu.PREFIX 로 시작한다).
+    ///   <para>주의: Interactive 가 꺼져 있으면 넣지 않는다. PopupMenu 가 없고 부모 쪽에 PopupMenu 나 OnContextPopup 이
+    ///   있으면 그쪽에 맡긴다. OnContextPopup 에서 Handled 를 True 로 하면 아무것도 뜨지 않는다.</para></remarks>
+    property ChartMenu: Boolean read FChartMenu write FChartMenu default True;
 
     property Align;
     property Anchors;
@@ -418,6 +429,9 @@ uses
   Vcl.AnimTypes,
   Vcl.AnimEngine,
   Vcl.Clipbrd,
+  Vcl.Forms,
+  Vcl.Bar,
+  Stock.Menu,
   Vcl.Svg,
   Stock.Periods,
   Stock.Settings,
@@ -443,6 +457,7 @@ begin
   Height := 360;
   TabStop := True;
   FInteractive := True;
+  FChartMenu := True;
   FShowCrosshair := True;
   FShowTickEffect := True;
   FHeldLine := -1;
@@ -456,6 +471,7 @@ end;
 
 destructor TStockChart.Destroy;
 begin
+  FreeAndNil(FOwnMenu);
   FreeAndNil(FIndicatorList);
   FreeAndNil(FScene);
   inherited;
@@ -1103,6 +1119,72 @@ begin
   AKey := 0;
 end;
 {$ENDREGION}
+
+type
+  { PopupMenu 와 OnContextPopup 은 protected 다 }
+  TParentAccess = class(TCustomWinControl);
+
+{ 위쪽 컨트롤이 문맥 메뉴를 맡고 있는지 — 그러면 나서지 않는다. 먼저 띄우면 그 메뉴가 가려진다 }
+function AncestorHasMenu(AControl: TControl): Boolean;
+begin
+  var LParent := AControl.Parent;
+  while LParent <> nil do
+  begin
+    if (LParent is TCustomWinControl) and ((TParentAccess(LParent).PopupMenu <> nil) or
+      Assigned(TParentAccess(LParent).OnContextPopup)) then
+    begin
+      Exit(True);
+    end;
+
+    if (LParent is TCustomWinForm) and Assigned(TCustomWinForm(LParent).OnContextPopup) then
+    begin
+      Exit(True);
+    end;
+
+    LParent := LParent.Parent;
+  end;
+
+  Result := False;
+end;
+
+procedure TStockChart.DoContextPopup(AMousePos: TPoint; var AHandled: Boolean);
+begin
+  var LOwn: TPopupMenu := nil;
+  if not (csDesigning in ComponentState) then
+  begin
+    var LIsOn := FChartMenu and FInteractive;
+    // 글쇠로 띄우면 (-1, -1)이다
+    var LHasPlace := (AMousePos.X <> -1) or (AMousePos.Y <> -1);
+    if PopupMenu is TPopupMenu then
+    begin
+      if LIsOn then
+      begin
+        TStockMenu.Fill(Self, TPopupMenu(PopupMenu), LogicalOf(AMousePos.X, AMousePos.Y), LHasPlace);
+      end
+      else
+      begin
+        TStockMenu.Clear(TPopupMenu(PopupMenu));
+      end;
+    end
+    else if (PopupMenu = nil) and LIsOn and not AncestorHasMenu(Self) then
+    begin
+      if FOwnMenu = nil then
+      begin
+        FOwnMenu := TPopupMenu.Create(nil);
+      end;
+
+      LOwn := TPopupMenu(FOwnMenu);
+      TStockMenu.Fill(Self, LOwn, LogicalOf(AMousePos.X, AMousePos.Y), LHasPlace);
+    end;
+  end;
+
+  { OnContextPopup, 그리고 PopupMenu 가 있으면 그것 }
+  inherited DoContextPopup(AMousePos, AHandled);
+  if not AHandled and (LOwn <> nil) then
+  begin
+    AHandled := PopupContextMenu(Self, LOwn, AMousePos);
+  end;
+end;
 
 procedure TStockChart.DeleteSelected;
 begin

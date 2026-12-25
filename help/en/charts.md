@@ -381,6 +381,12 @@ StockChart1.Drawings.Add(dkTrendLine, [First, Last]);
 
 `Selected` is the tool chosen, `DeleteSelected` removes it, and `CancelDrawing` gives up one half drawn.
 
+### The right-click menu
+
+A right click opens a menu that fits the place. On the prices it starts with a line at that price and highlighting the bar; on the pane of an indicator, with removing the indicator. The chart type, the drawing tools, the indicators, what to show, and copying or saving the picture follow. On a drawing it offers to duplicate, lock, reorder or delete it.
+
+To add items of your own, set `PopupMenu` to a `TPopupMenu`: yours come first and the chart's follow after a separator. Turn `ChartMenu` off to leave the chart's out. A chart with `Interactive` off has none.
+
 ## Accessibility
 
 A chart is known to a screen reader as an image, and gives its title and the make-up of its traces as its name and value. It does not give each point as an element.

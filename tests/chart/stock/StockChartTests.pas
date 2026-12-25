@@ -31,6 +31,8 @@ uses
   Stock.Drawings,
   Stock.Scene,
   Vcl.StockChart,
+  Vcl.Bar,
+  Stock.Menu,
   fpcunit,
   testregistry;
 {$ENDREGION}
@@ -73,6 +75,7 @@ type
     procedure ToolsStayAtTheirBars;
     procedure SettingsComeBack;
     procedure TheControlsSettingsAsJson;
+    procedure TheMenuFitsThePlace;
     procedure OldSettingsAreStillRead;
     procedure WhatCouldNotBeRead;
     procedure VolumeIsSharedOverItsPrices;
@@ -895,6 +898,135 @@ begin
   Result.Bars.SetData(Sample(400));
   AForm.Show;
   Result.SaveToSvg(TPath.Combine(TPath.GetTempPath, 'lumi-stock-test.svg'));
+end;
+
+procedure TStockChartTests.TheMenuFitsThePlace;
+var
+  LChart: TStockChart;
+  LMenu: TPopupMenu;
+
+  procedure Render;
+  begin
+    var LSvg := TSvgCanvas.Create(PICTURE_WIDTH, PICTURE_HEIGHT);
+    try
+      LSvg.BeginDraw;
+      LChart.Scene.Render(LSvg, TRectF.Create(0, 0, PICTURE_WIDTH, PICTURE_HEIGHT));
+      LSvg.EndDraw;
+    finally
+      LSvg.Free;
+    end;
+  end;
+
+  function Has(const AName: string): Boolean;
+  begin
+    Result := LMenu.FindByName(TStockMenu.PREFIX + AName) <> nil;
+  end;
+
+  procedure ClickItem(const AName: string);
+  begin
+    AssertTrue(AName, Has(AName));
+    var LItem := LMenu.FindByName(TStockMenu.PREFIX + AName);
+    LItem.DoClick(LItem);
+  end;
+
+begin
+  var LForm := TForm.CreateNew(nil);
+  try
+    LChart := TStockChart.Create(LForm);
+    LMenu := TPopupMenu.Create(LForm);
+    LMenu.AddItem('mine');
+    LChart.Bars.SetData(Sample(200));
+    LChart.Indicators.Add('RSI');
+    LChart.ShowLast(100);
+
+    Render;
+
+    { on the prices: a line at that price, and gone again }
+    var LMap := LChart.Scene.Panes[0].Map;
+    var LAt := TPointF.Create(LMap.X(150), LMap.Plot.Top + 40);
+    TStockMenu.Fill(LChart, LMenu, LAt, True);
+    var LCount := LMenu.Items.Count;
+    TStockMenu.Fill(LChart, LMenu, LAt, True);
+    AssertEquals('filled again, not twice', LCount, LMenu.Items.Count);
+    AssertEquals('the app''s own is first', 'mine', LMenu.Items[0].Caption);
+    ClickItem('AddLine');
+    AssertEquals('a line', 1, Length(LChart.Scene.PriceLines));
+    AssertEquals('of a price as it is written', Round(LChart.Scene.PriceLines[0].Price), LChart.Scene.PriceLines[0].Price, 1E-9);
+    TStockMenu.Fill(LChart, LMenu, TPointF.Create(LAt.X, LMap.Y(LChart.Scene.PriceLines[0].Price)), True);
+    AssertFalse('on the line', Has('AddLine'));
+    ClickItem('RemoveLine');
+    AssertEquals('no line', 0, Length(LChart.Scene.PriceLines));
+
+    { the bar }
+    TStockMenu.Fill(LChart, LMenu, LAt, True);
+    ClickItem('Highlight');
+    AssertEquals('that bar', LChart.Scene.Shown[150].Time, LChart.Scene.Highlights[0].Time);
+    TStockMenu.Fill(LChart, LMenu, LAt, True);
+    ClickItem('Unhighlight');
+    AssertEquals('no highlight', 0, Length(LChart.Scene.Highlights));
+
+    { each item does its own, not the last one's }
+    ClickItem('Kind_kagi');
+    AssertTrue('kind', LChart.Kind = sckKagi);
+    ClickItem('Kind_candle');
+    AssertTrue('kind again', LChart.Kind = sckCandle);
+    ClickItem('Tool_ray');
+    AssertTrue('drawing', LChart.IsDrawing);
+    TStockMenu.Fill(LChart, LMenu, LAt, True);
+    AssertFalse('only a way out while drawing', Has('Kind'));
+    ClickItem('StopDrawing');
+    AssertFalse('stopped', LChart.IsDrawing);
+    Render;
+    TStockMenu.Fill(LChart, LMenu, LAt, True);
+    ClickItem('Log');
+    AssertTrue('log', LChart.LogScale);
+    ClickItem('Indicator_MACD');
+    AssertEquals('one more', 2, LChart.Indicators.Count);
+    TStockMenu.Fill(LChart, LMenu, LAt, True);
+    AssertTrue('checked', LMenu.FindByName(TStockMenu.PREFIX + 'Indicator_MACD').Checked);
+    ClickItem('Indicator_MACD');
+    AssertEquals('one less', 1, LChart.Indicators.Count);
+
+    { every tool is in the menu }
+    for var LTool := Low(TStockDrawingKind) to High(TStockDrawingKind) do
+    begin
+      AssertTrue(LTool.Name, Has('Tool_' + LTool.Name));
+    end;
+
+    { the pane of an indicator }
+    Render;
+    var LPane := LChart.Scene.Panes[High(LChart.Scene.Panes)].Map.Plot;
+    TStockMenu.Fill(LChart, LMenu, LPane.CenterPoint, True);
+    AssertFalse('no price here', Has('AddLine'));
+    ClickItem('RemoveIndicator');
+    AssertEquals('no indicator', 0, LChart.Indicators.Count);
+
+    { on a drawing }
+    Render;
+    LMap := LChart.Scene.Panes[0].Map;
+    LChart.Drawings.Add(dkHorizontalLine, [LMap.PointAt(LAt.X, LAt.Y)]);
+    Render;
+    TStockMenu.Fill(LChart, LMenu, LAt, True);
+    AssertTrue('picked', LChart.Selected = LChart.Drawings[0]);
+    AssertFalse('nothing of the chart', Has('Kind'));
+    ClickItem('Duplicate');
+    AssertEquals('two', 2, LChart.Drawings.Count);
+    AssertTrue('beside it', LChart.Drawings[1].Points[0].Price <> LChart.Drawings[0].Points[0].Price);
+    ClickItem('Locked');
+    AssertTrue('locked', LChart.Drawings[0].Locked);
+    TStockMenu.Fill(LChart, LMenu, LAt, False);
+    AssertTrue('by key: the one picked', Has('Delete'));
+    LChart.Selected := nil;
+    TStockMenu.Fill(LChart, LMenu, LAt, False);
+    AssertFalse('by key: no place', Has('AddLine'));
+    ClickItem('ClearTools');
+    AssertEquals('the locked one stays', 1, LChart.Drawings.Count);
+
+    TStockMenu.Clear(LMenu);
+    AssertEquals('only the app''s own is left', 1, LMenu.Items.Count);
+  finally
+    LForm.Free;
+  end;
 end;
 
 procedure TStockChartTests.TheControlsSettingsAsJson;

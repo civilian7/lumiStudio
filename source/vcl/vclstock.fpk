@@ -37,6 +37,7 @@ contains
   Stock.Drawings,
   Stock.Scene,
   Stock.Settings,
-  Vcl.StockChart;
+  Vcl.StockChart,
+  Stock.Menu;
 
 end.

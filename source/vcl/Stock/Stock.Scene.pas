@@ -384,6 +384,10 @@ type
     /// <summary>보이는 범위를 봉 ABars 개만큼 뒤로(음수면 앞으로).</summary>
     procedure Pan(ABars: Double);
 
+    /// <summary>값을 축과 꼬리표에 적는 모양으로.</summary>
+    function PriceText(APrice: Double): string;
+    /// <summary>값을 적히는 자릿수로 맞춘 것.</summary>
+    function RoundPrice(APrice: Double): Double;
     /// <summary>자리가 든 영역의 순서. 없으면 -1.</summary>
     function PaneAt(AX, AY: Single): Integer;
     /// <summary>자리에 있는 그린 것. 위의 것이 먼저다.</summary>
@@ -832,6 +836,26 @@ begin
   end;
 
   Result := '#,##0' + (if LPlaces > 0 then '.' + StringOfChar('0', LPlaces) else '');
+end;
+
+function TStockScene.PriceText(APrice: Double): string;
+begin
+  Result := FormatFloat(MaskOf, APrice);
+end;
+
+function TStockScene.RoundPrice(APrice: Double): Double;
+begin
+  var LMask := MaskOf.Split([';'])[0];
+  var LPlaces := 0;
+  for var I := LMask.IndexOf('.') + 1 to LMask.Length - 1 do
+  begin
+    if LMask.Contains('.') and CharInSet(LMask.Chars[I], ['0', '#']) then
+    begin
+      Inc(LPlaces);
+    end;
+  end;
+
+  Result := SimpleRoundTo(APrice, -LPlaces);
 end;
 
 function TStockScene.MaskAt(APane: Integer): string;
