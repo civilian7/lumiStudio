@@ -4688,6 +4688,8 @@ var
   MigrateOut, MigrateRules, MigrateTable, MigrateLib: string;
   { a stand-in for each component nobody knows }
   MigrateAdapters: Boolean;
+  { where the program goes that asks Delphi about libraries without a source }
+  MigrateAsk: string;
   { lumi migrate --list: Delphi's components and what becomes of them }
   MigrateList: Boolean;
   MigrateCodePage: Integer;
@@ -5800,6 +5802,8 @@ type
     NeededBy, NeededInside: TArray<string>;
     { someone has it; done; made of its declarations }
     IsTaken, IsDone, IsStandIn: Boolean;
+    { it has no source: Delphi told what it declares (--ask-delphi) }
+    IsAsked: Boolean;
     Gone: Integer;
     { why its own code is not there: the errors of the compiler }
     Errors: TArray<string>;
@@ -5978,6 +5982,7 @@ begin
   Made.BaseOf := BaseOf;
   Made.Declares := Declares;
   Made.LikeOf := LikeOf;
+  Made.GiveObjects;
   AskShown(Made, AUnit);
   FLock.Enter;
   try
@@ -6024,6 +6029,12 @@ end;
 
 procedure TLibraryBringer.Bring(AUnit: TBroughtUnit);
 begin
+  if Pos(AskedMark, Copy(ReadSourceText(AUnit.Target, 65001), 1, 2000)) > 0 then
+  begin
+    AUnit.IsAsked := True;
+    StandIn(AUnit);
+    Exit;
+  end;
   AUnit.Errors := Compile(AUnit);
   if Length(AUnit.Errors) = 0 then
   begin
@@ -6130,14 +6141,15 @@ begin
       Note.Target := Item.Target;
       Note.Subject := Item.Name;
       Note.Text := if Item.Gone < 0 then 'a unit of a library that does not compile, and neither does what it declares' else
-        'a unit of a library whose code does not compile here: what it declares is there, with nothing behind it' +
+        (if Item.IsAsked then 'a unit of a library without a source: what' else 'a unit of a library whose code does not compile here: what') + ' it declares is there, with nothing behind it' +
         (if Item.Gone > 0 then Format(' (%d declarations left out)', [Item.Gone]) else '');
       { the last line only says that there were errors }
       var Count := 0;
       for var Text in Item.Errors do
         if (Pos('There were ', Text) = 0) and (Pos('Compilation aborted', Text) = 0) then
           Inc(Count);
-      Note.Text := Note.Text + '. ' + (if Count > 1 then Format('The first of %d errors: ', [Count]) else 'The error: ') + Item.Errors[0];
+      if not Item.IsAsked then
+        Note.Text := Note.Text + '. ' + (if Count > 1 then Format('The first of %d errors: ', [Count]) else 'The error: ') + Item.Errors[0];
       ANotes.Add(Note);
     end;
 end;
@@ -6627,6 +6639,85 @@ begin
     Tell(APackages[0], ATarget, 'contains', Format('%d units are in more than one of the packages: they cannot be loaded together', [Twice]), mgTodo);
 end;
 
+{ a new or empty folder: what a person changed there is never written over }
+function NewFolder(const AName: string): string;
+begin
+  Result := ExcludeTrailingPathDelimiter(ExpandFileName(AName));
+  if DirectoryExists(Result) and (Length(TDirectory.GetFileSystemEntries(Result)) > 0) then
+    raise Exception.Create('not empty: ' + Result);
+end;
+
+{ --ask-delphi: a program for the Delphi that has the libraries, which writes down what they declare. True: there are any }
+function AskDelphi(const ASource: string): Boolean;
+begin
+  var Folder := NewFolder(MigrateAsk);
+  var Rules := autofree ReadMigrateRules;
+  var Files := autofree TStringList.Create;
+  FindDelphiFiles(ASource, '.pas', Files);
+  FindDelphiFiles(ASource, '.dpr', Files);
+  FindDelphiFiles(ASource, '.dpk', Files);
+  { those there is a source of }
+  var Here := autofree TStringList.Create;
+  Here.CaseSensitive := False;
+  for var FileName in Files do
+    Here.Add(ChangeFileExt(ExtractFileName(FileName), ''));
+  for var Item in MigrateLib.Split([';']) do
+    if Trim(Item) <> '' then
+    begin
+      if not DirectoryExists(ExpandFileName(Trim(Item))) then
+        raise Exception.Create('--lib: no such folder: ' + Item);
+      var Found := autofree TStringList.Create;
+      FindDelphiFiles(ExpandFileName(Trim(Item)), '.pas', Found);
+      for var FileName in Found do
+        Here.Add(ChangeFileExt(ExtractFileName(FileName), ''));
+      { a library may use another one that has none }
+      Files.AddStrings(Found);
+    end;
+  var Wanted := autofree TStringList.Create;
+  Wanted.CaseSensitive := False;
+  Wanted.Sorted := True;
+  Wanted.Duplicates := dupIgnore;
+  for var FileName in Files do
+    for var Name in UsedUnits(ReadSourceText(FileName, MigrateCodePage), True) do
+      if (Here.IndexOf(Name) < 0) and (Wanted.IndexOf(Name) < 0) and not IsUnitOfDelphi(Rules, Name) then
+        Wanted.Add(Name);
+  if Wanted.Count = 0 then
+  begin
+    Say('  no unit without a source: nothing to ask Delphi');
+    MigrateReport := JsonObjectOf(['asked', 0]);
+    Exit(True);
+  end;
+
+  var Asked := '';
+  for var Name in Wanted do
+    Asked := Asked + '  ' + Name + ',' + #13#10;
+  { Delphi's own units are not written down }
+  var Names := autofree TStringList.Create;
+  Names.Sorted := True;
+  Names.Duplicates := dupIgnore;
+  for var List in ['here', 'delphi'] do
+    for var I := 0 to Rules.O['units'].A[List].Count - 1 do
+      Names.Add(LowerCase(Rules.O['units'].A[List].S[I].Substring(Rules.O['units'].A[List].S[I].LastIndexOf('.') + 1)));
+  var Known := '';
+  var Line := '';
+  for var I := 0 to Names.Count - 1 do
+  begin
+    Line := Line + Names[I] + ',';
+    if (Length(Line) > 100) or (I = Names.Count - 1) then
+    begin
+      Known := Known + '    + ''' + Line + '''' + (if I < Names.Count - 1 then #13#10 else '');
+      Line := '';
+    end;
+  end;
+  ForceDirectories(Folder);
+  { with the mark of UTF-8: Delphi reads others in the PC's code page }
+  TFile.WriteAllText(Folder + '\AskDelphi.dpr', ReadSourceText(MigrateData('AskDelphi.dpr'), 65001).Replace('{UNITS}'#13#10, Asked).Replace('{DELPHI}', Known), TEncoding.UTF8);
+  MigrateReport := JsonObjectOf(['asked', Wanted.Count]);
+  Say(Format('  %s: open it in Delphi and run it; it asks about %d units', [Folder + '\AskDelphi.dpr', Wanted.Count]));
+  Say('  then: lumi migrate .. --adapters --lib=' + (if MigrateLib <> '' then MigrateLib + ';' else '') + Folder + '\interfaces');
+  Result := True;
+end;
+
 function MigrateCommand(out ATodo: Boolean): Boolean;
 begin
   ATodo := False;
@@ -6648,7 +6739,9 @@ begin
   if (Files.Count = 0) and not IsProject then
     raise Exception.Create('no Delphi form (*.dfm) in ' + Source);
 
-  { the target: new or empty - what a person changed there is never written over }
+  if MigrateAsk <> '' then
+    Exit(AskDelphi(Source));
+
   var Target := MigrateOut;
   if PackageCheck then
     Target := TPath.Combine(TPath.GetTempPath, 'lumi-migrate-' + IntToStr(GetCurrentProcessId))
@@ -6656,9 +6749,7 @@ begin
     raise Exception.Create('where to? --out=<new folder>, or --check to look only (--table=file.json for the components)')
   else
   begin
-    Target := ExcludeTrailingPathDelimiter(ExpandFileName(Target));
-    if DirectoryExists(Target) and (Length(TDirectory.GetFileSystemEntries(Target)) > 0) then
-      raise Exception.Create('not empty: ' + Target);
+    Target := NewFolder(Target);
   end;
 
   var Rules := autofree ReadMigrateRules;
@@ -6903,6 +6994,12 @@ begin
           var Name := Fault.S['message'].Split(['"'])[1];
           Ours := Declared.ContainsKey(LowerCase(Name)) or (Resolver.Resolve(Name).Adapter <> '') or
             (Assigned(OwnUnitTypes) and OwnUnitTypes.ContainsKey(LowerCase(Name)));
+        end;
+        { a library's class of the same name as one here: the design host knows that one alone }
+        if Fault.S['code'] = 'LUMI1002' then
+        begin
+          var Name := Fault.S['message'].Split([' '])[0];
+          Ours := Declared.ContainsKey(LowerCase(Name)) and Resolver.Resolve(Name).Own;
         end;
         { what a base form of the project's own adds, to this form or to one it comes from }
         if (Fault.S['code'] = 'LUMI1002') or (Fault.S['code'] = 'LUMI1003') then
@@ -7861,6 +7958,7 @@ begin
     else if (Command = 'migrate') and Arg.StartsWith('--rules=') then MigrateRules := Copy(Arg, Length('--rules=') + 1, MaxInt)
     else if (Command = 'migrate') and Arg.StartsWith('--table=') then MigrateTable := Copy(Arg, Length('--table=') + 1, MaxInt)
     else if (Command = 'migrate') and (Arg = '--adapters') then MigrateAdapters := True
+    else if (Command = 'migrate') and Arg.StartsWith('--ask-delphi=') then MigrateAsk := Copy(Arg, Length('--ask-delphi=') + 1, MaxInt)
     else if (Command = 'migrate') and Arg.StartsWith('--lib=') then MigrateLib := Copy(Arg, Length('--lib=') + 1, MaxInt)
     else if (Command = 'migrate') and (Arg = '--list') then MigrateList := True
     else if (Command = 'migrate') and Arg.StartsWith('--codepage=') then
@@ -8063,7 +8161,7 @@ begin
       'lumi client [service project dir|openapi.json] [--out=file] | ' +
       'lumi package [project dir] [--config=name] [--check] [--eject] | ' +
       'lumi ci init [folder] [--force] | ' +
-      'lumi migrate <.dproj|.dfm|folder> --out=<new folder> [--check] [--lib=folder;..] [--table=file.json] [--adapters] [--rules=file.json] [--codepage=n] | lumi migrate --list');
+      'lumi migrate <.dproj|.dfm|folder> --out=<new folder> [--check] [--lib=folder;..] [--table=file.json] [--adapters] [--rules=file.json] [--codepage=n] | lumi migrate <project> --ask-delphi=<new folder> [--lib=folder;..] | lumi migrate --list');
     Halt(2);
   end;
   try
