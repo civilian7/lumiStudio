@@ -51,6 +51,7 @@ struct OdbcStmt {
 
     /* Current row text cache */
     std::wstring* rowTexts = nullptr;
+    std::string*  rowBins = nullptr;      /* 바이너리 열의 바이트(글로 받으면 16진 글자가 된다) */
     SQLLEN*       indicators = nullptr;
     bool          colsCached = false;
     bool          rowFetched = false;

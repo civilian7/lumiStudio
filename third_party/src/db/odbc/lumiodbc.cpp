@@ -271,6 +271,7 @@ static void FreeStmtBuffers(OdbcStmt* AStmt)
     delete[] AStmt->colDeclTypes;AStmt->colDeclTypes = nullptr;
     delete[] AStmt->colSqlTypes; AStmt->colSqlTypes = nullptr;
     delete[] AStmt->rowTexts;    AStmt->rowTexts = nullptr;
+    delete[] AStmt->rowBins;     AStmt->rowBins = nullptr;
     delete[] AStmt->indicators;  AStmt->indicators = nullptr;
 }
 
@@ -357,6 +358,7 @@ static void DescribeOdbcColumns(OdbcStmt* LSt)
         LSt->colDeclTypes = new std::wstring[LNumCols];
         LSt->colSqlTypes = new SQLSMALLINT[LNumCols];
         LSt->rowTexts = new std::wstring[LNumCols];
+        LSt->rowBins = new std::string[LNumCols];
         LSt->indicators = new SQLLEN[LNumCols];
 
         for (SQLSMALLINT i = 0; i < LNumCols; i++)
@@ -372,6 +374,9 @@ static void DescribeOdbcColumns(OdbcStmt* LSt)
                 &LNameLen, &LDataType, &LColSize, &LDecDigits, &LNullable);
 
             LSt->colNames[i] = std::wstring(LName, LNameLen);
+            /* 이름 없는 열(count(*), max(id)): 서버는 빈 이름을 준다 — 필드는 이름이 있어야 하고 서로 달라야 한다 */
+            if (LSt->colNames[i].empty())
+                LSt->colNames[i] = L"col" + std::to_wstring(i);
             LSt->colDeclTypes[i] = MapSqlTypeName(LDataType);
             LSt->colSqlTypes[i] = LDataType;
             LSt->indicators[i] = 0;
@@ -560,6 +565,32 @@ int __stdcall LumiOdbc_Step(HOdbcStmt AStmt)
     {
         LSt->indicators[i] = 0;
         LSt->rowTexts[i].clear();
+        LSt->rowBins[i].clear();
+
+        /* 바이너리 열은 바이트로 받는다 — 글로 받으면 16진 글자가 오고, 그것을 바이트로 내주던 값은 길이도 내용도
+           달랐다 */
+        if (MapSqlTypeToCategory(LSt->colSqlTypes[i]) == LumiOdbc_BLOB)
+        {
+            static thread_local char LBin[COL_BUF_SIZE];
+            for (;;)
+            {
+                SQLLEN LBinInd = 0;
+                LRC = SQLGetData(LSt->hStmt, (SQLUSMALLINT)(i + 1), SQL_C_BINARY, LBin, sizeof(LBin), &LBinInd);
+                if (LRC == SQL_NO_DATA || !(SqlOk(LRC) || LRC == SQL_SUCCESS_WITH_INFO))
+                    break;
+                if (LBinInd == SQL_NULL_DATA)
+                {
+                    LSt->indicators[i] = SQL_NULL_DATA;
+                    break;
+                }
+                SQLLEN LGot = (LBinInd == SQL_NO_TOTAL || LBinInd > (SQLLEN)sizeof(LBin)) ? (SQLLEN)sizeof(LBin) : LBinInd;
+                if (LGot > 0)
+                    LSt->rowBins[i].append(LBin, (size_t)LGot);
+                if (LRC != SQL_SUCCESS_WITH_INFO)
+                    break;
+            }
+            continue;
+        }
 
         /* First call to get data */
         SQLWCHAR LBuf[COL_BUF_SIZE / sizeof(SQLWCHAR)];
@@ -681,7 +712,18 @@ int __stdcall LumiOdbc_Reset(HOdbcStmt AStmt)
 int __stdcall LumiOdbc_ColumnCount(HOdbcStmt AStmt)
 {
     if (!AStmt) return 0;
-    return static_cast<OdbcStmt*>(AStmt)->colCount;
+    auto* LSt = static_cast<OdbcStmt*>(AStmt);
+
+    /* 준비 단계에서 열을 못 받은 파라미터 문(insert … output inserted.id, offset :o rows fetch …): 부르는 쪽은 값을
+       묶은 뒤 열 수를 묻는다 — 여기서 실행해 열을 읽는다. 실패하면 그대로 두어 첫 Step 이 오류를 알린다. */
+    if (LSt->deferred && !LSt->executed && LSt->colCount == 0)
+    {
+        if (ExecuteDeferredOdbcStmt(LSt) == LumiOdbc_OK)
+            LSt->executed = true;
+        else
+            SQLFreeStmt(LSt->hStmt, SQL_RESET_PARAMS);
+    }
+    return LSt->colCount;
 }
 
 const wchar_t* __stdcall LumiOdbc_ColumnName(HOdbcStmt AStmt, int ACol)
@@ -733,6 +775,19 @@ const wchar_t* __stdcall LumiOdbc_ColumnText(HOdbcStmt AStmt, int ACol)
     auto* LSt = static_cast<OdbcStmt*>(AStmt);
     if (!LSt->rowFetched || ACol < 0 || ACol >= LSt->colCount) return nullptr;
     if (LSt->indicators[ACol] == SQL_NULL_DATA) return nullptr;
+    /* 바이너리 열을 글로 묻는 쪽에는 전처럼 16진 글자를 준다(물을 때 만든다) */
+    if (LSt->rowTexts[ACol].empty() && !LSt->rowBins[ACol].empty())
+    {
+        static const wchar_t LHex[] = L"0123456789ABCDEF";
+        const std::string& LBytes = LSt->rowBins[ACol];
+        std::wstring& LOut = LSt->rowTexts[ACol];
+        LOut.reserve(LBytes.size() * 2);
+        for (unsigned char LByte : LBytes)
+        {
+            LOut.push_back(LHex[LByte >> 4]);
+            LOut.push_back(LHex[LByte & 15]);
+        }
+    }
     return LSt->rowTexts[ACol].c_str();
 }
 
@@ -742,6 +797,8 @@ const void* __stdcall LumiOdbc_ColumnBlob(HOdbcStmt AStmt, int ACol)
     auto* LSt = static_cast<OdbcStmt*>(AStmt);
     if (!LSt->rowFetched || ACol < 0 || ACol >= LSt->colCount) return nullptr;
     if (LSt->indicators[ACol] == SQL_NULL_DATA) return nullptr;
+    if (MapSqlTypeToCategory(LSt->colSqlTypes[ACol]) == LumiOdbc_BLOB)
+        return LSt->rowBins[ACol].data();
     /* Return raw text data as blob bytes */
     return LSt->rowTexts[ACol].c_str();
 }
@@ -752,6 +809,8 @@ int __stdcall LumiOdbc_ColumnBytes(HOdbcStmt AStmt, int ACol)
     auto* LSt = static_cast<OdbcStmt*>(AStmt);
     if (!LSt->rowFetched || ACol < 0 || ACol >= LSt->colCount) return 0;
     if (LSt->indicators[ACol] == SQL_NULL_DATA) return 0;
+    if (MapSqlTypeToCategory(LSt->colSqlTypes[ACol]) == LumiOdbc_BLOB)
+        return (int)LSt->rowBins[ACol].size();
     return (int)(LSt->rowTexts[ACol].size() * sizeof(wchar_t));
 }
 
