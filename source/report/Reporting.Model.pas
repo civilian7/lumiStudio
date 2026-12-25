@@ -147,6 +147,7 @@ type
     FVisibleIf: string;
     FTarget: string;
     FStretch: Boolean;
+    FOnBeforePrint: string;
   public
     constructor Create; override;
     class function TypeName: string; virtual; abstract;
@@ -157,6 +158,11 @@ type
     property Width: Double read FWidth write FWidth;
     property Height: Double read FHeight write FHeight;
     property VisibleIf: string read FVisibleIf write FVisibleIf;
+    { An event: the name of a function of the report's script, called with the item before it is laid out
+      (function amountBeforePrint(item), which may say item.color = '#C00000'). item has name and visible, and a text item's text, value, color, fill, bold, italic, underline, fontSize and
+      fontName; what the function sets is printed, and false as its answer hides the item. A band may be laid out more
+      than once (to see whether it fits): the function sets, it does not count }
+    property OnBeforePrint: string read FOnBeforePrint write FOnBeforePrint;
     { a text with [expression]: what a press on it says to the application (TReportViewer.OnLinkClick); a web address is
       a link in a PDF too }
     property Target: string read FTarget write FTarget;
@@ -542,6 +548,7 @@ type
     FGroup: string;
     FOutline: string;
     FVisibleIf: string;
+    FOnBeforePrint: string;
     FFill: string;
     FAlternateFill: string;
     FNewPage: Boolean;
@@ -590,6 +597,9 @@ type
     { a text as an item's: its line in the outline. Empty: a group header has its value, other bands none }
     property Outline: string read FOutline write FOutline;
     property VisibleIf: string read FVisibleIf write FVisibleIf;
+    { An event: a function of the report's script, called with the band (name, kind, visible) before it is printed;
+      false as its answer, or visible set to false, leaves the band out }
+    property OnBeforePrint: string read FOnBeforePrint write FOnBeforePrint;
     property Fill: string read FFill write FFill;
     { every other row's }
     property AlternateFill: string read FAlternateFill write FAlternateFill;
@@ -634,6 +644,8 @@ type
     FSampleData: TJsonObject;
     FBaseFolder: string;
     FScript: TStrings;
+    FOnStart: string;
+    FOnStartPage: string;
     FForms: TObjectDictionary<string, TReportDocument>;
     FOnLoadForm: TReportFormLoad;
     procedure SetScript(AValue: TStrings);
@@ -690,6 +702,10 @@ type
     { JavaScript, a line each: its functions answer the expressions' calls, onBand(name, kind) a band before it is
       printed. Run where the application has Reporting.Script; elsewhere the report does not print }
     property Script: TStrings read FScript write SetScript;
+    { Events: functions of the script. OnStart() before the first band, again each time the report is walked (to count
+      its pages); OnStartPage(page) as a page begins }
+    property OnStart: string read FOnStart write FOnStart;
+    property OnStartPage: string read FOnStartPage write FOnStartPage;
   end;
 
   { the page as printed: $AARRGGBB }

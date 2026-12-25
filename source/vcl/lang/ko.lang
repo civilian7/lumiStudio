@@ -391,6 +391,7 @@ Reporting.Engine.SReportImageBad=그림을 읽을 수 없습니다: %s
 Reporting.Engine.SReportItemError=%s: %s
 Reporting.Engine.SReportNoBarcodes=바코드 라이브러리가 연결되지 않아 바코드를 그리지 않았습니다
 Reporting.Engine.SReportNoCharts=차트 라이브러리가 연결되지 않아 차트를 그리지 않았습니다
+Reporting.Engine.SReportNoHandler=스크립트에 %s 함수가 없습니다
 Reporting.Engine.SReportNoRoom=쪽에 내용을 둘 자리가 없습니다. 여백, 머리글, 바닥글의 높이를 확인하십시오
 Reporting.Engine.SReportNoScript=리포트에 스크립트가 있지만 이 프로그램에는 스크립트 엔진이 없습니다
 Reporting.Engine.SReportNoSuchRange=집계 범위를 알 수 없습니다: %s

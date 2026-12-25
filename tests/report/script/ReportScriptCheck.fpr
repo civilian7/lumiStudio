@@ -162,6 +162,83 @@ begin
     '[next()] of [TotalPages]')), '1 of 1;2 of 1;3 of 1;');
 end;
 
+{ the colours of the printed texts, as #RRGGBB, and b for a bold one }
+function PrintedLooks(const ATemplate: string): string;
+begin
+  var Document := TReportDocument.Create;
+  var Rows := TReportData.Create;
+  try
+    Document.LoadFromText(ATemplate.Replace('''', '"').Replace('`', ''''));
+    Rows.AddJson(Sales.Replace('''', '"'));
+    var Engine := TReportEngine.Create(Document, Rows);
+    try
+      var Pages := Engine.Run;
+      try
+        Result := '';
+        for var Mark in Pages[0].Marks do
+          if Mark.Kind = rmCell then
+            Result := Result + IntToHex(Mark.Cell[0].Color and $FFFFFF, 6) +
+              (if Mark.Cell[0].Bold then 'b' else '') + ';';
+      finally
+        Pages.Free;
+      end;
+    finally
+      Engine.Free;
+    end;
+  finally
+    Rows.Free;
+    Document.Free;
+  end;
+end;
+
+procedure CheckEvents;
+const
+  ItemEvent = '''text'':''[name]'',''name'':''caption'',''onBeforePrint'':''paint''}';
+  Summary = ',{''type'':''summary'',''name'':''end'',''height'':10,''items'':[{''type'':''text'',''width'':100,' +
+    '''height'':10,''text'':''end [count()]''}]}';
+begin
+  var Painted := Template(6, '''function paint(item) {'',''  if (value("amount") < 0) { item.color = "#C00000"; ' +
+    'item.bold = true; item.text = "(" + item.text + ")"; }'',''}''', '[name]').Replace('''text'':''[name]''}',
+    ItemEvent);
+  CheckText('an item''s event changes its text', Printed(Painted), 'A;(B);C;');
+  CheckText('and its look', PrintedLooks(Painted), '000000;C00000b;000000;');
+
+  var Hidden := Template(6, '''function paint(item) { return item.name !== "caption" || item.value !== "B"; }''',
+    '[name]').Replace('''text'':''[name]''}', ItemEvent);
+  CheckText('false hides the item', Printed(Hidden), 'A;C;');
+  Hidden := Template(6, '''function paint(item) { item.visible = value("amount") > 0; }''', '[name]').Replace(
+    '''text'':''[name]''}', ItemEvent);
+  CheckText('and so does visible', Printed(Hidden), 'A;C;');
+
+  var Band := Template(6, '''function rowsBefore(band) { return !(band.kind === "data" && value("amount") > 1000); }''',
+    '[name]').Replace('''name'':''rows''', '''name'':''rows'',''onBeforePrint'':''rowsBefore''');
+  CheckText('a band''s event leaves it out', Printed(Band), 'A;B;');
+
+  { a walk to count the pages starts the script again: the last walk's count is the one printed }
+  var Started := Template(1, '''var pages = 0; var starts = 0;'',''function begin() { starts++; }'',' +
+    '''function page(event) { pages = event.page; }'',''function count() { return pages; }''', '[name]', Summary).Replace('''report'':1',
+    '''report'':1,''onStart'':''begin'',''onStartPage'':''page''');
+  { the summary is laid out on the third page, before it is found not to fit }
+  CheckText('the page''s event knows its number', Printed(Started), 'A;/B;/C;/end 3;');
+
+  CheckHas('a name the script does not have', ErrorOf(Template(6, '''function other() {}''', '[name]').Replace(
+    '''text'':''[name]''}', ItemEvent)), 'paint');
+  CheckHas('an event without a script', ErrorOf(Template(6, '', '[name]').Replace('''text'':''[name]''}', ItemEvent)),
+    'paint');
+  CheckHas('what the function raises is said', ErrorOf(Template(6, '''function paint(item) { missing(); }''',
+    '[name]').Replace('''text'':''[name]''}', ItemEvent)), 'paint()');
+
+  { the template keeps the events }
+  var Document := TReportDocument.Create;
+  try
+    Document.LoadFromText(Painted.Replace('''', '"').Replace('`', ''''));
+    Check('read', Document.Bands[0].Items[0].OnBeforePrint = 'paint');
+    CheckHas('and written', Document.ToText, '"onBeforePrint": "paint"');
+  finally
+    Document.Free;
+  end;
+end;
+
 procedure CheckDates;
 begin
   CheckText('a date is a Date', Printed(Template(5,
@@ -241,6 +318,7 @@ begin
   Section('functions', CheckFunctions);
   Section('value', CheckValue);
   Section('bands', CheckBands);
+  Section('events', CheckEvents);
   Section('dates', CheckDates);
   Section('limits', CheckLimits);
   Section('template', CheckTemplate);

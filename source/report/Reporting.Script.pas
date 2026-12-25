@@ -75,6 +75,8 @@ type
     destructor Destroy; override;
     function HasFunction(const AName: string): Boolean; override;
     function Call(const AName: string; const AArguments: TArray<Variant>): Variant; override;
+    function CallWith(const AName: string; const ANames: TArray<string>; var AValues: TArray<Variant>): Variant;
+      override;
   end;
 
 { value(expression): no exception of ours may pass through the engine's frames, so it becomes the script's }
@@ -267,6 +269,54 @@ begin
     Result := FromScript(Answer);
   finally
     JS_FreeValue(Context, Answer);
+  end;
+end;
+
+function TQuickJSReportScript.CallWith(const AName: string; const ANames: TArray<string>;
+  var AValues: TArray<Variant>): Variant;
+begin
+  var Context := FContext.Handle;
+  var Subject := JS_NewObject(Context);
+  var Names: TArray<UTF8String>;
+  SetLength(Names, Length(ANames));
+  for var I := 0 to High(ANames) do
+  begin
+    Names[I] := UTF8String(ANames[I]);
+    { the object takes the value }
+    JS_SetPropertyStr(Context, Subject, PAnsiChar(Names[I]), ToScript(AValues[I]));
+  end;
+
+  var Utf8Name := UTF8String(AName);
+  var Global := JS_GetGlobalObject(Context);
+  var Named := JS_GetPropertyStr(Context, Global, PAnsiChar(Utf8Name));
+  var Answer: JSValue;
+  if FDepth = 0 then
+    FRuntime.ResetDeadline;
+  Inc(FDepth);
+  try
+    Answer := JS_Call(Context, Named, JS_UNDEFINED, 1, @Subject);
+  finally
+    Dec(FDepth);
+    JS_FreeValue(Context, Named);
+    JS_FreeValue(Context, Global);
+  end;
+
+  try
+    if JS_IsException_(Answer) then
+      raise EReportScript.Create(SRes(@SReportScriptFailed, [AName + '(): ' + FContext.GetException]));
+    Result := FromScript(Answer);
+    for var I := 0 to High(ANames) do
+    begin
+      var Left := JS_GetPropertyStr(Context, Subject, PAnsiChar(Names[I]));
+      try
+        AValues[I] := FromScript(Left);
+      finally
+        JS_FreeValue(Context, Left);
+      end;
+    end;
+  finally
+    JS_FreeValue(Context, Answer);
+    JS_FreeValue(Context, Subject);
   end;
 end;
 

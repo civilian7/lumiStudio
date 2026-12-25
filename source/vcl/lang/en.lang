@@ -391,6 +391,7 @@ Reporting.Engine.SReportImageBad=Cannot read the picture: %s
 Reporting.Engine.SReportItemError=%s: %s
 Reporting.Engine.SReportNoBarcodes=Barcodes were not drawn: the program has no barcode library
 Reporting.Engine.SReportNoCharts=Charts were not drawn: the program has no chart library
+Reporting.Engine.SReportNoHandler=The script has no function %s
 Reporting.Engine.SReportNoRoom=A page has no room for the content. Check the margins and the heights of the header and the footer
 Reporting.Engine.SReportNoScript=A report has a script, but this program has no script engine
 Reporting.Engine.SReportNoSuchRange=Unknown range of a total: %s
