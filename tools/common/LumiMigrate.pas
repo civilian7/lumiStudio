@@ -269,6 +269,8 @@ function ProjectTable(AComponents: TObjectDictionary<string, TComponentCount>; A
 
 { a color of a .dfm (a name or a number) as CSS; '' none (clNone, clDefault) }
 function CssColorOf(const AColor: string): string;
+{ the name of an entry whatever its case, as the rules spell it; '' none }
+function SpelledAs(AEntries: TJsonObject; const AName: string): string;
 
 implementation
 
@@ -967,20 +969,31 @@ begin
   Result := nil;
 end;
 
+{ Delphi does not tell TTreeview from TTreeView: the entry as the rules spell it; '' none }
+function SpelledAs(AEntries: TJsonObject; const AName: string): string;
+begin
+  if AEntries.Contains(AName) then
+    Exit(AName);
+  for var I := 0 to AEntries.Count - 1 do
+    if SameText(AEntries.Names[I], AName) then
+      Exit(AEntries.Names[I]);
+  Result := '';
+end;
+
 { the entry of "classes" for AClass: its own, else the longest pattern (one * in it); '' none }
 function TMigrateRules.ClassRule(const AClass: string): string;
 begin
   var Classes := FRules.O['classes'];
-  if Classes.Contains(AClass) then
-    Exit(AClass);
-  Result := '';
+  Result := SpelledAs(Classes, AClass);
+  if Result <> '' then
+    Exit;
   for var I := 0 to Classes.Count - 1 do
   begin
     var Pattern := Classes.Names[I];
     var Star := Pos('*', Pattern);
     if (Star = 0) or (Length(AClass) < Length(Pattern) - 1) or (Length(Pattern) <= Length(Result)) then
       Continue;
-    if AClass.StartsWith(Copy(Pattern, 1, Star - 1)) and AClass.EndsWith(Copy(Pattern, Star + 1, MaxInt)) then
+    if AClass.StartsWith(Copy(Pattern, 1, Star - 1), True) and AClass.EndsWith(Copy(Pattern, Star + 1, MaxInt), True) then
       Result := Pattern;
   end;
 end;
@@ -1000,9 +1013,11 @@ function TMigrateRules.Find(const AClass: string): TCounterpart;
 begin
   Result := Default(TCounterpart);
   Result.Name := AClass;
-  Result.Chain := [AClass];
   { a rule of the base's (a check, a report) is about the base }
-  var Current := AClass;
+  var Current := SpelledAs(FRules.O['props'], AClass);
+  if Current = '' then
+    Current := AClass;
+  Result.Chain := [Current];
   for var Depth := 0 to 20 do
   begin
     var Declared := '';

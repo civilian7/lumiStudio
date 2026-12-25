@@ -1172,6 +1172,12 @@ begin
     end;
     if FTokens[I].IsWord('asm') and ((I = 0) or not FTokens[I - 1].IsWord('.')) then
       Tell(mgTodo, I, 'asm', 'machine code: 64 bits, or Pascal in its place');
+    { SysInit.HInstance: no such unit here, the name alone is the same one }
+    if FTokens[I].IsWord('SysInit') and (I < High(FTokens) - 1) and FTokens[I + 1].IsWord('.') and ((I = 0) or not FTokens[I - 1].IsWord('.')) then
+    begin
+      Edit(I, I + 1, '');
+      Continue;
+    end;
     { a class or a routine that has another name here }
     var Known := FContext.Rules.O['names'];
     if (FTokens[I].Kind = tkIdentifier) and ((I = 0) or not FTokens[I - 1].IsWord('.')) and (FLocal.IndexOf(FTokens[I].Lower) < 0) and not IsProjects(FTokens[I].Text) then
@@ -1187,7 +1193,8 @@ begin
     if (FTokens[I].Kind <> tkIdentifier) or not FTokens[I].Lower.StartsWith('t') or ((I > 0) and FTokens[I - 1].IsWord('.')) or
       (FLocal.IndexOf(FTokens[I].Lower) >= 0) or IsProjects(FTokens[I].Text) then
       Continue;
-    if Classes.Types[FTokens[I].Text] <> jdtObject then
+    var Spelled := SpelledAs(Classes, FTokens[I].Text);
+    if (Spelled = '') or (Classes.Types[Spelled] <> jdtObject) then
       Continue;
     var Found := FContext.Resolver.Resolve(FTokens[I].Text);
     if Found.Adapter <> '' then
@@ -1967,6 +1974,9 @@ begin
   var ForImplementation := autofree TStringList.Create;
   for var Name in Missing do
   begin
+    { taken out in ReadTypes }
+    if Name = 'sysinit' then
+      Continue;
     var Found := FContext.UnitOf(Name);
     { it is in uses, and yet the name is not seen: a word of that unit's text, not a name it gives }
     if Among(Found, FUsesInterface + FUsesImplementation) then
