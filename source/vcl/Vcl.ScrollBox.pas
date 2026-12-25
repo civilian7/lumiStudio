@@ -75,6 +75,45 @@ type
   end;
 
   /// <summary>
+  ///   델파이 <c>TControlScrollBar</c> — 스크롤 상자의 한쪽 막대를 델파이 이름으로 다룬다
+  ///   (<c>VertScrollBar.Position</c>). 값을 따로 들지 않고 상자의 스크롤 상태를 그대로 읽고 쓴다.
+  /// </summary>
+  TControlScrollBar = class(TPersistent)
+  private
+    FBox: TScrollBox;
+    FVertical: Boolean;
+    FTracking: Boolean;
+    FSmooth: Boolean;
+    FMinRange: Integer;
+    function  GetPosition: Integer;
+    procedure SetPosition(AValue: Integer);
+    function  GetRange: Integer;
+    procedure SetRange(AValue: Integer);
+    function  GetVisible: Boolean;
+    procedure SetVisible(AValue: Boolean);
+    function  GetIncrement: Integer;
+    procedure SetIncrement(AValue: Integer);
+  public
+    constructor Create(ABox: TScrollBox; AVertical: Boolean);
+    /// <summary>막대가 지금 보일 만큼 내용이 넘치는지.</summary>
+    function IsScrollBarVisible: Boolean;
+    /// <summary>스크롤 위치(px) — 상자의 <c>ScrollTop</c>·<c>ScrollLeft</c>.</summary>
+    property Position: Integer read GetPosition write SetPosition;
+    /// <summary>
+    ///   내용의 크기(px). 읽으면 지금의 크기이고, 쓰면 그 값이 최소 크기가 된다 — 자식이 그보다 멀리 있으면
+    ///   자식의 자리까지 넓어진다(델파이는 쓴 값 그대로다).
+    /// </summary>
+    property Range: Integer read GetRange write SetRange;
+    /// <summary>이 방향의 막대를 쓸지 — 상자의 <c>ScrollBarVisible</c>.</summary>
+    property Visible: Boolean read GetVisible write SetVisible;
+    /// <summary>한 칸의 크기(px) — 상자의 <c>ScrollStep</c>(두 방향이 함께 쓴다).</summary>
+    property Increment: Integer read GetIncrement write SetIncrement;
+    /// <summary>값만 보관한다 — 끄는 동안에도 늘 따라 움직인다.</summary>
+    property Tracking: Boolean read FTracking write FTracking;
+    property Smooth: Boolean read FSmooth write FSmooth;
+  end;
+
+  /// <summary>
   ///   테마/다국어 지원 스크롤박스. TScrollControl(D2D) 을 상속하여 windowed 자식 컨트롤을
   ///   담고, 스크롤 시 자식을 오프셋만큼 재배치합니다. 스크롤바는 D2D 오버레이입니다.
   /// </summary>
@@ -89,6 +128,8 @@ type
     FLastDeviceGen: Cardinal;
     FLastOffsetX: Integer;
     FLastOffsetY: Integer;
+    FHorzScrollBar: TControlScrollBar;
+    FVertScrollBar: TControlScrollBar;
     FContentMargin: Integer;
     FOnPaintContent: TScrollBoxPaintEvent;
     FUpdatingContent: Boolean;
@@ -155,7 +196,15 @@ type
     ///   종이·캔버스처럼 <b>둘레가 고르게</b> 비어야 하는 내용에서 이 값을 준다.
     /// </remarks>
     property ContentMargin: Integer read FContentMargin write SetContentMargin default 0;
+    /// <summary>델파이 이름의 막대 — <c>VertScrollBar.Position</c> 은 <c>ScrollTop</c> 이다.</summary>
+    property HorzScrollBar: TControlScrollBar read FHorzScrollBar;
+    property VertScrollBar: TControlScrollBar read FVertScrollBar;
   published
+    { 델파이 모양의 휠 이벤트 — 올리지 않으면 폼 파일이 바닥(TControl)의 OnMouseWheel 을 찾는다.
+      OnMouseWheel 이 처리하지 않은 한 칸마다 OnMouseWheelDown·OnMouseWheelUp 이 오고, 거기서도 처리하지 않으면 굴린다. }
+    property OnMouseWheel;
+    property OnMouseWheelDown;
+    property OnMouseWheelUp;
     /// <summary>
     ///   배경을 칠한 뒤·자식을 그리기 전에 부르는 콜백. 디자이너에서 지정할 수 있습니다.
     /// </summary>
@@ -305,9 +354,108 @@ end;
 
 {$REGION 'TScrollBox'}
 
+constructor TControlScrollBar.Create(ABox: TScrollBox; AVertical: Boolean);
+begin
+  inherited Create;
+
+  FBox := ABox;
+  FVertical := AVertical;
+  FTracking := True;
+end;
+
+function TControlScrollBar.GetPosition: Integer;
+begin
+  Result := if FVertical then FBox.ScrollTop else FBox.ScrollLeft;
+end;
+
+procedure TControlScrollBar.SetPosition(AValue: Integer);
+begin
+  if FVertical then
+  begin
+    FBox.ScrollTop := AValue;
+  end
+  else
+  begin
+    FBox.ScrollLeft := AValue;
+  end;
+end;
+
+function TControlScrollBar.GetRange: Integer;
+begin
+  Result := if FVertical then FBox.ContentHeight else FBox.ContentWidth;
+end;
+
+procedure TControlScrollBar.SetRange(AValue: Integer);
+begin
+  AValue := Max(0, AValue);
+  if FMinRange <> AValue then
+  begin
+    FMinRange := AValue;
+    if not (csDestroying in FBox.ComponentState) then
+    begin
+      FBox.UpdateContentSize;
+    end;
+  end;
+end;
+
+function TControlScrollBar.GetVisible: Boolean;
+begin
+  var LShown := FBox.ScrollBarVisible;
+  Result := (LShown = sbvBoth) or (FVertical and (LShown = sbvVertical)) or (not FVertical and (LShown = sbvHorizontal));
+end;
+
+procedure TControlScrollBar.SetVisible(AValue: Boolean);
+begin
+  if AValue = GetVisible then
+  begin
+    Exit;
+  end;
+
+  var LOtherShown := if FVertical then FBox.HorzScrollBar.Visible else FBox.VertScrollBar.Visible;
+  var LVertical := if FVertical then AValue else LOtherShown;
+  var LHorizontal := if FVertical then LOtherShown else AValue;
+
+  if LVertical and LHorizontal then
+  begin
+    FBox.ScrollBarVisible := sbvBoth;
+  end
+  else
+  if LVertical then
+  begin
+    FBox.ScrollBarVisible := sbvVertical;
+  end
+  else
+  if LHorizontal then
+  begin
+    FBox.ScrollBarVisible := sbvHorizontal;
+  end
+  else
+  begin
+    FBox.ScrollBarVisible := sbvNone;
+  end;
+end;
+
+function TControlScrollBar.GetIncrement: Integer;
+begin
+  Result := FBox.ScrollStep;
+end;
+
+procedure TControlScrollBar.SetIncrement(AValue: Integer);
+begin
+  FBox.ScrollStep := AValue;
+end;
+
+function TControlScrollBar.IsScrollBarVisible: Boolean;
+begin
+  Result := GetVisible and (if FVertical then FBox.MaxScrollTop > 0 else FBox.MaxScrollLeft > 0);
+end;
+
 constructor TScrollBox.Create(AOwner: TComponent);
 begin
   inherited;
+
+  FHorzScrollBar := TControlScrollBar.Create(Self, False);
+  FVertScrollBar := TControlScrollBar.Create(Self, True);
 
   { windowed 자식을 담는다 — csAcceptsControls 는 WS_EX_CONTROLPARENT 를 좌우한다
     (WS_CLIPCHILDREN 은 베이스 CreateParams 가 무조건 부여). }
@@ -338,6 +486,8 @@ end;
 destructor TScrollBox.Destroy;
 begin
   FreeAndNil(FBackground);
+  FreeAndNil(FHorzScrollBar);
+  FreeAndNil(FVertScrollBar);
 
   inherited;
 end;
@@ -582,6 +732,13 @@ begin
     if LContentH < ClientHeight then
     begin
       LContentH := ClientHeight;
+    end;
+
+    { 델파이 이름으로 정한 범위(VertScrollBar.Range)는 내용의 최소 크기다 }
+    if Assigned(FHorzScrollBar) and Assigned(FVertScrollBar) then
+    begin
+      LContentW := Max(LContentW, FHorzScrollBar.FMinRange);
+      LContentH := Max(LContentH, FVertScrollBar.FMinRange);
     end;
 
     SetContentSize(LContentW, LContentH);

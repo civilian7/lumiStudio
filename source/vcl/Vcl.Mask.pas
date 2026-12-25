@@ -146,6 +146,11 @@ type
     procedure BuildTemplate;
     procedure SetEditMask(const AValue: string);
   protected
+    /// <summary>
+    ///   <see cref="ValidateEdit"/> 가 채워지지 않은 필수 자리를 찾았을 때 부른다 — 델파이의 같은 이름. 기본은
+    ///   경고를 보인다(델파이는 예외를 낸다). 옮긴 코드가 재정의해 제 알림으로 바꾼다.
+    /// </summary>
+    procedure ValidateError; virtual;
     function  ProcessChar(var AChar: Char; APos: Integer): Boolean; override;
     procedure KeyDown(var Key: Word; Shift: TShiftState); override;
     procedure KeyPress(var Key: Char); override;
@@ -1637,7 +1642,7 @@ begin
   begin
     if not IsRegexComplete then
     begin
-      ShowRequiredWarning;
+      ValidateError;
     end;
 
     Exit;
@@ -1645,8 +1650,13 @@ begin
 
   if FMask.MissingRequired(Text) >= 0 then
   begin
-    ShowRequiredWarning;
+    ValidateError;
   end;
+end;
+
+procedure TCustomMaskEdit.ValidateError;
+begin
+  ShowRequiredWarning;
 end;
 
 function TCustomMaskEdit.IsMasked: Boolean;

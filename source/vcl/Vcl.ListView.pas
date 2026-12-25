@@ -262,6 +262,25 @@ type
     property Items[AIndex: Integer]: TListItem read GetItem write SetItem; default;
   end;
 
+  { 델파이 Vcl.ComCtrls 의 이름들 — 옮긴 코드가 쓴다. 리스트 뷰는 값만 보관한다(TCustomListView 의 주석 참조). }
+  THotTrackStyle = (htHandPoint, htUnderlineCold, htUnderlineHot);
+  THotTrackStyles = set of THotTrackStyle;
+  TIconArrangement = (iaTop, iaLeft);
+
+  TIconOptions = class(TPersistent)
+  private
+    FArrangement: TIconArrangement;
+    FAutoArrange: Boolean;
+    FWrapText: Boolean;
+  public
+    constructor Create;
+    procedure Assign(ASource: TPersistent); override;
+  published
+    property Arrangement: TIconArrangement read FArrangement write FArrangement default iaTop;
+    property AutoArrange: Boolean read FAutoArrange write FAutoArrange default False;
+    property WrapText: Boolean read FWrapText write FWrapText default True;
+  end;
+
   /// <summary>
   ///   D2D 기반 범용 리스트 컨트롤. ViewStyle로 Report/LargeIcon/SmallIcon/List 모드를
   ///   전환합니다. 아이콘은 ItemIconBitmap 오버라이드로 제공합니다.
@@ -302,6 +321,13 @@ type
     FTypeAhead: string;         { 글자를 쳐서 찾는 중인 접두어 }
     FTypeAheadTick: Cardinal;   { 마지막 글자를 친 시각(ms) }
     FShowCheckBoxes: Boolean;
+    { 델파이 호환 — 값만 보관한다(선언부 주석 참조) }
+    FFlatScrollBars: Boolean;
+    FHideSelection: Boolean;
+    FHotTrack: Boolean;
+    FHotTrackStyles: THotTrackStyles;
+    FHoverTime: Integer;
+    FIconOptions: TIconOptions;
     FHeaderSort: Boolean;
     FMultiSort: Boolean;
     { 주의: 정렬 상태의 단일 출처. 열·방향 필드를 따로 두면 다단계 정렬에서
@@ -408,7 +434,22 @@ type
     procedure ItemsChanged(AStructure: Boolean);
     procedure VisibleRange(out AFirst, ALast: Integer);
     procedure WMGetDlgCode(var AMsg: TWMGetDlgCode); message WM_GETDLGCODE;
+    procedure SetIconOptions(AValue: TIconOptions);
   protected
+    { ---- 델파이 TListView 의 이름들 — 옮긴 코드가 <c>property X;</c> 로 다시 공개한다.
+      BorderStyle 은 TBorderedControl 의 것(Border.Visible) ---- }
+    /// <summary>항목 앞의 체크 상자 — <see cref="ShowCheckBoxes"/> 의 델파이 이름.</summary>
+    property Checkboxes: Boolean read FShowCheckBoxes write SetShowCheckBoxes stored False;
+    /// <summary>값만 보관한다 — 스크롤 막대의 모양은 테마가 정한다.</summary>
+    property FlatScrollBars: Boolean read FFlatScrollBars write FFlatScrollBars default False;
+    /// <summary>값만 보관한다(기본 True) — 선택은 포커스가 떠나도 흐린 색으로 남는다.</summary>
+    property HideSelection: Boolean read FHideSelection write FHideSelection default True;
+    /// <summary>값만 보관한다 — 마우스 아래 항목은 늘 강조되고, 올려 둔 것만으로 고르지는 않는다.</summary>
+    property HotTrack: Boolean read FHotTrack write FHotTrack default False;
+    property HotTrackStyles: THotTrackStyles read FHotTrackStyles write FHotTrackStyles default [];
+    property HoverTime: Integer read FHoverTime write FHoverTime default -1;
+    /// <summary>값만 보관한다 — 아이콘 보기의 배치는 폭에 맞춰 왼쪽 위부터 채운다.</summary>
+    property IconOptions: TIconOptions read FIconOptions write SetIconOptions;
     function  DrawsLiteralText: Boolean; override;
     procedure CancelPointerTracking; override;
     function CanDragFrom(X, Y: Integer): Boolean; override;
@@ -1131,6 +1172,32 @@ begin
   Result := Columns.Count > 0;
 end;
 
+procedure TIconOptions.Assign(ASource: TPersistent);
+begin
+  if ASource is TIconOptions then
+  begin
+    FArrangement := TIconOptions(ASource).FArrangement;
+    FAutoArrange := TIconOptions(ASource).FAutoArrange;
+    FWrapText := TIconOptions(ASource).FWrapText;
+  end
+  else
+  begin
+    inherited;
+  end;
+end;
+
+constructor TIconOptions.Create;
+begin
+  inherited Create;
+
+  FWrapText := True;
+end;
+
+procedure TCustomListView.SetIconOptions(AValue: TIconOptions);
+begin
+  FIconOptions.Assign(AValue);
+end;
+
 constructor TCustomListView.Create(AOwner: TComponent);
 begin
   inherited;
@@ -1138,6 +1205,9 @@ begin
   FItems := TListItems.Create(Self);
   FColumns := TListColumns.Create(Self);
   FImagesLink := TImageListLink.Create(Self);
+  FIconOptions := TIconOptions.Create;
+  FHideSelection := True;
+  FHoverTime := -1;
   FGridLines := False;
   FViewStyle := lvsReport;
   FAllowDragReorder := False;
@@ -1160,6 +1230,7 @@ end;
 destructor TCustomListView.Destroy;
 begin
   FEditItem := nil;
+  FreeAndNil(FIconOptions);
   FreeAndNil(FImagesLink);
   FreeAndNil(FItems);
   FreeAndNil(FColumns);

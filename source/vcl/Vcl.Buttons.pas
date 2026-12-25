@@ -31,6 +31,13 @@ uses
   Vcl.UIAProvider;
 {$ENDREGION}
 
+type
+  /// <summary>
+  ///   델파이 <c>Vcl.Buttons.TButtonState</c> — 옮긴 코드가 이름으로 쓴다. 플랫폼의 버튼은 이 값을 쓰지 않는다
+  ///   (누름·비활성은 컨트롤의 상태에서 읽는다).
+  /// </summary>
+  TButtonState = (bsUp, bsDisabled, bsDown, bsExclusive);
+
 const
   /// <summary>한 번 더 누르기를 기다리는 기본 시간(초) — <c>TButton.ConfirmSeconds</c>.</summary>
   CONFIRM_SECONDS_DEFAULT = 10;
@@ -239,6 +246,7 @@ type
     FRadius: Integer;
     FValidates: Boolean;
     FVariant: TButtonVariant;
+    FWordWrap: Boolean;
 
     /// <summary>캡션이 넘치면 <c>PreferredWidth</c> 만큼 넓힌다(줄이지는 않는다).</summary>
     procedure FitCaptionWidth;
@@ -262,6 +270,7 @@ type
     procedure SetLangKey(const AValue: string);
     procedure SetRadius(AValue: Integer);
     procedure SetVariant(AValue: TButtonVariant);
+    procedure SetWordWrap(AValue: Boolean);
     procedure CMDialogChar(var AMsg: TCMDialogChar); message CM_DIALOGCHAR;
     procedure CMDialogKey(var AMsg: TCMDialogKey); message CM_DIALOGKEY;
     /// <summary>캡션이 바뀌면 캐시를 다시 뜨고 폭·그림을 되맞춥니다.</summary>
@@ -438,6 +447,14 @@ type
     property TabStop;
     /// <summary>의미별 색 변형(기본 bvDefault).</summary>
     property Variant: TButtonVariant read FVariant write SetVariant default bvDefault;
+    /// <summary>
+    ///   True 면 캡션이 단추 폭을 넘을 때 줄을 바꿉니다(델파이 <c>TButton.WordWrap</c>). 기본 False.
+    /// </summary>
+    /// <remarks>
+    ///   주의: 켜면 캡션에 맞춰 폭을 넓히는 자동 보정(<c>ButtonAutoFitCaption</c>)을 하지 않습니다 — 폭이 늘면 줄이
+    ///   바뀔 일이 없어집니다. 높이는 스스로 늘지 않으니 두 줄이 들어갈 만큼 주십시오.
+    /// </remarks>
+    property WordWrap: Boolean read FWordWrap write SetWordWrap default False;
   end;
 
   [ComponentPlatforms(pfidWindows)]
@@ -457,10 +474,14 @@ type
     FGlyph: TBitmap;
     FGroupIndex: Integer;
     FIconName: string;
+    FIconPosition: TIconPosition;
     FIconSize: Integer;
     FLangKey: string;
 
     procedure CMTextChanged(var AMsg: TMessage); message CM_TEXTCHANGED;
+    /// <summary>그림 하나를 (AX, AY)에 그린다 — AKind: 1 Images, 2 IconName(AIcon), 3 Glyph.</summary>
+    procedure DrawSpeedImage(AKind: Integer; AIcon: TSvgIcon; AX, AY, AIconPx: Integer; AFg: TColor);
+    procedure SetIconPosition(AValue: TIconPosition);
     procedure SetGlyph(AValue: TBitmap);
     procedure GlyphChanged(ASender: TObject);
     procedure SetDown(AValue: Boolean);
@@ -552,6 +573,15 @@ type
     property GroupIndex: Integer read FGroupIndex write FGroupIndex default 0;
     /// <summary>아이콘의 SVG 레지스트리 이름.</summary>
     property IconName: string read FIconName write SetIconName;
+    /// <summary>
+    ///   캡션에 대한 그림의 자리(기본 <c>ipLeft</c>) — 델파이 <c>TSpeedButton.Layout</c> 의
+    ///   <c>blGlyphLeft</c>·<c>blGlyphRight</c>·<c>blGlyphTop</c> 대응.
+    /// </summary>
+    /// <remarks>
+    ///   <c>ipRight</c> 는 캡션 바로 뒤에, <c>ipTop</c> 은 캡션 위 가운데에 그립니다. 캡션이 없으면 어느 값이든
+    ///   그림이 단추 가운데에 옵니다.
+    /// </remarks>
+    property IconPosition: TIconPosition read FIconPosition write SetIconPosition default ipLeft;
     /// <summary>아이콘 한 변의 크기(96DPI 기준 논리 px, 기본 16). DPI 로 스케일됩니다.</summary>
     property IconSize: Integer read FIconSize write SetIconSize default 16;
   end;
@@ -1382,7 +1412,16 @@ begin
     if LCaption <> '' then
     begin
       LCanvas.SetFont(Font.Name, Font.Size);
-      Inc(LWidth, LCanvas.TextWidth(LCaption));
+
+      { 그림이 캡션 위에 있으면 둘 중 넓은 쪽이 폭이다 }
+      if FIconPosition = ipTop then
+      begin
+        LWidth := LPad * 2 + Max(LWidth - LPad * 2 - Sc(CIconGap), LCanvas.TextWidth(LCaption));
+      end
+      else
+      begin
+        Inc(LWidth, LCanvas.TextWidth(LCaption));
+      end;
     end;
 
     Result := LWidth;
@@ -1462,73 +1501,123 @@ begin
   LX := Sc(CPadH);
   var LIconPx := Sc(FIconSize);
 
-  { 캡션이 없으면 그림을 가로 가운데에(델파이의 그림만 있는 단추) — 왼쪽에 붙으면 넓은 단추에서 치우쳐 보인다 }
-  if FCaption = '' then
-  begin
-    var LImageWidth := 0;
+  { 그림 하나 — Images/ImageIndex 우선, 미지정 시 IconName(레지스트리), 그것도 없으면 Glyph.
+    Glyph 는 옛 폼 호환 경로다 — 원본 크기 그대로(늘리면 계단이 진다). }
+  var LImageKind := 0;
+  var LIcon: TSvgIcon := nil;
+  var LImageWidth := 0;
+  var LImageHeight := 0;
 
-    if (Assigned(FImages) and FImages.IsValidIndex(FImageIndex)) or (FIconName <> '') then
-    begin
-      LImageWidth := LIconPx;
-    end
-    else
-    if (FGlyph <> nil) and (FGlyph.Width > 0) and (FGlyph.Height > 0) then
-    begin
-      LImageWidth := FGlyph.Width;
-    end;
-
-    if LImageWidth > 0 then
-    begin
-      LX := (Width - LImageWidth) div 2;
-    end;
-  end;
-
-  { SVG 아이콘 — Images/ImageIndex 우선, 미지정 시 IconName(레지스트리) }
   if Assigned(FImages) and FImages.IsValidIndex(FImageIndex) then
   begin
-    var LImgY := (Height - LIconPx) div 2;
-    FImages.Draw(D2D, FImageIndex, LX, LImgY, LIconPx, LFg);
-    LX := LX + LIconPx + Sc(4);
+    LImageKind := 1;
+    LImageWidth := LIconPx;
+    LImageHeight := LIconPx;
   end
   else
   if FIconName <> '' then
   begin
-    var LIcon := SvgIcons.Get(FIconName);
+    LIcon := SvgIcons.Get(FIconName);
     if LIcon <> nil then
     begin
-      var LIconY := (Height - LIconPx) div 2;
-      LIcon.Draw(D2D, LX, LIconY, LIconPx, LFg);
-      LX := LX + LIconPx + Sc(4);
+      LImageKind := 2;
+      LImageWidth := LIconPx;
+      LImageHeight := LIconPx;
     end;
   end
   else
   if (FGlyph <> nil) and (FGlyph.Width > 0) and (FGlyph.Height > 0) then
   begin
-    { 옛 폼 호환 경로 — 원본 크기 그대로, 세로만 가운데. 늘리면 계단이 진다. }
-    var LGY := (Height - FGlyph.Height) div 2;
-    { 알파를 실은 그림(폼의 file("a.bmp") 로 읽은 32비트)은 알파대로 }
-    if (FGlyph.PixelFormat = pf32bit) and (FGlyph.AlphaFormat <> afIgnored) then
-      D2D.DrawBitmapAlpha(FGlyph, Rect(LX, LGY, LX + FGlyph.Width, LGY + FGlyph.Height))
-    else
-      D2D.DrawBitmap(FGlyph, Rect(LX, LGY, LX + FGlyph.Width, LGY + FGlyph.Height));
-    LX := LX + FGlyph.Width + Sc(4);
+    LImageKind := 3;
+    LImageWidth := FGlyph.Width;
+    LImageHeight := FGlyph.Height;
   end;
 
-  { 캡션 — 폰트/색 스타일 적용(미지정 시 기존 유지) }
-  if FCaption <> '' then
+  var LGap := if LImageKind <> 0 then Sc(4) else 0;
+
+  if FCaption = '' then
   begin
+    { 캡션이 없으면 그림을 가로 가운데에(델파이의 그림만 있는 단추) — 왼쪽에 붙으면 넓은 단추에서 치우쳐 보인다 }
+    if LImageKind <> 0 then
+    begin
+      DrawSpeedImage(LImageKind, LIcon, (Width - LImageWidth) div 2, (Height - LImageHeight) div 2, LIconPx, LFg);
+    end;
+  end
+  else
+  begin
+    { 캡션 — 폰트/색 스타일 적용(미지정 시 기존 유지) }
     D2D.SetFont(Font.Name, Font.Size);
     StyleApplyFont(LStyle);
 
     var LTextDraw: Boolean;
     var LTextCol := StyleTextColor(LStyle, LFg, LTextDraw);
+    var LTextRect: TRect;
+    var LTextAlign := taLeftJustify;
+
+    case FIconPosition of
+      ipRight:
+        begin
+          { 캡션 바로 뒤에 그림 — 캡션이 넘치면 그림은 오른쪽 끝에 두고 캡션을 줄인다 }
+          var LImageX := Min(LX + D2D.TextWidth(FCaption) + LGap, Width - Sc(CPadH) - LImageWidth);
+          LImageX := Max(LImageX, LX);
+          LTextRect := Rect(LX, 0, if LImageKind <> 0 then LImageX - LGap else Width - Sc(CPadH), Height);
+
+          if LImageKind <> 0 then
+          begin
+            DrawSpeedImage(LImageKind, LIcon, LImageX, (Height - LImageHeight) div 2, LIconPx, LFg);
+          end;
+        end;
+
+      ipTop:
+        begin
+          { 그림 위·캡션 아래, 둘을 한 덩어리로 세로 가운데 }
+          var LTextHeight := D2D.TextHeight(FCaption);
+          var LGroupTop := Max(0, (Height - (LImageHeight + LGap + LTextHeight)) div 2);
+
+          if LImageKind <> 0 then
+          begin
+            DrawSpeedImage(LImageKind, LIcon, (Width - LImageWidth) div 2, LGroupTop, LIconPx, LFg);
+          end;
+
+          LTextRect := Rect(0, LGroupTop + LImageHeight + LGap, Width, LGroupTop + LImageHeight + LGap + LTextHeight);
+          LTextAlign := taCenter;
+        end;
+    else
+      begin
+        if LImageKind <> 0 then
+        begin
+          DrawSpeedImage(LImageKind, LIcon, LX, (Height - LImageHeight) div 2, LIconPx, LFg);
+          LX := LX + LImageWidth + LGap;
+        end;
+
+        LTextRect := Rect(LX, 0, Width - Sc(CPadH), Height);
+      end;
+    end;
+
     if LTextDraw then
     begin
-      D2D.DrawTextRect(Rect(LX, 0, Width - Sc(CPadH), Height), FCaption, taLeftJustify, LTextCol);
+      { 옆으로 놓인 캡션은 기본 안쪽 여백(4px) 그대로다. 위아래로 놓일 때만 여백 없이 가운데에 맞춘다 }
+      D2D.DrawTextRect(LTextRect, FCaption, LTextAlign, LTextCol, 1.0, if FIconPosition = ipTop then 0 else 4);
     end;
   end;
 
   DrawFocusIndicator(ClientRect, LFg);
+end;
+
+procedure TCustomSpeedButton.DrawSpeedImage(AKind: Integer; AIcon: TSvgIcon; AX, AY, AIconPx: Integer; AFg: TColor);
+begin
+  case AKind of
+    1:
+      FImages.Draw(D2D, FImageIndex, AX, AY, AIconPx, AFg);
+    2:
+      AIcon.Draw(D2D, AX, AY, AIconPx, AFg);
+    3:
+      { 알파를 실은 그림(폼의 file("a.bmp") 로 읽은 32비트)은 알파대로 }
+      if (FGlyph.PixelFormat = pf32bit) and (FGlyph.AlphaFormat <> afIgnored) then
+        D2D.DrawBitmapAlpha(FGlyph, Rect(AX, AY, AX + FGlyph.Width, AY + FGlyph.Height))
+      else
+        D2D.DrawBitmap(FGlyph, Rect(AX, AY, AX + FGlyph.Width, AY + FGlyph.Height));
+  end;
 end;
 
 procedure TToggleButton.ActionChange(Sender: TObject; CheckDefaults: Boolean);
@@ -1657,6 +1746,15 @@ begin
   if FIconName <> AValue then
   begin
     FIconName := AValue;
+    Invalidate;
+  end;
+end;
+
+procedure TCustomSpeedButton.SetIconPosition(AValue: TIconPosition);
+begin
+  if FIconPosition <> AValue then
+  begin
+    FIconPosition := AValue;
     Invalidate;
   end;
 end;
@@ -4459,6 +4557,12 @@ begin
     Exit;
   end;
 
+  { 줄을 바꾸는 단추는 넓히지 않는다 — 넓히면 줄이 바뀌지 않는다 }
+  if FWordWrap then
+  begin
+    Exit;
+  end;
+
   if (csLoading in ComponentState) or (csDestroying in ComponentState) then
   begin
     Exit;
@@ -4974,6 +5078,15 @@ begin
   end;
 end;
 
+procedure TCustomButton.SetWordWrap(AValue: Boolean);
+begin
+  if FWordWrap <> AValue then
+  begin
+    FWordWrap := AValue;
+    Invalidate;
+  end;
+end;
+
 procedure TCustomButton.DoPaintD2D(ACanvas: TD2DCanvas);
 begin
   // a flat look keeps its corners square, except where this button's own radius (the property, or a style sheet's
@@ -5116,7 +5229,7 @@ begin
       FIconName, LCaption, FDescription,
       LIconSz, LGap, LPad, LFg, LDescFg,
       PickStr(LStyle.FontName, Font.Name), PickInt(LStyle.FontSize, Font.Size), LImgIcon,
-      LStyle.FontStyleSet and (fsBold in LStyle.FontStyle));
+      LStyle.FontStyleSet and (fsBold in LStyle.FontStyle), FWordWrap);
   end;
 
   { Enter 를 받는 단추(포커스가 있는 단추, 없으면 기본 단추) — Windows 관례대로 글자색 점선 사각형.

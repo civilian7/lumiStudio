@@ -1,0 +1,16 @@
+﻿program PhoneLinkTest;
+
+{ A phone in the same network (TPhoneLink): the address with its token, what is received and what is refused, the end
+  of the session. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  PhoneLinkTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.

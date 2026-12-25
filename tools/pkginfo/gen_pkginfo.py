@@ -44,6 +44,7 @@ DESCRIPTIONS = {
     'vclshell': ('업무 앱 셸 폼과 작업 영역(탭, 나누기, 떼어내기, 배치 되살리기)', "The business shell's form and its workspace: tabs, splits, floating windows, the layout kept"),
     'vclxweb': ('웹 페이지로 그리는 확장: 도움말 팝업, 데이터 마크다운 편집기', 'What draws with web pages: the help popup, the data-aware Markdown editor'),
     'vclai': ('AI 대화 창', 'A chat with an AI service'),
+    'vclphonelink': ('같은 네트워크의 휴대폰과 주고받기: 주소의 QR 코드와 상태', 'A phone in the same network: the QR code of its address and its state'),
     'designide': ('폼 디자이너', 'The form designer'),
     'idectrls': ('IDE 전용 컨트롤: 도구 팔레트, 폼 디자인 영역', 'The IDE\'s own controls: the tool palette, the form design area'),
 }

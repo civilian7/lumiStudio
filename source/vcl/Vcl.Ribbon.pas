@@ -101,6 +101,16 @@ type
   /// <param name="AItem">눌린 아이템.</param>
   TRibbonItemEvent = procedure(ASender: TObject; AItem: TRibbonItem) of object;
 
+  /// <summary>갤러리의 한 칸을 그릴 때 — 선택지의 미리보기를 앱이 직접 그린다.</summary>
+  /// <param name="ASender">리본.</param>
+  /// <param name="AItem">갤러리 아이템.</param>
+  /// <param name="AChoice">그릴 선택지의 번호(<c>Choices</c> 의 순서).</param>
+  /// <param name="ACanvas">그릴 캔버스. 칸의 바탕과 테두리는 이미 그려져 있다.</param>
+  /// <param name="ARect">칸의 사각형.</param>
+  /// <param name="AHandled">True 로 바꾸면 리본이 기본 그림(줄 무늬와 이름)을 그리지 않는다.</param>
+  TRibbonDrawGalleryCellEvent = procedure(ASender: TObject; AItem: TRibbonItem; AChoice: Integer;
+    ACanvas: TD2DCanvas; const ARect: TRect; var AHandled: Boolean) of object;
+
   /// <summary>그룹의 다이얼로그 런처를 눌렀을 때.</summary>
   /// <param name="ASender">리본.</param>
   /// <param name="AGroup">해당 그룹.</param>
@@ -117,6 +127,7 @@ type
     FCommandName: string;
     FControl: TControl;
     FControlWidth: Integer;
+    FCellWidth: Integer;
     FDescription: string;
     FDropdownMenu: TPopupMenu;
     FEnabled: Boolean;
@@ -152,6 +163,7 @@ type
     procedure SetCommandName(const AValue: string);
     procedure SetControl(AValue: TControl);
     procedure SetControlWidth(AValue: Integer);
+    procedure SetCellWidth(AValue: Integer);
     procedure SetDropdownMenu(AValue: TPopupMenu);
     procedure SetEnabled(AValue: Boolean);
     procedure SetIconName(const AValue: string);
@@ -218,6 +230,9 @@ type
     property Control: TControl read FControl write SetControl;
     /// <summary><c>rikControl</c> 의 폭(96DPI 논리값). 0 이면 컨트롤의 현재 폭.</summary>
     property ControlWidth: Integer read FControlWidth write SetControlWidth default 0;
+    /// <summary><c>rikGallery</c> 의 한 칸 폭(96DPI 논리값). 0 이면 기본 폭.</summary>
+    /// <remarks>칸을 직접 그릴 때(<see cref="TRibbon.OnDrawGalleryCell"/>) 미리보기가 들어갈 만큼 넓힌다.</remarks>
+    property CellWidth: Integer read FCellWidth write SetCellWidth default 0;
     /// <summary>
     ///   <c>rikDropdown</c> / <c>rikSplit</c> 이 펼칠 메뉴.
     /// </summary>
@@ -507,6 +522,7 @@ type
     FOnItemClick: TRibbonItemEvent;
     FOnItemDropdown: TRibbonItemEvent;
     FOnTabChange: TNotifyEvent;
+    FOnDrawGalleryCell: TRibbonDrawGalleryCellEvent;
 
     { 배치 결과 — 그리기·히트 테스트가 공유한다. }
     FAppRect: TRect;
@@ -660,6 +676,8 @@ type
     procedure LauncherClick(AGroup: TRibbonGroup);
     /// <summary>이벤트를 가진 리본 — 접힌 그룹의 판에서는 원래 리본.</summary>
     function  EventRibbon: TRibbon;
+    function  TabFontSize: Integer;
+    function  GalleryCellWidth(AItem: TRibbonItem): Integer;
     /// <summary>갤러리의 한 칸(문단 미리보기와 이름)을 그린다 — 리본 안의 칸과 펼친 판의 칸이 같다.</summary>
     procedure PaintGalleryCell(const ACell: TRect; AItem: TRibbonItem; AChoice: Integer; AHot: Boolean);
     /// <summary>펼친 갤러리 판에서 그 칸의 자리.</summary>
@@ -994,7 +1012,7 @@ type
     /// </summary>
     property Backstage: TBackstage read FBackstage write SetBackstage;
     /// <summary>그룹 영역의 높이(96DPI 논리값). 기본 92.</summary>
-    property GroupHeight: Integer read FGroupHeight write SetGroupHeight default 92;
+    property GroupHeight: Integer read FGroupHeight write SetGroupHeight default 106;
     /// <summary>아이템이 <c>ImageIndex</c> 로 참조할 이미지 목록.</summary>
     property Images: TImageList read FImages write SetImages;
     /// <summary>True 면 탭 줄만 남기고 그룹 영역을 접는다.</summary>
@@ -1030,6 +1048,8 @@ type
     ///   <c>Choices</c> 도 없을 때만 발생하므로, 메뉴를 그때그때 만들어 띄우는 자리다.
     /// </summary>
     property OnItemDropdown: TRibbonItemEvent read FOnItemDropdown write FOnItemDropdown;
+    /// <summary>갤러리의 칸을 직접 그린다(리본 안의 칸과 펼친 판의 칸 모두).</summary>
+    property OnDrawGalleryCell: TRibbonDrawGalleryCellEvent read FOnDrawGalleryCell write FOnDrawGalleryCell;
     /// <summary>보이는 탭이 바뀌었을 때.</summary>
     property OnTabChange: TNotifyEvent read FOnTabChange write FOnTabChange;
 
@@ -1139,19 +1159,19 @@ procedure UnregisterRibbon(ARibbon: TRibbon); forward;
 
 const
   { 아래 값은 모두 96DPI 기준 논리 픽셀이다. 쓰는 자리에서 CurrentPPI 로 스케일한다. }
-  CTAB_H = 28;            // 탭 머리 줄 높이
+  CTAB_H = 31;            // 탭 머리 줄 높이(Word 와 같다)
   CTAB_PAD = 14;          // 탭 머리 좌우 여백
   CQAT_H = 26;            // 빠른 실행 도구 모음 높이
   CQAT_BTN = 24;          // QAT 단추 한 칸
   CCTX_H = 16;            // 컨텍스트 띠 높이
   CGROUP_PAD = 6;         // 그룹 안쪽 여백
   CGROUP_GAP = 2;         // 그룹 사이 간격
-  CGROUP_CAPTION_H = 15;  // 그룹 캡션 줄 높이
+  CGROUP_CAPTION_H = 18;  // 그룹 캡션 줄 높이
   CGROUP_MIN_W = 44;      // 접힌 그룹의 최소 폭
   CITEM_GAP = 2;          // 아이템 사이 간격
   CLARGE_ICON = 32;       // 큰 단추 아이콘
   CSMALL_ICON = 16;       // 작은/보통 단추 아이콘
-  CROW_H = 22;            // 3행 배치에서 한 행 높이
+  CROW_H = 26;            // 3행 배치에서 한 행 높이(Word 와 같다)
   CLAUNCHER = 12;         // 대화상자 런처 클릭 영역
   CLAUNCHER_INSET = 2;    // 그 안에서 글리프가 물러나는 여백(글리프 자체는 8)
   CSPLIT_BAND = 14;       // 큰 split 단추에서 화살표가 차지하는 아래 띠 높이
@@ -1347,6 +1367,7 @@ begin
   FChoiceIndex := LSrc.FChoiceIndex;
   FCommandName := LSrc.FCommandName;
   FControlWidth := LSrc.FControlWidth;
+  FCellWidth := LSrc.FCellWidth;
   FDescription := LSrc.FDescription;
   FEnabled := LSrc.FEnabled;
   FHint := LSrc.FHint;
@@ -1546,6 +1567,17 @@ begin
   if FControlWidth <> LClamped then
   begin
     FControlWidth := LClamped;
+    Changed(False);
+  end;
+end;
+
+procedure TRibbonItem.SetCellWidth(AValue: Integer);
+begin
+  var LClamped := Max(0, AValue);
+
+  if FCellWidth <> LClamped then
+  begin
+    FCellWidth := LClamped;
     Changed(False);
   end;
 end;
@@ -2110,7 +2142,8 @@ begin
   inherited Create(AOwner);
 
   FActiveTabIndex := 0;
-  FGroupHeight := 92;
+  { 세 줄(26 x 3) + 캡션 줄 + 여백 — 판이 Word 의 101px 와 같아진다 }
+  FGroupHeight := 106;
   FApplicationKeyTip := 'F';
   FGalleryHot := -1;
   FPendingChoice := -1;
@@ -2249,6 +2282,22 @@ end;
 function TRibbon.GroupState(AGroup: TRibbonGroup): TRibbonGroupState;
 begin
   Result := if Assigned(FPopupGroup) then rgsNormal else AGroup.FState;
+end;
+
+function TRibbon.TabFontSize: Integer;
+begin
+  { 탭 이름은 단추 글자보다 한 단계 크다(Word) }
+  Result := Font.Size + 1;
+end;
+
+function TRibbon.GalleryCellWidth(AItem: TRibbonItem): Integer;
+begin
+  Result := Sc(CGALLERY_CELL);
+
+  if Assigned(AItem) and (AItem.CellWidth > 0) then
+  begin
+    Result := Sc(AItem.CellWidth);
+  end;
 end;
 
 function TRibbon.EventRibbon: TRibbon;
@@ -2835,7 +2884,7 @@ begin
   begin
     { 갤러리는 선택지를 정해진 칸수까지 보여 주고 오른쪽에 ▲▼⌄ 띠를 둔다. }
     var LShown := Min(CGALLERY_SHOWN, Max(1, AItem.Choices.Count));
-    Result := LShown * Sc(CGALLERY_CELL) + Sc(CGALLERY_BTN_W);
+    Result := LShown * GalleryCellWidth(AItem) + Sc(CGALLERY_BTN_W);
     Exit;
   end;
 
@@ -3213,7 +3262,7 @@ begin
   var LX := 0;
   if FShowApplicationButton then
   begin
-    D2D.SetFont(Font.Name, Font.Size);
+    D2D.SetFont(Font.Name, TabFontSize);
     var LW := Round(D2D.MeasureText(DisplayApplicationCaption).cx) + Sc(CTAB_PAD) * 2;
     FAppRect := Rect(0, FTabStripRect.Top, LW, FTabStripRect.Bottom);
     LX := FAppRect.Right + Sc(4);
@@ -3224,7 +3273,7 @@ begin
   end;
 
   { 탭 머리 }
-  D2D.SetFont(Font.Name, Font.Size);
+  D2D.SetFont(Font.Name, TabFontSize);
 
   for var I := 0 to FTabs.Count - 1 do
   begin
@@ -4183,7 +4232,7 @@ begin
     Exit;
   end;
 
-  var LCell := Sc(CGALLERY_CELL);
+  var LCell := GalleryCellWidth(AItem);
 
   if LCell <= 0 then
   begin
@@ -6582,7 +6631,7 @@ begin
   if not FAppRect.IsEmpty then
   begin
     { 지금의 Word 는 '파일'도 다른 탭과 같은 글자 탭이다(색을 채운 단추는 2019 까지의 모양). }
-    D2D.SetFont(Font.Name, Font.Size);
+    D2D.SetFont(Font.Name, TabFontSize);
 
     var LCap := DisplayApplicationCaption;
     var LTs := D2D.MeasureText(LCap);
@@ -6592,10 +6641,10 @@ begin
       ColorOf(rcTabText));
 
     AddTabKeyTip(FAppRect, FApplicationKeyTip);
-    D2D.SetFont(Font.Name, Font.Size);
+    D2D.SetFont(Font.Name, TabFontSize);
   end;
 
-  D2D.SetFont(Font.Name, Font.Size);
+  D2D.SetFont(Font.Name, TabFontSize);
 
   for var I := 0 to FTabs.Count - 1 do
   begin
@@ -6713,7 +6762,7 @@ begin
     D2D.FillRoundRect(LR, Sc(3), ColorOf(rcGallery));
     D2D.DrawRoundRectOutline(LR, Sc(3), ColorOf(rcSeparator));
 
-    var LCell := Sc(CGALLERY_CELL);
+    var LCell := GalleryCellWidth(AItem);
     var LTop := AItem.FGalleryTop;
     var LCount := Min(CGALLERY_SHOWN, Max(0, AItem.Choices.Count - LTop));
 
@@ -6944,6 +6993,25 @@ begin
     D2D.DrawRoundRectOutline(ACell, Sc(2), ColorOf(rcSeparator), 0.6);
   end;
 
+  { 앱이 미리보기를 직접 그리면 기본 그림은 건너뛴다(Word 의 스타일 갤러리는 이름을 그 서식으로 쓴다) }
+  var LHandled := False;
+
+  if Assigned(EventRibbon.FOnDrawGalleryCell) then
+  begin
+    EventRibbon.FOnDrawGalleryCell(EventRibbon, AItem, AChoice, D2D, ACell, LHandled);
+    D2D.SetFont(Font.Name, Font.Size);
+  end;
+
+  if LHandled then
+  begin
+    if AHot then
+    begin
+      D2D.DrawRoundRectOutline(ACell, Sc(2), ColorOf(rcFocus), 0.9);
+    end;
+
+    Exit;
+  end;
+
   { 주의: 칸 안쪽은 '문단 미리보기' — 가로줄 몇 개로 서식을 짐작하게 한다.
     글자만 있으면 칸이 커진 만큼 더 허전해 보인다. }
   var LPad := Sc(5);
@@ -6990,7 +7058,7 @@ end;
 
 function TRibbon.GalleryPanelCell(AChoice: Integer): TRect;
 begin
-  var LCell := Sc(CGALLERY_CELL);
+  var LCell := GalleryCellWidth(FPopupGallery);
   var LCellH := Sc(FGroupHeight) - Sc(CGROUP_CAPTION_H) - Sc(12);
   var LCol := AChoice mod CGALLERY_SHOWN;
   var LRow := AChoice div CGALLERY_SHOWN - FGalleryPanelTop;
@@ -7399,7 +7467,7 @@ begin
   PaintQuickAccess;
   PaintContextBand;
   { 탭 줄은 ::tab, 그룹·항목은 ::item 의 글꼴 }
-  PushPartStyleFont(D2D, ResolvedPartStyle('tab', ssNormal), Font.Name, Font.Size);
+  PushPartStyleFont(D2D, ResolvedPartStyle('tab', ssNormal), Font.Name, TabFontSize);
   PaintTabStrip;
   PopPartStyleFont(D2D, Font.Name, Font.Size);
   PushPartStyleFont(D2D, ResolvedPartStyle('item', ssNormal), Font.Name, Font.Size);

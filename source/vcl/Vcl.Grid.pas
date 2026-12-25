@@ -2834,6 +2834,11 @@ type
     /// </remarks>
     procedure DoSelectionChanged; virtual;
     /// <summary>
+    ///   맨 위 행이 바뀐 뒤(세로로 굴린 뒤) 불린다. 기본은 하는 일이 없다 — 파생이 재정의한다
+    ///   (델파이 격자의 <c>TopLeftChanged</c> 가 여기에 걸린다).
+    /// </summary>
+    procedure TopRowChanged; virtual;
+    /// <summary>
     ///   컬럼이 들어오거나 빠졌을 때 불린다. 컬럼과 나란한 배열을 들고 있는 파생이
     ///   재정의해 그 배열을 함께 맞춘다.
     /// </summary>
@@ -4354,6 +4359,11 @@ type
     property OnMouseDown;
     property OnMouseMove;
     property OnMouseUp;
+    { 델파이 모양의 휠 이벤트 — 올리지 않으면 폼 파일이 바닥(TControl)의 OnMouseWheel 을 찾는다.
+      OnMouseWheel 이 처리하지 않은 한 칸마다 OnMouseWheelDown·OnMouseWheelUp 이 오고, 거기서도 처리하지 않으면 굴린다. }
+    property OnMouseWheel;
+    property OnMouseWheelDown;
+    property OnMouseWheelUp;
   end;
 
   /// <summary>
@@ -14885,6 +14895,12 @@ function TCustomGrid.DoMouseWheel(Shift: TShiftState; WheelDelta: Integer; Mouse
 var
   LDelta: Integer;
 begin
+  { 이벤트가 먼저다(OnMouseWheel, 이어서 OnMouseWheelDown·Up) — 처리했다고 하면 굴리지 않는다. }
+  if inherited DoMouseWheel(Shift, WheelDelta, MousePos) then
+  begin
+    Exit(True);
+  end;
+
   Result := True;
   LDelta := System.Math.IfThen(WheelDelta > 0, -3, 3);
 
@@ -23008,6 +23024,11 @@ begin
     UpdateScrollBars;
     Invalidate;
 
+    if not (csDestroying in ComponentState) then
+    begin
+      TopRowChanged;
+    end;
+
     { 스크롤이 끝 근처에 도달하면 이벤트 발생 (재진입 방지) }
     if Assigned(FOnScrollEnd) and not FScrollEndFiring
        and not (csDestroying in ComponentState)
@@ -23021,6 +23042,11 @@ begin
       end;
     end;
   end;
+end;
+
+procedure TCustomGrid.TopRowChanged;
+begin
+  { 재정의하는 쪽의 자리 }
 end;
 
 procedure TCustomGrid.PickImageFile;

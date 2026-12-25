@@ -1,12 +1,15 @@
 # 런처
 
-앱을 GitHub 릴리스로 업데이트하는 작은 프로그램이다. 앱이 새 버전을 알리고, 사용자가 업데이트를 고르면 런처가 받아서 교체한 뒤 앱을 다시 띄운다. 앱마다 `RunLauncher`를 부르는 몇 줄짜리 런처를 따로 만들고 실제 동작은 `src`의 유닛을 함께 쓴다. 런처는 DLL 없이 혼자 동작한다(약 2.4 MB).
+앱을 GitHub 릴리스나 자체 서버에서 업데이트하는 작은 프로그램이다. 앱이 새 버전을 알리고, 사용자가 업데이트를 고르면 런처가 받아서 교체한 뒤 앱을 다시 띄운다. 앱마다 `RunLauncher`를 부르는 몇 줄짜리 런처를 따로 만들고 실제 동작은 `src`의 유닛을 함께 쓴다. 런처는 DLL 없이 혼자 동작한다(약 2.4 MB).
 
 ## 앱에 붙이기
 
 ```
 pwsh new-launcher.ps1 <앱 프로젝트 폴더> -Repository owner/repo [-TagPrefix myapp-v] [-Files a.dll,data] [-PublicKey ...]
+pwsh new-launcher.ps1 <앱 프로젝트 폴더> -Server https://example.com/myapp/releases.json -PublicKey ...
 ```
+
+받는 곳은 런처의 `Settings.Repository`(GitHub)와 `Settings.Server`(자체 서버) 가운데 하나 또는 둘 다이다. 자세한 내용은 아래 "자체 서버"에 있다.
 
 앱 폴더에 `launcher\`가 생긴다. 런처 소스와 프로젝트, 배포할 파일 목록인 `publish.json`이 들어 있고 아이콘은 앱의 것을 쓴다. 앱의 `.lumiproj`에는 버전이 있어야 한다.
 
@@ -23,6 +26,24 @@ AskForUpdate;                            // 메뉴의 "업데이트 확인"
 ```
 
 `UpdateParameters`에 함수를 넣으면 다시 시작할 때 그 결과를 명령줄로 넘긴다. 열어 둔 파일을 다시 열 때 쓴다. 적용 예는 `samples\lumiZip`이다.
+
+### 프로그램 칩
+
+캡션바에 프로그램 이름과 버전을 보이는 칩은 `Launcher.Chip`의 `TProgramChip`이다. 누르면 앱의 메뉴가 열리고 새 버전이 있으면 바탕이 깜박이며 힌트에 그 버전이 나온다. 런처 없이 실행하면 이름과 버전만 보인다.
+
+```pascal
+Chip := TProgramChip.Create(Self);
+Chip.Menu := MoreMenu;                  // 또는 Chip.ShowCommands([ActHelp, ActUpdate, nil, ActAbout]);
+Chip.PlaceOn(TitleBar);                 // 셸 창(TShellForm)은 Chip.PlaceOn(CaptionBar);
+Chip.Watch(Settings.CheckUpdates);      // 창이 뜬 뒤 WatchForUpdate 를 부른다
+```
+
+- `PlaceOn`에 `TTitleBar`를 주면 창 아이콘 뒤에, 셸 창의 `CaptionBar`를 주면 오른쪽 단추들 앞에 놓인다. 셸 창에서는 제목과 메뉴바가 칩 앞에서 끝나고, 창이 좁아지면 제목이 먼저 가려진다.
+- 글자는 `ShowText`로 바꾼다. 주지 않으면 `Application.Title`과 프로그램의 버전이다.
+- `Menu`는 누를 때 칩 아래에 열린다. 열기 전에 메뉴를 채우려면 `OnClick`에서 한다. `ShowCommands`는 액션 목록으로 메뉴를 만들고 `nil`은 구분선이다.
+- `UpdateAction`에 앱의 "업데이트 확인" 액션을 주면 런처가 없을 때 그 액션을 끄고, `OnExecute`가 비어 있으면 `AskForUpdate`를 잇는다.
+- 칩은 창이 주는 마우스 판정을 스스로 고친다. 앱이 칩 때문에 `WM_NCHITTEST`를 처리할 필요는 없다.
+- 캡션바의 다른 자리에 두려면 `PlaceOn` 대신 `Parent`를 정하고 직접 `SetBounds` 한다.
 
 칩 대신 앱의 화면에 새 버전을 보이려면 `UpdateVersion`(건너뛰지 않은 새 버전, 없으면 빈 문자열)을 `OnUpdateChange` 이벤트에서 읽는다.
 
@@ -48,15 +69,18 @@ AskForUpdate;                            // 메뉴의 "업데이트 확인"
 
 ```
 pwsh publish.ps1 <앱 프로젝트 폴더>            빌드해서 out\release 에 zip 을 만든다
-pwsh publish.ps1 <앱 프로젝트 폴더> -Upload    GitHub 릴리스까지 만든다 (gh 로그인 필요)
+pwsh publish.ps1 <앱 프로젝트 폴더> -Upload    게시한다: GitHub 릴리스(gh 로그인 필요), 자체 서버, 또는 둘 다
 ```
+
+어디에 게시할지는 런처가 정한다. `Repository`가 있으면 GitHub 릴리스를 만들고, `Server`가 있으면 서버에 올린다.
 
 `-Upload`는 커밋하지 않은 변경이 있거나, 커밋을 푸시하지 않았거나, 같은 태그가 이미 있으면 멈춘다. 만들어진 zip은 처음 받는 사람도 그대로 쓴다. 풀어서 맨 위의 exe를 실행하면 된다.
 
 - 태그는 `<TagPrefix><버전>`, 파일은 `<AssetPrefix>-<버전>.zip`이다. 접두어가 앱마다 다르면 한 저장소에서 여러 앱을 배포할 수 있다.
 - 초안과 시험판(pre-release), `1.2.0-beta` 같은 태그는 받지 않는다.
 - 릴리스 목록은 최근 100개까지 본다.
-- 공개 저장소만 된다.
+- GitHub은 공개 저장소만 된다. 비공개 저장소의 앱은 자체 서버로 배포한다.
+- 런타임 패키지를 쓰는 앱(`"runtimePackages": true`)은 실행에 필요한 `.fpl`과 DLL을 함께 담는다(`lumi package --dist`). `publish.json`에 `"dist": true`를 넣으면 다른 앱도 그렇게 모은다. 이때 `files`에는 거기서 빠진 것만 적는다.
 - `publish.json`의 `"prepare"`에는 빌드가 만들지 않는 파일(도움말 등)을 만드는 프로젝트의 PowerShell 스크립트를 적는다. 빌드한 뒤 `files`를 모으기 전에 실행한다.
 - `publish.json`에 `"keepReleases": 2`를 넣으면 게시한 뒤 이 앱의 최신 릴리스 2개만 남기고 지운다. git 태그는 남는다. 다른 앱의 릴리스와 초안, 시험판은 건드리지 않는다.
 
@@ -73,6 +97,60 @@ pwsh publish.ps1 <앱 프로젝트 폴더> -Upload    GitHub 릴리스까지 만
 - 앱에 필요한 작업은 앱의 `launcher\installer.iss`에 쓴다. 공통 스크립트에 이어 붙는다. 예는 `samples\lumiZip`에 있다.
 - 업데이트 뒤에도 Windows의 앱 목록에는 처음 설치한 버전이 보인다.
 - `-TrialInstaller`는 시험용 설치 파일을 만든다. 파일만 복사하고 레지스트리와 시작 메뉴에는 아무것도 남기지 않는다.
+
+### 자체 서버
+
+서버에는 릴리스 목록(JSON) 하나와 zip만 있으면 된다. 파일을 내주기만 하는 웹 서버면 어디든 된다.
+
+```pascal
+Settings.Server := 'https://example.com/myapp/releases.json';   // 목록의 주소
+Settings.PublicKey := '...';                                    // launchertool keygen 이 출력한 공개 키
+```
+
+`publish.ps1`은 `out\release\server`에 서버에 놓을 파일을 그대로 만든다. 목록의 이름은 `Server` 주소의 마지막 부분이다. `-Upload`로 올리는 방법은 `publish.json`에 적는다.
+
+```json
+"server": { "copyTo": "\\\\host\\share\\myapp" }
+"server": { "command": "rclone copy {folder} remote:bucket/myapp" }
+```
+
+- `copyTo`는 웹 서버가 내주는 폴더다. zip을 먼저 복사하고 목록을 마지막에 바꾼다. 같은 버전의 zip이 이미 있으면 멈춘다. `keepReleases`가 있으면 이 앱의 옛 zip과 설치 파일을 그만큼만 남긴다.
+- `command`는 PowerShell 명령이다. `{folder}`는 `out\release\server`, `{list}`는 목록 이름, `{version}`은 버전으로 바뀐다. 목록이 zip보다 먼저 올라가면 그 사이에 확인한 런처는 받지 못하고 다음 확인 때 다시 한다.
+- `"page"`를 넣으면 카드의 "릴리스 노트 전체 보기"가 그 주소를 연다. `-NotesFile`의 내용은 목록의 `notes`에 들어간다.
+
+목록의 형식은 이렇다.
+
+```json
+{
+  "format": 1,
+  "releases": [
+    {
+      "version": "1.2.0",
+      "file": "MyApp-1.2.0.zip",
+      "size": 4832112,
+      "sha256": "9f2c…(64자)",
+      "signature": "Base64(Ed25519)",
+      "published": "2026-12-25T01:02:03Z",
+      "notes": "## 바뀐 것\n- …",
+      "page": "https://example.com/myapp/1.2.0"
+    }
+  ]
+}
+```
+
+| 필드 | 뜻 |
+|---|---|
+| `format` | 1 |
+| `version` | `1.2.0` 또는 `1.2.0.4`. 다른 모양(`1.2.0-beta`)은 건너뛴다. 여러 개면 가장 높은 버전을 쓴다 |
+| `file` | zip의 주소. 목록 옆의 상대 경로(`MyApp-1.2.0.zip`, `files/MyApp-1.2.0.zip`), 서버의 절대 경로(`/files/…`), 같은 서버의 전체 주소. 파일 이름은 `<AssetPrefix>-<버전>.zip`이어야 한다 |
+| `size` | zip의 바이트 수. 2 GB까지 |
+| `sha256` | zip의 SHA-256(16진수 64자) |
+| `signature` | `launchertool sign`이 만든 `.sig` 파일의 내용 |
+| `published`, `notes`, `page` | 카드에 보이는 날짜(ISO 8601), 릴리스 노트(마크다운), 릴리스 페이지. 없어도 된다 |
+
+채널은 없다. GitHub 쪽이 초안과 시험판을 받지 않는 것과 같게, 목록에는 정식 버전만 적는다. 목록은 1 MB까지다.
+
+`Repository`와 `Server`를 둘 다 적으면 서버를 먼저 확인한다. 서버가 답하지 않거나 목록을 읽을 수 없을 때만 GitHub을 확인한다. 서버가 "새 버전 없음"이라고 답하면 GitHub은 보지 않는다. 이때는 GitHub 릴리스에도 같은 키의 서명이 있어야 한다. `publish.ps1 -Upload`는 두 곳에 모두 올린다.
 
 ## 설치 폴더
 
@@ -109,6 +187,10 @@ update\launcher.log  업데이트 기록과 오류
 - HTTPS로만 받고 GitHub이 알려 주는 SHA-256과 크기가 맞아야 쓴다. 현재보다 낮은 버전은 받지 않는다.
 - 압축 안의 경로가 폴더 밖을 가리키면 거부한다.
 - GitHub 계정이나 토큰을 빼앗기는 경우까지 막으려면 서명을 쓴다. 공개 키를 넣은 런처는 서명이 없거나 맞지 않는 릴리스를 받지 않는다.
+- 자체 서버에는 서명이 꼭 있어야 한다. 서버는 파일과 해시를 함께 주므로, 서버가 뚫리면 둘이 같이 바뀐다. `Server`만 있고 `PublicKey`가 없는 런처는 서버에 묻지 않고 로그에 설정 오류를 남긴다. `publish.ps1`도 그런 런처는 배포하지 않는다.
+- 서명은 zip의 파일 이름과 SHA-256을 덮는다. 이름에 버전이 들어 있어서 옛 zip을 새 버전이라고 내놓으면 서명이 맞지 않는다. zip 안의 `release.json` 버전도 목록의 버전과 같아야 한다. 릴리스 노트와 페이지 주소는 서명에 들지 않는다. 노트는 글자로만 보이고 페이지는 `https://` 주소일 때만 연다.
+- 목록이 가리키는 zip은 목록과 같은 서버(스킴, 호스트, 포트가 같은 곳)에 있어야 한다. 서명이 있어 다른 곳의 파일이라도 바뀌면 알 수 있지만, 목록 하나로 사용자를 게시자가 정하지 않은 서버로 보낼 수 없게 했다. `..`이 든 경로와 `?`가 붙은 주소도 받지 않는다.
+- zip은 목록에 적힌 크기까지만 받는다. 리다이렉트는 따라가되 https에서 http로 내려가는 것은 거부한다.
 
 ```
 lumi build tool
@@ -127,4 +209,4 @@ lumi build tests\app
 python -I tests\run.py
 ```
 
-로컬 서버가 GitHub을 대신한다. 서버 주소를 바꾸는 기능은 `LAUNCHER_TEST`로 빌드한 시험용 런처에만 있다.
+로컬 서버가 GitHub과 자체 서버(`server_`로 시작하는 시험)를 대신한다. 서버 주소를 바꾸고 http를 받는 기능은 `LAUNCHER_TEST`로 빌드한 시험용 런처에만 있다.

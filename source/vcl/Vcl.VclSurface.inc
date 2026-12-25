@@ -12,7 +12,11 @@
     FCurrentPPI: Integer;
     { VCL's: the DPI the control was last scaled to }
     FPixelsPerInch: Integer;
+    { a WM_MOUSEWHEEL handler has asked DoMouseWheel for the wheel MouseWheel is delivering: not asked again }
+    FWheelAsked: Boolean;
   private
+    { VCL's: what is left of the wheel's turning after the whole notches OnMouseWheelDown / Up were told of }
+    FWheelAccumulator: Integer;
     FWindowText: PChar;
     FCustomHint: TCustomHint;
     FParentCustomHint: Boolean;
@@ -230,6 +234,10 @@
     procedure DoEnter; virtual;
     procedure DoExit; virtual;
     function DoMouseWheel(Shift: TShiftState; WheelDelta: Integer; MousePos: TPoint): Boolean; virtual;
+    { VCL: a whole notch of the wheel OnMouseWheel did not take - towards the user (Down) or away (Up); the base
+      runs OnMouseWheelDown / OnMouseWheelUp }
+    function DoMouseWheelDown(Shift: TShiftState; MousePos: TPoint): Boolean; virtual;
+    function DoMouseWheelUp(Shift: TShiftState; MousePos: TPoint): Boolean; virtual;
     procedure DoContextPopup(MousePos: TPoint; var Handled: Boolean); virtual;
     procedure Paint; overload; virtual;
     { VCL's frame entry: the base calls Paint; DC is 0 (no device context) }
@@ -704,9 +712,12 @@ begin
   if GetKeyState(VK_CONTROL) < 0 then Include(Shift, ssCtrl);
   GetCursorPos(Pos);
   { a WM_MOUSEWHEEL handler (SC's) comes first, as for a VCL window }
+  FWheelAsked := False;
   var Handled := Perform(WM_MOUSEWHEEL, WPARAM(Cardinal(Word(SmallInt(ADelta))) shl 16),
     LPARAM(MakeLong(Word(Pos.X), Word(Pos.Y)))) <> 0;
-  if not Handled then
+  { a handler that asked DoMouseWheel and was told no (TCustomControl's) is not followed by a second asking: the
+    events ran twice for one notch }
+  if not Handled and not FWheelAsked then
     DoMouseWheel(Shift, ADelta, Pos);
 end;
 
@@ -1112,6 +1123,38 @@ begin
   Result := False;
   if Assigned(FOnMouseWheel) then
     FOnMouseWheel(Self, Shift, WheelDelta, MousePos, Result);
+  { VCL: what OnMouseWheel left, a whole notch (WHEEL_DELTA, 120) at a time, to OnMouseWheelDown / OnMouseWheelUp }
+  if not Result then
+  begin
+    Inc(FWheelAccumulator, WheelDelta);
+    while Abs(FWheelAccumulator) >= 120 do
+    begin
+      var TowardsUser := FWheelAccumulator < 0;
+      FWheelAccumulator := Abs(FWheelAccumulator) - 120;
+      if TowardsUser then
+      begin
+        if FWheelAccumulator <> 0 then
+          FWheelAccumulator := -FWheelAccumulator;
+        Result := DoMouseWheelDown(Shift, MousePos);
+      end
+      else
+        Result := DoMouseWheelUp(Shift, MousePos);
+    end;
+  end;
+end;
+
+function CONTROL_SURFACE_CLASS.DoMouseWheelDown(Shift: TShiftState; MousePos: TPoint): Boolean;
+begin
+  Result := False;
+  if Assigned(FOnMouseWheelDown) then
+    FOnMouseWheelDown(Self, Shift, MousePos, Result);
+end;
+
+function CONTROL_SURFACE_CLASS.DoMouseWheelUp(Shift: TShiftState; MousePos: TPoint): Boolean;
+begin
+  Result := False;
+  if Assigned(FOnMouseWheelUp) then
+    FOnMouseWheelUp(Self, Shift, MousePos, Result);
 end;
 
 procedure CONTROL_SURFACE_CLASS.DoContextPopup(MousePos: TPoint; var Handled: Boolean);

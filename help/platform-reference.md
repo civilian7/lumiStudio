@@ -29,8 +29,10 @@ bin\lumi format <project|folder|file> [--check] [--json]   the sources' white sp
 bin\lumi run   <project>            build and start the application (a service project: lumiserver with it)
 bin\lumi client <service project | openapi.json> [--out=file] [--json]
                                    the unit that calls a service (Service projects below)
-bin\lumi package <project> [--config=name] [--check] [--eject]
+bin\lumi package <project> [--config=name] [--check] [--eject] [--dist]
                                    build, gather out\dist, sign, make the Inno Setup installer (Installers below)
+                                   (--dist: out\dist alone, signed, no installer: for another packer, such as
+                                   the launcher's publish.ps1)
 bin\lumi manual <project> [--lang=ko] [--form=TForm]
                                    the application's user manual, HTML in the program's data\manual and Markdown in
                                    out\manual (The user's manual below; --no-html: the Markdown alone;
@@ -39,7 +41,7 @@ bin\lumi manual <project> [--lang=ko] [--form=TForm]
 bin\lumi test  <project> [--json]   build the app and its test server, run the self-test
 bin\lumi ci init [folder] [--force]            a GitHub Actions workflow for the projects there
 bin\lumi migrate <.dproj|.dfm|folder> --out=<new folder> [--check] [--lib=folder;..]
-                                              [--table=file.json] [--adapters] [--rules=file.json] [--codepage=n]; lumi migrate --list
+                                              [--table=file.json] [--adapters] [--rules=file.json] [--codepage=n]; lumi migrate <project> --ask-delphi=<new folder>; lumi migrate --list
                                               Delphi's forms (.dfm) as form files, with a report
 bin\lumi tests <test project> [--timeout=seconds] [--coverage] [--junit=file] [--cobertura=file]
                                    build and run the unit tests (LumiTests); exit 3 when a test fails. A test that
@@ -524,6 +526,9 @@ that form alone.
   one with a `TTreeView` gets `DelphiTree.pas`, one with a `TMetafile` gets `DelphiMetafile.pas`, one with `TIdHTTP` gets `DelphiIndy.pas`, one with Delphi's
   JSON classes gets `DelphiJson.pas`.
   `help\delphi-components.md` explains them.
+- `--ask-delphi=<new folder>` converts nothing: it writes `AskDelphi.dpr`, a program for the Delphi that has the
+  project's libraries. Run there, it writes what the units without a source declare to `interfaces`, a folder for
+  `--lib`.
 - `--rules=file.json` lays rules over those of `bin\data\migrate\vcl.json`, in
   the same format, for all your projects.
 - `--codepage=949` reads texts that are not Unicode; the default is this PC's.

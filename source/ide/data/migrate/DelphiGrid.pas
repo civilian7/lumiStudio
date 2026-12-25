@@ -35,6 +35,8 @@ type
   TSelectCellEvent = procedure(Sender: TObject; ACol, ARow: Integer; var CanSelect: Boolean) of object;
   TGetEditEvent = procedure(Sender: TObject; ACol, ARow: Integer; var Value: string) of object;
   TSetEditEvent = procedure(Sender: TObject; ACol, ARow: Integer; const Value: string) of object;
+  { Delphi's name, for a handler's type: rows and columns are not moved through it here }
+  TMovedEvent = procedure(Sender: TObject; FromIndex, ToIndex: Integer) of object;
 
   { a grid without texts of its own: OnDrawCell draws }
   TDrawGrid = class(TGrid)
@@ -51,7 +53,10 @@ type
     FOnSelectCell: TSelectCellEvent;
     FOnGetEditText: TGetEditEvent;
     FOnSetEditText: TSetEditEvent;
+    FOnTopLeftChanged: TNotifyEvent;
     function HeaderRows: Integer;
+    function DrawCellIsOverridden: Boolean;
+    procedure HookDrawing;
     function MaySelect(ACol, ARow: Integer): Boolean;
     function GetCanvas: TCanvas;
     function GetCol: Integer;
@@ -92,6 +97,12 @@ type
   protected
     function TextOf(ACol, ARow: Integer): string; virtual;
     procedure DoSelectionChanged; override;
+    procedure TopRowChanged; override;
+    { Delphi's, for a grid of the project's own that overrides them. Each asks its event }
+    function SelectCell(ACol, ARow: Integer): Boolean; virtual;
+    procedure DrawCell(ACol, ARow: Integer; ARect: TRect; AState: TGridDrawState); virtual;
+    { after the top row changed: the left column's change is not told }
+    procedure TopLeftChanged; virtual;
   public
     constructor Create(AOwner: TComponent); override;
     destructor Destroy; override;
@@ -128,6 +139,7 @@ type
     property OnSelectCell: TSelectCellEvent read FOnSelectCell write FOnSelectCell;
     property OnGetEditText: TGetEditEvent read FOnGetEditText write FOnGetEditText;
     property OnSetEditText: TSetEditEvent read FOnSetEditText write FOnSetEditText;
+    property OnTopLeftChanged: TNotifyEvent read FOnTopLeftChanged write FOnTopLeftChanged;
   end;
 
   TStringGrid = class(TDrawGrid)
@@ -192,6 +204,7 @@ begin
   FixedCols := 1;
   FFixedRows := 1;
   AllowRowMove := False;
+  HookDrawing;
   inherited OnEdit := AskText;
   inherited OnEditCommitted := TellText;
   FGridLineWidth := 1;
@@ -218,8 +231,7 @@ begin
   Result := True;
   if (csLoading in ComponentState) or ((ACol = Col) and (ARow = Row)) or (ACol < 0) or (ACol >= Columns.Count) or (ARow < HeaderRows) or (ARow >= RowCount) then
     Exit;
-  if Assigned(FOnSelectCell) then
-    FOnSelectCell(Self, ACol, ARow, Result);
+  Result := SelectCell(ACol, ARow);
   if Result then
   begin
     FLastCol := ACol;
@@ -522,18 +534,58 @@ end;
 procedure TDrawGrid.SetOnDrawCell(AValue: TDrawCellEvent);
 begin
   FOnDrawCell := AValue;
-  { asked for each cell only when someone draws }
-  if Assigned(AValue) then
+  HookDrawing;
+  Invalidate;
+end;
+
+{ a grid of the project's own that draws in DrawCell has no handler }
+function TDrawGrid.DrawCellIsOverridden: Boolean;
+type
+  TDrawCellMethod = procedure(ACol, ARow: Integer; ARect: TRect; AState: TGridDrawState) of object;
+begin
+  var Drawing: TDrawCellMethod := DrawCell;
+  Result := TMethod(Drawing).Code <> @TDrawGrid.DrawCell;
+end;
+
+{ asked for each cell only when someone draws }
+procedure TDrawGrid.HookDrawing;
+begin
+  if Assigned(FOnDrawCell) or DrawCellIsOverridden then
     inherited OnDrawCell := DrawTheCell
   else
     inherited OnDrawCell := nil;
-  Invalidate;
+end;
+
+function TDrawGrid.SelectCell(ACol, ARow: Integer): Boolean;
+begin
+  Result := True;
+  if Assigned(FOnSelectCell) then
+    FOnSelectCell(Self, ACol, ARow, Result);
+end;
+
+procedure TDrawGrid.DrawCell(ACol, ARow: Integer; ARect: TRect; AState: TGridDrawState);
+begin
+  if Assigned(FOnDrawCell) then
+    FOnDrawCell(Self, ACol, ARow, ARect, AState);
+end;
+
+procedure TDrawGrid.TopLeftChanged;
+begin
+  if Assigned(FOnTopLeftChanged) then
+    FOnTopLeftChanged(Self);
+end;
+
+procedure TDrawGrid.TopRowChanged;
+begin
+  inherited;
+  if not (csLoading in ComponentState) then
+    TopLeftChanged;
 end;
 
 { Delphi's handlers draw on the grid's Canvas: here on a picture of the cell, which goes to the window }
 procedure TDrawGrid.DrawTheCell(Sender: TObject; AD2D: TD2DCanvas; ACol, ARow: Integer; ARect: TRect; var AHandled: Boolean);
 begin
-  if ARect.IsEmpty or not Assigned(FOnDrawCell) then
+  if ARect.IsEmpty then
     Exit;
   var State: TGridDrawState := [];
   for var I := 0 to SelectedRangeCount - 1 do
@@ -562,7 +614,7 @@ begin
     Target.FillRect(Place);
     if FDefaultDrawing then
       Target.TextRect(Place, 2, 2, TextOf(ACol, FDrawnRow));
-    FOnDrawCell(Self, ACol, FDrawnRow, Place, State);
+    DrawCell(ACol, FDrawnRow, Place, State);
     AD2D.DrawBitmap(FDrawn, ARect);
   finally
     FDrawnRow := -1;
@@ -593,8 +645,8 @@ begin
   if FIsReturning or (csLoading in ComponentState) or ((inherited Col = FLastCol) and (inherited Row = FLastRow)) then
     Exit;
   var MaySelect := True;
-  if Assigned(FOnSelectCell) and (inherited Row < inherited RowCount) then
-    FOnSelectCell(Self, inherited Col, inherited Row + HeaderRows, MaySelect);
+  if inherited Row < inherited RowCount then
+    MaySelect := SelectCell(inherited Col, inherited Row + HeaderRows);
   if not MaySelect and (FLastCol >= 0) then
   begin
     FIsReturning := True;

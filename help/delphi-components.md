@@ -146,7 +146,28 @@ write anew, or to replace by a class of lumi in the table, is yours to decide.
 
 ## Libraries without a source
 
-The `.dcu` and `.bpl` files of a library are Delphi's own and cannot be used here. For its components there are two ways:
+The `.dcu` and `.bpl` files of a library are Delphi's own and cannot be linked here. They still know what the library
+declares, and the Delphi that has the library installed can write it down:
+
+1. `lumi migrate C:\Orders --ask-delphi=C:\Orders-ask` looks for the units your project uses without a source, and
+   writes a small Delphi program, `AskDelphi.dpr`.
+2. Open it in that Delphi (XE2 or later) and run it. If Delphi does not find a unit, take its line out of the program.
+   The folder `interfaces` then has a unit for each unit of the library, with its classes, properties, events, methods
+   and types.
+3. Give that folder to `--lib`: `lumi migrate C:\Orders --adapters --lib=C:\Orders-ask\interfaces --out=C:\Orders-lumi`.
+
+You get stand-ins, as for a library whose code does not compile here: the real names, types and ancestors, with nothing
+behind them. Properties begin with the library's default values. Three things cannot be asked for: functions outside of
+classes, constants, and the default values of parameters. Add those your application uses to the units in `interfaces`,
+before you convert. The methods of an interface are only there if the library was compiled to keep them.
+
+`--ask-delphi` needs no other option. With `--lib` it leaves out the units whose sources are in those folders.
+
+Calculations, encryption or communication can stay in the library's own code: put them into a DLL written with Delphi,
+with plain numbers and texts as parameters, and call that. It takes a 64-bit version of the library, and a licence that
+lets you do so.
+
+Without that Delphi there are two ways for the library's components:
 
 - Replace one with a class of lumi: `"to"` in the table, as above.
 - Keep its name with an **adapter**: `"TVendorTextEdit": { "adapter": "TEdit" }`. `lumi migrate` writes the unit

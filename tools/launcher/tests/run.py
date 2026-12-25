@@ -1,4 +1,5 @@
-"""The launcher against a GitHub of its own: a local server that answers like the releases API. Builds nothing:
+"""The launcher against a GitHub of its own: a local server that answers like the releases API, and as a publisher's
+own server with its list of releases (/site/app.json). Builds nothing:
 lumi build tests\\launcher, tests\\app and tool first.   python -I tests\\run.py [test ...]"""
 import base64, contextlib, hashlib, http.server, json, os, pathlib, shutil, subprocess, sys, threading, time, zipfile
 from concurrent.futures import ThreadPoolExecutor
@@ -35,20 +36,31 @@ class Site:
         self.home.mkdir(parents=True)
         self.releases, self.files, self.asked, self.key, self.repository = [], {}, [], '', 'test/repo'
         self.silent, self.slow, self.readonly = '', 0, ''
+        # the publisher's own server: '' none, 'server', or 'both' with GitHub behind it
+        self.source, self.listed, self.list_body, self.list_status, self.cut = '', [], None, 200, False
         site = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
                 site.asked.append(self.path)
+                status = 200
                 if self.path.startswith(f'/repos/{site.repository}/releases?'):
                     body = json.dumps(site.releases).encode()
+                elif self.path == site.LIST:
+                    status = site.list_status
+                    body = json.dumps({'format': 1, 'releases': site.listed}).encode() if site.list_body is None else site.list_body
                 else:
                     body = site.files.get(self.path)
-                self.send_response(200 if body is not None else 404)
+                self.send_response(status if body is not None else 404)
                 self.send_header('Content-Length', str(len(body or b'')))
                 self.end_headers()
                 body = body or b''
-                if site.slow and self.path.endswith('.zip'):
+                if site.cut and self.path.endswith('.zip'):
+                    # the connection ends half way
+                    self.wfile.write(body[:len(body) // 2])
+                    self.wfile.flush()
+                    self.close_connection = True
+                elif site.slow and self.path.endswith('.zip'):
                     with contextlib.suppress(OSError):
                         for at in range(0, len(body), len(body) // 10 + 1):
                             self.wfile.write(body[at:at + len(body) // 10 + 1])
@@ -75,6 +87,31 @@ class Site:
                                     'browser_download_url': f'{self.url}/get/{prefix}{version}/{file}'})
         self.releases.insert(0, entry | more)
 
+    LIST = '/site/app.json'
+
+    def make_key(self):
+        self.key_file = self.home / 'key.txt'
+        self.key = subprocess.run([TOOL, 'keygen', self.key_file], capture_output=True, text=True, check=True).stdout.strip()
+
+    def sign(self, name, data):
+        """what launchertool writes beside an asset of that name"""
+        folder = self.home / f'sign-{os.urandom(4).hex()}'
+        folder.mkdir()
+        (folder / name).write_bytes(data)
+        subprocess.run([TOOL, 'sign', self.key_file, folder / name], check=True)
+        return (folder / (name + '.sig')).read_text('ascii').strip()
+
+    def publish(self, version, data=None, file=None, signature=None, **more):
+        """a release on the publisher's server: the archive beside the list, and its entry there"""
+        name = f'app-{version}.zip'
+        data = package(version) if data is None else data
+        self.files[f'/site/{name}'] = data
+        entry = {'version': version, 'file': file or name, 'size': len(data), 'sha256': hashlib.sha256(data).hexdigest(),
+                 'signature': self.sign(name, data) if signature is None else signature}
+        entry |= more
+        self.listed.append(entry)
+        return entry
+
     def install(self, version, **k):
         path = self.home / 'first.zip'
         path.write_bytes(package(version, **k))
@@ -89,7 +126,9 @@ class Site:
     def start(self, args='', exe=None):
         env = os.environ | {'LAUNCHER_TEST_API': self.url, 'LAUNCHER_TEST_OUT': str(self.home / 'ran-'),
                             'LAUNCHER_TEST_KEY': self.key, 'LAUNCHER_TEST_SILENT': self.silent,
-                            'LAUNCHER_TEST_READONLY': self.readonly, 'LOCALAPPDATA': str(self.home / 'local')}
+                            'LAUNCHER_TEST_READONLY': self.readonly, 'LOCALAPPDATA': str(self.home / 'local'),
+                            'LAUNCHER_TEST_SERVER': self.url + self.LIST if self.source else '',
+                            'LAUNCHER_TEST_SOURCE': self.source}
         return subprocess.Popen(f'"{exe or self.root / "Test.exe"}" {args}', env=env, cwd=self.home)
 
     def run(self, args=''):
@@ -469,12 +508,253 @@ def really_not_writable(s):
         subprocess.run(['icacls', s.root, '/remove:d', who], check=True, capture_output=True)
 
 
+def last(s):
+    return s.log().splitlines()[-1]
+
+
+def zips(s):
+    return [path for path in s.asked if path.endswith('.zip')]
+
+
+def server_updates(s):
+    s.source = 'server'
+    s.make_key()
+    s.install('1.0.0')
+    s.publish('1.0.5')
+    s.publish('1.1.0', notes='## New\n- 한글', published='2026-12-25T01:02:03Z', page='https://x/y')
+    s.publish('2.0.0-beta')
+    s.run()
+    assert not s.asked  # the program asks, not the launcher
+    assert s.run('--launcher-check') == 10, s.log()
+    newest = json.loads((s.root / 'update/newest.json').read_text('utf-8-sig'))
+    assert newest['version'] == '1.1.0' and newest['notes'] == '## New\n- 한글' and newest['page'] == 'https://x/y', newest
+    assert newest['name'] == 'app-1.1.0.zip' and newest['size'] > 1e6 and newest['published'].startswith('2026-12-25'), newest
+    assert s.asked == [s.LIST], s.asked  # GitHub is not asked, and nothing is fetched by a look
+    assert s.run('--launcher-get') == 10, s.log()
+    s.run()
+    assert s.versions() == ['1.0.0', '1.1.0'], (s.ran(), s.log())
+    assert zips(s) == ['/site/app-1.1.0.zip'] and not any('/repos/' in path for path in s.asked), s.asked
+    assert s.run('--launcher-check') == 0
+    # the file's address from the server's root, and in full
+    s.publish('1.2.0', file='/site/app-1.2.0.zip')
+    assert s.run('--launcher-get') == 10, s.log()
+    s.publish('1.3.0', file=f'{s.url}/site/app-1.3.0.zip')
+    assert s.run('--launcher-get') == 10, s.log()
+    s.run()
+    assert s.versions()[-1] == '1.3.0', (s.ran(), s.log())
+
+
+def server_first_download(s):
+    s.source = 'server'
+    s.make_key()
+    s.install('1.0.0')
+    shutil.rmtree(s.root / 'app')
+    s.publish('1.3.0')
+    s.run('hello')
+    assert [r[:2] for r in s.ran()] == [('1.3.0', 'hello')], (s.ran(), s.log())
+
+
+def server_needs_a_key(s):
+    s.source = 'server'
+    s.make_key()
+    s.install('1.0.0')
+    s.publish('1.1.0')
+    s.key = ''  # a launcher that names a server and no key
+    assert s.run('--launcher-check') == 11 and 'PublicKey' in last(s), s.log()
+    assert s.run('--launcher-get') == 11 and 'PublicKey' in last(s), s.log()
+    s.run(); s.run()
+    assert s.versions() == ['1.0.0'] * 2 and not s.asked, (s.ran(), s.asked)  # the program runs; the server is not asked
+
+
+def server_signatures(s):
+    s.source = 'server'
+    s.make_key()
+    s.install('1.0.0')
+    s.publish('1.1.0', signature='')
+    assert s.run('--launcher-get') == 11 and 'not signed' in last(s), s.log()
+    assert not zips(s), s.asked  # what cannot be checked is not fetched
+    older = s.publish('1.2.0')
+    s.publish('1.3.0', signature=older['signature'])  # another asset's signature
+    assert s.run('--launcher-get') == 11 and 'publisher' in last(s), s.log()
+    s.publish('1.4.0', signature='not base64 at all !')
+    assert s.run('--launcher-get') == 11 and 'publisher' in last(s), s.log()
+    s.publish('1.5.0', signature=base64.b64encode(os.urandom(64)).decode())
+    assert s.run('--launcher-get') == 11 and 'publisher' in last(s), s.log()
+    # signed, but with a key that is not the launcher's
+    other = Site(s.home.name + '-other')
+    other.make_key()
+    other.server.shutdown()
+    data = package('1.6.0')
+    s.publish('1.6.0', data, signature=other.sign('app-1.6.0.zip', data))
+    assert s.run('--launcher-get') == 11 and 'publisher' in last(s), s.log()
+    assert not (s.root / 'update/ready').exists() and not (s.root / 'update/download.zip').exists()
+    s.publish('1.7.0')
+    assert s.run('--launcher-get') == 10, s.log()
+
+
+def server_wrong_digest(s):
+    s.source = 'server'
+    s.make_key()
+    s.install('1.0.0')
+    s.publish('1.1.0')
+    data = bytearray(s.files['/site/app-1.1.0.zip']); data[1000] ^= 1; s.files['/site/app-1.1.0.zip'] = bytes(data)
+    assert s.run('--launcher-get') == 11 and 'digest' in last(s), s.log()
+    # the server gives the digest too: a changed file with its own digest has the signature against it
+    s.listed[-1]['sha256'] = hashlib.sha256(data).hexdigest()
+    assert s.run('--launcher-get') == 11 and 'publisher' in last(s), s.log()
+    s.publish('1.2.0', sha256='12ab')
+    assert s.run('--launcher-get') == 11 and 'no digest' in last(s), s.log()
+    s.run()
+    assert s.versions() == ['1.0.0'] and not (s.root / 'update/ready').exists(), (s.ran(), s.log())
+
+
+def server_never_goes_back(s):
+    s.source = 'server'
+    s.make_key()
+    s.install('2.0.0')
+    old = package('1.0.0')
+    signed = s.publish('1.0.0', old)
+    assert s.run('--launcher-check') == 0 and s.run('--launcher-get') == 0, s.log()
+    assert not zips(s), s.asked
+    # the old archive under a new version's name: the signature says the name, and the name the version
+    s.files['/site/app-3.0.0.zip'] = old
+    s.listed.append(signed | {'version': '3.0.0', 'file': 'app-3.0.0.zip'})
+    assert s.run('--launcher-get') == 11 and 'publisher' in last(s), s.log()
+    # under its own name, called a new version
+    s.listed[-1]['file'] = 'app-1.0.0.zip'
+    assert s.run('--launcher-get') == 11 and 'is not app-3.0.0.zip' in last(s), s.log()
+    s.run(); s.run()
+    assert s.versions() == ['2.0.0'] * 2, (s.ran(), s.log())
+
+
+def server_broken_list(s):
+    s.source = 'server'
+    s.make_key()
+    s.install('1.0.0')
+    s.publish('1.1.0')
+    good = json.dumps({'format': 1, 'releases': s.listed})
+    for body in (good[:len(good) // 2], '[]', '<html>404</html>', '', json.dumps({'format': 2, 'releases': s.listed}),
+                 json.dumps({'releases': s.listed}), json.dumps({'format': 1, 'releases': {}}),
+                 json.dumps({'format': 1, 'releases': ['1.1.0']})):
+        s.list_body = body.encode()
+        assert s.run('--launcher-get') == 11 and 'not a list' in last(s), (body[:40], s.log())
+    s.list_body, s.list_status = None, 404
+    assert s.run('--launcher-check') == 11 and 'HTTP 404' in last(s), s.log()
+    s.list_status = 200
+    s.listed.append({'version': '1.2.0'})
+    assert s.run('--launcher-get') == 11 and 'names no file' in last(s), s.log()
+    s.run()
+    assert s.versions() == ['1.0.0'] and not zips(s), (s.ran(), s.asked)
+    del s.listed[-1]
+    assert s.run('--launcher-get') == 10, s.log()
+
+
+def server_too_long(s):
+    s.source = 'server'
+    s.make_key()
+    s.install('1.0.0')
+    s.publish('1.1.0', notes='x' * (1024 * 1024))  # a list over its megabyte
+    assert s.run('--launcher-check') == 11 and 'too long' in last(s), s.log()
+    s.listed.clear()
+    entry = s.publish('1.1.0')
+    entry['size'] -= 1000  # the file is longer than the list says: no more than that is read
+    assert s.run('--launcher-get') == 11 and 'too long' in last(s), s.log()
+    assert not (s.root / 'update/download.zip').exists()
+    entry['size'] += 2000
+    assert s.run('--launcher-get') == 11 and 'another size' in last(s), s.log()
+    for size in (3 * 1024 ** 3, 0, -5, '12', None):
+        entry['size'] = size
+        assert s.run('--launcher-get') == 11 and 'no size' in last(s), (size, s.log())
+    assert not (s.root / 'update/ready').exists() and len(zips(s)) == 2, s.asked
+    entry['size'] = len(s.files['/site/app-1.1.0.zip'])
+    assert s.run('--launcher-get') == 10, s.log()
+
+
+def server_other_host(s):
+    s.source = 'server'
+    s.make_key()
+    s.install('1.0.0')
+    port = s.server.server_port
+    for file, word in ((f'http://localhost:{port}/site/app-1.1.0.zip', 'another server'),  # the same machine by another name
+                       (f'http://127.0.0.1:{port + 1}/site/app-1.1.0.zip', 'another server'),
+                       (f'http://127.0.0.1:{port}@localhost/site/app-1.1.0.zip', 'another server'),
+                       (f'//localhost:{port}/site/app-1.1.0.zip', 'names no file'),
+                       ('ftp://127.0.0.1/app-1.1.0.zip', 'another server'),
+                       ('../site/app-1.1.0.zip', 'names no file'), ('..\\app-1.1.0.zip', 'names no file'),
+                       ('app-1.1.0.zip?x=1', 'names no file')):
+        s.listed.clear()
+        s.publish('1.1.0', file=file)
+        assert s.run('--launcher-get') == 11 and word in last(s), (file, s.log())
+    s.run()
+    assert s.versions() == ['1.0.0'] and not zips(s), (s.ran(), s.asked)
+
+
+def server_cut_off(s):
+    s.source = 'server'
+    s.make_key()
+    s.install('1.0.0')
+    s.publish('1.1.0')
+    s.cut = True
+    assert s.run('--launcher-get') == 11, s.log()
+    assert not (s.root / 'update/ready').exists() and not (s.root / 'update/download.zip').exists()
+    s.run()
+    assert s.versions() == ['1.0.0'], s.ran()
+    s.cut = False
+    assert s.run('--launcher-get') == 10, s.log()
+    s.run()
+    assert s.versions()[-1] == '1.1.0', (s.ran(), s.log())
+
+
+def server_needs_rights(s):
+    s.source = 'server'
+    s.make_key()
+    s.install('1.0.0')
+    s.publish('1.1.0')
+    s.readonly = '1'
+    assert s.app('get') % 100 == 10, s.log()
+    # the launcher with the rights checks the archive against the list again
+    (s.own / 'ready/package.zip').write_bytes(package('1.1.0', names=['app/evil.txt']))
+    s.app('restart')
+    s.wait_for(lambda: len(s.ran()) == 3)
+    assert s.ran()[2][:2] == ('1.1.0', 'again "a b"'), (s.ran(), s.log())
+    assert not (s.root / 'app/evil.txt').exists() and s.app('result') == 1, s.log()
+
+
+def server_then_github(s):
+    s.source = 'both'
+    s.make_key()
+    s.install('1.0.0')
+    data = package('1.1.0')
+    s.publish('1.1.0', data)
+    s.release('1.2.0')  # GitHub has more, but the server answers: it is not asked
+    assert s.run('--launcher-get') == 10, s.log()
+    assert not any('/repos/' in path for path in s.asked), s.asked
+    s.run()
+    assert s.versions() == ['1.1.0'] and s.run('--launcher-check') == 0, (s.ran(), s.log())
+    assert not any('/repos/' in path for path in s.asked), s.asked
+    # the server is away: GitHub, and the same key
+    s.list_status = 500
+    assert s.run('--launcher-get') == 11 and 'not signed' in last(s), s.log()
+    newer = package('1.3.0')
+    s.release('1.3.0', newer, sig=s.sign('app-1.3.0.zip', newer).encode())
+    assert s.run('--launcher-get') == 10, s.log()
+    s.run()
+    assert s.versions()[-1] == '1.3.0', (s.ran(), s.log())
+    s.list_status, s.list_body = 200, b'{'
+    newest = package('1.4.0')
+    s.release('1.4.0', newest, sig=s.sign('app-1.4.0.zip', newest).encode())
+    assert s.run('--launcher-check') == 10, s.log()
+
+
 TESTS = [uninstaller_beside, needs_rights, needs_rights_changed_archive, needs_rights_crash, needs_rights_in_use,
          really_not_writable, updates_at_the_next_start, picks_the_release, never_goes_back, looks_only_now_and_then, offline,
          damaged_download, bad_archives, crash_goes_back, program_in_use, launcher_replaced, stopped_half_way,
          looks_for_the_program, download_from_the_program, other_window_open, restart_into_a_crash,
          restart_from_the_program, update_after_the_program,
-         signatures, first_download, many_at_once]
+         signatures, first_download, many_at_once,
+         server_updates, server_first_download, server_needs_a_key, server_signatures, server_wrong_digest,
+         server_never_goes_back, server_broken_list, server_too_long, server_other_host, server_cut_off,
+         server_needs_rights, server_then_github]
 
 
 # with Silent: the launcher updates on its own

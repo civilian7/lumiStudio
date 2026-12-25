@@ -89,7 +89,11 @@ uses
   Vcl.GridFilterBuilderDlg,
   Vcl.PivotValueDlg,
   Vcl.Shell.ShellCtrls,
-  Vcl.Touch.Keyboard;
+  Vcl.Touch.Keyboard,
+  Vcl.ImgList,
+  Vcl.ButtonTypes,
+  System.Variants,
+  Vcl.Mask;
 {$ENDREGION}
 
 type
@@ -132,6 +136,14 @@ type
     { events, not tests }
     procedure PathClicked(ASender: TObject; AIndex: Integer; AItem: TBreadcrumbItem);
     procedure RefuseCell(ASender: TObject; AItem: TGridPlacementItem; var AText: string; var AAccept: Boolean);
+  private
+    FWheelLog: string;
+    FWheelHandles: Boolean;
+    procedure WheelAsked(Sender: TObject; Shift: TShiftState; WheelDelta: Integer; MousePos: TPoint; var Handled: Boolean);
+    procedure WheelWentDown(Sender: TObject; Shift: TShiftState; MousePos: TPoint; var Handled: Boolean);
+    procedure WheelWentUp(Sender: TObject; Shift: TShiftState; MousePos: TPoint; var Handled: Boolean);
+    procedure DroppedDown(ASender: TObject);
+    procedure ClosedUp(ASender: TObject);
   published
     procedure DataText_KeepsAmpersand;
     procedure Label_AutoSizeFollowsStyle;
@@ -262,6 +274,14 @@ type
     procedure VirtualKeyboard_MaxLengthAndPassword;
     procedure Button_ConfirmNeedsASecondPress;
     procedure Ported_DelphiVirtualsAreCalled;
+    { what the Delphi converter asked for (2026-12-25) }
+    procedure Button_WordWrapBreaksTheCaption;
+    procedure SpeedButton_IconPositionPlacesThePicture;
+    procedure Menu_ItemsHavePictures;
+    procedure Picker_TellsDropDownAndCloseUp;
+    procedure Wheel_DownAndUpComeAfterAnUnhandledWheel;
+    procedure Form_AlphaBlendMakesTheWindowLayered;
+    procedure Ported_DelphiNamesOfTheAncestors;
     procedure Tree_ExpandMenuJoinsTheApplicationsMenu;
     procedure Settings_CategoriesAreFrames;
     { what an application had written for itself (2026-12-25) }
@@ -5018,6 +5038,559 @@ begin
     end;
   finally
     Back.Free;
+  end;
+end;
+
+{ ---- what the Delphi converter asked for ---- }
+
+{ the rows of a button's face that are not all its background: more of them when the caption is on several lines }
+function InkRows(AShot: TBitmap; const AArea: TRect): Integer;
+begin
+  Result := 0;
+  for var Y := AArea.Top to AArea.Bottom - 1 do
+  begin
+    var Background := AShot.Canvas.Pixels[AArea.Left, Y];
+    for var X := AArea.Left + 1 to AArea.Right - 1 do
+      if AShot.Canvas.Pixels[X, Y] <> Background then
+      begin
+        Inc(Result);
+        Break;
+      end;
+  end;
+end;
+
+procedure TControlsTests.Button_WordWrapBreaksTheCaption;
+begin
+  var Picture := TPath.Combine(ExtractFilePath(ParamStr(0)), 'wordwrap.bmp');
+  var Host := TForm.CreateNew(nil);
+  var Shot := TBitmap.Create;
+  try
+    Host.SetBounds(-20000, 0, 400, 300);
+    var Button := TButton.Create(Host);
+    Button.Parent := Host;
+    Button.SetBounds(20, 20, 90, 120);
+    Chk.IsTrue(IsPublishedProp(Button, 'WordWrap'), 'the form file reads it');
+    Chk.IsFalse(Button.WordWrap, 'off by default');
+    { before the caption: a caption on one line widens the button to hold it }
+    Button.WordWrap := True;
+    Button.Caption := 'one two three four five six seven';
+    Host.Show;
+
+    var Rows: array[Boolean] of Integer;
+    for var Wraps := True downto False do
+    begin
+      if Wraps then
+        Chk.AreEqual(90, Button.Width, 'the width stays: the caption goes down');
+      Button.WordWrap := Wraps;
+      Button.Repaint;
+      Application.ProcessMessages;
+      Host.SaveScreenshot(Picture);
+      Shot.LoadFromFile(Picture);
+      var Scale := Shot.Width / Host.ClientWidth;
+      { inside the button's frame }
+      Rows[Wraps] := InkRows(Shot, Rect(Round(28 * Scale), Round(28 * Scale), Round(102 * Scale), Round(132 * Scale)));
+    end;
+    Chk.IsTrue(Rows[False] > 0, 'a caption is drawn');
+    Chk.IsTrue(Rows[True] > Rows[False] * 2, Format('several lines: %d rows against %d', [Rows[True], Rows[False]]));
+  finally
+    Shot.Free;
+    Host.Free;
+    if TFile.Exists(Picture) then
+      TFile.Delete(Picture);
+  end;
+end;
+
+procedure TControlsTests.SpeedButton_IconPositionPlacesThePicture;
+begin
+  var Picture := TPath.Combine(ExtractFilePath(ParamStr(0)), 'iconposition.bmp');
+  var Host := TForm.CreateNew(nil);
+  var Shot := TBitmap.Create;
+  try
+    Host.SetBounds(-20000, 0, 400, 300);
+    var Button := TSpeedButton.Create(Host);
+    Button.Parent := Host;
+    Button.SetBounds(20, 20, 120, 80);
+    Button.Caption := 'Save';
+    Button.Glyph.SetSize(16, 16);
+    Button.Glyph.Canvas.Brush.Color := clRed;
+    Button.Glyph.Canvas.FillRect(Rect(0, 0, 16, 16));
+    Chk.IsTrue(IsPublishedProp(Button, 'IconPosition'), 'the form file reads it');
+    Chk.IsTrue(Button.IconPosition = ipLeft, 'left by default');
+    Host.Show;
+
+    { where the red of the picture is: its middle, in the form's units }
+    var PictureAt := function(APosition: TIconPosition): TPoint
+      begin
+        Button.IconPosition := APosition;
+        Button.Repaint;
+        Application.ProcessMessages;
+        Host.SaveScreenshot(Picture);
+        Shot.LoadFromFile(Picture);
+        var Scale := Shot.Width / Host.ClientWidth;
+        var Found := 0;
+        var SumX: Int64 := 0;
+        var SumY: Int64 := 0;
+        for var Y := Round(20 * Scale) to Round(100 * Scale) - 1 do
+          for var X := Round(20 * Scale) to Round(140 * Scale) - 1 do
+          begin
+            var Pixel := Shot.Canvas.Pixels[X, Y];
+            if (GetRValue(Pixel) > 200) and (GetGValue(Pixel) < 60) and (GetBValue(Pixel) < 60) then
+            begin
+              Inc(Found);
+              Inc(SumX, X);
+              Inc(SumY, Y);
+            end;
+          end;
+        Chk.IsTrue(Found > 0, 'the picture is drawn');
+        if Found = 0 then
+          Exit(Point(0, 0));
+        Result := Point(Round(SumX / Found / Scale), Round(SumY / Found / Scale));
+      end;
+
+    var AtLeft := PictureAt(ipLeft);
+    var AtRight := PictureAt(ipRight);
+    var AtTop := PictureAt(ipTop);
+    Chk.IsTrue(AtRight.X > AtLeft.X + 16, Format('right of the caption: %d against %d', [AtRight.X, AtLeft.X]));
+    Chk.IsTrue(AtTop.Y < AtLeft.Y - 4, Format('above the caption: %d against %d', [AtTop.Y, AtLeft.Y]));
+    Chk.IsTrue(Abs(AtTop.X - 80) <= 3, Format('and in the middle: %d', [AtTop.X]));
+  finally
+    Shot.Free;
+    Host.Free;
+    if TFile.Exists(Picture) then
+      TFile.Delete(Picture);
+  end;
+end;
+
+procedure TControlsTests.Menu_ItemsHavePictures;
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    var Images := TImageList.Create(Host);
+    Images.Items.Add.PathData := 'M2 2h20v20h-20z';
+    var Menu := TPopupMenu.Create(Host);
+    var Item := Menu.Items.Add as Vcl.Bar.TMenuItem;
+    Item.Caption := 'Open';
+    Chk.IsTrue(IsPublishedProp(Item, 'ImageIndex') and IsPublishedProp(Item, 'Bitmap') and IsPublishedProp(Menu, 'Images'), 'the form file reads them');
+    Chk.AreEqual(-1, Item.ImageIndex);
+    Chk.IsFalse(Item.HasPicture, 'none at first');
+
+    Item.ImageIndex := 0;
+    Chk.IsFalse(Item.HasPicture, 'an index without a list is no picture');
+    Menu.Images := Images;
+    Chk.IsTrue(Item.MenuImages = Images, 'the menu''s list is the item''s');
+    Chk.IsTrue(Item.HasPicture, 'the picture of the list');
+    Item.ImageIndex := 7;
+    Chk.IsFalse(Item.HasPicture, 'not past the list''s end');
+
+    { Delphi's Bitmap, when there is no index }
+    Item.Bitmap.SetSize(16, 16);
+    Chk.IsTrue(Item.HasPicture, 'the bitmap');
+    Item.Bitmap := nil;
+    Chk.IsFalse(Item.HasPicture, 'and without it');
+
+    { a sub item asks the same menu }
+    var Sub := Item.Items.Add as Vcl.Bar.TMenuItem;
+    Sub.ImageIndex := 0;
+    Chk.IsTrue(Sub.HasPicture, 'a sub item');
+
+    { the bar's items as well }
+    var Bar := TMenuBar.Create(Host);
+    Bar.Parent := Host;
+    Bar.Images := Images;
+    var Top := Bar.Items.Add as Vcl.Bar.TMenuItem;
+    var Entry := Top.Items.Add as Vcl.Bar.TMenuItem;
+    Entry.ImageIndex := 0;
+    Chk.IsTrue(Entry.HasPicture, 'an item of the menu bar');
+
+    Images.Free;
+    Chk.IsTrue((Menu.Images = nil) and (Bar.Images = nil), 'the freed list is let go');
+    Chk.IsFalse(Sub.HasPicture);
+  finally
+    Host.Free;
+  end;
+end;
+
+procedure TControlsTests.DroppedDown(ASender: TObject);
+begin
+  FWheelLog := FWheelLog + 'drop ';
+end;
+
+procedure TControlsTests.ClosedUp(ASender: TObject);
+begin
+  FWheelLog := FWheelLog + 'close ';
+end;
+
+procedure TControlsTests.Picker_TellsDropDownAndCloseUp;
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    Host.SetBounds(-20000, 0, 400, 300);
+    var Picker := TDateTimePicker.Create(Host);
+    Picker.Parent := Host;
+    Picker.SetBounds(10, 10, 150, 26);
+    Chk.IsTrue(IsPublishedProp(Picker, 'OnCloseUp') and IsPublishedProp(Picker, 'OnDropDown'), 'the form file reads them');
+    Picker.OnDropDown := DroppedDown;
+    Picker.OnCloseUp := ClosedUp;
+    FWheelLog := '';
+    Host.Show;
+    Picker.DroppedDown := True;
+    var WhileOpen := '?';
+    Vcl.Base.Forms.Queue(procedure
+      begin
+        WhileOpen := FWheelLog;
+        Picker.DroppedDown := False;
+      end);
+    for var I := 1 to 20 do
+    begin
+      Application.ProcessMessages;
+      Sleep(5);
+    end;
+    Chk.AreEqual('drop ', WhileOpen, 'OnDropDown when it opens, OnCloseUp not yet');
+    Chk.AreEqual('drop close ', FWheelLog, 'OnCloseUp once, after the calendar is gone');
+    Chk.IsFalse(Picker.DroppedDown);
+  finally
+    Host.Free;
+  end;
+end;
+
+procedure TControlsTests.WheelAsked(Sender: TObject; Shift: TShiftState; WheelDelta: Integer; MousePos: TPoint; var Handled: Boolean);
+begin
+  FWheelLog := FWheelLog + 'wheel ';
+end;
+
+procedure TControlsTests.WheelWentDown(Sender: TObject; Shift: TShiftState; MousePos: TPoint; var Handled: Boolean);
+begin
+  FWheelLog := FWheelLog + 'down ';
+  Handled := FWheelHandles;
+end;
+
+procedure TControlsTests.WheelWentUp(Sender: TObject; Shift: TShiftState; MousePos: TPoint; var Handled: Boolean);
+begin
+  FWheelLog := FWheelLog + 'up ';
+  Handled := FWheelHandles;
+end;
+
+procedure TControlsTests.Wheel_DownAndUpComeAfterAnUnhandledWheel;
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    Host.SetBounds(-20000, 0, 400, 300);
+    var Box := TScrollBox.Create(Host);
+    Box.Parent := Host;
+    Box.SetBounds(0, 0, 200, 100);
+    var Tall := TPanel.Create(Host);
+    Tall.Parent := Box;
+    Tall.SetBounds(0, 0, 100, 1000);
+    Chk.IsTrue(IsPublishedProp(Box, 'OnMouseWheelDown') and IsPublishedProp(Box, 'OnMouseWheelUp'), 'the form file reads them');
+    Box.OnMouseWheel := WheelAsked;
+    Box.OnMouseWheelDown := WheelWentDown;
+    Box.OnMouseWheelUp := WheelWentUp;
+    Host.Show;
+    Application.ProcessMessages;
+    Chk.IsTrue(Box.VertScrollBar.Range >= 1000, 'the box has somewhere to go');
+
+    var Turn := procedure(AControl: TWinControl; ADelta: Integer)
+      begin
+        var Where := AControl.ClientToScreen(Point(10, 10));
+        AControl.Perform(WM_MOUSEWHEEL, WPARAM(MakeLong(0, Word(SmallInt(ADelta)))), LPARAM(MakeLong(Word(Where.X), Word(Where.Y))));
+      end;
+
+    { handled: the box stays }
+    FWheelHandles := True;
+    FWheelLog := '';
+    Turn(Box, -WHEEL_DELTA);
+    Chk.AreEqual('wheel down ', FWheelLog, 'OnMouseWheel first, then the one of its direction, once');
+    Chk.AreEqual(0, Box.VertScrollBar.Position, 'a handled wheel does not scroll');
+
+    { not handled: it scrolls as before }
+    FWheelHandles := False;
+    FWheelLog := '';
+    Turn(Box, -WHEEL_DELTA);
+    Chk.AreEqual('wheel down ', FWheelLog);
+    Chk.IsTrue(Box.ScrollTop > 0, 'an unhandled wheel scrolls');
+    Chk.AreEqual(Box.ScrollTop, Box.VertScrollBar.Position, 'Delphi''s name of the position');
+    Box.VertScrollBar.Range := 3000;
+    Chk.IsTrue(Box.ContentHeight >= 3000, 'a range set is the least the content is');
+
+    FWheelLog := '';
+    Turn(Box, WHEEL_DELTA);
+    Chk.AreEqual('wheel up ', FWheelLog);
+
+    { two notches in one message are two calls }
+    FWheelLog := '';
+    Turn(Box, -2 * WHEEL_DELTA);
+    Chk.AreEqual('wheel down down ', FWheelLog);
+
+    { the grid }
+    var Grid := TGrid.Create(Host);
+    Grid.Parent := Host;
+    Grid.SetBounds(0, 110, 300, 120);
+    Grid.Columns.Add.Width := 100;
+    Grid.RowCount := 200;
+    Chk.IsTrue(IsPublishedProp(Grid, 'OnMouseWheelDown') and IsPublishedProp(Grid, 'OnMouseWheelUp'), 'the grid''s too');
+    Grid.OnMouseWheelDown := WheelWentDown;
+    Grid.OnMouseWheelUp := WheelWentUp;
+    Application.ProcessMessages;
+    var TopBefore := Grid.TopRow;
+    FWheelHandles := True;
+    FWheelLog := '';
+    Turn(Grid, -WHEEL_DELTA);
+    Chk.AreEqual('down ', FWheelLog);
+    Chk.AreEqual(TopBefore, Grid.TopRow, 'a handled wheel does not scroll the grid');
+    FWheelHandles := False;
+    Turn(Grid, -WHEEL_DELTA);
+    Chk.IsTrue(Grid.TopRow > TopBefore, 'an unhandled one does');
+  finally
+    Host.Free;
+  end;
+end;
+
+procedure TControlsTests.Form_AlphaBlendMakesTheWindowLayered;
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    Host.SetBounds(-20000, 0, 400, 300);
+    Chk.IsTrue(IsPublishedProp(Host, 'AlphaBlend') and IsPublishedProp(Host, 'AlphaBlendValue'), 'the form file reads them');
+    Chk.IsFalse(Host.AlphaBlend, 'off by default');
+    Chk.AreEqual(255, Integer(Host.AlphaBlendValue));
+
+    { set before the window is: as a form file does }
+    Host.AlphaBlendValue := 128;
+    Host.AlphaBlend := True;
+    Host.Show;
+    Application.ProcessMessages;
+    Chk.IsTrue(GetWindowLongPtrW(Host.Handle, GWL_EXSTYLE) and WS_EX_LAYERED <> 0, 'a layered window');
+    var Key: COLORREF := 0;
+    var Alpha: Byte := 0;
+    var Flags: DWORD := 0;
+    Chk.IsTrue(GetLayeredWindowAttributes(Host.Handle, @Key, @Alpha, @Flags), 'its attributes are set');
+    Chk.AreEqual(128, Integer(Alpha), 'of the value');
+
+    Host.AlphaBlendValue := 200;
+    GetLayeredWindowAttributes(Host.Handle, @Key, @Alpha, @Flags);
+    Chk.AreEqual(200, Integer(Alpha), 'a value changed while shown');
+
+    Host.AlphaBlend := False;
+    Chk.IsTrue(GetWindowLongPtrW(Host.Handle, GWL_EXSTYLE) and WS_EX_LAYERED = 0, 'and opaque again');
+  finally
+    Host.Free;
+  end;
+end;
+
+type
+  { the classes a converted library makes of the ancestors: Delphi's names, published again and overridden }
+  TPortedPanel = class(TCustomPanel)
+  published
+    property Alignment;
+    property BorderStyle;
+    property DockManager;
+    property FullRepaint;
+    property Locked;
+    property ShowCaption;
+    property VerticalAlignment;
+    property OnAlignInsertBefore;
+    property OnAlignPosition;
+  end;
+
+  TPortedPlainEdit = class(TCustomEdit)
+  published
+    property OEMConvert;
+  end;
+
+  TPortedCombo = class(TCustomComboBox)
+  published
+    property ItemHeight;
+    property OnMeasureItem;
+  end;
+
+  TPortedList = class(TCustomListBox)
+  public
+    Clicks: Integer;
+    procedure ClickCheck; override;
+  published
+    property BorderStyle;
+    property ExtendedSelect;
+    property IntegralHeight;
+    property OnMeasureItem;
+  end;
+
+  TPortedLabel = class(TCustomLabel)
+  published
+    property EllipsisPosition;
+    property GlowSize;
+  end;
+
+  TPortedTabs = class(TCustomTabControl)
+  published
+    property HotTrack;
+    property MultiLine;
+    property OnGetImageIndex;
+    property RaggedRight;
+    property ScrollOpposite;
+    property TabWidth;
+  end;
+
+  TPortedListView = class(TCustomListView)
+  published
+    property BorderStyle;
+    property Checkboxes;
+    property FlatScrollBars;
+    property HideSelection;
+    property HotTrack;
+    property HotTrackStyles;
+    property HoverTime;
+    property IconOptions;
+  end;
+
+  TPortedMask = class(TCustomMaskEdit)
+  public
+    Errors: Integer;
+    procedure ValidateError; override;
+  end;
+
+  TPortedPicker = class(TDateTimePicker)
+  public
+    Refuses: Boolean;
+    Asked: Integer;
+    function MsgSetDateTime(Value: TSystemTime): Boolean; override;
+  end;
+
+  TPortedLinkOwner = class
+  public
+    Link: TChangeLink;
+    Changes: Integer;
+    State: TButtonState;
+    Direction: TGradientDirection;
+    Orientation: TProgressBarOrientation;
+    Drawn: TOwnerDrawState;
+    Atom: TAtom;
+    procedure ImagesChanged(Sender: TObject);
+    procedure CMGotFocus(var AMessage: TCMGotFocus); message CN_CTLCOLOREDIT;
+  end;
+
+procedure TPortedList.ClickCheck;
+begin
+  inherited;
+  Inc(Clicks);
+end;
+
+procedure TPortedMask.ValidateError;
+begin
+  Inc(Errors);
+end;
+
+function TPortedPicker.MsgSetDateTime(Value: TSystemTime): Boolean;
+begin
+  Inc(Asked);
+  Result := not Refuses and inherited MsgSetDateTime(Value);
+end;
+
+procedure TPortedLinkOwner.ImagesChanged(Sender: TObject);
+begin
+  Inc(Changes);
+end;
+
+procedure TPortedLinkOwner.CMGotFocus(var AMessage: TCMGotFocus);
+begin
+end;
+
+procedure TControlsTests.Ported_DelphiNamesOfTheAncestors;
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    var Panel := TPortedPanel.Create(Host);
+    Panel.Parent := Host;
+    Panel.Alignment := taRightJustify;
+    Chk.IsTrue(Panel.CaptionAlignment = taRightJustify, 'Alignment is the caption''s');
+    Panel.VerticalAlignment := taAlignBottom;
+    Chk.IsTrue(Panel.VerticalAlignment = taAlignBottom, 'VerticalAlignment is kept');
+    Panel.ShowCaption := False;
+    Panel.BorderStyle := bsSingle;
+    Chk.IsTrue(Panel.Border.Visible, 'BorderStyle is the border');
+    Panel.BorderStyle := bsNone;
+    Chk.IsFalse(Panel.Border.Visible);
+    Panel.FullRepaint := False;
+    Panel.Locked := True;
+    Chk.IsTrue(Panel.Locked and not Panel.FullRepaint and (Panel.DockManager = nil), 'the rest keep their values');
+
+    var Edit := TPortedPlainEdit.Create(Host);
+    Edit.OEMConvert := True;
+    Chk.IsTrue(Edit.OEMConvert);
+
+    var Combo := TPortedCombo.Create(Host);
+    Combo.ItemHeight := 30;
+    Chk.AreEqual(30, Combo.DropDownItemHeight, 'ItemHeight is the list''s row');
+
+    var List := TPortedList.Create(Host);
+    Chk.IsTrue(List.ExtendedSelect and not List.IntegralHeight);
+    List.BorderStyle := bsNone;
+    Chk.IsFalse(List.Border.Visible);
+
+    var Caption := TPortedLabel.Create(Host);
+    Caption.EllipsisPosition := epPathEllipsis;
+    Chk.IsTrue(Caption.Ellipsis = lePath, 'EllipsisPosition is Ellipsis');
+    Caption.EllipsisPosition := epNone;
+    Chk.IsTrue((Caption.Ellipsis = TLabelEllipsis.leNone) and (Caption.EllipsisPosition = epNone));
+    Caption.GlowSize := 3;
+
+    var Tabs := TPortedTabs.Create(Host);
+    Tabs.Parent := Host;
+    Tabs.TabWidth := 120;
+    Tabs.MultiLine := True;
+    Chk.IsTrue((Tabs.TabWidth = 120) and Tabs.MultiLine);
+
+    var View := TPortedListView.Create(Host);
+    View.Checkboxes := True;
+    Chk.IsTrue(View.ShowCheckBoxes, 'Checkboxes is ShowCheckBoxes');
+    View.HotTrackStyles := [htHandPoint];
+    View.IconOptions.Arrangement := iaLeft;
+    Chk.IsTrue(View.HideSelection and (View.HoverTime = -1) and (View.IconOptions.Arrangement = iaLeft));
+
+    { the virtual methods }
+    var Mask := TPortedMask.Create(Host);
+    Mask.Parent := Host;
+    Mask.EditMask := '000-000;1;_';
+    Mask.Text := '12';
+    Mask.ValidateEdit;
+    Chk.AreEqual(1, Mask.Errors, 'ValidateError is asked instead of the warning');
+
+    var Picker := TPortedPicker.Create(Host);
+    Picker.Parent := Host;
+    Picker.DateTime := EncodeDate(2026, 1, 2);
+    Chk.IsTrue(Picker.Asked > 0, 'MsgSetDateTime is asked');
+    Picker.Refuses := True;
+    Picker.DateTime := EncodeDate(2030, 5, 6);
+    Chk.IsTrue(Trunc(Picker.DateTime) = Trunc(EncodeDate(2026, 1, 2)), 'and may refuse');
+
+    { names }
+    var Owner := TPortedLinkOwner.Create;
+    var Images := TImageList.Create(nil);
+    try
+      Owner.Link := TChangeLink.Create;
+      Owner.Link.OnChange := Owner.ImagesChanged;
+      Images.RegisterChanges(Owner.Link);
+      Images.Items.Add.PathData := 'M2 2h20v20h-20z';
+      Chk.IsTrue(Owner.Changes > 0, 'a change link hears of the list''s changes');
+      Owner.Link.Free;
+      var Heard := Owner.Changes;
+      Images.Items.Add.PathData := 'M2 2h20v20h-20z';
+      Chk.AreEqual(Heard, Owner.Changes, 'and not after it is freed');
+      Owner.State := bsExclusive;
+      Owner.Direction := gdVertical;
+      Owner.Orientation := pbVertical;
+      Owner.Drawn := [odSelected, odFocused];
+    finally
+      Images.Free;
+      Owner.Free;
+    end;
+
+    Chk.IsTrue((Screen.DesktopWidth > 0) and (Screen.DesktopHeight > 0), 'the desktop''s size');
+    Chk.AreEqual(Screen.DesktopRect.Width, Screen.DesktopWidth);
+    var Value: Variant;
+    VarCopy(Value, 5);
+    Chk.IsTrue(Value = 5);
+  finally
+    Host.Free;
   end;
 end;
 

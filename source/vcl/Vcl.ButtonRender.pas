@@ -19,11 +19,13 @@ uses
 
 /// <summary>버튼 콘텐츠를 ARect 안에 Display/IconPosition 규칙으로 배치·렌더합니다.
 ///   AIconSize/AGap/APad 는 호출부가 DPI 스케일해 전달한 픽셀값입니다.</summary>
+/// <remarks>AWordWrap 이 True 면 캡션이 글자 자리의 폭을 넘을 때 줄을 바꿉니다(델파이 <c>TButton.WordWrap</c>). 설명이 붙는 표시(bdIconTextDesc)에는 쓰이지 않습니다.</remarks>
 procedure DrawButtonContent(AD2D: TD2DCanvas; const ARect: TRect;
   ADisplay: TButtonDisplay; AIconPos: TIconPosition;
   const AIconName, ACaption, ADescription: string;
   AIconSize, AGap: Integer; const APad: TRect; AFg, ADescFg: TColor;
-  const AFontName: string; AFontSize: Integer; AIcon: TSvgIcon = nil; ABold: Boolean = False);
+  const AFontName: string; AFontSize: Integer; AIcon: TSvgIcon = nil; ABold: Boolean = False;
+  AWordWrap: Boolean = False);
 
 /// <summary>
 ///   <see cref="DrawButtonContent"/> 가 잘리지 않고 그리는 데 필요한 <b>최소 폭</b>을 잽니다.
@@ -292,7 +294,8 @@ procedure DrawButtonContent(AD2D: TD2DCanvas; const ARect: TRect;
   ADisplay: TButtonDisplay; AIconPos: TIconPosition;
   const AIconName, ACaption, ADescription: string;
   AIconSize, AGap: Integer; const APad: TRect; AFg, ADescFg: TColor;
-  const AFontName: string; AFontSize: Integer; AIcon: TSvgIcon = nil; ABold: Boolean = False);
+  const AFontName: string; AFontSize: Integer; AIcon: TSvgIcon = nil; ABold: Boolean = False;
+  AWordWrap: Boolean = False);
 begin
   var LInner := Rect(ARect.Left + APad.Left, ARect.Top + APad.Top,
     ARect.Right - APad.Right, ARect.Bottom - APad.Bottom);
@@ -363,6 +366,13 @@ begin
   if AIconPos = ipTop then
   begin
     var LTextH := AD2D.TextHeight('Ag');
+    { 줄바꿈: 글자 자리는 안쪽 폭에서 잰 높이(아이콘 아래 남는 높이까지) }
+    if AWordWrap and LHasText then
+    begin
+      var LWrapH := AD2D.TextHeightForWidth(ACaption, LInner.Width - 8);
+      var LRoom := LInner.Height - IfThen(LIcon <> nil, AIconSize + AGap, 0);
+      LTextH := Max(LTextH, Min(LWrapH, LRoom));
+    end;
     var LTotalH := IfThen(LIcon <> nil, AIconSize, 0) + IfThen(LHasText, AGap + LTextH, 0);
     var LTop := LInner.Top + (LInner.Height - LTotalH) div 2;
 
@@ -375,7 +385,8 @@ begin
 
     if LHasText then
     begin
-      AD2D.DrawTextRect(Rect(LInner.Left, LTop, LInner.Right, LTop + LTextH), ACaption, taCenter, AFg);
+      AD2D.DrawTextRect(Rect(LInner.Left, LTop, LInner.Right, LTop + LTextH), ACaption, taCenter, AFg, 1.0, 4,
+        not AWordWrap);
     end;
 
     Exit;
@@ -388,12 +399,19 @@ begin
     치우쳐 보인다' 고 지적한 그것이다. 중앙 정렬은 렌더러 스스로 계산하므로 어긋날 수 없다. }
   if not LHasIcon and LHasText then
   begin
-    AD2D.DrawTextRect(LInner, ACaption, taCenter, AFg);
+    AD2D.DrawTextRect(LInner, ACaption, taCenter, AFg, 1.0, 4, not AWordWrap);
     Exit;
   end;
 
   { ipLeft / ipRight — 수평 그룹 중앙 }
   var LIconExtent := IfThen(LIcon <> nil, AIconSize + IfThen(LHasText, AGap, 0), 0);
+
+  { 줄바꿈: 글자는 아이콘 옆에 남는 폭까지만 차지하고, 넘치면 그 폭 안에서 줄을 바꾼다 }
+  if AWordWrap and LHasText then
+  begin
+    LTextW := Min(LTextW, Max(0, LInner.Width - LIconExtent));
+  end;
+
   var LGroupW := LIconExtent + LTextW;
   var LStartX := LInner.Left + (LInner.Width - LGroupW) div 2;
   if LStartX < LInner.Left then
@@ -414,7 +432,7 @@ begin
     if LHasText then
     begin
       AD2D.DrawTextRect(Rect(LStartX, LInner.Top, LStartX + LTextW + TEXT_RECT_PAD * 2, LInner.Bottom),
-        ACaption, taLeftJustify, AFg);
+        ACaption, taLeftJustify, AFg, 1.0, 4, not AWordWrap);
     end;
 
     if LIcon <> nil then
@@ -433,8 +451,10 @@ begin
 
     if LHasText then
     begin
-      AD2D.DrawTextRect(Rect(LX, LInner.Top, LInner.Right + TEXT_RECT_PAD * 2, LInner.Bottom),
-        ACaption, taLeftJustify, AFg);
+      { 줄바꿈이면 오른쪽 끝을 안쪽에 둔다 — 넓힌 사각에서는 버튼 밖에서 줄이 바뀐다 }
+      AD2D.DrawTextRect(Rect(LX, LInner.Top, if AWordWrap then Min(LInner.Right + TEXT_RECT_PAD, LX + LTextW + TEXT_RECT_PAD * 2)
+        else LInner.Right + TEXT_RECT_PAD * 2, LInner.Bottom),
+        ACaption, taLeftJustify, AFg, 1.0, 4, not AWordWrap);
     end;
   end;
 end;

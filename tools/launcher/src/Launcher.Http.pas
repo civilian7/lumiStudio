@@ -56,6 +56,9 @@ const
   QueryContentLength = 5;
   QueryNumber = $20000000;
   QueryNumber64 = $08000000;
+  { WINHTTP_OPTION_REDIRECT_POLICY, WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP }
+  OptionRedirectPolicy = 88;
+  RedirectNeverToHttp = 1;
 
 function WinHttpOpen(AAgent: PWideChar; AAccess: DWORD; AProxy, ABypass: PWideChar; AFlags: DWORD): HINTERNET; stdcall;
   external WinHttpDll;
@@ -73,6 +76,8 @@ function WinHttpReadData(ARequest: HINTERNET; ABuffer: Pointer; AToRead: DWORD; 
 function WinHttpSetTimeouts(AHandle: HINTERNET; AResolve, AConnect, ASend, AReceive: Integer): BOOL; stdcall;
   external WinHttpDll;
 function WinHttpCrackUrl(AUrl: PWideChar; ALength, AFlags: DWORD; var AComponents: TUrlComponents): BOOL; stdcall;
+  external WinHttpDll;
+function WinHttpSetOption(AHandle: HINTERNET; AOption: DWORD; ABuffer: Pointer; ALength: DWORD): BOOL; stdcall;
   external WinHttpDll;
 function WinHttpCloseHandle(AHandle: HINTERNET): BOOL; stdcall; external WinHttpDll;
 
@@ -106,10 +111,13 @@ begin
     WinHttpSetTimeouts(Session, 10000, 10000, 15000, 30000);
     Connection := WinHttpConnect(Session, PChar(Host), Parts.Port, 0);
     Check(Connection <> nil, 'connection');
-    { redirects are followed; from https to http they are refused (WinHTTP's default) }
     Request := WinHttpOpenRequest(Connection, 'GET', Parts.UrlPath, nil, nil, nil,
       if Parts.SchemeKind = SchemeHttps then FlagSecure else 0);
     Check(Request <> nil, 'request');
+    { redirects are followed; from https to http they are refused. That is WinHTTP's default, and said here so that
+      it stays so }
+    var Policy: DWORD := RedirectNeverToHttp;
+    Check(WinHttpSetOption(Request, OptionRedirectPolicy, @Policy, SizeOf(Policy)), 'redirect policy');
     Check(WinHttpSendRequest(Request, nil, 0, nil, 0, 0, 0), 'send');
     Check(WinHttpReceiveResponse(Request, nil), 'answer');
 

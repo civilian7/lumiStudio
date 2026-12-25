@@ -106,6 +106,7 @@ type
     { the names of the platform's enumerations }
     FTaken: TStringList;
     function Find(const AClass: string): TCounterpart;
+    function IsOfPalette(const AClass: string): Boolean;
     { a class of the platform has the property, its own or its ancestors' }
     function PropertyIn(const AClass, AName: string): Boolean;
     function ClassRule(const AClass: string): string;
@@ -979,6 +980,17 @@ begin
   end;
 end;
 
+{ a component of Delphi's palette }
+function TMigrateRules.IsOfPalette(const AClass: string): Boolean;
+begin
+  var Palette := FRules.O['palette'];
+  for var I := 0 to Palette.Count - 1 do
+    for var J := 0 to Palette.A[Palette.Names[I]].Count - 1 do
+      if SameText(Palette.A[Palette.Names[I]].S[J], AClass) then
+        Exit(True);
+  Result := False;
+end;
+
 function TMigrateRules.Find(const AClass: string): TCounterpart;
 begin
   Result := Default(TCounterpart);
@@ -1021,7 +1033,10 @@ begin
     end;
     var Name: string;
     var Schema := SchemaOf(Current, Name);
-    if Assigned(Schema) and Schema.B['component'] then
+    { a library's class that has the name of one here is not that one (TeeChart's TChart), unless it only adds to it. One of
+      Delphi's own names, declared again in some unit, is meant there alone }
+    var IsOther := (Declared <> '') and (Key = '') and not IsOfPalette(Current) and not SameText(Declared, Current) and not Declared.EndsWith('.' + Current, True);
+    if Assigned(Schema) and Schema.B['component'] and not IsOther then
     begin
       Result.Schema := Schema;
       { a class of the project keeps its name: its unit declares it }

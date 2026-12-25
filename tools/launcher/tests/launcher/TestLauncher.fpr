@@ -1,6 +1,7 @@
 program TestLauncher;
 
-{ the launcher under test: LAUNCHER_TEST takes the address of GitHub's API from the environment (tests\run.py) }
+{ the launcher under test: LAUNCHER_TEST takes the address of GitHub's API from the environment (tests\run.py), and
+  the server's list when the test has one. LAUNCHER_TEST_SOURCE says which of the two it has: 'server' or 'both' }
 
 {$APPTYPE GUI}
 
@@ -12,7 +13,9 @@ begin
   var Settings: TLauncherSettings;
   Settings.Title := 'Launcher test';
   Settings.ExeName := 'App.exe';
-  Settings.Repository := 'test/repo';
+  Settings.Server := GetEnvironmentVariable('LAUNCHER_TEST_SERVER');
+  if GetEnvironmentVariable('LAUNCHER_TEST_SOURCE') <> 'server' then
+    Settings.Repository := 'test/repo';
   Settings.TagPrefix := 'app-v';
   Settings.AssetPrefix := 'app';
   Settings.PublicKey := GetEnvironmentVariable('LAUNCHER_TEST_KEY');
