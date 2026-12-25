@@ -1,0 +1,363 @@
+program NetBench;
+
+{ Baseline numbers of the network layer on loopback, to be measured again after the rewrite:
+    http   requests per second and latency on keep-alive connections
+    memory the process's private bytes for 1,000 open connections
+    ws     WebSocket echo messages per second
+    tls    TLS handshakes per second (one HTTPS request per connection)
+  Each measure takes about five seconds (tls two). Leave two minutes between runs: the closed connections of tls
+  hold their loopback ports that long. The load comes from raw sockets in this same process, so the numbers
+  include the cost of the load itself - docs\design\net-rewrite\baseline.md.
+
+  NetBench [http] [memory] [ws] [tls]     (nothing = all) }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  System.SysUtils,
+  System.Classes,
+  System.Math,
+  System.Diagnostics,
+  System.Generics.Collections,
+  System.Generics.Defaults,
+  ConfRawSocket,
+  BenchAdapter;
+{$ENDREGION}
+
+const
+  MeasureMs = 5000;
+  { every handshake leaves a closed connection that holds a loopback port for two minutes (TIME_WAIT): measured for
+    a shorter time, and runs are to be two minutes apart, or the ports run out }
+  TlsMeasureMs = 2000;
+  HttpClients = 16;
+  WsClients = 8;
+  TlsClients = 4;
+  ServerIoThreads = 4;
+  HeldConnections = 1000;
+  CRLF = #13#10;
+
+type
+  TMemoryCounters = record
+    Size: Cardinal;
+    PageFaultCount: Cardinal;
+    PeakWorkingSetSize: NativeUInt;
+    WorkingSetSize: NativeUInt;
+    QuotaPeakPagedPoolUsage: NativeUInt;
+    QuotaPagedPoolUsage: NativeUInt;
+    QuotaPeakNonPagedPoolUsage: NativeUInt;
+    QuotaNonPagedPoolUsage: NativeUInt;
+    PagefileUsage: NativeUInt;
+    PeakPagefileUsage: NativeUInt;
+    PrivateUsage: NativeUInt;
+  end;
+
+function K32GetProcessMemoryInfo(AProcess: NativeUInt; var ACounters: TMemoryCounters; ASize: Cardinal): LongBool;
+  stdcall; external 'kernel32.dll' name 'K32GetProcessMemoryInfo';
+function GetCurrentProcess: NativeUInt; stdcall; external 'kernel32.dll' name 'GetCurrentProcess';
+
+function PrivateBytes: Int64;
+var
+  Counters: TMemoryCounters;
+begin
+  Counters := Default(TMemoryCounters);
+  Counters.Size := SizeOf(Counters);
+  if K32GetProcessMemoryInfo(GetCurrentProcess, Counters, SizeOf(Counters)) then
+    Result := Counters.PrivateUsage
+  else
+    Result := 0;
+end;
+
+type
+  /// <summary>부하 스레드 하나. 시한까지 ARound 를 되풀이해 부르고 횟수와 한 번에 걸린 시간을 모은다.</summary>
+  TRound = reference to function(AWorker: Integer): Boolean;
+
+  TLoadWorker = class(TThread)
+  strict private
+    FIndex: Integer;
+    FRound: TRound;
+    FPrepare: TProc<Integer>;
+    FDeadline: TStopwatch;
+    FMeasureMs: Integer;
+  protected
+    procedure Execute; override;
+  public
+    Count: Integer;
+    Failures: Integer;
+    Micros: TList<Integer>;
+    constructor Create(AIndex, AMeasureMs: Integer; const APrepare: TProc<Integer>; const ARound: TRound);
+    destructor Destroy; override;
+  end;
+
+constructor TLoadWorker.Create(AIndex, AMeasureMs: Integer; const APrepare: TProc<Integer>; const ARound: TRound);
+begin
+  FIndex := AIndex;
+  FMeasureMs := AMeasureMs;
+  FPrepare := APrepare;
+  FRound := ARound;
+  Micros := TList<Integer>.Create;
+  inherited Create(False);
+end;
+
+destructor TLoadWorker.Destroy;
+begin
+  Micros.Free;
+  inherited;
+end;
+
+procedure TLoadWorker.Execute;
+begin
+  try
+    if Assigned(FPrepare) then
+      FPrepare(FIndex);
+
+    FDeadline := TStopwatch.StartNew;
+    while FDeadline.ElapsedMilliseconds < FMeasureMs do
+    begin
+      var One := TStopwatch.StartNew;
+      if FRound(FIndex) then
+      begin
+        Inc(Count);
+        Micros.Add(Integer(One.ElapsedTicks * 1000000 div TStopwatch.Frequency));
+      end
+      else
+      begin
+        Inc(Failures);
+        if Failures > 50 then
+          Break;
+      end;
+    end;
+  except
+    on E: Exception do
+    begin
+      Inc(Failures);
+      Writeln(ErrOutput, 'worker ', FIndex, ': ', E.ClassName, ': ', E.Message);
+    end;
+  end;
+end;
+
+/// <summary>부하를 돌리고 한 줄로 적는다: 이름, 초당 횟수, p50·p99(마이크로초), 실패 수.</summary>
+procedure RunLoad(const AName: string; AWorkers, AMeasureMs: Integer; const APrepare: TProc<Integer>;
+  const ARound: TRound);
+begin
+  var Workers := TObjectList<TLoadWorker>.Create(True);
+  var All := TList<Integer>.Create;
+  try
+    var Clock := TStopwatch.StartNew;
+    for var I := 0 to AWorkers - 1 do
+      Workers.Add(TLoadWorker.Create(I, AMeasureMs, APrepare, ARound));
+
+    var Total := 0;
+    var Failed := 0;
+    for var Worker in Workers do
+    begin
+      Worker.WaitFor;
+      Inc(Total, Worker.Count);
+      Inc(Failed, Worker.Failures);
+      All.AddRange(Worker.Micros);
+    end;
+    var Seconds := Clock.ElapsedMilliseconds / 1000;
+
+    All.Sort;
+    var P50 := 0;
+    var P99 := 0;
+    if All.Count > 0 then
+    begin
+      P50 := All[All.Count div 2];
+      P99 := All[Min(All.Count - 1, (All.Count * 99) div 100)];
+    end;
+
+    Writeln(Format('%-7s %9.0f /s   p50 %6d us   p99 %6d us   workers %d   done %d   failed %d',
+      [AName, Total / Seconds, P50, P99, AWorkers, Total, Failed]));
+  finally
+    All.Free;
+    Workers.Free;
+  end;
+end;
+
+procedure MeasureHttp;
+var
+  Connections: array of TRawConnection;
+begin
+  var Server := TBenchHttpServer.Create(ServerIoThreads, False, False);
+  try
+    SetLength(Connections, HttpClients);
+    var Port := Server.Port;
+    var Request := 'GET /ping HTTP/1.1' + CRLF + 'Host: 127.0.0.1' + CRLF + CRLF;
+    RunLoad('http', HttpClients, MeasureMs,
+      procedure(AWorker: Integer)
+      begin
+        Connections[AWorker] := TRawConnection.Dial(Port);
+      end,
+      function(AWorker: Integer): Boolean
+      begin
+        Connections[AWorker].SendText(Request);
+        var Response := ReadRawResponse(Connections[AWorker]);
+        Result := Response.Complete and (Response.StatusCode = 200);
+      end);
+
+    for var Connection in Connections do
+      Connection.Free;
+  finally
+    Server.Free;
+  end;
+end;
+
+function HeapUsed: Int64;
+begin
+  Result := GetFPCHeapStatus.CurrHeapUsed;
+end;
+
+procedure MeasureMemory;
+var
+  Connections: array of TRawConnection;
+begin
+  var Server := TBenchHttpServer.Create(ServerIoThreads, False, False);
+  try
+    var Port := Server.Port;
+    var Request := 'GET /ping HTTP/1.1' + CRLF + 'Host: 127.0.0.1' + CRLF + CRLF;
+
+    { one connection first, so that what is created once is not counted as the cost of a connection }
+    var Warm := TRawConnection.Dial(Port);
+    Warm.SendText(Request);
+    ReadRawResponse(Warm);
+    SetLength(Connections, HeldConnections);
+    Sleep(500);
+    var PrivateBefore := PrivateBytes;
+    var HeapBefore := HeapUsed;
+
+    for var I := 0 to High(Connections) do
+    begin
+      Connections[I] := TRawConnection.Dial(Port);
+      Connections[I].SendText(Request);
+      ReadRawResponse(Connections[I]);
+    end;
+
+    Sleep(1000);
+    var Held := Server.ConnectionCount;
+    var PrivateHeld := PrivateBytes;
+    var HeapHeld := HeapUsed;
+
+    for var Connection in Connections do
+      Connection.Free;
+    Sleep(1000);
+    var Left := Server.ConnectionCount;
+    var HeapAfter := HeapUsed;
+
+    { the heap figure counts the load's own objects too: one small object and an empty buffer for a connection }
+    Writeln(Format('memory  heap %7.2f KB per connection   private bytes %7.2f KB per connection   held %d'
+      + '   heap %d -> %d -> %d KB (before, held, closed)   private %d -> %d KB   left open %d',
+      [(HeapHeld - HeapBefore) / 1024 / HeldConnections, (PrivateHeld - PrivateBefore) / 1024 / HeldConnections,
+       Held, HeapBefore div 1024, HeapHeld div 1024, HeapAfter div 1024, PrivateBefore div 1024,
+       PrivateHeld div 1024, Left]));
+
+    Warm.Free;
+  finally
+    Server.Free;
+  end;
+end;
+
+function WsTextFrame(const AText: string): TBytes;
+const
+  Key: array[0..3] of Byte = ($12, $34, $56, $78);
+begin
+  var Data := Latin1Bytes(AText);
+  SetLength(Result, 6 + Length(Data));
+  Result[0] := $81;
+  Result[1] := $80 or Byte(Length(Data));
+  Move(Key[0], Result[2], 4);
+  for var I := 0 to High(Data) do
+    Result[6 + I] := Data[I] xor Key[I mod 4];
+end;
+
+procedure MeasureWs;
+var
+  Connections: array of TRawConnection;
+begin
+  var Server := TBenchWsServer.Create(ServerIoThreads);
+  try
+    SetLength(Connections, WsClients);
+    var Port := Server.Port;
+    var Frame := WsTextFrame(StringOfChar('m', 64));
+    RunLoad('ws', WsClients, MeasureMs,
+      procedure(AWorker: Integer)
+      begin
+        var Connection := TRawConnection.Dial(Port);
+        Connections[AWorker] := Connection;
+        Connection.SendText('GET /echo HTTP/1.1' + CRLF + 'Host: 127.0.0.1' + CRLF + 'Upgrade: websocket' + CRLF
+          + 'Connection: Upgrade' + CRLF + 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' + CRLF
+          + 'Sec-WebSocket-Version: 13' + CRLF + CRLF);
+        var Head := Connection.ReadUntil(CRLF + CRLF);
+        if not Head.StartsWith('HTTP/1.1 101') then
+          raise Exception.Create('no upgrade: ' + Copy(Head, 1, 40));
+      end,
+      function(AWorker: Integer): Boolean
+      begin
+        Connections[AWorker].SendBytes(Frame);
+        { the echo: 2 bytes of header (unmasked, length 64) and the payload }
+        var Echo := Connections[AWorker].ReadBytes(66);
+        Result := (Length(Echo) = 66) and (Echo[0] = $81) and (Echo[1] = 64);
+      end);
+
+    for var Connection in Connections do
+      Connection.Free;
+  finally
+    Server.Free;
+  end;
+end;
+
+procedure MeasureTls;
+var
+  Clients: array of TBenchHttpsClient;
+begin
+  var Server := TBenchHttpServer.Create(ServerIoThreads, True, True);
+  try
+    SetLength(Clients, TlsClients);
+    var Url := Format('https://127.0.0.1:%d/ping', [Server.Port]);
+    RunLoad('tls', TlsClients, TlsMeasureMs,
+      procedure(AWorker: Integer)
+      begin
+        Clients[AWorker] := TBenchHttpsClient.Create;
+      end,
+      function(AWorker: Integer): Boolean
+      begin
+        Result := Clients[AWorker].Get(Url) = 200;
+      end);
+
+    for var Client in Clients do
+      Client.Free;
+  finally
+    Server.Free;
+  end;
+end;
+
+function Wanted(const AName: string): Boolean;
+begin
+  if ParamCount = 0 then
+    Exit(True);
+
+  Result := False;
+  for var I := 1 to ParamCount do
+    if SameText(ParamStr(I), AName) then
+      Exit(True);
+end;
+
+begin
+  try
+    { memory first: the heap is still as the start left it }
+    if Wanted('memory') then
+      MeasureMemory;
+    if Wanted('http') then
+      MeasureHttp;
+    if Wanted('ws') then
+      MeasureWs;
+    if Wanted('tls') then
+      MeasureTls;
+  except
+    on E: Exception do
+    begin
+      Writeln(ErrOutput, E.ClassName, ': ', E.Message);
+      ExitCode := 1;
+    end;
+  end;
+end.
