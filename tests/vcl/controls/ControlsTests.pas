@@ -10,6 +10,7 @@ uses
   System.UITypes,
   System.TypInfo,
   System.Math,
+  System.Log,
   System.IOUtils,
   System.Lang,
   Winapi.Windows,
@@ -34,6 +35,9 @@ uses
   Vcl.Panel,
   Vcl.Divider,
   Vcl.Grid,
+  Vcl.LogViewer,
+  Vcl.Splitter,
+  Vcl.CheckGroup,
   Vcl.GridStyleRules,
   Vcl.Labels,
   Vcl.Edit,
@@ -92,6 +96,8 @@ type
 
   TControlsTests = class(TTestCase)
   private
+    procedure FilterChangedCounted(ASender: TObject);
+  private
     FRuns: Integer;
     FDialog: TForm;
     FKey: Word;
@@ -129,6 +135,12 @@ type
     procedure DatePicker_DisabledLooksIt;
     { an empty box showed the selected row's color through, and its pale border was lost in it (2026-12-23) }
     procedure Grid_EmptyBoxShowsOnTheSelectedRow;
+    procedure Grid_CellHintInsideTheFormIsTakenAway;
+    procedure LogViewer_FindGoesDownTheScreen;
+    procedure LogViewer_MessageStartsAfterAnEmptyTag;
+    procedure LogViewer_HeaderFiltersByLevelAndTag;
+    procedure Splitter_CursorFollowsItsSide;
+    procedure Grid_FooterShowsTheApplicationsText;
     procedure SegmentItems_AreForTheFormFile;
     procedure Bitmap_ReadsAScreenShotsMasks;
     procedure HolidayColor_RedUnlessSet;
@@ -1691,6 +1703,289 @@ begin
       Chk.AreEqual(ColorToString(BackgroundOf(Host, Edit)), ColorToString(BackgroundOf(Host, Picker)),
         if IsOn then 'enabled' else 'disabled');
     end;
+  finally
+    Host.Free;
+  end;
+end;
+
+{ Find next goes down the screen and marks the line it found, also with the newest line on top: the found line
+  was kept by its place in the list and drawn by its place on the screen, so another line was marked and "next"
+  went up. The tag and the detail are searched when asked. }
+procedure TControlsTests.LogViewer_FindGoesDownTheScreen;
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    Host.SetBounds(0, 0, 480, 260);
+    var Viewer := TLogViewer.Create(Host);
+    Viewer.Parent := Host;
+    Viewer.Align := alClient;
+    Viewer.NewestFirst := True;
+    Viewer.Log('needle one');
+    Viewer.Log('nothing');
+    Viewer.Log('nothing', llInfo, 'needle');
+    Viewer.Log('NEEDLE two');
+    Host.Show;
+    Application.ProcessMessages;
+
+    { on the screen: NEEDLE two, nothing [needle], nothing, needle one }
+    AssertTrue('found', Viewer.FindNext('needle'));
+    AssertEquals('the first on the screen', 0, Viewer.SearchIndex);
+    AssertEquals('NEEDLE two', Viewer.GetEntry(Viewer.SearchIndex).Text);
+    AssertTrue(Viewer.FindNext('needle'));
+    AssertEquals('then the next one down', 3, Viewer.SearchIndex);
+    AssertTrue(Viewer.FindNext('needle'));
+    AssertEquals('and around', 0, Viewer.SearchIndex);
+    AssertTrue(Viewer.FindPrevious('needle'));
+    AssertEquals('previous goes up, around', 3, Viewer.SearchIndex);
+
+    Viewer.SearchFields := [lsfText, lsfTag];
+    AssertTrue(Viewer.FindPrevious('needle'));
+    AssertEquals('the tag too when asked', 1, Viewer.SearchIndex);
+
+    Viewer.SearchText := '';
+    AssertEquals('no found line without a text', -1, Viewer.SearchIndex);
+
+    { the application decides: from the selected line on, and the terms to mark are its own }
+    Viewer.SearchTerms := ['one', '', 'two'];
+    AssertEquals('empty terms are left out', 2, Length(Viewer.SearchTerms));
+    AssertEquals('one', Viewer.SearchText);
+    Viewer.SelectEntry(1);
+    AssertEquals('a line selected by its number', 1, Viewer.SelectedStart);
+    AssertTrue(Viewer.FindEntry(function(AEntry: TLogEntry): Boolean
+      begin
+        Result := AEntry.Text = 'nothing';
+      end));
+    AssertEquals('the next one that the application accepts', 2, Viewer.SelectedStart);
+    Viewer.SelectEntry(99);
+    AssertEquals('out of range: nothing selected', -1, Viewer.SelectedStart);
+    Viewer.SearchTerms := nil;
+    AssertFalse('nothing to find', Viewer.FindNext('absent'));
+  finally
+    Host.Free;
+  end;
+end;
+
+type
+  TSplitterCursor = class(TSplitter);
+
+{ a splitter at the top or bottom showed the left-right pointer: the pointer of a control without a window
+  comes from CursorAt }
+procedure TControlsTests.Splitter_CursorFollowsItsSide;
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    var Bar := TSplitterCursor.Create(Host);
+    Bar.Parent := Host;
+    Bar.Align := alLeft;
+    AssertEquals('at the left', Integer(crSizeWE), Integer(Bar.CursorAt(1, 1)));
+    Bar.Align := alBottom;
+    AssertEquals('at the bottom', Integer(crSizeNS), Integer(Bar.CursorAt(1, 1)));
+    Bar.Cursor := crHandPoint;
+    AssertEquals('one set by hand stays', Integer(crHandPoint), Integer(Bar.CursorAt(1, 1)));
+  finally
+    Host.Free;
+  end;
+end;
+
+var
+  FilterChanges: Integer;
+
+procedure TControlsTests.FilterChangedCounted(ASender: TObject);
+begin
+  Inc(FilterChanges);
+end;
+
+{ the header's filters: the values of a column, tags left out by name (a new tag shows), what tells the application }
+procedure TControlsTests.LogViewer_HeaderFiltersByLevelAndTag;
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    Host.SetBounds(0, 0, 640, 260);
+    var Viewer := TLogViewer.Create(Host);
+    Viewer.Parent := Host;
+    Viewer.Align := alClient;
+    Viewer.Visibility.ShowLevel := True;
+    Viewer.Visibility.ShowTag := True;
+    Viewer.Log('one', llInfo, 'beta');
+    Viewer.Log('two', llError, 'alpha');
+    Viewer.Log('three', llInfo);
+    Viewer.Log('four', llWarning, 'beta');
+    Host.Show;
+    Application.ProcessMessages;
+
+    AssertEquals('the tags there are, the empty one too', ',alpha,beta', string.Join(',', Viewer.ColumnValues(lcTag)));
+    AssertEquals('every level', 6, Length(Viewer.ColumnValues(lcLevel)));
+    AssertFalse(Viewer.ColumnFiltered(lcTag));
+
+    var Plain := Viewer.HeaderColumnRect(lcLevel).Width;
+    Viewer.Visibility.ShowHeaderFilters := True;
+    AssertTrue('room for the button', Viewer.HeaderColumnRect(lcLevel).Width >= Plain);
+    AssertTrue('the tag''s header follows the level''s',
+      Viewer.HeaderColumnRect(lcTag).Left = Viewer.HeaderColumnRect(lcLevel).Right);
+
+    FilterChanges := 0;
+    Viewer.OnFilterChanged := FilterChangedCounted;
+    Viewer.Filter.ExcludedTags.Add('beta');
+    AssertEquals('the application is told', 1, FilterChanges);
+    AssertEquals('beta is left out', 2, Viewer.FilteredCount);
+    AssertTrue(Viewer.ColumnFiltered(lcTag));
+    Viewer.Log('five', llInfo, 'gamma');
+    Application.ProcessMessages;
+    AssertEquals('a new tag shows', 3, Viewer.FilteredCount);
+    Viewer.Filter.ExcludedTags.Add('');
+    AssertEquals('the lines without a tag too', 2, Viewer.FilteredCount);
+
+    Viewer.Filter.Levels := [llError, llInfo];
+    Viewer.SearchTerms := ['thr', 'ONE'];
+    Application.ProcessMessages;
+    Host.SaveScreenshot(TPath.Combine(ExtractFilePath(ParamStr(0)), 'logheader.bmp'));
+    Viewer.SearchTerms := nil;
+    Viewer.Filter.Levels := [llError];
+    AssertTrue(Viewer.ColumnFiltered(lcLevel));
+    AssertEquals(1, Viewer.FilteredCount);
+    Viewer.ClearHeaderFilters;
+    AssertEquals('all again', 5, Viewer.FilteredCount);
+
+    { the list under the header: every value checked, "all" first; a check applies at once, the list stays }
+    var Seen := '';
+    PopupDriver := procedure(APopup: TPopupControl)
+      begin
+        var List := APopup.Controls[0] as TCheckGroup;
+        Seen := Format('%d items, %d checked', [List.Items.Count, List.CheckedCount]);
+        List.Checked[2] := False;
+        List.OnItemCheck(List, 2);
+        Seen := Seen + Format(', then %d shown, all %s', [Viewer.FilteredCount, BoolToStr(List.Checked[0], True)]);
+        List.Checked[0] := True;
+        List.OnItemCheck(List, 0);
+      end;
+    try
+      Viewer.ShowHeaderFilter(lcTag);
+    finally
+      PopupDriver := nil;
+    end;
+    AssertEquals('the tags'' list', '5 items, 5 checked, then 4 shown, all False', Seen);
+    AssertEquals('"all" checks every one again', 5, Viewer.FilteredCount);
+    AssertFalse(Viewer.ColumnFiltered(lcLevel) or Viewer.ColumnFiltered(lcTag));
+    Viewer.OnFilterChanged := nil;
+  finally
+    Host.Free;
+  end;
+end;
+
+{ a line without a tag left the tag's column out: its message began where the tag would be }
+procedure TControlsTests.LogViewer_MessageStartsAfterAnEmptyTag;
+begin
+  var Picture := TPath.Combine(ExtractFilePath(ParamStr(0)), 'logtag.bmp');
+  var Shot := autofree TBitmap.Create;
+  var Host := TForm.CreateNew(nil);
+  try
+    Host.SetBounds(0, 0, 640, 200);
+    var Viewer := TLogViewer.Create(Host);
+    Viewer.Parent := Host;
+    Viewer.Align := alClient;
+    Viewer.NewestFirst := False;
+    Viewer.Visibility.ShowHeader := False;
+    Viewer.Visibility.ShowTimestamp := False;
+    Viewer.Visibility.ShowBookmarks := False;
+    Viewer.Visibility.ShowTag := True;
+    Viewer.Log(StringOfChar('M', 30), llInfo, 'TT');
+    Viewer.Log(StringOfChar('M', 30));
+    Host.Show;
+    Application.ProcessMessages;
+    Host.SaveScreenshot(Picture);
+    Shot.LoadFromFile(Picture);
+
+    { where the ink of each row of pixels ends: the same for the rows of both messages (the rows with only the
+      tag's ink end far to the left and are left out) }
+    var Canvas := Shot.Canvas;
+    var Edge := Shot.Width * 4 div 5;
+    var Ends: TArray<Integer>;
+    var Furthest := -1;
+    for var Y := 0 to Shot.Height - 1 do
+    begin
+      var Ground := Canvas.Pixels[Edge, Y];
+      for var X := Edge - 1 downto 0 do
+        if Canvas.Pixels[X, Y] <> Ground then
+        begin
+          Ends := Ends + [X];
+          Furthest := Max(Furthest, X);
+          Break;
+        end;
+    end;
+
+    var Rows := 0;
+    var Nearest := Furthest;
+    for var Reached in Ends do
+      if Reached > Furthest div 2 then
+      begin
+        Inc(Rows);
+        Nearest := Min(Nearest, Reached);
+      end;
+    AssertTrue(Format('both messages are drawn (%d rows of ink, to %d)', [Rows, Furthest]), (Rows >= 8) and (Furthest > 100));
+    AssertTrue(Format('and end at the same place (%d and %d)', [Nearest, Furthest]), Furthest - Nearest <= 4);
+  finally
+    Host.Free;
+  end;
+end;
+
+{ a column's own footer text comes before its function, also for what exports and screen readers read }
+procedure TControlsTests.Grid_FooterShowsTheApplicationsText;
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    Host.SetBounds(0, 0, 480, 260);
+    var Grid := TGrid.Create(Host);
+    Grid.Parent := Host;
+    Grid.Align := alClient;
+    for var I := 0 to 1 do
+      Grid.Columns.Add.Width := 100;
+    Grid.RowCount := 2;
+    Grid.Cells[1, 0] := '10';
+    Grid.Cells[1, 1] := '20';
+    Grid.ShowFooter := True;
+    Grid.Columns[1].FooterFunction := ffSum;
+    Host.Show;
+    Application.ProcessMessages;
+
+    var Summed := Grid.FooterValue(1);
+    AssertTrue('the function''s value: ' + Summed, Pos('30', Summed) > 0);
+    Grid.Columns[0].FooterText := 'total';
+    Grid.Columns[1].FooterText := '-1,000';
+    Grid.Columns[1].FooterBold := True;
+    Application.ProcessMessages;
+    AssertEquals('total', Grid.FooterValue(0));
+    AssertEquals('-1,000', Grid.FooterValue(1));
+    Grid.Columns[1].FooterText := '';
+    AssertEquals('the function again without a text', Summed, Grid.FooterValue(1));
+  finally
+    Host.Free;
+  end;
+end;
+
+type
+  TGridHints = class(TGrid);
+
+{ a cell's hint that fits in the form is drawn on the form's overlay, not in a window of its own: hiding only the
+  window left it there - after the cell's text changed, on another page }
+procedure TControlsTests.Grid_CellHintInsideTheFormIsTakenAway;
+begin
+  var Host := TForm.CreateNew(nil);
+  try
+    Host.SetBounds(0, 0, 480, 260);
+    var Grid := TGridHints.Create(Host);
+    Grid.Parent := Host;
+    Grid.Align := alClient;
+    for var I := 0 to 2 do
+      Grid.Columns.Add.Width := 100;
+    Grid.RowCount := 5;
+    Host.Show;
+    Application.ProcessMessages;
+
+    var Before := Host.OverlayCount;
+    Grid.ShowCellHintAt(0, 1, 'a longer text');
+    AssertEquals('the hint is on the form''s overlay', Before + 1, Host.OverlayCount);
+    Grid.ShowCellHintAt(-1, -1, '');
+    AssertEquals('and is taken away from it', Before, Host.OverlayCount);
   finally
     Host.Free;
   end;

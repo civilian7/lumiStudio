@@ -15310,7 +15310,7 @@ begin
         FScrollHelper.IsScrolling := False;
 
         if soShowVerticalScrollHint in FScroll.Options then
-          ShowWindow(GetHintWindow.Handle, SW_HIDE);
+          GetHintWindow.ReleaseHandle;
       end;
   end;
 
@@ -18731,7 +18731,7 @@ begin
     FScrollHelper.IsScrolling := False;
 
     if soShowVerticalScrollHint in FScroll.Options then
-      ShowWindow(GetHintWindow.Handle, SW_HIDE);
+      GetHintWindow.ReleaseHandle;
 
     // auto-hide 면 드래그 종료 시 포커스/트랙호버가 없으면 실효 가시성이 숨김으로 바뀔 수 있다.
     UpdateScrollBarsVisibility;
@@ -18773,7 +18773,7 @@ begin
     FRightMargin.Moving := False;
 
     if rmoShowMovingHint in FRightMargin.Options then
-      ShowWindow(GetHintWindow.Handle, SW_HIDE);
+      GetHintWindow.ReleaseHandle;
 
     FRightMargin.Position := (FRightMarginMovePosition - FLeftMarginWidth + FScrollHelper.HorizontalPosition) div FPaintHelper.CharWidth;
 
@@ -18790,7 +18790,7 @@ begin
 
     LTextPosition.Line := FPosition.Text.Line;
     TextPosition := LTextPosition;
-    ShowWindow(GetHintWindow.Handle, SW_HIDE);
+    GetHintWindow.ReleaseHandle;
     FRuler.Moving := False;
 
     Invalidate;

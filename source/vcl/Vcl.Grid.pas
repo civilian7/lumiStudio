@@ -792,7 +792,9 @@ type
     FEditMask: string;
     FEditTrigger: TGridEditTrigger;
     FFilterable: Boolean;
+    FFooterBold: Boolean;
     FFooterFunction: TFooterFunction;
+    FFooterText: string;
     FHeaderDiagonal: Boolean;
     FHeaderGroup: string;
     FMinWidth: Integer;
@@ -842,7 +844,9 @@ type
     procedure SetAutoMerge(AValue: TGridAutoMerge);
     procedure SetColumnType(AValue: TColumnType);
     procedure SetDataField(const AValue: string);
+    procedure SetFooterBold(AValue: Boolean);
     procedure SetFooterFunction(AValue: TFooterFunction);
+    procedure SetFooterText(const AValue: string);
     procedure SetHeaderGroup(const AValue: string);
     procedure SetTitle(const AValue: string);
     procedure SetVisible(AValue: Boolean);
@@ -1038,6 +1042,13 @@ type
     ///   <c>ShowFooter</c> 가 켜져 있어야 보입니다.
     /// </summary>
     property FooterFunction: TFooterFunction read FFooterFunction write SetFooterFunction default ffNone;
+    /// <summary>
+    ///   푸터 칸에 보일 글. 비어 있지 않으면 <see cref="FooterFunction"/> 의 집계 대신 이 글이 보입니다("합계",
+    ///   "3건", 앱이 따로 낸 금액). 열의 <see cref="Alignment"/> 를 따르고, 내보내기·접근성도 이 글을 씁니다.
+    /// </summary>
+    property FooterText: string read FFooterText write SetFooterText;
+    /// <summary>푸터 칸을 굵은 글씨로 그릴지(기본 False).</summary>
+    property FooterBold: Boolean read FFooterBold write SetFooterBold default False;
     /// <summary>
     ///   헤더 셀에 좌상단→우하단 대각선을 그린다(비활성/플레이스홀더 표시 등).
     ///   (기본: False)
@@ -5171,6 +5182,8 @@ begin
     FFilterable := LSrc.FFilterable;
     FSearchable := LSrc.FSearchable;
     FFooterFunction := LSrc.FFooterFunction;
+    FFooterText := LSrc.FFooterText;
+    FFooterBold := LSrc.FFooterBold;
     FPickList.Assign(LSrc.FPickList);
     FHeaderDiagonal := LSrc.FHeaderDiagonal;
     FHeaderGroup := LSrc.FHeaderGroup;
@@ -5398,6 +5411,33 @@ begin
 
   FDataField := AValue;
   Changed(False);
+end;
+
+{ 푸터 글·굵기는 배치를 바꾸지 않는다: 다시 그리기만 한다(집계 캐시와도 무관) }
+procedure TGridColumn.SetFooterText(const AValue: string);
+begin
+  if FFooterText <> AValue then
+  begin
+    FFooterText := AValue;
+    var LGrid := GetGrid;
+    if Assigned(LGrid) then
+    begin
+      LGrid.Invalidate;
+    end;
+  end;
+end;
+
+procedure TGridColumn.SetFooterBold(AValue: Boolean);
+begin
+  if FFooterBold <> AValue then
+  begin
+    FFooterBold := AValue;
+    var LGrid := GetGrid;
+    if Assigned(LGrid) then
+    begin
+      LGrid.Invalidate;
+    end;
+  end;
 end;
 
 procedure TGridColumn.SetFooterFunction(AValue: TFooterFunction);
@@ -6661,6 +6701,12 @@ end;
 
 function TCustomGrid.CalcFooterValue(ACol: Integer): string;
 begin
+  { 앱이 정한 글이 집계보다 먼저다 }
+  if (ACol >= 0) and (ACol < FColumns.Count) and (FColumns[ACol].FooterText <> '') then
+  begin
+    Exit(FColumns[ACol].FooterText);
+  end;
+
   if (FDataMode <> gdmInternal) and not FFooterCacheInVirtualMode then
   begin
     Exit(ComputeFooterValue(ACol));
@@ -11127,9 +11173,10 @@ begin
 
   if AText = '' then
   begin
-    if Assigned(FCellHint) and FCellHint.HandleAllocated then
+    if Assigned(FCellHint) then
     begin
-      ShowWindow(FCellHint.Handle, SW_HIDE);
+      { a hint that fits in the form is drawn on its overlay and has no window: this takes either away }
+      FCellHint.ReleaseHandle;
     end;
 
     if Assigned(FCellHintWatch) then
@@ -13912,8 +13959,8 @@ begin
   if FGroupMarkerHintText <> '' then
   begin
     FGroupMarkerHintText := '';
-    if Assigned(FGroupMarkerHint) and FGroupMarkerHint.HandleAllocated then
-      ShowWindow(FGroupMarkerHint.Handle, SW_HIDE);
+    if Assigned(FGroupMarkerHint) then
+      FGroupMarkerHint.ReleaseHandle;
   end;
 
   inherited;
@@ -18375,8 +18422,8 @@ begin
           FGroupMarkerHint.ActivateHint(LHRect, LMkHint);
         end
         else
-        if Assigned(FGroupMarkerHint) and FGroupMarkerHint.HandleAllocated then
-          ShowWindow(FGroupMarkerHint.Handle, SW_HIDE);
+        if Assigned(FGroupMarkerHint) then
+          FGroupMarkerHint.ReleaseHandle;
       end;
     end
     else
@@ -18385,8 +18432,8 @@ begin
     if FGroupMarkerHintText <> '' then
     begin
       FGroupMarkerHintText := '';
-      if Assigned(FGroupMarkerHint) and FGroupMarkerHint.HandleAllocated then
-        ShowWindow(FGroupMarkerHint.Handle, SW_HIDE);
+      if Assigned(FGroupMarkerHint) then
+        FGroupMarkerHint.ReleaseHandle;
     end;
 
     var LHintRow := RowAtY(Y);
@@ -20200,10 +20247,15 @@ begin
   if LText <> '' then
   begin
     var LRect := Rect(AX + Sc96(PAD_SM_96), ATop, AX + AWidth - Sc96(PAD_SM_96), ABottom);
+    var LOwnText := FColumns[ACol].FooterText <> '';
+    if FColumns[ACol].FooterBold then
+    begin
+      LD.SetFont(Font.Name, Font.Size, True);
+    end;
 
     { 어떤 집계인지 왼쪽에 흐리게 표시 — 값만 있으면 합계인지 평균인지 알 수 없다.
       주의: 칸이 좁아 값과 겹칠 것 같으면 생략한다(값이 잘리는 쪽이 더 나쁘다). }
-    if FShowFooterFunction then
+    if FShowFooterFunction and not LOwnText then
     begin
       var LTag := FColumns[ACol].FooterFunction.ToString;
       if (LTag <> '') and
@@ -20213,8 +20265,18 @@ begin
       end;
     end;
 
-    { 푸터 집계값은 항상 우측정렬(숫자 합계/평균 등) }
-    LD.DrawTextRect(LRect, LText, taRightJustify, FColors.HeaderFont);
+    { 푸터 집계값은 항상 우측정렬(숫자 합계/평균 등), 앱이 정한 글은 열의 정렬대로 }
+    var LAlign := taRightJustify;
+    if LOwnText then
+    begin
+      LAlign := FColumns[ACol].Alignment;
+    end;
+
+    LD.DrawTextRect(LRect, LText, LAlign, FColors.HeaderFont);
+    if FColumns[ACol].FooterBold then
+    begin
+      LD.SetFont(Font.Name, Font.Size);
+    end;
   end;
 
   if goGridLines in FOptions then

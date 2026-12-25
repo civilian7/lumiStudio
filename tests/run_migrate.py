@@ -405,13 +405,17 @@ code, result = lumi('migrate', source('named', {
                 'Box.VertScrollBar.Position := Box.VertScrollBar.Position + 10; Box.HorzScrollBar.Position := 0; Box.VertScrollBar.Range := 5;\nend; end.'}), '--adapters', f'--out={WORK / "named-out"}')
 check(code == 0 and result['ok'] and not result['migrate'].get('todo'), 'members of another name: nothing left to do', result)
 text = (WORK / 'named-out/Main.pas').read_text('utf-8-sig')
-for wanted in ('Pages.ActiveTabIndex := 1', 'Checks.Items[List.SelectedIndex + 1].Checked := not Checks.Items[0].Checked;', 'Tree.SelectNode(Tree.TopNode); Node := Tree.SelectedNode;',
+for wanted in ('Pages.ActiveTabIndex := 1', 'Checks.Items[List.SelectedIndex + 1].Checked := not Checks.Items[0].Checked;', 'Tree.Selected := Tree.TopItem; Node := Tree.Selected;',
                'List.Strings.IndexOf(List.Strings[0]) < 0 then List.Strings.AddObject(List.Strings.Text, Kept); List.Strings.Assign(Checks.Strings);',
-               'then Tree.SelectNode(Node);', 'Node := Tree.NodeAtPos(1, 2);', 'Box.ScrollTop := Box.ScrollTop + 10; Box.ScrollLeft := 0;'):
+               'Box.ScrollTop := Box.ScrollTop + 10; Box.ScrollLeft := 0;'):
     check(wanted in text, f'members of another name: {wanted}', text)
 check('(Own.ActivePageIndex = 1)' in text, 'members of another name: one the class declares itself stays', text)
 code, result = lumi('build', WORK / 'named-out')
 check(code == 0, 'members of another name: the project builds', result['diagnostics'])
+code, result = lumi('migrate', WORK / 'named', f'--out={WORK / "named-plain"}')
+text = (WORK / 'named-plain/Main.pas').read_text('utf-8-sig')
+for wanted in ('Tree.SelectNode(Tree.TopNode); Node := Tree.SelectedNode;', 'then Tree.SelectNode(Node);', 'Node := Tree.NodeAtPos(1, 2);'):
+    check(wanted in text, f"members of another name, the platform's tree: {wanted}", text)
 
 # Delphi's TImage: the form's picture as Delphi stores it, drawing on it, a class on it, one of the project's own that has the name
 pixels = b'\x00\x00\xff\x00' * 6
@@ -443,6 +447,58 @@ if code == 0:
     subprocess.run([next((WORK / 'images-out').rglob('Images.exe')), said], timeout=30)
     check(said.is_file() and said.read_text('utf-8-sig').split() == '3TBitmap 255 30clBlue 1213 7 clLime TMetafile40'.split(),
           "image: the form's picture, drawing on it, its size", said.read_text('utf-8-sig') if said.is_file() else 'nothing said')
+
+# Delphi's TTreeView: nodes the form keeps, their neighbours, order, moves, events, a class on the tree, a drawn item
+def tree_node(text, children=b'', count=0, picture=0):
+    body = b''.join(number.to_bytes(4, 'little', signed=True) for number in (picture, 0, -1, -1)) + bytes(8) + count.to_bytes(4, 'little') + bytes([1, len(text)]) + text.encode('utf-16-le')
+    return len(body).to_bytes(4, 'little') + body + children
+kept = (bytes([3]) + (2).to_bytes(4, 'little') + tree_node('one', tree_node('deep'), 1, 4) + tree_node('two')).hex().upper()
+code, result = lumi('migrate', source('trees', {
+    'Trees.dpr': "program Trees; uses Forms, Main in 'Main.pas' {MainForm}; begin Application.Initialize; Application.CreateForm(TMainForm, MainForm); MainForm.Go; end.",
+    'Main.dfm': form('MainForm', '  object Kept: TTreeView\n    Left = 1\n    Top = 2\n    Width = 130\n    Height = 140\n    HideSelection = False\n    Indent = 19\n    ReadOnly = True\n    TabOrder = 0\n'
+                     '    OnChange = KeptChange\n    OnCustomDrawItem = KeptCustomDrawItem\n    OnDeletion = KeptDeletion\n    OnExpanding = KeptExpanding\n    Items.NodeData = {\n      ' + kept + '}\n  end\n'),
+    'Main.pas': 'unit Main; interface uses Windows, Classes, SysUtils, Graphics, Controls, ComCtrls, Forms; type TBranch = class(TCustomTreeView) end;\n'
+                'TMainForm = class(TForm) Kept: TTreeView; procedure KeptChange(Sender: TObject; Node: TTreeNode); procedure KeptDeletion(Sender: TObject; Node: TTreeNode);\n'
+                'procedure KeptExpanding(Sender: TObject; Node: TTreeNode; var AllowExpansion: Boolean);\n'
+                'procedure KeptCustomDrawItem(Sender: TCustomTreeView; Node: TTreeNode; State: TCustomDrawState; var DefaultDraw: Boolean);\n'
+                'public Said: TStringList; Told: string; procedure Go; end; var MainForm: TMainForm; implementation {$R *.dfm}\n'
+                'procedure TMainForm.KeptChange(Sender: TObject; Node: TTreeNode); begin if Node <> nil then Told := Told + \'c\' + Node.Text; end;\n'
+                'procedure TMainForm.KeptDeletion(Sender: TObject; Node: TTreeNode); begin Told := Told + \'d\' + Node.Text; end;\n'
+                'procedure TMainForm.KeptExpanding(Sender: TObject; Node: TTreeNode; var AllowExpansion: Boolean); begin Told := Told + \'e\' + Node.Text; AllowExpansion := Node.Text <> \'shut\'; end;\n'
+                'procedure TMainForm.KeptCustomDrawItem(Sender: TCustomTreeView; Node: TTreeNode; State: TCustomDrawState; var DefaultDraw: Boolean);\n'
+                'begin if cdsSelected in State then Sender.Canvas.Font.Color := clRed; if Node.Level = 1 then Sender.Canvas.Font.Style := [fsBold]; end;\n'
+                'function Backwards(First, Second, Data: LPARAM): Integer; stdcall; begin Result := CompareText(TTreeNode(Second).Text, TTreeNode(First).Text); end;\n'
+                'procedure TMainForm.Go; var Node, Other: TTreeNode; I: Integer; All: string; Branch: TBranch; Hit: THitTests; Shot: TBitmap;\n'
+                '  procedure Tell; var J: Integer; begin All := \'\'; for J := 0 to Kept.Items.Count - 1 do All := All + IntToStr(Kept.Items[J].Level) + Kept.Items[J].Text; Said.Add(All + \'/\' + Told); Told := \'\'; end;\n'
+                'begin Said := TStringList.Create; Tell; Said.Add(IntToStr(Kept.Items[0].ImageIndex) + IntToStr(Kept.Items[1].Parent.AbsoluteIndex));\n'
+                '{ a hidden node is shown when it is selected; its branch closes: that one is }\n'
+                'Kept.Selected := Kept.Items[1]; Said.Add(BoolToStr(Kept.Items[0].Expanded, True)); Kept.Items[0].Collapse(False); Said.Add(Kept.Selected.Text); Tell;\n'
+                'Kept.Items.BeginUpdate; Node := Kept.Items.Add(nil, \'shut\'); Node.SelectedIndex := 1; Node.Data := Pointer(5); Other := Kept.Items.AddChild(Node, \'b\'); Kept.Items.AddChildObject(Node, \'c\', Pointer(7)); Kept.Items.AddChildFirst(Node, \'a\'); Kept.Items.Insert(Other, \'ab\'); Kept.Items.EndUpdate; Tell;\n'
+                'Node.Expand(False); Said.Add(BoolToStr(Node.Expanded, True) + IntToStr(Integer(Node.Item[3].Data)) + Node.GetNext.Text + Node.GetPrev.Text + Other.GetPrevSibling.Text + Other.GetNextSibling.Text + Node.GetLastChild.Text); Told := \'\';\n'
+                'Node.CustomSort(@Backwards, 0); Tell; Node.AlphaSort; Other.MoveTo(Kept.Items[0], naAddChildFirst); Tell; Other.MoveTo(Kept.Items[0], naInsert); Tell;\n'
+                'Node.MoveTo(Node.GetFirstChild, naAddChild); Tell;\n'
+                '{ the selected node goes: the next one is; Data can be given back in OnDeletion }\n'
+                'Kept.Selected := Kept.Items[0]; Kept.Selected.Delete; Said.Add(Kept.Selected.Text); Tell; Node.Free; Tell;\n'
+                'Hit := Kept.GetHitTestInfoAt(5, 135); Said.Add(BoolToStr(htNowhere in Hit, True) + BoolToStr(Kept.GetNodeAt(5, 5) = Kept.Items.GetFirstNode, True));\n'
+                'with Kept.Items[0].DisplayRect(True) do Said.Add(BoolToStr((Left > 0) and (Right > Left) and (htOnItem in Kept.GetHitTestInfoAt(Left + 2, Top + 2)), True));\n'
+                'Kept.FullExpand; Told := \'\'; Show; Update; Shot := TBitmap.Create; Shot.SetSize(140, 150); PrintWindow(Handle, Shot.Canvas.Handle, 3); I := 0; for var Y := 0 to 139 do for var X := 0 to 129 do if (Shot.Canvas.Pixels[X, Y] and $FF > 180) and (Shot.Canvas.Pixels[X, Y] and $FF00 < $6000) then Inc(I); Said.Add(BoolToStr(I > 5, True)); Shot.Free;\n'
+                'Branch := TBranch.Create(Self); Branch.Parent := Self; Branch.Items.Assign(Kept.Items); Said.Add(IntToStr(Branch.Items.Count) + Branch.Items[1].Text);\n'
+                'Branch.SaveToFile(ParamStr(1) + \'.tree\'); Branch.Items.Clear; Branch.LoadFromFile(ParamStr(1) + \'.tree\'); Said.Add(IntToStr(Branch.Items.Count) + IntToStr(Branch.Items[1].Level)); Branch.Free;\n'
+                'Kept.Items.Clear; Tell; Said.Add(BoolToStr(Kept.Selected = nil, True));\n'
+                'for I := 0 to 19999 do Node := Kept.Items.AddChild(nil, \'x\'); Said.Add(IntToStr(Kept.Items.Count) + IntToStr(Node.AbsoluteIndex)); Kept.OnDeletion := nil;\n'
+                'Said.SaveToFile(ParamStr(1)); Said.Free; Halt(0); end; end.'}), '--adapters', f'--out={WORK / "trees-out"}')
+check(code == 0 and not result['migrate'].get('todo'), 'tree: nothing left to do', result)
+code, result = lumi('build', WORK / 'trees-out')
+check(code == 0, 'tree: the project builds', result['diagnostics'])
+if code == 0:
+    said = WORK / 'trees.txt'
+    subprocess.run([next((WORK / 'trees-out').rglob('Trees.exe')), said], timeout=60)
+    said = said.read_text('utf-8-sig').split('\n') if said.is_file() else ['nothing said']
+    check([line.strip() for line in said if line.strip()] == [
+        '0one1deep0two/', '40', 'True', 'one', '0one1deep0two/eonecdeepcone',
+        '0one1deep0two0shut1a1ab1b1c/', 'False7atwoabcc', '0one1deep0two0shut1c1b1ab1a/', '0one1b1deep0two0shut1a1ab1c/', '0b0one1deep0two0shut1a1ab1c/',
+        '0b0one1deep0two0shut1a1ab1c/', 'one', '0one1deep0two0shut1a1ab1c/cbdbcone', '0one1deep0two/dcdabdadshut',
+        'TrueTrue', 'True', 'True', '3deep', '31', '/dtwoddeepdone', 'True', '2000019999'], 'tree: nodes, order, moves, events, drawing', said)
 
 # a component of another form; a value that is not here goes out with its line
 code, result = lumi('migrate', source('across', {
