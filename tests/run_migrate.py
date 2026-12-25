@@ -849,6 +849,17 @@ def asked_checks():
     program = (WORK / 'asked/AskDelphi.dpr').read_text('utf-8-sig')
     check(code == 0 and result['migrate']['asked'] == 2 and '  VendorBase,\n  VendorBox,\n  System.SysUtils' in program and '{DELPHI}' not in program and
           'idhttp' in program.lower(), 'asking Delphi: about the units without a source', (result, program[:1500]))
+    reach = source('asked-reach', {
+        'Reach.dpr': "program Reach; uses Forms, Main in 'Main.pas'; begin end.",
+        'Main.pas': 'unit Main; interface uses {$IFDEF LINUX} Libc, {$ELSE} Windows, {$ENDIF} DBTables, idFTP, SHDocVw, Web.HTTPApp, SpeechLib_TLB, Near; implementation end.'})
+    vendor = source('asked-vendor', {
+        'Near.pas': 'unit Near; interface {$I Vendor.inc} uses {$IFDEF OLD} DsgnIntf {$ELSE} VendorNew {$ENDIF}, {$IFDEF CLX} QVendor {$ELSE} VendorFar {$ENDIF}; implementation end.',
+        'Vendor.inc': '{$IF CompilerVersion < 15}{$DEFINE OLD}{$IFEND}{$IFDEF KYLIX}{$DEFINE CLX}{$ENDIF}',
+        'Idle.pas': 'unit Idle; interface uses VendorIdle; implementation end.'})
+    code, result = lumi('migrate', reach, f'--lib={vendor}', f'--ask-delphi={WORK / "asked-reach-out"}')
+    asked = (WORK / 'asked-reach-out/AskDelphi.dpr').read_text('utf-8-sig')
+    asked = asked[asked.index('{ the libraries of the project }'):asked.index('  System.SysUtils')].split()[7:]
+    check(code == 0 and asked == ['VendorFar,', 'VendorNew,'], 'asking Delphi: only what the project comes to, as Delphi reads it', (result, asked))
     check(lumi('migrate', ASKED / 'app', f'--ask-delphi={WORK / "asked"}')[0] == 1, 'asking Delphi: never into a folder in use')
     code, result = lumi('migrate', ASKED / 'app', f'--lib={ASKED / "library"}', f'--ask-delphi={WORK / "asked-none"}')
     check(code == 0 and result['migrate']['asked'] == 0 and not (WORK / 'asked-none').exists(), 'asking Delphi: nothing, with the sources there', result)
