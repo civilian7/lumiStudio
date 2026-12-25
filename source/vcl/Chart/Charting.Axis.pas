@@ -333,12 +333,19 @@ begin
     ACanvas.SetFont(AAxis.LabelFontName, AAxis.LabelFontSize, AAxis.LabelBold);
     var LLabelX := LOuterEdge + LOutward * (LOuter + LABEL_GAP);
     var LIndex := 0;
+    var LHalf := ACanvas.MeasureText('0').Height / 2;
     for var LTick in ATicks do
     begin
       if not LTick.IsMinor then
       begin
+        var LLabelY := AScale.Map(LTick.Value);
+        if AAxis.LabelsInside and (APlot.Height > LHalf * 2) then
+        begin
+          LLabelY := EnsureRange(LLabelY, APlot.Top + LHalf, APlot.Bottom - LHalf);
+        end;
+
         DrawYLabel(ACanvas, AAxis, AAxis.LabelText(LTick.Value, LIndex, LTick.Text), LLabelX,
-          AScale.Map(LTick.Value), AAtRight);
+          LLabelY, AAtRight);
         Inc(LIndex);
       end;
     end;
