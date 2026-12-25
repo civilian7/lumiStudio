@@ -57,12 +57,12 @@ For a tab such as "Table Tools" that shows only while a table is selected, write
 
 The ribbon follows the theme, so switching between a light and a dark theme changes the ribbon with it.
 
-To color only the ribbon, put colors that start with `ribbon.` in the theme file.
+To color only the ribbon, put colors that start with `ribbon.` in the program's theme file. `ScanThemeDirectory` reads theme files and `SetThemeByName` chooses one.
 
 ```json
 {
   "name": "My Dark",
-  "base": "dark",
+  "type": "dark",
   "colors": {
     "ribbon.bg": "#202020",
     "ribbon.card.bg": "#2f2f2f",

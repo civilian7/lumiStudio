@@ -57,12 +57,12 @@ Alt를 누르면 탭마다 글자가 나타나고 그 글자를 누르면 그 �
 
 리본은 테마를 따라가므로 밝은 테마와 어두운 테마를 바꾸면 리본도 함께 바뀝니다.
 
-리본만 다르게 칠하려면 테마 파일에 `ribbon.`으로 시작하는 색을 넣습니다.
+리본만 다르게 칠하려면 프로그램의 테마 파일에 `ribbon.`으로 시작하는 색을 넣습니다. 테마 파일은 `ScanThemeDirectory`로 읽고 `SetThemeByName`으로 고릅니다.
 
 ```json
 {
   "name": "My Dark",
-  "base": "dark",
+  "type": "dark",
   "colors": {
     "ribbon.bg": "#202020",
     "ribbon.card.bg": "#2f2f2f",

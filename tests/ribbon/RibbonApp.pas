@@ -2,7 +2,7 @@ program RibbonApp;
 
 { The ribbon without a person at it: what a narrow window does to the groups, the order they shrink in, keytips
   down to an item and to a dialog launcher, the minimized height, the quick access tool bar, and where a color
-  comes from (theme token, the unit's own default for a dark theme, a value a theme sets). One line per check,
+  comes from (theme token, the unit's own default for a dark theme, a value a theme sets, a theme file). One line per check,
   "ok" or "FAIL"; exit code 1 when one fails. }
 
 {$APPTYPE GUI}
@@ -213,6 +213,24 @@ begin
         Check('colors: no default of its own follows the shared token', RibbonColor(rcItemText) = Theme('text'), '');
         SetThemeColor('ribbon.card.bg', WebHexToTColor('#102030'));
         Check('colors: a theme''s value wins', RibbonColor(rcCard) = WebHexToTColor('#102030'),
+          TColorToWebHex(RibbonColor(rcCard)));
+
+        { 10. a theme file: its ribbon.* colors are read, the ones it leaves out keep the unit's default }
+        var Folder := ExtractFilePath(ParamStr(0)) + 'themes';
+        ForceDirectories(Folder);
+        var Lines := TStringList.Create;
+        try
+          Lines.Text := '{ "name": "RibbonTest", "type": "dark", "colors": { "ribbon.tab.active.line": "#ff8c00" } }';
+          Lines.SaveToFile(Folder + PathDelim + 'ribbontest.json', TEncoding.UTF8);
+        finally
+          Lines.Free;
+        end;
+        ScanThemeDirectory(Folder);
+        SetThemeByName('RibbonTest');
+        Check('theme file: chosen', SameText(ThemeName, 'RibbonTest'), ThemeName);
+        Check('theme file: its ribbon color', RibbonColor(rcTabActiveLine) = WebHexToTColor('#ff8c00'),
+          TColorToWebHex(RibbonColor(rcTabActiveLine)));
+        Check('theme file: the rest by the dark default', RibbonColor(rcCard) = WebHexToTColor('#2B2B2B'),
           TColorToWebHex(RibbonColor(rcCard)));
         SetTheme(ttLight);
       finally
