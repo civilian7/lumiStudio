@@ -69,6 +69,7 @@ type
     procedure EveryKindDraws;
     procedure LogAxisHasNames;
     procedure EveryToolIsHitWhereItIsDrawn;
+    procedure WhatTheNewToolsTell;
     procedure ToolsStayAtTheirBars;
     procedure SettingsComeBack;
     procedure TheControlsSettingsAsJson;
@@ -699,6 +700,56 @@ begin
   Result := Default(TStockPoint);
   Result.Time := ABar.Time;
   Result.Price := APrice;
+end;
+
+procedure TStockChartTests.WhatTheNewToolsTell;
+
+  function TextOf(AKind: TStockDrawingKind; const APrices: array of Double): string;
+  begin
+    FScene.Drawings.Clear;
+    var LPoints: TStockPoints := nil;
+    for var I := 0 to High(APrices) do
+    begin
+      LPoints := LPoints + [PointAt(FScene.Shown[320 + I * 20], APrices[I])];
+    end;
+
+    Result := '';
+    for var LLabel in FScene.Drawings.Add(AKind, LPoints).ShapeOn(FScene.Panes[0].Map, '0').Labels do
+    begin
+      Result := Result + LLabel.Text + '|';
+    end;
+  end;
+
+begin
+  FScene.ShowLast(100);
+  Draw;
+  var LText := TextOf(dkLongPosition, [100, 120, 90]);
+  AssertTrue('gain: ' + LText, LText.Contains('120 (+20.00%)') and LText.Contains('90 (-10.00%)') and LText.Contains('2.00|'));
+  LText := TextOf(dkShortPosition, [100, 80, 110]);
+  AssertTrue('sold first: ' + LText, LText.Contains('80 (+20.00%)') and LText.Contains('110 (-10.00%)'));
+  AssertTrue('no risk, no ratio', TextOf(dkLongPosition, [100, 120, 100]).EndsWith('-|'));
+  AssertEquals('steps', '-10%  900|-5%  950|1000|+5%  1050|+10%  1100|', TextOf(dkPriceSteps, [1000]));
+  AssertEquals('back from the end', '0%  400|33.3%  300|50%  250|66.7%  200|100%  100|', TextOf(dkPercentRetracement, [100, 400]));
+
+  // the fitted line is the middle of the channel
+  var LFrom := PointAt(FScene.Shown[320], 100);
+  var LTo := PointAt(FScene.Shown[360], 100);
+  var LMap := FScene.Panes[0].Map;
+  var LLine := FScene.Drawings.Add(dkRegressionLine, [LFrom, LTo]).ShapeOn(LMap, '0').Strokes[0];
+  var LMiddle := FScene.Drawings.Add(dkRegressionChannel, [LFrom, LTo]).ShapeOn(LMap, '0').Strokes[2];
+  AssertEquals('starts', LMiddle.Points[0].Y, LLine.Points[0].Y, 0.01);
+  AssertEquals('ends', LMiddle.Points[1].Y, LLine.Points[1].Y, 0.01);
+  AssertTrue('too few bars still draw', FScene.Drawings.Add(dkRegressionLine, [LFrom, LFrom]).ShapeOn(LMap, '0').Strokes <> nil);
+
+  // an arc bulges upwards whichever end comes first
+  for var LIsBack in [False, True] do
+  begin
+    var LLeft := PointAt(FScene.Shown[330], LMap.Low);
+    var LRight := PointAt(FScene.Shown[350], LMap.Low);
+    var LEnds: TStockPoints := if LIsBack then [LRight, LLeft] else [LLeft, LRight];
+    var LArc := FScene.Drawings.Add(dkArc, LEnds).ShapeOn(LMap, '0').Strokes[0].Points;
+    AssertTrue('upwards', LArc[32].Y < LArc[0].Y - 5);
+  end;
 end;
 
 procedure TStockChartTests.EveryToolIsHitWhereItIsDrawn;

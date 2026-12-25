@@ -362,7 +362,9 @@ Call `StartDrawing` to have the user put down a tool. Once the user has clicked 
 StockChart1.StartDrawing(dkTrendLine);      // kinds are in Stock.Drawings, points (TStockPoint) in Stock.Map
 ```
 
-There are 29 tools (`TStockDrawingKind`): trend line, ray, horizontal and vertical lines, parallel and regression channels, pitchfork, rectangle, ellipse, Fibonacci (retracement, extension, fan, arc, time zones), Gann fan, Elliott wave, anchored VWAP, freehand, text, callout, price label, measure and others.
+There are 42 tools (`TStockDrawingKind`): trend line, ray, horizontal and vertical lines, parallel channel, regression line and channel, pitchforks (Schiff and inside too), rectangle, ellipse, circle, arc, Fibonacci (retracement, extension, fan, arc, time zones), percent retracement, Gann (fan, box, angle), speed resistance (fan, arcs), Elliott wave, anchored VWAP, freehand, text, callout, price label, price change lines, measure, long and short positions and others.
+
+A long or short position (`dkLongPosition`, `dkShortPosition`) takes three points in this order: entry, target, stop. It tells the change to the target and to the stop and the ratio of reward to risk, and paints the two boxes in the chart's up and down colours.
 
 To place one in code, pass the kind and its points to `Drawings.Add`. A point is a bar's time and a price, so it stays in place when bars are added or the period changes.
 

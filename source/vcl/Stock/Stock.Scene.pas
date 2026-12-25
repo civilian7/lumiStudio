@@ -1745,7 +1745,8 @@ begin
     end;
 
     var LShape := LDrawing.ShapeOn(LMap, MaskOf);
-    LShape.Paint(ACanvas, Ink(LDrawing.Color), LDrawing.LineWidth, FColors.FontName, FFontSize);
+    LShape.Paint(ACanvas, Ink(LDrawing.Color), Ink(FColors.UpColor), Ink(FColors.DownColor), LDrawing.LineWidth,
+      FColors.FontName, FFontSize);
     FShapes.AddOrSetValue(LDrawing, LShape);
     if (LDrawing = FSelected) and (LDrawing.Kind <> dkFreehand) then
     begin
