@@ -30,6 +30,11 @@ struct PgDB {
     int64_t      lastAffectedRows;
     bool         inTransaction;
 
+    /* 명령 하나의 답을 기다리는 최대 시간(ms). 0 = 제한 없음(libpq 의 막는 호출을 그대로 쓴다).
+     * broken: 그 시간을 넘긴 연결 — 서버가 답하지 않으므로 이후의 모든 호출이 바로 오류로 끝난다. */
+    int          commandTimeoutMs = 0;
+    bool         broken = false;
+
     /* Server-side notice buffer — populated by NoticeReceiver callback.
      * 각 항목 형식: "severity\tsqlstate\tmessage". 64 개 초과 시 오래된 것부터 폐기.
      * NoticeReceiver 는 worker/primary 처리 스레드에서, Drain/Count 는 UI 스레드에서
@@ -79,6 +84,19 @@ void SetError(PgDB* ADB, int ACode, const char* AMsg);
 void SetError(PgDB* ADB, int ACode, const wchar_t* AMsg);
 void SetErrorFromConn(PgDB* ADB, PGconn* AConn);
 void SetErrorFromResult(PgDB* ADB, PGresult* ARes);
+
+/* ---- Command timeout (lumipgsql_util.cpp) ----
+ * libpq 의 PQexec / PQgetResult / PQsendQuery 는 서버가 답할 때까지 끝없이 기다린다. 아래는 같은 일을 하되
+ * commandTimeoutMs 동안 서버에서 아무것도 오지 않으면 연결을 broken 으로 표시하고 돌아온다(nullptr / 0).
+ * commandTimeoutMs 가 0 이면 libpq 의 원래 함수를 그대로 부른다. */
+PGresult* PgExec(PgDB* ADB, PGconn* AConn, const char* ASQL);
+PGresult* PgGetResult(PgDB* ADB, PGconn* AConn);
+int PgSendQuery(PgDB* ADB, PGconn* AConn, const char* ASQL);
+int PgSendQueryParams(PgDB* ADB, PGconn* AConn, const char* ASQL, int ANParams,
+    const char* const* AVals, const int* ALens, const int* AFmts);
+int PgPutCopyData(PgDB* ADB, PGconn* AConn, const char* AData, int ALen);
+int PgPutCopyEnd(PgDB* ADB, PGconn* AConn, const char* AErrorMsg);
+void SetBrokenError(PgDB* ADB);
 
 int CopyToBuffer(const std::wstring& ASrc, wchar_t* ABuf, int ABufLen);
 

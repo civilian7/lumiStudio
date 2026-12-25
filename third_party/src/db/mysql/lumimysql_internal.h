@@ -38,6 +38,11 @@ struct MySQLDB {
 
     int64_t      lastAffectedRows = 0;  /* LumiMysql_Execute 가 drain 전에 캡처 (mysql_next_result 가 -1 로 리셋하는 버그 회피) */
     bool         inTransaction = false; /* LumiMysql_Begin/Commit/Rollback 가 추적 — IsAutoCommit 용 */
+
+    /* 명령 하나의 답을 기다리는 최대 시간(ms). 0 = 제한 없음.
+     * broken: 그 시간을 넘겨(또는 그 제한 아래에서 연결이 끊겨) 다시 쓰지 않을 연결. */
+    int          commandTimeoutMs = 0;
+    bool         broken = false;
 };
 
 struct MySQLStmt {
@@ -84,6 +89,8 @@ std::wstring JsonEscape(const std::wstring& AStr);
 void SetError(MySQLDB* ADB, int ACode, const char* AMsg);
 void SetError(MySQLDB* ADB, int ACode, const wchar_t* AMsg);
 void SetErrorFromConn(MySQLDB* ADB, MYSQL* AConn);
+/* 연결의 읽기·쓰기 제한 시간을 바꾼다(ATimeoutMs 0 = 제한 없음). 열려 있는 연결에도 바로 듣는다. */
+void ApplyCommandTimeout(MYSQL* AConn, int ATimeoutMs);
 void SetErrorFromStmt(MySQLDB* ADB, MYSQL_STMT* AStmt);
 
 int CopyToBuffer(const std::wstring& ASrc, wchar_t* ABuf, int ABufLen);

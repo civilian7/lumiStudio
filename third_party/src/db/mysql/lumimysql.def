@@ -7,6 +7,8 @@ EXPORTS
     LumiMysql_GetErrorCode
     LumiMysql_GetSqlState
     LumiMysql_Ping
+    LumiMysql_SetCommandTimeout
+    LumiMysql_IsBroken
     LumiMysql_ServerVersion
 
     ; Query Execution
