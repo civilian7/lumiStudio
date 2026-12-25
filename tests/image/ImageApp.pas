@@ -77,6 +77,13 @@ begin
   Check(Near(Color, $FF0000), 'stretched: red pixel', Color);
   Color := PixelAt(Form, 325, 75, Shot);
   Check(Near(Color, $0000FF), 'stretched: blue pixel', Color);
+  { a Delphi component's TPicture (Vcl.Graphics) takes file("...") as well }
+  var Held := Form.Holder.Picture.Graphic;
+  var HeldOk := Assigned(Held) and (Held.Width = 3) and (Held.Height = 2);
+  Report.Add(Format('%s Delphi picture from file(): %dx%d', [if HeldOk then 'ok  ' else 'FAIL',
+    if Assigned(Held) then Held.Width else 0, if Assigned(Held) then Held.Height else 0]));
+  if not HeldOk then
+    Inc(Failed);
   Report.SaveToFile(ParamStr(1), TEncoding.UTF8);
   Report.Free;
   ExitCode := if Failed > 0 then 1 else 0;

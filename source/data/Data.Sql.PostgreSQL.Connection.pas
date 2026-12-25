@@ -350,10 +350,16 @@ var
   LStmt: HPgStmt;
 begin
   Result := 0;
-  if LumiPgsql_Prepare(FDatabase.Handle, PWideChar(ASQL), LStmt) = LumiPgsql_OK then
+  if LumiPgsql_Prepare(FDatabase.Handle, PWideChar(ASQL), LStmt) <> LumiPgsql_OK then
+    TConnectionCommon.QueryFailed(LumiPgsql_GetErrorMessage(FDatabase.Handle), ASQL);
+
   try
-    if LumiPgsql_Step(LStmt) = LumiPgsql_ROW then
-      Result := LumiPgsql_ColumnInt64(LStmt, 0);
+    var LStep := LumiPgsql_Step(LStmt);
+    if LStep = LumiPgsql_ROW then
+      Result := LumiPgsql_ColumnInt64(LStmt, 0)
+    else
+    if LStep <> LumiPgsql_DONE then
+      TConnectionCommon.QueryFailed(LumiPgsql_GetErrorMessage(FDatabase.Handle), ASQL);
   finally
     LumiPgsql_Finalize(LStmt);
   end;

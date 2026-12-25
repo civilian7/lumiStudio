@@ -53,6 +53,13 @@ type
   (Delphi's RegisterClasses). Each is found by its name (FindClass, a frame a form file places) and --formcheck
   checks it. A form's text is its unit's $R *.form: the resource named as its class, in its class's module. }
 procedure RegisterForms(const AClasses: array of TPersistentClass);
+type
+  { fills an object from a file's bytes; AName is the name the form file gave (its extension tells the kind) }
+  TFileValueLoader = procedure(AObject: TObject; const ABytes: TBytes; const AName: string);
+
+{ A class file("...") fills besides a text, a string list and the platform's picture: a property of the class (or of
+  one from it) takes file("..."), and the loader fills its object. Vcl.Graphics registers Delphi's TPicture. }
+procedure RegisterFileValueClass(AClass: TClass; ALoader: TFileValueLoader);
 { A form's text given here, not by a resource (tests, a form made in code); AFileName is what diagnostics name }
 procedure RegisterFormText(AClass: TClass; const AText, AFileName: string);
 var
@@ -163,6 +170,25 @@ implementation
 
 uses
   Vcl.Base.Graphics, Win32.System.Memory, Win32.System.LibraryLoader, System.Lang, System.PropertyChecks;
+
+type
+  TFileValueClass = record
+    ValueClass: TClass;
+    Loader: TFileValueLoader;
+  end;
+
+var
+  FileValueClasses: array of TFileValueClass;
+
+function FileValueLoaderOf(AClass: TClass): TFileValueLoader;
+begin
+  Result := nil;
+  if AClass = nil then
+    Exit;
+  for var I := 0 to High(FileValueClasses) do
+    if AClass.InheritsFrom(FileValueClasses[I].ValueClass) then
+      Exit(FileValueClasses[I].Loader);
+end;
 
 { one parameter as it is compared and shown: "var Key: Word" }
 function ParamText(AFlags: TParamFlags; const AName: string; AType: PPTypeInfo): string;
@@ -743,7 +769,8 @@ begin
     if Info^.PropType^.Kind = tkClass then
       TargetClass := GetTypeData(Info^.PropType)^.ClassType;
     var IsText := Info^.PropType^.Kind in [tkSString, tkLString, tkAString, tkUString, tkWString];
-    if not IsText and not (Assigned(TargetClass) and (TargetClass.InheritsFrom(TStrings) or TargetClass.InheritsFrom(TPicture))) then
+    if not IsText and not (Assigned(TargetClass) and (TargetClass.InheritsFrom(TStrings) or TargetClass.InheritsFrom(TPicture) or
+      Assigned(FileValueLoaderOf(TargetClass)))) then
       Error(AProp.Line, AProp.Col, 'LUMI1013', Format('%s.%s: file(...) fills a text, a string list or a picture, not a %s',
         [Owner, AName, KindName(Info^.PropType^.Kind)]))
     else if not FileExists(FilePath) then
@@ -768,6 +795,8 @@ begin
       end
       else if TargetClass.InheritsFrom(TPicture) then
         TPicture(GetObjectProp(AInstance, Info)).LoadFromBytes(Bytes, AProp.Value)
+      else if Assigned(FileValueLoaderOf(TargetClass)) then
+        FileValueLoaderOf(TargetClass)(GetObjectProp(AInstance, Info), Bytes, AProp.Value)
       else
         TStrings(GetObjectProp(AInstance, Info)).LoadFromFile(FilePath, TEncoding.UTF8);
     end;
@@ -1333,6 +1362,19 @@ begin
   Result := UTF8Decode(B);
   if (Result <> '') and (Result[1] = #$FEFF) then
     Delete(Result, 1, 1);
+end;
+
+procedure RegisterFileValueClass(AClass: TClass; ALoader: TFileValueLoader);
+begin
+  for var I := 0 to High(FileValueClasses) do
+    if FileValueClasses[I].ValueClass = AClass then
+    begin
+      FileValueClasses[I].Loader := ALoader;
+      Exit;
+    end;
+  SetLength(FileValueClasses, Length(FileValueClasses) + 1);
+  FileValueClasses[High(FileValueClasses)].ValueClass := AClass;
+  FileValueClasses[High(FileValueClasses)].Loader := ALoader;
 end;
 
 procedure RegisterForms(const AClasses: array of TPersistentClass);

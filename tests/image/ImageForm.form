@@ -14,4 +14,7 @@ form ImageForm: TImageForm {
     Picture = file("assets/dot.png")
     Proportional = false
   }
+  Holder: TPictureHolder {
+    Picture = file("assets/dot.png")
+  }
 }
