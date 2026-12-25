@@ -32,6 +32,10 @@ type
   public
     function HasFunction(const AName: string): Boolean; virtual; abstract;
     function Call(const AName: string; const AArguments: TArray<Variant>): Variant; virtual; abstract;
+    { an event: the function is called with one object that has ANames as its properties; AValues come back as the
+      function left them }
+    function CallWith(const AName: string; const ANames: TArray<string>; var AValues: TArray<Variant>): Variant;
+      virtual; abstract;
   end;
 
   { a report expression for the script: "Amount", "SUM(Amount)" }
@@ -266,6 +270,13 @@ type
     procedure Emit(AImage: TBandImage; ALeft, ATop: Double);
     function Cut(AImage: TBandImage; ARoom: Double): TBandImage;
     procedure OpenScript;
+    { an event of the template: False when the handler is empty or the report is only being designed; a name the
+      script does not have is an error }
+    function Fire(const AHandler: string; const ANames: TArray<string>; var AValues: TArray<Variant>;
+      out AAnswer: Variant): Boolean;
+    procedure ItemBeforePrint(AItem: TReportItem; var AShown: Boolean);
+    procedure TextBeforePrint(AItem: TReportTextItem; var AShown: Boolean; var AText: string; const AValue: Variant;
+      var ALook: TTextLook);
     function Allowed(ABand: TReportBand): Boolean;
     procedure NoteOutline(ABand: TReportBand);
     procedure PrintBand(ABand: TReportBand);
@@ -324,6 +335,7 @@ resourcestring
   SReportNoSuchRange = '집계 범위를 알 수 없습니다: %s';
   SReportNoRoom = '쪽에 내용을 둘 자리가 없습니다. 여백, 머리글, 바닥글의 높이를 확인하십시오';
   SReportNoScript = '리포트에 스크립트가 있지만 이 프로그램에는 스크립트 엔진이 없습니다';
+  SReportNoHandler = '스크립트에 %s 함수가 없습니다';
   SReportItemError = '%s: %s';
   SReportFormDepth = '서식이 서식을 너무 깊이 부릅니다: %s';
   SReportFontReplaced = '글꼴 "%s" 이(가) 없거나 TrueType 이 아니어서 "%s" 으로 바꾸었습니다';
@@ -2391,6 +2403,8 @@ begin
       try
         Places[ItemIndex].Shown := IsTrue(Item.VisibleIf);
         Places[ItemIndex].Height := Item.Height;
+        if not (Item is TReportTextItem) then
+          ItemBeforePrint(Item, Places[ItemIndex].Shown);
 
         var Moved: Double := 0;
         var IsFirst := True;
@@ -2420,9 +2434,9 @@ begin
               Places[ItemIndex].Value := Null;
             end;
           end;
-          Places[ItemIndex].Text := Text;
-
           Places[ItemIndex].Look := LookOf(Item);
+          TextBeforePrint(TextItem, Places[ItemIndex].Shown, Text, Places[ItemIndex].Value, Places[ItemIndex].Look);
+          Places[ItemIndex].Text := Text;
           var OnSide := (TextItem.Angle = 90) or (TextItem.Angle = 270);
           var TextRoom := (if OnSide then Item.Height else Item.Width) - 2 * TextItem.Padding;
           Places[ItemIndex].Layout := LayoutReportText(FPages.Fonts, Places[ItemIndex].Look.Face,
@@ -2656,6 +2670,15 @@ begin
       var Answer := FScript.Call('onBand', Arguments);
       Result := not ((VarType(Answer) = varBoolean) and not Boolean(Answer));
     end;
+    if Result then
+    begin
+      var KindName := GetEnumName(TypeInfo(TReportBandKind), Ord(ABand.Kind)).Substring(2);
+      var Values: TArray<Variant> := [ABand.Name, LowerCase(KindName.Substring(0, 1)) + KindName.Substring(1), True];
+      var Answer: Variant;
+      if Fire(ABand.OnBeforePrint, ['name', 'kind', 'visible'], Values, Answer) then
+        Result := not ((VarType(Answer) = varBoolean) and not Boolean(Answer)) and
+          not ((VarType(Values[2]) = varBoolean) and not Boolean(Values[2]));
+    end;
   finally
     FPrinting := PrintingBefore;
   end;
@@ -2667,6 +2690,9 @@ procedure TReportEngine.StartPage;
 begin
   FPage := TReportPage.Create(FPageWidth, FPageHeight);
   FPages.Pages.Add(FPage);
+  var PageValues: TArray<Variant> := [Int64(FPages.Count)];
+  var PageAnswer: Variant;
+  Fire(FDocument.OnStartPage, ['page'], PageValues, PageAnswer);
   FRow := FDocument.MarginTop;
   FRepeated.Clear;
   FColumn := 0;
@@ -3438,6 +3464,9 @@ begin
   FTotals.Clear;
   FPrinting := nil;
   FDocument.GetPageSize(FPageWidth, FPageHeight);
+  var NoValues: TArray<Variant> := nil;
+  var Answer: Variant;
+  Fire(FDocument.OnStart, nil, NoValues, Answer);
   StartPage;
 
   for var Band in FDocument.Bands do
@@ -3499,6 +3528,72 @@ begin
     end);
 end;
 
+function TReportEngine.Fire(const AHandler: string; const ANames: TArray<string>; var AValues: TArray<Variant>;
+  out AAnswer: Variant): Boolean;
+begin
+  AAnswer := Null;
+  var Name := Trim(AHandler);
+  if (Name = '') or FDesigning then
+    Exit(False);
+  if (FScript = nil) or not FScript.HasFunction(Name) then
+    raise EReportEngine.Create(SRes(@SReportNoHandler, [Name]));
+  AAnswer := FScript.CallWith(Name, ANames, AValues);
+  Result := True;
+end;
+
+function IsFalse(const AValue: Variant): Boolean;
+begin
+  Result := (VarType(AValue) = varBoolean) and not Boolean(AValue);
+end;
+
+procedure TReportEngine.ItemBeforePrint(AItem: TReportItem; var AShown: Boolean);
+begin
+  var Values: TArray<Variant> := [AItem.Name, AShown];
+  var Answer: Variant;
+  if Fire(AItem.OnBeforePrint, ['name', 'visible'], Values, Answer) then
+    AShown := not IsFalse(Answer) and not IsFalse(Values[1]);
+end;
+
+procedure TReportEngine.TextBeforePrint(AItem: TReportTextItem; var AShown: Boolean; var AText: string;
+  const AValue: Variant; var ALook: TTextLook);
+
+  function ColorText(AColor: TReportColor): string;
+  begin
+    { AARRGGBB -> #RRGGBB, or #RRGGBBAA when it is not opaque }
+    Result := '#' + IntToHex(AColor and $FFFFFF, 6);
+    if AColor shr 24 <> $FF then
+      Result := Result + IntToHex(AColor shr 24, 2);
+  end;
+
+  function Truth(const AValue: Variant; ADefault: Boolean): Boolean;
+  begin
+    Result := if VarType(AValue) = varBoolean then Boolean(AValue) else ADefault;
+  end;
+
+begin
+  if Trim(AItem.OnBeforePrint) = '' then
+    Exit;
+  var Values: TArray<Variant> := [AItem.Name, AShown, AText, AValue, ColorText(ALook.Color), ColorText(ALook.Fill),
+    ALook.Bold, ALook.Italic, ALook.Underline, ALook.FontSize, ALook.FontName];
+  var Answer: Variant;
+  if not Fire(AItem.OnBeforePrint, ['name', 'visible', 'text', 'value', 'color', 'fill', 'bold', 'italic',
+    'underline', 'fontSize', 'fontName'], Values, Answer) then
+    Exit;
+
+  AShown := not IsFalse(Answer) and Truth(Values[1], AShown);
+  AText := if ReportValueIsNull(Values[2]) then '' else VarToStr(Values[2]);
+  ALook.Color := ReportColorOf(VarToStr(Values[4]), ALook.Color);
+  ALook.Fill := ReportColorOf(VarToStr(Values[5]), ALook.Fill);
+  ALook.Bold := Truth(Values[6], ALook.Bold);
+  ALook.Italic := Truth(Values[7], ALook.Italic);
+  ALook.Underline := Truth(Values[8], ALook.Underline);
+  if VarIsNumeric(Values[9]) and (Double(Values[9]) > 0) then
+    ALook.FontSize := Double(Values[9]);
+  if VarToStr(Values[10]) <> '' then
+    ALook.FontName := VarToStr(Values[10]);
+  ALook.Face := FPages.Fonts.Face(ALook.FontName, ALook.Bold, ALook.Italic);
+end;
+
 function TReportEngine.CallFunction(const AName: string; const AArguments: TArray<Variant>; out AValue: Variant): Boolean;
 begin
   AValue := Null;
@@ -3540,7 +3635,7 @@ end;
 {$ENDREGION}
 
 var
-  ReportingEngineResStrings: array[0..9] of TResStringItem;
+  ReportingEngineResStrings: array[0..10] of TResStringItem;
 
 initialization
   ReportingEngineResStrings[0].Res := @SReportNoSuchTable; ReportingEngineResStrings[0].Name := 'SReportNoSuchTable';
@@ -3553,6 +3648,7 @@ initialization
   ReportingEngineResStrings[7].Res := @SReportNoCharts; ReportingEngineResStrings[7].Name := 'SReportNoCharts';
   ReportingEngineResStrings[8].Res := @SReportNoScript; ReportingEngineResStrings[8].Name := 'SReportNoScript';
   ReportingEngineResStrings[9].Res := @SReportFormDepth; ReportingEngineResStrings[9].Name := 'SReportFormDepth';
+  ReportingEngineResStrings[10].Res := @SReportNoHandler; ReportingEngineResStrings[10].Name := 'SReportNoHandler';
   RegisterLangStrings('Reporting.Engine', ReportingEngineResStrings);
 
 finalization

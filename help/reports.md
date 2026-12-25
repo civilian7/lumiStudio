@@ -245,6 +245,31 @@ Report1.ExportPdf('C:\work\ledger.pdf', Protection);
 - 날짜는 `Date`로 주고받습니다.
 - 스크립트는 파일, 네트워크, 타이머를 쓸 수 없습니다. 함수 하나가 5초를 넘기면 멈추고 오류가 됩니다(`ReportScriptTimeLimit`).
 
+### 이벤트
+
+항목과 밴드의 `onBeforePrint`, 리포트의 `onStart`와 `onStartPage`에는 스크립트 함수 이름을 적습니다. 엔진은 그때마다 그 함수를 부릅니다.
+
+```text
+"script": [
+  "function amountBeforePrint(item) {",
+  "  if (item.value < 0) { item.color = '#C00000'; item.bold = true; }",
+  "}"
+],
+"bands": [{"type": "data", "table": "sales", "items": [
+  {"type": "text", "name": "amount", "text": "[amount]", "onBeforePrint": "amountBeforePrint"}
+]}]
+```
+
+- 항목의 함수는 `item`을 받습니다. `name`과 `visible`이 있고 글 항목은 `text`, `value`, `color`, `fill`, `bold`, `italic`, `underline`, `fontSize`, `fontName`도 있습니다. 함수가 바꾼 값대로 찍습니다.
+- 밴드의 함수는 `name`, `kind`, `visible`을 받습니다.
+- `false`를 돌려주거나 `visible`을 `false`로 두면 그 항목이나 밴드는 찍지 않습니다.
+- `onStart`는 첫 밴드 앞에서 인자 없이 부르고 `onStartPage`는 쪽이 시작될 때 `page`(쪽 번호)를 넘겨 부릅니다.
+- 밴드는 쪽에 들어가는지 재 보느라 두 번 그려질 수 있습니다. 그래서 이 함수 안에서 횟수를 세면 틀립니다. 값을 정하는 일만 하세요.
+- 이벤트에 적은 함수가 스크립트에 없으면 오류입니다.
+- 표의 칸에는 이벤트가 없습니다.
+
+lumiReport에서는 속성 창의 이벤트 탭에서 줄을 두 번 누르면 함수가 만들어지고 소스 탭이 열립니다.
+
 스크립트는 앱이 `Reporting.Script` 유닛을 쓸 때만 실행됩니다. 이 유닛은 `reportscript` 패키지에 있고 `lumiquickjs.dll`이 필요합니다. 쓰지 않는 앱은 스크립트가 있는 템플릿을 인쇄하지 않고 오류를 냅니다.
 
 ```pascal

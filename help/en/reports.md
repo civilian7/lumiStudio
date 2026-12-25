@@ -245,6 +245,31 @@ What an expression cannot work out goes into the template's `script` as a JavaSc
 - A date is a `Date` on the script's side.
 - A script has no files, no network and no timers. A function that takes more than five seconds is stopped and is an error (`ReportScriptTimeLimit`).
 
+### Events
+
+An item's and a band's `onBeforePrint`, and the report's `onStart` and `onStartPage`, name a function of the script. The engine calls it each time.
+
+```text
+"script": [
+  "function amountBeforePrint(item) {",
+  "  if (item.value < 0) { item.color = '#C00000'; item.bold = true; }",
+  "}"
+],
+"bands": [{"type": "data", "table": "sales", "items": [
+  {"type": "text", "name": "amount", "text": "[amount]", "onBeforePrint": "amountBeforePrint"}
+]}]
+```
+
+- An item's function gets `item`: `name` and `visible`, and for a text item also `text`, `value`, `color`, `fill`, `bold`, `italic`, `underline`, `fontSize` and `fontName`. What the function sets is what is printed.
+- A band's function gets `name`, `kind` and `visible`.
+- Returning `false`, or setting `visible` to `false`, leaves the item or the band out.
+- `onStart` is called without arguments before the first band, `onStartPage` with `page` (the page's number) as a page begins.
+- A band may be laid out twice, to see whether it fits the page. Counting inside these functions gives a wrong number: set values and nothing else.
+- A function an event names and the script does not have is an error.
+- A table's cells have no events.
+
+In lumiReport, a double click on a line of the Events tab of the properties makes the function and opens the Source tab.
+
 A script runs only in an application that uses the unit `Reporting.Script`. It is in the package `reportscript` and needs `lumiquickjs.dll`. An application without it does not print a template that has a script, and says so.
 
 ```pascal
