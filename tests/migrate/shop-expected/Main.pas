@@ -5,7 +5,7 @@ interface
 uses
   Winapi.Windows, Winapi.Messages, System.SysUtils, System.Variants, System.Classes, Vcl.Graphics, Vcl.Controls,
   Vcl.Forms, Vcl.Dialogs, Vcl.StdCtrls, Vcl.ExtCtrls, Vcl.Buttons, Vcl.Menus,
-  Vcl.Edit, Vcl.Labels, Vcl.ListBox, Vcl.Bar, Vcl.PageControl, Adapters;
+  DelphiButton, Vcl.Edit, Vcl.Labels, Vcl.ListBox, Vcl.Bar, Vcl.PageControl, Adapters;
 
 type
   TMainForm = class(TForm)
@@ -15,7 +15,7 @@ type
     Pages: TPageControl;
     OrderSheet: TPageTabSheet;
     NameEdit: TEdit;
-    AddButton: TButton;
+    AddButton: TBitBtn;
     List: TListBox;
     Total: TLabel;
     Clock: TTimer;

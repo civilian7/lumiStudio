@@ -74,6 +74,23 @@ lumi's `TImage` shows a picture and nothing more. With `--adapters`, a project t
 A project that uses `TMetafile` gets the unit `DelphiMetafile.pas` as well, with `TMetafile` and `TMetafileCanvas` on
 Windows' enhanced metafiles.
 
+## Pictures of buttons and image lists
+
+An icon of 16 x 16 points blurs when Windows scales the screen. `lumi migrate` makes the small pictures of a form into
+shapes (`.svg` files beside the form), which stay sharp:
+
+- **`TImageList`:** every picture becomes an item. A picture with nothing in it keeps its place, so each `ImageIndex` stays right.
+- **`Glyph` of a `TBitBtn` or a `TSpeedButton`:** it goes into an image list of the form, `<form>Glyphs`, and the button names
+  it with `Images` and `ImageIndex`. The same picture is there once.
+- **What stays a bitmap:** a `Glyph` that the form's unit uses, one larger than 64 points, and the picture of a library's
+  button that takes nothing else. `Picture` of a `TImage` stays the picture it is.
+
+Details of one point may look different: open the form and look at the icons. To replace one, put another `.svg` file in
+its place.
+
+With `--adapters`, a project that uses `TBitBtn` gets the unit `DelphiButton.pas`: `Glyph`, `Layout`, `Margin`,
+`Spacing` and `Kind` work as before. `Kind` sets the caption and the answer, and brings no picture.
+
 ## Delphi's tree view
 
 With `--adapters`, a project that uses `TTreeView` gets the unit `DelphiTree.pas` with the class `TDelphiTreeView`, and
