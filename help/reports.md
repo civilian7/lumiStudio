@@ -334,7 +334,8 @@ Report1.ExportPdf('C:\work\ledger.pdf', Protection);
 - `expression`이 있으면 새 함수가 됩니다. `parameters`에 적은 이름을 식 안에서 쓰고 `[VAT(amount)]`처럼 부릅니다. 빼고 부른 인자는 비어 있는 값(null)입니다.
 - `kind`는 `logic`, `number`, `text`, `date`, `format`, `convert`, `other` 가운데 하나이고 목록에서 묶이는 자리를 정합니다.
 - 같은 이름을 다시 등록하면 나중 것이 남습니다. 식을 읽지 못하면 함수 이름과 함께 오류가 납니다.
-- lumiReport는 프로그램 옆 `functions` 폴더와 설정 폴더의 `functions` 폴더에 있는 파일을 시작할 때 읽습니다. 설명은 데이터 패널의 툴팁과 스크립트 편집기의 자동 완성에 나옵니다.
+- 파일을 코드에서 고칠 때는 `TReportFunctionLibrary`를 씁니다. `LoadFromFile`로 읽어 `Functions`를 고친 뒤 `SaveToFile`로 쓰고, `Register`와 `Unregister`로 등록하거나 거둡니다. 함수 하나는 `Problem`으로 잘못된 곳을 묻고 `EvaluateText('200, 150')`로 등록하기 전에 돌려 봅니다.
+- lumiReport는 프로그램 옆 `functions` 폴더와 설정 폴더의 `functions` 폴더에 있는 파일을 시작할 때 읽습니다. 설명은 데이터 패널의 툴팁과 스크립트 편집기의 자동 완성에 나옵니다. 리포트 메뉴의 함수 편집기로 파일을 손대지 않고 함수를 만들 수 있습니다.
 
 집계의 범위는 놓인 밴드가 정합니다. 그룹 바닥글이면 그 그룹, 쪽 바닥글이면 그 쪽입니다. 둘째 인자로 `page`, `running`, `group`, `all`을 적어 바꿀 수 있습니다. 머리글에서도 합계를 쓸 수 있습니다.
 

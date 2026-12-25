@@ -334,7 +334,8 @@ What the functions do, and functions of your own, are written in an XML file and
 - With `expression` it is a new function: the names in `parameters` are used inside the expression, and it is called as `[VAT(amount)]`. An argument left out is null.
 - `kind` is one of `logic`, `number`, `text`, `date`, `format`, `convert`, `other`; it decides where the function is listed.
 - Registering a name again replaces the earlier one. An expression that cannot be read is an error that names the function.
-- lumiReport reads the files of the `functions` folder beside the program and of the one in its settings folder when it starts. The descriptions appear as tooltips in the data panel and in the script editor's completion.
+- Code changes a file through `TReportFunctionLibrary`: `LoadFromFile`, change `Functions`, `SaveToFile`; `Register` and `Unregister` put its functions in and take them away. One function says what is wrong with it in `Problem`, and `EvaluateText('200, 150')` runs it before it is registered.
+- lumiReport reads the files of the `functions` folder beside the program and of the one in its settings folder when it starts. The descriptions appear as tooltips in the data panel and in the script editor's completion. The Function Editor of its Report menu makes functions without touching the file.
 
 The band a total stands on decides its range: the group in a group footer, the page in a page footer. A second argument changes it: `page`, `running`, `group` or `all`. Totals work in headers too.
 

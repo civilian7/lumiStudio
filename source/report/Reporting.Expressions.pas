@@ -107,6 +107,8 @@ type
 procedure RegisterReportFunction(const AName: string; AMinArguments, AMaxArguments: Integer;
   const AFunction: TReportFunction; AKind: TReportFunctionKind = fkOther; const ASignature: string = '';
   const ADescription: string = '');
+{ Takes a registered function away, and what was said of it; False: there was none. The totals stay }
+function UnregisterReportFunction(const AName: string): Boolean;
 { What a function does, in a line, said from outside - a library of descriptions (Reporting.FunctionLibrary) says it of
   the engine's own, the totals' too. An empty text leaves what was said; so does an empty signature }
 procedure DescribeReportFunction(const AName, ADescription: string; const ASignature: string = '');
@@ -396,6 +398,19 @@ begin
   { not from the initialization alone: a package loaded at run time may not have run it }
   if (Functions = nil) or not Functions.ContainsKey('IF') then
     RegisterStandardFunctions;
+end;
+
+function UnregisterReportFunction(const AName: string): Boolean;
+begin
+  NeedFunctions;
+  var Key := UpperCase(Trim(AName));
+  Result := Functions.ContainsKey(Key);
+  if Result then
+  begin
+    Functions.Remove(Key);
+    if Described <> nil then
+      Described.Remove(Key);
+  end;
 end;
 
 procedure DescribeReportFunction(const AName, ADescription, ASignature: string);
