@@ -180,6 +180,8 @@ type
     FShowTodayBar: Boolean;
     FAsks, FBids: TStockBookLevels;
     FHighlights: TArray<TStockHighlight>;
+    FShowLastChange: Boolean;
+    FShowBarTip: Boolean;
     FAskChange, FBidChange: Double;
     FTickEffectMs: Integer;
     FLastTickPrice: Double;
@@ -205,6 +207,7 @@ type
     function BarAt(AIndex: Integer): TStockBar;
     procedure PaintTodayBar(const ACanvas: TCanvasBase; const AMap: TStockMap);
     procedure PaintOrderBook(const ACanvas: TCanvasBase; const AMap: TStockMap);
+    procedure PaintBarTip(const ACanvas: TCanvasBase);
     procedure PaintHighlights(const ACanvas: TCanvasBase; const AMap: TStockMap; ANow: Int64);
     function HasOrderBook: Boolean;
     /// 합계 글자 묶음의 첫 줄 가운데와 줄 수. 그쪽 막대가 없으면 줄 수가 -1, 글자가 없으면 0.
@@ -254,6 +257,15 @@ type
     ///   값과 그 값이 처음 나온 시각을 적고, 앞 봉의 종가에서 지금 값까지는 진한 색으로 덧칠한다.</summary>
     /// <remarks>주의: 값축의 범위가 오늘의 고가와 저가를 담도록 넓어진다.</remarks>
     property ShowTodayBar: Boolean read FShowTodayBar write FShowTodayBar;
+    /// <summary>마지막 값이 견주는 값: 하루 안의 봉이면 앞 날의 마지막 종가, 아니면 앞 봉의 종가. 앞에 봉이 없으면 NaN.</summary>
+    function LastBase: Double;
+    /// <summary>십자선이 봉 위에 있을 때의 그 봉의 번호(그리는 봉). 봉의 고가와 저가 사이(위아래 4px 더)가 아니면 -1.</summary>
+    function BarUnderCross: Integer;
+    /// <summary>현재가 꼬리표 옆에 등락률을 적을지(기본 끔). 오른 날은 꼬리표 아래, 내린 날은 위에 놓고, 자리가 없으면 반대쪽.
+    ///   0.00% 는 적지 않는다.</summary>
+    property ShowLastChange: Boolean read FShowLastChange write FShowLastChange;
+    /// <summary>십자선이 봉 위에 있을 때 그 봉의 일시·시가·고가·저가·종가·등락·거래량을 상자로 보일지(기본 끔).</summary>
+    property ShowBarTip: Boolean read FShowBarTip write FShowBarTip;
     /// <summary>봉 하나를 눈에 띄게 한다. 같은 봉에 같은 방법이 이미 있으면 그것을 바꾸고 때도 다시 잡는다.</summary>
     /// <param name="ADurationMs">이만큼 지나면 5초에 걸쳐 흐려지다 없어진다. 0 이면 지울 때까지.</param>
     /// <param name="ANow">지금(ms). RenderOver 에 주는 OverAt 과 같은 시계여야 한다.</param>
@@ -417,9 +429,14 @@ resourcestring
   SStockBarFmt = '시 %s  고 %s  저 %s  종 %s';
   SStockHighest = '최고';
   SStockLowest = '최저';
+  SStockTipOpen = '시가';
+  SStockTipHigh = '고가';
+  SStockTipLow = '저가';
+  SStockTipClose = '종가';
+  SStockTipChange = '등락';
 
 var
-  SceneResStrings: array[0..3] of TResStringItem;
+  SceneResStrings: array[0..8] of TResStringItem;
 
 const
   PRICE_PANE = 0;
@@ -1474,6 +1491,173 @@ begin
   ACanvas.LineTo(LMap.Plot.Right, LY);
   ACanvas.StrokePathDashed(LColor.WithAlphaF(0.6), 1, True);
   PaintTag(ACanvas, FormatFloat(MaskOf, LBar.Close), LMap.Plot.Right, LY, False, AArea, LColor);
+
+  // 등락률: 오른 날은 값이 위쪽에 있기 쉬워 아래에, 내린 날은 위에
+  var LBase := LastBase;
+  if FShowLastChange and IsNumber(LBase) and (LBase > 0) then
+  begin
+    var LChange := (LBar.Close - LBase) / LBase * 100;
+    var LText := FormatFloat('+0.00;-0.00', LChange) + '%';
+    if Abs(LChange) >= 0.005 then
+    begin
+      ACanvas.SetFont(FColors.FontName, FFontSize);
+      var LSize := ACanvas.MeasureText(LText);
+      var LHalf := LSize.Height / 2;
+      var LBelow := LY + LHalf + 2;
+      var LAbove := LY - LHalf - 2 - LSize.Height;
+      var LTop := if LChange >= 0 then LBelow else LAbove;
+      if (LTop <= LMap.Plot.Top) or (LTop + LSize.Height >= LMap.Plot.Bottom) then
+      begin
+        LTop := if LChange >= 0 then LAbove else LBelow;
+      end;
+
+      if (LTop > LMap.Plot.Top) and (LTop + LSize.Height < LMap.Plot.Bottom) then
+      begin
+        var LInk := LineInk(if LChange >= 0 then FColors.UpColor else FColors.DownColor);
+        var LBox := TRectF.Create(LMap.Plot.Right + 1, LTop, Max(AArea.Right - 1, LMap.Plot.Right + LSize.Width + 9),
+          LTop + LSize.Height);
+        ACanvas.FillRect(LBox, Ink(FColors.Background));
+        ACanvas.StrokeRect(LBox, LInk, 1);
+        ACanvas.DrawText(LText, LBox.Left + 4, LBox.Top, LInk);
+      end;
+    end;
+  end;
+end;
+
+function TStockScene.LastBase: Double;
+const
+  DAY = 1000000;
+begin
+  Result := NaN;
+  var LLast := FShown.Count - 1;
+  if LLast < 1 then
+  begin
+    Exit;
+  end;
+
+  // 하루 안의 봉이면 오늘의 첫 봉 앞까지 거슬러 간다
+  var LBefore := LLast - 1;
+  var LToday: TStockTodayBar;
+  if TodayBar(LToday) then
+  begin
+    LBefore := LToday.FirstIndex - 1;
+  end;
+
+  if LBefore >= 0 then
+  begin
+    Result := FShown[LBefore].Close;
+  end;
+end;
+
+function TStockScene.BarUnderCross: Integer;
+begin
+  Result := -1;
+  if not FCross.IsOn or (FShown.Count = 0) or (PaneAt(FCross.X, FCross.Y) <> 0) or
+    (FPanes[0].Id <> PRICE_PANE) then
+  begin
+    Exit;
+  end;
+
+  var LMap := FPanes[0].Map;
+  var LIndex := Round(LMap.BarAt(FCross.X));
+  if (LIndex < 0) or (LIndex >= FShown.Count) then
+  begin
+    Exit;
+  end;
+
+  var LBar := BarAt(LIndex);
+  if (FCross.Y >= LMap.Y(LBar.High) - 4) and (FCross.Y <= LMap.Y(LBar.Low) + 4) then
+  begin
+    Result := LIndex;
+  end;
+end;
+
+procedure TStockScene.PaintBarTip(const ACanvas: TCanvasBase);
+const
+  PAD = 8;
+  LINE = 17;
+  GAP = 18;
+  AWAY = 14;
+begin
+  var LIndex := BarUnderCross;
+  if not FShowBarTip or (LIndex < 0) then
+  begin
+    Exit;
+  end;
+
+  var LBar := BarAt(LIndex);
+  var LMask := MaskOf;
+  var LNames: TArray<string> := [SStockTipOpen, SStockTipHigh, SStockTipLow, SStockTipClose];
+  var LValues: TArray<string> := [FormatFloat(LMask, LBar.Open), FormatFloat(LMask, LBar.High), FormatFloat(LMask, LBar.Low),
+    FormatFloat(LMask, LBar.Close)];
+  var LChange := NaN;
+  if (LIndex > 0) and (FShown[LIndex - 1].Close > 0) then
+  begin
+    LChange := (LBar.Close - FShown[LIndex - 1].Close) / FShown[LIndex - 1].Close * 100;
+    LNames := LNames + [SStockTipChange];
+    LValues := LValues + [FormatFloat('+0.00;-0.00;0.00', LChange) + '%'];
+  end;
+
+  if FShown[LIndex].Volume > 0 then
+  begin
+    LNames := LNames + [SStockVolume];
+    LValues := LValues + [FormatFloat('#,##0.##', FShown[LIndex].Volume)];
+  end;
+
+  var LTime := FShown[LIndex].Time;
+  var LHead := FormatDateTime(if LTime mod 1000000 = 0 then 'yyyy/mm/dd' else 'yyyy/mm/dd hh:nn', StockDate(LTime));
+  ACanvas.SetFont(FColors.FontName, FFontSize);
+  var LNameWidth: Single := 0;
+  var LValueWidth: Single := 0;
+  for var I := 0 to High(LNames) do
+  begin
+    LNameWidth := Max(LNameWidth, ACanvas.MeasureText(LNames[I]).Width);
+    LValueWidth := Max(LValueWidth, ACanvas.MeasureText(LValues[I]).Width);
+  end;
+
+  var LWidth := Max(ACanvas.MeasureText(LHead).Width, LNameWidth + GAP + LValueWidth) + PAD * 2;
+  var LHeight := PAD * 2 + LINE * (Length(LNames) + 1);
+
+  // 십자선의 오른쪽 아래에. 넘치면 반대쪽으로 뒤집고 영역 안에 가둔다
+  var LPlot := FPanes[0].Map.Plot;
+  if (LWidth > LPlot.Width) or (LHeight > LPlot.Height) then
+  begin
+    Exit;
+  end;
+
+  var LLeft := FCross.X + AWAY;
+  var LTop := FCross.Y + AWAY;
+  if LLeft + LWidth > LPlot.Right then
+  begin
+    LLeft := FCross.X - AWAY - LWidth;
+  end;
+
+  if LTop + LHeight > LPlot.Bottom then
+  begin
+    LTop := FCross.Y - AWAY - LHeight;
+  end;
+
+  LLeft := EnsureRange(LLeft, LPlot.Left, LPlot.Right - LWidth);
+  LTop := EnsureRange(LTop, LPlot.Top, LPlot.Bottom - LHeight);
+  var LBox := TRectF.Create(Round(LLeft) + 0.5, Round(LTop) + 0.5, Round(LLeft) + 0.5 + LWidth, Round(LTop) + 0.5 + LHeight);
+  ACanvas.FillRect(LBox, Ink(FColors.Background, 0.95));
+  ACanvas.StrokeRect(LBox, Ink(FColors.CrosshairColor), 1);
+  var LText := Ink(FColors.TextColor);
+  var LSize := ACanvas.MeasureText(LHead);
+  var LAt := LBox.Top + PAD;
+  ACanvas.DrawText(LHead, LBox.Left + PAD, LAt + (LINE - LSize.Height) / 2, LText);
+  for var I := 0 to High(LNames) do
+  begin
+    LAt := LAt + LINE;
+    var LInk := LText;
+    if (LNames[I] = SStockTipChange) and (Abs(LChange) >= 0.005) then
+    begin
+      LInk := LineInk(if LChange > 0 then FColors.UpColor else FColors.DownColor);
+    end;
+
+    ACanvas.DrawText(LNames[I], LBox.Left + PAD, LAt + (LINE - LSize.Height) / 2, LText);
+    ACanvas.DrawText(LValues[I], LBox.Right - PAD - ACanvas.MeasureText(LValues[I]).Width, LAt + (LINE - LSize.Height) / 2, LInk);
+  end;
 end;
 
 function StockProfile(ABars: TStockBars; AFrom, ATo, ARows: Integer; out ALow, AHigh: Double): TArray<Double>;
@@ -1943,6 +2127,7 @@ begin
   ACanvas.StrokePathDashed(LColor, 1, False);
   PaintTag(ACanvas, FormatFloat(MaskAt(FPanes[LPane].Id), LMap.ValueAt(FCross.Y)), LMap.Plot.Right, FCross.Y, False,
     AArea, LColor);
+  PaintBarTip(ACanvas);
 end;
 
 procedure TStockScene.Render(const ACanvas: TCanvasBase; const AArea: TRectF);
@@ -3026,6 +3211,16 @@ begin
       LJson.B['todayBar'] := True;
     end;
 
+    if FShowLastChange then
+    begin
+      LJson.B['lastChange'] := True;
+    end;
+
+    if FShowBarTip then
+    begin
+      LJson.B['barTip'] := True;
+    end;
+
     if FShowProfile then
     begin
       LJson.B['profile'] := True;
@@ -3132,6 +3327,8 @@ begin
 
     FShowExtremes := LJson.B['extremes'];
     FShowTodayBar := LJson.B['todayBar'];
+    FShowLastChange := LJson.B['lastChange'];
+    FShowBarTip := LJson.B['barTip'];
     FShowProfile := LJson.B['profile'];
     FProfileRows := if LJson.Contains('profileRows') then EnsureRange(LJson.I['profileRows'], 2, 200) else 24;
 
@@ -3182,6 +3379,11 @@ initialization
   SceneResStrings[1].Res := @SStockBarFmt; SceneResStrings[1].Name := 'SStockBarFmt';
   SceneResStrings[2].Res := @SStockHighest; SceneResStrings[2].Name := 'SStockHighest';
   SceneResStrings[3].Res := @SStockLowest; SceneResStrings[3].Name := 'SStockLowest';
+  SceneResStrings[4].Res := @SStockTipOpen; SceneResStrings[4].Name := 'SStockTipOpen';
+  SceneResStrings[5].Res := @SStockTipHigh; SceneResStrings[5].Name := 'SStockTipHigh';
+  SceneResStrings[6].Res := @SStockTipLow; SceneResStrings[6].Name := 'SStockTipLow';
+  SceneResStrings[7].Res := @SStockTipClose; SceneResStrings[7].Name := 'SStockTipClose';
+  SceneResStrings[8].Res := @SStockTipChange; SceneResStrings[8].Name := 'SStockTipChange';
   RegisterLangStrings('Stock.Scene', SceneResStrings);
 
 finalization
