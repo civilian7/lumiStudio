@@ -308,6 +308,7 @@ type
     FKeyTip: string;
     FShowLauncher: Boolean;
     FLauncherKeyTip: string;
+    FShrinkPriority: Integer;
     FVisible: Boolean;
 
     FOnLauncherClick: TNotifyEvent;
@@ -324,6 +325,7 @@ type
     procedure SetIconName(const AValue: string);
     procedure SetItems(AValue: TRibbonItems);
     procedure SetShowLauncher(AValue: Boolean);
+    procedure SetShrinkPriority(AValue: Integer);
     procedure SetVisible(AValue: Boolean);
   protected
     function GetDisplayName: string; override;
@@ -354,6 +356,10 @@ type
     property ShowLauncher: Boolean read FShowLauncher write SetShowLauncher default False;
     /// <summary>대화상자 런처의 키팁(Office 의 'FN', 'PG' 같은 것).</summary>
     property LauncherKeyTip: string read FLauncherKeyTip write FLauncherKeyTip;
+    /// <summary>
+    ///   폭이 모자랄 때 줄어드는 차례. 값이 큰 그룹부터 줄고, 같으면 오른쪽 그룹부터 준다(Word 의 '단락이 스타일보다 먼저' 같은 차례를 낸다).
+    /// </summary>
+    property ShrinkPriority: Integer read FShrinkPriority write SetShrinkPriority default 0;
     /// <summary>보이기 여부.</summary>
     property Visible: Boolean read FVisible write SetVisible default True;
 
@@ -668,6 +674,7 @@ type
 
     { --- 렌더 --- }
     procedure PaintTabStrip;
+    procedure PaintMinimizeButton;
     procedure PaintContextBand;
     procedure PaintQuickAccess;
     procedure PaintGroupArea;
@@ -1716,6 +1723,8 @@ begin
   FIconName := LSrc.FIconName;
   FKeyTip := LSrc.FKeyTip;
   FShowLauncher := LSrc.FShowLauncher;
+  FLauncherKeyTip := LSrc.FLauncherKeyTip;
+  FShrinkPriority := LSrc.FShrinkPriority;
   FVisible := LSrc.FVisible;
   FItems.Assign(LSrc.FItems);
 
@@ -1779,6 +1788,15 @@ end;
 procedure TRibbonGroup.SetItems(AValue: TRibbonItems);
 begin
   FItems.Assign(AValue);
+end;
+
+procedure TRibbonGroup.SetShrinkPriority(AValue: Integer);
+begin
+  if FShrinkPriority <> AValue then
+  begin
+    FShrinkPriority := AValue;
+    Changed(False);
+  end;
 end;
 
 procedure TRibbonGroup.SetShowLauncher(AValue: Boolean);
@@ -3254,6 +3272,15 @@ begin
   FGroupAreaRect := Rect(0, FTabStripRect.Bottom, Width,
     FTabStripRect.Bottom + Sc(FGroupHeight));
 
+  { Word 는 펼쳐 있는 동안 접는 꺾쇠를 본문 판의 오른쪽 아래에 둔다. 접혀 있으면 판이 없으니 탭 줄 끝에 남는다. }
+  if not FMinimized and not FMinButtonRect.IsEmpty then
+  begin
+    var LBtn := Sc(CMIN_BTN);
+
+    FMinButtonRect := Rect(Width - Sc(8) - LBtn, FGroupAreaRect.Bottom - Sc(6) - LBtn,
+      Width - Sc(8), FGroupAreaRect.Bottom - Sc(6));
+  end;
+
   HideInactiveItems;
 
   var LTab := GetActiveTab;
@@ -3279,11 +3306,42 @@ begin
 
   var LAvail := Width - Sc(CGROUP_PAD);
 
+  { 접는 꺾쇠의 자리는 그룹이 덮지 않는다 }
+  if not FMinButtonRect.IsEmpty then
+  begin
+    LAvail := FMinButtonRect.Left - Sc(2);
+  end;
+
+  { 줄이는 차례 — ShrinkPriority 가 큰 그룹부터, 같으면 오른쪽부터 }
+  var LOrder: TArray<Integer>;
+  SetLength(LOrder, LTab.Groups.Count);
+
+  for var I := 0 to High(LOrder) do
+  begin
+    LOrder[I] := High(LOrder) - I;
+  end;
+
+  for var I := 1 to High(LOrder) do
+  begin
+    var LMoved := LOrder[I];
+    var J := I - 1;
+
+    while (J >= 0) and (LTab.Groups[LOrder[J]].ShrinkPriority < LTab.Groups[LMoved].ShrinkPriority) do
+    begin
+      LOrder[J + 1] := LOrder[J];
+      Dec(J);
+    end;
+
+    LOrder[J + 1] := LMoved;
+  end;
+
   { 2) 넘치면 Word 처럼 <b>오른쪽 그룹부터, 한 그룹을 끝까지</b> 줄인다 — 그 그룹을 압축 → 그림만 → 접힘으로
        낮춰 보고, 그래도 모자라면 그제서야 그 왼쪽 그룹을 건드린다. 왼쪽(가장 자주 쓰는 그룹)은
        오른쪽이 모두 접힐 때까지 제 모습을 지킨다. (Word 를 같은 폭으로 놓고 견준 결과다.) }
-  for var I := LTab.Groups.Count - 1 downto 0 do
+  for var LStep := 0 to High(LOrder) do
   begin
+    var I := LOrder[LStep];
+
     if LTotal <= LAvail then
     begin
       Break;
@@ -4831,6 +4889,19 @@ begin
     if FQatCustomRect.IsEmpty then
     begin
       GetCursorPos(LPt);
+
+      var LHost := CaptionHost;
+
+      if Assigned(LHost) and Assigned(LHost.CaptionBar) and Assigned(FCaptionQatButtons) and
+         (FCaptionQatButtons.Count > 0) then
+      begin
+        var LCustomize := TCaptionButtonItem(FCaptionQatButtons[FCaptionQatButtons.Count - 1]);
+
+        if not LCustomize.FRect.IsEmpty then
+        begin
+          LPt := LHost.CaptionBar.ClientToScreen(Point(LCustomize.FRect.Left, LCustomize.FRect.Bottom));
+        end;
+      end;
     end;
 
     PopupMenuAt(LMenu, LPt.X, LPt.Y);
@@ -6457,7 +6528,16 @@ begin
     PaintKeyTip(LTab.FTabRect, LTab.KeyTip, ktsTabs);
   end;
 
-  { 접기 단추 — 위/아래 꺾쇠. }
+end;
+
+procedure TRibbon.PaintMinimizeButton;
+begin
+  if FMinButtonRect.IsEmpty then
+  begin
+    Exit;
+  end;
+
+  { 접기 단추 — 위/아래 꺾쇠. 펼쳐 있으면 본문 판 위에 놓이므로 판을 그린 다음에 그린다. }
   var LArrowDir := adUp;
   if FMinimized then
   begin
@@ -7093,6 +7173,7 @@ begin
   PushPartStyleFont(D2D, ResolvedPartStyle('item', ssNormal), Font.Name, Font.Size);
   PaintGroupArea;
   PopPartStyleFont(D2D, Font.Name, Font.Size);
+  PaintMinimizeButton;
 
   { 주의: BeginD2DPaint 로 연 배치는 반드시 EndDraw 로 닫는다 — 안 닫으면 아무것도 나오지 않는다. }
 end;
