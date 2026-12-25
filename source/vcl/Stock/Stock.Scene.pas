@@ -9,6 +9,7 @@ uses
   System.Types,
   System.UITypes,
   System.SysUtils,
+  System.Math,
   System.Generics.Collections,
   System.Json,
   Vcl.Graphics,
@@ -27,6 +28,29 @@ uses
 type
   /// <summary>봉을 그리는 모양. 렌코와 삼선전환은 시간을 버리고 봉을 새로 만든다 — 지표도 그 봉으로 센다.</summary>
   TStockChartKind = (sckCandle, sckBar, sckHlcBar, sckHeikinAshi, sckLine, sckArea, sckRenko, sckLineBreak);
+
+  /// <summary>봉에 붙이는 표시의 종류: 산 자리, 판 자리, 그 밖의 메모.</summary>
+  TStockMarkKind = (smkBuy, smkSell, smkNote);
+
+  /// <summary>봉에 붙이는 표시 — 매매한 자리나 공시 같은 일.</summary>
+  TStockMark = record
+    /// <summary>표시가 붙는 봉의 시각(yyyymmddhhnnss). 더 긴 기간으로 묶어 보면 그 시각이 든 봉에 붙는다.</summary>
+    Time: Int64;
+    Kind: TStockMarkKind;
+    /// <summary>표시 옆에 적는 글. 비우면 표시만.</summary>
+    Text: string;
+    /// <summary>표시가 가리키는 값(매매가). NaN 이면 산 자리는 봉의 저가, 나머지는 고가.</summary>
+    Price: Double;
+  end;
+
+  /// <summary>값 하나를 가로지르는 선 — 매입가, 목표가, 손절가 따위.</summary>
+  TStockPriceLine = record
+    Price: Double;
+    /// <summary>선의 왼쪽 끝에 적는 이름.</summary>
+    Text: string;
+    /// <summary>clNone 이면 글자 색.</summary>
+    Color: TColor;
+  end;
 
   /// <summary>위아래로 나눈 영역 하나.</summary>
   TStockPane = record
@@ -70,6 +94,11 @@ type
     FSelected: TStockDrawing;
     FCross: TStockCross;
     FHeikin: TStockBarArray;
+    FShowExtremes: Boolean;
+    FShowProfile: Boolean;
+    FProfileRows: Integer;
+    FMarks: TArray<TStockMark>;
+    FPriceLines: TArray<TStockPriceLine>;
     procedure SetKind(AValue: TStockChartKind);
     procedure SetFrame(AValue: TStockTimeFrame);
     procedure SetFrameCount(AValue: Integer);
@@ -93,6 +122,10 @@ type
     procedure PaintDrawings(const ACanvas: TCanvasBase);
     procedure PaintLegend(const ACanvas: TCanvasBase; const APane: TStockPane);
     procedure PaintLastPrice(const ACanvas: TCanvasBase; const AArea: TRectF);
+    procedure PaintProfile(const ACanvas: TCanvasBase; const AMap: TStockMap);
+    procedure PaintExtremes(const ACanvas: TCanvasBase; const AMap: TStockMap);
+    procedure PaintMarks(const ACanvas: TCanvasBase; const AMap: TStockMap);
+    procedure PaintPriceLines(const ACanvas: TCanvasBase; const AArea: TRectF);
     procedure PaintCross(const ACanvas: TCanvasBase; const AArea: TRectF);
     procedure PaintTag(const ACanvas: TCanvasBase; const AText: string; AX, AY: Single; AIsBelow: Boolean;
       const AArea: TRectF; const AColor: TColorArgb);
@@ -128,6 +161,13 @@ type
     function SplitterAt(AX, AY: Single): Integer;
     /// <summary>경계를 AY 로 옮긴다.</summary>
     procedure DragSplitter(AUpper: Integer; AY: Single);
+
+    /// <summary>봉에 표시를 붙인다. 값을 주지 않으면 봉의 저가(산 자리)나 고가에 붙는다.</summary>
+    procedure AddMark(ATime: Int64; AKind: TStockMarkKind; const AText: string = ''; APrice: Double = NaN);
+    procedure ClearMarks;
+    /// <summary>값 하나를 가로지르는 선을 더한다. 값축의 범위는 선을 따라가지 않는다 — 보이는 봉 밖의 선은 안 보인다.</summary>
+    procedure AddPriceLine(APrice: Double; const AText: string = ''; AColor: TColor = clNone);
+    procedure ClearPriceLines;
 
     /// <summary>설정, 지표, 그린 것을 적는다. 봉은 적지 않는다.</summary>
     function ToJson: string;
@@ -165,18 +205,35 @@ type
     property VisibleCount: Double read FVisible write SetVisible;
     property Selected: TStockDrawing read FSelected write FSelected;
     property Cross: TStockCross read FCross write FCross;
+    /// <summary>보이는 봉 가운데 가장 높은 값과 가장 낮은 값에 이름표를 단다. 괄호 안은 그 값에서 마지막 종가까지의 등락.</summary>
+    property ShowExtremes: Boolean read FShowExtremes write FShowExtremes;
+    /// <summary>매물대 — 보이는 봉의 거래량을 값의 구간별로 모아 가격 영역 왼쪽에 가로 막대로 그린다.</summary>
+    property ShowProfile: Boolean read FShowProfile write FShowProfile;
+    /// <summary>매물대의 구간 수(2~200, 기본 24).</summary>
+    property ProfileRows: Integer read FProfileRows write FProfileRows;
+    property Marks: TArray<TStockMark> read FMarks;
+    property PriceLines: TArray<TStockPriceLine> read FPriceLines;
   end;
+
+/// <summary>
+///   봉 AFrom..ATo 의 거래량을 값의 구간 ARows 개에 나눠 담는다 — 매물대.
+/// </summary>
+/// <remarks>
+///   봉 하나의 거래량은 그 봉의 저가~고가가 걸친 구간들에 걸친 길이만큼 나뉜다(고가와 저가가 같으면 한 구간에 다).
+///   ALow, AHigh 는 그 봉들의 최저가와 최고가다. 봉이 없거나 값이 하나뿐이면 빈 배열이다.
+/// </remarks>
+function StockProfile(ABars: TStockBars; AFrom, ATo, ARows: Integer; out ALow, AHigh: Double): TArray<Double>;
 
 const
   STOCK_CHART_KIND_NAMES: array[TStockChartKind] of string = (
     'candle', 'bar', 'hlcBar', 'heikinAshi', 'line', 'area', 'renko', 'lineBreak');
+  STOCK_MARK_KIND_NAMES: array[TStockMarkKind] of string = ('buy', 'sell', 'note');
   STOCK_FRAME_NAMES: array[TStockTimeFrame] of string = ('', 'second', 'minute', 'day', 'week', 'month', 'year');
 
 implementation
 
 {$REGION 'uses'}
 uses
-  System.Math,
   System.Lang,
   Charting.Panes,
   Charting.Candles,
@@ -186,9 +243,11 @@ uses
 resourcestring
   SStockVolume = '거래량';
   SStockBarFmt = '시 %s  고 %s  저 %s  종 %s';
+  SStockHighest = '최고';
+  SStockLowest = '최저';
 
 var
-  SceneResStrings: array[0..1] of TResStringItem;
+  SceneResStrings: array[0..3] of TResStringItem;
 
 const
   PRICE_PANE = 0;
@@ -219,6 +278,7 @@ begin
   FBarStyle := TStockBarStyle.Default;
   FFrameCount := 1;
   FShowVolume := True;
+  FProfileRows := 24;
   FFontSize := 9;
   FVisible := EMPTY_BARS;
   FIsStale := True;
@@ -1187,6 +1247,256 @@ begin
   PaintTag(ACanvas, FormatFloat(MaskOf, LBar.Close), LMap.Plot.Right, LY, False, AArea, LColor);
 end;
 
+function StockProfile(ABars: TStockBars; AFrom, ATo, ARows: Integer; out ALow, AHigh: Double): TArray<Double>;
+begin
+  Result := nil;
+  ALow := Infinity;
+  AHigh := NegInfinity;
+  AFrom := Max(0, AFrom);
+  ATo := Min(ABars.Count - 1, ATo);
+  for var I := AFrom to ATo do
+  begin
+    ALow := Min(ALow, ABars[I].Low);
+    AHigh := Max(AHigh, ABars[I].High);
+  end;
+
+  if (ARows < 1) or not (AHigh > ALow) then
+  begin
+    Exit;
+  end;
+
+  SetLength(Result, ARows);
+  var LStep := (AHigh - ALow) / ARows;
+  for var I := AFrom to ATo do
+  begin
+    var LBar := ABars[I];
+    if not (LBar.Volume > 0) then
+    begin
+      Continue;
+    end;
+
+    var LFirst := EnsureRange(Floor((LBar.Low - ALow) / LStep), 0, ARows - 1);
+    var LLast := EnsureRange(Floor((LBar.High - ALow) / LStep), 0, ARows - 1);
+    if not (LBar.High > LBar.Low) then
+    begin
+      Result[LFirst] := Result[LFirst] + LBar.Volume;
+      Continue;
+    end;
+
+    for var LRow := LFirst to LLast do
+    begin
+      var LShared := Min(LBar.High, ALow + (LRow + 1) * LStep) - Max(LBar.Low, ALow + LRow * LStep);
+      if LShared > 0 then
+      begin
+        Result[LRow] := Result[LRow] + LBar.Volume * LShared / (LBar.High - LBar.Low);
+      end;
+    end;
+  end;
+end;
+
+procedure TStockScene.AddMark(ATime: Int64; AKind: TStockMarkKind; const AText: string; APrice: Double);
+begin
+  var LMark: TStockMark;
+  LMark.Time := ATime;
+  LMark.Kind := AKind;
+  LMark.Text := AText;
+  LMark.Price := APrice;
+  FMarks := FMarks + [LMark];
+  FIsStale := True;
+end;
+
+procedure TStockScene.ClearMarks;
+begin
+  FMarks := nil;
+  FIsStale := True;
+end;
+
+procedure TStockScene.AddPriceLine(APrice: Double; const AText: string; AColor: TColor);
+begin
+  var LLine: TStockPriceLine;
+  LLine.Price := APrice;
+  LLine.Text := AText;
+  LLine.Color := AColor;
+  FPriceLines := FPriceLines + [LLine];
+  FIsStale := True;
+end;
+
+procedure TStockScene.ClearPriceLines;
+begin
+  FPriceLines := nil;
+  FIsStale := True;
+end;
+
+{ 매물대: 봉 뒤에, 가격 영역의 왼쪽 삼분의 일까지 }
+procedure TStockScene.PaintProfile(const ACanvas: TCanvasBase; const AMap: TStockMap);
+begin
+  var LLow, LHigh: Double;
+  var LRows := StockProfile(FShown, Max(0, Floor(FFirst)), Min(FShown.Count - 1, Ceil(FFirst + FVisible)),
+    EnsureRange(FProfileRows, 2, 200), LLow, LHigh);
+  var LMost := MaxValue(LRows + [0]);
+  if not (LMost > 0) then
+  begin
+    Exit;
+  end;
+
+  var LStep := (LHigh - LLow) / Length(LRows);
+  for var I := 0 to High(LRows) do
+  begin
+    var LTop := AMap.Y(LLow + (I + 1) * LStep);
+    var LBottom := AMap.Y(LLow + I * LStep);
+    var LWidth := AMap.Plot.Width * 0.33 * LRows[I] / LMost;
+    if LWidth < 0.5 then
+    begin
+      Continue;
+    end;
+
+    // 거래가 가장 많은 구간은 짙게
+    ACanvas.FillRect(TRectF.Create(AMap.Plot.Left, LTop + 0.5, AMap.Plot.Left + LWidth, Max(LTop + 1, LBottom - 0.5)),
+      Ink(FColors.TextColor, if LRows[I] = LMost then 0.3 else 0.13));
+  end;
+end;
+
+{ 보이는 봉의 최고가와 최저가: 봉 옆에 값과, 거기서 마지막 종가까지의 등락 }
+procedure TStockScene.PaintExtremes(const ACanvas: TCanvasBase; const AMap: TStockMap);
+begin
+  var LFrom := Max(0, Ceil(FFirst));
+  var LTo := Min(FShown.Count - 1, Floor(FFirst + FVisible));
+  if LTo < LFrom then
+  begin
+    Exit;
+  end;
+
+  var LHighest := LFrom;
+  var LLowest := LFrom;
+  for var I := LFrom + 1 to LTo do
+  begin
+    if BarAt(I).High > BarAt(LHighest).High then
+    begin
+      LHighest := I;
+    end;
+
+    if BarAt(I).Low < BarAt(LLowest).Low then
+    begin
+      LLowest := I;
+    end;
+  end;
+
+  var LClose := BarAt(FShown.Count - 1).Close;
+  ACanvas.SetFont(FColors.FontName, FFontSize);
+  var LPut :=
+    procedure(AIndex: Integer; AValue: Double; const AName: string; AColor: TColor)
+    begin
+      var LText := AName + ' ' + FormatFloat(MaskOf, AValue);
+      if AValue > 0 then
+      begin
+        LText := LText + Format(' (%s%%)', [FormatFloat('+0.00;-0.00;0.00', (LClose / AValue - 1) * 100)]);
+      end;
+
+      var LSize := ACanvas.MeasureText(LText);
+      var LX := AMap.X(AIndex);
+      var LY := AMap.Y(AValue);
+      // 글은 봉의 오른쪽에, 자리가 없으면 왼쪽에, 값의 높이에 맞춰: 봉 위아래는 표시(AddMark)의 자리다
+      var LIsLeft := LX + 14 + LSize.Width > AMap.Plot.Right;
+      var LTextX := if LIsLeft then LX - 14 - LSize.Width else LX + 14;
+      var LTextY := EnsureRange(LY - LSize.Height / 2, AMap.Plot.Top, AMap.Plot.Bottom - LSize.Height);
+      var LInk := LineInk(AColor);
+      ACanvas.DrawLine(LX, LY, if LIsLeft then LX - 11 else LX + 11, LTextY + LSize.Height / 2, LInk, 1);
+      ACanvas.DrawText(LText, LTextX, LTextY, LInk);
+    end;
+
+  LPut(LHighest, BarAt(LHighest).High, SStockHighest, FColors.ExtremeHighColor);
+  LPut(LLowest, BarAt(LLowest).Low, SStockLowest, FColors.ExtremeLowColor);
+end;
+
+{ 봉에 붙인 표시: 산 자리는 아래에서 위로, 판 자리는 위에서 아래로 가리키는 세모, 메모는 고가 위의 점 }
+procedure TStockScene.PaintMarks(const ACanvas: TCanvasBase; const AMap: TStockMap);
+begin
+  if FShown.Count = 0 then
+  begin
+    Exit;
+  end;
+
+  ACanvas.SetFont(FColors.FontName, FFontSize);
+  for var LMark in FMarks do
+  begin
+    var LPoint := Default(TStockPoint);
+    LPoint.Time := LMark.Time;
+    var LIndex := Round(AMap.BarOf(LPoint));
+    if (LIndex < 0) or (LIndex >= FShown.Count) or (LIndex < Floor(FFirst)) or (LIndex > Ceil(FFirst + FVisible)) then
+    begin
+      Continue;
+    end;
+
+    var LBar := BarAt(LIndex);
+    var LIsBelow := LMark.Kind = smkBuy;
+    var LValue := LMark.Price;
+    if IsNan(LValue) then
+    begin
+      LValue := if LIsBelow then LBar.Low else LBar.High;
+    end;
+
+    var LX := AMap.X(LIndex);
+    var LTip := AMap.Y(LValue) + (if LIsBelow then 3 else -3);
+    var LAway: Single := if LIsBelow then 9 else -9;
+    var LInk := LineInk(if LMark.Kind = smkBuy then FColors.UpColor else if LMark.Kind = smkSell then FColors.DownColor
+      else FColors.TextColor);
+    if LMark.Kind = smkNote then
+    begin
+      ACanvas.FillCircle(LX, LTip + LAway / 2, 3.5, LInk);
+    end
+    else
+    begin
+      ACanvas.BeginPath;
+      ACanvas.MoveTo(LX, LTip);
+      ACanvas.LineTo(LX - 5, LTip + LAway);
+      ACanvas.LineTo(LX + 5, LTip + LAway);
+      ACanvas.ClosePath;
+      ACanvas.FillPath(LInk);
+    end;
+
+    if LMark.Text <> '' then
+    begin
+      var LSize := ACanvas.MeasureText(LMark.Text);
+      var LTextX := EnsureRange(LX - LSize.Width / 2, AMap.Plot.Left, Max(AMap.Plot.Left, AMap.Plot.Right - LSize.Width));
+      ACanvas.DrawText(LMark.Text, LTextX, if LIsBelow then LTip + LAway + 1 else LTip + LAway - LSize.Height - 1, LInk);
+    end;
+  end;
+end;
+
+{ 값을 가로지르는 선: 끊긴 선, 왼쪽에 이름, 값축에 값 }
+procedure TStockScene.PaintPriceLines(const ACanvas: TCanvasBase; const AArea: TRectF);
+begin
+  if Length(FPanes) = 0 then
+  begin
+    Exit;
+  end;
+
+  var LMap := FPanes[0].Map;
+  for var LLine in FPriceLines do
+  begin
+    var LY := LMap.Y(LLine.Price);
+    if IsNan(LLine.Price) or (LY < LMap.Plot.Top) or (LY > LMap.Plot.Bottom) then
+    begin
+      Continue;
+    end;
+
+    var LInk := LineInk(if LLine.Color = clNone then FColors.TextColor else LLine.Color);
+    ACanvas.BeginPath;
+    ACanvas.MoveTo(LMap.Plot.Left, LY);
+    ACanvas.LineTo(LMap.Plot.Right, LY);
+    ACanvas.StrokePathDashed(LInk, 1, False);
+    if LLine.Text <> '' then
+    begin
+      ACanvas.SetFont(FColors.FontName, FFontSize);
+      var LSize := ACanvas.MeasureText(LLine.Text);
+      var LTextY := if LY - LSize.Height - 1 >= LMap.Plot.Top then LY - LSize.Height - 1 else LY + 1;
+      ACanvas.DrawText(LLine.Text, LMap.Plot.Left + 6, LTextY, LInk);
+    end;
+
+    PaintTag(ACanvas, FormatFloat(MaskOf, LLine.Price), LMap.Plot.Right, LY, False, AArea, LInk);
+  end;
+end;
+
 procedure TStockScene.PaintCross(const ACanvas: TCanvasBase; const AArea: TRectF);
 begin
   var LPane := PaneAt(FCross.X, FCross.Y);
@@ -1303,6 +1613,11 @@ begin
   begin
     ACanvas.PushClip(LPane.Map.Plot);
     try
+      if (LPane.Id = PRICE_PANE) and FShowProfile then
+      begin
+        PaintProfile(ACanvas, LPane.Map);
+      end;
+
       case LPane.Id of
         PRICE_PANE: PaintBars(ACanvas, LPane.Map);
         VOLUME_PANE: PaintVolume(ACanvas, LPane.Map);
@@ -1324,6 +1639,11 @@ begin
       if LPane.Id = PRICE_PANE then
       begin
         PaintDrawings(ACanvas);
+        PaintMarks(ACanvas, LPane.Map);
+        if FShowExtremes then
+        begin
+          PaintExtremes(ACanvas, LPane.Map);
+        end;
       end;
 
       // 십자선이 켜져 있으면 값이 십자선을 따라다닌다: RenderOver 가 그린다
@@ -1336,6 +1656,7 @@ begin
     end;
   end;
 
+  PaintPriceLines(ACanvas, AArea);
   PaintLastPrice(ACanvas, AArea);
 end;
 
@@ -1457,6 +1778,40 @@ begin
       LJson.O['heights'].F[LHeight.Key.ToString] := LHeight.Value;
     end;
 
+    if FShowExtremes then
+    begin
+      LJson.B['extremes'] := True;
+    end;
+
+    if FShowProfile then
+    begin
+      LJson.B['profile'] := True;
+      LJson.I['profileRows'] := FProfileRows;
+    end;
+
+    for var LLine in FPriceLines do
+    begin
+      var LItem := LJson.A['priceLines'].AddObject;
+      LItem.F['price'] := LLine.Price;
+      LItem.S['text'] := LLine.Text;
+      if LLine.Color <> clNone then
+      begin
+        LItem.I['color'] := LLine.Color;
+      end;
+    end;
+
+    for var LMark in FMarks do
+    begin
+      var LItem := LJson.A['marks'].AddObject;
+      LItem.L['time'] := LMark.Time;
+      LItem.S['kind'] := STOCK_MARK_KIND_NAMES[LMark.Kind];
+      LItem.S['text'] := LMark.Text;
+      if not IsNan(LMark.Price) then
+      begin
+        LItem.F['price'] := LMark.Price;
+      end;
+    end;
+
     LJson.A['drawings'] := FDrawings.ToJson;
     Result := LJson.ToJSON(False);
   finally
@@ -1532,6 +1887,35 @@ begin
       end;
     end;
 
+    FShowExtremes := LJson.B['extremes'];
+    FShowProfile := LJson.B['profile'];
+    FProfileRows := if LJson.Contains('profileRows') then EnsureRange(LJson.I['profileRows'], 2, 200) else 24;
+
+    FPriceLines := nil;
+    var LLines := LJson.A['priceLines'];
+    for var I := 0 to LLines.Count - 1 do
+    begin
+      var LItem := LLines.O[I];
+      AddPriceLine(LItem.F['price'], LItem.S['text'], if LItem.Contains('color') then TColor(LItem.I['color']) else clNone);
+    end;
+
+    FMarks := nil;
+    var LMarks := LJson.A['marks'];
+    for var I := 0 to LMarks.Count - 1 do
+    begin
+      var LItem := LMarks.O[I];
+      var LKind := smkNote;
+      for var LEach := Low(TStockMarkKind) to High(TStockMarkKind) do
+      begin
+        if SameText(LItem.S['kind'], STOCK_MARK_KIND_NAMES[LEach]) then
+        begin
+          LKind := LEach;
+        end;
+      end;
+
+      AddMark(LItem.L['time'], LKind, LItem.S['text'], if LItem.Contains('price') then LItem.F['price'] else NaN);
+    end;
+
     FHeights.Clear;
     var LHeights := LJson.O['heights'];
     for var I := 0 to LHeights.Count - 1 do
@@ -1552,6 +1936,8 @@ end;
 initialization
   SceneResStrings[0].Res := @SStockVolume; SceneResStrings[0].Name := 'SStockVolume';
   SceneResStrings[1].Res := @SStockBarFmt; SceneResStrings[1].Name := 'SStockBarFmt';
+  SceneResStrings[2].Res := @SStockHighest; SceneResStrings[2].Name := 'SStockHighest';
+  SceneResStrings[3].Res := @SStockLowest; SceneResStrings[3].Name := 'SStockLowest';
   RegisterLangStrings('Stock.Scene', SceneResStrings);
 
 finalization

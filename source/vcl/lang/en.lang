@@ -4365,6 +4365,8 @@ Stock.Indicators.SStockMaAlignment=MA alignment
 Stock.Indicators.SStockTimeDisparity=Time disparity
 Stock.Scene.SStockVolume=Volume
 Stock.Scene.SStockBarFmt=O %s  H %s  L %s  C %s
+Stock.Scene.SStockHighest=High
+Stock.Scene.SStockLowest=Low
 Vcl.StockChart.SStockChartName=Stock chart
 Vcl.StockChart.SStockLastBarFmt=%s open %s, high %s, low %s, close %s
 

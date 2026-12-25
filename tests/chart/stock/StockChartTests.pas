@@ -6,6 +6,7 @@ interface
 uses
   System.Types,
   System.SysUtils,
+  System.UITypes,
   System.Classes,
   System.IOUtils,
   System.Math,
@@ -65,6 +66,8 @@ type
     procedure EveryToolIsHitWhereItIsDrawn;
     procedure ToolsStayAtTheirBars;
     procedure SettingsComeBack;
+    procedure VolumeIsSharedOverItsPrices;
+    procedure MarksLinesAndExtremes;
     procedure DrawnWithTheMouse;
     procedure KeysAndSplitter;
     procedure ATickGrowsTheLastBar;
@@ -765,6 +768,89 @@ end;
 procedure Redraw(AChart: TStockChart);
 begin
   AChart.SaveToSvg(TPath.Combine(TPath.GetTempPath, 'lumi-stock-test.svg'));
+end;
+
+procedure TStockChartTests.VolumeIsSharedOverItsPrices;
+begin
+  var LBars: TStockBarArray;
+  SetLength(LBars, 3);
+  for var I := 0 to 2 do
+  begin
+    LBars[I] := Default(TStockBar);
+    LBars[I].Time := 20250303000000 + I * 1000000;
+  end;
+
+  { from 10 to 20, a hundred; at 15 only, fifty; no volume at all }
+  LBars[0].Low := 10; LBars[0].High := 20; LBars[0].Volume := 100;
+  LBars[1].Low := 15; LBars[1].High := 15; LBars[1].Volume := 50;
+  LBars[2].Low := 12; LBars[2].High := 13; LBars[2].Volume := 0;
+  var LStore := TStockBars.Create;
+  try
+    LStore.SetData(LBars);
+    var LLow, LHigh: Double;
+    var LRows := StockProfile(LStore, 0, 2, 2, LLow, LHigh);
+    AssertEquals('rows', 2, Length(LRows));
+    AssertEquals('from the lowest', 10, LLow, 0);
+    AssertEquals('to the highest', 20, LHigh, 0);
+    AssertEquals('half of the long bar', 50, LRows[0], 1E-9);
+    AssertEquals('the other half and the flat bar', 100, LRows[1], 1E-9);
+
+    LRows := StockProfile(LStore, 0, 2, 4, LLow, LHigh);
+    AssertEquals('nothing is lost', 150, LRows[0] + LRows[1] + LRows[2] + LRows[3], 1E-9);
+    AssertEquals('a quarter to a row', 25, LRows[0], 1E-9);
+
+    AssertEquals('one price has no rows', 0, Length(StockProfile(LStore, 1, 1, 4, LLow, LHigh)));
+    AssertEquals('no bars, no rows', 0, Length(StockProfile(LStore, 5, 9, 4, LLow, LHigh)));
+  finally
+    LStore.Free;
+  end;
+end;
+
+procedure TStockChartTests.MarksLinesAndExtremes;
+begin
+  FScene.ShowLast(100);
+  var LPlain := Draw;
+  var LBars := FScene.Shown;
+  var LBought := LBars[LBars.Count - 40];
+  FScene.ShowExtremes := True;
+  FScene.ShowProfile := True;
+  FScene.ProfileRows := 30;
+  FScene.AddMark(LBought.Time, smkBuy, 'bought here');
+  FScene.AddMark(LBars[LBars.Count - 10].Time, smkSell, 'sold here', LBars[LBars.Count - 10].Close);
+  { before the first bar: nowhere to stand }
+  FScene.AddMark(19990101000000, smkNote, 'long ago');
+  FScene.AddPriceLine(LBought.Close, 'my price', $3366CC);
+  FScene.AddPriceLine(LBought.Close * 100, 'far away');
+  var LDrawn := Draw;
+  AssertTrue('more is drawn', Length(LDrawn) > Length(LPlain));
+  AssertTrue('the marks are named', LDrawn.Contains('bought here') and LDrawn.Contains('sold here'));
+  AssertFalse('not one without a bar', LDrawn.Contains('long ago'));
+  AssertTrue('the line in sight is named', LDrawn.Contains('my price'));
+  AssertFalse('not the one out of sight', LDrawn.Contains('far away'));
+  Picture('marks');
+
+  var LJson := FScene.ToJson;
+  var LOther := TStockScene.Create;
+  try
+    LOther.LoadJson(LJson);
+    AssertEquals('the same again', LJson, LOther.ToJson);
+    AssertTrue('switches', LOther.ShowExtremes and LOther.ShowProfile and (LOther.ProfileRows = 30));
+    AssertEquals('marks', 3, Length(LOther.Marks));
+    AssertTrue('a price only where one was given', IsNan(LOther.Marks[0].Price) and not IsNan(LOther.Marks[1].Price));
+    AssertEquals('lines', 2, Length(LOther.PriceLines));
+    AssertEquals('colour', $3366CC, Integer(LOther.PriceLines[0].Color));
+    AssertTrue('no colour stays none', LOther.PriceLines[1].Color = clNone);
+
+    LOther.LoadJson('{}');
+    AssertFalse('off unless asked', LOther.ShowExtremes or LOther.ShowProfile);
+    AssertEquals('and nothing kept', 0, Length(LOther.Marks) + Length(LOther.PriceLines));
+  finally
+    LOther.Free;
+  end;
+
+  FScene.ClearMarks;
+  FScene.ClearPriceLines;
+  AssertFalse('gone', Draw.Contains('bought here'));
 end;
 
 procedure TStockChartTests.DrawnWithTheMouse;
