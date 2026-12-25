@@ -1519,6 +1519,28 @@ type
     property SentBodySize: Int64 read FSentBodySize;
   end;
 
+  /// <summary>요청 본문을 받기 전에 내리는 결정. <c>THttpServerBase.DoOnBodyBegin</c> 이 채운다.</summary>
+  /// <remarks>
+  ///   손대지 않으면 본문을 종전대로 받는다. 본문을 받는 방법에 관한 결정(받을 곳, 요청별 상한·시한)이
+  ///   늘면 이 레코드에 더한다 — 훅의 서명은 그대로다.
+  /// </remarks>
+  THttpBodyDecision = record
+  private
+    FStatusCode: Integer;
+    FStatusText: string;
+  public
+    /// <summary>본문을 받지 않고 이 상태로 답한 뒤 연결을 닫는다.</summary>
+    /// <param name="AStatusCode">응답 상태 코드(400~599).</param>
+    /// <param name="AStatusText">응답 본문에 실을 글. 비우면 상태 코드의 표준 글.</param>
+    procedure Reject(const AStatusCode: Integer; const AStatusText: string = '');
+    /// <summary>거절했는가.</summary>
+    function Rejected: Boolean;
+    /// <summary>거절한 상태 코드. 거절하지 않았으면 0.</summary>
+    property StatusCode: Integer read FStatusCode;
+    /// <summary>거절하며 적은 글.</summary>
+    property StatusText: string read FStatusText;
+  end;
+
   // ───────────────────────────────────────────────────────────────────────────
   // 린(lean) HTTP 서버 코어. 라우팅/미들웨어/세션 없이, HTTP 수신·파싱·요청 디스패치
   // (DoOnRequest -> OnRequest 이벤트 -> 404)와 바디 한도/압축/스토리지만 가진다.
@@ -1578,9 +1600,28 @@ type
     procedure LogicConnected(const AConnection: IConnection); override;
     procedure LogicDisconnected(const AConnection: IConnection); override;
     procedure DoOnRequestBegin(const AConnection: IHttpConnection); virtual;
+    /// <summary>본문이 있는 요청의 헤더를 다 받고 본문을 받기 직전에 불린다. 기본은 아무것도 하지 않는다(본문을 받는다).</summary>
+    /// <param name="AConnection">요청의 연결. <c>Request</c> 의 메서드·경로·쿼리·헤더·쿠키·ContentLength 를 읽을 수 있다.</param>
+    /// <param name="ADecision"><c>Reject</c> 를 부르면 본문을 받지 않고 그 상태로 답한 뒤 연결을 닫는다.</param>
+    /// <remarks>
+    ///   본문이 있는 요청(Content-Length 가 1 이상이거나 chunked)마다 한 번, <c>100 Continue</c> 를 보내기 전에 불린다.
+    ///   본문이 없는 요청과 그 전에 걸러진 요청(깨진 헤더, MaxPostDataSize 를 넘는 Content-Length)에는 불리지 않는다.
+    ///   chunked 본문이면 ContentLength 는 -1 이다. 본문(Body·RawBody)은 아직 없다.
+    ///   거절하면 답은 <c>DoParseFailed</c> 가 낸다 — 거기서도 이 요청의 헤더가 보인다. 응답 헤더를 더하려면
+    ///   (<c>WWW-Authenticate</c> 등) 여기서 <c>AConnection.Response.Header</c> 에 적는다.
+    ///   <c>Expect: 100-continue</c> 로 기다리는 상대는 100 대신 그 답을 받는다. 곧장 본문을 보내는 상대의 남은
+    ///   바이트는 쌓지 않고 버리며, 답이 닿을 수 있게 <c>ResponseLingerMs</c> 동안 읽다가 닫는다.
+    ///   주의: IO 스레드에서 연결 락을 쥔 채 불린다 — 오래 걸리는 일(DB 조회 등)은 그 연결의 수신을 붙든다.
+    ///   주의: 여기서 응답을 직접 보내지 않는다. 예외는 EHttpStatusException 이면 그 상태로, 아니면 500 으로 거절한다.
+    /// </remarks>
+    procedure DoOnBodyBegin(const AConnection: IHttpConnection; var ADecision: THttpBodyDecision); virtual;
     procedure DoOnRequest(const AConnection: IHttpConnection); virtual;
     procedure DoOnRequestEnd(const AConnection: IHttpConnection; const ASuccess: Boolean); virtual;
-    /// <summary>요청이 되지 못한 입력(깨진 요청, 상한을 넘은 헤더·본문)에 답한다. 기본은 상태 코드와 짧은 글.</summary>
+    /// <summary>요청이 되지 못한 입력(깨진 요청, 상한을 넘은 헤더·본문, DoOnBodyBegin 의 거절)에 답한다. 기본은 상태 코드와 짧은 글.</summary>
+    /// <remarks>
+    ///   헤더를 다 받은 뒤의 실패(상한을 넘은 본문, DoOnBodyBegin 의 거절, 깨진 본문)면 <c>AConnection.Request</c> 에서
+    ///   그 요청의 메서드·경로·헤더(X-Request-Id 등)를 읽을 수 있다. 헤더가 깨진 요청은 비어 있다.
+    /// </remarks>
     procedure DoParseFailed(const AConnection: IHttpConnection; const AStatusCode: Integer; const AError: string); virtual;
 
     // 디스패치 확장 훅(파생에서 채움). Base 는 모두 비어 있음.
@@ -1705,6 +1746,27 @@ constructor EHttpStatusException.CreateFmt(const AMessage: string;
 begin
   inherited CreateFmt(AMessage, AArgs);
   FStatusCode := AStatusCode;
+end;
+
+{ THttpBodyDecision }
+
+procedure THttpBodyDecision.Reject(const AStatusCode: Integer; const AStatusText: string);
+begin
+  if (AStatusCode < 400) or (AStatusCode > 599) then
+  begin
+    raise EArgumentOutOfRangeException.CreateFmt('Reject needs a 4xx or 5xx status code: %d', [AStatusCode]);
+  end;
+
+  FStatusCode := AStatusCode;
+  if (AStatusText <> '') then
+    FStatusText := AStatusText
+  else
+    FStatusText := THttpUtils.GetHttpStatusText(AStatusCode);
+end;
+
+function THttpBodyDecision.Rejected: Boolean;
+begin
+  Result := (FStatusCode <> 0);
 end;
 
 { THttpConnection }
@@ -2122,6 +2184,33 @@ begin
   // 요청 도중 연결이 닫히면 LogicDisconnected 가 요청을 놓는다
   if (FRequestObj = nil) then Exit;
 
+  {$region '본문을 받을지 서버에 묻는다'}
+  // 주의: 본문 객체를 만들기 전, 100 Continue 를 보내기 전이다 — 거절한 요청은 본문을 한 바이트도 쌓지 않는다.
+  //   파서는 거절 표시를 보고 곧바로 실패로 끝내며(_OnParseFailed → DoParseFailed), 그 뒤의 입력은 버린다.
+  var LDecision := Default(THttpBodyDecision);
+  try
+    FServer.DoOnBodyBegin(Self, LDecision);
+  except
+    // 주의: 예외를 파서 밖으로 내보내면 그 메시지가 500 응답 본문에 실린다(경로·SQL·내부 이름).
+    on E: EHttpStatusException do
+      if (E.StatusCode >= 400) and (E.StatusCode <= 599) then
+        LDecision.Reject(E.StatusCode, E.Message)
+      else
+        LDecision.Reject(500);
+    on E: Exception do
+      if FServer.FExposeErrorDetails then
+        LDecision.Reject(500, E.Message)
+      else
+        LDecision.Reject(500);
+  end;
+
+  if LDecision.Rejected then
+  begin
+    FHttpParser.Reject(LDecision.StatusCode, LDecision.StatusText);
+    Exit;
+  end;
+  {$endregion}
+
   {$region 'Body 생성'}
   case FRequestObj.GetBodyType of
     btMultiPart:
@@ -2466,6 +2555,10 @@ procedure THttpServerBase.DoParseFailed(const AConnection: IHttpConnection; cons
   const AError: string);
 begin
   AConnection.Response.SendStatus(AStatusCode, AError);
+end;
+
+procedure THttpServerBase.DoOnBodyBegin(const AConnection: IHttpConnection; var ADecision: THttpBodyDecision);
+begin
 end;
 
 procedure THttpServerBase.DoOnRequestEnd(const AConnection: IHttpConnection; const ASuccess: Boolean);
