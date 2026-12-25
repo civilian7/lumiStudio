@@ -407,6 +407,14 @@ Reporting.Expressions.SReportExprUnexpected=식의 %d번째 글자에서 "%s" �
 Reporting.Expressions.SReportExprUnknownFunction=알 수 없는 함수: %s
 Reporting.Expressions.SReportExprUnknownName=알 수 없는 이름: %s
 Reporting.Fonts.SReportNoFont=쓸 수 있는 TrueType 글꼴이 없습니다: %s
+Reporting.FunctionLibrary.SLibraryBadName=함수 이름은 글자로 시작하고 글자, 숫자, 밑줄만 씁니다: %s
+Reporting.FunctionLibrary.SLibraryBadParameter=매개변수 이름은 글자로 시작하고 글자, 숫자, 밑줄만 씁니다: %s
+Reporting.FunctionLibrary.SLibraryFile=%s: %s
+Reporting.FunctionLibrary.SLibraryFunction=함수 %s: %s
+Reporting.FunctionLibrary.SLibraryKind=모르는 종류입니다: %s
+Reporting.FunctionLibrary.SLibraryNoName=이름이 없는 function 요소가 있습니다
+Reporting.FunctionLibrary.SLibraryNotOne=함수 라이브러리의 XML 문서가 아닙니다 (루트 요소가 functions 가 아닙니다)
+Reporting.FunctionLibrary.SLibraryTotalName=집계 함수의 이름은 쓸 수 없습니다: %s
 Reporting.Model.SReportBadColor=색이 아닙니다: %s
 Reporting.Model.SReportBadCondition="조건 => 속성:값" 모양이 아닙니다: %s
 Reporting.Model.SReportBadLink="열=위 행의 열" 모양이 아닙니다: %s

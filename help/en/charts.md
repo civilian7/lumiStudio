@@ -310,6 +310,17 @@ Stock.AddPriceLine(101688, 'target', clRed);
 
 The profile and the extremes are counted from the bars in sight, so they change as the view is moved or zoomed. The percentage in an extreme's label is the change from that price to the last close. The kinds of marks are `smkBuy`, `smkSell` and `smkNote`, declared in `Stock.Scene`. A price line does not widen the price axis: a line outside the range of the bars in sight is not shown. `ClearMarks` and `ClearPriceLines` remove them, and all four are kept by `SettingsToJson`.
 
+### Against another stock
+
+`AddCompare` takes the bars of another stock and draws its closes as a line over the prices. The two are brought to the same height at the first bar in sight, so a line above the bars means that the other one has gained more since. The legend of the pane tells its name and its change from that first bar.
+
+```pascal
+Stock.AddCompare('KOSPI', IndexBars);            // without a colour, one is taken in turn
+Stock.AddCompare('rival', OtherBars, clOlive);
+```
+
+Pass the bars in the order of time. Their period may differ: seen in weeks, the last close of the week is used. Moving or zooming the view changes the bar where the two meet, and with it the height of the line; the numbers of the price axis are those of the first stock. `ClearCompares` removes them, and the bars are not kept by `SettingsToJson`. `Scene.CompareValue` and `Scene.CompareChange` tell the height on the axis and the change.
+
 ### Drawing tools
 
 Call `StartDrawing` to have the user put down a tool. Once the user has clicked as many points as it needs, the tool is placed and `OnDrawn` fires.

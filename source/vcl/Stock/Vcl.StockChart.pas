@@ -142,6 +142,9 @@ type
     /// <summary>값 하나를 가로지르는 선(매입가·목표가 따위)을 더한다. 이름은 왼쪽에, 값은 값축에 적힌다.</summary>
     procedure AddPriceLine(APrice: Double; const AText: string = ''; AColor: TColor = clNone);
     procedure ClearPriceLines;
+    /// <summary>견줄 종목을 더한다 — 종가를 선으로 가격 위에 겹치고, 보이는 첫 봉부터의 등락률을 이름 옆에 적는다.</summary>
+    procedure AddCompare(const AName: string; const ABars: TStockBarArray; AColor: TColor = clNone);
+    procedure ClearCompares;
 
     /// <summary>설정, 지표, 그린 것을 JSON 으로. 봉은 들지 않는다.</summary>
     function SettingsToJson: string;
@@ -983,6 +986,18 @@ end;
 procedure TStockChart.ClearPriceLines;
 begin
   FScene.ClearPriceLines;
+  Invalidate;
+end;
+
+procedure TStockChart.AddCompare(const AName: string; const ABars: TStockBarArray; AColor: TColor);
+begin
+  FScene.AddCompare(AName, ABars, AColor);
+  Invalidate;
+end;
+
+procedure TStockChart.ClearCompares;
+begin
+  FScene.ClearCompares;
   Invalidate;
 end;
 

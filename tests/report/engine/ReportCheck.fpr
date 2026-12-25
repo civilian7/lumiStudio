@@ -18,6 +18,7 @@ uses
   Data.DB,
   Data.MemoryDataSet,
   Reporting.Expressions,
+  Reporting.FunctionLibrary,
   Reporting.Data,
   Reporting.Model,
   Reporting.Fonts,
@@ -201,6 +202,148 @@ begin
   ExpectError('[NoSuchFunction(1)]');
 end;
 { the functions other report tools give: each by a value worked out by hand }
+{ every function says what it does, in the application's language }
+procedure CheckFunctionHelp;
+begin
+  var DescriptionOf :=
+    function(const AName: string): string
+    begin
+      Result := '?';
+      for var Info in ReportFunctions do
+        if Info.Name = AName then
+          Result := Info.Signature + ': ' + Info.Description;
+    end;
+  CheckText('nothing is said until a library says it', DescriptionOf('ROUND'), 'ROUND(number, digits): ');
+
+  { a library: descriptions of the engine's own, and functions of one's own as expressions }
+  var LibraryText :=
+    '<?xml version="1.0" encoding="UTF-8"?>' +
+    '<functions xmlns="https://lumistudio.dev/schema/report-functions/1" version="1">' +
+    '<function name="round"><description lang="ko">반올림</description><description lang="en">Rounds</description></function>' +
+    '<function name="SUM"><description lang="en">The sum</description></function>' +
+    '<function name="UPPER"><description lang="fr">Majuscules</description></function>' +
+    '<function name="VAT" kind="number" parameters="amount, rate" expression="ROUND(amount * NVL(rate, 0.1), 0)">' +
+    '<description lang="ko">부가세</description><description lang="en">Value added tax</description></function>' +
+    '<function name="HELLO" expression="''hi''" /></functions>';
+  Check('five functions named', LoadReportFunctionLibrary(LibraryText, 'ko') = 5);
+  CheckText('in the language asked', DescriptionOf('ROUND'), 'ROUND(number, digits): 반올림');
+  CheckText('a total''s, in English when there is no other', DescriptionOf('SUM'), 'SUM(expression): The sum');
+  CheckText('or in what there is', DescriptionOf('UPPER'), 'UPPER(text): Majuscules');
+  CheckText('a function of the file''s', DescriptionOf('VAT'), 'VAT(amount, rate): 부가세');
+  CheckText('without parameters', DescriptionOf('HELLO'), 'HELLO(): ');
+  LoadReportFunctionLibrary(LibraryText, 'en');
+  CheckText('read again in English', DescriptionOf('VAT'), 'VAT(amount, rate): Value added tax');
+
+  var Scope := TFixedScope.Create;
+  var Expression := TReportExpression.Create('VAT(Price) + VAT(1000, 0.2) + LENGTH(HELLO())');
+  try
+    Check('it is an expression over its parameters; one left out is null', Expression.Evaluate(Scope) = 123 + 200 + 2,
+      VarToStr(Expression.Evaluate(Scope)));
+  finally
+    Expression.Free;
+    Scope.Free;
+  end;
+  Check('called from outside an expression too', CallReportFunction('vat', [50]) = 5);
+
+  var WrongOnes: array[0..3] of string := ['<html/>', '<functions><function/></functions>',
+    '<functions><function name="BAD" expression="1 +"/></functions>',
+    '<functions><function name="BAD" kind="nothing" expression="1"/></functions>'];
+  var Expected: array[0..3] of string := ['functions', 'function', 'BAD', 'nothing'];
+  for var I := 0 to 3 do
+  begin
+    var Told := '';
+    try
+      LoadReportFunctionLibrary(WrongOnes[I]);
+    except
+      on Error: Exception do
+        Told := Error.Message;
+    end;
+    Check('a wrong library is said: ' + Expected[I], Told.Contains(Expected[I]), Told);
+  end;
+
+  { a library as an editor has it: read, changed, written, registered and taken away }
+  var Edited := TReportFunctionLibrary.Create;
+  try
+    Edited.LoadFromXml(LibraryText);
+    Check('read as it is written', (Edited.Functions.Count = 5) and (Edited.Find('vat').Parameters = 'amount, rate') and
+      (Edited.Find('VAT').Kind = fkNumber) and (Edited.Find('VAT').Description('ko') = '부가세'));
+    CheckText('a line in another language when asked', Edited.Find('UPPER').Description('ko', True), 'Majuscules');
+    CheckText('none otherwise', Edited.Find('UPPER').Description('ko'), '');
+
+    var Mine := Edited.Add('margin');
+    Mine.Kind := fkNumber;
+    Mine.Parameters := 'price, cost';
+    Mine.Expression := 'ROUND((price - cost) / price * 100, 1)';
+    Mine.Describe('ko', '이익률 <%>');
+    Mine.Describe('en', 'Margin & "share"');
+    CheckText('its heading', Mine.Heading, 'MARGIN(price, cost)');
+    CheckText('nothing wrong with it', Mine.Problem, '');
+    Check('tried before it is registered', Mine.Evaluate([200, 150]) = 25);
+    Check('with arguments as an expression writes them', Mine.EvaluateText('ABS(-200), 100 + 50') = 25);
+    Check('an argument left out is null', VarIsNull(Mine.EvaluateText('')));
+
+    var Again := TReportFunctionLibrary.Create;
+    try
+      Again.LoadFromXml(Edited.ToXml);
+      Check('written and read again', (Again.Functions.Count = 6) and
+        (Again.Find('MARGIN').Expression = Mine.Expression) and (Again.Find('MARGIN').Description('ko') = '이익률 <%>') and
+        (Again.Find('MARGIN').Description('en') = 'Margin & "share"') and (Again.Find('ROUND').Expression = ''),
+        Edited.ToXml);
+      CheckText('the same text from both', Again.ToXml, Edited.ToXml);
+    finally
+      Again.Free;
+    end;
+
+    Edited.Register('ko');
+    Check('registered', CallReportFunction('MARGIN', [200, 150]) = 25);
+    CheckText('with its line', DescriptionOf('MARGIN'), 'MARGIN(price, cost): 이익률 <%>');
+    Edited.Unregister;
+    CheckText('taken away', DescriptionOf('MARGIN'), '?');
+    CheckText('VAT with it', DescriptionOf('VAT'), '?');
+    CheckText('the engine''s own stay', DescriptionOf('ROUND'), 'ROUND(number, digits): 반올림');
+
+    Mine.Name := '1st';
+    Check('a name that is none', Mine.Problem.Contains('1st'), Mine.Problem);
+    Mine.Name := 'sum';
+    Check('a total''s name', Mine.Problem.Contains('SUM'), Mine.Problem);
+    Mine.Name := 'MARGIN';
+    Mine.Parameters := 'price, my cost';
+    Check('a parameter that is no name', Mine.Problem.Contains('my cost'), Mine.Problem);
+    Mine.Parameters := 'price';
+    Mine.Expression := 'price +';
+    Check('an expression that cannot be read', Mine.Problem <> '');
+    var Refused := '';
+    try
+      Edited.Register;
+    except
+      on Error: Exception do
+        Refused := Error.Message;
+    end;
+    Check('and is not registered', Refused.Contains('MARGIN'), Refused);
+    Edited.Unregister;
+  finally
+    Edited.Free;
+  end;
+  LoadReportFunctionLibrary(LibraryText, 'en');
+
+  RegisterReportFunction('TESTOWN', 0, 0, function(const A: TArray<Variant>): Variant begin Result := 1; end,
+    fkOther, 'TESTOWN()', 'an application''s own');
+  var Found := '';
+  for var Info in ReportFunctions do
+    if Info.Name = 'TESTOWN' then
+      Found := Info.Description;
+  CheckText('an application''s function brings its own', Found, 'an application''s own');
+  Check('called from outside an expression', CallReportFunction('round', [1.26, 1]) = 1.3);
+  var Said := '';
+  try
+    CallReportFunction('ROUND', []);
+  except
+    on Error: Exception do
+      Said := Error.Message;
+  end;
+  Check('with the wrong number of arguments, said', Said.Contains('ROUND'), Said);
+end;
+
 procedure CheckMoreFunctions;
 
   procedure Expect(const AExpression, AExpected: string);
@@ -1746,6 +1889,7 @@ begin
   end;
   Section('expressions', CheckExpressions);
   Section('functions', CheckMoreFunctions);
+  Section('function help', CheckFunctionHelp);
   Section('bands', CheckBands);
   Section('details', CheckDetails);
   Section('items', CheckItems);
