@@ -335,6 +335,15 @@ type
     ///   서브클래스가 override 하여 확정된 선택을 통지합니다. 기본은 no-op.
     /// </summary>
     procedure DoConfirm; virtual;
+    /// <summary>
+    ///   <b>열린 목록에서</b> 줄을 골랐을 때(마우스로 누르거나 Enter) 호출됩니다 — 목록은 이미 닫혔고 값은 들어갔습니다.
+    ///   기본은 no-op.
+    /// </summary>
+    /// <remarks>
+    ///   주의: <see cref="DoConfirm"/> 은 목록이 닫힌 채 방향키·글자로 값을 넘길 때도 불린다 — 「목록에서 골랐다」만
+    ///   가려야 하는 파생(고르면 편집을 끝내는 칸 편집기)은 이것을 쓴다.
+    /// </remarks>
+    procedure DoListPicked; virtual;
     /// <summary>내용이 바뀌면 목록 필터를 갱신한다.</summary>
     /// <remarks>
     ///   주의: 생성자에서 <c>OnChange := DoEditChanged</c> 로 걸면 <b>앱의 이벤트를 빼앗아</b>
@@ -1611,6 +1620,11 @@ begin
   // 기본 no-op. 서브클래스가 override.
 end;
 
+procedure TCustomComboBox.DoListPicked;
+begin
+  // 기본 no-op. 서브클래스가 override.
+end;
+
 function TCustomComboBox.UIARole: TUIARole;
 begin
   Result := urComboBox;
@@ -1759,6 +1773,7 @@ begin
 
   { 선택 확정 통지 — 타이핑 중에는 호출되지 않고, 목록에서 값을 고른 시점에만 호출된다 }
   DoConfirm;
+  DoListPicked;
 end;
 
 procedure TCustomComboBox.ListCancel(ASender: TObject);

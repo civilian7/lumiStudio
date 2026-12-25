@@ -279,6 +279,22 @@ Report1.ExportPdf('C:\work\ledger.pdf', Protection);
 
 인쇄와 복사 제한은 PDF 뷰어가 지키는 약속입니다. 내용을 감추려면 여는 암호를 거십시오. 도구 모음과 미리보기의 내보내기는 암호 없이 저장합니다.
 
+## 그리드와 컨트롤을 PDF로 저장
+
+`SavePrintableToPdf`는 인쇄할 수 있는 것(그리드 같은 컨트롤, 리포트)을 대화상자 없이 PDF 파일로 저장합니다. 프린터를 거치지 않으므로 프린터가 없는 컴퓨터에서도 같은 파일이 나옵니다.
+
+```pascal
+var Options := TPrintOptions.Default;
+Options.Title := '거래 내역';
+Options.MarginMM := 10;
+if not SavePrintableToPdf(Grid1, 'C:\work\ledger.pdf', Options, True) then   // True: 가로
+  ShowMessage('저장하지 못했습니다');
+```
+
+용지는 A4입니다. 다른 크기는 그 뒤의 인자에 너비와 높이를 mm로 주고, 해상도는 마지막 인자(기본 150 dpi)로 정합니다. 쪽 범위는 `Options.FromPage`와 `Options.ToPage`로 정합니다. 컨트롤의 쪽은 그림으로 들어가므로 PDF에서 글자를 고를 수 없습니다. 리포트 전체는 글자로 들어갑니다.
+
+PNG 같은 다른 형식은 `TPrintExport.SaveToFile`(`Vcl.PrintExport`)을 씁니다. 파일의 확장자로 형식을 고릅니다.
+
 ## 식
 
 글 안에 `[식]`이나 `[식|서식]`을 씁니다.

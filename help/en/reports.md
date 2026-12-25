@@ -279,6 +279,22 @@ Report1.ExportPdf('C:\work\ledger.pdf', Protection);
 
 The limits on printing and copying are kept by the PDF reader. To keep the contents from being read, set a password to open the file. Exporting from the toolbar or the preview saves without a password.
 
+## Saving a grid or a control as PDF
+
+`SavePrintableToPdf` saves anything that prints (a control such as a grid, a report) as a PDF file without a dialog. No printer is involved, so a computer without one writes the same file.
+
+```pascal
+var Options := TPrintOptions.Default;
+Options.Title := 'Transactions';
+Options.MarginMM := 10;
+if not SavePrintableToPdf(Grid1, 'C:\work\ledger.pdf', Options, True) then   // True: landscape
+  ShowMessage('Could not save');
+```
+
+The paper is A4. For another size give the width and height in mm in the arguments that follow, and the resolution in the last one (150 dpi by default). `Options.FromPage` and `Options.ToPage` choose the pages. The pages of a control go in as pictures, so the text cannot be selected in the PDF. A whole report goes in as text.
+
+For other formats such as PNG use `TPrintExport.SaveToFile` (`Vcl.PrintExport`); the file's extension chooses the format.
+
 ## Expressions
 
 Write `[expression]` or `[expression|format]` in a text.

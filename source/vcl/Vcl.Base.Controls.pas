@@ -440,6 +440,9 @@ type
     function OwnsWindow: Boolean;
     { Move the focus to the next (previous) tab stop - inside ModalScope while that is set. }
     procedure FocusNext(ABackwards: Boolean);
+    { No control of this window has the focus any more (the window itself keeps the keyboard: shortcuts work,
+      Tab goes to the first tab stop). }
+    procedure ClearFocus;
     { A dialog shown inside this window (its overlay): Tab goes round inside it only. }
     property ModalScope: TControl read FModalScope write FModalScope;
     { Enter or Esc the focused control left (its KeyDown kept the key): offered to the windows it is in, the
@@ -2058,6 +2061,16 @@ begin
   finally
     Sorted.Free;
   end;
+end;
+
+procedure TWinControl.ClearFocus;
+begin
+  var Old := FFocused;
+  if not Assigned(Old) then
+    Exit;
+  FFocused := nil;
+  Old.FocusMoved(False);
+  Changed;
 end;
 
 procedure TWinControl.FocusNext(ABackwards: Boolean);
