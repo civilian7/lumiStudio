@@ -69,6 +69,7 @@ type
     procedure ManyBarsAreJoinedByThePixel;
     procedure FlatPricesOnALogAxis;
     procedure TheCrossIsDrawnOverThePicture;
+    procedure ASessionOverMidnight;
     procedure ClearGround;
     procedure ZoomHoldsTheBarUnderTheMouse;
     procedure ItFollowsNewBars;
@@ -1820,6 +1821,77 @@ begin
     AssertTrue('after hours', LChart.AddTick(EncodeDate(2025, 3, 3) + EncodeTime(16, 0, 0, 0), 107, 1) = strIgnored);
     LChart.RegularOnly := False;
     AssertTrue('taken', LChart.AddTick(EncodeDate(2025, 3, 3) + EncodeTime(16, 0, 0, 0), 107, 1) = strAppended);
+  finally
+    LForm.Free;
+  end;
+end;
+
+procedure TStockChartTests.ASessionOverMidnight;
+
+  function Bar(ADay, AHour, AMinute: Integer; AClose: Double): TStockBar;
+  begin
+    Result := TStockBar.Make(Int64(20250300 + ADay) * 1000000 + AHour * 10000 + AMinute * 100, AClose, AClose + 1, AClose - 1, AClose, 5);
+  end;
+
+begin
+  // from six in the evening to five in the morning: the small hours belong to the day before
+  var LNight := TStockSession.Make(18, 0, 5, 0, 1);
+  AssertTrue('over midnight', LNight.CrossesMidnight);
+  AssertFalse('Korea is not', TStockSession.Korea.CrossesMidnight);
+  AssertTrue('the evening', LNight.Holds(20250303180000));
+  AssertTrue('midnight', LNight.Holds(20250304000000));
+  AssertTrue('the last minute', LNight.Holds(20250304045900));
+  AssertTrue('the closing auction', LNight.Holds(20250304050000) and LNight.Folds(20250304050000));
+  AssertFalse('the morning', LNight.Holds(20250304050100));
+  AssertFalse('before it opens', LNight.Holds(20250304175900));
+  AssertEquals('the evening''s day', 20250303, LNight.DayOf(20250303180000));
+  AssertEquals('midnight is still that day', 20250303, LNight.DayOf(20250304000000));
+  AssertEquals('over the end of a month', 20250228, LNight.DayOf(20250301030000));
+  AssertEquals('just before the next one opens', 20250304, LNight.DayOf(20250304170000));
+  AssertEquals('Korea by the calendar', 20250304, TStockSession.Korea.DayOf(20250304000000));
+
+  // two nights, and a bar between them that belongs to neither
+  var LBars: TStockBarArray := [
+    Bar(3, 18, 0, 100), Bar(3, 23, 59, 101), Bar(4, 0, 0, 102), Bar(4, 4, 59, 105), Bar(4, 5, 0, 106), Bar(4, 7, 0, 109),
+    Bar(4, 18, 0, 110), Bar(4, 23, 59, 111), Bar(5, 0, 0, 112), Bar(5, 0, 1, 113)];
+  var LKept := TStockPeriods.InSession(LBars, LNight);
+  AssertEquals('the auction joins over midnight, the morning goes', 8, Length(LKept));
+  AssertEquals('closes at the auction', 106, LKept[3].Close, 0);
+
+  var LDays := TStockPeriods.Aggregate(LBars, stfDay, 1, LNight);
+  AssertEquals('two days, not three', 2, Length(LDays));
+  AssertEquals('named by the evening', Int64(20250304000000), LDays[1].Time);
+  AssertEquals('to the small hours', 113, LDays[1].Close, 0);
+  AssertEquals('by the calendar without hours', 3, Length(TStockPeriods.Aggregate(LBars, stfDay)));
+
+  // bars of a day are days already
+  var LDaily: TStockBarArray := [Bar(3, 0, 0, 100), Bar(4, 0, 0, 101), Bar(5, 0, 0, 102)];
+  LDays := TStockPeriods.Aggregate(LDaily, stfDay, 1, LNight);
+  AssertEquals('kept', 3, Length(LDays));
+  AssertEquals('on their own days', Int64(20250303000000), LDays[0].Time);
+
+  // the bar of the day and the change
+  FScene.Bars.SetData(LBars);
+  FScene.ShowLast(Length(LBars));
+  Draw;
+  var LToday: TStockTodayBar;
+  AssertTrue('a day', FScene.TodayBar(LToday));
+  AssertEquals('since midnight', 8, LToday.FirstIndex);
+  FScene.Session := LNight;
+  AssertTrue('to be drawn again', FScene.NeedsGround);
+  Draw;
+  AssertTrue('a night', FScene.TodayBar(LToday));
+  AssertEquals('since the evening', 6, LToday.FirstIndex);
+  AssertEquals('against the close of the night before', 106, FScene.LastBase, 0);
+
+  // a trade after midnight goes into the bar of the day before
+  var LForm := TForm.CreateNew(nil);
+  try
+    var LChart := NewChart(LForm);
+    LChart.Session := LNight;
+    LChart.Bars.SetData(LDaily);
+    AssertTrue('same night', LChart.AddTick(EncodeDate(2025, 3, 6) + EncodeTime(3, 0, 0, 0), 104, 9) = strUpdated);
+    AssertTrue('the next', LChart.AddTick(EncodeDate(2025, 3, 6) + EncodeTime(18, 0, 0, 0), 105, 9) = strAppended);
   finally
     LForm.Free;
   end;

@@ -30,9 +30,18 @@ type
     /// <summary>시각이 든 기간의 시작. 주는 월요일부터이고, 틱은 시각 그대로다.</summary>
     /// <param name="ACount">초·분·일에서 묶을 수(5분 등). 날은 그대로 하루다.</param>
     class function StartOf(ATime: Int64; AFrame: TStockTimeFrame; ACount: Integer = 1): Int64; static;
+    /// <summary>시각이 든 기간의 시작. 날 이상은 장의 거래일로 센다 — 자정을 넘는 장의 새벽은 앞 날에 든다.</summary>
+    /// <remarks>주의: 일봉처럼 시각이 없는 봉에는 쓰지 않는다. 00:00 의 분봉으로 읽는다.</remarks>
+    class function StartOf(ATime: Int64; AFrame: TStockTimeFrame; ACount: Integer; const ASession: TStockSession): Int64;
+      static;
+    /// <summary>시각이 있는 봉들인지(분봉 따위). 00:00 의 봉 하나로는 일봉과 가릴 수 없어 전체를 본다.</summary>
+    class function IsIntraday(const ABars: TStockBarArray): Boolean; static;
     /// <summary>같은 기간의 봉을 하나로 묶는다. 봉의 시각은 기간의 시작이다.</summary>
     class function Aggregate(const ABars: TStockBarArray; AFrame: TStockTimeFrame;
       ACount: Integer = 1): TStockBarArray; static;
+    /// <summary>같은 기간의 봉을 하나로 묶되, 날 이상은 장의 거래일로 센다.</summary>
+    class function Aggregate(const ABars: TStockBarArray; AFrame: TStockTimeFrame; ACount: Integer;
+      const ASession: TStockSession): TStockBarArray; static;
     /// <summary>틱 ACount 개를 봉 하나로. 마지막 봉은 모자란 채로 남는다.</summary>
     class function ByTicks(const ATicks: TStockTickArray; ACount: Integer): TStockBarArray; static;
     /// <summary>거래량이 AVolume 에 이를 때마다 봉 하나로. 마지막 봉은 모자란 채로 남는다.</summary>
@@ -147,19 +156,47 @@ begin
   end;
 end;
 
+class function TStockPeriods.StartOf(ATime: Int64; AFrame: TStockTimeFrame; ACount: Integer;
+  const ASession: TStockSession): Int64;
+begin
+  Result := if (AFrame in [stfDay, stfWeek, stfMonth, stfYear]) and ASession.CrossesMidnight then
+    StartOf(Int64(ASession.DayOf(ATime)) * 1000000, AFrame, ACount) else StartOf(ATime, AFrame, ACount);
+end;
+
+class function TStockPeriods.IsIntraday(const ABars: TStockBarArray): Boolean;
+begin
+  for var LBar in ABars do
+  begin
+    if LBar.Time mod 1000000 <> 0 then
+    begin
+      Exit(True);
+    end;
+  end;
+
+  Result := False;
+end;
+
 class function TStockPeriods.Aggregate(const ABars: TStockBarArray; AFrame: TStockTimeFrame;
   ACount: Integer): TStockBarArray;
+begin
+  Result := Aggregate(ABars, AFrame, ACount, TStockSession.None);
+end;
+
+class function TStockPeriods.Aggregate(const ABars: TStockBarArray; AFrame: TStockTimeFrame; ACount: Integer;
+  const ASession: TStockSession): TStockBarArray;
 begin
   if AFrame = stfTick then
   begin
     Exit(Copy(ABars));
   end;
 
+  // 일봉은 이미 거래일이다
+  var LSession := if ASession.CrossesMidnight and IsIntraday(ABars) then ASession else TStockSession.None;
   SetLength(Result, Length(ABars));
   var LMade := 0;
   for var LBar in ABars do
   begin
-    var LStart := StartOf(LBar.Time, AFrame, ACount);
+    var LStart := StartOf(LBar.Time, AFrame, ACount, LSession);
     if (LMade > 0) and (Result[LMade - 1].Time = LStart) then
     begin
       Join(Result[LMade - 1], LBar);
@@ -392,7 +429,7 @@ begin
   begin
     if ASession.Folds(LBar.Time) then
     begin
-      if (LCount > 0) and (Result[LCount - 1].Time div 1000000 = LBar.Time div 1000000) then
+      if (LCount > 0) and (ASession.DayOf(Result[LCount - 1].Time) = ASession.DayOf(LBar.Time)) then
       begin
         Result[LCount - 1].High := Max(Result[LCount - 1].High, LBar.High);
         Result[LCount - 1].Low := Min(Result[LCount - 1].Low, LBar.Low);

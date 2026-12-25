@@ -226,6 +226,8 @@ type
     FLevelParams: TStockLevelParams;
     FShowAutoTrends: Boolean;
     FSession: TStockSession;
+    { 그리는 봉들에 시각이 있는지 }
+    FIsIntraday: Boolean;
     FShowSessionShade: Boolean;
     FShowSessionPrices: Boolean;
     FTrendParams: TStockLevelParams;
@@ -302,6 +304,8 @@ type
     procedure PaintAutoLevels(const ACanvas: TCanvasBase);
     procedure PaintAutoTrends(const ACanvas: TCanvasBase);
     procedure PaintSession(const ACanvas: TCanvasBase);
+    procedure SetSession(const AValue: TStockSession);
+    function DayOf(AIndex: Integer): Integer;
     procedure PaintCross(const ACanvas: TCanvasBase; const AArea: TRectF);
     procedure PaintTag(const ACanvas: TCanvasBase; const AText: string; AX, AY: Single; AIsBelow: Boolean;
       const AArea: TRectF; const AColor: TColorArgb);
@@ -357,8 +361,8 @@ type
     property ShowAutoLevels: Boolean read FShowAutoLevels write FShowAutoLevels;
     /// <summary>지지·저항을 찾는 조건. 기본값은 일봉에 맞춘 것이다.</summary>
     property LevelParams: TStockLevelParams read FLevelParams write FLevelParams;
-    /// <summary>정규장의 시간. 정해 두면 등락률이 앞 날의 장중 마지막 종가에 견주어지고, 아래 두 가지를 그릴 수 있다.</summary>
-    property Session: TStockSession read FSession write FSession;
+    /// <summary>정규장의 시간. 자정을 넘는 장이면 거래일도 장이 시작한 날로 센다. 정해 두면 등락률이 앞 날의 장중 마지막 종가에 견주어지고, 아래 두 가지를 그릴 수 있다.</summary>
+    property Session: TStockSession read FSession write SetSession;
     /// <summary>장 밖의 봉 뒤를 옅게 칠할지(기본 끔). Session 이 정해져 있고 하루 안의 봉일 때만.</summary>
     property ShowSessionShade: Boolean read FShowSessionShade write FShowSessionShade;
     /// <summary>날마다 정규장의 시가와 종가에 가로선을 그을지(기본 끔): 시가는 긴 점선, 종가는 촘촘한 점선으로 장의 첫 봉에서
@@ -815,7 +819,7 @@ begin
     LBars[I] := FBars[I];
   end;
 
-  LBars := TStockPeriods.Aggregate(LBars, FFrame, FFrameCount);
+  LBars := TStockPeriods.Aggregate(LBars, FFrame, FFrameCount, FSession);
   case FKind of
     sckRenko:
       LBars := TStockPeriods.Renko(LBars, if FBoxSize > 0 then FBoxSize else TStockPeriods.BoxOf(LBars));
@@ -831,6 +835,7 @@ begin
   end;
 
   FShown.SetData(LBars);
+  FIsIntraday := TStockPeriods.IsIntraday(LBars);
   FHeikin := if FKind = sckHeikinAshi then TStockPeriods.HeikinAshi(LBars) else nil;
   FSwings := if FKind in [sckSwing, sckZigZag] then TStockLevels.Pivots(FShown, 0, FSwingPercent) else nil;
   FIndicators.Recalculate(FShown);
@@ -2105,8 +2110,6 @@ begin
 end;
 
 function TStockScene.LastBase: Double;
-const
-  DAY = 1000000;
 begin
   Result := NaN;
   var LLast := FShown.Count - 1;
@@ -2130,10 +2133,10 @@ begin
     // 장의 시간이 정해져 있으면 앞 날의 장중 마지막 종가(시간외의 종가가 아니다)
     if FSession.IsOn and (LBefore < LLast - 1) then
     begin
-      var LDay := FShown[LBefore].Time div DAY;
+      var LDay := DayOf(LBefore);
       for var I := LBefore downto 0 do
       begin
-        if FShown[I].Time div DAY <> LDay then
+        if DayOf(I) <> LDay then
         begin
           Break;
         end;
@@ -2351,6 +2354,7 @@ begin
   var LMap := FPanes[0].Map;
   var LFrom := Max(0, Floor(FFirst) - 1);
   var LTo := Min(FShown.Count - 1, Ceil(FFirst + FVisible) + 1);
+  var LSession := if FIsIntraday then FSession else TStockSession.None;
   ACanvas.PushClip(BarsPlot(LMap.Plot));
   try
     for var LAt := High(FLongerPeriods) downto 0 do
@@ -2363,19 +2367,19 @@ begin
       end;
 
       // 왼쪽 끝에 걸친 봉은 보이지 않는 데서 시작한다
-      var LKey := TStockPeriods.StartOf(FShown[LIndex].Time, LPeriod.Frame, LPeriod.Count);
-      while (LIndex > 0) and (TStockPeriods.StartOf(FShown[LIndex - 1].Time, LPeriod.Frame, LPeriod.Count) = LKey) do
+      var LKey := TStockPeriods.StartOf(FShown[LIndex].Time, LPeriod.Frame, LPeriod.Count, LSession);
+      while (LIndex > 0) and (TStockPeriods.StartOf(FShown[LIndex - 1].Time, LPeriod.Frame, LPeriod.Count, LSession) = LKey) do
       begin
         Dec(LIndex);
       end;
 
       while LIndex <= LTo do
       begin
-        LKey := TStockPeriods.StartOf(FShown[LIndex].Time, LPeriod.Frame, LPeriod.Count);
+        LKey := TStockPeriods.StartOf(FShown[LIndex].Time, LPeriod.Frame, LPeriod.Count, LSession);
         var LStart := LIndex;
         var LBar := FShown[LIndex];
         Inc(LIndex);
-        while (LIndex < FShown.Count) and (TStockPeriods.StartOf(FShown[LIndex].Time, LPeriod.Frame, LPeriod.Count) = LKey) do
+        while (LIndex < FShown.Count) and (TStockPeriods.StartOf(FShown[LIndex].Time, LPeriod.Frame, LPeriod.Count, LSession) = LKey) do
         begin
           LBar.High := Max(LBar.High, FShown[LIndex].High);
           LBar.Low := Min(LBar.Low, FShown[LIndex].Low);
@@ -2410,9 +2414,20 @@ begin
   end;
 end;
 
+procedure TStockScene.SetSession(const AValue: TStockSession);
+begin
+  FSession := AValue;
+  FIsStale := True;
+end;
+
+{ 봉이 드는 거래일(yyyymmdd) }
+function TStockScene.DayOf(AIndex: Integer): Integer;
+begin
+  var LTime := FShown[AIndex].Time;
+  Result := if FIsIntraday then FSession.DayOf(LTime) else LTime div 1000000;
+end;
+
 procedure TStockScene.PaintSession(const ACanvas: TCanvasBase);
-const
-  DAY = 1000000;
 begin
   if not FSession.IsOn or not (FShowSessionShade or FShowSessionPrices) or (Length(FPanes) = 0) or (FShown.Count = 0) or
     (FKind in STOCK_TIMELESS_KINDS) then
@@ -2432,7 +2447,7 @@ begin
     var LStart := -1;
     for var I := LFrom to LTo + 1 do
     begin
-      var LIsOut := (I <= LTo) and (FShown[I].Time mod DAY <> 0) and not FSession.Holds(FShown[I].Time);
+      var LIsOut := (I <= LTo) and FIsIntraday and not FSession.Holds(FShown[I].Time);
       if LIsOut and (LStart < 0) then
       begin
         LStart := I;
@@ -2470,15 +2485,15 @@ begin
     var LIsLatest := True;
     while LIndex >= LFrom do
     begin
-      var LDay := FShown[LIndex].Time div DAY;
+      var LDay := DayOf(LIndex);
       var LDayLast := LIndex;
-      while (LDayLast < FShown.Count - 1) and (FShown[LDayLast + 1].Time div DAY = LDay) do
+      while (LDayLast < FShown.Count - 1) and (DayOf(LDayLast + 1) = LDay) do
       begin
         Inc(LDayLast);
       end;
 
       var LDayFirst := LIndex;
-      while (LDayFirst > 0) and (FShown[LDayFirst - 1].Time div DAY = LDay) do
+      while (LDayFirst > 0) and (DayOf(LDayFirst - 1) = LDay) do
       begin
         Dec(LDayFirst);
       end;
@@ -2487,7 +2502,7 @@ begin
       var LCloseAt := -1;
       for var I := LDayFirst to LDayLast do
       begin
-        if (FShown[I].Time mod DAY <> 0) and FSession.Holds(FShown[I].Time) then
+        if FIsIntraday and FSession.Holds(FShown[I].Time) then
         begin
           if LOpenAt < 0 then
           begin
@@ -4059,9 +4074,9 @@ begin
   end;
 
   var LLast := FShown.Count - 1;
-  var LDay := FShown[LLast].Time div DAY;
+  var LDay := DayOf(LLast);
   var LFirst := LLast;
-  while (LFirst > 0) and (FShown[LFirst - 1].Time div DAY = LDay) do
+  while (LFirst > 0) and (DayOf(LFirst - 1) = LDay) do
   begin
     Dec(LFirst);
   end;

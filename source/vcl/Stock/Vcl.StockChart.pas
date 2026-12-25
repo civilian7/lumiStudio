@@ -221,7 +221,8 @@ type
     property LevelParams: TStockLevelParams read GetLevelParams write SetLevelParams;
     /// <summary>정규장의 시간(기본은 정해지지 않음). TStockSession.Korea 나 Make 로 준다. 정해 두면 ShowLastChange 가 앞 날의
     ///   장중 마지막 종가에 견주고, AddTick 이 종가 단일가 체결을 마지막 장중 봉에 합친다.</summary>
-    /// <remarks>주의: 봉의 시각을 그대로 읽으므로 봉이 그 시장의 현지 시각이어야 한다. 자정을 넘는 장은 다루지 않는다.</remarks>
+    /// <remarks>주의: 봉의 시각을 그대로 읽으므로 봉이 그 시장의 현지 시각이어야 한다. 끝이 시작보다 이르면 자정을
+    ///   넘는 장이고(Make(18, 0, 5, 0)), 오늘의 봉·등락률·일봉 이상의 묶음이 장이 시작한 날을 하루로 센다.</remarks>
     property Session: TStockSession read GetSession write SetSession;
     /// <summary>지금 그리는 봉에서 찾은, 아직 뚫리지 않은 추세선(지지 하나, 저항 하나까지).</summary>
     function AutoTrends: TArray<TStockTrendLine>;
@@ -880,9 +881,9 @@ begin
     Exit;
   end;
 
-  var LStart := TStockPeriods.StartOf(LTickTime, LFrame, LCount);
+  var LStart := TStockPeriods.StartOf(LTickTime, LFrame, LCount, LSession);
   if LSession.IsOn and LIsIntraday and LSession.Folds(LTickTime) and (LBars.Count > 0) and
-    (LBars[LBars.Count - 1].Time div 1000000 = LTickTime div 1000000) and
+    (LSession.DayOf(LBars[LBars.Count - 1].Time) = LSession.DayOf(LTickTime)) and
     not LSession.Folds(LBars[LBars.Count - 1].Time) and LSession.Holds(LBars[LBars.Count - 1].Time) then
   begin
     LStart := TStockPeriods.StartOf(LBars[LBars.Count - 1].Time, LFrame, LCount);
