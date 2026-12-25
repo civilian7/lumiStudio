@@ -122,6 +122,9 @@ type
     function DeclaresItself(const AClass, AProperty: string): Boolean;
     { the class a library's comes from in the end, by the sources }
     function RootOf(const AClass: string): string;
+    { a library's class that a table puts on a platform's class its source does not come from (a label of a maker's own,
+      from TGraphicControl): that one's properties are not its own }
+    function IsOnlyLike(const AFound: TCounterpart): Boolean;
     { what is to be done with a property of a class with these ancestors; False: no rule. ARule nil and ADropped: left out }
     function RuleOf(const AChain: TArray<string>; const AName: string; out ARule: TJsonObject; out ADropped: Boolean): Boolean;
     { AText has not been said yet; it has now }
@@ -166,6 +169,7 @@ type
     FRules: TJsonObject;
     FResolver: TMigrateRules;
     FChain: TArray<string>;
+    FIsOnlyLike: Boolean;
     FOwn: Boolean;
     { the adapter whose properties are being written; nil: none }
     FAdapter: TAdapterClass;
@@ -713,6 +717,23 @@ begin
     if not Assigned(FDeclared) or not FDeclared.TryGetValue(LowerCase(Result), Above) or (Above = '') then
       Break;
     Result := Above;
+  end;
+end;
+
+function TMigrateRules.IsOnlyLike(const AFound: TCounterpart): Boolean;
+begin
+  Result := False;
+  if not AFound.Own or not Assigned(FDeclared) then
+    Exit;
+  var Name: string;
+  for var I := 0 to High(AFound.Chain) - 1 do
+  begin
+    var Above: string;
+    { a class of Delphi's: a unit may have another of that name for itself }
+    if ((I > 0) and Assigned(SchemaOf(AFound.Chain[I], Name))) or not FDeclared.TryGetValue(LowerCase(AFound.Chain[I]), Above) then
+      Exit;
+    if not SameText(Above, AFound.Chain[I + 1]) then
+      Exit(SchemaOf(RootOf(AFound.Chain[I]), Name) = nil);
   end;
 end;
 
@@ -1390,6 +1411,12 @@ begin
   if (Value.Kind = dvCollection) and (Value.Items.Count = 0) then
     { empty is what it is anyway }
     Exit(False);
+  { a Char is its number }
+  if (Value.Kind = dvText) and (Kind = 'integer') and (Length(Value.Text) = 1) then
+  begin
+    AText := IntToStr(Ord(Value.Text[1]));
+    Exit;
+  end;
   { a class that reads Delphi's own data takes it as hexadecimal numbers }
   if (Value.Kind = dvBinary) and (Kind = 'text') then
   begin
@@ -1606,7 +1633,7 @@ begin
       if (Text = '') or Assigned(AObject.Find(Name)) then
         Continue;
       { a class that is only like this one }
-      if not SameText(FResolver.RootOf(AObject.TypeName), ClassName_) and not FResolver.MayHave(AObject.TypeName, Name) then
+      if FIsOnlyLike and not FResolver.MayHave(AObject.TypeName, Name) then
         Continue;
       var Number: Integer;
       AObject.Properties.Add(TDfmProperty.Create(Name,
@@ -1675,7 +1702,7 @@ begin
 
     var First := Name.Split(['.'])[0];
     { a library's class with a source that is only like the platform's: Delphi's base shows nothing by itself but a place }
-    var IsOnlyLike := FOwn and not AIsRoot and not Assigned(FAdapter) and not IsIn(FResolver.RootOf(DelphiClass), FChain);
+    var IsOnlyLike := FOwn and not AIsRoot and not Assigned(FAdapter) and FIsOnlyLike;
     if IsOnlyLike and not FResolver.MayHave(DelphiClass, First) and
       not IsIn(First, ['Name', 'Tag', 'Left', 'Top', 'Width', 'Height', 'Cursor', 'Hint', 'HelpContext', 'Font', 'Color', 'Style']) then
     begin
@@ -2094,6 +2121,7 @@ begin
     Facts.Added.Add(Name + ': ' + Canonical + ';');
   FChain := Found.Chain;
   FOwn := Found.Own;
+  FIsOnlyLike := FResolver.IsOnlyLike(Found);
   FAdapter := nil;
   if (Found.Adapter <> '') and Found.Known then
     FAdapter := FResolver.Adapters.Find(Found.Adapter, Found.Chain[High(Found.Chain)]);

@@ -485,6 +485,9 @@
       "Stretch": "drop",
       "Canvas": {"code": true, "report": "the control only shows a picture: draw on a TBitmap, or on a TPaintBox"}
     },
+    "TTabControl": {
+      "MultiLine": {"dropIf": ["False"], "report": "the tabs stay in one row; a TPageControl has MultiLine"}
+    },
     "TPageControl": {
       "Style": {"dropIf": ["tsTabs"], "to": "TabStyle", "values": {"tsButtons": "tsButton", "tsFlatButtons": "tsFlat"}},
       "HotTrack": "drop",
