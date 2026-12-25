@@ -18,7 +18,7 @@ Report1.ExportExcel('C:\work\ledger.xlsx');
 
 데이터셋이 아닌 자료는 `JsonData`에 JSON으로 넣거나 `OnGetData`에서 더합니다. 템플릿을 파일로 두려면 `Template`을 비우고 `FileName`에 `.lumireport` 파일을 적습니다. 상대 경로는 실행 파일의 폴더에서 찾습니다.
 
-화면이 없는 프로그램에서는 `Vcl.Report` 대신 `Reporting.Engine`과 `Reporting.Pdf`, `Reporting.Excel`을 씁니다. 바코드는 `Vcl.Report`가 있을 때만 그려집니다.
+화면이 없는 프로그램에서는 `Vcl.Report` 대신 `Reporting.Engine`과 `Reporting.Pdf`, `Reporting.Excel`을 씁니다. 바코드를 그리려면 `Reporting.Barcode` 유닛을 uses에 넣습니다. 이 유닛은 `reportbarcode` 패키지에 있고 `lumibarcode.dll`이 필요합니다.
 
 ## 폼에 뷰어 놓기
 

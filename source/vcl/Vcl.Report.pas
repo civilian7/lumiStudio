@@ -174,8 +174,8 @@ uses
   Vcl.PrintPreview,
   Vcl.PrintExport,
   Vcl.ReportPrompt,
-  Vcl.Barcode.Types,
-  Vcl.Barcode.Engine,
+  { gives the engine the barcodes }
+  Reporting.Barcode,
   { draws the charts }
   Vcl.Report.Chart,
   Reporting.Pdf;
@@ -187,47 +187,12 @@ resourcestring
   SReportPdfFilter = 'PDF 문서 (*.pdf)|*.pdf';
   SReportExcelCaption = 'Excel 통합 문서';
   SReportExcelFilter = 'Excel 통합 문서 (*.xlsx)|*.xlsx';
-  SReportNoSymbology = '모르는 바코드 종류입니다: %s';
 
 const
   { the print pipeline's canvas: 96 units an inch }
   UnitsPerMm = 96 / 25.4;
   { any margin wider than a printer's own: the paper's corner is found from it (see TPagesPrintable.PrintPage) }
   ProbeMarginMm = 25;
-
-{$REGION 'barcodes'}
-function EncodeBarcode(const ASymbology, AText: string): TReportBarcodeImage;
-begin
-  Result := Default(TReportBarcodeImage);
-  var Ordinal := GetEnumValue(TypeInfo(TBarcodeSymbology), 'bcs' + ASymbology);
-  if Ordinal < 0 then
-  begin
-    Result.Error := SRes(@SReportNoSymbology, [ASymbology]);
-    Exit;
-  end;
-
-  var Symbology := TBarcodeSymbology(Ordinal);
-  var Options := TBarcodeOptions.Create;
-  { the report writes the text itself, in its own font }
-  Options.ShowText := False;
-  Options.WhitespaceWidth := 0;
-  Options.WhitespaceHeight := 0;
-  var Geometry := TBarcodeEngine.Encode(Symbology, AText, Options);
-  if not Geometry.IsValid or Geometry.IsEmpty then
-  begin
-    Result.Error := Geometry.ErrorText;
-    Exit;
-  end;
-
-  Result.Width := Geometry.Width;
-  Result.Height := Geometry.Height;
-  Result.IsMatrix := (Geometry.Rows > 1) or (bccFixedRatio in TBarcodeEngine.Caps(Symbology));
-  SetLength(Result.Bars, Length(Geometry.Rects));
-  for var I := 0 to High(Geometry.Rects) do
-    Result.Bars[I] := TReportRect.Make(Geometry.Rects[I].X, Geometry.Rects[I].Y, Geometry.Rects[I].W,
-      Geometry.Rects[I].H);
-end;
-{$ENDREGION}
 
 {$REGION 'TReportPainter'}
 constructor TReportPainter.Create(APages: TReportPages);
@@ -991,17 +956,15 @@ var
   PdfFilter, ExcelFilter: IPrintExportFilter;
 
 var
-  ReportResStrings: array[0..5] of TResStringItem;
+  ReportResStrings: array[0..4] of TResStringItem;
 
 initialization
   ReportResStrings[0].Res := @SReportNoTemplate; ReportResStrings[0].Name := 'SReportNoTemplate';
   ReportResStrings[1].Res := @SReportPdfCaption; ReportResStrings[1].Name := 'SReportPdfCaption';
   ReportResStrings[2].Res := @SReportPdfFilter; ReportResStrings[2].Name := 'SReportPdfFilter';
-  ReportResStrings[3].Res := @SReportNoSymbology; ReportResStrings[3].Name := 'SReportNoSymbology';
-  ReportResStrings[4].Res := @SReportExcelCaption; ReportResStrings[4].Name := 'SReportExcelCaption';
-  ReportResStrings[5].Res := @SReportExcelFilter; ReportResStrings[5].Name := 'SReportExcelFilter';
+  ReportResStrings[3].Res := @SReportExcelCaption; ReportResStrings[3].Name := 'SReportExcelCaption';
+  ReportResStrings[4].Res := @SReportExcelFilter; ReportResStrings[4].Name := 'SReportExcelFilter';
   RegisterLangStrings('Vcl.Report', ReportResStrings);
-  ReportBarcodeEncoder := EncodeBarcode;
   { another PDF writer stays }
   if TPrintExport.IndexOfExtension('.pdf') < 0 then
   begin
@@ -1021,6 +984,5 @@ finalization
   PdfFilter := nil;
   TPrintExport.UnregisterFilter(ExcelFilter);
   ExcelFilter := nil;
-  ReportBarcodeEncoder := nil;
 
 end.

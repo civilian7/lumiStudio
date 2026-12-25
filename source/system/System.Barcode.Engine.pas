@@ -6,13 +6,13 @@
 ///   그래야 결과를 캐시하거나 스레드 사이로 옮겨도 안전하다(HTML·QuickJS DLL 에서
 ///   콜백 수명 문제를 겪은 전례를 따르지 않는다).
 /// </remarks>
-unit Vcl.Barcode.Engine;
+unit System.Barcode.Engine;
 
 interface
 
 {$REGION 'uses'}
 uses
-  Vcl.Barcode.Types;
+  System.Barcode.Types;
 {$ENDREGION}
 
 type
@@ -58,7 +58,7 @@ implementation
 {$REGION 'uses'}
 uses
   System.SysUtils,
-  Vcl.Barcode.Api,
+  System.Barcode.Api,
   System.Lang;
 {$ENDREGION}
 

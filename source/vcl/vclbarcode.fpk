@@ -12,13 +12,11 @@ requires
   dbrtl,
   vcl,
   vclctrls,
-  vcldb;
+  vcldb,
+  { the symbols themselves, without the screen }
+  barcode;
 
 contains
-  Vcl.Barcode.Types,
-  Vcl.Barcode.Options,
-  Vcl.Barcode.Api,
-  Vcl.Barcode.Engine,
   Vcl.Barcode,
   Vcl.DbBarcode;
 
